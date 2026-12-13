@@ -270,6 +270,8 @@ pub struct Driver {
     /// Phase 5 engagement belief (attacker Assess/Pressure). Inert (no output, no
     /// state touched) unless the driver is Following a lead.
     engagement: EngagementMachine,
+    recovery_lane: Option<RecoveryLane>,
+    compression_probe: Option<(u32, u64)>,
     green_prep: crate::green_preparation::GreenPreparation,
     /// The Pressure request of the previous tick (applied to the next tick's gap law).
     pressure: Option<Pressure>,
@@ -480,6 +482,8 @@ impl Driver {
             perception,
             snapshots: SnapshotBuffer::new(preview_delay),
             yielding: YieldMachine::new(),
+            recovery_lane: None,
+            compression_probe: None,
             green_prep: crate::green_preparation::GreenPreparation::new(),
             engagement: {
                 let mut e = EngagementMachine::new();
@@ -849,6 +853,7 @@ impl Driver {
                         tick: obs.sim_tick,
                         grip: self.last_grip.map(|g| g.g_plan),
                         perceived: &perceived,
+                        tactile: &stabilise,
                         track: obs.track,
                         corridor: obs.corridor,
                         trajectory: obs.trajectory,
@@ -867,6 +872,19 @@ impl Driver {
                 )
             })
             .flatten();
+        if self.rejoin.take_lane_handoff() {
+            self.recovery_lane=Some(RecoveryLane{
+                start:obs.sim_tick,t:stabilise.t,v:stabilise.speed.max(0.),quiet:0,
+            });
+            let s=obs.track.wrap_s(stabilise.s);
+            self.planner.anchor_recovered_lane(obs.track,obs.trajectory,obs.corridor,s,stabilise.t);
+            if std::env::var_os("RACING_SLOW_WEAVE_TRACE").is_some() {
+                eprintln!("REJOIN_HANDOFF_BEGIN {} {} {:.3} {:.3}",obs.sim_tick,obs.ego_id+1,s,stabilise.t);
+            }
+        } else if rejoin_cmd.is_some() || pit_cmd.is_some() || retire.is_some() {
+            self.recovery_lane=None;
+            self.planner.cancel_recovered_lane();
+        }
         // The low-speed pass by eye (A1.3). The retiring car does not pass anything.
         // REJOIN owns the steering and the car's state when it is active (A3.5): the pass ends and
         // gives no command, no cap and no aim.
@@ -920,6 +938,11 @@ impl Driver {
             own_waiver,
         );
         let gap_fix_used;
+        let mut compression_lift = false;
+        let mut compression_reserve = false;
+        static CURVE_RESERVE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let curve_reserve=*CURVE_RESERVE.get_or_init(||std::env::var_os("RACING_COMPRESS_CURVE_RESERVE").is_some());
+        let mut compression_curve_m=0.0;
         let mut interaction = {
             let planned_t = |s: f64| {
                 obs.trajectory.t_at(s) + committed_offset.map_or(0.0, |p| p.dt(obs.track, s))
@@ -944,6 +967,121 @@ impl Driver {
                 geom_ego_yaw: self.follow_gap_fix.1.then_some(psi_p),
             };
             gap_fix_used = gap_fix;
+            if obs.ego_id == 19 && (35880..=36540).contains(&obs.sim_tick) && obs.sim_tick % 3 == 0
+                && std::env::var_os("RACING_COMPRESS_TRACE").is_some()
+            {
+                let line_t = |s| obs.trajectory.t_at(s);
+                let ctx = PathCtx {track:obs.track,ego_s:perceived.s,ego_t:perceived.t,ego_speed:v_p,
+                    ego_half_length:obs.ego_half_length,ego_half_width:obs.ego_half_width,
+                    planned_t:&planned_t,line_t:&line_t,transition_len:&transition_len,release_predicted};
+                for id in [13u32, 18u32] {
+                    if let Some(c) = view.car(id, obs.track) {
+                        let (in_path, overlap) = ctx.relation(&c);
+                        let gap = ctx.bumper_gap(&c);
+                        let (cb, gb) = gap_fix.apply(&ctx, &c, v_p, gap);
+                        let pred = crate::predictive::expected_bound(&pred_ctx,obs.track,perceived.s,&cb,gb,a_brake,tau,None);
+                        eprintln!("COMPRESS {} {} peer={} s={:.3} t={:.3} v={:.3} ds={:.3} peer_t={:.3} vs={:.3} vt={:.3} gap={:.3} gap_adj={:.3} in={} overlap={} bound={:.3} brake_cap={:.3} waiver={:?}",
+                            obs.sim_tick,obs.ego_id+1,id+1,perceived.s,perceived.t,v_p,c.ds,c.t,c.s_dot,c.t_dot,gap,gb,in_path,overlap,pred,a_brake,own_waiver);
+                    }
+                }
+            }
+            static COMPRESS_LIFT: std::sync::OnceLock<(bool, u64, Option<u32>)> = std::sync::OnceLock::new();
+            let (probe_lift,probe_after,probe_id)=*COMPRESS_LIFT.get_or_init(||(
+                std::env::var_os("RACING_COMPRESS_LIFT").is_some(),
+                std::env::var("RACING_COMPRESS_LIFT_AFTER").ok().and_then(|v|v.parse().ok()).unwrap_or(0),
+                std::env::var("RACING_COMPRESS_LIFT_CAR").ok().and_then(|v|v.parse().ok()),
+            ));
+            if probe_lift && obs.sim_tick>=probe_after && probe_id.is_none_or(|id|id==obs.ego_id+1)
+                && (v_p > 48.0 || (curve_reserve && self.compression_probe.is_some() && v_p>18.0))
+                && !any_hazard && pit_cmd.is_none() && rejoin_cmd.is_none()
+                && retire.is_none() && conflict.is_none() && own_waiver.is_none()
+                && self.planner.lateral_path().is_none_or(|(o,_)| matches!(o, PathOwner::Scenario | PathOwner::SideClearance))
+            {
+                let line_t = |s| obs.trajectory.t_at(s);
+                let ctx = PathCtx {track:obs.track,ego_s:perceived.s,ego_t:perceived.t,ego_speed:v_p,
+                    ego_half_length:obs.ego_half_length,ego_half_width:obs.ego_half_width,
+                    planned_t:&planned_t,line_t:&line_t,transition_len:&transition_len,release_predicted};
+                static HOLD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+                let hold=*HOLD.get_or_init(||std::env::var_os("RACING_COMPRESS_HOLD").is_some());
+                if let Some((id,end))=self.compression_probe {
+                    if obs.sim_tick<end && view.car(id,obs.track).is_some_and(|c| c.ds>3.0
+                        && (v_p-c.s_dot>5.0 || (curve_reserve && c.ds<27.0 && v_p-c.s_dot> -2.0))
+                        && (curve_reserve || !ctx.relation(&c).0)
+                        && (c.t-perceived.t).abs()<5.0) {
+                        compression_reserve=true;
+                    } else {
+                        self.compression_probe=None;
+                    }
+                }
+                for c in view.relative_cars(obs.track) {
+                    let closing=v_p-c.s_dot;
+                    if !(8.0..=42.0).contains(&c.ds) || closing<9.0 { continue; }
+                    let lateral=(c.t-perceived.t).abs();
+                    if !(1.9..=4.4).contains(&lateral) { continue; }
+                    let (in_path,overlap)=ctx.relation(&c);
+                    if in_path || overlap { continue; }
+                    let gap=ctx.bumper_gap(&c);
+                    let (cb,gb)=gap_fix.apply(&ctx,&c,v_p,gap);
+                    if !(10.0..=35.0).contains(&gb) { continue; }
+                    let dt=(gb/closing).clamp(0.60,1.8);
+                    let future=obs.track.wrap_s(perceived.s+c.ds+c.s_dot*dt-1.5*dt*dt);
+                    let lookahead=obs.track.wrap_s(future+55.0);
+                    let line=obs.trajectory.t_at(future);
+                    // A neighboring lane is not itself a constraint. Only where
+                    // a strong braking zone is in reach AND a gentle reachable
+                    // shift to the nominal curve puts the peer on our plan.
+                    if obs.speed_profile.v_at(lookahead) >= v_p-14.0
+                        || (planned_t(future)-line).abs() > obs.ego_half_width+c.half_width+0.25
+                        || (c.t-line).abs() > obs.ego_half_width+c.half_width+1.5*dt*dt
+                    { continue; }
+                    let bound=crate::predictive::expected_bound(&pred_ctx,obs.track,perceived.s,&cb,gb,a_brake,tau,None);
+                    if bound<v_p-1.2 && bound>v_p-17.0 {
+                        compression_lift=true;
+                        if hold && self.compression_probe.is_none() {
+                            self.compression_probe=Some((c.id,obs.sim_tick+if curve_reserve {210}else{55}));
+                            compression_reserve=true;
+                        }
+                        if obs.sim_tick%3==0 && std::env::var_os("RACING_COMPRESS_TRACE").is_some() {
+                            eprintln!("COMPRESS_LIFT {} {} {} {:.3} {:.3} {:.3}",obs.sim_tick,obs.ego_id+1,c.id+1,gb,bound,obs.speed_profile.v_at(lookahead));
+                        }
+                        break;
+                    }
+                }
+            }
+            if curve_reserve && compression_reserve {
+                let rear_close=view.relative_cars(obs.track).any(|c| c.ds<0.0
+                    && (c.t-perceived.t).abs()<obs.ego_half_width+c.half_width+0.8
+                    && -c.ds<obs.ego_half_length+c.half_length+4.0+1.1*(c.s_dot-v_p).max(0.0));
+                if !rear_close { compression_curve_m=8.0; }
+            }
+            static PATH_SHADOW: std::sync::OnceLock<Option<(u32,u32,u64,u64)>>=std::sync::OnceLock::new();
+            let pair_shadow=PATH_SHADOW.get_or_init(|| {
+                let raw=std::env::var("RACING_PATH_SHADOW").ok()?;
+                let mut v=raw.split(',');
+                Some((v.next()?.parse().ok()?,v.next()?.parse().ok()?,
+                    v.next()?.parse().ok()?,v.next()?.parse().ok()?))
+            });
+            if let Some((ego,peer,start,end))=*pair_shadow {
+                if obs.ego_id+1==ego && (start..=end).contains(&obs.sim_tick) && obs.sim_tick%3==0 {
+                    if let Some(c)=view.car(peer.saturating_sub(1),obs.track) {
+                        let line_t=|s|obs.trajectory.t_at(s);
+                        let ctx=PathCtx {track:obs.track,ego_s:perceived.s,ego_t:perceived.t,ego_speed:v_p,
+                            ego_half_length:obs.ego_half_length,ego_half_width:obs.ego_half_width,
+                            planned_t:&planned_t,line_t:&line_t,transition_len:&transition_len,release_predicted};
+                        let (in_path,overlap)=ctx.relation(&c);
+                        let pred=ctx.reserve_shadow(&c,obs.speed_profile,psi_p,
+                            self.last_input.brake*a_brake,pred_ctx.model.decel(c.id),
+                            a_brake,tau,view.is_complete());
+                        eprintln!("PATH_SHADOW {} {} {} s={:.3} ds={:.3} old={} overlap={} assessment={:?} road={:?} motion={:?} first={:?}/{:?} own_path={} peer_path=observed",
+                            obs.sim_tick,ego,peer,perceived.s,c.ds,in_path,overlap,
+                            pred.combined(),pred.common_reference.assessment,pred.lane_continuation.assessment,
+                            pred.common_reference.first_risk_s,pred.lane_continuation.first_risk_s,
+                            if committed_offset.is_some() {"selected"} else {"base"});
+                    } else {
+                        eprintln!("PATH_SHADOW {} {} {} assessment=Invalid reason=missing_peer",obs.sim_tick,ego,peer);
+                    }
+                }
+            }
             assess_with_fix(
                 without_waived(view.relative_cars(obs.track), own_waiver).filter(|c| {
                     bypass_id != Some(c.id)
@@ -1406,6 +1544,49 @@ impl Driver {
             (PathOwner::Scenario, Some(d)) => (d, PathOwner::Defence),
             _ => (target_offset, target_owner),
         };
+        let mut handoff_cap=None;
+        let (target_offset,target_owner)=if let Some(mut hold)=self.recovery_lane {
+            let t_ref=obs.trajectory.t_at(s_p);
+            let (lo,hi)=obs.corridor.limit_bounds(s_p);
+            let hold_t=sim_math::clamp(hold.t,lo+obs.ego_half_width+0.35,hi-obs.ego_half_width-0.35);
+            let target_t=t_ref+target_offset;
+            let age=obs.sim_tick.saturating_sub(hold.start);
+            // Do not postpone an explicit collision-avoidance path. Other requests
+            // (including an alternate BlueFlag lane) retain their speed treatment
+            // but must wait for a physically available lateral gap.
+            if target_owner==PathOwner::Avoidance || !stabilise.within_limits {
+                self.recovery_lane=None;
+                self.planner.release_recovered_lane(obs.track,s_p,target_offset,v_p,self.model.reaction_time,envelope);
+                (target_offset,target_owner)
+            } else {
+                let safe=view.is_complete() && recovery_merge_clear(
+                    &view,obs.track,stabilise.t,hold_t,target_t,v_p,
+                    obs.ego_half_length,obs.ego_half_width,
+                );
+                hold.quiet=if safe {hold.quiet.saturating_add(1)}else{0};
+                if age>=75 && hold.quiet>=24 {
+                    self.recovery_lane=None;
+                    self.planner.release_recovered_lane(obs.track,s_p,target_offset,v_p,self.model.reaction_time,envelope);
+                    if std::env::var_os("RACING_SLOW_WEAVE_TRACE").is_some() {
+                        eprintln!("REJOIN_HANDOFF_END {} {} {:.3} {:.3}",obs.sim_tick,obs.ego_id+1,s_p,target_t);
+                    }
+                    (target_offset,target_owner)
+                } else {
+                    // Normal interaction/yellow/pit caps remain minima; this is
+                    // only an upper pace during the first return to normal tyres.
+                    handoff_cap=Some(hold.v+age as f64/60.*3.6);
+                    self.recovery_lane=Some(hold);
+                    if obs.sim_tick%12==0 && std::env::var_os("RACING_SLOW_WEAVE_TRACE").is_some() {
+                        let s2=obs.track.wrap_s(s_p+25.);
+                        let ref_t=obs.trajectory.t_at(s2);
+                        let actual_aim=ref_t+self.planner.lateral_path().map_or(0.,|(_,p)|p.dt(obs.track,s2));
+                        eprintln!("HOLD_AIM {} {} {:.3} {:.3} {:.3} {:.3} {:.3} clear={safe}",
+                            obs.sim_tick,obs.ego_id+1,s_p,stabilise.t,hold_t,ref_t,actual_aim);
+                    }
+                    (hold_t-t_ref,PathOwner::SideClearance)
+                }
+            }
+        }else{(target_offset,target_owner)};
         // Side clearance (Phase 5 P5-A1, audit N6): whoever owns the lateral target, it keeps
         // the side clearance to every car in longitudinal overlap, on the side the ego is on.
         // Only the target is clamped (the Planner enters it through an OffsetPath); without an
@@ -1622,6 +1803,7 @@ impl Driver {
         .flatten()
         .reduce(f64::min);
         let speed_cap = green_prep.and_then(|p|p.speed).map_or(speed_cap, |v| Some(speed_cap.map_or(v, |c| c.min(v))));
+        let speed_cap=handoff_cap.map_or(speed_cap,|v|Some(speed_cap.map_or(v,|c|c.min(v))));
         self.planner.set_speed_cap(match pit_cap {
             Some(p) => Some(speed_cap.map_or(p, |c| c.min(p))),
             None => speed_cap,
@@ -1685,6 +1867,7 @@ impl Driver {
         };
         self.planner.set_tyre_save(tyre_save);
         self.controller.set_tyre_save(tyre_save);
+        self.planner.set_compression_approach_m(compression_curve_m);
         let plan = self.planner.update_with_family(
             &intent,
             &perceived,
@@ -1739,6 +1922,18 @@ impl Driver {
             &mut self.rng_precision,
             obs.own_aero_wake,
         );
+        if compression_lift && !curve_reserve {
+            // Unlatched arm: early lift only.
+            input.throttle=input.throttle.min(0.15);
+        }
+        if compression_reserve && !curve_reserve && hz_pedal_cap.is_none() {
+            let rear_clear=!view.relative_cars(obs.track).any(|c| c.ds<0.0
+                && (c.t-perceived.t).abs()<obs.ego_half_width+c.half_width+0.8
+                && -c.ds<obs.ego_half_length+c.half_length+5.0
+                    +1.2*(c.s_dot-v_p).max(0.0));
+            input.throttle=0.0;
+            if rear_clear { input.brake=input.brake.max(0.10); }
+        }
         // Flagged caps at the pedals (docs/stopped-car-on-track.md A3.6): the eye, approach/yellow
         // and queue caps are Planner targets; an overshoot is cut here, the way a driver lifts and
         // dabs the brake under a yellow. Not the retiring car, REJOIN or the pit. `None` (and
@@ -1904,6 +2099,21 @@ impl Driver {
         let mut input = input;
         if let Some(cap) = self.throttle_cap_for_tests {
             input.throttle = input.throttle.min(cap);
+        }
+        if obs.sim_tick % 12 == 0 && truth.speed < 20.0 {
+            static TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            if *TRACE.get_or_init(|| std::env::var_os("RACING_SLOW_WEAVE_TRACE").is_some()) {
+                let status=self.engagement.status();
+                let yaw=wrap_angle(truth.heading_error + obs.trajectory.heading_offset_at(obs.coord.s));
+                eprintln!("WEAVE {} {} {} {:.3} {:.3} {:.3} {:.4} {:.4} {:.4} {:.3} {:.3} pit={:?} pit_cap={:.2} rejoin={} re_age={} rw={} retire={} eye={} flags={} yellow={} cap={:.2} queue={:.2} release={} peer={:?} path={:?}",
+                    obs.sim_tick, obs.ego_id+1, obs.laps_completed.get(obs.ego_id as usize).copied().unwrap_or(0),
+                    obs.coord.s,obs.coord.t,truth.speed,yaw,truth.yaw_rate,input.steer,input.throttle,input.brake,
+                    self.pit.phase(),pit_cap.unwrap_or(f64::NAN),
+                    rejoin_cmd.is_some(),self.rejoin_status().1,truth.within_limits,retire.is_some(),eye_cmd.is_some(),
+                    flagged(obs.track_hazards,obs.ego_id),near_hazard.is_some_and(|h| h.yellow),interaction.v_safe,queue_cap.unwrap_or(f64::NAN),
+                    status.return_decision,status.decision_opponent.map(|x|x+1),
+                    self.planner.lateral_path().map(|(owner,_)|owner));
+            }
         }
         self.last_input = input;
         input
@@ -3253,6 +3463,25 @@ mod corner_mistake_switch_tests {
     }
 }
 
+#[derive(Clone, Copy)]
+struct RecoveryLane {start:u64,t:f64,v:f64,quiet:u8}
+
+/// A short simultaneous occupancy check before surfacing an ordinary lane target.
+#[allow(clippy::too_many_arguments)]
+fn recovery_merge_clear(view:&TrafficView, track:&sim_track::Track, current:f64, hold:f64,target:f64,
+                        speed:f64, hl:f64,hw:f64)->bool {
+    let low=current.min(hold).min(target);
+    let high=current.max(hold).max(target);
+    !view.relative_cars(track).filter(|c|c.ds.abs()<145.0).any(|c| {
+        let (cl,cw)=crate::traffic_gate::projected_half_extents(c.half_length,c.half_width,c.yaw_rel);
+        [0.0,0.35,0.70,1.05,1.40,1.75,2.10].into_iter().any(|u:f64| {
+            let s=c.ds+(c.s_dot-speed)*u; let t=c.t+c.t_dot*u;
+            let m=hw+cw+0.8+0.45*u*u;
+            s.abs()<hl+cl+4.0+u*u && (low-m..=high+m).contains(&t)
+        })
+    })
+}
+
 /// APP1 fix S4: the following time gap is 0 for this long [s] after the first update.
 /// APP1 fix S10: the beside gate of a start-lane merge: `true` when no car (on the line or not)
 /// overlaps the absolute span `(lo, hi)` the merge sweeps, padded by both half widths and the
@@ -3463,5 +3692,26 @@ mod start_yield_tests {
     #[test]
     fn y1_departing_car_is_not_yielded_to() {
         assert!(start_yield(-2.0, 40.0, 2.3, 1.0, [moving(0, 8.0, 2.0, 1.0)].into_iter(), |_| -4.0, Some(0.0)).is_none());
+    }
+}
+
+#[cfg(test)]
+mod recovery_handoff_tests {
+    use super::*;
+    use crate::{perception::NeighbourTruth, snapshot::SnapshotBuffer, traffic_view::TrafficNoise};
+
+    #[test]
+    fn a_quick_car_in_the_other_lane_prevents_the_recovery_cross() {
+        let track=sim_track::load_track(concat!(env!("CARGO_MANIFEST_DIR"),
+            "/../../assets/tracks/aoyama_ring.track.json")).unwrap();
+        // Actual seed4 V1 moment just before the #14/#15 contact.
+        let behind=NeighbourTruth{withdrawn:false,id:1,s:869.9,t:-5.8,speed:35.0,s_dot:35.0,
+            t_dot:0.0,yaw_rel:0.035,half_length:2.35,half_width:1.0};
+        let mut records=SnapshotBuffer::new(0);
+        records.push(1,0,2,&[behind]);
+        let mut rng=sim_math::Rng::from_seed(11);
+        let v=TrafficNoise::new([0.;5]).perceive(&records.snapshot(1),892.9,&track,&mut rng);
+        assert!(!recovery_merge_clear(&v,&track,-0.50,-0.50,-5.2,11.8,2.35,1.0));
+        assert!(recovery_merge_clear(&v,&track,-0.50,-0.50,0.70,11.8,2.35,1.0));
     }
 }

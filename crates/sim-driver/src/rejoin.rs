@@ -165,6 +165,10 @@ pub(crate) struct Rejoin {
     last_blocked: bool,
     /// Ticks since the episode started (drives the one-second position samples).
     age: u32,
+    /// Sustained reversal detector for low-speed, edge-contained recovery.
+    edge_weave: (i8, u8, u8, bool),
+    assisted_steer: bool,
+    pending_lane_handoff: bool,
     /// Track positions `(s, t)` sampled once a second (ring).
     hist: [(f64, f64); HIST_N],
     /// Crawl in progress.
@@ -192,6 +196,8 @@ pub(crate) struct RejoinInput<'a> {
     /// The driver's perceived grip `g_plan` (stamped on the first Crawl; never read by a law).
     pub grip: Option<f64>,
     pub perceived: &'a PerceivedSelf,
+    /// Fresh filtered body cues from the ordinary stabilisation channel.
+    pub tactile: &'a PerceivedSelf,
     pub track: &'a Track,
     pub corridor: &'a Corridor,
     pub trajectory: &'a Trajectory,
@@ -238,7 +244,27 @@ pub(crate) fn gate_distance_m(h: f64, s_dot: f64, v: f64) -> f64 {
     (REJOIN_GATE_FLOOR_M + h * (s_dot - v).max(0.0)).min(REJOIN_GATE_BEHIND_M)
 }
 
+#[derive(Clone, Copy)]
+struct DampingProbe { center:bool, edge:bool, after:u64 }
+fn damping_probe() -> DampingProbe {
+    static OPT:std::sync::OnceLock<DampingProbe> = std::sync::OnceLock::new();
+    *OPT.get_or_init(||DampingProbe {
+        center:std::env::var_os("RACING_REJOIN_CENTER_DAMP").is_some(),
+        edge:std::env::var_os("RACING_REJOIN_EDGE_DAMP").is_some(),
+        after:std::env::var("RACING_REJOIN_DAMP_AFTER").ok().and_then(|x|x.parse().ok()).unwrap_or(0),
+    })
+}
+
+fn lane_handoff_enabled()->bool {
+    static ENABLED:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
+    *ENABLED.get_or_init(||std::env::var_os("RACING_REJOIN_LANE_HANDOFF").is_some())
+}
+
 impl Rejoin {
+    pub(crate) fn take_lane_handoff(&mut self)->bool {
+        std::mem::take(&mut self.pending_lane_handoff)
+    }
+
     /// Whether a rejoin is active.
     pub fn active(&self) -> bool {
         self.active
@@ -278,6 +304,9 @@ impl Rejoin {
             self.commit_ticks = 0;
             self.was_blocked = false;
             self.age = 0;
+            self.edge_weave = (0, 0, 0, false);
+            self.assisted_steer=false;
+            self.pending_lane_handoff=false;
             self.crawling = false;
             self.crawl_ticks = 0;
             self.crawl_still_ticks = 0;
@@ -301,6 +330,7 @@ impl Rejoin {
         if p.within_limits && p.heading_error.abs() < REJOIN_EXIT_HEADING_RAD {
             self.clear_ticks += 1;
             if self.clear_ticks >= REJOIN_EXIT_TICKS {
+                self.pending_lane_handoff=self.assisted_steer && lane_handoff_enabled();
                 self.end_episode();
                 return None;
             }
@@ -333,7 +363,22 @@ impl Rejoin {
         let mut gate_hit = false;
         let mut overlap = false;
         let mut nearby = false;
+        let mut edge_peer = false;
+        let damping=damping_probe();
+        let edge_candidate = (damping.edge || damping.center) && i.tick>=damping.after && self.age >= 6 * TICKS_PER_S_U32;
+        let edge_target = clamp(p.t, lo + 0.20, hi - 0.20);
         for c in cars {
+            if edge_candidate && c.ds.abs() < 130.0 && (c.t - p.t).abs() < 15.0 {
+                let (cl,cw)=projected_half_extents(c.half_length,c.half_width,c.yaw_rel);
+                let (pl, pw)=projected_half_extents(i.half_length,i.half_width,psi);
+                let low=p.t.min(edge_target);
+                let high=p.t.max(edge_target);
+                edge_peer |= [0.,0.4,0.8,1.2,1.6].into_iter().any(|u| {
+                    let x=c.ds+(c.s_dot-p.speed)*u;
+                    let y=c.t+c.t_dot*u;
+                    x.abs()<cl+pl+3.0+u*u && y>low-pw-cw-0.9-u*u && y<high+pw+cw+0.9+u*u
+                });
+            }
             nearby |= c.ds.abs() < 25.0 && (c.t - p.t).abs() < 8.0;
             let sum_hl = i.half_length + c.half_length;
             if c.ds <= sum_hl + 2.0 && -c.ds <= gate_distance_m(h, c.s_dot, p.speed) {
@@ -407,6 +452,43 @@ impl Rejoin {
         } else {
             clamp(-bearing / REJOIN_FULL_LOCK_BEARING_RAD, -1.0, 1.0)
         };
+        if edge_candidate {
+            let road=i.track.frame_at(s);
+            let edge=(road.width_left-p.t).min(road.width_right+p.t);
+            let pavement=i.track.surface_at(TrackCoord::new(p.s,p.t));
+            let edge_zone=damping.edge && (-1.10..=2.50).contains(&edge)
+                && matches!(pavement,SurfaceKind::Asphalt|SurfaceKind::Kerb);
+            let center_zone=damping.center && edge>=ext+0.65 && pavement==SurfaceKind::Asphalt;
+            let near_edge=(edge_zone || center_zone)
+                && (7.0..=11.5).contains(&p.speed) && psi.abs()<0.73 && road.curvature.abs()<0.004;
+            let (last, flips, outside, on)=&mut self.edge_weave;
+            if near_edge {
+                *outside=0;
+                let dir=if i.tactile.yaw_rate>0.35 {1} else if i.tactile.yaw_rate< -0.35 {-1} else {0};
+                if dir!=0 {
+                    if *last!=0 && *last!=dir {*flips=flips.saturating_add(1);}
+                    *last=dir;
+                }
+                if *flips>=if center_zone {4}else{3} && !blocked && !edge_peer && !*on {
+                    *on=true;
+                    if std::env::var_os("RACING_SLOW_WEAVE_TRACE").is_some() {
+                        eprintln!("DAMP_STEER {} {:.3} {:.3} {:.3} {:.3} center={center_zone}",i.tick,s,p.t,psi,p.yaw_rate);
+                    }
+                }
+            } else {
+                *outside=outside.saturating_add(1);
+                if *outside>18 {*last=0;*flips=0;*on=false;}
+            }
+            // Same capped recovery, same exit rules and same destination side.
+            // Do not use the aid into a peer or on loose/low-grip ground.
+            if *on && near_edge && !blocked && !edge_peer {
+                let fresh_psi=wrap_angle(i.tactile.heading_error+i.trajectory.heading_offset_at(i.tactile.s));
+                let bearing=wrap_angle((edge_target-p.t).datan2(ahead)-fresh_psi);
+                let rate=i.tactile.yaw_rate-p.speed*road.curvature;
+                steer=clamp(-bearing/0.95+0.24*rate,-0.62,0.62);
+                self.assisted_steer=true;
+            }
+        }
         self.throttle_cap = if i.rear_slip > REJOIN_TC_SLIP {
             (self.throttle_cap - REJOIN_TC_DOWN).max(REJOIN_TC_MIN)
         } else {
@@ -660,6 +742,7 @@ mod tests {
                 tick: 0,
                 grip: None,
                 perceived: p,
+                tactile: p,
                 track: &fx.track,
                 corridor: &fx.corridor,
                 trajectory: &fx.trajectory,
@@ -893,6 +976,7 @@ mod tests {
                 tick,
                 grip: Some(0.8),
                 perceived: p,
+                tactile: p,
                 track: &fx.track,
                 corridor: &fx.corridor,
                 trajectory: &fx.trajectory,

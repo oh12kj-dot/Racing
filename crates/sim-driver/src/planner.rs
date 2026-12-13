@@ -366,6 +366,8 @@ pub(crate) struct FamilyCap<'a> {
 /// Planner の状態（平滑化のための前 tick 値）。
 #[derive(Default)]
 pub struct Planner {
+    absolute_recovery_lane: bool,
+    compression_approach_m: f64,
     t_target: f64,
     initialised: bool,
     /// APP1 fix S5: the first update starts a grid [`LanePath`] (standing start). Default
@@ -677,6 +679,48 @@ impl Planner {
         self.lateral.map(|p| (self.owner, p))
     }
 
+    /// Restart tracking from the driver's actual recovered lane, not the stale line
+    /// it would have followed before recovery took exclusive steering authority.
+    pub(crate) fn set_compression_approach_m(&mut self, metres: f64) {
+        self.compression_approach_m = metres;
+    }
+
+    pub(crate) fn anchor_recovered_lane(
+        &mut self, track:&Track, trajectory:&Trajectory, corridor:&Corridor, s:f64,t:f64
+    ) {
+        self.lateral=Some(LateralPath::Lane(LanePath::hold_absolute(
+            track,trajectory,corridor,s,t,self.ego_half_width,
+        )));
+        self.owner=PathOwner::SideClearance;
+        self.absolute_recovery_lane=true;
+    }
+
+    pub(crate) fn release_recovered_lane(
+        &mut self, track:&Track, s:f64, target:f64, v:f64, reaction:f64,
+        envelope:&PerformanceEnvelope
+    ) {
+        if self.absolute_recovery_lane {
+            if let Some(LateralPath::Lane(mut lp))=self.lateral {
+                if lp.merge.is_none() {
+                    let x=lp.x(track,s);
+                    let l=offset_transition_length(target-lp.g(x).0,v,reaction,envelope);
+                    lp.merge=Some(LaneMerge{x_m:x,l_m:l,target});
+                    self.lateral=Some(LateralPath::Lane(lp));
+                }
+            }
+        }
+    }
+
+    pub(crate) fn cancel_recovered_lane(&mut self) {
+        if self.absolute_recovery_lane {
+            self.absolute_recovery_lane=false;
+            if matches!(self.lateral,Some(LateralPath::Lane(_))) {
+                self.lateral=None;
+                self.owner=PathOwner::Scenario;
+            }
+        }
+    }
+
     /// 横経路への割り込み（TASK-4-8 B2-1）。`s` は現在の（認知）弧長、`speed` は
     /// 幾何ゲート G の速度。現在の経路が未完で横速度が非ゼロなら、登録された 16 組
     /// `(H, D)` を登録順に試し、R5B 厳密証明と標本化ゲート G を通った最初の組を
@@ -834,7 +878,7 @@ impl Planner {
                 self.start_prev_s = Some(s);
             }
             if let Some(LateralPath::Lane(mut lp)) = self.lateral {
-                if !lp.lapped && self.start_travel > 0.75 * track.length() {
+                if !self.absolute_recovery_lane && !lp.lapped && self.start_travel > 0.75 * track.length() {
                     lp.lapped = true;
                     self.lateral = Some(LateralPath::Lane(lp));
                 }
@@ -844,9 +888,14 @@ impl Planner {
                     if d1 < 0.5 * track.length() { d1 + track.length() } else { d1 }
                 });
                 if lp.is_complete(track, s) {
-                    self.lateral = None;
+                    self.lateral = if self.absolute_recovery_lane {
+                        lp.merge.map(|m|LateralPath::Offset(OffsetPath{
+                            start_s:s,start_offset:m.target,target:m.target,l_trans:CONSTANT_HOLD_SPAN_M,
+                        }))
+                    } else {None};
                     self.owner = PathOwner::Scenario;
-                } else if lp.merge.is_none() {
+                    self.absolute_recovery_lane=false;
+                } else if lp.merge.is_none() && !self.absolute_recovery_lane {
                     let v0 = perceived.speed.max(0.0);
                     let g = lp.g(x).0;
                     let wanted = lane_trigger(v0, x);
@@ -1053,6 +1102,9 @@ impl Planner {
             // Late-brake LB1: the driver misjudges the braking point by `late_m` metres (it
             // thinks it has that much more road). `None`: bitwise the previous scan.
             let ds_plan = self.mistake_entry_scale.map_or(ds_i, |late_m| ds_i + late_m);
+            let ds_plan = if self.compression_approach_m > 0.0 && v_i < v {
+                (ds_plan - self.compression_approach_m).max(0.0)
+            } else { ds_plan };
             let reachable = (v_i * v_i + 2.0 * a_plan * ds_plan).sqrt();
             if reachable < v_horizon {
                 v_horizon = reachable;
@@ -1361,6 +1413,28 @@ mod interaction_law_tests {
             &GapLaw { h: 0.6 },
             0.0,
         )
+    }
+
+    #[test]
+    fn late_recovery_lane_does_not_inherit_launch_lane_lap_count() {
+        let fx = fx();
+        let mut planner = Planner::new();
+        planner.initialised = true;
+        planner.start_s0 = Some(0.0);
+        planner.start_prev_s = Some(884.0);
+        planner.start_travel = 5.0 * fx.track.length();
+        planner.anchor_recovered_lane(&fx.track, &fx.trajectory, &fx.corridor, 884.0, 0.3);
+        planner.update(
+            &DriverIntent { mode: DriverMode::FreeAir, target_gap: 0.6, avoidance: None },
+            &PerceivedSelf { s: 890.0, t: 0.3, speed: 10.0, within_limits: true, ..PerceivedSelf::zeroed() },
+            &fx.trajectory, &fx.corridor, &fx.speed_profile, &fx.track, &fx.envelope,
+            &DriverModel::balanced(), 0.7, &Interaction::none(10.0, 0.4), &GapLaw { h: 0.6 },
+            0.3 - fx.trajectory.t_at(890.0),
+        );
+        let (_, LateralPath::Lane(path)) = planner.lateral_path().unwrap() else { panic!("lane"); };
+        assert!(!path.lapped);
+        assert!((path.x(&fx.track, 909.0) - 25.0).abs() < 1e-8);
+        assert!((fx.trajectory.t_at(909.0) + LateralPath::Lane(path).dt(&fx.track, 909.0) - 0.3).abs() < 1e-8);
     }
 
     /// A+B U1: `k_tow = clamp(m^(-1/3), 1, 1.06)`, nothing at `m == 1.0` or off the power-limited

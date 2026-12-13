@@ -131,6 +131,11 @@ pub(crate) fn compute_external_forces(
     vehicles: &[VehicleEntry],
     withdrawn: &[bool],
 ) -> Vec<Vec<ContactWrench>> {
+    static ON:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
+    static TICK:std::sync::atomic::AtomicU64=std::sync::atomic::AtomicU64::new(0);
+    let force_tick=if *ON.get_or_init(||std::env::var_os("RACING_WEAVE_FORCE_TRACE").is_some()) {
+        TICK.fetch_add(1,std::sync::atomic::Ordering::Relaxed)
+    } else {0};
     let n = vehicles.len();
     let mut out = vec![Vec::new(); n];
     if n < 2 {
@@ -250,6 +255,9 @@ pub(crate) fn compute_external_forces(
             continue;
         }
 
+        if force_tick>535*240 && force_mag>1.0 {
+            eprintln!("CONTACT {} {} {} {:.5} {:.5} {:.5} {:.5} {:.3}",force_tick,i+1,j+1,vehicles[i].coord.s,vehicles[j].coord.s,depth,closing_speed,force_mag);
+        }
         let force_on_j = normal * force_mag;
         let force_on_i = -force_on_j;
 

@@ -35,6 +35,8 @@ mod engagement;
 mod green_preparation;
 mod grip_belief;
 mod hot_wide;
+#[allow(dead_code)]
+mod path_reserve;
 mod interaction;
 mod lateral;
 mod lateral_control;
