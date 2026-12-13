@@ -71,6 +71,15 @@
     "build_gt3_race_display.py": [
       "RaceDisplay/M_GT3RaceDisplay"
     ],
+    "build_gt3_daylight.py": [
+      "CarEffects/M_GT3DayPoly",
+      "CarEffects/M_GT3DaySpoke",
+      "CarEffects/M_GT3DayNut",
+      "CarEffects/M_GT3DayRotor",
+      "CarEffects/M_GT3DaySlick",
+      "CarEffects/M_GT3DayVane",
+      "CarEffects/M_GT3DayReturn"
+    ],
     "build_gt3_effects.py": [
       "CarEffects/M_GT3TailLens",
       "CarEffects/M_GT3ExhaustHaze"

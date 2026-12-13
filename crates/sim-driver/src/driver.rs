@@ -1392,6 +1392,8 @@ impl Driver {
         // `obs.target_offset_m` がそのまま通る（原則 1 適合・AI 出力の直接操作ではない）。
         let green_prep=self.green_prep.update(pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
              && !self.yielding.is_active() && self.engagement.target_offset().is_none(),
+            view_fresh && !near_hazard.is_some_and(|h|h.yellow)
+                && intent.avoidance.and_then(|a|a.lateral_target).is_none(),
             obs.sim_tick, &perceived, &view, &hazard_ctx, &interaction, self.model.reaction_time,
             self.planner.lateral_path());
         let (target_offset, target_owner) = arbitrate_lateral(

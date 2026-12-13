@@ -15,7 +15,7 @@ uv=mel.create_material_expression(mat,u.MaterialExpressionTextureCoordinate,-650
 custom=mel.create_material_expression(mat,u.MaterialExpressionCustom,-270,0)
 custom.set_editor_property('output_type',u.CustomMaterialOutputType.CMOT_FLOAT3)
 nodes=[uv]
-names=['UV','Speed','Rpm','Gas','Brake','Gear']
+names=['UV','Speed','Rpm','Gas','Brake','Gear','ClusterStyle']
 inputs=[]
 for j,k in enumerate(names):
     i=u.CustomInput()
@@ -66,14 +66,30 @@ struct FScreen
 FScreen s;
 float2 p=UV;
 float aa=clamp(max(fwidth(p.x),fwidth(p.y))*.50,.002,.019);
-float3 outc=float3(.006,.013,.018);
+// Different instrument-cluster palettes, with the same live data and
+// high-contrast glyphs. No decorative numbers or simulated sensor values.
+int layout=clamp(int(round(ClusterStyle)),0,4);
+const float3 accent[5]={float3(.25,.96,.61),float3(.15,.51,.92),float3(.12,.76,.96),
+                       float3(.39,.52,.96),float3(1.,.72,.09)};
+float3 ink=accent[layout];
+float3 outc=float3(.006,.013,.018)+ink*.017*(1.-p.y);
+float frame=s.box(p,float2(.516,.58),float2(.107,.343),aa)
+           -s.box(p,float2(.516,.58),float2(.097,.325),aa);
+float rule=s.box(p,float2(.193,.742),float2(.159,.006),aa)
+          +s.box(p,float2(.81,.569),float2(.15,.005),aa);
+outc+=ink*(.39*frame+.37*rule);
+outc+=ink*.22*s.box(p,float2(.50,.946),float2(.47,.009),aa);
+
 for(int j=0;j<12;++j)
 {
     float x=.062+j*.0796;
     float show=s.box(p,float2(x,.139),float2(.034,.055),aa);
     float on=step((j+.45)/12.0,Rpm);
     float3 col=j<8?float3(.055,.65,.32):(j<10?float3(.96,.45,.054):float3(1.15,.105,.04));
-    outc+=show*lerp(col*.13,col,on);
+    float bar=s.box(p,float2(x,.139),float2(.027,.041),aa);
+    outc+=show*lerp(col*.09,col*.65,on)+bar*col*on*.47;
+    float tick=s.box(p,float2(x,.049),float2(.004,.009+.009*(j%3==0)),aa);
+    outc+=tick*ink*.65;
 }
 float sp=floor(clamp(Speed,0,399)+.5);
 for(int j=0;j<3;++j)
@@ -92,7 +108,7 @@ outc+=gd*float3(1.21,1.26,1.22);
 float lbl=0;
 for(int j=0;j<4;++j)
     lbl+=s.glyph((p-float2(.076+j*.05,.785))/float2(.044,.115),j);
-outc+=lbl*float3(.27,.54,.67);
+outc+=lbl*lerp(ink,float3(.86,.93,.98),.29);
 for(int j=0;j<3;++j)
 {
     int ga[3]={6,3,4};

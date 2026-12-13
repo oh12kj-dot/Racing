@@ -54,10 +54,11 @@ assert m.connect_material_property(rgb,'',u.MaterialProperty.MP_BASE_COLOR)
 # the openings using the lit-side geometric normal. Only the cabin finish
 # receives this term. No light actor, exposure adjustment or display boost.
 normal=m.create_material_expression(mat,u.MaterialExpressionPixelNormalWS,0,-420)
+eye=m.create_material_expression(mat,u.MaterialExpressionCameraVectorWS,0,-555)
 bounce=m.create_material_expression(mat,u.MaterialExpressionCustom,260,-190)
 bounce.set_editor_property('output_type',u.CustomMaterialOutputType.CMOT_FLOAT3)
 inputs=[]
-for key in ('TrimColor','Facing'):
+for key in ('TrimColor','Facing','ViewDir','Finish'):
     inp=u.CustomInput()
     inp.set_editor_property('input_name',key)
     inputs.append(inp)
@@ -65,10 +66,19 @@ bounce.set_editor_property('inputs',inputs)
 bounce.set_editor_property('code',"""
 float sky=saturate(.5+.5*Facing.z);
 float3 hemi=lerp(float3(.155,.144,.137),float3(1.03,1.085,1.17),sky*sky);
-return hemi*TrimColor/(1.+3.85*TrimColor);
+// The printed switch film is the only backlit finish. The cloth
+// returns a broad soft edge through its fibres instead of metallic shine.
+float legend=1.-step(.0018,abs(Finish-19./255.));
+float cloth=1.-step(.0018,abs(Finish-240./255.));
+float carbon=1.-step(.0018,abs(Finish-215./255.));
+float edge=pow(1.-saturate(abs(dot(ViewDir,Facing))),3.);
+float3 soft=cloth*(.006+.023*edge)+carbon*(.003+.014*edge);
+return hemi*TrimColor/(1.+3.85*TrimColor)+soft+legend*TrimColor*.82;
 """)
 assert m.connect_material_expressions(rgb,'',bounce,'TrimColor')
 assert m.connect_material_expressions(normal,'',bounce,'Facing')
+assert m.connect_material_expressions(eye,'',bounce,'ViewDir')
+assert m.connect_material_expressions(vc,'A',bounce,'Finish')
 assert m.connect_material_property(bounce,'',u.MaterialProperty.MP_EMISSIVE_COLOR)
 mask=m.create_material_expression(mat,u.MaterialExpressionComponentMask,20,80)
 mask.set_editor_property('r',False); mask.set_editor_property('g',False)
