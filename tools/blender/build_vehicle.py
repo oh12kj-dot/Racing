@@ -52,6 +52,7 @@ from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gt3_body  # noqa: E402
+import gt3_optics  # noqa: E402
 from gt3_coachwork import DESIGNS, Coachwork  # noqa: E402
 
 # ---------------------------------------------------------------------------
@@ -765,23 +766,10 @@ FRONT_GRILLES = {
               (.443,.835),(.35,.914),(.148,.92),(.064,.872),(.034,.75)],
 }
 
-CREST_HEAD = [(.505,.79),(.528,.855),(.618,.932),(.772,.965),(.885,.959),
-              (.931,.928),(.913,.858),(.857,.798),(.744,.751),(.605,.73),(.534,.748)]
-RIDGE_HEAD = [(.492,.823),(.531,.863),(.677,.903),(.819,.941),(.939,.974),(.965,.951),
-              (.964,.868),(.939,.805),(.877,.766),(.775,.742),(.64,.747),(.533,.774)]
-
-
-MESA_HEAD = rounded_loop([(.568,.759),(.657,.812),(.875,.864),(.950,.867),
-                          (.934,.749),(.851,.695),(.678,.683),(.588,.707)],.16)
 # Mustang's bell-shaped undergrille widens at the splitter but rises to a
 # single rounded brow. Keep a painted rib to each independent brake inlet.
 MESA_LOWER_GRILLE = rounded_loop([(-.571,.070),(.571,.070),(.571,.195),(.469,.455),
                                   (-.469,.455),(-.571,.195)],.22)
-# Huracan main lens is a thin swept wedge, not a pencil-width stripe. The
-# inboard/back edge climbs onto the nose; do not enlarge the outside tips.
-ION_HEAD = [(.492,.766),(.563,.841),(.788,.924),(.952,.938),
-            (.927,.866),(.868,.791),(.774,.738),(.615,.705)]
-
 FRONT_BRAKE_DUCTS = {
     "crest": [(.704,.253),(.873,.229),(.928,.324),(.894,.504),(.755,.560),(.668,.476)],
     "mesa": rounded_loop([(.586,.205),(.846,.168),(.938,.292),(.887,.475),(.652,.439)],.22),
@@ -1107,13 +1095,9 @@ def build_grid_body(spec, variant):
               edges={"x0": "open", "x1": "seam", "s0": "seam", "s1": "seam"})
     add_panel(x0=x_rear_line, x1=rear_belt, s0=-s_hood, s1=s_hood,
               edges={"x0": "seam", "x1": "open", "s0": "seam", "s1": "seam"})
-    # Real front grille: the central part of the nose face is pushed 12 cm into the body.
-    front_pockets = []  # lamp recesses only; through-cut duct edges are clipped exactly below.
-    if exterior in ("crest","ridge","ion"):
-        front_pockets.append({"end": "x1", "mirror": True, "depth": 0.03,
-                              "poly": (ION_HEAD if exterior=="ion" else CREST_HEAD if variant=="crest" else RIDGE_HEAD)})
+    # Both lamp apertures follow the exact projector boundary below.
     add_panel(x0=x_front_line, x1=nose, s0=0.0, s1=1.0, closed=True,
-              edges={"x0": "seam", "x1": "cap"}, cap_pockets=front_pockets)
+              edges={"x0": "seam", "x1": "cap"}, cap_pockets=[])
     add_panel(x0=tail, x1=x_rear_line, s0=0.0, s1=1.0, closed=True, cell=.028, cap_steps=30,
               edges={"x0": "cap", "x1": "seam"})
     add_panel(x0=x_rear_line, x1=x_front_line, s0=s_sill, s1=1.0 - s_sill, material=gt3_body.SLOT_DUCT,
@@ -1143,48 +1127,6 @@ def build_grid_body(spec, variant):
                   edges={"x0": "seam", "x1": "seam", **side_edges})
         add_panel(x0=x_rear_line, x1=mirrored(door_rear_edge), s0=lo, s1=hi,
                   edges={"x0": "seam", "x1": "seam", **side_edges})
-
-    if variant == "flare" and exterior != "ion":
-        # Provide a flush, unpainted lamp seat on the OUTSIDE shell. Clip
-        # the actual facets to the ellipse so the paint boundary is not
-        # a staircase, and keep the cover supported even near a shut line.
-        ellipse = [(.708+.112*.982*math.cos(i*math.tau/36),
-                    .505+.115*.982*math.sin(i*math.tau/36)) for i in range(36)]
-        old_faces = mesh.faces
-        mesh.faces = []
-        for idx,slot,smooth in old_faces:
-            side = 1 if sum(mesh.verts[i][2] for i in idx)>0 else -1
-            surface = [mesh.verts[i] for i in idx]
-            if (max(q[0] for q in surface) < nose-.79 or
-                max(q[2]*side for q in surface)<.590 or min(q[2]*side for q in surface)>.826 or
-                max(q[1] for q in surface)<.385 or min(q[1] for q in surface)>.625):
-                mesh.add_face(idx,slot,smooth)
-                continue
-            outside = []
-            for i,(a,b) in enumerate(ellipse):
-                c,d = ellipse[(i+1)%len(ellipse)]
-                def signed(q):
-                    return (c-a)*(q[1]-b)-(d-b)*(side*q[2]-a)
-                left,right=[],[]
-                for q0,q1 in zip(surface,surface[1:]+surface[:1]):
-                    d0,d1=signed(q0),signed(q1)
-                    (left if d0>=0 else right).append(q0)
-                    if (d0>=0)!=(d1>=0):
-                        f=d0/(d0-d1)
-                        cross=tuple(x+f*(y-x) for x,y in zip(q0,q1))
-                        left.append(cross)
-                        right.append(cross)
-                if len(right)>=3:
-                    outside.append(right)
-                surface=left
-                if len(surface)<3:
-                    break
-            if len(surface)<3:
-                mesh.add_face(idx,slot,smooth)
-            else:
-                for fragment in outside:
-                    mesh.add_face(tuple(mesh.add_vertex(v) for v in fragment),slot,smooth)
-                mesh.add_face(tuple(mesh.add_vertex(v) for v in surface),gt3_body.SLOT_DUCT,smooth)
 
     def face_area(idx):
         total = Vector((0.0, 0.0, 0.0))
@@ -1276,9 +1218,8 @@ def build_grid_body(spec, variant):
     cut_fascia_duct(tail,1,-1,REAR_MOUTH[exterior],finish=(.915,.031,4))
     for side in ((-1,1) if exterior in ("ridge","ion") else (1,)):
         cut_fascia_duct(nose,side,1,FRONT_GRILLES[exterior],finish=(.91,.021,4))
+    gt3_optics.cut_headlamps(mesh,exterior,nose,cut_shell_aperture)
     if exterior=="mesa":
-        for side in (-1,1):
-            cut_fascia_duct(nose,side,1,MESA_HEAD)
         cut_fascia_duct(nose,1,1,MESA_LOWER_GRILLE,finish=(.91,.021,4))
     top_ducts=gt3_top_ducts(exterior,nose,front_belt,width)
     for kind,outline,depth in top_ducts:
@@ -1411,7 +1352,7 @@ def build_grid_body(spec, variant):
         [tri.vertices for tri in body.data.loop_triangles],
         all_triangles=True,
     )
-    details = build_grid_details(spec, variant, style, nose, tail, front_belt, body_point, upper, body_skin, shell_before_ports, skin, side_ports, outlets, exterior, top_ducts)
+    details = build_grid_details(spec, variant, style, nose, tail, front_belt, body_point, body_skin, shell_before_ports, skin, side_ports, outlets, exterior, top_ducts)
     details.extend(build_grid_interior(roof_front, roof_rear, front_belt, rear_belt,
                                        rear_deck, roof, width, body_point, variant, cabin_stations))
     collar=merge_parts("cabin_sill_join",collars,"M_CabinSillRubber",(.027,.030,.035,1.0))
@@ -1637,7 +1578,7 @@ def build_grid_interior(roof_front, roof_rear, cowl, rear_sill, belt, roof, widt
     return [cage, seat, trim, dash, steering, display, harness]
 
 
-def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper, body_skin, shell_before_ports, skin, side_ports, outlets, exterior, top_ducts):
+def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, body_skin, shell_before_ports, skin, side_ports, outlets, exterior, top_ducts):
     width = spec["dimensions"]["width"]
     wheelbase = spec["dimensions"]["wheelbase"]
     parts = {}
@@ -1645,28 +1586,6 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
     def add(name, material, color, geometry):
         key = (name, material, color)
         parts.setdefault(key, []).append(geometry)
-
-    def top_fraction(u):
-        for (left, low), (right, high) in zip(upper, upper[1:]):
-            if left <= abs(u) <= right and right > left:
-                return low + (high - low) * (abs(u) - left) / (right - left)
-        raise ValueError(f"top panel outside body section at {u}")
-
-    def top_project(x, u, lift):
-        px, y, z = body_point(x, u, top_fraction(u))
-        # Follow the mesh actually exported, including its triangulation at the shoulder.
-        hit, _, _, _ = body_skin.ray_cast(Vector((px, -z, y + 1.0)), Vector((0, 0, -1)))
-        if hit is not None:
-            y = hit.z
-        return px, y + lift, z
-
-    def fascia(point, side, lift, outline):
-        def project(u, v):
-            x, y, z = body_point(point, side * u, v)
-            # Front trim uses the clearance behind the splitter to retain its layer offsets.
-            return max(tail - 0.003, x + lift), y, z
-
-        return surface_panel(outline, project)
 
     def pocket(name, end, side, outline, inset, rim, floor, material="M_GridDuct", color=None):
         direction = 1 if end == nose else -1
@@ -1680,31 +1599,16 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
         add(f"{name}_bezels", "M_Carbon", carbon, fascia_bezel(outline, inner, project, rim, floor))
         add(name, material, color or duct, surface_panel(inner, lambda u, v: project(u, v, floor)))
 
-    def trim_ring(name, end, side, outline):
-        """Thin carbon frame around a lamp opening (keeps the frozen *_bezels part names)."""
-        direction = 1 if end == nose else -1
-
-        def project(u, v, depth):
-            x, y, z = body_point(end, side * u, v)
-            return x + direction * depth, y, z
-
-        cu, cv = (sum(p[a] for p in outline) / len(outline) for a in range(2))
-        outer = [(cu + (u - cu) * 1.08, cv + (v - cv) * 1.10) for u, v in outline]
-        add(f"{name}_bezels", "M_Carbon", carbon, fascia_bezel(outer, outline, project, 0.006, 0.002))
-
-    def decal(side, lift, outline):
-        return surface_panel(outline, lambda dx, u: top_project(nose + dx, side * u, lift))
-
     carbon = (0.016, 0.019, 0.024, 1.0)
     duct = (0.033, 0.039, 0.045, 1.0)
-    lens = (0.13, 0.18, 0.23, 1.0)
+    lens = (0.018, 0.022, 0.031, 1.0)
     light = (0.74, 0.88, 1.0, 1.0)
     red = (0.61, 0.015, 0.029, 1.0)
 
-    # ---- Lamp assemblies: housing cup, reflector, light units and a clear cover, built as solids ----------
+    # Shared optical batches; construction lives in gt3_optics.
     reflector = (0.30, 0.32, 0.36, 1.0)
-    cover_clear = (0.34, 0.38, 0.44, 0.16)
-    cover_red = (0.55, 0.012, 0.018, 0.42)
+    cover_clear = (0.33, 0.43, 0.54, 0.09)
+    cover_red = (0.18, 0.009, 0.014, 0.20)
 
     def centroid(poly):
         return tuple(sum(p[a] for p in poly) / len(poly) for a in range(2))
@@ -1759,113 +1663,6 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
                 out.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
         return out
 
-    def cells(poly, count, gap=0.012, axis=0):
-        lo, hi = min(p[axis] for p in poly), max(p[axis] for p in poly)
-        width_cell = (hi - lo) / count
-        result = []
-        for k in range(count):
-            piece = clip_poly(clip_poly(poly, axis, lo + k * width_cell + gap / 2, True),
-                              axis, lo + (k + 1) * width_cell - gap / 2, False)
-            if len(piece) >= 3:
-                result.append(piece)
-        return result
-
-    def lamp_assembly(prefix, outline, project, depth, floor, bars, bar, discs=(), barrel=None, cover=None):
-        c = centroid(outline)
-        inner = shrink(outline, 0.90, c)
-        add(f"{prefix}_bezels", "M_Carbon", carbon, fascia_bezel(outline, inner, project, 0.003, -depth))
-        add(*floor, surface_panel(inner, lambda u, v: project(u, v, -depth)))
-        for poly in bars:
-            for geometry in prism(poly, project, -depth + 0.002, -depth + 0.014):
-                add(*bar, geometry)
-        for dc, dr in discs:
-            ring = disc(project, dc, dr)
-            for geometry in prism(ring, project, -depth + 0.002, -0.004):
-                add(*barrel, geometry)
-            add(*bar, dome(shrink(ring, 0.80, dc), project, -0.004, 0.010))
-        if cover:
-            part, material, color = cover
-            add(part, material, color, surface_panel(
-                outline, lambda u, v: project(u, v, 0.002 + 0.007 * (1 - radial_q(outline, c, (u, v)) ** 2))))
-
-    lamp_seat_cache = {}
-
-    def lamp_project(side):
-        # Use the FINAL body, including painted/black fascia material changes.
-        # Never let a wraparound lens fall back to an idealised floating plane.
-        def project(u, v, d):
-            _, y, z = body_point(tail, side * u, v)
-            key = (round(y,7), round(z,7))
-            if key not in lamp_seat_cache:
-                hit, _, _, _ = body_skin.ray_cast(Vector((tail-.48,-z,y)), Vector((1,0,0)), 1.23)
-                if hit is None:
-                    raise ValueError(f"{exterior} unsupported tail lamp at {u:.4f}, {v:.4f}")
-                lamp_seat_cache[key] = hit.x
-            return lamp_seat_cache[key]-d,y,z
-        return project
-
-    def lamp_skin(poly, project, lift, subdivisions=4):
-        # Fill the actual (potentially concave) lens outline. Subdivide its
-        # triangles BEFORE projection so long chords cannot bridge the body.
-        vertices,faces,lookup=[],[],{}
-        def vertex(q):
-            k=tuple(round(x,9) for x in q)
-            if k not in lookup:
-                lookup[k]=len(vertices)
-                vertices.append(real_to_blender(*project(*q,lift(*q))))
-            return lookup[k]
-        def split(a,b,c,level):
-            if not level:
-                inds=tuple(vertex(q) for q in (a,b,c))
-                if len(set(inds))==3:faces.append(inds)
-                return
-            ab=tuple((x+y)*.5 for x,y in zip(a,b))
-            bc=tuple((x+y)*.5 for x,y in zip(b,c))
-            ca=tuple((x+y)*.5 for x,y in zip(c,a))
-            for triple in ((a,ab,ca),(ab,b,bc),(ca,bc,c),(ab,bc,ca)):
-                split(*triple,level-1)
-        for tri in tessellate_polygon([[Vector((*q,0.0)) for q in poly]]):
-            points=[poly[q] if isinstance(q,int) else tuple(q[:2]) for q in tri]
-            split(*points,subdivisions)
-        return vertices,faces
-
-    def mounted_lamp(prefix, outline, project, floor, bars, bar, cover):
-        # The black seat crosses the paint plane and meets the glazing at
-        # the same outline. No trim layer floats above the body.
-        c=centroid(outline)
-        outer=shrink(outline,1.018,c)
-        seats=(shrink(outline,1.029,c), outer, outline, shrink(outline,.988,c))
-        for p,q,d0,d1 in zip(seats,seats[1:],(-.009,-.002,.003),(-.002,.003,.004)):
-            add(f"{prefix}_bezels","M_Carbon",carbon,fascia_bezel(p,q,project,d0,d1))
-        add(*floor,lamp_skin(outline,project,lambda u,v:.0018))
-        # The light signatures keep their model-specific curves, but nothing
-        # can extend past the actual cover, including concave corner notches.
-        footprint=shrink(outline,.957,c)
-        cap=[tuple(t) for t in tessellate_polygon([[Vector((*q,0.0)) for q in footprint]])]
-        for poly in bars:
-            for inds in cap:
-                tri=[footprint[i] if isinstance(i,int) else tuple(i[:2]) for i in inds]
-                a,b,c0=tri
-                winding=1 if (b[0]-a[0])*(c0[1]-a[1])-(b[1]-a[1])*(c0[0]-a[0])>0 else -1
-                points=shrink(poly,.974)
-                for p,q in zip(tri,tri[1:]+tri[:1]):
-                    def cross(u):
-                        return winding*((q[0]-p[0])*(u[1]-p[1])-(q[1]-p[1])*(u[0]-p[0]))
-                    if len(points)<3:break
-                    cut=[]
-                    for u,v in zip(points,points[1:]+points[:1]):
-                        du,dv=cross(u),cross(v)
-                        if du>=0:cut.append(u)
-                        if (du>=0)!=(dv>=0):
-                            t=du/(du-dv)
-                            cut.append(tuple(x+(y-x)*t for x,y in zip(u,v)))
-                    points=cut
-                area=abs(sum(a*d-b*c1 for (a,b),(c1,d) in zip(points,points[1:]+points[:1])))*.5
-                if len(points)>=3 and area>1e-7:
-                    add(*bar,lamp_skin(points,project,lambda u,v:.0034,2))
-        add(*cover,lamp_skin(outline,project,
-            lambda u,v:.005+.0013*(1-radial_q(outline,c,(u,v))**2)))
-
     def front_project(side):
         def project(u, v, d):
             x, y, z = body_point(nose, side * u, v)
@@ -1883,22 +1680,6 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
                 pt,_,_,_=shell_before_ports.ray_cast(Vector((tail-.62,-z,y)),Vector((1,0,0)),.98)
                 rear_projection_cache[key]=pt.x if pt is not None and abs(pt.x-x)<.088 else x
             return rear_projection_cache[key]-d,y,z
-        return project
-
-    def flare_optic(side):
-        # Trace the actual outside skin from straight ahead at a fixed body
-        # width and height, so closing the hood slope does not turn a round
-        # lamp into a triangular reflector. Mirror the same depth solution.
-        cache = {}
-        def project(u, v, d):
-            pair = (round(u, 7), round(v, 7))
-            hit = cache.get(pair)
-            if hit is None:
-                p, _, _, _ = body_skin.ray_cast(Vector((nose+.8,-u,v)), Vector((-1,0,0)), 1.8)
-                if p is None:
-                    raise ValueError(f"Flare lamp projection missed front panel at {u:.3f},{v:.3f}")
-                hit = cache[pair] = p.x
-            return hit + d + .020, v, side * u
         return project
 
     def add_duct(prefix,outline,project,depth,mesh_fins=0):
@@ -1976,7 +1757,7 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
     head_bar = ("headlamp_elements", "M_GridHeadlight", light)
     head_barrel = ("headlamp_housings", "M_GridLens", lens)
     head_cover = ("headlamp_covers", "M_LampCoverClear", cover_clear)
-    rear_floor = ("rear_lamp_housings", "M_GridRedLens", (0.16, 0.012, 0.021, 1.0))
+    rear_floor = ("rear_lamp_housings", "M_GridRedLens", (0.047, 0.006, 0.009, 1.0))
     rear_bar = ("rear_lamps", "M_GridTaillight", red)
     rear_cover = ("rear_lamp_covers", "M_LampCoverRed", cover_red)
 
@@ -2191,40 +1972,11 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
         add("exhaust_recess_trim","M_ExhaustRecess",(.006,.007,.008,1),rolled_port(*args))
 
     for side in (-1, 1):
-        rear_light = [(0.45 if variant == "crest" else 0.04, 0.80), (0.87, 0.82),
-                      (0.92, 0.89), (0.90, 0.94), (0.44 if variant == "crest" else 0.04, 0.88)]
-        if exterior == "mesa":
-            lamp = MESA_HEAD
-            accents = [[(u,v),(u+.046,v+.006),(u+.053,v+.057),(u+.008,v+.052)]
-                       for u,v in ((.676,.721),(.753,.745),(.830,.769))]
-            lamp_assembly("headlamp_housings",lamp,front_project(side),.040,head_floor,
-                          accents,head_bar,discs=[((.628,.748),.015)],
-                          barrel=head_barrel,cover=head_cover)
-            trim_ring("headlamp_housings",nose,side,lamp)
-            segments = [[(u+.019,.819),(u+.047,.823),(u+.038,.878),(u+.052,.928),
-                         (u+.025,.927),(u,.879)] for u in (.525,.650,.775)]
-            # Ten authored perimeter points, not a densely tessellated
-            # rounded polygon followed by a second adaptive subdivision.
-            lens_poly = [(.478,.756),(.683,.753),(.861,.773),(.918,.812),
-                         (.929,.878),(.909,.942),(.871,.96),(.488,.953),
-                         (.461,.913),(.459,.798)]
-            mounted_lamp("rear_lamp_housings",lens_poly,lamp_project(side),rear_floor,segments,rear_bar,rear_cover)
-        elif exterior == "ion":
-            lamp = ION_HEAD
-            project = front_project(side)
-            y_led = [(.542,.772),(.689,.788),(.801,.899),(.824,.900),(.763,.805),(.902,.858),
-                     (.908,.838),(.750,.777),(.555,.751)]
-            lamp_assembly("headlamp_housings",lamp,project,.021,head_floor,
-                          [y_led],head_bar,discs=[((.636,.746),.015),((.748,.767),.015)],
-                          barrel=head_barrel,cover=head_cover)
-            trim_ring("headlamp_housings",nose,side,lamp)
-            lens_poly = [(.29,.833),(.675,.858),(.828,.900),(.911,.950),(.945,.892),(.943,.798),
-                         (.890,.769),(.792,.827),(.679,.835),(.30,.805)]
-            led = [(.313,.830),(.691,.858),(.818,.888),(.892,.940),(.914,.931),(.927,.877),
-                   (.928,.790),(.894,.787),(.893,.868),(.798,.864),(.694,.837),(.315,.813)]
-            mounted_lamp("rear_lamp_housings",lens_poly,lamp_project(side),rear_floor,[led],rear_bar,rear_cover)
-        elif variant == "crest":
-            lamp = CREST_HEAD
+        gt3_optics.front(exterior,side,nose,shell_before_ports,add,
+            (("headlamp_housings_bezels","M_Carbon",carbon),head_floor,head_barrel,head_bar,head_cover))
+        gt3_optics.rear(exterior,side,tail,body_skin,add,
+            (("rear_lamp_housings_bezels","M_Carbon",carbon),rear_floor,rear_bar,rear_cover))
+        if exterior=="crest":
             # Endurance lamps inside the cooling ducts with flow around them.
             project=front_project(side)
             for q in ((.764,.422),(.843,.385)):
@@ -2233,80 +1985,18 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
                 add(*head_floor,fascia_bezel(outer,inner,project,-.021,-.035))
                 add(*head_barrel,fascia_bezel(outer,outer,project,-.021,-.082))
                 add(*head_bar,dome(inner,project,-.032,.012))
-            # Inboard return and long upper LED line in the tapered AMG-type lens.
-            drl = [(.521,.795),(.536,.83),(.606,.88),(.732,.925),(.862,.942),
-                   (.875,.928),(.745,.904),(.616,.865),(.550,.819),(.554,.79),(.674,.767),(.671,.752),(.55,.778)]
-            blades = [[(u,.800),(u+.014,.863),(u+.031,.869),(u+.026,.812)] for u in (.635,.693,.751,.803)]
-            lamp_assembly("headlamp_housings", lamp, front_project(side), .021, head_floor,
-                          [drl,*blades],head_bar, discs=[((.682,.813),.015),((.758,.828),.016)],
-                          barrel=head_barrel,cover=head_cover)
-            trim_ring("headlamp_housings", nose, side, lamp)
-            rear_lens = [(.333,.804),(.409,.786),(.736,.799),(.853,.829),(.949,.907),
-                                      (.933,.953),(.811,.918),(.687,.910),(.397,.904),(.336,.867)]
-            mounted_lamp("rear_lamp_housings", rear_lens, lamp_project(side), rear_floor,
-                        cells([(.386,.823),(.738,.834),(.884,.881),(.886,.907),(.677,.884),(.386,.873)], 14), rear_bar, rear_cover)
-        else:
-            if variant == "flare":
-                lamp = [(.708+.112*math.cos(i*math.tau/36), .505+.115*math.sin(i*math.tau/36))
-                        for i in range(36)]
-                project = flare_optic(side)
-                modules=[]
-                for lateral in (.669,.748):
-                    for elevation in (.465,.546):
-                        modules.append([(lateral-.023,elevation-.012),(lateral+.023,elevation-.012),
-                                        (lateral+.022,elevation+.013),(lateral-.022,elevation+.013)])
-                units=[((u,v),.013) for u in (.668,.749) for v in (.465,.546)]
-                # An opaque full backing behind the optical elements prevents
-                # the curved, painted bumper panels showing through the clear cover.
-                # Give the open sheet outward normals on both mirrored halves.
-                vs, fs = surface_panel(shrink(lamp,.965),lambda u,v:project(u,v,-.015))
-                outward = []
-                for f in fs:
-                    a,b,c = [Vector(vs[k]) for k in f[:3]]
-                    outward.append(f if (b-a).cross(c-a).x>0 else tuple(reversed(f)))
-                add("headlamp_reflectors","M_GridReflector",reflector,(vs,outward))
-                lamp_assembly("headlamp_housings",lamp,project,.018,head_floor,modules,head_bar,
-                              discs=units,barrel=head_barrel,cover=head_cover)
-                outer = shrink(lamp,1.045)
-                skirt, faces = fascia_bezel(outer,lamp,project,-.042,.002)
-                add("headlamp_housings_bezels","M_Carbon",carbon,(skirt,faces))
-                # The 992 has no horizontal strip crossing its four
-                # projectors. The circular case takes the trim and the
-                # recessed retaining ring instead of another emitter.
-                inner = shrink(lamp,.914)
-                ring = shrink(lamp,.952)
-                add("front_lamp_recesses_bezels","M_Carbon",carbon,
-                    fascia_bezel(lamp,ring,project,.003,.0035))
-                add("front_lamp_recesses","M_GridLens",lens,
-                    fascia_bezel(ring,inner,project,.0035,-.007))
-            else:
-                slash=[[(u,.786),(u+.014,.871),(u-.006,.898),(u+.049,.901),(u+.036,.867),(u+.023,.793)]
-                       for u in (.661,.841)]
-                lamp_assembly("headlamp_housings",RIDGE_HEAD,front_project(side),.023,head_floor,
-                              slash,head_bar,discs=[((.593,.816),.015),((.775,.829),.018)],
-                              barrel=head_barrel,cover=head_cover)
-                lower=[(.67,.470),(.9,.45),(.958,.51),(.958,.68),(.864,.7),(.697,.63)]
-                pocket("front_lamp_recesses",nose,side,lower,.92,.025,.009,"M_GridLens",lens)
-                for u in (.79,.855,.915):
-                    add("headlamp_elements","M_GridHeadlight",light,
-                        fascia(nose,side,.016,[(u-.016,.538),(u+.014,.535),(u+.021,.624),(u-.017,.63)]))
+        elif exterior=="ridge":
+            lower=[(.67,.470),(.9,.45),(.958,.51),(.958,.68),(.864,.7),(.697,.63)]
+            pocket("front_lamp_recesses",nose,side,lower,.92,.016,.006,"M_GridLens",lens)
+            # Auxiliary endurance cluster: three small lens barrels, not a
+            # repetition of the main daytime bars below the headlamp.
+            project=front_project(side)
+            for u in (.775,.837,.899):
+                outer=disc(project,(u,.557),.021,14)
+                inner=shrink(outer,.67)
+                add(*head_floor,fascia_bezel(outer,inner,project,.020,.013))
+                add(*head_bar,dome(inner,project,.013,.007))
 
-            if variant == "flare":
-                if side == 1:
-                    # Single cover and a single middle LED strip: no doubled seam across the centre.
-                    full=[(-.905,.842),(-.839,.812),(-.49,.830),(.49,.830),(.839,.812),(.905,.842),
-                          (.907,.905),(.845,.930),(.50,.909),(-.50,.909),(-.845,.930),(-.907,.905)]
-                    emit=[(-.861,.866),(-.485,.868),(.485,.868),(.861,.866),(.86,.888),
-                          (.485,.884),(-.485,.884),(-.86,.888)]
-                    mounted_lamp("rear_lamp_housings",full,lamp_project(1),rear_floor,[emit],rear_bar,rear_cover)
-            else:
-                rear_lens=[(.398,.838),(.679,.810),(.861,.826),(.943,.878),(.932,.960),(.889,.976),
-                           (.807,.931),(.66,.921),(.394,.914)]
-                rear_emitters=[
-                    [(.44,.889),(.72,.876),(.85,.882),(.905,.938),(.907,.952),(.868,.923),(.737,.905),(.439,.906)],
-                    [(.51,.851),(.72,.840),(.84,.854),(.89,.902),(.874,.909),(.827,.875),(.709,.864),(.509,.870)],
-                ]
-                mounted_lamp("rear_lamp_housings",rear_lens,lamp_project(side),rear_floor,rear_emitters,rear_bar,rear_cover)
         # Side vent's rolled exterior is now part of the painted door.
         # Match its liner and inset vanes to the same rounded outline.
         def side_vent_project(x,y,depth):
@@ -2430,6 +2120,9 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
         if name in ("exhaust_surrounds", "exhaust_outlets", "exhaust_recess_trim", "rear_valence"):
             for poly in obj.data.polygons:
                 poly.use_smooth = name!="exhaust_outlets" or len(poly.vertices)<8
+        if name in ("headlamp_covers","rear_lamp_covers"):
+            for poly in obj.data.polygons:
+                poly.use_smooth = True
         if name == "mirror_caps":
             for poly in obj.data.polygons:
                 poly.use_smooth = len(poly.vertices) == 4

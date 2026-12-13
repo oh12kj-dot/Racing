@@ -11,7 +11,7 @@ from distribution import load_manifest, model_count
 manifest=load_manifest()
 families=manifest["models"]
 wheel_fit=os.environ.get("RACE_GT3_WHEEL_FIT")=="1"
-prefixes=("main_grille_","front_brake_duct_","bonnet_extractors_","fender_vents_","rear_wheel_duct_","side_duct_","mesa_lower_grille_","headlamp_","rear_lamp_","rear_valence","rear_finish_","rear_diffuser")
+prefixes=("front_lamp_","main_grille_","front_brake_duct_","bonnet_extractors_","fender_vents_","rear_wheel_duct_","side_duct_","mesa_lower_grille_","headlamp_","rear_lamp_","rear_valence","rear_finish_","rear_diffuser")
 def managed(k):
     return k in {"body","glass","front_splitter","roof_snorkel","cabin_sill_join","mirror_caps","mirror_glass","mirror_stems","roll_cage","rear_wing","rear_wing_stays","exhaust_surrounds","exhaust_outlets","exhaust_recess_trim","rear_lamps","grille_vanes","intakes","intakes_bezels","fender_vents","side_scoop_bezels","side_scoops"} or k.startswith(prefixes)
 def import_glb(name):
@@ -29,7 +29,9 @@ def import_glb(name):
     # import can simplify thin clipped fans and independent returns differently.
     for key in ("body","exhaust_surrounds","exhaust_outlets","exhaust_recess_trim",
                 "side_duct_walls","side_duct_core","rear_lamp_housings",
-                "rear_lamp_housings_bezels","rear_lamp_covers","rear_lamps"):
+                "rear_lamp_housings_bezels","rear_lamp_covers","rear_lamps",
+                "headlamp_elements","headlamp_covers","headlamp_reflectors",
+                "headlamp_housings_bezels","headlamp_housings"):
         if key not in meshes:
             continue
         asset=meshes[key]
@@ -61,6 +63,9 @@ try:
         assert all(2.4<x<3.0 for x in export_wb.values())
         result["source_wheelbases"]=export_wb
     new={n:import_glb(n) for n in families}
+    from build_gt3_optics import build_optical_finishes, finish_for
+    optical = build_optical_finishes(u)
+    result["optics"] = {}
     result["layouts"]={}
     for map_path in (manifest["play_map"],manifest["base_map"]):
         mapname=map_path.rsplit("/",1)[-1]
@@ -72,6 +77,7 @@ try:
             if t:groups[int(t[7:])].append(a)
         assert len(groups)==manifest["grid_count"]
         counts=Counter()
+        fitted=Counter()
         for i,actors in sorted(groups.items()):
             existing=defaultdict(list)
             mats={}
@@ -116,6 +122,17 @@ try:
                 c.set_mobility(u.ComponentMobility.MOVABLE)
                 if c.static_mesh!=mesh: assert c.set_static_mesh(mesh),part
                 c.set_collision_enabled(u.CollisionEnabled.NO_COLLISION)
+                finish=finish_for(name, part)
+                if finish:
+                    # Preserve the original GLB slot and mesh names. No
+                    # extra components, lights, materials per emitter or
+                    # changes to the pedal-driven rear_lamps binding.
+                    assert len(mesh.static_materials)==1,(name,part)
+                    c.set_material(0,optical[finish])
+                    assert c.get_material(0)==optical[finish]
+                    c.set_cast_shadow(False)
+                    fitted[part]+=1
+                    continue
                 for j,slot in enumerate(mesh.static_materials):
                     k=str(slot.material_slot_name)
                     # Existing paint and carbon use production (livery) MIDs; inner metals are independent.
@@ -123,6 +140,8 @@ try:
                     if m and not k.startswith("M_GT3"):
                         c.set_material(j,m)
             counts[name]+=1
+        assert len(fitted)==8 and set(fitted.values())=={manifest["grid_count"]}, (mapname,fitted)
+        result["optics"][mapname]=dict(fitted)
         expected=(model_count(manifest) if map_path==manifest["play_map"] else
                   {n:manifest["grid_count"]//len(manifest["base_models"]) for n in manifest["base_models"]})
         assert counts==expected,(mapname,counts)
