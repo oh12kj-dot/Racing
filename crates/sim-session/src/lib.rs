@@ -843,6 +843,23 @@ impl Pb2Config {
         }
     }
 
+    /// GT3 spectator variant of [`Self::app`]: the shipped UE app's GT3 field
+    /// (`SIM_PRESET_APP` with setup.mixed 2 or 3, selected in sim-ffi). Adds the
+    /// spectator GT3 field flags and `tow_look = 3` (sustained-following tactical
+    /// look). Note the asymmetry this preserves on purpose: the A1 evaluation of
+    /// `tow_look` failed its preregistered criteria as a *general* driver feature
+    /// (docs/attack-defence-contract.md), but mode 3 is part of the shipped GT3
+    /// product preset; `app()`/`pb2_current()` keep it off. Keep the FFI GT3
+    /// construction calling this function so the preset has one definition here.
+    pub fn app_gt3(expanded: bool, total_laps: u32) -> Self {
+        Pb2Config {
+            spectator_gt3: true,
+            spectator_gt3_expanded: expanded,
+            tow_look: 3,
+            ..Self::app(true, total_laps)
+        }
+    }
+
     /// The 6C acceptance race `n` (`pb2_6c_run`, `PB2_6C_RUN = n,...`): its seed and whether its
     /// field is mixed (`n >= 7`).
     pub fn race_6c(n: u64) -> (u64, bool) {
@@ -1859,6 +1876,19 @@ mod tests {
 
     fn session(arm: StrategyArm) -> RaceSession {
         RaceSession::new(AOYAMA, SPEC, PIT, 0x6C0A_0051, arm).expect("session builds")
+    }
+
+    #[test]
+    fn app_gt3_is_app_plus_gt3_preset() {
+        let base = Pb2Config::app(true, 5);
+        let gt3 = Pb2Config::app_gt3(false, 5);
+        assert!(gt3.spectator_gt3 && !gt3.spectator_gt3_expanded);
+        assert_eq!(gt3.tow_look, 3);
+        assert!(Pb2Config::app_gt3(true, 5).spectator_gt3_expanded);
+        // Everything else matches app(true, _): the GT3 preset is app plus the
+        // three product-only fields above (see Pb2Config::app_gt3 docs).
+        let stripped = Pb2Config { spectator_gt3: false, spectator_gt3_expanded: false, tow_look: 0, ..gt3 };
+        assert_eq!(stripped, base);
     }
 
     /// The launch from a grid behind the line is not a racing lap: a 1-lap race is still running

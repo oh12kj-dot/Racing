@@ -847,10 +847,10 @@ pub mod ffi {
             SIM_PRESET_APP => sim_session::Pb2Config::app(mixed, sim_session::UNLIMITED_LAPS),
             p => return Err(format!("unknown preset {p}")),
         };
-        config.spectator_gt3 = gt3;
-        config.spectator_gt3_expanded = gt3 && setup.mixed == 3;
         if gt3 {
-            config.tow_look = 3; // Sustained-following tactical look in the GT3 app preset.
+            // Single definition of the GT3 product preset lives in sim-session
+            // (spectator flags + tow_look=3); keep this construction thin.
+            config = sim_session::Pb2Config::app_gt3(setup.mixed == 3, config.total_laps);
         }
         config.follow_gap_dr = flag("follow_gap_dr", setup.follow_gap_dr)?;
         config.follow_gap_geom = flag("follow_gap_geom", setup.follow_gap_geom)?;
