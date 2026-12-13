@@ -963,6 +963,9 @@ impl World {
     pub fn set_green_pass_preparation(&mut self, enabled: bool) {
         for driver in self.drivers.iter_mut().flatten() {
             driver.experimental_green_preparation(enabled);
+            // The clear-road release is validated for dry grip only. Damp
+            // tyres need a separate projected lateral-clearance policy.
+            driver.set_clear_road_release(enabled && self.surface_condition == SurfaceCondition::Dry);
         }
     }
 
