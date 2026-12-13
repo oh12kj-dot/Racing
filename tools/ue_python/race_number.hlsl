@@ -1,8 +1,5 @@
 // The body meshes share a car-space origin with X forward, Y right, and Z up (centimetres).
 // Part 1: the livery graphics (style chosen by car number), part 2: door/hood number plates.
-const float3 ink = float3(0.010, 0.013, 0.020);
-const float3 paper = float3(0.86, 0.85, 0.80);
-
 float px=P.x;
 float py=abs(P.y);
 float pz=P.z;
@@ -28,49 +25,112 @@ float broad=number%3==0 ? .74*spine*upper : .60*pin*flank*lowerFade;
 livery=lerp(livery,trim,broad);
 // Avoid a painted-in shading gradient; the body and clear coat are lit by the scene.
 
-// Number plates: door panels and a hood panel.
-float2 side = float2(0.5 + sign(P.y) * (P.x - 25.0) / 70.0, (60.0 - P.z) / 40.0);
-float2 hood = float2(0.5 - P.y / 46.0, (P.x - 121.0) / 31.0);
-bool isDoor = abs(P.y) > 71.0;
-bool isHood = P.z > 50.0 && abs(P.y) < 26.0;
-float2 uv = isDoor ? side : hood;
-if ((!isDoor && !isHood) || any(uv <= 0.0) || any(uv >= 1.0))
+// One material, one paint surface: no overlay mesh or decal depth fighting.
+struct RacePanel
+{
+    float Box(float2 p, float2 halfSize, float radius)
+    {
+        float2 d = abs(p)-halfSize+radius;
+        return length(max(d,0.0))+min(max(d.x,d.y),0.0)-radius;
+    }
+    float Stroke(float2 p, float2 a, float2 b)
+    {
+        float2 d=b-a;
+        return length(p-a-d*saturate(dot(p-a,d)/dot(d,d)));
+    }
+    // Original monoline numerals. Slight bevels and rounded joins keep them readable
+    // at distance; a derivative-width edge replaces the old 5x7 pixel lattice.
+    float Glyph(float2 p, int n)
+    {
+        const float2 A=float2(.27,.14), B=float2(.71,.14);
+        const float2 C=float2(.81,.25), D=float2(.81,.41);
+        const float2 E=float2(.71,.49), F=float2(.30,.49);
+        const float2 G=float2(.19,.25), H=float2(.19,.39);
+        const float2 I=float2(.81,.60), J=float2(.81,.75);
+        const float2 K=float2(.71,.86), L=float2(.29,.86);
+        const float2 M=float2(.19,.75), N=float2(.19,.60);
+        if (n==0)
+        {
+            float2 q=abs(p-float2(.5,.5));
+            return abs(Box(q,float2(.31,.36),.11));
+        }
+        if (n==1)
+            return min(Stroke(p,float2(.29,.29),float2(.53,.14)),min(
+                       Stroke(p,float2(.53,.14),float2(.53,.86)),
+                       Stroke(p,float2(.30,.86),float2(.74,.86))));
+        if (n==2)
+            return min(min(Stroke(p,G,A),Stroke(p,A,B)),min(min(Stroke(p,B,C),Stroke(p,C,D)),
+                   min(min(Stroke(p,D,float2(.19,.76)),Stroke(p,float2(.19,.76),float2(.19,.86))),
+                       Stroke(p,float2(.19,.86),float2(.81,.86)))));
+        if (n==3)
+            return min(min(Stroke(p,A,B),Stroke(p,B,C)),min(min(Stroke(p,C,D),Stroke(p,D,E)),
+                   min(Stroke(p,E,F),min(min(Stroke(p,E,I),Stroke(p,I,J)),
+                   min(Stroke(p,J,K),Stroke(p,K,L))))));
+        if (n==4)
+            return min(min(Stroke(p,float2(.59,.14),float2(.19,.59)),
+                           Stroke(p,float2(.19,.59),float2(.85,.59))),
+                           Stroke(p,float2(.65,.14),float2(.65,.86)));
+        if (n==5)
+            return min(min(Stroke(p,float2(.80,.14),float2(.20,.14)),Stroke(p,float2(.20,.14),F)),
+                   min(min(Stroke(p,F,E),Stroke(p,E,I)),min(Stroke(p,I,J),
+                   min(Stroke(p,J,K),min(Stroke(p,K,L),Stroke(p,L,M))))));
+        if (n==6)
+            return min(min(Stroke(p,B,A),Stroke(p,A,G)),min(Stroke(p,G,M),
+                   min(min(Stroke(p,M,L),Stroke(p,L,K)),min(Stroke(p,K,J),
+                   min(min(Stroke(p,J,I),Stroke(p,I,E)),min(Stroke(p,E,F),Stroke(p,F,N)))))));
+        if (n==7)
+            return min(Stroke(p,float2(.19,.14),float2(.81,.14)),
+                       Stroke(p,float2(.81,.14),float2(.43,.86)));
+        if (n==8)
+        {
+            float upper=abs(Box(p-float2(.5,.32),float2(.30,.18),.11));
+            float lower=abs(Box(p-float2(.5,.66),float2(.31,.20),.11));
+            return min(upper,lower);
+        }
+        return min(min(Stroke(p,A,B),Stroke(p,B,C)),min(Stroke(p,C,J),
+               min(min(Stroke(p,J,K),Stroke(p,K,L)),min(Stroke(p,A,G),
+               min(Stroke(p,G,H),min(Stroke(p,H,F),min(Stroke(p,F,E),Stroke(p,E,D))))))));
+    }
+    float Cover(float d, float aa)
+    {
+        return 1.0-smoothstep(-aa,aa,d);
+    }
+};
+
+RacePanel panel;
+const float3 ink=float3(.016,.018,.021);
+const float3 paper=float3(.83,.84,.83);
+// Positions are existing body-local projections. Negative/positive Y are read in
+// opposite directions so numbers read normally from each side of the same car.
+bool isDoor=abs(P.y)>71.0;
+bool isHood=P.z>50.0 && abs(P.y)<26.0;
+float2 side=float2(sign(P.y)*(P.x-25.0)/61.0,(40.0-P.z)/42.0);
+float2 hood=float2(-P.y/43.0,(P.x-136.5)/37.0);
+float2 q=isDoor ? side : hood;
+float2 dudv=isDoor ? fwidth(side) : fwidth(hood);
+if (!isDoor && !isHood)
+    return livery;
+float aa=clamp(.70*max(dudv.x,dudv.y),.001,.065);
+if (any(abs(q)>.53+aa))
     return livery;
 
-const float3 badge = lerp(ink, trim, 0.12);
-float3 color = paper;
-if (uv.x < 0.03 || uv.x > 0.97 || uv.y < 0.04 || uv.y > 0.96)
-    color = ink;
-else if (uv.y > 0.74)
-    color = badge;
+float outer=panel.Cover(panel.Box(q,float2(.50,.49),.033),aa);
+float inset=panel.Cover(panel.Box(q,float2(.487,.476),.029),aa);
+float3 vinyl=lerp(ink,paper,inset);
+float stripe=1.0-smoothstep(-aa,aa,q.y+(isDoor ? .312 : .366));
+float3 band=lerp(float3(.048,.060,.071), saturate(trim)*.68,.44);
+vinyl=lerp(vinyl,band,stripe*inset);
+// Two restrained registration keys on the header, not a copied series/sponsor logo.
+float keyOne=panel.Cover(panel.Box(q-float2(-.366,-.393),float2(.055,.017),.005),aa);
+float keyTwo=panel.Cover(panel.Box(q-float2(-.276,-.393),float2(.012,.017),.004),aa);
+vinyl=lerp(vinyl,paper,.60*(keyOne+keyTwo)*stripe*inset*(isDoor ? 1.0 : 0.0));
 
-int tens = number / 10;
-int ones = number - tens * 10;
-float2 glyph = float2((uv.x - (tens > 0 ? 0.19 : 0.36)) * 18.0, (uv.y - 0.11) * 12.5);
-int symbol = -1;
-if (uv.y < 0.74)
-{
-    if (tens > 0 && glyph.x < 5.0)
-        symbol = tens;
-    else
-    {
-        glyph.x -= tens > 0 ? 6.0 : 0.0;
-        symbol = ones;
-    }
-}
-else if (uv.y < 0.96)
-{
-    glyph = float2((uv.x - 0.335) * 51.0, (uv.y - 0.774) * 45.0);
-    int letter = (int)floor(glyph.x / 6.0);
-    glyph.x -= letter * 6.0;
-    if (letter >= 0 && letter < 3)
-        symbol = 10 + letter;
-}
-if (symbol >= 0 && all(glyph >= 0.0) && glyph.x < 5.0 && glyph.y < 7.0)
-{
-    static const uint rows[91] = { GLYPH_ROWS };
-    uint bits = rows[7 * symbol + (int)glyph.y];
-    if (((bits >> (4 - (int)glyph.x)) & 1) != 0)
-        color = (uv.y < 0.74) ? ink : paper;
-}
-return color;
+int tens=number/10;
+float yg=(q.y+(isDoor ? .295 : .345))/(isDoor ? .75 : .80);
+float width=tens>0 ? .37 : .46;
+float center=tens>0 ? (q.x<0.0 ? -.206 : .206) : 0.0;
+int n=(tens>0 && q.x<0.0) ? tens : number-10*tens;
+float d=panel.Glyph(float2(.5+(q.x-center)/width,yg),n)-.089;
+float ga=clamp(.58*max(dudv.x/width,dudv.y/.75),.002,.17);
+float glyph=panel.Cover(d,ga)*inset*(1.0-stripe);
+return lerp(livery,lerp(vinyl,ink,glyph),outer);

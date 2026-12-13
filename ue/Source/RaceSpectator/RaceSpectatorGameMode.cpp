@@ -1100,8 +1100,18 @@ void ARaceSpectatorGameMode::ApplyLiveries()
 		return;
 	}
 	HudModel->CarColors.Init(FLinearColor::Transparent, SimMaxCars);
-	UMaterialInterface* NumberPaint = LoadObject<UMaterialInterface>(nullptr,
-		TEXT("/Game/Spike/Materials/M_RaceNumber.M_RaceNumber"), nullptr, LOAD_NoWarn);
+	UMaterialInterface* NumberPaint = nullptr;
+	if (!FParse::Param(FCommandLine::Get(), TEXT("SimAppLegacyNumbers")))
+	{
+		NumberPaint = LoadObject<UMaterialInterface>(nullptr,
+			TEXT("/Game/Spike/Materials/M_RaceNumberV2.M_RaceNumberV2"), nullptr, LOAD_NoWarn);
+	}
+	if (!NumberPaint)
+	{
+		NumberPaint = LoadObject<UMaterialInterface>(nullptr,
+			TEXT("/Game/Spike/Materials/M_RaceNumber.M_RaceNumber"), nullptr, LOAD_NoWarn);
+	}
+	UE_LOG(LogTemp, Display, TEXT("[Livery] registration panel material: %s"), *GetNameSafe(NumberPaint));
 	int32 Painted = 0;
 	int32 Numbered = 0;
 	for (int32 Car = 0; Car < CarActors.Num(); ++Car)
