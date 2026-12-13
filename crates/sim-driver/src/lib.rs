@@ -48,6 +48,7 @@ mod r5b;
 mod rejoin;
 mod risk;
 mod room;
+mod wet_room;
 mod snapshot;
 #[cfg(test)]
 mod launch_sweep;
