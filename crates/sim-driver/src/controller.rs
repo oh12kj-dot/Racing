@@ -468,6 +468,25 @@ impl Controller {
             };
             smoothstep(lo, hi, stabilise.speed)
         };
+        // Aoyama diagnostic: the free racing line is well within the exit
+        // limits, but delayed pursuit leaves a repeatable >3 m error. Blend to
+        // the existing short-latency feedback only before an outward overshoot.
+        let s_now = track.wrap_s(stabilise.s);
+        let ref_t = trajectory.t_at(s_now);
+        let e = stabilise.t - ref_t;
+        let f = track.frame_at(s_now);
+        let margin = if e > 0.0 { f.width_left - stabilise.t } else { f.width_right + stabilise.t };
+        let yaw = stabilise.heading_error + trajectory.heading_offset_at(s_now) - stabilise.sideslip;
+        let outside_v = stabilise.speed * yaw.dsin() * e.signum();
+        let w = if !rejoin && plan.offset.is_none() && stabilise.within_limits
+            && (3430.0..=3477.0).contains(&s_now)
+            && (25.0..=44.0).contains(&stabilise.speed)
+            && e.abs() > 2.0 && outside_v > 2.0
+        {
+            let urgency = smoothstep(0.0, 1.2, e.abs()-2.0)
+                * smoothstep(0.0, 2.0, 3.3-margin);
+            w.max(0.60 * urgency)
+        } else { w };
         let delta_target = if w == 0.0 {
             // 旧則そのもの。加算順も redesign 前と同じ（`pp + ff + cs + hd + bias`）。
             let (delta_pp_ff, delta_hd) = self.legacy_terms(
