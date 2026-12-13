@@ -273,6 +273,8 @@ pub struct World {
     /// 直近 tick で各車へ実際に渡した `AeroWake`。`vehicles` と並行。読み出し専用。
     last_aero_wakes: Vec<sim_vehicle::AeroWake>,
     last_vehicle_contact: Vec<Option<sim_vehicle::ContactWrench>>,
+    // None keeps the unmodified contact/drive path; Some stores reused per-tick scratch.
+    contact_consequence: Option<Vec<f64>>,
     /// Avoidance（緊急回避の横移動。ADR-0011 §4）を許すか。**既定 `true`**（回避既定有効化の
     /// 裁定・2026-09-27: 回避無効では、停止したハザードの後ろで後続が立ち往生する）。`false`
     /// は回帰試験・比較用のスイッチで、`set_traffic_avoidance_enabled(false)` で明示的に
@@ -463,6 +465,7 @@ impl World {
             wake_trail: false,
             last_aero_wakes: Vec::new(),
             last_vehicle_contact: Vec::new(),
+            contact_consequence: None,
             traffic_avoidance_enabled: true,
             attack_options: AttackOptions::default(),
             dive_limit_errors: Vec::new(),
@@ -522,6 +525,12 @@ impl World {
             venue_walls: None,
             venue_surfaces: None,
         }
+    }
+
+    /// Enable modest persistent high-speed power loss after severe vehicle contact.
+    /// Select before stepping a new race; disabling does not repair any recorded damage.
+    pub fn set_contact_consequence(&mut self, enabled: bool) {
+        self.contact_consequence = enabled.then(Vec::new);
     }
 
     /// Runs the per-car phases of each step (the Driver phase and every car's vehicle step and
@@ -1690,6 +1699,7 @@ impl World {
             wake_trail,
             last_aero_wakes,
             last_vehicle_contact,
+            contact_consequence,
             tick,
             withdrawn,
             step_pool,
@@ -1705,7 +1715,17 @@ impl World {
         // まとめて計算する（`docs/phase-3-contact.md` §1・§5）。車が 1 台以下なら
         // 空スライスのみで、既存の単独走行経路とビット単位で不変。
         let external_forces = crate::prof::time(crate::prof::Slot::Contact, || {
-            crate::contact::compute_external_forces(track, vehicles, withdrawn)
+            if let Some(loss) = contact_consequence.as_mut() {
+                loss.resize(vehicles.len(), 0.0);
+                loss.fill(0.0);
+                let forces = crate::contact::compute_external_forces_observed(track, vehicles, withdrawn, Some(loss));
+                for (entry, &target) in vehicles.iter_mut().zip(loss.iter()) {
+                    if target > 0.0 { entry.vehicle.record_contact_power_loss(target); }
+                }
+                forces
+            } else {
+                crate::contact::compute_external_forces(track, vehicles, withdrawn)
+            }
         });
         last_vehicle_contact.resize(vehicles.len(), None);
         for (latest, contacts) in last_vehicle_contact.iter_mut().zip(&external_forces) {

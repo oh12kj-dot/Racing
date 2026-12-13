@@ -1241,6 +1241,34 @@ pub mod ffi {
         copy_to_buffer(status, out, cap, written)
     }
 
+
+    /// Configure opt-in severe contact consequence before the first race tick; default off.
+    ///
+    /// # Safety
+    /// `race` must be an exclusive live race handle.
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_enable_contact_consequence(race: *mut SimRace, enabled: u32) -> i32 {
+        if race.is_null() { return SIM_ERR_NULL_HANDLE; }
+        if enabled > 1 || !unsafe { &mut *race }.inner.configure_contact_consequence(enabled != 0) {
+            return SIM_ERR_INVALID_ARGUMENT;
+        }
+        SIM_OK
+    }
+
+    /// Read the maximum persistent power loss recorded per vehicle, in ID order.
+    ///
+    /// # Safety
+    /// Follow the buffer and handle requirements of `sim_race_car_status`.
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_contact_power_loss(
+        race: *const SimRace, out: *mut f64, cap: u32, written: *mut u32,
+    ) -> i32 {
+        if race.is_null() { return SIM_ERR_NULL_HANDLE; }
+        let losses: Vec<_> = unsafe { &*race }.inner.world().vehicles()
+            .iter().map(|e| e.vehicle.contact_power_loss()).collect();
+        copy_to_buffer(losses, out, cap, written)
+    }
+
     /// Analogue pedal values applied to the last simulation tick.
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
