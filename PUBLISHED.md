@@ -1,0 +1,6 @@
+# Published 19:48 JST 2026-12-12
+Verified same Race Spectator.lnk target dist/RaceSpectator-official-results-20261212/RaceSpectator.exe with correct working directory and unchanged -SimAppVenueWalls.
+Main 8f0ca2c9 (isolated 2825e360) on c808601d. Exact DLL SHA FE7530AF10615F345A870A08C8B29966D066F686815E4BEEEB82643BE678F29D.
+69 file manifest matches previous package except DLL. Native 5-key and 8-click QA passed in staging. Prior shortcut backup in this folder. No running processes stopped or unrelated UE assets/config touched; no push.
+Paired 8x91: physical rows 213528 exact, #5 P4 at checker 756.5s remains P4 even after physical retirement at 808.6, no physics changes. 24 legal pits, 13 pass markers, 889.70 terminal both. 5x1 337080 physical rows exact, 10 genuine pre-checker retirements, 2 pass markers, 702.25 terminal both. Lapped official finish is first valid crossing after leader; raw physical laps and lifecycle remain available separately. Existing final tower has its own checker latch.
+User update Sentinel_76fe639a63988191b3ae83d5036a62a6. No general passing change: 4 retained/independent replay conditions did not reproduce repeated clearly viable same-lane refusal after rollout. Realistic accidental contact is not a bug on its own; revisit from last recorded race setup if user reports repeatable defects.
