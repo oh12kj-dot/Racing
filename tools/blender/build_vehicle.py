@@ -1688,12 +1688,15 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, body_
         wheel_vent = prefix=="fender_vents"
         if wheel_vent:
             depth=min(depth,.026)
-        mouth=shrink(outline,.91)
+        # Clip blades to their seats rather than the smaller cooler core.
+        # The few mm beyond the wall are hidden inside the rolled edge.
+        socket=shrink(outline,.962)
         throat=shrink(outline,.82)
         # Upper lip is sealed into the painted body. Start this liner
         # behind that roll with a slight hidden overlap, not at the paint plane.
         add(prefix+"_walls","M_GT3DuctReturn",(.018,.021,.025,1),
-            fascia_bezel(shrink(outline,.932),throat,project,-.019,-depth))
+            fascia_bezel(shrink(outline,.936),throat,project,
+                         -.005 if prefix in ("main_grille","front_brake_duct") else -.014,-depth))
         core_color=(.145,.170,.188,1) if mesh_fins else (.029,.034,.038,1)
         add(prefix+"_core","M_GT3CoolerCore",core_color,surface_panel(throat,lambda u,v:project(u,v,-depth)))
         if mesh_fins:
@@ -1701,7 +1704,7 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, body_
             for k in range(mesh_fins):
                 v=low+(high-low)*(k+.55)/mesh_fins
                 half=(high-low)*.15/mesh_fins
-                fin=clip_poly(clip_poly(throat,1,v-half,True),1,v+half,False)
+                fin=clip_poly(clip_poly(shrink(outline,.84),1,v-half,True),1,v+half,False)
                 if len(fin)>=3:
                     add(prefix+"_fins","M_GT3CoolerFins",(.195,.218,.232,1),
                         surface_panel(fin,lambda u,v:project(u,v,-depth+.0025),rings=2,edge_steps=4))
@@ -1718,7 +1721,7 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, body_
             for k in range(count):
                 pos=lo+(hi-lo)*(k+.55)/count
                 span=(hi-lo)*(.31 if wheel_vent else .37 if bonnet else .22)/count
-                blade=clip_poly(clip_poly(throat,axis,pos-span,True),axis,pos+span,False)
+                blade=clip_poly(clip_poly(socket,axis,pos-span,True),axis,pos+span,False)
                 if len(blade)<3: continue
                 # On the bonnet, expose the upstream edges just under the
                 # skin and leave free slots between successive blades.
@@ -1764,29 +1767,42 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, body_
     outline = FRONT_GRILLES[exterior]
     for grille_side in ((-1, 1) if exterior in ("ridge","ion") else (1,)):
         proj = front_project(grille_side)
-        inner = shrink(outline, .93)
+        # At the lip, each end of a blade disappears into its mounting
+        # channel; the main portion bows forward between the two seats.
+        inner = shrink(outline, .953)
+        def vane(u,v,d):
+            r = radial_q(outline, centroid(outline), (u,v))
+            t = min(1., max(0., (r-.72)/.224))
+            return proj(u,v,d-.045*t*t*(3-2*t))
         add_duct("main_grille",outline,proj,.156,20)
         if exterior=="mesa":
-            for j,v in enumerate((.525,.560,.596,.632,.669,.705)):
-                for i in range(-8,9):
-                    x=i*.062+(j%2)*.031
-                    if abs(x)>.569: continue
-                    h=.018; w=.024
-                    xs=[(x-w,v),(x-w*.50,v-h),(x+w*.50,v-h),
-                        (x+w,v),(x+w*.50,v+h),(x-w*.50,v+h)]
-                    if abs(x)>.475 or (v<.56 and abs(x)>.43) or (abs(x)>.33 and .565<v<.73): continue
-                    grid_proj=lambda a,b,d:proj(a,b,d-.032)
-                    add("grille_vanes","M_GridVane",(.065,.069,.074,1),
-                        fascia_bezel(xs,shrink(xs,.75),grid_proj,.003,-.010))
+            # A contiguous, folded honeycomb screen. Adjacent flat-sided
+            # cells share their front edge, with the final columns let
+            # into the frame. The two driving lamps sit ahead of this net.
+            w, h = .032, .024
+            for i in range(-11,12):
+                x = i * 1.5 * w
+                for j in range(-3,4):
+                    v = .61 + (2*j + i%2)*h
+                    if v < .476 or v > .744: continue
+                    if abs(x) > .506+(v-.61)*.32: continue
+                    outer = [(x-w,v),(x-w*.5,v-h),(x+w*.5,v-h),
+                             (x+w,v),(x+w*.5,v+h),(x-w*.5,v+h)]
+                    verts = [real_to_blender(*proj(u,z,d))
+                             for poly,d in ((outer,-.053),(shrink(outer,.795),-.064))
+                             for u,z in poly]
+                    faces = [(k,(k+1)%6,(k+1)%6+6,k+6) for k in range(6)]
+                    add("grille_vanes","M_GridVane",(.065,.069,.074,1),(verts,faces))
             # Mustang inboard projectors sit with the grille, not above it.
             for direction in (-1,1):
                 ux=direction*.415; vy=.610
                 ellipse=[(ux+.060*math.cos(k*math.tau/28),vy+.075*math.sin(k*math.tau/28)) for k in range(28)]
                 inset=[(ux+.044*math.cos(k*math.tau/28),vy+.053*math.sin(k*math.tau/28)) for k in range(28)]
-                add("headlamp_housings","M_GridLens",lens,fascia_bezel(ellipse,inset,proj,-.018,-.047))
+                add("headlamp_housings","M_GridLens",lens,fascia_bezel(ellipse,inset,proj,-.018,-.061))
                 add("headlamp_reflectors","M_GridReflector",reflector,surface_panel(inset,lambda u,v:proj(u,v,-.052)))
                 lit=[(ux+.025*math.cos(k*math.tau/20),vy+.032*math.sin(k*math.tau/20)) for k in range(20)]
-                add("headlamp_elements","M_GridHeadlight",light,surface_panel(lit,lambda u,v:proj(u,v,-.047)))
+                for piece in prism(lit,proj,-.056,-.047):
+                    add("headlamp_elements","M_GridHeadlight",light,piece)
         elif variant == "crest":
             # Badge carrier and original mountain medallion.
             ring = disc(proj,(0.,.485),.105,36)
@@ -1795,21 +1811,23 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, body_
             bright = ("headlamp_reflectors","M_GridReflector",reflector)
             add(*alloy,fascia_bezel(ring,ring,proj,.002,.030))
             add(*bright,fascia_bezel(ring,hub,proj,.030,.031))
+            add(*alloy,fascia_bezel(ring,hub,proj,.018,.027))
             add(*alloy,surface_panel(hub,lambda u,v:proj(u,v,.027),rings=2,edge_steps=2))
             for lo,peak,hi in ((-.076,-.023,.033),(-.008,.031,.075)):
                 mark=[(lo,.438),(peak,.559 if peak<0 else .511),(hi,.438)]
-                add(*bright,surface_panel(mark,lambda u,v:proj(u,v,.032)))
+                for piece in prism(mark,proj,.025,.032):
+                    add(*bright,piece)
             for k in range(-7, 8):
                 u = k * .078
                 poly = clip_poly(clip_poly(inner, 0, u-.008, True), 0, u+.008, False)
                 if len(poly) >= 3:
-                    for piece in prism(shrink(poly,.94),proj,.007,.020):
+                    for piece in prism(poly,vane,-.008,.019):
                         add("grille_vanes", "M_GridVane", (0.085, 0.092, 0.098, 1.0), piece)
         else:
             for v in ((.29,.36,.43) if variant == "flare" else (.305,.56,.765)):
                 poly = clip_poly(clip_poly(inner, 1, v, True), 1, v+(.044 if variant == "ridge" else .016), False)
                 if len(poly) >= 3:
-                    for piece in prism(shrink(poly,.94),proj,.007,.021):
+                    for piece in prism(poly,vane,-.012,.014):
                         add("grille_vanes", "M_GridVane", (0.085, 0.092, 0.098, 1.0), piece)
 
     # The old flat rear rectangle is gone. A shared lip/return meshes
@@ -1819,7 +1837,7 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, body_
     tunnel=shrink(lip,.816)
     project=rear_project(1)
     add("rear_valence","M_RearChannel",(.021,.028,.034,1),
-        fascia_bezel(shrink(lip,.933),tunnel,project,-.029,-.176))
+        fascia_bezel(shrink(lip,.933),tunnel,project,-.022,-.212))
     add("rear_valence_back","M_RearChannel",(.021,.028,.034,1),
         surface_panel(tunnel,lambda u,v:project(u,v,-.212)))
     # Curved diffuser floor with segmented fin channels. Where exact
@@ -1983,8 +2001,8 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, body_
                 outer=disc(project,q,.033,18)
                 inner=shrink(outer,.79)
                 add(*head_floor,fascia_bezel(outer,inner,project,-.021,-.035))
-                add(*head_barrel,fascia_bezel(outer,outer,project,-.021,-.082))
-                add(*head_bar,dome(inner,project,-.032,.012))
+                add(*head_barrel,fascia_bezel(outer,outer,project,-.021,-.117))
+                add(*head_bar,dome(inner,project,-.035,.012))
         elif exterior=="ridge":
             lower=[(.67,.470),(.9,.45),(.958,.51),(.958,.68),(.864,.7),(.697,.63)]
             pocket("front_lamp_recesses",nose,side,lower,.92,.016,.006,"M_GridLens",lens)
@@ -2006,13 +2024,13 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, body_
         mouth=SIDE_SCOOPS.get(exterior,SIDE_MOUTH)
         inner_vent=shrink(mouth,.76)
         add("side_duct_walls","M_GT3DuctReturn",(.018,.021,.025,1),
-            fascia_bezel(shrink(mouth,.91),inner_vent,side_vent_project,-.022,-.063))
+            fascia_bezel(shrink(mouth,.91),inner_vent,side_vent_project,-.014,-.064))
         add("side_duct_core","M_GT3CoolerCore",(.052,.061,.068,1),
             surface_panel(inner_vent,lambda x,y:side_vent_project(x,y,-.064)))
         xmin,xmax=min(q[0] for q in inner_vent),max(q[0] for q in inner_vent)
         for x in ([xmin+(xmax-xmin)*i/6 for i in range(1,6)]
                   if exterior in SIDE_SCOOPS else (-.666,-.64,-.613,-.587,-.56)):
-            blade=clip_poly(clip_poly(inner_vent,0,x-.0025,True),0,x+.0025,False)
+            blade=clip_poly(clip_poly(shrink(mouth,.864),0,x-.0025,True),0,x+.0025,False)
             if len(blade)>=3:
                 add("side_duct_louvers","M_GT3Louver",(.049,.055,.061,1),
                     surface_panel(blade,lambda u,v:side_vent_project(u,v,-.045+(u-x)*1.7)))
@@ -2074,7 +2092,7 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, body_
                     ((.52,.16,-.004),(.37,.59,-.002),(.16,.89,0),(0.,1.,0),(-.37,.99,0),
                      (-.48,.92,0),(-.52,.83,0),(-.47,.77,0))],cap_start=True)
         add("mirror_caps","M_Body",(*style.paint,1.0),shell)
-        glass=shell_ring(-.475*bl,.762)
+        glass=shell_ring(-.475*bl,.787)
         add("mirror_glass","M_GridMirror",(.19,.23,.26,1.0),(glass,[tuple(range(n) if side>0 else reversed(range(n)))]))
         rows=[]
         for k,(t,dx,dy,rx,ry) in enumerate(((0.,.034,-.057,.042,.024),(.14,.032,-.047,.039,.022),
@@ -2093,26 +2111,34 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, body_
         add("rocker_blades", "M_Carbon", carbon,
             build_box((0, 0.127, side * width * 0.438), wheelbase * 0.66, 0.036, width * 0.072))
 
-        def side_panel(x, v, lift):
-            px, py, pz = body_point(x, side, v)
-            return px, py, pz + side * lift
+        # Even the pre-opening flank differs from the analytic loft near
+        # door returns. Probe the triangulated sheet and form a turned lip
+        # into it. Thickness is in metres along the car lateral axis.
+        def side_panel(x,v,lift):
+            return side_vent_project(x,body_point(x,side,v)[1],lift)
 
-        if variant == "crest":
-            handle = ([(-.75,.789),(-.59,.789),(-.58,.823),(-.75,.823)] if exterior=="crest"
-                      else [(-.75,.49),(-.59,.49),(-.58,.515),(-.75,.515)])
+        if variant=="crest":
+            handle=([(-.75,.789),(-.59,.789),(-.58,.823),(-.75,.823)] if exterior=="crest"
+                    else [(-.75,.49),(-.59,.49),(-.58,.515),(-.75,.515)])
             if exterior=="mesa":
                 handle=[(-.683,.73),(-.503,.73),(-.489,.760),(-.671,.763)]
-            add("door_handles", "M_Carbon", carbon, surface_panel(handle, lambda x, v: side_panel(x, v, 0.007)))
-
-        # Dark sill line under the door; keeps the frozen `door_shutlines` part (the shut lines themselves are real grooves).
-        sill_line = [(-0.70, 0.150), (0.55, 0.150), (0.55, 0.162), (-0.70, 0.162)]
-        add("door_shutlines", "M_GridDuct", duct, surface_panel(sill_line, lambda x, v: side_panel(x, v, 0.004)))
-        if variant != "crest":
-            rear_seam = -0.78 if variant == "flare" else -0.86
-            handle = [(rear_seam + 0.40, 0.38), (rear_seam + 0.53, 0.38),
-                      (rear_seam + 0.54, 0.405), (rear_seam + 0.40, 0.405)]
-            handle=[(x, v+.353) for x,v in handle]
-            add("door_handles", "M_Carbon", carbon, surface_panel(handle, lambda x, v: side_panel(x, v, 0.009)))
+        else:
+            seam=-.78 if variant=="flare" else -.86
+            handle=[(seam+.40,.733),(seam+.53,.733),(seam+.54,.758),(seam+.40,.758)]
+        rim=rounded_loop(handle,.32)
+        face=shrink(rim,.923)
+        pad=("door_handles","M_Carbon",carbon)
+        add(*pad,fascia_bezel(rim,rim,side_panel,-.004,.002))
+        add(*pad,fascia_bezel(rim,face,side_panel,.002,.005))
+        add(*pad,surface_panel(face,lambda x,v:side_panel(x,v,.005),rings=2))
+        # Side stripe is a narrow recessed-looking rolled trim, not a
+        # single 1.25 m hovering plane. Follow the door in short segments.
+        rail=("door_shutlines","M_GridDuct",duct)
+        xs=[-.70+1.25*i/22 for i in range(23)]
+        verts=[real_to_blender(*side_panel(x,v,d)) for x in xs
+               for v,d in ((.150,-.004),(.151,.001),(.159,.001),(.160,-.004))]
+        faces=[(a,a+4,a+5,a+1) for i in range(len(xs)-1) for a in range(4*i,4*i+3)]
+        add(*rail,(verts,faces))
 
     objects = []
     for (name, material, color), geometry in parts.items():

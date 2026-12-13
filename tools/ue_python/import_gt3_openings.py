@@ -12,7 +12,14 @@ manifest=load_manifest()
 families=manifest["models"]
 wheel_fit=os.environ.get("RACE_GT3_WHEEL_FIT")=="1"
 prefixes=("front_lamp_","main_grille_","front_brake_duct_","bonnet_extractors_","fender_vents_","rear_wheel_duct_","side_duct_","mesa_lower_grille_","headlamp_","rear_lamp_","rear_valence","rear_finish_","rear_diffuser")
+# build_scene/import_gt3_expansion already assign these meshes, but
+# RaceSpectatorGameMode applies wheelbase/2.75 to all non-wheel actors.
+# A wing endplate must receive the same inverse compensation as its wing.
+mounted_trim = {"door_handles","door_shutlines","front_canards",
+                "rear_wing_endplate_l","rear_wing_endplate_r","rocker_blades"}
 def managed(k):
+    if wheel_fit and k in mounted_trim:
+        return True
     return k in {"body","glass","front_splitter","roof_snorkel","cabin_sill_join","mirror_caps","mirror_glass","mirror_stems","roll_cage","rear_wing","rear_wing_stays","exhaust_surrounds","exhaust_outlets","exhaust_recess_trim","rear_lamps","grille_vanes","intakes","intakes_bezels","fender_vents","side_scoop_bezels","side_scoops"} or k.startswith(prefixes)
 def import_glb(name):
     t=u.AssetImportTask(); t.filename=str(d/f"gt_grid_{name}.glb")
@@ -49,6 +56,8 @@ def import_glb(name):
         "front_brake_duct_walls","front_brake_duct_core","front_brake_duct_fins",
         "bonnet_extractors_walls","bonnet_extractors_core",
         "fender_vents_walls","fender_vents_core"}
+    if wheel_fit:
+        required |= mounted_trim
     assert required<=meshes.keys(), (name,required-meshes.keys(),meshes.keys())
     assert all(f"gt_grid_{name}" in x.get_path_name() for x in meshes.values()),name
     return meshes
@@ -67,6 +76,7 @@ try:
     optical = build_optical_finishes(u)
     result["optics"] = {}
     result["layouts"]={}
+    result["mounts"]={}
     for map_path in (manifest["play_map"],manifest["base_map"]):
         mapname=map_path.rsplit("/",1)[-1]
         assert level.load_level(map_path),mapname
@@ -78,6 +88,8 @@ try:
         assert len(groups)==manifest["grid_count"]
         counts=Counter()
         fitted=Counter()
+        mounted=Counter()
+        scale_change={}
         for i,actors in sorted(groups.items()):
             existing=defaultdict(list)
             mats={}
@@ -117,7 +129,18 @@ try:
                     assert a,part
                     a.tags=ref_tags
                     a.set_actor_label(f"GT3Fit_{i:02d}_{part}")
+                trim = wheel_fit and part in mounted_trim
+                if trim:
+                    old_x = a.get_actor_scale3d().x
                 a.set_actor_scale3d(ref_scale)
+                if trim:
+                    # Record before/after fitted scale, not an inferred asset
+                    # size. A repeated clean import may already be corrected.
+                    actual = a.get_actor_scale3d()
+                    assert abs(actual.x*export_wb[name]/2.75-actual.y)<1.e-5, (i,part)
+                    assert abs(actual.x-ref_scale.x)<1.e-5, (i,part)
+                    scale_change.setdefault(name, {})[part] = [old_x,actual.x]
+                    mounted[part]+=1
                 c=a.static_mesh_component
                 c.set_mobility(u.ComponentMobility.MOVABLE)
                 if c.static_mesh!=mesh: assert c.set_static_mesh(mesh),part
@@ -141,6 +164,9 @@ try:
                         c.set_material(j,m)
             counts[name]+=1
         assert len(fitted)==8 and set(fitted.values())=={manifest["grid_count"]}, (mapname,fitted)
+        if wheel_fit:
+            assert set(mounted)==mounted_trim and set(mounted.values())=={manifest["grid_count"]}, (mapname,mounted)
+            result["mounts"][mapname]={"actors":dict(mounted),"scale_x":scale_change}
         result["optics"][mapname]=dict(fitted)
         expected=(model_count(manifest) if map_path==manifest["play_map"] else
                   {n:manifest["grid_count"]//len(manifest["base_models"]) for n in manifest["base_models"]})
