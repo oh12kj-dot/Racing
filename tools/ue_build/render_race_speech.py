@@ -63,6 +63,7 @@ CUES = [
     [(ENG, "You're taking time out of the car ahead. Keep it there.")],
     [(ANALYST, "Back on the road now. Don't read too much into that gap yet. We've still got to compare both stops.")],
     [(ANALYST, "Now they've both been in. Look at the gap before and after. That's the net result between these two.")],
+    [(CAST, "The front row is set at Aoyama. Watch the car starting fifth.")],
 ]
 # Different intentions have different pacing, not a single uniform narration rate.
 PACE = {
@@ -208,7 +209,7 @@ def main():
                 w.writeframes(np.round(np.clip(x,-.99,.99)*32767).astype("<i2").tobytes())
             manifest.append(dict(cue=i,mask=mask,file=file,radio=radio,frames=len(x),rate=RATE,lines=records))
             print(f"{i:2}/{mask} {len(x)/RATE:.2f}s {', '.join(v['voice'] for v in records)}",flush=True)
-    assert len(manifest)==76
+    assert len(manifest)==78
     (a.out/"speech-manifest.json").write_text(json.dumps(manifest,indent=2),encoding="utf-8")
 
 if __name__=="__main__":

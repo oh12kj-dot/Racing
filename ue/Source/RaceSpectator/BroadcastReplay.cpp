@@ -91,6 +91,24 @@ void FBroadcastReplay::Step(double RaceSeconds, double Dt, double GreenSeconds, 
 	}
 }
 
+bool FBroadcastReplay::BeginFinishReview(const FDirectorPass& Pass, double GreenSeconds)
+{
+	const double Start = FMath::Max(GreenSeconds, Pass.SwapT - BuildUp);
+	const double End = FMath::Min(Pass.DoneT, Pass.SwapT + Tail);
+	if (Active || !FMath::IsFinite(Start) || !FMath::IsFinite(End) || End-Start < 3. ||
+		Pass.Car < 0 || Pass.Opp < 0 || Pass.Car == Pass.Opp) return false;
+	Active = FClip{Pass, Start, End, Start};
+	return true;
+}
+
+void FBroadcastReplay::StepFinishReview(double Dt, bool bKeepOnAir)
+{
+	if (!Active) return;
+	if (!bKeepOnAir) { Active.Reset(); return; }
+	Active->Video = FMath::Min(Active->End, Active->Video + FMath::Clamp(Dt, 0., .25));
+	if (Active->Video >= Active->End) Active.Reset();
+}
+
 bool RunBroadcastReplaySelfTest()
 {
 	TArray<FDirectorPass> Passes{{18., 19.8, 1, 2}, {27., 29., 0, 3}};
@@ -130,5 +148,11 @@ bool RunBroadcastReplaySelfTest()
 	Manual.Step(19.9,.1,2.,Passes,true,false,false);
 	Manual.Step(22.5,.1,2.,Passes,true,false,false);
 	Manual.Step(22.6,.1,2.,Passes,false,false,false);
-	return Manual.Interrupted == 1 && !Manual.OnAir().IsSet();
+	if (Manual.Interrupted != 1 || Manual.OnAir().IsSet()) return false;
+	FBroadcastReplay Recap;
+	if (!Recap.BeginFinishReview(Passes[0], 2.) || !Recap.OnAir() || Recap.OnAir()->Video >= Passes[0].SwapT) return false;
+	for (int32 I=0; I<40; ++I) Recap.StepFinishReview(.25, true);
+	if (Recap.OnAir() || !Recap.BeginFinishReview(Passes[0], 2.)) return false;
+	Recap.StepFinishReview(.25, false);
+	return !Recap.OnAir();
 }

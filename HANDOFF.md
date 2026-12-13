@@ -1,5 +1,11 @@
 # HANDOFF.md — 現在状態
 
+## Broadcast program and release practice
+
+- The pre-race card takes the front row and watch car (P5) from recorded grid data. Intro narration uses the race's English presenter and commentary settings, while loading proceeds. Never hold the loading screen just to finish the line.
+- The auto feed waits for official finisher flags, then reuses the live replay camera for one confirmed same-lap pass when available. The replay uses its own picture cursor; the result and clock remain at the current race frame. Winner and biggest classified mover are calculated from the recorded grid and flag order. No qualifying pass means a results-only recap.
+- For every verified change, commit and push to GitHub master, confirm the local master ref matches GitHub, then verify the usual Windows desktop shortcut resolves to the built commit. Preserve any unrelated in-progress checkout; do not hard-reset it.
+
 ## 2026-12-13 desktop integration
 
 The canonical desktop package at 8d6f187b did not include the broadcast intro or the staged/brisk pit work from 9083c06a. This integration preserves the already-deployed GT3 braking changes and restores the pit approach, crew readiness/work and release changes, plus 0-200% on each audio bus. Before repointing the desktop shortcut, compare its current SOURCE_COMMIT.txt against the candidate with git merge-base --is-ancestor and integrate both lines of work if needed. Never point the shortcut at a different branch's successful build without that check. Qualify the actual Windows package, including crew in frame before a stop and settings after relaunch.
