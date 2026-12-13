@@ -1945,6 +1945,40 @@ impl Driver {
         let clean = truth.within_limits
             && truth.grip_usage_max < CLEAN_GRIP_MAX
             && truth.sideslip.abs() < CLEAN_SIDESLIP_MAX;
+        static EDGE_SHADOW: std::sync::OnceLock<Option<(u32,u32,u64,u64)>>=std::sync::OnceLock::new();
+        let edge_shadow=EDGE_SHADOW.get_or_init(|| {
+            let raw=std::env::var("RACING_EDGE_SHADOW").ok()?;
+            let mut v=raw.split(',');
+            Some((v.next()?.parse().ok()?,v.next()?.parse().ok()?,v.next()?.parse().ok()?,v.next()?.parse().ok()?))
+        });
+        if let Some((ego,peer,start,end))=*edge_shadow {
+            if obs.ego_id+1==ego && (start..=end).contains(&obs.sim_tick) && obs.sim_tick%3==0 {
+                let current=obs.coord.s;
+                let phys_v=obs.state.velocity.xz().length();
+                let body_psi=wrap_angle(truth.heading_error+obs.trajectory.heading_offset_at(current));
+                let (lo,hi)=obs.corridor.limit_bounds(current);
+                let (_,hw)=crate::traffic_gate::projected_half_extents(obs.ego_half_length,obs.ego_half_width,body_psi);
+                let body_clear=(hi-obs.coord.t).min(obs.coord.t-lo)-hw;
+                let path=self.planner.lateral_path();
+                let sample=|d:f64| {
+                    let at=obs.track.wrap_s(current+d);
+                    let t=obs.trajectory.t_at(at)+path.map_or(0.,|(_,p)|p.dt(obs.track,at));
+                    let yaw=(obs.trajectory.heading_offset_at(at)+path.map_or(0.,|(_,p)|p.dt1(obs.track,at).atan())).clamp(-1.5,1.5);
+                    let (_,width)=crate::traffic_gate::projected_half_extents(obs.ego_half_length,obs.ego_half_width,yaw);
+                    let (l,h)=obs.corridor.limit_bounds(at);
+                    let clearance=(h-t).min(t-l)-width;
+                    let k=path.map_or(obs.trajectory.curvature_at(at),|(_,p)|p.kappa_path(obs.track,obs.trajectory,at));
+                    [t,clearance,k,phys_v*phys_v*k.abs()]
+                };
+                let peer=view.car(peer.saturating_sub(1),obs.track).map(|p|[p.ds,p.t,p.s_dot,p.t_dot]);
+                let wheel_grip=obs.state.wheels.map(|w|w.grip_usage);
+                eprintln!("EDGE_SHADOW {} {} s={:.3} t={:.3} v={:.3} psi={:.4} yr={:.4} body={:.3} target_t={:.3} target_v={:.3} steer={:.4} brake={:.4} throttle={:.4} path={:?} req={:?} mode={:?} safe={:.3} lead={:?} grip={:?} avail={:.3} ahead0={:?} ahead20={:?} ahead45={:?} peer={:?}",
+                    obs.sim_tick,ego,current,obs.coord.t,phys_v,body_psi,truth.yaw_rate,body_clear,
+                    plan.t_target,plan.v_target,input.steer,input.brake,input.throttle,
+                    path.map(|(o,_)|o),target_owner,intent.mode,interaction.v_safe,interaction.lead.map(|l|l.id+1),
+                    wheel_grip,envelope.max_lat_accel(phys_v,0.,1.,1.),sample(0.),sample(20.),sample(45.),peer);
+            }
+        }
         self.maybe_make_mistake();
         if self.corner_mistakes_enabled {
             self.update_pressure_level(&view, obs, &perceived);
