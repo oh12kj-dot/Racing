@@ -73,7 +73,10 @@ try:
         result["source_wheelbases"]=export_wb
     new={n:import_glb(n) for n in families}
     from build_gt3_optics import build_optical_finishes, finish_for
+    from build_gt3_composite import CARBON_SLOTS, build_composite
     optical = build_optical_finishes(u)
+    composite = build_composite(u)
+    result["aero"] = {}
     result["optics"] = {}
     result["layouts"]={}
     result["mounts"]={}
@@ -89,6 +92,7 @@ try:
         counts=Counter()
         fitted=Counter()
         mounted=Counter()
+        aero=Counter()
         scale_change={}
         for i,actors in sorted(groups.items()):
             existing=defaultdict(list)
@@ -102,7 +106,8 @@ try:
                     k=str(slot.material_slot_name)
                     if (k,m.get_name()) not in mats:
                         mats[(k,m.get_name())]=c.get_material(j)
-                    mats.setdefault((k,"*"),c.get_material(j))
+                    if c.get_material(j) != composite:
+                        mats.setdefault((k,"*"),c.get_material(j))
             origin=existing["body"][0]
             body_asset=origin.static_mesh_component.static_mesh.get_path_name()
             name=next(n for n in families if "/gt_grid_"+n+"/" in body_asset)
@@ -158,7 +163,12 @@ try:
                     continue
                 for j,slot in enumerate(mesh.static_materials):
                     k=str(slot.material_slot_name)
-                    # Existing paint and carbon use production (livery) MIDs; inner metals are independent.
+                    # A shared slot name does not make a cockpit part an aero panel.
+                    if CARBON_SLOTS.get(part) == k:
+                        c.set_material(j,composite)
+                        assert c.get_material(j) == composite,(name,part,k)
+                        aero[part]+=1
+                        continue
                     m=mats.get((k,part)) or mats.get((k,"*"))
                     if m and not k.startswith("M_GT3"):
                         c.set_material(j,m)
@@ -167,6 +177,9 @@ try:
         if wheel_fit:
             assert set(mounted)==mounted_trim and set(mounted.values())=={manifest["grid_count"]}, (mapname,mounted)
             result["mounts"][mapname]={"actors":dict(mounted),"scale_x":scale_change}
+        assert set(aero) == {k for k in CARBON_SLOTS if managed(k)}, (mapname,aero)
+        assert set(aero.values()) == {manifest["grid_count"]}, (mapname,aero)
+        result["aero"][mapname]=dict(aero)
         result["optics"][mapname]=dict(fitted)
         expected=(model_count(manifest) if map_path==manifest["play_map"] else
                   {n:manifest["grid_count"]//len(manifest["base_models"]) for n in manifest["base_models"]})
