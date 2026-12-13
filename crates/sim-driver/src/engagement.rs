@@ -1705,6 +1705,17 @@ impl EngagementMachine {
                     self.counters.pressure_entries =
                         self.counters.pressure_entries.saturating_add(1);
                 }
+                if reach_shadow::enabled() && !phase_is_pressure(self.belief)
+                    && dwell >= ASSESS_MIN_DWELL_TICKS
+                    && nearest.is_some_and(|n| n.id == id)
+                    && self.closing_05().is_some_and(|run| run >= 1.8)
+                    && i.tick % 12 == 0
+                {
+                    if let Some(env) = i.attack.as_ref().filter(|e| e.view_fresh && e.lateral.is_none()) {
+                        let ahead = braking_ahead(i.track, i.speed_profile, i.track.wrap_s(i.perceived.s));
+                        self.reach_shadow(i, env, &opponent, v, 0.0, ahead);
+                    }
+                }
                 self.pressure_request(phase_is_pressure(self.belief), id)
             }
             EngagementPhase::Pressure => {
@@ -1930,6 +1941,9 @@ impl EngagementMachine {
         // not-in-a-zone conditions and the `d_start` window for a fit test; the straight interval is
         // as before: a power-limited straight with a felt wake (the slipstream is its source).
         let ahead = braking_ahead(track, i.speed_profile, s);
+        if reach_shadow::enabled() {
+            self.reach_shadow(i, env, opp, v, q_hold, ahead);
+        }
         let dive = dive_window(track, i.speed_profile, s, v);
         let straight_ok =
             i.cd_mult <= COMMIT_CD_MAX && power_limited(track, env.trajectory, i.speed_profile, s);
@@ -3202,3 +3216,5 @@ fn meet_jumped(o: &ownership::Ownership, prev: &ownership::Ownership) -> bool {
 mod attack_tests;
 #[cfg(test)]
 mod tests;
+
+mod reach_shadow;

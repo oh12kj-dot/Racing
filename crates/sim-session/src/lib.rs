@@ -1212,6 +1212,17 @@ impl RaceSession {
         self.last_hazards = hazards;
         if self.incident_flags {
             let incidents = self.track_incidents();
+            if tick % 12 == 0 {
+                static LOW_TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+                if *LOW_TRACE.get_or_init(|| std::env::var_os("RACING_LOW_TRACE").is_some()) {
+                    for (i, car) in self.world.vehicles().iter().enumerate() {
+                        if incidents[i] || self.last_hazards[i] {
+                            eprintln!("FLAG {} {} {} {} {:.3} {:.3}",
+                                tick, i, incidents[i], self.last_hazards[i], car.coord.s, car.coord.t);
+                        }
+                    }
+                }
+            }
             self.world.set_track_incidents(&incidents);
         }
         let overrides: Vec<Option<ControlInput>> = (0..CARS)

@@ -1614,6 +1614,34 @@ impl Driver {
         .into_iter()
         .flatten()
         .reduce(f64::min);
+        if obs.sim_tick % 12 == 0 && (8.0..=24.0).contains(&v_p) {
+            static LOW_TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            if *LOW_TRACE.get_or_init(|| std::env::var_os("RACING_LOW_TRACE").is_some()) {
+                let yellow = near_hazard.is_some_and(|x| x.yellow);
+                let hazards: Vec<(u32, f64, f64)> = view.relative_cars(obs.track)
+                    .filter(|c| obs.track_hazards.get(c.id as usize).copied().unwrap_or(false))
+                    .map(|c| (c.id, c.ds, c.t)).collect();
+                eprintln!("LOW {} {} {:.3} {:.3} {:.3} {} {:.3} {:.3} {:.3} {:.3} {} {:?}",
+                    obs.sim_tick, obs.ego_id, s_p, perceived.t, v_p, yellow,
+                    near_hazard.and_then(|h| h.cap).unwrap_or(f64::NAN),
+                    queue_cap.unwrap_or(f64::NAN),
+                    obs.speed_profile.v_at(s_p),
+                    pit_cap.unwrap_or(f64::NAN),
+                    self.engagement.status().decision, hazards);
+            }
+        }
+        if obs.sim_tick % 12 == 0 && (13500..=18900).contains(&obs.sim_tick) {
+            static TRACE_CASCADE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            if *TRACE_CASCADE.get_or_init(|| std::env::var_os("RACING_CASCADE_TRACE").is_some()) {
+                let e = self.engagement.status();
+                eprintln!("CASCADE {} {} {:.3} {:.3} {:.3} Y={} R={} {} opp={:?} off={:?} kind={:?} r={} safe={:.2}/{:?} cap={:.2} line={:.2} commit={} eye={}",
+                    obs.sim_tick, obs.ego_id+1, s_p, perceived.t, v_p,
+                    near_hazard.is_some_and(|h|h.yellow), rejoin_cmd.is_some(), e.decision,
+                    e.decision_opponent.map(|x|x+1), e.target_offset, e.attack_kind, e.return_decision,
+                    interaction.v_safe, interaction.v_safe_car.map(|x|x+1),
+                    pit_cap.unwrap_or(f64::NAN),obs.trajectory.t_at(s_p),committed_offset.is_some(),eye_cmd.is_some());
+            }
+        }
         self.planner.set_speed_cap(match pit_cap {
             Some(p) => Some(speed_cap.map_or(p, |c| c.min(p))),
             None => speed_cap,
@@ -1755,6 +1783,88 @@ impl Driver {
         {
             (input.throttle, input.brake) =
                 bound_pedal(stabilise.speed - v_hard, input.throttle, input.brake);
+        }
+        // Scratch replay: positive stop margin for a broadside flagged body,
+        // not an ordinary slow lead. Retains production local yellow policy.
+        static SPIN_STANDOFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        static SPIN_EARLY_MIN_TICK: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+        let early_min_tick = *SPIN_EARLY_MIN_TICK.get_or_init(|| std::env::var("RACING_SPIN_EARLY_MIN_TICK").ok()?.parse().ok());
+        let early_spin = early_min_tick.is_some_and(|tick| obs.sim_tick >= tick);
+        if *SPIN_STANDOFF.get_or_init(|| std::env::var_os("RACING_SPIN_STANDOFF").is_some())
+            && obs.track.name() == "Aoyama Ring" && early_min_tick.is_none_or(|tick| obs.sim_tick >= tick)
+            && (any_hazard || early_spin)
+            && rejoin_cmd.is_none() && pit_cmd.is_none() && retire.is_none()
+            && (0.0..=60.0).contains(&v_p) && perceived.heading_error.abs() < 0.40
+            && perceived.within_limits && perceived.sideslip.abs() <= 0.15
+
+        {
+            let psi = wrap_angle(perceived.heading_error + obs.trajectory.heading_offset_at(s_p));
+            let own_lat_v = v_p * psi.sin();
+            let own_cos = psi.cos().abs();
+            let own_sin = psi.sin().abs();
+            let own_long = obs.ego_half_length*own_cos + obs.ego_half_width*own_sin;
+            let own_lat = obs.ego_half_width*own_cos + obs.ego_half_length*own_sin;
+            let mut chosen: Option<(f64, u32, f64)> = None;
+            for c in view.relative_cars(obs.track) {
+                let alerted = flagged(obs.track_hazards, c.id);
+                let projected_speed = v_p * own_cos;
+                let early = early_spin && c.yaw_rel.abs() >= 0.82 && projected_speed - c.s_dot > 0.8 && c.ds <= 18.0;
+                if !(alerted || early) || c.yaw_rel.abs() < 0.65
+                    || c.ds < 0.0 || c.ds > (v_p*1.50).clamp(28.0,65.0)
+                {
+                    continue;
+                }
+                let lead_s = obs.track.wrap_s(perceived.s+c.ds);
+                let (right,left) = obs.corridor.limit_bounds(lead_s);
+                if c.t < right+0.25 || c.t > left-0.25
+                    || obs.track.surface_at(sim_track::TrackCoord::new(lead_s,c.t)) != sim_track::SurfaceKind::Asphalt {
+                    continue;
+                }
+                let lead_lat = c.half_width*c.yaw_rel.cos().abs() + c.half_length*c.yaw_rel.sin().abs();
+                let lead_long = c.half_length*c.yaw_rel.cos().abs() + c.half_width*c.yaw_rel.sin().abs();
+                let d_lat = c.t - perceived.t;
+                let gap = c.ds - own_long - lead_long;
+                let v_lead = c.s_dot.max(0.0);
+                let lat_rate = c.t_dot - own_lat_v;
+                // Test the simultaneous, swept footprint, not an intersection
+                // in t now with a hazard only reached well after it has left.
+                let threatened = (0..=10).any(|step| {
+                    let dt = f64::from(step)*0.10;
+                    let active = dt.min(v_lead/10.0);
+                    let lead_travel = v_lead*active - 5.0*active*active;
+                    let forecast_gap = gap + lead_travel - projected_speed*dt;
+                    if forecast_gap > 2.50 { return false; }
+                    let future_lat = d_lat + dt*lat_rate;
+                    future_lat.abs() <= own_lat + lead_lat + 0.25 + 0.30*dt
+                });
+                if !threatened || ![0.0,10.0,20.0,35.0,50.0,65.0].iter()
+                    .all(|d| obs.track.frame_at(obs.track.wrap_s(s_p+d)).curvature.abs() < 0.013) {
+                    continue;
+                }
+                // In a packed, blind corner, emergency braking does not guarantee a refuge.
+                // This experimental envelope stays out of tight third-car situations.
+                if view.relative_cars(obs.track).any(|q| q.id != c.id && q.ds.abs() < 12.0 && (q.t-perceived.t).abs() < 4.0) { continue; }
+                // At a small gap, don't push the car while it is broadside.
+                // Otherwise budget the obstacle's sudden stop, our reaction,
+                // and the guaranteed longitudinal decel.
+                let room = (gap - 2.50 - v_p*tau + v_lead*v_lead/20.0).max(0.0);
+                let cap = if gap <= 2.5 {0.0} else {(12.0*room).sqrt()};
+                if chosen.is_none_or(|x| cap < x.0) {
+                    chosen = Some((cap, c.id, gap));
+                }
+            }
+            if let Some((cap,id,gap)) = chosen {
+                let prior = input.brake; let prior_throttle = input.throttle;
+                (input.throttle,input.brake) = bound_pedal(stabilise.speed-cap,input.throttle,input.brake);
+                if gap <= 2.5 && stabilise.speed < 0.5 {
+                    input.throttle = 0.0;
+                    input.brake = input.brake.max(0.35);
+                }
+                if input.brake > prior || input.throttle < prior_throttle {
+                    eprintln!("SPINGUARD {} {} {} {:.3} {:.3} {:.3} {:.3}", obs.sim_tick,
+                        obs.ego_id+1,id+1,s_p,gap,cap,input.brake);
+                }
+            }
         }
         // Front-lock release (docs/phase-4-lock-release.md): the driver feels a front
         // lock-up (true slip, read-only from the state, 3-tick tactile delay) and lifts

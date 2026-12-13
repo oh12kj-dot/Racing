@@ -165,6 +165,9 @@ pub(crate) struct Rejoin {
     last_blocked: bool,
     /// Ticks since the episode started (drives the one-second position samples).
     age: u32,
+    /// Last non-trivial yaw rate direction and count of reversals while settled
+    /// on intact pavement. A first correction is normal; repeated reversals are not.
+    app_weave: (i8, u8, bool),
     /// Track positions `(s, t)` sampled once a second (ring).
     hist: [(f64, f64); HIST_N],
     /// Crawl in progress.
@@ -278,6 +281,7 @@ impl Rejoin {
             self.commit_ticks = 0;
             self.was_blocked = false;
             self.age = 0;
+            self.app_weave = (0, 0, false);
             self.crawling = false;
             self.crawl_ticks = 0;
             self.crawl_still_ticks = 0;
@@ -333,7 +337,11 @@ impl Rejoin {
         let mut gate_hit = false;
         let mut overlap = false;
         let mut nearby = false;
+        let mut slow_followers = 0u8;
         for c in cars {
+            if (-45.0..=-5.0).contains(&c.ds) && c.s_dot > 3.0 && c.s_dot < 23.0 && (c.t-p.t).abs() < 6.0 {
+                slow_followers = slow_followers.saturating_add(1);
+            }
             nearby |= c.ds.abs() < 25.0 && (c.t - p.t).abs() < 8.0;
             let sum_hl = i.half_length + c.half_length;
             if c.ds <= sum_hl + 2.0 && -c.ds <= gate_distance_m(h, c.s_dot, p.speed) {
@@ -407,6 +415,38 @@ impl Rejoin {
         } else {
             clamp(-bearing / REJOIN_FULL_LOCK_BEARING_RAD, -1.0, 1.0)
         };
+        // Do not change initial recovery, gravel/grass, kerb behaviour, or the
+        // yellow rules. When a low-speed car on a clear straight keeps rotating
+        // back and forth after getting fully onto the pavement, damp the yaw so
+        // it can meet the existing one-second alignment test.
+        if i.track.name() == "Aoyama Ring" && self.age >= 2 * TICKS_PER_S_U32 {
+            let road = i.track.frame_at(s);
+            let body_on_pavement = p.t - ext >= -road.width_right + 0.65
+                && p.t + ext <= road.width_left - 0.65;
+            let steer_and_speed_in_range = (7.0..=11.0).contains(&p.speed)
+                && bearing.abs() < 0.70 && psi.abs() < 0.70;
+            if p.within_limits && body_on_pavement && steer_and_speed_in_range
+                && road.curvature.abs() < 0.003
+                && i.track.surface_at(TrackCoord::new(p.s, p.t)) == SurfaceKind::Asphalt
+            {
+                let dir = if p.yaw_rate > 0.35 { 1 } else if p.yaw_rate < -0.35 { -1 } else { 0 };
+                let (last, flips, assisting) = &mut self.app_weave;
+                if dir != 0 {
+                    if *last != 0 && *last != dir { *flips = flips.saturating_add(1); }
+                    *last = dir;
+                }
+                // Hand off an established queue, not a temporary slowdown after
+                // the first movement of a car coming back onto the road.
+                if *flips >= 2 && self.age >= 10 * TICKS_PER_S_U32 && slow_followers >= 2 {
+                    *assisting = true;
+                }
+                if *assisting {
+                    steer = clamp(-bearing / 0.82 + 0.19 * p.yaw_rate, -0.75, 0.75);
+                }
+            } else {
+                self.app_weave = (0, 0, false);
+            }
+        }
         self.throttle_cap = if i.rear_slip > REJOIN_TC_SLIP {
             (self.throttle_cap - REJOIN_TC_DOWN).max(REJOIN_TC_MIN)
         } else {
