@@ -69,6 +69,14 @@ def build_composite(u):
         assert mel.connect_material_property(mask, "", output)
     for val, output, y in ((.0, prop.MP_METALLIC, -40), (.39, prop.MP_SPECULAR, 75)):
         assert mel.connect_material_property(expr(u.MaterialExpressionConstant, -300, y, r=val), "", output)
+    # The same broad sky as the adjacent clear coat, but softened by
+    # the rough resin; avoid a black cutout through the shaded wing stays.
+    from build_gt3_daylight import angular
+    coat = angular(u,mat, """
+return irradiance*.019 + lerp(field,irradiance,.39)*(.013+.032*edge);
+""")
+    assert mel.connect_material_property(coat, "", prop.MP_EMISSIVE_COLOR)
+    mel.set_base_material_usage(mat, u.MaterialUsage.MATUSAGE_NANITE, True)
     mel.recompile_material(mat)
     assert lib.save_loaded_asset(mat, only_if_is_dirty=False), path
     return mat

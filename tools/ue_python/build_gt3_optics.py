@@ -73,6 +73,16 @@ def build_optical_finishes(u):
         elif energy:
             color("OpticRadiance", energy, prop.MP_EMISSIVE_COLOR, 120)
         if opacity:
+            # Optical cover picks up the sky and road before the internal
+            # projector does. This is not lamp emission, which is commanded
+            # independently and remains zero for the two daylight presets.
+            from build_gt3_daylight import angular
+            tint_rgb = "float3(.95,.99,1.)" if label == "Polycarbonate" else "float3(.91,.61,.58)"
+            coat = angular(u,mat,f"""
+float3 tint = {tint_rgb};
+return field * tint * (.188+.38*edge);
+""")
+            assert mel.connect_material_property(coat,"",prop.MP_EMISSIVE_COLOR)
             # One curled surface per cover. Preserve transmission head on;
             # use forward specular only on this small exterior envelope.
             mat.set_editor_property("blend_mode", u.BlendMode.BLEND_TRANSLUCENT)
