@@ -161,4 +161,12 @@ namespace RaceRoster
 		const FEntry* E = Find(Car);
 		return E ? FString::Printf(TEXT("%d号車 %s"), Car + 1, E->LastJa) : FString::Printf(TEXT("%d号車"), Car + 1);
 	}
+
+	// Team radio crew (December 2026, idea 7): one of three engineer and driver voice sets, so neighbouring
+	// teams do not share voices. Fixed per car, voices only; the gender draw in FRaceAudio is unchanged.
+	inline constexpr int32 RadioCrews = 3;
+	inline int32 RadioCrewOf(int32 Car)
+	{
+		return (Car < 0 ? 0 : Car) % RadioCrews;
+	}
 }

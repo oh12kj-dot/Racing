@@ -1,6 +1,7 @@
 """Bake Race Spectator's original English dialogue. The game does not load the model.
 Build tools: Python 3.10+, kokoro-onnx==0.5.0, FFmpeg.
 Use the public Kokoro v1.0 FP32 model and voices-v1.0.bin (see README-speech.md).
+Run with --count to print how many clips the bank holds; that needs only NumPy.
 """
 from __future__ import annotations
 import argparse
@@ -11,8 +12,6 @@ import subprocess
 import wave
 
 import numpy as np
-import onnxruntime as ort
-from kokoro_onnx import Kokoro
 
 RATE = 48000
 CAST, ANALYST, ENG, DRIVER, PIT = "cast", "analyst", "engineer", "driver", "pit_analyst"
@@ -66,20 +65,127 @@ CUES = [  # role, spoken English, Japanese subtitle
     [(CAST, "The front row is set at Aoyama. Watch the car starting fifth.", "青山リング、最前列がそろいました。5番グリッドの1台にも注目です。")],
     # 30 CastQuiet (immersion idea 7): analysis for a quiet stretch with nothing else to call.
     [(ANALYST, "Quiet spell at the front. This is where looking after the tyres pays off later.", "先頭はしばらく落ち着いています。ここでタイヤをいたわると、後半に効いてきます。")],
+    # ---- December 2026 variation work (ten ideas). Every cue from 30 on is optional: a bank without its
+    # file simply never plays it, and a situational cue falls back to its plain cue (see FALLBACK).
+    # 31-34 RadioFlagWin/Podium/Gained/Lost (idea 3): the flag call depends on the result.
+    [(ENG, "That's the win! Brilliant drive, well done.", "優勝だ！ 見事な走りだった、よくやった。"), (DRIVER, "Yes! Thank you, everyone!", "やった！ みんなありがとう！")],
+    [(ENG, "That's the flag, and that's a podium. Great job.", "チェッカー、表彰台だ。よくやった。")],
+    [(ENG, "That's the flag. You made up places today, good work.", "チェッカーだ。今日は順位を上げた、いい仕事だ。")],
+    [(ENG, "That's the flag. Tough one today. We'll go through it together.", "チェッカーだ。今日は厳しかった。一緒に振り返ろう。")],
+    # 35 CastPassFront (idea 3): a pass for a top-three place.
+    [(CAST, "And that's a change in the top three!", "トップ3で順位が入れ替わりました！"), (ANALYST, "That matters. Every place up here is worth a lot.", "これは大きいですね。この位置の1つは重みが違います。")],
+    # 36 CastFinalLapClose (idea 3): final lap with second place within about a second.
+    [(CAST, "Final lap, and it's close at the front!", "ファイナルラップ、先頭は接戦です！"), (ANALYST, "Second's right there. One mistake is all it takes.", "2位がすぐ後ろです。ミスひとつで決まります。")],
+    # 37 RaceFinishClose (idea 3): the winner crosses the line less than a second ahead.
+    [(CAST, "Checkered flag, and that was close! What a finish!", "チェッカーフラッグ！ 僅差でした、すごいフィニッシュです！")],
+    # 38 RetiredGravel (idea 3): retirement recorded as beached.
+    [(DRIVER, "I'm in the gravel. I'm stuck.", "グラベルにはまった。動けない。"), (ENG, "Understood. Stay safe, we'll recover it.", "了解。安全第一で、回収するから。")],
+    # 39-42 wet versions of the radio start, the broadcast start, the grid preview and the quiet spell (ideas 3, 4, 8).
+    [(ENG, "Green, green. It's slippery out there, careful into turn one.", "グリーン、グリーン。路面は滑りやすい、1コーナーは慎重に。")],
+    [(CAST, "Green flag, and they're away in the wet!", "グリーンフラッグ、ウェットの中でスタートです！")],
+    [(CAST, "A wet grid at Aoyama today. Grip will be hard to find early on.", "今日の青山リングはウェットのグリッドです。序盤はグリップを探るのが難しそうです。")],
+    [(ANALYST, "Spray's hanging in the air. Following closely is hard in these conditions.", "水しぶきが舞っています。この路面で近づいて走るのは難しいですね。")],
+    # 43 CastFastestLap (idea 4): a new best lap of the race.
+    [(CAST, "Fastest lap of the race so far.", "ここまでのファステストラップです。"), (ANALYST, "That's real pace. Worth watching what they do with it.", "本物のペースですね。ここからどう生かすか注目です。")],
+    # 44-54 new radio moments (idea 4). They pass on what the recording shows; none tells a driver to give up or take a place.
+    [(ENG, "That's the fastest lap of the race. Great lap.", "レースのファステストラップだ。いい周回だった。")],
+    [(ENG, "Personal best. Good lap.", "自己ベストだ。いい周回だった。")],
+    [(ENG, "Tyres should be up to temperature now.", "タイヤの温度が上がってきたはずだ。")],
+    [(ENG, "Tyres are cold. Take it easy for the first few corners.", "タイヤが冷えている。最初の数コーナーは慎重に。")],
+    [(ENG, "Okay, we're in push mode now.", "よし、ここからプッシュモードだ。")],
+    [(ENG, "Okay, save mode now. Look after the car.", "よし、ここからセーブモードだ。車をいたわって。")],
+    [(ENG, "Two laps to go.", "残り2周。")],
+    [(ENG, "Last lap. Bring it home.", "ファイナルラップ。持ち帰ろう。")],
+    [(ENG, "Good start. You've made up places.", "いいスタートだ。順位を上げた。")],
+    [(ENG, "Lost a couple at the start. Long way to go.", "スタートで少し落とした。まだ先は長い。")],
+    [(ENG, "Car behind is close now. They're looking at it.", "後ろの車が近い。狙ってきている。")],
+    # 55-57 number read-outs (idea 6): an opening phrase with no closing squelch; the game appends a number piece.
+    [(ENG, "Position check.", "順位を確認。")],
+    [(ENG, "Gap to the car ahead.", "前の車との差。")],
+    [(ENG, "Car behind.", "後ろの車との差。")],
+    # 58 CastQuietLate (ideas 3 and 8): the quiet-spell line for the second half of the race.
+    [(ANALYST, "Into the closing stages now. This is where tyre life starts to show.", "終盤に入りました。タイヤの持ちが差になって表れるところです。")],
 ]
-BASE_CUES = 31
-BASE_CLIPS = 80  # 78 clips for cues 0-29 plus the two takes of cue 30
+BASE_CLIPS = 80  # crew 0, plain wording, cues 0-30: 78 clips for cues 0-29 plus the two takes of cue 30
+CALL_COUNT = len(CUES)  # must equal FRaceAudio::CallCount
+assert CALL_COUNT == 59, CALL_COUNT
+CUE_NAMES = [
+    "Box", "ServiceDone", "StoppedAhead", "Retired", "RaceGreen", "LeadChange", "RaceFinish",
+    "RadioGreen", "RadioAlongside", "RadioClear", "RadioLane", "RadioRejoin", "RadioPassed", "RadioLost", "RadioFlag",
+    "CastFormat5", "CastFormat8", "CastPitWindow", "CastPitEntry", "CastPass", "CastLeadPressure", "CastPackBattle",
+    "CastLeadClear", "CastFinalLap", "CastLeadPit", "CastClosing", "RadioClosing", "CastPitCompareRejoin",
+    "CastPitCompareResult", "CastGridPreview", "CastQuiet",
+    "RadioFlagWin", "RadioFlagPodium", "RadioFlagGained", "RadioFlagLost", "CastPassFront", "CastFinalLapClose",
+    "RaceFinishClose", "RetiredGravel", "RadioGreenWet", "RaceGreenWet", "CastGridPreviewWet", "CastQuietWet",
+    "CastFastestLap", "RadioFastestLap", "RadioPersonalBest", "RadioTyresIn", "RadioTyresCold", "RadioPush",
+    "RadioSave", "RadioTwoToGo", "RadioLastLap", "RadioGoodStart", "RadioBadStart", "RadioDefend",
+    "RadioNumPosition", "RadioNumGapAhead", "RadioNumGapBehind", "CastQuietLate",
+]
+assert len(CUE_NAMES) == CALL_COUNT
+# Cues that keep their closing squelch off: the game appends a number piece that carries it (idea 6).
+OPEN_ENDED = {55, 56, 57}
+MAX_WORDINGS = 6  # FRaceAudio::MaxWordings: voice-N-v1 ... voice-N-v6
 
-# Other wordings for the same moment (immersion idea 7). Each variant keeps the roles of its base cue,
-# so it has the same cast masks. Files: voice-N-vK.wav and voice-N-vK-mX.wav, manifest "variant": K.
+# Other wordings for the same moment (immersion idea 7, then ideas 1, 3 and 8). Each variant keeps the roles of its
+# base cue, so it has the same cast masks. Files: voice-N-vK.wav and voice-N-vK-mX.wav, manifest "variant": K.
 VARIANTS = {
+    # Radio (idea 1). Team radio had one wording per moment before.
+    0: [
+        [(ENG, "Box, box. Box this lap.", "ボックス、ボックス。この周で入って。"), (DRIVER, "Copy, boxing.", "了解、入る。")],
+        [(ENG, "Pit this lap. We're ready for you.", "この周でピットへ。準備はできてる。"), (DRIVER, "Understood. Coming in.", "わかった、入るよ。")],
+    ],
+    1: [
+        [(ENG, "Good stop. Go, go.", "いい作業だ。行け、行け。")],
+        [(ENG, "All done. Watch for cars in the fast lane.", "作業完了。ファストレーンの車に注意。")],
+    ],
+    2: [
+        [(ENG, "Stopped car up ahead. Take care.", "前方に止まっている車。気をつけて。")],
+    ],
+    3: [
+        [(DRIVER, "That's it. The car's done.", "ここまでだ。もう車が動かない。"), (ENG, "Okay. Thanks for the effort.", "了解。よく頑張ってくれた。")],
+    ],
     5: [
         [(CAST, "New leader! That's a big moment in this race.", "新しいトップです！ このレースの大きな場面です。")],
         [(CAST, "And the order at the front has flipped!", "先頭の順位がひっくり返りました！")],
     ],
+    7: [
+        [(ENG, "And go, go, go!", "行け、行け、行け！")],
+        [(ENG, "Green flag. Go.", "グリーンフラッグ。行け。")],
+    ],
+    8: [
+        [(ENG, "Car on your side. Hold your line.", "横に車。ラインを守って。")],
+        [(ENG, "Alongside, alongside.", "並ばれてる、並ばれてる。")],
+    ],
+    9: [
+        [(ENG, "You're clear.", "クリアだ。")],
+        [(ENG, "All clear.", "もう誰もいない。")],
+    ],
+    10: [
+        [(ENG, "Pit lane. Limiter on.", "ピットレーン。リミッターを。")],
+        [(ENG, "In the lane now. Watch the speed.", "ピットレーンだ。速度に注意。")],
+    ],
+    11: [
+        [(ENG, "Back out on track. Watch the traffic.", "コースに戻った。周りの車に注意。")],
+        [(ENG, "Rejoined. Let's build the tyres up.", "復帰した。タイヤを温めていこう。")],
+    ],
+    12: [
+        [(ENG, "Good move. Keep it clean now.", "いい追い抜きだ。ここからはクリーンに。")],
+        [(ENG, "Nice one. That's the place.", "ナイス。順位を取った。")],
+        [(ENG, "Great pass. Let's build a gap.", "見事なパス。差を広げよう。")],
+    ],
+    13: [
+        [(ENG, "They got by. Stay with them.", "抜かれた。ついていこう。")],
+        [(ENG, "Lost the place. Plenty of race left.", "順位を落とした。まだレースは残ってる。")],
+    ],
+    14: [
+        [(ENG, "Checkered flag. Nice and easy back to the pits.", "チェッカーフラッグ。ゆっくりピットへ戻って。")],
+    ],
+    # Broadcast pairs. 18, 19, 21, 23 and 24 are also mixed lead-by-reply in the game (idea 5).
     18: [
         [(CAST, "Pit lane now for a car from the top five.", "トップ5の1台がピットレーンへ。"),
          (PIT, "A clean stop and a clean release, that's all they need.", "作業とリリースがきれいに決まれば十分です。")],
+        [(CAST, "Into the pits from the front group.", "先頭集団から1台がピットへ。"),
+         (PIT, "The out-lap matters as much as the stop itself.", "作業と同じくらいアウトラップが大事です。")],
     ],
     19: [
         [(CAST, "Through, and that's the place.", "抜いて、順位を奪いました。"),
@@ -93,6 +199,8 @@ VARIANTS = {
     21: [
         [(CAST, "Two cars wheel to wheel in the midfield.", "中団で2台が並んでいます。"),
          (ANALYST, "Whoever gets the better exit comes out ahead.", "立ち上がりがいい方が前に出ます。")],
+        [(CAST, "Side by side through the midfield.", "中団で横並びです。"),
+         (ANALYST, "Somebody has to give at the next corner.", "次のコーナーでどちらかが引くことになります。")],
     ],
     22: [
         [(ANALYST, "That's a comfortable gap at the front now. The fight's further back.", "トップの差には余裕があります。争いはもっと後ろです。")],
@@ -100,19 +208,102 @@ VARIANTS = {
     23: [
         [(CAST, "Last lap for the leader.", "トップ、ファイナルラップに入りました。"),
          (ANALYST, "Just keep it clean from here.", "ここからはミスなくまとめるだけです。")],
+        [(CAST, "The leader starts the final lap.", "トップがファイナルラップに入ります。"),
+         (ANALYST, "One more clean lap and it's done.", "あと1周きれいに走れば決まりです。")],
     ],
     24: [
         [(CAST, "The leader pits, and there's a new car out front.", "トップがピットに入り、先頭が入れ替わります。"),
          (PIT, "That's only the order on the road. Let the stops play out first.", "今はコース上だけの順位です。全員のピットが終わるまで待ちましょう。")],
+        [(CAST, "A pit stop hands over the lead.", "ピットストップでトップが入れ替わります。"),
+         (PIT, "It won't be the real order until everyone has stopped.", "全員がピットを終えるまでは本当の順位ではありません。")],
     ],
     25: [
         [(ANALYST, "Second's gaining corner by corner. This is getting close.", "2位がコーナーごとに差を詰めています。かなり近づいてきました。")],
     ],
+    26: [
+        [(ENG, "You're catching the car ahead. Good pace.", "前の車に追いついてきている。いいペースだ。")],
+        [(ENG, "Gap ahead is coming down.", "前との差が縮まっている。")],
+    ],
+    # Before the race and the quiet spell (idea 8).
+    29: [
+        [(CAST, "The grid's formed up at Aoyama. A clean run to turn one is the first job.", "青山リングにグリッドがそろいました。まずは1コーナーをきれいに抜けることです。")],
+        [(CAST, "Engines are running at Aoyama. Track position counts for a lot here.", "青山リング、エンジンがかかりました。ここでは前にいることが大きな意味を持ちます。")],
+    ],
     30: [
         [(ANALYST, "Not much changing for now. Watch the lines through the fast corners, they're all a little different.", "しばらく動きは少なめです。高速コーナーのライン取り、各車少しずつ違いますね。")],
         [(ANALYST, "Everyone's settled into a rhythm. The next chance usually comes when the gaps close up again.", "各車リズムに乗ってきました。次のチャンスは、また差が縮まったときに来ることが多いです。")],
+        [(ANALYST, "A quiet moment, but look at the gaps. They're moving a tenth at a time.", "静かな時間帯ですが、差を見てください。0.1秒ずつ動いています。")],
+        [(ANALYST, "Nobody's making mistakes right now. That's what keeps the order settled.", "今は誰もミスをしていません。だから順位が落ち着いているんです。")],
     ],
+    # New cues (ideas 3 and 4).
+    31: [[(ENG, "Checkered flag, and you've won it!", "チェッカー、優勝だ！"), (DRIVER, "Get in! What a race!", "よし！ 最高のレースだ！")]],
+    32: [[(ENG, "Podium finish. Really strong drive today.", "表彰台フィニッシュ。今日は本当に強い走りだった。")]],
+    33: [[(ENG, "Flag. Better than where we started. Nice job.", "チェッカー。スタートより前で終われた。ナイス。")]],
+    34: [[(ENG, "Flag. Not the result we wanted, but you brought it home.", "チェッカー。望んだ結果じゃないが、完走してくれた。")]],
+    35: [[(CAST, "A podium place changes hands!", "表彰台圏内の順位が動きました！"),
+          (ANALYST, "Now the pressure's on the car that lost it.", "今度は抜かれた側がプレッシャーを受けます。")]],
+    36: [[(CAST, "Last time around, and there's nothing in it!", "最後の1周、差はほとんどありません！"),
+          (ANALYST, "Watch the exits. That's where a pass comes from.", "立ち上がりに注目です。抜くならそこからです。")]],
+    42: [[(ANALYST, "In the wet, a tidy lap is worth more than a brave one.", "ウェットでは、攻めた1周よりまとめた1周の方が価値があります。")]],
+    43: [[(CAST, "A new best lap of the race!", "レースのベストラップ更新です！"),
+          (ANALYST, "The tyres must be right in the window now.", "タイヤがちょうどいい温度に入っているんでしょう。")]],
+    45: [[(ENG, "That's your best lap so far.", "ここまでで一番いいラップだ。")]],
+    46: [[(ENG, "Tyres are in the window now.", "タイヤは適正温度に入った。")]],
+    50: [[(ENG, "This lap and one more.", "この周とあと1周。")]],
+    51: [[(ENG, "Final lap now. Keep it clean.", "最終周だ。きれいにまとめよう。")]],
+    54: [[(ENG, "Pressure from behind. They're right on your gearbox.", "後ろから来ている。ぴったりついている。")]],
+    58: [[(ANALYST, "Not many laps left. Everyone's weighing up how much risk to take.", "残り周回は多くありません。各車どこまでリスクを取るか考えています。")]],
 }
+# The same sentence again at another pace (idea 10): wordings after the text variants, same words, "speed": factor.
+SPEED_TAKES = {5: [1.08], 7: [1.08], 8: [1.10], 9: [.92], 12: [.95], 13: [1.06]}
+# Broadcast pairs the game may mix lead-by-reply (idea 5); every wording keeps the same two roles.
+COMBINE = {18, 19, 21, 23, 24, 35, 36, 43}
+
+# Optional driver replies after a one-line engineer call (idea 9): reply-N-K[-cS][-f].wav, played some of the time.
+REPLIES = {
+    1: [("Copy, thanks guys.", "了解、みんなありがとう。")],
+    9: [("Copy.", "了解。")],
+    12: [("Yeah, got him.", "よし、抜いた。"), ("Copy. Felt good.", "了解。手応えあり。")],
+    13: [("Yeah, I know.", "ああ、わかってる。"), ("Copy. I'll stay close.", "了解。離されないようにする。")],
+    26: [("Copy, I can see them.", "了解、見えてる。")],
+    32: [("Great job, everyone. Thank you.", "みんな、よくやった。ありがとう。")],
+    33: [("Thanks. Good race.", "ありがとう。いいレースだった。")],
+    34: [("Yeah... not our day.", "ああ…今日はついてなかった。")],
+    44: [("Felt good, that one.", "今の周は手応えがあった。")],
+    47: [("Copy, taking it easy.", "了解、慎重にいく。")],
+    48: [("Copy, pushing.", "了解、プッシュする。")],
+    49: [("Copy.", "了解。")],
+    51: [("Copy, bringing it home.", "了解、持ち帰る。")],
+    52: [("Yeah, good launch.", "うん、いい蹴り出しだった。")],
+    53: [("Copy. I'll get them back.", "了解。取り返す。")],
+    54: [("Copy, I've seen them.", "了解、見えてる。")],
+}
+MAX_REPLIES = 3  # FRaceAudio::MaxReplies
+
+# Team radio crews (idea 7): each car's crew is RaceRoster::RadioCrewOf (car id % 3). Crew 0 is the original pair,
+# so its files keep their old names; crews 1 and 2 add -cS to every radio file. Kokoro v1.0 voice ids.
+CREWS = [
+    {ENG: (("bm_george", "en-gb"), ("bf_alice", "en-gb")), DRIVER: (("am_michael", "en-us"), ("af_sarah", "en-us"))},
+    {ENG: (("bm_daniel", "en-gb"), ("bf_isabella", "en-gb")), DRIVER: (("am_puck", "en-us"), ("af_bella", "en-us"))},
+    {ENG: (("bm_lewis", "en-gb"), ("af_aoede", "en-us")), DRIVER: (("am_liam", "en-us"), ("af_kore", "en-us"))},
+]
+for _role in (ENG, DRIVER):
+    assert CREWS[0][_role] == ((VOICE[_role][0], VOICE[_role][1]), FEMALE_VOICE[_role])
+
+# Number pieces (idea 6), engineer voice, closing squelch only: num-pN (P1-P24), num-gT (T tenths, 0.2-2.9 s),
+# num-sS (3-9 whole seconds). Slot order mirrors FRaceAudio::NumberSlot.
+NUMBER_SPEED = 1.04
+def number_pieces():
+    words = ["zero"] + NUMBER_WORDS
+    out = []
+    for n in range(1, 25):
+        out.append((f"p{n}", f"P {words[n]}.", f"P{n}.", f"{n}位。"))
+    for t in range(2, 30):
+        out.append((f"g{t}", f"{words[t // 10]} point {words[t % 10]}.", f"{t // 10}.{t % 10}.", f"{t // 10}.{t % 10}秒。"))
+    for s in range(3, 10):
+        out.append((f"s{s}", f"{words[s]} seconds.", f"{s} seconds.", f"{s}秒。"))
+    return out
+NUMBER_SLOTS = 59
 
 # Car-number callouts (immersion ideas 6 and 7): the presenter names the car before a cue about it.
 # Keep in step with ue/Source/RaceSpectator/RaceRoster.h (index = car number - 1). All names are invented.
@@ -192,31 +383,78 @@ def write_wav(path: Path, x: np.ndarray) -> None:
         w.setparams((1,2,RATE,0,"NONE","not compressed"))
         w.writeframes(np.round(np.clip(x,-.99,.99)*32767).astype("<i2").tobytes())
 
+
+def is_radio(lines) -> bool:
+    return lines[0][0] in (ENG, DRIVER)
+
+def wordings(i: int):
+    """Wording 1.. of cue i: text variants first, then the same base words at another pace."""
+    out = [(lines, 1.) for lines in VARIANTS.get(i, [])]
+    out += [(CUES[i], factor) for factor in SPEED_TAKES.get(i, [])]
+    assert len(out) <= MAX_WORDINGS, (i, len(out))
+    return out
+
+def masks_for(lines):
+    relevant = 0
+    for role, _, _ in lines:
+        relevant |= ROLE_BIT[role]
+    return [mask for mask in range(4) if not mask & ~relevant]
+
+def crews_for(lines):
+    return range(len(CREWS)) if is_radio(lines) else range(1)
+
 def clip_count() -> int:
-    """Number of WAVs the bank holds: base cues, their variants and two callouts per car."""
-    def masks(lines):
-        relevant=0
-        for role,_,_ in lines:
-            relevant|=ROLE_BIT[role]
-        return sum(1 for mask in range(4) if not mask & ~relevant)
-    n=sum(masks(lines) for lines in CUES)
-    assert n==BASE_CLIPS, n
-    n+=sum(masks(lines) for vs in VARIANTS.values() for lines in vs)
-    return n+2*len(ROSTER)
+    """Number of WAVs the bank holds."""
+    n = sum(len(masks_for(lines)) for lines in CUES[:31])
+    assert n == BASE_CLIPS, n
+    n = 0
+    for i, lines in enumerate(CUES):
+        takes = 1 + len(wordings(i))
+        n += takes * len(masks_for(lines)) * len(crews_for(lines))
+    n += 2 * len(ROSTER)
+    n += sum(len(r) for r in REPLIES.values()) * 2 * len(CREWS)
+    n += NUMBER_SLOTS * 2 * len(CREWS)
+    return n
+
+def check_tables() -> None:
+    assert len(ROSTER) == len(NUMBER_WORDS) == 24
+    assert len(number_pieces()) == NUMBER_SLOTS
+    for i, lines in enumerate(CUES):
+        roles = [role for role, _, _ in lines]
+        assert len({is_radio([line]) for line in lines}) == 1, i
+        for k, (variant, _) in enumerate(wordings(i), start=1):
+            assert {role for role, _, _ in variant} == set(roles), (i, k)
+            if i in COMBINE:
+                assert [role for role, _, _ in variant] == roles, (i, k)
+        if i in COMBINE:
+            assert not is_radio(lines) and len(lines) == 2 and lines[0][0] == CAST, i
+        for text in [t for _, t, j in lines] + [j for _, t, j in lines]:
+            assert text.strip(), i
+    for i, replies in REPLIES.items():
+        assert len(replies) <= MAX_REPLIES, i
+        assert len(CUES[i]) == 1 and CUES[i][0][0] == ENG, i  # replies follow a one-line engineer call
+    for i in OPEN_ENDED:
+        assert len(CUES[i]) == 1 and CUES[i][0][0] == ENG and i not in VARIANTS and i not in REPLIES, i
 
 def gap(seconds: float) -> np.ndarray:
     return np.zeros(round(seconds*RATE),dtype="float32")
 
-EXPECTED_CLIPS = None
-
 def main():
-    global EXPECTED_CLIPS
-    EXPECTED_CLIPS=clip_count()
+    check_tables()
     p=argparse.ArgumentParser()
-    p.add_argument("--model-dir", required=True, type=Path)
-    p.add_argument("--out", required=True, type=Path)
+    p.add_argument("--model-dir", type=Path)
+    p.add_argument("--out", type=Path)
     p.add_argument("--reuse", type=Path, help="Reuse matching local neural speech takes, never copy reference recordings")
+    p.add_argument("--count", action="store_true", help="Print the number of clips the bank holds and exit")
     a=p.parse_args()
+    expected=clip_count()
+    if a.count:
+        print(expected)
+        return
+    if a.model_dir is None or a.out is None:
+        p.error("--model-dir and --out are required")
+    import onnxruntime as ort
+    from kokoro_onnx import Kokoro
     a.out.mkdir(parents=True,exist_ok=True)
     options=ort.SessionOptions()
     options.intra_op_num_threads=min(4,os.cpu_count() or 1)
@@ -238,37 +476,46 @@ def main():
     k=Kokoro.from_session(provider, str(a.model_dir/"voices.bin"))
     cache={}
     if a.reuse is not None and (a.reuse/"speech-manifest.json").is_file():
-        for prior in json.loads((a.reuse/"speech-manifest.json").read_text()):
-            f=a.reuse/prior.get("file",f"voice-{prior['cue']}.wav")
+        for prior in json.loads((a.reuse/"speech-manifest.json").read_text(encoding="utf-8")):
+            f=a.reuse/(prior.get("file") or f"voice-{prior['cue']}.wav")
             with wave.open(str(f),"rb") as w:
                 pcm=np.frombuffer(w.readframes(w.getnframes()),"<i2").astype(np.float32)/32767.
             for prev in prior["lines"]:
-                cache[(prev["role"],prev["text"],prev["voice"])]=pcm[prev["start"]:prev["end"]].copy()
+                # Older manifests carry no speed: their takes only stand in for a cue's normal pace.
+                speed=prev.get("speed")
+                key=(prev["role"],prev.get("say",prev["text"]),prev["voice"],round(speed,4) if speed else "base")
+                cache[key]=pcm[prev["start"]:prev["end"]].copy()
     manifest=[]
 
-    def synth(role, text, voice, lang, speed):
-        key=(role,text,voice)
+    def synth(role, text, voice, lang, speed, base=True):
+        key=(role,text,voice,round(speed,4))
+        if key not in cache and base and (role,text,voice,"base") in cache:
+            cache[key]=cache[(role,text,voice,"base")]
         if key not in cache:
             provider.speed=speed
             samples,sr=k.create(text,voice=voice,lang=lang,speed=speed)
             cache[key]=filtered(np.asarray(samples,dtype="<f4").tobytes(),sr,role)
         return cache[key]
 
-    def render(i, lines, variant=0):
-        radio=lines[0][0] in (ENG,DRIVER)
+    def voice_of(role, female, crew):
+        if role in CREWS[crew]:
+            return CREWS[crew][role][female]
+        return (VOICE[role][0],VOICE[role][1]) if not female else FEMALE_VOICE[role]
+
+    def suffix(crew):
+        return f"-c{crew}" if crew else ""
+
+    def render(i, lines, variant=0, scale=1., crew=0):
+        radio=is_radio(lines)
         takes={}
         for j,(role,text,ja) in enumerate(lines):
-            m,ml,default_speed=VOICE[role]
-            f,fl=FEMALE_VOICE[role]
+            default_speed=VOICE[role][2]
             speed=PACE.get(i,(default_speed,)*len(lines))[j] if j<len(PACE.get(i,())) else default_speed
-            for female,(voice,lang) in enumerate(((m,ml),(f,fl))):
-                takes[(j,female)]=(synth(role,text,voice,lang,speed),voice)
-        relevant=0
-        for role,_,_ in lines:
-            relevant|=ROLE_BIT[role]
-        for mask in range(4):
-            if mask & ~relevant:
-                continue
+            speed*=scale
+            for female in (0,1):
+                voice,lang=voice_of(role,female,crew)
+                takes[(j,female)]=(synth(role,text,voice,lang,speed,scale==1.),voice,speed)
+        for mask in masks_for(lines):
             chunks=[]
             records=[]
             n=0
@@ -279,35 +526,68 @@ def main():
                     chunks.append(gap(REPLY_PAUSE.get(i,.22 if radio else .27)))
                     n+=len(chunks[-1])
                 kind=int(bool(mask&ROLE_BIT[role]))
-                x,voice=takes[(j,kind)]
+                x,voice,speed=takes[(j,kind)]
                 if radio:
                     chunks.extend([squelch(rng,.046+(.007*(i%3)),False),gap(.012)])
                     n+=len(chunks[-2])+len(chunks[-1])
-                records.append(dict(role=role,text=text,ja=ja,voice=voice,female=bool(kind),start=n,end=n+len(x)))
+                records.append(dict(role=role,text=text,ja=ja,voice=voice,female=bool(kind),speed=round(speed,4),start=n,end=n+len(x)))
                 chunks.append(x)
                 n+=len(x)
-                if radio:
+                last=j==len(lines)-1
+                if radio and not (last and i in OPEN_ENDED):
                     chunks.extend([gap(.009),squelch(rng,.062+(.009*((i+j)%3)),True)])
                     n+=len(chunks[-2])+len(chunks[-1])
+                elif radio:
+                    chunks.append(gap(.02))  # the number piece brings the closing squelch
+                    n+=len(chunks[-1])
             x=np.concatenate(chunks)
-            assert .6<float(len(x))/RATE<9.8, (i,variant,mask,len(x)/RATE)
+            assert .3<float(len(x))/RATE<9.8, (i,variant,mask,len(x)/RATE)
             stem=f"voice-{i}" if variant==0 else f"voice-{i}-v{variant}"
+            stem+=suffix(crew)
             file=f"{stem}.wav" if mask==0 else f"{stem}-m{mask}.wav"
             write_wav(a.out/file,x)
             entry=dict(cue=i,mask=mask,file=file,radio=radio,frames=len(x),rate=RATE,lines=records)
             if variant:
                 entry["variant"]=variant
+            if scale!=1.:
+                entry["speed"]=scale
+            if crew:
+                entry["crew"]=crew
+            if i in COMBINE:
+                entry["combine"]=True
+            if i in OPEN_ENDED:
+                entry["open"]=True
             manifest.append(entry)
-            print(f"{i:2}/{variant}/{mask} {len(x)/RATE:.2f}s {', '.join(v['voice'] for v in records)}",flush=True)
+            print(f"{i:2}/{variant}/{crew}/{mask} {len(x)/RATE:.2f}s {', '.join(v['voice'] for v in records)}",flush=True)
 
-    for i, lines in enumerate(CUES):
+    def piece(file, role, say, text, ja, voice, lang, speed, seed, lead, entry):
+        """A single line with its own squelch: a driver reply (both ends) or a number piece (closing only)."""
+        rng=np.random.default_rng(seed)
+        x=synth(role,say,voice,lang,speed)
+        chunks=[]
+        n=0
+        if lead:
+            chunks.extend([squelch(rng,.05,False),gap(.012)])
+            n=len(chunks[0])+len(chunks[1])
+        chunks.extend([x,gap(.009),squelch(rng,.068,True)])
+        y=np.concatenate(chunks)
+        write_wav(a.out/file,y)
+        line=dict(role=role,text=text,ja=ja,voice=voice,female=entry["female"],speed=speed,start=n,end=n+len(x))
+        if say!=text:
+            line["say"]=say
+        manifest.append(dict(entry,file=file,radio=True,frames=len(y),rate=RATE,lines=[line]))
+        print(f"{file} {len(y)/RATE:.2f}s {voice}",flush=True)
+
+    # Base cues first (crew 0), so the 80 clips of the older layout come out in their old order.
+    for i, lines in enumerate(CUES[:31]):
         render(i, lines)
     assert len(manifest)==BASE_CLIPS
-    for i, variants in sorted(VARIANTS.items()):
-        base_roles={role for role,_,_ in CUES[i]}
-        for v, lines in enumerate(variants, start=1):
-            assert {role for role,_,_ in lines}==base_roles, (i, v)
-            render(i, lines, v)
+    for i, lines in enumerate(CUES):
+        for crew in crews_for(lines):
+            if i>=31 or crew:
+                render(i, lines, 0, 1., crew)
+            for v,(variant,scale) in enumerate(wordings(i), start=1):
+                render(i, variant, v, scale, crew)
     for number,(last,last_ja) in enumerate(ROSTER, start=1):
         text=f"Car {NUMBER_WORDS[number-1]}, {last}."
         ja=f"{number}号車、{last_ja}。"
@@ -316,9 +596,24 @@ def main():
             file=f"callout-{number}.wav" if not female else f"callout-{number}-f.wav"
             write_wav(a.out/file,x)
             manifest.append(dict(callout=number,female=bool(female),file=file,radio=False,frames=len(x),rate=RATE,
-                lines=[dict(role=CAST,text=text,ja=ja,voice=voice,female=bool(female),start=0,end=len(x))]))
+                lines=[dict(role=CAST,text=text,ja=ja,voice=voice,female=bool(female),speed=CALLOUT_SPEED,start=0,end=len(x))]))
             print(f"callout {number:2}/{female} {len(x)/RATE:.2f}s {voice}",flush=True)
-    assert len(manifest)==EXPECTED_CLIPS, len(manifest)
+    for i, replies in sorted(REPLIES.items()):
+        for r,(text,ja) in enumerate(replies, start=1):
+            for crew in range(len(CREWS)):
+                for female in (0,1):
+                    voice,lang=voice_of(DRIVER,female,crew)
+                    file=f"reply-{i}-{r}{suffix(crew)}{'-f' if female else ''}.wav"
+                    piece(file,DRIVER,text,text,ja,voice,lang,VOICE[DRIVER][2],913771+i*7+r,True,
+                          dict(reply=r,cue=i,crew=crew,female=bool(female)))
+    for slot,(name,say,text,ja) in enumerate(number_pieces()):
+        for crew in range(len(CREWS)):
+            for female in (0,1):
+                voice,lang=voice_of(ENG,female,crew)
+                file=f"num-{name}{suffix(crew)}{'-f' if female else ''}.wav"
+                piece(file,ENG,say,text,ja,voice,lang,NUMBER_SPEED,977003+slot,False,
+                      dict(number=name,slot=slot,crew=crew,female=bool(female)))
+    assert len(manifest)==expected, (len(manifest),expected)
     (a.out/"speech-manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding="utf-8")
 
 if __name__=="__main__":

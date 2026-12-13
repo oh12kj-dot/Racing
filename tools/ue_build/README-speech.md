@@ -11,7 +11,7 @@ The simulator selects short, original clips from race telemetry. It never sends 
 
 ## Subtitles
 
-The packager ships the generated bilingual manifest alongside the matching WAVs (166 from the current script; an older 78-clip bank still loads). Its sample offsets match each cast variant, including individual radio turns. Enable either language in Settings: when both are on, English appears above smaller Japanese. Captions run even with the sound or voice bus muted. Pause, seek and non-1x playback do not leave an old caption on screen.
+The packager ships the generated bilingual manifest alongside the matching WAVs (1136 from the current script; an older 166- or 78-clip bank still loads). Its sample offsets match each cast variant, including individual radio turns. Enable either language in Settings: when both are on, English appears above smaller Japanese. Captions run even with the sound or voice bus muted. Pause, seek and non-1x playback do not leave an old caption on screen.
 
 ## Trigger scope
 
@@ -26,7 +26,7 @@ The switch transients are original synthesis, tuned with envelope and frequency 
 
 ## Car numbers and other wordings (December 2026)
 
-The script now renders 166 clips: the 80 base clips, 38 other wordings of common broadcast cues (voice-N-vK.wav and voice-N-vK-mX.wav, "variant": K in the manifest), and a spoken car-number callout per car in a male and a female presenter voice (callout-N.wav and callout-N-f.wav, "Car fourteen, Sagiri." / 「14号車、サギリ。」). The names are the fictional roster in `ue/Source/RaceSpectator/RaceRoster.h`; the script's ROSTER table must match it.
+That step added 86 clips to the 80 base clips:, 38 other wordings of common broadcast cues (voice-N-vK.wav and voice-N-vK-mX.wav, "variant": K in the manifest), and a spoken car-number callout per car in a male and a female presenter voice (callout-N.wav and callout-N-f.wav, "Car fourteen, Sagiri." / 「14号車、サギリ。」). The names are the fictional roster in `ue/Source/RaceSpectator/RaceRoster.h`; the script's ROSTER table must match it.
 
 - The game picks a wording per cue from the frame and the race seed, so a replay hears the same line.
 - For a broadcast cue about one car (pass, lead change, pit entry and so on) it plays the callout first, then the cue. Without callout files it shows the car tag in the subtitles instead ("#14 Sagiri | ..." / "14号車 サギリ｜...").
@@ -39,4 +39,21 @@ To rebuild the bank, render into a new, empty folder and point `RACE_SPEECH_ASSE
 python tools/ue_build/render_race_speech.py --model-dir C:/path/to/models --out build/race-speech-1213
 ```
 
-The script checks that exactly 166 clips were written.
+The script checks that it wrote exactly the number of clips `--count` prints.
+
+## Ten variation ideas (December 13, 2026)
+
+`python tools/ue_build/render_race_speech.py --count` prints the bank size (1136); it needs only NumPy. Every new file is optional: the game plays an older 166- or 78-clip bank as before.
+
+1. More wordings for team radio (radio cues had one take each). Up to six other takes per cue: `voice-N-vK.wav`.
+2. No repeat: each cue skips the take it used last time; replies and joined broadcast takes do the same.
+3. Situational lines (cues 31-42 and 58): the flag call follows the result (win, podium, places gained or lost against the grid), a top-three pass, a close final lap or finish, beached in the gravel, wet-race start, grid and quiet lines, and a closing-stages quiet line. A missing clip falls back to the plain cue.
+4. New moments (cues 43-54): fastest lap of the race (broadcast and radio), personal best, tyres cold out of the pits and up to temperature, push and save modes, two laps to go, last lap, good or bad start, defend.
+5. Joined broadcast pairs: for cues in `COMBINE` the presenter's line from one take can meet the analyst's reply from another.
+6. Spoken numbers (cues 55-57 + `num-pN`, `num-gT`, `num-sS`): position once it holds for five seconds, gap ahead or behind at some lap ends. The prefix has no closing squelch; the number piece carries it.
+7. Radio crews: each car's crew is `RaceRoster::RadioCrewOf` (car id % 3). Crew 0 keeps the original voices and file names; crews 1 and 2 add `-c1` / `-c2` to every radio file. The gender draw is unchanged.
+8. More quiet-spell and pre-race lines: extra takes for cues 29 and 30, plus the wet and late variants above.
+9. Driver replies after one-line engineer calls: `reply-N-K(-cS)(-f).wav`, played some of the time.
+10. Same sentence at another pace: some wordings are the base words rendered faster or slower (`"speed"` in the manifest).
+
+Memory: the game loads only the masks and crews this race can use, and keeps the clips as 16-bit PCM. `voice_extra ... bytes=` in the voice report shows the total.

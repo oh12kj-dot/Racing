@@ -5,6 +5,7 @@ class AActor;
 class UAudioComponent;
 class URaceOutputWave;
 class FSimRecording;
+struct FSimFrame;
 struct FTrackGeometry;
 struct SimPassEvent;
 
@@ -85,16 +86,29 @@ private:
         RadioGreen, RadioAlongside, RadioClear, RadioLane, RadioRejoin, RadioPassed, RadioLost, RadioFlag,
         CastFormat5, CastFormat8, CastPitWindow, CastPitEntry, CastPass, CastLeadPressure, CastPackBattle,
         CastLeadClear, CastFinalLap, CastLeadPit, CastClosing, RadioClosing, CastPitCompareRejoin, CastPitCompareResult, CastGridPreview,
-        CastQuiet, Count
+        CastQuiet,
+        // December 2026 variation work. Every cue from CastQuiet on is optional; a missing situational
+        // cue falls back to its plain cue (CueFallback), so an older bank plays as before.
+        RadioFlagWin, RadioFlagPodium, RadioFlagGained, RadioFlagLost, CastPassFront, CastFinalLapClose,
+        RaceFinishClose, RetiredGravel, RadioGreenWet, RaceGreenWet, CastGridPreviewWet, CastQuietWet,
+        CastFastestLap, RadioFastestLap, RadioPersonalBest, RadioTyresIn, RadioTyresCold, RadioPush,
+        RadioSave, RadioTwoToGo, RadioLastLap, RadioGoodStart, RadioBadStart, RadioDefend,
+        RadioNumPosition, RadioNumGapAhead, RadioNumGapBehind, CastQuietLate,
+        Count
     };
     enum class ESpeech : uint8 { Off, Radio, Broadcast };
     struct FSubtitleLine { int32 Start=0, End=0; FString English, Japanese; };
-    struct FCastClip { TArray<float> PCM; TArray<FSubtitleLine> Lines; float RMS=0.f; };
+    struct FCastClip { TArray<int16> PCM; TArray<FSubtitleLine> Lines; float RMS=0.f; }; // 16-bit, as on disk
     void LoadSubtitleTimings(const FString& Assets);
     bool HasSubtitles() const { return bEnglishSubtitles || bJapaneseSubtitles; }
     void AdvanceSilentSpeech(int32 Frames);
     static constexpr int32 CallCount=static_cast<int32>(ECall::Count);
     static uint8 RolesFor(int32 Cue);
+    static bool IsRadioCue(int32 Cue);
+    static int32 CueFallback(int32 Cue);
+    static bool CombinesLines(int32 Cue);
+    int32 CrewFor(int32 Cue) const;
+    bool HasCue(ECall Kind,uint8 Mask) const;
     void LoadVoiceCast(const FString& Assets,uint64 RaceSeed);
     uint8 RequestedMask(int32 Cue,ESpeech Mode,int32 Car) const;
     uint8 ResolvedMask(int32 Cue,uint8 Requested) const;
@@ -104,7 +118,16 @@ private:
     // Immersion idea 7: other wordings of a cue and a spoken car-number callout ahead of a cue about one car.
     // Both are optional files; an older 78-clip bank plays exactly as before, with the car tag in the subtitles.
     static bool NamesCar(ECall Kind);
-    const FCastClip& PickWording(int32 Cue,uint8 Mask,int64 Frame,int32& Wording) const;
+    const FCastClip& PickWording(int32 Crew,int32 Cue,uint8 Mask,int64 Frame,int32& Wording);
+    // Situational cue (idea 3), or the plain cue it falls back to when the bank lacks it.
+    ECall Situational(ECall Wanted) const;
+    bool PlayNumber(ECall Prefix,int32 Slot,int64 Frame,int32 Car,int32 RepeatSec);
+    // Joins pieces of clips into one buffer that is neither playing nor fading out.
+    struct FPiece { const FCastClip* Source=nullptr; int32 Start=0, End=0, GapAfter=0; };
+    const FCastClip* Compose(TConstArrayView<FPiece> Pieces,int32 FirstCaption,const FSubtitleLine* Lead);
+    struct FLapNews { int32 Fastest=INDEX_NONE; uint32 Best=0; }; // new race fastest lap; cars with a new personal best
+    FLapNews TrackFrame(const FSimFrame& A,const FSimFrame& B);
+    void ScanHistory(const FSimRecording& Rec,int64 To);
     void LoadExtraSpeech(const FString& Assets);
     void DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int64 Finish,int32 Cabin,
         uint32 RaceLaps,TConstArrayView<SimPassEvent> Passes);
@@ -122,15 +145,33 @@ private:
     TWeakObjectPtr<UAudioComponent> Component;
     TWeakObjectPtr<URaceOutputWave> Stream;
     TArray<float> Sine, Soft[5][3], Hard[5][3], PA[2], EngineTexture[5];
-    FCastClip Clips[CallCount][4];
-    static constexpr int32 MaxWordings=3;
-    // Heap-held so the game mode's inline layout does not grow: voice-N-vK(-mX).wav at WordingAt(N,K-1,X),
-    // callout-N.wav / callout-N-f.wav at CalloutAt(N-1,Female).
-    TArray<FCastClip> Wordings, Callouts;
-    static int32 WordingAt(int32 Cue,int32 K,uint8 Mask) { return (Cue*MaxWordings+K)*4+Mask; }
+    static constexpr int32 MaxWordings=6, CrewSets=3, MaxReplies=3, NumberSlots=59;
+    // Heap-held so the game mode's inline layout does not grow. Bank: voice-N(-vK)(-cS)(-mX).wav at
+    // BankAt(S,N,K,X) with K=0 for the plain wording; callout-N(-f).wav at CalloutAt(N-1,Female);
+    // reply-N-K(-cS)(-f).wav at ReplyAt(S,N,K-1,Female); num-*(-cS)(-f).wav at NumberAt(S,Slot,Female).
+    TArray<FCastClip> Bank, Callouts, Replies, Numbers;
+    static int32 BankAt(int32 Crew,int32 Cue,int32 K,uint8 Mask) { return ((Crew*CallCount+Cue)*(1+MaxWordings)+K)*4+Mask; }
     static int32 CalloutAt(int32 Car,int32 Female) { return Car*2+Female; }
-    FCastClip Composed[2];                         // callout + cue, alternated so a radio tail never dangles
+    static int32 ReplyAt(int32 Crew,int32 Cue,int32 K,int32 Female) { return ((Crew*CallCount+Cue)*MaxReplies+K)*2+Female; }
+    static int32 NumberAt(int32 Crew,int32 Slot,int32 Female) { return (Crew*NumberSlots+Slot)*2+Female; }
+    const FCastClip& BankClip(int32 Crew,int32 Cue,int32 K,uint8 Mask) const;
+    FCastClip Composed[3];                         // pieces joined at play time; never the playing or fading buffer
     int32 ComposedAt=0;
+    // Idea 2: the wording, reply and lead take last heard per cue, so the next call picks another one.
+    int8 LastWording[CallCount]={}, LastReply[CallCount]={}, LastLead[CallCount]={};
+    uint8 RadioCrew[MaxCars]={};
+    // Ideas 3, 4 and 6: what the radio and the broadcast follow beyond the original cues. Rebuilt after a seek.
+    bool bHistoryKnown=false;
+    int64 HistoryTo=-1;
+    int8 GridPos[MaxCars]={};
+    double PersonalBest[MaxCars]={}, FastestLap=0.;
+    int32 FastestCar=INDEX_NONE;
+    bool bTyresIn=false, bTyresCold=false, bMentionedTwoToGo=false, bMentionedLastLap=false, bMentionedStart=false;
+    int32 PendingNumber=INDEX_NONE;                // number slot PlayNumber hands to PlaySpeech
+    uint32 PaceShown=0, PaceCandidate=0;
+    int64 PaceSince=0, StintSince=-1;
+    int32 HeardPosition=0, CandidatePosition=0;
+    int64 PositionSince=0, DefendSince=-1;
     FString SpeechTagEn, SpeechTagJa;              // car tag for subtitles when no callout was spoken
     bool bTagEveryLine=false;
     uint64 VoiceSeed=0;

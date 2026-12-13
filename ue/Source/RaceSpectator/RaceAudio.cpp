@@ -421,11 +421,11 @@ void FRaceAudio::Dispatch(const FSimRecording& Rec,int64 From,int64 To,int64 Fin
         const auto& B=Rec.Get(I);
         if(B.SimTick>=B.GreenTick && A.SimTick<A.GreenTick)
         {
-            ++StartEvents; Cheer=.75f; PAKind=Speech==ESpeech::Broadcast && !Clips[static_cast<int32>(ECall::RaceGreen)][ResolvedMask(static_cast<int32>(ECall::RaceGreen),BroadcastMask & 1)].PCM.IsEmpty() ? -1 : 0; PAIndex=0; PAClock=0.f;
+            ++StartEvents; Cheer=.75f; PAKind=Speech==ESpeech::Broadcast && HasCue(ECall::RaceGreen,BroadcastMask) ? -1 : 0; PAIndex=0; PAClock=0.f;
         }
         if(I==Finish)
         {
-            ++FinishEvents; Cheer=1.f; PAKind=Speech==ESpeech::Broadcast && !Clips[static_cast<int32>(ECall::RaceFinish)][ResolvedMask(static_cast<int32>(ECall::RaceFinish),BroadcastMask & 1)].PCM.IsEmpty() ? -1 : 1; PAIndex=0; PAClock=0.f;
+            ++FinishEvents; Cheer=1.f; PAKind=Speech==ESpeech::Broadcast && HasCue(ECall::RaceFinish,BroadcastMask) ? -1 : 1; PAIndex=0; PAClock=0.f;
         }
         for(int32 C=0; C<FMath::Min(int32(B.CarCount),MaxCars);++C)
         {
@@ -500,7 +500,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
     }
     else if(Mode!=ESpeech::Off && LastFrame>=0) DispatchSpeech(Rec,LastFrame,I,Finish,Cabin,RaceLaps,Passes);
     if(bGridPreview && !bGridPreviewPlayed && Mode==ESpeech::Broadcast)
-        bGridPreviewPlayed=PlaySpeech(ECall::CastGridPreview,3,I,INDEX_NONE);
+        bGridPreviewPlayed=PlaySpeech(Wetness>.5f ? Situational(ECall::CastGridPreviewWet) : ECall::CastGridPreview,3,I,INDEX_NONE);
     if(I<LastFrame || I-LastFrame>48) LastFrame=-1;
     double Score[MaxCars]={};
     float BestDistance=2000.f;
@@ -1029,13 +1029,13 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
         if(TailVoice)
         {
             const auto& Tail=TailVoice->PCM;
-            const float Sig=Tail[SquelchTailIndex++]*.50f*(bRadioEnabled ? GetVolume(ERaceAudioBus::Radio) : 0.f);
+            const float Sig=Tail[SquelchTailIndex++]*(.50f/32767.f)*(bRadioEnabled ? GetVolume(ERaceAudioBus::Radio) : 0.f);
             L+=Sig; R+=Sig; SpeechC+=Sig; if(bRadioEnabled && GetVolume(ERaceAudioBus::Radio)>.001f) ++RadioSamples;
             if(SquelchTailIndex>=Tail.Num()) TailVoice=nullptr;
         }
         else if(Clip>=0)
         {
-            const float Sig=ActiveVoice->PCM[ClipIndex++]*(Speech==ESpeech::Radio ? .50f : CastGain)*SpeechGain;
+            const float Sig=ActiveVoice->PCM[ClipIndex++]*(1.f/32767.f)*(Speech==ESpeech::Radio ? .50f : CastGain)*SpeechGain;
             L+=Sig; R+=Sig; SpeechC+=Sig;
             if(bAudibleVoice) { if(Speech==ESpeech::Radio) ++RadioSamples; else ++CommentarySamples; }
             if(ClipIndex>=ActiveVoice->PCM.Num()) { Clip=INDEX_NONE; ActiveVoice=nullptr; ClipPriority=0; }
@@ -1067,13 +1067,87 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
     }
 }
 
+namespace
+{
+    // In cue enum/asset filename order. Roles that speak (bit 0 presenter or engineer, bit 1 analyst or
+    // driver; never request an alternative for a voice that does not speak in that cue), whether the cue
+    // is team radio, and the plain cue a situational one (December 2026, idea 3) falls back to.
+    struct FCueInfo { uint8 Roles; bool bRadio; int8 Fallback; };
+    constexpr FCueInfo CueTable[]={
+        {3,true,-1},{1,true,-1},{1,true,-1},{3,true,-1},{1,false,-1},{1,false,-1},{1,false,-1},              // 0-6
+        {1,true,-1},{1,true,-1},{1,true,-1},{1,true,-1},{1,true,-1},{1,true,-1},{1,true,-1},{1,true,-1},     // 7-14
+        {3,false,-1},{3,false,-1},{2,false,-1},{3,false,-1},{3,false,-1},{2,false,-1},{3,false,-1},
+        {2,false,-1},{3,false,-1},{3,false,-1},{2,false,-1},                                                 // 15-25
+        {1,true,-1},{2,false,-1},{2,false,-1},{1,false,-1},{2,false,-1},                                     // 26-30
+        {3,true,14},{1,true,14},{1,true,14},{1,true,14},{3,false,19},{3,false,23},
+        {1,false,6},{3,true,3},{1,true,7},{1,false,4},{1,false,29},{2,false,30},                             // 31-42
+        {3,false,-1},{1,true,-1},{1,true,-1},{1,true,-1},{1,true,-1},{1,true,-1},
+        {1,true,-1},{1,true,-1},{1,true,-1},{1,true,-1},{1,true,-1},{1,true,-1},                             // 43-54
+        {1,true,-1},{1,true,-1},{1,true,-1},{2,false,30},                                                    // 55-58
+    };
+
+    uint64 SpeechHash(int64 Frame,int32 Salt,uint64 Seed)
+    {
+        uint64 X=uint64(Frame)*0x9e3779b97f4a7c15ull ^ (uint64(Salt+1)<<32) ^ Seed;
+        X=(X^(X>>30))*0xbf58476d1ce4e5b9ull;
+        X=(X^(X>>27))*0x94d049bb133111ebull;
+        return X^(X>>31);
+    }
+
+    // Idea 6: slot of a spoken number. P1-P24, then 0.2-2.9 s in tenths, then 3-9 whole seconds.
+    int32 PositionSlot(uint32 Position) { return Position>=1 && Position<=24 ? int32(Position)-1 : INDEX_NONE; }
+    int32 GapSlot(double Seconds)
+    {
+        if(!FMath::IsFinite(Seconds) || Seconds<.15 || Seconds>=9.5) return INDEX_NONE;
+        const int32 Tenths=FMath::RoundToInt(Seconds*10.);
+        if(Tenths<30) return 24+FMath::Clamp(Tenths,2,29)-2;
+        return 52+FMath::Clamp(FMath::RoundToInt(Seconds),3,9)-3;
+    }
+    const TCHAR* NumberName(int32 Slot,TCHAR* Buffer,int32 Size)
+    {
+        if(Slot<24) FCString::Snprintf(Buffer,Size,TEXT("p%d"),Slot+1);
+        else if(Slot<52) FCString::Snprintf(Buffer,Size,TEXT("g%d"),Slot-24+2);
+        else FCString::Snprintf(Buffer,Size,TEXT("s%d"),Slot-52+3);
+        return Buffer;
+    }
+
+    // Working temperature of a compound (sim slick 90 C, rain 72 C); idea 4's tyre calls use it.
+    double TyreWindow(uint32 Compound) { return Compound==2 ? 72. : Compound==1 ? 90. : 85.; }
+}
+
 uint8 FRaceAudio::RolesFor(int32 Cue)
 {
-    // In cue enum/asset filename order. Never request an alternative for a
-    // voice that does not speak in that cue.
-    static constexpr uint8 Roles[]={3,1,1,3,1,1,1,1,1,1,1,1,1,1,1,3,3,2,3,3,2,3,2,3,3,2,1,2,2,1,2};
-    static_assert(UE_ARRAY_COUNT(Roles)==CallCount);
-    return Roles[Cue];
+    static_assert(UE_ARRAY_COUNT(CueTable)==CallCount);
+    return CueTable[Cue].Roles;
+}
+
+bool FRaceAudio::IsRadioCue(int32 Cue) { return CueTable[Cue].bRadio; }
+int32 FRaceAudio::CueFallback(int32 Cue) { return CueTable[Cue].Fallback; }
+
+bool FRaceAudio::CombinesLines(int32 Cue)
+{
+    // Idea 5: presenter-and-analyst pairs whose takes all share one line order, so a lead from one take
+    // can meet the reply from another. Keep in step with COMBINE in render_race_speech.py.
+    switch(static_cast<ECall>(Cue))
+    {
+    case ECall::CastPitEntry: case ECall::CastPass: case ECall::CastPackBattle: case ECall::CastFinalLap:
+    case ECall::CastLeadPit: case ECall::CastPassFront: case ECall::CastFinalLapClose: case ECall::CastFastestLap:
+        return true;
+    default:
+        return false;
+    }
+}
+
+int32 FRaceAudio::CrewFor(int32 Cue) const
+{
+    return IsRadioCue(Cue) && Speech==ESpeech::Radio && SpeechCar>=0 && SpeechCar<MaxCars ? RadioCrew[SpeechCar] : 0;
+}
+
+const FRaceAudio::FCastClip& FRaceAudio::BankClip(int32 Crew,int32 Cue,int32 K,uint8 Mask) const
+{
+    static const FCastClip None;
+    const int32 At=BankAt(Crew,Cue,K,Mask);
+    return Bank.IsValidIndex(At) ? Bank[At] : None;
 }
 
 uint8 FRaceAudio::RequestedMask(int32 Cue,ESpeech Mode,int32 Car) const
@@ -1085,7 +1159,19 @@ uint8 FRaceAudio::RequestedMask(int32 Cue,ESpeech Mode,int32 Car) const
 
 uint8 FRaceAudio::ResolvedMask(int32 Cue,uint8 Requested) const
 {
-    return Requested && !Clips[Cue][Requested].PCM.IsEmpty() ? Requested : 0;
+    return Requested && !BankClip(0,Cue,0,Requested).PCM.IsEmpty() ? Requested : 0;
+}
+
+bool FRaceAudio::HasCue(ECall Kind,uint8 Mask) const
+{
+    const int32 Cue=static_cast<int32>(Kind);
+    return !BankClip(0,Cue,0,ResolvedMask(Cue,Mask & RolesFor(Cue))).PCM.IsEmpty();
+}
+
+FRaceAudio::ECall FRaceAudio::Situational(ECall Wanted) const
+{
+    const int32 Cue=static_cast<int32>(Wanted);
+    return BankClip(0,Cue,0,0).PCM.IsEmpty() && CueFallback(Cue)>=0 ? static_cast<ECall>(CueFallback(Cue)) : Wanted;
 }
 
 void FRaceAudio::LoadVoiceCast(const FString& Assets,uint64 RaceSeed)
@@ -1106,7 +1192,8 @@ void FRaceAudio::LoadVoiceCast(const FString& Assets,uint64 RaceSeed)
     uint64 Engineer=RaceSeed^0xeb44accab455d165ull;
     BroadcastMask=uint8(((Draw(Presenter)&3)==0?1:0) | ((Draw(Analyst)&3)==0?2:0));
     int32 Perm[MaxCars];
-    for(int32 I=0;I<MaxCars;++I) {Perm[I]=I; RadioMask[I]=0;}
+    for(int32 I=0;I<MaxCars;++I) {Perm[I]=I; RadioMask[I]=0; RadioCrew[I]=uint8(RaceRoster::RadioCrewOf(I));}
+    static_assert(RaceRoster::RadioCrews==CrewSets);
     // Fictional roster metadata for numbered entrant slots. 1-based stable
     // registered IDs; no driver names or visual attributes are inspected.
     constexpr int32 WomenDrivers[]={3,8,13,19,23};
@@ -1118,71 +1205,109 @@ void FRaceAudio::LoadVoiceCast(const FString& Assets,uint64 RaceSeed)
         Swap(Perm[Pick],Perm[I]);
         RadioMask[Perm[I]]|=1;
     }
-    for(int32 C=0;C<CallCount;++C)
-    {
-        // This enum groups legacy radio, core broadcast, new radio, new
-        // broadcast and the final radio closing prompt.
-        const auto Cue=static_cast<ECall>(C);
-        const bool bRadio=C<=static_cast<int32>(ECall::Retired) ||
-            (C>=static_cast<int32>(ECall::RadioGreen) && C<=static_cast<int32>(ECall::RadioFlag)) ||
-            Cue==ECall::RadioClosing;
-        bool Needed[4]={true,false,false,false};
-        if(bRadio)
-            for(int32 Car=0;Car<MaxCars;++Car) Needed[RequestedMask(C,ESpeech::Radio,Car)]=true;
-        else Needed[RequestedMask(C,ESpeech::Broadcast,INDEX_NONE)]=true;
-        for(uint8 Mask=0;Mask<4;++Mask)
-        {
-            auto& V=Clips[C][Mask];
-            V.PCM.Reset(); V.RMS=0.f;
-            if(!Needed[Mask]) continue;
-            const FString Relative=Mask==0 ? FString::Printf(TEXT("Audio/voice-%d.wav"),C) :
-                FString::Printf(TEXT("Audio/voice-%d-m%d.wav"),C,Mask);
-            if(Cue==ECall::CastQuiet && !FPaths::FileExists(Assets/Relative)) continue; // older 78-clip bank
-            LoadMono(Assets/Relative,V.PCM);
-            double Sum=0.;
-            for(float X:V.PCM) Sum+=X*X;
-            V.RMS=float(FMath::Sqrt(Sum/FMath::Max(1,V.PCM.Num())));
-        }
-    }
     LoadExtraSpeech(Assets);
     LoadSubtitleTimings(Assets);
 }
 
 void FRaceAudio::LoadExtraSpeech(const FString& Assets)
 {
-    const auto Load=[this](const FString& File,FCastClip& V)
+    const auto Load=[this](const FString& File,FCastClip& V,bool bOptional)
     {
         V.PCM.Reset(); V.Lines.Reset(); V.RMS=0.f;
-        if(!FPaths::FileExists(File)) return;
-        LoadMono(File,V.PCM);
+        if(bOptional && !FPaths::FileExists(File)) return;
+        TArray<float> Float;
+        LoadMono(File,Float);
+        // 16-bit is what the bank holds on disk; keeping it halves the memory of the larger bank.
+        V.PCM.SetNumUninitialized(Float.Num());
         double Sum=0.;
-        for(float X:V.PCM) Sum+=X*X;
-        V.RMS=float(FMath::Sqrt(Sum/FMath::Max(1,V.PCM.Num())));
+        for(int32 I=0;I<Float.Num();++I)
+        {
+            V.PCM[I]=int16(FMath::Clamp(FMath::RoundToInt(Float[I]*32767.f),-32767,32767));
+            Sum+=double(Float[I])*Float[I];
+        }
+        V.RMS=float(FMath::Sqrt(Sum/FMath::Max(1,Float.Num())));
     };
-    Wordings.SetNum(CallCount*MaxWordings*4);
-    Callouts.SetNum(MaxCars*2);
-    int32 Loaded=0;
+    Bank.Reset(); Bank.SetNum(CrewSets*CallCount*(1+MaxWordings)*4);
+    Callouts.Reset(); Callouts.SetNum(MaxCars*2);
+    Replies.Reset(); Replies.SetNum(CrewSets*CallCount*MaxReplies*2);
+    Numbers.Reset(); Numbers.SetNum(CrewSets*NumberSlots*2);
+    bool NeededRadio[CrewSets][4]={};
+    for(int32 Car=0;Car<MaxCars;++Car) NeededRadio[RadioCrew[Car]][RadioMask[Car]]=true;
+    int32 Base=0, Loaded=0, Crews=0, Called=0, Replied=0, Counted=0;
     for(int32 C=0;C<CallCount;++C)
-        for(int32 K=0;K<MaxWordings;++K)
-            for(uint8 Mask=0;Mask<4;++Mask)
-            {
-                // Only the masks this cue can request; a wording keeps its base cue's roles.
-                FCastClip& W=Wordings[WordingAt(C,K,Mask)];
-                if(Mask & ~RolesFor(C)) { W.PCM.Reset(); W.Lines.Reset(); continue; }
-                const FString Relative=Mask==0 ? FString::Printf(TEXT("Audio/voice-%d-v%d.wav"),C,K+1) :
-                    FString::Printf(TEXT("Audio/voice-%d-v%d-m%d.wav"),C,K+1,Mask);
-                Load(Assets/Relative,W);
-                Loaded+=!W.PCM.IsEmpty();
-            }
-    int32 Called=0;
+    {
+        const bool bRadio=IsRadioCue(C);
+        for(int32 Crew=0;Crew<(bRadio ? CrewSets : 1);++Crew)
+            for(int32 K=0;K<=MaxWordings;++K)
+                for(uint8 Mask=0;Mask<4;++Mask)
+                {
+                    // Only what this race can request: the masks of that crew's cars, or the broadcast cast.
+                    const uint8 Roles=RolesFor(C);
+                    bool bNeeded=Mask==0;
+                    if(!bNeeded && !(Mask & ~Roles))
+                    {
+                        if(!bRadio) bNeeded=(BroadcastMask & Roles)==Mask;
+                        else for(uint8 Full=0;Full<4;++Full) bNeeded|=NeededRadio[Crew][Full] && (Full & Roles)==Mask;
+                    }
+                    if(!bNeeded) continue;
+                    FString Relative=FString::Printf(TEXT("Audio/voice-%d"),C);
+                    if(K) Relative+=FString::Printf(TEXT("-v%d"),K);
+                    if(Crew) Relative+=FString::Printf(TEXT("-c%d"),Crew);
+                    if(Mask) Relative+=FString::Printf(TEXT("-m%d"),Mask);
+                    Relative+=TEXT(".wav");
+                    FCastClip& V=Bank[BankAt(Crew,C,K,Mask)];
+                    // Cues 0-29 at crew 0 are the original bank and always present; everything else is optional.
+                    Load(Assets/Relative,V,C>=static_cast<int32>(ECall::CastQuiet) || K || Crew);
+                    if(V.PCM.IsEmpty()) continue;
+                    if(!K && !Crew) ++Base; else if(!Crew) ++Loaded; else ++Crews;
+                }
+    }
     for(int32 Car=0;Car<MaxCars;++Car)
         for(int32 Female=0;Female<2;++Female)
         {
             FCastClip& V=Callouts[CalloutAt(Car,Female)];
-            Load(Assets/FString::Printf(Female ? TEXT("Audio/callout-%d-f.wav") : TEXT("Audio/callout-%d.wav"),Car+1),V);
+            if(Female!=((BroadcastMask&1)!=0 ? 1 : 0)) continue;
+            Load(Assets/FString::Printf(Female ? TEXT("Audio/callout-%d-f.wav") : TEXT("Audio/callout-%d.wav"),Car+1),V,true);
             Called+=!V.PCM.IsEmpty();
         }
-    VoiceTrace+=FString::Printf(TEXT("voice_extra wordings=%d callouts=%d\n"),Loaded,Called);
+    // Driver replies (idea 9) need the driver's voice, numbers (idea 6) the engineer's: load what this race's cars use.
+    bool DriverFemale[CrewSets][2]={}, EngineerFemale[CrewSets][2]={};
+    for(int32 Car=0;Car<MaxCars;++Car)
+    {
+        DriverFemale[RadioCrew[Car]][(RadioMask[Car]&2)!=0]=true;
+        EngineerFemale[RadioCrew[Car]][(RadioMask[Car]&1)!=0]=true;
+    }
+    for(int32 Crew=0;Crew<CrewSets;++Crew)
+    {
+        const FString CrewTag=Crew ? FString::Printf(TEXT("-c%d"),Crew) : FString();
+        for(int32 C=0;C<CallCount;++C)
+        {
+            if(!IsRadioCue(C) || RolesFor(C)!=1) continue;
+            for(int32 K=0;K<MaxReplies;++K)
+                for(int32 Female=0;Female<2;++Female)
+                {
+                    if(!DriverFemale[Crew][Female]) continue;
+                    FCastClip& V=Replies[ReplyAt(Crew,C,K,Female)];
+                    Load(Assets/FString::Printf(TEXT("Audio/reply-%d-%d%s%s.wav"),C,K+1,*CrewTag,Female ? TEXT("-f") : TEXT("")),V,true);
+                    Replied+=!V.PCM.IsEmpty();
+                }
+        }
+        for(int32 Slot=0;Slot<NumberSlots;++Slot)
+            for(int32 Female=0;Female<2;++Female)
+            {
+                if(!EngineerFemale[Crew][Female]) continue;
+                TCHAR Name[8];
+                FCastClip& V=Numbers[NumberAt(Crew,Slot,Female)];
+                Load(Assets/FString::Printf(TEXT("Audio/num-%s%s%s.wav"),NumberName(Slot,Name,int32(UE_ARRAY_COUNT(Name))),*CrewTag,
+                    Female ? TEXT("-f") : TEXT("")),V,true);
+                Counted+=!V.PCM.IsEmpty();
+            }
+    }
+    int64 Bytes=0;
+    for(const TArray<FCastClip>* Set:{&Bank,&Callouts,&Replies,&Numbers})
+        for(const FCastClip& V:*Set) Bytes+=V.PCM.Num()*int64(sizeof(int16));
+    VoiceTrace+=FString::Printf(TEXT("voice_extra base=%d wordings=%d crew_clips=%d callouts=%d replies=%d numbers=%d bytes=%lld\n"),
+        Base,Loaded,Crews,Called,Replied,Counted,Bytes);
 }
 
 bool FRaceAudio::NamesCar(ECall Kind)
@@ -1192,28 +1317,73 @@ bool FRaceAudio::NamesCar(ECall Kind)
     case ECall::LeadChange: case ECall::CastPitEntry: case ECall::CastPass: case ECall::CastLeadPressure:
     case ECall::CastPackBattle: case ECall::CastLeadClear: case ECall::CastFinalLap: case ECall::CastLeadPit:
     case ECall::CastClosing: case ECall::CastPitCompareRejoin: case ECall::CastPitCompareResult:
+    case ECall::CastPassFront: case ECall::CastFinalLapClose: case ECall::CastFastestLap:
         return true;
     default:
         return false;
     }
 }
 
-const FRaceAudio::FCastClip& FRaceAudio::PickWording(int32 Cue,uint8 Mask,int64 Frame,int32& Wording) const
+const FRaceAudio::FCastClip& FRaceAudio::PickWording(int32 Crew,int32 Cue,uint8 Mask,int64 Frame,int32& Wording)
 {
-    // The same moment always gets the same wording (seek and replays stay repeatable),
-    // different moments rotate through the takes that are loaded.
-    const FCastClip* Options[1+MaxWordings]={&Clips[Cue][Mask]};
-    int32 Index[1+MaxWordings]={0};
-    int32 N=1;
-    for(int32 K=0;K<MaxWordings && Wordings.Num()==CallCount*MaxWordings*4;++K)
-        if(!Wordings[WordingAt(Cue,K,Mask)].PCM.IsEmpty()) { Options[N]=&Wordings[WordingAt(Cue,K,Mask)]; Index[N++]=K+1; }
-    uint64 X=uint64(Frame)*0x9e3779b97f4a7c15ull ^ (uint64(Cue+1)<<32) ^ VoiceSeed;
-    X=(X^(X>>30))*0xbf58476d1ce4e5b9ull;
-    X=(X^(X>>27))*0x94d049bb133111ebull;
-    X^=X>>31;
-    const int32 Pick=int32(X%uint64(N));
+    // A moment picks from the takes that are loaded by a hash of the frame, so a replay from the same
+    // point says the same thing. Idea 2: never the take this cue used last time, when there is another.
+    int32 Index[1+MaxWordings];
+    int32 N=0;
+    for(int32 K=0;K<=MaxWordings;++K)
+        if(!BankClip(Crew,Cue,K,Mask).PCM.IsEmpty()) Index[N++]=K;
+    if(!N) { Wording=0; return BankClip(Crew,Cue,0,Mask); }
+    const uint64 X=SpeechHash(Frame,Cue,VoiceSeed);
+    int32 Pick=int32(X%uint64(N));
+    if(N>1 && Index[Pick]==LastWording[Cue]) Pick=(Pick+1+int32((X>>20)%uint64(N-1)))%N;
     Wording=Index[Pick];
-    return *Options[Pick];
+    LastWording[Cue]=int8(Wording);
+    return BankClip(Crew,Cue,Wording,Mask);
+}
+
+const FRaceAudio::FCastClip* FRaceAudio::Compose(TConstArrayView<FPiece> Pieces,int32 FirstCaption,const FSubtitleLine* Lead)
+{
+    // Three buffers: the one playing and the one whose squelch tail is fading are never overwritten.
+    FCastClip* Out=nullptr;
+    constexpr int32 Buffers=int32(UE_ARRAY_COUNT(Composed));
+    for(int32 Tries=0;Tries<Buffers && !Out;++Tries)
+    {
+        ComposedAt=(ComposedAt+1)%Buffers;
+        if(&Composed[ComposedAt]!=ActiveVoice && &Composed[ComposedAt]!=TailVoice) Out=&Composed[ComposedAt];
+    }
+    check(Out);
+    Out->PCM.Reset(); Out->Lines.Reset();
+    bool bCaptions=true;
+    TArray<FSubtitleLine> Lines;
+    double Sum=0.;
+    for(int32 P=0;P<Pieces.Num();++P)
+    {
+        const FPiece& Piece=Pieces[P];
+        const int32 Offset=Out->PCM.Num();
+        const int32 Start=FMath::Clamp(Piece.Start,0,Piece.Source->PCM.Num());
+        const int32 End=FMath::Clamp(Piece.End,Start,Piece.Source->PCM.Num());
+        Out->PCM.Append(Piece.Source->PCM.GetData()+Start,End-Start);
+        for(int32 I=Start;I<End;++I) Sum+=FMath::Square(Piece.Source->PCM[I]/32767.);
+        if(Piece.GapAfter>0) Out->PCM.AddZeroed(Piece.GapAfter);
+        if(P==FirstCaption && Lead)
+        {
+            FSubtitleLine Name=*Lead;
+            Name.Start=Offset; Name.End=Out->PCM.Num();
+            Lines.Add(MoveTemp(Name));
+            continue;
+        }
+        if(Piece.Source->Lines.IsEmpty()) { bCaptions=false; continue; }
+        for(FSubtitleLine Line:Piece.Source->Lines)
+        {
+            if(Line.End<=Start || Line.Start>=End) continue;
+            Line.Start=Offset+FMath::Max(Line.Start,Start)-Start;
+            Line.End=Offset+FMath::Min(Line.End,End)-Start;
+            Lines.Add(MoveTemp(Line));
+        }
+    }
+    if(bCaptions) Out->Lines=MoveTemp(Lines);
+    Out->RMS=float(FMath::Sqrt(Sum/FMath::Max(1,Out->PCM.Num())));
+    return Out;
 }
 
 void FRaceAudio::LoadSubtitleTimings(const FString& Assets)
@@ -1226,26 +1396,42 @@ void FRaceAudio::LoadSubtitleTimings(const FString& Assets)
     {
         const TSharedPtr<FJsonObject>* Object=nullptr;
         if(!Entry || !Entry->TryGetObject(Object) || !Object || !Object->IsValid()) continue;
-        int32 Cue=-1, Mask=-1, Frames=0, SampleRate=0, Wording=0, Callout=0;
+        int32 Cue=-1, Mask=0, Frames=0, SampleRate=0, Wording=0, Callout=0, Crew=0, Reply=0, Slot=-1;
         bool bFemale=false;
         const TArray<TSharedPtr<FJsonValue>>* Lines=nullptr;
+        (*Object)->TryGetBoolField(TEXT("female"),bFemale);
+        (*Object)->TryGetNumberField(TEXT("crew"),Crew);
+        if(Crew<0 || Crew>=CrewSets) continue;
+        FCastClip* Choice=nullptr;
         if((*Object)->TryGetNumberField(TEXT("callout"),Callout))
         {
             // Car-number callout (immersion idea 7): no cue, one line.
-            (*Object)->TryGetBoolField(TEXT("female"),bFemale);
             if(Callout<1 || Callout>MaxCars) continue;
-            Cue=0; Mask=0;
+            Choice=&Callouts[CalloutAt(Callout-1,bFemale ? 1 : 0)];
         }
-        else if(!(*Object)->TryGetNumberField(TEXT("cue"),Cue) || Cue<0 || Cue>=CallCount ||
-            !(*Object)->TryGetNumberField(TEXT("mask"),Mask) || Mask<0 || Mask>=4) continue;
+        else if((*Object)->TryGetNumberField(TEXT("slot"),Slot))
+        {
+            // Number piece (idea 6).
+            if(Slot<0 || Slot>=NumberSlots) continue;
+            Choice=&Numbers[NumberAt(Crew,Slot,bFemale ? 1 : 0)];
+        }
+        else if(!(*Object)->TryGetNumberField(TEXT("cue"),Cue) || Cue<0 || Cue>=CallCount) continue;
+        else if((*Object)->TryGetNumberField(TEXT("reply"),Reply))
+        {
+            // Driver reply (idea 9).
+            if(Reply<1 || Reply>MaxReplies) continue;
+            Choice=&Replies[ReplyAt(Crew,Cue,Reply-1,bFemale ? 1 : 0)];
+        }
+        else
+        {
+            (*Object)->TryGetNumberField(TEXT("variant"),Wording);
+            if(!(*Object)->TryGetNumberField(TEXT("mask"),Mask) || Mask<0 || Mask>=4 || Wording<0 || Wording>MaxWordings) continue;
+            Choice=&Bank[BankAt(Crew,Cue,Wording,uint8(Mask))];
+        }
         if(!(*Object)->TryGetNumberField(TEXT("frames"),Frames) || Frames<=0 ||
             !(*Object)->TryGetNumberField(TEXT("rate"),SampleRate) || SampleRate!=Rate ||
             !(*Object)->TryGetArrayField(TEXT("lines"),Lines)) continue;
-        (*Object)->TryGetNumberField(TEXT("variant"),Wording);
-        if(Wording<0 || Wording>MaxWordings) continue;
-        if((Callout && Callouts.Num()!=MaxCars*2) || (Wording && Wordings.Num()!=CallCount*MaxWordings*4)) continue;
-        auto& Choice=Callout ? Callouts[CalloutAt(Callout-1,bFemale ? 1 : 0)] : Wording ? Wordings[WordingAt(Cue,Wording-1,Mask)] : Clips[Cue][Mask];
-        if(Frames!=Choice.PCM.Num()) continue; // a different take must never receive mismatched timing
+        if(Frames!=Choice->PCM.Num()) continue; // a different take must never receive mismatched timing
         TArray<FSubtitleLine> Validated;
         int32 Previous=0;
         for(const auto& Line:*Lines)
@@ -1259,7 +1445,7 @@ void FRaceAudio::LoadSubtitleTimings(const FString& Assets)
             Previous=Caption.End;
             Validated.Add(MoveTemp(Caption));
         }
-        if(Validated.Num()==Lines->Num()) Choice.Lines=MoveTemp(Validated);
+        if(Validated.Num()==Lines->Num()) Choice->Lines=MoveTemp(Validated);
     }
 }
 
@@ -1309,8 +1495,8 @@ FString FRaceAudio::VoiceCastReport() const
     {
         const uint8 Mask=RadioMask[Car];
         Engineers+=(Mask&1)!=0; Drivers+=(Mask&2)!=0;
-        Out+=FString::Printf(TEXT("voice_roster car=%d engineer_female=%d driver_female=%d both_mask=%d\n"),
-            Car+1,(Mask&1)!=0,(Mask&2)!=0,Mask);
+        Out+=FString::Printf(TEXT("voice_roster car=%d engineer_female=%d driver_female=%d both_mask=%d crew=%d\n"),
+            Car+1,(Mask&1)!=0,(Mask&2)!=0,Mask,RadioCrew[Car]);
     }
     Out+=FString::Printf(TEXT("voice_women_engineers=%d\nvoice_women_drivers=%d\n"),Engineers,Drivers);
     return Out;
@@ -1327,6 +1513,12 @@ void FRaceAudio::ResetSpeech()
     AlongsideSince=ClearanceSince=ClosingSince=0;
     TrackedLeader=TrackedSecond=INDEX_NONE; TrackedGap=0.; GapSince=0;
     bCalledAlongside=bMentionedFormat=bMentionedPitWindow=bMentionedFinal=bRadioFinished=false;
+    for(int32 C=0;C<CallCount;++C) LastWording[C]=LastReply[C]=LastLead[C]=-1;
+    bHistoryKnown=false; HistoryTo=-1;
+    bTyresIn=bTyresCold=bMentionedTwoToGo=bMentionedLastLap=bMentionedStart=false;
+    PaceShown=PaceCandidate=MAX_uint32; PaceSince=0; StintSince=-1;
+    HeardPosition=CandidatePosition=0; PositionSince=0; DefendSince=-1;
+    PendingNumber=INDEX_NONE;
 }
 
 bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int32 RepeatSec)
@@ -1335,11 +1527,23 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
     const int32 Cooldown=Speech==ESpeech::Broadcast ? 9 : 6;
     const int32 CastCar=Speech==ESpeech::Radio?SpeechCar:INDEX_NONE;
     const uint8 Requested=RequestedMask(Next,Speech,CastCar);
-    const uint8 Loaded=ResolvedMask(Next,Requested);
-    const auto& Choice=Clips[Next][Loaded];
+    // Idea 7: the cabin car's own radio crew, or the original pair where an older bank has no crew takes.
+    int32 Crew=CrewFor(Next);
+    if(BankClip(Crew,Next,0,0).PCM.IsEmpty()) Crew=0;
+    const uint8 Loaded=Requested && !BankClip(Crew,Next,0,Requested).PCM.IsEmpty() ? Requested : 0;
+    const auto& Choice=BankClip(Crew,Next,0,Loaded);
     if(Choice.PCM.IsEmpty() || (Clip>=0 && Priority<=ClipPriority)
         || (Priority<=2 && Frame-LastCall<Cooldown*SimFrameHz)
         || Frame-LastKind[Next]<RepeatSec*SimFrameHz) return false;
+    // Idea 6: a number cue ("Gap to the car ahead.") only ever plays with its number piece.
+    const bool bOpen=Kind==ECall::RadioNumPosition || Kind==ECall::RadioNumGapAhead || Kind==ECall::RadioNumGapBehind;
+    const FCastClip* Number=nullptr;
+    if(bOpen)
+    {
+        const int32 Female=CastCar>=0 && (RadioMask[CastCar]&1)!=0 ? 1 : 0;
+        Number=PendingNumber>=0 && Numbers.IsValidIndex(NumberAt(Crew,PendingNumber,Female)) ? &Numbers[NumberAt(Crew,PendingNumber,Female)] : nullptr;
+        if(!Number || Number->PCM.IsEmpty()) return false;
+    }
     if(Speech==ESpeech::Radio && ActiveVoice && !TailVoice)
     {
         TailVoice=ActiveVoice;
@@ -1348,36 +1552,22 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
         constexpr int32 SquelchTailFrames=Rate*55/1000;
         SquelchTailIndex=FMath::Max(ClipIndex,TailVoice->PCM.Num()-SquelchTailFrames);
     }
-    int32 Wording=0;
-    const FCastClip& Picked=PickWording(Next,Loaded,Frame,Wording);
-    const FCastClip* Play=&Picked;
+    int32 Wording=0, Joined=-1, Reply=0;
+    const FCastClip& Picked=PickWording(Crew,Next,Loaded,Frame,Wording);
+    const uint64 Hash=SpeechHash(Frame,Next+101,VoiceSeed);
+    TArray<FPiece,TInlineAllocator<4>> Pieces;
+    FSubtitleLine Name;
     bool bCallout=false;
     SpeechTagEn.Reset(); SpeechTagJa.Reset(); bTagEveryLine=false;
     if(Speech==ESpeech::Broadcast && NamesCar(Kind) && RaceRoster::Find(Car))
     {
         // "Car fourteen, Sagiri." before the cue, in the presenter's voice for this race.
-        static const FCastClip None;
-        const auto& Call=Callouts.Num()==MaxCars*2 ? Callouts[CalloutAt(Car,(BroadcastMask&1)!=0 ? 1 : 0)] : None;
-        if(!Call.PCM.IsEmpty())
+        const int32 At=CalloutAt(Car,(BroadcastMask&1)!=0 ? 1 : 0);
+        const FCastClip* Call=Callouts.IsValidIndex(At) ? &Callouts[At] : nullptr;
+        if(Call && !Call->PCM.IsEmpty())
         {
-            ComposedAt^=1;
-            auto& C=Composed[ComposedAt];
-            const int32 Gap=Rate*14/100;
-            C.PCM=Call.PCM;
-            C.PCM.AddZeroed(Gap);
-            C.PCM.Append(Picked.PCM);
-            C.RMS=Picked.RMS;
-            C.Lines.Reset();
-            const int32 Offset=Call.PCM.Num()+Gap;
-            if(!Picked.Lines.IsEmpty())
-            {
-                FSubtitleLine Name;
-                Name.Start=0; Name.End=Offset;
-                Name.English=RaceRoster::SubtitleEn(Car); Name.Japanese=RaceRoster::SubtitleJa(Car);
-                C.Lines.Add(MoveTemp(Name));
-            }
-            for(FSubtitleLine Line:Picked.Lines) { Line.Start+=Offset; Line.End+=Offset; C.Lines.Add(MoveTemp(Line)); }
-            Play=&C;
+            Pieces.Add({Call,0,Call->PCM.Num(),Rate*14/100});
+            Name.English=RaceRoster::SubtitleEn(Car); Name.Japanese=RaceRoster::SubtitleJa(Car);
             bCallout=true;
         }
         else { SpeechTagEn=RaceRoster::SubtitleEn(Car); SpeechTagJa=RaceRoster::SubtitleJa(Car); }
@@ -1389,14 +1579,71 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
         SpeechTagJa=RaceRoster::SubtitleJa(Car)+TEXT(" 無線");
         bTagEveryLine=true;
     }
+    // Idea 5: the presenter's line from one take, the analyst's reply from another, some of the time.
+    const FCastClip* Other=nullptr;
+    if(Speech==ESpeech::Broadcast && CombinesLines(Next) && Picked.Lines.Num()==2 && (Hash&3)!=0)
+    {
+        int32 Takes[1+MaxWordings], N=0;
+        for(int32 K=0;K<=MaxWordings;++K)
+        {
+            const FCastClip& T=BankClip(Crew,Next,K,Loaded);
+            if(K!=Wording && K!=LastLead[Next] && T.Lines.Num()==2) Takes[N++]=K;
+        }
+        if(N)
+        {
+            Joined=Takes[int32((Hash>>8)%uint64(N))];
+            Other=&BankClip(Crew,Next,Joined,Loaded);
+            LastLead[Next]=int8(Joined);
+        }
+    }
+    if(Other)
+    {
+        const int32 Pause=FMath::Clamp(Other->Lines[1].Start-Other->Lines[0].End,Rate/10,Rate*6/10);
+        Pieces.Add({&Picked,0,Picked.Lines[0].End,Pause});
+        Pieces.Add({Other,Other->Lines[1].Start,Other->PCM.Num(),0});
+    }
+    else Pieces.Add({&Picked,0,Picked.PCM.Num(),0});
+    if(Number)
+    {
+        Pieces.Last().GapAfter=Rate*12/100;
+        Pieces.Add({Number,0,Number->PCM.Num(),0});
+    }
+    else if(Speech==ESpeech::Radio && CastCar>=0 && RolesFor(Next)==1 && IsRadioCue(Next) && Hash%100<45)
+    {
+        // Idea 9: the driver answers a one-line engineer call some of the time, never twice the same way.
+        const int32 Female=(RadioMask[CastCar]&2)!=0 ? 1 : 0;
+        int32 Options[MaxReplies], N=0;
+        for(int32 K=0;K<MaxReplies;++K)
+            if(Replies.IsValidIndex(ReplyAt(Crew,Next,K,Female)) && !Replies[ReplyAt(Crew,Next,K,Female)].PCM.IsEmpty()) Options[N++]=K;
+        if(N)
+        {
+            int32 Pick=int32((Hash>>12)%uint64(N));
+            if(N>1 && Options[Pick]==LastReply[Next]) Pick=(Pick+1)%N;
+            LastReply[Next]=int8(Options[Pick]);
+            Reply=Options[Pick]+1;
+            const FCastClip& Answer=Replies[ReplyAt(Crew,Next,Options[Pick],Female)];
+            Pieces.Last().GapAfter=Rate*22/100;
+            Pieces.Add({&Answer,0,Answer.PCM.Num(),0});
+        }
+    }
+    const FCastClip* Play=Pieces.Num()==1 && Pieces[0].Source==&Picked ? &Picked : Compose(Pieces,0,bCallout ? &Name : nullptr);
     Clip=Next; ActiveVoice=Play; ClipIndex=0; ClipPriority=Priority; LastCall=LastKind[Next]=Frame;
     if(!CapturePath.IsEmpty())
-        Trace+=FString::Printf(TEXT("speech kind=%d tick=%lld car=%d audio_s=%.4f wording=%d callout=%d\n"),
-            Next,Frame,Car+1,Capture.Num()/2./Rate,Wording,bCallout);
+        Trace+=FString::Printf(TEXT("speech kind=%d tick=%lld car=%d audio_s=%.4f wording=%d callout=%d crew=%d joined=%d reply=%d number=%d\n"),
+            Next,Frame,Car+1,Capture.Num()/2./Rate,Wording,bCallout,Crew,Joined,Reply,Number ? PendingNumber : -1);
     if(!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty())
-        VoiceTrace+=FString::Printf(TEXT("voice_cast cue=%d mode=%d tick=%lld car=%d requested=%d loaded=%d samples=%d rms=%.6f wording=%d callout=%d\n"),
-            Next,static_cast<int32>(Speech),Frame,CastCar+1,Requested,Loaded,Play->PCM.Num(),Play->RMS,Wording,bCallout);
+        VoiceTrace+=FString::Printf(TEXT("voice_cast cue=%d mode=%d tick=%lld car=%d requested=%d loaded=%d samples=%d rms=%.6f wording=%d callout=%d crew=%d joined=%d reply=%d\n"),
+            Next,static_cast<int32>(Speech),Frame,CastCar+1,Requested,Loaded,Play->PCM.Num(),Play->RMS,Wording,bCallout,Crew,Joined,Reply);
     return true;
+}
+
+bool FRaceAudio::PlayNumber(ECall Prefix,int32 Slot,int64 Frame,int32 Car,int32 RepeatSec)
+{
+    if(Slot<0 || Slot>=NumberSlots) return false;
+    PendingNumber=Slot;
+    const bool bPlayed=PlaySpeech(Prefix,1,Frame,Car,RepeatSec);
+    PendingNumber=INDEX_NONE;
+    return bPlayed;
 }
 
 bool FRaceAudio::CuePitComparison(bool bResult,int64 Frame,int32 Car)
@@ -1405,11 +1652,53 @@ bool FRaceAudio::CuePitComparison(bool bResult,int64 Frame,int32 Car)
     return PlaySpeech(bResult ? ECall::CastPitCompareResult : ECall::CastPitCompareRejoin,2,Frame,Car,28);
 }
 
+FRaceAudio::FLapNews FRaceAudio::TrackFrame(const FSimFrame& A,const FSimFrame& B)
+{
+    FLapNews News;
+    const int32 Cars=FMath::Min3(int32(A.CarCount),int32(B.CarCount),MaxCars);
+    // The order on the grid, read on the frame before the start (ideas 3 and 4 compare results with it).
+    if(A.SimTick<A.GreenTick && B.SimTick>=B.GreenTick)
+        for(int32 C=0;C<Cars;++C) GridPos[C]=int8(FMath::Clamp<uint32>(A.Status[C].position,0u,100u));
+    const uint32 Grid=FFieldFinish::GridLineCrossings;
+    for(int32 C=0;C<Cars;++C)
+    {
+        const auto& S=B.Status[C];
+        if(S.laps<=A.Status[C].laps || S.laps<=Grid+1) continue; // the standing-start lap does not count
+        const double L=S.last_lap_s;
+        if(!FMath::IsFinite(L) || L<10.) continue;
+        if(PersonalBest[C]<=0. || L<PersonalBest[C]-.005)
+        {
+            if(PersonalBest[C]>0.) News.Best|=1u<<C;
+            PersonalBest[C]=L;
+        }
+        if(FastestLap<=0. || L<FastestLap-.005)
+        {
+            if(FastestLap>0.) News.Fastest=C;
+            FastestLap=L; FastestCar=C;
+        }
+    }
+    return News;
+}
+
+void FRaceAudio::ScanHistory(const FSimRecording& Rec,int64 To)
+{
+    if(!bHistoryKnown || HistoryTo>To)
+    {
+        // Rebuilt from the start of the recording after every seek, so a call never depends on where viewing began.
+        FMemory::Memzero(GridPos); FMemory::Memzero(PersonalBest);
+        FastestLap=0.; FastestCar=INDEX_NONE; HistoryTo=0; bHistoryKnown=true;
+    }
+    for(int64 I=HistoryTo+1;I<=To;++I) TrackFrame(Rec.Get(I-1),Rec.Get(I));
+    HistoryTo=FMath::Max(HistoryTo,To);
+}
+
 void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int64 Finish,int32 Cabin,
     uint32 RaceLaps,TConstArrayView<SimPassEvent> Passes)
 {
     if(To<=From) return;
+    ScanHistory(Rec,From);
     const double Length=Geometry ? Geometry->Length : 0.;
+    const bool bWet=Wetness>.5f;
     const auto Gap=[Length](const SimCarStatus& Car,const SimCarStatus& Other)
     {
         double D=Other.s-Car.s;
@@ -1424,11 +1713,19 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
     {
         return S.run_state==SIM_RUN_RUNNING && S.pit_phase==SIM_PIT_RACING;
     };
+    // Seconds the car behind needs to reach the car ahead's spot (spatial, so it works mid-lap).
+    const auto Behind=[&Gap](const SimCarStatus& Ahead,const SimCarStatus& Follower)
+    {
+        const double D=Gap(Follower,Ahead);
+        return D>0. ? D/FMath::Max(1.,Follower.speed_mps) : TNumericLimits<double>::Max();
+    };
     int32 PassAt=Algo::UpperBoundBy(Passes,Rec.Get(From).SimTick,[](const SimPassEvent& P){ return P.tick; });
     for(int64 I=FMath::Max<int64>(1,From+1);I<=To;++I)
     {
         const auto& A=Rec.Get(I-1);
         const auto& B=Rec.Get(I);
+        FLapNews News;
+        if(I>HistoryTo) { News=TrackFrame(A,B); HistoryTo=I; }
         const int32 Cars=FMath::Min3(int32(A.CarCount),int32(B.CarCount),MaxCars);
         if(B.SimTick<B.GreenTick) continue;
         const int64 SinceGreen=int64(B.SimTick-B.GreenTick);
@@ -1449,15 +1746,25 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
         }
         if(Speech==ESpeech::Broadcast)
         {
-            if(bGreen) PlaySpeech(ECall::RaceGreen,4,I,INDEX_NONE);
-            if(I==Finish) PlaySpeech(ECall::RaceFinish,5,I,INDEX_NONE);
-            if(Finish>=0 && I>=Finish) continue;
             int32 Lead=INDEX_NONE, Second=INDEX_NONE;
             for(int32 C=0;C<Cars;++C)
             {
                 const auto& S=B.Status[C];
                 if(S.run_state!=SIM_RUN_RUNNING) continue;
                 if(S.position==1) Lead=C; else if(S.position==2) Second=C;
+            }
+            if(bGreen) PlaySpeech(bWet ? Situational(ECall::RaceGreenWet) : ECall::RaceGreen,4,I,INDEX_NONE);
+            if(I==Finish)
+            {
+                // Idea 3: a close finish when the second car is within a second of the line.
+                const bool bClose=Lead!=INDEX_NONE && Second!=INDEX_NONE && Length>0. && Behind(B.Status[Lead],B.Status[Second])<1.;
+                PlaySpeech(bClose ? Situational(ECall::RaceFinishClose) : ECall::RaceFinish,5,I,INDEX_NONE);
+            }
+            if(Finish>=0 && I>=Finish) continue;
+            for(int32 C=0;C<Cars;++C)
+            {
+                const auto& S=B.Status[C];
+                if(S.run_state!=SIM_RUN_RUNNING) continue;
                 if(A.Status[C].pit_phase==SIM_PIT_BOXING && S.pit_phase==SIM_PIT_IN_LANE && S.position<=5)
                     PlaySpeech(ECall::CastPitEntry,2,I,C,30);
             }
@@ -1477,12 +1784,18 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
                 else StableLeader=Lead;
             }
             if(PassCar!=INDEX_NONE && SinceGreen>=9*SimFrameHz)
-                PlaySpeech(ECall::CastPass,2,I,PassCar,23);
+                PlaySpeech(B.Status[PassCar].position<=3 ? Situational(ECall::CastPassFront) : ECall::CastPass,2,I,PassCar,23);
+            // Idea 4: a new fastest lap of the race.
+            if(News.Fastest!=INDEX_NONE && News.Fastest<Cars)
+                PlaySpeech(ECall::CastFastestLap,2,I,News.Fastest,45);
             if(I%15!=0 || SinceGreen<7*SimFrameHz) continue;
             if(!bMentionedFormat && SinceGreen<=26*SimFrameHz && (RaceLaps==5 || RaceLaps==8))
                 bMentionedFormat=PlaySpeech(RaceLaps==5 ? ECall::CastFormat5 : ECall::CastFormat8,1,I,Lead);
             if(!bMentionedFinal && RaceLaps>1 && LapNow==RaceLaps && Length>0. && First.s<Length*.23)
-                bMentionedFinal=PlaySpeech(ECall::CastFinalLap,2,I,Lead);
+            {
+                const bool bClose=Second!=INDEX_NONE && OnTrack(B.Status[Second]) && Behind(First,B.Status[Second])<1.2;
+                bMentionedFinal=PlaySpeech(bClose ? Situational(ECall::CastFinalLapClose) : ECall::CastFinalLap,2,I,Lead);
+            }
             if(!bMentionedPitWindow && RaceLaps==8 && LapNow==3 && Length>0. && First.s<Length*.36)
                 bMentionedPitWindow=PlaySpeech(ECall::CastPitWindow,2,I,Lead);
             if(Second!=INDEX_NONE && Length>0. && OnTrack(First) && OnTrack(B.Status[Second]) &&
@@ -1501,9 +1814,15 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
                     PlaySpeech(ECall::CastLeadClear,1,I,Lead,72);
             }
             else TrackedLeader=TrackedSecond=INDEX_NONE;
-            // A quiet spell with nothing else to call (immersion idea 7): one line of analysis.
+            // A quiet spell with nothing else to call (immersion idea 7): one line of analysis. Ideas 3 and 8:
+            // in the wet every other time, and the closing-stages line in the second half of the race.
             if(Clip<0 && I-LastCall>=38*SimFrameHz && SinceGreen>=55*SimFrameHz && !bMentionedFinal)
-                PlaySpeech(ECall::CastQuiet,1,I,INDEX_NONE,80);
+            {
+                ECall Quiet=ECall::CastQuiet;
+                if(bWet && (SpeechHash(I,7,VoiceSeed)&1)) Quiet=Situational(ECall::CastQuietWet);
+                else if(RaceLaps>1 && LapNow*2>RaceLaps) Quiet=Situational(ECall::CastQuietLate);
+                PlaySpeech(Quiet,1,I,INDEX_NONE,80);
+            }
             if(Length>0. && Clip<0 && I-LastCall>=13*SimFrameHz)
             {
                 for(int32 C=0; C<Cars; ++C)
@@ -1526,15 +1845,28 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
         if(Cabin<0 || Cabin>=Cars) continue;
         const auto& Prev=A.Status[Cabin];
         const auto& Car=B.Status[Cabin];
-        if(bGreen && OnTrack(Car)) PlaySpeech(ECall::RadioGreen,3,I,Cabin);
+        if(bGreen && OnTrack(Car))
+        {
+            PlaySpeech(bWet ? Situational(ECall::RadioGreenWet) : ECall::RadioGreen,3,I,Cabin);
+            StintSince=I; bTyresIn=bTyresCold=false;
+        }
         if(Prev.run_state==SIM_RUN_RUNNING && Car.run_state==SIM_RUN_RETIRED
             && (Finish<0 || I<Finish))
-            PlaySpeech(ECall::Retired,5,I,Cabin);
+            PlaySpeech(Car.dnf_reason==SIM_DNF_BEACHED ? Situational(ECall::RetiredGravel) : ECall::Retired,5,I,Cabin);
         if(Car.run_state!=SIM_RUN_RUNNING) continue;
         if(Finish>=0 && I>=Finish)
         {
             if(!bRadioFinished && I-Finish<=110*SimFrameHz && Car.laps>Prev.laps && OnTrack(Car))
-                bRadioFinished=PlaySpeech(ECall::RadioFlag,4,I,Cabin);
+            {
+                // Idea 3: the flag call follows the result against the grid.
+                ECall Flag=ECall::RadioFlag;
+                const int32 Start=GridPos[Cabin], Now=int32(Car.position);
+                if(Now==1) Flag=Situational(ECall::RadioFlagWin);
+                else if(Now<=3) Flag=Situational(ECall::RadioFlagPodium);
+                else if(Start>0 && Now<Start) Flag=Situational(ECall::RadioFlagGained);
+                else if(Start>0 && Now>Start+1) Flag=Situational(ECall::RadioFlagLost);
+                bRadioFinished=PlaySpeech(Flag,4,I,Cabin);
+            }
             continue;
         }
         if(Prev.pit_phase==SIM_PIT_RACING && Car.pit_phase==SIM_PIT_BOXING)
@@ -1544,9 +1876,87 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
         if(Prev.pit_phase==SIM_PIT_STATIONARY && Car.pit_phase==SIM_PIT_RELEASED)
             PlaySpeech(ECall::ServiceDone,4,I,Cabin);
         if(Prev.pit_phase==SIM_PIT_RELEASED && Car.pit_phase==SIM_PIT_RACING)
+        {
             PlaySpeech(ECall::RadioRejoin,3,I,Cabin,12);
+            StintSince=I; bTyresIn=bTyresCold=false;
+        }
         if(PassCar==Cabin) PlaySpeech(ECall::RadioPassed,2,I,Cabin,18);
         else if(PassedCar==Cabin) PlaySpeech(ECall::RadioLost,2,I,Cabin,18);
+
+        // Idea 4: new moments for the engineer. Each is optional and quiet when its clip is missing.
+        if(OnTrack(Car))
+        {
+            const uint32 Done=Car.laps>Grid ? Car.laps-Grid : 0u;
+            const uint32 LapNow=Lap(Car);
+            const bool bEarlyInLap=Length>0. && Car.s<Length*.3;
+            if(Car.laps>Prev.laps)
+            {
+                if(News.Fastest==Cabin) PlaySpeech(ECall::RadioFastestLap,3,I,Cabin,60);
+                else if(News.Best & (1u<<Cabin)) PlaySpeech(ECall::RadioPersonalBest,2,I,Cabin,90);
+            }
+            if(!bMentionedStart && Done==1 && bEarlyInLap && GridPos[Cabin]>0)
+            {
+                const int32 Delta=int32(GridPos[Cabin])-int32(Car.position);
+                bMentionedStart=Delta>=2 ? PlaySpeech(ECall::RadioGoodStart,2,I,Cabin)
+                    : Delta<=-2 ? PlaySpeech(ECall::RadioBadStart,2,I,Cabin) : true;
+            }
+            if(!bMentionedTwoToGo && RaceLaps>=4 && LapNow==RaceLaps-1 && bEarlyInLap)
+                bMentionedTwoToGo=PlaySpeech(ECall::RadioTwoToGo,2,I,Cabin);
+            if(!bMentionedLastLap && RaceLaps>=2 && LapNow==RaceLaps && bEarlyInLap)
+                bMentionedLastLap=PlaySpeech(ECall::RadioLastLap,3,I,Cabin);
+            // Tyres: cold out of the pits, then once up to temperature, once per stint.
+            const double Temp=.5*(Car.tyre_temp_c[0]+Car.tyre_temp_c[1]);
+            if(StintSince>=0 && FMath::IsFinite(Temp))
+            {
+                const double Window=TyreWindow(Car.compound_id);
+                const int64 Into=I-StintSince;
+                if(Temp<Window-15.) bTyresCold=true;
+                if(Into>=4*SimFrameHz && Into<12*SimFrameHz && Temp<Window-25.)
+                    PlaySpeech(ECall::RadioTyresCold,2,I,Cabin,90);
+                else if(!bTyresIn && bTyresCold && Into>=6*SimFrameHz && Temp>=Window-15.)
+                    bTyresIn=PlaySpeech(ECall::RadioTyresIn,1,I,Cabin) || Into>=150*SimFrameHz;
+            }
+            // Push or save when the pace mode changes and holds for three seconds.
+            if(SinceGreen>=20*SimFrameHz)
+            {
+                if(PaceShown==MAX_uint32) PaceShown=PaceCandidate=Car.pace_mode;
+                if(Car.pace_mode!=PaceCandidate) { PaceCandidate=Car.pace_mode; PaceSince=I; }
+                if(PaceCandidate!=PaceShown && I-PaceSince>=3*SimFrameHz)
+                {
+                    const bool bLate=I-PaceSince>15*SimFrameHz;
+                    if(PaceCandidate==SIM_PACE_PUSH) { if(PlaySpeech(ECall::RadioPush,2,I,Cabin,45) || bLate) PaceShown=PaceCandidate; }
+                    else if(PaceCandidate==SIM_PACE_SAVE) { if(PlaySpeech(ECall::RadioSave,2,I,Cabin,45) || bLate) PaceShown=PaceCandidate; }
+                    else PaceShown=PaceCandidate;
+                }
+            }
+            // Idea 6: the new position once it has held for five seconds, and a gap at some lap ends.
+            if(int32(Car.position)!=CandidatePosition) { CandidatePosition=int32(Car.position); PositionSince=I; }
+            if(HeardPosition==0 || SinceGreen<20*SimFrameHz) HeardPosition=CandidatePosition;
+            else if(CandidatePosition!=HeardPosition && I-PositionSince>=5*SimFrameHz)
+            {
+                if(PlayNumber(ECall::RadioNumPosition,PositionSlot(uint32(CandidatePosition)),I,Cabin,25)
+                    || I-PositionSince>=15*SimFrameHz) HeardPosition=CandidatePosition;
+            }
+            int32 Next=INDEX_NONE;
+            for(int32 J=0;J<Cars;++J)
+                if(J!=Cabin && OnTrack(B.Status[J]) && B.Status[J].position==Car.position+1) { Next=J; break; }
+            if(Car.laps>Prev.laps && Done>=1 && Clip<0 && SpeechHash(I,77,VoiceSeed)%100<45)
+            {
+                bool bSaid=false;
+                if(Car.position>1 && Car.interval_s>=.2)
+                    bSaid=PlayNumber(ECall::RadioNumGapAhead,GapSlot(Car.interval_s),I,Cabin,50);
+                if(!bSaid && Next!=INDEX_NONE && B.Status[Next].interval_s<1.5)
+                    PlayNumber(ECall::RadioNumGapBehind,GapSlot(B.Status[Next].interval_s),I,Cabin,50);
+            }
+            // The car behind within half a second for three seconds: defend.
+            const bool bPressed=Next!=INDEX_NONE && Length>200. && Car.speed_mps>15. && Behind(Car,B.Status[Next])<.5;
+            if(!bPressed) DefendSince=-1;
+            else
+            {
+                if(DefendSince<0) DefendSince=I;
+                if(I-DefendSince>=3*SimFrameHz) PlaySpeech(ECall::RadioDefend,1,I,Cabin,60);
+            }
+        }
 
         int32 Near=INDEX_NONE, Side=INDEX_NONE, Ahead=INDEX_NONE;
         double Best=100., SideGap=5., AheadGap=50.;
