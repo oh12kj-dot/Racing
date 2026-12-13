@@ -46,7 +46,10 @@ def main() -> int:
     ap.add_argument("--follow-gap", type=int, default=1)
     ap.add_argument("--mixed", type=int, default=1)
     ap.add_argument("--max-minutes", type=float, default=30.0)
+    ap.add_argument("--formula", action="store_true", help="check the single-make AX-26 dry sprint through the full app finish rule")
     a = ap.parse_args()
+    if a.formula and (a.laps != 5 or a.follow_gap != 1):
+        ap.error("the Formula sprint is fixed at 5 laps, follow-gap on")
 
     lib = ctypes.CDLL(str(a.dll))
     lib.sim_race_create_with_setup.argtypes = [c_char_p, c_char_p, c_char_p, POINTER(SimRaceSetup), POINTER(c_void_p)]
@@ -64,10 +67,11 @@ def main() -> int:
     lib.sim_last_error.restype = c_char_p
 
     assets = REPO / "assets"
-    st = SimRaceSetup(1, a.mixed, a.follow_gap, a.follow_gap, a.seed, 1, a.laps)
+    spec = "vehicles/formula_x.spec.json" if a.formula else "vehicles/gt_proto_a.spec.json"
+    st = SimRaceSetup(2 if a.formula else 1, 0 if a.formula else a.mixed, a.follow_gap, a.follow_gap, a.seed, 1, a.laps)
     race = c_void_p()
     rc = lib.sim_race_create_with_setup((assets / "tracks/aoyama_ring.track.json").read_bytes(),
-                                        (assets / "vehicles/gt_proto_a.spec.json").read_bytes(),
+                                        (assets / spec).read_bytes(),
                                         (assets / "tracks/aoyama_ring.pit.json").read_bytes(),
                                         byref(st), byref(race))
     if rc != 0:
@@ -79,6 +83,18 @@ def main() -> int:
     status = (SimCarStatus * n)()
     w = c_uint32()
     nan = 0
+    if a.formula:
+        lib.sim_race_set_venue.argtypes = [c_void_p, c_char_p]
+        lib.sim_race_gears.argtypes = [c_void_p, POINTER(c_int32), c_uint32, POINTER(c_uint32)]
+        if lib.sim_race_set_venue(race, (assets / "tracks/aoyama_ring.venue.json").read_bytes()):
+            lib.sim_race_destroy(race)
+            print(json.dumps({"seed": a.seed, "ok": False, "error": "venue setup failed"}))
+            return 1
+    gears = (c_int32 * n)()
+    max_gear = 0
+    max_speed = 0.0
+    best_lap = math.inf
+    at_flag = {}
     leader_finish = None
     last_flag = None
     max_ticks = int(a.max_minutes * 60 * 60)
@@ -98,6 +114,30 @@ def main() -> int:
                     if not math.isfinite(v):
                         nan += 1
             lib.sim_race_car_status(race, status, n, byref(w))
+            if a.formula:
+                if w.value != n or set(c.car for c in status) != set(range(n)):
+                    error = "missing car(s)"
+                    break
+                if lib.sim_race_gears(race, gears, n, byref(w)) or w.value != n:
+                    error = "missing gear telemetry"
+                    break
+                max_gear = max(max_gear, max(gears))
+                for c in status:
+                    max_speed = max(max_speed, c.speed_mps)
+                    if c.last_lap_s > 0:
+                        best_lap = min(best_lap, c.last_lap_s)
+                # Match FFieldFinish: first grid crossing is not the first completed lap.
+                if leader_finish is None and any(c.laps > a.laps for c in status):
+                    leader_finish = tick
+                    at_flag = {c.car: c.laps for c in status if c.laps <= a.laps}
+                if leader_finish is not None:
+                    for c in status:
+                        if c.car in at_flag and (c.run_state or c.laps > at_flag[c.car]):
+                            del at_flag[c.car]
+                    if not at_flag:
+                        last_flag = tick
+                        break
+                continue
             running = [c for c in status if c.run_state == 0]
             if leader_finish is None and any(c.laps >= a.laps for c in status):
                 leader_finish = tick
@@ -124,6 +164,10 @@ def main() -> int:
             "error": error,
         }
         out["ok"] = error is None and nan == 0 and leader_finish is not None and last_flag is not None
+        if a.formula:
+            out.update(formula=True, max_gear=max_gear, vmax_kmh=max_speed * 3.6, best_lap=best_lap if math.isfinite(best_lap) else None,
+                       min_crossings=min(c.laps for c in status), waiting=sorted(at_flag))
+            out["ok"] &= not out["dnf"] and not out["pit_stops"] and math.isfinite(best_lap) and max_gear == 8
     finally:
         lib.sim_race_destroy(race)
     print(json.dumps(out))

@@ -22,6 +22,7 @@
 #include "RaceImpactFx.h"
 #include "RaceBattlePip.h"
 #include "GT3Cockpit.h"
+#include "FormulaGrid.h"
 #include "GT3RearView.h"
 #include "PitCrewPlayback.h"
 #include "RaceAudio.h"
@@ -130,6 +131,9 @@ private:
 	FRaceYellowFlags YellowFlags; // immersion idea 8: local yellow, display only
 	FRaceImpactFx ImpactFx; // immersion idea 12: brake glow, sparks, debris, display only
 	FGT3Cockpit GT3Cockpit;
+    FFormulaGrid FormulaGrid;
+    bool bFormulaRace = false;
+    bool bStartMenuTestFormula = false;
     FGT3RearView GT3RearView;
 	FRaceBattlePip BattlePip; // immersion idea 15: onboard / pit window during battles
 	FPitCrewPlayback PitCrew;

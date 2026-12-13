@@ -18,7 +18,7 @@ enum class ERaceAudioBus : uint8 { Radio, Commentary, Cabin, Live, Count };
 class FRaceAudio
 {
 public:
-    void Init(AActor* Owner,const FTrackGeometry& Track,const FString& Assets,const TArray<int32>& Styles,uint64 RaceSeed);
+    void Init(AActor* Owner,const FTrackGeometry& Track,const FString& Assets,const TArray<int32>& Styles,uint64 RaceSeed,bool bFormula=false);
     void Update(const FSimRecording& Rec,double Time,double Dt,double Speed,bool bRunning,
         const FTransform& Listener,int32 CabinCar,int64 FinishFrame,bool bBroadcast,uint32 RaceLaps,TConstArrayView<SimPassEvent> Passes,bool bGridPreview=false);
     void SetWetness(float Value); // selected environmental rain, 0..1; never modifies physics.
@@ -221,6 +221,7 @@ private:
     FVector Stands[2]={}, LastListener=FVector::ZeroVector;
     FVoice Voice[MaxCars];
     uint32 Random=0x1c0773bdu;
+    bool bSingleSeater=false;
     bool bHaveListener=false,bMuted=false,bEnabled=false,bWasAudible=false,bDidPlay=false,bCaptureNoDownshift=false;
     int64 LastFrame=-1, Blocks=0, PausedSamples=0, AudibleSamples=0, PausedBlocks=0, HighSpeedBlocks=0;
     int32 DownCabinEvents=0, DownTrackEvents=0, UpCabinEvents=0, UpTrackEvents=0;

@@ -477,8 +477,13 @@ void ARaceSpectatorGameMode::BeginPlay()
 	{
 		if (TestChoice == TEXT("5-key") || TestChoice == TEXT("5-click")) StartMenuTestLaps = 5;
 		if (TestChoice == TEXT("8-key") || TestChoice == TEXT("8-click")) StartMenuTestLaps = 8;
-		if (!StartMenuTestLaps)
-		{
+		if (TestChoice == TEXT("formula-click") || TestChoice == TEXT("formula-key"))
+        {
+            StartMenuTestLaps = 5;
+            bStartMenuTestFormula = true;
+        }
+        if (!StartMenuTestLaps)
+        {
 			Fail(TEXT("Race menu test expects 5-key, 8-key, 5-click or 8-click"), 4);
 			return;
 		}
@@ -503,7 +508,7 @@ void ARaceSpectatorGameMode::BeginPlay()
 	uint32 ExplicitLaps = 0;
 	double ExplicitSeconds = CmdSecondsValue;
 	FString ScriptArg;
-	const bool bAutomation = FParse::Value(Cmd, TEXT("SimAppLaps="), ExplicitLaps)
+	const bool bAutomation = FParse::Param(Cmd, TEXT("SimAppFormula")) || FParse::Value(Cmd, TEXT("SimAppLaps="), ExplicitLaps)
 		|| (bCmdSeconds && ExplicitSeconds > 0.)
 		|| FParse::Value(Cmd, TEXT("SimAppScript="), ScriptArg)
 		|| FParse::Param(Cmd, TEXT("SimAppNoHud")) || FParse::Param(Cmd, TEXT("RenderOffscreen"))
@@ -697,7 +702,14 @@ void ARaceSpectatorGameMode::TickStartMenu()
 		UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
 		if (!Viewport || !GetWorld()->GetFirstPlayerController()) return;
 		FRaceStartActions Actions;
-		Actions.Start = [this](uint32 Laps) { if (!PendingMenuLaps) PendingMenuLaps = Laps; };
+		Actions.Formula = [this]()
+        {
+            if (PendingMenuLaps) return;
+            bFormulaRace = true;
+            bRaceRain = bRaceContactDamage = false;
+            PendingMenuLaps = 5;
+        };
+        Actions.Start = [this](uint32 Laps) { if (!PendingMenuLaps) PendingMenuLaps = Laps; };
 		Actions.Weather = [this](bool bRain) { if (!PendingMenuLaps) bRaceRain = bRain; };
         Actions.ContactDamage = [this](bool bEnable) { if (!PendingMenuLaps) bRaceContactDamage = bEnable; };
 		Actions.Exit = []() { FPlatformMisc::RequestExitWithStatus(false, 0); };
@@ -736,8 +748,8 @@ void ARaceSpectatorGameMode::TickStartMenu()
 	{
 		bStartMenuTestInputSent = true;
 		if (Worker || Recording || PendingMenuLaps ||
-			!StartMenu->RunInputCheck(StartMenuTestLaps, bStartMenuTestMouse, bStartMenuTestRain, bStartMenuTestDamage)
-            || PendingMenuLaps != StartMenuTestLaps || bRaceRain != bStartMenuTestRain || bRaceContactDamage != bStartMenuTestDamage)
+			!StartMenu->RunInputCheck(StartMenuTestLaps, bStartMenuTestMouse, bStartMenuTestRain, bStartMenuTestDamage, bStartMenuTestFormula)
+            || bFormulaRace != bStartMenuTestFormula || PendingMenuLaps != StartMenuTestLaps || bRaceRain != bStartMenuTestRain || bRaceContactDamage != bStartMenuTestDamage)
 		{
 			Fail(TEXT("Race menu input did not select the expected format before the worker started"), 4);
 		}
@@ -763,7 +775,7 @@ bool ARaceSpectatorGameMode::QueueBroadcastIntro(uint32 Laps)
 	auto* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr;
 	if (!Viewport || !FSlateApplication::IsInitialized()) return false;
 
-	SAssignNew(BroadcastIntro, SRaceBroadcastIntro, Laps, bRaceRain)
+	SAssignNew(BroadcastIntro, SRaceBroadcastIntro, Laps, bRaceRain, bFormulaRace)
 		.Visibility(EVisibility::HitTestInvisible);
 	Viewport->AddViewportWidgetContent(BroadcastIntro.ToSharedRef(), 30);
 	BroadcastIntroPendingLaps = Laps;
@@ -802,11 +814,13 @@ void ARaceSpectatorGameMode::ReportStartMenuTest()
         for (const SimCarStatus& C : Frame.Status) CompoundCount += (C.compound_id == ExpectedTyre);
     }
     const bool bPass = TotalLaps == StartMenuTestLaps && Hud && !StartMenu && Worker && Recording
+        && bFormulaRace == bStartMenuTestFormula && (!bFormulaRace || FormulaGrid.Num() == SimMaxCars)
         && HudModel->Header == Expected && Recording->NumPublished() > 0
         && bRaceRain == bStartMenuTestRain && bRaceContactDamage == bStartMenuTestDamage && CompoundCount == SimMaxCars;
-	const FString Message = FString::Printf(TEXT("menu=%s input=%s requested=%u setup_laps=%u hud=%s weather=%s matching_tyres=%u damage=%s"),
+	FString Message = FString::Printf(TEXT("menu=%s input=%s requested=%u setup_laps=%u hud=%s weather=%s matching_tyres=%u damage=%s"),
 		bPass ? TEXT("pass") : TEXT("fail"), bStartMenuTestMouse ? TEXT("click") : TEXT("key"),
 		StartMenuTestLaps, TotalLaps, *HudModel->Header, bRaceRain ? TEXT("wet") : TEXT("dry"), CompoundCount, bRaceContactDamage ? TEXT("on") : TEXT("off"));
+    if (bFormulaRace) Message += FString::Printf(TEXT(" formula=AX-26 grid=%d"),FormulaGrid.Num());
     if(bMenuRoundTripFirst)
     {
         if(!bPass || !HudActions->OpenStartMenu)
@@ -881,6 +895,14 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
         bRaceRain = FParse::Param(FCommandLine::Get(), TEXT("SimAppLightRain"));
         bRaceContactDamage = FParse::Param(FCommandLine::Get(),TEXT("SimAppContactDamage"));
     }
+    if (!MenuLaps) bFormulaRace = FParse::Param(FCommandLine::Get(), TEXT("SimAppFormula"));
+    if (bFormulaRace)
+    {
+        Mixed = 0;
+        Preset = SIM_PRESET_APP;
+        FollowGap = 1;
+        bRaceRain = bRaceContactDamage = false;
+    }
     RaceAudio.SetWetness(bRaceRain ? 1.f : 0.f);
     if (bRaceRain && (Preset != SIM_PRESET_APP || (Mixed != 2 && Mixed != 3)))
     {
@@ -890,6 +912,7 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
     if (bRaceRain) RainStreaks = RaceRain::Configure(this);
     if (MenuLaps) Laps = MenuLaps;
 	else FParse::Value(FCommandLine::Get(), TEXT("SimAppLaps="), Laps);
+    if (bFormulaRace) Laps = 5;
 	PrerollSeconds = FMath::Max(0.0, PrerollSeconds);
 	bNoHud = FParse::Param(FCommandLine::Get(), TEXT("SimAppNoHud"));
 	FString ScriptText;
@@ -998,7 +1021,7 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
         return;
     }
 	if (!LoadUtf8(Assets / TEXT("tracks/aoyama_ring.track.json"), Inputs.TrackJson)
-		|| !LoadUtf8(Assets / TEXT("vehicles/gt_proto_a.spec.json"), Inputs.SpecJson)
+		|| !LoadUtf8(Assets / (bFormulaRace ? TEXT("vehicles/formula_x.spec.json") : TEXT("vehicles/gt_proto_a.spec.json")), Inputs.SpecJson)
 		|| !LoadUtf8(Assets / TEXT("tracks/aoyama_ring.pit.json"), Inputs.PitJson))
 	{
 		Fail(FString::Printf(TEXT("cannot read assets under %s"), *Assets), 3);
@@ -1027,17 +1050,35 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 	}
 
 	FindCarActors();
+    // The cooked level contains one GT3 group per grid slot. Suppress all of
+    // those meshes before painting and binding any articulated Formula parts.
+    if (bFormulaRace)
+    {
+        for (auto& Group : CarActors)
+        {
+            for (auto& Weak : Group) if (auto* Old=Weak.Get()) Old->SetActorHiddenInGame(true);
+            Group.Reset();
+        }
+    }
 	for (const auto& Group : CarActors)
 	{
 		BindWheelParts(Group, WheelPlayback);
 	}
 	ApplyLiveries();
-	GT3Effects.Bind(GetWorld(),CarActors);
+	if (bFormulaRace)
+    {
+        if (!FormulaGrid.Bind(GetWorld(), HudModel->CarColors))
+        {
+            Fail(TEXT("Could not assemble Formula grid"),3);
+            return;
+        }
+    }
+    else GT3Effects.Bind(GetWorld(),CarActors);
     if (!bRaceRain) BrakeLockSmoke.Bind(this);
 	RaceDust.Bind(GetWorld());
 	YellowFlags.Bind(GetWorld(),Track);
 	ImpactFx.Bind(this,CarActors);
-    GT3Cockpit.Bind(GetWorld(),CarActors,Track);
+    if (!bFormulaRace) GT3Cockpit.Bind(GetWorld(),CarActors,Track);
     if (bRaceRain) WetVisuals.Bind(this,CarActors);
     if(Mixed==2 || Mixed==3)
     {
@@ -1200,8 +1241,8 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 	}
 
     TArray<int32> SoundStyles;
-    for(int32 C=0;C<SimMaxCars;++C) SoundStyles.Add(GT3Cockpit.BodyStyle(C));
-    RaceAudio.Init(this,Track,Assets,SoundStyles,Seed);
+    for(int32 C=0;C<SimMaxCars;++C) SoundStyles.Add(bFormulaRace ? 2 : GT3Cockpit.BodyStyle(C));
+    RaceAudio.Init(this,Track,Assets,SoundStyles,Seed,bFormulaRace);
     PitComparison.Reset();
     PitCompareView={};
     LastPitCompareKey=LastPitSpokenKey=-1;
@@ -1228,10 +1269,11 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
         Files.MakeDirectory(*SaveDir, true);
         const FString Record = FPaths::Combine(SaveDir, TEXT("LastRaceSetup.txt"));
         const FString Draft = FString::Printf(TEXT("%s.%u.tmp"), *Record, FPlatformProcess::GetCurrentProcessId());
-        const FString Reproduction = FString::Printf(
+        FString Reproduction = FString::Printf(
             TEXT("seed=%llu\nlaps=%u\npreset=%u\nmixed=%u\nfollow_gap=%u\narm=%u\nvenue_walls=%u\n"),
             Seed, Laps, Preset, Mixed, FollowGap, RaceArm,
             bCmdVenueWalls ? 1u : 0u);
+        if (bFormulaRace) Reproduction += TEXT("formula=AX-26\n");
         if (FFileHelper::SaveStringToFile(Reproduction, *Draft, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
         {
             if (!Files.Move(*Record, *Draft, true, true)) Files.Delete(*Draft, false, false, true);
@@ -1504,6 +1546,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 			}
 			if (StartMenuTestLaps)
 			{
+				if (bFormulaRace && bUseDirector && Director && AppCam) UpdateDirector(0.f);
 				UpdateHud();
 				if (StartMenuHudCapturePath.IsEmpty()) ReportStartMenuTest();
 				else
@@ -1635,7 +1678,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
     if (PictureView && PictureFrame >= 0)
     {
         const FVector Eye = PictureView->GetActorLocation();
-        GT3Effects.UpdateHeat(*Recording, PictureFrame, PictureSeconds, CarTransforms, Eye);
+        if (!bFormulaRace) GT3Effects.UpdateHeat(*Recording, PictureFrame, PictureSeconds, CarTransforms, Eye);
         RaceDust.Update(*Recording, PictureFrame, Track, Eye);
         if (bRaceRain && RainStreaks.IsValid())
         {
@@ -2758,7 +2801,7 @@ void ARaceSpectatorGameMode::ApplyPlayback(double Seconds)
 	const FSimFrame& A = Recording->Get(F0);
 	const FSimFrame& B = Recording->Get(F1);
 	VenueFacilities.UpdateStartLights(A.SimTick,A.GreenTick);
-	GT3Effects.ApplyLamps(*Recording,FMath::Clamp<int64>(FMath::FloorToInt64(FramePos+1.0e-6),0,Published-1));
+	if (!bFormulaRace) GT3Effects.ApplyLamps(*Recording,FMath::Clamp<int64>(FMath::FloorToInt64(FramePos+1.0e-6),0,Published-1));
 	FWheelPlayback* WheelPlayback = WheelPlaybackByGameMode.Find(this);
 	const bool bOptimized = WheelPlayback != nullptr;
 	if (bOptimized)
@@ -2779,11 +2822,11 @@ void ARaceSpectatorGameMode::ApplyPlayback(double Seconds)
         const auto* Model=WheelPlayback && WheelPlayback->bModelledGT3 ? &WheelPlayback->Style[WheelPlayback->CarStyle[C]] : nullptr;
         FTransform TA = CarTransform(A.Body[C], Model ? Model->CgHeight : CgHeightM);
         FTransform TB = CarTransform(B.Body[C], Model ? Model->CgHeight : CgHeightM);
-        if(Model)
+        if(Model || (bFormulaRace && WheelPlayback))
         {
             // Real hub positions are already CG-relative. Translate body origin to
             // the axle midpoint so the original shell can scale around the right point.
-            const double Cm=(Model->Distribution-.5)*Model->Wheelbase*100.;
+            const double Cm=Model ? (Model->Distribution-.5)*Model->Wheelbase*100. : WheelPlayback->HubOffsetCm;
             TA.AddToTranslation(-TA.GetRotation().GetForwardVector()*Cm);
             TB.AddToTranslation(-TB.GetRotation().GetForwardVector()*Cm);
         }
@@ -2806,7 +2849,12 @@ void ARaceSpectatorGameMode::ApplyPlayback(double Seconds)
         const FQuat Rot=(PhysicsRot * FQuat(FVector::ForwardVector,
             FMath::DegreesToRadians(FMath::Lerp(KerbRoll(A),KerbRoll(B),Alpha)))).GetNormalized();
         CarTransforms[C] = FTransform(Rot, Loc, FVector(Model?Model->Wheelbase/2.75:1.,1.,1.));
-		GT3Cockpit.Apply(C,*Recording,F0,F1,Alpha);
+		if (bFormulaRace)
+        {
+            FormulaGrid.Apply(C,CarTransforms[C],A,B,Alpha);
+            continue;
+        }
+        GT3Cockpit.Apply(C,*Recording,F0,F1,Alpha);
 		const bool bWithdrawn = A.Status[C].run_state == SIM_RUN_WITHDRAWN;
 		struct FWheelVisualPose
 		{
@@ -4266,10 +4314,10 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
     if (bCockpit)
     {
         FVector Eye,Target;
-        if(GT3Cockpit.View(Shot.Car,Eye,Target))
+        if (bFormulaRace ? FFormulaGrid::View(Eye,Target) : GT3Cockpit.View(Shot.Car,Eye,Target))
         {
-            bMirror=!bInspect && !SettingsPanel && VenueOverview.IsEmpty();
-            if(Recording && CabinMotionStrength>.001f)
+            bMirror=!bFormulaRace && !bInspect && !SettingsPanel && VenueOverview.IsEmpty();
+            if(!bFormulaRace && Recording && CabinMotionStrength>.001f)
             {
                 CabinMotionNow=GT3Cockpit.PassengerMotion(*Recording,PlaySeconds,Shot.Car,CabinMotionAngle)*CabinMotionStrength;
                 CabinMotionAngle=CabinMotionAngle*CabinMotionStrength;
@@ -4281,6 +4329,19 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
             CamRot=Car.TransformRotation(LocalLook.Quaternion()).Rotator();
             CamFocal=15.4f;
         }
+    }
+    if (bScripted && bFormulaRace && VenueOverview.StartsWith(TEXT("formula")) && CarTransforms.Num())
+    {
+        const FTransform& Body=CarTransforms[0];
+        FVector At(10.,0.,48.);
+        FVector From(840.,-485.,154.);
+        CamFocal=34.f;
+        if (VenueOverview==TEXT("formulaside")) { From=FVector(25.,754.,110.); CamFocal=25.f; }
+        if (VenueOverview==TEXT("formularear")) { From=FVector(-660.,-570.,160.); CamFocal=32.f; }
+        if (VenueOverview==TEXT("formulapod")) { From=FVector(299.,355.,155.); At=FVector(-10.,0.,49.); CamFocal=38.f; }
+        if (VenueOverview==TEXT("formulaeye")) { FFormulaGrid::View(From,At); CamFocal=15.4f; }
+        CamLoc=Body.TransformPosition(From);
+        CamRot=(Body.TransformPosition(At)-CamLoc).Rotation();
     }
     if (bScripted && (VenueOverview.StartsWith(TEXT("gt3front")) || VenueOverview.StartsWith(TEXT("gt3square"))))
     {

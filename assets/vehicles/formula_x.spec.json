@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "name": "AX-26",
+  "class": "formula",
+  "dimensions": {
+    "length": 5.40, "width": 1.90, "height": 0.97,
+    "wheelbase": 3.40, "track_front": 1.62, "track_rear": 1.525,
+    "front_overhang": 1.23, "rear_overhang": 0.77,
+    "ride_height_front": 0.047, "ride_height_rear": 0.065
+  },
+  "mass": {
+    "total_kg": 788.0, "distribution_front": 0.46, "cg_height": 0.295,
+    "unsprung_kg_per_wheel": 31.0
+  },
+  "tyre": {
+    "front": { "radius": 0.3525, "width": 0.280, "rim_diameter_in": 18 },
+    "rear":  { "radius": 0.3550, "width": 0.375, "rim_diameter_in": 18 },
+    "mu0": 1.68, "load_sensitivity": 0.105
+  },
+  "engine": {
+    "idle_rpm": 3200, "max_rpm": 12000, "limiter_rpm": 12200,
+    "torque_curve": [[2000, 188], [4000, 350], [6500, 485], [8900, 568], [10800, 552], [12000, 495]]
+  },
+  "drivetrain": {
+    "layout": "rwd",
+    "gear_ratios": [4.35, 3.41, 2.77, 2.33, 2.00, 1.76, 1.57, 1.42],
+    "final_drive": 3.42, "reverse_ratio": 3.50, "shift_time_s": 0.035,
+    "lsd_power_ratio": 0.42, "lsd_coast_ratio": 0.23
+  },
+  "aero": {
+    "frontal_area": 1.50, "cd": 0.89,
+    "cl_front": 1.66, "cl_rear": 2.12,
+    "cop_front_x": 1.62, "cop_rear_x": -1.50
+  },
+  "brakes": {
+    "max_torque_front": 3500.0, "max_torque_rear": 2600.0, "bias_front": 0.565,
+    "disc_radius_front": 0.162, "disc_radius_rear": 0.145
+  },
+  "suspension": {
+    "spring_rate_front": 202000.0, "spring_rate_rear": 236000.0,
+    "damper_bump_front": 5300.0, "damper_rebound_front": 8000.0,
+    "damper_bump_rear": 5800.0, "damper_rebound_rear": 8600.0,
+    "arb_front": 34000.0, "arb_rear": 27000.0,
+    "travel_up": 0.037, "travel_down": 0.051
+  }
+}

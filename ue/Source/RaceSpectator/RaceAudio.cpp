@@ -65,6 +65,11 @@ namespace
             {.001f,.008f,-.006f,.004f,-.004f,.006f,-.008f,.005f,-.003f,-.003f},
             640.f,1840.f,1.27f,1.14f,1570.f,.39f,.83f,.0f,.10f,.12f}
     };
+    // AX-26: even-firing turbo V6. Reuse the six-cylinder compressor path,
+    // not the GT3 rev limiter, filter response or primary cylinder weights.
+    constexpr FProfile FormulaV6={6,{1.12f,.92f,1.04f,.88f,1.08f,.96f},
+        {-.004f,.003f,-.004f,.003f,-.004f,.003f},
+        604.f,1980.f,1.13f,1.10f,1850.f,.23f,1.18f,.0f,.09f,.11f};
     struct FFamilyAcoustics
     {
         float Front, Side, Rear, Edge, BlipTime, BlipLoad, StrikeHz, StrikeDecay, Clunk, IntakeAir;
@@ -89,8 +94,9 @@ FIntPoint FRaceAudio::Cell(const FVector& P)
     return {FMath::FloorToInt32(P.X/CellCm),FMath::FloorToInt32(P.Y/CellCm)};
 }
 
-void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& Assets,const TArray<int32>& Styles,uint64 RaceSeed)
+void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& Assets,const TArray<int32>& Styles,uint64 RaceSeed,bool bFormula)
 {
+    bSingleSeater=bFormula;
     FParse::Value(FCommandLine::Get(),TEXT("SimAppAudioCapture="),CapturePath);
     bReferenceAcoustics=!CapturePath.IsEmpty() && FParse::Param(FCommandLine::Get(),TEXT("SimAppAudioReferenceAcoustics"));
     bCaptureNoDownshift=!CapturePath.IsEmpty() && FParse::Param(FCommandLine::Get(),TEXT("SimAppAudioCaptureNoDownshift"));
@@ -159,7 +165,7 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
     constexpr float RefRpm[]={2100.f,4500.f,7300.f};
     for(int32 S=0;S<UE_ARRAY_COUNT(Engine);++S)
     {
-    const auto& Model=Engine[S];
+    const auto& Model=bSingleSeater ? FormulaV6 : Engine[S];
     float Real[73]={}, Imag[73]={};
     for(int32 H=1;H<=72;++H)
         for(int32 J=0;J<Model.Pulses;++J)
@@ -519,7 +525,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
         V.TRange=Range;
         BestDistance=FMath::Min(BestDistance,Range);
         V.TSpeed=FMath::Lerp(float(A.Status[C].speed_mps),float(B.Status[C].speed_mps),T);
-        V.TRpm=FMath::Clamp(FMath::Lerp(float(A.EngineRpm[C]),float(B.EngineRpm[C]),T),0.f,9600.f);
+        V.TRpm=FMath::Clamp(FMath::Lerp(float(A.EngineRpm[C]),float(B.EngineRpm[C]),T),0.f,bSingleSeater ? 12200.f : 9600.f);
         V.TLoad=Sat(FMath::Lerp(float(A.Pedals[C].throttle),float(B.Pedals[C].throttle),T));
         if(!bReferenceAcoustics && bRunning && ToGreen>0. && ToGreen<=2.1 && FMath::Abs(V.TSpeed)<1.4f && Range<210.f
             && A.Status[C].run_state==SIM_RUN_RUNNING && A.Status[C].pit_phase==SIM_PIT_RACING)
@@ -538,7 +544,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
         }
         V.TFence=!bReferenceAcoustics && Cabin<0 ? BarrierWeight(Eye,Pos) : 0.f;
         bBehindWall|=(V.TFence>.1f && Range<120.f);
-        V.TGear=float(FMath::Clamp(A.Gear[C],0,7));
+        V.TGear=float(FMath::Clamp(A.Gear[C],0,bSingleSeater ? 8 : 7));
         V.TCabin=C==Cabin ? 1.f : 0.f;
         V.TPan=C==Cabin ? -.16f : FMath::Clamp(float(FVector::DotProduct(Right,Dir)),-.96f,.96f);
         // 5.1 only: how far in front of the listener. The stereo mix never reads it.
@@ -589,7 +595,8 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
                 for(int32 W=0;W<4;++W)
                 {
                     const FVector Hub=SimCoords::ToUeLocation(A.Wheel[C*4+W].position);
-                    const int32 Kind=Ground(Hub,W<2 ? FrontRadius : RearRadius,*Geometry,A.Status[C].s+(W<2?1.375:-1.375));
+                    const double Offset=bSingleSeater ? (W<2 ? 1.836 : -1.564) : (W<2 ? 1.375 : -1.375);
+                    const int32 Kind=Ground(Hub,W<2 ? (bSingleSeater ? 35.25f : FrontRadius) : RearRadius,*Geometry,A.Status[C].s+Offset);
                     if(Kind==1) Kerb+=.25f; else if(Kind==2) Gravel+=.25f;
                 }
             const FQuat Rot=SimCoords::ToUeRotation(A.Body[C].orientation);
@@ -774,7 +781,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
     {
         auto& V=Voice[C];
         if(V.Amp<.00009f && V.TAmp<.00009f) continue;
-        const auto& P=Engine[V.Style];
+        const auto& P=bSingleSeater ? FormulaV6 : Engine[V.Style];
         const float Rear=Ease(.10f,.87f,V.TRear);
         const float Near=1.f/(1.f+FMath::Square(V.TRange/26.f));
         const float Cut=V.TCabin>.5f ? P.CabinHz : FMath::Lerp(770.f,9900.f,Near)*FMath::Lerp(.72f,1.12f,Rear)*FMath::Lerp(1.f,.38f,V.Fence);
@@ -850,7 +857,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
             Approach(V.Amp,V.TAmp,bBlendView?.00032f:.00115f);
             Approach(V.PanL,M.X,bBlendView?.00039f:.0014f); Approach(V.PanR,M.Y,bBlendView?.00039f:.0014f);
             Approach(V.Fence,V.TFence,.0011f);
-            const auto& P=Engine[V.Style];
+            const auto& P=bSingleSeater ? FormulaV6 : Engine[V.Style];
             const float Nz=(M.Car%2==0 ? NL:NR);
             Approach(V.Noise,Nz,.094f);
             Approach(V.Drift,Nz,.00082f);

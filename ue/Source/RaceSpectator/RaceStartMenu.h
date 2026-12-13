@@ -10,6 +10,7 @@ class SButton;
 struct FRaceStartActions
 {
 	TFunction<void(uint32)> Start;
+	TFunction<void()> Formula;
 	TFunction<void(bool)> Weather;
 	TFunction<void(bool)> ContactDamage;
 	TFunction<void()> Exit;
@@ -45,12 +46,13 @@ public:
 	virtual FReply OnKeyDown(const FGeometry&, const FKeyEvent& Event) override;
 
 	// Offscreen Shipping smoke: exercise the same input handlers and button callbacks as a user.
-	bool RunInputCheck(uint32 Laps, bool bMouse, bool bRain, bool bDamage);
+	bool RunInputCheck(uint32 Laps, bool bMouse, bool bRain, bool bDamage, bool bFormula = false);
 
 private:
 	TSharedRef<SButton> MakeRaceCard(uint32 Laps, const TCHAR* Title, const TCHAR* Rule,
 		const TCHAR* Extra, const FLinearColor& Accent);
 	FRaceStartActions Actions;
+	TSharedPtr<SButton> FormulaRace;
 	TSharedPtr<SButton> ShortRace;
 	TSharedPtr<SButton> FeatureRace;
 	TSharedPtr<SButton> RainChoice;

@@ -9,7 +9,7 @@ public:
 	SLATE_BEGIN_ARGS(SRaceBroadcastIntro) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments&, uint32 Laps, bool bRain);
+	void Construct(const FArguments&, uint32 Laps, bool bRain, bool bFormula = false);
 	void SetGridLine(FString Line) { GridLine = MoveTemp(Line); }
 	void SetPrerollProgress(int64 Published, int64 Target);
 	bool HasPainted() const { return bPainted; }

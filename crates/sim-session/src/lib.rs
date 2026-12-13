@@ -1129,6 +1129,16 @@ impl RaceSession {
                 world.enable_overtaking_foundation();
             }
             world.attach_variant_racing_lines(RacingLine::DEFAULT_STEP_M);
+        } else if foundation
+            && spec_json.lines().eq(include_str!("../../../assets/vehicles/formula_x.spec.json").lines())
+        {
+            // The one-make field reuses the route, NOT the GT powertrain or speed
+            // profile. This spectator helper rebuilds braking from the actual
+            // parameters and opts out of the prototype's late-braking bonuses.
+            // Edited/unknown specs still take the normal hash validation below.
+            world.enable_overtaking_foundation();
+            world.attach_spectator_gt3_lines(std::slice::from_ref(&params), RacingLine::DEFAULT_STEP_M)
+                .map_err(SessionError::OvertakingLine)?;
         } else {
             let line = if foundation {
                 world.enable_overtaking_foundation();
