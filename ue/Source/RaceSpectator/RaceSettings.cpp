@@ -82,6 +82,20 @@ void SRaceSettings::Construct(const FArguments&,FRaceSettingsActions InActions)
                     return FText::FromString(FString(Name)+(Actions.Enabled(I)?TEXT("   ON"):TEXT("   OFF")));})];
         SubtitleRow->AddSlot().FillWidth(1).Padding(0,0,6,0)[Switch[I].ToSharedRef()];
     }
+    // Immersion ideas 15 and 17: the battle window and 5.1 output.
+    const TCHAR* Extras[]={TEXT("バトル小窓"),TEXT("5.1ch サラウンド")};
+    auto ExtraRow=SNew(SHorizontalBox);
+    for(int32 I=5;I<7;++I)
+    {
+        SAssignNew(Switch[I],SButton)
+            .ClickMethod(EButtonClickMethod::MouseDown).ContentPadding(FMargin(10,7))
+            .ButtonColorAndOpacity_Lambda([this,I](){return FSlateColor(Actions.Enabled(I)?Active:Idle);})
+            .OnClicked_Lambda([this,I](){Actions.Toggle(I); return FReply::Handled();})
+            [SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",13)).ColorAndOpacity(Paper)
+                .Text_Lambda([this,I,Name=Extras[I-5]](){
+                    return FText::FromString(FString(Name)+(Actions.Enabled(I)?TEXT("   ON"):TEXT("   OFF")));})];
+        ExtraRow->AddSlot().FillWidth(1).Padding(0,0,6,0)[Switch[I].ToSharedRef()];
+    }
     for(int32 I=0;I<5;++I)
     {
         const float Max=I==4?1.f:FRaceAudio::MaxUserVolume;
@@ -128,6 +142,8 @@ void SRaceSettings::Construct(const FArguments&,FRaceSettingsActions InActions)
                         + SVerticalBox::Slot().AutoHeight().Padding(0,8,0,0)[Sliders]
                         + SVerticalBox::Slot().AutoHeight().Padding(0,11,0,4)[Label(TEXT("字幕"),17,Lime,true)]
                         + SVerticalBox::Slot().AutoHeight()[SubtitleRow]
+                        + SVerticalBox::Slot().AutoHeight().Padding(0,11,0,4)[Label(TEXT("映像と音の演出"),17,Lime,true)]
+                        + SVerticalBox::Slot().AutoHeight()[ExtraRow]
                         + SVerticalBox::Slot().AutoHeight().Padding(0,9,0,0)
                         [
                             SNew(SHorizontalBox)

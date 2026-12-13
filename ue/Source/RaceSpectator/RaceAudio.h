@@ -37,6 +37,10 @@ public:
     bool IsRadioEnabled() const { return bRadioEnabled; }
     bool IsCommentaryEnabled() const { return bCommentaryEnabled; }
     bool IsMuted() const { return bMuted; }
+    // Immersion idea 17: optional 5.1 output (FL FR FC LFE SL SR). Off by default; the stereo mix is unchanged.
+    bool IsSurround() const { return bSurround; }
+    void SetSurround(bool bOn);
+    FString SurroundReport() const;
     void Save() const;
     void Stop();
 private:
@@ -62,6 +66,7 @@ private:
         float WetRoad=0.f,WetRoadEnvelope=0.f;
         float Fence=0., TFence=0.,
               TAmp=0., TPan=0., TRpm=0., TDop=1., TLoad=0., TRear=0., TCabin=0., TSpeed=0., TGear=0., TRange=0.;
+        float Front=1.f, TFront=1.f; // 5.1 only: 1 = in front of the listener, 0 = behind
     };
     float UserVolumes[static_cast<int32>(ERaceAudioBus::Count)]={1.f,1.f,1.f,1.f};
     float SceneGain=1.f, TargetSceneGain=1.f;
@@ -79,7 +84,8 @@ private:
         Box, ServiceDone, StoppedAhead, Retired, RaceGreen, LeadChange, RaceFinish,
         RadioGreen, RadioAlongside, RadioClear, RadioLane, RadioRejoin, RadioPassed, RadioLost, RadioFlag,
         CastFormat5, CastFormat8, CastPitWindow, CastPitEntry, CastPass, CastLeadPressure, CastPackBattle,
-        CastLeadClear, CastFinalLap, CastLeadPit, CastClosing, RadioClosing, CastPitCompareRejoin, CastPitCompareResult, CastGridPreview, Count
+        CastLeadClear, CastFinalLap, CastLeadPit, CastClosing, RadioClosing, CastPitCompareRejoin, CastPitCompareResult, CastGridPreview,
+        CastQuiet, Count
     };
     enum class ESpeech : uint8 { Off, Radio, Broadcast };
     struct FSubtitleLine { int32 Start=0, End=0; FString English, Japanese; };
@@ -95,6 +101,11 @@ private:
     FString VoiceCastReport() const;
     void ResetSpeech();
     bool PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int32 RepeatSec=0);
+    // Immersion idea 7: other wordings of a cue and a spoken car-number callout ahead of a cue about one car.
+    // Both are optional files; an older 78-clip bank plays exactly as before, with the car tag in the subtitles.
+    static bool NamesCar(ECall Kind);
+    const FCastClip& PickWording(int32 Cue,uint8 Mask,int64 Frame,int32& Wording) const;
+    void LoadExtraSpeech(const FString& Assets);
     void DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int64 Finish,int32 Cabin,
         uint32 RaceLaps,TConstArrayView<SimPassEvent> Passes);
     void Dispatch(const FSimRecording& Rec,int64 From,int64 To,int64 Finish,int32 Cabin);
@@ -112,6 +123,16 @@ private:
     TWeakObjectPtr<URaceOutputWave> Stream;
     TArray<float> Sine, Soft[5][3], Hard[5][3], PA[2], EngineTexture[5];
     FCastClip Clips[CallCount][4];
+    static constexpr int32 MaxWordings=3;
+    // Heap-held so the game mode's inline layout does not grow: voice-N-vK(-mX).wav at WordingAt(N,K-1,X),
+    // callout-N.wav / callout-N-f.wav at CalloutAt(N-1,Female).
+    TArray<FCastClip> Wordings, Callouts;
+    static int32 WordingAt(int32 Cue,int32 K,uint8 Mask) { return (Cue*MaxWordings+K)*4+Mask; }
+    static int32 CalloutAt(int32 Car,int32 Female) { return Car*2+Female; }
+    FCastClip Composed[2];                         // callout + cue, alternated so a radio tail never dangles
+    int32 ComposedAt=0;
+    FString SpeechTagEn, SpeechTagJa;              // car tag for subtitles when no callout was spoken
+    bool bTagEveryLine=false;
     uint64 VoiceSeed=0;
     uint8 BroadcastMask=0;
     uint8 RadioMask[MaxCars]={};
@@ -139,6 +160,15 @@ private:
     TArray<float> RefL, RefR; // delay buffers stay off the game-mode inline property layout
     int32 RefAt=0, Solo=-1, StyleCounts[5]={}, StyleBlocks[5]={}, StyleShifts[5]={};
     TArray<int16> Block, Capture;
+    TArray<int16> Surround;          // 6-channel copy of the block when 5.1 is on; Block itself stays stereo
+    bool bSurround=false;
+    TWeakObjectPtr<AActor> OutputOwner;
+    float LfeA=0.f, LfeB=0.f;
+    int64 SurroundBlocks=0;
+    int32 SurroundRebuilds=0;
+    void CreateOutput();
+    int32 OutputChannels() const { return bSurround ? 6 : 2; }
+    int32 OutputFrameBytes() const { return OutputChannels()*int32(sizeof(int16)); }
     FString CapturePath, Trace;
     FVector Stands[2]={}, LastListener=FVector::ZeroVector;
     FVoice Voice[MaxCars];

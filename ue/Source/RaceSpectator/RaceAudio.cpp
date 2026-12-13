@@ -1,4 +1,5 @@
 #include "RaceAudio.h"
+#include "RaceRoster.h"
 #include "SimCoords.h"
 #include "SimRecording.h"
 #include "FieldFinish.h"
@@ -12,6 +13,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
+#include "Misc/Paths.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -188,11 +190,22 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
         V.Phase=Wrap(I*.381966f);
         V.TexturePos=Wrap(I*.618034f)*EngineTexture[V.Style].Num();
     }
+    OutputOwner=Owner;
+    if(FParse::Param(FCommandLine::Get(),TEXT("SimAppSurround51"))) bSurround=true;
+    if(FParse::Param(FCommandLine::Get(),TEXT("SimAppNoSurround51"))) bSurround=false;
+    CreateOutput();
+}
+
+void FRaceAudio::CreateOutput()
+{
+    AActor* Owner=OutputOwner.Get();
+    if(!Owner) return;
     if(FApp::CanEverRenderAudio() && !FParse::Param(FCommandLine::Get(),TEXT("nosound")))
     {
         auto* A=NewObject<UAudioComponent>(Owner);
         auto* W=NewObject<URaceOutputWave>(A);
-        W->NumChannels=2; W->SetSampleRate(Rate);
+        // 2 = stereo (default). 6 = 5.1 in the mixer's order FL FR FC LFE SL SR.
+        W->NumChannels=OutputChannels(); W->SetSampleRate(Rate);
         W->Duration=INDEFINITELY_LOOPING_DURATION; W->bLooping=true;
         W->VirtualizationMode=EVirtualizationMode::PlayWhenSilent;
         A->bAutoActivate=false;
@@ -528,6 +541,8 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
         V.TGear=float(FMath::Clamp(A.Gear[C],0,7));
         V.TCabin=C==Cabin ? 1.f : 0.f;
         V.TPan=C==Cabin ? -.16f : FMath::Clamp(float(FVector::DotProduct(Right,Dir)),-.96f,.96f);
+        // 5.1 only: how far in front of the listener. The stereo mix never reads it.
+        V.TFront=C==Cabin ? .85f : Sat(.5f+.5f*float(FVector::DotProduct(Listener.GetRotation().GetForwardVector(),Dir)));
         V.TRear=Sat(.5f+.5f*float(FVector::DotProduct(-Dir,-Rot.GetForwardVector())));
         V.TDop=C==Cabin ? 1.f : FMath::Clamp(float((343.+FVector::DotProduct(EyeV,Dir))/
             (343.+FVector::DotProduct(Vel,Dir))),.76f,1.28f);
@@ -698,16 +713,16 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
     if(bRunning && !bMuted && LastFrame>=0) Dispatch(Rec,LastFrame,I,Finish,Cabin);
     LastFrame=bRunning ? I : -1;
     auto* W=Stream.Get();
-    if(W && bDidPlay) DeviceSamples+=FMath::Max(0,LastQueued-W->GetAvailableAudioByteCount())/4;
+    if(W && bDidPlay) DeviceSamples+=FMath::Max(0,LastQueued-W->GetAvailableAudioByteCount())/OutputFrameBytes();
     int32 Frames=0;
     if(!CapturePath.IsEmpty())
     {
         FracSamples+=FMath::Clamp(Dt,0.,.10)*Rate;
         Frames=int32(FracSamples); FracSamples-=Frames;
-        if(W && bDidPlay && W->GetAvailableAudioByteCount()>Rate*4/3) { W->ResetRaceAudio(); LastQueued=0; }
+        if(W && bDidPlay && W->GetAvailableAudioByteCount()>Rate*OutputFrameBytes()/3) { W->ResetRaceAudio(); LastQueued=0; }
     }
     else if(W)
-        Frames=FMath::Clamp(TargetFrames-W->GetAvailableAudioByteCount()/4,0,TargetFrames);
+        Frames=FMath::Clamp(TargetFrames-W->GetAvailableAudioByteCount()/OutputFrameBytes(),0,TargetFrames);
     else if(HasSubtitles())
         Frames=FMath::RoundToInt(FMath::Clamp(Dt,0.,.1)*Rate);
     if(Frames)
@@ -715,8 +730,10 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
         Generate(Frames,bRunning);
         if(W)
         {
-            LastQueued=W->GetAvailableAudioByteCount()+Block.Num()*2;
-            W->QueueRaceAudio(reinterpret_cast<const uint8*>(Block.GetData()),Block.Num()*2);
+            const TArray<int16>& Out=bSurround ? Surround : Block;
+            LastQueued=W->GetAvailableAudioByteCount()+Out.Num()*2;
+            W->QueueRaceAudio(reinterpret_cast<const uint8*>(Out.GetData()),Out.Num()*2);
+            SurroundBlocks+=bSurround;
             if(auto* AC=Component.Get(); AC && (!bDidPlay || !AC->IsPlaying()))
             {
                 AC->Play(); bDidPlay=true;
@@ -741,12 +758,16 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
 void FRaceAudio::Generate(int32 Frames,bool bRunning)
 {
     Block.SetNumUninitialized(Frames*2);
+    if(bSurround) Surround.SetNumUninitialized(Frames*6);
     if(!bRunning || bMuted)
     {
         if(bRunning) AdvanceSilentSpeech(Frames);
         FMemory::Memzero(Block.GetData(),Block.Num()*sizeof(int16));
+        if(bSurround) FMemory::Memzero(Surround.GetData(),Surround.Num()*sizeof(int16));
         return;
     }
+    // 5.1 sends (unused in stereo). Lfe low-pass: two one-pole stages at 120 Hz.
+    const float LfeCut=1.f-FMath::Exp(-TAU*120.f/Rate);
     struct FMixVoice { int32 Car; float Filt, X, Y, Blend, TextureCut, Direct, Room; int32 Band; };
     TArray<FMixVoice,TInlineAllocator<MaxCars>> Active;
     for(int32 C=0;C<MaxCars;++C)
@@ -787,6 +808,9 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
             +.20f*Sample(Sine,Wrap(5.f*CrowdPhase+.29f*WindR)))*(.20f+2.f*FMath::Abs(MidR));
         float L=Bed+Ch*(WindL+1.7f*MidR+.18f*Voices)*(.73f-.20f*CrowdPan);
         float R=Bed+Ch*(WindR+1.7f*MidL+.18f*Voices)*(.73f+.20f*CrowdPan);
+        // 5.1: ambience is copied to the surrounds; cars behind move there; speech moves to the centre.
+        const float AmbL=L, AmbR=R;
+        float MoveL=0.f, MoveR=0.f, RearL=0.f, RearR=0.f, SpeechC=0.f;
         if(PAKind>=0)
         {
             PAClock+=1.f/Rate;
@@ -926,6 +950,13 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
             }
             const float Sig=Dry*V.Amp*Balance;
             L+=Sig*V.PanL; R+=Sig*V.PanR;
+            if(bSurround)
+            {
+                Approach(V.Front,V.TFront,bBlendView?.00039f:.0014f);
+                const float Af=FMath::Sqrt(V.Front), Ar=FMath::Sqrt(1.f-V.Front);
+                MoveL+=Sig*V.PanL*(1.f-Af); MoveR+=Sig*V.PanR*(1.f-Af);
+                RearL+=Sig*V.PanL*Ar; RearR+=Sig*V.PanR*Ar;
+            }
             if(V.TCabinMix>.001f)
             {
                 // Real contact is biased to its side; shell transmission adds a
@@ -952,16 +983,21 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
         }
         // A quiet first return keeps the car from sounding like a dry mono
         // oscillator attached to the camera; unequal stereo taps, no infinite tail.
-        L+=.37f*RefR[(RefAt+ReflectionSize-869)%ReflectionSize]+.19f*RefL[(RefAt+ReflectionSize-1519)%ReflectionSize];
-        R+=.37f*RefL[(RefAt+ReflectionSize-1049)%ReflectionSize]+.19f*RefR[(RefAt+ReflectionSize-1661)%ReflectionSize];
+        // (Same sums as before, held in named values so 5.1 can reuse them; the stereo result is identical.)
+        const float FirstL=.37f*RefR[(RefAt+ReflectionSize-869)%ReflectionSize]+.19f*RefL[(RefAt+ReflectionSize-1519)%ReflectionSize];
+        const float FirstR=.37f*RefL[(RefAt+ReflectionSize-1049)%ReflectionSize]+.19f*RefR[(RefAt+ReflectionSize-1661)%ReflectionSize];
+        L+=FirstL;
+        R+=FirstR;
         // Early pit reflections are feed-forward and quiet, not feedback
         // reverb. Old reflections carry through a cut while new ones fade in.
-        L+=HeardRoom*(.53f*RefL[(RefAt+ReflectionSize-574)%ReflectionSize]
+        const float RoomL=HeardRoom*(.53f*RefL[(RefAt+ReflectionSize-574)%ReflectionSize]
             +.36f*RefR[(RefAt+ReflectionSize-2309)%ReflectionSize]
             +.21f*RefL[(RefAt+ReflectionSize-3921)%ReflectionSize]);
-        R+=HeardRoom*(.50f*RefR[(RefAt+ReflectionSize-619)%ReflectionSize]
+        const float RoomR=HeardRoom*(.50f*RefR[(RefAt+ReflectionSize-619)%ReflectionSize]
             +.34f*RefL[(RefAt+ReflectionSize-2117)%ReflectionSize]
             +.22f*RefR[(RefAt+ReflectionSize-4003)%ReflectionSize]);
+        L+=RoomL;
+        R+=RoomR;
         RefL[RefAt]=ReturnL; RefR[RefAt]=ReturnR; RefAt=(RefAt+1)%ReflectionSize;
         // Radio retains its level/headroom; only the louder cabin bed ducks
         // more deeply. Exterior commentary keeps its original duck curve.
@@ -994,13 +1030,13 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
         {
             const auto& Tail=TailVoice->PCM;
             const float Sig=Tail[SquelchTailIndex++]*.50f*(bRadioEnabled ? GetVolume(ERaceAudioBus::Radio) : 0.f);
-            L+=Sig; R+=Sig; if(bRadioEnabled && GetVolume(ERaceAudioBus::Radio)>.001f) ++RadioSamples;
+            L+=Sig; R+=Sig; SpeechC+=Sig; if(bRadioEnabled && GetVolume(ERaceAudioBus::Radio)>.001f) ++RadioSamples;
             if(SquelchTailIndex>=Tail.Num()) TailVoice=nullptr;
         }
         else if(Clip>=0)
         {
             const float Sig=ActiveVoice->PCM[ClipIndex++]*(Speech==ESpeech::Radio ? .50f : CastGain)*SpeechGain;
-            L+=Sig; R+=Sig;
+            L+=Sig; R+=Sig; SpeechC+=Sig;
             if(bAudibleVoice) { if(Speech==ESpeech::Radio) ++RadioSamples; else ++CommentarySamples; }
             if(ClipIndex>=ActiveVoice->PCM.Num()) { Clip=INDEX_NONE; ActiveVoice=nullptr; ClipPriority=0; }
         }
@@ -1014,6 +1050,20 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
         };
         Block[2*I]=PCM(L);
         Block[2*I+1]=PCM(R);
+        if(bSurround)
+        {
+            // Same gains as the stereo bed above: duck, then the user's scene level.
+            const float BedGain=(1.f-SpeechDuck)*SceneGain;
+            const float SL=BedGain*(RearL+.55f*AmbL+.60f*(FirstL+RoomL));
+            const float SR=BedGain*(RearR+.55f*AmbR+.60f*(FirstR+RoomR));
+            const float FL=L-BedGain*(MoveL+.30f*(FirstL+RoomL))-SpeechC;
+            const float FR=R-BedGain*(MoveR+.30f*(FirstR+RoomR))-SpeechC;
+            const float Centre=1.25f*SpeechC;
+            Approach(LfeA,.5f*(FL+FR+SL+SR),LfeCut);
+            Approach(LfeB,LfeA,LfeCut);
+            int16* Out=&Surround[6*I];
+            Out[0]=PCM(FL); Out[1]=PCM(FR); Out[2]=PCM(Centre); Out[3]=PCM(.55f*LfeB); Out[4]=PCM(SL); Out[5]=PCM(SR);
+        }
     }
 }
 
@@ -1021,7 +1071,7 @@ uint8 FRaceAudio::RolesFor(int32 Cue)
 {
     // In cue enum/asset filename order. Never request an alternative for a
     // voice that does not speak in that cue.
-    static constexpr uint8 Roles[]={3,1,1,3,1,1,1,1,1,1,1,1,1,1,1,3,3,2,3,3,2,3,2,3,3,2,1,2,2,1};
+    static constexpr uint8 Roles[]={3,1,1,3,1,1,1,1,1,1,1,1,1,1,1,3,3,2,3,3,2,3,2,3,3,2,1,2,2,1,2};
     static_assert(UE_ARRAY_COUNT(Roles)==CallCount);
     return Roles[Cue];
 }
@@ -1087,13 +1137,83 @@ void FRaceAudio::LoadVoiceCast(const FString& Assets,uint64 RaceSeed)
             if(!Needed[Mask]) continue;
             const FString Relative=Mask==0 ? FString::Printf(TEXT("Audio/voice-%d.wav"),C) :
                 FString::Printf(TEXT("Audio/voice-%d-m%d.wav"),C,Mask);
+            if(Cue==ECall::CastQuiet && !FPaths::FileExists(Assets/Relative)) continue; // older 78-clip bank
             LoadMono(Assets/Relative,V.PCM);
             double Sum=0.;
             for(float X:V.PCM) Sum+=X*X;
             V.RMS=float(FMath::Sqrt(Sum/FMath::Max(1,V.PCM.Num())));
         }
     }
+    LoadExtraSpeech(Assets);
     LoadSubtitleTimings(Assets);
+}
+
+void FRaceAudio::LoadExtraSpeech(const FString& Assets)
+{
+    const auto Load=[this](const FString& File,FCastClip& V)
+    {
+        V.PCM.Reset(); V.Lines.Reset(); V.RMS=0.f;
+        if(!FPaths::FileExists(File)) return;
+        LoadMono(File,V.PCM);
+        double Sum=0.;
+        for(float X:V.PCM) Sum+=X*X;
+        V.RMS=float(FMath::Sqrt(Sum/FMath::Max(1,V.PCM.Num())));
+    };
+    Wordings.SetNum(CallCount*MaxWordings*4);
+    Callouts.SetNum(MaxCars*2);
+    int32 Loaded=0;
+    for(int32 C=0;C<CallCount;++C)
+        for(int32 K=0;K<MaxWordings;++K)
+            for(uint8 Mask=0;Mask<4;++Mask)
+            {
+                // Only the masks this cue can request; a wording keeps its base cue's roles.
+                FCastClip& W=Wordings[WordingAt(C,K,Mask)];
+                if(Mask & ~RolesFor(C)) { W.PCM.Reset(); W.Lines.Reset(); continue; }
+                const FString Relative=Mask==0 ? FString::Printf(TEXT("Audio/voice-%d-v%d.wav"),C,K+1) :
+                    FString::Printf(TEXT("Audio/voice-%d-v%d-m%d.wav"),C,K+1,Mask);
+                Load(Assets/Relative,W);
+                Loaded+=!W.PCM.IsEmpty();
+            }
+    int32 Called=0;
+    for(int32 Car=0;Car<MaxCars;++Car)
+        for(int32 Female=0;Female<2;++Female)
+        {
+            FCastClip& V=Callouts[CalloutAt(Car,Female)];
+            Load(Assets/FString::Printf(Female ? TEXT("Audio/callout-%d-f.wav") : TEXT("Audio/callout-%d.wav"),Car+1),V);
+            Called+=!V.PCM.IsEmpty();
+        }
+    VoiceTrace+=FString::Printf(TEXT("voice_extra wordings=%d callouts=%d\n"),Loaded,Called);
+}
+
+bool FRaceAudio::NamesCar(ECall Kind)
+{
+    switch(Kind)
+    {
+    case ECall::LeadChange: case ECall::CastPitEntry: case ECall::CastPass: case ECall::CastLeadPressure:
+    case ECall::CastPackBattle: case ECall::CastLeadClear: case ECall::CastFinalLap: case ECall::CastLeadPit:
+    case ECall::CastClosing: case ECall::CastPitCompareRejoin: case ECall::CastPitCompareResult:
+        return true;
+    default:
+        return false;
+    }
+}
+
+const FRaceAudio::FCastClip& FRaceAudio::PickWording(int32 Cue,uint8 Mask,int64 Frame,int32& Wording) const
+{
+    // The same moment always gets the same wording (seek and replays stay repeatable),
+    // different moments rotate through the takes that are loaded.
+    const FCastClip* Options[1+MaxWordings]={&Clips[Cue][Mask]};
+    int32 Index[1+MaxWordings]={0};
+    int32 N=1;
+    for(int32 K=0;K<MaxWordings && Wordings.Num()==CallCount*MaxWordings*4;++K)
+        if(!Wordings[WordingAt(Cue,K,Mask)].PCM.IsEmpty()) { Options[N]=&Wordings[WordingAt(Cue,K,Mask)]; Index[N++]=K+1; }
+    uint64 X=uint64(Frame)*0x9e3779b97f4a7c15ull ^ (uint64(Cue+1)<<32) ^ VoiceSeed;
+    X=(X^(X>>30))*0xbf58476d1ce4e5b9ull;
+    X=(X^(X>>27))*0x94d049bb133111ebull;
+    X^=X>>31;
+    const int32 Pick=int32(X%uint64(N));
+    Wording=Index[Pick];
+    return *Options[Pick];
 }
 
 void FRaceAudio::LoadSubtitleTimings(const FString& Assets)
@@ -1106,14 +1226,25 @@ void FRaceAudio::LoadSubtitleTimings(const FString& Assets)
     {
         const TSharedPtr<FJsonObject>* Object=nullptr;
         if(!Entry || !Entry->TryGetObject(Object) || !Object || !Object->IsValid()) continue;
-        int32 Cue=-1, Mask=-1, Frames=0, SampleRate=0;
+        int32 Cue=-1, Mask=-1, Frames=0, SampleRate=0, Wording=0, Callout=0;
+        bool bFemale=false;
         const TArray<TSharedPtr<FJsonValue>>* Lines=nullptr;
-        if(!(*Object)->TryGetNumberField(TEXT("cue"),Cue) || Cue<0 || Cue>=CallCount ||
-            !(*Object)->TryGetNumberField(TEXT("mask"),Mask) || Mask<0 || Mask>=4 ||
-            !(*Object)->TryGetNumberField(TEXT("frames"),Frames) || Frames<=0 ||
+        if((*Object)->TryGetNumberField(TEXT("callout"),Callout))
+        {
+            // Car-number callout (immersion idea 7): no cue, one line.
+            (*Object)->TryGetBoolField(TEXT("female"),bFemale);
+            if(Callout<1 || Callout>MaxCars) continue;
+            Cue=0; Mask=0;
+        }
+        else if(!(*Object)->TryGetNumberField(TEXT("cue"),Cue) || Cue<0 || Cue>=CallCount ||
+            !(*Object)->TryGetNumberField(TEXT("mask"),Mask) || Mask<0 || Mask>=4) continue;
+        if(!(*Object)->TryGetNumberField(TEXT("frames"),Frames) || Frames<=0 ||
             !(*Object)->TryGetNumberField(TEXT("rate"),SampleRate) || SampleRate!=Rate ||
             !(*Object)->TryGetArrayField(TEXT("lines"),Lines)) continue;
-        auto& Choice=Clips[Cue][Mask];
+        (*Object)->TryGetNumberField(TEXT("variant"),Wording);
+        if(Wording<0 || Wording>MaxWordings) continue;
+        if((Callout && Callouts.Num()!=MaxCars*2) || (Wording && Wordings.Num()!=CallCount*MaxWordings*4)) continue;
+        auto& Choice=Callout ? Callouts[CalloutAt(Callout-1,bFemale ? 1 : 0)] : Wording ? Wordings[WordingAt(Cue,Wording-1,Mask)] : Clips[Cue][Mask];
         if(Frames!=Choice.PCM.Num()) continue; // a different take must never receive mismatched timing
         TArray<FSubtitleLine> Validated;
         int32 Previous=0;
@@ -1137,11 +1268,18 @@ FRaceSubtitleText FRaceAudio::CurrentSubtitle() const
     if(!HasSubtitles() || !ActiveVoice || Clip<0) return {};
     // The mixer cursor runs ahead of what's audible by the queued audio.
     auto* Audio=Stream.Get();
-    const int32 At=FMath::Max(0, ClipIndex-(Audio ? Audio->GetAvailableAudioByteCount()/4 : 0));
-    for(const auto& Line:ActiveVoice->Lines)
+    const int32 At=FMath::Max(0, ClipIndex-(Audio ? Audio->GetAvailableAudioByteCount()/OutputFrameBytes() : 0));
+    for(int32 I=0;I<ActiveVoice->Lines.Num();++I)
     {
+        const auto& Line=ActiveVoice->Lines[I];
         if(At>=Line.Start && At<Line.End)
-            return {bEnglishSubtitles ? Line.English : FString(), bJapaneseSubtitles ? Line.Japanese : FString()};
+        {
+            // Car tag (immersion ideas 6 and 7) when no callout was spoken: "#14 Sagiri | ..." / "14号車 サギリ｜...".
+            const bool bTag=!SpeechTagEn.IsEmpty() && (bTagEveryLine || I==0);
+            const FString En=bTag ? SpeechTagEn+TEXT("  |  ")+Line.English : Line.English;
+            const FString Ja=bTag ? SpeechTagJa+TEXT("｜")+Line.Japanese : Line.Japanese;
+            return {bEnglishSubtitles ? En : FString(), bJapaneseSubtitles ? Ja : FString()};
+        }
     }
     return {};
 }
@@ -1210,13 +1348,54 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
         constexpr int32 SquelchTailFrames=Rate*55/1000;
         SquelchTailIndex=FMath::Max(ClipIndex,TailVoice->PCM.Num()-SquelchTailFrames);
     }
-    Clip=Next; ActiveVoice=&Choice; ClipIndex=0; ClipPriority=Priority; LastCall=LastKind[Next]=Frame;
+    int32 Wording=0;
+    const FCastClip& Picked=PickWording(Next,Loaded,Frame,Wording);
+    const FCastClip* Play=&Picked;
+    bool bCallout=false;
+    SpeechTagEn.Reset(); SpeechTagJa.Reset(); bTagEveryLine=false;
+    if(Speech==ESpeech::Broadcast && NamesCar(Kind) && RaceRoster::Find(Car))
+    {
+        // "Car fourteen, Sagiri." before the cue, in the presenter's voice for this race.
+        static const FCastClip None;
+        const auto& Call=Callouts.Num()==MaxCars*2 ? Callouts[CalloutAt(Car,(BroadcastMask&1)!=0 ? 1 : 0)] : None;
+        if(!Call.PCM.IsEmpty())
+        {
+            ComposedAt^=1;
+            auto& C=Composed[ComposedAt];
+            const int32 Gap=Rate*14/100;
+            C.PCM=Call.PCM;
+            C.PCM.AddZeroed(Gap);
+            C.PCM.Append(Picked.PCM);
+            C.RMS=Picked.RMS;
+            C.Lines.Reset();
+            const int32 Offset=Call.PCM.Num()+Gap;
+            if(!Picked.Lines.IsEmpty())
+            {
+                FSubtitleLine Name;
+                Name.Start=0; Name.End=Offset;
+                Name.English=RaceRoster::SubtitleEn(Car); Name.Japanese=RaceRoster::SubtitleJa(Car);
+                C.Lines.Add(MoveTemp(Name));
+            }
+            for(FSubtitleLine Line:Picked.Lines) { Line.Start+=Offset; Line.End+=Offset; C.Lines.Add(MoveTemp(Line)); }
+            Play=&C;
+            bCallout=true;
+        }
+        else { SpeechTagEn=RaceRoster::SubtitleEn(Car); SpeechTagJa=RaceRoster::SubtitleJa(Car); }
+    }
+    else if(Speech==ESpeech::Radio && RaceRoster::Find(Car))
+    {
+        // Team radio carries the car and driver on every line (immersion idea 6).
+        SpeechTagEn=RaceRoster::SubtitleEn(Car)+TEXT(" radio");
+        SpeechTagJa=RaceRoster::SubtitleJa(Car)+TEXT(" 無線");
+        bTagEveryLine=true;
+    }
+    Clip=Next; ActiveVoice=Play; ClipIndex=0; ClipPriority=Priority; LastCall=LastKind[Next]=Frame;
     if(!CapturePath.IsEmpty())
-        Trace+=FString::Printf(TEXT("speech kind=%d tick=%lld car=%d audio_s=%.4f\n"),
-            Next,Frame,Car+1,Capture.Num()/2./Rate);
+        Trace+=FString::Printf(TEXT("speech kind=%d tick=%lld car=%d audio_s=%.4f wording=%d callout=%d\n"),
+            Next,Frame,Car+1,Capture.Num()/2./Rate,Wording,bCallout);
     if(!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty())
-        VoiceTrace+=FString::Printf(TEXT("voice_cast cue=%d mode=%d tick=%lld car=%d requested=%d loaded=%d samples=%d rms=%.6f\n"),
-            Next,static_cast<int32>(Speech),Frame,CastCar+1,Requested,Loaded,Choice.PCM.Num(),Choice.RMS);
+        VoiceTrace+=FString::Printf(TEXT("voice_cast cue=%d mode=%d tick=%lld car=%d requested=%d loaded=%d samples=%d rms=%.6f wording=%d callout=%d\n"),
+            Next,static_cast<int32>(Speech),Frame,CastCar+1,Requested,Loaded,Play->PCM.Num(),Play->RMS,Wording,bCallout);
     return true;
 }
 
@@ -1322,6 +1501,9 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
                     PlaySpeech(ECall::CastLeadClear,1,I,Lead,72);
             }
             else TrackedLeader=TrackedSecond=INDEX_NONE;
+            // A quiet spell with nothing else to call (immersion idea 7): one line of analysis.
+            if(Clip<0 && I-LastCall>=38*SimFrameHz && SinceGreen>=55*SimFrameHz && !bMentionedFinal)
+                PlaySpeech(ECall::CastQuiet,1,I,INDEX_NONE,80);
             if(Length>0. && Clip<0 && I-LastCall>=13*SimFrameHz)
             {
                 for(int32 C=0; C<Cars; ++C)
@@ -1425,6 +1607,7 @@ void FRaceAudio::LoadSettings()
     GConfig->GetBool(TEXT("RaceSpectator.Speech"),TEXT("TeamRadio"),bRadioEnabled,GGameUserSettingsIni);
     GConfig->GetBool(TEXT("RaceSpectator.Speech"),TEXT("Commentary"),bCommentaryEnabled,GGameUserSettingsIni);
     GConfig->GetBool(AudioSection,TEXT("Muted"),bMuted,GGameUserSettingsIni);
+    GConfig->GetBool(AudioSection,TEXT("Surround51"),bSurround,GGameUserSettingsIni);
     GConfig->GetBool(SubtitleSection,TEXT("English"),bEnglishSubtitles,GGameUserSettingsIni);
     GConfig->GetBool(SubtitleSection,TEXT("Japanese"),bJapaneseSubtitles,GGameUserSettingsIni);
     for(int32 I=0;I<UE_ARRAY_COUNT(VolumeKeys);++I)
@@ -1439,11 +1622,36 @@ void FRaceAudio::SaveSettings() const
 {
     if(!GConfig) return;
     GConfig->SetBool(AudioSection,TEXT("Muted"),bMuted,GGameUserSettingsIni);
+    GConfig->SetBool(AudioSection,TEXT("Surround51"),bSurround,GGameUserSettingsIni);
     GConfig->SetBool(SubtitleSection,TEXT("English"),bEnglishSubtitles,GGameUserSettingsIni);
     GConfig->SetBool(SubtitleSection,TEXT("Japanese"),bJapaneseSubtitles,GGameUserSettingsIni);
     for(int32 I=0;I<UE_ARRAY_COUNT(VolumeKeys);++I)
         GConfig->SetFloat(AudioSection,VolumeKeys[I],UserVolumes[I],GGameUserSettingsIni);
     GConfig->Flush(false,GGameUserSettingsIni);
+}
+
+void FRaceAudio::SetSurround(bool bOn)
+{
+    if(bOn==bSurround) return;
+    bSurround=bOn;
+    if(GConfig) GConfig->SetBool(AudioSection,TEXT("Surround51"),bSurround,GGameUserSettingsIni);
+    // The procedural wave's channel count is fixed when it is made, so make a new one.
+    if(auto* A=Component.Get())
+    {
+        A->Stop();
+        A->DestroyComponent();
+    }
+    Component.Reset(); Stream.Reset();
+    LastQueued=0; bDidPlay=false; LfeA=LfeB=0.f;
+    for(auto& V:Voice) V.Front=V.TFront;
+    ++SurroundRebuilds;
+    CreateOutput();
+}
+
+FString FRaceAudio::SurroundReport() const
+{
+    return FString::Printf(TEXT("surround51=%d\nsurround_blocks=%lld\nsurround_rebuilds=%d\noutput_channels=%d\n"),
+        bSurround?1:0,SurroundBlocks,SurroundRebuilds,Stream.IsValid()?Stream->NumChannels:0);
 }
 
 void FRaceAudio::SetVolume(ERaceAudioBus Bus,float Gain)

@@ -64,7 +64,70 @@ CUES = [  # role, spoken English, Japanese subtitle
     [(ANALYST, "Back on the road now. Don't read too much into that gap yet. We've still got to compare both stops.", "コースに戻りました。この時点の差は参考です。まだ両方のストップを比べる必要があります。")],
     [(ANALYST, "Now they've both been in. Look at the gap before and after. That's the net result between these two.", "これで両方がピットに入りました。前後の差を見ると、どちらが得をしたか分かります。")],
     [(CAST, "The front row is set at Aoyama. Watch the car starting fifth.", "青山リング、最前列がそろいました。5番グリッドの1台にも注目です。")],
+    # 30 CastQuiet (immersion idea 7): analysis for a quiet stretch with nothing else to call.
+    [(ANALYST, "Quiet spell at the front. This is where looking after the tyres pays off later.", "先頭はしばらく落ち着いています。ここでタイヤをいたわると、後半に効いてきます。")],
 ]
+BASE_CUES = 31
+BASE_CLIPS = 80  # 78 clips for cues 0-29 plus the two takes of cue 30
+
+# Other wordings for the same moment (immersion idea 7). Each variant keeps the roles of its base cue,
+# so it has the same cast masks. Files: voice-N-vK.wav and voice-N-vK-mX.wav, manifest "variant": K.
+VARIANTS = {
+    5: [
+        [(CAST, "New leader! That's a big moment in this race.", "新しいトップです！ このレースの大きな場面です。")],
+        [(CAST, "And the order at the front has flipped!", "先頭の順位がひっくり返りました！")],
+    ],
+    18: [
+        [(CAST, "Pit lane now for a car from the top five.", "トップ5の1台がピットレーンへ。"),
+         (PIT, "A clean stop and a clean release, that's all they need.", "作業とリリースがきれいに決まれば十分です。")],
+    ],
+    19: [
+        [(CAST, "Through, and that's the place.", "抜いて、順位を奪いました。"),
+         (ANALYST, "Good commitment on the brakes there.", "ブレーキングでしっかり踏み込みましたね。")],
+        [(CAST, "Up the inside, and done.", "インを突いて、決めました。"),
+         (ANALYST, "Now they've got to hold it down the next straight.", "次の直線で守り切れるかです。")],
+    ],
+    20: [
+        [(ANALYST, "Second's filling the leader's mirrors now. One mistake and it's gone.", "2位がトップのミラーいっぱいに映っています。ミスひとつで順位が入れ替わります。")],
+    ],
+    21: [
+        [(CAST, "Two cars wheel to wheel in the midfield.", "中団で2台が並んでいます。"),
+         (ANALYST, "Whoever gets the better exit comes out ahead.", "立ち上がりがいい方が前に出ます。")],
+    ],
+    22: [
+        [(ANALYST, "That's a comfortable gap at the front now. The fight's further back.", "トップの差には余裕があります。争いはもっと後ろです。")],
+    ],
+    23: [
+        [(CAST, "Last lap for the leader.", "トップ、ファイナルラップに入りました。"),
+         (ANALYST, "Just keep it clean from here.", "ここからはミスなくまとめるだけです。")],
+    ],
+    24: [
+        [(CAST, "The leader pits, and there's a new car out front.", "トップがピットに入り、先頭が入れ替わります。"),
+         (PIT, "That's only the order on the road. Let the stops play out first.", "今はコース上だけの順位です。全員のピットが終わるまで待ちましょう。")],
+    ],
+    25: [
+        [(ANALYST, "Second's gaining corner by corner. This is getting close.", "2位がコーナーごとに差を詰めています。かなり近づいてきました。")],
+    ],
+    30: [
+        [(ANALYST, "Not much changing for now. Watch the lines through the fast corners, they're all a little different.", "しばらく動きは少なめです。高速コーナーのライン取り、各車少しずつ違いますね。")],
+        [(ANALYST, "Everyone's settled into a rhythm. The next chance usually comes when the gaps close up again.", "各車リズムに乗ってきました。次のチャンスは、また差が縮まったときに来ることが多いです。")],
+    ],
+}
+
+# Car-number callouts (immersion ideas 6 and 7): the presenter names the car before a cue about it.
+# Keep in step with ue/Source/RaceSpectator/RaceRoster.h (index = car number - 1). All names are invented.
+ROSTER = [
+    ("Kisaragi", "キサラギ"), ("Brandvold", "ブランヴォル"), ("Fioravelli", "フィオラヴェリ"), ("Roussande", "ルサンド"),
+    ("Feldkamper", "フェルトカンパー"), ("Valderriba", "バルデリバ"), ("Ostervang", "エスターヴァン"), ("Van Doornik", "ファンドールニク"),
+    ("Solberget", "ソルベリエット"), ("Kreidlhof", "クライドルホフ"), ("Bergamont", "ベルガモン"), ("Lindqvarn", "リンドクヴァルン"),
+    ("Quinteras", "キンテラス"), ("Sagiri", "サギリ"), ("Dorrance", "ドランス"), ("Halmosi", "ハルモシ"),
+    ("Valcescu", "ヴァルチェスク"), ("Minasewa", "ミナセワ"), ("Askeby", "アスケビー"), ("Vossberger", "フォスベルガー"),
+    ("Duvernelle", "デュヴェルネル"), ("Carranzo", "カランソ"), ("Tammsaluk", "タムサルク"), ("Ocampera", "オカンペラ"),
+]
+NUMBER_WORDS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+                "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty",
+                "twenty-one", "twenty-two", "twenty-three", "twenty-four"]
+CALLOUT_SPEED = 1.04
 # Different intentions have different pacing, not a single uniform narration rate.
 PACE = {
     0: (1.10,1.13), 1:(.99,), 2:(1.10,), 3:(.92,.97), 4:(1.08,),
@@ -124,10 +187,31 @@ def squelch(rng: np.random.Generator, duration: float, tail: bool) -> np.ndarray
     y *= (.089 if tail else .081)/max(np.sqrt(np.mean(y*y)),1e-6)
     return (.46*np.tanh((y+.155*click)/.46)).astype("float32")
 
+def write_wav(path: Path, x: np.ndarray) -> None:
+    with wave.open(str(path),"wb") as w:
+        w.setparams((1,2,RATE,0,"NONE","not compressed"))
+        w.writeframes(np.round(np.clip(x,-.99,.99)*32767).astype("<i2").tobytes())
+
+def clip_count() -> int:
+    """Number of WAVs the bank holds: base cues, their variants and two callouts per car."""
+    def masks(lines):
+        relevant=0
+        for role,_,_ in lines:
+            relevant|=ROLE_BIT[role]
+        return sum(1 for mask in range(4) if not mask & ~relevant)
+    n=sum(masks(lines) for lines in CUES)
+    assert n==BASE_CLIPS, n
+    n+=sum(masks(lines) for vs in VARIANTS.values() for lines in vs)
+    return n+2*len(ROSTER)
+
 def gap(seconds: float) -> np.ndarray:
     return np.zeros(round(seconds*RATE),dtype="float32")
 
+EXPECTED_CLIPS = None
+
 def main():
+    global EXPECTED_CLIPS
+    EXPECTED_CLIPS=clip_count()
     p=argparse.ArgumentParser()
     p.add_argument("--model-dir", required=True, type=Path)
     p.add_argument("--out", required=True, type=Path)
@@ -161,20 +245,24 @@ def main():
             for prev in prior["lines"]:
                 cache[(prev["role"],prev["text"],prev["voice"])]=pcm[prev["start"]:prev["end"]].copy()
     manifest=[]
-    for i, lines in enumerate(CUES):
+
+    def synth(role, text, voice, lang, speed):
+        key=(role,text,voice)
+        if key not in cache:
+            provider.speed=speed
+            samples,sr=k.create(text,voice=voice,lang=lang,speed=speed)
+            cache[key]=filtered(np.asarray(samples,dtype="<f4").tobytes(),sr,role)
+        return cache[key]
+
+    def render(i, lines, variant=0):
         radio=lines[0][0] in (ENG,DRIVER)
         takes={}
         for j,(role,text,ja) in enumerate(lines):
             m,ml,default_speed=VOICE[role]
             f,fl=FEMALE_VOICE[role]
-            speed=PACE.get(i,(default_speed,)*len(lines))[j]
+            speed=PACE.get(i,(default_speed,)*len(lines))[j] if j<len(PACE.get(i,())) else default_speed
             for female,(voice,lang) in enumerate(((m,ml),(f,fl))):
-                key=(role,text,voice)
-                if key not in cache:
-                    provider.speed=speed
-                    samples,sr=k.create(text,voice=voice,lang=lang,speed=speed)
-                    cache[key]=filtered(np.asarray(samples,dtype="<f4").tobytes(),sr,role)
-                takes[(j,female)]=(cache[key],voice)
+                takes[(j,female)]=(synth(role,text,voice,lang,speed),voice)
         relevant=0
         for role,_,_ in lines:
             relevant|=ROLE_BIT[role]
@@ -202,14 +290,35 @@ def main():
                     chunks.extend([gap(.009),squelch(rng,.062+(.009*((i+j)%3)),True)])
                     n+=len(chunks[-2])+len(chunks[-1])
             x=np.concatenate(chunks)
-            assert .6<float(len(x))/RATE<9.8, (i,mask,len(x)/RATE)
-            file=f"voice-{i}.wav" if mask==0 else f"voice-{i}-m{mask}.wav"
-            with wave.open(str(a.out/file),"wb") as w:
-                w.setparams((1,2,RATE,0,"NONE","not compressed"))
-                w.writeframes(np.round(np.clip(x,-.99,.99)*32767).astype("<i2").tobytes())
-            manifest.append(dict(cue=i,mask=mask,file=file,radio=radio,frames=len(x),rate=RATE,lines=records))
-            print(f"{i:2}/{mask} {len(x)/RATE:.2f}s {', '.join(v['voice'] for v in records)}",flush=True)
-    assert len(manifest)==78
+            assert .6<float(len(x))/RATE<9.8, (i,variant,mask,len(x)/RATE)
+            stem=f"voice-{i}" if variant==0 else f"voice-{i}-v{variant}"
+            file=f"{stem}.wav" if mask==0 else f"{stem}-m{mask}.wav"
+            write_wav(a.out/file,x)
+            entry=dict(cue=i,mask=mask,file=file,radio=radio,frames=len(x),rate=RATE,lines=records)
+            if variant:
+                entry["variant"]=variant
+            manifest.append(entry)
+            print(f"{i:2}/{variant}/{mask} {len(x)/RATE:.2f}s {', '.join(v['voice'] for v in records)}",flush=True)
+
+    for i, lines in enumerate(CUES):
+        render(i, lines)
+    assert len(manifest)==BASE_CLIPS
+    for i, variants in sorted(VARIANTS.items()):
+        base_roles={role for role,_,_ in CUES[i]}
+        for v, lines in enumerate(variants, start=1):
+            assert {role for role,_,_ in lines}==base_roles, (i, v)
+            render(i, lines, v)
+    for number,(last,last_ja) in enumerate(ROSTER, start=1):
+        text=f"Car {NUMBER_WORDS[number-1]}, {last}."
+        ja=f"{number}号車、{last_ja}。"
+        for female,(voice,lang) in enumerate(((VOICE[CAST][0],VOICE[CAST][1]),FEMALE_VOICE[CAST])):
+            x=synth(CAST,text,voice,lang,CALLOUT_SPEED)
+            file=f"callout-{number}.wav" if not female else f"callout-{number}-f.wav"
+            write_wav(a.out/file,x)
+            manifest.append(dict(callout=number,female=bool(female),file=file,radio=False,frames=len(x),rate=RATE,
+                lines=[dict(role=CAST,text=text,ja=ja,voice=voice,female=bool(female),start=0,end=len(x))]))
+            print(f"callout {number:2}/{female} {len(x)/RATE:.2f}s {voice}",flush=True)
+    assert len(manifest)==EXPECTED_CLIPS, len(manifest)
     (a.out/"speech-manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding="utf-8")
 
 if __name__=="__main__":
