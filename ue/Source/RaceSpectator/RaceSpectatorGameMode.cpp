@@ -1680,7 +1680,7 @@ void ARaceSpectatorGameMode::UpdateHud()
 {
 	FHudModel& M = *HudModel;
     M.bShowRaceHud = bShowRaceHud;
-    M.bShowBoard = bShowRaceHud && bShowRaceInfo;
+    M.bShowBoard = (bShowRaceHud ? bShowRaceInfo : bShowRaceInfoDuringCleanView);
     M.bShowControls = PlaybackBarVisible();
     M.bLightRain = bRaceRain;
     M.RacePhase.Reset();
@@ -3902,13 +3902,14 @@ void ARaceSpectatorGameMode::ToggleRaceHud()
 {
     if (StartMenu || SettingsPanel) return;
     bShowRaceHud = !bShowRaceHud;
+    if (!bShowRaceHud) bShowRaceInfoDuringCleanView = false;
     if (bCockpit && !bInspect && VenueOverview.IsEmpty())
     {
         bCabinHudReleased = bShowRaceHud;
         SetCockpitMouseCapture(!bShowRaceHud);
     }
     HudModel->bShowRaceHud = bShowRaceHud;
-    HudModel->bShowBoard = bShowRaceHud && bShowRaceInfo;
+    HudModel->bShowBoard = (bShowRaceHud ? bShowRaceInfo : bShowRaceInfoDuringCleanView);
     HudModel->bShowControls = PlaybackBarVisible();
 }
 void ARaceSpectatorGameMode::HandleEscape()
@@ -4057,8 +4058,13 @@ void ARaceSpectatorGameMode::CycleDisplayResolution()
 
 void ARaceSpectatorGameMode::ToggleBoard()
 {
-    bShowRaceInfo = !bShowRaceInfo;
-    HudModel->bShowBoard = bShowRaceHud && bShowRaceInfo;
+    if (bShowRaceHud) bShowRaceInfo = !bShowRaceInfo;
+    else
+    {
+        bShowRaceInfoDuringCleanView = !bShowRaceInfoDuringCleanView;
+        bShowRaceInfo = bShowRaceInfoDuringCleanView;
+    }
+    HudModel->bShowBoard = (bShowRaceHud ? bShowRaceInfo : bShowRaceInfoDuringCleanView);
 }
 
 void ARaceSpectatorGameMode::ToggleHelp()

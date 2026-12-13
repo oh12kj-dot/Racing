@@ -57,7 +57,7 @@ void SRaceHud::Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel
 	ChildSlot
 	[
 		SNew(SOverlay)
-        .Visibility_Lambda([M=Model]() { return !M->bShowRaceHud ? EVisibility::Collapsed : M->bCockpitMouseCaptured ? EVisibility::HitTestInvisible : EVisibility::SelfHitTestInvisible; })
+        .Visibility_Lambda([M=Model]() { return !M->bShowRaceHud && !M->bShowBoard ? EVisibility::Collapsed : M->bCockpitMouseCaptured ? EVisibility::HitTestInvisible : EVisibility::SelfHitTestInvisible; })
 		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(24.f, 24.f)
 		[
 			SNew(SBox)
@@ -67,7 +67,7 @@ void SRaceHud::Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel
         + SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(0.f,55.f,24.f,0.f)
         [
             SNew(SBorder).BorderImage(&PanelBrush()).Padding(FMargin(12.f,6.f))
-            .Visibility_Lambda([M=Model](){return M->bLightRain ? EVisibility::HitTestInvisible : EVisibility::Collapsed;})
+            .Visibility_Lambda([M=Model](){return M->bShowRaceHud && M->bLightRain ? EVisibility::HitTestInvisible : EVisibility::Collapsed;})
             [SNew(STextBlock).Font(Font(13,true)).ColorAndOpacity(FLinearColor(.65f,.82f,.97f)).Text(FText::FromString(TEXT("LIGHT RAIN  /  WET TYRES")))]
         ]
         + SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0.f, 28.f)
@@ -75,7 +75,7 @@ void SRaceHud::Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel
 			SNew(SBorder)
 			.BorderImage(&HeaderBrush())
 			.Padding(FMargin(18.f, 6.f))
-			.Visibility_Lambda([M = Model]() { return M->Banner.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
+			.Visibility_Lambda([M = Model]() { return !M->bShowRaceHud || M->Banner.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
 			[
 				SNew(STextBlock)
 				.Font(Font(20, true))
@@ -86,7 +86,7 @@ void SRaceHud::Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel
         + SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0.f, 83.f, 0.f, 0.f)
         [
             SNew(SBorder).BorderImage(&PanelBrush()).Padding(FMargin(12.f,6.f))
-            .Visibility_Lambda([M=Model]() { return M->RacePhase.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
+            .Visibility_Lambda([M=Model]() { return !M->bShowRaceHud || M->RacePhase.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
             [
                 SNew(SVerticalBox)
                 + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
@@ -107,7 +107,7 @@ void SRaceHud::Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel
                 ]
             ]
         ]
-        + SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(0.f,0.f,28.f,119.f)
+        + SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(TAttribute<FMargin>::CreateLambda([M=Model](){return FMargin(0.f,0.f,28.f,M->bShowControls ? 119.f : 27.f);}))
         [
             SNew(SBorder).BorderImage(&PanelBrush()).Padding(FMargin(14.f,8.f))
             .Visibility_Lambda([M=Model]() { return !M->bShowBoard || M->StoryLabel.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
@@ -140,7 +140,7 @@ void SRaceHud::Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel
         [
             SNew(SBorder)
             .BorderImage(&PanelBrush()).Padding(FMargin(10.f,4.f))
-            .Visibility_Lambda([M=Model]() { return M->bCockpitLook ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+            .Visibility_Lambda([M=Model]() { return M->bShowRaceHud && M->bCockpitLook ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
             [
                 SNew(STextBlock).Font(Font(11)).ColorAndOpacity(TextColor)
                 .Text_Lambda([M=Model]() { return FText::FromString(M->bCockpitMouseCaptured
@@ -150,7 +150,7 @@ void SRaceHud::Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel
         + SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(0.f,0.f,28.f,97.f)
         [
             SNew(STextBlock).Font(Font(12,true)).ColorAndOpacity(FocusColor)
-            .Visibility_Lambda([M=Model]() {return M->bRaceMuted ? EVisibility::HitTestInvisible : EVisibility::Collapsed;})
+            .Visibility_Lambda([M=Model]() {return M->bShowRaceHud && M->bRaceMuted ? EVisibility::HitTestInvisible : EVisibility::Collapsed;})
             .Text(FText::FromString(TEXT("MUTED  [M]")))
         ]
 		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
@@ -494,7 +494,7 @@ TSharedRef<SWidget> SRaceHud::MakeHelp()
 	return SNew(SBorder)
 		.BorderImage(&PanelBrush())
 		.Padding(FMargin(20.f, 14.f))
-		.Visibility_Lambda([M = Model]() { return M->bShowHelp ? EVisibility::Visible : EVisibility::Collapsed; })
+		.Visibility_Lambda([M = Model]() { return M->bShowRaceHud && M->bShowHelp ? EVisibility::Visible : EVisibility::Collapsed; })
 		[
 			Box
 		];
