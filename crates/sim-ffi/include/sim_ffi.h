@@ -683,6 +683,26 @@ int32_t sim_race_car_status(const struct SimRace *race,
                             uint32_t *written);
 
 /**
+ * Configure opt-in severe contact consequence before the first race tick; default off.
+ *
+ * # Safety
+ * `race` must be an exclusive live race handle.
+ */
+ int32_t sim_race_enable_contact_consequence(struct SimRace *race, uint32_t enabled);
+
+/**
+ * Read the maximum persistent power loss recorded per vehicle, in ID order.
+ *
+ * # Safety
+ * Follow the buffer and handle requirements of `sim_race_car_status`.
+ */
+
+int32_t sim_race_contact_power_loss(const struct SimRace *race,
+                                    double *out,
+                                    uint32_t cap,
+                                    uint32_t *written);
+
+/**
  * Engine speed in rpm for each car, in vehicle-ID order.
  *
  * # Safety
