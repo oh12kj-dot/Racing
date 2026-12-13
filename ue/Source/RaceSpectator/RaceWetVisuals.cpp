@@ -7,6 +7,8 @@
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/FileHelper.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "ProceduralMeshComponent.h"
 #include "StaticMeshResources.h"
 
@@ -67,11 +69,11 @@ namespace
             M->SetVisibility(Count>0);
         }
     };
-    struct FPuff
+    struct FMist
     {
-        FVector P,Along;
-        double W,H,D;
-        float Alpha;
+        FVector Center;
+        double Radius,Height,Roll,Depth;
+        FLinearColor Color;
     };
     double Cycle(double T) { return T-FMath::FloorToDouble(T); }
     double Ease(double T) { return T*T*(3.-2.*T); }
@@ -213,8 +215,9 @@ void FRaceWetVisuals::Draw(const FSimRecording& R,int64 Frame,double Seconds,con
     else if(Air.IsValid()) Air->SetVisibility(false);
 
     FCards Fog(SprayLimit,Cam);
-    TArray<FPuff,TInlineAllocator<SprayLimit>> Puffs;
-    if(R.Get(Frame).bWheelAudio)
+    TArray<FMist,TInlineAllocator<SprayLimit>> Mist;
+    static const bool bTireSpray=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoTireSpray"));
+    if(bTireSpray && R.Get(Frame).bWheelAudio)
     {
         struct FNear { int32 Car; double D; };
         TArray<FNear,TInlineAllocator<SimMaxCars>> Nearest;
@@ -224,58 +227,64 @@ void FRaceWetVisuals::Draw(const FSimRecording& R,int64 Frame,double Seconds,con
             if(C==CabinCar) continue;
             const FVector P=SimCoords::ToUeLocation(Now.Body[C].position);
             const double D=FVector::DistSquared(P,Cam);
-            if(D<FMath::Square(11600.) &&
-                FVector::DotProduct(P-Cam,Forward)>-800.)
-                Nearest.Add({C,D});
+            if(D<FMath::Square(8800.) && FVector::DotProduct(P-Cam,Forward)>-650.) Nearest.Add({C,D});
         }
         Nearest.Sort([](const FNear& A,const FNear& B){return A.D<B.D;});
-        constexpr int32 Stride=3, Emissions=12;
+        constexpr int32 Stride=2, Events=4, MaxCars=6, DropsPerEvent=3;
+        static_assert(2*MaxCars*Events*DropsPerEvent<=SprayLimit);
         const int64 Latest=Frame-(Frame%Stride);
-        for(int32 I=0;I<FMath::Min(6,Nearest.Num());++I)
+        for(int32 I=0;I<FMath::Min(MaxCars,Nearest.Num());++I)
         {
-            const int32 C=Nearest[I].Car;
-            for(int32 K=0;K<Emissions;++K)
-            {
-                const int64 J=Latest-K*Stride;
-                if(J<0) break;
-                const FSimFrame& Old=R.Get(J);
-                const double Speed=Old.Status[C].speed_mps;
-                if(!Old.bWheelAudio || !(Speed>6.)) continue;
-                const double Strength=FMath::Clamp((Speed-6.)/37.,0.,1.);
-                constexpr double Life=.61;
-                const double Age=FMath::Clamp(Seconds-double(J)/SimFrameHz,0.,Life), Fade=1.-Age/Life;
-                const FQuat Q=SimCoords::ToUeRotation(Old.Body[C].orientation);
-                const FVector Direction=Q.GetForwardVector(), Lateral=Q.GetRightVector();
-                for(int32 W: {2,3})
+            const int32 Car=Nearest[I].Car;
+            for(int32 W:{2,3})
+                for(int32 K=0;K<Events;++K)
                 {
-                    const uint16 Code=Old.WheelAudio[C][W];
-                    const uint32 Material=Code&7u, Load=(Code>>3)&63u;
-                    if(!Load || (Material!=1 && Material!=2 && Material!=5)) continue;
-                    // Historical, loaded rear tyre positions, not tailpipe emitters.
-                    // Air carries a little forward motion, while spray fans outward.
-                    const FVector Hub=SimCoords::ToUeLocation(Old.Wheel[C*4+W].position);
-                    const double Flank=W==2?-1.:1.;
-                    const double Rand=Cycle(double(J)*.713+double(C*7+W)*.379);
-                    const FVector P=Hub+Direction*(-28.+Age*Speed*11.)+
-                        Lateral*(Flank*(9.+Age*(33.+26.*Rand)))+
-                        FVector::UpVector*(-22.+(44.+29.*Rand)*Age+(11.+Strength*19.)*Age*Age);
-                    // Shorter, overlapping ribbons, not separated white smoke balls.
-                    const FVector Plane=Direction-Forward*FVector::DotProduct(Direction,Forward);
-                    const double CrossView=FMath::Clamp((Plane.Size()-.15)*1.4,0.,1.);
-                    const FVector Along=CrossView>0. ? Plane.GetSafeNormal() : Right;
-                    const double Width=23.+10.*Strength+Age*(60.+65.*Strength)*CrossView;
-                    const double Height=11.+8.*Strength+Age*(27.+33.*Strength);
-                    Puffs.Add({P,Along,Width,Height,FVector::DistSquared(P,Cam),
-                        float((.092+.185*Strength)*Fade*Fade*FMath::Clamp(double(Load)/29.,.30,1.))});
+                    const int64 J=Latest-K*Stride;
+                    if(J<0) break;
+                    const FSimFrame& Old=R.Get(J);
+                    const uint16 Code=Old.bWheelAudio ? Old.WheelAudio[Car][W] : 0;
+                    const uint32 Surface=Code&7u, Load=(Code>>3)&63u;
+                    const double Speed=Old.Status[Car].speed_mps;
+                    if(!(Speed>7.) || !Load || (Surface!=1 && Surface!=2 && Surface!=5)) continue;
+                    const double Age=FMath::Max(0.,Seconds-double(J)/SimFrameHz);
+                    const double Life=FMath::Min(.13,2.65/(.90*Speed));
+                    if(Age>=Life) continue;
+                    const double F=Age/Life, Strength=FMath::Clamp((Speed-7.)/43.,0.,1.);
+                    const FQuat Q=SimCoords::ToUeRotation(Old.Body[Car].orientation);
+                    const FVector Along=Q.GetForwardVector().GetSafeNormal2D(),Side=Q.GetRightVector().GetSafeNormal2D();
+                    const FVector Hub=SimCoords::ToUeLocation(Old.Wheel[Car*4+W].position);
+                    FRandomStream RNG{int32(uint32(J)*12478931u ^ uint32(Car*4+W)*2246822519u)};
+                    // Spherical/ovoid cross sections in a short 3-D cloud. Do not
+                    // draw a sheet, street decal, straight tube or bright lower spine.
+                    // This matches the irregular low water immediately behind the
+                    // arches in the real rear-quarter and side-panning shots.
+                    for(int32 N=0;N<DropsPerEvent;++N)
+                    {
+                        const double A=RNG.FRand(),B=RNG.FRand(),C=RNG.FRand(),D=RNG.FRand();
+                        const double Flank=W==2?-1.:1.;
+                        const double Behind=19.+43.*A+Age*(49.+C*35.)-Age*Speed*8.;
+                        const double Across=(2.*B-1.)*(18.+23.*F)+Flank*(9.-13.*F);
+                        const double Above=8.+16.*C+F*(9.+18.*D);
+                        const FVector P=Hub-Along*Behind+Side*Across+FVector::UpVector*(Above-31.5);
+                        const double Range=FMath::Clamp((7800.-FVector::Dist(P,Cam))/4400.,0.,1.);
+                        const double Birth=FMath::Clamp(.10+F*3.8,0.,1.);
+                        const double Volume=(.039+.089*Strength)*Range*Birth*(1.-F)*(1.-F)*
+                            (.67+.33*B)*FMath::Clamp(double(Load)/33.,.3,1.);
+                        if(Volume<.0025) continue;
+                        const double Radius=7.+13.*D+F*12.;
+                        // Cool-neutral clear-water scatter; never emissive-looking white.
+                        Mist.Add({P,Radius,Radius*(.58+.44*C),.74*(D-.5),FVector::DistSquared(P,Cam),
+                            FLinearColor(.29f,.30f,.30f,float(Volume))});
+                    }
                 }
-            }
         }
     }
-    Puffs.Sort([](const FPuff& A,const FPuff& B){return A.D>B.D;});
-    for(const auto& P:Puffs)
+    Mist.Sort([](const FMist& A,const FMist& B){return A.Depth>B.Depth;});
+    for(const auto& P:Mist)
     {
-        const FVector X=P.Along*P.W, Z=FVector::CrossProduct(Forward,P.Along).GetSafeNormal()*P.H;
-        Fog.Quad(P.P-X-Z,P.P+X-Z,P.P-X+Z,P.P+X+Z,FLinearColor(.49f,.58f,.62f,P.Alpha));
+        const double C=FMath::Cos(P.Roll),S=FMath::Sin(P.Roll);
+        const FVector X=(Right*C+ViewUp*S)*P.Radius,Z=(ViewUp*C-Right*S)*P.Height;
+        Fog.Quad(P.Center-X-Z,P.Center+X-Z,P.Center-X+Z,P.Center+X+Z,P.Color);
     }
     Fog.Draw(Spray.Get());
     SprayPeak=FMath::Max(SprayPeak,Fog.Count);
