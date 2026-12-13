@@ -68,7 +68,7 @@ struct FRoadEdgeArt
         return double((N^(N>>16u))&0xffffu)/65535.0;
     }
 
-    void AddRunoff(const FVenueSurfaceStrip& Surface, bool bLegacyKerbScuffs)
+    void AddRunoff(const FVenueSurfaceStrip& Surface, bool bLegacySurfaceMarks)
     {
         if(Surface.bOverlay) { return; } // leave all pit overlays alone
         bool bChannel=false,bTouched=false;
@@ -113,7 +113,9 @@ struct FRoadEdgeArt
                     Counts.Patina+=Patch(Parts[AsphaltPatina],Q,MakeArrayView(F),0.8) ? 1 : 0;
                 }
             }
-            else if(Q.Material==2 && Width>3.0)
+            // Textured gravel already has its own wear and broken aggregate.
+            // Flat overlays would imprint repeated triangles along the edge.
+            else if(bLegacySurfaceMarks && Q.Material==2 && Width>3.0)
             {
                 // Keep the hard physical edge. Broken, lightly discoloured
                 // gravel patches give it an uneven-looking transition.
@@ -131,7 +133,7 @@ struct FRoadEdgeArt
                 }
             }
             // Textured curbs already have varied paint abrasion; no hard-edged duplicate marks.
-            else if (bLegacyKerbScuffs && Q.Material<=1 && Width>0.10 && Rand(Pattern)>0.56)
+            else if (bLegacySurfaceMarks && Q.Material<=1 && Width>0.10 && Rand(Pattern)>0.56)
             {
                 const double V=0.27+0.33*Rand(Pattern+13);
                 const bool bRubber=Rand(Pattern+31)>0.26;

@@ -387,8 +387,8 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
 		return Offset;
 	};
 
-	TArray<FVector> RoadL, RoadR, KerbLo, KerbRo, VergeLo, VergeRo, VergeLoIn, VergeRoIn, BarLtop, BarRtop, Up;
-	for (TArray<FVector>* A : {&RoadL, &RoadR, &KerbLo, &KerbRo, &VergeLo, &VergeRo, &VergeLoIn, &VergeRoIn, &BarLtop, &BarRtop, &Up})
+	TArray<FVector> RoadL, RoadR, KerbLo, KerbRo, VergeLo, VergeRo, BarLtop, BarRtop, Up;
+	for (TArray<FVector>* A : {&RoadL, &RoadR, &KerbLo, &KerbRo, &VergeLo, &VergeRo, &BarLtop, &BarRtop, &Up})
 	{
 		A->SetNum(N);
 	}
@@ -403,8 +403,6 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
 		RoadR[I] = P(-Wr, 0.0);
 		KerbLo[I] = P(Kl, 0.0);
 		KerbRo[I] = P(-Kr, 0.0);
-		VergeLoIn[I] = P(Kl, -VergeDropM);
-		VergeRoIn[I] = P(-Kr, -VergeDropM);
 		VergeLo[I] = P(Vl, -VergeDropM);
 		VergeRo[I] = P(-Vr, -VergeDropM);
 
@@ -528,11 +526,12 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
         }
     }
     // A single material per verge instead of a repeated hard-edged checker
-    // of six bands and 36 m tone alternations.
+    // of six bands and 36 m tone alternations. Share the exact outer
+    // kerb rail; drop only at the far edge to avoid a 3 cm open seam.
     for (int32 Side=0; Side<2; ++Side)
     {
-        if (Side==0) Verge.AddStrip(VergeLo,VergeLoIn,Up,&SurfaceLeft);
-        else Verge.AddStrip(VergeRo,VergeRoIn,Up,&SurfaceRight);
+        if (Side==0) Verge.AddStrip(VergeLo,KerbLo,Up,&SurfaceLeft);
+        else Verge.AddStrip(VergeRo,KerbRo,Up,&SurfaceRight);
         for (int32 I=0; I<N; ++I)
         {
             const double D=KerbAt[I] ? 0. : KerbWidthM;
