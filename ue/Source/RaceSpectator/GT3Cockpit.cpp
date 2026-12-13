@@ -600,6 +600,20 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
         const FBox DB=Display->GetStaticMesh()->GetBoundingBox();
         if(!SB.IsValid || !WB.IsValid || !DB.IsValid) {continue;}
         auto& A=Seats[Car];
+        // Bind runs before wheelbase replay scaling. The hidden seat owns
+        // every live cabin mesh, but its placeholder asset has no inverse
+        // wheelbase correction. The cage and glass *do* have it. Match their
+        // actual exported frame once; do not stretch the driver with the car.
+        if(Cage && Canopy)
+        {
+            const FVector Frame=Cage->GetComponentScale();
+            if(Frame.X>0. && Frame.Y>0. && Frame.Equals(Canopy->GetComponentScale(),.0001))
+            {
+                A.Cage=Cage; A.Canopy=Canopy; A.Seat=Seat;
+                A.CameraX=Frame.X/Frame.Y;
+                Seat->SetWorldScale3D(Frame);
+            }
+        }
         A.Wheel=FVector(DB.GetCenter().X-10.,WB.GetCenter().Y,DB.GetCenter().Z+1.5);
         A.Sign=A.Wheel.Y<0 ? -1. : 1.;
         A.Hip=FVector(FMath::Clamp(SB.Min.X+19.,A.Wheel.X-47.,A.Wheel.X-37.),A.Wheel.Y,SB.Min.Z+10.5);
@@ -697,10 +711,10 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
         const auto FitScreen=[&](const FVector& P)
         {
             double Gap=1000.;
-            for(double Y : {-ScreenHalfWidth-1.7,0.,ScreenHalfWidth+1.7})
             // Ion has a shallow pod; the trailing shade is fitted point by
             // point below. A fictitious 7.2 cm deep box depressed this
             // display below the hub in the wedge-shaped greenhouse.
+            for(double Y : {-ScreenHalfWidth-1.7,0.,ScreenHalfWidth+1.7})
             for(double X : {-3.8,1.8,(bPorsche || bIon)?3.0:7.2})
             {
                 const FVector Corner=P+ScreenQ.RotateVector(FVector(X,Y,ScreenHalfHeight+1.7));
@@ -879,6 +893,7 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
                 for(double Side:{-1.,1.})
                 {
                     const FVector End(L.Max.X+13.-(bCrest?22.:30.),Side*.91*(B.Max.Y-1.8),B.Min.Z+12.5);
+                    A.StayEnd=End;
                     const FVector Shoe(H.X+60.5,Side*(DoorSide-8.5),FloorZ+.69);
                     const FVector Down=(Shoe-End).GetSafeNormal();
                     Cabin.Tube(End-Down*.68,Shoe,1.79,1.82,DarkMetal,18,0);
@@ -1972,7 +1987,7 @@ void FGT3Cockpit::Apply(int32 Car,const FSimRecording& Recording,int64 Frame,int
 
 FVector FGT3Cockpit::MirrorAnchor(int32 Car) const
 {
-    return FVector(Seats.IsValidIndex(Car)?Seats[Car].Wheel.X+35.5:52.,0.,113.);
+    return FVector(Seats.IsValidIndex(Car)?(Seats[Car].Wheel.X+35.5)*Seats[Car].CameraX:52.,0.,113.);
 }
 
 bool FGT3Cockpit::View(int32 Car,FVector& Eye,FVector& Target) const
@@ -1981,6 +1996,8 @@ bool FGT3Cockpit::View(int32 Car,FVector& Eye,FVector& Target) const
     const auto& A=Seats[Car];
     Eye=FVector(A.Hip.X-29.,-A.Sign*31.,FMath::Min(102.5,A.HeadLimit-1.3));
     Target=FVector(A.Wheel.X+12.,A.Sign*17.,A.Wheel.Z+4.0);
+    // The director transforms these positions by wheelbase/2.75 too.
+    Eye.X*=A.CameraX; Target.X*=A.CameraX;
     return true;
 }
 
@@ -1990,6 +2007,7 @@ bool FGT3Cockpit::InstrumentView(int32 Car,FVector& Eye,FVector& Target) const
     const auto& A=Seats[Car];
     Target=A.Instrument;
     Eye=Target+FVector(-45.,31.,13.5);
+    Eye.X*=A.CameraX; Target.X*=A.CameraX;
     return true;
 }
 
@@ -1999,6 +2017,7 @@ bool FGT3Cockpit::ShiftView(int32 Car,FVector& Eye,FVector& Target) const
     const FVector Wheel=Seats[Car].Wheel;
     Eye=Wheel+FVector(18.,29.,13.);
     Target=Wheel+FVector(.7,7.5,1.3);
+    Eye.X*=Seats[Car].CameraX; Target.X*=Seats[Car].CameraX;
     return true;
 }
 
@@ -2009,6 +2028,43 @@ void FGT3Cockpit::WriteReport(const FString& Path) const
     for(int32 J=0;J<Seats.Num();++J)
     {
         const auto& S=Seats[J];
+        // Test-only: use actual transforms after the director applied the
+        // physical wheelbase. Measure all rendered helmet vertices vertically
+        // in the canopy frame, not the seat's placeholder bounding box.
+        if(S.Cage.IsValid() && S.Static.IsValid() && S.Canopy.IsValid() && S.Seat.IsValid() && S.Head.IsValid())
+        {
+            const FTransform& Chassis=S.Cage->GetComponentTransform();
+            const FTransform& Cell=S.Static->GetComponentTransform();
+            const FTransform& Glass=S.Canopy->GetComponentTransform();
+            const FTransform& Mount=S.Seat->GetComponentTransform();
+            const FTransform& Head=S.Head->GetComponentTransform();
+            double Error=0., GlassError=0.;
+            for(double Sign:{-1.,1.})
+            {
+                const FVector Joint(S.StayEnd.X,Sign*S.StayEnd.Y,S.StayEnd.Z);
+                const FVector Point=Cell.TransformPosition(Joint);
+                Error=FMath::Max(Error,FVector::Distance(Chassis.TransformPosition(Joint),Point));
+                GlassError=FMath::Max(GlassError,FVector::Distance(Glass.TransformPosition(Joint),Point));
+            }
+            const FCabinEnvelope Roof(S.Canopy->GetStaticMesh());
+            int32 Vertices=0, Covered=0;
+            double Gap=1000.;
+            if(const auto* Section=S.Head->GetProcMeshSection(0))
+            {
+                for(const auto& Vertex:Section->ProcVertexBuffer)
+                {
+                    ++Vertices;
+                    const FVector Local=Glass.InverseTransformPosition(Head.TransformPosition(Vertex.Position));
+                    const double Z=Roof.Height(Local.X,Local.Y);
+                    if(Z<=-500.) continue;
+                    ++Covered;
+                    Gap=FMath::Min(Gap,(Z-Local.Z)*Glass.GetScale3D().Z);
+                }
+            }
+            Aux+=FString::Printf(TEXT("cabin_mount car=%d x=%.3f y=%.3f z=%.3f cage_scale=%.6f glass_scale=%.6f seat_scale=%.6f cabin_scale=%.6f cage_delta_cm=%.4f glass_delta_cm=%.4f head_gap_cm=%.4f covered=%d vertices=%d\n"),
+                J+1,S.StayEnd.X,S.StayEnd.Y,S.StayEnd.Z,Chassis.GetScale3D().X,Glass.GetScale3D().X,
+                Mount.GetScale3D().X,Cell.GetScale3D().X,Error,GlassError,Gap,Covered,Vertices);
+        }
         if(S.Rim.IsValid())
             Aux+=FString::Printf(TEXT("%d wheel=%s hip=%s head_roof_fit=%.3f original_gap=%.3f seat_drop_cm=%.3f roof_samples=%d\n"),
                 J+1,*S.Wheel.ToString(),*S.Hip.ToString(),S.HeadFitGap,S.OriginalHeadFitGap,S.SeatDrop,S.HeadFitSamples);
