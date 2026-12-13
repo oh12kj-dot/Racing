@@ -383,11 +383,32 @@ impl EyePass {
         let s = ctx.track.wrap_s(steady.s);
         // The yaw of the ego to the track, for the yawed footprint of the aim clamp (A2.4).
         let psi = wrap_angle(steady.heading_error + ctx.trajectory.heading_offset_at(s));
-        if let Some(l) = self.latch {
+        if let Some(mut l) = self.latch {
             let c = view.car(l.id, ctx.track)?;
             let (lo, hi) = body_bounds_yawed(ctx, s, psi);
+            if !l.fixed_body && self.confirmed_standing(c.id) {
+                // An active incident may become a reported standing hazard
+                // while this maneuver is already latched. Re-certify the same
+                // side from a stop, or preserve the held trajectory and wait.
+                let refreshed = if steady.speed.abs() <= 0.30 && v_self <= 0.40 {
+                    choose_side(&c, perceived, v_self, ctx, view, true)
+                        .filter(|t| (*t-c.t)*(l.target-c.t)>0.)
+                } else { None };
+                let Some(target) = refreshed else {
+                    return Some(EyeCmd{id:Some(l.id),cap:Some(0.),aim_t:l.target.max(lo).min(hi)});
+                };
+                l.target = target;
+                l.fixed_body = true;
+                self.latch = Some(l);
+            }
             let aim_t = l.target.max(lo).min(hi);
             let fixed = l.fixed_body;
+            if std::env::var_os("RACING_STATIC_EYE_WATCH").is_some() &&
+                (134.0..=151.0).contains(&s) && (3.8..=5.4).contains(&steady.t) {
+                eprintln!("STATIC_EYE {} {:.5} {:.5} {:.5} {:.5} {:.5} {:.5} {} {} {:?} sw={} tw={}",
+                    c.id+1,s,steady.t,c.t,c.yaw_rel,aim_t,perceived.speed,fixed,flagged(marshal_hazards,c.id),
+                    self.stationary_shapes,c.s_dot,c.t_dot);
+            }
             if fixed && !self.confirmed_standing(c.id) {
                 // The held footprint may no longer be stationary. While its
                 // authority remains flagged, slow in place on the owned path
