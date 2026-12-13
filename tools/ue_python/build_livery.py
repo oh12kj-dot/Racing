@@ -3,33 +3,13 @@ from pathlib import Path
 
 LIVERY_MATERIAL = "/Game/Spike/Materials/M_RaceNumber"
 
-# Rows of a seven-pixel motorsport numeral. The shader decodes one 5-bit row
-# per pixel so all 24 cars can share one material and one scalar parameter.
-DIGITS = (
-    ("01110", "11011", "11011", "11011", "11011", "11011", "01110"),
-    ("00110", "01110", "00110", "00110", "00110", "00110", "01111"),
-    ("01110", "11011", "00011", "00110", "01100", "11000", "11111"),
-    ("11110", "00011", "00011", "01110", "00011", "00011", "11110"),
-    ("00111", "01111", "11011", "11011", "11111", "00011", "00011"),
-    ("11111", "11000", "11000", "11110", "00011", "11011", "01110"),
-    ("01110", "11000", "11000", "11110", "11011", "11011", "01110"),
-    ("11111", "00011", "00011", "00110", "00110", "01100", "01100"),
-    ("01110", "11011", "11011", "01110", "11011", "11011", "01110"),
-    ("01110", "11011", "11011", "01111", "00011", "00011", "01110"),
-)
-CLASS = (
-    ("01111", "11000", "11000", "11011", "11011", "11011", "01110"),  # G
-    ("11111", "00100", "00100", "00100", "00100", "00100", "00100"),  # T
-    DIGITS[3],
-)
-
-
-def build_livery_material(unreal):
+def build_livery_material(unreal, asset_path=LIVERY_MATERIAL):
     library = unreal.EditorAssetLibrary
     editing = unreal.MaterialEditingLibrary
-    material = library.load_asset(LIVERY_MATERIAL) if library.does_asset_exist(LIVERY_MATERIAL) else (
+    folder, name = asset_path.rsplit("/", 1)
+    material = library.load_asset(asset_path) if library.does_asset_exist(asset_path) else (
         unreal.AssetToolsHelpers.get_asset_tools().create_asset(
-            "M_RaceNumber", "/Game/Spike/Materials", unreal.Material, unreal.MaterialFactoryNew()
+            name, folder, unreal.Material, unreal.MaterialFactoryNew()
         )
     )
     editing.delete_all_material_expressions(material)
@@ -51,7 +31,6 @@ def build_livery_material(unreal):
         return expression(unreal.MaterialExpressionVectorParameter, -420, y,
                           parameter_name=name, default_value=unreal.LinearColor(*value))
 
-    row_bits = ", ".join(str(int(row, 2)) for glyph in DIGITS + CLASS for row in glyph)
     shader = Path(__file__).with_name("race_number.hlsl").read_text(encoding="utf-8")
     space = unreal.MaterialPositionTransformSource
     world = expression(unreal.MaterialExpressionWorldPosition, -780, -320)
@@ -72,7 +51,7 @@ def build_livery_material(unreal):
         custom_input.set_editor_property("input_name", name)
         custom_inputs.append(custom_input)
     graph = expression(unreal.MaterialExpressionCustom, -30, 0,
-                       code=shader.replace("GLYPH_ROWS", row_bits),
+                       code=shader,
                        output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT3,
                        inputs=custom_inputs)
     for name, node in inputs.items():
@@ -105,6 +84,6 @@ def build_livery_material(unreal):
     if not editing.connect_material_property(attributes, "", unreal.MaterialProperty.MP_MATERIAL_ATTRIBUTES):
         raise RuntimeError("could not connect race paint material attributes")
     editing.recompile_material(material)
-    if not library.save_asset(LIVERY_MATERIAL):
-        raise RuntimeError(f"could not save {LIVERY_MATERIAL}")
-    return {"asset": LIVERY_MATERIAL}
+    if not library.save_asset(asset_path):
+        raise RuntimeError(f"could not save {asset_path}")
+    return {"asset": asset_path}
