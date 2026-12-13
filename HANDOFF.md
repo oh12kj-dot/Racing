@@ -8,6 +8,8 @@
 - 基準テスト: `fixture_11` は `30d5fb3a`（高速横滑りの早期捕捉）の意図的変更でダイジェストがずれていたため再凍結済み（bisect記録は `crates/sim-core/tests/blue_flag_b2/spec_v13.rs` のコメント）。
 - GT3 の温度・摩耗・燃料は既に有効（`cargo run --release -p sim-session --example gt3_consumables -- 300 1812594824` の結果は `target/gt3-consumables-venue-300.csv`）。実車較正・ペース差への因果検証は未了。
 - 音は既存実装（`target/audio-reality-verify/mix.wav.txt`、`target/audio-gravel-seed42/mix.wav.txt` でミックス確認）。実際の音声デバイスでの聴取と現行配布版での確認は未実施。
+- 監査対応（2026-12-13実施分）: `dist/` は現行＋ロールバック＋正規出力の3個へ整理（旧101個はマニフェスト `build/retention-manifests/` 付きで削除、計約72GB解放され `dist/` は2.2GB）、worktreeは88→46へ整理（追跡クリーンなdetached 43個を除去、ピン留めと追跡変更ありは残置）。未使用FFI export `sim_race_pit_entry_laps` を削除、GT3製品プリセットは `Pb2Config::app_gt3` へ正規化（挙動不変）、WASMにAPPプリセット2を追加、UEの反復フラグ解析（Seconds/VenueWalls/RaceReport/GT3Report）をBeginPlayの一回解析へ集約（Shippingビルド成功。Editorターゲットは変更前からある `IAudioProxyDataFactory` リンク失敗のため検証はShippingで実施）。
+- 監査対応の残件（次にやること）: ① sim-driver凍結領域の失敗実験（defence_cover、a2_*、OK系等）の削除はOpus契約ゲートのため未実施（`tow_look` は製品採用として正規化済み）② phase6b配線コピーの `sim-session` への寄せ（セッション側配線がprivateで受理ハーネスの書き直しになる）③ UE `AimCamera`/エフェクト共通化・レポート集約（視覚ゴールデン比較つきで別タスク化）④ `docs/` シリーズ文書のアーカイブ化。いずれも現行の基準テストを壊さない順序で着手すること。
 
 更新: 2026-12-13（監査対応・現行ショートカット実測）／2026-12-11（攻守の判定を追記）／2026-12-09（APP1 の周回数・見た目・ディレクター v1・1 周目の密集）。作業場所: C:\AI\App_Dev\Racing。過去の全文は Git（`git show 7d679ff:HANDOFF.md`）。
 整理前の状態はタグ `pre-cleanup-2026-11-25`。
