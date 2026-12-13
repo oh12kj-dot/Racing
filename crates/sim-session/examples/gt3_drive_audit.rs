@@ -1,4 +1,4 @@
-//! GT3 desktop-preset behavior audit. Run cargo run --release -p sim-session --example gt3_drive_audit -- <seed> <laps> <out.csv>
+//! Historical three-model GT3 audit. For the current five-model grid use drive_stage_check. Run cargo run --release -p sim-session --example gt3_drive_audit -- <seed> <laps> <out.csv>
 use sim_core::VehicleId;
 use sim_driver::LateralPath;
 use sim_session::{Pb2Config, RaceSession, StrategyArm, CARS};
