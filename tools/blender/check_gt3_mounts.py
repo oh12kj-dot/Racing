@@ -64,6 +64,8 @@ def audit(path):
         "rear_wing_endplate_l": ["rear_wing"],
         "rear_wing_endplate_r": ["rear_wing"],
         "door_handles": ["body"],
+        "rear_diffuser": ["body"],
+        "rear_diffuser_fins": ["rear_diffuser"],
         "door_shutlines": ["body"],
         "grille_vanes": ["main_grille_walls|body"],
         "rear_lamp_housings": ["rear_lamp_housings_bezels"],

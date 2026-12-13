@@ -52,6 +52,7 @@ from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gt3_body  # noqa: E402
+import gt3_fidelity
 import gt3_optics  # noqa: E402
 from gt3_coachwork import DESIGNS, Coachwork  # noqa: E402
 
@@ -1065,11 +1066,13 @@ def build_grid_body(spec, variant):
 
     # Panel-island body (docs/vehicle-photoreal-plan.md): every panel is its own island with real shut
     # lines, wheel-arch lips and pockets; the whole set is one `body` object so UE keeps the livery slots.
-    skin = gt3_body.Skin(body_point, profile)
-    count = skin.n
-    s_hood, s_sill = 5 / count, 16 / count
     x_front_line = front + front_radius + 0.10
     x_rear_line = rear - rear_radius - 0.10
+    route = gt3_fidelity.break_line(exterior,x_front_line,x_rear_line) if coach else None
+    skin = gt3_body.Skin(body_point, profile, route)
+    count = skin.n
+    s_hood, s_sill = 5 / count, 16 / count
+    quarter = [list(gt3_fidelity.quarter_samples(w,.033)) for w in coach.wells] if coach else [(),()]
     door_rear_top, door_front_top = {"crest": (-0.86, 0.65), "flare": (-0.78, 0.79), "ridge": (-0.86, 0.68)}[variant]
 
     def door_front_edge(s):
@@ -1100,8 +1103,14 @@ def build_grid_body(spec, variant):
               edges={"x0": "seam", "x1": "cap"}, cap_pockets=[])
     add_panel(x0=tail, x1=x_rear_line, s0=0.0, s1=1.0, closed=True, cell=.028, cap_steps=30,
               edges={"x0": "cap", "x1": "seam"})
+    # Match the quarter stations across each folded edge. Interpolating
+    # the floor independently admits light at both arch tangencies.
+    floor = []
+    if coach:
+        left, right = max(quarter[1]), min(quarter[0])
+        floor = quarter[1] + [left+(right-left)*i/32 for i in range(1,32)] + quarter[0]
     add_panel(x0=x_rear_line, x1=x_front_line, s0=s_sill, s1=1.0 - s_sill, material=gt3_body.SLOT_DUCT,
-              edges={})
+              edges={}, arch=floor)
     def s_at_height(y_target, x=-0.61):
         for k in range(401):
             sv = s_hood + (s_sill - s_hood) * k / 400
@@ -1120,12 +1129,12 @@ def build_grid_body(spec, variant):
         mirrored = lambda fn, sign=sign: (fn if sign > 0 else (lambda s: fn(1.0 - s)))
         lo, hi = (s_hood, s_sill) if sign > 0 else (1.0 - s_sill, 1.0 - s_hood)
         side_edges = ({"s0": "seam", "s1": "free"} if sign > 0 else {"s0": "free", "s1": "seam"})
-        add_panel(x0=mirrored(door_front_edge),
+        add_panel(x0=mirrored(door_front_edge), arch=quarter[0],
                   x1=x_front_line, s0=lo, s1=hi,
                   edges={"x0": "seam", "x1": "seam", **side_edges})
         add_panel(x0=mirrored(door_rear_edge), x1=mirrored(door_front_edge), s0=lo, s1=hi,
                   edges={"x0": "seam", "x1": "seam", **side_edges})
-        add_panel(x0=x_rear_line, x1=mirrored(door_rear_edge), s0=lo, s1=hi,
+        add_panel(x0=x_rear_line, x1=mirrored(door_rear_edge), s0=lo, s1=hi, arch=quarter[1],
                   edges={"x0": "seam", "x1": "seam", **side_edges})
 
     def face_area(idx):
@@ -1728,8 +1737,17 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, body_
         add(prefix+"_walls","M_GT3DuctReturn",(.018,.021,.025,1),
             fascia_bezel(shrink(outline,.936),throat,project,
                          -.005 if prefix in ("main_grille","front_brake_duct") else -.014,-depth))
+        if prefix == "bonnet_extractors":
+            # Back-fold the liner through the return below the rolled
+            # reveal. The duct must seat even away from a transverse seam.
+            add(prefix+"_walls","M_GT3DuctReturn",(.018,.021,.025,1),
+                fascia_bezel(shrink(outline,.936),shrink(outline,.886),project,-.014,-.012))
         core_color=(.145,.170,.188,1) if mesh_fins else (.029,.034,.038,1)
-        add(prefix+"_core","M_GT3CoolerCore",core_color,surface_panel(throat,lambda u,v:project(u,v,-depth)))
+        # Keep full precision on exposed mouths. Hidden backs of the
+        # small slots only need two radial bands to represent the curved core.
+        rings, steps = (2, 3) if wheel_vent or prefix=="rear_wheel_duct" else (4, 6)
+        add(prefix+"_core","M_GT3CoolerCore",core_color,
+            surface_panel(throat,lambda u,v:project(u,v,-depth),rings=rings,edge_steps=steps))
         if mesh_fins:
             low,high=(f(v for u,v in throat) for f in (min,max))
             for k in range(mesh_fins):
@@ -1891,58 +1909,41 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, body_
     # heights are not known this retains the existing wheel/track envelope.
     dw=spec["dimensions"]["width"]
     half=dw*{"crest":.412,"flare":.40,"ridge":.425,"mesa":.445,"ion":.441}[exterior]
-    diff_h=REAR_BODY[exterior][-1]+.034
     rear_ax=-spec["dimensions"]["wheelbase"]*.5
     ride=spec["dimensions"]["ride_height_rear"]
-    end=body_point(tail,0.,.045)[0]-.036
-    # Diffuser exits are independent of the painted bumper overhang. Return
-    # to the tray through a sloped dark sill rather than leaving a blue or
-    # orange closing face between the outlet and the channel floor.
-    exits = {
-        # proud length, rise at side, outer return, tip height
-        "flare": (.075,.015,.171,.243),
-        "ridge": (.070,.053,.112,.249),
-        "mesa":  (.072,.023,.121,.247),
-        "ion":   (.082,.069,.170,.220),
-    }
-    if exterior in exits:
-        proud, side_rise, outer, diff_h=exits[exterior]
-        end=body_point(tail,0.,.10)[0]-proud
+    exit_section=gt3_fidelity.exit_shape(exterior,body_point,tail,half)
     diff_verts=[]
-    rows=13; cols=25
+    rows=13; cols=39
     def diffuser_at(q,t):
+        # Delay full width until aft of the rear tyre. Peak sweep at the
+        # exit follows the actual return of the bumper above each channel.
         h=q*q*(3.-2.*q)
         port=min(1.,max(0.,(q-.38)/.41))
         cut_width=.638+(half-.638)*port*port*(3.-2.*port)
-        if exterior in exits:
-            return (rear_ax+(end-rear_ax)*q+outer*abs(t)**3.5*q*q,
-                    ride+(diff_h-ride)*h+side_rise*abs(t)**3*h,
-                    min(half*(.82+.18*q),cut_width)*t)
-        return (rear_ax+(end-rear_ax)*q+.078*abs(t)**2*q*q,
-                ride+(diff_h-ride)*h+.038*abs(t)**3*h,
-                min(half*(.82+.18*q),cut_width)*t)
+        (x,y,z),_=exit_section(t)
+        return (rear_ax+(x-rear_ax)*q,
+                ride+(y-ride)*h, min(half*(.82+.18*q),cut_width)*t)
     for j in range(rows):
         for k in range(cols):
             diff_verts.append(real_to_blender(*diffuser_at(j/(rows-1),2*k/(cols-1)-1)))
     add("rear_diffuser","M_RearChannel",(.021,.028,.034,1),(diff_verts,
          [(j*cols+k,j*cols+k+1,(j+1)*cols+k+1,(j+1)*cols+k)
           for j in range(rows-1) for k in range(cols-1)]))
-    if exterior in exits:
-        channel, polygons=[],[]
-        for k in range(cols):
-            t=k/(cols-1)*2.-1.
-            x,y,z=diffuser_at(1.,t)
-            p=body_point(tail,t*.865,.108-.048*abs(t)**3)
-            # The last row enters the lower apron, taking the edge
-            # thickness with it. The tray is not a detached aero plane.
-            for q in ((x,y-.023,z),(x-.009,y-.009,z),(x,y+.005,z),
-                      (p[0]-.026,p[1]-.017,p[2]),(p[0]+.020,p[1]+.017,p[2])):
-                channel.append(real_to_blender(*q))
-            if k:
-                for j in range(4):
-                    a=(k-1)*5+j
-                    polygons.append((a,a+1,a+6,a+5))
-        add("rear_diffuser","M_RearChannel",(.021,.028,.034,1),(channel,polygons))
+    # Continue through the soft radius to the bumper: an integral
+    # folded lip, not a horizontal shelf stuck on top of a second plate.
+    channel, polygons = [], []
+    for k in range(cols):
+        t=k/(cols-1)*2.-1.
+        (x,y,z),p=exit_section(t)
+        for q in ((x+.007,y-.015,z),(x-.002,y-.009,z),(x,y,z),
+                  (x+.008,y+.004,z),(.56*x+.44*p[0],.55*y+.45*p[1],.52*z+.48*p[2]),
+                  (p[0]+.022,p[1]+.025,p[2])):
+            channel.append(real_to_blender(*q))
+        if k:
+            for j in range(5):
+                a=(k-1)*6+j
+                polygons.append((a,a+1,a+7,a+6))
+    add("rear_diffuser","M_RearChannel",(.021,.028,.034,1),(channel,polygons))
 
     positions={"crest":(-.85,-.56,-.28,0,.28,.56,.85),
                "flare":(-.86,-.48,-.14,.14,.48,.86),
@@ -1954,10 +1955,8 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, body_
         for k in range(12):
             q=.18+.82*k/11
             x,y,z=diffuser_at(q,t)
-            span=(.022+.122*q*q)*(1.+.06*abs(t))
-            if exterior in exits:
-                blade={"flare":.133,"mesa":.122,"ridge":.124,"ion":.130}[exterior]
-                span=(.022+blade*q*q)*(1.-.24*abs(t)**3)
+            blade=gt3_fidelity.EXIT[exterior][0]-.062
+            span=(.016+blade*q*q)*(1.-.08*abs(t)**3)
             fin_z=.009 if abs(t)<.8 else .012
             fins.extend(real_to_blender(x,y+dy,z+dz) for dy,dz in
                         ((.003,-fin_z),(.003,fin_z),(-span,fin_z),(-span,-fin_z)))
@@ -2073,14 +2072,14 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, body_
         add("side_duct_walls","M_GT3DuctReturn",(.018,.021,.025,1),
             fascia_bezel(shrink(mouth,.91),inner_vent,side_vent_project,-.014,-.064))
         add("side_duct_core","M_GT3CoolerCore",(.052,.061,.068,1),
-            surface_panel(inner_vent,lambda x,y:side_vent_project(x,y,-.064)))
+            surface_panel(inner_vent,lambda x,y:side_vent_project(x,y,-.064),rings=3,edge_steps=4))
         xmin,xmax=min(q[0] for q in inner_vent),max(q[0] for q in inner_vent)
         for x in ([xmin+(xmax-xmin)*i/6 for i in range(1,6)]
                   if exterior in SIDE_SCOOPS else (-.666,-.64,-.613,-.587,-.56)):
             blade=clip_poly(clip_poly(shrink(mouth,.864),0,x-.0025,True),0,x+.0025,False)
             if len(blade)>=3:
                 add("side_duct_louvers","M_GT3Louver",(.049,.055,.061,1),
-                    surface_panel(blade,lambda u,v:side_vent_project(u,v,-.045+(u-x)*1.7)))
+                    surface_panel(blade,lambda u,v:side_vent_project(u,v,-.045+(u-x)*1.7),rings=2))
         # A blade starts inside the bumper surface and tapers outward.
         winglets = ((.177,.115),(.243,.071)) if variant=="crest" else ((.158,.097),)
         if exterior=="crest":
@@ -2498,7 +2497,7 @@ def build_vehicle(spec, warnings, variant=None):
             stays=[]
             for sign in (-1,1):
                 z=sign*span*({"crest":.226,"flare":.224,"ridge":.265,"mesa":.237,"ion":.186}[exterior])
-                x=wx+chord*{"crest":.24,"flare":.76,"ridge":.69,"mesa":.81,"ion":.735}[exterior]
+                x=wx+chord*{"crest":.24,"flare":.76,"ridge":.69,"mesa":.72,"ion":.735}[exterior]
                 deck_pt,_,_,_=tree.ray_cast(Vector((x,-z,2.5)),Vector((0.,0.,-1.)))
                 deck_y=deck_pt.z if deck_pt is not None else body_h_here
                 land=wx+chord*(.12 if variant=="crest" else .11)
@@ -2506,14 +2505,14 @@ def build_vehicle(spec, warnings, variant=None):
                 inc=wing_mesh.ray_cast(Vector((land,-z,2.5 if from_above else .4)),
                                        Vector((0.,0.,-1. if from_above else 1.)))[0]
                 contact=inc.z if inc is not None else wing_cy
-                stays.append(build_box((x,deck_y+.001,z),.083,.014,.048))
+                heel = {"crest":0., "flare":.095,"ridge":.078,"mesa":.187,"ion":.135}[exterior]
+                stays.append(gt3_fidelity.wing_plinth(tree,Vector,exterior,x,z,heel))
                 if from_above:
                     # Sweep forward of the leading edge and then twist the
                     # high shoulder back over it, dropping onto its top face.
                     brow=wing_cy+{"flare":.064,"ridge":.052,"mesa":.085,"ion":.061}[exterior]
                     # Triangulate down to a rear fastening shoe on
                     # the lower deck rather than a rectangular pillar.
-                    heel={"flare":.095,"ridge":.078,"mesa":.187,"ion":.135}[exterior]
                     anchor=tree.ray_cast(Vector((x-heel,-z,2.5)),Vector((0.,0.,-1.)))[0]
                     heel_y=anchor.z if anchor is not None else deck_y
                     poly=[(x-heel,heel_y-.005),(x+.033,deck_y-.003),(x+.032,brow-.035),

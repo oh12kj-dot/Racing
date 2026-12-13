@@ -11,6 +11,7 @@ from functools import lru_cache
 import math
 
 from gt3_wheelhouse import wheelhouses
+from gt3_fidelity import arch_press
 
 
 @dataclass(frozen=True)
@@ -248,7 +249,7 @@ class Coachwork:
             sill_line = v - h1 + x*rake
             w -= door*(bite*smooth(-belt/.119)*smooth((v-.331)/.21)
                        + low*smooth(sill_line/.098)*smooth((.526-v)/.18))
-        z = u*w
+        z = arch_press(self.name, t, x, v, self.axle, beam, u*w)
         # Axle-local wheel boxes: rolling contact and suspension are inputs,
         # not shaped by drawing a hole through the finished skin.
         lower = sill
