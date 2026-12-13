@@ -43,6 +43,29 @@ def chips(rng, size, count):
     return edge*(.58+.45*shade)*np.clip(1.08-.48*nearest,0,1)
 
 
+def gravel_bed(size):
+    """Loose particles have individual sizes, faces and spacing, not shared cell edges."""
+    rng=np.random.default_rng(342779)
+    stones=Image.new("L",(size,size),99)
+    draw=ImageDraw.Draw(stones)
+    for _ in range(33500):
+        x,y=rng.uniform(0,size,2)
+        angle=rng.uniform(0,np.pi)
+        scale=size*rng.uniform(.0013,.0067)
+        u=scale*np.array([np.cos(angle),np.sin(angle)])
+        v=u[::-1]*[-1,1]*rng.uniform(.48,.99)
+        theta=np.arange(6)*np.pi/3+rng.uniform(-.26,.26,6)
+        radius=rng.uniform(.77,1.14,6)
+        hull=np.outer(radius*np.cos(theta),u)+np.outer(radius*np.sin(theta),v)
+        luma=rng.uniform(84,195)
+        for cx in ([x,x+size] if x<10 else [x,x-size] if x>=size-10 else [x]):
+            for cy in ([y,y+size] if y<10 else [y,y-size] if y>=size-10 else [y]):
+                a=(hull+[cx,cy]).round().astype(int)
+                draw.polygon([tuple(pt) for pt in a],fill=int(luma))
+                draw.polygon([tuple(pt) for pt in a[:3]],fill=int(luma*.80))
+    return np.asarray(stones)/255.+(rng.random((size,size))-.5)*.18
+
+
 def detail(size=1024):
     """R: patches and seals over 43 m. G: gravel over 2.4 m. B: cut grass over 2.7 m."""
     rng=np.random.default_rng(121378)
@@ -64,7 +87,7 @@ def detail(size=1024):
             path+=np.array([np.cos(a),np.sin(a)])*rng.uniform(.001,.009)
             points.append(tuple((path*size).astype(int)))
         pen.line(points,fill=30,width=max(1,size//700))
-    gravel=chips(rng,size,77)
+    gravel=gravel_bed(size)
     blades=Image.new('L',(size,size),125)
     pen=ImageDraw.Draw(blades)
     for x,y,r,a in rng.random((29000,4)):

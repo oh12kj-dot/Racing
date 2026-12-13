@@ -94,7 +94,9 @@ float modulation=(1.0+exposed*(.50+.54*stone+.20*grass)+field*(.36+.60*grass+.27
 // World-locked samples: independent phases prevent the chip and patch
 // boundaries from lining up. All noise and repairs disappear into mipmaps.
 float3 local=Texture2DSample(SurfaceDetail,SurfaceDetailSampler,rotated/(242.+grass*32.)).rgb;
-float3 district=Texture2DSample(Grain,GrainSampler,p/7241.).rgb;
+// A prefiltered observation of the larger drainage areas, separately
+// from the aggregate. Sharp grain belongs in normals, not the water depth.
+float3 district=Texture2DSampleBias(Grain,GrainSampler,p/7241.,2.35).rgb;
 float2 drift=float2(coarse.r-.5,coarse.b-.5)*3.5 + (district.rg-.5)*128.;
 float repair=Texture2DSample(SurfaceDetail,SurfaceDetailSampler,(p+drift)/4291.).r-.502;
 float patch=smoothstep(.29,.64,district.r+field*.4)*repair;
@@ -111,8 +113,8 @@ float3 turf=lerp(Tint.rgb*float3(.92,.97,.89)*cut,float3(.129,.086,.045),bare);
 turf*=1.+(local.b-.51)*.79+field*.78+zone*.88+exposed*.43;
 col=lerp(col,max(turf,.003),grass);
 float grit=local.g-.51;
-col*=1.+stone*(grit*.92+zone*.53);
-col=lerp(col,col*float3(1.11,1.10,1.14),stone*smoothstep(.55,.74,local.g));
+col*=1.+stone*(grit*.99+zone*.38);
+col=lerp(col,col*float3(1.06,1.05,1.08),stone*smoothstep(.55,.74,local.g));
 // Paint sits on rough concrete. Faint chips expose substrate in grain peaks.
 float chip=smoothstep(.535,.79,fine.r+field*.51+zone*.14);
 float wear=saturate((chip*.52+max(0.0,field)*.52)*(paint+stripe));
@@ -139,14 +141,15 @@ col*=1.0-stain*.24;
 // Distinguish newer sealed repairs and weathered aggregate. Do not create
 // another racing-line decal or fake tyre decal.
 col*=1.+asphalt*(patch*.83+zone*.46+field*.33+exposed*.34);
-float film=smoothstep(.35,.69,.49+field+zone*.75-patch*.33);
-col*=1.-wet*film*.103;
+float film=smoothstep(.37,.65,.46+zone*.93+field*.11-patch*.17);
+col*=1.-wet*asphalt*(.036+field*.29+zone*.22);
+col*=1.-wet*film*.058;
 float normalWeight=.61+.50*stone+.10*grass-.30*paint-.27*stripe-.16*wet;
 MicroNormal=normalize(float3((fine.gb-.5)*normalWeight,1.0));
 float dry=BaseRough+exposed*.121+field*.097+patch*.15*asphalt+rubberMask*.04+dustMask*.10;
 // Break up highlights; keep most damp tarmac satin and only a small
 // fraction close to the costly reflection threshold.
-SurfaceRoughness=saturate(lerp(dry,.55-film*.17+exposed*.063,wet));
+SurfaceRoughness=saturate(lerp(dry,.57-film*.084+exposed*.022,wet));
 return col;
 """)
     for e,n in ((uv,"TrackUV"),(pos,"WorldCm"),(tex,"Grain"),(detail,"SurfaceDetail"),(col,"Tint"),(mode,"Mode"),(rough,"BaseRough")):
