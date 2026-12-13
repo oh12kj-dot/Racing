@@ -41,7 +41,8 @@ namespace
 	const FLinearColor DimColor(0.6f, 0.6f, 0.6f, 1.f);
 
 	// Column widths (px at 1080p): pos, number, gap, interval, state, lap, last lap, km/h.
-	constexpr float ColW[] = {30.f, 43.f, 78.f, 70.f, 40.f, 31.f, 62.f, 57.f};
+	constexpr float ColW[] = {30.f, 43.f, 78.f, 70.f, 40.f, 31.f, 72.f, 57.f};
+	constexpr float LastLapGutter = 14.f;
 
 	// Keep keyboard input with the game after a click (the buttons are not focusable either).
 	void ReturnFocus()
@@ -331,7 +332,7 @@ TSharedRef<SWidget> SRaceHud::MakeTower()
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[3], FText::FromString(D), Dim, true, 9)]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(8.f, 0.f, 0.f, 0.f)[Cell(ColW[4], FText::FromString(E), Dim, false, 9)]
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[5], FText::FromString(F), Dim, true, 9)]
-			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[6], FText::FromString(G), Dim, true, 9)]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(LastLapGutter, 0.f, 0.f, 0.f)[Cell(ColW[6], FText::FromString(G), Dim, true, 9)]
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[7], FText::FromString(H), Dim, true, 9)];
 	};
 
@@ -382,7 +383,7 @@ TSharedRef<SWidget> SRaceHud::MakeTower()
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[3], Field(&FTowerRow::Interval), Color, true, 12)]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(8.f, 0.f, 0.f, 0.f)[Cell(ColW[4], Field(&FTowerRow::State), Color, false, 12)]
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[5], Field(&FTowerRow::Lap), Color, true, 12)]
-			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[6], Field(&FTowerRow::LapTime), Color, true, 12)]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(LastLapGutter, 0.f, 0.f, 0.f)[Cell(ColW[6], Field(&FTowerRow::LapTime), Color, true, 12)]
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[7], Field(&FTowerRow::SpeedKmh), Color, true, 12)]
 			]
 		];

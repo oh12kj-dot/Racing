@@ -26,19 +26,19 @@ public:
         }));
         ChildSlot
         [
-            SNew(SBorder).BorderImage(&Backdrop).Padding(FMargin(17.f,8.f))
+            SNew(SBorder).BorderImage(&Backdrop).Padding(FMargin(14.f,6.f))
             [
                 SNew(SVerticalBox)
                 + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
                 [
-                    SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",24))
+                    SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",21))
                     .ColorAndOpacity(FLinearColor(.99f,.99f,.99f)).Justification(ETextJustify::Center).WrapTextAt(720.f)
                     .Visibility_Lambda(EnglishVisible).Text_Lambda([this]{return FText::FromString(TextState.Get().English);})
                 ]
                 + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f,2.f,0.f,0.f)
                 [
                     SNew(STextBlock).Justification(ETextJustify::Center).WrapTextAt(660.f)
-                    .Font_Lambda([this]{return FCoreStyle::GetDefaultFontStyle("Regular",TextState.Get().English.IsEmpty()?24:18);})
+                    .Font_Lambda([this]{return FCoreStyle::GetDefaultFontStyle("Regular",TextState.Get().English.IsEmpty()?21:16);})
                     .ColorAndOpacity(FLinearColor(.88f,.93f,.97f))
                     .Visibility_Lambda(JapaneseVisible).Text_Lambda([this]{return FText::FromString(TextState.Get().Japanese);})
                 ]
