@@ -25,6 +25,7 @@
 #include "InputCoreTypes.h"
 #include "EngineUtils.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/FileManager.h"
 #include "UnrealClient.h"
 #include "Slate/SceneViewport.h"
 #include "Camera/PlayerCameraManager.h"
@@ -806,6 +807,25 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 		Fail(TEXT("cannot start the sim worker thread"), 3);
 		return;
 	}
+    // Shipping discards the ordinary UE log. Keep only the latest normal race's
+    // local replay key so a problem report can reconstruct the same random grid.
+    // Test and scripted playback launches never replace the user's last run.
+    if (!bScripted && !StartMenuTestLaps)
+    {
+        const FString SaveDir = FPaths::ProjectSavedDir();
+        IFileManager& Files = IFileManager::Get();
+        Files.MakeDirectory(*SaveDir, true);
+        const FString Record = FPaths::Combine(SaveDir, TEXT("LastRaceSetup.txt"));
+        const FString Draft = FString::Printf(TEXT("%s.%u.tmp"), *Record, FPlatformProcess::GetCurrentProcessId());
+        const FString Reproduction = FString::Printf(
+            TEXT("seed=%llu\nlaps=%u\npreset=%u\nmixed=%u\nfollow_gap=%u\narm=%u\nvenue_walls=%u\n"),
+            Seed, Laps, Preset, Mixed, FollowGap, RaceArm,
+            FParse::Param(FCommandLine::Get(), TEXT("SimAppVenueWalls")) ? 1u : 0u);
+        if (FFileHelper::SaveStringToFile(Reproduction, *Draft, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+        {
+            if (!Files.Move(*Record, *Draft, true, true)) Files.Delete(*Draft, false, false, true);
+        }
+    }
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP start preset=%u mixed=%u follow_gap=%u laps=%u seed=%llu arm=%u run_s=%.1f preroll_s=%.1f max_frames=%lld frame_bytes=%d cg_height_m=%.3f car_actor_groups=%d camera=%s"),
 		Preset, Mixed, FollowGap, Laps, Seed, RaceArm, RunSeconds, PrerollSeconds, Recording->MaxFrames(), static_cast<int32>(sizeof(FSimFrame)),
 		CgHeightM, NumCarGroups, Camera ? *Camera->GetName() : TEXT("none"));
