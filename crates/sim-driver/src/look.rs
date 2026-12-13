@@ -5,9 +5,9 @@
 //! values): `s_ret = s_brake - v (T_SETUP_S + 0.5) - l(v)`, `s_out = s_ret - v T_LOOK_HOLD_S - l(v)`. It never
 //! starts late. It produces only a lateral target offset and draws no random number.
 //!
-//! Modes: 0 off (no code runs, bitwise), 1 dry (evaluates and records, never acts), 2 on.
+//! Modes: 0 off, 1 dry, 2 original look, 3 a visible pursuit look with held-up pace evidence.
 
-use crate::attack::{braking_zone_key, corner_ahead, KAPPA_STRAIGHT};
+use crate::attack::{braking_ahead, braking_zone_key, corner_ahead, KAPPA_STRAIGHT};
 use crate::engagement::T_SETUP_S;
 use crate::lateral::ENGAGEMENT_LIMIT_MARGIN_M;
 use crate::ownership::heavy_zone_ahead;
@@ -104,6 +104,7 @@ pub(crate) struct LookInput<'a> {
     pub dt: f64,
     pub ego_half_length: f64,
     pub ego_half_width: f64,
+    pub pace_surplus: f64,
     pub overtaking_skill: f64,
     pub reaction_time: f64,
     pub envelope: &'a PerformanceEnvelope,
@@ -191,7 +192,13 @@ impl Look {
             self.counters.refused[1] += 1;
             return None;
         }
-        let Some((d0, d1)) = heavy_zone_ahead(track, i.profile, s, i.apex_end) else {
+        let zone = if self.mode == 3 {
+            let ahead = braking_ahead(track, i.profile, s);
+            if ahead.in_zone { None } else { ahead.start.zip(ahead.end) }
+        } else {
+            heavy_zone_ahead(track, i.profile, s, i.apex_end)
+        };
+        let Some((d0, d1)) = zone else {
             self.counters.refused[2] += 1;
             return None;
         };
@@ -199,11 +206,26 @@ impl Look {
         if self.done_key == Some(key) {
             return None;
         }
-        let a_mag = 0.4 + 0.5 * i.overtaking_skill.clamp(0.0, 1.0);
+        let looking_for_room = self.mode == 3;
+        let a_mag = if looking_for_room {
+            // The driver moves enough to see past the lead, but stays within its lateral
+            // path and under normal following control. No move from mere proximity.
+            let bumper_gap = leader.ds - i.ego_half_length - leader.half_length;
+            if i.pace_surplus < 2.0 || bumper_gap < 5.0 || v < 32.0 || v - leader.s_dot < 0.25
+                || leader.yaw_rel.abs() > 0.08 || leader.t_dot.abs() > 0.35
+            {
+                return None;
+            }
+            0.8 + 0.45 * i.overtaking_skill.clamp(0.0, 1.0)
+        } else {
+            0.4 + 0.5 * i.overtaking_skill.clamp(0.0, 1.0)
+        };
         let l = offset_transition_length(a_mag, v, i.reaction_time, i.envelope);
         let d_ret = d0 - v * (T_SETUP_S + 0.5) - l;
-        let d_out = d_ret - v * T_LOOK_HOLD_S - l;
-        if d_out > 0.0 {
+        let hold = if looking_for_room { 0.85 } else { T_LOOK_HOLD_S };
+        let d_out = d_ret - v * hold - l;
+        let early_window = if looking_for_room { 0.7 * v } else { 0.0 };
+        if d_out > early_window {
             self.counters.refused[8] += 1;
             return None;
         }
@@ -216,11 +238,35 @@ impl Look {
             self.counters.refused[4] += 1;
             return None;
         }
+        if looking_for_room {
+            // Don't compound a larger steering transition already built into the
+            // base racing line. Check the full out/hold/return span in track coordinates.
+            let q0 = i.trajectory.t_at(s);
+            let span = d_ret + l;
+            let samples = (span / 10.0).ceil().max(1.0) as usize;
+            if (1..=samples).any(|j| {
+                let st = track.wrap_s(s + span * j as f64 / samples as f64);
+                (i.trajectory.t_at(st) - q0).abs() > 1.25
+            }) {
+                return None;
+            }
+        }
         let corner = corner_ahead(track, i.trajectory, s, d0, d1);
         let sign = if corner.inside_sign < 0.0 { -1.0 } else { 1.0 };
         // Room: the inside limit along the move, less the body and the margin.
         let q_l = leader.t - i.trajectory.t_at(track.wrap_s(s + leader.ds));
-        let target = q_l + sign * a_mag;
+        let q_e = i.t - i.trajectory.t_at(s);
+        let target = if looking_for_room {
+            let lateral = q_e + sign * a_mag;
+            // A second car in the wake must not turn a visibility look into an
+            // uncommitted pass. The engagement still owns all real overtakes.
+            if (lateral - q_l).abs() > own_hw + leader.half_width - 0.30 {
+                return None;
+            }
+            lateral
+        } else {
+            q_l + sign * a_mag
+        };
         let mut room = f64::INFINITY;
         let mut x = 0.0;
         while x <= d_ret.max(0.0) {
@@ -235,7 +281,6 @@ impl Look {
             return None;
         }
         // Traffic: nobody but the leader beside the move.
-        let q_e = i.t - i.trajectory.t_at(s);
         let lo = q_e.min(target) - 2.0 * i.ego_half_width - 0.6;
         let hi = q_e.max(target) + 2.0 * i.ego_half_width + 0.6;
         let busy = i.cars.iter().any(|c| {

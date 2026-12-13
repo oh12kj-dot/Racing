@@ -303,3 +303,31 @@ fn t_race_state_all_cars_held_before_green_and_when_aborted() {
     rc.try_transition(RaceState::Aborted).unwrap();
     assert!(rc.is_held(0) && rc.is_held(1));
 }
+
+#[test]
+fn post_finish_stall_timer_retires_only_confirmed_unfinished_blocker() {
+    let mut rc = RaceControl::new(&[0.0; 4], cfg());
+    force_state(&mut rc, RaceState::Green);
+    let mut cars = [
+        CarSnapshot { laps: 2, s: 0.0 },
+        CarSnapshot { laps: 2, s: 50.0 },
+        CarSnapshot { laps: 2, s: 43.0 },
+        CarSnapshot { laps: 2, s: 38.0 },
+    ];
+    rc.update(100, &cars);
+    cars[0].laps = 3;
+    rc.update(300, &cars);
+    assert_eq!(rc.state(), RaceState::Finished);
+    let suspects = [true, true, false, true];
+    rc.update(699, &cars);
+    cars[3].s += 0.6;
+    rc.retire_confirmed_post_finish_stalls(&cars, &suspects);
+    assert!((0..4).all(|i| !rc.is_retired(i)));
+    rc.update(700, &cars);
+    rc.retire_confirmed_post_finish_stalls(&cars, &suspects);
+    assert!(rc.is_retired(1));
+    assert!(!rc.is_retired(0), "the winner is already classified");
+    assert!(!rc.is_retired(2), "the stationary queued follower is not a blocker");
+    assert!(!rc.is_retired(3), "moving crew must reset the progress timeout");
+    assert_eq!(rc.state(), RaceState::Finished);
+}

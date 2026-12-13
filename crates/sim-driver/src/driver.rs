@@ -1363,7 +1363,9 @@ impl Driver {
                 .belief()
                 .filter(|b| b.phase == crate::engagement::EngagementPhase::Pressure)
                 .map(|b| b.opponent);
+            let (free, following) = self.planner.held_up_speeds();
             self.look.step(&crate::look::LookInput {
+                pace_surplus: free - following,
                 tick: obs.sim_tick,
                 track: obs.track,
                 trajectory: obs.trajectory,
