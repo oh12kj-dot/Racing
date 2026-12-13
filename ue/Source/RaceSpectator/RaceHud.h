@@ -104,6 +104,8 @@ struct FHudActions
 	TFunction<void(float)> SeekFraction;
 	TFunction<void()> GoLive;
 	TFunction<void()> NextPass;
+	TFunction<void()> PrevPass;
+	TFunction<void()> NextIncident;
 	TFunction<void(int32)> SelectCar; // car id, from a click on a tower row
 	TFunction<void()> ToggleHelp;
 	TFunction<void()> ToggleBoard;

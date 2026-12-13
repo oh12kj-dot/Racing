@@ -147,6 +147,10 @@ private:
 	void SeekSeconds(double Seconds);
 	void GoLive();
 	void NextPass();
+	void PrevPass();
+	void NextIncident();
+	void FrameStep(int32 Dir);
+	void TakeScreenshot();
 	void BindKeys();
 	void CreateHud();
 	void UpdateHud();
@@ -170,6 +174,8 @@ private:
 	void KeyFaster() { StepSpeed(1); }
 	void KeySlower() { StepSpeed(-1); }
 	void KeyStart() { SeekSeconds(0.0); }
+	void KeyFrameBack() { FrameStep(-1); }
+	void KeyFrameFwd() { FrameStep(1); }
 
 	// Cameras and director (M4).
 	bool SetupTrackAndRigs();

@@ -175,7 +175,12 @@ namespace
 	constexpr double CameraFollowRangeCm = 20000.0;
 	// "Next pass" lands this long before the pass tick (PLAN APP1 §3 M3).
 	constexpr double PassLeadSeconds = 4.0;
-	constexpr float Speeds[] = {0.5f, 1.f, 2.f, 4.f, 8.f};
+	constexpr float Speeds[] = {0.25f, 0.5f, 1.f, 2.f, 4.f, 8.f};
+
+	const TCHAR* IncidentKindText(uint8 Kind)
+	{
+		return Kind == 1 ? TEXT("SPIN") : Kind == 2 ? TEXT("SLOW") : Kind == 3 ? TEXT("DNF") : TEXT("OFF TRACK");
+	}
 
 	FString Clock(double Seconds)
 	{
@@ -1716,7 +1721,7 @@ void ARaceSpectatorGameMode::TogglePause()
 
 void ARaceSpectatorGameMode::SetSpeed(float NewSpeed)
 {
-	Speed = FMath::Clamp(NewSpeed, 0.5f, 8.f);
+	Speed = FMath::Clamp(NewSpeed, 0.25f, 8.f);
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op speed=%.1f play_s=%.3f"), Speed, PlaySeconds);
 }
 
@@ -1796,6 +1801,105 @@ void ARaceSpectatorGameMode::NextPass()
 		}
 	}
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op next_pass none play_s=%.3f passes=%d"), PlaySeconds, PassCache.Num());
+}
+
+void ARaceSpectatorGameMode::PrevPass()
+{
+	if (Phase != EPhase::Playing || Recording->NumPublished() == 0)
+	{
+		return;
+	}
+	RefreshPasses();
+	const uint64 Tick0 = Recording->Get(0).SimTick;
+	for (int32 I = PassCache.Num() - 1; I >= 0; --I)
+	{
+		const SimPassEvent& P = PassCache[I];
+		const double PassSeconds = static_cast<double>(P.tick - Tick0) / SimFrameHz;
+		if (PassSeconds > LiveEdgeSeconds())
+		{
+			continue;
+		}
+		const int64 SwapFrame = OvertakeFrame(P);
+		const double Target = FMath::Max(0.0, static_cast<double>(SwapFrame) / SimFrameHz - PassLeadSeconds);
+		if (Target < PlaySeconds - 0.5)
+		{
+			FocusCar = static_cast<int32>(P.car);
+			if (Director && Director->IsManual())
+			{
+				Director->SetManual(FocusCar, Director->Shot().Kind, Target);
+			}
+			BannerText = P.opponent >= 0
+				? FString::Printf(TEXT("PASS   #%u  ON  #%d"), P.car + 1, P.opponent + 1)
+				: FString::Printf(TEXT("PASS   #%u"), P.car + 1);
+			BannerUntilTick = P.tick + 3 * SimFrameHz;
+			SeekSeconds(Target);
+			UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op prev_pass tick=%llu car=%u opp=%d swap_frame=%lld play_s=%.3f"), P.tick, P.car, P.opponent, SwapFrame, PlaySeconds);
+			return;
+		}
+	}
+	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op prev_pass none play_s=%.3f passes=%d"), PlaySeconds, PassCache.Num());
+}
+
+void ARaceSpectatorGameMode::NextIncident()
+{
+	if (Phase != EPhase::Playing || Recording->NumPublished() == 0)
+	{
+		return;
+	}
+	if (bUseDirector)
+	{
+		ScanIncidents();
+	}
+	const uint64 Tick0 = Recording->Get(0).SimTick;
+	for (const FDirectorIncident& E : Incidents)
+	{
+		if (E.StartT <= PlaySeconds + 0.5 || E.StartT > LiveEdgeSeconds())
+		{
+			continue;
+		}
+		const double Target = FMath::Max(0.0, E.StartT - 1.0);
+		FocusCar = E.Car;
+		if (bUseDirector && Director && Director->IsManual())
+		{
+			Director->SetManual(E.Car, Director->Shot().Kind, Target);
+		}
+		BannerText = FString::Printf(TEXT("INCIDENT  #%d %s"), E.Car + 1, IncidentKindText(E.Kind));
+		BannerUntilTick = Tick0 + static_cast<uint64>((E.StartT + 3.0) * SimFrameHz);
+		SeekSeconds(Target);
+		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op next_incident t=%.2f car=%d kind=%d play_s=%.3f"), E.StartT, E.Car, int32(E.Kind), PlaySeconds);
+		return;
+	}
+	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op next_incident none play_s=%.3f incidents=%d"), PlaySeconds, Incidents.Num());
+}
+
+void ARaceSpectatorGameMode::FrameStep(int32 Dir)
+{
+	if (Phase != EPhase::Playing)
+	{
+		return;
+	}
+	bPaused = true;
+	SeekSeconds(PlaySeconds + static_cast<double>(Dir) / SimFrameHz);
+	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op frame_step dir=%d play_s=%.3f"), Dir, PlaySeconds);
+}
+
+void ARaceSpectatorGameMode::TakeScreenshot()
+{
+	if (Phase != EPhase::Playing)
+	{
+		return;
+	}
+	const FString Dir = FPaths::ProjectSavedDir() / TEXT("Screenshots");
+	IFileManager::Get().MakeDirectory(*Dir, true);
+	const FString Path = Dir / FString::Printf(TEXT("race_%s.png"), *FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S")));
+	FScreenshotRequest::RequestScreenshot(Path, true, false);
+	const int64 Fr = ShownFrame();
+	if (Fr >= 0)
+	{
+		BannerText = TEXT("SCREENSHOT SAVED");
+		BannerUntilTick = Recording->Get(Fr).SimTick + 2 * SimFrameHz;
+	}
+	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op screenshot path=%s"), *Path);
 }
 
 int64 ARaceSpectatorGameMode::OvertakeFrame(const SimPassEvent& P) const
@@ -1914,6 +2018,8 @@ void ARaceSpectatorGameMode::CreateHud()
 	HudActions->SeekFraction = [this](float V) { SeekSeconds(static_cast<double>(V) * LiveEdgeSeconds()); };
 	HudActions->GoLive = [this]() { GoLive(); };
 	HudActions->NextPass = [this]() { NextPass(); };
+	HudActions->PrevPass = [this]() { PrevPass(); };
+	HudActions->NextIncident = [this]() { NextIncident(); };
 	HudActions->SelectCar = [this](int32 Car) { SelectCar(Car); };
 	HudActions->ToggleHelp = [this]() { ToggleHelp(); };
 	HudActions->ToggleBoard = [this]() { ToggleBoard(); };
@@ -1947,6 +2053,11 @@ void ARaceSpectatorGameMode::BindKeys()
 	InputComponent->BindKey(EKeys::Home, IE_Pressed, this, &ARaceSpectatorGameMode::KeyStart);
 	InputComponent->BindKey(EKeys::L, IE_Pressed, this, &ARaceSpectatorGameMode::GoLive);
 	InputComponent->BindKey(EKeys::N, IE_Pressed, this, &ARaceSpectatorGameMode::NextPass);
+	InputComponent->BindKey(FInputChord(EKeys::N, true, false, false, false), IE_Pressed, this, &ARaceSpectatorGameMode::PrevPass);
+	InputComponent->BindKey(EKeys::T, IE_Pressed, this, &ARaceSpectatorGameMode::NextIncident);
+	InputComponent->BindKey(EKeys::Comma, IE_Pressed, this, &ARaceSpectatorGameMode::KeyFrameBack);
+	InputComponent->BindKey(EKeys::Period, IE_Pressed, this, &ARaceSpectatorGameMode::KeyFrameFwd);
+	InputComponent->BindKey(EKeys::F12, IE_Pressed, this, &ARaceSpectatorGameMode::TakeScreenshot);
     InputComponent->BindKey(EKeys::F8, IE_Pressed, this, &ARaceSpectatorGameMode::ToggleSettings);
     InputComponent->BindKey(EKeys::M, IE_Pressed, this, &ARaceSpectatorGameMode::ToggleRaceAudio);
     InputComponent->BindKey(EKeys::J, IE_Pressed, this, &ARaceSpectatorGameMode::ToggleTeamRadio);
@@ -2179,8 +2290,7 @@ void ARaceSpectatorGameMode::UpdateHud()
 			const FDirectorIncident& E = Incidents[I];
 			if (E.StartT > PlaySeconds || PlaySeconds - E.StartT > 10.0) { continue; }
 			if (E.Kind == 0 && E.bMinor) { continue; }
-			const TCHAR* What = E.Kind == 1 ? TEXT("SPIN") : E.Kind == 2 ? TEXT("SLOW") : E.Kind == 3 ? TEXT("DNF") : TEXT("OFF TRACK");
-			Parts[Found++] = FString::Printf(TEXT("#%d %s"), E.Car + 1, What);
+			Parts[Found++] = FString::Printf(TEXT("#%d %s"), E.Car + 1, IncidentKindText(E.Kind));
 		}
 		if (Found == 2) { M.TickerText = Parts[1] + TEXT("   |   ") + Parts[0]; }
 		else if (Found == 1) { M.TickerText = Parts[0]; }
@@ -4946,7 +5056,7 @@ void ARaceSpectatorGameMode::UpdatePipPicture()
 {
 	bool bShow = false;
 	int32 Subject = INDEX_NONE;
-	if (bPipEnabled && PipCamActor.IsValid() && PipCapture.IsValid() && !bFreeCam && !bCockpit && !bInspect
+	if (bPipEnabled && bShowRaceHud && PipCamActor.IsValid() && PipCapture.IsValid() && !bFreeCam && !bCockpit && !bInspect
 		&& VenueOverview.IsEmpty() && Phase == EPhase::Playing)
 	{
 		const ECamKind Kind = (bUseDirector && Director && bHasAppliedShot) ? Director->Shot().Kind : ECamKind::Trackside;

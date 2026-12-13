@@ -511,9 +511,9 @@ TSharedRef<SWidget> SRaceHud::MakeBar()
 			]
 		]);
 	Add(MakeButton(TEXT("+10s"), [A]() { A->Skip(10.0); }, Plain));
-	for (float S : {0.5f, 1.f, 2.f, 4.f, 8.f})
+	for (float S : {0.25f, 0.5f, 1.f, 2.f, 4.f, 8.f})
 	{
-		const FString Label = S < 1.f ? TEXT("x0.5") : FString::Printf(TEXT("x%d"), static_cast<int32>(S));
+		const FString Label = S < 1.f ? FString::Printf(TEXT("x%g"), static_cast<double>(S)) : FString::Printf(TEXT("x%d"), static_cast<int32>(S));
 		Add(MakeButton(Label, [A, S]() { A->SetSpeed(S); },
 			TAttribute<FSlateColor>::CreateLambda([M, S]()
 			{
@@ -525,7 +525,9 @@ TSharedRef<SWidget> SRaceHud::MakeBar()
 		{
 			return FSlateColor(M->bAtLive ? FLinearColor(0.7f, 0.08f, 0.08f, 1.f) : FLinearColor(0.25f, 0.25f, 0.25f, 1.f));
 		})));
+	Add(MakeButton(TEXT("PREV PASS"), [A]() { A->PrevPass(); }, Plain));
 	Add(MakeButton(TEXT("NEXT PASS"), [A]() { A->NextPass(); }, Plain));
+	Add(MakeButton(TEXT("NEXT INCIDENT"), [A]() { A->NextIncident(); }, Plain));
 	Add(MakeButton(TEXT("INFO [B]"), [A]() { if (A->ToggleBoard) { A->ToggleBoard(); } },
 		TAttribute<FSlateColor>::CreateLambda([M]()
 		{
@@ -610,10 +612,13 @@ TSharedRef<SWidget> SRaceHud::MakeHelp()
 		{TEXT("Space"), TEXT("一時停止 / 再開")},
 		{TEXT("← / Shift+←"), TEXT("10 秒 / 60 秒戻る")},
 		{TEXT("→"), TEXT("10 秒進む")},
-		{TEXT("↑ / ↓"), TEXT("速度を上げる / 下げる（x0.5〜x8）")},
+		{TEXT("↑ / ↓"), TEXT("速度を上げる / 下げる（x0.25〜x8）")},
 		{TEXT("Home"), TEXT("最初へ")},
 		{TEXT("L"), TEXT("ライブ（最新）へ")},
-		{TEXT("N"), TEXT("次の抜きへ")},
+		{TEXT("N / Shift+N"), TEXT("次の抜きへ / 前の抜きへ")},
+		{TEXT("T"), TEXT("次のインシデントへ")},
+		{TEXT(", / ."), TEXT("1フレーム戻る / 進む（自動で一時停止）")},
+		{TEXT("F12"), TEXT("スクリーンショットを保存")},
 		{TEXT("その他"), nullptr},
 		{TEXT("B"), TEXT("順位表と実況カードを表示 / 非表示")},
 		{TEXT("H"), TEXT("この説明を開く / 閉じる")},
