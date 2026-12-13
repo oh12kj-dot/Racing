@@ -28,6 +28,10 @@ jobs:
         uses: Swatinem/rust-cache@v2
       - name: Check TIMED list sync (tools/test-fast.py)
         run: python3 -I tools/test-fast.py --check-timed
+      # Distribution manifest preflight (tracked inputs only; UE/Blender build
+      # itself stays off CI, see tools/ue_build/README-distribution.md).
+      - name: Distribution preflight (tools/ue_build/distribution.py)
+        run: python3 -I tools/ue_build/distribution.py preflight
       # sim-driver は凍結クレートのため対象外とする。既知の違反3件
       # (driver.rs の sin、engagement.rs / hot_wide.rs の cos) は
       # 凍結解除契約のもとで DetMath へ置換する課題として残す。
