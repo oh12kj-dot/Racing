@@ -175,6 +175,24 @@ def smooth(t):
     return t*t*(3.-2.*t)
 
 
+def quarter_ramp(t, shoulder):
+    """C2 step with a bounded central derivative of 1 / (1 - shoulder).
+
+    A cubic smoothstep is 1.5 times steeper at mid span. On a tightly
+    wrapped bumper this can send rows backwards past the previous row.
+    Integrate a smoothstep at each end, retaining the exact end positions.
+    """
+    t = max(0., min(1., t))
+    d = min(t, 1.-t)
+    if d < shoulder:
+        a = d / shoulder
+        y = shoulder*a**3*(1.-.5*a)
+    else:
+        y = d - .5*shoulder
+    y /= 1.-shoulder
+    return y if t <= .5 else 1.-y
+
+
 class Rails:
     """Monotone cubics through the authored stations; no cross-car averaging."""
 
@@ -226,6 +244,17 @@ class Coachwork:
     def point(self, x, u, v):
         beam, sill, centre, edge, crown, scallop, rocker = self.curves(x)
         t = abs(u)
+        # Unlike the scalloped door, the lower quarter behind the rear
+        # wheel is a single pressed face. Fair the sill into the bumper
+        # outboard of the vents; retain the upper shelf and wheel cut.
+        wrap = 0.
+        if self.name in ("GT Ion","GT Mesa") and x < -self.axle-.31 and t > .86 and v < .69:
+            outer = smooth((t-.86)/.106)
+            weight = outer*.815*smooth((-x-self.axle-.31)/.154)*smooth((.69-v)/.13)
+            flank = .976+.023*smooth(v/.67)
+            t += (flank-t)*weight
+            u = math.copysign(t,u)
+            wrap = outer*smooth((.60-v)/.30)
         # Three independent loft strips meet at the bonnet break and
         # arch shoulder. Use a pressed return rather than a balloon section.
         if t <= self.break_u:
@@ -319,11 +348,11 @@ class Coachwork:
                 z *= 1.-r*(.019*below+.053*toe)
                 y += r*(.056*toe+.061*side*smooth((.44-v)/.44))
             elif self.name=="GT Mesa":
-                # Racing Mustang: raised lower corners, deeply concave
+                # Racing Mustang: raised lower corners, gently recessed
                 # vertical returns outboard of the diffuser and swept deck.
-                rib = math.exp(-((t-.834)/.081)**2)
+                rib = math.exp(-((t-.834)/.114)**2)
                 xr = (.029 + .188*t**4.1 + .089*below + .096*toe
-                      + .110*rib*below + .056*smooth((v-.87)/.13))
+                      + .044*rib*below + .056*smooth((v-.87)/.13))
                 z *= 1.-r*(.046*below+.050*toe)
                 y += r*(.084*toe+.056*side*below)
             elif self.name=="GT Ion":
@@ -340,6 +369,14 @@ class Coachwork:
                       "GT Mesa": .718,"GT Ion": .688}[self.name]
             xr += .017 * math.exp(-((v-crease-.054*t**3)/.041)**2)
             xr -= .023 * math.exp(-((v-.935)/.043)**2)*(1.-t**4)
+            if wrap:
+                # Keep the diffuser and inboard lamp pockets fixed. Spread
+                # the sweep along the quarter instead of over the central
+                # rows; ease back only the outermost toe of the bumper.
+                position = (-x-self.axle-.445)/(-self.tail-self.axle-.445)
+                ramp = quarter_ramp(position, .145 if self.name=="GT Ion" else .155)
+                xr -= (.032 if self.name=="GT Ion" else .018)*wrap*smooth((.37-v)/.37)
+                r += wrap*(ramp-r)
         return x - f*xf + r*xr, y, z
 
     def door(self, s, front):

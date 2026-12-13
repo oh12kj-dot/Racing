@@ -47,3 +47,34 @@ The two-lobe daylight approximation is not a dynamic reflection capture
 of individual trees, stands or other cars. The models remain fictional:
 body curvature, lamp internals, floor hardware and uniforms are visibly
 simpler than the references. This is not a scan or a claim of parity.
+
+## Ion and Mesa rear quarter
+
+Look at the rear three-quarter views of the [Mustang GT3](https://www.fromtheroad.ford.com/us/en/articles/2025/an-evolutionary-step-for-the-mustang-gt3)
+and [Huracán GT3 EVO2](https://www.lamborghini.com/en-en/motorsport/motorsport-models/huracan-gt3-evo2)
+and the [side and rear photos](gt3-surface.md). The wide shoulders turn
+into comparatively upright panels behind the tyres, then into shaped
+outlets above the diffuser. The previous models instead carried the door
+scallop through the bumper, then turned out again. In addition, the end
+sweep advanced faster than the longitudinal grid; the resulting fold
+was visible even with the material unchanged.
+
+Keep the upper shelf and the independent geometries of the two ends.
+Fair the outboard flank only behind the wheel, limit the peak sweep rate
+with a smooth-ended ramp and soften the Mesa return outside its duct.
+Run `python tools/blender/check_gt3_coachwork.py` to check the routed
+skin at 26 heights and 101 longitudinal positions per quarter. Relative
+to the previous daylight meshes, the minimum longitudinal step divided
+by the nominal spacing changed from -0.314 to 0.066 (Ion) and -0.154 to
+0.130 (Mesa). At row 16, cumulative backtracking fell from 26.49 and
+4.60 mm respectively to zero. These numbers describe our meshes, not
+measurements extracted from the photos.
+
+At the same paused grid position, compare `venueview:qaref_aftleft_4`
+and `venueview:qaref_aftright_4`, then repeat for car 5. These are
+two views, not a reflected screenshot. Inspect the side of the bumper,
+the shut line and the relationship to the wheel. Check the inboard
+corner separately: close-ups still show a concentrated reflection by
+the diffuser and a less detailed lamp and outlet than on the race cars.
+Check mounts, end openings, seals, exhaust, emitter covers and tyre
+clearance after re-exporting. The other three meshes are unchanged.

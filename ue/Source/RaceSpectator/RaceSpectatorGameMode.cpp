@@ -4320,6 +4320,15 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
                 if(Tag==TEXT("left") || Tag==TEXT("right")) { From=FVector(0.,(Tag==TEXT("left")?-1.:1.)*705.,115.); Lens=46.f; }
                 else if(Tag==TEXT("front")) { From=FVector(520.,-355.,150.); Focus.X=35.; }
                 else if(Tag==TEXT("rear")) { From=FVector(-560.,C%3==1?-148.:305.,156.); Focus.X=-65.; Lens=40.f; }
+                else if(Tag==TEXT("aftleft") || Tag==TEXT("aftright"))
+                {
+                    // Opposed inspection cuts at equal focal length, not a
+                    // reflection of one side. No change to the live director.
+                    const double QuarterSide=Tag==TEXT("aftleft")?-1.:1.;
+                    From=FVector(-515.,QuarterSide*295.,112.);
+                    Focus=FVector(-170.,QuarterSide*67.,49.);
+                    Lens=50.f;
+                }
                 else if(Tag==TEXT("port") || Tag==TEXT("portalt") || Tag==TEXT("portoblique"))
                 {
                     const double SideX=bBMW?82.:-25.;
