@@ -104,6 +104,7 @@ pub(crate) fn step_powertrain(
     wheel_spin: &[f64; 4],
     fuel_kg: Option<f64>,
     dt: f64,
+    drive_scale: f64,
 ) -> DriveTorques {
     let throttle = input.throttle;
     let clutch = input.clutch;
@@ -145,7 +146,8 @@ pub(crate) fn step_powertrain(
     let drive_torque = if cut {
         0.0
     } else {
-        torque_at_rpm(&p.engine.torque_curve, rpm_now) * throttle
+        let stock = torque_at_rpm(&p.engine.torque_curve, rpm_now) * throttle;
+        if drive_scale == 1.0 { stock } else { stock * drive_scale }
     };
     let brake_torque = p.engine.engine_brake_torque
         * (rpm_now / p.engine.max_rpm).clamp(0.0, 1.5)
