@@ -839,6 +839,17 @@ impl Pb2Config {
         }
     }
 
+    /// Race format selected by the spectator menu. Keep the low-level presets
+    /// independent so legacy experiments and unlimited races retain their rules.
+    pub fn with_desktop_pits(mut self) -> Self {
+        self.pit_call_policy = match self.total_laps {
+            5 => PitCallPolicy::Disabled,
+            8 => PitCallPolicy::Laps { first: 3, last: 5 },
+            _ => PitCallPolicy::Legacy,
+        };
+        self
+    }
+
     /// The 6C acceptance race `n` (`pb2_6c_run`, `PB2_6C_RUN = n,...`): its seed and whether its
     /// field is mixed (`n >= 7`).
     pub fn race_6c(n: u64) -> (u64, bool) {

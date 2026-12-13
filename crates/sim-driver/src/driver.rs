@@ -1856,6 +1856,13 @@ impl Driver {
                         input.clutch = 0.0;
                         input.throttle = c.crawl_power;
                     }
+                    Drive::BackOut | Drive::Arrest => {
+                        input.steer = c.steer;
+                        input.gear = -1;
+                        input.clutch = 0.0;
+                        input.throttle = c.throttle_cap;
+                        input.brake = if c.drive == Drive::Arrest { 0.65 } else { 0.0 };
+                    }
                     Drive::Beached => {
                         input.steer = 0.0;
                         input.gear = 1;
@@ -1866,7 +1873,7 @@ impl Driver {
             }
             // Gravel (section 10.2): rolling drag alone slows the car; the Planner's brake
             // is allowed only for a perceived car overlapping laterally within 15 m ahead.
-            if c.gravel && c.drive != Drive::Beached {
+            if c.gravel && !matches!(c.drive, Drive::Beached | Drive::Arrest) {
                 if c.overlap {
                     if input.brake > 0.0 {
                         input.throttle = 0.0;

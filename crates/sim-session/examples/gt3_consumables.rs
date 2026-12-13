@@ -2,7 +2,7 @@
 //! Run from any directory with Cargo: cargo run --release -p sim-session --example gt3_consumables -- [seconds_after_green] [seed]
 //! CSV samples every car starting on the first completed tick after green, then once per second. Body speed and
 //! consumables come directly from vehicle physics, before dashboard rounding. Wear runs 0..1.
-use sim_session::{Pb2Config, PitCallPolicy, RaceSession, StrategyArm, TICKS_PER_S};
+use sim_session::{Pb2Config, RaceSession, StrategyArm, TICKS_PER_S};
 use std::io::{self, Write};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -14,12 +14,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // Matches the app FFI setup (mixed=3, follow-gap flags on, five-lap pit calls disabled).
-    let config = Pb2Config {
-        spectator_gt3: true,
-        spectator_gt3_expanded: true,
-        pit_call_policy: PitCallPolicy::Disabled,
-        ..Pb2Config::app(true, 5)
-    };
+    let config = Pb2Config::app_gt3(true, 5).with_desktop_pits();
     let mut race = RaceSession::new_with_config(
         include_str!("../../../assets/tracks/aoyama_ring.track.json"),
         include_str!("../../../assets/vehicles/gt_proto_a.spec.json"),

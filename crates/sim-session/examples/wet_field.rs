@@ -9,11 +9,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let seconds: u32 = args[3].parse()?;
     let wet = args[4] == "wet";
     let read = |file: &str| std::fs::read_to_string(std::path::Path::new("assets").join(file));
-    let mut config = Pb2Config::app(true, laps);
-    config.spectator_gt3 = true;
-    config.spectator_gt3_expanded = true;
-    config.pit_return_check = true;
-    config.pit_call_policy = match laps { 5 => sim_session::PitCallPolicy::Disabled, 8 => sim_session::PitCallPolicy::Laps { first: 3, last: 5 }, _ => return Err("expected 5 or 8 laps".into()) };
+    if !matches!(laps, 5 | 8) {
+        return Err("expected 5 or 8 laps".into());
+    }
+    let mut config = Pb2Config::app_gt3(true, laps).with_desktop_pits();
     config.surface_condition = if wet { SurfaceCondition::LightRainWithWets } else { SurfaceCondition::Dry };
     let mut race = RaceSession::new_with_config(&read("tracks/aoyama_ring.track.json")?,
         &read("vehicles/gt_proto_a.spec.json")?, &read("tracks/aoyama_ring.pit.json")?, seed,
