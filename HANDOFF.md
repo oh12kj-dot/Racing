@@ -2,6 +2,10 @@
 
 ## 現在状態（2026-12-13/監査対応中）
 
+- 走行更新 8d6f187b（計測 b24c1102）。デスクトップのリンク・引数は維持し、Shipping検証済みの sim_ffi.dll と SOURCE_COMMIT.txt を現行 dist/RaceSpectator に反映。旧DLL・スタンプ・リンクは target/drive-trail-backup-fc7d62c0。配布先の package 検査OK。target/drive-trail-desktop-{dry,wet}.txt は各12秒、24台、starved_frames/non_finite=0。描画なし。driver 466、FFI 16、fixture_11 合格。GT3限定前の全車適用はfixture_11不一致で撤回。既存の期待値を維持。
+- [走行計画・8戦比較](docs/gt3-driving-stages.md)。seed 11で2台のスピン後の滞留を予防。5周完走0→24、限定後の再走 target/drive-scoped11.csv と試作 target/drive-trail11.csv はSHA256一致。事故車の無条件通過は採用せず。独立レビューで後方車の接近・復帰待ちに問題がある案は全撤回。制動補正は前刻みの制動を使う設計を採用し、解除直後1刻みの残りを許容。
+- 続きは上記手順で seed 3 を再走。target/drive-trail3.csv の314.0秒で19が CornerMistake 制動、22は横差2.59 mで FreeAir、314.2秒に中心間16.78 m、速度差9.62 m/sで制動0.06、314.4秒にTrafficSafety、315.25秒に接触。進路合流の予測と制動要求の遅れを切り分ける。8・1812594824の姿勢、3台並走の経路、断念後の部分復帰、消耗とペース差も未完。比較元 target/drive-canonical{1,4,8}.csv と drive-fulltrace{2,3,11,42,1812594824}.csv、更新候補 drive-trail*.csv、集計 target/drive-summary.py。
+
 - 実デスクトップの現行ショートカット先は `dist/RaceSpectator`（正規ビルド出力、2026-12-13に切替済み）。ロールバック世代は `dist/RaceSpectator-unified-dust-1213` と `dist/RaceSpectator-dust-venue-1213`。保持規則とピン留めは [docs/retention.md](docs/retention.md) と `tools/clean_workspaces.py` が正本。
 - 正規の配布ビルドは `tools/ue_build/build_dist.ps1`（仕様は [tools/ue_build/README-distribution.md](tools/ue_build/README-distribution.md)、マニフェストは `tools/ue_build/distribution.json`）。2026-12-13に正規手順（`-NoMirror -SkipBlender`、GLBは同日生成分を検証）でビルド→アーカイブQA（exit 0、`run_dust bound=1`、煙1,208回、画面正常）→ `dist/RaceSpectator` へミラーまで完了（`SOURCE_COMMIT.txt` = `fc7d62c0`）。旧来のステージングからのクローン・差し替えチェーンは非正規とし、出荷元ツリー3系統（`build/immersion-phase2-work`、`build/gt3-face-audit`、`build/dust-reflect-1213`、計約12.6GB）は退役・削除済み（シンボリックリンク先が無事なことを確認してから除去）。
 - 砂煙 RaceDust は `0fb38664` で統合・出荷済み（旧記述「未コミット・配布不可」は解消）。残件は seed 42 で砂利発煙が起きないため現行版での砂利場面の目視のみ。
