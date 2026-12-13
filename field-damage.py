@@ -1,5 +1,6 @@
 """Compare authoritative deployed and phase binaries with exactly matched paired call cadence."""
 import ctypes as C, pathlib as P, sys, hashlib
+from concurrent.futures import ThreadPoolExecutor
 root=P.Path(sys.argv[1]).resolve()
 seed,laps,end,weather,enable=map(int,sys.argv[2:7])
 class Setup(C.Structure):
@@ -36,8 +37,12 @@ if enable:
 dmg=(C.c_double*24)();wr=C.c_uint32()
 active_first={}; first_diff=None; prior_equal=0
 dig=hashlib.sha256()
+pool=ThreadPoolExecutor(max_workers=2)
+def step(args):
+    lib,r=args
+    assert lib.sim_race_step(r,12)==0
 for i in range(end*5):
-    for lib,r in (stock,variant): assert lib.sim_race_step(r,12)==0
+    list(pool.map(step,(stock,variant)))
     (cl,a,x),(_,b,y)=inspect(*stock),inspect(*variant)
     assert variant[0].sim_race_contact_power_loss(variant[1],dmg,24,C.byref(wr))==0 and wr.value==24
     t=cl.tick/60
@@ -54,6 +59,7 @@ for i in range(end*5):
     if i%300==299:
         f=lambda field:[sum(c.laps>laps and not c.dnf for c in field),sum(c.dnf!=0 for c in field),sum(c.stops for c in field),sum(c.v<10.0 and c.run==0 and c.pit==0 and c.laps<=laps for c in field)]
         print('t',t,'stock',f(a),'variant',f(b),'triggered',list(active_first),flush=True)
+pool.shutdown()
 for lib,r in (stock,variant):lib.sim_race_destroy(r)
 print('exact prefix samples',prior_equal,'sha',dig.hexdigest(),'first diff',first_diff,'triggered',active_first)
 print('terminal each car: stock,variant',[(j+1,(x.laps,x.run,x.dnf,x.stops,round(x.s,2),round(x.v,2)),(y.laps,y.run,y.dnf,y.stops,round(y.s,2),round(y.v,2))) for j,(x,y) in enumerate(zip(a,b))],flush=True)
