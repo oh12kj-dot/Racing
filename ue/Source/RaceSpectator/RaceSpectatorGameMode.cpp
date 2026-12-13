@@ -836,6 +836,7 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 	}
 	ApplyLiveries();
 	GT3Effects.Bind(GetWorld(),CarActors);
+    if (!bRaceRain) BrakeLockSmoke.Bind(this);
     GT3Cockpit.Bind(GetWorld(),CarActors,Track);
     if(Mixed==2 || Mixed==3)
     {
@@ -1335,6 +1336,12 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
     {
         const auto* View = bUseDirector && AppCam ? AppCam.Get() : Camera.Get();
         if (View) RaceRain::Draw(*RainStreaks.Get(), View->GetActorTransform(), PictureSeconds);
+    }
+    if (!bRaceRain && BrakeLockSmoke.IsBound())
+    {
+        const auto* SmokeView=bUseDirector && AppCam ? AppCam.Get() : Camera.Get();
+        const int64 SmokeFrame=FMath::Clamp<int64>(FMath::FloorToInt64(PictureSeconds * SimFrameHz),0,Recording->NumPublished()-1);
+        if (SmokeView) BrakeLockSmoke.Update(*Recording,SmokeFrame,SmokeView->GetActorLocation());
     }
     if (Perf) { Measure(Perf->Effects); }
     const auto* Ear=bUseDirector && AppCam ? AppCam.Get() : Camera.Get();
@@ -2396,7 +2403,8 @@ void ARaceSpectatorGameMode::ApplyPlayback(double Seconds)
 						Pose = FWheelVisualPose{
 							FMath::Lerp(HubA, HubB, Alpha)+FVector(0,0,PitCrew.HubLiftCm(C)),
 							WheelRotation(Caliper, CaliperA.Inverse() * WheelA, CaliperB.Inverse() * WheelB,
-								Alpha, SpeedMps, Binding->TyreRadiusCm),
+                                Alpha, SpeedMps*(1.-FMath::Max(A.BrakeSlip[C][Binding->Corner],B.BrakeSlip[C][Binding->Corner])/255.),
+                                Binding->TyreRadiusCm),
 							Caliper};
 					}
 					const FWheelVisualPose& WheelPose = Pose.GetValue();
@@ -2628,6 +2636,22 @@ void ARaceSpectatorGameMode::FinishRun()
     }
     FString CockpitReport;
     if(FParse::Value(FCommandLine::Get(),TEXT("SimAppGT3CockpitReport="),CockpitReport)) { GT3Cockpit.WriteReport(CockpitReport); }
+    FString BrakeReport;
+    if(FParse::Value(FCommandLine::Get(),TEXT("SimAppBrakeSmokeReport="),BrakeReport))
+    {
+        int64 First=INDEX_NONE, Count=0, PeakFrame=INDEX_NONE;
+        float Peak=0.f;
+        for (int64 I=0; I<Recording->NumPublished(); ++I)
+        {
+            const auto& F=Recording->Get(I);
+            if (F.LockCount && First==INDEX_NONE) First=I;
+            Count+=F.LockCount;
+            for (int32 E=0; E<F.LockCount; ++E)
+                if (F.LockSmoke[E].Level>Peak) {Peak=F.LockSmoke[E].Level; PeakFrame=I;}
+        }
+        FFileHelper::SaveStringToFile(FString::Printf(TEXT("bound=%d events=%lld first=%lld peak=%f peak_frame=%lld"),
+            BrakeLockSmoke.IsBound(),Count,First,Peak,PeakFrame),*BrakeReport);
+    }
     FString CrewReport;
     if(FParse::Value(FCommandLine::Get(),TEXT("SimAppPitCrewReport="),CrewReport)) { PitCrew.WriteReport(CrewReport); }
 	if (FParse::Value(FCommandLine::Get(), TEXT("SimAppRaceReport="), ReportPath))

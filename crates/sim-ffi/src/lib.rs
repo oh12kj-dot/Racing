@@ -956,6 +956,46 @@ pub mod ffi {
         SIM_OK
     }
 
+    /// Signed longitudinal tyre slip; negative under braking, -1 at a true lock.
+    /// Airborne or invalid wheels report zero, in FL/FR/RL/RR order.
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct SimWheelBrakeSlip {
+        /// Four signed longitudinal slip ratios per car.
+        pub ratio: [f32; 4],
+    }
+
+    /// Read wheel slip directly from the solver, separately from combined visual grip usage.
+    ///
+    /// # Safety
+    /// Valid race pointer; out has room for cap records; written is writable.
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_wheel_brake_slip(
+        race: *const SimRace, out: *mut SimWheelBrakeSlip, cap: u32, written: *mut u32,
+    ) -> i32 {
+        if race.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_HANDLE;
+        }
+        if out.is_null() || written.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_OUTPUT;
+        }
+        let world = unsafe { &*race }.inner.world();
+        let n = world.vehicles().len().min(cap as usize);
+        for (i, entry) in world.vehicles().iter().take(n).enumerate() {
+            let mut sample = SimWheelBrakeSlip::default();
+            for (j, wheel) in entry.vehicle.state().wheels.iter().enumerate() {
+                if wheel.grounded && wheel.load > 300. && wheel.slip_ratio.is_finite() {
+                    sample.ratio[j] = wheel.slip_ratio.clamp(-1., 1.) as f32;
+                }
+            }
+            unsafe { std::ptr::write(out.add(i), sample) };
+        }
+        unsafe { std::ptr::write(written, n as u32) };
+        SIM_OK
+    }
+
     #[cfg(test)]
     impl SimRace {
         pub(super) fn test_step_pool(&mut self) {

@@ -1,4 +1,5 @@
 #include "SimWorker.h"
+#include "BrakeLockSmoke.h"
 #include "RaceSpectator.h"
 #include "SimCoords.h"
 
@@ -95,7 +96,9 @@ bool FSimWorker::RecordFrame(SimRace* Race)
 void FSimWorker::RecordGrime(SimRace* Race,FSimFrame& F)
 {
     F.SurfaceMarkCount=0;
+    F.LockCount=0;
     F.bWheelAudio=false;
+    FMemory::Memzero(F.BrakeSlip);
     for (uint32 C=0; C<F.CarCount; ++C) { F.Grime[C]=Grime[C].Sample; }
     if (!ReadSurfaces || F.SimTick<F.GreenTick) { return; } // grid cars are clean/dry
     SimRaceSurface Samples[SimMaxCars]{};
@@ -103,6 +106,15 @@ void FSimWorker::RecordGrime(SimRace* Race,FSimFrame& F)
     if (ReadSurfaces(Race,Samples,SimMaxCars,&Written)!=SIM_OK || Written!=F.CarCount) { return; }
 
     F.bWheelAudio=true;
+    if (ReadBrakeSlip)
+    {
+        SimWheelBrakeSlip Slips[SimMaxCars]{};
+        uint32 Count=0;
+        if (ReadBrakeSlip(Race,Slips,SimMaxCars,&Count)==SIM_OK && Count==F.CarCount)
+            for (uint32 C=0; C<F.CarCount; ++C)
+                for (int32 W=0; W<4; ++W)
+                    F.BrakeSlip[C][W]=uint8(FMath::RoundToInt(FMath::Clamp(-Slips[C].ratio[W],0.f,1.f)*255.f));
+    }
     FMemory::Memzero(F.WheelAudio);
     for (uint32 C=0; C<F.CarCount; ++C)
     {
@@ -123,6 +135,24 @@ void FSimWorker::RecordGrime(SimRace* Race,FSimFrame& F)
     for (uint32 C=0; C<F.CarCount; ++C)
     {
         if (F.Status[C].run_state!=SIM_RUN_RUNNING) { continue; }
+        // No dry smoke in rain; the rain renderer follows contact instead.
+        if (!Inputs.CreateWetRace && F.SimTick%SimLockCadence==0 && F.LockCount<SimLockEvents)
+        {
+            const float Speed=F.Status[C].speed_mps;
+            const FVector Direction=SimCoords::ToUeRotation(F.Body[C].orientation).GetForwardVector();
+            for (int32 W=0; W<4 && F.LockCount<SimLockEvents; ++W)
+            {
+                const auto& T=Samples[C].wheel[W];
+                if ((T.surface!=1 && T.surface!=2 && T.surface!=5) ||
+                    !FMath::IsFinite(T.point[0]) || !FMath::IsFinite(T.point[1]) || !FMath::IsFinite(T.point[2])) continue;
+                const float Level=FBrakeLockSmoke::Strength(Speed,F.Pedals[C].brake,T.load,F.BrakeSlip[C][W]/255.f);
+                if (Level<=0.f) continue;
+                auto& Event=F.LockSmoke[F.LockCount++];
+                Event.Point=FVector3f(T.point[0]*100.f,T.point[2]*100.f,T.point[1]*100.f);
+                Event.Velocity=FVector3f(Direction)*(Speed*100.f);
+                Event.Level=Level;
+            }
+        }
         auto& A=Grime[C];
         const auto& S=Samples[C];
         const float Speed=float(F.Status[C].speed_mps);
@@ -256,6 +286,8 @@ uint32 FSimWorker::Run()
     if(SurfaceDll) {
         ReadSurfaces=reinterpret_cast<decltype(ReadSurfaces)>(
             FPlatformProcess::GetDllExport(SurfaceDll,TEXT("sim_race_surfaces")));
+        ReadBrakeSlip=reinterpret_cast<decltype(ReadBrakeSlip)>(
+            FPlatformProcess::GetDllExport(SurfaceDll,TEXT("sim_race_wheel_brake_slip")));
     }
 	const double T0 = FPlatformTime::Seconds();
 	bool bOk = RecordFrame(Race); // frame 0: state right after creation

@@ -295,6 +295,17 @@ typedef struct SimRaceSurface {
 } SimRaceSurface;
 
 /**
+ * Signed longitudinal tyre slip; negative under braking, -1 at a true lock.
+ * Airborne or invalid wheels report zero, in FL/FR/RL/RR order.
+ */
+typedef struct SimWheelBrakeSlip {
+    /**
+     * Four signed longitudinal slip ratios per car.
+     */
+    float ratio[4];
+} SimWheelBrakeSlip;
+
+/**
  * レースの時計。
  */
 typedef struct SimRaceClock {
@@ -582,6 +593,18 @@ int32_t sim_race_surfaces(const struct SimRace *race,
                           struct SimRaceSurface *out,
                           uint32_t cap,
                           uint32_t *written);
+
+/**
+ * Read wheel slip directly from the solver, separately from combined visual grip usage.
+ *
+ * # Safety
+ * Valid race pointer; out has room for cap records; written is writable.
+ */
+
+int32_t sim_race_wheel_brake_slip(const struct SimRace *race,
+                                  struct SimWheelBrakeSlip *out,
+                                  uint32_t cap,
+                                  uint32_t *written);
 
 /**
  * レースセッションを構築する（24 台、受け入れ済みのレースと同じ配線）。成功なら

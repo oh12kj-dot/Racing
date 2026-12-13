@@ -63,6 +63,7 @@ private:
 	bool ReadPasses(SimRace* Race);
     void RecordGrime(SimRace* Race,FSimFrame& Frame);
     decltype(&sim_race_surfaces) ReadSurfaces=nullptr;
+    decltype(&sim_race_wheel_brake_slip) ReadBrakeSlip=nullptr;
 	void SetError(const FString& What, int32 Code);
 
 	FSimRaceInputs Inputs;

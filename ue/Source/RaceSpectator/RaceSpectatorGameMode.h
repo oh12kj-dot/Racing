@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "BrakeLockSmoke.h"
 #include "GenericPlatform/GenericWindow.h"
 #include "GameFramework/GameModeBase.h"
 #include "InputCoreTypes.h"
@@ -93,6 +94,7 @@ private:
     bool bStartMenuTestMouse = false;
     bool bStartMenuTestRain = false;
     bool bRaceRain = false;
+    FBrakeLockSmoke BrakeLockSmoke;
     TWeakObjectPtr<class ULineBatchComponent> RainStreaks;
 	double StartMenuShownAt = 0.;
 	FString StartMenuReportPath;
