@@ -357,3 +357,116 @@ mod tests {
         assert!(forces[0].is_empty() && forces[1].is_empty());
     }
 }
+
+#[cfg(test)]
+mod recoverer_rear_frozen_fixture {
+    mod geom { include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../recoverer-rear-geometry.rs")); }
+    use super::*;
+    use sim_vehicle::{ControlInput, FlatGround, Vehicle, VehicleParams};
+
+    fn car(name: &str, x: f64, z: f64, fx: f64, fz: f64, vx: f64, vz: f64) -> VehicleEntry {
+        let data=match name {
+            "flare"=>include_str!("../../../assets/vehicles/gt3_flare.spec.json"),
+            _=>include_str!("../../../assets/vehicles/gt3_ridge.spec.json"),
+        };
+        let p=VehicleParams::from_json_str(data).unwrap();
+        let h=p.mass.cg_height;
+        let v=Vehicle::new_with_velocity(p,Vec3::new(x,h,z),-fz.atan2(fx),Vec3::new(vx,0.,vz)).unwrap();
+        VehicleEntry { vehicle:v, coord:sim_track::TrackCoord::new(3290.9+x,z),
+            laps_completed:0, last_crossing:sim_track::LapCrossing::None }
+    }
+
+    // Small controlled physical replay: exact horizontal pose and velocity from the
+    // witness, stock GT3 specs/tyres/force solver but not a warm session checkpoint.
+    fn trial(brake: bool, moving_away: bool) -> (usize,f64,f64) {
+        let track=sim_track::load_track(std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tracks/aoyama_ring.track.json")).unwrap();
+        let d = if moving_away {-1.} else {1.};
+        let mut cars=[
+            car("flare",0.,0.,-0.96583174245,-0.25916991583,-2.198760373*d,-1.094000217*d),
+            car("ridge",-6.527587685,-1.326293670,0.99206253,0.12574552,0.01999794,-0.00300023)
+        ];
+        let initial_body=|entry: &VehicleEntry| -> geom::Body {
+            let car=&entry.vehicle;
+            let s=car.state();
+            let yaw=s.yaw();
+            geom::Body { center:[s.position.x,s.position.z], forward:[yaw.cos(),-yaw.sin()],
+                half:[car.params().dimensions.length/2.,car.params().dimensions.width/2.],
+                vel:[s.velocity.x,s.velocity.z] }
+        };
+        // Fixture holds an emergency stop to t+1.5, not a production restart rule.
+        let intercept = brake && geom::rear_conflict(initial_body(&cars[0]),initial_body(&cars[1]),[1.,0.]).is_some();
+        let ground=FlatGround::asphalt(0.);
+        let dt=1./240.;
+        let mut contacts=0;let mut impulse=0.;
+        for k in 0..360 {
+            let forces=compute_external_forces(&track,&cars,&[]);
+            if !forces[0].is_empty() {
+                contacts+=1;
+                impulse+=forces[0].iter().map(|w| w.force.length()).sum::<f64>()*dt;
+            }
+            let stopping=intercept && k>=43;
+            let ego=ControlInput{steer:0.,throttle:if stopping {0.}else{0.5},
+                brake:if stopping {0.50}else{0.},clutch:0.,gear:1,drs:false};
+            let hold=ControlInput{steer:0.,throttle:0.,brake:0.35,clutch:0.,gear:1,drs:false};
+            for (i,input) in [ego,hold].iter().enumerate() {
+                cars[i].vehicle.step(input,&ground,&forces[i],dt);
+                let pos=cars[i].vehicle.state().position;
+                cars[i].coord=sim_track::TrackCoord::new(3290.9+pos.x,pos.z);
+            }
+        }
+        (contacts,impulse,cars[0].vehicle.state().position.x)
+    }
+    #[test]
+    fn rearward_recovery_roll_can_brake_before_a_stopped_car() {
+        let plain=trial(false,false);
+        let guarded=trial(true,false);
+        eprintln!("unbraked {:?}, brake {:?}",plain,guarded);
+        assert!(plain.0>0&&plain.1>0.);
+        assert_eq!(guarded.0,0);
+        assert_eq!(trial(false,true),trial(true,true),"moving away must remain bit-identical");
+    }
+    #[test]
+    fn forward_aligned_backslide_stops_and_can_resume_in_existing_first_gear() {
+        let track=sim_track::load_track(std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tracks/aoyama_ring.track.json")).unwrap();
+        let mut cars=[
+            car("flare",0.,0.,1.,0.,-2.198760373,-1.094000217),
+            car("ridge",-6.527587685,-1.326293670,0.99206253,0.12574552,0.01999794,-0.00300023),
+        ];
+        let ground=FlatGround::asphalt(0.);
+        let dt=1./240.;
+        let shape=|entry:&VehicleEntry| -> geom::Body{
+            let car=&entry.vehicle;let s=car.state();let yaw=s.yaw();
+            geom::Body{center:[s.position.x,s.position.z],forward:[yaw.cos(),-yaw.sin()],
+                half:[car.params().dimensions.length/2.,car.params().dimensions.width/2.],
+                vel:[s.velocity.x,s.velocity.z]}
+        };
+        assert!(geom::rear_conflict(shape(&cars[0]),shape(&cars[1]),[1.,0.]).is_some());
+        let mut released=None;
+        let mut min_x=0.0_f64;
+        for k in 0..600 {
+            let forces=compute_external_forces(&track,&cars,&[]);
+            assert!(forces[0].is_empty(),"unexpected contact at {k}");
+            let own=shape(&cars[0]);let peer=shape(&cars[1]);
+            let safe=geom::forward_clear_frozen(own,peer);
+            if k>=43 && released.is_none() && own.vel[0].hypot(own.vel[1])<0.35 && safe {
+                released=Some(k);
+            }
+            let stop=k>=43 && released.is_none();
+            let ego=ControlInput{steer:0.,throttle:if stop {0.}else{0.5},
+                brake:if stop {0.50}else{0.},clutch:0.,gear:1,drs:false};
+            let hold=ControlInput{steer:0.,throttle:0.,brake:0.35,clutch:0.,gear:1,drs:false};
+            for (i,input) in [ego,hold].iter().enumerate(){
+                cars[i].vehicle.step(input,&ground,&forces[i],dt);
+                let pos=cars[i].vehicle.state().position;
+                cars[i].coord=sim_track::TrackCoord::new(3290.9+pos.x,pos.z);
+            }
+            min_x=min_x.min(cars[0].vehicle.state().position.x);
+        }
+        let tick=released.expect("known forward escape must not deadlock");
+        assert!(tick<240);
+        assert!(cars[0].vehicle.state().position.x>min_x+1.5);
+        eprintln!("restart at {:.3}s, stopped x {:.3}m, final x {:.3}m",tick as f64*dt,min_x,cars[0].vehicle.state().position.x);
+    }
+}
