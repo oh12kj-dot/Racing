@@ -22,14 +22,13 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 
-# Pinned until the canonical distribution rebuild is verified against the
-# shipped artifacts (docs/retention.md). Do not prune these.
+# Current shortcut target plus one rollback generation (docs/retention.md).
+# The former staging pins (immersion-phase2-work, gt3-face-audit,
+# dust-reflect-1213) were retired 2026-12-13 after the canonical
+# build_dist.ps1 output was verified end-to-end (QA census + screenshots).
 KEEP_SUBSTRINGS = [
-    "RaceSpectator-unified-dust-1213",   # current desktop shortcut target
-    "RaceSpectator-dust-venue-1213",     # rollback generation
-    "build/immersion-phase2-work",
-    "build/gt3-face-audit",
-    "build/dust-reflect-1213",
+    "RaceSpectator-unified-dust-1213",   # rollback generation (shortcut now points at dist/RaceSpectator)
+    "RaceSpectator-dust-venue-1213",     # second rollback generation
 ]
 
 

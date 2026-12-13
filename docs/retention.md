@@ -16,16 +16,22 @@ Tool: `python -I tools/clean_workspaces.py inventory|prune-dist|prune-worktrees`
 - `target/`: QA outputs carry an expiry in their directory name/date;
   regenerate instead of keeping.
 
-## Keep-pinned (never prune until the canonical rebuild is verified)
+## Keep-pinned
 
 The pinned set lives in `tools/clean_workspaces.py` (`KEEP_SUBSTRINGS`) and
-can be extended in `build/.keep-workspaces.json`. As of 2026-12-13:
+can be extended in `build/.keep-workspaces.json`. As of 2026-12-13 (after the
+canonical `build_dist.ps1` output was verified end-to-end and the desktop
+shortcut was switched to it):
 
-- `dist/RaceSpectator-unified-dust-1213` (current desktop shortcut target)
-- `dist/RaceSpectator-dust-venue-1213` (rollback generation)
-- `build/immersion-phase2-work`, `build/gt3-face-audit`, `build/dust-reflect-1213`
-  (provenance of shipped artifacts until `tools/ue_build/build_dist.ps1`
-  output is verified against them; see `tools/ue_build/README-distribution.md`)
+- `dist/RaceSpectator` (canonical output; also the current shortcut target)
+- `dist/RaceSpectator-unified-dust-1213` (rollback generation)
+- `dist/RaceSpectator-dust-venue-1213` (second rollback generation)
+
+Retired 2026-12-13: the staging provenance trees `build/immersion-phase2-work`,
+`build/gt3-face-audit` and `build/dust-reflect-1213` (about 12.6 GB), removed
+after symlink/junction targets were verified intact. Still tracked-dirty
+worktrees and active named-branch worktrees remain `REVIEW-*` and are not
+auto-deleted; see the inventory classes below.
 
 ## Deletion protocol
 
