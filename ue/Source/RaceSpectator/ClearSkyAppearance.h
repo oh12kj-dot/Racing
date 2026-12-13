@@ -1,6 +1,8 @@
 #pragma once
 
 #include "Components/SkyAtmosphereComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Engine/SkyLight.h"
 #include "EngineUtils.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -13,6 +15,14 @@ namespace RaceClearSky
         {
             return;
         }
+        // Retain fixed broadcast exposure. A neutral lower hemisphere gives
+        // recessed surfaces light reflected by the track and pit apron.
+        for (TActorIterator<ASkyLight> It(World); It; ++It)
+            if (auto* Fill=It->FindComponentByClass<USkyLightComponent>())
+            {
+                Fill->SetIntensity(1.31f);
+                Fill->SetLowerHemisphereColor(FLinearColor(.088f,.085f,.079f));
+            }
         for (TActorIterator<ASkyAtmosphere> It(World); It; ++It)
         {
             if (auto* Sky = It->FindComponentByClass<USkyAtmosphereComponent>())

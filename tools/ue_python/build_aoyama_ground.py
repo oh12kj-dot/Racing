@@ -12,40 +12,29 @@ color=lib.create_material_expression(mat,u.MaterialExpressionVertexColor,-520,-1
 coord=lib.create_material_expression(mat,u.MaterialExpressionTextureCoordinate,-520,80)
 shade=lib.create_material_expression(mat,u.MaterialExpressionCustom,-230,30)
 shade.set_editor_property("output_type",u.CustomMaterialOutputType.CMOT_FLOAT3)
+grain=lib.create_material_expression(mat,u.MaterialExpressionTextureObject,-520,270)
+grain.set_editor_property("texture",ml.load_asset("/Game/Spike/Materials/Aoyama/T_AoyamaAggregate"))
+grain.set_editor_property("sampler_type",u.MaterialSamplerType.SAMPLERTYPE_MASKS)
 instruct=[]
-for field in ("Tint","UVm"):
+for field in ("Tint","UVm","Grain"):
     obj=u.CustomInput()
     obj.set_editor_property("input_name",field)
     instruct.append(obj)
 shade.set_editor_property("inputs",instruct)
 shade.set_editor_property("code",'''
-struct TurfLayer
-{
-    float Hash(float2 Cell) {
-        float3 H=frac(float3(Cell.xyx)*float3(.1031,.1030,.0973));
-        H += dot(H,H.yzx+33.33);
-        return frac((H.x+H.y)*H.z);
-    }
-    float Noise(float2 P) {
-        float2 I=floor(P), S=frac(P);
-        S=S*S*(3.-2.*S);
-        return lerp(lerp(Hash(I),Hash(I+float2(1.,0.)),S.x),
-                    lerp(Hash(I+float2(0.,1.)),Hash(I+1.),S.x),S.y);
-    }
-};
-TurfLayer L;
-float Footprint=max(length(ddx(UVm)),length(ddy(UVm)));
-float Broad=L.Noise(UVm*0.28+17.29);
-float Tuft=L.Noise(UVm*1.28+10.42);
-float Grains=L.Noise(UVm*10.1+33.16);
-float AA=(1.0-smoothstep(.16,.72,Footprint));
-float FineAA=(1.0-smoothstep(.027,.09,Footprint));
-float Shade=0.88+Broad*.23+(Tuft-.5)*.22*AA+(Grains-.5)*.18*FineAA;
-float3 TurfColor=Tint.rgb*Shade;
-float Dust=smoothstep(.63,.92,Broad)*Tuft*.08*AA;
-return lerp(TurfColor,TurfColor*float3(1.28,1.02,.68),Dust);
+// The broad relief and soil colour survive oblique TV views; individual
+// tufts fade with their mip levels. No procedural noise evaluated per hash.
+float2 across=float2(.892*UVm.x-.452*UVm.y,.452*UVm.x+.892*UVm.y);
+float3 meadow=Texture2DSample(Grain,GrainSampler,UVm/151.).rgb;
+float3 clumps=Texture2DSample(Grain,GrainSampler,across/24.).rgb;
+float3 thatch=Texture2DSample(Grain,GrainSampler,UVm/3.9).rgb;
+float value=.91+(meadow.r-.47)*1.21+(clumps.r-.47)*.82+(thatch.r-.47)*.69;
+float soil=smoothstep(.51,.65,meadow.r+(clumps.r-.47)*.69+(thatch.r-.47)*.23);
+float3 field=lerp(Tint.rgb*float3(.89,1.,.97),Tint.rgb*float3(1.39,1.03,.78),soil);
+return field*max(value,.30);
 ''')
 assert lib.connect_material_expressions(color,"",shade,"Tint")
+assert lib.connect_material_expressions(grain,"",shade,"Grain")
 assert lib.connect_material_expressions(coord,"",shade,"UVm")
 assert lib.connect_material_property(shade,"",u.MaterialProperty.MP_BASE_COLOR)
 for i,(prop,value) in enumerate((

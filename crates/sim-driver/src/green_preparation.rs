@@ -39,6 +39,7 @@ struct Matching {
 #[derive(Default)]
 pub(crate) struct GreenPreparation {
     pub enabled: bool,
+    pub wet_return_room: bool,
     active: Option<Attempt>,
     matching: Option<Matching>,
     pub status: (bool, bool, bool),

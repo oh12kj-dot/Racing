@@ -21,6 +21,32 @@ namespace
         {2007.0,1.0,100}, {2380.0,-1.0,150}, {2848.0,-1.0,100},
         {3300.0,-1.0,150}, {3532.0,1.0,150},
     };
+    // Mount both legs behind the actual exported wall, including curved
+    // sections where a fixed offset from the white line is not safe.
+    bool CornerAnchor(const FTrackGeometry& Track, double S, bool bLeft, FVector& Centre, FVector& Along)
+    {
+        for (const FVenueWall& Wall:Track.VenueWalls)
+        {
+            const auto& Points=Wall.Points;
+            if (Wall.bLeft!=bLeft || Points.Num()<2 || S<Points[0].S || S>Points.Last().S) continue;
+            int32 Lo=0,Hi=Points.Num()-1;
+            while (Hi-Lo>1)
+            {
+                const int32 Mid=(Lo+Hi)/2;
+                if (Points[Mid].S<=S) Lo=Mid; else Hi=Mid;
+            }
+            const auto& A=Points[Lo];
+            const auto& B=Points[Hi];
+            const double T=(S-A.S)/(B.S-A.S);
+            const FVector3d In=FMath::Lerp(A.Inward,B.Inward,T);
+            const FVector3d P=FMath::Lerp(A.Top,B.Top,T);
+            const FVector3d Edge=B.Top-A.Top;
+            Centre=100.*FVector(P.X,P.Z,P.Y)-185.*FVector(In.X,In.Z,0.).GetSafeNormal();
+            Along=FVector(Edge.X,Edge.Z,0.).GetSafeNormal();
+            return !Along.IsNearlyZero();
+        }
+        return false;
+    }
     constexpr double BoardOffsetM=2.65;
     struct FStrip
     {
@@ -186,16 +212,13 @@ bool SpawnVenueRoadDetail(UWorld* World,const FTrackGeometry& Track)
     {
         const FApproach& A=Approaches[I];
         const double S=A.TurnIn+8.0;
-        const FTrackStation F=Track.At(S);
-        const double Edge=A.Exterior>0.0 ? F.WidthLeft : F.WidthRight;
-        const double T=A.Exterior*(Edge+5.4);
-        const FVector Centre=Track.ToUe(S,T,0.0);
-        const FVector Along=(Track.ToUe(S+1,T)-Track.ToUe(S-1,T)).GetSafeNormal2D();
-        const FVector Across=(Track.ToUe(S,T+1)-Centre).GetSafeNormal2D();
+        FVector Centre,Along;
+        if (!CornerAnchor(Track,S,A.Exterior>0.,Centre,Along)) continue;
+        const FVector Across=(Track.ToUe(S,1.)-Track.ToUe(S,0.)).GetSafeNormal2D();
         auto P=[&](double Fwd,double X,double Z) { return Centre+100.0*(Along*Fwd+Across*X+FVector(0,0,Z)); };
         for (double Side:{-0.85,0.85})
             for (double Fwd:{-0.05,0.05})
-                CornerPost.Quad(P(Fwd,Side-0.04,0.0),P(Fwd,Side+0.04,0.0),P(Fwd,Side+0.04,3.1),P(Fwd,Side-0.04,3.1),-Along);
+                CornerPost.Quad(P(Fwd,Side-0.04,-2.5),P(Fwd,Side+0.04,-2.5),P(Fwd,Side+0.04,3.1),P(Fwd,Side-0.04,3.1),-Along);
         CornerPanel.Quad(P(-0.06,-1.05,2.0),P(-0.06,1.05,2.0),P(-0.06,1.05,3.3),P(-0.06,-1.05,3.3),-Along);
         CornerPanel.Quad(P(0.06,1.05,2.0),P(0.06,-1.05,2.0),P(0.06,-1.05,3.3),P(0.06,1.05,3.3),Along);
         VenueDigits(I+1,1,0.95,[&](double X0,double X1,double Z0,double Z1) {

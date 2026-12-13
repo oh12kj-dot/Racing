@@ -37,14 +37,14 @@ void PlantLobe(FMesh& M,const FVector& Center,const FVector& Radii,double Spin,u
 {
     // Smooth normals on an irregular ellipsoid give a rounded canopy under
     // the sun; independent lobes break the toy sphere/cone silhouettes.
-    const int32 Sides=bNear?10:6, Rings=bNear?4:3;
+    const int32 Sides=bNear?11:7, Rings=bNear?4:3;
     const int32 First=M.V.Num();
     for(int32 J=0;J<=Rings;++J)
         for(int32 I=0;I<Sides;++I)
         {
             const double T=UE_PI*J/Rings,A=2.*UE_PI*I/Sides;
             const FVector UnitVector(FMath::Sin(T)*FMath::Cos(A),FMath::Sin(T)*FMath::Sin(A),FMath::Cos(T));
-            const double Ripple=1.+FMath::Sin(4.*A+Spin+1.2*T)*(bNear?.162:.105)*FMath::Sin(T);
+            const double Ripple=1.+FMath::Sin(3.*A+Spin+1.2*T)*(bNear?.198:.143)*FMath::Sin(T);
             const double Random=1.+(Unit(Key+23u*I+97u*J)-.5)*.15*FMath::Sin(T);
             const auto Rotate=[&](const FVector& V){
                 return FVector(FMath::Cos(Spin)*V.X-FMath::Sin(Spin)*V.Y,
@@ -103,7 +103,7 @@ void PlantPine(FMesh* M,const FVector& Base,double H,double R,uint32 Key,bool bN
         }
         else
         {
-            PlantLobe(M[Tone],Centre,FVector(Spread*.82,Spread*.74,H*(.10-.04*T)),Angle,Key+41u*I,false);
+            PlantLobe(M[Tone],Centre,FVector(Spread*.91,Spread*.79,H*(.146-.066*T)),Angle,Key+41u*I,false);
         }
     }
     PlantLobe(M[PineLight],Base+Lean+FVector(0,0,H*.95),FVector(R*.13,R*.13,H*.075),Spin,Key+313u,bNear);

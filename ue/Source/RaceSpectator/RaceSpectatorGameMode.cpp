@@ -764,7 +764,6 @@ bool ARaceSpectatorGameMode::QueueBroadcastIntro(uint32 Laps)
 	if (!Viewport || !FSlateApplication::IsInitialized()) return false;
 
 	SAssignNew(BroadcastIntro, SRaceBroadcastIntro, Laps, bRaceRain)
-        .Subtitle_Lambda([this]{return RaceAudio.CurrentSubtitle();})
 		.Visibility(EVisibility::HitTestInvisible);
 	Viewport->AddViewportWidgetContent(BroadcastIntro.ToSharedRef(), 30);
 	BroadcastIntroPendingLaps = Laps;
@@ -776,9 +775,10 @@ bool ARaceSpectatorGameMode::QueueBroadcastIntro(uint32 Laps)
 void ARaceSpectatorGameMode::TraceBroadcastIntro(const TCHAR* Stage, int64 Published, int64 Target)
 {
 	if (BroadcastIntroReportPath.IsEmpty()) return;
-	FFileHelper::SaveStringToFile(FString::Printf(TEXT("%s frame=%llu painted=%d published=%lld target=%lld live_s=%.3f\n"),
+	FFileHelper::SaveStringToFile(FString::Printf(TEXT("%s frame=%llu painted=%d published=%lld target=%lld live_s=%.3f subtitle=%d\n"),
 		Stage, static_cast<unsigned long long>(GFrameCounter), BroadcastIntro && BroadcastIntro->HasPainted(),
-		static_cast<long long>(Published), static_cast<long long>(Target), PlaySeconds),
+		static_cast<long long>(Published), static_cast<long long>(Target), PlaySeconds,
+			!RaceAudio.CurrentSubtitle().English.IsEmpty() || !RaceAudio.CurrentSubtitle().Japanese.IsEmpty()),
 		*BroadcastIntroReportPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
 		&IFileManager::Get(), FILEWRITE_Append);
 }
@@ -1456,6 +1456,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 		const int64 Target = FMath::Min(Needed, Recording->MaxFrames());
 		if (BroadcastIntro)
 		{
+			// Loading only prepares the card. The first Playing tick owns the grid call.
 			BroadcastIntro->SetPrerollProgress(Published, Target);
 			if (Published > 0)
 			{
@@ -1475,12 +1476,6 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 					TraceBroadcastIntro(TEXT("grid_preview"), Published, Target);
 					if (!BroadcastIntroCapturePath.IsEmpty())
 						FScreenshotRequest::RequestScreenshot(BroadcastIntroCapturePath, true, false);
-				}
-				if (bGridPreviewShown)
-				{
-					const auto* Ear = AppCam ? AppCam.Get() : Camera.Get();
-					if (Ear) RaceAudio.Update(*Recording,0.,DeltaSeconds,1.,true,Ear->GetActorTransform(),
-						INDEX_NONE,-1,true,TotalLaps,{},true);
 				}
 			}
 		}

@@ -4,6 +4,8 @@
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/LineBatchComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Engine/SkyLight.h"
 #include "Components/VolumetricCloudComponent.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/ExponentialHeightFog.h"
@@ -19,6 +21,14 @@ namespace RaceRain
     {
         UWorld* World = Owner ? Owner->GetWorld() : nullptr;
         if (!World) return nullptr;
+        // Retain fixed broadcast exposure. A neutral lower hemisphere gives
+        // recessed surfaces light reflected by the track and pit apron.
+        for (TActorIterator<ASkyLight> It(World); It; ++It)
+            if (auto* Fill=It->FindComponentByClass<USkyLightComponent>())
+            {
+                Fill->SetIntensity(2.60f);
+                Fill->SetLowerHemisphereColor(FLinearColor(.088f,.085f,.079f));
+            }
         for (TActorIterator<ASkyAtmosphere> It(World); It; ++It)
             if (auto* Sky = It->FindComponentByClass<USkyAtmosphereComponent>())
             {
@@ -27,7 +37,7 @@ namespace RaceRain
             }
         for (TActorIterator<ADirectionalLight> It(World); It; ++It)
             if (auto* Sun = It->FindComponentByClass<UDirectionalLightComponent>())
-                Sun->SetIntensity(Sun->Intensity * .48f);
+                Sun->SetIntensity(Sun->Intensity * .82f);
         for (TActorIterator<AExponentialHeightFog> It(World); It; ++It)
             if (auto* Fog = It->FindComponentByClass<UExponentialHeightFogComponent>())
             {
@@ -39,8 +49,8 @@ namespace RaceRain
                 if (auto* Parent = Cloud->GetMaterial())
                     if (auto* Material = UMaterialInstanceDynamic::Create(Parent,Cloud))
                     {
-                        Material->SetScalarParameterValue(TEXT("Cloud_GlobalCoverage"),.34f);
-                        Material->SetScalarParameterValue(TEXT("Cloud_GlobalDensity"),.019f);
+                        Material->SetScalarParameterValue(TEXT("Cloud_GlobalCoverage"),.29f);
+                        Material->SetScalarParameterValue(TEXT("Cloud_GlobalDensity"),.014f);
                         Cloud->SetMaterial(Material);
                     }
 

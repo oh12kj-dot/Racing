@@ -1475,13 +1475,27 @@ impl Driver {
         let (target_offset, target_owner) = {
             let t_ref = obs.trajectory.t_at(s_p);
             let wanted = t_ref + target_offset;
+            let wet_pair = self.green_prep.wet_return_room && view_fresh && view.is_complete();
+            let room_bounds = if wet_pair
+                && !near_hazard.is_some_and(|h| h.yellow)
+                && rejoin_cmd.is_none() && pit_cmd.is_none() && retire.is_none()
+                && !self.yielding.is_active()
+                && target_owner == PathOwner::Scenario
+                && intent.avoidance.and_then(|a| a.lateral_target).is_none()
+            {
+                crate::wet_room::InsideLine {
+                    track: obs.track, view: &view, ego: ego_body, s: s_p, t: perceived.t, speed: v_p,
+                }.bounds(obs.speed_profile.v_at(s_p), room.bounds)
+            } else {
+                room.bounds
+            };
             let clamped = side_clearance_target_with_room(
                 view.relative_cars(obs.track),
                 &ego_body,
                 perceived.t,
                 perceived.speed,
                 wanted,
-                room.bounds,
+                room_bounds,
                 &pair,
             );
             let (target_offset, target_owner) = if clamped == wanted {
@@ -1489,7 +1503,15 @@ impl Driver {
             } else {
                 let (t, owner) =
                     side_clamped(obs.corridor, s_p, obs.ego_half_width, clamped, target_owner);
-                (t - t_ref, owner)
+                if wet_pair && owner == PathOwner::Engagement
+                    && self.engagement.status().return_decision != "-"
+                    && crate::wet_room::reversed_by_limit(wanted, clamped, t)
+                {
+                    // Keep the offset; the planner clips the realised aim at each station.
+                    (target_offset, owner)
+                } else {
+                    (t - t_ref, owner)
+                }
             };
             self.diag_side = (wanted, clamped, target_offset);
             if room.active {
@@ -2412,6 +2434,11 @@ impl Driver {
     /// Select the dry spectator preset's pace recovery after an abandoned pass.
     pub fn set_clear_road_release(&mut self, enabled: bool) {
         self.engagement.clear_road_release = enabled;
+    }
+
+    /// Allow extra side room on a wet corner exit; off in stock drivers.
+    pub fn set_wet_return_room(&mut self, enabled: bool) {
+        self.green_prep.wet_return_room = enabled;
     }
 
     pub fn last_input(&self) -> ControlInput {
