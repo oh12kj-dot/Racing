@@ -859,15 +859,30 @@ pub mod ffi {
             n => n,
         };
         if setup.preset == SIM_PRESET_APP {
-            config.pit_call_policy = match config.total_laps {
-                5 => sim_session::PitCallPolicy::Disabled,
-                8 => sim_session::PitCallPolicy::Laps { first: 3, last: 5 },
-                _ => sim_session::PitCallPolicy::Legacy,
-            };
+            config = config.with_desktop_pits();
         }
         let arm = sim_session::StrategyArm::from_code(setup.arm)
             .ok_or_else(|| format!("unknown arm {}", setup.arm))?;
         Ok((config, arm))
+    }
+
+    #[test]
+    fn desktop_drive_audit_tracks_the_actual_menu_formats() {
+        use sim_session::{Pb2Config, PitCallPolicy};
+        for (laps, policy) in [
+            (5, PitCallPolicy::Disabled),
+            (8, PitCallPolicy::Laps { first: 3, last: 5 }),
+            (12, PitCallPolicy::Legacy),
+        ] {
+            let request = SimRaceSetup {
+                preset: SIM_PRESET_APP, mixed: 3, follow_gap_dr: 1, follow_gap_geom: 1,
+                seed: 8, arm: SIM_ARM_ALL, total_laps: laps,
+            };
+            let (cfg, arm) = config_from_setup(&request).unwrap();
+            assert_eq!(arm, sim_session::StrategyArm::All);
+            assert_eq!(cfg.pit_call_policy, policy);
+            assert_eq!(cfg, Pb2Config::app_gt3(true, laps).with_desktop_pits());
+        }
     }
 
     /// ABI 版を返す（[`SIM_FFI_ABI_VERSION`]）。
