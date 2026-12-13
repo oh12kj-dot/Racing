@@ -893,6 +893,49 @@ pub struct PassEvent {
     pub opponent: Option<usize>,
 }
 
+// Conservative in both lateral lanes until we qualify planned yielding as a separate arm.
+fn cooldown_close_to_competitor(ds: f64, longitudinal: f64, other: f64) -> bool {
+    if !ds.is_finite() || !longitudinal.is_finite() || !other.is_finite() {
+        return true;
+    }
+    // Use the worst gradual deceleration in the budget, not a fixed sight distance.
+    let closing = (other - longitudinal + 0.8 * 3.0).max(0.0);
+    ds.abs() <= 14.0 || (ds < 0.0 && -ds <= 14.0 + 6.0 * closing)
+}
+
+fn cooldown_pace(previous: Option<f64>, speed: f64, threatened: bool) -> Option<f64> {
+    if threatened || !speed.is_finite() {
+        return None;
+    }
+    Some((previous.unwrap_or(speed).min(speed.max(35.0)) - 0.8 * sim_core::SIM_DT).max(35.0))
+}
+
+
+#[cfg(test)]
+mod cooldown_pace_tests {
+    use super::*;
+
+    #[test]
+    fn ceiling_eases_from_observed_speed_and_discards_stale_limit_when_approached() {
+        let a = cooldown_pace(None, 62.0, false).unwrap();
+        assert!((62.0 - a - 0.8 * sim_core::SIM_DT).abs() < 1e-10);
+        let b = cooldown_pace(Some(a), 62.0, false).unwrap();
+        assert!((a - b - 0.8 * sim_core::SIM_DT).abs() < 1e-10);
+        assert_eq!(cooldown_pace(Some(35.0), 49.0, true), None);
+        assert!(cooldown_pace(None, 49.0, false).unwrap() > 48.9);
+        assert_eq!(cooldown_pace(Some(35.0), 20.0, false), Some(35.0));
+    }
+
+    #[test]
+    fn rear_guard_uses_closing_speed_and_relative_station() {
+        assert!(cooldown_close_to_competitor(-52.0, 45.0, 57.0));
+        assert!(!cooldown_close_to_competitor(-52.0, 45.0, 43.0));
+        assert!(cooldown_close_to_competitor(5.0, 45.0, 62.0));
+        assert!(!cooldown_close_to_competitor(30.0, 45.0, 62.0));
+        assert!(cooldown_close_to_competitor(f64::NAN, 45.0, 62.0));
+    }
+}
+
 // ---------------------------------------------------------------------------------------
 // The session
 // ---------------------------------------------------------------------------------------
@@ -934,6 +977,8 @@ pub struct RaceSession {
     /// [`Pb2Config::incident_flags`].
     incident_flags: bool,
     clear_post_finish_blockers: bool,
+    cooldown_finish_crossing: Option<u32>,
+    cooldown_pace: [Option<f64>; CARS],
 }
 
 impl RaceSession {
@@ -1184,6 +1229,9 @@ impl RaceSession {
             passes: Vec::new(),
             incident_flags: config.incident_flags,
             clear_post_finish_blockers: config.spectator_gt3 && config.incident_flags,
+            cooldown_finish_crossing: (config.spectator_gt3 && matches!(config.total_laps, 5 | 8))
+                .then_some(config.total_laps + GRID_LINE_CROSSINGS),
+            cooldown_pace: [None; CARS],
         })
     }
 
@@ -1287,6 +1335,11 @@ impl RaceSession {
             let incidents = self.track_incidents();
             self.world.set_track_incidents(&incidents);
         }
+        if self.rc.state() == RaceState::Finished {
+            if let Some(crossing) = self.cooldown_finish_crossing {
+                self.update_cooldown_paces(crossing);
+            }
+        }
         let overrides: Vec<Option<ControlInput>> = (0..CARS)
             .map(|i| {
                 (self.rc.is_held(i) && !(self.hazard_latched[i] && self.hold_start[i].is_none()))
@@ -1302,6 +1355,35 @@ impl RaceSession {
                 self.cross[i].push(now);
             }
         }
+    }
+
+    /// Pace-only cooldown: do not snap steering, impose a pedal input, or slow
+    /// an unfinished car. A finish here is that car's confirmed crossing, never
+    /// its standing, a winner's flag alone, or a nominal lap suggested by position.
+    fn update_cooldown_paces(&mut self, finish_crossing: u32) {
+        let track = self.world.track();
+        let cars = self.world.vehicles();
+        let coords: [_; CARS] = std::array::from_fn(|i| {
+            let car = &cars[i];
+            let frame = track.frame_at(car.coord.s);
+            let vel = car.vehicle.state().velocity.xz();
+            (car.coord.s, vel.dot(frame.tangent.xz()), vel.length())
+        });
+        let competitive: [_; CARS] = std::array::from_fn(|i| !self.rc.is_retired(i)
+            && !self.pit.holds_call(i) && self.cross[i].len() < finish_crossing as usize);
+        for i in 0..CARS {
+            let (s, longitudinal, speed) = coords[i];
+            if self.cross[i].len() < finish_crossing as usize || self.rc.is_retired(i)
+                || self.pit.holds_call(i) {
+                self.cooldown_pace[i] = None;
+                continue;
+            }
+            let threatened = coords.iter().enumerate().any(|(j, (sj, vj, _))| {
+                competitive[j] && cooldown_close_to_competitor(track.signed_delta_s(s, *sj), longitudinal, *vj)
+            });
+            self.cooldown_pace[i] = cooldown_pace(self.cooldown_pace[i], speed, threatened);
+        }
+        self.world.set_post_finish_paces(&self.cooldown_pace);
     }
 
     /// A stopped, broadside, powered car with no nearby lead may be the source of an

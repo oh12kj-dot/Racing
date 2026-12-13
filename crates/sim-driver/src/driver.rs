@@ -270,6 +270,7 @@ pub struct Driver {
     /// Phase 5 engagement belief (attacker Assess/Pressure). Inert (no output, no
     /// state touched) unless the driver is Following a lead.
     engagement: EngagementMachine,
+    post_finish_pace: Option<f64>,
     green_prep: crate::green_preparation::GreenPreparation,
     /// The Pressure request of the previous tick (applied to the next tick's gap law).
     pressure: Option<Pressure>,
@@ -480,6 +481,7 @@ impl Driver {
             perception,
             snapshots: SnapshotBuffer::new(preview_delay),
             yielding: YieldMachine::new(),
+            post_finish_pace: None,
             green_prep: crate::green_preparation::GreenPreparation::new(),
             engagement: {
                 let mut e = EngagementMachine::new();
@@ -1652,6 +1654,9 @@ impl Driver {
         .flatten()
         .reduce(f64::min);
         let speed_cap = green_prep.and_then(|p|p.speed).map_or(speed_cap, |v| Some(speed_cap.map_or(v, |c| c.min(v))));
+        let speed_cap = self.post_finish_pace.map_or(speed_cap, |v| {
+            Some(speed_cap.map_or(v, |c| c.min(v)))
+        });
         self.planner.set_speed_cap(match pit_cap {
             Some(p) => Some(speed_cap.map_or(p, |c| c.min(p))),
             None => speed_cap,
@@ -2216,6 +2221,11 @@ impl Driver {
     /// 能力値（読み出し）。
     pub fn model(&self) -> &DriverModel {
         &self.model
+    }
+
+    /// Optional pace target for a confirmed post-finish car; not a pedal or pose override.
+    pub fn set_post_finish_pace(&mut self, pace: Option<f64>) {
+        self.post_finish_pace = pace;
     }
 
     /// A strategist's pace mode (Phase 6C): the model's `pace` becomes the driver's own plus
