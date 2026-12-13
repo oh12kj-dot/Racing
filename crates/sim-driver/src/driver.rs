@@ -756,6 +756,13 @@ impl Driver {
         // `v_S`、車間調整則（Pressure なら時間車間と追加車間が変わる）。
         let s_p = obs.track.wrap_s(perceived.s);
         let committed_offset = self.last_plan.offset.map(|o| o.lateral);
+        let committed_owner=self.last_plan.offset.map(|o|o.owner);
+        let realised_last=|p:&crate::lateral::LateralPath,s:f64| {
+            if committed_owner==Some(PathOwner::Engagement) {
+                crate::lateral::realised_engagement_point(
+                    obs.track,obs.trajectory,obs.corridor,obs.ego_half_width,p,s).0
+            }else{p.dt(obs.track,s)}
+        };
         // Overtaking v2 6.36 P: while the ego holds a set-up offset on the latched opponent and
         // that opponent has not turned in yet (its station's reference curvature below
         // `TURN_IN_KAPPA`), the opponent's predicted overlap does not put it in path; its current
@@ -817,7 +824,7 @@ impl Driver {
         // in the observation.
         let any_hazard = obs.track_hazards.iter().any(|&h| h);
         let hz_planned_t = |s: f64| {
-            obs.trajectory.t_at(s) + committed_offset.map_or(0.0, |p| p.dt(obs.track, s))
+            obs.trajectory.t_at(s) + committed_offset.map_or(0.0, |p| realised_last(&p,s))
         };
         let hz_line_t = |s: f64| obs.trajectory.t_at(s);
         let hz_transition_len = |delta: f64| {
@@ -922,7 +929,7 @@ impl Driver {
         let gap_fix_used;
         let mut interaction = {
             let planned_t = |s: f64| {
-                obs.trajectory.t_at(s) + committed_offset.map_or(0.0, |p| p.dt(obs.track, s))
+                obs.trajectory.t_at(s) + committed_offset.map_or(0.0, |p| realised_last(&p,s))
             };
             let transition_len = |delta: f64| {
                 offset_transition_length(delta, v_p, self.model.reaction_time, envelope)
@@ -1729,7 +1736,7 @@ impl Driver {
                 self.last_limiter = (0, v_free, v_free);
             }
         }
-        let mut input = self.controller.update(
+        let mut input = self.controller.update_realised(
             &plan,
             &perceived,
             &stabilise,
@@ -1738,6 +1745,7 @@ impl Driver {
             &self.state,
             &mut self.rng_precision,
             obs.own_aero_wake,
+            Some((obs.corridor,obs.ego_half_width)),
         );
         // Flagged caps at the pedals (docs/stopped-car-on-track.md A3.6): the eye, approach/yellow
         // and queue caps are Planner targets; an overshoot is cut here, the way a driver lifts and

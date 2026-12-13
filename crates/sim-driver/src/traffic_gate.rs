@@ -248,8 +248,11 @@ pub(crate) fn check_traffic(ctx: &GeometryCtx<'_>, query: &TrafficQuery<'_>) -> 
         report.uncertainty_s = uncertainty_s;
         report.uncertainty_t = uncertainty_t;
         let s_ego = track.wrap_s(start + v * x);
-        let q = query.path.dt(track, s_ego);
-        let slope = query.path.dt1(track, s_ego);
+        let (q,slope)=if ctx.realise_engagement {
+            let (q,d,_,_)=crate::lateral::realised_engagement_point(
+                track,ctx.trajectory,ctx.corridor,0.5*ctx.vehicle_width,query.path,s_ego);
+            (q,d)
+        }else{(query.path.dt(track,s_ego),query.path.dt1(track,s_ego))};
         let h = ctx.trajectory.heading_offset_at(s_ego);
         let t_ego = ctx.trajectory.t_at(s_ego) + q;
         let yaw = (h.dtan() + slope).datan();

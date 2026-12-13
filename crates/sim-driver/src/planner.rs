@@ -942,10 +942,27 @@ impl Planner {
             }
         }
 
+        let shape_owner=self.owner;
+        let shape_half_width=self.ego_half_width;
+        let physical_offset = |p: &LateralPath, station: f64| {
+            if shape_owner == PathOwner::Engagement {
+                crate::lateral::realised_engagement_point(
+                    track, trajectory, corridor, shape_half_width, p, station,
+                ).0
+            } else { p.dt(track, station) }
+        };
+        let physical_kappa = |p: &LateralPath, station: f64| {
+            if shape_owner == PathOwner::Engagement {
+                crate::lateral::realised_engagement_kappa(
+                    track, trajectory, corridor, shape_half_width, p, station,
+                )
+            } else { p.kappa_path(track, trajectory, station) }
+        };
+
         // --- 1. 横位置 ---
         let t_path = match &self.lateral {
             None => t_ref,
-            Some(p) => t_ref + p.dt(track, s),
+            Some(p) => t_ref + physical_offset(p,s),
         };
         // 最終クランプ（唯一の出口）。縁石可の limits。
         // Engagement-owned paths (attack, alongside, return) clamp to the limits minus the
@@ -1004,7 +1021,7 @@ impl Planner {
         let mut a_min = a_ref;
         let a_deliv = self.late_braking.map(|_| {
             let kappa_now = match &self.lateral {
-                Some(p) => p.kappa_path(track, trajectory, s),
+                Some(p) => physical_kappa(p,s),
                 None => trajectory.curvature_at(s),
             };
             deliverable_brake_decel(envelope, v, kappa_now, 1.0, 1.0)
@@ -1018,7 +1035,7 @@ impl Planner {
             let (v_i, kappa_i) = match &self.lateral {
                 Some(p) => {
                     let v_prof_i = profile_v_at(s_i);
-                    let kappa_path_i = p.kappa_path(track, trajectory, s_i);
+                    let kappa_path_i = physical_kappa(p,s_i);
                     let kappa_ref_i = trajectory.curvature_at(s_i);
                     let v_i = if kappa_path_i.abs() > kappa_ref_i.abs() {
                         v_prof_i.min(
@@ -1227,7 +1244,7 @@ impl Planner {
         let owner = self.owner;
         let aim_engaged = (owner == PathOwner::Engagement).then_some(self.ego_half_width);
         let offset = self.lateral.map(|p| {
-            let aim_t_raw = trajectory.t_at(aim_s) + p.dt(track, aim_s);
+            let aim_t_raw = trajectory.t_at(aim_s) + physical_offset(&p,aim_s);
             let engaged = aim_engaged;
             let aim_t = clamp_target(corridor, engaged, aim_s, aim_t_raw);
             PlanOffset {

@@ -507,6 +507,7 @@ pub(crate) struct GeometryCtx<'a> {
     /// applied to samples clamped at the engagement bound (set only by the engagement machine's
     /// commit checks with ownership on).
     pub(crate) exempt_clamped_heading: bool,
+    pub(crate) realise_engagement: bool,
 }
 
 /// The partition points of a [`GeometryCtx`], built once and shared so that the
@@ -571,6 +572,7 @@ impl<'a> GeometryCtx<'a> {
             station_step: table.station_step,
             knots: Cow::Owned(table.knots),
             exempt_clamped_heading: false,
+            realise_engagement: false,
         }
     }
 
@@ -594,6 +596,7 @@ impl<'a> GeometryCtx<'a> {
             station_step: table.station_step,
             knots: Cow::Borrowed(&table.knots),
             exempt_clamped_heading: false,
+            realise_engagement: false,
         }
     }
 
@@ -860,14 +863,58 @@ pub(crate) fn engagement_bounds(corridor: &Corridor, s: f64, half_width: f64) ->
     }
 }
 
+/// C2 upper stop for constant bounds, never outside the upper limit.
+fn smooth_ceiling(x:f64, cap:f64, band:f64)->f64 {
+    let d=x-cap;
+    if d<=-band {return x;}
+    if d>=band {return cap;}
+    let u=(d+band)/(2.0*band);
+    x-band*u*u*u*(2.0-u)
+}
+
+/// Canonical physical engagement offset. Outside the bounded blend region
+/// preserve existing raw offsets/derivatives exactly.
+pub(crate) fn realised_engagement_point(
+    track:&Track, trajectory:&Trajectory, corridor:&Corridor, half_width:f64,
+    path:&LateralPath, s:f64,
+)->(f64,f64,f64,bool) {
+    const BLEND:f64=0.45;
+    let q_at=|x:f64| {
+        let x=track.wrap_s(x);
+        let (lo,hi)=engagement_bounds(corridor,x,half_width);
+        let reference=trajectory.t_at(x);
+        let q=path.dt(track,x);
+        let raw=reference+q;
+        if hi-lo<=2.0*BLEND {return ((lo+hi)*0.5-reference,true);}
+        if raw>=lo+BLEND && raw<=hi-BLEND {return (q,false);}
+        let t=-smooth_ceiling(-smooth_ceiling(raw,hi,BLEND),-lo,BLEND);
+        (t-reference,true)
+    };
+    let (c,hit)=q_at(s);
+    let (m,lo)=q_at(s-REALISED_FD_M);
+    let (p,hi)=q_at(s+REALISED_FD_M);
+    if !(hit||lo||hi) {return (c,path.dt1(track,s),path.dt2(track,s),false);}
+    (c,(p-m)/(2.0*REALISED_FD_M),(p-2.0*c+m)/(REALISED_FD_M*REALISED_FD_M),true)
+}
+
+pub(crate) fn realised_engagement_kappa(
+    track:&Track, trajectory:&Trajectory, corridor:&Corridor, half_width:f64,
+    path:&LateralPath,s:f64,
+)->f64 {
+    let (q,_,d2,clipped)=realised_engagement_point(track,trajectory,corridor,half_width,path,s);
+    if !clipped {return path.kappa_path(track,trajectory,s);}
+    let k=trajectory.curvature_at(s);
+    k/(1.0-k*q).max(0.5)+d2
+}
+
 /// Gate G for a path as the Planner **realises** it (Phase 5 Amendment 1): the lateral target
 /// is `clamp_limits(s, t_ref + q)`, so on the stations where the clamp is active the offset
 /// the car drives is `q_eff = clamp(t_ref + q) - t_ref`, not `q`.
 ///
-/// * Containment is the clamp itself (the limits pulled in by [`ENGAGEMENT_LIMIT_MARGIN_M`], as
-///   the Planner clamps an engagement-owned target): there is no body-clearance gate.
-/// * Where the clamp is inactive the path's own `(q, q', q'')` are used (bitwise the values of
-///   [`check_geometry`]); where it is active they are central differences of `q_eff`.
+/// * Containment uses the same smooth realized curve that the Controller uses:
+///   path, heading, curvature and complete projected body at the corridor knots.
+/// * Where the bound stays inactive, the raw offset and its derivatives are
+///   unchanged; near the bound the smoother's center differences are shared.
 /// * The denominator `1 - K q_eff >= 0.5` and the heading change `<= 0.15 rad` hold at every
 ///   sample over `length`.
 /// * The curvature/envelope ratio holds over the first `envelope_length` metres (the transition
@@ -901,32 +948,16 @@ pub(crate) fn check_geometry_realised(
         report.envelope_ok = false;
         return report;
     }
-    let q_eff = |x: f64| -> f64 {
-        let x = ctx.track.wrap_s(x);
-        let t_ref = ctx.trajectory.t_at(x);
-        let (right, left) = engagement_bounds(ctx.corridor, x, 0.5 * ctx.vehicle_width);
-        sim_math::clamp(t_ref + path.dt(ctx.track, x), right, left) - t_ref
-    };
     for dist in ctx.sample_distances(path, start, length) {
         let s = ctx.track.wrap_s(start + dist);
-        let q_path = path.dt(ctx.track, s);
-        let t_ref = ctx.trajectory.t_at(s);
-        let (right, left) = engagement_bounds(ctx.corridor, s, 0.5 * ctx.vehicle_width);
-        let raw = t_ref + q_path;
-        let clamped = !(raw >= right && raw <= left);
-        let (q, d, e) = if !clamped {
-            (q_path, path.dt1(ctx.track, s), path.dt2(ctx.track, s))
-        } else {
-            let (m, c, p) = (q_eff(s - REALISED_FD_M), q_eff(s), q_eff(s + REALISED_FD_M));
-            (
-                c,
-                (p - m) / (2.0 * REALISED_FD_M),
-                (p - 2.0 * c + m) / (REALISED_FD_M * REALISED_FD_M),
-            )
-        };
+        let (q,d,e,clamped)=realised_engagement_point(
+            ctx.track,ctx.trajectory,ctx.corridor,0.5*ctx.vehicle_width,path,s);
         let v_eval = v.max(0.0).min(speed_at(s).max(0.0));
         let g = point_gates(ctx, v_eval, s, q, d, e);
         report.denominator_ok &= g.denominator >= DENOMINATOR_LIMIT;
+        let body_clearance=g.body_clearance+BODY_CLEARANCE_M-0.10;
+        report.body_ok &= body_clearance>=0.0;
+        report.min_body_clearance=report.min_body_clearance.min(body_clearance);
         // Amendment 4 A: along the bound the realised path runs along the track edge.
         report.heading_ok &=
             g.heading_add <= HEADING_ADD_LIMIT_RAD || (clamped && ctx.exempt_clamped_heading);
@@ -943,7 +974,7 @@ pub(crate) fn check_geometry_realised(
         report.points += 1;
     }
     report.pass =
-        report.denominator_ok && report.heading_ok && report.envelope_ok && report.points > 0;
+        report.denominator_ok && report.heading_ok && report.envelope_ok && report.body_ok && report.points > 0;
     report
 }
 
@@ -1659,6 +1690,36 @@ mod tests {
     }
 
     // ---- gate G ----
+
+    #[test]
+    fn shared_realisation_preserves_interior_and_smoothly_fits_the_held_attack() {
+        let fx=Fx::new();
+        let path=LateralPath::Offset(OffsetPath{
+            start_s:1210.0,start_offset:0.0,target:3.0,l_trans:90.0,
+        });
+        let interior=1220.0;
+        let (q,d,d2,clipped)=realised_engagement_point(
+            &fx.track,&fx.trajectory,&fx.corridor,1.0,&path,interior);
+        assert!(!clipped);
+        assert_eq!(q.to_bits(),path.dt(&fx.track,interior).to_bits());
+        assert_eq!(d.to_bits(),path.dt1(&fx.track,interior).to_bits());
+        assert_eq!(d2.to_bits(),path.dt2(&fx.track,interior).to_bits());
+        let mut corrected=0;
+        let mut last_slope: Option<f64>=None;
+        for k in 0..=400 {
+            let s=1460.0+k as f64*0.2;
+            let (q,d,d2,clipped)=realised_engagement_point(
+                &fx.track,&fx.trajectory,&fx.corridor,1.0,&path,s);
+            let t=fx.trajectory.t_at(s)+q;
+            let (lo,hi)=engagement_bounds(&fx.corridor,s,1.0);
+            assert!(t>=lo-1e-8 && t<=hi+1e-8);
+            assert!(d.is_finite()&&d2.is_finite());
+            if let Some(previous)=last_slope { assert!((d-previous).abs()<0.09,"s {s}"); }
+            last_slope=Some(d);
+            corrected+=usize::from(clipped);
+        }
+        assert!(corrected>10);
+    }
 
     #[test]
     fn point_gates_each_gate_can_fail_alone() {
