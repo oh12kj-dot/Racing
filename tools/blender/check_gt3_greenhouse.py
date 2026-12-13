@@ -12,6 +12,50 @@ import numpy as np
 from check_gt3_openings import load_glb
 
 
+def slice_z(faces, section):
+    """Segments of the longitudinal section. Half-open rule at vertices."""
+    edges = np.roll(faces, -1, axis=1)
+    mask = (faces[:, :, 2] > section) != (edges[:, :, 2] > section)
+    a, b = faces[mask], edges[mask]
+    u = ((section - a[:, 2]) / (b[:, 2] - a[:, 2]))[:, None]
+    points = a[:, :2] + (b[:, :2] - a[:, :2]) * u
+    return points.reshape(-1, 2, 2)
+
+
+def intersections(wall, skin):
+    def cross(p, q):
+        return p[..., 0] * q[..., 1] - p[..., 1] * q[..., 0]
+
+    a, b = wall[:, None, 0], skin[None, :, 0]
+    u, v = wall[:, None, 1] - a, skin[None, :, 1] - b
+    det = cross(u, v)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        s, t = cross(b-a, v) / det, cross(b-a, u) / det
+    hit = (s >= -1.e-6) & (s <= 1.000001) & (t >= -1.e-6) & (t <= 1.000001)
+    return a[:, 0][np.where(hit)[0]] + u[:, 0][np.where(hit)[0]] * s[hit, None]
+
+
+def check_pressure_wall(path, dam, body):
+    """Require a continuous pressure wall, not just a lip at the right height."""
+    nose = body[(body[:, :, 0].max(1) > body[:, :, 0].max() - .48)
+                & (body[:, :, 1].min(1) < .17)]
+    for section in np.linspace(-.45, .45, 13):
+        skin, wall = slice_z(nose, section), slice_z(dam, section)
+        # Find connected segments in the pressure wall that run down
+        # into the blade. Ignore unsupported slabs touching only the nose.
+        nodes = np.rint(wall * 1.e5).astype(int)
+        low = {tuple(p) for pair in nodes for p in pair if p[1] <= 5000}
+        last = -1
+        while len(low) != last:
+            last = len(low)
+            for a, b in nodes:
+                if tuple(a) in low or tuple(b) in low:
+                    low.update((tuple(a), tuple(b)))
+        grounded = wall[np.array([tuple(a) in low for a, _ in nodes], dtype=bool)]
+        hits = intersections(grounded, skin)
+        assert len(hits) >= 2 and np.ptp(hits[:, 0]) >= .025, (path, "splitter gap", section)
+
+
 def audit(path):
     summary = json.loads(path.with_suffix(".summary.json").read_text(encoding="utf8"))
     assert summary["ok"] and 60_000 <= summary["mesh"]["triangles"] <= 250_000, path
@@ -33,13 +77,9 @@ def audit(path):
     xyz = np.rint(glass.reshape(-1, 3)*10_000).astype(int)
     assert set(map(tuple, xyz)) == set(map(tuple, xyz * [1, 1, -1])), (path, "asymmetric glass")
     dam = read("front_splitter")
-    # The pressure wall must span the gap in the centre and on both
-    # quarter-width sections, not just touch two outboard canards.
-    z = dam[:, :, 2]
-    for section in (-.45, 0., .45):
-        mask = (z.min(1) <= section) & (z.max(1) >= section)
-        assert ((dam[mask, :, 1].min(1) < .08) &
-                (dam[mask, :, 1].max(1) > .11)).any(), (path, "splitter gap", section)
+    # Original 110 mm proxy fits only the old common fascia. Look for
+    # real cross-section intersections on both walls of the actual dam.
+    check_pressure_wall(path, dam, read("body"))
     assert len(read("glass", {"M_Carbon"})) and len(read("cabin_sill_join"))
     if path.stem == "gt_grid_ion":
         vents = read("bonnet_extractors_core")
