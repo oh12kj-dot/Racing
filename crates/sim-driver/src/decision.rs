@@ -367,6 +367,10 @@ fn on_pit_surface(c: &PerceivedCar, perceived_s: f64, track: &Track) -> bool {
 }
 
 /// ラッチ中の対象の横目標を評価する（TASK-4-7b A-4 手順 4）。
+pub(crate) fn green_preparation_hazard_near(view: &TrafficView, speed: f64, ctx: &HazardContext<'_>) -> bool {
+    hazard::in_hazard_zone(view, speed, ctx) || hazard::in_yellow_zone(view, ctx)
+}
+
 fn evaluate_lateral_target(
     c: &PerceivedCar,
     perceived_s: f64,

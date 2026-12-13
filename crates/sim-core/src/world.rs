@@ -1775,6 +1775,17 @@ impl World {
         self.step_sim_tick_overrides_observed(commands, true, &mut |_, _, _, _| {});
     }
 
+    #[doc(hidden)]
+    pub fn fixture_commands_contacts<F>(&mut self, commands: &[Option<ControlInput>], ego: VehicleId, mut observe:F) -> (u32, f64) where F:FnMut(&Track,&[VehicleEntry]) {
+        let (mut n, mut impulse) = (0, 0.);
+        self.step_sim_tick_overrides_observed(commands, true, &mut |_, track, vehicles, _| {
+            observe(track,vehicles);
+            let forces = crate::contact::compute_external_forces(track, vehicles, &[]);
+            let f: f64 = forces[ego.0].iter().map(|w| w.force.length()).sum();
+            if f > 1. { n += 1; impulse += f / 240.; }
+        });
+        (n, impulse)
+    }
     fn step_sim_tick_overrides_observed<F>(
         &mut self,
         overrides: &[Option<ControlInput>],

@@ -270,6 +270,7 @@ pub struct Driver {
     /// Phase 5 engagement belief (attacker Assess/Pressure). Inert (no output, no
     /// state touched) unless the driver is Following a lead.
     engagement: EngagementMachine,
+    green_prep: crate::green_preparation::GreenPreparation,
     /// The Pressure request of the previous tick (applied to the next tick's gap law).
     pressure: Option<Pressure>,
     /// The binding limiter of the previous tick was the engagement opponent's bound (the input
@@ -479,6 +480,7 @@ impl Driver {
             perception,
             snapshots: SnapshotBuffer::new(preview_delay),
             yielding: YieldMachine::new(),
+            green_prep: crate::green_preparation::GreenPreparation::new(),
             engagement: {
                 let mut e = EngagementMachine::new();
                 e.set_own_delay_s(preview_delay as f64 * SIM_DT);
@@ -1390,8 +1392,12 @@ impl Driver {
         let defence_target = defence_target.or(look_target);
         // 調停（R8）: Avoidance > BlueFlag > Engagement > (Defence) > Scenario。いずれも非活性なら
         // `obs.target_offset_m` がそのまま通る（原則 1 適合・AI 出力の直接操作ではない）。
+        let green_prep=self.green_prep.update(pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
+             && !self.yielding.is_active() && self.engagement.target_offset().is_none(),
+            obs.sim_tick, &perceived, &view, &hazard_ctx, &interaction, self.model.reaction_time,
+            self.planner.lateral_path());
         let (target_offset, target_owner) = arbitrate_lateral(
-            intent.avoidance.and_then(|a| a.lateral_target),
+            green_prep.and_then(|p|p.offset).or_else(|| intent.avoidance.and_then(|a| a.lateral_target)),
             yield_out.target,
             self.engagement.target_offset(),
             scenario_offset,
@@ -1615,6 +1621,7 @@ impl Driver {
         .into_iter()
         .flatten()
         .reduce(f64::min);
+        let speed_cap = green_prep.and_then(|p|p.speed).map_or(speed_cap, |v| Some(speed_cap.map_or(v, |c| c.min(v))));
         self.planner.set_speed_cap(match pit_cap {
             Some(p) => Some(speed_cap.map_or(p, |c| c.min(p))),
             None => speed_cap,
@@ -1756,6 +1763,9 @@ impl Driver {
         {
             (input.throttle, input.brake) =
                 bound_pedal(stabilise.speed - v_hard, input.throttle, input.brake);
+        }
+        if let Some(v) = green_prep.and_then(|p|p.speed) {
+            (input.throttle, input.brake) = pedal_cut(stabilise.speed, v, input.throttle, input.brake);
         }
         // Front-lock release (docs/phase-4-lock-release.md): the driver feels a front
         // lock-up (true slip, read-only from the state, 3-tick tactile delay) and lifts
@@ -2322,6 +2332,8 @@ impl Driver {
         self.snapshots.snapshot(self.last_sim_tick)
     }
     /// 直近の出力（読み出し）。
+    pub fn experimental_green_preparation(&mut self, enabled: bool) { self.green_prep.enabled=enabled; }
+    pub fn green_preparation_status(&self) -> (bool,bool,bool) {self.green_prep.status}
     pub fn last_input(&self) -> ControlInput {
         self.last_input
     }
