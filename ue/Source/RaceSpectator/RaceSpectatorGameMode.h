@@ -10,6 +10,7 @@
 #include "RaceHud.h"
 #include "RaceDirector.h"
 #include "RaceDirectorV1.h"
+#include "RaceCameraStabilizer.h"
 #include "BroadcastReplay.h"
 #include "TrackMesh.h"
 #include "VenueScene.h"
@@ -323,6 +324,12 @@ private:
 	FVector BroadcastEye = FVector::ZeroVector;
 	FRotator BroadcastAim = FRotator::ZeroRotator;
 	float BroadcastStartFocal = 35.f;
+	RaceCameraStabilizer::FOperator StableCameraOperator;
+	bool bLegacyLiveCamera = false;
+	FString LiveCameraReportPath;
+	FString LiveCameraReportRows;
+	int32 LiveCameraSamples = 0;
+	bool bLiveCameraCut = false;
 	FString BroadcastReportPath;
 	FString BroadcastReportRows;
 	double BroadcastReportNext = 0.;

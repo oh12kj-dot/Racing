@@ -457,7 +457,7 @@ void ARaceSpectatorGameMode::BeginPlay()
 		|| FParse::Param(Cmd, TEXT("SimAppRaceReport")) || FParse::Param(Cmd, TEXT("SimAppStopAtFinish"))
 		|| FParse::Param(Cmd, TEXT("SimAppDirectorTest")) || FParse::Param(Cmd, TEXT("SimAppVenueSightTest"))
 		|| FParse::Param(Cmd, TEXT("SimAppFacilityTest")) || FParse::Param(Cmd, TEXT("SimAppRoadDetailTest"))
-		|| FParse::Param(Cmd, TEXT("SimAppFieldFinishTest")) || FParse::Param(Cmd, TEXT("SimAppInstantReplayTest"));
+		|| FParse::Param(Cmd, TEXT("SimAppFieldFinishTest")) || FParse::Param(Cmd, TEXT("SimAppInstantReplayTest")) || FParse::Param(Cmd, TEXT("SimAppLiveCameraTest"));
 	bWaitingForRaceChoice = UGameplayStatics::HasOption(OptionsString,TEXT("SpectatorMenuReturned")) ||
         !SettingsTest.IsEmpty() || StartMenuTestLaps > 0 ||
 		(FParse::Param(Cmd, TEXT("SimAppVenueWalls")) && !bAutomation && !IsRunningDedicatedServer());
@@ -795,6 +795,16 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
     if(bScripted && FParse::Value(FCommandLine::Get(),TEXT("SimAppResolutionReport="),DisplayProbeReport))
         DisplayProbe=FSceneViewExtensions::NewExtension<FRaceDisplayProbe>();
 	FParse::Value(FCommandLine::Get(), TEXT("SimAppTimingReport="), TimingReportPath);
+	bLegacyLiveCamera = FParse::Param(FCommandLine::Get(), TEXT("SimAppLegacyLiveCamera"));
+	FParse::Value(FCommandLine::Get(), TEXT("SimAppLiveCameraReport="), LiveCameraReportPath);
+	if (FParse::Param(FCommandLine::Get(), TEXT("SimAppLiveCameraTest")))
+	{
+		const bool bPass = RaceCameraStabilizer::SelfTest();
+		if (!LiveCameraReportPath.IsEmpty()) FFileHelper::SaveStringToFile(bPass ? TEXT("pass") : TEXT("fail"), *LiveCameraReportPath);
+		FPlatformMisc::RequestExitWithStatus(false, bPass ? 0 : 4);
+		return;
+	}
+	if (!LiveCameraReportPath.IsEmpty()) LiveCameraReportRows.Reserve(262144);
 	const bool bReplayProbe = FParse::Param(FCommandLine::Get(), TEXT("SimAppEnableInstantReplay"));
 	bInstantReplayEnabled = !FParse::Param(FCommandLine::Get(), TEXT("SimAppNoInstantReplay"))
 		&& ((!bScripted && RunSeconds <= 0.0) || bReplayProbe);
@@ -1384,6 +1394,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 	}
     PitCompareView = TotalLaps==8 ? PitComparison.Update(*Recording,ShownFrame(),Track.Length)
         : FPitComparison::FView{};
+	bLiveCameraCut = false;
 	const bool bWasReplay = InstantReplay.OnAir().IsSet();
 	if (bInstantReplayEnabled) UpdateInstantReplay(DeltaSeconds);
 	const auto& Insert = InstantReplay.OnAir();
@@ -1391,6 +1402,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 	if (bReplay != bWasReplay)
 	{
 		MarkReplayCameraCut();
+		bLiveCameraCut = true;
 		RaceAudio.Discontinuity();
 		if (!bReplay) bHasAppliedShot = false;
 	}
@@ -1409,6 +1421,18 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 	else
 	{
 		UpdateCamera(DeltaSeconds);
+	}
+	if (!LiveCameraReportPath.IsEmpty() && AppCam && LiveCameraSamples < 54000)
+	{
+		++LiveCameraSamples;
+		const FVector P = AppCam->GetActorLocation();
+		const FRotator R = AppCam->GetActorRotation();
+		const auto* Lens = AppCam->GetCineCameraComponent();
+		LiveCameraReportRows += FString::Printf(
+			TEXT("%.6f,%.6f,%.6f,%d,%d,%d,%d,%d,%d,%d,%.4f,%.4f,%.4f,%.6f,%.6f,%.6f,%.5f\n"),
+			PlaySeconds, PictureSeconds, DeltaSeconds, int32(bLiveCameraCut), int32(bReplay), int32(bWaiting),
+			int32(bPaused), int32(AppliedShot.Kind), AppliedShot.Cam, AppliedShot.Car,
+			P.X, P.Y, P.Z, R.Pitch, R.Yaw, R.Roll, Lens ? Lens->CurrentFocalLength : 0.);
 	}
 	if (Perf)
 	{
@@ -2793,6 +2817,11 @@ void ARaceSpectatorGameMode::FinishRun()
 		FFileHelper::SaveStringToFile(Summary + TEXT("race_s,picture_s,swap_s,confirmed_s,car,rival\n") + InstantReplaySamples,
 			*InstantReplayReportPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 	}
+	if (!LiveCameraReportPath.IsEmpty())
+	{
+		const FString Heading = TEXT("race_s,picture_s,dt,view_cut,replay,waiting,pause,kind,rig,car,x,y,z,pitch,yaw,roll,focal\n");
+		FFileHelper::SaveStringToFile(Heading + LiveCameraReportRows, *LiveCameraReportPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	}
 	if (!BroadcastReportPath.IsEmpty())
 	{
 		const FString Heading = TEXT("t,car,car2,focus,rival,phase,lens,rig,cut,first_visible,second_visible,x,y,z,yaw,focal\n");
@@ -3289,7 +3318,11 @@ void ARaceSpectatorGameMode::UpdateDirector(float DeltaSeconds, bool bOmitLivePi
 		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP broadcast t=%.2f phase=%d lens=%d car=%d rival=%d cut=%d"),
 			PlaySeconds, int32(Now.BroadcastFocus), int32(Now.BroadcastRig), Now.FocusCar, Now.FocusRival, bNewShot ? 1 : 0);
 	AccumulateAir(In, bNewShot, bCut && Director->LastCutCounted());
-	AimCamera(DeltaSeconds, bNewShot);
+	const bool bViewCut = bLegacyLiveCamera ? bNewShot :
+		In.bJumped || !bHasAppliedShot || !RaceCameraStabilizer::SameEye(AppliedShot, Now);
+	bLiveCameraCut = bViewCut;
+	if (bViewCut && !bLegacyLiveCamera) MarkReplayCameraCut();
+	AimCamera(DeltaSeconds, bViewCut);
 	if (!BroadcastReportPath.IsEmpty() && (PlaySeconds >= BroadcastReportNext || bNewShot ||
 		Now.BroadcastFocus != Before.BroadcastFocus || Now.FocusRival != Before.FocusRival))
 	{
@@ -3485,10 +3518,26 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
 				bLow ? 145.f : bPit ? 105.f : 400.f);
 			if (bSnap)
 			{
+				StableCameraOperator.Reset();
 				BroadcastAim = Target;
 				BroadcastStartFocal = Lens;
 				CamRot = Target;
 				CamFocal = Lens;
+			}
+			else if (!bLegacyLiveCamera)
+			{
+				float LensTarget = bGrid ? BroadcastStartFocal : bLow ? FMath::Min(BroadcastStartFocal, Lens) : Lens;
+				CamRot = StableCameraOperator.Pan(CamRot, Target, Dt, bGrid ? 14. : bLow ? 19. : bPit ? 18. : 33.);
+				if (!bGrid)
+				{
+					// If the same tripod has just taken a different subject, don't
+					// tighten zoom faster than the pan can bring that subject into view.
+					const FRotator Off = (Target - CamRot).GetNormalized();
+					const double Margin = FMath::Max(FMath::Abs(Off.Yaw), FMath::Abs(Off.Pitch) * 1.5);
+					const double LensRoom = 11.88 / FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(Margin+4., 4., 52.)));
+					LensTarget = FMath::Min(LensTarget, FMath::Max(15.f, float(LensRoom)));
+				}
+				CamFocal = StableCameraOperator.Zoom(CamFocal, LensTarget, Dt, LensTarget < CamFocal ? 19. : 7.);
 			}
 			else
 			{
@@ -3512,15 +3561,20 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
 		const double DistM = FVector::Dist(Aim, WantLoc) / 100.0;
 		WantFocal = FMath::Clamp(static_cast<float>(23.76 * DistM / FrameW), 18.f, 1000.f);
 		CamLoc = WantLoc;
-		CamRot = bSnap ? WantRot : FMath::RInterpTo(CamRot, WantRot, Dt, 6.f);
-		CamFocal = bSnap ? WantFocal : FMath::FInterpTo(CamFocal, WantFocal, Dt, 4.f);
+		if (bSnap) StableCameraOperator.Reset();
+		CamRot = bSnap ? WantRot : bLegacyLiveCamera ? FMath::RInterpTo(CamRot, WantRot, Dt, 6.f) :
+			StableCameraOperator.Pan(CamRot, WantRot, Dt, 24.);
+		CamFocal = bSnap ? WantFocal : bLegacyLiveCamera ? FMath::FInterpTo(CamFocal, WantFocal, Dt, 4.f) :
+			StableCameraOperator.Zoom(CamFocal, WantFocal, Dt, WantFocal < CamFocal ? 19. : 8.);
 		break;
 	}
 	case ECamKind::Chase:
 	{
 		WantLoc = CarLoc - FlatFwd * 950.0 + FVector(0.0, 0.0, 300.0);
 		CamLoc = bSnap ? WantLoc : FMath::VInterpTo(CamLoc, WantLoc, Dt, 8.f);
-		CamRot = (CarLoc + FlatFwd * 800.0 + FVector(0.0, 0.0, 60.0) - CamLoc).Rotation();
+		WantRot = (CarLoc + FlatFwd * 800.0 + FVector(0.0, 0.0, 60.0) - CamLoc).Rotation();
+		if (bSnap) StableCameraOperator.Reset();
+		CamRot = bSnap || bLegacyLiveCamera ? WantRot : StableCameraOperator.Pan(CamRot, WantRot, Dt, 23.);
 		CamFocal = ChaseFocal;
 		break;
 	}
@@ -3842,10 +3896,8 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
         LastCabinCameraCar=CabinCameraCar;
     }
 	FRotator ApplyRot = CamRot;
-	// Operator realism (presentation only, never fed back): a hand-held / vehicle-vibration wobble on the
-	// applied transform. Telephoto trackside shots move the most on screen, the in-car camera rolls and
-	// pitches a little. The stored smoothed camera is left untouched. Off in scripted QA runs.
-	if (!bScripted && !bInspect && !bCockpit && !FParse::Param(FCommandLine::Get(), TEXT("SimAppNoCameraShake")))
+	// The old artificial shake is retained only under the explicit QA A/B flag.
+	if (bLegacyLiveCamera && !bInspect && !bCockpit && !FParse::Param(FCommandLine::Get(), TEXT("SimAppNoCameraShake")))
 	{
 		const double Tm = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 		auto Wob = [Tm](double F1, double F2, double Ph) { return 0.62 * FMath::Sin(Tm * F1 + Ph) + 0.38 * FMath::Sin(Tm * F2 + 1.7 * Ph); };
