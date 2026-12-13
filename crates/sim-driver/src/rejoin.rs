@@ -208,6 +208,7 @@ pub(crate) struct Rejoin {
     pub episodes: u32,
     /// Gate T verdict of the latest tick (telemetry only; never read by the control law).
     last_blocked: bool,
+    last_command_cap: f64,
     /// Ticks since the episode started (drives the one-second position samples).
     age: u32,
     /// Track positions `(s, t)` sampled once a second (ring).
@@ -291,7 +292,7 @@ impl Rejoin {
 
     /// `(throttle ceiling, gate T blocked)` of the latest tick (read-only telemetry).
     pub fn telemetry(&self) -> (f64, bool) {
-        (self.throttle_cap, self.last_blocked)
+        (self.last_command_cap, self.last_blocked)
     }
 
     /// One tick. `cars` is the ego-relative TrafficView. `None` when no rejoin is active.
@@ -448,6 +449,7 @@ impl Rejoin {
         if settle {
             self.attitude_cycle=AttitudeCycle::default();
             self.last_blocked = false;
+            self.last_command_cap = 0.0;
             return Some(RejoinCommand {
                 drive: Drive::Law,
                 gravel,
@@ -593,6 +595,18 @@ impl Rejoin {
             self.crawl_still_ticks=0;
             if self.crawl_aid_ticks>0 { self.crawl_aid_ticks=1621; }
         }
+        let mut throttle_cap = self.throttle_cap;
+        if matches!(drive, Drive::Law | Drive::Roll) && !blocked && !overlap {
+            // Limit acceleration during the turn back toward the road. Keep full
+            // launch torque below 4 m/s and restore it as the car straightens.
+            let speed_weight = ((p.speed - 4.0) / 2.0).clamp(0.0, 1.0);
+            let bearing_weight = ((bearing.abs() - 0.35) / 0.65).clamp(0.0, 1.0);
+            let yaw_weight = ((p.yaw_rate.abs() - 0.3) / 0.6).clamp(0.0, 1.0);
+            let turning_cap = REJOIN_TC_MAX
+                - (REJOIN_TC_MAX - 0.1) * speed_weight * bearing_weight.max(yaw_weight);
+            throttle_cap = throttle_cap.min(turning_cap);
+        }
+        self.last_command_cap = throttle_cap;
         Some(RejoinCommand {
             drive,
             gravel,
@@ -600,7 +614,7 @@ impl Rejoin {
             settle: false,
             steer,
             speed_cap: REJOIN_SPEED_CAP_MPS,
-            throttle_cap: self.throttle_cap,
+            throttle_cap,
             crawl_power,
             blocked,
         })
@@ -1213,6 +1227,76 @@ mod tests {
         let fast = on_gravel(&fx, 3.5);
         let c = step_at(&fx, &mut r, &fast, k0 + 1).unwrap();
         assert!(c.drive == Drive::Roll && r.beached().is_none());
+    }
+
+    #[test]
+    fn turning_rejoin_preserves_launch_and_limits_acceleration_until_aligned() {
+        let fx = fx();
+        let mut rejoin = Rejoin::default();
+        let mut control = |speed, heading_error, yaw_rate, rear_slip| {
+            let mut p = self_at(&fx, 360.0, 0.0, speed, heading_error);
+            p.yaw_rate = yaw_rate;
+            let cmd = rejoin
+                .update(
+                    &RejoinInput {
+                        tick: 0,
+                        grip: None,
+                        perceived: &p,
+                        track: &fx.track,
+                        corridor: &fx.corridor,
+                        trajectory: &fx.trajectory,
+                        half_length: 2.4,
+                        half_width: 0.95,
+                        rear_slip,
+                    },
+                    std::iter::empty(),
+                )
+                .unwrap();
+            assert_eq!(rejoin.telemetry(), (cmd.throttle_cap, cmd.blocked));
+            cmd
+        };
+        let launch = control(1.4, 1.32, -1.14, 0.0);
+        assert_eq!(launch.drive, Drive::Law);
+        assert_eq!(launch.throttle_cap, 0.5);
+        assert_eq!(control(4.0, 1.32, -1.14, 0.0).throttle_cap, 0.5);
+        assert!((control(5.0, 1.32, -1.14, 0.0).throttle_cap - 0.3).abs() < 1e-12);
+        assert!((control(6.52, 1.32, 0.0, 0.0).throttle_cap - 0.1).abs() < 1e-12);
+        let aligned = -fx.trajectory.heading_offset_at(360.0);
+        assert!((control(6.52, aligned, -1.14, 0.0).throttle_cap - 0.1).abs() < 1e-12);
+        assert_eq!(control(6.52, aligned, 0.0, 0.0).throttle_cap, 0.5);
+        let mut spinning = launch;
+        for _ in 0..10 {
+            spinning = control(6.52, 1.32, -1.14, 2.0);
+        }
+        assert_eq!(spinning.throttle_cap, REJOIN_TC_MIN);
+    }
+
+    #[test]
+    fn turning_roll_keeps_its_traction_ceiling_while_blocked() {
+        let fx = fx();
+        let p = PerceivedSelf {
+            yaw_rate: -1.14,
+            ..on_gravel(&fx, 6.52)
+        };
+        let behind = PerceivedCar {
+            id: 1,
+            ds: -20.0,
+            t: 0.0,
+            s_dot: 50.0,
+            t_dot: 0.0,
+            yaw_rel: 0.0,
+            half_length: 2.4,
+            half_width: 0.95,
+        };
+        let mut rejoin = Rejoin::default();
+        let waiting = step(&fx, &mut rejoin, &p, &[behind]).unwrap();
+        assert!(waiting.blocked);
+        assert_eq!(waiting.drive, Drive::Roll);
+        assert_eq!(waiting.throttle_cap, REJOIN_TC_MAX);
+        let clear = step(&fx, &mut rejoin, &p, &[]).unwrap();
+        assert!(!clear.blocked);
+        assert_eq!(clear.drive, Drive::Roll);
+        assert!((clear.throttle_cap - 0.1).abs() < 1e-12);
     }
 
     #[test]
