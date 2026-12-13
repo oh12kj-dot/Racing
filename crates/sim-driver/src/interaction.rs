@@ -377,6 +377,19 @@ impl PathCtx<'_> {
         (predicted, overlapping)
     }
 
+    // A single extrapolated meeting point can miss a braking car on an S bend.
+    // Check the swept route at its current station too, for safety only.
+    fn braking_on_route(&self, c: &PerceivedCar, decel: f64, tau: f64) -> bool {
+        let closing = self.ego_speed - c.s_dot;
+        if self.release_predicted == Some(c.id) || closing < 3.0 || decel < 8.0
+            || c.s_dot <= 0.0 || c.ds <= 0.0 || c.ds > self.ego_speed * tau
+        {
+            return false;
+        }
+        let (_, hw) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+        (c.t - self.predicted_ego_t(c.ds)).abs() < self.ego_half_width + hw
+    }
+
     /// Bumper gap to `c` [m]: the arc-length difference less both half lengths (the
     /// car's projected on the track axis).
     pub(crate) fn bumper_gap(&self, c: &PerceivedCar) -> f64 {
@@ -761,7 +774,9 @@ pub(crate) fn assess_with_fix(
             continue;
         }
         let (in_path, overlapping) = ctx.relation(&c);
-        if !(in_path || overlapping) {
+        let braking_on_route = !in_path && !overlapping && fix.geom_ego_yaw.is_some()
+            && pred.is_some_and(|p| ctx.braking_on_route(&c, p.model.decel(c.id), tau));
+        if !(in_path || overlapping || braking_on_route) {
             continue;
         }
         let gap = ctx.bumper_gap(&c);
@@ -776,6 +791,11 @@ pub(crate) fn assess_with_fix(
                 out.worst_case.insert(c.id);
                 safe_speed(c.s_dot, gap_b, v, a_brake, tau)
             }
+        };
+        let bound = if braking_on_route {
+            bound.min(safe_speed(c.s_dot, gap_b, v, a_brake, tau))
+        } else {
+            bound
         };
         if bound < out.v_safe {
             out.v_safe_car = Some(c.id);
@@ -849,6 +869,38 @@ mod tests {
             release_predicted: None,
         };
         assess(cars.iter().copied(), v, 8.0, 8.0, 0.4, &ctx)
+    }
+
+    #[test]
+    fn braking_on_a_bend_checks_the_near_route_without_claiming_an_adjacent_lane() {
+        let track = track();
+        let path = |s: f64| ((s - 1000.0) * 0.2).clamp(0.0, 7.0);
+        let mut ctx = PathCtx {
+            track: &track,
+            ego_s: 1000.0,
+            ego_t: 0.0,
+            ego_speed: 65.0,
+            ego_half_length: EGO_HL,
+            ego_half_width: EGO_HW,
+            planned_t: &path,
+            line_t: &|_| 0.0,
+            transition_len: &|_| 5.0,
+            release_predicted: None,
+        };
+        let lead = car(19, 19.0, 3.8, 60.0);
+        assert_eq!(ctx.relation(&lead), (false, false));
+        assert!(ctx.braking_on_route(&lead, 12.0, 0.43));
+        assert!(!ctx.braking_on_route(&lead, 0.0, 0.43));
+        for other in [
+            car(19, 19.0, 6.5, 60.0),
+            car(19, 19.0, 3.8, 65.0),
+            car(19, -2.0, 0.0, 60.0),
+            car(19, 45.0, 4.0, 60.0),
+        ] {
+            assert!(!ctx.braking_on_route(&other, 12.0, 0.43));
+        }
+        ctx.release_predicted = Some(19);
+        assert!(!ctx.braking_on_route(&lead, 12.0, 0.43));
     }
 
     fn ego_body() -> EgoBody {
