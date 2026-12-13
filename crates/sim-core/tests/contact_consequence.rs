@@ -1,15 +1,15 @@
 use sim_core::World;
 use sim_math::Vec3;
-use sim_track::Track;
+use sim_track::{surface::SurfaceCondition, Track};
 use sim_vehicle::{ControlInput, FlatGround, Vehicle, VehicleParams, PHYSICS_DT};
 
 const SPEC: &str = include_str!("../../../assets/vehicles/gt3_crest.spec.json");
 fn spec() -> VehicleParams { VehicleParams::from_json_str(SPEC).unwrap() }
-fn race(on: bool, peer: bool) -> World {
+fn race(on: bool, peer: bool, wet: bool) -> World {
     let track=Track::build(&sim_track::track_from_json_str(include_str!(
         "../../../assets/tracks/aoyama_ring.track.json"
     )).unwrap()).unwrap();
-    let mut w=World::new(track);
+    let mut w=World::with_surface_condition(track, if wet {SurfaceCondition::LightRainWithWets} else {SurfaceCondition::Dry});
     w.set_contact_consequence(on);
     w.spawn(spec(),300.0,0.0).unwrap();
     if peer { w.spawn(spec(),395.0,0.0).unwrap(); }
@@ -18,8 +18,8 @@ fn race(on: bool, peer: bool) -> World {
 
 #[test]
 fn actual_world_consequence_requires_severe_contact() {
-    for peer in [false,true] {
-        let (mut stock,mut armed)=(race(false,peer),race(true,peer));
+    for (peer,wet) in [(false,false),(false,true),(true,false)] {
+        let (mut stock,mut armed)=(race(false,peer,wet),race(true,peer,wet));
         let mut onset=None;
         for i in 0..240*9 {
             let gear=if i<240 {1} else if i<240*3 {2} else {3};
