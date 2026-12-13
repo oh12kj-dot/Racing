@@ -59,7 +59,8 @@ def _catmull(p0, p1, p2, p3, t):
 class Skin:
     """Outer skin S(x, s) with finite-difference outward normals."""
 
-    def __init__(self, body_point, profile):
+    def __init__(self, body_point, profile, route=None):
+        self.route = route
         self.bp = body_point
         self.profile = list(profile)
         self.n = len(self.profile)
@@ -75,7 +76,7 @@ class Skin:
 
     def point(self, x, s):
         u, v = self.uv(s)
-        return self.bp(x, u, v)
+        return self.bp(self.route(x,u,v) if self.route else x, u, v)
 
     def raw_normal(self, x, s):
         e, es = 1e-3, 2e-4
@@ -121,7 +122,7 @@ def _lines(breaks, length, cell):
 
 
 def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accent=None,
-                closed=False, seam_depth=SEAM_DEPTH, lip_depth=0.026, material=SLOT_BODY, cap_pockets=(), cap_steps=24):
+                closed=False, arch=(), seam_depth=SEAM_DEPTH, lip_depth=0.026, material=SLOT_BODY, cap_pockets=(), cap_steps=24):
     """Add one panel island to ``mesh``.
 
     x0, x1: callables (or floats) giving the panel's rear and front x as a function of s.
@@ -197,6 +198,14 @@ def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accen
         converted.append(h)
     holes = converted
     a_lines = _lines([h["a"][0] for h in holes] + [h["a"][1] for h in holes], length_x, cell)
+    if arch:
+        # Reparameterise just the quarter panel. The door edge changes
+        # with height; sample the arch on stations fixed to the physical axle.
+        stops = sorted(q for q in arch if lo_m < q < hi_m)
+        assert stops and not holes and not closed
+        left = max(1, math.ceil((stops[0]-lo_m)/cell))
+        right = max(1, math.ceil((hi_m-stops[-1])/cell))
+        a_lines = range(left+len(stops)+right)
     b_lines = _lines([h["b"][0] for h in holes] + [h["b"][1] for h in holes], length_s, cell)
     na, nb = len(a_lines) - 1, len(b_lines) - 1
     ncol = nb if closed else nb + 1
@@ -211,7 +220,15 @@ def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accen
         if key not in grid:
             s = s_of_frac(b_lines[jj])
             lo, hi = x_range(s)
-            x = lo + (hi - lo) * a_lines[i]
+            if arch:
+                if i < left:
+                    x = lo + (stops[0]-lo)*i/left
+                elif i < left+len(stops):
+                    x = stops[i-left]
+                else:
+                    x = stops[-1]+(hi-stops[-1])*(i-left-len(stops)+1)/right
+            else:
+                x = lo + (hi - lo) * a_lines[i]
             params[key] = (x, s)
             norms[key] = _mul(skin.raw_normal(x, s), sign)
             grid[key] = mesh.add_vertex(skin.point(x, s))
