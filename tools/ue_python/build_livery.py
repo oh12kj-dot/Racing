@@ -85,9 +85,19 @@ def build_livery_material(unreal, asset_path=LIVERY_MATERIAL):
         assert editing.connect_material_expressions(coverage, "", target, "Alpha")
         return target
 
+    from build_gt3_daylight import angular
+    # Broad daylight return only. Real-time shading still supplies scene
+    # detail, the sun highlight and shadows. Let the printed number retain
+    # diffuse return in shade, but almost no clear-coat reflection.
+    indirect = angular(unreal, material, """
+float3 diffuse = Pigment*irradiance*.88;
+float3 reflected = field*(.032+.104*edge);
+return diffuse + reflected*lerp(1.,.16,Print);
+""", {"Pigment":color, "Print":coverage})
     attributes = expression(unreal.MaterialExpressionMakeMaterialAttributes, 640, 100)
     for node, target in (
         (color, "BaseColor"),
+        (indirect, "EmissiveColor"),
         (film(remap("MetallicFactor", .30, 300, "return clamp(.055 + .35*Raw, .055, .24);"), 0.012, 300), "Metallic"),
         (film(remap("RoughnessFactor", .29, 450, "return clamp(.77*Raw + .045, .19, .38);"), 0.435, 450), "Roughness"),
         (film(remap("ClearCoatFactor", .45, 600, "return saturate(.27 + .92*Raw);"), 0.075, 600), "ClearCoat"),

@@ -19,9 +19,23 @@ float spine=1.0-smoothstep(7.0-f,7.0+f,py);
 float upper=smoothstep(52.0,65.0,pz);
 float flank=smoothstep(61.0,84.0,py);
 float sidePos=34.0+0.035*px;
+// The race stripe starts at the low rocker and runs up the rear haunch.
+// Mesh-local and anti-aliased so it stays attached during pit lifts and
+// replays. Both sides read in the same fore/aft direction.
+float along = saturate((38.0-px)/138.0);
+float rise = along*along*(3.-2.*along);
+float ribbon = pz-15.-(number%2 == 0 ? 43. : 31.)*rise;
+float aaStripe=clamp(fwidth(ribbon)*.65,.14,4.);
+float stripeSpan=smoothstep(-163.,-129.,px)*(1.-smoothstep(72.,119.,px));
+float sweep = flank*stripeSpan*(1.-smoothstep(6.8-aaStripe,6.8+aaStripe,abs(ribbon)));
+float pinStripe = flank*stripeSpan*(1.-smoothstep(.59-aaStripe,.59+aaStripe,abs(ribbon-9.7)));
+pinStripe *= 1.-smoothstep(1.15,3.5,aaStripe);
 float pin=1.0-smoothstep(1.0,3.8,abs(pz-sidePos));
 float lowerFade=smoothstep(15.0,29.0,pz);
-float broad=number%3==0 ? .74*spine*upper : .60*pin*flank*lowerFade;
+float broad=number%3==0 ? .74*spine*upper : .21*pin*flank*lowerFade;
+float3 pinInk = tint>.32 ? float3(.032,.038,.049) : float3(.76,.76,.73);
+livery=lerp(livery,trim,.90*sweep);
+livery=lerp(livery,pinInk,.83*pinStripe);
 livery=lerp(livery,trim,broad);
 // Avoid a painted-in shading gradient; the body and clear coat are lit by the scene.
 
@@ -120,7 +134,20 @@ float3 vinyl=lerp(ink,paper,inset);
 float stripe=1.0-smoothstep(-aa,aa,q.y+(isDoor ? .312 : .366));
 float3 band=lerp(float3(.048,.060,.071), saturate(trim)*.68,.44);
 vinyl=lerp(vinyl,band,stripe*inset);
-// Two restrained registration keys on the header, not a copied series/sponsor logo.
+// Own class mark on the door panel, not a borrowed sponsor logo.
+// Open G, T, then three rising strokes, above the race number.
+float2 emblem=float2(q.x-.186,q.y+.391);
+emblem.x+=.20*emblem.y;
+float G=abs(panel.Box(emblem,float2(.042,.042),.017))-.010;
+if(emblem.x>.010 && emblem.y<.006 && emblem.y>-.025) G=1.;
+G=min(G,panel.Box(emblem-float2(.024,.006),float2(.021,.009),.001));
+float T=min(panel.Box(emblem-float2(.104,-.041),float2(.043,.011),.002),
+            panel.Box(emblem-float2(.105,.000),float2(.012,.048),.002));
+float wing=1.;
+for(int j=0;j<3;j++) wing=min(wing,panel.Box(emblem-float2(.18+j*.037,.0),float2(.010,.048),.002));
+float mark=panel.Cover(min(G,min(T,wing)),aa)*(1.-smoothstep(.012,.039,aa));
+vinyl=lerp(vinyl,paper,mark*inset*(isDoor?1.:0.));
+// Two restrained registration keys at the other end of the strip.
 float keyOne=panel.Cover(panel.Box(q-float2(-.366,-.393),float2(.055,.017),.005),aa);
 float keyTwo=panel.Cover(panel.Box(q-float2(-.276,-.393),float2(.012,.017),.004),aa);
 vinyl=lerp(vinyl,paper,.60*(keyOne+keyTwo)*stripe*inset*(isDoor ? 1.0 : 0.0));

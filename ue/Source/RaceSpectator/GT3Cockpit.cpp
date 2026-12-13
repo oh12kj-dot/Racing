@@ -486,6 +486,68 @@ namespace
     {
         if(C) { C->SetRelativeTransform(FTransform(Q,At,Scale)); }
     }
+    // Local +X is up the tilted control panel. A thin film on each
+    // switch cap, in real centimetres. No text atlas or new draw calls.
+    void SwitchLegend(FShape& Mesh,FVector At,FQuat Q,int32 Symbol,double Size,FColor Dye)
+    {
+        const FVector Normal=Q.RotateVector(FVector::UpVector);
+        auto Stroke=[&](double X0,double Y0,double X1,double Y1)
+        {
+            const FVector A=At+Q.RotateVector(FVector(Y0,X0,0))*Size;
+            const FVector B=At+Q.RotateVector(FVector(Y1,X1,0))*Size;
+            const FVector T=(B-A).GetSafeNormal()*(Size*.096);
+            const FVector D=FVector::CrossProduct(Normal,T);
+            const int32 J=Mesh.P.Num();
+            Mesh.Point(A-T+D,Normal,Dye); Mesh.Point(B+T+D,Normal,Dye);
+            Mesh.Point(B+T-D,Normal,Dye); Mesh.Point(A-T-D,Normal,Dye);
+            Mesh.Face(J,J+1,J+2); Mesh.Face(J,J+2,J+3);
+        };
+        auto Arc=[&](double X,double Y,double R,double A,double B)
+        {
+            for(int32 J=0;J<9;++J)
+            {
+                const double T=A+(B-A)*J/9., U=A+(B-A)*(J+1)/9.;
+                Stroke(X+R*FMath::Cos(T),Y+R*FMath::Sin(T),X+R*FMath::Cos(U),Y+R*FMath::Sin(U));
+            }
+        };
+        switch(Symbol%16)
+        {
+            case 0: // passing light
+                Arc(.06,0,.62,-PI*.5,PI*.5); Stroke(.06,-.62,.06,.62);
+                for(double R:{-.43,0.,.43}) Stroke(-.26,R,-.76,R-.12);
+                break;
+            case 1: // wiper
+                Arc(0,-.55,1.,.72,PI-.72); Stroke(-.76,.11,-.43,-.55);
+                Stroke(.76,.11,.43,-.55); Stroke(0,-.55,.33,.19); break;
+            case 2: // warning
+                Stroke(0,.73,.75,-.57); Stroke(.75,-.57,-.75,-.57);
+                Stroke(-.75,-.57,0,.73); Stroke(0,.10,0,-.17); break;
+            case 3: Arc(0,0,.67,2.14,7.28); Stroke(0,.72,0,.02); break;
+            case 4: Stroke(.22,.7,-.43,-.07); Stroke(-.43,-.07,.38,.07); Stroke(.38,.07,-.22,-.7); break;
+            case 5: // vent
+                for(int32 J=0;J<3;++J)
+                    Arc(.35*FMath::Cos(J*2.*PI/3.),.35*FMath::Sin(J*2.*PI/3.),.31,0.,2.*PI);
+                break;
+            case 6: Stroke(0,.69,.49,-.02); Stroke(0,.69,-.49,-.02); Arc(0,-.02,.49,PI,2.*PI); break;
+            case 7: Stroke(-.53,-.66,-.53,.65); Stroke(-.53,.65,.18,.65); Stroke(-.53,-.07,.18,-.07);
+                Arc(.18,.29,.36,-PI*.5,PI*.5); break;
+            case 8: // defog
+                for(double X:{-.46,0.,.46})
+                {
+                    Stroke(X-.07,-.51,X+.08,-.05); Stroke(X+.08,-.05,X-.07,.5);
+                }
+                Stroke(-.66,-.69,.66,-.69); break;
+            case 9: Stroke(-.6,0,.6,0); Stroke(0,-.6,0,.6); break;
+            case 10: Stroke(-.6,0,.6,0); break;
+            case 11: Arc(0,0,.65,0,PI*2.); Stroke(-.48,-.48,.48,.48); break;
+            case 12: // radio
+                for(double R:{.34,.73}) {Arc(0.,0.,R,-.93,.93); Arc(0.,0.,R,PI-.93,PI+.93);}
+                Stroke(0,-.31,0,.31); break;
+            case 13: Stroke(-.61,0,.53,0); Stroke(.53,0,.04,.5); Stroke(.53,0,.04,-.5); break;
+            case 14: Stroke(-.61,0,.55,0); Stroke(-.61,0,-.13,.5); Stroke(-.61,0,-.13,-.5); break;
+            default: Arc(0,0,.67,0,2.*PI); Stroke(0,.13,0,.42); Stroke(0,.13,.34,-.16); break;
+        }
+    }
     // The arm meshes are now authored at their actual bone length. A one-unit
     // longitudinal mesh scaled 25x made even shallow folds shade like saw teeth.
     // Keep the physical joint solution; only adapt length on full extension.
@@ -501,25 +563,51 @@ namespace
             {8.25,3.66},{12.,3.34},{16.,2.98},{18.,2.80},{19.4,2.88},{20.9,2.46},{23.,2.31}};
         const FVector2D* Profile=Upper?Bicep:Forearm;
         const int32 Count=Upper?UE_ARRAY_COUNT(Bicep):UE_ARRAY_COUNT(Forearm);
-        constexpr int32 Sides=20;
+        // Compress the weave near the inside of the elbow and above the cuff.
+        // Subdivide longitudinally before shaping the folds; their *normals*
+        // must follow the gathered cloth, not the undeformed arm profile.
+        constexpr int32 Sides=24;
         const int32 Start=Shape.P.Num();
-        for(int32 I=0;I<Count;++I)
+        TArray<FVector2D,TInlineAllocator<48>> Rings;
+        for(int32 I=0;I<Count-1;++I)
         {
-            const FVector2D Slope=Profile[FMath::Min(I+1,Count-1)]-Profile[FMath::Max(I-1,0)];
-            const double X=Profile[I].X;
+            const int32 Steps=FMath::CeilToInt((Profile[I+1].X-Profile[I].X)/.79);
+            for(int32 J=0;J<Steps;++J)
+                Rings.Add(FMath::Lerp(Profile[I],Profile[I+1],double(J)/Steps));
+        }
+        Rings.Add(Profile[Count-1]);
+        for(const FVector2D& Ring:Rings)
+        {
+            const double X=Ring.X;
+            const double Fold=FMath::Exp(-FMath::Square((X-(Upper?20.9:5.0))/4.1));
+            const double Hem=FMath::Exp(-FMath::Square((X-(Upper?8.1:17.7))/2.9));
             for(int32 J=0;J<=Sides;++J)
             {
                 const double Angle=2.*PI*J/Sides;
                 const double C=FMath::Cos(Angle), S=FMath::Sin(Angle);
-                const double Gather=FMath::Exp(-FMath::Square((X-(Upper?21.5:4.2))/4.0));
-                const double R=Profile[I].Y*(1.+.022*Gather*FMath::Sin(X*1.7+Side*Angle*2.));
-                const FVector Local(X,R*C,R*S*.96);
-                const FVector Normal=FVector(-Slope.Y/Slope.X,C,S/.96).GetSafeNormal();
-                const int32 SeamIndex=Side>0.?2:8;
-                Shape.Point(Local,Normal,J==SeamIndex?Seam:Cloth);
+                const double Diagonal=Side*C*2.3+.78*S;
+                const double Tuck=.048*Fold*FMath::Sin(X*1.94+Diagonal)
+                    +.029*Hem*FMath::Sin(X*2.09-Diagonal)+.009*FMath::Sin(X*.37+3.*Angle);
+                const double R=Ring.Y*(1.+Tuck);
+                // Stitched inset along the outer sleeve, following the same
+                // contour as the cloth. No detached badge mesh on the elbow.
+                const int32 D=FMath::Abs(J-(Side>0.?3:9));
+                const bool Inset=Upper ? (X>1. && X<18.) : (X>6. && X<19.6);
+                const FColor Dye=Inset && D<=1 ? Trim : (D==2 ? Seam : Cloth);
+                Shape.Point(FVector(X,R*C,R*S*.96),FVector(0,C,S),Dye);
                 Shape.UV.Last()=FVector2D(X,23.*J/Sides);
+            }
+        }
+        for(int32 I=0;I<Rings.Num();++I)
+        {
+            const int32 Base=Start+I*(Sides+1);
+            for(int32 J=0;J<=Sides;++J)
+            {
+                const int32 A=Base+J;
+                const FVector Around=Shape.P[Base+(J+1)%Sides]-Shape.P[Base+(J+Sides-1)%Sides];
+                const FVector Along=Shape.P[I+1<Rings.Num()?A+Sides+1:A]-Shape.P[I?A-Sides-1:A];
+                Shape.N[A]=FVector::CrossProduct(Around,Along).GetSafeNormal();
                 if(!J || !I) continue;
-                const int32 A=Start+I*(Sides+1)+J;
                 Shape.Face(A,A-1,A-Sides-2); Shape.Face(A,A-Sides-2,A-Sides-1);
             }
         }
@@ -958,6 +1046,18 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
             Cabin.Skin(ToeReturn,4,5,Carbon,S<0.);
             for(double Y : {16.,43.})
                 Cabin.Enclosure(FVector(H.X+30.,S*Y,FloorZ+.32),FVector(28.,.79,.52),.58,.24,SillMat);
+            // Shoulder and recessed centre of the passenger-side floor
+            // fixings: keep them on the raised rib, clear of the pedal sweep.
+            if(S*A.Sign<0.)
+            {
+                for(double X:{9.,29.,51.})
+                {
+                    const FVector Bolt(H.X+X,S*43.,FloorZ+.81);
+                    Cabin.Tube(Bolt,Bolt+FVector(0,0,.12),.56,.54,DarkMetal,14,2);
+                    Cabin.Tube(Bolt+FVector(0,0,.11),Bolt+FVector(0,0,.31),.35,.32,Metal,6,2);
+                    Cabin.Tube(Bolt+FVector(0,0,.30),Bolt+FVector(0,0,.33),.15,.14,Black,6,2);
+                }
+            }
             Cabin.Tube(FVector(H.X-26.,S*(DoorSide+.8),FloorZ+11.5),
                 FVector(H.X+58.,S*(DoorSide+.8),FloorZ+10.4),1.25,1.0,SillMat);
             if(bRidge)
@@ -1108,7 +1208,13 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
             DisplayMesh.Glass(Screen,ScreenQ,ScreenHalfWidth,ScreenHalfHeight);
             auto* Panel=DisplayMesh.Create(Seat,ScreenMat);
             A.Dash=UMaterialInstanceDynamic::Create(ScreenMat,Panel);
-            if(A.Dash.IsValid()) {Panel->SetMaterial(0,A.Dash.Get()); ++DashBound; if(bGearScreen) ++GearDiscs;}
+            if(A.Dash.IsValid())
+            {
+                if(bGearScreen) A.Dash->SetScalarParameterValue(TEXT("ClusterStyle"),float(A.Style));
+                Panel->SetMaterial(0,A.Dash.Get());
+                ++DashBound;
+                if(bGearScreen) ++GearDiscs;
+            }
         }
         else
         {
@@ -1235,29 +1341,24 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
             Cabin.Tube(P+Up*.34,P+Up*1.11,Radius*.76,Radius*.70,Ink,20,2);
             Cabin.Box(OnPanel(X-.01,Y,2.033),FVector(Radius*.55,.16,.052),Stitch,Q);
         };
+        // Colour 19 in the finish channel is a thin backlit legend.
+        int32 Legend=0;
+        auto Film=[&](FVector P,double Scale,bool Isolator=false)
+        {
+            const int32 Id=Isolator ? 3 : Legend++%16;
+            const FColor Ink=Isolator ? FColor(255,236,211,19)
+                : (Id==2 || Id==4) ? FColor(255,164,59,19)
+                : bRidge ? (Id==5 || Id==7 ? FColor(65,227,115,19) : FColor(103,211,254,19))
+                : bIon ? FColor(239,225,164,19)
+                : bFlare ? FColor(166,203,255,19) : FColor(220,229,236,19);
+            SwitchLegend(Cabin,P,Q,Id,Scale,Ink);
+        };
         auto Key=[&](double X,double Y,double HX,double HY,FColor Ink,bool bInlay)
         {
             Cabin.Enclosure(OnPanel(X,Y,1.02),FVector(HX,HY,.19),.38,.095,Ink,Q);
             if(bInlay) Cabin.Enclosure(OnPanel(X,Y,1.185),FVector(HX-.18,HY-.18,.10),.24,.068,Black,Q);
-            const double MarkerZ=bInlay ? 1.300 : 1.215;
-            // Keep opposite keys paired across the console, with a
-            // concentric centre or isolator. No invented text legends.
             if(!bIon || !bInlay)
-            {
-                const double Centre=bMesa?-3.3:bFlare?-1.95:0.;
-                const int32 Icon=(!bInlay || FMath::Abs(Y-Centre)<.8)?0:(Y<Centre?1:2);
-                if(Icon==0)
-                {
-                    const auto Off=OnPanel(X,Y,MarkerZ);
-                    Cabin.Tube(Off-Up*.04,Off+Up*.055,.42,.42,Stitch,12);
-                    Cabin.Tube(Off+Up*.046,Off+Up*.083,.265,.265,Black,12,2);
-                }
-                else
-                {
-                    Cabin.Box(OnPanel(X,Y,MarkerZ),FVector(.42,.078,.041),Stitch,Q);
-                    if(Icon==1) Cabin.Box(OnPanel(X,Y,MarkerZ+.014),FVector(.078,.42,.041),Stitch,Q);
-                }
-            }
+                Film(OnPanel(X,Y,bInlay?1.308:1.233),FMath::Min(HX,HY)*.84,!bInlay);
         };
         if(bCoachCrest)
         {
@@ -1361,7 +1462,7 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
                     Key(X,Y,1.65,1.79,Safety,true);
                     const FVector P=OnPanel(X,Y,1.31);
                     Cabin.Tube(P-Up*.055,P+Up*.47,.97,.86,Coating,18);
-                    Cabin.Box(P+Up*.484,FVector(.38,.083,.04),Stitch,Q);
+                    Film(P+Up*.493,.82);
                 }
             }
             // EVO2: route a short coiled lead between stationary terminals
