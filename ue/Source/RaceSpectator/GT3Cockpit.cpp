@@ -448,7 +448,11 @@ namespace
     {
         const FColor Deck(41,45,49,247), Recess(28,31,35,247), Edge(54,58,64,215);
         const FColor Plate(63,68,74,130), Hardware(132,141,149,116);
-        const FColor CagePaint[]={FColor(58,61,67,133),FColor(99,94,82,133),FColor(74,89,84,133)};
+        // Layout also includes the Mustang and Huracan families. The old 3-entry
+        // swatch overran for both, even though all 5 cages were being built.
+        const FColor CagePaint[]={FColor(58,61,67,133),FColor(99,94,82,133),FColor(74,89,84,133),
+            FColor(57,61,65,133),FColor(87,88,89,133)};
+        if(Layout<0 || Layout>=UE_ARRAY_COUNT(CagePaint)) return;
         const FColor Belt(154,34,25,247), BeltEdge(94,22,17,247);
         const double Rail=Cage.Max.Y-1.8;
         const double StayX=Cage.Min.X+1.5, HoopX=(StayX+26.)*.72;
@@ -674,7 +678,7 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
             const FBox CageBounds=Cage->GetStaticMesh()->GetBoundingBox();
             const FBox LinerBounds=Liner->GetStaticMesh()->GetBoundingBox();
             const int32 Layout=A.Style;
-            if(CageBounds.IsValid && LinerBounds.IsValid && Layout!=INDEX_NONE)
+            if(CageBounds.IsValid && LinerBounds.IsValid && Layout>=0 && Layout<UE_ARRAY_COUNT(RearBound))
             {
                 BuildRearCabin(Cabin,H,CageBounds,LinerBounds,Layout);
                 ++RearBound[Layout];
@@ -684,17 +688,20 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
         // over the cluster is part of the skin, not a separate pedestal.
         // The photos show three distinct mounts: inset beneath the AMG brow,
         // nested in the Porsche fascia, and a lower exposed pod on the BMW.
-        FVector Screen=W+(bCoachCrest ? FVector(15.9,.15,5.12) : bMesa ? FVector(16.7,.42,3.5) : bIon ? FVector(14.5,1.10,2.85) : bCrest ? FVector(17.5,.80,-.85) :
+        FVector Screen=W+(bCoachCrest ? FVector(15.9,.15,5.12) : bMesa ? FVector(16.7,.42,3.5) : bIon ? FVector(12.65,1.10,2.85) : bCrest ? FVector(17.5,.80,-.85) :
             bFlare ? FVector(13.75,4.60,1.80) : FVector(16.3,.50,3.65));
         const FQuat ScreenQ=FQuat(FVector::UpVector,bFlare?-.14:bRidge?-.18:-.10)*
             FQuat(FVector::RightVector,bFlare?.085:bRidge?.13:.105);
-        const double ScreenHalfWidth=bCoachCrest ? 8.65 : bMesa ? 12.35 : bIon ? 10.50 : bFlare ? 11.45 : bRidge ? 10.85 : 10.20;
-        const double ScreenHalfHeight=bCoachCrest ? 5.48 : bFlare ? 5.68 : bRidge ? 5.35 : 5.60;
+        const double ScreenHalfWidth=bCoachCrest ? 8.65 : bMesa ? 12.35 : bIon ? 9.35 : bFlare ? 11.45 : bRidge ? 10.85 : 10.20;
+        const double ScreenHalfHeight=bCoachCrest ? 5.48 : bIon ? 4.78 : bFlare ? 5.68 : bRidge ? 5.35 : 5.60;
         const auto FitScreen=[&](const FVector& P)
         {
             double Gap=1000.;
             for(double Y : {-ScreenHalfWidth-1.7,0.,ScreenHalfWidth+1.7})
-            for(double X : {-3.8,1.8,bPorsche?3.0:7.2})
+            // Ion has a shallow pod; the trailing shade is fitted point by
+            // point below. A fictitious 7.2 cm deep box depressed this
+            // display below the hub in the wedge-shaped greenhouse.
+            for(double X : {-3.8,1.8,(bPorsche || bIon)?3.0:7.2})
             {
                 const FVector Corner=P+ScreenQ.RotateVector(FVector(X,Y,ScreenHalfHeight+1.7));
                 const double RoofZ=Envelope.Height(Corner.X,Corner.Y);
@@ -825,6 +832,20 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
                     Firewall.Add(FVector(ToeX+4.*U,S*Y,FloorZ+2.0+19.*U));
             }
             Cabin.Skin(Firewall,4,5,FloorMat,S<0.);
+            // Turn the top edge back into the underside of the demister,
+            // spanning just the toe-box end. Preserve the open pedal sweep.
+            TArray<FVector> ToeReturn;
+            for(double T:{0.,.32,.80,1.})
+                for(int32 J=0;J<5;++J)
+                {
+                    const FVector Lower=Firewall[15+J];
+                    const double C0=(Lower.Y+58.)/116.*(DashCols-1);
+                    const int32 C=FMath::FloorToInt(C0);
+                    const FVector Upper=FMath::Lerp(Fairing[(DashRows-1)*DashCols+C],
+                        Fairing[(DashRows-1)*DashCols+C+1],C0-C);
+                    ToeReturn.Add(FMath::Lerp(Lower,Upper,T)+FVector(1.9*FMath::Sin(T*PI),0,0));
+                }
+            Cabin.Skin(ToeReturn,4,5,Carbon,S<0.);
             for(double Y : {16.,43.})
                 Cabin.Enclosure(FVector(H.X+30.,S*Y,FloorZ+.32),FVector(28.,.79,.52),.58,.24,SillMat);
             Cabin.Tube(FVector(H.X-26.,S*(DoorSide+.8),FloorZ+11.5),
@@ -845,6 +866,34 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
                         Cabin.Tube(Point,Point+FVector(0,0,.31),.42,.37,DarkMetal,8);
                     }
             }
+        }
+        // The authored stays stop at windscreen height. Sleeve each original
+        // end down to a bolted spreader atop the outer pressed floor, never a
+        // second bar running beside the one in the glass. In the authored cm
+        // frame the tip is cowl -22/-30, belt +2.5, 91% of hoop half-width.
+        if(Cage && Liner)
+        {
+            const auto B=Cage->GetStaticMesh()->GetBoundingBox();
+            const auto L=Liner->GetStaticMesh()->GetBoundingBox();
+            if(B.IsValid && L.IsValid)
+                for(double Side:{-1.,1.})
+                {
+                    const FVector End(L.Max.X+13.-(bCrest?22.:30.),Side*.91*(B.Max.Y-1.8),B.Min.Z+12.5);
+                    const FVector Shoe(H.X+60.5,Side*(DoorSide-8.5),FloorZ+.69);
+                    const FVector Down=(Shoe-End).GetSafeNormal();
+                    Cabin.Tube(End-Down*.68,Shoe,1.79,1.82,DarkMetal,18,0);
+                    Cabin.Oval(End,FVector(1.87),DarkMetal,FQuat::Identity,8,16);
+                    Cabin.Tube(End+Down*.92,End+Down*2.1,1.96,1.95,Metal,18);
+                    Cabin.Enclosure(Shoe,FVector(4.7,3.74,.61),1.04,.31,DarkMetal);
+                    Cabin.Tube(Shoe,Shoe-Down*2.0,2.35,1.94,Coating,16,2);
+                    for(double X:{-3.18,3.18})
+                        for(double Y:{-2.37,2.37})
+                        {
+                            const FVector Bolt=Shoe+FVector(X,Y,.52);
+                            Cabin.Tube(Bolt,Bolt+FVector(0,0,.46),.43,.38,Steel,6);
+                        }
+                    ++StayFeet;
+                }
         }
         // The rear bulkhead meets the seat pan at its lowered forward station.
         Cabin.Tube(Root,Base,2.15,2.5,Steel,14);
@@ -898,7 +947,7 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
                     const double Height=Rh*FMath::Pow(FMath::Max(0.,Z),Pow)-(.40+7.0*T*T);
                     FVector Edge=DisplayAt(FMath::Lerp(MountFaceFront,bCrest?15.8:bIon?12.1:10.4,T),
                         FMath::Sign(Y)*FMath::Pow(FMath::Abs(Y),Pow)*Wd,Height);
-                    if(bFlare && !bIon) Envelope.Fit(Edge,1.95);
+                    if(bFlare) Envelope.Fit(Edge,1.95);
                     Brow.Add(Edge);
                 }
             Cabin.Skin(Brow,4,Sides+1,bCrest?DashMat:Woven,true);
@@ -1014,9 +1063,30 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
                 }
                 Cabin.Skin(Island,6,3,Carbon,Side<0.);
             }
-        // The open back of the other two switch panels shows their lower mounting ears.
+        // A visible return under each inclined switch bank meets the actual loft.
+        // Sample the tunnel at the nearest station/column on each side, leaving
+        // the lower bay open for the loom and the driver's knees.
+        if(!bCoachCrest)
+            for(double Side:{-1.,1.})
+            {
+                TArray<FVector> Bracket;
+                for(double R:{-.83,-.50,0.,.48,.83})
+                {
+                    const FVector Edge=OnPanel(R*PanelLength,Side*(PanelWidth-.8),-.54);
+                    const double Station=FMath::Clamp(Edge.X+2.1,Stops[0],Stops.Last());
+                    int32 J=0;
+                    while(J+2<Stops.Num() && Station>Stops[J+1]) ++J;
+                    const int32 K=Side<0.?6:ClipCols-7;
+                    const double A0=(Station-Stops[J])/FMath::Max(.001,Stops[J+1]-Stops[J]);
+                    const FVector Mount=FMath::Lerp(Tunnel[J*ClipCols+K],Tunnel[(J+1)*ClipCols+K],A0);
+                    Bracket.Append({Edge,Edge-Up*.85,Mount+FVector(0,0,-.15)});
+                }
+                Cabin.Skin(Bracket,5,3,Carbon,Side<0.);
+            }
+        // Bolted frame, perimeter seal and family-specific switch hardware.
         Cabin.Enclosure(Bank,FVector(PanelLength,PanelWidth,.63),bCrest?3.1:1.42,.37,Carbon,Q);
-        Cabin.Enclosure(OnPanel(.1,0,.64),FVector(PanelLength-1.1,PanelWidth-.88,.22),bCrest?2.4:1.03,.15,FColor(21,23,25,248),Q);
+        Cabin.Enclosure(OnPanel(.1,0,.645),FVector(PanelLength-.68,PanelWidth-.62,.12),bCrest?2.6:1.2,.075,DarkMetal,Q);
+        Cabin.Enclosure(OnPanel(.1,0,.73),FVector(PanelLength-1.1,PanelWidth-.88,.13),bCrest?2.4:1.03,.09,FColor(32,35,38,248),Q);
         if(!bCoachCrest)
         {
             double Rearward=1000.;
@@ -1031,7 +1101,8 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
         for(double Y : {-1.,1.})
         {
             const FVector P=OnPanel(X*(PanelLength-1.6),Y*(PanelWidth-1.40),.90);
-            Cabin.Tube(P,P+Up*.12,.28,.25,Metal,8);
+            Cabin.Tube(P-Up*.11,P+Up*.12,.28,.25,Steel,10);
+            Cabin.Tube(P+Up*.10,P+Up*.16,.13,.12,Black,6);
             if(X<0. || bCrest)
             {
                 const FVector Mount=OnPanel(-PanelLength+1.4,Y*(PanelWidth-1.6),-.68);
@@ -1042,16 +1113,39 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
         auto Knob=[&](double X,double Y,double Radius,FColor Ink)
         {
             const auto P=OnPanel(X,Y,.89);
-            Cabin.Tube(P,P+Up*.34,Radius,Radius,Metal,16);
+            Cabin.Tube(P-Up*.065,P+Up*.34,Radius,Radius,Metal,20);
+            for(int32 J=0;J<=8;++J)
+            {
+                const double A0=(J-4.)*.59;
+                const FVector Arc(FMath::Cos(A0),FMath::Sin(A0),0.);
+                const FVector Tick=OnPanel(X,Y,1.25)+Q.RotateVector(Arc)*(Radius*.88);
+                Cabin.Box(Tick,FVector(Radius*.086,.047,.043),J==4?Strap:Stitch,Q*FQuat(FVector::UpVector,A0));
+            }
             Cabin.Tube(P+Up*.34,P+Up*1.11,Radius*.76,Radius*.70,Ink,20,2);
             Cabin.Box(OnPanel(X-.01,Y,2.033),FVector(Radius*.55,.16,.052),Stitch,Q);
         };
         auto Key=[&](double X,double Y,double HX,double HY,FColor Ink,bool bInlay)
         {
-            Cabin.Enclosure(OnPanel(X,Y,1.04),FVector(HX,HY,.16),.38,.095,Ink,Q);
+            Cabin.Enclosure(OnPanel(X,Y,1.02),FVector(HX,HY,.19),.38,.095,Ink,Q);
             if(bInlay) Cabin.Enclosure(OnPanel(X,Y,1.185),FVector(HX-.18,HY-.18,.10),.24,.068,Black,Q);
             const double MarkerZ=bInlay ? 1.300 : 1.215;
-            Cabin.Box(OnPanel(X,Y,MarkerZ),FVector(.36,.13,.034),Stitch,Q);
+            // Distinguish switch groups with engraved power, ring and
+            // arrow marks. The Ion round keys have separate capped tops.
+            if(!bIon || !bInlay)
+            {
+                const int32 Icon=FMath::Abs(FMath::RoundToInt(.29*X+.25*Y))%3;
+                if(Icon==0)
+                {
+                    const auto Off=OnPanel(X,Y,MarkerZ);
+                    Cabin.Tube(Off-Up*.04,Off+Up*.055,.42,.42,Stitch,12);
+                    Cabin.Tube(Off+Up*.046,Off+Up*.083,.265,.265,Black,12,2);
+                }
+                else
+                {
+                    Cabin.Box(OnPanel(X,Y,MarkerZ),FVector(.42,.078,.041),Stitch,Q);
+                    if(Icon==1) Cabin.Box(OnPanel(X,Y,MarkerZ+.014),FVector(.078,.42,.041),Stitch,Q);
+                }
+            }
         };
         if(bCoachCrest)
         {
@@ -1098,7 +1192,8 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
                 {
                     Key(X,Y,1.65,1.79,Safety,true);
                     const FVector P=OnPanel(X,Y,1.31);
-                    Cabin.Tube(P,P+Up*.47,.97,.86,Coating,14);
+                    Cabin.Tube(P-Up*.055,P+Up*.47,.97,.86,Coating,18);
+                    Cabin.Box(P+Up*.484,FVector(.38,.083,.04),Stitch,Q);
                 }
             }
             const FVector Vent=W+FVector(18.,18.-W.Y,-7.3);
@@ -1389,6 +1484,42 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
 
         FShape Rim;
         auto YZ=[&](double Y,double Z){return FVector(0.32*Z,Y,Z);};
+        // Continuous open-top yokes on the GT3 and EVO2. The driver
+        // grasp and paddle hinges remain in their original local frames.
+        if(bIon || bRidge)
+        {
+            TArray<FVector> Path;
+            constexpr int32 Spans=40, Sides=14;
+            for(int32 I=0;I<=Spans;++I)
+            {
+                const double Angle=FMath::Lerp(.945,2.*PI-.945,double(I)/Spans);
+                const double Y=FMath::Sin(Angle),Z=FMath::Cos(Angle);
+                const double Power=bRidge?.56:.74;
+                Path.Add(YZ(12.28*FMath::Sign(Y)*FMath::Pow(FMath::Abs(Y),Power),
+                    8.76*FMath::Sign(Z)*FMath::Pow(FMath::Abs(Z),Power)));
+            }
+            TArray<FVector> Hoop;
+            for(int32 I=0;I<=Spans;++I)
+            {
+                const FVector Along=(Path[FMath::Min(I+1,Spans)]-Path[FMath::Max(I-1,0)]).GetSafeNormal();
+                const FVector Across=FVector::CrossProduct(ColumnAxis,Along).GetSafeNormal();
+                const double Wrap=FMath::SmoothStep(7.,11.5,FMath::Abs(Path[I].Y));
+                for(int32 J=0;J<=Sides;++J)
+                {
+                    const double T0=2.*PI*J/Sides;
+                    Hoop.Add(Path[I]+Across*FMath::Sin(T0)*(1.12+.27*Wrap)
+                        +ColumnAxis*FMath::Cos(T0)*(1.26+.30*Wrap));
+                }
+            }
+            Rim.Skin(Hoop,Spans+1,Sides+1,bIon?Glove:Rubber);
+            for(double S:{-1.,1.})
+            {
+                const FVector Tip=Path[S<0.?Spans:0];
+                Rim.Oval(Tip,FVector(1.36,1.22,1.10),bIon?Glove:Rubber);
+                Rim.Tube(Tip,YZ(S*8.45,4.47),1.30,1.16,Carbon,12);
+                if(bRidge) Rim.Tube(YZ(S*11.48,-4.75),FVector(-1.90,S*7.9,-3.12),1.07,1.16,Carbon,14);
+            }
+        }
         FVector Ring[28];
         for(int32 J=0;J<28;++J)
         {
@@ -1404,8 +1535,7 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
             const int32 Next=(J+1)%28;
             // AMG-inspired open-top wheel. Both grip zones remain exactly where
             // the steering/paddle animation expects them.
-            if(bCoachCrest) continue; // one-piece grips below
-            if(bIon && (Ring[J].Z>5.8 || Ring[Next].Z>5.8)) continue;
+            if(bCoachCrest || bIon || bRidge) continue; // one-piece grips
             if(bCrest && (Ring[J].Z>5.5 || Ring[Next].Z>5.5 ||
                 Ring[J].Z<-6.8 || Ring[Next].Z<-6.8)) {continue;}
             Rim.Tube(Ring[J],Ring[Next],1.28,1.28,Rubber,9);
@@ -1468,7 +1598,7 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
             const FVector EdgeStart=FrontFace[I]+FVector(.22,0,0), EdgeEnd=FrontFace[Next]+FVector(.22,0,0);
             Rim.Tube(EdgeStart,EdgeEnd,.31,.31,bIon?FColor(208,195,39,202):Carbon,8);
         }
-        if(!bCrest) Rim.Tube(FVector(-1.3,0,-3.),YZ(0,bRidge?-7.45:-8.2),1.04,.82,Carbon);
+        if(bPorsche) Rim.Tube(FVector(-1.3,0,-3.),YZ(0,-8.2),1.04,.82,Carbon);
         if(bCrest)
         {
 
@@ -1479,16 +1609,19 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
                 Rim.Tube(YZ(S*10.9,4.8),YZ(S*10.85,5.7),1.31,1.24,Rubber,12);
             }
         }
-        Rim.Tube(-ColumnAxis*2.,ColumnAxis*2.,4.45,4.45,Coating,16);
-        Rim.Tube(FVector(-2.36,0,0),FVector(-2.77,0,0),bCrest?2.12:1.48,bCrest?2.03:1.38,DarkMetal,22);
-        Rim.Tube(FVector(-2.77,0,0),FVector(-2.93,0,0),bCrest?1.83:1.12,bCrest?1.83:1.12,Coating,20,2);
+        Rim.Tube(-ColumnAxis*1.47,ColumnAxis*2.,bIon?2.25:3.11,bIon?2.25:3.11,Coating,20);
+        if(!bIon)
+        {
+            Rim.Tube(FVector(-2.22,0,0),FVector(-2.77,0,0),bCrest?2.12:1.48,bCrest?2.03:1.38,DarkMetal,22);
+            Rim.Tube(FVector(-2.77,0,0),FVector(-2.93,0,0),bCrest?1.83:1.12,bCrest?1.83:1.12,Coating,20,2);
+        }
         const double MarkZ=bRidge ? 8.0 : bFlare ? 9.2 : 11.7;
-        if(!bCrest && !bIon) Rim.Tube(YZ(-1.0,MarkZ),YZ(1.0,MarkZ),1.39,1.39,
+        if(bPorsche) Rim.Tube(YZ(-1.0,MarkZ),YZ(1.0,MarkZ),1.39,1.39,
             bRidge ? FColor(209,54,52,205) : bFlare ? FColor(89,157,213,205) : FColor(234,191,49,207),10);
         for(double S : {-1.,1.})
         {
 
-            if(!bCoachCrest) Rim.Oval(FVector(-.24,S*11.65,1.30),FVector(1.49,1.61,3.58),Rubber);
+            if(bMesa || bPorsche) Rim.Oval(FVector(-.24,S*11.65,1.30),FVector(1.49,1.61,3.58),Rubber);
             // Hinge belongs to the wheel; blade and its markings are a separate moving part.
             const int32 Side=S>0 ? 1 : 0;
             const FVector Pivot=PaddleHinge(Side);
@@ -1501,7 +1634,48 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
             if(S>0) Blade.Box(FVector(2.68,S*8.77,3.92)-Pivot,FVector(.088,.22,.85),Steel);
             A.Paddles[Side]=Blade.Create(Seat,Mat);
             const FColor Colors[]={Strap,FColor(62,142,192,176),FColor(222,182,65,174),FColor(98,182,118,175)};
-            if(bFlare || bRidge)
+            if(bRidge || bIon)
+            {
+                // The BMW wheel has six switches per shoulder and three
+                // large rotary controls. The Italian wheel has two wings of
+                // four, yellow surrounds, twin lower switches and three dials.
+                const FColor Yellow(227,202,42,202),Blue(48,142,216,182),Green(117,188,47,201);
+                auto Dial=[&](double Y,double Z,double R,FColor Line)
+                {
+                    const FVector At(-2.26+.075*Z,Y,Z);
+                    Rim.Tube(At+FVector(.1,0,0),At-FVector(.23,0,0),R,R,Line,22);
+                    Rim.Tube(At-FVector(.21,0,0),At-FVector(.87,0,0),R*.83,R*.78,Rubber,20,2);
+                    const FQuat Rot(FVector::ForwardVector,.46*FMath::Sign(Y));
+                    Rim.Enclosure(At-FVector(1.,0,0),FVector(.25,.32,R*.66),.18,.11,Coating,Rot);
+                    Rim.Box(At-FVector(1.24,0,0)+Rot.RotateVector(FVector(0,0,R*.41)),
+                        FVector(.041,.10,R*.24),Line,Rot);
+                };
+                auto Button=[&](double Y,double Z,FColor Dye)
+                {
+                    const FVector At(-2.26+.075*Z,S*Y,Z);
+                    Rim.Tube(At+FVector(.12,0,0),At-FVector(.31,0,0),.70,.67,bIon?Yellow:Dye,12);
+                    Rim.Tube(At-FVector(.28,0,0),At-FVector(.54,0,0),.53,.47,Black,12,2);
+                    Rim.Box(At-FVector(.55,0,0),FVector(.044,.22,.072),Dye);
+                };
+                if(bRidge)
+                {
+                    Button(9.44,4.39,Blue); Button(7.94,3.72,Blue);
+                    Button(6.43,3.05,Yellow); Button(6.59,1.44,Yellow);
+                    Button(6.77,-.17,Strap); Button(6.98,-1.75,Strap);
+                    Dial(S*3.22,.71,1.55,S<0.?Strap:Blue);
+                    if(S>0.) Dial(0.,-3.90,1.51,Green);
+                }
+                else
+                {
+                    Button(7.18,3.26,Yellow); Button(7.55,1.78,S<0.?Green:Strap);
+                    Button(7.85,.24,Yellow); Button(9.48,.09,S<0.?Yellow:Blue);
+                    Button(1.01,-4.43,FColor(222,125,35,190));
+                    Dial(S*3.88,-1.39,1.23,S<0.?Green:FColor(231,145,29,194));
+                    if(S>0.) Dial(0.,-.20,1.34,Yellow);
+                }
+                continue;
+            }
+            if(bPorsche)
             {
                 for(int32 B=0;B<4;++B)
                 {
@@ -1858,5 +2032,5 @@ void FGT3Cockpit::WriteReport(const FString& Path) const
         +FString::Printf(TEXT("rear_crest=%d\nrear_flare=%d\nrear_ridge=%d\nrear_mesa=%d\nrear_ion=%d\n"),RearBound[0],RearBound[1],RearBound[2],RearBound[3],RearBound[4])
         +FString::Printf(TEXT("tunnel_panel_gap_cm=%.4f\nboot_pedal_gap_cm=%.4f\nboot_heelrest_gap_cm=%.4f\nrim_dash_gap_cm=%.4f\nconsole_dash_gap_cm=%.4f\n"),
             MinConsoleGap,MinBootPedalGap,MinShoeHeelGap,MinRimDashGap,MinConsoleDashGap)
-        +FString::Printf(TEXT("instrument_front_clearance_cm=%.4f\n"),MinInstrumentSightGap)+Aux,*Path);
+        +FString::Printf(TEXT("stay_feet=%d\ninstrument_front_clearance_cm=%.4f\n"),StayFeet,MinInstrumentSightGap)+Aux,*Path);
 }

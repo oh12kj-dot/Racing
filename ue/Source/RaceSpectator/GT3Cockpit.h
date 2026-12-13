@@ -50,6 +50,7 @@ private:
     int32 GearUpdates=0, GearDiscs=0;
     int32 PeakSpeed=0, PeakRpm=0, PeakGas=0, PeakBrake=0;
     int32 RearBound[5]={};
+    int32 StayFeet=0;
     int32 TrimBound=0,ShiftSamples[2]={};
     double MaxPaddle[2]={};
     double MaxPedal[2]={0.,0.};
