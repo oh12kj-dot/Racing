@@ -81,7 +81,7 @@ try {
         python (Join-Path $PSScriptRoot 'render_race_speech.py') --model-dir $env:RACE_SPEECH_MODEL_DIR --out $VoiceDir
         if($LASTEXITCODE -ne 0){throw 'Voice synthesis failed'}
     }
-    $Manifest=Get-Content -LiteralPath (Join-Path $VoiceDir 'speech-manifest.json') -Raw -ErrorAction Stop | ConvertFrom-Json
+    $Manifest=Get-Content -LiteralPath (Join-Path $VoiceDir 'speech-manifest.json') -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
     if($Manifest.Count -ne 78){throw 'Voice bank must contain the 78 distinct FRaceAudio cast variants'}
     $Seen=@{}
     foreach($Voice in $Manifest){
