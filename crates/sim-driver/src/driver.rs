@@ -1502,6 +1502,17 @@ impl Driver {
         };
         // 新規開始する横経路の所有者タグ（値・分岐には影響しない。TASK-4-8 B2-1）。
         self.planner.set_target_owner(target_owner);
+        if let Some(path) = self.engagement.take_owned_path() {
+            if target_owner == PathOwner::Engagement && target_offset == path.target()
+                && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
+            {
+                self.planner.accept_owned_path(path, obs.track, s_p);
+                if std::env::var_os("RACING_OWN_TRACE").is_some() {
+                    eprintln!("OWN_INSTALL {} {} {:.3} {:.3} {:.3} {}", obs.sim_tick, obs.ego_id,
+                        s_p, path.span(), path.target(), self.planner.lateral_path().is_some_and(|(_, p)| matches!(p, crate::lateral::LateralPath::Owned(_))));
+                }
+            }
+        }
         if self.start_lanes {
             // APP1 S10 (Opus 2026-12-09). A triggered lane merge starts only when nothing is beside
             // it ([`start_merge_clear`]). The S8a yield (v >= 30) runs while the car is within
