@@ -16,6 +16,7 @@ public:
     void Init(AActor* Owner,const FTrackGeometry& Track,const FString& Assets,const TArray<int32>& Styles,uint64 RaceSeed);
     void Update(const FSimRecording& Rec,double Time,double Dt,double Speed,bool bRunning,
         const FTransform& Listener,int32 CabinCar,int64 FinishFrame,bool bBroadcast,uint32 RaceLaps,TConstArrayView<SimPassEvent> Passes);
+    void SetWetness(float Value); // selected environmental rain, 0..1; never modifies physics.
     void Discontinuity();
     void LoadSettings();
     void SaveSettings() const;
@@ -50,6 +51,7 @@ private:
         float RoadK[2]={}, RoadS[2]={}, RoadBreak[2]={}, RoadEnvelope[2]={};
         float RoadTone[2]={}, ScrubEnv[2]={}, KerbEdge[2]={};
         bool bContactCabin=false;
+        float WetRoad=0.f,WetRoadEnvelope=0.f;
         float Fence=0., TFence=0.,
               TAmp=0., TPan=0., TRpm=0., TDop=1., TLoad=0., TRear=0., TCabin=0., TSpeed=0., TGear=0., TRange=0.;
     };
@@ -138,5 +140,9 @@ private:
     int32 LastQueued=0;
     double FracSamples=0.;
     float Master=0., Crowd=0., CrowdT=0., CrowdPan=0., Cheer=0., PAClock=0., PAPan=0.;
+    float Wetness=0.f,RainTargetGlass=0.f,RainGlass=0.f,RainTick=0.f,RainTickPan=.5f;
+    uint32 RainRandom=0xe93481a5u;
+    int32 RainCountdown=0,RainRoadBlocks=0,RainGlassBlocks=0;
+    float RainRoadPeak=0.f,RainGlassPeak=0.f;
     float WindL=0., WindR=0., MidL=0., MidR=0., PACarrier=0., CrowdPhase=0., Distant=0., DistantT=0., DistantRPM=0.;
 };
