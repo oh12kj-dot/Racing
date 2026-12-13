@@ -371,6 +371,25 @@ impl Controller {
         rng: &mut Rng,
         own_aero_wake: AeroWake,
     ) -> ControlInput {
+        self.update_realised(plan,perceived,stabilise,trajectory,track,state,rng,own_aero_wake,None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn update_realised(
+        &mut self, plan:&Plan, perceived:&PerceivedSelf, stabilise:&PerceivedSelf,
+        trajectory:&Trajectory,track:&Track,state:&DriverState,rng:&mut Rng,own_aero_wake:AeroWake,
+        geometry:Option<(&sim_line::Corridor,f64)>,
+    )->ControlInput {
+        let current_point=|po:&crate::planner::PlanOffset,s:f64| {
+            if let Some((corridor,hw))=geometry.filter(|_|po.owner==crate::lateral::PathOwner::Engagement) {
+                crate::lateral::realised_engagement_point(track,trajectory,corridor,hw,&po.lateral,s)
+            } else { (po.lateral.dt(track,s),po.lateral.dt1(track,s),po.lateral.dt2(track,s),false) }
+        };
+        let current_kappa=|po:&crate::planner::PlanOffset,s:f64| {
+            if let Some((corridor,hw))=geometry.filter(|_|po.owner==crate::lateral::PathOwner::Engagement) {
+                crate::lateral::realised_engagement_kappa(track,trajectory,corridor,hw,&po.lateral,s)
+            } else { po.lateral.kappa_path(track,trajectory,s) }
+        };
         // ================= 横方向 =================
         // 設計契約 `docs/lateral-controller-redesign.md`（Amendment 2）: 横指令は
         //   δ = (1 − w)·δ_old + w·δ_new + δ_cs（逆操舵）+ ミスのバイアス + ノイズ、
@@ -384,7 +403,7 @@ impl Controller {
         // TASK-4-4 A-5: オフセット経路が有効なら `kappa_path`（平行オフセット項 + `Δt''`）。
         let kappa_path = match &plan.offset {
             None => trajectory.curvature_at(perceived.s),
-            Some(po) => po.lateral.kappa_path(track, trajectory, perceived.s),
+            Some(po) => current_kappa(po,perceived.s),
         };
 
         // 目標ヨーレート（追従経路基準）と経路相対ヘディング誤差。**安定化経路の s** で評価する
@@ -397,8 +416,8 @@ impl Controller {
             }
             Some(po) => {
                 let h = trajectory.heading_offset_at(stabilise.s);
-                let dpsi = (h.dtan() + po.lateral.dt1(track, stabilise.s)).datan() - h;
-                let kappa_path_stab = po.lateral.kappa_path(track, trajectory, stabilise.s);
+                let dpsi = (h.dtan() + current_point(po,stabilise.s).1).datan() - h;
+                let kappa_path_stab = current_kappa(po,stabilise.s);
                 (
                     stabilise.heading_error - dpsi,
                     stabilise.speed * kappa_path_stab,
@@ -438,7 +457,7 @@ impl Controller {
         let s_ff = track.wrap_s(stabilise.s + v_s * self.lateral.model.lag_time(v_s));
         let kappa_ff = match &plan.offset {
             None => trajectory.curvature_at(s_ff),
-            Some(po) => po.lateral.kappa_path(track, trajectory, s_ff),
+            Some(po) => current_kappa(po,s_ff),
         };
         let delta_ff = clamp(
             match &self.handling {
@@ -480,11 +499,11 @@ impl Controller {
             // 状態を飽和させる。
             let mut t_path = trajectory.t_at(stabilise.s);
             if let Some(po) = &plan.offset {
-                t_path += po.lateral.dt(track, stabilise.s);
+                t_path += current_point(po,stabilise.s).0;
                 // 先読み点でコリドーのクランプが効いているときは、その分だけ追従経路をずらす
                 // （従来の Pure Pursuit は `aim_t`（クランプ済み）を狙っていた）。
                 let aim_s = track.wrap_s(plan.aim_s);
-                t_path += po.aim_t - (trajectory.t_at(aim_s) + po.lateral.dt(track, aim_s));
+                t_path += po.aim_t - (trajectory.t_at(aim_s) + current_point(po,aim_s).0);
             }
             let e_y = clamp(stabilise.t - t_path, -STATE_CLAMP_EY_M, STATE_CLAMP_EY_M);
             // S2: in a steady turn the nose points inside the path by the sideslip the turn needs.
@@ -494,7 +513,7 @@ impl Controller {
                     let s_b = track.wrap_s(stabilise.s + v_s * TRACK_PREVIEW_S);
                     let k = match &plan.offset {
                         None => trajectory.curvature_at(s_b),
-                        Some(po) => po.lateral.kappa_path(track, trajectory, s_b),
+                        Some(po) => current_kappa(po,s_b),
                     };
                     m.sideslip(v_s, v_s * v_s * k.abs()) * k.signum()
                 }

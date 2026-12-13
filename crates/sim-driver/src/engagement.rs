@@ -1954,6 +1954,7 @@ impl EngagementMachine {
             &table,
         );
         ctx.exempt_clamped_heading = exempt_clamped_heading;
+        ctx.realise_engagement = true;
         let out = f(&ctx);
         self.table = Some(table);
         out
@@ -2202,12 +2203,8 @@ impl EngagementMachine {
             // offset); the end of the corner and its probe when it never does.
             let t_shift = opp.t - env.trajectory.t_at(s_lead);
             let t_attack = |x: f64| {
-                clamp_target(
-                    env.corridor,
-                    Some(env.ego_half_width),
-                    x,
-                    env.trajectory.t_at(x) + path.dt(track, x),
-                )
+                env.trajectory.t_at(x)+crate::lateral::realised_engagement_point(
+                    track,env.trajectory,env.corridor,env.ego_half_width,&LateralPath::Offset(path),x).0
             };
             let t_lead = |x: f64| {
                 env.corridor
@@ -2512,12 +2509,8 @@ impl EngagementMachine {
         }
         let t_shift = opp.t - env.trajectory.t_at(s_lead);
         let t_attack = |x: f64| {
-            clamp_target(
-                env.corridor,
-                Some(env.ego_half_width),
-                x,
-                env.trajectory.t_at(x) + path.dt(track, x),
-            )
+            env.trajectory.t_at(x)+crate::lateral::realised_engagement_point(
+                    track,env.trajectory,env.corridor,env.ego_half_width,&LateralPath::Offset(path),x).0
         };
         let t_lead = |x: f64| env.corridor.clamp_limits(x, env.trajectory.t_at(x) + t_shift);
         let d_to = corner.exit + HOLD_PROBE_M;
@@ -2795,12 +2788,13 @@ impl EngagementMachine {
             let t_shift = opp.t - env.trajectory.t_at(s_lead);
             let offset = st.offset;
             let t_attack = |x: f64| {
-                clamp_target(
-                    env.corridor,
-                    Some(env.ego_half_width),
-                    x,
-                    env.trajectory.t_at(x) + offset,
-                )
+                {
+                    let path=env.lateral.filter(|(o,_)|*o==PathOwner::Engagement).map_or_else(
+                        ||LateralPath::Offset(OffsetPath{start_s:s,start_offset:offset,target:offset,l_trans:1.0}),
+                        |(_,p)|p);
+                    env.trajectory.t_at(x)+crate::lateral::realised_engagement_point(
+                        track,env.trajectory,env.corridor,env.ego_half_width,&path,x).0
+                }
             };
             let t_lead =
                 |x: f64| env.corridor.clamp_limits(x, env.trajectory.t_at(x) + t_shift);

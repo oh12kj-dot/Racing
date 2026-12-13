@@ -604,13 +604,12 @@ pub(crate) fn ownership_prediction_steps(inp: &OwnInput<'_>, plan: OwnPlan, step
         }
         let s_e = track.wrap_s(ego_s + x_ego[k]);
         let s_o = track.wrap_s(s_opp + x_opp[k]);
-        let dt = inp.path.map_or(0.0, |p| p.dt(track, s_e));
-        let t_e = clamp_target(
-            inp.corridor,
-            Some(inp.ego_half_width),
-            s_e,
-            pred.trajectory.t_at(s_e) + dt,
-        );
+        let reference=pred.trajectory.t_at(s_e);
+        let t_e=inp.path.map_or_else(
+            ||clamp_target(inp.corridor,Some(inp.ego_half_width),s_e,reference),
+            |p|reference+crate::lateral::realised_engagement_point(
+                track,pred.trajectory,inp.corridor,inp.ego_half_width,p,s_e).0);
+
         let wide = hot.filter(|h| h.covers(track, s_o)).map_or(0.0, |h| h.offset);
         let t_o = inp
             .corridor
@@ -623,7 +622,10 @@ pub(crate) fn ownership_prediction_steps(inp: &OwnInput<'_>, plan: OwnPlan, step
         let s_o = track.wrap_s(s_opp + x_opp[k]);
         let dt = inp.path.map_or(0.0, |p| p.dt(track, s_e));
         let raw = pred.trajectory.t_at(s_e) + dt;
-        let t_e = clamp_target(inp.corridor, Some(inp.ego_half_width), s_e, raw);
+        let t_e=inp.path.map_or_else(
+            ||clamp_target(inp.corridor,Some(inp.ego_half_width),s_e,raw),
+            |p|pred.trajectory.t_at(s_e)+crate::lateral::realised_engagement_point(
+                track,pred.trajectory,inp.corridor,inp.ego_half_width,p,s_e).0);
         let wide = hot.filter(|h| h.covers(track, s_o)).map_or(0.0, |h| h.offset);
         let t_o = inp
             .corridor
