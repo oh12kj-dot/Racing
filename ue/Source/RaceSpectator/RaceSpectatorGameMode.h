@@ -280,6 +280,7 @@ private:
 	TSharedPtr<SRaceHud> Hud;
 	bool bNoHud = false;
     bool bShowRaceInfo = true; // B: timing tower and right-hand commentary card only
+    bool bShowRaceInfoDuringCleanView = false;
     bool bShowRaceHud = true;  // Tab: all race overlays, without changing the B preference
     bool bCabinHudReleased = false; // Tab can reveal controls and release the cockpit cursor
 
