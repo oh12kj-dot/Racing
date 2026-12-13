@@ -33,10 +33,11 @@ impl Launch<'_> {
             .relative_cars(self.track)
             .filter(|c| c.ds > 0. && c.ds < 32. && (c.t - self.t).abs() < 1.65)
             .min_by(|a, b| a.ds.total_cmp(&b.ds))?;
+        // Only anticipate a meaningful gain (~4 m or more over 2.5 s).
         let closing = self.speed - lead.s_dot;
         if lead.t_dot.abs() > 0.95
             || lead.yaw_rel.abs() > 0.15
-            || closing < 0.35
+            || closing < 1.5
             || closing > 8.
             || lead.s_dot < 10.
             || lead.ds - 2.5 * closing > 5.0 + 0.44 * self.speed
@@ -48,6 +49,59 @@ impl Launch<'_> {
             .filter_map(|side| self.route(lane, lead, side))
             .max_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, p)| p)
+    }
+
+    /// Do not give up a viable passing lane just to slot in behind a
+    /// slower rival. This can only postpone a merge, never authorise one.
+    pub fn keep_route(&self, lane: &LanePath, line: &sim_line::Trajectory) -> bool {
+        if !self.view.is_complete() || self.speed < 20. || self.ego.yaw_rel.abs() > 0.12 {
+            return false;
+        }
+        let x = lane.x(self.track, self.s);
+        let v = self.speed;
+        if (lane.lane_t(x) - self.t).abs() > 0.85 {
+            return false;
+        }
+        let (h, w) =
+            projected_half_extents(self.ego.half_length, self.ego.half_width, self.ego.yaw_rel);
+        let Some(tau) = self.view.snapshot().age_ticks().map(|a| a as f64 * SIM_DT) else {
+            return false;
+        };
+        let mut advantage = false;
+        for c in self.view.relative_cars(self.track) {
+            if c.ds.abs() > 85. {
+                continue;
+            }
+            let (oh, ow) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+            let ref_t = line.t_at(self.track.wrap_s(self.s + c.ds));
+            let closing = v - c.s_dot;
+            if c.ds > 0.
+                && closing > 1.
+                && c.ds - h - oh - 1.5 * closing < v * 0.45
+                && (ref_t - c.t).abs() < w + ow
+                && (c.t - self.t).abs() > w + ow + 0.85
+            {
+                advantage = true;
+            }
+            for i in 0..=6 {
+                let u = i as f64 * 0.25;
+                let dt = u + tau;
+                let ds = c.ds - closing * dt;
+                let rel = c.t + c.t_dot * dt.min(0.7) - lane.lane_t(x + u * v);
+                if ds > -h - oh - 3. && ds < h + oh + 0.5 * v && rel.abs() < w + ow + 0.65 {
+                    return false;
+                }
+            }
+        }
+        advantage
+            && (0..=6).all(|i| {
+                let d = v * i as f64 * 0.25;
+                let t = lane.lane_t(x + d);
+                let f = self.track.frame_at(self.track.wrap_s(self.s + d));
+                f.curvature.abs() < 0.003
+                    && t + w + 0.85 < f.width_left
+                    && t - w - 0.85 > -f.width_right
+            })
     }
 
     fn route(&self, lane: &LanePath, lead: PerceivedCar, side: f64) -> Option<(f64, LaneMerge)> {
@@ -246,5 +300,70 @@ mod tests {
             assert_eq!(merged.dt1(&track, 450.), 0.);
             assert_eq!(merged.dt2(&track, 450.), 0.);
         }
+    }
+
+    #[test]
+    fn do_not_wait_without_both_space_and_a_slower_car_on_the_line() {
+        let track = load_track(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../assets/tracks/aoyama_ring.track.json"),
+        )
+        .unwrap();
+        let corridor = Corridor::from_track(&track, 2., 1., 0.2);
+        let line = Trajectory::reference(&corridor, &track, 2.);
+        let mut lane = LanePath::new(&track, &line, &corridor, 0., line.t_at(0.), 1., true);
+        lane.launch = Some(LaneMerge {
+            x_m: 75.,
+            l_m: 95.,
+            target: 3.3,
+        });
+        let s = 560.;
+        let t = lane.lane_t(s);
+        let car = |id, ds, t, speed| NeighbourTruth {
+            id,
+            s: s + ds,
+            t,
+            speed,
+            s_dot: speed,
+            t_dot: 0.,
+            yaw_rel: 0.,
+            half_length: 2.4,
+            half_width: 1.,
+            withdrawn: false,
+        };
+        let should_wait = |line_speed, third| {
+            let mut b = SnapshotBuffer::new(0);
+            let cars = [
+                car(0, 0., t, 45.),
+                car(1, 24., line.t_at(s + 24.), line_speed),
+                third,
+            ];
+            b.push(0, 0, 3, &cars);
+            let view = TrafficNoise::new([0.; 5]).perceive(
+                &b.snapshot(0),
+                s,
+                &track,
+                &mut Rng::from_seed(7),
+            );
+            Launch {
+                track: &track,
+                view: &view,
+                ego: EgoBody {
+                    half_length: 2.4,
+                    half_width: 1.,
+                    yaw_rel: 0.,
+                },
+                s,
+                t,
+                speed: 45.,
+                wet: false,
+            }
+            .keep_route(&lane, &line)
+        };
+        let clear = car(2, -26., t, 42.);
+        assert!(should_wait(40., clear));
+        assert!(!should_wait(46., clear));
+        assert!(!should_wait(40., car(2, 16., t, 41.)));
+        assert!(!should_wait(40., car(2, -13., t, 53.)));
     }
 }

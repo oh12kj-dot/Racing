@@ -560,12 +560,23 @@ impl Planner {
         self.paired_start = on;
     }
 
-    pub(crate) fn choose_launch_route(&mut self, ctx: crate::launch_route::Launch<'_>) {
-        if let Some(LateralPath::Lane(lp))=self.lateral.as_mut() {
-            if lp.launch.is_none() && lp.paired_hold(ctx.track,ctx.s) {
-                lp.launch=ctx.select(lp);
+    pub(crate) fn choose_launch_route(&mut self, ctx: &crate::launch_route::Launch<'_>) {
+        // Commit at most once. A rival changing its mind cannot flip our
+        // requested side on consecutive ticks or make the lane snap back.
+        if let Some(LateralPath::Lane(lp)) = self.lateral.as_mut() {
+            if lp.launch.is_none() && lp.paired_hold(ctx.track, ctx.s) {
+                lp.launch = ctx.select(lp);
             }
         }
+    }
+
+    pub(crate) fn keep_launch_route(
+        &self,
+        ctx: &crate::launch_route::Launch<'_>,
+        line: &Trajectory,
+    ) -> bool {
+        matches!(&self.lateral, Some(LateralPath::Lane(lp))
+            if lp.launch.is_some() && lp.merge.is_none() && ctx.keep_route(lp, line))
     }
 
     pub(crate) fn paired_hold(&self, track: &Track, s: f64) -> bool {
