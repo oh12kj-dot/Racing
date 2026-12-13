@@ -1687,6 +1687,36 @@ impl World {
             vec![sim_vehicle::AeroWake::NEUTRAL; vehicles.len()]
         };
 
+        // Research-only: probe the same live wheel mount and ground surface as physics.
+        static WHEEL_TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *WHEEL_TRACE.get_or_init(|| std::env::var_os("RACING_OWN_WHEEL").is_some()) {
+            use sim_vehicle::{GroundProbe, WheelIndex};
+            let mut ground = TrackGround::with_surfaces(track, surfaces);
+            for (i, car) in vehicles.iter().enumerate() {
+                if withdrawn.get(i).copied().unwrap_or(false) { continue; }
+                let f = track.ground_frame_at(car.coord.s);
+                if (car.coord.t + f.width_right).min(f.width_left - car.coord.t) > 3.0 {
+                    continue;
+                }
+                ground.set_hint(car.coord.s);
+                let state = car.vehicle.state();
+                for wheel in WheelIndex::ALL {
+                    let mount = state.position + state.orientation * car.vehicle.wheel_mount_local(wheel);
+                    let range = car.vehicle.suspension_rest_length() + car.vehicle.params().suspension.travel_down
+                        + car.vehicle.params().tyre_radius(wheel);
+                    let Some(hit) = ground.probe(mount, range) else { continue; };
+                    let c = track.world_to_track(hit.point, Some(car.coord.s));
+                    let f = track.ground_frame_at(c.s);
+                    let edge = (c.t + f.width_right).min(f.width_left - c.t);
+                    if edge < 0.0 || (i == 21 && (1425.0..1680.0).contains(&car.coord.s) && *tick < 66*240) {
+                        eprintln!("OWN_WHEEL {} {} {} {:.4} {:.4} {:.5} {:.5} {}",
+                            *tick, i+1, wheel as usize, car.coord.s, c.s, edge, hit.grip,
+                            state.wheels[wheel as usize].grounded);
+                    }
+                }
+            }
+        }
+
         observer(*tick, track, vehicles, last_aero_wakes);
 
         if let Some(pool) = step_pool.as_ref() {

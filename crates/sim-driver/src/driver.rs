@@ -1917,6 +1917,37 @@ impl Driver {
         let clean = truth.within_limits
             && truth.grip_usage_max < CLEAN_GRIP_MAX
             && truth.sideslip.abs() < CLEAN_SIDESLIP_MAX;
+        // Read-only capture of exact commands, tire/heading state and all nearby
+        // delayed observations in a replay. This is not a policy gate.
+        static CLUSTER_SHADOW: std::sync::OnceLock<Option<(u64,u64)>>=std::sync::OnceLock::new();
+        if let Some((from,to))=*CLUSTER_SHADOW.get_or_init(|| {
+            let raw=std::env::var("RACING_CLUSTER_SHADOW").ok()?;
+            let (a,b)=raw.split_once(',')?;Some((a.parse().ok()?,b.parse().ok()?))
+        }) {
+            if (from..=to).contains(&obs.sim_tick) && obs.sim_tick%3==0 {
+                let frame=obs.track.frame_at(obs.coord.s);
+                let v_station=obs.state.velocity.dot(frame.tangent);
+                let yaw=wrap_angle(truth.heading_error+obs.trajectory.heading_offset_at(obs.coord.s));
+                let path=self.planner.lateral_path();
+                let t_path=|delta:f64| {
+                    let x=obs.track.wrap_s(obs.coord.s+delta);
+                    obs.trajectory.t_at(x)+path.map_or(0.0,|(_,p)|p.dt(obs.track,x))
+                };
+                let a_real=crate::controller::deliverable_brake_decel(envelope,perceived.speed.max(0.0),
+                    path.map_or(obs.trajectory.curvature_at(s_p),|(_,p)|p.kappa_path(obs.track,obs.trajectory,s_p)),
+                    self.model.braking_skill,1.0);
+                eprintln!("CLUSTER_CAR {} {} {:.3} {:.3} {:.3} {:.3} mode={:?} owner={:?}/{:?} t_req={:.3} t20={:.3} t40={:.3} v_req={:.3} safe={:.3} a={:.3}/{:.3} steer={:.5} brake={:.5} throttle={:.5} lead={:?} rejoin={:?} tyres={:?} effort={:?} pit={} retire={}",
+                    obs.sim_tick,obs.ego_id+1,obs.coord.s,obs.coord.t,v_station,yaw,intent.mode,
+                    path.map(|(o,_)|o),target_owner,plan.t_target,t_path(20.0),t_path(40.0),plan.v_target,
+                    interaction.v_safe,a_brake,a_real,input.steer,input.brake,input.throttle,
+                    interaction.lead.map(|l|l.id+1),self.rejoin_status(),obs.state.wheels.map(|w|w.grip_usage),
+                    self.controller.steer_state(),pit_cmd.is_some(),retire.is_some());
+                for c in view.relative_cars(obs.track).filter(|c|c.ds.abs()<48.0) {
+                    eprintln!("CLUSTER_PEER {} {} {} ds={:.3} t={:.3} sd={:.3} td={:.3} yaw={:.3} brake={:.3}",
+                        obs.sim_tick,obs.ego_id+1,c.id+1,c.ds,c.t,c.s_dot,c.t_dot,c.yaw_rel,pred_ctx.model.decel(c.id));
+                }
+            }
+        }
         self.maybe_make_mistake();
         if self.corner_mistakes_enabled {
             self.update_pressure_level(&view, obs, &perceived);
