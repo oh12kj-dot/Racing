@@ -745,6 +745,17 @@ pub(crate) struct GateReport {
     pub points: usize,
 }
 
+/// Rotate the complete footprint into the local track axes and query every
+/// corridor knot under its longitudinal extent, not just its center.
+fn projected_body_clearance(ctx:&GeometryCtx<'_>, s:f64, t:f64, tangent:f64, margin:f64) -> f64 {
+    let cos = 1.0 / (1.0 + tangent * tangent).sqrt();
+    let sin = tangent * cos;
+    let rt = ctx.vehicle_length / 2.0 * sin.abs() + ctx.vehicle_width / 2.0 * cos.abs();
+    let rs = ctx.vehicle_length / 2.0 * cos.abs() + ctx.vehicle_width / 2.0 * sin.abs();
+    let (right, left) = ctx.box_bounds(s, rs);
+    (t - rt - right - margin).min(left - t - rt - margin)
+}
+
 /// Gate values for given offset derivatives `(q, q', q'')` at wrapped station `s`
 /// and speed `v` (fixed over the interval, grip 1, road bank from the frame).
 pub(crate) fn point_gates(
@@ -781,12 +792,7 @@ pub(crate) fn point_gates(
     let avail = ENVELOPE_UTIL * a_actual.min(a_planner);
     let envelope_ratio = k_prod.abs() * v * v / avail;
 
-    let cos = 1.0 / (1.0 + tangent * tangent).sqrt();
-    let sin = tangent * cos;
-    let rt = ctx.vehicle_length / 2.0 * sin.abs() + ctx.vehicle_width / 2.0 * cos.abs();
-    let rs = ctx.vehicle_length / 2.0 * cos.abs() + ctx.vehicle_width / 2.0 * sin.abs();
-    let (right, left) = ctx.box_bounds(s, rs);
-    let body_clearance = (t - rt - right - BODY_CLEARANCE_M).min(left - t - rt - BODY_CLEARANCE_M);
+    let body_clearance = projected_body_clearance(ctx, s, t, tangent, BODY_CLEARANCE_M);
 
     PointGates {
         denominator,
@@ -893,8 +899,10 @@ pub(crate) fn engagement_bounds(corridor: &Corridor, s: f64, half_width: f64) ->
 /// is `clamp_limits(s, t_ref + q)`, so on the stations where the clamp is active the offset
 /// the car drives is `q_eff = clamp(t_ref + q) - t_ref`, not `q`.
 ///
-/// * Containment is the clamp itself (the limits pulled in by [`ENGAGEMENT_LIMIT_MARGIN_M`], as
-///   the Planner clamps an engagement-owned target): there is no body-clearance gate.
+/// * The Controller still uses raw path heading/curvature, while the Planner clamps
+///   point-wise lateral aims. The whole raw body envelope must therefore also fit
+///   over the transition and its advertised hold distance. A clamped aim alone
+///   cannot certify a path whose physical footprint leaves the corridor.
 /// * Where the clamp is inactive the path's own `(q, q', q'')` are used (bitwise the values of
 ///   [`check_geometry`]); where it is active they are central differences of `q_eff`.
 /// * The denominator `1 - K q_eff >= 0.5` and the heading change `<= 0.15 rad` hold at every
@@ -942,6 +950,10 @@ pub(crate) fn check_geometry_realised(
         let t_ref = ctx.trajectory.t_at(s);
         let (right, left) = engagement_bounds(ctx.corridor, s, 0.5 * ctx.vehicle_width);
         let raw = t_ref + q_path;
+        let tangent_raw = ctx.trajectory.heading_offset_at(s).dtan() + path.dt1(ctx.track, s);
+        let body = projected_body_clearance(ctx, s, raw, tangent_raw, ENGAGEMENT_LIMIT_MARGIN_M);
+        report.body_ok &= body >= 0.0;
+        report.min_body_clearance = report.min_body_clearance.min(body);
         let clamped = !(raw >= right && raw <= left);
         let (q, d, e) = if !clamped {
             (q_path, path.dt1(ctx.track, s), path.dt2(ctx.track, s))
@@ -971,8 +983,8 @@ pub(crate) fn check_geometry_realised(
         }
         report.points += 1;
     }
-    report.pass =
-        report.denominator_ok && report.heading_ok && report.envelope_ok && report.points > 0;
+    report.pass = report.denominator_ok && report.heading_ok && report.envelope_ok
+        && report.body_ok && report.points > 0;
     report
 }
 
@@ -1688,6 +1700,26 @@ mod tests {
     }
 
     // ---- gate G ----
+
+    #[test]
+    fn attack_geometry_does_not_certify_raw_outside_body_with_a_clamped_aim() {
+        let fx=Fx::new();
+        let ctx=fx.ctx();
+        let path=LateralPath::Offset(OffsetPath{
+            start_s:1210.0,start_offset:0.0,target:3.0,l_trans:90.0,
+        });
+        let profile=|_|32.0;
+        let transition=check_geometry_realised(&ctx,32.0,&profile,&path,1210.0,100.0,100.0);
+        assert!(transition.body_ok, "transition should not itself be outside the road");
+        let held=check_geometry_realised(&ctx,32.0,&profile,&path,1210.0,365.0,100.0);
+        assert!(!held.pass && !held.body_ok && held.min_body_clearance<0.0,
+            "the later held offset, not only the transition, must fit: {held:?}");
+        let base=LateralPath::Offset(OffsetPath{
+            start_s:1210.0,start_offset:0.0,target:0.0,l_trans:90.0,
+        });
+        let benign=check_geometry_realised(&ctx,32.0,&profile,&base,1210.0,365.0,100.0);
+        assert!(benign.pass,"reference alternative must stay available: {benign:?}");
+    }
 
     #[test]
     fn point_gates_each_gate_can_fail_alone() {
