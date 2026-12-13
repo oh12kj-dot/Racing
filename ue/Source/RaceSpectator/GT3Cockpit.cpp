@@ -819,7 +819,7 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
         {
             // Roll the brow over the square opening and knit it to the
             // first scuttle row behind the display. No closed front panel.
-            TArray<FVector> Visor;
+            TArray<FVector> InstrumentBrow;
             for(double T:{0.,.14,.37,.68,1.})
                 for(int32 J=0;J<=32;++J)
                 {
@@ -830,9 +830,9 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
                         (WH+1.18)*FMath::Sign(Y)*FMath::Pow(FMath::Abs(Y),.38),
                         (HT+1.31)*FMath::Pow(Z,.38)-.27);
                     const FVector End=CrestScuttle(W,Screen,.015,Screen.Y+Y*17.5);
-                    Visor.Add(FMath::Lerp(Inner,End,T)+FVector(0,0,1.32*FMath::Sin(PI*T)*Z));
+                    InstrumentBrow.Add(FMath::Lerp(Inner,End,T)+FVector(0,0,1.32*FMath::Sin(PI*T)*Z));
                 }
-            Cabin.Skin(Visor,5,33,DashMat,true);
+            Cabin.Skin(InstrumentBrow,5,33,DashMat,true);
             CrestElectrics(Cabin,W);
         }
         else if(bCrest || bFlare)
