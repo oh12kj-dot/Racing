@@ -131,6 +131,8 @@ pub(crate) fn compute_external_forces(
     vehicles: &[VehicleEntry],
     withdrawn: &[bool],
 ) -> Vec<Vec<ContactWrench>> {
+    static SAMPLE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let sample = SAMPLE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let n = vehicles.len();
     let mut out = vec![Vec::new(); n];
     if n < 2 {
@@ -250,6 +252,8 @@ pub(crate) fn compute_external_forces(
             continue;
         }
 
+        eprintln!("CONTACT {} {} {} {:.5} {:.5} {:.5} {:.5} {:.3}", sample, i+1, j+1,
+            vehicles[i].coord.s, vehicles[j].coord.s, depth, closing_speed, force_mag);
         let force_on_j = normal * force_mag;
         let force_on_i = -force_on_j;
 

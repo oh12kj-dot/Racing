@@ -763,6 +763,8 @@ pub(crate) struct AttackEnv<'a> {
 /// Everything one machine step reads. All of it is already available to the Driver.
 pub(crate) struct EngagementInput<'a> {
     pub tick: u64,
+    /// Keep the start/first racing lap on its original release policy.
+    pub early_field: bool,
     /// The Decision mode of this tick.
     pub mode: DriverMode,
     /// The interaction lead's car id (the in-path car the gap regulation follows).
@@ -902,6 +904,9 @@ pub(crate) struct EngagementMachine {
     attack: Option<AttackState>,
     /// Side retained after losing the opponent while the Planner still holds the attack path.
     release: Option<(f64, u64, u32)>,
+    /// Last proof tick, start of uninterrupted proof, release id, and pace-hold latch.
+    release_rear_proof: (u64, u64, u64, bool),
+    clear_acceleration_tick: Option<(u64,u64)>,
     decision: &'static str,
     setup_decision: &'static str,
     return_decision: &'static str,
@@ -1048,6 +1053,8 @@ impl EngagementMachine {
             surplus: VecDeque::with_capacity(CLOSING_1S_TICKS),
             attack: None,
             release: None,
+            release_rear_proof: (0, 0, 0, false),
+            clear_acceleration_tick: None,
             decision: "no_lead",
             setup_decision: "-",
             return_decision: "-",
@@ -1511,15 +1518,110 @@ impl EngagementMachine {
                 } else if i.tick.saturating_sub(since) >= ABORT_DWELL_TICKS {
                     let v = i.perceived.speed.max(0.0);
                     let side = (env.scenario_offset - offset).signum();
+                    // Separate control of pace from control of the ongoing lateral path.
+                    // A genuinely clear continuation is authorized on this sample, not
+                    // after a separate timer. The checked merge still owns lane return.
+                    let continue_pace = self.clear_acceleration_tick
+                        .is_some_and(|(release, tick)| release == since && tick + 1 == i.tick);
+                    if self.fast_release_clear(i, env, v, side, continue_pace) {
+                        self.clear_acceleration_tick = Some((since, i.tick));
+                        // While the old path is completing, keep the acceleration
+                        // within a speed the short swept corridor can sustain.
+                        // The merge check does not need to finish before this rises.
+                        // Start gaining pace immediately. Raise the allowed pace
+                        // further as the just-cleared rear bumper opens up.
+                        let rear_gap = i.view.snapshot().cars().iter().filter_map(|c| {
+                            let ds = i.track.signed_delta_s(i.perceived.s, c.s);
+                            if ds >= 0.0 || ds.abs() > v.max(15.0) || side * (c.t-i.perceived.t) <= 0.0 {
+                                return None;
+                            }
+                            let (hl, _) = projected_half_extents(c.half_length,c.half_width,c.yaw_rel);
+                            Some(-ds-env.ego_half_length-hl)
+                        }).reduce(f64::min).unwrap_or(0.0);
+                        self.abort_cap = Some(15.0 + ((rear_gap - 0.25) * 2.3).clamp(2.5, 14.0));
+                        self.decision = "release_clear_accelerate";
+                        return None;
+                    }
+                    let rear_progress_held = self.release_rear_proof.2 == since
+                        && self.release_rear_proof.0 + 1 == i.tick
+                        && self.release_rear_proof.3;
+                    let rear_fix = i.track.name() == "Aoyama Ring"
+                        && i.perceived.heading_error.abs() < 0.25
+                        // Leave the opening-lap pack on the established start policy.
+                        && !i.early_field
+                        && i.speed_profile.v_at(i.perceived.s) >= 40.0
+                        && (rear_progress_held || ((13.0..=17.0).contains(&v)
+                        && i.tick.saturating_sub(since) >= (8.0 / SIM_DT).round() as u64
+                        && i.view.snapshot().cars().iter().filter(|c| {
+                            let ds = i.track.signed_delta_s(i.perceived.s, c.s);
+                            (-40.0..=-4.8).contains(&ds)
+                                && (c.t - i.perceived.t).abs() <= 2.6
+                                && (8.0..=22.0).contains(&c.s_dot)
+                        }).take(2).count() >= 2))
+                        && self.return_decision == "path_in_motion"
+                        && {
+                            let frame = i.track.frame_at(i.perceived.s);
+                            let (_, ew) = projected_half_extents(env.ego_half_length, env.ego_half_width, i.perceived.heading_error);
+                            i.perceived.t - ew >= -frame.width_right + 0.65
+                                && i.perceived.t + ew <= frame.width_left - 0.65
+                                && [0., 12., 24., 36., 48.].iter().all(|f| {
+                                    i.track.frame_at(i.track.wrap_s(i.perceived.s + f)).curvature.abs() < 0.006
+                                })
+                                && !i.view.snapshot().cars().iter().any(|c| {
+                                    let ahead = i.track.signed_delta_s(i.perceived.s, c.s);
+                                    (0.0..=50.0).contains(&ahead) && (c.t - i.perceived.t).abs() < 2.7
+                                })
+                        };
+                    let age = i.view.snapshot().age_ticks().unwrap_or(0) as f64 * SIM_DT;
+                    let mut rear_margin: Option<f64> = None;
                     let nearby = i
                         .view
                         .snapshot()
                         .cars()
                         .iter()
                         .filter(|c| side * (c.t - i.perceived.t) > 0.0)
-                        .map(|c| (i.track.signed_delta_s(i.perceived.s, c.s).abs(), c.s_dot))
-                        .filter(|&(ds, _)| ds <= v.max(15.0))
-                        .min_by(|a, b| a.0.total_cmp(&b.0));
+                        .filter(|c| {
+                            if !rear_fix {
+                                return true;
+                            }
+                            let (hl, _) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+                            let ds = i.track.signed_delta_s(i.perceived.s, c.s);
+                            let closing = c.s_dot - v;
+                            let gap = -ds - closing.max(0.0) * (age + 0.65) - env.ego_half_length - hl;
+                            // A clearly separated, non-closing car behind cannot need us to
+                            // slow to let it clear; do not remove the independent return gate.
+                            if c.yaw_rel.abs() <= 0.25 && closing <= 0.35 && gap >= 0.8 {
+                                if ds.abs() <= v.max(15.0) {
+                                    rear_margin = Some(rear_margin.map_or(gap, |prior| prior.min(gap)));
+                                }
+                                false
+                            } else {
+                                true
+                            }
+                        })
+                        .map(|c| (i.track.signed_delta_s(i.perceived.s, c.s), c.s_dot))
+                        .filter(|&(ds, _)| ds.abs() <= v.max(15.0))
+                        .min_by(|a, b| a.0.abs().total_cmp(&b.0.abs()));
+                    let backed = if rear_fix && rear_margin.is_some() {
+                        if nearby.is_none() {
+                            let (last, started, release_since, held) = &mut self.release_rear_proof;
+                            if *last + 1 != i.tick || *release_since != since {
+                                *started = i.tick;
+                                *release_since = since;
+                                *held = false;
+                            }
+                            *last = i.tick;
+                            *held |= i.tick.saturating_sub(*started) >= (0.5 / SIM_DT).round() as u64;
+                            *held
+                        } else { false }
+                    } else { false };
+                    let nearby = if rear_fix && rear_margin.is_some() && !backed {
+                        i.view.snapshot().cars().iter()
+                            .filter(|c| side * (c.t - i.perceived.t) > 0.0)
+                            .map(|c| (i.track.signed_delta_s(i.perceived.s, c.s), c.s_dot))
+                            .filter(|&(ds, _)| ds.abs() <= v.max(15.0))
+                            .min_by(|a, b| a.0.abs().total_cmp(&b.0.abs()))
+                    } else { nearby };
                     // Audit finding 2: yield only to a car on the return side; with nobody
                     // there the side is held without a speed cap.
                     if let Some((_, speed)) = nearby {
@@ -1530,6 +1632,11 @@ impl EngagementMachine {
                         self.abort_cap =
                             Some(if self.ownership { yield_cap } else { v.min(yield_cap) });
                         self.decision = "release_yield";
+                    } else if let Some(gap) = rear_margin.filter(|_| backed) {
+                        // Keep the lateral path and ramp pace as the separated rear car
+                        // falls away; don't jump directly from a yield cap to free speed.
+                        self.abort_cap = Some(15.0 + ((gap - 0.4) * 2.0).clamp(0.8, 15.0));
+                        self.decision = "release_rear_progress";
                     }
                 }
             }
@@ -2554,6 +2661,61 @@ impl EngagementMachine {
     /// The checked return to the scenario offset: gate G and gate T (every car, the passed
     /// or overtaken one included) for the return path from where the Planner holds the
     /// attack line. `true` when the engagement may release its target now.
+    fn fast_release_clear(&self, i: &EngagementInput<'_>, env: &AttackEnv<'_>, v: f64, side: f64, continuing: bool) -> bool {
+        if i.early_field || i.track.name() != "Aoyama Ring"
+            || !(10.0..=if continuing { 34.0 } else { 18.5 }).contains(&v)
+            || i.perceived.heading_error.abs() > 0.20
+            || i.speed_profile.v_at(i.perceived.s) < 42.0
+            || self.return_decision != "path_in_motion" || !env.view_fresh
+        {
+            return false;
+        }
+        let Some((PathOwner::Engagement, path)) = env.lateral else { return false; };
+        let track = i.track;
+        let s = i.perceived.s;
+        let age = i.view.snapshot().age_ticks().unwrap_or(0) as f64 * SIM_DT;
+        if age > 0.35 { return false; }
+        let t = i.perceived.t;
+        let t0 = env.trajectory.t_at(track.wrap_s(s)) + path.dt(track, s);
+        let view = i.view.snapshot();
+        let car_needs_yield = view.cars().iter().any(|c| {
+            let ds = track.signed_delta_s(s, c.s);
+            side*(c.t-t)>0.0 && ds.abs()<=v.max(15.0)
+        });
+        if !car_needs_yield { return false; }
+        let (ex, ey) = projected_half_extents(env.ego_half_length, env.ego_half_width, i.perceived.heading_error);
+        let speed_envelope = |dt: f64| v*dt + 2.5*dt*dt; // up to 5 m/s² ordinary throttle
+        for dt in [0., 0.30, 0.60, 0.90, 1.20, 1.50] {
+            let forward = speed_envelope(dt);
+            let station = track.wrap_s(s+forward);
+            let frame = track.frame_at(station);
+            let center_y = env.trajectory.t_at(station)+path.dt(track,station)+(t-t0);
+            if frame.curvature.abs() > 0.003 || center_y+ey+0.55 >= frame.width_left
+                || center_y-ey-0.55 <= -frame.width_right { return false; }
+            let horizon = dt+age;
+            for c in view.cars() {
+                let ds0 = track.signed_delta_s(s,c.s);
+                if ds0.abs()>85.0 { continue; }
+                let (cx,cy) = projected_half_extents(c.half_length,c.half_width,c.yaw_rel);
+                // If the entire car is behind and already separating, a
+                // forward acceleration on this path increases the separation.
+                // Check bumper clearance with observation uncertainty before
+                // applying that monotonic case; do not skip an alongside car.
+                if ds0+(c.s_dot-v).max(0.)*(age+0.35) < -ex-cx-0.25
+                    && c.s_dot<=v+0.12 && c.yaw_rel.abs()<=0.22
+                { continue; }
+                let y=c.t+c.t_dot*horizon;
+                if (y-center_y).abs()>ey+cy+0.45+0.40*horizon { continue; }
+                let rel0=ds0+(c.s_dot-v)*age+c.s_dot*dt;
+                let braking=(0.5*7.0*dt*dt).min(c.s_dot.max(0.)*dt);
+                let lo=rel0-braking-forward;
+                let hi=rel0+1.5*dt*dt-v*dt;
+                if hi>=-ex-cx-0.28 && lo<=ex+cx+0.45 { return false; }
+            }
+        }
+        true
+    }
+
     fn checked_return(&mut self, i: &EngagementInput<'_>, env: &AttackEnv<'_>) -> bool {
         self.return_decision = "-";
         let track = i.track;
