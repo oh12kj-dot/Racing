@@ -82,11 +82,12 @@ try {
         if($LASTEXITCODE -ne 0){throw 'Voice synthesis failed'}
     }
     $Manifest=Get-Content -LiteralPath (Join-Path $VoiceDir 'speech-manifest.json') -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
-    if($Manifest.Count -ne 78){throw 'Voice bank must contain the 78 distinct FRaceAudio cast variants'}
+    # 78 = the bank before immersion idea 7; 166 = with the quiet-spell cue, extra wordings and car callouts.
+    if($Manifest.Count -ne 78 -and $Manifest.Count -ne 166){throw 'Voice bank must contain the 78 (older) or 166 FRaceAudio cast variants'}
     $Seen=@{}
     foreach($Voice in $Manifest){
         $Name=[string]$Voice.file
-        if($Name -notmatch '^voice-\d+(?:-m[1-3])?\.wav$' -or $Seen.ContainsKey($Name)){throw "Invalid speech filename $Name"}
+        if($Name -notmatch '^(?:voice-\d+(?:-v[1-9])?(?:-m[1-3])?|callout-\d+(?:-f)?)\.wav$' -or $Seen.ContainsKey($Name)){throw "Invalid speech filename $Name"}
         $Seen[$Name]=$true
         if(@($Voice.lines | Where-Object { !$_.text -or !$_.ja }).Count -or !$Voice.lines){throw "Missing bilingual captions for $Name"}
         Copy-Item -LiteralPath (Join-Path $VoiceDir $Name) -Destination $AudioDir -Force -ErrorAction Stop

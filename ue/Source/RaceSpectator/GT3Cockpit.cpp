@@ -1,4 +1,5 @@
 #include "GT3Cockpit.h"
+#include "RaceRoster.h"
 #include "GT3ShiftLamps.h"
 #include "RaceCrewMotion.h"
 #include "SimRecording.h"
@@ -1374,12 +1375,18 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
         Driver.Box(FVector(9.8,0,4.6),FVector(.42,1.0,.9),Strap);
 
         FShape Head;
-        const FColor Shell=Livery[Car%UE_ARRAY_COUNT(Livery)];
+        // Helmet in the car's own paint (immersion idea 6): shell = livery body, chin bar = accent.
+        // The vertex alpha keeps the old helmet table's value. -SimAppNoRoster keeps the old 6 colours.
+        const FColor OldShell=Livery[Car%UE_ARRAY_COUNT(Livery)];
+        const RaceRoster::FLivery& Paint=RaceRoster::LiveryOf(Car);
+        const bool bPaint=RaceRoster::Enabled();
+        const FColor Shell=bPaint ? FColor(Paint.Body.R,Paint.Body.G,Paint.Body.B,OldShell.A) : OldShell;
+        const FColor Chin=bPaint ? FColor(Paint.Accent.R,Paint.Accent.G,Paint.Accent.B,OldShell.A) : OldShell;
         Head.Oval(FVector::ZeroVector,FVector(11.4,9.7,11.6),Shell,FQuat::Identity,14,24);
         // Rounded full-face visor and separate tucked chin bar, both follow the head.
         Head.Oval(FVector(0.28,0,0.14),FVector(11.63,9.81,11.74),Visor,FQuat::Identity,6,16,-1.08,1.08,1.05,1.80);
         Head.Oval(FVector(0.25,0,0.12),FVector(11.78,9.90,11.81),Black,FQuat::Identity,2,16,-1.11,1.11,1.00,1.065);
-        Head.Oval(FVector(6.6,0,-5.25),FVector(4.10,7.6,3.60),Shell,FQuat::Identity,7,14);
+        Head.Oval(FVector(6.6,0,-5.25),FVector(4.10,7.6,3.60),Chin,FQuat::Identity,7,14);
         Head.Box(FVector(10.33,0,-5.1),FVector(.35,3.9,.75),Carbon);
         for(double S : {-1.,1.})
         {

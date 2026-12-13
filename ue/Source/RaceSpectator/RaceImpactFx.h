@@ -1,0 +1,62 @@
+#pragma once
+
+#include "CoreMinimal.h"
+
+class AActor;
+class FSimRecording;
+class ULineBatchComponent;
+class UMaterialInstanceDynamic;
+class UProceduralMeshComponent;
+
+/**
+ * Brake glow, sparks and debris (immersion idea 12, 2026-12-13).
+ *
+ * - Brake discs glow dull red to orange after hard braking. The heat is rebuilt from the recorded
+ *   brake pedal and speed over the last few seconds, so it is the same after a seek or a replay.
+ * - Sparks: short bright streaks under the car where it hits a kerb hard at speed or bottoms out
+ *   over a compression, and a burst at the point of a car-to-car or barrier contact.
+ * - Debris: a few dark pieces thrown from the same contact point; they fall and lie on the road
+ *   for a moment.
+ *
+ * Display only. Every effect is decided from the recorded frames (seeded by car and frame, nothing
+ * carried between pictures), and nothing reaches the sim: no puncture, no damage, no change to any
+ * lap time or result.
+ *
+ * -SimAppNoImpactFx turns all of it off; -SimAppNoBrakeGlow and -SimAppNoSparks turn off one part.
+ */
+class FRaceImpactFx
+{
+public:
+	void Bind(AActor* Owner, const TArray<TArray<TWeakObjectPtr<AActor>>>& CarActors);
+	void Update(const FSimRecording& Rec, int64 Frame, const FVector& Eye);
+	void WriteReport(const FString& Path) const;
+	// Read-only count over the whole recording: kerb strikes, bottoming and contacts, and hot-brake frames.
+	static FString Census(const FSimRecording& Rec);
+	bool IsBound() const { return bBound; }
+
+	// 0..1 glow of one disc at Frame. Front discs run hotter than rear ones.
+	static float DiscGlow(const FSimRecording& Rec, int64 Frame, int32 Car, bool bFront);
+
+private:
+	struct FDisc
+	{
+		int32 Car = INDEX_NONE;
+		bool bFront = true;
+		TWeakObjectPtr<UProceduralMeshComponent> Ring;
+		TWeakObjectPtr<UMaterialInstanceDynamic> Material;
+		float Shown = 0.f;
+	};
+	void UpdateGlow(const FSimRecording& Rec, int64 Frame);
+	void DrawParticles(const FSimRecording& Rec, int64 Frame, const FVector& Eye);
+
+	TArray<FDisc> Discs;
+	TWeakObjectPtr<ULineBatchComponent> Lines;
+	bool bBound = false, bGlow = false, bSparks = false;
+	int64 LastFrame = INDEX_NONE;
+
+	// Report counters.
+	int32 GlowFramesPeak = 0;
+	int64 GlowFrames = 0, SparkFrames = 0;
+	int32 LinePeak = 0;
+	TSet<int64> SeenKerbHits, SeenBottoming, SeenContacts;
+};

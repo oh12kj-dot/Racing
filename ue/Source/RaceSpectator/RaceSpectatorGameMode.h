@@ -18,6 +18,9 @@
 #include "GT3Effects.h"
 #include "RaceWetVisuals.h"
 #include "RaceDust.h"
+#include "RaceYellowFlags.h"
+#include "RaceImpactFx.h"
+#include "RaceBattlePip.h"
 #include "GT3Cockpit.h"
 #include "GT3RearView.h"
 #include "PitCrewPlayback.h"
@@ -124,8 +127,11 @@ private:
 	void ApplyLiveries();
 	FGT3Effects GT3Effects;
 	FRaceDust RaceDust;
+	FRaceYellowFlags YellowFlags; // immersion idea 8: local yellow, display only
+	FRaceImpactFx ImpactFx; // immersion idea 12: brake glow, sparks, debris, display only
 	FGT3Cockpit GT3Cockpit;
     FGT3RearView GT3RearView;
+	FRaceBattlePip BattlePip; // immersion idea 15: onboard / pit window during battles
 	FPitCrewPlayback PitCrew;
     FRaceAudio RaceAudio;
     void ToggleRaceAudio();

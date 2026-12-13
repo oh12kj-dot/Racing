@@ -11,7 +11,7 @@ The simulator selects short, original clips from race telemetry. It never sends 
 
 ## Subtitles
 
-The packager ships the generated bilingual manifest alongside the matching 78 WAVs. Its sample offsets match each cast variant, including individual radio turns. Enable either language in Settings: when both are on, English appears above smaller Japanese. Captions run even with the sound or voice bus muted. Pause, seek and non-1x playback do not leave an old caption on screen.
+The packager ships the generated bilingual manifest alongside the matching WAVs (166 from the current script; an older 78-clip bank still loads). Its sample offsets match each cast variant, including individual radio turns. Enable either language in Settings: when both are on, English appears above smaller Japanese. Captions run even with the sound or voice bus muted. Pause, seek and non-1x playback do not leave an old caption on screen.
 
 ## Trigger scope
 
@@ -20,6 +20,23 @@ The packager ships the generated bilingual manifest alongside the matching 78 WA
 
 ## Cast variants and channel sound
 
-For each cue the manifest lists a mask: bit 0 is the presenter/engineer, bit 1 is the analyst/driver. A set bit uses that role's female voice. Unused bits have no duplicate file. A default file is voice-N.wav; a non-default file is voice-N-mX.wav. There are 78 mono clips across the 30 cues. The engine selects once per race for the broadcast roles and uses the selected car's casting for the radio. Replays retain the same selection.
+For each cue the manifest lists a mask: bit 0 is the presenter/engineer, bit 1 is the analyst/driver. A set bit uses that role's female voice. Unused bits have no duplicate file. A default file is voice-N.wav; a non-default file is voice-N-mX.wav. There are 80 base mono clips across the 31 cues (cue 30 is the quiet-spell analysis line). The engine selects once per race for the broadcast roles and uses the selected car's casting for the radio. Replays retain the same selection.
 
 The switch transients are original synthesis, tuned with envelope and frequency inspection of the public Formula 1 timing-feed radio fragments from Singapore practice on September 15, 2023. Those are examples of genuine team radio, not claims about a particular GT3 team's equipment. Those reference fragments and their speakers are not reproduced in the game. All dialogue is new synthetic speech, not a cloned broadcaster or driver. Pace and turn gaps vary by purpose: brief alerts, slower trouble reports, and more conversational broadcast handoffs.
+
+## Car numbers and other wordings (December 2026)
+
+The script now renders 166 clips: the 80 base clips, 38 other wordings of common broadcast cues (voice-N-vK.wav and voice-N-vK-mX.wav, "variant": K in the manifest), and a spoken car-number callout per car in a male and a female presenter voice (callout-N.wav and callout-N-f.wav, "Car fourteen, Sagiri." / 「14号車、サギリ。」). The names are the fictional roster in `ue/Source/RaceSpectator/RaceRoster.h`; the script's ROSTER table must match it.
+
+- The game picks a wording per cue from the frame and the race seed, so a replay hears the same line.
+- For a broadcast cue about one car (pass, lead change, pit entry and so on) it plays the callout first, then the cue. Without callout files it shows the car tag in the subtitles instead ("#14 Sagiri | ..." / "14号車 サギリ｜...").
+- Team radio tags every subtitle line with the car ("#14 Sagiri radio").
+- Cue 30 (a quiet spell at the front) is optional: a bank without voice-30.wav simply never plays it.
+
+To rebuild the bank, render into a new, empty folder and point `RACE_SPEECH_ASSETS` at it: the packager skips rendering when its working folder already holds a manifest, so an old 78-clip folder would be shipped unchanged.
+
+```
+python tools/ue_build/render_race_speech.py --model-dir C:/path/to/models --out build/race-speech-1213
+```
+
+The script checks that exactly 166 clips were written.

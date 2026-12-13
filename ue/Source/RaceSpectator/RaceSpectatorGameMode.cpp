@@ -7,6 +7,7 @@
 #include "RaceStartMenu.h"
 #include "RaceSettings.h"
 #include "VenueRoadDetail.h"
+#include "RaceRoster.h"
 
 #include "RaceSpectator.h"
 #include "SimCoords.h"
@@ -413,6 +414,11 @@ void ARaceSpectatorGameMode::BeginPlay()
 	ReadDisplayPreset();
     RaceAudio.LoadSettings();
     if(GConfig) GConfig->GetFloat(TEXT("RaceSpectator.Cockpit"),TEXT("MotionStrength"),CabinMotionStrength,GGameUserSettingsIni);
+    {
+        bool bPip=true;
+        if(GConfig) GConfig->GetBool(TEXT("RaceSpectator.Immersion"),TEXT("BattlePip"),bPip,GGameUserSettingsIni);
+        BattlePip.SetEnabled(bPip);
+    }
     CabinMotionStrength=FMath::IsFinite(CabinMotionStrength)?FMath::Clamp(CabinMotionStrength,0.f,1.f):.65f;
     { double Parsed=ExposureBias; if(FParse::Value(FCommandLine::Get(),TEXT("SimAppExposureBias="),Parsed)&&FMath::IsFinite(Parsed)) ExposureBias=FMath::Clamp(float(Parsed),-8.f,8.f); }
     UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP exposure_bias=%.2f"),ExposureBias);
@@ -557,9 +563,16 @@ void ARaceSpectatorGameMode::ToggleSettings()
             ViewSize.X,ViewSize.Y,DisplayRenderSize.X,DisplayRenderSize.Y));
     };
     Actions.Enabled=[this](int32 I){return I<3 ? (I==0?!RaceAudio.IsMuted():I==1?RaceAudio.IsRadioEnabled():RaceAudio.IsCommentaryEnabled())
+        : I==5 ? BattlePip.IsEnabled() : I==6 ? RaceAudio.IsSurround()
         : RaceAudio.SubtitleEnabled(static_cast<ERaceSubtitle>(I-3));};
     Actions.Toggle=[this](int32 I){
         if(I==0) ToggleRaceAudio(); else if(I==1) ToggleTeamRadio(); else if(I==2) ToggleCommentary();
+        else if(I==5)
+        {
+            BattlePip.SetEnabled(!BattlePip.IsEnabled());
+            if(GConfig) GConfig->SetBool(TEXT("RaceSpectator.Immersion"),TEXT("BattlePip"),BattlePip.IsEnabled(),GGameUserSettingsIni);
+        }
+        else if(I==6) RaceAudio.SetSurround(!RaceAudio.IsSurround());
         else RaceAudio.ToggleSubtitle(static_cast<ERaceSubtitle>(I-3));
     };
     Actions.Volume=[this](int32 I){return I==4?CabinMotionStrength:RaceAudio.GetVolume(static_cast<ERaceAudioBus>(I));};
@@ -991,6 +1004,8 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 	GT3Effects.Bind(GetWorld(),CarActors);
     if (!bRaceRain) BrakeLockSmoke.Bind(this);
 	RaceDust.Bind(GetWorld());
+	YellowFlags.Bind(GetWorld(),Track);
+	ImpactFx.Bind(this,CarActors);
     GT3Cockpit.Bind(GetWorld(),CarActors,Track);
     if (bRaceRain) WetVisuals.Bind(this,CarActors);
     if(Mixed==2 || Mixed==3)
@@ -1199,24 +1214,9 @@ void ARaceSpectatorGameMode::FindCarActors()
 
 namespace
 {
-	// Per-car liveries (Phase 10, user request 2026-12-09): every car its own body and accent colour, so
-	// a viewer can tell the 24 cars apart (the three models each carried one paint for all 8 of theirs).
-	// sRGB, body then accent; neighbouring ids differ in hue.
-	struct FLivery { FColor Body; FColor Accent; };
-	const FLivery Liveries[] = {
-		{FColor(0x1F, 0x4E, 0xB4), FColor(0xF2, 0xC2, 0x1B)}, {FColor(0xC8, 0x10, 0x2E), FColor(0xF5, 0xF5, 0xF5)},
-		{FColor(0x0E, 0x8A, 0x6E), FColor(0x10, 0x10, 0x10)}, {FColor(0xF5, 0x82, 0x0A), FColor(0x1A, 0x2A, 0x5A)},
-		{FColor(0xEE, 0xEE, 0xEA), FColor(0xC8, 0x10, 0x2E)}, {FColor(0x14, 0x14, 0x16), FColor(0xE8, 0xD2, 0x2A)},
-		{FColor(0x6A, 0x2C, 0x91), FColor(0xF0, 0xF0, 0xF0)}, {FColor(0x9B, 0xC5, 0x3D), FColor(0x12, 0x12, 0x12)},
-		{FColor(0x8C, 0x0F, 0x1E), FColor(0xD4, 0xAF, 0x37)}, {FColor(0x26, 0xA6, 0xD9), FColor(0xF5, 0x5A, 0x0A)},
-		{FColor(0xF2, 0xD0, 0x1B), FColor(0x14, 0x30, 0x80)}, {FColor(0x3B, 0x3F, 0x46), FColor(0x2E, 0xD1, 0xC4)},
-		{FColor(0xE0, 0x4A, 0x8F), FColor(0x1C, 0x1C, 0x1C)}, {FColor(0x0B, 0x2A, 0x5B), FColor(0xE0, 0x1B, 0x24)},
-		{FColor(0x2F, 0x6B, 0x2F), FColor(0xF0, 0xE6, 0xC8)}, {FColor(0xB8, 0xBC, 0xC2), FColor(0x0A, 0x5C, 0xC8)},
-		{FColor(0xD9, 0x5D, 0x1F), FColor(0xF2, 0xF2, 0xF2)}, {FColor(0x16, 0x8F, 0xA8), FColor(0xF2, 0xC2, 0x1B)},
-		{FColor(0x5C, 0x1A, 0x1A), FColor(0xE8, 0xE8, 0xE8)}, {FColor(0x7F, 0xD1, 0x3B), FColor(0x5A, 0x1E, 0x8C)},
-		{FColor(0xF4, 0xF1, 0xE6), FColor(0x0E, 0x8A, 0x6E)}, {FColor(0x2A, 0x2A, 0x6E), FColor(0xF5, 0x82, 0x0A)},
-		{FColor(0xC9, 0xA2, 0x27), FColor(0x14, 0x14, 0x16)}, {FColor(0xA3, 0x1F, 0x6B), FColor(0x26, 0xA6, 0xD9)},
-	};
+	// Per-car liveries now live in RaceRoster.h (shared with the helmets and the tower).
+	using RaceRoster::FLivery;
+	using RaceRoster::Liveries;
 	constexpr TCHAR LiveryParam[] = TEXT("BaseColorFactor"); // glTF-imported material instances
 
 	void CopyPaintScalar(UMaterialInterface& Base, UMaterialInstanceDynamic& MID, FName Name, float Default)
@@ -1399,8 +1399,15 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 				const auto& Grid = Recording->Get(0);
 				if (!bGridPreviewShown && Grid.ClassCount >= 5)
 				{
-					BroadcastIntro->SetGridLine(FString::Printf(TEXT("FRONT ROW   #%u / #%u      WATCH   #%u  (P5)"),
-						Grid.Classification[0]+1, Grid.Classification[1]+1, Grid.Classification[4]+1));
+					FString Line = FString::Printf(TEXT("FRONT ROW   #%u / #%u      WATCH   #%u  (P5)"),
+						Grid.Classification[0]+1, Grid.Classification[1]+1, Grid.Classification[4]+1);
+					if (RaceRoster::Enabled())
+					{
+						// Grid introduction (immersion idea 6): the first five on the grid by name, team and nation.
+						for (int32 P = 0; P < 5; ++P)
+							Line += FString::Printf(TEXT("\nP%d   %s"), P + 1, *RaceRoster::Introduce(int32(Grid.Classification[P])));
+					}
+					BroadcastIntro->SetGridLine(MoveTemp(Line));
 					bGridPreviewShown = true;
 					TraceBroadcastIntro(TEXT("grid_preview"), Published, Target);
 					if (!BroadcastIntroCapturePath.IsEmpty())
@@ -1576,6 +1583,8 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
         }
         if (!bRaceRain && BrakeLockSmoke.IsBound())
             BrakeLockSmoke.Update(*Recording, PictureFrame, Eye);
+        YellowFlags.Update(*Recording, PictureFrame, LeaderFinishFrame, PictureSeconds);
+        ImpactFx.Update(*Recording, PictureFrame, Eye);
     }
     if (Perf) { Measure(Perf->Effects); }
     const auto* Ear = PictureView;
@@ -1718,8 +1727,8 @@ void ARaceSpectatorGameMode::NextPass()
 				Director->SetManual(FocusCar, Director->Shot().Kind, Target);
 			}
 			BannerText = P.opponent >= 0
-				? FString::Printf(TEXT("PASS   #%u  ON  #%d"), P.car + 1, P.opponent + 1)
-				: FString::Printf(TEXT("PASS   #%u"), P.car + 1);
+				? FString::Printf(TEXT("PASS   %s  ON  %s"), *RaceRoster::Label(int32(P.car)), *RaceRoster::Label(P.opponent))
+				: FString::Printf(TEXT("PASS   %s"), *RaceRoster::Label(int32(P.car)));
 			BannerUntilTick = P.tick + 3 * SimFrameHz;
 			SeekSeconds(Target);
 			UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op next_pass tick=%llu car=%u opp=%d swap_frame=%lld play_s=%.3f"), P.tick, P.car, P.opponent, SwapFrame, PlaySeconds);
@@ -1957,6 +1966,7 @@ void ARaceSpectatorGameMode::UpdateHud()
 		M.NumRows = 0;
 		M.Header = TEXT("RACE");
 		M.Banner.Reset();
+		M.Yellow.Reset();
 		return;
 	}
 	const FSimFrame& F = Recording->Get(FrameIdx);
@@ -1964,14 +1974,15 @@ void ARaceSpectatorGameMode::UpdateHud()
 	if (InstantReplay.OnAir().IsSet())
 	{
 		const auto& C = *InstantReplay.OnAir();
-		M.Banner = FString::Printf(TEXT("%s  |  #%d passes #%d  |  %s %s"),
-			bFinishReviewClip ? TEXT("RACE RECAP") : TEXT("REPLAY"), C.Pass.Car + 1, C.Pass.Opp + 1,
+		M.Banner = FString::Printf(TEXT("%s  |  %s passes %s  |  %s %s"),
+			bFinishReviewClip ? TEXT("RACE RECAP") : TEXT("REPLAY"), *RaceRoster::Label(C.Pass.Car), *RaceRoster::Label(C.Pass.Opp),
 			bFinishReviewClip ? TEXT("RACE CLOCK") : TEXT("LIVE"), *Clock(PlaySeconds));
 	}
 
 	const SimCarStatus* Leader = F.ClassCount > 0 ? FindStatus(F, F.Classification[0]) : nullptr;
 	const bool bFinal = LeaderFinishFrame >= 0 && FrameIdx >= LeaderFinishFrame;
     UpdateBroadcastHud(M,FrameIdx,F,bFinal);
+    M.Yellow = bFinal ? FString() : YellowFlags.HudText(*Recording, FrameIdx, LeaderFinishFrame);
     const bool bTimingAvailable = F.GreenTick != TNumericLimits<uint64>::Max()
         && F.SimTick >= F.GreenTick && F.SimTick - F.GreenTick >= SimFrameHz * 3 / 2;
 	int32 Row = 0;
@@ -2113,11 +2124,11 @@ void ARaceSpectatorGameMode::UpdateBroadcastHud(FHudModel& M, int64 Frame, const
         }
         if (bFinishReviewClip) M.RacePhase = TEXT("FINAL RESULT");
         else if (bCooldown && Racing > 0)
-            M.RacePhase = FString::Printf(TEXT("#%d COOLDOWN  |  %d STILL RACING"), Subject + 1, Racing);
+            M.RacePhase = FString::Printf(TEXT("%s COOLDOWN  |  %d STILL RACING"), *RaceRoster::Label(Subject), Racing);
         else if (Racing > 0)
             M.RacePhase = FString::Printf(TEXT("CHEQUERED  |  %d FINISHED  |  %d STILL RACING"), Flagged, Racing);
         else if (bCooldown)
-            M.RacePhase = FString::Printf(TEXT("#%d COOLDOWN  |  FINAL RESULT"), Subject + 1);
+            M.RacePhase = FString::Printf(TEXT("%s COOLDOWN  |  FINAL RESULT"), *RaceRoster::Label(Subject));
         else
             M.RacePhase = TEXT("FINAL RESULT");
         return;
@@ -2139,7 +2150,7 @@ void ARaceSpectatorGameMode::UpdateBroadcastHud(FHudModel& M, int64 Frame, const
             if(FMath::Abs(Gap)<.049) { return FString(TEXT("level")); }
             return FString::Printf(TEXT("#%d +%.1f%s"),(Gap>0.?A:B)+1,FMath::Abs(Gap),Unit);
         };
-        M.StoryDrivers=FString::Printf(TEXT("#%d FIRST IN   /   #%d RIVAL"),PC.A+1,PC.B+1);
+        M.StoryDrivers=FString::Printf(TEXT("%s FIRST IN   /   %s RIVAL"),*RaceRoster::Label(PC.A),*RaceRoster::Label(PC.B));
         const FString Before=LeadText(PC.A,PC.B,PC.Before,TEXT("s"));
         if(PC.Stage==FPitComparison::EStage::Entry)
         {
@@ -2186,7 +2197,7 @@ void ARaceSpectatorGameMode::UpdateBroadcastHud(FHudModel& M, int64 Frame, const
             && Across >= 1.4 && Across <= 6.5;
         M.StoryLabel = bAlongside ? TEXT("SIDE BY SIDE") : TEXT("ON-TRACK BATTLE");
     }
-    M.StoryDrivers = FString::Printf(TEXT("P%u  #%u   /   P%u  #%u"), A->position, A->car + 1, B->position, B->car + 1);
+    M.StoryDrivers = FString::Printf(TEXT("P%u  %s   /   P%u  %s"), A->position, *RaceRoster::Label(int32(A->car)), B->position, *RaceRoster::Label(int32(B->car)));
     const double Metres = FMath::Abs(D);
     // A pit-lane arc separation is not a timing-loop gap. Close, overlapping cars need no false tenth.
     const auto* Ahead = D >= 0.0 ? A : B;
@@ -2923,6 +2934,25 @@ void ARaceSpectatorGameMode::FinishRun()
 	}
     FString CrewReport;
     if(FParse::Value(FCommandLine::Get(),TEXT("SimAppPitCrewReport="),CrewReport)) { PitCrew.WriteReport(CrewReport); }
+    FString ImmersionReport;
+    if(FParse::Value(FCommandLine::Get(),TEXT("SimAppImmersionReport="),ImmersionReport))
+    {
+        // Immersion ideas 6, 8, 12, 15 and 17 (display and sound only). The census reads the recording.
+        int64 YellowFrames=0; int32 YellowPeak=0; TSet<int32> YellowCars;
+        TArray<FRaceYellowFlags::FHazard> Hazards;
+        for(int64 F=0; F<Recording->NumPublished(); F+=30)
+        {
+            YellowFlags.Scan(*Recording,F,LeaderFinishFrame,Hazards);
+            YellowFrames+=Hazards.Num()>0;
+            YellowPeak=FMath::Max(YellowPeak,Hazards.Num());
+            for(const auto& H:Hazards) YellowCars.Add(H.Car);
+        }
+        const FString Head=FString::Printf(TEXT("roster_enabled=%d\nyellow_census_samples_30f=%lld\nyellow_census_peak_cars=%d\nyellow_census_cars=%d\n"),
+            RaceRoster::Enabled()?1:0,YellowFrames,YellowPeak,YellowCars.Num());
+        FFileHelper::SaveStringToFile(Head+FRaceImpactFx::Census(*Recording)+BattlePip.Report()+RaceAudio.SurroundReport(),*ImmersionReport);
+        YellowFlags.WriteReport(ImmersionReport);
+        ImpactFx.WriteReport(ImmersionReport);
+    }
 	if (!(ReportPath = CmdRaceReportPath).IsEmpty())
 	{
 		const FString Report=FString::Printf(TEXT(
@@ -3037,6 +3067,7 @@ void ARaceSpectatorGameMode::ShutdownWorker()
 void ARaceSpectatorGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     GT3RearView.Stop(GetWorld());
+    BattlePip.Stop(GetWorld());
     CloseStartMenuPrompt(false);
     if(SettingsPanel) CloseSettings(false);
     RaceAudio.Stop();
@@ -3550,9 +3581,9 @@ bool ARaceSpectatorGameMode::StartFinishReview(int64 FrameIdx)
 			Mover = Order[I]; Gain = *Start-I-1; From = *Start; To = I+1;
 		}
 	}
-	FinishReviewWinner = FString::Printf(TEXT("#%u WINS  |  %d CLASSIFIED"), Winner+1, Order.Num());
+	FinishReviewWinner = FString::Printf(TEXT("%s WINS  |  %d CLASSIFIED"), *RaceRoster::Label(int32(Winner)), Order.Num());
 	FinishReviewMover = Mover == INDEX_NONE ? FString(TEXT("NO CLASSIFIED FINISHER GAINED POSITIONS"))
-		: FString::Printf(TEXT("BIGGEST MOVER  #%d   P%d TO P%d  (+%d)"), Mover+1, From, To, Gain);
+		: FString::Printf(TEXT("BIGGEST MOVER  %s   P%d TO P%d  (+%d)"), *RaceRoster::Label(Mover), From, To, Gain);
 	bFinishReviewShown = true;
 	FinishReviewTime = 15.;
 	const FDirectorPass* Best = nullptr;
@@ -3580,7 +3611,7 @@ bool ARaceSpectatorGameMode::StartFinishReview(int64 FrameIdx)
 	if (Best && InstantReplay.BeginFinishReview(*Best, FMath::Max(0.,GreenT)))
 	{
 		bFinishReviewClip = true;
-		FinishReviewMove = FString::Printf(TEXT("#%d PASSES #%d FOR P%d"), Best->Car+1, Best->Opp+1, BestRank);
+		FinishReviewMove = FString::Printf(TEXT("%s PASSES %s FOR P%d"), *RaceRoster::Label(Best->Car), *RaceRoster::Label(Best->Opp), BestRank);
 	}
 	TraceFinishReview(bFinishReviewClip ? TEXT("clip_start") : TEXT("summary_only"));
 	return true;
@@ -4133,6 +4164,19 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
             GT3RearView.Update(GetWorld(),Shot.Car,CarTransforms,CarActors,GT3Cockpit.MirrorAnchor(Shot.Car),CamLoc,ApplyRot,Horizontal,ShownFrame(),bSnap);
         }
         else GT3RearView.Hide();
+        {
+            // Battle / pit window (display only). Not over menus, settings, inspect or scripted shots.
+            FRaceBattlePip::FInput Pip;
+            Pip.Recording=Recording.Get();
+            Pip.Frame=Recording ? ShownFrame() : INDEX_NONE;
+            Pip.Shot=&Shot;
+            Pip.Cars=&CarTransforms;
+            Pip.Actors=&CarActors;
+            Pip.PitCrew=&PitCrew;
+            Pip.bAllowed=bShowRaceHud && !bInspect && !SettingsPanel && !StartMenu.IsValid() && VenueOverview.IsEmpty()
+                && (!bScripted || FParse::Param(FCommandLine::Get(),TEXT("SimAppPip")));
+            BattlePip.Update(GetWorld(),Pip);
+        }
         Cine->bOverride_CustomNearClippingPlane=CabinCameraCar!=INDEX_NONE;
         if(Cine->bOverride_CustomNearClippingPlane) Cine->SetCustomNearClippingPlane(3.f);
         // A fixed camera shadow curve preserves definition in black trim without

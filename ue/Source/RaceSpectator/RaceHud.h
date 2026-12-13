@@ -29,6 +29,7 @@ struct FHudModel
 	FString Banner;        // centre-top replay notice, empty = hidden
     FString RacePhase;     // recorded grid/green/finish context, empty = hidden
     int32 RedLights = 0;
+    FString Yellow;        // local yellow flags shown by the marshals, e.g. "YELLOW   POST 4", empty = none
     FString StoryLabel;    // a current auto-director battle or pit-rejoin
     FString StoryDrivers;
     FString StoryMetric;

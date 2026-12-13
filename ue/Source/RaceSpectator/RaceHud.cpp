@@ -1,8 +1,10 @@
 #include "RaceHud.h"
 #include "RaceSubtitleWidget.h"
 #include "RaceDisplayPresets.h"
+#include "RaceRoster.h"
 
 #include "Brushes/SlateColorBrush.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
 #include "Framework/Application/SlateApplication.h"
 #include "InputCoreTypes.h"
 #include "Styling/CoreStyle.h"
@@ -40,6 +42,83 @@ namespace
 
 	// Column widths (px at 1080p): pos, number, gap, interval, state, lap, km/h.
 	constexpr float ColW[] = {30.f, 43.f, 78.f, 70.f, 40.f, 31.f, 57.f};
+	constexpr float NameW = 104.f; // flag chip + surname (immersion idea 6); 0 with -SimAppNoRoster
+
+	const FSlateColorBrush& YellowBrush()
+	{
+		static const FSlateColorBrush Brush(FLinearColor(0.98f, 0.80f, 0.04f, 0.92f));
+		return Brush;
+	}
+
+	FLinearColor Lin(const FColor& C) { return FLinearColor::FromSRGBColor(C); }
+
+	// A small simplified national flag for a tower row. Car = INDEX_NONE draws nothing.
+	TSharedRef<SWidget> MakeFlagChip(TAttribute<int32> CarAttr)
+	{
+		constexpr float W = 18.f, H = 12.f;
+		auto Nation = [CarAttr]() -> const RaceRoster::FNation*
+		{
+			const RaceRoster::FEntry* E = RaceRoster::Find(CarAttr.Get());
+			return E ? E->Nation : nullptr;
+		};
+		auto Band = [Nation](int32 Which)
+		{
+			return TAttribute<FSlateColor>::CreateLambda([Nation, Which]()
+			{
+				const RaceRoster::FNation* N = Nation();
+				if (!N) return FSlateColor(FLinearColor::Transparent);
+				return FSlateColor(Lin(Which == 0 ? N->A : Which == 1 ? N->B : N->C));
+			});
+		};
+		auto Is = [Nation](RaceRoster::EFlag Kind)
+		{
+			return TAttribute<EVisibility>::CreateLambda([Nation, Kind]()
+			{
+				const RaceRoster::FNation* N = Nation();
+				return N && N->Kind == Kind ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
+			});
+		};
+		const FSlateBrush* White = FCoreStyle::Get().GetBrush("WhiteBrush");
+		static const FSlateRoundedBoxBrush Disc(FLinearColor::White, H * 0.3f);
+		auto Fill = [White](TAttribute<FSlateColor> C) { return SNew(SImage).Image(White).ColorAndOpacity(C); };
+		return SNew(SBox).WidthOverride(W).HeightOverride(H)
+		[
+			SNew(SOverlay)
+			+ SOverlay::Slot()
+			[
+				SNew(SHorizontalBox).Visibility(Is(RaceRoster::EFlag::Vertical3))
+				+ SHorizontalBox::Slot().FillWidth(1.f)[Fill(Band(0))]
+				+ SHorizontalBox::Slot().FillWidth(1.f)[Fill(Band(1))]
+				+ SHorizontalBox::Slot().FillWidth(1.f)[Fill(Band(2))]
+			]
+			+ SOverlay::Slot()
+			[
+				SNew(SVerticalBox).Visibility(Is(RaceRoster::EFlag::Horizontal3))
+				+ SVerticalBox::Slot().FillHeight(1.f)[Fill(Band(0))]
+				+ SVerticalBox::Slot().FillHeight(1.f)[Fill(Band(1))]
+				+ SVerticalBox::Slot().FillHeight(1.f)[Fill(Band(2))]
+			]
+			+ SOverlay::Slot()
+			[
+				SNew(SOverlay).Visibility(Is(RaceRoster::EFlag::Disc))
+				+ SOverlay::Slot()[Fill(Band(0))]
+				+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
+				[
+					SNew(SBox).WidthOverride(H * 0.6f).HeightOverride(H * 0.6f)
+					[SNew(SImage).Image(&Disc).ColorAndOpacity(Band(1))]
+				]
+			]
+			+ SOverlay::Slot()
+			[
+				SNew(SOverlay).Visibility(Is(RaceRoster::EFlag::NordicCross))
+				+ SOverlay::Slot()[Fill(Band(0))]
+				+ SOverlay::Slot().VAlign(VAlign_Center)[SNew(SBox).HeightOverride(H * 0.34f)[Fill(Band(1))]]
+				+ SOverlay::Slot().HAlign(HAlign_Left).Padding(W * 0.28f, 0.f, 0.f, 0.f)[SNew(SBox).WidthOverride(H * 0.34f)[Fill(Band(1))]]
+				+ SOverlay::Slot().VAlign(VAlign_Center)[SNew(SBox).HeightOverride(H * 0.14f)[Fill(Band(2))]]
+				+ SOverlay::Slot().HAlign(HAlign_Left).Padding(W * 0.28f + H * 0.1f, 0.f, 0.f, 0.f)[SNew(SBox).WidthOverride(H * 0.14f)[Fill(Band(2))]]
+			]
+		];
+	}
 
 	// Keep keyboard input with the game after a click (the buttons are not focusable either).
 	void ReturnFocus()
@@ -184,6 +263,22 @@ TSharedRef<SWidget> SRaceHud::MakeTower()
 		]
 	];
 
+	// Local yellow (immersion idea 8): the marshal posts waving yellow for a car stopped off the road.
+	// Display only, decided from the recording; there is no full-course yellow.
+	Box->AddSlot().AutoHeight()
+	[
+		SNew(SBorder)
+		.BorderImage(&YellowBrush())
+		.Padding(FMargin(8.f, 2.f))
+		.Visibility_Lambda([M = Model]() { return M->Yellow.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
+		[
+			SNew(STextBlock)
+			.Font(Font(12, true))
+			.ColorAndOpacity(FLinearColor(0.05f, 0.05f, 0.05f, 1.f))
+			.Text_Lambda([M = Model]() { return FText::FromString(M->Yellow); })
+		]
+	];
+
 	auto Cell = [](float Width, TAttribute<FText> Text, TAttribute<FSlateColor> Color, bool bRight, int32 Size)
 	{
 		return SNew(SBox)
@@ -199,6 +294,7 @@ TSharedRef<SWidget> SRaceHud::MakeTower()
 		return SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[0], FText::FromString(A), Dim, false, 9)]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(9.f, 0.f, 0.f, 0.f)[Cell(ColW[1], FText::FromString(B), Dim, false, 9)]
+			+ SHorizontalBox::Slot().AutoWidth()[Cell(RaceRoster::Enabled() ? NameW : 0.f, FText::FromString(RaceRoster::Enabled() ? TEXT("DRIVER") : TEXT("")), Dim, false, 9)]
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[2], FText::FromString(C), Dim, true, 9)]
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[3], FText::FromString(D), Dim, true, 9)]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(8.f, 0.f, 0.f, 0.f)[Cell(ColW[4], FText::FromString(E), Dim, false, 9)]
@@ -249,6 +345,22 @@ TSharedRef<SWidget> SRaceHud::MakeTower()
 				]
 			]
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[1], Field(&FTowerRow::Num), Color, false, 12)]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			[
+				// Flag chip and surname from the made-up entry list (RaceRoster.h).
+				SNew(SBox).WidthOverride(RaceRoster::Enabled() ? NameW : 0.f)
+				.Visibility(RaceRoster::Enabled() ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 5.f, 0.f)
+					[MakeFlagChip(TAttribute<int32>::CreateLambda([M = Model, I]() { return M->Rows[I].Car; }))]
+					+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+					[
+						SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Color)
+						.Text_Lambda([M = Model, I]() { return FText::FromString(RaceRoster::Surname(M->Rows[I].Car)); })
+					]
+				]
+			]
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[2], Field(&FTowerRow::Gap), Color, true, 12)]
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[3], Field(&FTowerRow::Interval), Color, true, 12)]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(8.f, 0.f, 0.f, 0.f)[Cell(ColW[4], Field(&FTowerRow::State), Color, false, 12)]
