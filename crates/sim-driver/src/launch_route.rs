@@ -9,6 +9,32 @@ use crate::traffic_view::TrafficView;
 use crate::SIM_DT;
 use sim_track::Track;
 
+#[derive(Default)]
+pub(crate) struct Approach {
+    last: Option<(u64, u64, u32, f64, f64)>,
+}
+
+impl Approach {
+    /// Follow one real closing gap for an observation interval. Switching
+    /// side, switching opponents, stale or skipped observations restart proof.
+    pub fn observe(&mut self, ctx: &Launch<'_>, lane: &LanePath) -> Option<LaneMerge> {
+        let prior = self.last.take();
+        let (route, lead) = ctx.select(lane)?;
+        let now = ctx.view.snapshot().sample_tick()?;
+        let delay = ctx.view.snapshot().age_ticks()?.max(1);
+        let (start, ds) = match prior {
+            Some((last, start, id, side, ds))
+                if last + 1 == now && id == lead.id && side * route.target > 0. =>
+            {
+                (start, ds)
+            }
+            _ => (now, lead.ds),
+        };
+        self.last = Some((now, start, lead.id, route.target, ds));
+        (now - start >= delay && ds - lead.ds >= ctx.ego.half_width * 0.5).then_some(route)
+    }
+}
+
 pub(crate) struct Launch<'a> {
     pub track: &'a Track,
     pub view: &'a TrafficView,
@@ -20,7 +46,7 @@ pub(crate) struct Launch<'a> {
 }
 
 impl Launch<'_> {
-    pub fn select(&self, lane: &LanePath) -> Option<LaneMerge> {
+    pub fn select(&self, lane: &LanePath) -> Option<(LaneMerge, PerceivedCar)> {
         if !self.view.is_complete()
             || !(14.0..44.0).contains(&self.speed)
             || self.ego.yaw_rel.abs() > 0.16
@@ -33,11 +59,17 @@ impl Launch<'_> {
             .relative_cars(self.track)
             .filter(|c| c.ds > 0. && c.ds < 32. && (c.t - self.t).abs() < 1.65)
             .min_by(|a, b| a.ds.total_cmp(&b.ds))?;
-        // Only anticipate a meaningful gain (~4 m or more over 2.5 s).
+        // At the observed closing rate the time taken to move over must buy
+        // at least one car length. Do not dive at a merely transient gap.
         let closing = self.speed - lead.s_dot;
-        if lead.t_dot.abs() > 0.95
+        let time = if self.wet { 2.6 } else { 2.3 };
+        // A short closing burst across an open gap is not itself pressure.
+        // Require the same bumper headway we use to recognise a pressing rival.
+        if crate::interaction::bumper_gap(&lead, self.ego.half_length)
+            > self.speed * crate::driver::PRESSURE_GAP_S
+            || lead.t_dot.abs() > 0.95
             || lead.yaw_rel.abs() > 0.15
-            || closing < 1.5
+            || closing * time < self.ego.half_length + lead.half_length
             || closing > 8.
             || lead.s_dot < 10.
             || lead.ds - 2.5 * closing > 5.0 + 0.44 * self.speed
@@ -46,9 +78,9 @@ impl Launch<'_> {
         }
         [1., -1.]
             .into_iter()
-            .filter_map(|side| self.route(lane, lead, side))
+            .filter_map(|side| self.route(lane, lead, side, time))
             .max_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|(_, p)| p)
+            .map(|(_, p)| (p, lead))
     }
 
     /// Do not give up a viable passing lane just to slot in behind a
@@ -104,7 +136,13 @@ impl Launch<'_> {
             })
     }
 
-    fn route(&self, lane: &LanePath, lead: PerceivedCar, side: f64) -> Option<(f64, LaneMerge)> {
+    fn route(
+        &self,
+        lane: &LanePath,
+        lead: PerceivedCar,
+        side: f64,
+        time: f64,
+    ) -> Option<(f64, LaneMerge)> {
         let (h, w) =
             projected_half_extents(self.ego.half_length, self.ego.half_width, self.ego.yaw_rel);
         let (_, lead_w) = projected_half_extents(lead.half_length, lead.half_width, lead.yaw_rel);
@@ -113,7 +151,6 @@ impl Launch<'_> {
         if !(1.8..=4.5).contains(&(side * shift)) {
             return None;
         }
-        let time = if self.wet { 2.6 } else { 2.3 };
         let span = (time * (self.speed + 5.)).max(68.);
         let x = lane.x(self.track, self.s);
         let path = LaneMerge {
@@ -233,6 +270,7 @@ mod tests {
                     wet,
                 }
                 .select(&lane)
+                .map(|(p, _)| p)
             };
             let r = check(lead, rear, false, 4).expect("open lane");
             assert!((r.target * side - 3.05).abs() < 1e-6);
@@ -242,6 +280,11 @@ mod tests {
                 check(car(1, 18., 0., 31.), rear, false, 4),
                 None,
                 "no closing"
+            );
+            assert_eq!(
+                check(car(1, 28., 0., 24.), rear, false, 4),
+                None,
+                "still outside the pressing headway"
             );
             assert_eq!(
                 check(car(1, 7., 0., 25.), rear, false, 4),

@@ -435,6 +435,7 @@ pub struct Planner {
     /// off (bitwise).
     start_lane: bool,
     paired_start: bool,
+    approach: crate::launch_route::Approach,
     /// APP1 S6 telemetry: the merge trigger `(x, v, reason)` (1 speed, 2 distance, 3 window
     /// room / S10 lap-1 hand-over) and the ticks a wanted merge was held off by a car beside.
     lane_merge_debug: Option<(f64, f64, u8)>,
@@ -565,7 +566,7 @@ impl Planner {
         // requested side on consecutive ticks or make the lane snap back.
         if let Some(LateralPath::Lane(lp)) = self.lateral.as_mut() {
             if lp.launch.is_none() && lp.paired_hold(ctx.track, ctx.s) {
-                lp.launch = ctx.select(lp);
+                lp.launch = self.approach.observe(ctx,lp);
             }
         }
     }

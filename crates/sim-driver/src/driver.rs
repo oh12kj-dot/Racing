@@ -62,7 +62,7 @@ const MISTAKE_STEER_SIGMA: f64 = 0.010;
 const MISTAKE_BRAKE_SIGMA: f64 = 0.05;
 /// Overtaking v2 step 4 (docs/overtaking-v2.md 6.11): mistakes under pressure.
 /// A car behind within this bumper time gap [s] and laterally within [`PRESSURE_DT_M`] presses.
-const PRESSURE_GAP_S: f64 = 0.6;
+pub(crate) const PRESSURE_GAP_S: f64 = 0.6;
 /// Lateral reach of a pressing car [m].
 const PRESSURE_DT_M: f64 = 3.0;
 /// Time for the pressure level to rise from 0 to 1 [s].
