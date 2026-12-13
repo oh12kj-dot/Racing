@@ -723,6 +723,11 @@ pub mod ffi {
     // を `sim_session::RaceSession` 経由で進めて読み出す。読み出し専用。
     // ------------------------------------------------------------------------------------
 
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_pit_counts(race: *const SimRace, out: *mut u32) {
+        std::slice::from_raw_parts_mut(out,5).copy_from_slice(&(*race).inner.measured_pit_counts());
+    }
+
     /// ABI 版。旧ヘッダ（`sim_world_*` のみ）は暗黙の 1。Phase 6D で `sim_race_*` を足して 2。
     /// APP1 M2 で `sim_race_create_with_setup` と `sim_race_passes` を足して 3。
     pub const SIM_FFI_ABI_VERSION: u32 = 3;

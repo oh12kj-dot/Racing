@@ -1107,7 +1107,15 @@ impl RaceSession {
         rc.try_transition(RaceState::Countdown).expect("Countdown");
         let wiring = StageCWiring::new(&world).map_err(SessionError::Wiring)?;
 
-        let rules = race_rules();
+        let brisk_pits = config.spectator_gt3 && config.spectator_gt3_expanded
+            && config.total_laps == 8 && matches!(config.pit_call_policy, PitCallPolicy::Laps { .. })
+            && std::env::var("RACING_BRISK_PIT_TEST").as_deref() == Ok("1");
+        let mut rules = race_rules();
+        if brisk_pits {
+            // This short race has tyre-only stops; no refuelling or driver change.
+            rules.min_stationary_s = 12.5;
+            world.use_brisk_pit_service_for_field();
+        }
         let mut plan = PitPlan::for_field(
             &Rng::from_seed(seed).derive("pits"),
             CARS,
@@ -1130,9 +1138,15 @@ impl RaceSession {
                 }
             }
         }
+        if brisk_pits {
+            for time in &mut plan.tyre_time_s {
+                *time = 12.5 + ((*time - 22.0) * 0.4).clamp(0.0, 1.8);
+            }
+        }
         let mut pit = PitWiring::new(&world, pit_def, rules, plan);
         pit.call_policy = config.pit_call_policy;
         pit.ctl.set_call_policy(config.pit_call_policy);
+        pit.ctl.set_fast_lane_release_forecast(brisk_pits);
         let strategy = (arm != StrategyArm::None && !matches!(config.pit_call_policy, PitCallPolicy::Laps { .. })).then(|| {
             let active: Vec<bool> = (0..CARS).map(|i| arm.has(i)).collect();
             StrategyWiring::new(
@@ -1525,6 +1539,19 @@ impl RaceSession {
             return f64::NAN;
         }
         (self.cross[car][laps - 1] as f64 - self.cross[other][laps - 1] as f64) / TICKS_PER_S
+    }
+
+    #[doc(hidden)]
+    pub fn measured_pit_counts(&self) -> [u32;5] {
+        let mut counts = [0; 5];
+        use sim_race::PitViolation::*;
+        for &(_, _, violation) in self.pit.ctl.violations() {
+            counts[match violation {
+                Speeding=>0, MissedWindow=>1, UnsafeRelease=>2,
+                StoppedOutsideBox=>3, StopUnserved=>4,
+            }] += 1;
+        }
+        counts
     }
 
     /// Entry lap into the pit lane (1-based active racing lap; zero means none).

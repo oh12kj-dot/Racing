@@ -1327,6 +1327,13 @@ impl World {
         }
     }
 
+    /// Select brisk tyre-only bay pace after the entire race grid has spawned.
+    pub fn use_brisk_pit_service_for_field(&mut self) {
+        for d in self.drivers.iter_mut().flatten() {
+            d.set_brisk_pit_service(true);
+        }
+    }
+
     /// Overtaking v3 S4 (F1b, `docs/overtaking-v3-s4.md`): the pit-exit return waits while a car
     /// is alongside or closing. Default `false` (bitwise the behaviour before); applies to drivers
     /// spawned before and after the call.
