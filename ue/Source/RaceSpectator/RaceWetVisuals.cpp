@@ -69,7 +69,7 @@ namespace
     };
     struct FPuff
     {
-        FVector P;
+        FVector P,Along;
         double W,H,D;
         float Alpha;
     };
@@ -229,9 +229,9 @@ void FRaceWetVisuals::Draw(const FSimRecording& R,int64 Frame,double Seconds,con
                 Nearest.Add({C,D});
         }
         Nearest.Sort([](const FNear& A,const FNear& B){return A.D<B.D;});
-        constexpr int32 Stride=6, Emissions=9;
+        constexpr int32 Stride=3, Emissions=12;
         const int64 Latest=Frame-(Frame%Stride);
-        for(int32 I=0;I<FMath::Min(8,Nearest.Num());++I)
+        for(int32 I=0;I<FMath::Min(6,Nearest.Num());++I)
         {
             const int32 C=Nearest[I].Car;
             for(int32 K=0;K<Emissions;++K)
@@ -242,7 +242,8 @@ void FRaceWetVisuals::Draw(const FSimRecording& R,int64 Frame,double Seconds,con
                 const double Speed=Old.Status[C].speed_mps;
                 if(!Old.bWheelAudio || !(Speed>6.)) continue;
                 const double Strength=FMath::Clamp((Speed-6.)/37.,0.,1.);
-                const double Age=FMath::Clamp(Seconds-double(J)/SimFrameHz,0.,.96), Fade=1.-Age/.96;
+                constexpr double Life=.61;
+                const double Age=FMath::Clamp(Seconds-double(J)/SimFrameHz,0.,Life), Fade=1.-Age/Life;
                 const FQuat Q=SimCoords::ToUeRotation(Old.Body[C].orientation);
                 const FVector Direction=Q.GetForwardVector(), Lateral=Q.GetRightVector();
                 for(int32 W: {2,3})
@@ -258,10 +259,14 @@ void FRaceWetVisuals::Draw(const FSimRecording& R,int64 Frame,double Seconds,con
                     const FVector P=Hub+Direction*(-28.+Age*Speed*11.)+
                         Lateral*(Flank*(9.+Age*(33.+26.*Rand)))+
                         FVector::UpVector*(-22.+(44.+29.*Rand)*Age+(11.+Strength*19.)*Age*Age);
-                    const double Width=17.+9.*Strength+Age*(44.+54.*Strength);
-                    const double Height=13.+12.*Strength+Age*(35.+43.*Strength);
-                    Puffs.Add({P,Width,Height,FVector::DistSquared(P,Cam),
-                        float((.19+.38*Strength)*Fade*Fade*FMath::Clamp(double(Load)/29.,.30,1.))});
+                    // Shorter, overlapping ribbons, not separated white smoke balls.
+                    const FVector Plane=Direction-Forward*FVector::DotProduct(Direction,Forward);
+                    const double CrossView=FMath::Clamp((Plane.Size()-.15)*1.4,0.,1.);
+                    const FVector Along=CrossView>0. ? Plane.GetSafeNormal() : Right;
+                    const double Width=23.+10.*Strength+Age*(60.+65.*Strength)*CrossView;
+                    const double Height=11.+8.*Strength+Age*(27.+33.*Strength);
+                    Puffs.Add({P,Along,Width,Height,FVector::DistSquared(P,Cam),
+                        float((.092+.185*Strength)*Fade*Fade*FMath::Clamp(double(Load)/29.,.30,1.))});
                 }
             }
         }
@@ -269,8 +274,8 @@ void FRaceWetVisuals::Draw(const FSimRecording& R,int64 Frame,double Seconds,con
     Puffs.Sort([](const FPuff& A,const FPuff& B){return A.D>B.D;});
     for(const auto& P:Puffs)
     {
-        const FVector X=Right*P.W, Z=ViewUp*P.H;
-        Fog.Quad(P.P-X-Z,P.P+X-Z,P.P-X+Z,P.P+X+Z,FLinearColor(.58f,.66f,.70f,P.Alpha));
+        const FVector X=P.Along*P.W, Z=FVector::CrossProduct(Forward,P.Along).GetSafeNormal()*P.H;
+        Fog.Quad(P.P-X-Z,P.P+X-Z,P.P-X+Z,P.P+X+Z,FLinearColor(.49f,.58f,.62f,P.Alpha));
     }
     Fog.Draw(Spray.Get());
     SprayPeak=FMath::Max(SprayPeak,Fog.Count);
