@@ -114,7 +114,7 @@ void FRaceWetVisuals::Bind(AActor* Owner,const TArray<TArray<TWeakObjectPtr<AAct
         {
             const auto* A=Cast<AStaticMeshActor>(Weak.Get());
             auto* Component=A?A->GetStaticMeshComponent():nullptr;
-            auto* Mesh=Component?Component->GetStaticMesh():nullptr;
+            UStaticMesh* Mesh=Component?Component->GetStaticMesh():nullptr;
             if(!Mesh || Mesh->GetFName()!=TEXT("glass") || !Mesh->bAllowCPUAccess) continue;
             if(!Mesh->GetRenderData() || Mesh->GetRenderData()->LODResources.IsEmpty()) continue;
             GlassComponents[Id]=Component;
@@ -130,23 +130,23 @@ void FRaceWetVisuals::Bind(AActor* Owner,const TArray<TArray<TWeakObjectPtr<AAct
             Cloud.Depth.Init(Missing,FGlass::NY*FGlass::NZ);
             for(int32 K=0;K+2<Ind.Num();K+=3)
             {
-                const FVector A0(Vert.VertexPosition(Ind[K])), B(Vert.VertexPosition(Ind[K+1])),
+                const FVector P0(Vert.VertexPosition(Ind[K])), B(Vert.VertexPosition(Ind[K+1])),
                     C(Vert.VertexPosition(Ind[K+2]));
-                const FVector E=B-A0,F=C-A0;
+                const FVector E=B-P0,F=C-P0;
                 const double Det=E.Y*F.Z-E.Z*F.Y;
                 if(FMath::Abs(Det)<.1 || FMath::Abs(FVector::CrossProduct(E,F).GetSafeNormal().X)<.24) continue;
-                if(FMath::Max(A0.X,FMath::Max(B.X,C.X))<Cloud.Bounds.GetCenter().X+8.) continue;
+                if(FMath::Max(P0.X,FMath::Max(B.X,C.X))<Cloud.Bounds.GetCenter().X+8.) continue;
                 for(int32 J=0;J<FGlass::NZ;++J)
                 {
                     const double V=double(J)/(FGlass::NZ-1);
-                    const double Z=FMath::Lerp(Cloud.Bounds.Min.Z,Cloud.Bounds.Max.Z,V)-A0.Z;
+                    const double Z=FMath::Lerp(Cloud.Bounds.Min.Z,Cloud.Bounds.Max.Z,V)-P0.Z;
                     for(int32 I=0;I<FGlass::NY;++I)
                     {
                         const double U=double(I)/(FGlass::NY-1);
-                        const double Y=FMath::Lerp(Cloud.Bounds.Min.Y,Cloud.Bounds.Max.Y,U)-A0.Y;
+                        const double Y=FMath::Lerp(Cloud.Bounds.Min.Y,Cloud.Bounds.Max.Y,U)-P0.Y;
                         const double M=(Y*F.Z-Z*F.Y)/Det, N=(E.Y*Z-E.Z*Y)/Det;
                         if(M<-.001 || N<-.001 || M+N>1.001) continue;
-                        const float X=float(A0.X+M*E.X+N*F.X);
+                        const float X=float(P0.X+M*E.X+N*F.X);
                         float& Cell=Cloud.Depth[I+J*FGlass::NY];
                         Cell=FMath::Max(Cell,X);
                     }
