@@ -1,4 +1,6 @@
 #include "RaceSpectatorGameMode.h"
+#include "CoreGlobals.h"
+#include "RaceBroadcastIntro.h"
 #include "RaceDisplayPresets.h"
 #include "ClearSkyAppearance.h"
 #include "RaceRainAppearance.h"
@@ -429,6 +431,9 @@ void ARaceSpectatorGameMode::BeginPlay()
 		FPlatformMisc::RequestExitWithStatus(false, bPass ? 0 : 4);
 		return;
 	}
+	bForceBroadcastIntro = FParse::Param(Cmd, TEXT("SimAppEnableBroadcastIntro"));
+	FParse::Value(Cmd, TEXT("SimAppBroadcastIntroCapture="), BroadcastIntroCapturePath);
+	FParse::Value(Cmd, TEXT("SimAppBroadcastIntroReport="), BroadcastIntroReportPath);
     FParse::Value(Cmd,TEXT("SimAppSettingsTest="),SettingsTest);
     FParse::Value(Cmd,TEXT("SimAppSettingsReport="),SettingsTestReport);
     FParse::Value(Cmd,TEXT("SimAppSettingsCapture="),SettingsTestCapture);
@@ -633,7 +638,7 @@ void ARaceSpectatorGameMode::TickStartMenu()
 		bWaitingForRaceChoice = false;
 		RemoveStartMenu();
 		if (FSlateApplication::IsInitialized()) FSlateApplication::Get().SetAllUserFocusToGameViewport();
-		StartRace(Laps);
+		if (!QueueBroadcastIntro(Laps)) StartRace(Laps);
 		return;
 	}
 	if (!StartMenu)
@@ -695,6 +700,45 @@ void ARaceSpectatorGameMode::RemoveStartMenu()
 		GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(StartMenu.ToSharedRef());
 	}
 	StartMenu.Reset();
+}
+
+bool ARaceSpectatorGameMode::QueueBroadcastIntro(uint32 Laps)
+{
+	// Normal menu starts get the card. Existing unattended menu regressions stay
+	// fast and unchanged unless explicitly probing this presentation.
+	const TCHAR* Cmd = FCommandLine::Get();
+	if (!bForceBroadcastIntro && (StartMenuTestLaps || FApp::IsUnattended() ||
+		FParse::Param(Cmd, TEXT("RenderOffscreen")) || FParse::Param(Cmd, TEXT("NullRHI")))) return false;
+	auto* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr;
+	if (!Viewport || !FSlateApplication::IsInitialized()) return false;
+
+	SAssignNew(BroadcastIntro, SRaceBroadcastIntro, Laps, bRaceRain)
+		.Visibility(EVisibility::HitTestInvisible);
+	Viewport->AddViewportWidgetContent(BroadcastIntro.ToSharedRef(), 30);
+	BroadcastIntroPendingLaps = Laps;
+	BroadcastIntroQueuedFrame = GFrameCounter;
+	TraceBroadcastIntro(TEXT("card"));
+	if (!BroadcastIntroCapturePath.IsEmpty())
+		FScreenshotRequest::RequestScreenshot(BroadcastIntroCapturePath, true, false);
+	return true;
+}
+
+void ARaceSpectatorGameMode::TraceBroadcastIntro(const TCHAR* Stage, int64 Published, int64 Target)
+{
+	if (BroadcastIntroReportPath.IsEmpty()) return;
+	FFileHelper::SaveStringToFile(FString::Printf(TEXT("%s frame=%llu painted=%d published=%lld target=%lld live_s=%.3f\n"),
+		Stage, static_cast<unsigned long long>(GFrameCounter), BroadcastIntro && BroadcastIntro->HasPainted(),
+		static_cast<long long>(Published), static_cast<long long>(Target), PlaySeconds),
+		*BroadcastIntroReportPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
+		&IFileManager::Get(), FILEWRITE_Append);
+}
+
+void ARaceSpectatorGameMode::RemoveBroadcastIntro()
+{
+	BroadcastIntroPendingLaps = 0;
+	if (BroadcastIntro && GetWorld() && GetWorld()->GetGameViewport())
+		GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(BroadcastIntro.ToSharedRef());
+	BroadcastIntro.Reset();
 }
 
 void ARaceSpectatorGameMode::ReportStartMenuTest()
@@ -1286,6 +1330,17 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 		TickStartMenu();
 		return;
 	}
+	if (BroadcastIntroPendingLaps)
+	{
+		// Give Slate a render opportunity before synchronous map preparation. A
+		// minimized or unattached window must not wait indefinitely for a paint.
+		if (!BroadcastIntro->HasPainted() && GFrameCounter <= BroadcastIntroQueuedFrame) return;
+		const uint32 Laps = BroadcastIntroPendingLaps;
+		BroadcastIntroPendingLaps = 0;
+		TraceBroadcastIntro(TEXT("setup"));
+		StartRace(Laps);
+		if (BroadcastIntro && Worker) TraceBroadcastIntro(TEXT("worker"));
+	}
 	if (Phase == EPhase::Done || !Worker)
 	{
 		return;
@@ -1310,7 +1365,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 			bViewTargetSet = true;
 		}
 	}
-	if (!Hud && !bNoHud)
+	if (!Hud && !bNoHud && !BroadcastIntro)
 	{
 		CreateHud();
 		BindKeys();
@@ -1335,7 +1390,9 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 	if (Phase == EPhase::Preroll)
 	{
 		const int64 Needed = static_cast<int64>(PrerollSeconds * SimFrameHz) + 1;
-		if (Published >= FMath::Min(Needed, Recording->MaxFrames()) || (Worker->IsFinished() && Published > 0))
+		const int64 Target = FMath::Min(Needed, Recording->MaxFrames());
+		if (BroadcastIntro) BroadcastIntro->SetPrerollProgress(Published, Target);
+		if (Published >= Target || (Worker->IsFinished() && Published > 0))
 		{
 			Phase = EPhase::Playing;
 			PlaySeconds = 0.0;
@@ -1349,6 +1406,15 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 			UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP playback start recorded_frames=%lld viewport=%dx%d screen_pct=%.1f"),
 				Published, Size.X, Size.Y, ScreenPct ? ScreenPct->GetFloat() : -1.f);
 			ApplyPlayback(0.0);
+			if (BroadcastIntro)
+			{
+				// Cut from the graphic to the actual stationary grid at frame zero,
+				// never to an uninitialized view or to an already-running race.
+				if (bUseDirector && Director && AppCam) UpdateDirector(0.f);
+				if (!Hud && !bNoHud) { CreateHud(); BindKeys(); }
+				TraceBroadcastIntro(TEXT("live"), Published, Target);
+				RemoveBroadcastIntro();
+			}
 			if (StartMenuTestLaps)
 			{
 				UpdateHud();
@@ -2915,6 +2981,8 @@ void ARaceSpectatorGameMode::FinishRun()
 
 void ARaceSpectatorGameMode::Fail(const FString& What, int32 ExitCode)
 {
+	if (BroadcastIntro) TraceBroadcastIntro(TEXT("failed"));
+	RemoveBroadcastIntro();
 	Phase = EPhase::Done;
 	UE_LOG(LogRaceSpectator, Error, TEXT("SIMAPP error %s"), *What);
 	if (!FApp::IsUnattended())
@@ -2945,6 +3013,7 @@ void ARaceSpectatorGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
     PitCrew.Stop();
 	WheelPlaybackByGameMode.Remove(this);
 	RemoveStartMenu();
+	RemoveBroadcastIntro();
 	if (Hud && GEngine && GEngine->GameViewport)
 	{
 		GEngine->GameViewport->RemoveViewportWidgetContent(Hud.ToSharedRef());
@@ -3080,6 +3149,11 @@ void ARaceSpectatorGameMode::BuildDirectorInput(int64 FrameIdx, FDirectorInput& 
 			C.Position = static_cast<int32>(S.position);
 			C.Pit = static_cast<uint8>(S.pit_phase);
 			C.bRunning = S.run_state == SIM_RUN_RUNNING;
+			if (C.Pit == SIM_PIT_IN_LANE || C.Pit == SIM_PIT_STATIONARY)
+			{
+				FVector Eye, Aim;
+				C.bPitCrewReady = PitCrew.Camera(S.car, Eye, Aim, false);
+			}
 			const auto* Old = BeforePit ? FindStatus(*BeforePit, S.car) : nullptr;
 			C.PitAgo = Old ? static_cast<uint8>(Old->pit_phase) : C.Pit;
 		}
@@ -3500,7 +3574,10 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
 		{
 			const bool bGrid = Shot.BroadcastRig == EBroadcastRig::Grid;
 			const bool bLow = Shot.BroadcastRig == EBroadcastRig::LowFixed;
-			const bool bPit = Shot.BroadcastRig == EBroadcastRig::PitObservation;
+			const bool bPitService = Shot.BroadcastRig == EBroadcastRig::PitService;
+			const bool bPit = Shot.BroadcastRig == EBroadcastRig::PitObservation || bPitService;
+			FVector CrewEye = FVector::ZeroVector, CrewAim = FVector::ZeroVector;
+			const bool bFrameCrew = bPitService && PitCrew.Camera(Shot.Car, CrewEye, CrewAim, false);
 			if (bSnap)
 			{
 				if (bLow && LowRigLoc.IsValidIndex(Rig)) WantLoc = LowRigLoc[Rig];
@@ -3510,7 +3587,8 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
 					const auto* Status = Idx >= 0 ? FindStatus(Recording->Get(Idx), Shot.Car) : nullptr;
 					if (Status) WantLoc = Track.ToUe(Status->s + 11., -23., 15.);
 				}
-				if (bPit)
+				if (bFrameCrew) WantLoc = CrewEye;
+				else if (bPit)
 				{
 					// Tripod on the garage side of the pit lane (outside the service apron).
 					// Position is fixed at the cut, not attached to or following the car.
@@ -3536,12 +3614,12 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
 			}
 			CamLoc = BroadcastEye;
 			const FVector Lead = FlatFwd * (bPit ? 120. : bTwo ? 175. : bLow ? 570. : 270.);
-			const FVector Aim = AimLoc + Lead + FVector(0.,0., bLow ? 76. : 91.);
+			const FVector Aim = bFrameCrew ? CrewAim : AimLoc + Lead + FVector(0.,0., bLow ? 76. : 91.);
 			const FRotator Target = (Aim - CamLoc).Rotation();
 			const double DistM = FVector::Dist(Aim, CamLoc) / 100.;
 			const double Span = bTwo ? FVector::Dist(CarLoc, CarTransforms[Shot.Car2].GetLocation()) / 100. : 0.;
 			const double Width = FMath::Max(Span + 13.0, bGrid ? 54. : bLow ? 34.0 : bPit ? 23.0 : 16.5);
-			const float Lens = FMath::Clamp(static_cast<float>(23.76 * DistM / Width), bLow ? 15.f : 16.f,
+			const float Lens = bFrameCrew ? 20.f : FMath::Clamp(static_cast<float>(23.76 * DistM / Width), bLow ? 15.f : 16.f,
 				bLow ? 145.f : bPit ? 105.f : 400.f);
 			if (bSnap)
 			{

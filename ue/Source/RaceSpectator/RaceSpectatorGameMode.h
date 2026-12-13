@@ -28,6 +28,7 @@
 class ACineCameraActor;
 class SRaceHud;
 class SRaceStartMenu;
+class SRaceBroadcastIntro;
 class SRaceMenuReturnPrompt;
 class SRaceSettings;
 
@@ -76,6 +77,15 @@ private:
 	void StartRace(uint32 MenuLaps = 0);
 	void TickStartMenu();
 	void RemoveStartMenu();
+	bool QueueBroadcastIntro(uint32 Laps);
+	void RemoveBroadcastIntro();
+	void TraceBroadcastIntro(const TCHAR* Stage, int64 Published=0, int64 Target=0);
+	TSharedPtr<SRaceBroadcastIntro> BroadcastIntro;
+	uint32 BroadcastIntroPendingLaps = 0;
+	uint64 BroadcastIntroQueuedFrame = 0;
+	bool bForceBroadcastIntro = false;
+	FString BroadcastIntroCapturePath;
+	FString BroadcastIntroReportPath;
 	void FocusStartMenu();
     void ToggleSettings();
     void CloseSettings(bool bRestore=true);

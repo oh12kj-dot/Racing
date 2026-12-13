@@ -39,7 +39,7 @@ private:
     FSlot Slot[Pool];
     FVector Eye[Cars],Target[Cars],ProbeEye=FVector::ZeroVector,ProbeTarget=FVector::ZeroVector;
     int32 ProbeCar=INDEX_NONE;
-    bool bCamera[Cars]={};
+    bool bCamera[Cars]={},bWideCamera[Cars]={};
     TWeakObjectPtr<AActor> Owner;
     const FTrackGeometry* Geometry=nullptr;
     int64 Scanned=-1;
@@ -55,6 +55,8 @@ private:
     double BodyLift[Cars]={};
     uint8 WheelOffByCar[Cars]={};
     int32 JackSamples=0,TireSamples=0;
+    int32 ReadyNow=0,ApproachNow=0,ReleaseNow=0,ApproachSamples=0,ReleaseSamples=0;
+    double MinReadyMargin=1000.;
     void Scan(const FSimRecording& Recording,int64 Through);
     int32 ParkedBay(const FSimFrame& Frame,int32 Car) const;
 };

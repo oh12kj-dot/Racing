@@ -20,7 +20,7 @@ struct FDirectorPass
 };
 
 enum class EBroadcastFocus : uint8 { None, Closing, SideBySide, Settling, PitEntry, PitBox, PitRival, PitRejoin, PitExit, PitReview };
-enum class EBroadcastRig : uint8 { Traditional, LowFixed, LongLens, PitObservation, Grid };
+enum class EBroadcastRig : uint8 { Traditional, LowFixed, LongLens, PitObservation, Grid, PitService };
 
 struct FDirectorTraffic
 {
@@ -31,6 +31,7 @@ struct FDirectorTraffic
 	uint8 Pit = 0;
 	uint8 PitAgo = 0;
 	bool bRunning = false;
+	bool bPitCrewReady = false; // a fixed service-side view is available
 };
 
 /** What the director reads each frame. Everything comes from the recording at the shown time. */
