@@ -714,6 +714,7 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 	if(!FParse::Value(FCommandLine::Get(), TEXT("SimAppMixed="), Mixed) && Preset!=SIM_PRESET_APP) Mixed=1;
 	FParse::Value(FCommandLine::Get(), TEXT("SimAppFollowGap="), FollowGap);
     if (!MenuLaps) bRaceRain = FParse::Param(FCommandLine::Get(), TEXT("SimAppLightRain"));
+    RaceAudio.SetWetness(bRaceRain ? 1.f : 0.f);
     if (bRaceRain && (Preset != SIM_PRESET_APP || (Mixed != 2 && Mixed != 3)))
     {
         Fail(TEXT("Light rain requires a GT3 race"), 3);
