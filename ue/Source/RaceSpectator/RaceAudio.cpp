@@ -1186,6 +1186,7 @@ void FRaceAudio::LoadVoiceCast(const FString& Assets,uint64 RaceSeed)
         return X^(X>>31);
     };
     VoiceSeed=RaceSeed;
+    ResetBroadcastHistory();
     VoiceTrace.Reset();
     uint64 Presenter=RaceSeed^0x589965cc75374cc3ull;
     uint64 Analyst=RaceSeed^0x1d8e4e27c47d124full;
@@ -1337,6 +1338,35 @@ const FRaceAudio::FCastClip& FRaceAudio::PickWording(int32 Crew,int32 Cue,uint8 
         if(!BankClip(Crew,Cue,K,Mask).PCM.IsEmpty()) Index[N++]=K;
     if(!N) { Wording=0; return BankClip(Crew,Cue,0,Mask); }
     const uint64 X=SpeechHash(Frame,Cue,VoiceSeed);
+    if(Speech==ESpeech::Broadcast)
+    {
+        // Readings at a different speed can have identical wording. Prefer an unheard
+        // line over another take of the same recent sentence, then rotate through takes.
+        bool bFresh=false;
+        for(int32 I=0;I<N;++I)
+        {
+            const auto& Lines=BankClip(Crew,Cue,Index[I],Mask).Lines;
+            bFresh |= Lines.Num()>0 && !RecentBroadcastLines.Contains(Lines[0].English);
+        }
+        int32 Best[1+MaxWordings], Count=0;
+        uint16 Least=MAX_uint16;
+        for(int32 I=0;I<N;++I)
+        {
+            const int32 K=Index[I];
+            const auto& Lines=BankClip(Crew,Cue,K,Mask).Lines;
+            if(bFresh && (Lines.IsEmpty() || RecentBroadcastLines.Contains(Lines[0].English))) continue;
+            const uint16 Used=BroadcastTakeUse[Cue][K];
+            if(Used<Least) { Least=Used; Count=0; }
+            if(Used==Least) Best[Count++]=K;
+        }
+        if(Count)
+        {
+            Wording=Best[X%uint64(Count)];
+            auto& Used=BroadcastTakeUse[Cue][Wording];
+            if(Used<MAX_uint16) ++Used;
+            return BankClip(Crew,Cue,Wording,Mask);
+        }
+    }
     int32 Pick=int32(X%uint64(N));
     if(N>1 && Index[Pick]==LastWording[Cue]) Pick=(Pick+1+int32((X>>20)%uint64(N-1)))%N;
     Wording=Index[Pick];
@@ -1524,8 +1554,36 @@ void FRaceAudio::ResetSpeech()
     PendingNumber=INDEX_NONE;
 }
 
+void FRaceAudio::ResetBroadcastHistory()
+{
+    for(auto& T:BroadcastLastTheme) T=-600*SimFrameHz;
+    for(auto& T:BroadcastLastName) T=-600*SimFrameHz;
+    FMemory::Memzero(BroadcastTakeUse);
+    RecentBroadcastLines.Reset();
+    BroadcastLastFrame=-1;
+}
+
 bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int32 RepeatSec)
 {
+    const bool bCast=Speech==ESpeech::Broadcast;
+    if(bCast && Frame<BroadcastLastFrame) ResetBroadcastHistory(); // an explicit rewind
+    int32 Theme=INDEX_NONE, ThemeHold=0;
+    if(bCast)
+    {
+        switch(Kind)
+        {
+        case ECall::CastClosing: case ECall::CastLeadPressure:
+            Theme=0; ThemeHold=62; break; // not two descriptions of the same lead chase
+        case ECall::CastLeadClear:
+            Theme=1; ThemeHold=135; break;
+        case ECall::CastQuiet: case ECall::CastQuietWet: case ECall::CastQuietLate:
+            Theme=2; ThemeHold=110; break; // one analysis topic, not three separate timers
+        case ECall::CastPackBattle:
+            Theme=3; ThemeHold=62; break;
+        default: break; // green, real passes, fastest laps, pit and finish remain event driven
+        }
+        if(Theme!=INDEX_NONE && Frame-BroadcastLastTheme[Theme]<ThemeHold*SimFrameHz) return false;
+    }
     const int32 Next=static_cast<int32>(Kind);
     const int32 Cooldown=Speech==ESpeech::Broadcast ? 9 : 6;
     const int32 CastCar=Speech==ESpeech::Radio?SpeechCar:INDEX_NONE;
@@ -1567,11 +1625,12 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
         // "Car fourteen, Sagiri." before the cue, in the presenter's voice for this race.
         const int32 At=CalloutAt(Car,(BroadcastMask&1)!=0 ? 1 : 0);
         const FCastClip* Call=Callouts.IsValidIndex(At) ? &Callouts[At] : nullptr;
-        if(Call && !Call->PCM.IsEmpty())
+        if(Call && !Call->PCM.IsEmpty() && Frame-BroadcastLastName[Car]>=75*SimFrameHz)
         {
             Pieces.Add({Call,0,Call->PCM.Num(),Rate*14/100});
             Name.English=RaceRoster::SubtitleEn(Car); Name.Japanese=RaceRoster::SubtitleJa(Car);
             bCallout=true;
+            BroadcastLastName[Car]=Frame;
         }
         else { SpeechTagEn=RaceRoster::SubtitleEn(Car); SpeechTagJa=RaceRoster::SubtitleJa(Car); }
     }
@@ -1631,6 +1690,16 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
     }
     const FCastClip* Play=Pieces.Num()==1 && Pieces[0].Source==&Picked ? &Picked : Compose(Pieces,0,bCallout ? &Name : nullptr);
     Clip=Next; ActiveVoice=Play; ClipIndex=0; ClipPriority=Priority; LastCall=LastKind[Next]=Frame;
+    if(bCast)
+    {
+        BroadcastLastFrame=Frame;
+        if(Theme!=INDEX_NONE) BroadcastLastTheme[Theme]=Frame;
+        if(!Picked.Lines.IsEmpty())
+        {
+            if(RecentBroadcastLines.Num()==6) RecentBroadcastLines.RemoveAt(0);
+            RecentBroadcastLines.Add(Picked.Lines[0].English);
+        }
+    }
     if(!CapturePath.IsEmpty())
         Trace+=FString::Printf(TEXT("speech kind=%d tick=%lld car=%d audio_s=%.4f wording=%d callout=%d crew=%d joined=%d reply=%d number=%d\n"),
             Next,Frame,Car+1,Capture.Num()/2./Rate,Wording,bCallout,Crew,Joined,Reply,Number ? PendingNumber : -1);
@@ -1819,7 +1888,7 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
             else TrackedLeader=TrackedSecond=INDEX_NONE;
             // A quiet spell with nothing else to call (immersion idea 7): one line of analysis. Ideas 3 and 8:
             // in the wet every other time, and the closing-stages line in the second half of the race.
-            if(Clip<0 && I-LastCall>=38*SimFrameHz && SinceGreen>=55*SimFrameHz && !bMentionedFinal)
+            if(Clip<0 && I-LastCall>=46*SimFrameHz && SinceGreen>=55*SimFrameHz && !bMentionedFinal)
             {
                 ECall Quiet=ECall::CastQuiet;
                 if(bWet && (SpeechHash(I,7,VoiceSeed)&1)) Quiet=Situational(ECall::CastQuietWet);

@@ -1593,6 +1593,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 	const ECamKind PriorKind = AppliedShot.Kind;
 	if (bFreeCam)
 	{
+		BattlePip.Hide();
 		UpdateFreeCamera(DeltaSeconds);
 	}
 	else if (bUseDirector)
@@ -2630,6 +2631,7 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
             const APlayerController* PC = GetWorld()->GetFirstPlayerController();
             Line.RemoveFromEnd(TEXT("\n"));
             Line+=FString::Printf(TEXT("\tsub_en=%s\tsub_ja=%s"),*M.Subtitle.English,*M.Subtitle.Japanese);
+            if(Hud) Line+=TEXT("\t")+Hud->RightRailReport();
             Line += FString::Printf(TEXT("\tcapture=%d\tcursor=%d\tsettings=%d\n"),
                 bCockpitMouseCaptured, PC && PC->bShowMouseCursor, SettingsPanel.IsValid());
             FFileHelper::SaveStringToFile(Line, *Out, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
@@ -3239,7 +3241,7 @@ void ARaceSpectatorGameMode::ShutdownWorker()
 void ARaceSpectatorGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     GT3RearView.Stop(GetWorld());
-    BattlePip.Stop(GetWorld());
+    BattlePip.Stop();
     CloseStartMenuPrompt(false);
     if(SettingsPanel) CloseSettings(false);
     RaceAudio.Stop();
@@ -4983,9 +4985,16 @@ void ARaceSpectatorGameMode::TogglePip()
 
 void ARaceSpectatorGameMode::UpdatePipPicture()
 {
+	if (auto* Target = bShowRaceHud ? BattlePip.VisibleTarget() : nullptr)
+	{
+		HudModel->bPipVisible = true;
+		HudModel->PipTarget = Target;
+		HudModel->PipLabel = BattlePip.Label();
+		return;
+	}
 	bool bShow = false;
 	int32 Subject = INDEX_NONE;
-	if (bPipEnabled && PipCamActor.IsValid() && PipCapture.IsValid() && !bFreeCam && !bCockpit && !bInspect
+	if (bShowRaceHud && bPipEnabled && !SettingsPanel && PipCamActor.IsValid() && PipCapture.IsValid() && !bFreeCam && !bCockpit && !bInspect
 		&& VenueOverview.IsEmpty() && Phase == EPhase::Playing)
 	{
 		const ECamKind Kind = (bUseDirector && Director && bHasAppliedShot) ? Director->Shot().Kind : ECamKind::Trackside;
@@ -4997,7 +5006,7 @@ void ARaceSpectatorGameMode::UpdatePipPicture()
 		bShow = Kind != ECamKind::Onboard && CarTransforms.IsValidIndex(Subject);
 	}
 	HudModel->bPipVisible = bShow;
-	HudModel->PipCar = bShow ? Subject : INDEX_NONE;
+	HudModel->PipLabel = bShow ? FString::Printf(TEXT("ONBOARD  #%d"), Subject + 1) : FString();
 	if (bShow)
 	{
 		HudModel->PipTarget = PipRT;

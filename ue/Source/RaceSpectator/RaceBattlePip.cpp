@@ -5,7 +5,6 @@
 #include "RaceRoster.h"
 #include "SimRecording.h"
 
-#include "Brushes/SlateColorBrush.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/SceneCapture2D.h"
@@ -15,27 +14,11 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Slate/SceneViewport.h"
-#include "Styling/CoreStyle.h"
-#include "Widgets/Images/SImage.h"
-#include "Widgets/Layout/SBorder.h"
-#include "Widgets/Layout/SConstraintCanvas.h"
-#include "Widgets/SOverlay.h"
-#include "Widgets/Text/STextBlock.h"
-
-struct FRaceBattlePipPanel
-{
-	FSlateBrush Video;
-	FAnchors Corners;
-	FString Label;
-	bool bVisible = false;
-};
 
 namespace
 {
 	constexpr int32 VideoW = 480, VideoH = 270;
 	constexpr double MinCaptureGap = 0.05; // seconds of wall time: at most 20 captures a second
-	constexpr double PanelWidth = 0.235;    // of the viewport width
-	constexpr double PanelRight = 0.985, PanelTop = 0.105;
 
 	bool Running(const SimCarStatus& S) { return S.run_state == SIM_RUN_RUNNING; }
 
@@ -133,31 +116,6 @@ bool FRaceBattlePip::Create(UWorld* World)
 	Camera->TextureTarget = RT;
 	Capture = Rig;
 
-	Panel = MakeShared<FRaceBattlePipPanel>();
-	Panel->Video.DrawAs = ESlateBrushDrawType::Image;
-	Panel->Video.SetImageSize(FVector2D(VideoW, VideoH));
-	Panel->Video.SetResourceObject(RT);
-	static const FSlateColorBrush Bezel(FLinearColor(.012f, .016f, .019f, 1.f));
-	static const FSlateColorBrush Tag(FLinearColor(.02f, .025f, .03f, .78f));
-	Widget = SNew(SConstraintCanvas)
-		.Visibility_Lambda([Model = Panel]() { return Model->bVisible ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
-		+ SConstraintCanvas::Slot().Anchors_Lambda([Model = Panel]() { return Model->Corners; }).Offset(FMargin(0))
-		[
-			SNew(SBorder).BorderImage(&Bezel).Padding(FMargin(3))
-			[
-				SNew(SOverlay)
-				+ SOverlay::Slot()[SNew(SImage).Image(&Panel->Video)]
-				+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(6.f)
-				[
-					SNew(SBorder).BorderImage(&Tag).Padding(FMargin(7.f, 2.f))
-					[
-						SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold", 10)).ColorAndOpacity(FLinearColor(.93f, .95f, .97f))
-						.Text_Lambda([Model = Panel]() { return FText::FromString(Model->Label); })
-					]
-				]
-			]
-		];
-	Viewport->AddViewportWidgetContent(Widget.ToSharedRef(), 8);
 	return true;
 }
 
@@ -183,13 +141,7 @@ void FRaceBattlePip::Update(UWorld* World, const FInput& In)
 	if (Mode == EMode::None || !In.Cars->IsValidIndex(Car)) { Hide(); return; }
 	if (!Capture.IsValid() && !Create(World)) { bCreateFailed = true; return; }
 
-	const double W = PanelWidth;
-	const double H = W * double(Size.X) / Size.Y * VideoH / VideoW;
-	Panel->Corners = FAnchors(PanelRight - W, PanelTop, PanelRight, PanelTop + H);
-	const FString Who = RaceRoster::Label(Car);
-	Panel->Label = Mode == EMode::Pit ? FString::Printf(TEXT("PIT STOP   %s"), *Who) : FString::Printf(TEXT("ONBOARD   %s"), *Who);
-	if (!Panel->bVisible || Mode != LastMode || Car != LastCar) { Mode == EMode::Pit ? ++PitShows : ++BattleShows; }
-	Panel->bVisible = true;
+	if (Mode != LastMode || Car != LastCar) { Mode == EMode::Pit ? ++PitShows : ++BattleShows; }
 
 	const double Wall = FPlatformTime::Seconds();
 	const bool bChanged = Mode != LastMode || Car != LastCar;
@@ -222,24 +174,29 @@ void FRaceBattlePip::Update(UWorld* World, const FInput& In)
 
 void FRaceBattlePip::Hide()
 {
-	if (Panel) { Panel->bVisible = false; }
 	LastMode = EMode::None;
 	LastCar = INDEX_NONE;
 }
 
-void FRaceBattlePip::Stop(UWorld* World)
+void FRaceBattlePip::Stop()
 {
-	if (World && World->GetGameViewport() && Widget)
-	{
-		World->GetGameViewport()->RemoveViewportWidgetContent(Widget.ToSharedRef());
-	}
-	Widget.Reset();
-	Panel.Reset();
 	if (auto* A = Capture.Get()) { A->Destroy(); }
 	Capture.Reset();
 	LastCar = INDEX_NONE;
 	LastFrame = INDEX_NONE;
 	LastMode = EMode::None;
+}
+
+UTextureRenderTarget2D* FRaceBattlePip::VisibleTarget() const
+{
+	const auto* Rig = Capture.Get();
+	return LastMode != EMode::None && Rig ? Rig->GetCaptureComponent2D()->TextureTarget.Get() : nullptr;
+}
+
+FString FRaceBattlePip::Label() const
+{
+	const FString Who = RaceRoster::Label(LastCar);
+	return LastMode == EMode::Pit ? FString::Printf(TEXT("PIT STOP   %s"), *Who) : FString::Printf(TEXT("ONBOARD   %s"), *Who);
 }
 
 FString FRaceBattlePip::Report() const

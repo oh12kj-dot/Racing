@@ -6,10 +6,9 @@ class AActor;
 class ASceneCapture2D;
 class FPitCrewPlayback;
 class FSimRecording;
-class SWidget;
+class UTextureRenderTarget2D;
 class UWorld;
 struct FShot;
-struct FRaceBattlePipPanel;
 
 /**
  * Picture in picture during a battle (immersion idea 15, 2026-12-13).
@@ -47,7 +46,9 @@ public:
 
 	void Update(UWorld* World, const FInput& In);
 	void Hide();
-	void Stop(UWorld* World);
+	void Stop();
+	UTextureRenderTarget2D* VisibleTarget() const;
+	FString Label() const;
 	void SetEnabled(bool bOn) { bEnabled = bOn; if (!bOn) Hide(); }
 	bool IsEnabled() const { return bEnabled; }
 	FString Report() const;
@@ -56,8 +57,6 @@ private:
 	bool Create(UWorld* World);
 
 	TWeakObjectPtr<ASceneCapture2D> Capture;
-	TSharedPtr<FRaceBattlePipPanel> Panel;
-	TSharedPtr<SWidget> Widget;
 	bool bEnabled = true, bDisabledByCommandLine = false, bCreateFailed = false;
 	EMode LastMode = EMode::None;
 	int32 LastCar = INDEX_NONE;

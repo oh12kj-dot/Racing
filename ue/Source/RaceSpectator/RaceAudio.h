@@ -114,6 +114,7 @@ private:
     uint8 ResolvedMask(int32 Cue,uint8 Requested) const;
     FString VoiceCastReport() const;
     void ResetSpeech();
+    void ResetBroadcastHistory();
     bool PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int32 RepeatSec=0);
     // Immersion idea 7: other wordings of a cue and a spoken car-number callout ahead of a cue about one car.
     // Both are optional files; an older 78-clip bank plays exactly as before, with the car tag in the subtitles.
@@ -186,6 +187,12 @@ private:
     int32 StableLeader=INDEX_NONE, CandidateLeader=INDEX_NONE, Hazard=INDEX_NONE, AnnouncedHazard=INDEX_NONE;
     int64 LeaderSince=0, HazardSince=0, LastCall=-3600;
     int64 LastKind[static_cast<int32>(ECall::Count)]={};
+    static constexpr int32 BroadcastThemeCount=4;
+    int64 BroadcastLastTheme[BroadcastThemeCount];
+    int64 BroadcastLastName[MaxCars];
+    int64 BroadcastLastFrame=-1;
+    uint16 BroadcastTakeUse[static_cast<int32>(ECall::Count)][1+MaxWordings]={};
+    TArray<FString,TInlineAllocator<6>> RecentBroadcastLines;
     int32 Alongside=INDEX_NONE, Clearing=INDEX_NONE, ClosingOn=INDEX_NONE;
     int64 AlongsideSince=0, ClearanceSince=0, ClosingSince=0;
     int32 TrackedLeader=INDEX_NONE, TrackedSecond=INDEX_NONE;

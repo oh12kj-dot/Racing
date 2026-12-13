@@ -86,7 +86,7 @@ struct FHudModel
 
 	// Picture-in-picture onboard capture.
 	bool bPipVisible = false;
-	int32 PipCar = INDEX_NONE;
+	FString PipLabel;
 	TWeakObjectPtr<UTextureRenderTarget2D> PipTarget;
 
 	// Free camera (key X): hint line and mouse-capture state for hit testing.
@@ -126,6 +126,7 @@ public:
 
 	void Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel, TSharedRef<FHudActions> InActions);
 
+	FString RightRailReport() const;
 
 private:
 	TSharedRef<SWidget> MakeTower();
@@ -138,6 +139,7 @@ private:
 	TSharedPtr<FHudActions> Actions;
 
 	// PiP image brush, re-pointed at the capture target when the model changes it.
+	TSharedPtr<class SBorder> MapCard, PipCard;
 	FSlateBrush PipBrush;
 	TWeakObjectPtr<UTextureRenderTarget2D> PipBrushTarget;
 };
