@@ -49,7 +49,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     let mut file = BufWriter::new(std::fs::File::create(&a[3])?);
-    writeln!(file,"tick,sec,car,position,lap,s,t,v,kappa,ref,heading,steer,brake,throttle,mode,target,path,edge,lead,leadgap,leadrel,lap_time,incident,run,pit,vref,path_kind,aim_t,aim_s,merge_m,merge_reason,blocked_ticks,owner,offset_origin,offset_start,offset_target,wanted,side_clamped,requested,active_avoid,attack_phase,opponent_id,decision,setup,limiter,gate,force_n,beta,yaw,fl,fr,rl,rr,target_mps,target_restriction,throttle_restriction,brake_restriction,avoid_gap_mps,return_decision,fuel_kg,wear_fl,wear_fr,wear_rl,wear_rr,stops")?;
+    writeln!(file,"tick,sec,car,position,lap,s,t,v,kappa,ref,heading,steer,brake,throttle,mode,target,path,edge,lead,leadgap,leadrel,lap_time,incident,run,pit,vref,path_kind,aim_t,aim_s,merge_m,merge_reason,blocked_ticks,owner,offset_origin,offset_start,offset_target,wanted,side_clamped,requested,active_avoid,attack_phase,opponent_id,decision,setup,limiter,gate,force_n,beta,yaw,fl,fr,rl,rr,target_mps,target_restriction,throttle_restriction,brake_restriction,avoid_gap_mps,return_decision,fuel_kg,wear_fl,wear_fr,wear_rl,wear_rr,stops,gear,body_out_m")?;
     let mut green = None;
     loop {
         r.step(3);
@@ -129,12 +129,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let [wfl, wfr, wrl, wrr] = consumables.tyres.map(|t| t.wear);
             let fuel = consumables.fuel_kg.ok_or("GT3 fuel unavailable")?;
             let return_decision = status.return_decision;
+            let dims = &w.vehicles()[i].vehicle.params().dimensions;
+            let extent = 0.5 * (dims.length * hd.sin().abs() + dims.width * hd.cos().abs());
+            let body_out = (c.t - f.width_left).max(-c.t - f.width_right) - extent;
             let force = w
                 .last_vehicle_contact(VehicleId(i))
                 .map_or(0., |c| c.force.length_squared().sqrt());
-            writeln!(file,"{tick},{sec:.3},{i},{},{},{:.4},{:.5},{:.5},{:.7},{:.5},{hd:.6},{:.6},{:.4},{:.4},{:?},{:.5},{},{:.4},{lead},{gap:.3},{rel:.3},{:.5},{},{},{},{:.4},{kind},{aim_t:.5},{aim_s:.3},{merge_m:.2},{merge_reason},{ticks},{owner},{off_org:.2},{off_start:.4},{off_target:.4},{wanted:.4},{side:.4},{request:.4},{avoid},{phase},{opponent},{decision},{setup},{limiter},{gate},{force:.1},{beta:.5},{yaw:.5},{fl:.2},{fr:.2},{rl:.2},{rr:.2},{:.6},{target:?},{:?},{:?},{avoid_gap},{return_decision},{fuel:.5},{wfl:.7},{wfr:.7},{wrl:.7},{wrr:.7},{}",
+            writeln!(file,"{tick},{sec:.3},{i},{},{},{:.4},{:.5},{:.5},{:.7},{:.5},{hd:.6},{:.6},{:.4},{:.4},{:?},{:.5},{},{:.4},{lead},{gap:.3},{rel:.3},{:.5},{},{},{},{:.4},{kind},{aim_t:.5},{aim_s:.3},{merge_m:.2},{merge_reason},{ticks},{owner},{off_org:.2},{off_start:.4},{off_target:.4},{wanted:.4},{side:.4},{request:.4},{avoid},{phase},{opponent},{decision},{setup},{limiter},{gate},{force:.1},{beta:.5},{yaw:.5},{fl:.2},{fr:.2},{rl:.2},{rr:.2},{:.6},{target:?},{:?},{:?},{avoid_gap},{return_decision},{fuel:.5},{wfl:.7},{wfr:.7},{wrl:.7},{wrr:.7},{},{},{body_out:.5}",
                 c.position,c.laps,c.s,c.t,c.speed_mps,f.curvature,line.trajectory().t_at(c.s),ctrl.steer,ctrl.brake,ctrl.throttle,d.intent().mode,p.t_target,p.offset.is_some() as u8,
-                (f.width_left-c.t).min(f.width_right+c.t),c.last_lap_s,inc[i] as u8,c.run_state,c.pit_phase,d.gap_speeds().0,p.v_target,pedals.throttle,pedals.brake,c.stops)?;
+                (f.width_left-c.t).min(f.width_right+c.t),c.last_lap_s,inc[i] as u8,c.run_state,c.pit_phase,d.gap_speeds().0,p.v_target,pedals.throttle,pedals.brake,c.stops,ctrl.gear)?;
         }
         if sec > 120. * laps as f64 + 60.
             || st

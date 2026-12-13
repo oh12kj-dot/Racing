@@ -21,6 +21,10 @@ def summarize(path, laps):
     seed, duration, passes = match.groups()
     finished, retired, stops, deep, yaw = ([0] * 24 for _ in range(5))
     starts = contact = slow = excursions = lost = peak = 0
+    reverse_legs = [0] * 24
+    reversing = [False] * 24
+    reverse_min = math.inf
+    reverse_peak = reverse_blocked = reverse_contact = 0
     front = {}
     pit_laps = {}
     with path.open(newline="") as file:
@@ -28,6 +32,10 @@ def summarize(path, laps):
         cols = next(reader)
         fields = "tick sec car position lap run pit stops s v heading edge force_n brake target_restriction"
         indices = [cols.index(name) for name in fields.split()]
+        has_reverse = {"gear", "body_out_m", "gate"} <= set(cols)
+        if has_reverse:
+            gear, body_out, gate = (cols.index(k) for k in ("gear", "body_out_m", "gate"))
+        n = -1
         for n, row in enumerate(reader):
             if len(row) != len(cols):
                 raise ValueError(f"{path}: incomplete row {n + 2}")
@@ -42,6 +50,14 @@ def summarize(path, laps):
             t, speed, angle, margin, load = map(float, (sec, v, heading, edge, force))
             if not all(map(math.isfinite, (t, speed, angle, margin, load, float(s), float(brake)))):
                 raise ValueError(f"{path}: non-finite row {n + 2}")
+            if has_reverse:
+                old, reversing[i] = reversing[i], int(row[gear]) < 0
+                if reversing[i]:
+                    reverse_legs[i] += int(not old)
+                    reverse_min = min(reverse_min, float(row[body_out]))
+                    reverse_peak = max(reverse_peak, -speed)
+                    reverse_blocked += row[gate] == "true" and float(row[cols.index("throttle")]) > 0
+                    reverse_contact += load > 0
             stops[i] = int(count)
             if pit in ("2", "3"):
                 pit_laps.setdefault(i, int(lap))
@@ -63,15 +79,22 @@ def summarize(path, laps):
             yaw[i] = yaw[i] + 1 if abs(angle) > 0.55 and speed > 8 else 0
             excursions += deep[i] == 6
             lost += yaw[i] == 5
-    if n % 24 != 23 or abs(t - float(duration)) > 0.005:
+    if n < 0 or n % 24 != 23 or abs(t - float(duration)) > 0.005:
         raise ValueError(f"{path}: truncated trace or mismatched log")
+    # Gear is the command, not inferred from a negative speed at a standstill.
+    reverse = "/".join(f"#{i + 1}:{legs}" for i, legs in enumerate(reverse_legs) if legs)
     return dict(case=path.stem, seed=seed, seconds=duration, crossed=sum(finished),
                 retired=sum(retired), total_stops=sum(stops), one_stop=stops.count(1),
                 observed_lane_laps="/".join(map(str, sorted(set(pit_laps.values())))),
                 passes=passes, gap21_m=round(front["1"] - front["2"], 2),
                 start_yield_brake_s=round(starts / 20, 3), low_car_s=slow / 20,
                 deep=excursions, heading_losses=lost, contact_car_s=contact / 20,
-                peak_kn=round(peak / 1000, 1))
+                peak_kn=round(peak / 1000, 1),
+                reverse_legs=(reverse or "none") if has_reverse else "not_recorded",
+                min_outside_m=round(reverse_min, 3) if reverse else "",
+                max_back_mps=round(reverse_peak, 3) if reverse else "",
+                blocked_power_samples=reverse_blocked if reverse else "",
+                back_contact_samples=reverse_contact if reverse else "")
 
 
 if __name__ == "__main__":
