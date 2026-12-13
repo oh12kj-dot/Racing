@@ -350,11 +350,6 @@ pub struct Driver {
     /// APP1 fix S (switch, `Driver::set_start_lanes`): hold the grid lane and follow at the
     /// minimum gap from the start until near the first corner. Default off (bitwise).
     start_lanes: bool,
-    /// APP1 fix Y1 (switch, `Driver::set_start_yield_crossing`): the start yield only for a car
-    /// fully ahead that is closing laterally (Opus 2026-12-09). Default off (bitwise).
-    start_yield_crossing: bool,
-    /// D1: the defender's cover (mode 0 off, bitwise).
-    defence: crate::defence::Defence,
     look: crate::look::Look,
     /// APP1 fix S4: the start, from the first update with the switch on.
     start_phase: Option<StartPhase>,
@@ -553,8 +548,6 @@ impl Driver {
             safe_diag: None,
             follow_gap_fix: (false, false),
             start_lanes: false,
-            start_yield_crossing: false,
-            defence: crate::defence::Defence::default(),
             look: crate::look::Look::default(),
             start_phase: None,
             diag_side: (0.0, 0.0, 0.0),
@@ -1354,67 +1347,6 @@ impl Driver {
                 }
             }
         }
-        // D1: the defender's cover to the inside (mode 0: nothing runs).
-        let defence_target = if self.defence.mode() != 0 {
-            let blocked = intent.avoidance.is_some()
-                || self.yielding.is_active()
-                || pit_cmd.is_some()
-                || retire.is_some()
-                || near_hazard.is_some_and(|h| h.yellow)
-                || self.engagement.belief().is_some_and(|b| b.phase.in_attack())
-                || self.engagement.needs_return()
-                || self.rejoin.active()
-                || !view.is_complete();
-            let cars: Vec<crate::perception::PerceivedCar> = view.relative_cars(obs.track).collect();
-            let cover_ctx = crate::ownership::CoverCtx {
-                def: crate::ownership::DefenderCtx {
-                    track: obs.track,
-                    corridor: obs.corridor,
-                    pred: &pred_ctx,
-                    ego: OwnEgo {
-                        braking_skill: self.model.braking_skill,
-                        skill_plan: self.planner.plan_skill(&self.model),
-                        speed_scale: corner_margin(&self.model)
-                            .min(pace_scale(&self.model, self.state.confidence)),
-                        flat_out: self.flat_out_straights_enabled,
-                        late_factor: 1.0,
-                        dive_f: crate::dive_limits::DIVE_FACTOR_DEFAULT,
-                        read_hot: false,
-                    },
-                    dive_limits: self.engagement.dive_limits(),
-                    own_s: perceived.s,
-                    own_v: perceived.speed.max(0.0),
-                    own_t: perceived.t,
-                    own_yaw_rel: perceived.heading_error,
-                    own_half_length: obs.ego_half_length,
-                    own_half_width: obs.ego_half_width,
-                    risk: self.risk,
-                    apex_end: self.engagement.setup_apex_end(),
-                },
-                reaction_time: self.model.reaction_time,
-                envelope,
-            };
-            self.defence.step(&crate::defence::DefenceInput {
-                tick: obs.sim_tick,
-                track: obs.track,
-                trajectory: obs.trajectory,
-                corridor: obs.corridor,
-                profile: obs.speed_profile,
-                s: perceived.s,
-                t: perceived.t,
-                v: perceived.speed,
-                ego_half_length: obs.ego_half_length,
-                ego_half_width: obs.ego_half_width,
-                defending_skill: self.model.defending_skill,
-                cars: &cars,
-                ctx: &cover_ctx,
-                blocked,
-                lapping: &lead_lapped,
-                apex_end: self.engagement.setup_apex_end(),
-            })
-        } else {
-            None
-        };
         // A1: the follower's look (mode 0: nothing runs).
         let look_target = if self.look_mode_on() {
             let blocked = intent.avoidance.is_some()
@@ -1455,7 +1387,7 @@ impl Driver {
         } else {
             None
         };
-        let defence_target = defence_target.or(look_target);
+        let defence_target = look_target;
         // 調停（R8）: Avoidance > BlueFlag > Engagement > (Defence) > Scenario。いずれも非活性なら
         // `obs.target_offset_m` がそのまま通る（原則 1 適合・AI 出力の直接操作ではない）。
         let green_prep=self.green_prep.update(pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
@@ -1627,7 +1559,8 @@ impl Driver {
                     );
                     v * psi.sin()
                 };
-                let crossing = self.start_yield_crossing.then_some(ego_t_dot);
+                let crossing: Option<f64> = None;
+                let _ = ego_t_dot;
                 let result = start_yield(
                     perceived.t,
                     v,
@@ -2531,21 +2464,6 @@ impl Driver {
         self.planner.set_start_lane(on);
     }
 
-    /// APP1 fix Y1 (Opus 2026-12-09): with [`Self::set_start_lanes`], the start yield applies only
-    /// to a car whose tail is ahead of the ego's nose and that closes laterally on the ego at
-    /// [`START_YIELD_W_MIN_MPS`] or more, reaching it within [`START_YIELD_T_CROSS_S`]. A car
-    /// beside or running parallel in its own lane is left to the merge gate, avoidance and the
-    /// safety bounds. Default off (bitwise).
-    pub fn set_start_yield_crossing(&mut self, on: bool) {
-        self.start_yield_crossing = on;
-    }
-
-    /// D1 (`docs/attack-defence-contract.md`): the defender's cover. 0 off (bitwise), 1 evaluate and
-    /// record only, 2 on.
-    pub fn set_defence_cover(&mut self, mode: u8) {
-        self.defence.set_mode(mode);
-    }
-
     /// A1 (`docs/attack-defence-contract.md`): the follower's look. 0 off (bitwise), 1 evaluate and record
     /// only, 2 on.
     pub fn set_tow_look(&mut self, mode: u8) {
@@ -2561,24 +2479,9 @@ impl Driver {
         &self.look.counters
     }
 
-    /// A2-1 (`docs/attack-defence-contract.md`): the commit gap limit follows the law in force. Default off.
-    pub fn set_a2_gap_law(&mut self, on: bool) {
-        self.engagement.a2_gap_law = on;
-    }
-
-    /// A2-2 (`docs/attack-defence-contract.md`): dive-window commits skip the run check. Default off.
-    pub fn set_a2_dive_run(&mut self, on: bool) {
-        self.engagement.a2_dive_run = on;
-    }
-
     /// A2 attribution telemetry: the commit refusals of this driver (read-only).
     pub fn commit_refusals(&self) -> &[crate::engagement::CommitRefusal] {
         &self.engagement.refusals
-    }
-
-    /// D1 telemetry: counters and cover events of this driver.
-    pub fn defence_counters(&self) -> &crate::defence::DefenceCounters {
-        &self.defence.counters
     }
 
     /// APP1 fix S2 (telemetry): `(latched ids, first update tick)`, `None` before the first

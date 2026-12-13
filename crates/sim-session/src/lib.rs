@@ -720,21 +720,9 @@ pub struct Pb2Config {
     /// track limits is a known hazard to the others (`World::set_track_incidents`).
     /// Off: bit-identical.
     pub incident_flags: bool,
-    /// APP1 fix Y1 (`World::set_start_yield_crossing`): the start yield only for a car fully
-    /// ahead that closes laterally. Off: bit-identical.
-    pub start_yield_crossing: bool,
-    /// D1 (`docs/attack-defence-contract.md`): the defender's cover, `World::set_defence_cover` (0 off, 1 evaluate
-    /// only, 2 on). Off: bit-identical.
-    pub defence_cover: u8,
     /// A1 (`docs/attack-defence-contract.md`): the follower's look, `World::set_tow_look` (0 off, 1 evaluate only,
     /// 2 on). Off: bit-identical.
     pub tow_look: u8,
-    /// A2-1 (`docs/attack-defence-contract.md`): the commit gap limit follows the gap law, `World::set_a2_gap_law`.
-    /// Off: bit-identical.
-    pub a2_gap_law: bool,
-    /// A2-2 (`docs/attack-defence-contract.md`): dive-window commits skip the run check, `World::set_a2_dive_run`.
-    /// Off: bit-identical.
-    pub a2_dive_run: bool,
 }
 
 impl Default for Pb2Config {
@@ -765,11 +753,7 @@ impl Default for Pb2Config {
             real_grid: false,
             start_lanes: false,
             incident_flags: false,
-            start_yield_crossing: false,
-            defence_cover: 0,
             tow_look: 0,
-            a2_gap_law: false,
-            a2_dive_run: false,
             seeded_field: false,
             spectator_gt3: false,
             spectator_gt3_expanded: false,
@@ -810,11 +794,7 @@ impl Pb2Config {
             real_grid: false,
             start_lanes: false,
             incident_flags: false,
-            start_yield_crossing: false,
-            defence_cover: 0,
             tow_look: 0,
-            a2_gap_law: false,
-            a2_dive_run: false,
             seeded_field: false,
             spectator_gt3: false,
             spectator_gt3_expanded: false,
@@ -837,7 +817,6 @@ impl Pb2Config {
             real_grid: true,
             start_lanes: true,
             incident_flags: true,
-            start_yield_crossing: false, // Y1 failed (2026-12-09); Y1' under evaluation
             seeded_field: true,
             ..Self::pb2_current(mixed)
         }
@@ -919,20 +898,8 @@ impl Pb2Config {
         if self.start_lanes {
             world.set_start_lanes(true);
         }
-        if self.start_yield_crossing {
-            world.set_start_yield_crossing(true);
-        }
-        if self.defence_cover != 0 {
-            world.set_defence_cover(self.defence_cover);
-        }
         if self.tow_look != 0 {
             world.set_tow_look(self.tow_look);
-        }
-        if self.a2_gap_law {
-            world.set_a2_gap_law(true);
-        }
-        if self.a2_dive_run {
-            world.set_a2_dive_run(true);
         }
     }
 }

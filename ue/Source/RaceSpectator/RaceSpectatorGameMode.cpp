@@ -300,7 +300,6 @@ namespace
 	{
 		TMap<TWeakObjectPtr<AActor>, FWheelPartBinding> Parts;
 		TArray<FRenderPartBinding> RenderParts[SimMaxCars];
-		bool bLegacyTransforms = false;
 		int64 LastFrame = -1, LastNext = -1;
 		double LastAlpha = -1.0;
         struct FModel
@@ -852,7 +851,6 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
     if(bScripted && FParse::Value(FCommandLine::Get(),TEXT("SimAppResolutionReport="),DisplayProbeReport))
         DisplayProbe=FSceneViewExtensions::NewExtension<FRaceDisplayProbe>();
 	FParse::Value(FCommandLine::Get(), TEXT("SimAppTimingReport="), TimingReportPath);
-	bLegacyLiveCamera = FParse::Param(FCommandLine::Get(), TEXT("SimAppLegacyLiveCamera"));
 	FParse::Value(FCommandLine::Get(), TEXT("SimAppLiveCameraReport="), LiveCameraReportPath);
 	if (FParse::Param(FCommandLine::Get(), TEXT("SimAppLiveCameraTest")))
 	{
@@ -1026,8 +1024,6 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
         }
         WheelPlayback.bModelledGT3=true;
     }
-	WheelPlayback.bLegacyTransforms = FParse::Param(FCommandLine::Get(), TEXT("SimAppLegacyPartTransforms"));
-	if (!WheelPlayback.bLegacyTransforms)
 	{
 		// SimCar actors only display frames recorded by the solver. Moving their
 		// decorative meshes through Unreal's collision and overlap path duplicates
@@ -1067,12 +1063,8 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 	}
 	bUseDirector = !FParse::Param(FCommandLine::Get(), TEXT("SimAppNoDirector"));
 	{
-		FString Which;
-		bDirectorV0 = FParse::Value(FCommandLine::Get(), TEXT("SimAppDirector="), Which) && Which == TEXT("v0");
-		if (bDirectorV0) { Director = MakeUnique<FRaceDirector>(); }
-		bPhysicalBroadcast = !bDirectorV0 && !FParse::Param(FCommandLine::Get(), TEXT("SimAppLegacyBroadcast"));
-		if (!bDirectorV0) { Director = MakeUnique<FRaceDirectorV1>(bPhysicalBroadcast); }
-		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP director_version=%s"), bDirectorV0 ? TEXT("v0") : TEXT("v1"));
+		Director = MakeUnique<FRaceDirectorV1>();
+		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP director_version=v1"));
 	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("SimAppDirectorTest")))
 	{
@@ -1233,7 +1225,6 @@ void ARaceSpectatorGameMode::ApplyLiveries()
 	}
 	HudModel->CarColors.Init(FLinearColor::Transparent, SimMaxCars);
 	UMaterialInterface* NumberPaint = nullptr;
-	if (!FParse::Param(FCommandLine::Get(), TEXT("SimAppLegacyNumbers")))
 	{
 		NumberPaint = LoadObject<UMaterialInterface>(nullptr,
 			TEXT("/Game/Spike/Materials/M_RaceNumberV2.M_RaceNumberV2"), nullptr, LOAD_NoWarn);
@@ -2545,7 +2536,7 @@ void ARaceSpectatorGameMode::ApplyPlayback(double Seconds)
 	VenueFacilities.UpdateStartLights(A.SimTick,A.GreenTick);
 	GT3Effects.ApplyLamps(*Recording,FMath::Clamp<int64>(FMath::FloorToInt64(FramePos+1.0e-6),0,Published-1));
 	FWheelPlayback* WheelPlayback = WheelPlaybackByGameMode.Find(this);
-	const bool bOptimized = WheelPlayback && !WheelPlayback->bLegacyTransforms;
+	const bool bOptimized = WheelPlayback != nullptr;
 	if (bOptimized)
 	{
 		if (F0 == WheelPlayback->LastFrame && F1 == WheelPlayback->LastNext && Alpha == WheelPlayback->LastAlpha)
@@ -2957,7 +2948,7 @@ void ARaceSpectatorGameMode::FinishRun()
 				ByKind[0], ByKind[1], ByKind[2], ByKind[3], ByKind[4], RefReadyT);
 			const double Race = FMath::Max(AirRace, 1e-9);
 			UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP director_air version=%s race_s=%.1f battle_avail=%.3f air_battle=%.3f air_leader=%.3f air_onboard=%.3f distinct_cars=%d pingpong=%d mean_shot_s=%.2f wide_shots=%d wide_early=%d incidents=%d incident_seen=%d"),
-				bDirectorV0 ? TEXT("v0") : TEXT("v1"), AirRace, AirBattleAvail / Race, AirBattle / Race, AirLeader / Race, AirOnboard / Race,
+				TEXT("v1"), AirRace, AirBattleAvail / Race, AirBattle / Race, AirLeader / Race, AirOnboard / Race,
 				DistinctCars, AirPingPong, AirShots > 0 ? AirShotSum / AirShots : 0.0, AirWide, AirWideEarly, Incidents.Num(), Seen);
 		}
 		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP director cuts=%d short_cuts=%d shortest_cut_shot_s=%.2f longest_shot_s=%.2f pass_swap_seen=%d/%d pass_done_seen=%d/%d"),
@@ -3130,15 +3121,14 @@ void ARaceSpectatorGameMode::BuildDirectorInput(int64 FrameIdx, FDirectorInput& 
 	const FSimFrame& F = Recording->Get(FrameIdx);
 	Out.T = PlaySeconds;
 	Out.CarS.Init(0.0, SimMaxCars);
-	if (bPhysicalBroadcast) Out.Traffic.SetNum(SimMaxCars);
+	Out.Traffic.SetNum(SimMaxCars);
 	const int64 PitAgo = FrameIdx - 6 * SimFrameHz;
-	const FSimFrame* BeforePit = bPhysicalBroadcast && PitAgo >= 0 ? &Recording->Get(PitAgo) : nullptr;
+	const FSimFrame* BeforePit = PitAgo >= 0 ? &Recording->Get(PitAgo) : nullptr;
 	for (uint32 I = 0; I < F.CarCount; ++I)
 	{
 		const auto& S = F.Status[I];
 		if (S.car >= static_cast<uint32>(SimMaxCars)) continue;
 		Out.CarS[S.car] = S.s;
-		if (bPhysicalBroadcast)
 		{
 			auto& C = Out.Traffic[S.car];
 			// S may be wrapped or unwrapped depending on the sim's track projection.
@@ -3167,7 +3157,6 @@ void ARaceSpectatorGameMode::BuildDirectorInput(int64 FrameIdx, FDirectorInput& 
 		Out.IntervalByPos.Add(I > 0 && S ? TimeBehind(FrameIdx, F.Classification[I - 1], *S) : std::numeric_limits<double>::quiet_NaN());
 		Out.PitPhaseByPos.Add(S ? static_cast<uint8>(S->pit_phase) : 0);
 		Out.RunStateByPos.Add(S ? static_cast<uint8>(S->run_state) : 0);
-		if (!bDirectorV0)
 		{
 			// The same pair 5 s earlier (v1 closing rate).
 			const int64 Ago = FrameIdx - 5 * SimFrameHz;
@@ -3414,15 +3403,14 @@ void ARaceSpectatorGameMode::UpdateDirector(float DeltaSeconds, bool bOmitLivePi
 			PlaySeconds, CamKindName(Now.Kind), Now.Car, Now.Cam, *Now.Reason, bCut && Director->LastCutCounted() ? 1 : 0,
 			bHasAppliedShot ? Now.StartT - AppliedShot.StartT : 0.0, *Now.Story, Now.Score, Now.bWide ? 1 : 0, Now.Car2, Now.bUrgent ? 1 : 0);
 	}
-	if (bPhysicalBroadcast && (Now.BroadcastFocus != Before.BroadcastFocus || Now.FocusRival != Before.FocusRival
+	if ((Now.BroadcastFocus != Before.BroadcastFocus || Now.FocusRival != Before.FocusRival
 		|| Now.FocusCar != Before.FocusCar || bNewShot))
 		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP broadcast t=%.2f phase=%d lens=%d car=%d rival=%d cut=%d"),
 			PlaySeconds, int32(Now.BroadcastFocus), int32(Now.BroadcastRig), Now.FocusCar, Now.FocusRival, bNewShot ? 1 : 0);
 	AccumulateAir(In, bNewShot, bCut && Director->LastCutCounted());
-	const bool bViewCut = bLegacyLiveCamera ? bNewShot :
-		In.bJumped || !bHasAppliedShot || !RaceCameraStabilizer::SameEye(AppliedShot, Now);
+	const bool bViewCut = In.bJumped || !bHasAppliedShot || !RaceCameraStabilizer::SameEye(AppliedShot, Now);
 	bLiveCameraCut = bViewCut;
-	if (bViewCut && !bLegacyLiveCamera) MarkReplayCameraCut();
+	if (bViewCut) MarkReplayCameraCut();
 	AimCamera(DeltaSeconds, bViewCut);
 	if (!BroadcastReportPath.IsEmpty() && (PlaySeconds >= BroadcastReportNext || bNewShot ||
 		Now.BroadcastFocus != Before.BroadcastFocus || Now.FocusRival != Before.FocusRival))
@@ -3474,7 +3462,7 @@ bool ARaceSpectatorGameMode::HasUrgentLiveAction(const FSimFrame& Frame) const
 void ARaceSpectatorGameMode::UpdateInstantReplay(float DeltaSeconds)
 {
 	const int64 I = ShownFrame();
-	const bool bNormalTv = bPhysicalBroadcast && bUseDirector && Director && !Director->IsManual() && AppCam
+	const bool bNormalTv = bUseDirector && Director && !Director->IsManual() && AppCam
 		&& !bPaused && !bWaiting && FMath::IsNearlyEqual(Speed, 1.f) && !bCockpit && !bInspect && VenueOverview.IsEmpty()
 		&& I >= 0 && (LeaderFinishFrame < 0 || I < LeaderFinishFrame);
 	const bool bBusy = bNormalTv && InstantReplay.NeedsLiveGate() && HasUrgentLiveAction(Recording->Get(I));
@@ -3629,7 +3617,7 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
 				CamRot = Target;
 				CamFocal = Lens;
 			}
-			else if (!bLegacyLiveCamera)
+			else
 			{
 				float LensTarget = bGrid ? BroadcastStartFocal : bLow ? FMath::Min(BroadcastStartFocal, Lens) : Lens;
 				CamRot = StableCameraOperator.Pan(CamRot, Target, Dt, bGrid ? 14. : bLow ? 19. : bPit ? 18. : 33.);
@@ -3644,18 +3632,6 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
 				}
 				CamFocal = StableCameraOperator.Zoom(CamFocal, LensTarget, Dt, LensTarget < CamFocal ? 19. : 7.);
 			}
-			else
-			{
-				const double PanThreshold = bGrid ? 1.6 : bLow ? FMath::RadiansToDegrees(FMath::Atan(6.7 / CamFocal)) * .55 :
-					bPit ? 2.2 : 0.38;
-				const FRotator D = (Target - CamRot).GetNormalized();
-				if (FMath::Abs(D.Yaw) > PanThreshold || FMath::Abs(D.Pitch) > PanThreshold)
-					BroadcastAim = Target;
-				CamRot = FMath::RInterpTo(CamRot, BroadcastAim, Dt, bLow ? 4.8f : bPit ? 4.0f : 7.5f);
-				const float LensTarget = bGrid ? BroadcastStartFocal : bLow ? FMath::Min(BroadcastStartFocal, Lens) : Lens;
-				// Opening the frame for a closing pair is quicker than tightening it.
-				CamFocal = FMath::FInterpTo(CamFocal, LensTarget, Dt, LensTarget < CamFocal ? 6.f : 1.65f);
-			}
 			break;
 		}
 		// Lead room: aim a little ahead of the car so it sits in the trailing part of the frame, as a
@@ -3667,10 +3643,8 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
 		WantFocal = FMath::Clamp(static_cast<float>(23.76 * DistM / FrameW), 18.f, 1000.f);
 		CamLoc = WantLoc;
 		if (bSnap) StableCameraOperator.Reset();
-		CamRot = bSnap ? WantRot : bLegacyLiveCamera ? FMath::RInterpTo(CamRot, WantRot, Dt, 6.f) :
-			StableCameraOperator.Pan(CamRot, WantRot, Dt, 24.);
-		CamFocal = bSnap ? WantFocal : bLegacyLiveCamera ? FMath::FInterpTo(CamFocal, WantFocal, Dt, 4.f) :
-			StableCameraOperator.Zoom(CamFocal, WantFocal, Dt, WantFocal < CamFocal ? 19. : 8.);
+		CamRot = bSnap ? WantRot : StableCameraOperator.Pan(CamRot, WantRot, Dt, 24.);
+		CamFocal = bSnap ? WantFocal : StableCameraOperator.Zoom(CamFocal, WantFocal, Dt, WantFocal < CamFocal ? 19. : 8.);
 		break;
 	}
 	case ECamKind::Chase:
@@ -3679,7 +3653,7 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
 		CamLoc = bSnap ? WantLoc : FMath::VInterpTo(CamLoc, WantLoc, Dt, 8.f);
 		WantRot = (CarLoc + FlatFwd * 800.0 + FVector(0.0, 0.0, 60.0) - CamLoc).Rotation();
 		if (bSnap) StableCameraOperator.Reset();
-		CamRot = bSnap || bLegacyLiveCamera ? WantRot : StableCameraOperator.Pan(CamRot, WantRot, Dt, 23.);
+		CamRot = bSnap ? WantRot : StableCameraOperator.Pan(CamRot, WantRot, Dt, 23.);
 		CamFocal = ChaseFocal;
 		break;
 	}
@@ -4003,35 +3977,6 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
         LastCabinCameraCar=CabinCameraCar;
     }
 	FRotator ApplyRot = CamRot;
-	// The old artificial shake is retained only under the explicit QA A/B flag.
-	if (bLegacyLiveCamera && !bInspect && !bCockpit && !FParse::Param(FCommandLine::Get(), TEXT("SimAppNoCameraShake")))
-	{
-		const double Tm = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
-		auto Wob = [Tm](double F1, double F2, double Ph) { return 0.62 * FMath::Sin(Tm * F1 + Ph) + 0.38 * FMath::Sin(Tm * F2 + 1.7 * Ph); };
-		FRotator Shake = ApplyRot;
-		switch (Director->Shot().Kind)
-		{
-		case ECamKind::Trackside:
-		{
-			// Angular wobble scales with the lens so it stays a constant fraction of the frame.
-			const double Deg = 0.0030 * FMath::Clamp<double>(CamFocal, 20.0, 400.0) / 10.0;
-			Shake.Yaw += Deg * Wob(1.9, 4.3, 0.3);
-			Shake.Pitch += Deg * 0.7 * Wob(2.3, 5.1, 1.1);
-			break;
-		}
-		case ECamKind::Chase:
-			Shake.Yaw += 0.10 * Wob(1.3, 3.1, 0.7);
-			Shake.Pitch += 0.12 * Wob(2.7, 6.3, 2.0);
-			Shake.Roll += 0.08 * Wob(1.1, 2.9, 0.2);
-			break;
-		case ECamKind::Onboard:
-			Shake.Pitch += 0.22 * Wob(11.0, 17.0, 0.4);
-			Shake.Yaw += 0.12 * Wob(7.0, 13.0, 1.3);
-			Shake.Roll += 0.18 * Wob(5.0, 9.0, 2.2);
-			break;
-		}
-		ApplyRot = Shake;
-	}
 	AppCam->SetActorLocationAndRotation(CamLoc, ApplyRot);
 	if (UCineCameraComponent* Cine = AppCam->GetCineCameraComponent())
 	{

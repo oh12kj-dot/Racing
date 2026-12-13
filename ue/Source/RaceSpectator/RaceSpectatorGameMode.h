@@ -345,7 +345,6 @@ private:
 	FRotator BroadcastAim = FRotator::ZeroRotator;
 	float BroadcastStartFocal = 35.f;
 	RaceCameraStabilizer::FOperator StableCameraOperator;
-	bool bLegacyLiveCamera = false;
 	FString LiveCameraReportPath;
 	FString LiveCameraReportRows;
 	int32 LiveCameraSamples = 0;
@@ -356,9 +355,7 @@ private:
 	TArray<double> RigS;
 	UPROPERTY()
 	TObjectPtr<ACineCameraActor> AppCam;
-	TUniquePtr<IRaceDirector> Director; // v1 by default, -SimAppDirector=v0 for M4's
-	bool bDirectorV0 = false;
-	bool bPhysicalBroadcast = true;
+	TUniquePtr<IRaceDirector> Director; // director v1 (v0 was retired 2026-12-13; FRaceDirector remains for rig picking)
 	// Director v1 inputs and evidence (docs/director-v1.md).
 	TArray<FDirectorIncident> Incidents;
 	int64 IncidentScanned = 0;
