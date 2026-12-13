@@ -1,6 +1,12 @@
 # HANDOFF.md — 現在状態
 
-現行ショートカットは `dist/RaceSpectator-synced-1213`（55f25097）。master の整理済みコードと claude/app1-g0 の走行記録・整理ツールを統合。
+現行ショートカットは `dist/RaceSpectator-weekend-program-1213`。8b33ca14 の放送、整理済み master、claude/app1-g0 の引き継ぎと整理ツールを統合。
+
+## Broadcast program and release practice
+
+- The pre-race card takes the front row and watch car (P5) from recorded grid data. Intro narration uses the race's English presenter and commentary settings, while loading proceeds. Never hold the loading screen just to finish the line.
+- The auto feed waits for official finisher flags, then reuses the live replay camera for one confirmed same-lap pass when available. The replay uses its own picture cursor; the result and clock remain at the current race frame. Winner and biggest classified mover are calculated from the recorded grid and flag order. No qualifying pass means a results-only recap.
+- For every verified change, commit and push to GitHub master, confirm the local master ref matches GitHub, then verify the usual Windows desktop shortcut resolves to the built commit. Preserve any unrelated in-progress checkout; do not hard-reset it.
 
 ## 2026-12-13 desktop integration
 

@@ -443,7 +443,7 @@ void FRaceAudio::Dispatch(const FSimRecording& Rec,int64 From,int64 To,int64 Fin
 }
 
 void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Speed,bool bRunning,
-    const FTransform& Listener,int32 Cabin,int64 Finish,bool bBroadcast,uint32 RaceLaps,TConstArrayView<SimPassEvent> Passes)
+    const FTransform& Listener,int32 Cabin,int64 Finish,bool bBroadcast,uint32 RaceLaps,TConstArrayView<SimPassEvent> Passes,bool bGridPreview)
 {
     if(!bEnabled || Sine.IsEmpty() || !Rec.NumPublished()) return;
     bRunning=bRunning && Speed<3.99 && !bMuted;
@@ -486,6 +486,8 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
         // Do not attribute earlier frames or another car's cue to the new view.
     }
     else if(Mode!=ESpeech::Off && LastFrame>=0) DispatchSpeech(Rec,LastFrame,I,Finish,Cabin,RaceLaps,Passes);
+    if(bGridPreview && !bGridPreviewPlayed && Mode==ESpeech::Broadcast)
+        bGridPreviewPlayed=PlaySpeech(ECall::CastGridPreview,3,I,INDEX_NONE);
     if(I<LastFrame || I-LastFrame>48) LastFrame=-1;
     double Score[MaxCars]={};
     float BestDistance=2000.f;
@@ -1014,7 +1016,7 @@ uint8 FRaceAudio::RolesFor(int32 Cue)
 {
     // In cue enum/asset filename order. Never request an alternative for a
     // voice that does not speak in that cue.
-    static constexpr uint8 Roles[]={3,1,1,3,1,1,1,1,1,1,1,1,1,1,1,3,3,2,3,3,2,3,2,3,3,2,1,2,2};
+    static constexpr uint8 Roles[]={3,1,1,3,1,1,1,1,1,1,1,1,1,1,1,3,3,2,3,3,2,3,2,3,3,2,1,2,2,1};
     static_assert(UE_ARRAY_COUNT(Roles)==CallCount);
     return Roles[Cue];
 }

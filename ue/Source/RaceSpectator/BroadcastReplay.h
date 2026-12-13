@@ -18,6 +18,8 @@ public:
 	void Step(double RaceSeconds, double Dt, double GreenSeconds, TArrayView<const FDirectorPass> Passes,
 		bool bNormalTv, bool bImmediateLive, bool bSought);
 	const TOptional<FClip>& OnAir() const { return Active; }
+	bool BeginFinishReview(const FDirectorPass& Pass, double GreenSeconds);
+	void StepFinishReview(double Dt, bool bKeepOnAir);
 	bool NeedsLiveGate() const { return Active.IsSet() || Pending.IsSet(); }
 	int32 Started = 0;
 	int32 Completed = 0;

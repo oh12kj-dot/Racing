@@ -83,6 +83,7 @@ private:
 	TSharedPtr<SRaceBroadcastIntro> BroadcastIntro;
 	uint32 BroadcastIntroPendingLaps = 0;
 	uint64 BroadcastIntroQueuedFrame = 0;
+	bool bGridPreviewShown = false;
 	bool bForceBroadcastIntro = false;
 	FString BroadcastIntroCapturePath;
 	FString BroadcastIntroReportPath;
@@ -175,6 +176,13 @@ private:
 	void BuildDirectorInput(int64 FrameIdx, FDirectorInput& Out);
 	void UpdateDirector(float DeltaSeconds, bool bOmitLivePicture = false);
 	void UpdateInstantReplay(float DeltaSeconds);
+	TArray<uint32> FinishOrderAt(int64 FrameIdx) const;
+	bool StartFinishReview(int64 FrameIdx);
+	void TraceFinishReview(const TCHAR* Stage) const;
+	FString FinishReviewReport;
+	FString FinishReviewWinner, FinishReviewMover, FinishReviewMove;
+	double FinishReviewTime = 0.;
+	bool bFinishReviewShown = false, bFinishReviewClip = false;
 	bool HasUrgentLiveAction(const FSimFrame& Frame) const;
 	void AimInstantReplay(float DeltaSeconds, bool bSnap);
 	void MarkReplayCameraCut() const;

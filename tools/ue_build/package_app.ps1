@@ -82,7 +82,7 @@ try {
         if($LASTEXITCODE -ne 0){throw 'Voice synthesis failed'}
     }
     $Manifest=Get-Content -LiteralPath (Join-Path $VoiceDir 'speech-manifest.json') -Raw -ErrorAction Stop | ConvertFrom-Json
-    if($Manifest.Count -ne 72){throw 'Voice bank must contain the 72 distinct FRaceAudio cast variants'}
+    if($Manifest.Count -ne 78){throw 'Voice bank must contain the 78 distinct FRaceAudio cast variants'}
     $Seen=@{}
     foreach($Voice in $Manifest){
         $Name=[string]$Voice.file

@@ -55,6 +55,11 @@ void SRaceBroadcastIntro::Construct(const FArguments&, uint32 Laps, bool bRain)
 							+ SVerticalBox::Slot().AutoHeight()[Text(Format,24,White,true)]
 							+ SVerticalBox::Slot().AutoHeight().Padding(0.f,5.f,0.f,0.f)[Text(Rules,15,Muted)]
 							+ SVerticalBox::Slot().AutoHeight().Padding(0.f,4.f,0.f,0.f)[Text(Conditions,15,Muted)]
+							+ SVerticalBox::Slot().AutoHeight().Padding(0.f,14.f,0.f,0.f)
+							[
+								SNew(STextBlock).ColorAndOpacity(Accent).Font(FCoreStyle::GetDefaultFontStyle("Bold",16))
+									.Text_Lambda([this] { return FText::FromString(GridLine); })
+							]
 						]
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.f,18.f,0.f,7.f)

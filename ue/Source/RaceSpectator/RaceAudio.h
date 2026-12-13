@@ -15,7 +15,7 @@ class FRaceAudio
 public:
     void Init(AActor* Owner,const FTrackGeometry& Track,const FString& Assets,const TArray<int32>& Styles,uint64 RaceSeed);
     void Update(const FSimRecording& Rec,double Time,double Dt,double Speed,bool bRunning,
-        const FTransform& Listener,int32 CabinCar,int64 FinishFrame,bool bBroadcast,uint32 RaceLaps,TConstArrayView<SimPassEvent> Passes);
+        const FTransform& Listener,int32 CabinCar,int64 FinishFrame,bool bBroadcast,uint32 RaceLaps,TConstArrayView<SimPassEvent> Passes,bool bGridPreview=false);
     void SetWetness(float Value); // selected environmental rain, 0..1; never modifies physics.
     void Discontinuity();
     void LoadSettings();
@@ -72,7 +72,7 @@ private:
         Box, ServiceDone, StoppedAhead, Retired, RaceGreen, LeadChange, RaceFinish,
         RadioGreen, RadioAlongside, RadioClear, RadioLane, RadioRejoin, RadioPassed, RadioLost, RadioFlag,
         CastFormat5, CastFormat8, CastPitWindow, CastPitEntry, CastPass, CastLeadPressure, CastPackBattle,
-        CastLeadClear, CastFinalLap, CastLeadPit, CastClosing, RadioClosing, CastPitCompareRejoin, CastPitCompareResult, Count
+        CastLeadClear, CastFinalLap, CastLeadPit, CastClosing, RadioClosing, CastPitCompareRejoin, CastPitCompareResult, CastGridPreview, Count
     };
     enum class ESpeech : uint8 { Off, Radio, Broadcast };
     struct FCastClip { TArray<float> PCM; float RMS=0.f; };
@@ -118,6 +118,7 @@ private:
     int32 TrackedLeader=INDEX_NONE, TrackedSecond=INDEX_NONE;
     double TrackedGap=0.;
     int64 GapSince=0;
+    bool bGridPreviewPlayed=false;
     bool bCalledAlongside=false, bMentionedFormat=false, bMentionedPitWindow=false, bMentionedFinal=false, bRadioFinished=false;
     int64 RadioSamples=0, CommentarySamples=0;
     float SpeechDuck=0.f, BroadcastBedPower=0.f;

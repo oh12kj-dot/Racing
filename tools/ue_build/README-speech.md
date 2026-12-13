@@ -11,11 +11,11 @@ The simulator selects short, original clips from race telemetry. It never sends 
 
 ## Trigger scope
 
-- Auto camera: start and finish, lead change, entering the pit window, front runners pitting, a recorded clean pass, a visible fight, sustained gain by second place, lead gap, final lap, a featured 8-lap pit rejoin and the net comparison only after both cars pass a shared timing line; format-specific early analysis in 5- and 8-lap races.
+- Auto camera: pre-grid preview, start and finish, lead change, entering the pit window, front runners pitting, a recorded clean pass, a visible fight, sustained gain by second place, lead gap, final lap, a featured 8-lap pit rejoin and the net comparison only after both cars pass a shared timing line; format-specific early analysis in 5- and 8-lap races.
 - Passenger radio: boxing, pit speed line, service, pit exit, nearby traffic, confirmed pass/gain/loss, clear, approaching a car, a stopped car ahead, retirement, own flag. Car swaps reset the channel. No invented caution flag, damage diagnosis, instructions to change position, or continuously generated spoken embellishment.
 
 ## Cast variants and channel sound
 
-For each cue the manifest lists a mask: bit 0 is the presenter/engineer, bit 1 is the analyst/driver. A set bit uses that role's female voice. Unused bits have no duplicate file. A default file is voice-N.wav; a non-default file is voice-N-mX.wav. There are 76 mono clips across the 29 cues. The engine selects once per race for the broadcast roles and uses the selected car's casting for the radio. Replays retain the same selection.
+For each cue the manifest lists a mask: bit 0 is the presenter/engineer, bit 1 is the analyst/driver. A set bit uses that role's female voice. Unused bits have no duplicate file. A default file is voice-N.wav; a non-default file is voice-N-mX.wav. There are 78 mono clips across the 30 cues. The engine selects once per race for the broadcast roles and uses the selected car's casting for the radio. Replays retain the same selection.
 
 The switch transients are original synthesis, tuned with envelope and frequency inspection of the public Formula 1 timing-feed radio fragments from Singapore practice on September 15, 2023. Those are examples of genuine team radio, not claims about a particular GT3 team's equipment. Those reference fragments and their speakers are not reproduced in the game. All dialogue is new synthetic speech, not a cloned broadcaster or driver. Pace and turn gaps vary by purpose: brief alerts, slower trouble reports, and more conversational broadcast handoffs.
