@@ -32,6 +32,11 @@ use std::sync::Arc;
 const BETA_LIMIT_RAD: f64 = 0.12;
 /// 逆操舵ゲイン（road wheel angle [rad] / スリップ角 [rad]）。
 const K_COUNTERSTEER: f64 = 0.9;
+const K_COUNTERSTEER_DIVERGING: f64 = 1.6;
+const COUNTERSTEER_BOOST_START_RAD: f64 = 0.15;
+const COUNTERSTEER_BOOST_FULL_RAD: f64 = 0.20;
+const COUNTERSTEER_BOOST_FULL_YAW_ERROR_RADPS: f64 = 0.10;
+const COUNTERSTEER_BOOST_FULL_SPEED_MPS: f64 = 20.0;
 /// 逆操舵デッドゾーンの smoothstep 遷移半幅 [rad]（TASK-2-4 Phase 2 step (1)）。
 ///
 /// `beta_lim ± BETA_BLEND_RAD` で `0→1` に二次立ち上がり。閾値近傍のハードな整流
@@ -424,7 +429,8 @@ impl Controller {
             beta_lim + BETA_BLEND_RAD,
             beta_lead.abs(),
         );
-        let delta_cs = -K_COUNTERSTEER * cs_gate * (beta_lead - beta_lead.signum() * beta_lim);
+        let cs_gain = countersteer_gain(beta, beta_lead, beta_lim, r_err, stabilise.speed);
+        let delta_cs = -cs_gain * cs_gate * (beta_lead - beta_lead.signum() * beta_lim);
         // スライド中はスロットル上限を絞る（無いと限界付近で素直にスピンする）。生の
         // スライド量 `beta` で計る（step (1) は `delta_cs` のみが対象。throttle は不変）。
         let excess = (beta.abs() - beta_lim).max(0.0);
@@ -879,6 +885,79 @@ pub(crate) const TRACTION_SAVE: f64 = 0.12;
 fn traction_lateral_accel(speed: f64, kappa_path: f64, yaw_rate: f64) -> f64 {
     let v = speed.max(0.0);
     (v * v * kappa_path.abs()).max((v * yaw_rate).abs())
+}
+
+fn countersteer_gain(beta: f64, beta_lead: f64, beta_lim: f64, r_err: f64, speed: f64) -> f64 {
+    if beta == 0.0 {
+        return K_COUNTERSTEER;
+    }
+    // Give the original dead-zone transition its full range at every skill level.
+    let slip_weight = smoothstep(
+        COUNTERSTEER_BOOST_START_RAD.max(beta_lim + BETA_BLEND_RAD),
+        COUNTERSTEER_BOOST_FULL_RAD,
+        beta_lead.abs(),
+    );
+    // Project the yaw error onto the slip sign. Ease out the boost as yaw divergence ends.
+    let divergence_weight = smoothstep(
+        0.0,
+        COUNTERSTEER_BOOST_FULL_YAW_ERROR_RADPS,
+        r_err * beta.signum(),
+    );
+    let speed_weight = smoothstep(
+        crate::rejoin::REJOIN_SETTLE_SPEED_MPS,
+        COUNTERSTEER_BOOST_FULL_SPEED_MPS,
+        speed,
+    );
+    lerp(
+        K_COUNTERSTEER,
+        K_COUNTERSTEER_DIVERGING,
+        slip_weight * divergence_weight * speed_weight * smoothstep(0.0, BETA_BLEND_RAD, beta.abs()),
+    )
+}
+
+#[cfg(test)]
+mod countersteer_tests {
+    use super::*;
+
+    #[test]
+    fn high_yaw_does_not_switch_gain_at_zero_slip() {
+        for sign in [-1.0, 1.0] {
+            for beta in [-1e-9, 0.0, 1e-9] {
+                let yaw = sign * 2.0;
+                let lead = beta + COUNTERSTEER_LEAD_TAU * yaw;
+                let gain = countersteer_gain(beta, lead, 0.12, yaw, 45.0);
+                assert!((gain - K_COUNTERSTEER).abs() < 1e-12);
+            }
+        }
+    }
+
+    #[test]
+    fn boost_is_symmetric_and_respects_the_slip_and_dead_zone_boundaries() {
+        for beta_lim in [0.096, 0.12, 0.144] {
+            let start = COUNTERSTEER_BOOST_START_RAD.max(beta_lim + BETA_BLEND_RAD);
+            for sign in [-1.0, 1.0] {
+                let gain = |slip| {
+                    countersteer_gain(sign * 0.13, sign * slip, beta_lim, sign * 0.1, 45.0)
+                };
+                assert_eq!(gain(start), K_COUNTERSTEER);
+                assert_eq!(gain(0.20), K_COUNTERSTEER_DIVERGING);
+                let middle = gain((start + 0.20) * 0.5);
+                assert!((middle - 1.25).abs() < 1e-12);
+            }
+        }
+    }
+
+    #[test]
+    fn boost_eases_out_during_recovery_or_as_yaw_divergence_ends() {
+        let gain = |r_err, speed| countersteer_gain(0.21, 0.22, 0.12, r_err, speed);
+        assert_eq!(gain(0.2, 15.0), K_COUNTERSTEER);
+        assert_eq!(gain(0.2, 20.0), K_COUNTERSTEER_DIVERGING);
+        assert!((gain(0.2, 17.5) - 1.25).abs() < 1e-12);
+        assert_eq!(gain(-0.2, 45.0), K_COUNTERSTEER);
+        assert_eq!(gain(0.0, 45.0), K_COUNTERSTEER);
+        assert!((gain(0.05, 45.0) - 1.25).abs() < 1e-12);
+        assert_eq!(countersteer_gain(0.0, 0.22, 0.12, 2.0, 45.0), K_COUNTERSTEER);
+    }
 }
 
 #[cfg(all(test, feature = "serde"))]
