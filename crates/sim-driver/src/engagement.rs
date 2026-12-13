@@ -904,6 +904,8 @@ pub(crate) struct EngagementMachine {
     release: Option<(f64, u64, u32)>,
     /// Opt-in for the validated high-grip, green-flag spectator configuration.
     pub(crate) clear_road_release: bool,
+    /// Use the slower, straight-exit release and side-room policy on rain tyres.
+    pub(crate) wet_return_room: bool,
     /// Last proof tick, start of uninterrupted proof, release id, and pace-hold latch.
     release_rear_proof: (u64, u64, u64, bool),
     decision: &'static str,
@@ -1051,6 +1053,7 @@ impl EngagementMachine {
             attack: None,
             release: None,
             clear_road_release: false,
+            wet_return_room: false,
             release_rear_proof: (0, 0, 0, false),
             decision: "no_lead",
             setup_decision: "-",
@@ -1336,6 +1339,12 @@ impl EngagementMachine {
         self.attack.is_some_and(|a| a.returned_at.is_some())
     }
 
+    /// The old attack has ended. Do not confuse this with an active attack
+    /// still trying to abort while waiting on the same traffic gate.
+    pub(crate) fn holding_release(&self) -> bool {
+        self.release.is_some() && self.attack.is_none()
+    }
+
     pub(crate) fn target_offset(&self) -> Option<f64> {
         self.target
     }
@@ -1555,7 +1564,11 @@ impl EngagementMachine {
                         env.ego_half_length, env.ego_half_width, i.perceived.heading_error,
                     );
                     let frame = i.track.frame_at(i.perceived.s);
-                    let holding_clear = self.clear_road_release
+                    let apply_release = self.clear_road_release
+                        || (self.wet_return_room && crate::wet_room::slow_exit(
+                            i.track, i.perceived.s, v, i.speed_profile.v_at(i.perceived.s)
+                        ));
+                    let holding_clear = apply_release
                         && self.return_decision == "path_in_motion"
                         && i.mode == DriverMode::FreeAir
                         && env.view_fresh

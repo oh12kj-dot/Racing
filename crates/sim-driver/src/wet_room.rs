@@ -15,6 +15,16 @@ pub(crate) fn reversed_by_limit(wanted: f64, side: f64, limited: f64) -> bool {
     (side - wanted) * (limited - wanted) < 0.0
 }
 
+/// On rain tyres, preserve the established pace policy at racing speed and
+/// through bends; release only when the road opens and the pair is well below pace.
+pub(crate) fn slow_exit(track: &Track, s: f64, speed: f64, profile: f64) -> bool {
+    (10.0..30.0).contains(&speed)
+        && profile > 1.35 * speed
+        && [0., 15., 30., 45.]
+            .iter()
+            .all(|d| track.frame_at(track.wrap_s(s + d)).curvature.abs() < 0.003)
+}
+
 pub(crate) struct InsideLine<'a> {
     pub track: &'a Track,
     pub view: &'a TrafficView,
@@ -79,16 +89,8 @@ impl InsideLine<'_> {
     /// high-speed corner or a command to turn during recovery.
     pub fn open_exit(&self, profile: f64) -> bool {
         self.view.is_complete()
-            && (10.0..30.0).contains(&self.speed)
-            && profile > 1.35 * self.speed
             && self.ego.yaw_rel.abs() < 0.28
-            && [0., 15., 30., 45.].iter().all(|d| {
-                self.track
-                    .frame_at(self.track.wrap_s(self.s + d))
-                    .curvature
-                    .abs()
-                    < 0.003
-            })
+            && slow_exit(self.track, self.s, self.speed, profile)
     }
 
     /// The driver taking the inside also needs to be aligned with the road.
@@ -135,6 +137,10 @@ mod tests {
                 .join("../../assets/tracks/aoyama_ring.track.json"),
         )
         .unwrap();
+        assert!(slow_exit(&track, 3700., 20., 44.));
+        assert!(!slow_exit(&track, 3700., 32., 50.));
+        assert!(!slow_exit(&track, 3700., 6., 44.));
+        assert!(!slow_exit(&track, 3580., 20., 44.));
         let open = (f64::NEG_INFINITY, f64::INFINITY);
         for side in [-1., 1.] {
             let car = |id, ds, t, speed| NeighbourTruth {

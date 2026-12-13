@@ -2492,9 +2492,10 @@ fn the_dive_hold_is_off_by_default() {
 #[test]
 fn release_maintains_its_line_without_giving_way_to_a_separated_follower() {
     let fx = Fx::new();
-    for side in [-1.0, 1.0] {
+    for (side, wet) in [(-1.0, false), (1.0, false), (-1.0, true), (1.0, true)] {
         let s = fx.stations().find(|&s| {
             fx.profile.v_at(s) >= 42.0
+                && (!wet || crate::wet_room::slow_exit(&fx.track, s, 16.0, fx.profile.v_at(s)))
                 && fx.trajectory.t_at(s).abs() < 2.0
                 && [s - 6.0, s + 5.5, s + 9.0].iter().all(|&x| {
                     (fx.trajectory.t_at(fx.track.wrap_s(x)) - fx.trajectory.t_at(s)).abs() < 0.8
@@ -2514,8 +2515,11 @@ fn release_maintains_its_line_without_giving_way_to_a_separated_follower() {
             let mut r = Run::new(&fx);
             r.tick = 1200;
             r.m.set_ownership(true);
-            r.m.clear_road_release = enabled;
+            r.m.clear_road_release = enabled && !wet;
+            r.m.wet_return_room = enabled && wet;
+            assert!(!r.m.holding_release());
             r.m.release = Some((offset, 10, opponent));
+            assert!(r.m.holding_release());
             r.step_mode(sc, mode);
             assert_eq!(r.m.target_offset(), Some(offset));
             assert_eq!(r.m.status().return_decision, "path_in_motion");

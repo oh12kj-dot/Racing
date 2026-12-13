@@ -1475,7 +1475,7 @@ impl Driver {
         let (target_offset, target_owner) = {
             let t_ref = obs.trajectory.t_at(s_p);
             let wanted = t_ref + target_offset;
-            let wet_pair = self.green_prep.wet_return_room && view_fresh && view.is_complete();
+            let wet_pair = self.engagement.wet_return_room && view_fresh && view.is_complete();
             let exit = crate::wet_room::InsideLine {
                 track: obs.track, view: &view, ego: ego_body, s: s_p, t: perceived.t, speed: v_p,
             };
@@ -1505,7 +1505,7 @@ impl Driver {
                 let (t, owner) =
                     side_clamped(obs.corridor, s_p, obs.ego_half_width, clamped, target_owner);
                 if wet_pair && owner == PathOwner::Engagement
-                    && self.engagement.status().return_decision != "-"
+                    && self.engagement.holding_release()
                     && crate::wet_room::reversed_by_limit(wanted, clamped, t)
                     && exit.open_exit(obs.speed_profile.v_at(s_p))
                 {
@@ -2440,7 +2440,7 @@ impl Driver {
 
     /// Allow extra side room on a wet corner exit; off in stock drivers.
     pub fn set_wet_return_room(&mut self, enabled: bool) {
-        self.green_prep.wet_return_room = enabled;
+        self.engagement.wet_return_room = enabled;
     }
 
     pub fn last_input(&self) -> ControlInput {
