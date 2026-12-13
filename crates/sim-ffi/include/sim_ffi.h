@@ -715,18 +715,6 @@ int32_t sim_race_engine_rpm(const struct SimRace *race,
                             uint32_t *written);
 
 /**
- * First observed pit-entry lap (active displayed lap, 1-based; 0 means no entry).
- *
- * # Safety
- * The same pointer and output capacity rules as `sim_race_car_status`.
- */
-
-int32_t sim_race_pit_entry_laps(const struct SimRace *race,
-                                uint32_t *out,
-                                uint32_t cap,
-                                uint32_t *written);
-
-/**
  * Current gear per car, in vehicle-ID order: negative is reverse, zero neutral.
  *
  * # Safety
