@@ -415,6 +415,11 @@ void ARaceSpectatorGameMode::BeginPlay()
     CabinMotionStrength=FMath::IsFinite(CabinMotionStrength)?FMath::Clamp(CabinMotionStrength,0.f,1.f):.65f;
 
 	const TCHAR* Cmd = FCommandLine::Get();
+	bCmdVenueWalls = FParse::Param(Cmd, TEXT("SimAppVenueWalls"));
+	bCmdRaceReport = FParse::Param(Cmd, TEXT("SimAppRaceReport"));
+	bCmdSeconds = FParse::Value(Cmd, TEXT("SimAppSeconds="), CmdSecondsValue);
+	FParse::Value(Cmd, TEXT("SimAppRaceReport="), CmdRaceReportPath);
+	FParse::Value(Cmd, TEXT("SimAppGT3Report="), CmdGT3ReportPath);
 	if (FParse::Param(Cmd, TEXT("SimAppDisplayPresetTest")))
 	{
 		const bool bPass = RaceDisplayPresets::SelfTest();
@@ -456,20 +461,20 @@ void ARaceSpectatorGameMode::BeginPlay()
 	// The live desktop shortcut only has -SimAppVenueWalls. Explicit playback and headless
 	// tools must still start the race directly without needing interactive input.
 	uint32 ExplicitLaps = 0;
-	double ExplicitSeconds = 0.;
+	double ExplicitSeconds = CmdSecondsValue;
 	FString ScriptArg;
 	const bool bAutomation = FParse::Value(Cmd, TEXT("SimAppLaps="), ExplicitLaps)
-		|| (FParse::Value(Cmd, TEXT("SimAppSeconds="), ExplicitSeconds) && ExplicitSeconds > 0.)
+		|| (bCmdSeconds && ExplicitSeconds > 0.)
 		|| FParse::Value(Cmd, TEXT("SimAppScript="), ScriptArg)
 		|| FParse::Param(Cmd, TEXT("SimAppNoHud")) || FParse::Param(Cmd, TEXT("RenderOffscreen"))
 		|| FParse::Param(Cmd, TEXT("nullrhi")) || FParse::Param(Cmd, TEXT("unattended"))
-		|| FParse::Param(Cmd, TEXT("SimAppRaceReport")) || FParse::Param(Cmd, TEXT("SimAppStopAtFinish"))
+		|| bCmdRaceReport || FParse::Param(Cmd, TEXT("SimAppStopAtFinish"))
 		|| FParse::Param(Cmd, TEXT("SimAppDirectorTest")) || FParse::Param(Cmd, TEXT("SimAppVenueSightTest"))
 		|| FParse::Param(Cmd, TEXT("SimAppFacilityTest")) || FParse::Param(Cmd, TEXT("SimAppRoadDetailTest"))
 		|| FParse::Param(Cmd, TEXT("SimAppFieldFinishTest")) || FParse::Param(Cmd, TEXT("SimAppInstantReplayTest")) || FParse::Param(Cmd, TEXT("SimAppLiveCameraTest"));
 	bWaitingForRaceChoice = UGameplayStatics::HasOption(OptionsString,TEXT("SpectatorMenuReturned")) ||
         !SettingsTest.IsEmpty() || StartMenuTestLaps > 0 ||
-		(FParse::Param(Cmd, TEXT("SimAppVenueWalls")) && !bAutomation && !IsRunningDedicatedServer());
+		(bCmdVenueWalls && !bAutomation && !IsRunningDedicatedServer());
 	if (!bWaitingForRaceChoice) StartRace();
 }
 
@@ -761,7 +766,7 @@ void ARaceSpectatorGameMode::ReportStartMenuTest()
 
 void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 {
-	FParse::Value(FCommandLine::Get(), TEXT("SimAppSeconds="), RunSeconds);
+	if (bCmdSeconds) { RunSeconds = CmdSecondsValue; }
 	FParse::Value(FCommandLine::Get(), TEXT("SimAppPreroll="), PrerollSeconds);
 	FParse::Value(FCommandLine::Get(), TEXT("SimAppSeed="), Seed);
 	if (Seed == 0)
@@ -826,7 +831,7 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 	}
 	FParse::Value(FCommandLine::Get(), TEXT("SimAppBroadcastReport="), BroadcastReportPath);
 	bCollectFrameStats = bScripted || RunSeconds > 0.0 || !TimingReportPath.IsEmpty()
-		|| FParse::Param(FCommandLine::Get(), TEXT("SimAppRaceReport"));
+		|| bCmdRaceReport;
 	if (!TimingReportPath.IsEmpty()) { PlaybackTiming.Reserve(16384); }
 	if (bCollectFrameStats)
 	{
@@ -891,7 +896,7 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 		Inputs.Setup.total_laps = Laps;
 	}
 	TotalLaps = Laps;
-    if (FParse::Param(FCommandLine::Get(), TEXT("SimAppVenueWalls")) &&
+    if (bCmdVenueWalls &&
         !LoadUtf8(Assets / TEXT("tracks/aoyama_ring.venue.json"), Inputs.VenueJson))
     {
         Fail(TEXT("Cannot read experimental venue wall data"), 2);
@@ -1061,7 +1066,7 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 	{
 		FString Report;
 		const bool bPass=FFieldFinish::SelfTest();
-		if (FParse::Value(FCommandLine::Get(), TEXT("SimAppRaceReport="), Report))
+		if (!(Report = CmdRaceReportPath).IsEmpty())
 		{
 			FFileHelper::SaveStringToFile(bPass ? TEXT("pass") : TEXT("fail"), *Report);
 		}
@@ -1112,7 +1117,7 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
         const FString Reproduction = FString::Printf(
             TEXT("seed=%llu\nlaps=%u\npreset=%u\nmixed=%u\nfollow_gap=%u\narm=%u\nvenue_walls=%u\n"),
             Seed, Laps, Preset, Mixed, FollowGap, RaceArm,
-            FParse::Param(FCommandLine::Get(), TEXT("SimAppVenueWalls")) ? 1u : 0u);
+            bCmdVenueWalls ? 1u : 0u);
         if (FFileHelper::SaveStringToFile(Reproduction, *Draft, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
         {
             if (!Files.Move(*Record, *Draft, true, true)) Files.Delete(*Draft, false, false, true);
@@ -2392,7 +2397,7 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
             const int64 SeekFrame=FMath::Clamp<int64>(Start+FMath::Clamp(FCString::Atoi(*Arg),-60,60),0,Recording->NumPublished()-1);
             SeekSeconds(double(SeekFrame)/SimFrameHz);
             FString ReportPath;
-            if(FParse::Value(FCommandLine::Get(),TEXT("SimAppGT3Report="),ReportPath))
+            if(!(ReportPath = CmdGT3ReportPath).IsEmpty())
             {
                 const FSimFrame& On=Recording->Get(Start);
                 const FSimFrame& Sample=Recording->Get(SeekFrame);
@@ -2424,7 +2429,7 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
         }
         if(Target!=INDEX_NONE) { SeekSeconds(double(Target)/SimFrameHz); }
         FString SamplePath;
-        if(FParse::Value(FCommandLine::Get(),TEXT("SimAppGT3Report="),SamplePath))
+        if(!(SamplePath = CmdGT3ReportPath).IsEmpty())
             FFileHelper::SaveStringToFile(FString::Printf(TEXT("frame=%lld\ncar=%d\npedal=%.6f\n"),Target,Car+1,
                 Target==INDEX_NONE ? -1.0 : Recording->Get(Target).Pedals[Car].brake),
                 *(SamplePath+TEXT(".sample")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);
@@ -2762,7 +2767,7 @@ void ARaceSpectatorGameMode::FinishRun()
 	}
 	FString ReportPath;
     FString GT3Report;
-    if(FParse::Value(FCommandLine::Get(),TEXT("SimAppGT3Report="),GT3Report)) { GT3Effects.WriteReport(GT3Report); }
+    GT3Report = CmdGT3ReportPath; if(!GT3Report.IsEmpty()) { GT3Effects.WriteReport(GT3Report); }
     FString WetReport;
     if(FParse::Value(FCommandLine::Get(),TEXT("SimAppWetVisualReport="),WetReport)) { WetVisuals.WriteReport(WetReport); }
     UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP run_dust bound=%d dust_puffs_seen=%d smoke_puffs_seen=%d peak_puffs=%d"), RaceDust.IsBound()?1:0, RaceDust.DustPuffsSeen(), RaceDust.SmokePuffsSeen(), RaceDust.PuffPeak());
@@ -2822,7 +2827,7 @@ void ARaceSpectatorGameMode::FinishRun()
 	}
     FString CrewReport;
     if(FParse::Value(FCommandLine::Get(),TEXT("SimAppPitCrewReport="),CrewReport)) { PitCrew.WriteReport(CrewReport); }
-	if (FParse::Value(FCommandLine::Get(), TEXT("SimAppRaceReport="), ReportPath))
+	if (!(ReportPath = CmdRaceReportPath).IsEmpty())
 	{
 		const FString Report=FString::Printf(TEXT(
 			"cars=%u\nframes=%lld\nfinish_frame=%lld\nhud_finish_frame=%lld\nplay_s=%.3f\n"
@@ -2979,7 +2984,7 @@ bool ARaceSpectatorGameMode::SetupTrackAndRigs()
             FFileHelper::SaveStringToFile(FString(Step)+TEXT("\n"), *VenueProbeFile,
                 FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);
     };
-    if (FParse::Param(FCommandLine::Get(), TEXT("SimAppVenueWalls")) &&
+    if (bCmdVenueWalls &&
         !FParse::Param(FCommandLine::Get(), TEXT("SimAppNoVenueScenery")))
     {
         MarkVenue(TEXT("terrain-start"));
