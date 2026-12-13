@@ -716,7 +716,7 @@ GRID_VARIANTS = {
                        1.64, 0.32, (0.018, 0.11, 0.48), (0.96, 0.57, 0.035)),
     "flare": GridStyle(0.46, -0.37, 1.05, -1.13, 0.88, 1.02, 0.456, 0.437, 0.20, 0.151,
                        1.83, 0.27, (0.56, 0.025, 0.045), (0.92, 0.88, 0.74)),
-    "ridge": GridStyle(0.33, -0.42, 0.89, -1.51, 0.98, 0.96, 0.409, 0.403, 0.29, 0.130,
+    "ridge": GridStyle(0.33, -0.42, 0.89, -1.51, 1.195, 0.99, 0.436, 0.431, 0.204, 0.130,
                        1.74, 0.37, (0.025, 0.37, 0.24), (0.78, 0.93, 0.20)),
 }
 
@@ -839,7 +839,15 @@ def gt3_top_ducts(exterior, nose, cowl, width):
     elif exterior=="flare":
         features.append(("bonnet_extractors",loop(nose-span*.69,0.,span*.34,width*.187),.081))
     elif exterior=="ion":
-        features.append(("bonnet_extractors",loop(nose-span*.63,0.,span*.50,width*.174),.094))
+        # Twin divergent channels beside a structural spine. The backs flare
+        # outwards; the front wall angles in towards the long wedge nose.
+        for side in (-1,1):
+            outline=[(nose-span*t,side*width*u) for t,u in
+                     ((.84,.039),(.82,.022),(.48,.046),(.41,.062),
+                      (.425,.100),(.745,.184),(.81,.173))]
+            if side < 0:
+                outline.reverse()
+            features.append(("bonnet_extractors",outline,.085))
     else:
         for sign in (-1,1):
             features.append(("bonnet_extractors",loop(nose-span*.62,sign*width*(.191 if exterior=="mesa" else .149),
@@ -881,7 +889,9 @@ def build_grid_body(spec, variant):
     # on the long-hood coupe and let it drop into the two shorter noses.
     front_shoulder = 2 * front_radius + style.shoulder_height
     rear_shoulder = max(rear_deck + 0.038, 2 * rear_radius + 0.103)
-    nose_top = hood * (0.79 if variant == "crest" else 0.70)
+    # A touring coupe carries a tall radiator support under a near-level
+    # bonnet. Do not reuse the low, swept wedge of the mid-engine car.
+    nose_top = hood * {"crest": .79, "flare": .70, "ridge": .835}[variant]
     tail_top = rear_deck * {"crest":.852,"flare":.892,"ridge":.907,"mesa":.900,"ion":.867}[exterior]
     camber, tuck, push, haunch_rise, outlet_z = REAR_BODY[exterior]
     keys = [
@@ -1311,31 +1321,10 @@ def build_grid_body(spec, variant):
                           else poly.normal.copy())
     body.data.normals_split_custom_set(custom)
 
-    # Define each glass opening in the coordinates of the greenhouse so the
-    # windscreen reaches the cowl and the A/C pillars meet the side windows.
-    cabin_keys = [
-        (rear_belt, width * 0.325, section_at(rear_belt)[2] - 0.08, section_at(rear_belt)[2] + 0.018),
-        (rear_belt + 0.10, width * 0.346, section_at(rear_belt + 0.10)[2] - 0.10, rear_deck * 1.12),
-        (roof_rear, width * (0.321 if crest else 0.319), rear_deck * 0.86, roof * 0.986),
-        (roof_front, width * (0.324 if variant == "ridge" else 0.312), rear_deck * 0.84, roof),
-        (front_belt - 0.12, width * 0.359, section_at(front_belt - 0.12)[2] - 0.08,
-         section_at(front_belt - 0.12)[2] + 0.115),
-        (front_belt, width * 0.341, section_at(front_belt)[2] - 0.09, section_at(front_belt)[2] + 0.014),
-    ]
-    cabin_stations = [dict(zip(("x", "half_width", "y_bottom", "y_top"), (row[0], row[1] * CABIN_WIDTH_SCALE, row[2], row[3])))
-                      for row in cabin_keys]
-    verts, faces = build_loft(interpolate_stations(cabin_stations, 39), 80, CABIN_EXPONENT)
-    # Keep the outer cowl and rear closures, but open the lower greenhouse
-    # over the occupied tub. It previously formed an opaque second floor
-    # at sill height through the driver's shins.
-    def above_sill(face):
-        x = sum(verts[i][0] for i in face) / len(face)
-        bottom = field_at_x(cabin_stations, x, "y_bottom")
-        top = field_at_x(cabin_stations, x, "y_top")
-        return (x >= front_belt - .19 or x <= rear_belt + .12 or
-                sum(verts[i][2] for i in face) / len(face) >= bottom + .285 * (top - bottom))
-
-    faces = [f for f in faces if above_sill(f)]
+    import gt3_greenhouse
+    verts, faces, slots, collars, cabin_stations = gt3_greenhouse.build(
+        exterior, width, roof, rear_belt, roof_rear, roof_front, front_belt,
+        section_at, body_point, real_to_blender, striped)
     cabin = make_object("glass", verts, faces, "M_Glass", (0.014, 0.025, 0.038, 1.0))
     glass = cabin.data.materials[0]
     set_surface(glass, 0.21, metallic=0.21, coat=0.0)
@@ -1346,60 +1335,12 @@ def build_grid_body(spec, variant):
     glass.diffuse_color = (0.014, 0.025, 0.038, glass_alpha)
     cabin.data.materials.append(body.data.materials[0])
     cabin.data.materials.append(accent)
-    for poly in cabin.data.polygons:
-        poly.use_smooth = len(poly.vertices) == 4
-        x, lateral, height = poly.center
-        bottom = field_at_x(cabin_stations, x, "y_bottom")
-        top = field_at_x(cabin_stations, x, "y_top")
-        v = (height - bottom) / (top - bottom)
-        u = abs(lateral) / field_at_x(cabin_stations, x, "half_width")
-
-        front_rake = (x - roof_front) / (front_belt - roof_front)
-        rear_rake = (roof_rear - x) / (roof_rear - rear_belt)
-        windscreen = 0.055 < front_rake < 0.89 and u < 0.777 + 0.075 * front_rake and v > 0.61
-        backlight = 0.10 < rear_rake < 0.85 and u < 0.76 and v > 0.69
-        pillar = abs(x - (0.69 * roof_rear + 0.31 * roof_front) + 0.20 * (v - 0.6)) < 0.025
-        if crest:
-            # Keep the corners of the windscreen clear of the separate side glazing.
-            side_window = u > 0.80 and 0.30 < v < 0.84 and max(front_rake, rear_rake) < 0.04 and not pillar
-        elif variant == "flare":
-            span = (x - roof_rear) / (roof_front - roof_rear)
-            side_window = u > 0.81 and 0.36 - 0.10 * span < v < 0.84 and -0.04 < span < 1.12
-        else:
-            side_window = (u > 0.82 and 0.32 < v < 0.84 - 0.21 * max(0.0, rear_rake)
-                           and front_rake < 0.18 and rear_rake < 0.46 and not pillar)
-        if windscreen and front_rake < 0.17 and poly.use_smooth:
-            poly.material_index = 2  # sun-strip banner in the livery accent colour
-            continue
-        if poly.use_smooth and (windscreen or backlight or side_window):
-            continue
-        roof_stripe = roof_rear < x < roof_front and v > 0.93 and striped(lateral / half_width)
-        poly.material_index = 2 if roof_stripe else 1
-
-    # Black window surrounds: body-coloured faces that touch a glass face become carbon-black frames,
-    # so the pillars and sills read as separate trim around the glazing.
     cabin.data.materials.append(get_or_create_material("M_Carbon", (0.016, 0.019, 0.024, 1.0)))
-    frame_slot = len(cabin.data.materials) - 1
-    glass_verts = set()
-    for poly in cabin.data.polygons:
-        if poly.material_index == 0:
-            glass_verts.update(poly.vertices)
-    for poly in cabin.data.polygons:
-        if poly.material_index == 1 and glass_verts.intersection(poly.vertices):
-            height = poly.center[2]
-            top = field_at_x(cabin_stations, poly.center[0], "y_top")
-            if height < top - 0.03:  # not the roof crown
-                poly.material_index = frame_slot
+    assert len(slots) == len(cabin.data.polygons)
+    for poly, slot in zip(cabin.data.polygons, slots):
+        poly.material_index = slot
+        poly.use_smooth = True
 
-    # Raise the pillars and sills: frame vertices that do not touch glass move 1.4 cm outward, so the
-    # glazing sits visibly recessed behind a sloped moulded frame instead of being painted flush.
-    frame_verts = set()
-    for poly in cabin.data.polygons:
-        if poly.material_index == frame_slot:
-            frame_verts.update(poly.vertices)
-    offsets = {index: cabin.data.vertices[index].normal.copy() * 0.014 for index in sorted(frame_verts - glass_verts)}
-    for index, offset in offsets.items():   # all normals are read before any vertex moves
-        cabin.data.vertices[index].co += offset
     # Only the low cowl return can reach the inside front tyre at full lock.
     # Shape this hidden flange around the well, leaving the windscreen and
     # broad upper roof unchanged.
@@ -1422,28 +1363,6 @@ def build_grid_body(spec, variant):
     details = build_grid_details(spec, variant, style, nose, tail, front_belt, body_point, upper, body_skin, shell_before_ports, skin, side_ports, outlets, exterior, top_ducts)
     details.extend(build_grid_interior(roof_front, roof_rear, front_belt, rear_belt,
                                        rear_deck, roof, width, body_point, variant, cabin_stations))
-    # A continuous painted sail-to-sill transition on both sides; lower
-    # flange is sunk into the actual door-top skin. The cabin stays open.
-    collars=[]
-    for side in (-1,1):
-        vs=[]
-        for j in range(57):
-            x=rear_belt+.112+(front_belt-rear_belt-.261)*j/56
-            bot=field_at_x(cabin_stations,x,"y_bottom")
-            top=field_at_x(cabin_stations,x,"y_top")
-            hw=field_at_x(cabin_stations,x,"half_width")
-            frac=.293
-            z=hw*(1-abs(2*frac-1)**CABIN_EXPONENT)**(1/CABIN_EXPONENT)
-            # Read the actual shoulder height at the embedded flange.
-            u=min(.87,(z+.044)/section_at(x)[0])
-            _,deck,pz=body_point(x,side*u,1.)
-            vs.extend(real_to_blender(x,y,side*w) for y,w in
-                      ((bot+(top-bot)*frac+.007,z-.005),
-                       (max(deck-.020, min(deck+.017,bot+(top-bot)*frac-.013)),(z+abs(pz))*.5),
-                       (deck-.021,abs(pz))))
-        fs=[(j*3+k,(j+1)*3+k,(j+1)*3+k+1,j*3+k+1) for j in range(56) for k in range(2)]
-        if side<0:fs=[tuple(reversed(f)) for f in fs]
-        collars.append((vs,fs))
     collar=merge_parts("cabin_sill_join",collars,"M_CabinSillRubber",(.027,.030,.035,1.0))
     clearance_on_hidden_flange(collar,.74)
     details.append(collar)
@@ -1451,13 +1370,15 @@ def build_grid_body(spec, variant):
     if exterior=="ion":
         # Low, open hexagonal snorkel over the trailing roof crown, not a solid cap.
         X0=roof_rear+.11
-        rows=((X0,roof+.080,.133,.066),(X0-.035,roof+.072,.127,.065),
-              (X0-.22,roof+.018,.088,.057),(X0-.37,roof-.050,.053,.037))
+        # Wrap the inlet down onto the rear header rather than leaving a
+        # raised scoop with daylight underneath. Preserve an open forward lip.
+        rows=((X0,roof+.048,.133,.069),(X0-.035,roof+.044,.131,.071),
+              (X0-.22,roof-.010,.103,.081),(X0-.37,roof-.065,.066,.075))
         def section(x,y,w,h,scale=1):
             return [real_to_blender(x,y+v*h*scale,z*w*scale)
                     for z,v in ((-.66,-.74),(.66,-.74),(1,0),(.58,.83),(-.58,.83),(-1,0))]
         geo=[v for row in rows for v in section(*row)]
-        geo+=section(X0+.003,roof+.080,.133,.066,.80)+section(X0-.083,roof+.054,.105,.060,.76)
+        geo+=section(X0+.003,roof+.048,.133,.069,.80)+section(X0-.083,roof+.035,.111,.060,.76)
         faces=[]
         for j,k in ((0,1),(1,2),(2,3),(0,4),(4,5)):
             faces.extend((j*6+i,j*6+(i+1)%6,k*6+(i+1)%6,k*6+i) for i in range(6))
@@ -1469,24 +1390,21 @@ def build_grid_body(spec, variant):
     return [body, cabin, *details]
 
 
-# Greenhouse cross-section: a squarer superellipse (flatter roof, more vertical glass) and a narrower
-# glazed width than the old bubble, closer to real GT3 coupes (see the 2026-12-10 photo comparison).
+# Conservative interior clearance guide only. The exterior follows explicit rails.
 CABIN_EXPONENT = 2.6
-CABIN_WIDTH_SCALE = 0.90
 
 SIDE_INTAKE_X = (-0.70, -0.52)   # side intake: a real opening cut into the rear of the door panel
 SIDE_INTAKE_Y = (0.27, 0.40)
 SIDE_MOUTH = rounded_loop([(-.70,.283),(-.530,.266),(-.520,.368),(-.556,.394),(-.674,.404),(-.703,.374)],.24)
 
 
-def surface_panel(outline, project):
+def surface_panel(outline, project, *, rings=4, edge_steps=6):
     """Project a convex trim outline and its interior onto a body surface."""
     center = tuple(sum(point[axis] for point in outline) / len(outline) for axis in range(2))
     verts = [real_to_blender(*project(*center))]
     faces = []
-    # Add intermediate rings so details follow curvature across the panel.
-    rings = 6
-    edge_steps = 6
+    # Preserve the same edge samples where a panel meets a bezel. Narrow
+    # internal radiator vanes need fewer rings than an outer curved lens.
     for ring in range(1, rings + 1):
         for index, start in enumerate(outline):
             end = outline[(index + 1) % len(outline)]
@@ -1932,9 +1850,9 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
         throat=shrink(outline,.82)
         # Upper lip is sealed into the painted body. Start this liner
         # behind that roll with a slight hidden overlap, not at the paint plane.
-        add(prefix+"_walls","M_GT3DuctReturn",(.030,.035,.041,1),
+        add(prefix+"_walls","M_GT3DuctReturn",(.018,.021,.025,1),
             fascia_bezel(shrink(outline,.932),throat,project,-.019,-depth))
-        core_color=(.145,.170,.188,1) if mesh_fins else (.060,.072,.078,1)
+        core_color=(.145,.170,.188,1) if mesh_fins else (.029,.034,.038,1)
         add(prefix+"_core","M_GT3CoolerCore",core_color,surface_panel(throat,lambda u,v:project(u,v,-depth)))
         if mesh_fins:
             low,high=(f(v for u,v in throat) for f in (min,max))
@@ -1944,23 +1862,29 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
                 fin=clip_poly(clip_poly(throat,1,v-half,True),1,v+half,False)
                 if len(fin)>=3:
                     add(prefix+"_fins","M_GT3CoolerFins",(.195,.218,.232,1),
-                        surface_panel(fin,lambda u,v:project(u,v,-depth+.0025)))
+                        surface_panel(fin,lambda u,v:project(u,v,-depth+.0025),rings=2,edge_steps=4))
         # Form real angled louvers and leave gaps between blades. They stay
         # inside the return, so they cannot turn into plates on the paint.
         if prefix in ("bonnet_extractors","fender_vents","rear_wheel_duct","front_brake_duct","mesa_lower_grille") or exterior=="ion":
             axis=0 if prefix in ("bonnet_extractors","fender_vents") else 1
-            count= 1 if prefix=="fender_vents" else 5 if prefix=="bonnet_extractors" else 3 if prefix in ("front_brake_duct","rear_wheel_duct") else 6
+            bonnet = prefix == "bonnet_extractors"
+            if bonnet:
+                count = {"crest": 7, "flare": 4, "ridge": 5, "mesa": 6, "ion": 4}[exterior]
+            else:
+                count = 1 if wheel_vent else 3 if prefix in ("front_brake_duct","rear_wheel_duct") else 6
             lo,hi=(op(p[axis] for p in throat) for op in (min,max))
             for k in range(count):
                 pos=lo+(hi-lo)*(k+.55)/count
-                span=(hi-lo)*(.31 if prefix=="fender_vents" else .22)/count
+                span=(hi-lo)*(.31 if wheel_vent else .37 if bonnet else .22)/count
                 blade=clip_poly(clip_poly(throat,axis,pos-span,True),axis,pos+span,False)
                 if len(blade)<3: continue
-                blade_base=-.010 if wheel_vent else -.029-depth*.28
-                blade_tilt=.005 if wheel_vent else .018 if axis==0 else .021
+                # On the bonnet, expose the upstream edges just under the
+                # skin and leave free slots between successive blades.
+                blade_base=-.010 if wheel_vent else -.021 if bonnet else -.029-depth*.28
+                blade_tilt=.005 if wheel_vent else .014 if bonnet else .021
                 lift=lambda a,b,off=0.:project(a,b,blade_base+blade_tilt*(((a,b)[axis]-pos)/span)+off)
-                add(prefix+"_louvers","M_GT3Louver",(.090,.102,.114,1),surface_panel(blade,lift))
-                add(prefix+"_louvers","M_GT3Louver",(.090,.102,.114,1),
+                add(prefix+"_louvers","M_GT3Louver",(.049,.055,.061,1),surface_panel(blade,lift,rings=2))
+                add(prefix+"_louvers","M_GT3Louver",(.049,.055,.061,1),
                     fascia_bezel(blade,blade,lambda a,b,d:lift(a,b,d),0.,-.003))
 
 
@@ -2264,14 +2188,14 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
             z=abs(hit.y) if hit is not None else width*.462
             return x,y,side*(z+depth)
         inner_vent=shrink(SIDE_MOUTH,.76)
-        add("side_duct_walls","M_GT3DuctReturn",(.030,.035,.041,1),
+        add("side_duct_walls","M_GT3DuctReturn",(.018,.021,.025,1),
             fascia_bezel(shrink(SIDE_MOUTH,.91),inner_vent,side_vent_project,-.022,-.063))
         add("side_duct_core","M_GT3CoolerCore",(.052,.061,.068,1),
             surface_panel(inner_vent,lambda x,y:side_vent_project(x,y,-.064)))
         for x in (-.666,-.64,-.613,-.587,-.56):
             blade=clip_poly(clip_poly(inner_vent,0,x-.0025,True),0,x+.0025,False)
             if len(blade)>=3:
-                add("side_duct_louvers","M_GT3Louver",(.090,.102,.114,1),
+                add("side_duct_louvers","M_GT3Louver",(.049,.055,.061,1),
                     surface_panel(blade,lambda u,v:side_vent_project(u,v,-.045+(u-x)*1.7)))
         # A blade starts inside the bumper surface and tapers outward.
         for height, span in ((.177,.115),(.243,.071)) if variant=="crest" else ((.158,.097),):
@@ -2371,10 +2295,10 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
                 poly.use_smooth = len(poly.vertices) == 4
         objects.append(obj)
     set_surface(get_or_create_material("M_Carbon", carbon), 0.43)
-    set_surface(get_or_create_material("M_GT3DuctReturn",(.030,.035,.041,1)),.62)
+    set_surface(get_or_create_material("M_GT3DuctReturn",(.018,.021,.025,1)),.62)
     set_surface(get_or_create_material("M_GT3CoolerCore",(.145,.170,.188,1)),.78,metallic=.16)
     set_surface(get_or_create_material("M_GT3CoolerFins",(.195,.218,.232,1)),.62,metallic=.21)
-    set_surface(get_or_create_material("M_GT3Louver",(.090,.102,.114,1)),.58,metallic=.19)
+    set_surface(get_or_create_material("M_GT3Louver",(.049,.055,.061,1)),.58,metallic=.19)
     set_surface(get_or_create_material("M_GridLens", lens), 0.20, metallic=0.27, coat=0.50)
     set_surface(get_or_create_material("M_GridHeadlight", light), 0.24, coat=0.35)
     set_surface(get_or_create_material("M_GridTaillight", red), 0.27, coat=0.40)
@@ -2478,7 +2402,8 @@ def build_vehicle(spec, warnings, variant=None):
         style = GRID_VARIANTS[exterior]
         lip_width = width * (style.nose_width + 0.018)
         outline = []
-        for u in (-1.0, -0.80, -0.60, -0.40, -0.20, 0, 0.20, 0.40, 0.60, 0.80, 1.0):
+        for index in range(33):
+            u = index/16. - 1.
             outline.append((nose_x - style.nose_sweep * abs(u) ** 3, lip_width * u))
         outline += [(nose_x - splitter_depth - style.nose_sweep, lip_width),
                     (nose_x - splitter_depth - style.nose_sweep, -lip_width)]
@@ -2491,9 +2416,8 @@ def build_vehicle(spec, warnings, variant=None):
             sf.append((i, next_i, next_i + count, i + count))
         # Canards: two small raked winglets per side at the bumper corners.
         canards = [(sv, sf)]
-        # Upturned front lip: a raised blade along the curved leading edge (real GT3 splitters are rigid
-        # carbon plates with a turned-up edge), plus short struts down from the bumper.
-        front_pts = outline[:11]
+        # Upturned front lip along the curved leading edge.
+        front_pts = outline[:-2]
         lv, lf = [], []
         for x, z in front_pts:
             lv += [real_to_blender(x, center_y - 0.010, z), real_to_blender(x, center_y + 0.034, z),
@@ -2502,9 +2426,25 @@ def build_vehicle(spec, warnings, variant=None):
             a, b = i * 4, (i + 1) * 4
             lf += [(a, a + 1, b + 1, b), (a + 1, a + 2, b + 2, b + 1), (a + 2, a + 3, b + 3, b + 2)]
         canards.append((lv, lf))
-        for u in (-0.55, -0.20, 0.20, 0.55):
-            canards.append(build_box((nose_x - 0.075 - style.nose_sweep * abs(u) ** 3, center_y + 0.045, lip_width * u),
-                                     0.012, 0.085, 0.018))
+        # Continuous swept air dam seals the 6 cm gap between the old flat
+        # blade and the bottom of the nose. Roll into the leading edge and
+        # bury the top in the bumper. Keep clear of the brake ducts.
+        dam_v, dam_f = [], []
+        for x,z in front_pts:
+            z *= .925
+            setback = .105 if exterior == "mesa" else .076
+            if exterior == "mesa":
+                setback += .103 * (z/lip_width)**2
+            dam_v.extend(real_to_blender(x-setback+dx, y, z) for dx,y in
+                         ((-.032,.042),(.016,.042),(.013,.061),(.004,.078),
+                          (0.,.121),(-.032,.121)))
+        for row in range(len(front_pts)-1):
+            for i in range(6):
+                j, k = row*6+i, row*6+(i+1)%6
+                dam_f.append((j,k,k+6,j+6))
+        end = (len(front_pts)-1)*6
+        dam_f.extend((tuple(range(6)),tuple(range(end,end+6))))
+        canards.append((dam_v,dam_f))
         for side in (-1, 1):
             for k, (dx, dy) in enumerate(((0.20, 0.085), (0.31, 0.135))):
                 canards.append(build_box((nose_x - dx - style.nose_sweep * 0.5, center_y + dy, side * (lip_width - 0.050)),

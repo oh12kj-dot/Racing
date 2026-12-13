@@ -13,7 +13,7 @@ families=manifest["models"]
 wheel_fit=os.environ.get("RACE_GT3_WHEEL_FIT")=="1"
 prefixes=("main_grille_","front_brake_duct_","bonnet_extractors_","fender_vents_","rear_wheel_duct_","side_duct_","mesa_lower_grille_","headlamp_","rear_lamp_","rear_valence","rear_finish_","rear_diffuser")
 def managed(k):
-    return k in {"body","glass","cabin_sill_join","mirror_caps","mirror_glass","mirror_stems","roll_cage","rear_wing","rear_wing_stays","exhaust_surrounds","exhaust_outlets","exhaust_recess_trim","rear_lamps","grille_vanes","intakes","intakes_bezels","fender_vents","side_scoop_bezels","side_scoops"} or k.startswith(prefixes)
+    return k in {"body","glass","front_splitter","roof_snorkel","cabin_sill_join","mirror_caps","mirror_glass","mirror_stems","roll_cage","rear_wing","rear_wing_stays","exhaust_surrounds","exhaust_outlets","exhaust_recess_trim","rear_lamps","grille_vanes","intakes","intakes_bezels","fender_vents","side_scoop_bezels","side_scoops"} or k.startswith(prefixes)
 def import_glb(name):
     t=u.AssetImportTask(); t.filename=str(d/f"gt_grid_{name}.glb")
     t.destination_path="/Game/GT3WheelFit" if wheel_fit else "/Game/GT3SeatedTailLamps"
