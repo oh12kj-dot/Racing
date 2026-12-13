@@ -46,9 +46,10 @@ float peak=.85*(1-smoothstep(.075,.26,h));
 float edge=smoothstep(.55,.82,length(p));
 float3 bead=Tint*lerp(.24,.64,edge)+peak*float3(.62,.73,.8);
 return Glass>1.5 ? Tint : lerp(Tint,bead,saturate(Glass));
-""",u.CustomMaterialOutputType.CMOT_FLOAT3,90,[("UV",uv,""),("Tint",color,"RGB"),("Glass",glass,"")])
+""",u.CustomMaterialOutputType.CMOT_FLOAT3,90,[("UV",uv,""),("Tint",color,""),("Glass",glass,"")])
 assert lib.connect_material_property(rgb,"",u.MaterialProperty.MP_EMISSIVE_COLOR)
 assert lib.connect_material_property(opacity,"",u.MaterialProperty.MP_OPACITY)
 lib.recompile_material(asset)
 assert u.EditorAssetLibrary.save_loaded_asset(asset,False)
+
 
