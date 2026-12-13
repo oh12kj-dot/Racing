@@ -46,6 +46,7 @@ mod planner;
 mod predictive;
 mod r5b;
 mod rejoin;
+mod rear_recovery_guard;
 mod risk;
 mod room;
 mod snapshot;

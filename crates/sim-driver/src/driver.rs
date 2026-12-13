@@ -385,6 +385,7 @@ pub struct Driver {
     lock_release: LockRelease,
     /// REJOIN-1 off-track rejoin (Phase 5 Amendment 4 §4).
     rejoin: Rejoin,
+    recoverer_guard: crate::rear_recovery_guard::RearRecoveryGuard,
     /// The pit stop machine (Phase 6B). Inert without an instruction.
     pit: PitMachine,
     /// The retiring car's stop plan (`docs/stopped-car-on-track.md` 4.2), fixed on the first tick
@@ -535,6 +536,7 @@ impl Driver {
             controller,
             lock_release: LockRelease::new(),
             rejoin: Rejoin::default(),
+            recoverer_guard: crate::rear_recovery_guard::RearRecoveryGuard::default(),
             pit: PitMachine::new(params),
             retire_stop: None,
             eye: EyePass::default(),
@@ -1815,6 +1817,22 @@ impl Driver {
                 } else {
                     input.brake = 0.0;
                 }
+            }
+        }
+
+        static REAR_RECOVERER_GUARD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *REAR_RECOVERER_GUARD.get_or_init(|| std::env::var_os("RACING_REAR_RECOVERER_GUARD").is_some()) {
+            if obs.track.name()=="Aoyama Ring"
+                && rejoin_cmd.is_some_and(|c|!c.gravel && !c.settle && c.drive==crate::rejoin::Drive::Law)
+                && pit_cmd.is_none() && retire.is_none()
+                && obs.track.surface_at(obs.coord)==sim_track::SurfaceKind::Asphalt
+            {
+                if self.recoverer_guard.brake(obs,&view) {
+                    input.throttle=0.;
+                    input.brake=input.brake.max(0.50);
+                }
+            } else {
+                self.recoverer_guard.reset(obs.sim_tick,obs.ego_id);
             }
         }
 
