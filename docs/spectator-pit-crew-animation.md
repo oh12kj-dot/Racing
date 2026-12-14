@@ -2,14 +2,49 @@
 
 Use the `SimCarStatus` frames already stored by the Unreal replay. Find the nearest bay by the packaged pit layout. Display ready workers behind the working line as the assigned car approaches (within 32 m) or leaves. Move into the bay only after the vehicle is stationary inside the box and current plus interpolated-next status both pass position/speed validation. Never treat a car queueing on the fast lane as a service. Work age is measured from the first frame in that continuous verified station. Looking back, pausing, and playing again use the same clock.
 
-Three restrained roles: one tire mechanic per side, plus a front jack operator. The lane side stays in a nose staging spot when the geometry leaves no safe working width. A short visual unmount substitutes a separate animated tire only around a visible mechanic; the simulated wheel state, stop duration, seals, assistant and race outcome are unchanged. A single air-line coupling raises the rendered body by 9 cm and hubs by 5 cm, then settles them before release; physics is unaffected. Gear and people leave before the nominal service hold closes. When a neighboring vehicle enters the apron, people and tools clear from the action. See [venue, driver and crew comparison](spectator-venue-people.md) for the art and motion pass.
+Three roles, at recording speed: one wheel mechanic on each side, plus the
+air-jack operator. Both mechanics replace their front tyres, move together
+to the rear, then clear the bay. The air-jack operator holds the hose
+connection while the car is raised and checks the release at the end.
+Three visual wheel states are **fitted**, **removed** and **being seated**:
+during a swap only the affected simulated wheel meshes are hidden; two
+separate visual tyre props depict removing the old tyre and seating the
+replacement. This never feeds back into wheel or traffic physics.
 
-## Validation entry points
+| Time after validated stop | Visual stage |
+|---|---|
+| 0.18–2.05 s | Crew enters only after the car stops; lane-side entry around the nose |
+| 1.52–1.97 s | Air coupling and rise to 9 cm body / 5 cm hubs |
+| 2.18–3.24 s | Front left and right off, replacement wheels seated |
+| 3.38–4.39 s | Both mechanics move to the rear |
+| 5.25–6.40 s | Rear left and right off, replacement wheels seated |
+| 7.01–7.53 s | Car back on the ground |
+| 7.48–9.02 s | Check and signal; crew withdraws behind the working line |
 
-Run the ordinary eight-lap format to obtain actual stops. Script mode only:
+The lane-side boot trajectory is biased along the car rather than into
+the live lane. Wheel props leave the axle before rolling away from the
+hub; the animation checks an apron margin for the rolling axis. If a
+car is parked too close to the road or a vehicle intrudes into the
+working area, do not assert that the obstructed wheel has been removed.
+The logged projected foot and knee margins use conservative cylinders;
+they do not prove the absence of every mesh intersection.
 
-    pause;key:B;pitseek:1,-1.70;wait:.25;pitcrewstate:pre;shot:pre;pitseek:1,-.35;wait:.25;pitcrewstate:approach;shot:approach;pitseek:1,4.05;wait:.25;pitcrewstate:front;shot:front;pitseek:1,7.58;wait:.25;pitcrewstate:rear;shot:rear;pitseek:1,9.23;wait:.25;pitcrewstate:ground;shot:ground;pitseek:1,12.30;wait:.25;pitcrewstate:clear;shot:clear;pitseek:1,-1.70;wait:.25;pitcrewstate:repeat;pitseek:2,-1.70;wait:.25;pitcrewstate:other;shot:other;pitseek:2,4.05;wait:.25;pitcrewstate:otherwork;shot:otherwork;quit
+## Native validation
 
-`pitseek:N,s` waits for the Nth distinct bay to record a fully qualifying stop and seeks with an offset in recorded seconds. Add `-SimAppPitCrewReport=...` for per-step and final reports. Check that pre/approach have visible ready crew **without** body or wheel lift, front/rear have 9 cm/5 cm lift, and ground/clear have zero lift. Ready and clear stages may show workers behind the line, so do not require a zero worker count. The pre/repeat hash must agree; other is a distinct bay. Inspect game captures for framing and separation. The sampled `min_lane_margin_cm` is a body/foot check, not proof of a physics collider. No crew geometry controls car motion.
+Use the ordinary eight-lap format (seed 1812594824), and an isolated
+Shipping executable with the identical packaged DLL and content. Script
+mode only, one capture per tagged command:
+
+    pause;key:Tab;pitseek:1,-.64;wait:.26;pitcrewstate:arrival;shot:arrival;pitseek:1,2.53;wait:.26;pitcrewstate:front;shot:front;pitseek:1,2.95;wait:.26;pitcrewstate:front_new;shot:front_new;pitseek:1,5.69;wait:.26;pitcrewstate:rear;shot:rear;pitseek:1,6.03;wait:.26;pitcrewstate:rear_new;shot:rear_new;pitseek:1,7.83;wait:.26;pitcrewstate:signal;shot:signal;pitseek:1,8.92;wait:.26;pitcrewstate:clear;shot:clear;pitseek:1,2.53;wait:.26;pitcrewstate:front_repeat;shot:front_repeat;pitseek:2,2.53;wait:.26;pitcrewstate:other_front;shot:other_front;pitseek:2,5.69;wait:.26;pitcrewstate:other_rear;shot:other_rear;quit
+
+`pitseek:N,s` waits for the Nth distinct bay to record a qualifying stop.
+With `-SimAppPitCrewReport=<folder>/crew.txt` and
+`-SimAppRaceReport=<folder>/race.txt`, run
+`python tools/ue_build/check_gt3_four_wheel_pit.py <folder>`. Front and
+rear off-masks must be 3 and 12, while arrival, signal and clear use mask
+0 with the car on the ground. Check both lateral sides of the screenshots;
+the service camera is raised to see the crew across the roof. The
+reference images describe GT3 work posture and tools, not exact elapsed
+times or an SRO regulation for this fictional format.
 
 Reference photography: [BMW M Team WRT at Misano](https://www.press.bmwgroup.com/deutschland/photo/detail/P90611491/misano-ita-18-20-july-2025-gt-world-challenge-europe-powered-by-aws-sro-sprint-cup-gtwc-team-wrt-46-bmw-m4-gt3-evo-valentino-rossi-raffaele-marciello) and [Valencia](https://www.press.bmwgroup.com/deutschland/photo/detail/P90522136/valencia-esp-14th-to-17th-september-2023-bmw-m-motorsport-fanatec-gt-world-challenge-europe-powered-by-aws-sprint-cup-bmw-m-team-wrt-46-bmw-m4-gt3-valentino-rossi-ita-maxime-martin-bel). The fictional uniforms and wheel action are visually adapted, not imported from these photographs or treated as scanned geometry.

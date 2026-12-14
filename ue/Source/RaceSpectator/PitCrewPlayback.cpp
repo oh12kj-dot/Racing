@@ -21,11 +21,11 @@
 namespace
 {
     using RacePitCrew::FPose;
-    constexpr double WorkRate=1.65, MaxWorkTime=20., SettleTime=.18;
+    constexpr double Gt3ParkedWorkEnd=9.06, SettleTime=.18;
     // These are presentation-key times only. All motion is sampled using
     // recorded Both-Frames-Parked time; nothing feeds back into physics.
-    constexpr double LiftBegin=3.30, LiftTop=4.04, DropBegin=14.35, DropDone=15.05;
-    constexpr double BodyTravelCm=9., HubTravelRatio=5./9.;
+    constexpr double LiftBegin=1.52, LiftTop=1.97, DropBegin=7.01, DropDone=7.53;
+    constexpr double BodyTravelCm=9.;
     double MixStep(double A,double B,double T)
     {
         const double V=FMath::Clamp((T-A)/(B-A),0.,1.);
@@ -372,7 +372,7 @@ bool FPitCrewPlayback::FindService(const FSimRecording& Recording,int32 Ordinal,
     TArray<FCandidate> List;
     for(int32 C=0;C<Cars;++C)
         for(const FStop& W:Stops[C])
-            if(FMath::Min(W.End,Last+1)-W.Start>=FMath::CeilToInt64((bSingleSeater ? 2.75 : MaxWorkTime/WorkRate+.22)*SimFrameHz))
+            if(FMath::Min(W.End,Last+1)-W.Start>=FMath::CeilToInt64((bSingleSeater ? 2.75 : Gt3ParkedWorkEnd)*SimFrameHz))
                 List.Add({W.Start,C,W.Bay});
     List.Sort([](const FCandidate& A,const FCandidate& B){return A.Start<B.Start;});
     bool Used[Cars]={};
@@ -401,7 +401,7 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
     int32 BayOwner[Cars];
     for(int32& Id:BayOwner) Id=INDEX_NONE;
     ActiveNow=ReadyNow=ApproachNow=ReleaseNow=0; LastAge=-1.; PoseHash=0;
-    for(int32 Car=0;Car<Cars;++Car) { bCamera[Car]=bWideCamera[Car]=false; LastVisible[Car]=0; WheelOffByCar[Car]=0; BodyLift[Car]=0.; }
+    for(int32 Car=0;Car<Cars;++Car) { bCamera[Car]=bWideCamera[Car]=false; LastVisible[Car]=0; WheelOffByCar[Car]=0; BodyLift[Car]=0.; Gt3LegGap[Car]=1000.; Gt3WheelRoom[Car]=0.; }
     // Evaluate all bays before reclaiming slots. A seek must not need a
     // second distinct frame to display the same ready crew.
     int32 BayByCar[Cars], ReadyByCar[Cars]={};
@@ -418,10 +418,10 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
             if(!W) continue;
             const double Elapsed=(Frame+Alpha-W->Start)/SimFrameHz;
             BayByCar[Car]=Actual;
-            AgeByCar[Car]=bSingleSeater ? Elapsed : Elapsed*WorkRate;
+            AgeByCar[Car]=Elapsed;
             if(ParkedBay(B,Car)!=Actual) { ++MovingRejected; ReadyByCar[Car]=2; }
             else if(!bSingleSeater && Elapsed<SettleTime) ReadyByCar[Car]=1;
-            else if(AgeByCar[Car]>(bSingleSeater ? 2.95 : MaxWorkTime)) ReadyByCar[Car]=2;
+            else if(AgeByCar[Car]>(bSingleSeater ? 2.95 : Gt3ParkedWorkEnd)) ReadyByCar[Car]=2;
             continue;
         }
         // Match the field's fixed PitPlan for staging before arrival and
@@ -480,7 +480,8 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
             else
             {
                 for(int32 Role=0;Role<3;++Role) Crew.Rig[Role].Build(Actor,Actor->GetRootComponent(),Mat,Bay%6,Role);
-                for(int32 Type=0;Type<9;++Type) Crew.Prop[Type]=BuildProp(Actor,Mat,Type);
+                for(int32 Type=2;Type<13;++Type)
+                    Crew.Prop[Type]=BuildProp(Actor,Mat,Type<9 ? Type : Type<11 ? 0 : 1);
             }
             Crew.bBuilt=true;
         }
@@ -509,15 +510,6 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
         {
             return Geometry->ToUe(S+X*.01,Lateral+Y*.01);
         };
-        const auto Lat=[&](FVector V){return Lateral+.01*FVector::DotProduct(V-Center,Left);};
-        double RaisedHub=0.;
-        const auto Hub=[&](int32 HubIndex){
-            return FMath::Lerp(SimCoords::ToUeLocation(A.Wheel[Car*4+HubIndex].position),
-                SimCoords::ToUeLocation(B.Wheel[Car*4+HubIndex].position),Alpha)+FVector(0,0,RaisedHub);
-        };
-        int32 FrontGarage=0,RearGarage=2;
-        if(FVector::DotProduct(Hub(1)-Hub(0),Left)>0.) FrontGarage=1;
-        if(FVector::DotProduct(Hub(3)-Hub(2),Left)>0.) RearGarage=3;
         // Secondary parked or moving vehicles may cross this bay. Keep work
         // disabled if anyone other than the serviced car occupies its apron.
         bool bOccupied=false;
@@ -533,64 +525,50 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
             FormulaService(Crew,Car,Bay,Ready,Age,bOccupied,A,B,Alpha);
             continue;
         }
-        if(!bOccupied && !bReady)
+        const auto Lat=[&](const FVector& V){return Lateral+.01*FVector::DotProduct(V-Center,Left);};
+        const double Rise=!bOccupied && !bReady
+            ? MixStep(LiftBegin,LiftTop,Age)*(1.-MixStep(DropBegin,DropDone,Age)) : 0.;
+        BodyLift[Car]=BodyTravelCm*Rise;
+        const auto Hub=[&](int32 Index){
+            return FMath::Lerp(SimCoords::ToUeLocation(A.Wheel[Car*4+Index].position),
+                SimCoords::ToUeLocation(B.Wheel[Car*4+Index].position),Alpha)+FVector(0,0,5.*Rise);
+        };
+        const int32 FrontGarage=FVector::DotProduct(Hub(1)-Hub(0),Left)>0. ? 1 : 0;
+        const int32 RearGarage=FVector::DotProduct(Hub(3)-Hub(2),Left)>0. ? 3 : 2;
+        if(Rise>.012)
         {
-            const double Rise=MixStep(LiftBegin,LiftTop,Age)*(1.-MixStep(DropBegin,DropDone,Age));
-            BodyLift[Car]=BodyTravelCm*Rise;
-            RaisedHub=BodyLift[Car]*HubTravelRatio;
-            if(Rise>.012)
+            for(int32 Leg=0;Leg<3;++Leg)
             {
-                for(int32 Leg=0;Leg<3;++Leg)
+                if(auto* Foot=Crew.Prop[6+Leg].Get())
                 {
                     const FVector Pad=Ground(Leg<2?129.:-134.,Leg==0?59.:Leg==1?-59.:0.);
-                    if(auto* Foot=Crew.Prop[6+Leg].Get())
-                    {
-                        Foot->SetWorldTransform(FTransform(FRotator(90.,0.,0.),Pad,
-                            FVector((10.+BodyTravelCm*Rise)/15.,1.,1.)));
-                        Foot->SetVisibility(true);
-                    }
+                    Foot->SetWorldTransform(FTransform(FRotator(90.,0.,0.),Pad,
+                        FVector((10.+BodyLift[Car])/15.,1.,1.)));
+                    Foot->SetVisibility(true);
                 }
             }
         }
         FVector Staged[3];
         int32 N=0, Waiting=0;
+        const double LaneX=FMath::Min(-117.,(LaneOuter-Lateral)*100.+24.);
+        const FVector Coupler=Ground(241.,25.)+FVector(0,0,63.+BodyLift[Car]);
+        const auto TrackX=[&](const FVector& V){return FVector::DotProduct(V-Center,Along);};
         for(int32 Role=0;Role<3;++Role)
         {
             auto& Rig=Crew.Rig[Role];
             if(bOccupied && !bReady) { Rig.SetVisible(false);++Blocked;continue; }
-            const bool bJack=Role==2;
-            const bool bLane=Role==1;
+            const bool bJack=Role==2, bLane=Role==1;
             const double Side=bLane?-1.:1.;
-            const double Rear=MixStep(8.65,10.4,Age);
-            const FVector Front=Hub(bLane?1-FrontGarage:FrontGarage);
-            const FVector Back=Hub(bLane?5-RearGarage:RearGarage);
-            const FVector WorkHub=FMath::Lerp(Front,Back,Rear);
-            constexpr double WorkYGarage=162.;
-            // Lane-side work needs space to crouch between the tyre and
-            // the marked live lane. When off-mark that worker stays behind
-            // the nose instead of stepping into flowing traffic.
-            const double Low=(LaneOuter+.29-Lateral)*100.;
-            const double YLane=FMath::Max(-144.,Low);
-            const bool bTight=bLane && (YLane>-122. || Lat(WorkHub)<LaneOuter+.31);
-            if(bTight) ++NoLaneRoom;
-            const double HubX=FVector::DotProduct(WorkHub-Center,Along);
-            const double Y= bJack?16. : bLane?YLane:WorkYGarage;
-            const double X= bJack?325. : bTight?351. : HubX+(bLane?39.:-39.);
-            const FVector Work=Ground(X,bTight?84.:Y);
-            const FVector Gate=Geometry->ToUe(BoxS+(bLane?4.91:bJack?3.11:-1.16),
-                FMath::Min(BoxT+4.60,Garage-1.50));
-            const FVector Nose=Ground(491.,bTight?84.:Y);
-            const double WorkStart=bLane?4.18:bJack?2.82:2.85;
-            const double Leave= bLane?15.1:bJack?15.35:16.1;
-            const double WalkDone= bLane?19.78:bJack?17.8:18.65;
-            if(bReady || Age>=WalkDone)
+            const double GateX=bJack?263.:bLane?((Ready==2 || Age>=9.02)?-317.:345.):-100.;
+            const FVector Gate=Geometry->ToUe(BoxS+GateX*.01,FMath::Min(BoxT+3.07,Garage-1.50));
+            if(bReady || Age>=9.02)
             {
                 // Keep all feet and equipment behind the working line,
                 // regardless of how the arriving car steers into its box.
-                const double GateT=FMath::Min(BoxT+4.60,Garage-1.50);
+                const double GateT=FMath::Min(BoxT+3.07,Garage-1.50);
                 const double GuardT=FMath::Max(BoxT+2.45,LaneOuter+1.90);
                 if(GateT-.43<GuardT) { Rig.SetVisible(false); ++Blocked; continue; }
-                const double GateS=BoxS+(bLane?4.91:bJack?3.11:-1.16);
+                const double GateS=BoxS+GateX*.01;
                 bool bCrowded=false;
                 for(int32 Other=0;Other<FMath::Min(int32(A.CarCount),Cars);++Other)
                 {
@@ -650,203 +628,264 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                         PoseHash=HashCombineFast(PoseHash,GetTypeHash(FMath::RoundToInt(V[Axis]*10.)));
                 continue;
             }
-            // Gait is a function of distance actually covered, not a metronome.
-            // A stationary jack operator or a safe-apron signaler never marches.
-            const auto TravelAt=[&](double Time)
+            const int32 Front=bLane ? 1-FrontGarage : FrontGarage;
+            const int32 Rear=bLane ? 5-RearGarage : RearGarage;
+            const bool bRear=Age>=4.16;
+            const int32 Corner=bRear ? Rear : Front;
+            constexpr double RearDelay=3.16;
+            const double Job=Age-(bRear ? RearDelay : 0.);
+            const bool bTravelRear=Age>3.38 && Age<4.38;
+            const double RunningY=bLane?LaneX:167.;
+            const auto FeetAt=[&](double Now)
             {
-                if(Time<WorkStart)
-                    return bLane?(Time<2.42?Segment(Gate,Nose,.32,2.42,Time):Segment(Nose,Work,2.42,WorkStart,Time)):
-                        Segment(Gate,Work,.32,WorkStart,Time);
-                if(Time>Leave)
-                    return bLane?(Time<17.44?Segment(Work,Nose,Leave,17.44,Time):Segment(Nose,Gate,17.44,WalkDone,Time)):
-                        Segment(Work,Gate,Leave,WalkDone,Time);
-                const double XShift=bJack||bTight ? 0. : FVector::DotProduct(Back-Front,Along)*(MixStep(8.65,10.4,Time)-Rear);
-                return Work+Along*XShift;
+                if(bJack)
+                {
+                    const FVector Jack=Ground(275.,57.);
+                    return Now<1.45 ? Segment(Gate,Jack,.18,1.45,Now) :
+                        Segment(Jack,Gate,7.86,8.99,Now);
+                }
+                const bool Reared=Now>=4.16;
+                const double Clock=Now-(Reared ? RearDelay : 0.);
+                const double Shift=FMath::Lerp(63.,-65.,MixStep(2.55,2.98,Clock));
+                const FVector FrontWork=Ground(TrackX(Hub(Front))+63.,RunningY);
+                const FVector FrontDone=Ground(TrackX(Hub(Front))-65.,RunningY);
+                const FVector RearWork=Ground(TrackX(Hub(Rear))+63.,RunningY);
+                const FVector RearDone=Ground(TrackX(Hub(Rear))-65.,RunningY);
+                if(Now<2.05)
+                {
+                    if(!bLane) return Segment(Gate,FrontWork,.18,1.78,Now);
+                    const FVector Bend=Ground(347.,RunningY);
+                    return Now<1.29 ? Segment(Gate,Bend,.18,1.29,Now) :
+                        Segment(Bend,FrontWork,1.29,2.05,Now);
+                }
+                if(Now>=3.38 && Now<4.39) return Segment(FrontDone,RearWork,3.38,4.39,Now);
+                if(Now>=6.54)
+                {
+                    if(!bLane) return Segment(RearDone,Gate,6.54,8.87,Now);
+                    const FVector Bend=Ground(-317.,RunningY);
+                    const FVector Stow=Geometry->ToUe(BoxS-3.17,FMath::Min(BoxT+3.07,Garage-1.50));
+                    return Now<7.38 ? Segment(RearDone,Bend,6.54,7.38,Now) :
+                        Segment(Bend,Stow,7.38,9.02,Now);
+                }
+                return Ground(TrackX(Hub(Reared?Rear:Front))+Shift,RunningY);
             };
-            const FVector At=TravelAt(Age);
-            // Representative external air fitting; no repeated floor-jack pumping.
-            const FVector Coupler=Ground(243.,14.)+FVector(0,0,65.+BodyLift[Car]);
-            const FVector Tool=bJack?Coupler:
-                bTight?Ground(285.,72.)+FVector(0,0,64.):WorkHub+Left*(Side*22.);
-            FVector Aim=Tool-At;
-            if(Age<WorkStart-.32)
-                Aim=(bLane && Age<2.29 ? Nose : Work)-At;
-            else if(Age>Leave+.27)
-                Aim=(bLane && Age<17.30 ? Nose : Gate)-At;
-            const FVector Travel=TravelAt(Age+.06)-TravelAt(Age-.06);
-            const double Pace=MixStep(0.,17.,Travel.Size2D());
-            const double Steps=Age<WorkStart ? (bLane && Age>=2.42 ? FVector::Dist2D(Gate,Nose)+FVector::Dist2D(Nose,At) : FVector::Dist2D(Gate,At)) :
-                Age>Leave ? (bLane && Age>=17.44 ? FVector::Dist2D(Work,Nose)+FVector::Dist2D(Nose,At) : FVector::Dist2D(Work,At)) :
-                FVector::Dist2D(Front,Back)*Rear;
-            if(Age>8.65 && Age<10.4 && Pace>.01 && !bJack && !bTight)
-                Aim=FMath::Lerp(Flat(Aim),Flat(Travel),Pace);
-            const double JackCrouch=MixStep(2.70,3.18,Age)*(1.-MixStep(3.45,4.25,Age))+
-                MixStep(13.63,14.14,Age)*(1.-MixStep(14.65,15.40,Age));
-            const double Crouch=bJack?JackCrouch:MixStep(WorkStart-.16,WorkStart+.42,Age)*
-                (1.-MixStep(Leave-.38,Leave+.16,Age))*(1.-MixStep(8.59,9.03,Age)*(1.-MixStep(10.03,10.47,Age)));
-            auto P=Blend(Walk(At,Aim,Steps,Pace),Service(At,Tool,Age,bJack),Crouch);
-            P.HeadForward=FMath::Lerp(P.Forward-FVector::UpVector*.12,
-                (Tool-P.Head).GetSafeNormal(),Crouch*.8);
-            if(bJack && Crouch>.02)
+            const FVector At=FeetAt(Age), Travel=FeetAt(Age+.045)-FeetAt(Age-.045);
+            const double Pace=MixStep(.8,16.,Travel.Size2D());
+            const FVector WorkHub=Hub(Corner);
+            const FVector Out=Side*Left;
+            const FVector Tool=bJack?Coupler:WorkHub+Out*32.;
+            // Distance from the route, not time, controls the stride.
+            const double Distance=FVector::Dist2D(Gate,At);
+            const FVector Aim=FMath::Lerp(Flat(Tool-At),Flat(Travel),Pace);
+            const double Squat=bJack ?
+                MixStep(1.05,1.49,Age)*(1.-MixStep(1.76,2.29,Age))+
+                MixStep(6.76,7.02,Age)*(1.-MixStep(7.29,7.57,Age)) :
+                MixStep(bRear?4.20:1.70,bRear?4.43:2.10,Age)*
+                    (1.-MixStep(bRear?6.34:3.16,bRear?6.54:3.39,Age));
+            auto P=Blend(Walk(At,Aim,Distance,Pace),Service(At,Tool,Job,bJack),Squat);
+            if(!bJack && Squat>.02)
             {
+                // Knees go towards the apron, not into the sidewall.
+                // Bias both boots longitudinally out of the swept rim,
+                // rather than stretching the stance across the fast lane.
+                const double Sign=TrackX(At)>=TrackX(WorkHub) ? 1. : -1.;
+                const FVector Lead=Along*Sign;
+                for(int32 Leg=0;Leg<2;++Leg)
+                {
+                    const double D=Leg?1.:-1.;
+                    const FVector Stable=At+Lead*(13.+15.*D)+Out*(bLane?2.-3.*D:9.*D)+FVector(0,0,9.);
+                    P.Foot[Leg]=FMath::Lerp(P.Foot[Leg],Stable,Squat);
+                    P.Hip[Leg]=P.Pelvis+Along*D*9.;
+                    P.Knee[Leg]=Bend(P.Hip[Leg],P.Foot[Leg],Lead*.82+Out*.43,43.,43.);
+                }
+            }
+            const double AxialWant=33.85;
+            const double AxialSpace=bLane ? (Lat(WorkHub)-LaneOuter)*100.-16.7 : 50.;
+            const double Axial=FMath::Min(AxialWant,AxialSpace);
+            const bool bCanSwap=Axial>=32. && !bJack;
+            const double T0=bRear?2.05:2.14;
+            const double From=T0+.035;
+            const double OffEnd=3.12;
+            const double OnEnd=3.24;
+            const double Pull=MixStep(From,From+.35,Job);
+            const double SetAside=MixStep(From+.31,2.99,Job);
+            const double NewLead=1.-MixStep(2.60,3.03,Job);
+            const double Seat=MixStep(OffEnd,OnEnd,Job);
+            const double RestZ=Center.Z+(bRear?35.5:34.5);
+            const auto KeepGrounded=[&](FVector V,double A){V.Z=FMath::Lerp(WorkHub.Z,RestZ,A);return V;};
+            const FVector Off=KeepGrounded(WorkHub+Out*Axial*Pull-Along*123.*SetAside,SetAside);
+            const FVector On=KeepGrounded(WorkHub+Out*Axial*(1.-Seat)+Along*73.*NewLead,NewLead);
+            const bool bOff=bCanSwap && Job>=From && Job<OnEnd;
+            const bool bCarryOld=Job<2.55;
+            const FVector Handling=bCarryOld?Off:On;
+            if(bOff)
+            {
+                for(int32 H=0;H<2;++H)
+                {
+                    const double D=H?1.:-1.;
+                    const double Tip=TrackX(At)>TrackX(Handling)?1.:-1.;
+                    const FVector Want=Handling+Along*(Tip*(21.+3.*D))+Out*(D*6.)+FVector(0,0,22.+7.*D);
+                    P.Hand[H]=P.Shoulder[H]+(Want-P.Shoulder[H]).GetClampedToMaxSize(53.);
+                    P.Elbow[H]=Bend(P.Shoulder[H],P.Hand[H],Out*.42+Along*.22*D-FVector::UpVector*.72,27.,27.);
+                    P.HandForward[H]=(Handling-P.Hand[H]).GetSafeNormal();
+                }
+            }
+            const bool bGun=!bJack && !bOff && !bTravelRear && (Job>=1.72 && Job<3.35);
+            if(bGun)
+            {
+                // Socket rests against the centre-lock nut. The brace
+                // hand stays higher on the tread so neither passes through.
+                const FVector End=WorkHub+Out*15.9;
+                const FVector Axis=(-Out*.87+Along*(TrackX(At)>TrackX(WorkHub)?-.49:.49)).GetSafeNormal();
+                const FVector Want=End-Axis*17.1;
+                P.Hand[1]=P.Shoulder[1]+(Want-P.Shoulder[1]).GetClampedToMaxSize(53.);
+                P.Elbow[1]=Bend(P.Shoulder[1],P.Hand[1],Out*.7-FVector::UpVector*.66,27.,27.);
+                P.HandForward[1]=Axis;
+            }
+            if(bJack)
+            {
+                // Air lance connects once, supports both jobs and is pulled
+                // clear before the operator checks both mechanics and waves.
                 const FVector R=FVector::CrossProduct(FVector::UpVector,P.Forward);
-                P.HandForward[1]=Flat(Coupler-P.Hand[1]);
-                P.Elbow[1]=Bend(P.Shoulder[1],P.Hand[1],R-FVector::UpVector*.5,27.,27.);
+                const double Wave=MixStep(7.48,7.68,Age)*(1.-MixStep(8.10,8.29,Age));
+                P.Hand[1]+=Wave*(R*8.+FVector(0,0,54.));
+                P.Elbow[1]=Bend(P.Shoulder[1],P.Hand[1],R-FVector::UpVector*.57,27.,27.);
             }
-            FVector SpareCenter=FVector::ZeroVector;
-            FVector SpareAxis=FVector::ForwardVector;
-            const bool bCarrySpare=bTight && Age<5.74;
-            const bool bParkSpare=bTight && Age>=5.74 && Age<15.0;
-            if(bTight)
+            P.HeadForward=FMath::Lerp(P.Forward,(Tool-P.Head).GetSafeNormal(),Squat*.72);
+            const auto Margin=[&](const FVector& V,double R){return 100.*(Lat(V)-LaneOuter)-R;};
+            // Keep boot/knee volumes out of all four actual wheel envelopes.
+            // A tangent plane at the outer sidewall is conservative. We
+            // correct the affected joint toward the safe apron, not hide the actor.
+            for(int32 Leg=0;Leg<2;++Leg) for(int32 K=0;K<4;++K)
             {
-                const double SetDown=MixStep(4.43,5.38,Age)*(1.-MixStep(5.74,6.38,Age));
-                P=Blend(Walk(At,Aim,Steps,Pace*.83),Service(At,Tool,Age,false),SetDown);
-                P.HeadForward=FMath::Lerp(P.Forward-FVector::UpVector*.16,
-                    (Tool-P.Head).GetSafeNormal(),SetDown*.65);
-                if(bCarrySpare || bParkSpare)
+                const FVector W=Hub(K);
+                const double Direction=K==FrontGarage || K==RearGarage ? 1. : -1.;
+                const auto Clear=[&](FVector& Joint,double Radius)
                 {
-                    const FVector Workshop=Flat(Tool-Work);
-                    SpareAxis=bCarrySpare?P.Forward:Workshop;
-                    SpareCenter=bCarrySpare ?
-                        At+P.Forward*36.+FVector(0,0,FMath::Lerp(94.,34.5,SetDown)) :
-                        Work+Workshop*36.+FVector(0,0,34.5);
-                    const FVector R=FVector::CrossProduct(FVector::UpVector,P.Forward);
-                    if(bCarrySpare)
-                    {
-                        // Palms stay against the sidewalls of the wheel as
-                        // the unassigned lane-side worker places a spare.
-                        for(int32 HandIndex=0;HandIndex<2;++HandIndex)
-                        {
-                            const double D=HandIndex?1.:-1.;
-                            const FVector Want=SpareCenter+R*D*24.+FVector(0,0,15.);
-                            P.Hand[HandIndex]=P.Shoulder[HandIndex]+(Want-P.Shoulder[HandIndex]).GetClampedToMaxSize(52.);
-                            P.Elbow[HandIndex]=Bend(P.Shoulder[HandIndex],P.Hand[HandIndex],R*D-FVector::UpVector*.57,27.,27.);
-                            P.HandForward[HandIndex]=(SpareCenter-P.Hand[HandIndex]).GetSafeNormal();
-                        }
-                    }
-                    else if(Age>13.05 && Age<14.75)
-                    {
-                        // Signal clear from the safe apron; do not kneel
-                        // between the sidewall and the live lane.
-                        const double Signal=MixStep(13.05,13.35,Age)*(1.-MixStep(14.4,14.75,Age));
-                        P.Hand[1]+=Signal*(R*9.+FVector(0,0,50.));
-                        P.Elbow[1]=Bend(P.Shoulder[1],P.Hand[1],R-FVector::UpVector*.60,27.,27.);
-                    }
-                }
+                    const FVector Offset=Joint-W;
+                    const double Radial=FMath::Sqrt(FMath::Square(FVector::DotProduct(Offset,Along))+FMath::Square(Offset.Z));
+                    const double AxleDist=Direction*FVector::DotProduct(Offset,Left);
+                    // Correct only nearby joints, never pull a joint from
+                    // the opposite side of the car through the chassis.
+                    if(Radial>36.+Radius || AxleDist<-17. || AxleDist>15.8+Radius) return;
+                    const double Want=15.8+Radius+.7;
+                    const FVector Nudge=Left*Direction*(Want-AxleDist);
+                    if(Margin(Joint+Nudge,Radius)>=0.) Joint+=Nudge;
+                    else Joint+=Along*(FVector::DotProduct(Offset,Along)>=0.?1.:-1.)*
+                        FMath::Max(0.,36.+Radius+.7-FMath::Abs(FVector::DotProduct(Offset,Along)));
+                };
+                Clear(P.Knee[Leg],9.);
+                Clear(P.Foot[Leg],12.);
             }
-            const int32 Corner=Age<10.4?(bLane?1-FrontGarage:FrontGarage):(bLane?5-RearGarage:RearGarage);
-            const double TireAge=Age-(Age<10.4?5.85:11.53);
-            const bool bHandling=!bJack && !bTight && TireAge>=0. && TireAge<2.20;
-            const double Pull=MixStep(0.,.52,TireAge)*(1.-MixStep(1.73,2.20,TireAge));
-            const double Sweep=MixStep(.24,.85,TireAge)*(1.-MixStep(1.26,1.94,TireAge));
-            const FVector Tire=Hub(Corner)+Left*Side*(2.+Pull*(bLane?31.:30.+17.*Sweep))+
-                Along*(Sweep*(bLane?-35.:40.))+FVector(0,0,9.*Sweep);
-            if(bHandling)
+            if(!bJack && bOff)
             {
-                // The rim first clears the hub along its axle. Only then do
-                // the hands sweep it longitudinally away from the inside knee.
-                const FVector BodyRight=FVector::CrossProduct(FVector::UpVector,P.Forward);
-                const double Grip=MixStep(0.,.20,TireAge)*(1.-MixStep(2.00,2.20,TireAge));
-                for(int32 Hand=0;Hand<2;++Hand)
-                {
-                    const double D=Hand?1.:-1.;
-                    const FVector Want=Tire+Along*(bLane?15.:-17.)+Left*Side*(D*12.)+FVector(0,0,26.);
-                    P.Hand[Hand]=FMath::Lerp(P.Hand[Hand],P.Shoulder[Hand]+
-                        (Want-P.Shoulder[Hand]).GetClampedToMaxSize(53.),Grip);
-                    P.Elbow[Hand]=Bend(P.Shoulder[Hand],P.Hand[Hand],BodyRight*D-FVector::UpVector*.66,27.,27.);
-                    P.HandForward[Hand]=(Tire-P.Hand[Hand]).GetSafeNormal();
-                }
+                // Roll the spare through the path between the pad and hub.
+                // Offset a knee or boot longitudinally away from the rim,
+                // with the same stand-off as the stationary-tyre test.
+                for(const FVector* V:{&Off,&On}) for(int32 Leg=0;Leg<2;++Leg)
+                    for(FVector* Joint:{&P.Foot[Leg],&P.Knee[Leg]})
+                    {
+                        const FVector D=*Joint-*V;
+                        const double ZDiff=D.Z, XDiff=FVector::DotProduct(D,Along);
+                        const double Radius=Joint==&P.Foot[Leg]?12.:9.;
+                        if(FMath::Abs(FVector::DotProduct(D,Left))>=15.8+Radius || FMath::Abs(ZDiff)>=36.+Radius) continue;
+                        const double Need=FMath::Sqrt(FMath::Max(0.,FMath::Square(36.+Radius)-ZDiff*ZDiff));
+                        if(FMath::Abs(XDiff)<Need)
+                            *Joint+=Along*(XDiff<0. ? -1. : 1.)*(Need+.4-FMath::Abs(XDiff));
+                    }
             }
-            if(!bJack && !bTight && !bHandling && Crouch>.75)
-                P.HandForward[1]=(Tool-P.Hand[1]).GetSafeNormal();
-            const double Gap=100.*(FMath::Min3(Lat(P.Pelvis)-.22,Lat(P.Foot[0])-.13,Lat(P.Foot[1])-.13)-LaneOuter);
-            const double GarageLimit=Garage-.21;
-            const auto AwayFromCar=[&](FVector V,double Radius)
+            const double Gap=FMath::Min3(Margin(P.Pelvis,19.),Margin(P.Foot[0],13.),Margin(P.Foot[1],13.));
+            const auto TyreGap=[&](const FVector& Point,const FVector& W,double Half,double Radius,double Joint)
             {
-                const FVector Offset=V-Center;
-                return FMath::Abs(FVector::DotProduct(Offset,Along))>209.+Radius ||
-                    FMath::Abs(FVector::DotProduct(Offset,Left))>98.+Radius;
+                const FVector Offs=Point-W;
+                const double Long=FVector::DotProduct(Offs,Along);
+                const double Cross=FMath::Abs(FVector::DotProduct(Offs,Left));
+                return FMath::Max(Cross-Half-Joint,FMath::Sqrt(Long*Long+Offs.Z*Offs.Z)-Radius-Joint);
             };
-            bool bFits=Gap>=0. && Lat(P.Pelvis)<GarageLimit && AwayFromCar(P.Pelvis,15.) &&
-                AwayFromCar(P.Foot[0],5.) && AwayFromCar(P.Foot[1],5.);
-            // Protect the footprint and torso. Hands are allowed to touch
-            // the intended tyre / support but cannot casually cross the lane.
-            for(const FVector& U:{P.Chest,P.Head,P.Hand[0],P.Hand[1]})
-                bFits &= Lat(U)>=LaneOuter+.05;
+            double LegGap=1000.;
+            for(int32 Leg=0;Leg<2;++Leg)
+            {
+                for(int32 K=0;K<4;++K)
+                {
+                    // The same bound covers all five GT3 tyre packs.
+                    LegGap=FMath::Min3(LegGap,TyreGap(P.Foot[Leg],Hub(K),15.8,36.,12.),TyreGap(P.Knee[Leg],Hub(K),15.8,36.,9.));
+                }
+                if(bOff) for(const FVector* V:{&Off,&On})
+                    LegGap=FMath::Min3(LegGap,TyreGap(P.Foot[Leg],*V,15.8,36.,12.),TyreGap(P.Knee[Leg],*V,15.8,36.,9.));
+            }
+            Gt3WheelRoom[Car]=bLane ? AxialSpace : Gt3WheelRoom[Car];
+            bool bFits=Gap>=0. && Lat(P.Pelvis)<Garage-.21;
             for(int32 K=0;K<N;++K)
             {
                 const double D=FVector::Dist2D(Staged[K],P.Pelvis);
-                if(D<42.) { bFits=false;break; }
+                MinWorkerGap=FMath::Min(MinWorkerGap,D);
+                if(D<36.) {bFits=false;break;}
             }
-            if(!bFits) { Rig.SetVisible(false);++Blocked;continue; }
-            for(int32 K=0;K<N;++K) MinWorkerGap=FMath::Min(MinWorkerGap,FVector::Dist2D(Staged[K],P.Pelvis));
+            if(!bFits) { Rig.SetVisible(false); ++Blocked; continue; }
             LowestLaneGap=FMath::Min(LowestLaneGap,Gap);
+            Gt3LegGap[Car]=FMath::Min(Gt3LegGap[Car],LegGap);
             Staged[N++]=P.Pelvis;
-            Rig.SetVisible(true);
-            Rig.Pose(P);
-            if(bJack && Age>=2.74 && Age<15.25 && Crew.Prop[2].IsValid() && Crew.Prop[3].IsValid())
+            Rig.SetVisible(true); Rig.Pose(P);
+            const auto Prop=[&](int32 K,const FVector& Point,const FRotator& Q,const FVector& Scale)
             {
-                const bool bCoupled=Age>=LiftBegin && Age<DropBegin;
-                const FVector Nozzle=bCoupled?Coupler:(P.Hand[1]+P.HandForward[1]*5.);
-                const FVector Connection=Ground(360.,18.)+FVector(0,0,3.);
-                const FVector Delta=Nozzle-Connection;
-                Crew.Prop[2]->SetWorldLocationAndRotation(Nozzle,(-Along).Rotation());
-                Crew.Prop[3]->SetWorldTransform(FTransform(FRotationMatrix::MakeFromX(Delta).ToQuat(),
-                    Connection,FVector(Delta.Size()/81.,1.,1.)));
-                Crew.Prop[2]->SetVisibility(true);
-                Crew.Prop[3]->SetVisibility(true);
+                if(auto* Part=Crew.Prop[K].Get())
+                {
+                    Part->SetWorldTransform(FTransform(Q,Point,Scale));
+                    Part->SetVisibility(true);
+                }
+            };
+            if (bJack && Age>=1.19 && Age<=7.57)
+            {
+                const FVector Nozzle=(Age>=LiftBegin && Age<=DropDone)?Coupler:P.Hand[1]+P.Forward*4.;
+                const FVector Anchor=Ground(326.,100.)+FVector(0,0,3.);
+                const FVector Delta=Nozzle-Anchor;
+                Prop(2,Nozzle,(-Along).Rotation(),FVector::OneVector);
+                Prop(3,Anchor,Delta.Rotation(),FVector(Delta.Size()/81.,1.,1.));
                 ++JackSamples;
             }
-            if(!bJack && !bTight && !bHandling && Crew.Prop[4+Role].IsValid())
+            if(bGun)
+                Prop(4+Role,P.Hand[1],P.HandForward[1].Rotation(),FVector::OneVector);
+            if(bCanSwap)
             {
-                const FVector AimAtHub=(Tool-P.Hand[1]).GetSafeNormal();
-                const FVector GunAim=FMath::Lerp((P.Forward-FVector(0,0,.43)).GetSafeNormal(),AimAtHub,Crouch).GetSafeNormal();
-                if(!GunAim.IsNearlyZero())
+                const FVector Scale((bRear?31.:30.)/26.,(bRear?35.5:34.5)/33.9,(bRear?35.5:34.5)/33.9);
+                if(Job>=From && Job<3.35)
+                    Prop(9+Role,Off,Out.Rotation()+FRotator(0,0,195.*SetAside),Scale);
+                if(Job>=T0-.05 && Job<OnEnd)
+                    Prop(11+Role,On,Out.Rotation()+FRotator(0,0,125.*(1.-NewLead)),Scale);
+                if(bOff)
                 {
-                    Crew.Prop[4+Role]->SetWorldLocationAndRotation(P.Hand[1]+GunAim*4.,GunAim.Rotation());
-                    Crew.Prop[4+Role]->SetVisibility(true);
+                    WheelOffByCar[Car]|=1u<<Corner;
+                    ++TireSamples;
                 }
             }
-            if(bHandling && Crew.Prop[Role].IsValid() && Lat(Tire)>LaneOuter+.185)
-            {
-                Crew.Prop[Role]->SetWorldLocationAndRotation(Tire,(Left*Side).Rotation());
-                Crew.Prop[Role]->SetVisibility(true);
-                WheelOffByCar[Car]|=1u<<Corner;
-                ++TireSamples;
-            }
-            if((bCarrySpare || bParkSpare) && Crew.Prop[Role].IsValid() && Lat(SpareCenter)>LaneOuter+.38)
-            {
-                Crew.Prop[Role]->SetWorldLocationAndRotation(SpareCenter,SpareAxis.Rotation());
-                Crew.Prop[Role]->SetVisibility(true);
-            }
+            else if(bLane && Job>=From && Job<OnEnd) ++NoLaneRoom;
             ++ActiveNow; ++LastVisible[Car];
-            const auto H=[&](FVector V){
+            for(const FVector& V:{P.Foot[0],P.Foot[1],P.Chest,P.Hand[0],P.Hand[1]})
                 for(int32 K=0;K<3;++K) PoseHash=HashCombineFast(PoseHash,GetTypeHash(FMath::RoundToInt(V[K]*10.)));
-            };
-            H(P.Foot[0]);H(P.Foot[1]);H(P.Chest);H(P.Hand[0]);H(P.Hand[1]);
         }
         if(!N && !Waiting) continue;
         PeakCrew=FMath::Max(PeakCrew,ActiveNow);
-        if(bReady)
+        if(bReady || Age>=8.78)
         {
             FrameWide();
             bCamera[Car]=FMath::Abs(Geometry->Delta(BoxS,T.s))<12.;
-            continue;
+            if(bReady) continue;
         }
-        const int32 Phase=Age<4.3?0:Age<8.65?1:Age<10.4?2:Age<15.?3:4;
+        else
+        {
+            // A high service cut sees both sides, rather than hiding the
+            // lane mechanic through the car from the old garage angle.
+            Eye[Car]=Geometry->ToUe(S+(Age<3.6?5.62:-5.62),Lateral-4.30,5.45);
+            Target[Car]=Geometry->ToUe(S+(Age<3.6?.72:-.78),Lateral,.69);
+            bWideCamera[Car]=true;
+            bCamera[Car]=true;
+        }
+        const int32 Phase=Age<1.97?0:Age<3.38?1:Age<4.43?2:Age<7.01?3:4;
         StageMask|=1u<<Phase;
         CarsSeen|=1u<<Car;
         ++Samples;
-        PeakCrew=FMath::Max(PeakCrew,ActiveNow);
         LastAge=Age;
         if(FirstShown==INDEX_NONE) { FirstShown=Frame; FirstCar=Car; FirstBay=Bay; }
-        if(Age<3.15 || Age>=17.65) FrameWide();
-        else
-        {
-            Eye[Car]=Geometry->ToUe(S-4.1,Lateral+4.30,3.15);
-            Target[Car]=Geometry->ToUe(S+.20,Lateral-.02,.84);
-        }
-        bCamera[Car]=true;
     }
     for(int32 I=0;I<Pool;++I)
     {
@@ -1108,6 +1147,7 @@ void FPitCrewPlayback::WriteReport(const FString& Path) const
         if(CarsSeen&(1u<<I)) ++ServiceCars;
         for(const auto& W:Stops[I]) if(FMath::Min(W.End,Scanned+1)-W.Start>SettleTime*SimFrameHz) ++StopsFound;
     }
+    const int32 Pick=ProbeCar>=0 && ProbeCar<Cars ? ProbeCar : 0;
     FFileHelper::SaveStringToFile(FString::Printf(TEXT(
         "observed_stops=%d\nservice_cars=%d\nsamples=%d\npeak_crew=%d\nactive_crew=%d\n"
         "selected_wide_camera=%d\nstage_mask=%u\nfirst_shown_frame=%lld\nfirst_car=%d\nfirst_bay=%d\n"
@@ -1115,12 +1155,12 @@ void FPitCrewPlayback::WriteReport(const FString& Path) const
         "lane_side_no_room=%d\nblocked_poses=%d\nmoving_rejected=%d\nlast_service_age=%.4f\npose_hash=%u\n"
         "ready_workers=%d\napproach_workers=%d\nrelease_workers=%d\n"
         "approach_samples=%d\nrelease_samples=%d\nmin_ready_margin_cm=%.3f\n"
-        "jack_samples=%d\ntire_samples=%d\nselected_body_lift_cm=%.3f\nselected_hub_lift_cm=%.3f\nselected_workers=%d\nselected_off_mask=%u\nmin_wheel_body_clearance_cm=%.3f\nwheel_body_clip_samples=%d\n"),
+        "jack_samples=%d\ntire_samples=%d\nselected_body_lift_cm=%.3f\nselected_hub_lift_cm=%.3f\nselected_workers=%d\nselected_off_mask=%u\ngt3_selected_leg_gap_cm=%.3f\ngt3_selected_axial_room_cm=%.3f\nmin_wheel_body_clearance_cm=%.3f\nwheel_body_clip_samples=%d\n"),
         StopsFound,ServiceCars,Samples,PeakCrew,ActiveNow,
         int32(ProbeCar>=0 && ProbeCar<Cars && bWideCamera[ProbeCar]),StageMask,FirstShown,FirstCar+1,FirstBay+1,
         LowestLaneGap,MinWorkerGap,NoLaneRoom,Blocked,MovingRejected,LastAge,PoseHash,ReadyNow,ApproachNow,ReleaseNow,ApproachSamples,ReleaseSamples,MinReadyMargin,JackSamples,TireSamples,BodyLiftCm(ProbeCar),HubLiftCm(ProbeCar),
         ProbeCar>=0 && ProbeCar<Cars ? LastVisible[ProbeCar] : 0,
-        ProbeCar>=0 && ProbeCar<Cars ? uint32(WheelOffByCar[ProbeCar]) : 0u,WheelBodyGap,WheelBodyClips),*Path);
+        ProbeCar>=0 && ProbeCar<Cars ? uint32(WheelOffByCar[ProbeCar]) : 0u,Gt3LegGap[Pick],Gt3WheelRoom[Pick],WheelBodyGap,WheelBodyClips),*Path);
 }
 
 void FPitCrewPlayback::Stop()
