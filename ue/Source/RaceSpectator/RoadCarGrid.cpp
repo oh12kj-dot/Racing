@@ -1,4 +1,6 @@
 #include "RoadCarGrid.h"
+#include "RoadSportRoster.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/World.h"
 #include "SimCoords.h"
 #include "SimRecording.h"
@@ -725,6 +727,8 @@ namespace RoadArt
         }
     };
 
+#include "RoadNewCoupeArt.h"
+
     FMesh Wheel(int32 Family,bool Front,double Side)
     {
         const auto& D=Carspec[Family];
@@ -846,42 +850,67 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
     using namespace RoadArt;
     auto* Surface=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_GT3CabinStable.M_GT3CabinStable"));
     auto* Glazing=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/CarEffects/M_GT3DayPoly.M_GT3DayPoly"));
-    if(!World || !Surface || !Glazing || Cars.Num()) return false;
+    auto* PaintMaster=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_VehicleMaster.M_VehicleMaster"));
+    if(!World || !Surface || !Glazing || !PaintMaster || Cars.Num()) return false;
     Cars.SetNum(SimMaxCars);
     FMesh Arm;
     Arm.Loft({{0.,5.,-5.,5.},{11.,4.5,-4.5,4.5},{20.,3.35,-3.35,3.35}},Fabric,.95,12);
     // Build the dense fixed topology once per family. Install takes a
     // private copy, so colours and registration can change between slots.
-    for(int Id=0;Id<3;++Id)
+    const auto InstallFamily=[&](int Id,auto& Body,const FMesh& Controls,const FMesh (&Wheels)[4])
     {
-        FCoach Body(Id,FColor(255,255,255,74));
-        Body.Shell();
-        Body.Canopy();
-        Body.Face(true);
-        Body.Face(false);
-        Body.Cabin();
-        const auto Controls=Steering(Id);
-        const FMesh Wheels[]={Wheel(Id,true,-1.),Wheel(Id,true,1.),Wheel(Id,false,-1.),Wheel(Id,false,1.)};
-        TArray<int32> Painted;
-        for(int V=0;V<Body.M.C.Num();++V) if(FMath::Abs(Body.M.C[V].A-74.f/255.f)<.001f) Painted.Add(V);
-        const int Start=Body.M.P.Num(),StartI=Body.M.I.Num();
-        for(int Index=Id;Index<SimMaxCars;Index+=3)
+        // Use the opaque PBR paint already cooked with the app. A single
+        // alpha tag separates exterior body panels from lamps and cabin trim;
+        // the latter keep the original readable textured material.
+        FMesh Panels, Trim;
+        TArray<int32> PanelMap, TrimMap;
+        PanelMap.Init(INDEX_NONE,Body.M.P.Num());
+        TrimMap.Init(INDEX_NONE,Body.M.P.Num());
+        const auto IsPaint=[&](int32 V) { return FMath::Abs(Body.M.C[V].A-74.f/255.f)<.001f; };
+        for(int32 I=0;I+2<Body.M.I.Num();I+=3)
         {
+            const bool bPaint=IsPaint(Body.M.I[I]) && IsPaint(Body.M.I[I+1]) && IsPaint(Body.M.I[I+2]);
+            FMesh& Part=bPaint ? Panels : Trim;
+            TArray<int32>& Remap=bPaint ? PanelMap : TrimMap;
+            for(int32 K=0;K<3;++K)
+            {
+                const int32 V=Body.M.I[I+K];
+                if(Remap[V]==INDEX_NONE)
+                {
+                    Remap[V]=Part.P.Add(Body.M.P[V]);
+                    Part.N.Add(Body.M.N[V]);
+                    Part.UV.Add(Body.M.UV[V]);
+                    Part.C.Add(Body.M.C[V]);
+                }
+                Part.I.Add(Remap[V]);
+            }
+        }
+        if(Panels.I.IsEmpty() || Trim.I.IsEmpty()) return false;
+        const int32 Start=Trim.P.Num(),StartI=Trim.I.Num();
+        for(int Index=0;Index<SimMaxCars;++Index)
+        {
+            if(RoadSportRoster::FamilyBySlot(Index)!=Id) continue;
             auto* Owner=World->SpawnActor<AActor>();
             if(!Owner) return false;
             FColor Colour=Paint.IsValidIndex(Index)? Paint[Index].ToFColor(true):Bright;
-            Colour.A=74;
-            auto Tint=FLinearColor::FromSRGBColor(Colour);
-            Tint.A=74.f/255.f;
-            for(int V:Painted) Body.M.C[V]=Tint;
-            Registration(Body.M,Body.PlatePos,Index+1);
+            FLinearColor Tint=FLinearColor::FromSRGBColor(Colour);
+            const float Luma=Tint.GetLuminance();
+            Tint=FMath::Lerp(FLinearColor(Luma,Luma,Luma,1.f),Tint,.86f);
+            Tint.A=1.f;
+            auto* PaintFinish=UMaterialInstanceDynamic::Create(PaintMaster,Owner);
+            if(!PaintFinish) return false;
+            PaintFinish->SetVectorParameterValue(TEXT("BaseColor"),Tint);
+            PaintFinish->SetScalarParameterValue(TEXT("Metallic"),.15f);
+            PaintFinish->SetScalarParameterValue(TEXT("Roughness"),.26f);
             auto& Car=Cars[Index];
-            Car.Shell=Body.M.Install(Owner,Surface);
-            Body.M.P.SetNum(Start,EAllowShrinking::No);
-            Body.M.N.SetNum(Start,EAllowShrinking::No);
-            Body.M.C.SetNum(Start,EAllowShrinking::No);
-            Body.M.UV.SetNum(Start,EAllowShrinking::No);
-            Body.M.I.SetNum(StartI,EAllowShrinking::No);
+            Car.Shell=Panels.Install(Owner,PaintFinish);
+            Registration(Trim,Body.PlatePos,Index+1);
+            Trim.Install(Owner,Surface);
+            Trim.P.SetNum(Start,EAllowShrinking::No);
+            Trim.N.SetNum(Start,EAllowShrinking::No);
+            Trim.C.SetNum(Start,EAllowShrinking::No);
+            Trim.UV.SetNum(Start,EAllowShrinking::No);
+            Trim.I.SetNum(StartI,EAllowShrinking::No);
             Body.Glass.Install(Owner,Glazing)->SetCastShadow(false);
             Car.Stop=Body.Stop.Install(Owner,Surface);
             Car.Stop->SetCastShadow(false);
@@ -892,6 +921,32 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             for(auto& Part:Car.Arm) Part=Arm.Install(Owner,Surface);
             for(int K=0;K<4;++K) Car.Wheel[K]=Wheels[K].Install(Owner,Surface);
             Owner->SetActorHiddenInGame(true);
+        }
+        return true;
+    };
+
+    // Both paths provide their own shell, glazing, lamps and suspension-aligned
+    // rolling meshes. They only share the playback mounting and registration.
+    for(int Id=0;Id<RoadSportRoster::FamilyCount;++Id)
+    {
+        const FColor BasePaint(255,255,255,74);
+        if(Id<3)
+        {
+            FCoach Body(Id,BasePaint);
+            Body.Shell();
+            Body.Canopy();
+            Body.Face(true);
+            Body.Face(false);
+            Body.Cabin();
+            const FMesh Wheels[]={Wheel(Id,true,-1.),Wheel(Id,true,1.),Wheel(Id,false,-1.),Wheel(Id,false,1.)};
+            if(!InstallFamily(Id,Body,Steering(Id),Wheels)) return false;
+        }
+        else
+        {
+            FNewCoach Body(Id,BasePaint);
+            Body.Build();
+            const FMesh Wheels[]={NewWheel(Id,true,-1.),NewWheel(Id,true,1.),NewWheel(Id,false,-1.),NewWheel(Id,false,1.)};
+            if(!InstallFamily(Id,Body,NewSteering(Id),Wheels)) return false;
         }
     }
     return true;
@@ -952,7 +1007,9 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimFrame& A,c
 bool FRoadCarGrid::View(int32 Index,bool bPassenger,FVector& Eye,FVector& Target)
 {
     if(Index<0 || Index>=SimMaxCars) return false;
-    Eye=FVector(bPassenger?-39.:-24.,bPassenger?37.:-37.,Index%3==2 ? 111. : 105.);
+    static constexpr double EyeHeight[]={105.,105.,111.,111.,105.};
+    static_assert(UE_ARRAY_COUNT(EyeHeight)==RoadSportRoster::FamilyCount);
+    Eye=FVector(bPassenger?-39.:-24.,bPassenger?37.:-37.,EyeHeight[RoadSportRoster::FamilyBySlot(Index)]);
     Target=FVector(320.,bPassenger?19.:-37.,66.);
     return true;
 }
