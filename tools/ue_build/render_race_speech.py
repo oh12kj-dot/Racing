@@ -109,6 +109,57 @@ CUES = [  # role, spoken English, Japanese subtitle
 BASE_CLIPS = 80  # crew 0, plain wording, cues 0-30: 78 clips for cues 0-29 plus the two takes of cue 30
 CALL_COUNT = len(CUES)  # must equal FRaceAudio::CallCount
 assert CALL_COUNT == 59, CALL_COUNT
+
+# Versioned extension. Old cue numbers and files remain byte-compatible.
+OPENING_DECK = [
+    # 59 GT3 / clear / five laps
+    [("Green flag! Five laps for the GT threes, with no scheduled stops.",
+      "グリーンフラッグ！ GT3は5周、予定されたピットストップはありません。"),
+     ("Away go the GT threes. It's a straight five-lap fight, decided on track.",
+      "GT3がスタート。5周のスプリント、勝負はコース上で決まります。")],
+    # 60 GT3 / clear / eight laps
+    [("Green flag for the GT threes. Eight laps, and everyone must make one stop.",
+      "GT3にグリーンフラッグ。8周で、全車に1回のピットストップが義務づけられています。"),
+     ("The GT three race is on. The pit window runs from lap three through lap five.",
+      "GT3のレースが始まりました。ピットウィンドウは3周目から5周目までです。")],
+    # 61 GT3 / rain / five laps
+    [("Green flag in the rain. The GT threes have five laps and start on wet tyres.",
+      "雨の中でグリーンフラッグ。GT3はウェットタイヤで5周のレースに挑みます。"),
+     ("We're racing in the wet. No scheduled stops in this five-lap GT three sprint.",
+      "ウェットでレース開始。GT3の5周スプリントに予定されたピットストップはありません。")],
+    # 62 GT3 / rain / eight laps
+    [("Green flag for the GT threes on wet tyres. One stop is mandatory in this eight-lap race.",
+      "ウェットタイヤを履いたGT3にグリーンフラッグ。8周で1回のピットストップが必須です。"),
+     ("Away in the rain. The GT threes can make their required stop on laps three through five.",
+      "雨の中でスタート。GT3の義務ピットストップは3周目から5周目に行えます。")],
+    # 63 Formula / five laps
+    [("Green flag for the Formula field. Five laps, and no scheduled stops.",
+      "フォーミュラにグリーンフラッグ。5周で、予定されたピットストップはありません。"),
+     ("The single-seaters launch. It's a five-lap sprint all the way to the flag.",
+      "シングルシーターがスタート。チェッカーまで5周のスプリントです。")],
+    # 64 Formula / eight laps
+    [("Green flag! The Formula drivers have eight laps and one mandatory tyre stop.",
+      "グリーンフラッグ！ フォーミュラは8周でタイヤ交換を伴うピットストップが1回必須です。"),
+     ("The single-seaters are away. The pit window opens on lap three and closes after lap five.",
+      "シングルシーターがスタート。ピットウィンドウは3周目に開き、5周目の終了で閉じます。")],
+    # 65 Road Sport / five laps
+    [("Green flag for Road Sport. Five laps, no planned stops, and road tyres on every car.",
+      "ロードスポーツにグリーンフラッグ。5周、予定されたピットストップはなく、全車が市販車用タイヤです。"),
+     ("The road cars are away. Five laps to settle it, without a scheduled pit stop.",
+      "市販車がスタート。予定されたピットストップなしの5周で勝負を決めます。")],
+    # 66 An observed gain of at least two places, stabilised before announcing.
+    [("A strong opening. Already up a couple of places from the grid.",
+      "好スタートです。グリッドからすでに2つ以上順位を上げています。"),
+     ("That's early progress. They've picked up at least two places since the start.",
+      "序盤から前進。スタート時より少なくとも2つ順位を上げています。")],
+]
+OPENING_FIRST = len(CUES)
+CUES += [[(CAST, *lines[0])] for lines in OPENING_DECK]
+OPENING_NAMES = (
+    "CastOpenGT3Dry5", "CastOpenGT3Dry8", "CastOpenGT3Wet5", "CastOpenGT3Wet8",
+    "CastOpenFormula5", "CastOpenFormula8", "CastOpenRoad5", "CastLaunchGain",
+)
+
 CUE_NAMES = [
     "Box", "ServiceDone", "StoppedAhead", "Retired", "RaceGreen", "LeadChange", "RaceFinish",
     "RadioGreen", "RadioAlongside", "RadioClear", "RadioLane", "RadioRejoin", "RadioPassed", "RadioLost", "RadioFlag",
@@ -121,7 +172,9 @@ CUE_NAMES = [
     "RadioSave", "RadioTwoToGo", "RadioLastLap", "RadioGoodStart", "RadioBadStart", "RadioDefend",
     "RadioNumPosition", "RadioNumGapAhead", "RadioNumGapBehind", "CastQuietLate",
 ]
-assert len(CUE_NAMES) == CALL_COUNT
+CUE_NAMES += OPENING_NAMES
+CALL_COUNT = len(CUES)
+assert CALL_COUNT == len(CUE_NAMES) == 67
 # Cues that keep their closing squelch off: the game appends a number piece that carries it (idea 6).
 OPEN_ENDED = {55, 56, 57}
 MAX_WORDINGS = 6  # FRaceAudio::MaxWordings: voice-N-v1 ... voice-N-v6
@@ -439,12 +492,20 @@ def check_tables() -> None:
 def gap(seconds: float) -> np.ndarray:
     return np.zeros(round(seconds*RATE),dtype="float32")
 
+
+for cue, takes in enumerate(OPENING_DECK, start=OPENING_FIRST):
+    VARIANTS[cue] = [[(CAST, *takes[1])]]
+
+
 def main():
     check_tables()
     p=argparse.ArgumentParser()
     p.add_argument("--model-dir", type=Path)
     p.add_argument("--out", type=Path)
     p.add_argument("--reuse", type=Path, help="Reuse matching local neural speech takes, never copy reference recordings")
+    p.add_argument("--opening-overlay",action="store_true",
+                   help="Render only the 32 new opening WAVs and a merged manifest against --reuse")
+    p.add_argument("--threads",type=int,default=2)
     p.add_argument("--count", action="store_true", help="Print the number of clips the bank holds and exit")
     a=p.parse_args()
     expected=clip_count()
@@ -457,7 +518,7 @@ def main():
     from kokoro_onnx import Kokoro
     a.out.mkdir(parents=True,exist_ok=True)
     options=ort.SessionOptions()
-    options.intra_op_num_threads=min(4,os.cpu_count() or 1)
+    options.intra_op_num_threads=max(1,min(a.threads,os.cpu_count() or 1))
     options.inter_op_num_threads=1
     sess=ort.InferenceSession(str(a.model_dir/"kokoro-fp32.onnx"),sess_options=options,providers=["CPUExecutionProvider"])
     class RateCompatibleSession:
@@ -475,8 +536,12 @@ def main():
     provider=RateCompatibleSession(sess)
     k=Kokoro.from_session(provider, str(a.model_dir/"voices.bin"))
     cache={}
-    if a.reuse is not None and (a.reuse/"speech-manifest.json").is_file():
-        for prior in json.loads((a.reuse/"speech-manifest.json").read_text(encoding="utf-8")):
+    reuse_manifest=a.reuse/"speech-manifest.json" if a.reuse is not None else None
+    prior_bank=json.loads(reuse_manifest.read_text(encoding="utf-8-sig")) if reuse_manifest and reuse_manifest.is_file() else []
+    if a.opening_overlay and (len(prior_bank)!=1136 or any(row.get("cue",-1)>=OPENING_FIRST for row in prior_bank)):
+        p.error("--opening-overlay requires --reuse with the complete legacy 1136-clip bank")
+    if not a.opening_overlay:
+        for prior in prior_bank:
             f=a.reuse/(prior.get("file") or f"voice-{prior['cue']}.wav")
             with wave.open(str(f),"rb") as w:
                 pcm=np.frombuffer(w.readframes(w.getnframes()),"<i2").astype(np.float32)/32767.
@@ -577,6 +642,15 @@ def main():
             line["say"]=say
         manifest.append(dict(entry,file=file,radio=True,frames=len(y),rate=RATE,lines=[line]))
         print(f"{file} {len(y)/RATE:.2f}s {voice}",flush=True)
+
+    if a.opening_overlay:
+        for i, lines in enumerate(CUES[OPENING_FIRST:],start=OPENING_FIRST):
+            render(i,lines)
+            for variant,(take,scale) in enumerate(wordings(i),start=1):
+                render(i,take,variant,scale)
+        assert len(manifest)==32 and len(prior_bank)+len(manifest)==expected
+        (a.out/"speech-manifest.json").write_text(json.dumps(prior_bank+manifest,ensure_ascii=False,indent=2),encoding="utf-8")
+        return
 
     # Base cues first (crew 0), so the 80 clips of the older layout come out in their old order.
     for i, lines in enumerate(CUES[:31]):

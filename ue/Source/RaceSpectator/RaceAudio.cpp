@@ -160,6 +160,9 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
 {
     bSingleSeater=bFormula;
     bRoadSport=bRoad;
+    bRaceOpeningCommitted=false;
+    RaceOpeningWording=ForcedOpeningWording=INDEX_NONE;
+    bGridPreviewPlayed=false;
     FParse::Value(FCommandLine::Get(),TEXT("SimAppAudioCapture="),CapturePath);
     bReferenceAcoustics=!CapturePath.IsEmpty() && FParse::Param(FCommandLine::Get(),TEXT("SimAppAudioReferenceAcoustics"));
     bCaptureNoDownshift=!CapturePath.IsEmpty() && FParse::Param(FCommandLine::Get(),TEXT("SimAppAudioCaptureNoDownshift"));
@@ -585,7 +588,10 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
         // Do not attribute earlier frames or another car's cue to the new view.
     }
     else if(Mode!=ESpeech::Off && LastFrame>=0) DispatchSpeech(Rec,LastFrame,I,Finish,Cabin,RaceLaps,Passes);
-    if(bGridPreview && !bGridPreviewPlayed && Mode==ESpeech::Broadcast)
+    // With a contextual deck the first spoken broadcast is the green flag,
+    // not a second, fixed preview talking over the start of the same race.
+    // A legacy bank keeps its original preview and format cues verbatim.
+    if(bGridPreview && !bGridPreviewPlayed && Mode==ESpeech::Broadcast && !HasOpeningDeck(RaceOpeningCue(RaceLaps)))
         bGridPreviewPlayed=PlaySpeech(Wetness>.5f ? Situational(ECall::CastGridPreviewWet) : ECall::CastGridPreview,3,I,INDEX_NONE);
     if(I<LastFrame || I-LastFrame>48) LastFrame=-1;
     double Score[MaxCars]={};
@@ -1222,6 +1228,8 @@ namespace
         {3,false,-1},{1,true,-1},{1,true,-1},{1,true,-1},{1,true,-1},{1,true,-1},
         {1,true,-1},{1,true,-1},{1,true,-1},{1,true,-1},{1,true,-1},{1,true,-1},                             // 43-54
         {1,true,-1},{1,true,-1},{1,true,-1},{2,false,30},                                                    // 55-58
+        {1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},                                                 // 59-62
+        {1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},                                                 // 63-66
     };
 
     uint64 SpeechHash(int64 Frame,int32 Salt,uint64 Seed)
@@ -1459,7 +1467,7 @@ bool FRaceAudio::NamesCar(ECall Kind)
     case ECall::LeadChange: case ECall::CastPitEntry: case ECall::CastPass: case ECall::CastLeadPressure:
     case ECall::CastPackBattle: case ECall::CastLeadClear: case ECall::CastFinalLap: case ECall::CastLeadPit:
     case ECall::CastClosing: case ECall::CastPitCompareRejoin: case ECall::CastPitCompareResult:
-    case ECall::CastPassFront: case ECall::CastFinalLapClose: case ECall::CastFastestLap:
+    case ECall::CastPassFront: case ECall::CastFinalLapClose: case ECall::CastFastestLap: case ECall::CastLaunchGain:
         return true;
     default:
         return false;
@@ -1704,11 +1712,62 @@ void FRaceAudio::ResetRadioFactHistory()
 void FRaceAudio::ResetBroadcastHistory()
 {
     BroadcastStories.Reset();
-    bQuietAnalysis=bMentionedFormat=bMentionedPitWindow=bMentionedFinal=false;
+    bQuietAnalysis=bMentionedFormat=bMentionedPitWindow=bMentionedFinal=bLaunchNews=false;
+    LaunchNewsCar=INDEX_NONE; LaunchNewsPosition=0; LaunchNewsSince=0;
     PendingFastest=INDEX_NONE; PendingFastestAt=-1;
     for(auto& T:BroadcastLastName) T=-600*SimFrameHz;
     FMemory::Memzero(BroadcastTakeUse);
     RecentBroadcastLines.Reset();
+}
+
+FRaceAudio::ECall FRaceAudio::RaceOpeningCue(uint32 Laps) const
+{
+    if(Laps!=5 && Laps!=8) return ECall::Count;
+    if(bRoadSport) return Laps==5 ? ECall::CastOpenRoad5 : ECall::Count;
+    if(bSingleSeater)
+        return Wetness>.5f ? ECall::Count : Laps==5 ? ECall::CastOpenFormula5 : ECall::CastOpenFormula8;
+    if(Wetness>.5f) return Laps==5 ? ECall::CastOpenGT3Wet5 : ECall::CastOpenGT3Wet8;
+    return Laps==5 ? ECall::CastOpenGT3Dry5 : ECall::CastOpenGT3Dry8;
+}
+
+bool FRaceAudio::HasOpeningDeck(ECall Kind) const
+{
+    if(Kind==ECall::Count) return false;
+    const int32 Cue=int32(Kind);
+    const uint8 Mask=ResolvedMask(Cue,RequestedMask(Cue,ESpeech::Broadcast,INDEX_NONE));
+    const auto& A=BankClip(0,Cue,0,Mask);
+    const auto& B=BankClip(0,Cue,1,Mask);
+    return !A.PCM.IsEmpty() && !B.PCM.IsEmpty() && !A.Lines.IsEmpty() && !B.Lines.IsEmpty() &&
+        A.Lines[0].English!=B.Lines[0].English;
+}
+
+bool FRaceAudio::PlayRaceOpening(ECall Kind,int64 Frame)
+{
+    if(!HasOpeningDeck(Kind)) return false;
+    static const TCHAR* Section=TEXT("RaceSpectator.SpeechOpenings");
+    const FString Key=FString::Printf(TEXT("Deck%d"),int32(Kind));
+    if(RaceOpeningWording==INDEX_NONE)
+    {
+        int32 Previous=INDEX_NONE;
+        if(GConfig) GConfig->GetInt(Section,*Key,Previous,GGameUserSettingsIni);
+        RaceOpeningWording=(Previous==0 || Previous==1) ? 1-Previous :
+            int32(SpeechHash(0,int32(Kind),VoiceSeed)&1);
+    }
+    ForcedOpeningWording=RaceOpeningWording;
+    const bool bPlayed=PlaySpeech(Kind,4,Frame,INDEX_NONE);
+    ForcedOpeningWording=INDEX_NONE;
+    if(!bPlayed) return false;
+    bMentionedFormat=true;
+    if(!bRaceOpeningCommitted)
+    {
+        bRaceOpeningCommitted=true;
+        if(GConfig)
+        {
+            GConfig->SetInt(Section,*Key,RaceOpeningWording,GGameUserSettingsIni);
+            GConfig->Flush(false,GGameUserSettingsIni);
+        }
+    }
+    return true;
 }
 
 bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int32 RepeatSec)
@@ -1744,7 +1803,8 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
         SquelchTailIndex=FMath::Max(ClipIndex,TailVoice->PCM.Num()-SquelchTailFrames);
     }
     int32 Wording=0, Joined=-1, Reply=0;
-    const FCastClip& Picked=PickWording(Crew,Next,Loaded,Frame,Wording);
+    const FCastClip& Picked=ForcedOpeningWording==INDEX_NONE ?
+        PickWording(Crew,Next,Loaded,Frame,Wording) : BankClip(Crew,Next,Wording=ForcedOpeningWording,Loaded);
     const uint64 Hash=SpeechHash(Frame,Next+101,VoiceSeed);
     TArray<FPiece,TInlineAllocator<4>> Pieces;
     FSubtitleLine Name;
@@ -1997,7 +2057,8 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
                 if(S.run_state!=SIM_RUN_RUNNING) continue;
                 if(S.position==1) Lead=C; else if(S.position==2) Second=C;
             }
-            if(bGreen) PlaySpeech(bWet ? Situational(ECall::RaceGreenWet) : ECall::RaceGreen,4,I,INDEX_NONE);
+            if(bGreen && !PlayRaceOpening(RaceOpeningCue(RaceLaps),I))
+                PlaySpeech(bWet ? Situational(ECall::RaceGreenWet) : ECall::RaceGreen,4,I,INDEX_NONE);
             if(I==Finish)
             {
                 // Idea 3: a close finish when the second car is within a second of the line.
@@ -2041,8 +2102,34 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
             if(PendingFastest!=INDEX_NONE && Clip<0 && I-PendingFastestAt>=SimFrameHz &&
                 PlaySpeech(ECall::CastFastestLap,2,I,PendingFastest,10)) PendingFastest=INDEX_NONE;
             if(I%15!=0 || SinceGreen<7*SimFrameHz) continue;
-            if(!bMentionedFormat && SinceGreen<=26*SimFrameHz && (RaceLaps==5 || RaceLaps==8))
+            if(!bMentionedFormat && !bRaceOpeningCommitted && SinceGreen<=26*SimFrameHz && (RaceLaps==5 || RaceLaps==8))
                 bMentionedFormat=PlaySpeech(RaceLaps==5 ? ECall::CastFormat5 : ECall::CastFormat8,1,I,Lead);
+            if(bRaceOpeningCommitted && !bLaunchNews && SinceGreen>=9*SimFrameHz &&
+                SinceGreen<=32*SimFrameHz && HasCue(ECall::CastLaunchGain,BroadcastMask))
+            {
+                int32 Candidate=INDEX_NONE, MaxGain=1;
+                for(int32 C=0;C<Cars;++C)
+                {
+                    const auto& S=B.Status[C];
+                    if(!OnTrack(S) || S.laps!=First.laps || S.speed_mps<15. || S.position==0) continue;
+                    const int32 Gain=int32(GridPos[C])-int32(S.position);
+                    if(Gain>MaxGain || (Gain==MaxGain && C==LaunchNewsCar))
+                    { Candidate=C; MaxGain=Gain; }
+                }
+                const uint32 Position=Candidate==INDEX_NONE ? 0 : B.Status[Candidate].position;
+                if(Candidate!=LaunchNewsCar || Position!=LaunchNewsPosition)
+                { LaunchNewsCar=Candidate; LaunchNewsPosition=Position; LaunchNewsSince=I; }
+                if(Candidate!=INDEX_NONE && I-LaunchNewsSince>=2*SimFrameHz &&
+                    I-LastKind[int32(ECall::CastPass)]>=8*SimFrameHz &&
+                    I-LastKind[int32(ECall::CastPassFront)]>=8*SimFrameHz &&
+                    I-LastKind[int32(ECall::LeadChange)]>=8*SimFrameHz)
+                {
+                    bLaunchNews=PlaySpeech(ECall::CastLaunchGain,1,I,Candidate);
+                    if(bLaunchNews && (!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty()))
+                        VoiceTrace+=FString::Printf(TEXT("voice_launch tick=%lld car=%d grid=%d position=%u\n"),
+                            I,Candidate+1,int32(GridPos[Candidate]),Position);
+                }
+            }
             if(!bMentionedFinal && RaceLaps>1 && LapNow==RaceLaps && Length>0. && First.s<Length*.23)
             {
                 const bool bClose=Second!=INDEX_NONE && OnTrack(B.Status[Second]) && Behind(First,B.Status[Second])<1.2;
