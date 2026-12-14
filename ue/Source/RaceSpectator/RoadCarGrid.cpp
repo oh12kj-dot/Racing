@@ -19,10 +19,13 @@ namespace RoadArt
         double Cowl, Hatch, Brow, Crown, Eave;
         double NoseZ, FenderZ, BeltZ, HaunchZ, TailZ;
     };
+    // Nose and Tail locate the section planes, not the extremities:
+    // include the projecting nose, valance, registration and roof scallops
+    // when matching overall length and height to the simulation in cm.
     constexpr FShape Carspec[] = {
-        {123.5,214.,224.,93.25,129.4,33.055,33.755, 65.,163.,-6.,68.,60., 65.,79.,87.,92.,88.},
-        {127.5,221.,217.,92.25,131.5,34.330,33.755, 68.,191.,-3.,82.,61., 63.,80.,86.,91.,88.},
-        {135.95,224.,257.,95.8,140.,34.330,35.130, 77.,194.,3.,92.,63., 78.,87.,93.,98.,97.}
+        {123.5,208.46,224.,93.25,130.15,33.055,33.755, 66.,155.,-6.,62.,60., 67.,80.,87.,93.,87.},
+        {127.5,220.98,217.,92.25,131.61,34.330,33.755, 68.,193.,-3.,74.,61., 65.,81.,86.,91.,88.},
+        {135.95,227.81,257.,95.8,139.71,34.330,35.130, 79.,189.,6.,82.,63., 79.,88.,93.,98.,97.}
     };
     double Sat(double T) { return FMath::Clamp(T,0.,1.); }
     double Ease(double T) { T=Sat(T); return T*T*(3.-2.*T); }
@@ -80,13 +83,19 @@ namespace RoadArt
                 Id==1 ? 2.5*Bell((V-.62)/.14)*Bell((T-.58)/.3) :
                         3.9*Bell((V-.49)/.10)*Bell((T-.67)/.42)
                 : (Id==0 ? 4.8 : 2.6)*Bell((V-.47)/.11);
-            const double EndTuck=Rolloff+4.*Low+4.*Sq(V)-Chin+Cove;
+            // Draw the headlamp ends back into the fender and lift
+            // the shoulders away from the centre of the grille.
+            const double BrowSweep=Front ? (Id==0 ? 6.8 : Id==1 ? 9.3 : 2.6)
+                *Bell((V-.86)/.21)*Bell((T-.774)/.224) : 0.;
+            const double EndTuck=Rolloff+4.*Low+4.*Sq(V)-Chin+Cove+BrowSweep;
             const double Ax=Q+(Front?-1.:1.)*Over*EndTuck;
             const double PowerBulge=Id==2 ? 3.5*Ease((.51-T)/.12)*Ease((D.Nose-Q)/36.) :
                 Id==1 ? 4.1*Bell(T/.265) : 2.35*Bell(T/.27);
             const double Crown=(Id==0 ? 7.4 : 4.15)*Arch*Bell((T-.81)/.17)
                 -5.*Sq(Sq(Sq(T))) + PowerBulge*Ease(Q/78.) + (Id==0 ? 1.8*Bell((T-.61)/.081)*Bell((Q-152.)/55.):0.);
-            const double H=Top(Q)+Crown;
+            const double BrowLift=Front ? (Id==0?8.2:Id==1?7.3:1.12)
+                *Over*Bell((T-.754)/.263) : 0.;
+            const double H=Top(Q)+Crown+BrowLift;
             return {Ax,U*W,FMath::Lerp(14.,H,V)};
         }
         static constexpr double Opening=.89;
@@ -224,7 +233,7 @@ namespace RoadArt
                         return Pane(V,C);
                     },Colour);
                 };
-                const double Pillar=Id==0 ? .293 : Id==1 ? .209 : .225;
+                const double Pillar=Id==0 ? .314 : Id==1 ? .262 : .282;
                 const double Post=Id==2?.432:.397;
                 PaneRow(0.,Pillar,RoofColour,M);
                 PaneRow(Pillar,Post,Ice,Glass);
@@ -254,9 +263,9 @@ namespace RoadArt
                 if(S>0.) for(double Side:{-1.,1.})
                 {
                     const double U=Side*.43;
-                    M.Rod(Wind(.034,U+.165),Wind(.091,U-.02),.66,Black,7);
+                    M.Rod(Wind(.006,U+.165),Wind(.056,U-.02),.66,Black,7);
                     for(int K=0;K<10;++K)
-                        M.Rod(Wind(.091,U-.35+.07*K)+Z*.35,Wind(.091,U-.28+.07*K)+Z*.35,.46,Black,6);
+                        M.Rod(Wind(.056,U-.35+.07*K)+Z*.35,Wind(.056,U-.28+.07*K)+Z*.35,.46,Black,6);
                 }
                 for(double V:{0.,1.})
                 {
@@ -292,6 +301,7 @@ namespace RoadArt
                 return Skin(Q,U,V+Cover)-Sign*X*Depth;
             };
             enum EPort { Intake, Beam, Tail, Solid, Exhaust };
+            const double LensPower=Id==2?.20:Id==1 && !Front?.33:Id==0 && !Front?.57:Id==0?.61:.79;
             const auto Cell=[&](double Left,double Right,double Bottom,double TopV,EPort Type) {
                 const double S=Left+Right>0.? 1.:-1.;
                 const bool IsLight=Type==Beam || Type==Tail;
@@ -308,17 +318,17 @@ namespace RoadArt
                 const double Width=Type==Exhaust?(Id==2?.66:.34):IsLight?(Id==2?.952:.91):
                     Id==0 ? (Outer?.795:.873) : Id==2 ? (Outer?.762:.922):.924;
                 const double Height=Type==Exhaust?.58 : IsLight ?
-                    (Id==0 ? (Front?.56:.385) : Id==1 ? (Front?.69:.56) : Front?.254:.56) :
+                    (Id==0 ? (Front?.59:.315) : Id==1 ? (Front?.705:.49) : Front?.249:.56) :
                     Id==2 ? (Bottom>.01?.845:.63) : .847;
                 const auto Inside=[&](double U,double V,double Depth) {
                     const double Out=U*S;
                     const double Tilt=IsLight ?
-                       (Id==0 ? (Front?.26*Out-.025:.237*Out+.095) :
-                        Id==1 ? (Front?.29*Out+.068*Sq(Out):.035*Out+.04) : Front?.26+.08*Out:-.041*Out) :
+                       (Id==0 ? (Front?.202*Out+.042:.23*Out+.158) :
+                        Id==1 ? (Front?.231*Out+.065*Sq(Out):.035*Out+.04) : Front?.26+.08*Out:-.041*Out) :
                         Type==Exhaust ? -.135 : Id==2 && Type==Intake ? (Bottom>.01?-.01:-.13) : 0.;
                     const double Taper=Type==Intake ? (Id==0 ? (Outer?1.-.115*V:1.-.118*V) :
-                        Id==2 ? (Bottom>.01?1.+.055*V:Outer?1.-.139*V:1.-.11*V) : 1.):1.;
-                    const double Sweep=IsLight ? (Id==0 ? 1.+.236*Out : Id==1 && Front ? 1.+.15*Out : 1.) : 1.;
+                        Id==2 ? (Bottom>.01?1.-.096*V:Outer?1.-.139*V:1.-.11*V) : 1.):1.;
+                    const double Sweep=IsLight ? (Id==0 ? 1.+.244*Out : Id==1 && Front ? 1.+.135*Out : 1.) : 1.;
                     const double Bevel=Id==2 && Type==Intake ?
                         (Bottom>.01?.231:.17)*Ease((FMath::Abs(U)-.68)/.34):0.;
                     const double Edge=Type==Intake && Id==0 && Outer ? -.123*Out : 0.;
@@ -335,7 +345,7 @@ namespace RoadArt
                     const double W=FMath::Max(FMath::Abs(C),FMath::Abs(B));
                     if(Row==0) return P(C/W,B/W);
                     const double Power=Type==Exhaust ? (Id==2?.52:1.) :
-                        IsLight ? (Id==2?.20:Id==1 && !Front?.33:Id==0 && !Front?.57:.79) :
+                        IsLight ? LensPower :
                         Id==1?.18:Id==0?.37:Bottom>.01?.129:.21;
                     const double Scale=Row==1?1.036:Row==2?1.:Row==3?.945:Row==4?.91:.0;
                     const double Dp=Row==1?0.:Row==2?.26:Row==3?1.:IsLight?6.4:Type==Exhaust?12.:10.;
@@ -378,7 +388,7 @@ namespace RoadArt
                     // at the wraparound. These radial strips conform to the skin.
                     Glass.Patch(9,64,[&](int J,int K) {
                         const double A=Sign*2.*UE_DOUBLE_PI*K/64., R=J/8.;
-                        const double Power=Id==2?.20:Id==1 && !Front?.33:Id==0 && !Front?.57:.79;
+                        const double Power=LensPower;
                         return Inside(FMesh::Round(FMath::Cos(A),Power)*R,
                             FMesh::Round(FMath::Sin(A),Power)*R,.26-1.23*(1.-Sq(R)));
                     },Front?Ice:FColor(117,52,58,65),true);
@@ -484,9 +494,9 @@ namespace RoadArt
                         M.Rod(Inside(K*.15,-.71,6.),Inside(K*.15,.71,6.),.38,Black,5);
                 }
             };
-            const double Band=Front ? Id==2?.385:Id==1?.568:.55 : Id==2?.608:Id==1?.613:.594;
-            const double Split=Front?(Id==0?.413:Id==1?.639:.584):Id==0?.408:Id==1?.36:.47;
-            const double Centre=Front?(Id==0?.193:Id==1?.422:.536):Id==0?.236:.337;
+            const double Band=Front ? Id==2?.369:Id==1?.552:.536 : Id==2?.608:Id==1?.613:.594;
+            const double Split=Front?(Id==0?.389:Id==1?.61:.584):Id==0?.408:Id==1?.36:.47;
+            const double Centre=Front?(Id==0?.205:Id==1?.431:.578):Id==0?.236:.337;
             const double Lower=Front ? Band : Id==0?.304:Id==1?.322:.253;
             Cell(-Split,Split,0.,Lower,Front?Intake:Solid);
             if(!Front) Cell(-1.,1.,Lower,Band,Solid);
@@ -506,8 +516,8 @@ namespace RoadArt
                     // on the A90, diagonal crease on the Z.
                     M.Patch(2,19,[&](int J,int K) {
                         const double U=K/18.;
-                        const double A=Id==0 ? .822+.061*U : Id==1 ? .914-.274*U : .929-.239*U;
-                        const double V=Id==0 ? .776-.245*U : Id==1 ? .557-.255*U : .432-.061*U;
+                        const double A=Id==0 ? .856+.055*U : Id==1 ? .914-.274*U : .929-.239*U;
+                        const double V=Id==0 ? .687-.176*U : Id==1 ? .557-.255*U : .432-.061*U;
                         return At(S*(A+J*(Id==0?.043*(1.-U):.004)),V,-.49);
                     },Id==0 ? Black:Hide);
                 }
@@ -586,6 +596,40 @@ namespace RoadArt
             for(double S:{-1.,1.})
                 M.Loft({{-75.,8.,15.,24.,S*65.},{10.,8.,15.,24.,S*67.},
                     {54.,9.,15.,35.,S*64.},{72.,6.,15.,54.,S*60.}},Fabric,.38,12);
+            // Match the defroster pad to the actual windscreen foot. A
+            // generic dash leaves the tall fastback bonnet visible underneath.
+            M.Patch(10,45,[&](int J,int K) {
+                const double T=J/9., U=K/22.-1.;
+                const FVector Rear(40.,U*70.,80.1-2.*Sq(U));
+                return FMath::Lerp(Rear,Skin(D.Cowl,U*Opening),T)+Z*(1.5*T*(1.-T));
+            },Hide);
+            for(double S:{-1.,1.})
+            {
+                M.Patch(2,19,[&](int J,int K) {
+                    const double U=S*(.12+.62*K/18.);
+                    const double T=.79+.053*J;
+                    return FMath::Lerp(FVector(40.,U*70.,80.1-2.*Sq(U)),
+                        Skin(D.Cowl,U*Opening),T)+Z*(.16+1.5*T*(1.-T));
+                },Black);
+                M.Patch(2,30,[&](int J,int K) {
+                    const double Q=FMath::Lerp(-85.,D.Cowl,K/29.);
+                    return J ? Skin(Q,S*Opening) : FVector(Q,S*69.,79.);
+                },Hide);
+            }
+            // Close the luggage shelf and the narrow returns up to the
+            // C-pillars; no view from the backlight into the wheel wells.
+            M.Patch(13,41,[&](int J,int K) {
+                const double T=J/12., U=K/20.-1.;
+                const FVector Front(-84.,U*69.,73.8-2.1*Sq(U));
+                return FMath::Lerp(Front,Skin(-D.Hatch,U*Opening),T)-Z*(4.*T*(1.-T));
+            },Fabric);
+            for(double S:{-1.,1.})
+                M.Patch(2,28,[&](int J,int K){
+                    const double T=K/27.;
+                    const FVector A=Skin(-D.Hatch,S*Opening);
+                    return J ? Skin(FMath::Lerp(-84.,-D.Hatch,T),S*Opening) :
+                        FMath::Lerp(FVector(-84.,S*69.,71.7),A,T)-Z*(4.*T*(1.-T));
+                },Hide);
             // Console, gear gaiter, selector and twin cup wells.
             M.Loft({{-69.,10.,16.,43.},{-25.,11.,16.,47.},{8.,12.,16.,45.},
                 {35.,14.,16.,61.},{51.,16.,16.,70.}},Hide,.36,12);
@@ -696,10 +740,21 @@ namespace RoadArt
                 M.Loft({{20.7,.99,60.,61.6,U},{23.,1.04,60.,61.6,U}},Hide,.3,8);
                 M.Line({20.57,U-.47,60.8},{20.57,U+.47,60.8},-X,.22,K==4?Ruby:Ice);
             }
-            for(double U:{-59.,Id==1?19.:-7.,Id==1?33.:7.,57.})
+            for(double U:{-59.,-7.,7.,57.})
             {
-                const double A=Id==1 ? 72.:Id==2?68.:70.;
-                M.Loft({{24.07,5.95,A-2.54,A+2.54,U},{29.,6.34,A-2.88,A+2.88,U}},Id==0?Hide:Steel,.35,16);
+                if(Id==1 && FMath::Abs(U)>20.)
+                {
+                    M.Rod({22.,U,73.},{31.,U,73.},5.1,Hide,20);
+                    M.Rod({21.8,U,73.},{28.,U,73.},4.34,Black,20);
+                    for(int K=-2;K<=2;++K)
+                    {
+                        const double Span=3.88-.38*Sq(K);
+                        M.Line({21.6,U-Span,73.+K*1.4},{21.6,U+Span,73.+K*1.4},-X,.37,Hide);
+                    }
+                    continue;
+                }
+                const double A=Id==1 ? 79.67:Id==2?68.:70.;
+                M.Loft({{24.07,5.95,A-2.54,A+2.54,U},{29.,6.34,A-2.88,A+2.88,U}},Id==2?Steel:Hide,.35,16);
                 M.Loft({{24.,5.5,A-2.,A+2.,U},{29.,6.,A-2.5,A+2.5,U}},Black,.35,16);
                 for(int K=-1;K<=1;++K) M.Line({23.96,U-5.,A+K},{23.96,U+5.,A+K},-X,.19,Steel);
             }
