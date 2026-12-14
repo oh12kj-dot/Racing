@@ -314,14 +314,16 @@ struct FCivicGr86Coach
             const bool Lamp=Kind==Headlamp || Kind==Taillamp;
             const double Side=L+R>0.?1.:-1.;
             const double Power=Kind==Outlet?.64:Kind==Grille?(Civic?.18:.23):
-                Kind==Duct?.34:Kind==Headlamp?(Civic?.43:.64):.36;
+                Kind==Duct?(Civic&&Front?.31:.34):Kind==Headlamp?(Civic?.52:.64):.36;
             const auto Inner=[&](double U,double V,double Depth=0.) {
                 const double T=U*Side;
                 double U0=U,V0=V;
                 if(Kind==Headlamp)
                 {
-                    U0*=.937; V0=V*(Civic?.475:.545)*(1.+(Civic?-.10:.28)*T)+
-                        (Civic?-.035:.397)*T+(Civic?.108:.226);
+                    U0*=Civic?.989:.937;
+                    V0=Civic
+                        ? .162+.31*T+.035*Sq(T)+V*.559*(1.-.57*Ease((T-.24)/.76))
+                        : .226+.397*T+V*.545*(1.+.28*T);
                 }
                 else if(Kind==Taillamp)
                 {
@@ -330,14 +332,15 @@ struct FCivicGr86Coach
                 }
                 else if(Kind==Grille)
                 {
-                    U0*=.935*(1.-(Civic?-.035:-.15)*V);
                     const bool Upper=D0>.1;
+                    U0*=Civic?(Upper?.983:.94)*(1.-(Upper?.018:.076)*V):.935*(1.+.15*V);
                     V0=(Civic?(Upper?.55:.89):.81)*V-(Civic?(Upper?-.139:.035):.13);
+                    if(Civic&&Upper) V0+=.088*Sq(U);
                 }
                 else if(Kind==Duct)
                 {
-                    U0=U*(Civic?.76:.67)*(1.+.16*V)+Side*.085*V;
-                    V0=V*(Civic?.81:.77)-.086*T;
+                    U0=U*(Civic?.854:.67)*(1.+(Civic?.105:.16)*V)+Side*.085*V;
+                    V0=V*(Civic?.76:.77)-.086*T-(Civic?.085:0.);
                 }
                 else { U0*=Civic?.705:.54; V0=V*.55-.12; }
                 return P(FMath::Clamp(U0,-.992,.992),FMath::Clamp(V0,-.992,.992),Depth);
@@ -377,18 +380,36 @@ struct FCivicGr86Coach
                         if(bBrake) Stop.Rod(P0+S*X*.25,P1+S*X*.25,Width*.973,Hot,8);
                     }
                 };
-                if(Front)
+                if(Front&&Civic)
                 {
-                    for(int K=0;K<(Civic?3:1);++K)
+                    // The light is one tapering cover over adjacent reflector
+                    // facets; separate round projector rings read like holes.
+                    for(int K=0;K<3;++K)
                     {
-                        const double U=Civic?(-.53+.51*K):.07;
-                        const FVector C=Inner(Side*U,-.103,3.7);
-                        Optics.Projector(M,C,X+Side*Y*(Civic?.13:.35)+Z*(Civic?.06:.20),Civic?2.04:3.96);
+                        const double U=-.60+K*.389;
+                        const auto Cell=[&](double S0,double T0,double Depth) {
+                            return Inner(Side*(U+.153*S0+.028*T0),-.09+.397*T0,Depth);
+                        };
+                        M.Patch(7,13,[&](int J,int I) {
+                            const double S0=I/6.-1., T0=J/3.-1.;
+                            return Cell(S0,T0,3.79-1.41*Sq(T0)-.48*Sq(S0));
+                        },FColor(113,121,130,120));
+                        M.Patch(2,13,[&](int J,int I) {
+                            const double S0=I/6.-1.;
+                            return Cell(S0,J?-.11:-.38,2.55+.42*Sq(S0));
+                        },FColor(161,163,166,116));
                     }
+                    Strip([&](double T){
+                        return FVector2D(-.93+1.85*T,.70-.17*Sq(T)-.09*Ease((T-.87)/.13));
+                    },false,.35,16,Ice);
+                }
+                else if(Front)
+                {
+                    const FVector C=Inner(Side*.07,-.103,3.7);
+                    Optics.Projector(M,C,X+Side*Y*.35+Z*.20,3.96);
                     Strip([&](double T){return FVector2D(-.88+1.72*T,
-                        (Civic?.57:.52)-.16*Sq(T)-(Civic?.22:.64)*Ease((T-.81)/.19));},
-                        false,Civic?.47:.54,12,Ice);
-                    if(!Civic) Strip([&](double T){return FVector2D(.74-.47*T,-.19-.43*FMath::Sin(T*UE_DOUBLE_PI*.5));},
+                        .52-.16*Sq(T)-.64*Ease((T-.81)/.19));},false,.54,12,Ice);
+                    Strip([&](double T){return FVector2D(.74-.47*T,-.19-.43*FMath::Sin(T*UE_DOUBLE_PI*.5));},
                         false,.53,10,Ice);
                 }
                 else
@@ -416,8 +437,34 @@ struct FCivicGr86Coach
             }
             if(Kind==Duct)
             {
-                for(int K=0;K<4;++K)
-                   M.Rod(Inner(-.65,-.61+K*.37,6.3),Inner(.65,-.62+K*.37,5.6),.68,Hide,8,.6);
+                if(Civic&&Front)
+                {
+                    // Honda fills this bumper pod in body colour. Only the
+                    // stepped outer clearance and the outlet along the base
+                    // stay dark, rather than a full-height black rectangle.
+                    const auto Pod=[&](FVector2D A,double R,double Dp) {
+                        const double U=.84*R*A.X-Side*.102-Side*.102*R*A.Y;
+                        const double V=.833*R*A.Y+.113;
+                        return Inner(U,V,Dp);
+                    };
+                    M.Patch(3,64,[&](int J,int K) {
+                        FVector2D A,B; Ring(K,A,B);
+                        return Pod(A,1.008-J*.004,J?1.23-.39*J:4.21);
+                    },Paint,true);
+                    const int32 Start=M.P.Num();
+                    M.Patch(13,64,[&](int J,int K) {
+                        FVector2D A,B; Ring(K,A,B);
+                        const double R=1.-J/13.;
+                        return Pod(A,R,.45-.63*(1.-Sq(R)));
+                    },Paint,true);
+                    const int32 End=M.P.Num();
+                    M.Vertex(Pod(FVector2D(0.,0.),0.,-.18),X,Paint);
+                    for(int K=0;K<64;++K) M.Tri(End,Start+12*64+K,Start+12*64+(K+1)%64);
+                    for(double V:{-.83,-.735})
+                        M.Rod(Inner(-.72,V,3.57),Inner(.72,V,3.57),.26,Hide,8,.7);
+                }
+                else for(int K=0;K<4;++K)
+                    M.Rod(Inner(-.65,-.61+K*.37,6.3),Inner(.65,-.62+K*.37,5.6),.68,Hide,8,.6);
             }
         };
 
@@ -425,7 +472,7 @@ struct FCivicGr86Coach
         {
             const double Band=Civic?.661:.619;
             const double Low=Civic?.559:.631;
-            const double Up=Civic?.485:.444;
+            const double Up=Civic?.407:.444;
             Tile(-Up,Up,Band,1.,Civic?Grille:Painted,Paint);
             Tile(-Low,Low,0.,Band,Grille,Paint);
             for(double Side:{-1.,1.})
