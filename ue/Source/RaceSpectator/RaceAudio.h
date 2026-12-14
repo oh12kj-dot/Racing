@@ -173,7 +173,7 @@ private:
     uint32 PaceShown=0, PaceCandidate=0;
     int64 PaceSince=0, StintSince=-1;
     int32 HeardPosition=0, CandidatePosition=0;
-    int64 PositionSince=0, DefendSince=-1;
+    int64 PositionSince=0;
     FString SpeechTagEn, SpeechTagJa;              // car tag for subtitles when no callout was spoken
     bool bTagEveryLine=false;
     uint64 VoiceSeed=0;
@@ -188,8 +188,23 @@ private:
     int32 StableLeader=INDEX_NONE, CandidateLeader=INDEX_NONE, Hazard=INDEX_NONE, AnnouncedHazard=INDEX_NONE;
     int64 LeaderSince=0, HazardSince=0, LastCall=-3600;
     int64 LastKind[static_cast<int32>(ECall::Count)]={};
-    static constexpr int32 BroadcastThemeCount=4;
-    int64 BroadcastLastTheme[BroadcastThemeCount];
+    enum class EBattleBeat : uint8 { None, Closing, Pressure, Alongside, Clear, Passed };
+    struct FBattleStory
+    {
+        EBattleBeat Beat=EBattleBeat::None, Heard=EBattleBeat::None;
+        int64 Observed=-1, Since=0, HeardAt=-1;
+        double HeardGap=0.;
+    };
+    TMap<int32,FBattleStory> BroadcastStories, RadioStories;
+    static int32 StoryKey(int32 A,int32 B) { return FMath::Min(A,B)*MaxCars+FMath::Max(A,B); }
+    bool PlayBattle(TMap<int32,FBattleStory>& Stories,EBattleBeat Beat,ECall Cue,
+        int64 Frame,int32 Car,int32 Opp,double Gap,int32 Priority=1);
+    void RememberPass(TMap<int32,FBattleStory>& Stories,int64 Frame,int32 Car,int32 Opp);
+    int32 PendingFastest=INDEX_NONE;
+    int64 PendingFastestAt=-1;
+    bool bQuietAnalysis=false;
+    int32 GapAheadCar=INDEX_NONE, GapBehindCar=INDEX_NONE;
+    double LastGapAhead=0., LastGapBehind=0.;
     int64 BroadcastLastName[MaxCars];
     int64 BroadcastLastFrame=-1;
     uint16 BroadcastTakeUse[static_cast<int32>(ECall::Count)][1+MaxWordings]={};
@@ -197,7 +212,7 @@ private:
     int32 Alongside=INDEX_NONE, Clearing=INDEX_NONE, ClosingOn=INDEX_NONE;
     int64 AlongsideSince=0, ClearanceSince=0, ClosingSince=0;
     int32 TrackedLeader=INDEX_NONE, TrackedSecond=INDEX_NONE;
-    double TrackedGap=0.;
+    double TrackedGap=0., PreviousTrackedGap=0.;
     int64 GapSince=0;
     bool bGridPreviewPlayed=false;
     bool bCalledAlongside=false, bMentionedFormat=false, bMentionedPitWindow=false, bMentionedFinal=false, bRadioFinished=false;

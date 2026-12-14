@@ -1671,19 +1671,22 @@ void FRaceAudio::ResetSpeech()
     for(auto& N:LastKind) N=-600*SimFrameHz;
     Alongside=Clearing=ClosingOn=INDEX_NONE;
     AlongsideSince=ClearanceSince=ClosingSince=0;
-    TrackedLeader=TrackedSecond=INDEX_NONE; TrackedGap=0.; GapSince=0;
+    TrackedLeader=TrackedSecond=INDEX_NONE; TrackedGap=PreviousTrackedGap=0.; GapSince=0;
+    RadioStories.Reset();
+    GapAheadCar=GapBehindCar=INDEX_NONE; LastGapAhead=LastGapBehind=0.;
+    PendingFastest=INDEX_NONE; PendingFastestAt=-1;
     bCalledAlongside=bMentionedFormat=bMentionedPitWindow=bMentionedFinal=bRadioFinished=false;
     for(int32 C=0;C<CallCount;++C) LastWording[C]=LastReply[C]=LastLead[C]=-1;
     bHistoryKnown=false; HistoryTo=-1;
     bTyresIn=bTyresCold=bMentionedTwoToGo=bMentionedLastLap=bMentionedStart=false;
     PaceShown=PaceCandidate=MAX_uint32; PaceSince=0; StintSince=-1;
-    HeardPosition=CandidatePosition=0; PositionSince=0; DefendSince=-1;
+    HeardPosition=CandidatePosition=0; PositionSince=0;
     PendingNumber=INDEX_NONE;
 }
 
 void FRaceAudio::ResetBroadcastHistory()
 {
-    for(auto& T:BroadcastLastTheme) T=-600*SimFrameHz;
+    BroadcastStories.Reset(); bQuietAnalysis=false;
     for(auto& T:BroadcastLastName) T=-600*SimFrameHz;
     FMemory::Memzero(BroadcastTakeUse);
     RecentBroadcastLines.Reset();
@@ -1694,23 +1697,6 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
 {
     const bool bCast=Speech==ESpeech::Broadcast;
     if(bCast && Frame<BroadcastLastFrame) ResetBroadcastHistory(); // an explicit rewind
-    int32 Theme=INDEX_NONE, ThemeHold=0;
-    if(bCast)
-    {
-        switch(Kind)
-        {
-        case ECall::CastClosing: case ECall::CastLeadPressure:
-            Theme=0; ThemeHold=62; break; // not two descriptions of the same lead chase
-        case ECall::CastLeadClear:
-            Theme=1; ThemeHold=135; break;
-        case ECall::CastQuiet: case ECall::CastQuietWet: case ECall::CastQuietLate:
-            Theme=2; ThemeHold=110; break; // one analysis topic, not three separate timers
-        case ECall::CastPackBattle:
-            Theme=3; ThemeHold=62; break;
-        default: break; // green, real passes, fastest laps, pit and finish remain event driven
-        }
-        if(Theme!=INDEX_NONE && Frame-BroadcastLastTheme[Theme]<ThemeHold*SimFrameHz) return false;
-    }
     const int32 Next=static_cast<int32>(Kind);
     const int32 Cooldown=Speech==ESpeech::Broadcast ? 9 : 6;
     const int32 CastCar=Speech==ESpeech::Radio?SpeechCar:INDEX_NONE;
@@ -1797,9 +1783,10 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
         Pieces.Last().GapAfter=Rate*12/100;
         Pieces.Add({Number,0,Number->PCM.Num(),0});
     }
-    else if(Speech==ESpeech::Radio && CastCar>=0 && RolesFor(Next)==1 && IsRadioCue(Next) && Hash%100<45)
+    else if(Speech==ESpeech::Radio && CastCar>=0 &&
+        (Kind==ECall::RadioPush || Kind==ECall::RadioSave) && Hash%100<45)
     {
-        // Idea 9: the driver answers a one-line engineer call some of the time, never twice the same way.
+        // Observations are one-way; only an actual strategy directive can earn an optional reply.
         const int32 Female=(RadioMask[CastCar]&2)!=0 ? 1 : 0;
         int32 Options[MaxReplies], N=0;
         for(int32 K=0;K<MaxReplies;++K)
@@ -1820,7 +1807,6 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
     if(bCast)
     {
         BroadcastLastFrame=Frame;
-        if(Theme!=INDEX_NONE) BroadcastLastTheme[Theme]=Frame;
         if(!Picked.Lines.IsEmpty())
         {
             if(RecentBroadcastLines.Num()==6) RecentBroadcastLines.RemoveAt(0);
@@ -1832,8 +1818,52 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
             Next,Frame,Car+1,Capture.Num()/2./Rate,Wording,bCallout,Crew,Joined,Reply,Number ? PendingNumber : -1);
     if(!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty())
         VoiceTrace+=FString::Printf(TEXT("voice_cast cue=%d mode=%d tick=%lld car=%d requested=%d loaded=%d samples=%d rms=%.6f wording=%d callout=%d crew=%d joined=%d reply=%d\n"),
-            Next,static_cast<int32>(Speech),Frame,CastCar+1,Requested,Loaded,Play->PCM.Num(),Play->RMS,Wording,bCallout,Crew,Joined,Reply);
+            Next,static_cast<int32>(Speech),Frame,Car+1,Requested,Loaded,Play->PCM.Num(),Play->RMS,Wording,bCallout,Crew,Joined,Reply);
     return true;
+}
+
+bool FRaceAudio::PlayBattle(TMap<int32,FBattleStory>& Stories,EBattleBeat Beat,ECall Cue,
+    int64 Frame,int32 Car,int32 Opp,double Gap,int32 Priority)
+{
+    if(Car<0 || Opp<0 || Car==Opp || !FMath::IsFinite(Gap)) return false;
+    auto& Story=Stories.FindOrAdd(StoryKey(Car,Opp));
+    const int64 Stable=Beat==EBattleBeat::Alongside ? SimFrameHz/3 : SimFrameHz;
+    // Calls are sampled every 15 frames in broadcast; jumping a sample window
+    // or changing beat resets confirmation, rather than treating silence as proof.
+    if(Story.Beat!=Beat || Frame-Story.Observed>SimFrameHz/2)
+    { Story.Beat=Beat; Story.Since=Frame; }
+    Story.Observed=Frame;
+    if(Frame-Story.Since<Stable) return false;
+    if(Story.Heard!=EBattleBeat::None)
+    {
+        // A pass and its immediate re-description are one fact. A nearby
+        // closing and pressure call are likewise the same chase unless the
+        // spatial gap materially changes, not just because its timer expired.
+        const auto Chase=[](EBattleBeat B){ return B==EBattleBeat::Closing || B==EBattleBeat::Pressure; };
+        const bool bSameChase=Chase(Story.Heard) && Chase(Beat);
+        const bool bAfterPass=Story.Heard==EBattleBeat::Passed && Frame-Story.HeardAt<8*SimFrameHz;
+        if(bAfterPass && Priority<=2) return false;
+        if(Beat==Story.Heard || bSameChase)
+        {
+            const double Advance=Beat==EBattleBeat::Clear ? Gap-Story.HeardGap : Story.HeardGap-Gap;
+            const double Threshold=Beat==EBattleBeat::Clear ? 100. : FMath::Max(18.,Story.HeardGap*.45);
+            if(Beat==EBattleBeat::Alongside || Advance<Threshold) return false;
+        }
+        if(Priority<=2 && Frame-Story.HeardAt<4*SimFrameHz) return false;
+    }
+    if(!PlaySpeech(Cue,Priority,Frame,Car)) return false;
+    Story.Heard=Beat; Story.HeardGap=Gap; Story.HeardAt=Frame;
+    if(!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty())
+        VoiceTrace+=FString::Printf(TEXT("voice_story mode=%d tick=%lld car=%d opponent=%d beat=%d gap_m=%.2f\n"),
+            int32(Speech),Frame,Car+1,Opp+1,int32(Beat),Gap);
+    return true;
+}
+
+void FRaceAudio::RememberPass(TMap<int32,FBattleStory>& Stories,int64 Frame,int32 Car,int32 Opp)
+{
+    auto& Story=Stories.FindOrAdd(StoryKey(Car,Opp));
+    Story.Heard=EBattleBeat::Passed; Story.HeardAt=Frame; Story.HeardGap=0.;
+    Story.Beat=EBattleBeat::None;
 }
 
 bool FRaceAudio::PlayNumber(ECall Prefix,int32 Slot,int64 Frame,int32 Car,int32 RepeatSec)
@@ -1983,10 +2013,17 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
                 else StableLeader=Lead;
             }
             if(PassCar!=INDEX_NONE && SinceGreen>=9*SimFrameHz)
-                PlaySpeech(B.Status[PassCar].position<=3 ? Situational(ECall::CastPassFront) : ECall::CastPass,2,I,PassCar,23);
-            // Idea 4: a new fastest lap of the race.
+            {
+                // The stable lead-change call already describes a confirmed pass for P1.
+                if(B.Status[PassCar].position!=1)
+                    PlaySpeech(B.Status[PassCar].position<=3 ? Situational(ECall::CastPassFront) : ECall::CastPass,2,I,PassCar);
+                RememberPass(BroadcastStories,I,PassCar,PassedCar);
+            }
             if(News.Fastest!=INDEX_NONE && News.Fastest<Cars)
-                PlaySpeech(ECall::CastFastestLap,2,I,News.Fastest,45);
+            { PendingFastest=News.Fastest; PendingFastestAt=I; }
+            if(PendingFastest!=INDEX_NONE && I-PendingFastestAt>22*SimFrameHz) PendingFastest=INDEX_NONE;
+            if(PendingFastest!=INDEX_NONE && Clip<0 &&
+                PlaySpeech(ECall::CastFastestLap,2,I,PendingFastest,10)) PendingFastest=INDEX_NONE;
             if(I%15!=0 || SinceGreen<7*SimFrameHz) continue;
             if(!bMentionedFormat && SinceGreen<=26*SimFrameHz && (RaceLaps==5 || RaceLaps==8))
                 bMentionedFormat=PlaySpeech(RaceLaps==5 ? ECall::CastFormat5 : ECall::CastFormat8,1,I,Lead);
@@ -2002,41 +2039,45 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
             {
                 const auto& Follower=B.Status[Second];
                 const double D=Gap(Follower,First);
-                if(Lead!=TrackedLeader || Second!=TrackedSecond || I-GapSince>4*SimFrameHz)
-                { TrackedLeader=Lead; TrackedSecond=Second; TrackedGap=D; GapSince=I; }
-                if(D>3. && D<85. && I-GapSince>=2*SimFrameHz &&
-                    TrackedGap-D>5. && Follower.speed_mps>First.speed_mps+1.)
-                    PlaySpeech(ECall::CastClosing,1,I,Second,40);
-                else if(D>0. && D<28. && I-GapSince>=SimFrameHz)
-                    PlaySpeech(ECall::CastLeadPressure,1,I,Second,42);
-                else if(D>120. && I-GapSince>=2*SimFrameHz && SinceGreen>34*SimFrameHz)
-                    PlaySpeech(ECall::CastLeadClear,1,I,Lead,72);
+                if(Lead!=TrackedLeader || Second!=TrackedSecond)
+                { TrackedLeader=Lead; TrackedSecond=Second; TrackedGap=PreviousTrackedGap=D; GapSince=I; }
+                else if(I-GapSince>=2*SimFrameHz)
+                { PreviousTrackedGap=TrackedGap; TrackedGap=D; GapSince=I; }
+                if(D>3. && D<85. && PreviousTrackedGap-D>6. &&
+                    Follower.speed_mps>First.speed_mps+1.)
+                    PlayBattle(BroadcastStories,EBattleBeat::Closing,ECall::CastClosing,I,Second,Lead,D);
+                else if(D>0. && D<28.)
+                    PlayBattle(BroadcastStories,EBattleBeat::Pressure,ECall::CastLeadPressure,I,Second,Lead,D);
+                else if(D>145. && SinceGreen>34*SimFrameHz)
+                    PlayBattle(BroadcastStories,EBattleBeat::Clear,ECall::CastLeadClear,I,Lead,Second,D);
             }
             else TrackedLeader=TrackedSecond=INDEX_NONE;
-            // A quiet spell with nothing else to call (immersion idea 7): one line of analysis. Ideas 3 and 8:
-            // in the wet every other time, and the closing-stages line in the second half of the race.
-            if(Clip<0 && I-LastCall>=46*SimFrameHz && SinceGreen>=55*SimFrameHz && !bMentionedFinal)
+            // Look beyond the leaders even when their unchanged gap generated no
+            // narration. The broadcast explains a different verified battle.
+            if(Length>0.)
             {
-                ECall Quiet=ECall::CastQuiet;
-                if(bWet && (SpeechHash(I,7,VoiceSeed)&1)) Quiet=Situational(ECall::CastQuietWet);
-                else if(RaceLaps>1 && LapNow*2>RaceLaps) Quiet=Situational(ECall::CastQuietLate);
-                PlaySpeech(Quiet,1,I,INDEX_NONE,80);
-            }
-            if(Length>0. && Clip<0 && I-LastCall>=13*SimFrameHz)
-            {
-                for(int32 C=0; C<Cars; ++C)
+                int32 ByPosition[MaxCars+1];
+                for(int32& Pos:ByPosition) Pos=INDEX_NONE;
+                for(int32 C=0;C<Cars;++C)
+                    if(B.Status[C].position>0 && B.Status[C].position<=MaxCars) ByPosition[B.Status[C].position]=C;
+                for(int32 Pos=3;Pos<=15;++Pos)
                 {
-                    const auto& X=B.Status[C];
-                    if(!OnTrack(X) || X.position<3 || X.position>15 || X.speed_mps<15.) continue;
-                    for(int32 J=0; J<Cars; ++J)
-                    {
-                        const auto& Y=B.Status[J];
-                        if(C==J || !OnTrack(Y) || Y.position!=X.position+1 || X.laps!=Y.laps || Y.speed_mps<15.) continue;
-                        const double D=FMath::Abs(Gap(X,Y)), T=FMath::Abs(X.t-Y.t);
-                        if(D<4.5 && T>1.6 && T<5.4 && PlaySpeech(ECall::CastPackBattle,1,I,C,37)) break;
-                    }
-                    if(Clip>=0) break;
+                    const int32 C=ByPosition[Pos], J=ByPosition[Pos+1];
+                    if(C==INDEX_NONE || J==INDEX_NONE) continue;
+                    const auto& X=B.Status[C]; const auto& Y=B.Status[J];
+                    if(!OnTrack(X) || !OnTrack(Y) || X.laps!=Y.laps || FMath::Min(X.speed_mps,Y.speed_mps)<15.) continue;
+                    const double D=FMath::Abs(Gap(X,Y)), T=FMath::Abs(X.t-Y.t);
+                    if(D<5. && T>1.55 && T<5.4 &&
+                        PlayBattle(BroadcastStories,EBattleBeat::Alongside,ECall::CastPackBattle,I,C,J,D)) break;
                 }
+            }
+            // One context-setting exchange if the race really is quiet, not a
+            // periodic substitution of the same tyre/wet/late-race advice.
+            if(!bQuietAnalysis && Clip<0 && I-LastCall>=46*SimFrameHz && SinceGreen>=55*SimFrameHz && !bMentionedFinal)
+            {
+                ECall Quiet=bWet ? Situational(ECall::CastQuietWet) : RaceLaps>1 && LapNow*2>RaceLaps
+                    ? Situational(ECall::CastQuietLate) : ECall::CastQuiet;
+                bQuietAnalysis=PlaySpeech(Quiet,1,I,INDEX_NONE);
             }
             continue;
         }
@@ -2079,8 +2120,11 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
             PlaySpeech(ECall::RadioRejoin,3,I,Cabin,12);
             StintSince=I; bTyresIn=bTyresCold=false;
         }
-        if(PassCar==Cabin) PlaySpeech(ECall::RadioPassed,2,I,Cabin,18);
-        else if(PassedCar==Cabin) PlaySpeech(ECall::RadioLost,2,I,Cabin,18);
+        if(PassCar==Cabin || PassedCar==Cabin)
+        {
+            PlaySpeech(PassCar==Cabin ? ECall::RadioPassed : ECall::RadioLost,2,I,Cabin);
+            RememberPass(RadioStories,I,PassCar,PassedCar);
+        }
 
         // Idea 4: new moments for the engineer. Each is optional and quiet when its clip is missing.
         if(OnTrack(Car))
@@ -2136,24 +2180,30 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
                 if(PlayNumber(ECall::RadioNumPosition,PositionSlot(uint32(CandidatePosition)),I,Cabin,25)
                     || I-PositionSince>=15*SimFrameHz) HeardPosition=CandidatePosition;
             }
-            int32 Next=INDEX_NONE;
-            for(int32 J=0;J<Cars;++J)
-                if(J!=Cabin && OnTrack(B.Status[J]) && B.Status[J].position==Car.position+1) { Next=J; break; }
-            if(Car.laps>Prev.laps && Done>=1 && Clip<0 && SpeechHash(I,77,VoiceSeed)%100<45)
+            // Timing-line intervals are only stated after a valid same-lap
+            // crossing, and only when they agree with current track separation.
+            if(Car.laps>Prev.laps && Done>=1 && Clip<0 && Car.speed_mps>15.)
             {
-                bool bSaid=false;
-                if(Car.position>1 && Car.interval_s>=.2)
-                    bSaid=PlayNumber(ECall::RadioNumGapAhead,GapSlot(Car.interval_s),I,Cabin,50);
-                if(!bSaid && Next!=INDEX_NONE && B.Status[Next].interval_s<1.5)
-                    PlayNumber(ECall::RadioNumGapBehind,GapSlot(B.Status[Next].interval_s),I,Cabin,50);
-            }
-            // The car behind within half a second for three seconds: defend.
-            const bool bPressed=Next!=INDEX_NONE && Length>200. && Car.speed_mps>15. && Behind(Car,B.Status[Next])<.5;
-            if(!bPressed) DefendSince=-1;
-            else
-            {
-                if(DefendSince<0) DefendSince=I;
-                if(I-DefendSince>=3*SimFrameHz) PlaySpeech(ECall::RadioDefend,1,I,Cabin,60);
+                for(int32 Dir:{-1,1})
+                {
+                    const int32 Position=int32(Car.position)+Dir;
+                    for(int32 J=0;J<Cars;++J)
+                    {
+                        const auto& Other=B.Status[J];
+                        if(J==Cabin || int32(Other.position)!=Position || !OnTrack(Other) ||
+                            Other.speed_mps<15. || FMath::Abs(int64(Other.laps)-int64(Car.laps))>1) continue;
+                        const double Live=Dir<0 ? Behind(Other,Car) : Behind(Car,Other);
+                        const double Timing=Dir<0 ? Car.interval_s : Other.interval_s;
+                        if(!FMath::IsFinite(Timing) || FMath::Abs(Live-Timing)>FMath::Max(.55,Timing*.35)) break;
+                        int32& Opp=Dir<0 ? GapAheadCar : GapBehindCar;
+                        double& Said=Dir<0 ? LastGapAhead : LastGapBehind;
+                        if((J!=Opp || FMath::Abs(Timing-Said)>=FMath::Max(.45,Said*.22)) &&
+                            PlayNumber(Dir<0 ? ECall::RadioNumGapAhead : ECall::RadioNumGapBehind,GapSlot(Timing),I,Cabin,0))
+                        { Opp=J; Said=Timing; }
+                        break;
+                    }
+                    if(Clip>=0) break;
+                }
             }
         }
 
@@ -2186,19 +2236,21 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
             else Clearing=INDEX_NONE;
             Alongside=Side; AlongsideSince=I; bCalledAlongside=false;
         }
-        if(Side!=INDEX_NONE && !bCalledAlongside && I-AlongsideSince>=SimFrameHz/3 && I-LastCall>=5*SimFrameHz)
-            bCalledAlongside=PlaySpeech(ECall::RadioAlongside,2,I,Cabin,14);
-        if(Clearing!=INDEX_NONE && I-ClearanceSince>=SimFrameHz/2 && I-ClearanceSince<3*SimFrameHz)
+        if(Side!=INDEX_NONE && !bCalledAlongside && I-AlongsideSince>=SimFrameHz/3 &&
+            (Near==INDEX_NONE || I-HazardSince<SimFrameHz/2))
+            bCalledAlongside=PlayBattle(RadioStories,EBattleBeat::Alongside,ECall::RadioAlongside,I,Cabin,Side,SideGap,3);
+        if(Clearing!=INDEX_NONE && Side==INDEX_NONE && Near==INDEX_NONE &&
+            I-ClearanceSince>=SimFrameHz/2 && I-ClearanceSince<3*SimFrameHz)
         {
             const double Clearance=FMath::Abs(Gap(Car,B.Status[Clearing]));
             if(Clearance>=7. && Car.speed_mps>8. && OnTrack(Car) && Clip<0)
             {
-                if(PlaySpeech(ECall::RadioClear,3,I,Cabin,10)) Clearing=INDEX_NONE;
+                if(PlayBattle(RadioStories,EBattleBeat::Clear,ECall::RadioClear,I,Cabin,Clearing,Clearance,3)) Clearing=INDEX_NONE;
             }
         }
         if(Ahead!=ClosingOn) { ClosingOn=Ahead; ClosingSince=I; }
         if(Ahead!=INDEX_NONE && Side==INDEX_NONE && Near==INDEX_NONE && I-ClosingSince>=2*SimFrameHz)
-            PlaySpeech(ECall::RadioClosing,1,I,Cabin,36);
+            PlayBattle(RadioStories,EBattleBeat::Closing,ECall::RadioClosing,I,Cabin,Ahead,AheadGap);
     }
 }
 
