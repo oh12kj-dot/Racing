@@ -583,6 +583,13 @@ void sim_world_destroy(struct SimWorld *world);
 const char *sim_last_error(void);
 
 /**
+ * Zero-based ROAD SPORT family (Supra, Z, Mustang, M2, 718) for a
+ * zero-based starting slot, or UINT32_MAX outside the 24-car grid.
+ * No live race or allocation required; this never mutates the simulation.
+ */
+ uint32_t sim_road_family_for_slot(uint32_t slot);
+
+/**
  * ABI 版を返す（[`SIM_FFI_ABI_VERSION`]）。
  */
  uint32_t sim_ffi_abi_version(void);

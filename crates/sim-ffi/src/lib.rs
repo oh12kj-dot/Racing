@@ -783,6 +783,25 @@ pub mod ffi {
     pub const SIM_PRESET_APP: u32 = 2;
     /// APP preset field selector for the production road grid.
     pub const SIM_APP_FIELD_ROAD: u32 = 4;
+
+    /// Zero-based ROAD SPORT family (Supra, Z, Mustang, M2, 718) for a
+    /// zero-based starting slot, or UINT32_MAX outside the 24-car grid.
+    /// No live race or allocation required; this never mutates the simulation.
+    #[no_mangle]
+    pub extern "C" fn sim_road_family_for_slot(slot: u32) -> u32 {
+        sim_session::road_family_for_slot(slot as usize).map_or(u32::MAX, |id| id as u32)
+    }
+
+    #[test]
+    fn road_family_ffi_handles_grid_boundaries() {
+        for slot in 0..sim_session::CARS {
+            assert_eq!(sim_road_family_for_slot(slot as u32) as usize,
+                sim_session::road_family_for_slot(slot).unwrap());
+        }
+        assert_eq!(sim_road_family_for_slot(sim_session::CARS as u32), u32::MAX);
+        assert_eq!(sim_road_family_for_slot(u32::MAX), u32::MAX);
+    }
+
     /// `SimRaceSetup::total_laps` の 0: 周回数の上限なし（[`sim_race_create`] と同じ）。
     pub const SIM_LAPS_UNLIMITED: u32 = 0;
 

@@ -139,15 +139,17 @@ fn road_session(seed: u64) -> RaceSession {
 }
 
 #[test]
-fn road_field_cycles_all_five_types_on_road_tyres() {
+fn road_field_slowest_first_on_road_tyres() {
     let mut session = road_session(7);
     let names = ["Road Supra", "Road Z", "Road Mustang", "Road M2", "Road 718"];
     let wheelbases = [2.470, 2.550, 2.719, 2.747, 2.475];
     let field = session.world.vehicles();
     assert_eq!(field.len(), 24);
     for (slot, entry) in field.iter().enumerate() {
-        assert_eq!(entry.vehicle.params().name, names[slot % names.len()]);
-        assert_eq!(entry.vehicle.params().dimensions.wheelbase, wheelbases[slot % names.len()]);
+        let family = [2, 1, 0, 3, 4][slot / 5];
+        assert_eq!(road_family_for_slot(slot), Some(family));
+        assert_eq!(entry.vehicle.params().name, names[family]);
+        assert_eq!(entry.vehicle.params().dimensions.wheelbase, wheelbases[family]);
     }
     assert_eq!(session.world.profile_family_count(), names.len());
     assert_eq!(session.world.consumables(), Some(&sim_core::ConsumablesConfig::road_summer()));
@@ -174,7 +176,7 @@ fn road_desktop_two_complete_races() {
                 .any(|i| session.world.last_vehicle_contact(VehicleId(i)).is_some()));
             let cars = session.car_status();
             for (i,c) in cars.iter().enumerate() {
-                let style = i % peak_kmh.len();
+                let style = road_family_for_slot(i).unwrap();
                 peak_kmh[style] = peak_kmh[style].max(c.speed_mps * 3.6);
                 if c.last_lap_s.is_finite() && c.last_lap_s > 0. {
                     best_laps[style] = best_laps[style].min(c.last_lap_s);
