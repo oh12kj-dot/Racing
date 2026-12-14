@@ -42,6 +42,13 @@ The synchronized brake model alone reduced U5 seed 181's peak but produced repea
 
 The built U6 native DLL was verified bit-exact against the packaged c4b2e028 DLL across 1200 steps each with states, body poses, controls and race clock on GT3 dry 5, GT3 rain 8 and Formula dry 8. Candidate SHA-256: `C59E20EF9715BF1AD50987C919C1F2B91A288E5138E8694260DF8EF11B2CB880`. Not a distribution artifact.
 
+### Held follow-ups
+
+- U6 seed 181 by tick 31715: 262 contact frames, 34 strong, peak 8.92g. The maximum clear-under-60 duration was 435 ticks. At s≈1560–1672 #21 had safety=infinity and no physically constraining car ahead; its stale EngagementAbort/release_yield used #20 about 6–9m behind and maintained ~54km/h. This revives the earlier rear-donor bug beyond the scope of the opening selector. Tick 31715 was based on raw laps; it is not an official 24-car finish. Commit `3716a7e2` fixes the probe to stop on real checker results including the excluded grid-line crossing and lapped finishers.
+- U7 true parallel unmerged path resolves the seed-42 s232 witness, but not general pack behaviour. Seeds 3 / 181 / 42 contacts/strong/peak/outside: 768/93/13.64/2.208; 89/28/8.33/1.548; 162/37/12.62/0.813. Held.
+- U8 separately retains nearby bodies' lateral ribbons for merge permission even if they may drift aside, without feeding a pace cap from uncertainty. Seeds 3 / 181 / 42: 225/56/11.00/5.050; 161/36/22.51/2.376; 82/33/8.98/4.026. Held.
+- At U7 seed 42 green+41.983s, #4's selected RoadStrip physically moves from t≈−2.4 to +1.2 while slowing ~29→26m/s; delayed #23 goes from 3.6m behind to door-to-door as it also moves. Screening space at constant ego speed while the actual plan brakes is causally inconsistent. Separate branch `impl/road-paced-sweep` goes back to U2, and tests that concrete coupling by re-sweeping the same route under both measured and newly intended braking. It does not inherit the U3–U8 changes.
+
 ## Qualification required
 
 All short seeds with no increase in high-load or measurable track egress; matched full races from the same build with fixed start modes and walls. On those: zero new DNFs, no new high-load/clear-road slow or persistent train regression. Verify untouched GT3 dry/rain and Formula across exact off-class FFI bytes. Only then consider measured RPM-dependent torque as a diff of its own and rerun standings, multi-seed safety and standalone launch clocks. Do not mix a simulation candidate with the app's master/desktop until parent integration verifies it.
