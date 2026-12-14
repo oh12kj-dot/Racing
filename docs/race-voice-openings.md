@@ -38,3 +38,22 @@ probe requires the in-race take not to advance. Output contains exact cues
 and takes. The initial start still occurs before any short, evidence-driven
 opening movement analysis.
 
+
+## Speech direction and evidence
+
+The original [SRO English broadcast](https://www.youtube.com/watch?v=fBMyyNTz1S0)
+was inspected around 24:48–25:01 (original automatic captions and a local
+decoded excerpt). The [official F1 highlights](https://www.youtube.com/watch?v=daWr9xnkKS4)
+were inspected at 0:04–0:28 using local decoding and machine transcription,
+with the start call near 0:14. [David Croft’s interview](https://www.autosport.com/f1/news/my-job-in-f1-sky-f1-lead-commentator-david-croft-4981568/4981568/)
+describes the presenter’s role in helping experts react to the unfolding race.
+The useful design distinction was the quick live pickup followed by calmer
+context, not any particular broadcaster's voice or catchphrase. No reference
+audio is shipped. There was no direct human listening check in this session.
+
+Local English ASR recognized GT3 in both rendered starts and M2 and 718 in the
+Road Sport sample. The old/new comparison is level-matched and shortens the
+old pause between the green call and the separate format line for audition.
+That comparison is for speech delivery, not an exact recording of race
+playback timing.
+
