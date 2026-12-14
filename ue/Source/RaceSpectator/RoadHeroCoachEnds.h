@@ -112,13 +112,40 @@ namespace HeroRoad
                 }
                 // Audi's hard contour and Nissan's swept upper light blade
                 // are structural light guides under the external cover.
-                const int32 N=Skin.R8()?28:42;
-                for(int K=0;K<N;++K)
+                if(Skin.R8())
                 {
-                    const double S0=.097+.806*K/N,S1=.097+.806*(K+1)/N;
+                    // Facelift: bright angular eyebrow over the projector
+                    // pockets, with a turned-down end at the Singleframe.
+                    // These are silver-backed passive light guides; the
+                    // headlight does not become a daytime point source.
+                    const auto Blade=[&](double U,double V,double D){
+                        return Pnt(Mid>0.?U:1.-U,V,D,.949);
+                    };
+                    const auto Edge=[&](double U){
+                        return .72+.134*Ease((U-.225)/.405)-.065*Ease((U-.774)/.226);
+                    };
+                    for(int K=0;K<32;++K)
+                    {
+                        const double A=.116+.78*K/32.,B=.116+.78*(K+1)/32.;
+                        Lamps.Reflectors.Line(Blade(A,Edge(A)-.037,1.90),Blade(B,Edge(B)-.037,1.90),X,1.04,Satin);
+                        M.Line(Blade(A,Edge(A)+.024,1.72),Blade(B,Edge(B)+.024,1.72),X,.639,LampWhite);
+                    }
+                    for(int K=0;K<9;++K)
+                    {
+                        const double A=K/9.,B=(K+1)/9.;
+                        const auto Pt=[&](double T){return Blade(.115+.061*T,.735-.313*T,1.72+.33*T);};
+                        M.Line(Pt(A),Pt(B),X,.617,LampWhite);
+                    }
+                    for(int K=0;K<13;++K)
+                    {
+                        const double U=.290+.045*K;
+                        Lamps.Reflectors.Line(Blade(U,.371,2.11),Blade(U+.018,.62,2.45),X,.32,Satin);
+                    }
+                }
+                else for(int K=0;K<42;++K)
+                {
+                    const double S0=.097+.806*K/42.,S1=.097+.806*(K+1)/42.;
                     M.Line(Pnt(S0,.81,2.26,.94),Pnt(S1,.81,2.26,.94),X,.49,LampWhite);
-                    if(Skin.R8()&&K%5==0)
-                        M.Line(Pnt(S0,.77,2.29,.94),Pnt(S0+.013,.49,2.29,.94),X,.27,Satin);
                 }
                 Fill(Lamps.Polycarbonate,.39,.977,Ice);
                 return;
@@ -274,7 +301,7 @@ namespace HeroRoad
                     {EPort::MainLamp,.678,.920,S*.105,3.7}});
                 R(.988,1.,{});
                 M.Patch(6,20,[&](int J,int K){
-                    const double T=K/19.,W=.011+.019*Ease(T);
+                    const double T=(S>0.?K:19-K)/19.,W=.011+.019*Ease(T);
                     const double Q=157.+21.2*T;
                     return Skin.Deck(Q,S*(.403+.032*T+W*(J/2.5-1.)))+Z*.044;
                 },Seal);
@@ -307,23 +334,35 @@ namespace HeroRoad
         }
         void GtrRear(FColor Paint)
         {
-            Zone(false,-.245,.245,{{EPort::Diffuser,.038,.289,0.,7.1}},Carbon,0.,.363);
-            Zone(false,-.245,.245,{{EPort::Plate,.401,.627,0.,5.9}},Paint,.363,.657);
-            Zone(false,-.245,.245,{},Paint,.657,1.);
+            Zone(false,-.247,.247,{{EPort::Diffuser,.038,.289,0.,7.1}},Carbon,0.,.363);
+            constexpr double Belt=.619;
+            Zone(false,-.247,.247,{{EPort::Plate,.394,.598,0.,5.1}},Paint,.363,Belt);
+            Zone(false,-.247,.247,{},Paint,Belt,1.);
             for(double S:{-1.,1.}) {
                 const auto R=[&](double L,double R0,Ports P,double A,double B){Zone(false,S>0.?L:-R0,S>0.?R0:-L,P,Paint,A,B);};
                 // The flush peak of the bumper divides the tail lamps and
                 // lower valance without filling over the four tailpipes.
-                Zone(false,S>0.?.245:-.546,S>0.?.546:-.245,{},Carbon,0.,.363);
-                R(.245,.546,{},.363,.657);
+                Zone(false,S>0.?.247:-.546,S>0.?.546:-.247,{},Carbon,0.,.363);
+                R(.247,.546,{},.363,Belt);
                 Zone(false,S>0.?.546:-.973,S>0.?.973:-.546,{{EPort::GtrTailpipes,.032,.327,S*.021,5.8}},Carbon,0.,.363);
-                R(.546,.973,{},.363,.657);
-                R(.973,1.,{},0.,.657);
-                R(.245,.464,{},.657,1.);
-                R(.464,.611,{{EPort::TailRing,.695,.891,0.,2.}},.657,1.);
-                R(.611,.639,{},.657,1.);
-                R(.639,.851,{{EPort::TailRing,.686,.943,0.,2.}},.657,1.);
-                R(.851,1.,{},.657,1.);
+                R(.546,.973,{},.363,Belt);
+                R(.973,1.,{},0.,Belt);
+                R(.247,.402,{},Belt,1.);
+                R(.402,.599,{{EPort::TailRing,.675,.903,0.,2.}},Belt,1.);
+                R(.599,.614,{},Belt,1.);
+                R(.614,.905,{{EPort::TailRing,.637,.953,S*.009,2.}},Belt,1.);
+                R(.905,1.,{},Belt,1.);
+                // The compound rear quarter returns into the bumper skin
+                // under a narrow panel seam; not a cut across the actual ring.
+                for(int I=0;I<26;++I)
+                {
+                    const auto A=[&](double T){
+                        return Skin.Side(-179.-46.1*T,.478+.078*Ease(T),S)-Y*(S*.015)+Y*(S*.085);
+                    };
+                    M.Line(A(I/26.),A((I+1)/26.),S*Y,.117,Seal);
+                }
+                const auto Line=[&](double T){return Skin.Face(false,S*(.249+.734*T),.454-.037*Ease(T),-.059);};
+                for(int I=0;I<28;++I) M.Line(Line(I/28.),Line((I+1)/28.),-X,.155,Seal);
             }
         }
     };

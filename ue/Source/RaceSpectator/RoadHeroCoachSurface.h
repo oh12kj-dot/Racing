@@ -68,7 +68,7 @@ namespace HeroRoad
         {51.,34.,76.,64.,118.0},{75.,56.,74.,64.7,105.9},{94.,93.65,72.,71.7,83.9}
     };
     inline constexpr FStation GtrSide[]={
-        {-228.1,85.,25.,91.1,94.9},{-216.,90.2,18.1,97.5,99.0},
+        {-228.1,84.55,24.0,90.8,94.9},{-216.,89.6,16.9,97.5,99.0},
         {-197.,93.0,16.1,99.4,100.8},{-175.,94.0,16.1,101.4,100.1},
         {-139.,94.1,15.4,100.3,99.2},{-110.,93.8,15.2,97.5,99.6},
         {-87.,93.3,15.1,96.9,99.8},{-58.,92.9,15.1,94.9,98.0},
@@ -91,7 +91,7 @@ namespace HeroRoad
     {
         return M==HeroRoadModel::R8 ?
             FProfile{R8Side,R8Roof,UE_ARRAY_COUNT(R8Side),UE_ARRAY_COUNT(R8Roof),4,8,4,10,11.58,4.21,18.,13.} :
-            FProfile{GtrSide,GtrRoof,UE_ARRAY_COUNT(GtrSide),UE_ARRAY_COUNT(GtrRoof),4,8,2,10,8.58,5.55,17.,14.};
+            FProfile{GtrSide,GtrRoof,UE_ARRAY_COUNT(GtrSide),UE_ARRAY_COUNT(GtrRoof),4,8,2,10,8.58,3.99,17.,14.};
     }
 
     // Piecewise cubic, monotone in each interval: no wild fender ripple
@@ -153,7 +153,10 @@ namespace HeroRoad
             const double SillTuck=3.75*Bell(S.X/82.)*Sq(1.-V);
             const double UpperDoor=(R8()?1.83:1.19)*Bell((V-(R8()?.48:.58))/(R8()?.162:.15))*
                 Bell((S.X-(R8()?-8.:-20.))/(R8()?75.:85.));
-            return S.W-Round-SillTuck-UpperDoor;
+            const double Corner=R8()?0.:
+                Ease((Rear+56.-S.X)/56.)*(3.14*Ease((.49-V)/.49)+
+                    2.93*Ease((V-.77)/.23)-.72*Bell((V-.68)/.14));
+            return S.W-Round-SillTuck-UpperDoor-Corner;
         }
         double NoseX(bool IsFront,double U) const
         {
@@ -167,8 +170,12 @@ namespace HeroRoad
                 return -(R8()?17.7:26.8)*Ease((A-.29)/.71)*Ease((V-.43)/.57);
             // A rolled rear corner set in behind the tail lamp lens, and a
             // lower carbon ledge that turns into the quarter instead of a box.
-            return 5.8*Ease((A-.64)/.36)*Ease((V-.59)/.41)+
-                (R8()?4.3:4.5)*Ease((.39-V)/.39)*A*A;
+            if(R8())
+                return 5.8*Ease((A-.64)/.36)*Ease((V-.59)/.41)+4.3*Ease((.39-V)/.39)*A*A;
+            const double Return=Ease((A-.47)/.53);
+            return 9.5*Ease((V-.59)/.41)*Return+11.3*Ease((.58-V)/.58)*(.36+.64*A*A)-
+                (1.-A*A)*1.57*Bell((V-.665)/.112)+
+                2.32*Ease((V-.787)/.213)*(1.-A*A);
         }
         FVector Side(double Q,double V,double Sign,double Inset=0.) const
         {
@@ -268,7 +275,12 @@ namespace HeroRoad
                     const FVector A=Side(Q,0.,Sign);
                     // The liner starts behind the rolled lip and keeps the
                     // same outer arch profile deeper in the wheel house.
-                    return A+FVector(0.,-Sign*(.02+29.5*T),.55*Ease(T));
+                    return FVector(A.X,FMath::Lerp(A.Y-Sign*.02,Sign*48.4,T),A.Z+.78*Ease(T));
+                },Lower);
+                M.Patch(5,58,[&](int J,int K){
+                    const double Q=FMath::Lerp(Start,End,(Sign>0.?57-K:K)/57.);
+                    const FVector A=Side(Q,0.,Sign);
+                    return FVector(A.X,Sign*48.4,FMath::Lerp(13.07,A.Z+.78,J/4.));
                 },Lower);
             }
         }
@@ -290,16 +302,19 @@ namespace HeroRoad
                         // Side-blade scoop lives behind the R8 door, GT-R's
                         // narrow aero-blade vent sits behind the front wheel.
                         if(R8()) {
-                            const double T=Ease((X0+124.5)/11.)*Ease((-38.-X0)/11.);
-                            return FVector(.24+.157*Ease((X0+120.)/79.),.92-.14*Ease((-96.-X0)/18.),T);
+                            const double T=Ease((X0+115.)/14.)*Ease((-39.-X0)/19.);
+                            const double C=.66-.072*Ease((X0+98.)/59.);
+                            return FVector(C-.287*T-.010,C+.211*T+.010,T);
                         }
-                        const double T=Ease((X0-69.5)/10.)*Ease((116.-X0)/13.);
-                        const double U=Ease((X0-73.)/36.);
-                        return FVector(.21+.44*U,.24+.49*U,T);
+                        const double T=Ease((X0-71.9)/9.9)*Ease((112.-X0)/8.9);
+                        const double U=Ease((X0-75.)/35.);
+                        const double C=.403+.385*U;
+                        return FVector(C-.038*T-.005,C+.074*T+.005,T);
                     };
-                    const auto Band=[&](int Part,double Depth,FColor Colour){
-                        M.Patch(Part==1?14:12,N,[&](int J,int K){
-                            const double T=J/(Part==1?13.:11.);
+                    const auto Band=[&](int Part,double Depth,FColor Colour,double A0=0.,double B0=1.){
+                        const int32 Rows=Part!=1?12:B0-A0>.63?12:4;
+                        M.Patch(Rows,N,[&](int J,int K){
+                            const double T=FMath::Lerp(A0,B0,J/double(Rows-1));
                             const double A=Q(Sign>0.?N-1-K:K); const FVector B=Port(A);
                             const double V=!InletRun?T:Part==0?T*B.X:Part==1?FMath::Lerp(B.X,B.Y,T):FMath::Lerp(B.Y,1.,T);
                             const double Dug=InletRun&&Part==1 ? Depth*B.Z*Ease(FMath::Min(T,1.-T)*6.2) :0.;
@@ -307,20 +322,25 @@ namespace HeroRoad
                         },Colour);
                     };
                     if(!InletRun) { Band(0,0.,Paint); continue; }
-                    Band(0,0.,Paint); Band(1,R8()?3.65:1.58,R8()?Carbon:Seal); Band(2,0.,Paint);
+                    const double Inset=R8()?3.55:1.46;
+                    Band(0,0.,Paint);
+                    Band(1,Inset,Paint,0.,.11);
+                    Band(1,Inset,R8()?(Segment<=3?FColor(101,111,118,129):Seal):Seal,.11,.875);
+                    Band(1,Inset,Paint,.875,1.);
+                    Band(2,0.,Paint);
                 }
                 if(R8()) {
-                    // Seven vertical vanes genuinely inside the scooped return.
-                    for(int J=0;J<7;++J) {
-                        const double Q=-111.+J*3.9;
-                        const FVector A=Side(Q,.41,Sign,3.15);
-                        const FVector B=Side(Q+3.7,.82,Sign,3.22);
-                        M.Line(A,B,Sign*Y,.28,Net);
+                    for(int J=0;J<5;++J) {
+                        const double Q=-90.8+J*4.06;
+                        const double Ramp=Ease((Q+115.)/14.)*Ease((-39.-Q)/19.);
+                        const double C=.66-.072*Ease((Q+98.)/59.);
+                        const FVector A=Side(Q,C-.161*Ramp,Sign,3.41*Ramp);
+                        const FVector B=Side(Q+1.96,C+.129*Ramp,Sign,3.42*Ramp);
+                        M.Line(A,B,Sign*Y,.27,Net);
                     }
-                }
-                else {
-                    const FVector A=Side(81.,.32,Sign,1.04),B=Side(106.,.699,Sign,1.34);
-                    M.Rod(A,B,.47,Satin,10,.75);
+                } else {
+                    const FVector A=Side(98.6,.756,Sign,.92),B=Side(107.3,.806,Sign,.91);
+                    M.Rod(A,B,.31,Satin,10,.66);
                 }
                 const auto Door=[&](double Q0,double Q1,double V0,double V1){
                     for(int I=0;I<20;++I){
@@ -349,42 +369,59 @@ namespace HeroRoad
 
         void CanopyShell(FMesh& M,FMesh& GlazingMesh) const
         {
-            const auto Band=[&](FMesh& Out,int I,double TA,double TB,double U0,double U1,
-                FColor Tint,double Inset=0.){
-                Out.Patch(9,15,[&](int J,int K){
-                    const double T=I+FMath::Lerp(TA,TB,J/8.);
-                    return Canopy(T,FMath::Lerp(U0,U1,U1>U0?1.-K/14.:K/14.),Inset);
+            const auto Band=[&](FMesh& Out,int I,double TA,double TB,auto Range,FColor Tint){
+                Out.Patch(8,13,[&](int J,int K){
+                    const double T=I+FMath::Lerp(TA,TB,J/7.);
+                    const FVector2D B=Range(T);
+                    return Canopy(T,FMath::Lerp(B.X,B.Y,B.Y>B.X?1.-K/12.:K/12.));
                 },Tint);
+            };
+            const auto Strip=[&](FMesh& Out,int I,double A,double B,double L,double H,FColor Tint){
+                Band(Out,I,A,B,[&](double){return FVector2D(L,H);},Tint);
+            };
+            const auto BackGlassEdge=[&](double T){
+                // C-pillar surrounds stay visibly pronounced on the GT-R,
+                // but the glass seal follows the same compound roof return
+                // instead of stepping from one solid stripe to another.
+                return .584+.098*Ease((T-.42)/2.8);
+            };
+            const auto QuarterTop=[&](double T){
+                const double RearFade=.179*Bell((T-P.SideGlassBegin-.04)/.94);
+                return .755+RearFade+.10*Ease((T-9.44)/.56);
             };
             for(int32 I=0;I<P.RailCount-1;++I)
             {
-                const double Re=I==0?.18:0., Fr=I==P.RailCount-2?.88:1.;
-                const bool RoofGlass=I<P.RearGlassEnd||I>=P.FrontGlassStart;
-                if(RoofGlass) {
-                    for(double S:{-1.,1.}) {
-                        Band(GlazingMesh,I,Re,Fr,0.,S*.681,GlassTint);
-                        Band(M,I,Re,Fr,S*.681,S*.711,Seal);
-                        if(Re>0.) Band(M,I,0.,Re,0.,S*.711,Paint);
-                        if(Fr<1.) Band(M,I,Fr,1.,0.,S*.711,Paint);
+                const double Re=I==0?.17:0., Fr=I==P.RailCount-2?.89:1.;
+                const bool RearWindow=I<P.RearGlassEnd, FrontWindow=I>=P.FrontGlassStart;
+                if(RearWindow||FrontWindow) {
+                    for(double Sign:{-1.,1.}) {
+                        const auto Edge=[&](double T){return FrontWindow?.672:BackGlassEdge(T);};
+                        Band(GlazingMesh,I,Re,Fr,[&](double T){return FVector2D(0.,Sign*Edge(T));},GlassTint);
+                        Band(M,I,Re,Fr,[&](double T){return FVector2D(Sign*Edge(T),Sign*(Edge(T)+.017));},Seal);
+                        Band(M,I,Re,Fr,[&](double T){return FVector2D(Sign*(Edge(T)+.017),Sign*.711);},Paint);
+                        if(Re>0.) Strip(M,I,0.,Re,0.,Sign*.711,Paint);
+                        if(Fr<1.) Strip(M,I,Fr,1.,0.,Sign*.711,Paint);
                     }
-                } else Band(M,I,0.,1.,-.711,.711,Paint);
-                for(double S:{-1.,1.})
+                } else Strip(M,I,0.,1.,-.711,.711,Paint);
+                for(double Sign:{-1.,1.})
                 {
                     const bool Quarter=I>=P.SideGlassBegin && I<P.SideGlassEnd;
                     if(!Quarter) {
-                        Band(M,I,0.,1.,S*.711,S,R8()&&I==P.SideGlassBegin-1?Carbon:Paint);
+                        Strip(M,I,0.,1.,Sign*.711,Sign,R8()&&I==P.SideGlassBegin-1?FColor(76,84,90,128):Paint);
                         continue;
                     }
-                    // A broad continuous B pillar plus a narrower foot seal.
                     const int32 BColumn=R8()?5:4;
-                    const double Low=(I==P.SideGlassBegin||I==BColumn)?.136:0.;
-                    const double High=I==BColumn-1?.855:I==P.SideGlassEnd-1?.79:1.;
-                    const double Top=I==P.SideGlassBegin?(R8()?.829:.838):.745;
-                    Band(M,I,0.,1.,S*.711,S*Top,Paint);
-                    Band(M,I,0.,1.,S*.966,S,Paint);
-                    if(Low>0.) Band(M,I,0.,Low,S*Top,S*.966,Seal);
-                    if(High<1.) Band(M,I,High,1.,S*Top,S*.966,Seal);
-                    Band(GlazingMesh,I,Low,High,S*Top,S*.966,GlassTint);
+                    const double A=I==P.SideGlassBegin?.124:I==BColumn?.063:0.;
+                    const double B=I==BColumn-1?.946:I==P.SideGlassEnd-1?.862:1.;
+                    Band(M,I,0.,1.,[&](double T){return FVector2D(Sign*.711,Sign*(QuarterTop(T)-.011));},Paint);
+                    Band(M,I,0.,1.,[&](double T){return FVector2D(Sign*(QuarterTop(T)-.011),Sign*QuarterTop(T));},Seal);
+                    Strip(M,I,0.,1.,Sign*.965,Sign*.976,Seal);
+                    Strip(M,I,0.,1.,Sign*.976,Sign,Paint);
+                    if(A>0.) Band(M,I,0.,A,[&](double T){return FVector2D(Sign*QuarterTop(T),Sign*.965);},
+                         I==BColumn?Seal:Paint);
+                    if(B<1.) Band(M,I,B,1.,[&](double T){return FVector2D(Sign*QuarterTop(T),Sign*.965);},
+                         I==BColumn-1?Seal:Paint);
+                    Band(GlazingMesh,I,A,B,[&](double T){return FVector2D(Sign*QuarterTop(T),Sign*.965);},GlassTint);
                 }
             }
             // Join the glass/deck extremities to close the cowl and rear

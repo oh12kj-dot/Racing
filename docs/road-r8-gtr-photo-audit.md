@@ -82,22 +82,38 @@ retains ordinary shaded glass, without live scene-capture. Reference
 photos differ by lens, market and options; exact photo parity is not claimed.
 
 
-### Geometry gate, 2026-12-15
+### Same-angle native review and follow-up
+
+The initial packaged Windows Shipping captures (9-family catalogue, native
+1920 x 1080; hero families 6 and 7 in the screenshot names) exposed top-pad
+occlusion of the GT-R's end vents, a hanging-looking central panel, and a
+second visible cylindrical rod at the A-pillar. The rear three-quarter
+comparison showed that the Audi side blade needed tapered edges and the
+Nissan bumper was too square behind the rear wheel. The follow-up closes
+the firewall and dash edge, seats the vents and controls in actual cut-outs,
+uses a single continuous soft pad and slim pillar seals, and tapers the
+aero-blade recesses and greenhouse perimeter. It also rolls the Nissan
+bumper volume inward below the plate, enlarges its rear lamp optics,
+reduces the wheelwell cut-through and adds the Audi passive angular light
+guides. The angle-matched OEM pictures are used locally as references only.
+The revised version still needs a fresh native visual check.
+
+### Geometry gate, 2026-12-15, follow-up
 
 | Standalone fit check | R8 | GT-R |
 |---|---:|---:|
-| all installed in one CPU view (triangles)¹ | 214,288 | 237,270 |
+| all installed in one CPU view (triangles)¹ | 231,230 | 252,372 |
 | non-finite and indexed zero-area faces | 0 | 0 |
-| body paint length / width² / roof, cm | 442.89 / 193.83 / 123.60 | 470.94 / 189.5 nominal / 137.00 |
+| body paint length / width² / roof, cm | 442.89 / 193.83 / 123.60 | 470.84 / 189.5 nominal / 137.00 |
 | front tire to sampled paint, nominal / +4.5 cm jounce³ | 4.28 / 1.04 cm | 4.25 / 1.05 cm |
 | rear tire to sampled paint, nominal / +4.5 cm jounce³ | 3.76 / 0.32 cm | 4.24 / 0.22 cm |
-| sampled nominal helmet-to-roof gap | 5.96 cm | 8.63 cm |
+| sampled nominal helmet-to-roof gap | 5.94 cm | 8.61 cm |
 
 ¹ Including glazing, lamp covers, reflectors, lit brakes, the wheel/controls
 and all four tire assemblies. Excludes shared number plate text and the
 runtime helmet and arm triangles.
 ² The GT-R mirrors are in body paint but not in the nominal body width.
-Its overall CPU extrema including mirrors are 471.08 x 209.40 x 137.00 cm.
+Its overall CPU extrema including mirrors are 470.84 x 209.40 x 137.00 cm.
 The R8 overall CPU extrema including mirrors are 442.89 x 203.70 x 123.60 cm.
 ³ Paint triangle vertices, edge midpoints, and centroid sampled against an
 analytic rounded tire envelope at +/-29 degrees front steer, with the

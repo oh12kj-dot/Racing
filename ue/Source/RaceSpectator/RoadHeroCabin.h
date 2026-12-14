@@ -21,38 +21,6 @@ namespace HeroRoad
                 M.Line(P-D*1.72-Z*.23,P-D*1.72+Z*.19,-X,.095,Ice);
         }
     }
-    inline void Vent(FMesh& M,FVector C,double Half,double Height,double Skew,bool Round)
-    {
-        if(Round)
-        {
-            M.Rod(C+X*4.92,C-X*.073,Half+.70,Lower,36,.97);
-            M.Rod(C+X*.55,C-X*.31,Half+.39,Satin,36,.96);
-            M.Rod(C+X*.75,C-X*.37,Half-.92,Inlet,36,.96);
-            for(int I=-2;I<=2;++I)
-            {
-                const double V=Height*I*.21,W=.874*FMath::Sqrt(Half*Half-V*V);
-                const FVector A=C+FVector(-.48,-W,V),B=C+FVector(-.34,W,V+.19);
-                M.Rod(A,B,.238,Seal,8,.64);
-            }
-            M.Rod(C+FVector(-.73,-1.4,.19),C+FVector(-.86,.98,.22),.51,Chrome,10,.53);
-            return;
-        }
-        M.Loft({{C.X-1.23,Half+.81,C.Z-Height-1.,C.Z+Height+.78,C.Y},
-            {C.X-.48,Half+1.,C.Z-Height-1.15,C.Z+Height+1.04,C.Y},
-            {C.X+3.93,Half+.16,C.Z-Height-.26,C.Z+Height+.23,C.Y}},Satin,.48,30);
-        M.Loft({{C.X-1.33,Half-.39,C.Z-Height-.16,C.Z+Height-.13,C.Y},
-            {C.X+.8,Half-.11,C.Z-Height-.08,C.Z+Height-.02,C.Y}},Inlet,.45,26);
-        for(int I=0;I<11;++I)
-        {
-            const double P=.84*(-1.+2.*I/10.);
-            const FVector A=C+FVector(-1.48+FMath::Abs(P)*.42,Half*P-Skew,-Height*.78);
-            const FVector B=C+FVector(-1.22+FMath::Abs(P)*.42,Half*P+Skew, Height*.78);
-            M.Rod(A,B,.258,Lower,9,.58);
-        }
-        for(double S:{-1.,1.}) M.Rod(C+FVector(-1.52,S*(Half*.31)-.79,.19),
-            C+FVector(-1.54,S*(Half*.31)+.78,.19),.42,Seal,10,.69);
-    }
-
     static FVector SeatBack(double Y0,double Tall,double T,double U)
     {
         const double W=FMath::Lerp(23.8,18.55,Ease(T));
@@ -197,62 +165,246 @@ namespace HeroRoad
                 M.Oval(Rest+FVector(-2.83+J*3.63,-S*.71,2.19),{1.25,1.15,.42},Black,14);
         }
     }
+    struct FDashSkin
+    {
+        const FCoachSkin& Coach;
+        const bool Audi;
+        const double Half,TopZ,FaceX;
+        explicit FDashSkin(const FCoachSkin& Shape):
+            Coach(Shape),Audi(Shape.R8()),Half(Audi?73.6:74.4),
+            TopZ(Audi?82.85:94.6),FaceX(Audi?49.70:56.15) {}
+        double Roof(double U) const
+        {
+            const double A=FMath::Abs(U)/Half;
+            return TopZ-3.12*FMath::Pow(A,3.8)+(Audi?.92:1.31)*Bell((U-(Audi?-36.:5.))/22.0);
+        }
+        double Heel(double U) const
+        {
+            const double A=FMath::Abs(U)/Half;
+            return (Audi?55.1:58.3)+4.76*Ease((A-.31)/.52)-2.2*Ease((A-.78)/.22);
+        }
+        FVector Face(double U,double V,double In=0.) const
+        {
+            const double A=FMath::Abs(U)/Half;
+            const double T=Sat((V-Heel(U))/(Roof(U)-Heel(U)));
+            const double Return=2.23*Ease((T-.72)/.28)+1.2*Ease((.13-T)/.13);
+            const double End=3.81*Ease((A-.61)/.39)-1.85*A;
+            const double Stud=Audi?-.69*Bell((U-4.)/16.):-.94*Bell((U-6.86)/24.);
+            return {FaceX+Return+End+Stud+In,U,V};
+        }
+        struct FCavity
+        {
+            double Mid,Half,Height,Centre,Power;
+            FVector2D Limits(double V) const
+            {
+                const double S=FMath::Abs(2.*V-1.);
+                const double H=Height*FMath::Pow(FMath::Max(.00013,1.-FMath::Pow(S,Power)),1./Power);
+                return {Centre-H,Centre+H};
+            }
+            double Lateral(double T) const { return Mid+Half*(2.*T-1.); }
+        };
+        void Zone(FMesh& M,double Left,double Right,const FCavity* Void=nullptr) const
+        {
+            const int32 Steps=FMath::Clamp(int32((Right-Left)*1.37),9,36);
+            const auto Patch=[&](bool Upper,FColor Tint){
+                M.Patch(10,Steps,[&](int J,int K){
+                    const double U=FMath::Lerp(Left,Right,1.-K/double(Steps-1));
+                    const FVector2D Aperture=Void?Void->Limits((U-Left)/(Right-Left)):FVector2D(0.,0.);
+                    const double Bottom=Upper?Aperture.Y:Heel(U);
+                    const double Top=Upper||!Void?Roof(U):Aperture.X;
+                    return Face(U,FMath::Lerp(Bottom,Top,J/9.));
+                },Tint);
+            };
+            const FColor InPanel=Audi?FColor(61,65,69,180):FColor(54,61,70,185);
+            Patch(false,InPanel);
+            if(!Void) return;
+            Patch(true,InPanel);
+            const int32 Edge=Steps*2;
+            M.Patch(6,Edge,[&](int J,int K){
+                const int32 Node=(Edge-K)%Edge;
+                const bool Top=Node<Steps;
+                const double T=(Top?Node:Edge-1-Node)/double(Steps-1);
+                const FVector2D Up=Void->Limits(T);
+                const double Scale[]={1.,.997,.971,.922,.888,.852};
+                const double In[]={0.,.078,.31,.88,1.61,2.09};
+                return Face(FMath::Lerp(Void->Mid,Void->Lateral(T),Scale[J]),
+                    FMath::Lerp(Void->Centre,Top?Up.Y:Up.X,Scale[J]),In[J]);
+            },Seal,true);
+            M.Patch(7,Steps,[&](int J,int K){
+                const double Q=1.-K/double(Steps-1);
+                const FVector2D V=Void->Limits(Q);
+                return Face(FMath::Lerp(Void->Mid,Void->Lateral(Q),.852),
+                    FMath::Lerp(Void->Centre,FMath::Lerp(V.X,V.Y,J/6.),.852),2.09);
+            },Lower);
+        }
+
+        template<class Shape>
+        void Insets(FMesh& M,double L,double R,double B,double T,double Depth,
+            FColor Tone,double ShapePower,Shape F) const
+        {
+            const int32 Rows=FMath::Clamp(int32((T-B)*.69)+2,4,9);
+            const int32 Steps=FMath::Clamp(int32((R-L)*1.52)+1,6,40);
+            M.Patch(Rows,Steps,[&](int J,int K){
+                const double U=1.-K/double(Steps-1),W=FMath::Lerp(L,R,U);
+                const FCavity Outline{.5*(L+R),.5*(R-L),.5*(T-B),.5*(T+B),ShapePower};
+                const FVector2D V=Outline.Limits(U);
+                return F(Face(W,FMath::Lerp(V.X,V.Y,J/double(Rows-1)),Depth));
+            },Tone);
+        }
+        void Panel(FMesh& M,double L,double R,double B,double T,double Depth,FColor Tone,double Power=6.) const
+        {
+            Insets(M,L,R,B,T,Depth,Tone,Power,[](FVector P){return P;});
+        }
+        void Louvres(FMesh& M,double Y0,double Z0,double HalfW,double H,double Depth,bool Round,bool Vertical) const
+        {
+            const double A=Round?2.:5.7;
+            const FColor Edge=Audi?FColor(93,100,106,135):FColor(111,116,124,143);
+            constexpr int32 N=64;
+            M.Patch(6,N,[&](int J,int K){
+                const double T=2.*PI*K/N;
+                const double R[]={1.,.984,.949,.858,.815,.796};
+                const double D[]={.74,.13,.016,.045,.18,.83};
+                const double U=HalfW*R[J]*FMesh::Round(FMath::Cos(T),2./A);
+                const double V=H*R[J]*FMesh::Round(FMath::Sin(T),2./A);
+                return Face(Y0+U,Z0+V,Depth+D[J]);
+            },Edge,true);
+            Panel(M,Y0-.799*HalfW,Y0+.799*HalfW,Z0-.798*H,Z0+.798*H,Depth+.95,Inlet,A);
+            if(Vertical)
+                for(int I=0;I<11;++I)
+                {
+                    const double U=.741*(-1.+2.*I/10.);
+                    const double V=H*.720*FMath::Pow(FMath::Max(0.,1.-FMath::Pow(FMath::Abs(U)/.798,A)),1./A);
+                    M.Rod(Face(Y0+HalfW*U-.28,Z0-V,Depth+.32),Face(Y0+HalfW*U+.28,Z0+V,Depth+.44),
+                        .191,Lower,8,.62);
+                }
+            else for (int I=-2;I<=2;++I)
+            {
+                const double V=I*.236;
+                const double U=HalfW*.726*FMath::Pow(FMath::Max(0.,1.-FMath::Pow(FMath::Abs(V)/.796,A)),1./A);
+                M.Rod(Face(Y0-U,Z0+H*V,Depth+.23),Face(Y0+U,Z0+H*V+.016,Depth+.28),
+                    .194,Seal,9,.67);
+            }
+            for(int I=0;I<(Round?1:2);++I) {
+                const double U=Round?0.:(I?1.:-1.)*HalfW*.37;
+                M.Rod(Face(Y0+U-.52,Z0+.21,Depth+.05),Face(Y0+U+.52,Z0+.21,Depth+.05),
+                    .26,Edge,9,.63);
+            }
+        }
+        void CockpitTub(FMesh& M) const
+        {
+            // Rolled upper pad meets the windscreen foot. It shares the exact
+            // forward face boundary, then turns down into the footwell.
+            M.Patch(22,69,[&](int J,int K){
+                const double U=Half*(1.-2.*K/68.),T=J/21.;
+                const FVector A=Face(U,Roof(U));
+                const auto D=Coach.Station(Coach.BayFront);
+                const FVector B=Coach.Deck(Coach.BayFront,U/Coach.WidthAt(D,1.))-Z*.56;
+                return FMath::Lerp(A,B,T)+Z*((Audi?1.43:1.71)*FMath::Sin(T*PI));
+            },Audi?FColor(54,59,65,189):FColor(45,51,59,183));
+            M.Patch(13,51,[&](int J,int K){
+                const double T=J/12.,U=Half*(2.*K/50.-1.);
+                return FMath::Lerp(Face(U,Heel(U)),FVector(84.+3.42*Sq(U/Half),U*.93,23.56),T)
+                    +X*(3.4*FMath::Sin(PI*T));
+            },Lower);
+            // A separate, narrow front bulkhead closes the far end of the
+            // pedal room; these are walls, not filled-in passenger space.
+            M.Patch(10,39,[&](int J,int K){
+                const double U=Half*(2.*K/38.-1.)*.93;
+                const double T=J/9.;
+                return FVector(84.+3.42*Sq(U/(Half*.93))+6.7*T,U,23.56-8.7*T);
+            },Seal);
+            for(double S:{-1.,1.})
+            {
+                M.Patch(14,9,[&](int J,int K){
+                    const double T=J/13.,V=(S>0.?K:8-K)/8.;
+                    const double U=S*Half;
+                    const FVector F=Face(U,FMath::Lerp(Heel(U),Roof(U),T));
+                    // Return curves down into the door card and dielectric
+                    // seal, not a coplanar cover across the round vent.
+                    return FMath::Lerp(F,F+FVector(22.+3.11*T,S*1.57,-6.57+3.1*T),V)
+                        -Y*(S*.56*FMath::Sin(V*PI));
+                },Seal);
+                M.Patch(25,9,[&](int J,int K){
+                    const double T=7.93+2.07*J/24.;
+                    const double V=(S>0.?K:8-K)/8.;
+                    const double U=.684+V*(.055+.031*Ease((T-9.42)/.58));
+                    const FVector P=Coach.Canopy(T,S*U);
+                    return P-Y*(S*(.18+.26*FMath::Sin(PI*V)))-
+                        Z*(.23+.46*Ease((T-9.63)/.37));
+                },Alcantara);
+            }
+        }
+        void Seams(FMesh& M) const
+        {
+            // Glovebox has an inset and a real handle below the trim seam.
+            const double L=Audi?25.5:25.6,R=Audi?54.1:54.6;
+            const double Z0=Audi?62.3:66.1,G0=Audi?68.4:72.45;
+            for(int I=0;I<22;++I)
+            {
+                const double A=FMath::Lerp(L,R,I/22.),B=FMath::Lerp(L,R,(I+1)/22.);
+                M.Line(Face(A,Z0+.48*Sq((A-L)/(R-L)),-.060),Face(B,Z0+.48*Sq((B-L)/(R-L)),-.060),
+                    -X,.165,Seal);
+                M.Line(Face(A,G0+.44*Sq((A-L)/(R-L)),-.074),Face(B,G0+.44*Sq((B-L)/(R-L)),-.074),
+                    -X,.14,Stitch);
+            }
+            for(double U:{L,R}) M.Line(Face(U,Z0+.17,-.068),Face(U,G0-.53,-.068),-X,.167,Seal);
+            M.Rod(Face(39.42,G0-1.22,-.12),Face(45.13,G0-1.22,-.14),.467,Seal,14,.80);
+            M.Rod(Face(40.15,G0-1.0,-.41),Face(43.7,G0-1.0,-.39),.226,Satin,14,.66);
+        }
+    };
+
     inline void Dash(FMesh& M,const FCoachSkin& S)
     {
-        const bool R8=S.R8();
-        const double Top=R8?83.8:93.4, Reach=R8?46.8:54.1, Half=R8?73.6:74.4;
-        // Cross section of a rolled instrument panel, with soft facings and
-        // end returns that close against the A-pillars. No slab joins the seat.
-        constexpr double R[]={0.,.09,.25,.63,.88,1.,1.,.84,.47,.14,0.};
-        constexpr double H[]={-.77,-.90,-.97,-1.,-.79,-.13,0.,.087,.071,-.01,-.22};
-        M.Patch(UE_ARRAY_COUNT(R),72,[&](int J,int K){
-            const double U=-1.+2.*K/71.;
-            const double X0=Reach+4.28*(1.-U*U), Z0=Top-4.1*FMath::Pow(FMath::Abs(U),5.);
-            const double Drop=R8?26.:28.;
-            return FVector(X0+(S.BayFront-X0+.8)*R[J],U*Half*(.972+.028*H[J]),Z0+Drop*H[J]);
-        },R8?Hide:Lower);
-        // The fine upholstery seam changes height as it follows the bezel.
-        for(int I=0;I<56;++I)
+        const bool Audi=S.R8();
+        const FDashSkin Face(S);
+        const FDashSkin::FCavity Left{-62.0,Audi?6.35:5.71,Audi?3.56:6.06,Audi?76.95:84.48,Audi?4.8:2.},
+            Right{62.2,Audi?6.32:6.14,Audi?3.37:6.01,Audi?77.02:84.92,Audi?4.8:2.},
+            Centre{Audi?5.4:6.86,Audi?13.39:16.29,Audi?4.58:16.49,Audi?74.67:76.28,Audi?5.7:8.1};
+        Face.CockpitTub(M);
+        double Last=-Face.Half;
+        for(const auto* Margin:{&Left,&Centre,&Right})
         {
-            const double A=-1.+2.*I/56.,B=-1.+2.*(I+1)/56.;
-            const auto Q=[&](double U){return FVector(Reach+4.28*(1.-Sq(U))-.115,Half*U*.969,
-                Top-9.35-(R8?3.7:4.11)*FMath::Pow(FMath::Abs(U),4.));};
-            M.Line(Q(A),Q(B),-X,.20,Stitch);
+            const double L=Margin->Mid-Margin->Half,H=Margin->Mid+Margin->Half;
+            Face.Zone(M,Last,L);
+            Face.Zone(M,L,H,Margin);
+            Last=H;
         }
-        // Headlight and windscreen seals continue into the dashboard.
-        for(double Sg:{-1.,1.}) {
-            const FVector A=S.Deck(S.BayFront,Sg*.826)-Z*.42;
-            const auto B=S.Canopy(S.P.RailCount-2.,Sg*.71);
-            M.Rod(A+X*.4,B-Z*1.61,1.36,Seal,16,.77);
-        }
+        Face.Zone(M,Last,Face.Half);
+        Face.Louvres(M,Left.Mid,Left.Centre,Left.Half*.934,Left.Height*.930,.35,!Audi,Audi);
+        Face.Louvres(M,Right.Mid,Right.Centre,Right.Half*.932,Right.Height*.932,.35,!Audi,Audi);
+
         const FVector C=GaugeCentre(S.Model);
         const double Z0=C.Z;
-        M.Loft({{C.X-1.84,R8?15.44:17.1,Z0-7.03,Z0+7.64,C.Y},
-            {C.X+.51,R8?16.35:18.4,Z0-8.68,Z0+8.56,C.Y},
-            {C.X+9.44,R8?16.25:18.87,Z0-9.59,Z0+9.21,C.Y}},Alcantara,.64,35);
-        M.Loft({{C.X-2.2,R8?14.66:16.91,Z0-6.36,Z0+6.33,C.Y},
-            {C.X-.95,R8?15.44:17.23,Z0-6.89,Z0+6.96,C.Y}},Seal,.46,32);
-        if(R8)
+        // Keep the simulated dial contents in the original mount. Instead of
+        // attaching a tube, the hood bends back into the soft upper pad.
+        M.Loft({{C.X-1.84,Audi?15.10:16.98,Z0-6.85,Z0+7.48,C.Y},
+            {C.X+.31,Audi?15.80:17.88,Z0-7.53,Z0+8.72,C.Y},
+            {C.X+4.31,Audi?15.73:17.6,Z0-8.13,Z0+8.29,C.Y},
+            {C.X+12.07,Audi?14.6:16.29,Z0-9.07,Z0+(Audi?6.69:5.68),C.Y},
+            {C.X+17.57,Audi?11.23:13.19,Z0-9.65,Z0+(Audi?2.27:2.07),C.Y}},Hide,.57,34);
+        M.Loft({{C.X-2.20,Audi?14.66:16.91,Z0-6.36,Z0+6.33,C.Y},
+            {C.X-.95,Audi?15.02:17.23,Z0-6.89,Z0+6.96,C.Y}},Seal,.42,32);
+        if(Audi)
         {
             M.Loft({{C.X-2.38,13.8,Z0-5.5,Z0+5.44,C.Y},
-                {C.X-1.02,14.3,Z0-6.04,Z0+6.06,C.Y}},RoadScreen,.42,34);
-            for(double Sg:{-1.,1.})
+                {C.X-1.02,14.3,Z0-6.04,Z0+6.06,C.Y}},RoadScreen,.37,34);
+            for(double Side:{-1.,1.})
             {
-                const double U=C.Y+9.7*Sg;
-                for(int I=0;I<5;++I) {
+                const double U=C.Y+9.7*Side;
+                for(int I=0;I<5;++I)
                     M.Line({C.X-2.45,U-1.8,Z0+2.42-.81*I},{C.X-2.45,U+1.64,Z0+2.42-.81*I},
                         -X,.139,I<2?Display:Seal);
-                }
             }
-            Vent(M,{47.1,5.28,74.5},12.05,2.9,.62,false);
-            Vent(M,{48.6,-61.2,74.6},6.35,3.7,.84,false);
-            Vent(M,{53.,60.82,76.2},5.4,2.96,-.72,false);
-            for(int I=0;I<3;++I) {
-                const FVector D(48.7,-4.+I*7.3,63.7);
-                M.Rod(D+X*1.5,D-X*.59,2.36,Seal,24);
-                M.Rod(D-X*.51,D-X*.68,2.17,Satin,24);
-                M.Rod(D-X*.60,D-X*.75,1.88,Lower,24);
-                M.Line(D+Z*.68-X*.84,D+Z*1.52-X*.84,-X,.177,Ice);
+            Face.Louvres(M,Centre.Mid,Centre.Centre,Centre.Half*.951,Centre.Height*.927,.71,false,true);
+            Face.Panel(M,-9.8,18.02,59.81,67.29,-.036,Seal,6.);
+            for(int I=0;I<3;++I)
+            {
+                const double U=-3.72+I*7.56,V=63.61;
+                const FVector P=Face.Face(U,V,-.08);
+                M.Rod(P+X*.21,P-X*.38,2.29,Lower,25);
+                M.Rod(P-X*.34,P-X*.55,2.09,FColor(110,114,119,135),25);
+                M.Rod(P-X*.49,P-X*.66,1.88,Lower,25);
+                M.Line(P+Z*.78-X*.744,P+Z*1.52-X*.744,-X,.133,LampWhite);
             }
         }
         else
@@ -260,42 +412,53 @@ namespace HeroRoad
             GaugeBezel(M,{C.X-2.26,C.Y,Z0},5.21,true);
             GaugeBezel(M,{C.X-2.38,C.Y-10.2,Z0-.46},4.37,true);
             GaugeBezel(M,{C.X-2.37,C.Y+10.27,Z0-.28},3.6,true);
-            Vent(M,{56.1,-64.5,83.5},5.1,4.8,.0,true);
-            Vent(M,{58.1,63.4,85.6},5.62,5.16,.0,true);
-            // The real 8-inch center display sits high, ahead of the central
-            // vents, with thin side control stacks and a separate silver frame.
-            M.Loft({{52.2,15.65,77.61,94.37,6.86},{54.6,17.9,75.2,96.9,6.86},
-                {64.3,15.9,75.4,95.7,6.8}},Satin,.49,36);
-            M.Loft({{52.06,12.31,79.98,92.29,6.86},{54.25,12.94,79.01,93.08,6.86}},
-                RoadScreen,.32,32);
-            for(double SG:{-1.,1.}) {
-                for(int J=0;J<5;++J)
-                    M.Line({51.98,6.86+SG*14.4-.95,90.67-1.38*J},{51.98,6.86+SG*14.4+.95,90.67-1.38*J},-X,.34,Black);
-                M.Rod({52.0,6.86+SG*14.1,81.35},{51.65,6.86+SG*14.1,81.35},1.06,Satin,16);
-            }
-            for(int J=0;J<12;++J)
-            {
-                const double A=PI*(-.62+J*.102),B=A+PI*.070;
-                M.Line({51.982,6.86+4.61*FMath::Sin(A),85.5+4.04*FMath::Cos(A)},
-                    {51.982,6.86+4.61*FMath::Sin(B),85.5+4.04*FMath::Cos(B)},-X,.17,Ice);
-                for(double Sg:{-1.,1.}) if(J<5)
-                    M.Line({51.980,6.86+Sg*6.21,88.74-1.36*J},
-                        {51.98,6.86+Sg*(8.12+.7*Bell((J-2.)/1.2)),88.74-1.36*J},-X,.18,Display);
-            }
-            Vent(M,{52.9,6.86,72.5},12.54,2.61,.0,false);
-            M.Rod({51.25,6.86,70.18},{51.23,6.86,74.94},.31,Seal,8);
+            // The centre stack is cut into the upper soft pad. One shallow
+            // dark panel holds the touchscreen, slots and climate control.
+            Face.Panel(M,-8.57,22.32,60.23,92.19,1.42,FColor(73,79,86,162),7.6);
+            Face.Panel(M,-6.08,19.7,78.31,91.55,1.14,Seal,8.8);
+            Face.Panel(M,-3.85,17.61,79.27,90.61,1.039,RoadScreen,8.9);
+            // Tiny satin edge, not the pale outer monitor frame.
             for(double Sg:{-1.,1.})
-                M.Rod({54.,6.86+Sg*9.51,63.96},{51.25,6.86+Sg*9.51,63.96},2.19,Satin,24);
+            {
+                const double U=6.86+Sg*13.4;
+                M.Line(Face.Face(U,79.21,.92),Face.Face(U+Sg*.45,90.27,.91),-X,.36,Satin);
+                for(int J=0;J<4;++J)
+                    M.Line(Face.Face(U-.63,89.37-J*1.79,.86),Face.Face(U+.63,89.37-J*1.79,.86),
+                        -X,.26,Seal);
+                const FVector P=Face.Face(U,81.13,.96);
+                M.Rod(P+X*.12,P-X*.58,.94,Seal,18);
+                M.Rod(P-X*.40,P-X*.68,.72,Satin,18);
+            }
+            for(int J=0;J<15;++J)
+            {
+                const double A=PI*(-.72+J*.096),B=A+PI*.065;
+                M.Line(Face.Face(6.86+4.51*FMath::Sin(A),85.29+4.1*FMath::Cos(A),1.002),
+                    Face.Face(6.86+4.51*FMath::Sin(B),85.29+4.1*FMath::Cos(B),1.002),-X,.127,Ice);
+                for(double Sg:{-1.,1.}) if(J<5)
+                    M.Line(Face.Face(6.86+Sg*5.51,88.15-1.22*J,1.001),
+                        Face.Face(6.86+Sg*(7.81+.56*Bell((J-2.)/1.2)),88.15-1.22*J,1.001),-X,.132,Display);
+            }
+            Face.Louvres(M,6.86,73.48,12.96,2.61,.76,false,false);
+            M.Rod(Face.Face(6.86,71.32,.75),Face.Face(6.86,75.59,.75),.283,Seal,10);
+            Face.Panel(M,-6.88,20.66,62.67,69.32,1.31,Seal,6.4);
+            for(double Sign:{-1.,1.}) {
+                const FVector P=Face.Face(6.86+Sign*10.77,65.36,1.12);
+                M.Rod(P+X*.53,P-X*.55,2.03,Lower,24);
+                M.Rod(P-X*.18,P-X*.61,1.83,Satin,24);
+                M.Rod(P-X*.49,P-X*.64,1.69,Seal,24);
+            }
             for(int K=0;K<10;++K)
             {
-                const double U=K%5-2.,Z1=63.0+(K/5)*2.2;
-                M.Loft({{51.2,1.07,Z1-.56,Z1+.56,6.86+U*2.86},{52.6,1.26,Z1-.71,Z1+.74,6.86+U*2.86}},
-                    Black,.28,10);
+                const double U=K%5-2.,V=64.05+(K/5)*2.18;
+                Face.Panel(M,6.86+U*2.79-.86,6.86+U*2.79+.86,V-.44,V+.44,.83,Lower,4.2);
+                M.Line(Face.Face(6.86+U*2.79-.46,V+.07,.801),
+                    Face.Face(6.86+U*2.79+.44,V+.07,.801),-X,.125,Stitch);
             }
         }
+        Face.Seams(M);
         const FVector Wheel=HeroDriverRig(S.Model).Grip;
-        M.Rod(Wheel+X*25.3+Z*2.1,Wheel+X*.11+Z*.16,4.76,Lower,24,.83);
-        M.Rod(Wheel+X*11.,Wheel+X*3.94,3.73,Seal,19,.83);
+        M.Rod(Wheel+X*27.63+Z*1.89,Wheel+X*.13+Z*.18,4.43,Lower,22,.81);
+        M.Rod(Wheel+X*12.24,Wheel+X*3.93,3.74,Seal,19,.85);
     }
 
     inline void Tunnel(FMesh& M,bool R8)

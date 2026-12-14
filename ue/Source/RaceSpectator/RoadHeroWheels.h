@@ -89,8 +89,9 @@ struct FHeroRoadAxle
         {
             const double A=2.*PI*I/Count;
             const double Base=(Audi?.036:.040)*B;
-            M.Skin(8,12,[&](int J,double T){
-                const double Q=J/7.,D=FMath::Lerp(Audi?5.9:6.6,H-1.04,Q);
+            const int32 Layers=Audi?8:7;
+            M.Skin(Layers,Audi?12:10,[&](int J,double T){
+                const double Q=J/double(Layers-1),D=FMath::Lerp(Audi?5.9:6.6,H-1.04,Q);
                 const double Sweep=Audi?.010*Sign:.046*Sign*Ease(Q);
                 const double Split=Base+(Audi?.175:.033)*B*Ease((Q-.25)/.75);
                 const double Theta=A+Sweep+Split;
