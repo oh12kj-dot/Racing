@@ -32,7 +32,7 @@ struct FCivicGr86Coach
         const double Deck=FMath::Lerp(T,Front?D.NoseZ:D.TailZ,Over);
         const double Crown=(Front?(Civic?3.8:6.9):(Civic?2.2:5.8))*Arch*Bell((B-.77)/.19)
             -(Civic?6.8:5.6)*Sq(Sq(B))+(Front?(Civic?1.76:2.8)*Bell(B/.4)*Bell((Q-143.)/66.):0.);
-        const double Stop=Front?0.:(Civic?1.1:5.72)*Bell((Q+D.Tail-11.)/17.)*(1.-.75*Sq(B));
+        const double TailRolloff=Front?0.:(Civic?1.1:5.72)*Bell((Q+D.Tail-11.)/17.)*(1.-.75*Sq(B));
         const double Crease=Civic
             ? 1.05*Bell((V-.776-.057*Ease((Q+67.)/174.))/.048)*Aero
                 +1.47*Bell((V-.237)/.074)*Aero-1.81*Bell((V-.455)/.26)*Aero
@@ -55,7 +55,7 @@ struct FCivicGr86Coach
         const double Lower=Front?(Civic?12.45:13.0):(Civic?12.9:13.3);
         const double LampHeight=Front?Over*(Civic?1.43:6.32)*Bell((B-.771)/.222):0.;
         const double ApronLift=Front?0.:Over*(Civic?2.92:7.35)*Bell((B-.674)/.185)*Bell((V-.225)/.152);
-        const double Z0=FMath::Lerp(Lower,Deck+Crown+Stop+LampHeight,V)+ApronLift;
+        const double Z0=FMath::Lerp(Lower,Deck+Crown+TailRolloff+LampHeight,V)+ApronLift;
         return {Q+(Front?-1.:1.)*(Roll+LampSweep+FaceNatural),U*Y0,Z0};
     }
 

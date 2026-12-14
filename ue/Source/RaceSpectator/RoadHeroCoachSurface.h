@@ -273,7 +273,7 @@ namespace HeroRoad
             }
         }
 
-        void Shell(FMesh& M,FMesh& Windows) const
+        void Shell(FMesh& M,FMesh& GlazingMesh) const
         {
             GroundAndWells(M);
             static constexpr double R8Cuts[]={-205.6,-177.,-124.5,-117.5,-99.,-54.,-48.5,-38.,219.4};
@@ -344,10 +344,10 @@ namespace HeroRoad
                 };
                 DeckRun(Rear,BayRear,false);DeckRun(BayRear,BayFront,true);DeckRun(BayFront,Front,false);
             }
-            CanopyShell(M,Windows);
+            CanopyShell(M,GlazingMesh);
         }
 
-        void CanopyShell(FMesh& M,FMesh& Windows) const
+        void CanopyShell(FMesh& M,FMesh& GlazingMesh) const
         {
             const auto Band=[&](FMesh& Out,int I,double TA,double TB,double U0,double U1,
                 FColor Tint,double Inset=0.){
@@ -362,7 +362,7 @@ namespace HeroRoad
                 const bool RoofGlass=I<P.RearGlassEnd||I>=P.FrontGlassStart;
                 if(RoofGlass) {
                     for(double S:{-1.,1.}) {
-                        Band(Windows,I,Re,Fr,0.,S*.681,GlassTint);
+                        Band(GlazingMesh,I,Re,Fr,0.,S*.681,GlassTint);
                         Band(M,I,Re,Fr,S*.681,S*.711,Seal);
                         if(Re>0.) Band(M,I,0.,Re,0.,S*.711,Paint);
                         if(Fr<1.) Band(M,I,Fr,1.,0.,S*.711,Paint);
@@ -384,7 +384,7 @@ namespace HeroRoad
                     Band(M,I,0.,1.,S*.966,S,Paint);
                     if(Low>0.) Band(M,I,0.,Low,S*Top,S*.966,Seal);
                     if(High<1.) Band(M,I,High,1.,S*Top,S*.966,Seal);
-                    Band(Windows,I,Low,High,S*Top,S*.966,GlassTint);
+                    Band(GlazingMesh,I,Low,High,S*Top,S*.966,GlassTint);
                 }
             }
             // Join the glass/deck extremities to close the cowl and rear

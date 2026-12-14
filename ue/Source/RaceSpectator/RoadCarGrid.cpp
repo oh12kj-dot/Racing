@@ -2013,9 +2013,18 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         }
         else if(IsHero(Id))
         {
-            FRoadR8GtrCoach Body(Id,BasePaint);
-            const int32 CabinStart=Body.Build();
-            if(!InstallFamily(Id,Body,CabinStart)) return false;
+            if(HeroFor(Id)==HeroRoadModel::R8)
+            {
+                FR8Coach Body(BasePaint);
+                const int32 CabinStart=Body.Build();
+                if(!InstallFamily(Id,Body,CabinStart)) return false;
+            }
+            else
+            {
+                FGtrCoach Body(BasePaint);
+                const int32 CabinStart=Body.Build();
+                if(!InstallFamily(Id,Body,CabinStart)) return false;
+            }
         }
         else
         {
