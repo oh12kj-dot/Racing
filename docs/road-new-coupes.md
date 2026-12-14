@@ -46,3 +46,11 @@ dashboard-specific decorative maps and have small splays where the arch
 meets the vertical returns. The revised static CPU preview emitted
 128,532 / 134,952 triangles including wheels, no nonfinite components,
 no coincident triangles after float conversion and no zero normals.
+
+Nominal tyre clearance check: for every opaque body triangle, sample each
+vertex, edge midpoint and centroid against the tyre cylinder (published
+width and nominal radius, no rounded shoulder) at each axle centre. Rotate
+the front wheels 0, +/-8, +/-15 and +/-20 degrees. This found an internal
+Cayman door liner and floor encroachment of up to 3.46 cm. With those
+panels shortened, no sampled point lies inside any tyre cylinder on either
+side. This is a static sampling test, not a full suspension sweep.
