@@ -1189,6 +1189,15 @@ impl World {
         }
     }
 
+    /// Use occupied-corridor standing-grid handoff for the dry ROAD field.
+    pub fn enable_road_occupied_start(&mut self) {
+        if self.surface_condition == SurfaceCondition::Dry {
+            for driver in self.drivers.iter_mut().flatten() {
+                driver.enable_road_occupied_start();
+            }
+        }
+    }
+
     /// Match the existing ROAD launch torque limiter to low measured RPM.
     pub fn enable_road_launch_torque(&mut self) {
         for d in self.drivers.iter_mut().flatten() {

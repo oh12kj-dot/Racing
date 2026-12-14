@@ -35,6 +35,7 @@ mod green_preparation;
 mod grip_belief;
 mod hot_wide;
 mod interaction;
+mod opening_corridor;
 mod lateral;
 mod lateral_control;
 mod lock_release;

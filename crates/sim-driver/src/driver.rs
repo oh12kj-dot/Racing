@@ -483,6 +483,7 @@ pub struct Driver {
     last_gap: Option<PerceivedGap>,
     last_view: TrafficView,
     last_input: ControlInput,
+    occupied_road_start: bool,
     road_torque_pending: bool,
     road_torque_release_tick: Option<u64>,
     last_pedal_restrictions: PedalRestrictions,
@@ -622,6 +623,7 @@ impl Driver {
             last_gap: None,
             last_view: TrafficView::empty(),
             last_input: ControlInput::default(),
+            occupied_road_start: false,
             road_torque_pending: false,
             road_torque_release_tick: None,
             last_pedal_restrictions: PedalRestrictions::default(),
@@ -1538,6 +1540,26 @@ impl Driver {
             // 1000 m of its slot.
             let v = perceived.speed.max(0.0);
             let t_line = |ds: f64| obs.trajectory.t_at(obs.track.wrap_s(perceived.s + ds));
+            let occupied = self.occupied_road_start && view_fresh && view.is_complete()
+                && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
+                && !near_hazard.is_some_and(|h| h.yellow);
+            let age = view.snapshot().age_ticks().unwrap_or(0) as f64 * SIM_DT;
+            let yaw = wrap_angle(perceived.heading_error
+                + obs.trajectory.heading_offset_at(obs.track.wrap_s(perceived.s)));
+            let strip = crate::opening_corridor::OpeningCorridor {
+                lateral: perceived.t,
+                speed: v,
+                yaw,
+                half_length: obs.ego_half_length,
+                half_width: obs.ego_half_width,
+                observation_age: age,
+                reaction: (tau - age).max(START_T_LAG_S),
+                braking: a_brake,
+                lateral_pad: START_PAD_M,
+            };
+            let candidate = occupied.then(|| {
+                self.planner.grid_merge_candidate(obs.track, perceived.s, v, self.model.reaction_time, envelope)
+            }).flatten();
             let clear = match self.planner.lane_merge_span(
                 obs.track,
                 obs.trajectory,
@@ -1562,6 +1584,16 @@ impl Driver {
                     clear
                 }
             };
+            let clear = clear && candidate.as_ref().is_none_or(|(lane, span)| {
+                let path = crate::LateralPath::Lane(*lane);
+                let aim = |ds: f64| {
+                    let s = obs.track.wrap_s(perceived.s + ds);
+                    obs.trajectory.t_at(s) + path.dt(obs.track, s)
+                };
+                view.relative_cars(obs.track).all(|car| {
+                    strip.merge_clear(&aim, &car, self.lead_model.decel(car.id), span / v.max(1.0))
+                })
+            });
             self.planner.set_lane_gap_clear(clear);
             // The yield range is latched off once passed (the wrapped distance would restart it
             // after half a lap).
@@ -1589,16 +1621,32 @@ impl Driver {
                 };
                 let crossing: Option<f64> = None;
                 let _ = ego_t_dot;
-                let result = start_yield(
-                    perceived.t,
-                    v,
-                    obs.ego_half_length,
-                    obs.ego_half_width,
-                    view.relative_cars(obs.track),
-                    t_line,
-                    crossing,
-                );
-                if paired_start && (280.0..=345.0).contains(&perceived.s) {
+                let result = if occupied && v >= START_V_YIELD_MPS {
+                    let path = if clear {
+                        candidate.map(|(lane, _)| crate::LateralPath::Lane(lane))
+                    } else {
+                        None
+                    }.or_else(|| self.planner.lateral_path().map(|(_, path)| path));
+                    let aim = |ds: f64| {
+                        let s = obs.track.wrap_s(perceived.s + ds);
+                        obs.trajectory.t_at(s) + path.as_ref().map_or(0.0, |p|p.dt(obs.track, s))
+                    };
+                        view.relative_cars(obs.track).filter_map(|car| {
+                        strip.crossing_cap(&aim, &car, self.lead_model.decel(car.id), START_YIELD_T_CROSS_S)
+                            .map(|speed| (speed, car.id))
+                    }).min_by(|a,b| a.0.total_cmp(&b.0))
+                } else {
+                    start_yield(
+                        perceived.t,
+                        v,
+                        obs.ego_half_length,
+                        obs.ego_half_width,
+                        view.relative_cars(obs.track),
+                        t_line,
+                        crossing,
+                    )
+                };
+                if !occupied && paired_start && (280.0..=345.0).contains(&perceived.s) {
                     yield_is_parallel = result.is_some_and(|(_, id)| {
                         // A release on single-file traffic is different from
                         // an isolated parallel pair. Preserve the stronger
@@ -2518,14 +2566,20 @@ impl Driver {
         self.follow_gap_fix = (dr, geom);
     }
 
-    /// APP1 fix S4 (rolling start): on its first update the planned path starts at the car's
-    /// actual offset from the line (not only above 2.5 m), and its following time gap is 0 for
-    /// [`START_H_HOLD_S`], then ramps to its value over [`START_H_RAMP_S`]. The safety bounds
+    /// Use painted space and the predicted occupied strips during the ROAD grid handoff.
+    pub fn enable_road_occupied_start(&mut self) {
+        self.occupied_road_start = true;
+        self.planner.keep_road_grid_within_white();
+    }
+
     /// Sample actual crank speed only at the initial ROAD clutch bite.
     pub fn enable_road_launch_torque(&mut self) {
         self.road_torque_pending=true;
     }
 
+    /// APP1 fix S4 (rolling start): on its first update the planned path starts at the car's
+    /// actual offset from the line (not only above 2.5 m), and its following time gap is 0 for
+    /// [`START_H_HOLD_S`], then ramps to its value over [`START_H_RAMP_S`]. The safety bounds
     /// are unchanged. Default off (bitwise). Set before the first update.
     pub fn set_start_lanes(&mut self, on: bool) {
         self.start_lanes = on;

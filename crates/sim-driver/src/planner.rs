@@ -435,6 +435,7 @@ pub struct Planner {
     /// off (bitwise).
     start_lane: bool,
     paired_start: bool,
+    road_grid_within_white: bool,
     /// APP1 S6 telemetry: the merge trigger `(x, v, reason)` (1 speed, 2 distance, 3 window
     /// room / S10 lap-1 hand-over) and the ticks a wanted merge was held off by a car beside.
     lane_merge_debug: Option<(f64, f64, u8)>,
@@ -560,6 +561,10 @@ impl Planner {
         self.paired_start = on;
     }
 
+    pub(crate) fn keep_road_grid_within_white(&mut self) {
+        self.road_grid_within_white = true;
+    }
+
     pub(crate) fn paired_hold(&self, track: &Track, s: f64) -> bool {
         matches!(self.lateral, Some(LateralPath::Lane(l)) if l.paired_hold(track, s))
     }
@@ -591,6 +596,45 @@ impl Planner {
             }
             _ => false,
         }
+    }
+
+    /// Preview the very same merge the next update will commit if its corridor is clear.
+    pub(crate) fn grid_merge_candidate(
+        &self,
+        track: &Track,
+        s: f64,
+        v: f64,
+        reaction_time: f64,
+        envelope: &PerformanceEnvelope,
+    ) -> Option<(LanePath, f64)> {
+        let Some(LateralPath::Lane(lane)) = self.lateral else {
+            return None;
+        };
+        let s = track.wrap_s(s);
+        let x = lane.x(track, s);
+        if lane.merge.is_some() || lane.paired_hold(track, s) || !lane_trigger(v, x) {
+            return None;
+        }
+        Some(Self::merge_grid_lane(lane, x, v, reaction_time, envelope))
+    }
+
+    fn merge_grid_lane(
+        mut lane: LanePath,
+        x: f64,
+        v: f64,
+        reaction_time: f64,
+        envelope: &PerformanceEnvelope,
+    ) -> (LanePath, f64) {
+        let offset = lane.g(x).0;
+        let span = compute_l_trans_n(
+            0.0 - offset,
+            v,
+            reaction_time,
+            envelope,
+            N_PREVIEW,
+        ).max(L_TRANS_MIN_M);
+        lane.merge = Some(LaneMerge { x_m: x, l_m: span, target: 0.0 });
+        (lane, span)
     }
 
     /// APP1 S8: the lateral span `[lo, hi]` (absolute `t`) a lane merge starting now would sweep
@@ -878,7 +922,7 @@ impl Planner {
             self.lateral = if self.start_lane {
                 {
                     self.start_s0 = Some(s);
-                    Some(LateralPath::Lane(LanePath::new(
+                    Some(LateralPath::Lane(LanePath::within_corridor(
                         track,
                         trajectory,
                         corridor,
@@ -886,6 +930,7 @@ impl Planner {
                         perceived.t,
                         self.ego_half_width,
                         self.paired_start,
+                        self.road_grid_within_white,
                     )))
                 }
             } else if e0.abs() > E_CAPTURE_MIN_M {
@@ -950,18 +995,7 @@ impl Planner {
                         self.owner = PathOwner::SideClearance;
                         self.lane_merge_debug = Some((x, v0, 3));
                     } else if wanted && self.lane_gap_clear {
-                        let l = compute_l_trans_n(
-                            0.0 - g,
-                            v0,
-                            model.reaction_time,
-                            envelope,
-                            N_PREVIEW,
-                        );
-                        lp.merge = Some(LaneMerge {
-                            x_m: x,
-                            l_m: l.max(L_TRANS_MIN_M),
-                            target: 0.0,
-                        });
+                        lp = Self::merge_grid_lane(lp, x, v0, model.reaction_time, envelope).0;
                         self.lateral = Some(LateralPath::Lane(lp));
                         let reason = if v0 >= V_LANE_REL_MPS { 1 } else { 2 };
                         self.lane_merge_debug = Some((x, v0, reason));
