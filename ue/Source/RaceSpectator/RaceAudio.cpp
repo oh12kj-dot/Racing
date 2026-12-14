@@ -580,7 +580,6 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
             if(!CapturePath.IsEmpty()) Trace+=FString::Printf(TEXT("speech_mode mode=%d tick=%lld car=%d\n"),int32(Mode),I,SpeechTarget+1);
             if((Clip>=0 || SpeechDuck>0.001f) && Stream.IsValid()) { Stream->ResetRaceAudio(); LastQueued=0; }
         }
-        if(I<LastFrame) ResetBroadcastHistory();
         ResetSpeech();
         Speech=Mode; SpeechCar=SpeechTarget;
         // Do not attribute earlier frames or another car's cue to the new view.
@@ -1686,8 +1685,7 @@ void FRaceAudio::ResetSpeech()
     TrackedLeader=TrackedSecond=INDEX_NONE; TrackedGap=PreviousTrackedGap=0.; GapSince=0;
     RadioStories.Reset();
     for(auto& G:RadioGaps) G={};
-    PendingFastest=INDEX_NONE; PendingFastestAt=-1;
-    bCalledAlongside=bMentionedFormat=bMentionedPitWindow=bMentionedFinal=bRadioFinished=false;
+    bCalledAlongside=bRadioFinished=false;
     for(int32 C=0;C<CallCount;++C) LastWording[C]=LastReply[C]=LastLead[C]=-1;
     bHistoryKnown=false; HistoryTo=-1;
     bTyresIn=bTyresCold=bMentionedTwoToGo=bMentionedLastLap=bMentionedStart=false;
@@ -1704,17 +1702,17 @@ void FRaceAudio::ResetRadioGapHistory()
 
 void FRaceAudio::ResetBroadcastHistory()
 {
-    BroadcastStories.Reset(); bQuietAnalysis=false;
+    BroadcastStories.Reset();
+    bQuietAnalysis=bMentionedFormat=bMentionedPitWindow=bMentionedFinal=false;
+    PendingFastest=INDEX_NONE; PendingFastestAt=-1;
     for(auto& T:BroadcastLastName) T=-600*SimFrameHz;
     FMemory::Memzero(BroadcastTakeUse);
     RecentBroadcastLines.Reset();
-    BroadcastLastFrame=-1;
 }
 
 bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int32 RepeatSec)
 {
     const bool bCast=Speech==ESpeech::Broadcast;
-    if(bCast && Frame<BroadcastLastFrame) ResetBroadcastHistory(); // an explicit rewind
     const int32 Next=static_cast<int32>(Kind);
     const int32 Cooldown=Speech==ESpeech::Broadcast ? 9 : 6;
     const int32 CastCar=Speech==ESpeech::Radio?SpeechCar:INDEX_NONE;
@@ -1824,7 +1822,6 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
     Clip=Next; ActiveVoice=Play; ClipIndex=0; ClipPriority=Priority; LastCall=LastKind[Next]=Frame;
     if(bCast)
     {
-        BroadcastLastFrame=Frame;
         if(!Picked.Lines.IsEmpty())
         {
             if(RecentBroadcastLines.Num()==6) RecentBroadcastLines.RemoveAt(0);
@@ -1844,9 +1841,6 @@ bool FRaceAudio::PlayBattle(TMap<int32,FBattleStory>& Stories,EBattleBeat Beat,E
     int64 Frame,int32 Car,int32 Opp,double Gap,int32 Priority)
 {
     if(Car<0 || Opp<0 || Car==Opp || !FMath::IsFinite(Gap)) return false;
-    // PlaySpeech also handles rewind for non-battle cues. Clear before taking
-    // a map reference here so that it cannot invalidate this reference.
-    if(Speech==ESpeech::Broadcast && Frame<BroadcastLastFrame) ResetBroadcastHistory();
     auto& Story=Stories.FindOrAdd(StoryKey(Car,Opp));
     const int64 Stable=Beat==EBattleBeat::Alongside ? SimFrameHz/3 : SimFrameHz;
     // Calls are sampled every 15 frames in broadcast; jumping a sample window
@@ -2041,7 +2035,8 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
             }
             if(News.Fastest!=INDEX_NONE && News.Fastest<Cars)
             { PendingFastest=News.Fastest; PendingFastestAt=I; }
-            if(PendingFastest!=INDEX_NONE && I-PendingFastestAt>22*SimFrameHz) PendingFastest=INDEX_NONE;
+            if(PendingFastest!=INDEX_NONE && (PendingFastest!=FastestCar || I-PendingFastestAt>22*SimFrameHz))
+                PendingFastest=INDEX_NONE;
             if(PendingFastest!=INDEX_NONE && Clip<0 && I-PendingFastestAt>=SimFrameHz &&
                 PlaySpeech(ECall::CastFastestLap,2,I,PendingFastest,10)) PendingFastest=INDEX_NONE;
             if(I%15!=0 || SinceGreen<7*SimFrameHz) continue;
