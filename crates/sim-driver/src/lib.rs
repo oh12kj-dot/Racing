@@ -47,6 +47,7 @@ mod predictive;
 mod r5b;
 mod rejoin;
 mod risk;
+mod road_brake_reach;
 mod room;
 mod wet_room;
 mod snapshot;

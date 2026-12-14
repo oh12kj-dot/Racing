@@ -395,6 +395,15 @@ pub struct World {
 }
 
 impl World {
+    /// Enable measured same-ribbon braking assurance for the dry ROAD start.
+    pub fn enable_road_brake_reach(&mut self) {
+        if self.surface_condition==SurfaceCondition::Dry {
+            for d in self.drivers.iter_mut().flatten() {
+                d.enable_road_brake_reach();
+            }
+        }
+    }
+
     /// Inputs actually held during the most recently completed simulation tick.
     /// Includes starting-grid and race-control overrides. Empty before tick 1.
     /// Observer only; no control or physics state is changed.

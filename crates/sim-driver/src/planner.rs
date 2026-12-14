@@ -837,6 +837,7 @@ impl Planner {
             interaction,
             law,
             target_offset,
+            None,
         )
     }
 
@@ -860,6 +861,7 @@ impl Planner {
         interaction: &Interaction,
         law: &GapLaw,
         target_offset: f64,
+        road_brake: Option<crate::road_brake_reach::RoadBrakeReach<'_>>,
     ) -> Plan {
         // The station speed limit: the reference profile, or the family at the belief.
         let profile_v_at = |x: f64| match family {
@@ -1037,6 +1039,24 @@ impl Planner {
                 }
             }
         }
+
+        // The final nominal/explicit path is already chosen. This optional
+        // ROAD-only guard changes the longitudinal safety operand alone.
+        // The same actuator, damping, curvature, room and owner all remain.
+        let mut road_interaction = *interaction;
+        if let Some(c) = road_brake {
+            let p=self.lateral;
+            let engaged=(p.is_some() && self.owner==PathOwner::Engagement).then_some(self.ego_half_width);
+            let actual=|s|clamp_target(corridor,engaged,s,
+                trajectory.t_at(s)+p.map_or(0.0,|p|p.dt(track,s)));
+            if let Some((cap,lead))=c.observed_braking_lead(&actual) {
+                if cap<road_interaction.v_safe {
+                    road_interaction.v_safe=cap;
+                    road_interaction.v_safe_car=Some(lead.id);
+                }
+            }
+        }
+        let interaction=if road_brake.is_some(){&road_interaction}else{interaction};
 
         // --- 1. 横位置 ---
         let t_path = match &self.lateral {
@@ -2025,6 +2045,7 @@ mod family_tests {
                 &Interaction::none(8.0, 0.4),
                 &GapLaw { h: 0.6 },
                 0.0,
+                None,
             )
         };
         let mut lower = 0;
