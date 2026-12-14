@@ -291,6 +291,19 @@ impl PitControl {
         true
     }
 
+    /// Accept an independent team's call at the legal gate. The controller still
+    /// owns entry, service and release, and the deadline remains the last lap.
+    pub fn call_for_team_strategy(&mut self, i: usize, lap: u32, s: f64) -> bool {
+        let PitCallPolicy::Laps { first, last } = self.policy else { return false; };
+        if !self.at_call_gate(s) || !(first..=last).contains(&lap)
+            || self.cars.get(i).is_none_or(|car| car.state != PitState::Out)
+        {
+            return false;
+        }
+        self.plan.stop_lap[i] = lap;
+        true
+    }
+
     /// The box of car `i`: `(box_s, box_offset_m from the fast lane)`.
     pub fn box_of(&self, i: usize) -> (f64, f64) {
         (
@@ -765,6 +778,20 @@ mod tests {
         assert!(!control.advance_for_strategy(3, 5, 3310.0));
     }
 
+    #[test]
+    fn separate_teams_can_call_on_the_same_lap_without_a_global_quota() {
+        let mut control = ctl(3, 5);
+        control.set_call_policy(PitCallPolicy::Laps { first: 3, last: 5 });
+        assert!(!control.call_for_team_strategy(0, 2, 3300.0));
+        assert!(!control.call_for_team_strategy(0, 3, 3100.0));
+        assert!(control.call_for_team_strategy(0, 3, 3310.0));
+        assert!(control.call_for_team_strategy(1, 3, 3330.0));
+        control.update(1000, Some(0), &[car(3, 3310.0, 0.0, 25.0, 0), car(3, 3330.0, 0.0, 25.0, 0), car(3, 3300.0, 0.0, 25.0, 0)]);
+        assert_eq!(control.state(0), PitState::Called);
+        assert_eq!(control.state(1), PitState::Called);
+        assert_eq!(control.state(2), PitState::Out);
+        assert!(!control.call_for_team_strategy(0, 4, 3310.0));
+    }
     fn car(laps: u32, s: f64, t: f64, speed: f64, done: u32) -> PitCarInput {
         PitCarInput {
             laps,

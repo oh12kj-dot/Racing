@@ -37,6 +37,8 @@ use sim_track::{SurfaceKind, Track, TrackIoError};
 use sim_vehicle::{ServiceRequest, VehicleParams, VehicleParamsError};
 use std::sync::Arc;
 
+mod team_pit;
+
 /// Cars in a session (fixed, as the accepted race).
 pub const CARS: usize = 24;
 
@@ -381,6 +383,7 @@ impl StageCWiring {
 struct PitWiring {
     ctl: PitControl,
     call_policy: PitCallPolicy,
+    team_strategy: Option<team_pit::TeamPit>,
     fit_temp_c: f64,
     refuel_kg: f64,
     held_call: Vec<bool>,
@@ -397,6 +400,7 @@ impl PitWiring {
         PitWiring {
             ctl: PitControl::new(def, rules, plan, world.track().length()),
             call_policy: PitCallPolicy::Legacy,
+            team_strategy: None,
             fit_temp_c: 60.0,
             refuel_kg: 0.0,
             held_call: vec![false; n],
@@ -406,7 +410,7 @@ impl PitWiring {
         }
     }
 
-    fn update(&mut self, world: &mut World, green: Option<u64>, retired: &dyn Fn(usize) -> bool) {
+    fn update(&mut self, world: &mut World, green: Option<u64>, retired: &dyn Fn(usize) -> bool, cross: &[Vec<u64>]) {
         let tick = world.sim_tick();
         let inputs: Vec<PitCarInput> = world
             .vehicles()
@@ -422,7 +426,9 @@ impl PitWiring {
             })
             .collect();
         if green.is_some() && self.race_running {
-            if let PitCallPolicy::Laps { first, last } = self.call_policy {
+            if let Some(strategy) = self.team_strategy.as_mut() {
+                strategy.update(&mut self.ctl, world, &inputs, cross);
+            } else if let PitCallPolicy::Laps { first, last } = self.call_policy {
                 // One extra early stop per lap, only for a team with a
                 // telemetry/traffic reason and a clear local entry. Everyone
                 // else retains their staggered default, never beyond lap 5.
@@ -1347,6 +1353,12 @@ impl RaceSession {
             rules.min_stationary_s = GT3_TYRE_SERVICE_MIN_S;
             world.use_brisk_pit_service_for_field();
         }
+        // Do not tie the new policy to service speed (the legacy timing switch
+        // still changes service time only), and keep custom/legacy races stable.
+        let team_strategy = (formula || config.spectator_gt3)
+            && config.total_laps == 8
+            && matches!(config.pit_call_policy, PitCallPolicy::Laps { .. })
+            && std::env::var("RACING_TEAM_PITS").as_deref() != Ok("0");
         let mut plan = PitPlan::for_field(
             &Rng::from_seed(seed).derive("pits"),
             CARS,
@@ -1359,6 +1371,10 @@ impl RaceSession {
                 }
             }
             PitCallPolicy::Disabled => plan.stop_lap.fill(u32::MAX),
+            PitCallPolicy::Laps { last, .. } if team_strategy => {
+                // Race control keeps only the mandatory fallback, not a rival's plan.
+                plan.stop_lap.fill(last);
+            }
             PitCallPolicy::Laps { first, last } => {
                 // Seed rotates equally sized groups. Adjacent grid slots pick
                 // different laps; the mandatory gate remains per car, not leader time.
@@ -1386,6 +1402,14 @@ impl RaceSession {
         // Constant rain always replaces rain tyres with a fresh rain set at the pit.
         if rain { pit.fit_temp_c = consumables.start_tyre_temp_c; }
         pit.call_policy = config.pit_call_policy;
+        if let PitCallPolicy::Laps { first, last } = config.pit_call_policy {
+            if team_strategy {
+                pit.team_strategy = Some(team_pit::TeamPit::new(
+                    pit_def, first, last, rules.min_stationary_s, rain,
+                    consumables.compound.map_or(90.0, |c| c.t_opt_c),
+                ));
+            }
+        }
         pit.ctl.set_call_policy(config.pit_call_policy);
         pit.ctl.set_fast_lane_release_forecast(brisk_pits || formula_stop);
         let strategy = (arm != StrategyArm::None && !matches!(config.pit_call_policy, PitCallPolicy::Laps { .. })).then(|| {
@@ -1504,7 +1528,7 @@ impl RaceSession {
         }
         self.pit.race_running = self.rc.state().race_runs();
         self.pit
-            .update(&mut self.world, self.green_tick, &|i| retired[i]);
+            .update(&mut self.world, self.green_tick, &|i| retired[i], &self.cross);
         self.pit.race_control(&mut self.world, &mut self.rc, tick);
 
         let mut batch = self.wiring.signals(&self.world, &self.rc);

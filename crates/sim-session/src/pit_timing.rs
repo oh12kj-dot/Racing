@@ -35,6 +35,7 @@ fn gt3_pit_timing_matrix() {
         RaceSession::new_with_config(track, spec, pit, seed, StrategyArm::All, &cfg).unwrap();
     s.configure_venue_walls(venue).unwrap();
     let mut mark = [(0, 0, 0); CARS]; // on-mark, service-complete, released
+    let mut last_decision = [None; CARS];
     let mut pit_contact_ticks = 0;
     let mut nan = 0;
     for _ in 0..65_000 {
@@ -43,6 +44,13 @@ fn gt3_pit_timing_matrix() {
         let ctl = &s.pit.ctl;
         let mut contact = false;
         for (i, e) in s.world.vehicles().iter().enumerate() {
+            if let Some(decision) = s.pit.team_strategy.as_ref().and_then(|a| a.decisions[i]) {
+                if last_decision[i] != Some(decision.lap) {
+                    println!("TEAMDECISION car={} lap={} reason={:?} now={:.3} wait={:.3}",
+                        i+1, decision.lap, decision.reason, decision.now_cost, decision.wait_cost);
+                    last_decision[i] = Some(decision.lap);
+                }
+            }
             let m = &mut mark[i];
             if m.0 == 0 && ctl.stationary_s(i) > 0. {
                 m.0 = tick;
@@ -117,6 +125,11 @@ fn gt3_pit_timing_matrix() {
     for (i, m) in mark.into_iter().enumerate() {
         if laps == 8 {
             assert_eq!(ctl.stops(i), 1);
+            if let Some(strategy) = &s.pit.team_strategy {
+                let decision = strategy.decisions[i].expect("every stop was a team decision or deadline");
+                assert_eq!(Some(decision.lap), ctl.entry_lap(i));
+                assert_ne!(decision.reason, super::team_pit::Reason::Wait);
+            }
             assert!(ctl.entry_lap(i).is_some_and(|lap| (3..=5).contains(&lap)));
             assert!(m.0 > 0 && m.1 > m.0 && m.2 >= m.1 && !ctl.forced_release(i));
         } else {
