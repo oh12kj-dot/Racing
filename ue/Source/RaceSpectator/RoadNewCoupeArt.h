@@ -23,6 +23,11 @@ struct FNewCoach
     // the smaller coupe has a higher arch and much lower centreline.
     FVector Skin(double Q,double U,double V=1.) const
     {
+        DressCorner(D,Mid?4:3,Q,U,V);
+        return Section(Q,U,V);
+    }
+    FVector Section(double Q,double U,double V=1.) const
+    {
         const bool Front=Q>0.;
         const double End=Front?D.Nose:D.Tail,T=FMath::Abs(U),A=FMath::Abs(Q);
         const double Over=Sat((A-D.Axle)/(End-D.Axle));
@@ -32,7 +37,7 @@ struct FNewCoach
         // Measure the inward sweep separately from the side elevation.
         // At the corners the bumper turns in toward the undersill, rather
         // than retaining the vertical wall of the fender.
-        const double Roll=(Mid?13.5:6.8)*Tuck*Sq(1.-V);
+        const double Roll=(Mid?7.4:4.4)*Tuck*Sq(1.-V);
         const double Belt=D.BeltZ+(Front ? D.FenderZ-D.BeltZ:D.HaunchZ-D.BeltZ)*Ease(A/D.Axle);
         const double Top=FMath::Lerp(Belt,Front?D.NoseZ:D.TailZ,Sq(Over));
         const double Bulge=Mid ? (Front?8.7:3.9)*Hip*Bell((T-.80)/.22)
@@ -49,7 +54,7 @@ struct FNewCoach
         const double Rebate=Mid ? 2.2*Bell((V-.735)/.063)*Ease((.60-T)/.19) :
             6.4*Bell((V-.532)/.126)*Ease((.792-T)/.21)+2.15*Bell((V-.341)/.054);
         const double Shoulder=Front ? (Mid ? 4.3 : 2.5)*Bell((V-.445)/.093)*Bell((T-.72)/.31)
-            : Rebate+(Mid?14.4:10.3)*Sq(1.-V)+(Mid?2.1:3.1)*Bell((V-.248)/.111)*Ease((T-.52)/.34);
+            : Rebate+(Mid?10.7:8.6)*Sq(1.-V)+(Mid?2.1:3.1)*Bell((V-.248)/.111)*Ease((T-.52)/.34);
         const double Depth=Shoulder+(Mid ? 16.:9.)*Sq(T)+6.6*Sq(Sq(T))+3.8*Sq(1.-V)
             +(Front?(Mid?4.:5.)*Sq(V)+.9*Bell((V-.39)/.1):4.9*Bell((V-.55)/.22)*Bell(U/.51)+3.*Sq(V));
         // Keep the bumper skin on its specified end plane despite the
@@ -60,52 +65,40 @@ struct FNewCoach
         // A monotone longitudinal sweep keeps the welded fender normal
         // from turning backwards when a corner is heavily tucked.
         const double Along=Sat((A-D.Axle-40.)/Run);
-        const double XShift=FMath::Pow(Along,1.12)*FMath::Min(.83*Run,EndTravel);
+        const double XShift=FMath::Pow(Along,1.12)*DrawLimit(EndTravel,.83*Run);
         return {Q+(Front?-1.:1.)*XShift,U*Outer,
-            FMath::Lerp(12.+(Front?(Mid?4.8:2.8):(Mid?11.57:8.92))*Tuck*Sq(T),Height,V)};
+            FMath::Lerp(12.+(Front?(Mid?3.8:2.8):(Mid?8.3:6.65))*Tuck*Sq(T),Height,V)};
     }
 
     // P maps the outside [-1,1] square onto a skin patch; Rim maps a
     // signed superellipse to the hole. Turn the lip into a recessed throat
     // rather than drawing dark polygons over a painted backing plane.
     template<class PatchFn,class RimFn>
-    void Recess(PatchFn P,RimFn Rim,FVector Out,double Power,double Depth,FColor Surround,
+    void Recess(PatchFn Tile,RimFn Well,EPressFace Face,FVector Out,double Power,double Depth,FColor Surround,
                 FColor Edge,bool Lens=false)
     {
-        constexpr int32 N=64;
+        constexpr int32 N=80;
+        const auto Point=[&](const FVector& P){return Skin(P.X,P.Y,P.Z);};
+        const auto Rim=[&](double U,double V){return Point(Well(U,V));};
         const auto Loop=[&](int K,int J) {
             const double A=K*2.*UE_DOUBLE_PI/N, C=FMath::Cos(A),S=FMath::Sin(A);
-            const double Max=FMath::Max(FMath::Abs(C),FMath::Abs(S));
-            if(!J) return P(C/Max,S/Max);
-            const double Scale=J==1 ? 1.048 : J==2 ? 1. : J==3 ? .947 : .90;
-            const double Inset=J==1 ? -.04 : J==2 ? .08 : J==3 ? .92 : Depth;
+            const double Scale=J<=2 ? 1. : J==3 ? .947 : .90;
+            const double Inset=J==1 ? 0. : J==2 ? .08 : J==3 ? .92 : Depth;
             return Rim(FMesh::Round(C,Power)*Scale,FMesh::Round(S,Power)*Scale)-Inset*Out;
         };
-        // U,V tangents can follow different coordinate systems for a
-        // door, hood or rear valance. Match the local outward normal.
-        const double Orient=FVector::DotProduct(FVector::CrossProduct(P(1.,0.)-P(-1.,0.),P(0.,1.)-P(0.,-1.)),Out);
         const auto Ring=[&](int Row,int Rows,FColor Colour) {
-            M.Patch(Rows,N,[&](int J,int K){return Loop(Orient<0.? (N-K)%N:K,Row+J);},Colour,true);
+            M.Patch(Rows,N,[&](int J,int K){return Loop(K,Row+J);},Colour,true);
         };
-        // The former single outer ring bridged the full distance with
-        // one chord, leaving pointed diagonal creases on the nose. Sweep
-        // from the square to the actual rim on several curved sections.
-        M.Patch(7,N,[&](int J,int K){
-            const int L=Orient<0.?(N-K)%N:K;
-            if(J==6) return Loop(L,2);
-            const double T=J/5.,Angle=L*2.*UE_DOUBLE_PI/N,C=FMath::Cos(Angle),B=FMath::Sin(Angle);
-            const double H=FMath::Max(FMath::Abs(C),FMath::Abs(B));
-            const double U=C/H,V=B/H;
-            const FVector Start=P(U,V),End=Loop(L,1);
-            // Approximate the local UV of the rim in the tangent basis
-            // before evaluating the bulge. Do not move the shared edges.
-            const FVector Du=(P(1.,V)-P(-1.,V))*.5, Dv=(P(U,1.)-P(U,-1.))*.5;
-            const double U1=FMath::Clamp(U+FVector::DotProduct(End-Start,Du)/FMath::Max(.01,Du.SizeSquared()),-1.,1.);
-            const double V1=FMath::Clamp(V+FVector::DotProduct(End-Start,Dv)/FMath::Max(.01,Dv.SizeSquared()),-1.,1.);
-            const FVector Curve=P(FMath::Lerp(U,U1,T),FMath::Lerp(V,V1,T))-FMath::Lerp(Start,P(U1,V1),T);
-            return FMath::Lerp(Start,End,T)+Out*FVector::DotProduct(Curve,Out);
+        // Follow the curved die to the aperture, not a planar chord
+        // between the rectangular boundary and cut-out in world space.
+        PressPanel(*this,Face,8,N,[&](int J,int K){
+            const double A=K*2.*UE_DOUBLE_PI/N,C=FMath::Cos(A),S=FMath::Sin(A);
+            const double H=FMath::Max(FMath::Abs(C),FMath::Abs(S));
+            const FVector Outer=Tile(C/H,S/H);
+            const FVector Inner=Well(FMesh::Round(C,Power),FMesh::Round(S,Power));
+            return FMath::Lerp(Outer,Inner,J/7.);
         },Surround,true);
-        Ring(2,2,Edge); Ring(3,2,Lens?Black:Carbon);
+        Ring(1,2,Edge); Ring(2,2,Edge); Ring(3,2,Lens?Black:Carbon);
         const auto Cover=[&](FMesh& Part,int Row,FVector Centre,FColor Colour){
             const int I=Part.P.Num();
             Part.Vertex(Centre,Out,Colour);
@@ -119,8 +112,8 @@ struct FNewCoach
     void Shell()
     {
         const auto Deck=[&](double From,double To,double L,double R,int Rows,int Cols) {
-            M.Patch(Rows,Cols,[&](int J,int K) {
-                return Skin(FMath::Lerp(To,From,double(J)/(Rows-1)),FMath::Lerp(L,R,double(K)/(Cols-1)));
+            PressPanel(*this,EPressFace::Deck,Rows,Cols,[&](int J,int K) {
+                return FVector(FMath::Lerp(To,From,double(J)/(Rows-1)),FMath::Lerp(L,R,double(K)/(Cols-1)),1.);
             },Paint);
         };
         Deck(-D.Tail,-D.Hatch,-1.,1.,20,49);
@@ -134,10 +127,11 @@ struct FNewCoach
             {
                 // Laid-back headlight wells in the front wings, not in
                 // the bumper below. Four points around a deep projector.
-                const auto Patch=[&](double U,double V){return Skin(Seam+30.5*(1.+V),S*(.773+.227*U));};
-                const auto Lens=[&](double U,double V){return Patch(.687*U-.14*V,.73*V-.074-.126*U);};
+                const auto Patch=[&](double U,double V){return FVector(Seam+30.5*(1.+V),S*(.773+.227*U),1.);};
+                const auto Well=[&](double U,double V){return Patch(.687*U-.14*V,.73*V-.074-.126*U);};
+                const auto Lens=[&](double U,double V){const FVector C=Well(U,V); return Skin(C.X,C.Y);};
                 const FVector Out=FVector(.39,S*.15,1.).GetSafeNormal();
-                Recess(Patch,Lens,Out,.86,6.,Paint,Black,true);
+                Recess(Patch,Well,EPressFace::Deck,Out,.86,6.,Paint,Black,true);
                 // Projector is aimed out of the sloping well; the outer
                 // four elements have separate reflector surfaces.
                 const FVector Centre=Lens(.025,.01)-Out*3.65;
@@ -152,12 +146,18 @@ struct FNewCoach
             // Arches wrap the real world-space hub positions. A short
             // rolled lip and enclosed liner hide the back of the fender.
             const auto Side=[&](auto At,int Count,bool Well,double Low=0.,double High=1.) {
-                const auto Edge=[&](int K,double V) {
+                const auto SideAt=[&](int K,double V) {
                     const FVector2D A=At(S>0.?K:Count-1-K);
-                    const double F=(A.Y-12.)/(Skin(A.X,S).Z-12.);
-                    return Skin(A.X,S,FMath::Lerp(F,1.,V));
+                    const double F=(A.Y-12.)/(Section(A.X,S).Z-12.);
+                    return FVector(A.X,S,FMath::Lerp(F,1.,V));
                 };
-                M.Patch(22,Count,[&](int J,int K){return Edge(K,FMath::Lerp(High,Low,J/21.));},Paint);
+                PressPanel(*this,EPressFace::Side,22,Count,[&](int J,int K){
+                    return SideAt(K,FMath::Lerp(High,Low,J/21.));
+                },Paint);
+                const auto Edge=[&](int K,double V) {
+                    const FVector P=SideAt(K,V);
+                    return Skin(P.X,P.Y,P.Z);
+                };
                 if(!Well) return;
                 M.Patch(3,Count,[&](int J,int K){
                     const FVector A=Edge(K,0.);
@@ -199,10 +199,11 @@ struct FNewCoach
                 Run(Back,-35.,0.,.16); Run(Back,-35.,.835,1.);
                 Run(-35.,D.Axle-FrontArc);
                 const auto Panel=[&](double U,double V) {
-                    return Skin(FMath::Lerp(Back,-35.,.5+.5*U),S,.4975+.3375*V);
+                    return FVector(FMath::Lerp(Back,-35.,.5+.5*U),S,.4975+.3375*V);
                 };
-                const auto In=[&](double U,double V){return Panel((.43+.112*V)*U-.306*V-.04,.825*V-.02);};
-                Recess(Panel,In,S*Y,.41,10.,Paint,Black);
+                const auto Well=[&](double U,double V){return Panel((.43+.112*V)*U-.306*V-.04,.825*V-.02);};
+                const auto In=[&](double U,double V){const FVector C=Well(U,V);return Skin(C.X,C.Y,C.Z);};
+                Recess(Panel,Well,EPressFace::Side,S*Y,.41,10.,Paint,Black);
                 for(double V:{-.045,.035}) M.Rod(In(-.91,V)-S*Y*1.3,In(.91,V)-S*Y*1.3,.58,FColor(61,69,77,119),6);
                 // Door sculpture sweeps into the mid-engine intake.
                 M.Patch(7,43,[&](int J,int K){
@@ -338,16 +339,19 @@ struct FNewCoach
         enum class ETile { Paintwork, Lamp, Kidney, Intake, Pipes, Strip };
         const auto Tile=[&](double A,double B,double Low,double High,ETile Type){
             const double S=A+B>0.?1.:-1.;
-            const auto P=[&](double U,double V){return At(FMath::Lerp(A,B,.5+.5*U),FMath::Lerp(Low,High,.5+.5*V));};
+            const auto P=[&](double U,double V){return FVector(Q,FMath::Lerp(A,B,.5+.5*U),FMath::Lerp(Low,High,.5+.5*V));};
             const bool Lamp=Type==ETile::Lamp, Kidney=Type==ETile::Kidney, Pipes=Type==ETile::Pipes;
             const bool Centre=A*B<0.;
             const FColor Surround=Pipes||Type==ETile::Strip?Carbon:Paint;
             if(Type==ETile::Paintwork||Type==ETile::Strip)
             {
-                M.Patch(17,25,[&](int J,int K){return P((Front?1.:-1.)*(K/12.-1.),J/8.-1.);},Surround);
+                const int Cols=B-A>1.1?61:25;
+                PressPanel(*this,EPressFace::End,17,Cols,[&](int J,int K){
+                    return P((Front?1.:-1.)*(2.*K/(Cols-1)-1.),J/8.-1.);
+                },Surround);
                 return;
             }
-            const auto Rim=[&](double U,double V){
+            const auto Well=[&](double U,double V){
                 const double T=U*S;
                 if(Pipes) return P(.878*U,.796*V);
                 if(Kidney) return P(.903*U*(1.+.054*V),.600*V-.117+.041*T);
@@ -369,7 +373,8 @@ struct FNewCoach
                 }
                 return P(.886*U*(1.-.043*V)+.034*S*V,(Centre?.826:.769)*V-.025);
             };
-            Recess(P,Rim,Out,Pipes?.34:Kidney?.32:Lamp?(Mid?.54:.46):Mid?.214:.18,
+            const auto Rim=[&](double U,double V){const FVector C=Well(U,V);return Skin(C.X,C.Y,C.Z);};
+            Recess(P,Well,EPressFace::End,Out,Pipes?.34:Kidney?.32:Lamp?(Mid?.54:.46):Mid?.214:.18,
                 Lamp?5.8:Pipes?16.:10.,Surround,Pipes?Carbon:Black,Lamp);
             if(Pipes)
             {
