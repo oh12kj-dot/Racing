@@ -246,6 +246,8 @@ pub struct Controller {
     steer_filt: f64,
     steer_noise: f64,
     prev_throttle: f64,
+    pub(crate) launch_previewing: bool,
+    pub(crate) launch_pedal: Option<f64>,
     prev_brake: f64,
     pedal_restrictions: crate::PedalRestrictions,
     long_mode: LongMode,
@@ -315,6 +317,8 @@ impl Controller {
             steer_filt: 0.0,
             steer_noise: 0.0,
             prev_throttle: 0.0,
+            launch_previewing: false,
+            launch_pedal: None,
             prev_brake: 0.0,
             pedal_restrictions: crate::PedalRestrictions::default(),
             long_mode: LongMode::Coast,
@@ -653,6 +657,7 @@ impl Controller {
         // Overtaking v3 A1: a tyre-saving driver uses less of the rear grip on the throttle
         // (less wheelspin). At `tyre_save` 0 the factor is 1.0, bitwise.
         let before = throttle_raw;
+        let launch_upper = before;
         throttle_raw = throttle_raw.min(self.traction_throttle_cap(
             stabilise.speed,
             kappa_path,
@@ -670,6 +675,14 @@ impl Controller {
         }
         if (brake - brake_raw).abs() > f64::EPSILON {
             pedal_sources.brake = P::PedalRateLimit;
+        }
+        self.launch_pedal = None;
+        if self.launch_previewing && brake_raw == 0.0 && brake == 0.0 {
+            let v = stabilise.speed.max(perceived.speed);
+            let boost = 0.12 * (1.0 - smoothstep(1.0, LAUNCH_SPEED_MS, v));
+            let ceiling = move_towards(self.prev_throttle, launch_upper, pedal_rate * SIM_DT);
+            let trial = launch_upper.min(ceiling).min(throttle + boost);
+            if trial > throttle { self.launch_pedal = Some(trial); }
         }
         self.pedal_restrictions = pedal_sources;
         self.prev_throttle = throttle;

@@ -33,6 +33,18 @@ use sim_math::{Quat, Vec3};
 /// 生の差分は縁石で数値的に跳ね、ダンパ力が発散する。
 pub const COMPRESSION_VELOCITY_TIME_CONSTANT: f64 = 0.005;
 
+/// Shared 960 Hz update, identical operation order to the stock wheel loop.
+#[allow(clippy::too_many_arguments)]
+fn advance_wheel_spin(spin_now:f64, drive_torque:f64, force_long:f64, radius:f64,
+                      inertia:f64, dt:f64, brake:f64, resist:f64) -> f64 {
+    let mut spin = spin_now + (drive_torque - force_long * radius) / inertia * dt;
+    let opposing = (brake + resist).min(spin.abs() * inertia / dt);
+    let sign = if spin > 0.0 { 1.0 } else if spin < 0.0 { -1.0 } else { 0.0 };
+    spin -= opposing * sign * dt / inertia;
+    spin
+}
+
+
 /// ダンパ力の安全弁。静的荷重に対する倍率。
 pub const DAMPER_FORCE_LIMIT_RATIO: f64 = 8.0;
 
@@ -397,6 +409,22 @@ impl Vehicle {
         dt: f64,
         constraint: Option<&dyn ChassisConstraint>,
     ) {
+        self.step_with_launch_preview(input, ground, external, wake, dt, constraint, None);
+    }
+
+    /// Optional one-step launch pedal authority, granted by race control and Driver.
+    /// The original input is used when the provisional wheel trajectory is unsafe.
+    #[allow(clippy::too_many_arguments)]
+    pub fn step_with_launch_preview(
+        &mut self,
+        input: &ControlInput,
+        ground: &dyn GroundProbe,
+        external: &[ContactWrench],
+        wake: AeroWake,
+        dt: f64,
+        constraint: Option<&dyn ChassisConstraint>,
+        launch_pedal: Option<f64>,
+    ) {
         debug_assert!(
             !(dt.is_finite() && dt > 0.0) || (dt - PHYSICS_DT).abs() < 1.0e-12,
             "sim-vehicle は固定タイムステップのみを受け付ける"
@@ -405,7 +433,7 @@ impl Vehicle {
             return;
         }
 
-        let input = input.sanitized(self.params.drivetrain.gear_ratios.len());
+        let mut input = input.sanitized(self.params.drivetrain.gear_ratios.len());
         let snapshot = self.state.clone();
         let tyre_snapshot = self.tyre;
         let powertrain_snapshot = self.powertrain;
@@ -414,6 +442,11 @@ impl Vehicle {
 
         self.apply_steering(&input, dt);
         let contacts = self.solve_suspension(ground, dt);
+        if let Some(throttle) = launch_pedal {
+            if external.is_empty() {
+                input = self.certified_launch_input(input, throttle, &contacts, dt);
+            }
+        }
         let heat = self.solve_wheels(&input, &contacts, dt);
         self.integrate_body(&contacts, external, wake, dt, constraint);
         // 消耗品は `None` なら分岐だけで何も走らない。質量・慣性（積分）は更新前の燃料を使う。
@@ -578,6 +611,74 @@ impl Vehicle {
     // ----------------------------------------------------------------------------------
 
     /// タイヤモデルが有効なら、サブステップ平均のスリップ仕事率などを返す。
+    // This trial uses the production tyre memory, contact frame and angular
+    // solver, but never advances the main vehicle or the live fuel/RPM state.
+    fn certified_launch_input(
+        &self, original: ControlInput, requested: f64, contacts: &[Contact; 4], dt: f64,
+    ) -> ControlInput {
+        use crate::params::DrivetrainLayout;
+        let speed = self.state.forward_speed();
+        if !matches!(self.params.drivetrain.layout, DrivetrainLayout::Rwd)
+            || original.brake > 0.0 || original.gear != 1 || original.clutch <= 0.0
+            || self.powertrain.gear != 1 || self.powertrain.shift_timer > 0.0
+            || self.powertrain.limiter_active || self.contact_power_loss > 0.0
+            || !(0.0..=20.0/3.6).contains(&speed) || !requested.is_finite()
+            || !contacts[2..].iter().all(|c|c.grounded)
+        { return original; }
+        let request = requested.min(1.0).min(original.throttle + 0.12);
+        if request <= original.throttle { return original; }
+        let trial = ControlInput { throttle: request, ..original };
+        let mut power = self.powertrain;
+        let mut memory = self.tyre;
+        let mut spin = self.state.wheels.map(|w|w.spin);
+        let fuel = self.state.consumables.and_then(|c|c.fuel_kg);
+        if fuel.is_some_and(|mass|mass<=0.) { return original; }
+        let preview = step_powertrain(&self.params,&self.derived,&mut power,&trial,&spin,fuel,dt,1.0);
+        if power.limiter_active || power.shift_timer > 0.0 { return original; }
+        let axle = preview.wheel_torque[2] + preview.wheel_torque[3];
+        if !axle.is_finite() || axle <= 0.0 { return original; }
+        // Same weakest-wheel reserve/maximum possible LSD lock as the
+        // conservative study, but evaluating the actual torque at true RPM
+        // for this instant, not a forecast of next frame's torque.
+        let d = &self.params.drivetrain;
+        let biased = axle * (0.5 + d.lsd_power_ratio) + d.lsd_preload;
+        let h = dt/f64::from(WHEEL_SUBSTEPS);
+        let slip_ok = |o:f64, radius:f64, v_long:f64, relaxed:f64| {
+            relaxed.abs() <= 0.035 &&
+                ((o*radius - v_long) / v_long.abs().max(crate::tyre::LOW_SPEED_BLEND)).abs() <= 0.07
+        };
+        for _ in 0..WHEEL_SUBSTEPS {
+            for i in 2..4 {
+                let c = &contacts[i];
+                let load = self.state.wheels[i].load;
+                let r = self.derived.tyre_radius[i];
+                let inertia = self.derived.wheel_inertia[i];
+                let grip_scale = match (&self.compound, &self.state.consumables) {
+                    (Some(_),Some(cs)) => cs.tyres[i].grip_factor,
+                    _ => 1.0,
+                };
+                let v_long = c.velocity.dot(c.forward);
+                let v_lat = c.velocity.dot(c.right);
+                if !(load > 0.0 && spin[i] >= 0.0) || !slip_ok(spin[i],r,v_long,memory[i].slip_ratio) {
+                    return original;
+                }
+                let out = step_tyre(&self.params.tyre,&self.derived,&TyreInput {
+                    load, grip:c.grip*grip_scale, v_long, v_lat, spin:spin[i],radius:r
+                }, &mut memory[i], h);
+                let headroom = (out.friction_limit.powi(2)-out.force_lat.powi(2)).max(0.0).sqrt();
+                if !out.friction_limit.is_finite() || biased > 0.70*r*headroom || out.grip_usage > 0.70 {
+                    return original;
+                }
+                spin[i] = advance_wheel_spin(spin[i], preview.wheel_torque[i], out.force_long,
+                    r, inertia, h, 0.0, c.rolling_resistance*load*r);
+                if !slip_ok(spin[i],r,v_long,memory[i].slip_ratio) {
+                    return original;
+                }
+            }
+        }
+        trial
+    }
+
     fn solve_wheels(
         &mut self,
         input: &ControlInput,
@@ -681,22 +782,10 @@ impl Vehicle {
                 };
 
                 // I * dspin/dt = T_drive - Fx * r  (ここまでが加速方向)
-                let mut spin = self.state.wheels[i].spin
-                    + (drive.wheel_torque[i] - force_long * radius) / inertia * sub_dt;
-
-                // ブレーキと転がり抵抗は常に減速方向。
-                // **|spin| * I / dt で頭打ちにすることで符号反転による振動を防ぐ。**
-                // ロックアップはこの結果として創発する（専用の判定は存在しない）。
-                let brake = input.brake * self.derived.brake_torque[i];
-                let opposing = (brake + resist).min(spin.abs() * inertia / sub_dt);
-                let sign = if spin > 0.0 {
-                    1.0
-                } else if spin < 0.0 {
-                    -1.0
-                } else {
-                    0.0
-                };
-                spin -= opposing * sign * sub_dt / inertia;
+                let spin = advance_wheel_spin(
+                    self.state.wheels[i].spin, drive.wheel_torque[i], force_long,
+                    radius, inertia, sub_dt, input.brake * self.derived.brake_torque[i], resist,
+                );
 
                 self.state.wheels[i].spin = spin;
                 self.state.wheels[i].rotation = (self.state.wheels[i].rotation + spin * sub_dt)
@@ -1138,6 +1227,33 @@ mod tests {
     use super::tests_support::sample_params;
     use super::*;
     use crate::ground::FlatGround;
+    #[test]
+    fn launch_preview_accepts_bounded_pedal_without_mutating_live_state() {
+        let p=VehicleParams::from_json_str(include_str!("../../../assets/vehicles/gt3_mesa.spec.json")).unwrap();
+        let mut v=Vehicle::new(p,Vec3::new(0.,0.42,0.),0.).unwrap();
+        let g=FlatGround::asphalt(0.);
+        let u=ControlInput { gear:1, clutch:0.6, throttle:0.3, ..Default::default() };
+        for _ in 0..25 { v.step(&u,&g,&[],PHYSICS_DT); }
+        let c=v.solve_suspension(&g,PHYSICS_DT);
+        assert!(c[2..].iter().all(|q|q.grounded));
+        let before=v.state.clone(); let pt=v.powertrain; let mem=v.tyre;
+        let accepted=v.certified_launch_input(u,0.4,&c,PHYSICS_DT);
+        assert!(accepted.throttle>u.throttle && accepted.throttle<=u.throttle+0.12,
+            "ordinary bite rejected: {:?}",accepted);
+        assert_eq!(v.state,before); assert_eq!(v.powertrain,pt); assert_eq!(v.tyre,mem);
+        for abort in [
+            ControlInput { brake:0.1,..u },
+            ControlInput { gear:2,..u },
+            ControlInput { clutch:0.0,..u },
+        ] {
+            let out=v.certified_launch_input(abort,0.4,&c,PHYSICS_DT);
+            assert_eq!(out.throttle,abort.throttle);
+            assert_eq!(out.brake,abort.brake);
+        }
+        v.state.wheels[2].spin += 4.0;
+        assert_eq!(v.certified_launch_input(u,0.4,&c,PHYSICS_DT).throttle,u.throttle);
+    }
+
     #[test]
     fn sample_params_are_valid() {
         sample_params().validate().expect("sample params valid");

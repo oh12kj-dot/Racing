@@ -1199,6 +1199,13 @@ impl World {
         }
     }
 
+    /// Opt one driver into a stationary-only launch trial through the vehicle solver.
+    pub fn enable_stationary_launch_preview(&mut self, id: VehicleId) {
+        if let Some(d) = self.drivers.get_mut(id.0).and_then(Option::as_mut) {
+            d.enable_stationary_launch_preview();
+        }
+    }
+
     /// A1 (`docs/attack-defence-contract.md`): the follower's look. 0 off (bitwise), 1 evaluate and record
     /// only, 2 on. Applies to existing and later drivers.
     pub fn set_tow_look(&mut self, mode: u8) {
@@ -1656,10 +1663,10 @@ impl World {
     /// ヒント更新 → [`Vehicle::step_with_wake`] → `world_to_track` で `coord` 更新
     /// → [`detect_lap_crossing`] → ラップ加算。
     pub fn step(&mut self, inputs: &[ControlInput]) {
-        self.step_observed(inputs, &mut |_, _, _, _| {});
+        self.step_observed(inputs, &[], &mut |_, _, _, _| {});
     }
 
-    fn step_observed<F>(&mut self, inputs: &[ControlInput], observer: &mut F)
+    fn step_observed<F>(&mut self, inputs: &[ControlInput], launch: &[Option<f64>], observer: &mut F)
     where
         F: FnMut(u64, &Track, &[VehicleEntry], &[sim_vehicle::AeroWake]),
     {
@@ -1735,13 +1742,14 @@ impl World {
                 let prev_s = entry.coord.s;
                 let mut ground = TrackGround::with_condition(track, surfaces, self.surface_condition);
                 ground.set_hint(prev_s);
-                entry.vehicle.step_with_constraint(
+                entry.vehicle.step_with_launch_preview(
                     &input,
                     &ground,
                     &external_forces[i],
                     wakes[i],
                     PHYSICS_DT,
                     walls,
+                    launch.get(i).copied().flatten(),
                 );
                 let new_coord = track.world_to_track(entry.vehicle.state().position, Some(prev_s));
                 entry.sync_track_position(track, new_coord, LAP_MAX_DS);
@@ -1758,13 +1766,14 @@ impl World {
             let prev_s = entry.coord.s;
             ground.set_hint(prev_s);
             crate::prof::time(crate::prof::Slot::VehicleStep, || {
-                entry.vehicle.step_with_constraint(
+                entry.vehicle.step_with_launch_preview(
                     &input,
                     &ground,
                     &external_forces[i],
                     last_aero_wakes[i],
                     PHYSICS_DT,
                     walls,
+                    launch.get(i).copied().flatten(),
                 )
             });
 
@@ -2059,6 +2068,7 @@ impl World {
                                 },
                                 pit: pit_line.and(pit),
                             };
+                            driver.set_launch_controls_live(over.is_none());
                             crate::prof::time(crate::prof::Slot::Driver, || driver.update(&obs))
                         }
                         None => ControlInput::default(),
@@ -2085,8 +2095,15 @@ impl World {
         }
 
         // 物理フェーズ: 同じ ControlInput を PHYSICS_TICKS_PER_SIM_TICK 物理 tick 保持する。
+        let mut launch = Vec::new();
+        if self.drivers.iter().flatten().any(|d| d.standing_launch_trial_pedal().is_some()) {
+            launch.extend(self.drivers.iter().enumerate().map(|(i, d)|
+                if overrides.get(i).copied().flatten().is_some() { None }
+                else { d.as_ref().and_then(Driver::standing_launch_trial_pedal) }
+            ));
+        }
         for _ in 0..PHYSICS_TICKS_PER_SIM_TICK {
-            self.step_observed(&inputs, observer);
+            self.step_observed(&inputs, &launch, observer);
         }
 
         self.sim_tick += 1;
@@ -2171,7 +2188,7 @@ mod observer_tests {
         for _ in 0..8 {
             let expected_tick = world.tick();
             let mut supplied = Vec::new();
-            world.step_observed(&[], &mut |tick, track, cars, wakes| {
+            world.step_observed(&[], &[], &mut |tick, track, cars, wakes| {
                 assert_eq!(tick, expected_tick);
                 assert_eq!(
                     cars.iter().map(|e| e.coord).collect::<Vec<_>>(),

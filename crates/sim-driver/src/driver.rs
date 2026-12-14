@@ -350,6 +350,11 @@ pub struct Driver {
     /// APP1 fix S (switch, `Driver::set_start_lanes`): hold the grid lane and follow at the
     /// minimum gap from the start until near the first corner. Default off (bitwise).
     start_lanes: bool,
+    launch_preview_enabled: bool,
+    launch_preview_epoch: Option<u64>,
+    launch_preview_done: bool,
+    launch_controls_live: bool,
+    launch_trial_pedal: Option<f64>,
     look: crate::look::Look,
     /// APP1 fix S4: the start, from the first update with the switch on.
     start_phase: Option<StartPhase>,
@@ -548,6 +553,11 @@ impl Driver {
             safe_diag: None,
             follow_gap_fix: (false, false),
             start_lanes: false,
+            launch_preview_enabled: false,
+            launch_preview_epoch: None,
+            launch_preview_done: false,
+            launch_controls_live: false,
+            launch_trial_pedal: None,
             look: crate::look::Look::default(),
             start_phase: None,
             diag_side: (0.0, 0.0, 0.0),
@@ -1791,6 +1801,14 @@ impl Driver {
                 self.last_limiter = (0, v_free, v_free);
             }
         }
+        self.launch_trial_pedal = None;
+        let allowed = self.start_lanes && self.launch_controls_live && truth.within_limits
+            && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
+            && !any_hazard && hz_pedal_cap.is_none()
+            && plan.v_target > v_p + 2.0
+            && !green_prep.as_ref().is_some_and(|p| p.speed.is_some());
+        self.controller.launch_previewing =
+            self.qualify_launch_preview(obs.sim_tick, obs.state, allowed);
         let mut input = self.controller.update(
             &plan,
             &perceived,
@@ -1801,6 +1819,7 @@ impl Driver {
             &mut self.rng_precision,
             obs.own_aero_wake,
         );
+        let original = input;
         use PedalRestriction as P;
         let mut pedal_source = self.controller.pedal_restrictions();
         // Flagged caps at the pedals (docs/stopped-car-on-track.md A3.6): the eye, approach/yellow
@@ -1990,6 +2009,13 @@ impl Driver {
             let before = (input.throttle, input.brake);
             input.throttle = input.throttle.min(cap);
             pedal_source.record(P::TestThrottleCap, before, &input);
+        }
+        // Alternate demand never bypasses a real protection applied after Controller.
+        if self.controller.launch_previewing && input.brake == 0.0 && input.gear == 1
+            && input.throttle.to_bits() == original.throttle.to_bits()
+            && self.throttle_cap_for_tests.is_none() && v_hard > truth.speed + 2.0
+        {
+            self.launch_trial_pedal = self.controller.launch_pedal;
         }
         self.last_input = input;
         self.last_pedal_restrictions = pedal_source;
@@ -2509,6 +2535,46 @@ impl Driver {
     pub fn set_start_lanes(&mut self, on: bool) {
         self.start_lanes = on;
         self.planner.set_start_lane(on);
+    }
+
+    /// Explicit opt-in by the stationary race preset, off otherwise.
+    pub fn enable_stationary_launch_preview(&mut self) {
+        self.launch_preview_enabled = true;
+    }
+
+    /// Whether the race-control input is still overriding pedal action.
+    pub fn set_launch_controls_live(&mut self, live: bool) {
+        self.launch_controls_live = live;
+        if !live && self.launch_preview_epoch.is_some() { self.launch_preview_done = true; }
+    }
+
+    /// An optional, strictly limited pedal trial, already covered by Driver safety.
+    pub fn standing_launch_trial_pedal(&self) -> Option<f64> { self.launch_trial_pedal }
+
+    fn qualify_launch_preview(&mut self, tick: u64, v: &VehicleState, allowed: bool) -> bool {
+        if !self.launch_preview_enabled || self.launch_preview_done || !self.launch_controls_live {
+            return false;
+        }
+        let speed = v.forward_speed();
+        let t0 = match self.launch_preview_epoch {
+            Some(t0) => t0,
+            None if allowed && speed.abs() <= 0.20 && matches!(v.gear, 0 | 1) => {
+                self.launch_preview_epoch = Some(tick);
+                tick
+            }
+            None => { self.launch_preview_done = true; return false; }
+        };
+        // Arm on the neutral->first transition but never affect the shift.
+        if v.gear == 0 && tick == t0 { return false; }
+        if v.gear != 1 || !(0.0..3.0).contains(&speed) || tick - t0 >= 120 {
+            // Tiny negative oscillations from the static tyre spring do not count
+            // as a second release; no trial in that frame.
+            if v.gear != 1 || !(-0.2..3.0).contains(&speed) || tick - t0 >= 120 {
+                self.launch_preview_done = true;
+            }
+            return false;
+        }
+        allowed
     }
 
     /// A1 (`docs/attack-defence-contract.md`): the follower's look. 0 off (bitwise), 1 evaluate and record
