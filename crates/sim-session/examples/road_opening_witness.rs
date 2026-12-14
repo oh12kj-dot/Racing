@@ -1,5 +1,6 @@
 use sim_core::VehicleId;
 use sim_driver::LateralPath;
+use sim_math::{wrap_angle, DetMath};
 use sim_session::{Pb2Config, RaceSession, StrategyArm};
 
 fn main() {
@@ -21,7 +22,7 @@ fn main() {
         &Pb2Config::app_road().with_desktop_pits(),
     ).unwrap();
     race.configure_venue_walls(include_str!("../../../assets/tracks/aoyama_ring.venue.json")).unwrap();
-    println!("tick,id,peer,s,t,v,target,safe,cap,brake,steer,kind,owner,planned_here,planned_06,planned_125,reference,peer_ds,peer_dt,peer_sd,peer_td,age,donor,car_force_g");
+    println!("tick,id,peer,s,t,v,target,safe,cap,brake,steer,kind,owner,planned_here,planned_06,planned_125,reference,peer_ds,peer_dt,peer_sd,peer_td,age,donor,car_force_g,yaw_before,left_velocity,white_room");
     while race.sim_tick() < limit {
         race.step(1);
         let Some(green) = race.green_tick() else { continue };
@@ -51,12 +52,18 @@ fn main() {
                 let s = track.wrap_s(ego.s+sec*ego.speed);
                 plan.road_strip_at(track,s).unwrap_or_else(|| line.t_at(s)+plan.offset.as_ref().map_or(0.0,|p| p.lateral.dt(track,s)))
             };
-            println!("{tick},{},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:?},{:.3},{:.4},{kind},{:?},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{},{},{:.3}",
+            let f=track.frame_at(car.coord.s);
+            let state=car.vehicle.state();
+            let yaw = wrap_angle(state.yaw() - (-f.tangent.z).datan2(f.tangent.x));
+            let left_v = state.velocity.dot(f.lateral);
+            let (lo,hi)=world.racing_line_of(VehicleId(i)).unwrap().corridor().white_bounds(car.coord.s);
+            let white_room=(car.coord.t-lo).min(hi-car.coord.t);
+            println!("{tick},{},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:?},{:.3},{:.4},{kind},{:?},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{},{},{:.3},{:.4},{:.3},{:.3}",
                 i+1,other+1,car.coord.s,car.coord.t,car.vehicle.state().velocity.length(),
                 plan.v_target,plan.safe_v,driver.target_restriction(),driver.last_input().brake,driver.last_input().steer,
                 plan.offset.as_ref().map(|p|p.owner), planned(0.0),planned(0.6),planned(1.25),line.t_at(ego.s),
                 peer.ds,peer.t-ego.t,peer.s_dot,peer.t_dot,driver.traffic().snapshot().age_ticks().unwrap_or_default(),
-                driver.start_yield_debug().1.map_or(0,|j|j+1),g);
+                driver.start_yield_debug().1.map_or(0,|j|j+1),g,yaw,left_v,white_room);
         }
     }
 }
