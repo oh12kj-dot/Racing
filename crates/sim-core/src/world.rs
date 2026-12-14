@@ -1189,6 +1189,13 @@ impl World {
         }
     }
 
+    /// Match the existing ROAD launch torque limiter to low measured RPM.
+    pub fn enable_road_launch_torque(&mut self) {
+        for d in self.drivers.iter_mut().flatten() {
+            d.enable_road_launch_torque();
+        }
+    }
+
     /// APP1 fix S (`Driver::set_start_lanes`): each car holds its grid lane and follows at the
     /// minimum gap from the start until near the first corner. Default off (bitwise); set before
     /// the first step (applies to existing and later drivers).

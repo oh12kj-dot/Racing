@@ -483,6 +483,8 @@ pub struct Driver {
     last_gap: Option<PerceivedGap>,
     last_view: TrafficView,
     last_input: ControlInput,
+    road_torque_pending: bool,
+    road_torque_release_tick: Option<u64>,
     last_pedal_restrictions: PedalRestrictions,
     /// Whether a complete view has been seen (before that, an incomplete snapshot is only
     /// the delay buffer filling up and nothing is held or capped).
@@ -620,6 +622,8 @@ impl Driver {
             last_gap: None,
             last_view: TrafficView::empty(),
             last_input: ControlInput::default(),
+            road_torque_pending: false,
+            road_torque_release_tick: None,
             last_pedal_restrictions: PedalRestrictions::default(),
             view_seen_complete: false,
             view_lost_ticks: 0,
@@ -1791,6 +1795,18 @@ impl Driver {
                 self.last_limiter = (0, v_free, v_free);
             }
         }
+        if self.road_torque_pending {
+            // The held grid doesn't update its drivers: the first call is
+            // that driver's green/reaction release, not a printed clock.
+            let release=*self.road_torque_release_tick.get_or_insert(obs.sim_tick);
+            if obs.sim_tick.saturating_sub(release)>540 || stabilise.speed>=4.2 {
+                self.road_torque_pending=false;
+            }
+        }
+        self.controller.set_launch_torque_sample((
+            self.road_torque_pending && pit_cmd.is_none() && rejoin_cmd.is_none() &&
+            retire.is_none() && obs.state.engine_rpm.is_finite()
+        ).then_some(obs.state.engine_rpm));
         let mut input = self.controller.update(
             &plan,
             &perceived,
@@ -2505,6 +2521,11 @@ impl Driver {
     /// APP1 fix S4 (rolling start): on its first update the planned path starts at the car's
     /// actual offset from the line (not only above 2.5 m), and its following time gap is 0 for
     /// [`START_H_HOLD_S`], then ramps to its value over [`START_H_RAMP_S`]. The safety bounds
+    /// Sample actual crank speed only at the initial ROAD clutch bite.
+    pub fn enable_road_launch_torque(&mut self) {
+        self.road_torque_pending=true;
+    }
+
     /// are unchanged. Default off (bitwise). Set before the first update.
     pub fn set_start_lanes(&mut self, on: bool) {
         self.start_lanes = on;
