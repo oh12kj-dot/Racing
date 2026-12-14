@@ -1626,6 +1626,7 @@ impl Driver {
                 self.diag_yield.1 = Some(id);
             }
             self.planner.set_start_yield_cap(yield_cap.map(|(y, _)| y));
+            self.planner.set_start_yield_donor(yield_cap.map(|(_,id)| id));
             self.planner.set_start_yield_coast(yield_is_parallel);
         }
         use crate::TargetRestriction as T;

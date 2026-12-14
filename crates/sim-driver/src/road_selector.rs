@@ -77,6 +77,36 @@ pub(crate) struct Choice {
     pub strip: Option<Strip>,
     pub speed: f64,
     pub donor: Option<Lead>,
+    observed: u32,
+    relevant: u32,
+}
+
+impl Choice {
+    /// A legacy geometric prediction may be dropped only for a positively
+    /// checked actor that was separated along the selected ribbon throughout.
+    pub(crate) fn proven_separate(self, id: u32) -> bool {
+        let flag = 1_u32.checked_shl(id).unwrap_or(0);
+        self.observed & flag != 0 && self.relevant & flag == 0
+    }
+}
+
+fn footprints_overlap(
+    s: f64, t: f64, ya: f64, lengths: (f64, f64), yb: f64, widths: (f64,f64),
+) -> bool {
+    // SAT in the local tangent plane; use all four axes (the lateral
+    // and longitudinal projects are a broad phase only).
+    let (sin_a,cos_a) = ya.dsin_cos();
+    let (sin_b,cos_b) = yb.dsin_cos();
+    let limit = |x: f64, y: f64| {
+        let xa = x*cos_a+y*sin_a;
+        let ya = y*cos_a-x*sin_a;
+        let xb = x*cos_b+y*sin_b;
+        let yb = y*cos_b-x*sin_b;
+        (x*s+y*t).abs() < xa.abs()*lengths.0+ya.abs()*widths.0
+            + xb.abs()*lengths.1+yb.abs()*widths.1 + ROOM_M
+    };
+    limit(cos_a,sin_a) && limit(-sin_a,cos_a) &&
+    limit(cos_b,sin_b) && limit(-sin_b,cos_b)
 }
 
 #[derive(Clone, Copy)]
@@ -88,6 +118,7 @@ struct Screen {
     legal: bool,
     speed: f64,
     donor: Option<Lead>,
+    relevant: u32,
 }
 
 impl Screen {
@@ -130,7 +161,7 @@ impl Geometry<'_> {
         let rate_error = v * (self.slope - r0.1);
         let mut out = Screen {
             contact_at: f64::INFINITY, lateral_conflict: false, legal: true,
-            speed: f64::INFINITY, donor: None,
+            speed: f64::INFINITY, donor: None, relevant: 0,
         };
         let s0 = ego.view.ego_s();
         let ego_since_view = self.track.signed_delta_s(s0, self.ego_s);
@@ -177,7 +208,13 @@ impl Geometry<'_> {
                 // margin. Narrow-phase oriented tests in frozen regression
                 // cases ensure true overlaps are not accidental bystanders.
                 if side.abs() > both_w + ROOM_M { continue; }
-                if ds.abs() < both_l + ROOM_M {
+                // Do not give a lateral neighbour fictitious stopping
+                // authority once it has passed fully behind the body.
+                if ds >= -both_l - ROOM_M {
+                    out.relevant |= 1_u32.checked_shl(c.id).unwrap_or(0);
+                }
+                if ds.abs() < both_l + ROOM_M && footprints_overlap(ds, -side, yaw,
+                    (ego.half_length,c.half_length), c.yaw_rel, (ego.half_width,c.half_width)) {
                     out.contact_at = out.contact_at.min(time);
                     // Do not author an avoidance swerve for an ordinary
                     // following event. Test lateral displacement from the
@@ -189,7 +226,7 @@ impl Geometry<'_> {
                 // Longitudinal authority only for the same occupied strip
                 // and only for the body ahead (a rear-side neighbour can
                 // still veto a path without making this one slow down).
-                if peer_s <= 0.0 || peer_v >= v { continue; }
+                if ds <= 0.0 || peer_s <= 0.0 || peer_v >= v { continue; }
                 let room = peer_s - both_l - ROOM_M - peer_v * time;
                 let cap = latest_approach(peer_v, room, self.braking, self.reaction);
                 if cap < out.speed {
@@ -223,6 +260,9 @@ pub(crate) fn choose(
     let geo = Geometry { track, corridor, envelope, self_ctx: c, ego_s, speed, yaw, slope, braking, reaction };
     let neighbours: Vec<_> = c.view.relative_cars(track).filter(|p| {
         let reach = 9.0 + (speed - p.s_dot).abs() * (SWEEP_S + c.delay);
+        // Audit alongside and any possible closing car. Also concern
+        // the immediate car ahead near equal speed: a single observation
+        // is not evidence it cannot brake before the next review.
         p.ds.abs() < reach && (c.stabilise.t - p.t).abs() < 12.0
     }).collect();
 
@@ -253,12 +293,71 @@ pub(crate) fn choose(
             choice = (Some(p), s);
         }
     }
-    Choice { strip: choice.0, speed: choice.1.speed, donor: choice.1.donor }
+    Choice {
+        strip: choice.0, speed: choice.1.speed, donor: choice.1.donor,
+        observed: neighbours.iter().fold(0, |mask, c| mask | 1_u32.checked_shl(c.id).unwrap_or(0)),
+        relevant: choice.1.relevant,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn measured_cut_is_overlap_but_parallel_route_is_not() {
+        // #10/#11 in V15, at the approximately colliding frame of the
+        // frozen physical contract. Positive relative ds does not imply
+        // full longitudinal clearance with two ~4.65m road coupes.
+        let hit = |t,yaw| footprints_overlap(3.90, t, yaw, (2.325,2.325), 0.0, (0.955,0.955));
+        assert!(hit(-1.39, 0.22));
+        assert!(!hit(-3.47, 0.0));
+    }
+
+    #[test]
+    fn actual_ribbon_has_braking_authority_only_ahead() {
+        let track = sim_track::load_track(std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tracks/aoyama_ring.track.json")).unwrap();
+        let params = sim_vehicle::VehicleParams::from_json_str(include_str!(
+            "../../../assets/vehicles/road_mustang.spec.json"
+        )).unwrap();
+        let corridor = Corridor::from_track(&track, 2.0, 0.5 * params.dimensions.width, 0.20);
+        let envelope = PerformanceEnvelope::from_params(&params);
+        let stabilise = PerceivedSelf { t: -3.1, speed: 33.0, ..PerceivedSelf::zeroed() };
+        let view = TrafficView::empty();
+        let lead_model = LeadModel::new();
+        let self_ctx = RoadContext { view: &view, lead_model: &lead_model, stabilise: &stabilise,
+            half_length: 2.325, half_width: 0.955, delay: 0.1 };
+        let geo = Geometry { track: &track, corridor: &corridor, envelope: &envelope,
+            self_ctx, ego_s: 0.0, speed: 33.0, yaw: 0.0, slope: 0.0, braking: 8.0, reaction: 0.3 };
+        let path = |_| (-3.1, 0.0);
+        let car = PerceivedCar {id: 3, ds: 8.0, t: -3.1, s_dot: 24.0, t_dot: 0.0,
+            yaw_rel: 0.0, half_length: 2.325, half_width: 0.955};
+        let in_lane = geo.screen(&path,&[car],None);
+        assert!(in_lane.speed < geo.speed);
+        assert_eq!(in_lane.donor.unwrap().id, 3);
+        let next = geo.screen(&path,&[PerceivedCar {t: 0.0, ..car}],None);
+        assert!(next.speed.is_infinite() && next.clear());
+        assert_eq!(next.relevant, 0);
+        let rear = geo.screen(&path,&[PerceivedCar {ds: -9.0,..car}],None);
+        assert!(rear.speed.is_infinite() && rear.clear());
+        assert_eq!(rear.relevant, 0);
+        // The delayed rear centre can still physically overlap after
+        // extrapolation. It matters for steering even without a brake cap.
+        let overlapping_rear = geo.screen(&path,&[PerceivedCar {ds: -5.0,..car}],None);
+        assert!(overlapping_rear.speed.is_infinite() && !overlapping_rear.clear());
+    }
+
+    #[test]
+    fn parallel_capture_is_not_a_moving_reference_offset() {
+        let track = sim_track::load_track(std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tracks/aoyama_ring.track.json")).unwrap();
+        let p = Strip {s0: 870.0, t0: -5.0, slope: 0.2, span: 20.0};
+        assert_eq!(p.sample(&track, 870.0), (-5.0, 0.2, 0.0));
+        assert_eq!(p.sample(&track, 890.0), (-3.0, 0.0, -0.0));
+        assert_eq!(p.sample(&track, 985.0), p.sample(&track, 890.0));
+    }
+
     #[test]
     fn pace_budget_inverts_relative_stopping_distance() {
         let cap = latest_approach(24.0,8.0,7.0,0.35);

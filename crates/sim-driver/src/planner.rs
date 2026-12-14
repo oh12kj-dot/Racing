@@ -139,6 +139,12 @@ impl std::fmt::Debug for Plan {
 }
 
 impl Plan {
+    /// Some for a selected standing-grid parallel strip; its actual centre
+    /// is then distinct from the old tactical owner shown in offset telemetry.
+    pub fn road_strip_at(&self, track: &Track, s: f64) -> Option<f64> {
+        self.road_strip.map(|p| p.t(track, s))
+    }
+
     pub(crate) fn zeroed() -> Plan {
         Plan {
             t_target: 0.0,
@@ -452,6 +458,7 @@ pub struct Planner {
     /// APP1 S8: the start-phase yield speed [m/s] (`v_target <= cap`; `None` is no yield).
     start_yield_cap: Option<f64>,
     start_yield_coast: bool,
+    start_yield_donor: Option<u32>,
     /// 横経路の状態（TASK-4-4・TASK-4-8 B2-1）。`None` は逐語の基準線追従。
     /// `Some(LateralPath::Offset(_))` は従来の `Option<OffsetPath>` と同一に扱う。
     lateral: Option<LateralPath>,
@@ -575,6 +582,10 @@ impl Planner {
     /// APP1 S8: the start-phase yield speed (`None`: no yield).
     pub(crate) fn set_start_yield_cap(&mut self, cap: Option<f64>) {
         self.start_yield_cap = cap;
+    }
+
+    pub(crate) fn set_start_yield_donor(&mut self, id: Option<u32>) {
+        self.start_yield_donor = id;
     }
 
     pub(crate) fn set_start_yield_coast(&mut self, on: bool) {
@@ -1057,7 +1068,20 @@ impl Planner {
         });
         self.road_strip = route.and_then(|q| q.strip);
         let mut route_interaction = *interaction;
+        let mut start_yield_cap = self.start_yield_cap;
         if let Some(q) = route {
+            if route_interaction.v_safe_car.is_some_and(|id| q.proven_separate(id))
+                && !route_interaction.v_x.is_finite()
+            {
+                route_interaction.v_safe = f64::INFINITY;
+                route_interaction.v_safe_car = None;
+            }
+            if route_interaction.lead.is_some_and(|l| q.proven_separate(l.id)) {
+                route_interaction.lead = None;
+            }
+            if self.start_yield_donor.is_some_and(|id| q.proven_separate(id)) {
+                start_yield_cap = None;
+            }
             if q.speed < route_interaction.v_safe {
                 route_interaction.v_safe = q.speed;
                 route_interaction.v_safe_car = q.donor.map(|d| d.id);
@@ -1256,7 +1280,7 @@ impl Planner {
             .min(v_gap)
             .min(interaction.stale_cap.unwrap_or(f64::INFINITY));
         // APP1 S8: the start-phase yield (`None` with the switch off: bitwise).
-        if let Some(cap) = self.start_yield_cap {
+        if let Some(cap) = start_yield_cap {
             v_target = v_target.min(cap);
         }
         let safe_brake_decel = (v > interaction.v_safe).then_some(interaction.a_brake);
@@ -1295,7 +1319,7 @@ impl Planner {
                 (R::TrafficSafety, interaction.v_safe),
                 (if applied_avoid_gap.is_some() { R::BrakingAvoidanceGap } else { R::FollowingGap }, v_gap),
                 (R::StaleTraffic, interaction.stale_cap.unwrap_or(f64::INFINITY)),
-                (R::StartYield, self.start_yield_cap.unwrap_or(f64::INFINITY)),
+                (R::StartYield, start_yield_cap.unwrap_or(f64::INFINITY)),
                 (self.speed_cap_source, self.speed_cap.unwrap_or(f64::INFINITY)),
                 (R::CornerMistake, mistake_cap.unwrap_or(f64::INFINITY)),
                 (R::EntryScrub, scrub_cap.unwrap_or(f64::INFINITY)),
@@ -1310,7 +1334,7 @@ impl Planner {
         // gap law brakes as before.
         // A proven parallel neighbour may call for a lift during the lane
         // handoff, not an emergency brake. Never soften another binding cap.
-        let launch_yield_coast = self.start_yield_coast && self.start_yield_cap.is_some_and(|cap| {
+        let launch_yield_coast = self.start_yield_coast && start_yield_cap.is_some_and(|cap| {
             cap < v_gap
                 && cap < interaction.v_safe
                 && cap < v_free
