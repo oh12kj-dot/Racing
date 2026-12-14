@@ -66,10 +66,17 @@ def paint():
     # are visible from both sides when a spectator noses close to them.
     m.set_editor_property("two_sided", True)
     pigment=color(m,"BaseColor",(.24,.24,.24),-380)
+    field_gain=scalar(m,"CoatSkyReturn",1.,-610)
     light=angular(u,m, """
-// Soft fill from openings / horizon only; no fake clear-coat highlight.
-return Pigment * irradiance * .18;
-""", {"Pigment":pigment})
+// The cooked daylight path has no per-vehicle environment probe. Account
+// only for broad skylight reflected in the clear film, not a second sun.
+// Reserve more of the energy for specular return at grazing angles,
+// especially on dark paint where a coloured fill loses the panel shape.
+// No painted stripe, cubemap of another venue or noise in screen space.
+float3 body = Pigment * irradiance * (.164-.062*edge);
+float weight = saturate(.021 + .195*edge);
+return body + field * weight * clamp(FieldGain,0.,1.35);
+""", {"Pigment":pigment,"FieldGain":field_gain})
     attrs=node(m,u.MaterialExpressionMakeMaterialAttributes,530,80)
     link(pigment,attrs,"BaseColor","RGB")
     link(light,attrs,"EmissiveColor")
@@ -100,14 +107,20 @@ def glass():
     link(cam,local,"")
     # Use the camera's actual position in the car instead of winding. The
     # mirrored shells' left/right triangles do not have a common front-face sign.
+    privacy=scalar(m,"SideGlassOpacity",.407,315)
     light=angular(u,m, """
 float3 p = abs(LocalEye - float3(-20.0,0.0,85.0));
 float outside = smoothstep(1.0,1.12,max(max(p.x/132.0,p.y/75.0),p.z/61.0));
 float f = .04 + .96*edge;
-float opacity = lerp(.031,.215,outside) + f*lerp(.056,.31,outside);
-float3 radiance = field * f * lerp(.055,.58,outside);
+// The rake distinguishes the clear windscreen and hatch from the
+// more upright door panes. All optics use their own covers, not this tint.
+// Preserve both the driver's and passenger's original inside transmission.
+float upright = 1.-smoothstep(.34,.66,abs(n.z));
+float tint = lerp(.293,clamp(SideOpacity,.29,.52),upright);
+float opacity = lerp(.031,tint,outside) + f*lerp(.056,.32,outside);
+float3 radiance = field * f * lerp(.055,.66,outside);
 return float4(min(radiance / max(.095,opacity),.64), opacity);
-""", {"LocalEye":local},alpha=True)
+""", {"LocalEye":local,"SideOpacity":privacy},alpha=True)
     output(mask(m,light,True,-235),props.MP_EMISSIVE_COLOR)
     output(mask(m,light,False,-110),props.MP_OPACITY)
     save(m,path)
