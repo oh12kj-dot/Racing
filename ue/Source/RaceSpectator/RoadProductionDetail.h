@@ -113,6 +113,71 @@ inline void MirrorAssembly(FMesh& M,int Id,FVector Anchor,double S,FColor Paint)
     },FColor(108,119,127,95));
 }
 
+// Keep the console information panels entirely separate from the live
+// driver display. These marks are bezel hardware, not synthetic telemetry.
+inline void AirRegister(FMesh& M,FVector C,double W,double H,double Slope,FColor Edge)
+{
+    // Inner/outer lip and actual recessed vanes instead of a solid silver block.
+    M.Patch(5,36,[&](int J,int K){
+        const double T=K*UE_DOUBLE_PI/18.;
+        const double A=FMesh::Round(FMath::Cos(T),.36), B=FMesh::Round(FMath::Sin(T),.36);
+        const double D[]={2.8,.29,0.,.16,1.34}, R[]={1.,1.,.94,.852,.83};
+        return C+FVector(D[J],(A*W+Slope*B)*R[J],B*H*R[J]);
+    },Edge,true);
+    M.Loft({{C.X+1.24,W+.2,C.Z-H*.94,C.Z+H*.94,C.Y},
+            {C.X+5.51,W+.36,C.Z-H,C.Z+H,C.Y}},Inlet,.29,18);
+    for(int I=-1;I<=1;++I){
+        const FVector P=C+FVector(.72,I*.474*Slope,I*.472*H);
+        M.Patch(3,7,[&](int J,int K){
+            return P+FVector(J==1?-.08:.38,(K/3.-1.)*W*.775,(J-1)*.193);
+        },I?FColor(81,85,88,140):FColor(144,148,154,125));
+    }
+    M.Loft({{C.X-.21,1.12,C.Z-.32,C.Z+.34,C.Y},
+            {C.X+.91,1.43,C.Z-.43,C.Z+.42,C.Y}},Steel,.31,10);
+}
+
+// Tick plates share a machining method, but their scale, rim and positions
+// come from each fascia. Do not obstruct the changing recorded gear and revs.
+inline void InstrumentScale(FMesh& M,FVector C,double Radius,int Count,FColor Mark)
+{
+    for(int I=0;I<=Count;++I) {
+        const double T=UE_DOUBLE_PI*(-.73+1.46*I/Count);
+        const FVector Ray=Y*FMath::Sin(T)+Z*FMath::Cos(T);
+        M.Line(C+Ray*Radius,C+Ray*(Radius*(I%3?.895:.774)),-X,
+            I%3?.109:.179,I>Count-4?FColor(184,48,34,19):Mark);
+    }
+}
+
+inline void PassengerPanel(FMesh& M,int Family)
+{
+    // A fitted passenger fascia runs under the vent, ending at the door.
+    // Wide aluminium return on A90, blue sewn knee roll on the Z,
+    // dark textured shelf on S650 and a tapered door reveal on the G87.
+    const bool M2=Family==3, Zed=Family==1, A90=Family==0;
+    const FColor Cover=Zed?FColor(47,80,124,176):M2?FColor(62,63,69,202):
+        A90?FColor(86,90,97,180):FColor(75,78,85,215);
+    const double Start=M2?15.4:Zed?11.9:14.3;
+    const auto Skin=[&](double T,double V){
+        const double U=FMath::Lerp(Start,64.,T);
+        const double H=(Zed?66.32:M2?63.6:A90?71.92:65.4)+(Zed?2.3:1.32)*Ease(T);
+        return FVector(23.96+3.35*Sq(T)+1.23*Sq(1.-V)-.568*FMath::Sin(UE_DOUBLE_PI*V),
+            U,H-(A90?16.63:Zed?10.6:13.08)*(1.-V)-1.03*Sq(2.*T-1.));
+    };
+    M.Patch(12,32,[&](int J,int K){return Skin(1.-K/31.,J/11.);},Cover);
+    for(double E:{0.,1.}) {
+        M.Patch(4,32,[&](int J,int K){return Skin(K/31.,E)+X*(J*2.2);},Hide);
+        M.Patch(4,12,[&](int J,int K){return Skin(E,K/11.)+X*(J*2.2);},Hide);
+    }
+    const FColor Stitch=M2?FColor(170,43,44,189):Zed?FColor(83,129,179,180):FColor(126,129,131,191);
+    for(int K=0;K<43;++K)
+        M.Line(Skin(K/43.,.924)-X*.094,Skin((K+.62)/43.,.924)-X*.094,-X,.102,Stitch);
+    M.Patch(2,32,[&](int J,int K){return Skin(K/31.,.661+J*.023)-X*.132;},Black);
+    M.Patch(5,17,[&](int J,int K){
+        return Skin(.443+.224*K/16.,.618+.053*J)-X*(.148+.62*FMath::Sin(J*UE_DOUBLE_PI/4.));
+    },M2?Hide:Black);
+    M.Line(Skin(.47,.72)-X*.883,Skin(.63,.72)-X*.883,-X,.34,M2?Steel:Hide);
+}
+
 // Frit is an opaque ceramic print beneath the glass near the bonding
 // flange; the driver still has an unobstructed clear area in the middle.
 template<class Surface>
