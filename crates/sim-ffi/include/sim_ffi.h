@@ -184,7 +184,7 @@
 #define SIM_PRESET_APP 2
 
 /**
- * APP preset field selector for the three production road cars.
+ * APP preset field selector for the production road grid.
  */
 #define SIM_APP_FIELD_ROAD 4
 

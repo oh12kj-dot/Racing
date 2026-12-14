@@ -1138,6 +1138,8 @@ impl RaceSession {
                 include_str!("../../../assets/vehicles/road_supra.spec.json"),
                 include_str!("../../../assets/vehicles/road_z.spec.json"),
                 include_str!("../../../assets/vehicles/road_mustang.spec.json"),
+                include_str!("../../../assets/vehicles/road_m2.spec.json"),
+                include_str!("../../../assets/vehicles/road_718.spec.json"),
             ].map(|s| VehicleParams::from_json_str(s).expect("bundled road vehicle spec is valid"))
         });
         let params = if let Some(ref specs) = road_specs {

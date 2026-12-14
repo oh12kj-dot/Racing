@@ -781,7 +781,7 @@ pub mod ffi {
     /// `SimRaceSetup::preset`: `Pb2Config::app`（観戦アプリ: `pb2_current` に実グリッド・2 列の
     /// スタートレーン・事故フラグ。追従ギャップ補正と周回数は setup の値で上書き）。
     pub const SIM_PRESET_APP: u32 = 2;
-    /// APP preset field selector for the three production road cars.
+    /// APP preset field selector for the production road grid.
     pub const SIM_APP_FIELD_ROAD: u32 = 4;
     /// `SimRaceSetup::total_laps` の 0: 周回数の上限なし（[`sim_race_create`] と同じ）。
     pub const SIM_LAPS_UNLIMITED: u32 = 0;
