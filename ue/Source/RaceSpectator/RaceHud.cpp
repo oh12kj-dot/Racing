@@ -659,7 +659,7 @@ TSharedRef<SWidget> SRaceHud::MakeBar()
         .ContentPadding(FMargin(10.f, 3.f))
         .OnClicked_Lambda([A]() { if (A->ToggleSettings) { A->ToggleSettings(); } return FReply::Handled(); })
         [
-            SNew(STextBlock).Font(Font(11, true)).Text(FText::FromString(TEXT("設定")))
+            SNew(STextBlock).Font(Font(11, true)).Text(FText::FromString(TEXT("Settings")))
         ]);
     Add(SNew(SButton)
         .IsFocusable(false)
