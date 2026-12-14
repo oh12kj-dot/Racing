@@ -45,6 +45,7 @@ struct Outlook {
     next_traffic: f64,
     visible_lane: f64,
     wet: bool,
+    short_service: bool,
 }
 
 fn decide(o: Outlook) -> Decision {
@@ -56,14 +57,29 @@ fn decide(o: Outlook) -> Decision {
     let long_stint = if o.lap == o.first { 0.52 } else { 0.04 };
     // Both alternatives include a cold out-lap. Its common cost cancels.
     // The differential is having to merge/defend on those tyres in traffic.
-    let cold_traffic = if o.wet { 0.10 } else { 0.20 };
     let now_traffic = o.now_traffic + o.visible_lane;
-    let now_cost = (1.0 + cold_traffic) * o.now_traffic + o.visible_lane + long_stint;
-    let wait_cost = (1.0 + cold_traffic) * o.next_traffic + tyre_benefit + o.follow_loss;
-    // At the first decision a small apparent advantage is not worth acting on
-    // a full-lap traffic projection. At lap 4, delaying consumes our last
-    // discretionary chance to choose a gap, so use a smaller confidence margin.
-    let confidence_margin = if o.lap == o.first { 0.42 } else { 0.20 };
+    let (now_cost, wait_cost, confidence_margin) = if o.short_service {
+        // A parallel four-wheel service gives fewer seconds to recover from a
+        // poor rejoin prediction. Retain the more conservative confidence
+        // allowance calibrated for the single-seater, not the GT3 estimate.
+        let short_stop_margin = if o.wet { 0.36 } else { 0.62 };
+        (
+            now_traffic + short_stop_margin + long_stint,
+            o.next_traffic + tyre_benefit + o.follow_loss,
+            0.28,
+        )
+    } else {
+        let cold_traffic = if o.wet { 0.10 } else { 0.20 };
+        // At the first decision a small apparent advantage is not worth acting
+        // on a full-lap extrapolation. At lap 4 delaying consumes the final
+        // discretionary chance to choose a gap, so take a smaller margin.
+        let confidence_margin = if o.lap == o.first { 0.42 } else { 0.20 };
+        (
+            (1.0 + cold_traffic) * o.now_traffic + o.visible_lane + long_stint,
+            (1.0 + cold_traffic) * o.next_traffic + tyre_benefit + o.follow_loss,
+            confidence_margin,
+        )
+    };
     let reason = if o.lap == o.last {
         Reason::Deadline
     } else if now_cost + confidence_margin >= wait_cost {
@@ -230,6 +246,7 @@ impl TeamPit {
                 next_traffic: next_traffic.min(4.5),
                 visible_lane: lane.min(2.0),
                 wet: self.wet,
+                short_service: self.min_stop < 6.0,
             });
             self.decisions[i] = Some(d);
             if d.reason != Reason::Wait {
@@ -275,6 +292,7 @@ mod tests {
             next_traffic: 0.,
             visible_lane: 0.,
             wet: false,
+            short_service: false,
         }
     }
 
@@ -320,6 +338,22 @@ mod tests {
             .reason,
             Reason::Deadline
         );
+    }
+
+    #[test]
+    fn short_parallel_service_keeps_the_verified_formula_margin() {
+        let base = Outlook {
+            wear: 0.025,
+            ..neutral()
+        };
+        let short = Outlook {
+            short_service: true,
+            ..base
+        };
+        assert_eq!(decide(base).reason, Reason::TyreBenefit);
+        assert_eq!(decide(short).reason, Reason::Wait);
+        let final_chance = Outlook { lap: 5, ..short };
+        assert_eq!(decide(final_chance).reason, Reason::Deadline);
     }
 
     #[test]
