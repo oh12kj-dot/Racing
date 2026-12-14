@@ -214,6 +214,41 @@ namespace
         return P;
     }
 
+    // Evaluate the physical tread cylinder, not an arbitrary distance to the
+    // wheel center. Positive means the sampled body capsule clears the rubber.
+    struct FWheelEnvelope
+    {
+        FVector Center, Axle;
+        double Radius, HalfWidth;
+        double Clearance(FVector Point) const
+        {
+            const FVector Offset=Point-Center;
+            const double L=Offset.Dot(Axle);
+            const double R=(Offset-Axle*L).Size()-Radius;
+            const double X=FMath::Abs(L)-HalfWidth;
+            return FVector2D(FMath::Max(0.,R),FMath::Max(0.,X)).Size()+
+                FMath::Min(0.,FMath::Max(R,X));
+        }
+        double BodyClearance(const FPose& P) const
+        {
+            const auto Joint=[&](FVector Pos,double Size){return Clearance(Pos)-Size;};
+            double D=FMath::Min3(Joint(P.Pelvis,17.),Joint(P.Chest,21.),Joint(P.Head,14.));
+            for(int32 H=0;H<2;++H)
+            {
+                D=FMath::Min3(D,Joint(P.Knee[H],9.),Joint(P.Foot[H]+P.Forward*8.,14.));
+                for(double V:{.25,.5,.75})
+                {
+                    D=FMath::Min3(D,Joint(FMath::Lerp(P.Hip[H],P.Knee[H],V),10.5),
+                        Joint(FMath::Lerp(P.Knee[H],P.Foot[H],V),8.));
+                    D=FMath::Min3(D,Joint(FMath::Lerp(P.Shoulder[H],P.Elbow[H],V),8.),
+                        Joint(FMath::Lerp(P.Elbow[H],P.Hand[H],V),5.));
+                }
+                D=FMath::Min(D,Joint(P.Elbow[H],7.));
+            }
+            return D;
+        }
+    };
+
     FPose Blend(const FPose& A,const FPose& B,double T)
     {
         FPose R;
@@ -842,11 +877,11 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
     const FVector Origin=Centre+13.6*Fwd; // CG to axle midpoint
     const double LaneRoom=100.*(T-LaneOuter);
     const auto LaneClear=[&](FVector Pos){return LaneRoom+(Pos-Centre).Dot(Left);};
-    const auto SetProp=[&](int32 J,FVector Pos,FVector Dir,FVector Scale=FVector::OneVector)
+    const auto SetProp=[&](int32 J,FVector Pos,FVector Dir,FVector Scale=FVector::OneVector,double Roll=0.)
     {
         if(auto* P=Crew.Prop[J].Get())
         {
-            const FQuat Facing=J<8 ? FRotationMatrix::MakeFromYZ(Dir,Up).ToQuat()
+            const FQuat Facing=J<8 ? FQuat(Dir,Roll)*FRotationMatrix::MakeFromYZ(Dir,Up).ToQuat()
                                      : FRotationMatrix::MakeFromX(Dir).ToQuat();
             P->SetWorldTransform(FTransform(Facing,Pos,Scale));
             P->SetVisibility(true);
@@ -880,82 +915,129 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
     BodyLift[Car]=BodyTravelCm*Lift;
     const double HubLift=BodyLift[Car]*HubTravelRatio;
     const double Attend=bWorking ? MixStep(0.,.26,Age)*(1.-MixStep(2.32,2.86,Age)) : 0.;
-    const auto Guard=[&](FPose& P)
+    struct FCornerService
     {
-        // Keep the feet parallel to the car in this narrow apron.
-        for(int32 H=0;H<2;++H)
-        {
-            const double D=H ? 1. : -1.;
-            P.Foot[H]=P.Pelvis+Fwd*(D*19.)-Up*48.;
-            P.Knee[H]=Bend(P.Hip[H],P.Foot[H],P.Forward*.72+Fwd*D*.46,43.,43.);
-        }
+        FVector Hub, Mark, Out, Axis, Tyre[2];
+        double Width, Radius;
+        bool bOff, bShow[2];
     };
-    // Each side is resolved from the actual left/right hub poses. The
-    // removed tyre moves axially clear before being carried aft, while a
-    // different spare arrives from the clear side of the working line.
+    FCornerService Corners[4];
+    TArray<FWheelEnvelope,TInlineAllocator<12>> Obstacles;
+    const double Leave=MixStep(.45,.82,Age);
+    const double OldSweep=MixStep(.76,1.25,Age);
+    const double NewSweep=1.-MixStep(1.12,1.62,Age);
+    const double Arrive=1.-MixStep(1.57,1.93,Age);
     for (int32 Corner=0;Corner<4;++Corner)
     {
         const bool bFront=Corner<2;
         const int32 Index=Car*4+Corner;
-        const double Side=(Corner&1) ? -1. : 1.;
-        const FVector Out=Left*Side;
-        const FVector Axis=bFront ? Fwd : -Fwd;
-        const double Width=bFront ? 28. : 37.5;
-        const double Radius=bFront ? 35.25 : 35.5;
+        const bool bLane=(Corner&1)!=0;
+        auto& W=Corners[Corner];
+        W.Out=bLane ? -Left : Left;
+        W.Axis=bFront ? Fwd : -Fwd;
+        W.Width=bFront ? 28. : 37.5;
+        W.Radius=bFront ? 35.25 : 35.5;
         const double Track=bFront ? 81. : 76.25;
-        const FVector Nominal=Origin+Axis*170.+Out*Track+Up*Radius;
-        const FVector Hub=bWorking ?
-            FMath::Lerp(SimCoords::ToUeLocation(A.Wheel[Index].position),
-                SimCoords::ToUeLocation(B.Wheel[Index].position),Alpha)+Up*HubLift : Nominal;
-        const FVector Mark=Origin+Axis*170.;
-        const bool bDone=Ready==2;
-        // No lane-side personnel in the approaching vehicle's swept path.
-        if (!bWorking && Side<0.) continue;
-        const double Offset=Side>0. ? 168.-24.*Attend : FMath::Min(119.,LaneRoom-18.5);
-        const double ClearOut=Side>0. ? Width+12. : FMath::Clamp(LaneClear(Hub)-.5*Width-1.,28.,Width+6.);
-        const double Leave=MixStep(.45,.78,Age);
-        const double OldSweep=MixStep(.73,1.19,Age);
-        const double NewSweep=1.-MixStep(1.15,1.61,Age);
-        const double Arrive=1.-MixStep(1.58,1.93,Age);
-        const bool bOff=bWorking && Age>=.45 && Age<1.93;
-        if (bOff) { WheelOffByCar[Car]|=uint8(1u<<Corner); ++TireSamples; }
-        for (int32 Role=0;Role<2;++Role)
+        W.Mark=Origin+W.Axis*170.;
+        W.Hub=bWorking ? FMath::Lerp(SimCoords::ToUeLocation(A.Wheel[Index].position),
+            SimCoords::ToUeLocation(B.Wheel[Index].position),Alpha)+Up*HubLift :
+            W.Mark+W.Out*Track+Up*W.Radius;
+        W.bOff=bWorking && Age>=.45 && Age<1.93;
+        if (W.bOff) { WheelOffByCar[Car]|=uint8(1u<<Corner); ++TireSamples; }
+        else Obstacles.Add({W.Hub,W.Out,W.Radius,.5*W.Width});
+        // Clear the axle before rolling along the car. The old wheel and its
+        // replacement occupy opposite ends of this short corridor. Keep the
+        // new tyre clear of the live lane, even at the wider rear corners.
+        const double PullOut=bLane ? FMath::Clamp(LaneClear(W.Hub)-.5*W.Width-3.,26.,W.Width+5.) : W.Width+12.;
+        for(int32 Role=0;Role<2;++Role)
         {
             const bool bNew=Role!=0;
             const double D=bNew ? 1. : -1.;
             const double Sweep=bNew ? NewSweep : OldSweep;
             const double Pull=bNew ? Arrive : Leave;
-            const double Outward=ClearOut*Pull+(Side>0. ? 31.*Sweep : 0.);
-            const FVector Parked=Mark+Axis*(D*106.)+Out*(Side>0.?145.:109.)+Up*Radius;
-            const FVector Tyre=bWorking ?
-                FMath::Lerp(Hub+Out*Outward,Parked,Sweep) : Parked;
-            const bool bHandling=bWorking && (bNew ? Age<1.93 : Age>=.45);
-            if (bHandling || (!bWorking && bNew!=bDone))
-                SetProp(2*Corner+Role,Tyre,Out);
-            const bool bGun=bWorking && !bOff && bNew==(Age>=1.93);
-            const FVector GunTip=Hub+Out*(.5*Width+5.);
-            const FVector Feet=Mark+Out*Offset+Axis*(D*(bWorking ? 57.+Sweep*26. : 86.));
-            const FVector Focus=bGun ? GunTip : Tyre+Up*24.;
-            FPose P=Service(Feet,Focus,Age,false);
-            Guard(P);
-            P.HeadForward=(Focus-P.Head).GetSafeNormal();
-            if(!bWorking) P.HeadForward=Flat(-Fwd-Out*.76);
+            const double StagingOffset=bLane ? FMath::Min(110.,LaneRoom-.5*W.Width-5.) : 149.;
+            const FVector Parked=W.Mark+W.Axis*(D*77.)+W.Out*StagingOffset+Up*W.Radius;
+            W.Tyre[Role]=bWorking ? FMath::Lerp(W.Hub+W.Out*(PullOut*Pull),Parked,Sweep) : Parked;
+            W.bShow[Role]=bWorking ? (bNew ? Age<1.93 : Age>=.45) : (!bLane && bNew!=(Ready==2));
+            if(W.bShow[Role])
+            {
+                const double Roll=(W.Tyre[Role]-Parked).Dot(FVector::CrossProduct(W.Out,Up))/W.Radius;
+                SetProp(2*Corner+Role,W.Tyre[Role],W.Out,FVector::OneVector,Roll);
+                Obstacles.Add({W.Tyre[Role],W.Out,W.Radius,.5*W.Width});
+            }
+        }
+    }
+
+    const auto BodyGap=[&](const FPose& P)
+    {
+        double Gap=1000.;
+        for(const auto& O:Obstacles)
+        {
+            if(FVector::DistSquared2D(P.Pelvis,O.Center)>FMath::Square(160.)) continue;
+            Gap=FMath::Min(Gap,O.BodyClearance(P));
+        }
+        return Gap;
+    };
+    for (int32 Corner=0;Corner<4;++Corner)
+    {
+        const bool bLane=(Corner&1)!=0;
+        if(!bWorking && bLane) continue;
+        const auto& W=Corners[Corner];
+        for(int32 Role=0;Role<2;++Role)
+        {
+            const bool bNew=Role!=0;
+            const FVector Away=W.Axis*(bNew ? 1. : -1.);
+            const bool bGun=bWorking && !W.bOff && bNew==(Age>=1.93);
+            const FVector Tyre=W.Tyre[Role];
+            const FVector GunTip=W.Hub+W.Out*(.5*W.Width+5.);
+            const FVector Focus=bGun ? GunTip : Tyre+Up*W.Radius;
+            const FVector Anchor=W.bShow[Role] && !bGun ? Tyre : W.Hub;
+            // Stand past the tread circle instead of astride it. Kneel in
+            // the wheel's plane (toe/heel clear of the sidewall), and put the
+            // wrists on the near upper tread; only gloves may touch rubber.
+            const auto TakePose=[&](double Retreat)
+            {
+                const double Outward=bLane ? FMath::Min(9.,LaneClear(Anchor)-26.) : 16.;
+                FVector Feet=Anchor+Away*(72.+Retreat)+W.Out*Outward;
+                Feet.Z=Centre.Z;
+                FPose P=Service(Feet,Focus,Age,false);
+                const FVector R=FVector::CrossProduct(Up,P.Forward);
+                for(int32 H=0;H<2;++H)
+                {
+                    const double Side=H ? 1. : -1.;
+                    P.Foot[H]=Feet+Away*(6.+Side*12.)+R*Side*10.+Up*9.;
+                    P.Knee[H]=FMath::Lerp(P.Hip[H],P.Foot[H],.68)
+                        +W.Out*(H ? 10. : -10.)-Away*6.;
+                    if(!bGun && W.bShow[Role])
+                    {
+                        const FVector Tread=(Away*.64+Up*.77).GetSafeNormal();
+                        const FVector Want=Tyre+Tread*(W.Radius+8.)+W.Out*(Side*(.5*W.Width-3.));
+                        P.Hand[H]=P.Shoulder[H]+(Want-P.Shoulder[H]).GetClampedToMaxSize(54.);
+                        P.Elbow[H]=Bend(P.Shoulder[H],P.Hand[H],Away*.78+W.Out*Side,27.,27.);
+                        P.HandForward[H]=-Tread;
+                    }
+                }
+                P.HeadForward=bWorking ? (Focus-P.Head).GetSafeNormal() : Flat(-Fwd-W.Out*.76);
+                return P;
+            };
+            FPose P=TakePose(0.);
+            double Gap=BodyGap(P);
+            // Rare extreme wheel positions (turn-in on the paint) get a
+            // small retreat along the working line, not a hidden mechanic.
+            for(double Step:{6.,12.,18.,24.})
+            {
+                if(Gap>=.5) break;
+                auto Q=TakePose(Step);
+                const double QGap=BodyGap(Q);
+                if(QGap>Gap) { P=Q; Gap=QGap; }
+            }
+            WheelBodyGap=FMath::Min(WheelBodyGap,Gap);
+            if(Gap<0.) ++WheelBodyClips;
             if(bGun)
             {
                 const FVector Aim=(GunTip-P.Hand[1]).GetSafeNormal();
                 SetProp(8+Corner,P.Hand[1]+Aim*3.,Aim);
                 P.HandForward[1]=Aim;
-            }
-            else if(bHandling)
-            {
-                for(int32 H=0;H<2;++H)
-                {
-                    const double DHand=H ? 1. : -1.;
-                    const FVector Want=Tyre+Up*27.+Axis*DHand*15.;
-                    P.Hand[H]=P.Shoulder[H]+(Want-P.Shoulder[H]).GetClampedToMaxSize(54.);
-                    P.Elbow[H]=Bend(P.Shoulder[H],P.Hand[H],Axis*DHand-Up*.7,27.,27.);
-                    P.HandForward[H]=(Tyre-P.Hand[H]).GetSafeNormal();
-                }
             }
             Show(Corner*2+Role,P);
         }
@@ -973,6 +1055,9 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
         const FVector Feet=Pad+Axis*112.-Up;
         auto P=Service(Feet,Grip,Age,true);
         P.HeadForward=bWorking ? (Pivot-P.Head).GetSafeNormal() : Flat(-Fwd-Left*.58);
+        const double Gap=BodyGap(P);
+        WheelBodyGap=FMath::Min(WheelBodyGap,Gap);
+        if(Gap<0.) ++WheelBodyClips;
         Show(8+J,P);
         SetProp(12+J,Pad,Axis,FVector(1.,1.,1.+Lift*.5));
         SetProp(14+J,Pivot,Grip-Pivot,FVector((Grip-Pivot).Size()/81.,2.2,2.2));
@@ -1030,12 +1115,12 @@ void FPitCrewPlayback::WriteReport(const FString& Path) const
         "lane_side_no_room=%d\nblocked_poses=%d\nmoving_rejected=%d\nlast_service_age=%.4f\npose_hash=%u\n"
         "ready_workers=%d\napproach_workers=%d\nrelease_workers=%d\n"
         "approach_samples=%d\nrelease_samples=%d\nmin_ready_margin_cm=%.3f\n"
-        "jack_samples=%d\ntire_samples=%d\nselected_body_lift_cm=%.3f\nselected_hub_lift_cm=%.3f\nselected_workers=%d\nselected_off_mask=%u\n"),
+        "jack_samples=%d\ntire_samples=%d\nselected_body_lift_cm=%.3f\nselected_hub_lift_cm=%.3f\nselected_workers=%d\nselected_off_mask=%u\nmin_wheel_body_clearance_cm=%.3f\nwheel_body_clip_samples=%d\n"),
         StopsFound,ServiceCars,Samples,PeakCrew,ActiveNow,
         int32(ProbeCar>=0 && ProbeCar<Cars && bWideCamera[ProbeCar]),StageMask,FirstShown,FirstCar+1,FirstBay+1,
         LowestLaneGap,MinWorkerGap,NoLaneRoom,Blocked,MovingRejected,LastAge,PoseHash,ReadyNow,ApproachNow,ReleaseNow,ApproachSamples,ReleaseSamples,MinReadyMargin,JackSamples,TireSamples,BodyLiftCm(ProbeCar),HubLiftCm(ProbeCar),
         ProbeCar>=0 && ProbeCar<Cars ? LastVisible[ProbeCar] : 0,
-        ProbeCar>=0 && ProbeCar<Cars ? uint32(WheelOffByCar[ProbeCar]) : 0u),*Path);
+        ProbeCar>=0 && ProbeCar<Cars ? uint32(WheelOffByCar[ProbeCar]) : 0u,WheelBodyGap,WheelBodyClips),*Path);
 }
 
 void FPitCrewPlayback::Stop()
