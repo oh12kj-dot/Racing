@@ -40,6 +40,22 @@ use std::sync::Arc;
 /// Cars in a session (fixed, as the accepted race).
 pub const CARS: usize = 24;
 
+// One canonical mapping for the solver and all UE audio/visual consumers.
+// Slowest first by measured three-flying-lap pace on the dry Aoyama course;
+// regenerate with the road_clean_pace example when changing the profiles.
+const ROAD_GRID: [usize; CARS] = [
+    2, 2, 2, 2, 2, // Mustang
+    1, 1, 1, 1, 1, // Z
+    0, 0, 0, 0, 0, // Supra
+    3, 3, 3, 3, 3, // M2
+    4, 4, 4, 4,    // 718
+];
+
+/// Zero-based production family for a zero-based ROAD SPORT slot.
+pub fn road_family_for_slot(slot: usize) -> Option<usize> {
+    ROAD_GRID.get(slot).copied()
+}
+
 // Administrative witness (not driver foresight): settled, facing forward,
 // not trying to drive, with an actual stopped body overlapping the projected
 // road-local forward strip. A genuinely powered/rejoining front car ages as before.
@@ -1272,7 +1288,7 @@ impl RaceSession {
             let vid = VehicleId(i);
             let rng = sim_core::rng::driver_rng(&race, vid);
             let car_params = if let Some(ref specs) = road_specs {
-                specs[i % specs.len()].clone()
+                specs[ROAD_GRID[i]].clone()
             } else if let Some(ref specs) = gt3_specs {
                 specs[sim_core::variants::spectator_gt3_grid_style(i, config.spectator_gt3_expanded)].clone()
             } else if config.mixed {

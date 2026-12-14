@@ -2,17 +2,42 @@
 
 The production-car race uses 24 slots, five distinct road-car profiles,
 five laps, and no pit calls, stops or visits to the pit lane. Profile IDs follow
-the stable grid-slot mapping `VehicleId % 5`: five each of types 0–3 and four of type 4. Future
+the solver-owned starting grid below. `sim_road_family_for_slot` maps a zero-based
+slot to a zero-based family ID, with `UINT32_MAX` for an invalid slot. Future
 roster selection should replace only that assignment and carry an explicit
 family ID to the renderer; no UI selection is implied by the first release.
 
-| Slot | Reference | Wheelbase | Hubs F/R track | Tyre sizes F/R |
+| Family | Reference | Wheelbase | Hubs F/R track | Tyre sizes F/R |
 |---|---|---:|---:|---|
 | 0 | Toyota GR Supra A90 3.0 8AT | 2.470m | 1.595/1.590m | 255/35ZR19, 275/35ZR19 |
 | 1 | Nissan Z RZ34 Performance 6MT | 2.550m | 1.555/1.565m | 255/40R19, 275/35R19 |
 | 2 | Ford Mustang S650 GT Fastback 6MT with available staggered performance tyres | 2.719m | 1.588/1.643m | 255/40R19, 275/40R19 |
 | 3 | BMW M2 G87 RWD 6MT | 2.747m | 1.617/1.605m | 275/35ZR19, 285/30ZR20 |
 | 4 | Porsche 718 Cayman GTS 4.0 6MT | 2.475m | 1.527/1.535m | 235/35ZR20, 265/35ZR20 |
+
+### Slowest first, ROAD SPORT only
+
+Run `cargo run --release -p sim-session --example road_clean_pace` to measure
+all five cars individually, not a fictional horsepower ranking. The same
+balanced driver with stochastic errors disabled, seed 3, dry Aoyama Ring with
+venue walls, summer tyres starting at 32 °C and 20 kg of fuel is used for each.
+Discard the opening lap, then average the following three flying laps. The
+example fails if the measured order and the solver roster drift apart.
+
+| Grid positions (one-based) | Car | Solo mean (s) |
+|---|---|---:|
+| 1–5 | Mustang | 119.639 |
+| 6–10 | Z | 119.400 |
+| 11–15 | Supra | 118.861 |
+| 16–20 | M2 | 118.233 |
+| 21–24 | 718 | 117.222 |
+
+These are simulated clear-air reference times, not real-world measurements
+or prescribed race pace. The assignment is fixed before the start and does
+not change power, grip, driver ability or results to enforce a finishing
+order. GT3 and AX-26 do not consume this map.
+
+### Specifications
 
 Public references: [Toyota factory brochure](https://www.toyota.com/content/dam/toyota/brochures/pdf/2025/grsupra_ebrochure.pdf#page=14),
 [Nissan factory specs](https://usa.nissannews.com/en-US/releases/2025-nissan-z-specifications),
