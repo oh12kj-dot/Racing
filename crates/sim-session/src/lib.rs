@@ -1412,6 +1412,7 @@ impl RaceSession {
         }
         pit.ctl.set_call_policy(config.pit_call_policy);
         pit.ctl.set_fast_lane_release_forecast(brisk_pits || formula_stop);
+        pit.ctl.set_swept_release_forecast(brisk_pits || formula_stop);
         let strategy = (arm != StrategyArm::None && !matches!(config.pit_call_policy, PitCallPolicy::Laps { .. })).then(|| {
             let active: Vec<bool> = (0..CARS).map(|i| arm.has(i)).collect();
             StrategyWiring::new(
