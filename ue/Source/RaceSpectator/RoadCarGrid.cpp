@@ -195,7 +195,7 @@ namespace RoadArt
                     },Black);
                     M.Patch(2,Count,[&](int J,int K) {
                         const FVector A=Edge(K,0.);
-                        return FVector(A.X,S*54.,J?14.:A.Z);
+                        return FVector(A.X,S*54.,J?13.25:A.Z);
                     },Inlet);
                 };
                 double Last=-D.Tail;
@@ -746,6 +746,13 @@ namespace RoadArt
                               SeatBack((J+1)/22.,Edge*.66)+.25*X,.116,Fabric,5);
                     M.Rod({-64.,Y0+Edge*5.7,85.},{-66.,Y0+Edge*5.7,102.},.70,Steel,8);
                 }
+                for(int Band=0;Band<3;++Band) {
+                    const double T=.215+Band*(Id==2?.228:.207);
+                    M.Patch(3,22,[&](int J,int K){
+                        const double U=1.17*(K/21.-.5);
+                        return SeatBack(T+.024*Sq(U)+J*.007,U)+X*(J==1?.084:.205);
+                    },Id==2?FColor(67,40,43,178):Hide);
+                }
                 for(double T:{0.,1.})
                     M.Patch(6,27,[&](int J,int K){return SeatBack(T,K/13.-1.)-X*(J*1.5);},Seat);
                 const double Head=Id==2?99.:Id==1?97.3:99.;
@@ -851,6 +858,7 @@ namespace RoadArt
                 };
                 M.Rod(Arc(K/22.-1.),Arc((K+1)/22.-1.),Id==1?.11:.21,Id==1?Fabric:Bright,5);
             }
+            PassengerPanel(M,Id);
             M.Loft({{20.4,12.6,72.,86.,-37.},{24.,14.1,72.,87.,-37.},{32.,13.,73.,84.,-37.}},Black,.35,20);
             M.Loft({{20.11,11.4,73.,85.,-37.},{20.55,11.8,72.,86.,-37.}},Screen,.31,20);
             for(double Side:{-1.,1.})
@@ -858,8 +866,9 @@ namespace RoadArt
                 {
                     const double A=(.56+.07*K)*UE_DOUBLE_PI;
                     const FVector Vec(0.,Side*FMath::Sin(A),FMath::Cos(A));
-                    M.Line(FVector(19.93,-37.+7.4*Side,79.)+Vec*2.4,
-                           FVector(19.93,-37.+7.4*Side,79.)+Vec*(K%3?2.9:3.43),-X,.17,K<9?Ice:Ruby);
+                    M.Line(FVector(19.67,-37.+7.4*Side,79.)+Vec*2.4,
+                           FVector(19.67,-37.+7.4*Side,79.)+Vec*(K%3?2.9:3.43),-X,.17,
+                           K<9?FColor(141,164,175,19):FColor(163,52,39,19));
                 }
             M.Rod({30.,-37.,72.},{6.,-37.,75.},4.6,Black,14);
             M.Rod({30.,-53.,80.},{30.,-22.,80.},7.2,Black,14);
@@ -876,34 +885,62 @@ namespace RoadArt
                 {27.2,Half-1.,PanelZ-HalfHeight+.55,PanelZ+HalfHeight-.64,Centre}},Black,.18,28);
             M.Loft({{22.8,Half-.8,PanelZ-HalfHeight+.69,PanelZ+HalfHeight-.69,Centre},
                 {23.4,Half-.8,PanelZ-HalfHeight+.69,PanelZ+HalfHeight-.69,Centre}},Screen,.26,28);
-            // Tiled navigation and data pages at physically recessed
-            // monitor depth. Keep them subdued under the driver's live cluster.
-            const FColor Inactive(68,96,113,119), Tile(27,47,62,79);
-            for(int K=0;K<4;++K)
-            {
-                const double V=PanelZ+(Id==0?.74:1.)*(4.15-2.69*K);
-                M.Line({22.6,-9.,V},{22.6,-4.7+.39*K,V},-X,.27,K==1?Ice:Inactive);
-                M.Line({22.6,-9.,V-.59},{22.6,-6.7,V-.59},-X,.18,Inactive);
-                M.Line({22.64,-9.26,V-.31},{22.64,-4.,V-.31},-X,2.18,K==1?Tile:Screen);
+            // Three distinct display formats, informed by the LHD road
+            // interiors. Original iconography; no duplicated OEM bitmaps.
+            const auto Ink=[&](double U,double A,double V,double B,double W,FColor C) {
+                M.Line({22.55,U,PanelZ+A},{22.55,V,PanelZ+B},-X,W,C);
+            };
+            const FColor Low(66,90,110,19),Active(153,181,198,19),AccentLight(182,82,37,19);
+            if(Id==0) {
+                // Wide horizontal menu with one selected orange row.
+                for(int K=0;K<5;++K) {
+                    const double V=2.82-K*1.39;
+                    const FColor C=K==1?AccentLight:Low;
+                    Ink(-11.,V,-10.21,V,.52,C);
+                    Ink(-9.6,V,-4.08+K*.618,V,.237,K==1?Active:C);
+                    Ink(8.45,V,9.22,V,.18,C);
+                }
+                Ink(-11.,.81,10.54,.81,.129,AccentLight);
+                Ink(-11.,2.09,10.54,2.09,.129,AccentLight);
             }
-            for(int K=0;K<7;++K)
-            {
-                const double Ratio=Id==0?.73:1.;
-                const double V=PanelZ+Ratio*(-4.55+1.47*K);
-                M.Line({22.6,-3.,V},{22.6,8.8,V+1.2},-X,.117,Inactive);
-                M.Line({22.6,-2.6+K*1.45,PanelZ-4.8*Ratio},{22.6,-.4+K*1.45,PanelZ+4.95*Ratio},-X,.121,Inactive);
+            else if(Id==1) {
+                // Recessed 4x2 system tiles and separate physical encoders.
+                for(int J=0;J<2;++J) for(int K=0;K<4;++K){
+                    const double U=-6.34+K*4.15,V=2.14-4.19*J;
+                    const FColor C=K==1&&J==0?Gold:K==0?Pixel:Active;
+                    for(int I=0;I<3;++I)
+                        Ink(U-.73+.65*I,V-.41,U-.73+.65*I,V+.26+.34*((I+J+K)%3),.29,C);
+                    Ink(U-1.,V-1.18,U+1.,V-1.18,.131,Low);
+                }
+                for(double S:{-1.,1.}){
+                    M.Rod({22.,S*9.,67.3},{23.,S*9.,67.3},1.18,Steel,14);
+                    M.Rod({21.71,S*9.,67.3},{22.1,S*9.,67.3},.94,Black,14);
+                }
             }
-            const FVector2D Route[]={{-2.,-4.1},{.9,-2.4},{2.7,-2.2},{1.32,2.45},{5.69,3.23},{6.,4.49}};
-            for(int K=0;K<5;++K)
-                M.Line({22.53,Route[K].X,PanelZ+Route[K].Y*(Id==0?.73:1.)},{22.53,Route[K+1].X,PanelZ+Route[K+1].Y*(Id==0?.73:1.)},-X,.28,Ice);
-            M.Oval({22.38,2.7,PanelZ-2.2},{.17,.53,.48},Gold,8);
+            else {
+                // Side elevation on the fastback's drive-settings page.
+                for(int J=0;J<5;++J) {
+                    const double V=4.09-J*1.68;
+                    Ink(-16.,V,-15.24,V,.47,J==2?Gold:Low);
+                    Ink(-14.79,V,-10.+J*.41,V,.231,J==2?Active:Low);
+                }
+                const FVector2D Outline[]={{-7.,-.84},{-6.7,.63},{-2.2,1.16},{.94,2.68},
+                    {4.32,2.63},{9.85,.79},{11.9,.61},{11.7,-1.39},{-6.9,-1.39}};
+                for(int K=0;K<8;++K) Ink(Outline[K].X,Outline[K].Y,Outline[K+1].X,Outline[K+1].Y,.213,Active);
+                for(double U:{-3.54,8.41}) {
+                    M.Rod({22.42,U,82.74},{22.65,U,82.74},1.31,Low,16);
+                    M.Rod({22.36,U,82.74},{22.48,U,82.74},.86,Screen,16);
+                }
+                for(int I=0;I<12;++I) Ink(-16.+I*2.47,-4.83,-14.8+I*2.47,-4.83,.27,I==10?AccentLight:Low);
+            }
             if(Id==1) for(double U:{-9.,0.,9.})
             {
                 M.Loft({{30.,4.,79.,84.,U},{40.,4.,79.,83.,U}},Hide,.4,12);
                 M.Rod({30.,U,84.},{40.,U,81.},4.3,Black,18);
                 M.Rod({29.5,U,84.},{30.,U,84.},3.7,Bright,18);
                 M.Rod({29.,U,84.},{29.5,U,84.},3.43,Screen,18);
-                M.Line({28.8,U,84.},{28.8,U+U/6.,86.},-X,.35,Gold);
+                InstrumentScale(M,{28.85,U,84.},2.97,15,Active);
+                M.Line({28.8,U,84.},{28.8,U+U/6.,86.},-X,.245,Gold);
             }
             for(double U:{-8.,0.,8.})
             {
@@ -915,10 +952,16 @@ namespace RoadArt
             }
             if(Id==0)
             {
-                M.Loft({{22.,15.5,77.45,80.2},{24.,17.,77.0,81.2},{32.,17.,76.,82.}},Hide,.4,16);
-                M.Line({21.82,-15.,78.88},{21.82,15.,78.88},-X,.42,Steel);
-                M.Line({21.65,-2.2,78.7},{21.65,2.2,78.7},-X,.94,Black);
-                M.Line({21.58,-.57,78.8},{21.58,.57,78.8},-X,.25,Ruby);
+                // A90's long recessed vent is above the radio switches.
+                M.Loft({{22.,31.,72.,78.5,16.},{25.36,34.,71.,78.8,16.},
+                        {30.,33.,71.,80.1,16.}},Black,.25,20);
+                for(double U:{-7.93,7.93})
+                    AirRegister(M,{21.42,U,75.35},6.93,2.36,0.,Hide);
+                M.Line({21.33,14.7,75.24},{21.33,47.,75.24},-X,.36,Steel);
+                M.Line({21.37,14.7,77.62},{21.37,47.,77.62},-X,.19,Steel);
+                M.Line({21.21,-.79,74.7},{21.21,0.,76.23},-X,.25,AccentLight);
+                M.Line({21.21,.79,74.7},{21.21,0.,76.23},-X,.25,AccentLight);
+                M.Line({21.21,-.79,74.7},{21.21,.79,74.7},-X,.22,AccentLight);
             }
             if(Id==1)
             {
@@ -948,9 +991,8 @@ namespace RoadArt
                 if(Id==0 && FMath::Abs(U)<20.) continue;
                 const double A=Id==1 ? 80.94:Id==2?72.:75.;
                 const double W=Id==2?6.8:Id==1?6.65:6.95;
-                M.Loft({{24.07,W+.45,A-2.54,A+2.54,U},{29.,W+.84,A-2.88,A+2.88,U}},Id==2?Steel:Hide,.35,16);
-                M.Loft({{24.,W,A-2.,A+2.,U},{29.,W+.5,A-2.5,A+2.5,U}},Black,.35,16);
-                for(int K=-1;K<=1;++K) M.Line({23.96,U-(W-.55),A+K},{23.96,U+(W-.55),A+K},-X,.19,Steel);
+                AirRegister(M,{Id==2?22.5:23.02,U,A},W,Id==2?2.9:2.53,
+                    Id==2?U*.007:0.,Id==2?Steel:Hide);
             }
             const FVector Brow(D.Brow-1.,0.,D.Height-2.);
             M.Loft({{D.Brow-5.,4.,D.Height-7.4,D.Height-3.9},{D.Brow+2.,4.,D.Height-8.4,D.Height-4.5}},Black,.5,10);
