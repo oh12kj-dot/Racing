@@ -14,7 +14,7 @@ public:
 private:
     struct FCar
     {
-        TWeakObjectPtr<UProceduralMeshComponent> Shell, Helm, Controls, Arm[2], Wheel[4], Stop, Cluster;
+        TWeakObjectPtr<UProceduralMeshComponent> Shell, Helm, Controls, Arm[2], Wheel[4], Caliper[4], Stop, Cluster;
         int32 LastReadout = -1;
     };
     TArray<FCar> Cars;
