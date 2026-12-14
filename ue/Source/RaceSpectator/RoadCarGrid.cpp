@@ -1135,19 +1135,26 @@ namespace RoadArt
                 M.Rod(Arc(K/22.-1.),Arc((K+1)/22.-1.),Id==1?.11:.21,Id==1?Fabric:Bright,5);
             }
             PassengerPanel(M,Id);
-            M.Loft({{20.4,12.6,72.,86.,-37.},{24.,14.1,72.,87.,-37.},{32.,13.,73.,84.,-37.}},Black,.35,20);
-            M.Loft({{20.11,11.4,73.,85.,-37.},{20.55,11.8,72.,86.,-37.}},Screen,.31,20);
-            for(double Side:{-1.,1.})
-                for(int K=0;K<=11;++K)
-                {
+            if(Id!=2) {
+                M.Loft({{20.4,12.6,72.,86.,-37.},{24.,14.1,72.,87.,-37.},{32.,13.,73.,84.,-37.}},Black,.35,20);
+                M.Loft({{20.11,11.4,73.,85.,-37.},{20.55,11.8,72.,86.,-37.}},Screen,.31,20);
+            }
+            const double FaceX=Id==2?22.62:19.87;
+            for(double Side:{-1.,1.}) {
+                for(int K=0;K<=11;++K) {
                     const double A=(.56+.07*K)*UE_DOUBLE_PI;
                     const FVector Vec(0.,Side*FMath::Sin(A),FMath::Cos(A));
-                    M.Line(FVector(19.67,-37.+7.4*Side,79.)+Vec*2.4,
-                           FVector(19.67,-37.+7.4*Side,79.)+Vec*(K%3?2.9:3.43),-X,.17,
+                    M.Line(FVector(FaceX,-37.+7.4*Side,79.)+Vec*2.4,
+                           FVector(FaceX,-37.+7.4*Side,79.)+Vec*(K%3?2.9:3.43),-X,.17,
                            K<9?FColor(141,164,175,19):FColor(163,52,39,19));
                 }
+                for(int K=0;K<5;++K) {
+                    const FVector P(FaceX,-37.+Side*7.85,Id==2?83.8+K*.54:76.45+K*.54);
+                    M.Line(P,P+Y*(Side*1.25),-X,.16,Id==1?Pixel:FColor(79,113,150,19));
+                }
+            }
             M.Rod({30.,-37.,72.},{6.,-37.,75.},4.6,Black,14);
-            M.Rod({30.,-53.,80.},{30.,-22.,80.},7.2,Black,14);
+            if(Id!=2) M.Rod({30.,-53.,80.},{30.,-22.,80.},7.2,Black,14);
             // Coupe A: perched tablet. B: recessed head unit and a trio
             // of round hooded gauges. C: joined widescreen and low vents.
             const double PanelZ=Id==0?88.:Id==1?71.:84.;
@@ -1273,7 +1280,7 @@ namespace RoadArt
             // Driver, restrained torso and fixed upper arms. Forearms and
             // gloved hands reach the rotating wheel at playback time.
             M.Oval({-38.,-37.,64.},{12.,18.,27.},Fabric);
-            M.Rod({-42.,-37.,82.},{-42.,-37.,97.},6.,Hide);
+            M.Rod({-42.,-37.,82.},{-42.,-37.,Id==2?103.:97.},6.,Hide);
             M.Rod({-43.,-52.,86.},{-26.,-25.,48.},2.5,Black,9,.4);
             for(double S:{-1.,1.})
             {
@@ -1289,24 +1296,122 @@ namespace RoadArt
 
 #include "RoadRunningGear.h"
 
+    // The wheel, switch packs and gloved hands move as a unit. The
+    // forearm ends inside the cuff and follows the recorded rack motion.
     FMesh Steering(int32 Family)
     {
+        const bool A90=Family==0,Zed=Family==1,GT=Family==2,G87=Family==3,Mid=Family==4;
+        const FColor Alloy=Zed?FColor(91,96,101,127):Steel;
         FMesh M;
-        M.Skin(41,10,[&](int J,double V){
-            const double T=J*UE_DOUBLE_PI/20.;
-            const double R=16.5+1.68*FMath::Cos(V);
-            return FVector(1.8*FMath::Sin(V),R*FMath::Cos(T),
-                Family==2 ? FMath::Max(-15.3+1.68*FMath::Cos(V),R*FMath::Sin(T)):R*FMath::Sin(T));
-        },Black,false);
-        M.Oval({0.,0.,0.},{4.,7.1,6.8},Hide,18);
-        M.Rod({0.,0.,-3.},{0.,0.,-16.},2.36,Steel,10);
+        const auto Edge=[&](double T,double A){
+            const double U=FMath::Cos(T),V=FMath::Sin(T);
+            const double Thumb=Bell((FMath::Abs(V)-.264)/.167);
+            const double Thick=(G87?1.94:Mid?1.64:1.77)+.28*Thumb;
+            const double R=16.45+Thick*FMath::Cos(A);
+            const double H=G87?-14.31:GT?-15.12:-17.;
+            // Blend into the D section without clipping individual points
+            // of the rim cross-section independently at the corner.
+            const double Rise=16.45*V-H;
+            const double Base=H+.5*(Rise+FMath::Sqrt(Sq(Rise)+.84));
+            return FVector(Thick*FMath::Sin(A)-.327*Thumb,
+                R*U,GT||G87?Base+V*Thick*FMath::Cos(A):R*V);
+        };
+        M.Skin(65,12,[&](int J,double A){
+            return Edge(J*UE_DOUBLE_PI/32.,A);
+        },Mid?Fabric:Black,false);
+        if(G87) M.Rod({0.,-.97,16.45},{0.,.97,16.45},2.,Ruby,16);
+        const FColor Thread=G87?FColor(103,119,173,177):Zed?FColor(47,95,151,181):
+            GT?FColor(139,91,93,174):FColor(122,124,127,192);
+        for(int K=0;K<87;++K){
+            const auto Stitch=[&](double T){
+                return Edge(T*UE_DOUBLE_PI*2./87.,3.97)-X*.07;
+            };
+            M.Line(Stitch(K),Stitch(K+.61),-X,.135,Thread);
+        }
+
+        // Rounded trapezoidal airbag on the S650, broader A90 horizontal
+        // centre, compact circular horn cushions on the other cars.
+        const auto Pad=[&](int K,double R,double Depth){
+            const double T=2.*UE_DOUBLE_PI*K/40.,P=GT?.54:A90?.72:.98;
+            const double V=FMesh::Round(FMath::Cos(T),P);
+            const double W=GT?(7.33+1.19*V):A90?7.53:Mid?5.65:6.21;
+            return FVector(Depth,W*R*FMesh::Round(FMath::Sin(T),P),
+                (A90?7.08:GT?6.21:Mid?5.65:6.27)*R*V-(GT?.58:0.));
+        };
+        M.Patch(8,40,[&](int J,int K){
+            const double Rad[]={.58,.94,1.,.99,.943,.835,.412,.056};
+            const double X0[]={2.63,.75,-1.74,-2.78,-3.36,-3.61,-3.91,-4.03};
+            return Pad(K,Rad[J],X0[J]);
+        },Hide,true);
+        M.Patch(2,40,[&](int J,int K){
+            return Pad(K,.951+J*.023,-3.32+J*.28);
+        },Black,true);
+        M.Rod({-4.04,0.,0.},{-3.67,0.,0.},2.29,Black,26);
+        M.Rod({-4.13,0.,0.},{-4.02,0.,0.},1.91,Hide,26);
+
         for(double S:{-1.,1.})
         {
-            M.Rod({0.,S*5.,0.},{0.,S*16.,1.},2.51,Black,10);
-            M.Rod({-1.,S*5.,-2.},{-1.,S*14.,-1.6},.54,Steel);
-            for(int K=0;K<3;++K) M.Oval({-2.4,S*(7.+2.*K),.48},{.5,.68,.72},Steel,8);
-            M.Oval({-.9,S*16.,0.},{4.4,3.3,5.2},Fabric,12);
-            M.Oval({-2.,S*13.5,2.},{2.2,2.,2.7},Hide,10);
+            // Multiple swept sections replace the previous horizontal rod.
+            M.Patch(10,17,[&](int J,int K){
+                const double U=K/16.,V=J/4.5-1.;
+                return FVector(-2.13+.99*U+.81*Sq(V),S*(4.3+12.3*U),
+                    (Mid?1.23:GT?3.36:2.73)*(1.-.43*U)*V+(Mid?-.32:.5)+.55*U);
+            },Mid?Alloy:Black);
+            M.Patch(4,23,[&](int J,int K){
+                const double U=K/22.;
+                return FVector(-2.46+.96*U+.12*J,S*(5.1+9.9*U),
+                    (GT?-2.76:Mid?-1.19:-2.36)+1.97*U+.179*J);
+            },Alloy);
+            // Lower fork blends into the airbag edge at its upper end.
+            M.Patch(16,7,[&](int J,int K){
+                const double U=J/15.,V=K/6.;
+                const double Splay=GT?2.9:Mid?1.41:G87?1.78:Zed?1.53:2.37;
+                return FVector(-2.51+1.41*U+.26*Sq(2.*V-1.),
+                    S*(Splay+1.2*(1.-U)+(1.63+.99*(1.-U))*V),
+                    -4.1-(G87?10.22:GT?10.7:11.71)*U);
+            },Zed?Black:Alloy);
+            if(!Mid) {
+                const double A=GT?3.2:2.81;
+                M.Loft({{-2.94,A,-1.4,2.16,9.52*S},{-2.21,A+.27,-1.87,2.53,9.52*S},
+                    {-1.,A-.05,-1.62,1.97,9.52*S}},Black,.36,14);
+                for(int Row=0;Row<2;++Row) for(int Col=0;Col<3;++Col) {
+                    const double V=-.29+1.48*Row,U=(7.94+Col*1.59)*S;
+                    M.Loft({{-3.23,.65,V-.57,V+.57,U},{-2.91,.72,V-.63,V+.63,U}},Hide,.22,8);
+                    M.Line({-3.26,U-.31,V},{-3.26,U+.31,V},-X,.094,Ice);
+                    if(Col==1&&Row==1) M.Line({-3.26,U,V-.28},{-3.26,U,V+.28},-X,.095,Ice);
+                }
+                if(G87) M.Loft({{-2.09,1.2,2.,3.69,S*9.1},{1.02,1.29,1.82,3.97,S*9.1}},Ruby,.35,10);
+                if(A90) {
+                    M.Rod({3.8,S*6.66,-1.5},{4.4,S*11.,1.9},.83,Black);
+                    M.Loft({{3.92,1.,.41,6.36,S*11.},{4.51,1.37,.11,6.68,S*11.}},Steel,.36,8);
+                }
+            } else {
+                M.Rod({-.41,S*6.92,.93},{-.63,S*12.84,.84},.83,Black,9);
+                if(S>0.) {
+                    M.Rod({-2.79,8.,-4.36},{.29,8.,-4.36},1.92,Black,18);
+                    M.Rod({-2.82,8.,-4.36},{-2.73,8.,-4.36},1.31,Steel,18);
+                    M.Rod({-2.87,8.,-4.36},{-2.8,8.,-4.36},1.16,Hide,18);
+                }
+            }
+            // Palm, a rolled cuff, curved knuckles and individually bent
+            // fingertips. Thumb passes over the inner swell of the rim.
+            M.Loft({{-7.28,3.1,-3.26,3.3,16.18*S},{-5.62,3.44,-3.63,3.67,16.31*S},
+                    {-3.6,3.61,-4.17,4.04,16.55*S},{-2.11,3.63,-4.14,4.19,16.78*S},
+                    {-.36,2.26,-4.,4.04,17.76*S}},Fabric,.76,16);
+            M.Loft({{-7.64,3.27,-3.43,3.42,16.16*S},{-6.31,3.56,-3.63,3.62,16.28*S}},
+                    Black,.78,14);
+            for(int Finger=0;Finger<4;++Finger) {
+                const double H=2.91-1.91*Finger;
+                M.Skin(12,8,[&](int J,double A) {
+                    const double T=-.83+J*.313;
+                    const double R=2.63+.91*FMath::Cos(A);
+                    return FVector(FMath::Sin(T)*R,S*(16.74+R*FMath::Cos(T)),
+                        H+.889*FMath::Sin(A)+.14*FMath::Sin(T));
+                },Finger?Fabric:Hide);
+            }
+            M.Rod({-3.91,S*15.27,-.17},{-2.63,S*13.81,3.22},1.37,Fabric,12);
+            M.Oval({-2.41,S*13.89,3.31},{1.31,1.51,1.57},Fabric,12);
+            M.Line({-5.88,S*14.22,.36},{-4.91,S*14.23,1.84},-S*Y,.245,Thread);
         }
         return M;
     }
@@ -1333,14 +1438,19 @@ namespace RoadArt
         for(double S:{-1.,1.}) M.Line(Plate+S*10.*Y-Z*.4,Plate+S*13.*Y-Z*.4,-X,.82,Hide);
     }
 
-    // Fixed index topology: unlit segments change finish, not position.
-    FMesh Readout(int32 Gear,int32 RPM)
+    // Topology is constant across all recorded gears/RPM. The readout
+    // must lie on the actual display (not a third floating black box).
+    FMesh Readout(int32 Gear,int32 RPM,int32 Family)
     {
         FMesh M;
-        M.Loft({{20.,12.,74.,86.,-37.},{26.,12.6,73.6,86.4,-37.}},Black,.29,20);
+        const auto Dial=[&](double U,double V){
+            const double X0=Family==2?22.55:Family==3?22.14+3.*(1.-Sq((U-19.)/35.)):19.84;
+            const double H=Family==2?83.9:Family==3?81.9:80.;
+            return FVector(X0,-37.+U,H+V);
+        };
         const int Bits=Masks[FMath::Clamp(Gear,0,9)];
         const auto Segment=[&](double U,double V,double W,double H,bool On){
-            M.Line({19.94,-37.+U,80.+V},{19.94,-37.+U+W,80.+V+H},-X,.61,On?Pixel:Screen);
+            M.Line(Dial(U,V),Dial(U+W,V+H),-X,.61,On?Pixel:Screen);
         };
         Segment(-1.35,3.,2.7,0.,Bits&1);
         Segment(1.35,3.,0.,-3.,Bits&2);
@@ -1351,11 +1461,19 @@ namespace RoadArt
         Segment(-1.35,0.,2.7,0.,Bits&64);
         for(int K=0;K<18;++K)
         {
-            const double T=K*UE_DOUBLE_PI/17.;
-            const double U=9.4*FMath::Cos(T);
-            const double V=4.13*FMath::Sin(T);
-            M.Line({19.94,-37.+U*.78,80.+V*.78},{19.94,-37.+U,80.+V},-X,.63,
-                RPM<=K ? Screen : K<15 ? Pixel:Gold);
+            const bool Analog=Family==4;
+            const double T=(Analog?-.726+1.452*K/17.:-.5+K/17.)*UE_DOUBLE_PI;
+            const double U=(Analog?5.44:9.39)*FMath::Sin(T);
+            const double V=(Analog?5.44:4.13)*FMath::Cos(T);
+            M.Line(Dial(U*.78,V*.78),Dial(U,V),-X,Analog?.32:.63,
+                Analog?(RPM==K+1?Gold:Ice):RPM<=K?Screen:K<15?Pixel:Gold);
+        }
+        if(Family==4) {
+            const double T=(-.726+1.452*RPM/18.)*UE_DOUBLE_PI;
+            const FVector Tip=Y*FMath::Sin(T)+Z*FMath::Cos(T);
+            // The needle sweeps outside the live gear glyph.
+            M.Line(Dial(0.,0.)+Tip*3.5-X*.075,Dial(0.,0.)+Tip*5.26-X*.075,-X,.44,
+                FColor(215,41,33,19));
         }
         return M;
     }
@@ -1457,7 +1575,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             Car.Stop->SetCastShadow(false);
             Car.Helm=Helmet(Colour).Install(Owner,Surface);
             Car.Controls=Controls.Install(Owner,Surface);
-            Car.Cluster=Readout(0,0).Install(Owner,Surface);
+            Car.Cluster=Readout(0,0,Id).Install(Owner,Surface);
             Car.Cluster->SetCastShadow(false);
             for(auto& Part:Car.Arm) Part=Arm.Install(Owner,Surface);
             for(int K=0;K<4;++K) {
@@ -1488,7 +1606,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         {
             FNewCoach Body(Id,BasePaint);
             Body.Build();
-            if(!InstallFamily(Id,Body,NewSteering(Id))) return false;
+            if(!InstallFamily(Id,Body,Steering(Id))) return false;
         }
     }
     return true;
@@ -1529,15 +1647,16 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimFrame& A,c
         const bool Lit=FMath::Lerp(A.Pedals[Index].brake,B.Pedals[Index].brake,Alpha)>.02;
         if(Stop->IsVisible()!=Lit) Stop->SetVisibility(Lit);
     }
+    const int Family=RoadSportRoster::FamilyBySlot(Index);
     if(auto* Helm=Car.Helm.Get())
-        Helm->SetRelativeLocationAndRotation({-42.,-37.,102.},FRotator(-3.,FMath::Clamp(Steer*72.,-15.,15.),0.));
+        Helm->SetRelativeLocationAndRotation({-42.,-37.,Family==2||Family==3?108.:102.},FRotator(-3.,FMath::Clamp(Steer*72.,-15.,15.),0.));
     const FTransform Grip(FRotator(-14.,0.,FMath::Clamp(Steer*510.,-71.,71.)),FVector(6.,-37.,74.));
     if(auto* Rim=Car.Controls.Get()) Rim->SetRelativeTransform(Grip);
     for(int K=0;K<2;++K) if(auto* Arm=Car.Arm[K].Get())
     {
         const double S=K?1.:-1.;
         const FVector Elbow(-16.,-37.+S*20.,62.);
-        const FVector Reach=Grip.TransformPosition({-1.,S*16.,0.})-Elbow;
+        const FVector Reach=Grip.TransformPosition({-5.83,S*16.28,0.})-Elbow;
         Arm->SetRelativeTransform(FTransform(Reach.Rotation(),Elbow,FVector(Reach.Length()/20.,1.,1.)));
     }
     const int Gear=Alpha<.5 ? A.Gear[Index] : B.Gear[Index];
@@ -1545,7 +1664,7 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimFrame& A,c
     const int Read=Gear*32+RPM;
     if(Read!=Car.LastReadout && Car.Cluster.IsValid())
     {
-        const auto M=RoadArt::Readout(Gear,RPM);
+        const auto M=RoadArt::Readout(Gear,RPM,Family);
         Car.Cluster->UpdateMeshSection_LinearColor(0,M.P,M.N,M.UV,M.C,{},false);
         Car.LastReadout=Read;
     }
