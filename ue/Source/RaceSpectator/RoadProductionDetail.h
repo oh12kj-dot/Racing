@@ -77,39 +77,88 @@ inline void MirrorAssembly(FMesh& M,int Id,FVector Anchor,double S,FColor Paint)
         const double Edge=U*.5+.5;
         return Origin+FVector(D-2.62*U,S*W*U,H*(V*(1.05-.169*Sq(Edge))+.153*U));
     };
+    const int Facets=Id==3?112:32;
+    const double Power=Round?.83:Id==3?.59:.65;
     const auto Circ=[&](int K,double Radius,double Depth){
-        const double T=-S*2.*UE_DOUBLE_PI*K/32.;
-        const double Power=Round?.83:Id==3?.59:.65;
-        return At(Radius*FMesh::Round(FMath::Cos(T),Power),
-                  Radius*FMesh::Round(FMath::Sin(T),Power),Depth);
+        const double T=-S*2.*UE_DOUBLE_PI*K/Facets;
+        double U=Radius*FMesh::Round(FMath::Cos(T),Power);
+        const double V=Radius*FMesh::Round(FMath::Sin(T),Power);
+        // The G87's narrow inboard wing is a continuation of the cap.
+        // Fade back into the stock section before the rear rim or the
+        // forward crown, so it cannot cut across the reflective insert.
+        if(Id==3 && U<-.38)
+        {
+            const double Span=.54*Ease((Depth+2.95)/4.29)*Ease((5.76-Depth)/3.1);
+            U-=Span*Ease((-U-.38)/.38)*Bell((V-.51)/.153);
+        }
+        return At(U,V,Depth);
     };
     M.Loft({{Anchor.X-6.,1.9,Anchor.Z-2.9,Anchor.Z+.6,Anchor.Y-.95*S},
             {Anchor.X,3.3,Anchor.Z-3.4,Anchor.Z+2.1,Anchor.Y-.25*S},
             {Anchor.X+5.9,1.3,Anchor.Z-2.,Anchor.Z+1.5,Anchor.Y-1.13*S}},Black,.58,10);
-    M.Rod(Anchor-.7*S*Y,At(-.57,-.49,1.4),2.29,Black,10,.81);
-    M.Patch(7,32,[&](int J,int K){
-        const double Radius[]={.96,1.,.991,.88,.67,.39,.05};
-        const double Bias[]={-2.95,-1.86,.55,2.76,4.58,5.57,5.94};
-        return Circ(K,Radius[J],Bias[J]);
-    },Id==1||Id==3?Black:Paint,true);
-    M.Patch(5,32,[&](int J,int K){
+    if(Id==3)
+    {
+        // A broad foot blends into the underside, not a post ending
+        // halfway up the cap. Both ends finish inside their sockets.
+        M.Skin(5,20,[&](int J,double Angle){
+            const double DY[]={-.9,3.5,8.1,12.4,16.2};
+            const double DX[]={-.4,-1.7,-3.4,-4.7,-5.6};
+            const double Lift[]={-.5,1.62,2.62,4.14,6.85};
+            const double B[]={4.22,4.55,3.87,3.02,1.54};
+            const double A[]={1.36,1.22,1.55,2.09,1.12};
+            return Anchor+FVector(DX[J]+B[J]*FMesh::Round(FMath::Cos(Angle),.68),
+                S*DY[J],Lift[J]+A[J]*FMesh::Round(FMath::Sin(Angle),.73));
+        },Black);
+    }
+    else M.Rod(Anchor-.7*S*Y,At(-.57,-.49,1.4),2.29,Black,10,.81);
+    const double CapR[]={.96,1.,.991,.88,.67,.39,.05};
+    const double CapD[]={-2.95,-1.86,.55,2.76,4.58,5.57,5.94};
+    const FColor Shell=Id==1||Id==3?Black:Paint, Silver(84,108,127,118);
+    const auto Seal=[&](FVector Point,FVector Normal,FColor Tint){
+        const int32 End=M.P.Num();
+        M.Vertex(Point,Normal,Tint);
+        for(int K=0;K<Facets;++K)
+            M.Tri(End,End-Facets+K,End-Facets+(K+1)%Facets);
+    };
+    M.Patch(7,Facets,[&](int J,int K){
+        return Circ(-K,CapR[J],CapD[J]);
+    },Shell,true);
+    Seal(Origin+X*5.951,X,Shell);
+    M.Patch(5,Facets,[&](int J,int K){
         const double Radius[]={.96,.952,.902,.862,.824};
         const double Bias[]={-2.95,-3.52,-3.86,-3.82,-3.24};
         return Circ(K,Radius[J],Bias[J]);
     },Black,true);
-    M.Patch(5,32,[&](int J,int K){
-        const double R=.829-.196*J;
-        return Circ(K,R,-3.50+.32*Sq(R/.829));
-    },FColor(84,108,127,118),true);
-    // Small centre seals on both closed faces, not a bulb protruding
-    // through the back of the housing.
-    M.Rod(Origin+X*5.74,Origin+X*5.96,.58,Id==1||Id==3?Black:Paint,10);
-    M.Rod(Origin-X*3.17,Origin-X*3.51,.54,FColor(84,108,127,118),10);
+    M.Patch(5,Facets,[&](int J,int K){
+        // Use exactly the last ring of the bezel as the glass edge.
+        const double R=.824-.196*J;
+        return Circ(K,R,-3.50+.26*Sq(R/.824));
+    },Silver,true);
+    Seal(Origin-X*3.50,(-X-.258*S*Y).GetSafeNormal(),Silver);
     if(Id==3)
-        M.Rod(At(-.25,.9,.17),At(-1.24,1.28,2.5),.86,Black,8);
-    if(Id!=2) M.Patch(3,12,[&](int J,int K){
+    {
+        // Intersect the same superellipse sections on the painted side
+        // for a swept horizontal repeater, not a stripe around the glass.
+        M.Patch(5,26,[&](int J,int K){
+            const int Section=S>0.?K:25-K;
+            const double V=-.157+.047*(J-2);
+            const double Offset=(J==0||J==4||Section==0||Section==25)?-.085:.036;
+            const double N=2./Power;
+            if(Section>=1 && Section<=21)
+            {
+                const double U=FMath::Pow(FMath::Pow(CapR[5],N)-FMath::Pow(-V,N),1./N)*((Section-11)/10.);
+                const double R=FMath::Pow(FMath::Pow(FMath::Abs(U),N)+FMath::Pow(-V,N),1./N);
+                return At(U,V,FMath::Lerp(CapD[5],CapD[6],(CapR[5]-R)/(CapR[5]-CapR[6]))+Offset);
+            }
+            const int B=Section?26-Section:4;
+            const double U=FMath::Pow(FMath::Pow(CapR[B],N)-FMath::Pow(-V,N),1./N);
+            return At(Section?U:-U,V,CapD[B])+Offset*(X+Y*(Section?.82:-.82)*S);
+        },FColor(108,119,127,95));
+    }
+    else if(Id!=2) M.Patch(3,12,[&](int J,int K){
         const double T=.20+.17*J;
-        return FMath::Lerp(Circ(K,1.,-1.86),Circ(K,.991,.55),T)+Y*S*.046;
+        const int Arc=S>0.?K:-K;
+        return FMath::Lerp(Circ(Arc,1.,-1.86),Circ(Arc,.991,.55),T)+Y*S*.046;
     },FColor(108,119,127,95));
 }
 
