@@ -16,6 +16,7 @@
 //! - 逆操舵は滑りと逆符号（`beta` + すなわちオーバーステア気味 → road angle は右=負）。
 //! - 出力 [`ControlInput::steer`] は **+ が右** なので `steer = -delta_road / max_steer_angle`。
 
+mod gt3_bite;
 use sim_math::DetMath;
 use crate::lateral_control::{LateralGains, SingleTrack, SENSE_DELAY_TICKS};
 use crate::model::{DriverModel, DriverState};
@@ -234,6 +235,7 @@ pub struct Controller {
     envelope: PerformanceEnvelope,
     /// トルクカーブのピーク値 [Nm]（フルスロットル駆動力の保守的な見積もりに使う）。
     peak_drive_torque: f64,
+    gt3_bite: Option<gt3_bite::Bite>,
     /// 駆動系伝達効率 `0..1`。
     driveline_eff: f64,
     // --- ドライバー由来のゲイン ---
@@ -272,6 +274,21 @@ pub struct Controller {
 }
 
 impl Controller {
+    pub(crate) fn enable_gt3_bite(&mut self, p: &VehicleParams) {
+        self.gt3_bite = gt3_bite::Bite::from_params(p);
+    }
+
+    pub(crate) fn set_gt3_bite_controls_live(&mut self, live: bool) {
+        if let Some(bite) = &mut self.gt3_bite { bite.set_live(live); }
+    }
+
+    pub(crate) fn observe_gt3_bite(&mut self, tick: u64, state: &sim_vehicle::VehicleState,
+                                 allowed: bool, perception_speed: f64) {
+        if let Some(bite) = &mut self.gt3_bite {
+            bite.sample(tick, state, allowed, self.current_gear, self.stall_ticks, perception_speed);
+        }
+    }
+
     /// Overtaking v3 A1: the tyre-saving level for the next update (0..1).
     /// Overtaking v3 S2 (`docs/overtaking-v3-s2.md`): the car follows its line by the measured
     /// steady handling; `None` is the previous lateral laws, bitwise.
@@ -307,6 +324,7 @@ impl Controller {
                 .map(|pt| pt[1])
                 .fold(0.0_f64, f64::max),
             driveline_eff: params.drivetrain.driveline_efficiency,
+            gt3_bite: None,
             precision,
             cornering_skill: model.cornering_skill.clamp(0.0, 1.0),
             braking_skill: model.braking_skill.clamp(0.0, 1.0),
@@ -653,17 +671,28 @@ impl Controller {
         // Overtaking v3 A1: a tyre-saving driver uses less of the rear grip on the throttle
         // (less wheelspin). At `tyre_save` 0 the factor is 1.0, bitwise.
         let before = throttle_raw;
-        throttle_raw = throttle_raw.min(self.traction_throttle_cap(
-            stabilise.speed,
-            kappa_path,
-            stabilise.yaw_rate,
+        let stock_traction = self.traction_throttle_cap(
+            stabilise.speed, kappa_path, stabilise.yaw_rate,
             1.0 - TRACTION_SAVE * self.tyre_save,
-        ));
+        );
+        let live_traction = self.gt3_bite.as_ref().map_or(stock_traction, |bite| {
+            bite.cap(stock_traction, stabilise.speed.max(perceived.speed), brake_raw)
+        });
+        throttle_raw = throttle_raw.min(live_traction);
         record(P::TractionLimit, before, throttle_raw, &mut pedal_sources.throttle);
 
         // ★構造的保証: ペダルもレート制限を通す。
         let pedal_rate = lerp(3.0, 8.0, self.precision); // [1/s]
-        let throttle = move_towards(self.prev_throttle, throttle_raw, pedal_rate * SIM_DT);
+        let mut throttle = move_towards(self.prev_throttle, throttle_raw, pedal_rate * SIM_DT);
+        if let Some(bite) = &mut self.gt3_bite {
+            let boost = live_traction > stock_traction && throttle_raw > stock_traction;
+            if throttle > stock_traction && (boost || bite.previous_boost) {
+                // The previous extra authority cannot leak into the torque
+                // limit after a guarded slip/bound or a real stop.
+                throttle = throttle.min(live_traction);
+            }
+            bite.previous_boost = boost;
+        }
         let brake = move_towards(self.prev_brake, brake_raw, pedal_rate * SIM_DT);
         if (throttle - throttle_raw).abs() > f64::EPSILON {
             pedal_sources.throttle = P::PedalRateLimit;

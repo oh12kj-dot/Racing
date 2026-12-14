@@ -1199,6 +1199,14 @@ impl World {
         }
     }
 
+    /// Mark a stopped GT3 participant for one measured-torque launch.
+    pub fn enable_gt3_standing_launch(&mut self, id: VehicleId) {
+        let params = self.vehicles[id.0].vehicle.params();
+        if let Some(driver) = self.drivers[id.0].as_mut() {
+            driver.enable_gt3_standing_launch(params);
+        }
+    }
+
     /// A1 (`docs/attack-defence-contract.md`): the follower's look. 0 off (bitwise), 1 evaluate and record
     /// only, 2 on. Applies to existing and later drivers.
     pub fn set_tow_look(&mut self, mode: u8) {
@@ -2059,6 +2067,7 @@ impl World {
                                 },
                                 pit: pit_line.and(pit),
                             };
+                            driver.gt3_launch_controls_live(over.is_none());
                             crate::prof::time(crate::prof::Slot::Driver, || driver.update(&obs))
                         }
                         None => ControlInput::default(),

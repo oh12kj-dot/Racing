@@ -1791,6 +1791,9 @@ impl Driver {
                 self.last_limiter = (0, v_free, v_free);
             }
         }
+        self.controller.observe_gt3_bite(obs.sim_tick, obs.state,
+            self.start_lanes && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
+            && hz_pedal_cap.is_none() && !any_hazard && truth.within_limits, perceived.speed);
         let mut input = self.controller.update(
             &plan,
             &perceived,
@@ -2509,6 +2512,16 @@ impl Driver {
     pub fn set_start_lanes(&mut self, on: bool) {
         self.start_lanes = on;
         self.planner.set_start_lane(on);
+    }
+
+    /// Opt into a single stationary GT3 start using the installed car's own model.
+    pub fn enable_gt3_standing_launch(&mut self, params: &VehicleParams) {
+        self.controller.enable_gt3_bite(params);
+    }
+
+    /// The release may affect pedals only after race control removes its override.
+    pub fn gt3_launch_controls_live(&mut self, live: bool) {
+        self.controller.set_gt3_bite_controls_live(live);
     }
 
     /// A1 (`docs/attack-defence-contract.md`): the follower's look. 0 off (bitwise), 1 evaluate and record

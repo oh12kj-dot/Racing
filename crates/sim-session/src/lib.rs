@@ -1324,6 +1324,9 @@ impl RaceSession {
                 .spawn_with_driver(car_params, coord.s, coord.t, models[i], rng)
                 .map_err(SessionError::World)?;
             assert_eq!(got, vid, "spawn_with_driver must assign VehicleId in call order");
+            if config.spectator_gt3 && config.spectator_gt3_expanded && config.start_lanes {
+                world.enable_gt3_standing_launch(vid);
+            }
         }
         if config.spectator_gt3 && config.spectator_gt3_expanded && config.incident_flags
             && matches!(config.total_laps, 5 | 8)
@@ -2213,3 +2216,7 @@ mod tests {
 
 #[cfg(test)]
 mod pit_timing;
+
+impl RaceSession{
+ pub fn confirm_order(&self)->Vec<Option<(u32,u64)>>{self.results.order.iter().map(|e|e.map(|f|(f.laps,f.tick))).collect()}
+}
