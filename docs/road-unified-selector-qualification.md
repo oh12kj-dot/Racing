@@ -30,6 +30,18 @@ Field median lights-out to first 100 km/h, stock→U2: 30.07→25.67, 28.73→23
 - U3 especially regresses seed 181, first #15→#11 same-strip impact s874 around green+41.8s followed by further contacts/exit.
 - U5 changes the owner-matched brake calculation to synchronize time and consider lead braking explicitly; do not infer success from the geometry/unit tests.
 
+### Additional independent gates
+
+|Seed|U5 (synchronized braking)|U6 (physically admissible nearby strip)|
+|---|---|---|
+|3|104 / 9 / 11.30 / 2.629|22 / 0 / 1.14 / 1.782|
+|1812594824|134 / 13 / 7.25 / 0.795|65 / 11 / 8.92 / 1.712|
+|42|28 / 3 / 3.02 / 1.797|152 / 33 / 13.79 / 3.558|
+
+The synchronized brake model alone reduced U5 seed 181's peak but produced repeated transverse rubbing near s1018–1058. U6 added lateral alternatives only when both current plan and physically parallel continuation are occupied; it improved the U5 seed 181 contact frames but produced a separate large regression on seed 42. At green+23.033s in that seed both #6 and #8 are reported "Held", so the new candidate is not what steers them into each other. The retained generic lane moves both targets to around t=-6.6 m by 1.25 s ahead. At s235.4 #6 was already pulling sideways into #8 with measured -3.4 m/s just before contact, #8 was simultaneously applying ~0.42 brake. The underlying "held" proposal needs to be physically parallel until a checked merge. U7 changes that exact source geometry, with continuous t/t'/t'' at merge entry, no torque changes. Its separate tests must not be substituted for whole race qualification.
+
+The built U6 native DLL was verified bit-exact against the packaged c4b2e028 DLL across 1200 steps each with states, body poses, controls and race clock on GT3 dry 5, GT3 rain 8 and Formula dry 8. Candidate SHA-256: `C59E20EF9715BF1AD50987C919C1F2B91A288E5138E8694260DF8EF11B2CB880`. Not a distribution artifact.
+
 ## Qualification required
 
 All short seeds with no increase in high-load or measurable track egress; matched full races from the same build with fixed start modes and walls. On those: zero new DNFs, no new high-load/clear-road slow or persistent train regression. Verify untouched GT3 dry/rain and Formula across exact off-class FFI bytes. Only then consider measured RPM-dependent torque as a diff of its own and rerun standings, multi-seed safety and standalone launch clocks. Do not mix a simulation candidate with the app's master/desktop until parent integration verifies it.
