@@ -111,6 +111,8 @@ pub(crate) struct TeamPit {
     wet: bool,
     tyre_optimum: f64,
     pub decisions: [Option<Decision>; CARS],
+    last_t: [f64; CARS],
+    prior_t: [f64; CARS],
 }
 
 impl TeamPit {
@@ -130,6 +132,8 @@ impl TeamPit {
             wet,
             tyre_optimum,
             decisions: [None; CARS],
+            last_t: [0.0; CARS],
+            prior_t: [0.0; CARS],
         }
     }
 
@@ -140,6 +144,13 @@ impl TeamPit {
         cars: &[PitCarInput],
         cross: &[Vec<u64>],
     ) {
+        // A half-second public timing sample distinguishes a visible peel-off
+        // from a car merely passing near the mouth of the branch.
+        let dry_long_service = !self.wet && self.min_stop >= 6.0;
+        if dry_long_service && world.sim_tick().is_multiple_of(30) {
+            self.prior_t = self.last_t;
+            self.last_t = std::array::from_fn(|i| cars[i].t);
+        }
         let eligible = |i: usize, c: &PitCarInput| {
             !c.retired
                 && c.services_done == 0
@@ -193,6 +204,10 @@ impl TeamPit {
             let mut next_traffic = 0.0;
             let mut lane: f64 = 0.0;
             let mut follow_loss: f64 = 0.0;
+            let mut approach_delay: f64 = 0.0;
+            let arrival_at_limiter = (self.def.entry_start_s - c.s).rem_euclid(length)
+                / own.speed.clamp(20.0, 60.0)
+                + (self.def.limit_start_s - self.def.entry_start_s).rem_euclid(length) / 24.0;
             for (j, other) in public.iter().enumerate() {
                 let Some(other) = other else {
                     continue;
@@ -221,6 +236,17 @@ impl TeamPit {
                         lane += 0.32;
                     }
                 }
+                if dry_long_service {
+                    // Predict an experienced queue time only when there's a
+                    // visible slowed body near the entry ramp/limiter.
+                    approach_delay = approach_delay.max(observed_approach_delay(
+                        &self.def,
+                        length,
+                        *other,
+                        self.prior_t[j],
+                        arrival_at_limiter,
+                    ));
+                }
                 let time_to_exit =
                     (self.def.exit_end_s - other.s).rem_euclid(length) / length * other.lap_s;
                 // Visible pit users are moving slower than main-line timing.
@@ -244,7 +270,7 @@ impl TeamPit {
                 follow_loss,
                 now_traffic: now_traffic.min(4.5),
                 next_traffic: next_traffic.min(4.5),
-                visible_lane: lane.min(2.0),
+                visible_lane: lane.min(2.0).max(approach_delay),
                 wet: self.wet,
                 short_service: self.min_stop < 6.0,
             });
@@ -254,6 +280,43 @@ impl TeamPit {
             }
         }
     }
+}
+
+/// Approximate loss behind an already-visible entry queue, based on the
+/// curved ramp itself rather than final-lane t or any private call signal.
+fn observed_approach_delay(
+    def: &PitLaneDef,
+    length: f64,
+    other: PublicTiming,
+    old_t: f64,
+    ego_eta: f64,
+) -> f64 {
+    let approach = (def.limit_start_s - def.entry_start_s).rem_euclid(length);
+    let progress = (other.s - def.entry_start_s).rem_euclid(length);
+    if progress > approach + 40.0 || other.speed > 0.75 * def.cap_mps {
+        return 0.0;
+    }
+    let Some(center) = def.road_center_t(other.s, length) else {
+        return 0.0;
+    };
+    let outward = (def.lane_t - def.entry_join_t).signum();
+    let drift = (other.t - old_t) * outward;
+    let gap = (other.t - center).abs();
+    let visibly_committed = (other.t - def.entry_join_t) * outward > 1.8 || drift > 0.25;
+    let confidence = if gap <= def.lane_half_width && visibly_committed {
+        1.00
+    } else if gap <= def.lane_half_width + 0.85 && drift > 0.35 {
+        0.55
+    } else {
+        return 0.0;
+    };
+    // For the first 40 m of the limiting lane, estimate when the slow
+    // entrant's body is no longer constraining the pinch. Do not infer
+    // the next entry from cars still racing or extrapolate a stopped
+    // car indefinitely: this score alone is not safety enforcement.
+    let observed_speed = other.speed.clamp(4.5, def.cap_mps.max(4.5));
+    let eta_clear = (approach + 40.0 - progress) / observed_speed;
+    confidence * (eta_clear - ego_eta).clamp(0.0, 3.5)
 }
 
 fn lap_pace(cross: &[u64], nominal: f64) -> (f64, f64) {
@@ -354,6 +417,41 @@ mod tests {
         assert_eq!(decide(short).reason, Reason::Wait);
         let final_chance = Outlook { lap: 5, ..short };
         assert_eq!(decide(final_chance).reason, Reason::Deadline);
+    }
+
+    #[test]
+    fn curved_entry_observation_uses_timing_not_a_private_call() {
+        let def =
+            PitLaneDef::from_json_str(include_str!("../../../assets/tracks/aoyama_ring.pit.json"))
+                .unwrap();
+        let length = 4138.0;
+        let s = def.entry_start_s + 54.0;
+        let center = def.road_center_t(s, length).unwrap();
+        let queued = PublicTiming {
+            s,
+            t: center,
+            speed: 5.0,
+            lap_s: 95.0,
+            on_pit_road: false,
+        };
+        assert!(observed_approach_delay(&def, length, queued, center - 0.75, 12.0) > 1.0);
+        assert_eq!(
+            observed_approach_delay(&def, length, queued, center - 0.75, 40.0),
+            0.0
+        );
+        let mainline = PublicTiming { t: 0.0, ..queued };
+        assert_eq!(
+            observed_approach_delay(&def, length, mainline, 0.0, 12.0),
+            0.0
+        );
+        let fast = PublicTiming {
+            speed: 43.0,
+            ..queued
+        };
+        assert_eq!(
+            observed_approach_delay(&def, length, fast, center - 0.75, 12.0),
+            0.0
+        );
     }
 
     #[test]
