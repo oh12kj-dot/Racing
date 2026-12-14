@@ -503,10 +503,10 @@ FPose FPitCrewPlayback::GaragePose(const FPose& Mark,double BoxS,double Progress
     const FVector Door=Geometry->ToUe(BoxS+ShutterX,Garage+.64+.11*(Role%3));
     const double Route=Progress;
     const double Bend=.59;
-    const FVector Base=Route<Bend ? FVector::Lerp(Home,Door,Route/Bend) :
-        FVector::Lerp(Door,Feet,(Route-Bend)/(1.-Bend));
+    const FVector Base=Route<Bend ? FMath::Lerp(Home,Door,Route/Bend) :
+        FMath::Lerp(Door,Feet,(Route-Bend)/(1.-Bend));
     const FVector After=Route<Bend-.075 ? Door-Home :
-        FVector::Lerp(Door-Home,Feet-Door,MixStep(Bend-.075,Bend+.075,Route));
+        FMath::Lerp(Door-Home,Feet-Door,MixStep(Bend-.075,Bend+.075,Route));
     const double Cadence=(Route<Bend ? (Door-Home).Size()*Route/Bend :
         (Door-Home).Size()+(Feet-Door).Size()*(Route-Bend)/(1.-Bend));
     const FVector Heading=(bLeaving?-1.:1.)*After;
@@ -514,7 +514,7 @@ FPose FPitCrewPlayback::GaragePose(const FPose& Mark,double BoxS,double Progress
     if(bLeaving)
         // Withdraw backwards at the working line before turning for the
         // garage doorway. Holding the original intent avoids a snap at 1.
-        Moving.Forward=Flat(FVector::Lerp(Heading,Mark.Forward,MixStep(.65,.94,Route)));
+        Moving.Forward=Flat(FMath::Lerp(Heading,Mark.Forward,MixStep(.65,.94,Route)));
     return Blend(Moving,Mark,MixStep(.88,1.,Route));
 }
 
