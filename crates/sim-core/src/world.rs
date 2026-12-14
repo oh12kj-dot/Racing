@@ -973,6 +973,15 @@ impl World {
         }
     }
 
+    /// Keep a dry ROAD field's conservative merge gate separate from its held pace.
+    pub fn enable_road_release_progress(&mut self) {
+        if self.surface_condition == SurfaceCondition::Dry {
+            for driver in self.drivers.iter_mut().flatten() {
+                driver.enable_road_release_progress();
+            }
+        }
+    }
+
     /// Enable the green-flag pass preparation for the current spectator drivers.
     /// The session chooses when the native desktop race should use this controller.
     pub fn set_green_pass_preparation(&mut self, enabled: bool) {

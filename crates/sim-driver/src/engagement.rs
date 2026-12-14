@@ -728,6 +728,21 @@ impl Default for HeldUpWindow {
     }
 }
 
+/// Prove a fully trailing body stays separated through delayed observation
+/// and response, irrespective of the lateral margin reserved for a merge.
+fn release_rear_body_clear(
+    signed_centre_separation: f64,
+    trailing_closing: f64,
+    combined_half_lengths: f64,
+    horizon: f64,
+) -> bool {
+    // Do not credit motion away. An alongside or ahead car fails this by sign.
+    -signed_centre_separation - combined_half_lengths
+        - trailing_closing.max(0.0) * horizon
+        - 0.5 * LON_ACCEL_ALLOWANCE * horizon * horizon
+        >= D0_M
+}
+
 // ------------------------------------------------------------------- machine
 
 /// What the attack reads beyond the Pressure inputs. All of it is already available to the
@@ -904,6 +919,8 @@ pub(crate) struct EngagementMachine {
     release: Option<(f64, u64, u32)>,
     /// Opt-in for the validated high-grip, green-flag spectator configuration.
     pub(crate) clear_road_release: bool,
+    /// Dry road cars may keep pace on a held offset while a rear car delays the merge.
+    pub(crate) separate_release_pace: bool,
     /// Last proof tick, start of uninterrupted proof, release id, and pace-hold latch.
     release_rear_proof: (u64, u64, u64, bool),
     decision: &'static str,
@@ -1051,6 +1068,7 @@ impl EngagementMachine {
             attack: None,
             release: None,
             clear_road_release: false,
+            separate_release_pace: false,
             release_rear_proof: (0, 0, 0, false),
             decision: "no_lead",
             setup_decision: "-",
@@ -1568,6 +1586,22 @@ impl EngagementMachine {
                             let ahead = i.track.signed_delta_s(i.perceived.s, other.s);
                             (0.0..=30.0).contains(&ahead)
                         });
+                    // The conservative return corridor is not a pace authority.
+                    // While it is unsafe to cross back, the completed hold can
+                    // continue on its own line. Exclude a rear car only if
+                    // even the pessimistic bumper gaps stay clear until brake
+                    // response. The merge predicate above still sees every car.
+                    let separate_release_pace = self.separate_release_pace
+                        && self.return_decision == "traffic"
+                        && i.mode == DriverMode::FreeAir
+                        && env.view_fresh
+                        && age <= 0.45
+                        && i.perceived.heading_error.abs() <= 0.18
+                        && i.perceived.t - ego_width >= -frame.width_right + 0.3
+                        && i.perceived.t + ego_width <= frame.width_left - 0.3
+                        && env.lateral.is_some_and(|(owner, p)| {
+                            owner == PathOwner::Engagement && p.is_complete(i.track, i.perceived.s)
+                        });
                     let mut rear_margin: Option<f64> = None;
                     let nearby = i
                         .view
@@ -1576,6 +1610,19 @@ impl EngagementMachine {
                         .iter()
                         .filter(|c| side * (c.t - i.perceived.t) > 0.0)
                         .filter(|c| {
+                            if separate_release_pace {
+                                let ds = i.track.signed_delta_s(i.perceived.s, c.s);
+                                let (length, _) =
+                                    projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+                                if release_rear_body_clear(
+                                    ds,
+                                    c.s_dot - self.ego_sdot,
+                                    ego_length + length,
+                                    age + env.reaction_time,
+                                ) {
+                                    return false;
+                                }
+                            }
                             if holding_clear && c.id != opponent && c.yaw_rel.abs() <= 0.25
                                 && c.s_dot <= self.ego_sdot + 0.1
                             {

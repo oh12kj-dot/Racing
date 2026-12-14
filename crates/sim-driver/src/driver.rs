@@ -2442,6 +2442,11 @@ impl Driver {
         self.engagement.clear_road_release = enabled;
     }
 
+    /// Use the physical rear-gap proof for pace during a blocked ROAD merge.
+    pub fn enable_road_release_progress(&mut self) {
+        self.engagement.separate_release_pace = true;
+    }
+
     /// Allow extra side room on a wet corner exit; off in stock drivers.
     pub fn set_wet_return_room(&mut self, enabled: bool) {
         self.green_prep.wet_return_room = enabled;
