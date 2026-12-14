@@ -102,7 +102,8 @@ private:
         MinWithdrawBayMargin=FMath::Min(MinWithdrawBayMargin,Margin);
         if(Margin<0.) ++WithdrawOutsideBay;
     }
-    double MinWithdrawalWorkerGap=1000.;
+    double MinWithdrawalWorkerGap=1000.,WorstSpacingAge=0.;
+    int32 WorstSpacingCar=INDEX_NONE,WorstSpacingRoles[2]={INDEX_NONE,INDEX_NONE};
     int32 WorstWithdrawCar=INDEX_NONE,WorstWithdrawRole=INDEX_NONE;
     double WorstWithdrawAge=0.;
     double MinWithdrawGap=1000.,MinWithdrawBayMargin=1000.,SelectedProbeTick=0.;
