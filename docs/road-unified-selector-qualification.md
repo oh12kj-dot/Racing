@@ -1,0 +1,35 @@
+# ROAD standing-grid handoff: unified path and pace (experimental)
+
+Baseline is production `c4b2e028`. ROAD only, dry standing-grid traffic through the first 1,250 m from each grid slot. Neither engine torque/clutch, tyre parameters, driver assignments, roster, nor line for GT3/Formula is modified. A pure solo does not invoke the new selector and keeps the stock standstill curve.
+
+## Contract
+
+1. Existing decisions (nominal, explicit merge, side clearance, engagement) are proposals, not an exception from screening. The final arbiter measures estimated occupied bodies at matching times before the controller sees the path.
+2. The delayed lead is extrapolated from observed velocity/deceleration; the stored pace donor is not evidence it still lies on the selected route. A geometrically verified separate opponent loses longitudinal authority only where evaluated. Unknowns and explicit emergency/conflict authorities still use the stock backstop. If a legacy winning donor is released, check its surviving candidates before choosing another cap.
+3. If a tactical crossing conflicts with occupied body space, consider a physically admissible parallel continuation anchored at the observed position and tangent. Do not point into an incompatible alternative just to avoid braking. No rank- or slot-specific concessions.
+4. A nominal offset can itself aim outside the painted road. Condition such a route with a smooth edge projection; scoring, pursuit and predicted curvature use the same route, not divergent clamped points. Left/right are treated symmetrically.
+5. Compare the follower's possible reaction-and-braking reach against the observed braking lead at the same future time. Turning, an already occupied lateral rear strip, and actual longitudinal threats remain distinct. No global reduced start speed as a fix.
+
+Frozen witness geometries are in `road-standing-grid-occupied-corridor.md` and `tools/diagnostics/road_strip_contract.py`. The live probes are `launch_candidate`, `road_opening_witness` and `road_occupied_race_audit` under sim-session. The latter stops after all results are final, excluding cooldown. The route is calculated from simulated perceived body data, not privileged opponent control state. This is a simplified, uncertain forecast, not proof of continuous future separation.
+
+## Matched native opening results
+
+24 cars, current dry ROAD 5-lap field, Aoyama and venue walls. Results are `contact frames / strong frames >1.2g / peak equivalent contact g / maximum centre beyond body-margined white corridor in m`, first 60 s green. Count is not incident count. Peak g is the simulator's contact-force/mass proxy.
+
+|Seed|Exact stock|U1 (added guard)|U2 (same route/donor)|U3 (survivor fallback)|U4 (paint-qualified proposal)|
+|---|---|---|---|---|---|
+|3|75 / 7 / 8.57 / 1.818|141 / 50 / 13.71 / 2.946|73 / 2 / 5.12 / 2.571|0 / 0 / 0 / 2.489|30 / 19 / 15.89 / 1.807|
+|1812594824|27 / 10 / 11.08 / 1.498|not run|22 / 9 / 8.58 / 1.328|52 / 28 / 15.76 / 15.336|31 / 11 / 12.58 / 1.789|
+|42|39 / 16 / 10.13 / 1.772|not run|42 / 1 / 2.32 / 1.320|19 / 1 / 2.74 / 1.508|8 / 2 / 3.26 / 1.723|
+
+Field median lights-out to first 100 km/h, stock→U2: 30.07→25.67, 28.73→23.27, 29.35→24.63 s. Pole is faster only in seed 3 (25.02→22.33 s); other poles remain 24.85 and 24.38 s. No-lead standstill 0→100 unchanged: Mustang 16.73, Z 14.58, Supra 13.40, M2 12.98 and Cayman 12.25 s. Releasing false traffic limits is not fixing the original full-torque-at-idle clutch bug.
+
+- U1 adds an overlapping old pace bound and creates new #11/#13 contact around s214 plus #7/#4 around s899. Held.
+- U2 separates physically irrelevant old donors. The old two U1 conflicts did not recur on seed 3. Full seed 3 runs 24/24, 0 DNF/stops/nonfinite, 1 scored pass; 196 contact / 11 strong by tick 36000 vs entire prior stock 166 / 10, peak fell to 5.65g, clear-under-60 longest fell 186→101 ticks. Total at tick 43500 includes cooldown and is not matched. Held.
+- U2 edge witness: #11 at s1014–1040 follows nominal active Scenario offset asking t up to 9.2 m, while painted bound is around 5.9 m; no strip override or contact caused the excursion. U3 repeats it. U4 improves the revealed geometry but changes the pack and regresses high-load frames in seeds 3 and 181. Held.
+- U3 especially regresses seed 181, first #15→#11 same-strip impact s874 around green+41.8s followed by further contacts/exit.
+- U5 changes the owner-matched brake calculation to synchronize time and consider lead braking explicitly; do not infer success from the geometry/unit tests.
+
+## Qualification required
+
+All short seeds with no increase in high-load or measurable track egress; matched full races from the same build with fixed start modes and walls. On those: zero new DNFs, no new high-load/clear-road slow or persistent train regression. Verify untouched GT3 dry/rain and Formula across exact off-class FFI bytes. Only then consider measured RPM-dependent torque as a diff of its own and rerun standings, multi-seed safety and standalone launch clocks. Do not mix a simulation candidate with the app's master/desktop until parent integration verifies it.
