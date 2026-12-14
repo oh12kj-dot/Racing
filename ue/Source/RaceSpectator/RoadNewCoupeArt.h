@@ -5,7 +5,7 @@
 
 constexpr FShape NewDimensions[]={
     {137.35,222.25,235.75,94.35,140.3,33.755,33.95, 74.,178.,5.,106.,59., 78.,87.,92.,98.,93.},
-    {123.75,223.75,216.75,90.05,127.6,33.625,34.675, 86.,187.,20.,72.,54., 51.,76.,84.,92.,83.}
+    {123.75,223.75,216.75,90.05,127.6,33.625,34.675, 86.,169.,20.,72.,54., 51.,76.,84.,92.,83.}
 };
 
 struct FNewCoach
@@ -133,7 +133,7 @@ struct FNewCoach
                 },Paint);
                 M.Patch(3,Count,[&](int J,int K){
                     const FVector A=Edge(K,0.);
-                    return J==0 ? A-1.25*S*Y-.38*Z : FVector(A.X,S*52.,J==1?A.Z:12.);
+                    return J==0 ? A-1.25*S*Y-.38*Z : FVector(A.X,S*52.,J==1?A.Z:11.9);
                 },Inlet);
             };
             const auto Run=[&](double From,double To,double L=0.,double H=1.){
@@ -147,7 +147,9 @@ struct FNewCoach
                 Side([&](int K){
                     if(!K||K==66) return FVector2D(A+(K?Arc:-Arc),12.);
                     const double T=(K-1)*UE_DOUBLE_PI/64.;
-                    return FVector2D(A-Arc*FMath::Cos(T),R+Arc*FMath::Sin(T));
+                    // A short splay at the bottom avoids coincident end vertices
+                    // where the leading/trailing returns reach the belt.
+                    return FVector2D(A-(Arc-.32)*FMath::Cos(T),R+Arc*FMath::Sin(T));
                 },67,true);
             }
             Run(-D.Tail,-D.Axle-RearArc);
@@ -162,7 +164,17 @@ struct FNewCoach
                 };
                 const auto In=[&](double U,double V){return Panel((.43+.112*V)*U-.306*V-.04,.825*V-.02);};
                 Recess(Panel,In,S*Y,.41,10.,Paint,Black);
-                for(double V:{-.045,.035}) M.Rod(In(-.91,V)-S*Y*2.,In(.91,V)-S*Y*2.,.42,Hide,6);
+                for(double V:{-.045,.035}) M.Rod(In(-.91,V)-S*Y*1.3,In(.91,V)-S*Y*1.3,.58,FColor(61,69,77,119),6);
+                // Door sculpture sweeps into the mid-engine intake.
+                M.Patch(7,43,[&](int J,int K){
+                    const double U=K/42.,V=J/6.;
+                    return Skin(FMath::Lerp(74.,-43.,U),S,.25-.087*U+.131*Sq(Sq(U))+.06*V)
+                        +Y*S*(.11+1.19*FMath::Sin(V*UE_DOUBLE_PI)*U);
+                },Paint);
+                M.Patch(3,15,[&](int J,int K){
+                    const double U=K/14.;
+                    return Skin(D.Axle+39.+14.8*U,S,.765+.021*J-.047*U)+Y*S*.37;
+                },Gold);
             }
             else Run(-D.Axle+RearArc,D.Axle-FrontArc);
             for(double End:{-1.,1.})
@@ -217,7 +229,7 @@ struct FNewCoach
                 switch(K)
                 {
                     case 0:return 0.;
-                    case 1:return Mid?.22+.11*Sq(1.-T)+.12*Sq(T):.193+.04*Bell((T-.04)/.24)+.068*Sq(T);
+                    case 1:return Mid?.205+.049*Sq(1.-T)+.125*Sq(T):.193+.04*Bell((T-.04)/.24)+.068*Sq(T);
                     case 2:return Mid?.39+.075*T:.38+.02*T;
                     case 3:return Mid?.408+.075*T:.417+.02*T;
                     case 4:return .964-.01*Sq(T);
@@ -231,10 +243,23 @@ struct FNewCoach
                     return Pane(T,FMath::Lerp(Edge(B,T),Edge(B+1,T),S>0.?1.-K/28.:K/28.));
                 },B%2?Ice:B==2?Black:Paint);
             }
-            Glass.Patch(21,37,[&](int J,int K){return Wind(J/20.,S*(K/18.-1.));},Ice);
+            // The fastback's painted upper quarters frame a tapered hatch pane.
+            // Keep the frame on the same curved surface as the glass.
+            const bool Hatch=Mid&&S<0.;
+            const auto Rail=[&](double T){return Hatch?.772+.106*T-.055*Sq(2.*T-1.):1.;};
+            Glass.Patch(21,37,[&](int J,int K){return Wind(J/20.,S*(K/18.-1.)*Rail(J/20.));},Ice);
+            if(Hatch) for(double Sign:{-1.,1.})
+            {
+                M.Patch(21,9,[&](int J,int K){
+                    const double T=J/20.;
+                    return Wind(T,Sign*FMath::Lerp(Rail(T),1.,Sign<0.?K/8.:1.-K/8.));
+                },Paint);
+                for(int J=0;J<20;++J)
+                    M.Rod(Wind(J/20.,Sign*Rail(J/20.)),Wind((J+1)/20.,Sign*Rail((J+1)/20.)),.93,Black,7);
+            }
             for(double V:{0.,1.}) for(int K=0;K<36;++K)
             {
-                M.Rod(Wind(V,K/18.-1.),Wind(V,(K+1)/18.-1.),1.05,Black,6);
+                M.Rod(Wind(V,(K/18.-1.)*Rail(V)),Wind(V,((K+1)/18.-1.)*Rail(V)),1.05,Black,6);
                 M.Rod(Pane(V,K/36.),Pane(V,(K+1)/36.),V?2.:1.02,V?Paint:Black,7);
             }
             for(int J=0;J<20;++J) for(int E:{0,1,4,5})
@@ -269,13 +294,22 @@ struct FNewCoach
                 if(Lamp)
                 {
                     if(Front) return P(.907*U, (.352+.096*T)*V+.21*T+.048);
-                    if(Mid) return P(.955*U,.447*V+.012*T-.108);
+                    if(Mid)
+                    {
+                        const double Off=.35+.65*(.5+.5*T);
+                        return P(.954*U,(.345+.042*T)*V+.031*T-.089-.291*Bell((Off-.78)/.222)
+                            +.24*Sq(Sq(Sq(Off))));
+                    }
                     return P(.867*U,.495*V+.04*T+.126*Bell((T-.36)/.4));
                 }
-                if(Mid) return P(.932*U*(1.-.049*V)-.052*S*V,(Centre?.47:.666)*V-(Centre?.205:.024));
+                if(Mid)
+                {
+                    if(Centre) return P((.807-.115*V)*U,.371*V-.323);
+                    return P(.869*U-.042*S*V+.006*S,.509*V-.13-.198*Bell((.69+.31*T-.78)/.24));
+                }
                 return P(.886*U*(1.-.043*V)+.034*S*V,(Centre?.826:.769)*V-.025);
             };
-            Recess(P,Rim,Out,Pipes?.34:Kidney?.32:Lamp?(Mid?.73:.46):Mid?.38:.18,
+            Recess(P,Rim,Out,Pipes?.34:Kidney?.32:Lamp?(Mid?.54:.46):Mid?.214:.18,
                 Lamp?5.8:Pipes?16.:10.,Surround,Pipes?Carbon:Black,Lamp);
             if(Pipes)
             {
@@ -321,9 +355,9 @@ struct FNewCoach
                 }
                 else if(Mid)
                 {
-                    Line(-.79,.04,.77,.08,1.14,Ruby,true);
-                    Line(-.61,-.43,.45,-.52,.58,Ruby,true);
-                    for(double U:{-.42,-.16,.1,.36}) Line(U,.13,U+.10,.42,.79,Ruby,true);
+                    Line(-.85,.03,.82,.07,.92,Ruby,true);
+                    Line(-.62,-.44,.52,-.46,.54,Ruby,true);
+                    for(double U:{-.42,-.16,.1,.36}) Line(U,.13,U+.10,.42,.54,Ruby,true);
                 }
                 else
                 {
@@ -333,6 +367,21 @@ struct FNewCoach
                     Line(.75,.34,.785,-.43,1.42,Ruby,true);
                     Line(-.67,-.43,-.11,-.47,.65,Steel);
                 }
+                return;
+            }
+            if(Mid&&!Centre)
+            {
+                // A pair of projecting horizontal fins straddles the side duct.
+                for(double V:{-.43,.18,.72})
+                    M.Patch(5,33,[&](int J,int K){
+                        const double Dp[]={5.6,1.25,.71,1.26,4.9},Offset[]={-.067,-.078,0.,.075,.084};
+                        return Rim(.978*(K/16.-1.),V+Offset[J])-Out*Dp[J];
+                    },FColor(51,55,59,120));
+                M.Patch(3,31,[&](int J,int K){
+                    return Rim(S*(-.69+1.36*K/30.),.706+.052*J)-Out*.46;
+                },Steel);
+                for(double U:{-.46,.46})
+                    M.Rod(Rim(U,-.95)-Out*4.2,Rim(U,.95)-Out*4.2,.53,Carbon,6);
                 return;
             }
             const int Rows=Kidney?2:Mid?2:3;
@@ -349,8 +398,8 @@ struct FNewCoach
         };
         if(Front)
         {
-            const double Bottom=Mid?.716:.483;
-            const double Centre=Mid?.396:.517;
+            const double Bottom=Mid?.775:.483;
+            const double Centre=Mid?.427:.517;
             Tile(-Centre,Centre,0.,Bottom,ETile::Intake);
             if(Mid) Tile(-1.,1.,Bottom,1.,ETile::Paintwork);
             for(double S:{-1.,1.})
@@ -361,9 +410,22 @@ struct FNewCoach
                     Tile(S>0.?0.:-.467,S>0.?.467:0.,Bottom,1.,ETile::Kidney);
                     Tile(S>0.?.467:-1.,S>0.?1.:-.467,Bottom,1.,ETile::Lamp);
                 }
-                else M.Patch(3,18,[&](int J,int K){
-                    return At(S*(.50+.33*K/17.),.62+.017*J,-.52);
-                },Ice);
+                else
+                {
+                    // Join the three openings with the lower graphite valance.
+                    // Trapezoidal struts are independent of the recessed louvres.
+                    M.Patch(4,34,[&](int J,int K){
+                        const double T=K/33.;
+                        return At(S*(.935*T),.019+.032*J,-.54);
+                    },Carbon);
+                    M.Patch(7,6,[&](int J,int K){
+                        const double T=J/6.,U=K/5.;
+                        return At(S*(.383-.096*T+(.084+.068*T)*U),.069+.333*T,-.54);
+                    },Carbon);
+                    M.Patch(3,33,[&](int J,int K){
+                        return At(S*.303*K/32.,.398+.02*J,-.5);
+                    },Carbon);
+                }
             }
             if(!Mid)
             {
@@ -384,13 +446,18 @@ struct FNewCoach
             return;
         }
         const double Top=Mid?.664:.623;
-        const double Split=Mid?.406:.529;
+        const double Split=Mid?.35:.529;
         if(Mid)
         {
-            Tile(-Split,Split,Top,.718,ETile::Paintwork);
-            Tile(-Split,Split,.718,.89,ETile::Strip);
-            Tile(-Split,Split,.89,1.,ETile::Paintwork);
-            M.Patch(2,35,[&](int J,int K){return At((K/17.-1.)*.404,.877+.011*J,-.43);},Hide);
+            Tile(-Split,Split,Top,.754,ETile::Paintwork);
+            Tile(-Split,Split,.754,.858,ETile::Strip);
+            Tile(-Split,Split,.858,1.,ETile::Paintwork);
+            M.Patch(6,47,[&](int J,int K){
+                const double U=(K/23.-1.)*.39;
+                return At(U,.753+.021*J,-.54);
+            },Black);
+            M.Patch(3,49,[&](int J,int K){return At((K/24.-1.)*.405,.854+.008*J,-.88);},Hide);
+            M.Patch(2,45,[&](int J,int K){return At((K/22.-1.)*.39,.742+.006*J,-.63);},Steel);
         }
         else Tile(-Split,Split,Top,1.,ETile::Paintwork);
         Tile(-1.,1.,.27,Top,ETile::Paintwork);
@@ -419,7 +486,7 @@ struct FNewCoach
         {
             M.Patch(7,25,[&](int J,int K){
                 const double U=.578+.224*K/24.;
-                const double H=.27*(1.-Ease((U-.578)/.224));
+                const double H=.27-.262*Ease((U-.578)/.224);
                 return At(S*U,H*J/6.,-.42);
             },Carbon);
             M.Patch(2,43,[&](int J,int K){
@@ -518,6 +585,39 @@ struct FNewCoach
             }
             else for(int K=-2;K<=2;++K) M.Line(C-X+K*Z-Y*(R-1.18),C-X+K*Z+Y*(R-1.18),-X,.34,Slate);
         };
+        // Navigation cartography follows the actual curvature of each screen.
+        // Keep it in the centre stack, away from the live driver's readout.
+        const auto Map=[&](double Cy,double Cz,double Scale)
+        {
+            const auto Point=[&](double U,double V,double Depth){
+                const double Y0=Cy+U*Scale;
+                const double X0=Mid?21.67:22.23+3.*(1.-Sq((Y0+18.)/35.));
+                return FVector(X0-Depth,Y0,Cz+V*Scale);
+            };
+            const auto Stroke=[&](double U,double V,double A,double B,double W,FColor Tint,double Depth=.08){
+                M.Line(Point(U,V,Depth),Point(A,B,Depth),-X,W*Scale,Tint);
+            };
+            const FColor MapLine(88,96,101,167),Water(40,88,114,142);
+            for(int I=0;I<5;++I)
+            {
+                const double U=-6.3+2.45*I;
+                Stroke(U,-3.4,U+2.32,3.7,.085,MapLine);
+            }
+            for(double V:{-2.03,-.31,1.51,3.31}) Stroke(-6.67,V,6.28,V-.8,.09,MapLine);
+            Stroke(2.4,-3.64,3.6,.4,.45,Water,.16);
+            Stroke(3.6,.4,6.49,2.4,.46,Water,.16);
+            Stroke(-4.9,-2.9,-1.16,-.8,.31,Pixel,.21);
+            Stroke(-1.16,-.8,1.3,-.95,.31,Pixel,.22);
+            Stroke(1.3,-.95,2.7,2.6,.31,Pixel,.23);
+            Stroke(2.7,2.6,5.9,2.4,.31,Pixel,.24);
+            Stroke(-1.9,-1.71,-1.16,-.8,.44,Gold,.32);
+            Stroke(-1.16,-.8,-.36,-1.57,.44,Gold,.32);
+            Stroke(-7.6,-3.62,-7.6,3.66,.11,Slate);
+            for(int I=0;I<4;++I) Stroke(-8.51,2.81-1.87*I,-8.,2.81-1.87*I,.35,I==1?Gold:Ice);
+        };
+        M.Rod({26.,15.,65.},{26.,49.,65.},.34,Stitch,6);
+        M.Rod({26.,49.,65.},{28.,63.,66.},.34,Stitch,6);
+        M.Rod({28.,17.,69.},{28.,54.,69.},.34,Slate,6);
         if(Mid)
         {
             M.Rod({28.,-51.,80.},{28.,-23.,80.},8.6,Black,20);
@@ -526,8 +626,9 @@ struct FNewCoach
             Dial(42.,0.,82.,3.81,true);
             M.Loft({{22.,11.,55.,68.},{31.,13.,54.,71.}},Black,.22,24);
             M.Loft({{21.7,9.,57.,67.},{23.,9.,57.,67.}},Screen,.20,22);
-            M.Line({21.4,-7.,58.},{21.4,-2.,65.},-X,.43,Pixel);
-            M.Line({21.4,-2.,65.},{21.4,7.,63.},-X,.43,Pixel);
+            Map(.51,62.,.96);
+            for(double V:{-10.1,10.1}) for(int I=0;I<5;++I)
+                M.Line({21.91,V-.51,58.+I*2.},{21.91,V+.51,58.+I*2.},-X,.23,Slate);
         }
         else
         {
@@ -539,11 +640,13 @@ struct FNewCoach
                     return FVector(22.55+3.*(1.-U*U)-K*.28,-18.+U*(36.-K),73.+J*(1.38-K*.14)+K*.86);
                 },K?Screen:Black);
             M.Loft({{26.,35.,74.,88.,-18.},{32.,35.,71.,86.,-18.}},Carbon,.24,24);
-            for(int I=0;I<5;++I){
-                const double U=-11.+I*5.6;
-                M.Line({22.1,U,77.},{22.1,U+3.9,77.},-X,.46,I==1?Gold:Ice);
-                M.Line({22.1,U,79.},{22.1,U+3.9,79.+I*1.12},-X,.73,Pixel);
+            Map(3.7,81.43,1.57);
+            for(int I=0;I<3;++I){
+                const double H=84.6-I*3.55;
+                M.Line({25.,-19.,H},{25.,-13.,H},-X,.25,I==1?Gold:Ice);
+                M.Line({25.,-19.,H-1.},{25.,-15.,H-1.},-X,.32,Slate);
             }
+            M.Line({25.,-21.,75.36},{25.,-21.,87.},-X,.13,Slate);
             for(double V:{-58.,-6.,6.,58.}){
                 M.Loft({{24.,5.85,65.,71.,V},{28.,7.,64.,72.,V}},Steel,.39,12);
                 M.Loft({{23.78,5.25,65.6,70.4,V},{25.,6.,65.,71.,V}},Black,.44,12);

@@ -36,3 +36,13 @@ measurement of native frame cost, live gloss or animation quality.
 Still approximate: indicator construction, surface continuity, paint finish,
 mirrors, controls, instrument artwork and upholstery. The centre readout
 is live but decorative ancillary dials do not reproduce OEM data.
+
+A second pass checked both bodies against front/rear elevation, side,
+front/rear three-quarter and passenger frames of the native first build.
+The Cayman needed a smaller rear pane with painted rails, flatter tail
+optics tied into the centre strip, and a low dark valance joining the
+three apertures with visible horizontal fins. Both cars now use
+dashboard-specific decorative maps and have small splays where the arch
+meets the vertical returns. The revised static CPU preview emitted
+128,532 / 134,952 triangles including wheels, no nonfinite components,
+no coincident triangles after float conversion and no zero normals.
