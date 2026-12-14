@@ -773,11 +773,11 @@ struct FCivicGr86Coach
         }
         for(double U:{25.7,36.8,47.7})
         {
-            const double H=U<30.?25.1:29.36;
-            M.Rod({59.,U,H-3.},{56.2,U,H+5.},.82,Hide,10);
-            M.Oval({55.8,U,H},{.81,2.79,U<30.?5.76:3.38},Steel,20);
+            const double PedalZ=U<30.?25.1:29.36;
+            M.Rod({59.,U,PedalZ-3.},{56.2,U,PedalZ+5.},.82,Hide,10);
+            M.Oval({55.8,U,PedalZ},{.81,2.79,U<30.?5.76:3.38},Steel,20);
             for(int I=-2;I<=2;++I)
-                M.Line({55.1,U-2.02,H+I*1.14},{55.1,U+2.02,H+I*1.14},-X,.26,Hide);
+                M.Line({55.1,U-2.02,PedalZ+I*1.14},{55.1,U+2.02,PedalZ+I*1.14},-X,.26,Hide);
         }
         const FVector S0=Roof(.877,0.);
         M.Rod(S0-Z*.57,S0+FVector(6.26,0.,-9.5),1.17,Black,10);

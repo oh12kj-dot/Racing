@@ -121,14 +121,14 @@ namespace HeroRoad
                     const auto Blade=[&](double U,double V,double D){
                         return Pnt(Mid>0.?U:1.-U,V,D,.949);
                     };
-                    const auto Edge=[&](double U){
+                    const auto GuideEdge=[&](double U){
                         return .72+.134*Ease((U-.225)/.405)-.065*Ease((U-.774)/.226);
                     };
                     for(int K=0;K<32;++K)
                     {
                         const double A=.116+.78*K/32.,B=.116+.78*(K+1)/32.;
-                        Lamps.Reflectors.Line(Blade(A,Edge(A)-.037,1.90),Blade(B,Edge(B)-.037,1.90),X,1.04,Satin);
-                        M.Line(Blade(A,Edge(A)+.024,1.72),Blade(B,Edge(B)+.024,1.72),X,.639,LampWhite);
+                        Lamps.Reflectors.Line(Blade(A,GuideEdge(A)-.037,1.90),Blade(B,GuideEdge(B)-.037,1.90),X,1.04,Satin);
+                        M.Line(Blade(A,GuideEdge(A)+.024,1.72),Blade(B,GuideEdge(B)+.024,1.72),X,.639,LampWhite);
                     }
                     for(int K=0;K<9;++K)
                     {
