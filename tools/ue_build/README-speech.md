@@ -11,7 +11,7 @@ The simulator selects short, original clips from race telemetry. It never sends 
 
 ## Subtitles
 
-The packager ships the generated bilingual manifest alongside the matching WAVs (1136 from the current script; an older 166- or 78-clip bank still loads). Its sample offsets match each cast variant, including individual radio turns. Enable either language in Settings: when both are on, English appears above smaller Japanese. Captions run even with the sound or voice bus muted. Pause, seek and non-1x playback do not leave an old caption on screen.
+The packager ships the generated bilingual manifest alongside the matching WAVs (1200 from the current script; older 1136-, 166- or 78-clip banks still load). Its sample offsets match each cast variant, including individual radio turns. Enable either language in Settings: when both are on, English appears above smaller Japanese. Captions run even with the sound or voice bus muted. Pause, seek and non-1x playback do not leave an old caption on screen.
 
 ## Trigger scope
 
@@ -43,7 +43,7 @@ The script checks that it wrote exactly the number of clips `--count` prints.
 
 ## Ten variation ideas (December 13, 2026)
 
-`python tools/ue_build/render_race_speech.py --count` prints the bank size (1136); it needs only NumPy. Every new file is optional: the game plays an older 166- or 78-clip bank as before.
+`python tools/ue_build/render_race_speech.py --count` prints the bank size (1200 including the opening deck); it needs only NumPy. Every new file is optional: the game plays an older 1136-, 166- or 78-clip bank as before. See [race-voice-openings.md](../../docs/race-voice-openings.md) for the optional opening overlay.
 
 1. More wordings for team radio (radio cues had one take each). Up to six other takes per cue: `voice-N-vK.wav`.
 2. No repeat: each cue skips the take it used last time; replies and joined broadcast takes do the same.

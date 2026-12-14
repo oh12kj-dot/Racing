@@ -32,10 +32,10 @@ function Run-Opening([string]$Name,[int]$Expected,[int]$Laps,[int]$RaceSeed,[str
     $dest=(New-Item -ItemType Directory -Force (Join-Path $Out $Name)).FullName
     $trace=Join-Path $dest 'cast.txt'
     $wav=Join-Path $dest 'mix.wav'
-    $script=if($Repeat){'waitplay:8;pause;skip:-8;play;waitplay:8;quit'}else{'waitplay:8;quit'}
+    $script=if($Repeat){'waitplay:12;pause;skip:-12;play;waitplay:12;quit'}else{'waitplay:12;quit'}
     $params=@(
         '-SimAppVenueWalls','-NullRHI','-benchmark','-fps=60','-NoVSync','-unattended','-nosound','-NoCrashDialog',
-        ('-UserDir="'+$Profile+'"'),"-SimAppSeed=$RaceSeed","-SimAppLaps=$Laps",'-SimAppPreroll=9','-SimAppSeconds=17',
+        ('-UserDir="'+$Profile+'"'),"-SimAppSeed=$RaceSeed","-SimAppLaps=$Laps",'-SimAppPreroll=9','-SimAppSeconds=21',
         ('-SimAppAudioCapture="'+$wav+'"'),('-SimAppVoiceCastReport="'+$trace+'"'),
         ('-SimAppOut="'+$dest+'"'),('-SimAppScript="'+$script+'"')
     ) + $Switches
