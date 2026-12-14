@@ -139,16 +139,17 @@ fn road_session(seed: u64) -> RaceSession {
 }
 
 #[test]
-fn road_field_is_eight_per_type_on_road_tyres() {
+fn road_field_cycles_all_five_types_on_road_tyres() {
     let mut session = road_session(7);
-    let names = ["Road Supra", "Road Z", "Road Mustang"];
-    let wheelbases = [2.470, 2.550, 2.719];
+    let names = ["Road Supra", "Road Z", "Road Mustang", "Road M2", "Road 718"];
+    let wheelbases = [2.470, 2.550, 2.719, 2.747, 2.475];
     let field = session.world.vehicles();
     assert_eq!(field.len(), 24);
     for (slot, entry) in field.iter().enumerate() {
-        assert_eq!(entry.vehicle.params().name, names[slot % 3]);
-        assert_eq!(entry.vehicle.params().dimensions.wheelbase, wheelbases[slot % 3]);
+        assert_eq!(entry.vehicle.params().name, names[slot % names.len()]);
+        assert_eq!(entry.vehicle.params().dimensions.wheelbase, wheelbases[slot % names.len()]);
     }
+    assert_eq!(session.world.profile_family_count(), names.len());
     assert_eq!(session.world.consumables(), Some(&sim_core::ConsumablesConfig::road_summer()));
     assert_eq!(session.pit.call_policy, PitCallPolicy::Disabled);
     session.step(600);
@@ -164,13 +165,30 @@ fn road_desktop_two_complete_races() {
     );
     for seed in seeds {
         let mut session = road_session(seed);
-        for _ in 0..2700 {
-            session.step(30);
-            assert!(session.car_status().iter().all(|c| {
+        let mut peak_kmh = [0_f64; 5];
+        let mut best_laps = [f64::INFINITY; 5];
+        let mut contact_ticks = 0u32;
+        for _ in 0..81_000 {
+            session.step(1);
+            contact_ticks += u32::from((0..CARS)
+                .any(|i| session.world.last_vehicle_contact(VehicleId(i)).is_some()));
+            let cars = session.car_status();
+            for (i,c) in cars.iter().enumerate() {
+                let style = i % peak_kmh.len();
+                peak_kmh[style] = peak_kmh[style].max(c.speed_mps * 3.6);
+                if c.last_lap_s.is_finite() && c.last_lap_s > 0. {
+                    best_laps[style] = best_laps[style].min(c.last_lap_s);
+                }
+            }
+            if session.sim_tick() % 6000 == 0 {
+                println!("road seed={seed} ticks={} best={best_laps:.2?} contact_ticks={contact_ticks}",
+                    session.sim_tick());
+            }
+            assert!(cars.iter().all(|c| {
                 c.s.is_finite() && c.t.is_finite() && c.speed_mps.is_finite()
-                    && c.pit_phase == PIT_RACING && c.stops == 0
+                    && c.pit_phase == PIT_RACING && c.stops == 0 && c.compound_id == 3
             }));
-            if let Some(c) = session.car_status().iter().find(|c| c.dnf_reason != DNF_NONE) {
+            if let Some(c) = cars.iter().find(|c| c.dnf_reason != DNF_NONE) {
                 panic!("road seed={seed} dt={} car={} reason={} s={} t={} v={}",
                     session.sim_tick(), c.car, c.dnf_reason, c.s, c.t, c.speed_mps);
             }
@@ -181,6 +199,8 @@ fn road_desktop_two_complete_races() {
         let finished = session.results.order.iter().flatten().count();
         println!("road seed={seed} ticks={} finish={finished}/24 passes={} order={:?}",
             session.sim_tick(), session.passes().len(), session.classification());
+        println!("peak_kmh={peak_kmh:.1?} best_laps={best_laps:.2?} contact_ticks={contact_ticks}");
+        assert!(best_laps.iter().all(|x| x.is_finite()));
         assert_eq!(finished, 24, "race must record all 24 finishers");
         assert!(session.pit_entry_laps().iter().all(|&lap| lap == 0));
     }

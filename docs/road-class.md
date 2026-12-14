@@ -1,8 +1,8 @@
 # Dry production-car sprint
 
-The first production-car race uses 24 slots, three distinct road-car profiles,
+The production-car race uses 24 slots, five distinct road-car profiles,
 five laps, and no pit calls, stops or visits to the pit lane. Profile IDs follow
-the stable grid-slot mapping `VehicleId % 3`, eight cars of each type. Future
+the stable grid-slot mapping `VehicleId % 5`: five each of types 0–3 and four of type 4. Future
 roster selection should replace only that assignment and carry an explicit
 family ID to the renderer; no UI selection is implied by the first release.
 
@@ -11,10 +11,24 @@ family ID to the renderer; no UI selection is implied by the first release.
 | 0 | Toyota GR Supra A90 3.0 8AT | 2.470m | 1.595/1.590m | 255/35ZR19, 275/35ZR19 |
 | 1 | Nissan Z RZ34 Performance 6MT | 2.550m | 1.555/1.565m | 255/40R19, 275/35R19 |
 | 2 | Ford Mustang S650 GT Fastback 6MT with available staggered performance tyres | 2.719m | 1.588/1.643m | 255/40R19, 275/40R19 |
+| 3 | BMW M2 G87 RWD 6MT | 2.747m | 1.617/1.605m | 275/35ZR19, 285/30ZR20 |
+| 4 | Porsche 718 Cayman GTS 4.0 6MT | 2.475m | 1.527/1.535m | 235/35ZR20, 265/35ZR20 |
 
 Public references: [Toyota factory brochure](https://www.toyota.com/content/dam/toyota/brochures/pdf/2025/grsupra_ebrochure.pdf#page=14),
 [Nissan factory specs](https://usa.nissannews.com/en-US/releases/2025-nissan-z-specifications),
 [Ford factory specs](https://www.fromtheroad.ford.com/content/dam/fordmediasite/us/en/library/2025/specs/2025_Mustang_Technical_Specs.pdf#page=2).
+
+The 2025 M2 uses the [BMW G87 technical sheet](https://www.press.bmwgroup.com/asia/article/attachment/T0443241EN/618424)
+with the manual values in parentheses: 1,705 kg DIN, 550 Nm, 353 kW, and 3.462 final drive.
+The [US model-year release](https://www.press.bmwgroup.com/usa/article/attachment/T0443102EN_US/617980)
+confirms the 7,200 rpm limiter. No xDrive or eight-speed values are used.
+For the 718 GTS 4.0 we use the [Cayman manual technical sheet](https://newsroom.porsche.com/dam/jcr%3A5d1b4e09-a439-4c4f-880c-a0faae55c450/718%20Boxster%20GTS%204.0%20and%20718%20Cayman%20GTS%204.0%20US%20technical%20specifications_.pdf)
+(3,166 lb unladen converted to 1,436 kg, 394 hp, 309 lb-ft, 3.89 final drive) and
+[factory wheel sizes](https://newsroom.porsche.com/en_US/products/2020-porsche-718-gts-4-0-boxster-cayman-19748.html).
+These are generation-level specifications, not a claim that every option or
+market-specific 2024 weight is matched. The simulator treats the quoted mass
+as its reference before adding a shared starting fuel load.
+
 Mass, envelopes and peak engine outputs are road-model reference values, not a
 manufacturer-certified build. Full torque curves, CG, suspension, brakes, aero
 and the tyre thermal/wear coefficients are simulator estimates. The road class
@@ -24,7 +38,7 @@ telemetry, precise lap times or proprietary vehicle models.
 
 Native ABI: `SIM_PRESET_APP`, `SimRaceSetup.mixed = SIM_APP_FIELD_ROAD` (4),
 `total_laps = 5`, dry weather (0). Existing creators and the 32-byte setup
-are unchanged. The Rust field uses its bundled three profiles as the source of
+are unchanged. The Rust field uses its bundled five profiles as the source of
 truth. The spec string remains a readable NUL-terminated input for ABI
 consistency but is not parsed for this production class.
 
