@@ -62,6 +62,16 @@ private:
     int32 JackSamples=0,TireSamples=0;
     double WheelBodyGap=1000.;
     int32 WheelBodyClips=0;
+    double ChassisGap=1000.;
+    int32 ChassisClips=0, ChassisAdjusted=0;
+    int32 WorstChassisCar=-1,WorstChassisRole=-1;
+    double WorstChassisAge=-1.;
+    void RecordChassis(double Gap,bool bMoved,int32 Car,int32 Role,double Age)
+    {
+        if(Gap<ChassisGap) { ChassisGap=Gap; WorstChassisCar=Car; WorstChassisRole=Role; WorstChassisAge=Age; }
+        if(Gap<-.001) ++ChassisClips;
+        if(bMoved) ++ChassisAdjusted;
+    }
     int32 ReadyNow=0,ApproachNow=0,ReleaseNow=0,ApproachSamples=0,ReleaseSamples=0;
     double MinReadyMargin=1000.;
     void Scan(const FSimRecording& Recording,int64 Through);
