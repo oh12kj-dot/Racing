@@ -21,7 +21,8 @@ fn main() {
         &Pb2Config::app_road().with_desktop_pits(),
     ).unwrap();
     race.configure_venue_walls(include_str!("../../../assets/tracks/aoyama_ring.venue.json")).unwrap();
-    println!("tick,id,peer,s,t,v,target,safe,cap,brake,steer,kind,owner,planned_here,planned_06,planned_125,reference,peer_ds,peer_dt,peer_sd,peer_td,age,donor,car_force_g");
+    let every=std::env::var_os("ROAD_WITNESS_EVERY_TICK").is_some();
+    println!("tick,id,peer,s,t,v,target,safe,cap,brake,steer,kind,owner,planned_here,planned_06,planned_125,reference,peer_ds,peer_dt,peer_sd,peer_td,age,donor,car_force_g,brake_owner,gap_coast,safe_ff,v_free,v_gap,pedal_applied,wheel_force");
     while race.sim_tick() < limit {
         race.step(1);
         let Some(green) = race.green_tick() else { continue };
@@ -35,7 +36,7 @@ fn main() {
             let g = world.last_vehicle_contact(VehicleId(i)).map_or(0.0, |f| {
                 f.force.length() /(9.81*car.vehicle.params().mass.total_kg)
             });
-            if tick % 5 != 0 && g == 0.0 { continue; }
+            if !every && tick % 5 != 0 && g == 0.0 { continue; }
             let plan = driver.plan();
             let ego = driver.perceived();
             let Some(peer) = driver.traffic().relative_cars(track).find(|c| c.id as usize==other)
@@ -51,12 +52,15 @@ fn main() {
                 let s = track.wrap_s(ego.s+sec*ego.speed);
                 plan.road_strip_at(track,s).unwrap_or_else(|| line.t_at(s)+plan.offset.as_ref().map_or(0.0,|p| p.lateral.dt(track,s)))
             };
-            println!("{tick},{},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:?},{:.3},{:.4},{kind},{:?},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{},{},{:.3}",
+            println!("{tick},{},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:?},{:.3},{:.4},{kind},{:?},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{},{},{:.3},{:?},{},{:.3},{:.3},{:.3},{:.3},{:.3}",
                 i+1,other+1,car.coord.s,car.coord.t,car.vehicle.state().velocity.length(),
                 plan.v_target,plan.safe_v,driver.target_restriction(),driver.last_input().brake,driver.last_input().steer,
                 plan.offset.as_ref().map(|p|p.owner), planned(0.0),planned(0.6),planned(1.25),line.t_at(ego.s),
                 peer.ds,peer.t-ego.t,peer.s_dot,peer.t_dot,driver.traffic().snapshot().age_ticks().unwrap_or_default(),
-                driver.start_yield_debug().1.map_or(0,|j|j+1),g);
+                driver.start_yield_debug().1.map_or(0,|j|j+1),g,
+                driver.pedal_restrictions().brake,plan.gap_coast,plan.safe_brake_decel.unwrap_or(0.0),
+                driver.gap_speeds().0,driver.gap_speeds().1,world.last_tick_inputs()[i].brake,
+                car.vehicle.state().wheels.iter().map(|w|w.force_long).sum::<f64>());
         }
     }
 }
