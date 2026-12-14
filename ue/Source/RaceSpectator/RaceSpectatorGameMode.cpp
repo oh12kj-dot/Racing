@@ -836,15 +836,26 @@ void ARaceSpectatorGameMode::ReportStartMenuTest()
         const uint32 ExpectedTyre = bRoadRace ? 3u : bStartMenuTestRain ? RaceRain::WetTyreId : RaceRain::SlickTyreId;
         for (const SimCarStatus& C : Frame.Status) CompoundCount += (C.compound_id == ExpectedTyre);
     }
+    uint32 RoadMask=0;
+    FString RoadOrder;
+    if(bRoadRace)
+    {
+        for(int32 C=0;C<SimMaxCars;++C)
+        {
+            const int32 Family=RoadSportRoster::FamilyBySlot(C);
+            if(Family>=0 && Family<RoadSportRoster::FamilyCount) RoadMask|=1u<<Family;
+            RoadOrder += FString::FromInt(Family);
+        }
+    }
     const bool bPass = TotalLaps == StartMenuTestLaps && Hud && !StartMenu && Worker && Recording
         && bFormulaRace == bStartMenuTestFormula && (!bFormulaRace || FormulaGrid.Num() == SimMaxCars)
-        && bRoadRace == bStartMenuTestRoad && (!bRoadRace || RoadGrid.Num() == SimMaxCars)
+        && bRoadRace == bStartMenuTestRoad && (!bRoadRace || (RoadGrid.Num() == SimMaxCars && RoadMask==((1u<<RoadSportRoster::FamilyCount)-1)))
         && HudModel->Header == Expected && Recording->NumPublished() > 0
         && bRaceRain == bStartMenuTestRain && bRaceContactDamage == bStartMenuTestDamage && CompoundCount == SimMaxCars;
 	FString Message = FString::Printf(TEXT("menu=%s input=%s requested=%u setup_laps=%u hud=%s weather=%s matching_tyres=%u damage=%s"),
 		bPass ? TEXT("pass") : TEXT("fail"), bStartMenuTestMouse ? TEXT("click") : TEXT("key"),
 		StartMenuTestLaps, TotalLaps, *HudModel->Header, bRaceRain ? TEXT("wet") : TEXT("dry"), CompoundCount, bRaceContactDamage ? TEXT("on") : TEXT("off"));
-    if (bRoadRace) Message += FString::Printf(TEXT(" road=ROAD-SPORT models=%d grid=%d"),RoadSportRoster::FamilyCount,RoadGrid.Num());
+    if (bRoadRace) Message += FString::Printf(TEXT(" road=ROAD-SPORT models=%d grid=%d family_order=%s"),RoadSportRoster::FamilyCount,RoadGrid.Num(),*RoadOrder);
     if (bFormulaRace) Message += FString::Printf(TEXT(" formula=AX-26 grid=%d"),FormulaGrid.Num());
     if(bMenuRoundTripFirst)
     {
