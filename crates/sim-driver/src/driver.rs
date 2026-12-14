@@ -355,6 +355,8 @@ pub struct Driver {
     launch_preview_done: bool,
     launch_controls_live: bool,
     launch_trial_pedal: Option<f64>,
+    launch_brake_apex: Option<Option<f64>>,
+    launch_clear_status: crate::launch_clear::Clearance,
     look: crate::look::Look,
     /// APP1 fix S4: the start, from the first update with the switch on.
     start_phase: Option<StartPhase>,
@@ -558,6 +560,8 @@ impl Driver {
             launch_preview_done: false,
             launch_controls_live: false,
             launch_trial_pedal: None,
+            launch_brake_apex: None,
+            launch_clear_status: crate::launch_clear::Clearance::Unchecked,
             look: crate::look::Look::default(),
             start_phase: None,
             diag_side: (0.0, 0.0, 0.0),
@@ -1807,8 +1811,28 @@ impl Driver {
             && !any_hazard && hz_pedal_cap.is_none()
             && plan.v_target > v_p + 2.0
             && !green_prep.as_ref().is_some_and(|p| p.speed.is_some());
+        let try_launch = self.qualify_launch_preview(obs.sim_tick, obs.state, allowed);
+        if try_launch && self.launch_brake_apex.is_none() {
+            self.launch_brake_apex = Some(crate::launch_clear::first_heavy_apex(
+                obs.track, obs.speed_profile, perceived.s));
+        }
+        self.launch_clear_status = if try_launch {
+            let end = self.launch_brake_apex.flatten()
+                .map(|apex| obs.track.signed_delta_s(perceived.s,apex));
+            let authored = |ds: f64| {
+                let s = obs.track.wrap_s(perceived.s+ds);
+                if !self.planner.paired_hold(obs.track,s) { return None; }
+                // Only use the path that the planner actually generated.
+                plan.offset.map(|p| obs.trajectory.t_at(s) + p.lateral.dt(obs.track,s))
+            };
+            crate::launch_clear::strip_status(
+                view_fresh && view.is_complete(), end, perceived.t,
+                obs.ego_half_length, obs.ego_half_width, &authored, view.relative_cars(obs.track))
+        } else {
+            crate::launch_clear::Clearance::Unchecked
+        };
         self.controller.launch_previewing =
-            self.qualify_launch_preview(obs.sim_tick, obs.state, allowed);
+            self.launch_clear_status == crate::launch_clear::Clearance::Clear;
         let mut input = self.controller.update(
             &plan,
             &perceived,
@@ -2550,6 +2574,17 @@ impl Driver {
 
     /// An optional, strictly limited pedal trial, already covered by Driver safety.
     pub fn standing_launch_trial_pedal(&self) -> Option<f64> { self.launch_trial_pedal }
+
+    /// Audit only; the clearance result does not drive ordinary steering or braking.
+    pub fn standing_launch_clearance(&self) -> &'static str {
+        use crate::launch_clear::Clearance::*;
+        match self.launch_clear_status {
+            Unchecked => "unchecked",
+            Unknown => "uncertain",
+            Occupied => "occupied",
+            Clear => "clear",
+        }
+    }
 
     fn qualify_launch_preview(&mut self, tick: u64, v: &VehicleState, allowed: bool) -> bool {
         if !self.launch_preview_enabled || self.launch_preview_done || !self.launch_controls_live {
