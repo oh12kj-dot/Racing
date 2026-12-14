@@ -1389,10 +1389,16 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
     };
     // Settle the departing handler onto the nominal bay path before
     // beginning the walk; switching the car phase cannot move that anchor.
+    const double RearSeparation=46.*MixStep(1.91,2.40,Age)*(1.-MixStep(2.48,3.20,Age));
     const auto FixRearMark=[&](int32 Role)
     {
-        return Role==6 && bWorking ? (Geometry->ToUe(BoxS,BoxT)-Centre)*
+        if(Role!=6 || (!bWorking && Ready!=2)) return FVector::ZeroVector;
+        const FVector Nominal=bWorking ? (Geometry->ToUe(BoxS,BoxT)-Centre)*
             MixStep(2.12,RearOldDone,Age) : FVector::ZeroVector;
+        // The old front/rear handlers both occupy the same narrow side
+        // after the rim runs out. Give the rear handler its own half-step
+        // before departure; let the path absorb that lead as it turns aft.
+        return Nominal-Fwd*RearSeparation;
     };
     const auto SetProp=[&](int32 J,FVector Pos,FVector Dir,FVector Scale=FVector::OneVector,double Roll=0.)
     {
@@ -1509,6 +1515,12 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
             CarryCorrection[J]=P.Pelvis-Before;
             RecordWithdraw(DepartureHull.PoseGap(P),P,Centre,Fwd,Car,J,Age);
         }
+        if(J==6 && bWorking && !bLeaving && RearSeparation>.01)
+        {
+            const auto RaisedHull=ChassisHull(A,B,Car,Alpha,CentreForCar(*Geometry,Status,B.Status[Car],Alpha),
+                Left,BodyLift[Car],true);
+            RecordWithdraw(RaisedHull.PoseGap(P),P,Geometry->ToUe(BoxS,BoxT),Fwd,Car,J,Age);
+        }
         if(!MainRoadClear(P,BoxS)) return;
         const double Margin=FMath::Min3(LaneClear(P.Pelvis)-17.,LaneClear(P.Foot[0])-9.,LaneClear(P.Foot[1])-9.);
         if (Margin<0.) { ++NoLaneRoom; return; }
@@ -1517,7 +1529,8 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
             const double PairGap=FVector::Dist2D(Staged[K],P.Pelvis);
             MinWorkerGap=FMath::Min(MinWorkerGap,PairGap);
             const bool bPairLeaving=Ready==2 ||
-                (EarlyRearOld(6) && (J==6 || StagedRole[K]==6));
+                ((EarlyRearOld(6) || (bWorking && RearSeparation>.01)) &&
+                    (J==6 || StagedRole[K]==6));
             if(bPairLeaving && PairGap<MinWithdrawalWorkerGap)
             {
                 MinWithdrawalWorkerGap=PairGap; WorstSpacingCar=Car;
