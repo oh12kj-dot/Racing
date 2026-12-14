@@ -64,6 +64,12 @@ def summary(data, mode, indices, end=160 * 60):
     )
 
 
+def gap_slot(seconds):
+    # Same nonnegative rounding and bank slots as FRaceAudio::GapSlot.
+    tenths = math.floor(seconds * 10 + 0.5)
+    return 24 + min(29, max(2, tenths)) - 2 if tenths < 30 else 52 + min(9, max(3, math.floor(seconds + 0.5))) - 3
+
+
 def validate(data, mode, indices, *, require_story=False):
     events = [e for e in data["voice_cast"] if e["mode"] == mode]
     assert events, f"missing mode {mode} speech"
@@ -84,10 +90,19 @@ def validate(data, mode, indices, *, require_story=False):
         assert (e["tick"], e["car"], indices[story_names[e["mode"], e["beat"]]]) in cast
     if require_story and mode == 2:
         assert data["voice_story"], "matched live-camera probe had no battlefield analysis"
+    heard = {}
     for e in data["voice_fact"]:
         assert e["direction"] in (-1, 1) and e["car"] != e["opponent"] and 0.15 <= e["gap_s"] < 9.5
         cue = indices["RadioNumGapAhead" if e["direction"] == -1 else "RadioNumGapBehind"]
         assert (e["tick"], e["car"], cue) in cast
+        key = e["car"], e["direction"]
+        previous = heard.get(key)
+        if previous and previous["opponent"] == e["opponent"] and previous["tick"] <= e["tick"]:
+            assert gap_slot(previous["gap_s"]) != gap_slot(e["gap_s"]), ("identical spoken gap", previous, e)
+            assert e["tick"] - previous["tick"] >= 12 * 60, ("repeated gap arrived too early", previous, e)
+            # Logs round to 1 ms; allow 1 ms tolerance at the numeric threshold.
+            assert abs(e["gap_s"] - previous["gap_s"]) + .001 >= max(.30, previous["gap_s"]*.30)
+        heard[key] = e
 
 
 def main():
