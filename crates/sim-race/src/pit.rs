@@ -202,6 +202,7 @@ pub struct PitControl {
     plan: PitPlan,
     policy: PitCallPolicy,
     anticipate_fast_lane: bool,
+    swept_release_forecast: bool,
     motion_sample: Option<(u64, Vec<PitCarInput>)>,
     prior_motion: Option<(u64, Vec<PitCarInput>)>,
     advanced_laps: std::collections::BTreeSet<u32>,
@@ -223,6 +224,7 @@ impl PitControl {
             plan,
             policy: PitCallPolicy::Legacy,
             anticipate_fast_lane: false,
+            swept_release_forecast: false,
             motion_sample: None,
             prior_motion: None,
             advanced_laps: std::collections::BTreeSet::new(),
@@ -266,6 +268,14 @@ impl PitControl {
     /// Wait for a sufficiently long gap to pull from the box into the fast lane.
     pub fn set_fast_lane_release_forecast(&mut self, enabled: bool) {
         self.anticipate_fast_lane = enabled;
+    }
+
+    /// Select a spatiotemporal bay-exit forecast instead of the gap heuristic.
+    /// This switch is independent of the legacy fast-lane headway setting.
+    pub fn set_swept_release_forecast(&mut self, enabled: bool) {
+        self.swept_release_forecast = enabled;
+        self.motion_sample = None;
+        self.prior_motion = None;
     }
 
     /// Active racing lap when the car first reached the actual pit lane.
@@ -328,7 +338,7 @@ impl PitControl {
         self.last_tick = Some(tick);
         let paused = self.paused;
         let t_s = tick.saturating_sub(green) as f64 / self.rules.ticks_per_s;
-        if self.anticipate_fast_lane && running {
+        if self.swept_release_forecast && running {
             // Fixed sampling window filters frame jitter. Decisions use the
             // complete previous snapshot, never the car-loop iteration order.
             let interval = (0.25 * self.rules.ticks_per_s).ceil() as u64;
@@ -569,9 +579,14 @@ impl PitControl {
                 && self.cars[j]
                     .released_tick
                     .is_some_and(|r| tick.saturating_sub(r) <= RELEASED_ROLLING_TICKS);
-            if !self.anticipate_fast_lane {
+            if !self.swept_release_forecast {
+                let rear = if self.anticipate_fast_lane {
+                    RELEASE_BEHIND_M.max(o.speed.min(self.def.limit_mps) * 4.1 + 6.0)
+                } else {
+                    RELEASE_BEHIND_M
+                };
                 return !(in_band && (o.speed > STOPPED_MPS || rolling_soon)
-                    && d >= -RELEASE_BEHIND_M && d <= RELEASE_AHEAD_M);
+                    && d >= -rear && d <= RELEASE_AHEAD_M);
             }
             if !o.s.is_finite() || !o.t.is_finite() || !o.speed.is_finite() {
                 return false;
@@ -880,7 +895,7 @@ mod tests {
     #[test]
     fn swept_release_distinguishes_through_and_working_side_traffic() {
         let mut p = ctl(2, 3);
-        p.set_fast_lane_release_forecast(true);
+        p.set_swept_release_forecast(true);
         let (s, _) = p.box_of(0);
         let mut rows = [car(3, s, 20.0, 0.0, 0), car(3, s-30.0, 19.8, 2.0, 0)];
         assert!(p.lane_clear(0, 0, &rows));
