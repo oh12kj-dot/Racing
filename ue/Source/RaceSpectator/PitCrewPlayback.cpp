@@ -637,7 +637,7 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
         {
             for(int32 K=0;K<Pool;++K) if(!Used[K] && Slot[K].Car==INDEX_NONE) { I=K;break; }
         }
-        if(I==INDEX_NONE) continue;
+        if(I==INDEX_NONE) { ++PoolMisses; continue; }
         auto& Crew=Slot[I];
         Used[I]=true; BayOwner[Bay]=Car;
         if(!Crew.bBuilt)
@@ -1538,13 +1538,13 @@ void FPitCrewPlayback::WriteReport(const FString& Path) const
         "jack_samples=%d\ntire_samples=%d\nselected_body_lift_cm=%.3f\nselected_hub_lift_cm=%.3f\nselected_workers=%d\nselected_off_mask=%u\ngt3_selected_leg_gap_cm=%.3f\ngt3_selected_axial_room_cm=%.3f\nmin_wheel_body_clearance_cm=%.3f\nwheel_body_clip_samples=%d\n"
         "min_chassis_clearance_cm=%.3f\nchassis_clip_samples=%d\nchassis_adjusted_samples=%d\n"
         "worst_chassis_car=%d\nworst_chassis_role=%d\nworst_chassis_age=%.3f\n"
-        "min_main_track_worker_clearance_cm=%.3f\nmain_track_rejected_workers=%d\ngarage_walk_poses=%d\n"),
+        "min_main_track_worker_clearance_cm=%.3f\nmain_track_rejected_workers=%d\ngarage_walk_poses=%d\ncrew_pool_misses=%d\n"),
         StopsFound,ServiceCars,Samples,PeakCrew,ActiveNow,
         int32(ProbeCar>=0 && ProbeCar<Cars && bWideCamera[ProbeCar]),StageMask,FirstShown,FirstCar+1,FirstBay+1,
         LowestLaneGap,MinWorkerGap,NoLaneRoom,Blocked,MovingRejected,LastAge,PoseHash,ReadyNow,ApproachNow,ReleaseNow,ApproachSamples,ReleaseSamples,MinReadyMargin,JackSamples,TireSamples,BodyLiftCm(ProbeCar),HubLiftCm(ProbeCar),
         ProbeCar>=0 && ProbeCar<Cars ? LastVisible[ProbeCar] : 0,
         ProbeCar>=0 && ProbeCar<Cars ? uint32(WheelOffByCar[ProbeCar]) : 0u,Gt3LegGap[Pick],Gt3WheelRoom[Pick],WheelBodyGap,WheelBodyClips,ChassisGap,ChassisClips,ChassisAdjusted,WorstChassisCar+1,WorstChassisRole,WorstChassisAge,
-        MinMainRoadGap,MainRoadRejected,GarageMotionSamples);
+        MinMainRoadGap,MainRoadRejected,GarageMotionSamples,PoolMisses);
     for(int32 I=0;I<10;++I)
     {
         const auto& W=ProbeWorkers[I];
