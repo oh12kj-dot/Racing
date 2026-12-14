@@ -1,7 +1,7 @@
 # Context-aware race openings
 
-The 1168-file bank adds 32 optional clips: eight cue groups, two original
-scripts each, two established presenter voices per script. Seven groups are
+The 1200-file bank adds 64 optional clips: eight cue groups, two original
+scripts each, four established presenter/analyst voice pairings per script. The presenter gives a short event pickup; the analyst adds a differently paced explanation after a natural pause. English display spellings and synth phonetics are decoupled. Seven groups are
 the supported five/eight-lap GT3 clear and light-rain formats, dry five/eight
 lap Formula, and dry five lap Road Sport. The eighth is an earned launch
 observation. A fixed first sector position is never invented: the chosen
