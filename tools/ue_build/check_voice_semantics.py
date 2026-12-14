@@ -75,7 +75,13 @@ def validate(data, mode, indices, *, require_story=False):
     assert events, f"missing mode {mode} speech"
     assert not any(e["samples"] <= 0 or not math.isfinite(e["rms"]) or e["rms"] <= 0.0 for e in events)
     if mode == 2:
-        assert sum(e["cue"] in {indices[n] for n in ("CastQuiet", "CastQuietWet", "CastQuietLate")} for e in events) <= 1
+        for group in (
+            ("CastQuiet", "CastQuietWet", "CastQuietLate"),
+            ("CastFormat5", "CastFormat8"),
+            ("CastPitWindow",),
+            ("CastFinalLap", "CastFinalLapClose"),
+        ):
+            assert sum(e["cue"] in {indices[n] for n in group} for e in events) <= 1, ("repeated one-shot", group)
     if mode == 1:
         directive = {indices[n] for n in ("RadioPush", "RadioSave")}
         assert not [e for e in events if e["reply"] > 0 and e["cue"] not in directive]

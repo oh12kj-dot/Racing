@@ -221,7 +221,6 @@ private:
     int64 LatestSpeechFrame=-1;
     void ResetRadioGapHistory();
     int64 BroadcastLastName[MaxCars];
-    int64 BroadcastLastFrame=-1;
     uint16 BroadcastTakeUse[static_cast<int32>(ECall::Count)][1+MaxWordings]={};
     TArray<FString,TInlineAllocator<6>> RecentBroadcastLines;
     int32 Alongside=INDEX_NONE, Clearing=INDEX_NONE, ClosingOn=INDEX_NONE;
