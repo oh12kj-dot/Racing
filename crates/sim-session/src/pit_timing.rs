@@ -170,6 +170,10 @@ fn road_desktop_two_complete_races() {
                 c.s.is_finite() && c.t.is_finite() && c.speed_mps.is_finite()
                     && c.pit_phase == PIT_RACING && c.stops == 0
             }));
+            if let Some(c) = session.car_status().iter().find(|c| c.dnf_reason != DNF_NONE) {
+                panic!("road seed={seed} dt={} car={} reason={} s={} t={} v={}",
+                    session.sim_tick(), c.car, c.dnf_reason, c.s, c.t, c.speed_mps);
+            }
             if session.results.order.iter().all(Option::is_some) {
                 break;
             }

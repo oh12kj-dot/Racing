@@ -845,8 +845,18 @@ impl Pb2Config {
 
     /// Fixed first-release road rules; later roster selection can reuse the class.
     pub fn app_road() -> Self {
-        Self { spectator_road: true, tow_look: 3, ..Self::app(false, 5) }
-            .with_desktop_pits()
+        Self {
+            spectator_road: true,
+            tow_look: 3,
+            // Drivers need road-tyre braking and turn-in margin instead of
+            // carrying the theoretical limit into every corner.
+            flat_out_straights: false,
+            late_brake_mode: 0,
+            hot_wide: false,
+            mistake_press_size: Some(0.40),
+            ..Self::app(false, 5)
+        }
+        .with_desktop_pits()
     }
 
     /// Race format selected by the spectator menu. Keep the low-level presets
@@ -1156,7 +1166,7 @@ impl RaceSession {
             && spec_json.lines().eq(include_str!("../../../assets/vehicles/formula_x.spec.json").lines());
         if let Some(ref specs) = road_specs {
             world.enable_overtaking_foundation();
-            world.attach_spectator_gt3_lines(specs, RacingLine::DEFAULT_STEP_M)
+            world.attach_spectator_road_lines(specs, RacingLine::DEFAULT_STEP_M)
                 .map_err(SessionError::OvertakingLine)?;
         } else if let Some(ref specs) = gt3_specs {
             if foundation { world.enable_overtaking_foundation(); }
@@ -1247,6 +1257,13 @@ impl RaceSession {
         let race = Rng::from_seed(seed);
         if config.seeded_field {
             models = seeded_field(&race, models);
+        }
+        if config.spectator_road {
+            for driver in &mut models {
+                driver.aggression *= 0.80;
+                driver.risk_tolerance *= 0.75;
+                driver.error_rate *= 0.30;
+            }
         }
         for i in 0..coords.len() {
             let coord = &coords[i];
@@ -1382,7 +1399,7 @@ impl RaceSession {
             decision_prev: vec![""; CARS],
             passes: Vec::new(),
             incident_flags: config.incident_flags,
-            spectator_stall_review: config.spectator_gt3 && config.incident_flags,
+            spectator_stall_review: (config.spectator_gt3 || config.spectator_road) && config.incident_flags,
         })
     }
 
