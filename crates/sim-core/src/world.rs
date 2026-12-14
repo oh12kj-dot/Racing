@@ -299,6 +299,8 @@ pub struct World {
     /// lines. Default `false`.
     optimal_lines_enabled: bool,
     conservative_gt3_dives: bool,
+    // A planning margin only; tyre forces continue to use each actual spec.
+    road_planning_grip: Option<f64>,
     pressure_hold_enabled: bool,
     tyre_skill_enabled: bool,
     flat_out_straights_enabled: bool,
@@ -465,6 +467,7 @@ impl World {
             line_tracking_enabled: false,
             optimal_lines_enabled: false,
             conservative_gt3_dives: false,
+            road_planning_grip: None,
             pressure_hold_enabled: true,
             tyre_skill_enabled: true,
             flat_out_straights_enabled: false,
@@ -623,6 +626,18 @@ impl World {
             self.attach_spec_racing_line(&p.name, line);
         }
         self.conservative_gt3_dives = true;
+        Ok(())
+    }
+
+    /// Build production road plans with lateral/longitudinal reserve for
+    /// cool tyres, body pitch, and braking while the car is alongside traffic.
+    pub fn attach_spectator_road_lines(&mut self, specs: &[VehicleParams], step_m: f64) -> Result<(), String> {
+        // This changes the driver's envelope, never the physical available grip.
+        let grip = 0.72;
+        let mut cautious = specs.to_vec();
+        for spec in &mut cautious { spec.tyre.mu0 *= grip; }
+        self.attach_spectator_gt3_lines(&cautious, step_m)?;
+        self.road_planning_grip = Some(grip);
         Ok(())
     }
 
@@ -1391,7 +1406,11 @@ impl World {
             return Err(WorldError::NoRacingLine);
         }
         // Driver::new は PerformanceEnvelope / Controller に params を要するので先に複製する。
-        let mut driver = Driver::new(model, &forecast_params(&params, self.surface_condition), rng)?;
+        let mut forecast = forecast_params(&params, self.surface_condition);
+        if let Some(grip) = self.road_planning_grip {
+            forecast.to_mut().tyre.mu0 *= grip;
+        }
+        let mut driver = Driver::new(model, &forecast, rng)?;
         // Phase 6A-4: the series' published compound data the grip belief is built from
         // (consumables on only; a driver without it stays on the reference profile).
         if let Some(p) = self.consumables.and_then(|c| c.compound) {
@@ -1399,9 +1418,13 @@ impl World {
         }
         // Phase 6A-3: the spec's family inputs, taken before `params` moves (consumables on only).
         let family_spec = self.consumables.map(|_| {
+            let mut envelope = PerformanceEnvelope::from_params(&params);
+            if let Some(grip) = self.road_planning_grip {
+                envelope.mu *= grip;
+            }
             (
                 params.name.clone(),
-                PerformanceEnvelope::from_params(&params),
+                envelope,
                 params.fuel.capacity_kg,
             )
         });

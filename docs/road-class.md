@@ -19,7 +19,7 @@ Mass, envelopes and peak engine outputs are road-model reference values, not a
 manufacturer-certified build. Full torque curves, CG, suspension, brakes, aero
 and the tyre thermal/wear coefficients are simulator estimates. The road class
 has treaded performance-tire behavior and its own speed profiles; it does not
-reuse GT3 slicks, race-suspension settings or BoP. No claim is made about OEM
+reuse GT3 slicks, race-suspension settings or BoP. The early road-only AI calibration uses a reserve on the planned tyre envelope, not on the physical tyre forces. No claim is made about OEM
 telemetry, precise lap times or proprietary vehicle models.
 
 Native ABI: `SIM_PRESET_APP`, `SimRaceSetup.mixed = SIM_APP_FIELD_ROAD` (4),
