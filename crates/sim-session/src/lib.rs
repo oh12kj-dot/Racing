@@ -716,6 +716,8 @@ pub struct Pb2Config {
     pub spectator_gt3: bool,
     /// Include the two additional product GT3 profiles, selected independently of the old benchmark roster.
     pub spectator_gt3_expanded: bool,
+    /// Production-road field (separate roster and consumables).
+    pub spectator_road: bool,
     /// APP1 fix I (incident flags): a spun, unretired car in REJOIN with its centre inside the
     /// track limits is a known hazard to the others (`World::set_track_incidents`).
     /// Off: bit-identical.
@@ -755,6 +757,7 @@ impl Default for Pb2Config {
             incident_flags: false,
             tow_look: 0,
             seeded_field: false,
+            spectator_road: false,
             spectator_gt3: false,
             spectator_gt3_expanded: false,
         }
@@ -796,6 +799,7 @@ impl Pb2Config {
             incident_flags: false,
             tow_look: 0,
             seeded_field: false,
+            spectator_road: false,
             spectator_gt3: false,
             spectator_gt3_expanded: false,
         }
@@ -837,6 +841,12 @@ impl Pb2Config {
             tow_look: 3,
             ..Self::app(true, total_laps)
         }
+    }
+
+    /// Fixed first-release road rules; later roster selection can reuse the class.
+    pub fn app_road() -> Self {
+        Self { spectator_road: true, tow_look: 3, ..Self::app(false, 5) }
+            .with_desktop_pits()
     }
 
     /// Race format selected by the spectator menu. Keep the low-level presets
@@ -1100,10 +1110,31 @@ impl RaceSession {
         arm: StrategyArm,
         config: &Pb2Config,
     ) -> Result<RaceSession, SessionError> {
+        // Enforce the road format at the session boundary as well as the menu.
+        let config = if config.spectator_road {
+            &Pb2Config {
+                follow_gap_dr: config.follow_gap_dr,
+                follow_gap_geom: config.follow_gap_geom,
+                surface_condition: config.surface_condition,
+                ..Pb2Config::app_road()
+            }
+        } else { config };
+        let arm = if config.spectator_road { StrategyArm::None } else { arm };
         let foundation = config.foundation;
         let def = sim_track::track_from_json_str(track_json).map_err(SessionError::Track)?;
         let track = Track::build(&def).map_err(|e| SessionError::Track(TrackIoError::Invalid(e)))?;
-        let params = VehicleParams::from_json_str(spec_json).map_err(SessionError::Vehicle)?;
+        let road_specs = config.spectator_road.then(|| {
+            [
+                include_str!("../../../assets/vehicles/road_supra.spec.json"),
+                include_str!("../../../assets/vehicles/road_z.spec.json"),
+                include_str!("../../../assets/vehicles/road_mustang.spec.json"),
+            ].map(|s| VehicleParams::from_json_str(s).expect("bundled road vehicle spec is valid"))
+        });
+        let params = if let Some(ref specs) = road_specs {
+            specs[0].clone()
+        } else {
+            VehicleParams::from_json_str(spec_json).map_err(SessionError::Vehicle)?
+        };
         let pit_def =
             PitLaneDef::from_json_str(pit_json).map_err(|e| SessionError::Pit(e.to_string()))?;
         if !pit_def.is_valid(track.length()) {
@@ -1123,7 +1154,11 @@ impl RaceSession {
             && !config.spectator_gt3
             && !config.mixed
             && spec_json.lines().eq(include_str!("../../../assets/vehicles/formula_x.spec.json").lines());
-        if let Some(ref specs) = gt3_specs {
+        if let Some(ref specs) = road_specs {
+            world.enable_overtaking_foundation();
+            world.attach_spectator_gt3_lines(specs, RacingLine::DEFAULT_STEP_M)
+                .map_err(SessionError::OvertakingLine)?;
+        } else if let Some(ref specs) = gt3_specs {
             if foundation { world.enable_overtaking_foundation(); }
             world.attach_spectator_gt3_lines(specs, RacingLine::DEFAULT_STEP_M)
                 .map_err(SessionError::OvertakingLine)?;
@@ -1154,7 +1189,9 @@ impl RaceSession {
         config.apply_world_settings(&mut world);
         // Phase 6A: before any spawn.
         let rain = config.surface_condition == sim_track::surface::SurfaceCondition::LightRainWithWets;
-        let consumables = if rain {
+        let consumables = if config.spectator_road {
+            sim_core::ConsumablesConfig::road_summer()
+        } else if rain {
             sim_core::ConsumablesConfig::race_rain()
         } else {
             sim_core::ConsumablesConfig::race_default()
@@ -1169,7 +1206,7 @@ impl RaceSession {
         } else {
             vec![params.clone()]
         };
-        world.enable_pit_lane(pit_def, &pit_specs);
+        if !config.spectator_road { world.enable_pit_lane(pit_def, &pit_specs); }
 
         let coords: Vec<TrackCoord> = {
             let track = world.track();
@@ -1178,8 +1215,12 @@ impl RaceSession {
             let trajectory = line.trajectory();
             let spec = GridSpec {
                 n: CARS,
-                car_length: params.dimensions.length,
-                car_width: params.dimensions.width,
+                car_length: road_specs.as_ref().map_or(params.dimensions.length, |specs| {
+                    specs.iter().fold(0.0_f64, |max, spec| max.max(spec.dimensions.length))
+                }),
+                car_width: road_specs.as_ref().map_or(params.dimensions.width, |specs| {
+                    specs.iter().fold(0.0_f64, |max, spec| max.max(spec.dimensions.width))
+                }),
                 d_lat: GRID_D_LAT_M,
                 start_finish_s: track.start_finish_s(),
             };
@@ -1211,7 +1252,9 @@ impl RaceSession {
             let coord = &coords[i];
             let vid = VehicleId(i);
             let rng = sim_core::rng::driver_rng(&race, vid);
-            let car_params = if let Some(ref specs) = gt3_specs {
+            let car_params = if let Some(ref specs) = road_specs {
+                specs[i % specs.len()].clone()
+            } else if let Some(ref specs) = gt3_specs {
                 specs[sim_core::variants::spectator_gt3_grid_style(i, config.spectator_gt3_expanded)].clone()
             } else if config.mixed {
                 sim_core::variants::mixed_field_params(i)

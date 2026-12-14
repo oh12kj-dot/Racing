@@ -184,6 +184,11 @@
 #define SIM_PRESET_APP 2
 
 /**
+ * APP preset field selector for the three production road cars.
+ */
+#define SIM_APP_FIELD_ROAD 4
+
+/**
  * `SimRaceSetup::total_laps` の 0: 周回数の上限なし（[`sim_race_create`] と同じ）。
  */
 #define SIM_LAPS_UNLIMITED 0

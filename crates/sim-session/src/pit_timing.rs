@@ -124,3 +124,60 @@ fn gt3_pit_timing_matrix() {
         }
     }
 }
+
+fn road_session(seed: u64) -> RaceSession {
+    let mut session = RaceSession::new_with_config(
+        include_str!("../../../assets/tracks/aoyama_ring.track.json"),
+        "",
+        include_str!("../../../assets/tracks/aoyama_ring.pit.json"),
+        seed,
+        StrategyArm::All,
+        &Pb2Config::app_road(),
+    ).unwrap();
+    session.configure_venue_walls(include_str!("../../../assets/tracks/aoyama_ring.venue.json")).unwrap();
+    session
+}
+
+#[test]
+fn road_field_is_eight_per_type_on_road_tyres() {
+    let mut session = road_session(7);
+    let names = ["Road Supra", "Road Z", "Road Mustang"];
+    let wheelbases = [2.470, 2.550, 2.719];
+    let field = session.world.vehicles();
+    assert_eq!(field.len(), 24);
+    for (slot, entry) in field.iter().enumerate() {
+        assert_eq!(entry.vehicle.params().name, names[slot % 3]);
+        assert_eq!(entry.vehicle.params().dimensions.wheelbase, wheelbases[slot % 3]);
+    }
+    assert_eq!(session.world.consumables(), Some(&sim_core::ConsumablesConfig::road_summer()));
+    assert_eq!(session.pit.call_policy, PitCallPolicy::Disabled);
+    session.step(600);
+    assert!(session.car_status().iter().all(|c| c.speed_mps.is_finite() && c.stops == 0));
+}
+
+#[test]
+#[ignore = "full 24-car road field; run under --release"]
+fn road_desktop_two_complete_races() {
+    let seeds: Vec<u64> = std::env::var("ROAD_SEED").ok().map_or_else(
+        || vec![3, 1812594824],
+        |value| vec![value.parse().expect("ROAD_SEED must be an integer")],
+    );
+    for seed in seeds {
+        let mut session = road_session(seed);
+        for _ in 0..2700 {
+            session.step(30);
+            assert!(session.car_status().iter().all(|c| {
+                c.s.is_finite() && c.t.is_finite() && c.speed_mps.is_finite()
+                    && c.pit_phase == PIT_RACING && c.stops == 0
+            }));
+            if session.results.order.iter().all(Option::is_some) {
+                break;
+            }
+        }
+        let finished = session.results.order.iter().flatten().count();
+        println!("road seed={seed} ticks={} finish={finished}/24 passes={} order={:?}",
+            session.sim_tick(), session.passes().len(), session.classification());
+        assert_eq!(finished, 24, "race must record all 24 finishers");
+        assert!(session.pit_entry_laps().iter().all(|&lap| lap == 0));
+    }
+}
