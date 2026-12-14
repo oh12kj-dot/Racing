@@ -958,6 +958,7 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                 RecordChassis(Shell,Moved,Car,Role,Age);
                 P=GaragePose(P,BoxS,Route,Role,Ready==2);
                 if(!MainRoadClear(P,BoxS)) { Rig.SetVisible(false); continue; }
+                if(Ready==2 && Route<1. && Route>0.) RecordWithdraw(Hull.PoseGap(P));
                 if(Route<1.) ++GarageMotionSamples;
                 const int32 ToolId=bJack?2:4+Role;
                 if(auto* Held=Crew.Prop[ToolId].Get())
@@ -1380,6 +1381,8 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
     // Safe extra space on the garage side is always available during
     // staging. The occupancy interlock above still forbids work at this bay.
     const double Route=Staging;
+    const auto DepartureHull=ChassisHull(A,B,Car,Alpha,
+        CentreForCar(*Geometry,Status,B.Status[Car],Alpha),Left,0.,true);
     FVector Staged[10];
     int32 Shown=0;
     const auto Show=[&](int32 J,FPose P)
@@ -1412,6 +1415,8 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
             }
         }
         if(!MainRoadClear(P,BoxS)) return;
+        if(Ready==2 && Route<1. && Route>0.)
+            RecordWithdraw(DepartureHull.PoseGap(P));
         const double Margin=FMath::Min3(LaneClear(P.Pelvis)-17.,LaneClear(P.Foot[0])-9.,LaneClear(P.Foot[1])-9.);
         if (Margin<0.) { ++NoLaneRoom; return; }
         for(int32 K=0;K<Shown;++K) MinWorkerGap=FMath::Min(MinWorkerGap,FVector::Dist2D(Staged[K],P.Pelvis));
@@ -1706,6 +1711,8 @@ void FPitCrewPlayback::WriteReport(const FString& Path) const
         ProbeCar>=0 && ProbeCar<Cars ? LastVisible[ProbeCar] : 0,
         ProbeCar>=0 && ProbeCar<Cars ? uint32(WheelOffByCar[ProbeCar]) : 0u,Gt3LegGap[Pick],Gt3WheelRoom[Pick],WheelBodyGap,WheelBodyClips,ChassisGap,ChassisClips,ChassisAdjusted,WorstChassisCar+1,WorstChassisRole,WorstChassisAge,
         MinMainRoadGap,MainRoadRejected,GarageMotionSamples);
+    Report+=FString::Printf(TEXT("withdrawal_pose_samples=%d\nmin_withdrawal_body_clearance_cm=%.3f\nwithdrawal_body_clips=%d\n"),
+        WithdrawSamples,MinWithdrawGap,WithdrawClips);
     Report+=FString::Printf(TEXT("selected_cue=%d\nselected_pit_phase=%d\nselected_crew_route=%.6f\nselected_controller=%d\n"),
         SelectedGearCue,SelectedCuePhase,SelectedCrewRoute,int32(SelectedController));
     Report+=FString::Printf(TEXT("crew_red_samples=%d\ncrew_green_samples=%d\ncrew_premature_green=%d\nheld_withdrawal_samples=%d\ngt3_controller_samples=%d\n"),
