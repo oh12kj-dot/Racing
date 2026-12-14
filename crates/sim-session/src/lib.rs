@@ -1355,7 +1355,7 @@ impl RaceSession {
         }
         // Do not tie the new policy to service speed (the legacy timing switch
         // still changes service time only), and keep custom/legacy races stable.
-        let team_strategy = (formula || config.spectator_gt3)
+        let team_strategy = config.spectator_gt3
             && config.total_laps == 8
             && matches!(config.pit_call_policy, PitCallPolicy::Laps { .. })
             && std::env::var("RACING_TEAM_PITS").as_deref() != Ok("0");
@@ -1412,7 +1412,8 @@ impl RaceSession {
         }
         pit.ctl.set_call_policy(config.pit_call_policy);
         pit.ctl.set_fast_lane_release_forecast(brisk_pits || formula_stop);
-        pit.ctl.set_swept_release_forecast(brisk_pits || formula_stop);
+        // Formula retains the validated snapshot gate; its entry policy is separately disabled.
+        pit.ctl.set_swept_release_forecast(brisk_pits);
         let strategy = (arm != StrategyArm::None && !matches!(config.pit_call_policy, PitCallPolicy::Laps { .. })).then(|| {
             let active: Vec<bool> = (0..CARS).map(|i| arm.has(i)).collect();
             StrategyWiring::new(
