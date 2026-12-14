@@ -29,6 +29,9 @@ namespace
     // recorded Both-Frames-Parked time; nothing feeds back into physics.
     constexpr double LiftBegin=1.52, LiftTop=1.97, DropBegin=7.01, DropDone=7.53;
     constexpr double BodyTravelCm=9.;
+    // A few seconds to jog out of the garage and settle before turn-in.
+    // Retreat begins after the car is released, not on the fast-lane limit.
+    constexpr double CrewLead=8.0, CrewReadyTime=1.55, CrewReturn=6.45;
     double MixStep(double A,double B,double T)
     {
         const double V=FMath::Clamp((T-A)/(B-A),0.,1.);
@@ -403,7 +406,7 @@ bool FPitCrewPlayback::Build(UWorld* World,const FTrackGeometry& Track,const FSt
             for(int32 Bay:{1,7,13,19})
             {
                 const double S=FMath::Fmod(BoxFirst+BoxSpacing*Bay,Track.Length);
-                Person(S,Track.At(S).WidthLeft+3.20,0.,Bay%5+1,29.);
+                Person(S,FMath::Max(Garage-.86,Track.At(S).WidthLeft+3.20),0.,Bay%5+1,29.);
             }
             for(double S:{3190.,3450.})
                 if(S<Track.Length-120.) Person(S,-(Track.At(S).WidthRight+16.70),95.,6,16.);
@@ -474,11 +477,71 @@ bool FPitCrewPlayback::FindService(const FSimRecording& Recording,int32 Ordinal,
     return false;
 }
 
+FPose FPitCrewPlayback::GaragePose(const FPose& Mark,double BoxS,double Progress,int32 Role,
+    bool bLeaving) const
+{
+    if(Progress>=1.) return Mark;
+    const FVector Box=Geometry->ToUe(BoxS,BoxT);
+    const FVector Fwd=Flat(Geometry->ToUe(BoxS+1.,BoxT)-Box);
+    const FVector Feet=FVector(Mark.Pelvis.X,Mark.Pelvis.Y,
+        (Mark.Foot[0].Z+Mark.Foot[1].Z)*.5-9.);
+    const double X=(Feet-Box).Dot(Fwd)*.01;
+    // Walk back through the corresponding open shutter, not through the
+    // painted working lane between the tire marks. Stagger crossings near the
+    // shutter so role rows stay apart. Origins are inside the garage,
+    // clear of the back wall, not on the running surface.
+    const double ShutterX=FMath::Clamp(X,-3.8,3.8);
+    const double HomeX=FMath::Clamp(ShutterX+(Role%2 ? .30:-.30),-4.05,4.05);
+    const FVector Home=Geometry->ToUe(BoxS+HomeX,Garage+7.65);
+    const FVector Door=Geometry->ToUe(BoxS+ShutterX,Garage+.64+.11*(Role%3));
+    const double Route=Progress;
+    const double Bend=.59;
+    const FVector Base=Route<Bend ? FVector::Lerp(Home,Door,Route/Bend) :
+        FVector::Lerp(Door,Feet,(Route-Bend)/(1.-Bend));
+    const FVector After=Route<Bend-.075 ? Door-Home :
+        FVector::Lerp(Door-Home,Feet-Door,MixStep(Bend-.075,Bend+.075,Route));
+    const double Cadence=(Route<Bend ? (Door-Home).Size()*Route/Bend :
+        (Door-Home).Size()+(Feet-Door).Size()*(Route-Bend)/(1.-Bend));
+    const FVector Heading=(bLeaving?-1.:1.)*After;
+    FPose Moving=Walk(Base,Heading,Cadence,.85*MixStep(0.,.11,Route));
+    if(bLeaving)
+        // Withdraw backwards at the working line before turning for the
+        // garage doorway. Holding the original intent avoids a snap at 1.
+        Moving.Forward=Flat(FVector::Lerp(Heading,Mark.Forward,MixStep(.65,.94,Route)));
+    return Blend(Moving,Mark,MixStep(.88,1.,Route));
+}
+
+bool FPitCrewPlayback::MainRoadClear(const FPose& P,double HintS)
+{
+    const auto Gap=[&](const FVector& World,double Radius)
+    {
+        double S=HintS;
+        // Local longitudinal solve, independent of S wrapping at the finish.
+        for(int32 I=0;I<2;++I)
+        {
+            const FVector C=Geometry->ToUe(S,0.);
+            const FVector Tangent=Flat(Geometry->ToUe(S+1.,0.)-Geometry->ToUe(S-1.,0.));
+            S+=FMath::Clamp((World-C).Dot(Tangent)*.01,-12.,12.);
+        }
+        const FVector C=Geometry->ToUe(S,0.);
+        const FVector Out=Flat(Geometry->ToUe(S,1.)-C);
+        return (World-C).Dot(Out)-100.*Geometry->At(S).WidthLeft-Radius;
+    };
+    double Worst=FMath::Min3(Gap(P.Pelvis,26.),Gap(P.Chest,27.),Gap(P.Head,16.));
+    for(int32 Side=0;Side<2;++Side)
+        Worst=FMath::Min3(Worst,Gap(P.Foot[Side],18.),Gap(P.Knee[Side],12.));
+    for(int32 Side=0;Side<2;++Side)
+        Worst=FMath::Min3(Worst,Gap(P.Hand[Side],12.),Gap(P.Elbow[Side],12.));
+    MinMainRoadGap=FMath::Min(MinMainRoadGap,Worst);
+    if(Worst<0.) ++MainRoadRejected;
+    return Worst>=0.;
+}
+
 void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Next,double Alpha)
 {
     auto* Actor=Owner.Get();
     if(!Actor) return;
-    Scan(Recording,Frame);
+    Scan(Recording,Frame+FMath::CeilToInt64(CrewLead*SimFrameHz));
     const FSimFrame& A=Recording.Get(Frame);
     const FSimFrame& B=Recording.Get(Next);
     bool Used[Pool]={};
@@ -489,16 +552,18 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
     // Evaluate all bays before reclaiming slots. A seek must not need a
     // second distinct frame to display the same ready crew.
     int32 BayByCar[Cars], ReadyByCar[Cars]={};
-    double AgeByCar[Cars]={};
+    double AgeByCar[Cars]={}, StageByCar[Cars]={};
     for(int32& Bay:BayByCar) Bay=INDEX_NONE;
     for(int32 Car=0;Car<FMath::Min(int32(A.CarCount),Cars);++Car)
     {
         const auto& T=A.Status[Car];
         if(T.run_state!=SIM_RUN_RUNNING || !FMath::IsFinite(T.s) || !FMath::IsFinite(T.t)) continue;
         const int32 Actual=ParkedBay(A,Car);
+        StageByCar[Car]=1.;
+        const auto& Timeline=Stops[Car];
         if(Actual!=INDEX_NONE)
         {
-            const auto* W=Stops[Car].FindByPredicate([&](const FStop& S){return S.Start<=Frame && Frame<S.End;});
+            const auto* W=Timeline.FindByPredicate([&](const FStop& S){return S.Start<=Frame && Frame<S.End;});
             if(!W) continue;
             const double Elapsed=(Frame+Alpha-W->Start)/SimFrameHz;
             BayByCar[Car]=Actual;
@@ -508,15 +573,29 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
             else if(AgeByCar[Car]>(bSingleSeater ? 2.95 : Gt3ParkedWorkEnd)) ReadyByCar[Car]=2;
             continue;
         }
-        // Match the field's fixed PitPlan for staging before arrival and
-        // after launch. A registered stationary stop always uses its actual bay.
-        if(Car>=BoxCount || T.t<LaneOuter-5.75 || T.t>BoxT+1.25) continue;
-        const int32 AssignedBay=bSingleSeater ? Cars-1-Car : Car;
-        const double ToBox=Geometry->Delta(T.s,BoxFirst+AssignedBay*BoxSpacing);
-        if((T.pit_phase==SIM_PIT_IN_LANE || T.pit_phase==SIM_PIT_STATIONARY) && ToBox>=-3.5 && ToBox<=56.)
-        { BayByCar[Car]=AssignedBay; ReadyByCar[Car]=1; }
-        else if(T.pit_phase==SIM_PIT_RELEASED && ToBox>=-10. && ToBox<=3.5)
-        { BayByCar[Car]=AssignedBay; ReadyByCar[Car]=2; }
+        // Use actual registered bay and both edges of the recorded stop
+        // instead of showing/hiding instantly at phase or distance gates.
+        // A queued/stationary glitch shorter than settling cannot claim a bay.
+        const double Time=Frame+Alpha;
+        for(const auto& W:Timeline)
+        {
+            if(W.Bay<0 || W.Bay>=BoxCount) continue;
+            if(W.End!=MAX_int64 && W.End-W.Start<=FMath::CeilToInt64(SettleTime*SimFrameHz)) continue;
+            const double Until=(W.Start-Time)/SimFrameHz;
+            const double Since=W.End==MAX_int64 ? -1. : (Time-W.End)/SimFrameHz;
+            if(Until>0. && Until<CrewLead)
+            {
+                BayByCar[Car]=W.Bay; ReadyByCar[Car]=1;
+                StageByCar[Car]=1.-MixStep(CrewReadyTime,CrewLead,Until);
+                break;
+            }
+            if(Since>=0. && Since<CrewReturn)
+            {
+                BayByCar[Car]=W.Bay; ReadyByCar[Car]=2;
+                StageByCar[Car]=1.-MixStep(.20,CrewReturn,Since);
+                break;
+            }
+        }
     }
     for(auto& Existing:Slot)
     {
@@ -536,6 +615,7 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
         const int32 Bay=BayByCar[Car], Ready=ReadyByCar[Car];
         const bool bReady=Ready!=0;
         const double Age=AgeByCar[Car];
+        const double Staging=StageByCar[Car];
         if(Bay==INDEX_NONE || bReady!=(Pass!=0) || BayOwner[Bay]!=INDEX_NONE) continue;
         int32 I=INDEX_NONE;
         for(int32 K=0;K<Pool;++K) if(Slot[K].Car==Car && !Used[K]) { I=K;break; }
@@ -606,7 +686,7 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
         }
         if (bSingleSeater)
         {
-            FormulaService(Crew,Car,Bay,Ready,Age,bOccupied,A,B,Alpha);
+            FormulaService(Crew,Car,Bay,Ready,Age,bOccupied,A,B,Alpha,Staging);
             continue;
         }
         const auto Lat=[&](const FVector& V){return Lateral+.01*FVector::DotProduct(V-Center,Left);};
@@ -677,19 +757,21 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                 const double GuardT=FMath::Max(BoxT+2.45,LaneOuter+1.90);
                 if(GateT-.43<GuardT) { Rig.SetVisible(false); ++Blocked; continue; }
                 const double GateS=BoxS+GateX*.01;
-                bool bCrowded=false;
+                double Stand=1.;
                 for(int32 Other=0;Other<FMath::Min(int32(A.CarCount),Cars);++Other)
                 {
                     const auto& O=A.Status[Other];
                     const auto& Q=B.Status[Other];
                     if(O.run_state==SIM_RUN_WITHDRAWN) continue;
-                    const auto Near=[&](const SimCarStatus& V)
-                    {
-                        return FMath::Abs(Geometry->Delta(GateS,V.s))<2.95 && FMath::Abs(V.t-GateT)<1.52;
-                    };
-                    if(Near(O)||Near(Q)) { bCrowded=true; break; }
+                    if(!FMath::IsFinite(O.s) || !FMath::IsFinite(Q.s) ||
+                        !FMath::IsFinite(O.t) || !FMath::IsFinite(Q.t)) continue;
+                    const double DS=Geometry->Delta(GateS,O.s)+Alpha*Geometry->Delta(O.s,Q.s);
+                    const double DT=FMath::Lerp(O.t,Q.t,Alpha)-GateT;
+                    const double Threat=(1.-MixStep(2.20,5.70,FMath::Abs(DS)))*
+                        (1.-MixStep(.58,2.55,FMath::Abs(DT)));
+                    Stand=FMath::Min(Stand,1.-.24*Threat);
                 }
-                if(bCrowded) { Rig.SetVisible(false); ++Blocked; continue; }
+                const double Route=FMath::Min(Staging,Stand);
                 // Feet stay planted across the working line. Track the arriving
                 // driver with the helmet and transfer weight once, progressively
                 // lowering the torso and presenting the tool, never stepping out.
@@ -726,13 +808,16 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                 const double Shell=GuardCrew(P,Hull,Along,Left,[&](const FPose& Q)
                     {return FMath::Min(Lat(Q.Foot[0]),Lat(Q.Foot[1]))>GuardT+.11 && Lat(Q.Pelvis)<Garage-.25;},Moved);
                 RecordChassis(Shell,Moved,Car,Role,Age);
+                P=GaragePose(P,BoxS,Route,Role,Ready==2);
+                if(!MainRoadClear(P,BoxS)) { Rig.SetVisible(false); continue; }
+                if(Route<1.) ++GarageMotionSamples;
                 const int32 ToolId=bJack?2:4+Role;
                 if(auto* Held=Crew.Prop[ToolId].Get())
                 {
                     Held->SetWorldLocationAndRotation(P.Hand[1]+P.HandForward[1]*4.,P.HandForward[1].Rotation());
                     Held->SetVisibility(true);
                 }
-                Rig.SetVisible(true); Rig.Pose(P);
+                Rig.Pose(P); Rig.SetVisible(true);
                 ++Waiting; ++ActiveNow; ++LastVisible[Car]; ++ReadyNow;
                 const double LineMargin=(GateT-.43-GuardT)*100.;
                 MinReadyMargin=FMath::Min(MinReadyMargin,LineMargin);
@@ -1017,11 +1102,11 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                 MinWorkerGap=FMath::Min(MinWorkerGap,D);
                 if(D<36.) {bFits=false;break;}
             }
-            if(!bFits) { Rig.SetVisible(false); ++Blocked; continue; }
+            if(!bFits || !MainRoadClear(P,BoxS)) { Rig.SetVisible(false); ++Blocked; continue; }
             LowestLaneGap=FMath::Min(LowestLaneGap,Gap);
             Gt3LegGap[Car]=FMath::Min(Gt3LegGap[Car],LegGap);
             Staged[N++]=P.Pelvis;
-            Rig.SetVisible(true); Rig.Pose(P);
+            Rig.Pose(P); Rig.SetVisible(true);
             const auto Prop=[&](int32 K,const FVector& Point,const FRotator& Q,const FVector& Scale)
             {
                 if(auto* Part=Crew.Prop[K].Get())
@@ -1063,7 +1148,7 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
         if(bReady || Age>=8.78)
         {
             FrameWide();
-            bCamera[Car]=FMath::Abs(Geometry->Delta(BoxS,T.s))<12.;
+            bCamera[Car]=Staging>.75 && FMath::Abs(Geometry->Delta(BoxS,T.s))<12.;
             if(bReady) continue;
         }
         else
@@ -1097,10 +1182,11 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
 // AX-26: one team per occupied bay, evaluated from recording time rather
 // than delta time. Seeking back during a change reattaches the old wheels.
 void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Ready,double Age,
-    bool bOccupied,const FSimFrame& A,const FSimFrame& B,double Alpha)
+    bool bOccupied,const FSimFrame& A,const FSimFrame& B,double Alpha,double Staging)
 {
     const auto& Status=A.Status[Car];
     const bool bWorking=Ready==0 && !bOccupied;
+    if(bOccupied && Ready==0) { ++Blocked; for(auto& Rig:Crew.Rig) Rig.SetVisible(false); return; }
     const double BoxS=BoxFirst+Bay*BoxSpacing;
     const double S=bWorking ? Status.s : BoxS;
     const double T=bWorking ? Status.t : BoxT;
@@ -1126,6 +1212,14 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
     {
         if(auto* P=Crew.Prop[J].Get())
         {
+            if(!bWorking && Staging<1.)
+            {
+                const int32 Role=J<8 ? J : J<12 ? 2*(J-8) : 8+(J&1);
+                const FVector Ground(Pos.X,Pos.Y,Centre.Z);
+                const FPose Mark=Walk(Ground,Dir,0.,0.);
+                const FPose Carried=GaragePose(Mark,BoxS,Staging,Role,Ready==2);
+                Pos+=Carried.Pelvis-Mark.Pelvis;
+            }
             const FQuat Facing=J<8 ? FQuat(Dir,Roll)*FRotationMatrix::MakeFromYZ(Dir,Up).ToQuat()
                                      : FRotationMatrix::MakeFromX(Dir).ToQuat();
             P->SetWorldTransform(FTransform(Facing,Pos,Scale));
@@ -1133,11 +1227,19 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
         }
     };
     for(auto& Rig:Crew.Rig) Rig.SetVisible(false);
-    if (bOccupied) { ++Blocked; return; }
+    // Safe extra space on the garage side is always available during
+    // staging. The occupancy interlock above still forbids work at this bay.
+    const double Route=Staging;
     FVector Staged[10];
     int32 Shown=0;
-    const auto Show=[&](int32 J,const FPose& P)
+    const auto Show=[&](int32 J,FPose P)
     {
+        if(!bWorking)
+        {
+            P=GaragePose(P,BoxS,Route,J,Ready==2);
+            if(Route<1.) ++GarageMotionSamples;
+        }
+        if(!MainRoadClear(P,BoxS)) return;
         const double Margin=FMath::Min3(LaneClear(P.Pelvis)-17.,LaneClear(P.Foot[0])-9.,LaneClear(P.Foot[1])-9.);
         if (Margin<0.) { ++NoLaneRoom; return; }
         for(int32 K=0;K<Shown;++K) MinWorkerGap=FMath::Min(MinWorkerGap,FVector::Dist2D(Staged[K],P.Pelvis));
@@ -1151,8 +1253,8 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
             if (Ready==2) { ++ReleaseNow; ++ReleaseSamples; }
         }
         auto& Rig=Crew.Rig[J];
-        Rig.SetVisible(true);
         Rig.Pose(P);
+        Rig.SetVisible(true);
         for (int32 K=0;K<3;++K)
             PoseHash=HashCombineFast(PoseHash,GetTypeHash(FMath::RoundToInt(P.Hand[1][K]*10.)));
     };
@@ -1376,7 +1478,7 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
     }
     Eye[Car]=Geometry->ToUe(BoxS-5.4,BoxT+5.85,4.45);
     Target[Car]=Geometry->ToUe(BoxS+.3,BoxT+.26,.65);
-    bCamera[Car]=bWorking || FMath::Abs(Geometry->Delta(BoxS,Status.s))<12.;
+    bCamera[Car]=bWorking || (Staging>.75 && FMath::Abs(Geometry->Delta(BoxS,Status.s))<12.);
     bWideCamera[Car]=true;
 }
 
@@ -1418,12 +1520,14 @@ void FPitCrewPlayback::WriteReport(const FString& Path) const
         "approach_samples=%d\nrelease_samples=%d\nmin_ready_margin_cm=%.3f\n"
         "jack_samples=%d\ntire_samples=%d\nselected_body_lift_cm=%.3f\nselected_hub_lift_cm=%.3f\nselected_workers=%d\nselected_off_mask=%u\ngt3_selected_leg_gap_cm=%.3f\ngt3_selected_axial_room_cm=%.3f\nmin_wheel_body_clearance_cm=%.3f\nwheel_body_clip_samples=%d\n"
         "min_chassis_clearance_cm=%.3f\nchassis_clip_samples=%d\nchassis_adjusted_samples=%d\n"
-        "worst_chassis_car=%d\nworst_chassis_role=%d\nworst_chassis_age=%.3f\n"),
+        "worst_chassis_car=%d\nworst_chassis_role=%d\nworst_chassis_age=%.3f\n"
+        "min_main_track_worker_clearance_cm=%.3f\nmain_track_rejected_workers=%d\ngarage_walk_poses=%d\n"),
         StopsFound,ServiceCars,Samples,PeakCrew,ActiveNow,
         int32(ProbeCar>=0 && ProbeCar<Cars && bWideCamera[ProbeCar]),StageMask,FirstShown,FirstCar+1,FirstBay+1,
         LowestLaneGap,MinWorkerGap,NoLaneRoom,Blocked,MovingRejected,LastAge,PoseHash,ReadyNow,ApproachNow,ReleaseNow,ApproachSamples,ReleaseSamples,MinReadyMargin,JackSamples,TireSamples,BodyLiftCm(ProbeCar),HubLiftCm(ProbeCar),
         ProbeCar>=0 && ProbeCar<Cars ? LastVisible[ProbeCar] : 0,
-        ProbeCar>=0 && ProbeCar<Cars ? uint32(WheelOffByCar[ProbeCar]) : 0u,Gt3LegGap[Pick],Gt3WheelRoom[Pick],WheelBodyGap,WheelBodyClips,ChassisGap,ChassisClips,ChassisAdjusted,WorstChassisCar+1,WorstChassisRole,WorstChassisAge),*Path);
+        ProbeCar>=0 && ProbeCar<Cars ? uint32(WheelOffByCar[ProbeCar]) : 0u,Gt3LegGap[Pick],Gt3WheelRoom[Pick],WheelBodyGap,WheelBodyClips,ChassisGap,ChassisClips,ChassisAdjusted,WorstChassisCar+1,WorstChassisRole,WorstChassisAge,
+        MinMainRoadGap,MainRoadRejected,GarageMotionSamples),*Path);
 }
 
 void FPitCrewPlayback::Stop()

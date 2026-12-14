@@ -36,7 +36,7 @@ private:
     };
     bool bSingleSeater=false;
     void FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Ready,double Age,bool bOccupied,
-        const FSimFrame& A,const FSimFrame& B,double Alpha);
+        const FSimFrame& A,const FSimFrame& B,double Alpha,double Staging);
     static constexpr int32 Cars=24, Pool=8;
     TArray<FStop> Stops[Cars];
     FSlot Slot[Pool];
@@ -74,6 +74,12 @@ private:
     }
     int32 ReadyNow=0,ApproachNow=0,ReleaseNow=0,ApproachSamples=0,ReleaseSamples=0;
     double MinReadyMargin=1000.;
+    // Stage progress is reconstructed from the recording, including seeks.
+    RacePitCrew::FPose GaragePose(const RacePitCrew::FPose& Mark,double BoxS,
+        double Progress,int32 Role,bool bLeaving) const;
+    bool MainRoadClear(const RacePitCrew::FPose& P,double HintS);
+    double MinMainRoadGap=1000.;
+    int32 MainRoadRejected=0,GarageMotionSamples=0;
     void Scan(const FSimRecording& Recording,int64 Through);
     int32 ParkedBay(const FSimFrame& Frame,int32 Car) const;
 };
