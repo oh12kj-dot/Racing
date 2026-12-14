@@ -86,6 +86,7 @@ pub(crate) struct Strip {
     t0: f64,
     slope: f64,
     span: f64,
+    shift: f64,
 }
 
 impl Strip {
@@ -100,10 +101,14 @@ impl Strip {
         let u = (x / self.span).min(1.0);
         let u2 = u * u;
         let d = (1.0-u) * (1.0-u) * (1.0+2.0*u);
+        let shift = self.shift;
+        let h=self.span;
         (
-            self.t0 + self.span * self.slope * (u - u2*u + 0.5*u2*u2),
-            self.slope * d,
-            self.slope * (-6.0*u*(1.0-u)) / self.span,
+            self.t0 + h * self.slope * (u - u2*u + 0.5*u2*u2)
+                + shift * u2*u*(10.0 + u*(-15.0 + 6.0*u)),
+            self.slope * d + (shift / h) * 30.0*u2*(1.0-u)*(1.0-u),
+            self.slope * (-6.0*u*(1.0-u)) / h
+                + (shift /(h*h))*60.0*u*(1.0-u)*(1.0-2.0*u),
         )
     }
     pub(crate) fn t(self, track: &Track, s: f64) -> f64 {
@@ -201,15 +206,21 @@ struct Geometry<'a> {
 }
 
 impl Geometry<'_> {
-    fn continuation(&self) -> Strip {
+    fn continuation(&self, shift:f64) -> Strip {
         let ego = self.self_ctx.stabilise;
         let k = self.track.frame_at(self.ego_s).curvature.abs();
         let lat = self.envelope.max_lat_accel(self.speed, 0.0, 1.0, 1.0);
         let available = (0.70 * lat - k * self.speed * self.speed).max(0.15 * lat);
-        let span = (self.speed * RESPONSE_S)
-            .max(1.5 * self.slope.abs() * self.speed * self.speed / available.max(0.1))
-            .max(4.0);
-        Strip { s0: self.ego_s, t0: ego.t, slope: self.slope, span }
+        // Sum upper bounds for the slope removal and quintic lateral
+        // translation : a*h² >= 1.5 |slope| h + (10/sqrt(3)) |shift|.
+        // This allocates a real lateral-grip budget rather than promising a
+        // jump of one car width that cannot be completed in time.
+        let a=available.max(0.1)/self.speed.powi(2).max(1.0);
+        let b=1.5*self.slope.abs();
+        let c=(10.0/3.0_f64.sqrt())*shift.abs();
+        let needed=(b+(b*b+4.0*a*c).sqrt())/(2.0*a);
+        let span=(self.speed*RESPONSE_S).max(needed).max(4.0);
+        Strip { s0: self.ego_s, t0: ego.t, slope: self.slope, span,shift }
     }
 
     fn screen(&self, route: &dyn Fn(f64) -> (f64,f64), neighbours: &[PerceivedCar], strip: Option<Strip>) -> Screen {
@@ -366,13 +377,30 @@ pub(crate) fn choose(
         }
     }
     if proposed.lateral_conflict && !choice.1.clear() {
-        let p = geo.continuation();
+        let p = geo.continuation(0.0);
         let f = |s| (p.t(track,s), p.sample(track,s).1);
-        let s = geo.screen(&f, &neighbours, Some(p));
-        // Brake on the actual proposed route if neither option is legal;
-        // don't point a closing car into an unverified new ribbon.
-        if s.legal && (s.clear() || s.contact_at >= choice.1.contact_at + RESPONSE_S) {
-            choice = (Some(p), s);
+        let hold = geo.screen(&f, &neighbours, Some(p));
+        if hold.legal && (hold.clear() || hold.contact_at >= choice.1.contact_at + RESPONSE_S) {
+            choice = (Some(p), hold);
+        }
+        // Continuing in place is not safe when a real occupied strip
+        // overlaps it. Try nearby routes only then; never chase an offset
+        // for its own sake, or offer it without checking the full traverse.
+        if !choice.1.clear() && speed>1.0 {
+            let mut escape=None::<(Strip,Screen)>;
+            for shift in [c.half_width, -c.half_width, 2.0*c.half_width+ROOM_M,-2.0*c.half_width-ROOM_M] {
+                let p=geo.continuation(shift);
+                if p.span>speed*SWEEP_S { continue; }
+                let f=|s|(p.t(track,s),p.sample(track,s).1);
+                let next=geo.screen(&f,&neighbours,Some(p));
+                if !next.legal || !next.clear() {continue;}
+                if escape.is_none_or(|(prev, result)| {
+                    next.speed>result.speed || (next.speed==result.speed && p.shift.abs()<prev.shift.abs())
+                }) {
+                    escape=Some((p,next));
+                }
+            }
+            if let Some((p,ok))=escape { choice=(Some(p),ok); }
         }
     }
     Choice {
@@ -447,10 +475,13 @@ mod tests {
     fn parallel_capture_is_not_a_moving_reference_offset() {
         let track = sim_track::load_track(std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../assets/tracks/aoyama_ring.track.json")).unwrap();
-        let p = Strip {s0: 870.0, t0: -5.0, slope: 0.2, span: 20.0};
+        let p = Strip {s0: 870.0, t0: -5.0, slope: 0.2, span: 20.0, shift: 0.0};
         assert_eq!(p.sample(&track, 870.0), (-5.0, 0.2, 0.0));
         assert_eq!(p.sample(&track, 890.0), (-3.0, 0.0, -0.0));
         assert_eq!(p.sample(&track, 985.0), p.sample(&track, 890.0));
+        let translated=Strip{shift:1.0,..p};
+        assert_eq!(translated.sample(&track,870.0),p.sample(&track,870.0));
+        assert_eq!(translated.sample(&track,890.0),(-2.0,0.0,0.0));
     }
 
     #[test]
