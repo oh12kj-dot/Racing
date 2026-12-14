@@ -86,10 +86,13 @@ private:
         if(bGreen && !bRecordedReleased) ++PrematureGreen;
         if(Ready==2 && Since<0. && Staging<1.) ++HeldWithdrawalSamples;
     }
-    void RecordWithdraw(double Gap,const RacePitCrew::FPose& P,const FVector& Box,const FVector& Along)
+    void RecordWithdraw(double Gap,const RacePitCrew::FPose& P,const FVector& Box,const FVector& Along,int32 Car,int32 Role,double Age)
     {
         ++WithdrawSamples;
-        MinWithdrawGap=FMath::Min(MinWithdrawGap,Gap);
+        if(Gap<MinWithdrawGap)
+        {
+            MinWithdrawGap=Gap; WorstWithdrawCar=Car; WorstWithdrawRole=Role; WorstWithdrawAge=Age;
+        }
         if(Gap<-.001) ++WithdrawClips;
         double RadiusExtent=FMath::Abs((P.Pelvis-Box).Dot(Along))+24.;
         for(const auto& Joint:{P.Head,P.Chest,P.Hand[0],P.Hand[1],P.Elbow[0],P.Elbow[1],
@@ -100,6 +103,8 @@ private:
         if(Margin<0.) ++WithdrawOutsideBay;
     }
     double MinWithdrawalWorkerGap=1000.;
+    int32 WorstWithdrawCar=INDEX_NONE,WorstWithdrawRole=INDEX_NONE;
+    double WorstWithdrawAge=0.;
     double MinWithdrawGap=1000.,MinWithdrawBayMargin=1000.,SelectedProbeTick=0.;
     int32 WithdrawSamples=0,WithdrawClips=0,WithdrawOutsideBay=0,SelectedBox=INDEX_NONE;
     int32 SelectedGearCue=0,SelectedCuePhase=INDEX_NONE;
@@ -110,8 +115,6 @@ private:
     double MinReadyMargin=1000.;
     // Stage progress is reconstructed from the recording, including seeks.
     RacePitCrew::FPose GaragePose(const RacePitCrew::FPose& Mark,double BoxS,
-        double Progress,int32 Role,bool bLeaving) const;
-    RacePitCrew::FPose FormulaLegacyGaragePose(const RacePitCrew::FPose& Mark,double BoxS,
         double Progress,int32 Role,bool bLeaving) const;
     bool MainRoadClear(const RacePitCrew::FPose& P,double HintS);
     double MinMainRoadGap=1000.;
