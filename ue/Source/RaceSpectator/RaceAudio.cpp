@@ -1239,8 +1239,8 @@ namespace
         return Buffer;
     }
 
-    // Working temperature of a compound (sim slick 90 C, rain 72 C); idea 4's tyre calls use it.
-    double TyreWindow(uint32 Compound) { return Compound==2 ? 72. : Compound==1 ? 90. : 85.; }
+    // Match the simulator compounds' t_opt_c: road summer no longer borrows the default racing temperature.
+    double TyreWindow(uint32 Compound) { return Compound==3 ? 58. : Compound==2 ? 72. : Compound==1 ? 90. : 85.; }
 }
 
 uint8 FRaceAudio::RolesFor(int32 Cue)
