@@ -484,6 +484,7 @@ pub struct Driver {
     last_view: TrafficView,
     last_input: ControlInput,
     occupied_road_start: bool,
+    road_recapture_used: bool,
     road_torque_pending: bool,
     road_torque_release_tick: Option<u64>,
     last_pedal_restrictions: PedalRestrictions,
@@ -624,6 +625,7 @@ impl Driver {
             last_view: TrafficView::empty(),
             last_input: ControlInput::default(),
             occupied_road_start: false,
+            road_recapture_used: false,
             road_torque_pending: false,
             road_torque_release_tick: None,
             last_pedal_restrictions: PedalRestrictions::default(),
@@ -1557,6 +1559,39 @@ impl Driver {
                 braking: a_brake,
                 lateral_pad: START_PAD_M,
             };
+            // The reference can itself cross a held strip much later than
+            // this car's original merge. Revalidate the next local racing
+            // route instead of extrapolating another dozen seconds at green.
+            if occupied && !self.road_recapture_used && v >= START_V_YIELD_MPS
+                && self.planner.lateral_path().is_none()
+                && target_owner == PathOwner::Scenario
+                && obs.laps_completed.get(obs.ego_id as usize).copied().unwrap_or(0) < 2
+            {
+                let horizon=(strip.reaction+v/(2.0*a_brake.max(1.0))).min(START_YIELD_T_CROSS_S);
+                let cut = view.relative_cars(obs.track).any(|car| {
+                    let (_,width)=crate::traffic_gate::projected_half_extents(car.half_length,car.half_width,car.yaw_rel);
+                    (car.t-perceived.t).abs() > obs.ego_half_width+width
+                        && strip.observed_crossing(&t_line,&car,self.lead_model.decel(car.id),horizon)
+                });
+                if cut {
+                    let lane=self.planner.preview_road_recapture(
+                        obs.track,obs.trajectory,obs.corridor,perceived.s,perceived.t,v,
+                        self.model.reaction_time,envelope,
+                    );
+                    let path=crate::LateralPath::Lane(lane);
+                    let aim=|ds: f64| {
+                        let s=obs.track.wrap_s(perceived.s+ds);
+                        obs.trajectory.t_at(s)+path.dt(obs.track,s)
+                    };
+                    let safe = view.relative_cars(obs.track).all(|car| {
+                        !strip.observed_crossing(&aim,&car,self.lead_model.decel(car.id),horizon)
+                    });
+                    if safe {
+                        self.planner.commit_road_recapture(lane);
+                        self.road_recapture_used=true;
+                    }
+                }
+            }
             let candidate = occupied.then(|| {
                 self.planner.grid_merge_candidate(obs.track, perceived.s, v, self.model.reaction_time, envelope)
             }).flatten();

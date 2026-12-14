@@ -43,6 +43,7 @@ impl OpeningCorridor {
         car: &PerceivedCar,
         decel: f64,
         horizon: f64,
+        uncertain_future: bool,
         allowed_gap: impl Fn(f64) -> f64,
     ) -> bool {
         let (ego_l, ego_w) = projected_half_extents(self.half_length, self.half_width, self.yaw);
@@ -62,13 +63,31 @@ impl OpeningCorridor {
             }
             let centre = path(d) + 0.5 * error;
             let peer_t = car.t + car.t_dot * seconds;
-            let uncertainty_t = 0.5 * LAT_ACCEL_ALLOWANCE * seconds.powi(2);
+            let lateral_horizon = if uncertain_future {
+                seconds
+            } else {
+                self.observation_age
+            };
+            let uncertainty_t = 0.5 * LAT_ACCEL_ALLOWANCE * lateral_horizon.powi(2);
             let width = ego_w + peer_w + 0.5 * error.abs() + self.lateral_pad + uncertainty_t;
             if (peer_t - centre).abs() <= width {
                 return true;
             }
         }
         false
+    }
+
+    /// A real observed occupied strip, not a possible lateral swing by a
+    /// currently parallel far-away car. Used to veto or accept a line change,
+    /// never to waive longitudinal braking.
+    pub(crate) fn observed_crossing(
+        &self,
+        path: &dyn Fn(f64) -> f64,
+        car: &PerceivedCar,
+        decel: f64,
+        horizon: f64,
+    ) -> bool {
+        self.overlaps(path, car, decel, horizon, false, |_| D0_M)
     }
 
     /// A proposed lateral merge has to leave physical room throughout the
@@ -80,7 +99,7 @@ impl OpeningCorridor {
         decel: f64,
         merge_time: f64,
     ) -> bool {
-        !self.overlaps(path, car, decel, merge_time + self.reaction, |_| D0_M)
+        !self.overlaps(path, car, decel, merge_time + self.reaction, true, |_| D0_M)
     }
 
     /// A faster car can still cut across the ego's body before it has
@@ -150,7 +169,7 @@ impl OpeningCorridor {
         if car.ds > ego_l + peer_l + space + (self.observation_age + horizon) * closing {
             return None;
         }
-        if !self.overlaps(path, car, decel, horizon, |v| {
+        if !self.overlaps(path, car, decel, horizon, true, |v| {
             let dv = (self.speed - v).max(0.0);
             D0_M + dv * self.reaction + dv * dv / (2.0 * a)
         }) {

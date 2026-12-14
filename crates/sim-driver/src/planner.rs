@@ -592,10 +592,36 @@ impl Planner {
     pub(crate) fn lane_merge_wanted(&self, track: &Track, s: f64, v: f64) -> bool {
         match self.lateral {
             Some(LateralPath::Lane(lp)) if lp.merge.is_none() => {
-                !lp.paired_hold(track, s) && lane_trigger(v, lp.x(track, track.wrap_s(s)))
+                let x = lp.x(track, track.wrap_s(s));
+                !lp.capture_in_progress(x) && !lp.paired_hold(track, s) && lane_trigger(v, x)
             }
             _ => false,
         }
+    }
+
+    /// Build a temporary painted strip from the same incumbent Scenario path.
+    pub(crate) fn preview_road_recapture(
+        &self,
+        track: &Track,
+        trajectory: &Trajectory,
+        corridor: &Corridor,
+        s: f64,
+        t: f64,
+        v: f64,
+        reaction: f64,
+        envelope: &PerformanceEnvelope,
+    ) -> LanePath {
+        let reaction_station = track.wrap_s(s + v * crate::interaction::reaction_lag(reaction));
+        let movement = trajectory.t_at(reaction_station) - t;
+        let span = compute_l_trans_n(movement, v, reaction, envelope, N_PREVIEW)
+            .max(L_TRANS_MIN_M);
+        LanePath::captured_parallel(track, trajectory, corridor, s, t, self.ego_half_width, span)
+    }
+
+    /// The caller has checked the occupied path and can retain this clean strip.
+    pub(crate) fn commit_road_recapture(&mut self, lane: LanePath) {
+        self.lateral = Some(LateralPath::Lane(lane));
+        self.owner = PathOwner::SideClearance;
     }
 
     /// Preview the very same merge the next update will commit if its corridor is clear.
@@ -612,7 +638,9 @@ impl Planner {
         };
         let s = track.wrap_s(s);
         let x = lane.x(track, s);
-        if lane.merge.is_some() || lane.paired_hold(track, s) || !lane_trigger(v, x) {
+        if lane.merge.is_some() || lane.capture_in_progress(x)
+            || lane.paired_hold(track, s) || !lane_trigger(v, x)
+        {
             return None;
         }
         Some(Self::merge_grid_lane(lane, x, v, reaction_time, envelope))
@@ -984,7 +1012,8 @@ impl Planner {
                 } else if lp.merge.is_none() {
                     let v0 = perceived.speed.max(0.0);
                     let g = lp.g(x).0;
-                    let wanted = !lp.paired_hold(track, s) && lane_trigger(v0, x);
+                    let wanted = !lp.capture_in_progress(x)
+                        && !lp.paired_hold(track, s) && lane_trigger(v0, x);
                     if self.start_travel >= lap1_end {
                         self.lateral = Some(LateralPath::Offset(OffsetPath {
                             start_s: s,
