@@ -33,6 +33,45 @@ fn main() {
         let world = race.world();
         let track = world.track();
         let cars = race.car_status();
+        if std::env::var_os("ROAD_BODY_TRACE").is_some() && tick % 5 == 0 {
+            for (i, c) in cars.iter().enumerate() {
+                if !(918.0..=1545.0).contains(&c.s) {
+                    continue;
+                }
+                let id = VehicleId(i);
+                let driver = world.driver(id).unwrap();
+                let trajectory = world.racing_line_of(id).unwrap().trajectory();
+                let car = &world.vehicles()[i].vehicle;
+                let frame = track.frame_at(c.s);
+                let yaw = car.state().yaw() - (-frame.tangent.z).atan2(frame.tangent.x);
+                let velocity = car.state().velocity;
+                let plan = driver.plan();
+                let point = |ds: f64| {
+                    let s = track.wrap_s(c.s + ds);
+                    trajectory.t_at(s)
+                        + plan.offset.as_ref().map_or(0.0, |q| q.lateral.dt(track, s))
+                };
+                let peers = driver
+                    .traffic()
+                    .relative_cars(track)
+                    .filter_map(|other| {
+                        (other.ds.abs() <= 30.0 && (other.t - c.t).abs() < 5.2).then_some((
+                            other.id + 1,
+                            (100.0 * other.ds).round() / 100.0,
+                            (100.0 * other.t).round() / 100.0,
+                            (100.0 * other.s_dot).round() / 100.0,
+                            (100.0 * other.t_dot).round() / 100.0,
+                            (100.0 * other.yaw_rel).round() / 100.0,
+                        ))
+                    })
+                    .collect::<Vec<_>>();
+                println!("BODY {tick} #{} s={:.3} t={:.3} v={:.3} vt={:.3} yaw={yaw:.3} plan={:.3}/{:.3}/{:.3}/{:.3} target={:?}/{:.3} safe={:?} owner={:?} merge={:?} brake={:.3} peers={peers:?}",
+                    i+1,c.s,c.t,velocity.dot(frame.tangent),velocity.dot(frame.lateral),
+                    point(0.0),point(8.0),point(16.0),point(24.0),
+                    driver.target_restriction(),plan.v_target,driver.safe_bound(),
+                    plan.offset.as_ref().map(|p|p.owner),driver.lane_debug().0,driver.last_input().brake);
+            }
+        }
         let force: Vec<_> = world
             .vehicles()
             .iter()
