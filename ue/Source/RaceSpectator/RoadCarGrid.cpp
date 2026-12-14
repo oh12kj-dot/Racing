@@ -277,6 +277,48 @@ namespace RoadArt
         }
     }
 
+    struct FTailTool { double Height,Depth,Width,HalfHeight,Taper,Fillet; };
+    static constexpr FTailTool TailTools[]={
+        {57.5,13.1,29.6, 9.6, -.035,4.9}, // A90: below the deck ducktail
+        {44.6,11.7,22.4, 9.2,  .12,4.4}, // RZ34: trapezoid in lower black insert
+        {46.9,14.3,37.2, 9.7, -.095,5.1}, // S650: lower painted load shelf
+        {67.2,13.8,35.8,10.1,  .141,5.1}, // G87: high trunk lid between lights
+        {47.6,11.6,21.2,10.3, -.097,4.9}  // 982: narrow central recess
+    };
+
+    // Stake the plate fixture to a real, flat mounting surface in the
+    // press. Moving only the black bracket left its upper edge buried
+    // in the protruding sheet, with the lower edge hanging free.
+    static FVector LicenseReturn(FVector P,const FShape& D,int Family,double TailTravel)
+    {
+        const auto& Die=TailTools[Family];
+        if(TailTravel<.7 || FMath::Abs(P.Z-Die.Height)>Die.HalfHeight+Die.Fillet) return P;
+        const double H=(P.Z-Die.Height)/Die.HalfHeight;
+        const double W=Die.Width*(1.+Die.Taper*H);
+        const double A=FMath::Max(0.,FMath::Abs(P.Y)-W+3.2);
+        const double B=FMath::Max(0.,FMath::Abs(P.Z-Die.Height)-Die.HalfHeight+3.2);
+        const double Blend=Ease((FMath::Sqrt(A*A+B*B)-3.2)/Die.Fillet);
+        P.X=FMath::Lerp(P.X,-D.Tail+Die.Depth,(1.-Blend)*Ease((TailTravel-.7)/.3));
+        return P;
+    }
+
+    static FVector PlateSeat(FMesh& M,const FShape& D,int Family)
+    {
+        const auto& Die=TailTools[Family];
+        const double X0=-D.Tail+Die.Depth,Z0=Die.Height;
+        // Rounded bezel and rolled edge over a contrasting rubber isolator.
+        M.Loft({{X0-1.2,16.83,Z0-7.45,Z0+7.45},{X0-.92,17.38,Z0-7.74,Z0+7.74},
+            {X0+.92,17.53,Z0-7.92,Z0+7.92}},Black,.184,32);
+        M.Loft({{X0-1.43,16.13,Z0-6.9,Z0+6.9},{X0-1.19,16.33,Z0-7.1,Z0+7.1},
+            {X0-.95,16.36,Z0-7.16,Z0+7.16}},FColor(204,211,214,171),.208,32);
+        for(double S:{-1.,1.}) {
+            const FVector Fix(X0-1.47,12.06*S,Z0+5.05);
+            M.Rod(Fix+X*.06,Fix-X*.17,.58,Steel,9);
+            M.Rod(Fix-X*.16,Fix-X*.22,.32,Black,6);
+        }
+        return {X0-1.62,0.,Z0};
+    }
+
     #include "RoadProductionDetail.h"
 
     // The same parametric perimeter closes at the bumpers, cowl, sills
@@ -378,7 +420,8 @@ namespace RoadArt
             const double H=Top(Q)+Crown+BrowLift-DeckFall;
             const double Heel=Front?(Id==2?2.11:1.33)*Sq(Travel):
                 Sq(Travel)*(1.26+(Id==2?10.6:Id==1?8.83:8.81)*Sq(T));
-            return {Ax,U*W,FMath::Lerp(14.+Heel,H,V)};
+            const FVector P(Ax,U*W,FMath::Lerp(14.+Heel,H,V));
+            return Front?P:LicenseReturn(P,D,Id,Travel);
         }
         // Tire travel is predominantly vertical: retain the wheel-arch
         // endpoints and add room at the crown, not a larger circular hole.
@@ -538,6 +581,17 @@ namespace RoadArt
                         const double T=J/16.;
                         return Skin(D.Axle+44.3-3.5*T+.48*K,S,.35+.167*T)+Y*S*.25;
                     },FColor(183,89,17,87));
+                    M.Patch(17,4,[&](int J,int K){
+                        const double T=J/16.;
+                        return Skin(-D.Axle-45.6+4.1*T-.6*K,S,.271+.155*T)+Y*S*.32;
+                    },Ruby);
+                    if(S<0.) M.Patch(2,44,[&](int J,int K){
+                        const double Theta=K*UE_DOUBLE_PI/22.;
+                        const double Radius=7.98+.39*J;
+                        const double Q=-D.Axle-45.6+Radius*FMath::Cos(Theta);
+                        const double H=(84.3+Radius*FMath::Sin(Theta)-14.)/(Section(Q,S).Z-14.);
+                        return Skin(Q,S,H)+S*Y*.27;
+                    },Hide,true);
                 }
                 // The arch reveal follows the true wheel boundary rather than
                 // a painted torus. A narrow hem turns inward from its edge.
@@ -679,10 +733,11 @@ namespace RoadArt
                 // displace interior rows so the sill and crown seams stay shut.
                 const double T=FMath::Abs(U);
                 const double Cover=Front ? 0. :
-                    (Id==0 ? .108*Bell(T/.55)-.076*Ease((T-.79)/.20) :
-                     Id==1 ? .088*Bell(T/.475)-.044*Ease((T-.67)/.31) :
-                             .045*Bell(T/.36)-.053*Ease((T-.8)/.18))
-                    *Ease(V/.19)*(1.-Ease((V-.34)/.245))*(1.-Ease((T-.908)/.092));
+                    (Id==0 ? .122-.082*Ease((T-.365)/.103)-.103*Ease((T-.77)/.134) :
+                     Id==1 ? .204-.087*Ease((T-.258)/.105)-.164*Ease((T-.676)/.261) :
+                             -.044+.086*Ease((T-.373)/.129)-.113*Ease((T-.79)/.122))
+                    *Ease((V-.124)/.179)*(1.-Ease((V-.303)/(Id==1?.333:.27)))
+                    *(1.-Ease((T-.937)/.063));
                 return FVector(Q,U,V+Cover);
             };
             const auto At=[&](double U,double V,double Depth) {
@@ -700,9 +755,11 @@ namespace RoadArt
                     return Station(FMath::Lerp(Left,Right,.5+.5*H),FMath::Lerp(Bottom,TopV,.5+.5*V));
                 };
                 if(Type==Solid) {
-                    const int Cols=Right-Left>1.1?57:25;
-                    PressPanel(*this,EPressFace::End,15,Cols,[&](int J,int K){
-                        return Tile(Sign*(2.*K/(Cols-1)-1.),J/7.-1.);
+                    const bool Tooling=!Front && Bottom>0. && Bottom<.55;
+                    const int Cols=Tooling?113:Right-Left>1.1?57:25;
+                    const int Rows=Tooling?25:15;
+                    PressPanel(*this,EPressFace::End,Rows,Cols,[&](int J,int K){
+                        return Tile(Sign*(2.*K/(Cols-1)-1.),2.*J/(Rows-1)-1.);
                     },Base);
                     return;
                 }
@@ -859,7 +916,7 @@ namespace RoadArt
                     for(int K=0;K<Pipes;++K)
                     {
                         const double U=Pipes==2?(K?.47:-.47):0.;
-                        const auto Centre=Inside(U,0.,-2.5);
+                        const auto Centre=Inside(U,0.,Id==0?-2.2:Id==1?-1.48:-1.36);
                         const double R=Pipes==2?4.01:Id==1?5.7:5.49;
                         const auto Pipe=[&](int J,int L){
                             const double A=L*2.*UE_DOUBLE_PI/32.;
@@ -869,7 +926,7 @@ namespace RoadArt
                                 (Y*FMath::Cos(A)+Z*FMath::Sin(A))*Radii[J];
                         };
                         M.Patch(3,32,[&](int J,int L){return Pipe(J,L);},Steel,true);
-                        M.Patch(2,32,[&](int J,int L){return Pipe(J+2,L);},Bright,true);
+                        M.Patch(2,32,[&](int J,int L){return Pipe(J+2,L);},Id==0?Bright:Steel,true);
                         M.Patch(2,32,[&](int J,int L){return Pipe(J+3,L);},Black,true);
                     }
                 }
@@ -927,7 +984,7 @@ namespace RoadArt
             // dead-straight extruded blade over the entire upper panel.
             M.Patch(7,55,[&](int J,int K){
                 const double U=.928*(K/27.-1.), V=J/6., Wrap=1.-.947*Sq(Sq(U/.928));
-                const double Rise=Id==0?3.55:Id==1?1.63:2.08;
+                const double Rise=Id==0?3.55:Id==1?3.12:2.08;
                 return Skin(Q+(11.55-11.72*V)*Wrap,U)+Z*((.091+Rise*FMath::Sin(V*UE_DOUBLE_PI))*Wrap);
             },Id==1?Black:Paint);
             if(Id==0) for(double S:{-1.,1.})
@@ -937,13 +994,16 @@ namespace RoadArt
                     return At(S*(.873-.076*T+J*(.003+.039*(1.-T))),.747-.36*T,-.52);
                 },Black);
             }
-            if(Id==1)
-            {
-                // The Performance grade has a shallow moulded hatch lip.
-                M.Patch(5,47,[&](int J,int K){
-                    const double U=.882*(K/23.-1.);
-                    const double T=J/4.;
-                    return Skin(Q+8.6-7.2*T,U)+Z*((2.7*FMath::Sin(UE_DOUBLE_PI*T)+.6*T)*(1.-.72*Sq(U)));
+            if(Id==1) {
+                // RZ34: horizontal lower hatch seal turns up at the
+                // sides of the black lamps, over a trapezoidal plate bridge.
+                M.Patch(3,77,[&](int J,int K) {
+                    const double U=K/38.-1.;
+                    return At(.942*U,.594+.0036*J+.021*Sq(Sq(U)),-.31);
+                },Hide);
+                for(double S:{-1.,1.}) M.Patch(3,38,[&](int J,int K){
+                    const double U=K/37.;
+                    return At(S*(.22+.587*U),.292+.011*J-.012*Sq(U),-.59-.46*(J==1));
                 },Black);
             }
             if(Id==2) M.Patch(4,57,[&](int J,int K){
@@ -951,33 +1011,62 @@ namespace RoadArt
                 const double Level=.503+.091*Sq(U);
                 return At(U,Level+J*.0048,-.19);
             },FColor(41,44,49,181));
-            M.Patch(7,45,[&](int J,int K){
-                const double U=K/22.-1.;
-                const double H=.117+.09*Bell(U/.30)-.086*Ease((FMath::Abs(U)-.32)/.175);
-                return At(U,H*J/6.,-.4)-Z*(J==0?1.7:0.);
-            },Black);
-            // The plate sits in the painted bucket above the lower lip.
-            const FVector Plate=At(0.,Id==0?.526:Id==1?.331:.37,-1.3);
-            PlatePos=Plate-1.51*X;
-            M.Loft({{Plate.X-1.,17.,Plate.Z-6.4,Plate.Z+6.4},
-                {Plate.X+3.,18.,Plate.Z-7.,Plate.Z+7.}},Black,.2,24);
-            M.Loft({{Plate.X-1.3,15.9,Plate.Z-5.4,Plate.Z+5.4},
-                {Plate.X-.5,15.9,Plate.Z-5.4,Plate.Z+5.4}},Steel,.18,24);
+            PlatePos=PlateSeat(M,D,Id);
+            // Undertrays are not interchangeable: the A90 has a short
+            // central light in a tall cut-out, the Z a continuous low
+            // bridge and the S650 a splayed return round a long clear lens.
+            const double Bed=Id==0?.405:Id==1?.352:.457;
+            M.Patch(14,51,[&](int J,int K) {
+                const double T=K/25.-1.,V=J/13.;
+                const double High=Id==0?.236-.114*Ease((FMath::Abs(T)-.66)/.32):
+                    Id==1?.104-.043*Sq(Sq(T)):.182-.128*Ease((FMath::Abs(T)-.757)/.239);
+                const double Roll=1.-Ease((FMath::Abs(T)-.706)/.294);
+                return At(T*Bed,High*V,-.38-1.06*Sq(1.-V)*Roll)-Z*((Id==1?1.4:2.63)*Sq(1.-V)*Roll);
+            },Inlet);
+            if(Id!=1) {
+                const double Edge=Id==0?.078:.232;
+                const double V0=Id==0?.128:.081;
+                M.Patch(7,25,[&](int J,int K){
+                    const double T=K/12.-1.,V=J/6.;
+                    return At(T*Edge*(Id==0?.743+.257*V:.873+.127*V),
+                        V0+(Id==0?.089:.063)*V,-1.23-.55*FMath::Sin(UE_DOUBLE_PI*V));
+                },Id==0?FColor(117,26,29,109):FColor(133,149,162,108));
+                for(int K=-5;K<=5;++K) {
+                    const double U=Edge*K/6.4;
+                    M.Line(At(U,V0+.019,-1.81),At(U,V0+(Id==0?.07:.047),-1.82),-X,
+                        Id==0?.327:.48,Id==0?Ruby:Steel);
+                }
+            }
             for(double S:{-1.,1.})
             {
-                const double Joint=Id==2?.279:Id==0?.279:.316;
-                for(int K=0;K<12;++K)
-                    M.Rod(At(S*(.596+.021*K),Joint+.075,-.47),
-                          At(S*(.596+.021*(K+1)),Joint+.075,-.47),.61,Ruby,7);
-                // Bridged lower lip on either side of the diffuser.
-                M.Patch(4,42,[&](int J,int K){
-                    const double U=S*.985*K/41.,V=J/3.;
-                    return At(U,.017+.051*V,-.46-.51*FMath::Sin(UE_DOUBLE_PI*V));
+                // Black mouldings around the reflector blades. The Z has
+                // lateral markers at the wing instead of these bars.
+                if(Id!=1) for(int L=0;L<2;++L){
+                    M.Patch(5,23,[&](int J,int K) {
+                        const double U=K/22.,V=J/4.;
+                        const double W=(L?.012:.0225)*(.64+.36*FMath::Sin(U*UE_DOUBLE_PI));
+                        return At(S*((Id==2?.556:.559)+(L?.019:.0)+(L?.234:.272)*U),
+                            (Id==2?.274:.288)-.028*Sq(U)+(V*2.-1.)*W,
+                            (L?-1.2:-.59)-.27*FMath::Sin(V*UE_DOUBLE_PI));
+                    },L?Ruby:Black);
+                }
+                if(Id==0) {
+                    // The pronounced diagonal kick terminates inside the
+                    // tailpipe, never across the circular opening.
+                    M.Patch(13,7,[&](int J,int K){
+                        const double T=J/12.,V=K/6.;
+                        return At(S*(.263+.126*T+.043*V),.025+.226*T,
+                            -.71-2.44*FMath::Sin(V*UE_DOUBLE_PI)*(1.-Sq(T)))-3.*Z*Sq(1.-T);
+                    },Hide);
+                }
+                if(Id==1) M.Patch(6,53,[&](int J,int K){
+                    const double U=K/52.,V=J/5.;
+                    return At(S*.922*U,.011+.026*V,-1.-3.3*FMath::Sin(V*UE_DOUBLE_PI)*Ease((U-.25)/.58));
+                },Black);
+                if(Id==2) M.Patch(9,48,[&](int J,int K){
+                    const double U=K/47.,V=J/8.;
+                    return At(S*.499*U,.045+.021*V+.151*Ease((U-.602)/.381),-1.13-2.7*FMath::Sin(V*UE_DOUBLE_PI));
                 },Carbon);
-                for(double Cut:{.155,.329}) M.Patch(5,5,[&](int J,int K){
-                    const double U=S*(Cut+.013*(K/4.-.5)), V=J/4.;
-                    return At(U,.016+.175*V,-.62-1.24*Bell((K-2.)/1.41)*(1.-V))-Z*(2.36*(1.-V));
-                },FColor(48,51,55,178));
             }
         }
 
@@ -1425,17 +1514,55 @@ namespace RoadArt
         return M;
     }
     constexpr int Masks[]={63,6,91,79,102,109,125,7,127,111};
-    void Registration(FMesh& M,FVector Plate,int Number)
+    // Event identifiers, not government registrations or manufacturer
+    // badges. Keep the race number high and sharp in the chase camera;
+    // avoid the old pair of floating seven-segment shapes ("- 01 -").
+    void Registration(FMesh& M,FVector Plate,int Number,bool Front=false)
     {
-        const FVector2D Nodes[]={{-2.,3.3},{2.,3.3},{2.,0.},{2.,-3.3},{-2.,-3.3},{-2.,0.}};
-        for(int J=0;J<2;++J)
-        {
-            const auto Pt=[&](int K){return Plate+Y*(Nodes[K].X+J*7.-3.5)+Z*Nodes[K].Y;};
-            const int Mask=Masks[J? Number%10:Number/10];
-            for(int K=0;K<7;++K) if(Mask&(1<<K))
-                M.Line(Pt(K==6?5:K),Pt(K==6?2:(K+1)%6),-X,.94,Inlet);
+        const FVector Axis=Front?-Y:Y,Normal=Front?X:-X;
+        const FColor Ink(18,32,43,168);
+        const auto Point=[&](double U,double V){
+            return Plate+Axis*U+Z*(Front?.699*V:V);
+        };
+        const auto Stroke=[&](double U,std::initializer_list<FVector2D> Path){
+            auto P=Path.begin(); FVector A=Point(P->X+U,P->Y);
+            for(++P;P!=Path.end();++P){
+                const FVector B=Point(P->X+U,P->Y);
+                const FVector Pad=(B-A).GetSafeNormal()*.18;
+                M.Line(A-Pad,B+Pad,Normal,Front?.68:1.05,Ink);
+                A=B;
+            }
+        };
+        // RS and two digits, cut from the same condensed stroke set.
+        Stroke(-10.74,{{-2.,-3.35},{-2.,3.35},{1.1,3.35},{2.,2.44},{2.,1.04},{1.,.1},{-2.,.1}});
+        Stroke(-10.74,{{-.14,.1},{2.1,-3.35}});
+        Stroke(-4.43,{{1.85,2.45},{1.04,3.35},{-1.1,3.35},{-2.,2.4},{-2.,1.27},{-1.2,.49},
+            {1.27,-.45},{2.,-1.29},{2.,-2.47},{1.14,-3.35},{-1.2,-3.35},{-2.,-2.49}});
+        for(int J=0;J<2;++J){
+            const double U=4.12+6.78*J;
+            switch(J? Number%10:Number/10){
+                case 0:Stroke(U,{{-1.16,3.35},{1.16,3.35},{2.,2.5},{2.,-2.5},{1.16,-3.35},{-1.16,-3.35},
+                    {-2.,-2.5},{-2.,2.5},{-1.16,3.35}});break;
+                case 1:Stroke(U,{{-1.5,1.75},{.37,3.35},{.37,-3.35}});Stroke(U,{{-1.4,-3.35},{1.98,-3.35}});break;
+                case 2:Stroke(U,{{-2.,2.31},{-1.,3.35},{1.,3.35},{2.,2.45},{2.,1.1},{-2.,-2.51},{-2.,-3.35},{2.12,-3.35}});break;
+                case 3:Stroke(U,{{-2.,3.35},{2.,3.35},{-.53,.25},{1.1,.25},{2.,-.76},{2.,-2.44},{1.,-3.35},{-1.,-3.35},{-2.,-2.46}});break;
+                case 4:Stroke(U,{{1.,-3.35},{1.,3.35},{-2.23,-.83},{-2.23,-1.41},{2.33,-1.41}});break;
+                case 5:Stroke(U,{{2.,3.35},{-1.75,3.35},{-2.,.41},{1.03,.41},{2.,-.6},{2.,-2.4},{1.,-3.35},{-1.,-3.35},{-2.,-2.4}});break;
+                case 6:case 8:case 9:{
+                    const int N=Number%10;
+                    if(N!=6) Stroke(U,{{2.,0.},{2.,2.51},{1.12,3.35},{-1.,3.35},{-2.,2.51},{-2.,.83},{-1.,0.},{1.,0.},{2.,.85}});
+                    else Stroke(U,{{-2.,-.85},{-2.,1.35},{.18,3.35}});
+                    if(N!=9) Stroke(U,{{-2.,0.},{-2.,-2.51},{-1.12,-3.35},{1.,-3.35},{2.,-2.51},{2.,-.83},{1.,0.},{-1.,0.},{-2.,-.85}});
+                    else Stroke(U,{{2.,.85},{2.,-1.35},{-.18,-3.35}});
+                    break;
+                }
+                case 7:Stroke(U,{{-2.,3.35},{2.,3.35},{-.98,-3.35}});break;
+            }
         }
-        for(double S:{-1.,1.}) M.Line(Plate+S*10.*Y-Z*.4,Plate+S*13.*Y-Z*.4,-X,.82,Hide);
+        if(!Front) {
+            M.Line(Point(-13.49,-5.38),Point(13.49,-5.38),Normal,.5,FColor(33,74,122,159));
+            M.Line(Point(-7.31,5.11),Point(7.31,5.11),Normal,.65,FColor(33,74,122,159));
+        }
     }
 
     // Topology is constant across all recorded gears/RPM. The readout
@@ -1556,6 +1683,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             auto& Car=Cars[Index];
             Car.Shell=Panels.Install(Owner,PaintFinish);
             Registration(Trim,Body.PlatePos,Index+1);
+            if(Id==3) Registration(Trim,Body.Skin(Body.D.Nose,0.,.426)+X*2.37,Index+1,true);
             Trim.Install(Owner,Surface);
             Trim.P.SetNum(Start,EAllowShrinking::No);
             Trim.N.SetNum(Start,EAllowShrinking::No);
