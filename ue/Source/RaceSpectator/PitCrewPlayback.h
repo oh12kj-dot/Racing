@@ -57,6 +57,8 @@ private:
     int32 LastVisible[Cars]={};
     double BodyLift[Cars]={};
     uint8 WheelOffByCar[Cars]={};
+    double Gt3LegGap[Cars]={};
+    double Gt3WheelRoom[Cars]={};
     int32 JackSamples=0,TireSamples=0;
     int32 ReadyNow=0,ApproachNow=0,ReleaseNow=0,ApproachSamples=0,ReleaseSamples=0;
     double MinReadyMargin=1000.;
