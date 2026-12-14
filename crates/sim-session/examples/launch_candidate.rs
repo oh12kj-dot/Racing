@@ -120,6 +120,8 @@ fn solo(name:&str, straight:bool){
     use sim_vehicle::powertrain::RoadStart;
     let measure_launch=name.starts_with("road_");
     if measure_launch {
+        // Enable the exact race gate even in this deliberately empty fixture.
+        w.enable_road_opening_protection();
         w.set_road_start_modes(&[RoadStart::Staging]);
         for _ in 0..120 {
             w.step_sim_tick_with_overrides(&[Some(sim_core::STATIONARY_HOLD)]);
