@@ -27,12 +27,42 @@ fn main() {
     let mut touches = 0;
     let mut clear_total = 0;
     let mut max_g = 0.0_f64;
+    let mut deepest = (0.0_f64,0,0,0.0_f64,0.0_f64);
+    let mut nonfinite = 0u32;
+    let mut trains=0u32;
+    let mut first_checked=false;
     while race.sim_tick() < limit {
         race.step(1);
         let tick = race.sim_tick();
         let world = race.world();
         let track = world.track();
         let cars = race.car_status();
+        for c in &cars {
+            nonfinite += u32::from(![c.s,c.t,c.speed_mps].iter().all(|v|v.is_finite()));
+            let (lo,hi) = world.racing_line_of(VehicleId(c.car as usize)).unwrap()
+                .corridor().white_bounds(c.s);
+            let out=(lo-c.t).max(c.t-hi);
+            if out > deepest.0 {
+                deepest=(out,tick,c.car+1,c.s,c.t);
+                if out > 1.5 && tick%5==0 {
+                    let d=world.driver(VehicleId(c.car as usize)).unwrap();
+                    println!("EDGE {tick} #{} s={:.2} t={:.2} kmh={:.2} outside={:.3} strip={:?} target={:?} steer={:.3}",
+                        c.car+1,c.s,c.t,c.speed_mps*3.6,out,d.plan().road_strip_at(track,c.s),d.target_restriction(),d.last_input().steer);
+                }
+            }
+        }
+        if !first_checked && cars.iter().any(|c|c.laps>=5) {
+            first_checked=true;
+            println!("CHECKER {tick} leader={:?}",cars.iter().find(|c|c.position==1).map(|c|c.car+1));
+        }
+        if tick>1800 && !first_checked {
+            trains += u32::from(cars.iter().any(|c| c.speed_mps<16.667 &&
+                world.racing_line_of(VehicleId(c.car as usize)).unwrap().speed_profile().v_at(c.s)>27.8 &&
+                cars.iter().filter(|o| {
+                    let ds=track.signed_delta_s(c.s,o.s);
+                    o.car!=c.car && (0.0..30.0).contains(&ds) && (o.t-c.t).abs()<2.0 && o.speed_mps<16.667
+                }).count()>=2));
+        }
         let force: Vec<_> = world
             .vehicles()
             .iter()
@@ -148,6 +178,10 @@ fn main() {
         }
     }
     println!("TOTAL touches={touches} strong={severes} maxg={max_g:.2} clear={clear_total} longest={longest:?}");
+    let cars=race.car_status();
+    println!("RESULT ticks={} finish={} dnf={} stops={} nonfinite={nonfinite} passes={} trains={trains} deepest={deepest:?}",
+        race.sim_tick(), cars.iter().filter(|c|c.laps>=5 && c.dnf_reason==0).count(),
+        cars.iter().filter(|c|c.dnf_reason!=0).count(), cars.iter().map(|c|c.stops).sum::<u32>(),race.passes().len());
     for (key, n) in &slow_causes {
         println!("CAUSE {n} {key}");
     }
