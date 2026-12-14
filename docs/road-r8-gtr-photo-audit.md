@@ -102,7 +102,7 @@ The revised version still needs a fresh native visual check.
 
 | Standalone fit check | R8 | GT-R |
 |---|---:|---:|
-| all installed in one CPU view (triangles)¹ | 232,918 | 254,060 |
+| all installed in one CPU view (triangles)¹ | 233,694 | 254,836 |
 | non-finite and indexed zero-area faces | 0 | 0 |
 | body paint length / width² / roof, cm | 442.89 / 193.83 / 123.60 | 470.84 / 189.5 nominal / 137.00 |
 | front tire to sampled paint, nominal / +4.5 cm jounce³ | 4.28 / 1.04 cm | 4.25 / 1.05 cm |
@@ -135,3 +135,15 @@ and 1.12 / 1.39 / 1.12 cm for GT-R, excluding the hands intended to grip
 the rim. At +/-71 degrees the smallest was 0.78 cm and 0.97 cm. This
 checks the static mounting attachment and the analytic forearm envelope,
 not GPU visibility, cloth wrinkles or a full swept-triangle proof.
+
+### Dual-clutch footwells
+
+Replaced the three tubular placeholders with brake, accelerator and a
+fixed left footrest, using the two left-hand-drive cockpit photos. The
+stamped plates have backed returns and separate grip grooves. The widest
+treads remain separated laterally by at least 4.63 cm (R8) and 4.86 cm
+(GT-R) in the static check. The two fixed mounts return to the floor; the
+brake's shank extends up into the pedal bulkhead. The rough passenger-eye
+and focused pedal-box CPU projections show the three separate mounting
+surfaces without the old visible rods. Neither model currently animates
+legs or feet, so this is not a foot-to-pedal contact or foot-animation test.

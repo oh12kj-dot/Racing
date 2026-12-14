@@ -505,13 +505,44 @@ namespace HeroRoad
         Doors(M,Skin);
         Dash(M,Skin);
         Tunnel(M,R8);
-        // Pedals and a resting foot ledge beneath the supported column.
-        for(int I=0;I<3;++I) {
-            const double U=-Y0-12.61+I*10.03;
-            M.Rod({70.,U,24.0},{65.3,U,39.35},I==0?2.06:1.52,Satin,10,.58);
-            for(int J=0;J<5;++J)
-                M.Line({67.9-J*.77,U-1.25,27.29+J*2.02},{67.9-J*.77,U+1.25,27.29+J*2.02},-X,.22,Seal);
-        }
+        // Both road trims use a dual-clutch transmission. One fixed
+        // footrest on the left and two tread plates, not three upright sticks.
+        const auto Tread=[&](FVector Centre,double HalfW,double HalfH,double Cant,
+            bool Fixed,FColor Finish,int32 Flutes)
+        {
+            const auto Point=[&](double U,double V,double D){
+                return Centre+FVector(Cant*V+D,U,V);
+            };
+            M.Skin(5,24,[&](int J,double A){
+                constexpr double Scale[]={.894,.991,1.,.984,.926};
+                constexpr double D[]={-.29,-.12,.16,.57,.91};
+                return Point(Scale[J]*HalfW*FMesh::Round(FMath::Cos(A),.53),
+                    Scale[J]*HalfH*FMesh::Round(FMath::Sin(A),.58),D[J]);
+            },Finish);
+            const FVector Normal=(-X+Z*Cant).GetSafeNormal();
+            for(int J=0;J<Flutes;++J)
+            {
+                const double V=HalfH*(.73-1.46*J/FMath::Max(1,Flutes-1));
+                M.Line(Point(-HalfW*.727,V,-.333),Point(HalfW*.727,V,-.333),Normal,
+                    J%3==0?.55:.39,Seal);
+            }
+            // Offset brackets are behind the player-facing tread plate.
+            // The floor-mounted accelerator/footrest and the hanging
+            // brake have different attachment points, all below the cowl.
+            if(Fixed) {
+                const double Toe=Point(0.,-HalfH,.37).X;
+                M.Loft({{Toe,HalfW*.72,Centre.Z-HalfH-.77,Centre.Z-HalfH+1.64,Centre.Y},
+                    {Toe+7.07,HalfW*.72,Centre.Z-HalfH-.65,Centre.Z-HalfH+2.02,Centre.Y}},
+                    Lower,.55,14);
+            } else {
+                M.Rod(Point(0.,.49*HalfH,.59),Point(0.,HalfH+7.76,6.1),HalfW*.27,Lower,12,.70);
+            }
+        };
+        // Relative placement from the LHD cockpit images. The lower edge
+        // of the dead pedal ends in the mat; the footplates stay separated.
+        Tread({76.1,-Y0-20.7,34.0},R8?4.02:4.33,11.90,.38,true,Satin,10);
+        Tread({72.9,-Y0-2.82,32.97},R8?4.52:4.31,R8?4.15:3.86,.31,false,Satin,5);
+        Tread({74.9,-Y0+9.10,31.1},R8?2.77:2.75,8.26,.37,true,Satin,8);
         const FHeroDriverPose Rig=HeroDriverRig(Skin.Model);
         const FVector Head=Rig.Helmet;
         M.Oval(Head+FVector(-8.55,0.,-32.7),{9.2,14.7,18.1},Fabric,26);
