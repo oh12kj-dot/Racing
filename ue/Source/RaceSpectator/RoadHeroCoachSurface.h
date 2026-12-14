@@ -156,7 +156,14 @@ namespace HeroRoad
             const double Corner=R8()?0.:
                 Ease((Rear+56.-S.X)/56.)*(3.14*Ease((.49-V)/.49)+
                     2.93*Ease((V-.77)/.23)-.72*Bell((V-.68)/.14));
-            return S.W-Round-SillTuck-UpperDoor-Corner;
+            // The blade/door transition is a concavity pinched between two
+            // light-catching rails. The GT-R's sill kicks up behind it.
+            const double Waist=Ease((S.X+110.)/46.)*Ease((101.-S.X)/57.);
+            const double Crease=R8()?1.62*Bell((V-.796+.026*Ease((S.X+60.)/84.))/.066)
+                    -1.27*Bell((V-.39)/.24)+1.16*Bell((V-.178)/.071):
+                1.11*Bell((V-.77)/.070)-1.25*Bell((V-.38)/.19)
+                    +2.16*Bell((V-.229+.063*Ease((S.X+66.)/71.))/.086);
+            return S.W-Round-SillTuck-UpperDoor-Corner+Waist*Crease;
         }
         double NoseX(bool IsFront,double U) const
         {
@@ -167,7 +174,7 @@ namespace HeroRoad
         {
             const double A=FMath::Abs(U);
             if(IsFront)
-                return -(R8()?17.7:26.8)*Ease((A-.29)/.71)*Ease((V-.43)/.57);
+                return -(R8()?19.3:30.0)*Ease((A-.32)/.68)*Ease((V-.46)/.54);
             // A rolled rear corner set in behind the tail lamp lens, and a
             // lower carbon ledge that turns into the quarter instead of a box.
             if(R8())
@@ -177,32 +184,90 @@ namespace HeroRoad
                 (1.-A*A)*1.57*Bell((V-.665)/.112)+
                 2.32*Ease((V-.787)/.213)*(1.-A*A);
         }
-        FVector Side(double Q,double V,double Sign,double Inset=0.) const
+        // A single continuous tooling surface in x / half-width / height.
+        // Previously Deck, Side and Face met with three unrelated normals,
+        // and the light-sensitive ridge ran across the nose like a box lid.
+        // Form the rolls before cutting any lights or radiator mouths, so
+        // all three panels, plus the recessed hardware, share the same die.
+        FVector Surface(double Q,double U,double V) const
         {
-            const FStation D=Station(Q);
-            const double Z0=ArchZ(Q,D);
-            const double Tip=TipSweep(true,1.,V)*Ease(1.-(Front-Q)/47.)
-                +TipSweep(false,1.,V)*Ease(1.-(Q-Rear)/24.);
-            return {Q+Tip,Sign*(WidthAt(D,V)-Inset),FMath::Lerp(Z0,D.Belt,V)};
-        }
-        FVector Deck(double Q,double U) const
-        {
-            const FStation S=Station(Q); const double A=FMath::Abs(U);
-            const double Heel=Ease(1.-(Q-Rear)/P.RearRoll),Lip=Ease(1.-(Front-Q)/P.FrontRoll);
-            const double X0=Q+(NoseX(true,U)-Front)*Lip+(NoseX(false,U)-Rear)*Heel+
-                TipSweep(true,U,1.)*Ease(1.-(Front-Q)/47.)+TipSweep(false,U,1.)*Ease(1.-(Q-Rear)/24.);
+            const bool FrontEnd=Q>0.;
+            const double Reach=FrontEnd?Front:-Rear;
+            const double Distance=Reach-FMath::Abs(Q);
+            const double Corner=Ease((FMath::Abs(Q)-F.Axle-41.)/18.);
+            const FPress Die=R8()?FPress{17.8,12.8,.137,.131,.195}:
+                                      FPress{17.2,16.4,.152,.132,.169};
+            RollEdge(Reach,Die,.077*Corner,Q,U,V);
+            const double A=FMath::Abs(U);
+            const FStation S=Station(Q);
+            const double Lip=Ease(1.-(Reach-FMath::Abs(Q))/(FrontEnd?P.FrontRoll:P.RearRoll));
+            const double Run=Ease(1.-(Reach-FMath::Abs(Q))/(FrontEnd?52.:29.));
+            const double FaceBow=(FrontEnd?R8()?.92:.77:1.35)*FMath::Sin(PI*V)*(1.-A*A);
+            double X0=Q+(NoseX(FrontEnd,U)-(FrontEnd?Front:Rear))*Lip+
+                TipSweep(FrontEnd,U,V)*Run+(FrontEnd?1.:-1.)*FaceBow*Lip;
+            double Y0=U*WidthAt(S,V);
             const double C=FMath::Lerp(S.Mid,S.Belt,FMath::Pow(A,R8()?2.5:3.));
             double Offset=0.;
             if(Q>BayFront) {
                 const double Edge=Ease((Q-BayFront)/19.)*Ease((Front-Q)/17.);
-                Offset=Edge*((R8()?-.64:-.36)*Bell((A-.53)/.09)
-                    +(R8()?1.27:1.66)*Bell((A-.82)/.12));
+                const double Blade=Ease((Q-BayFront)/(Front-BayFront));
+                const double Power=R8()?.66-.221*Blade:.65-.227*Blade;
+                Offset=Edge*((R8()?-1.64:-1.39)*Bell((A-Power)/.082)
+                    +(R8()?2.04:2.41)*Bell((A-.82)/.127)+
+                    (R8()?.37:1.12)*Bell(A/.345));
+                if(!R8()) Offset-=.79*Bell((A-.414-.0011*(Q-160.))/.063)*Bell((Q-167.)/14.8);
             }
-            if(!R8()&&Q>126.&&Q<201.) {
-                const double Port=Bell((A-.414-.0011*(Q-160.))/.063)*Bell((Q-167.)/14.8);
-                Offset-=.79*Port;
+            const double Crest=C+Offset*Ease((1.-A)*12.);
+            double Z0=FMath::Lerp(ArchZ(Q,S),Crest,V);
+            if(Distance<52. && FrontEnd) {
+                // Outboard headlight tips chase the arch, the middle plane
+                // turns under the hood edge. Compression ends before the hub.
+                const double Wing=R8()?.90:.84;
+                Z0+=Run*V*((R8()?3.61:6.29)*Bell((A-Wing)/.229)
+                    -(R8()?1.61:1.35)*Bell(A/.43));
+                X0+=Lip*(R8()?
+                    1.77*Bell((V-.623)/.084)*Bell((A-.807)/.199)
+                    -2.68*Bell((V-.312)/.207)*Bell((A-.733)/.169):
+                    2.16*Bell((V-.578)/.089)*Bell((A-.764)/.227)
+                    -2.40*Bell((V-.294)/.251)*Bell((A-.786)/.174));
             }
-            return {X0,U*WidthAt(S,1.),C+Offset*Ease((1.-A)*12.)};
+            if(!FrontEnd && Distance<41.) {
+                const double Tuck=Ease((A-.48)/.52);
+                const double Below=Ease((.405-V)/.396);
+                // Return the diffuser ends into the body instead of
+                // finishing on two square vertical posts beside the pipes.
+                X0+=Run*Sq(A)*(R8()?4.46:5.36)*Below;
+                Y0-=U*Run*Tuck*Below*(R8()?3.84:4.52);
+                Z0+=Run*Tuck*Below*(R8()?3.27:3.82);
+                if(R8()) {
+                    X0+=Run*2.14*Bell((V-.598)/.182)*Bell(A/.64);
+                    Z0+=Run*(1.55-2.84*Sq(A))*V;
+                } else {
+                    // Continuous pressed return below the GT-R's two pairs
+                    // of circular lamps, including the recessed plate box.
+                    const double Ledge=.615-.042*Ease((A-.437)/.422);
+                    const double Edge=Ease((.425+.081*(V-.492)-A)/.16)
+                        *Ease((V-.348)/.077)*Ease((.659-V)/.075);
+                    X0+=Run*(5.14*Edge+2.04*Bell((V-Ledge)/.058)
+                        -1.20*Bell((V-.448)/.137)*Bell((A-.724)/.214));
+                    X0+=Run*2.45*Ease((V-.795)/.2)*Tuck;
+                    Z0-=Run*2.94*Sq(A)*V;
+                }
+            }
+            return {X0,Y0,Z0};
+        }
+        FVector Side(double Q,double V,double Sign,double Inset=0.) const
+        {
+            return Surface(Q,Sign,V)-Y*(Sign*Inset);
+        }
+        FVector Deck(double Q,double U) const { return Surface(Q,U,1.); }
+
+        template<class Param>
+        void Sheet(FMesh& M,EPressFace Type,int Rows,int Columns,Param Coord,FColor Colour) const
+        {
+            FormPanel(M,Front,-Rear,[&](double Q,double U,double V){
+                return Surface(Q,U,V);
+            },Type,Rows,Columns,Coord,Colour);
         }
         double RailVal(double T,double FCanopy::*M) const
         {
@@ -248,13 +313,7 @@ namespace HeroRoad
 
         FVector Face(bool IsFront,double U,double V,double Recess=0.) const
         {
-            const double Q=IsFront?Front:Rear;
-            const FStation S=Station(Q);
-            const double A=FMath::Abs(U),Polarity=IsFront?1.:-1.;
-            const double Bowl=!(V>0. && V<1.)?0.:
-                FMath::Sin(PI*V)*(1.-A*A)*(IsFront?(R8()?.92:.77):1.35);
-            return {NoseX(IsFront,U)+TipSweep(IsFront,U,V)+Polarity*(Bowl-Recess),
-                U*WidthAt(S,V),FMath::Lerp(S.Sill,Deck(Q,U).Z,V)};
+            return Surface(IsFront?Front:Rear,U,V)-X*(IsFront?Recess:-Recess);
         }
 
         void GroundAndWells(FMesh& M) const
@@ -317,49 +376,83 @@ namespace HeroRoad
                             const double T=FMath::Lerp(A0,B0,J/double(Rows-1));
                             const double A=Q(Sign>0.?N-1-K:K); const FVector B=Port(A);
                             const double V=!InletRun?T:Part==0?T*B.X:Part==1?FMath::Lerp(B.X,B.Y,T):FMath::Lerp(B.Y,1.,T);
-                            const double Dug=InletRun&&Part==1 ? Depth*B.Z*Ease(FMath::Min(T,1.-T)*6.2) :0.;
+                            const double Blade=R8()?.25+.75*Ease((A+65.)/16.):1.;
+                            const double Dug=InletRun&&Part==1 ? Depth*B.Z*Blade*Ease(FMath::Min(T,1.-T)*6.2) :0.;
                             return Side(A,V,Sign,Dug);
                         },Colour);
                     };
-                    if(!InletRun) { Band(0,0.,Paint); continue; }
-                    const double Inset=R8()?3.55:1.46;
+                    if(!InletRun) {
+                        Sheet(M,EPressFace::Side,15,N,[&](int J,int K){
+                            return FVector(Q(K),Sign,J/14.);
+                        },Paint);
+                        continue;
+                    }
+                    const double Inset=R8()?5.3:1.46;
                     Band(0,0.,Paint);
                     Band(1,Inset,Paint,0.,.11);
-                    Band(1,Inset,R8()?(Segment<=3?FColor(101,111,118,129):Seal):Seal,.11,.875);
+                    Band(1,Inset,R8()?(Segment<=4?FColor(153,160,168,126):Seal):Seal,.11,.875);
                     Band(1,Inset,Paint,.875,1.);
                     Band(2,0.,Paint);
                 }
                 if(R8()) {
                     for(int J=0;J<5;++J) {
-                        const double Q=-90.8+J*4.06;
+                        const double Q=-52.6+J*1.72;
                         const double Ramp=Ease((Q+115.)/14.)*Ease((-39.-Q)/19.);
                         const double C=.66-.072*Ease((Q+98.)/59.);
-                        const FVector A=Side(Q,C-.161*Ramp,Sign,3.41*Ramp);
-                        const FVector B=Side(Q+1.96,C+.129*Ramp,Sign,3.42*Ramp);
+                        const FVector A=Side(Q,C-.161*Ramp,Sign,4.7*Ramp);
+                        const FVector B=Side(Q+.35,C+.129*Ramp,Sign,4.71*Ramp);
                         M.Line(A,B,Sign*Y,.27,Net);
                     }
                 } else {
                     const FVector A=Side(98.6,.756,Sign,.92),B=Side(107.3,.806,Sign,.91);
                     M.Rod(A,B,.31,Satin,10,.66);
                 }
-                const auto Door=[&](double Q0,double Q1,double V0,double V1){
-                    for(int I=0;I<20;++I){
-                        const double A=I/20.,B=(I+1.)/20.;
-                        M.Line(Side(FMath::Lerp(Q0,Q1,A),FMath::Lerp(V0,V1,A),Sign)-Y*(Sign*.02),
-                            Side(FMath::Lerp(Q0,Q1,B),FMath::Lerp(V0,V1,B),Sign)+Y*(Sign*.13),Sign*Y,.14,Seal);
-                    }
+                // The sill folds under the body. Its outer face is a separate
+                // carbon extrusion on the Nissan and a bright blade on the Audi.
+                const auto Sill=[&](double T,double V) {
+                    const double Q=FMath::Lerp(R8()?-88.:-94.,R8()?87.:93.,T);
+                    const double Tip=Sq(Sq(2.*T-1.));
+                    return Side(Q,(.018+.082*V+.074*Tip*V),Sign) +
+                        Y*(Sign*((R8()?1.52:2.17)*FMath::Sin(PI*V)-.22))-
+                        Z*((1.-V)*(R8()?1.35:2.28));
                 };
-                if(R8()) { Door(79.,80.,.24,.994);Door(79.,-41.,.24,.25);Door(-41.,-68.,.25,.995); }
-                else { Door(69.,79.,.30,.997);Door(69.,-62.,.30,.27);Door(-62.,-84.,.27,.993); }
-                const FVector Pull=Side(R8()?-55.:-64.,R8()?.924:.895,Sign);
+                M.Patch(6,51,[&](int J,int K) {
+                    return Sill((Sign>0.?50-K:K)/50.,J/5.);
+                },R8()?Satin:Carbon);
+                // Lay the shut over the *same* contoured door; a series of
+                // straight chords with the leading end buried broke into dots.
+                const auto Door=[&](double Q0,double Q1,double V0,double V1){
+                    const int Samples=FMath::Abs(Q1-Q0)>49.?55:34;
+                    const auto At=[&](double T){
+                        return Side(FMath::Lerp(Q0,Q1,T),FMath::Lerp(V0,V1,T),Sign,-.155);
+                    };
+                    for(int I=0;I<Samples;++I) M.Line(At(I/double(Samples)),At((I+1.)/Samples),Sign*Y,.338,Seal);
+                };
+                if(R8()) {
+                    Door(79.,80.,.22,.994);Door(79.,-36.,.22,.213);
+                    Door(-36.,-41.,.213,.273);Door(-41.,-38.,.273,.899);Door(-38.,-59.,.899,.996);
+                } else {
+                    Door(69.,79.,.25,.997);Door(69.,-59.,.25,.245);
+                    Door(-59.,-64.,.245,.288);Door(-64.,-84.,.288,.993);
+                }
+                const auto Hood=[&](double T){
+                    const double Q=FMath::Lerp(BayFront,Front-(R8()?3.3:5.8),T);
+                    const double L=R8()?.647-.274*Ease(T):.644-.073*Ease(T);
+                    return Deck(Q,Sign*L)+Z*.129;
+                };
+                for(int J=0;J<55;++J) M.Line(Hood(J/55.),Hood((J+1.)/55.),Z,.317,Seal);
+                const FVector Pull=Side(R8()?-46.:-64.,R8()?.939:.895,Sign);
                 M.Rod(Pull-X*4.4,Pull+X*3.45,.66,Seal,14,.66);
                 M.Rod(Pull-X*3.4+Y*(Sign*.37),Pull+X*2.55+Y*(Sign*.37),.42,R8()?Satin:Chrome,12,.81);
                 const auto DeckRun=[&](double A,double B,bool Bay){
                     const int32 N=FMath::Max(3,int32((B-A)*.63)+1);
-                    M.Patch(N,23,[&](int J,int K){
+                    // The quarter between canopy and arch is narrow. Spend
+                    // the density on the pressed hood, not on the glass edge.
+                    const int32 Width=Bay?10:26;
+                    Sheet(M,EPressFace::Deck,N,Width,[&](int J,int K){
                         const double Q=FMath::Lerp(A,B,J/double(N-1));
                         const double Inner=Bay?FootU(Q):0.;
-                        return Deck(Q,Sign*FMath::Lerp(Inner,1.,Sign>0.?1.-K/22.:K/22.));
+                        return FVector(Q,Sign*FMath::Lerp(Inner,1.,K/double(Width-1)),1.);
                     },Paint);
                 };
                 DeckRun(Rear,BayRear,false);DeckRun(BayRear,BayFront,true);DeckRun(BayFront,Front,false);
@@ -424,13 +517,32 @@ namespace HeroRoad
                     Band(GlazingMesh,I,A,B,[&](double T){return FVector2D(Sign*QuarterTop(T),Sign*.965);},GlassTint);
                 }
             }
+            // Project the ceramic border back onto the curved pane.
+            // Do not tint the whole rear window or hide the R8 engine bay.
+            for(double T0:{.17, double(P.RearGlassEnd)-.119,
+                           double(P.FrontGlassStart), double(P.RailCount-1)-.214}) {
+                const bool Back=T0<P.RearGlassEnd;
+                M.Patch(3,29,[&](int J,int K){
+                    const double T=T0+.051*J;
+                    return Canopy(T,(1.-K/14.)*(Back?BackGlassEdge(T):.679),.127);
+                },Seal);
+            }
+            if(!R8()) for(int J=0;J<11;++J) {
+                const double T=.572+.282*J;
+                const auto Point=[&](int K) {
+                    return Canopy(T,BackGlassEdge(T)*(K/9.-1.),.132);
+                };
+                for(int K=0;K<18;++K) M.Line(Point(K),Point(K+1),Z,.088,FColor(79,64,49,116));
+            }
             // Join the glass/deck extremities to close the cowl and rear
             // quarter; do not fill the cabin between the seats.
             for(double T:{0.,double(P.RailCount-1)}) {
                 M.Patch(4,40,[&](int J,int K){
                     const double U=-1.+2.*K/39.;
                     const double Q=RailVal(T,&FCanopy::X);
-                    return FMath::Lerp(Deck(Q,U*FootU(Q)),Canopy(T,U),J/3.);
+                    // At |u|=1 both positions coincide. A small pressed foot
+                    // ends below the cowl, not in a row of zero normals.
+                    return FMath::Lerp(Deck(Q,U*FootU(Q))-Z*.32,Canopy(T,U),J/3.);
                 },Seal);
             }
         }

@@ -4,7 +4,7 @@
 // Japanese FL5 and ZN8 geometry, axle midpoint origin, measurements in cm.
 constexpr FShape CivicGr86Dimensions[]={
     {136.75,230.67,231.292,95.08,140.48,32.08,32.08, 63.,208.,-7.,119.,67., 79.,86.,94.,95.,95.},
-    {128.75,209.996,219.77,89.12,128.0,31.46,31.46, 59.,163.,-3.,73.,57., 66.,80.,85.,87.1,87.8}
+    {128.75,209.996,220.65,89.12,128.0,31.46,31.46, 59.,163.,-3.,73.,57., 66.,80.,85.,87.1,87.8}
 };
 
 struct FCivicGr86Coach
@@ -24,7 +24,9 @@ struct FCivicGr86Coach
         const double A=FMath::Abs(Q),B=FMath::Abs(U);
         const bool Front=Q>0.;
         const double E=Front?D.Nose:D.Tail;
-        const double Over=Ease((A-D.Axle-29.)/(E-D.Axle-29.));
+        const double Run=E-D.Axle-35.;
+        const double Travel=Sat((A-D.Axle-35.)/Run);
+        const double Over=Ease(Travel);
         const double Arch=Bell((A-D.Axle)/(Civic?51.:48.));
         // Match the long pressed shoulder, not separate recessed rectangles
         // on individual doors. A single shallow lengthwise falloff avoids
@@ -37,29 +39,38 @@ struct FCivicGr86Coach
             -(Civic?6.8:5.6)*Sq(Sq(B))+(Front?(Civic?1.76:2.8)*Bell(B/.4)*Bell((Q-143.)/66.):0.);
         const double TailRolloff=Front?0.:(Civic?1.1:5.72)*Bell((Q+D.Tail-11.)/17.)*(1.-.75*Sq(B));
         const double Crease=Civic
-            ? .78*Bell((V-.779-.034*Ease((Q+98.)/204.))/.085)*Aero
-                +.68*Bell((V-.232)/.120)*Aero-.71*Bell((V-.455)/.31)*Aero
-            : -1.15*Bell((V-.439+.051*Ease((Q+91.)/174.))/.257)*Aero
-                +1.13*Bell((V-.258)/.091)*Aero
+            ? 1.08*Bell((V-.779-.034*Ease((Q+98.)/204.))/.054)*Aero
+                +1.21*Bell((V-.232)/.086)*Aero-.92*Bell((V-.455)/.31)*Aero
+            : -1.75*Bell((V-.439+.051*Ease((Q+91.)/174.))/.225)*Aero
+                +1.92*Bell((V-.217+.048*Ease((Q+67.)/127.))/.075)*Aero
                 -.64*Bell((Q-75.)/25.)*Bell((V-.645)/.32);
         const double Y0=D.Width-(Civic?3.34:5.15)*(1.-Arch)-2.48*Over
             -(Civic?6.9:6.3)*Sq(1.-V)-(Civic?2.7:4.1)*Sq(Sq(V))+Crease +
             1.14*Arch*Bell((V-.63)/.18);
-        const double Roll=Over*((Civic?8.2:12.0)*Sq(B)+(Civic?14.9:20.5)*Sq(Sq(B))
-            +(Civic?4.5:6.5)*Sq(1.-V)+2.3*Sq(V));
+        // The old smoothstep x return could turn back on itself between
+        // the arch and the nose on the 86. Bound the draw and its slope;
+        // retain the original vertical taper and the final fascia position.
+        const double Advance=1.028*Travel*Travel/(Travel+.028);
+        const double Roll=(Civic?8.2:12.0)*Sq(B)+(Civic?14.9:20.5)*Sq(Sq(B))
+            +(Civic?4.5:6.5)*Sq(1.-V)+2.3*Sq(V);
         const double LampSweep=Front?
-            Over*(Civic?8.32:18.7)*Bell((B-.801)/.26)*Bell((V-.868)/.189):
-            Over*(Civic?5.65:7.2)*Bell((B-.86)/.23)*Bell((V-.762)/.269);
-        const double FaceNatural=Over*(Front
+            (Civic?8.32:18.7)*Bell((B-.801)/.26)*Bell((V-.868)/.189):
+            (Civic?5.65:7.2)*Bell((B-.86)/.23)*Bell((V-.762)/.269);
+        const double FaceNatural=Front
             ? (Civic?3.85:5.95)*Bell((B-.73)/.21)*Bell((V-.48)/.20)
-            : (Civic?3.82:3.3)*Bell((V-.61)/.21)*Bell(B/.83));
+                +(Civic?1.05:1.45)*Bell((V-.577)/.081)*Bell((B-.801)/.156)
+            : (Civic?3.82:3.3)*Bell((V-.61)/.21)*Bell(B/.83)
+                +(Civic?2.33:2.62)*Bell((V-(Civic?.759:.682))/.041)*Bell(B/.712)
+                -(Civic?1.68:1.41)*Bell((V-.457)/.082)*Bell((B-.74)/.189);
+        const double Draw=Advance*DrawLimit(Roll+LampSweep+FaceNatural,.867*Run);
         // Longitudinal crease and hood/bumper die meet on the same parametric
         // rails, not panels with different projected positions.
         const double Lower=Front?(Civic?12.45:13.0):(Civic?12.9:13.3);
         const double LampHeight=Front?Over*(Civic?1.43:6.32)*Bell((B-.771)/.222):0.;
         const double ApronLift=Front?0.:Over*(Civic?2.92:7.35)*Bell((B-.674)/.185)*Bell((V-.225)/.152);
         const double Z0=FMath::Lerp(Lower,Deck+Crown+TailRolloff+LampHeight,V)+ApronLift;
-        return {Q+(Front?-1.:1.)*(Roll+LampSweep+FaceNatural),U*Y0,Z0};
+        const FVector Pt(Q+(Front?-Draw:Draw),U*Y0,Z0);
+        return Front?Pt:LicenseReturn(Pt,D,Civic?5:6,Over);
     }
 
     double ArchHeight(double R,double A) const
@@ -152,7 +163,12 @@ struct FCivicGr86Coach
             const auto Seam=[&](double A,double B,int N,FColor Tone) {
                 M.Patch(2,N,[&](int I,int K){
                     const double H=.104+.88*K/(N-1.);
-                    return Skin(FMath::Lerp(A,B,H)+.245*I,S,H)+S*Y*.10;
+                    // The trailing door follows the wheel opening, not a
+                    // straight segment that crosses the exposed tyre.
+                    const double Q=Civic&&B<-120.?
+                        -96.-5.5*Ease((H-.26)/.37)-33.7*Ease((H-.588)/.398):
+                        FMath::Lerp(A,B,H);
+                    return Skin(Q+.356*I,S,H)+S*Y*.156;
                 },Tone);
             };
             Seam(Civic?35.:45.,Civic?55.:49.,38,Black);
@@ -160,6 +176,12 @@ struct FCivicGr86Coach
                 Seam(-66.,-82.,36,Black);
                 Seam(-102.,-139.,34,Black);
             } else Seam(-75.,-89.,30,Black);
+            const auto Hood=[&](int I) {
+                const double T=I/61.;
+                const double Q=FMath::Lerp(D.Cowl,D.Nose-3.2,T);
+                return Skin(Q,S*(Civic?.752-.117*Ease(T):.697-.236*Ease(T)))+Z*.132;
+            };
+            for(int I=0;I<61;++I) M.Line(Hood(I),Hood(I+1),Z,.313,Black);
             for(double Q:{-49.,-114.})
             {
                 if(!Civic && Q<-90.) continue;
@@ -229,6 +251,9 @@ struct FCivicGr86Coach
                 M.Patch(4,49,[&](int J,int K) {
                     return Pane(K/24.-1.,Endcap?FMath::Lerp(End,1.,J/3.):FMath::Lerp(0.,Start,J/3.));
                 },Black);
+            if(!Front&&Civic) RearStop(M,Stop,[&](double V,double U){
+                return Pane(U,V)-Z*.279;
+            },.915,.237);
             if(!Front) for(int K=1;K<=10;++K)
                 M.Patch(2,35,[&](int J,int I) {
                     return Pane(W*.953*(I/17.-1.),.067+K*.073+J*.0019)-Z*.37;
@@ -296,8 +321,21 @@ struct FCivicGr86Coach
     void Fascia(bool Front)
     {
         const double Q=Front?D.Nose:-D.Tail,S=Front?1.:-1.;
+        const double RearSplit=Civic?.365:.328;
+        const double LightBase=Civic?.668:.648;
+        // A continuous body-colour return outside the diffuser. On the
+        // Civic it wraps around the central triple tips; on the 86 it
+        // arches over the two separate outlets and dips under the plate.
+        const auto Height=[&](double U,double V){
+            if(Front||V>=LightBase) return V;
+            const double W=FMath::Abs(U);
+            const double Lower=Civic?.311-.196*Ease((W-.448)/.202):
+                .231+.111*Ease((W-.292)/.222)-.247*Ease((W-.741)/.258);
+            return V<=RearSplit?V*Lower/RearSplit:
+                FMath::Lerp(Lower,LightBase,(V-RearSplit)/(LightBase-RearSplit));
+        };
         const auto At=[&](double U,double V,double Dp=0.) {
-            return Skin(Q,U,V)-S*X*Dp;
+            return Skin(Q,U,Height(U,V))-S*X*Dp;
         };
         enum EPort{Painted,Grille,Duct,Headlamp,Taillamp,Outlet};
         const auto Tile=[&](double L,double R,double D0,double D1,EPort Kind,FColor Surround) {
@@ -306,16 +344,19 @@ struct FCivicGr86Coach
             };
             if(Kind==Painted)
             {
-                PressPanel(*this,EPressFace::End,13,39,[&](int J,int K) {
-                    return FVector(Q,FMath::Lerp(L,R,K/38.),FMath::Lerp(D0,D1,J/12.));
+                const int Rows=!Front&&D0>0.?21:13;
+                const int Cols=R-L>1.5?85:41;
+                PressPanel(*this,EPressFace::End,Rows,Cols,[&](int J,int K) {
+                    const double U=FMath::Lerp(L,R,K/double(Cols-1));
+                    return FVector(Q,U,Height(U,FMath::Lerp(D0,D1,J/double(Rows-1))));
                 },Surround);
                 return;
             }
             const bool Lamp=Kind==Headlamp || Kind==Taillamp;
             const double Side=L+R>0.?1.:-1.;
-            const double Power=Kind==Outlet?.64:Kind==Grille?(Civic?.18:.23):
-                Kind==Duct?(Civic&&Front?.31:.34):Kind==Headlamp?(Civic?.52:.64):.36;
-            const auto Inner=[&](double U,double V,double Depth=0.) {
+            const double Power=Kind==Outlet?(Civic?.448:.642):Kind==Grille?(Civic?.18:.23):
+                Kind==Duct?(Civic?.31:.395):Kind==Headlamp?(Civic?.52:.64):Civic?.538:.422;
+            const auto Tool=[&](double U,double V) {
                 const double T=U*Side;
                 double U0=U,V0=V;
                 if(Kind==Headlamp)
@@ -327,23 +368,34 @@ struct FCivicGr86Coach
                 }
                 else if(Kind==Taillamp)
                 {
-                    U0*=Civic?.921:.94;
-                    V0=V*(Civic?.515:.553)*(1.+(Civic?.16:.12)*T)+.17*T+(Civic?.076:.19);
+                    // Separate hatch blades (FL5) and a chamfered C-shaped
+                    // 86 unit. Keep the white indicator inside the same die.
+                    if(Civic) {
+                        U0=Side*(.964*T-.043*V);
+                        V0=.079+.142*T+.61*V*(1.-.23*Sq(T))-.09*Sq(T);
+                    } else {
+                        U0=Side*(.859*T-.058*V+.107*V*Ease((T+.98)/1.91));
+                        V0=.06+.105*T+.605*V*(1.-.147*Sq(T))+.076*Sq(T);
+                    }
                 }
                 else if(Kind==Grille)
                 {
                     const bool Upper=D0>.1;
-                    U0*=Civic?(Upper?.983:.94)*(1.-(Upper?.018:.076)*V):.935*(1.+.15*V);
-                    V0=(Civic?(Upper?.55:.89):.81)*V-(Civic?(Upper?-.139:.035):.13);
+                    U0*=Civic?(Upper?.983:.885)*(1.-(Upper?.018:.115)*V):.833*(1.-.17*V);
+                    V0=(Civic?(Upper?.52:.847):.839)*V-(Civic?(Upper?-.105:.078):.082);
                     if(Civic&&Upper) V0+=.088*Sq(U);
                 }
                 else if(Kind==Duct)
                 {
-                    U0=U*(Civic?.854:.67)*(1.+(Civic?.105:.16)*V)+Side*.085*V;
+                    U0=U*(Civic?.854:.812)*(1.+(Civic?.105:.11)*V)+Side*(Civic?.085:-.107)*V;
                     V0=V*(Civic?.76:.77)-.086*T-(Civic?.085:0.);
                 }
-                else { U0*=Civic?.705:.54; V0=V*.55-.12; }
-                return P(FMath::Clamp(U0,-.992,.992),FMath::Clamp(V0,-.992,.992),Depth);
+                else { U0*=Civic?.703:.59; V0=V*.723-.103; }
+                return FVector2D(FMath::Clamp(U0,-.992,.992),FMath::Clamp(V0,-.992,.992));
+            };
+            const auto Inner=[&](double U,double V,double Depth=0.) {
+                const auto A=Tool(U,V);
+                return P(A.X,A.Y,Depth);
             };
             const auto Ring=[&](int K,FVector2D& XY,FVector2D& Rect) {
                 const double A=S*2.*UE_DOUBLE_PI*K/64.;
@@ -352,10 +404,15 @@ struct FCivicGr86Coach
                 Rect={U/W,V/W};
                 XY={FMesh::Round(U,Power),FMesh::Round(V,Power)};
             };
-            M.Patch(9,64,[&](int J,int K) {
+            // Interpolate in tooling coordinates. A straight chord between
+            // the aperture and panel boundary dented the body and introduced
+            // visible rectangular normal seams at each corner of each lamp.
+            PressPanel(*this,EPressFace::End,12,64,[&](int J,int K) {
                 FVector2D A,B; Ring(K,A,B);
-                const double Blend=J/8.;
-                return FMath::Lerp(P(B.X,B.Y),Inner(A.X,A.Y),Blend)+S*X*.25*4.*Blend*(1.-Blend);
+                const FVector2D C=Tool(A.X,A.Y);
+                const double U=FMath::Lerp(L,R,.5+.5*FMath::Lerp(B.X,C.X,J/11.));
+                const double V=FMath::Lerp(D0,D1,.5+.5*FMath::Lerp(B.Y,C.Y,J/11.));
+                return FVector(Q,U,Height(U,V));
             },Surround,true);
             M.Patch(5,64,[&](int J,int K){
                 FVector2D A,B; Ring(K,A,B);
@@ -414,13 +471,27 @@ struct FCivicGr86Coach
                 }
                 else
                 {
-                    Strip([&](double T){return FVector2D(-.83+1.68*T,.48-.13*Sq(T)-.23*Ease((T-.77)/.23));},
-                        true,Civic?.66:.73,15,Ruby);
-                    Strip([&](double T){return FVector2D(.81-.89*T,-.116-.416*FMath::Sin(T*UE_DOUBLE_PI*.5));},
-                        true,Civic?.71:.82,15,Ruby);
-                    for(int K=0;K<4;++K)
-                        M.Rod(Inner(Side*(.20+.118*K),-.09,3.82),Inner(Side*(.30+.118*K),-.09,3.82),
-                            .381,FColor(132,137,139,130),6);
+                    // The Civic has two active ribbons meeting in a long
+                    // outer hook. The 86 has no red brow across the top.
+                    if(Civic) Strip([&](double T){
+                        return FVector2D(-.951+1.663*T,.608-.061*T-.082*Sq(T));
+                    },true,.762,18,Ruby);
+                    Strip([&](double T){
+                        return FVector2D((Civic?.712:.804)+.064*FMath::Sin(T*UE_DOUBLE_PI)-.098*Sq(T),
+                            (Civic?.466:.709)-(Civic?.956:1.173)*T);
+                    },true,Civic?.87:.99,11,Ruby);
+                    Strip([&](double T){
+                        return FVector2D((Civic?.614:.706)-(Civic?1.352:1.532)*T,
+                            (Civic?-.49:-.464)-.14*FMath::Sin(T*UE_DOUBLE_PI*.81));
+                    },true,Civic?.735:.814,17,Ruby);
+                    for(int K=0;K<7;++K) {
+                        const double L0=-.727+.168*K;
+                        M.Patch(4,4,[&](int J,int I){
+                            return Inner(Side*(L0+I*.049),.07+.106*J-.054*L0,
+                                3.55-.44*Sq(I/1.5-1.)-.126*J);
+                        },K%2==0?FColor(136,142,148,119):FColor(92,98,110,122));
+                        M.Line(Inner(Side*L0,.046,2.99),Inner(Side*(L0+.129),.039,2.99),-X,.25,Steel);
+                    }
                 }
             }
             if(Kind==Grille)
@@ -463,16 +534,38 @@ struct FCivicGr86Coach
                     for(double V:{-.83,-.735})
                         M.Rod(Inner(-.72,V,3.57),Inner(.72,V,3.57),.26,Hide,8,.7);
                 }
-                else for(int K=0;K<4;++K)
-                    M.Rod(Inner(-.65,-.61+K*.37,6.3),Inner(.65,-.62+K*.37,5.6),.68,Hide,8,.6);
+                else {
+                    // 86: a painted nose inside an L-shaped air curtain,
+                    // with the painted vane receding toward the wheel.
+                    const auto Vane=[&](double W,double T,double Depth){
+                        return Inner(Side*(-.952+1.556*W-.147*T),
+                            -.903+.037*W+T*(1.482-.109*Sq(W)),Depth);
+                    };
+                    M.Patch(12,17,[&](int J,int K) {
+                        const double W=(Side<0.?16-K:K)/16.,T=J/11.;
+                        return Vane(W,T,1.12+1.25*Sq(W)-.73*Bell((T-.548)/.137));
+                    },Paint);
+                    M.Patch(4,17,[&](int J,int K) {
+                        const double W=K/16.;
+                        return Vane(W,1.,1.12+1.25*Sq(W)+J*1.6);
+                    },Paint);
+                    M.Patch(4,13,[&](int J,int K){
+                        const double T=K/12.;
+                        return Vane(1.,T,2.37-.73*Bell((T-.548)/.137)+J*1.59);
+                    },Paint);
+                    M.Patch(3,23,[&](int J,int K){
+                        const double T=K/22.;
+                        return Inner(Side*(-.905+1.63*T),.651+.075*J-.207*Sq(T),.61+.22*J);
+                    },Black);
+                }
             }
         };
 
         if(Front)
         {
             const double Band=Civic?.661:.619;
-            const double Low=Civic?.559:.631;
-            const double Up=Civic?.407:.444;
+            const double Low=Civic?.596:.626;
+            const double Up=Civic?.358:.428;
             Tile(-Up,Up,Band,1.,Civic?Grille:Painted,Paint);
             Tile(-Low,Low,0.,Band,Grille,Paint);
             for(double Side:{-1.,1.})
@@ -484,58 +577,76 @@ struct FCivicGr86Coach
                 const double T=K/25.-1.;
                 return At(T,.01+.044*J/5.,-.05)+X*(2.18*(1.-J/5.)*(1.-.33*Sq(T)));
             },Carbon);
-            if(!Civic) for(double Side:{-1.,1.})
-                for(int K=0;K<11;++K)
-                    M.Rod(At(Side*(.71+.013*K),.61,-.25),
-                          At(Side*(.728+.013*K),.61,-.25),.64,Black,6);
             return;
         }
 
-        const double Band=Civic?.638:.621,W=Civic?.338:.408,Lower=Civic?.365:.328;
+        const double Band=LightBase,W=Civic?.299:.404,Lower=RearSplit;
         Tile(-W,W,Band,1.,Painted,Paint);
-        if(Civic) M.Patch(4,53,[&](int J,int K) {
-            const double U=.497*(K/26.-1.);
-            return At(U,.789+J*.007+.021*Sq(U),-.17);
-        },Black);
         Tile(-1.,1.,Lower,Band,Painted,Paint);
         for(double Side:{-1.,1.})
-        {
             Tile(Side>0.?W:-1.,Side>0.?1.:-W,Band,1.,Taillamp,Paint);
-            for(int K=0;K<14;++K)
-            {
-                const double A=K/14.,B=(K+1)/14.;
-                M.Rod(At(Side*(.581+.304*A),.251+.065*A,-.15),
-                      At(Side*(.581+.304*B),.251+.065*B,-.15),.579,Ruby,8);
-            }
-        }
-        if(Civic)
-        {
+        if(Civic) {
             Tile(-1.,-.375,0.,Lower,Painted,Carbon);
             Tile(-.375,.375,0.,Lower,Outlet,Carbon);
             Tile(.375,1.,0.,Lower,Painted,Carbon);
-        }
-        else
-        {
+            for(double Side:{-1.,1.}) {
+                const auto Vent=[&](double T,double W0){
+                    const double U=.862+.044*T-.018*Sq(T);
+                    const double Span=.011+.024*FMath::Sin(UE_DOUBLE_PI*T);
+                    return At(Side*(U+Span*W0),.406+.214*T,-.262);
+                };
+                M.Patch(6,24,[&](int J,int K) {
+                    return Vent(K/23.,J/2.5-1.);
+                },Inlet);
+                for(int I=0;I<16;++I) M.Line(Vent(.11+.039*I,.12)-X*.065,
+                    Vent(.11+.039*(I+1),.12)-X*.065,-X,.76,Ruby);
+                M.Patch(3,28,[&](int J,int K){
+                    return At(Side*(.371+.524*K/27.),.714+.003*J+.073*Sq(K/27.),-.23);
+                },Black);
+                for(int I=0;I<3;++I) {
+                    const double U=.307+.062*I;
+                    M.Patch(4,9,[&](int J,int K) {
+                        const double T=K/8.,D0=J/3.;
+                        return At(Side*(U+.037*T),.046+.23*T,-.02)-X*(2.91*D0)+Z*(D0*(T-1.)*2.);
+                    },Black);
+                }
+            }
+        } else {
             Tile(-1.,-.402,0.,Lower,Outlet,Carbon);
             Tile(-.402,.402,0.,Lower,Painted,Carbon);
             Tile(.402,1.,0.,Lower,Outlet,Carbon);
+            for(int J=-4;J<=4;++J) M.Patch(4,4,[&](int I,int K) {
+                const double U=.047*J+.0131*(K-1.5);
+                return At(U,.139+.031*I,-.341);
+            },FMath::Abs(J)<=1?Ruby:Steel);
         }
-        if(Civic) for(double Side:{-1.,1.})
-            M.Patch(3,19,[&](int J,int K) {
-                const double T=K/18.;
-                const double U=.906+.028*Sq(T)-.026*J/2.*FMath::Sin(UE_DOUBLE_PI*T);
-                return At(Side*U,.372+.167*T,-.34);
-            },Inlet);
-        if(Civic) for(int K=0;K<24;++K)
-            M.Rod(At(-.445+.89*K/24.,.783,-.24),At(-.445+.89*(K+1)/24.,.783,-.24),.46,Ruby,7);
-        PlatePos=At(0.,Civic?.487:.451,-1.91);
-        M.Loft({{PlatePos.X-.81,17.0,PlatePos.Z-6.1,PlatePos.Z+6.1},
-                  {PlatePos.X+3.04,18.1,PlatePos.Z-7.1,PlatePos.Z+7.1}},Black,.38,20);
+        // Satin bridge under the 86 deck lip, below the upper stop
+        // lamp. The Civic hatch has no red strip across the middle.
+        if(!Civic) {
+            M.Patch(5,53,[&](int J,int K) {
+                const double U=(W+.046)*(K/26.-1.);
+                return At(U,.888+J*.007-.035*Sq(U),-.197);
+            },Black);
+            const auto Blade=[&](FMesh& Out,double U0,double V0,double Depth,FColor Tone){
+                Out.Patch(3,21,[&](int J,int K) {
+                    return At(U0*(K/10.-1.),.971+V0*(J-1),-Depth);
+                },Tone);
+            };
+            Blade(M,.186,.014,.153,Black);
+            Blade(M,.167,.009,.196,Ruby);
+            Blade(Stop,.164,.008,.228,Hot);
+        }
+        const auto Edge=[&](double T){
+            if(Civic) return At(.614*T,.416+.019*Sq(T)+.253*Sq(Sq(T)),-.137);
+            return At(.477*T,.652+.044*Sq(Sq(T)),-.155);
+        };
+        for(int K=0;K<84;++K) M.Line(Edge(K/42.-1.),Edge((K+1.)/42.-1.),-X,.318,Black);
+        PlatePos=PlateSeat(M,D,Civic?5:6);
         // Stainless rolled-through tubes within the dark lower apron.
         for(int K=0;K<(Civic?3:2);++K)
         {
-            const double U=Civic?(K-1)*.14:(K?1.:-1.)*.664;
-            const FVector C=At(U,Civic?.102:.125,Civic?-1.31:-1.47);
+            const double U=Civic?(K-1)*.14:(K?1.:-1.)*.701;
+            const FVector C=At(U,Lower*.449,Civic?-1.31:-1.47);
             const double R=Civic?(K==1?5.35:4.94):5.69;
             M.Patch(8,32,[&](int J,int I) {
                 const double A=I*UE_DOUBLE_PI/16.;
@@ -665,10 +776,27 @@ struct FCivicGr86Coach
             M.Patch(27,63,[&](int J,int K){return Fascia(1.-K/31.,J/26.);},DashSkin);
         else
             M.Patch(27,43,[&](int J,int K){return Fascia((21.-K)/31.,J/26.);},DashSkin);
-        M.Patch(18,63,[&](int J,int K){
-            const double T=J/17., U=K/31.-1.;
-            return FMath::Lerp(Fascia(U,1.),Skin(D.Cowl,U*.889)-Z*.34,T)+Z*1.28*4.*T*(1.-T);
-        },DashSkin);
+        const auto Pad=[&](double T,double U) {
+            return FMath::Lerp(Fascia(U,1.),Skin(D.Cowl,U*.889)-Z*.34,T)+
+                Z*(1.28*4.*T*(1.-T)-.982*Bell((T-.657)/.19)*Ease((FMath::Abs(U)-.52)/.37));
+        };
+        M.Patch(18,63,[&](int J,int K){return Pad(J/17.,1.-K/31.);},DashSkin);
+        for(double Side:{-1.,1.}) {
+            M.Patch(4,27,[&](int J,int K){
+                const double U=Side*(.133+.58*K/26.);
+                return Pad(.773-.088*Sq(U)+J*.019,U)+Z*.104;
+            },Inset);
+            for(int K=0;K<18;++K) {
+                const double U=Side*(.152+.032*K),T=.773-.088*Sq(U);
+                M.Line(Pad(T,U)+Z*.134,Pad(T+.049,U)+Z*.134,Z,.223,Vinyl);
+            }
+        }
+        for(int J=0;J<58;++J) {
+            const auto Seam=[&](double T){
+                return Fascia(-.158-.549*T,.44+.056*Sq(T))-X*.103;
+            };
+            M.Line(Seam(J/58.),Seam((J+.697)/58.),-X,.102,Accent);
+        }
         M.Loft({{25.3,D.Width-11.2,47.1,53.2},{38.,D.Width-12.7,39.2,58.4},
             {60.,D.Width-13.4,18.7,65.98}},DashLower,.48,31);
         for(double Side:{-1.,1.})
@@ -923,8 +1051,12 @@ FMesh CivicGr86Steering(bool Civic)
         M.Rod({.36,5.51*S,-.93},{.10,15.85*S,1.2},2.47,Spoke,16,.81);
         M.Rod({-.48,3.27*S,-4.27},{.32,5.35*S,-15.43},1.45,Spoke,11);
         M.Rod({-2.84,6.1*S,-1.28},{-2.86,13.6*S,-.58},.7,Hide,12);
-        for(int J=0;J<4;++J)
-            M.Oval({-3.05,(6.9+J*1.65)*S,.52},{.5,.52,.52},Edge,10);
+        for(int J=0;J<4;++J) {
+            const double C=(6.9+J*1.65)*S;
+            M.Loft({{-3.53,.508,.058,.98,C},{-3.46,.64,-.084,1.1,C},
+                {-1.29,.69,-.102,1.11,C}},Edge,.49,10);
+            M.Line({-3.57,C-.212,.49},{-3.57,C+.212,.49},-X,.128,Steel);
+        }
         // Cuff and individual knuckle wrap share the animated forearm
         // contact point (-5.83, +/-16.28, 0) with the other road cars.
         M.Loft({{-7.53,3.18,-3.30,3.36,16.18*S},{-6.36,3.44,-3.66,3.70,16.28*S},

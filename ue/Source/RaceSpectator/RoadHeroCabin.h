@@ -550,6 +550,22 @@ namespace HeroRoad
         M.Line(Head+FVector(-.97,-16.35,-21.7),Head+FVector(2.67,13.52,-49.2),X+Z*.14,4.25,Hide);
         for(double Sign:{-1.,1.})
         {
+            // Continue from the seat cushion through a bent knee and
+            // tapered lower leg into an actual shoe at the respective pedal.
+            // These are parked poses; not a second throttle animation.
+            const double Pelvis=-Y0+Sign*8.25, Knee=-Y0+Sign*10.74;
+            const double Shoe=-Y0+(Sign<0.?-20.7:9.10);
+            const double L=R8?0.:2.1;
+            M.Loft({{-43.,6.9,34.,Head.Z-38.3,Pelvis},{-30.,9.25,33.,51.+L,Pelvis},
+                {-5.,7.4,36.8,52.5+L,Knee},{11.9,6.33,39.5,52.0+L,Knee},
+                {19.4,5.78,38.9,50.5+L,Knee},{23.1,5.47,37.3,47.2+L,Knee},
+                {49.,4.8,24.1,34.4,FMath::Lerp(Knee,Shoe,.68)},
+                {57.,4.25,22.3,30.5,Shoe}},Fabric,.81,14);
+            M.Loft({{53.,3.41,21.,30.,Shoe},{56.8,4.32,20.2,31.5,Shoe},
+                {65.7,4.66,21.,32.65,Shoe},{72.1,4.48,26.2,35.35,Shoe},
+                {73.66,3.41,29.,34.1,Shoe}},Hide,.76,16);
+            M.Rod({57.2,Shoe,20.17},{70.71,Shoe,27.76},3.83,Seal,12,.26);
+
             // The seat-side shoulder starts inside the torso volume.
             // End at the same fulcrum used by the replay forearm, not near
             // the hip with an air gap. The rounded elbow covers the small
@@ -620,8 +636,12 @@ inline FMesh HeroSteering(HeroRoadModel Model)
             M.Rod({-1.44,S*4.64,-.78},{-.63,S*14.95,.81},2.40,Seal,18,.71);
             M.Rod({-1.03,S*4.66,-3.03},{-.14,S*2.75,-14.92},1.93,Satin,14,.56);
             M.Rod({.54,S*7.81,1.69},{3.90,S*10.65,6.33},.95,Chrome,12,.64);
-            for(int I=0;I<2;++I) for(int K=0;K<3;++K)
-                M.Oval({-3.49,S*(7.2+K*1.61),.15+1.49*I},{.36,.68,.42},Lower,12);
+            for(int I=0;I<2;++I) for(int K=0;K<3;++K) {
+                const double Y1=S*(7.2+K*1.61),Z1=.15+1.49*I;
+                M.Loft({{-3.81,.57,Z1-.32,Z1+.32,Y1},{-3.69,.69,Z1-.44,Z1+.44,Y1},
+                    {-2.33,.71,Z1-.46,Z1+.46,Y1}},Lower,.53,10);
+                M.Line({-3.84,Y1-.22,Z1},{-3.84,Y1+.22,Z1},-X,.12,Satin);
+            }
         }
     }
     // The wrist cuff at (-5.83,+/-16.28,0) is exactly where the app's

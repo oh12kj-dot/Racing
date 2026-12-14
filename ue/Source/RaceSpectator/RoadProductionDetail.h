@@ -29,6 +29,17 @@ struct FOpticalHardware
         M.Patch(2,24,[&](int J,int K){
             return Point(K,J?.54:.77,J?-.26:-.12);
         },Inlet,true);
+        // The split annulus and shallow collimator flutes are unlit
+        // reflectors. Keep the dark optical core even in direct sunshine.
+        for(int I=0;I<12;++I) {
+            Reflectors.Patch(3,2,[&](int J,int K) {
+                const int At=2*I+K;
+                return Point(At,.694+.049*J,-.147+.031*J+.047*K);
+            },FColor(186,193,198,124));
+        }
+        M.Patch(3,24,[&](int J,int K) {
+            return Point(K,.94-.031*J,.053+.008*J);
+        },FColor(185,188,194,119),true);
         const int Edge=M.P.Num();
         M.Patch(6,24,[&](int J,int K){
             const double R=.617-.112*J;
@@ -188,6 +199,29 @@ inline void DashboardPad(FMesh& M,int Family,FColor Cover,FFoot Foot)
         return Cubic(Shelf,Shelf+(Shelf-Tangent)*.55,FMath::Lerp(Shelf,Landing,.66),Landing,T-2.);
     };
     M.Patch(31,65,[&](int J,int K){return Skin(J*.1,1.-K/32.);},Cover);
+    // A fine sewn return follows the two radii of the upper bolster.
+    // The seam turns down at the outboard end, where the pad meets the door.
+    const auto Stitch=[&](double T,double Extra) {
+        const double U=.128+.779*T, W=Family==3?1.329:Family==4?1.462:Family==2?1.47:1.379;
+        const double H=W+Extra-.142*Sq(T)+.029*FMath::Sin(UE_DOUBLE_PI*T);
+        return Skin(H,U)+FVector(-.076,0.,.127);
+    };
+    for(int I=0;I<72;++I){
+        M.Line(Stitch(I/72.,0.),Stitch((I+1.)/72.,0.),-X+Z,.219,FColor(19,21,24,203));
+        const FColor Thread=Family==2||Family==4?FColor(152,49,47,210):FColor(117,123,126,202);
+        M.Line(Stitch(I/72.,.032),Stitch((I+.621)/72.,.032),-X+Z,.114,Thread);
+    }
+    // Visible slots in the side demister, anchored on the actual cowl
+    // (not a horizontal plane that would intersect the windscreen).
+    for(double S:{-1.,1.}) {
+        const auto Grille=[&](double W,double T) {
+            const double U=S*(.742+.124*W-.025*T);
+            return Skin(2.308+.373*T,U)+Z*.13;
+        };
+        M.Patch(5,14,[&](int J,int K){return Grille(K/13.,J/4.);},Inlet);
+        for(int K=1;K<10;++K) M.Line(Grille(K/10.,.033)+Z*.044,
+            Grille(K/10.,.967)+Z*.044,Z,.214,FColor(68,72,78,192));
+    }
     if(Family<3)
     {
         for(double S:{-1.,1.})
@@ -315,4 +349,22 @@ void BondedGlassMask(FMesh& M,Surface Wind,double Sign,double Upper,double Lower
             return Wind(J/20.,Side*(1.-.013*K))-Z*.118-X*(.096*Sign);
         },Mask);
     }
+}
+
+// A separate high-level stop emitter, following the backlight instead
+// of stretching an emissive rectangle between the left and right lamps.
+// T is the height on the pane, Width its normalized half-span.
+template<class Pane>
+inline void RearStop(FMesh& M,FMesh& Stop,Pane Wind,double T,double Width)
+{
+    const auto Strip=[&](FMesh& Part,double Half,double Height,double Depth,FColor Colour) {
+        Part.Patch(4,31,[&](int J,int K){
+            const double U=1.-K/15.;
+            return Wind(T+(J/1.5-1.)*Height*(1.-.128*Sq(U)),U*Half)
+                +Depth*(X-Z);
+        },Colour);
+    };
+    Strip(M,Width+.021,.029,.61,Black);
+    Strip(M,Width,.016,.37,FColor(83,8,12,136));
+    Strip(Stop,Width-.004,.013,.294,Hot);
 }

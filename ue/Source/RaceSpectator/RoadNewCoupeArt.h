@@ -37,7 +37,7 @@ struct FNewCoach
         const double Over=Sat((A-D.Axle)/(End-D.Axle));
         const double Tuck=Ease((A-D.Axle-40.)/(End-D.Axle-40.));
         const double Hip=Bell((A-D.Axle)/(Mid?59.:60.));
-        const double Side=Mid ? 6.9*(1.-Hip) : 4.8*(1.-Bell(Sq((A-D.Axle)/55.)));
+        const double Side=Mid ? 7.33*(1.-Hip) : 5.31*(1.-Bell(Sq((A-D.Axle)/52.)));
         // Measure the inward sweep separately from the side elevation.
         // At the corners the bumper turns in toward the undersill, rather
         // than retaining the vertical wall of the fender.
@@ -53,14 +53,16 @@ struct FNewCoach
         // not a separate bar casting a straight shadow across the door gap.
         const double Door=Mid ? Ease((74.-Q)/43.)*Ease((Q+77.)/31.) : 0.;
         const double RollLine=.233+.061*Ease((-Q-13.)/38.);
-        const double ShoulderReturn=Door*(1.59*Bell((V-RollLine)/.07)
-            -1.95*Bell((V-.483)/.172)+.98*Bell((V-.784)/.054));
+        const double ShoulderReturn=Door*(2.03*Bell((V-RollLine)/.07)
+            -2.64*Bell((V-.483)/.172)+1.36*Bell((V-.784)/.054))+
+            (Mid?0.:1.49*Bell((V-.736)/.061)*Hip-1.23*Bell((V-.364)/.099)*Bell(Q/67.));
         const double Outer=D.Width-Side-2.0*Tuck-(1.-Hip)*Fold-5.5*Sq(1.-V)+ShoulderReturn
              -Edge*Sq(Sq(Sq(V)))+1.08*Hip*Bell((V-.62)/.24)-Roll
              +(Mid?1.35*Bell((V-.672)/.113):1.38*Bell((V-.772)/.072))*Bell(Q/81.)
              -(Mid?3.8:2.7)*Sq(Over)*Sq(Sq(T))*Tuck;
         const double Crease=Front ? (Mid ? -1.4*Bell((T-.55)/.08) :
-            1.05*Bell((T-.38)/.057)+.98*Bell((T-.69)/.04))*Ease(Q/80.) : 0.;
+            1.31*Bell((T-.381)/.054)+1.37*Bell((T-.69)/.048)
+            -.82*Bell((T-.561)/.087))*Ease(Q/80.) : 0.;
         const double Height=Top+Bulge+Crease-(Mid?5.1:3.3)*Sq(Sq(Sq(T)))
             -(Mid?6.6:3.7)*Tuck*Sq(Sq(T));
         const double Rebate=Mid ? 2.2*Bell((V-.735)/.063)*Ease((.60-T)/.19) :
@@ -225,15 +227,16 @@ struct FNewCoach
                 const double R=A<0.?D.RearR:D.FrontR;
                 const double Arc=A<0.?RearArc:FrontArc;
                 Side([&](int K){
-                    if(!K||K==66) return FVector2D(A+(K?Arc:-Arc),12.);
-                    const double T=(K-1)*UE_DOUBLE_PI/64.;
+                    const double T=FMath::Clamp(K-6,0,64)*UE_DOUBLE_PI/64.;
+                    const double Fall=Sat((FMath::Abs(K-38)-32.)/6.);
                     // A short splay at the bottom avoids coincident end vertices
                     // where the leading/trailing returns reach the belt.
                     const double Slope=FMath::Sin(T);
                     // Raise only the crown of the arch for wheel compression;
                     // the side profile keeps the original lower arch width.
-                    return FVector2D(A-(Arc-.32)*FMath::Cos(T),R+(Arc+(A>0.?2.75:1.63))*Slope);
-                },67,true);
+                    return FVector2D(A-(Arc-.32*(1.-Fall))*FMath::Cos(T),
+                        FMath::Lerp(R+(Arc+(A>0.?2.75:1.63))*Slope,12.,Fall));
+                },77,true);
             }
             Run(-D.Tail,-D.Axle-RearArc);
             Run(D.Axle+FrontArc,D.Nose);
@@ -250,20 +253,21 @@ struct FNewCoach
                 // towards the wheel at the top, but its lower lip runs
                 // forward and joins the rolled rocker.
                 const auto Well=[&](double U,double V){
-                    return Panel((.366+.076*V)*U-.281*V+.046+.012*Sq(V),.785*V+.084-.029*U);
+                    return Panel((.336+.097*V)*U-.353*V+.086+.014*Sq(V),
+                        .773*V+.083-.052*U);
                 };
                 const auto In=[&](double U,double V){const FVector C=Well(U,V);return Skin(C.X,C.Y,C.Z);};
                 Recess(Panel,Well,EPressFace::Side,S*Y,.47,11.3,Paint,Black);
                 M.Patch(5,72,[&](int J,int K){
                     const double A=K*UE_DOUBLE_PI/36.,V=J/4.;
-                    const double R=1.001+.169*V;
+                    const double R=1.001+.148*V;
                     return In(R*FMesh::Round(FMath::Cos(A),.47),R*FMesh::Round(FMath::Sin(A),.47))
-                        +Y*S*(.046+.597*FMath::Sin(V*UE_DOUBLE_PI));
+                        +Y*S*(.048+.911*FMath::Sin(V*UE_DOUBLE_PI));
                 },Paint,true);
                 M.Patch(6,21,[&](int J,int K){
                     const double U=K/10.-1.,V=J/5.;
-                    return In(.956*U,.182+.096*V-.025*U)-Y*S*(1.32+1.53*Sq(U)+.75*(1.-V));
-                },FColor(67,73,79,127));
+                    return In(.974*U,.163+.122*V-.045*U)-Y*S*(.651+1.38*Sq(U)+.75*(1.-V));
+                },FColor(93,101,110,127));
                 for(int L=0;L<4;++L) {
                     const double H=-.565+.438*L;
                     M.Rod(In(H,-.742)-S*Y*6.7,In(H,.779)-S*Y*6.7,.38,Hide,6);
@@ -284,6 +288,13 @@ struct FNewCoach
                 const double U=K/44., Q0=FMath::Lerp(-D.Axle+RearArc,D.Axle-FrontArc,U);
                 return Skin(Q0,S,.124+.027*J+.07*Sq(2.*U-1.))+.38*S*Y;
             },Paint);
+            for(int J=0;J<41;++J) {
+                const auto At=[&](double T) {
+                    const double Q=FMath::Lerp(-D.Hatch,-D.Tail+(Mid?4.7:2.8),T);
+                    return Skin(Q,S*(Mid?.706-.106*Ease(T):.718-.193*Ease(T)))+Z*.148;
+                };
+                M.Line(At(J/41.),At((J+1.)/41.),Z,.341,Black);
+            }
             const FVector Handle=Skin(Mid?-29.:-54.,S,Mid?.831:.798);
             M.Oval(Handle,{8.4,1.84,2.43},Black,16);
             M.Oval(Handle+Y*S*1.48,{7.72,1.45,1.68},Paint,18);
@@ -344,6 +355,7 @@ struct FNewCoach
             {
                 M.Rod(Wind(V,(K/18.-1.)*Rail(V)),Wind(V,((K+1)/18.-1.)*Rail(V)),V?.65:.87,Black,6);
             }
+            if(S<0.) RearStop(M,Stop,Wind,Mid?.132:.875,Mid?.298:.238);
             if(S<0.) for(int J=1;J<=11;++J) {
                 const double V=.04+J*.076;
                 M.Patch(2,32,[&](int I,int K){

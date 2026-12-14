@@ -1,6 +1,7 @@
 """Native ROAD A/B: player I key, not the ungraded roadcabin inspection camera.
 
 python tools/road_finish_ab.py PACKAGE NEW_OUTPUT_DIR [--exterior] [--native4k]
+python tools/road_finish_ab.py PACKAGE NEW_OUTPUT_DIR --catalog [--native4k]
 """
 import argparse
 import ctypes
@@ -24,7 +25,7 @@ def slots_for(app, families=FAMILIES):
     return [grid.index(i) + 1 for i in range(len(families))]
 
 
-def script(slots, preset, exterior):
+def script(slots, preset, exterior, *, catalog=False):
     ops = ["pause", "waitframes:125", "displaymode:borderless", "resolution:" + preset,
            "wait:.6", "seek:1", "key:Tab", f"select:{slots[0]}", "key:I", "wait:.5", "resstate:pass"]
     # No venueview operation while inside: this preserves the real I-camera
@@ -36,12 +37,28 @@ def script(slots, preset, exterior):
     ops += ["cabinmouse:-91,58", "wait:.32"]
     for i, slot in enumerate(slots, 1):
         ops += [f"select:{slot}", "wait:.52", f"cabinstate:dash_{i}", f"shot:dash_{i}"]
+    if catalog:
+        if len(slots) != len(ALL_FAMILIES) or not exterior:
+            raise ValueError("The full catalog requires nine families and exterior views")
+        # Cumulative freelook relative to the dash pose. These are also
+        # real passenger-camera views. Reverse the yaw for the RHD pair.
+        for i, look in enumerate(("-26,-11", "0,18", "234,0", None), 6):
+            if look:
+                ops.append("cabinmouse:" + look)
+            ops += [f"select:{slots[i-1]}", "wait:.52", f"shot:oem_cabin_{i}"]
     if exterior:
         ops += ["key:I", "wait:.3"]
         for i, slot in enumerate(slots, 1):
             ops += [f"select:{slot}"]
             for angle in ("roadfront", "roadside", "roadrear"):
                 ops += ["venueview:" + angle, "wait:.52", f"shot:{angle}_{i}"]
+    if catalog:
+        # Keep the preceding forty-nine angles at their exact existing
+        # timestamps. Head-on checks are appended, not interleaved.
+        for i, slot in enumerate(slots[5:], 6):
+            ops.append(f"select:{slot}")
+            for side in ("front", "rear"):
+                ops += ["venueview:roadsquare" + side, "wait:.52", f"shot:{side}_square_{i}"]
     return ";".join(ops + ["quit"])
 
 
@@ -107,28 +124,39 @@ def main():
     cli.add_argument("output", type=Path)
     cli.add_argument("--exterior", action="store_true")
     cli.add_argument("--nine", action="store_true", help="Require all nine Road Sport families.")
+    cli.add_argument("--catalog", action="store_true",
+                     help="Single production pass: all nine families, 57 views; no legacy comparison.")
     cli.add_argument("--native4k", action="store_true")
     cli.add_argument("--dry-run", action="store_true", help="Check DLL roster and print commands only.")
     args = cli.parse_args()
     app = args.package.resolve(strict=True)
     out = args.output.resolve()
-    families = ALL_FAMILIES if args.nine else FAMILIES
+    families = ALL_FAMILIES if args.nine or args.catalog else FAMILIES
     slots = slots_for(app, families)
     print(dict(zip(families, slots)))
-    ops = script(slots, "4k" if args.native4k else "1080p", args.exterior)
+    ops = script(slots, "4k" if args.native4k else "1080p",
+                 args.exterior or args.catalog, catalog=args.catalog)
     if args.dry_run:
         print(ops)
+        return
+    expected = "3840x2160" if args.native4k else "1920x1080"
+    if out.exists():
+        sys.exit("Select a fresh output directory; the inspection never overwrites prior frames.")
+    if args.catalog:
+        capture(app, out, ops, False, args.native4k)
+        _, raster, sizes = check(out, ops, expected, families)
+        dimensions = tuple(map(int, expected.split("x")))
+        valid_raster = all(field + expected in raster for field in ("viewport=", "render=", "view="))
+        if not valid_raster or sizes != [dimensions] * 57:
+            sys.exit("Full catalog requires 57 native-resolution stills.")
         return
     import mmap
     with (app / "RaceSpectator/Binaries/Win64/RaceSpectator-Win64-Shipping.exe").open("rb") as f:
         with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as binary:
             if binary.find(LEGACY.encode("utf-16le")) < 0:
                 raise RuntimeError("This package does not implement the stock finish comparison flag")
-    if out.exists():
-        sys.exit("Select a fresh output directory; the inspection never overwrites prior frames.")
     for name in ("stock", "candidate"):
         capture(app, out / name, ops, name == "stock", args.native4k)
-    expected = "3840x2160" if args.native4k else "1920x1080"
     if check(out / "stock", ops, expected, families) != check(out / "candidate", ops, expected, families):
         sys.exit("A/B frame, camera state or viewport mismatch")
     print("Same paused player camera angles and frame for each family in both runs.")

@@ -40,9 +40,27 @@ namespace RoadArt
     // lateral fraction, height fraction) coordinates on both sides of each
     // seam; do not weld nearby triangles across real bonnet/door shut lines.
     // X is in cm, Y and Z are fractions of the locally curved section.
+    struct FPress { double Front,Rear,Crown,Shoulder,Roll; };
+    static void RollEdge(double End,FPress Die,double LowerReturn,double& Q,double& U,double& V)
+    {
+        const double Rx=Q>0.?Die.Front:Die.Rear;
+        const double Ry=FMath::Lerp(Die.Roll,Die.Shoulder,Ease((V-.58)/.35));
+        const double Rz=V>.5?Die.Crown:LowerReturn;
+        const double Fx=Sat(1.-(End-FMath::Abs(Q))/Rx);
+        const double Fy=Sat(1.-(1.-FMath::Abs(U))/Ry);
+        // Fade both axes of the lower hem. Previously a near-zero
+        // vertical radius still pulled the sill 4-6 cm inward on the
+        // first column after every wheel, pinching its last triangle.
+        const double Fz=Rz>1.e-6?Sat(1.-FMath::Min(1.-V,V)/Rz)*Ease(Rz/.071):0.;
+        const double Length2=Fx*Fx+Fy*Fy+Fz*Fz;
+        if(Length2<=1.) return;
+        const double Cut=1.-1./FMath::Sqrt(Length2);
+        Q-=FMath::Sign(Q)*Rx*Fx*Cut;
+        U-=FMath::Sign(U)*Ry*Fy*Cut;
+        V+=(V>.5?-1.:1.)*Rz*Fz*Cut;
+    }
     static void DressCorner(const FShape& D,int Family,double& Q,double& U,double& V)
     {
-        struct FPress { double Front,Rear,Crown,Shoulder,Roll; };
         constexpr FPress Press[]={
             {13.4,16.1,.126,.100,.176}, // A90
             {14.3,12.2,.113,.096,.142}, // RZ34
@@ -50,22 +68,9 @@ namespace RoadArt
             { 9.1, 9.6,.077,.076,.127}, // G87
             {21.5,18.5,.161,.105,.222}  // 982
         };
-        const auto& Die=Press[Family];
-        const bool Front=Q>0.;
-        const double End=Front?D.Nose:D.Tail;
-        const double Rx=Front?Die.Front:Die.Rear;
-        const double Ry=FMath::Lerp(Die.Roll,Die.Shoulder,Ease((V-.58)/.35));
         // Do not shrink the tyre arch or rocker at the base of the opening.
-        const double Rz=V>.5?Die.Crown:.075*Ease((FMath::Abs(Q)-D.Axle-41.)/18.);
-        const double Fx=Sat(1.-(End-FMath::Abs(Q))/Rx);
-        const double Fy=Sat(1.-(1.-FMath::Abs(U))/Ry);
-        const double Fz=Rz>1.e-6?Sat(1.-FMath::Min(1.-V,V)/Rz):0.;
-        const double Length2=Fx*Fx+Fy*Fy+Fz*Fz;
-        if(Length2<=1.) return;
-        const double Cut=1.-1./FMath::Sqrt(Length2);
-        Q-=FMath::Sign(Q)*Rx*Fx*Cut;
-        U-=FMath::Sign(U)*Ry*Fy*Cut;
-        V+=(V>.5?-1.:1.)*Rz*Fz*Cut;
+        const double Lower=.075*Ease((FMath::Abs(Q)-D.Axle-41.)/18.);
+        RollEdge(Q>0.?D.Nose:D.Tail,Press[Family],Lower,Q,U,V);
     }
 
     static double DrawLimit(double Draw,double Limit)
@@ -81,31 +86,39 @@ namespace RoadArt
     // where a 64-sided hole meets a rectangular patch of different density.
     enum class EPressFace { Deck, Side, End };
 
-    template<typename Coach,typename F>
-    static void PressPanel(Coach& Car,EPressFace Face,int Rows,int Cols,F Coord,FColor Colour,bool Loop=false)
+    template<typename Surface,typename F>
+    static void FormPanel(FMesh& M,double Nose,double Tail,Surface Skin,EPressFace Face,
+                          int Rows,int Cols,F Coord,FColor Colour,bool Loop=false)
     {
-        auto& M=Car.M;
         const int Start=M.P.Num();
         for(int J=0;J<Rows;++J) for(int K=0;K<Cols;++K) {
             const FVector P=Coord(J,K);
             const double Q=P.X,U=P.Y,V=P.Z;
             FVector Along=FVector::ZeroVector,Across=Along,Height=Along,N=Along;
             if(Face!=EPressFace::End)
-                Along=Car.Skin(FMath::Min(Q+.091,Car.D.Nose),U,V)-
-                      Car.Skin(FMath::Max(Q-.091,-Car.D.Tail),U,V);
+                Along=Skin(FMath::Min(Q+.091,Nose),U,V)-
+                      Skin(FMath::Max(Q-.091,-Tail),U,V);
             if(Face!=EPressFace::Side)
-                Across=Car.Skin(Q,FMath::Min(1.,U+.001),V)-Car.Skin(Q,FMath::Max(-1.,U-.001),V);
+                Across=Skin(Q,FMath::Min(1.,U+.001),V)-Skin(Q,FMath::Max(-1.,U-.001),V);
             if(Face!=EPressFace::Deck)
-                Height=Car.Skin(Q,U,FMath::Min(1.,V+.0013))-Car.Skin(Q,U,FMath::Max(0.,V-.0013));
+                Height=Skin(Q,U,FMath::Min(1.,V+.0013))-Skin(Q,U,FMath::Max(0.,V-.0013));
             if(Face==EPressFace::Deck) N=FVector::CrossProduct(Along,Across);
             if(Face==EPressFace::Side) N=FVector::CrossProduct(Height,Along)*FMath::Sign(U);
             if(Face==EPressFace::End) N=FVector::CrossProduct(Across,Height)*FMath::Sign(Q);
-            M.Vertex(Car.Skin(Q,U,V),N.GetSafeNormal(),Colour);
+            M.Vertex(Skin(Q,U,V),N.GetSafeNormal(),Colour);
         }
         for(int J=1;J<Rows;++J) for(int K=0;K<Cols-(Loop?0:1);++K){
             const int A=Start+J*Cols+K,B=Start+J*Cols+(K+1)%Cols;
             M.Tri(A-Cols,B-Cols,A); M.Tri(A,B-Cols,B);
         }
+    }
+
+    template<typename Coach,typename F>
+    static void PressPanel(Coach& Car,EPressFace Face,int Rows,int Cols,F Coord,FColor Colour,bool Loop=false)
+    {
+        FormPanel(Car.M,Car.D.Nose,Car.D.Tail,[&](double Q,double U,double V){
+            return Car.Skin(Q,U,V);
+        },Face,Rows,Cols,Coord,Colour,Loop);
     }
 
     // Window ring stations picked in side elevation relative to the two
@@ -184,9 +197,9 @@ namespace RoadArt
                 },Black);
                 M.Patch(2,Cols,[&](int J,int K){
                     const double T=Across(Top,Part,K,Cols);
-                    const double A=Top?(Id==1?.044:.023):.026;
-                    return Pane(Row(Top)+(Top?1.:-1.)*A*J,T)+Sign*.118*Y;
-                },Id==1&&Top?Steel:Black);
+                    const double A=Top?(Id==1?.062:.023):.026;
+                    return Pane(Row(Top)+(Top?1.:-1.)*A*J,T)+Sign*(Id==1&&Top?.234:.118)*Y;
+                },Id==1&&Top?FColor(181,188,194,124):Black);
             }
         }
         if(Id==1) {
@@ -194,9 +207,9 @@ namespace RoadArt
             // quarter glass, down to the black hatch surround.
             M.Patch(4,37,[&](int J,int K){
                 const double T=K/36.,U=FMath::Lerp(Edge(1.,1),.015,T);
-                const double H=FMath::Lerp(W.Top,.054,T)+J*.014*(1.-.58*T);
-                return Pane(H,U)+Y*Sign*.35;
-            },Steel);
+                const double H=FMath::Lerp(W.Top,.054,T)+J*.021*(1.-.55*T);
+                return Pane(H,U)+Y*Sign*(.24+.137*FMath::Sin(UE_DOUBLE_PI*J/3.));
+            },FColor(181,188,194,124));
         }
         for(int Part:{1,2,3,4}) {
             M.Patch(N+1,4,[&](int J,int K){
@@ -285,7 +298,9 @@ namespace RoadArt
         {44.6,11.7,22.4, 9.2,  .12,4.4}, // RZ34: trapezoid in lower black insert
         {46.9,14.3,37.2, 9.7, -.095,5.1}, // S650: lower painted load shelf
         {67.2,13.8,35.8,10.1,  .141,5.1}, // G87: high trunk lid between lights
-        {47.6,11.6,21.2,10.3, -.097,4.9}  // 982: narrow central recess
+        {47.6,11.6,21.2,10.3, -.097,4.9}, // 982: narrow central recess
+        {59.0,10.4,30.2,10.6,  .123,6.1}, // FL5: hatch pressing below full-width upper blade
+        {49.6,11.8,26.8,10.2,  .122,5.5}  // ZN8: licence pocket formed into bumper skin
     };
 
     // Stake the plate fixture to a real, flat mounting surface in the
@@ -370,14 +385,14 @@ namespace RoadArt
                 +1.11*Bell((V-.18)/.135)*Bell((Q+20.)/64.) :
                 Id==1 ? -.8*Bell((V-.43)/.25)*Bell((Q+20.)/72.)
                 +1.66*Bell((V-.19)/.098)*Bell(Q/81.) :
-                1.03*Bell((V-.812+.143*Sweep)/.084)*Bell((Q+10.)/130.)
+                1.21*Bell((V-.788+.077*Sweep)/.054)*Bell((Q+10.)/142.)
                 -1.18*Bell((V-.49)/.28)*Bell((Q+12.)/83.)+1.02*Bell((V-.22)/.092)
                 +1.22*Arch*Bell((V-.731)/.195);
             const double Corner=(Front?(Id==0?3.98:2.6):(Id==2?3.19:5.04))*Sq(Travel);
             const double SideBreak=Id==0?1.15*Bell((V-.756)/.053)*Bell((Q+42.)/74.)-
                 1.31*Bell((V-(.778-.643*Ease((Q+72.)/61.)))/.08)*Bell((Q+47.)/33.):
                 Id==1?1.58*Bell((V-.747)/.104)*Bell(Q/98.)-1.1*Bell((V-.211)/.069)*Bell(Q/84.):
-                1.36*Bell((V-.66-.052*Sweep)/.078)*Bell((Q-15.)/158.)-.93*Bell((V-.31)/.117)*Bell(Q/74.);
+                1.24*Bell((V-.706-.026*Sweep)/.099)*Bell((Q-15.)/158.)-1.06*Bell((V-.31)/.117)*Bell(Q/74.);
             const double W=(D.Width-Hip*(1.-Arch)-Over*(Id==2 ? 2. : 3.))
                 *(1.-.061*Low-.047*Sq(Sq(Sq(V)))-.019*Bell((V-.43)/.23)*(1.-Arch)
                   +.011*Bell((V-.726)/.14)*(1.-Arch))+(Sculpt+SideBreak)*(1.-Over)-Corner*Sq(Sq(T));
@@ -408,13 +423,13 @@ namespace RoadArt
             const double Rolloff=(Front?(Id==2?9.5:Id==1?11.:11.):(Id==2?4.8:Id==1?9.:10.))*Sq(T)
                 +(Front?(Id==2?12.:Id==1?12.:13.5):(Id==2?13.3:Id==1?16.4:13.5))*Sq(Sq(Sq(T)));
             const double Cove=Front ?
-                Id==0 ? 3.48*Bell((V-.57)/.158)*Bell((T-.64)/.26) :
+                Id==0 ? 4.23*Bell((V-.57)/.148)*Bell((T-.64)/.245) :
                 Id==1 ? 1.9*Bell((V-.62)/.16)*Bell((T-.58)/.3) :
                         3.49*Bell((V-.49)/.121)*Bell((T-.67)/.42)
                 : (Id==0 ? 4.8 : 2.6)*Bell((V-.47)/.11);
             // Draw the headlamp ends back into the fender and lift
             // the shoulders away from the centre of the grille.
-            const double BrowSweep=Front ? (Id==0 ? 6.8 : Id==1 ? 9.3 : 2.6)
+            const double BrowSweep=Front ? (Id==0 ? 8.65 : Id==1 ? 11.21 : 3.8)
                 *Bell((V-.86)/.21)*Bell((T-.774)/.224) : 0.;
             const double LampWrap=(Front?(Id==0?9.7:Id==1?11.6:9.5):Id==0?9.1:Id==1?5.3:6.9)
                 *Ease((T-.739)/.26)*Bell((V-.791)/.242);
@@ -433,10 +448,14 @@ namespace RoadArt
             // turned inside out at the headlamp. Keep dX/dQ positive.
             const double Ax=Q+(Front?-1.:1.)*FMath::Pow(Travel,1.125)*
                 DrawLimit(EndTuck+RearValance+Return,.831*Run);
-            const double PowerBulge=Id==2 ? 3.5*Ease((.51-T)/.12)*Ease((D.Nose-Q)/36.) :
-                Id==1 ? 4.1*Bell(T/.265) : 2.35*Bell(T/.27);
-            const double Crown=(Id==0 ? 6.05 : 4.15)*Arch*Bell((T-.81)/.184)
-                -5.*Sq(Sq(Sq(T))) + PowerBulge*Ease(Q/78.) + (Id==0 ? 1.27*Bell((T-.61)/.107)*Bell((Q-152.)/55.):0.);
+            const double PowerBulge=Id==2 ?
+                (4.1*Ease((.52-T)/.134)-1.21*Bell((T-.59)/.084)+.58*Bell((T-.33)/.036))
+                    *Ease((D.Nose-Q)/33.) :
+                Id==1 ? 4.3*Bell(T/.265)-1.18*Bell((T-.53)/.109):
+                    2.51*Bell(T/.27)-1.39*Bell((T-.437)/.114);
+            const double Crown=(Id==0?6.84:Id==1?4.27:3.15)*Arch*Bell((T-.81)/.184)
+                -(Id==2?3.98:5.)*Sq(Sq(Sq(T)))+PowerBulge*Ease(Q/78.)+
+                (Id==0?1.53*Bell((T-.61)/.107)*Bell((Q-152.)/55.):0.);
             const double BrowLift=Front ? (Id==0?5.96:Id==1?5.77:1.12)
                 *Over*Bell((T-.754)/.263) : 0.;
             const double DeckFall=Front ? 0. : (Id==2?1.2:Id==1?1.9:3.)*
@@ -555,13 +574,17 @@ namespace RoadArt
                 {
                     const double R=Axle<0.? D.RearR : D.FrontR;
                     const double Arc=R+3.65;
-                    Straight(Axle-Arc-.28);
+                    Straight(Axle-Arc-.95);
                     SidePanel([&](int K){
-                        if(K==0||K==50) return FVector2D(Axle+(K?1.:-1.)*(Arc+.28),14.);
-                        const double A=(K-1)*UE_DOUBLE_PI/48.;
-                        return FVector2D(Axle-Arc*FMath::Cos(A),R+Arc*FMath::Sin(A)+ArchRise(A));
-                    },51,true);
-                    Last=Axle+Arc+.28;
+                        // Subdivide the two returns below hub height. Going
+                        // straight from the sill to the hub in one 20 cm
+                        // diagonal folded the curved shoulder into a fan.
+                        const double Fall=Sat((FMath::Abs(K-30)-24.)/6.);
+                        const double A=FMath::Clamp(K-6,0,48)*UE_DOUBLE_PI/48.;
+                        return FVector2D(Axle-(Arc+.95*Fall)*FMath::Cos(A),
+                            FMath::Lerp(R+Arc*FMath::Sin(A)+ArchRise(A),14.,Fall));
+                    },61,true);
+                    Last=Axle+Arc+.95;
                 }
                 Straight(D.Nose);
                 // Tapered rocker, mirror foot seated in the upper door,
@@ -625,6 +648,14 @@ namespace RoadArt
                         return Skin(Q,S,H)+S*Y*.27;
                     },Hide,true);
                 }
+                // The liftback and the conventional trunk expose different
+                // lengths of painted return past the base of the backlight.
+                const auto ReturnLine=[&](double T){
+                    const double Q=FMath::Lerp(-D.Hatch,-D.Tail+3.,T);
+                    const double U=Id==0?.712-.222*Ease(T):Id==1?.772-.155*Ease(T):.689-.175*Sq(T);
+                    return Skin(Q,S*U)+Z*.145;
+                };
+                for(int J=0;J<41;++J) M.Line(ReturnLine(J/41.),ReturnLine((J+1.)/41.),Z,.328,Black);
                 // The arch reveal follows the true wheel boundary rather than
                 // a painted torus. A narrow hem turns inward from its edge.
                 for(double Axle:{-D.Axle,D.Axle})
@@ -726,6 +757,7 @@ namespace RoadArt
                     for(int K=0;K<19;++K)
                         M.Rod(Wind(K/19.,Side*Trim),Wind((K+1)/19.,Side*Trim),.83,Black,6);
                 }
+                if(S<0.) RearStop(M,Stop,Wind,Id==1?.882:.864,Id==2?.343:.276);
                 if(S<0.) for(int J=1;J<=9;++J)
                 {
                     const double V=.024+J*.09;
@@ -1876,7 +1908,15 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         }
     };
     FMesh Arm;
-    Arm.Loft({{0.,5.,-5.,5.},{11.,4.5,-4.5,4.5},{20.,3.35,-3.35,3.35}},Fabric,.95,12);
+    // Keep the live elbow and wrist pivots. A flattened forearm with
+    // flex folds and a fitted cuff bends with the same driven transform.
+    Arm.Loft({{0.,4.81,-4.82,4.86},{2.1,4.99,-5.23,5.19},{4.3,5.32,-5.09,5.19},
+              {7.1,4.89,-4.62,5.01},{8.6,5.01,-4.72,4.94},{10.21,4.36,-4.28,4.56},
+              {14.8,3.81,-3.81,4.01},{17.9,3.61,-3.47,3.59},{20.,3.05,-3.22,3.05}},
+              FColor(48,52,59,238),.93,18);
+    Arm.Loft({{15.7,3.88,-3.99,4.12},{16.1,4.07,-4.09,4.17},
+              {18.9,3.71,-3.8,3.84},{19.6,3.57,-3.52,3.41}},Black,.95,18);
+    Arm.Loft({{16.33,4.08,-4.09,4.16},{16.58,4.06,-4.06,4.13}},FColor(128,137,146,201),.95,18);
     FinishCabin(Arm,0);
     // Build the dense fixed topology once per family. Install takes a
     // private copy, so colours and registration can change between slots.
