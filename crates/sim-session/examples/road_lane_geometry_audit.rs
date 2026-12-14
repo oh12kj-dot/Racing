@@ -16,6 +16,7 @@ fn main() {
         "../../../assets/tracks/aoyama_ring.venue.json"
     ))
     .unwrap();
+    let mut merge_log = [None; 24];
     while race.sim_tick() < 3550 {
         race.step(1);
         let tick = race.sim_tick();
@@ -27,13 +28,27 @@ fn main() {
         for slot in [6, 8, 9, 10, 11, 12, 19] {
             let id = VehicleId(slot);
             let c = &w.vehicles()[slot];
+            let d = w.driver(id).unwrap();
+            let began = d.lane_debug().0;
+            if merge_log[slot] != began {
+                println!(
+                    "MERGE {tick} #{} s={:.2} t={:.2} trigger={began:?}",
+                    slot + 1,
+                    c.coord.s,
+                    c.coord.t
+                );
+                merge_log[slot] = began;
+            }
             if !(910.0..=1016.0).contains(&c.coord.s) {
                 continue;
             }
-            let d = w.driver(id).unwrap();
             let line = w.racing_line_of(id).unwrap();
             let traj = line.trajectory();
             let Some(path) = d.plan().offset.as_ref().map(|p| &p.lateral) else {
+                let future = track.wrap_s(c.coord.s + 28.0);
+                println!("REFERENCE {tick} #{} s={:.2} t={:.2} v={:.2} t_line={:.2} t_next={:.2} target={:?} safe={:?}",
+                    slot+1,c.coord.s,c.coord.t,c.vehicle.state().velocity.length(),traj.t_at(c.coord.s),
+                    traj.t_at(future),d.target_restriction(),d.safe_bound());
                 continue;
             };
             let kind = match path {
