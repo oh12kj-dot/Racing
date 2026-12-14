@@ -594,9 +594,10 @@ impl PitControl {
             // Reserve a recently released box even if its driver has not yet
             // moved. Older stationary cars remain non-blocking to avoid a
             // mutual hold, except for a physical obstruction in our bay.
-            if rolling_soon {
-                return !(in_band && (-32.0..=22.0).contains(&d));
+            if rolling_soon && in_band && (-40.0..=22.0).contains(&d) {
+                return false;
             }
+            // Moving cars outside the reservation still get a swept-path test.
             if o.speed <= STOPPED_MPS {
                 return !(d.abs() < 5.0 && (o.t - cars[i].t).abs() < 2.4);
             }
