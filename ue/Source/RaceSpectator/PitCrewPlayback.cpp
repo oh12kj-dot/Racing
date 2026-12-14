@@ -553,8 +553,10 @@ FPose FPitCrewPlayback::GaragePose(const FPose& Mark,double BoxS,double Progress
     // the garage side. Use the already qualified tyre marks, then go around
     // the car at the corresponding end without entering the fast lane.
     const bool bAround=bSingleSeater && (Role==2 || Role==3 || Role==6 || Role==7);
-    const double DetourX=Role<4 ? 4.88 : -4.56;
-    const FVector Turn=Geometry->ToUe(BoxS+DetourX,BoxT+2.70);
+    const double DetourX=bLeaving ? (Role<4 ? (Role&1 ? 5.32 : 4.54) : (Role&1 ? -5.21 : -4.43))
+        : Role<4 ? 4.88 : -4.56;
+    const FVector Turn=Geometry->ToUe(BoxS+DetourX,
+        BoxT+(bLeaving && bAround ? (Role&1 ? 3.60 : 2.87) : 2.70));
     const FVector End=Geometry->ToUe(BoxS+DetourX,Y);
     FVector RouteNode[5]={Home,Door,bAround?Turn:Feet,bAround?End:Feet,Feet};
     double TotalRun=0.;
@@ -1365,7 +1367,7 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
         };
         bClearEdge=!Near(A.Status[O]) && !Near(B.Status[O]);
     }
-    const double LaneRoom=100.*(T-LaneOuter)+(bClearEdge?31.:0.);
+    const double LaneRoom=100.*(T-LaneOuter)+(bClearEdge && Ready!=2 ? 31.:0.);
     const auto LaneClear=[&](FVector Pos){return LaneRoom+(Pos-Centre).Dot(Left);};
     const auto SetProp=[&](int32 J,FVector Pos,FVector Dir,FVector Scale=FVector::OneVector,double Roll=0.)
     {
@@ -1403,10 +1405,11 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
             if(Route<1.)
             {
                 ++GarageMotionSamples;
-                const double Unspread=1.-MixStep(.90,1.,Route);
-                // Close the fan smoothly when the apron opens up. Resolve
-                // crowded sash transitions without cutting a worker's visibility.
-                for(int32 Pass=0;Pass<2;++Pass)
+                const double Unspread=Ready==1 ? 1.-MixStep(.90,1.,Route) : 0.;
+                // The garage entrance can fan out arriving crews. During
+                // withdrawal each runner gets a fixed route; a passing
+                // teammate must never repel an actor back along this track.
+                for(int32 Pass=0;Pass<2 && Unspread>.001;++Pass)
                     for(int32 Other=0;Other<Shown;++Other)
                     {
                         FVector Gap=P.Pelvis-Staged[Other]; Gap.Z=0.;
@@ -1426,20 +1429,24 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
         }
         if(Ready==2 && Route<1. && Route>0.)
         {
-            // The detour is authored in the box frame, but the nose and
-            // wings follow the recording and can rotate while pulling away.
-            // Protect the entire posed skeleton in that actual chassis frame.
-            const FVector Before=P.Pelvis;
-            bool bMoved=false;
-            GuardCrew(P,DepartureHull,Fwd,Left,[&](const FPose& Q)
-            {
-                if(FMath::Min3(LaneClear(Q.Pelvis)-17.,LaneClear(Q.Foot[0])-9.,LaneClear(Q.Foot[1])-9.)<0.)
-                    return false;
-                for(int32 K=0;K<Shown;++K)
-                    if(FVector::DistSquared2D(Q.Pelvis,Staged[K])<FMath::Square(42.)) return false;
-                return FMath::Abs((Q.Pelvis-Centre).Dot(Fwd))<550.;
-            },bMoved);
-            CarryCorrection[J]=P.Pelvis-Before;
+            // The anchored route keeps the worker outside the nominal car.
+            // A small continuous allowance handles yaw of the departing wing;
+            // avoid the discrete pose search/repulsion used during active work.
+            const double Gap=DepartureHull.PoseGap(P);
+            const double Need=FMath::Clamp(1.30-Gap,0.,20.);
+            const FVector Local=DepartureHull.Local(P.Pelvis);
+            const double Lean=FMath::Clamp(Local.Y/48.,-1.,1.);
+            const double LaneMargin=FMath::Min3(LaneClear(P.Pelvis)-17.,
+                LaneClear(P.Foot[0])-9.,LaneClear(P.Foot[1])-9.);
+            const double Across=Need*Lean;
+            const double ClearAcross=FMath::Max(Across,-FMath::Max(0.,LaneMargin));
+            const double AlongEnd=(J<4 || J==8) ? 1. : -1.;
+            const FVector Shift=Left*ClearAcross+Fwd*(AlongEnd*.64*(Need-FMath::Abs(ClearAcross)));
+            P=RacePitHull::Translate(P,Shift);
+            CarryCorrection[J]=Shift;
+            for(int32 K=0;K<Shown;++K)
+                MinWithdrawalWorkerGap=FMath::Min(MinWithdrawalWorkerGap,
+                    FVector::Dist2D(P.Pelvis,Staged[K]));
             RecordWithdraw(DepartureHull.PoseGap(P),P,Centre,Fwd);
         }
         if(!MainRoadClear(P,BoxS)) return;
@@ -1465,8 +1472,9 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
     const double Lift=bWorking ? MixStep(.12,.45,Age)*(1.-MixStep(2.15,2.45,Age)) : 0.;
     BodyLift[Car]=BodyTravelCm*Lift;
     const double HubLift=HubLiftCm(Car);
-    const auto Hull=ChassisHull(A,B,Car,Alpha,CentreForCar(*Geometry,Status,B.Status[Car],Alpha),
-        Left,BodyLift[Car],true);
+    const auto Hull=Ready==2 ? RacePitHull::FHull{Origin,Fwd,Left,Up,true,1.} :
+        ChassisHull(A,B,Car,Alpha,CentreForCar(*Geometry,Status,B.Status[Car],Alpha),
+            Left,BodyLift[Car],true);
     const double Approach=Ready==1 ? 1.-MixStep(1.,18.,Geometry->Delta(Status.s,BoxS)) : 0.;
     // The shaft remains connected while the front operator swivels aside;
     // contact is dropped at the end of the tyre work, not at the green light.
@@ -1539,12 +1547,14 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
     const auto RoomFor=[&](const FPose& P,double Margin)
     {
         if(FMath::Min3(LaneClear(P.Pelvis)-17.,LaneClear(P.Foot[0])-9.,LaneClear(P.Foot[1])-9.)<0.) return false;
-        for(int32 I=0;I<Shown;++I)
-            if(FVector::DistSquared2D(P.Pelvis,Staged[I])<FMath::Square(Margin)) return false;
+        if(Ready!=2)
+            for(int32 I=0;I<Shown;++I)
+                if(FVector::DistSquared2D(P.Pelvis,Staged[I])<FMath::Square(Margin)) return false;
         return BodyGap(P)>=.35;
     };
     const auto SettleCrowd=[&](FPose& P)
     {
+        if(Ready==2) return;
         bool bNear=false;
         for(int32 I=0;I<Shown;++I) bNear|=FVector::DistSquared2D(P.Pelvis,Staged[I])<FMath::Square(38.);
         if(!bNear) return;
@@ -1748,6 +1758,7 @@ void FPitCrewPlayback::WriteReport(const FString& Path) const
         WithdrawSamples,MinWithdrawGap,WithdrawClips);
     Report+=FString::Printf(TEXT("selected_probe_tick=%.6f\nselected_box=%d\nwithdrawal_min_bay_margin_cm=%.3f\nwithdrawal_outside_bay=%d\n"),
         SelectedProbeTick,SelectedBox,MinWithdrawBayMargin,WithdrawOutsideBay);
+    Report+=FString::Printf(TEXT("withdrawal_min_worker_spacing_cm=%.3f\n"),MinWithdrawalWorkerGap);
     Report+=FString::Printf(TEXT("selected_cue=%d\nselected_pit_phase=%d\nselected_crew_route=%.6f\nselected_controller=%d\n"),
         SelectedGearCue,SelectedCuePhase,SelectedCrewRoute,int32(SelectedController));
     Report+=FString::Printf(TEXT("crew_red_samples=%d\ncrew_green_samples=%d\ncrew_premature_green=%d\nheld_withdrawal_samples=%d\ngt3_controller_samples=%d\n"),

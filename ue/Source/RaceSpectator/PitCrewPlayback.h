@@ -99,6 +99,7 @@ private:
         MinWithdrawBayMargin=FMath::Min(MinWithdrawBayMargin,Margin);
         if(Margin<0.) ++WithdrawOutsideBay;
     }
+    double MinWithdrawalWorkerGap=1000.;
     double MinWithdrawGap=1000.,MinWithdrawBayMargin=1000.,SelectedProbeTick=0.;
     int32 WithdrawSamples=0,WithdrawClips=0,WithdrawOutsideBay=0,SelectedBox=INDEX_NONE;
     int32 SelectedGearCue=0,SelectedCuePhase=INDEX_NONE;

@@ -22,6 +22,7 @@ assert int(r["main_track_rejected_workers"])==0
 assert int(r["withdrawal_pose_samples"])>0
 assert int(r["withdrawal_body_clips"])==0,r
 assert int(r["withdrawal_outside_bay"])==0,r
+if formula: assert float(r["withdrawal_min_worker_spacing_cm"])>=37.,r
 
 def hips(row):
     return {k:tuple(float(v) for v in xyz.split(";")[0].split(","))
