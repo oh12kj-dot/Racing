@@ -1430,6 +1430,37 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
     FVector CarryCorrection[10];
     for(FVector& Offset:CarryCorrection) Offset=FVector::ZeroVector;
     int32 Shown=0;
+    const auto AuditFormulaWithdraw=[&](const RacePitHull::FHull& H,const FPose& P,int32 Role)
+    {
+        const double G=H.PoseGap(P);
+        if(G<MinWithdrawGap)
+        {
+            // Split the exact pose audit into shoe / leg / trunk / arm at
+            // the worst sample. No speculative safety clearance claim.
+            const auto Bone=[&](FVector A0,FVector B0,double R)
+            {
+                double Gap=1000.;
+                const int32 Count=FMath::Clamp(FMath::CeilToInt(FVector::Distance(A0,B0)/9.),2,12);
+                for(int32 N=0;N<=Count;++N) Gap=FMath::Min(Gap,H.Gap(FMath::Lerp(A0,B0,double(N)/Count),R));
+                return Gap;
+            };
+            WorstWithdrawPart[0]=WorstWithdrawPart[1]=WorstWithdrawPart[3]=1000.;
+            WorstWithdrawPart[2]=FMath::Min(FMath::Min3(H.Gap(P.Pelvis,18.),H.Gap(P.Chest,21.),
+                H.Gap(P.Head,14.)),Bone(P.Pelvis,P.Chest,17.5));
+            for(int32 K=0;K<2;++K)
+            {
+                WorstWithdrawPart[0]=FMath::Min(WorstWithdrawPart[0],H.Gap(P.Foot[K]+P.Forward*6.,14.));
+                WorstWithdrawPart[1]=FMath::Min3(WorstWithdrawPart[1],
+                    Bone(P.Hip[K],P.Knee[K],10.5),Bone(P.Knee[K],P.Foot[K],8.));
+                const FVector Aim=P.HandForward[K].IsNearlyZero() ?
+                    (P.Hand[K]-P.Elbow[K]).GetSafeNormal() : P.HandForward[K].GetSafeNormal();
+                const double Arm=FMath::Min3(Bone(P.Shoulder[K],P.Elbow[K],8.7),
+                    Bone(P.Elbow[K],P.Hand[K],6.),H.Gap(P.Hand[K]+Aim*6.,6.6));
+                WorstWithdrawPart[3]=FMath::Min(WorstWithdrawPart[3],Arm);
+            }
+        }
+        RecordWithdraw(G,P,Geometry->ToUe(BoxS,BoxT),Fwd,Car,Role,Age);
+    };
     const auto Show=[&](int32 J,FPose P)
     {
         P=RacePitHull::Translate(P,PreparedOffset(J));
@@ -1493,7 +1524,13 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
                 P.Foot[0]-=Fwd*(Heel/3.);
                 for (int32 Leg=0;Leg<2;++Leg)
                 {
-                    const FVector KneeDir=P.Knee[Leg]-P.Hip[Leg];
+                    // A worker turns along the apron before backing past
+                    // the sill. Preserve the planted boot, but don't retain
+                    // the service kneel that projects a knee toward the car.
+                    const double Turn=MixStep(2.04,2.26,Age)*(1.-MixStep(2.45,2.70,Age));
+                    const FVector Old=(P.Knee[Leg]-P.Hip[Leg]).GetSafeNormal();
+                    const FVector RailKnee=(-Fwd-.45*Left).GetSafeNormal();
+                    const FVector KneeDir=FMath::Lerp(Old,RailKnee,Turn);
                     P.Knee[Leg]=Bend(P.Hip[Leg],P.Foot[Leg],KneeDir,43.,43.);
                 }
             }
@@ -1536,14 +1573,14 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
                 },bAdjusted);
             }
             CarryCorrection[J]=P.Pelvis-Before;
-            RecordWithdraw(DepartureHull.PoseGap(P),P,Centre,Fwd,Car,J,Age);
+            AuditFormulaWithdraw(DepartureHull,P,J);
         }
         if((J==2 || J==6) && bWorking && !bLeaving && Separation>.001)
         {
             TuckArms(.70*Separation);
             const auto RaisedHull=ChassisHull(A,B,Car,Alpha,CentreForCar(*Geometry,Status,B.Status[Car],Alpha),
                 Left,BodyLift[Car],true);
-            RecordWithdraw(RaisedHull.PoseGap(P),P,Geometry->ToUe(BoxS,BoxT),Fwd,Car,J,Age);
+            AuditFormulaWithdraw(RaisedHull,P,J);
         }
         if(!MainRoadClear(P,BoxS)) return;
         const double Margin=FMath::Min3(LaneClear(P.Pelvis)-17.,LaneClear(P.Foot[0])-9.,LaneClear(P.Foot[1])-9.);
@@ -1868,6 +1905,8 @@ void FPitCrewPlayback::WriteReport(const FString& Path) const
         WithdrawSamples,MinWithdrawGap,WithdrawClips);
     Report+=FString::Printf(TEXT("selected_probe_tick=%.6f\nselected_box=%d\nwithdrawal_min_bay_margin_cm=%.3f\nwithdrawal_outside_bay=%d\n"),
         SelectedProbeTick,SelectedBox,MinWithdrawBayMargin,WithdrawOutsideBay);
+    Report+=FString::Printf(TEXT("withdrawal_worst_parts_foot_leg_trunk_arm_cm=%.3f,%.3f,%.3f,%.3f\n"),
+        WorstWithdrawPart[0],WorstWithdrawPart[1],WorstWithdrawPart[2],WorstWithdrawPart[3]);
     Report+=FString::Printf(TEXT("withdrawal_worst_car=%d\nwithdrawal_worst_role=%d\nwithdrawal_worst_age=%.6f\n"),
         WorstWithdrawCar,WorstWithdrawRole,WorstWithdrawAge);
     Report+=FString::Printf(TEXT("withdrawal_worst_spacing_car=%d\nwithdrawal_worst_spacing_roles=%d,%d\nwithdrawal_worst_spacing_age=%.6f\n"),

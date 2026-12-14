@@ -105,7 +105,7 @@ private:
     double MinWithdrawalWorkerGap=1000.,WorstSpacingAge=0.;
     int32 WorstSpacingCar=INDEX_NONE,WorstSpacingRoles[2]={INDEX_NONE,INDEX_NONE};
     int32 WorstWithdrawCar=INDEX_NONE,WorstWithdrawRole=INDEX_NONE;
-    double WorstWithdrawAge=0.;
+    double WorstWithdrawAge=0.,WorstWithdrawPart[4]={1000.,1000.,1000.,1000.};
     double MinWithdrawGap=1000.,MinWithdrawBayMargin=1000.,SelectedProbeTick=0.;
     int32 WithdrawSamples=0,WithdrawClips=0,WithdrawOutsideBay=0,SelectedBox=INDEX_NONE;
     int32 SelectedGearCue=0,SelectedCuePhase=INDEX_NONE;
