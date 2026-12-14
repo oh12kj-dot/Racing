@@ -308,11 +308,11 @@ NUMBER_SLOTS = 59
 # Car-number callouts (immersion ideas 6 and 7): the presenter names the car before a cue about it.
 # Keep in step with ue/Source/RaceSpectator/RaceRoster.h (index = car number - 1). All names are invented.
 ROSTER = [
-    ("Kisaragi", "キサラギ"), ("Brandvold", "ブランヴォル"), ("Fioravelli", "フィオラヴェリ"), ("Roussande", "ルサンド"),
+    ("Takahashi", "タカハシ"), ("Brandvold", "ブランヴォル"), ("Fioravelli", "フィオラヴェリ"), ("Roussande", "ルサンド"),
     ("Feldkamper", "フェルトカンパー"), ("Valderriba", "バルデリバ"), ("Ostervang", "エスターヴァン"), ("Van Doornik", "ファンドールニク"),
     ("Solberget", "ソルベリエット"), ("Kreidlhof", "クライドルホフ"), ("Bergamont", "ベルガモン"), ("Lindqvarn", "リンドクヴァルン"),
-    ("Quinteras", "キンテラス"), ("Sagiri", "サギリ"), ("Dorrance", "ドランス"), ("Halmosi", "ハルモシ"),
-    ("Valcescu", "ヴァルチェスク"), ("Minasewa", "ミナセワ"), ("Askeby", "アスケビー"), ("Vossberger", "フォスベルガー"),
+    ("Quinteras", "キンテラス"), ("Nakamura", "ナカムラ"), ("Dorrance", "ドランス"), ("Halmosi", "ハルモシ"),
+    ("Valcescu", "ヴァルチェスク"), ("Hayashi", "ハヤシ"), ("Askeby", "アスケビー"), ("Vossberger", "フォスベルガー"),
     ("Duvernelle", "デュヴェルネル"), ("Carranzo", "カランソ"), ("Tammsaluk", "タムサルク"), ("Ocampera", "オカンペラ"),
 ]
 NUMBER_WORDS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",

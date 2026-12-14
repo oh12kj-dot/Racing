@@ -86,7 +86,7 @@ namespace RaceRoster
 	// Index = car id (car number - 1). Ids 3, 8, 13, 19 and 23 carry the women's radio voice
 	// (RaceAudio LoadVoiceCast), so those entries are women.
 	inline const FEntry Entries[] = {
-		{TEXT("Haruto"),    TEXT("Kisaragi"),   TEXT("キサラギ"),     TEXT("Azure Kite Racing"),        &Nations::JPN},
+		{TEXT("Haruto"),    TEXT("Takahashi"),   TEXT("タカハシ"),     TEXT("Azure Kite Racing"),        &Nations::JPN},
 		{TEXT("Elias"),     TEXT("Brandvold"),  TEXT("ブランヴォル"),  TEXT("Crimson Ledger Motorsport"), &Nations::NOR},
 		{TEXT("Matteo"),    TEXT("Fioravelli"), TEXT("フィオラヴェリ"), TEXT("Verdant Arc Racing"),       &Nations::ITA},
 		{TEXT("Camille"),   TEXT("Roussande"),  TEXT("ルサンド"),     TEXT("Ember Coast GT"),           &Nations::FRA},
@@ -99,11 +99,11 @@ namespace RaceRoster
 		{TEXT("Lucas"),     TEXT("Bergamont"),  TEXT("ベルガモン"),   TEXT("Sunvane Motorsport"),       &Nations::BEL},
 		{TEXT("Oskari"),    TEXT("Lindqvarn"),  TEXT("リンドクヴァルン"), TEXT("Graphite Teal GT"),      &Nations::FIN},
 		{TEXT("Rafael"),    TEXT("Quinteras"),  TEXT("キンテラス"),   TEXT("Rose Static Racing"),       &Nations::ARG},
-		{TEXT("Mio"),       TEXT("Sagiri"),     TEXT("サギリ"),       TEXT("Deep Harbor Racing"),       &Nations::JPN},
+		{TEXT("Mio"),       TEXT("Nakamura"),     TEXT("ナカムラ"),       TEXT("Deep Harbor Racing"),       &Nations::JPN},
 		{TEXT("Cillian"),   TEXT("Dorrance"),   TEXT("ドランス"),     TEXT("Forest Pennant Racing"),    &Nations::IRL},
 		{TEXT("Bence"),     TEXT("Halmosi"),    TEXT("ハルモシ"),     TEXT("Silver Current GT"),        &Nations::HUN},
 		{TEXT("Andrei"),    TEXT("Valcescu"),   TEXT("ヴァルチェスク"), TEXT("Copper Dawn Racing"),     &Nations::ROU},
-		{TEXT("Kenta"),     TEXT("Minasewa"),   TEXT("ミナセワ"),     TEXT("Lagoon Spark Racing"),      &Nations::JPN},
+		{TEXT("Kenta"),     TEXT("Hayashi"),   TEXT("ハヤシ"),     TEXT("Lagoon Spark Racing"),      &Nations::JPN},
 		{TEXT("Nils"),      TEXT("Askeby"),     TEXT("アスケビー"),   TEXT("Oxblood Works"),            &Nations::DNK},
 		{TEXT("Lena"),      TEXT("Vossberger"), TEXT("フォスベルガー"), TEXT("Neon Fern Racing"),       &Nations::DEU},
 		{TEXT("Gaspard"),   TEXT("Duvernelle"), TEXT("デュヴェルネル"), TEXT("Ivory Wave GT"),          &Nations::FRA},
@@ -126,21 +126,21 @@ namespace RaceRoster
 		return Enabled() && Car >= 0 && Car < int32(UE_ARRAY_COUNT(Entries)) ? &Entries[Car] : nullptr;
 	}
 
-	// "KISARAGI" for the tower and banners.
+	// "TAKAHASHI" for the tower and banners.
 	inline FString Surname(int32 Car)
 	{
 		const FEntry* E = Find(Car);
 		return E ? FString(E->Last).ToUpper() : FString();
 	}
 
-	// "#1 KISARAGI", or "#1" with the roster off.
+	// "#1 TAKAHASHI", or "#1" with the roster off.
 	inline FString Label(int32 Car)
 	{
 		const FString Name = Surname(Car);
 		return Name.IsEmpty() ? FString::Printf(TEXT("#%d"), Car + 1) : FString::Printf(TEXT("#%d %s"), Car + 1, *Name);
 	}
 
-	// "#1  H. KISARAGI  JPN  /  Azure Kite Racing" for the grid introduction.
+	// "#1  H. TAKAHASHI  JPN  /  Azure Kite Racing" for the grid introduction.
 	inline FString Introduce(int32 Car)
 	{
 		const FEntry* E = Find(Car);
@@ -149,7 +149,7 @@ namespace RaceRoster
 			*FString(E->Last).ToUpper(), E->Nation->Code, E->Team);
 	}
 
-	// Subtitle tags: "#14 Sagiri" in English, "14号車 サギリ" in Japanese.
+	// Subtitle tags: "#14 Nakamura" in English, "14号車 ナカムラ" in Japanese.
 	inline FString SubtitleEn(int32 Car)
 	{
 		const FEntry* E = Find(Car);

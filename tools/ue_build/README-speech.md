@@ -26,11 +26,11 @@ The switch transients are original synthesis, tuned with envelope and frequency 
 
 ## Car numbers and other wordings (December 2026)
 
-That step added 86 clips to the 80 base clips:, 38 other wordings of common broadcast cues (voice-N-vK.wav and voice-N-vK-mX.wav, "variant": K in the manifest), and a spoken car-number callout per car in a male and a female presenter voice (callout-N.wav and callout-N-f.wav, "Car fourteen, Sagiri." / 「14号車、サギリ。」). The names are the fictional roster in `ue/Source/RaceSpectator/RaceRoster.h`; the script's ROSTER table must match it.
+That step added 86 clips to the 80 base clips:, 38 other wordings of common broadcast cues (voice-N-vK.wav and voice-N-vK-mX.wav, "variant": K in the manifest), and a spoken car-number callout per car in a male and a female presenter voice (callout-N.wav and callout-N-f.wav, "Car fourteen, Nakamura." / 「14号車、ナカムラ。」). The names are the fictional roster in `ue/Source/RaceSpectator/RaceRoster.h`; the script's ROSTER table must match it.
 
 - The game picks a wording per cue from the frame and the race seed, so a replay hears the same line.
-- For a broadcast cue about one car (pass, lead change, pit entry and so on) it plays the callout first, then the cue. Without callout files it shows the car tag in the subtitles instead ("#14 Sagiri | ..." / "14号車 サギリ｜...").
-- Team radio tags every subtitle line with the car ("#14 Sagiri radio").
+- For a broadcast cue about one car (pass, lead change, pit entry and so on) it plays the callout first, then the cue. Without callout files it shows the car tag in the subtitles instead ("#14 Nakamura | ..." / "14号車 ナカムラ｜...").
+- Team radio tags every subtitle line with the car ("#14 Nakamura radio").
 - Cue 30 (a quiet spell at the front) is optional: a bank without voice-30.wav simply never plays it.
 
 To rebuild the bank, render into a new, empty folder and point `RACE_SPEECH_ASSETS` at it: the packager skips rendering when its working folder already holds a manifest, so an old 78-clip folder would be shipped unchanged.

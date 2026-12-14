@@ -5,7 +5,7 @@
 | 案 | 中身 | 主なファイル | 切るスイッチ |
 | --- | --- | --- | --- |
 | 6 架空のドライバー名とチーム | 24 台に架空の名前・チーム・国旗。タワーの国旗と姓、グリッド紹介、パス・振り返り・ピット比較の表示、無線の字幕、ヘルメットを塗装色に | `RaceRoster.h`, `RaceHud.cpp`, `GT3Cockpit.cpp`, `RaceSpectatorGameMode.cpp` | `-SimAppNoRoster` |
-| 7 車番入りの実況と言い回し | 1 台についての実況の前に「Car fourteen, Sagiri.」を入れる。よく出る 10 場面に別の言い回し、静かな時間帯の解説（場面 30）。声のファイルがなければ字幕に車番を付ける | `render_race_speech.py`, `RaceAudio.cpp`, `package_app.ps1`, `README-speech.md` | 古い 78 本の音声バンクならそのまま元の動き |
+| 7 車番入りの実況と言い回し | 1 台についての実況の前に「Car fourteen, Nakamura.」を入れる。よく出る 10 場面に別の言い回し、静かな時間帯の解説（場面 30）。声のファイルがなければ字幕に車番を付ける | `render_race_speech.py`, `RaceAudio.cpp`, `package_app.ps1`, `README-speech.md` | 古い 78 本の音声バンクならそのまま元の動き |
 | 8 黄旗（表示だけ） | 止まった車の手前のマーシャルポストで黄旗を振り、タワーに `YELLOW POST n` を出す。フルコースイエローなし | `RaceYellowFlags.*` | `-SimAppNoYellowFlags` |
 | 12 ブレーキ発光・火花・破片 | 強いブレーキのあとディスクが赤〜橙に光る。縁石の強い踏み・底打ち・接触で火花、接触で破片 | `RaceImpactFx.*` | `-SimAppNoImpactFx`, `-SimAppNoBrakeGlow`, `-SimAppNoSparks` |
 | 15 バトル中の小窓 | 接近戦の間、右上の小窓に後ろの車のルーフカメラ。ピット作業中（本画面が別の車のとき）は作業映像 | `RaceBattlePip.*` | 設定「バトル小窓」, `-SimAppNoPip` |

@@ -1583,7 +1583,7 @@ FRaceSubtitleText FRaceAudio::CurrentSubtitle() const
         const auto& Line=ActiveVoice->Lines[I];
         if(At>=Line.Start && At<Line.End)
         {
-            // Car tag (immersion ideas 6 and 7) when no callout was spoken: "#14 Sagiri | ..." / "14号車 サギリ｜...".
+            // Car tag (immersion ideas 6 and 7) when no callout was spoken: "#14 Nakamura | ..." / "14号車 ナカムラ｜...".
             const bool bTag=!SpeechTagEn.IsEmpty() && (bTagEveryLine || I==0);
             const FString En=bTag ? SpeechTagEn+TEXT("  |  ")+Line.English : Line.English;
             const FString Ja=bTag ? SpeechTagJa+TEXT("｜")+Line.Japanese : Line.Japanese;
@@ -1712,7 +1712,7 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
     SpeechTagEn.Reset(); SpeechTagJa.Reset(); bTagEveryLine=false;
     if(Speech==ESpeech::Broadcast && NamesCar(Kind) && RaceRoster::Find(Car))
     {
-        // "Car fourteen, Sagiri." before the cue, in the presenter's voice for this race.
+        // "Car fourteen, Nakamura." before the cue, in the presenter's voice for this race.
         const int32 At=CalloutAt(Car,(BroadcastMask&1)!=0 ? 1 : 0);
         const FCastClip* Call=Callouts.IsValidIndex(At) ? &Callouts[At] : nullptr;
         if(Call && !Call->PCM.IsEmpty() && Frame-BroadcastLastName[Car]>=75*SimFrameHz)
