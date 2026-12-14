@@ -10,17 +10,18 @@ import subprocess
 import sys
 
 FAMILIES = ("A90", "RZ34", "S650", "G87", "982")
+ALL_FAMILIES = FAMILIES + ("R8 4S", "R35", "FL5", "ZN8")
 LEGACY = "SimAppRoadStockFinish"
 
 
-def slots_for(app):
+def slots_for(app, families=FAMILIES):
     lib = ctypes.CDLL(str(app / "RaceSpectator/Binaries/Win64/sim_ffi.dll"))
     family = lib.sim_road_family_for_slot
     family.argtypes, family.restype = [ctypes.c_uint32], ctypes.c_uint32
     grid = [family(i) for i in range(24)]
-    if set(grid) != set(range(len(FAMILIES))):
+    if set(grid) != set(range(len(families))):
         raise RuntimeError(f"Unexpected roster: {grid}")
-    return [grid.index(i) + 1 for i in range(len(FAMILIES))]
+    return [grid.index(i) + 1 for i in range(len(families))]
 
 
 def script(slots, preset, exterior):
@@ -31,7 +32,7 @@ def script(slots, preset, exterior):
     for i, slot in enumerate(slots, 1):
         ops += [f"select:{slot}", "wait:.52", f"cabinstate:pass_{i}", f"shot:pass_{i}"]
     # Actual player look axes: -20.02 degrees yaw and -11.6 pitch.
-    # Do this once, after saving all five unmodified passenger views.
+    # Do this once, after saving all unmodified passenger views.
     ops += ["cabinmouse:-91,58", "wait:.32"]
     for i, slot in enumerate(slots, 1):
         ops += [f"select:{slot}", "wait:.52", f"cabinstate:dash_{i}", f"shot:dash_{i}"]
@@ -65,7 +66,7 @@ def capture(app, path, ops, legacy, native4k):
     subprocess.run(command, executable=exe, cwd=app, startupinfo=startup, timeout=300, check=True)
 
 
-def check(path, ops, expected):
+def check(path, ops, expected, families=FAMILIES):
     from PIL import Image, ImageStat
     state = (path / "camera.txt").read_text(encoding="utf-8")
     raster = (path / "raster.txt").read_text(encoding="utf-8").strip()
@@ -75,7 +76,7 @@ def check(path, ops, expected):
             print("NOTE: inspect actual raster before making native-resolution claims:", raster)
             break
     views = re.findall(r"(pass_\d|dash_\d) mode=(\d) capture=(\d).*?yaw=(\S+) pitch=(\S+)\s+frame=(\d+)", state)
-    if len(views) != 10:
+    if len(views) != 2 * len(families):
         raise RuntimeError(f"Missing cockpit states: {state}")
     for key, mode, cap, yaw, pitch, frame in views:
         if mode != "1" or cap != "1" or frame != "60":
@@ -92,7 +93,7 @@ def check(path, ops, expected):
                 w, h = image.size
                 # Diagnostic only: lower cabin region, not a physical light meter.
                 stats = ImageStat.Stat(image.crop((.174*w, .536*h, .905*w, .855*h)).convert("L"))
-                print(f"{FAMILIES[int(k[-1])-1]} {k}: median {stats.median[0]} "
+                print(f"{families[int(k.rsplit('_', 1)[1])-1]} {k}: median {stats.median[0]} "
                       f"Y<=8 {100*sum(stats.h[:9])/stats.count[0]:.2f}%")
     if len(set(sizes)) != 1:
         raise RuntimeError(f"Mismatch in output image dimensions: {sizes}")
@@ -105,13 +106,15 @@ def main():
     cli.add_argument("package", type=Path)
     cli.add_argument("output", type=Path)
     cli.add_argument("--exterior", action="store_true")
+    cli.add_argument("--nine", action="store_true", help="Require all nine Road Sport families.")
     cli.add_argument("--native4k", action="store_true")
     cli.add_argument("--dry-run", action="store_true", help="Check DLL roster and print commands only.")
     args = cli.parse_args()
     app = args.package.resolve(strict=True)
     out = args.output.resolve()
-    slots = slots_for(app)
-    print(dict(zip(FAMILIES, slots)))
+    families = ALL_FAMILIES if args.nine else FAMILIES
+    slots = slots_for(app, families)
+    print(dict(zip(families, slots)))
     ops = script(slots, "4k" if args.native4k else "1080p", args.exterior)
     if args.dry_run:
         print(ops)
@@ -126,7 +129,7 @@ def main():
     for name in ("stock", "candidate"):
         capture(app, out / name, ops, name == "stock", args.native4k)
     expected = "3840x2160" if args.native4k else "1920x1080"
-    if check(out / "stock", ops, expected) != check(out / "candidate", ops, expected):
+    if check(out / "stock", ops, expected, families) != check(out / "candidate", ops, expected, families):
         sys.exit("A/B frame, camera state or viewport mismatch")
     print("Same paused player camera angles and frame for each family in both runs.")
 

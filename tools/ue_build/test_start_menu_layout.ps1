@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Package,[Parameter(Mandatory)][string]$Out)
+param([Parameter(Mandatory)][string]$Package,[Parameter(Mandatory)][string]$Out,[ValidateSet(5,9)][int]$ExpectedRoadFamilies=9)
 $ErrorActionPreference='Stop'
 $Package=(Resolve-Path -LiteralPath $Package).Path
 $Out=(New-Item -Path $Out -ItemType Directory -Force).FullName
@@ -7,8 +7,8 @@ $cases=@(
  @{Mode='8-click'; Flags=@('-SimAppRaceMenuTestRain','-SimAppRaceMenuTestDamage'); Match='setup_laps=8.*weather=wet.*damage=on'; Size=@(1280,720)},
  @{Mode='formula-click'; Flags=@(); Match='setup_laps=5.*weather=dry.*formula=AX-26'},
  @{Mode='formula8-key'; Flags=@(); Match='setup_laps=8.*weather=dry.*formula=AX-26'},
- @{Mode='road-click'; Flags=@(); Match='setup_laps=5.*weather=dry.*road=ROAD-SPORT'; Size=@(960,540)},
- @{Mode='road-key'; Flags=@(); Match='setup_laps=5.*weather=dry.*road=ROAD-SPORT'}
+ @{Mode='road-click'; Flags=@(); Match="setup_laps=5.*weather=dry.*road=ROAD-SPORT models=$ExpectedRoadFamilies grid=24"; Size=@(960,540)},
+ @{Mode='road-key'; Flags=@(); Match="setup_laps=5.*weather=dry.*road=ROAD-SPORT models=$ExpectedRoadFamilies grid=24"}
 )
 foreach($case in $cases){
  $name=$case.Mode
@@ -26,6 +26,11 @@ foreach($case in $cases){
     if(!$p.WaitForExit(180000) -or $p.ExitCode){throw "$name native check failed: $($p.ExitCode)"}
     $v=(Get-Content -LiteralPath $report -Raw).Trim()
     if($v -notmatch ('menu=pass.*'+$case.Match)){throw "Unexpected result: $v"}
+    if($name -like 'road-*'){
+        if($v -notmatch 'family_order=(\d{24})$'){throw "Missing complete native family order: $v"}
+        $ids=@($Matches[1].ToCharArray() | ForEach-Object {[int]$_ - [int][char]'0'} | Sort-Object -Unique)
+        if(($ids -join ',') -cne ((0..($ExpectedRoadFamilies-1)) -join ',')){throw "Native grid does not cover every family: $v"}
+    }
     if($case.Size -and !(Test-Path -LiteralPath $png)){throw "Missing native menu capture: $png"}
     Write-Output "$name : $v"
  }finally{if(!$p.HasExited){Stop-Process -Id $p.Id -ErrorAction SilentlyContinue}}
