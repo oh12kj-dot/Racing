@@ -53,14 +53,20 @@ fn decide(o: Outlook) -> Decision {
     // from tyre loss, a current train, or a better merge window.
     let tyre_benefit =
         (o.wear * 42.0).min(3.0) + (o.hot * 0.095).min(1.4) + (0.32 * o.pace_loss).min(1.4);
-    let warmup = if o.wet { 0.36 } else { 0.62 };
     let long_stint = if o.lap == o.first { 0.52 } else { 0.04 };
+    // Both alternatives include a cold out-lap. Its common cost cancels.
+    // The differential is having to merge/defend on those tyres in traffic.
+    let cold_traffic = if o.wet { 0.10 } else { 0.20 };
     let now_traffic = o.now_traffic + o.visible_lane;
-    let now_cost = now_traffic + warmup + long_stint;
-    let wait_cost = o.next_traffic + tyre_benefit + o.follow_loss;
+    let now_cost = (1.0 + cold_traffic) * o.now_traffic + o.visible_lane + long_stint;
+    let wait_cost = (1.0 + cold_traffic) * o.next_traffic + tyre_benefit + o.follow_loss;
+    // At the first decision a small apparent advantage is not worth acting on
+    // a full-lap traffic projection. At lap 4, delaying consumes our last
+    // discretionary chance to choose a gap, so use a smaller confidence margin.
+    let confidence_margin = if o.lap == o.first { 0.42 } else { 0.20 };
     let reason = if o.lap == o.last {
         Reason::Deadline
-    } else if now_cost + 0.28 >= wait_cost {
+    } else if now_cost + confidence_margin >= wait_cost {
         Reason::Wait
     } else if o.follow_loss > tyre_benefit.max(o.next_traffic - now_traffic) {
         Reason::EscapeTraffic
