@@ -723,6 +723,11 @@ struct FNewCoach
         if(Mid)
         {
             M.Rod({28.,-51.,80.},{28.,-23.,80.},8.6,Black,20);
+            // Three independent wells: the large centre dial carries the
+            // actual moving rev indication and recorded gear, not a tablet.
+            M.Rod({20.37,-37.,80.},{29.,-37.,80.},6.75,Black,36);
+            M.Rod({20.13,-37.,80.},{20.43,-37.,80.},6.42,Steel,36);
+            M.Rod({20.,-37.,80.},{20.18,-37.,80.},6.08,Screen,36);
             for(double U:{-49.5,-24.5}) Dial(20.4,U,79.,4.83,true);
             for(double U:{-59.,-8.,8.,60.}) {
                 // The central vents emerge through the dashboard cap;
@@ -813,7 +818,7 @@ struct FNewCoach
             }
         }
         M.Oval({-38.,-37.,64.},{12.,18.,27.},Fabric);
-        M.Rod({-42.,-37.,82.},{-42.,-37.,97.},6.,Hide);
+        M.Rod({-42.,-37.,82.},{-42.,-37.,Mid?97.:103.},6.,Hide);
         M.Rod({-43.,-52.,86.},{-26.,-25.,48.},2.5,Black,9,.4);
         for(double S:{-1.,1.}){
             M.Rod({-36.,-37.+S*15.,78.},{-16.,-37.+S*20.,62.},5.5,Fabric,12);
@@ -824,29 +829,3 @@ struct FNewCoach
     }
     void Build(){ Shell(); Canopy(); Fascia(true); Fascia(false); Cabin(); }
 };
-
-
-FMesh NewSteering(int32 Family)
-{
-    const bool Mid=Family==4;
-    FMesh M;
-    M.Skin(49,12,[&](int J,double V){
-        const double A=J*UE_DOUBLE_PI/24., R=16.42+1.72*FMath::Cos(V);
-        return FVector(1.78*FMath::Sin(V),R*FMath::Cos(A),
-            Mid ? R*FMath::Sin(A):FMath::Max(-14.1+1.72*FMath::Cos(V),R*FMath::Sin(A)));
-    },Mid?Fabric:Black,false);
-    if(!Mid) M.Rod({0.,-1.,16.44},{0.,1.,16.44},1.81,Ruby,12);
-    M.Oval({0.,0.,0.},{3.67,6.33,6.1},Hide,18);
-    M.Rod({-3.4,0.,0.},{-3.88,0.,0.},2.81,Black,18);
-    for(double S:{-1.,1.})
-    {
-        M.Rod({0.,S*4.,0.},{0.,S*16.,1.},Mid?1.52:2.43,Black,10);
-        M.Rod({-1.,S*4.,-2.},{-1.,S*14.,-1.6},.51,Steel);
-        M.Rod({0.,S*2.,-4.},{0.,S*3.,Mid?-16.:-14.},1.31,Steel,10);
-        M.Rod({-.9,S*1.85,-4.4},{-.9,S*2.6,Mid?-15.8:-13.9},.75,Black,8);
-        for(int K=0;K<3;++K) M.Oval({-2.4,S*(7.+2.*K),.48},{.5,.68,.72},Steel,8);
-        M.Oval({-.9,S*16.,0.},{4.4,3.3,5.2},Fabric,12);
-        M.Oval({-2.,S*13.5,2.},{2.2,2.,2.7},Hide,10);
-    }
-    return M;
-}
