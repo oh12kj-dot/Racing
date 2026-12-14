@@ -225,6 +225,7 @@ pub(crate) const LANE_MARGIN_M: f64 = 0.3;
 const AOYAMA_PAIRED_TURN_EXIT_S: f64 = 280.0;
 const AOYAMA_PAIRED_BLEND_M: f64 = 180.0;
 impl LanePath {
+    #[cfg(test)]
     pub(crate) fn new(
         track: &Track,
         trajectory: &Trajectory,
@@ -234,8 +235,27 @@ impl LanePath {
         half_width: f64,
         paired_start: bool,
     ) -> LanePath {
+        Self::within_corridor(track, trajectory, corridor, s0, t_lane, half_width, paired_start, false)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn within_corridor(
+        track: &Track,
+        trajectory: &Trajectory,
+        corridor: &Corridor,
+        s0: f64,
+        t_lane: f64,
+        half_width: f64,
+        paired_start: bool,
+        stay_within_white: bool,
+    ) -> LanePath {
+        let lateral_bounds = |station| if stay_within_white {
+            corridor.white_bounds(station)
+        } else {
+            corridor.limit_bounds(station)
+        };
         let centre = |s: f64| {
-            let (r, l) = corridor.limit_bounds(s);
+            let (r, l) = lateral_bounds(s);
             let (lo, hi) = (
                 r + LANE_PAIR_HALF_M + half_width + LANE_MARGIN_M,
                 l - LANE_PAIR_HALF_M - half_width - LANE_MARGIN_M,
@@ -249,7 +269,7 @@ impl LanePath {
         for k in 0..LANE_SAMPLES {
             let s = track.wrap_s(s0 + k as f64 * LANE_DS_M);
             let t_ref = trajectory.t_at(s);
-            let (r, l) = corridor.limit_bounds(s);
+            let (r, l) = lateral_bounds(s);
             let (lo, hi) = (r + half_width + LANE_MARGIN_M, l - half_width - LANE_MARGIN_M);
             let lane = if paired_start {
                 // The first bend has a steady track radius. Stay on each
@@ -1954,6 +1974,25 @@ mod tests {
             assert!(b >= a * (1.0 - 1e-9), "curvature max {a} vs critical {b}");
         }
         assert!(checked >= 3, "checked = {checked}");
+    }
+
+    #[test]
+    fn road_grid_lane_is_bounded_by_paint_not_usable_runoff() {
+        let fx=Fx::new();
+        let start=fx.track.wrap_s(fx.track.length()-30.0);
+        let hw=1.0;
+        for t in [-3.0,3.0] {
+            let lane=LateralPath::Lane(LanePath::within_corridor(
+                &fx.track,&fx.trajectory,&fx.corridor,start,t,hw,false,true,
+            ));
+            for x in (0..950).step_by(5) {
+                let s=fx.track.wrap_s(start+f64::from(x));
+                let (lo,hi)=fx.corridor.white_bounds(s);
+                let centre=fx.trajectory.t_at(s)+lane.dt(&fx.track,s);
+                assert!(lo+hw+0.24 <= centre && centre <= hi-hw-0.24,
+                    "ROAD grid envelope outside white at {s}: {centre} within {lo}..{hi}");
+            }
+        }
     }
 
     /// APP1 S10: the lane follows the line as one of a pair: the pair separation is kept where

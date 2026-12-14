@@ -435,6 +435,7 @@ pub struct Planner {
     /// off (bitwise).
     start_lane: bool,
     paired_start: bool,
+    road_grid_within_white: bool,
     /// APP1 S6 telemetry: the merge trigger `(x, v, reason)` (1 speed, 2 distance, 3 window
     /// room / S10 lap-1 hand-over) and the ticks a wanted merge was held off by a car beside.
     lane_merge_debug: Option<(f64, f64, u8)>,
@@ -558,6 +559,10 @@ impl Planner {
 
     pub(crate) fn set_paired_start(&mut self, on: bool) {
         self.paired_start = on;
+    }
+
+    pub(crate) fn keep_road_grid_within_white(&mut self) {
+        self.road_grid_within_white = true;
     }
 
     pub(crate) fn paired_hold(&self, track: &Track, s: f64) -> bool {
@@ -878,7 +883,7 @@ impl Planner {
             self.lateral = if self.start_lane {
                 {
                     self.start_s0 = Some(s);
-                    Some(LateralPath::Lane(LanePath::new(
+                    Some(LateralPath::Lane(LanePath::within_corridor(
                         track,
                         trajectory,
                         corridor,
@@ -886,6 +891,7 @@ impl Planner {
                         perceived.t,
                         self.ego_half_width,
                         self.paired_start,
+                        self.road_grid_within_white,
                     )))
                 }
             } else if e0.abs() > E_CAPTURE_MIN_M {
