@@ -110,6 +110,7 @@ pub struct Vehicle {
     state: VehicleState,
     tyre: [TyreMemory; 4],
     powertrain: Powertrain,
+    road_start: crate::powertrain::RoadStart,
     contact_power_loss: f64,
     applied_power_loss: f64,
     /// タイヤモデルが有効ならそのコンパウンド（構築時に決まり、以後不変）。
@@ -227,6 +228,7 @@ impl Vehicle {
 
         Ok(Vehicle {
             powertrain: Powertrain::new(params.engine.idle_rpm),
+            road_start: crate::powertrain::RoadStart::Off,
             contact_power_loss: 0.0,
             applied_power_loss: 0.0,
             params,
@@ -288,6 +290,11 @@ impl Vehicle {
     /// パラメータ。
     pub fn params(&self) -> &VehicleParams {
         &self.params
+    }
+
+    /// Select the launch mode for this tick, independently of pedal input.
+    pub fn set_road_start(&mut self, mode: crate::powertrain::RoadStart) {
+        self.road_start = mode;
     }
 
     /// How the tyres combine slips from now on (a parameter, not a state;
@@ -597,6 +604,11 @@ impl Vehicle {
         } else {
             1.0
         };
+        let road_start_speed = if self.road_start == crate::powertrain::RoadStart::Off {
+            0.0
+        } else {
+            self.state.velocity.dot(self.state.forward())
+        };
         let drive = step_powertrain(
             &self.params,
             &self.derived,
@@ -606,6 +618,8 @@ impl Vehicle {
             self.state.consumables.and_then(|c| c.fuel_kg),
             dt,
             drive_scale,
+            self.road_start,
+            road_start_speed,
         );
         self.state.engine_rpm = drive.engine_rpm;
 
