@@ -1,4 +1,5 @@
 #include "PitCrewPlayback.h"
+#include "FormulaGrid.h"
 #include "RaceCrewMotion.h"
 #include "SimCoords.h"
 #include "SimRecording.h"
@@ -132,6 +133,14 @@ namespace
         {
             Shape.Ring(0.,81.,.92,.56,12);
         }
+        else if(Type==9)
+        {
+            // Toe and wheeled lifting yoke; +X points from underfloor towards operator.
+            Shape.Box({0.,-9.,0.},{49.,9.,2.1});
+            Metal.Box({25.,-12.,2.},{41.,12.,7.});
+            Shape.Box({25.,-17.,0.},{42.,-12.,9.});
+            Shape.Box({25.,12.,0.},{42.,17.,9.});
+        }
         else if(Type>=6)
         {
             // The model's local X is the cylinder axis. The component is
@@ -226,8 +235,9 @@ namespace
     }
 }
 
-bool FPitCrewPlayback::Build(UWorld* World,const FTrackGeometry& Track,const FString& PitJson)
+bool FPitCrewPlayback::Build(UWorld* World,const FTrackGeometry& Track,const FString& PitJson,bool bFormula)
 {
+    bSingleSeater=bFormula;
     if(!World || FParse::Param(FCommandLine::Get(),TEXT("SimAppNoPitCrew"))) return false;
     TSharedPtr<FJsonObject> Json;
     if(!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(PitJson),Json) || !Json) return false;
@@ -327,7 +337,7 @@ bool FPitCrewPlayback::FindService(const FSimRecording& Recording,int32 Ordinal,
     TArray<FCandidate> List;
     for(int32 C=0;C<Cars;++C)
         for(const FStop& W:Stops[C])
-            if(FMath::Min(W.End,Last+1)-W.Start>=FMath::CeilToInt64((MaxWorkTime/WorkRate+.22)*SimFrameHz))
+            if(FMath::Min(W.End,Last+1)-W.Start>=FMath::CeilToInt64((bSingleSeater ? 2.75 : MaxWorkTime/WorkRate+.22)*SimFrameHz))
                 List.Add({W.Start,C,W.Bay});
     List.Sort([](const FCandidate& A,const FCandidate& B){return A.Start<B.Start;});
     bool Used[Cars]={};
@@ -373,10 +383,10 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
             if(!W) continue;
             const double Elapsed=(Frame+Alpha-W->Start)/SimFrameHz;
             BayByCar[Car]=Actual;
-            AgeByCar[Car]=Elapsed*WorkRate;
+            AgeByCar[Car]=bSingleSeater ? Elapsed : Elapsed*WorkRate;
             if(ParkedBay(B,Car)!=Actual) { ++MovingRejected; ReadyByCar[Car]=2; }
-            else if(Elapsed<SettleTime) ReadyByCar[Car]=1;
-            else if(AgeByCar[Car]>MaxWorkTime) ReadyByCar[Car]=2;
+            else if(!bSingleSeater && Elapsed<SettleTime) ReadyByCar[Car]=1;
+            else if(AgeByCar[Car]>(bSingleSeater ? 2.95 : MaxWorkTime)) ReadyByCar[Car]=2;
             continue;
         }
         // The standard App PitPlan assigns box_index[i]=i. Use that for
@@ -421,8 +431,21 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
             UMaterialInterface* Mat=LoadObject<UMaterialInterface>(nullptr,
                 TEXT("/Game/Spike/Materials/M_VehicleMaster.M_VehicleMaster"));
             if(!Mat) continue;
-            for(int32 Role=0;Role<3;++Role) Crew.Rig[Role].Build(Actor,Actor->GetRootComponent(),Mat,Bay%6,Role);
-            for(int32 Type=0;Type<9;++Type) Crew.Prop[Type]=BuildProp(Actor,Mat,Type);
+            if (bSingleSeater)
+            {
+                // Two handlers per corner, two jack operators. The existing
+                // GT3 three-person choreography is never time-compressed.
+                for (int32 R=0;R<10;++R)
+                    Crew.Rig[R].Build(Actor,Actor->GetRootComponent(),Mat,Bay%6,R>=8 ? 2 : R%2);
+                for (int32 J=0;J<16;++J)
+                    Crew.Prop[J]=J<8 ? FFormulaGrid::CreatePitWheel(Actor,J<4)
+                                    : BuildProp(Actor,Mat,J<12 ? 4 : J<14 ? 9 : 3);
+            }
+            else
+            {
+                for(int32 Role=0;Role<3;++Role) Crew.Rig[Role].Build(Actor,Actor->GetRootComponent(),Mat,Bay%6,Role);
+                for(int32 Type=0;Type<9;++Type) Crew.Prop[Type]=BuildProp(Actor,Mat,Type);
+            }
             Crew.bBuilt=true;
         }
         if(Crew.Car!=Car)
@@ -468,6 +491,11 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
             const auto& O=A.Status[Other];
             if(O.t>LaneOuter-.12 && FMath::Abs(Geometry->Delta(S,O.s))<6.9)
             { bOccupied=true;break; }
+        }
+        if (bSingleSeater)
+        {
+            FormulaService(Crew,Car,Bay,Ready,Age,bOccupied,A,B,Alpha);
+            continue;
         }
         if(!bOccupied && !bReady)
         {
@@ -796,6 +824,177 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
     }
 }
 
+// AX-26: one team per occupied bay, evaluated from recording time rather
+// than delta time. Seeking back during a change reattaches the old wheels.
+void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Ready,double Age,
+    bool bOccupied,const FSimFrame& A,const FSimFrame& B,double Alpha)
+{
+    const auto& Status=A.Status[Car];
+    const bool bWorking=Ready==0 && !bOccupied;
+    const double BoxS=BoxFirst+Bay*BoxSpacing;
+    const double S=bWorking ? Status.s : BoxS;
+    const double T=bWorking ? Status.t : BoxT;
+    const FVector Up=FVector::UpVector;
+    const FVector Centre=Geometry->ToUe(S,T);
+    const FVector Fwd=Flat(Geometry->ToUe(S+1.,T)-Centre);
+    const FVector Left=Flat(Geometry->ToUe(S,T+1.)-Centre);
+    const FVector Origin=Centre+13.6*Fwd; // CG to axle midpoint
+    const double LaneRoom=100.*(T-LaneOuter);
+    const auto LaneClear=[&](FVector Pos){return LaneRoom+(Pos-Centre).Dot(Left);};
+    const auto SetProp=[&](int32 J,FVector Pos,FVector Dir,FVector Scale=FVector::OneVector)
+    {
+        if(auto* P=Crew.Prop[J].Get())
+        {
+            const FQuat Facing=J<8 ? FRotationMatrix::MakeFromYZ(Dir,Up).ToQuat()
+                                     : FRotationMatrix::MakeFromX(Dir).ToQuat();
+            P->SetWorldTransform(FTransform(Facing,Pos,Scale));
+            P->SetVisibility(true);
+        }
+    };
+    for(auto& Rig:Crew.Rig) Rig.SetVisible(false);
+    if (bOccupied) { ++Blocked; return; }
+    FVector Staged[10];
+    int32 Shown=0;
+    const auto Show=[&](int32 J,FPose P)
+    {
+        const double Margin=FMath::Min3(LaneClear(P.Pelvis)-17.,LaneClear(P.Foot[0])-9.,LaneClear(P.Foot[1])-9.);
+        if (Margin<0.) { ++NoLaneRoom; return; }
+        for(int32 K=0;K<Shown;++K) MinWorkerGap=FMath::Min(MinWorkerGap,FVector::Dist2D(Staged[K],P.Pelvis));
+        Staged[Shown++]=P.Pelvis;
+        LowestLaneGap=FMath::Min(LowestLaneGap,Margin);
+        if (!bWorking)
+        {
+            ++ReadyNow;
+            MinReadyMargin=FMath::Min(MinReadyMargin,Margin);
+            if (Ready==1) { ++ApproachNow; ++ApproachSamples; }
+            if (Ready==2) { ++ReleaseNow; ++ReleaseSamples; }
+        }
+        auto& Rig=Crew.Rig[J];
+        Rig.SetVisible(true);
+        Rig.Pose(P);
+        for (int32 K=0;K<3;++K)
+            PoseHash=HashCombineFast(PoseHash,GetTypeHash(FMath::RoundToInt(P.Hand[1][K]*10.)));
+    };
+    const double Lift=bWorking ? MixStep(.12,.45,Age)*(1.-MixStep(2.15,2.45,Age)) : 0.;
+    BodyLift[Car]=BodyTravelCm*Lift;
+    const double HubLift=BodyLift[Car]*HubTravelRatio;
+    const double Attend=bWorking ? MixStep(0.,.26,Age)*(1.-MixStep(2.32,2.86,Age)) : 0.;
+    const auto Guard=[&](FPose& P)
+    {
+        // Keep the feet parallel to the car in this narrow apron.
+        for(int32 H=0;H<2;++H)
+        {
+            const double D=H ? 1. : -1.;
+            P.Foot[H]=P.Pelvis+Fwd*(D*19.)-Up*48.;
+            P.Knee[H]=Bend(P.Hip[H],P.Foot[H],P.Forward*.72+Fwd*D*.46,43.,43.);
+        }
+    };
+    // Each side is resolved from the actual left/right hub poses. The
+    // removed tyre moves axially clear before being carried aft, while a
+    // different spare arrives from the clear side of the working line.
+    for (int32 Corner=0;Corner<4;++Corner)
+    {
+        const bool bFront=Corner<2;
+        const int32 Index=Car*4+Corner;
+        const double Side=(Corner&1) ? -1. : 1.;
+        const FVector Out=Left*Side;
+        const FVector Axis=bFront ? Fwd : -Fwd;
+        const double Width=bFront ? 28. : 37.5;
+        const double Radius=bFront ? 35.25 : 35.5;
+        const double Track=bFront ? 81. : 76.25;
+        const FVector Nominal=Origin+Axis*170.+Out*Track+Up*Radius;
+        const FVector Hub=bWorking ?
+            FMath::Lerp(SimCoords::ToUeLocation(A.Wheel[Index].position),
+                SimCoords::ToUeLocation(B.Wheel[Index].position),Alpha)+Up*HubLift : Nominal;
+        const FVector Mark=Origin+Axis*170.;
+        const bool bDone=Ready==2;
+        // No lane-side personnel in the approaching vehicle's swept path.
+        if (!bWorking && Side<0.) continue;
+        const double Offset=Side>0. ? 168.-24.*Attend : FMath::Min(119.,LaneRoom-18.5);
+        const double ClearOut=Side>0. ? Width+12. : FMath::Clamp(LaneClear(Hub)-.5*Width-1.,28.,Width+6.);
+        const double Leave=MixStep(.45,.78,Age);
+        const double OldSweep=MixStep(.73,1.19,Age);
+        const double NewSweep=1.-MixStep(1.15,1.61,Age);
+        const double Arrive=1.-MixStep(1.58,1.93,Age);
+        const bool bOff=bWorking && Age>=.45 && Age<1.93;
+        if (bOff) { WheelOffByCar[Car]|=uint8(1u<<Corner); ++TireSamples; }
+        for (int32 Role=0;Role<2;++Role)
+        {
+            const bool bNew=Role!=0;
+            const double D=bNew ? 1. : -1.;
+            const double Sweep=bNew ? NewSweep : OldSweep;
+            const double Pull=bNew ? Arrive : Leave;
+            const double Outward=ClearOut*Pull+(Side>0. ? 31.*Sweep : 0.);
+            const FVector Parked=Mark+Axis*(D*106.)+Out*(Side>0.?145.:109.)+Up*Radius;
+            const FVector Tyre=bWorking ?
+                FMath::Lerp(Hub+Out*Outward,Parked,Sweep) : Parked;
+            const bool bHandling=bWorking && (bNew ? Age<1.93 : Age>=.45);
+            if (bHandling || (!bWorking && bNew!=bDone))
+                SetProp(2*Corner+Role,Tyre,Out);
+            const bool bGun=bWorking && !bOff && bNew==(Age>=1.93);
+            const FVector GunTip=Hub+Out*(.5*Width+5.);
+            const FVector Feet=Mark+Out*Offset+Axis*(D*(bWorking ? 57.+Sweep*26. : 86.));
+            const FVector Focus=bGun ? GunTip : Tyre+Up*24.;
+            FPose P=Service(Feet,Focus,Age,false);
+            Guard(P);
+            P.HeadForward=(Focus-P.Head).GetSafeNormal();
+            if(!bWorking) P.HeadForward=Flat(-Fwd-Out*.76);
+            if(bGun)
+            {
+                const FVector Aim=(GunTip-P.Hand[1]).GetSafeNormal();
+                SetProp(8+Corner,P.Hand[1]+Aim*3.,Aim);
+                P.HandForward[1]=Aim;
+            }
+            else if(bHandling)
+            {
+                for(int32 H=0;H<2;++H)
+                {
+                    const double DHand=H ? 1. : -1.;
+                    const FVector Want=Tyre+Up*27.+Axis*DHand*15.;
+                    P.Hand[H]=P.Shoulder[H]+(Want-P.Shoulder[H]).GetClampedToMaxSize(54.);
+                    P.Elbow[H]=Bend(P.Shoulder[H],P.Hand[H],Axis*DHand-Up*.7,27.,27.);
+                    P.HandForward[H]=(Tyre-P.Hand[H]).GetSafeNormal();
+                }
+            }
+            Show(Corner*2+Role,P);
+        }
+    }
+    // Separate nose and tail jacks; withdraw laterally before the car
+    // can leave. No GT air-jack coupler above the open nose.
+    for(int32 J=0;J<2;++J)
+    {
+        const FVector Axis=J ? -Fwd : Fwd;
+        const double Tip=J ? 211. : 265.;
+        const double SideStep=1.-Attend;
+        const FVector Pad=Origin+Axis*(Tip+SideStep*48.)+Left*(SideStep*165.)+Up*1.;
+        const FVector Pivot=Pad+Axis*37.+Up*7.;
+        const FVector Grip=Pivot+Axis*(43.+9.*Lift)+Up*(72.-31.*Lift);
+        const FVector Feet=Pad+Axis*112.-Up;
+        auto P=Service(Feet,Grip,Age,true);
+        P.HeadForward=bWorking ? (Pivot-P.Head).GetSafeNormal() : Flat(-Fwd-Left*.58);
+        Show(8+J,P);
+        SetProp(12+J,Pad,Axis,FVector(1.,1.,1.+Lift*.5));
+        SetProp(14+J,Pivot,Grip-Pivot,FVector((Grip-Pivot).Size()/81.,2.2,2.2));
+        if (Lift>0.) ++JackSamples;
+    }
+    ActiveNow+=Shown;
+    LastVisible[Car]=Shown;
+    PeakCrew=FMath::Max(PeakCrew,ActiveNow);
+    if (bWorking)
+    {
+        ++Samples;
+        LastAge=Age;
+        StageMask|=1u<<(Age<.45 ? 0 : Age<1.19 ? 1 : Age<1.61 ? 2 : Age<2.45 ? 3 : 4);
+        CarsSeen|=1u<<Car;
+        if (FirstShown==INDEX_NONE) { FirstShown=int64(A.SimTick); FirstCar=Car; FirstBay=Bay; }
+    }
+    Eye[Car]=Geometry->ToUe(BoxS-5.4,BoxT+5.85,4.45);
+    Target[Car]=Geometry->ToUe(BoxS+.3,BoxT+.26,.65);
+    bCamera[Car]=bWorking || FMath::Abs(Geometry->Delta(BoxS,Status.s))<12.;
+    bWideCamera[Car]=true;
+}
+
+
 bool FPitCrewPlayback::Camera(int32 Car,FVector& At,FVector& Look,bool bProbe) const
 {
     if(bProbe && ProbeCar!=INDEX_NONE)
@@ -830,11 +1029,12 @@ void FPitCrewPlayback::WriteReport(const FString& Path) const
         "lane_side_no_room=%d\nblocked_poses=%d\nmoving_rejected=%d\nlast_service_age=%.4f\npose_hash=%u\n"
         "ready_workers=%d\napproach_workers=%d\nrelease_workers=%d\n"
         "approach_samples=%d\nrelease_samples=%d\nmin_ready_margin_cm=%.3f\n"
-        "jack_samples=%d\ntire_samples=%d\nselected_body_lift_cm=%.3f\nselected_hub_lift_cm=%.3f\nselected_workers=%d\n"),
+        "jack_samples=%d\ntire_samples=%d\nselected_body_lift_cm=%.3f\nselected_hub_lift_cm=%.3f\nselected_workers=%d\nselected_off_mask=%u\n"),
         StopsFound,ServiceCars,Samples,PeakCrew,ActiveNow,
         int32(ProbeCar>=0 && ProbeCar<Cars && bWideCamera[ProbeCar]),StageMask,FirstShown,FirstCar+1,FirstBay+1,
         LowestLaneGap,MinWorkerGap,NoLaneRoom,Blocked,MovingRejected,LastAge,PoseHash,ReadyNow,ApproachNow,ReleaseNow,ApproachSamples,ReleaseSamples,MinReadyMargin,JackSamples,TireSamples,BodyLiftCm(ProbeCar),HubLiftCm(ProbeCar),
-        ProbeCar>=0 && ProbeCar<Cars ? LastVisible[ProbeCar] : 0),*Path);
+        ProbeCar>=0 && ProbeCar<Cars ? LastVisible[ProbeCar] : 0,
+        ProbeCar>=0 && ProbeCar<Cars ? uint32(WheelOffByCar[ProbeCar]) : 0u),*Path);
 }
 
 void FPitCrewPlayback::Stop()

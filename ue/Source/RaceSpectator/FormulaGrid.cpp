@@ -1,4 +1,5 @@
 #include "FormulaGrid.h"
+#include "PitCrewPlayback.h"
 
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -727,7 +728,15 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
     return true;
 }
 
-void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimFrame& A,const FSimFrame& B,double Alpha)
+UProceduralMeshComponent* FFormulaGrid::CreatePitWheel(AActor* Owner,bool bFront)
+{
+    auto* Material=LoadObject<UMaterialInterface>(nullptr,
+        TEXT("/Game/Spike/Materials/M_GT3CabinStable.M_GT3CabinStable"));
+    // The +Y face is always turned towards the handler by FormulaService.
+    return Owner && Material ? FormulaArt::MakeWheel(bFront,1).Install(Owner,Material) : nullptr;
+}
+
+void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimFrame& A,const FSimFrame& B,double Alpha,const FPitCrewPlayback& PitCrew)
 {
     if (!Cars.IsValidIndex(Index)) return;
     auto& Car=Cars[Index];
@@ -745,7 +754,12 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimFrame& A,c
         const SimPose& V=B.Wheel[4*Index+K];
         const FVector Hub=FMath::Lerp(SimCoords::ToUeLocation(U.position),SimCoords::ToUeLocation(V.position),Alpha);
         const FQuat Q=FQuat::Slerp(SimCoords::ToUeRotation(U.orientation),SimCoords::ToUeRotation(V.orientation),Alpha);
-        if (auto* Wheel=Car.Wheel[K].Get()) Wheel->SetWorldLocationAndRotation(Hub,Q);
+        if (auto* Wheel=Car.Wheel[K].Get())
+        {
+            Wheel->SetWorldLocationAndRotation(Hub+FVector(0.,0.,PitCrew.HubLiftCm(Index)),Q);
+            const bool bInstalled=!PitCrew.WheelOff(Index,K);
+            if (Wheel->IsVisible()!=bInstalled) Wheel->SetVisibility(bInstalled);
+        }
         if(K<2)
         {
             // The wheel's spin axis is invariant to rotation about the axle.

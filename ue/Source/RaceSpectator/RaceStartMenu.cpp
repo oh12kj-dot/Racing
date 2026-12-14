@@ -164,15 +164,32 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 9.f, 0.f, 0.f)
                     [
-                        SAssignNew(FormulaRace,SButton).IsFocusable(false).ClickMethod(EButtonClickMethod::MouseDown)
-                        .ContentPadding(FMargin(15,10)).ButtonColorAndOpacity(FLinearColor(.045f,.15f,.23f))
-                        .OnClicked_Lambda([this]() { Actions.Formula(); return FReply::Handled(); })
+                        SNew(SHorizontalBox)
+                        + SHorizontalBox::Slot().FillWidth(1.f).Padding(0.f,0.f,6.f,0.f)
                         [
-                            SNew(SHorizontalBox)
-                            + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-                            [Text(TEXT("F   /   FORMULA    AX-26"), 18, Lime, true)]
-                            + SHorizontalBox::Slot().FillWidth(1.f).HAlign(HAlign_Right).VAlign(VAlign_Center)
-                            [Text(TEXT("PREVIEW    5 LAPS   /   DRY   /   NO STOPS"), 14, Paper, true)]
+                            SAssignNew(FormulaRace,SButton).IsFocusable(false).ClickMethod(EButtonClickMethod::MouseDown)
+                            .ContentPadding(FMargin(14,9)).ButtonColorAndOpacity(FLinearColor(.045f,.15f,.23f))
+                            .OnClicked_Lambda([this]() { Actions.Formula(5); return FReply::Handled(); })
+                            [
+                                SNew(SVerticalBox)
+                                + SVerticalBox::Slot().AutoHeight()
+                                [Text(TEXT("F   /   FORMULA   ·   5 LAPS"), 18, Lime, true)]
+                                + SVerticalBox::Slot().AutoHeight().Padding(0,3,0,0)
+                                [Text(TEXT("AX-26  /  DRY  /  NO STOPS"), 14, Paper, true)]
+                            ]
+                        ]
+                        + SHorizontalBox::Slot().FillWidth(1.f).Padding(6.f,0.f,0.f,0.f)
+                        [
+                            SAssignNew(FormulaFeature,SButton).IsFocusable(false).ClickMethod(EButtonClickMethod::MouseDown)
+                            .ContentPadding(FMargin(14,9)).ButtonColorAndOpacity(FLinearColor(.045f,.15f,.23f))
+                            .OnClicked_Lambda([this]() { Actions.Formula(8); return FReply::Handled(); })
+                            [
+                                SNew(SVerticalBox)
+                                + SVerticalBox::Slot().AutoHeight()
+                                [Text(TEXT("G   /   FORMULA   ·   8 LAPS"), 18, Lime, true)]
+                                + SVerticalBox::Slot().AutoHeight().Padding(0,3,0,0)
+                                [Text(TEXT("AX-26  /  DRY  /  1 STOP L3-5"), 14, Paper, true)]
+                            ]
                         ]
                     ]
                     + SVerticalBox::Slot().AutoHeight().Padding(0.f, 13.f, 0.f, 8.f)
@@ -247,7 +264,8 @@ FReply SRaceStartMenu::OnKeyDown(const FGeometry&, const FKeyEvent& Event)
 	const FKey Key = Event.GetKey();
 	if (Key == EKeys::Five || Key == EKeys::NumPadFive) Actions.Start(5);
 	else if (Key == EKeys::Eight || Key == EKeys::NumPadEight) Actions.Start(8);
-	else if (Key == EKeys::F) Actions.Formula();
+	else if (Key == EKeys::F) Actions.Formula(5);
+	else if (Key == EKeys::G) Actions.Formula(8);
 	else if (Key == EKeys::R) return SetWeather(!bRainSelected);
 	else if (Key == EKeys::D) return ToggleDamage();
 	else if (Key == EKeys::Escape) Actions.Exit();
@@ -296,10 +314,10 @@ bool SRaceStartMenu::RunInputCheck(uint32 Laps, bool bMouse, bool bRain, bool bD
     if (bRainSelected != bRain || bDamageSelected != bDamage) return false;
 	if (!bMouse)
 	{
-		const FKeyEvent Event(bFormula ? EKeys::F : Laps == 5 ? EKeys::Five : EKeys::Eight, FModifierKeysState(), 0, false, 0, 0);
+		const FKeyEvent Event(bFormula ? (Laps == 5 ? EKeys::F : EKeys::G) : Laps == 5 ? EKeys::Five : EKeys::Eight, FModifierKeysState(), 0, false, 0, 0);
 		return OnKeyDown(GetCachedGeometry(), Event).IsEventHandled();
 	}
-	const TSharedPtr<SButton>& Button = bFormula ? FormulaRace : Laps == 5 ? ShortRace : FeatureRace;
+	const TSharedPtr<SButton>& Button = bFormula ? (Laps == 5 ? FormulaRace : FormulaFeature) : Laps == 5 ? ShortRace : FeatureRace;
 	const FGeometry& Geometry = Button->GetCachedGeometry();
 	const FVector2D Point = Geometry.LocalToAbsolute(Geometry.GetLocalSize() * 0.5f);
 	const TSet<FKey> Buttons { EKeys::LeftMouseButton };

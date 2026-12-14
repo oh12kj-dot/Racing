@@ -1119,6 +1119,10 @@ impl RaceSession {
             let count = if config.spectator_gt3_expanded { EXPANDED_SPECTATOR_GT3_COUNT } else { SPECTATOR_GT3_COUNT };
             (0..count).map(expanded_spectator_gt3_params).collect::<Vec<_>>()
         });
+        let formula = foundation
+            && !config.spectator_gt3
+            && !config.mixed
+            && spec_json.lines().eq(include_str!("../../../assets/vehicles/formula_x.spec.json").lines());
         if let Some(ref specs) = gt3_specs {
             if foundation { world.enable_overtaking_foundation(); }
             world.attach_spectator_gt3_lines(specs, RacingLine::DEFAULT_STEP_M)
@@ -1129,9 +1133,7 @@ impl RaceSession {
                 world.enable_overtaking_foundation();
             }
             world.attach_variant_racing_lines(RacingLine::DEFAULT_STEP_M);
-        } else if foundation
-            && spec_json.lines().eq(include_str!("../../../assets/vehicles/formula_x.spec.json").lines())
-        {
+        } else if formula {
             // The one-make field reuses the route, NOT the GT powertrain or speed
             // profile. This spectator helper rebuilds braking from the actual
             // parameters and opts out of the prototype's late-braking bonuses.
@@ -1243,8 +1245,15 @@ impl RaceSession {
         let brisk_pits = config.spectator_gt3 && config.spectator_gt3_expanded
             && config.total_laps == 8 && matches!(config.pit_call_policy, PitCallPolicy::Laps { .. })
             && std::env::var("RACING_BRISK_PIT").as_deref() != Ok("0");
+        // Single-seater tyre-only service: four corners in parallel. A crew
+        // finishing work is not permission to depart into occupied pit traffic.
+        let formula_stop = formula && config.total_laps == 8
+            && matches!(config.pit_call_policy, PitCallPolicy::Laps { .. });
         let mut rules = race_rules();
-        if brisk_pits {
+        if formula_stop {
+            rules.min_stationary_s = 3.0;
+            world.use_brisk_pit_service_for_field();
+        } else if brisk_pits {
             // This short race has tyre-only stops; no refuelling or driver change.
             rules.min_stationary_s = 12.5;
             world.use_brisk_pit_service_for_field();
@@ -1271,7 +1280,11 @@ impl RaceSession {
                 }
             }
         }
-        if brisk_pits {
+        if formula_stop {
+            for time in &mut plan.tyre_time_s {
+                *time = 3.0 + ((*time - 22.0) * 0.10).clamp(0.0, 0.60);
+            }
+        } else if brisk_pits {
             for time in &mut plan.tyre_time_s {
                 *time = 12.5 + ((*time - 22.0) * 0.4).clamp(0.0, 1.8);
             }
@@ -1281,7 +1294,7 @@ impl RaceSession {
         if rain { pit.fit_temp_c = consumables.start_tyre_temp_c; }
         pit.call_policy = config.pit_call_policy;
         pit.ctl.set_call_policy(config.pit_call_policy);
-        pit.ctl.set_fast_lane_release_forecast(brisk_pits);
+        pit.ctl.set_fast_lane_release_forecast(brisk_pits || formula_stop);
         let strategy = (arm != StrategyArm::None && !matches!(config.pit_call_policy, PitCallPolicy::Laps { .. })).then(|| {
             let active: Vec<bool> = (0..CARS).map(|i| arm.has(i)).collect();
             StrategyWiring::new(

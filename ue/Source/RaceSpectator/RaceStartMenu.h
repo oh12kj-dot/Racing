@@ -10,7 +10,7 @@ class SButton;
 struct FRaceStartActions
 {
 	TFunction<void(uint32)> Start;
-	TFunction<void()> Formula;
+	TFunction<void(uint32)> Formula;
 	TFunction<void(bool)> Weather;
 	TFunction<void(bool)> ContactDamage;
 	TFunction<void()> Exit;
@@ -52,7 +52,7 @@ private:
 	TSharedRef<SButton> MakeRaceCard(uint32 Laps, const TCHAR* Title, const TCHAR* Rule,
 		const TCHAR* Extra, const FLinearColor& Accent);
 	FRaceStartActions Actions;
-	TSharedPtr<SButton> FormulaRace;
+	TSharedPtr<SButton> FormulaRace, FormulaFeature;
 	TSharedPtr<SButton> ShortRace;
 	TSharedPtr<SButton> FeatureRace;
 	TSharedPtr<SButton> RainChoice;

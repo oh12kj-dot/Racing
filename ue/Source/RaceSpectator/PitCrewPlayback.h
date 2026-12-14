@@ -13,7 +13,7 @@ struct FTrackGeometry;
 class FPitCrewPlayback
 {
 public:
-    bool Build(UWorld* World,const FTrackGeometry& Track,const FString& PitJson);
+    bool Build(UWorld* World,const FTrackGeometry& Track,const FString& PitJson,bool bFormula=false);
     void Apply(const FSimRecording& Recording,int64 Frame,int64 Next,double Alpha);
     bool FindService(const FSimRecording& Recording,int32 Ordinal,int64& At,int32& Car);
     bool Camera(int32 Car,FVector& Eye,FVector& Target,bool bProbe=false) const;
@@ -29,11 +29,14 @@ private:
     struct FStop { int64 Start=0, End=MAX_int64; int32 Bay=INDEX_NONE; };
     struct FSlot
     {
-        RacePitCrew::FRig Rig[3];
-        TWeakObjectPtr<UProceduralMeshComponent> Prop[9];
+        RacePitCrew::FRig Rig[10];
+        TWeakObjectPtr<UProceduralMeshComponent> Prop[16];
         int32 Car=INDEX_NONE;
         bool bBuilt=false;
     };
+    bool bSingleSeater=false;
+    void FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Ready,double Age,bool bOccupied,
+        const FSimFrame& A,const FSimFrame& B,double Alpha);
     static constexpr int32 Cars=24, Pool=8;
     TArray<FStop> Stops[Cars];
     FSlot Slot[Pool];
