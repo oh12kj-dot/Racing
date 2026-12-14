@@ -30,7 +30,7 @@ private:
     struct FSlot
     {
         RacePitCrew::FRig Rig[10];
-        TWeakObjectPtr<UProceduralMeshComponent> Prop[16];
+        TWeakObjectPtr<UProceduralMeshComponent> Prop[20];
         int32 Car=INDEX_NONE;
         bool bBuilt=false;
     };
@@ -79,10 +79,39 @@ private:
         if(Gap<-.001) ++ChassisClips;
         if(bMoved) ++ChassisAdjusted;
     }
+    void MarkCue(bool bGreen,double Since,int32 Ready,double Staging,bool bRecordedReleased)
+    {
+        if(bGreen) ++GreenCueSamples;
+        else if(Since<0.) ++RedCueSamples;
+        if(bGreen && !bRecordedReleased) ++PrematureGreen;
+        if(Ready==2 && Since<0. && Staging<1.) ++HeldWithdrawalSamples;
+    }
+    void RecordWithdraw(double Gap,const RacePitCrew::FPose& P,const FVector& Box,const FVector& Along)
+    {
+        ++WithdrawSamples;
+        MinWithdrawGap=FMath::Min(MinWithdrawGap,Gap);
+        if(Gap<-.001) ++WithdrawClips;
+        double RadiusExtent=FMath::Abs((P.Pelvis-Box).Dot(Along))+24.;
+        for(const auto& Joint:{P.Head,P.Chest,P.Hand[0],P.Hand[1],P.Elbow[0],P.Elbow[1],
+            P.Foot[0],P.Foot[1],P.Knee[0],P.Knee[1]})
+            RadiusExtent=FMath::Max(RadiusExtent,FMath::Abs((Joint-Box).Dot(Along))+18.);
+        const double Margin=50.*BoxSpacing-RadiusExtent;
+        MinWithdrawBayMargin=FMath::Min(MinWithdrawBayMargin,Margin);
+        if(Margin<0.) ++WithdrawOutsideBay;
+    }
+    double MinWithdrawalWorkerGap=1000.;
+    double MinWithdrawGap=1000.,MinWithdrawBayMargin=1000.,SelectedProbeTick=0.;
+    int32 WithdrawSamples=0,WithdrawClips=0,WithdrawOutsideBay=0,SelectedBox=INDEX_NONE;
+    int32 SelectedGearCue=0,SelectedCuePhase=INDEX_NONE;
+    double SelectedCrewRoute=1.;
+    bool SelectedController=false;
+    int32 GreenCueSamples=0,RedCueSamples=0,PrematureGreen=0,HeldWithdrawalSamples=0,ControllerSamples=0;
     int32 ReadyNow=0,ApproachNow=0,ReleaseNow=0,ApproachSamples=0,ReleaseSamples=0;
     double MinReadyMargin=1000.;
     // Stage progress is reconstructed from the recording, including seeks.
     RacePitCrew::FPose GaragePose(const RacePitCrew::FPose& Mark,double BoxS,
+        double Progress,int32 Role,bool bLeaving) const;
+    RacePitCrew::FPose FormulaLegacyGaragePose(const RacePitCrew::FPose& Mark,double BoxS,
         double Progress,int32 Role,bool bLeaving) const;
     bool MainRoadClear(const RacePitCrew::FPose& P,double HintS);
     double MinMainRoadGap=1000.;
