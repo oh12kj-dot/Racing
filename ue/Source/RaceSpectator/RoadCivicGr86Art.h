@@ -1,0 +1,848 @@
+#pragma once
+
+// Included inside RoadArt after RoadProductionDetail.h. Original badge-free
+// Japanese FL5 and ZN8 geometry, axle midpoint origin, measurements in cm.
+constexpr FShape CivicGr86Dimensions[]={
+    {136.75,229.5,230.0,94.50,140.48,32.08,32.08, 63.,209.,-8.,121.,70., 79.,86.,94.,95.,95.},
+    {128.75,208.4,218.1,88.75,128.0,31.46,31.46, 59.,163.,-7.,79.,56., 65.,78.,85.,86.,87.}
+};
+
+struct FCivicGr86Coach
+{
+    const bool Civic;
+    const FShape& D;
+    const FColor Paint;
+    FMesh M,Glass,Stop;
+    FOpticalHardware Optics;
+    FVector PlatePos=FVector::ZeroVector;
+    explicit FCivicGr86Coach(bool bCivic,FColor Tint)
+        :Civic(bCivic),D(CivicGr86Dimensions[bCivic?0:1]),Paint(Tint) {}
+
+    FVector Skin(double Q,double U,double V=1.) const
+    {
+        const double A=FMath::Abs(Q),B=FMath::Abs(U);
+        const bool Front=Q>0.;
+        const double E=Front?D.Nose:D.Tail;
+        const double Over=Ease((A-D.Axle-29.)/(E-D.Axle-29.));
+        const double Arch=Bell((A-D.Axle)/(Civic?51.:48.));
+        const double Aero=Ease((Q+98.)/41.)*Ease((77.-Q)/58.);
+        const double Lift=Front?D.FenderZ:D.HaunchZ;
+        const double T=D.BeltZ+(Lift-D.BeltZ)*Ease(A/D.Axle);
+        const double Deck=FMath::Lerp(T,Front?D.NoseZ:D.TailZ,Over);
+        const double Crown=(Front?(Civic?3.8:6.9):(Civic?2.2:5.8))*Arch*Bell((B-.77)/.19)
+            -(Civic?6.8:5.6)*Sq(Sq(B))+(Front?(Civic?1.76:2.8)*Bell(B/.4)*Bell((Q-143.)/66.):0.);
+        const double Stop=Front?0.:(Civic?1.1:4.9)*Bell((Q+D.Tail-9.)/17.)*(1.-.75*Sq(B));
+        const double Crease=Civic
+            ? 1.05*Bell((V-.776-.057*Ease((Q+67.)/174.))/.048)*Aero
+                +1.47*Bell((V-.237)/.074)*Aero-1.81*Bell((V-.455)/.26)*Aero
+            : -2.03*Bell((V-.445+.079*Ease((Q+74.)/127.))/.208)*Aero
+                +1.84*Bell((V-.258)/.061)*Aero
+                -1.21*Bell((Q-76.)/16.)*Bell((V-.645)/.235);
+        const double Y0=D.Width-(Civic?3.34:5.15)*(1.-Arch)-2.48*Over
+            -(Civic?6.9:6.3)*Sq(1.-V)-(Civic?2.7:4.1)*Sq(Sq(V))+Crease +
+            1.14*Arch*Bell((V-.63)/.18);
+        const double Roll=Over*((Civic?6.8:10.5)*Sq(B)+(Civic?10.5:12.0)*Sq(Sq(B))
+            +(Civic?4.5:6.5)*Sq(1.-V)+2.3*Sq(V));
+        const double FaceNatural=Over*(Front
+            ? (Civic?3.85:5.95)*Bell((B-.73)/.21)*Bell((V-.48)/.20)
+            : (Civic?3.82:3.3)*Bell((V-.61)/.21)*Bell(B/.83));
+        // Longitudinal crease and hood/bumper die meet on the same parametric
+        // rails, not panels with different projected positions.
+        const double Lower=Front?(Civic?12.45:13.0):(Civic?12.9:13.3);
+        const double Z0=FMath::Lerp(Lower,Deck+Crown+Stop,V);
+        return {Q+(Front?-1.:1.)*(Roll+FaceNatural),U*Y0,Z0};
+    }
+
+    static double ArchHeight(double R,double A)
+    {
+        return R+(R+3.18)*FMath::Sin(A)+2.52*Sq(Sq(FMath::Sin(A)));
+    }
+    void Shell()
+    {
+        constexpr double Aperture=.889;
+        const auto Deck=[&](double Left,double Right,double U,double V,int Rows,int Cols) {
+            PressPanel(*this,EPressFace::Deck,Rows,Cols,[&](int J,int K){
+                return FVector(FMath::Lerp(Right,Left,J/double(Rows-1)),FMath::Lerp(U,V,K/double(Cols-1)),1.);
+            },Paint);
+        };
+        Deck(-D.Tail,-D.Hatch,-1.,1.,22,43);
+        if(Civic)
+        {
+            // Recessed heat-extractor opening in the bonnet stamping.
+            const double L=108.6,R=137.8,W=.259;
+            Deck(D.Cowl,L,-1.,1.,21,41); Deck(R,D.Nose,-1.,1.,32,41);
+            Deck(L,R,-1.,-W,17,22); Deck(L,R,W,1.,17,22);
+            M.Patch(8,27,[&](int J,int K){
+                return Skin(FMath::Lerp(L,R,J/7.),W*(K/13.-1.))-Z*(2.18+.38*J/7.);
+            },Inlet);
+            for(double S:{-1.,1.})
+            {
+                M.Patch(4,22,[&](int J,int K){
+                    const double T=J/3.;
+                    return Skin(FMath::Lerp(L,R,K/21.),S*W*(1.-.085*T))-Z*(T*2.46);
+                },Carbon);
+                M.Patch(4,25,[&](int J,int K){
+                    const double T=J/3., U=W*(K/12.-1.);
+                    return Skin(S>0.?R-T*.88:L+T*.88,U)-Z*(T*2.46);
+                },Black);
+            }
+            for(int J=0;J<5;++J)
+                M.Patch(3,23,[&](int I,int K){
+                    const double U=K/11.-1.;
+                    return Skin(L+2.+5.45*J+I*.94,.232*U)-Z*(.71+.62*I+.35*Sq(U));
+                },Hide);
+        }
+        else Deck(D.Cowl,D.Nose,-1.,1.,46,51);
+        for(double S:{-1.,1.})
+        {
+            Deck(-D.Hatch,D.Cowl,S>0.?Aperture:-1.,S>0.?1.:-Aperture,71,9);
+            const auto Side=[&](auto Point,int N,bool Around) {
+                const auto At=[&](int K,double H) {
+                    const FVector2D V=Point(S>0.?K:N-1-K);
+                    return FVector(V.X,S,FMath::Lerp(V.Y,1.,H));
+                };
+                PressPanel(*this,EPressFace::Side,27,N,[&](int J,int K){return At(K,1.-J/26.);},Paint);
+                if(!Around) return;
+                M.Patch(5,N,[&](int J,int K){
+                    const FVector B=At(K,0.);
+                    const FVector P=Skin(B.X,S,B.Z);
+                    const double T=J/4.;
+                    return P-S*Y*(T*(Civic?20.:19.))+Z*(T*(.55+1.5*Sq(T)));
+                },Black);
+            };
+            double Last=-D.Tail;
+            for(int K=0;K<3;++K)
+            {
+                const bool Rear=K==0;
+                const double R=Rear?D.RearR:D.FrontR;
+                const double C=Rear?-D.Axle:D.Axle;
+                const double Arc=R+3.18;
+                const double End=K==2?D.Nose:C-Arc;
+                Side([&](int I){return FVector2D(FMath::Lerp(Last,End,I/40.),0.);},41,false);
+                if(K==2) break;
+                Side([&](int I){
+                    const double T=FMath::Lerp(-.453,UE_DOUBLE_PI+.453,I/70.);
+                    const double Q=C-Arc*FMath::Cos(T);
+                    // A vertical segment below the opening avoids a slot through the sill.
+                    const double X0=I==0?C-Arc:I==70?C+Arc:Q;
+                    const double Z0=Skin(X0,S,0.).Z,H=Skin(X0,S).Z-Z0;
+                    return FVector2D(X0,I==0||I==70?0.:Sat((ArchHeight(R,T)-Z0)/H));
+                },71,true);
+                Last=C+Arc;
+                for(int I=0;I<68;++I)
+                {
+                    const double T=FMath::Lerp(-.415,UE_DOUBLE_PI+.415,I/68.);
+                    const auto Rim=[&](double A) {
+                        const double Q=C-Arc*FMath::Cos(A);
+                        const double Z0=Skin(Q,S,0.).Z,H=Skin(Q,S).Z-Z0;
+                        return Skin(Q,S,Sat((ArchHeight(R,A)-Z0)/H)+.004)+S*Y*.087;
+                    };
+                    M.Rod(Rim(T),Rim(T+(UE_DOUBLE_PI+.83)/68.),.23,Paint,6);
+                }
+            }
+            const auto Seam=[&](double A,double B,int N,FColor Tone) {
+                M.Patch(2,N,[&](int I,int K){
+                    const double H=.104+.88*K/(N-1.);
+                    return Skin(FMath::Lerp(A,B,H)+.245*I,S,H)+S*Y*.10;
+                },Tone);
+            };
+            Seam(Civic?35.:45.,Civic?55.:49.,38,Black);
+            if(Civic) {
+                Seam(-66.,-82.,36,Black);
+                Seam(-102.,-139.,34,Black);
+            } else Seam(-75.,-89.,30,Black);
+            for(double Q:{-49.,-114.})
+            {
+                if(!Civic && Q<-90.) continue;
+                const FVector C=Skin(Q,S,Civic?.841:.857);
+                M.Loft({{C.X-7.8,1.29,C.Z-1.05,C.Z+1.16,C.Y-.56*S},
+                    {C.X-4.9,1.18,C.Z-1.22,C.Z+1.26,C.Y+.16*S},
+                    {C.X+5.8,1.21,C.Z-.76,C.Z+1.32,C.Y+.10*S},
+                    {C.X+8.6,1.02,C.Z-.63,C.Z+.63,C.Y-.74*S}},Paint,.55,14);
+            }
+            M.Patch(5,49,[&](int J,int K) {
+                const double T=J/4., Q=FMath::Lerp(-D.Axle+36.,D.Axle-35.,K/48.);
+                const double Ramp=FMath::Sin(K*UE_DOUBLE_PI/48.);
+                return Skin(Q,S,.026+T*.056)+S*Y*(1.22*Ramp*(.33+.67*(1.-T)))-Z*(.6*(1.-T));
+            },Civic?Carbon:Black);
+            if(!Civic)
+            {
+                M.Patch(4,25,[&](int J,int K) {
+                    const double T=K/24.;
+                    const double Q=FMath::Lerp(72.,82.,T)+(J/3.-.5)*(4.7+1.7*T);
+                    return Skin(Q,S,.84-.47*T)+S*Y*(.19+.42*FMath::Sin(J*UE_DOUBLE_PI/3.));
+                },Carbon);
+                for(int I=0;I<11;++I)
+                {
+                    const double T=I/10.;
+                    M.Rod(Skin(72.+10.*T-1.5,S,.84-.47*T)+S*Y*.27,
+                          Skin(72.+10.*T+1.5,S,.84-.47*T)+S*Y*.27,.15,Hide,6);
+                }
+            }
+            MirrorAssembly(M,Civic?1:4,Skin(Civic?33.:37.,S,.977),S,Paint);
+        }
+        M.Loft({{-D.Tail+9.,54.,12.7,16.},{-D.Axle,59.,12.7,17.},{0.,76.,13.2,18.},
+            {D.Axle,52.,12.7,16.},{D.Nose-17.,57.,12.9,16.5}},Carbon,.24,16);
+    }
+
+    FVector Roof(double Station,double U) const
+    {
+        const double Q=FMath::Lerp(-D.Crown,D.Brow,Station);
+        const double Fall=Civic?3.2*Sq(2.*Station-1.):4.54*Sq(2.*Station-1.);
+        return {Q,U*(D.Eave+(Civic?2.9:3.1)*FMath::Sin(Station*UE_DOUBLE_PI)),
+            D.Height-Fall-(Civic?7.8:9.37)*Sq(U)};
+    }
+    FVector Glazing(bool Front,double V,double U) const
+    {
+        const FVector Base=Skin(Front?D.Cowl:-D.Hatch,U*.889);
+        return FMath::Lerp(Base,Roof(Front?1.:0.,U),V)+Z*(2.2+1.4*(1.-Sq(U)))*4.*V*(1.-V);
+    }
+    void Canopy()
+    {
+        M.Patch(27,39,[&](int J,int K){return Roof(1.-J/26.,K/19.-1.);},Paint);
+        for(bool Front:{false,true})
+        {
+            const double W=Front?.964:Civic?.909:.819;
+            const double Start=Front?.035:Civic?.054:.066,End=Front?.979:.962;
+            const auto Pane=[&](double U,double V){return Glazing(Front,V,U);};
+            Glass.Patch(24,47,[&](int J,int K){
+                return Pane((Front?1.:-1.)*W*(K/23.-1.),FMath::Lerp(Start,End,J/23.))-Z*.27;
+            },Ice);
+            for(double S:{-1.,1.})
+            {
+                M.Patch(22,7,[&](int J,int K){
+                    return Pane(S*FMath::Lerp(W,1.,K/6.),J/21.);
+                },Paint);
+                for(int J=0;J<22;++J)
+                    M.Rod(Pane(S*W,J/22.),Pane(S*W,(J+1)/22.),.61,Black,6);
+            }
+            for(int Endcap:{0,1})
+                M.Patch(4,49,[&](int J,int K) {
+                    return Pane(K/24.-1.,Endcap?FMath::Lerp(End,1.,J/3.):FMath::Lerp(0.,Start,J/3.));
+                },Black);
+            if(!Front) for(int K=1;K<=10;++K)
+                M.Patch(2,35,[&](int J,int I) {
+                    return Pane(W*.953*(I/17.-1.),.067+K*.073+J*.0019)-Z*.37;
+                },FColor(84,55,52,145));
+            if(Front) for(double S:{-1.,1.})
+            {
+                const double U=S*.49;
+                M.Rod(Pane(U+.11,.034)+Z*.491,Pane(U-.091,.092)+Z*.54,.49,Black,7);
+                for(int J=0;J<12;++J)
+                    M.Rod(Pane(U-.327+J*.053,.077)+Z*.49,Pane(U-.274+J*.053,.077)+Z*.49,.315,Black,6);
+            }
+        }
+        for(double S:{-1.,1.})
+        {
+            const auto Side=[&](double H,double T){
+                const FVector Foot=Skin(FMath::Lerp(-D.Hatch,D.Cowl,T),S*.889);
+                const FVector Top=Roof(T,S);
+                return FMath::Lerp(Foot,Top,H)+S*Y*(Civic?1.1:2.4)*4.*H*(1.-H)*4.*T*(1.-T)+
+                    Z*2.18*4.*H*(1.-H);
+            };
+            const auto Border=[&](int Column,double H) {
+                if(Column==0) return 0.;
+                if(Column==1) return (Civic?.123:.259)+(Civic?.073:.114)*H;
+                if(Column==2) return (Civic?.373:.436)+(.123*H);
+                if(Column==3) return (Civic?.398:.460)+(.121*H);
+                if(Column==4) return .951-.081*H;
+                return 1.;
+            };
+            for(int Band=0;Band<5;++Band)
+            {
+                const bool Window=Band==1||Band==3;
+                auto& Target=Window?Glass:M;
+                const int N=Band==3?39:Band==1?19:9;
+                Target.Patch(24,N,[&](int J,int K) {
+                    const double H=.064+.852*J/23.,V=S<0.?K/double(N-1):1.-K/double(N-1);
+                    return Side(H,FMath::Lerp(Border(Band,J/23.),Border(Band+1,J/23.),V))
+                         -(Window?S*.83:0.)*Y;
+                },Window?Ice:Band==2?Black:Paint);
+            }
+            for(bool Upper:{false,true}) M.Patch(4,66,[&](int J,int K) {
+                return Side(Upper?.916+.084*J/3.:.064*J/3.,K/65.);
+            },Upper?Paint:Black);
+            for(int Z0=0;Z0<24;++Z0)
+                for(int I:{1,2,3,4})
+                    M.Rod(Side(.064+.852*Z0/24.,Border(I,Z0/24.)),
+                          Side(.064+.852*(Z0+1)/24.,Border(I,(Z0+1)/24.)),.48,Black,6);
+        }
+        if(!Civic)
+        {
+            const FVector A=Roof(.176,0.);
+            M.Loft({{A.X-7.,.54,A.Z,A.Z+3.01},{A.X-1.,1.88,A.Z-.25,A.Z+2.56},
+                    {A.X+4.16,.61,A.Z-.38,A.Z+.64}},Paint,.51,12);
+        }
+    }
+    void Fascia(bool Front)
+    {
+        const double Q=Front?D.Nose:-D.Tail,S=Front?1.:-1.;
+        const auto At=[&](double U,double V,double Dp=0.) {
+            return Skin(Q,U,V)-S*X*Dp;
+        };
+        enum EPort{Painted,Grille,Duct,Headlamp,Taillamp,Outlet};
+        const auto Tile=[&](double L,double R,double D0,double D1,EPort Kind,FColor Surround) {
+            const auto P=[&](double U,double V,double Dp=0.) {
+                return At(FMath::Lerp(L,R,.5+.5*U),FMath::Lerp(D0,D1,.5+.5*V),Dp);
+            };
+            if(Kind==Painted)
+            {
+                PressPanel(*this,EPressFace::End,13,39,[&](int J,int K) {
+                    return FVector(Q,FMath::Lerp(L,R,K/38.),FMath::Lerp(D0,D1,J/12.));
+                },Surround);
+                return;
+            }
+            const bool Lamp=Kind==Headlamp || Kind==Taillamp;
+            const double Side=L+R>0.?1.:-1.;
+            const double Power=Kind==Outlet?.64:Kind==Grille?(Civic?.18:.23):
+                Kind==Duct?.34:Kind==Headlamp?(Civic?.43:.64):.36;
+            const auto Inner=[&](double U,double V,double Depth=0.) {
+                const double T=U*Side;
+                double U0=U,V0=V;
+                if(Kind==Headlamp)
+                {
+                    U0*=.937; V0=V*(Civic?.491:.624)*(1.+(Civic?-.17:.23)*T)+
+                        (Civic?-.051:.22)*T+(Civic?.15:.094);
+                }
+                else if(Kind==Taillamp)
+                {
+                    U0*=Civic?.921:.94;
+                    V0=V*(Civic?.512:.47)*(1.+(Civic?.16:.12)*T)+.127*T;
+                }
+                else if(Kind==Grille)
+                {
+                    U0*=.935*(1.-(Civic?-.035:-.15)*V);
+                    V0=(Civic?.89:.81)*V-(Civic?.035:.13);
+                }
+                else if(Kind==Duct)
+                {
+                    U0=U*(Civic?.76:.67)*(1.+.16*V)+Side*.085*V;
+                    V0=V*(Civic?.81:.77)-.086*T;
+                }
+                else { U0*=Civic?.705:.54; V0=V*.55-.12; }
+                return P(FMath::Clamp(U0,-.992,.992),FMath::Clamp(V0,-.992,.992),Depth);
+            };
+            const auto Ring=[&](int K,FVector2D& XY,FVector2D& Rect) {
+                const double A=S*2.*UE_DOUBLE_PI*K/64.;
+                const double U=FMath::Cos(A),V=FMath::Sin(A);
+                const double W=FMath::Max(FMath::Abs(U),FMath::Abs(V));
+                Rect={U/W,V/W};
+                XY={FMesh::Round(U,Power),FMesh::Round(V,Power)};
+            };
+            M.Patch(9,64,[&](int J,int K) {
+                FVector2D A,B; Ring(K,A,B);
+                const double Blend=J/8.;
+                return FMath::Lerp(P(B.X,B.Y),Inner(A.X,A.Y),Blend)+S*X*.25*4.*Blend*(1.-Blend);
+            },Surround,true);
+            M.Patch(5,64,[&](int J,int K){
+                FVector2D A,B; Ring(K,A,B);
+                const double Scale=1.-.032*J;
+                return Inner(A.X*Scale,A.Y*Scale,J*(Lamp?1.52:1.89));
+            },Kind==Grille?Hide:Black,true);
+            M.Patch(5,64,[&](int J,int K){
+                FVector2D A,B; Ring(K,A,B);
+                const double Scale=.872*(1.-.248*J);
+                return Inner(A.X*Scale,A.Y*Scale,Lamp?6.09:8.18);
+            },Inlet,true);
+            if(Lamp)
+            {
+                Optics.Lens(!Front,S*X,[&](double U,double V) {return Inner(U,V);},
+                    Power,.095,Civic?.84:1.20);
+                const auto Strip=[&](auto Path,bool bBrake,double Width,int Count,FColor Tint) {
+                    for(int I=0;I<Count;++I) {
+                        const FVector2D A=Path(I/double(Count)),B=Path((I+1)/double(Count));
+                        const FVector P0=Inner(Side*A.X,A.Y,bBrake?2.8:3.33);
+                        const FVector P1=Inner(Side*B.X,B.Y,bBrake?2.8:3.33);
+                        M.Rod(P0,P1,Width,Tint,8);
+                        if(bBrake) Stop.Rod(P0+S*X*.25,P1+S*X*.25,Width*.973,Hot,8);
+                    }
+                };
+                if(Front)
+                {
+                    for(int K=0;K<(Civic?3:1);++K)
+                    {
+                        const double U=Civic?(-.53+.51*K):.07;
+                        const FVector C=Inner(Side*U,-.103,3.7);
+                        Optics.Projector(M,C,X+Side*Y*(Civic?.13:.35)+Z*(Civic?.06:.20),Civic?2.04:3.96);
+                    }
+                    Strip([&](double T){return FVector2D(-.88+1.72*T,
+                        (Civic?.57:.52)-.16*Sq(T)-(Civic?.22:.64)*Ease((T-.81)/.19));},
+                        false,Civic?.47:.54,12,Ice);
+                    if(!Civic) Strip([&](double T){return FVector2D(.74-.47*T,-.19-.43*FMath::Sin(T*UE_DOUBLE_PI*.5));},
+                        false,.53,10,Ice);
+                }
+                else
+                {
+                    Strip([&](double T){return FVector2D(-.83+1.68*T,.48-.13*Sq(T)-.23*Ease((T-.77)/.23));},
+                        true,Civic?.66:.73,15,Ruby);
+                    Strip([&](double T){return FVector2D(.81-.89*T,-.116-.416*FMath::Sin(T*UE_DOUBLE_PI*.5));},
+                        true,Civic?.71:.82,15,Ruby);
+                    for(int K=0;K<4;++K)
+                        M.Rod(Inner(Side*(.20+.118*K),-.09,3.82),Inner(Side*(.30+.118*K),-.09,3.82),
+                            .381,FColor(132,137,139,130),6);
+                }
+            }
+            if(Kind==Grille)
+            {
+                for(int I=-3;I<=3;++I) for(int J=-10;J<10;++J) {
+                    const double U=(J+.5*(I%2))/11.7,V=I/4.27;
+                    if(FMath::Abs(U)>.89)continue;
+                    const double Seg=.088,Rise=.133;
+                    M.Rod(Inner(U-Seg,V,4.46),Inner(U-Seg*.56,V+Rise,4.46),.31,Hide,6);
+                    M.Rod(Inner(U-Seg*.56,V+Rise,4.46),Inner(U+Seg*.48,V+Rise,4.46),.31,Hide,6);
+                    M.Rod(Inner(U+Seg*.48,V+Rise,4.46),Inner(U+Seg,V,4.46),.31,Hide,6);
+                }
+                M.Patch(2,33,[&](int J,int K){return Inner(K/16.-1.,-.88+.068*J,1.04);},Black);
+            }
+            if(Kind==Duct)
+            {
+                for(int K=0;K<4;++K)
+                   M.Rod(Inner(-.65,-.61+K*.37,6.3),Inner(.65,-.62+K*.37,5.6),.68,Hide,8,.6);
+            }
+        };
+
+        if(Front)
+        {
+            const double Band=Civic?.593:.617;
+            const double Low=Civic?.559:.631;
+            const double Up=Civic?.529:.471;
+            Tile(-Up,Up,Band,1.,Civic?Grille:Painted,Paint);
+            Tile(-Low,Low,0.,Band,Grille,Paint);
+            for(double Side:{-1.,1.})
+            {
+                Tile(Side>0.?Up:-1.,Side>0.?1.:-Up,Band,1.,Headlamp,Paint);
+                Tile(Side>0.?Low:-1.,Side>0.?1.:-Low,0.,Band,Duct,Paint);
+            }
+            M.Patch(6,51,[&](int J,int K){
+                const double T=K/25.-1.;
+                return At(T,.01+.044*J/5.,-.05)+X*(2.18*(1.-J/5.)*(1.-.33*Sq(T)));
+            },Carbon);
+            if(!Civic) for(double Side:{-1.,1.})
+                for(int K=0;K<11;++K)
+                    M.Rod(At(Side*(.71+.013*K),.61,-.25),
+                          At(Side*(.728+.013*K),.61,-.25),.64,Black,6);
+            return;
+        }
+
+        const double Band=Civic?.621:.625,W=Civic?.444:.492,Lower=Civic?.365:.328;
+        Tile(-W,W,Band,1.,Painted,Civic?Black:Paint);
+        Tile(-1.,1.,Lower,Band,Painted,Paint);
+        for(double Side:{-1.,1.})
+        {
+            Tile(Side>0.?W:-1.,Side>0.?1.:-W,Band,1.,Taillamp,Paint);
+            for(int K=0;K<14;++K)
+            {
+                const double A=K/14.,B=(K+1)/14.;
+                M.Rod(At(Side*(.581+.304*A),.251+.065*A,-.15),
+                      At(Side*(.581+.304*B),.251+.065*B,-.15),.579,Ruby,8);
+            }
+        }
+        if(Civic)
+        {
+            Tile(-1.,-.375,0.,Lower,Painted,Carbon);
+            Tile(-.375,.375,0.,Lower,Outlet,Carbon);
+            Tile(.375,1.,0.,Lower,Painted,Carbon);
+        }
+        else
+        {
+            Tile(-1.,-.402,0.,Lower,Outlet,Carbon);
+            Tile(-.402,.402,0.,Lower,Painted,Carbon);
+            Tile(.402,1.,0.,Lower,Outlet,Carbon);
+        }
+        if(Civic) for(int K=0;K<24;++K)
+            M.Rod(At(-.445+.89*K/24.,.783,-.24),At(-.445+.89*(K+1)/24.,.783,-.24),.46,Ruby,7);
+        PlatePos=At(0.,Civic?.487:.451,-1.91);
+        M.Loft({{PlatePos.X-.81,17.0,PlatePos.Z-6.1,PlatePos.Z+6.1},
+                  {PlatePos.X+3.04,18.1,PlatePos.Z-7.1,PlatePos.Z+7.1}},Black,.38,20);
+        // Stainless rolled-through tubes within the dark lower apron.
+        for(int K=0;K<(Civic?3:2);++K)
+        {
+            const double U=Civic?(K-1)*.14:(K?1.:-1.)*.664;
+            const FVector C=At(U,Civic?.102:.125,Civic?-1.31:-1.47);
+            const double R=Civic?(K==1?5.35:4.94):5.69;
+            M.Patch(8,32,[&](int J,int I) {
+                const double A=I*UE_DOUBLE_PI/16.;
+                const double RP[]={.997,1.035,1.048,1.039,.91,.84,.81,.80};
+                const double X0[]={2.5,.6,-.49,-1.09,-1.19,-.82,1.03,7.21};
+                return C+X*X0[J]+(Y*FMath::Cos(A)+Z*FMath::Sin(A))*(R*RP[J]);
+            },Steel,true);
+            M.Rod(C+X*7.15,C+X*7.23,R*.798,Inlet,24);
+        }
+        if(Civic)
+        {
+            // The stock FL5 wing is a floating plane on two uprights.
+            for(double Side:{-1.,1.})
+            {
+                const double Y0=Side*55.72;
+                const FVector Foot=Skin(-194.,Side*.616);
+                M.Loft({{Foot.X-10.,3.11,Foot.Z-.62,Foot.Z+22.9,Y0},
+                    {Foot.X-2.5,4.28,Foot.Z-.89,Foot.Z+30.1,Y0},
+                    {Foot.X+8.1,3.3,Foot.Z-1.29,Foot.Z+16.8,Y0}},Black,.44,18);
+            }
+            const auto Foil=[&](double T,double A) {
+                const double Dd=FMath::Abs(T),Radius=FMesh::Round(FMath::Cos(A),.59);
+                const double Q=-206.9-6.93*Sq(T)+(15.5-2.42*Sq(T))*Radius;
+                return FVector(Q,T*(78.4-2.65*FMath::Sin(A)),
+                    119.6+2.91*Sq(T)-1.43*Radius+(1.8+.72*Dd)*FMath::Sin(A));
+            };
+            M.Skin(39,24,[&](int J,double A){return Foil(J/19.-1.,A);},Black);
+            for(double Side:{-1.,1.})
+                M.Patch(4,30,[&](int J,int K) {
+                    const auto Edge=Foil(Side,UE_DOUBLE_PI*K/29.);
+                    return Edge+Y*Side*(J*.67)+Z*(J*.8);
+                },Carbon);
+        }
+    }
+    void Cabin()
+    {
+        const FColor Alc(33,34,38,223),Vinyl(44,43,47,184),Edge(70,69,72,145);
+        const FColor Seat=Civic?FColor(163,21,27,205):FColor(44,44,48,204);
+        const FColor Insert=Civic?FColor(142,17,22,234):FColor(68,67,70,215);
+        const FColor Accent(Civic?126:141,22,27,148);
+        M.Loft({{-155.,56.,14.,23.},{-81.,72.,14.,21.},{0.,78.,15.,20.},{75.,64.,15.,21.}},Civic?Seat:Fabric,.35,20);
+        // Rear cushion, two folding backs, cargo shelf beneath the hatch.
+        const double Rear=Civic?-121.:-100.;
+        M.Loft({{Rear-29.,61.,21.,57.},{Rear-22.,62.,23.,69.},{Rear-11.,62.,24.,64.},
+            {Rear,63.,22.,43.},{Rear+19.,61.,23.,39.}},Alc,.55,19);
+        for(double Side:{-1.,1.})
+        {
+            M.Loft({{Rear-24.,13.4,66.,87.,Side*35.},{Rear-12.,13.1,66.,84.,Side*35.}},Hide,.66,20);
+            const double Y0=Side*37.;
+            M.Loft({{-67.,17.,24.,43.01,Y0},{-54.,24.,25.,44.9,Y0},{-23.,22.67,22.,42.9,Y0},
+                   {-6.,20.38,23.,40.8,Y0},{-1.8,18.6,26.,37.85,Y0}},Seat,.42,24);
+            M.Patch(14,23,[&](int J,int K) {
+                const double P=J/13.,R=K/11.-1.;
+                return FVector(-56.+49.*P,Y0+14.82*R,40.4+1.52*FMath::Sin(P*UE_DOUBLE_PI)+.83*Sq(R));
+            },Insert);
+            // Cambered moulded back; the two shoulders are not disconnected rods.
+            const auto Back=[&](double H,double U) {
+                const double R=FMath::Abs(U);
+                const double Z0=38.6+H*(Civic?70.:64.)-(Civic?5.4:3.94)*Sq(Sq(U))*Sq(H);
+                const double SeatShape=(20.1-(Civic?9.7:11.4)*Sq(H)+
+                    4.8*Bell((H-.715)/.21)-1.84*Bell((H-.29)/.17));
+                return FVector(-50.-17.25*H+4.42*Sq(R)+2.19*Bell((R-.85)/.14),Y0+U*SeatShape,Z0);
+            };
+            M.Patch(25,25,[&](int J,int K) {
+                return Back(J/24.,1.-K/12.);
+            },Seat);
+            M.Patch(25,25,[&](int J,int K) {
+                const double H=J/24.,U=K/12.-1.;
+                return Back(H,U)-X*((7.47+1.2*(1.-Sq(U)))*(1.-.39*Sq(H)));
+            },Civic?FColor(51,37,43,129):Hide);
+            for(double S:{-1.,1.})
+                M.Patch(24,7,[&](int J,int K) {
+                    const double H=J/23.,T=K/6.;
+                    return Back(H,S)+S*Y*.64*FMath::Sin(T*UE_DOUBLE_PI*.5)-X*(T*7.47*(1.-.39*Sq(H)));
+                },Seat);
+            for(double H:{0.,1.})
+                M.Patch(6,25,[&](int J,int K) {
+                    const double V=K/12.-1.;
+                    return Back(H,V)-X*(J/5.*(7.47+1.2*(1.-Sq(V)))*(1.-.39*Sq(H)));
+                },Seat);
+            M.Patch(23,19,[&](int J,int K) {
+                return Back(.126+J/22.*.727,1.42*(.5-K/18.))+X*.22;
+            },Insert);
+            for(double S:{-1.,1.}) for(int J=0;J<18;++J)
+            {
+                const double H=.13+.716*J/18.;
+                M.Rod(Back(H,S*.753)+X*.35,Back(H+.024,S*.753)+X*.35,.107,Accent,6);
+            }
+            const auto Door=[&](double Q,double H) {
+                return Skin(Q,Side*.875,.214+.776*H)-Side*Y*(1.42+2.48*(1.-H));
+            };
+            M.Patch(13,44,[&](int J,int K){
+                return Door(FMath::Lerp(Civic?-157.:-122.,D.Cowl,K/43.),J/12.);
+            },Alc);
+            M.Patch(7,41,[&](int J,int K) {
+                const double T=K/40.;
+                return Door(FMath::Lerp(Civic?-134.:-81.,45.,T),.27+J*.051+.13*T)+
+                    FMath::Sin(UE_DOUBLE_PI*T)*(-Side)*Y*(.88+.32*J);
+            },Civic?Hide:Accent);
+            const FVector Handle=Door(14.,.775);
+            M.Loft({{Handle.X-6.5,1.11,Handle.Z-1.12,Handle.Z+1.39,Handle.Y-Side*.38},
+                    {Handle.X+5.9,1.37,Handle.Z-.63,Handle.Z+1.39,Handle.Y-Side*.38}},Steel,.48,15);
+            const FVector Speaker=Door(38.,.11);
+            M.Rod(Speaker-Side*Y*1.42,Speaker,8.6,Hide,22);
+            for(int I=-3;I<=3;++I)
+            {
+                const double Span=7.5-.25*Sq(I);
+                M.Line(Speaker-Side*Y*1.59+FVector(-Span,0.,I*1.82),
+                       Speaker-Side*Y*1.59+FVector(Span,0.,I*1.82),-Side*Y,.37,Black);
+            }
+            for(int I=0;I<4;++I)
+            {
+                const FVector P=Door(6.5+I*2.98,.546);
+                M.Oval(P-Side*Y*.82,{1.18,.75,.6},Black,12);
+            }
+        }
+        M.Loft({{-D.Hatch+1.,54.,28.,77.},{Rear-31.,66.,26.,76.},{Rear-25.,64.,26.,68.}},Fabric,.3,24);
+        M.Patch(16,45,[&](int J,int K){
+            const double T=J/15., U=K/22.-1.;
+            return FMath::Lerp(FVector(30.,U*(D.Width-15.),79.6-1.8*Sq(U)),Skin(D.Cowl,U*.889),T)+Z*.90*4.*T*(1.-T);
+        },Alc);
+        M.Loft({{26.2,D.Width-16.,47.,76.},{47.,D.Width-15.,37.,82.},
+            {66.,D.Width-19.,17.,69.}},Hide,.41,28);
+        const double Dash=Civic?88.:77.5;
+        M.Loft({{21.4,13.4,72.,87.,37.},{25.1,15.4,70.,92.,37.},
+            {39.3,15.7,71.,93.,37.},{43.,15.2,72.,91.,37.}},Alc,.31,26);
+        M.Patch(7,24,[&](int J,int K){
+            const double T=K/23.-.5;
+            return FVector(20.62+.15*Sq(T),37.+T*24.32,76.2+J*1.89);
+        },Screen);
+        M.Rod({33.,37.,73.1},{6.,37.,74.},4.68,Hide,14);
+        M.Loft({{22.1,12.7,Dash-6.01,Dash+6.01},{25.9,13.4,Dash-6.8,Dash+7.1},
+            {33.,12.,Dash-8.2,Dash+7.0}},Black,.26,24);
+        M.Loft({{21.91,11.5,Dash-5.21,Dash+5.13},{22.44,11.53,Dash-5.23,Dash+5.14}},Screen,.19,24);
+        for(int J=0;J<5;++J)
+            for(int I=0;I<8;++I)
+            {
+                const double S=-9.2+I*2.5,T=Dash-4.2+J*1.93;
+                M.Line({21.83,S,T},{21.83,S+1.37,T+.3*FMath::Sin(I*1.1+J)},-X,.23,(J+I)%5==0?Pixel:Edge);
+            }
+        if(Civic)
+        {
+            // FL5 narrow, continuous perforated metal air register, with three
+            // matte tabs. The black dashboard recess remains visible behind it.
+            M.Loft({{22.,65.,70.2,76.99},{28.,67.6,69.1,76.35}},Black,.43,20);
+            for(int K=-5;K<=5;++K) for(int J=0;J<35;++J)
+            {
+                const double U=-62.+J*3.61+(K%2)*1.19, V=73.72+K*.501;
+                if(U<-64.||U>63.) continue;
+                M.Line({21.82,U,V},{21.82,U+2.2,V+.53},-X,.23,Edge);
+            }
+            for(double U:{-54.,-17.,49.})
+                M.Rod({20.29,U-.85,72.44},{20.29,U+.84,74.55},.58,Steel,12,.72);
+            M.Line({21.64,-64.,76.54},{21.64,63.,76.54},-X,.41,Edge);
+        }
+        else
+        {
+            for(double S:{-1.,1.})
+            {
+                const FVector A(24.03,S*61.2,81.5);
+                M.Rod(A,A+X*1.31,4.67,Steel,24);
+                M.Rod(A-X*.33,A+X*.18,4.19,Black,24);
+                for(int K=-2;K<=2;++K)
+                {
+                    const double W=3.79-.43*Sq(K);
+                    M.Rod(A-X*.54-Y*W+Z*(K*1.29),A-X*.54+Y*W+Z*(K*1.29),
+                        .24,Edge,8);
+                }
+                M.Loft({{20.57,5.24,85.1,89.95,S*6.05},{26.,5.2,84.8,89.64,S*6.05}},Black,.35,17);
+                M.Line({20.38,S*6.05-4.5,87.36},{20.38,S*6.05+4.5,87.36},-X,.31,Edge);
+            }
+            M.Line({22.4,-65.,68.19},{22.4,-13.5,68.19},-X,.642,Edge);
+        }
+        for(double U:{-8.1,0.,8.1})
+        {
+            const double H=Civic?62.4:65.41;
+            M.Rod({20.5,U,H},{26.,U,H},2.81,Steel,22);
+            M.Rod({20.25,U,H},{21.,U,H},2.27,Black,22);
+            M.Line({20.14,U+.21,H+.68},{20.14,U+1.09,H+1.18},-X,.38,Ice);
+        }
+        M.Loft({{-89.,10.,17.,45.5},{-42.,11.7,17.,45.1},{0.,12.7,17.,52.4},
+                 {24.,13.8,16.,62.7},{38.,15.1,16.,68.7}},Alc,.34,22);
+        for(double U:{-9.1,9.1})
+            M.Rod({-44.,U,45.1},{10.,U*1.19,54.34},.61,Edge,10);
+        M.Loft({{-2.8,6.27,47.8,52.12},{3.98,6.72,47.9,54.45},{13.,5.39,49.64,55.58}},Black,.24,22);
+        M.Rod({4.3,0.,51.8},{3.05,0.,61.8},1.39,Black,15);
+        M.Oval({3.05,0.,63.06},{3.09,3.42,3.35},Civic?Steel:Hide,24);
+        M.Line({2.1,-1.18,65.25},{3.84,1.18,65.25},Z,.21,Accent);
+        if(!Civic) M.Rod({-24.,8.21,46.8},{-5.1,8.39,50.38},2.17,Hide,20,.82);
+        for(double Q:{-36.,-24.})
+        {
+            M.Rod({Q,0.,44.8},{Q,0.,46.28},4.68,Hide,22);
+            M.Rod({Q,0.,46.25},{Q,0.,46.42},3.98,Black,22);
+        }
+        for(double U:{25.7,36.8,47.7})
+        {
+            const double H=U<30.?25.1:29.36;
+            M.Rod({59.,U,H-3.},{56.2,U,H+5.},.82,Hide,10);
+            M.Oval({55.8,U,H},{.81,2.79,U<30.?5.76:3.38},Steel,20);
+            for(int I=-2;I<=2;++I)
+                M.Line({55.1,U-2.02,H+I*1.14},{55.1,U+2.02,H+I*1.14},-X,.26,Hide);
+        }
+        const FVector S0=Roof(.877,0.);
+        M.Rod(S0-Z*.57,S0+FVector(6.26,0.,-9.5),1.17,Black,10);
+        const FVector A=S0+FVector(6.41,0.,-9.71);
+        M.Loft({{A.X-1.86,11.6,A.Z-3.16,A.Z+3.14},{A.X+1.66,11.92,A.Z-3.21,A.Z+3.36}},
+            Black,.40,22);
+        M.Loft({{A.X-1.94,10.86,A.Z-2.67,A.Z+2.58},{A.X-1.66,10.8,A.Z-2.67,A.Z+2.58}},
+            FColor(80,105,119,124),.38,22);
+        // Driver's restrained torso and upper limbs aligned with the shared
+        // RHD animation mount, pedal box and the fixed helmet head origin.
+        M.Oval({-38.,37.,64.},{12.,18.,27.},Fabric);
+        M.Rod({-42.,37.,83.},{-42.,37.,Civic?103.:97.},6.,Hide,14);
+        M.Rod({-43.,52.,86.},{-26.,25.,48.},2.17,Black,9,.42);
+        for(double Side:{-1.,1.})
+        {
+            M.Rod({-36.,37.+Side*15.,78.},{-16.,37.+Side*20.,62.},5.45,Fabric,13);
+            M.Rod({-39.,37.+Side*8.,44.},{5.,37.+Side*10.,53.},7.8,Fabric,13);
+            M.Rod({5.,37.+Side*10.,53.},{46.,37.+Side*9.,24.},6.2,Fabric,12);
+            M.Oval({48.,37.+Side*9.,24.},{10.,5.,5.},Black,14);
+        }
+    }
+
+    int32 Build()
+    {
+        Shell(); Canopy(); Fascia(true); Fascia(false);
+        const int32 CabinStart=M.P.Num();
+        Cabin();
+        return CabinStart;
+    }
+};
+
+FMesh CivicGr86Steering(bool Civic)
+{
+    FMesh M;
+    const FColor Edge(70,69,72,145);
+    M.Skin(57,13,[&](int J,double A){
+        const double T=J*UE_DOUBLE_PI/28.;
+        const double R=16.92+(Civic?1.47:1.56)*FMath::Cos(A)+.38*Sq(FMath::Cos(T));
+        const double V=R*FMath::Sin(T);
+        return FVector(1.48*FMath::Sin(A),R*FMath::Cos(T),Civic?FMath::Max(-16.36,V):V);
+    },Civic?Fabric:Hide,false);
+    M.Loft({{-4.28,4.54,-4.12,4.80},{-3.72,6.45,-5.70,5.08},{-.33,6.47,-6.05,6.04},
+        {2.86,5.61,-5.52,5.52}},Black,.4,24);
+    for(double S:{-1.,1.})
+    {
+        const FColor Spoke=Civic?Black:Steel;
+        M.Rod({.36,5.51*S,-.93},{.10,15.85*S,1.2},2.47,Spoke,16,.81);
+        M.Rod({-.48,3.27*S,-4.27},{.32,5.35*S,-15.43},1.45,Spoke,11);
+        M.Rod({-2.84,6.1*S,-1.28},{-2.86,13.6*S,-.58},.7,Hide,12);
+        for(int J=0;J<4;++J)
+            M.Oval({-3.05,(6.9+J*1.65)*S,.52},{.5,.52,.52},Edge,10);
+        for(int J=0;J<22;++J)
+        {
+            const double A=(J*.093+.36)*S;
+            M.Rod({-1.39,16.1*FMath::Cos(A),16.1*FMath::Sin(A)},
+                  {-1.39,16.1*FMath::Cos(A+.049*S),16.1*FMath::Sin(A+.049*S)},
+                  .104,Ruby,6);
+        }
+    }
+    return M;
+}
+
+FMesh CivicGr86Readout(int32 Gear,int32 RPMBand,bool Civic)
+{
+    FMesh M;
+    const auto At=[&](double U,double H){return FVector(20.40,37.+U,(Civic?82.3:81.57)+H);};
+    static constexpr int BitsByGear[10]={63,6,91,79,102,109,125,7,127,111};
+    const int Bits=BitsByGear[FMath::Clamp(Gear,0,9)];
+    const auto Bar=[&](double A,double B,double C,double D,int Bit){
+        M.Line(At(A,B),At(C,D),-X,.54,(Bits&Bit)?Pixel:Screen);
+    };
+    Bar(-1.17,2.6,1.17,2.6,1); Bar(1.17,2.6,1.17,0.,2); Bar(1.17,0.,1.17,-2.6,4);
+    Bar(-1.17,-2.6,1.17,-2.6,8); Bar(-1.17,-2.6,-1.17,0.,16); Bar(-1.17,0.,-1.17,2.6,32);
+    Bar(-1.17,0.,1.17,0.,64);
+    if(Civic)
+    {
+        for(int J=0;J<18;++J)
+        {
+            const double U=-10.16+J*1.196;
+            const double V=4.27+.28*(1.-Sq(U/11.));
+            M.Line(At(U,V),At(U+.83,V+.06),-X,1.04,
+                   J>=RPMBand?FColor(31,39,43,70):J>=15?Hot:Pixel);
+        }
+        for(double S:{-1.,1.})
+            for(int J=0;J<5;++J)
+                M.Line(At(S*6.1,-1.1-J*.7),At(S*(8.3+.33*J),-1.1-J*.7),-X,.31,Ice);
+    }
+    else
+    {
+        for(int J=0;J<33;++J)
+        {
+            const double A=(-.746+1.492*J/32.)*UE_DOUBLE_PI;
+            const double Y0=6.13*FMath::Sin(A),Z0=5.64*FMath::Cos(A);
+            M.Line(At(Y0*(J%4?.859:.78),Z0*(J%4?.859:.78)),At(Y0,Z0),-X,
+                J%4?.22:.43,J>28?Ruby:Ice);
+        }
+        const double A=(-.746+1.492*FMath::Clamp(RPMBand,0,18)/18.)*UE_DOUBLE_PI;
+        M.Line(At(FMath::Sin(A)*3.2,FMath::Cos(A)*3.18),
+               At(FMath::Sin(A)*5.75,FMath::Cos(A)*5.28),-X,.45,Ruby);
+    }
+    return M;
+}
+struct FCivicGr86Axle
+{
+    bool Civic,Front;
+    double Side,R,H,B,Disc;
+    FVector Axis;
+    FCivicGr86Axle(bool bCivic,bool bFront,double Sign)
+        :Civic(bCivic),Front(bFront),Side(Sign),R(Civic?32.08:31.46),
+         H(Civic?13.25:10.75),B(Civic?24.13:22.86),
+         Disc(Civic?(Front?17.5:15.25):(Front?14.7:14.5)),Axis(Sign*Y) {}
+    static FVector Radial(double A){return X*FMath::Cos(A)+Z*FMath::Sin(A);}
+    void Revolve(FMesh& M,std::initializer_list<FVector2D> Steps,FColor Tint,int Samples=60) const
+    {
+        M.Patch(int32(Steps.size()),Samples,[&](int J,int K){
+            const auto& P=Steps.begin()[J];
+            return Axis*P.X+P.Y*Radial(Side*2.*UE_DOUBLE_PI*K/Samples);
+        },Tint,true);
+    }
+    FMesh RollingMesh() const
+    {
+        FMesh M;
+        const FVector2D P[]={{-H+1.2,B+.07},{-H+.15,B+1.72},{-H+.11,R-3.1},{-H+.81,R-1.62},
+            {-H+2.15,R-.28},{-H+3.16,R},{-5.21,R},{-4.67,R-.46},{-4.29,R},{-.61,R},{-.41,R-.58},
+            {.42,R-.58},{.64,R},{4.44,R},{4.67,R-.42},{5.21,R},{H-3.16,R},{H-2.15,R-.28},
+            {H-.81,R-1.62},{H-.11,R-3.1},{H-.15,B+1.72},{H-1.2,B+.07}};
+        M.Skin(UE_ARRAY_COUNT(P),64,[&](int J,double A){return Y*P[J].X+P[J].Y*Radial(A);},Rubber,false,true);
+        const FColor PaintWheel=Civic?FColor(37,39,42,140):FColor(53,53,58,143);
+        Revolve(M,{{-H+1.1,B+.05},{-H+1.4,B-.86},{H-1.86,B-.92},{H-.87,B-.84},
+            {H-.64,B-.21},{H-.69,B+.16},{H-1.28,B+.28}},PaintWheel,64);
+        Revolve(M,{{H-.58,B-.58},{H-.44,B-.19},{H-.68,B+.10}},FColor(85,88,94,150),64);
+        const double X0=H-7.75;
+        Revolve(M,{{X0-.55,9.9},{X0-.55,Disc-.19},{X0-.26,Disc},{X0+.48,Disc},
+            {X0+.52,Disc-.29},{X0+.52,10.2}},FColor(126,126,132,130),50);
+        Revolve(M,{{X0+.53,10.19},{H-5.55,8.72},{H-3.45,6.41}},FColor(67,70,74,123),30);
+        M.Ring(Axis*(H-3.1),6.47,.87,PaintWheel,30);
+        M.Ring(Axis*(H-2.3),3.27,.39,Black,24);
+        for(int K=0;K<5;++K)
+            M.Ring(Axis*(H-2.12)+Radial(K*2.*UE_DOUBLE_PI/5.)*4.68,.481,.55,Steel,8);
+        for(int S0=0;S0<10;++S0)
+        {
+            const double A=Civic?S0*UE_DOUBLE_PI/5.:
+                (S0/2)*UE_DOUBLE_PI/2.5+((S0&1)?.079:-.079);
+            const FVector F=Radial(A),G=Radial(A+UE_DOUBLE_PI*.5);
+            const double Phase=Civic?1.:((S0&1)?1.:-1.);
+            const auto Point=[&](double T,double U,double V) {
+                const double Radius=FMath::Lerp(Civic?5.29:5.06,B-.62,T);
+                const double Width=(Civic?1.36:1.31)-.33*Ease(T);
+                const double Sweep=Phase*(Civic?.47:.68)*Sq(T)+.53*FMath::Sin(T*UE_DOUBLE_PI);
+                return F*Radius+G*(Width*U+Sweep)+Axis*(H-3.16+2.29*Sq(T)+V);
+            };
+            M.Skin(14,10,[&](int J,double T){return Point(J/13.,
+                FMesh::Round(FMath::Cos(T),.49),FMesh::Round(FMath::Sin(T),.38)*.73-.53);
+            },PaintWheel);
+            M.Patch(3,14,[&](int J,int K){
+                return Point(K/13.,J*.49-.49,.204-.075*Sq(J-1));
+            },FColor(Civic?48:62,Civic?51:65,Civic?55:67,136));
+        }
+        return M;
+    }
+    FMesh BrakeCaliper() const
+    {
+        FMesh M;
+        const double X0=H-7.75,A0=Front?2.83:.29;
+        const auto Point=[&](double T,double H0,double Depth){
+            return Radial(A0+T*(Civic?.551:.441))*(Disc-4.6+5.62*H0+.85*Sq(T))+Axis*(X0+Depth);
+        };
+        const FColor Finish=Civic&&Front?FColor(156,31,31,109):FColor(75,77,80,145);
+        for(double S:{-1.,1.})
+            M.Skin(17,14,[&](int J,double C){
+                const double T=J/8.-1.;
+                return Point(T,.5+.5*FMesh::Round(FMath::Sin(C),.43),
+                    S*(1.37+1.06*FMesh::Round(FMath::Cos(C),.46)*(1.-.21*Sq(T))));
+            },Finish);
+        M.Patch(7,18,[&](int J,int K) {
+            return Point(K/8.5-1.,1.,-1.44+.48*J);
+        },Finish);
+        for(double T:{-.63,.63})
+        {
+            const FVector C=Point(T,.48,2.53);
+            M.Rod(C-Axis*.26,C+Axis*.49,.51,Black,9);
+            M.Rod(C+Axis*.48,C+Axis*.55,.27,Steel,9);
+        }
+        return M;
+    }
+};
