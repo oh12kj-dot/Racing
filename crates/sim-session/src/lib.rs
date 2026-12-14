@@ -1792,6 +1792,14 @@ impl RaceSession {
         }
     }
 
+    /// Read-only race checker result (tick and racing laps), without the grid crossing.
+    /// For audit clients; a raw lap count is not a classified finish.
+    pub fn checker_result(&self, car: usize) -> Option<(u64, u32)> {
+        self.results.order.get(car)?.map(|f| (
+            f.tick, f.laps.saturating_sub(GRID_LINE_CROSSINGS),
+        ))
+    }
+
     /// Display order: checker results by completed laps and crossing time, then unfinished
     /// live and retired cars in existing track order. Cooldown never changes a checker result.
     pub fn classification(&self) -> Vec<usize> {
