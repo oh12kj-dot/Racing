@@ -1607,9 +1607,16 @@ impl Driver {
             // There is no crossing merge to yield to while both cars are
             // holding their launch lanes. Standard lead/avoidance still runs.
             let mut yield_is_parallel = false;
+            // A ROAD car that still occupies its grid strip cannot abandon
+            // crossing detection at an arbitrary distance from its slot.
+            let road_holding = occupied && matches!(
+                self.planner.lateral_path(),
+                Some((_, crate::LateralPath::Lane(lane))) if !lane.is_complete(obs.track, perceived.s)
+            );
+            let legacy_window = !self.start_yield_over
+                && self.planner.start_distance(obs.track, perceived.s).is_some();
             let yield_cap = if !self.planner.paired_hold(obs.track, perceived.s)
-                && !self.start_yield_over
-                && self.planner.start_distance(obs.track, perceived.s).is_some()
+                && (legacy_window || road_holding)
             {
                 // Y1: the ego's own lateral speed (perceived state only; +t is left).
                 let ego_t_dot = {
@@ -1621,7 +1628,7 @@ impl Driver {
                 };
                 let crossing: Option<f64> = None;
                 let _ = ego_t_dot;
-                let result = if occupied && v >= START_V_YIELD_MPS {
+                let result = if occupied && (road_holding || v >= START_V_YIELD_MPS) {
                     let path = if clear {
                         candidate.map(|(lane, _)| crate::LateralPath::Lane(lane))
                     } else {

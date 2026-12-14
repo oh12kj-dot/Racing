@@ -83,6 +83,46 @@ impl OpeningCorridor {
         !self.overlaps(path, car, decel, merge_time + self.reaction, |_| D0_M)
     }
 
+    /// A faster car can still cut across the ego's body before it has
+    /// actually pulled clear. In this branch require projected body overlap,
+    /// not a possible future lateral deviation or a desired following gap.
+    fn passing_while_crossing(
+        &self,
+        path: &dyn Fn(f64) -> f64,
+        car: &PerceivedCar,
+        decel: f64,
+        preview: f64,
+    ) -> Option<f64> {
+        let (own_l, own_w) = projected_half_extents(self.half_length, self.half_width, self.yaw);
+        let (car_l, car_w) = projected_half_extents(car.half_length, car.half_width, car.yaw_rel);
+        let length = own_l + car_l;
+        let error = self.lateral - path(0.0);
+        let age = self.observation_age;
+        let lag_uncertainty = 0.5 * LAT_ACCEL_ALLOWANCE * age * age;
+        let width = own_w + car_w + 0.5 * error.abs() + self.lateral_pad + lag_uncertainty;
+        let (at_now, speed_now) = Self::peer(car, decel, age);
+        let distance_now = at_now - self.speed * age;
+        if distance_now <= 0.0 || (distance_now > length && decel == 0.0 && speed_now >= self.speed)
+        {
+            return None;
+        }
+        let samples = (preview / SIM_DT).ceil() as u32;
+        for sample in 0..=samples {
+            let future = (f64::from(sample) * SIM_DT).min(preview);
+            let seconds = age + future;
+            let d = self.speed * seconds;
+            let (s, _) = Self::peer(car, decel, seconds);
+            let gap = s - d;
+            if (0.0..=length).contains(&gap)
+                && (car.t + car.t_dot * seconds - path(d) - 0.5 * error).abs() <= width
+            {
+                let missing_room = length + D0_M - gap;
+                return Some((self.speed - missing_room / future.max(self.reaction)).max(0.0));
+            }
+        }
+        None
+    }
+
     /// Only an ahead vehicle that is closing into the *selected* strip can
     /// impose this additional target. Ordinary in-path checks remain active.
     pub(crate) fn crossing_cap(
@@ -94,7 +134,10 @@ impl OpeningCorridor {
     ) -> Option<f64> {
         let (_, peer_at_reaction) = Self::peer(car, decel, self.observation_age + self.reaction);
         let closing = self.speed - peer_at_reaction;
-        if car.ds <= 0.0 || closing <= 0.0 {
+        if closing <= 0.0 {
+            return self.passing_while_crossing(path, car, decel, max_preview);
+        }
+        if car.ds <= 0.0 {
             return None;
         }
         let a = self.braking.max(1.0);
@@ -140,6 +183,33 @@ mod tests {
             half_length: 2.4,
             half_width: 0.94,
         }
+    }
+
+    #[test]
+    fn faster_car_cutting_before_its_tail_is_clear_requires_pace_yield() {
+        let held = |_| -0.02;
+        let ego = OpeningCorridor {
+            lateral: -0.02,
+            speed: 26.46,
+            yaw: 0.0,
+            half_length: 2.40,
+            half_width: 0.94,
+            observation_age: 17.0 / 60.0,
+            reaction: 0.22,
+            braking: 7.0,
+            lateral_pad: 0.3,
+        };
+        let c = car(2.54, -3.49, 31.74, 4.41);
+        assert!(ego.crossing_cap(&held, &c, 0.0, 2.5).unwrap() < ego.speed);
+        assert!(ego
+            .crossing_cap(&held, &car(2.54, -3.49, 31.74, -4.41), 0.0, 2.5)
+            .is_none());
+        assert!(ego
+            .crossing_cap(&held, &car(9.0, -3.49, 31.74, 4.41), 0.0, 2.5)
+            .is_none());
+        assert!(ego
+            .crossing_cap(&held, &car(-4.0, -3.49, 31.74, 4.41), 0.0, 2.5)
+            .is_none());
     }
 
     #[test]
