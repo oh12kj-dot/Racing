@@ -569,6 +569,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
             if(!CapturePath.IsEmpty()) Trace+=FString::Printf(TEXT("speech_mode mode=%d tick=%lld car=%d\n"),int32(Mode),I,SpeechTarget+1);
             if((Clip>=0 || SpeechDuck>0.001f) && Stream.IsValid()) { Stream->ResetRaceAudio(); LastQueued=0; }
         }
+        if(I<LastFrame) ResetBroadcastHistory();
         ResetSpeech();
         Speech=Mode; SpeechCar=SpeechTarget;
         // Do not attribute earlier frames or another car's cue to the new view.
@@ -1826,6 +1827,9 @@ bool FRaceAudio::PlayBattle(TMap<int32,FBattleStory>& Stories,EBattleBeat Beat,E
     int64 Frame,int32 Car,int32 Opp,double Gap,int32 Priority)
 {
     if(Car<0 || Opp<0 || Car==Opp || !FMath::IsFinite(Gap)) return false;
+    // PlaySpeech also handles rewind for non-battle cues. Clear before taking
+    // a map reference here so that it cannot invalidate this reference.
+    if(Speech==ESpeech::Broadcast && Frame<BroadcastLastFrame) ResetBroadcastHistory();
     auto& Story=Stories.FindOrAdd(StoryKey(Car,Opp));
     const int64 Stable=Beat==EBattleBeat::Alongside ? SimFrameHz/3 : SimFrameHz;
     // Calls are sampled every 15 frames in broadcast; jumping a sample window
@@ -1845,9 +1849,8 @@ bool FRaceAudio::PlayBattle(TMap<int32,FBattleStory>& Stories,EBattleBeat Beat,E
         if(bAfterPass && Priority<=2) return false;
         if(Beat==Story.Heard || bSameChase)
         {
-            const double Advance=Beat==EBattleBeat::Clear ? Gap-Story.HeardGap : Story.HeardGap-Gap;
-            const double Threshold=Beat==EBattleBeat::Clear ? 100. : FMath::Max(18.,Story.HeardGap*.45);
-            if(Beat==EBattleBeat::Alongside || Advance<Threshold) return false;
+            if(Beat==EBattleBeat::Alongside || Beat==EBattleBeat::Clear ||
+                Story.HeardGap-Gap<FMath::Max(18.,Story.HeardGap*.45)) return false;
         }
         if(Priority<=2 && Frame-Story.HeardAt<4*SimFrameHz) return false;
     }
@@ -1892,7 +1895,7 @@ FRaceAudio::FLapNews FRaceAudio::TrackFrame(const FSimFrame& A,const FSimFrame& 
     for(int32 C=0;C<Cars;++C)
     {
         const auto& S=B.Status[C];
-        if(S.laps<=A.Status[C].laps || S.laps<=Grid+1) continue; // the standing-start lap does not count
+        if(S.laps<=A.Status[C].laps || S.laps<=Grid) continue; // exclude the grid-to-line crossing
         const double L=S.last_lap_s;
         if(!FMath::IsFinite(L) || L<10.) continue;
         if(PersonalBest[C]<=0. || L<PersonalBest[C]-.005)
@@ -1902,7 +1905,7 @@ FRaceAudio::FLapNews FRaceAudio::TrackFrame(const FSimFrame& A,const FSimFrame& 
         }
         if(FastestLap<=0. || L<FastestLap-.005)
         {
-            if(FastestLap>0.) News.Fastest=C;
+            News.Fastest=C;
             FastestLap=L; FastestCar=C;
         }
     }
@@ -2022,7 +2025,7 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
             if(News.Fastest!=INDEX_NONE && News.Fastest<Cars)
             { PendingFastest=News.Fastest; PendingFastestAt=I; }
             if(PendingFastest!=INDEX_NONE && I-PendingFastestAt>22*SimFrameHz) PendingFastest=INDEX_NONE;
-            if(PendingFastest!=INDEX_NONE && Clip<0 &&
+            if(PendingFastest!=INDEX_NONE && Clip<0 && I-PendingFastestAt>=SimFrameHz &&
                 PlaySpeech(ECall::CastFastestLap,2,I,PendingFastest,10)) PendingFastest=INDEX_NONE;
             if(I%15!=0 || SinceGreen<7*SimFrameHz) continue;
             if(!bMentionedFormat && SinceGreen<=26*SimFrameHz && (RaceLaps==5 || RaceLaps==8))
