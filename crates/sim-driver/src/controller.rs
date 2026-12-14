@@ -234,6 +234,8 @@ pub struct Controller {
     envelope: PerformanceEnvelope,
     /// トルクカーブのピーク値 [Nm]（フルスロットル駆動力の保守的な見積もりに使う）。
     peak_drive_torque: f64,
+    first_gear_curve: Vec<[f64; 2]>,
+    first_gear_launch_rpm: Option<f64>,
     /// 駆動系伝達効率 `0..1`。
     driveline_eff: f64,
     // --- ドライバー由来のゲイン ---
@@ -279,6 +281,10 @@ impl Controller {
         self.handling = map;
     }
 
+    pub(crate) fn set_launch_torque_sample(&mut self, rpm: Option<f64>) {
+        self.first_gear_launch_rpm=rpm;
+    }
+
     pub(crate) fn set_tyre_save(&mut self, level: f64) {
         self.tyre_save = level.clamp(0.0, 1.0);
     }
@@ -300,6 +306,8 @@ impl Controller {
             limiter_rpm: params.engine.limiter_rpm,
             tyre_radius: 0.5 * (params.tyre.front.radius + params.tyre.rear.radius),
             envelope: PerformanceEnvelope::from_params(params),
+            first_gear_curve: params.engine.torque_curve.clone(),
+            first_gear_launch_rpm: None,
             peak_drive_torque: params
                 .engine
                 .torque_curve
@@ -811,8 +819,19 @@ impl Controller {
 
         // 現在ギアでフルスロットルが要求する駆動力（ピークトルクで保守的に）。
         let gi = (self.current_gear.max(1) as usize - 1).min(self.gear_ratios.len() - 1);
+        let torque = if let Some(rpm) = self.first_gear_launch_rpm.filter(|_| gi == 0 && v < 4.2) {
+            // Full engagement and +180rpm headroom remain conservative.
+            // Fade back to the published peak-torque controller as the
+            // original speed-based clutch locks; don't touch gearbox or brakes.
+            let trq=sim_vehicle::powertrain::torque_at_rpm(
+                &self.first_gear_curve,rpm.max(self.est_rpm(1,v))+180.0,
+            );
+            lerp(self.peak_drive_torque,trq,saturate((4.2-v)/2.6))
+        } else {
+            self.peak_drive_torque
+        };
         let drive_full =
-            self.peak_drive_torque * self.gear_ratios[gi] * self.final_drive * self.driveline_eff
+            torque * self.gear_ratios[gi] * self.final_drive * self.driveline_eff
                 / self.tyre_radius.max(1e-3);
 
         if drive_full > long_avail && drive_full > 1.0 {

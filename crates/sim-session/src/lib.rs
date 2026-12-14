@@ -1309,6 +1309,7 @@ impl RaceSession {
                 .map_err(SessionError::World)?;
             assert_eq!(got, vid, "spawn_with_driver must assign VehicleId in call order");
         }
+        if config.spectator_road { world.enable_road_launch_torque(); }
         if config.spectator_gt3 && config.spectator_gt3_expanded && config.incident_flags
             && matches!(config.total_laps, 5 | 8)
         {
