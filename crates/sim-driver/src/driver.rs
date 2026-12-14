@@ -485,6 +485,7 @@ pub struct Driver {
     last_input: ControlInput,
     occupied_road_start: bool,
     road_recapture_used: bool,
+    road_active_stop_used: bool,
     road_torque_pending: bool,
     road_torque_release_tick: Option<u64>,
     last_pedal_restrictions: PedalRestrictions,
@@ -626,6 +627,7 @@ impl Driver {
             last_input: ControlInput::default(),
             occupied_road_start: false,
             road_recapture_used: false,
+            road_active_stop_used: false,
             road_torque_pending: false,
             road_torque_release_tick: None,
             last_pedal_restrictions: PedalRestrictions::default(),
@@ -1589,6 +1591,44 @@ impl Driver {
                     if safe {
                         self.planner.commit_road_recapture(lane);
                         self.road_recapture_used=true;
+                    }
+                }
+            }
+            // A previously clear capture is not irrevocable. As a car
+            // catches or moves across the strip, look for a legal stop to
+            // lateral motion before resorting to the ordinary speed laws.
+            if occupied && self.road_recapture_used && !self.road_active_stop_used {
+                if let Some((PathOwner::SideClearance, crate::LateralPath::Lane(lane))) =
+                    self.planner.lateral_path()
+                {
+                    let x=lane.x(obs.track,perceived.s);
+                    if lane.capture_in_progress(x) {
+                        let horizon=(strip.reaction+v/(2.0*a_brake.max(1.0))).min(START_YIELD_T_CROSS_S);
+                        let active=crate::LateralPath::Lane(lane);
+                        let path_of=|path: &crate::LateralPath, ds: f64| {
+                            let s=obs.track.wrap_s(perceived.s+ds);
+                            obs.trajectory.t_at(s)+path.dt(obs.track,s)
+                        };
+                        let incumbent=|ds|path_of(&active,ds);
+                        let crossing=view.relative_cars(obs.track).any(|car| {
+                            (car.t-perceived.t).abs() > obs.ego_half_width+car.half_width
+                                && strip.observed_crossing(&incumbent,&car,self.lead_model.decel(car.id),horizon)
+                        });
+                        if crossing {
+                            if let Some(stop)=self.planner.preview_road_lateral_stop(
+                                obs.track,obs.trajectory,obs.corridor,perceived.s,perceived.t,v,
+                                self.model.reaction_time,envelope,
+                            ) {
+                                let stop_path=crate::LateralPath::Lane(stop);
+                                let stop_aim=|ds|path_of(&stop_path,ds);
+                                if view.relative_cars(obs.track).all(|car| {
+                                    !strip.observed_crossing(&stop_aim,&car,self.lead_model.decel(car.id),horizon)
+                                }) {
+                                    self.planner.commit_road_recapture(stop);
+                                    self.road_active_stop_used=true;
+                                }
+                            }
+                        }
                     }
                 }
             }

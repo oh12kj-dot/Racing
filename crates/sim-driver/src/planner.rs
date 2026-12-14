@@ -618,6 +618,58 @@ impl Planner {
         LanePath::captured_parallel(track, trajectory, corridor, s, t, self.ego_half_width, span)
     }
 
+    /// Compute a lateral stop in track coordinates, not an offset from a
+    /// reference whose continuation may itself cut across another car.
+    pub(crate) fn preview_road_lateral_stop(
+        &self,
+        track: &Track,
+        trajectory: &Trajectory,
+        corridor: &Corridor,
+        s: f64,
+        t: f64,
+        v: f64,
+        reaction: f64,
+        envelope: &PerformanceEnvelope,
+    ) -> Option<LanePath> {
+        let Some(LateralPath::Lane(lane)) = self.lateral else { return None };
+        if !lane.capture_in_progress(lane.x(track,s)) { return None; }
+        let active = LateralPath::Lane(lane);
+        let aim = |ds: f64| {
+            let at = track.wrap_s(s + ds);
+            trajectory.t_at(at) + active.dt(track,at)
+        };
+        let h = 1.0;
+        let (past, now, ahead)=(aim(-h),aim(0.0),aim(h));
+        let slope=(ahead-past)/(2.0*h);
+        let bend=(ahead - 2.0*now + past)/(h*h);
+        if slope == 0.0 { return None; }
+        let available=A_LAT_PATH_UTIL*envelope.max_lat_accel(v,0.0,1.0,1.0);
+        // The stop's second derivative has bound 1.5|d| / H + |e|.
+        // Reserve the incumbent curvature and the local track rotation
+        // before finding a distance within the physical grip budget.
+        let reserve=available-v*v*(bend.abs()+track.frame_at(s).curvature.abs());
+        if reserve<=0.0 { return None; }
+        let span=(1.5*slope.abs()*v*v/reserve).max(v*reaction);
+        let stop=crate::lateral::RoadStripStop {start_t:t,slope,bend,span};
+        if !span.is_finite() || span<=0.0 || span>0.5*track.length() || !stop.is_monotone() {
+            return None;
+        }
+        let candidate=LanePath::stopped_parallel(track,trajectory,corridor,s,self.ego_half_width,stop);
+        let path=LateralPath::Lane(candidate);
+        let n=(span / crate::lateral::LANE_DS_M).ceil() as usize;
+        for k in 0..=n {
+            let at=track.wrap_s(s+(k as f64*crate::lateral::LANE_DS_M).min(span));
+            let t0=trajectory.t_at(at)+path.dt(track,at);
+            let (lo,hi)=corridor.white_bounds(at);
+            if t0<lo+self.ego_half_width || t0>hi-self.ego_half_width
+                || v*v*path.kappa_path(track,trajectory,at).abs()>available
+            {
+                return None;
+            }
+        }
+        Some(candidate)
+    }
+
     /// The caller has checked the occupied path and can retain this clean strip.
     pub(crate) fn commit_road_recapture(&mut self, lane: LanePath) {
         self.lateral = Some(LateralPath::Lane(lane));

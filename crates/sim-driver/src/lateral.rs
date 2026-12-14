@@ -228,6 +228,36 @@ pub(crate) const LANE_PAIR_HALF_M: f64 = 2.117;
 pub(crate) const LANE_MARGIN_M: f64 = 0.3;
 const AOYAMA_PAIRED_TURN_EXIT_S: f64 = 280.0;
 const AOYAMA_PAIRED_BLEND_M: f64 = 180.0;
+/// Absolute lateral strip stop: value and its first two station derivatives
+/// match the incumbent at the start; the final velocity and acceleration
+/// are exactly zero. In contrast to a relative-offset settle, this ends on
+/// a track-parallel strip even when the racing line itself keeps crossing.
+#[derive(Clone, Copy)]
+pub(crate) struct RoadStripStop {
+    pub start_t: f64,
+    pub slope: f64,
+    pub bend: f64,
+    pub span: f64,
+}
+
+impl RoadStripStop {
+    pub(crate) fn t(self, distance: f64) -> f64 {
+        let u = (distance / self.span).clamp(0.0, 1.0);
+        let e = self.bend * self.span;
+        self.start_t + self.span * (
+            self.slope*u + 0.5*e*u*u
+            + (-3.0*self.slope - 2.0*e)*u.powi(3)/3.0
+            + (2.0*self.slope + e)*u.powi(4)/4.0
+        )
+    }
+
+    /// Derivative cannot change sign during the stop: it is the product of
+    /// (1-u)^2 and a linear polynomial between these endpoint signs.
+    pub(crate) fn is_monotone(self) -> bool {
+        self.slope * (3.0*self.slope + self.bend*self.span) >= 0.0
+    }
+}
+
 impl LanePath {
     #[cfg(test)]
     pub(crate) fn new(
@@ -325,6 +355,26 @@ impl LanePath {
             if u >= 1.0 { break; }
             let ease = u.powi(3) * (10.0 - 15.0 * u + 6.0 * u * u);
             lane.gs[k] = (1.0 - ease) * error + ease * lane.gs[k];
+        }
+        lane
+    }
+
+    pub(crate) fn stopped_parallel(
+        track: &Track,
+        trajectory: &Trajectory,
+        corridor: &Corridor,
+        s: f64,
+        half_width: f64,
+        stop: RoadStripStop,
+    ) -> LanePath {
+        let mut lane = Self::within_corridor(
+            track, trajectory, corridor, s, stop.t(stop.span), half_width, false, true,
+        );
+        lane.capture_span = stop.span;
+        for k in 0..LANE_SAMPLES {
+            let x = k as f64 * LANE_DS_M;
+            if x >= stop.span { break; }
+            lane.gs[k] = stop.t(x) - lane.samples[k];
         }
         lane
     }
@@ -2046,6 +2096,22 @@ mod tests {
                     "ROAD grid envelope outside white at {s}: {centre} within {lo}..{hi}");
             }
         }
+    }
+
+    #[test]
+    fn road_lateral_stop_matches_tangent_and_ends_without_motion() {
+        let path = RoadStripStop {start_t: -3.0, slope: 0.10, bend: 0.001, span: 25.0};
+        let h = 0.0001;
+        assert!(path.is_monotone());
+        assert_eq!(path.t(0.0), -3.0);
+        let rate = (path.t(h) - path.t(0.0))/h;
+        let acc = (path.t(2.0*h)-2.0*path.t(h)+path.t(0.0))/(h*h);
+        assert!((rate-path.slope).abs()<0.0001);
+        assert!((acc-path.bend).abs()<0.0001);
+        let end = path.t(path.span);
+        assert!((end-path.t(path.span-h)).abs()<1e-8);
+        assert_eq!(end,path.t(path.span+10.0));
+        assert!(end>-3.0 && end<-1.5);
     }
 
     #[test]
