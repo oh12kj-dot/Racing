@@ -1182,10 +1182,10 @@ impl World {
         }
     }
 
-    /// Enable first-sector traffic protection for the ROAD standing grid.
-    pub fn enable_road_opening_traffic(&mut self) {
+    /// Use separated track-relative lanes for the ROAD standing grid.
+    pub fn enable_road_paired_start(&mut self) {
         for d in self.drivers.iter_mut().flatten() {
-            d.set_road_opening_traffic();
+            d.set_road_paired_start();
         }
     }
 
