@@ -64,14 +64,22 @@ struct FNewCoach
         const double Shoulder=Front ? (Mid ? 4.3 : 2.5)*Bell((V-.445)/.093)*Bell((T-.72)/.31)
             : Rebate+(Mid?10.7:8.6)*Sq(1.-V)+(Mid?2.1:3.1)*Bell((V-.248)/.111)*Ease((T-.52)/.34)
               +(Mid?0.:2.1*Bell((T-.854)/.061)*Bell((V-.382)/.213));
-        const double RollEnd=(Mid?(Front?3.5:6.9):(Front?9.6:8.1))*Ease((T-.713)/.267)*Bell((V-.807)/.28);
+        // A long, draped 982 lens on a rounded quarter, or a short and
+        // tightly turned G87 under a proud boot lip with a faceted cheek.
+        const double RearPress=Front?0.:Mid?
+            1.73*Bell((V-.852)/.072)*Ease((T-.312)/.255)
+            -1.26*Bell((V-.644)/.127)*Bell((T-.742)/.232):
+            3.28*Bell((V-.699+.073*Ease((T-.414)/.199))/.083)*Ease((.932-T)/.286)
+            -2.08*Bell((V-.501)/.176)*Bell((T-.713)/.104)
+            +.89*Bell((V-.31)/.183)*Bell((T-.817)/.069);
+        const double RollEnd=(Mid?(Front?3.5:10.5):(Front?9.6:10.2))*Ease((T-.713)/.267)*Bell((V-.807)/.28);
         const double Depth=Shoulder+RollEnd+(Mid ? 16.:9.)*Sq(T)+6.6*Sq(Sq(T))+3.8*Sq(1.-V)
             +(Front?(Mid?4.:5.)*Sq(V)+.9*Bell((V-.39)/.1):4.9*Bell((V-.55)/.22)*Bell(U/.51)+3.*Sq(V));
         // Keep the bumper skin on its specified end plane despite the
         // varying longitudinal draw-in at the upper and lower returns.
         const double Plane=Front?(Mid?1.74:.8):2.05;
         const double Run=End-D.Axle-40.;
-        const double EndTravel=Depth-Plane+(Mid?12.2:6.1)*Sq(Sq(T))*(.62+.38*Sq(1.-V));
+        const double EndTravel=Depth-Plane+RearPress+(Mid?12.2:6.1)*Sq(Sq(T))*(.62+.38*Sq(1.-V));
         // A monotone longitudinal sweep keeps the welded fender normal
         // from turning backwards when a corner is heavily tucked.
         const double Along=Sat((A-D.Axle-40.)/Run);
@@ -366,10 +374,15 @@ struct FNewCoach
                     if(Mid)
                     {
                         const double Off=.35+.65*(.5+.5*T);
-                        return P(.94*U,(.429+.055*T)*V+.031*T-.089-.258*Bell((Off-.78)/.222)
-                            +.24*Sq(Sq(Sq(Off))));
+                        const double Sweep=.938*T+.047*V+.041*V*Sq(T);
+                        return P(S*FMath::Clamp(Sweep,-.981,.981),
+                            (.475+.069*T)*V+.094*T-.057-.242*Bell((Off-.775)/.22)
+                            +.197*Sq(Sq(Sq(Off))));
                     }
-                    return P(.912*U,.574*V+.05*T+.098*Bell((T-.36)/.4));
+                    const double Heel=Ease((-T-.049)/.87);
+                    const double Bevel=Heel*(-.056+.294*Sq(V)-.104*V);
+                    const double Brow=.116*Bell((T-.367)/.35);
+                    return P(S*(.926*T+Bevel),(.589-.049*Heel)*V+.059*T+Brow);
                 }
                 if(Mid)
                 {
@@ -379,7 +392,7 @@ struct FNewCoach
                 return P(.886*U*(1.-.043*V)+.034*S*V,(Centre?.826:.769)*V-.025);
             };
             const auto Rim=[&](double U,double V){const FVector C=Well(U,V);return Skin(C.X,C.Y,C.Z);};
-            Recess(P,Well,EPressFace::End,Out,Pipes?.34:Kidney?.32:Lamp?(Mid?.54:.46):Mid?.214:.18,
+            Recess(P,Well,EPressFace::End,Out,Pipes?.34:Kidney?.32:Lamp?(Mid?.719:Front?.46:.52):Mid?.214:.18,
                 Lamp?5.8:Pipes?16.:10.,Surround,Pipes?Carbon:Black,Lamp);
             if(Pipes)
             {
@@ -423,31 +436,53 @@ struct FNewCoach
                 }
                 else if(Mid)
                 {
-                    // Reflector blades are behind the light guide; fine
-                    // separators catch light without painting the lens red.
-                    for(int I=0;I<10;++I)
+                    // A single red light guide is suspended over a stepped
+                    // dark trough; four isolated facets sit BELOW that guide.
+                    // No exposed red ticks on top of the smoked lens.
+                    M.Patch(7,37,[&](int J,int K){
+                        const double V=J/6.,U=K/18.-1.;
+                        return Rim(S*U*(.838-.095*Sq(V)),.078-.753*V)-Out*(3.43+.81*Sq(V));
+                    },FColor(27,26,30,67));
+                    for(int I=0;I<4;++I)
                     {
-                        const double K=-.77+I*.171;
-                        M.Rod(Rim(S*K,-.24)-Out*3.45,Rim(S*(K+.012),.52)-Out*2.88,
-                            .30,FColor(103,72,74,127),6,.74);
+                        const double U=-.547+I*.286;
+                        M.Patch(4,6,[&](int J,int K) {
+                            const double V=J/3.;
+                            return Rim(S*(U+.182*K/5.+.034*V),-.116-.288*V)-Out*(2.84+.33*V);
+                        },FColor(92,30,36,96));
                     }
-                    Line(-.85,.03,.82,.07,.74,Ruby,true);
-                    Line(-.62,-.44,.52,-.46,.42,FColor(110,37,37,88));
-                    for(double U:{-.42,-.16,.1,.36}) Line(U,.13,U+.10,.42,.54,Ruby,true);
+                    M.Patch(5,43,[&](int J,int K) {
+                        const double U=K/21.-1.;
+                        return Rim(S*.86*U,.086+.062*(J-2)+.117*Sq(U))-Out*(2.47+.14*Sq(J-2));
+                    },Ruby);
+                    Stop.Patch(3,43,[&](int J,int K) {
+                        const double U=K/21.-1.;
+                        return Rim(S*.847*U,.086+.085*(J-1)+.117*Sq(U))-Out*2.16;
+                    },Hot);
                 }
                 else
                 {
-                    for(int I=0;I<9;++I)
-                    {
-                        const double K=-.65+I*.163;
-                        M.Rod(Rim(S*K,-.54)-Out*3.48,Rim(S*K,.62)-Out*3.16,
-                            .32,FColor(105,63,66,132),7,.82);
+                    // The inverted bend is not a ring. Keep the smoked
+                    // lower return and set a silver faceted reversing prism
+                    // below the inboard channel (G87 rear-detail reference).
+                    M.Patch(6,33,[&](int J,int K){
+                        const double T=K/16.-1.,V=J/5.;
+                        return Rim(S*(.703*T+.063*V),-.097-.649*V)-Out*(3.58+.46*V);
+                    },FColor(23,28,32,59));
+                    Optics.Reflectors.Patch(6,19,[&](int J,int K){
+                        const double T=K/18.,V=J/5.;
+                        return Rim(S*(-.653+.879*T+.124*V),-.199-.338*V+.059*T)
+                            -Out*(3.03+.32*V+.19*Sq(T-.5));
+                    },FColor(91,96,103,122));
+                    for(int I=0;I<8;++I) {
+                        const double K=-.5+I*.098;
+                        M.Rod(Rim(S*K,-.492)-Out*3.21,Rim(S*(K-.044),-.257)-Out*2.93,
+                            .123,FColor(116,119,124,127),6,.83);
                     }
-                    Line(-.83,.18,-.066,.164,1.23,Ruby,true);
-                    Line(-.066,.164,.39,.611,1.61,Ruby,true);
-                    Line(.39,.611,.75,.34,1.67,Ruby,true);
-                    Line(.75,.34,.785,-.43,1.42,Ruby,true);
-                    Line(-.67,-.43,-.11,-.47,.65,Steel);
+                    Line(-.796,.154,.056,.131,1.33,Ruby,true);
+                    Line(.056,.131,.383,.554,1.67,Ruby,true);
+                    Line(.383,.554,.801,.19,1.62,Ruby,true);
+                    Line(.801,.19,.788,-.433,1.31,Ruby,true);
                 }
                 return;
             }
@@ -541,7 +576,13 @@ struct FNewCoach
             M.Patch(3,49,[&](int J,int K){return At((K/24.-1.)*.405,.854+.008*J,-.88);},Hide);
             M.Patch(2,45,[&](int J,int K){return At((K/22.-1.)*.39,.742+.006*J,-.63);},Steel);
         }
-        else Tile(-Split,Split,Top,1.,ETile::Paintwork);
+        else {
+            Tile(-Split,Split,Top,1.,ETile::Paintwork);
+            M.Patch(2,57,[&](int J,int K){
+                const double U=.549*(K/28.-1.);
+                return At(U,.791+.022*Sq(U)+.0047*J,-.31);
+            },Hide);
+        }
         Tile(-1.,1.,.27,Top,ETile::Paintwork);
         Tile(-.214,.214,0.,.27,ETile::Strip);
         for(double S:{-1.,1.})
@@ -611,8 +652,8 @@ struct FNewCoach
                     +S*Y*(.16+.24*FMath::Sin(V*UE_DOUBLE_PI));
             },Carbon);
             if(!Mid) M.Patch(2,51,[&](int J,int K){
-                const double U=.603*K/50.;
-                return At(S*U,.466+.004*J+.19*Ease((U-.452)/.151),-.4);
+                const double U=.622*K/50.;
+                return At(S*U,.466+.005*J+.246*Ease((U-.419)/.203),-.51);
             },Hide);
         }
         PlatePos=PlateSeat(M,D,Mid?4:3);
