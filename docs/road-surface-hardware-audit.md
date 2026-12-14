@@ -186,3 +186,54 @@ detail can collapse into black, outer corners have less surface variation
 than in the factory photos, and real lens photometry is not reproduced.
 For native review use matching fixed camera/gear/brake states: a grid
 photo with the pedal applied is not evidence of a lamp stuck on.
+
+## In-car finish and isolated reflection trial
+
+The inspection preset and the passenger view use different grading. QA
+therefore compared the **player camera** too, using `tools/road_finish_ab.py`:
+same executable, seed 1812594824, time 1.0 s, 24 cars, driver HUD hidden,
+native 1920x1080. In the inner crop (x 17.4-90.5%, y 53.6-85.5%), the
+fraction of near-black pixels (8/255 or darker) decreased from
+7.48 / 3.45 / 7.43 / 8.70 / 2.66% to 2.46 / 2.85 / 4.96 / 4.42 /
+1.51% in Supra / Z / Mustang / M2 / Cayman order. This is a visibility
+check, not a calibration against a measured production car.
+
+A disposable build using the same source as c4b2e028 also tried the
+[Lumen front layer](https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-global-illumination-and-reflections-in-unreal-engine)
+on exterior shots. **Not shipped.** The stock and probe runs were the
+same offscreen Shipping binary, 24 cars with this seed, following the
+same Supra over race seconds 2.5-13.5. The render view matched the
+viewport at 100% screen percentage, no upsampling. GPU timings on the
+RTX 4060 Ti 8 GB (median / p95 / p99 in ms) from one short pair per mode:
+
+| Native view | Existing | Probe | Frames (existing / probe) |
+| --- | --- | --- | --- |
+| 1920x1080 | 14.32 / 15.32 / 15.82 | 15.23 / 15.88 / 16.21 | 744 / 708 |
+| 3840x2160 (probe first) | 37.87 / 40.07 / 40.90 | 39.24 / 41.61 / 42.12 | 285 / 276 |
+
+The paired stills (Supra / Mustang front three-quarter, Z side, M2 /
+Cayman rear three-quarter) showed no clear new trackside detail in the
+glass. In sample regions the p95 absolute channel change was 1-3 levels
+out of 255 on glazing and 1-2 on paint/background, including temporal
+variation. This result does not establish whether all translucent
+surfaces were eligible or whether the trial would work in other light.
+It did not justify the measured increase in frame time.
+
+## Mirror and fascia fit
+
+Passenger-frame inspection identified the G87's protruding dark bar at
+(1800, 496) in a 1920x1080 image. Ray/triangle replay of the camera
+matched the old top rod, not the windscreen edge. Compare the [BMW M2
+mirror close-up](https://www.bmw-m.com/content/dam/bmw/marketBMW_M/www_bmw-m_com/topics/magazine-article-pool/2023/m2-mpp/bmw-m2-mpp-seitenspiegel-01-gallery.jpg):
+the optional carbon finish is not the target; the cap flows into a thin
+inboard brow with a horizontal repeater and a swept lower mount. Form
+that brow in the cap surface, sweep the lower mount into its seat,
+and close the reflective insert and front skin at the centre without
+cylinder buttons. Use the same ring at the glass/trim junction and
+outward cap normals on all five mirror sets.
+
+For the ten assembled mirrors, a static triangle separation test verified
+that each foot seats against the door, each support seats in the foot
+and housing, and no support enters the reflective insert. It found no
+contact between the main housing/rim and the adjoining vehicle body.
+These are generated-mesh tests, not bolt tolerances or impact tests.
