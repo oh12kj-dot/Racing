@@ -497,8 +497,15 @@ FPose FPitCrewPlayback::GaragePose(const FPose& Mark,double BoxS,double Progress
     // painted working lane between the tire marks. Stagger crossings near the
     // shutter so role rows stay apart. Origins are inside the garage,
     // clear of the back wall, not on the running surface.
-    const double ShutterX=FMath::Clamp(X,-3.8,3.8);
-    const double HomeX=FMath::Clamp(ShutterX+(Role%2 ? .30:-.30),-4.05,4.05);
+    // Formula has two handlers at each corner. Their parking marks
+    // often have the same longitudinal s, so clamping all of them to the
+    // same door coordinate lets paired bodies overlap inside the garage.
+    // Fan rear-to-front through separate standing lanes in the wide shutter.
+    const int32 Rank[10]={6,8,5,7,4,2,3,1,9,0};
+    const double OrderedX=.79*(Rank[FMath::Clamp(Role,0,9)]-4.5);
+    const double ShutterX=bSingleSeater ? OrderedX : FMath::Clamp(X,-3.8,3.8);
+    const double HomeX=bSingleSeater ? OrderedX :
+        FMath::Clamp(ShutterX+(Role%2 ? .30:-.30),-4.05,4.05);
     const FVector Home=Geometry->ToUe(BoxS+HomeX,Garage+7.65);
     const FVector Door=Geometry->ToUe(BoxS+ShutterX,Garage+.64+.11*(Role%3));
     const double Route=Progress;
@@ -1253,7 +1260,29 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
         if(!bWorking)
         {
             P=GaragePose(P,BoxS,Route,J,Ready==2);
-            if(Route<1.) ++GarageMotionSamples;
+            if(Route<1.)
+            {
+                ++GarageMotionSamples;
+                const double Unspread=1.-MixStep(.90,1.,Route);
+                // Close the fan smoothly when the apron opens up. Resolve
+                // crowded sash transitions without cutting a worker's visibility.
+                for(int32 Pass=0;Pass<2;++Pass)
+                    for(int32 Other=0;Other<Shown;++Other)
+                    {
+                        FVector Gap=P.Pelvis-Staged[Other]; Gap.Z=0.;
+                        const double Dist=Gap.Size();
+                        if(Dist<46. && Unspread>.001)
+                        {
+                            if(Dist<.001) Gap=Fwd;
+                            auto Q=RacePitHull::Translate(P,Gap.GetSafeNormal()*((46.-Dist)*Unspread));
+                            const double Along=(Q.Pelvis-Centre).Dot(Fwd);
+                            const double Far=(Q.Pelvis-Centre).Dot(Left);
+                            if((Far<(Garage-BoxT-.25)*100. || FMath::Abs(Along)<410.) &&
+                                LaneClear(Q.Pelvis)>28.)
+                                P=Q;
+                        }
+                    }
+            }
         }
         if(!MainRoadClear(P,BoxS)) return;
         const double Margin=FMath::Min3(LaneClear(P.Pelvis)-17.,LaneClear(P.Foot[0])-9.,LaneClear(P.Foot[1])-9.);
