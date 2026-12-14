@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$Package,[Parameter(Mandatory=$true)][string]$Output,[switch]$Formula,[switch]$Wet,[switch]$Render,[switch]$Fixed,[int]$Seed=3,[int]$Bays=5,[int]$BayStart=1,[string]$AgeList='')
+param([Parameter(Mandatory=$true)][string]$Package,[Parameter(Mandatory=$true)][string]$Output,[switch]$Formula,[switch]$Wet,[switch]$Render,[switch]$Fixed,[int]$Seed=3,[int]$Seconds=470,[int]$Bays=5,[int]$BayStart=1,[string]$AgeList='')
 $ErrorActionPreference='Stop'
 $out=(New-Item -ItemType Directory -Force $Output).FullName
 $ops='pause;key:Tab;'
@@ -14,7 +14,7 @@ for($i=$BayStart;$i -lt ($BayStart+$Bays);$i++){
 }
 $ops+='quit'
 $mode=if($Render){'-RenderOffscreen'}else{'-NullRHI'}
-$a=@('-SimAppVenueWalls',$mode,'-unattended','-nosound','-NoCrashDialog','-Windowed','-ResX=1350','-ResY=760',"-SimAppSeed=$Seed",'-SimAppPreroll=1','-SimAppLaps=8','-SimAppSeconds=470',"-UserDir=$out/user","-SimAppOut=$out","-SimAppRaceReport=$out/race.txt","-SimAppPitCrewReport=$out/crew.txt",('-SimAppScript="'+$ops+'"'))
+$a=@('-SimAppVenueWalls',$mode,'-unattended','-nosound','-NoCrashDialog','-Windowed','-ResX=1350','-ResY=760',"-SimAppSeed=$Seed",'-SimAppPreroll=1','-SimAppLaps=8',("-SimAppSeconds="+$Seconds),"-UserDir=$out/user","-SimAppOut=$out","-SimAppRaceReport=$out/race.txt","-SimAppPitCrewReport=$out/crew.txt",('-SimAppScript="'+$ops+'"'))
 if($Formula){$a+='-SimAppFormula'}
 if($Wet){$a+='-SimAppLightRain'}
 if($Fixed){$a+='-SimAppFixedPitProbe'}
