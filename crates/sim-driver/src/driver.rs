@@ -2531,6 +2531,7 @@ impl Driver {
     /// Enable the production field's independent opening-sector brake guard.
     pub fn enable_road_opening_protection(&mut self) {
         self.road_opening_protection = true;
+        self.planner.keep_road_grid_within_white();
     }
 
     /// Enable launch-only engine-torque prediction for this car and tick.
