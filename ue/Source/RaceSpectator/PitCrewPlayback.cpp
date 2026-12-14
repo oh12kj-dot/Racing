@@ -640,6 +640,7 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
     ActiveNow=ReadyNow=ApproachNow=ReleaseNow=0; LastAge=-1.; PoseHash=0;
     for(auto& W:ProbeWorkers) W.bShown=false;
     SelectedGearCue=0; SelectedCuePhase=INDEX_NONE; SelectedCrewRoute=1.; SelectedController=false;
+    SelectedProbeTick=Frame+Alpha; SelectedBox=INDEX_NONE;
     for(int32 Car=0;Car<Cars;++Car) { bCamera[Car]=bWideCamera[Car]=false; LastVisible[Car]=0; WheelOffByCar[Car]=0; BodyLift[Car]=0.; Gt3LegGap[Car]=1000.; Gt3WheelRoom[Car]=0.; }
     // Evaluate all bays before reclaiming slots. A seek must not need a
     // second distinct frame to display the same ready crew.
@@ -791,6 +792,7 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
         {
             SelectedGearCue=bSignalGreen ? 2 : Since<0. ? 1 : 0;
             SelectedCuePhase=int32(T.pit_phase);
+            SelectedBox=Bay;
             SelectedCrewRoute=Staging;
         }
         const auto Place=[&](int32 Id,const FVector& At,const FVector& Dir)
@@ -963,7 +965,8 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                 RecordChassis(Shell,Moved,Car,Role,Age);
                 P=GaragePose(P,BoxS,Route,Role,Ready==2);
                 if(!MainRoadClear(P,BoxS)) { Rig.SetVisible(false); continue; }
-                if(Ready==2 && Route<1. && Route>0.) RecordWithdraw(Hull.PoseGap(P));
+                if(Ready==2 && Route<1. && Route>0.)
+                    RecordWithdraw(Hull.PoseGap(P),P,Geometry->ToUe(BoxS,BoxT),Along);
                 if(Route<1.) ++GarageMotionSamples;
                 const int32 ToolId=bJack?2:4+Role;
                 if(auto* Held=Crew.Prop[ToolId].Get())
@@ -1437,7 +1440,7 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
                 return FMath::Abs((Q.Pelvis-Centre).Dot(Fwd))<550.;
             },bMoved);
             CarryCorrection[J]=P.Pelvis-Before;
-            RecordWithdraw(DepartureHull.PoseGap(P));
+            RecordWithdraw(DepartureHull.PoseGap(P),P,Centre,Fwd);
         }
         if(!MainRoadClear(P,BoxS)) return;
         const double Margin=FMath::Min3(LaneClear(P.Pelvis)-17.,LaneClear(P.Foot[0])-9.,LaneClear(P.Foot[1])-9.);
@@ -1743,6 +1746,8 @@ void FPitCrewPlayback::WriteReport(const FString& Path) const
         MinMainRoadGap,MainRoadRejected,GarageMotionSamples);
     Report+=FString::Printf(TEXT("withdrawal_pose_samples=%d\nmin_withdrawal_body_clearance_cm=%.3f\nwithdrawal_body_clips=%d\n"),
         WithdrawSamples,MinWithdrawGap,WithdrawClips);
+    Report+=FString::Printf(TEXT("selected_probe_tick=%.6f\nselected_box=%d\nwithdrawal_min_bay_margin_cm=%.3f\nwithdrawal_outside_bay=%d\n"),
+        SelectedProbeTick,SelectedBox,MinWithdrawBayMargin,WithdrawOutsideBay);
     Report+=FString::Printf(TEXT("selected_cue=%d\nselected_pit_phase=%d\nselected_crew_route=%.6f\nselected_controller=%d\n"),
         SelectedGearCue,SelectedCuePhase,SelectedCrewRoute,int32(SelectedController));
     Report+=FString::Printf(TEXT("crew_red_samples=%d\ncrew_green_samples=%d\ncrew_premature_green=%d\nheld_withdrawal_samples=%d\ngt3_controller_samples=%d\n"),
