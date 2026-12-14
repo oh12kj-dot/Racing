@@ -825,6 +825,41 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                             *Joint+=Along*(XDiff<0. ? -1. : 1.)*(Need+.4-FMath::Abs(XDiff));
                     }
             }
+            // A shift away from a carried wheel can push a joint back into
+            // the hub envelope (or the spare). Solve their union along the
+            // working line after the initial pose, without edging the crew
+            // into live traffic. Both candidate shifts are monotonic.
+            const auto ClearCombinedTread=[&](FVector& Joint,double JointRadius)
+            {
+                TArray<FVector2D,TInlineAllocator<6>> Forbidden;
+                const auto Add=[&](const FVector& Wheel)
+                {
+                    const FVector Delta=Joint-Wheel;
+                    const double Width=15.8+JointRadius+.65;
+                    const double Radius=36.+JointRadius+.65;
+                    if(FMath::Abs(Delta.Dot(Left))>=Width || FMath::Abs(Delta.Z)>=Radius) return;
+                    const double Half=FMath::Sqrt(FMath::Square(Radius)-FMath::Square(Delta.Z));
+                    const double CenterShift=-Delta.Dot(Along);
+                    Forbidden.Add(FVector2D(CenterShift-Half,CenterShift+Half));
+                };
+                for(int32 K=0;K<4;++K) Add(Hub(K));
+                if(bOff) { Add(Off); Add(On); }
+                double Back=0., Forward=0.;
+                for(int32 Pass=0;Pass<Forbidden.Num();++Pass)
+                {
+                    for(const FVector2D& Band:Forbidden)
+                    {
+                        if(Back>Band.X && Back<Band.Y) Back=Band.X-.02;
+                        if(Forward>Band.X && Forward<Band.Y) Forward=Band.Y+.02;
+                    }
+                }
+                Joint+=Along*(FMath::Abs(Back)<FMath::Abs(Forward) ? Back : Forward);
+            };
+            for(int32 Leg=0;Leg<2;++Leg)
+            {
+                ClearCombinedTread(P.Knee[Leg],9.);
+                ClearCombinedTread(P.Foot[Leg],12.);
+            }
             const double Gap=FMath::Min3(Margin(P.Pelvis,19.),Margin(P.Foot[0],13.),Margin(P.Foot[1],13.));
             const auto TyreGap=[&](const FVector& Point,const FVector& W,double Half,double Radius,double Joint)
             {
