@@ -1369,16 +1369,39 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
     }
     const double LaneRoom=100.*(T-LaneOuter)+(bClearEdge && Ready!=2 ? 31.:0.);
     const auto LaneClear=[&](FVector Pos){return LaneRoom+(Pos-Centre).Dot(Left);};
+    // The lane-side rear old tyre is already away when the final gun
+    // checks finish. That handler doesn't wait at the axle for the green:
+    // start clearing while the car is still stationary and keep the
+    // withdrawal clock continuous across the actual release frame.
+    constexpr double RearOldDone=2.43, WalkHomeSeconds=4.80;
+    const auto EarlyRearOld=[&](int32 Role)
+    {
+        return Role==6 && (bWorking || Ready==2) && Age>=RearOldDone;
+    };
+    const auto RoleRoute=[&](int32 Role)
+    {
+        return EarlyRearOld(Role) ?
+            1.-FMath::Clamp((Age-RearOldDone)/WalkHomeSeconds,0.,1.) : Staging;
+    };
+    // Settle the departing handler onto the nominal bay path before
+    // beginning the walk; switching the car phase cannot move that anchor.
+    const auto FixRearMark=[&](int32 Role)
+    {
+        return Role==6 && bWorking ? (Geometry->ToUe(BoxS,BoxT)-Centre)*
+            MixStep(2.12,RearOldDone,Age) : FVector::ZeroVector;
+    };
     const auto SetProp=[&](int32 J,FVector Pos,FVector Dir,FVector Scale=FVector::OneVector,double Roll=0.)
     {
         if(auto* P=Crew.Prop[J].Get())
         {
-            if(!bWorking && Staging<1.)
+            const int32 Role=J<8 ? J : J<12 ? 2*(J-8) : 8+(J&1);
+            Pos+=FixRearMark(Role);
+            const double PropRoute=RoleRoute(Role);
+            if((!bWorking || EarlyRearOld(Role)) && PropRoute<1.)
             {
-                const int32 Role=J<8 ? J : J<12 ? 2*(J-8) : 8+(J&1);
                 const FVector Ground(Pos.X,Pos.Y,Centre.Z);
                 const FPose Mark=Walk(Ground,Dir,0.,0.);
-                const FPose Carried=GaragePose(Mark,BoxS,Staging,Role,Ready==2);
+                const FPose Carried=GaragePose(Mark,BoxS,PropRoute,Role,Ready==2 || EarlyRearOld(Role));
                 Pos+=Carried.Pelvis-Mark.Pelvis;
             }
             const FQuat Facing=J<8 ? FQuat(Dir,Roll)*FRotationMatrix::MakeFromYZ(Dir,Up).ToQuat()
@@ -1399,10 +1422,13 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
     int32 Shown=0;
     const auto Show=[&](int32 J,FPose P)
     {
-        if(!bWorking)
+        P=RacePitHull::Translate(P,FixRearMark(J));
+        const double WorkerRoute=RoleRoute(J);
+        const bool bLeaving=Ready==2 || EarlyRearOld(J);
+        if(!bWorking || bLeaving)
         {
-            P=GaragePose(P,BoxS,Route,J,Ready==2);
-            if(Route<1.)
+            P=GaragePose(P,BoxS,WorkerRoute,J,bLeaving);
+            if(WorkerRoute<1.)
             {
                 ++GarageMotionSamples;
                 const double Unspread=Ready==1 ? 1.-MixStep(.90,1.,Route) : 0.;
@@ -1427,13 +1453,13 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
                     }
             }
         }
-        if(Ready==2 && Route<1. && Route>0.)
+        if(bLeaving && WorkerRoute<1. && WorkerRoute>0.)
         {
             // The anchored route keeps the worker outside the nominal car.
             // A small continuous allowance handles yaw of the departing wing;
             // avoid the discrete pose search/repulsion used during active work.
             const FVector Before=P.Pelvis;
-            const double Travel=1.-Route;
+            const double Travel=1.-WorkerRoute;
             // Narrow the arm swing until the wing has passed. The worker
             // turns with their tool rather than swinging it across the car.
             const double Tuck=MixStep(0.,.025,Travel)*(1.-MixStep(.12,.26,Travel));
@@ -1716,7 +1742,7 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
         SetProp(14+J,Pivot,Grip-Pivot,FVector((Grip-Pivot).Size()/81.,2.2,2.2));
         if (Lift>0.) ++JackSamples;
     }
-    if(Ready==2 && Route<1. && Route>0.)
+    if(Ready==2 || EarlyRearOld(6))
         for(int32 J=0;J<16;++J)
             if(auto* Tool=Crew.Prop[J].Get();Tool && Tool->IsVisible())
             {
