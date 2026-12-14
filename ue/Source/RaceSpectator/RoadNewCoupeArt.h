@@ -4,8 +4,8 @@
 #pragma once
 
 constexpr FShape NewDimensions[]={
-    {137.35,222.25,235.75,94.35,140.3,33.755,33.95, 58.,169.,4.,122.,54., 78.,87.,92.,98.,93.},
-    {123.75,223.75,216.75,90.05,127.6,33.625,34.675, 80.,163.,19.,84.,47., 51.,76.,84.,92.,83.}
+    {137.35,222.25,235.75,94.35,140.3,33.755,33.95, 60.,173.,-3.,95.,54., 77.,88.,96.,99.,96.},
+    {123.75,223.75,216.75,90.05,127.6,33.625,34.675, 80.,162.,13.,81.,48., 51.,76.,87.,91.,83.}
 };
 
 struct FNewCoach
@@ -41,11 +41,12 @@ struct FNewCoach
         const double Belt=D.BeltZ+(Front ? D.FenderZ-D.BeltZ:D.HaunchZ-D.BeltZ)*Ease(A/D.Axle);
         const double Top=FMath::Lerp(Belt,Front?D.NoseZ:D.TailZ,Sq(Over));
         const double Bulge=Mid ? (Front?8.7:3.9)*Hip*Bell((T-.80)/.22)
-            + 4.7*Tuck*Bell((T-.78)/.24) : 2.8*Bell((T-.79)/.14)*Hip;
+            + 4.7*Tuck*Bell((T-.78)/.24) : 3.8*Bell((T-.79)/.14)*Hip;
         const double Fold=Mid ? 3.65*Bell((V-.56)/.28) : 2.2*Bell((V-.58)/.14)-1.6*Bell((V-.74)/.08);
         const double Edge=Mid ? 5.1 : 3.6;
         const double Outer=D.Width-Side-2.0*Tuck-(1.-Hip)*Fold-5.5*Sq(1.-V)
              -Edge*Sq(Sq(Sq(V)))+1.08*Hip*Bell((V-.62)/.24)-Roll
+             +(Mid?1.35*Bell((V-.672)/.113):1.38*Bell((V-.772)/.072))*Bell(Q/81.)
              -(Mid?3.8:2.7)*Sq(Over)*Sq(Sq(T))*Tuck;
         const double Crease=Front ? (Mid ? -1.4*Bell((T-.55)/.08) :
             1.05*Bell((T-.38)/.057)+.98*Bell((T-.69)/.04))*Ease(Q/80.) : 0.;
@@ -55,7 +56,8 @@ struct FNewCoach
             6.4*Bell((V-.532)/.126)*Ease((.792-T)/.21)+2.15*Bell((V-.341)/.054);
         const double Shoulder=Front ? (Mid ? 4.3 : 2.5)*Bell((V-.445)/.093)*Bell((T-.72)/.31)
             : Rebate+(Mid?10.7:8.6)*Sq(1.-V)+(Mid?2.1:3.1)*Bell((V-.248)/.111)*Ease((T-.52)/.34);
-        const double Depth=Shoulder+(Mid ? 16.:9.)*Sq(T)+6.6*Sq(Sq(T))+3.8*Sq(1.-V)
+        const double RollEnd=(Mid?(Front?3.5:6.9):(Front?9.6:8.1))*Ease((T-.713)/.267)*Bell((V-.807)/.28);
+        const double Depth=Shoulder+RollEnd+(Mid ? 16.:9.)*Sq(T)+6.6*Sq(Sq(T))+3.8*Sq(1.-V)
             +(Front?(Mid?4.:5.)*Sq(V)+.9*Bell((V-.39)/.1):4.9*Bell((V-.55)/.22)*Bell(U/.51)+3.*Sq(V));
         // Keep the bumper skin on its specified end plane despite the
         // varying longitudinal draw-in at the upper and lower returns.
@@ -223,31 +225,30 @@ struct FNewCoach
                     const double Q=End>0.?D.Cowl-7.-7.*Sq(T) : Mid?-40.+12.*Sq(1.-T):-70.+9.*Sq(1.-T)-5.*T;
                     return Skin(Q+J*.36,S,.105+.895*T)+.25*S*Y;
                 },Black);
-            const double W=D.Width-11.;
             M.Patch(3,45,[&](int J,int K){
                 const double U=K/44., Q0=FMath::Lerp(-D.Axle+RearArc,D.Axle-FrontArc,U);
                 return Skin(Q0,S,.124+.027*J+.07*Sq(2.*U-1.))+.38*S*Y;
             },Paint);
-            M.Loft({{-D.Axle+40.,3.8,12.,20.,S*(W+2.)},{-30.,5.,11.8,19.,S*W},
-                {54.,4.,12.,18.,S*W},{D.Axle-40.,3.4,12.,17.,S*(W+2.)}},Mid?Paint:Black,.36,18);
             const FVector Handle=Skin(Mid?-29.:-54.,S,Mid?.831:.798);
             M.Oval(Handle,{8.4,1.84,2.43},Black,16);
             M.Oval(Handle+Y*S*1.48,{7.72,1.45,1.68},Paint,18);
-            MirrorAssembly(M,Mid?4:3,Skin(D.Cowl-25.,S,.978),S,Paint);
+            SillLip(*this,Mid?4:3,S);
+            MirrorAssembly(M,Mid?4:3,Skin(Windows[Mid?4:3].Foot-1.,S,.969),S,Paint);
             M.Patch(2,48,[&](int J,int K){
                 const double T=K/47.;
                 return Skin(FMath::Lerp(D.Cowl,D.Nose-7.,T),S*((Mid?.59:.74)-T*(Mid?.15:.19)+J*.004))+.135*Z;
             },Hide);
         }
-        M.Loft({{-D.Tail+21.,49.,11.9,15.},{-D.Axle,52.,11.9,15.},{0.,75.,11.9,15.},
-            {D.Axle,Mid?47.4:52.,11.9,15.},{D.Nose-16.,48.,12.,15.}},Inlet,.24,16);
+        Apron(*this,.17);
+        M.Loft({{-D.Axle-D.RearR-4.63,49.,11.9,15.},{-D.Axle,52.,11.9,15.},{0.,75.,11.9,15.},
+            {D.Axle,Mid?47.4:52.,11.9,15.},{D.Axle+D.FrontR+4.63,48.,12.,15.}},Inlet,.24,16);
     }
     void Canopy()
     {
         const auto Roof=[&](double T,double U){
             const double H=Mid ? 5.6*Sq(2.*T-1.)+3.8*Sq(1.-T)-.78 : 6.6*Sq(2.*T-1.);
             const double Cross=Sq(U);
-            const double Q=FMath::Lerp(-D.Crown,D.Brow,T)+(2.*T-1.)*((Mid?12.15:10.46)*Cross-.99);
+            const double Q=FMath::Lerp(-D.Crown,D.Brow,T)+(2.*T-1.)*((Mid?8.21:7.74)*Cross-.79);
             return FVector(Q,U*(D.Eave+2.8*FMath::Sin(T*UE_DOUBLE_PI)),
                 D.Height-H-(Mid?3.81:3.29)*Cross-1.68*Sq(Cross)-1.21*Sq(2.*T-1.)*Cross);
         };
@@ -264,24 +265,8 @@ struct FNewCoach
                 const FVector Base=Skin(FMath::Lerp(-D.Hatch,D.Cowl,U),S*Opening);
                 return FMath::Lerp(Base,Roof(U,S),T)+Z*(4.*T*(1.-T)*FMath::Lerp(Mid?4.4:6.18,6.18,U));
             };
-            const auto Edge=[&](int K,double T){
-                switch(K)
-                {
-                    case 0:return 0.;
-                    case 1:return Mid?.224+.124*Sq(1.-T)+.16*Sq(T):.206+.054*Bell((T-.04)/.24)+.109*Sq(T);
-                    case 2:return Mid?.397+.059*T:.38+.034*T;
-                    case 3:return Mid?.426+.059*T:.417+.034*T;
-                    case 4:return .939-.013*Sq(T);
-                    default:return 1.;
-                }
-            };
-            for(int B=0;B<5;++B){
-                FMesh& Mesh=B%2 ? Glass : M;
-                Mesh.Patch(21,29,[&](int J,int K){
-                    const double T=J/20.;
-                    return Pane(T,FMath::Lerp(Edge(B,T),Edge(B+1,T),S>0.?1.-K/28.:K/28.));
-                },B%2?Ice:B==2?Black:Paint);
-            }
+            SideLight(M,Glass,Mid?4:3,S,Paint,Pane);
+            if(S>0.) CabinMirror(M,Wind(.959,0.),Mid?4:3);
             // Broader opaque return on the G87 as well: backlight
             // glass cannot run right out to the rear fender side.
             const bool Hatch=S<0.;
@@ -303,7 +288,6 @@ struct FNewCoach
             for(double V:{0.,1.}) for(int K=0;K<36;++K)
             {
                 M.Rod(Wind(V,(K/18.-1.)*Rail(V)),Wind(V,((K+1)/18.-1.)*Rail(V)),V?.65:.87,Black,6);
-                M.Rod(Pane(V,K/36.),Pane(V,(K+1)/36.),V?1.46:.91,V?Paint:Black,7);
             }
             if(S<0.) for(int J=1;J<=11;++J) {
                 const double V=.04+J*.076;
@@ -323,11 +307,8 @@ struct FNewCoach
                         M.Rod(Wiper(.072+.009*J,B+.052*J),Wiper(.072+.009*(J+1),B+.052*(J+1)),.43,Black,7,.67);
                 }
             }
-            for(int J=0;J<20;++J) for(int E:{0,1,4,5})
-            {
-                const auto P=[&](double T){return Pane(T,Edge(E,T));};
-                M.Rod(P(J/20.),P((J+1)/20.),E==0||E==5?2.4:1.11,E==0||E==5?Paint:Black,8);
-            }
+            for(int J=0;J<20;++J) for(int E:{0,1})
+                M.Rod(Pane(J/20.,E),Pane((J+1)/20.,E),1.06,Paint,8);
         }
     }
 
@@ -831,10 +812,6 @@ struct FNewCoach
                 M.Rod(Seam(P),Seam(Q),.145,Stitch,6);
             }
         }
-        const FVector Arm(D.Brow-3.,0.,D.Height-6.5);
-        M.Rod(Arm,Arm+X*7.-Z*8.,1.06,Black);
-        M.Oval(Arm+X*7.-Z*8.,{1.97,12.5,3.58},Black);
-        M.Oval(Arm+X*6.-Z*8.,{1.36,11.67,3.01},Steel);
         M.Oval({-38.,-37.,64.},{12.,18.,27.},Fabric);
         M.Rod({-42.,-37.,82.},{-42.,-37.,97.},6.,Hide);
         M.Rod({-43.,-52.,86.},{-26.,-25.,48.},2.5,Black,9,.4);
