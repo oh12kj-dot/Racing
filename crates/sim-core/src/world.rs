@@ -1182,6 +1182,18 @@ impl World {
         }
     }
 
+    /// Arm or release standing-grid launch based on race-control commands.
+    pub fn set_road_start_modes(&mut self, modes: &[sim_vehicle::powertrain::RoadStart]) {
+        use sim_vehicle::powertrain::RoadStart;
+        for (i, entry) in self.vehicles.iter_mut().enumerate() {
+            let mode = modes.get(i).copied().unwrap_or(RoadStart::Off);
+            entry.vehicle.set_road_start(mode);
+            if let Some(d) = self.drivers.get_mut(i).and_then(Option::as_mut) {
+                d.set_road_start(mode == RoadStart::Released);
+            }
+        }
+    }
+
     /// APP1 fix S (`Driver::set_start_lanes`): each car holds its grid lane and follows at the
     /// minimum gap from the start until near the first corner. Default off (bitwise); set before
     /// the first step (applies to existing and later drivers).

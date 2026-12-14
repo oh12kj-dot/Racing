@@ -42,6 +42,8 @@ pub fn torque_at_rpm(curve: &[[f64; 2]], rpm: f64) -> f64 {
 /// パワートレインの持続状態。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Powertrain {
+    launch_locked: bool,
+    launch_feedback: f64,
     /// エンジン角速度 [rad/s]。
     pub engine_omega: f64,
     /// 現在のギア。
@@ -57,6 +59,8 @@ pub(crate) struct Powertrain {
 impl Powertrain {
     pub fn new(idle_rpm: f64) -> Self {
         Powertrain {
+            launch_locked: false,
+            launch_feedback: 1.0,
             engine_omega: idle_rpm * RPM_TO_RAD_PER_S,
             gear: 0,
             shift_timer: 0.0,
@@ -105,9 +109,17 @@ pub(crate) fn step_powertrain(
     fuel_kg: Option<f64>,
     dt: f64,
     drive_scale: f64,
+    road_start: RoadStart,
+    speed: f64,
 ) -> DriveTorques {
-    let throttle = input.throttle;
-    let clutch = input.clutch;
+    let revs = pt.engine_omega * RAD_PER_S_TO_RPM;
+    let staged = road_start == RoadStart::Staging && input.brake > 0.95;
+    let throttle = if staged && speed < 0.15 {
+        ((RoadStart::staging_rpm(p.drivetrain.gear_ratios.len() > 6) - revs) / 700.0).clamp(0.0, 0.55)
+    } else {
+        input.throttle
+    };
+    let clutch = if staged {1.0} else {input.clutch};
 
     // --- 変速 -------------------------------------------------------------------------
     if input.gear != pt.gear {
@@ -161,10 +173,30 @@ pub(crate) fn step_powertrain(
     }
 
     // 自由回転（クラッチ切断側の挙動）。
-    pt.engine_omega += engine_torque / p.engine.inertia * dt;
+    let wheel_speed = driven_spin_avg * p.tyre.rear.radius;
+    if speed >= 6.5 || input.gear > 1 {
+        pt.launch_locked = true;
+    }
+    let slip_launch = road_start == RoadStart::Released && !pt.launch_locked
+        && input.gear == 1 && throttle > 0.025 && input.brake < 0.03;
+    let unclamped_feedback = 1.0 - ((wheel_speed - speed.max(0.0) - 0.8) / 3.0).clamp(0.0, 0.7);
+    if slip_launch {
+        pt.launch_feedback += (unclamped_feedback - pt.launch_feedback) * (dt / 0.07).min(1.0);
+    }
+    let slip_torque = if slip_launch {
+        // Positive slip releases engine inertia through the clutch. The equal
+        // torque on both sides prevents injecting wheel power without a source.
+        let capacity = 440.0 * engaged * pt.launch_feedback;
+        ((pt.engine_omega - driveline_omega) * 2.7).clamp(0.0, capacity)
+    } else { 0.0 };
+    if slip_launch {
+        pt.engine_omega += (engine_torque - slip_torque) / p.engine.inertia * dt;
+    } else {
+        pt.engine_omega += engine_torque / p.engine.inertia * dt;
+    }
 
     // クラッチ結合。engaged = 1 で完全にドライブラインへ拘束される。
-    if ratio != 0.0 {
+    if ratio != 0.0 && !slip_launch {
         pt.engine_omega = lerp(pt.engine_omega, driveline_omega, engaged.clamp(0.0, 1.0));
     }
     // アイドル以下には落ちない（エンストは Phase 1B の対象外）。
@@ -175,7 +207,7 @@ pub(crate) fn step_powertrain(
 
     // --- 車輪へ配分 --------------------------------------------------------------------
     // clutch_torque = engine_torque * (1 - clutch)
-    let clutch_torque = engine_torque * engaged;
+    let clutch_torque = if slip_launch { slip_torque } else { engine_torque * engaged };
     let axle_torque = clutch_torque * ratio * p.drivetrain.driveline_efficiency;
 
     let mut wheel_torque = [0.0; 4];
@@ -250,5 +282,27 @@ mod tests {
     #[test]
     fn empty_curve_is_zero() {
         assert_eq!(torque_at_rpm(&[], 3000.0), 0.0);
+    }
+}
+
+
+/// Standing-grid release only. The race controller selects the stage;
+/// ordinary driving, pits, rejoining and rolling starts use Off.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RoadStart {
+    /// Unchanged controller and driveline.
+    #[default]
+    Off,
+    /// Hold the car with the brake and build modest revs with an open clutch.
+    Staging,
+    /// Short launch window after a valid individual release.
+    Released,
+}
+
+impl RoadStart {
+    /// Modest staging speed for the ROAD field's manual/automatic policy.
+    pub fn staging_rpm(automatic: bool) -> f64 {
+        // A90 Supra's 8AT stages at a lower speed than these 6MT cars.
+        if automatic { 1500.0 } else { 2300.0 }
     }
 }

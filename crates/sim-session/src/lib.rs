@@ -1006,6 +1006,7 @@ pub struct RaceSession {
     /// [`Pb2Config::incident_flags`].
     incident_flags: bool,
     spectator_stall_review: bool,
+    road_start_pending: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1426,6 +1427,7 @@ impl RaceSession {
             passes: Vec::new(),
             incident_flags: config.incident_flags,
             spectator_stall_review: (config.spectator_gt3 || config.spectator_road) && config.incident_flags,
+            road_start_pending: config.spectator_road,
         })
     }
 
@@ -1542,6 +1544,25 @@ impl RaceSession {
                     .then_some(STATIONARY_HOLD)
             })
             .collect();
+        if self.road_start_pending {
+            use sim_vehicle::powertrain::RoadStart;
+            let age = self.green_tick.map_or(0, |green| tick.saturating_sub(green));
+            let active = age < (7.0 / sim_core::SIM_DT) as u64
+                && matches!(self.rc.state(), RaceState::Countdown | RaceState::Green);
+            let modes = std::array::from_fn::<_, CARS, _>(|i| {
+                if !active || self.rc.is_retired(i) || self.pit.holds_call(i) || hazards[i] {
+                    RoadStart::Off
+                } else if overrides[i].is_some() {
+                    RoadStart::Staging
+                } else if self.green_tick.is_some() {
+                    RoadStart::Released
+                } else {
+                    RoadStart::Off
+                }
+            });
+            self.world.set_road_start_modes(&modes);
+            self.road_start_pending = active;
+        }
         self.world.step_sim_tick_with_overrides(&overrides);
 
         // Read-only observation: S/F crossings (for gaps and lap times).

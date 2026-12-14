@@ -483,6 +483,7 @@ pub struct Driver {
     last_gap: Option<PerceivedGap>,
     last_view: TrafficView,
     last_input: ControlInput,
+    road_start: bool,
     last_pedal_restrictions: PedalRestrictions,
     /// Whether a complete view has been seen (before that, an incomplete snapshot is only
     /// the delay buffer filling up and nothing is held or capped).
@@ -620,6 +621,7 @@ impl Driver {
             last_gap: None,
             last_view: TrafficView::empty(),
             last_input: ControlInput::default(),
+            road_start: false,
             last_pedal_restrictions: PedalRestrictions::default(),
             view_seen_complete: false,
             view_lost_ticks: 0,
@@ -1791,6 +1793,17 @@ impl Driver {
                 self.last_limiter = (0, v_free, v_free);
             }
         }
+        let launch_clearance = if self.road_start && rejoin_cmd.is_none() && pit_cmd.is_none()
+            && retire.is_none() && obs.state.engine_rpm.is_finite()
+        {
+            Some((obs.state.engine_rpm, interaction.lead.map_or(1.0, |lead| {
+                let speed = stabilise.speed.max(0.0);
+                let closing = (speed - lead.speed).max(0.0);
+                let reserve = 2.5 + speed * 0.40 + closing * 0.70;
+                ((lead.gap - reserve) / 6.0).clamp(0.0, 1.0)
+            })))
+        } else { None };
+        self.controller.set_road_start(launch_clearance);
         let mut input = self.controller.update(
             &plan,
             &perceived,
@@ -2499,6 +2512,11 @@ impl Driver {
     /// APP1 fix S4 (rolling start): on its first update the planned path starts at the car's
     /// actual offset from the line (not only above 2.5 m), and its following time gap is 0 for
     /// [`START_H_HOLD_S`], then ramps to its value over [`START_H_RAMP_S`]. The safety bounds
+    /// Enable launch-only engine-torque prediction for this car and tick.
+    pub fn set_road_start(&mut self, active: bool) {
+        self.road_start = active;
+    }
+
     /// are unchanged. Default off (bitwise). Set before the first update.
     pub fn set_start_lanes(&mut self, on: bool) {
         self.start_lanes = on;

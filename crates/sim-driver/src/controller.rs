@@ -234,6 +234,8 @@ pub struct Controller {
     envelope: PerformanceEnvelope,
     /// トルクカーブのピーク値 [Nm]（フルスロットル駆動力の保守的な見積もりに使う）。
     peak_drive_torque: f64,
+    launch_curve: Vec<[f64; 2]>,
+    launch_state: Option<(f64, f64)>,
     /// 駆動系伝達効率 `0..1`。
     driveline_eff: f64,
     // --- ドライバー由来のゲイン ---
@@ -279,6 +281,10 @@ impl Controller {
         self.handling = map;
     }
 
+    pub(crate) fn set_road_start(&mut self, state: Option<(f64, f64)>) {
+        self.launch_state = state;
+    }
+
     pub(crate) fn set_tyre_save(&mut self, level: f64) {
         self.tyre_save = level.clamp(0.0, 1.0);
     }
@@ -300,6 +306,8 @@ impl Controller {
             limiter_rpm: params.engine.limiter_rpm,
             tyre_radius: 0.5 * (params.tyre.front.radius + params.tyre.rear.radius),
             envelope: PerformanceEnvelope::from_params(params),
+            launch_curve: params.engine.torque_curve.clone(),
+            launch_state: None,
             peak_drive_torque: params
                 .engine
                 .torque_curve
@@ -702,6 +710,20 @@ impl Controller {
             0.0
         };
 
+        let clutch = match self.launch_state {
+            Some((rpm, clearance)) if self.current_gear == 1 && speed < 6.5 &&
+                throttle > 0.025 && brake < 0.03 => {
+                let target = sim_vehicle::powertrain::RoadStart::staging_rpm(self.gear_ratios.len() > 6);
+                let bite = 0.10 + 0.46 * saturate((rpm - target + 350.0) / 900.0);
+                let closing = saturate((speed - 3.5) / 3.0);
+                let pedal_authority = saturate(throttle / 0.45);
+                // The governor may back away from a closing lead; it must
+                // not force clutch engagement against the traffic brake.
+                let engagement = bite * (0.38 + 0.62 * clearance) * pedal_authority;
+                1.0 - lerp(engagement, 1.0, closing)
+            }
+            _ => clutch,
+        };
         ControlInput {
             steer,
             throttle,
@@ -811,8 +833,17 @@ impl Controller {
 
         // 現在ギアでフルスロットルが要求する駆動力（ピークトルクで保守的に）。
         let gi = (self.current_gear.max(1) as usize - 1).min(self.gear_ratios.len() - 1);
+        let torque = match self.launch_state {
+            Some((rpm, clearance)) if gi == 0 && v < 15.0 => {
+                let trq = sim_vehicle::powertrain::torque_at_rpm(
+                    &self.launch_curve, rpm.max(self.est_rpm(1, v)) + 180.0);
+                let share = saturate((15.0-v)/5.0) * clearance;
+                lerp(self.peak_drive_torque, trq, share)
+            }
+            _ => self.peak_drive_torque,
+        };
         let drive_full =
-            self.peak_drive_torque * self.gear_ratios[gi] * self.final_drive * self.driveline_eff
+            torque * self.gear_ratios[gi] * self.final_drive * self.driveline_eff
                 / self.tyre_radius.max(1e-3);
 
         if drive_full > long_avail && drive_full > 1.0 {
