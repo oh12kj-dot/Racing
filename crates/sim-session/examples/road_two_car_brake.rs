@@ -52,14 +52,15 @@ fn cfg(name:&str,gap:f64)->World{
         let d=&mut replay_models[slot as usize];
         d.error_rate=0.0;
         let x=200.0+if slot==1{gap}else{0.0};
-        assert_eq!(w.spawn_with_driver_rolling(params,x,0.0,d.clone(),Rng::from_seed(42+slot),speed).unwrap().0,slot as usize);
+        let t=if slot==1 && name=="adjacent"{3.5}else{0.0};
+        assert_eq!(w.spawn_with_driver_rolling(params,x,t,d.clone(),Rng::from_seed(42+slot),speed).unwrap().0,slot as usize);
     }
-    if name=="selector" { w.enable_road_opening_selector(); }
+    if ["selector","adjacent","selector_control"].contains(&name){ w.enable_road_opening_selector(); }
     w
 }
 fn main() {
     let name=std::env::args().nth(1).unwrap_or("stock".into());
-    assert!(["stock","selector","timed","control"].contains(&name.as_str()));
+    assert!(["stock","selector","timed","control","adjacent","selector_control"].contains(&name.as_str()));
     let gap=std::env::args().nth(2).map_or(41.92,|v|v.parse::<f64>().unwrap());
     let mut w=cfg(&name,gap);
     let dims=w.vehicles().iter().map(|v|v.vehicle.params().dimensions.length*0.5).sum::<f64>();
@@ -79,7 +80,7 @@ fn main() {
     for tick in 0..(WARM+360) {
         let dt=tick.saturating_sub(WARM);
         let active=tick>=WARM;
-        let cmd_brake=if active && name!="control" {
+        let cmd_brake=if active && name!="control" && name!="selector_control" {
             (0.360+0.087*(dt as f64/12.0).min(1.0))*(if dt>220{0.85}else{1.0})
         }else{0.0};
         let follower_input=w.driver(F).unwrap().last_input();
@@ -119,7 +120,8 @@ fn main() {
         if active{
             if dt==0{start=(ds,vf,vl);}
             min_gap=min_gap.min(true_gap);
-            drift=drift.max(f.coord.t.abs().max(l.coord.t.abs()));
+            let lead_center=if name=="adjacent"{3.5}else{0.0};
+            drift=drift.max(f.coord.t.abs().max((l.coord.t-lead_center).abs()));
             if first_brake.is_none() && input.brake>=0.04 { first_brake=Some(dt); }
             if first_wheels.is_none() && f_force < -0.20*f.vehicle.params().mass.total_kg*9.81 {
                 first_wheels=Some(dt);

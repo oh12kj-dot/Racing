@@ -1,6 +1,6 @@
 //! Common ROAD opening path admission. Tactical stages propose; this last
 //! stage gives geometry and pace the same observed occupied route.
-use crate::interaction::Lead;
+use crate::interaction::{Lead, D0_M};
 use crate::perception::{PerceivedCar, PerceivedSelf};
 use crate::predictive::LeadModel;
 use crate::traffic_gate::projected_half_extents;
@@ -171,9 +171,60 @@ impl Geometry<'_> {
         Strip { s0: self.ego_s, t0: ego.t, slope: self.slope, span }
     }
 
+    // The original contact sweep deliberately looks at nearby bodies.
+    // Longitudinal braking assurance has a different reach: a fast car may
+    // already need to respond to a braking lead tens of metres away. Qualify
+    // it on this same candidate route, not on the previous racing line.
+    fn visible_braking_lead(&self, route: &dyn Fn(f64) -> (f64,f64)) -> Option<(f64,Lead)> {
+        let c=self.self_ctx;
+        let advance=self.track.signed_delta_s(c.view.ego_s(),self.ego_s);
+        let reaction=(self.reaction-c.delay).max(0.0);
+        let mut best = f64::INFINITY;
+        let mut donor = None;
+        let (el,ew)=projected_half_extents(c.half_length,c.half_width,self.yaw);
+        // A stationary hypothetical front at this distance is already
+        // beyond stopping reach; no real brake donor farther out binds.
+        let reach=self.speed*reaction + 0.5*self.speed*self.speed/self.braking.max(0.1)
+            + D0_M + 2.0*el;
+        for car in c.view.relative_cars(self.track) {
+            if car.ds<=0.0 || car.ds>reach {continue;}
+            let decel=c.lead_model.decel(car.id);
+            if decel<=f64::EPSILON {continue;}
+            let vl0=car.s_dot.max(0.0);
+            let dt=c.delay.min(vl0/decel);
+            let vl=(vl0-decel*dt).max(0.0);
+            let ds=car.ds-advance + 0.5*(vl0+vl)*dt;
+            if ds<=0.0 || ds>reach {continue;}
+            let (cl,cw)=projected_half_extents(car.half_length,car.half_width,car.yaw_rel);
+            let peer_t=car.t+car.t_dot*c.delay.min(RESPONSE_S);
+            let crossing=self.track.wrap_s(self.ego_s+ds);
+            // Same measured occupied ribbon and still on the proposed path
+            // at the lead's station. Do not predict that either will
+            // return to the line merely so we can regulate its speed.
+            if (peer_t-c.stabilise.t).abs()>ew+cw+ROOM_M
+                || (peer_t-route(crossing).0).abs()>ew+cw+ROOM_M {
+                continue;
+            }
+            let gap=ds-el-cl;
+            let cap=stopping_room_cap(vl,decel,gap,self.braking,reaction);
+            if cap<best {
+                best=cap;
+                donor=Some(Lead{id:car.id,gap,ds,speed:vl});
+            }
+        }
+        donor.map(|lead|(best,lead))
+    }
+
     fn screen(&self, route: &dyn Fn(f64) -> (f64,f64), neighbours: &[PerceivedCar], strip: Option<Strip>) -> Screen {
         let coast=Progress {speed:self.speed,decel:0.0,goal:self.speed,delay:0.0};
         let mut out=self.screen_motion(route,neighbours,strip,coast);
+        if let Some((cap,lead))=self.visible_braking_lead(route) {
+            if cap<out.speed {
+                out.speed=cap;
+                out.donor=Some(lead);
+                out.relevant|=1_u32.checked_shl(lead.id).unwrap_or(0);
+            }
+        }
         if neighbours.is_empty() {return out;}
         let observed=self.self_ctx.observed_decel.min(self.braking).max(0.0);
         // Reserve the incumbent along both physically credible variants:
@@ -286,6 +337,15 @@ impl Geometry<'_> {
         }
         out
     }
+}
+
+/// Both cars keep the same clock and have different braking capabilities.
+fn stopping_room_cap(vl:f64,al:f64,gap:f64,ae:f64,tau:f64)->f64 {
+    let ae=ae.max(0.1);
+    let lead_stop=vl.max(0.0).powi(2)/(2.0*al.max(f64::EPSILON));
+    let allowed=(gap-D0_M+lead_stop).max(0.0);
+    let at=ae*tau.max(0.0);
+    (at*at+2.0*ae*allowed).sqrt()-at
 }
 
 /// Relative-motion stopping distance: d = Δv * reaction + Δv²/(2a).
@@ -417,6 +477,15 @@ mod tests {
         assert_eq!(p.sample(&track, 870.0), (-5.0, 0.2, 0.0));
         assert_eq!(p.sample(&track, 890.0), (-3.0, 0.0, -0.0));
         assert_eq!(p.sample(&track, 985.0), p.sample(&track, 890.0));
+    }
+
+    #[test]
+    fn adverse_lead_requires_braking_room_well_before_overlap() {
+        let cap=stopping_room_cap(44.86,7.06,36.24,7.73,0.16);
+        assert!(cap<51.92);
+        let inv=cap*0.16+cap*cap/(2.0*7.73);
+        assert!((inv-(36.24-D0_M+44.86_f64.powi(2)/(2.0*7.06))).abs()<1e-10);
+        assert!(stopping_room_cap(44.86,0.4,36.24,7.73,0.16)>51.92);
     }
 
     #[test]
