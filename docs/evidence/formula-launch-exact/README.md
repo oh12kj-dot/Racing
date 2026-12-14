@@ -93,3 +93,56 @@ braking, true near-parallel traffic, and nominal seeded merges. Solve a
 confirmed occupancy authority bug before layering more mechanical bite
 or RPM tuning. Do not reuse the broad paired-grid path changes or silently
 bundle the known late high-speed loss of yaw stability.
+## Read-only witness: seed 42 #22/#24 at the same stations
+
+No new replay was needed. Both saved traces first differ for the pair at
++0.200 s, when the faster-releasing #24 is at s=3949.69 m, 16.00 m behind
+#22. #24 shows 0.194 throttle on both builds and #22 is still on the
+identical stationary hold. The clutch intervention then expires before
++2 s; the merge below is more than 5 s afterward.
+
+The match is the nearest stock frame to the same candidate #24 station,
+not the same time or instant controller state. Along-track closing is
+the difference of the observed (one frame) ds/dt, not the difference
+of the cars' forward speeds, which is misleading once the leader yaws.
+SAT is a four-axis planar approximation using 5.40 by 1.90 m rectangular
+footprints, logged centre (s,t) and yaw relative to the local track.
+It ignores distinct track-frame headings, banking and chassis height.
+Positive = separating margin, negative = estimated overlap. Actual
+overlap at the impact is independently verified by positive pair forces
+in the solver trace, not inferred from SAT alone.
+
+| #24 station | Stock / trial time (s) | Stock / trial longitudinal separation (m) | Stock / trial closing (km/h) | Stock / trial inferred SAT gap (m) |
+|---|---:|---:|---:|---:|
+| ~4075 m | 7.733 / 7.700 | 9.16 / 8.32 | -0.55 / +11.24 | 3.754 / 2.914 |
+| ~4098 m | 8.383 / 8.500 | 8.99 / 6.02 | +7.47 / +9.12 | 3.558 / 0.478 |
+| ~4102 m immediately before trial contact | 8.517 / 8.683 | 8.72 / 5.59 | +7.04 / +8.05 | 3.287 / 0.015 |
+| ~4102.6 m on trial contact | 8.533 / 8.700 | 8.68 / 5.56 | contact changes velocities | 3.254 / -0.016 |
+
+At the penultimate candidate frame, lateral separation is only .12 m,
+#22 yaw is .381 rad (~22 degrees), #24 yaw is .048 rad, both throttle zero
+and braking .272/.292. #24 target is BrakingAvoidanceGap (62.48 km/h)
+and the distinct hard safety-bound owner is #20, not the immediate #22.
+Do not conflate the two owners or infer that the engine ignored #22
+everywhere: at s~4040 both nominate #22 as #24's hard safety-bound owner,
+and later choose different constraints. While the logged cap states
+cannot prove the reason #22 yawed, they do show a real rapidly closing
+occupied near-field pair, while the hard candidate was an upstream car.
+The seed3 #19/#21 witness also shows a direct-ahead pair closing while
+the upstream #17 owns the hard cap; that case already impacts on stock.
+
+Look for the distinction between remote traffic pacing and an immediate
+swept overlap constraint. If an identified omission is reproducible at a
+frozen observation snapshot, one valid local fallback would tighten only
+the emergency gap of a genuinely intersecting immediate pair, leave the
+upstream cap intact, and retain overlapping/parallel decoy negatives. If
+state never detects the yawed leader early enough, diagnose observation
+latency/swept trajectory or loss of stability separately before any actuation
+change. The witness does not validate a new controller.
+
+Air-to-motion timings: for each of all three seeds the green-to-release
+median is 18 frames (.300 s), release-to-0.1 km/h median 2 frames (.033 s),
+green-to-0.1 median 20 frames (.333 s); all 72 release frames are unchanged.
+Only one car per seed crosses 0.1 km/h a frame early. The unchanged first
+motion median largely measures reaction and sampling resolution; it doesn't
+contradict the measured acceleration gain by 20 km/h.
