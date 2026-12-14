@@ -1189,6 +1189,15 @@ impl World {
         }
     }
 
+    /// Keep a dry ROAD field's conservative merge gate separate from its held pace.
+    pub fn enable_road_release_progress(&mut self) {
+        if self.surface_condition == SurfaceCondition::Dry {
+            for driver in self.drivers.iter_mut().flatten() {
+                driver.enable_road_release_progress();
+            }
+        }
+    }
+
     /// Arm or release standing-grid launch based on race-control commands.
     pub fn set_road_start_modes(&mut self, modes: &[sim_vehicle::powertrain::RoadStart]) {
         use sim_vehicle::powertrain::RoadStart;

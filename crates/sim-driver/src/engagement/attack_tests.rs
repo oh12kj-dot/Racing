@@ -2538,3 +2538,71 @@ fn release_maintains_its_line_without_giving_way_to_a_separated_follower() {
         assert!(check(&sc, DriverMode::FreeAir, 1).is_some());
     }
 }
+
+/// A conservative aborted-merge corridor can block a fully rear car without
+/// making it a valid speed donor when both cars hold their route.
+#[test]
+fn release_pace_excludes_only_physically_separated_rear_bodies() {
+    assert!(release_rear_body_clear(-13.1, 0.68, 4.9, 1.00));
+    assert!(release_rear_body_clear(-13.1, -0.2, 4.9, 1.00));
+    assert!(!release_rear_body_clear(-13.1, 8.0, 4.9, 1.00));
+    assert!(!release_rear_body_clear(-6.0, 0.0, 4.9, 1.00));
+    assert!(!release_rear_body_clear(-1.0, -10.0, 4.9, 1.00));
+    assert!(!release_rear_body_clear(13.1, -10.0, 4.9, 1.00));
+}
+
+/// Both decisions see the same fresh snapshot; the trailing car remains in
+/// the merge guard, but its speed cannot trap the ahead car on the held strip.
+#[test]
+fn release_pace_keeps_the_actual_blocked_return() {
+    let fx = Fx::new();
+    let s = fx.stations().find(|&s| {
+        fx.profile.v_at(s) >= 42.0
+            && fx.trajectory.t_at(s).abs() < 2.0
+            && [s - 13.1, s + 18.0].iter().all(|&x| {
+                (fx.trajectory.t_at(fx.track.wrap_s(x)) - fx.trajectory.t_at(s)).abs() < 0.5
+            })
+    }).expect("room either side on the main straight");
+    for sign in [-1.0, 1.0] {
+        let offset = 1.20 * sign;
+        let mut scene = Scene::tow(s, 140.0, 0.0);
+        scene.ego_t = fx.trajectory.t_at(s) + offset;
+        scene.v = 14.80;
+        scene.snap_age = 16;
+        scene.lateral = Some((PathOwner::Engagement, LateralPath::Offset(OffsetPath {
+            start_s: s - 40.0, start_offset: offset, target: offset, l_trans: 15.0,
+        })));
+        scene.cars.push((2, -13.1, 0.0, 14.65));
+        let evaluate = |scene: &Scene, enable, mode, remembered| {
+            let mut run = Run::new(&fx);
+            run.tick = 12_000;
+            run.m.set_ownership(true);
+            run.m.separate_release_pace = enable;
+            run.m.release = Some((offset, 10, remembered));
+            run.step_mode(scene, mode);
+            (
+                run.m.target_offset(),
+                run.m.status().return_decision,
+                run.m.abort_speed_cap(),
+            )
+        };
+        assert_eq!(evaluate(&scene, false, DriverMode::FreeAir, 1),
+                   (Some(offset), "traffic", Some(15.0)));
+        assert_eq!(evaluate(&scene, true, DriverMode::FreeAir, 1),
+                   (Some(offset), "traffic", None));
+        // The remembered id does not replace physical evidence either way.
+        assert_eq!(evaluate(&scene, true, DriverMode::FreeAir, 2),
+                   (Some(offset), "traffic", None));
+        assert!(evaluate(&scene, true, DriverMode::Recovering, 1).2.is_some());
+        for (ds, speed) in [(-13.1, 29.0), (-3.1, 14.7), (6.0, 12.0)] {
+            let mut risk = scene.clone();
+            risk.cars[1] = (2, ds, 0.0, speed);
+            let legacy = evaluate(&risk, false, DriverMode::FreeAir, 1);
+            let revised = evaluate(&risk, true, DriverMode::FreeAir, 1);
+            assert!(legacy.2.is_some(), "fixture should actually constrain the pace: {ds} {speed} {legacy:?}");
+            assert_eq!(revised, legacy, "physical hazard {ds} {speed}");
+        }
+        scene.fresh = false;
+        assert!(evaluate(&scene, true, DriverMode::FreeAir, 1).2.is_some());
+    }
+}

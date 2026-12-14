@@ -2564,6 +2564,11 @@ impl Driver {
         self.planner.keep_road_grid_within_white();
     }
 
+    /// Use the physical rear-gap proof for pace during a blocked ROAD merge.
+    pub fn enable_road_release_progress(&mut self) {
+        self.engagement.separate_release_pace = true;
+    }
+
     /// Enable launch-only engine-torque prediction for this car and tick.
     pub fn set_road_start(&mut self, active: bool) {
         self.road_start = active;
