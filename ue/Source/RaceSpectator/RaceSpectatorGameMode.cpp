@@ -4617,6 +4617,14 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
         // highlight clipping in scripted shots, overridable for calibration runs.
         Grade.bOverride_AutoExposureBias=true;
         Grade.AutoExposureBias=ExposureBias;
+        // Isolated offscreen experiment only. Restore inherited settings inside
+        // the car, and leave spectator settings in other classes untouched.
+        if(bRoadRace && bScripted && FParse::Param(FCommandLine::Get(),TEXT("SimAppRoadGlassProbe")))
+        {
+            const bool Exterior=!bCockpit && VenueOverview!=TEXT("roadcabin");
+            Grade.bOverride_LumenFrontLayerTranslucencyReflections=Exterior;
+            Grade.LumenFrontLayerTranslucencyReflections=Exterior;
+        }
         Grade.bOverride_ColorGammaShadows=CabinCameraCar!=INDEX_NONE;
         Grade.bOverride_ColorOffsetShadows=CabinCameraCar!=INDEX_NONE;
         Grade.bOverride_MotionBlurAmount=CabinCameraCar!=INDEX_NONE;
