@@ -195,7 +195,7 @@ impl AttitudeCycle {
 enum BackOut {
     #[default]
     Ready,
-    Moving { remaining: u32, steer: f64 },
+    Moving { remaining: u32, steer: f64, shoulder: bool },
     Arrest(u32),
     Done,
 }
@@ -204,6 +204,7 @@ enum BackOut {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Rejoin {
     active: bool,
+    pub(crate) close_runoff_escape: bool,
     back_out: BackOut,
     turn_origin: Option<(f64, u32)>,
     clear_ticks: u32,
@@ -407,11 +408,17 @@ impl Rejoin {
         let mut positive_t_busy = false;
         let mut negative_t_busy = false;
         let mut room_behind = short.is_some();
+        let mut shoulder_clear = short.is_some();
         let mut fast_attitude_clear=true;
         for c in cars {
             // Include the other side of the track and immediate closing traffic.
             let closing = (-c.ds.signum() * c.s_dot).max(0.0);
             room_behind &= c.ds.abs() > 20.0 + 2.5 * closing;
+            if self.close_runoff_escape {
+                // The fallback may reach the outer paved shoulder. Reserve the full
+                // reverse/brake manoeuvre and time for the approaching driver to see us.
+                shoulder_clear &= c.ds.abs() > 40.0 + 5.5 * closing;
+            }
             if short.is_some() && (c.t-p.t).abs()<7.0 {
                 let reach=25.0+if c.ds<0. { 1.7*(c.s_dot-p.speed).max(0.) }
                     else {1.7*(p.speed-c.s_dot).max(0.)};
@@ -641,26 +648,35 @@ impl Rejoin {
         let second = self.back_out == BackOut::Done && self.turn_origin.is_some_and(|(yaw, age)| {
             self.age >= age + 480 && yaw.signum() == psi.signum() && yaw.abs() - psi.abs() >= 0.25
         });
-        if (first || second) && clear && d_in > 0.15 && margin > 1.0
-            && side * psi.dsin() > 0.8 && self.stuck(i.track, pos)
+        let outside_heading = side * psi.dsin();
+        let ordinary_room = d_in > 0.15 && margin > 1.0 && outside_heading > 0.8;
+        // A long car can reach a wall before its whole body clears a narrow shoulder.
+        // A retry still requires the existing measurable rotation and fresh gap.
+        let shoulder = self.close_runoff_escape && (first || second) && !ordinary_room
+            && shoulder_clear && (-0.25..=1.0).contains(&margin) && outside_heading > 0.50
+            && i.track.surface_at(TrackCoord::new(p.s, p.t)) == SurfaceKind::Grass;
+        if (first || second) && clear && (ordinary_room || shoulder)
+            && self.stuck(i.track, pos)
             && short.is_some_and(|q| q.speed.abs() < 0.12 && q.yaw_rate.abs() < 0.12)
         {
             self.turn_origin = first.then_some((psi, self.age));
-            self.back_out = BackOut::Moving { remaining: 240, steer: -side };
+            self.back_out = BackOut::Moving { remaining: 240, steer: -side, shoulder };
         }
-        if let BackOut::Moving { remaining, steer: lock } = self.back_out {
+        if let BackOut::Moving { remaining, steer: lock, shoulder } = self.back_out {
             let v = short.map_or(0.0, |q| -q.speed);
             // Reserve body clearance, 250 ms sensing and 4 m/s² braking.
             let stopping = 0.32 + 0.25 * v.max(0.0) + 0.125 * v * v;
-            if !clear || remaining == 0 || margin < stopping || side * psi.dsin() < 0.35
-                || v > 1.6
+            const MAX_SHOULDER_INTRUSION_M: f64 = 2.25;
+            let allowed = if shoulder { MAX_SHOULDER_INTRUSION_M } else { 0.0 };
+            if !clear || (shoulder && !shoulder_clear) || remaining == 0
+                || margin + allowed < stopping || outside_heading < 0.35 || v > 1.6
             {
                 if !clear {
                     self.turn_origin = None;
                 }
                 self.back_out = BackOut::Arrest(24);
             } else {
-                self.back_out = BackOut::Moving { remaining: remaining - 1, steer: lock };
+                self.back_out = BackOut::Moving { remaining: remaining - 1, steer: lock, shoulder };
                 steer = lock;
                 drive = Drive::BackOut;
                 throttle_cap = ((1.1 - v) * 0.35).clamp(0.0, 0.30);

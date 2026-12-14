@@ -984,6 +984,13 @@ impl World {
         }
     }
 
+    /// Opt the current field into bounded narrow-runoff recovery.
+    pub fn set_close_runoff_escape(&mut self, enabled: bool) {
+        for driver in self.drivers.iter_mut().flatten() {
+            driver.set_close_runoff_escape(enabled);
+        }
+    }
+
     /// Overtaking v3 G2 Amendment 2: gives car `i` the baked dive limits of its track, spec, tyre and line.
     /// A car without an entry (a hash mismatch) is recorded in [`World::dive_limit_errors`] and dives with
     /// 1.00 in every zone.

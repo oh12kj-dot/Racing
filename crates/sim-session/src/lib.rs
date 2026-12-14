@@ -1341,6 +1341,9 @@ impl RaceSession {
         // finishing work is not permission to depart into occupied pit traffic.
         let formula_stop = formula && config.total_laps == 8
             && matches!(config.pit_call_policy, PitCallPolicy::Laps { .. });
+        if formula_stop {
+            world.set_close_runoff_escape(true);
+        }
         // Tyres only: no driver handover or refuelling. Allow the
         // release forecast to add traffic wait after the work is finished.
         const GT3_TYRE_SERVICE_MIN_S: f64 = 9.5;

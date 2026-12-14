@@ -2340,6 +2340,12 @@ impl Driver {
     pub fn eye_status(&self) -> (u8, bool) {
         self.diag_eye
     }
+    /// Allow the tightly bounded shoulder reverse for a long car pinned at the edge.
+    /// Defaults off; existing GT3 and road recovery envelopes are unchanged.
+    pub fn set_close_runoff_escape(&mut self, enabled: bool) {
+        self.rejoin.close_runoff_escape = enabled;
+    }
+
     /// Whether the REJOIN-1 off-track rejoin is active, and how many rejoins have started.
     pub fn rejoin_status(&self) -> (bool, u32) {
         (self.rejoin.active(), self.rejoin.episodes)
