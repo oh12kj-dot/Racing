@@ -56,3 +56,12 @@ door lanes are specifically for that regression. For final qualification,
 re-run the Formula walk check and inspect a fixed-view rendered clip.
 A NullRHI pose validation does not verify visual occlusion, camera cuts or
 the artistic appearance of the gait.
+The second Formula candidate was checked in the exact compiled package:
+63 snapshots across the staging and service timeline, three stages/return
+included, all 10 workers during service, wheel-off mask 15, no reported
+main-road rejections or tyre/chassis clips. Minimum staged separation was
+42.0 cm (48.5 cm just after entry), peak 70 people / seven simultaneously
+active bays. The selected worker coordinates were identical on repeat.
+The scripted fixed camera was configured for the headless pose test; the
+offscreen GPU capture did not complete in its time window, so this is
+not visual validation of indoor furniture clearances or all camera cuts.
