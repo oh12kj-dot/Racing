@@ -711,11 +711,11 @@ impl Controller {
         };
 
         let clutch = match self.launch_state {
-            Some((rpm, clearance)) if self.current_gear == 1 && speed < 6.5 &&
+            Some((rpm, clearance)) if self.current_gear == 1 && speed < 5.0 &&
                 throttle > 0.025 && brake < 0.03 => {
                 let target = sim_vehicle::powertrain::RoadStart::staging_rpm(self.gear_ratios.len() > 6);
-                let bite = 0.10 + 0.46 * saturate((rpm - target + 350.0) / 900.0);
-                let closing = saturate((speed - 3.5) / 3.0);
+                let bite = 0.10 + 0.33 * saturate((rpm - target + 350.0) / 900.0);
+                let closing = saturate((speed - 2.7) / 2.3);
                 let pedal_authority = saturate(throttle / 0.45);
                 // The governor may back away from a closing lead; it must
                 // not force clutch engagement against the traffic brake.
@@ -837,7 +837,7 @@ impl Controller {
             Some((rpm, clearance)) if gi == 0 && v < 15.0 => {
                 let trq = sim_vehicle::powertrain::torque_at_rpm(
                     &self.launch_curve, rpm.max(self.est_rpm(1, v)) + 180.0);
-                let share = saturate((15.0-v)/5.0) * clearance;
+                let share = saturate((11.0-v)/5.0) * clearance * 0.56;
                 lerp(self.peak_drive_torque, trq, share)
             }
             _ => self.peak_drive_torque,

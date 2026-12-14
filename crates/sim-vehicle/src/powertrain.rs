@@ -174,7 +174,7 @@ pub(crate) fn step_powertrain(
 
     // 自由回転（クラッチ切断側の挙動）。
     let wheel_speed = driven_spin_avg * p.tyre.rear.radius;
-    if speed >= 6.5 || input.gear > 1 {
+    if speed >= 5.0 || input.gear > 1 {
         pt.launch_locked = true;
     }
     let slip_launch = road_start == RoadStart::Released && !pt.launch_locked
@@ -303,6 +303,6 @@ impl RoadStart {
     /// Modest staging speed for the ROAD field's manual/automatic policy.
     pub fn staging_rpm(automatic: bool) -> f64 {
         // A90 Supra's 8AT stages at a lower speed than these 6MT cars.
-        if automatic { 1500.0 } else { 2300.0 }
+        if automatic { 1300.0 } else { 1680.0 }
     }
 }
