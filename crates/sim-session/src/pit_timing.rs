@@ -193,10 +193,22 @@ fn road_desktop_two_complete_races() {
         let mut peak_kmh = [0_f64; 5];
         let mut best_laps = [f64::INFINITY; 5];
         let mut contact_ticks = 0u32;
+        let mut high_load_ticks = 0u32;
+        let mut peak_contact_g = 0.0_f64;
         for _ in 0..81_000 {
             session.step(1);
-            contact_ticks += u32::from((0..CARS)
-                .any(|i| session.world.last_vehicle_contact(VehicleId(i)).is_some()));
+            let mut peak_tick = 0.0_f64;
+            let mut contacted = false;
+            for i in 0..CARS {
+                if let Some(hit) = session.world.last_vehicle_contact(VehicleId(i)) {
+                    contacted = true;
+                    let mass = session.world.vehicles()[i].vehicle.params().mass.total_kg;
+                    peak_tick = peak_tick.max(hit.force.length() / (mass * 9.81));
+                }
+            }
+            contact_ticks += u32::from(contacted);
+            high_load_ticks += u32::from(peak_tick >= 1.2);
+            peak_contact_g = peak_contact_g.max(peak_tick);
             let cars = session.car_status();
             for (i,c) in cars.iter().enumerate() {
                 let style = road_family_for_slot(i).unwrap();
@@ -224,7 +236,7 @@ fn road_desktop_two_complete_races() {
         let finished = session.results.order.iter().flatten().count();
         println!("road seed={seed} ticks={} finish={finished}/24 passes={} order={:?}",
             session.sim_tick(), session.passes().len(), session.classification());
-        println!("peak_kmh={peak_kmh:.1?} best_laps={best_laps:.2?} contact_ticks={contact_ticks}");
+        println!("peak_kmh={peak_kmh:.1?} best_laps={best_laps:.2?} contact_ticks={contact_ticks} high_load_ticks={high_load_ticks} peak_contact_g={peak_contact_g:.2}");
         assert!(best_laps.iter().all(|x| x.is_finite()));
         assert_eq!(finished, 24, "race must record all 24 finishers");
         assert!(session.pit_entry_laps().iter().all(|&lap| lap == 0));
