@@ -277,6 +277,8 @@ pub enum PedalRestriction {
     FlaggedHazard,
     /// The overlapping engagement safety bound cut a pedal.
     OverlapSafety,
+    /// Positive closing rate and predicted body overlap on the first sector.
+    RoadStartTraffic,
     /// Green-flag passing preparation cut a pedal.
     GreenPreparation,
     /// Wheel lock feedback released the front brakes.
@@ -484,6 +486,7 @@ pub struct Driver {
     last_view: TrafficView,
     last_input: ControlInput,
     road_start: bool,
+    road_opening_traffic: bool,
     last_pedal_restrictions: PedalRestrictions,
     /// Whether a complete view has been seen (before that, an incomplete snapshot is only
     /// the delay buffer filling up and nothing is held or capped).
@@ -622,6 +625,7 @@ impl Driver {
             last_view: TrafficView::empty(),
             last_input: ControlInput::default(),
             road_start: false,
+            road_opening_traffic: false,
             last_pedal_restrictions: PedalRestrictions::default(),
             view_seen_complete: false,
             view_lost_ticks: 0,
@@ -1850,6 +1854,42 @@ impl Driver {
             (input.throttle, input.brake) = pedal_cut(stabilise.speed, v, input.throttle, input.brake);
             pedal_source.record(P::GreenPreparation, before, &input);
         }
+        // The regular start path guarantees geometric clearance for planned
+        // transitions but a slow/wide car may actually return earlier than the
+        // trajectory assumed by the planner. Respond only to a measured
+        // closing conflict, not adjacent parallel cars or arbitrary car IDs.
+        let road_distance = self.planner.start_distance(obs.track, stabilise.s);
+        if self.road_opening_traffic && road_distance.is_some_and(|ds| ds >= 1450.0) {
+            // The signed circuit coordinate eventually wraps. Never re-arm this.
+            self.road_opening_traffic = false;
+        }
+        if self.road_opening_traffic && road_distance.is_some() && obs.pit.is_none()
+            && rejoin_cmd.is_none() && retire.is_none()
+        {
+            let v = stabilise.speed.max(0.0);
+            let tangent_yaw = wrap_angle(stabilise.heading_error +
+                obs.trajectory.heading_offset_at(obs.track.wrap_s(stabilise.s)));
+            let own_dt = v * tangent_yaw.sin();
+            let reaction = interaction.tau.clamp(0.25, 0.75);
+            let response_t = reaction + 0.44;
+            let safety_cap = view.relative_cars(obs.track).filter_map(|car| {
+                let closing = v - car.s_dot.max(0.0);
+                if car.ds <= 0.0 || closing < 1.3 { return None; }
+                let gap = car.ds - obs.ego_half_length - car.half_length;
+                let lateral_delta = car.t - stabilise.t;
+                let lateral_future = lateral_delta + (car.t_dot - own_dt) * response_t;
+                let width = obs.ego_half_width + car.half_width;
+                if lateral_future.abs().min(lateral_delta.abs()) > width + 0.14
+                    && lateral_future.signum() == lateral_delta.signum() { return None; }
+                let clearance = 1.3 + closing * response_t + closing*closing / 9.0;
+                (gap < clearance).then_some((car.s_dot + (gap-1.3).max(0.0) * 0.47).max(0.0))
+            }).fold(f64::INFINITY, f64::min);
+            if safety_cap < v {
+                let before = (input.throttle, input.brake);
+                (input.throttle, input.brake) = pedal_cut(v, safety_cap, input.throttle, input.brake);
+                pedal_source.record(P::RoadStartTraffic, before, &input);
+            }
+        }
         // Front-lock release (docs/phase-4-lock-release.md): the driver feels a front
         // lock-up (true slip, read-only from the state, 3-tick tactile delay) and lifts
         // the pedal. Applied after every Controller cap / rate limit; only lowers.
@@ -2515,6 +2555,11 @@ impl Driver {
     /// Enable launch-only engine-torque prediction for this car and tick.
     pub fn set_road_start(&mut self, active: bool) {
         self.road_start = active;
+    }
+
+    /// Anticipate body overlap during the ROAD start and first-sector run-in.
+    pub fn set_road_opening_traffic(&mut self) {
+        self.road_opening_traffic = true;
     }
 
     /// are unchanged. Default off (bitwise). Set before the first update.

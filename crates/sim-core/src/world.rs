@@ -1182,6 +1182,13 @@ impl World {
         }
     }
 
+    /// Enable first-sector traffic protection for the ROAD standing grid.
+    pub fn enable_road_opening_traffic(&mut self) {
+        for d in self.drivers.iter_mut().flatten() {
+            d.set_road_opening_traffic();
+        }
+    }
+
     /// Arm or release standing-grid launch based on race-control commands.
     pub fn set_road_start_modes(&mut self, modes: &[sim_vehicle::powertrain::RoadStart]) {
         use sim_vehicle::powertrain::RoadStart;
