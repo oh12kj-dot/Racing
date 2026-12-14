@@ -1276,6 +1276,14 @@ impl RaceSession {
         if config.seeded_field {
             models = seeded_field(&race, models);
         }
+        if config.spectator_road && config.seeded_field {
+            // The road grid is set by car pace, not driver qualifying. Draw
+            // seats independently, preserving every driver's actual attributes.
+            let mut seating = race.derive("road_seats");
+            for i in (1..models.len()).rev() {
+                models.swap(i, seating.range_i64(0, i as i64 + 1) as usize);
+            }
+        }
         if config.spectator_road {
             for driver in &mut models {
                 driver.aggression *= 0.80;
