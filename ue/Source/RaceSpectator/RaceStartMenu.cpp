@@ -125,6 +125,14 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
     FormulaFeature = MakeRaceCard(TEXT("G"),true,Ice,[this](){ Actions.Formula(8); });
     RoadRace = MakeRaceCard(TEXT("T"),false,Gold,[this](){ Actions.Road(); });
 
+    FString RoadLineup(TEXT("Road Sport grid:\n"));
+    for(int32 Family=0;Family<RoadSportRoster::FamilyCount;++Family)
+    {
+        if(Family>0) RoadLineup+=TEXT("  /  ");
+        RoadLineup+=RoadSportRoster::DisplayNames[Family];
+    }
+    RoadRace->SetToolTipText(FText::FromString(RoadLineup));
+
     const auto Weather = [this](const TCHAR* Label,bool bRain)
     {
         return SNew(SButton).ButtonStyle(&Tile()).IsFocusable(false).ClickMethod(EButtonClickMethod::MouseDown)
