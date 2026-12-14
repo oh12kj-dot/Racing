@@ -919,6 +919,30 @@ mod tests {
     }
 
     #[test]
+    fn shoulder_reverse_requires_a_protected_gap_for_the_entire_manoeuvre() {
+        let f = fx();
+        let s = 3296.63;
+        let p = self_at(&f, s, 9.928, 0.0, 2.255 - f.trajectory.heading_offset_at(s));
+        let i = RejoinInput {
+            tick: 0, grip: None, perceived: &p, track: &f.track, corridor: &f.corridor,
+            trajectory: &f.trajectory, half_length: 2.70, half_width: 0.95, rear_slip: 0.0,
+        };
+        let approaching = PerceivedCar {
+            id: 2, ds: -300.0, t: 0.0, s_dot: 60.0, t_dot: 0.0,
+            yaw_rel: 0.0, half_length: 2.5, half_width: 1.0,
+        };
+        let mut r = Rejoin { close_runoff_escape: true, ..Rejoin::default() };
+        for _ in 0..900 {
+            assert_ne!(r.update_attitude(&i, [approaching].into_iter(), Some(&p)).unwrap().drive,
+                Drive::BackOut);
+        }
+        assert_eq!(r.update_attitude(&i, std::iter::empty(), Some(&p)).unwrap().drive,
+            Drive::BackOut);
+        assert_eq!(r.update_attitude(&i, [approaching].into_iter(), Some(&p)).unwrap().drive,
+            Drive::Arrest);
+    }
+
+    #[test]
     fn back_out_requires_immobility_fresh_rear_space_and_road_clearance() {
         let f = fx();
         let s = 3362.0;
