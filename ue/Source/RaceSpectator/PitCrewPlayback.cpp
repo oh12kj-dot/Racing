@@ -509,13 +509,17 @@ FPose FPitCrewPlayback::GaragePose(const FPose& Mark,double BoxS,double Progress
     const FVector Home=Geometry->ToUe(BoxS+HomeX,Garage+7.65);
     const FVector Door=Geometry->ToUe(BoxS+ShutterX,Garage+.64+.11*(Role%3));
     const double Route=Progress;
-    const double Bend=.59;
+    const double InsideRun=(Door-Home).Size();
+    const double ApronRun=(Feet-Door).Size();
+    const double TotalRun=FMath::Max(1.,InsideRun+ApronRun);
+    // Parameterize by metres so the gait cannot speed up merely because
+    // a lane-side role has a longer run outside the same shutter.
+    const double Bend=FMath::Clamp(InsideRun/TotalRun,.12,.88);
     const FVector Base=Route<Bend ? FMath::Lerp(Home,Door,Route/Bend) :
         FMath::Lerp(Door,Feet,(Route-Bend)/(1.-Bend));
     const FVector After=Route<Bend-.075 ? Door-Home :
         FMath::Lerp(Door-Home,Feet-Door,MixStep(Bend-.075,Bend+.075,Route));
-    const double Cadence=(Route<Bend ? (Door-Home).Size()*Route/Bend :
-        (Door-Home).Size()+(Feet-Door).Size()*(Route-Bend)/(1.-Bend));
+    const double Cadence=Route*TotalRun;
     const FVector Heading=(bLeaving?-1.:1.)*After;
     FPose Moving=Walk(Base,Heading,Cadence,.85*MixStep(0.,.11,Route));
     if(bLeaving)
