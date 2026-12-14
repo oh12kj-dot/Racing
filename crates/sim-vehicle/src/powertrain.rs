@@ -42,6 +42,7 @@ pub fn torque_at_rpm(curve: &[[f64; 2]], rpm: f64) -> f64 {
 /// パワートレインの持続状態。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Powertrain {
+    launch_lab_ticks: u32,
     /// エンジン角速度 [rad/s]。
     pub engine_omega: f64,
     /// 現在のギア。
@@ -57,6 +58,7 @@ pub(crate) struct Powertrain {
 impl Powertrain {
     pub fn new(idle_rpm: f64) -> Self {
         Powertrain {
+            launch_lab_ticks: 0,
             engine_omega: idle_rpm * RPM_TO_RAD_PER_S,
             gear: 0,
             shift_timer: 0.0,
@@ -106,6 +108,7 @@ pub(crate) fn step_powertrain(
     dt: f64,
     drive_scale: f64,
 ) -> DriveTorques {
+    pt.launch_lab_ticks = pt.launch_lab_ticks.saturating_add(1);
     let throttle = input.throttle;
     let clutch = input.clutch;
 
@@ -161,10 +164,20 @@ pub(crate) fn step_powertrain(
     }
 
     // 自由回転（クラッチ切断側の挙動）。
-    pt.engine_omega += engine_torque / p.engine.inertia * dt;
+    // Experimental only: dissipative slip-coupling in first gear at start.
+    // Subtract from the engine exactly what is sent towards the transmission.
+    let launch_drive = launch_lab_mode() == 2 && p.name.starts_with("Road ")
+        && pt.launch_lab_ticks < 900 && pt.gear == 1 && clutch > 0.005
+        && throttle > 0.03 && input.brake < 0.01
+        && driveline_omega < 250.0;
+    let slip_torque = if launch_drive {
+        ((pt.engine_omega - driveline_omega) * 2.7)
+            .clamp(0.0, 450.0 * engaged)
+    } else { 0.0 };
+    pt.engine_omega += (engine_torque - slip_torque) / p.engine.inertia * dt;
 
     // クラッチ結合。engaged = 1 で完全にドライブラインへ拘束される。
-    if ratio != 0.0 {
+    if ratio != 0.0 && !launch_drive {
         pt.engine_omega = lerp(pt.engine_omega, driveline_omega, engaged.clamp(0.0, 1.0));
     }
     // アイドル以下には落ちない（エンストは Phase 1B の対象外）。
@@ -175,7 +188,7 @@ pub(crate) fn step_powertrain(
 
     // --- 車輪へ配分 --------------------------------------------------------------------
     // clutch_torque = engine_torque * (1 - clutch)
-    let clutch_torque = engine_torque * engaged;
+    let clutch_torque = if launch_drive { slip_torque } else { engine_torque * engaged };
     let axle_torque = clutch_torque * ratio * p.drivetrain.driveline_efficiency;
 
     let mut wheel_torque = [0.0; 4];
@@ -251,4 +264,15 @@ mod tests {
     fn empty_curve_is_zero() {
         assert_eq!(torque_at_rpm(&[], 3000.0), 0.0);
     }
+}
+
+
+/// Disconnected experiment selector; never set in the shipping application.
+pub fn launch_lab_mode() -> u8 {
+    static MODE: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
+    *MODE.get_or_init(|| match std::env::var("ROAD_LAUNCH_LAB").as_deref() {
+        Ok("rpm") => 1,
+        Ok("slip") => 2,
+        _ => 0,
+    })
 }

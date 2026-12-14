@@ -1791,6 +1791,7 @@ impl Driver {
                 self.last_limiter = (0, v_free, v_free);
             }
         }
+        self.controller.set_launch_rpm(obs.sim_tick, obs.state.engine_rpm);
         let mut input = self.controller.update(
             &plan,
             &perceived,

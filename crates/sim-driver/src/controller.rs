@@ -234,6 +234,9 @@ pub struct Controller {
     envelope: PerformanceEnvelope,
     /// トルクカーブのピーク値 [Nm]（フルスロットル駆動力の保守的な見積もりに使う）。
     peak_drive_torque: f64,
+    launch_curve: Vec<[f64; 2]>,
+    launch_rpm: Option<f64>,
+    road_launch: bool,
     /// 駆動系伝達効率 `0..1`。
     driveline_eff: f64,
     // --- ドライバー由来のゲイン ---
@@ -279,6 +282,11 @@ impl Controller {
         self.handling = map;
     }
 
+    pub(crate) fn set_launch_rpm(&mut self, tick: u64, rpm: f64) {
+        self.launch_rpm = (self.road_launch && tick < 900 &&
+            sim_vehicle::powertrain::launch_lab_mode() > 0 && rpm.is_finite()).then_some(rpm);
+    }
+
     pub(crate) fn set_tyre_save(&mut self, level: f64) {
         self.tyre_save = level.clamp(0.0, 1.0);
     }
@@ -300,6 +308,9 @@ impl Controller {
             limiter_rpm: params.engine.limiter_rpm,
             tyre_radius: 0.5 * (params.tyre.front.radius + params.tyre.rear.radius),
             envelope: PerformanceEnvelope::from_params(params),
+            launch_curve: params.engine.torque_curve.clone(),
+            launch_rpm: None,
+            road_launch: params.name.starts_with("Road "),
             peak_drive_torque: params
                 .engine
                 .torque_curve
@@ -702,6 +713,17 @@ impl Controller {
             0.0
         };
 
+        let clutch = match self.launch_rpm {
+            Some(rpm) if self.current_gear == 1 && throttle > 0.03 && brake < 0.01 &&
+                speed < 6.5 && sim_vehicle::powertrain::launch_lab_mode() == 2 => {
+                // Increase engagement as the engine comes up to speed; taper back
+                // to locked drive after launch. Negotiate the same path limits.
+                let rpm_engage = 0.075 + 0.51 * saturate((rpm - 1150.0)/1450.0);
+                let speed_lock = saturate((speed - 3.0)/3.5);
+                (1.0 - rpm_engage) * (1.0 - speed_lock)
+            }
+            _ => clutch,
+        };
         ControlInput {
             steer,
             throttle,
@@ -811,8 +833,16 @@ impl Controller {
 
         // 現在ギアでフルスロットルが要求する駆動力（ピークトルクで保守的に）。
         let gi = (self.current_gear.max(1) as usize - 1).min(self.gear_ratios.len() - 1);
+        let tq = match self.launch_rpm {
+            Some(rpm) if gi == 0 && v < 15.0 => {
+                let trq = sim_vehicle::powertrain::torque_at_rpm(
+                    &self.launch_curve, rpm.max(self.est_rpm(1, v)) + 200.0);
+                lerp(trq, self.peak_drive_torque, saturate((v - 10.0) / 5.0))
+            }
+            _ => self.peak_drive_torque,
+        };
         let drive_full =
-            self.peak_drive_torque * self.gear_ratios[gi] * self.final_drive * self.driveline_eff
+            tq * self.gear_ratios[gi] * self.final_drive * self.driveline_eff
                 / self.tyre_radius.max(1e-3);
 
         if drive_full > long_avail && drive_full > 1.0 {
