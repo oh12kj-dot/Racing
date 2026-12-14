@@ -553,7 +553,7 @@ FPose FPitCrewPlayback::GaragePose(const FPose& Mark,double BoxS,double Progress
     // the garage side. Use the already qualified tyre marks, then go around
     // the car at the corresponding end without entering the fast lane.
     const bool bAround=bSingleSeater && (Role==2 || Role==3 || Role==6 || Role==7);
-    const double DetourX=Role<4 ? 4.15 : -4.05;
+    const double DetourX=Role<4 ? 4.88 : -4.56;
     const FVector Turn=Geometry->ToUe(BoxS+DetourX,BoxT+2.70);
     const FVector End=Geometry->ToUe(BoxS+DetourX,Y);
     FVector RouteNode[5]={Home,Door,bAround?Turn:Feet,bAround?End:Feet,Feet};
@@ -587,7 +587,12 @@ FPose FPitCrewPlayback::GaragePose(const FPose& Mark,double BoxS,double Progress
         // Withdraw backwards at the working line before turning for the
         // garage doorway. Holding the original intent avoids a snap at 1.
         Moving.Forward=Flat(FMath::Lerp(Heading,Mark.Forward,MixStep(.65,.94,Route)));
-    return Blend(Moving,Mark,MixStep(.88,1.,Route));
+    const double PoseMix=MixStep(.88,1.,Route);
+    FPose P=Blend(Moving,Mark,PoseMix);
+    // Blend joint orientation, not the travelled anchor: blending the two
+    // world positions cuts a diagonal across the corner of the planned path.
+    if(bSingleSeater) P=RacePitHull::Translate(P,(Base-Feet)*PoseMix);
+    return P;
 }
 
 bool FPitCrewPlayback::MainRoadClear(const FPose& P,double HintS)
@@ -1384,6 +1389,8 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
     const auto DepartureHull=ChassisHull(A,B,Car,Alpha,
         CentreForCar(*Geometry,Status,B.Status[Car],Alpha),Left,0.,true);
     FVector Staged[10];
+    FVector CarryCorrection[10];
+    for(FVector& Offset:CarryCorrection) Offset=FVector::ZeroVector;
     int32 Shown=0;
     const auto Show=[&](int32 J,FPose P)
     {
@@ -1414,9 +1421,25 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
                     }
             }
         }
-        if(!MainRoadClear(P,BoxS)) return;
         if(Ready==2 && Route<1. && Route>0.)
+        {
+            // The detour is authored in the box frame, but the nose and
+            // wings follow the recording and can rotate while pulling away.
+            // Protect the entire posed skeleton in that actual chassis frame.
+            const FVector Before=P.Pelvis;
+            bool bMoved=false;
+            GuardCrew(P,DepartureHull,Fwd,Left,[&](const FPose& Q)
+            {
+                if(FMath::Min3(LaneClear(Q.Pelvis)-17.,LaneClear(Q.Foot[0])-9.,LaneClear(Q.Foot[1])-9.)<0.)
+                    return false;
+                for(int32 K=0;K<Shown;++K)
+                    if(FVector::DistSquared2D(Q.Pelvis,Staged[K])<FMath::Square(42.)) return false;
+                return FMath::Abs((Q.Pelvis-Centre).Dot(Fwd))<550.;
+            },bMoved);
+            CarryCorrection[J]=P.Pelvis-Before;
             RecordWithdraw(DepartureHull.PoseGap(P));
+        }
+        if(!MainRoadClear(P,BoxS)) return;
         const double Margin=FMath::Min3(LaneClear(P.Pelvis)-17.,LaneClear(P.Foot[0])-9.,LaneClear(P.Foot[1])-9.);
         if (Margin<0.) { ++NoLaneRoom; return; }
         for(int32 K=0;K<Shown;++K) MinWorkerGap=FMath::Min(MinWorkerGap,FVector::Dist2D(Staged[K],P.Pelvis));
@@ -1648,6 +1671,13 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
         SetProp(14+J,Pivot,Grip-Pivot,FVector((Grip-Pivot).Size()/81.,2.2,2.2));
         if (Lift>0.) ++JackSamples;
     }
+    if(Ready==2 && Route<1. && Route>0.)
+        for(int32 J=0;J<16;++J)
+            if(auto* Tool=Crew.Prop[J].Get();Tool && Tool->IsVisible())
+            {
+                const int32 Role=J<8 ? J : J<12 ? 2*(J-8) : 8+(J&1);
+                Tool->SetWorldLocation(Tool->GetComponentLocation()+CarryCorrection[Role]);
+            }
     ActiveNow+=Shown;
     LastVisible[Car]=Shown;
     PeakCrew=FMath::Max(PeakCrew,ActiveNow);
