@@ -1732,6 +1732,17 @@ impl RaceSession {
         self.world.configure_venue_walls(Some(json))
     }
 
+    /// Opt-in ROAD-only side-strip qualification; disabled in a normal build.
+    #[cfg(feature = "side-strip-witness")]
+    pub fn enable_road_side_strip_for_tests(&mut self) {
+        assert_eq!(self.world.sim_tick(), 0);
+        for i in 0..self.world.vehicles().len() {
+            if let Some(d) = self.world.driver_mut_for_tests(VehicleId(i)) {
+                d.enable_road_side_strip_for_tests();
+            }
+        }
+    }
+
     /// Take the warmed simulator out of the race session for a closed-loop
     /// experiment. Race control no longer ticks after this consuming call.
     #[doc(hidden)]

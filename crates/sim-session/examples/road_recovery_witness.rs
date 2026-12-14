@@ -302,7 +302,46 @@ fn main() {
         .map(|s| s.parse::<usize>().unwrap().checked_sub(1).unwrap())
         .collect();
     let mut r = make();
-    if mode == "contact" {
+    if ["held_pair", "stock_pair", "guard_pair"].contains(&mode.as_str()) {
+        while r.sim_tick() < switch {
+            r.step(1);
+        }
+        let mut w = r.into_diagnostic_world();
+        pair(&w);
+        if mode == "held_pair" {
+            #[cfg(feature = "side-strip-witness")]
+            {
+                let e = &w.vehicles()[PEER.0];
+                let (s, t) = (e.coord.s, e.coord.t);
+                w.driver_mut_for_tests(PEER)
+                    .unwrap()
+                    .set_diagnostic_absolute_strip(s, t);
+            }
+            #[cfg(not(feature = "side-strip-witness"))]
+            panic!("run with --features side-strip-witness");
+        }
+        if mode == "guard_pair" {
+            #[cfg(feature = "side-strip-witness")]
+            w.driver_mut_for_tests(PEER)
+                .unwrap()
+                .enable_road_side_strip_for_tests();
+            #[cfg(not(feature = "side-strip-witness"))]
+            panic!("run with --features side-strip-witness");
+        }
+        for _ in 0..180 {
+            w.step_sim_tick();
+            #[cfg(feature = "side-strip-witness")]
+            if mode == "guard_pair" {
+                let d = w.driver(PEER).unwrap();
+                println!(
+                    "GUARD tick={} status={:?}",
+                    w.sim_tick(),
+                    d.road_side_strip_diagnostics()
+                );
+            }
+            pair(&w);
+        }
+    } else if mode == "contact" {
         while r.sim_tick() < 2805 {
             r.step(1);
             let tick = r.sim_tick();

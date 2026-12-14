@@ -16,3 +16,6 @@ sim-line = { path = "../sim-line", default-features = false }
 sim-driver = { path = "../sim-driver", default-features = false }
 sim-core = { path = "../sim-core" }
 sim-race = { path = "../sim-race" }
+
+[features]
+side-strip-witness = ["sim-core/test-hooks", "sim-driver/side-strip-witness"]

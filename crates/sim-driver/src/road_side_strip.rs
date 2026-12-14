@@ -1,0 +1,180 @@
+//! Opt-in ROAD experiment: a clear absolute strip may hold a car away
+//! from the relative nominal line when the latter drifts into traffic.
+use crate::lateral::LateralPath;
+use crate::perception::PerceivedSelf;
+use crate::traffic_gate::projected_half_extents;
+use crate::TrafficView;
+use sim_line::{Corridor, Trajectory};
+use sim_math::DetMath;
+use sim_track::Track;
+
+const STEP: f64 = 0.075;
+const STEPS: u32 = 20;
+const MIN_STEER_LEAD_S: f64 = 0.225;
+const CONFIRMED_ROOM_M: f64 = 0.10;
+const LONG_BUFFER_M: f64 = 0.25;
+
+pub(crate) struct RoadSideStrip<'a> {
+    pub view: &'a TrafficView,
+    pub short: &'a PerceivedSelf,
+    pub delay_s: f64,
+    pub half_length: f64,
+    pub half_width: f64,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct StripForecast {
+    pub conflict_at: Option<f64>,
+    pub strip_clear: bool,
+}
+
+impl RoadSideStrip<'_> {
+    pub(crate) fn forecast(
+        &self,
+        track: &Track,
+        trajectory: &Trajectory,
+        corridor: &Corridor,
+        nominal: Option<LateralPath>,
+        strip_t: f64,
+    ) -> StripForecast {
+        let q = self.short;
+        let v = q.speed.max(0.0);
+        let start_yaw = sim_math::wrap_angle(q.heading_error + trajectory.heading_offset_at(q.s));
+        if !(12.0..=75.0).contains(&v) || start_yaw.abs() > 0.20 || !q.within_limits {
+            return StripForecast::default();
+        }
+        let path_t =
+            |s| trajectory.t_at(s) + nominal.as_ref().map_or(0.0, |path| path.dt(track, s));
+        let base = path_t(q.s);
+        let mut out = StripForecast {
+            conflict_at: None,
+            strip_clear: true,
+        };
+        for k in 0..=STEPS {
+            let time = k as f64 * STEP;
+            let s = track.wrap_s(q.s + v * time);
+            let t = q.t + path_t(s) - base;
+            let (r, l) = corridor.limit_bounds(s);
+            if strip_t - self.half_width < r + CONFIRMED_ROOM_M
+                || strip_t + self.half_width > l - CONFIRMED_ROOM_M
+            {
+                out.strip_clear = false;
+                return out;
+            }
+            let t_prime = path_t(track.wrap_s(s + 0.5)) - path_t(track.wrap_s(s - 0.5));
+            let frame = track.frame_at(s);
+            let yaw = t_prime.datan2((1.0 - frame.curvature * t).max(0.5));
+            let (ego_l, ego_w) = projected_half_extents(self.half_length, self.half_width, yaw);
+            for car in self.view.cars() {
+                if car.withdrawn {
+                    continue;
+                }
+                let age = self.delay_s + time;
+                let other_s = track.wrap_s(car.s + car.s_dot * age);
+                let ds = track.signed_delta_s(s, other_s).abs();
+                let (other_l, other_w) =
+                    projected_half_extents(car.half_length, car.half_width, car.yaw_rel);
+                if ds <= ego_l + other_l + LONG_BUFFER_M
+                    && (t - car.t - car.t_dot * age).abs() < ego_w + other_w
+                    && out.conflict_at.is_none()
+                {
+                    out.conflict_at = Some(time);
+                }
+                if ds <= self.half_length + other_l + LONG_BUFFER_M
+                    && (strip_t - car.t - car.t_dot * age).abs()
+                        < self.half_width + other_w + CONFIRMED_ROOM_M
+                {
+                    out.strip_clear = false;
+                }
+            }
+        }
+        out
+    }
+
+    pub(crate) fn can_enter(forecast: StripForecast) -> bool {
+        forecast.strip_clear
+            && forecast
+                .conflict_at
+                .is_some_and(|t| t + 1e-9 >= MIN_STEER_LEAD_S)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{perception::NeighbourTruth, snapshot::SnapshotBuffer, traffic_view::TrafficNoise};
+    use sim_math::Rng;
+    use sim_track::load_track;
+
+    fn check(margin: f64, blocker: Option<f64>, strip: f64) -> StripForecast {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tracks/aoyama_ring.track.json");
+        let track = load_track(path).unwrap();
+        let corridor = Corridor::from_track(&track, 5.0, 0.92, 0.15);
+        let traj = Trajectory::reference(&corridor, &track, 5.0);
+        let s = 825.0;
+        let q = PerceivedSelf {
+            s,
+            t: -5.7,
+            speed: 40.0,
+            ..PerceivedSelf::zeroed()
+        };
+        let car = |id, t| NeighbourTruth {
+            withdrawn: false,
+            s: s + 14.0,
+            t,
+            speed: 30.0,
+            id,
+            s_dot: 30.0,
+            t_dot: 0.0,
+            yaw_rel: 0.0,
+            half_length: 2.2,
+            half_width: 0.92,
+        };
+        let mut cars = vec![car(1, q.t + margin)];
+        if let Some(t) = blocker {
+            cars.push(car(2, t));
+        }
+        let mut buffer = SnapshotBuffer::new(0);
+        buffer.push(0, 0, (cars.len() + 1) as u32, &cars);
+        let raw = buffer.snapshot(0);
+        let mut noise = TrafficNoise::new([0.0; 5]);
+        let mut rng = Rng::from_seed(1);
+        let view = noise.perceive(&raw, s, &track, &mut rng);
+        let c = RoadSideStrip {
+            view: &view,
+            short: &q,
+            delay_s: 0.0,
+            half_length: 2.2,
+            half_width: 0.92,
+        };
+        c.forecast(&track, &traj, &corridor, None, strip)
+    }
+
+    #[test]
+    fn strip_may_not_cross_either_traffic_or_boundary() {
+        assert!(!check(-2.0, None, -8.8).strip_clear);
+        assert!(!check(-2.0, Some(-5.6), -5.7).strip_clear);
+        assert!(check(-2.0, Some(-3.3), -5.7).strip_clear);
+    }
+
+    #[test]
+    fn changing_to_a_strip_requires_a_future_conflict_and_steering_time() {
+        assert!(!RoadSideStrip::can_enter(StripForecast {
+            conflict_at: None,
+            strip_clear: true
+        }));
+        assert!(!RoadSideStrip::can_enter(StripForecast {
+            conflict_at: Some(0.075),
+            strip_clear: true
+        }));
+        assert!(!RoadSideStrip::can_enter(StripForecast {
+            conflict_at: Some(0.60),
+            strip_clear: false
+        }));
+        assert!(RoadSideStrip::can_enter(StripForecast {
+            conflict_at: Some(0.60),
+            strip_clear: true
+        }));
+    }
+}

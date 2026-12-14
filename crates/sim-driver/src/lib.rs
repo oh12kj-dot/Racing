@@ -48,6 +48,8 @@ mod r5b;
 mod rejoin;
 mod risk;
 mod road_brake_reach;
+#[cfg(feature = "side-strip-witness")]
+mod road_side_strip;
 mod room;
 mod wet_room;
 mod snapshot;

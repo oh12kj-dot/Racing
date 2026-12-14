@@ -364,6 +364,8 @@ pub struct Driver {
     /// APP1 S9: the start-yield range has been passed (latched).
     start_yield_over: bool,
     road_brake_reach: bool,
+    #[cfg(feature = "side-strip-witness")]
+    road_side_strip_policy: bool,
     road_brake_reach_closed: bool,
     /// Contract AF1 (switch): the abort-feasible closing cap. Default off (bitwise).
     abort_feasible: bool,
@@ -557,6 +559,8 @@ impl Driver {
             diag_gate: [0; 4],
             start_yield_over: false,
             road_brake_reach: false,
+            #[cfg(feature = "side-strip-witness")]
+            road_side_strip_policy: false,
             road_brake_reach_closed: false,
             abort_feasible: false,
             af_hist: std::collections::VecDeque::new(),
@@ -1770,6 +1774,19 @@ impl Driver {
                 delay:(self.perception.preview_delay_ticks() as f64
                     - self.perception.stabilisation_delay_ticks() as f64).max(0.0)*SIM_DT,
             });
+        #[cfg(feature = "side-strip-witness")]
+        let road_side_strip = (self.road_side_strip_policy
+            && view_fresh && view.is_complete() && obs.race_car_count > 1
+            && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
+            && !any_hazard && !self.yielding.is_active() && perceived.within_limits
+            && matches!(target_owner, PathOwner::Scenario | PathOwner::SideClearance))
+            .then(|| crate::road_side_strip::RoadSideStrip {
+                view: &view, short: &stabilise,
+                delay_s: (self.perception.preview_delay_ticks() as f64
+                    - self.perception.stabilisation_delay_ticks() as f64).max(0.0) * SIM_DT,
+                half_length: obs.ego_half_length,
+                half_width: obs.ego_half_width,
+            });
         let plan = self.planner.update_with_family(
             &intent,
             &perceived,
@@ -1785,6 +1802,8 @@ impl Driver {
             &law,
             target_offset,
             road_brake,
+            #[cfg(feature = "side-strip-witness")]
+            road_side_strip,
         );
         {
             // The binding limiter of this tick (read by the next tick's engagement step): the
@@ -2018,6 +2037,24 @@ impl Driver {
         self.last_input = input;
         self.last_pedal_restrictions = pedal_source;
         input
+    }
+
+    /// Opt into the automatic side-strip experimental planner in a ROAD fixture.
+    #[cfg(feature = "side-strip-witness")]
+    pub fn enable_road_side_strip_for_tests(&mut self) {
+        self.road_side_strip_policy = true;
+    }
+
+    /// Experimental side strip (entries, exits, active).
+    #[cfg(feature = "side-strip-witness")]
+    pub fn road_side_strip_diagnostics(&self) -> (u32, u32, bool) {
+        self.planner.road_side_strip_diagnostics()
+    }
+
+    /// Test-only restriction to a local, constant track-relative strip.
+    #[cfg(feature = "side-strip-witness")]
+    pub fn set_diagnostic_absolute_strip(&mut self, s: f64, t: f64) {
+        self.planner.diagnostic_strip_request = Some((s, t));
     }
 
     /// Enable dry ROAD opening braking assurance. Changes no steering/owner.

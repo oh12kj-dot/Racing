@@ -452,6 +452,17 @@ pub struct Planner {
     /// 横経路の状態（TASK-4-4・TASK-4-8 B2-1）。`None` は逐語の基準線追従。
     /// `Some(LateralPath::Offset(_))` は従来の `Option<OffsetPath>` と同一に扱う。
     lateral: Option<LateralPath>,
+    #[cfg(feature = "side-strip-witness")]
+    pub(crate) diagnostic_strip: Option<LanePath>,
+    #[cfg(feature = "side-strip-witness")]
+    pub(crate) diagnostic_strip_request: Option<(f64, f64)>,
+    #[cfg(feature = "side-strip-witness")]
+    road_hold: Option<LanePath>,
+    #[cfg(feature = "side-strip-witness")]
+    road_hold_counts: (u32, u32),
+    #[cfg(feature = "side-strip-witness")]
+    road_hold_clear_ticks: u8,
+
     /// `lateral` の所有者（タグのみ。値の評価には影響しない）。
     owner: PathOwner,
     /// 次に新規開始する [`OffsetPath`] へ付ける所有者（既定は Scenario）。
@@ -640,6 +651,11 @@ impl Planner {
     /// 経路の値・Planner の分岐には影響しない。
     pub fn set_target_owner(&mut self, owner: PathOwner) {
         self.target_owner = owner;
+    }
+
+    #[cfg(feature = "side-strip-witness")]
+    pub(crate) fn road_side_strip_diagnostics(&self) -> (u32, u32, bool) {
+        (self.road_hold_counts.0, self.road_hold_counts.1, self.road_hold.is_some())
     }
 
     /// Sets the felt-slipstream factor of the free target for the next update (Phase 5 A+B, A1):
@@ -838,6 +854,8 @@ impl Planner {
             law,
             target_offset,
             None,
+            #[cfg(feature = "side-strip-witness")]
+            None,
         )
     }
 
@@ -862,6 +880,8 @@ impl Planner {
         law: &GapLaw,
         target_offset: f64,
         road_brake: Option<crate::road_brake_reach::RoadBrakeReach<'_>>,
+        #[cfg(feature = "side-strip-witness")]
+        road_side: Option<crate::road_side_strip::RoadSideStrip<'_>>,
     ) -> Plan {
         // The station speed limit: the reference profile, or the family at the belief.
         let profile_v_at = |x: f64| match family {
@@ -1040,13 +1060,71 @@ impl Planner {
             }
         }
 
+        // Test-only route substitution into the usual Planner/Controller.
+        #[cfg(feature = "side-strip-witness")]
+        if let Some((s0, t)) = self.diagnostic_strip_request.take() {
+            self.diagnostic_strip = Some(LanePath::diagnostic_strip(track, trajectory, s0, t));
+        }
+        #[cfg(feature = "side-strip-witness")]
+        if let Some(strip) = self.diagnostic_strip {
+            if matches!(self.owner, PathOwner::Scenario | PathOwner::SideClearance)
+                && matches!(self.target_owner, PathOwner::Scenario | PathOwner::SideClearance)
+            {
+                self.lateral = Some(LateralPath::Lane(strip));
+                self.owner = PathOwner::SideClearance;
+            }
+        }
+
+        // The trial keeps a separate baseline path so release cannot bounce
+        // simply because its own held strip no longer predicts a collision.
+        let (effective_lateral, effective_owner) = (self.lateral, self.owner);
+        #[cfg(feature = "side-strip-witness")]
+        let (effective_lateral, effective_owner) = {
+            let old_hold = self.road_hold;
+            if !matches!(self.owner, PathOwner::Scenario | PathOwner::SideClearance) {
+                self.road_hold = None;
+                self.road_hold_clear_ticks = 0;
+            } else if let Some(look) = road_side.filter(|_| old_hold.is_some() || self.owner == PathOwner::SideClearance) {
+                let strip_t = old_hold.map_or(look.short.t, |l| l.t_lane);
+                let sight = look.forecast(track, trajectory, corridor, self.lateral, strip_t);
+                if old_hold.is_some() {
+                    self.road_hold_clear_ticks = if sight.conflict_at.is_none() {
+                        self.road_hold_clear_ticks.saturating_add(1)
+                    } else { 0 };
+                    // Recheck the whole held corridor each tick. As a safety
+                    // measure this can release only to the normal planner.
+                    if !sight.strip_clear || self.road_hold_clear_ticks >= 10 {
+                        self.road_hold = None;
+                    }
+                } else if self.owner == PathOwner::SideClearance
+                    && crate::road_side_strip::RoadSideStrip::can_enter(sight)
+                {
+                    self.road_hold = Some(LanePath::diagnostic_strip(
+                        track, trajectory, look.short.s, strip_t,
+                    ));
+                    self.road_hold_clear_ticks = 0;
+                }
+            } else {
+                self.road_hold = None;
+                self.road_hold_clear_ticks = 0;
+            }
+            match (old_hold, self.road_hold) {
+                (None, Some(_)) => self.road_hold_counts.0 += 1,
+                (Some(_), None) => self.road_hold_counts.1 += 1,
+                _ => (),
+            }
+            self.road_hold.map_or((effective_lateral, effective_owner), |p| {
+                (Some(LateralPath::Lane(p)), PathOwner::SideClearance)
+            })
+        };
+
         // The final nominal/explicit path is already chosen. This optional
         // ROAD-only guard changes the longitudinal safety operand alone.
         // The same actuator, damping, curvature, room and owner all remain.
         let mut road_interaction = *interaction;
         if let Some(c) = road_brake {
-            let p=self.lateral;
-            let engaged=(p.is_some() && self.owner==PathOwner::Engagement).then_some(self.ego_half_width);
+            let p=effective_lateral;
+            let engaged=(p.is_some() && effective_owner==PathOwner::Engagement).then_some(self.ego_half_width);
             let actual=|s|clamp_target(corridor,engaged,s,
                 trajectory.t_at(s)+p.map_or(0.0,|p|p.dt(track,s)));
             if let Some((cap,lead))=c.observed_braking_lead(&actual) {
@@ -1059,14 +1137,14 @@ impl Planner {
         let interaction=if road_brake.is_some(){&road_interaction}else{interaction};
 
         // --- 1. 横位置 ---
-        let t_path = match &self.lateral {
+        let t_path = match &effective_lateral {
             None => t_ref,
             Some(p) => t_ref + p.dt(track, s),
         };
         // 最終クランプ（唯一の出口）。縁石可の limits。
         // Engagement-owned paths (attack, alongside, return) clamp to the limits minus the
         // engagement margin (Phase 5 Amendment 2); every other owner clamps to the limits.
-        let engaged = (self.lateral.is_some() && self.owner == PathOwner::Engagement)
+        let engaged = (effective_lateral.is_some() && effective_owner == PathOwner::Engagement)
             .then_some(self.ego_half_width);
         let clamped = clamp_target(corridor, engaged, s, t_path);
         if !self.initialised {
@@ -1119,7 +1197,7 @@ impl Planner {
         let mut v_horizon = v_cap_eff;
         let mut a_min = a_ref;
         let a_deliv = self.late_braking.map(|_| {
-            let kappa_now = match &self.lateral {
+            let kappa_now = match &effective_lateral {
                 Some(p) => p.kappa_path(track, trajectory, s),
                 None => trajectory.curvature_at(s),
             };
@@ -1131,7 +1209,7 @@ impl Planner {
             let ds_i = track.signed_delta_s(s, s_i).abs().max(d);
             // TASK-4-4 A-4（是正 7）: `Some` のときだけオフセット経路の曲率・速度上限を
             // 使う。`None` は既存の式を逐語で使う（ビット不変）。
-            let (v_i, kappa_i) = match &self.lateral {
+            let (v_i, kappa_i) = match &effective_lateral {
                 Some(p) => {
                     let v_prof_i = profile_v_at(s_i);
                     let kappa_path_i = p.kappa_path(track, trajectory, s_i);
@@ -1194,7 +1272,7 @@ impl Planner {
         // TASK-4-4 A-4（是正 5）: オフセット経路の曲率が基準線より大きいときだけ、
         // その地点で許される横加速度から `v_target` を絞る。`v_cap` 自体は変えない
         // （T-AI-04 は最終 `clamp` が保つ）。
-        if let Some(p) = &self.lateral {
+        if let Some(p) = &effective_lateral {
             let kappa_path = p.kappa_path(track, trajectory, s);
             let kappa_ref = trajectory.curvature_at(s);
             if kappa_path.abs() > kappa_ref.abs() {
@@ -1355,9 +1433,9 @@ impl Planner {
         let aim_s = track.wrap_s(s + lookahead_m);
 
         // TASK-4-4 A-4（是正 8）: aim 点の横位置はクランプを迂回しない。
-        let owner = self.owner;
+        let owner = effective_owner;
         let aim_engaged = (owner == PathOwner::Engagement).then_some(self.ego_half_width);
-        let offset = self.lateral.map(|p| {
+        let offset = effective_lateral.map(|p| {
             let aim_t_raw = trajectory.t_at(aim_s) + p.dt(track, aim_s);
             let engaged = aim_engaged;
             let aim_t = clamp_target(corridor, engaged, aim_s, aim_t_raw);
@@ -2045,6 +2123,8 @@ mod family_tests {
                 &Interaction::none(8.0, 0.4),
                 &GapLaw { h: 0.6 },
                 0.0,
+                None,
+                #[cfg(feature = "side-strip-witness")]
                 None,
             )
         };

@@ -24,3 +24,4 @@ serde = ["sim-track/serde", "sim-vehicle/serde", "sim-line/serde"]
 # Test-only: Driver::force_g_plan (Phase 6A A6 discriminating check). Never enabled outside
 # sim-core's dev-dependencies; with it off (or the override None) nothing changes.
 grip-belief-override = []
+side-strip-witness = []

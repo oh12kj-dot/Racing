@@ -20,6 +20,14 @@ fn main() {
         "../../../assets/tracks/aoyama_ring.venue.json"
     ))
     .unwrap();
+    #[cfg(feature = "side-strip-witness")]
+    let strip_on = std::env::args().nth(3).as_deref() == Some("strip");
+    #[cfg(feature = "side-strip-witness")]
+    if strip_on {
+        race.enable_road_side_strip_for_tests();
+    }
+    #[cfg(feature = "side-strip-witness")]
+    let mut strip_old = [(0, 0, false); 24];
     let mut longest = (0u32, 0usize, 0u64);
     let mut streak = [0u32; 24];
     let mut slow_causes = BTreeMap::<String, u32>::new();
@@ -37,6 +45,18 @@ fn main() {
         let world = race.world();
         let track = world.track();
         let cars = race.car_status();
+        #[cfg(feature = "side-strip-witness")]
+        if strip_on {
+            for c in &cars {
+                let i=c.car as usize;
+                let d=world.driver(VehicleId(i)).unwrap();
+                let (ins,outs,active)=d.road_side_strip_diagnostics();
+                if (ins,outs,active)!=strip_old[i] {
+                    strip_old[i]=(ins,outs,active);
+                    println!("STRIP tick={tick} id={} s={:.3} t={:.3} enter={ins} exit={outs} active={active}",i+1,c.s,c.t);
+                }
+            }
+        }
         for c in &cars {
             nonfinite += u32::from(![c.s,c.t,c.speed_mps].iter().all(|v|v.is_finite()));
             let (lo,hi) = world.racing_line_of(VehicleId(c.car as usize)).unwrap()

@@ -271,6 +271,28 @@ impl LanePath {
         LanePath { s0, t_lane, length: track.length(), lapped: false, paired_start, samples, gs, merge: None }
     }
 
+    #[cfg(feature = "side-strip-witness")]
+    pub(crate) fn diagnostic_strip(
+        track: &Track,
+        trajectory: &Trajectory,
+        s0: f64,
+        t_lane: f64,
+    ) -> LanePath {
+        let mut samples = [0.0; LANE_SAMPLES];
+        let mut gs = [0.0; LANE_SAMPLES];
+        for k in 0..LANE_SAMPLES {
+            let s = track.wrap_s(s0 + k as f64 * LANE_DS_M);
+            samples[k] = trajectory.t_at(s);
+            gs[k] = t_lane - samples[k];
+        }
+        LanePath {
+            s0, t_lane, length: track.length(), lapped: false, paired_start: false,
+            samples, gs,
+            // No standing-start merge during this local diagnostic.
+            merge: Some(LaneMerge { x_m: LANE_WINDOW_M, l_m: 5.0, target: gs[LANE_SAMPLES-1] }),
+        }
+    }
+
     pub(crate) fn paired_hold(&self, track: &Track, s: f64) -> bool {
         self.paired_start
             && self.merge.is_none()
