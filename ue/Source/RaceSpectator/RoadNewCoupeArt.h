@@ -704,6 +704,62 @@ struct FNewCoach
         }
         PlatePos=PlateSeat(M,D,Mid?4:3);
     }
+    // The 982 has raked, flat-bottomed vents with the surround rolled
+    // back into the pad. Construct the casing, trim, throat and blades from
+    // one section so no second cylinder can poke through the upper surface.
+    void ArchVent(double V,FColor Leather)
+    {
+        constexpr int Sides=48;
+        const bool Centre=FMath::Abs(V)<15.;
+        const double H=Centre?78.05:75.37, Rake=Centre?.54:.39;
+        const auto At=[&](double U,double B,double Depth){
+            return FVector(25.16+Depth+Rake*B*5.16,V+5.1*(1.+.065*B)*U,H+B*5.16);
+        };
+        const auto Rim=[&](double T,double R,double Depth){
+            const bool Top=FMath::Sin(T)>0.;
+            return At(R*FMesh::Round(FMath::Cos(T),Top?.94:.61),
+                      R*FMesh::Round(FMath::Sin(T),Top?.89:.53),Depth);
+        };
+        const auto Hood=[&](double T,double Angle){
+            return Rim(Angle,1.057+.116*FMath::Sin(UE_DOUBLE_PI*T),.62+19.*T)-Z*(10.7*Sq(T));
+        };
+        M.Patch(13,Sides,[&](int J,int K){
+            return Hood(1.-J/12.,-K*2.*UE_DOUBLE_PI/Sides);
+        },Leather,true);
+        M.Patch(5,Sides,[&](int J,int K){
+            const double R[]={1.057,1.017,.973,.932,.903};
+            const double D[]={.62,.16,-.011,.052,.26};
+            return Rim(-K*2.*UE_DOUBLE_PI/Sides,R[J],D[J]);
+        },Steel,true);
+        M.Patch(3,Sides,[&](int J,int K){
+            return Rim(-K*2.*UE_DOUBLE_PI/Sides,.903-.018*J,.26+.73*J);
+        },Black,true);
+        const int32 Floor=M.P.Num();
+        M.Vertex(At(0.,0.,1.72),(-X+Rake*Z).GetSafeNormal(),Black);
+        for(int K=0;K<Sides;++K) M.Tri(Floor,Floor-Sides+K,Floor-Sides+(K+1)%Sides);
+        for(int I=0;I<6;++I)
+        {
+            const double B=-.672+.264*I;
+            const double Span=.916*FMath::Pow(1.-FMath::Pow(FMath::Abs(B)/.916,
+                2./(B>0.?.89:.53)),.5*(B>0.?.94:.61));
+            M.Patch(3,7,[&](int J,int K){
+                return At((1.-K/3.)*Span,B+(J-1)*.022,J==1?.395:.834);
+            },FColor(69,70,73,154));
+        }
+        for(double A:{-.27,.27}) M.Rod(At(A,-.9,1.37),At(A,.9,1.37),.106,Hide,8);
+        const FVector Grip=At(0.,.12,.27);
+        M.Loft({{Grip.X-.34,1.28,Grip.Z-.129,Grip.Z+.153,V},
+            {Grip.X-.11,1.68,Grip.Z-.277,Grip.Z+.349,V},
+            {Grip.X+.38,1.63,Grip.Z-.237,Grip.Z+.386,V}},Steel,.52,14);
+        if(Centre)
+        {
+            for(int I=0;I<8;++I)
+                M.Patch(2,13,[&](int J,int K){
+                    return Hood(.115+.052*I+.018*J,1.57+(K-6)*.086)+Z*.046;
+                },Inlet);
+        }
+    }
+
     void Cabin()
     {
         // Leave the seating volume hollow. Roof, rear bulkhead and sill
@@ -787,28 +843,18 @@ struct FNewCoach
         M.Oval({2.,0.,56.},{3.,3.2,3.4},Leather);
         M.Oval({1.35,0.,58.94},{1.68,2.,.45},Steel,10);
         if(!Mid) M.Oval({-14.,3.,45.6},{3.45,3.45,1.55},Steel);
-        M.Loft({{26.,63.,61.,75.},{32.,70.,55.,80.},{51.,74.,49.,Mid?80.:85.},
-            {D.Cowl+1.,68.,44.,Mid?79.:84.}},Leather,.39,28);
+        DashboardPad(M,Mid?4:3,Leather,[&](double U){return Skin(D.Cowl,U*Opening)-Z*.64;});
         M.Loft({{22.,12.5,47.,56.},{30.,14.,46.,67.},{39.,16.,46.,69.}},Carbon,.29,18);
         M.Rod({33.,-37.,72.},{6.,-37.,74.},4.59,Black,16);
-        M.Rod({28.,-62.,68.},{28.,63.,68.},.72,Steel);
-        // Lock the dash cap to the cowl to close the footwell when viewed through glass.
-        M.Patch(11,27,[&](int J,int K){
-            const double U=K/13.-1.;
-            return FMath::Lerp(Skin(D.Cowl,U*.894)-Z*.64,
-                FVector(32.,U*69.,Mid?78.8:80.),J/10.);
-        },Leather);
-        const auto Dial=[&](double X0,double V,double H,double R,bool Gauge){
+
+
+        const auto Dial=[&](double X0,double V,double H,double R,double Depth){
             const FVector C(X0,V,H);
-            M.Rod(C,C+11.*X,R+1.,Black,22);
-            M.Rod(C-X*.61,C,R,Steel,24);
-            M.Rod(C-X*.82,C-X*.55,R-.44,Screen,24);
-            if(Gauge)
-            {
-                InstrumentScale(M,C-X,R-.74,21,FColor(159,166,167,19));
-                M.Line(C-X,C-X+Z*R*.42-Y*R*.52,-X,.29,FColor(166,33,26,19));
-            }
-            else for(int K=-2;K<=2;++K) M.Line(C-X+K*Z-Y*(R-1.18),C-X+K*Z+Y*(R-1.18),-X,.34,Slate);
+            M.Rod(C,C+Depth*X,R+.42,Black,32);
+            M.Rod(C-X*.61,C,R,Steel,32);
+            M.Rod(C-X*.82,C-X*.55,R-.44,Screen,32);
+            InstrumentScale(M,C-X,R-.74,21,FColor(159,166,167,19));
+            M.Line(C-X,C-X+Z*R*.42-Y*R*.52,-X,.29,FColor(166,33,26,19));
         };
         // Navigation cartography follows the actual curvature of each screen.
         // Keep it in the centre stack, away from the live driver's readout.
@@ -840,9 +886,7 @@ struct FNewCoach
             Stroke(-7.6,-3.62,-7.6,3.66,.11,Slate);
             for(int I=0;I<4;++I) Stroke(-8.51,2.81-1.87*I,-8.,2.81-1.87*I,.35,I==1?Gold:Ice);
         };
-        M.Rod({26.,15.,65.},{26.,49.,65.},.34,Stitch,6);
-        M.Rod({26.,49.,65.},{28.,63.,66.},.34,Stitch,6);
-        M.Rod({28.,17.,69.},{28.,54.,69.},.34,Slate,6);
+
         if(Mid)
         {
             M.Rod({28.,-51.,80.},{28.,-23.,80.},8.6,Black,20);
@@ -851,27 +895,32 @@ struct FNewCoach
             M.Rod({20.37,-37.,80.},{29.,-37.,80.},6.75,Black,36);
             M.Rod({20.13,-37.,80.},{20.43,-37.,80.},6.42,Steel,36);
             M.Rod({20.,-37.,80.},{20.18,-37.,80.},6.08,Screen,36);
-            for(double U:{-49.5,-24.5}) Dial(20.4,U,79.,4.83,true);
-            for(double U:{-59.,-8.,8.,60.}) {
-                // The central vents emerge through the dashboard cap;
-                // their cowls and blades are not free-standing cylinders.
-                const bool Centre=FMath::Abs(U)<15.;
-                const double H=Centre?78.05:75.37;
-                M.Loft({{24.71,5.51,H-5.,H+4.9,U},{27.,6.52,H-6.22,H+6.22,U},
-                        {39.,6.92,H-6.5,H+2.82,U},{45.,6.44,H-6.91,H-.22,U}},Leather,.8,20);
-                Dial(24.31,U,H,4.75,false);
-                M.Line({23.17,U-1.52,H},{23.17,U+1.52,H},-X,.47,Steel);
-            }
+            for(double U:{-49.5,-24.5}) Dial(20.4,U,79.,4.83,11.);
+            for(double U:{-59.,-8.,8.,60.}) ArchVent(U,Leather);
             const FColor MetalSatin(109,113,119,119);
             M.Loft({{39.,4.7,77.65,85.27},{42.,5.5,77.66,86.42},{51.,5.34,77.8,84.4},
                     {57.,3.48,78.9,81.46}},Leather,.89,20);
-            Dial(38.83,0.,82.,3.81,true);
-            M.Loft({{24.,18.,51.,68.,40.},{26.,27.,48.,68.,43.},{32.,27.,50.,68.,42.}},
-                FColor(77,76,73,168),.32,22);
-            M.Line({23.86,18.4,65.4},{23.86,57.26,65.4},-X,.31,Stitch);
-            M.Line({23.83,19.,61.8},{23.83,56.82,61.8},-X,.31,Black);
-            M.Loft({{23.15,4.19,57.4,59.8,43.5},{24.17,4.52,57.1,59.89,43.5}},Black,.4,16);
-            M.Rod({22.99,39.8,58.7},{22.99,47.5,58.7},.53,MetalSatin,11,.61);
+            Dial(38.83,0.,82.,3.81,2.76);
+            const auto Box=[&](double U,double V){
+                return FVector(23.16+3.53*Sq(U)+5.66*Sq(1.-V)+.51*Sq(V),
+                    14.61+49.86*U+2.2*Sq(1.-V),49.3+19.56*V-1.82*Sq(U));
+            };
+            M.Patch(14,29,[&](int J,int K){return Box(1.-K/28.,J/13.);},FColor(61,59,57,216));
+            for(double Edge:{0.,1.}){
+                M.Patch(3,29,[&](int J,int K){return Box(K/28.,Edge)+X*(6.*J);},Leather);
+                M.Patch(3,14,[&](int J,int K){return Box(Edge,K/13.)+X*(6.*J);},Leather);
+            }
+            M.Patch(6,29,[&](int J,int K){
+                const double D[]={-.26,.11,.29,.28,.16,-.65};
+                return Box(1.-K/28.,.792+.042*J)-X*D[J];
+            },FColor(58,56,56,133));
+            M.Patch(2,29,[&](int J,int K){
+                return Box(1.-K/28.,.802+.006*J)-X*.32;
+            },MetalSatin);
+            const FVector Latch=Box(.54,.474);
+            M.Loft({{Latch.X-.66,4.19,Latch.Z-1.2,Latch.Z+.93,Latch.Y},
+                    {Latch.X+.82,4.52,Latch.Z-1.51,Latch.Z+1.1,Latch.Y}},Black,.47,24);
+            M.Rod(Latch-X*.74-Y*3.4,Latch-X*.74+Y*3.4,.51,MetalSatin,14,.59);
             M.Patch(4,22,[&](int J,int K){
                 const double U=(K/21.)*2.-1.;
                 return FVector(21.8+4.8*J,-8.5*U,54.3-.71*J-.6*Sq(U));
@@ -902,9 +951,9 @@ struct FNewCoach
             }
             M.Line({25.,-21.,75.36},{25.,-21.,87.},-X,.13,Slate);
             PassengerPanel(M,3);
-            for(double V:{-58.,-6.,6.,58.}){
-                const double Rake=FMath::Abs(V)>50.?(V>0.?1.43:-1.43):0.;
-                AirRegister(M,{23.7,V,68.},5.97,2.79,Rake,Rake?Steel:Hide);
+            for(double S:{-1.,1.}){
+                AirRegister(M,{23.7,S*58.,68.3},6.15,3.03,.49*S,Steel,.199);
+                AirRegister(M,{23.7,S*6.19,68.},5.72,2.79,0.,Hide);
             }
             for(double Side:{-1.,1.}) M.Line({23.5,Side*.79,67.64},{23.5,0.,69.21},-X,.217,
                 FColor(163,36,29,19));

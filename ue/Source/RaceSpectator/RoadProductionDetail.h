@@ -162,19 +162,90 @@ inline void MirrorAssembly(FMesh& M,int Id,FVector Anchor,double S,FColor Paint)
     },FColor(108,119,127,95));
 }
 
-// Keep the console information panels entirely separate from the live
-// driver display. These marks are bezel hardware, not synthetic telemetry.
-inline void AirRegister(FMesh& M,FVector C,double W,double H,double Slope,FColor Edge)
+// One continuously rolled dashboard skin, from the kick panel to the actual
+// windscreen landing. The outboard ends turn down behind the door sills.
+// A second loft on top leaves its flat closing faces visible to the passenger.
+template<typename FFoot>
+inline void DashboardPad(FMesh& M,int Family,FColor Cover,FFoot Foot)
+{
+    const auto Cubic=[](FVector A,FVector B,FVector C,FVector D,double T){
+        const double R=1.-T;
+        return A*(R*R*R)+B*(3.*T*R*R)+C*(3.*R*T*T)+D*(T*T*T);
+    };
+    const auto Skin=[&](double T,double U){
+        const double Side=Ease((FMath::Abs(U)-.76)/.24);
+        const double X0=26.54+3.07*Sq(U)+.58*Side;
+        const double Top=Family==4?78.65:Family==3?81.23:Family==2?82.17:Family==1?80.91:81.39;
+        const double Height=Top-.84*Sq(U)-3.08*Side;
+        const FVector Face(X0,69.6*U,Family>=3?68.3:69.87);
+        if(T<1.)
+            return Cubic({59.4,69.6*U,50.4},{32.6,69.6*U,52.6},Face-9.*Z,Face,T);
+        const FVector Shelf(39.6+Sq(U),69.6*U,Height);
+        const FVector Tangent(31.9+2.4*Sq(U),69.6*U,Height);
+        if(T<2.)
+            return Cubic(Face,{X0,Face.Y,Height-.93},Tangent,Shelf,T-1.);
+        const FVector Landing=Foot(U);
+        return Cubic(Shelf,Shelf+(Shelf-Tangent)*.55,FMath::Lerp(Shelf,Landing,.66),Landing,T-2.);
+    };
+    M.Patch(31,65,[&](int J,int K){return Skin(J*.1,1.-K/32.);},Cover);
+    if(Family<3)
+    {
+        for(double S:{-1.,1.})
+            M.Patch(2,25,[&](int J,int K){
+                const double U=S*(.12+.62*K/24.);
+                return Skin(2.79+.053*J,U)+Z*.134;
+            },Black);
+    }
+    else if(Family==3)
+    {
+        // Single shallow brushed rail from beneath the curved display
+        // into the outer register. It follows the pad rather than floating
+        // on a straight centreline that cuts in and out of the bolster.
+        M.Patch(6,41,[&](int J,int K){
+            const double Q=K/40.;
+            const double Blend=Ease(Q/.21);
+            const double T=.968+.066*Blend+J*(.014+.025*Blend);
+            const double Inset[]={-.21,.25,.38,.34,.24,-.18};
+            return Skin(T,(55.6-70.8*Q)/69.6)-Inset[J]*X;
+        },FColor(78,82,93,134));
+    }
+    else
+    {
+        // The 982 seam curls down the inboard return of the glove box.
+        for(int I=0;I<58;++I)
+        {
+            const auto Thread=[&](double T){
+                return Skin(1.075-.146*Sq(1.-Ease(T/.095)),
+                    (13.43+48.8*T)/69.6)-X*.108;
+            };
+            M.Line(Thread(I/58.),Thread((I+.73)/58.),-X,.107,FColor(151,48,46,181));
+        }
+    }
+}
+
+inline void AirRegister(FMesh& M,FVector C,double W,double H,double Slope,FColor Edge,double Taper=0.)
 {
     // Inner/outer lip and actual recessed vanes instead of a solid silver block.
-    M.Patch(5,36,[&](int J,int K){
-        const double T=K*UE_DOUBLE_PI/18.;
+    constexpr int Sides=36;
+    const auto Lip=[&](int K,double Depth,double Radius){
+        const double T=-K*UE_DOUBLE_PI/18.;
         const double A=FMesh::Round(FMath::Cos(T),.36), B=FMesh::Round(FMath::Sin(T),.36);
+        return C+FVector(Depth,(A*W*(1.-Taper*B)+Slope*B)*Radius,B*H*Radius);
+    };
+    // Continue the surround into the pad instead of exposing the squared
+    // end of a second, wider air box. The Z's centre vents sit higher.
+    M.Patch(6,Sides,[&](int J,int K){
+        const double T=1.-J/5.;
+        return Lip(K,2.8+11.8*T,1.+.032*Ease(T))-Z*Sq(T)*(C.Z>80.?4.38:1.08);
+    },Hide,true);
+    M.Patch(5,Sides,[&](int J,int K){
         const double D[]={2.8,.29,0.,.16,1.34}, R[]={1.,1.,.94,.852,.83};
-        return C+FVector(D[J],(A*W+Slope*B)*R[J],B*H*R[J]);
+        return Lip(K,D[J],R[J]);
     },Edge,true);
-    M.Loft({{C.X+1.24,W+.2,C.Z-H*.94,C.Z+H*.94,C.Y},
-            {C.X+5.51,W+.36,C.Z-H,C.Z+H,C.Y}},Inlet,.29,18);
+    const int32 Base=M.P.Num();
+    M.Vertex(C+1.41*X,-X,Inlet);
+    for(int K=0;K<Sides;++K) M.Vertex(Lip(K,1.34,.83),-X,Inlet);
+    for(int K=0;K<Sides;++K) M.Tri(Base,Base+1+K,Base+1+(K+1)%Sides);
     for(int I=-1;I<=1;++I){
         const FVector P=C+FVector(.72,I*.474*Slope,I*.472*H);
         M.Patch(3,7,[&](int J,int K){

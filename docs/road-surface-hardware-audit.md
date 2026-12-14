@@ -237,3 +237,24 @@ that each foot seats against the door, each support seats in the foot
 and housing, and no support enters the reflective insert. It found no
 contact between the main housing/rim and the adjoining vehicle body.
 These are generated-mesh tests, not bolt tolerances or impact tests.
+
+The dark triangle beside the A90 and Z outer register (near 1550, 889)
+was the exposed flat end of a second dashboard loft at x=30 cm. S650
+shared that geometry; the G87 had an unsupported sheet at x=32 cm. The
+new pad uses a continuous rolled section between the kick panel and
+each car's own windscreen landing. Registers have an integral return
+and recessed throat rather than a second overlapping box. Compare the
+trapezoidal M2 outlet and rail to BMW P90553306, and the raked, arched
+718 outlets to [Porsche 081 / 4E9A3779](https://newsroom.porsche.com/dam/jcr:1fd1861c-eb54-4d25-8403-bb84bc497ac7/GT_Silver_Cayman_GTS_4.0_081_4E9A3779.jpg).
+The latter previously had a dark cylinder breaking through the top
+of each pod. Their recesses, vanes, trim and cowls now share a single
+section; the glovebox, latch and stitching follow the rounded pad.
+
+CPU check against the pre-change geometry: 1920x1080 passenger camera,
+also turned left/down (20.02/11.6 degrees) and into the footwell
+(7/20 degrees), all five families. No newly open pixels on the dash
+using an axial-depth change from under 82 cm to over 135 cm. The one
+change in the far-right window was attributable to the G87's old upper
+rod and lower mount. This is a coarse hole test, not a test of every
+camera orientation. Re-exported body/detail counts: 190020 / 175280 /
+197944 / 208476 / 202768 triangles; the brake inserts were unchanged.
