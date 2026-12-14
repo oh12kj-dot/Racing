@@ -2213,3 +2213,7 @@ mod tests {
 
 #[cfg(test)]
 mod pit_timing;
+
+impl RaceSession{
+ pub fn confirm_order(&self)->Vec<Option<(u32,u64)>>{self.results.order.iter().map(|e|e.map(|f|(f.laps,f.tick))).collect()}
+}

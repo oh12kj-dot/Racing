@@ -306,6 +306,17 @@ pub(crate) struct PathCtx<'a> {
 }
 
 impl PathCtx<'_> {
+    /// Diagnostic only. Forecast old assignments, not a controller input.
+    pub(crate) fn grid_trace(&self, c: &PerceivedCar, commanded_t: &dyn Fn(f64)->f64) -> [f64; 8] {
+        let dt = closing_time(c, self.ego_speed);
+        let ds = c.ds + c.s_dot.max(0.) * dt;
+        let s_m = self.track.wrap_s(self.ego_s + ds);
+        let (_, hw) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+        let p = self.relation(c);
+        [dt, self.predicted_ego_t(ds), self.predicted_car_t(c, dt, ds),
+         commanded_t(s_m), self.ego_half_width + hw + IN_PATH_MARGIN_M,
+         f64::from(p.0), f64::from(p.1), s_m]
+    }
     /// The ego's predicted lateral position at the station `ds` ahead [m].
     ///
     /// Tracking error (ruling 2026-10-28; Phase 6C strategy section 17 M2 extends it to
