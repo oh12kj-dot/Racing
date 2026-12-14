@@ -36,18 +36,27 @@ def read(path, end):
     return data
 
 
-def summary(data, mode, indices):
+def summary(data, mode, indices, end=160 * 60):
     events = [e for e in data["voice_cast"] if e["mode"] == mode]
     cues = collections.Counter(e["cue"] for e in events)
     opening = [e["tick"] for e in events]
+    boundaries = opening[1:] + [end]
+    # Capture duration ends at the next accepted call if the clip was interrupted.
+    # The clip includes planned pauses and squelch; this is not a PCM speech VAD.
+    played = [max(0.0, min(e["samples"]/48000, (next_tick-e["tick"])/60))
+              for e, next_tick in zip(events, boundaries)]
+    quiet = [opening[0]/60] if opening else [end/60]
+    quiet += [(next_tick-e["tick"])/60-sec for e, next_tick, sec in zip(events, boundaries, played)]
     subjects = {e["car"] for e in events if e["car"] > 0}
     most = {name: cues[k] for name, k in indices.items() if cues[k]}
     return dict(
         events=len(events),
         distinct_cues=len(cues),
         distinct_subjects=len(subjects),
-        spoken_s=round(sum(e["samples"] for e in events) / 48000, 1),
-        quietest_gap_s=round(max((b - a for a, b in zip(opening, opening[1:])), default=0) / 60, 1),
+        scheduled_clip_s=round(sum(e["samples"] for e in events) / 48000, 1),
+        occupied_audio_s=round(sum(played), 1),
+        longest_between_calls_s=round(max((b - a for a, b in zip(opening, opening[1:])), default=0) / 60, 1),
+        longest_without_clip_s=round(max(quiet), 1),
         replies=sum(e["reply"] > 0 for e in events),
         story_pairs=len({tuple(sorted((e["car"], e["opponent"]))) for e in data["voice_story"]}),
         numeric_gap_facts=len(data["voice_fact"]),
@@ -93,7 +102,7 @@ def main():
         print(mode_name)
         for label, path in (("baseline", before), ("candidate", after)):
             data = read(path, int(args.seconds * 60))
-            print(label, summary(data, mode, indices))
+            print(label, summary(data, mode, indices, int(args.seconds * 60)))
             if label == "candidate":
                 validate(data, mode, indices, require_story=args.require_story)
 
