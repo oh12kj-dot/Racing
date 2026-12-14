@@ -1249,13 +1249,16 @@ impl RaceSession {
         // finishing work is not permission to depart into occupied pit traffic.
         let formula_stop = formula && config.total_laps == 8
             && matches!(config.pit_call_policy, PitCallPolicy::Laps { .. });
+        // Tyres only: no driver handover or refuelling. Allow the
+        // release forecast to add traffic wait after the work is finished.
+        const GT3_TYRE_SERVICE_MIN_S: f64 = 9.5;
         let mut rules = race_rules();
         if formula_stop {
             rules.min_stationary_s = 3.0;
             world.use_brisk_pit_service_for_field();
         } else if brisk_pits {
             // This short race has tyre-only stops; no refuelling or driver change.
-            rules.min_stationary_s = 12.5;
+            rules.min_stationary_s = GT3_TYRE_SERVICE_MIN_S;
             world.use_brisk_pit_service_for_field();
         }
         let mut plan = PitPlan::for_field(
@@ -1290,7 +1293,7 @@ impl RaceSession {
             }
         } else if brisk_pits {
             for time in &mut plan.tyre_time_s {
-                *time = 12.5 + ((*time - 22.0) * 0.4).clamp(0.0, 1.8);
+                *time = GT3_TYRE_SERVICE_MIN_S + ((*time - 22.0) * 0.4).clamp(0.0, 1.8);
             }
         }
         let mut pit = PitWiring::new(&world, pit_def, rules, plan);
@@ -2082,3 +2085,6 @@ mod tests {
         assert!(open < close);
     }
 }
+
+#[cfg(test)]
+mod pit_timing;
