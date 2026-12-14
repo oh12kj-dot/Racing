@@ -177,16 +177,21 @@ fn road_seats_repeat_without_pace_handicaps() {
 #[test]
 fn road_field_slowest_first_on_road_tyres() {
     let mut session = road_session(7);
-    let names = ["Road Supra", "Road Z", "Road Mustang", "Road M2", "Road 718"];
-    let wheelbases = [2.470, 2.550, 2.719, 2.747, 2.475];
+    let names = ["Road Supra", "Road Z", "Road Mustang", "Road M2", "Road 718",
+                 "Road R8", "Road GT-R", "Road FL5", "Road GR86"];
+    let wheelbases = [2.470, 2.550, 2.719, 2.747, 2.475, 2.650, 2.780, 2.735, 2.575];
+    let expected = [8,8,8,7,7,7,2,2,2,1,1,1,0,0,0,3,3,3,4,4,6,6,5,5];
+    let mut counts = [0; ROAD_FAMILY_COUNT];
     let field = session.world.vehicles();
     assert_eq!(field.len(), 24);
     for (slot, entry) in field.iter().enumerate() {
-        let family = [2, 1, 0, 3, 4][slot / 5];
+        let family = expected[slot];
+        counts[family] += 1;
         assert_eq!(road_family_for_slot(slot), Some(family));
         assert_eq!(entry.vehicle.params().name, names[family]);
         assert_eq!(entry.vehicle.params().dimensions.wheelbase, wheelbases[family]);
     }
+    assert!(counts.iter().all(|count| (2..=3).contains(count)));
     assert_eq!(session.world.profile_family_count(), names.len());
     assert_eq!(session.world.consumables(), Some(&sim_core::ConsumablesConfig::road_summer()));
     assert_eq!(session.pit.call_policy, PitCallPolicy::Disabled);
@@ -203,8 +208,8 @@ fn road_desktop_two_complete_races() {
     );
     for seed in seeds {
         let mut session = road_session(seed);
-        let mut peak_kmh = [0_f64; 5];
-        let mut best_laps = [f64::INFINITY; 5];
+        let mut peak_kmh = [0_f64; ROAD_FAMILY_COUNT];
+        let mut best_laps = [f64::INFINITY; ROAD_FAMILY_COUNT];
         let mut contact_ticks = 0u32;
         for _ in 0..81_000 {
             session.step(1);

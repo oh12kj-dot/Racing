@@ -128,7 +128,14 @@ pub(crate) fn step_powertrain(
             driven_spin_sum += wheel_spin[w as usize];
         }
     }
-    let driven_spin_avg = driven_spin_sum / d.driven_count;
+    let front_share = coupled_front_share(p.drivetrain.layout, d, wheel_spin);
+    let driven_spin_avg = if let Some(share) = front_share {
+        let front = (wheel_spin[0] + wheel_spin[1]) * 0.5;
+        let rear = (wheel_spin[2] + wheel_spin[3]) * 0.5;
+        lerp(rear, front, share)
+    } else {
+        driven_spin_sum / d.driven_count
+    };
     let driveline_omega = driven_spin_avg * ratio;
 
     // --- エンジン単体の回転 -------------------------------------------------------------
@@ -180,7 +187,7 @@ pub(crate) fn step_powertrain(
 
     let mut wheel_torque = [0.0; 4];
     if ratio != 0.0 {
-        distribute_lsd(p, d, axle_torque, wheel_spin, &mut wheel_torque);
+        distribute_lsd(p, d, axle_torque, wheel_spin, front_share, &mut wheel_torque);
     }
 
     DriveTorques {
@@ -194,11 +201,26 @@ pub(crate) fn step_powertrain(
 /// `T_left = T/2 + bias * (spin_right - spin_left) * k_lsd`
 /// （`docs/phase-1b-vehicle.md`）。ロックトルクは
 /// `bias * |T| + preload` で頭打ちにする（差回転に比例したまま無制限にすると発散する）。
+fn coupled_front_share(
+    layout: crate::DrivetrainLayout, d: &Derived, spin: &[f64; 4],
+) -> Option<f64> {
+    let crate::DrivetrainLayout::AwdCoupled { front_percent, front_max_percent } = layout
+        else { return None; };
+    // Compare circumferential speeds, not raw angular speeds: staggered tyres
+    // otherwise make a non-slipping car look like it has an overspeeding axle.
+    let front = ((spin[0]*d.tyre_radius[0]+spin[1]*d.tyre_radius[1])*0.5).abs();
+    let rear = ((spin[2]*d.tyre_radius[2]+spin[3]*d.tyre_radius[3])*0.5).abs();
+    let overspeed = (rear-front) / front.max(rear).max(4.0);
+    let transfer = ((overspeed-0.025)/0.15).clamp(0.0,1.0);
+    Some(lerp(f64::from(front_percent)*0.01, f64::from(front_max_percent)*0.01, transfer))
+}
+
 fn distribute_lsd(
     p: &VehicleParams,
     d: &Derived,
     axle_torque: f64,
     wheel_spin: &[f64; 4],
+    front_share: Option<f64>,
     out: &mut [f64; 4],
 ) {
     let dt = &p.drivetrain;
@@ -223,11 +245,18 @@ fn distribute_lsd(
         if !d.driven[*left as usize] {
             continue;
         }
-        let t_axle = axle_torque / driven_axles;
+        let t_axle = if let Some(share) = front_share {
+            axle_torque * if left.is_front() { share } else { 1.0 - share }
+        } else {
+            axle_torque / driven_axles
+        };
         let half = t_axle * 0.5;
         let delta_spin = wheel_spin[*right as usize] - wheel_spin[*left as usize];
         let max_lock = bias * t_axle.abs() + dt.lsd_preload;
-        let lock = (bias * delta_spin * dt.lsd_torque_per_rad).clamp(-max_lock, max_lock);
+        // The R8 and Premium GT-R center clutch does not imply a front LSD;
+        // retain the configured mechanical locking only at their rear axle.
+        let lock = if front_share.is_some() && left.is_front() { 0.0 }
+            else { (bias * delta_spin * dt.lsd_torque_per_rad).clamp(-max_lock, max_lock) };
         out[*left as usize] = half + lock;
         out[*right as usize] = half - lock;
     }
@@ -245,6 +274,44 @@ mod tests {
         assert_eq!(torque_at_rpm(&curve, 1000.0), 380.0);
         assert!((torque_at_rpm(&curve, 2000.0) - 450.0).abs() < 1.0e-9);
         assert!((torque_at_rpm(&curve, 4000.0) - 540.0).abs() < 1.0e-9);
+    }
+
+    #[test]
+    #[cfg(feature = "serde")]
+    fn road_drive_torque_is_conserved_and_uses_the_correct_axles() {
+        use crate::DrivetrainLayout::*;
+        for (spec, kind) in [
+            (include_str!("../../../assets/vehicles/road_r8.spec.json"),
+             AwdCoupled { front_percent: 20, front_max_percent: 50 }),
+            (include_str!("../../../assets/vehicles/road_gtr.spec.json"),
+             AwdCoupled { front_percent: 8, front_max_percent: 50 }),
+            (include_str!("../../../assets/vehicles/road_fl5.spec.json"), Fwd),
+            (include_str!("../../../assets/vehicles/road_gr86.spec.json"), Rwd),
+        ] {
+            let p = VehicleParams::from_json_str(spec).unwrap();
+            assert_eq!(p.drivetrain.layout, kind);
+            let d = Derived::new(&p);
+            let spin = d.tyre_radius.map(|r| 15.0/r); // staggered sizes, identical ground speed
+            let share = coupled_front_share(kind, &d, &spin);
+            let mut out = [0.0;4];
+            distribute_lsd(&p, &d, 900.0, &spin, share, &mut out);
+            let front=out[0]+out[1];
+            assert!((out.iter().sum::<f64>()-900.0).abs()<1e-8);
+            match kind {
+                Fwd => assert_eq!(front, 900.0),
+                Rwd => assert_eq!(front, 0.0),
+                AwdCoupled { front_percent, front_max_percent } => {
+                    assert!((front/900.0-f64::from(front_percent)*0.01).abs()<1e-8);
+                    let slipping=[spin[0],spin[1],spin[2]*1.3,spin[3]*1.3];
+                    let transfer=coupled_front_share(kind,&d,&slipping).unwrap();
+                    assert_eq!(transfer, f64::from(front_max_percent)*0.01);
+                    distribute_lsd(&p,&d,900.0,&slipping,Some(transfer),&mut out);
+                    assert!((out[0]+out[1]-900.0*transfer).abs()<1e-8);
+                    assert!((out.iter().sum::<f64>()-900.0).abs()<1e-8);
+                }
+                Awd => unreachable!(),
+            }
+        }
     }
 
     #[test]

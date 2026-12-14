@@ -1,0 +1,120 @@
+{
+  "schema_version": 1,
+  "name": "Road GT-R",
+  "class": "road",
+  "dimensions": {
+    "length": 4.71,
+    "width": 1.895,
+    "height": 1.37,
+    "wheelbase": 2.78,
+    "track_front": 1.59,
+    "track_rear": 1.6,
+    "front_overhang": 0.953,
+    "rear_overhang": 0.977,
+    "ride_height_front": 0.11,
+    "ride_height_rear": 0.116
+  },
+  "mass": {
+    "total_kg": 1770,
+    "distribution_front": 0.55,
+    "cg_height": 0.51,
+    "unsprung_kg_per_wheel": 46
+  },
+  "tyre": {
+    "front": {
+      "radius": 0.356,
+      "width": 0.255,
+      "rim_diameter_in": 20
+    },
+    "rear": {
+      "radius": 0.35375,
+      "width": 0.285,
+      "rim_diameter_in": 20
+    },
+    "mu0": 1.115,
+    "load_sensitivity": 0.106
+  },
+  "engine": {
+    "idle_rpm": 750,
+    "max_rpm": 6800,
+    "limiter_rpm": 7100,
+    "torque_curve": [
+      [
+        800,
+        162
+      ],
+      [
+        1700,
+        315
+      ],
+      [
+        2500,
+        495
+      ],
+      [
+        3300,
+        637
+      ],
+      [
+        5800,
+        637
+      ],
+      [
+        6800,
+        588.4
+      ],
+      [
+        7100,
+        530
+      ]
+    ]
+  },
+  "drivetrain": {
+    "layout": {
+      "awd_coupled": {
+        "front_percent": 8,
+        "front_max_percent": 50
+      }
+    },
+    "gear_ratios": [
+      4.056,
+      2.301,
+      1.595,
+      1.248,
+      1.001,
+      0.796
+    ],
+    "final_drive": 3.7,
+    "reverse_ratio": 3.383,
+    "shift_time_s": 0.103,
+    "lsd_power_ratio": 0.34,
+    "lsd_coast_ratio": 0.115
+  },
+  "aero": {
+    "frontal_area": 2.14,
+    "cd": 0.26,
+    "cl_front": 0.065,
+    "cl_rear": 0.095,
+    "cop_front_x": 1.13,
+    "cop_rear_x": -1.17
+  },
+  "brakes": {
+    "max_torque_front": 2500,
+    "max_torque_rear": 1660,
+    "bias_front": 0.635,
+    "disc_radius_front": 0.195,
+    "disc_radius_rear": 0.1905
+  },
+  "suspension": {
+    "spring_rate_front": 61800,
+    "spring_rate_rear": 68800,
+    "damper_bump_front": 3300,
+    "damper_rebound_front": 5280,
+    "damper_bump_rear": 2960,
+    "damper_rebound_rear": 4840,
+    "arb_front": 16000,
+    "arb_rear": 11500,
+    "travel_up": 0.071,
+    "travel_down": 0.083
+  }
+}

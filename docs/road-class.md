@@ -1,6 +1,6 @@
 # Dry production-car sprint
 
-The production-car race uses 24 slots, five distinct road-car profiles,
+The production-car race uses 24 slots, nine distinct road-car profiles,
 five laps, and no pit calls, stops or visits to the pit lane. Profile IDs follow
 the solver-owned starting grid below. `sim_road_family_for_slot` maps a zero-based
 slot to a zero-based family ID, with `UINT32_MAX` for an invalid slot. Future
@@ -14,11 +14,15 @@ family ID to the renderer; no UI selection is implied by the first release.
 | 2 | Ford Mustang S650 GT Fastback 6MT with available staggered performance tyres | 2.719m | 1.588/1.643m | 255/40R19, 275/40R19 |
 | 3 | BMW M2 G87 RWD 6MT | 2.747m | 1.617/1.605m | 275/35ZR19, 285/30ZR20 |
 | 4 | Porsche 718 Cayman GTS 4.0 6MT | 2.475m | 1.527/1.535m | 235/35ZR20, 265/35ZR20 |
+| 5 | Audi R8 Coupé V10 performance quattro JDM 7DCT | 2.650m | 1.645/1.605m | 245/30ZR20, 305/30ZR20 |
+| 6 | Nissan GT-R R35 MY2024 Premium edition JDM 6DCT | 2.780m | 1.590/1.600m | 255/40ZRF20, 285/35ZRF20 |
+| 7 | Honda Civic Type R 6BA-FL5 JDM 6MT | 2.735m | 1.625/1.615m | 265/30ZR19 square |
+| 8 | Toyota GR86 RZ ZN8 JDM 6MT | 2.575m | 1.520/1.550m | 215/40R18 square |
 
 ### Slowest first, ROAD SPORT only
 
 Run `cargo run --release -p sim-session --example road_clean_pace` to measure
-all five cars individually, not a fictional horsepower ranking. The same
+all nine cars individually, not a fictional horsepower ranking. The same
 balanced driver with stochastic errors disabled, seed 3, dry Aoyama Ring with
 venue walls, summer tyres starting at 32 °C and 20 kg of fuel is used for each.
 Discard the opening lap, then average the following three flying laps. The
@@ -26,11 +30,15 @@ example fails if the measured order and the solver roster drift apart.
 
 | Grid positions (one-based) | Car | Solo mean (s) |
 |---|---|---:|
-| 1–5 | Mustang | 119.639 |
-| 6–10 | Z | 119.400 |
-| 11–15 | Supra | 118.861 |
-| 16–20 | M2 | 118.233 |
-| 21–24 | 718 | 117.222 |
+| 1–3 | GR86 | 121.756 |
+| 4–6 | Civic Type R | 121.494 |
+| 7–9 | Mustang | 119.639 |
+| 10–12 | Z | 119.400 |
+| 13–15 | Supra | 118.861 |
+| 16–18 | M2 | 118.233 |
+| 19–20 | 718 | 117.222 |
+| 21–22 | GT-R Premium | 113.867 |
+| 23–24 | R8 performance quattro | 112.794 |
 
 These are simulated clear-air reference times, not real-world measurements
 or prescribed race pace. The assignment is fixed before the start and does
@@ -57,6 +65,32 @@ These are generation-level specifications, not a claim that every option or
 market-specific 2024 weight is matched. The simulator treats the quoted mass
 as its reference before adding a shared starting fuel load.
 
+The added four use the [Audi Japan R8 technical brochure](https://www.audi.co.jp/dam/nemo/jp/catalogue/r8/my21/my21_r8_di_coupe_201007.pdf#page=3),
+[Japan MY2024 Nissan reference](https://global.nissannews.com/ja-JP/releases/230113-01-j),
+[Honda FL5 technical sheet](https://www.honda.co.jp/factbook/auto/CIVIC_TYPE_R/202209/P46.pdf), and
+[Toyota GR86 technical sheet](https://toyota.jp/pages/contents/carlineup/archive/gr86/2024-07/pdf/gr86_main_s_202407_202504.pdf#page=9).
+The regular GT-R Premium uses the JDM 419 kW/637 Nm mapping and conventional brakes,
+not T-spec ceramic brakes, nor NISMO/LMS hardware. The [Nissan US MY2024 table](https://usa.nissannews.com/en-US/releases/2024-nissan-gt-r-press-kit#)
+provides the GR6 gear/final drive and tire sizes as an additional drivetrain reference.
+Reference masses before the common 20 kg of modeled race fuel are 1,670 kg R8,
+1,770 kg GT-R, 1,430 kg FL5, 1,270 kg GR86. The 8,700/7,100/7,000/7,500 rpm
+cutpoints are model inputs (Audi, Honda and GR86 limiter behavior estimated).
+The R8 uses the Japanese brochure's rear-side overall ratios including its two
+gear-set finals; GT-R uses its rear 3.700 ratio. The physical model has one shaft
+ratio per gear and does not reproduce separate transfer gearing.
+
+R8 and GT-R use a rear-biased center-clutch approximation, not a fixed 50:50
+AWD split. Nominal front shares of 20% and 8%, respectively, can rise to 50%
+as measured rear tire surface speed exceeds the front, with tire stagger
+accounted for. The rear locking differential and open front are separate.
+The wheel-torque test checks front/rear routing and torque conservation after
+transfer. FL5 is front wheel drive with front LSD; the GR86 is rear wheel drive
+with rear LSD. Longitudinal grip planning uses the powered axle(s), while the
+older RWD calculation stays bit-for-bit on its original code path.
+The transfer curve, left/right locking, gearing reduction simplification,
+CG placement and axle load fractions are simulation assumptions, not Nissan or
+Audi software calibrations.
+
 Mass, envelopes and peak engine outputs are road-model reference values, not a
 manufacturer-certified build. Full torque curves, CG, suspension, brakes, aero
 and the tyre thermal/wear coefficients are simulator estimates. The road class
@@ -66,7 +100,7 @@ telemetry, precise lap times or proprietary vehicle models.
 
 Native ABI: `SIM_PRESET_APP`, `SimRaceSetup.mixed = SIM_APP_FIELD_ROAD` (4),
 `total_laps = 5`, dry weather (0). Existing creators and the 32-byte setup
-are unchanged. The Rust field uses its bundled five profiles as the source of
+are unchanged. The Rust field uses its bundled nine profiles as the source of
 truth. The spec string remains a readable NUL-terminated input for ABI
 consistency but is not parsed for this production class.
 

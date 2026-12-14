@@ -69,17 +69,22 @@ fn measure(name: &str) -> f64 {
 }
 
 fn main() {
-    let jobs = ["supra", "z", "mustang", "m2", "718"]
-        .map(|name| std::thread::spawn(move || measure(name)));
-    let times = jobs.map(|job| job.join().unwrap());
-    let mut order = [0, 1, 2, 3, 4];
-    order.sort_by(|&a, &b| times[b].total_cmp(&times[a]));
-    println!("slowest first {order:?}");
-    for slot in 0..sim_session::CARS {
-        assert_eq!(
-            sim_session::road_family_for_slot(slot),
-            Some(order[slot / 5]),
-            "ROAD SPORT order no longer matches the measured clean-air pace"
-        );
+    let names = ["supra", "z", "mustang", "m2", "718", "r8", "gtr", "fl5", "gr86"];
+    let mut times = Vec::with_capacity(names.len());
+    for pair in names.chunks(2) {
+        std::thread::scope(|scope| {
+            let jobs: Vec<_> = pair.iter().map(|&name| scope.spawn(move || measure(name))).collect();
+            times.extend(jobs.into_iter().map(|job| job.join().unwrap()));
+        });
     }
+    let mut order: Vec<_> = (0..names.len()).collect();
+    order.sort_by(|&a, &b| times[b].total_cmp(&times[a]));
+    println!("slowest first {order:?}, times={times:.3?}");
+    if std::env::var("ROAD_MEASURE_ONLY").as_deref() == Ok("1") { return; }
+    let mut mapped = Vec::new();
+    for slot in 0..sim_session::CARS {
+        let family = sim_session::road_family_for_slot(slot).unwrap();
+        if mapped.last() != Some(&family) { mapped.push(family); }
+    }
+    assert_eq!(mapped, order, "ROAD SPORT order must match measured clean-air pace");
 }

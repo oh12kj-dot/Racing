@@ -266,6 +266,14 @@ pub enum DrivetrainLayout {
     Fwd,
     /// 四輪駆動（Phase 1B では前後 50:50 固定）。
     Awd,
+    /// Rear-driven AWD with a progressive center clutch. Front torque normally
+    /// starts at `front_percent` and transfers up to `front_max_percent` on overspeed.
+    AwdCoupled {
+        /// Nominal straight-line front share, in percent.
+        front_percent: u8,
+        /// Cap on front torque transfer, in percent.
+        front_max_percent: u8,
+    },
 }
 
 /// エンジン。
@@ -729,6 +737,11 @@ impl VehicleParams {
         need_range("drivetrain.shift_time_s", dt.shift_time_s, 0.0, 5.0)?;
         need_range("drivetrain.lsd_power_ratio", dt.lsd_power_ratio, 0.0, 1.0)?;
         need_range("drivetrain.lsd_coast_ratio", dt.lsd_coast_ratio, 0.0, 1.0)?;
+        if let DrivetrainLayout::AwdCoupled { front_percent, front_max_percent } = dt.layout {
+            need_range("drivetrain.front_percent", f64::from(front_percent), 0.0, 50.0)?;
+            need_range("drivetrain.front_max_percent", f64::from(front_max_percent),
+                f64::from(front_percent).max(1.0), 50.0)?;
+        }
         need_range(
             "drivetrain.driveline_efficiency",
             dt.driveline_efficiency,
@@ -949,7 +962,7 @@ impl Derived {
             driven[i] = match p.drivetrain.layout {
                 DrivetrainLayout::Rwd => !w.is_front(),
                 DrivetrainLayout::Fwd => w.is_front(),
-                DrivetrainLayout::Awd => true,
+                DrivetrainLayout::Awd | DrivetrainLayout::AwdCoupled { .. } => true,
             };
         }
 
