@@ -47,8 +47,14 @@ fn main() {
     let mut nonfinite = 0u32;
     let mut trains=0u32;
     let mut first_checked=false;
+    #[cfg(feature = "side-strip-witness")]
+    let mut step_ns = 0u128;
     while race.sim_tick() < limit {
+        #[cfg(feature = "side-strip-witness")]
+        let step_start = std::time::Instant::now();
         race.step(1);
+        #[cfg(feature = "side-strip-witness")]
+        { step_ns += step_start.elapsed().as_nanos(); }
         let tick = race.sim_tick();
         let world = race.world();
         let track = world.track();
@@ -243,6 +249,20 @@ fn main() {
     println!("RESULT ticks={} finish={} dnf={} stops={} nonfinite={nonfinite} passes={} trains={trains} deepest={deepest:?}",
         race.sim_tick(), cars.iter().filter(|c|race.checker_result(c.car as usize).is_some()).count(),
         cars.iter().filter(|c|c.dnf_reason!=0).count(), cars.iter().map(|c|c.stops).sum::<u32>(),race.passes().len());
+    #[cfg(feature = "side-strip-witness")]
+    {
+        let (calls, strip_ns) = cars.iter().map(|c| {
+            race.world().driver(VehicleId(c.car as usize)).unwrap().road_side_strip_cost()
+        }).fold((0u64, 0u128), |a, b| (a.0+b.0, a.1+b.1));
+        let tick = race.sim_tick().max(1);
+        println!("STEP_PROFILE ticks={tick} step_ns={step_ns} wall_step_us={:.3} gate_calls={calls} gate_ns={strip_ns} gate_us_per_tick={:.3}",
+            step_ns as f64 / tick as f64 / 1000.0, strip_ns as f64 / tick as f64 / 1000.0);
+        for (name,ns,calls) in sim_core::prof::snapshot() {
+            if calls > 0 {
+                println!("SLOT_PROFILE name={name} calls={calls} total_ns={ns} us_per_sim_tick={:.3}",ns as f64/tick as f64/1000.0);
+            }
+        }
+    }
     for (key, n) in &slow_causes {
         println!("CAUSE {n} {key}");
     }

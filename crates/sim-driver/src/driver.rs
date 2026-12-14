@@ -2064,6 +2064,12 @@ impl Driver {
         self.planner.road_side_strip_diagnostics()
     }
 
+    /// Total eligibility evaluations and nanoseconds; read-only measurement.
+    #[cfg(feature = "side-strip-witness")]
+    pub fn road_side_strip_cost(&self) -> (u64, u128) {
+        self.planner.road_side_strip_cost()
+    }
+
     /// Test-only restriction to a local, constant track-relative strip.
     #[cfg(feature = "side-strip-witness")]
     pub fn set_diagnostic_absolute_strip(&mut self, s: f64, t: f64) {

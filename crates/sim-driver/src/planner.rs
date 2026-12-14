@@ -461,6 +461,8 @@ pub struct Planner {
     #[cfg(feature = "side-strip-witness")]
     road_hold_counts: (u32, u32),
     #[cfg(feature = "side-strip-witness")]
+    road_hold_cost: (u64, u128),
+    #[cfg(feature = "side-strip-witness")]
     road_hold_clear_ticks: u8,
 
     /// `lateral` の所有者（タグのみ。値の評価には影響しない）。
@@ -656,6 +658,11 @@ impl Planner {
     #[cfg(feature = "side-strip-witness")]
     pub(crate) fn road_side_strip_diagnostics(&self) -> (u32, u32, bool) {
         (self.road_hold_counts.0, self.road_hold_counts.1, self.road_hold.is_some())
+    }
+
+    #[cfg(feature = "side-strip-witness")]
+    pub(crate) fn road_side_strip_cost(&self) -> (u64, u128) {
+        self.road_hold_cost
     }
 
     /// Sets the felt-slipstream factor of the free target for the next update (Phase 5 A+B, A1):
@@ -1086,6 +1093,7 @@ impl Planner {
                 self.road_hold_clear_ticks = 0;
             } else if let Some(look) = road_side.filter(|_| old_hold.is_some() || self.owner == PathOwner::SideClearance) {
                 let strip_t = old_hold.map_or(look.short.t, |l| l.t_lane);
+                let cost_start = std::time::Instant::now();
                 let sight = if look.verify_motion {
                     self.settle_bandwidth.as_deref().map_or_else(
                         crate::road_side_strip::StripForecast::default,
@@ -1095,6 +1103,8 @@ impl Planner {
                 } else {
                     look.forecast(track, trajectory, corridor, self.lateral, strip_t, None)
                 };
+                self.road_hold_cost.0 += 1;
+                self.road_hold_cost.1 += cost_start.elapsed().as_nanos();
                 if old_hold.is_some() {
                     self.road_hold_clear_ticks = if sight.conflict_at.is_none() {
                         self.road_hold_clear_ticks.saturating_add(1)
