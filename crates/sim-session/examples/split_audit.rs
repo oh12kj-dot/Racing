@@ -51,6 +51,9 @@ fn grid(spec:&str,cfg:Pb2Config,tag:&str,seed:u64,sec:u64,road:bool){
  let mut sum=File::create(format!("target/{}-{tag}.txt",std::env::args().nth(1).unwrap())).unwrap();
  loop {r.step(1);if let Some(g)=r.green_tick(){
  let frame=r.sim_tick()-g;
+ if frame==1 && std::env::var_os("AX26_BITE").is_some() {
+     r.arm_formula_bite_trial();
+ }
  if frame>230*60&&(frame%30==0||frame==21087){record(r.world(),frame,&mut late);
  if frame%600==0{writeln!(sum,"{} {:?} {:?}",frame,r.classification(),r.confirm_order()).unwrap();}}
  if frame<=35*60{record(r.world(),frame,&mut f);}
@@ -107,6 +110,9 @@ fn solo(style:usize,wet:bool,straight:bool){
  w.spawn_with_driver(car,s,t,driver,sim_core::rng::driver_rng(&Rng::from_seed(3),VehicleId(0))).unwrap();
  w.configure_venue_walls(Some(VENUE)).unwrap();
  let mut f=file(&format!("{}-{style}-{wet}",if straight{"straight"}else{"solo"}));
+ if style == 5 && std::env::var_os("AX26_BITE").is_some() {
+     w.formula_bite_trial_until(120);
+ }
  for t in 1..=15*60{w.step_sim_tick();record(&w,t,&mut f);if w.vehicles()[0].vehicle.state().forward_speed()*3.6>=100. {break;}}
 }
 fn main(){
@@ -117,7 +123,7 @@ fn main(){
  for name in xs[2].split(','){
   let tag=format!("{name}-{seed}-{laps}");
   match name{
-    "solo"=>for i in [5,0,1,2,3,4]{solo(i,false,false);if i==0||i==2{solo(i,true,false)}},
+    "solo"=>{solo(5,false,false);solo(5,false,true);},
     "F"=>grid(FORMULA,Pb2Config::app(false,laps),&tag,seed,s,false),
     "G"=>grid(GT3,Pb2Config::app_gt3(true,laps),&tag,seed,s,false),
     "W"=>{let mut cfg=Pb2Config::app_gt3(true,laps);cfg.surface_condition=sim_track::surface::SurfaceCondition::LightRainWithWets;grid(GT3,cfg,&tag,seed,s,false);},

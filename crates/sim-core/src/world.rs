@@ -249,6 +249,7 @@ pub struct World {
     input_buf: Vec<ControlInput>,
     /// [`World::step_sim_tick_with`] が overrides 配列を組み立てるための使い回しバッファ。
     override_scratch: Vec<Option<ControlInput>>,
+    formula_bite_trial_until: u64,
     /// Driver フェーズが読む「同一 tick の全車の真値」（TASK-3-8）。毎 tick 再確保しない。
     neighbour_scratch: Vec<NeighbourTruth>,
     /// Scratch of confirmed laps per car for the observation (Phase 5 Amendment 7).
@@ -450,6 +451,7 @@ impl World {
             car_line: Vec::new(),
             input_buf: Vec::new(),
             override_scratch: Vec::new(),
+            formula_bite_trial_until: 0,
             neighbour_scratch: Vec::new(),
             laps_scratch: Vec::new(),
             lap_credit: Vec::new(),
@@ -1833,6 +1835,13 @@ impl World {
         });
         (n, impulse)
     }
+    /// Isolated experiment: grant the original electronic driver a firmer launch bite.
+    /// No normal caller arms this. Expiration uses absolute 60 Hz sim ticks.
+    #[doc(hidden)]
+    pub fn formula_bite_trial_until(&mut self, until: u64) {
+        self.formula_bite_trial_until = until;
+    }
+
     fn step_sim_tick_overrides_observed<F>(
         &mut self,
         overrides: &[Option<ControlInput>],
@@ -2085,6 +2094,57 @@ impl World {
         }
 
         // 物理フェーズ: 同じ ControlInput を PHYSICS_TICKS_PER_SIM_TICK 物理 tick 保持する。
+        // An unchanged planner/pedal request is mandatory for this trial. The first
+        // three metres per second use the original speed-tapered bite curve, with
+        // clutch fraction lower by at most .10 (40% initially engaged -> 50%).
+        // Check measured rear grip/slip and physical occupancy, independently of
+        // the interaction predictor. Any existing hold, brake or override wins.
+        if self.sim_tick < self.formula_bite_trial_until
+            && self.surface_condition == SurfaceCondition::Dry
+        {
+            for (i, input) in inputs.iter_mut().enumerate() {
+                let ego = &self.vehicles[i];
+                if ego.vehicle.params().name != "AX-26"
+                    || overrides.get(i).copied().flatten().is_some()
+                    || self.pit_calls[i].is_some()
+                    || self.track_hazards.get(i).copied().unwrap_or(false)
+                    || self.track_incidents.get(i).copied().unwrap_or(false)
+                    || input.brake > 0.0
+                    || input.throttle < 0.10
+                    || input.gear != 1
+                    || !(0.0 < input.clutch && input.clutch <= 0.60)
+                    || input.steer.abs() > 0.10
+                {
+                    continue;
+                }
+                let state = ego.vehicle.state();
+                let v = state.forward_speed();
+                let frame = self.track.frame_at(ego.coord.s);
+                if !(-0.001..3.0).contains(&v)
+                    || state.forward().dot(frame.tangent) < 0.995
+                    || state.velocity.dot(state.right()).abs() > 0.30
+                    || !state.wheels[2..].iter().all(|w| {
+                        w.grounded && w.load > 0.0 && w.grip_usage < 0.55
+                        && w.slip_ratio.abs() < 0.035
+                        && (w.spin * ego.vehicle.params().tyre.rear.radius - v).abs() < 0.30
+                    })
+                {
+                    continue;
+                }
+                let rear_reserve = state.wheels[2..].iter().all(|w| {
+                    w.friction_limit > 0.0 && (w.force_long.abs() + w.force_lat.abs()) * 1.25
+                        < w.friction_limit * 0.70
+                });
+                let close_ahead = self.vehicles.iter().enumerate().any(|(j, other)| {
+                    if i == j { return false; }
+                    let ds = self.track.signed_delta_s(ego.coord.s, other.coord.s);
+                    ds > -1.0 && ds < 12.0 && (other.coord.t - ego.coord.t).abs() < 2.50
+                });
+                if rear_reserve && !close_ahead {
+                    input.clutch *= 5.0 / 6.0;
+                }
+            }
+        }
         for _ in 0..PHYSICS_TICKS_PER_SIM_TICK {
             self.step_observed(&inputs, observer);
         }

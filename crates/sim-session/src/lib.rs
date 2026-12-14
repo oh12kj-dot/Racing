@@ -1781,6 +1781,14 @@ impl RaceSession {
         self.green_tick
     }
 
+    /// Arm the read-only lab harness's optional first-start clutch experiment.
+    #[doc(hidden)]
+    pub fn arm_formula_bite_trial(&mut self) {
+        if let Some(green) = self.green_tick {
+            self.world.formula_bite_trial_until(green.saturating_add(120));
+        }
+    }
+
     /// The pit window `(open, close)` in seconds after the green flag.
     pub fn pit_window_s(&self) -> (f64, f64) {
         (self.rules.window_open_s, self.rules.window_close_s)
