@@ -4,8 +4,8 @@
 #pragma once
 
 constexpr FShape NewDimensions[]={
-    {137.35,222.25,235.75,94.35,140.3,33.755,33.95, 60.,173.,-3.,95.,54., 77.,88.,96.,99.,96.},
-    {123.75,223.75,216.75,90.05,127.6,33.625,34.675, 80.,162.,13.,81.,48., 51.,76.,87.,91.,83.}
+    {137.35,222.25,236.32,94.35,140.3,33.755,33.95, 60.,173.,-3.,95.,54., 77.,88.,96.,99.,96.},
+    {123.75,223.75,217.21,90.05,127.6,33.625,34.675, 80.,162.,13.,81.,48., 51.,76.,87.,91.,83.}
 };
 
 struct FNewCoach
@@ -21,6 +21,10 @@ struct FNewCoach
     // Deck centreline, fender ridge and lower return are all traced on
     // one surface. The crease on the saloon ends in two squared blisters;
     // the smaller coupe has a higher arch and much lower centreline.
+    static double RearBladeCentre(double H)
+    {
+        return .842+.024*Bell((H-.571)/.107)+.029*Sq(1.-H);
+    }
     FVector Skin(double Q,double U,double V=1.) const
     {
         DressCorner(D,Mid?4:3,Q,U,V);
@@ -61,7 +65,7 @@ struct FNewCoach
             -(Mid?6.6:3.7)*Tuck*Sq(Sq(T));
         const double Rebate=Mid ? 2.2*Bell((V-.735)/.063)*Ease((.60-T)/.19) :
             6.4*Bell((V-.532)/.126)*Ease((.792-T)/.21)+2.15*Bell((V-.341)/.054);
-        const double Shoulder=Front ? (Mid ? 4.3 : 2.5)*Bell((V-.445)/.093)*Bell((T-.72)/.31)
+        const double Shoulder=Front ? (Mid ? 2.75 : 3.95)*Bell((V-(Mid?.619:.476))/.132)*Bell((T-.732)/.251)
             : Rebate+(Mid?10.7:8.6)*Sq(1.-V)+(Mid?2.1:3.1)*Bell((V-.248)/.111)*Ease((T-.52)/.34)
               +(Mid?0.:2.1*Bell((T-.854)/.061)*Bell((V-.382)/.213));
         // A long, draped 982 lens on a rounded quarter, or a short and
@@ -79,7 +83,22 @@ struct FNewCoach
         // varying longitudinal draw-in at the upper and lower returns.
         const double Plane=Front?(Mid?1.74:.8):2.05;
         const double Run=End-D.Axle-40.;
-        const double EndTravel=Depth-Plane+RearPress+(Mid?12.2:6.1)*Sq(Sq(T))*(.62+.38*Sq(1.-V));
+        const double FrontDraw=!Front ? 0. : Mid?
+            -2.28*Bell((V-.547)/.088)*Ease((T-.275)/.31)
+            +2.29*Bell((V-.323)/.167)*Ease((T-.756)/.236) :
+            -2.41*Bell((T-.611)/.118)*Bell((V-.268)/.199)
+            +2.76*Bell((T-.802)/.177)*Bell((V-.348)/.194);
+        double EndTravel=Depth-Plane+RearPress+FrontDraw+(Mid?12.2:6.1)*Sq(Sq(T))*(.62+.38*Sq(1.-V));
+        if(!Front && !Mid && T>.7 && V<.7)
+        {
+            // Form a tangent land beneath the vertical reflector. In
+            // rear three-quarter view a sharp S-bend in the old bumper
+            // made the straight lamp appear folded through its centre.
+            const double Land=Ease((T-.702)/.096)*Ease((.986-T)/.068)
+                *Ease((V-.052)/.129)*Ease((.682-V)/.112);
+            const double Span=T-RearBladeCentre(V);
+            EndTravel=FMath::Lerp(EndTravel,21.68-12.1*(V-.342)+52.1*Span,Land);
+        }
         // A monotone longitudinal sweep keeps the welded fender normal
         // from turning backwards when a corner is heavily tucked.
         const double Along=Sat((A-D.Axle-40.)/Run);
@@ -147,19 +166,25 @@ struct FNewCoach
                 // Laid-back headlight wells in the front wings, not in
                 // the bumper below. Four points around a deep projector.
                 const auto Patch=[&](double U,double V){return FVector(Seam+30.5*(1.+V),S*(.773+.227*U),1.);};
-                const auto Well=[&](double U,double V){return Patch(.687*U-.14*V,.73*V-.074-.126*U);};
+                const auto Well=[&](double U,double V){return Patch(.747*U-.169*V,.803*V-.105-.164*U);};
                 const auto Lens=[&](double U,double V){const FVector C=Well(U,V); return Skin(C.X,C.Y);};
                 const FVector Out=FVector(.39,S*.15,1.).GetSafeNormal();
-                Recess(Patch,Well,EPressFace::Deck,Out,.86,6.,Paint,Black,true);
+                Recess(Patch,Well,EPressFace::Deck,Out,.791,6.,Paint,Black,true);
                 // Projector is aimed out of the sloping well; the outer
                 // four elements have separate reflector surfaces.
                 const FVector Centre=Lens(.025,.01)-Out*3.65;
-                Optics.Projector(M,Centre,FVector(.643,.13*S,.85),5.2);
-                for(double H:{-.55,.55}) for(double V:{-.48,.48})
+                Optics.Projector(M,Centre,FVector(.694,.13*S,.85),5.58);
+                // The leading trim and inner housing are visible through a
+                // single laid-back outer cover, not four dots on the fender.
+                Optics.Reflectors.Patch(4,29,[&](int J,int K){
+                    const double U=K/14.-1.;
+                    return Lens(.617*U,.762-.218*Sq(U)-.041*J)-Out*(1.68+.216*J);
+                },FColor(124,128,134,124));
+                for(double H:{-.567,.567}) for(double V:{-.537,.49})
                 {
                     const FVector L=Lens(H,V)-Out*1.7;
                     Optics.Reflectors.Rod(L-Out*2.,L,1.72,Steel,12);
-                    M.Oval(L+.18*Out,{1.55,1.15,.74},Ice,12);
+                    M.Oval(L+.18*Out,{1.33,1.03,.67},FColor(126,151,163,61),12);
                 }
             }
             // Arches wrap the real world-space hub positions. A short
@@ -266,7 +291,7 @@ struct FNewCoach
             MirrorAssembly(M,Mid?4:3,Skin(Windows[Mid?4:3].Foot-1.,S,.969),S,Paint);
             M.Patch(2,48,[&](int J,int K){
                 const double T=K/47.;
-                return Skin(FMath::Lerp(D.Cowl,D.Nose-7.,T),S*((Mid?.59:.74)-T*(Mid?.15:.19)+J*.004))+.135*Z;
+                return Skin(FMath::Lerp(D.Cowl,D.Nose-(Mid?9.:1.6),T),S*((Mid?.59:.74)-T*(Mid?.15:.19)+J*.005))+.144*Z;
             },Hide);
         }
         Apron(*this,.17);
@@ -367,10 +392,10 @@ struct FNewCoach
             const auto Well=[&](double U,double V){
                 const double T=U*S;
                 if(Pipes) return P(.878*U,.796*V);
-                if(Kidney) return P(.903*U*(1.+.054*V),.600*V-.117+.041*T);
+                if(Kidney) return P(.922*U*(1.+.064*V),.656*V-.097+.019*T);
                 if(Lamp)
                 {
-                    if(Front) return P(.928*U, (.419+.116*T)*V+.231*T+.064);
+                    if(Front) return P(.914*U+.067*S*V,(.438+.077*T)*V+.27*T+.116);
                     if(Mid)
                     {
                         const double Off=.35+.65*(.5+.5*T);
@@ -386,13 +411,13 @@ struct FNewCoach
                 }
                 if(Mid)
                 {
-                    if(Centre) return P((.807-.115*V)*U,.371*V-.323);
-                    return P(.869*U-.042*S*V+.006*S,.509*V-.13-.198*Bell((.69+.31*T-.78)/.24));
+                    if(Centre) return P((.812-.128*V)*U,.429*V-.273);
+                    return P(.896*U-.062*S*V-.024*S,.519*V-.039-.114*Bell((.69+.31*T-.78)/.24));
                 }
-                return P(.886*U*(1.-.043*V)+.034*S*V,(Centre?.826:.769)*V-.025);
+                return P(.898*U*(1.-.05*V)+(Centre?0.:.056*S*V),(Centre?.827:.739)*V+(Centre?-.026:.014));
             };
             const auto Rim=[&](double U,double V){const FVector C=Well(U,V);return Skin(C.X,C.Y,C.Z);};
-            Recess(P,Well,EPressFace::End,Out,Pipes?.34:Kidney?.32:Lamp?(Mid?.719:Front?.46:.52):Mid?.214:.18,
+            Recess(P,Well,EPressFace::End,Out,Pipes?.34:Kidney?.217:Lamp?(Mid?.719:Front?.491:.52):Mid?.248:.148,
                 Lamp?5.8:Pipes?16.:10.,Surround,Pipes?Carbon:Black,Lamp);
             if(Pipes)
             {
@@ -430,8 +455,8 @@ struct FNewCoach
                 {
                     const FVector C=Rim(.24*S,.17)-Out*3.64;
                     Optics.Projector(M,C,X+.57*S*Y+.056*Z,4.37);
-                    Line(-.83,-.19,-.38,-.03,.75,Ice); Line(-.38,-.03,-.04,-.51,.86,Ice);
-                    Line(-.04,-.51,.5,-.54,.86,Ice); Line(.5,-.54,.705,.49,.95,Ice);
+                    Line(-.786,-.151,-.392,-.199,.55,Ice); Line(-.392,-.199,-.054,-.493,.81,Ice);
+                    Line(-.054,-.493,.517,-.567,1.06,Ice); Line(.517,-.567,.685,.463,1.18,Ice);
                     Line(.74,.52,.849,.38,.51,FColor(150,88,26,68));
                 }
                 else if(Mid)
@@ -488,35 +513,50 @@ struct FNewCoach
             }
             if(Mid&&!Centre)
             {
-                // A pair of projecting horizontal fins straddles the side duct.
-                for(double V:{-.43,.18,.72})
+                // A pair of deep graphite vanes below the slim bright upper strip.
+                for(double V:{-.33,.354})
                     M.Patch(5,33,[&](int J,int K){
-                        const double Dp[]={5.6,1.25,.71,1.26,4.9},Offset[]={-.067,-.078,0.,.075,.084};
+                        const double Dp[]={6.9,1.25,.71,1.26,5.9},Offset[]={-.094,-.101,0.,.092,.104};
                         return Rim(.978*(K/16.-1.),V+Offset[J])-Out*Dp[J];
                     },FColor(51,55,59,120));
                 M.Patch(3,31,[&](int J,int K){
-                    return Rim(S*(-.69+1.36*K/30.),.706+.052*J)-Out*.46;
+                    return Rim(S*(-.829+1.612*K/30.),.731+.057*J)-Out*.52;
                 },Steel);
                 for(double U:{-.46,.46})
                     M.Rod(Rim(U,-.95)-Out*4.2,Rim(U,.95)-Out*4.2,.53,Carbon,6);
                 return;
             }
-            const int Rows=Kidney?2:Mid?2:3;
+            const int Rows=Kidney?1:Mid?2:3;
             for(int I=-Rows;I<=Rows;++I)
             {
-                const double V=.707*I/Rows;
+                const double V=(Kidney?.563:.707)*I/Rows;
                 M.Patch(4,23,[&](int J,int K){
                     const double Dp[]={6.,2.9,2.9,5.1},Offset[]={-.052,-.042,.044,.061};
-                    return Rim(.932*(K/11.-1.),V+Offset[J])-Out*Dp[J];
+                    return Rim(.932*(K/11.-1.),V+Offset[J]*(Kidney?2.15:1.))-Out*Dp[J];
                 },Kidney?FColor(43,46,51,102):Black);
             }
-            if(!Kidney)
+            if(Kidney) {
+                // Three deep horizontal rails with an inset rim; the lip
+                // and ribs change direction with the twin apertures.
+                M.Patch(3,56,[&](int J,int K) {
+                    const double A=2.*UE_DOUBLE_PI*K/56.;
+                    const double R=.987-.031*J;
+                    return Rim(R*FMesh::Round(FMath::Cos(A),.217),R*FMesh::Round(FMath::Sin(A),.217))
+                        -Out*(J==1?.19:.84);
+                },FColor(43,45,48,128),true);
+            } else {
                 for(int K=-4;K<=4;++K) M.Rod(Rim(K*.186,-.79)-Out*5.,Rim(K*.186,.79)-Out*5.,.31,Carbon,5);
+                if(!Mid && Centre) for(double Side:{-1.,1.})
+                    M.Patch(4,19,[&](int J,int K) {
+                        const double T=K/18.;
+                        return Rim(Side*(.682-.116*T+.017*J),-.897+1.815*T)-Out*(J==0||J==3?4.4:1.08);
+                    },Hide);
+            }
         };
         if(Front)
         {
-            const double Bottom=Mid?.775:.483;
-            const double Centre=Mid?.427:.517;
+            const double Bottom=Mid?.766:.492;
+            const double Centre=Mid?.409:.519;
             Tile(-Centre,Centre,0.,Bottom,ETile::Intake);
             if(Mid) Tile(-1.,1.,Bottom,1.,ETile::Paintwork);
             for(double S:{-1.,1.})
@@ -533,22 +573,29 @@ struct FNewCoach
                     // Trapezoidal struts are independent of the recessed louvres.
                     M.Patch(4,34,[&](int J,int K){
                         const double T=K/33.;
-                        return At(S*(.935*T),.019+.032*J,-.54);
+                        return At(S*(.953*T),.009+.026*J,-.54);
                     },Carbon);
                     M.Patch(7,6,[&](int J,int K){
                         const double T=J/6.,U=K/5.;
-                        return At(S*(.383-.096*T+(.084+.068*T)*U),.069+.333*T,-.54);
+                        return At(S*(.373-.104*T+(.064+.073*T)*U),.066+.431*T,-.49-.622*FMath::Sin(U*UE_DOUBLE_PI));
                     },Carbon);
                     M.Patch(3,33,[&](int J,int K){
-                        return At(S*.303*K/32.,.398+.02*J,-.5);
+                        return At(S*.303*K/32.,.456+.018*J,-.5);
                     },Carbon);
                 }
             }
-            if(!Mid)
+            if(Mid) {
+                // Close the bonnet cut across the curved nose, above the
+                // opening and below the inclined headlamp assemblies.
+                M.Patch(2,53,[&](int J,int K) {
+                    const double U=K/26.-1.;
+                    return Skin(D.Nose-2.1-6.9*Sq(Sq(U))+J*.44,.44*U)+Z*.172;
+                },Hide);
+            } else
             {
                 M.Patch(4,49,[&](int J,int K){
-                    const double U=(K/24.-1.)*.55;
-                    return At(U,.408+.021*J,-.51)-Z*(1.7*Sq(U));
+                    const double U=(K/24.-1.)*.476;
+                    return At(U,.427+.017*J,-.51)-Z*(1.851*Sq(U));
                 },Black);
                 M.Patch(2,49,[&](int J,int K){return At(.87*(K/24.-1.),.931+.006*J,-.22);},Hide);
                 // The front plate is fixed to the bridge between the two air paths.
@@ -611,8 +658,7 @@ struct FNewCoach
                     // Keep the outer walls straight in projection even
                     // where the shoulder of the press indents underneath.
                     const double Height=.372+(T-.5)*H;
-                    const double U=.842+.024*Bell((Height-.571)/.107)+.029*Sq(1.-Height)
-                        +V*Span*(.83+.17*FMath::Sin(T*UE_DOUBLE_PI));
+                    const double U=RearBladeCentre(Height)+V*Span*(.83+.17*FMath::Sin(T*UE_DOUBLE_PI));
                     return At(S*U,Height,-.26-(L==0?.85*(1.-Sq(V)):L==1?1.28:1.91));
                 },L==0?Hide:L==1?Black:Ruby);
                 M.Patch(8,38,[&](int J,int K){

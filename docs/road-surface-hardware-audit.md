@@ -126,6 +126,32 @@ the manufacturer's brake wiring sequence or to photographic exposure:
   turn the lamp farther onto the quarter panel. Seat the thin guide
   above cells in the smoked lower trough instead of exposed red ticks.
 
+### Front view and end planes
+
+- [A90 front](https://global.toyota/pages/news/images/2019/05/17/1300/rendition/20190517_01_03_W610_H407.jpg):
+  raise the central opening toward the two pointed lamp ends, carry the
+  wing grooves into the housings and form open diamond cells.
+- [RZ34 grille](https://wieck-nissanao-production.s3.amazonaws.com/photos/5c3cbcca5a37b74f3d2ad3851761775a5e5c8317/thumbnail-720x404.jpg)
+  and [lamp](https://wieck-nissanao-production.s3.amazonaws.com/photos/21bbbe658971ee10e7027e4e3e1ff5e6b879579d/thumbnail-720x404.jpg):
+  separate the silver-edged upper cells from the dark lower radiator
+  path; independent upper and lower eyebrow arcs and amber outer return.
+- [S650 face](https://www.assets.ford.com/adobe/assets/urn:aaid:aem:90e46266-9516-4cef-9fe7-f7821eab0b04/as/2026_Mustang_05_orfy.webp):
+  enlarge the central grille, open staggered six-sided cells and draw
+  the two lower corners into the broad crease beneath the lamps.
+- [G87 outboard return](https://content.presspage.com/uploads/3243/e6697597-1845-48be-a0ab-bc46edcf3f1a/800_P90553556_highRes_the-new-bmw-m2-06-20.jpg?10000):
+  re-form the twin apertures around three horizontal rails and deepen
+  the lower struts. A follow-up rear three-quarter inspection showed a
+  kink in a reflector; the bumper now has a continuous tangent beneath it.
+- [982 leading lens](https://newsroom.porsche.com/.imaging/mte/porsche-templating-theme/teaser_original_720/dam/US-local/Vehicles/718/GT_Silver_Cayman_GTS_4.0/Details/GT_Silver_Cayman_GTS_4.0_069_4E9A3485.jpg/jcr:content/GT_Silver_Cayman_GTS_4.0_069_4E9A3485.jpg):
+  extend the inclined recess, seat its inner trim and rebuild the lower
+  bridge and vanes. This is a different construction from a vertical
+  headlight in the bumper face.
+
+Recheck extremities after every change to end-panel draw. The solid
+and glass export spans 438.09 / 438.00 / 481.09 / 458.00 / 440.50 cm.
+These are measured extents of the generated meshes, not accuracy claims.
+No wheel-centre, simulation, pit or collision shape was modified.
+
 ### Cabin, clearance and what the checks cover
 
 The earlier generic readout obscured the production instruments. The
@@ -137,8 +163,8 @@ and topology, not visibility from every possible passenger camera.
 The road numbers use individual glyphs and a recessed support, rather
 than segment figures and a plate floating forward of the bumper.
 
-Latest CPU counts in the order above: 183,332 / 171,360 / 196,388 /
-198,320 / 191,308 triangles before the separate brake layer. The
+Latest CPU counts in the order above: 186,044 / 171,952 / 193,968 /
+198,456 / 191,236 triangles before the separate brake layer. The
 brake inserts add 496 / 320 / 1,296 / 1,536 / 336. All exported positions
 and normals were finite, no zero-area triangles, and the lit portions
 had symmetric lateral bounds. These numbers use the export scope above,
