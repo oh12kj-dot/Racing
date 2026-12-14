@@ -50,8 +50,7 @@ public:
 	bool RunInputCheck(uint32 Laps, bool bMouse, bool bRain, bool bDamage, bool bFormula = false, bool bRoad = false);
 
 private:
-	TSharedRef<SButton> MakeRaceCard(uint32 Laps, const TCHAR* Title, const TCHAR* Rule,
-		const TCHAR* Extra, const FLinearColor& Accent);
+	TSharedRef<SButton> MakeRaceCard(const TCHAR* Key, bool bFeature, const FLinearColor& Accent, TFunction<void()> Click);
 	FRaceStartActions Actions;
 	TSharedPtr<SButton> FormulaRace, FormulaFeature, RoadRace;
 	TSharedPtr<SButton> ShortRace;

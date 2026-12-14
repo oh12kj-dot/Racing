@@ -1,6 +1,6 @@
 #include "RaceStartMenu.h"
 #include "RoadSportRoster.h"
-#include "RaceDisplayPresets.h"
+#include "Styling/SlateTypes.h"
 
 #include "Brushes/SlateColorBrush.h"
 #include "InputCoreTypes.h"
@@ -11,7 +11,7 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/SBoxPanel.h"
-#include "Widgets/SOverlay.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
 #include "Widgets/Text/STextBlock.h"
 
 namespace
@@ -86,176 +86,150 @@ FReply SRaceMenuReturnPrompt::OnKeyDown(const FGeometry&, const FKeyEvent& Event
     return FReply::Unhandled();
 }
 
+namespace
+{
+    const FLinearColor Red(.99f,.22f,.15f);
+    const FLinearColor Ice(.42f,.77f,1.f);
+    const FButtonStyle& Tile()
+    {
+        static const FButtonStyle Style = FButtonStyle()
+            .SetNormal(FSlateRoundedBoxBrush(FLinearColor(.058f,.078f,.108f),6.f))
+            .SetHovered(FSlateRoundedBoxBrush(FLinearColor(.095f,.134f,.18f),6.f))
+            .SetPressed(FSlateRoundedBoxBrush(FLinearColor(.12f,.17f,.23f),6.f))
+            .SetNormalPadding(FMargin(0.f)).SetPressedPadding(FMargin(0.f));
+        return Style;
+    }
+    TSharedRef<SBorder> Panel(TSharedRef<SWidget> W, FMargin Pad)
+    {
+        static const FSlateRoundedBoxBrush Brush(FLinearColor(.034f,.048f,.071f),9.f);
+        return SNew(SBorder).BorderImage(&Brush).Padding(Pad)[W];
+    }
+    TSharedRef<SWidget> Header(const TCHAR* Label, const TCHAR* Title, const TCHAR* Note, FLinearColor Accent)
+    {
+        static const FSlateColorBrush Bar(FLinearColor::White);
+        return SNew(SVerticalBox)
+            + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,11)
+                [SNew(SBox).HeightOverride(3.f)[SNew(SBorder).Padding(0.f).BorderImage(&Bar).BorderBackgroundColor(Accent)]]
+            + SVerticalBox::Slot().AutoHeight()[Text(Label,12,Accent,true)]
+            + SVerticalBox::Slot().AutoHeight()[Text(Title,30,Paper,true)]
+            + SVerticalBox::Slot().AutoHeight().Padding(0,2,0,0)[Text(Note,14,Muted)];
+    }
+}
+
 void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
 {
-	Actions = MoveTemp(InActions);
-	const auto ResolutionRow = SNew(SHorizontalBox);
-	for (int32 I = 0; I < RaceDisplayPresets::Count; ++I)
-	{
-		const auto& P = RaceDisplayPresets::Table[I];
-		ResolutionRow->AddSlot().AutoWidth().Padding(0.f, 0.f, I+1 < RaceDisplayPresets::Count ? 5.f : 0.f, 0.f)
-			[Control(P.Label, [this, Size=P.Output, bUpscaled=P.bUpscaled]() { Actions.SelectResolution(Size, bUpscaled); })];
-	}
-	ShortRace = MakeRaceCard(5, TEXT("5 LAPS"), TEXT("NO PIT STOPS"), TEXT("Press 5 or click to start"), Lime);
-	FeatureRace = MakeRaceCard(8, TEXT("8 LAPS"), TEXT("1 MANDATORY PIT STOP"),
-		TEXT("Pit on laps 3-5  |  Press 8 or click"), Gold);
+    Actions = MoveTemp(InActions);
+    ShortRace = MakeRaceCard(TEXT("5"),false,Red,[this](){ Actions.Start(5); });
+    FeatureRace = MakeRaceCard(TEXT("8"),true,Red,[this](){ Actions.Start(8); });
+    FormulaRace = MakeRaceCard(TEXT("F"),false,Ice,[this](){ Actions.Formula(5); });
+    FormulaFeature = MakeRaceCard(TEXT("G"),true,Ice,[this](){ Actions.Formula(8); });
+    RoadRace = MakeRaceCard(TEXT("T"),false,Gold,[this](){ Actions.Road(); });
 
-	ChildSlot
-	[
-		SNew(SBorder).BorderImage(&Background()).Padding(FMargin(24.f))
-		[
-			SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
-			[
-				SNew(SBox).WidthOverride(734.f)
-				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 5.f)
-					[Text(TEXT("AOYAMA RING  /  GT3 + FORMULA + ROAD"), 20, Lime, true)]
-					+ SVerticalBox::Slot().AutoHeight()
-					[Text(TEXT("RACE SPECTATOR"), 50, Paper, true)]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 24.f)
-                    [Text(TEXT("GT3  /  Choose the weather and race format."), 20, Muted)]
-                    + SVerticalBox::Slot().AutoHeight().Padding(0.f,0.f,0.f,8.f)
+    const auto Weather = [this](const TCHAR* Label,bool bRain)
+    {
+        return SNew(SButton).ButtonStyle(&Tile()).IsFocusable(false).ClickMethod(EButtonClickMethod::MouseDown)
+            .ContentPadding(FMargin(9,5)).OnClicked_Lambda([this,bRain](){ return SetWeather(bRain); })
+            [SNew(STextBlock).Text(FText::FromString(Label)).Font(FCoreStyle::GetDefaultFontStyle("Bold",13))
+            .ColorAndOpacity_Lambda([this,bRain]() -> FSlateColor { return bRainSelected==bRain ? (bRain ? Ice : Lime) : Muted; })];
+    };
+    RainChoice = Weather(TEXT("Light rain"),true);
+    DamageChoice = SNew(SButton).ButtonStyle(&Tile()).IsFocusable(false).ClickMethod(EButtonClickMethod::MouseDown)
+        .ContentPadding(FMargin(9,5)).OnClicked_Lambda([this](){return ToggleDamage();})
+        [SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",13))
+        .ColorAndOpacity_Lambda([this]() -> FSlateColor { return bDamageSelected ? Red : Muted; })
+        .Text_Lambda([this](){ return FText::FromString(bDamageSelected ? TEXT("Damage on") : TEXT("Damage off")); })];
+
+    const auto GT3 = Panel(SNew(SVerticalBox)
+        + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,15)[Header(TEXT("01   /   GRAND TOURING"),TEXT("GT3"),TEXT("Purpose-built GT race cars"),Red)]
+        + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,6)[ShortRace.ToSharedRef()]
+        + SVerticalBox::Slot().AutoHeight()[FeatureRace.ToSharedRef()]
+        + SVerticalBox::Slot().AutoHeight().Padding(0,13,0,5)[Text(TEXT("GT3 WEATHER & DAMAGE"),11,Red,true)]
+        + SVerticalBox::Slot().AutoHeight()
+        [SNew(SHorizontalBox)
+          + SHorizontalBox::Slot().AutoWidth().Padding(0,0,5,0)[Weather(TEXT("Clear"),false)]
+          + SHorizontalBox::Slot().AutoWidth().Padding(0,0,5,0)[RainChoice.ToSharedRef()]
+          + SHorizontalBox::Slot().AutoWidth()[DamageChoice.ToSharedRef()]]
+        + SVerticalBox::Slot().AutoHeight().Padding(0,7,0,0)
+        [SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular",12)).ColorAndOpacity(Muted)
+        .Text_Lambda([this](){return FText::FromString(bRainSelected ? TEXT("Wet tyres  /  fixed for the race") : TEXT("Slick tyres  /  fixed for the race"));})],
+        FMargin(16.f));
+    const auto Formula = Panel(SNew(SVerticalBox)
+        + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,15)[Header(TEXT("02   /   SINGLE-SEATER"),TEXT("Formula AX-26"),TEXT("Open-wheel cars  /  dry track"),Ice)]
+        + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,6)[FormulaRace.ToSharedRef()]
+        + SVerticalBox::Slot().AutoHeight()[FormulaFeature.ToSharedRef()],
+        FMargin(16.f));
+    const FString RoadNote = FString::Printf(TEXT("%d street models  /  dry track"),RoadSportRoster::FamilyCount);
+    const auto Road = Panel(SNew(SVerticalBox)
+        + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,15)[Header(TEXT("03   /   PRODUCTION"),TEXT("Road Sport"),*RoadNote,Gold)]
+        + SVerticalBox::Slot().AutoHeight()[RoadRace.ToSharedRef()]
+        + SVerticalBox::Slot().AutoHeight().Padding(0,14,0,4)[Text(TEXT("REVERSED PERFORMANCE GRID"),11,Gold,true)]
+        + SVerticalBox::Slot().AutoHeight()[Text(TEXT("Fastest cars start at the back."),13,Muted)],
+        FMargin(16.f));
+
+    ChildSlot
+    [
+        SNew(SBorder).BorderImage(&Background()).Padding(24.f)
+        [
+            SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
+            [
+                SNew(SBox).WidthOverride(1080.f)
+                [
+                    SNew(SVerticalBox)
+                    + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,25)
                     [
                         SNew(SHorizontalBox)
-                        + SHorizontalBox::Slot().AutoWidth().Padding(0,0,8,0).VAlign(VAlign_Center)
-                        [Text(TEXT("WEATHER"), 14, Muted, true)]
-                        + SHorizontalBox::Slot().AutoWidth().Padding(0,0,6,0)
+                        + SHorizontalBox::Slot().FillWidth(1.f)
                         [
-                            SNew(SButton).IsFocusable(false).ClickMethod(EButtonClickMethod::MouseDown)
-                            .ButtonColorAndOpacity_Lambda([this](){return bRainSelected ? FLinearColor(.25f,.28f,.32f) : Lime;})
-                            .OnClicked_Lambda([this](){return SetWeather(false);})
-                            [Text(TEXT("晴れ / CLEAR"), 16, Paper, true)]
+                            SNew(SVerticalBox)
+                            + SVerticalBox::Slot().AutoHeight()[Text(TEXT("RS  /  LIVE RACE SERIES"),13,Red,true)]
+                            + SVerticalBox::Slot().AutoHeight()[Text(TEXT("Race Spectator"),50,Paper,true)]
+                            + SVerticalBox::Slot().AutoHeight().Padding(0,2,0,0)[Text(TEXT("Pick a class and race format to start."),17,Muted)]
                         ]
-                        + SHorizontalBox::Slot().AutoWidth()
-                        [
-                            SAssignNew(RainChoice,SButton).IsFocusable(false).ClickMethod(EButtonClickMethod::MouseDown)
-                            .ButtonColorAndOpacity_Lambda([this](){return bRainSelected ? FLinearColor(.18f,.53f,.78f) : FLinearColor(.25f,.28f,.32f);})
-                            .OnClicked_Lambda([this](){return SetWeather(true);})
-                            [Text(TEXT("小雨 / LIGHT RAIN"), 16, Paper, true)]
-                        ]
-                        + SHorizontalBox::Slot().FillWidth(1.f).Padding(10,0,0,0).VAlign(VAlign_Center)
-                        [
-                            SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular",13)).ColorAndOpacity(Muted)
-                            .Text_Lambda([this](){return FText::FromString(bRainSelected ?
-                                TEXT("Wet tyres  |  Conditions fixed") : TEXT("Slick tyres  |  Conditions fixed"));})
-                        ]
-                    ]
-                    + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,15)
-                    [
-                        SNew(SHorizontalBox)
-                        + SHorizontalBox::Slot().AutoWidth().Padding(0,0,8,0)
-                        [
-                            SAssignNew(DamageChoice,SButton).IsFocusable(false).ClickMethod(EButtonClickMethod::MouseDown)
-                            .OnClicked_Lambda([this](){return ToggleDamage();})
-                            [
-                                SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",13)).ColorAndOpacity(Paper)
-                                .Text_Lambda([this](){return FText::FromString(bDamageSelected ?
-                                    TEXT("接触ダメージ：ON") : TEXT("接触ダメージ：OFF"));})
-                            ]
-                        ]
-                        + SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
-                        [Text(TEXT("Optional  |  Severe impacts can cost power"), 13, Muted)]
+                        + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Bottom)
+                        [Panel(SNew(SVerticalBox)
+                            + SVerticalBox::Slot().AutoHeight()[Text(TEXT("TRACK  /  01"),11,Muted,true)]
+                            + SVerticalBox::Slot().AutoHeight().Padding(0,2,0,0)[Text(TEXT("AOYAMA RING"),20,Paper,true)],FMargin(16,11))]
                     ]
                     + SVerticalBox::Slot().AutoHeight()
                     [
                         SNew(SHorizontalBox)
-                        + SHorizontalBox::Slot().FillWidth(1.f).Padding(0.f, 0.f, 6.f, 0.f)[ShortRace.ToSharedRef()]
-						+ SHorizontalBox::Slot().FillWidth(1.f).Padding(6.f, 0.f, 0.f, 0.f)[FeatureRace.ToSharedRef()]
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 9.f, 0.f, 0.f)
-                    [
-                        SNew(SHorizontalBox)
-                        + SHorizontalBox::Slot().FillWidth(1.f).Padding(0.f,0.f,6.f,0.f)
-                        [
-                            SAssignNew(FormulaRace,SButton).IsFocusable(false).ClickMethod(EButtonClickMethod::MouseDown)
-                            .ContentPadding(FMargin(14,9)).ButtonColorAndOpacity(FLinearColor(.045f,.15f,.23f))
-                            .OnClicked_Lambda([this]() { Actions.Formula(5); return FReply::Handled(); })
-                            [
-                                SNew(SVerticalBox)
-                                + SVerticalBox::Slot().AutoHeight()
-                                [Text(TEXT("F   /   FORMULA   ·   5 LAPS"), 18, Lime, true)]
-                                + SVerticalBox::Slot().AutoHeight().Padding(0,3,0,0)
-                                [Text(TEXT("AX-26  /  DRY  /  NO STOPS"), 14, Paper, true)]
-                            ]
-                        ]
-                        + SHorizontalBox::Slot().FillWidth(1.f).Padding(6.f,0.f,0.f,0.f)
-                        [
-                            SAssignNew(FormulaFeature,SButton).IsFocusable(false).ClickMethod(EButtonClickMethod::MouseDown)
-                            .ContentPadding(FMargin(14,9)).ButtonColorAndOpacity(FLinearColor(.045f,.15f,.23f))
-                            .OnClicked_Lambda([this]() { Actions.Formula(8); return FReply::Handled(); })
-                            [
-                                SNew(SVerticalBox)
-                                + SVerticalBox::Slot().AutoHeight()
-                                [Text(TEXT("G   /   FORMULA   ·   8 LAPS"), 18, Lime, true)]
-                                + SVerticalBox::Slot().AutoHeight().Padding(0,3,0,0)
-                                [Text(TEXT("AX-26  /  DRY  /  1 STOP L3-5"), 14, Paper, true)]
-                            ]
-                        ]
+                        + SHorizontalBox::Slot().FillWidth(1.f).Padding(0,0,8,0)[GT3]
+                        + SHorizontalBox::Slot().FillWidth(1.f).Padding(4,0,4,0)[Formula]
+                        + SHorizontalBox::Slot().FillWidth(1.f).Padding(8,0,0,0)[Road]
                     ]
-                    + SVerticalBox::Slot().AutoHeight().Padding(0,9,0,0)
-                    [
-                        SAssignNew(RoadRace,SButton).IsFocusable(false).ClickMethod(EButtonClickMethod::MouseDown)
-                        .ContentPadding(FMargin(14,9)).ButtonColorAndOpacity(FLinearColor(.14f,.115f,.045f))
-                        .OnClicked_Lambda([this]() { Actions.Road(); return FReply::Handled(); })
-                        [
-                            SNew(SVerticalBox)
-                            + SVerticalBox::Slot().AutoHeight()
-                            [Text(TEXT("T   /   ROAD SPORT   ·   5 LAPS"),18,Gold,true)]
-                            + SVerticalBox::Slot().AutoHeight().Padding(0,3,0,0)
-                            [Text(*FString::Printf(TEXT("%d MODELS  /  NO PITS  /  FASTEST AT THE BACK"),RoadSportRoster::FamilyCount),14,Paper,true)]
-                        ]
-                    ]
-                    + SVerticalBox::Slot().AutoHeight().Padding(0.f, 13.f, 0.f, 8.f)
-					[
-						SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold", 14))
-							.ColorAndOpacity(Muted).Text_Lambda([this]() { return Actions.DisplayStatus(); })
-					]
-					+ SVerticalBox::Slot().AutoHeight()
-					[
-						ResolutionRow
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 5.f, 0.f, 0.f)
-					[
-						SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 5.f, 0.f)
-						[Control(TEXT("Windowed"), [this]() { Actions.SelectWindowMode(EWindowMode::Windowed); })]
-						+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 5.f, 0.f)
-						[Control(TEXT("Borderless"), [this]() { Actions.SelectWindowMode(EWindowMode::WindowedFullscreen); })]
-						+ SHorizontalBox::Slot().AutoWidth()
-						[Control(TEXT("Fullscreen"), [this]() { Actions.SelectWindowMode(EWindowMode::Fullscreen); })]
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 12.f, 0.f, 0.f)
-					[
-                        SNew(SHorizontalBox)
-                        + SHorizontalBox::Slot().AutoWidth()[Control(TEXT("設定  F8"),[this](){Actions.Settings();})]
-                        + SHorizontalBox::Slot().AutoWidth().Padding(12,0,0,0).VAlign(VAlign_Center)
-                            [Text(TEXT("F9  Resolution    F10  Window mode    Esc  Exit"),13,Muted)]
-                    ]
-				]
-			]
-		]
-	];
+                    + SVerticalBox::Slot().AutoHeight().Padding(0,14,0,0)
+                    [Panel(SNew(SHorizontalBox)
+                        + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+                        [SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",12)).ColorAndOpacity(Muted)
+                        .Text_Lambda([this](){return Actions.DisplayStatus();})]
+                        + SHorizontalBox::Slot().FillWidth(1.f).HAlign(HAlign_Right).VAlign(VAlign_Center).Padding(16,0,14,0)
+                        [Text(TEXT("F9  Resolution     F10  Window mode     Esc  Exit"),12,Muted)]
+                        + SHorizontalBox::Slot().AutoWidth()[Control(TEXT("Settings  [F8]"),[this](){Actions.Settings();})],
+                        FMargin(16,9))]
+                ]
+            ]
+        ]
+    ];
 }
 
-TSharedRef<SButton> SRaceStartMenu::MakeRaceCard(uint32 Laps, const TCHAR* Title, const TCHAR* Rule,
-	const TCHAR* Extra, const FLinearColor& Accent)
+TSharedRef<SButton> SRaceStartMenu::MakeRaceCard(const TCHAR* Key, bool bFeature,
+    const FLinearColor& Accent, TFunction<void()> Click)
 {
-	return SNew(SButton)
-		.ClickMethod(EButtonClickMethod::MouseDown)
-		.ContentPadding(FMargin(22.f, 15.f))
-		.ButtonColorAndOpacity(FLinearColor(0.20f, 0.24f, 0.29f))
-		.OnClicked_Lambda([this, Laps]()
-		{
-			Actions.Start(Laps);
-			return FReply::Handled();
-		})
-		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight()[Text(Title, 39, Accent, true)]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f, 0.f, 0.f)[Text(Rule, 17, Paper, true)]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 12.f, 0.f, 0.f)[Text(Extra, 14, Muted)]
-		];
+    return SNew(SButton).ButtonStyle(&Tile()).IsFocusable(false)
+        .ClickMethod(EButtonClickMethod::MouseDown).ContentPadding(FMargin(12,9))
+        .OnClicked_Lambda([Click = MoveTemp(Click)](){Click(); return FReply::Handled();})
+        [
+            SNew(SHorizontalBox)
+            + SHorizontalBox::Slot().FillWidth(1.f)
+            [
+                SNew(SVerticalBox)
+                + SVerticalBox::Slot().AutoHeight()[Text(bFeature ? TEXT("8-lap feature") : TEXT("5-lap sprint"),18,Paper,true)]
+                + SVerticalBox::Slot().AutoHeight().Padding(0,1,0,0)
+                [Text(bFeature ? TEXT("1 required stop  /  laps 3-5") : TEXT("No pit stop"),13,Muted)]
+            ]
+            + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+            [Panel(Text(Key,16,Accent,true),FMargin(9,4))]
+        ];
 }
 
 FReply SRaceStartMenu::SetWeather(bool bRain)
