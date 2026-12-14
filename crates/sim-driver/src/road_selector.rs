@@ -18,6 +18,65 @@ const ROOM_M: f64 = 0.20;
 // Approximate rack/tyre response, not the traffic observation delay.
 const RESPONSE_S: f64 = 0.65;
 
+/// Edge conditioner for a tactical proposal that genuinely leaves paint.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Paint {
+    half_width: f64,
+}
+
+impl Paint {
+    pub(crate) fn detect(track: &Track, s: f64, v: f64, half_width: f64,
+        already: bool, t: &dyn Fn(f64) -> f64) -> Option<Self>
+    {
+        let shape = Self {half_width};
+        // Inspect entire two-second forecast, not just the single
+        // pursuit point. Retain a previous projection until it is identical
+        // throughout the next reachable interval.
+        (0..=SWEEP_STEPS).any(|i| {
+            let x=track.wrap_s(s+(v*SWEEP_S+4.0)*i as f64/SWEEP_STEPS as f64);
+            let (lo,hi)=shape.bounds(track,x);
+            let margin=if already {shape.band()} else {0.0};
+            let raw=t(x);
+            raw<lo+margin || raw>hi-margin
+        }).then_some(shape)
+    }
+    fn band(self) -> f64 { 0.5*self.half_width }
+    fn bounds(self, track: &Track,s:f64) -> (f64,f64) {
+        let f=track.frame_at(track.wrap_s(s));
+        let m=self.half_width+ROOM_M;
+        ((m-f.width_right).min(0.0),(f.width_left-m).max(0.0))
+    }
+    fn ceiling(t:f64, hi:f64, band:f64) -> f64 {
+        let base=hi-band;
+        if t<=base {return t;}
+        if t>=hi+band {return hi;}
+        // Unit slope with zero curvature at the beginning; zero slope
+        // and curvature at the edge. Never stitch a flat sampled segment.
+        let u=(t-base)/(2.0*band);
+        base+2.0*band*(u-u*u*u+0.5*u*u*u*u)
+    }
+    pub(crate) fn t(self,track:&Track,s:f64,raw:f64) -> f64 {
+        let (lo,hi)=self.bounds(track,s);
+        let band=self.band().min(0.25*(hi-lo)).max(0.01);
+        -Self::ceiling(-Self::ceiling(raw,hi,band),-lo,band)
+    }
+}
+
+/// Curvature and heading of the selected *actual* path. The normal
+/// planner/profile keep their existing analytic formulas off this route.
+pub(crate) fn projected_geometry(track:&Track,s:f64,path:&dyn Fn(f64)->f64) -> (f64,f64) {
+    const H:f64=1.0;
+    let t=path(track.wrap_s(s));
+    let a=path(track.wrap_s(s-H));
+    let b=path(track.wrap_s(s+H));
+    let d=(b-a)/(2.0*H);
+    let dd=(b+a-2.0*t)/(H*H);
+    let k=track.frame_at(s).curvature;
+    let r=(1.0-k*t).max(0.5);
+    let v2=r*r+d*d;
+    (d.datan2(r), (k*(r*r+2.0*d*d)+r*dd)/(v2*v2.sqrt()))
+}
+
 /// Continuation of the observed tangent which settles to a constant
 /// track-relative lateral coordinate. Initial/final curvature increment
 /// is zero; peak |d²t/ds²| = 1.5 |slope| / span.
@@ -306,6 +365,19 @@ pub(crate) fn choose(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paint_projection_remains_smooth_and_never_cmds_beyond_the_edge() {
+        let ceiling = |t| Paint::ceiling(t,6.0,0.5);
+        assert_eq!(ceiling(5.0),5.0);
+        assert_eq!(ceiling(7.0),6.0);
+        assert_eq!(ceiling(6.5),6.0);
+        let h=0.0001;
+        for (t,rate) in [(5.5,1.0),(6.5,0.0)] {
+            assert!(((ceiling(t+h)-ceiling(t-h))/(2.0*h)-rate).abs()<1e-6);
+            assert!(((ceiling(t+h)+ceiling(t-h)-2.0*ceiling(t))/(h*h)).abs()<0.001);
+        }
+    }
 
     #[test]
     fn measured_cut_is_overlap_but_parallel_route_is_not() {

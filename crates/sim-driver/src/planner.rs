@@ -116,6 +116,7 @@ pub struct Plan {
     /// Controller does not brake for it (coast).
     pub gap_coast: bool,
     pub(crate) road_strip: Option<crate::road_selector::Strip>,
+    pub(crate) road_paint: Option<crate::road_selector::Paint>,
 }
 
 /// The derived format of the fields before realistic R1; `fast_speed` and `safe_v` only when
@@ -145,6 +146,19 @@ impl Plan {
         self.road_strip.map(|p| p.t(track, s))
     }
 
+    pub(crate) fn road_t(&self, track:&Track, trajectory:&Trajectory, s:f64) -> Option<f64> {
+        self.road_strip_at(track,s).or_else(|| self.road_paint.map(|p| p.t(track,s,
+            trajectory.t_at(s) + self.offset.as_ref().map_or(0.0, |o| o.lateral.dt(track,s))
+        )))
+    }
+    pub(crate) fn road_geometry(&self, track:&Track, trajectory:&Trajectory, s:f64) -> Option<(f64,f64)> {
+        self.road_strip.map(|p| (p.yaw(track,s),p.curvature(track,s))).or_else(|| {
+            self.road_paint.map(|_| crate::road_selector::projected_geometry(track,s,
+                &|station| self.road_t(track,trajectory,station).unwrap()
+            ))
+        })
+    }
+
     pub(crate) fn zeroed() -> Plan {
         Plan {
             t_target: 0.0,
@@ -157,6 +171,7 @@ impl Plan {
             safe_v: f64::INFINITY,
             gap_coast: false,
             road_strip: None,
+            road_paint: None,
         }
     }
 }
@@ -440,6 +455,7 @@ pub struct Planner {
     t_target: f64,
     initialised: bool,
     road_strip: Option<crate::road_selector::Strip>,
+    road_paint: Option<crate::road_selector::Paint>,
     /// APP1 fix S5: the first update starts a grid [`LanePath`] (standing start). Default
     /// off (bitwise).
     start_lane: bool,
@@ -1056,12 +1072,25 @@ impl Planner {
 
         // Final admission after every tactical path owner (including None/Scenario)
         // has proposed geometry, before either the pace or controller consumes it.
+        let p = self.lateral;
+        let raw = |station| trajectory.t_at(station)+p.map_or(0.0,|p|p.dt(track,station));
+        self.road_paint = road.and_then(|context| crate::road_selector::Paint::detect(
+            track,context.stabilise.s,context.stabilise.speed.max(0.0),context.half_width,
+            self.road_paint.is_some(),&raw,
+        ));
+        let paint = self.road_paint;
+        let painted = |station| paint.map_or_else(||raw(station), |edge| edge.t(track,station,raw(station)));
+        let strip_curvature = |strip: Option<crate::road_selector::Strip>, station| {
+            strip.map(|p|p.curvature(track,station)).or_else(|| {
+                paint.map(|_|crate::road_selector::projected_geometry(track,station,&painted).1)
+            })
+        };
         let route = road.map(|context| {
-            let p = self.lateral;
             let engaged = (p.is_some() && self.owner == PathOwner::Engagement)
                 .then_some(self.ego_half_width);
-            let at = |station| clamp_target(corridor, engaged, station,
-                trajectory.t_at(station) + p.map_or(0.0, |p|p.dt(track, station)));
+            let at = |station| if paint.is_some() { painted(station) } else {
+                clamp_target(corridor, engaged, station,raw(station))
+            };
             let nominal = |station| (at(station), (at(station+0.5)-at(station-0.5)));
             crate::road_selector::choose(context, track, corridor, trajectory, envelope,
                 interaction.a_brake, interaction.tau, &nominal, self.road_strip)
@@ -1098,6 +1127,8 @@ impl Planner {
         // --- 1. 横位置 ---
         let t_path = if let Some(p) = self.road_strip {
             p.t(track, s)
+        } else if paint.is_some() {
+            painted(s)
         } else {
             match &self.lateral {
                 None => t_ref,
@@ -1160,10 +1191,10 @@ impl Planner {
         let mut v_horizon = v_cap_eff;
         let mut a_min = a_ref;
         let a_deliv = self.late_braking.map(|_| {
-            let kappa_now = self.road_strip.map_or_else(|| match &self.lateral {
+            let kappa_now = strip_curvature(self.road_strip,s).unwrap_or_else(|| match &self.lateral {
                 Some(p) => p.kappa_path(track, trajectory, s),
                 None => trajectory.curvature_at(s),
-            }, |p| p.curvature(track, s));
+            });
             deliverable_brake_decel(envelope, v, kappa_now, 1.0, 1.0)
         });
         let mut d = HORIZON_STEP_M;
@@ -1172,12 +1203,10 @@ impl Planner {
             let ds_i = track.signed_delta_s(s, s_i).abs().max(d);
             // TASK-4-4 A-4（是正 7）: `Some` のときだけオフセット経路の曲率・速度上限を
             // 使う。`None` は既存の式を逐語で使う（ビット不変）。
-            let (v_i, kappa_i) = if self.road_strip.is_some() || self.lateral.is_some() {
+            let (v_i, kappa_i) = if self.road_strip.is_some() || paint.is_some() || self.lateral.is_some() {
                     let v_prof_i = profile_v_at(s_i);
-                    let kappa_path_i = self.road_strip.map_or_else(
-                        || self.lateral.unwrap().kappa_path(track, trajectory, s_i),
-                        |p| p.curvature(track, s_i),
-                    );
+                    let kappa_path_i = strip_curvature(self.road_strip,s_i)
+                        .unwrap_or_else(||self.lateral.unwrap().kappa_path(track, trajectory, s_i));
                     let kappa_ref_i = trajectory.curvature_at(s_i);
                     let v_i = if kappa_path_i.abs() > kappa_ref_i.abs() {
                         v_prof_i.min(
@@ -1237,11 +1266,9 @@ impl Planner {
         // TASK-4-4 A-4（是正 5）: オフセット経路の曲率が基準線より大きいときだけ、
         // その地点で許される横加速度から `v_target` を絞る。`v_cap` 自体は変えない
         // （T-AI-04 は最終 `clamp` が保つ）。
-        if self.road_strip.is_some() || self.lateral.is_some() {
-            let kappa_path = self.road_strip.map_or_else(
-                || self.lateral.unwrap().kappa_path(track, trajectory, s),
-                |p| p.curvature(track, s),
-            );
+        if self.road_strip.is_some() || paint.is_some() || self.lateral.is_some() {
+            let kappa_path = strip_curvature(self.road_strip,s)
+                .unwrap_or_else(||self.lateral.unwrap().kappa_path(track, trajectory, s));
             let kappa_ref = trajectory.curvature_at(s);
             if kappa_path.abs() > kappa_ref.abs() {
                 let v_path_lat = (A_LAT_PATH_UTIL * envelope.max_lat_accel(v, 0.0, 1.0, 1.0)
@@ -1426,6 +1453,7 @@ impl Planner {
             safe_v: interaction.v_safe,
             gap_coast,
             road_strip: self.road_strip,
+            road_paint: paint,
         }
     }
 }

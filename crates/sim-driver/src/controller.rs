@@ -396,15 +396,15 @@ impl Controller {
 
         // 縦方向の制動・トラクション上限用の曲率（予見経路 = 遅延した知覚の `s`）。
         // TASK-4-4 A-5: オフセット経路が有効なら `kappa_path`（平行オフセット項 + `Δt''`）。
-        let kappa_path = plan.road_strip.map_or_else(|| match &plan.offset {
+        let kappa_path = plan.road_geometry(track,trajectory,perceived.s).map_or_else(|| match &plan.offset {
             None => trajectory.curvature_at(perceived.s),
             Some(po) => po.lateral.kappa_path(track, trajectory, perceived.s),
-        }, |p|p.curvature(track, perceived.s));
+        }, |(_,k)|k);
 
         // 目標ヨーレート（追従経路基準）と経路相対ヘディング誤差。**安定化経路の s** で評価する
         // （予見遅延を持ち込まない）。`Some` のときは「基準線ヘディング」ではなく
         // 「オフセット経路のヘディング」を 0 とする（TASK-4-4 A-5 是正 9）。
-        let (he_stab, desired_yaw_rate) = plan.road_strip.map_or_else(|| match &plan.offset {
+        let (he_stab, desired_yaw_rate) = plan.road_geometry(track,trajectory,stabilise.s).map_or_else(|| match &plan.offset {
             None => {
                 let kappa_stab = trajectory.curvature_at(stabilise.s);
                 (stabilise.heading_error, stabilise.speed * kappa_stab)
@@ -418,9 +418,9 @@ impl Controller {
                     stabilise.speed * kappa_path_stab,
                 )
             }
-        }, |p| (
-            stabilise.heading_error + trajectory.heading_offset_at(stabilise.s) - p.yaw(track, stabilise.s),
-            stabilise.speed * p.curvature(track, stabilise.s),
+        }, |(yaw,kappa)| (
+            stabilise.heading_error + trajectory.heading_offset_at(stabilise.s) - yaw,
+            stabilise.speed * kappa,
         ));
         // ヨーレート誤差 = 後軸ブレイクアウェイの最速指標。LQR の状態 `ė_ψ`、旧則の減衰項、
         // `delta_cs` の位相進み項が共有する。
@@ -459,10 +459,10 @@ impl Controller {
         // 起点は安定化経路の `s`。
         let v_s = stabilise.speed.max(0.0);
         let s_ff = track.wrap_s(stabilise.s + v_s * self.lateral.model.lag_time(v_s));
-        let kappa_ff = plan.road_strip.map_or_else(|| match &plan.offset {
+        let kappa_ff = plan.road_geometry(track,trajectory,s_ff).map_or_else(|| match &plan.offset {
             None => trajectory.curvature_at(s_ff),
             Some(po) => po.lateral.kappa_path(track, trajectory, s_ff),
-        }, |p|p.curvature(track, s_ff));
+        }, |(_,k)|k);
         let delta_ff = clamp(
             match &self.handling {
                 None => (self.wheelbase + K_UNDERSTEER * v_s * v_s) * kappa_ff,
@@ -502,8 +502,8 @@ impl Controller {
             // 線形域のガード（コース外復帰より内側の極端な状態でゲイン × 誤差が暴れない）として
             // 状態を飽和させる。
             let mut t_path = trajectory.t_at(stabilise.s);
-            if let Some(p) = plan.road_strip {
-                t_path = p.t(track, stabilise.s);
+            if let Some(t) = plan.road_t(track,trajectory,stabilise.s) {
+                t_path = t;
             } else if let Some(po) = &plan.offset {
                 t_path += po.lateral.dt(track, stabilise.s);
                 // 先読み点でコリドーのクランプが効いているときは、その分だけ追従経路をずらす
@@ -517,10 +517,10 @@ impl Controller {
                 None => 0.0,
                 Some(m) => {
                     let s_b = track.wrap_s(stabilise.s + v_s * TRACK_PREVIEW_S);
-                    let k = plan.road_strip.map_or_else(|| match &plan.offset {
+                    let k = plan.road_geometry(track,trajectory,s_b).map_or_else(|| match &plan.offset {
                         None => trajectory.curvature_at(s_b),
                         Some(po) => po.lateral.kappa_path(track, trajectory, s_b),
-                    }, |p|p.curvature(track, s_b));
+                    }, |(_,k)|k);
                     m.sideslip(v_s, v_s * v_s * k.abs()) * k.signum()
                 }
             };
@@ -769,9 +769,9 @@ impl Controller {
         let veh_yaw = track_tan_yaw + traj_heading + he;
         let forward_v = Vec3::new(veh_yaw.dcos(), 0.0, -veh_yaw.dsin());
         let left_v = Vec3::new(-veh_yaw.dsin(), 0.0, -veh_yaw.dcos());
-        let aim_world = if let Some(p) = plan.road_strip {
+        let aim_world = if let Some(t) = plan.road_t(track,trajectory,aim_s) {
             let f = track.frame_at(aim_s);
-            f.position + f.lateral * p.t(track,aim_s)
+            f.position + f.lateral * t
         } else { match &plan.offset {
             None => trajectory.world_at(aim_s, track),
             Some(po) => {
