@@ -203,8 +203,13 @@ private:
     int32 PendingFastest=INDEX_NONE;
     int64 PendingFastestAt=-1;
     bool bQuietAnalysis=false;
-    int32 GapAheadCar=INDEX_NONE, GapBehindCar=INDEX_NONE;
-    double LastGapAhead=0., LastGapBehind=0.;
+    struct FRadioGap
+    {
+        int32 Candidate=INDEX_NONE, LastCar=INDEX_NONE;
+        int64 Since=0, LastSeen=-1, SaidAt=-1;
+        double Sample=0., Said=0.;
+    };
+    FRadioGap RadioGaps[2];
     int64 BroadcastLastName[MaxCars];
     int64 BroadcastLastFrame=-1;
     uint16 BroadcastTakeUse[static_cast<int32>(ECall::Count)][1+MaxWordings]={};
