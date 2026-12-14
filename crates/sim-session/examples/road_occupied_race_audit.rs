@@ -51,7 +51,7 @@ fn main() {
                 }
             }
         }
-        if !first_checked && cars.iter().any(|c|c.laps>=5) {
+        if !first_checked && cars.iter().any(|c|race.checker_result(c.car as usize).is_some()) {
             first_checked=true;
             println!("CHECKER {tick} leader={:?}",cars.iter().find(|c|c.position==1).map(|c|c.car+1));
         }
@@ -173,7 +173,7 @@ fn main() {
                     d.plan().offset.as_ref().map(|p|p.owner),e.decision,e.return_decision,e.decision_opponent);
             }
         }
-        if cars.iter().all(|c| c.laps>=5 || c.dnf_reason!=0) {
+        if cars.iter().all(|c| race.checker_result(c.car as usize).is_some() || c.dnf_reason!=0) {
             // Don't conflate cool-down closing manoeuvres with race contacts.
             println!("ALL_RESULTS {tick}");
             break;
@@ -185,7 +185,7 @@ fn main() {
     println!("TOTAL touches={touches} strong={severes} maxg={max_g:.2} clear={clear_total} longest={longest:?}");
     let cars=race.car_status();
     println!("RESULT ticks={} finish={} dnf={} stops={} nonfinite={nonfinite} passes={} trains={trains} deepest={deepest:?}",
-        race.sim_tick(), cars.iter().filter(|c|c.laps>=5 && c.dnf_reason==0).count(),
+        race.sim_tick(), cars.iter().filter(|c|race.checker_result(c.car as usize).is_some()).count(),
         cars.iter().filter(|c|c.dnf_reason!=0).count(), cars.iter().map(|c|c.stops).sum::<u32>(),race.passes().len());
     for (key, n) in &slow_causes {
         println!("CAUSE {n} {key}");

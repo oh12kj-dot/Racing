@@ -1792,6 +1792,14 @@ impl RaceSession {
         }
     }
 
+    /// Recorded race result for this car, not the raw physical crossing counter.
+    /// Returns the checker tick and completed racing laps (excluding the initial grid crossing).
+    pub fn checker_result(&self, car: usize) -> Option<(u64, u32)> {
+        self.results.order.get(car)?.map(|f| (
+            f.tick, f.laps.saturating_sub(GRID_LINE_CROSSINGS)
+        ))
+    }
+
     /// Display order: checker results by completed laps and crossing time, then unfinished
     /// live and retired cars in existing track order. Cooldown never changes a checker result.
     pub fn classification(&self) -> Vec<usize> {
