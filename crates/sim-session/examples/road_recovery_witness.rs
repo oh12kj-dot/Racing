@@ -3,11 +3,181 @@
 //! the exact native world out of race control and remove other actors from
 //! perception and contacts. No teleport, steering override, or new recovery.
 use sim_core::{VehicleId, World};
-use sim_math::{wrap_angle, DetMath};
+use sim_math::{wrap_angle, DetMath, Vec2};
 use sim_session::{Pb2Config, RaceSession, StrategyArm};
 use sim_vehicle::WheelIndex;
 
 const EGO: VehicleId = VehicleId(11);
+const PEER: VehicleId = VehicleId(13);
+
+#[derive(Clone, Copy)]
+struct Footprint {
+    center: Vec2,
+    forward: Vec2,
+    l: f64,
+    w: f64,
+}
+
+impl Footprint {
+    fn at(w: &World, id: VehicleId) -> Self {
+        let car = &w.vehicles()[id.0].vehicle;
+        let st = car.state();
+        let d = car.params().dimensions;
+        Self {
+            center: st.position.xz(),
+            forward: st.forward().xz().try_normalize().unwrap_or(Vec2::X),
+            l: d.length * 0.5,
+            w: d.width * 0.5,
+        }
+    }
+    fn radius(self, axis: Vec2) -> f64 {
+        self.forward.dot(axis).abs() * self.l + self.forward.perp().dot(axis).abs() * self.w
+    }
+    fn clearance(self, rhs: Self) -> f64 {
+        let delta = rhs.center - self.center;
+        [
+            self.forward,
+            self.forward.perp(),
+            rhs.forward,
+            rhs.forward.perp(),
+        ]
+        .into_iter()
+        .map(|axis| delta.dot(axis).abs() - self.radius(axis) - rhs.radius(axis))
+        .fold(f64::NEG_INFINITY, f64::max)
+    }
+}
+
+fn pair_projection(w: &World, id: VehicleId, dt: f64, use_plan: bool) -> Footprint {
+    let track = w.track();
+    let e = &w.vehicles()[id.0];
+    let st = e.vehicle.state();
+    let coord = e.coord;
+    let tr = track.frame_at(coord.s);
+    let vs = st.velocity.dot(tr.tangent);
+    let s = track.wrap_s(coord.s + dt * vs);
+    let t_path = |s: f64| {
+        let line = w.racing_line_of(id).unwrap().trajectory();
+        let plan = w.driver(id).unwrap().plan();
+        line.t_at(s) + plan.offset.map_or(0.0, |o| o.lateral.dt(track, s))
+    };
+    // Stock path delta is anchored at actual pose. Held ribbon uses the
+    // current lateral offset. Both assume constant longitudinal speed;
+    // this is geometric diagnosis, not a replacement solver/rollout.
+    let at = |s: f64| {
+        let t = coord.t
+            + if use_plan {
+                t_path(s) - t_path(coord.s)
+            } else {
+                0.0
+            };
+        track.track_to_world(sim_track::TrackCoord::new(s, t)).xz()
+    };
+    Footprint {
+        center: at(s),
+        forward: (at(track.wrap_s(s + 0.5)) - at(track.wrap_s(s - 0.5)))
+            .try_normalize()
+            .unwrap_or(Vec2::X),
+        ..Footprint::at(w, id)
+    }
+}
+
+fn pair(w: &World) {
+    let tick = w.sim_tick();
+    let a = Footprint::at(w, EGO);
+    let b = Footprint::at(w, PEER);
+    let ca = &w.vehicles()[EGO.0];
+    let cb = &w.vehicles()[PEER.0];
+    let vs_a = ca.vehicle.state().velocity.xz();
+    let vs_b = cb.vehicle.state().velocity.xz();
+    let horizon = [0.15, 0.3, 0.5, 0.75, 1.0];
+    let linear = horizon.map(|dt| {
+        Footprint {
+            center: a.center + vs_a * dt,
+            ..a
+        }
+        .clearance(Footprint {
+            center: b.center + vs_b * dt,
+            ..b
+        })
+    });
+    let route = horizon
+        .map(|dt| pair_projection(w, EGO, dt, true).clearance(pair_projection(w, PEER, dt, true)));
+    let hold = horizon.map(|dt| {
+        pair_projection(w, EGO, dt, false).clearance(pair_projection(w, PEER, dt, false))
+    });
+    let hold_14 = horizon
+        .map(|dt| pair_projection(w, EGO, dt, true).clearance(pair_projection(w, PEER, dt, false)));
+    let hold_12 = horizon
+        .map(|dt| pair_projection(w, EGO, dt, false).clearance(pair_projection(w, PEER, dt, true)));
+    println!("PAIR tick={tick} ds={:.6} dt={:.6} sat={:.8} linear={linear:?} route={route:?} hold={hold:?} hold_12={hold_12:?} hold_14={hold_14:?}",
+        w.track().signed_delta_s(ca.coord.s,cb.coord.s),cb.coord.t-ca.coord.t,a.clearance(b));
+    for (id, other) in [(EGO, PEER), (PEER, EGO)] {
+        let e = &w.vehicles()[id.0];
+        let st = e.vehicle.state();
+        let s = e.coord.s;
+        let f = w.track().frame_at(s);
+        let d = w.driver(id).unwrap();
+        let p = d.perceived();
+        let plan = d.plan();
+        let te = w.racing_line_of(id).unwrap().trajectory();
+        let engag = d.engagement_status();
+        let opp = d
+            .traffic()
+            .relative_cars(w.track())
+            .find(|c| c.id as usize == other.0);
+        let shape = |s| te.t_at(s) + plan.offset.map_or(0.0, |o| o.lateral.dt(w.track(), s));
+        let cmd = w.last_tick_inputs()[id.0];
+        let cp = w.last_vehicle_contact(id);
+        let locally_visible = d
+            .traffic()
+            .relative_cars(w.track())
+            .filter(|c| c.ds.abs() < 42.0)
+            .map(|c| {
+                (
+                    c.id + 1,
+                    c.ds,
+                    c.t,
+                    c.s_dot,
+                    c.t_dot,
+                    c.yaw_rel,
+                    c.half_length,
+                    c.half_width,
+                )
+            })
+            .collect::<Vec<_>>();
+        let close_routes = w
+            .vehicles()
+            .iter()
+            .enumerate()
+            .filter_map(|(i, c)| {
+                let c_id = VehicleId(i);
+                if c_id == id || w.is_withdrawn(c_id) {
+                    return None;
+                }
+                let ds = w.track().signed_delta_s(s, c.coord.s);
+                if ds.abs() > 33.0 {
+                    return None;
+                }
+                let gaps = horizon.map(|dt| {
+                    pair_projection(w, id, dt, true).clearance(pair_projection(w, c_id, dt, true))
+                });
+                let held = horizon.map(|dt| {
+                    pair_projection(w, id, dt, false).clearance(pair_projection(w, c_id, dt, true))
+                });
+                Some((i + 1, ds, c.coord.t, gaps, held))
+            })
+            .collect::<Vec<_>>();
+        println!("NEAR tick={tick} id={} side={:?} yield_dbg={:?} visible={locally_visible:?} forecast={close_routes:?}",id.0+1,d.side_clearance_debug(),d.start_yield_debug());
+        println!("CAR tick={tick} id={} s={s:.6} t={:.6} yaw={:.6} omega={:.6} vs={:.6} vt={:.6} sp={:.6} tp={:.6} vp={:.6} mode={:?} road_reason={:?} own={:?} route_here={:.6} route_aim={:.6} target={:.6} vsafe={:.6} vtgt={:.6} target_aim={:.6} pedal={:.6}/{:.6} steer={:.6} engagement={:?}/{}/{}/{} target_off={:?} perceived_peer={:?} contact={cp:?} contributing_pedals={:?}",
+            id.0+1, e.coord.t,wrap_angle(st.yaw()-(-f.tangent.z).datan2(f.tangent.x)),st.angular_velocity.y,
+            st.velocity.dot(f.tangent),st.velocity.dot(f.lateral),
+            p.s,p.t,p.speed,d.intent().mode,d.target_restriction(),
+            plan.offset.map(|o|o.owner),shape(s),shape(plan.aim_s),plan.t_target,plan.safe_v,plan.v_target,plan.aim_s,
+            cmd.throttle,cmd.brake,cmd.steer,engag.belief,engag.decision,engag.setup_decision,engag.return_decision,
+            engag.target_offset,opp.map(|o|(o.ds,o.t,o.s_dot,o.t_dot,o.yaw_rel)),d.pedal_restrictions());
+    }
+}
+
 fn sample(w: &World) {
     let e = &w.vehicles()[EGO.0];
     let state = e.vehicle.state();
@@ -132,7 +302,15 @@ fn main() {
         .map(|s| s.parse::<usize>().unwrap().checked_sub(1).unwrap())
         .collect();
     let mut r = make();
-    if mode == "trace" {
+    if mode == "contact" {
+        while r.sim_tick() < 2805 {
+            r.step(1);
+            let tick = r.sim_tick();
+            if (2000..2750).contains(&tick) && tick % 5 == 0 || tick >= 2750 {
+                pair(r.world());
+            }
+        }
+    } else if mode == "trace" {
         while r.sim_tick() < 3600 {
             r.step(1);
             let t = r.sim_tick();
