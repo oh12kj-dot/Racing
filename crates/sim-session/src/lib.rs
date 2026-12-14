@@ -1734,11 +1734,11 @@ impl RaceSession {
 
     /// Opt-in ROAD-only side-strip qualification; disabled in a normal build.
     #[cfg(feature = "side-strip-witness")]
-    pub fn enable_road_side_strip_for_tests(&mut self) {
+    pub fn enable_road_side_strip_for_tests(&mut self, motion_after: u64) {
         assert_eq!(self.world.sim_tick(), 0);
         for i in 0..self.world.vehicles().len() {
             if let Some(d) = self.world.driver_mut_for_tests(VehicleId(i)) {
-                d.enable_road_side_strip_for_tests();
+                d.enable_road_side_strip_for_tests_after(motion_after);
             }
         }
     }

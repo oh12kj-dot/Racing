@@ -1086,7 +1086,15 @@ impl Planner {
                 self.road_hold_clear_ticks = 0;
             } else if let Some(look) = road_side.filter(|_| old_hold.is_some() || self.owner == PathOwner::SideClearance) {
                 let strip_t = old_hold.map_or(look.short.t, |l| l.t_lane);
-                let sight = look.forecast(track, trajectory, corridor, self.lateral, strip_t);
+                let sight = if look.verify_motion {
+                    self.settle_bandwidth.as_deref().map_or_else(
+                        crate::road_side_strip::StripForecast::default,
+                        |gains| look.forecast(track, trajectory, corridor, self.lateral, strip_t,
+                            Some(crate::road_side_strip::Transition { envelope, gains })),
+                    )
+                } else {
+                    look.forecast(track, trajectory, corridor, self.lateral, strip_t, None)
+                };
                 if old_hold.is_some() {
                     self.road_hold_clear_ticks = if sight.conflict_at.is_none() {
                         self.road_hold_clear_ticks.saturating_add(1)

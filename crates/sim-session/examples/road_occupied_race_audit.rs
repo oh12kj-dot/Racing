@@ -24,7 +24,9 @@ fn main() {
     let strip_on = std::env::args().nth(3).as_deref() == Some("strip");
     #[cfg(feature = "side-strip-witness")]
     if strip_on {
-        race.enable_road_side_strip_for_tests();
+        let motion_after=std::env::var("ROAD_STRIP_DYNAMICS_FROM").ok()
+            .map_or(0, |s|s.parse::<u64>().unwrap());
+        race.enable_road_side_strip_for_tests(motion_after);
     }
     #[cfg(feature = "side-strip-witness")]
     let mut strip_old = [(0, 0, false); 24];

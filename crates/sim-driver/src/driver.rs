@@ -366,6 +366,8 @@ pub struct Driver {
     road_brake_reach: bool,
     #[cfg(feature = "side-strip-witness")]
     road_side_strip_policy: bool,
+    #[cfg(feature = "side-strip-witness")]
+    road_side_motion_after: u64,
     road_brake_reach_closed: bool,
     /// Contract AF1 (switch): the abort-feasible closing cap. Default off (bitwise).
     abort_feasible: bool,
@@ -561,6 +563,8 @@ impl Driver {
             road_brake_reach: false,
             #[cfg(feature = "side-strip-witness")]
             road_side_strip_policy: false,
+            #[cfg(feature = "side-strip-witness")]
+            road_side_motion_after: 0,
             road_brake_reach_closed: false,
             abort_feasible: false,
             af_hist: std::collections::VecDeque::new(),
@@ -1782,6 +1786,8 @@ impl Driver {
             && matches!(target_owner, PathOwner::Scenario | PathOwner::SideClearance))
             .then(|| crate::road_side_strip::RoadSideStrip {
                 view: &view, short: &stabilise,
+                last_brake: obs.state.last_input.brake,
+                verify_motion: obs.sim_tick >= self.road_side_motion_after,
                 delay_s: (self.perception.preview_delay_ticks() as f64
                     - self.perception.stabilisation_delay_ticks() as f64).max(0.0) * SIM_DT,
                 half_length: obs.ego_half_length,
@@ -2042,7 +2048,14 @@ impl Driver {
     /// Opt into the automatic side-strip experimental planner in a ROAD fixture.
     #[cfg(feature = "side-strip-witness")]
     pub fn enable_road_side_strip_for_tests(&mut self) {
+        self.enable_road_side_strip_for_tests_after(0);
+    }
+
+    /// Warm an initially identical geometric forecast until a frozen witness tick.
+    #[cfg(feature = "side-strip-witness")]
+    pub fn enable_road_side_strip_for_tests_after(&mut self, motion_after: u64) {
         self.road_side_strip_policy = true;
+        self.road_side_motion_after = motion_after;
     }
 
     /// Experimental side strip (entries, exits, active).
