@@ -65,3 +65,20 @@ studio lighting and perspective). CPU verification does not validate
 the cooked Unreal materials, motion, wide-angle cameras, or the final
 installed package. Both originally authored geometry models are
 production-car references, not manufacturer digital twins.
+
+### Native interior and coachwork review
+
+The Shipping passenger/dash and exterior views (families 8 and 9) exposed
+overly deep placeholder display blocks, angular facet/door returns, and
+heavy longitudinal bend highlights. These were corrected with a thin
+Honda-style static launcher layout, period dark Toyota option panel,
+continuous matte fascia and cowl joins, inset turbine-style Toyota
+registers, climate controls, and one broad side-surface falloff rather
+than deep rectangular door recesses. The diagonal frontward stripe in
+sunlit exterior views originates at the mirrors; it is a cast shadow,
+not a missing side molding. Reference trim and dynamic UI behavior are
+not licensed or reproduced. The final CPU pass had 214,632/198,756
+triangles, finite samples, and unchanged measured end/roof locations.
+The prior wheel-envelope test remained positive (0.43 and 0.75 cm
+minimum samples). A new packaged capture remains necessary to judge
+native material and shadow behavior after this correction.
