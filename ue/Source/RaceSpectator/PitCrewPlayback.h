@@ -86,6 +86,14 @@ private:
         if(bGreen && !bRecordedReleased) ++PrematureGreen;
         if(Ready==2 && Since<0. && Staging<1.) ++HeldWithdrawalSamples;
     }
+    void RecordWithdraw(double Gap)
+    {
+        ++WithdrawSamples;
+        MinWithdrawGap=FMath::Min(MinWithdrawGap,Gap);
+        if(Gap<-.001) ++WithdrawClips;
+    }
+    double MinWithdrawGap=1000.;
+    int32 WithdrawSamples=0,WithdrawClips=0;
     int32 SelectedGearCue=0,SelectedCuePhase=INDEX_NONE;
     double SelectedCrewRoute=1.;
     bool SelectedController=false;

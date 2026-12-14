@@ -22,6 +22,8 @@ if not formula:
 r=get(folder/"crew.txt")
 assert int(r["crew_premature_green"])==0
 assert int(r["main_track_rejected_workers"])==0
+assert int(r['withdrawal_pose_samples'])>0
+assert int(r['withdrawal_body_clips'])==0,r
 print("Recorded cue/phase distribution:",hist)
 for key in ("min_lane_margin_cm","min_main_track_worker_clearance_cm","min_chassis_clearance_cm",
             "chassis_clip_samples","wheel_body_clip_samples","min_worker_separation_cm"):
