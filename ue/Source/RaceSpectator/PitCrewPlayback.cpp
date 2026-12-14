@@ -389,14 +389,15 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
             else if(AgeByCar[Car]>(bSingleSeater ? 2.95 : MaxWorkTime)) ReadyByCar[Car]=2;
             continue;
         }
-        // The standard App PitPlan assigns box_index[i]=i. Use that for
-        // approaches only; an actual registered stop always owns its bay.
+        // Match the field's fixed PitPlan for staging before arrival and
+        // after launch. A registered stationary stop always uses its actual bay.
         if(Car>=BoxCount || T.t<LaneOuter-5.75 || T.t>BoxT+1.25) continue;
-        const double ToBox=Geometry->Delta(T.s,BoxFirst+Car*BoxSpacing);
+        const int32 AssignedBay=bSingleSeater ? Cars-1-Car : Car;
+        const double ToBox=Geometry->Delta(T.s,BoxFirst+AssignedBay*BoxSpacing);
         if(T.pit_phase==SIM_PIT_IN_LANE && ToBox>=-3.5 && ToBox<=32.)
-        { BayByCar[Car]=Car; ReadyByCar[Car]=1; }
+        { BayByCar[Car]=AssignedBay; ReadyByCar[Car]=1; }
         else if(T.pit_phase==SIM_PIT_RELEASED && ToBox>=-10. && ToBox<=3.5)
-        { BayByCar[Car]=Car; ReadyByCar[Car]=2; }
+        { BayByCar[Car]=AssignedBay; ReadyByCar[Car]=2; }
     }
     for(auto& Existing:Slot)
     {

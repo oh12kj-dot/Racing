@@ -1281,6 +1281,10 @@ impl RaceSession {
             }
         }
         if formula_stop {
+            // Allocate bays from the pit exit back to its entrance. This distributes
+            // traffic away from the first arrivals rather than routing every
+            // later arrival across a finished car. Lane-clear rules still apply.
+            plan.box_index.reverse();
             for time in &mut plan.tyre_time_s {
                 *time = 3.0 + ((*time - 22.0) * 0.10).clamp(0.0, 0.60);
             }
