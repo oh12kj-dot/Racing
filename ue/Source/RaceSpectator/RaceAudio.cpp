@@ -1674,7 +1674,7 @@ void FRaceAudio::ResetSpeech()
     AlongsideSince=ClearanceSince=ClosingSince=0;
     TrackedLeader=TrackedSecond=INDEX_NONE; TrackedGap=PreviousTrackedGap=0.; GapSince=0;
     RadioStories.Reset();
-    GapAheadCar=GapBehindCar=INDEX_NONE; LastGapAhead=LastGapBehind=0.;
+    for(auto& G:RadioGaps) G={};
     PendingFastest=INDEX_NONE; PendingFastestAt=-1;
     bCalledAlongside=bMentionedFormat=bMentionedPitWindow=bMentionedFinal=bRadioFinished=false;
     for(int32 C=0;C<CallCount;++C) LastWording[C]=LastReply[C]=LastLead[C]=-1;
@@ -2183,31 +2183,6 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
                 if(PlayNumber(ECall::RadioNumPosition,PositionSlot(uint32(CandidatePosition)),I,Cabin,25)
                     || I-PositionSince>=15*SimFrameHz) HeardPosition=CandidatePosition;
             }
-            // Timing-line intervals are only stated after a valid same-lap
-            // crossing, and only when they agree with current track separation.
-            if(Car.laps>Prev.laps && Done>=1 && Clip<0 && Car.speed_mps>15.)
-            {
-                for(int32 Dir:{-1,1})
-                {
-                    const int32 Position=int32(Car.position)+Dir;
-                    for(int32 J=0;J<Cars;++J)
-                    {
-                        const auto& Other=B.Status[J];
-                        if(J==Cabin || int32(Other.position)!=Position || !OnTrack(Other) ||
-                            Other.speed_mps<15. || FMath::Abs(int64(Other.laps)-int64(Car.laps))>1) continue;
-                        const double Live=Dir<0 ? Behind(Other,Car) : Behind(Car,Other);
-                        const double Timing=Dir<0 ? Car.interval_s : Other.interval_s;
-                        if(!FMath::IsFinite(Timing) || FMath::Abs(Live-Timing)>FMath::Max(.55,Timing*.35)) break;
-                        int32& Opp=Dir<0 ? GapAheadCar : GapBehindCar;
-                        double& Said=Dir<0 ? LastGapAhead : LastGapBehind;
-                        if((J!=Opp || FMath::Abs(Timing-Said)>=FMath::Max(.45,Said*.22)) &&
-                            PlayNumber(Dir<0 ? ECall::RadioNumGapAhead : ECall::RadioNumGapBehind,GapSlot(Timing),I,Cabin,0))
-                        { Opp=J; Said=Timing; }
-                        break;
-                    }
-                    if(Clip>=0) break;
-                }
-            }
         }
 
         int32 Near=INDEX_NONE, Side=INDEX_NONE, Ahead=INDEX_NONE;
@@ -2254,6 +2229,48 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
         if(Ahead!=ClosingOn) { ClosingOn=Ahead; ClosingSince=I; }
         if(Ahead!=INDEX_NONE && Side==INDEX_NONE && Near==INDEX_NONE && I-ClosingSince>=2*SimFrameHz)
             PlayBattle(RadioStories,EBattleBeat::Closing,ECall::RadioClosing,I,Cabin,Ahead,AheadGap);
+
+        // The observer can offer a measured number instead of repeating
+        // "defend": same race lap progress, a verified adjacent position and
+        // a stable live time estimate. A valid line interval can corroborate
+        // the estimate but an older interval alone never triggers a call.
+        if(I%15!=0 || SinceGreen<11*SimFrameHz || Length<=200. || !OnTrack(Car) ||
+            Car.speed_mps<15. || Near!=INDEX_NONE || Side!=INDEX_NONE) continue;
+        for(int32 Dir:{-1,1})
+        {
+            auto& State=RadioGaps[Dir<0 ? 0 : 1];
+            const int32 Position=int32(Car.position)+Dir;
+            for(int32 J=0;J<Cars;++J)
+            {
+                const auto& Other=B.Status[J];
+                if(J==Cabin || int32(Other.position)!=Position || !OnTrack(Other) || Other.speed_mps<15.) continue;
+                const double RaceGap=Other.s-Car.s+double(int64(Other.laps)-int64(Car.laps))*Length;
+                const double TrackGap=Gap(Car,Other);
+                if(FMath::Abs(RaceGap-TrackGap)>.02 || (Dir<0 ? TrackGap : -TrackGap)<7.) break;
+                const double Live=Dir<0 ? Behind(Other,Car) : Behind(Car,Other);
+                if(!FMath::IsFinite(Live) || Live<.25 || Live>3.5) break;
+                if(State.Candidate!=J || I-State.LastSeen>SimFrameHz/2 || FMath::Abs(Live-State.Sample)>.34)
+                { State.Candidate=J; State.Sample=Live; State.Since=I; }
+                State.LastSeen=I;
+                const auto* Battle=RadioStories.Find(StoryKey(Cabin,J));
+                const bool bAlreadyTalking=Battle && Battle->HeardAt>=0 && I-Battle->HeardAt<10*SimFrameHz;
+                const bool bNew=State.LastCar!=J || FMath::Abs(Live-State.Said)>=FMath::Max(.6,State.Said*.4);
+                if(Clip>=0 || bAlreadyTalking || !bNew || I-State.Since<2*SimFrameHz ||
+                    (State.SaidAt>=0 && I-State.SaidAt<8*SimFrameHz)) break;
+
+                const double Timing=Dir<0 ? Car.interval_s : Other.interval_s;
+                const double Fact=Car.laps>Prev.laps && FMath::IsFinite(Timing) && FMath::Abs(Live-Timing)<.25
+                    ? Timing : Live;
+                if(PlayNumber(Dir<0 ? ECall::RadioNumGapAhead : ECall::RadioNumGapBehind,GapSlot(Fact),I,Cabin,0))
+                {
+                    State.LastCar=J; State.Said=Fact; State.SaidAt=I;
+                    if(!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty())
+                        VoiceTrace+=FString::Printf(TEXT("voice_fact mode=1 tick=%lld car=%d opponent=%d direction=%d gap_s=%.3f\n"),
+                            I,Cabin+1,J+1,Dir,Fact);
+                }
+                break;
+            }
+        }
     }
 }
 
