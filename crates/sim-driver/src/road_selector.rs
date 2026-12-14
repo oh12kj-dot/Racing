@@ -70,6 +70,7 @@ pub(crate) struct RoadContext<'a> {
     pub half_length: f64,
     pub half_width: f64,
     pub delay: f64,
+    pub observed_decel: f64,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -125,6 +126,26 @@ impl Screen {
     fn clear(self) -> bool { self.contact_at.is_infinite() }
 }
 
+/// One physical progress alternative. Starting fast and selecting a
+/// lower pace leaves the driver abreast of a rear vehicle for longer.
+#[derive(Clone, Copy)]
+struct Progress {
+    speed:f64,
+    decel:f64,
+    goal:f64,
+    delay:f64,
+}
+impl Progress {
+    fn distance(self,time:f64)->f64 {
+        if self.decel<=0.0 || self.goal>=self.speed || time<=self.delay {
+            return self.speed*time;
+        }
+        let braking=(time-self.delay).min((self.speed-self.goal)/self.decel);
+        let v_end=self.speed-self.decel*braking;
+        self.speed*self.delay + 0.5*(self.speed+v_end)*braking
+            + v_end*(time-self.delay-braking)
+    }
+}
 struct Geometry<'a> {
     track: &'a Track,
     corridor: &'a Corridor,
@@ -151,6 +172,33 @@ impl Geometry<'_> {
     }
 
     fn screen(&self, route: &dyn Fn(f64) -> (f64,f64), neighbours: &[PerceivedCar], strip: Option<Strip>) -> Screen {
+        let coast=Progress {speed:self.speed,decel:0.0,goal:self.speed,delay:0.0};
+        let mut out=self.screen_motion(route,neighbours,strip,coast);
+        if neighbours.is_empty() {return out;}
+        let observed=self.self_ctx.observed_decel.min(self.braking).max(0.0);
+        // Reserve the incumbent along both physically credible variants:
+        // continuation of a currently felt brake application, or slowing
+        // enough to respect its own freshly computed longitudinal bound.
+        let already=Progress {decel:observed,goal:(self.speed-observed*RESPONSE_S).max(0.0),..coast};
+        let commanded=Progress {decel:self.braking,goal:out.speed.min(self.speed),delay:self.reaction,..coast};
+        for motion in [already,commanded] {
+            if motion.decel<=0.0 || motion.goal>=self.speed {continue;}
+            let tested=self.screen_motion(route,neighbours,strip,motion);
+            out.contact_at=out.contact_at.min(tested.contact_at);
+            out.lateral_conflict|=tested.lateral_conflict;
+            out.legal&=tested.legal;
+            out.relevant|=tested.relevant;
+            if tested.speed<out.speed {
+                out.speed=tested.speed;
+                out.donor=tested.donor;
+            }
+        }
+        out
+    }
+
+    fn screen_motion(&self, route: &dyn Fn(f64) -> (f64,f64), neighbours: &[PerceivedCar],
+        strip: Option<Strip>, motion:Progress) -> Screen
+    {
         let v = self.speed;
         let ego = self.self_ctx;
         let r0 = route(self.ego_s);
@@ -167,7 +215,8 @@ impl Geometry<'_> {
         let ego_since_view = self.track.signed_delta_s(s0, self.ego_s);
         for i in 0..=SWEEP_STEPS {
             let time = SWEEP_S * i as f64 / SWEEP_STEPS as f64;
-            let station = self.track.wrap_s(self.ego_s + time*v);
+            let progress=motion.distance(time);
+            let station = self.track.wrap_s(self.ego_s + progress);
             let (line, tangent) = route(station);
             let u = (time / RESPONSE_S).min(1.0);
             let d = (1.0-u) * (1.0-u);
@@ -200,7 +249,7 @@ impl Geometry<'_> {
                 let peer_v = (observed_v - decel*v_time).max(0.0);
                 let peer_s = c.ds - ego_since_view + 0.5 * (observed_v + peer_v) * v_time;
                 let peer_t = c.t + c.t_dot * seen.min(RESPONSE_S);
-                let ds = peer_s - time * v;
+                let ds = peer_s - progress;
                 let both_l = el + cl;
                 let both_w = ew + cw;
                 let side = t - peer_t;
@@ -305,6 +354,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn same_road_strip_can_be_safe_when_coasting_but_intersect_while_braking() {
+        let constant=Progress{speed:29.0,decel:0.0,goal:29.0,delay:0.0};
+        let measured=Progress{speed:29.0,decel:4.0,goal:25.0,delay:0.2};
+        let t=1.6;
+        let rear=-3.0+26.0*t;
+        let overlaps=|ego:Progress| footprints_overlap(rear-ego.distance(t),1.8,
+            0.1,(2.325,2.325),-0.04,(0.955,0.955));
+        assert!(!overlaps(constant));
+        assert!(overlaps(measured));
+    }
+
+    #[test]
     fn measured_cut_is_overlap_but_parallel_route_is_not() {
         // #10/#11 in V15, at the approximately colliding frame of the
         // frozen physical contract. Positive relative ds does not imply
@@ -327,7 +388,7 @@ mod tests {
         let view = TrafficView::empty();
         let lead_model = LeadModel::new();
         let self_ctx = RoadContext { view: &view, lead_model: &lead_model, stabilise: &stabilise,
-            half_length: 2.325, half_width: 0.955, delay: 0.1 };
+            half_length: 2.325, half_width: 0.955, delay: 0.1, observed_decel:0.0 };
         let geo = Geometry { track: &track, corridor: &corridor, envelope: &envelope,
             self_ctx, ego_s: 0.0, speed: 33.0, yaw: 0.0, slope: 0.0, braking: 8.0, reaction: 0.3 };
         let path = |_| (-3.1, 0.0);

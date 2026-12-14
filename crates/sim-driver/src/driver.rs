@@ -365,6 +365,7 @@ pub struct Driver {
     start_yield_over: bool,
     road_opening_selector: bool,
     road_opening_complete: bool,
+    road_braking_sample: Option<(f64, f64)>,
     /// Contract AF1 (switch): the abort-feasible closing cap. Default off (bitwise).
     abort_feasible: bool,
     /// Contract AF1: the target car's perceived speed over the last ticks `(id, s_dot)`
@@ -558,6 +559,7 @@ impl Driver {
             start_yield_over: false,
             road_opening_selector: false,
             road_opening_complete: false,
+            road_braking_sample: None,
             abort_feasible: false,
             af_hist: std::collections::VecDeque::new(),
             last_af_cap: f64::INFINITY,
@@ -1757,6 +1759,17 @@ impl Driver {
         {
             self.road_opening_complete = true;
         }
+        let observed_decel = if self.road_opening_selector && !self.road_opening_complete {
+            let sample = stabilise.speed.max(0.0);
+            let estimate = self.road_braking_sample.map_or(0.0, |(old, a)| {
+                // Felt observation, not readout of an opponent's intended
+                // telemetry. Smooth over physiological/rack reaction.
+                let measured = ((old-sample)/SIM_DT).clamp(-a_brake,a_brake);
+                a+(1.0-(-SIM_DT/tau.max(0.05)).dexp())*(measured-a)
+            });
+            self.road_braking_sample=Some((sample,estimate));
+            estimate.max(0.0)
+        } else { 0.0 };
         let road = (self.road_opening_selector && !self.road_opening_complete
             && self.start_lanes && view.is_complete() && obs.race_car_count > 1
             && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
@@ -1768,6 +1781,7 @@ impl Driver {
                 stabilise: &stabilise,
                 half_length: obs.ego_half_length,
                 half_width: obs.ego_half_width,
+                observed_decel,
                 delay: (self.perception.preview_delay_ticks() as f64 * SIM_DT
                     - self.perception.stabilisation_delay_ticks() as f64 * SIM_DT).max(0.0),
             });
