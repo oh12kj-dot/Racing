@@ -306,6 +306,37 @@ pub(crate) struct PathCtx<'a> {
 }
 
 impl PathCtx<'_> {
+    /// Near-field controlled grid hold, not a pass or a merge. Return None
+    /// when the fixed-path premise cannot be verified for the full query.
+    fn grid_relation(&self, c: &PerceivedCar, held: &dyn Fn(f64)->bool) -> Option<(bool, bool)> {
+        let time = closing_time(c, self.ego_speed);
+        let now_overlap = self.relation(c).1;
+        // Farther targets, reversing/stopped cars, and off-axis incidents keep
+        // the legacy reaction/braking route tests. Never clear a current overlap.
+        if !(0.0 < c.ds && c.ds <= 24.0) || c.s_dot <= 1.0 || c.yaw_rel.abs() > 0.25
+            || self.release_predicted.is_some() || now_overlap
+        { return None; }
+        let s_at = |ds| self.track.wrap_s(self.ego_s + ds);
+        // Use an acceleration allowance only for *eligibility*, not as a
+        // speed command or future input from the other car's AI.
+        let reserve = 4.0 * time * time;
+        let end = (self.ego_speed.max(0.0) * time).max(c.ds + c.s_dot * time);
+        if !held(s_at(0.0)) || !held(s_at(c.ds)) || !held(s_at(end + reserve)) { return None; }
+        let (_, hw) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+        let reach = self.ego_half_width + hw + IN_PATH_MARGIN_M;
+        // Check nominal motion through the entire window, not a hypothetical
+        // meeting at different times. Unseen lane movement widens the corridor
+        // linearly to the ordinary 1m uncertainty at the 2s predictor horizon.
+        let side = (c.t - self.ego_t).signum();
+        let predicted = (0..=8).any(|i| {
+            let t = time * f64::from(i) * 0.125;
+            let uncertainty = (t/PREDICT_TIME_MAX_S) * PREDICT_DRIFT_MAX_M;
+            let ego_t = self.predicted_ego_t(self.ego_speed.max(0.0) * t);
+            side * (c.t + c.t_dot * t - ego_t) <= reach + uncertainty
+        });
+        Some((predicted, now_overlap))
+    }
+
     /// Diagnostic only. Forecast old assignments, not a controller input.
     pub(crate) fn grid_trace(&self, c: &PerceivedCar, commanded_t: &dyn Fn(f64)->f64) -> [f64; 8] {
         let dt = closing_time(c, self.ego_speed);
@@ -722,7 +753,7 @@ pub(crate) fn assess_with(
     conflict: Option<&ConflictReq>,
     pair: Option<&PairReq>,
 ) -> Interaction {
-    assess_with_fix(
+    assess_with_grid(
         cars,
         v,
         a_brake,
@@ -733,12 +764,13 @@ pub(crate) fn assess_with(
         conflict,
         pair,
         GapFix::OFF,
+        None,
     )
 }
 
 /// [`assess_with`] with the following-gap corrections `fix` of the safety bound ([`GapFix`]).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn assess_with_fix(
+pub(crate) fn assess_with_grid(
     cars: impl Iterator<Item = PerceivedCar>,
     v: f64,
     a_brake: f64,
@@ -749,6 +781,7 @@ pub(crate) fn assess_with_fix(
     conflict: Option<&ConflictReq>,
     pair: Option<&PairReq>,
     fix: GapFix,
+    grid_hold: Option<&dyn Fn(f64) -> bool>,
 ) -> Interaction {
     let horizon = assess_horizon(v, tau, a_brake_straight);
     let mut out = Interaction::none(a_brake, tau);
@@ -784,7 +817,9 @@ pub(crate) fn assess_with_fix(
         if !(c.ds > 0.0 && c.ds <= horizon) {
             continue;
         }
-        let (in_path, overlapping) = ctx.relation(&c);
+        let (in_path, overlapping) = grid_hold
+            .and_then(|held| ctx.grid_relation(&c, held))
+            .unwrap_or_else(|| ctx.relation(&c));
         let braking_on_route = !in_path && !overlapping && fix.geom_ego_yaw.is_some()
             && pred.is_some_and(|p| ctx.braking_on_route(&c, p.model.decel(c.id), tau));
         if !(in_path || overlapping || braking_on_route) {
@@ -1051,6 +1086,41 @@ mod tests {
         let planned = |t: f64| run(&[car(1, 20.0, t, 0.0)], &|_| 3.0, 30.0).lead.is_some();
         assert!(planned(3.0));
         assert!(!planned(0.0));
+    }
+
+    #[test]
+    fn grid_forecast_preserves_conflicts_in_both_directions() {
+        let track = track();
+        for sign in [-1.0, 1.0] {
+            // The reference line joins the other column but the actual plan doesn't.
+            let line = |s: f64| -sign * ((s - 1010.0) / 10.0).clamp(0.0, 2.3);
+            let ctx = PathCtx {
+                track: &track, ego_s: 1000.0, ego_t: 0.0, ego_speed: 20.0,
+                ego_half_length: EGO_HL, ego_half_width: EGO_HW, planned_t: &|_| 0.0,
+                line_t: &line, transition_len: &|_| 5.0, release_predicted: None,
+            };
+            let legacy = |c| assess_with_grid([c].into_iter(),20.0,8.0,8.0,0.4,&ctx,None,None,None,GapFix::OFF,None);
+            let probe = |c,held| assess_with_grid([c].into_iter(),20.0,8.0,8.0,0.4,&ctx,None,None,None,GapFix::OFF,Some(held));
+            let held = |s| s <= 1080.0;
+            let parallel = car(5, 7.0, 4.2 * sign, 19.7);
+            assert!(ctx.relation(&parallel).0);
+            assert_eq!(ctx.grid_relation(&parallel, &held), Some((false,false)));
+            assert_eq!(probe(parallel,&held).v_safe_car,None);
+            assert!(probe(parallel,&held).lead.is_none());
+            assert_eq!(probe(parallel,&|s|s<1010.0).v_safe_car,legacy(parallel).v_safe_car);
+
+            let crossing = PerceivedCar { t_dot: -sign*1.6, ..parallel };
+            let cross = probe(crossing,&held);
+            assert_eq!(cross.v_safe_car,Some(5));
+            assert_eq!(cross.lead.unwrap().id,5);
+
+            for lead in [car(5, 7.0, sign * 0.2, 12.0), car(5, 5.0, 0.0, 0.0)] {
+                let r = probe(lead,&held);
+                assert_eq!(r.v_safe_car,Some(5));
+                assert_eq!(r.lead.unwrap().id,5);
+                assert_eq!(r.v_safe.to_bits(),legacy(lead).v_safe.to_bits());
+            }
+        }
     }
 
     #[test]

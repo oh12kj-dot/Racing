@@ -19,7 +19,7 @@ use crate::engagement::{
 };
 use crate::grip_belief::{fuel_only_plan, CompoundBrief, GripBelief, GripPlan};
 use crate::interaction::{
-    assess_with_fix, brake_accel, pair_without_waived, pressure_time_gap, reaction_lag,
+    brake_accel, pair_without_waived, pressure_time_gap, reaction_lag,
     side_clearance_target_with_room, without_waived, EgoBody, GapLaw, PairReq, PathCtx,
 };
 use crate::lateral::{engagement_bounds, PathOwner};
@@ -350,6 +350,7 @@ pub struct Driver {
     /// APP1 fix S (switch, `Driver::set_start_lanes`): hold the grid lane and follow at the
     /// minimum gap from the start until near the first corner. Default off (bitwise).
     start_lanes: bool,
+    formula_car: bool,
     look: crate::look::Look,
     /// APP1 fix S4: the start, from the first update with the switch on.
     start_phase: Option<StartPhase>,
@@ -548,6 +549,7 @@ impl Driver {
             safe_diag: None,
             follow_gap_fix: (false, false),
             start_lanes: false,
+            formula_car: params.name == "AX-26",
             look: crate::look::Look::default(),
             start_phase: None,
             diag_side: (0.0, 0.0, 0.0),
@@ -816,7 +818,10 @@ impl Driver {
         // overlap still does. Behind the overtaking switch.
         // APP1 fix S4: the start (the first update's tick) for the time-gap ramp.
         if self.start_lanes && self.start_phase.is_none() {
-            self.start_phase = Some(StartPhase { t0: obs.sim_tick });
+            self.start_phase = Some(StartPhase {
+                t0: obs.sim_tick,
+                formula_grid: self.formula_car && obs.state.forward_speed().abs() < 0.2,
+            });
         }
         let release_predicted = if self.tow_close {
             self.engagement.belief().and_then(|b| {
@@ -1010,7 +1015,14 @@ impl Driver {
                 line_t: &|s: f64| obs.trajectory.t_at(s), transition_len: &transition_len,
                 release_predicted,
             };
-            let r = assess_with_fix(
+            // Both consumers get one time-aligned geometry. Gating through the
+            // farthest searched station excludes the unconfirmed merge.
+            let station_held = |s| self.planner.paired_hold(obs.track, s);
+            let grid_hold = self.start_phase.as_ref().is_some_and(|p| p.formula_grid)
+                && self.start_lanes && station_held(perceived.s)
+                && pit_cmd.is_none() && rejoin_cmd.is_none() && !any_hazard
+                && truth.within_limits && view.is_complete();
+            let r = crate::interaction::assess_with_grid(
                 without_waived(view.relative_cars(obs.track), own_waiver).filter(|c| {
                     bypass_id != Some(c.id)
                         && eye_id != Some(c.id)
@@ -1037,6 +1049,7 @@ impl Driver {
                 conflict.as_ref(),
                 pair_req.as_ref(),
                 gap_fix,
+                grid_hold.then_some(&station_held as &dyn Fn(f64) -> bool),
             );
             if (240..=560).contains(&obs.sim_tick) {
                 let (h, l) = (r.v_safe_car, r.lead.map(|l| l.id));
@@ -1532,7 +1545,9 @@ impl Driver {
         if self.start_lanes {
             // The paired corridor is authored for Aoyama's start; do not
             // substitute its geometry on other circuits or legacy presets.
-            let paired_start = self.green_prep.enabled && obs.track.name() == "Aoyama Ring";
+            let paired_start = (self.green_prep.enabled
+                || self.start_phase.as_ref().is_some_and(|p| p.formula_grid))
+                && obs.track.name() == "Aoyama Ring";
             self.planner.set_paired_start(paired_start);
             // APP1 S10 (Opus 2026-12-09). A triggered lane merge starts only when nothing is beside
             // it ([`start_merge_clear`]). The S8a yield (v >= 30) runs while the car is within
@@ -3466,6 +3481,7 @@ const START_H_RAMP_S: f64 = 7.0;
 struct StartPhase {
     /// The first update's tick.
     t0: u64,
+    formula_grid: bool,
 }
 
 impl StartPhase {
