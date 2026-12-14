@@ -477,14 +477,19 @@ void ARaceSpectatorGameMode::BeginPlay()
 	{
 		if (TestChoice == TEXT("5-key") || TestChoice == TEXT("5-click")) StartMenuTestLaps = 5;
 		if (TestChoice == TEXT("8-key") || TestChoice == TEXT("8-click")) StartMenuTestLaps = 8;
-		if (TestChoice == TEXT("formula-click") || TestChoice == TEXT("formula-key"))
+		if (TestChoice == TEXT("formula8-click") || TestChoice == TEXT("formula8-key"))
+        {
+            StartMenuTestLaps = 8;
+            bStartMenuTestFormula = true;
+        }
+        if (TestChoice == TEXT("formula-click") || TestChoice == TEXT("formula-key"))
         {
             StartMenuTestLaps = 5;
             bStartMenuTestFormula = true;
         }
         if (!StartMenuTestLaps)
         {
-			Fail(TEXT("Race menu test expects 5-key, 8-key, 5-click or 8-click"), 4);
+			Fail(TEXT("Race menu test expects 5, 8, formula or formula8 followed by -key or -click"), 4);
 			return;
 		}
 		bStartMenuTestMouse = TestChoice.EndsWith(TEXT("-click"));
@@ -702,12 +707,12 @@ void ARaceSpectatorGameMode::TickStartMenu()
 		UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
 		if (!Viewport || !GetWorld()->GetFirstPlayerController()) return;
 		FRaceStartActions Actions;
-		Actions.Formula = [this]()
+		Actions.Formula = [this](uint32 Laps)
         {
             if (PendingMenuLaps) return;
             bFormulaRace = true;
             bRaceRain = bRaceContactDamage = false;
-            PendingMenuLaps = 5;
+            PendingMenuLaps = Laps;
         };
         Actions.Start = [this](uint32 Laps) { if (!PendingMenuLaps) PendingMenuLaps = Laps; };
 		Actions.Weather = [this](bool bRain) { if (!PendingMenuLaps) bRaceRain = bRain; };
@@ -912,7 +917,7 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
     if (bRaceRain) RainStreaks = RaceRain::Configure(this);
     if (MenuLaps) Laps = MenuLaps;
 	else FParse::Value(FCommandLine::Get(), TEXT("SimAppLaps="), Laps);
-    if (bFormulaRace) Laps = 5;
+    if (bFormulaRace && Laps != 8) Laps = 5;
 	PrerollSeconds = FMath::Max(0.0, PrerollSeconds);
 	bNoHud = FParse::Param(FCommandLine::Get(), TEXT("SimAppNoHud"));
 	FString ScriptText;
@@ -2851,7 +2856,7 @@ void ARaceSpectatorGameMode::ApplyPlayback(double Seconds)
         CarTransforms[C] = FTransform(Rot, Loc, FVector(Model?Model->Wheelbase/2.75:1.,1.,1.));
 		if (bFormulaRace)
         {
-            FormulaGrid.Apply(C,CarTransforms[C],A,B,Alpha);
+            FormulaGrid.Apply(C,CarTransforms[C],A,B,Alpha,PitCrew);
             continue;
         }
         GT3Cockpit.Apply(C,*Recording,F0,F1,Alpha);
@@ -3358,7 +3363,7 @@ bool ARaceSpectatorGameMode::SetupTrackAndRigs()
         }
         MarkVenue(bPolish ? TEXT("facilities-polished") : TEXT("facilities-baseline"));
         MarkVenue(TEXT("facilities-ready"));
-        PitCrew.Build(GetWorld(),Track,PitJson);
+        PitCrew.Build(GetWorld(),Track,PitJson,bFormulaRace && TotalLaps == 8);
         if (!SpawnVenueRoadDetail(GetWorld(),Track))
         {
             MarkVenue(TEXT("road-markings-failed"));

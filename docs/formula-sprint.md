@@ -1,7 +1,12 @@
-# AX-26 / Formula Sprint（プレビュー）
+# AX-26 / Formula Sprint・Feature（プレビュー）
 
-開始画面の **F / FORMULA AX-26** をクリックするか、F キーで開始する。
-Aoyama Ring、同じシャシーの24台、ドライ5周、スリック、ピットなし、接触ダメージなし。
+開始画面の下段カードまたはキーから選択する。どちらも Aoyama Ring、晴れ、同じシャシーの24台、
+スリック、接触ダメージなし。
+
+- **F / FORMULA · 5 LAPS**：従来の5周、ピットなし。
+- **G / FORMULA · 8 LAPS**：8周、各車が自分の3〜5周目に1回ピットレーンに入る。最終区画では
+  停車前に計時線をまたぐ場合がある。入庫周を判定し、作業完了時の周数で代用しない。
+
 5 / 8 キーと既存の2枚のカードは従来のGT3用。上段の天候・ダメージ選択もGT3にだけ適用する。
 I キーは単座の車内視点。前方中央の支柱はヘイローの一部。
 
@@ -35,6 +40,17 @@ I キーは単座の車内視点。前方中央の支柱はヘイローの一部
   V6の合成音は専用のパルス・フィルターと12,200rpm上限を使う。コンプレッサー等の音源経路は共用。
   音響は実録の再現ではない。既存のレベル／マテリアルの再Cookは不要だが、旧DLLの流用は不可。
 
+## 8周のサービス
+
+- AX-26専用のタイヤ交換のみ。4輪を同時に交換し、給油や異なるコンパウンドの使用義務はない。
+  作業時間の設定は3.0〜3.6秒だが、完全停止の判定・停止位置・他車の通過待ちを含む実際の停止時間とは異なる。
+  レーンが混み合っている間は作業を繰り返さず、車を下ろし、作業員は退避して待機する。
+- 進入前からガレージ側で待機し、実際に停止した位置と録画された4輪の座標を使い、
+  4か所の各2人と前後ジャッキの2人が作業。シャシーを9cm、ハブを5cm上げて、
+  装着輪と同じ生成関数のタイヤを入れ替える。リプレイの巻き戻しでも停止開始からの時間でポーズを作る。
+  これは映像上の表現で、ジャッキによる車両挙動の再計算や整備員の物理シミュレーションではない。
+- 運転AI・制限速度・合流可否判定は共用。現実のF1公式戦の人員構成や戦略、作業時間を再現したものではない。
+
 ## 再現確認
 
 ```powershell
@@ -43,6 +59,8 @@ cargo test --locked --release -p sim-session --lib
 python tools/ue_build/test_distribution.py
 python -I tools/ue_build/app_race_check.py --dll target/release/sim_ffi.dll --formula --seed 1812594824 --max-minutes 10
 python -I tools/ue_build/app_race_check.py --dll target/release/sim_ffi.dll --formula --seed 42 --max-minutes 10
+python -I tools/ue_build/app_race_check.py --dll target/release/sim_ffi.dll --formula --laps 8 --seed 1812594824 --max-minutes 16
+python -I tools/ue_build/app_race_check.py --dll target/release/sim_ffi.dll --formula --laps 8 --seed 42 --max-minutes 16
 python -I tools/ue_build/ref_digest.py --setup app --preset 2 --mixed 3 --seed 1812594824 --ticks 2400 --mode frames --passes
 ```
 
@@ -53,7 +71,10 @@ GT3の車体姿勢は比較元a7d016cfと上の2,401フレームのハッシュ�
 全条件のGT3同一性を保証するものではない。
 
 Shippingで `-SimAppVenueWalls -SimAppEnableBroadcastIntro -SimAppRaceMenuTest=formula-click` と
-`formula-key`、従来の `5-click` を使用。スクリプト時だけ `-SimAppFormula` で直接選択できる。
+`formula-key` のほか、8周では `formula8-click` と `formula8-key`、GT3では `8-click` を使用。
+スクリプト時は `-SimAppFormula -SimAppLaps=8` で8周を直接選択できる。
+`pitseek:1,1.23;wait:.24;pitcrewstate:swap;shot:swap` で最初の作業の1.23秒後を観察できる。
+`-SimAppPitCrewReport=…` に対応するレポートで `selected_off_mask=15` が全輪離脱。
 `venueview:formulafront`、`formulaside`、`formularear`、`formulapod`、`formulaeye` で先頭グリッド車を観察。
 上記の最初のseedでは13.283秒付近、左右前輪の平均操舵角が約6.30度、5速で、
 車載から操舵・LED・シフト表示を確認可能。通常の観戦時はこれらの検証専用カメラを必要としない。

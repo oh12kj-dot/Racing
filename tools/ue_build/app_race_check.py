@@ -46,10 +46,10 @@ def main() -> int:
     ap.add_argument("--follow-gap", type=int, default=1)
     ap.add_argument("--mixed", type=int, default=1)
     ap.add_argument("--max-minutes", type=float, default=30.0)
-    ap.add_argument("--formula", action="store_true", help="check the single-make AX-26 dry sprint through the full app finish rule")
+    ap.add_argument("--formula", action="store_true", help="check the single-make AX-26 dry 5/8 lap race through the full app finish rule")
     a = ap.parse_args()
-    if a.formula and (a.laps != 5 or a.follow_gap != 1):
-        ap.error("the Formula sprint is fixed at 5 laps, follow-gap on")
+    if a.formula and (a.laps not in (5, 8) or a.follow_gap != 1):
+        ap.error("the Formula field supports 5 or 8 laps, follow-gap on")
 
     lib = ctypes.CDLL(str(a.dll))
     lib.sim_race_create_with_setup.argtypes = [c_char_p, c_char_p, c_char_p, POINTER(SimRaceSetup), POINTER(c_void_p)]
@@ -91,6 +91,9 @@ def main() -> int:
             print(json.dumps({"seed": a.seed, "ok": False, "error": "venue setup failed"}))
             return 1
     gears = (c_int32 * n)()
+    # Simulation phases (sim_ffi.h): called, in lane, stationary, released, racing.
+    pit_events = [[] for _ in range(n)]
+    previous = [0] * n
     max_gear = 0
     max_speed = 0.0
     best_lap = math.inf
@@ -123,6 +126,9 @@ def main() -> int:
                     break
                 max_gear = max(max_gear, max(gears))
                 for c in status:
+                    if c.pit_phase != previous[c.car]:
+                        pit_events[c.car].append((c.pit_phase, c.laps, tick, c.stops, round(c.speed_mps, 3)))
+                        previous[c.car] = c.pit_phase
                     max_speed = max(max_speed, c.speed_mps)
                     if c.last_lap_s > 0:
                         best_lap = min(best_lap, c.last_lap_s)
@@ -167,7 +173,16 @@ def main() -> int:
         if a.formula:
             out.update(formula=True, max_gear=max_gear, vmax_kmh=max_speed * 3.6, best_lap=best_lap if math.isfinite(best_lap) else None,
                        min_crossings=min(c.laps for c in status), waiting=sorted(at_flag))
-            out["ok"] &= not out["dnf"] and not out["pit_stops"] and math.isfinite(best_lap) and max_gear == 8
+            out["ok"] &= not out["dnf"] and math.isfinite(best_lap) and max_gear == 8
+            out["pit_events"] = pit_events
+            for c in status:
+                events = pit_events[c.car]
+                if a.laps == 5:
+                    out["ok"] &= not events and c.stops == 0
+                else:
+                    out["ok"] &= (c.stops == 1 and [e[0] for e in events] == [1, 2, 3, 4, 0]
+                                  and 3 <= events[1][1] <= 5 and abs(events[2][4]) < 0.5
+                                  and events[3][2] - events[2][2] >= 3 * 60)
     finally:
         lib.sim_race_destroy(race)
     print(json.dumps(out))
