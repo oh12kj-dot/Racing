@@ -58,18 +58,18 @@ fn decide(o: Outlook) -> Decision {
     // Both alternatives include a cold out-lap. Its common cost cancels.
     // The differential is having to merge/defend on those tyres in traffic.
     let now_traffic = o.now_traffic + o.visible_lane;
-    let (now_cost, wait_cost, confidence_margin) = if o.short_service {
-        // A parallel four-wheel service gives fewer seconds to recover from a
-        // poor rejoin prediction. Retain the more conservative confidence
-        // allowance calibrated for the single-seater, not the GT3 estimate.
-        let short_stop_margin = if o.wet { 0.36 } else { 0.62 };
+    let (now_cost, wait_cost, confidence_margin) = if o.short_service || o.wet {
+        // Do not transfer the dry GT3 calibration to short service or low grip.
+        // These cases retain the earlier, more conservative confidence
+        // allowance for a cold out-lap/rejoin forecast.
+        let cold_margin = if o.wet { 0.36 } else { 0.62 };
         (
-            now_traffic + short_stop_margin + long_stint,
+            now_traffic + cold_margin + long_stint,
             o.next_traffic + tyre_benefit + o.follow_loss,
             0.28,
         )
     } else {
-        let cold_traffic = if o.wet { 0.10 } else { 0.20 };
+        let cold_traffic = 0.20;
         // At the first decision a small apparent advantage is not worth acting
         // on a full-lap extrapolation. At lap 4 delaying consumes the final
         // discretionary chance to choose a gap, so take a smaller margin.
