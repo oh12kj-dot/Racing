@@ -15,6 +15,8 @@ namespace FormulaArt
     const FColor Alloy(184,187,189,119), White(230,235,238,94), Rubber(36,35,38,233);
     const FColor Glass(20,46,71,40), Flash(255,185,39,99);
     const FVector X(1,0,0), Y(0,1,0), Z(0,0,1);
+    const FColor Film(16,23,34,95), Cloth(39,43,53,240), Cobalt(30,125,228,98);
+    const FColor Copper(209,151,88,119), Graphite(83,87,95,126), Signal(239,58,44,92);
     struct FSection { double XPos, HalfWidth, Base, Top, Centre=0; };
 
     struct FMesh
@@ -45,7 +47,7 @@ namespace FormulaArt
         // Radial section skins. Recompute normals across both neighbours to
         // avoid the flat-faceted highlights of individual cones or panels.
         template<typename F>
-        void Skin(int32 Rows,int32 Sides,F At,FColor Paint,bool bSeal=true)
+        void Skin(int32 Rows,int32 Sides,F At,FColor Paint,bool bSeal=true,bool bTyre=false)
         {
             const int32 First=P.Num();
             for(int32 J=0;J<Rows;++J)
@@ -62,7 +64,10 @@ namespace FormulaArt
                     const FVector Along=P[J+1<Rows ? L+Sides : L]-P[J>0 ? L-Sides : L];
                     const FVector Tangent=P[M]-P[R+(K+Sides-1)%Sides];
                     FVector Out=FVector::CrossProduct(Tangent,Along).GetSafeNormal();
-                    if (FVector::DotProduct(Out,P[L]-Centre)<0.) Out=-Out;
+                    // The tyre folds inwards around its bead. For this
+                    // winding the inner return points *at* the axle; a
+                    // radial test would alternate on the flat sidewall.
+                    if (bTyre || FVector::DotProduct(Out,P[L]-Centre)<0.) Out=-Out;
                     N[L]=Out;
                 }
                 if (J) for(int32 K=0;K<Sides;++K)
@@ -115,6 +120,53 @@ namespace FormulaArt
                 return Mid+FVector(Radius*FMath::Cos(A),J ? Half : -Half,Radius*FMath::Sin(A));
             },Paint);
         }
+        // Open patches, including the returning inner wall of a duct. A
+        // radial skin always points outward, so it cannot describe a bore.
+        template <typename F>
+        void Patch(int32 Rows,int32 Cols,F At,FColor Shade,bool Loop=false)
+        {
+            const int32 First=P.Num();
+            for(int32 J=0;J<Rows;++J)
+                for(int32 K=0;K<Cols;++K)
+                {
+                    const int32 W=Loop ? (K+Cols-1)%Cols : FMath::Max(0,K-1);
+                    const int32 E=Loop ? (K+1)%Cols : FMath::Min(Cols-1,K+1);
+                    const FVector U=At(J,E)-At(J,W);
+                    const FVector V=At(FMath::Min(Rows-1,J+1),K)-At(FMath::Max(0,J-1),K);
+                    Vertex(At(J,K),FVector::CrossProduct(U,V).GetSafeNormal(),Shade);
+                }
+            for(int32 J=1;J<Rows;++J) for(int32 K=0;K<Cols-(Loop?0:1);++K)
+            {
+                const int32 A=First+J*Cols+K, B=First+J*Cols+(K+1)%Cols;
+                Tri(A-Cols,B-Cols,A); Tri(A,B-Cols,B);
+            }
+        }
+        // Shared radial loops: inboard face, rolled rim, throat, dark bulkhead.
+        // The face is deliberately open and there is no cap at the outer rim.
+        void Mouth(FSection Outer,FSection Inner,FSection Throat,FColor Edge,double Power=.64)
+        {
+            constexpr int32 Sides=36;
+            const auto At=[&](FSection F,int32 K)
+            {
+                const double A=(Inner.XPos>Throat.XPos ? 2. : -2.)*PI*K/Sides;
+                return FVector(F.XPos,F.Centre+F.HalfWidth*Round(FMath::Cos(A),Power),
+                    .5*(F.Top+F.Base+(F.Top-F.Base)*Round(FMath::Sin(A),Power)));
+            };
+            Patch(2,Sides,[&](int J,int K){ return At(J?Inner:Outer,K); },Edge,true);
+            Patch(2,Sides,[&](int J,int K){ return At(J?Throat:Inner,K); },Carbon,true);
+            const int32 Start=P.Num();
+            const FVector Normal=Inner.XPos>Throat.XPos ? X : -X;
+            Vertex({Throat.XPos,Throat.Centre,.5*(Throat.Top+Throat.Base)},Normal,Inlet);
+            for(int32 K=0;K<Sides;++K) Vertex(At(Throat,K),Normal,Inlet);
+            for(int32 K=0;K<Sides;++K) Tri(Start,Start+1+K,Start+1+(K+1)%Sides);
+        }
+        void Line(FVector A,FVector B,FVector Normal,double Width,FColor Colour)
+        {
+            const FVector Offset=.5*Width*FVector::CrossProduct(Normal,B-A).GetSafeNormal();
+            const int32 Start=P.Num();
+            for(const FVector P0:{A-Offset,A+Offset,B-Offset,B+Offset}) Vertex(P0,Normal,Colour);
+            Tri(Start,Start+1,Start+2); Tri(Start+2,Start+1,Start+3);
+        }
         UProceduralMeshComponent* Install(AActor* Owner,UMaterialInterface* Material) const
         {
             auto* Part=NewObject<UProceduralMeshComponent>(Owner);
@@ -143,30 +195,64 @@ namespace FormulaArt
             {-W+2.4,R-.2},{-W+4.,R},{0.,R},{W-4.,R},{W-2.4,R-.2},{W-1.2,R-.8},{W-.45,R-2.2},{W,30.},{W,24.},{W-.7,22.3}};
         M.Skin(UE_ARRAY_COUNT(Profile),64,[&](int32 J,double A){
             return FVector(Profile[J].Y*FMath::Cos(A),Profile[J].X,Profile[J].Y*FMath::Sin(A));
-        },Rubber,false);
-        M.Ring(FVector::ZeroVector,22.95,W-.6,Carbon);
-        M.Ring(Side*Y*(W-.62),21.7,.16,Inlet);
-        M.Ring(Side*Y*(W-.43),16.9,.09,Satin);
-        for(double R0:{22.55,24.1,29.4,30.15})
+        },Rubber,false,true);
+        // Inside the sidewall: recessed brake drum, split-spoke face and
+        // forged lip. All rotating hardware remains within the tyre width.
+        const FVector Axis=Side*Y;
+        M.Ring(-Axis*2.25,22.94,W-2.86,Carbon,64);
+        M.Ring(Axis*(W-5.27),21.7,.11,Inlet,56);
+        M.Ring(Axis*(W-5.05),16.95,.09,Graphite,48);
+        M.Ring(Axis*(W-4.88),12.,.12,Carbon,36);
+        const FVector2D Rim[]={{W-5.,21.65},{W-1.2,21.45},{W-.38,21.8},{W-.34,22.7},{W-1.,23.25}};
+        M.Patch(UE_ARRAY_COUNT(Rim),64,[&](int J,int K){
+            const double A=Side*2.*PI*K/64.;
+            return Axis*Rim[J].X+FVector(FMath::Cos(A),0,FMath::Sin(A))*Rim[J].Y;
+        },Graphite,true);
+        const auto Arc=[&](double Radius,double Width,double Start,double Extent,double Axial,FColor Colour,int Count) {
+            M.Patch(2,Count,[&](int J,int K){
+                const double A=Start+Side*Extent*K/(Count-1);
+                return FVector(FMath::Cos(A),0,FMath::Sin(A))*(Radius+J*Width)+Axis*(W+Axial);
+            },Colour);
+        };
+        const FColor Compound(235,189,86,211);
+        Arc(22.32,.39,0.,2.*PI,-.25,Alloy,65);
+        Arc(23.70,.32,0.,2.*PI,.025,Graphite,65);
+        Arc(29.06,.63,0.,2.*PI,.048,Compound,65);
+        Arc(30.12,.28,0.,2.*PI,.022,Compound,65);
+        const FVector Hub=Axis*(W-2.9);
+        for(int K=0;K<8;++K)
         {
-            M.Skin(2,56,[&](int32 J,double A) {
-                const double Radius=R0+J*(R0==29.4?.55:.21);
-                return FVector(Radius*FMath::Cos(A),Side*(W+(R0<23.?-.35:.045)),Radius*FMath::Sin(A));
-            },R0<23.?Alloy : R0<29.?Satin : Flash,false);
-        }
-        const FVector Hub=Side*Y*(W+.03);
-        for (int32 K=0;K<10;++K)
-        {
-            const double A=2.*PI*K/10.;
+            const double A=2.*PI*K/8.;
             const FVector D(FMath::Cos(A),0,FMath::Sin(A));
             const FVector E(-D.Z,0,D.X);
-            M.Rod(Hub+3.*D,Hub+14.*D,1.25,Satin,8,.72);
-            for(double S:{-1.,1.}) M.Rod(Hub+12.*D,Hub+21.6*D+S*2.4*E,.93,Satin,7,.68);
-            M.Rod(Hub+.10*Side*Y+26.5*D-E*1.65,Hub+.10*Side*Y+26.5*D+E*1.65,.26,K%5 ? Satin : Flash,6);
+            M.Rod(Hub+3.*D,Hub+13.*D,1.64,Graphite,9,.77);
+            for(double S:{-1.,1.})
+                M.Rod(Hub+11.5*D,Hub+21.4*D+S*3.6*E+Axis*1.4,1.03,Satin,8,.8);
+            M.Rod(Hub+6.2*D,Hub+6.2*D+Axis*1.65,.53,Alloy,8);
         }
-        M.Ring(Hub,5.5,.9,Carbon,20);
-        M.Ring(Hub+.9*Side*Y,3.7,.55,Alloy,12);
-        M.Ring(Hub+1.5*Side*Y,2.6,.28,Inlet,16);
+        M.Ring(Hub,6.6,1.37,Carbon,32);
+        M.Ring(Hub+1.1*Axis,4.43,.66,Copper,12);
+        M.Ring(Hub+1.6*Axis,3.0,.53,Graphite,16);
+        M.Ring(Hub+1.96*Axis,2.17,.4,Inlet,16);
+        // Original AX26 mould and compound chevrons, tangent to the
+        // sidewall. These rotate with the mesh, not a camera-facing decal.
+        for(double Base:{0.,double(PI)})
+        {
+            for(double H:{-.96,.96}) Arc(25.55,1.78,Base+Side*(H-.25),.50,.07,Compound,9);
+            const auto Point=[&](double U,double V) {
+                const double A=Base+Side*(U-.5*21.)/26.42;
+                return Axis*(W+.081)+FVector(FMath::Sin(A),0,FMath::Cos(A))*(24.59+V*3.62);
+            };
+            const auto Stroke=[&](double U,double V,double U1,double V1) {
+                M.Line(Point(U+.74*V,V),Point(U1+.74*V1,V1),Axis,.84,Compound);
+            };
+            Stroke(.2,0.,2.,1.); Stroke(2.,1.,3.8,0.); Stroke(1.,.36,3.,.36);
+            Stroke(5.,1.,8.6,0.); Stroke(5.,0.,8.6,1.);
+            Stroke(11.,1.,14.7,1.); Stroke(14.7,1.,14.7,.58); Stroke(14.7,.58,11.,.29);
+            Stroke(11.,.29,11.,0.); Stroke(11.,0.,14.7,0.);
+            Stroke(16.5,1.,20.,1.); Stroke(16.5,1.,16.5,0.); Stroke(16.5,0.,20.,0.);
+            Stroke(20.,0.,20.,.48); Stroke(20.,.48,16.5,.48);
+        }
         return M;
     }
 
@@ -174,41 +260,66 @@ namespace FormulaArt
     // spanwise sweep are modelled rather than painting a stripe across a slab.
     void Wing(FMesh& M,bool bRear,FColor Paint,FColor Trim)
     {
-        const double Span=bRear ? 59.0 : 88.0;
+        const double Span=bRear ? 56.5 : 73.;
         for(int32 Blade=0;Blade<3;++Blade)
         {
-            const double Chord=bRear ? (Blade ? 12. : 23.) : (Blade ? 13. : 25.);
-            M.Skin(29,22,[&](int32 J,double T){
-                const double F=(J-14)/14.;
+            // Independent slots: arrange the flap leading edges above the
+            // trailing edges without crossing the neighbouring element.
+            const double Chord=bRear ? (Blade ? 12. : 21.) : (Blade ? 13.5 : 24.);
+            M.Skin(37,24,[&](int32 J,double T){
+                const double F=(J-18)/18.;
                 const double Tip=F*F;
-                const double Angle=bRear ? .28+.22*Blade : .13+.22*Blade;
+                const double Angle=bRear ? .27+.23*Blade : .12+.19*Blade;
                 const double U=.5*(1.-FMath::Cos(T));
-                const double Leading=bRear ? -204.-Blade*12.5 : 293.-Blade*14.5;
-                const double H=bRear ? 64.+Blade*9.+5.*Tip : 7.6+Blade*6.25+3.*Tip+2.*FMath::Exp(-16.*Tip);
-                return FVector(Leading-Chord*U*FMath::Cos(Angle)-(bRear ? 0. : Tip*11.),Span*F,
-                    H+Chord*(U*U*FMath::Sin(Angle)+.079*FMath::Sin(T)*(1.45-U)));
-            },Blade==0 ? Carbon : Blade==1 ? Paint : Trim);
+                const double Leading=bRear ? (Blade==0?-202.:Blade==1?-219.:-228.)
+                                           : (Blade==0?293.:Blade==1?273.:262.);
+                const double H=bRear ? 67.+Blade*8.7+3.1*Tip :
+                    6.5+4.85*Blade+(6.8+1.6*Blade)*Tip-2.7*Tip*Tip;
+                return FVector(Leading-Chord*U*FMath::Cos(Angle)-(bRear ? 1.4 : 9.)*Tip,Span*F,
+                    H+Chord*(U*U*FMath::Sin(Angle)+.051*FMath::Sin(T)*(1.32-U)));
+            },Blade==1 ? Paint : Carbon);
         }
         for(double S:{-1.,1.})
         {
-            const double D=S*(Span-.45);
+            const double D=S*(Span-.35);
             if (bRear)
             {
-                M.Loft({{-244,.45,66,92,D},{-237,1.1,54,93,D},{-218,1.,49,93,D},
-                    {-205,.95,53,91,D},{-201,.55,68,82,D}},Paint,.37);
-                M.Loft({{-246,.6,51,52,D},{-242,1.1,53,67,D},{-218,1.25,46,55,D},{-206,.65,47,55,D}},Carbon,.55);
-                M.Rod({-241,D,88},{-207,D,88},1.25,Trim,8,.69);
-                M.Rod({-206,7*S,27},{-218,10*S,68},3.,Carbon,12,.67);
-                M.Rod({-194,7*S,31},{-211,10*S,66},2.1,Carbon,12,.67);
+                // Upper wing endplate and its narrow curved lower return.
+                M.Loft({{-243,.41,74,92,D},{-239,.86,65,94,D},{-225,1.,62,94,D},
+                    {-210,.85,62,92,D},{-202,.72,67,89,D},{-201,.39,69,83,D}},Paint,.4);
+                M.Loft({{-242,.52,54,65,D},{-238,.88,52,68,D},{-219,.95,51,65,D},
+                    {-208,.91,49,67,D},{-203,.62,60,69,D}},Carbon,.53);
+                M.Rod({-240,D,92.8},{-212,D,91.5},1.02,Trim,10,.62);
+                M.Rod({-214,7*S,32},{-220,9*S,69},2.65,Carbon,12,.6);
+                M.Rod({-198,7*S,31},{-211,9*S,67.5},1.92,Carbon,12,.57);
+                M.Rod({-238.,D,58.},{-241.,D,66.},.96,Film);
+                for(int K=0;K<4;++K)
+                    M.Rod({-238.9-.7*K,D,58.+1.8*K},{-239.4-.7*K,D,59.2+1.8*K},.56,Signal);
+                M.Line({-238.,D+1.1*S,68.},{-212.,D+1.1*S,68.},S*Y,1.34,Trim);
             }
             else
             {
-                M.Loft({{228,.57,9,12,D},{234,.98,7,26,D},{249,1.2,6,30,D},{266,1.1,6,29,D},
-                    {282,.8,7,18,D},{284,.48,9,16,D}},Paint,.43);
-                M.Loft({{228,2.,6,7,D},{248,6.5,5.4,7.8,D},{273,4.5,6.2,8.8,D},
-                    {282,1.,7,9,D}},Carbon,.54);
-                M.Rod({270,S*7,10},{262,S*7,25},2.4,Carbon,9,.73);
-                for(double K:{33.,66.}) M.Rod({270,K*S,9},{256,K*S,24},.63,Carbon,7,.7);
+                // A narrow fence, a broad swept footplate and the outboard
+                // wave are one assembly, not wedges perched on the tyre.
+                M.Loft({{223,.47,10,16,D},{228,.84,7,27,D},{239,.88,6,31,D},
+                    {249,.85,6,31,D},{262,.83,6,26,D},{278,.65,7,18,D},{285,.33,9,13,D}},Carbon,.56);
+                M.Skin(20,18,[&](int32 J,double T){
+                    const double F=J/19.;
+                    const double U=.5*(1.-FMath::Cos(T));
+                    const double Rise=4.7*FMath::Exp(-60.*FMath::Square(F-.86));
+                    return FVector(284.-6.*F-(58.-9.*F)*U,S*(71.+20.*F),
+                        6.+Rise+2.7*FMath::Pow(1.-F,4.)+1.65*U*U+1.08*FMath::Sin(T));
+                },Carbon);
+                M.Loft({{228,.84,22,27,D},{239,1.02,27,31,D},{249,1.04,27,31,D},
+                    {262,.98,22,26,D},{278,.72,15,18,D}},Paint,.55);
+                M.Rod({269,S*7,8},{262,S*7,24},1.75,Carbon,10,.68);
+                for(double K:{21.,38.,54.,66.})
+                {
+                    const double T=FMath::Square(K/Span);
+                    M.Rod({269.-9.*T,K*S,8.+5.*T},{262.-9.*T,K*S,17.25+7.5*T},.57,Graphite,8,.77);
+                    M.Rod({263.-9.*T,K*S,16.+8.*T},{254.-9.*T,K*S,20.+8.7*T},.53,Graphite,8,.71);
+                }
+                M.Rod({235.,D,29.9},{256.,D,27.8},.65,Trim,8,.85);
             }
         }
     }
@@ -250,11 +361,17 @@ namespace FormulaArt
             M.Oval({14.,16.*S,46.},{5.,4.5,4.5},Carbon,12);
             M.Rod({-10,7*S,61},{10,5*S,35},2.3,Flash,9,.56);
             M.Rod({-28,21*S,56},{-36,22*S,80},2.91,Carbon);
-            M.Rod({37,25*S,50},{38,48*S,62},1.53,Carbon,12,.54);
-            M.Rod({51,25*S,50},{40,43*S,61},1.03,Carbon);
-            M.Loft({{33.,10.,59.,65.,47*S},{36.,10.9,58.6,65.5,47*S},
-                {40.,10.,59.,65.,47*S},{43.,7.,60.,64.,47*S}},Paint,.58);
-            M.Oval({32.9,47*S,62},{.48,9.3,2.64},Glass);
+            // Mirror pod, separate glass and a fork from the tub and deck.
+            M.Rod({39,25*S,53.},{39.,43*S,58.8},1.17,Carbon,12,.52);
+            M.Rod({40.,52*S,50.},{38.,48*S,59.},1.35,Carbon,12,.65);
+            M.Loft({{32.8,10.4,58.5,65.,47*S},{34.,11.2,58.,65.7,47*S},
+                {38.,11.25,58.2,65.5,47*S},{41.,10.5,59.,65.,47*S},
+                {43.,9.8,60.,63.9,47*S}},Carbon,.46);
+            M.Loft({{32.58,9.66,59.1,64.58,47*S},{32.95,9.75,59.1,64.58,47*S}},Glass,.53);
+            M.Loft({{34.,11.,64.5,65.9,47*S},{38.,11.09,64.1,65.9,47*S},
+                {42.42,9.9,62.9,64.77,47*S}},Paint,.57);
+            M.Rod({42.3,54*S,61.8},{43.37,54*S,61.8},1.11,Graphite,12,.63);
+            M.Rod({43.4,54*S,61.8},{43.5,54*S,61.8},.76,Alloy,12,.57);
         }
         // Halo ring with two continuous rear legs and the flattened centre pillar.
         M.Skin(35,12,[](int32 Row,double A){
@@ -263,7 +380,20 @@ namespace FormulaArt
             return FVector(-15.+64.*D.X,23.5*D.Y,80.+4.*D.X)+
                 D*(2.95*FMath::Cos(A))+Z*(2.24*FMath::Sin(A));
         },Carbon);
-        M.Loft({{47,1.25,80,84},{49,1.5,69,84},{53,1.4,51,82},{57,.85,51,64}},Carbon,.51);
+        // The narrow central aerofoil blends into a wide T at the crown.
+        // Vary the section in Z to avoid the exposed square top of a loft.
+        M.Skin(13,20,[](int J,double A) {
+            const double F=J/12.;
+            const double Foot=FMath::Pow(1.-F,6.);
+            const double Head=FMath::Pow(F,9.);
+            const double T=3.25+1.72*Foot+.43*Head;
+            return FVector(53.35-4.7*F+T*FMath::Cos(A),(.91+1.86*Foot+4.48*Head)*FMath::Sin(A),52.+32.*F);
+        },Carbon);
+        M.Skin(35,8,[](int J,double A) {
+            const double T=(J-17)*1.93/17.;
+            const FVector D(FMath::Cos(T),FMath::Sin(T),0);
+            return FVector(-15.+64.*D.X,23.5*D.Y,80.+4.*D.X)+D*(2.81+.32*FMath::Cos(A))+Z*(.24+.31*FMath::Sin(A));
+        },Paint);
         M.Rod({-37.,-14.,96.},{-37.,14.,96.},1.03,Flash,12,.74);
     }
 
@@ -280,8 +410,20 @@ namespace FormulaArt
                 return FVector(159+U,V,47.9-.094*U-.011*V*V);
             };
             const int32 N=ID>9 && !D ? ID/10 : ID%10;
+            const auto OnPlate=[&](int J,double S) {
+                const double H=-Points[J].Y;
+                const double W=Points[J].X+Offset+.15*H-(ID==1 ? 3. : 0.);
+                return FVector(-225.+S*1.21*W,S*57.25,79.+H*1.18);
+            };
+            if(N==1) for(double S:{-1.,1.})
+                M.Line(OnPlate(1,S)+FVector(-3.68*S,0.,-2.21),OnPlate(1,S)+FVector(.36*S,0.,-.16),S*Y,2.67,White);
             for(int32 J=0;J<7;++J) if (Digits[N] & (1<<J))
-                M.Rod(OnNose(J==6?5:J),OnNose(J==6?2:(J+1)%6),1.05,White,9,.74);
+            {
+                const int L=J==6?5:J, R=J==6?2:(J+1)%6;
+                M.Rod(OnNose(L),OnNose(R),1.05,White,9,.74);
+                for(double S:{-1.,1.})
+                    M.Line(OnPlate(L,S),OnPlate(R,S),S*Y,2.72,White);
+            }
         }
     }
 
@@ -296,17 +438,30 @@ namespace FormulaArt
             M.Loft({{-239,.55,11,22,K},{-214,.85,6,19,K},{-181,.55,6,13,K}},Satin,.47,12);
         M.Loft({{-223,8,20,31},{-201,13,17,42},{-147,19,12,52},{-105,28,9,64},
             {-62,30,9,72},{-41,27,10,72},{-27,25,12,64},{-25,19,18,49}},Paint);
-        M.Loft({{-194,1.24,35,46},{-166,2.2,43,59},{-108,5,51,76},
-            {-60,12,57,94},{-43,13,62,97},{-34,12,72,96}},Paint,.89);
+        M.Loft({{-194,1.24,35,46},{-166,2.2,43,59},{-108,5,51,75},
+            {-73,10,57,87},{-58,12,61,92},{-49,13,62,94},{-43,12.5,65,94}},Paint,.89);
         M.Loft({{-174,.8,47,69},{-145,.93,56,81},{-70,1.2,69,91},{-49,1.1,77,92}},Trim,.41,14);
-        M.Loft({{-46,12,75,96},{-36,12.4,75,96},{-30,11.8,76,95}},Carbon,.82);
-        M.Loft({{-32,10.4,77,94},{-29.8,10.4,77,94}},Inlet,.82);
-        M.Rod({-29.6,0,77},{-29.6,0,94},.55,Satin);
-        M.Rod({-36,0,93},{-37,0,96},1.9,Carbon);
-        M.Rod({-37,-14,96},{-37,-9,96},1.25,Carbon,10,.8);
-        M.Rod({-37,9,96},{-37,14,96},1.25,Carbon,10,.8);
-        M.Rod({-200,0,39},{-229,0,42},5.3,Satin,24);
-        M.Rod({-229,0,42},{-229.3,0,42},4.7,Inlet,24);
+        // Rolled intake lip surrounds a split throat. Keep the bulkhead
+        // behind the helmet; the previous black disc covered the opening.
+        M.Loft({{-53,11,73,92},{-45,13.7,74,94.},{-42,13.8,74,94}},Carbon,.72,36);
+        M.Skin(3,36,[](int J,double T){
+            return FVector(-42.+6.*J,(13.8-.5*J)*FMesh::Round(FMath::Cos(T),.72),
+                84.+.45*J+(10.-.55*J)*FMesh::Round(FMath::Sin(T),.72));
+        },Paint,false);
+        M.Mouth({-30,12.8,76,93.8},{-29.3,11.95,76.8,93.},{-41.9,9.2,78.,92.},Trim,.72);
+        for (double S:{-1.,1.}) M.Rod({-30.1,5.3*S,76.3},{-30.,1.45*S,93.2},.38,Graphite,8);
+        M.Rod({-36,0,92},{-37,0,96},1.72,Carbon);
+        M.Rod({-37,-14,96},{-37,-8,96},1.05,Film,14,.72);
+        M.Rod({-37,8,96},{-37,14,96},1.05,Film,14,.72);
+        // Heat-discoloured sleeve and a recessed pipe, seen from behind.
+        M.Rod({-200,0,39},{-216,0,40.5},5.05,Graphite,32);
+        M.Skin(4,36,[](int J,double A) {
+            return FVector(-216.-4.5*J,5.28*FMath::Cos(A),40.5+.5*J+5.28*FMath::Sin(A));
+        },Alloy,false);
+        M.Mouth({-229.5,5.28,36.72,47.28},{-229.75,4.93,37.07,46.93},{-216.4,4.68,35.9,45.26},Copper,1.);
+        M.Skin(2,36,[](int J,double A) {
+            return FVector(-217.-J,5.39*FMath::Cos(A),40.61+.11*J+5.39*FMath::Sin(A));
+        },Copper,false);
         M.Loft({{-238,4,23,32},{-230,5,21,32},{-213,6,20,34}},Carbon,.45);
         for(int32 J=0;J<4;++J) M.Rod({-238.2,-2.8,24.+J*2},{-238.2,2.8,24.+J*2},.7,FColor(157,21,29,90));
         // High tub, spoon-shaped nose, raised shoulders and a narrow tip.
@@ -316,20 +471,38 @@ namespace FormulaArt
         M.Loft({{48,21,48,54},{57,20,51,56},{78,16,54,56.7},{122,7,50,51.9},
             {135,3.,49,50.8}},Trim,.63);
         M.Loft({{180,4,43,46.1},{206,4,38,42.5},{244,3.4,25,33.1},{275,2.9,17,23.5}},Trim,.68);
+        // Small antenna with a shrouded base. Keep it behind the race number.
+        M.Rod({112.,0.,51.7},{112.,0.,54.},1.18,Graphite);
+        M.Rod({112.,0.,54.},{111.5,0.,65.8},.27,Carbon,8);
         Number(M,ID);
         for(double S:{-1.,1.})
         {
             // Wide inlet lip over an undercut leading corner; dark lower tunnel.
-            M.Loft({{-136,10,12,25,27*S},{-110,16,11,30,34*S},{-86,22,10,35,39*S},
-                {-47,25,11,42,43*S},{-5,26,13,46,44*S},{28,24,20,48,44*S},
-                {51,17,31,48,43*S},{61,9,36,48,40*S}},Carbon,.64);
-            M.Loft({{-133,7,21,27,28*S},{-104,16,22,34,35*S},{-73,24,26,40,41*S},
-                {-32,26,31,46,45*S},{4,26,34,49,46*S},{35,26,36,51,45*S},
-                {51,24,38,51,43*S},{57,21,41,51,43*S}},Paint,.61);
-            M.Loft({{51,21,37,50,43*S},{58,20,38,50,43*S},{59.2,18,39,49,43*S}},Inlet,.56);
-            M.Loft({{23,11,48.7,50.6,43*S},{39,21,49,51.6,43*S},{54,22,48,51.65,43*S},{59,21,48,51.4,43*S},{63,16,48,50,42*S},{64,9,48.1,49.,42*S}},Paint,.72);
-            M.Loft({{-102,1.8,27,29,50*S},{-74,2.,31,33,64*S},{-35,1.9,37,39,71*S},
-                {5,1.6,42,44,72*S},{36,1.6,43,45,70*S},{52,.8,43,45,66*S}},Trim);
+            M.Loft({{-136,10,12,25,27*S},{-110,15,11,28,32*S},{-86,19,10,33,36*S},
+                {-47,23,11,39,39*S},{-5,23,13,43,41*S},{16,20,18,45,40*S},
+                {27,18,23,46,39*S},{35,15,26,43,38*S}},Carbon,.63);
+            M.Loft({{-133,7,21,27,28*S},{-104,14,21,33,34*S},{-73,22,24,38,39*S},
+                {-32,25,27,45,44*S},{4,25,30,49,45*S},{24,26,32,51,45*S},{37,25.4,33,51.6,44.5*S}},Paint,.61,36);
+            // Open forward-facing pod. The lower edge sweeps back into
+            // the undercut and the upper blade rolls over a dark tunnel.
+            M.Skin(6,36,[&](int J,double A){
+                const double U=J/5.;
+                const double V=FMesh::Round(FMath::Sin(A),.61);
+                return FVector(37.+U*(20.+3.*V),S*(44.5-U)+(25.4-2.*U)*FMesh::Round(FMath::Cos(A),.61),
+                    42.3+1.1*U+V*(9.3-1.6*U)+.95*FMath::Sin(PI*U));
+            },Paint,false);
+            M.Patch(2,36,[&](int J,int K){
+                const double A=2.*PI*K/36.;
+                const double V=FMesh::Round(FMath::Sin(A),.61);
+                return FVector(J?57.8:57.+3.*V,S*43.5+(23.4-.8*J)*FMesh::Round(FMath::Cos(A),.61),
+                    43.4+V*(7.7-1.*J));
+            },Carbon,true);
+            M.Mouth({57.8,22.6,36.7,50.1,S*43.5},{57.3,21.6,37.65,49.25,S*43.5},
+                {37.12,17.8,36.9,47.9,S*43.5},Graphite,.61);
+            M.Rod({38.,S*54.,37.},{38.,S*54.,48.},.51,Satin);
+            M.Loft({{-100,1.4,24,27,47*S},{-74,2.,28,32,60.4*S},{-36,2.2,33,38,68.5*S},
+                {4,1.7,39,43,69.6*S},{23,1.55,42,46,70.45*S},{38,1.38,44,47,69.3*S},
+                {53,.81,45.9,47.9,67.15*S}},Trim,.57);
             M.Loft({{-110,.9,6,10,73*S},{-92,1.,6,14,75*S},{38,1.,6,14,75*S},
                 {74,1.,7,16,73*S},{98,.8,8,25,64*S}},Carbon,.46);
             for (double T:{36.,49.,61.})
@@ -338,8 +511,8 @@ namespace FormulaArt
             for(int32 K=0;K<6;++K)
             {
                 const double U=-43.-5.5*K;
-                const double H=49.45+.149*(U+43.);
-                M.Rod({U,41*S,H-5.},{U-2.6,50*S,H-5.65},.91,Carbon,8,.32);
+                const double H=43.22+.17*(U+43.);
+                M.Rod({U,41*S,H},{U-2.6,50*S,H-.81},.93,Carbon,9,.33);
             }
             Suspension(M,S,true); Suspension(M,S,false);
         }
@@ -351,18 +524,63 @@ namespace FormulaArt
     FMesh Helmet(FColor Paint,FColor Trim)
     {
         FMesh M;
-        M.Oval({0,0,0},{15.1,12.6,14.8},Trim,28);
-        M.Oval({2,0,-4.1},{14.9,12.7,10.5},Paint,24);
-        M.Oval({6,0,1},{10.7,12.25,6.15},Inlet,28);
-        M.Oval({6.5,0,1.2},{10.5,12.,5.36},Glass,28);
-        M.Oval({7.,0,5.5},{9.5,11.6,1.9},White,24);
-        M.Oval({12.,0,-7.},{6.,8.,3.45},Trim);
-        M.Oval({0.,0.,10.1},{11.6,9.8,5.2},Paint,24);
-        M.Oval({6.8,0.,1.3},{10.5,12.05,4.5},FColor(36,85,129,48),28);
+        // The shell, eye opening and chin bar share one continuous section.
+        // Coordinates are helmet-local. The forward limit stays behind the
+        // eye-camera plane, including the original simulated head yaw.
+        struct FShell { double H,Fore,Aft,Width; };
+        const FShell Rings[]={{-13.,8.,-7.,6.},{-12.,14.,-9.,9.},{-10.5,16.,-10.,10.},
+            {-8.,16.7,-11.3,11.1},{-5.,16.6,-13.,12.},{-3.,15.4,-14.,12.4},
+            {0.,14.9,-14.5,12.55},{3.5,14.4,-14.5,12.3},{6.,13.6,-13.8,11.9},
+            {8.5,12.4,-12.6,11.05},{10.6,10.79,-11.,9.81},{12.4,8.5,-8.7,7.8},
+            {13.9,5.33,-5.53,5.32},{14.58,2.06,-2.28,2.3}};
+        const auto Surface=[&](double H,double A,double Build) {
+            int32 J=1;
+            while(J+1<int32(UE_ARRAY_COUNT(Rings)) && H>Rings[J].H) ++J;
+            const FShell& L=Rings[J-1]; const FShell& R=Rings[J];
+            const double U=(H-L.H)/(R.H-L.H);
+            const double F=FMath::Lerp(L.Fore,R.Fore,U), B=FMath::Lerp(L.Aft,R.Aft,U);
+            return FVector((B+F)*.5+((F-B)*.5+Build)*FMesh::Round(FMath::Cos(A),.92),
+                (FMath::Lerp(L.Width,R.Width,U)+Build)*FMesh::Round(FMath::Sin(A),.92),H);
+        };
+        M.Skin(UE_ARRAY_COUNT(Rings),40,[&](int J,double A){return Surface(Rings[J].H,A,0.);},Paint);
+        const auto Band=[&](double H,double Width,double Slope,FColor Hue) {
+            M.Patch(3,48,[&](int J,int K) {
+                const double A=2.*PI*K/48.;
+                return Surface(H+.5*J*Width+Slope*FMath::Cos(A),A,.14);
+            },Hue,true);
+        };
+        Band(-8.3,1.5,-1.41,Trim);
+        Band(-9.05,.5,-1.41,White);
+        Band(6.,2.,-1.76,Trim);
+        Band(9.14,.88,-1.6,White);
+        Band(-6.18,.66,-.63,White);
+        const auto Shield=[&](double Half,double Low,double Height,double Build,FColor Face) {
+            M.Patch(7,37,[&](int J,int K) {
+                const double U=(K-18)/18.;
+                return Surface(Low+1.79*U*U+(Height-2.75*U*U)*J/6.,Half*U,Build);
+            },Face);
+        };
+        Shield(1.47,-4.23,9.9,.30,Film);
+        const int32 Start=M.P.Num();
+        Shield(1.36,-3.37,8.3,.51,Glass);
+        // Iridescent film: a bright sky edge over the narrower smoked band.
+        for(int J=0;J<7;++J) for(int K=0;K<37;++K)
+        {
+            const double T=(K-18)/18.;
+            const float Edge=FMath::Exp(-42.*FMath::Square(T-.42))+.46*FMath::Exp(-91.*FMath::Square(T+.54));
+            M.C[Start+37*J+K]=FLinearColor(.011f+.065f*Edge,.039f+.093f*J/6.f+.215f*Edge,
+                .128f+.222f*J/6.f+.318f*Edge,.26f);
+        }
+        Shield(1.28,4.13,2.95,.64,White);
         for (double S:{-1.,1.})
         {
-            M.Ring(Y*(S*12.6),1.42,.4,Alloy,12);
-            M.Rod({-8.,8.*S,9.},{6.,8.*S,10.},1.3,White);
+            M.Ring({2.,S*12.62,1.6},1.22,.38,Graphite,16);
+            M.Ring({2.,S*13.,1.6},.58,.15,Alloy,12);
+            for(int J=0;J<3;++J)
+                M.Patch(2,5,[&](int L,int K){
+                    return Surface(-5.1-.86*J+.38*L,S*(.10+.085*K),.23);
+                },Film);
+            M.Rod({7.5,4.35*S,12.25},{3.11,4.35*S,13.79},.64,Film,9,.64);
         }
         return M;
     }
@@ -370,26 +588,79 @@ namespace FormulaArt
     FMesh Controls(FColor Trim)
     {
         FMesh M;
-        M.Loft({{-2.,11.8,-6.7,7.5},{1.,13.6,-6.8,7.6},{3.,11.,-6.2,7.1}},Carbon,.48);
-        M.Loft({{-2.42,6.8,-3.1,5.3},{-1.,7.,-3.4,5.6}},Glass,.39);
+        // Moulded wheel body, aperture bezel, paddle pair and thumb controls.
+        // X is the wheel-normal axis. Keep switch faces shy of the fingers.
+        M.Loft({{-2.,10.73,-6.52,7.12},{-1.55,11.14,-6.86,7.55},
+            {1.32,11.35,-6.58,7.63},{2.92,10.14,-5.5,6.93}},Carbon,.39,32);
+        M.Loft({{-2.26,7.12,-3.55,5.66},{-1.7,7.32,-3.6,5.8}},Satin,.32,32);
+        M.Loft({{-2.42,6.82,-3.2,5.34},{-2.1,6.98,-3.38,5.41}},Film,.29,32);
+        M.Loft({{-2.37,6.91,5.62,6.86},{-1.4,7.12,5.51,7.14}},Inlet,.44);
         for(double S:{-1.,1.})
         {
-            M.Rod({0.,11.*S,6.},{0.,14.*S,5.},1.96,Inlet);
-            M.Rod({0.,14.*S,5.},{0.,14.*S,-6.},1.92,Inlet);
-            M.Rod({0.,14.*S,-6.},{0.,8.*S,-6.},1.92,Inlet);
-            M.Oval({-1.,14.*S,-.5},{4.4,3.45,5.6},Trim);
-            for(int32 K=0;K<4;++K) M.Oval({1.,13.*S,2.3-K*1.58},{3.,2.8,1.05},Carbon,10);
-            M.Oval({-3.,11.9*S,1.2},{2.,2.47,3.75},Trim);
-            for (int32 K=0;K<3;++K)
+            M.Loft({{2.45,2.12,-4.63,5.8,8.4*S},{3.5,2.3,-4.95,6.2,8.6*S},
+                {4.38,1.67,-4.73,5.8,8.7*S}},Carbon,.54,16);
+            M.Rod({0.,10.4*S,6.},{0.,14.*S,5.},1.56,Cloth,14);
+            M.Oval({0.,13.97*S,4.99},{1.77,1.75,1.73},Cloth,16);
+            M.Rod({0.,14.*S,5.},{0.,14.*S,-6.},1.72,Cloth,14);
+            M.Rod({0.,14.*S,-6.},{0.,8.*S,-6.},1.74,Cloth,14);
+            // Fabric cuff, closed grip, articulated finger pads and thumb.
+            M.Loft({{-5.,2.76,-4.15,2.47,14.*S},{-2.7,3.12,-5.,3.82,14.08*S},
+                {-.6,3.26,-4.81,4.51,14.55*S},{1.42,2.88,-4.17,4.21,14.61*S}},Cloth,.6,18);
+            for(int32 K=0;K<4;++K)
             {
-                M.Rod({-2.8,8.7*S,4.-3.1*K},{-1.9,8.7*S,4.-3.1*K},1.,K==0?Flash:K==1?White:Trim);
-                M.Rod({-2.52,2.8*S,3.-1.3*K},{-2.52,5.8*S,3.-1.3*K},.16,K==2?Flash:White,6);
+                const double H=3.23-K*1.88;
+                M.Rod({.5,16.48*S,H-.4},{2.45,14.21*S,H},1.23,Cloth,12,.82);
+                M.Rod({2.43,14.43*S,H},{2.39,11.73*S,H-.14},1.16,Cloth,12,.79);
+                M.Rod({2.81,15.15*S,H-.22},{3.46,13.16*S,H-.15},.31,Trim,8,.58);
             }
+            M.Rod({-3.,14.51*S,1.44},{-2.45,12.18*S,4.06},1.54,Cloth,16);
+            M.Oval({-2.45,12.16*S,4.1},{1.56,1.36,1.55},Cloth,18);
+            M.Rod({-4.01,12.53*S,3.19},{-3.89,11.76*S,4.36},.18,Trim,9,.82);
+            M.Rod({-4.09,16.11*S,-3.17},{-4.58,15.9*S,1.45},.41,Trim,9,.7);
+            M.Loft({{-5.47,3.46,-4.7,2.79,14.*S},{-4.79,3.63,-4.6,2.88,14.*S},
+                {-4.38,3.42,-4.53,2.69,14.*S}},Cloth,.72,20);
+            for(int K=0;K<4;++K)
+            {
+                const FVector P0(-2.,(8.23+.42*(K==0))*S,5.13-2.54*K);
+                const FColor Button=K==0 ? (S>0.?Signal:Flash) : K==1 ? Cobalt : K==2 ? FColor(59,196,126,93) : White;
+                M.Rod(P0+.5*X,P0-.47*X,1.09,Graphite,16);
+                M.Rod(P0-.51*X,P0-.69*X,.95,Inlet,16);
+                M.Rod(P0-.64*X,P0-.88*X,.74,Button,18);
+                M.Line(P0-.91*X-.36*Y,P0-.91*X+.36*Y,-X,.121,Film);
+                if(K==0 || K==1)
+                    M.Line(P0-.91*X-.36*Z,P0-.91*X+.36*Z,-X,.121,Film);
+            }
+            M.Rod({-1.99,10.24*S,2.76},{-1.99,10.24*S,4.5},.95,Copper,14);
+            for(int J=0;J<5;++J)
+                M.Rod({-2.05,10.24*S,2.8+.34*J},{-2.05,10.24*S,2.93+.34*J},.98,Graphite,12);
+            // Static glass rule lines surround the two live RPM bars.
+            const FColor Rule(75,112,143,19);
+            for(double V:{-2.43,2.43})
+                M.Line({-2.5,2.1*S,V+1.1},{-2.5,6.32*S,V+1.1},-X,.073,Rule);
+            M.Line({-2.5,1.94*S,-2.61},{-2.5,1.94*S,4.94},-X,.072,Rule);
+            for(int K=0;K<5;++K)
+                M.Line({-2.5,(2.43+K*.87)*S,3.64},{-2.5,(2.43+K*.87)*S,4.09},-X,.088,Rule);
+            for(double H:{6.28,-4.93}) M.Rod({-1.75,7.37*S,H},{-2.31,7.37*S,H},.22,Alloy,10);
+        }
+        // Detented lower encoders, each with a pointer and a concentric index.
+        for(int J=-1;J<=1;++J)
+        {
+            const FVector C(-2.13,4.25*J,-5.12);
+            const FColor Colour=J==0 ? Cobalt : J<0 ? Flash : FColor(61,201,161,117);
+            M.Rod(C+X*.51,C-X*.38,1.76,Graphite,18);
+            M.Rod(C-X*.3,C-X*1.41,1.22,Colour,12);
+            for(int K=0;K<10;++K)
+            {
+                const double Angle=2.*PI*K/10.;
+                const FVector D(0.,FMath::Cos(Angle),FMath::Sin(Angle));
+                M.Line(C-.41*X+1.32*D,C-.41*X+1.69*D,-X,.12,White);
+            }
+            M.Line(C-1.45*X,C-1.45*X+Z*.83+Y*(.51*J),-X,.22,Film);
         }
         return M;
     }
 
-    // A 20-cell emissive panel on the rotating wheel. Only this tiny section
+    // An emissive panel on the rotating wheel. Only this tiny section
     // changes with telemetry, and only across a gear/shift-band boundary.
     FMesh Instruments(int32 Gear,int32 Lit)
     {
@@ -411,6 +682,14 @@ namespace FormulaArt
         {
             const FColor Light=K<5 ? FColor(17,238,117,19) : K<9 ? FColor(252,32,12,19) : FColor(80,151,255,19);
             Cell(K-6.,6.2,.75,.62,K<Lit?Light:Satin);
+        }
+        // Fixed topology is required for UpdateMeshSection. Both bar
+        // ladders use the same real shift band as the LEDs, not mock data.
+        for(int K=0;K<13;++K) for(double Side:{-1.,1.})
+        {
+            const FColor Col=K>=Lit ? FColor(33,56,68,19) :
+                K<9 ? FColor(40,209,193,19) : FColor(255,110,42,19);
+            Cell(Side*(2.46+.298*K),1.03,.212,3.33,Col);
         }
         return M;
     }
