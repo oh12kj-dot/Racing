@@ -46,13 +46,18 @@ fn grid(name:&str,seed:u64){
     let mut r=RaceSession::new_with_config(TRACK,&spec(spec_name),PIT,seed,arm,&config.with_desktop_pits()).unwrap();
     r.configure_venue_walls(VENUE).unwrap();
     let mut times=[[None;3];24];
-    let mut max_out=0.0; let mut contacts=0; let mut starts=0; let mut prev=false; let mut launch_contacts=0; let mut early_out=0.0_f64;
+    let mut max_out=0.0; let mut contacts=0; let mut starts=0; let mut prev=false; let mut launch_contacts=0; let mut early_out=0.0_f64; let mut strong_ticks=0; let mut max_contact_g=0.0_f64;
     loop{
         r.step(1);
         if let Some(green)=r.green_tick(){
             let t=r.sim_tick().saturating_sub(green);
             let w=r.world();
             collect(w,t,&mut times,&mut max_out);
+            let severity = (0..24).filter_map(|i| w.last_vehicle_contact(VehicleId(i)).map(|force| {
+                force.force.length() / (9.81*w.vehicles()[i].vehicle.params().mass.total_kg)
+            })).fold(0.0_f64,f64::max);
+            max_contact_g=max_contact_g.max(severity);
+            strong_ticks+=u32::from(severity>1.2);
             let touched=(0..24).filter(|&i|w.last_vehicle_contact(VehicleId(i)).is_some()).collect::<Vec<_>>();
             if !touched.is_empty() && !prev {
                 starts += 1;
@@ -74,7 +79,7 @@ fn grid(name:&str,seed:u64){
             if t==3600 || (t>2400 && w.vehicles().iter().all(|c| c.laps_completed>0 && c.coord.s>=0.34*w.track().length())) {break;}
         }
     }
-    println!("GRID,{name},{seed}, contacts={contacts}, max_center_beyond_white={max_out:.3}, times={times:?}");
+    println!("GRID,{name},{seed}, contacts={contacts},strong_ticks={strong_ticks},peak_contact_g={max_contact_g:.2}, max_center_beyond_white={max_out:.3}, times={times:?}");
 }
 fn solo(name:&str, straight:bool){
     let track=sim_track::track_from_json_str(TRACK).unwrap();

@@ -1542,6 +1542,7 @@ impl Driver {
             let paired_start = (self.green_prep.enabled || self.road_paired_start)
                 && obs.track.name() == "Aoyama Ring";
             self.planner.set_paired_start(paired_start);
+            self.planner.set_stable_road_lane(paired_start && self.road_paired_start);
             // APP1 S10 (Opus 2026-12-09). A triggered lane merge starts only when nothing is beside
             // it ([`start_merge_clear`]). The S8a yield (v >= 30) runs while the car is within
             // 1000 m of its slot.

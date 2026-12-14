@@ -225,6 +225,7 @@ pub(crate) const LANE_MARGIN_M: f64 = 0.3;
 const AOYAMA_PAIRED_TURN_EXIT_S: f64 = 280.0;
 const AOYAMA_PAIRED_BLEND_M: f64 = 180.0;
 impl LanePath {
+    #[cfg(test)]
     pub(crate) fn new(
         track: &Track,
         trajectory: &Trajectory,
@@ -233,6 +234,20 @@ impl LanePath {
         t_lane: f64,
         half_width: f64,
         paired_start: bool,
+    ) -> LanePath {
+        Self::for_layout(track, trajectory, corridor, s0, t_lane, half_width, paired_start, false)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn for_layout(
+        track: &Track,
+        trajectory: &Trajectory,
+        corridor: &Corridor,
+        s0: f64,
+        t_lane: f64,
+        half_width: f64,
+        paired_start: bool,
+        hold_track_relative: bool,
     ) -> LanePath {
         let centre = |s: f64| {
             let (r, l) = corridor.limit_bounds(s);
@@ -251,7 +266,12 @@ impl LanePath {
             let t_ref = trajectory.t_at(s);
             let (r, l) = corridor.limit_bounds(s);
             let (lo, hi) = (r + half_width + LANE_MARGIN_M, l - half_width - LANE_MARGIN_M);
-            let lane = if paired_start {
+            let lane = if hold_track_relative {
+                // Only the admitted merge owns convergence. Blending each
+                // launch lane towards the apex also moves its envelope
+                // even when the collision check denied a merge.
+                t_lane
+            } else if paired_start {
                 // The first bend has a steady track radius. Stay on each
                 // grid row's own parallel lane instead of chasing an apex
                 // line shared with other cars and abruptly clamped at edges.
