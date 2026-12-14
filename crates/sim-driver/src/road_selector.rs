@@ -288,12 +288,20 @@ impl Geometry<'_> {
                 // Longitudinal authority only for the same occupied strip
                 // and only for the body ahead (a rear-side neighbour can
                 // still veto a path without making this one slow down).
-                if ds <= 0.0 || peer_s <= 0.0 || peer_v >= v { continue; }
-                let room = peer_s - both_l - ROOM_M - peer_v * time;
-                let cap = latest_approach(peer_v, room, self.braking, self.reaction);
+                let age_for_speed = if decel>0.0 {ego.delay.min(observed_v/decel)} else {ego.delay};
+                let peer_at_present = c.ds - ego_since_view
+                    + observed_v*age_for_speed - 0.5*decel*age_for_speed*age_for_speed;
+                if time == 0.0 || peer_at_present <= 0.0 || ds < -both_l { continue; }
+                // Compare both bodies at the same future instant. The
+                // observed lead already moved along its braking trajectory,
+                // so its deceleration also consumes the follower's reserve.
+                // A faster sideways vehicle may veto a lane without creating
+                // a false hard brake for a currently rearward actor.
+                let room = peer_s - both_l - ROOM_M;
+                let cap = reachable_approach(room,time,self.braking,self.reaction);
                 if cap < out.speed {
                     out.speed = cap;
-                    out.donor = Some(Lead { id: c.id, gap: room, ds: peer_s, speed: peer_v });
+                    out.donor = Some(Lead {id:c.id,gap:peer_at_present-both_l,ds:peer_at_present,speed:peer_v});
                 }
             }
         }
@@ -301,11 +309,23 @@ impl Geometry<'_> {
     }
 }
 
-/// Relative-motion stopping distance: d = Δv * reaction + Δv²/(2a).
-/// Includes no artificial standstill pace or fixed speed retention.
-fn latest_approach(peer_speed: f64, room: f64, braking: f64, reaction: f64) -> f64 {
-    let bt = braking.max(0.1)*reaction.max(0.0);
-    peer_speed + (bt*bt + 2.0*braking.max(0.1)*room.max(0.0)).sqrt() - bt
+/// Maximum initial ego speed whose reaction then full deliverable braking
+/// stays behind the already-displaced front footprint at this *same* time.
+/// Invert the time-limited integral, or the stopping integral if the
+/// admissible car would already have come to rest before the sample.
+fn reachable_approach(room:f64,time:f64,braking:f64,reaction:f64)->f64 {
+    let t=time.max(1e-6);
+    let room=room.max(0.0);
+    if t<=reaction {return room/t;}
+    let a=braking.max(0.1);
+    let dur=t-reaction;
+    let boundary=a*dur*reaction+0.5*a*dur*dur;
+    if room>=boundary {
+        (room+0.5*a*dur*dur)/t
+    } else {
+        let at=a*reaction;
+        (at*at+2.0*a*room).sqrt()-at
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -434,10 +454,21 @@ mod tests {
     }
 
     #[test]
-    fn pace_budget_inverts_relative_stopping_distance() {
-        let cap = latest_approach(24.0,8.0,7.0,0.35);
-        let closing = cap-24.0;
-        assert!((closing*0.35+closing*closing/14.0-8.0).abs() < 1e-10);
-        assert_eq!(latest_approach(24.0,0.0,7.0,0.35),24.0);
+    fn pace_budget_inverts_both_braking_intervals() {
+        let a=7.0;
+        let reaction=0.35;
+        let t=1.25;
+        for d in [0.35,8.0,42.0] {
+            let v=reachable_approach(d,t,a,reaction);
+            let brake_t=(t-reaction).min(v/a);
+            let at_t=v*reaction+v*brake_t-0.5*a*brake_t*brake_t;
+            assert!((d-at_t).abs()<1e-10);
+        }
+        let c0=6.0;
+        let vc=26.0;
+        let room_if_coast=c0+vc*t;
+        let room_if_brake=room_if_coast-0.5*6.0*t*t;
+        assert!(reachable_approach(room_if_brake,t,a,reaction)
+            < reachable_approach(room_if_coast,t,a,reaction));
     }
 }

@@ -173,6 +173,11 @@ fn main() {
                     d.plan().offset.as_ref().map(|p|p.owner),e.decision,e.return_decision,e.decision_opponent);
             }
         }
+        if cars.iter().all(|c| c.laps>=5 || c.dnf_reason!=0) {
+            // Don't conflate cool-down closing manoeuvres with race contacts.
+            println!("ALL_RESULTS {tick}");
+            break;
+        }
         if tick % 6000 == 0 {
             println!("WINDOW {tick} touches={touches} strong={severes} maxg={max_g:.2} clear={clear_total} longest={longest:?}");
         }
