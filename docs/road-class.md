@@ -35,7 +35,10 @@ example fails if the measured order and the solver roster drift apart.
 These are simulated clear-air reference times, not real-world measurements
 or prescribed race pace. The assignment is fixed before the start and does
 not change power, grip, driver ability or results to enforce a finishing
-order. GT3 and AX-26 do not consume this map.
+order. Each road race shuffles the same seeded driver field independently
+with a dedicated seat draw: the best qualifiers no longer automatically
+start in the slower front cars. GT3 and AX-26 keep their qualifying order
+and do not consume this map.
 
 ### Specifications
 

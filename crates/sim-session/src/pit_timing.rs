@@ -139,6 +139,29 @@ fn road_session(seed: u64) -> RaceSession {
 }
 
 #[test]
+fn road_seats_repeat_without_pace_handicaps() {
+    let assigned = |seed| {
+        let session = road_session(seed);
+        (0..CARS)
+            .map(|i| *session.world.driver(VehicleId(i)).unwrap().model())
+            .collect::<Vec<_>>()
+    };
+    let mut actual = assigned(7);
+    assert_eq!(actual, assigned(7));
+    let mut qualified = seeded_field(&Rng::from_seed(7), abilities());
+    for driver in &mut qualified {
+        driver.aggression *= 0.80;
+        driver.risk_tolerance *= 0.75;
+        driver.error_rate *= 0.30;
+    }
+    assert_ne!(actual, qualified);
+    // Each driver's form and skill survive the draw exactly once.
+    actual.sort_by(|a, b| a.reaction_time.total_cmp(&b.reaction_time));
+    qualified.sort_by(|a, b| a.reaction_time.total_cmp(&b.reaction_time));
+    assert_eq!(actual, qualified);
+}
+
+#[test]
 fn road_field_slowest_first_on_road_tyres() {
     let mut session = road_session(7);
     let names = ["Road Supra", "Road Z", "Road Mustang", "Road M2", "Road 718"];
