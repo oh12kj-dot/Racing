@@ -30,7 +30,7 @@ private:
     struct FSlot
     {
         RacePitCrew::FRig Rig[10];
-        TWeakObjectPtr<UProceduralMeshComponent> Prop[16];
+        TWeakObjectPtr<UProceduralMeshComponent> Prop[20];
         int32 Car=INDEX_NONE;
         bool bBuilt=false;
     };
@@ -79,6 +79,17 @@ private:
         if(Gap<-.001) ++ChassisClips;
         if(bMoved) ++ChassisAdjusted;
     }
+    void MarkCue(bool bGreen,double Since,int32 Ready,double Staging,bool bRecordedReleased)
+    {
+        if(bGreen) ++GreenCueSamples;
+        else if(Since<0.) ++RedCueSamples;
+        if(bGreen && !bRecordedReleased) ++PrematureGreen;
+        if(Ready==2 && Since<0. && Staging<1.) ++HeldWithdrawalSamples;
+    }
+    int32 SelectedGearCue=0,SelectedCuePhase=INDEX_NONE;
+    double SelectedCrewRoute=1.;
+    bool SelectedController=false;
+    int32 GreenCueSamples=0,RedCueSamples=0,PrematureGreen=0,HeldWithdrawalSamples=0,ControllerSamples=0;
     int32 ReadyNow=0,ApproachNow=0,ReleaseNow=0,ApproachSamples=0,ReleaseSamples=0;
     double MinReadyMargin=1000.;
     // Stage progress is reconstructed from the recording, including seeks.
