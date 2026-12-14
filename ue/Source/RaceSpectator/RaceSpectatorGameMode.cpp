@@ -4392,10 +4392,14 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
         FVector Eye(690.,-405.,135.),Target(10.,0.,62.);
         if(VenueOverview==TEXT("roadside")) Eye=FVector(30.,-760.,130.);
         if(VenueOverview==TEXT("roadrear")) Eye=FVector(-680.,-414.,150.);
-        if(VenueOverview==TEXT("roadcabin")) FRoadCarGrid::View(Shot.Car,true,Eye,Target);
+        if(VenueOverview==TEXT("roadcabin"))
+        {
+            FRoadCarGrid::View(Shot.Car,true,Eye,Target);
+            Target=FVector(91.,-27.,63.);
+        }
         CamLoc=Body.TransformPosition(Eye);
         CamRot=(Body.TransformPosition(Target)-CamLoc).Rotation();
-        CamFocal=VenueOverview==TEXT("roadcabin") ? 16.f : 32.f;
+        CamFocal=VenueOverview==TEXT("roadcabin") ? 13.5f : 32.f;
     }
     if (bScripted && bFormulaRace && VenueOverview.StartsWith(TEXT("formula")) && CarTransforms.Num())
     {
