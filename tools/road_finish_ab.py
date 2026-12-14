@@ -1,0 +1,135 @@
+"""Native ROAD A/B: player I key, not the ungraded roadcabin inspection camera.
+
+python tools/road_finish_ab.py PACKAGE NEW_OUTPUT_DIR [--exterior] [--native4k]
+"""
+import argparse
+import ctypes
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+FAMILIES = ("A90", "RZ34", "S650", "G87", "982")
+LEGACY = "SimAppRoadStockFinish"
+
+
+def slots_for(app):
+    lib = ctypes.CDLL(str(app / "RaceSpectator/Binaries/Win64/sim_ffi.dll"))
+    family = lib.sim_road_family_for_slot
+    family.argtypes, family.restype = [ctypes.c_uint32], ctypes.c_uint32
+    grid = [family(i) for i in range(24)]
+    if set(grid) != set(range(len(FAMILIES))):
+        raise RuntimeError(f"Unexpected roster: {grid}")
+    return [grid.index(i) + 1 for i in range(len(FAMILIES))]
+
+
+def script(slots, preset, exterior):
+    ops = ["pause", "waitframes:125", "displaymode:borderless", "resolution:" + preset,
+           "wait:.6", "seek:1", "key:Tab", f"select:{slots[0]}", "key:I", "wait:.5", "resstate:pass"]
+    # No venueview operation while inside: this preserves the real I-camera
+    # eye, 15.4 mm focal length, shadow curve and near clipping plane.
+    for i, slot in enumerate(slots, 1):
+        ops += [f"select:{slot}", "wait:.52", f"cabinstate:pass_{i}", f"shot:pass_{i}"]
+    # Actual player look axes: -20.02 degrees yaw and -11.6 pitch.
+    # Do this once, after saving all five unmodified passenger views.
+    ops += ["cabinmouse:-91,58", "wait:.32"]
+    for i, slot in enumerate(slots, 1):
+        ops += [f"select:{slot}", "wait:.52", f"cabinstate:dash_{i}", f"shot:dash_{i}"]
+    if exterior:
+        ops += ["key:I", "wait:.3"]
+        for i, slot in enumerate(slots, 1):
+            ops += [f"select:{slot}"]
+            for angle in ("roadfront", "roadside", "roadrear"):
+                ops += ["venueview:" + angle, "wait:.52", f"shot:{angle}_{i}"]
+    return ";".join(ops + ["quit"])
+
+
+def capture(app, path, ops, legacy, native4k):
+    path.mkdir(parents=True, exist_ok=False)
+    args = ["-SimAppRoad", "-SimAppLaps=5", "-SimAppVenueWalls", "-RenderOffscreen",
+            "-unattended", "-NoCrashDialog", "-nosound", "-Windowed",
+            f"-UserDir={path / 'user'}", f"-SimAppOut={path}", "-SimAppSeed=1812594824",
+            "-SimAppPreroll=2", "-SimAppSeconds=14",
+            f"-SimAppCockpitMouseReport={path / 'camera.txt'}",
+            f"-SimAppResolutionReport={path / 'raster.txt'}"]
+    if native4k:
+        args += ["-SimAppResolutionTestDesktop"]
+    if legacy:
+        args += ["-" + LEGACY]
+    exe = str(app / "RaceSpectator.exe")
+    command = subprocess.list2cmdline([exe] + args) + ' -ExecCmds="t.MaxFPS 30" -SimAppScript="' + ops + '"'
+    (path / "command.txt").write_text(command + "\n", encoding="utf-8")
+    startup = subprocess.STARTUPINFO()
+    startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    startup.wShowWindow = subprocess.SW_HIDE
+    subprocess.run(command, executable=exe, cwd=app, startupinfo=startup, timeout=300, check=True)
+
+
+def check(path, ops, expected):
+    from PIL import Image, ImageStat
+    state = (path / "camera.txt").read_text(encoding="utf-8")
+    raster = (path / "raster.txt").read_text(encoding="utf-8").strip()
+    print(path.name, raster)
+    for value in ("viewport=", "render=", "view="):
+        if value + expected not in raster:
+            print("NOTE: inspect actual raster before making native-resolution claims:", raster)
+            break
+    views = re.findall(r"(pass_\d|dash_\d) mode=(\d) capture=(\d).*?yaw=(\S+) pitch=(\S+)\s+frame=(\d+)", state)
+    if len(views) != 10:
+        raise RuntimeError(f"Missing cockpit states: {state}")
+    for key, mode, cap, yaw, pitch, frame in views:
+        if mode != "1" or cap != "1" or frame != "60":
+            raise RuntimeError(f"Unexpected passenger camera or time: {key} {mode} {cap} {frame}")
+        target = (0., 0.) if key.startswith("pass") else (-20.02, -11.6)
+        if abs(float(yaw) - target[0]) > .01 or abs(float(pitch) - target[1]) > .01:
+            raise RuntimeError(f"Unexpected look: {key} {yaw} {pitch}")
+    keys = re.findall(r"shot:([^;]+)", ops)
+    sizes = []
+    for k in keys:
+        with Image.open(path / f"m3_{k}.png") as image:
+            sizes.append(image.size)
+            if k.startswith(("pass_", "dash_")):
+                w, h = image.size
+                # Diagnostic only: lower cabin region, not a physical light meter.
+                stats = ImageStat.Stat(image.crop((.174*w, .536*h, .905*w, .855*h)).convert("L"))
+                print(f"{FAMILIES[int(k[-1])-1]} {k}: median {stats.median[0]} "
+                      f"Y<=8 {100*sum(stats.h[:9])/stats.count[0]:.2f}%")
+    if len(set(sizes)) != 1:
+        raise RuntimeError(f"Mismatch in output image dimensions: {sizes}")
+    print(len(keys), "PNGs,", sizes[0])
+    return views, raster, sizes
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("package", type=Path)
+    cli.add_argument("output", type=Path)
+    cli.add_argument("--exterior", action="store_true")
+    cli.add_argument("--native4k", action="store_true")
+    cli.add_argument("--dry-run", action="store_true", help="Check DLL roster and print commands only.")
+    args = cli.parse_args()
+    app = args.package.resolve(strict=True)
+    out = args.output.resolve()
+    slots = slots_for(app)
+    print(dict(zip(FAMILIES, slots)))
+    ops = script(slots, "4k" if args.native4k else "1080p", args.exterior)
+    if args.dry_run:
+        print(ops)
+        return
+    import mmap
+    with (app / "RaceSpectator/Binaries/Win64/RaceSpectator-Win64-Shipping.exe").open("rb") as f:
+        with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as binary:
+            if binary.find(LEGACY.encode("utf-16le")) < 0:
+                raise RuntimeError("This package does not implement the stock finish comparison flag")
+    if out.exists():
+        sys.exit("Select a fresh output directory; the inspection never overwrites prior frames.")
+    for name in ("stock", "candidate"):
+        capture(app, out / name, ops, name == "stock", args.native4k)
+    expected = "3840x2160" if args.native4k else "1920x1080"
+    if check(out / "stock", ops, expected) != check(out / "candidate", ops, expected):
+        sys.exit("A/B frame, camera state or viewport mismatch")
+    print("Same paused player camera angles and frame for each family in both runs.")
+
+
+if __name__ == "__main__":
+    main()
