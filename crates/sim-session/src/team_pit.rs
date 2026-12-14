@@ -125,6 +125,11 @@ impl TeamPit {
                 && self.decisions[i].is_none_or(|d| d.lap != c.laps)
                 && ctl.state(i) == PitState::Out
                 && ctl.at_call_gate(c.s)
+                // A car must first get back under control to exercise an optional stop.
+                // Leave its decision open while it is still within the call gate.
+                // The mandatory final lap remains eligible even during recovery.
+                && (c.laps == self.last
+                    || !world.driver(VehicleId(i)).is_some_and(|d| d.rejoin_status().0))
         };
         let eligible: [bool; CARS] = std::array::from_fn(|i| eligible(i, &cars[i]));
         if !eligible.into_iter().any(|x| x) {
