@@ -202,6 +202,9 @@ pub struct PitControl {
     plan: PitPlan,
     policy: PitCallPolicy,
     anticipate_fast_lane: bool,
+    swept_release_forecast: bool,
+    motion_sample: Option<(u64, Vec<PitCarInput>)>,
+    prior_motion: Option<(u64, Vec<PitCarInput>)>,
     advanced_laps: std::collections::BTreeSet<u32>,
     length: f64,
     cars: Vec<Car>,
@@ -221,6 +224,9 @@ impl PitControl {
             plan,
             policy: PitCallPolicy::Legacy,
             anticipate_fast_lane: false,
+            swept_release_forecast: false,
+            motion_sample: None,
+            prior_motion: None,
             advanced_laps: std::collections::BTreeSet::new(),
             length,
             cars: vec![
@@ -264,6 +270,14 @@ impl PitControl {
         self.anticipate_fast_lane = enabled;
     }
 
+    /// Select a spatiotemporal bay-exit forecast instead of the gap heuristic.
+    /// This switch is independent of the legacy fast-lane headway setting.
+    pub fn set_swept_release_forecast(&mut self, enabled: bool) {
+        self.swept_release_forecast = enabled;
+        self.motion_sample = None;
+        self.prior_motion = None;
+    }
+
     /// Active racing lap when the car first reached the actual pit lane.
     pub fn entry_lap(&self, i: usize) -> Option<u32> {
         self.cars[i].entry_lap
@@ -288,6 +302,19 @@ impl PitControl {
         }
         self.plan.stop_lap[i] = lap;
         self.advanced_laps.insert(lap);
+        true
+    }
+
+    /// Accept an independent team's call at the legal gate. The controller still
+    /// owns entry, service and release, and the deadline remains the last lap.
+    pub fn call_for_team_strategy(&mut self, i: usize, lap: u32, s: f64) -> bool {
+        let PitCallPolicy::Laps { first, last } = self.policy else { return false; };
+        if !self.at_call_gate(s) || !(first..=last).contains(&lap)
+            || self.cars.get(i).is_none_or(|car| car.state != PitState::Out)
+        {
+            return false;
+        }
+        self.plan.stop_lap[i] = lap;
         true
     }
 
@@ -324,6 +351,15 @@ impl PitControl {
         self.last_tick = Some(tick);
         let paused = self.paused;
         let t_s = tick.saturating_sub(green) as f64 / self.rules.ticks_per_s;
+        if self.swept_release_forecast && running {
+            // Fixed sampling window filters frame jitter. Decisions use the
+            // complete previous snapshot, never the car-loop iteration order.
+            let interval = (0.25 * self.rules.ticks_per_s).ceil() as u64;
+            if self.motion_sample.as_ref().is_none_or(|(t, _)| tick.saturating_sub(*t) >= interval) {
+                self.prior_motion = self.motion_sample.replace((tick, cars.to_vec()));
+            }
+        }
+
         for i in 0..self.cars.len() {
             let c = cars[i];
             let d_call = (c.s - self.rules.call_s).rem_euclid(self.length);
@@ -555,17 +591,66 @@ impl PitControl {
             let rolling_soon = self.cars[j].state == PitState::Released
                 && self.cars[j]
                     .released_tick
-                    .is_some_and(|r| tick - r <= RELEASED_ROLLING_TICKS);
-            let moving = o.speed > STOPPED_MPS || rolling_soon;
-            // A 40 m snapshot gap can be only ~2.5 seconds at pit speed, shorter
-            // than the stopped car needs to reach the shared fast lane. Require
-            // a time headway for a closing car, leaving extra room for its nose.
-            let rear = if self.anticipate_fast_lane {
-                RELEASE_BEHIND_M.max(o.speed.min(self.def.limit_mps) * 4.1 + 6.0)
-            } else {
-                RELEASE_BEHIND_M
-            };
-            !(in_band && moving && d >= -rear && d <= RELEASE_AHEAD_M)
+                    .is_some_and(|r| tick.saturating_sub(r) <= RELEASED_ROLLING_TICKS);
+            if !self.swept_release_forecast {
+                let rear = if self.anticipate_fast_lane {
+                    RELEASE_BEHIND_M.max(o.speed.min(self.def.limit_mps) * 4.1 + 6.0)
+                } else {
+                    RELEASE_BEHIND_M
+                };
+                return !(in_band && (o.speed > STOPPED_MPS || rolling_soon)
+                    && d >= -rear && d <= RELEASE_AHEAD_M);
+            }
+            if !o.s.is_finite() || !o.t.is_finite() || !o.speed.is_finite() {
+                return false;
+            }
+            // Reserve a recently released box even if its driver has not yet
+            // moved. Older stationary cars remain non-blocking to avoid a
+            // mutual hold, except for a physical obstruction in our bay.
+            if rolling_soon && in_band && (-40.0..=22.0).contains(&d) {
+                return false;
+            }
+            // Moving cars outside the reservation still get a swept-path test.
+            if o.speed <= STOPPED_MPS {
+                return !(d.abs() < 5.0 && (o.t - cars[i].t).abs() < 2.4);
+            }
+            let trend = self.prior_motion.as_ref().and_then(|(stamp, frame)| {
+                let dt = tick.saturating_sub(*stamp) as f64 / self.rules.ticks_per_s;
+                let previous = frame.get(j)?;
+                (dt >= 0.2 && dt <= 0.8 && previous.t.is_finite()).then(|| (o.t-previous.t)/dt)
+            });
+            // Cars outside the pit road other than plausible approaches must
+            // not block merely because they are moving on the main circuit.
+            let bias = trend.unwrap_or(0.0).clamp(-2.0, 2.0);
+            if o.t < self.def.lane_t - 3.4 && !(bias > 0.45 && o.t > self.def.lane_t-5.0) {
+                return true;
+            }
+            if o.t > self.def.box_t + self.def.bay_half_width + 1.2 {
+                return true;
+            }
+            let speed = o.speed.max(0.0);
+            // Swept envelopes over each 0.15 s interval, expanded for body
+            // length/width, acceleration error and launch/steering variation.
+            // Preserve a tail gap while ego accelerates after reaching the lane.
+            !(0..32).any(|k| {
+                let t = k as f64 * 0.15;
+                let end = t + 0.15;
+                let ego_lo = (0.5 * 1.65 * (t-0.35).max(0.0).powi(2)).min(t*8.5);
+                let ego_hi = (0.5 * 3.1 * end*end).min(end*12.0);
+                let other_lo = d + (speed*t - 0.50*t*t).max(0.0);
+                let other_hi = d + speed*end + (0.55*end*end).min(7.0);
+                let longitudinal = other_hi + 5.8 >= ego_lo && other_lo - 5.8 <= ego_hi;
+                let lane = self.def.lane_t;
+                let bay = cars[i].t;
+                let toward_lane = |clock:f64,duration:f64| bay+(lane-bay)*(clock/duration).clamp(0.0,1.0);
+                let ego_t1 = toward_lane(end, 1.9);
+                let ego_t2 = toward_lane((t-0.35).max(0.0), 3.7);
+                let predicted = o.t + bias*(t+0.075).min(1.2);
+                let uncertainty = if trend.is_some() { 0.45 + 0.27*end } else { 0.7 + 0.30*end };
+                let lateral = predicted+uncertainty+2.15 >= ego_t1.min(ego_t2)
+                    && predicted-uncertainty-2.15 <= ego_t1.max(ego_t2);
+                longitudinal && lateral
+            })
         })
     }
 
@@ -765,6 +850,20 @@ mod tests {
         assert!(!control.advance_for_strategy(3, 5, 3310.0));
     }
 
+    #[test]
+    fn separate_teams_can_call_on_the_same_lap_without_a_global_quota() {
+        let mut control = ctl(3, 5);
+        control.set_call_policy(PitCallPolicy::Laps { first: 3, last: 5 });
+        assert!(!control.call_for_team_strategy(0, 2, 3300.0));
+        assert!(!control.call_for_team_strategy(0, 3, 3100.0));
+        assert!(control.call_for_team_strategy(0, 3, 3310.0));
+        assert!(control.call_for_team_strategy(1, 3, 3330.0));
+        control.update(1000, Some(0), &[car(3, 3310.0, 0.0, 25.0, 0), car(3, 3330.0, 0.0, 25.0, 0), car(3, 3300.0, 0.0, 25.0, 0)]);
+        assert_eq!(control.state(0), PitState::Called);
+        assert_eq!(control.state(1), PitState::Called);
+        assert_eq!(control.state(2), PitState::Out);
+        assert!(!control.call_for_team_strategy(0, 4, 3310.0));
+    }
     fn car(laps: u32, s: f64, t: f64, speed: f64, done: u32) -> PitCarInput {
         PitCarInput {
             laps,
@@ -819,6 +918,27 @@ mod tests {
         let v: Vec<_> = (0..n).map(|_| car(1, 3310.0, 0.0, 40.0, 0)).collect();
         c.update(1000, Some(0), &v);
         c
+    }
+
+    #[test]
+    fn swept_release_distinguishes_through_and_working_side_traffic() {
+        let mut p = ctl(2, 3);
+        p.set_swept_release_forecast(true);
+        let (s, _) = p.box_of(0);
+        let mut rows = [car(3, s, 20.0, 0.0, 0), car(3, s-30.0, 19.8, 2.0, 0)];
+        assert!(p.lane_clear(0, 0, &rows));
+        rows[1].t = 15.0;
+        rows[1].speed = 15.0;
+        assert!(!p.lane_clear(0, 0, &rows));
+        rows[1].t = 5.0;
+        assert!(p.lane_clear(0, 0, &rows));
+        rows[1].t = f64::NAN;
+        assert!(!p.lane_clear(0, 0, &rows));
+        rows[1] = car(3, s-15.0, 20.0, 0.0, 0);
+        assert!(p.lane_clear(0, 0, &rows));
+        p.cars[1].state = PitState::Released;
+        p.cars[1].released_tick = Some(0);
+        assert!(!p.lane_clear(0, 0, &rows));
     }
 
     #[test]
