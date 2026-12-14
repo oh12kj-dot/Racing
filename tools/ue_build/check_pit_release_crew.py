@@ -25,7 +25,7 @@ assert int(r["withdrawal_outside_bay"])==0,r
 
 def hips(row):
     return {k:tuple(float(v) for v in xyz.split(";")[0].split(","))
-            for k,xyz in row.items() if re.fullmatch(r"worker_d+_xyz",k)}
+            for k,xyz in row.items() if re.fullmatch(r"worker_[0-9]+_xyz",k)}
 
 segments=0
 fastest=(0.,None,None)
