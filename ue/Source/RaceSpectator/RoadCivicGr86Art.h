@@ -614,7 +614,10 @@ struct FCivicGr86Coach
             return FVector(22.9+5.17*Sq(E)+7.35*Sq(H-.56)+7.42*Sq(Sq(E)),
                 U*(D.Width-10.9),49.83+33.89*H-2.96*Sq(E));
         };
-        M.Patch(27,63,[&](int J,int K){return Fascia(1.-K/31.,J/26.);},DashSkin);
+        if(Civic)
+            M.Patch(27,63,[&](int J,int K){return Fascia(1.-K/31.,J/26.);},DashSkin);
+        else
+            M.Patch(27,43,[&](int J,int K){return Fascia((21.-K)/31.,J/26.);},DashSkin);
         M.Patch(18,63,[&](int J,int K){
             const double T=J/17., U=K/31.-1.;
             return FMath::Lerp(Fascia(U,1.),Skin(D.Cowl,U*.889)-Z*.34,T)+Z*1.28*4.*T*(1.-T);
@@ -625,8 +628,8 @@ struct FCivicGr86Coach
         {
             // Soft cabin return closes the angled opening below the cowl and
             // wraps across the inner windscreen leg without body paint.
-            M.Patch(15,26,[&](int J,int K) {
-                const double T=K/25., H=J/14.;
+            M.Patch(Civic?15:27,26,[&](int J,int K) {
+                const double T=K/25., H=J/(Civic?14.:26.);
                 const FVector Inside=Fascia(Side,H);
                 const FVector Out=Skin(FMath::Lerp(24.,D.Cowl,T),Side*.885,.29+.682*H)-Side*Y*.81;
                 return FMath::Lerp(Inside,Out,T)+Side*Y*.8*4.*T*(1.-T);
@@ -708,27 +711,73 @@ struct FCivicGr86Coach
             }
             for(double Side:{-1.,1.})
             {
-                // The turbine is seated in a molded shoulder, integrating
-                // it with the dash instead of a bright ring on a flat panel.
-                const FVector A=Fascia(Side*.827,.859)-X*.91;
-                const auto Rim=[&](int K,double R,double Depth){
-                    const double T=K*UE_DOUBLE_PI/28.;
-                    return A+FVector(Depth+.39*FMath::Cos(T),R*FMath::Cos(T),R*FMath::Sin(T));
+                // The GR86 dash ends in a real through opening. The outer
+                // perimeter follows the existing dash grid; its inner edge
+                // is the shoulder of the round vent, not an overlapping cap.
+                constexpr int32 Vertical=26, Across=10, Segments=2*(Vertical+Across);
+                const double UMin=Side<0.?-1.:21./31., UMax=Side<0.?-21./31.:1.;
+                const double UCenter=Side*.827, HCenter=.801, Half=D.Width-10.9;
+                const FVector A=Fascia(UCenter,HCenter)-X*.68;
+                const auto Border=[&](int32 K) {
+                    if(K<Vertical) return FVector2D(UMin,K/double(Vertical));
+                    K-=Vertical;
+                    if(K<Across) return FVector2D(FMath::Lerp(UMin,UMax,K/double(Across)),1.);
+                    K-=Across;
+                    if(K<Vertical) return FVector2D(UMax,1.-K/double(Vertical));
+                    return FVector2D(FMath::Lerp(UMax,UMin,(K-Vertical)/double(Across)),0.);
                 };
-                M.Patch(6,56,[&](int J,int K) {
-                    const double R[]={6.45,5.86,5.41,5.04,4.53,4.19};
-                    const double D[]={5.12,3.26,1.43,.45,-.18,-.17};
-                    return Rim(K,R[J],D[J]);
+                const auto Turn=[&](int32 K) {
+                    const FVector2D B=Border(K);
+                    return FVector((B.X-UCenter)*Half,(B.Y-HCenter)*33.89,0.).GetSafeNormal();
+                };
+                const auto Rim=[&](int32 K,double Radius,double Depth) {
+                    const FVector T=Turn(K)*Radius;
+                    return A+FVector(Depth-Side*.129*T.X+.075*T.Y,T.X,T.Y);
+                };
+                M.Patch(24,Segments,[&](int J,int K) {
+                    constexpr int32 Shoulder=18;
+                    if(J>Shoulder)
+                    {
+                        const double R[]={5.80,5.45,5.09,4.72,4.45,4.26};
+                        const double D[]={.0,.08,-.11,-.43,-.48,-.41};
+                        return Rim(K,R[J-Shoulder],D[J-Shoulder]);
+                    }
+                    const FVector2D B=Border(K);
+                    const FVector T=Turn(K)*5.8;
+                    const double U=UCenter+T.X/Half;
+                    const double H=(A.Z+T.Y-49.83+2.96*Sq(U))/33.89;
+                    const double F=J/double(Shoulder);
+                    return Fascia(FMath::Lerp(B.X,U,F),FMath::Lerp(B.Y,H,F))
+                        + X*(Ease(F)*(Rim(K,5.8,0.).X-Fascia(U,H).X));
                 },DashSkin,true);
-                M.Patch(4,56,[&](int J,int K){return Rim(K,4.29-.115*J,-.14+.07*Sq(J-1));},Satin,true);
-                M.Patch(5,56,[&](int J,int K){return Rim(K,3.96-.985*J,.14+.45*J);},Inset,true);
-                for(int K=0;K<3;++K)
+                const FColor Bead(62,65,69,172), Vane(49,51,55,190);
+                M.Patch(4,Segments,[&](int J,int K) {
+                    const double R[]={4.26,4.18,4.06,3.93};
+                    const double D[]={-.41,-.48,-.43,-.31};
+                    return Rim(K,R[J],D[J]);
+                },Bead,true);
+                M.Patch(4,Segments,[&](int J,int K) {
+                    const double R[]={3.93,3.79,3.68,.04};
+                    const double D[]={-.31,.74,2.5,2.7};
+                    return Rim(K,R[J],D[J]);
+                },Inset,true);
+                M.Rod(A+X*2.69,A+X*2.75,.30,Inset,12);
+                for(int K=0;K<5;++K)
                 {
-                    const double T=K*2.*UE_DOUBLE_PI/3.;
+                    // Fine radial vanes and the circular direction knob,
+                    // recessed just behind the rim like the launch RZ.
+                    const double T=UE_DOUBLE_PI*(.5+K*.4);
                     const FVector R=Y*FMath::Cos(T)+Z*FMath::Sin(T);
-                    M.Rod(A+X*.55+R*.59,A+X*.78+R*3.64,.274,DashLower,14);
+                    const double Tilt=-Side*.129*R.Y+.075*R.Z;
+                    M.Rod(A+R*.55+X*(.35+Tilt*.55),A+R*3.76+X*(.61+Tilt*3.76),.153,Vane,10,1.8);
                 }
-                M.Rod(A-X*.03,A+X*.62,.92,DashLower,19);
+                M.Patch(3,48,[&](int J,int K) {
+                    const double T=K*(-UE_DOUBLE_PI/24.), R=2.77-.061*J;
+                    const double U=R*FMath::Cos(T), H=R*FMath::Sin(T);
+                    return A+FVector(.88+.075*J-Side*.129*U+.075*H,U,H);
+                },DashLower,true);
+                M.Rod(A+X*.11,A+X*.57,.88,DashLower,22);
+                M.Rod(A+X*.03,A+X*.25,.577,Bead,22);
                 const double U=Side*6.28;
                 M.Loft({{22.85,5.45,82.62,86.43,U},{23.41,5.72,82.34,86.53,U},
                         {26.18,5.54,82.43,86.31,U}},Inset,.36,20);
@@ -736,7 +785,7 @@ struct FCivicGr86Coach
                     M.Line({22.74,U-4.78,83.28+.89*J},{22.74,U+4.78,83.28+.89*J},-X,.135,DashLower);
             }
             M.Patch(4,37,[&](int J,int K) {
-                return Fascia(FMath::Lerp(-.927,-.212,K/36.),.651+.014*J)-X*(.19+.07*J);
+                return Fascia(FMath::Lerp(-.763,-.212,K/36.),.651+.014*J)-X*(.19+.07*J);
             },Satin);
         }
         M.Loft({{21.38,13.42,56.62,68.35},{25.4,13.89,56.31,68.54},
