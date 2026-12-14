@@ -28,6 +28,12 @@ fn main() {
     }
     #[cfg(feature = "side-strip-witness")]
     let mut strip_old = [(0, 0, false); 24];
+    #[cfg(feature = "side-strip-witness")]
+    let trace = std::env::var("ROAD_STRIP_TRACE").ok().map(|spec| {
+        let parts = spec.split(',').map(|s|s.parse::<u64>().unwrap()).collect::<Vec<_>>();
+        assert_eq!(parts.len(),4,"first car, second car, start tick, end tick");
+        (parts[0] as usize-1,parts[1] as usize-1,parts[2],parts[3])
+    });
     let mut longest = (0u32, 0usize, 0u64);
     let mut streak = [0u32; 24];
     let mut slow_causes = BTreeMap::<String, u32>::new();
@@ -55,6 +61,34 @@ fn main() {
                     strip_old[i]=(ins,outs,active);
                     println!("STRIP tick={tick} id={} s={:.3} t={:.3} enter={ins} exit={outs} active={active}",i+1,c.s,c.t);
                 }
+            }
+        }
+        #[cfg(feature = "side-strip-witness")]
+        if let Some((a,b,from,to))=trace.filter(|(_,_,f,t)| (*f..=*t).contains(&tick)) {
+            let _=(from,to);
+            use sim_math::DetMath;
+            for i in [a,b] {
+                let id=VehicleId(i);
+                let e=&world.vehicles()[i];
+                let state=e.vehicle.state();
+                let d=world.driver(id).unwrap();
+                let plan=d.plan();
+                let s=e.coord.s;
+                let f=track.frame_at(s);
+                let line=world.racing_line_of(id).unwrap().trajectory();
+                let yaw=sim_math::wrap_angle(state.yaw()-(-f.tangent.z).datan2(f.tangent.x));
+                let vs=state.velocity.dot(f.tangent);
+                let vt=state.velocity.dot(f.lateral);
+                let k=f.curvature;
+                let kfixed=k/(1.0-k*e.coord.t).max(0.5);
+                let plan_k=plan.offset.map_or_else(||line.curvature_at(s),|p|p.lateral.kappa_path(track,line,s));
+                let cp=world.last_vehicle_contact(id).map_or(0.0,|w|w.force.length()/9.81/e.vehicle.params().mass.total_kg);
+                let body_grip=state.wheels.map(|w|w.grip_usage);
+                println!("DYN {tick} #{} s={s:.5} t={:.5} vs={vs:.4} vt={vt:.4} yaw={yaw:.4} yaw_rate={:.4} k={k:.5} lat_strip={:.4} lat_plan={:.4} steer={:.4} pedal={:.4}/{:.4} g={cp:.3} plan={:?}/{:?} pst={:.5} t_ref={:.5} tgt={:.5} aim={:?} local={:?} hold={:?} body_grip={body_grip:?}",
+                    i+1,e.coord.t,state.angular_velocity.y, kfixed*vs*vs,plan_k*vs*vs,
+                    d.last_input().steer,d.last_input().throttle,d.last_input().brake,
+                    d.intent().mode,d.target_restriction(),d.perceived().t,line.t_at(s),plan.t_target,
+                    plan.offset.map(|p|p.aim_t),d.side_clearance_debug(),d.road_side_strip_diagnostics());
             }
         }
         for c in &cars {
