@@ -1003,7 +1003,14 @@ impl Driver {
                 geom_ego_yaw: self.follow_gap_fix.1.then_some(psi_p),
             };
             gap_fix_used = gap_fix;
-            assess_with_fix(
+            let ctx = PathCtx {
+                track: obs.track, ego_s: perceived.s, ego_t: perceived.t,
+                ego_speed: v_p, ego_half_length: obs.ego_half_length,
+                ego_half_width: obs.ego_half_width, planned_t: &planned_t,
+                line_t: &|s: f64| obs.trajectory.t_at(s), transition_len: &transition_len,
+                release_predicted,
+            };
+            let r = assess_with_fix(
                 without_waived(view.relative_cars(obs.track), own_waiver).filter(|c| {
                     bypass_id != Some(c.id)
                         && eye_id != Some(c.id)
@@ -1025,23 +1032,21 @@ impl Driver {
                 a_brake,
                 a_brake_straight,
                 tau,
-                &PathCtx {
-                    track: obs.track,
-                    ego_s: perceived.s,
-                    ego_t: perceived.t,
-                    ego_speed: v_p,
-                    ego_half_length: obs.ego_half_length,
-                    ego_half_width: obs.ego_half_width,
-                    planned_t: &planned_t,
-                    line_t: &|s: f64| obs.trajectory.t_at(s),
-                    transition_len: &transition_len,
-                    release_predicted,
-                },
+                &ctx,
                 Some(&pred_ctx),
                 conflict.as_ref(),
                 pair_req.as_ref(),
                 gap_fix,
-            )
+            );
+            if (240..=560).contains(&obs.sim_tick) {
+                let (h, l) = (r.v_safe_car, r.lead.map(|l| l.id));
+                for c in view.relative_cars(obs.track).filter(|c| Some(c.id)==h || Some(c.id)==l) {
+                    let cmd = |s:f64| obs.trajectory.t_at(s) + self.last_plan.offset.map_or(0.0, |p|p.lateral.dt(obs.track,s));
+                    let forecast = ctx.grid_trace(&c,&cmd);
+                    eprintln!("grid {},{},{},{:.6},{:.6},{:.6},{:.6},{:.6},{:.6},{:.6},{:.6},{:.6},{:.6},{},{},{:?}", obs.sim_tick,obs.ego_id+1,c.id+1,perceived.s,perceived.t,v_p,c.ds,c.t,c.t_dot,c.s_dot,c.yaw_rel,r.v_safe,self.last_plan.t_target,u8::from(Some(c.id)==h),u8::from(Some(c.id)==l),forecast);
+                }
+            }
+            r
         };
         // Telemetry only (safety bound observation): the expected bound of the hindsight lead
         // again with its true speed, and with its actual trajectory.
