@@ -1348,25 +1348,12 @@ namespace RoadArt
             }
             // Firewall and kick panels keep the footwells closed at full freelook.
             M.Loft({{55.,71.,15.,64.},{73.,60.,15.,67.}},Fabric,.25,20);
-            M.Loft({{30.,73.,75.,79.},{D.Cowl-6.,71.,76.,81.},{D.Cowl-.6,68.,76.,82.}},Hide,.48,20);
+            DashboardPad(M,Id,Hide,[&](double U){return Skin(D.Cowl,U*Opening);});
             for(double S:{-1.,1.})
                 M.Loft({{-75.,8.,15.,24.,S*65.},{10.,8.,15.,24.,S*67.},
                     {54.,9.,15.,35.,S*64.},{72.,6.,15.,54.,S*60.}},Fabric,.38,12);
-            // Match the defroster pad to the actual windscreen foot. A
-            // generic dash leaves the tall fastback bonnet visible underneath.
-            M.Patch(10,45,[&](int J,int K) {
-                const double T=J/9., U=K/22.-1.;
-                const FVector Rear(40.,U*70.,80.1-2.*Sq(U));
-                return FMath::Lerp(Rear,Skin(D.Cowl,U*Opening),T)+Z*(1.5*T*(1.-T));
-            },Hide);
             for(double S:{-1.,1.})
             {
-                M.Patch(2,19,[&](int J,int K) {
-                    const double U=S*(.12+.62*K/18.);
-                    const double T=.79+.053*J;
-                    return FMath::Lerp(FVector(40.,U*70.,80.1-2.*Sq(U)),
-                        Skin(D.Cowl,U*Opening),T)+Z*(.16+1.5*T*(1.-T));
-                },Black);
                 M.Patch(2,30,[&](int J,int K) {
                     const double Q=FMath::Lerp(-85.,D.Cowl,K/29.);
                     return J ? Skin(Q,S*Opening) : FVector(Q,S*69.,79.);
@@ -1413,21 +1400,20 @@ namespace RoadArt
                 M.Line({2.61,-1.5,59.1},{2.61,1.5,59.1},Z,.19,Black);
                 for(double U:{-1.1,0.,1.1}) M.Line({2.41,U,59.1},{4.56,U,59.1},Z,.17,Black);
             }
-            M.Loft({{26.,66.,63.,71.},{30.,70.,58.,80.},{47.,74.,51.,82.},{61.,69.,45.,80.},
-                {71.,57.,32.,74.}},Hide,.39,24);
+
             // Door-to-door fascia; a broad stitched bolster on the Z,
             // aluminium horizon in the Supra, double brow on the Mustang.
             const FColor Accent=Id==1?Seat:Id==0?FColor(122,127,132,110):FColor(89,96,102,95);
             M.Patch(5,47,[&](int J,int K){
                 const double U=K/23.-1.;
                 const double Curve=Id==0 ? 1.6*U : Id==1 ? -4.*Bell(U/.245) : 2.66*Ease((U-.55)/.28);
-                return FVector(25.8+3.4*Sq(U)-1.18*FMath::Sin(J*UE_DOUBLE_PI/4.),65.*U,
+                return FVector(25.8+3.4*Sq(U)-1.18*FMath::Sin(J*UE_DOUBLE_PI/4.),63.4*U,
                     62.7+Curve+J*(Id==1?1.4:.86));
             },Accent);
             for(int K=0;K<44;++K)
             {
                 const auto Arc=[&](double U) {
-                    return FVector(25.17+3.4*Sq(U),U*65.,Id==2?66.2+2.66*Ease((U-.55)/.28):
+                    return FVector(25.17+3.4*Sq(U),U*63.4,Id==2?66.2+2.66*Ease((U-.55)/.28):
                         Id==1?68.6-4.*Bell(U/.245):66.34+1.6*U);
                 };
                 M.Rod(Arc(K/22.-1.),Arc((K+1)/22.-1.),Id==1?.11:.21,Id==1?Fabric:Bright,5);
