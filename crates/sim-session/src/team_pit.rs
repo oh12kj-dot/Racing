@@ -110,6 +110,7 @@ pub(crate) struct TeamPit {
     min_stop: f64,
     wet: bool,
     tyre_optimum: f64,
+    defer_on_recovery: bool,
     pub decisions: [Option<Decision>; CARS],
 }
 
@@ -121,6 +122,7 @@ impl TeamPit {
         min_stop: f64,
         wet: bool,
         tyre_optimum: f64,
+        defer_on_recovery: bool,
     ) -> Self {
         Self {
             def,
@@ -129,6 +131,7 @@ impl TeamPit {
             min_stop,
             wet,
             tyre_optimum,
+            defer_on_recovery,
             decisions: [None; CARS],
         }
     }
@@ -147,6 +150,11 @@ impl TeamPit {
                 && self.decisions[i].is_none_or(|d| d.lap != c.laps)
                 && ctl.state(i) == PitState::Out
                 && ctl.at_call_gate(c.s)
+                // Avoid giving an optional call to a car that needs all local recovery feedback.
+                // Reconsider later at this gate; this does not defer the final mandatory call.
+                && (!self.defer_on_recovery
+                    || c.laps == self.last
+                    || !world.driver(VehicleId(i)).is_some_and(|d| d.rejoin_status().0))
         };
         let eligible: [bool; CARS] = std::array::from_fn(|i| eligible(i, &cars[i]));
         if !eligible.into_iter().any(|x| x) {
