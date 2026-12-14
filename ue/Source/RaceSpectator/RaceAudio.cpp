@@ -203,6 +203,8 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
     bReferenceCabinContacts=FParse::Param(FCommandLine::Get(),TEXT("SimAppAudioReferenceCabinContacts"));
     CabinKerbCount[0]=CabinKerbCount[1]=CabinBrakeScrubBlocks=0;
     LoadVoiceCast(Assets,RaceSeed);
+    LatestSpeechFrame=-1;
+    ResetRadioGapHistory();
 
     if(!CapturePath.IsEmpty() && FParse::Value(FCommandLine::Get(),TEXT("SimAppAudioSolo="),Solo))
         Solo=FMath::Clamp(Solo-1,0,MaxCars-1);
@@ -539,6 +541,15 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
     bWasAudible=bRunning;
     const double Tick=Time*SimFrameHz;
     const int64 I=FMath::Clamp<int64>(FMath::FloorToInt64(Tick+1.e-7),0,Rec.NumPublished()-1);
+    // Real rewinds allow the old race fact again. Under-run pauses and
+    // listener changes can reset the mixer without moving the replay back.
+    if(I+SimFrameHz<LatestSpeechFrame)
+    {
+        ResetRadioGapHistory();
+        ResetBroadcastHistory();
+        LatestSpeechFrame=I;
+    }
+    else LatestSpeechFrame=FMath::Max(LatestSpeechFrame,I);
     const int64 J=FMath::Min(I+1,Rec.NumPublished()-1);
     const auto& A=Rec.Get(I); const auto& B=Rec.Get(J);
     const auto& P=Rec.Get(FMath::Max<int64>(0,I-2));
@@ -1685,6 +1696,12 @@ void FRaceAudio::ResetSpeech()
     PendingNumber=INDEX_NONE;
 }
 
+void FRaceAudio::ResetRadioGapHistory()
+{
+    for(auto& Seat:HeardRadioGaps)
+        for(auto& Gap:Seat) Gap={};
+}
+
 void FRaceAudio::ResetBroadcastHistory()
 {
     BroadcastStories.Reset(); bQuietAnalysis=false;
@@ -2238,7 +2255,9 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
             Car.speed_mps<15. || Near!=INDEX_NONE || Side!=INDEX_NONE) continue;
         for(int32 Dir:{-1,1})
         {
-            auto& State=RadioGaps[Dir<0 ? 0 : 1];
+            const int32 DirectionIndex=Dir<0 ? 0 : 1;
+            auto& State=RadioGaps[DirectionIndex];
+            auto& Heard=HeardRadioGaps[Cabin][DirectionIndex];
             const int32 Position=int32(Car.position)+Dir;
             for(int32 J=0;J<Cars;++J)
             {
@@ -2254,16 +2273,20 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
                 State.LastSeen=I;
                 const auto* Battle=RadioStories.Find(StoryKey(Cabin,J));
                 const bool bAlreadyTalking=Battle && Battle->HeardAt>=0 && I-Battle->HeardAt<10*SimFrameHz;
-                const bool bNew=State.LastCar!=J || FMath::Abs(Live-State.Said)>=FMath::Max(.6,State.Said*.4);
-                if(Clip>=0 || bAlreadyTalking || !bNew || I-State.Since<2*SimFrameHz ||
-                    (State.SaidAt>=0 && I-State.SaidAt<8*SimFrameHz)) break;
+                if(Clip>=0 || bAlreadyTalking || I-State.Since<2*SimFrameHz) break;
 
                 const double Timing=Dir<0 ? Car.interval_s : Other.interval_s;
                 const double Fact=Car.laps>Prev.laps && FMath::IsFinite(Timing) && FMath::Abs(Live-Timing)<.25
                     ? Timing : Live;
-                if(PlayNumber(Dir<0 ? ECall::RadioNumGapAhead : ECall::RadioNumGapBehind,GapSlot(Fact),I,Cabin,0))
+                const int32 Slot=GapSlot(Fact);
+                // The rounded asset is what the driver actually hears.
+                // A new same-opponent report needs a different spoken number
+                // and material movement across a settled interval, not a restart.
+                if(Heard.Opponent==J && (Heard.Slot==Slot || I-Heard.At<12*SimFrameHz ||
+                    FMath::Abs(Fact-Heard.Seconds)<FMath::Max(.30,Heard.Seconds*.30))) break;
+                if(PlayNumber(Dir<0 ? ECall::RadioNumGapAhead : ECall::RadioNumGapBehind,Slot,I,Cabin,0))
                 {
-                    State.LastCar=J; State.Said=Fact; State.SaidAt=I;
+                    Heard={J,Slot,I,Fact};
                     if(!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty())
                         VoiceTrace+=FString::Printf(TEXT("voice_fact mode=1 tick=%lld car=%d opponent=%d direction=%d gap_s=%.3f\n"),
                             I,Cabin+1,J+1,Dir,Fact);
