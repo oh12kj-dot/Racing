@@ -1799,6 +1799,41 @@ namespace RoadArt
         }
         return M;
     }
+#include "RoadR8GtrArt.h"
+#include "RoadCivicGr86Art.h"
+
+    namespace RoadFamily = RoadSportRoster;
+
+    HeroRoadModel HeroFor(int32 Family)
+    {
+        return Family==RoadFamily::R8 ? HeroRoadModel::R8 : HeroRoadModel::Gtr;
+    }
+
+    bool IsHero(int32 Family) { return Family==RoadFamily::R8 || Family==RoadFamily::Gtr; }
+
+    FMesh FamilySteering(int32 Family)
+    {
+        if(IsHero(Family)) return HeroSteering(HeroFor(Family));
+        if(Family>=RoadFamily::Civic) return CivicGr86Steering(Family==RoadFamily::Civic);
+        return Steering(Family);
+    }
+
+    FMesh FamilyReadout(int32 Gear,int32 RPM,int32 Family)
+    {
+        if(IsHero(Family)) return HeroReadout(Gear,RPM,HeroFor(Family));
+        if(Family>=RoadFamily::Civic) return CivicGr86Readout(Gear,RPM,Family==RoadFamily::Civic);
+        return Readout(Gear,RPM,Family);
+    }
+
+    int32 RpmBand(float Rpm,int32 Family)
+    {
+        // Retain the existing five layouts. The four new layouts use
+        // their named vehicle's actual configured limiter.
+        static constexpr float AddedLimiter[]={8700.f,7100.f,7000.f,7500.f};
+        static_assert(UE_ARRAY_COUNT(AddedLimiter)==RoadFamily::FamilyCount-RoadFamily::R8);
+        const float Step=Family<RoadFamily::R8 ? 410.f : AddedLimiter[Family-RoadFamily::R8]/18.f;
+        return FMath::Clamp(FMath::RoundToInt(Rpm/Step),0,18);
+    }
 }
 
 bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
@@ -1845,9 +1880,9 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
     FinishCabin(Arm,0);
     // Build the dense fixed topology once per family. Install takes a
     // private copy, so colours and registration can change between slots.
-    const auto InstallFamily=[&](int Id,auto& Body,int32 CabinStart)
+    const auto InstallFamily=[&](int Id,auto& Body,int32 CabinStart, TOptional<FVector> FrontPlate={})
     {
-        FMesh Controls=Steering(Id);
+        FMesh Controls=FamilySteering(Id);
         FinishCabin(Controls,0);
         FinishCabin(Body.M,CabinStart);
         // Use the opaque PBR paint already cooked with the app. A single
@@ -1880,9 +1915,15 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         const int32 Start=Trim.P.Num(),StartI=Trim.I.Num();
         FMesh Wheels[4],Calipers[4];
         for(int K=0;K<4;++K) {
-            const FRoadAxle Axle(Id,K<2,(K&1)?1.:-1.);
-            Wheels[K]=Axle.RollingMesh();
-            Calipers[K]=Axle.BrakeCaliper();
+            const double Side=(K&1)?1.:-1.;
+            const auto Mount=[&](const auto& Axle)
+            {
+                Wheels[K]=Axle.RollingMesh();
+                Calipers[K]=Axle.BrakeCaliper();
+            };
+            if(IsHero(Id)) Mount(FHeroRoadAxle(HeroFor(Id),K<2,Side));
+            else if(Id>=RoadFamily::Civic) Mount(FCivicGr86Axle(Id==RoadFamily::Civic,K<2,Side));
+            else Mount(FRoadAxle(Id,K<2,Side));
         }
         for(int Index=0;Index<SimMaxCars;++Index)
         {
@@ -1914,7 +1955,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             auto& Car=Cars[Index];
             Car.Shell=Panels.Install(Owner,PaintFinish);
             Registration(Trim,Body.PlatePos,Index+1);
-            if(Id==3) Registration(Trim,Body.Skin(Body.D.Nose,0.,.426)+X*2.37,Index+1,true);
+            if(FrontPlate) Registration(Trim,FrontPlate.GetValue(),Index+1,true);
             Trim.Install(Owner,Surface);
             Trim.P.SetNum(Start,EAllowShrinking::No);
             Trim.N.SetNum(Start,EAllowShrinking::No);
@@ -1934,7 +1975,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             Car.Stop->SetCastShadow(false);
             Car.Helm=Helmet(Colour).Install(Owner,Surface);
             Car.Controls=Controls.Install(Owner,Surface);
-            Car.Cluster=Readout(0,0,Id).Install(Owner,Surface);
+            Car.Cluster=FamilyReadout(0,0,Id).Install(Owner,Surface);
             Car.Cluster->SetCastShadow(false);
             for(auto& Part:Car.Arm) Part=Arm.Install(Owner,Surface);
             for(int K=0;K<4;++K) {
@@ -1962,9 +2003,23 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             Body.Cabin();
             if(!InstallFamily(Id,Body,CabinStart)) return false;
         }
-        else
+        else if(Id<RoadFamily::R8)
         {
             FNewCoach Body(Id,BasePaint);
+            const int32 CabinStart=Body.Build();
+            TOptional<FVector> FrontPlate;
+            if(Id==RoadFamily::M2) FrontPlate=Body.Skin(Body.D.Nose,0.,.426)+X*2.37;
+            if(!InstallFamily(Id,Body,CabinStart,FrontPlate)) return false;
+        }
+        else if(IsHero(Id))
+        {
+            FRoadR8GtrCoach Body(Id,BasePaint);
+            const int32 CabinStart=Body.Build();
+            if(!InstallFamily(Id,Body,CabinStart)) return false;
+        }
+        else
+        {
+            FCivicGr86Coach Body(Id==RoadFamily::Civic,BasePaint);
             const int32 CabinStart=Body.Build();
             if(!InstallFamily(Id,Body,CabinStart)) return false;
         }
@@ -2007,24 +2062,36 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimFrame& A,c
         const bool Lit=FMath::Lerp(A.Pedals[Index].brake,B.Pedals[Index].brake,Alpha)>.02;
         if(Stop->IsVisible()!=Lit) Stop->SetVisibility(Lit);
     }
-    const int Family=RoadSportRoster::FamilyBySlot(Index);
+    const int32 Family=RoadSportRoster::FamilyBySlot(Index);
+    if(!RoadSportRoster::IsFamily(Family)) return;
+    const bool bRhd=Family>=RoadSportRoster::Civic;
+    const double DriverY=bRhd ? 37. : -37.;
+    FVector HelmAt(-42.,DriverY,Family==2||Family==3?108.:102.);
+    if(Family==RoadSportRoster::Civic) HelmAt.Z=109.;
+    FVector GripAt(6.,DriverY,74.), ElbowAt(-16.,DriverY,62.);
+    double ElbowSpan=20.;
+    if(RoadArt::IsHero(Family))
+    {
+        const auto Rig=RoadArt::HeroDriverRig(RoadArt::HeroFor(Family));
+        GripAt=Rig.Grip; HelmAt=Rig.Helmet; ElbowAt=Rig.Elbow; ElbowSpan=Rig.ElbowSpan;
+    }
     if(auto* Helm=Car.Helm.Get())
-        Helm->SetRelativeLocationAndRotation({-42.,-37.,Family==2||Family==3?108.:102.},FRotator(-3.,FMath::Clamp(Steer*72.,-15.,15.),0.));
-    const FTransform Grip(FRotator(-14.,0.,FMath::Clamp(Steer*510.,-71.,71.)),FVector(6.,-37.,74.));
+        Helm->SetRelativeLocationAndRotation(HelmAt,FRotator(-3.,FMath::Clamp(Steer*72.,-15.,15.),0.));
+    const FTransform Grip(FRotator(-14.,0.,FMath::Clamp(Steer*510.,-71.,71.)),GripAt);
     if(auto* Rim=Car.Controls.Get()) Rim->SetRelativeTransform(Grip);
     for(int K=0;K<2;++K) if(auto* Arm=Car.Arm[K].Get())
     {
         const double S=K?1.:-1.;
-        const FVector Elbow(-16.,-37.+S*20.,62.);
+        const FVector Elbow=ElbowAt+FVector(0.,S*ElbowSpan,0.);
         const FVector Reach=Grip.TransformPosition({-5.83,S*16.28,0.})-Elbow;
         Arm->SetRelativeTransform(FTransform(Reach.Rotation(),Elbow,FVector(Reach.Length()/20.,1.,1.)));
     }
     const int Gear=Alpha<.5 ? A.Gear[Index] : B.Gear[Index];
-    const int RPM=FMath::Clamp(FMath::RoundToInt(FMath::Lerp(A.EngineRpm[Index],B.EngineRpm[Index],Alpha)/410.),0,18);
+    const int RPM=RoadArt::RpmBand(FMath::Lerp(A.EngineRpm[Index],B.EngineRpm[Index],Alpha),Family);
     const int Read=Gear*32+RPM;
     if(Read!=Car.LastReadout && Car.Cluster.IsValid())
     {
-        const auto M=RoadArt::Readout(Gear,RPM,Family);
+        const auto M=RoadArt::FamilyReadout(Gear,RPM,Family);
         Car.Cluster->UpdateMeshSection_LinearColor(0,M.P,M.N,M.UV,M.C,{},false);
         Car.LastReadout=Read;
     }
@@ -2033,9 +2100,16 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimFrame& A,c
 bool FRoadCarGrid::View(int32 Index,bool bPassenger,FVector& Eye,FVector& Target)
 {
     if(Index<0 || Index>=SimMaxCars) return false;
-    static constexpr double EyeHeight[]={105.,105.,111.,111.,105.};
-    static_assert(UE_ARRAY_COUNT(EyeHeight)==RoadSportRoster::FamilyCount);
-    Eye=FVector(bPassenger?-39.:-24.,bPassenger?37.:-37.,EyeHeight[RoadSportRoster::FamilyBySlot(Index)]);
-    Target=FVector(320.,bPassenger?19.:-37.,66.);
+    const int32 Family=RoadSportRoster::FamilyBySlot(Index);
+    if(!RoadSportRoster::IsFamily(Family)) return false;
+    if(RoadArt::IsHero(Family))
+        return RoadArt::HeroRoadView(RoadArt::HeroFor(Family),bPassenger,Eye,Target);
+    const bool bRhd=Family>=RoadSportRoster::Civic;
+    static constexpr double LegacyEyeHeight[]={105.,105.,111.,111.,105.};
+    static_assert(UE_ARRAY_COUNT(LegacyEyeHeight)==RoadSportRoster::R8);
+    const double EyeZ=bRhd ? (Family==RoadSportRoster::Civic?112.:105.) : LegacyEyeHeight[Family];
+    const double MirrorY=bRhd?-1.:1.;
+    Eye=FVector(bPassenger?-39.:-24.,(bPassenger?37.:-37.)*MirrorY,EyeZ);
+    Target=FVector(320.,(bPassenger?19.:-37.)*MirrorY,66.);
     return true;
 }
