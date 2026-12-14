@@ -14,6 +14,7 @@ struct FNewCoach
     const FShape& D;
     const FColor Paint;
     FMesh M,Glass,Stop;
+    FOpticalHardware Optics;
     FVector PlatePos;
     FNewCoach(int32 Family,FColor Tint):Mid(Family==4),D(NewDimensions[Family-3]),Paint(Tint) {}
 
@@ -39,7 +40,8 @@ struct FNewCoach
         const double Fold=Mid ? 3.65*Bell((V-.56)/.28) : 2.2*Bell((V-.58)/.14)-1.6*Bell((V-.74)/.08);
         const double Edge=Mid ? 5.1 : 3.6;
         const double Outer=D.Width-Side-2.0*Tuck-(1.-Hip)*Fold-5.5*Sq(1.-V)
-             -Edge*Sq(Sq(Sq(V)))+1.08*Hip*Bell((V-.62)/.24)-Roll;
+             -Edge*Sq(Sq(Sq(V)))+1.08*Hip*Bell((V-.62)/.24)-Roll
+             -(Mid?3.8:2.7)*Sq(Over)*Sq(Sq(T))*Tuck;
         const double Crease=Front ? (Mid ? -1.4*Bell((T-.55)/.08) :
             1.05*Bell((T-.38)/.057)+.98*Bell((T-.69)/.04))*Ease(Q/80.) : 0.;
         const double Height=Top+Bulge+Crease-(Mid?5.1:3.3)*Sq(Sq(Sq(T)))
@@ -85,7 +87,25 @@ struct FNewCoach
         const auto Ring=[&](int Row,int Rows,FColor Colour) {
             M.Patch(Rows,N,[&](int J,int K){return Loop(Orient<0.? (N-K)%N:K,Row+J);},Colour,true);
         };
-        Ring(0,3,Surround); Ring(2,2,Edge); Ring(3,2,Lens?Black:Carbon);
+        // The former single outer ring bridged the full distance with
+        // one chord, leaving pointed diagonal creases on the nose. Sweep
+        // from the square to the actual rim on several curved sections.
+        M.Patch(7,N,[&](int J,int K){
+            const int L=Orient<0.?(N-K)%N:K;
+            if(J==6) return Loop(L,2);
+            const double T=J/5.,Angle=L*2.*UE_DOUBLE_PI/N,C=FMath::Cos(Angle),B=FMath::Sin(Angle);
+            const double H=FMath::Max(FMath::Abs(C),FMath::Abs(B));
+            const double U=C/H,V=B/H;
+            const FVector Start=P(U,V),End=Loop(L,1);
+            // Approximate the local UV of the rim in the tangent basis
+            // before evaluating the bulge. Do not move the shared edges.
+            const FVector Du=(P(1.,V)-P(-1.,V))*.5, Dv=(P(U,1.)-P(U,-1.))*.5;
+            const double U1=FMath::Clamp(U+FVector::DotProduct(End-Start,Du)/FMath::Max(.01,Du.SizeSquared()),-1.,1.);
+            const double V1=FMath::Clamp(V+FVector::DotProduct(End-Start,Dv)/FMath::Max(.01,Dv.SizeSquared()),-1.,1.);
+            const FVector Curve=P(FMath::Lerp(U,U1,T),FMath::Lerp(V,V1,T))-FMath::Lerp(Start,P(U1,V1),T);
+            return FMath::Lerp(Start,End,T)+Out*FVector::DotProduct(Curve,Out);
+        },Surround,true);
+        Ring(2,2,Edge); Ring(3,2,Lens?Black:Carbon);
         const auto Cover=[&](FMesh& Part,int Row,FVector Centre,FColor Colour){
             const int I=Part.P.Num();
             Part.Vertex(Centre,Out,Colour);
@@ -93,7 +113,7 @@ struct FNewCoach
             for(int K=0;K<N;++K) Part.Tri(I,I+1+K,I+1+(K+1)%N);
         };
         Cover(M,4,Rim(0.,0.)-Depth*Out,Inlet);
-        if(Lens) Cover(Glass,2,Rim(0.,0.)+1.2*Out,Ice);
+        if(Lens) Optics.Lens(Out.X<0.,Out,Rim,Power,.08,Out.X<0.?.63:1.14);
     }
     static constexpr double Opening=.895;
     void Shell()
@@ -118,14 +138,14 @@ struct FNewCoach
                 const auto Lens=[&](double U,double V){return Patch(.687*U-.14*V,.73*V-.074-.126*U);};
                 const FVector Out=FVector(.39,S*.15,1.).GetSafeNormal();
                 Recess(Patch,Lens,Out,.86,6.,Paint,Black,true);
-                const FVector Centre=Lens(.025,.01)-Out*3.1;
-                M.Rod(Centre-2.5*Out,Centre+.5*Out,5.1,Steel,22);
-                M.Rod(Centre+.48*Out,Centre+.91*Out,4.46,Black,22);
-                M.Oval(Centre+Out*1.04,{3.74,3.7,1.93},FColor(75,104,137,38),20);
+                // Projector is aimed out of the sloping well; the outer
+                // four elements have separate reflector surfaces.
+                const FVector Centre=Lens(.025,.01)-Out*3.65;
+                Optics.Projector(M,Centre,FVector(.643,.13*S,.85),5.2);
                 for(double H:{-.55,.55}) for(double V:{-.48,.48})
                 {
                     const FVector L=Lens(H,V)-Out*1.7;
-                    M.Rod(L-Out*2.,L,1.72,Steel,12);
+                    Optics.Reflectors.Rod(L-Out*2.,L,1.72,Steel,12);
                     M.Oval(L+.18*Out,{1.55,1.15,.74},Ice,12);
                 }
             }
@@ -212,12 +232,7 @@ struct FNewCoach
             const FVector Handle=Skin(Mid?-29.:-54.,S,Mid?.831:.798);
             M.Oval(Handle,{8.4,1.84,2.43},Black,16);
             M.Oval(Handle+Y*S*1.48,{7.72,1.45,1.68},Paint,18);
-            const FVector Base=Skin(D.Cowl-25.,S,.978),Cup=Base+FVector(-6.,S*10.4,9.);
-            M.Rod(Base-2.3*S*Y,Cup,2.25,Black,10,1.38);
-            M.Oval(Cup,{6.5,10.1,5.04},Mid?Paint:Black,20);
-            M.Oval(Cup-X*2.92,{4.05,9.43,4.78},Black,20);
-            M.Oval(Cup-X*4.12,{3.,8.74,4.24},FColor(113,144,164,107),20);
-            if(!Mid) M.Rod(Cup+4.3*Z,Cup-11.3*S*Y+5.5*Z+1.9*X,.83,Black);
+            MirrorAssembly(M,Mid?4:3,Skin(D.Cowl-25.,S,.978),S,Paint);
             M.Patch(2,48,[&](int J,int K){
                 const double T=K/47.;
                 return Skin(FMath::Lerp(D.Cowl,D.Nose-7.,T),S*((Mid?.59:.74)-T*(Mid?.15:.19)+J*.004))+.135*Z;
@@ -268,6 +283,8 @@ struct FNewCoach
             const bool Hatch=Mid&&S<0.;
             const auto Rail=[&](double T){return Hatch?.772+.106*T-.055*Sq(2.*T-1.):1.;};
             Glass.Patch(21,37,[&](int J,int K){return Wind(J/20.,S*(K/18.-1.)*Rail(J/20.));},Ice);
+            BondedGlassMask(M,[&](double V,double U){return Wind(V,U*Rail(V));},S,
+                S<0.?.087:.051,S<0.?.081:.063);
             if(Hatch) for(double Sign:{-1.,1.})
             {
                 M.Patch(21,9,[&](int J,int K){
@@ -281,6 +298,12 @@ struct FNewCoach
             {
                 M.Rod(Wind(V,(K/18.-1.)*Rail(V)),Wind(V,((K+1)/18.-1.)*Rail(V)),1.05,Black,6);
                 M.Rod(Pane(V,K/36.),Pane(V,(K+1)/36.),V?2.:1.02,V?Paint:Black,7);
+            }
+            if(S<0.) for(int J=1;J<=11;++J) {
+                const double V=.04+J*.076;
+                M.Patch(2,32,[&](int I,int K){
+                    return Wind(V+.002*I,(K/15.5-1.)*.97*Rail(V))-Z*.19;
+                },FColor(91,65,44,158));
             }
             if(S>0.)
             {
@@ -325,14 +348,14 @@ struct FNewCoach
                 if(Kidney) return P(.903*U*(1.+.054*V),.600*V-.117+.041*T);
                 if(Lamp)
                 {
-                    if(Front) return P(.907*U, (.352+.096*T)*V+.21*T+.048);
+                    if(Front) return P(.928*U, (.419+.116*T)*V+.231*T+.064);
                     if(Mid)
                     {
                         const double Off=.35+.65*(.5+.5*T);
-                        return P(.954*U,(.345+.042*T)*V+.031*T-.089-.291*Bell((Off-.78)/.222)
+                        return P(.94*U,(.429+.055*T)*V+.031*T-.089-.258*Bell((Off-.78)/.222)
                             +.24*Sq(Sq(Sq(Off))));
                     }
-                    return P(.867*U,.495*V+.04*T+.126*Bell((T-.36)/.4));
+                    return P(.912*U,.574*V+.05*T+.098*Bell((T-.36)/.4));
                 }
                 if(Mid)
                 {
@@ -368,7 +391,7 @@ struct FNewCoach
                     for(int I=0;I<6;++I)
                     {
                         const auto Pos=[&](double T){
-                            return Rim(S*FMath::Lerp(U,W,T),FMath::Lerp(V,H,T))-Out*1.64;
+                            return Rim(S*FMath::Lerp(U,W,T),FMath::Lerp(V,H,T))-Out*2.63;
                         };
                         const FVector L=Pos(I/6.),Right=Pos((I+1)/6.);
                         M.Rod(L,Right,R,C,8);
@@ -377,13 +400,11 @@ struct FNewCoach
                 };
                 if(Front)
                 {
-                    const FVector C=Rim(.24*S,.17)-Out*3.03;
-                    M.Rod(C-2.*Out,C+.42*Out,3.95,Steel,18);
-                    M.Rod(C+.46*Out,C+.65*Out,3.39,Inlet,18);
-                    M.Oval(C+1.01*Out,{1.61,2.96,2.94},FColor(72,92,119,45),16);
+                    const FVector C=Rim(.24*S,.17)-Out*3.64;
+                    Optics.Projector(M,C,X+.57*S*Y+.056*Z,4.37);
                     Line(-.83,-.19,-.38,-.03,.75,Ice); Line(-.38,-.03,-.04,-.51,.86,Ice);
                     Line(-.04,-.51,.5,-.54,.86,Ice); Line(.5,-.54,.705,.49,.95,Ice);
-                    Line(.74,.52,.849,.38,.51,Gold);
+                    Line(.74,.52,.849,.38,.51,FColor(150,88,26,68));
                 }
                 else if(Mid)
                 {
@@ -396,7 +417,7 @@ struct FNewCoach
                             .30,FColor(103,72,74,127),6,.74);
                     }
                     Line(-.85,.03,.82,.07,.74,Ruby,true);
-                    Line(-.62,-.44,.52,-.46,.54,Ruby,true);
+                    Line(-.62,-.44,.52,-.46,.42,FColor(110,37,37,88));
                     for(double U:{-.42,-.16,.1,.36}) Line(U,.13,U+.10,.42,.54,Ruby,true);
                 }
                 else
