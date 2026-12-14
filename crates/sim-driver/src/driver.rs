@@ -1757,6 +1757,30 @@ impl Driver {
         {
             self.road_opening_complete = true;
         }
+        let route_reassess = |choice: crate::road_selector::Choice| {
+            let selected = |s: f64| choice.strip.map_or_else(
+                || obs.trajectory.t_at(s) + committed_offset.map_or(0.0, |p| p.dt(obs.track, s)),
+                |p| p.t(obs.track,s),
+            );
+            assess_with_fix(
+                without_waived(view.relative_cars(obs.track), own_waiver)
+                    .filter(|c| !choice.proven_separate(c.id)),
+                v_p, a_brake, a_brake_straight, tau,
+                &PathCtx {
+                    track: obs.track,
+                    ego_s: perceived.s,
+                    ego_t: perceived.t,
+                    ego_speed: v_p,
+                    ego_half_length: obs.ego_half_length,
+                    ego_half_width: obs.ego_half_width,
+                    planned_t: &selected,
+                    line_t: &|s: f64| obs.trajectory.t_at(s),
+                    transition_len: &|delta| offset_transition_length(delta, v_p, self.model.reaction_time, envelope),
+                    release_predicted,
+                },
+                Some(&pred_ctx), conflict.as_ref(), pair_req.as_ref(), gap_fix_used,
+            )
+        };
         let road = (self.road_opening_selector && !self.road_opening_complete
             && self.start_lanes && view.is_complete() && obs.race_car_count > 1
             && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
@@ -1768,6 +1792,7 @@ impl Driver {
                 stabilise: &stabilise,
                 half_length: obs.ego_half_length,
                 half_width: obs.ego_half_width,
+                reassess: Some(&route_reassess),
                 delay: (self.perception.preview_delay_ticks() as f64 * SIM_DT
                     - self.perception.stabilisation_delay_ticks() as f64 * SIM_DT).max(0.0),
             });

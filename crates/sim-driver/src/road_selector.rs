@@ -1,6 +1,6 @@
 //! Common ROAD opening path admission. Tactical stages propose; this last
 //! stage gives geometry and pace the same observed occupied route.
-use crate::interaction::Lead;
+use crate::interaction::{Interaction, Lead};
 use crate::perception::{PerceivedCar, PerceivedSelf};
 use crate::predictive::LeadModel;
 use crate::traffic_gate::projected_half_extents;
@@ -70,6 +70,9 @@ pub(crate) struct RoadContext<'a> {
     pub half_length: f64,
     pub half_width: f64,
     pub delay: f64,
+    /// Reassess all remaining older brake candidates if the nearest old
+    /// donor is physically separated on the chosen path.
+    pub reassess: Option<&'a dyn Fn(Choice) -> Interaction>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -327,7 +330,7 @@ mod tests {
         let view = TrafficView::empty();
         let lead_model = LeadModel::new();
         let self_ctx = RoadContext { view: &view, lead_model: &lead_model, stabilise: &stabilise,
-            half_length: 2.325, half_width: 0.955, delay: 0.1 };
+            half_length: 2.325, half_width: 0.955, delay: 0.1, reassess: None };
         let geo = Geometry { track: &track, corridor: &corridor, envelope: &envelope,
             self_ctx, ego_s: 0.0, speed: 33.0, yaw: 0.0, slope: 0.0, braking: 8.0, reaction: 0.3 };
         let path = |_| (-3.1, 0.0);

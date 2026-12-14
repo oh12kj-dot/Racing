@@ -1069,15 +1069,22 @@ impl Planner {
         self.road_strip = route.and_then(|q| q.strip);
         let mut route_interaction = *interaction;
         let mut start_yield_cap = self.start_yield_cap;
-        if let Some(q) = route {
-            if route_interaction.v_safe_car.is_some_and(|id| q.proven_separate(id))
-                && !route_interaction.v_x.is_finite()
-            {
-                route_interaction.v_safe = f64::INFINITY;
-                route_interaction.v_safe_car = None;
-            }
-            if route_interaction.lead.is_some_and(|l| q.proven_separate(l.id)) {
-                route_interaction.lead = None;
+        if let (Some(q), Some(ctx)) = (route, road) {
+            let previous_safe_cleared = route_interaction.v_safe_car
+                .is_some_and(|id| q.proven_separate(id));
+            let previous_lead_cleared = route_interaction.lead
+                .is_some_and(|l| q.proven_separate(l.id));
+            if previous_safe_cleared || previous_lead_cleared {
+                if let Some(reassess) = ctx.reassess {
+                    let next = reassess(q);
+                    if previous_safe_cleared && !route_interaction.v_x.is_finite() {
+                        // v_safe is an aggregate: do not throw out the second
+                        // real braking threat just because the nearest wasn't one.
+                        route_interaction.v_safe = next.v_safe;
+                        route_interaction.v_safe_car = next.v_safe_car;
+                    }
+                    if previous_lead_cleared { route_interaction.lead = next.lead; }
+                }
             }
             if self.start_yield_donor.is_some_and(|id| q.proven_separate(id)) {
                 start_yield_cap = None;
