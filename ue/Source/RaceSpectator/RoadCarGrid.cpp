@@ -4,6 +4,10 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Engine/World.h"
+#include "Engine/SceneCapture2D.h"
+#include "Components/SceneCaptureComponent2D.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "Misc/FileHelper.h"
 #include "SimCoords.h"
 #include "SimRecording.h"
 #include "SpectatorBodyMesh.h"
@@ -1801,6 +1805,254 @@ namespace RoadArt
     }
 }
 
+// Private experiment. Created only for a scripted ROAD run with explicit
+// -RenderOffscreen -SimAppRoadMirrorProbe. No Widget or HUD overlays.
+struct FRoadMirrorProbe
+{
+    using FMesh=SpectatorBody::FMesh;
+    struct FInsert
+    {
+        FMesh Mirror;
+        FVector Origin=FVector::ZeroVector, Direction=FVector::ZeroVector;
+        double Fov=0.,Clip=0.;
+        bool IsReady() const { return Fov>1.; }
+
+        void Read(const FMesh& Original,double Side,FVector Eye)
+        {
+            // The cabin/trim colour splitter hasn't run yet. Pick only the
+            // known silvered face (five rings and a centre) for this QA build.
+            FLinearColor Silver=FLinearColor::FromSRGBColor(FColor(84,108,127,118));
+            Silver.A=118.f/255.f;
+            int32 Start=INDEX_NONE;
+            for(int32 I=0;I<Original.P.Num();++I)
+            {
+                if(Original.P[I].Y*Side<65. || !Original.C[I].Equals(Silver,1.e-5f)) continue;
+                if(Start==INDEX_NONE) Start=I;
+                if(I-Start!=Mirror.P.Num()) return;
+                Mirror.Vertex(Original.P[I],Original.N[I],FColor::White);
+            }
+            const int32 Last=Mirror.P.Num()-1;
+            if(Last!=160 && Last!=560) return;
+            for(int32 I=0;I<Original.I.Num();I+=3)
+            {
+                const int32 A=Original.I[I]-Start,B=Original.I[I+1]-Start,C=Original.I[I+2]-Start;
+                if(A>=0 && A<=Last && B>=0 && B<=Last && C>=0 && C<=Last) Mirror.I.Append({A,B,C});
+            }
+            if(Mirror.I.Num()!=27*(Last/5)) return;
+            const FVector Center=Mirror.P[Last];
+            // Read the optical axis from opposite equatorial points. The
+            // silver insert has different widths on the S650 and 982.
+            const FVector Span=Mirror.P[0]-Mirror.P[Last/10];
+            Mirror.N[Last]=FVector(-1.,Span.X/Span.Y,0.).GetSafeNormal();
+            const auto Ray=[&](int32 I){
+                const FVector R=(Mirror.P[I]-Eye).GetSafeNormal(),N=Mirror.N[I];
+                return R-2.*FVector::DotProduct(R,N)*N;
+            };
+            Direction=Ray(Last);
+            const FQuat Basis=Direction.Rotation().Quaternion();
+            double Numerator=0.,Denominator=0.,Extent=.04,FarEdge=0.;
+            for(int32 I=0;I<=Last;++I)
+            {
+                const FVector V=Basis.UnrotateVector(Ray(I));
+                const FVector P=Basis.UnrotateVector(Mirror.P[I]-Center);
+                if(V.X<.4) return;
+                const FVector2D A(V.Y/V.X,V.Z/V.X);
+                // Least-squares apparent eye on the centre ray. Exact for
+                // planar glass; the curved face uses per-vertex reflection
+                // directions and a single approximation for near parallax.
+                const double Q=A.X*A.X+A.Y*A.Y;
+                Numerator+=P.Y*A.X+P.Z*A.Y-P.X*Q;
+                Denominator+=Q;
+                FarEdge=FMath::Max(FarEdge,P.X);
+                Extent=FMath::Max(Extent,FMath::Max(FMath::Abs(A.X),FMath::Abs(A.Y)));
+                Mirror.UV[I]=A;
+            }
+            if(Denominator<1.e-6 || Extent>.98) return;
+            const double VirtualDistance=FMath::Clamp(Numerator/Denominator,8.,150.);
+            Origin=Center-Direction*VirtualDistance;
+            Clip=VirtualDistance+FarEdge+.7;
+            Extent*=1.034;
+            Fov=FMath::RadiansToDegrees(2.*FMath::Atan(Extent));
+            for(int32 I=0;I<=Last;++I)
+            {
+                const FVector2D A=Mirror.UV[I];
+                Mirror.UV[I]=FVector2D(.5+.5*A.X/Extent,.5-.5*A.Y/Extent);
+                Mirror.P[I]+=Mirror.N[I]*.039;
+            }
+        }
+    };
+    FInsert Faces[5][2];
+    TWeakObjectPtr<ASceneCapture2D> Rig;
+    TWeakObjectPtr<UProceduralMeshComponent> Mesh;
+    TWeakObjectPtr<UMaterialInstanceDynamic> Film;
+    int32 Car=INDEX_NONE,SideIndex=INDEX_NONE,Captures[2]={0,0},Started=0,Closed=0,Errors=0;
+    int64 LastFrame=-1,Age=0,MaxAge=0;
+    double LastTime=-1.,FastestPeriod=.076;
+    FString Audit,ReportPath;
+
+    FRoadMirrorProbe()
+    {
+        FParse::Value(FCommandLine::Get(),TEXT("SimAppRoadMirrorReport="),ReportPath);
+    }
+    void Cache(const FMesh& M,int32 Family,FVector Eye)
+    {
+        for(int32 Side=0;Side<2;++Side)
+        {
+            auto& Face=Faces[Family][Side];
+            Face.Read(M,Side?1.:-1.,Eye);
+            if(!Face.IsReady()) ++Errors;
+            Audit+=FString::Printf(TEXT("family=%d side=%d vertices=%d cam=%s ray=%s fov=%.3f clip=%.3f\n"),
+                Family,Side,Face.Mirror.P.Num(),*Face.Origin.ToString(),*Face.Direction.ToString(),Face.Fov,Face.Clip);
+        }
+    }
+    FString State() const
+    {
+        return FString::Printf(TEXT(" mir_car=%d side=%d captures=%d/%d age=%lld maxage=%lld sessions=%d/%d mesh=%d film=%d rig=%d errors=%d"),
+            Car,SideIndex,Captures[0],Captures[1],Age,MaxAge,Started,Closed,Mesh.IsValid(),Film.IsValid(),Rig.IsValid(),Errors);
+    }
+    void Close()
+    {
+        if(auto* Part=Mesh.Get())
+        {
+            Part->SetVisibility(false);
+            Part->SetMaterial(0,nullptr);
+            if(auto* Owner=Part->GetOwner()) Owner->RemoveInstanceComponent(Part);
+            Part->DestroyComponent();
+        }
+        if(auto* MID=Film.Get()) MID->SetTextureParameterValue(TEXT("SlateUI"),nullptr);
+        if(auto* Actor=Rig.Get())
+        {
+            if(auto* Camera=Actor->GetCaptureComponent2D())
+            {
+                auto* Target=Camera->TextureTarget.Get();
+                Camera->TextureTarget=nullptr;
+                if(Target) Target->ReleaseResource();
+            }
+            Actor->Destroy();
+            ++Closed;
+        }
+        Mesh.Reset(); Film.Reset(); Rig.Reset();
+        LastFrame=-1; Age=0; Car=SideIndex=INDEX_NONE;
+    }
+    bool Open(UWorld* World,AActor* Owner,const FInsert& Face)
+    {
+        if(!World || !Owner || !Face.IsReady()) return false;
+        auto* Source=LoadObject<UMaterialInterface>(nullptr,
+            TEXT("/Engine/EngineMaterials/Widget3DPassThrough_Opaque.Widget3DPassThrough_Opaque"));
+        if(!Source) return false;
+        auto* Actor=World->SpawnActor<ASceneCapture2D>();
+        if(!Actor) return false;
+        Rig=Actor; ++Started;
+        auto* Cam=Actor->GetCaptureComponent2D();
+        if(!Cam) return false;
+        Cam->bCaptureEveryFrame=false;
+        Cam->bCaptureOnMovement=false;
+        Cam->bAlwaysPersistRenderingState=false;
+        Cam->CaptureSource=SCS_FinalColorLDR;
+        Cam->MaxViewDistanceOverride=9000.f;
+        Cam->LODDistanceFactor=2.4f;
+        Cam->FOVAngle=float(Face.Fov);
+        Cam->bOverride_CustomNearClippingPlane=true;
+        Cam->CustomNearClippingPlane=float(Face.Clip);
+        Cam->ShowFlags.SetDynamicShadows(false);
+        Cam->ShowFlags.SetMotionBlur(false);
+        Cam->ShowFlags.SetEyeAdaptation(false);
+        Cam->ShowFlags.SetBloom(false);
+        Cam->ShowFlags.SetScreenSpaceReflections(false);
+        Cam->ShowFlags.SetAmbientOcclusion(false);
+        Cam->ShowFlags.SetVolumetricFog(false);
+        Cam->PostProcessSettings.bOverride_DynamicGlobalIlluminationMethod=true;
+        Cam->PostProcessSettings.DynamicGlobalIlluminationMethod=EDynamicGlobalIlluminationMethod::None;
+        Cam->PostProcessSettings.bOverride_ReflectionMethod=true;
+        Cam->PostProcessSettings.ReflectionMethod=EReflectionMethod::None;
+        Cam->PostProcessBlendWeight=1.f;
+        auto* RT=NewObject<UTextureRenderTarget2D>(Actor);
+        RT->ClearColor=FLinearColor(.049f,.062f,.083f,1.f);
+        RT->InitCustomFormat(256,256,PF_B8G8R8A8,false);
+        RT->UpdateResourceImmediate(true);
+        Cam->TextureTarget=RT;
+        auto* MID=UMaterialInstanceDynamic::Create(Source,Actor);
+        if(!MID) return false;
+        Film=MID;
+        MID->SetTextureParameterValue(TEXT("SlateUI"),RT);
+        MID->SetVectorParameterValue(TEXT("TintColorAndOpacity"),FLinearColor(.82f,.86f,.91f,1.f));
+        MID->SetScalarParameterValue(TEXT("OpacityFromTexture"),0.f);
+        Mesh=Face.Mirror.Install(Owner,MID);
+        if(!Mesh.IsValid()) return false;
+        Mesh->SetCastShadow(false);
+        Cam->HideComponent(Mesh.Get());
+        return true;
+    }
+    void Update(UWorld* World,AActor* Owner,int32 Slot,int32 Family,const TArray<FTransform>& Bodies,
+        FVector Eye,FRotator Look,int64 Frame)
+    {
+        if(!Owner || !Bodies.IsValidIndex(Slot) || Errors) { Close();return; }
+        const auto& Body=Bodies[Slot];
+        const FQuat Local=Body.InverseTransformRotation(Look.Quaternion());
+        const FVector Origin=Body.InverseTransformPosition(Eye);
+        const int32 Which=Local.GetForwardVector().Y>0.?1:0;
+        auto& Face=Faces[Family][Which];
+        if(!Face.IsReady()) {Close();return;}
+        const FVector D=Local.UnrotateVector(Face.Mirror.P.Last()-Origin);
+        // Explicit side glance. Do not render both mirrors, a sliver of
+        // a mirror at the frame edge, or unused views while facing forward.
+        if(D.X<25. || FMath::Abs(D.Y)>.392*D.X || FMath::Abs(D.Z)>.255*D.X)
+        {Close();return;}
+        if(Slot!=Car || Which!=SideIndex || !Mesh.IsValid() || !Rig.IsValid() || !Film.IsValid())
+        {
+            Close();
+            if(!Open(World,Owner,Face)) {++Errors; Close();return;}
+            Car=Slot;SideIndex=Which;
+        }
+        const double Now=FPlatformTime::Seconds();
+        Age=Frame-LastFrame;
+        if(LastFrame>=0 && Age>=0 && (Age==0 || (Age<6 && Now-LastTime<FastestPeriod)))
+        { MaxAge=FMath::Max(MaxAge,Age);return; }
+        const FQuat Rotation=Body.TransformRotation(Face.Direction.Rotation().Quaternion());
+        const FVector Mount=Body.TransformPosition(Face.Origin);
+        Rig->SetActorLocationAndRotation(Mount,Rotation);
+        Rig->GetCaptureComponent2D()->CaptureScene();
+        ++Captures[Which]; LastFrame=Frame; LastTime=Now; Age=0;
+        if(!ReportPath.IsEmpty() && Captures[0]+Captures[1]<700)
+        {
+            int32 Nearby=INDEX_NONE;
+            double Best=1.e9;
+            FVector Rel=FVector::ZeroVector;
+            for(int32 J=0;J<Bodies.Num();++J)
+            {
+                if(J==Slot) continue;
+                const FVector Q=Rotation.UnrotateVector(Bodies[J].TransformPosition(FVector(0.,0.,66.))-Mount);
+                if(Q.X>120. && Q.X<8400. && Q.X<Best && FMath::Abs(Q.Y)<.28*Q.X+85. && FMath::Abs(Q.Z)<.28*Q.X+70.)
+                { Best=Q.X; Rel=Q; Nearby=J; }
+            }
+            Audit+=FString::Printf(TEXT("shot=%d side=%d tick=%lld wall=%.4f near=%d target=%s\n"),
+                Slot,Which,Frame,Now,Nearby,*Rel.ToString());
+        }
+    }
+    void Stop()
+    {
+        Close();
+        if(!ReportPath.IsEmpty()) FFileHelper::SaveStringToFile(Audit+State()+TEXT("\n"),*ReportPath,
+            FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+    }
+};
+
+void FRoadCarGrid::ProbeTick(UWorld* World,int32 Slot,const TArray<FTransform>& Bodies,FVector Eye,FRotator Look,int64 Frame)
+{
+    if(!Probe) return;
+    if(!Cars.IsValidIndex(Slot) || !Cars[Slot].Shell.IsValid()) { Probe->Close();return; }
+    Probe->Update(World,Cars[Slot].Shell->GetOwner(),Slot,RoadSportRoster::FamilyBySlot(Slot),Bodies,Eye,Look,Frame);
+}
+void FRoadCarGrid::ProbeStop()
+{
+    if(Probe) Probe->Stop();
+    Probe.Reset();
+}
+FString FRoadCarGrid::ProbeReport() const
+{
+    return Probe?Probe->State():FString();
+}
+
 bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
 {
     using namespace RoadArt;
@@ -1814,6 +2066,10 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
     auto* Reflector=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/CarEffects/M_GT3OpticReflector.M_GT3OpticReflector"));
     if(!World || !Surface || !Glazing || !PaintMaster || Cars.Num()) return false;
     Cars.SetNum(SimMaxCars);
+    if(FParse::Param(FCommandLine::Get(),TEXT("RenderOffscreen")) &&
+       FParse::Param(FCommandLine::Get(),TEXT("SimAppRoadMirrorProbe")) &&
+       !FParse::Param(FCommandLine::Get(),TEXT("NullRHI")))
+        Probe=MakeShared<FRoadMirrorProbe>();
     const bool StockFinish=FParse::Param(FCommandLine::Get(),TEXT("SimAppRoadStockFinish"));
     // The cooked trim path quantises to *linear* vertex bytes. The old
     // injection plastic (20 sRGB) was only two steps above actual black;
@@ -1847,6 +2103,15 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
     // private copy, so colours and registration can change between slots.
     const auto InstallFamily=[&](int Id,auto& Body,int32 CabinStart)
     {
+        if(Probe)
+        {
+            for(int32 I=0;I<SimMaxCars;++I) if(RoadSportRoster::FamilyBySlot(I)==Id)
+            {
+                FVector Eye,Target;
+                if(View(I,true,Eye,Target)) Probe->Cache(Body.M,Id,Eye);
+                break;
+            }
+        }
         FMesh Controls=Steering(Id);
         FinishCabin(Controls,0);
         FinishCabin(Body.M,CabinStart);

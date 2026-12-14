@@ -2718,7 +2718,7 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
             FFileHelper::SaveStringToFile(FString::Printf(TEXT("%s mode=%d capture=%d cursor=%d yaw=%.4f pitch=%.4f\n"),
                 *Arg,bCockpit,bCockpitMouseCaptured,PC && PC->bShowMouseCursor,CabinYaw,CabinPitch)+
                 FString::Printf(TEXT(" frame=%lld travel=%s angle=%s strength=%.2f "),ShownFrame(),
-                    *CabinMotionNow.ToString(),*CabinMotionAngle.ToString(),CabinMotionStrength)+GT3RearView.Report()+TEXT("\n"),
+                    *CabinMotionNow.ToString(),*CabinMotionAngle.ToString(),CabinMotionStrength)+GT3RearView.Report()+RoadGrid.ProbeReport()+TEXT("\n"),
                 *Out,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);
         }
     }
@@ -3355,6 +3355,7 @@ void ARaceSpectatorGameMode::ShutdownWorker()
 
 void ARaceSpectatorGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+    RoadGrid.ProbeStop();
     GT3RearView.Stop(GetWorld());
     BattlePip.Stop();
     CloseStartMenuPrompt(false);
@@ -4593,6 +4594,12 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
             GT3RearView.Update(GetWorld(),Shot.Car,CarTransforms,CarActors,GT3Cockpit.MirrorAnchor(Shot.Car),CamLoc,ApplyRot,Horizontal,ShownFrame(),bSnap);
         }
         else GT3RearView.Hide();
+        if(bScripted && bRoadRace)
+        {
+            const bool Glance=bCockpit && Recording && !bInspect && !SettingsPanel &&
+                VenueOverview.IsEmpty() && FMath::Abs(CabinYaw)>12.;
+            RoadGrid.ProbeTick(GetWorld(),Glance?Shot.Car:INDEX_NONE,CarTransforms,CamLoc,ApplyRot,ShownFrame());
+        }
         {
             // Battle / pit window (display only). Not over menus, settings, inspect or scripted shots.
             FRaceBattlePip::FInput Pip;
