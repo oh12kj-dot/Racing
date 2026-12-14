@@ -1389,23 +1389,22 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
     };
     // Settle the departing handler onto the nominal bay path before
     // beginning the walk; switching the car phase cannot move that anchor.
-    const double RearSeparation=46.*MixStep(1.91,2.40,Age)*(1.-MixStep(2.48,3.20,Age));
-    const auto FixRearMark=[&](int32 Role)
+    const double Separation=MixStep(1.91,2.40,Age)*(1.-MixStep(2.48,3.20,Age));
+    const auto PreparedOffset=[&](int32 Role)
     {
-        if(Role!=6 || (!bWorking && Ready!=2)) return FVector::ZeroVector;
-        const FVector Nominal=bWorking ? (Geometry->ToUe(BoxS,BoxT)-Centre)*
+        if((Role!=2 && Role!=6) || (!bWorking && Ready!=2)) return FVector::ZeroVector;
+        const FVector Nominal=Role==6 && bWorking ? (Geometry->ToUe(BoxS,BoxT)-Centre)*
             MixStep(2.12,RearOldDone,Age) : FVector::ZeroVector;
-        // The old front/rear handlers both occupy the same narrow side
-        // after the rim runs out. Give the rear handler its own half-step
-        // before departure; let the path absorb that lead as it turns aft.
-        return Nominal-Fwd*RearSeparation;
+        // Two short steps in opposite directions create a handoff lane
+        // without putting the rear handler across the sculpted sidepod.
+        return Nominal+Fwd*((Role==2 ? 14. : -20.)*Separation);
     };
     const auto SetProp=[&](int32 J,FVector Pos,FVector Dir,FVector Scale=FVector::OneVector,double Roll=0.)
     {
         if(auto* P=Crew.Prop[J].Get())
         {
             const int32 Role=J<8 ? J : J<12 ? 2*(J-8) : 8+(J&1);
-            Pos+=FixRearMark(Role);
+            Pos+=PreparedOffset(Role);
             const double PropRoute=RoleRoute(Role);
             if((!bWorking || EarlyRearOld(Role)) && PropRoute<1.)
             {
@@ -1433,7 +1432,20 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
     int32 Shown=0;
     const auto Show=[&](int32 J,FPose P)
     {
-        P=RacePitHull::Translate(P,FixRearMark(J));
+        P=RacePitHull::Translate(P,PreparedOffset(J));
+        const auto TuckArms=[&](double Amount)
+        {
+            if(Amount<=.001) return;
+            const FVector Facing=P.Forward;
+            const FVector Across=FVector::CrossProduct(Up,Facing);
+            for(int32 H=0;H<2;++H)
+            {
+                const double Side=H ? 1. : -1.;
+                const FVector Palm=P.Shoulder[H]+Across*(1.5*Side)+Facing*9.-Up*43.;
+                P.Hand[H]=FMath::Lerp(P.Hand[H],Palm,Amount);
+                P.Elbow[H]=Bend(P.Shoulder[H],P.Hand[H],Across*(Side*.16)-Facing*.65,27.,27.);
+            }
+        };
         const double WorkerRoute=RoleRoute(J);
         const bool bLeaving=Ready==2 || EarlyRearOld(J);
         if(!bWorking || bLeaving)
@@ -1474,18 +1486,7 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
             // Narrow the arm swing until the wing has passed. The worker
             // turns with their tool rather than swinging it across the car.
             const double Tuck=MixStep(0.,.025,Travel)*(1.-MixStep(.12,.26,Travel));
-            if(Tuck>.001)
-            {
-                const FVector Facing=P.Forward;
-                const FVector Across=FVector::CrossProduct(Up,Facing);
-                for(int32 H=0;H<2;++H)
-                {
-                    const double Side=H ? 1. : -1.;
-                    const FVector Palm=P.Shoulder[H]+Across*(1.5*Side)+Facing*9.-Up*43.;
-                    P.Hand[H]=FMath::Lerp(P.Hand[H],Palm,Tuck);
-                    P.Elbow[H]=Bend(P.Shoulder[H],P.Hand[H],Across*(Side*.16)-Facing*.65,27.,27.);
-                }
-            }
+            TuckArms(Tuck);
             const double Gap=DepartureHull.PoseGap(P);
             const double Need=FMath::Clamp(1.65-Gap,0.,37.);
             const FVector Local=DepartureHull.Local(P.Pelvis);
@@ -1515,8 +1516,9 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
             CarryCorrection[J]=P.Pelvis-Before;
             RecordWithdraw(DepartureHull.PoseGap(P),P,Centre,Fwd,Car,J,Age);
         }
-        if(J==6 && bWorking && !bLeaving && RearSeparation>.01)
+        if((J==2 || J==6) && bWorking && !bLeaving && Separation>.001)
         {
+            TuckArms(.70*Separation);
             const auto RaisedHull=ChassisHull(A,B,Car,Alpha,CentreForCar(*Geometry,Status,B.Status[Car],Alpha),
                 Left,BodyLift[Car],true);
             RecordWithdraw(RaisedHull.PoseGap(P),P,Geometry->ToUe(BoxS,BoxT),Fwd,Car,J,Age);
@@ -1529,8 +1531,9 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
             const double PairGap=FVector::Dist2D(Staged[K],P.Pelvis);
             MinWorkerGap=FMath::Min(MinWorkerGap,PairGap);
             const bool bPairLeaving=Ready==2 ||
-                ((EarlyRearOld(6) || (bWorking && RearSeparation>.01)) &&
-                    (J==6 || StagedRole[K]==6));
+                (EarlyRearOld(6) && (J==6 || StagedRole[K]==6)) ||
+                (bWorking && Separation>.001 &&
+                    (J==2 || J==6 || StagedRole[K]==2 || StagedRole[K]==6));
             if(bPairLeaving && PairGap<MinWithdrawalWorkerGap)
             {
                 MinWithdrawalWorkerGap=PairGap; WorstSpacingCar=Car;
