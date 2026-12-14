@@ -947,7 +947,7 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
     };
     const double Lift=bWorking ? MixStep(.12,.45,Age)*(1.-MixStep(2.15,2.45,Age)) : 0.;
     BodyLift[Car]=BodyTravelCm*Lift;
-    const double HubLift=BodyLift[Car]*HubTravelRatio;
+    const double HubLift=HubLiftCm(Car);
     const double Attend=bWorking ? MixStep(0.,.26,Age)*(1.-MixStep(2.32,2.86,Age)) : 0.;
     const auto Guard=[&](FPose& P)
     {
