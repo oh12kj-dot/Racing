@@ -109,7 +109,7 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
 				[
 					SNew(SVerticalBox)
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 5.f)
-					[Text(TEXT("AOYAMA RING  /  GT3 + FORMULA"), 20, Lime, true)]
+					[Text(TEXT("AOYAMA RING  /  GT3 + FORMULA + ROAD"), 20, Lime, true)]
 					+ SVerticalBox::Slot().AutoHeight()
 					[Text(TEXT("RACE SPECTATOR"), 50, Paper, true)]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 24.f)
@@ -192,6 +192,19 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
                             ]
                         ]
                     ]
+                    + SVerticalBox::Slot().AutoHeight().Padding(0,9,0,0)
+                    [
+                        SAssignNew(RoadRace,SButton).IsFocusable(false).ClickMethod(EButtonClickMethod::MouseDown)
+                        .ContentPadding(FMargin(14,9)).ButtonColorAndOpacity(FLinearColor(.14f,.115f,.045f))
+                        .OnClicked_Lambda([this]() { Actions.Road(); return FReply::Handled(); })
+                        [
+                            SNew(SVerticalBox)
+                            + SVerticalBox::Slot().AutoHeight()
+                            [Text(TEXT("T   /   ROAD SPORT   ·   5 LAPS"),18,Gold,true)]
+                            + SVerticalBox::Slot().AutoHeight().Padding(0,3,0,0)
+                            [Text(TEXT("3 MODELS  /  DRY  /  NO PIT STOPS"),14,Paper,true)]
+                        ]
+                    ]
                     + SVerticalBox::Slot().AutoHeight().Padding(0.f, 13.f, 0.f, 8.f)
 					[
 						SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold", 14))
@@ -266,6 +279,7 @@ FReply SRaceStartMenu::OnKeyDown(const FGeometry&, const FKeyEvent& Event)
 	else if (Key == EKeys::Eight || Key == EKeys::NumPadEight) Actions.Start(8);
 	else if (Key == EKeys::F) Actions.Formula(5);
 	else if (Key == EKeys::G) Actions.Formula(8);
+	else if (Key == EKeys::T) Actions.Road();
 	else if (Key == EKeys::R) return SetWeather(!bRainSelected);
 	else if (Key == EKeys::D) return ToggleDamage();
 	else if (Key == EKeys::Escape) Actions.Exit();
@@ -276,9 +290,9 @@ FReply SRaceStartMenu::OnKeyDown(const FGeometry&, const FKeyEvent& Event)
 	return FReply::Handled();
 }
 
-bool SRaceStartMenu::RunInputCheck(uint32 Laps, bool bMouse, bool bRain, bool bDamage, bool bFormula)
+bool SRaceStartMenu::RunInputCheck(uint32 Laps, bool bMouse, bool bRain, bool bDamage, bool bFormula, bool bRoad)
 {
-    if (Laps != 5 && Laps != 8) return false;
+    if ((Laps != 5 && Laps != 8) || (bRoad && (bFormula || Laps != 5 || bRain || bDamage))) return false;
     if (bRain)
     {
         if (!bMouse)
@@ -314,10 +328,10 @@ bool SRaceStartMenu::RunInputCheck(uint32 Laps, bool bMouse, bool bRain, bool bD
     if (bRainSelected != bRain || bDamageSelected != bDamage) return false;
 	if (!bMouse)
 	{
-		const FKeyEvent Event(bFormula ? (Laps == 5 ? EKeys::F : EKeys::G) : Laps == 5 ? EKeys::Five : EKeys::Eight, FModifierKeysState(), 0, false, 0, 0);
+		const FKeyEvent Event(bRoad ? EKeys::T : bFormula ? (Laps == 5 ? EKeys::F : EKeys::G) : Laps == 5 ? EKeys::Five : EKeys::Eight, FModifierKeysState(), 0, false, 0, 0);
 		return OnKeyDown(GetCachedGeometry(), Event).IsEventHandled();
 	}
-	const TSharedPtr<SButton>& Button = bFormula ? (Laps == 5 ? FormulaRace : FormulaFeature) : Laps == 5 ? ShortRace : FeatureRace;
+	const TSharedPtr<SButton>& Button = bRoad ? RoadRace : bFormula ? (Laps == 5 ? FormulaRace : FormulaFeature) : Laps == 5 ? ShortRace : FeatureRace;
 	const FGeometry& Geometry = Button->GetCachedGeometry();
 	const FVector2D Point = Geometry.LocalToAbsolute(Geometry.GetLocalSize() * 0.5f);
 	const TSet<FKey> Buttons { EKeys::LeftMouseButton };

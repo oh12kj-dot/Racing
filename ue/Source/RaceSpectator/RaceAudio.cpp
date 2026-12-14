@@ -65,6 +65,17 @@ namespace
             {.001f,.008f,-.006f,.004f,-.004f,.006f,-.008f,.005f,-.003f,-.003f},
             640.f,1840.f,1.27f,1.14f,1570.f,.39f,.83f,.0f,.10f,.12f}
     };
+    // Road Sport: civil intake/exhaust, not the GT3 exhaust systems.
+    // Respect the real layouts (turbo straight six, twin-turbo V6, NA V8),
+    // without sampling/licensing real manufacturer recordings.
+    constexpr FProfile RoadEngine[]={
+        {6,{1.02f,.99f,.98f,1.04f,.97f,1.01f},{-.002f,.004f,-.002f,.001f,-.003f,.003f},
+          382.f,810.f,.63f,.91f,802.f,.14f,.55f,.054f,.08f,.073f},
+        {6,{1.13f,.91f,1.03f,.88f,1.10f,.95f},{-.008f,.007f,-.004f,.006f,-.004f,.003f},
+          438.f,1080.f,.72f,.94f,955.f,.20f,.59f,.048f,.10f,.087f},
+        {8,{1.26f,.87f,.76f,1.09f,.82f,1.15f,1.04f,.91f},{-.014f,.005f,.019f,-.012f,-.016f,.010f,.016f,-.008f},
+          308.f,978.f,.82f,1.02f,830.f,.19f,.57f,.062f,.12f,.111f}
+    };
     // AX-26: even-firing turbo V6. Reuse the six-cylinder compressor path,
     // not the GT3 rev limiter, filter response or primary cylinder weights.
     constexpr FProfile FormulaV6={6,{1.12f,.92f,1.04f,.88f,1.08f,.96f},
@@ -87,6 +98,10 @@ namespace
         P.Weights[3]+=Bank[Style]; P.Weights[4]-=Bank[Style];
         P.CabinHz=1670.f+.075f*High[Style]; P.Texture=.033f;
         return P;
+    }
+    FProfile ProfileFor(bool bFormula,bool bRoad,int32 Style)
+    {
+        return bFormula ? FormulaProfile(Style) : bRoad ? RoadEngine[FMath::Min(Style,2)] : Engine[Style];
     }
     struct FFamilyAcoustics
     {
@@ -111,6 +126,15 @@ namespace
         {.61f,.92f,1.14f,1.03f,.117f,.65f,487.f,.037f,.046f,1.04f}
     };
     static_assert(UE_ARRAY_COUNT(FormulaFamilies)==UE_ARRAY_COUNT(Engine));
+    constexpr FFamilyAcoustics RoadFamilies[]={
+        {.56f,.83f,1.09f,.71f,.11f,.45f,412.f,.037f,.040f,.82f},
+        {.59f,.82f,1.12f,.79f,.12f,.53f,456.f,.042f,.046f,.93f},
+        {.61f,.87f,1.17f,.82f,.14f,.57f,355.f,.052f,.059f,.86f}
+    };
+    const FFamilyAcoustics& FamilyFor(bool bFormula,bool bRoad,int32 Style)
+    {
+        return bFormula ? FormulaFamilies[Style] : bRoad ? RoadFamilies[FMath::Min(Style,2)] : Families[Style];
+    }
     float Resonance(float F,float Center,float Width) { return 1.f/(1.f+FMath::Square((F-Center)/Width)); }
     constexpr float FrontRadius=34.5f, RearRadius=35.5f; // same tyres as shipped GT Proto A
 }
@@ -120,9 +144,10 @@ FIntPoint FRaceAudio::Cell(const FVector& P)
     return {FMath::FloorToInt32(P.X/CellCm),FMath::FloorToInt32(P.Y/CellCm)};
 }
 
-void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& Assets,const TArray<int32>& Styles,uint64 RaceSeed,bool bFormula)
+void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& Assets,const TArray<int32>& Styles,uint64 RaceSeed,bool bFormula,bool bRoad)
 {
     bSingleSeater=bFormula;
+    bRoadSport=bRoad;
     FParse::Value(FCommandLine::Get(),TEXT("SimAppAudioCapture="),CapturePath);
     bReferenceAcoustics=!CapturePath.IsEmpty() && FParse::Param(FCommandLine::Get(),TEXT("SimAppAudioReferenceAcoustics"));
     bCaptureNoDownshift=!CapturePath.IsEmpty() && FParse::Param(FCommandLine::Get(),TEXT("SimAppAudioCaptureNoDownshift"));
@@ -187,13 +212,13 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
     static_assert(UE_ARRAY_COUNT(AxBandRpm)==EngineBandCapacity);
     for(int32 S=0;S<UE_ARRAY_COUNT(Engine);++S)
     {
-        if (!bSingleSeater) LoadMono(Assets/FString::Printf(TEXT("Audio/engine-texture-%d.wav"),S),EngineTexture[S]);
+        if (!bSingleSeater && !bRoadSport) LoadMono(Assets/FString::Printf(TEXT("Audio/engine-texture-%d.wav"),S),EngineTexture[S]);
         for(int32 K=0;K<Bands;++K) { Soft[S][K].SetNumZeroed(TableSize+1); Hard[S][K].SetNumZeroed(TableSize+1); }
     }
     const float* RefRpm=bSingleSeater ? AxBandRpm : GtBandRpm;
     for(int32 S=0;S<UE_ARRAY_COUNT(Engine);++S)
     {
-    const FProfile Model=bSingleSeater ? FormulaProfile(S) : Engine[S];
+    const FProfile Model=ProfileFor(bSingleSeater,bRoadSport,S);
     float Real[73]={}, Imag[73]={};
     for(int32 H=1;H<=72;++H)
         for(int32 J=0;J<Model.Pulses;++J)
@@ -586,7 +611,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
             (343.+FVector::DotProduct(Vel,Dir))),.76f,1.28f);
         // Separate an approaching quieter/front-obscured engine from the stronger,
         // brighter exhaust after the camera is alongside. Do not angle-gate a cabin.
-        const auto& Profile=bSingleSeater ? FormulaFamilies[V.Style] : Families[V.Style];
+        const auto& Profile=FamilyFor(bSingleSeater,bRoadSport,V.Style);
         const float RearArc=Ease(.47f,.94f,V.TRear);
         const float FrontArc=1.f-Ease(.06f,.53f,V.TRear);
         const float Direction=FMath::Lerp(FMath::Lerp(Profile.Side,Profile.Front,FrontArc),Profile.Rear,RearArc);
@@ -843,7 +868,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
     {
         auto& V=Voice[C];
         if(V.Amp<.00009f && V.TAmp<.00009f) continue;
-        const auto P=bSingleSeater ? FormulaProfile(V.Style) : Engine[V.Style];
+        const auto P=ProfileFor(bSingleSeater,bRoadSport,V.Style);
         const float Rear=Ease(.10f,.87f,V.TRear);
         const float Near=1.f/(1.f+FMath::Square(V.TRange/26.f));
         const float Cut=V.TCabin>.5f ? P.CabinHz : FMath::Lerp(770.f,9900.f,Near)*FMath::Lerp(.72f,1.12f,Rear)*FMath::Lerp(1.f,.38f,V.Fence);
@@ -857,7 +882,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
             V.TCabin>.5f ? .075f : FMath::Lerp(.18f,.35f,Sat(1.f-V.TAmp)),Band});
     }
     FProfile Profiles[UE_ARRAY_COUNT(Engine)];
-    for(int32 S=0;S<UE_ARRAY_COUNT(Engine);++S) Profiles[S]=bSingleSeater ? FormulaProfile(S) : Engine[S];
+    for(int32 S=0;S<UE_ARRAY_COUNT(Engine);++S) Profiles[S]=ProfileFor(bSingleSeater,bRoadSport,S);
     const float Balance=1.f/(1.f+.125f*FMath::Max(0,Active.Num()-2));
     const float Px=FMath::Sqrt(.5f*(1.f-FMath::Clamp(PAPan,-1.f,1.f)));
     const float Py=FMath::Sqrt(.5f*(1.f+FMath::Clamp(PAPan,-1.f,1.f)));
@@ -942,7 +967,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
             Approach(V.PreviousLoad,V.Load,.00019f);
             Approach(V.Lift,Sat((V.PreviousLoad-V.Load)*2.55f),.0019f);
             Approach(V.TCabinMix,V.TCabin,.0011f);
-            Approach(V.Spool,(bSingleSeater || V.Style==2) ? V.Load*Ease(2100.f,5600.f,V.Rev) : 0.f,
+            Approach(V.Spool,(bSingleSeater || (bRoadSport ? V.Style<2 : V.Style==2)) ? V.Load*Ease(2100.f,5600.f,V.Rev) : 0.f,
                 V.Load>V.Spool?.00021f:.00010f);
             const float Old=V.Phase;
             V.Phase=Wrap(V.Phase+V.Rev*V.Dop*(1.f+.115f*V.Drift)/(120.f*Rate));
@@ -956,7 +981,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
             const float Gate=.39f+.61f*FMath::Square(FMath::Max(0.f,Sample(Sine,Wrap(Cycle+.16f))));
             // Blip the engine layers, not a sample or a backfire. Pitch still follows
             // the recorded post-shift RPM, while the synthesized load comes and goes.
-            const auto& Family=bSingleSeater ? FormulaFamilies[V.Style] : Families[V.Style];
+            const auto& Family=FamilyFor(bSingleSeater,bRoadSport,V.Style);
             const float Blip=Ease(0.f,.020f,V.DownAge)*(1.f-Ease(.036f,Family.BlipTime,V.DownAge))*V.DownStrength;
             const float SoundLoad=V.Load+(1.f-V.Load)*Family.BlipLoad*Blip;
             const float WorkingLoad=FMath::Max(SoundLoad,.31f*Ease(1600.f,7500.f,V.Rev));
