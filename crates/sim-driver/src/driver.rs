@@ -1208,6 +1208,46 @@ impl Driver {
         let queue_cap = (any_hazard && retire.is_none())
             .then(|| queue_cap(&view, s_p, v_p, tau, perceived.t, obs.ego_id, &hazard_ctx))
             .flatten();
+        // A single-file pit-in queue needs a longitudinal safety constraint,
+        // not the regular traffic decision to steer around the preceding car.
+        let pit_entry_queue_cap = (self.pit.brisk_service && hazard_ctx.pit_queue && retire.is_none())
+            .then(|| {
+                let pit = obs.track.pit_lane()?;
+                let until_limit = obs.track.signed_delta_s(s_p, pit.limit_start_s);
+                if !(-4.0..=120.0).contains(&until_limit)
+                    || !pit.contains(s_p, perceived.t, obs.track.length())
+                    || (perceived.t-pit.lane_t).abs()>2.5
+                {
+                    return None;
+                }
+                view.relative_cars(obs.track).filter_map(|lead| {
+                    if !(0.0..=38.0).contains(&lead.ds) || lead.ds==0.0 && lead.id>=obs.ego_id {
+                        return None;
+                    }
+                    let s_lead=obs.track.wrap_s(s_p+lead.ds);
+                    if !pit.contains(s_lead,lead.t,obs.track.length())
+                        || (lead.t-pit.lane_t).abs()>2.5
+                    {
+                        return None;
+                    }
+                    let (hl,hw)=crate::traffic_gate::projected_half_extents(
+                        lead.half_length,lead.half_width,lead.yaw_rel);
+                    let lateral_margin=obs.ego_half_width+hw+0.35;
+                    // Exclude cars departing sideways when they are not already
+                    // in our tyre tracks. They do not form this queue.
+                    if (lead.t-perceived.t).abs()>
+                        lateral_margin && (lead.t+0.5*lead.t_dot-perceived.t).abs()>lateral_margin
+                    {
+                        return None;
+                    }
+                    let gap=lead.ds-obs.ego_half_length-hl;
+                    let follow_v=lead.s_dot.max(0.0);
+                    let closing=(v_p-follow_v).max(0.0);
+                    let room=(gap-1.25-0.5*follow_v-(tau+0.25)*closing).max(0.0);
+                    let safe=(follow_v*follow_v+5.0*room).sqrt();
+                    Some(if gap<1.25 { (follow_v-1.0).max(0.0) } else { safe })
+                }).reduce(f64::min)
+            }).flatten();
         // BlueFlag yielding state machine (B2-3). Without a signal it is Idle and
         // returns `YieldOutput::NONE` without touching anything.
         let view_snapshot = view.snapshot();
@@ -1662,6 +1702,7 @@ impl Driver {
             (T::HazardEye, eye_cmd.and_then(|e| e.cap)),
             (T::LocalHazard, near_hazard.and_then(|h| h.cap)),
             (T::Queue, queue_cap),
+            (T::Queue, pit_entry_queue_cap),
         ];
         let pit_cap = auxiliary_caps.into_iter().filter_map(|(_, cap)| cap).reduce(f64::min);
         // The flagged caps alone (A3.6): the eye cap, the approach/yellow cap and the queue cap.
@@ -1669,6 +1710,7 @@ impl Driver {
             eye_cmd.and_then(|e| e.cap),
             near_hazard.and_then(|h| h.cap),
             queue_cap,
+            pit_entry_queue_cap,
         ]
         .into_iter()
         .flatten()
