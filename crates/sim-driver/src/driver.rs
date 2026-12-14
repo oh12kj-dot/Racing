@@ -279,6 +279,8 @@ pub enum PedalRestriction {
     OverlapSafety,
     /// Green-flag passing preparation cut a pedal.
     GreenPreparation,
+    /// Closing in the swept path in the ROAD opening sector.
+    RoadOpeningBrake,
     /// Wheel lock feedback released the front brakes.
     FrontLockRelease,
     /// Off-track recovery wrote a pedal.
@@ -484,6 +486,7 @@ pub struct Driver {
     last_view: TrafficView,
     last_input: ControlInput,
     road_start: bool,
+    road_opening_protection: bool,
     last_pedal_restrictions: PedalRestrictions,
     /// Whether a complete view has been seen (before that, an incomplete snapshot is only
     /// the delay buffer filling up and nothing is held or capped).
@@ -622,6 +625,7 @@ impl Driver {
             last_view: TrafficView::empty(),
             last_input: ControlInput::default(),
             road_start: false,
+            road_opening_protection: false,
             last_pedal_restrictions: PedalRestrictions::default(),
             view_seen_complete: false,
             view_lost_ticks: 0,
@@ -1850,6 +1854,23 @@ impl Driver {
             (input.throttle, input.brake) = pedal_cut(stabilise.speed, v, input.throttle, input.brake);
             pedal_source.record(P::GreenPreparation, before, &input);
         }
+        if self.road_opening_protection && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
+            && obs.laps_completed.get(obs.ego_id as usize).copied().unwrap_or(2) <= 1
+            && self.planner.start_distance(obs.track, perceived.s).is_some_and(|s| s < 1450.0)
+        {
+            let yaw = wrap_angle(perceived.heading_error +
+                obs.trajectory.heading_offset_at(obs.track.wrap_s(perceived.s)));
+            let request = road_opening_brake(
+                perceived.t, perceived.speed.max(0.0), yaw, [obs.ego_half_length, obs.ego_half_width],
+                interaction.tau, interaction.a_brake, view.relative_cars(obs.track),
+            );
+            if request > 0.0 {
+                let before = (input.throttle, input.brake);
+                input.throttle = 0.0;
+                input.brake = input.brake.max(request);
+                pedal_source.record(P::RoadOpeningBrake, before, &input);
+            }
+        }
         // Front-lock release (docs/phase-4-lock-release.md): the driver feels a front
         // lock-up (true slip, read-only from the state, 3-tick tactile delay) and lifts
         // the pedal. Applied after every Controller cap / rate limit; only lowers.
@@ -2512,6 +2533,11 @@ impl Driver {
     /// APP1 fix S4 (rolling start): on its first update the planned path starts at the car's
     /// actual offset from the line (not only above 2.5 m), and its following time gap is 0 for
     /// [`START_H_HOLD_S`], then ramps to its value over [`START_H_RAMP_S`]. The safety bounds
+    /// Enable the production field's independent opening-sector brake guard.
+    pub fn enable_road_opening_protection(&mut self) {
+        self.road_opening_protection = true;
+    }
+
     /// Enable launch-only engine-torque prediction for this car and tick.
     pub fn set_road_start(&mut self, active: bool) {
         self.road_start = active;
@@ -3369,6 +3395,72 @@ pub(crate) fn start_merge_clear(
         let band = half_width + c.half_width + START_PAD_M;
         c.ds.abs() <= window && c.t >= span.0 - band && c.t <= span.1 + band
     })
+}
+
+/// Closing-body guard for the compression wave before the field stretches.
+/// Touches pedals, never steering; a standing or faster parallel car is not a lead.
+fn road_opening_brake(
+    t: f64,
+    speed: f64,
+    yaw: f64,
+    bounds: [f64; 2],
+    tau: f64,
+    available_brake: f64,
+    cars: impl Iterator<Item = crate::perception::PerceivedCar>,
+) -> f64 {
+    let ego_s = speed * yaw.cos();
+    let ego_t = speed * yaw.sin();
+    let response = tau.clamp(0.35, 0.80);
+    let b = available_brake.clamp(3.0, 9.0);
+    let own_half_width = bounds[1] * yaw.cos().abs() + bounds[0] * yaw.sin().abs();
+    cars.filter_map(|car| {
+        let closing = ego_s - car.s_dot.max(0.0);
+        if car.ds <= 0.0 || closing < 1.15 { return None; }
+        let along = car.half_length * car.yaw_rel.cos().abs() + car.half_width * car.yaw_rel.sin().abs();
+        let across = car.half_width * car.yaw_rel.cos().abs() + car.half_length * car.yaw_rel.sin().abs();
+        let width = own_half_width + across + 0.25;
+        let gap = car.ds - bounds[0] - along;
+        // A confirmed closing interval, not a coasting target. If the
+        // predicted closing budget is still comfortable, do not brake.
+        let clearance = 1.9 + closing * response + closing * closing / (1.4 * b);
+        if gap >= clearance { return None; }
+        let delta_t = car.t - t;
+        let t_dot = car.t_dot - ego_t;
+        let late = (gap.max(0.0) / closing).clamp(response, response + 0.6);
+        let early_side = delta_t + t_dot * (response * 0.45);
+        let late_side = delta_t + t_dot * late;
+        let side_at_close = if early_side.signum() != late_side.signum() {
+            0.0
+        } else {
+            early_side.abs().min(late_side.abs())
+        };
+        // Using both initial and future overlap rejects a vehicle that has
+        // already moved clear when the nose reaches the longitudinal gap.
+        if side_at_close >= width { return None; }
+        let remaining = (gap - 1.4 - closing * response * 0.65).max(0.4);
+        let recover = closing*closing / (2.0*remaining);
+        let severity = ((clearance-gap)/3.5).clamp(0.0,1.0);
+        Some(((recover + 0.45) / b).clamp(0.0,0.78) * severity)
+    }).fold(0.0, f64::max)
+}
+
+#[cfg(test)]
+mod road_opening_brake_tests {
+    use super::*;
+    use crate::perception::PerceivedCar;
+    fn car(s: f64, t: f64, v: f64, lateral: f64) -> PerceivedCar {
+        PerceivedCar { id: 1, ds: s, t, s_dot: v, t_dot: lateral, yaw_rel: 0.0,
+            half_length: 2.3, half_width: 0.93 }
+    }
+    #[test]
+    fn short_headway_guard_requires_a_real_closing_body_in_the_swept_path() {
+        let demand = |c: Option<PerceivedCar>| road_opening_brake(0.0, 27.0, 0.0, [2.3,0.93], 0.4, 7.0, c.into_iter());
+        assert_eq!(demand(None), 0.0);
+        assert_eq!(demand(Some(car(6.0, 0.0, 28.0, 0.0))), 0.0);
+        assert_eq!(demand(Some(car(7.5, 3.2, 21.0, 0.0))), 0.0);
+        assert_eq!(demand(Some(car(24.0, 0.0, 21.0, 0.0))), 0.0);
+        assert!(demand(Some(car(8.0, 0.1, 21.5, 0.0))) > 0.45);
+    }
 }
 
 /// Aoyama's paired launch handover: a leading axle beside us is not yet

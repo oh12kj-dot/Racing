@@ -1182,6 +1182,13 @@ impl World {
         }
     }
 
+    /// Mark this ROAD standing field for its first-sector collision guard.
+    pub fn enable_road_opening_protection(&mut self) {
+        for d in self.drivers.iter_mut().flatten() {
+            d.enable_road_opening_protection();
+        }
+    }
+
     /// Arm or release standing-grid launch based on race-control commands.
     pub fn set_road_start_modes(&mut self, modes: &[sim_vehicle::powertrain::RoadStart]) {
         use sim_vehicle::powertrain::RoadStart;
