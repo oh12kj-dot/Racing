@@ -204,7 +204,7 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
     CabinKerbCount[0]=CabinKerbCount[1]=CabinBrakeScrubBlocks=0;
     LoadVoiceCast(Assets,RaceSeed);
     LatestSpeechFrame=-1;
-    ResetRadioGapHistory();
+    ResetRadioFactHistory();
 
     if(!CapturePath.IsEmpty() && FParse::Value(FCommandLine::Get(),TEXT("SimAppAudioSolo="),Solo))
         Solo=FMath::Clamp(Solo-1,0,MaxCars-1);
@@ -545,7 +545,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
     // listener changes can reset the mixer without moving the replay back.
     if(I+SimFrameHz<LatestSpeechFrame)
     {
-        ResetRadioGapHistory();
+        ResetRadioFactHistory();
         ResetBroadcastHistory();
         LatestSpeechFrame=I;
     }
@@ -1683,8 +1683,6 @@ void FRaceAudio::ResetSpeech()
     Alongside=Clearing=ClosingOn=INDEX_NONE;
     AlongsideSince=ClearanceSince=ClosingSince=0;
     TrackedLeader=TrackedSecond=INDEX_NONE; TrackedGap=PreviousTrackedGap=0.; GapSince=0;
-    RadioStories.Reset();
-    for(auto& G:RadioGaps) G={};
     bCalledAlongside=bRadioFinished=false;
     for(int32 C=0;C<CallCount;++C) LastWording[C]=LastReply[C]=LastLead[C]=-1;
     bHistoryKnown=false; HistoryTo=-1;
@@ -1694,10 +1692,13 @@ void FRaceAudio::ResetSpeech()
     PendingNumber=INDEX_NONE;
 }
 
-void FRaceAudio::ResetRadioGapHistory()
+void FRaceAudio::ResetRadioFactHistory()
 {
     for(auto& Seat:HeardRadioGaps)
         for(auto& Gap:Seat) Gap={};
+    for(auto& Seat:RadioGaps)
+        for(auto& Gap:Seat) Gap={};
+    for(auto& Stories:RadioStories) Stories.Reset();
 }
 
 void FRaceAudio::ResetBroadcastHistory()
@@ -2138,7 +2139,7 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
         if(PassCar==Cabin || PassedCar==Cabin)
         {
             PlaySpeech(PassCar==Cabin ? ECall::RadioPassed : ECall::RadioLost,2,I,Cabin);
-            RememberPass(RadioStories,I,PassCar,PassedCar);
+            RememberPass(RadioStories[Cabin],I,PassCar,PassedCar);
         }
 
         // Idea 4: new moments for the engineer. Each is optional and quiet when its clip is missing.
@@ -2228,19 +2229,19 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
         }
         if(Side!=INDEX_NONE && !bCalledAlongside && I-AlongsideSince>=SimFrameHz/3 &&
             (Near==INDEX_NONE || I-HazardSince<SimFrameHz/2))
-            bCalledAlongside=PlayBattle(RadioStories,EBattleBeat::Alongside,ECall::RadioAlongside,I,Cabin,Side,SideGap,3);
+            bCalledAlongside=PlayBattle(RadioStories[Cabin],EBattleBeat::Alongside,ECall::RadioAlongside,I,Cabin,Side,SideGap,3);
         if(Clearing!=INDEX_NONE && Side==INDEX_NONE && Near==INDEX_NONE &&
             I-ClearanceSince>=SimFrameHz/2 && I-ClearanceSince<3*SimFrameHz)
         {
             const double Clearance=FMath::Abs(Gap(Car,B.Status[Clearing]));
             if(Clearance>=7. && Car.speed_mps>8. && OnTrack(Car) && Clip<0)
             {
-                if(PlayBattle(RadioStories,EBattleBeat::Clear,ECall::RadioClear,I,Cabin,Clearing,Clearance,3)) Clearing=INDEX_NONE;
+                if(PlayBattle(RadioStories[Cabin],EBattleBeat::Clear,ECall::RadioClear,I,Cabin,Clearing,Clearance,3)) Clearing=INDEX_NONE;
             }
         }
         if(Ahead!=ClosingOn) { ClosingOn=Ahead; ClosingSince=I; }
         if(Ahead!=INDEX_NONE && Side==INDEX_NONE && Near==INDEX_NONE && I-ClosingSince>=2*SimFrameHz)
-            PlayBattle(RadioStories,EBattleBeat::Closing,ECall::RadioClosing,I,Cabin,Ahead,AheadGap);
+            PlayBattle(RadioStories[Cabin],EBattleBeat::Closing,ECall::RadioClosing,I,Cabin,Ahead,AheadGap);
 
         // The observer can offer a measured number instead of repeating
         // "defend": same race lap progress, a verified adjacent position and
@@ -2251,7 +2252,7 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
         for(int32 Dir:{-1,1})
         {
             const int32 DirectionIndex=Dir<0 ? 0 : 1;
-            auto& State=RadioGaps[DirectionIndex];
+            auto& State=RadioGaps[Cabin][DirectionIndex];
             auto& Heard=HeardRadioGaps[Cabin][DirectionIndex];
             const int32 Position=int32(Car.position)+Dir;
             for(int32 J=0;J<Cars;++J)
@@ -2266,7 +2267,7 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
                 if(State.Candidate!=J || I-State.LastSeen>SimFrameHz/2 || FMath::Abs(Live-State.Sample)>.34)
                 { State.Candidate=J; State.Sample=Live; State.Since=I; }
                 State.LastSeen=I;
-                const auto* Battle=RadioStories.Find(StoryKey(Cabin,J));
+                const auto* Battle=RadioStories[Cabin].Find(StoryKey(Cabin,J));
                 const bool bAlreadyTalking=Battle && Battle->HeardAt>=0 && I-Battle->HeardAt<10*SimFrameHz;
                 if(Clip>=0 || bAlreadyTalking || I-State.Since<2*SimFrameHz) break;
 

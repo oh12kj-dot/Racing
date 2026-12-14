@@ -195,7 +195,7 @@ private:
         int64 Observed=-1, Since=0, HeardAt=-1;
         double HeardGap=0.;
     };
-    TMap<int32,FBattleStory> BroadcastStories, RadioStories;
+    TMap<int32,FBattleStory> BroadcastStories, RadioStories[MaxCars];
     static int32 StoryKey(int32 A,int32 B) { return FMath::Min(A,B)*MaxCars+FMath::Max(A,B); }
     bool PlayBattle(TMap<int32,FBattleStory>& Stories,EBattleBeat Beat,ECall Cue,
         int64 Frame,int32 Car,int32 Opp,double Gap,int32 Priority=1);
@@ -215,11 +215,11 @@ private:
         int64 At=-1;
         double Seconds=0.;
     };
-    FRadioGap RadioGaps[2];
+    FRadioGap RadioGaps[MaxCars][2];
     // Mixer resets flush the current clip, but not the facts this crew has told us.
     FHeardRadioGap HeardRadioGaps[MaxCars][2];
     int64 LatestSpeechFrame=-1;
-    void ResetRadioGapHistory();
+    void ResetRadioFactHistory();
     int64 BroadcastLastName[MaxCars];
     uint16 BroadcastTakeUse[static_cast<int32>(ECall::Count)][1+MaxWordings]={};
     TArray<FString,TInlineAllocator<6>> RecentBroadcastLines;
