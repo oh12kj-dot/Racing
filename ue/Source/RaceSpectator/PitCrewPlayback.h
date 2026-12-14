@@ -44,13 +44,11 @@ private:
     void RememberProbe(int32 Car,int32 Role,const RacePitCrew::FPose& P);
     void FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Ready,double Age,bool bOccupied,
         const FSimFrame& A,const FSimFrame& B,double Alpha,double Staging);
-    // Garage walks extend the visible window. A busy undercut cannot
-    // starve a working bay of a presentation slot: rigs are still lazy.
-    static constexpr int32 Cars=24, Pool=Cars;
+    static constexpr int32 Cars=24, Pool=8;
     TArray<FStop> Stops[Cars];
     FSlot Slot[Pool];
     FVector Eye[Cars],Target[Cars],ProbeEye=FVector::ZeroVector,ProbeTarget=FVector::ZeroVector;
-    int32 ProbeCar=INDEX_NONE;
+    int32 ProbeCar=INDEX_NONE, ProbeBay=INDEX_NONE;
     bool bCamera[Cars]={},bWideCamera[Cars]={};
     TWeakObjectPtr<AActor> Owner;
     const FTrackGeometry* Geometry=nullptr;
