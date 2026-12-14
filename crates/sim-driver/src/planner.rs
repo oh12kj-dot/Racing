@@ -115,6 +115,7 @@ pub struct Plan {
     /// Overtaking realistic R3 (with `fast_speed`): the gap law alone limits `v_target`; the
     /// Controller does not brake for it (coast).
     pub gap_coast: bool,
+    pub(crate) road_strip: Option<crate::road_selector::Strip>,
 }
 
 /// The derived format of the fields before realistic R1; `fast_speed` and `safe_v` only when
@@ -149,6 +150,7 @@ impl Plan {
             fast_speed: false,
             safe_v: f64::INFINITY,
             gap_coast: false,
+            road_strip: None,
         }
     }
 }
@@ -431,6 +433,7 @@ pub(crate) struct FamilyCap<'a> {
 pub struct Planner {
     t_target: f64,
     initialised: bool,
+    road_strip: Option<crate::road_selector::Strip>,
     /// APP1 fix S5: the first update starts a grid [`LanePath`] (standing start). Default
     /// off (bitwise).
     start_lane: bool,
@@ -837,6 +840,7 @@ impl Planner {
             interaction,
             law,
             target_offset,
+            None,
         )
     }
 
@@ -860,6 +864,7 @@ impl Planner {
         interaction: &Interaction,
         law: &GapLaw,
         target_offset: f64,
+        road: Option<crate::road_selector::RoadContext<'_>>,
     ) -> Plan {
         // The station speed limit: the reference profile, or the family at the belief.
         let profile_v_at = |x: f64| match family {
@@ -1038,15 +1043,40 @@ impl Planner {
             }
         }
 
+        // Final admission after every tactical path owner (including None/Scenario)
+        // has proposed geometry, before either the pace or controller consumes it.
+        let route = road.map(|context| {
+            let p = self.lateral;
+            let engaged = (p.is_some() && self.owner == PathOwner::Engagement)
+                .then_some(self.ego_half_width);
+            let at = |station| clamp_target(corridor, engaged, station,
+                trajectory.t_at(station) + p.map_or(0.0, |p|p.dt(track, station)));
+            let nominal = |station| (at(station), (at(station+0.5)-at(station-0.5)));
+            crate::road_selector::choose(context, track, corridor, trajectory, envelope,
+                interaction.a_brake, interaction.tau, &nominal, self.road_strip)
+        });
+        self.road_strip = route.and_then(|q| q.strip);
+        let mut route_interaction = *interaction;
+        if let Some(q) = route {
+            if q.speed < route_interaction.v_safe {
+                route_interaction.v_safe = q.speed;
+                route_interaction.v_safe_car = q.donor.map(|d| d.id);
+            }
+        }
+        let interaction = if road.is_some() { &route_interaction } else { interaction };
         // --- 1. 横位置 ---
-        let t_path = match &self.lateral {
-            None => t_ref,
-            Some(p) => t_ref + p.dt(track, s),
+        let t_path = if let Some(p) = self.road_strip {
+            p.t(track, s)
+        } else {
+            match &self.lateral {
+                None => t_ref,
+                Some(p) => t_ref + p.dt(track, s),
+            }
         };
         // 最終クランプ（唯一の出口）。縁石可の limits。
         // Engagement-owned paths (attack, alongside, return) clamp to the limits minus the
         // engagement margin (Phase 5 Amendment 2); every other owner clamps to the limits.
-        let engaged = (self.lateral.is_some() && self.owner == PathOwner::Engagement)
+        let engaged = (self.road_strip.is_none() && self.lateral.is_some() && self.owner == PathOwner::Engagement)
             .then_some(self.ego_half_width);
         let clamped = clamp_target(corridor, engaged, s, t_path);
         if !self.initialised {
@@ -1099,10 +1129,10 @@ impl Planner {
         let mut v_horizon = v_cap_eff;
         let mut a_min = a_ref;
         let a_deliv = self.late_braking.map(|_| {
-            let kappa_now = match &self.lateral {
+            let kappa_now = self.road_strip.map_or_else(|| match &self.lateral {
                 Some(p) => p.kappa_path(track, trajectory, s),
                 None => trajectory.curvature_at(s),
-            };
+            }, |p| p.curvature(track, s));
             deliverable_brake_decel(envelope, v, kappa_now, 1.0, 1.0)
         });
         let mut d = HORIZON_STEP_M;
@@ -1111,10 +1141,12 @@ impl Planner {
             let ds_i = track.signed_delta_s(s, s_i).abs().max(d);
             // TASK-4-4 A-4（是正 7）: `Some` のときだけオフセット経路の曲率・速度上限を
             // 使う。`None` は既存の式を逐語で使う（ビット不変）。
-            let (v_i, kappa_i) = match &self.lateral {
-                Some(p) => {
+            let (v_i, kappa_i) = if self.road_strip.is_some() || self.lateral.is_some() {
                     let v_prof_i = profile_v_at(s_i);
-                    let kappa_path_i = p.kappa_path(track, trajectory, s_i);
+                    let kappa_path_i = self.road_strip.map_or_else(
+                        || self.lateral.unwrap().kappa_path(track, trajectory, s_i),
+                        |p| p.curvature(track, s_i),
+                    );
                     let kappa_ref_i = trajectory.curvature_at(s_i);
                     let v_i = if kappa_path_i.abs() > kappa_ref_i.abs() {
                         v_prof_i.min(
@@ -1126,8 +1158,8 @@ impl Planner {
                         v_prof_i
                     };
                     (v_i, kappa_path_i)
-                }
-                None => (profile_v_at(s_i), trajectory.curvature_at(s_i)),
+            } else {
+                (profile_v_at(s_i), trajectory.curvature_at(s_i))
             };
             // Late-brake LB1: the misjudged braking uses the car's full deliverable decel (no
             // driver margin) toward a too-high speed ahead, so the car truly cannot slow in time.
@@ -1174,8 +1206,11 @@ impl Planner {
         // TASK-4-4 A-4（是正 5）: オフセット経路の曲率が基準線より大きいときだけ、
         // その地点で許される横加速度から `v_target` を絞る。`v_cap` 自体は変えない
         // （T-AI-04 は最終 `clamp` が保つ）。
-        if let Some(p) = &self.lateral {
-            let kappa_path = p.kappa_path(track, trajectory, s);
+        if self.road_strip.is_some() || self.lateral.is_some() {
+            let kappa_path = self.road_strip.map_or_else(
+                || self.lateral.unwrap().kappa_path(track, trajectory, s),
+                |p| p.curvature(track, s),
+            );
             let kappa_ref = trajectory.curvature_at(s);
             if kappa_path.abs() > kappa_ref.abs() {
                 let v_path_lat = (A_LAT_PATH_UTIL * envelope.max_lat_accel(v, 0.0, 1.0, 1.0)
@@ -1359,6 +1394,7 @@ impl Planner {
             fast_speed: self.fast_speed,
             safe_v: interaction.v_safe,
             gap_coast,
+            road_strip: self.road_strip,
         }
     }
 }
@@ -2025,6 +2061,7 @@ mod family_tests {
                 &Interaction::none(8.0, 0.4),
                 &GapLaw { h: 0.6 },
                 0.0,
+                None,
             )
         };
         let mut lower = 0;

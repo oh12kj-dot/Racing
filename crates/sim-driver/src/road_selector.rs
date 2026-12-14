@@ -1,0 +1,269 @@
+//! Common ROAD opening path admission. Tactical stages propose; this last
+//! stage gives geometry and pace the same observed occupied route.
+use crate::interaction::Lead;
+use crate::perception::{PerceivedCar, PerceivedSelf};
+use crate::predictive::LeadModel;
+use crate::traffic_gate::projected_half_extents;
+use crate::traffic_view::TrafficView;
+use sim_line::{Corridor, PerformanceEnvelope, Trajectory};
+use sim_math::DetMath;
+use sim_track::Track;
+
+/// Scope of first-corner handoff validation, not a speed limit. Existing
+/// regular race policy resumes beyond the end of the opening complex.
+pub(crate) const MAX_GRID_TRAVEL_M: f64 = 1250.0;
+const SWEEP_S: f64 = 2.0;
+const SWEEP_STEPS: usize = 20;
+const ROOM_M: f64 = 0.20;
+// Approximate rack/tyre response, not the traffic observation delay.
+const RESPONSE_S: f64 = 0.65;
+
+/// Continuation of the observed tangent which settles to a constant
+/// track-relative lateral coordinate. Initial/final curvature increment
+/// is zero; peak |d²t/ds²| = 1.5 |slope| / span.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Strip {
+    s0: f64,
+    t0: f64,
+    slope: f64,
+    span: f64,
+}
+
+impl Strip {
+    fn distance(self, track: &Track, s: f64) -> f64 {
+        track.signed_delta_s(self.s0, s)
+    }
+    fn sample(self, track: &Track, s: f64) -> (f64, f64, f64) {
+        let x = self.distance(track, s);
+        if x < 0.0 {
+            return (self.t0 + x * self.slope, self.slope, 0.0);
+        }
+        let u = (x / self.span).min(1.0);
+        let u2 = u * u;
+        let d = (1.0-u) * (1.0-u) * (1.0+2.0*u);
+        (
+            self.t0 + self.span * self.slope * (u - u2*u + 0.5*u2*u2),
+            self.slope * d,
+            self.slope * (-6.0*u*(1.0-u)) / self.span,
+        )
+    }
+    pub(crate) fn t(self, track: &Track, s: f64) -> f64 {
+        self.sample(track, s).0
+    }
+    pub(crate) fn yaw(self, track: &Track, s: f64) -> f64 {
+        let (t, slope, _) = self.sample(track, s);
+        slope.datan2((1.0 - track.frame_at(s).curvature * t).max(0.5))
+    }
+    pub(crate) fn curvature(self, track: &Track, s: f64) -> f64 {
+        let (t, slope, bend) = self.sample(track, s);
+        let k = track.frame_at(s).curvature;
+        let r = (1.0 - k*t).max(0.5);
+        (k * (r*r + 2.0*slope*slope) + r * bend) / (r*r + slope*slope).powf(1.5)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct RoadContext<'a> {
+    pub view: &'a TrafficView,
+    pub lead_model: &'a LeadModel,
+    pub stabilise: &'a PerceivedSelf,
+    pub half_length: f64,
+    pub half_width: f64,
+    pub delay: f64,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Choice {
+    pub strip: Option<Strip>,
+    pub speed: f64,
+    pub donor: Option<Lead>,
+}
+
+#[derive(Clone, Copy)]
+struct Screen {
+    contact_at: f64,
+    /// Conflict caused by crossing strips. Same-lane closure should use
+    /// longitudinal control without pushing the follower into a neighbour.
+    lateral_conflict: bool,
+    legal: bool,
+    speed: f64,
+    donor: Option<Lead>,
+}
+
+impl Screen {
+    fn clear(self) -> bool { self.contact_at.is_infinite() }
+}
+
+struct Geometry<'a> {
+    track: &'a Track,
+    corridor: &'a Corridor,
+    envelope: &'a PerformanceEnvelope,
+    self_ctx: RoadContext<'a>,
+    ego_s: f64,
+    speed: f64,
+    yaw: f64,
+    slope: f64,
+    braking: f64,
+    reaction: f64,
+}
+
+impl Geometry<'_> {
+    fn continuation(&self) -> Strip {
+        let ego = self.self_ctx.stabilise;
+        let k = self.track.frame_at(self.ego_s).curvature.abs();
+        let lat = self.envelope.max_lat_accel(self.speed, 0.0, 1.0, 1.0);
+        let available = (0.70 * lat - k * self.speed * self.speed).max(0.15 * lat);
+        let span = (self.speed * RESPONSE_S)
+            .max(1.5 * self.slope.abs() * self.speed * self.speed / available.max(0.1))
+            .max(4.0);
+        Strip { s0: self.ego_s, t0: ego.t, slope: self.slope, span }
+    }
+
+    fn screen(&self, route: &dyn Fn(f64) -> (f64,f64), neighbours: &[PerceivedCar], strip: Option<Strip>) -> Screen {
+        let v = self.speed;
+        let ego = self.self_ctx;
+        let r0 = route(self.ego_s);
+        // The actual body starts at its observed centre and tangent, not
+        // at an instantaneous jump to the tactical intent. Let the tracking
+        // correction fade as the rack acquires the route.
+        let error = ego.stabilise.t - r0.0;
+        let rate_error = v * (self.slope - r0.1);
+        let mut out = Screen {
+            contact_at: f64::INFINITY, lateral_conflict: false, legal: true,
+            speed: f64::INFINITY, donor: None,
+        };
+        let s0 = ego.view.ego_s();
+        let ego_since_view = self.track.signed_delta_s(s0, self.ego_s);
+        for i in 0..=SWEEP_STEPS {
+            let time = SWEEP_S * i as f64 / SWEEP_STEPS as f64;
+            let station = self.track.wrap_s(self.ego_s + time*v);
+            let (line, tangent) = route(station);
+            let u = (time / RESPONSE_S).min(1.0);
+            let d = (1.0-u) * (1.0-u);
+            let t = line + d * (error * (1.0+2.0*u) + rate_error * time);
+            let yaw = if i == 0 { self.yaw } else {
+                (tangent + d * (self.slope - r0.1)).datan()
+            };
+            let (el, ew) = projected_half_extents(ego.half_length, ego.half_width, yaw);
+            let (low, high) = self.corridor.white_bounds(station);
+            // White bounds already include the model's static half-width.
+            // An angled body needs the extra projected width.
+            let wander = (ew - ego.half_width).max(0.0);
+            if i > 0 && strip.is_some() {
+                let k = strip.unwrap().curvature(self.track, station);
+                let lat = self.envelope.max_lat_accel(self.speed,0.0,1.0,1.0);
+                if t < low + wander || t > high - wander || v*v*k.abs() > lat {
+                    out.legal = false;
+                }
+            }
+
+            for c in neighbours {
+                let (cl, cw) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+                let observed_v = c.s_dot.max(0.0);
+                // Measured peer brake, not a guessed line or a permanent bad
+                // speed. Carry observed lateral drift only as long as it has
+                // support; retain a larger lateral reach during that period.
+                let decel = ego.lead_model.decel(c.id).max(0.0);
+                let seen = time + ego.delay;
+                let v_time = if decel > 0.0 { seen.min(observed_v/decel) } else { seen };
+                let peer_v = (observed_v - decel*v_time).max(0.0);
+                let peer_s = c.ds - ego_since_view + 0.5 * (observed_v + peer_v) * v_time;
+                let peer_t = c.t + c.t_dot * seen.min(RESPONSE_S);
+                let ds = peer_s - time * v;
+                let both_l = el + cl;
+                let both_w = ew + cw;
+                let side = t - peer_t;
+                // Broad projected footprint also gives an interpretable
+                // margin. Narrow-phase oriented tests in frozen regression
+                // cases ensure true overlaps are not accidental bystanders.
+                if side.abs() > both_w + ROOM_M { continue; }
+                if ds.abs() < both_l + ROOM_M {
+                    out.contact_at = out.contact_at.min(time);
+                    // Do not author an avoidance swerve for an ordinary
+                    // following event. Test lateral displacement from the
+                    // currently occupied ribbons rather than path labels.
+                    let side_before = ego.stabilise.t - c.t;
+                    out.lateral_conflict |= side_before.abs() > both_w + ROOM_M
+                        || (side_before - side).abs() > ROOM_M;
+                }
+                // Longitudinal authority only for the same occupied strip
+                // and only for the body ahead (a rear-side neighbour can
+                // still veto a path without making this one slow down).
+                if peer_s <= 0.0 || peer_v >= v { continue; }
+                let room = peer_s - both_l - ROOM_M - peer_v * time;
+                let cap = latest_approach(peer_v, room, self.braking, self.reaction);
+                if cap < out.speed {
+                    out.speed = cap;
+                    out.donor = Some(Lead { id: c.id, gap: room, ds: peer_s, speed: peer_v });
+                }
+            }
+        }
+        out
+    }
+}
+
+/// Relative-motion stopping distance: d = Δv * reaction + Δv²/(2a).
+/// Includes no artificial standstill pace or fixed speed retention.
+fn latest_approach(peer_speed: f64, room: f64, braking: f64, reaction: f64) -> f64 {
+    let bt = braking.max(0.1)*reaction.max(0.0);
+    peer_speed + (bt*bt + 2.0*braking.max(0.1)*room.max(0.0)).sqrt() - bt
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn choose(
+    c: RoadContext<'_>, track: &Track, corridor: &Corridor, traj: &Trajectory,
+    envelope: &PerformanceEnvelope, braking: f64, reaction: f64,
+    nominal: &dyn Fn(f64) -> (f64,f64), held: Option<Strip>,
+) -> Choice {
+    let ego_s = c.stabilise.s;
+    let speed = c.stabilise.speed.max(0.0);
+    let yaw = c.stabilise.heading_error + traj.heading_offset_at(ego_s);
+    let slope = (yaw - c.stabilise.sideslip).clamp(-0.70, 0.70).dtan()
+        * (1.0 - track.frame_at(ego_s).curvature * c.stabilise.t).max(0.5);
+    let geo = Geometry { track, corridor, envelope, self_ctx: c, ego_s, speed, yaw, slope, braking, reaction };
+    let neighbours: Vec<_> = c.view.relative_cars(track).filter(|p| {
+        let reach = 9.0 + (speed - p.s_dot).abs() * (SWEEP_S + c.delay);
+        p.ds.abs() < reach && (c.stabilise.t - p.t).abs() < 12.0
+    }).collect();
+
+    let proposed = geo.screen(nominal, &neighbours, None);
+    // A compatible tactical route wins. Do not switch back while the old
+    // strip is safe and the original route would cut through another body.
+    let keep = held.map(|p| {
+        let f = |s| (p.t(track,s), p.sample(track,s).1);
+        (p, geo.screen(&f, &neighbours, Some(p)))
+    });
+    let mut choice = (None, proposed);
+    if let Some((p, s)) = keep {
+        // Equal outcomes favour keeping the already acquired strip until
+        // tactical path and strip aim near the same position/tangent.
+        let ahead = track.wrap_s(ego_s + speed*RESPONSE_S + 4.0);
+        let compatible = (nominal(ahead).0 - p.t(track,ahead)).abs() <= 0.8;
+        if s.legal && (!compatible || !proposed.clear()) && s.contact_at >= proposed.contact_at {
+            choice = (Some(p), s);
+        }
+    }
+    if proposed.lateral_conflict && !choice.1.clear() {
+        let p = geo.continuation();
+        let f = |s| (p.t(track,s), p.sample(track,s).1);
+        let s = geo.screen(&f, &neighbours, Some(p));
+        // Brake on the actual proposed route if neither option is legal;
+        // don't point a closing car into an unverified new ribbon.
+        if s.legal && (s.clear() || s.contact_at >= choice.1.contact_at + RESPONSE_S) {
+            choice = (Some(p), s);
+        }
+    }
+    Choice { strip: choice.0, speed: choice.1.speed, donor: choice.1.donor }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn pace_budget_inverts_relative_stopping_distance() {
+        let cap = latest_approach(24.0,8.0,7.0,0.35);
+        let closing = cap-24.0;
+        assert!((closing*0.35+closing*closing/14.0-8.0).abs() < 1e-10);
+        assert_eq!(latest_approach(24.0,0.0,7.0,0.35),24.0);
+    }
+}

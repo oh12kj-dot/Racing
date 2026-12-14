@@ -395,6 +395,15 @@ pub struct World {
 }
 
 impl World {
+    /// Final occupied-route selection is deliberately ROAD-only.
+    pub fn enable_road_opening_selector(&mut self) {
+        if self.surface_condition == SurfaceCondition::Dry {
+            for d in self.drivers.iter_mut().flatten() {
+                d.enable_road_opening_selector();
+            }
+        }
+    }
+
     /// Inputs actually held during the most recently completed simulation tick.
     /// Includes starting-grid and race-control overrides. Empty before tick 1.
     /// Observer only; no control or physics state is changed.

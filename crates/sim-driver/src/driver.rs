@@ -363,6 +363,8 @@ pub struct Driver {
     diag_gate: [u32; 4],
     /// APP1 S9: the start-yield range has been passed (latched).
     start_yield_over: bool,
+    road_opening_selector: bool,
+    road_opening_complete: bool,
     /// Contract AF1 (switch): the abort-feasible closing cap. Default off (bitwise).
     abort_feasible: bool,
     /// Contract AF1: the target car's perceived speed over the last ticks `(id, s_dot)`
@@ -554,6 +556,8 @@ impl Driver {
             diag_yield: (0, None),
             diag_gate: [0; 4],
             start_yield_over: false,
+            road_opening_selector: false,
+            road_opening_complete: false,
             abort_feasible: false,
             af_hist: std::collections::VecDeque::new(),
             last_af_cap: f64::INFINITY,
@@ -1747,6 +1751,25 @@ impl Driver {
         };
         self.planner.set_tyre_save(tyre_save);
         self.controller.set_tyre_save(tyre_save);
+        if self.road_opening_selector && self.planner.start_distance(obs.track, perceived.s)
+            .is_some_and(|x| x > crate::road_selector::MAX_GRID_TRAVEL_M)
+        {
+            self.road_opening_complete = true;
+        }
+        let road = (self.road_opening_selector && !self.road_opening_complete
+            && self.start_lanes && view.is_complete() && obs.race_car_count > 1
+            && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
+            && !near_hazard.is_some_and(|h| h.yellow) && !any_hazard
+            && !self.yielding.is_active() && perceived.within_limits)
+            .then(|| crate::road_selector::RoadContext {
+                view: &view,
+                lead_model: &self.lead_model,
+                stabilise: &stabilise,
+                half_length: obs.ego_half_length,
+                half_width: obs.ego_half_width,
+                delay: (self.perception.preview_delay_ticks() as f64 * SIM_DT
+                    - self.perception.stabilisation_delay_ticks() as f64 * SIM_DT).max(0.0),
+            });
         let plan = self.planner.update_with_family(
             &intent,
             &perceived,
@@ -1761,6 +1784,7 @@ impl Driver {
             &interaction,
             &law,
             target_offset,
+            road,
         );
         {
             // The binding limiter of this tick (read by the next tick's engagement step): the
@@ -1820,7 +1844,7 @@ impl Driver {
         let v_hard = self
             .engagement
             .overlap_abort_cap()
-            .map_or(interaction.v_safe, |c| c.min(interaction.v_safe));
+            .map_or(plan.safe_v, |c| c.min(plan.safe_v));
         self.last_v_hard = v_hard;
         if self.engagement.overlap_track()
             && rejoin_cmd.is_none()
@@ -1994,6 +2018,11 @@ impl Driver {
         self.last_input = input;
         self.last_pedal_restrictions = pedal_source;
         input
+    }
+
+    /// Enable final route/pace arbitration for the dry ROAD standing start only.
+    pub fn enable_road_opening_selector(&mut self) {
+        self.road_opening_selector = true;
     }
 
     /// The view the consumers read this tick and the fail-open cap (ADR-0011 audit N3).
