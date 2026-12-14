@@ -175,6 +175,22 @@ fn road_seats_repeat_without_pace_handicaps() {
 }
 
 #[test]
+fn road_launch_revs_without_creep_and_leaves_the_grid() {
+    let mut session = road_session(1812594824);
+    let p0 = session.world.vehicles()[0].vehicle.state().position;
+    let initial_rpm = session.world.vehicles()[0].vehicle.state().engine_rpm;
+    session.step(90);
+    assert!(session.green_tick().is_none());
+    let staged = session.world.vehicles()[0].vehicle.state();
+    assert!((staged.position - p0).length() < 0.02, "grid brake must hold the car");
+    assert!(staged.engine_rpm > initial_rpm + 800.0, "staging must build revs");
+    session.step(330);
+    let speed = session.car_status()[0].speed_mps;
+    assert!(speed > 13.9, "clear pole must exceed 50 km/h after five seconds of green: {speed}");
+    assert!(session.car_status().iter().all(|c| c.pit_phase == PIT_RACING && c.dnf_reason == DNF_NONE));
+}
+
+#[test]
 fn road_field_slowest_first_on_road_tyres() {
     let mut session = road_session(7);
     let names = ["Road Supra", "Road Z", "Road Mustang", "Road M2", "Road 718"];
