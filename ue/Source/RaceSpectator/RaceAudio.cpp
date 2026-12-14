@@ -1228,8 +1228,8 @@ namespace
         {3,false,-1},{1,true,-1},{1,true,-1},{1,true,-1},{1,true,-1},{1,true,-1},
         {1,true,-1},{1,true,-1},{1,true,-1},{1,true,-1},{1,true,-1},{1,true,-1},                             // 43-54
         {1,true,-1},{1,true,-1},{1,true,-1},{2,false,30},                                                    // 55-58
-        {1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},                                                 // 59-62
-        {1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},                                                 // 63-66
+        {3,false,-1},{3,false,-1},{3,false,-1},{3,false,-1},                                                 // 59-62
+        {3,false,-1},{3,false,-1},{3,false,-1},{3,false,-1},                                                 // 63-66
     };
 
     uint64 SpeechHash(int64 Frame,int32 Salt,uint64 Seed)
