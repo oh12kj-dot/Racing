@@ -277,24 +277,29 @@ impl Geometry<'_> {
                 let both_l = el + cl;
                 let both_w = ew + cw;
                 let side = t - peer_t;
-                // Broad projected footprint also gives an interpretable
-                // margin. Narrow-phase oriented tests in frozen regression
-                // cases ensure true overlaps are not accidental bystanders.
-                if side.abs() > both_w + ROOM_M { continue; }
-                // Do not give a lateral neighbour fictitious stopping
-                // authority once it has passed fully behind the body.
-                if ds >= -both_l - ROOM_M {
-                    out.relevant |= 1_u32.checked_shl(c.id).unwrap_or(0);
-                }
-                if ds.abs() < both_l + ROOM_M && footprints_overlap(ds, -side, yaw,
+                // For lateral authority, do not bank on a body already
+                // alongside vacating its occupied strip. A visible drift
+                // can continue or stop. Sample the nearest point of that
+                // ribbon during longitudinal overlap, rather than letting
+                // two drivers independently predict the other gives way.
+                let occupied_now = c.t + c.t_dot * ego.delay.min(RESPONSE_S);
+                let reserve_t = t.clamp(occupied_now.min(peer_t),occupied_now.max(peer_t));
+                if ds.abs() < both_l + ROOM_M && footprints_overlap(ds, reserve_t-t, yaw,
                     (ego.half_length,c.half_length), c.yaw_rel, (ego.half_width,c.half_width)) {
                     out.contact_at = out.contact_at.min(time);
-                    // Do not author an avoidance swerve for an ordinary
-                    // following event. Test lateral displacement from the
-                    // currently occupied ribbons rather than path labels.
-                    let side_before = ego.stabilise.t - c.t;
+                    // A straight leader of an actual following event does
+                    // not authorize escape. Crossing currently occupied
+                    // lateral ribbons has a genuinely separate solution.
+                    let side_before = ego.stabilise.t - occupied_now;
                     out.lateral_conflict |= side_before.abs() > both_w + ROOM_M
-                        || (side_before - side).abs() > ROOM_M;
+                        || (side_before - (t-reserve_t)).abs() > ROOM_M;
+                }
+                // Do not give the lateral reservation fake longitudinal
+                // authority. Only the actually projected moving body, not
+                // the candidate's uncertainty ribbon, may set the brake.
+                if side.abs() > both_w + ROOM_M { continue; }
+                if ds >= -both_l - ROOM_M {
+                    out.relevant |= 1_u32.checked_shl(c.id).unwrap_or(0);
                 }
                 // Longitudinal authority only for the same occupied strip
                 // and only for the body ahead (a rear-side neighbour can
