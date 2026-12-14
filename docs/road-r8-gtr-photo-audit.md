@@ -102,7 +102,7 @@ The revised version still needs a fresh native visual check.
 
 | Standalone fit check | R8 | GT-R |
 |---|---:|---:|
-| all installed in one CPU view (triangles)¹ | 231,230 | 252,372 |
+| all installed in one CPU view (triangles)¹ | 232,918 | 254,060 |
 | non-finite and indexed zero-area faces | 0 | 0 |
 | body paint length / width² / roof, cm | 442.89 / 193.83 / 123.60 | 470.84 / 189.5 nominal / 137.00 |
 | front tire to sampled paint, nominal / +4.5 cm jounce³ | 4.28 / 1.04 cm | 4.25 / 1.05 cm |
@@ -111,7 +111,7 @@ The revised version still needs a fresh native visual check.
 
 ¹ Including glazing, lamp covers, reflectors, lit brakes, the wheel/controls
 and all four tire assemblies. Excludes shared number plate text and the
-runtime helmet and arm triangles.
+runtime helmet and replay-linked forearm triangles.
 ² The GT-R mirrors are in body paint but not in the nominal body width.
 Its overall CPU extrema including mirrors are 470.84 x 209.40 x 137.00 cm.
 The R8 overall CPU extrema including mirrors are 442.89 x 203.70 x 123.60 cm.
@@ -119,3 +119,19 @@ The R8 overall CPU extrema including mirrors are 442.89 x 203.70 x 123.60 cm.
 analytic rounded tire envelope at +/-29 degrees front steer, with the
 corresponding 20-inch tires. This is not a full swept-triangle collision
 proof. The rear bounds are close at the maximum perturbation.
+
+### Driver shoulder and elbow continuity
+
+The fixed upper-arm mount starts inside the torso envelope and ends at the
+existing replay elbow transform rather than a second fixed hand position.
+The sleeve and rounded elbow meet the dynamic forearm; wheel and hand
+anchors are unchanged. In the standalone geometry check we used the
+runtime pitch, forearm Loft (radii 5.0, 4.5 and 3.35 cm) and sampled the
+steering-wheel rim tube at neutral, +/-20 degrees and the live clamp of
++/-71 degrees. The modeled shoulder lies inside the torso ellipsoid
+(normalized distance 0.926). At -20 / 0 / +20 degrees the minimum sampled
+forearm-to-rim clearances were respectively 0.98 / 1.28 / 0.98 cm for R8
+and 1.12 / 1.39 / 1.12 cm for GT-R, excluding the hands intended to grip
+the rim. At +/-71 degrees the smallest was 0.78 cm and 0.97 cm. This
+checks the static mounting attachment and the analytic forearm envelope,
+not GPU visibility, cloth wrinkles or a full swept-triangle proof.

@@ -512,12 +512,31 @@ namespace HeroRoad
             for(int J=0;J<5;++J)
                 M.Line({67.9-J*.77,U-1.25,27.29+J*2.02},{67.9-J*.77,U+1.25,27.29+J*2.02},-X,.22,Seal);
         }
-        const FVector Head=HeroDriverRig(Skin.Model).Helmet;
+        const FHeroDriverPose Rig=HeroDriverRig(Skin.Model);
+        const FVector Head=Rig.Helmet;
         M.Oval(Head+FVector(-8.55,0.,-32.7),{9.2,14.7,18.1},Fabric,26);
         M.Rod(Head-Z*19.3-X*1.02,Head-Z*2.74,5.62,Seal,18);
         M.Line(Head+FVector(-.97,-16.35,-21.7),Head+FVector(2.67,13.52,-49.2),X+Z*.14,4.25,Hide);
-        M.Rod(Head+FVector(-.98,-15.3,-26.5),Head+FVector(12.74,-17.35,-39.65),5.2,Fabric,18);
-        M.Rod(Head+FVector(-.95,15.3,-26.5),Head+FVector(12.58,17.35,-39.65),5.2,Fabric,18);
+        for(double Sign:{-1.,1.})
+        {
+            // The seat-side shoulder starts inside the torso volume.
+            // End at the same fulcrum used by the replay forearm, not near
+            // the hip with an air gap. The rounded elbow covers the small
+            // crease as the wrist rotates around the wheel.
+            const FVector Shoulder=Head+FVector(-5.65,Sign*11.85,-26.75);
+            const FVector Elbow=Rig.Elbow+Y*(Sign*Rig.ElbowSpan);
+            const FVector Axis=(Elbow-Shoulder).GetSafeNormal();
+            const FVector Lateral=FVector::CrossProduct(Z,Axis).GetSafeNormal();
+            const FVector Up=FVector::CrossProduct(Axis,Lateral);
+            M.Skin(9,24,[&](int J,double A){
+                const double T=J/8.,B=FMath::Sin(PI*T);
+                const FVector Centre=FMath::Lerp(Shoulder,Elbow,T)+B*(Z*.94+Y*(Sign*.85));
+                const double W=FMath::Lerp(5.48,4.82,T)+.22*B;
+                const double H=FMath::Lerp(5.36,4.77,T)+.17*B;
+                return Centre+Lateral*(W*FMath::Cos(A))+Up*(H*FMath::Sin(A));
+            },Fabric);
+            M.Oval(Elbow,{4.69,4.88,4.75},Fabric,22);
+        }
     }
 
     inline void EngineGlassBay(FMesh& M)
