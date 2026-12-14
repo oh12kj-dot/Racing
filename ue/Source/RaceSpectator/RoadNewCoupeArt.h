@@ -950,5 +950,11 @@ struct FNewCoach
             M.Oval({47.,-37.+S*9.,24.},{10.,5.,5.},Black,10);
         }
     }
-    void Build(){ Shell(); Canopy(); Fascia(true); Fascia(false); Cabin(); }
+    int32 Build()
+    {
+        Shell(); Canopy(); Fascia(true); Fascia(false);
+        const int32 CabinStart=M.P.Num();
+        Cabin();
+        return CabinStart;
+    }
 };

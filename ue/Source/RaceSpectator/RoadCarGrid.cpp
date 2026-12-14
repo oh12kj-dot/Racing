@@ -1,6 +1,8 @@
 #include "RoadCarGrid.h"
 #include "RoadSportRoster.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Engine/World.h"
 #include "SimCoords.h"
 #include "SimRecording.h"
@@ -1826,12 +1828,42 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
     auto* Reflector=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/CarEffects/M_GT3OpticReflector.M_GT3OpticReflector"));
     if(!World || !Surface || !Glazing || !PaintMaster || Cars.Num()) return false;
     Cars.SetNum(SimMaxCars);
+    const bool StockFinish=FParse::Param(FCommandLine::Get(),TEXT("SimAppRoadStockFinish"));
+    // The cooked trim path quantises to *linear* vertex bytes. The old
+    // injection plastic (20 sRGB) was only two steps above actual black;
+    // the G87 dash (35 sRGB) was four. Keep the recesses, illuminated ink,
+    // metals and screen faces as they are, and separate these five swatches
+    // in the cabin only. Preserve finish tags, even on the wheel and gloves.
+    const auto FinishCabin=[&](FMesh& Mesh,int32 First)
+    {
+        if(StockFinish) return;
+        using Colour=FLinearColor;
+        struct FSwatch {
+            Colour Old,New;
+            FSwatch(FColor Source,FColor Target)
+                : Old(Colour::FromSRGBColor(Source)),New(Colour::FromSRGBColor(Target)) {}
+        };
+        static const FSwatch Palette[]={
+            {Black,{41,43,46,114}}, {{35,36,40,170},{60,62,65,170}},
+            {Hide,{65,68,71,193}}, {Carbon,{49,52,57,215}}, {Fabric,{63,65,69,240}}
+        };
+        for(int32 I=First;I<Mesh.C.Num();++I)
+        {
+            auto& C=Mesh.C[I];
+            for(const auto& Swatch:Palette)
+                if(C.Equals(Swatch.Old,1.e-5f)) { C=Swatch.New; break; }
+        }
+    };
     FMesh Arm;
     Arm.Loft({{0.,5.,-5.,5.},{11.,4.5,-4.5,4.5},{20.,3.35,-3.35,3.35}},Fabric,.95,12);
+    FinishCabin(Arm,0);
     // Build the dense fixed topology once per family. Install takes a
     // private copy, so colours and registration can change between slots.
-    const auto InstallFamily=[&](int Id,auto& Body,const FMesh& Controls)
+    const auto InstallFamily=[&](int Id,auto& Body,int32 CabinStart)
     {
+        FMesh Controls=Steering(Id);
+        FinishCabin(Controls,0);
+        FinishCabin(Body.M,CabinStart);
         // Use the opaque PBR paint already cooked with the app. A single
         // alpha tag separates exterior body panels from lamps and cabin trim;
         // the latter keep the original readable textured material.
@@ -1883,10 +1915,16 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             auto* PaintFinish=UMaterialInstanceDynamic::Create(PaintMaster,Owner);
             if(!PaintFinish) return false;
             PaintFinish->SetVectorParameterValue(TEXT("BaseColor"),Tint);
-            PaintFinish->SetScalarParameterValue(TEXT("Metallic"),Luma<.13f?.24f:.18f);
-            PaintFinish->SetScalarParameterValue(TEXT("Roughness"),.246f);
-            PaintFinish->SetScalarParameterValue(TEXT("ClearCoat"),.88f);
-            PaintFinish->SetScalarParameterValue(TEXT("ClearCoatRoughness"),.109f);
+            // The base pigment is diffuse with a small flake contribution.
+            // Separate its broad lobe from the sharper, colourless clear film.
+            // Reduce the analytic sky floor; never brighten it as a substitute
+            // for a reflection of the actual grandstand or passing traffic.
+            const float Flake=StockFinish?(Luma<.13f?.24f:.18f):(Luma<.13f?.153f:.089f);
+            PaintFinish->SetScalarParameterValue(TEXT("Metallic"),Flake);
+            PaintFinish->SetScalarParameterValue(TEXT("Roughness"),StockFinish?.246f:.313f);
+            PaintFinish->SetScalarParameterValue(TEXT("ClearCoat"),StockFinish?.88f:.90f);
+            PaintFinish->SetScalarParameterValue(TEXT("ClearCoatRoughness"),StockFinish?.109f:.087f);
+            PaintFinish->SetScalarParameterValue(TEXT("CoatSkyReturn"),StockFinish?1.f:.83f);
             auto& Car=Cars[Index];
             Car.Shell=Panels.Install(Owner,PaintFinish);
             Registration(Trim,Body.PlatePos,Index+1);
@@ -1934,14 +1972,15 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             Body.Canopy();
             Body.Face(true);
             Body.Face(false);
+            const int32 CabinStart=Body.M.P.Num();
             Body.Cabin();
-            if(!InstallFamily(Id,Body,Steering(Id))) return false;
+            if(!InstallFamily(Id,Body,CabinStart)) return false;
         }
         else
         {
             FNewCoach Body(Id,BasePaint);
-            Body.Build();
-            if(!InstallFamily(Id,Body,Steering(Id))) return false;
+            const int32 CabinStart=Body.Build();
+            if(!InstallFamily(Id,Body,CabinStart)) return false;
         }
     }
     return true;
