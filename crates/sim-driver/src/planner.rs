@@ -460,6 +460,7 @@ pub struct Planner {
     /// off (bitwise).
     start_lane: bool,
     paired_start: bool,
+    road_parallel_start: bool,
     /// APP1 S6 telemetry: the merge trigger `(x, v, reason)` (1 speed, 2 distance, 3 window
     /// room / S10 lap-1 hand-over) and the ticks a wanted merge was held off by a car beside.
     lane_merge_debug: Option<(f64, f64, u8)>,
@@ -591,6 +592,10 @@ impl Planner {
     }
 
     /// APP1 S8: whether a lane merge starting now has its corridor clear of cars ahead.
+    pub(crate) fn enable_road_parallel_start(&mut self) {
+        self.road_parallel_start = true;
+    }
+
     pub(crate) fn set_lane_gap_clear(&mut self, clear: bool) {
         self.lane_gap_clear = clear;
     }
@@ -910,7 +915,12 @@ impl Planner {
             self.lateral = if self.start_lane {
                 {
                     self.start_s0 = Some(s);
-                    Some(LateralPath::Lane(LanePath::new(
+                    let start_lane = if self.road_parallel_start {
+                        LanePath::new_road_parallel
+                    } else {
+                        LanePath::new
+                    };
+                    Some(LateralPath::Lane(start_lane(
                         track,
                         trajectory,
                         corridor,

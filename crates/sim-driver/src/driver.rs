@@ -2049,6 +2049,7 @@ impl Driver {
     /// Enable final route/pace arbitration for the dry ROAD standing start only.
     pub fn enable_road_opening_selector(&mut self) {
         self.road_opening_selector = true;
+        self.planner.enable_road_parallel_start();
     }
 
     /// The view the consumers read this tick and the fail-open cap (ADR-0011 audit N3).

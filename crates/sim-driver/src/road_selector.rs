@@ -415,6 +415,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn assigned_road_hold_does_not_inherit_the_racing_line_s_crossover() {
+        let track=sim_track::load_track(std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tracks/aoyama_ring.track.json")).unwrap();
+        let corridor=Corridor::from_track(&track,2.0,1.0,0.20);
+        let traj=Trajectory::reference(&corridor,&track,2.0);
+        let start=track.wrap_s(-35.0);
+        let lane=crate::lateral::LanePath::new_road_parallel(&track,&traj,&corridor,start,
+            -2.117,1.0,false);
+        for station in [220.0,232.0,250.0,870.0,900.0,980.0] {
+            let x=lane.x(&track,station);
+            assert!((lane.lane_t(x)+2.117).abs()<1e-8, "at {station} {}",lane.lane_t(x));
+        }
+        let s=232.0;
+        let mut merging=lane;
+        merging.merge=Some(crate::lateral::LaneMerge {x_m:lane.x(&track,s),l_m:80.0,target:0.0});
+        let held=crate::lateral::LateralPath::Lane(lane);
+        let merging=crate::lateral::LateralPath::Lane(merging);
+        assert_eq!(held.dt(&track,s),merging.dt(&track,s));
+        assert_eq!(held.dt1(&track,s),merging.dt1(&track,s));
+        assert_eq!(held.dt2(&track,s),merging.dt2(&track,s));
+    }
+
+    #[test]
     fn paint_projection_remains_smooth_and_never_cmds_beyond_the_edge() {
         let ceiling = |t| Paint::ceiling(t,6.0,0.5);
         assert_eq!(ceiling(5.0),5.0);

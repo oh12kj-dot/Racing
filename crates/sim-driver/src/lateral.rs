@@ -201,7 +201,7 @@ pub struct LaneMerge {
 /// `g(x) = lane(s0 + x) - t_ref(s0 + x)`, sampled once at creation (the trajectory is not available
 /// to the path queries) and read by uniform Catmull-Rom; beyond the window `g` holds its last
 /// value. The merge then eases onto a constant offset from the line with the quintic ease.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct LanePath {
     /// Station of the lane start (wrapped) [m].
     pub s0: f64,
@@ -212,10 +212,21 @@ pub struct LanePath {
     /// The car has run more than three quarters of a lap from `s0` (set by the planner).
     pub(crate) lapped: bool,
     paired_start: bool,
+    road_parallel: bool,
     samples: [f64; LANE_SAMPLES],
     gs: [f64; LANE_SAMPLES],
     /// The merge, once triggered.
     pub merge: Option<LaneMerge>,
+}
+
+impl std::fmt::Debug for LanePath {
+    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result {
+        let mut d=f.debug_struct("LanePath");
+        d.field("s0",&self.s0).field("t_lane",&self.t_lane).field("length",&self.length)
+            .field("lapped",&self.lapped).field("paired_start",&self.paired_start);
+        if self.road_parallel { d.field("road_parallel",&self.road_parallel); }
+        d.field("samples",&self.samples).field("gs",&self.gs).field("merge",&self.merge).finish()
+    }
 }
 
 /// APP1 fix S10 (pre-registered): half separation of a grid pair [m] (the grid's `d_lat`) and
@@ -234,6 +245,24 @@ impl LanePath {
         half_width: f64,
         paired_start: bool,
     ) -> LanePath {
+        Self::init(track,trajectory,corridor,s0,t_lane,half_width,paired_start,false)
+    }
+
+    /// A ROAD grid lane is a physically held transverse strip until a
+    /// committed merge. It does not converge to a shared moving apex
+    /// before the final opening path selector has a chance to approve it.
+    pub(crate) fn new_road_parallel(
+        track: &Track, trajectory: &Trajectory, corridor: &Corridor, s0: f64,
+        t_lane: f64, half_width: f64, paired_start: bool,
+    ) -> LanePath {
+        Self::init(track,trajectory,corridor,s0,t_lane,half_width,paired_start,true)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn init(
+        track: &Track, trajectory: &Trajectory, corridor: &Corridor, s0: f64,
+        t_lane: f64, half_width: f64, paired_start: bool, road_parallel: bool,
+    ) -> LanePath {
         let centre = |s: f64| {
             let (r, l) = corridor.limit_bounds(s);
             let (lo, hi) = (
@@ -251,7 +280,9 @@ impl LanePath {
             let t_ref = trajectory.t_at(s);
             let (r, l) = corridor.limit_bounds(s);
             let (lo, hi) = (r + half_width + LANE_MARGIN_M, l - half_width - LANE_MARGIN_M);
-            let lane = if paired_start {
+            let lane = if road_parallel {
+                t_lane
+            } else if paired_start {
                 // The first bend has a steady track radius. Stay on each
                 // grid row's own parallel lane instead of chasing an apex
                 // line shared with other cars and abruptly clamped at edges.
@@ -268,7 +299,7 @@ impl LanePath {
             samples[k] = t_ref;
             gs[k] = lane - t_ref;
         }
-        LanePath { s0, t_lane, length: track.length(), lapped: false, paired_start, samples, gs, merge: None }
+        LanePath { s0, t_lane, length: track.length(), lapped: false, paired_start, road_parallel, samples, gs, merge: None }
     }
 
     pub(crate) fn paired_hold(&self, track: &Track, s: f64) -> bool {
@@ -427,6 +458,10 @@ impl LateralPath {
                 kappa / (1.0 - kappa * dt).max(0.5) + p.dt2(track, s)
             }
             LateralPath::Lane(p) => {
+                if p.road_parallel {
+                    let actual = |station| trajectory.t_at(station) + p.eval(track,station).0;
+                    return crate::road_selector::projected_geometry(track,s,&actual).1;
+                }
                 if p.paired_hold(track, s) {
                     // Exact constant Frenet offset curvature, not a noisy
                     // second derivative of the difference to the eager line.
