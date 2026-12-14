@@ -697,7 +697,7 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
             const double RestZ=Center.Z+(bRear?35.5:34.5);
             const auto KeepGrounded=[&](FVector V,double A){V.Z=FMath::Lerp(WorkHub.Z,RestZ,A);return V;};
             const FVector Off=KeepGrounded(WorkHub+Out*Axial*Pull-Along*123.*SetAside,SetAside);
-            const FVector On=KeepGrounded(WorkHub+Out*Axial*(1.-Seat)+Along*73.*NewLead,NewLead);
+            const FVector On=KeepGrounded(WorkHub+Out*Axial*(1.-Seat)+Along*103.*NewLead,NewLead);
             const bool bOff=bCanSwap && Job>=From && Job<OnEnd;
             const bool bCarryOld=Job<2.55;
             const FVector Handling=bCarryOld?Off:On;
@@ -773,42 +773,58 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                 Clear(P.Knee[Leg],9.);
                 Clear(P.Foot[Leg],12.);
             }
-            if(!bJack && bOff)
+            // Correct against the union of actually rendered wheel bounds.
+            // Clearing one tyre must not back a knee into the next tyre.
+            // A detached corner retains only the narrower brake/hub bound.
+            struct FWheelBound { FVector Center; double Half, Radius; };
+            FWheelBound Wheels[8];
+            int32 WheelCount=0;
+            for(int32 K=0;K<4;++K)
             {
-                // Roll the spare through the path between the pad and hub.
-                // Offset a knee or boot longitudinally away from the rim,
-                // with the same stand-off as the stationary-tyre test.
-                for(const FVector* V:{&Off,&On}) for(int32 Leg=0;Leg<2;++Leg)
-                    for(FVector* Joint:{&P.Foot[Leg],&P.Knee[Leg]})
+                const bool bDetached=!bJack && bOff && K==Corner;
+                Wheels[WheelCount++]={Hub(K),bDetached?5.2:15.8,bDetached?19.:36.};
+            }
+            if(bOff)
+            {
+                Wheels[WheelCount++]={Off,15.8,36.};
+                Wheels[WheelCount++]={On,15.8,36.};
+            }
+            double LegGap=1000.;
+            for(int32 Leg=0;Leg<2;++Leg) for(FVector* Joint:{&P.Foot[Leg],&P.Knee[Leg]})
+            {
+                const double Radius=Joint==&P.Foot[Leg]?12.:9.;
+                double Lo=0., Hi=0.;
+                for(int32 Pass=0;Pass<WheelCount;++Pass)
+                {
+                    bool bExtended=false;
+                    for(int32 K=0;K<WheelCount;++K)
                     {
-                        const FVector D=*Joint-*V;
-                        const double ZDiff=D.Z, XDiff=FVector::DotProduct(D,Along);
-                        const double Radius=Joint==&P.Foot[Leg]?12.:9.;
-                        if(FMath::Abs(FVector::DotProduct(D,Left))>=15.8+Radius || FMath::Abs(ZDiff)>=36.+Radius) continue;
-                        const double Need=FMath::Sqrt(FMath::Max(0.,FMath::Square(36.+Radius)-ZDiff*ZDiff));
-                        if(FMath::Abs(XDiff)<Need)
-                            *Joint+=Along*(XDiff<0. ? -1. : 1.)*(Need+.4-FMath::Abs(XDiff));
+                        const auto& W=Wheels[K];
+                        const FVector D=W.Center-*Joint;
+                        const double H=W.Radius+Radius+.72;
+                        if(FMath::Abs(FVector::DotProduct(D,Left))>=W.Half+Radius+.72 ||
+                            FMath::Abs(D.Z)>=H) continue;
+                        const double Span=FMath::Sqrt(FMath::Max(0.,H*H-D.Z*D.Z));
+                        const double X=FVector::DotProduct(D,Along);
+                        if(X+Span<Lo || X-Span>Hi) continue;
+                        const double A0=FMath::Min(Lo,X-Span), A1=FMath::Max(Hi,X+Span);
+                        bExtended |= A0<Lo || A1>Hi;
+                        Lo=A0; Hi=A1;
                     }
+                    if(!bExtended) break;
+                }
+                *Joint+=Along*(FMath::Abs(Lo)<Hi ? Lo : Hi);
+                for(int32 K=0;K<WheelCount;++K)
+                {
+                    const auto& W=Wheels[K];
+                    const FVector Offs=*Joint-W.Center;
+                    const double Long=FVector::DotProduct(Offs,Along);
+                    const double Cross=FMath::Abs(FVector::DotProduct(Offs,Left));
+                    LegGap=FMath::Min(LegGap,FMath::Max(Cross-W.Half-Radius,
+                        FMath::Sqrt(Long*Long+Offs.Z*Offs.Z)-W.Radius-Radius));
+                }
             }
             const double Gap=FMath::Min3(Margin(P.Pelvis,19.),Margin(P.Foot[0],13.),Margin(P.Foot[1],13.));
-            const auto TyreGap=[&](const FVector& Point,const FVector& W,double Half,double Radius,double Joint)
-            {
-                const FVector Offs=Point-W;
-                const double Long=FVector::DotProduct(Offs,Along);
-                const double Cross=FMath::Abs(FVector::DotProduct(Offs,Left));
-                return FMath::Max(Cross-Half-Joint,FMath::Sqrt(Long*Long+Offs.Z*Offs.Z)-Radius-Joint);
-            };
-            double LegGap=1000.;
-            for(int32 Leg=0;Leg<2;++Leg)
-            {
-                for(int32 K=0;K<4;++K)
-                {
-                    // The same bound covers all five GT3 tyre packs.
-                    LegGap=FMath::Min3(LegGap,TyreGap(P.Foot[Leg],Hub(K),15.8,36.,12.),TyreGap(P.Knee[Leg],Hub(K),15.8,36.,9.));
-                }
-                if(bOff) for(const FVector* V:{&Off,&On})
-                    LegGap=FMath::Min3(LegGap,TyreGap(P.Foot[Leg],*V,15.8,36.,12.),TyreGap(P.Knee[Leg],*V,15.8,36.,9.));
-            }
             Gt3WheelRoom[Car]=bLane ? AxialSpace : Gt3WheelRoom[Car];
             bool bFits=Gap>=0. && Lat(P.Pelvis)<Garage-.21;
             for(int32 K=0;K<N;++K)
