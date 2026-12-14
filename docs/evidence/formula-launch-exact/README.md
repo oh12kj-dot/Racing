@@ -200,3 +200,51 @@ To repeat just this supplemental replay: build example as above, set
 AX26_BITE=1, then run split_audit witnessonly F 42 12 8 from this
 worktree, redirect stderr to target/witnessonly.err, and run
 python docs/evidence/formula-launch-exact/check-swept.py.
+
+## Bounded offline prediction-horizon fixture
+
+Run python docs/evidence/formula-launch-exact/check-horizon.py using the
+saved artifacts above. No additional simulation, desktop edits, or physical
+tuning. Exact sampled candidate world XZ with oriented chassis boxes,
+constant velocities/frozen yaw; two consecutive positive observations
+and 10-frame observation delay. Relative-state uncertainty is a local
+sensitivity stress (16 corner combinations of plus/minus .15/.10 m
+longitudinal/lateral position and .35/.15 m/s velocity), not calibrated
+sensor noise or a continuous robust proof. At horizons .65/.75/.80 s,
+nominal timely warnings lead contact by .550/.750/.783 s, while all
+tested corner cases agree only .300/.417/.583 s ahead respectively.
+For .80 s the first corroborated delayed decision is frame 487,
++8.117 s, before sampled contact at frame 522, +8.700 s.
+There are zero positive warnings in both directions of the parallel
+fixture (2.25 and 4.18 m lateral separation, equal speeds and matched
+closing speeds, 57 samples and all tested perturbations). The stock
+comparison also has zero warnings at every tested horizon but reconstructs
+Frenet pose and causal 100 ms velocity, not exact XZ. This is not evidence
+that arbitrary side-by-side cases are safe.
+
+This is NOT simply waiting to brake. In the held trial #24's first 100 ms
+of uninterrupted >5 m/s^2 body-forward deceleration begins at +7.700 s
+and applied brake reaches sustained .20 at +7.717 s; #22's equivalents
+are +7.483 and +7.517 s. Stock #24 first reaches these near +8.167 and
++8.200 s, with different station/speed; it does not collide with #22.
+Peak 100 ms observed body-forward deceleration in sampled witness
+window is 20.29 m/s^2 (#24) and 17.75 m/s^2 (#22) in the trial. Body
+deceleration includes yaw/load/drag and does not establish incremental
+brake capacity on the encounter path. Even the .583 s all-tested
+warning gives only .417 s after the modeled .167 s pedal ramp component.
+No proportional brake change or guarantee of avoided impact follows.
+
+If the exact delayed input and incremental brake authority can be
+validated, the minimal experiment is an early bounded swept-conflict
+input to the existing per-target safety calculation, initially local
+Formula-only, with .80 s as the shortest tested uncertain-case horizon.
+Use it only for a persistent actual footprint conflict of a target
+already admitted to the interaction calculation; leave the existing
+min over all targets, brake owner/pedal ramp, and lateral planning
+unchanged. Do not increase the global scan range, widen all overlap
+envelopes, relax the other cap, or enable a parallel braking controller.
+Before actuating, confirm exact causal delayed-pose reconstruction
+and enough *incremental* reachable longitudinal decel under measured
+yaw, slip and lateral load, plus genuine existing parallel stock cases.
+Reject if only synthetic negatives pass or if the predicted warning
+would add no reachable decel. The held clutch trial stays held.
