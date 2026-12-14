@@ -550,7 +550,21 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
         }
         FVector Staged[3];
         int32 N=0, Waiting=0;
-        const double LaneX=FMath::Min(-117.,(LaneOuter-Lateral)*100.+24.);
+        const double LaneX=FMath::Max(-137.,(LaneOuter-Lateral)*100.+25.);
+        // A tyre may extend slightly past the paint, never past the clear
+        // edge strip. Leave the crew on the apron. Check both recorded
+        // frames for other cars before borrowing this strip.
+        bool bClearEdge=!bOccupied;
+        for(int32 Other=0;Other<FMath::Min(int32(A.CarCount),Cars) && bClearEdge;++Other)
+        {
+            if(Other==Car) continue;
+            const auto Near=[&](const SimCarStatus& O)
+            {
+                return O.run_state!=SIM_RUN_WITHDRAWN && O.t>LaneOuter-1.83 &&
+                    FMath::Abs(Geometry->Delta(S,O.s))<7.5;
+            };
+            bClearEdge=!Near(A.Status[Other]) && !Near(B.Status[Other]);
+        }
         const FVector Coupler=Ground(241.,25.)+FVector(0,0,63.+BodyLift[Car]);
         const auto TrackX=[&](const FVector& V){return FVector::DotProduct(V-Center,Along);};
         for(int32 Role=0;Role<3;++Role)
@@ -700,7 +714,8 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                 }
             }
             const double AxialWant=33.85;
-            const double AxialSpace=bLane ? (Lat(WorkHub)-LaneOuter)*100.-16.7 : 50.;
+            const double TyreStrip=LaneOuter-(bClearEdge ? .60 : 0.);
+            const double AxialSpace=bLane ? (Lat(WorkHub)-TyreStrip)*100.-16.7 : 50.;
             const double Axial=FMath::Min(AxialWant,AxialSpace);
             const bool bCanSwap=Axial>=32. && !bJack;
             const double T0=bRear?2.05:2.14;

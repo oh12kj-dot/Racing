@@ -23,7 +23,8 @@ replacement. This never feeds back into wheel or traffic physics.
 
 The lane-side boot trajectory is biased along the car rather than into
 the live lane. Wheel props leave the axle before rolling away from the
-hub; the animation checks an apron margin for the rolling axis. If a
+hub; the tyre may use a 60 cm edge strip only when both recorded frames
+have no nearby traffic in that buffer. Crew feet stay behind the line. If a
 car is parked too close to the road or a vehicle intrudes into the
 working area, do not assert that the obstructed wheel has been removed.
 The logged projected foot and knee margins use conservative cylinders;
