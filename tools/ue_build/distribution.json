@@ -46,6 +46,8 @@
     "vehicles/road_supra.spec.json",
     "vehicles/road_z.spec.json",
     "vehicles/road_mustang.spec.json",
+    "vehicles/road_m2.spec.json",
+    "vehicles/road_718.spec.json",
     "tyres/road_summer.tyre.json",
     "audio/engine-texture-0.wav",
     "audio/engine-texture-1.wav",

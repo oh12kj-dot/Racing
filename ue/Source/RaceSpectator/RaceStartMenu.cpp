@@ -1,4 +1,5 @@
 #include "RaceStartMenu.h"
+#include "RoadSportRoster.h"
 #include "RaceDisplayPresets.h"
 
 #include "Brushes/SlateColorBrush.h"
@@ -202,7 +203,7 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
                             + SVerticalBox::Slot().AutoHeight()
                             [Text(TEXT("T   /   ROAD SPORT   ·   5 LAPS"),18,Gold,true)]
                             + SVerticalBox::Slot().AutoHeight().Padding(0,3,0,0)
-                            [Text(TEXT("3 MODELS  /  DRY  /  NO PIT STOPS"),14,Paper,true)]
+                            [Text(*FString::Printf(TEXT("%d MODELS  /  DRY  /  NO PIT STOPS"),RoadSportRoster::FamilyCount),14,Paper,true)]
                         ]
                     ]
                     + SVerticalBox::Slot().AutoHeight().Padding(0.f, 13.f, 0.f, 8.f)

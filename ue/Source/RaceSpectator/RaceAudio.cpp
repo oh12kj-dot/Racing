@@ -1,4 +1,5 @@
 #include "RaceAudio.h"
+#include "RoadSportRoster.h"
 #include "RaceRoster.h"
 #include "SimCoords.h"
 #include "SimRecording.h"
@@ -66,7 +67,7 @@ namespace
             640.f,1840.f,1.27f,1.14f,1570.f,.39f,.83f,.0f,.10f,.12f}
     };
     // Road Sport: civil intake/exhaust, not the GT3 exhaust systems.
-    // Respect the real layouts (turbo straight six, twin-turbo V6, NA V8),
+    // Respect the real layouts (turbo inline sixes, twin-turbo V6, NA V8 and flat six),
     // without sampling/licensing real manufacturer recordings.
     constexpr FProfile RoadEngine[]={
         {6,{1.02f,.99f,.98f,1.04f,.97f,1.01f},{-.002f,.004f,-.002f,.001f,-.003f,.003f},
@@ -74,8 +75,16 @@ namespace
         {6,{1.13f,.91f,1.03f,.88f,1.10f,.95f},{-.008f,.007f,-.004f,.006f,-.004f,.003f},
           438.f,1080.f,.72f,.94f,955.f,.20f,.59f,.048f,.10f,.087f},
         {8,{1.26f,.87f,.76f,1.09f,.82f,1.15f,1.04f,.91f},{-.014f,.005f,.019f,-.012f,-.016f,.010f,.016f,-.008f},
-          308.f,978.f,.82f,1.02f,830.f,.19f,.57f,.062f,.12f,.111f}
+          308.f,978.f,.82f,1.02f,830.f,.19f,.57f,.062f,.12f,.111f},
+        // M2: higher midrange than the Supra, with distinct paired turbo paths.
+        {6,{1.13f,.91f,.97f,1.09f,.94f,.96f},{-.005f,.006f,-.004f,.003f,-.006f,.006f},
+          409.f,1040.f,.79f,.97f,925.f,.23f,.60f,.040f,.085f,.102f},
+        // Cayman: naturally aspirated flat-six behind the cabin.
+        {6,{1.15f,.89f,1.07f,.94f,1.02f,.93f},{-.011f,.006f,-.006f,.008f,-.005f,.008f},
+          486.f,1490.f,1.07f,1.00f,1380.f,.29f,.64f,.035f,.095f,.121f}
     };
+    static_assert(UE_ARRAY_COUNT(RoadEngine)==RoadSportRoster::FamilyCount);
+    static_assert(UE_ARRAY_COUNT(RoadEngine)==UE_ARRAY_COUNT(Engine));
     // AX-26: even-firing turbo V6. Reuse the six-cylinder compressor path,
     // not the GT3 rev limiter, filter response or primary cylinder weights.
     constexpr FProfile FormulaV6={6,{1.12f,.92f,1.04f,.88f,1.08f,.96f},
@@ -101,7 +110,7 @@ namespace
     }
     FProfile ProfileFor(bool bFormula,bool bRoad,int32 Style)
     {
-        return bFormula ? FormulaProfile(Style) : bRoad ? RoadEngine[FMath::Min(Style,2)] : Engine[Style];
+        return bFormula ? FormulaProfile(Style) : bRoad ? RoadEngine[Style] : Engine[Style];
     }
     struct FFamilyAcoustics
     {
@@ -129,11 +138,14 @@ namespace
     constexpr FFamilyAcoustics RoadFamilies[]={
         {.56f,.83f,1.09f,.71f,.11f,.45f,412.f,.037f,.040f,.82f},
         {.59f,.82f,1.12f,.79f,.12f,.53f,456.f,.042f,.046f,.93f},
-        {.61f,.87f,1.17f,.82f,.14f,.57f,355.f,.052f,.059f,.86f}
+        {.61f,.87f,1.17f,.82f,.14f,.57f,355.f,.052f,.059f,.86f},
+        {.57f,.87f,1.13f,.77f,.12f,.54f,442.f,.040f,.052f,.91f},
+        {.48f,.86f,1.21f,.94f,.133f,.61f,582.f,.036f,.051f,1.12f}
     };
+    static_assert(UE_ARRAY_COUNT(RoadFamilies)==RoadSportRoster::FamilyCount);
     const FFamilyAcoustics& FamilyFor(bool bFormula,bool bRoad,int32 Style)
     {
-        return bFormula ? FormulaFamilies[Style] : bRoad ? RoadFamilies[FMath::Min(Style,2)] : Families[Style];
+        return bFormula ? FormulaFamilies[Style] : bRoad ? RoadFamilies[Style] : Families[Style];
     }
     float Resonance(float F,float Center,float Width) { return 1.f/(1.f+FMath::Square((F-Center)/Width)); }
     constexpr float FrontRadius=34.5f, RearRadius=35.5f; // same tyres as shipped GT Proto A
@@ -967,7 +979,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
             Approach(V.PreviousLoad,V.Load,.00019f);
             Approach(V.Lift,Sat((V.PreviousLoad-V.Load)*2.55f),.0019f);
             Approach(V.TCabinMix,V.TCabin,.0011f);
-            Approach(V.Spool,(bSingleSeater || (bRoadSport ? V.Style<2 : V.Style==2)) ? V.Load*Ease(2100.f,5600.f,V.Rev) : 0.f,
+            Approach(V.Spool,(bSingleSeater || (bRoadSport ? RoadSportRoster::IsTurbo(V.Style) : V.Style==2)) ? V.Load*Ease(2100.f,5600.f,V.Rev) : 0.f,
                 V.Load>V.Spool?.00021f:.00010f);
             const float Old=V.Phase;
             V.Phase=Wrap(V.Phase+V.Rev*V.Dop*(1.f+.115f*V.Drift)/(120.f*Rate));

@@ -1,4 +1,5 @@
 #include "RaceSpectatorGameMode.h"
+#include "RoadSportRoster.h"
 #include "CoreGlobals.h"
 #include "RaceBroadcastIntro.h"
 #include "RaceDisplayPresets.h"
@@ -843,7 +844,7 @@ void ARaceSpectatorGameMode::ReportStartMenuTest()
 	FString Message = FString::Printf(TEXT("menu=%s input=%s requested=%u setup_laps=%u hud=%s weather=%s matching_tyres=%u damage=%s"),
 		bPass ? TEXT("pass") : TEXT("fail"), bStartMenuTestMouse ? TEXT("click") : TEXT("key"),
 		StartMenuTestLaps, TotalLaps, *HudModel->Header, bRaceRain ? TEXT("wet") : TEXT("dry"), CompoundCount, bRaceContactDamage ? TEXT("on") : TEXT("off"));
-    if (bRoadRace) Message += FString::Printf(TEXT(" road=ROAD-SPORT models=3 grid=%d"),RoadGrid.Num());
+    if (bRoadRace) Message += FString::Printf(TEXT(" road=ROAD-SPORT models=%d grid=%d"),RoadSportRoster::FamilyCount,RoadGrid.Num());
     if (bFormulaRace) Message += FString::Printf(TEXT(" formula=AX-26 grid=%d"),FormulaGrid.Num());
     if(bMenuRoundTripFirst)
     {
@@ -1113,7 +1114,7 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
     {
         if (!RoadGrid.Bind(GetWorld(),HudModel->CarColors))
         {
-            Fail(TEXT("Could not assemble the three-model road grid"),3);
+            Fail(TEXT("Could not assemble the Road Sport grid"),3);
             return;
         }
     }
@@ -1127,9 +1128,9 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
     if(Mixed==2 || Mixed==3 || bRoadRace)
     {
         static constexpr const TCHAR* Files[]={TEXT("crest"),TEXT("flare"),TEXT("ridge"),TEXT("mesa"),TEXT("ion")};
-        static constexpr const TCHAR* RoadSpecs[]={TEXT("road_supra"),TEXT("road_z"),TEXT("road_mustang")};
-        static_assert(UE_ARRAY_COUNT(RoadSpecs)==3);
-        for(int32 S=0;S<(Mixed==3 ? 5 : 3);++S)
+        static_assert(RoadSportRoster::FamilyCount<=UE_ARRAY_COUNT(WheelPlayback.Style));
+        const int32 ProfileCount=bRoadRace ? RoadSportRoster::FamilyCount : Mixed==3 ? 5 : 3;
+        for(int32 S=0;S<ProfileCount;++S)
         {
             FString Json;
             TSharedPtr<FJsonObject> Model;
@@ -1137,7 +1138,7 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
             const TSharedPtr<FJsonObject>* M=nullptr;
             const TSharedPtr<FJsonObject>* E=nullptr;
             auto& P=WheelPlayback.Style[S];
-            if(!FFileHelper::LoadFileToString(Json,*(Assets/(bRoadRace ? FString::Printf(TEXT("vehicles/%s.spec.json"),RoadSpecs[S]) :
+            if(!FFileHelper::LoadFileToString(Json,*(Assets/(bRoadRace ? FString::Printf(TEXT("vehicles/%s.spec.json"),RoadSportRoster::SpecNames[S]) :
                     FString::Printf(TEXT("vehicles/gt3_%s.spec.json"),Files[S])))) ||
                 !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json),Model) || !Model.IsValid() ||
                 !Model->TryGetObjectField(TEXT("dimensions"),D) || !Model->TryGetObjectField(TEXT("mass"),M) ||
@@ -1150,9 +1151,9 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
         }
         for(int32 C=0;C<SimMaxCars;++C)
         {
-            const int32 S=bRoadRace ? C%3 : GT3Cockpit.BodyStyle(C);
+            const int32 S=bRoadRace ? RoadSportRoster::FamilyBySlot(C) : GT3Cockpit.BodyStyle(C);
             static constexpr int32 Expanded[]={0,1,2,3,4,2};
-            if(S!=(Mixed==3 ? Expanded[C%6] : C%3) || !CarActors.IsValidIndex(C))
+            if(!bRoadRace && (S!=(Mixed==3 ? Expanded[C%6] : C%3) || !CarActors.IsValidIndex(C)))
             { Fail(TEXT("Cooked GT3 body order does not match simulation field"),3); return; }
             WheelPlayback.CarStyle[C]=S;
             const auto& P=WheelPlayback.Style[S];
@@ -1290,7 +1291,7 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 
     TArray<int32> SoundStyles;
     for(int32 C=0;C<SimMaxCars;++C)
-        SoundStyles.Add(bRoadRace ? C%3 : bFormulaRace ? (C/2)%5 : GT3Cockpit.BodyStyle(C));
+        SoundStyles.Add(bRoadRace ? RoadSportRoster::FamilyBySlot(C) : bFormulaRace ? (C/2)%5 : GT3Cockpit.BodyStyle(C));
     RaceAudio.Init(this,Track,Assets,SoundStyles,Seed,bFormulaRace,bRoadRace);
     PitComparison.Reset();
     PitCompareView={};
@@ -4390,8 +4391,10 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
     {
         const auto& Body=CarTransforms[FMath::Clamp(Shot.Car,0,CarTransforms.Num()-1)];
         FVector Eye(690.,-405.,135.),Target(10.,0.,62.);
-        if(VenueOverview==TEXT("roadside")) Eye=FVector(30.,-760.,130.);
+        if(VenueOverview==TEXT("roadside")) Eye=FVector(10.,-800.,120.);
         if(VenueOverview==TEXT("roadrear")) Eye=FVector(-680.,-414.,150.);
+        if(VenueOverview==TEXT("roadsquarefront")) Eye=FVector(820.,0.,114.);
+        if(VenueOverview==TEXT("roadsquarerear")) Eye=FVector(-820.,0.,132.);
         if(VenueOverview==TEXT("roadcabin"))
         {
             FRoadCarGrid::View(Shot.Car,true,Eye,Target);
