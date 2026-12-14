@@ -281,6 +281,8 @@ pub enum PedalRestriction {
     GreenPreparation,
     /// Closing in the swept path in the ROAD opening sector.
     RoadOpeningBrake,
+    /// Observed relative stopping reserve on a shared ROAD path.
+    RoadClosingEnvelope,
     /// Wheel lock feedback released the front brakes.
     FrontLockRelease,
     /// Off-track recovery wrote a pedal.
@@ -487,6 +489,7 @@ pub struct Driver {
     last_input: ControlInput,
     road_start: bool,
     road_opening_protection: bool,
+    road_closing_forecast: crate::road_closing::RoadClosingForecast,
     last_pedal_restrictions: PedalRestrictions,
     /// Whether a complete view has been seen (before that, an incomplete snapshot is only
     /// the delay buffer filling up and nothing is held or capped).
@@ -626,6 +629,7 @@ impl Driver {
             last_input: ControlInput::default(),
             road_start: false,
             road_opening_protection: false,
+            road_closing_forecast: crate::road_closing::RoadClosingForecast::default(),
             last_pedal_restrictions: PedalRestrictions::default(),
             view_seen_complete: false,
             view_lost_ticks: 0,
@@ -1808,10 +1812,10 @@ impl Driver {
             })))
         } else { None };
         self.controller.set_road_start(launch_clearance);
-        let opening_brake = if self.road_opening_protection && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
-            && obs.laps_completed.get(obs.ego_id as usize).copied().unwrap_or(2) <= 1
-            && self.planner.start_distance(obs.track, perceived.s).is_some_and(|s| s < 1450.0)
-        {
+        let road_guard = self.road_opening_protection && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none();
+        let in_opening = obs.laps_completed.get(obs.ego_id as usize).copied().unwrap_or(2) <= 1
+            && self.planner.start_distance(obs.track, perceived.s).is_some_and(|s| s < 1450.0);
+        let opening_brake = if road_guard && in_opening {
             let yaw = wrap_angle(perceived.heading_error +
                 obs.trajectory.heading_offset_at(obs.track.wrap_s(perceived.s)));
             road_opening_brake(
@@ -1819,7 +1823,33 @@ impl Driver {
                 interaction.tau, interaction.a_brake, view.relative_cars(obs.track),
             )
         } else { 0.0 };
-        self.controller.set_road_opening_brake(opening_brake);
+        let later_brake = if road_guard && !in_opening && view.is_complete() {
+            use crate::road_closing::{OwnClosing,demand};
+            let yaw = wrap_angle(perceived.heading_error +
+                obs.trajectory.heading_offset_at(obs.track.wrap_s(perceived.s)));
+            let own = OwnClosing {
+                lateral:perceived.t, speed:perceived.speed.max(0.0), yaw,
+                length:obs.ego_half_length, width:obs.ego_half_width,
+                response_s:interaction.tau, available_decel:interaction.a_brake,
+            };
+            let planned_t = |s| obs.trajectory.t_at(s)
+                + plan.offset.map_or(0.0,|p|p.lateral.dt(obs.track,s));
+            let original_error = own.lateral - planned_t(perceived.s);
+            let projected_t = |time: f64| {
+                let station = obs.track.wrap_s(perceived.s+own.speed*time);
+                planned_t(station) + original_error * (1.0-time/1.6).clamp(0.0,1.0)
+            };
+            let sample_tick=view.snapshot().sample_tick().unwrap_or(obs.sim_tick);
+            view.relative_cars(obs.track).map(|car| {
+                let accel=self.road_closing_forecast.observe(sample_tick,car);
+                demand(&own,car,accel,projected_t)
+            }).fold(0.0,f64::max)
+        } else { 0.0 };
+        self.controller.set_road_closing_brake(
+            opening_brake.max(later_brake),
+            if later_brake > opening_brake { PedalRestriction::RoadClosingEnvelope }
+            else { PedalRestriction::RoadOpeningBrake },
+        );
         let mut input = self.controller.update(
             &plan,
             &perceived,
