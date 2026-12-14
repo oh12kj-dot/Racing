@@ -210,6 +210,10 @@ fn road_desktop_two_complete_races() {
         let mut best_laps = [f64::INFINITY; 5];
         let mut contact_ticks = 0u32;
         let mut high_load_ticks = 0u32;
+        let mut clear_slow_ticks = 0u64;
+        let mut current_clear = [0u32; CARS];
+        let mut longest_clear = 0u32;
+        let mut slow_train_ticks = 0u64;
         let mut peak_contact_g = 0.0_f64;
         for _ in 0..81_000 {
             session.step(1);
@@ -226,6 +230,34 @@ fn road_desktop_two_complete_races() {
             high_load_ticks += u32::from(peak_tick >= 1.2);
             peak_contact_g = peak_contact_g.max(peak_tick);
             let cars = session.car_status();
+            if session.sim_tick() >= 1800 {
+                let w=&session.world;
+                let track=w.track();
+                let mut train_now=false;
+                for (i,c) in cars.iter().enumerate() {
+                    let line=w.racing_line_of(VehicleId(i)).unwrap();
+                    let road=line.corridor().white_bounds(c.s);
+                    let usable_straight=c.speed_mps<16.667 && line.speed_profile().v_at(c.s)>27.8
+                        && c.t>road.0+0.65 && c.t<road.1-0.65 && !w.driver(VehicleId(i)).unwrap().rejoin_status().0;
+                    let mut near=false;
+                    let mut slow_peers=0;
+                    if usable_straight {
+                        for (j,other) in cars.iter().enumerate() {
+                            if j==i || (other.t-c.t).abs()>2.0 {continue}
+                            let ds=track.signed_delta_s(c.s,other.s);
+                            if ds>0.0 && ds<30.0 {near=true;}
+                            if ds.abs()<24.0 && other.speed_mps<16.667 {slow_peers+=1;}
+                        }
+                        train_now |= slow_peers>=2;
+                    }
+                    if usable_straight && !near {
+                        current_clear[i]+=1;
+                        longest_clear=longest_clear.max(current_clear[i]);
+                        clear_slow_ticks+=1;
+                    } else { current_clear[i]=0; }
+                }
+                slow_train_ticks+=u64::from(train_now);
+            }
             for (i,c) in cars.iter().enumerate() {
                 let style = road_family_for_slot(i).unwrap();
                 peak_kmh[style] = peak_kmh[style].max(c.speed_mps * 3.6);
@@ -253,6 +285,7 @@ fn road_desktop_two_complete_races() {
         println!("road seed={seed} ticks={} finish={finished}/24 passes={} order={:?}",
             session.sim_tick(), session.passes().len(), session.classification());
         println!("peak_kmh={peak_kmh:.1?} best_laps={best_laps:.2?} contact_ticks={contact_ticks} high_load_ticks={high_load_ticks} peak_contact_g={peak_contact_g:.2}");
+        println!("clear_under_60_car_ticks={clear_slow_ticks} longest_clear_run_ticks={longest_clear} under_60_train_ticks={slow_train_ticks}");
         assert!(best_laps.iter().all(|x| x.is_finite()));
         assert_eq!(finished, 24, "race must record all 24 finishers");
         assert!(session.pit_entry_laps().iter().all(|&lap| lap == 0));
