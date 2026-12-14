@@ -1576,21 +1576,23 @@ impl Driver {
                         && strip.observed_crossing(&t_line,&car,self.lead_model.decel(car.id),horizon)
                 });
                 if cut {
-                    let lane=self.planner.preview_road_recapture(
+                    if let Some(lane)=self.planner.preview_road_lateral_stop(
                         obs.track,obs.trajectory,obs.corridor,perceived.s,perceived.t,v,
-                        self.model.reaction_time,envelope,
-                    );
-                    let path=crate::LateralPath::Lane(lane);
-                    let aim=|ds: f64| {
-                        let s=obs.track.wrap_s(perceived.s+ds);
-                        obs.trajectory.t_at(s)+path.dt(obs.track,s)
-                    };
-                    let safe = view.relative_cars(obs.track).all(|car| {
-                        !strip.observed_crossing(&aim,&car,self.lead_model.decel(car.id),horizon)
-                    });
-                    if safe {
-                        self.planner.commit_road_recapture(lane);
-                        self.road_recapture_used=true;
+                        self.model.reaction_time,v*horizon,envelope,
+                    ) {
+                        let path=crate::LateralPath::Lane(lane);
+                        let aim=|ds: f64| {
+                            let s=obs.track.wrap_s(perceived.s+ds);
+                            obs.trajectory.t_at(s)+path.dt(obs.track,s)
+                        };
+                        let complete=(lane.capture_span()/v.max(1.0)+strip.reaction).max(horizon);
+                        let safe = view.relative_cars(obs.track).all(|car| {
+                            !strip.observed_crossing(&aim,&car,self.lead_model.decel(car.id),complete)
+                        });
+                        if safe {
+                            self.planner.commit_road_recapture(lane);
+                            self.road_recapture_used=true;
+                        }
                     }
                 }
             }
@@ -1617,7 +1619,7 @@ impl Driver {
                         if crossing {
                             if let Some(stop)=self.planner.preview_road_lateral_stop(
                                 obs.track,obs.trajectory,obs.corridor,perceived.s,perceived.t,v,
-                                self.model.reaction_time,envelope,
+                                self.model.reaction_time,v*horizon,envelope,
                             ) {
                                 let stop_path=crate::LateralPath::Lane(stop);
                                 let stop_aim=|ds|path_of(&stop_path,ds);

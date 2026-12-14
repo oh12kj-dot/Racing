@@ -333,32 +333,6 @@ impl LanePath {
         }
     }
 
-    /// Retain the incumbent line's current position/slope/curvature, then
-    /// ease onto a painted parallel strip. Do not push the car sideways
-    /// just because the nominal line was unsafe.
-    pub(crate) fn captured_parallel(
-        track: &Track,
-        trajectory: &Trajectory,
-        corridor: &Corridor,
-        s: f64,
-        t_now: f64,
-        half_width: f64,
-        span: f64,
-    ) -> LanePath {
-        let mut lane = Self::within_corridor(
-            track, trajectory, corridor, s, t_now, half_width, false, true,
-        );
-        lane.capture_span = span;
-        let error = t_now - trajectory.t_at(track.wrap_s(s));
-        for k in 0..LANE_SAMPLES {
-            let u = (k as f64 * LANE_DS_M / span).clamp(0.0, 1.0);
-            if u >= 1.0 { break; }
-            let ease = u.powi(3) * (10.0 - 15.0 * u + 6.0 * u * u);
-            lane.gs[k] = (1.0 - ease) * error + ease * lane.gs[k];
-        }
-        lane
-    }
-
     pub(crate) fn stopped_parallel(
         track: &Track,
         trajectory: &Trajectory,
@@ -378,6 +352,8 @@ impl LanePath {
         }
         lane
     }
+
+    pub(crate) fn capture_span(&self) -> f64 { self.capture_span }
 
     pub(crate) fn capture_in_progress(&self, x: f64) -> bool {
         x < self.capture_span

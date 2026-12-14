@@ -599,25 +599,6 @@ impl Planner {
         }
     }
 
-    /// Build a temporary painted strip from the same incumbent Scenario path.
-    pub(crate) fn preview_road_recapture(
-        &self,
-        track: &Track,
-        trajectory: &Trajectory,
-        corridor: &Corridor,
-        s: f64,
-        t: f64,
-        v: f64,
-        reaction: f64,
-        envelope: &PerformanceEnvelope,
-    ) -> LanePath {
-        let reaction_station = track.wrap_s(s + v * crate::interaction::reaction_lag(reaction));
-        let movement = trajectory.t_at(reaction_station) - t;
-        let span = compute_l_trans_n(movement, v, reaction, envelope, N_PREVIEW)
-            .max(L_TRANS_MIN_M);
-        LanePath::captured_parallel(track, trajectory, corridor, s, t, self.ego_half_width, span)
-    }
-
     /// Compute a lateral stop in track coordinates, not an offset from a
     /// reference whose continuation may itself cut across another car.
     pub(crate) fn preview_road_lateral_stop(
@@ -629,14 +610,18 @@ impl Planner {
         t: f64,
         v: f64,
         reaction: f64,
+        max_span: f64,
         envelope: &PerformanceEnvelope,
     ) -> Option<LanePath> {
-        let Some(LateralPath::Lane(lane)) = self.lateral else { return None };
-        if !lane.capture_in_progress(lane.x(track,s)) { return None; }
-        let active = LateralPath::Lane(lane);
+        let active = match self.lateral {
+            None => None,
+            Some(LateralPath::Lane(lane)) if lane.capture_in_progress(lane.x(track,s)) =>
+                Some(LateralPath::Lane(lane)),
+            _ => return None,
+        };
         let aim = |ds: f64| {
             let at = track.wrap_s(s + ds);
-            trajectory.t_at(at) + active.dt(track,at)
+            trajectory.t_at(at) + active.as_ref().map_or(0.0,|path|path.dt(track,at))
         };
         let h = 1.0;
         let (past, now, ahead)=(aim(-h),aim(0.0),aim(h));
@@ -649,25 +634,36 @@ impl Planner {
         // before finding a distance within the physical grip budget.
         let reserve=available-v*v*(bend.abs()+track.frame_at(s).curvature.abs());
         if reserve<=0.0 { return None; }
-        let span=(1.5*slope.abs()*v*v/reserve).max(v*reaction);
-        let stop=crate::lateral::RoadStripStop {start_t:t,slope,bend,span};
-        if !span.is_finite() || span<=0.0 || span>0.5*track.length() || !stop.is_monotone() {
-            return None;
-        }
-        let candidate=LanePath::stopped_parallel(track,trajectory,corridor,s,self.ego_half_width,stop);
-        let path=LateralPath::Lane(candidate);
-        let n=(span / crate::lateral::LANE_DS_M).ceil() as usize;
-        for k in 0..=n {
-            let at=track.wrap_s(s+(k as f64*crate::lateral::LANE_DS_M).min(span));
-            let t0=trajectory.t_at(at)+path.dt(track,at);
-            let (lo,hi)=corridor.white_bounds(at);
-            if t0<lo+self.ego_half_width || t0>hi-self.ego_half_width
-                || v*v*path.kappa_path(track,trajectory,at).abs()>available
-            {
-                return None;
+        let mut span=(1.5*slope.abs()*v*v/reserve).max(v*reaction);
+        let (lo,hi)=corridor.white_bounds(s);
+        let initial_overhang=(lo+self.ego_half_width-t).max(t+self.ego_half_width-hi).max(0.0);
+        while span.is_finite() && span>0.0 && span<=max_span && span<0.5*track.length() {
+            let stop=crate::lateral::RoadStripStop {start_t:t,slope,bend,span};
+            if !stop.is_monotone() { return None; }
+            let end_s=track.wrap_s(s+span);
+            let (left,right)=corridor.white_bounds(end_s);
+            let final_t=stop.t(span);
+            if final_t >= left+self.ego_half_width && final_t <= right-self.ego_half_width {
+                let candidate=LanePath::stopped_parallel(track,trajectory,corridor,s,self.ego_half_width,stop);
+                let path=LateralPath::Lane(candidate);
+                let n=(span / crate::lateral::LANE_DS_M).ceil() as usize;
+                let legal=(0..=n).all(|k| {
+                    let at=track.wrap_s(s+(k as f64*crate::lateral::LANE_DS_M).min(span));
+                    let t0=trajectory.t_at(at)+path.dt(track,at);
+                    let (lo,hi)=corridor.white_bounds(at);
+                    let (limit_lo,limit_hi)=corridor.limit_bounds(at);
+                    t0>=limit_lo+self.ego_half_width && t0<=limit_hi-self.ego_half_width
+                        && t0>=lo+self.ego_half_width-initial_overhang
+                        && t0<=hi-self.ego_half_width+initial_overhang
+                        && v*v*path.kappa_path(track,trajectory,at).abs()<=available
+                });
+                if legal { return Some(candidate); }
             }
+            // Check the next exact authored lane sample, without relaxing
+            // acceleration, footprint or the available braking horizon.
+            span+=crate::lateral::LANE_DS_M;
         }
-        Some(candidate)
+        None
     }
 
     /// The caller has checked the occupied path and can retain this clean strip.
