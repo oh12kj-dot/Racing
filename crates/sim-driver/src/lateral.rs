@@ -212,6 +212,8 @@ pub struct LanePath {
     /// The car has run more than three quarters of a lap from `s0` (set by the planner).
     pub(crate) lapped: bool,
     paired_start: bool,
+    /// Held dry ROAD lanes remain parallel to the track rather than following an apex.
+    road_parallel: bool,
     samples: [f64; LANE_SAMPLES],
     gs: [f64; LANE_SAMPLES],
     /// The merge, once triggered.
@@ -271,7 +273,12 @@ impl LanePath {
             let t_ref = trajectory.t_at(s);
             let (r, l) = lateral_bounds(s);
             let (lo, hi) = (r + half_width + LANE_MARGIN_M, l - half_width - LANE_MARGIN_M);
-            let lane = if paired_start {
+            let lane = if stay_within_white {
+                // A grid slot holds a painted strip parallel to the track.
+                // It does not follow an apex that abruptly moves across a
+                // straight. Only a checked merge can seek the racing line.
+                t_lane
+            } else if paired_start {
                 // The first bend has a steady track radius. Stay on each
                 // grid row's own parallel lane instead of chasing an apex
                 // line shared with other cars and abruptly clamped at edges.
@@ -288,7 +295,10 @@ impl LanePath {
             samples[k] = t_ref;
             gs[k] = lane - t_ref;
         }
-        LanePath { s0, t_lane, length: track.length(), lapped: false, paired_start, samples, gs, merge: None }
+        LanePath {
+            s0, t_lane, length: track.length(), lapped: false, paired_start,
+            road_parallel: stay_within_white, samples, gs, merge: None,
+        }
     }
 
     pub(crate) fn paired_hold(&self, track: &Track, s: f64) -> bool {
@@ -447,6 +457,17 @@ impl LateralPath {
                 kappa / (1.0 - kappa * dt).max(0.5) + p.dt2(track, s)
             }
             LateralPath::Lane(p) => {
+                if p.road_parallel && p.merge.is_none() {
+                    // The absolute held strip, not the sampled difference
+                    // from the racing line, supplies its curvature. Away
+                    // from width transitions it is an exact parallel arc.
+                    let x = p.x(track, s);
+                    let (line_t, _, line_curve) = LanePath::cr(&p.samples, x);
+                    let (offset_t, _, offset_curve) = p.g(x);
+                    let t = line_t + offset_t;
+                    let kappa = track.frame_at(s).curvature;
+                    return kappa / (1.0 - kappa * t).max(0.5) + line_curve + offset_curve;
+                }
                 if p.paired_hold(track, s) {
                     // Exact constant Frenet offset curvature, not a noisy
                     // second derivative of the difference to the eager line.
@@ -1993,6 +2014,35 @@ mod tests {
                     "ROAD grid envelope outside white at {s}: {centre} within {lo}..{hi}");
             }
         }
+    }
+
+    #[test]
+    fn road_held_lane_stays_parallel_where_reference_swings_across_the_track() {
+        let fx = Fx::new();
+        let start = fx.track.wrap_s(fx.track.length() - 30.0);
+        let mut samples = 0;
+        for nominal in [-3.0, 3.0] {
+            let lane = LanePath::within_corridor(
+                &fx.track, &fx.trajectory, &fx.corridor, start, nominal, 1.0, false, true,
+            );
+            let path = LateralPath::Lane(lane);
+            for x in (10..1000).step_by(5) {
+                let distance=f64::from(x);
+                let s = fx.track.wrap_s(start + distance);
+                let has_room = [distance - 10.0, distance, distance + 10.0]
+                    .iter()
+                    .map(|&d| fx.corridor.white_bounds(fx.track.wrap_s(start + d)))
+                    .all(|(left, right)| left + 1.3 < nominal && nominal < right - 1.3);
+                if has_room {
+                    samples += 1;
+                    assert!((lane.lane_t(distance) - nominal).abs() < 1e-7);
+                    let k = fx.track.frame_at(s).curvature;
+                    let expected = k / (1.0 - k * nominal).max(0.5);
+                    assert!((path.kappa_path(&fx.track, &fx.trajectory, s) - expected).abs() < 1e-7);
+                }
+            }
+        }
+        assert!(samples > 50);
     }
 
     /// APP1 S10: the lane follows the line as one of a pair: the pair separation is kept where
