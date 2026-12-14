@@ -34,7 +34,14 @@ private:
         int32 Car=INDEX_NONE;
         bool bBuilt=false;
     };
-    bool bSingleSeater=false;
+    bool bSingleSeater=false, bFixedProbe=false;
+    struct FProbeWorker
+    {
+        FVector Pelvis,LeftFoot,RightFoot;
+        bool bShown=false;
+    };
+    FProbeWorker ProbeWorkers[10];
+    void RememberProbe(int32 Car,int32 Role,const RacePitCrew::FPose& P);
     void FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Ready,double Age,bool bOccupied,
         const FSimFrame& A,const FSimFrame& B,double Alpha,double Staging);
     static constexpr int32 Cars=24, Pool=8;
