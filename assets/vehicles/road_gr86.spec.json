@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "name": "Road GR86",
+  "class": "road",
+  "dimensions": {
+    "length": 4.265,
+    "width": 1.775,
+    "height": 1.31,
+    "wheelbase": 2.575,
+    "track_front": 1.52,
+    "track_rear": 1.55,
+    "front_overhang": 0.79,
+    "rear_overhang": 0.9,
+    "ride_height_front": 0.13,
+    "ride_height_rear": 0.133
+  },
+  "mass": {
+    "total_kg": 1270,
+    "distribution_front": 0.54,
+    "cg_height": 0.46,
+    "unsprung_kg_per_wheel": 38
+  },
+  "tyre": {
+    "front": {
+      "radius": 0.3146,
+      "width": 0.215,
+      "rim_diameter_in": 18
+    },
+    "rear": {
+      "radius": 0.3146,
+      "width": 0.215,
+      "rim_diameter_in": 18
+    },
+    "mu0": 1.115,
+    "load_sensitivity": 0.106
+  },
+  "engine": {
+    "idle_rpm": 750,
+    "max_rpm": 7000,
+    "limiter_rpm": 7500,
+    "torque_curve": [
+      [
+        800,
+        110
+      ],
+      [
+        2000,
+        210
+      ],
+      [
+        3700,
+        250
+      ],
+      [
+        5500,
+        242
+      ],
+      [
+        7000,
+        236
+      ],
+      [
+        7500,
+        216
+      ]
+    ]
+  },
+  "drivetrain": {
+    "layout": "rwd",
+    "gear_ratios": [
+      3.626,
+      2.188,
+      1.541,
+      1.213,
+      1.0,
+      0.767
+    ],
+    "final_drive": 4.1,
+    "reverse_ratio": 3.437,
+    "shift_time_s": 0.222,
+    "lsd_power_ratio": 0.24,
+    "lsd_coast_ratio": 0.115
+  },
+  "aero": {
+    "frontal_area": 1.93,
+    "cd": 0.31,
+    "cl_front": 0.0,
+    "cl_rear": 0.0,
+    "cop_front_x": 1.13,
+    "cop_rear_x": -1.17
+  },
+  "brakes": {
+    "max_torque_front": 2050,
+    "max_torque_rear": 1280,
+    "bias_front": 0.635,
+    "disc_radius_front": 0.147,
+    "disc_radius_rear": 0.145
+  },
+  "suspension": {
+    "spring_rate_front": 42200,
+    "spring_rate_rear": 45500,
+    "damper_bump_front": 2560,
+    "damper_rebound_front": 4096,
+    "damper_bump_rear": 2520,
+    "damper_rebound_rear": 4120,
+    "arb_front": 13300,
+    "arb_rear": 10500,
+    "travel_up": 0.071,
+    "travel_down": 0.083
+  }
+}

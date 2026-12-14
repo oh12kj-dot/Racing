@@ -59,6 +59,8 @@ pub struct PerformanceEnvelope {
     /// `sim-vehicle` の `params.rs` が各輪トルクを `bias_front/ref_bias` で再スケールするため、
     /// **実現される前軸配分は厳密に `bias_front`**）。
     pub brake_bias_front: f64,
+    /// Powered axle layout; used for the forward traction envelope only.
+    pub drive_layout: sim_vehicle::DrivetrainLayout,
 }
 
 /// 荷重移動の不動点反復の回数（データ依存の打ち切りはしない = 決定性の保証）。
@@ -129,6 +131,7 @@ impl PerformanceEnvelope {
             load_sensitivity: p.tyre.load_sensitivity,
             fz_nominal_n,
             brake_bias_front: p.brakes.bias_front,
+            drive_layout: p.drivetrain.layout,
         }
     }
 
@@ -309,6 +312,37 @@ impl PerformanceEnvelope {
                 .sqrt();
         }
         fx_r
+    }
+
+    /// Powered-axle friction-circle limit. Legacy rear-drive vehicles keep
+    /// the original evaluation verbatim to preserve their pace/dynamics.
+    pub fn driven_axles_long_force(&self, v: f64, bank: f64, grip: f64, a_lat: f64) -> f64 {
+        use sim_vehicle::DrivetrainLayout::*;
+        if self.drive_layout == Rwd { return self.rear_axle_long_force(v,bank,grip,a_lat); }
+        let a_lat=a_lat.abs();
+        let pre=self.axle_pre(v,bank);
+        let lat=self.axle_lat(a_lat);
+        let mut force=0.0;
+        for _ in 0..AXLE_ITERS {
+            let st=self.axle_state_with(pre,lat,grip,-force/self.mass_kg);
+            let fy_f=self.mass_kg*a_lat*st.frac_f;
+            let fy_r=self.mass_kg*a_lat*st.frac_r;
+            let front=(st.fy_f_max*st.fy_f_max-fy_f*fy_f).max(0.0).sqrt();
+            let rear=(st.fy_r_max*st.fy_r_max-fy_r*fy_r).max(0.0).sqrt();
+            force=match self.drive_layout {
+                Fwd => front,
+                Awd => 2.0*front.min(rear),
+                AwdCoupled { front_percent, front_max_percent } => {
+                    let lo=f64::from(front_percent)*0.01;
+                    let hi=f64::from(front_max_percent)*0.01;
+                    let share=(front/(front+rear).max(1.0)).clamp(lo,hi);
+                    if share == 0.0 { rear }
+                    else { (front/share).min(rear/(1.0-share)) }
+                }
+                Rwd => unreachable!(),
+            };
+        }
+        force
     }
 
     /// 実効駆動加速度 [m/s^2]（パワー制限・リア軸トラクション制限・空力抗力。
@@ -510,7 +544,7 @@ impl SpeedProfile {
         let a_lat = v * v * kappa.abs();
         let drag = 0.5 * AIR_DENSITY * v * v * env.cd_a;
         let vv = v.max(5.0);
-        let traction = env.rear_axle_long_force(v, bank, grip, a_lat);
+        let traction = env.driven_axles_long_force(v, bank, grip, a_lat);
         let wheel_force = (env.max_power_w / vv).min(traction);
         (wheel_force - drag) / env.mass_kg
     }

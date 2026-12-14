@@ -807,7 +807,7 @@ impl Controller {
         // の担当なので中立値（0.0）で評価する。路面グリップは `mu_s`
         // （TASK-4-4 F1 スロット・Phase 4 では常に 1.0）。
         let a_lat = traction_lateral_accel(v, kappa_path, yaw_rate);
-        let long_avail = self.envelope.rear_axle_long_force(v, 0.0, mu_s, a_lat);
+        let long_avail = self.envelope.driven_axles_long_force(v, 0.0, mu_s, a_lat);
 
         // 現在ギアでフルスロットルが要求する駆動力（ピークトルクで保守的に）。
         let gi = (self.current_gear.max(1) as usize - 1).min(self.gear_ratios.len() - 1);
