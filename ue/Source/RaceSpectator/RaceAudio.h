@@ -94,6 +94,8 @@ private:
         CastFastestLap, RadioFastestLap, RadioPersonalBest, RadioTyresIn, RadioTyresCold, RadioPush,
         RadioSave, RadioTwoToGo, RadioLastLap, RadioGoodStart, RadioBadStart, RadioDefend,
         RadioNumPosition, RadioNumGapAhead, RadioNumGapBehind, CastQuietLate,
+        CastOpenGT3Dry5, CastOpenGT3Dry8, CastOpenGT3Wet5, CastOpenGT3Wet8,
+        CastOpenFormula5, CastOpenFormula8, CastOpenRoad5, CastLaunchGain,
         Count
     };
     enum class ESpeech : uint8 { Off, Radio, Broadcast };
@@ -116,6 +118,14 @@ private:
     void ResetSpeech();
     void ResetBroadcastHistory();
     bool PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int32 RepeatSec=0);
+    ECall RaceOpeningCue(uint32 Laps) const;
+    bool HasOpeningDeck(ECall Kind) const;
+    bool PlayRaceOpening(ECall Kind,int64 Frame);
+    int32 RaceOpeningWording=INDEX_NONE, ForcedOpeningWording=INDEX_NONE;
+    bool bRaceOpeningCommitted=false, bLaunchNews=false;
+    int32 LaunchNewsCar=INDEX_NONE;
+    uint32 LaunchNewsPosition=0;
+    int64 LaunchNewsSince=0;
     // Immersion idea 7: other wordings of a cue and a spoken car-number callout ahead of a cue about one car.
     // Both are optional files; an older 78-clip bank plays exactly as before, with the car tag in the subtitles.
     static bool NamesCar(ECall Kind);

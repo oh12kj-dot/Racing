@@ -84,7 +84,18 @@ try {
     $Manifest=Get-Content -LiteralPath (Join-Path $VoiceDir 'speech-manifest.json') -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
     # 78 = the bank before immersion idea 7; 166 = with the quiet-spell cue, extra wordings and car callouts;
     # 1136 = with the December 2026 variations (new cues, more wordings, radio crews, replies, spoken numbers).
-    if($Manifest.Count -ne 78 -and $Manifest.Count -ne 166 -and $Manifest.Count -ne 1136){throw 'Voice bank must contain the 78 or 166 (older) or 1136 FRaceAudio clips'}
+    # 1168 = all 1136 previous clips, plus two scripts for each context/launch cue and both presenter voices.
+    if($Manifest.Count -notin @(78,166,1136,1168)){throw 'Voice bank must contain 78, 166, 1136 or 1168 FRaceAudio clips'}
+    if($Manifest.Count -eq 1168){
+        $Names=@($Manifest | ForEach-Object { [string]$_.file })
+        foreach($Cue in (59..66)){
+            foreach($Take in @('','-v1')){
+                foreach($Mask in @('','-m1')){
+                    if("voice-${Cue}${Take}${Mask}.wav" -notin $Names){throw "Opening bank is incomplete at cue $Cue"}
+                }
+            }
+        }
+    }
     $Seen=@{}
     foreach($Voice in $Manifest){
         $Name=[string]$Voice.file
