@@ -360,6 +360,7 @@ namespace
 bool FPitCrewPlayback::Build(UWorld* World,const FTrackGeometry& Track,const FString& PitJson,bool bFormula)
 {
     bSingleSeater=bFormula;
+    bFixedProbe=FParse::Param(FCommandLine::Get(),TEXT("SimAppFixedPitProbe"));
     if(!World || FParse::Param(FCommandLine::Get(),TEXT("SimAppNoPitCrew"))) return false;
     TSharedPtr<FJsonObject> Json;
     if(!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(PitJson),Json) || !Json) return false;
@@ -472,6 +473,12 @@ bool FPitCrewPlayback::FindService(const FSimRecording& Recording,int32 Ordinal,
         const auto& P=Recording.Get(At).Status[Car];
         ProbeEye=Geometry->ToUe(P.s-5.5,P.t+4.4,3.65);
         ProbeTarget=Geometry->ToUe(P.s+.20,P.t+.70,.87);
+        if(bFixedProbe)
+        {
+            const double BoxS=BoxFirst+K.Bay*BoxSpacing;
+            ProbeEye=Geometry->ToUe(BoxS+7.6,BoxT-10.80,7.1);
+            ProbeTarget=Geometry->ToUe(BoxS-.32,BoxT+3.05,1.05);
+        }
         return true;
     }
     return false;
@@ -537,6 +544,12 @@ bool FPitCrewPlayback::MainRoadClear(const FPose& P,double HintS)
     return Worst>=0.;
 }
 
+void FPitCrewPlayback::RememberProbe(int32 Car,int32 Role,const FPose& P)
+{
+    if(Car==ProbeCar && Role>=0 && Role<10)
+        ProbeWorkers[Role]={P.Pelvis,P.Foot[0],P.Foot[1],true};
+}
+
 void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Next,double Alpha)
 {
     auto* Actor=Owner.Get();
@@ -548,6 +561,7 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
     int32 BayOwner[Cars];
     for(int32& Id:BayOwner) Id=INDEX_NONE;
     ActiveNow=ReadyNow=ApproachNow=ReleaseNow=0; LastAge=-1.; PoseHash=0;
+    for(auto& W:ProbeWorkers) W.bShown=false;
     for(int32 Car=0;Car<Cars;++Car) { bCamera[Car]=bWideCamera[Car]=false; LastVisible[Car]=0; WheelOffByCar[Car]=0; BodyLift[Car]=0.; Gt3LegGap[Car]=1000.; Gt3WheelRoom[Car]=0.; }
     // Evaluate all bays before reclaiming slots. A seek must not need a
     // second distinct frame to display the same ready crew.
@@ -818,6 +832,7 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                     Held->SetVisibility(true);
                 }
                 Rig.Pose(P); Rig.SetVisible(true);
+                RememberProbe(Car,Role,P);
                 ++Waiting; ++ActiveNow; ++LastVisible[Car]; ++ReadyNow;
                 const double LineMargin=(GateT-.43-GuardT)*100.;
                 MinReadyMargin=FMath::Min(MinReadyMargin,LineMargin);
@@ -1107,6 +1122,7 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
             Gt3LegGap[Car]=FMath::Min(Gt3LegGap[Car],LegGap);
             Staged[N++]=P.Pelvis;
             Rig.Pose(P); Rig.SetVisible(true);
+            RememberProbe(Car,Role,P);
             const auto Prop=[&](int32 K,const FVector& Point,const FRotator& Q,const FVector& Scale)
             {
                 if(auto* Part=Crew.Prop[K].Get())
@@ -1255,6 +1271,7 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
         auto& Rig=Crew.Rig[J];
         Rig.Pose(P);
         Rig.SetVisible(true);
+        RememberProbe(Car,J,P);
         for (int32 K=0;K<3;++K)
             PoseHash=HashCombineFast(PoseHash,GetTypeHash(FMath::RoundToInt(P.Hand[1][K]*10.)));
     };
@@ -1487,7 +1504,7 @@ bool FPitCrewPlayback::Camera(int32 Car,FVector& At,FVector& Look,bool bProbe) c
 {
     if(bProbe && ProbeCar!=INDEX_NONE)
     {
-        if(bWideCamera[ProbeCar])
+        if(!bFixedProbe && bWideCamera[ProbeCar])
         {
             At=Eye[ProbeCar]; Look=Target[ProbeCar];
         }
@@ -1511,7 +1528,7 @@ void FPitCrewPlayback::WriteReport(const FString& Path) const
         for(const auto& W:Stops[I]) if(FMath::Min(W.End,Scanned+1)-W.Start>SettleTime*SimFrameHz) ++StopsFound;
     }
     const int32 Pick=ProbeCar>=0 && ProbeCar<Cars ? ProbeCar : 0;
-    FFileHelper::SaveStringToFile(FString::Printf(TEXT(
+    FString Report=FString::Printf(TEXT(
         "observed_stops=%d\nservice_cars=%d\nsamples=%d\npeak_crew=%d\nactive_crew=%d\n"
         "selected_wide_camera=%d\nstage_mask=%u\nfirst_shown_frame=%lld\nfirst_car=%d\nfirst_bay=%d\n"
         "min_lane_margin_cm=%.3f\nmin_worker_separation_cm=%.3f\n"
@@ -1527,7 +1544,16 @@ void FPitCrewPlayback::WriteReport(const FString& Path) const
         LowestLaneGap,MinWorkerGap,NoLaneRoom,Blocked,MovingRejected,LastAge,PoseHash,ReadyNow,ApproachNow,ReleaseNow,ApproachSamples,ReleaseSamples,MinReadyMargin,JackSamples,TireSamples,BodyLiftCm(ProbeCar),HubLiftCm(ProbeCar),
         ProbeCar>=0 && ProbeCar<Cars ? LastVisible[ProbeCar] : 0,
         ProbeCar>=0 && ProbeCar<Cars ? uint32(WheelOffByCar[ProbeCar]) : 0u,Gt3LegGap[Pick],Gt3WheelRoom[Pick],WheelBodyGap,WheelBodyClips,ChassisGap,ChassisClips,ChassisAdjusted,WorstChassisCar+1,WorstChassisRole,WorstChassisAge,
-        MinMainRoadGap,MainRoadRejected,GarageMotionSamples),*Path);
+        MinMainRoadGap,MainRoadRejected,GarageMotionSamples);
+    for(int32 I=0;I<10;++I)
+    {
+        const auto& W=ProbeWorkers[I];
+        if(!W.bShown) continue;
+        Report+=FString::Printf(TEXT("worker_%d_xyz=%.3f,%.3f,%.3f;%.3f,%.3f,%.3f;%.3f,%.3f,%.3f\n"),
+            I,W.Pelvis.X,W.Pelvis.Y,W.Pelvis.Z,W.LeftFoot.X,W.LeftFoot.Y,W.LeftFoot.Z,
+            W.RightFoot.X,W.RightFoot.Y,W.RightFoot.Z);
+    }
+    FFileHelper::SaveStringToFile(Report,*Path);
 }
 
 void FPitCrewPlayback::Stop()
