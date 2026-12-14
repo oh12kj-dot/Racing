@@ -55,6 +55,10 @@
     "audio/engine-texture-credits.txt"
   ],
   "materials": {
+    "build_road_surfaces.py": [
+      "Materials/M_RoadAutoCoat",
+      "Materials/M_RoadLaminatedGlass"
+    ],
     "build_dust_puff.py": [
       "Materials/M_DustPuff"
     ],

@@ -904,8 +904,8 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
 {
     using namespace RoadArt;
     auto* Surface=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_GT3CabinStable.M_GT3CabinStable"));
-    auto* Glazing=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/CarEffects/M_GT3DayPoly.M_GT3DayPoly"));
-    auto* PaintMaster=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_VehicleMaster.M_VehicleMaster"));
+    auto* Glazing=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_RoadLaminatedGlass.M_RoadLaminatedGlass"));
+    auto* PaintMaster=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_RoadAutoCoat.M_RoadAutoCoat"));
     if(!World || !Surface || !Glazing || !PaintMaster || Cars.Num()) return false;
     Cars.SetNum(SimMaxCars);
     FMesh Arm;
@@ -956,7 +956,9 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             if(!PaintFinish) return false;
             PaintFinish->SetVectorParameterValue(TEXT("BaseColor"),Tint);
             PaintFinish->SetScalarParameterValue(TEXT("Metallic"),.15f);
-            PaintFinish->SetScalarParameterValue(TEXT("Roughness"),.26f);
+            PaintFinish->SetScalarParameterValue(TEXT("Roughness"),.285f);
+            PaintFinish->SetScalarParameterValue(TEXT("ClearCoat"),.81f);
+            PaintFinish->SetScalarParameterValue(TEXT("ClearCoatRoughness"),.128f);
             auto& Car=Cars[Index];
             Car.Shell=Panels.Install(Owner,PaintFinish);
             Registration(Trim,Body.PlatePos,Index+1);
