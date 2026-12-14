@@ -205,11 +205,21 @@ private:
     bool bQuietAnalysis=false;
     struct FRadioGap
     {
-        int32 Candidate=INDEX_NONE, LastCar=INDEX_NONE;
-        int64 Since=0, LastSeen=-1, SaidAt=-1;
-        double Sample=0., Said=0.;
+        int32 Candidate=INDEX_NONE;
+        int64 Since=0, LastSeen=-1;
+        double Sample=0.;
+    };
+    struct FHeardRadioGap
+    {
+        int32 Opponent=INDEX_NONE, Slot=INDEX_NONE;
+        int64 At=-1;
+        double Seconds=0.;
     };
     FRadioGap RadioGaps[2];
+    // Mixer resets flush the current clip, but not the facts this crew has told us.
+    FHeardRadioGap HeardRadioGaps[MaxCars][2];
+    int64 LatestSpeechFrame=-1;
+    void ResetRadioGapHistory();
     int64 BroadcastLastName[MaxCars];
     int64 BroadcastLastFrame=-1;
     uint16 BroadcastTakeUse[static_cast<int32>(ECall::Count)][1+MaxWordings]={};
