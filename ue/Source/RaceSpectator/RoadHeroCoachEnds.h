@@ -1,7 +1,7 @@
 #pragma once
 namespace HeroRoad
 {
-    enum class EPort { Mesh, Vent, MainLamp, RunningCells, TailStrip, TailRing, R8Tailpipe, GtrTailpipes, Diffuser, Plate };
+    enum class EPort { Mesh, Vent, MainLamp, BladeLamp, RunningCells, TailStrip, TailRing, R8Tailpipe, GtrTailpipes, Diffuser, Plate };
     struct FPort
     {
         EPort Type;
@@ -26,7 +26,18 @@ namespace HeroRoad
             const double U=2.*S-1.;
             const double H=(P.High-P.Low)*.5;
             const double C=(P.High+P.Low)*.5+P.Tilt*U;
-            const double R=FMath::Pow(FMath::Max(.00002,1.-FMath::Pow(FMath::Abs(U),P.Shape)),1./P.Shape);
+            // A high-order grille superellipse sampled in X leaves a very
+            // steep jump at each corner. Bound its slope and retain the
+            // true rounded tangents on the Nissan optical bores.
+            const bool Grille=P.Type==EPort::Mesh||P.Type==EPort::Vent;
+            const double R=Grille?
+                1.-.986*FMath::Pow(FMath::Abs(U),P.Shape*2.27):
+                FMath::Pow(FMath::Max(.00002,1.-FMath::Pow(FMath::Abs(U),P.Shape)),1./P.Shape);
+            if(P.Type==EPort::BladeLamp) {
+                const double T=P.Tilt>0.?S:1.-S;
+                const double Rise=.043*Ease((.26-T)/.26)+.017*Ease((T-.89)/.11);
+                return {C-R*(H-Rise),C+R*(H-.014*Ease((T-.71)/.28))};
+            }
             const double End=Ease((FMath::Abs(U)-.698)/.302);
             // Corner bevels taper to the tip just like the port itself.
             // Without R the upper and lower boundaries crossed near H=0.
@@ -36,7 +47,8 @@ namespace HeroRoad
         void Zone(bool Front,double Left,double Right,Ports Interiors,FColor Paint,double Floor=0.,double Cap=1.)
         {
             const bool Ring=Interiors.size() && Interiors.begin()->Type==EPort::TailRing;
-            const int32 W=Ring?26:FMath::Clamp(int32(FMath::Abs(Right-Left)*49.)+1,12,51);
+            const int32 RadiusSamples=Front&&Interiors.size()>0&&Cap-Floor>.4?27:12;
+            const int32 W=Ring?26:FMath::Clamp(int32(FMath::Abs(Right-Left)*49.)+1,RadiusSamples,51);
             const int32 H=Ring?6:(Cap-Floor<.4?7:12);
             const auto Param=[&](int K){return .5-.5*FMath::Cos(PI*K/(W-1.));};
             const auto End=[&](double S,double V){return FVector(Front?Skin.Front:Skin.Rear,FMath::Lerp(Left,Right,S),V);};
@@ -77,7 +89,7 @@ namespace HeroRoad
                 const double V=FMath::Lerp(B.X,B.Y,T);
                 return Skin.Face(Front,FMath::Lerp(Mid,U,Inlay),FMath::Lerp(.5*(P.Low+P.High),V,Inlay),D);
             };
-            const bool Head=P.Type==EPort::MainLamp;
+            const bool Head=P.Type==EPort::MainLamp||P.Type==EPort::BladeLamp;
             const bool DRL=P.Type==EPort::RunningCells;
             const bool Tail=P.Type==EPort::TailStrip || P.Type==EPort::TailRing;
             const bool Twin=P.Type==EPort::GtrTailpipes;
@@ -115,7 +127,7 @@ namespace HeroRoad
                 {
                     const double Outer=(Skin.R8()?.232:.19)+K*(Skin.R8()?.424:.205);
                     const double Q=Mid>0.?Outer:1.-Outer;
-                    const bool Primary=K==0||K==Cells-1;
+                    const bool Primary=Skin.R8()?K==1:K==0||K==Cells-1;
                     const FVector C=Pnt(Q,Primary?.51:.46,Skin.R8()?3.7:4.45,.90);
                     const FVector A=(X*Dir+Y*(Mid*.49)+Z*(Skin.R8()?.21:.34)).GetSafeNormal();
                     Lamps.Projector(M,C,A,Skin.R8()?(Primary?2.69:1.76):(Primary?2.32:1.25));
@@ -134,7 +146,7 @@ namespace HeroRoad
                         return Pnt(Mid>0.?U:1.-U,V,D,.949);
                     };
                     const auto GuideEdge=[&](double U){
-                        return .72+.134*Ease((U-.225)/.405)-.065*Ease((U-.774)/.226);
+                        return .77+.084*Ease((U-.24)/.285)-.037*Ease((U-.784)/.216);
                     };
                     for(int K=0;K<32;++K)
                     {
@@ -343,7 +355,7 @@ namespace HeroRoad
                 R(.656,.703,{},0.,Split);
                 R(.703,.986,{{EPort::Mesh,.069,.598,-S*.04,5.7,.013,.029}},0.,Split);
                 R(.986,1.,{},0.,Split);
-                R(.405,.992,{{EPort::MainLamp,.742,.945,S*.042,3.8,.048,.016}},Split,1.);
+                R(.405,.992,{{EPort::BladeLamp,.737,.966,S*.013,5.54}},Split,1.);
                 R(.992,1.,{},Split,1.);
                 // Carbon strakes under the two side coolers.
                 M.Patch(4,27,[&](int J,int K){

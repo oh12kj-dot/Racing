@@ -344,27 +344,74 @@ namespace HeroRoad
             }
         }
 
+        // The lower blade is a convex sail *next to* a deep black inlet.
+        // It must end before the wheel arch starts rolling up: using the
+        // arch-normalised height beyond that point kinks its trailing edge.
+        FVector BladeUV(double Q,double T) const
+        {
+            const double RearLip=Ease((Q+88.2)/5.5);
+            const double Shut=Ease((-40.5-Q)/4.9);
+            const double Rise=Ease((Q+88.2)/12.)*Ease((-40.5-Q)/13.);
+            const double End=(1.-RearLip*Shut);
+            const double Bottom=.157+.068*Ease((-Q-57.)/25.)+.11*Sq(End);
+            const double Top=.922-.019*Ease((-Q-51.)/31.)-.081*Sq(End);
+            const double V=FMath::Lerp(Bottom,Top,T);
+            const double Q0=Q+Rise*((.51-T)*7.54-1.29*FMath::Sin(PI*T));
+            const double Lip=Ease((Q+84.8)/23.);
+            const double Fold=Ease((Q+62.2)/3.35);
+            const double Mouth=7.83-1.92*Ease((Q+57.)/13.);
+            const double Depth=FMath::Lerp(-1.34-1.79*Lip,Mouth,Fold);
+            const double Rim=Ease(FMath::Min(T,1.-T)*8.76);
+            return FVector(Q0,V,Depth*RearLip*Shut*Rim);
+        }
+        FVector BladeEdge(double Q,double T,double Sign) const
+        {
+            const FVector B=BladeUV(Q,T);
+            return Side(B.X,B.Y,Sign,B.Z);
+        }
+        void BladePanel(FMesh& M,double A,double B,double Sign,int Segment,int Samples) const
+        {
+            const auto Xat=[&](int K) {
+                return FMath::Lerp(A,B,(Sign>0.?Samples-1-K:K)/double(Samples-1));
+            };
+            for(bool Upper:{false,true}) {
+                // Preserve the door/shoulder normals all the way to the
+                // lip while sharing exactly the metal-to-paint boundary.
+                Sheet(M,EPressFace::Side,8,Samples,[&](int J,int K) {
+                    const double Q=Xat(K),T=Upper?1.:0.;
+                    const FVector E=BladeUV(Q,T);
+                    const double Blend=Upper?1.-J/7.:J/7.;
+                    return FVector(FMath::Lerp(Q,E.X,Blend),Sign,FMath::Lerp(T,E.Y,Blend));
+                },Paint);
+            }
+            const auto Band=[&](int Rows,double Low,double High,FColor C) {
+                M.Patch(Rows,Samples,[&](int J,int K){
+                    return BladeEdge(Xat(K),FMath::Lerp(Low,High,J/double(Rows-1)),Sign);
+                },C);
+            };
+            Band(4,0.,.045,Paint);
+            Band(20,.045,.954,Segment==2?Paint:Segment==3?Satin:Inlet);
+            Band(4,.954,1.,Paint);
+        }
         void Shell(FMesh& M,FMesh& GlazingMesh) const
         {
             GroundAndWells(M);
-            static constexpr double R8Cuts[]={-205.6,-177.,-124.5,-117.5,-99.,-54.,-48.5,-38.,219.4};
+            static constexpr double R8Cuts[]={-205.6,-177.,-88.2,-84.8,-62.2,-58.85,-40.5,91.,219.4};
             static constexpr double GtrCuts[]={-228.1,-176.,-38.,69.5,78.,100.,105.5,116.,226.65};
             const auto& Cuts=R8()?R8Cuts:GtrCuts;
             for(double Sign:{-1.,1.})
             {
                 for(int Segment=0;Segment<8;++Segment)
                 {
-                    const bool InletRun=R8()?Segment>=2&&Segment<=5:Segment>=3&&Segment<=6;
+                    const bool InletRun=!R8()&&Segment>=3&&Segment<=6;
                     const int32 N=FMath::Max(5,int32((Cuts[Segment+1]-Cuts[Segment])*.735)+1);
                     const auto Q=[&](int K){return FMath::Lerp(Cuts[Segment],Cuts[Segment+1],K/double(N-1));};
+                    if(R8()&&Segment>=2&&Segment<=5) {
+                        BladePanel(M,Cuts[Segment],Cuts[Segment+1],Sign,Segment,FMath::Max(N,10));
+                        continue;
+                    }
                     const auto Port=[&](double X0){
-                        // Side-blade scoop lives behind the R8 door, GT-R's
-                        // narrow aero-blade vent sits behind the front wheel.
-                        if(R8()) {
-                            const double T=Ease((X0+115.)/14.)*Ease((-39.-X0)/19.);
-                            const double C=.66-.072*Ease((X0+98.)/59.);
-                            return FVector(C-.287*T-.010,C+.211*T+.010,T);
-                        }
+                        // GT-R's narrow vent sits immediately behind the front wheel.
                         const double T=Ease((X0-71.9)/9.9)*Ease((112.-X0)/8.9);
                         const double U=Ease((X0-75.)/35.);
                         const double C=.403+.385*U;
@@ -376,8 +423,7 @@ namespace HeroRoad
                             const double T=FMath::Lerp(A0,B0,J/double(Rows-1));
                             const double A=Q(Sign>0.?N-1-K:K); const FVector B=Port(A);
                             const double V=!InletRun?T:Part==0?T*B.X:Part==1?FMath::Lerp(B.X,B.Y,T):FMath::Lerp(B.Y,1.,T);
-                            const double Blade=R8()?.25+.75*Ease((A+65.)/16.):1.;
-                            const double Dug=InletRun&&Part==1 ? Depth*B.Z*Blade*Ease(FMath::Min(T,1.-T)*6.2) :0.;
+                            const double Dug=Part==1 ? Depth*B.Z*Ease(FMath::Min(T,1.-T)*6.2) :0.;
                             return Side(A,V,Sign,Dug);
                         },Colour);
                     };
@@ -387,21 +433,19 @@ namespace HeroRoad
                         },Paint);
                         continue;
                     }
-                    const double Inset=R8()?5.3:1.46;
+                    const double Inset=1.46;
                     Band(0,0.,Paint);
                     Band(1,Inset,Paint,0.,.11);
-                    Band(1,Inset,R8()?(Segment<=4?FColor(153,160,168,126):Seal):Seal,.11,.875);
+                    Band(1,Inset,Seal,.11,.875);
                     Band(1,Inset,Paint,.875,1.);
                     Band(2,0.,Paint);
                 }
                 if(R8()) {
-                    for(int J=0;J<5;++J) {
-                        const double Q=-52.6+J*1.72;
-                        const double Ramp=Ease((Q+115.)/14.)*Ease((-39.-Q)/19.);
-                        const double C=.66-.072*Ease((Q+98.)/59.);
-                        const FVector A=Side(Q,C-.161*Ramp,Sign,4.7*Ramp);
-                        const FVector B=Side(Q+.35,C+.129*Ramp,Sign,4.71*Ramp);
-                        M.Line(A,B,Sign*Y,.27,Net);
+                    for(int J=0;J<7;++J) for(int I=0;I<10;++I) {
+                        const double Q=-57.66+J*1.94;
+                        const FVector A=BladeEdge(Q,.129+I*.074,Sign);
+                        const FVector B=BladeEdge(Q,.129+(I+1)*.074,Sign);
+                        M.Line(A+Y*Sign*.23,B+Y*Sign*.23,Sign*Y,.42,Net);
                     }
                 } else {
                     const FVector A=Side(98.6,.756,Sign,.92),B=Side(107.3,.806,Sign,.91);
@@ -430,7 +474,7 @@ namespace HeroRoad
                 };
                 if(R8()) {
                     Door(79.,80.,.22,.994);Door(79.,-36.,.22,.213);
-                    Door(-36.,-41.,.213,.273);Door(-41.,-38.,.273,.899);Door(-38.,-59.,.899,.996);
+                    Door(-36.,-39.,.213,.273);Door(-39.,-38.,.273,.899);Door(-38.,-59.,.899,.996);
                 } else {
                     Door(69.,79.,.25,.997);Door(69.,-59.,.25,.245);
                     Door(-59.,-64.,.245,.288);Door(-64.,-84.,.288,.993);

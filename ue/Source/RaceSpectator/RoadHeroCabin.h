@@ -535,7 +535,10 @@ namespace HeroRoad
                     {Toe+7.07,HalfW*.72,Centre.Z-HalfH-.65,Centre.Z-HalfH+2.02,Centre.Y}},
                     Lower,.55,14);
             } else {
-                M.Rod(Point(0.,.49*HalfH,.59),Point(0.,HalfH+7.76,6.1),HalfW*.27,Lower,12,.70);
+                const FVector Pivot=Point(0.,HalfH+7.76,6.1);
+                M.Rod(Point(0.,.49*HalfH,.59),Pivot,HalfW*.27,Lower,12,.70);
+                M.Rod(Pivot,Pivot+Z*12.73-X*1.8,HalfW*.25,Lower,12,1.31);
+                M.Rod(Pivot+Z*10.38-Y*2.14-X*1.50,Pivot+Z*10.38+Y*2.14-X*1.50,1.62,Seal,14);
             }
         };
         // Relative placement from the LHD cockpit images. The lower edge
@@ -620,14 +623,31 @@ inline FMesh HeroSteering(HeroRoadModel Model)
     M.Rod({4.6,0.,0.},{-1.9,0.,0.},6.48,Seal,32,.90);
     if(R8) {
         M.Oval({-3.20,0.,.79},{2.74,6.73,6.69},Lower,32);
-        M.Rod({-5.67,0.,.79},{-5.81,0.,.79},2.0,Seal,24,.90);
+        // Brow, perforated horn surround and paired thumb rolls are
+        // attached to this steering mesh, never a second fixed dash.
+        M.Patch(4,48,[&](int J,int K){
+            const double A=PI*K/24.;
+            const double W[]={.891,.912,.933,.96};
+            const double Front[]={-4.38,-4.41,-4.27,-3.91};
+            return FVector(Front[J],6.73*W[J]*FMath::Cos(A),.79+6.69*W[J]*FMath::Sin(A));
+        },Satin,true);
+        M.Rod({-5.61,0.,.79},{-5.97,0.,.79},2.05,Seal,24,.99);
         for(double S:{-1.,1.}) {
             M.Rod({-1.60,S*3.96,-2.96},{-.36,S*4.71,-13.98},1.31,Satin,10,.54);
             M.Rod({-1.76,S*5.46,0.},{-.69,S*14.93,.70},2.01,Lower,15,.63);
             M.Rod({-.12,S*8.11,2.0},{3.54,S*11.44,5.57},1.16,Satin,11,.63);
-            M.Rod({-.50,S*8.41,-5.3},{-2.57,S*8.41,-5.3},1.9,S>0.?RedOff:Chrome,20);
+            M.Loft({{-3.53,2.96,-1.81,1.96,9.12*S},{-3.34,3.31,-2.22,2.25,9.12*S},
+                {-.41,3.03,-1.88,2.18,9.12*S}},Seal,.54,16);
+            M.Rod({-3.48,S*8.04,.15},{-3.48,S*10.08,.15},.68,Satin,16);
+            M.Rod({-1.4,S*8.41,-.85},{-.82,S*8.41,-5.3},1.46,Lower,10);
+            M.Rod({-.50,S*8.41,-5.3},{-2.57,S*8.41,-5.3},1.9,Satin,20);
+            M.Rod({-2.55,S*8.41,-5.3},{-2.77,S*8.41,-5.3},1.52,S>0.?RedOff:Seal,20);
+            for(int K=0;K<5;++K) {
+                const double C=S*(8.25+K*.371);
+                M.Line({-4.16,C,-.22},{-4.16,C,.51},-X,.083,Seal);
+            }
             for(int K=0;K<3;++K)
-                M.Line({-3.56, S*(6.6+K*1.67),1.25},{-3.37,S*(7.18+K*1.67),1.23},-X,.33,Seal);
+                M.Line({-3.56,S*(7.31+K*1.67),1.25},{-3.57,S*(7.89+K*1.67),1.23},-X,.21,Chrome);
         }
         M.Rod({-.7,-4.6,-13.04},{-.70,4.6,-13.04},1.24,Satin,12,.60);
     } else {
@@ -643,6 +663,15 @@ inline FMesh HeroSteering(HeroRoadModel Model)
                 M.Line({-3.84,Y1-.22,Z1},{-3.84,Y1+.22,Z1},-X,.12,Satin);
             }
         }
+    }
+    const double Hub=R8?.79:.69;
+    M.Patch(3,32,[&](int J,int K){
+        const double A=PI*K/16.,R=1.984+.105*J;
+        return FVector(-5.976+.113*J,R*FMath::Cos(A),Hub+R*FMath::Sin(A));
+    },R8?Chrome:Satin,true);
+    for(double S:{-1.,1.}) {
+        M.Line({-5.99,S*.12,Hub-1.02},{-5.99,S*1.2,Hub+.64},-X,.37,R8?Satin:RedOff);
+        M.Line({-5.99,S*.52,Hub+.58},{-5.99,S*1.26,Hub+.58},-X,.25,Chrome);
     }
     // The wrist cuff at (-5.83,+/-16.28,0) is exactly where the app's
     // steering-linked forearm ends. Wrap the fingers onto the rim, not the air.
