@@ -781,6 +781,8 @@ pub mod ffi {
     /// `SimRaceSetup::preset`: `Pb2Config::app`（観戦アプリ: `pb2_current` に実グリッド・2 列の
     /// スタートレーン・事故フラグ。追従ギャップ補正と周回数は setup の値で上書き）。
     pub const SIM_PRESET_APP: u32 = 2;
+    /// APP preset field selector for the three production road cars.
+    pub const SIM_APP_FIELD_ROAD: u32 = 4;
     /// `SimRaceSetup::total_laps` の 0: 周回数の上限なし（[`sim_race_create`] と同じ）。
     pub const SIM_LAPS_UNLIMITED: u32 = 0;
 
@@ -840,14 +842,20 @@ pub mod ffi {
             }
         };
         let gt3 = matches!(setup.mixed, 2 | 3) && setup.preset == SIM_PRESET_APP;
-        let mixed = if gt3 { true } else { flag("mixed", setup.mixed)? };
+        let road = setup.mixed == SIM_APP_FIELD_ROAD && setup.preset == SIM_PRESET_APP;
+        let mixed = if gt3 { true } else if road { false } else { flag("mixed", setup.mixed)? };
         let mut config = match setup.preset {
             SIM_PRESET_DEFAULT => sim_session::Pb2Config { mixed, ..Default::default() },
             SIM_PRESET_PB2_CURRENT => sim_session::Pb2Config::pb2_current(mixed),
             SIM_PRESET_APP => sim_session::Pb2Config::app(mixed, sim_session::UNLIMITED_LAPS),
             p => return Err(format!("unknown preset {p}")),
         };
-        if gt3 {
+        if road {
+            if setup.total_laps != 5 {
+                return Err("production road class requires exactly five laps".into());
+            }
+            config = sim_session::Pb2Config::app_road();
+        } else if gt3 {
             // Single definition of the GT3 product preset lives in sim-session
             // (spectator flags + tow_look=3); keep this construction thin.
             config = sim_session::Pb2Config::app_gt3(setup.mixed == 3, config.total_laps);
@@ -864,6 +872,22 @@ pub mod ffi {
         let arm = sim_session::StrategyArm::from_code(setup.arm)
             .ok_or_else(|| format!("unknown arm {}", setup.arm))?;
         Ok((config, arm))
+    }
+
+    #[test]
+    fn road_selector_requires_app_and_five_laps() {
+        let mut request = SimRaceSetup {
+            preset: SIM_PRESET_APP, mixed: SIM_APP_FIELD_ROAD, follow_gap_dr: 1,
+            follow_gap_geom: 1, seed: 3, arm: 0, total_laps: 5,
+        };
+        let (config, _) = config_from_setup(&request).unwrap();
+        assert_eq!(config, sim_session::Pb2Config::app_road());
+        assert!(!config.spectator_gt3 && !config.mixed);
+        request.total_laps = 8;
+        assert!(config_from_setup(&request).is_err());
+        request.total_laps = 5;
+        request.preset = SIM_PRESET_PB2_CURRENT;
+        assert!(config_from_setup(&request).is_err());
     }
 
     #[test]

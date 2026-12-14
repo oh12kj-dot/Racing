@@ -13,6 +13,8 @@ use sim_vehicle::{TyreCompoundParams, VehicleInit, VehicleState, WheelIndex};
 pub const COMPOUND_GT_SLICK_MEDIUM: u32 = 1;
 /// GT rain tyre identifier, reported on the race status from the first frame.
 pub const COMPOUND_GT_RAIN: u32 = 2;
+/// Treaded summer road tyre used only by the production class.
+pub const COMPOUND_ROAD_SUMMER: u32 = 3;
 
 /// ダッシュのサンプル周期 [Simulation tick]（1 Hz）。
 pub const DASH_PERIOD_TICKS: u64 = (1.0 / SIM_DT + 0.5) as u64;
@@ -42,6 +44,21 @@ pub struct ConsumablesConfig {
 }
 
 impl ConsumablesConfig {
+    /// Starting consumables for the short dry production race on treaded road tyres.
+    pub fn road_summer() -> Self {
+        let file = sim_vehicle::TyreCompoundFile::from_json_str(include_str!(
+            "../../../assets/tyres/road_summer.tyre.json"
+        )).expect("bundled road summer tyre is valid");
+        Self {
+            compound: Some(file.params),
+            compound_id: COMPOUND_ROAD_SUMMER,
+            start_fuel_kg: Some(20.0),
+            start_tyre_temp_c: 32.0,
+            start_tyre_wear: 0.0,
+            start_stint_laps: 0,
+        }
+    }
+
     /// Constant light-rain session: scale of contact grip is handled by SurfaceCondition,
     /// while the fitted rain compound has its own temperature window and cooling.
     pub fn race_rain() -> Self {
