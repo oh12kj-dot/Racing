@@ -1038,6 +1038,24 @@ impl Driver {
                 pair_req.as_ref(),
                 gap_fix,
             );
+            // Lab-only inspector. No control state or authority is changed.
+            if obs.ego_id == 23 && (500..=643).contains(&obs.sim_tick) {
+                for c in view.relative_cars(obs.track).filter(|c| matches!(c.id, 19|21)) {
+                    let p = ctx.relation(&c);
+                    let one = assess_with_fix(
+                        std::iter::once(c), v_p, a_brake, a_brake_straight, tau,
+                        &ctx, Some(&pred_ctx), conflict.as_ref(), pair_req.as_ref(), gap_fix,
+                    );
+                    let (_, g) = gap_fix.apply(&ctx, &c, v_p, ctx.bumper_gap(&c));
+                    let baseline = crate::interaction::safe_speed(c.s_dot, g, v_p, a_brake, tau);
+                    eprintln!("WIT {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {:?} {:?} {:?} {:?} {:?} {} {} {} {}",
+                      obs.sim_tick, c.id+1, perceived.s, perceived.t, v_p, obs.state.velocity.dot(obs.state.right()),
+                      psi_p, c.ds, c.t, c.s_dot, c.t_dot, c.yaw_rel, g, baseline, one.v_safe, r.v_safe,
+                      r.v_safe_car.map(|q|q+1), r.lead.map(|q|q.id+1),
+                      own_waiver, eye_id, bypass_id, p.0, p.1,
+                      tau, self.perception.preview_delay_ticks());
+                }
+            }
             if (240..=560).contains(&obs.sim_tick) {
                 let (h, l) = (r.v_safe_car, r.lead.map(|l| l.id));
                 for c in view.relative_cars(obs.track).filter(|c| Some(c.id)==h || Some(c.id)==l) {

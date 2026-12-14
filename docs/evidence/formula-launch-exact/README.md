@@ -146,3 +146,57 @@ green-to-0.1 median 20 frames (.333 s); all 72 release frames are unchanged.
 Only one car per seed crosses 0.1 km/h a frame early. The unchanged first
 motion median largely measures reaction and sampling resolution; it doesn't
 contradict the measured acceleration gain by 20 km/h.
+
+## Follow-up: the existing controller already recognizes the immediate lead
+
+This read-only diagnostic adds single-target calls to the existing
+assess_with_fix observer, not commands. One BelowNormal 12-second
+seed42 clutch-only rerun matches all 17,280 original saved car rows
+and the header exactly. No extra baseline or full race run. Use the
+shipped minimum-authority structure rather than modifying this held trial.
+
+Driver update tick 638 generates applied commands recorded at post-step
+race frame 519 (+8.650s). Both #20 and #22 are admitted by relation(),
+with lateral overlap true and no pass waiver, eye bypass, or pit bypass
+applicable. #22 is already the nearest regulation lead while #20 is the
+hard minimum. Isolated hard bounds at that exact same perception:
+#20 = 19.44922 m/s and #22 = 20.81152 m/s; naive worst-case safe_speed
+returns the same value in both independently evaluated calls. Giving #22
+the hard-owner slot (rather than adding a min to the same scan) would
+therefore loosen the genuine #20 bound by 1.36231 m/s. Adding these same
+bounds via min is redundant. At +8.650s the actual BrakingAvoidanceGap
+bound (from #22) is 17.81152 m/s, lower than either hard cap. #24 applies
+29.44% brake; brakes are already classified SafetyFeedForward, not
+missing or overridden by launch. #22 becomes hard minimum at update
+tick 643, i.e., after the first positive force sample. Earlier logs also
+record #22 as a recognized normal lead; this is not a missed owner.
+
+True XZ rectangular contact footprints from existing chassis pose
+(half length 2.70, half width .95, normalized actual forward XZ as the
+axis, matching sim-core contact.rs) were tested against continuous SAT
+at frozen yaw/constant measured velocity for 0.5s. In this model:
++8.167s gap 1.405m, no intersection in horizon; +8.333s gap .944m,
+TTC .384s; +8.500s gap .478m, TTC .188s; +8.650s gap .09150m,
+TTC .03955s; +8.683s gap .01445m, TTC .0064s; +8.700s rest state
+negative gap -.01647m, matching the actual contact sample. Frozen yaw
+under oversteer is approximate *prediction*, not the dynamic solver's
+contact forecast. Mirrored true side-by-side controls hold headings
+parallel, lateral separation 4.18m and the recorded forward closing in
+both directions across all 8 samples; neither triggers within .5s, and
+late cases retain 2.28m of lateral separation. This guards against
+reintroducing the earlier erroneous neighbor-line warp.
+
+The body poses above are true sampled states, not delayed driver inputs.
+Observed delay is 10 ticks (.167s); separately the reaction+pedal estimate
+in interaction::reaction_lag is .333s here. The first shown .384s
+swept warning does not promise enough response at the actuators.
+At +8.65 it is clearly too late. Adding a second controller or reassigning
+bounds is not supported. A future distinct test must examine pre-contact
+deceleration prediction and yaw/traction in one shared braking envelope,
+using actual acceleration samples and a frozen ground state before loss
+of clearance, not hard-owner reassignment. Hold all launch experiments.
+
+To repeat just this supplemental replay: build example as above, set
+AX26_BITE=1, then run split_audit witnessonly F 42 12 8 from this
+worktree, redirect stderr to target/witnessonly.err, and run
+python docs/evidence/formula-launch-exact/check-swept.py.

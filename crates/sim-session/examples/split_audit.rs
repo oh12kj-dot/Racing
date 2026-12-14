@@ -18,6 +18,10 @@ fn record(w:&World,frame:u64,f:&mut BufWriter<File>){
   let d=w.driver(VehicleId(i)).unwrap();
   let p=d.last_input();let q=w.last_tick_inputs()[i];
   let v=c.vehicle.state();
+  if (400..=524).contains(&frame) && matches!(i, 21|23) {
+      let fw=v.forward();
+      eprintln!("POS {} {} {} {} {} {} {} {}",frame,i+1,v.position.x,v.position.z,fw.x,fw.z,v.velocity.x,v.velocity.z);
+  }
   writeln!(f,"{frame},{},{},{},{},{},{},{},{},{},{},{},{},{:?},{:?},{},{:?},{:?},{},{},{},{},{},{},{},{},{},{}",i+1,v.forward_speed()*3.6,c.coord.s,c.coord.t,v.engine_rpm,q.gear,p.throttle,p.brake,p.clutch,q.throttle,q.brake,q.clutch,d.pedal_restrictions().throttle,d.pedal_restrictions().brake,d.plan().v_target*3.6,d.target_restriction(),d.intent().mode,d.model().reaction_time,
  v.wheels[2].slip_ratio.max(v.wheels[3].slip_ratio),
  v.wheels[2].spin.max(v.wheels[3].spin)*c.vehicle.params().tyre.rear.radius,
