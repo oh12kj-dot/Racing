@@ -1380,8 +1380,12 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
     };
     const auto RoleRoute=[&](int32 Role)
     {
-        return EarlyRearOld(Role) ?
-            1.-FMath::Clamp((Age-RearOldDone)/WalkHomeSeconds,0.,1.) : Staging;
+        if(!EarlyRearOld(Role)) return Staging;
+        // Clear the rear wing early, then merge back into the original
+        // spacing before the shared garage aisle. This monotone ease
+        // reduces walking speed without a stop, snap or backward motion.
+        const double Lead=(FormulaWorkEnd-RearOldDone)*(1.-MixStep(3.28,4.37,Age));
+        return 1.-FMath::Clamp((Age-FormulaWorkEnd+Lead)/WalkHomeSeconds,0.,1.);
     };
     // Settle the departing handler onto the nominal bay path before
     // beginning the walk; switching the car phase cannot move that anchor.
@@ -1417,6 +1421,7 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
     const auto DepartureHull=ChassisHull(A,B,Car,Alpha,
         CentreForCar(*Geometry,Status,B.Status[Car],Alpha),Left,0.,true);
     FVector Staged[10];
+    int32 StagedRole[10];
     FVector CarryCorrection[10];
     for(FVector& Offset:CarryCorrection) Offset=FVector::ZeroVector;
     int32 Shown=0;
@@ -1502,15 +1507,24 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
                 },bAdjusted);
             }
             CarryCorrection[J]=P.Pelvis-Before;
-            for(int32 K=0;K<Shown;++K)
-                MinWithdrawalWorkerGap=FMath::Min(MinWithdrawalWorkerGap,
-                    FVector::Dist2D(P.Pelvis,Staged[K]));
             RecordWithdraw(DepartureHull.PoseGap(P),P,Centre,Fwd,Car,J,Age);
         }
         if(!MainRoadClear(P,BoxS)) return;
         const double Margin=FMath::Min3(LaneClear(P.Pelvis)-17.,LaneClear(P.Foot[0])-9.,LaneClear(P.Foot[1])-9.);
         if (Margin<0.) { ++NoLaneRoom; return; }
-        for(int32 K=0;K<Shown;++K) MinWorkerGap=FMath::Min(MinWorkerGap,FVector::Dist2D(Staged[K],P.Pelvis));
+        for(int32 K=0;K<Shown;++K)
+        {
+            const double PairGap=FVector::Dist2D(Staged[K],P.Pelvis);
+            MinWorkerGap=FMath::Min(MinWorkerGap,PairGap);
+            const bool bPairLeaving=Ready==2 ||
+                (EarlyRearOld(6) && (J==6 || StagedRole[K]==6));
+            if(bPairLeaving && PairGap<MinWithdrawalWorkerGap)
+            {
+                MinWithdrawalWorkerGap=PairGap; WorstSpacingCar=Car;
+                WorstSpacingRoles[0]=StagedRole[K]; WorstSpacingRoles[1]=J; WorstSpacingAge=Age;
+            }
+        }
+        StagedRole[Shown]=J;
         Staged[Shown++]=P.Pelvis;
         LowestLaneGap=FMath::Min(LowestLaneGap,Margin);
         if (!bWorking)
@@ -1818,6 +1832,8 @@ void FPitCrewPlayback::WriteReport(const FString& Path) const
         SelectedProbeTick,SelectedBox,MinWithdrawBayMargin,WithdrawOutsideBay);
     Report+=FString::Printf(TEXT("withdrawal_worst_car=%d\nwithdrawal_worst_role=%d\nwithdrawal_worst_age=%.6f\n"),
         WorstWithdrawCar,WorstWithdrawRole,WorstWithdrawAge);
+    Report+=FString::Printf(TEXT("withdrawal_worst_spacing_car=%d\nwithdrawal_worst_spacing_roles=%d,%d\nwithdrawal_worst_spacing_age=%.6f\n"),
+        WorstSpacingCar,WorstSpacingRoles[0],WorstSpacingRoles[1],WorstSpacingAge);
     Report+=FString::Printf(TEXT("withdrawal_min_worker_spacing_cm=%.3f\n"),MinWithdrawalWorkerGap);
     Report+=FString::Printf(TEXT("selected_cue=%d\nselected_pit_phase=%d\nselected_crew_route=%.6f\nselected_controller=%d\n"),
         SelectedGearCue,SelectedCuePhase,SelectedCrewRoute,int32(SelectedController));
