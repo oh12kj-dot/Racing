@@ -1808,6 +1808,18 @@ impl Driver {
             })))
         } else { None };
         self.controller.set_road_start(launch_clearance);
+        let opening_brake = if self.road_opening_protection && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
+            && obs.laps_completed.get(obs.ego_id as usize).copied().unwrap_or(2) <= 1
+            && self.planner.start_distance(obs.track, perceived.s).is_some_and(|s| s < 1450.0)
+        {
+            let yaw = wrap_angle(perceived.heading_error +
+                obs.trajectory.heading_offset_at(obs.track.wrap_s(perceived.s)));
+            road_opening_brake(
+                perceived.t, perceived.speed.max(0.0), yaw, [obs.ego_half_length, obs.ego_half_width],
+                interaction.tau, interaction.a_brake, view.relative_cars(obs.track),
+            )
+        } else { 0.0 };
+        self.controller.set_road_opening_brake(opening_brake);
         let mut input = self.controller.update(
             &plan,
             &perceived,
@@ -1853,23 +1865,6 @@ impl Driver {
             let before = (input.throttle, input.brake);
             (input.throttle, input.brake) = pedal_cut(stabilise.speed, v, input.throttle, input.brake);
             pedal_source.record(P::GreenPreparation, before, &input);
-        }
-        if self.road_opening_protection && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
-            && obs.laps_completed.get(obs.ego_id as usize).copied().unwrap_or(2) <= 1
-            && self.planner.start_distance(obs.track, perceived.s).is_some_and(|s| s < 1450.0)
-        {
-            let yaw = wrap_angle(perceived.heading_error +
-                obs.trajectory.heading_offset_at(obs.track.wrap_s(perceived.s)));
-            let request = road_opening_brake(
-                perceived.t, perceived.speed.max(0.0), yaw, [obs.ego_half_length, obs.ego_half_width],
-                interaction.tau, interaction.a_brake, view.relative_cars(obs.track),
-            );
-            if request > 0.0 {
-                let before = (input.throttle, input.brake);
-                input.throttle = 0.0;
-                input.brake = input.brake.max(request);
-                pedal_source.record(P::RoadOpeningBrake, before, &input);
-            }
         }
         // Front-lock release (docs/phase-4-lock-release.md): the driver feels a front
         // lock-up (true slip, read-only from the state, 3-tick tactile delay) and lifts

@@ -236,6 +236,7 @@ pub struct Controller {
     peak_drive_torque: f64,
     launch_curve: Vec<[f64; 2]>,
     launch_state: Option<(f64, f64)>,
+    road_opening_brake_request: f64,
     /// 駆動系伝達効率 `0..1`。
     driveline_eff: f64,
     // --- ドライバー由来のゲイン ---
@@ -281,6 +282,10 @@ impl Controller {
         self.handling = map;
     }
 
+    pub(crate) fn set_road_opening_brake(&mut self, demand: f64) {
+        self.road_opening_brake_request = demand;
+    }
+
     pub(crate) fn set_road_start(&mut self, state: Option<(f64, f64)>) {
         self.launch_state = state;
     }
@@ -308,6 +313,7 @@ impl Controller {
             envelope: PerformanceEnvelope::from_params(params),
             launch_curve: params.engine.torque_curve.clone(),
             launch_state: None,
+            road_opening_brake_request: 0.0,
             peak_drive_torque: params
                 .engine
                 .torque_curve
@@ -619,6 +625,16 @@ impl Controller {
         }
 
         // タイヤ限界ブレーキフィードフォワード（TASK-2-18・(M2) 是正）。
+        // A packed-grid closure requests deceleration, never an override
+        // outside the available tyre grip or the ordinary input slew rate.
+        if self.road_opening_brake_request > 0.0 {
+            let old_throttle = throttle_raw;
+            let old_brake = brake_raw;
+            throttle_raw = 0.0;
+            brake_raw = brake_raw.max(self.road_opening_brake_request);
+            record(P::RoadOpeningBrake, old_throttle, throttle_raw, &mut pedal_sources.throttle);
+            record(P::RoadOpeningBrake, old_brake, brake_raw, &mut pedal_sources.brake);
+        }
         let brake_cap = self.tyre_brake_pedal_cap(stabilise.speed, kappa_path, 1.0, own_aero_wake);
         let before = brake_raw;
         brake_raw = brake_raw.min(brake_cap);
