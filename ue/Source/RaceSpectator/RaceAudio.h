@@ -145,7 +145,8 @@ private:
     int32 CutFade=0, CutCount=0, PitRoomBlocks=0, FenceBlocks=0, GridRevBlocks=0;
     TWeakObjectPtr<UAudioComponent> Component;
     TWeakObjectPtr<URaceOutputWave> Stream;
-    TArray<float> Sine, Soft[5][3], Hard[5][3], PA[2], EngineTexture[5];
+    static constexpr int32 EngineBandCapacity=5;
+    TArray<float> Sine, Soft[5][EngineBandCapacity], Hard[5][EngineBandCapacity], PA[2], EngineTexture[5];
     static constexpr int32 MaxWordings=6, CrewSets=3, MaxReplies=3, NumberSlots=59;
     // Heap-held so the game mode's inline layout does not grow. Bank: voice-N(-vK)(-cS)(-mX).wav at
     // BankAt(S,N,K,X) with K=0 for the plain wording; callout-N(-f).wav at CalloutAt(N-1,Female);
@@ -221,7 +222,9 @@ private:
     FVector Stands[2]={}, LastListener=FVector::ZeroVector;
     FVoice Voice[MaxCars];
     uint32 Random=0x1c0773bdu;
-    bool bSingleSeater=false;
+    bool bSingleSeater=false, bFormulaExterior=false;
+    float FormulaPackL=0.f, FormulaPackR=0.f, FormulaPackTargetL=0.f, FormulaPackTargetR=0.f;
+    float FormulaPackRpm=4800.f, FormulaPackRpmTarget=4800.f, FormulaPackPhase=0.f;
     bool bHaveListener=false,bMuted=false,bEnabled=false,bWasAudible=false,bDidPlay=false,bCaptureNoDownshift=false;
     int64 LastFrame=-1, Blocks=0, PausedSamples=0, AudibleSamples=0, PausedBlocks=0, HighSpeedBlocks=0;
     int32 DownCabinEvents=0, DownTrackEvents=0, UpCabinEvents=0, UpTrackEvents=0;

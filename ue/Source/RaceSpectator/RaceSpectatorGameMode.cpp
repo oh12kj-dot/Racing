@@ -1246,7 +1246,7 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 	}
 
     TArray<int32> SoundStyles;
-    for(int32 C=0;C<SimMaxCars;++C) SoundStyles.Add(bFormulaRace ? 2 : GT3Cockpit.BodyStyle(C));
+    for(int32 C=0;C<SimMaxCars;++C) SoundStyles.Add(bFormulaRace ? (C/2)%5 : GT3Cockpit.BodyStyle(C));
     RaceAudio.Init(this,Track,Assets,SoundStyles,Seed,bFormulaRace);
     PitComparison.Reset();
     PitCompareView={};

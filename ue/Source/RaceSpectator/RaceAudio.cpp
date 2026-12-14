@@ -70,6 +70,24 @@ namespace
     constexpr FProfile FormulaV6={6,{1.12f,.92f,1.04f,.88f,1.08f,.96f},
         {-.004f,.003f,-.004f,.003f,-.004f,.003f},
         604.f,1980.f,1.13f,1.10f,1850.f,.23f,1.18f,.0f,.09f,.11f};
+    // Five fictional power-unit/exhaust calibrations on the same six-cylinder architecture.
+    // They vary the acoustic response, never the simulated RPM or vehicle performance.
+    constexpr float GtBandRpm[]={2100.f,4500.f,7300.f};
+    constexpr float AxBandRpm[]={3200.f,5450.f,7700.f,9950.f,12200.f};
+    FProfile FormulaProfile(int32 Style)
+    {
+        constexpr float Low[]={562.f,632.f,593.f,658.f,614.f};
+        constexpr float High[]={1740.f,2040.f,1880.f,2210.f,1960.f};
+        constexpr float Damping[]={1.09f,1.17f,1.04f,1.18f,1.12f};
+        constexpr float Intake[]={.22f,.28f,.25f,.20f,.29f};
+        constexpr float Bank[]={-.036f,.020f,-.012f,.037f,.007f};
+        FProfile P=FormulaV6;
+        P.Low=Low[Style]; P.High=High[Style]; P.Damping=Damping[Style]; P.Intake=Intake[Style];
+        P.Weights[0]+=Bank[Style]; P.Weights[1]-=Bank[Style];
+        P.Weights[3]+=Bank[Style]; P.Weights[4]-=Bank[Style];
+        P.CabinHz=1670.f+.075f*High[Style]; P.Texture=.033f;
+        return P;
+    }
     struct FFamilyAcoustics
     {
         float Front, Side, Rear, Edge, BlipTime, BlipLoad, StrikeHz, StrikeDecay, Clunk, IntakeAir;
@@ -85,6 +103,14 @@ namespace
        {.52f,.88f,1.24f,1.23f,.127f,.84f,725.f,.032f,.055f,1.29f}
     };
     static_assert(UE_ARRAY_COUNT(Families)==UE_ARRAY_COUNT(Engine));
+    constexpr FFamilyAcoustics FormulaFamilies[]={
+        {.54f,.93f,1.16f,1.02f,.093f,.59f,470.f,.031f,.038f,.95f},
+        {.63f,.98f,1.13f,1.09f,.111f,.67f,522.f,.034f,.049f,1.08f},
+        {.58f,.94f,1.20f,.95f,.103f,.64f,501.f,.038f,.041f,1.12f},
+        {.55f,1.00f,1.17f,1.12f,.086f,.56f,556.f,.029f,.045f,.91f},
+        {.61f,.92f,1.14f,1.03f,.117f,.65f,487.f,.037f,.046f,1.04f}
+    };
+    static_assert(UE_ARRAY_COUNT(FormulaFamilies)==UE_ARRAY_COUNT(Engine));
     float Resonance(float F,float Center,float Width) { return 1.f/(1.f+FMath::Square((F-Center)/Width)); }
     constexpr float FrontRadius=34.5f, RearRadius=35.5f; // same tyres as shipped GT Proto A
 }
@@ -157,15 +183,17 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
     // Build native wave tables, not pitch-shifted footage. A two-revolution cycle lets
     // us model the firing order, unequal bank paths and subharmonic exhaust resonances.
     Sine.SetNumUninitialized(TableSize+1);
+    const int32 Bands=bSingleSeater ? UE_ARRAY_COUNT(AxBandRpm) : UE_ARRAY_COUNT(GtBandRpm);
+    static_assert(UE_ARRAY_COUNT(AxBandRpm)==EngineBandCapacity);
     for(int32 S=0;S<UE_ARRAY_COUNT(Engine);++S)
     {
-        LoadMono(Assets/FString::Printf(TEXT("Audio/engine-texture-%d.wav"),S),EngineTexture[S]);
-        for(int32 K=0;K<3;++K) { Soft[S][K].SetNumZeroed(TableSize+1); Hard[S][K].SetNumZeroed(TableSize+1); }
+        if (!bSingleSeater) LoadMono(Assets/FString::Printf(TEXT("Audio/engine-texture-%d.wav"),S),EngineTexture[S]);
+        for(int32 K=0;K<Bands;++K) { Soft[S][K].SetNumZeroed(TableSize+1); Hard[S][K].SetNumZeroed(TableSize+1); }
     }
-    constexpr float RefRpm[]={2100.f,4500.f,7300.f};
+    const float* RefRpm=bSingleSeater ? AxBandRpm : GtBandRpm;
     for(int32 S=0;S<UE_ARRAY_COUNT(Engine);++S)
     {
-    const auto& Model=bSingleSeater ? FormulaV6 : Engine[S];
+    const FProfile Model=bSingleSeater ? FormulaProfile(S) : Engine[S];
     float Real[73]={}, Imag[73]={};
     for(int32 H=1;H<=72;++H)
         for(int32 J=0;J<Model.Pulses;++J)
@@ -178,12 +206,15 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
     {
         const float P=float(I)/TableSize;
         Sine[I]=FMath::Sin(TAU*P);
-        for(int32 K=0;K<3;++K)
+        for(int32 K=0;K<Bands;++K)
         for(int32 H=1;H<=72;++H)
         {
             const float Hz=H*RefRpm[K]/120.f;
             const float R=.54f+.95f*Resonance(Hz,Model.Low,Model.Low*.46f)+.65f*Resonance(Hz,Model.High,Model.High*.28f);
-            const float A=Real[H]*FMath::Cos(TAU*P*H)-Imag[H]*FMath::Sin(TAU*P*H);
+            float A=Real[H]*FMath::Cos(TAU*P*H)-Imag[H]*FMath::Sin(TAU*P*H);
+            // Avoid high-band aliasing at maximum positive Doppler; high-RPM response
+            // stays smooth even when the car crosses the microphone's position.
+            if(bSingleSeater) A*=1.f-Ease(14300.f,18100.f,Hz);
             const float LowCut=FMath::Square(Hz)/(FMath::Square(Hz)+FMath::Square(90.f));
             Soft[S][K][I]+=A*.87f*R*LowCut/FMath::Pow(float(H),.43f)/(1.f+FMath::Square(Hz/(Model.Damping*(590.f+K*205.f))));
             Hard[S][K][I]+=A*1.07f*R*LowCut/FMath::Pow(float(H),.34f)/(1.f+FMath::Square(Hz/(Model.Damping*(1430.f+K*495.f))));
@@ -415,6 +446,7 @@ void FRaceAudio::Discontinuity()
     if(RefL.Num()) FMemory::Memzero(RefL.GetData(),RefL.Num()*sizeof(float));
     if(RefR.Num()) FMemory::Memzero(RefR.GetData(),RefR.Num()*sizeof(float));
     RefAt=0;
+    FormulaPackL=FormulaPackR=FormulaPackTargetL=FormulaPackTargetR=0.f;
     if(auto* W=Stream.Get()) W->ResetRaceAudio();
     LastQueued=0; HeardRoom=TargetRoom=0.f; CutFade=0; bHaveWallQuery=false;
 }
@@ -554,7 +586,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
             (343.+FVector::DotProduct(Vel,Dir))),.76f,1.28f);
         // Separate an approaching quieter/front-obscured engine from the stronger,
         // brighter exhaust after the camera is alongside. Do not angle-gate a cabin.
-        const auto& Profile=Families[V.Style];
+        const auto& Profile=bSingleSeater ? FormulaFamilies[V.Style] : Families[V.Style];
         const float RearArc=Ease(.47f,.94f,V.TRear);
         const float FrontArc=1.f-Ease(.06f,.53f,V.TRear);
         const float Direction=FMath::Lerp(FMath::Lerp(Profile.Side,Profile.Front,FrontArc),Profile.Rear,RearArc);
@@ -562,7 +594,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
         // approaching pack a little more weight before it reaches the camera.
         // This branch is independent of K/commentary and never touches the cabin.
         const float LiveLift=bBroadcast && Cabin<0
-            ? 1.f+.43f*Ease(18.f,95.f,Range)*(1.f-.60f*Ease(325.f,620.f,Range)) : 1.f;
+            ? 1.f+(bSingleSeater?.22f:.43f)*Ease(18.f,95.f,Range)*(1.f-.60f*Ease(325.f,620.f,Range)) : 1.f;
         const float G=C==Cabin ? .87f : TrackEngineGain(Range)*LiveLift*Direction*(Cabin>=0?.29f:1.f)*(1.f-.21f*V.TFence);
         Gain[C]=V.TRpm>240.f ? G : G*.15f;
         Score[C]=Gain[C]*(C==Cabin ? 4. : 1.)*(V.Amp>.003f ? 1.10 : 1.);
@@ -696,6 +728,35 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
     DistantT=Sat((AmpSum-.40f)*.12f)*.018f + .014f*TrackEngineGain(BestDistance);
     if(Cabin>=0) DistantT*=.22f;
     if(Solo>=0) DistantT=0.f;
+    bFormulaExterior=bSingleSeater && Cabin<0;
+    FormulaPackTargetL=FormulaPackTargetR=0.f;
+    if(bFormulaExterior && Solo<0)
+    {
+        // Cars outside the direct voice budget still belong to the field. A continuous,
+        // stereo, diffuse bed complements (does not duplicate) the six direct voices.
+        float EnergyL=0.f, EnergyR=0.f, RpmEnergy=0.f, Energy=0.f;
+        int32 High=0, HighMask=0;
+        for(int32 C=0;C<MaxCars;++C)
+        {
+            const auto& V=Voice[C];
+            if(V.TAmp>.001f && V.TRpm>7750.f) { ++High; HighMask|=1<<V.Style; }
+            if(Gain[C]<=.001f || V.TRpm<240.f) continue;
+            const float Direct=Sat(FMath::Max(V.Amp,V.TAmp*.76f)/Gain[C]);
+            const float R=FMath::Square(Gain[C])*Ease(12.f,80.f,V.TRange)
+                *(1.f-.91f*Direct)*(.30f+.70f*V.TLoad);
+            EnergyL+=R*(.5f-.32f*V.TPan);
+            EnergyR+=R*(.5f+.32f*V.TPan);
+            RpmEnergy+=R*V.TRpm*V.TDop;
+            Energy+=R;
+        }
+        FormulaPackTargetL=.073f*FMath::Sqrt(EnergyL);
+        FormulaPackTargetR=.073f*FMath::Sqrt(EnergyR);
+        if(Energy>.00001f) FormulaPackRpmTarget=RpmEnergy/Energy;
+        DistantT*=.65f;
+        if(bRunning && !CapturePath.IsEmpty() && I/30!=LastFrame/30)
+            Trace+=FString::Printf(TEXT("ax_mix tick=%lld high=%d high_profiles=%d pack_l=%.4f pack_r=%.4f rpm=%.0f\n"),
+                I,High,HighMask,FormulaPackTargetL,FormulaPackTargetR,FormulaPackRpmTarget);
+    }
     DistantRPM=AmpSum>.002f ? Weighted/AmpSum : 2300.f;
     CrowdT=0.f; CrowdPan=PAPan=0.f;
     if(Geometry)
@@ -776,23 +837,27 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
     // 5.1 sends (unused in stereo). Lfe low-pass: two one-pole stages at 120 Hz.
     const float LfeCut=1.f-FMath::Exp(-TAU*120.f/Rate);
     struct FMixVoice { int32 Car; float Filt, X, Y, Blend, TextureCut, Direct, Room; int32 Band; };
+    const int32 LastIndex=bSingleSeater ? UE_ARRAY_COUNT(AxBandRpm)-1 : UE_ARRAY_COUNT(GtBandRpm)-1;
     TArray<FMixVoice,TInlineAllocator<MaxCars>> Active;
     for(int32 C=0;C<MaxCars;++C)
     {
         auto& V=Voice[C];
         if(V.Amp<.00009f && V.TAmp<.00009f) continue;
-        const auto& P=bSingleSeater ? FormulaV6 : Engine[V.Style];
+        const auto P=bSingleSeater ? FormulaProfile(V.Style) : Engine[V.Style];
         const float Rear=Ease(.10f,.87f,V.TRear);
         const float Near=1.f/(1.f+FMath::Square(V.TRange/26.f));
         const float Cut=V.TCabin>.5f ? P.CabinHz : FMath::Lerp(770.f,9900.f,Near)*FMath::Lerp(.72f,1.12f,Rear)*FMath::Lerp(1.f,.38f,V.Fence);
         const float TexCut=V.TCabin>.5f ? P.CabinHz*1.12f : FMath::Lerp(980.f,6700.f,Near);
-        const float Br=FMath::Clamp((V.TRpm-2100.f)/2600.f,0.f,2.f);
-        const int32 Band=FMath::Min(1,int32(Br));
+        const float Br=bSingleSeater ? FMath::Clamp((V.TRpm-AxBandRpm[0])/2250.f,0.f,float(LastIndex))
+            : FMath::Clamp((V.TRpm-2100.f)/2600.f,0.f,2.f);
+        const int32 Band=FMath::Min(LastIndex-1,int32(Br));
         Active.Add({C,1.f-FMath::Exp(-TAU*Cut/Rate),
             FMath::Sqrt(.5f*(1.f-V.TPan)),FMath::Sqrt(.5f*(1.f+V.TPan)),Br-Band,
             1.f-FMath::Exp(-TAU*TexCut/Rate),FMath::Lerp(1.10f,.67f,Rear),
             V.TCabin>.5f ? .075f : FMath::Lerp(.18f,.35f,Sat(1.f-V.TAmp)),Band});
     }
+    FProfile Profiles[UE_ARRAY_COUNT(Engine)];
+    for(int32 S=0;S<UE_ARRAY_COUNT(Engine);++S) Profiles[S]=bSingleSeater ? FormulaProfile(S) : Engine[S];
     const float Balance=1.f/(1.f+.125f*FMath::Max(0,Active.Num()-2));
     const float Px=FMath::Sqrt(.5f*(1.f-FMath::Clamp(PAPan,-1.f,1.f)));
     const float Py=FMath::Sqrt(.5f*(1.f+FMath::Clamp(PAPan,-1.f,1.f)));
@@ -815,6 +880,16 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
             +.20f*Sample(Sine,Wrap(5.f*CrowdPhase+.29f*WindR)))*(.20f+2.f*FMath::Abs(MidR));
         float L=Bed+Ch*(WindL+1.7f*MidR+.18f*Voices)*(.73f-.20f*CrowdPan);
         float R=Bed+Ch*(WindR+1.7f*MidL+.18f*Voices)*(.73f+.20f*CrowdPan);
+        if(bSingleSeater)
+        {
+            Approach(FormulaPackL,FormulaPackTargetL,.00023f);
+            Approach(FormulaPackR,FormulaPackTargetR,.00023f);
+            Approach(FormulaPackRpm,FormulaPackRpmTarget,.00018f);
+            FormulaPackPhase=Wrap(FormulaPackPhase+FMath::Clamp(FormulaPackRpm/38.f,70.f,330.f)/Rate);
+            const float Texture=.17f*Sample(Sine,FormulaPackPhase)+.10f*Sample(Sine,Wrap(FormulaPackPhase*2.f+.14f*WindR));
+            L+=FormulaPackL*(Texture+.78f*WindL+.35f*MidR);
+            R+=FormulaPackR*(Texture+.78f*WindR+.35f*MidL);
+        }
         // 5.1: ambience is copied to the surrounds; cars behind move there; speech moves to the centre.
         const float AmbL=L, AmbR=R;
         float MoveL=0.f, MoveR=0.f, RearL=0.f, RearR=0.f, SpeechC=0.f;
@@ -857,7 +932,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
             Approach(V.Amp,V.TAmp,bBlendView?.00032f:.00115f);
             Approach(V.PanL,M.X,bBlendView?.00039f:.0014f); Approach(V.PanR,M.Y,bBlendView?.00039f:.0014f);
             Approach(V.Fence,V.TFence,.0011f);
-            const auto& P=bSingleSeater ? FormulaV6 : Engine[V.Style];
+            const auto& P=Profiles[V.Style];
             const float Nz=(M.Car%2==0 ? NL:NR);
             Approach(V.Noise,Nz,.094f);
             Approach(V.Drift,Nz,.00082f);
@@ -867,7 +942,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
             Approach(V.PreviousLoad,V.Load,.00019f);
             Approach(V.Lift,Sat((V.PreviousLoad-V.Load)*2.55f),.0019f);
             Approach(V.TCabinMix,V.TCabin,.0011f);
-            Approach(V.Spool,V.Style==2 ? V.Load*Ease(2100.f,5600.f,V.Rev) : 0.f,
+            Approach(V.Spool,(bSingleSeater || V.Style==2) ? V.Load*Ease(2100.f,5600.f,V.Rev) : 0.f,
                 V.Load>V.Spool?.00021f:.00010f);
             const float Old=V.Phase;
             V.Phase=Wrap(V.Phase+V.Rev*V.Dop*(1.f+.115f*V.Drift)/(120.f*Rate));
@@ -881,7 +956,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
             const float Gate=.39f+.61f*FMath::Square(FMath::Max(0.f,Sample(Sine,Wrap(Cycle+.16f))));
             // Blip the engine layers, not a sample or a backfire. Pitch still follows
             // the recorded post-shift RPM, while the synthesized load comes and goes.
-            const auto& Family=Families[V.Style];
+            const auto& Family=bSingleSeater ? FormulaFamilies[V.Style] : Families[V.Style];
             const float Blip=Ease(0.f,.020f,V.DownAge)*(1.f-Ease(.036f,Family.BlipTime,V.DownAge))*V.DownStrength;
             const float SoundLoad=V.Load+(1.f-V.Load)*Family.BlipLoad*Blip;
             const float WorkingLoad=FMath::Max(SoundLoad,.31f*Ease(1600.f,7500.f,V.Rev));
@@ -934,6 +1009,14 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
             Approach(V.Cut,V.ShiftPitch>0.f ? .79f*Ease(.11f,.7f,V.Shift) : 0.f,.022f);
             V.Pop*=.99930f; V.Shift*=V.ShiftPitch>0.f?.99877f:.99957f;
             float Dry=Motor*(1.f-V.Cut)+Gear+Kerb+Gravel+Tyre+Wind+Click+Pop;
+            if(bFormulaExterior)
+            {
+                // Smooth, speed-linked aero/tyre noise. Side-on turbulence is brief;
+                // the rear instead carries exhaust and stays audible after the pass.
+                const float Side=1.f-Ease(.14f,.51f,FMath::Abs(V.TRear-.5f));
+                const float Flow=Ease(19.f,76.f,V.TSpeed)*(.28f+.72f*Side);
+                Dry+=Flow*(.066f*(Nz-V.Noise)+.046f*V.Noise+.039f*(WindL+WindR));
+            }
             if(V.TCabinMix>.001f)
             {
                 // Close onboard cues: engine stays present on coast, while
