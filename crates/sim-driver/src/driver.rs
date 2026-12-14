@@ -1167,6 +1167,14 @@ impl Driver {
         // then h ramps back to its value over START_H_RAMP_S. The safety bound is unchanged.
         if let Some(sp) = self.start_phase.as_ref().filter(|_| self.start_lanes) {
             law.h *= sp.h_scale(obs.sim_tick);
+            // With the revised clutch, nearby cars no longer accelerate at
+            // near-identical idle speeds. Reserve only the driver's actual
+            // reaction delay in a closing queue; clear air is not capped.
+            if self.road_paired_start && !self.start_yield_over && interaction.lead.is_some_and(|c| {
+                perceived.speed > c.speed + 1.8 && c.gap < 6.0 + perceived.speed * 0.8
+            }) {
+                law.h = law.h.max(interaction.tau.min(0.75));
+            }
         }
         // Overtaking v3 step 1 (5.5): ahead of a braking zone the Pressure gap keeps the
         // braking-onset latency.
@@ -1556,7 +1564,13 @@ impl Driver {
                         obs.ego_half_width,
                         span,
                         view.relative_cars(obs.track),
-                    );
+                    ) && (!self.road_paired_start || road_merge_forecast_clear(
+                        v,
+                        obs.ego_half_length,
+                        obs.ego_half_width,
+                        span,
+                        view.relative_cars(obs.track),
+                    ));
                     if !clear && self.planner.lane_merge_wanted(obs.track, perceived.s, v) {
                         self.diag_gate[2] += 1;
                     }
@@ -3376,6 +3390,26 @@ pub(crate) fn start_merge_clear(
     !cars.any(|c| {
         let band = half_width + c.half_width + START_PAD_M;
         c.ds.abs() <= window && c.t >= span.0 - band && c.t <= span.1 + band
+    })
+}
+
+/// If the merge sweeps an outside lane, ensure it is still clear by the
+/// time the lane change is under way, not only at the current instant.
+fn road_merge_forecast_clear(
+    v: f64,
+    half_length: f64,
+    half_width: f64,
+    span: (f64, f64),
+    mut cars: impl Iterator<Item = crate::perception::PerceivedCar>,
+) -> bool {
+    const PREVIEW_S: f64 = 1.6;
+    !cars.any(|c| {
+        let ds_end = c.ds + (c.s_dot - v) * PREVIEW_S;
+        let dt_end = c.t + c.t_dot * PREVIEW_S;
+        let length = half_length + c.half_length + 1.5;
+        let width = half_width + c.half_width + 0.4;
+        c.ds.min(ds_end) <= length && c.ds.max(ds_end) >= -length
+            && c.t.min(dt_end) <= span.1 + width && c.t.max(dt_end) >= span.0 - width
     })
 }
 
