@@ -652,13 +652,16 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
             const double Pace=MixStep(.8,16.,Travel.Size2D());
             const FVector WorkHub=Hub(Corner);
             const FVector Out=Side*Left;
+            const FVector AirAnchor=Ground(326.,100.)+FVector(0,0,3.);
+            const double HoldLine=bJack ? MixStep(1.72,2.12,Age)*(1.-MixStep(6.72,7.25,Age)) : 0.;
             const FVector Tool=bJack?Coupler:WorkHub+Out*32.;
             // Distance from the route, not time, controls the stride.
             const double Distance=FVector::Dist2D(Gate,At);
             const FVector Aim=FMath::Lerp(Flat(Tool-At),Flat(Travel),Pace);
             const double Squat=bJack ?
-                MixStep(1.05,1.49,Age)*(1.-MixStep(1.76,2.29,Age))+
-                MixStep(6.76,7.02,Age)*(1.-MixStep(7.29,7.57,Age)) :
+                FMath::Max(.74*HoldLine,
+                    FMath::Max(MixStep(1.05,1.49,Age)*(1.-MixStep(1.76,2.29,Age)),
+                               MixStep(6.76,7.02,Age)*(1.-MixStep(7.29,7.57,Age)))) :
                 MixStep(bRear?4.20:1.70,bRear?4.43:2.10,Age)*
                     (1.-MixStep(bRear?6.34:3.16,bRear?6.54:3.39,Age));
             auto P=Blend(Walk(At,Aim,Distance,Pace),Service(At,Tool,Job,bJack),Squat);
@@ -727,11 +730,24 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                 // Air lance connects once, supports both jobs and is pulled
                 // clear before the operator checks both mechanics and waves.
                 const FVector R=FVector::CrossProduct(FVector::UpVector,P.Forward);
+                // Keep tension off the coupling, holding its upper span
+                // while the nozzle stays fixed. Glance across both front
+                // mechanics, then check down the sides before release.
+                const FVector Grip=FMath::Lerp(AirAnchor,Coupler,.59);
+                P.Hand[0]=FMath::Lerp(P.Hand[0],P.Shoulder[0]+(Grip-P.Shoulder[0]).GetClampedToMaxSize(53.),HoldLine);
+                P.Elbow[0]=Bend(P.Shoulder[0],P.Hand[0],-R-FVector::UpVector*.58,27.,27.);
+                P.HandForward[0]=HoldLine>.1 ? (AirAnchor-Coupler).GetSafeNormal() : P.Forward;
                 const double Wave=MixStep(7.48,7.68,Age)*(1.-MixStep(8.10,8.29,Age));
                 P.Hand[1]+=Wave*(R*8.+FVector(0,0,54.));
                 P.Elbow[1]=Bend(P.Shoulder[1],P.Hand[1],R-FVector::UpVector*.57,27.,27.);
             }
             P.HeadForward=FMath::Lerp(P.Forward,(Tool-P.Head).GetSafeNormal(),Squat*.72);
+            if(HoldLine>0.)
+            {
+                const FVector R=FVector::CrossProduct(FVector::UpVector,P.Forward);
+                const double Watch=MixStep(2.22,2.68,Age)-2.*MixStep(3.51,4.15,Age)+1.63*MixStep(5.44,5.95,Age);
+                P.HeadForward=(P.Forward+R*(Watch*.31*HoldLine)-FVector::UpVector*.28).GetSafeNormal();
+            }
             const auto Margin=[&](const FVector& V,double R){return 100.*(Lat(V)-LaneOuter)-R;};
             // Keep boot/knee volumes out of all four actual wheel envelopes.
             // A tangent plane at the outer sidewall is conservative. We
@@ -817,10 +833,9 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
             if (bJack && Age>=1.19 && Age<=7.57)
             {
                 const FVector Nozzle=(Age>=LiftBegin && Age<=DropDone)?Coupler:P.Hand[1]+P.Forward*4.;
-                const FVector Anchor=Ground(326.,100.)+FVector(0,0,3.);
-                const FVector Delta=Nozzle-Anchor;
+                const FVector Delta=Nozzle-AirAnchor;
                 Prop(2,Nozzle,(-Along).Rotation(),FVector::OneVector);
-                Prop(3,Anchor,Delta.Rotation(),FVector(Delta.Size()/81.,1.,1.));
+                Prop(3,AirAnchor,Delta.Rotation(),FVector(Delta.Size()/81.,1.,1.));
                 ++JackSamples;
             }
             if(bGun)
