@@ -508,7 +508,7 @@ struct FNewCoach
         // Leave the seating volume hollow. Roof, rear bulkhead and sill
         // closures are distinct from the seats, pedals and centre tunnel.
         const FColor Stitch(179,40,45,195),Leather(35,36,40,170),Slate(81,85,91,155);
-        M.Loft({{-99.,64.,13.,18.},{-48.,74.,13.,17.},{68.,69.,13.,18.}},Fabric,.2,20);
+        M.Loft({{Mid?-84.:-99.,64.,13.,18.},{-48.,74.,13.,17.},{68.,69.,13.,18.}},Fabric,.2,20);
         if(Mid)
             M.Loft({{-176.,56.,22.,79.},{-117.,57.,18.,78.},{-88.,63.,18.,81.},
                 {-81.,63.,18.,65.}},Fabric,.24,18);
@@ -523,7 +523,7 @@ struct FNewCoach
         for(double S:{-1.,1.})
         {
             const double V=37.*S;
-            M.Loft({{-93.,4.,17.,71.,S*63.},{-38.,4.,17.,76.,S*69.},
+            M.Loft({{Mid?-82.:-93.,4.,17.,71.,S*63.},{-38.,4.,17.,76.,S*69.},
                 {39.,4.,17.,76.,S*69.},{76.,5.,17.,73.,S*64.}},Leather,.29,16);
             M.Rod({-49.,S*70.,55.},{14.,S*69.,59.},2.81,Hide,12);
             M.Rod({-12.,S*69.,58.},{7.,S*69.,71.},1.8,Slate);
