@@ -70,7 +70,7 @@ The added four use the [Audi Japan R8 technical brochure](https://www.audi.co.jp
 [Honda FL5 technical sheet](https://www.honda.co.jp/factbook/auto/CIVIC_TYPE_R/202209/P46.pdf), and
 [Toyota GR86 technical sheet](https://toyota.jp/pages/contents/carlineup/archive/gr86/2024-07/pdf/gr86_main_s_202407_202504.pdf#page=9).
 The regular GT-R Premium uses the JDM 419 kW/637 Nm mapping and conventional brakes,
-not T-spec ceramic brakes, nor NISMO/LMS hardware. The [Nissan US MY2024 table](https://usa.nissannews.com/en-US/releases/2024-nissan-gt-r-press-kit#)
+not T-spec ceramic brakes, nor NISMO/LMS hardware. The [Nissan US MY2024 table](https://usa.nissannews.com/en-US/releases/2024-nissan-gt-r-press-kit)
 provides the GR6 gear/final drive and tire sizes as an additional drivetrain reference.
 Reference masses before the common 20 kg of modeled race fuel are 1,670 kg R8,
 1,770 kg GT-R, 1,430 kg FL5, 1,270 kg GR86. The 8,700/7,100/7,000/7,500 rpm

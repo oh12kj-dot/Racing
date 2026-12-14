@@ -211,6 +211,8 @@ fn road_desktop_two_complete_races() {
         let mut peak_kmh = [0_f64; ROAD_FAMILY_COUNT];
         let mut best_laps = [f64::INFINITY; ROAD_FAMILY_COUNT];
         let mut contact_ticks = 0u32;
+        let mut slow_cluster_streak = 0u32;
+        let mut longest_slow_cluster = 0u32;
         for _ in 0..81_000 {
             session.step(1);
             contact_ticks += u32::from((0..CARS)
@@ -222,6 +224,18 @@ fn road_desktop_two_complete_races() {
                 if c.last_lap_s.is_finite() && c.last_lap_s > 0. {
                     best_laps[style] = best_laps[style].min(c.last_lap_s);
                 }
+            }
+            // Observe four active, unclassified cars within a 60 m moving
+            // queue (none above 70 km/h). Skip rolling launch and cooldown.
+            if session.sim_tick() >= 600 && session.sim_tick() % 6 == 0 {
+                let slow: Vec<_> = cars.iter().filter(|c|
+                    c.speed_mps <= 70.0 / 3.6
+                    && session.results.order[c.car as usize].is_none()).collect();
+                let length = session.world.track().length();
+                let clustered = slow.iter().any(|rear|
+                    slow.iter().filter(|ahead| (ahead.s - rear.s).rem_euclid(length) < 60.0).count() >= 4);
+                slow_cluster_streak = if clustered { slow_cluster_streak + 1 } else { 0 };
+                longest_slow_cluster = longest_slow_cluster.max(slow_cluster_streak);
             }
             if session.sim_tick() % 6000 == 0 {
                 println!("road seed={seed} ticks={} best={best_laps:.2?} contact_ticks={contact_ticks}",
@@ -242,6 +256,11 @@ fn road_desktop_two_complete_races() {
         let finished = session.results.order.iter().flatten().count();
         println!("road seed={seed} ticks={} finish={finished}/24 passes={} order={:?}",
             session.sim_tick(), session.passes().len(), session.classification());
+        let passes_by_car: Vec<_> = session.passes().iter().map(|pass|
+            (pass.tick, pass.car + 1, road_family_for_slot(pass.car).unwrap(), pass.opponent.map(|car| car + 1)))
+            .collect();
+        println!("pass events (tick, car, family, passed car)={passes_by_car:?}");
+        println!("longest slow cluster={:.1}s", f64::from(longest_slow_cluster) / 10.0);
         println!("peak_kmh={peak_kmh:.1?} best_laps={best_laps:.2?} contact_ticks={contact_ticks}");
         assert!(best_laps.iter().all(|x| x.is_finite()));
         assert_eq!(finished, 24, "race must record all 24 finishers");
