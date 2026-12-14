@@ -336,7 +336,7 @@ namespace
         {
             double Wheelbase=2.75, CgHeight=.42, Distribution=.45, Limiter=7600.;
         };
-        FModel Style[5];
+        FModel Style[RoadSportRoster::FamilyCount];
         int32 CarStyle[SimMaxCars]={};
         bool bModelledGT3=false;
         double HubOffsetCm = 0.0;
@@ -1123,6 +1123,16 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
     }
     else if (bRoadRace)
     {
+        uint32 RoadFamiliesInField=0;
+        for(int32 Slot=0;Slot<SimMaxCars;++Slot)
+        {
+            const int32 Family=RoadSportRoster::FamilyBySlot(Slot);
+            if(!RoadSportRoster::IsFamily(Family))
+            { Fail(TEXT("Road Sport grid contains an unknown vehicle family"),3); return; }
+            RoadFamiliesInField|=1u<<Family;
+        }
+        if(RoadFamiliesInField!=((1u<<RoadSportRoster::FamilyCount)-1))
+        { Fail(TEXT("Road Sport roster does not match the installed simulation"),3); return; }
         if (!RoadGrid.Bind(GetWorld(),HudModel->CarColors))
         {
             Fail(TEXT("Could not assemble the Road Sport grid"),3);

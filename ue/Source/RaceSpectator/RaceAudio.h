@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "RoadSportRoster.h"
 
 class AActor;
 class UAudioComponent;
@@ -156,7 +157,7 @@ private:
     TWeakObjectPtr<UAudioComponent> Component;
     TWeakObjectPtr<URaceOutputWave> Stream;
     static constexpr int32 EngineBandCapacity=5;
-    TArray<float> Sine, Soft[5][EngineBandCapacity], Hard[5][EngineBandCapacity], PA[2], EngineTexture[5];
+    TArray<float> Sine, Soft[RoadSportRoster::FamilyCount][EngineBandCapacity], Hard[RoadSportRoster::FamilyCount][EngineBandCapacity], PA[2], EngineTexture[RoadSportRoster::FamilyCount];
     static constexpr int32 MaxWordings=6, CrewSets=3, MaxReplies=3, NumberSlots=59;
     // Heap-held so the game mode's inline layout does not grow. Bank: voice-N(-vK)(-cS)(-mX).wav at
     // BankAt(S,N,K,X) with K=0 for the plain wording; callout-N(-f).wav at CalloutAt(N-1,Female);
@@ -246,7 +247,7 @@ private:
     bool bEnglishSubtitles=false, bJapaneseSubtitles=false;
     static constexpr int32 ReflectionSize=8192;
     TArray<float> RefL, RefR; // delay buffers stay off the game-mode inline property layout
-    int32 RefAt=0, Solo=-1, StyleCounts[5]={}, StyleBlocks[5]={}, StyleShifts[5]={};
+    int32 RefAt=0, Solo=-1, StyleCounts[RoadSportRoster::FamilyCount]={}, StyleBlocks[RoadSportRoster::FamilyCount]={}, StyleShifts[RoadSportRoster::FamilyCount]={};
     TArray<int16> Block, Capture;
     TArray<int16> Surround;          // 6-channel copy of the block when 5.1 is on; Block itself stays stereo
     bool bSurround=false;

@@ -81,10 +81,26 @@ namespace
           409.f,1040.f,.79f,.97f,925.f,.23f,.60f,.040f,.085f,.102f},
         // Cayman: naturally aspirated flat-six behind the cabin.
         {6,{1.15f,.89f,1.07f,.94f,1.02f,.93f},{-.011f,.006f,-.006f,.008f,-.005f,.008f},
-          486.f,1490.f,1.07f,1.00f,1380.f,.29f,.64f,.035f,.095f,.121f}
+          486.f,1490.f,1.07f,1.00f,1380.f,.29f,.64f,.035f,.095f,.121f},
+        // R8 5.2 FSI: high-revving, naturally aspirated road V10. Ten
+        // cylinders over two revolutions, with alternating 54/90 degree
+        // ignition spacing rather than a GT3 straight-pipe preset.
+        {10,{1.10f,.93f,1.08f,.90f,1.12f,.96f,.94f,1.08f,.94f,.95f},
+            {0.f,-.025f,0.f,-.025f,0.f,-.025f,0.f,-.025f,0.f,-.025f},
+            594.f,1720.f,1.19f,1.04f,1510.f,.36f,.57f,.036f,.086f,.114f},
+        // GT-R VR38: two turbocharger paths, lower exhaust band and a
+        // modest rear transaxle component, not the Nissan Z resonance.
+        {6,{1.18f,.89f,1.07f,.85f,1.09f,.92f},{-.007f,.006f,-.005f,.007f,-.003f,.002f},
+            356.f,940.f,.69f,.97f,887.f,.14f,.65f,.045f,.095f,.092f},
+        // Civic FL5 K20C: turbo inline-four, slightly brighter intake.
+        {4,{1.09f,.94f,1.01f,.96f},{-.002f,.004f,-.005f,.003f},
+            318.f,1210.f,.79f,.88f,1090.f,.26f,.52f,.045f,.078f,.090f},
+        // GR86 FA24: naturally aspirated front boxer-four; close to
+        // even-fired but with deliberately unequal exhaust path coloration.
+        {4,{1.17f,.88f,1.09f,.86f},{-.009f,.007f,-.004f,.006f},
+            268.f,1010.f,.94f,.86f,1180.f,.30f,.51f,.043f,.086f,.105f}
     };
     static_assert(UE_ARRAY_COUNT(RoadEngine)==RoadSportRoster::FamilyCount);
-    static_assert(UE_ARRAY_COUNT(RoadEngine)==UE_ARRAY_COUNT(Engine));
     // AX-26: even-firing turbo V6. Reuse the six-cylinder compressor path,
     // not the GT3 rev limiter, filter response or primary cylinder weights.
     constexpr FProfile FormulaV6={6,{1.12f,.92f,1.04f,.88f,1.08f,.96f},
@@ -140,9 +156,14 @@ namespace
         {.59f,.82f,1.12f,.79f,.12f,.53f,456.f,.042f,.046f,.93f},
         {.61f,.87f,1.17f,.82f,.14f,.57f,355.f,.052f,.059f,.86f},
         {.57f,.87f,1.13f,.77f,.12f,.54f,442.f,.040f,.052f,.91f},
-        {.48f,.86f,1.21f,.94f,.133f,.61f,582.f,.036f,.051f,1.12f}
+        {.48f,.86f,1.21f,.94f,.133f,.61f,582.f,.036f,.051f,1.12f},
+        {.46f,.88f,1.24f,.99f,.102f,.62f,654.f,.035f,.047f,1.18f},
+        {.56f,.82f,1.16f,.77f,.104f,.54f,409.f,.045f,.052f,.84f},
+        {.69f,.88f,1.06f,.87f,.118f,.48f,510.f,.036f,.052f,1.05f},
+        {.65f,.83f,1.03f,.81f,.130f,.54f,449.f,.045f,.056f,1.13f}
     };
     static_assert(UE_ARRAY_COUNT(RoadFamilies)==RoadSportRoster::FamilyCount);
+    constexpr int32 StyleCount(bool bRoad) { return bRoad ? UE_ARRAY_COUNT(RoadEngine) : UE_ARRAY_COUNT(Engine); }
     const FFamilyAcoustics& FamilyFor(bool bFormula,bool bRoad,int32 Style)
     {
         return bFormula ? FormulaFamilies[Style] : bRoad ? RoadFamilies[Style] : Families[Style];
@@ -214,8 +235,8 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
     for(int32 C=0;C<MaxCars;++C)
     {
         const int32 Style=Styles.IsValidIndex(C) ? Styles[C] : INDEX_NONE;
-        Voice[C].Style=Style>=0 && Style<UE_ARRAY_COUNT(Engine) ? Style : 0;
-        if(Style>=0 && Style<UE_ARRAY_COUNT(Engine))
+        Voice[C].Style=Style>=0 && Style<StyleCount(bRoadSport) ? Style : 0;
+        if(Style>=0 && Style<StyleCount(bRoadSport))
         {
             ++StyleCounts[Style];
             if(!CapturePath.IsEmpty()) Trace+=FString::Printf(TEXT("engine car=%d style=%d\n"),C+1,Style);
@@ -227,13 +248,13 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
     Sine.SetNumUninitialized(TableSize+1);
     const int32 Bands=bSingleSeater ? UE_ARRAY_COUNT(AxBandRpm) : UE_ARRAY_COUNT(GtBandRpm);
     static_assert(UE_ARRAY_COUNT(AxBandRpm)==EngineBandCapacity);
-    for(int32 S=0;S<UE_ARRAY_COUNT(Engine);++S)
+    for(int32 S=0;S<StyleCount(bRoadSport);++S)
     {
         if (!bSingleSeater && !bRoadSport) LoadMono(Assets/FString::Printf(TEXT("Audio/engine-texture-%d.wav"),S),EngineTexture[S]);
         for(int32 K=0;K<Bands;++K) { Soft[S][K].SetNumZeroed(TableSize+1); Hard[S][K].SetNumZeroed(TableSize+1); }
     }
     const float* RefRpm=bSingleSeater ? AxBandRpm : GtBandRpm;
-    for(int32 S=0;S<UE_ARRAY_COUNT(Engine);++S)
+    for(int32 S=0;S<StyleCount(bRoadSport);++S)
     {
     const FProfile Model=ProfileFor(bSingleSeater,bRoadSport,S);
     float Real[73]={}, Imag[73]={};
@@ -910,8 +931,8 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
             1.f-FMath::Exp(-TAU*TexCut/Rate),FMath::Lerp(1.10f,.67f,Rear),
             V.TCabin>.5f ? .075f : FMath::Lerp(.18f,.35f,Sat(1.f-V.TAmp)),Band});
     }
-    FProfile Profiles[UE_ARRAY_COUNT(Engine)];
-    for(int32 S=0;S<UE_ARRAY_COUNT(Engine);++S) Profiles[S]=ProfileFor(bSingleSeater,bRoadSport,S);
+    FProfile Profiles[RoadSportRoster::FamilyCount];
+    for(int32 S=0;S<StyleCount(bRoadSport);++S) Profiles[S]=ProfileFor(bSingleSeater,bRoadSport,S);
     const float Balance=1.f/(1.f+.125f*FMath::Max(0,Active.Num()-2));
     const float Px=FMath::Sqrt(.5f*(1.f-FMath::Clamp(PAPan,-1.f,1.f)));
     const float Py=FMath::Sqrt(.5f*(1.f+FMath::Clamp(PAPan,-1.f,1.f)));
@@ -1117,7 +1138,8 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
                     const float KerbSide=V.RoadEnvelope[Side]*(.136f*Sample(Sine,Wrap(V.RoadTone[Side]*2.f))+
                         (.045f+.065f*Ripple)*V.Noise)+V.KerbEdge[Side]*(.070f*V.Noise+.062f*Sample(Sine,V.RoadTone[Side]));
                     const float TyreSide=V.ScrubEnv[Side]*(.151f*(Nz-V.Noise)+.074f*V.Noise);
-                    const float Texture[5]={.96f,1.10f,.88f,1.03f,1.02f};
+                    static constexpr float Texture[]={.96f,1.10f,.88f,1.03f,1.02f,1.03f,.95f,.99f,1.05f};
+                    static_assert(UE_ARRAY_COUNT(Texture)==RoadSportRoster::FamilyCount);
                     const float SideSignal=(KerbSide+TyreSide)*V.Amp*V.TCabinMix*Texture[V.Style];
                     L+=SideSignal*(Side==0 ? .86f:.32f);
                     R+=SideSignal*(Side==1 ? .86f:.32f);
@@ -2505,7 +2527,7 @@ void FRaceAudio::Save() const
         AcousticWalls.Num(),AcousticBays.Num(),CutCount,PitRoomBlocks,FenceBlocks,GridRevBlocks);
     FString Styles=FString::Printf(TEXT("down_cabin=%d\ndown_track=%d\nup_cabin=%d\nup_track=%d\n"),
         DownCabinEvents,DownTrackEvents,UpCabinEvents,UpTrackEvents);
-    for(int32 S=0;S<UE_ARRAY_COUNT(Engine);++S)
+    for(int32 S=0;S<StyleCount(bRoadSport);++S)
         Styles+=FString::Printf(TEXT("style%d cars=%d blocks=%d shifts=%d texture_samples=%d\n"),
             S,StyleCounts[S],StyleBlocks[S],StyleShifts[S],EngineTexture[S].Num());
     Styles+=FString::Printf(TEXT("radio_samples=%lld\ncommentary_samples=%lld\n"),RadioSamples,CommentarySamples);
