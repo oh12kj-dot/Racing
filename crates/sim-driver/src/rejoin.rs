@@ -1,4 +1,4 @@
-//! REJOIN-1 (Phase 5 Amendment 4 §4, `docs/rejoin.md`): the off-track rejoin.
+//! REJOIN-1 (Phase 5 Amendment 4 ﾂｧ4, `docs/rejoin.md`): the off-track rejoin.
 //!
 //! A per-driver state machine. It reads only the perceived self (station, offset, speed,
 //! heading) and the delayed `TrafficView`, and acts only through the permitted controls: the
@@ -22,13 +22,13 @@ pub const REJOIN_FAR_M: f64 = 30.0;
 pub const REJOIN_SETTLE_SPEED_MPS: f64 = 15.0;
 /// Brake ceiling while settling (about 0.4 g, leaving lateral grip on grass).
 pub const REJOIN_SETTLE_BRAKE_MAX: f64 = 0.30;
-/// A heading error above this at a low speed starts the rejoin [rad] (60°).
+/// A heading error above this at a low speed starts the rejoin [rad] (60ﾂｰ).
 pub const REJOIN_ENTRY_HEADING_RAD: f64 = std::f64::consts::FRAC_PI_3;
 /// The speed below which the heading condition applies [m/s].
 pub const REJOIN_ENTRY_SPEED_MPS: f64 = 15.0;
 /// Speed cap while rejoining [m/s].
 pub const REJOIN_SPEED_CAP_MPS: f64 = 10.0;
-/// Minimum distance ahead of the rejoin point [m]; it is at least `2 |Δt|`.
+/// Minimum distance ahead of the rejoin point [m]; it is at least `2 |ﾎ杯|`.
 pub const REJOIN_AIM_MIN_M: f64 = 20.0;
 /// Upper bound of the distance behind within which a car blocks crossing back [m].
 pub const REJOIN_GATE_BEHIND_M: f64 = 150.0;
@@ -48,11 +48,11 @@ const TICKS_PER_S: f64 = 60.0;
 const TICKS_PER_S_U32: u32 = 60;
 /// While blocked, the aim lies this far beyond the limit edge, over the half width [m].
 pub const REJOIN_HOLD_OUTSIDE_M: f64 = 1.0;
-/// The bearing that gives full lock [rad] (30°).
+/// The bearing that gives full lock [rad] (30ﾂｰ).
 pub const REJOIN_FULL_LOCK_BEARING_RAD: f64 = std::f64::consts::FRAC_PI_6;
-/// Beyond this bearing the previous turn direction is kept [rad] (170°).
+/// Beyond this bearing the previous turn direction is kept [rad] (170ﾂｰ).
 pub const REJOIN_HYSTERESIS_BEARING_RAD: f64 = 170.0 * std::f64::consts::PI / 180.0;
-/// Exit: inside the limits with the heading error below this [rad] (15°) ...
+/// Exit: inside the limits with the heading error below this [rad] (15ﾂｰ) ...
 pub const REJOIN_EXIT_HEADING_RAD: f64 = 15.0 * std::f64::consts::PI / 180.0;
 /// ... for this many ticks (1 s).
 pub const REJOIN_EXIT_TICKS: u32 = 60;
@@ -98,6 +98,8 @@ const HIST_N: usize = GRAVEL_STUCK_WINDOW_S + 1;
 /// How the throttle, gear and clutch are commanded this tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Drive {
+    /// Fully off-track contact slide: align the free-rolling front wheels, no drive.
+    SlideCoast,
     /// REJOIN-1 law (traction limit, clutch ceiling) or, with `settle`, lift and brake.
     Law,
     /// Gravel Roll: gear 1, clutch 0.3, throttle 0.5 below 10 m/s, 0 above.
@@ -246,6 +248,40 @@ pub(crate) struct Rejoin {
     beached: Option<BeachedInfo>,
 }
 
+/// Short-delay body-axis components of motion; unlike forward speed, these
+/// distinguish a car rolling slowly from one travelling broadside.
+#[derive(Clone, Copy)]
+pub(crate) struct GravelSlideMotion {
+    pub forward: f64,
+    pub right: f64,
+    pub front_right: f64,
+    pub front_supported: bool,
+    pub steer_limit: f64,
+}
+
+impl GravelSlideMotion {
+    fn steer(self) -> Option<f64> {
+        let moving = self.forward * self.forward + self.right * self.right
+            > GRAVEL_LOW_SPEED_MPS * GRAVEL_LOW_SPEED_MPS;
+        let side_on = self.right.abs()
+            > self.forward.max(0.0) * REJOIN_FULL_LOCK_BEARING_RAD.dtan();
+        if !self.front_supported || !moving || !(side_on || self.forward < 0.0) {
+            return None;
+        }
+        // A tyre rolls both directions. Select the nearer wheel-plane angle,
+        // not a request to steer the nose back across the course.
+        let a = self.front_right.datan2(self.forward);
+        let a = if a > std::f64::consts::FRAC_PI_2 {
+            a - std::f64::consts::PI
+        } else if a < -std::f64::consts::FRAC_PI_2 {
+            a + std::f64::consts::PI
+        } else {
+            a
+        };
+        Some(clamp(a / self.steer_limit, -1.0, 1.0))
+    }
+}
+
 /// The inputs of one rejoin tick.
 pub(crate) struct RejoinInput<'a> {
     /// Absolute decision tick (telemetry stamps only).
@@ -320,10 +356,21 @@ impl Rejoin {
         self.update_attitude(i,cars,None)
     }
 
+    #[cfg(test)]
     pub(crate) fn update_attitude(
         &mut self,i:&RejoinInput<'_>,cars:impl Iterator<Item=PerceivedCar>,
         short:Option<&PerceivedSelf>,
     )->Option<RejoinCommand> {
+        self.update_attitude_with_gravel_motion(i, cars, short, None)
+    }
+
+    pub(crate) fn update_attitude_with_gravel_motion(
+        &mut self,
+        i: &RejoinInput<'_>,
+        cars: impl Iterator<Item = PerceivedCar>,
+        short: Option<&PerceivedSelf>,
+        motion: Option<GravelSlideMotion>,
+    ) -> Option<RejoinCommand> {
         let p = i.perceived;
         let s = i.track.wrap_s(p.s);
         // Body yaw relative to the track tangent.
@@ -380,7 +427,7 @@ impl Rejoin {
             self.clear_ticks = 0;
         }
 
-        // The rejoin point: the nearest body-aware edge, ahead by max(20 m, 2 |Δt|).
+        // The rejoin point: the nearest body-aware edge, ahead by max(20 m, 2 |ﾎ杯|).
         let (lo0, hi0) = engagement_bounds(i.corridor, s, i.half_width);
         let dt_edge = (lo0 - p.t).max(p.t - hi0).max(0.0);
         // Amendment 6: far off, the aim is 60 m ahead (the near law's value at 30 m).
@@ -472,6 +519,38 @@ impl Rejoin {
             self.hist[(self.age / TICKS_PER_S_U32) as usize % HIST_N] = pos;
         }
         self.age = self.age.saturating_add(1);
+
+        // Local stabilization is allowed only with the whole body on
+        // runoff in both perception channels. Gate T, overlap braking, and
+        // the legal return target remain exactly as before.
+        if let Some(steer) = motion.and_then(|m| {
+            let q = short?;
+            let ss = i.track.wrap_s(q.s);
+            let yaw = wrap_angle(q.heading_error + i.trajectory.heading_offset_at(ss));
+            let (_, ext) = projected_half_extents(i.half_length, i.half_width, yaw);
+            let (r, l) = i.corridor.limit_bounds(ss);
+            (gravel
+                && d_in > 0.0
+                && (r - q.t - ext).max(q.t - l - ext) > 0.0
+                && i.track.surface_at(TrackCoord::new(q.s, q.t)) == SurfaceKind::Gravel)
+                .then(|| m.steer())
+                .flatten()
+        }) {
+            self.attitude_cycle = AttitudeCycle::default();
+            self.last_blocked = blocked;
+            self.last_command_cap = 0.0;
+            return Some(RejoinCommand {
+                drive: Drive::SlideCoast,
+                gravel,
+                overlap,
+                settle: false,
+                steer,
+                speed_cap: REJOIN_SPEED_CAP_MPS,
+                throttle_cap: 0.0,
+                crawl_power: GRAVEL_CRAWL_THROTTLE,
+                blocked,
+            });
+        }
 
         if settle {
             self.attitude_cycle=AttitudeCycle::default();
@@ -664,7 +743,7 @@ impl Rejoin {
         }
         if let BackOut::Moving { remaining, steer: lock, shoulder } = self.back_out {
             let v = short.map_or(0.0, |q| -q.speed);
-            // Reserve body clearance, 250 ms sensing and 4 m/s² braking.
+            // Reserve body clearance, 250 ms sensing and 4 m/sﾂｲ braking.
             let stopping = 0.32 + 0.25 * v.max(0.0) + 0.125 * v * v;
             const MAX_SHOULDER_INTRUSION_M: f64 = 2.25;
             let allowed = if shoulder { MAX_SHOULDER_INTRUSION_M } else { 0.0 };

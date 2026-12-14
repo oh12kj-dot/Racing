@@ -455,7 +455,10 @@ pub struct Driver {
     /// end of the tick (0 idle, 1 latched, 2 way back) and whether the track-frame tracker wrote the
     /// steering. Nothing in the control path reads it.
     diag_eye: (u8, bool),
-    stab_buffer: VecDeque<PerceivedSelf>,
+    stab_buffer: VecDeque<(PerceivedSelf, crate::rejoin::GravelSlideMotion)>,
+    road_gravel_slide: bool,
+    front_axle_from_cg: f64,
+    max_steer_angle: f64,
     stab_capacity: usize,
     rng_mistake: Rng,
     /// Perceived pressure from behind, 0..1.
@@ -600,6 +603,9 @@ impl Driver {
             eye_steer: EyeSteer::new(params),
             diag_eye: (0, false),
             stab_buffer: VecDeque::with_capacity(stab_capacity),
+            road_gravel_slide: false,
+            front_axle_from_cg: params.wheel_mount_local(WheelIndex::FrontLeft).x,
+            max_steer_angle: params.steering.max_steer_angle,
             stab_capacity,
             rng_mistake: rng.derive("mistake"),
             pressure_level: 0.0,
@@ -737,7 +743,19 @@ impl Driver {
             None => scenario_offset,
         };
         // 安定化経路: 遅延 0 の最新真値を短いバッファに通す（0.08 s 相当）。
-        self.stab_buffer.push_front(self.perception.latest());
+        let velocity = obs.state.velocity;
+        let right = velocity.dot(obs.state.right());
+        let slide_motion = crate::rejoin::GravelSlideMotion {
+            forward: truth.speed,
+            right,
+            // yaw rate is positive left, the lateral velocity is positive right.
+            front_right: right - truth.yaw_rate * self.front_axle_from_cg,
+            steer_limit: self.max_steer_angle,
+            front_supported: [WheelIndex::FrontLeft, WheelIndex::FrontRight]
+                .into_iter()
+                .all(|w| obs.state.wheels[w as usize].grounded),
+        };
+        self.stab_buffer.push_front((self.perception.latest(), slide_motion));
         while self.stab_buffer.len() > self.stab_capacity {
             self.stab_buffer.pop_back();
         }
@@ -745,7 +763,7 @@ impl Driver {
             .perception
             .stabilisation_delay_ticks()
             .min(self.stab_buffer.len().saturating_sub(1));
-        let stabilise = self.stab_buffer[stab_idx];
+        let (stabilise, slide_motion) = self.stab_buffer[stab_idx];
 
         // Grip/mass belief (Phase 6A-4, `docs/phase-6-tyres-fuel.md` §3.6): from the delayed
         // dash, the series' compound brief and the felt slide of the perceived self state
@@ -906,7 +924,7 @@ impl Driver {
             && pit_cmd.is_none() && retire.is_none()).then_some(&stabilise);
         let rejoin_cmd = (!pit_box_area)
             .then(|| {
-                self.rejoin.update_attitude(
+                self.rejoin.update_attitude_with_gravel_motion(
                     &RejoinInput {
                         tick: obs.sim_tick,
                         grip: self.last_grip.map(|g| g.g_plan),
@@ -927,6 +945,7 @@ impl Driver {
                     },
                     view.relative_cars(obs.track),
                     short_attitude,
+                    self.road_gravel_slide.then_some(slide_motion),
                 )
             })
             .flatten();
@@ -1886,6 +1905,11 @@ impl Driver {
                 input.brake = input.brake.min(crate::rejoin::REJOIN_SETTLE_BRAKE_MAX);
             } else {
                 match c.drive {
+                    Drive::SlideCoast => {
+                        input.steer = c.steer;
+                        input.throttle = 0.0;
+                        input.clutch = 1.0;
+                    }
                     Drive::Law => {
                         input.steer = c.steer;
                         input.throttle = input.throttle.min(c.throttle_cap);
@@ -2018,6 +2042,11 @@ impl Driver {
         self.last_input = input;
         self.last_pedal_restrictions = pedal_source;
         input
+    }
+
+    /// Enable the isolated ROAD gravel slide diagnostic, off by default.
+    pub fn set_road_gravel_slide_for_tests(&mut self, enabled: bool) {
+        self.road_gravel_slide = enabled;
     }
 
     /// Enable dry ROAD opening braking assurance. Changes no steering/owner.

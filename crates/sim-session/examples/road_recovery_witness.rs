@@ -100,10 +100,10 @@ fn sample(w: &World) {
         )
     });
     let command = w.last_tick_inputs()[EGO.0];
-    println!("STATE tick={} s={s:.8} t={t:.8} pos={:?} orient={:?} vel={:?} omega={:?} yaw={yaw:.7} v_yaw={psi_v:.7} vs={vs:.6} vt={vt:.6} speed={:.6} centre={:?} body_out={body_out:.6} mode={:?} owner={:?} reason={:?} rejoin={}/{} gate={} cap={thr_cap:.4} pedal={:.6}/{:.6} steer={:.6} gear={} yaw_p={:.6} s_p={:.6} t_p={:.6} v_p={:.6} contactg={cp:.6} limits=[{lo:.6},{hi:.6}] white=[{lo_p:.6},{hi_p:.6}] return_probe=[{ss:.6},{ta:.6}] supports={supports:?} peers={neighbors:?} perceived={strongest:?}",
+    println!("STATE tick={} s={s:.8} t={t:.8} pos={:?} orient={:?} vel={:?} omega={:?} yaw={yaw:.7} v_yaw={psi_v:.7} vs={vs:.6} vt={vt:.6} speed={:.6} centre={:?} body_out={body_out:.6} mode={:?} owner={:?} reason={:?} rejoin={}/{} gate={} cap={thr_cap:.4} pedal={:.6}/{:.6} steer={:.6} gear={} rpm={:.3} clutch={:.6} yaw_p={:.6} s_p={:.6} t_p={:.6} v_p={:.6} contactg={cp:.6} limits=[{lo:.6},{hi:.6}] white=[{lo_p:.6},{hi_p:.6}] return_probe=[{ss:.6},{ta:.6}] supports={supports:?} peers={neighbors:?} perceived={strongest:?}",
         w.sim_tick(),state.position,state.orientation,state.velocity,state.angular_velocity,state.forward_speed(),
         track.surface_at(e.coord),d.intent().mode,d.plan().offset.as_ref().map(|p|p.owner),
-        d.target_restriction(),plc.0,plc.1,blocked,command.throttle,command.brake,command.steer,command.gear,
+        d.target_restriction(),plc.0,plc.1,blocked,command.throttle,command.brake,command.steer,command.gear,state.engine_rpm,command.clutch,
         wrap_angle(p.heading_error+path.trajectory().heading_offset_at(p.s)),p.s,p.t,p.speed);
 }
 fn make() -> RaceSession {
@@ -144,7 +144,7 @@ fn main() {
             }
         }
     } else {
-        assert_eq!(mode, "isolate");
+        assert!(mode == "isolate" || mode == "candidate");
         while r.sim_tick() < switch {
             r.step(1);
         }
@@ -155,12 +155,23 @@ fn main() {
             EGO.0 + 1
         );
         sample(&w);
+        if mode == "candidate" {
+            #[cfg(feature = "recovery-witness")]
+            w.driver_mut_for_tests(EGO)
+                .unwrap()
+                .set_road_gravel_slide_for_tests(true);
+            #[cfg(not(feature = "recovery-witness"))]
+            panic!("build with --features recovery-witness for candidate probes");
+        }
         for i in 0..w.vehicles().len() {
             if i != EGO.0 && !kept.contains(&i) {
                 w.withdraw(VehicleId(i));
             }
         }
-        for _ in 0..900 {
+        let duration = std::env::var("ROAD_RECOVERY_TICKS")
+            .ok()
+            .map_or(900, |s| s.parse::<u64>().unwrap());
+        for _ in 0..duration {
             w.step_sim_tick();
             if w.sim_tick() % 5 == 0 {
                 sample(&w);
