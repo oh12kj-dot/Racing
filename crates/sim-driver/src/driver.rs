@@ -1542,7 +1542,7 @@ impl Driver {
         if self.start_lanes {
             // The paired corridor is authored for Aoyama's start; do not
             // substitute its geometry on other circuits or legacy presets.
-            let grid = if self.centre_grid {
+            let grid = if self.centre_grid || self.gt3_grid {
                 GridLane::CentrePaired
             } else if self.green_prep.enabled && obs.track.name() == "Aoyama Ring" {
                 GridLane::Paired
@@ -1616,23 +1616,23 @@ impl Driver {
                     t_line,
                     crossing,
                 );
-                if paired_start && (280.0..=345.0).contains(&perceived.s) {
+                let handoff = paired_start && (280.0..=345.0).contains(&perceived.s);
+                let measured = self.gt3_grid && paired_start && view_fresh && view.is_complete();
+                if handoff || measured {
                     yield_is_parallel = result.is_some_and(|(_, id)| {
-                        // A release on single-file traffic is different from
-                        // an isolated parallel pair. Preserve the stronger
-                        // yielding policy when another vehicle is within one
-                        // second of forward travel.
-                        let open_ahead = !view.relative_cars(obs.track).any(|c| {
-                            c.id != id && c.ds > 0.0 && c.ds <= v + obs.ego_half_length
-                        });
-                        open_ahead && view.relative_cars(obs.track)
-                            .find(|c| c.id == id)
-                            .is_some_and(|car| {
-                                parallel_launch_neighbour(
-                                    perceived.t, ego_t_dot, v,
-                                    obs.ego_half_length, obs.ego_half_width, &car,
-                                )
-                            })
+                        // No shortcut through a third car or a constrained
+                        // single-file line. Keep the pre-existing handoff
+                        // rule for other presets and stale observations.
+                        let Some(car) = view.relative_cars(obs.track).find(|c| c.id == id) else { return false };
+                        let open = |range| !view.relative_cars(obs.track)
+                            .any(|c| c.id != id && c.ds > 0.0 && c.ds <= range);
+                        (handoff && open(v + obs.ego_half_length) && parallel_launch_neighbour(
+                            perceived.t, ego_t_dot, v,
+                            obs.ego_half_length, obs.ego_half_width, &car,
+                        )) || (measured && open(v) && separated_yield(
+                            perceived.t, ego_t_dot, v, obs.ego_half_length, obs.ego_half_width,
+                            &car, self.lead_model.decel(id),
+                        ))
                     });
                 }
                 result
@@ -3465,6 +3465,29 @@ fn parallel_launch_neighbour(
         && side.abs() - 1.25 * closing > (half_width + car.half_width + 1.55).max(3.70)
 }
 
+/// A car leaving its parallel lane in front is not automatically about
+/// to cut in: spend only the relative speed over the reaction horizon,
+/// not the follower's entire forward travel. This changes the legacy
+/// merge cap from braking to lifting, never the independent safety cap.
+fn separated_yield(
+    t: f64, t_dot: f64, v: f64, half_length: f64, half_width: f64,
+    car: &crate::perception::PerceivedCar, decel: f64,
+) -> bool {
+    let side = car.t - t;
+    let sweep = ((t_dot - car.t_dot) * side.signum()).max(0.0);
+    let lateral_room = side.abs() - half_width - car.half_width - 1.25 * sweep;
+    if lateral_room <= 1.55 || car.ds <= 0.0 || car.s_dot <= 0.0 {
+        return false;
+    }
+    let gap = car.ds - half_length - car.half_length;
+    let closing = (v - car.s_dot).max(0.0);
+    // 4 m after reaction plus the room to match speeds at 6 m/s².
+    let lag = closing * START_T_ACC_S + 0.5 * decel * START_T_ACC_S.powi(2);
+    let needed = 4.0 + lag + (closing + decel * START_T_ACC_S).powi(2) / 12.0;
+    let pulling_away = car.s_dot - v > decel * START_T_ACC_S;
+    gap > needed || (pulling_away && sweep < 0.45 && gap > -0.5)
+}
+
 /// APP1 fix S8/S8a: the start-phase yield of a trailing car (only at `v >= 30 m/s`), `(speed cap, car id)` of the most
 /// restrictive car ahead within `0 < ds <= L + v T_ACC + extra` that is not beside the ego and
 /// must cross the ego's lateral position to reach the line (`t_line(ds)`): it is followed at the
@@ -3625,6 +3648,24 @@ mod start_yield_tests {
 
     fn moving(id: u32, ds: f64, t: f64, t_dot: f64) -> PerceivedCar {
         PerceivedCar { t_dot, ..car(id, ds, t, 40.0) }
+    }
+
+    #[test]
+    fn extra_yield_coast_needs_both_lateral_and_relative_speed_room() {
+        for sign in [-1.0, 1.0] {
+            let coast = |c: PerceivedCar, decel| {
+                separated_yield(-sign * 2.0, 0.0, 40.0, 2.3, 1.0, &c, decel)
+            };
+            let ahead = car(12, 12.0, sign * 2.5, 40.0);
+            assert!(coast(ahead, 0.0));
+            assert!(!coast(PerceivedCar { t_dot: -sign, ..ahead }, 0.0));
+            assert!(!coast(PerceivedCar { t: sign, ..ahead }, 0.0));
+            assert!(!coast(PerceivedCar { s_dot: 33.0, ..ahead }, 0.0));
+            let escaping = car(12, 5.0, sign * 2.5, 43.5);
+            assert!(coast(escaping, 0.0));
+            assert!(!coast(escaping, 10.0));
+            assert!(!coast(PerceivedCar { ds: 2.0, ..escaping }, 0.0));
+        }
     }
 
     #[test]

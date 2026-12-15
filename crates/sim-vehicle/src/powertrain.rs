@@ -53,7 +53,14 @@ pub(crate) struct Powertrain {
     /// 直近ステップのエンジン機械出力 [W]（燃料モデル有効時のみ更新。無効なら常に `0`）。
     pub engine_power_w: f64,
     /// One-shot coupling on the spectator grid, never a later hairpin.
-    pub grid_launch: bool,
+    launch: Launch,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Launch {
+    Off,
+    Slipping,
+    Coupled,
 }
 
 impl Powertrain {
@@ -64,15 +71,19 @@ impl Powertrain {
             shift_timer: 0.0,
             limiter_active: false,
             engine_power_w: 0.0,
-            grid_launch: false,
+            launch: Launch::Off,
         }
+    }
+
+    pub(crate) fn arm_grid(&mut self) {
+        self.launch = Launch::Slipping;
     }
 
     /// Effective rotating load per driven wheel during launch. The coupled
     /// share is a calibration, not the full locked flywheel: tyre relaxation,
     /// clutch slip and gearbox compliance leave some motion uncoupled.
     pub(crate) fn launch_inertia(&self, p: &VehicleParams, driven: f64, clutch: f64) -> f64 {
-        if !self.grid_launch || clutch >= 1.0 || self.limiter_active {
+        if self.launch != Launch::Coupled || clutch >= 1.0 || self.limiter_active {
             return 0.0;
         }
         const COUPLED_SHARE: f64 = 0.30;
@@ -134,7 +145,7 @@ pub(crate) fn step_powertrain(
     }
     let shifting = pt.shift_timer > 0.0;
     if pt.gear != 1 {
-        pt.grid_launch = false;
+        pt.launch = Launch::Off;
     }
 
     let ratio = pt.total_ratio(p);
@@ -187,10 +198,25 @@ pub(crate) fn step_powertrain(
     }
 
     // 自由回転（クラッチ切断側の挙動）。
-    pt.engine_omega += engine_torque / p.engine.inertia * dt;
+    // Until the shafts meet, transfer only the coupled share. Subtract
+    // that same torque from acceleration of the engine; applying the old
+    // lerp while slipping would collapse the staged revs at first bite.
+    let slipping = pt.launch == Launch::Slipping && ratio > 0.0
+        && pt.engine_omega > driveline_omega && !shifting;
+    let mut clutch_torque = engine_torque * engaged;
+    if slipping {
+        clutch_torque = clutch_torque.max(0.0);
+        pt.engine_omega += (engine_torque - clutch_torque) / p.engine.inertia * dt;
+        pt.engine_omega = pt.engine_omega.max(driveline_omega);
+    } else {
+        pt.engine_omega += engine_torque / p.engine.inertia * dt;
+        if pt.launch == Launch::Slipping && engaged > 0.0 && !shifting {
+            pt.launch = Launch::Coupled;
+        }
+    }
 
     // クラッチ結合。engaged = 1 で完全にドライブラインへ拘束される。
-    if ratio != 0.0 {
+    if ratio != 0.0 && !slipping {
         pt.engine_omega = lerp(pt.engine_omega, driveline_omega, engaged.clamp(0.0, 1.0));
     }
     // アイドル以下には落ちない（エンストは Phase 1B の対象外）。
@@ -201,7 +227,6 @@ pub(crate) fn step_powertrain(
 
     // --- 車輪へ配分 --------------------------------------------------------------------
     // clutch_torque = engine_torque * (1 - clutch)
-    let clutch_torque = engine_torque * engaged;
     let axle_torque = clutch_torque * ratio * p.drivetrain.driveline_efficiency;
 
     let mut wheel_torque = [0.0; 4];
@@ -335,6 +360,49 @@ mod tests {
 
     #[test]
     #[cfg(feature = "serde")]
+    fn staging_only_drives_at_bite_and_never_rearms_after_lock() {
+        for json in [
+            include_str!("../../../assets/vehicles/gt3_crest.spec.json"),
+            include_str!("../../../assets/vehicles/gt3_flare.spec.json"),
+            include_str!("../../../assets/vehicles/gt3_ion.spec.json"),
+            include_str!("../../../assets/vehicles/gt3_mesa.spec.json"),
+            include_str!("../../../assets/vehicles/gt3_ridge.spec.json"),
+            include_str!("../../../assets/vehicles/road_gr86.spec.json"),
+            include_str!("../../../assets/vehicles/road_fl5.spec.json"),
+            include_str!("../../../assets/vehicles/road_gtr.spec.json"),
+        ] {
+            let p = VehicleParams::from_json_str(json).unwrap();
+            let d = Derived::new(&p);
+            let mut pt = Powertrain::new(p.engine.idle_rpm);
+            pt.gear = 1;
+            pt.arm_grid();
+            let dt = 1.0 / 60.0;
+            let held = ControlInput { gear: 1, throttle: 0.50, clutch: 1.0, brake: 1.0,
+                                      ..ControlInput::default() };
+            let rev = step_powertrain(&p, &d, &mut pt, &held, &[0.0; 4], None, dt, 1.0);
+            assert_eq!(rev.wheel_torque, [0.0; 4]);
+            assert!(rev.engine_rpm > p.engine.idle_rpm);
+            let bite = ControlInput { gear: 1, throttle: 1.0, clutch: 0.23,
+                                      ..ControlInput::default() };
+            let available = torque_at_rpm(&p.engine.torque_curve, rev.engine_rpm);
+            let rpm_free = pt.engine_omega;
+            let pull = step_powertrain(&p, &d, &mut pt, &bite, &[0.0; 4], None, dt, 1.0);
+            let engine = (pt.engine_omega - rpm_free) * p.engine.inertia / dt;
+            let wheels = pull.wheel_torque.iter().sum::<f64>()
+                / (pt.total_ratio(&p) * p.drivetrain.driveline_efficiency);
+            assert!(wheels > 0.0 && pull.engine_rpm >= rev.engine_rpm);
+            assert!((available - engine - wheels).abs() < 1e-8);
+            assert_eq!(pt.launch_inertia(&p, d.driven_count, 0.0), 0.0);
+            let spin = 1.1 * pt.engine_omega / pt.total_ratio(&p);
+            step_powertrain(&p, &d, &mut pt, &bite, &[spin; 4], None, dt, 1.0);
+            assert_eq!(pt.launch, Launch::Coupled);
+            step_powertrain(&p, &d, &mut pt, &bite, &[0.0; 4], None, dt, 1.0);
+            assert_eq!(pt.launch, Launch::Coupled);
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "serde")]
     fn reflected_load_is_shared_only_until_first_upshift() {
         let p = VehicleParams::from_json_str(include_str!(
             "../../../assets/vehicles/gt_proto_a.spec.json"
@@ -344,7 +412,7 @@ mod tests {
         pt.gear = 1;
         let load = |pt: &Powertrain, clutch| pt.launch_inertia(&p, d.driven_count, clutch);
         assert_eq!(load(&pt, 0.0), 0.0);
-        pt.grid_launch = true;
+        pt.launch = Launch::Coupled;
         assert_eq!(load(&pt, 1.0), 0.0);
         assert!(load(&pt, 0.0) > 0.0);
         assert_eq!(load(&pt, 0.5), load(&pt, 0.0) * 0.5);

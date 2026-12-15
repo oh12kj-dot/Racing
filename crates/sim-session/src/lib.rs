@@ -991,6 +991,8 @@ pub struct RaceSession {
     rules: PitRules,
     arm: StrategyArm,
     green_tick: Option<u64>,
+    /// Only a staged, dry GT3 field; not a pit hold, retirement or restart.
+    gt3_grid: bool,
     last_blue: Vec<Option<BlueFlagSignal>>,
     /// Per car: `cross[k]` is the sim tick at which `laps_completed` became `k + 1`.
     cross: Vec<Vec<u64>>,
@@ -1290,7 +1292,7 @@ impl RaceSession {
                     Some(2.0 * REAL_GRID_POSITION_M),
                     // The two columns remain parallel until the first bend
                     // clears, instead of converging on the solo line at green.
-                    |s| if formula_grid { 0.0 } else { trajectory.t_at(s) },
+                    |s| if formula_grid || gt3_grid { 0.0 } else { trajectory.t_at(s) },
                     |s| corridor.white_bounds(s),
                 )
                 .map_err(SessionError::Grid)?
@@ -1473,6 +1475,7 @@ impl RaceSession {
             rules,
             arm,
             green_tick: None,
+            gt3_grid,
             last_blue: vec![None; CARS],
             cross: vec![Vec::new(); CARS],
             results: CheckerResults::new(config.total_laps, config.pit_call_policy),
@@ -1600,7 +1603,17 @@ impl RaceSession {
         let overrides: Vec<Option<ControlInput>> = (0..CARS)
             .map(|i| {
                 (self.rc.is_held(i) && !(self.hazard_latched[i] && self.hold_start[i].is_none()))
-                    .then_some(STATIONARY_HOLD)
+                    .then(|| {
+                        let mut hold = STATIONARY_HOLD;
+                        // Hold rpm against the open clutch until each driver's
+                        // reaction expires. Do not inject revs or drive torque.
+                        if self.gt3_grid && self.green_tick.is_none_or(|green| tick - green < 60) {
+                            let car = &self.world.vehicles()[i].vehicle;
+                            let target = 0.43 * car.params().engine.limiter_rpm;
+                            hold.throttle = ((target - car.state().engine_rpm) / 700.0).clamp(0.0, 0.65);
+                        }
+                        hold
+                    })
             })
             .collect();
         self.world.step_sim_tick_with_overrides(&overrides);
