@@ -451,6 +451,63 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
                     Batch[Pad].Quad(Surface(X0,Y0),Surface(X1,Y0),Surface(X1,Y1),Surface(X0,Y1));
                 }
             }
+            if (FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1)
+            {
+                // Visual-only paddock yard behind the office row: textured
+                // working pavement, painted bays, a few transporters and
+                // equipment. Fully deterministic from the bay index.
+                constexpr int32 NX=3, NY=5;
+                const double Y0=24.6, Depth=17.5;
+                auto Yard=[&](double X,double Y)
+                {
+                    FVector P=Track.ToUe(S+X,Front+Y,0.);
+                    P.Z=Scene.Height(P.X,P.Y)+2.;
+                    return P;
+                };
+                for(int32 K=0;K<NX;++K)
+                    for(int32 J=0;J<NY;++J)
+                    {
+                        const double XA=-Spacing*.5+Spacing*K/NX, XB=XA+Spacing/NX;
+                        const double YA=Y0+Depth*J/NY, YB=YA+Depth/NY;
+                        Batch[ServiceRoad].Quad(Yard(XA,YA),Yard(XA,YB),Yard(XB,YB),Yard(XB,YA));
+                    }
+                // Painted bay lines on a slightly raised strip.
+                for(int32 L=0;L<4;++L)
+                {
+                    const double X=-Spacing*.5+Spacing*(L+.5)/4.-.06;
+                    for(int32 J=0;J<4;++J)
+                    {
+                        const double YA=Y0+1.0+J*3.9, YB=YA+3.4;
+                        FVector A=Yard(X,YA),B=Yard(X,YB),C=Yard(X+.12,YB),D=Yard(X+.12,YA);
+                        for(FVector* V:{&A,&B,&C,&D}) V->Z+=1.5;
+                        Batch[Stripe].Quad(A,B,C,D);
+                    }
+                }
+                if(I%4==0)
+                {
+                    // Transporter: trailer box with dark cab, parked along the yard.
+                    const double Z=Foundation(Scene,F,3.3,Y0+13.0);
+                    F.Box(Batch[ServiceRoad],-3.3,3.3,Y0+3.0,Y0+13.0,Z,0.04);
+                    F.Box(Batch[WhiteClad],-2.6,2.6,Y0+4.2,Y0+13.0,.55,3.75);
+                    F.Box(Batch[RoofMetal],-2.65,2.65,Y0+4.1,Y0+13.1,3.75,3.88);
+                    F.Box(Batch[Stripe],-2.62,2.62,Y0+4.3,Y0+12.9,1.9,2.25);
+                    F.Box(Batch[Steel],-2.2,2.2,Y0+13.1,Y0+13.2,.8,2.9);
+                    F.Box(Batch[DeepGlass],-1.9,1.9,Y0+3.2,Y0+4.1,1.5,2.5);
+                    F.Box(Batch[Steel],-2.2,2.2,Y0+3.2,Y0+4.1,.55,1.5);
+                }
+                else if(I%4==2)
+                {
+                    // Tyre racks and a toolbox cart rather than a vehicle.
+                    for(int32 R=0;R<3;++R)
+                    {
+                        const double X=-2.6+R*2.6;
+                        F.Box(Batch[Steel],X-.8,X+.8,Y0+4.0,Y0+5.2,.04,.12);
+                        for(int32 T=0;T<4;++T)
+                            F.Box(Batch[CrowdDark],X-.55,X+.55,Y0+4.2,Y0+5.0,.12+T*.32,.40+T*.32);
+                    }
+                    F.Box(Batch[Orange],-1.0,1.0,Y0+9.0,Y0+9.9,.04,1.0);
+                }
+            }
             if(I%4==1 || I%4==2)
             {
                 const double Z=Foundation(Scene,F,5.40,24.0);
