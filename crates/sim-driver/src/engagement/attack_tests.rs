@@ -193,6 +193,9 @@ impl Fx {
 struct Scene {
     ego_s: f64,
     v: f64,
+    /// Override (car id, track-relative yaw, lateral velocity).
+    peer_motion: Option<(u32, f64, f64)>,
+    ego_heading_error: f64,
     cars: Vec<(u32, f64, f64, f64)>,
     lateral: Option<(PathOwner, LateralPath)>,
     fresh: bool,
@@ -227,6 +230,8 @@ impl Scene {
         Scene {
             ego_s,
             v: V,
+            peer_motion: None,
+            ego_heading_error: 0.0,
             cars: vec![(1, ds, 0.0, V - closing)],
             lateral: None,
             fresh: true,
@@ -301,6 +306,10 @@ impl<'a> Run<'a> {
                 if id == 1 {
                     c.half_width = sc.lead_hw;
                 }
+                if let Some((_, yaw, velocity)) = sc.peer_motion.filter(|m| m.0 == id) {
+                    c.yaw_rel = yaw;
+                    c.t_dot = velocity;
+                }
                 c
             })
             .collect();
@@ -325,6 +334,7 @@ impl<'a> Run<'a> {
             s: sc.ego_s,
             t: ego_t,
             speed: sc.v,
+            heading_error: sc.ego_heading_error,
             ..PerceivedSelf::zeroed()
         };
         let pred = PredictCtx {
@@ -2537,4 +2547,400 @@ fn release_maintains_its_line_without_giving_way_to_a_separated_follower() {
         sc.cars.push((4, 9.0, 0.0, 8.0));
         assert!(check(&sc, DriverMode::FreeAir, 1).is_some());
     }
+}
+
+/// Freeze the observed relative formation, as when two drivers are slowing
+/// for each other instead of maintaining pace in two clear corridors.
+fn release_scene(fx: &Fx, offset: f64) -> Scene {
+    let s = fx
+        .stations()
+        .find(|&s| {
+            fx.profile.v_at(s) >= 42.0
+                && fx.trajectory.t_at(s).abs() < 2.0
+                && [-8.0, 5.5, 12.0].iter().all(|&ds| {
+                    (fx.trajectory.t_at(fx.track.wrap_s(s + ds)) - fx.trajectory.t_at(s)).abs()
+                        < 0.25
+                })
+        })
+        .expect("a straight with room either side");
+    let mut sc = Scene::tow(s, 90.0, 0.0);
+    sc.ego_t = fx.trajectory.t_at(s) + offset;
+    sc.v = 16.0;
+    sc.snap_age = 16;
+    sc.lateral = Some((
+        PathOwner::Engagement,
+        LateralPath::Offset(OffsetPath {
+            start_s: fx.track.wrap_s(s - 12.0),
+            start_offset: offset,
+            target: offset * 0.9,
+            l_trans: 80.0,
+        }),
+    ));
+    sc.cars.push((2, -3.5, -offset, 14.0));
+    sc
+}
+
+fn held_release(fx: &Fx, offset: f64, opponent: u32) -> Run<'_> {
+    let mut r = Run::new(fx);
+    r.tick = 1200;
+    r.m.set_ownership(true);
+    r.m.release = Some((offset, 10, opponent));
+    r
+}
+
+#[test]
+fn trailing_queue_does_not_grant_a_merge_or_bid_down_the_speed() {
+    let fx = Fx::new();
+    for offset in [-1.6, 1.6] {
+        let mut sc = release_scene(&fx, offset);
+        let mut r = held_release(&fx, offset, 1);
+        r.step_mode(&sc, DriverMode::FreeAir);
+        assert_eq!(r.m.abort_speed_cap(), Some(15.0));
+        for _ in 0..18 {
+            r.step_mode(&sc, DriverMode::FreeAir);
+            assert_eq!(r.m.target_offset(), Some(offset));
+            assert_eq!(r.m.status().return_decision, "path_in_motion");
+        }
+        assert_eq!(r.m.abort_speed_cap(), None);
+        assert_eq!(r.m.status().decision, "release_rear_progress");
+
+        // Discontinuous evidence cannot inherit the old proof.
+        sc.fresh = false;
+        r.step_mode(&sc, DriverMode::FreeAir);
+        assert_eq!(r.m.abort_speed_cap(), Some(15.0));
+        sc.fresh = true;
+        r.step_mode(&sc, DriverMode::FreeAir);
+        assert_eq!(r.m.abort_speed_cap(), Some(15.0));
+
+        // At the end of the offset transition a follower obstructs
+        // the return. It still must not obstruct progress along our side.
+        let mut blocked = held_release(&fx, offset, 1);
+        sc.lateral = Some((
+            PathOwner::Engagement,
+            LateralPath::Offset(OffsetPath {
+                start_s: fx.track.wrap_s(sc.ego_s - 100.0),
+                start_offset: offset,
+                target: offset,
+                l_trans: 80.0,
+            }),
+        ));
+        sc.cars[1] = (2, -6.5, 0.0, 15.0);
+        for _ in 0..18 {
+            blocked.step_mode(&sc, DriverMode::FreeAir);
+        }
+        assert_eq!(blocked.m.status().return_decision, "traffic");
+        assert_eq!(blocked.m.target_offset(), Some(offset));
+        assert_eq!(blocked.m.abort_speed_cap(), None);
+    }
+}
+
+/// A following pair can have the same closing speed, but only the nearer
+/// one can actually catch us across the perception and reaction windows.
+#[test]
+fn a_second_catching_car_is_checked_by_distance_as_well_as_speed() {
+    let fx = Fx::new();
+    for offset in [-1.6, 1.6] {
+        let mut sc = release_scene(&fx, offset);
+        sc.v = 18.0;
+        sc.cars[1] = (2, -7.5, -offset, 18.5);
+        sc.cars.push((3, -16.5, -offset, 20.5));
+        let mut r = held_release(&fx, offset, 1);
+        for _ in 0..18 {
+            r.step_mode(&sc, DriverMode::FreeAir);
+        }
+        assert_eq!(r.m.status().return_decision, "path_in_motion");
+        assert_eq!(r.m.target_offset(), Some(offset));
+        assert_eq!(r.m.abort_speed_cap(), None);
+
+        // The same second car can now reach our rear. The nearest peer
+        // is still #2. This must revoke proof immediately, not after a dwell.
+        sc.cars[2].1 = -9.0;
+        r.step_mode(&sc, DriverMode::FreeAir);
+        assert_eq!(r.m.abort_speed_cap(), Some(17.5));
+        sc.cars[2].1 = -16.5;
+        r.step_mode(&sc, DriverMode::FreeAir);
+        assert_eq!(r.m.abort_speed_cap(), Some(17.5));
+        for _ in 0..18 {
+            r.step_mode(&sc, DriverMode::FreeAir);
+        }
+        assert_eq!(r.m.abort_speed_cap(), None);
+        sc.suppressed = true;
+        r.step_mode(&sc, DriverMode::FreeAir);
+        assert_eq!(r.m.status().decision, "release_suppressed");
+        sc.suppressed = false;
+        r.step_mode(&sc, DriverMode::FreeAir);
+        assert_eq!(r.m.abort_speed_cap(), Some(17.5));
+    }
+}
+
+#[test]
+fn a_legal_kerb_is_not_a_license_to_accelerate_further_off_the_road() {
+    let fx = Fx::new();
+    let s = 3720.0;
+    let frame = fx.track.frame_at(s);
+    let mut sc = Scene::tow(s, 90.0, 0.0);
+    sc.v = 16.0;
+    sc.snap_age = 16;
+    sc.ego_t = frame.width_left - 0.65;
+    let offset = sc.ego_t - fx.trajectory.t_at(s);
+    sc.lateral = Some((
+        PathOwner::Engagement,
+        LateralPath::Offset(OffsetPath {
+            start_s: s - 12.0,
+            start_offset: offset,
+            target: offset - 0.1,
+            l_trans: 80.0,
+        }),
+    ));
+    sc.cars.push((2, -8.5, 3.5 - fx.trajectory.t_at(s - 8.5), 14.0));
+    let mut r = held_release(&fx, offset, 1);
+    sc.ego_heading_error = 0.02 - fx.trajectory.heading_offset_at(s);
+    for _ in 0..20 {
+        r.step_mode(&sc, DriverMode::FreeAir);
+        assert_eq!(r.m.abort_speed_cap(), Some(15.0));
+    }
+    sc.ego_heading_error = -0.02 - fx.trajectory.heading_offset_at(s);
+    for _ in 0..20 {
+        r.step_mode(&sc, DriverMode::FreeAir);
+    }
+    assert_eq!(r.m.abort_speed_cap(), None);
+    assert_eq!(r.m.target_offset(), Some(offset));
+
+    // Once separation is established a drift pauses acceleration, not
+    // a renewed bid against the slower rear car. A real overlap supersedes it.
+    sc.ego_heading_error = 0.02 - fx.trajectory.heading_offset_at(s);
+    r.step_mode(&sc, DriverMode::FreeAir);
+    assert_eq!(r.m.abort_speed_cap(), Some(sc.v));
+    sc.cars[1].1 = -1.5;
+    r.step_mode(&sc, DriverMode::FreeAir);
+    assert_eq!(r.m.abort_speed_cap(), Some(15.0));
+}
+
+/// A fraction of a fast section's reference pace can still be race
+/// speed. Require a plausible approach to the yield floor at current grip.
+#[test]
+fn a_slow_fraction_of_a_fast_profile_does_not_establish_a_queue() {
+    let fx = Fx::new();
+    for offset in [-1.6, 1.6] {
+        let mut sc = release_scene(&fx, offset);
+        sc.v = 23.0;
+        // A Formula car could physically brake this hard, but the
+        // distance to the floor at ordinary approach braking is too long.
+        sc.a_brake = 14.0;
+        sc.cars[1] = (2, -8.0, -offset, 22.0);
+        assert!(sc.v < fx.profile.v_at(sc.ego_s) * 0.6);
+        let mut r = held_release(&fx, offset, 1);
+        for _ in 0..24 {
+            r.step_mode(&sc, DriverMode::FreeAir);
+            assert_eq!(r.m.abort_speed_cap(), Some(21.0));
+        }
+
+        // At the same speed and gaps a driver with little deliverable
+        // braking cannot yet reach the floor within one response horizon.
+        sc.v = 18.0;
+        sc.cars[1].3 = 17.0;
+        sc.a_brake = 2.0;
+        for _ in 0..24 {
+            r.step_mode(&sc, DriverMode::FreeAir);
+            assert_eq!(r.m.abort_speed_cap(), Some(16.0));
+        }
+        sc.a_brake = A_BRAKE;
+        for _ in 0..24 {
+            r.step_mode(&sc, DriverMode::FreeAir);
+        }
+        assert_eq!(r.m.abort_speed_cap(), None);
+
+        // Once the two drivers have begun to escape, do not re-create
+        // the reciprocal cap when crossing the recognition threshold.
+        sc.v = 23.0;
+        sc.cars[1].3 = 22.0;
+        r.step_mode(&sc, DriverMode::FreeAir);
+        assert_eq!(r.m.abort_speed_cap(), None);
+        assert_eq!(r.m.target_offset(), Some(offset));
+    }
+}
+
+#[test]
+fn a_transition_with_space_behind_is_not_a_rolling_queue() {
+    let fx = Fx::new();
+    for offset in [-1.6, 1.6] {
+        let mut sc = release_scene(&fx, offset);
+        let mut r = held_release(&fx, offset, 1);
+        sc.cars[1].1 = -13.0;
+        for _ in 0..20 {
+            r.step_mode(&sc, DriverMode::FreeAir);
+            assert_eq!(r.m.status().return_decision, "path_in_motion");
+            assert_eq!(r.m.status().decision, "release_yield");
+            assert_eq!(r.m.abort_speed_cap(), Some(15.0));
+        }
+        // A genuine following gap is required across the confirmation,
+        // not just for one noisy observation.
+        sc.cars[1].1 = -6.6;
+        for _ in 0..8 {
+            r.step_mode(&sc, DriverMode::FreeAir);
+        }
+        sc.cars[1].1 = -13.0;
+        r.step_mode(&sc, DriverMode::FreeAir);
+        sc.cars[1].1 = -6.6;
+        for _ in 0..8 {
+            r.step_mode(&sc, DriverMode::FreeAir);
+            assert_eq!(r.m.abort_speed_cap(), Some(15.0));
+        }
+        for _ in 0..10 {
+            r.step_mode(&sc, DriverMode::FreeAir);
+        }
+        assert_eq!(r.m.abort_speed_cap(), None);
+        // An established escape must not re-lock as the gap opens.
+        sc.cars[1].1 = -13.0;
+        r.step_mode(&sc, DriverMode::FreeAir);
+        assert_eq!(r.m.status().decision, "release_rear_progress");
+        assert_eq!(r.m.abort_speed_cap(), None);
+        assert_eq!(r.m.target_offset(), Some(offset));
+    }
+}
+
+#[test]
+fn a_still_moving_lateral_path_needs_the_full_clear_road_buffer() {
+    let fx = Fx::new();
+    let mut sc = release_scene(&fx, 1.6);
+    sc.cars.push((3, 24.0, 0.0, 22.0));
+    let mut r = held_release(&fx, 1.6, 1);
+    for _ in 0..20 {
+        r.step_mode(&sc, DriverMode::FreeAir);
+        assert_eq!(r.m.status().return_decision, "path_in_motion");
+        assert_eq!(r.m.abort_speed_cap(), Some(15.0));
+    }
+    sc.cars[2].1 = 35.0;
+    for _ in 0..20 {
+        r.step_mode(&sc, DriverMode::FreeAir);
+    }
+    assert_eq!(r.m.abort_speed_cap(), None);
+    sc.cars[2].1 = 24.0;
+    r.step_mode(&sc, DriverMode::FreeAir);
+    assert_eq!(r.m.abort_speed_cap(), Some(15.0));
+    assert_eq!(r.m.target_offset(), Some(1.6));
+}
+
+#[test]
+fn release_preserves_actual_threats_even_after_a_long_hold() {
+    let fx = Fx::new();
+    for offset in [-1.6, 1.6] {
+        let sc = release_scene(&fx, offset);
+        let check = |sc: &Scene, mode, opponent| {
+            let mut r = held_release(&fx, offset, opponent);
+            for _ in 0..45 {
+                r.step_mode(sc, mode);
+                assert_eq!(r.m.target_offset(), Some(offset));
+                assert_eq!(r.m.status().decision, "release_yield");
+                assert!(r.m.abort_speed_cap().is_some());
+            }
+        };
+        check(&sc, DriverMode::Recovering, 1);
+        check(&sc, DriverMode::FreeAir, 2);
+        for (ds, t, v) in [
+            (6.0, 0.0, 0.0),       // stopped car ahead
+            (-1.0, -offset, 14.0), // still alongside
+            (-3.5, 0.0, 14.0),     // bodies overlap
+            (-6.0, 0.0, 19.0),     // closing during delay
+        ] {
+            let mut risk = sc.clone();
+            risk.cars[1] = (2, ds, t, v);
+            check(&risk, DriverMode::FreeAir, 1);
+        }
+        for (yaw, lateral_speed) in [(0.8, 0.0), (0.0, offset * 3.0)] {
+            let mut risk = sc.clone();
+            risk.peer_motion = Some((2, yaw, lateral_speed));
+            check(&risk, DriverMode::FreeAir, 1);
+        }
+        let mut edge = sc.clone();
+        let (right, left) = fx.corridor.limit_bounds(sc.ego_s);
+        edge.ego_t = if offset > 0.0 {
+            left - HW / 2.0
+        } else {
+            right + HW / 2.0
+        };
+        check(&edge, DriverMode::FreeAir, 1);
+        let mut blocked = sc.clone();
+        blocked.cars.push((3, 9.0, offset, 2.0));
+        check(&blocked, DriverMode::FreeAir, 1);
+        let mut stale = sc.clone();
+        stale.snap_age = 30;
+        check(&stale, DriverMode::FreeAir, 1);
+    }
+}
+
+#[test]
+fn pit_box_neighbour_is_not_a_speed_reference_but_a_merge_or_crossing_is() {
+    let mut fx = Fx::new();
+    let pit = sim_track::PitLaneDef::from_json_str(include_str!(
+        "../../../../assets/tracks/aoyama_ring.pit.json"
+    ))
+    .expect("bundled pit lane loads");
+    fx.track.attach_pit_lane(pit);
+    let separated = |s, t, v, lateral_v| {
+        let mut c = fx.lead_car(2, 3900.0, 0.0, 0.0, v);
+        c.s = s;
+        c.t = t;
+        c.t_dot = lateral_v;
+        super::release_pace::separated_pit_traffic(&fx.track, &fx.corridor, &c, 0.25)
+    };
+    assert!(separated(3924.85, 19.89, 0.0, 0.0));
+    assert!(separated(3927.14, 15.3, 9.42, -1.33));
+    assert!(!separated(3745.0, 13.0, 16.0, 0.0));
+    assert!(!separated(115.0, 15.0, 16.0, 0.0));
+    assert!(!separated(3900.0, 15.0, 16.0, -8.0));
+    assert!(!separated(3900.0, 4.5, 16.0, 0.0));
+
+    // The stationary neighbour in the box must not impose its 15 m/s
+    // release floor. Keep the on-track peer and the blocked offset.
+    let mut sc = Scene::tow(3918.0, 90.0, 0.0);
+    sc.ego_t = 3.5;
+    sc.v = 46.0;
+    sc.snap_age = 15;
+    sc.lateral = Some((
+        PathOwner::Engagement,
+        LateralPath::Offset(OffsetPath {
+            start_s: 3906.0,
+            start_offset: -0.2,
+            target: -0.2,
+            l_trans: 80.0,
+        }),
+    ));
+    sc.cars
+        .push((2, 6.85, 19.89 - fx.trajectory.t_at(3924.85), 0.0));
+    sc.cars
+        .push((3, -9.0, 4.0 - fx.trajectory.t_at(3909.0), 44.0));
+    let mut r = held_release(&fx, -0.2, 1);
+    r.step(&sc);
+    assert_eq!(r.m.abort_speed_cap(), Some(43.0));
+    assert_eq!(r.m.target_offset(), Some(-0.2));
+    sc.cars[1].2 = 4.5 - fx.trajectory.t_at(3924.85);
+    r.step(&sc);
+    assert_eq!(r.m.abort_speed_cap(), Some(15.0));
+}
+
+#[test]
+fn changing_the_nearest_peer_restarts_confirmation() {
+    let fx = Fx::new();
+    let mut sc = release_scene(&fx, 1.6);
+    sc.cars.push((3, -55.0, -1.6, 14.0));
+    let mut r = held_release(&fx, 1.6, 1);
+    for _ in 0..18 {
+        r.step_mode(&sc, DriverMode::FreeAir);
+    }
+    assert_eq!(r.m.abort_speed_cap(), None);
+    sc.cars[1].1 = -55.0;
+    sc.cars[2].1 = -3.5;
+    r.step_mode(&sc, DriverMode::FreeAir);
+    assert_eq!(r.m.abort_speed_cap(), Some(15.0));
+    for _ in 0..18 {
+        r.step_mode(&sc, DriverMode::FreeAir);
+    }
+    assert_eq!(r.m.abort_speed_cap(), None);
+    sc.cars[1].1 = -5.0;
+    sc.cars[1].2 = 1.4;
+    sc.cars[1].3 = 19.5;
+    r.step_mode(&sc, DriverMode::FreeAir);
+    assert_eq!(r.m.status().decision, "release_yield");
+    assert!(r.m.abort_speed_cap().is_some());
 }

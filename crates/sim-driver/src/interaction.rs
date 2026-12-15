@@ -69,7 +69,7 @@ pub(crate) const PRESSURE_H_BASE_S: f64 = 0.20;
 /// Aggression span of the Pressure time gap [s].
 pub(crate) const PRESSURE_H_SPAN_S: f64 = 0.20;
 /// Reference deceleration of the look-ahead [m/s^2].
-const LOOK_REF_DECEL_MPS2: f64 = 4.0;
+pub(crate) const LOOK_REF_DECEL_MPS2: f64 = 4.0;
 /// Margin of the look-ahead [m].
 const LOOK_MARGIN_M: f64 = 20.0;
 /// Shortest look-ahead [m].
