@@ -635,6 +635,12 @@ impl World {
         self.attach_reserved_lines(specs, step_m, 0.72)
     }
 
+    /// The app's dry ROAD grid uses an 80% planning envelope. The legacy
+    /// single-car probe and other venues keep their original 72% allowance.
+    pub fn attach_road_grid_lines(&mut self, specs: &[VehicleParams], step_m: f64) -> Result<(), String> {
+        self.attach_reserved_lines(specs, step_m, 0.80)
+    }
+
     /// The single-seater needs room for simultaneous braking and turn-in:
     /// at speed, the steady-state line alone assumes too much lateral reserve.
     pub fn attach_spectator_formula_line(&mut self, car: &VehicleParams, step_m: f64) -> Result<(), String> {
@@ -987,6 +993,16 @@ impl World {
     pub fn prepare_formula_grid(&mut self, car: &VehicleParams) {
         for driver in self.drivers.iter_mut().flatten() {
             driver.prepare_formula_grid(car);
+        }
+    }
+
+    /// Read each car's real torque map and arm staging once at spawn.
+    pub fn prepare_road_grid(&mut self) {
+        for (entry, driver) in self.vehicles.iter_mut().zip(&mut self.drivers) {
+            if let Some(driver) = driver {
+                driver.prepare_road_grid(entry.vehicle.params());
+                entry.vehicle.prepare_grid_launch();
+            }
         }
     }
 

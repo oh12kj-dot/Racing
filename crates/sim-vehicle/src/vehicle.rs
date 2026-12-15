@@ -290,6 +290,11 @@ impl Vehicle {
         &self.params
     }
 
+    /// Arm first-gear reflected inertia once when placed on the starting grid.
+    pub fn prepare_grid_launch(&mut self) {
+        self.powertrain.arm_grid();
+    }
+
     /// How the tyres combine slips from now on (a parameter, not a state;
     /// `docs/overtaking-v3-s1.md`).
     pub fn set_combined_slip(&mut self, mode: CombinedSlip) {
@@ -624,6 +629,9 @@ impl Vehicle {
         let mut acc_slip_long = [0.0f64; 4];
         let mut acc_slip_lat = [0.0f64; 4];
 
+        let launch_inertia = self.powertrain.launch_inertia(
+            &self.params, self.derived.driven_count, input.clutch,
+        );
         let sub_dt = dt / f64::from(WHEEL_SUBSTEPS);
         let mut acc_long = [0.0f64; 4];
         let mut acc_lat = [0.0f64; 4];
@@ -634,7 +642,8 @@ impl Vehicle {
         for _ in 0..WHEEL_SUBSTEPS {
             for w in WheelIndex::ALL {
                 let i = w as usize;
-                let inertia = self.derived.wheel_inertia[i];
+                let inertia = self.derived.wheel_inertia[i]
+                    + if self.derived.driven[i] { launch_inertia } else { 0.0 };
                 let radius = self.derived.tyre_radius[i];
                 let contact = &contacts[i];
 
