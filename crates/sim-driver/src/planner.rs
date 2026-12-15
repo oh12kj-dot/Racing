@@ -934,13 +934,29 @@ impl Planner {
                     if d1 < 0.5 * track.length() { d1 + track.length() } else { d1 }
                 });
                 if lp.is_complete(track, s) {
-                    self.lateral = None;
-                    self.owner = PathOwner::Scenario;
+                    let t = lp.target();
+                    if t == 0.0 {
+                        self.lateral = None;
+                        self.owner = PathOwner::Scenario;
+                    } else {
+                        self.lateral = Some(LateralPath::Offset(OffsetPath {
+                            start_s: s, start_offset: t, target: t, l_trans: CONSTANT_HOLD_SPAN_M,
+                        }));
+                    }
                 } else if lp.merge.is_none() {
                     let v0 = perceived.speed.max(0.0);
                     let g = lp.g(x).0;
                     let wanted = !lp.paired_hold(track, s) && lane_trigger(v0, x);
-                    if self.start_travel >= lap1_end {
+                    let racing_request = matches!(self.target_owner,
+                        PathOwner::Engagement | PathOwner::Avoidance | PathOwner::BlueFlag);
+                    if racing_request && lp.race_ready(track, s) {
+                        let l = compute_l_trans_n(
+                            target_offset - g, v0, model.reaction_time, envelope, N_PREVIEW,
+                        );
+                        lp.merge = Some(LaneMerge { x_m: x, l_m: l.max(L_TRANS_MIN_M), target: target_offset });
+                        self.lateral = Some(LateralPath::Lane(lp));
+                        self.owner = self.target_owner;
+                    } else if self.start_travel >= lap1_end {
                         self.lateral = Some(LateralPath::Offset(OffsetPath {
                             start_s: s,
                             start_offset: g,

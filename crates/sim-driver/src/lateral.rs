@@ -293,6 +293,11 @@ impl LanePath {
             && track.signed_delta_s(0.0, track.wrap_s(s)) < AOYAMA_PAIRED_TURN_EXIT_S
     }
 
+    pub(crate) fn race_ready(&self, track: &Track, s: f64) -> bool {
+        self.is_complete(track, s)
+            || (self.paired_start && self.merge.is_none() && self.x(track, s) >= 38.0)
+    }
+
     /// Distance from the lane start [m]: unwrapped over a lap with `lapped`, never negative (before
     /// `lapped`, raw x > 0.9 lap reads as behind the slot; the planner sets `lapped` at 0.75 lap of
     /// travel, so a look-ahead point never wraps to 0 — audit F1).
@@ -428,6 +433,13 @@ impl LateralPath {
             LateralPath::Offset(p) => p.is_complete(track, s),
             LateralPath::Settling(p) => p.is_complete(track, s),
             LateralPath::Lane(p) => p.is_complete(track, s),
+        }
+    }
+
+    pub(crate) fn race_ready(&self, track: &Track, s: f64) -> bool {
+        match self {
+            LateralPath::Lane(p) => p.race_ready(track, s),
+            _ => self.is_complete(track, s),
         }
     }
 

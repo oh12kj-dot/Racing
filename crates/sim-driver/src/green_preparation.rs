@@ -195,7 +195,7 @@ impl GreenPreparation {
             || !p.within_limits
             || ctx.speed_profile.v_at(s) < v + 8.
             || ia.a_brake < 7.5
-            || prior.is_some_and(|(_, path)| !path.is_complete(ctx.track, s))
+            || prior.is_some_and(|(_, path)| !path.race_ready(ctx.track, s))
         {
             return None;
         }

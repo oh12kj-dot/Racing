@@ -2036,7 +2036,7 @@ impl EngagementMachine {
         // The Planner can only start a path when none is moving.
         let q_hold = match env.lateral {
             None => 0.0,
-            Some((_, p)) if p.is_complete(track, s) => p.target(),
+            Some((_, p)) if p.race_ready(track, s) => p.dt(track, s),
             Some(_) => {
                 self.decision = "path_in_motion";
                 return;

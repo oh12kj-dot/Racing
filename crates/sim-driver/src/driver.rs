@@ -1618,8 +1618,7 @@ impl Driver {
                     );
                     v * psi.sin()
                 };
-                let crossing: Option<f64> = None;
-                let _ = ego_t_dot;
+                let crossing = paired_start.then_some(ego_t_dot);
                 let result = start_yield(
                     perceived.t,
                     v,

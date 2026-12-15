@@ -628,7 +628,7 @@ impl Decision {
         if self.mode == DriverMode::Avoiding {
             let committed_ready = match ctx.committed_offset {
                 None => true,
-                Some(p) => p.is_complete(ctx.track, ctx.track.wrap_s(perceived.s)),
+                Some(p) => p.race_ready(ctx.track, ctx.track.wrap_s(perceived.s)),
             };
             if committed_ready {
                 if let Some(latch) = self.latch {
