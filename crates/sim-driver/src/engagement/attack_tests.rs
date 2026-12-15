@@ -2761,6 +2761,45 @@ fn a_slow_fraction_of_a_fast_profile_does_not_establish_a_queue() {
 }
 
 #[test]
+fn a_transition_with_space_behind_is_not_a_rolling_queue() {
+    let fx = Fx::new();
+    for offset in [-1.6, 1.6] {
+        let mut sc = release_scene(&fx, offset);
+        let mut r = held_release(&fx, offset, 1);
+        sc.cars[1].1 = -13.0;
+        for _ in 0..20 {
+            r.step_mode(&sc, DriverMode::FreeAir);
+            assert_eq!(r.m.status().return_decision, "path_in_motion");
+            assert_eq!(r.m.status().decision, "release_yield");
+            assert_eq!(r.m.abort_speed_cap(), Some(15.0));
+        }
+        // A genuine following gap is required across the confirmation,
+        // not just for one noisy observation.
+        sc.cars[1].1 = -6.6;
+        for _ in 0..8 {
+            r.step_mode(&sc, DriverMode::FreeAir);
+        }
+        sc.cars[1].1 = -13.0;
+        r.step_mode(&sc, DriverMode::FreeAir);
+        sc.cars[1].1 = -6.6;
+        for _ in 0..8 {
+            r.step_mode(&sc, DriverMode::FreeAir);
+            assert_eq!(r.m.abort_speed_cap(), Some(15.0));
+        }
+        for _ in 0..10 {
+            r.step_mode(&sc, DriverMode::FreeAir);
+        }
+        assert_eq!(r.m.abort_speed_cap(), None);
+        // An established escape must not re-lock as the gap opens.
+        sc.cars[1].1 = -13.0;
+        r.step_mode(&sc, DriverMode::FreeAir);
+        assert_eq!(r.m.status().decision, "release_rear_progress");
+        assert_eq!(r.m.abort_speed_cap(), None);
+        assert_eq!(r.m.target_offset(), Some(offset));
+    }
+}
+
+#[test]
 fn a_still_moving_lateral_path_needs_the_full_clear_road_buffer() {
     let fx = Fx::new();
     let mut sc = release_scene(&fx, 1.6);
@@ -2792,6 +2831,7 @@ fn release_preserves_actual_threats_even_after_a_long_hold() {
             for _ in 0..45 {
                 r.step_mode(sc, mode);
                 assert_eq!(r.m.target_offset(), Some(offset));
+                assert_eq!(r.m.status().decision, "release_yield");
                 assert!(r.m.abort_speed_cap().is_some());
             }
         };
@@ -2901,5 +2941,6 @@ fn changing_the_nearest_peer_restarts_confirmation() {
     sc.cars[1].2 = 1.4;
     sc.cars[1].3 = 19.5;
     r.step_mode(&sc, DriverMode::FreeAir);
+    assert_eq!(r.m.status().decision, "release_yield");
     assert!(r.m.abort_speed_cap().is_some());
 }

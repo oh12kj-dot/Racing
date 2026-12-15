@@ -3,7 +3,9 @@
 
 use super::{AttackEnv, EngagementInput, EngagementMachine, ABORT_DROP_MPS};
 use crate::decision::DriverMode;
-use crate::interaction::{look_ahead, LOOK_REF_DECEL_MPS2, SIDE_CLEARANCE_M};
+use crate::interaction::{
+    look_ahead, GapLaw, LOOK_REF_DECEL_MPS2, PRESSURE_H_BASE_S, SIDE_CLEARANCE_M,
+};
 use crate::perception::NeighbourTruth;
 use crate::planner::clamp_target;
 use crate::predictive::PACE_MIN;
@@ -200,7 +202,8 @@ impl EngagementMachine {
             }
             Some((ds, c))
         });
-        let Some((_, peer)) = peers.clone().min_by(|a, b| a.0.abs().total_cmp(&b.0.abs())) else {
+        let Some((peer_ds, peer)) = peers.clone().min_by(|a, b| a.0.abs().total_cmp(&b.0.abs()))
+        else {
             return;
         };
         let prior = self.rear_proof.take().filter(|proof| {
@@ -210,7 +213,7 @@ impl EngagementMachine {
         // the emerging low-speed obstruction before the chasing car reaches
         // the quarter panel, while it is still safe to hold the current line.
         let yaw = p.heading_error + env.trajectory.heading_offset_at(i.track.wrap_s(p.s));
-        let (_, width) = projected_half_extents(env.ego_half_length, env.ego_half_width, yaw);
+        let (length, width) = projected_half_extents(env.ego_half_length, env.ego_half_width, yaw);
         let (lat, _) = (yaw - p.sideslip).dsin_cos();
         let drifting_out = (p.t + width > frame.width_left && lat > 0.0)
             || (p.t - width < -frame.width_right && lat < 0.0);
@@ -231,8 +234,22 @@ impl EngagementMachine {
         } else {
             v.max(YIELD_FLOOR_MPS)
         };
-        let backing_up =
-            near_floor && v < current * PACE_MIN && v < current.max(preview) * QUEUE_PACE_RATIO;
+        // A transition still in motion is not a rejected merge. Require the
+        // rear car to be close enough that even the shortest normal pressure
+        // headway would oblige a follower to back off. Gate entry only:
+        // opening a gap should not reinstate the original braking loop.
+        let (peer_length, _) =
+            projected_half_extents(peer.half_length, peer.half_width, peer.yaw_rel);
+        let bumper = -peer_ds - length - peer_length;
+        let pressure = bumper
+            <= GapLaw {
+                h: PRESSURE_H_BASE_S,
+            }
+            .desired_gap(peer.s_dot);
+        let backing_up = near_floor
+            && (self.return_decision == "traffic" || pressure)
+            && v < current * PACE_MIN
+            && v < current.max(preview) * QUEUE_PACE_RATIO;
         if self.ownership
             && fresh
             && i.mode == DriverMode::FreeAir
