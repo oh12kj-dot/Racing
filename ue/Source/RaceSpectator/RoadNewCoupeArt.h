@@ -956,12 +956,15 @@ struct FNewCoach
                 },K?Screen:Black);
             M.Loft({{26.,35.,74.,88.,-18.},{32.,35.,71.,86.,-18.}},Carbon,.24,24);
             Map(3.7,81.43,1.57);
-            for(int I=0;I<3;++I){
-                const double H=84.6-I*3.55;
-                M.Line({25.,-19.,H},{25.,-13.,H},-X,.25,I==1?Gold:Ice);
-                M.Line({25.,-19.,H-1.},{25.,-15.,H-1.},-X,.32,Slate);
+            const ConsoleArt::FPanel Rail{M,{25.11,-16.,81.43},1.,3.};
+            static constexpr const char* Menu[]={"MEDIA","ROUTE","CAR"};
+            for(int I=0;I<3;++I)
+            {
+                const double H=3.58-I*3.58;
+                Rail.Mark(Menu[I],0.,H,.808,I==1?Gold:Ice);
+                Rail.Line(-2.92,H-1.23,2.92,H-1.23,.082,I==1?Gold:Slate);
             }
-            M.Line({25.,-21.,75.36},{25.,-21.,87.},-X,.13,Slate);
+            Rail.Line(-4.61,-6.07,-4.61,5.57,.13,Slate);
             PassengerPanel(M,3);
             for(double S:{-1.,1.}){
                 AirRegister(M,{23.7,S*58.,68.3},6.15,3.03,.49*S,Steel,.199);

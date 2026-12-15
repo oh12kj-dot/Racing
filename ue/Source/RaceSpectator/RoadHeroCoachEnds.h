@@ -231,14 +231,29 @@ namespace HeroRoad
             },Outlet?Satin:Seal,true);
             // Discrete openings are cavities, not dark decals. Back panels
             // are at their real depth; reflective hardware can sit in front.
-            const auto Fill=[&](FMesh& Into,double D,double Scale,FColor Tone){
-                Into.Patch(7,Steps,[&](int J,int K){
+            const auto Fill=[&](FMesh& Into,double D,double Scale,FColor Tone,bool Seat=false){
+                const auto Sample=[&](int J,int K){
                     const double Q=Front?K/(Steps-1.):.5-.5*FMath::Cos(PI*(Steps-1-K)/(Steps-1.));
                     const double Crown=(Head||Tail)&&D<.6?.47*4.*Q*(1.-Q)*4.*(J/6.)*(1.-J/6.):0.;
                     return Pnt(Q,J/6.,D-Crown,Scale);
-                },Tone);
+                };
+                if(!Seat) {Into.Patch(7,Steps,Sample,Tone);return;}
+                // At either tip the reveal ends on a single chord. Bridge to
+                // that exact edge, not a separately curved seven-point arc:
+                // otherwise the radiator has daylight down its inner seam.
+                const int32 Begin=Into.P.Num(),Width=Steps-2;
+                Into.Patch(7,Width,[&](int J,int K){return Sample(J,K+1);},Tone);
+                for(int End:{0,Steps-1})
+                {
+                    const int32 Adj=Begin+(End?Width-1:0),Tip=Into.P.Num();
+                    Into.Vertex(Sample(0,End),Into.N[Adj],Tone);
+                    Into.Vertex(Sample(6,End),Into.N[Adj+6*Width],Tone);
+                    for(int J=0;J<6;++J)
+                        Into.Tri(Adj+J*Width,Adj+(J+1)*Width,Tip+(J>=3?1:0));
+                    Into.Tri(Tip,Tip+1,Adj+3*Width);
+                }
             };
-            Fill(M,Depth, .847,License?Lower:(Outlet?Black:Inlet));
+            Fill(M,Depth,.847,License?Lower:(Outlet?Black:Inlet),true);
             if(Head)
             {
                 const int32 Cells=Skin.R8()?2:4;
@@ -519,7 +534,7 @@ namespace HeroRoad
                 for(int K=0;K<Count;++K)
                 {
                     const double U=.07+.86*K/(Count-1.);
-                    const FVector A=Pnt(U,.205,5.70,.91),B=Pnt(U,.81,8.0,.92);
+                    const FVector A=Pnt(U,.205,Depth*.322,.91),B=Pnt(U,.81,Depth*.452,.92);
                     M.Rod(A,B,P.Type==EPort::Vent?.44:.51,Lower,8,.65);
                 }
             }
