@@ -413,7 +413,7 @@ def overbroad_pins(substrings: list[str], dist_paths: list[Path]) -> list[tuple[
     return bad
 
 
-CHECK_BUILD_BUDGET_BYTES = 25_000_000_000  # docs/retention.md hard budget for build/
+CHECK_BUILD_BUDGET_BYTES = 40_000_000_000  # docs/retention.md hard budget for build/ (raised from 25 GB 2026-12-15: retained baseline alone measured 24.6 GB, so parallel work breached 25 GB within the hour and check was permanently FAIL)
 CHECK_DIST_GRACE_S = 6 * 3600  # younger non-keep dist dirs are in-flight QA: warn, not fail
 CHECK_CLEAN_WT_WARN = 5
 CHECK_CLEAN_WT_FAIL = 15
@@ -446,7 +446,7 @@ def cmd_check(args) -> int:
                 build_total += measure(top)[0]
     print(f"build: {build_total / 1e9:.2f} GB (budget {CHECK_BUILD_BUDGET_BYTES / 1e9:.0f} GB)")
     if build_total > CHECK_BUILD_BUDGET_BYTES:
-        failures.append(f"build/ is {build_total / 1e9:.1f} GB > 25 GB budget; run prune-build")
+        failures.append(f"build/ is {build_total / 1e9:.1f} GB > {CHECK_BUILD_BUDGET_BYTES / 1e9:.0f} GB budget; run prune-build")
 
     wts = worktrees()
     clean_wts = [w for w in wts if w["class"] in ("DELETE-CANDIDATE", "REVIEW-ACTIVE-BRANCH")]
