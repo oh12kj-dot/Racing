@@ -229,6 +229,7 @@ TArray<TPair<FString, bool>> RunDirectorSelfTest()
 		const FCand Back100 = Cand(EStory::Leader, TEXT("leader"), 0, 100.0);
 		const FCand Back130 = Cand(EStory::Leader, TEXT("leader"), 0, 130.0);
 		const FCand Battle75 = Cand(EStory::Battle, TEXT("battle:4-5"), 5, 75.0);
+		const FCand Battle130 = Cand(EStory::Battle, TEXT("battle:4-5"), 5, 130.0);
 		FCand Swap100 = Cand(EStory::Battle, TEXT("battle:9-10"), 9, 100.0);
 		Swap100.bSwapWindow = true;
 		bool bOk = true;
@@ -244,13 +245,13 @@ TArray<TPair<FString, bool>> RunDirectorSelfTest()
 		const bool bCut = X.Step(70.0 + FRaceDirectorV1::HeliMaxS, {Back100});
 		bOk &= bEarly && bCut && X.D.Shot().Kind != ECamKind::Heli;
 		X.Run(78.0 + 1.0 / 60.0, 84.0, {Back100});
-		bOk &= X.Step(84.0, {Back100, Battle75}) && X.D.Shot().Story == TEXT("battle:4-5")
+		bOk &= X.Step(84.0, {Back100, Battle130}) && X.D.Shot().Story == TEXT("battle:4-5")
 			&& X.D.Shot().Kind != ECamKind::Heli; // inside the gap
-		X.Run(84.0 + 1.0 / 60.0, 190.0, {Lead15, Battle75});
-		bOk &= X.Step(190.0, {Lead15, Battle75, Swap100}) && X.D.Shot().Story == TEXT("battle:9-10")
+		X.Run(84.0 + 1.0 / 60.0, 190.0, {Lead15, Battle130});
+		bOk &= X.Step(190.0, {Lead15, Battle130, Swap100}) && X.D.Shot().Story == TEXT("battle:9-10")
 			&& X.D.Shot().Kind != ECamKind::Heli; // eligible by time, but swap window
-		X.Run(190.0 + 1.0 / 60.0, 196.0, {Lead15, Battle75, Swap100});
-		bOk &= X.Step(196.0, {Back130, Battle75, Swap100}) && X.D.Shot().Story == TEXT("leader")
+		X.Run(190.0 + 1.0 / 60.0, 196.0, {Lead15, Battle130, Swap100});
+		bOk &= X.Step(196.0, {Back130, Battle130, Swap100}) && X.D.Shot().Story == TEXT("leader")
 			&& X.D.Shot().Kind == ECamKind::Heli; // gap elapsed (126 s), new story
 		R.Add({TEXT("heli_interval_gate"), bOk});
 	}
