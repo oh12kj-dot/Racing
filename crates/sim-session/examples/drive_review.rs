@@ -37,6 +37,7 @@ struct Measures {
     invalid: u64,
     early_brake: u64,
     outside: u64,
+    centre_off: u64,
     heading: u64,
     excursions: u64,
     slow: u64,
@@ -110,7 +111,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut log = std::fs::File::create(format!("{base}.log"))?;
     let mut csv = if step != 0 {
         let mut out = BufWriter::new(std::fs::File::create(format!("{base}.csv"))?);
-        writeln!(out, "tick,car,lap,pos,s,t,v,heading,th,br,steer,clutch,gear,rpm,frontSlip,rearSlip,safe,lead,target,restriction,thSource,brSource,mode,profile,edge,hit,attack,setup,return,opp,pit")?;
+        writeln!(out, "tick,car,lap,pos,s,t,v,heading,th,br,steer,clutch,gear,rpm,frontSlip,rearSlip,safe,lead,target,restriction,thSource,brSource,mode,profile,edge,hit,attack,setup,return,opp,pit,paint")?;
         Some(out)
     } else {
         None
@@ -145,12 +146,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let speed = state.forward_speed() * 3.6;
             let (s, t) = (car.coord.s, car.coord.t);
             let forward = state.forward();
-            let tangent = w.track().frame_at(s).tangent;
+            let frame = w.track().frame_at(s);
+            let tangent = frame.tangent;
             let heading = (forward.x * tangent.z - forward.z * tangent.x)
                 .atan2(forward.x * tangent.x + forward.z * tangent.z);
             let line = w.racing_line_of(id).unwrap();
             let (lo, hi) = line.corridor().white_bounds(s);
+            // The planner's white-line corridor includes the car's half-width
+            // and a reserve. Track a centre crossing of the paint independently.
             let edge = (hi - t).min(t - lo);
+            let paint = (frame.width_left - t).min(t + frame.width_right);
             let profile = line.speed_profile().v_at(s) * 3.6;
             let input = w.last_tick_inputs()[i];
             let force = w.last_vehicle_contact(id).map_or(0., |e| e.force.length());
@@ -173,6 +178,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             m.early_brake += u64::from(c.moved && c.launch[3].is_none() && input.brake > 0.1);
             if st.pit_phase == 0 {
                 m.outside += u64::from(edge < 0.);
+                m.centre_off += u64::from(paint < 0.);
                 m.heading += u64::from(heading.abs() > 0.40);
                 if !c.yawed && heading.abs() > 1.3 {
                     c.yawed = true;
@@ -230,7 +236,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     };
                     write!(out, "{tick},{},{},{},{s:.3},{t:.3},{speed:.3},{heading:.4},{:.4},{:.4},{:.4},{:.4},{},{:.1},",
                         i+1,car.laps_completed,st.position,input.throttle,input.brake,input.steer,input.clutch,input.gear,state.engine_rpm)?;
-                    writeln!(out, "{:.5},{:.5},{:.3},{},{:.3},{:?},{:?},{:?},{:?},{profile:.3},{edge:.3},{force:.1},{},{},{},{},{}",
+                    writeln!(out, "{:.5},{:.5},{:.3},{},{:.3},{:?},{:?},{:?},{:?},{profile:.3},{edge:.3},{force:.1},{},{},{},{},{},{paint:.3}",
                         axle(0),axle(2),plan.safe_v*3.6,d.safe_bound().1.map_or(0,|id|id+1),plan.v_target*3.6,
                         d.target_restriction(),pedals.throttle,pedals.brake,d.intent().mode,engagement.decision,engagement.setup_decision,
                         engagement.return_decision,engagement.decision_opponent.map_or(0,|id|id+1),st.pit_phase)?;
@@ -243,12 +249,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             writeln!(log, concat!(
                 "m={} seed={} t={:.2} win={:.2} chk={} dnf={} bad={} passes={} stops={} br={:.2} off={:.2}",
                 " slip={:.2} spin={} slow={:.1} fastslow={:.1} stuck={:.1} longest={:.1} tail={:.1} slowlead={:.1}",
-                " hit={} hitTicks={} hard={} peak={:.2} score={:.2}"
+                " hit={} hitTicks={} hard={} peak={:.2} score={:.2} centreOff={:.2}"
             ), mode,seed,secs(tick),secs(m.first_checker.unwrap_or(0)),crossed,retired,m.invalid,
                 r.passes().len(),status.iter().map(|x| x.stops).sum::<u32>(),secs(m.early_brake),
                 secs(m.outside),secs(m.heading),m.excursions,secs(m.slow),secs(m.slow_on_fast_profile),
                 secs(m.stopped),secs(m.longest),m.follow as f64 / 10.,m.slow_follow as f64 / 10.,
-                m.contact_samples,m.contact_ticks,m.hard_samples,m.peak_kn,m.pressure_kn_s)?;
+                m.contact_samples,m.contact_ticks,m.hard_samples,m.peak_kn,m.pressure_kn_s,secs(m.centre_off))?;
         }
         if tick == 45 * HZ || done && tick < 45 * HZ {
             for (i, kmh) in THRESHOLDS.iter().enumerate() {

@@ -30,7 +30,12 @@ per build; the tool replaces outputs with the same tag/mode/seed.
   by 45 s. br is aggregate car-seconds with pedal >0.1 after the car first
   exceeds 2 km/h and before it first reaches 100. It excludes grid holding;
   not all such braking is unnecessary.
-- off: centre outside paint (not necessarily all wheels out); slip: absolute
+- off: centre outside the planning corridor (inset from the white lines by
+  car half-width plus safety). centreOff: centre beyond the actual track
+  width. Both count car-seconds outside pit phases. In CSV, edge and paint
+  are their respective signed margins in metres: negative means outside.
+  Neither determines whether all wheels left the track.
+- slip: absolute
   heading error >0.4 rad, **not** wheel slip. spin counts excursions past
   1.3 rad, rearmed below 0.5; it need not mean a complete rotation.
 - From 45 s to checker, active non-pit cars: slow <60 km/h, stuck absolute
