@@ -79,8 +79,8 @@ namespace HeroRoad
             {
                 const double T=P.Tilt>0.?S:1.-S;
                 // Lower projector pocket, hard knee and long fender tip.
-                return {.640-.040*T+.356*Sat((T-.487)/.513)+.029*Ease((.084-T)/.084),
-                        .711+.267*T+.076*FMath::Sin(PI*T)};
+                return {.646-.052*T+.339*Sat((T-.554)/.446)+.022*Ease((.118-T)/.118),
+                        .697+.272*T+.086*FMath::Sin(PI*T)};
             }
             const double End=Ease((FMath::Abs(U)-.698)/.302);
             // Corner bevels taper to the tip just like the port itself.
@@ -577,7 +577,7 @@ namespace HeroRoad
             for(int S:{-1,1})
             {
                 Openings.Add({S<0?-94:62,S<0?-62:94,{EPort::RunningCells,.334,.463,S*.01,4.9}});
-                Openings.Add({S<0?-97:61,S<0?-61:97,{EPort::MainLamp,.665,.967,S*.01,2.}});
+                Openings.Add({S<0?-97:57,S<0?-57:97,{EPort::MainLamp,.665,.967,S*.01,2.}});
             }
             PressNose(Openings,Paint);
             for(double S:{-1.,1.})
@@ -609,7 +609,7 @@ namespace HeroRoad
                 {
                     const auto Shut=[&](double T){
                         const double V=.911-.087*Ease((T-.79)/.21);
-                        return Skin.Face(true,S*(.603*T),V,-.104);
+                        return Skin.Face(true,S*(.565*T),V,-.104);
                     };
                     M.Line(Shut(K/31.),Shut((K+1.)/31.),X,.208,Seal);
                 }

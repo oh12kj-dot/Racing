@@ -43,7 +43,7 @@ struct FNewCoach
         // than retaining the vertical wall of the fender.
         const double Roll=(Mid?7.4:4.4)*Tuck*Sq(1.-V);
         const double Bulge=Loft.Ridge*Bell((T-(Mid?.80:.79))/(Mid?.22:.14))
-            +(Mid?4.7*Tuck*Bell((T-.78)/.24):0.);
+            +(Mid?4.3*Tuck*Bell((T-.78)/.24):0.);
         const double Fold=Mid ? 3.65*Bell((V-.56)/.28) : 2.2*Bell((V-.58)/.14)-1.6*Bell((V-.74)/.08);
         const double Edge=Mid ? 5.1 : 3.6;
         // A shallow concavity travels from the front door edge to the
@@ -53,15 +53,15 @@ struct FNewCoach
         const double RollLine=.221+.145*Ease((9.-Q)/74.);
         const double ShoulderReturn=Door*(2.03*Bell((V-RollLine)/.07)
             -2.64*Bell((V-.483)/.172)+1.36*Bell((V-.784)/.054))+
-            (Mid?0.:1.74*Bell((V-.759)/.061)*Hip-1.58*Bell((V-.355)/.153)*Bell(Q/67.));
+            (Mid?0.:2.16*Bell((V-.756)/.062)*Hip-1.62*Bell((V-.335)/.166)*Bell(Q/68.));
         const double Outer=Loft.Span-(1.-Hip)*Fold-5.5*Sq(1.-V)+ShoulderReturn
              -Edge*Sq(Sq(Sq(V)))+1.08*Hip*Bell((V-.62)/.24)-Roll
              +(Mid?1.35*Bell((V-.672)/.113):1.38*Bell((V-.772)/.072))*Bell(Q/81.)
              -(Mid?3.8:2.7)*Sq(Over)*Sq(Sq(T))*Tuck;
         const double Crease=Front ? (Mid ? -1.4*Bell((T-.55)/.08) :
-            1.31*Bell((T-.381)/.054)+1.37*Bell((T-.69)/.048)
+            1.06*Bell((T-.381)/.061)+1.1*Bell((T-.69)/.051)
             -.82*Bell((T-.561)/.087))*Ease(Q/80.) : 0.;
-        const double Height=Loft.Z+Bulge+Crease-(Mid?5.1:3.3)*Sq(Sq(Sq(T)))
+        const double Height=Loft.Z+Bulge+Crease-(Mid?4.98:2.91)*Sq(Sq(Sq(T)))
             -(Mid?6.6:3.7)*Tuck*Sq(Sq(T));
         const double Rebate=Mid ? 2.2*Bell((V-.735)/.063)*Ease((.60-T)/.19) :
             6.4*Bell((V-.532)/.126)*Ease((.792-T)/.21)+2.15*Bell((V-.341)/.054);
@@ -279,7 +279,7 @@ struct FNewCoach
             for(double End:{-1.,1.})
                 M.Patch(2,45,[&](int J,int K){
                     const double T=K/44.;
-                    const double Q=End>0.?D.Cowl-7.-7.*Sq(T) : Mid?-40.+12.*Sq(1.-T):-70.+9.*Sq(1.-T)-5.*T;
+                    const double Q=End>0.?D.Cowl-7.-7.*Sq(T) : Mid?-44.+12.*Sq(1.-T):-53.+9.*Sq(1.-T)+4.*T;
                     return Skin(Q+J*.36,S,.105+.895*T)+.25*S*Y;
                 },Black);
             M.Patch(3,45,[&](int J,int K){
@@ -293,7 +293,7 @@ struct FNewCoach
                 };
                 M.Line(At(J/41.),At((J+1.)/41.),Z,.341,Black);
             }
-            const FVector Handle=Skin(Mid?-29.:-54.,S,Mid?.831:.798);
+            const FVector Handle=Skin(Mid?-31.:-35.,S,Mid?.831:.807);
             M.Oval(Handle,{8.4,1.84,2.43},Black,16);
             M.Oval(Handle+Y*S*1.48,{7.72,1.45,1.68},Paint,18);
             SillLip(*this,Mid?4:3,S);
@@ -409,10 +409,10 @@ struct FNewCoach
             const auto Well=[&](double U,double V){
                 const double T=U*S;
                 if(Pipes) return P(.878*U,.796*V);
-                if(Kidney) return P(.922*U*(1.+.064*V),.656*V-.097+.019*T);
+                if(Kidney) return P(.922*U*(1.+.064*V),.612*V-.044+.019*T);
                 if(Lamp)
                 {
-                    if(Front) return P(.914*U+.067*S*V,(.438+.077*T)*V+.27*T+.116);
+                    if(Front) return P(.917*U+.063*S*V,(.422+.066*T)*V+.243*T+.237);
                     if(Mid)
                     {
                         const double Off=.35+.65*(.5+.5*T);
@@ -572,7 +572,7 @@ struct FNewCoach
         };
         if(Front)
         {
-            const double Bottom=Mid?.766:.492;
+            const double Bottom=Mid?.727:.452;
             const double Centre=Mid?.409:.519;
             Tile(-Centre,Centre,0.,Bottom,ETile::Intake);
             if(Mid) Tile(-1.,1.,Bottom,1.,ETile::Paintwork);

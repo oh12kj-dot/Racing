@@ -65,9 +65,11 @@ namespace RoadArt
         constexpr FPress Press[]={
             {13.4,16.1,.126,.100,.176}, // A90
             {14.3,12.2,.113,.096,.142}, // RZ34
-            { 8.6, 8.8,.082,.071,.109}, // S650
-            { 9.1, 9.6,.077,.076,.127}, // G87
-            {21.5,18.5,.161,.105,.222}  // 982
+            { 7.7, 7.8,.076,.063,.098}, // S650
+            { 7.8, 8.1,.067,.061,.106}, // G87
+            {21.5,18.5,.161,.105,.222}, // 982
+            {10.1,11.5,.087,.068,.131}, // FL5
+            {12.4,10.6,.098,.081,.153}  // ZN8
         };
         // Do not shrink the tyre arch or rocker at the base of the opening.
         const double Lower=.075*Ease((FMath::Abs(Q)-D.Axle-41.)/18.);
@@ -130,11 +132,11 @@ namespace RoadArt
         double Foot,Header,Post,Lean,Width,RearFoot,RearTip,RearTop,Bottom,Top;
     };
     constexpr FSideForm Windows[]={
-        {26.,-14.,-68.,-5.8,3.9, -87.,-107.,-80.,.054,.801},
-        {41., -9.,-63.,-7.8,8.4, -84.,-108.,-82.,.067,.838},
-        {42., -9.,-65.,-7.2,4.6, -91.,-121.,-84.,.043,.840},
-        {49.,  4.,-64.,-4.8,6.8,-110.,-127.,-91.,.044,.875},
-        {55., 11.,-47.,-5.8,3.7, -71., -94.,-70.,.039,.872}
+        {26.,-13.,-69.,-5.8,3.9, -83.,-104.,-77.,.054,.803},
+        {42., -8.,-60.,-7.8,8.4, -73.,-105.,-78.,.067,.852},
+        {44., -9.,-56.,-7.2,4.6, -71.,-122.,-82.,.043,.870},
+        {57.,  4.,-45.,-5.9,9.8,-102.,-121.,-89.,.044,.878},
+        {56.,  9.,-47.,-5.8,3.7, -74., -94.,-70.,.039,.872}
     };
 
     template<class Patch>
@@ -153,10 +155,10 @@ namespace RoadArt
             const double V=Row(H);
             const double A=Pane(V,0.).X,B=Pane(V,1.).X;
             const auto U=[&](double Q){return Sat((Q-A)/(B-A));};
-            const double Corner=Id==3?.35:Id==1?.54:.461;
+            const double Corner=Id==3?.35:Id==1?.42:Id==2?.38:.461;
             const double T=H<Corner?H/Corner:(1.-H)/(1.-Corner);
             const double Tail=FMath::Lerp(H<Corner?W.RearFoot:W.RearTop,W.RearTip,
-                1.-FMath::Pow(1.-T,Id==3?1.81:1.29));
+                1.-FMath::Pow(1.-T,Id==3?2.4:Id==4?1.97:1.43));
             const double Post=W.Post+W.Lean*H;
             const double Front=FMath::Lerp(W.Foot,W.Header,H)+3.78*H*(1.-H);
             switch(Index) {
@@ -378,7 +380,7 @@ namespace RoadArt
             const double Low=Sq(1.-V);
             const double Sweep=Sat((Q+D.Axle)/(2.*D.Axle));
             const double Sculpt=Id==0 ?
-                -2.13*Bell((V-(.79-.61*Ease((Q+91.)/97.)))/.196)*Bell((Q+39.)/59.)
+                -1.46*Bell((V-(.79-.61*Ease((Q+91.)/97.)))/.204)*Bell((Q+39.)/59.)
                 +1.11*Bell((V-.18)/.135)*Bell((Q+20.)/64.) :
                 Id==1 ? -.8*Bell((V-.43)/.25)*Bell((Q+20.)/72.)
                 +1.66*Bell((V-.19)/.098)*Bell(Q/81.) :
@@ -387,14 +389,14 @@ namespace RoadArt
                 +1.22*Arch*Bell((V-.731)/.195);
             const double Corner=(Front?(Id==0?3.98:2.6):(Id==2?3.19:5.04))*Sq(Travel);
             const double SideBreak=Id==0?1.15*Bell((V-.756)/.053)*Bell((Q+42.)/74.)-
-                1.31*Bell((V-(.778-.643*Ease((Q+72.)/61.)))/.08)*Bell((Q+47.)/33.):
+                .84*Bell((V-(.778-.643*Ease((Q+72.)/61.)))/.09)*Bell((Q+47.)/33.):
                 Id==1?1.58*Bell((V-.747)/.104)*Bell(Q/98.)-1.1*Bell((V-.211)/.069)*Bell(Q/84.):
                 1.24*Bell((V-.706-.026*Sweep)/.099)*Bell((Q-15.)/158.)-1.06*Bell((V-.31)/.117)*Bell(Q/74.);
             // Stamped shoulder/slab differences are carried by the base
             // section, not a strip on top of it. The raised S650 quarter
             // runs forward from the rear arch and disappears into the door.
             const double Swage=Id==0 ?
-                -1.67*Bell((V-(.36+.37*Ease((-Q-31.)/78.)))/.142)*Bell((Q+27.)/61.)*(1.-Arch)
+                -1.28*Bell((V-(.36+.37*Ease((-Q-31.)/78.)))/.16)*Bell((Q+27.)/61.)*(1.-Arch)
                 +.91*Bell((V-.78)/.134)*Bell((Q+105.)/42.) :
                 Id==1 ? -1.10*Bell((V-.82)/.16)*Bell(Q/61.)*(1.-Arch)
                     +1.04*Bell((V-.545)/.287)*Bell((Q-91.)/58.) :
@@ -456,28 +458,28 @@ namespace RoadArt
             const double Ax=Q+(Front?-1.:1.)*FMath::Pow(Travel,1.125)*
                 DrawLimit(EndTuck+RearValance+Return,.831*Run);
             const double PowerBulge=Id==2 ?
-                (4.1*Ease((.52-T)/.134)-1.21*Bell((T-.59)/.084)+.58*Bell((T-.33)/.036))
+                (3.71*Ease((.53-T)/.168)-.92*Bell((T-.59)/.087)+.42*Bell((T-.33)/.043))
                     *Ease((D.Nose-Q)/33.) :
-                Id==1 ? 4.3*Bell(T/.265)-1.18*Bell((T-.53)/.109):
+                Id==1 ? 3.34*Bell(T/.292)-.95*Bell((T-.53)/.109):
                     2.51*Bell(T/.27)-1.39*Bell((T-.437)/.114);
             const double Crown=Loft.Ridge*Bell((T-.81)/.184)
                 -(Id==2?3.98:5.)*Sq(Sq(Sq(T)))+PowerBulge*Ease(Q/78.)+
                 (Id==0?1.53*Bell((T-.61)/.107)*Bell((Q-152.)/55.):0.);
-            const double BrowLift=Front ? (Id==0?4.11:Id==1?3.33:2.92)
+            const double BrowLift=Front ? (Id==0?3.67:Id==1?2.82:1.92)
                 *Over*Bell((T-.754)/.263) : 0.;
             const double DeckFall=Front ? 0. : (Id==2?1.2:Id==1?1.9:3.)*
                 Over*Bell((T-.84)/.20);
             // The middle of the A90 liftback stands well above the outboard
             // lamp lenses. Carry this volume through the deck rather than
             // drawing a broad, straight lip across all the rear shoulders.
-            const double HatchRise=Id==0 && !Front ? 11.41*Bell((Q+D.Tail-3.8)/25.7)
+            const double HatchRise=Id==0 && !Front ? 10.55*Bell((Q+D.Tail-3.8)/25.7)
                 *(1.-Ease((T-.046)/.528)) : 0.;
             // Isolate the three outboard and centre lines in the hood/deck
             // section: double haunch, crowned long nose, sprung fastback.
             const double HoodDeck=Front ? (Id==0 ?
                     -1.72*Bell((T-.48)/.174)*Bell((Q-160.)/43.) :
                     Id==1 ? -2.51*Bell((T-.19)/.403)*Bell((Q-173.)/47.) :
-                    2.02*Bell((T-.69)/.169)*Bell((Q-173.)/49.)) :
+                    1.36*Bell((T-.69)/.17)*Bell((Q-173.)/49.)) :
                 (Id==0 ? 1.02*Bell((T-.72)/.18)*Bell((Q+154.)/36.) :
                     Id==1 ? -1.01*Bell((T-.47)/.375)*Bell((Q+207.)/33.) :
                     1.27*Bell((T-.76)/.19)*Bell((Q+160.)/46.));
@@ -847,7 +849,7 @@ namespace RoadArt
                 return Skin(C.X,C.Y,C.Z)-Sign*X*Depth;
             };
             enum EPort { Intake, Beam, Tail, Solid, Exhaust };
-            const double LensPower=Front ? (Id==0?.483:Id==1?.941:.348) :
+            const double LensPower=Front ? (Id==0?.423:Id==1?.628:.281) :
                 Id==0?.553:Id==1?.318:.246;
             const auto Cell=[&](double Left,double Right,double Bottom,double TopV,EPort Type) {
                 const double S=Left+Right>0.? 1.:-1.;
@@ -874,7 +876,7 @@ namespace RoadArt
                 const double Width=Type==Exhaust?(Id==2?.66:.34):IsLight?(Id==2?.921:Id==0?.957:.931):
                     Id==0 ? (Outer?.838:.891) : Id==2 ? (Outer?.841:Bottom>.01?.909:.866):.948;
                 const double Height=Type==Exhaust?.58 : IsLight ?
-                    (Id==0 ? (Front?.493:.397) : Id==1 ? (Front?.79:.748) : Front?.302:.694) :
+                    (Id==0 ? (Front?.493:.397) : Id==1 ? (Front?.687:.748) : Front?.283:.694) :
                     Id==2 ? (Bottom>.01?.867:Outer?.758:.718) : Id==0?(Outer?.779:.918):.894;
                 const auto Aperture=[&](double U,double V) {
                     const double Out=U*S;
@@ -901,10 +903,10 @@ namespace RoadArt
                             return Tile(S*Warp,Level+V*Height*(.837+.331*Out));
                         }
                         if(Id==1) {
-                            const double Arc=.32*Out+.038+.093*Sq(Out);
-                            return Tile(S*(.936*Out+.101*V),Arc+V*Height*(1.-.08*Sq(Out)));
+                            const double Arc=.291*Out+.093+.019*Sq(Out);
+                            return Tile(S*(.927*Out+.101*V),Arc+V*Height*(1.-.08*Sq(Out)));
                         }
-                        return Tile(S*(.882*Out+.119*V),.286+.157*Out+V*Height*(1.-.123*Out));
+                        return Tile(S*(.908*Out+.077*V),.352+.109*Out+V*Height*(1.-.102*Out));
                     }
                     const double Tilt=Type==Tail?.039*Out+.009:Type==Exhaust?-.135:
                         Id==2?(Bottom>.01?.006:Outer?-.034+.097*Out:-.118):
@@ -1186,7 +1188,7 @@ namespace RoadArt
             const double Band=Front ? Id==2?.367:Id==1?.586:.531 : Id==2?.542:Id==1?.65:.608;
             const double TopBand=Id==1 && !Front?.9:1.;
             const double Split=Front?(Id==0?.339:Id==1?.625:.562):Id==0?.408:Id==1?.36:.47;
-            const double Centre=Front?(Id==0?.248:Id==1?.407:.609):Id==0?.258:Id==1?.306:.467;
+            const double Centre=Front?(Id==0?.256:Id==1?.417:.587):Id==0?.258:Id==1?.306:.467;
             const double Lower=Front ? Band : Id==0?.300:Id==1?.305:.311;
             Cell(-Split,Split,0.,Lower,Front?Intake:Solid);
             if(!Front) Cell(-1.,1.,Lower,Band,Solid);

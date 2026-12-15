@@ -66,27 +66,27 @@ namespace HeroRoad
     inline constexpr FCanopy R8Roof[]={
         {-170.,-170.,65.2,64.7,87.1},{-152.,-146.,70.,54.1,94.55},
         {-133.,-119.,73.,51.9,101.8},{-111.,-87.,75.,53.,110.55},
-        {-94.,-61.,76.25,56.3,117.05},{-39.,-43.,77.3,59.9,120.8},
+        {-94.,-61.,76.25,56.3,117.05},{-32.,-32.,77.3,60.1,122.1},
         {-8.,-7.,77.9,62.4,123.76},{27.,23.,78.,63.6,123.25},
         {54.,54.,76.,64.4,117.65},{88.,85.,74.3,66.8,105.4},
         {124.,124.,72.4,72.,85.6}
     };
     inline constexpr FStation GtrSide[]={
         {-228.1,84.55,24.0,90.8,94.9},{-216.,89.6,16.9,98.6,101.9},
-        {-197.,93.,15.6,103.2,107.2},{-175.,94.1,14.5,104.7,108.1},
+        {-197.,93.,15.6,102.7,106.35},{-175.,94.1,14.5,104.34,107.99},
         {-139.,94.74,13.9,103.94,105.3},{-110.,93.6,13.65,102.3,102.9},
         {-87.,92.9,13.4,101.2,101.6},{-58.,92.3,13.2,99.7,100.4},
         {-18.,91.1,13.05,97.5,98.9},{10.,90.95,13.1,96.4,98.1},
         {45.,91.4,13.4,94.9,97.4},{70.,92.4,13.6,93.7,96.8},
         {98.,93.9,13.6,92.2,94.6},{120.,94.6,13.65,91.3,91.8},
         {139.,94.75,13.6,88.95,87.9},{166.,93.15,13.0,82.4,81.4},
-        {193.,90.3,12.65,75.3,73.45},{213.,88.9,12.2,69.8,67.85},
-        {226.65,84.1,12.45,69.3,66.9}
+        {193.,90.3,12.65,73.6,72.75},{213.,88.9,12.2,67.55,66.21},
+        {226.65,84.1,12.45,66.9,65.77}
     };
     inline constexpr FCanopy GtrRoof[]={
         {-165.,-165.,68.,67.5,108.5},{-140.,-141.,71.,59.1,115.3},
         {-114.,-116.,74.1,55.4,122.5},{-82.,-86.,76.2,56.9,131.0},
-        {-55.,-61.,77.6,59.8,134.7},{-37.,-39.,78.5,61.9,136.2},
+        {-49.,-56.,77.6,59.8,135.1},{-37.,-39.,78.5,61.9,136.2},
         {-19.,-21.,78.65,63.45,137.0},{-5.,-6.,78.3,64.6,136.7},
         {9.,9.,77.9,65.15,134.4},{38.,37.,75.7,67.4,121.3},
         {70.,70.,72.9,72.5,96.95}
@@ -176,7 +176,7 @@ namespace HeroRoad
         {
             const double A=FMath::Abs(U);
             if(IsFront)
-                return -(R8()?19.3:35.24)*Ease((A-(R8()?.32:.55))/(R8()?.68:.45))*
+                return -(R8()?18.85:31.14)*Ease((A-(R8()?.32:.55))/(R8()?.68:.45))*
                     Ease((V-(R8()?.46:.568))/(R8()?.54:.432));
             // A rolled rear corner set in behind the tail lamp lens, and a
             // lower carbon ledge that turns into the quarter instead of a box.
@@ -233,7 +233,7 @@ namespace HeroRoad
                 // Outboard headlight tips chase the arch, the middle plane
                 // turns under the hood edge. Compression ends before the hub.
                 const double Wing=R8()?.90:.96;
-                Z0+=Run*V*((R8()?3.61:10.64)*Bell((A-Wing)/.229)
+                Z0+=Run*V*((R8()?3.18:8.33)*Bell((A-Wing)/.229)
                     -(R8()?1.61:1.35)*Bell(A/.43));
                 X0+=Lip*(R8()?
                     1.77*Bell((V-.623)/.084)*Bell((A-.807)/.199)
@@ -249,7 +249,7 @@ namespace HeroRoad
                     // Once the leading shoulder has swept back, evaluate its
                     // crown in physical x, not compressed hood-parameter x.
                     const double High=Ease((A-.72)/.204)*Ease((Q-168.)/17.)*Ease((V-.66)/.312);
-                    const double Crown=85.43-.24*(X0-166.)+.00086*Sq(X0-166.);
+                    const double Crown=84.14-.34*(X0-166.)+.00078*Sq(X0-166.);
                     Z0=FMath::Lerp(Z0,FMath::Lerp(S.Sill,Crown,V),High);
                 }
             }
@@ -270,7 +270,7 @@ namespace HeroRoad
                     const double Ledge=.615-.042*Ease((A-.437)/.422);
                     const double Edge=Ease((.425+.081*(V-.492)-A)/.16)
                         *Ease((V-.348)/.077)*Ease((.659-V)/.075);
-                    X0+=Run*(5.14*Edge+2.04*Bell((V-Ledge)/.058)
+                    X0+=Run*(6.12*Edge+2.91*Bell((V-Ledge)/.062)
                         -1.20*Bell((V-.448)/.137)*Bell((A-.724)/.214));
                     X0+=Run*.64*Ease((V-.843)/.157)*Tuck;
                     Z0-=Run*2.94*Sq(A)*V;
@@ -568,8 +568,8 @@ namespace HeroRoad
                 return .584+.098*Ease((T-.42)/2.8);
             };
             const auto QuarterTop=[&](double T){
-                const double RearFade=.168*Bell((T-P.SideGlassBegin-.04)/.78);
-                return (R8()?.741:.752)+RearFade+.154*Ease((T-8.72)/.92);
+                const double RearFade=(R8()?.172:.169)*Bell((T-P.SideGlassBegin-.049)/(R8()?.64:.665));
+                return (R8()?.741:.747)+RearFade+.166*Ease((T-8.64)/.87);
             };
             for(int32 I=0;I<P.RailCount-1;++I)
             {
@@ -593,8 +593,8 @@ namespace HeroRoad
                         continue;
                     }
                     const int32 BColumn=R8()?5:4;
-                    const double A=I==P.SideGlassBegin?.124:I==BColumn?.063:0.;
-                    const double B=I==BColumn-1?.946:I==P.SideGlassEnd-1?(R8()?.36:.457):1.;
+                    const double A=I==P.SideGlassBegin?(R8()?.103:.261):I==BColumn?(R8()?.116:.354):0.;
+                    const double B=I==BColumn-1?(R8()?.927:.829):I==P.SideGlassEnd-1?(R8()?.33:.282):1.;
                     Band(M,I,0.,1.,[&](double T){return FVector2D(Sign*.711,Sign*(QuarterTop(T)-.011));},Paint);
                     Band(M,I,0.,1.,[&](double T){return FVector2D(Sign*(QuarterTop(T)-.011),Sign*QuarterTop(T));},Seal);
                     Strip(M,I,0.,1.,Sign*.965,Sign*.976,Seal);
