@@ -1,7 +1,7 @@
 #pragma once
 namespace HeroRoad
 {
-    enum class EPort { Mesh, Vent, MainLamp, BladeLamp, RunningCells, TailStrip, TailRing, R8Tailpipe, GtrTailpipes, Diffuser, Plate };
+    enum class EPort { Mesh, Frame, Cooler, Curtain, UpperCore, LowerCore, Vent, MainLamp, BladeLamp, RunningCells, TailStrip, TailRing, R8Tailpipe, GtrTailpipes, Diffuser, Plate };
     struct FPort
     {
         EPort Type;
@@ -33,10 +33,54 @@ namespace HeroRoad
             const double R=Grille?
                 1.-.986*FMath::Pow(FMath::Abs(U),P.Shape*2.27):
                 FMath::Pow(FMath::Max(.00002,1.-FMath::Pow(FMath::Abs(U),P.Shape)),1./P.Shape);
-            if(P.Type==EPort::BladeLamp) {
+            // Keep the long straight sections of the 4S facelift and
+            // the two cooling duct knees. Their grille, light and recess
+            // all use these same curves; an ellipse rounds off both corners.
+            if(P.Type==EPort::Frame)
+            {
+                const double T=FMath::Abs(U);
+                return {.180-.011*T+.465*Sat((T-.792)/.208),
+                        .851-.025*T-.183*Sat((T-.684)/.316)};
+            }
+            if(P.Type==EPort::BladeLamp)
+            {
                 const double T=P.Tilt>0.?S:1.-S;
-                const double Rise=.043*Ease((.26-T)/.26)+.017*Ease((T-.89)/.11);
-                return {C-R*(H-Rise),C+R*(H-.014*Ease((T-.71)/.28))};
+                return {.823-.122*Sat(T/.253)+.030*T+.023*Sq(Sq(T)),
+                        .830+.150*T-.009*Ease((T-.957)/.043)};
+            }
+            if(P.Type==EPort::Cooler)
+            {
+                const double T=P.Tilt>0.?S:1.-S;
+                return {.208+.016*T+.315*Sat((T-.808)/.192),
+                        .224+.334*Sat(T/.232)+.087*T-.097*Ease((T-.944)/.056)};
+            }
+            if(P.Type==EPort::Curtain)
+            {
+                const double T=P.Tilt>0.?S:1.-S;
+                return {.159-.059*T,.171+.363*Sat((T-.064)/.639)-.428*Sat((T-.703)/.297)};
+            }
+            if(P.Type==EPort::UpperCore)
+            {
+                const double T=FMath::Abs(U);
+                return {.624+.004*T,.826-.013*T-.173*Ease((T-.882)/.118)};
+            }
+            if(P.Type==EPort::LowerCore)
+            {
+                const double T=FMath::Abs(U);
+                return {.091+.038*Sat((T-.872)/.128),.449-.025*T-.044*Ease((T-.958)/.042)};
+            }
+            if(P.Type==EPort::RunningCells)
+            {
+                const double T=P.Tilt>0.?S:1.-S;
+                return {.368-.031*Sat(T/.22)+.004*T+.064*Sat((T-.761)/.239),
+                        .380+.067*Sat(T/.206)+.009*T-.015*Sat((T-.768)/.232)};
+            }
+            if(P.Type==EPort::MainLamp)
+            {
+                const double T=P.Tilt>0.?S:1.-S;
+                // Lower projector pocket, hard knee and long fender tip.
+                return {.640-.040*T+.356*Sat((T-.487)/.513)+.029*Ease((.084-T)/.084),
+                        .711+.267*T+.076*FMath::Sin(PI*T)};
             }
             const double End=Ease((FMath::Abs(U)-.698)/.302);
             // Corner bevels taper to the tip just like the port itself.
@@ -47,8 +91,7 @@ namespace HeroRoad
         void Zone(bool Front,double Left,double Right,Ports Interiors,FColor Paint,double Floor=0.,double Cap=1.)
         {
             const bool Ring=Interiors.size() && Interiors.begin()->Type==EPort::TailRing;
-            const int32 RadiusSamples=Front&&Interiors.size()>0&&Cap-Floor>.4?27:12;
-            const int32 W=Ring?26:FMath::Clamp(int32(FMath::Abs(Right-Left)*49.)+1,RadiusSamples,51);
+            const int32 W=Ring?33:FMath::Clamp(int32(FMath::Abs(Right-Left)*49.)+1,12,51);
             const int32 H=Ring?6:(Cap-Floor<.4?7:12);
             const auto Param=[&](int K){return .5-.5*FMath::Cos(PI*K/(W-1.));};
             const auto End=[&](double S,double V){return FVector(Front?Skin.Front:Skin.Rear,FMath::Lerp(Left,Right,S),V);};
@@ -58,25 +101,100 @@ namespace HeroRoad
                 },Paint);
                 return;
             }
-            double FromP=Floor;
             const FPort* Last=nullptr;
             for(const FPort& P:Interiors)
             {
-                const double From=FromP;
                 Skin.Sheet(M,EPressFace::End,H,W,[&](int J,int K){
                     const double S=Param(K);
-                    const double Low=Last?Bounds(*Last,S).Y:From;
+                    const double Low=Last?Bounds(*Last,S).Y:Floor;
                     const double High=Bounds(P,S).X;
                     return End(S,FMath::Lerp(Low,High,J/double(H-1)));
                 },Paint);
                 Cut(Front,Left,Right,P,W);
-                FromP=P.High;
                 Last=&P;
             }
             Skin.Sheet(M,EPressFace::End,H,W,[&](int J,int K){
                 const double S=Param(K);
                 return End(S,FMath::Lerp(Bounds(*Last,S).Y,Cap,J/double(H-1)));
             },Paint);
+        }
+
+        // A front opening is measured in hundredths of the nose width
+        // (one side). Stacked ducts can overlap laterally. At every station
+        // keep the exact lower/upper edge of each port; adjacent spans share
+        // these vertices, rather than meeting along independent UV grids.
+        struct FMouth { int From,To; FPort Port; };
+        struct FColumn
+        {
+            TArray<int32> Nodes;
+            TArray<int> Low;
+        };
+        void PressNose(const TArray<FMouth>& Mouths,FColor Paint)
+        {
+            FColumn Prev;
+            for(int I=-100;I<=100;++I)
+            {
+                FColumn Next;
+                const double U=I*.01;
+                const auto Add=[&](double V)
+                {
+                    const FVector Y1=Skin.Face(true,FMath::Min(U+.001,1.),V)-Skin.Face(true,FMath::Max(U-.001,-1.),V);
+                    const FVector Z1=Skin.Face(true,U,FMath::Min(V+.0013,1.))-Skin.Face(true,U,FMath::Max(V-.0013,0.));
+                    Next.Nodes.Add(M.P.Num());
+                    FVector P=Skin.Face(true,U,V);
+                    if(V==1.&&I%4!=0)
+                    {
+                        // The deck has 25 spans per half, so the intermediate
+                        // edge vertices must lie on its chords, not above it.
+                        const double A=FMath::Abs(U)*25.,K=int(A),S=FMath::Sign(U);
+                        P=FMath::Lerp(Skin.Deck(Skin.Front,S*K/25.),Skin.Deck(Skin.Front,S*(K+1.)/25.),A-K);
+                    }
+                    M.Vertex(P,FVector::CrossProduct(Y1,Z1).GetSafeNormal(),Paint);
+                };
+                double Bottom=0.;
+                const auto Fill=[&](double To)
+                {
+                    const int Spans=FMath::Abs(I)==100?14:1+int((To-Bottom)*(FMath::Abs(I)>82?32.:22.));
+                    for(int K=0;K<=Spans;++K) Add(FMath::Lerp(Bottom,To,K/double(Spans)));
+                };
+                for(const FMouth& P:Mouths)
+                {
+                    if(I<P.From||I>P.To) { Next.Low.Add(-1); continue; }
+                    const auto B=Bounds(P.Port,(I-P.From)/double(P.To-P.From));
+                    Fill(B.X);
+                    Next.Low.Add(Next.Nodes.Num()-1);
+                    Bottom=B.Y;
+                }
+                Fill(1.);
+                if(I>-100)
+                {
+                    int L=0,R=0;
+                    // Join columns like a zipper. At an aperture endpoint the
+                    // adjoining strip uses the lip's two exact edge vertices.
+                    const auto JoinSpan=[&](int A,int B)
+                    {
+                        const auto& P=Prev.Nodes;
+                        const auto& Q=Next.Nodes;
+                        while(L<A||R<B)
+                        {
+                            const bool Advance=R==B||(L<A&&
+                                (M.P[P[L+1]]-M.P[Q[R]]).SizeSquared()<=
+                                (M.P[Q[R+1]]-M.P[P[L]]).SizeSquared());
+                            M.Tri(P[L],Q[R],Advance?P[L+1]:Q[R+1]);
+                            if(Advance) ++L; else ++R;
+                        }
+                    };
+                    for(int K=0;K<Mouths.Num();++K) if(Prev.Low[K]>=0&&Next.Low[K]>=0)
+                    {
+                        JoinSpan(Prev.Low[K],Next.Low[K]);
+                        ++L; ++R;
+                    }
+                    JoinSpan(Prev.Nodes.Num()-1,Next.Nodes.Num()-1);
+                }
+                Prev=MoveTemp(Next);
+            }
+            for(const FMouth& P:Mouths)
+                Cut(true,P.From*.01,P.To*.01,P.Port,P.To-P.From+1);
         }
 
         void Cut(bool Front,double Left,double Right,FPort P,int32 Steps)
@@ -95,8 +213,9 @@ namespace HeroRoad
             const bool Twin=P.Type==EPort::GtrTailpipes;
             const bool Outlet=P.Type==EPort::R8Tailpipe||Twin;
             const bool License=P.Type==EPort::Plate;
+            const bool Honey=Front && !Head && !DRL && P.Type!=EPort::Vent;
             const double Depth=Head?(Skin.R8()?8.6:8.95):Tail?4.55:DRL?3.76:Outlet?11.75:License?2.48:
-                P.Type==EPort::Vent&&Skin.R8()?5.45:17.7;
+                P.Type==EPort::Vent&&Skin.R8()?4.66:P.Type==EPort::Curtain?5.72:17.7;
             const int32 Edge=2*Steps;
             M.Patch(5,Edge,[&](int J,int K){
                 // Start from the two curve segments sampled by the outer
@@ -105,64 +224,80 @@ namespace HeroRoad
                 const int32 K0=(int32(A)+Edge)%Edge;
                 const bool Top=K0>=Edge/2;
                 const int D0=Top?(Edge-1-K0):K0;
-                const double T=.5-.5*FMath::Cos(PI*D0/(Edge*.5-1.));
+                const double T=Front?D0/(Edge*.5-1.):.5-.5*FMath::Cos(PI*D0/(Edge*.5-1.));
                 constexpr double Ratio[]={1.,.998,.968,.875,.847};
                 constexpr double Step[]={0.,.057,.115,.40,1.};
                 return Pnt(T,Top?1.:0.,Depth*Step[J],Ratio[J]);
             },Outlet?Satin:Seal,true);
             // Discrete openings are cavities, not dark decals. Back panels
             // are at their real depth; reflective hardware can sit in front.
-            const auto Fill=[&](FMesh& Into,double D,double Scale,FColor Tone){
-                Into.Patch(7,Steps,[&](int J,int K){
-                    const double Q=.5-.5*FMath::Cos(PI*(Front?K:Steps-1-K)/(Steps-1.));
+            const auto Fill=[&](FMesh& Into,double D,double Scale,FColor Tone,bool Seat=false){
+                const auto Sample=[&](int J,int K){
+                    const double Q=Front?K/(Steps-1.):.5-.5*FMath::Cos(PI*(Steps-1-K)/(Steps-1.));
                     const double Crown=(Head||Tail)&&D<.6?.47*4.*Q*(1.-Q)*4.*(J/6.)*(1.-J/6.):0.;
                     return Pnt(Q,J/6.,D-Crown,Scale);
-                },Tone);
+                };
+                if(!Seat) {Into.Patch(7,Steps,Sample,Tone);return;}
+                // At either tip the reveal ends on a single chord. Bridge to
+                // that exact edge, not a separately curved seven-point arc:
+                // otherwise the radiator has daylight down its inner seam.
+                const int32 Begin=Into.P.Num(),Width=Steps-2;
+                Into.Patch(7,Width,[&](int J,int K){return Sample(J,K+1);},Tone);
+                for(int End:{0,Steps-1})
+                {
+                    const int32 Adj=Begin+(End?Width-1:0),Tip=Into.P.Num();
+                    Into.Vertex(Sample(0,End),Into.N[Adj],Tone);
+                    Into.Vertex(Sample(6,End),Into.N[Adj+6*Width],Tone);
+                    for(int J=0;J<6;++J)
+                        Into.Tri(Adj+J*Width,Adj+(J+1)*Width,Tip+(J>=3?1:0));
+                    Into.Tri(Tip,Tip+1,Adj+3*Width);
+                }
             };
-            Fill(M,Depth, .847,License?Lower:(Outlet?Black:Inlet));
+            Fill(M,Depth,.847,License?Lower:(Outlet?Black:Inlet),true);
             if(Head)
             {
                 const int32 Cells=Skin.R8()?2:4;
                 for(int K=0;K<Cells;++K)
                 {
-                    const double Outer=(Skin.R8()?.232:.19)+K*(Skin.R8()?.424:.205);
+                    const double Outer=(Skin.R8()?.407:.262)+K*(Skin.R8()?.346:.137);
                     const double Q=Mid>0.?Outer:1.-Outer;
-                    const bool Primary=Skin.R8()?K==1:K==0||K==Cells-1;
-                    const FVector C=Pnt(Q,Primary?.51:.46,Skin.R8()?3.7:4.45,.90);
+                    const bool Primary=Skin.R8()?K==1:K==0;
+                    const FVector C=Pnt(Q,Primary?.51:.463,Skin.R8()?3.7:4.01,.933);
                     const FVector A=(X*Dir+Y*(Mid*.49)+Z*(Skin.R8()?.21:.34)).GetSafeNormal();
-                    Lamps.Projector(M,C,A,Skin.R8()?(Primary?2.69:1.76):(Primary?2.32:1.25));
+                    Lamps.Projector(M,C,A,Skin.R8()?(Primary?2.69:1.76):(Primary?3.09:1.391));
                     const double Side=FMath::Sign(Mid);
-                    M.Line(C-Z*2.6-Y*(Side*2.7),C-Z*1.45+Y*(Side*2.32),Dir*X,.29,Chrome);
+                    if(Skin.R8()||Primary)
+                        M.Line(C-Z*2.6-Y*(Side*2.7),C-Z*1.45+Y*(Side*2.32),Dir*X,.29,Chrome);
                 }
                 // Audi's hard contour and Nissan's swept upper light blade
                 // are structural light guides under the external cover.
                 if(Skin.R8())
                 {
-                    // Facelift: bright angular eyebrow over the projector
-                    // pockets, with a turned-down end at the Singleframe.
+                    // A cold, passive light guide across the upper edge turns
+                    // down at the OUTER end, beside the large projector.
                     // These are silver-backed passive light guides; the
                     // headlight does not become a daytime point source.
                     const auto Blade=[&](double U,double V,double D){
                         return Pnt(Mid>0.?U:1.-U,V,D,.949);
                     };
                     const auto GuideEdge=[&](double U){
-                        return .77+.084*Ease((U-.24)/.285)-.037*Ease((U-.784)/.216);
+                        return .821+.052*Ease((U-.122)/.326);
                     };
                     for(int K=0;K<32;++K)
                     {
-                        const double A=.116+.78*K/32.,B=.116+.78*(K+1)/32.;
+                        const double A=.081+.86*K/32.,B=.081+.86*(K+1)/32.;
                         Lamps.Reflectors.Line(Blade(A,GuideEdge(A)-.037,1.90),Blade(B,GuideEdge(B)-.037,1.90),X,1.04,Satin);
                         M.Line(Blade(A,GuideEdge(A)+.024,1.72),Blade(B,GuideEdge(B)+.024,1.72),X,.639,LampWhite);
                     }
                     for(int K=0;K<9;++K)
                     {
                         const double A=K/9.,B=(K+1)/9.;
-                        const auto Pt=[&](double T){return Blade(.115+.061*T,.735-.313*T,1.72+.33*T);};
+                        const auto Pt=[&](double T){return Blade(.941-.020*T,.897-.624*T,1.72+.11*T);};
                         M.Line(Pt(A),Pt(B),X,.617,LampWhite);
                     }
                     for(int K=0;K<13;++K)
                     {
-                        const double U=.290+.045*K;
+                        const double U=.288+.036*K;
                         Lamps.Reflectors.Line(Blade(U,.371,2.11),Blade(U+.018,.62,2.45),X,.32,Satin);
                     }
                 }
@@ -174,29 +309,31 @@ namespace HeroRoad
                         return Pnt(Mid>0.?T:1.-T,V,D,.95);
                     };
                     M.Patch(4,27,[&](int J,int K){
-                        const double T=.076+.855*K/26.;
-                        const double H=.177-.058*T;
-                        return Blade(T,.69+H*J/3.,2.17+.96*Sq(1.-J/3.));
+                        const double T=.076+.804*K/26.;
+                        const double H=.216-.058*T;
+                        return Blade(T,.616+H*J/3.,1.79+.96*Sq(1.-J/3.));
                     },Chrome);
                     M.Patch(3,25,[&](int J,int K){
                         const double T=.10+.816*K/24.;
                         return Blade(T,.185+.055*J+.101*Sq(T),1.92+.37*J);
                     },Satin);
                     for(int K=0;K<28;++K) {
-                        const double T=.093+.817*K/28.;
-                        M.Line(Blade(T,.881-.074*T,1.92),Blade(T+.02915,.879-.074*T,1.92),X,.73,LampWhite);
+                        const double T=.093+.773*K/28.;
+                        M.Line(Blade(T,.837-.234*T,1.29),Blade(T+.0276,.831-.234*T,1.29),X,.716,LampWhite);
+                        if(K>15) M.Line(Blade(T,.335,1.34),Blade(T-.026,.574,1.35),X,.169,Satin);
                     }
                 }
                 Fill(Lamps.Polycarbonate,.39,.977,Ice);
                 return;
             }
             if(DRL) {
-                for(int J=0;J<2;++J) for(int K=0;K<3;++K)
+                // Two-three-two hexagonal light pipes in a swept recess.
+                for(int J=0;J<3;++J) for(int K=0;K<(J==1?3:2);++K)
                 {
-                    const double S=.24+.26*K+.068*(J-.5);
-                    const FVector C=Pnt(S,.32+.38*J,1.56,.92);
-                    M.Loft({{C.X-.98,.93,C.Z-.51,C.Z+.51,C.Y},
-                        {C.X-.39,1.73,C.Z-.57,C.Z+.56,C.Y},{C.X,1.72,C.Z-.41,C.Z+.40,C.Y}},LampWhite,.64,12);
+                    const double T=(J==1?.299:.40)+.2*K;
+                    const FVector C=Pnt(Mid<0.?1.-T:T,.267+.233*J,1.58,.92);
+                    M.Loft({{C.X-.58,1.25,C.Z-.73,C.Z+.73,C.Y},
+                        {C.X-.35,1.74,C.Z-.725,C.Z+.725,C.Y},{C.X,1.59,C.Z-.60,C.Z+.60,C.Y}},LampWhite,.63,6);
                 }
                 Fill(Lamps.Polycarbonate,.33,.97,Ice);
                 return;
@@ -225,34 +362,38 @@ namespace HeroRoad
                 constexpr int32 N=64;
                 const auto PortCurve=[&](int K,double R,double D){
                     const double A=2.*PI*K/N;
-                    const double Q=.5+.494*R*FMath::Cos(A);
-                    const double V=.5+.488*R*FMath::Sin(A)/
-                        FMath::Sqrt(FMath::Max(.002,1.-Sq(2.*Q-1.)));
-                    return Pnt(Q,Sat(V),D,.952);
+                    const double U=Mid+.5*(Right-Left)*R*FMath::Cos(A);
+                    const double V=.5*(P.Low+P.High)+.5*(P.High-P.Low)*R*FMath::Sin(A);
+                    return Skin.Face(false,U,V,D);
                 };
                 const auto Ring=[&](FMesh& Out,double D,FColor Tone){
                     Out.Patch(4,N,[&](int J,int K){
-                        const double R[]={.899,.854,.762,.709},Z0[]={-.12,0.,.02,.23};
+                        const double R[]={.904,.865,.795,.754},Z0[]={-.12,0.,.02,.23};
                         return PortCurve(-K,R[J],D+Z0[J]);
                     },Tone,true);
                 };
                 // The distinct inner return and clear centre matter more
                 // than increasing emission. Draw the concentric hardware
-                // in the same egg-shaped bore as the aperture and lens.
+                // on the same metric land as the circular aperture and lens.
                 M.Patch(4,N,[&](int J,int K){
-                    const double R[]={1.038,1.012,.967,.903},D[]={.014,-.042,.03,.66};
+                    const double R[]={.999,.984,.954,.913},D[]={.014,-.042,.03,.66};
                     return PortCurve(-K,R[J],D[J]);
                 },Seal,true);
                 M.Patch(4,N,[&](int J,int K){
-                    const double R[]={.708,.591,.463,.325},D[]={1.55,1.93,2.05,2.26};
+                    const double R[]={.754,.718,.634,.298},D[]={1.55,1.66,1.78,2.26};
                     return PortCurve(-K,R[J],D[J]);
                 },DarkRed,true);
                 M.Patch(3,32,[&](int J,int K){
-                    return PortCurve(-2*K,.326-.088*J,2.26-.22*J);
+                    return PortCurve(-2*K,.299-.052*J,2.24-.22*J);
                 },Satin,true);
                 M.Patch(3,32,[&](int J,int K){
-                    return PortCurve(-2*K,.15-.067*J,1.81-.14*J);
-                },LampWhite,true);
+                    return PortCurve(-2*K,.196-.091*J,1.8-.115*J);
+                },Lower,true);
+                // Individual sidelight facets, not a flat solid circle.
+                for(int I=0;I<32;++I)
+                {
+                    M.Line(PortCurve(2*I,.632,1.717),PortCurve(2*I,.729,1.573),-X,.158,RedOff);
+                }
                 Ring(M,1.16,RedOff); Ring(Stop,.99,BrightRed);
                 for(int K=0;K<20;++K)
                 {
@@ -308,6 +449,67 @@ namespace HeroRoad
                 return;
             }
 
+            if(Honey || (!Skin.R8()&&P.Type==EPort::Diffuser))
+            {
+                // Project a constant-pitch hex core into each mouth, clipping
+                // real cells to the hard perimeter. Mapping the vertical pitch
+                // to local port height used to collapse whole rows at the tip.
+                const bool Small=P.Type!=EPort::Frame;
+                const double Pitch=Small?3.87:4.82;
+                const double Rx=Pitch*.5/(Skin.R8()?88.74:84.1),Ry=Pitch*.57735/(Front?(Skin.R8()?46.2:56.4):70.9);
+                const double DepthOfCore=P.Type==EPort::Curtain?1.26:2.54;
+                const double Inset=P.Type==EPort::Curtain?.894:.944;
+                const int HalfCount=int((Right-Left)/(4.*Rx))+2;
+                const double Center=.5*(P.High+P.Low);
+                for(int Row=-6;Row<=6;++Row) for(int Col=-HalfCount;Col<=HalfCount;++Col)
+                {
+                    const double U=Mid+(2.*Col+(Row&1))*Rx,V=Center+Row*1.5*Ry;
+                    const auto Node=[&](int I){
+                        const double A=PI/2.+I*PI/3.;
+                        return FVector(U+2.*Rx*.57735*FMath::Cos(A),V+Ry*FMath::Sin(A),0.);
+                    };
+                    const auto Inside=[&](FVector Point){
+                        const double T=.5+(Point.X-Mid)/((Right-Left)*Inset);
+                        if(T<0.||T>1.) return false;
+                        const auto B=Bounds(P,T);
+                        const double H=Center+(Point.Y-Center)/Inset;
+                        return H>=B.X && H<=B.Y;
+                    };
+                    for(int J=0;J<3;++J)
+                    {
+                        FVector A=Node(J),B=Node(J+1);
+                        const bool InA=Inside(A),InB=Inside(B);
+                        if(!InA&&!InB) continue;
+                        if(InA!=InB)
+                        {
+                            FVector C=InA?A:B,Outside=InA?B:A;
+                            for(int L=0;L<7;++L)
+                            {
+                                const FVector T=(C+Outside)*.5;
+                                if(Inside(T)) C=T;
+                                else Outside=T;
+                            }
+                            if(InA) B=C;
+                            else A=C;
+                        }
+                        if((A-B).SizeSquared()<.000008) continue;
+                        M.Line(Skin.Face(Front,A.X,A.Y,DepthOfCore),Skin.Face(Front,B.X,B.Y,DepthOfCore),
+                            (Dir*X+Z*(J==1?.22:.39)).GetSafeNormal(),Small?.327:.436,FColor(75,81,86,120));
+                    }
+                }
+                // Cast perimeter return at the actual opening. The satin
+                // land catches sky light, while the core stays recessed.
+                if(Front)
+                {
+                    M.Patch(3,Edge,[&](int J,int K){
+                        const bool High=K>=Steps;
+                        const double T=(High?Edge-1-K:K)/(Steps-1.);
+                        const double In[]={.001,.078,.52},Drift[]={1.002,1.,.993};
+                        return Pnt(T,High?1.:0.,In[J]-.052,Drift[J]);
+                    },P.Type==EPort::Frame?FColor(91,98,104,126):FColor(59,63,66,138),true);
+                }
+                return;
+            }
             if(P.Type==EPort::Mesh)
             {
                 // Each diagonal used to be drawn twice with gaps at the
@@ -332,7 +534,7 @@ namespace HeroRoad
                 for(int K=0;K<Count;++K)
                 {
                     const double U=.07+.86*K/(Count-1.);
-                    const FVector A=Pnt(U,.205,5.70,.91),B=Pnt(U,.81,8.0,.92);
+                    const FVector A=Pnt(U,.205,Depth*.322,.91),B=Pnt(U,.81,Depth*.452,.92);
                     M.Rod(A,B,P.Type==EPort::Vent?.44:.51,Lower,8,.65);
                 }
             }
@@ -340,39 +542,82 @@ namespace HeroRoad
 
         void R8Front(FColor Paint)
         {
-            // Low Singleframe, full-depth trapezoid side cooling, discrete
-            // leading hood intakes, not the GT3's protruding splitter.
-            constexpr double Split=.697;
-            Zone(true,-.656,.656,{{EPort::Mesh,.034,.685,0.,7.2,.037,.077}},Paint,0.,Split);
-            // Three separate slots at the base of the bonnet, cut above
-            // the main grille. The painted webs occupy the full face depth.
-            Zone(true,-.117,.117,{{EPort::Vent,.724,.782,0.,5.2}},Paint,Split,1.);
-            for(double S:{-1.,1.}) {
-                const auto R=[&](double L,double R0,Ports P,double A,double B){Zone(true,S>0.?L:-R0,S>0.?R0:-L,P,Paint,A,B);};
-                R(.117,.137,{},Split,1.);
-                R(.137,.363,{{EPort::Vent,.724,.782,S*.009,4.7}},Split,1.);
-                R(.363,.405,{},Split,1.);
-                R(.656,.703,{},0.,Split);
-                R(.703,.986,{{EPort::Mesh,.069,.598,-S*.04,5.7,.013,.029}},0.,Split);
-                R(.986,1.,{},0.,Split);
-                R(.405,.992,{{EPort::BladeLamp,.737,.966,S*.013,5.54}},Split,1.);
-                R(.992,1.,{},Split,1.);
-                // Carbon strakes under the two side coolers.
-                M.Patch(4,27,[&](int J,int K){
-                    const double T=K/26.,H=J/3.;
-                    return Skin.Face(true,S*(.625+.366*T),.013+.076*H+.419*Sq(Sq(T)),-.29-.83*H);
+            // The split at the cooler used to cut its own chrome return.
+            // A single continuous fascia carries the lower and upper ports
+            // in the same columns and the lip passes *under* the air curtain.
+            TArray<FMouth> Openings;
+            Openings.Add({-56,56,{EPort::Frame,.178,.847,0.,2.}});
+            Openings.Add({-11,11,{EPort::Vent,.881,.916,0.,5.2}});
+            for(int S:{-1,1})
+            {
+                const auto Port=[&](int L,int R,FPort P){
+                    Openings.Add({S<0?-R:L,S<0?-L:R,P});
+                };
+                Port(13,35,{EPort::Vent,.878,.916,-S*.004,4.7});
+                Port(89,99,{EPort::Curtain,.118,.417,S*.01,2.});
+                Port(59,94,{EPort::Cooler,.214,.639,S*.01,2.});
+                Port(46,97,{EPort::BladeLamp,.701,.975,S*.01,2.});
+            }
+            PressNose(Openings,Paint);
+            for(double S:{-1.,1.})
+            {
+                M.Patch(6,79,[&](int J,int K){
+                    const double U=(S>0.?K:78-K)/78.;
+                    const double Bevel[]={.0,.004,.011,.041,.051,.062},D[]={.036,-.684,-1.004,-1.03,-.706,.04};
+                    return Skin.Face(true,S*U,.012+.038*Ease((U-.454)/.16)
+                        +.018*Ease((U-.732)/.083)-.047*Ease((U-.833)/.163)+Bevel[J],D[J]);
                 },Satin);
             }
         }
         void GtrFront(FColor Paint)
         {
-            Zone(true,-.618,.618,{{EPort::Mesh,.053,.495,0.,9.6},{EPort::Mesh,.673,.869,0.,6.9,.012,.021}},Paint);
-            for(double S:{-1.,1.}) {
-                const auto R=[&](double L,double R0,Ports P){Zone(true,S>0.?L:-R0,S>0.?R0:-L,P,Paint);};
-                R(.618,.645,{});
-                R(.645,.988,{{EPort::Vent,.062,.213,-S*.021,4.5},{EPort::RunningCells,.342,.465,-S*.016,4.9},
-                    {EPort::MainLamp,.638,.904,S*.092,2.62,.019,.04}});
-                R(.988,1.,{});
+            TArray<FMouth> Openings;
+            Openings.Add({-58,58,{EPort::LowerCore,.091,.449,0.,2.}});
+            Openings.Add({-54,54,{EPort::UpperCore,.624,.826,0.,2.}});
+            for(int S:{-1,1})
+            {
+                Openings.Add({S<0?-94:62,S<0?-62:94,{EPort::RunningCells,.334,.463,S*.01,4.9}});
+                Openings.Add({S<0?-97:61,S<0?-61:97,{EPort::MainLamp,.665,.967,S*.01,2.}});
+            }
+            PressNose(Openings,Paint);
+            for(double S:{-1.,1.})
+            {
+                // Upper and lower inlet supports meet on a continuous
+                // painted bumper bridge. Slim horizontal slots sit outside
+                // the lower stays; the production model has no third grille.
+                for(bool Upper:{true,false})
+                {
+                    M.Patch(4,13,[&](int J,int K){
+                        const double U=S*((Upper?.395:.413)+(S<0.?3-J:J)*.013);
+                        const double V=FMath::Lerp(Upper?.633:.111,Upper?.804:.426,K/12.);
+                        return Skin.Face(true,U,V,1.48+.46*Sq(J-1.5));
+                    },Lower);
+                }
+                for(int I=0;I<3;++I)
+                {
+                    const double H=.159+I*.09;
+                    M.Line(Skin.Face(true,S*.458,H,1.81),Skin.Face(true,S*.545,H,1.8),X,.332,Seal);
+                }
+                // Reflector at the outer fender return.
+                M.Patch(4,18,[&](int J,int K){
+                    const double T=(S<0.?K:17-K)/17.;
+                    return Skin.Side(186.3+12.44*T,.683-.027*T+.036*J/3.+.017*Sq(T),S,-.131);
+                },FColor(173,78,28,103));
+                // The horizontal shut runs back toward each inner
+                // headlight and turns up to the edge of the pressed deck.
+                for(int K=0;K<31;++K)
+                {
+                    const auto Shut=[&](double T){
+                        const double V=.911-.087*Ease((T-.79)/.21);
+                        return Skin.Face(true,S*(.603*T),V,-.104);
+                    };
+                    M.Line(Shut(K/31.),Shut((K+1.)/31.),X,.208,Seal);
+                }
+                M.Patch(7,61,[&](int J,int K){
+                    const double U=(S>0.?K:60-K)/60.;
+                    const double V=.009+.011*J+.039*Ease((U-.64)/.167)+.063*Ease((U-.808)/.192);
+                    return Skin.Face(true,U,V,.051-1.57*FMath::Sin(PI*J/6.));
+                },Carbon);
                 M.Patch(6,20,[&](int J,int K){
                     const double T=(S>0.?K:19-K)/19.,W=.011+.019*Ease(T);
                     const double Q=157.+21.2*T;
@@ -415,7 +660,7 @@ namespace HeroRoad
         }
         void GtrRear(FColor Paint)
         {
-            Zone(false,-.247,.247,{{EPort::Diffuser,.038,.289,0.,7.1}},Carbon,0.,.363);
+            Zone(false,-.501,.501,{{EPort::Diffuser,.047,.288,0.,6.2}},Carbon,0.,.363);
             constexpr double Belt=.619;
             Zone(false,-.247,.247,{{EPort::Plate,.376,.602,0.,5.1}},Paint,.363,Belt);
             Zone(false,-.247,.247,{},Paint,Belt,1.);
@@ -423,16 +668,22 @@ namespace HeroRoad
                 const auto R=[&](double L,double R0,Ports P,double A,double B){Zone(false,S>0.?L:-R0,S>0.?R0:-L,P,Paint,A,B);};
                 // The flush peak of the bumper divides the tail lamps and
                 // lower valance without filling over the four tailpipes.
-                Zone(false,S>0.?.247:-.546,S>0.?.546:-.247,{},Carbon,0.,.363);
+                Zone(false,S>0.?.501:-.546,S>0.?.546:-.501,{},Carbon,0.,.363);
                 R(.247,.546,{},.363,Belt);
                 Zone(false,S>0.?.546:-.973,S>0.?.973:-.546,{{EPort::GtrTailpipes,.032,.327,S*.021,5.8}},Carbon,0.,.363);
                 R(.546,.973,{},.363,Belt);
                 R(.973,1.,{},0.,Belt);
-                R(.247,.402,{},Belt,1.);
-                R(.402,.599,{{EPort::TailRing,.675,.903,0.,2.}},Belt,1.);
-                R(.599,.614,{},Belt,1.);
-                R(.614,.905,{{EPort::TailRing,.637,.953,S*.009,2.}},Belt,1.);
-                R(.905,1.,{},Belt,1.);
+                // Circular bores are dimensioned together with the lens
+                // land in FCoachSkin: 85 cm per lateral unit, 70.9 vertically.
+                const auto Ring=[&](double Centre,double Radius,double Height){
+                    const double V=(Height-24.)/70.9,H=Radius/70.9;
+                    R((Centre-Radius)/85.,(Centre+Radius)/85.,{{EPort::TailRing,V-H,V+H,0.,2.}},Belt,1.);
+                };
+                R(.247,33.75/85.,{},Belt,1.);
+                Ring(42.1,8.35,77.15);
+                R(50.45/85.,52.90/85.,{},Belt,1.);
+                Ring(63.4,10.5,78.64);
+                R(73.9/85.,1.,{},Belt,1.);
                 // The compound rear quarter returns into the bumper skin
                 // under a narrow panel seam; not a cut across the actual ring.
                 for(int I=0;I<26;++I)
@@ -446,11 +697,11 @@ namespace HeroRoad
                 // the plate recess; keep the outer ring unobstructed.
                 const auto Line=[&](double T){
                     const double U=.252+.736*T;
-                    return Skin.Face(false,S*U,.396+.118*Ease(T/.097)+.028*Ease(T),-.113);
+                    return Skin.Face(false,S*U,.382-.028*Ease((T-.465)/.164)+.046*Ease((T-.55)/.136),-.102);
                 };
                 for(int I=0;I<40;++I) M.Line(Line(I/40.),Line((I+1)/40.),-X,.292,Seal);
                 for(int I=0;I<25;++I) {
-                    const auto At=[&](int J){return Skin.Face(false,S*J*.0156,.691+.043*Sq(J/25.),-.138);};
+                    const auto At=[&](int J){return Skin.Face(false,S*J*.0158,.800-.009*Sq(J/25.),-.083);};
                     M.Line(At(I),At(I+1),-X,.331,Seal);
                 }
             }
@@ -479,7 +730,7 @@ namespace HeroRoad
             M.Patch(8,N,[&](int J,int K){
                 const double R[]={.92,.995,1.,.969,.79,.60,.3,.05},
                     X0[]={-3.58,-2.64,-.96,1.37,3.66,5.02,5.83,6.15};
-                return Ring(-K,R[J],X0[J]);
+                return Ring(K,R[J],X0[J]);
             },R8?Satin:Paint,true);
             // Close the skin on its own bound edge rather than covering
             // the opening with a separate speck visible in the mirror.
@@ -488,12 +739,12 @@ namespace HeroRoad
             for(int K=0;K<N;++K) M.Tri(End,Hull+7*N+K,Hull+7*N+(K+1)%N);
             M.Patch(5,N,[&](int J,int K){
                 const double R[]={.92,.916,.868,.831,.804},X0[]={-3.58,-3.93,-4.08,-3.98,-3.63};
-                return Ring(K,R[J],X0[J]);
+                return Ring(-K,R[J],X0[J]);
             },Seal,true);
             const int32 First=M.P.Num();
             M.Patch(6,N,[&](int J,int K){
                 const double R=.804*(1.-J/6.);
-                return Ring(K,R,-3.87+.24*Sq(R/.804));
+                return Ring(-K,R,-3.87+.24*Sq(R/.804));
             },FColor(91,112,125,118),true);
             const int32 Pole=M.P.Num();
             M.Vertex(C-X*3.87,(-X-Y*(S*.27)).GetSafeNormal(),FColor(91,112,125,118));
@@ -504,10 +755,26 @@ namespace HeroRoad
     inline void TailWingAndFloor(const FCoachSkin& Skin,FMesh& M,FMesh& Stop,FColor Paint)
     {
         const bool R8=Skin.R8();
-        const double X0=R8?-191.:-210.4,Half=R8?68.3:72.1,Z0=R8?93.1:114.2;
-        const double Feet=R8?44.:58.;
+        const double X0=R8?-191.:-212.2,Half=R8?68.3:76.3,Z0=R8?93.1:108.7;
+        const double Feet=R8?44.:67.7;
         for(double S:{-1.,1.})
         {
+            if(!R8)
+            {
+                // The Premium wing grows out of a broad curved plinth
+                // on each quarter, not two narrow racing struts.
+                M.Skin(12,32,[&](int J,double C){
+                    const double T=J/11.,Out=Ease(T);
+                    const double Chord=10.78-3.62*Bell((T-.59)/.30);
+                    const double X0P=X0+7.54-8.31*Out+Chord*FMesh::Round(FMath::Cos(C),.70);
+                    const double Width=7.8-4.24*Bell((T-.58)/.34);
+                    const double Y0=S*(Feet-4.16+4.16*Out)+Width*FMesh::Round(FMath::Sin(C),.71);
+                    const FVector Seat=Skin.Deck(X0P,Y0/Skin.Station(X0P).W);
+                    return FVector(X0P,Y0,FMath::Lerp(Seat.Z-1.02,
+                        Z0+.11-1.74*FMath::Cos(C)+1.55*Sq(Y0/Half),T));
+                },Paint);
+                continue;
+            }
             const auto A=Skin.Deck(X0+7.6,S*(Feet/Skin.Station(X0+7.6).W));
             const FVector B(X0-2.81,S*Feet,Z0-.78);
             M.Skin(6,24,[&](int J,double C){
@@ -518,13 +785,13 @@ namespace HeroRoad
         }
         M.Skin(51,38,[&](int J,double A) {
             const double S=-1.+2.*J/50.;
-            const double Chord=(R8?9.8:10.6)*(1.-.15*FMath::Pow(FMath::Abs(S),3.));
+            const double Chord=(R8?9.8:12.6)*(1.-.15*FMath::Pow(FMath::Abs(S),3.));
             return FVector(X0+(R8?2.28:-2.95)*S*S+Chord*FMath::Cos(A),Half*S,
-                Z0+(.98-.83*Sq(S))*FMath::Sin(A)-1.84*FMath::Cos(A)+(R8?1.65:1.55)*Sq(S));
+                Z0+(R8?.98-.83*Sq(S):1.90-.39*Sq(S))*FMath::Sin(A)-1.84*FMath::Cos(A)+(R8?1.65:1.55)*Sq(S));
         },R8?Carbon:Paint);
         if(!R8)
         {
-            const FVector A(X0-10.3,-20.3,Z0+.50),B(X0-10.3,20.3,Z0+.50);
+            const FVector A(X0-12.63,-20.3,Z0+1.74),B(X0-12.63,20.3,Z0+1.74);
             M.Line(A,B,-X,1.21,Seal);
             M.Line(A-X*.048,B-X*.048,-X,.71,RedOff);
             Stop.Line(A-X*.095,B-X*.095,-X,.69,BrightRed);

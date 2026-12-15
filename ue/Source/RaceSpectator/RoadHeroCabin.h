@@ -404,7 +404,7 @@ namespace HeroRoad
                 M.Rod(P+X*.21,P-X*.38,2.29,Lower,25);
                 M.Rod(P-X*.34,P-X*.55,2.09,FColor(110,114,119,135),25);
                 M.Rod(P-X*.49,P-X*.66,1.88,Lower,25);
-                M.Line(P+Z*.78-X*.744,P+Z*1.52-X*.744,-X,.133,LampWhite);
+                ConsoleArt::Rotary(M,P-X*.697,1.92,I-1);
             }
         }
         else
@@ -429,15 +429,19 @@ namespace HeroRoad
                 M.Rod(P+X*.12,P-X*.58,.94,Seal,18);
                 M.Rod(P-X*.40,P-X*.68,.72,Satin,18);
             }
-            for(int J=0;J<15;++J)
+            for(int J=0;J<25;++J)
             {
-                const double A=PI*(-.72+J*.096),B=A+PI*.065;
-                M.Line(Face.Face(6.86+4.51*FMath::Sin(A),85.29+4.1*FMath::Cos(A),1.002),
-                    Face.Face(6.86+4.51*FMath::Sin(B),85.29+4.1*FMath::Cos(B),1.002),-X,.127,Ice);
+                const double A=PI*(-.72+J*.060),B=A+PI*.045;
+                M.Line(Face.Face(6.86+4.51*FMath::Sin(A),85.29+4.1*FMath::Cos(A),.931),
+                    Face.Face(6.86+4.51*FMath::Sin(B),85.29+4.1*FMath::Cos(B),.931),-X,.144,J<=19?ConsoleArt::Fog:ConsoleArt::Coral);
                 for(double Sg:{-1.,1.}) if(J<5)
-                    M.Line(Face.Face(6.86+Sg*5.51,88.15-1.22*J,1.001),
-                        Face.Face(6.86+Sg*(7.81+.56*Bell((J-2.)/1.2)),88.15-1.22*J,1.001),-X,.132,Display);
+                    M.Line(Face.Face(6.86+Sg*5.51,88.15-1.22*J,.932),
+                        Face.Face(6.86+Sg*(7.81+.56*Bell((J-2.)/1.2)),88.15-1.22*J,.932),-X,.132,J<3?ConsoleArt::Fog:ConsoleArt::Ocean);
             }
+            const ConsoleArt::FPanel Page{M,Face.Face(6.86,84.51,.881)};
+            Page.Mark("MFD",0.,1.89,1.23,ConsoleArt::Porcelain);
+            Page.Mark("DRIVE",0.,-.08,.89,ConsoleArt::Fog);
+            Page.Line(-2.43,-1.71,2.43,-1.71,.135,ConsoleArt::Ember);
             Face.Louvres(M,6.86,73.48,12.96,2.61,.76,false,false);
             M.Rod(Face.Face(6.86,71.32,.75),Face.Face(6.86,75.59,.75),.283,Seal,10);
             Face.Panel(M,-6.88,20.66,62.67,69.32,1.31,Seal,6.4);
@@ -446,6 +450,7 @@ namespace HeroRoad
                 M.Rod(P+X*.53,P-X*.55,2.03,Lower,24);
                 M.Rod(P-X*.18,P-X*.61,1.83,Satin,24);
                 M.Rod(P-X*.49,P-X*.64,1.69,Seal,24);
+                ConsoleArt::Rotary(M,P-X*.667,1.73,Sign<0.?-1:1);
             }
             for(int K=0;K<10;++K)
             {
@@ -475,7 +480,18 @@ namespace HeroRoad
         M.Loft({{X0-4.7,4.27,49.3,54.73,C},{X0-.31,4.48,49.2,56.16,C},{X0+4.1,3.96,49.7,55.66,C}},
             Seal,.72,24);
         M.Rod({X0,C,53.9},{X0-2.,C,R8?61.43:62.75},1.65,Satin,16,.85);
+        ConsoleArt::SelectorBoot(M,{X0-.17,C,55.34},{X0-1.48,C,59.58},4.21,R8?Stitch:Chrome);
         M.Oval({X0-2.04,C,R8?61.91:63.12},R8?FVector(3.61,2.91,2.26):FVector(2.84,2.56,3.17),Hide,22);
+        // Trim frames following the ramp; connect them back into the
+        // forward stack, keeping the MMI dial and selector gate clear.
+        for(double Sign:{-1.,1.})
+        {
+            const auto Edge=[&](double T){
+                return FVector(-15.6+46.8*T,C+Sign*(9.52+.43*T),49.18+7.35*T+.32*Sq(T));
+            };
+            for(int K=0;K<15;++K)
+                M.Rod(Edge(K/15.),Edge((K+1.)/15.),.28,Satin,6);
+        }
         M.Rod({-.85,C,51.39},{-.85,C,52.83},2.81,Satin,30,.98);
         M.Rod({-.85,C,52.83},{-.85,C,53.10},2.47,Seal,30,.98);
         if(!R8) {
