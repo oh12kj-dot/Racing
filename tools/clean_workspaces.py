@@ -28,8 +28,8 @@ REPO = Path(__file__).resolve().parent.parent
 # dust-reflect-1213) were retired 2026-12-13 after the canonical
 # build_dist.ps1 output was verified end-to-end (QA census + screenshots).
 KEEP_SUBSTRINGS = [
-    "RaceSpectator-unified-dust-1213",   # rollback generation (shortcut now points at dist/RaceSpectator)
-    "RaceSpectator-dust-venue-1213",     # second rollback generation
+    "RaceSpectator-heli-1215",           # current desktop shortcut target (2026-12-15)
+    "RaceSpectator-people-motion-59fa50df",  # rollback generation
 ]
 
 
@@ -330,9 +330,12 @@ def cmd_prune_build(args) -> int:
         top_wts = wt_by_top.get(top.name, [])
         if top.name in KEEP_BUILD_TOPS or is_kept(top):
             plan.append(("KEEP", top, size, "pinned"))
-        elif any(w.get("branch") for w in top_wts):
-            plan.append(("KEEP", top, size, f"branch worktree {[w.get('branch') for w in top_wts]}"))
+        elif top_wts and any(w["tracked_dirty"] for w in top_wts):
+            # Uncommitted work in a live branch worktree: never auto-delete.
+            plan.append(("KEEP", top, size, f"tracked-dirty worktree {[w.get('branch') for w in top_wts]}"))
         elif top_wts:
+            # Clean worktree (branch or detached): branch ref survives removal;
+            # backup_worktree still preserves untracked source files.
             desc = ";".join(
                 f"{w['rel_to_build']} dirty={w['tracked_dirty']} head={w.get('head')}" for w in top_wts
             )
@@ -354,7 +357,7 @@ def cmd_prune_build(args) -> int:
         return 0
 
     failures: list[str] = []
-    prune_manifests = manifest_dir / "build-prune-20261213"
+    prune_manifests = manifest_dir / f"build-prune-{today}"
     prune_manifests.mkdir(parents=True, exist_ok=True)
     for action, top, size, detail in plan:
         if action == "KEEP":
@@ -365,7 +368,7 @@ def cmd_prune_build(args) -> int:
                 wt_path = Path(w["path"])
                 backup_worktree(
                     wt_path,
-                    manifest_dir / "wt-backup-20261213" / w["rel_to_build"].replace("/", "__"),
+                    manifest_dir / f"wt-backup-{today}" / w["rel_to_build"].replace("/", "__"),
                 )
                 strip_links(wt_path)
                 out = subprocess.run(
@@ -381,7 +384,7 @@ def cmd_prune_build(args) -> int:
         (prune_manifests / f"{top.name}.json").write_text(
             json.dumps(manifest_for(top), indent=1), encoding="utf-8"
         )
-        ev = copy_evidence(top, manifest_dir / "evidence-20261213")
+        ev = copy_evidence(top, manifest_dir / f"evidence-{today}")
         if ev:
             print(f"  evidence preserved: {ev/1e6:.0f} MB")
         strip_links(top)

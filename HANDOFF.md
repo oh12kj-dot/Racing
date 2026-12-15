@@ -9,6 +9,7 @@
 - 1080p・24台・60秒を各3回計測: 現行の frame p95 13.44〜13.65 ms、GPU p95 13.03〜13.14 ms。対象は frame p95 13.03〜13.20 ms、GPU p95 12.58〜12.75 ms。全体 GPU メモリ使用ピークは各2回で現行5207〜5208 MiB、対象5228〜5229 MiB。`target/course-graphics-perf/` に記録。
 - 第2段階（草地の刈り分け区画と専用草テクスチャ）: 3×3 の草素材と区画ごとに平行な刈り跡。素材コンパイル失敗（市松）を `package_app.ps1` で検出。診断で、縞は生成されていたが色むらに埋もれていたため、刈った範囲だけ斑を抑え明暗差を調整。`target/course-graphics-grass-final/`。1080p・24台の最終再計測は frame p95 13.24 ms・GPU p95 12.69 ms（現行 13.44〜13.65 / 13.03〜13.14）。交互測定で一度フレーム時間が悪化したが、基準版側も同時に 17 ms に悪化しており環境の負荷変動と判断（再測定で再現せず）。
 - ビルド時に英語音声バンク欠落の警告が出るが、現行ショートカット先にもバンクはなく、既存の音声6ファイルは隔離版とハッシュ一致。清浄な素材再生成経路・最終配布は未確認。第3〜4段階は未着手。
+- ディスク整理（2026-12-15、ユーザー指示で即時削除）: `build/` 232→24.3 GB、`dist/` 57→2.6 GB（62個→3個: 現行 `RaceSpectator-heli-1215`・ロールバック `RaceSpectator-people-motion-59fa50df`・正規 `RaceSpectator`）、`target/` 41→24.3 GB、`ue/` の Intermediate/Binaries 削除（9.1→0.8 GB）。主因は保持ファイルの広すぎるピン（`dist/RaceSpectator` の部分一致で全dist保持＋作業ツリー個別ピン多数）で、正本のピンと `tools/clean_workspaces.py`（クリーンな branch worktree も削除対象、manifest 日付自動化）を是正した。クリーンな作業ツリー約80個を除去（ブランチ参照は保持）、未コミット変更のある12個は保持。manifest・証拠・退避は `build/retention-manifests/` の `*2026-12-15*` 配下と `target-prune-2026-12-15.json`。今夜の `target/app1` パッケージ群は実行中セッション（`package_Shipping_994ff344…` を起動中）のため残置。`cargo test --release` 全合格。
 
 現行ショートカットは `dist/RaceSpectator-heli-1215`（戦術空撮 `644f63de`、引数は `-SimAppVenueWalls` を維持）。ロールバックは `dist/RaceSpectator-people-motion-59fa50df`。
 
