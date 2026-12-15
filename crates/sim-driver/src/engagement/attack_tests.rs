@@ -193,6 +193,8 @@ impl Fx {
 struct Scene {
     ego_s: f64,
     v: f64,
+    /// Override (car id, track-relative yaw, lateral velocity).
+    peer_motion: Option<(u32, f64, f64)>,
     cars: Vec<(u32, f64, f64, f64)>,
     lateral: Option<(PathOwner, LateralPath)>,
     fresh: bool,
@@ -227,6 +229,7 @@ impl Scene {
         Scene {
             ego_s,
             v: V,
+            peer_motion: None,
             cars: vec![(1, ds, 0.0, V - closing)],
             lateral: None,
             fresh: true,
@@ -300,6 +303,10 @@ impl<'a> Run<'a> {
                 let mut c = fx.lead_car(id, sc.ego_s, ds, t, speed);
                 if id == 1 {
                     c.half_width = sc.lead_hw;
+                }
+                if let Some((_, yaw, velocity)) = sc.peer_motion.filter(|m| m.0 == id) {
+                    c.yaw_rel = yaw;
+                    c.t_dot = velocity;
                 }
                 c
             })
@@ -2537,4 +2544,211 @@ fn release_maintains_its_line_without_giving_way_to_a_separated_follower() {
         sc.cars.push((4, 9.0, 0.0, 8.0));
         assert!(check(&sc, DriverMode::FreeAir, 1).is_some());
     }
+}
+
+/// Freeze the observed relative formation, as when two drivers are slowing
+/// for each other instead of maintaining pace in two clear corridors.
+fn release_scene(fx: &Fx, offset: f64) -> Scene {
+    let s = fx
+        .stations()
+        .find(|&s| {
+            fx.profile.v_at(s) >= 42.0
+                && fx.trajectory.t_at(s).abs() < 2.0
+                && [-8.0, 5.5, 12.0].iter().all(|&ds| {
+                    (fx.trajectory.t_at(fx.track.wrap_s(s + ds)) - fx.trajectory.t_at(s)).abs()
+                        < 0.25
+                })
+        })
+        .expect("a straight with room either side");
+    let mut sc = Scene::tow(s, 90.0, 0.0);
+    sc.ego_t = fx.trajectory.t_at(s) + offset;
+    sc.v = 16.0;
+    sc.snap_age = 16;
+    sc.lateral = Some((
+        PathOwner::Engagement,
+        LateralPath::Offset(OffsetPath {
+            start_s: fx.track.wrap_s(s - 12.0),
+            start_offset: offset,
+            target: offset * 0.9,
+            l_trans: 80.0,
+        }),
+    ));
+    sc.cars.push((2, -3.5, -offset, 14.0));
+    sc
+}
+
+fn held_release(fx: &Fx, offset: f64, opponent: u32) -> Run<'_> {
+    let mut r = Run::new(fx);
+    r.tick = 1200;
+    r.m.set_ownership(true);
+    r.m.release = Some((offset, 10, opponent));
+    r
+}
+
+#[test]
+fn trailing_queue_does_not_grant_a_merge_or_bid_down_the_speed() {
+    let fx = Fx::new();
+    for offset in [-1.6, 1.6] {
+        let mut sc = release_scene(&fx, offset);
+        let mut r = held_release(&fx, offset, 1);
+        r.step_mode(&sc, DriverMode::FreeAir);
+        assert_eq!(r.m.abort_speed_cap(), Some(15.0));
+        for _ in 0..18 {
+            r.step_mode(&sc, DriverMode::FreeAir);
+            assert_eq!(r.m.target_offset(), Some(offset));
+            assert_eq!(r.m.status().return_decision, "path_in_motion");
+        }
+        assert_eq!(r.m.abort_speed_cap(), None);
+        assert_eq!(r.m.status().decision, "release_rear_progress");
+
+        // Discontinuous evidence cannot inherit the old proof.
+        sc.fresh = false;
+        r.step_mode(&sc, DriverMode::FreeAir);
+        assert_eq!(r.m.abort_speed_cap(), Some(15.0));
+        sc.fresh = true;
+        r.step_mode(&sc, DriverMode::FreeAir);
+        assert_eq!(r.m.abort_speed_cap(), Some(15.0));
+
+        // At the end of the offset transition a follower obstructs
+        // the return. It still must not obstruct progress along our side.
+        let mut blocked = held_release(&fx, offset, 1);
+        sc.lateral = Some((
+            PathOwner::Engagement,
+            LateralPath::Offset(OffsetPath {
+                start_s: fx.track.wrap_s(sc.ego_s - 100.0),
+                start_offset: offset,
+                target: offset,
+                l_trans: 80.0,
+            }),
+        ));
+        sc.cars[1] = (2, -6.5, 0.0, 15.0);
+        for _ in 0..18 {
+            blocked.step_mode(&sc, DriverMode::FreeAir);
+        }
+        assert_eq!(blocked.m.status().return_decision, "traffic");
+        assert_eq!(blocked.m.target_offset(), Some(offset));
+        assert_eq!(blocked.m.abort_speed_cap(), None);
+    }
+}
+
+#[test]
+fn release_preserves_actual_threats_even_after_a_long_hold() {
+    let fx = Fx::new();
+    for offset in [-1.6, 1.6] {
+        let sc = release_scene(&fx, offset);
+        let check = |sc: &Scene, mode, opponent| {
+            let mut r = held_release(&fx, offset, opponent);
+            for _ in 0..45 {
+                r.step_mode(sc, mode);
+                assert_eq!(r.m.target_offset(), Some(offset));
+                assert!(r.m.abort_speed_cap().is_some());
+            }
+        };
+        check(&sc, DriverMode::Recovering, 1);
+        check(&sc, DriverMode::FreeAir, 2);
+        for (ds, t, v) in [
+            (6.0, 0.0, 0.0),       // stopped car ahead
+            (-1.0, -offset, 14.0), // still alongside
+            (-3.5, 0.0, 14.0),     // bodies overlap
+            (-6.0, 0.0, 19.0),     // closing during delay
+        ] {
+            let mut risk = sc.clone();
+            risk.cars[1] = (2, ds, t, v);
+            check(&risk, DriverMode::FreeAir, 1);
+        }
+        for (yaw, lateral_speed) in [(0.8, 0.0), (0.0, offset * 3.0)] {
+            let mut risk = sc.clone();
+            risk.peer_motion = Some((2, yaw, lateral_speed));
+            check(&risk, DriverMode::FreeAir, 1);
+        }
+        let mut edge = sc.clone();
+        let (right, left) = fx.corridor.limit_bounds(sc.ego_s);
+        edge.ego_t = if offset > 0.0 {
+            left - HW / 2.0
+        } else {
+            right + HW / 2.0
+        };
+        check(&edge, DriverMode::FreeAir, 1);
+        let mut blocked = sc.clone();
+        blocked.cars.push((3, 9.0, offset, 2.0));
+        check(&blocked, DriverMode::FreeAir, 1);
+        let mut stale = sc.clone();
+        stale.snap_age = 30;
+        check(&stale, DriverMode::FreeAir, 1);
+    }
+}
+
+#[test]
+fn pit_box_neighbour_is_not_a_speed_reference_but_a_merge_or_crossing_is() {
+    let mut fx = Fx::new();
+    let pit = sim_track::PitLaneDef::from_json_str(include_str!(
+        "../../../../assets/tracks/aoyama_ring.pit.json"
+    ))
+    .expect("bundled pit lane loads");
+    fx.track.attach_pit_lane(pit);
+    let separated = |s, t, v, lateral_v| {
+        let mut c = fx.lead_car(2, 3900.0, 0.0, 0.0, v);
+        c.s = s;
+        c.t = t;
+        c.t_dot = lateral_v;
+        super::release_pace::separated_pit_traffic(&fx.track, &fx.corridor, &c, 0.25)
+    };
+    assert!(separated(3924.85, 19.89, 0.0, 0.0));
+    assert!(separated(3927.14, 15.3, 9.42, -1.33));
+    assert!(!separated(3745.0, 13.0, 16.0, 0.0));
+    assert!(!separated(115.0, 15.0, 16.0, 0.0));
+    assert!(!separated(3900.0, 15.0, 16.0, -8.0));
+    assert!(!separated(3900.0, 4.5, 16.0, 0.0));
+
+    // The stationary neighbour in the box must not impose its 15 m/s
+    // release floor. Keep the on-track peer and the blocked offset.
+    let mut sc = Scene::tow(3918.0, 90.0, 0.0);
+    sc.ego_t = 3.5;
+    sc.v = 46.0;
+    sc.snap_age = 15;
+    sc.lateral = Some((
+        PathOwner::Engagement,
+        LateralPath::Offset(OffsetPath {
+            start_s: 3906.0,
+            start_offset: -0.2,
+            target: -0.2,
+            l_trans: 80.0,
+        }),
+    ));
+    sc.cars
+        .push((2, 6.85, 19.89 - fx.trajectory.t_at(3924.85), 0.0));
+    sc.cars
+        .push((3, -9.0, 4.0 - fx.trajectory.t_at(3909.0), 44.0));
+    let mut r = held_release(&fx, -0.2, 1);
+    r.step(&sc);
+    assert_eq!(r.m.abort_speed_cap(), Some(43.0));
+    assert_eq!(r.m.target_offset(), Some(-0.2));
+    sc.cars[1].2 = 4.5 - fx.trajectory.t_at(3924.85);
+    r.step(&sc);
+    assert_eq!(r.m.abort_speed_cap(), Some(15.0));
+}
+
+#[test]
+fn changing_the_nearest_peer_restarts_confirmation() {
+    let fx = Fx::new();
+    let mut sc = release_scene(&fx, 1.6);
+    sc.cars.push((3, -55.0, -1.6, 14.0));
+    let mut r = held_release(&fx, 1.6, 1);
+    for _ in 0..18 {
+        r.step_mode(&sc, DriverMode::FreeAir);
+    }
+    assert_eq!(r.m.abort_speed_cap(), None);
+    sc.cars[1].1 = -55.0;
+    sc.cars[2].1 = -3.5;
+    r.step_mode(&sc, DriverMode::FreeAir);
+    assert_eq!(r.m.abort_speed_cap(), Some(15.0));
+    for _ in 0..18 {
+        r.step_mode(&sc, DriverMode::FreeAir);
+    }
+    assert_eq!(r.m.abort_speed_cap(), None);
+    sc.cars[1].1 = -5.0;
+    sc.cars[1].2 = 1.4;
+    sc.cars[1].3 = 19.5;
+    r.step_mode(&sc, DriverMode::FreeAir);
+    assert!(r.m.abort_speed_cap().is_some());
 }
