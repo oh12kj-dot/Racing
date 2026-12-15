@@ -46,46 +46,50 @@ namespace HeroRoad
         int32 StationCount,RailCount,RearGlassEnd,FrontGlassStart,SideGlassBegin,SideGlassEnd;
         double FrontExt,RearExt,FrontRoll,RearRoll;
     };
-    // The nose/axle/rear proportions of the R8 are from Audi's dimension
-    // diagram (overhangs 99.3 / 78.6). The GT-R rails and shoulder are
-    // drawn from Nissan's 2024 brochure and Premium-derived Skyline views.
+    // Buck stations, cm from the axle midpoint. The 4S upper rail was
+    // re-laid from Audi's side and end elevations (99.3 / 265 / 78.6).
+    // The windscreen reaches out over the front axle. The R35 does
+    // the opposite: short, upright screen behind a long convex bonnet.
+    // The glass edge and hidden cowl share the same terminal station.
     inline constexpr FStation R8Side[]={
-        {-205.6,87.4,20.8,70.2,73.8},{-194.,93.1,14.4,77.2,79.8},
-        {-178.,95.3,12.5,81.8,82.3},{-154.,96.7,13.0,84.2,82.8},
-        {-132.5,97.,13.7,84.5,80.6},{-110.,95.7,14.2,83.2,79.8},
-        {-86.,93.1,13.5,82.4,80.7},{-61.,91.5,13.0,82.1,83.2},
-        {-32.,90.5,13.7,83.7,87.4},{0.,90.6,14.6,83.25,86.1},
-        {37.,90.7,14.5,83.4,85.7},{68.,91.4,14.75,85.2,84.5},
-        {97.,94.9,14.75,83.2,83.7},{132.5,97.,14.55,81.0,81.5},
-        {157.,95.25,14.65,76.9,77.5},{185.,93.15,15.45,69.8,70.8},
-        {204.,91.22,15.7,64.2,66.3},{219.4,88.74,15.85,61.7,62.15}
+        {-205.6,87.4,20.8,70.2,73.8},{-194.,93.1,14.4,79.7,81.7},
+        {-178.,95.7,12.5,84.4,85.5},{-154.,96.9,13.0,86.6,85.9},
+        {-132.5,97.,13.7,86.75,84.8},{-110.,95.5,14.,86.2,83.6},
+        {-86.,93.7,13.2,85.7,83.3},{-61.,92.4,12.9,85.1,83.8},
+        {-32.,90.9,13.1,84.8,84.1},{0.,89.7,13.3,84.45,84.5},
+        {37.,89.4,13.7,84.1,85.0},{68.,90.8,14.,83.65,85.1},
+        {97.,95.0,14.4,84.15,85.4},{124.,96.96,14.5,84.9,85.4},
+        {139.,96.9,14.5,84.35,83.7},{157.,95.9,14.6,81.1,79.9},
+        {181.,94.,15.,75.9,74.4},{202.,91.4,15.3,69.8,68.9},
+        {219.4,88.74,15.85,61.7,62.15}
     };
     inline constexpr FCanopy R8Roof[]={
-        {-176.,-176.,62.,59.5,83.65},{-157.,-151.,66.,55.,93.6},
-        {-130.,-123.,70.,54.5,104.2},{-105.,-99.,72.,54.9,114.7},
-        {-82.,-74.,75.,56.,120.1},{-49.,-47.,76.,59.8,122.5},
-        {-16.,-16.,77.,61.6,123.6},{17.,13.,77.,63.5,122.8},
-        {51.,34.,76.,64.,118.0},{75.,56.,74.,64.7,105.9},{94.,93.65,72.,71.7,83.9}
+        {-170.,-170.,65.2,64.7,87.1},{-152.,-146.,70.,54.1,94.55},
+        {-133.,-119.,73.,51.9,101.8},{-111.,-87.,75.,53.,110.55},
+        {-94.,-61.,76.25,56.3,117.05},{-32.,-32.,77.3,60.1,122.1},
+        {-8.,-7.,77.9,62.4,123.76},{27.,23.,78.,63.6,123.25},
+        {54.,54.,76.,64.4,117.65},{88.,85.,74.3,66.8,105.4},
+        {124.,124.,72.4,72.,85.6}
     };
     inline constexpr FStation GtrSide[]={
-        {-228.1,84.55,24.0,90.8,94.9},{-216.,89.6,16.9,97.5,99.0},
-        {-197.,93.0,16.1,99.4,100.8},{-175.,94.0,16.1,101.4,100.1},
-        {-139.,94.1,15.4,100.3,99.2},{-110.,93.8,15.2,97.5,99.6},
-        {-87.,93.3,15.1,96.9,99.8},{-58.,92.9,15.1,94.9,98.0},
-        {-18.,92.5,15.0,94.1,96.8},{10.,92.6,15.2,93.7,96.5},
-        {45.,92.5,15.25,92.8,94.7},{76.,91.5,15.15,91.3,93.7},
-        {98.,92.7,14.3,90.1,92.6},{120.,94.4,14.0,90.5,89.6},
-        {139.,94.75,13.6,89.8,86.9},{166.,93.05,13.0,85.5,83.1},
-        {193.,90.5,12.65,77.9,77.0},{213.,89.1,12.2,72.0,72.0},
-        {226.65,84.1,12.45,69.3,69.1}
+        {-228.1,84.55,24.0,90.8,94.9},{-216.,89.6,16.9,98.6,101.9},
+        {-197.,93.,15.6,102.7,106.35},{-175.,94.1,14.5,104.34,107.99},
+        {-139.,94.74,13.9,103.94,105.3},{-110.,93.6,13.65,102.3,102.9},
+        {-87.,92.9,13.4,101.2,101.6},{-58.,92.3,13.2,99.7,100.4},
+        {-18.,91.1,13.05,97.5,98.9},{10.,90.95,13.1,96.4,98.1},
+        {45.,91.4,13.4,94.9,97.4},{70.,92.4,13.6,93.7,96.8},
+        {98.,93.9,13.6,92.2,94.6},{120.,94.6,13.65,91.3,91.8},
+        {139.,94.75,13.6,88.95,87.9},{166.,93.15,13.0,82.4,81.4},
+        {193.,90.3,12.65,73.6,72.75},{213.,88.9,12.2,67.55,66.21},
+        {226.65,84.1,12.45,66.9,65.77}
     };
     inline constexpr FCanopy GtrRoof[]={
-        {-166.,-165.7,66.,65.6,101.7},{-144.,-139.,71.,57.5,112.2},
-        {-119.,-111.,74.5,54.8,123.2},{-92.,-87.,76.2,57.6,130.4},
-        {-66.,-65.,77.5,60.7,134.1},{-41.,-41.,78.,63.,136.1},
-        {-6.,-6.,78.4,64.25,137.0},{26.,23.,78.2,66.5,136.25},
-        {52.,44.,76.8,67.5,132.5},{76.,62.,74.6,68.,122.8},
-        {98.,97.7,72.9,72.5,90.8}
+        {-165.,-165.,68.,67.5,108.5},{-140.,-141.,71.,59.1,115.3},
+        {-114.,-116.,74.1,55.4,122.5},{-82.,-86.,76.2,56.9,131.0},
+        {-49.,-56.,77.6,59.8,135.1},{-37.,-39.,78.5,61.9,136.2},
+        {-19.,-21.,78.65,63.45,137.0},{-5.,-6.,78.3,64.6,136.7},
+        {9.,9.,77.9,65.15,134.4},{38.,37.,75.7,67.4,121.3},
+        {70.,70.,72.9,72.5,96.95}
     };
     inline FProfile Profile(HeroRoadModel M)
     {
@@ -103,9 +107,7 @@ namespace HeroRoad
         const int32 I=FMath::Min(int32(T),Count-2);
         const double U=T-I,A=F(I),B=F(I+1),D=B-A;
         const double A0=I?A-F(I-1):D,B0=I+2<Count?F(I+2)-B:D;
-        const double M0=A0*D>0.?2.*A0*D/(A0+D):0.;
-        const double M1=B0*D>0.?2.*B0*D/(B0+D):0.;
-        return A+U*(M0+U*((3.*D-2.*M0-M1)+U*(-2.*D+M0+M1)));
+        return BodyBuck::Segment(A,B,BodyBuck::Slope(A0,D),BodyBuck::Slope(B0,D),U);
     }
     template<typename Sample>
     inline double IndexAt(double Wanted,int32 Count,Sample F)
@@ -151,7 +153,7 @@ namespace HeroRoad
             // softly into the hood/quarter rather than having a hard tube.
             const double Round=V>=.56? .84*Sq((V-.56)/.44):2.6*Sq((.56-V)/.56);
             const double SillTuck=3.75*Bell(S.X/82.)*Sq(1.-V);
-            const double UpperDoor=(R8()?1.83:1.19)*Bell((V-(R8()?.48:.58))/(R8()?.162:.15))*
+            const double UpperDoor=(R8()?2.58:1.5)*Bell((V-(R8()?.468:.55))/(R8()?.185:.215))*
                 Bell((S.X-(R8()?-8.:-20.))/(R8()?75.:85.));
             const double Corner=R8()?0.:
                 Ease((Rear+56.-S.X)/56.)*(3.14*Ease((.49-V)/.49)+
@@ -159,10 +161,10 @@ namespace HeroRoad
             // The blade/door transition is a concavity pinched between two
             // light-catching rails. The GT-R's sill kicks up behind it.
             const double Waist=Ease((S.X+110.)/46.)*Ease((101.-S.X)/57.);
-            const double Crease=R8()?1.62*Bell((V-.796+.026*Ease((S.X+60.)/84.))/.066)
+            const double Crease=R8()?2.03*Bell((V-.812+.049*Ease((S.X+60.)/134.))/.061)
                     -1.27*Bell((V-.39)/.24)+1.16*Bell((V-.178)/.071):
-                1.11*Bell((V-.77)/.070)-1.25*Bell((V-.38)/.19)
-                    +2.16*Bell((V-.229+.063*Ease((S.X+66.)/71.))/.086);
+                1.47*Bell((V-.826+.076*Ease((S.X+110.)/193.))/.060)-1.53*Bell((V-.41)/.201)
+                    +2.69*Bell((V-.249+.102*Ease((S.X+88.)/124.))/.068);
             return S.W-Round-SillTuck-UpperDoor-Corner+Waist*Crease;
         }
         double NoseX(bool IsFront,double U) const
@@ -174,7 +176,7 @@ namespace HeroRoad
         {
             const double A=FMath::Abs(U);
             if(IsFront)
-                return -(R8()?19.3:35.24)*Ease((A-(R8()?.32:.55))/(R8()?.68:.45))*
+                return -(R8()?18.85:31.14)*Ease((A-(R8()?.32:.55))/(R8()?.68:.45))*
                     Ease((V-(R8()?.46:.568))/(R8()?.54:.432));
             // A rolled rear corner set in behind the tail lamp lens, and a
             // lower carbon ledge that turns into the quarter instead of a box.
@@ -231,7 +233,7 @@ namespace HeroRoad
                 // Outboard headlight tips chase the arch, the middle plane
                 // turns under the hood edge. Compression ends before the hub.
                 const double Wing=R8()?.90:.96;
-                Z0+=Run*V*((R8()?3.61:10.64)*Bell((A-Wing)/.229)
+                Z0+=Run*V*((R8()?3.18:8.33)*Bell((A-Wing)/.229)
                     -(R8()?1.61:1.35)*Bell(A/.43));
                 X0+=Lip*(R8()?
                     1.77*Bell((V-.623)/.084)*Bell((A-.807)/.199)
@@ -247,7 +249,7 @@ namespace HeroRoad
                     // Once the leading shoulder has swept back, evaluate its
                     // crown in physical x, not compressed hood-parameter x.
                     const double High=Ease((A-.72)/.204)*Ease((Q-168.)/17.)*Ease((V-.66)/.312);
-                    const double Crown=85.43-.24*(X0-166.)+.00086*Sq(X0-166.);
+                    const double Crown=84.14-.34*(X0-166.)+.00078*Sq(X0-166.);
                     Z0=FMath::Lerp(Z0,FMath::Lerp(S.Sill,Crown,V),High);
                 }
             }
@@ -268,7 +270,7 @@ namespace HeroRoad
                     const double Ledge=.615-.042*Ease((A-.437)/.422);
                     const double Edge=Ease((.425+.081*(V-.492)-A)/.16)
                         *Ease((V-.348)/.077)*Ease((.659-V)/.075);
-                    X0+=Run*(5.14*Edge+2.04*Bell((V-Ledge)/.058)
+                    X0+=Run*(6.12*Edge+2.91*Bell((V-Ledge)/.062)
                         -1.20*Bell((V-.448)/.137)*Bell((A-.724)/.214));
                     X0+=Run*.64*Ease((V-.843)/.157)*Tuck;
                     Z0-=Run*2.94*Sq(A)*V;
@@ -328,16 +330,22 @@ namespace HeroRoad
             const double RoofX=RailVal(T,&FCanopy::TopX);
             const double RoofZ=RailVal(T,&FCanopy::Height);
             const FVector Bond=Deck(Q,Side*Foot/WidthAt(Station(Q),1.));
-            const double NearEnd=Ease(T*2.5)*Ease((P.RailCount-1.-T)*2.5);
-            const double Cant=NearEnd*(R8()?3.4:3.2);
+            // Curve in plan as well as in elevation. The foot is bonded to
+            // the deck, so the glass bow must vanish at all four corners.
+            const double NearEnd=Ease(T/1.67)*Ease((P.RailCount-1.-T)/1.43);
+            const double AtScreen=Ease((T-P.FrontGlassStart)/1.43);
+            const double Back=Ease((P.RearGlassEnd-T)/2.9);
+            const double Cant=NearEnd*(R8()?4.03:4.18);
+            const double Bow=NearEnd*(AtScreen*(R8()?6.9:5.4)-Back*(R8()?4.4:6.4));
             if(A<=Header) {
                 const double S=A/Header;
-                return {RoofX,Side*Top*S,RoofZ-Cant*Sq(S)-Inset};
+                return {RoofX-Bow*Sq(S),Side*Top*S,
+                    RoofZ-Cant*Sq(S)*(.64+.36*Sq(S))-Inset};
             }
             const double V=(A-Header)/(1.-Header);
-            return {FMath::Lerp(RoofX,Bond.X,V),
-                Side*(FMath::Lerp(Top,Foot,V)+NearEnd*.7*4.*V*(1.-V)-Inset),
-                FMath::Lerp(RoofZ-Cant,Bond.Z,V)};
+            return {FMath::Lerp(RoofX-Bow,Bond.X,V),
+                Side*(FMath::Lerp(Top,Foot,V)+NearEnd*(R8()?1.23:1.65)*4.*V*(1.-V)-Inset),
+                FMath::Lerp(RoofZ-Cant,Bond.Z,V)+NearEnd*3.8*V*(1.-V)};
         }
 
         FVector Face(bool IsFront,double U,double V,double Recess=0.) const
@@ -502,11 +510,11 @@ namespace HeroRoad
                     for(int I=0;I<Samples;++I) M.Line(At(I/double(Samples)),At((I+1.)/Samples),Sign*Y,.338,Seal);
                 };
                 if(R8()) {
-                    Door(79.,80.,.22,.994);Door(79.,-36.,.22,.213);
+                    Door(81.,90.,.18,.994);Door(81.,-36.,.18,.213);
                     Door(-36.,-39.,.213,.273);Door(-39.,-38.,.273,.899);Door(-38.,-59.,.899,.996);
                 } else {
-                    Door(69.,79.,.25,.997);Door(69.,-59.,.25,.245);
-                    Door(-59.,-64.,.245,.288);Door(-64.,-84.,.288,.993);
+                    Door(63.,67.,.191,.997);Door(63.,-59.,.191,.202);
+                    Door(-59.,-64.,.202,.244);Door(-64.,-67.,.244,.993);
                 }
                 const auto Hood=[&](double T){
                     const double Q=FMath::Lerp(BayFront,Front,T);
@@ -560,8 +568,8 @@ namespace HeroRoad
                 return .584+.098*Ease((T-.42)/2.8);
             };
             const auto QuarterTop=[&](double T){
-                const double RearFade=.179*Bell((T-P.SideGlassBegin-.04)/.94);
-                return .755+RearFade+.10*Ease((T-9.44)/.56);
+                const double RearFade=(R8()?.172:.169)*Bell((T-P.SideGlassBegin-.049)/(R8()?.64:.665));
+                return (R8()?.741:.747)+RearFade+.166*Ease((T-8.64)/.87);
             };
             for(int32 I=0;I<P.RailCount-1;++I)
             {
@@ -585,8 +593,8 @@ namespace HeroRoad
                         continue;
                     }
                     const int32 BColumn=R8()?5:4;
-                    const double A=I==P.SideGlassBegin?.124:I==BColumn?.063:0.;
-                    const double B=I==BColumn-1?.946:I==P.SideGlassEnd-1?.862:1.;
+                    const double A=I==P.SideGlassBegin?(R8()?.103:.261):I==BColumn?(R8()?.116:.354):0.;
+                    const double B=I==BColumn-1?(R8()?.927:.829):I==P.SideGlassEnd-1?(R8()?.33:.282):1.;
                     Band(M,I,0.,1.,[&](double T){return FVector2D(Sign*.711,Sign*(QuarterTop(T)-.011));},Paint);
                     Band(M,I,0.,1.,[&](double T){return FVector2D(Sign*(QuarterTop(T)-.011),Sign*QuarterTop(T));},Seal);
                     Strip(M,I,0.,1.,Sign*.965,Sign*.976,Seal);
