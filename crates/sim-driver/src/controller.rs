@@ -302,6 +302,21 @@ pub struct Controller {
     u_hist: [f64; SENSE_DELAY_TICKS],
 }
 
+/// A clipped lateral position and the heading reference have to agree.
+/// During one steering response, ask for at most the remaining displacement
+/// towards that edge. Use the unshifted path for this check: an inboard
+/// preview is not permission to point farther out. Never reverse the slope,
+/// and preserve the return tangent even if the path is still off the edge.
+fn bounded_tracking_tangent(tangent: f64, raw: f64, speed: f64, (lo, hi): (f64, f64)) -> f64 {
+    const RESPONSE_S: f64 = 0.32;
+    if tangent.abs() < 1.0e-6 || speed <= 0.0 {
+        return tangent;
+    }
+    let room = if tangent > 0.0 { hi - raw } else { raw - lo };
+    let travel = speed * RESPONSE_S * tangent.abs();
+    tangent * (room.max(0.0) / travel.max(1.0e-4)).min(1.0)
+}
+
 /// The preview may anticipate an upcoming shoulder, but its release must
 /// not move the target at the stabilisation station past the local edge.
 /// A preview already farther inboard stays intact; this changes neither
@@ -490,7 +505,12 @@ impl Controller {
             }
             Some(po) => {
                 let h = trajectory.heading_offset_at(stabilise.s);
-                let dpsi = (h.dtan() + po.lateral.dt1(track, stabilise.s)).datan() - h;
+                let tangent = h.dtan() + po.lateral.dt1(track, stabilise.s);
+                let tangent = tracking_bounds.map_or(tangent, |bounds| {
+                    let raw = trajectory.t_at(stabilise.s) + po.lateral.dt(track, stabilise.s);
+                    bounded_tracking_tangent(tangent, raw, stabilise.speed, bounds)
+                });
+                let dpsi = tangent.datan() - h;
                 let kappa_path_stab = po.lateral.kappa_path(track, trajectory, stabilise.s);
                 (
                     stabilise.heading_error - dpsi,
@@ -1091,6 +1111,24 @@ fn countersteer_gain(beta: f64, beta_lead: f64, beta_lim: f64, r_err: f64, speed
 #[cfg(test)]
 mod countersteer_tests {
     use super::*;
+
+    #[test]
+    fn engagement_heading_only_spends_the_room_left_on_that_side() {
+        for sign in [-1.0, 1.0] {
+            let edge = if sign > 0.0 { 7.0 } else { 6.5 };
+            let bound = |slope, raw, speed| {
+                bounded_tracking_tangent(sign * slope, sign * raw, speed, (-6.5, 7.0))
+            };
+            assert_eq!(bound(0.25, edge, 25.0), 0.0);
+            assert_eq!(bound(0.25, edge + 0.5, 25.0), 0.0);
+            assert_eq!(bound(-0.25, edge + 0.5, 25.0), -sign * 0.25);
+            assert_eq!(bound(0.25, edge - 1.0, 25.0), sign * 0.125);
+            assert_eq!(bound(0.25, edge - 1.0, 5.0), sign * 0.25);
+            assert_eq!(bound(0.25, 0.0, 25.0), sign * 0.25);
+            assert_eq!(bound(0.25, edge, 0.0), sign * 0.25);
+            assert_eq!(bound(0.0, edge, 25.0), 0.0);
+        }
+    }
 
     #[test]
     fn preview_may_tighten_but_cannot_reopen_the_current_edge() {
