@@ -1518,9 +1518,14 @@ impl Driver {
             } else {
                 let (t, owner) =
                     side_clamped(obs.corridor, s_p, obs.ego_half_width, clamped, target_owner);
-                if wet_pair && owner == PathOwner::Engagement
+                // A corner exit can force the aim inwards even though a
+                // neighbour requires more space outwards. The planner
+                // still enforces the pointwise bound, but a reversal
+                // cannot become a lasting transition toward that car.
+                let protect_return = wet_pair || (self.gt3_grid && view_fresh && view.is_complete());
+                if protect_return && owner == PathOwner::Engagement
                     && self.engagement.status().return_decision != "-"
-                    && crate::wet_room::reversed_by_limit(wanted, clamped, t)
+                    && crate::interaction::reversed_by_limit(wanted, clamped, t)
                 {
                     // Keep the offset; the planner clips the realised aim at each station.
                     (target_offset, owner)

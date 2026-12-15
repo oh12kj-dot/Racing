@@ -657,6 +657,13 @@ pub(crate) fn side_clearance_target_with_room(
     t_target.clamp(lower, upper)
 }
 
+/// A side request farther out than the shoulder cannot be fulfilled here.
+/// Don't turn the pointwise hard limit into a lasting offset back INTO the
+/// neighbouring car. Planner::clamp_target still clips every actual aim point.
+pub(crate) fn reversed_by_limit(wanted: f64, side: f64, limited: f64) -> bool {
+    (side - wanted) * (limited - wanted) < 0.0
+}
+
 /// The room obligation as bounds on the defender's track-local lateral target (B2): a qualified
 /// attacker X on side `sigma` (`+1` left, `-1` right) holds the offset `q_x = t_X - t_ref(s_X)`;
 /// the defender's offset `q = t - t_ref_ego` must satisfy `sigma (q_x - q) >= required`, so on the
@@ -841,6 +848,22 @@ mod tests {
     use sim_math::DetMath;
     use sim_track::load_track;
     use std::path::PathBuf;
+
+    #[test]
+    fn a_clipped_outward_request_is_not_an_instruction_to_turn_in() {
+        for side in [-1., 1.] {
+            // Tight exit: reference 6.01, offset 3.02. Hard clamp to
+            // 7.05 is not an instruction to cut to offset 1.04.
+            assert!(reversed_by_limit(9.03 * side, 9.19 * side, 7.05 * side));
+            assert!(reversed_by_limit(8.6 * side, 8.9 * side, 6.9 * side));
+            // A real request toward the open lane must still be applied.
+            assert!(!reversed_by_limit(9.03 * side, 5.41 * side, 5.41 * side));
+            assert!(!reversed_by_limit(9.03 * side, 8.91 * side, 7.05 * side));
+            assert!(!reversed_by_limit(5.0 * side, 8.9 * side, 6.9 * side));
+            assert!(!reversed_by_limit(5.0 * side, 4.0 * side, 4.0 * side));
+            assert!(!reversed_by_limit(5.0 * side, 5.0 * side, 4.0 * side));
+        }
+    }
 
     #[test]
     fn ordinary_lifts_stay_soft_unless_a_braking_lead_uses_up_the_gap() {
