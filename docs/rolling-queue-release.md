@@ -1,5 +1,9 @@
 # Rolling queues after abandoned overtakes
 
+> **Release-only experiment, not the final combination.** For the additional
+> aligned-braking fix, new matched results and remaining risks, see
+> [combined qualification](rolling-queue-combined.md).
+
 This is a longitudinal decision change, not a new racing line. The driver still
 needs the normal geometry and traffic approvals to come back across the track.
 The fix neither awards a pass nor imposes a minimum race speed.
