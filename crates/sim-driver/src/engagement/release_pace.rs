@@ -18,7 +18,7 @@ const FRESH_VIEW_S: f64 = 0.45;
 // remain latched in brake-only avoidance (see decision::hazard_4_1_hold).
 // This is a recognition threshold, never a minimum speed command.
 const QUEUE_PACE_RATIO: f64 = 0.60;
-const MAX_CLOSING_MPS: f64 = 1.5;
+const NEAR_CLOSING_MPS: f64 = 1.5;
 const CONFIRM_S: f64 = 0.20;
 const MIN_PREVIEW_S: f64 = 0.35;
 const BODY_RESERVE_M: f64 = 0.30;
@@ -93,11 +93,23 @@ fn separated_follower(
     let (lat, lon) = (yaw - p.sideslip).dsin_cos();
     let (lat, lon) = (p.speed * lat, p.speed * lon);
     let closing = c.s_dot - lon;
-    if ds >= -hl || c.yaw_rel.abs() > 0.25 || closing > MAX_CLOSING_MPS {
+    if ds >= -hl || c.yaw_rel.abs() > 0.25 {
         return false;
     }
     let (length, width) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
     let horizon = age + env.reaction_time.max(MIN_PREVIEW_S);
+    // A car closing from farther back can be braking for the same queue.
+    // A speed difference alone is not an imminent overtake. For a fast
+    // approach require a full extra reaction window and half a car length
+    // of longitudinal separation, even under acceleration. The swept body
+    // and road checks below still apply to *every* return-side car.
+    if closing > NEAR_CLOSING_MPS {
+        let extra = 2.0 * horizon;
+        let distance = closing * extra + 0.5 * LON_ACCEL_ALLOWANCE * extra * extra;
+        if -ds - hl - length - distance < hl {
+            return false;
+        }
+    }
     let rear_gap = -ds - hl - length - closing.max(0.0) * horizon;
     let lateral_gap = (c.t - p.t).abs() - hw - width - ((lat - c.t_dot) * side).max(0.0) * horizon;
     if rear_gap < 0.5 && lateral_gap < 0.4 {

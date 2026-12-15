@@ -2631,6 +2631,45 @@ fn trailing_queue_does_not_grant_a_merge_or_bid_down_the_speed() {
     }
 }
 
+/// A following pair can have the same closing speed, but only the nearer
+/// one can actually catch us across the perception and reaction windows.
+#[test]
+fn a_second_catching_car_is_checked_by_distance_as_well_as_speed() {
+    let fx = Fx::new();
+    for offset in [-1.6, 1.6] {
+        let mut sc = release_scene(&fx, offset);
+        sc.v = 18.0;
+        sc.cars[1] = (2, -7.5, -offset, 18.5);
+        sc.cars.push((3, -16.5, -offset, 20.5));
+        let mut r = held_release(&fx, offset, 1);
+        for _ in 0..18 {
+            r.step_mode(&sc, DriverMode::FreeAir);
+        }
+        assert_eq!(r.m.status().return_decision, "path_in_motion");
+        assert_eq!(r.m.target_offset(), Some(offset));
+        assert_eq!(r.m.abort_speed_cap(), None);
+
+        // The same second car can now reach our rear. The nearest peer
+        // is still #2. This must revoke proof immediately, not after a dwell.
+        sc.cars[2].1 = -9.0;
+        r.step_mode(&sc, DriverMode::FreeAir);
+        assert_eq!(r.m.abort_speed_cap(), Some(17.5));
+        sc.cars[2].1 = -16.5;
+        r.step_mode(&sc, DriverMode::FreeAir);
+        assert_eq!(r.m.abort_speed_cap(), Some(17.5));
+        for _ in 0..18 {
+            r.step_mode(&sc, DriverMode::FreeAir);
+        }
+        assert_eq!(r.m.abort_speed_cap(), None);
+        sc.suppressed = true;
+        r.step_mode(&sc, DriverMode::FreeAir);
+        assert_eq!(r.m.status().decision, "release_suppressed");
+        sc.suppressed = false;
+        r.step_mode(&sc, DriverMode::FreeAir);
+        assert_eq!(r.m.abort_speed_cap(), Some(17.5));
+    }
+}
+
 #[test]
 fn release_preserves_actual_threats_even_after_a_long_hold() {
     let fx = Fx::new();
