@@ -228,24 +228,35 @@ namespace RoadArt
     // curved header of the double-bubble coupe.
     static void CabinMirror(FMesh& M,FVector Bond,int Family)
     {
-        const FVector C=Bond-X*(Family==4?6.2:5.)-Z*(Family==0?6.4:7.7);
+        const bool Rhd=Family>=7;
+        const bool LowRoof=Family==0||Family==4||Family==5;
+        const FVector C=Bond-X*(LowRoof?6.2:5.)-Z*(LowRoof?6.4:7.7);
         const FVector Pad=Bond-X*.93-Z*1.32;
-        M.Oval(Pad,{2.14,3.23,1.46},Black,12);
+        M.Oval(Pad,{1.61,3.23,1.04},Black,16);
         M.Rod(Pad,C+Z*1.3,.82,Black,9);
         const auto Case=[&](int K,double R,double Depth){
-            const double T=2.*UE_DOUBLE_PI*K/32.;
+            const double T=-UE_DOUBLE_PI*K/32.;
             const double U=FMesh::Round(FMath::Cos(T),.388),V=FMesh::Round(FMath::Sin(T),.388);
-            return C+FVector(Depth-1.66*U+.18*V,11.74*R*U,(Family==4?3.19:3.27)*R*V);
+            return C+FVector(Depth+(Rhd?1.66:-1.66)*R*U+.18*R*V,11.74*R*U,(LowRoof?3.19:3.27)*R*V);
         };
         M.Patch(6,32,[&](int J,int K){
             const double R[]={.06,.79,.987,1.,.961,.897};
             const double D[]={1.9,1.42,.68,-1.,-1.49,-1.43};
             return Case(K,R[J],D[J]);
         },Black,true);
+        // Fan the reflective insert to its own centre. A through-bolt
+        // used as a cap left a dark pinhole visible from the passenger seat.
+        const FColor Silver(91,109,118,105);
+        const int32 First=M.P.Num();
         M.Patch(5,32,[&](int J,int K){
-            return Case(K,.898-.215*J,-1.31-.05*J);
-        },FColor(91,109,118,105),true);
-        M.Rod(C-X*1.53,C+X*1.87,.83,Hide,12);
+            const double R=.897*(1.-J/5.);
+            return Case(K,R,-1.62+.19*Sq(R/.897));
+        },Silver,true);
+        const int32 Pole=M.P.Num();
+        M.Vertex(C-X*1.62,(-X+Y*(Rhd?.141:-.141)+Z*.056).GetSafeNormal(),Silver);
+        for(int K=0;K<32;++K) M.Tri(Pole,First+128+K,First+128+(K+1)%32);
+        M.Rod(C+X*1.41,C+X*1.96,1.14,Black,16);
+        M.Rod(C-X*.17-Z*3.12,C-X*.62-Z*3.61,.57,Hide,16);
     }
 
     template<class Coach>
@@ -337,6 +348,7 @@ namespace RoadArt
     }
 
     #include "RoadProductionDetail.h"
+    #include "RoadConsoleArt.h"
 
     // The same parametric perimeter closes at the bumpers, cowl, sills
     // and fenders. An arch is an actual boundary, never a painted black disk.
@@ -1427,6 +1439,7 @@ namespace RoadArt
             {
                 M.Oval({5.,0.,45.},{7.,7.,4.},Black,12);
                 M.Rod({5.,0.,45.},{4.,0.,55.},1.42,Steel);
+                ConsoleArt::SelectorBoot(M,{5.,0.,47.5},{4.24,0.,53.61},5.06,Id==1?Seat:Steel);
                 M.Oval({4.,0.,56.},{3.,3.,3.2},Black);
                 M.Oval({3.5,0.,58.6},{1.8,1.95,.51},Steel);
                 M.Line({2.61,-1.5,59.1},{2.61,1.5,59.1},Z,.19,Black);
@@ -1484,53 +1497,78 @@ namespace RoadArt
                 {27.2,Half-1.,PanelZ-HalfHeight+.55,PanelZ+HalfHeight-.64,Centre}},Black,.18,28);
             M.Loft({{22.8,Half-.8,PanelZ-HalfHeight+.69,PanelZ+HalfHeight-.69,Centre},
                 {23.4,Half-.8,PanelZ-HalfHeight+.69,PanelZ+HalfHeight-.69,Centre}},Screen,.26,28);
-            // Three distinct display formats, informed by the LHD road
-            // interiors. Original iconography; no duplicated OEM bitmaps.
-            const auto Ink=[&](double U,double A,double V,double B,double W,FColor C) {
-                M.Line({22.55,U,PanelZ+A},{22.55,V,PanelZ+B},-X,W,C);
-            };
-            const FColor Low(66,90,110,19),Active(153,181,198,19),AccentLight(182,82,37,19);
-            if(Id==0) {
-                // Wide horizontal menu with one selected orange row.
-                for(int K=0;K<5;++K) {
-                    const double V=2.82-K*1.39;
-                    const FColor C=K==1?AccentLight:Low;
-                    Ink(-11.,V,-10.21,V,.52,C);
-                    Ink(-9.6,V,-4.08+K*.618,V,.237,K==1?Active:C);
-                    Ink(8.45,V,9.22,V,.18,C);
+            // Driver's view: narrow split page, integrated launcher and
+            // wide vehicle-settings screen. No OEM bitmap or moving data.
+            const FColor Active(153,181,198,19),AccentLight(182,82,37,19);
+            const ConsoleArt::FPanel Panel{M,{22.688,0.,PanelZ}};
+            if(Id==0)
+            {
+                Panel.Line(-3.93,-3.91,-3.93,3.92,.075,ConsoleArt::Fog);
+                constexpr const char* Items[]={"MEDIA","PHONE","NAV","CAR","SET"};
+                for(int K=0;K<5;++K)
+                {
+                    const double V=2.84-K*1.42;
+                    if(K==2) Panel.Line(-11.91,V,-4.22,V,1.15,FColor(116,48,20,19));
+                    Panel.Line(-11.48,V,-10.91,V,.54,K==2?Gold:ConsoleArt::Fog,.04);
+                    Panel.Mark(Items[K],-8.22,V,.74,K==2?ConsoleArt::Porcelain:Active);
                 }
-                Ink(-11.,.81,10.54,.81,.129,AccentLight);
-                Ink(-11.,2.09,10.54,2.09,.129,AccentLight);
+                Panel.Mark("AOYAMA",.27,2.98,.643,Active);
+                ConsoleArt::Circuit({M,Panel.At(4.10,-.31),5.24},Pixel,false);
             }
-            else if(Id==1) {
-                // Recessed 4x2 system tiles and separate physical encoders.
-                for(int J=0;J<2;++J) for(int K=0;K<4;++K){
+            else if(Id==1)
+            {
+                for(int J=0;J<2;++J) for(int K=0;K<4;++K)
+                {
                     const double U=-6.34+K*4.15,V=2.14-4.19*J;
-                    const FColor C=K==1&&J==0?Gold:K==0?Pixel:Active;
-                    for(int I=0;I<3;++I)
-                        Ink(U-.73+.65*I,V-.41,U-.73+.65*I,V+.26+.34*((I+J+K)%3),.29,C);
-                    Ink(U-1.,V-1.18,U+1.,V-1.18,.131,Low);
+                    const auto Box=Panel.At(U,V);
+                    Panel.Line(U-1.91,V,U+1.91,V,3.85,K==1&&J==0?FColor(99,54,27,19):FColor(42,49,56,19));
+                    ConsoleArt::Launcher({M,Box-X*.032,1.06},4*J+K,K==1&&J==0?Gold:Active);
                 }
+                Panel.Line(-7.76,4.60,7.76,4.60,.081,ConsoleArt::Fog);
                 for(double S:{-1.,1.}){
                     M.Rod({22.,S*9.,67.3},{23.,S*9.,67.3},1.18,Steel,14);
                     M.Rod({21.71,S*9.,67.3},{22.1,S*9.,67.3},.94,Black,14);
                 }
             }
-            else {
-                // Side elevation on the fastback's drive-settings page.
-                for(int J=0;J<5;++J) {
+            else
+            {
+                constexpr const char* Modes[]={"DRIVE","STEER","SOUND","LIGHTS","SET"};
+                for(int J=0;J<5;++J)
+                {
                     const double V=4.09-J*1.68;
-                    Ink(-16.,V,-15.24,V,.47,J==2?Gold:Low);
-                    Ink(-14.79,V,-10.+J*.41,V,.231,J==2?Active:Low);
+                    Panel.Line(-16.,V,-15.44,V,.56,J==2?Gold:ConsoleArt::Fog);
+                    Panel.Mark(Modes[J],-12.39,V,.744,J==2?ConsoleArt::Porcelain:Active);
                 }
-                const FVector2D Outline[]={{-7.,-.84},{-6.7,.63},{-2.2,1.16},{.94,2.68},
-                    {4.32,2.63},{9.85,.79},{11.9,.61},{11.7,-1.39},{-6.9,-1.39}};
-                for(int K=0;K<8;++K) Ink(Outline[K].X,Outline[K].Y,Outline[K+1].X,Outline[K+1].Y,.213,Active);
-                for(double U:{-3.54,8.41}) {
-                    M.Rod({22.42,U,82.74},{22.65,U,82.74},1.31,Low,16);
-                    M.Rod({22.36,U,82.74},{22.48,U,82.74},.86,Screen,16);
+                // Shaded fastback silhouette, inset glazing, wheel rims,
+                // lamp lenses and a shadow tied to the ground plane.
+                Panel.Mark("SPORT",2.31,4.31,.861,Active);
+                Panel.Line(-6.62,-2.73,11.72,-2.72,.151,ConsoleArt::Fog);
+                const FVector2D Edge[]={{-7.,-.66},{-6.75,.59},{-2.19,1.02},{.71,2.46},
+                    {3.82,2.51},{8.37,.85},{11.62,.61},{11.78,-.89},{11.46,-1.47},{-6.79,-1.49},{-7.,-.66}};
+                for(int J=0;J<10;++J)
+                    Panel.Line(Edge[J].X,Edge[J].Y,Edge[J+1].X,Edge[J+1].Y,.155,Active);
+                for(int I=0;I<5;++I)
+                {
+                    const double V=.316-.37*I;
+                    Panel.Line(-6.62,V,11.39,V-.136,.385,FColor(60,81,98,19));
                 }
-                for(int I=0;I<12;++I) Ink(-16.+I*2.47,-4.83,-14.8+I*2.47,-4.83,.27,I==10?AccentLight:Low);
+                Panel.Line(-2.01,.92,8.28,.69,.168,Pixel,.061);
+                Panel.Line(2.17,2.39,2.51,.85,.213,ConsoleArt::Fog);
+                Panel.Line(-6.62,.19,-5.13,.31,.261,Pixel,.061);
+                for(int I=0;I<3;++I) Panel.Line(10.+.57*I,.33,10.21+.57*I,-.41,.252,ConsoleArt::Coral,.065);
+                for(double U:{-3.54,8.41})
+                {
+                    M.Rod({22.48,U,82.74},{22.65,U,82.74},1.31,Screen,22);
+                    ConsoleArt::FPanel WheelIcon{M,{22.42,U,82.74}};
+                    WheelIcon.Circle(0.,0.,.97,.139,Active);
+                    for(int K=0;K<5;++K)
+                    {
+                        const double A=UE_DOUBLE_PI*K/5.;
+                        WheelIcon.Line(0.,0.,.811*FMath::Sin(A),.811*FMath::Cos(A),.142,ConsoleArt::Fog);
+                    }
+                }
+                for(int I=0;I<12;++I)
+                    Panel.Line(-16.+I*2.47,-4.83,-14.8+I*2.47,-4.83,.27,I==10?AccentLight:ConsoleArt::Fog);
             }
             if(Id==1) for(double U:{-9.,0.,9.})
             {
@@ -1547,7 +1585,7 @@ namespace RoadArt
                 const double H=Id==2?58.:56.;
                 M.Rod({21.,U,H},{26.,U,H},Id==1?2.68:2.15,Steel,16);
                 M.Rod({20.,U,H},{21.,U,H},Id==1?2.41:1.93,Hide,16);
-                M.Line({19.92,U-.33,H+.77},{19.92,U+.33,H+.77},-X,.164,Ice);
+                ConsoleArt::Rotary(M,{19.96,U,H},Id==1?2.41:1.93,U==0.?0:U<0.?-1:1);
             }
             if(Id==0)
             {
