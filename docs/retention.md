@@ -56,6 +56,10 @@ can be extended in `build/.keep-workspaces.json`. As of 2026-12-15:
 
 - `dist/RaceSpectator` (canonical output and current desktop shortcut target, kept by the tool's name check)
 - `dist/RaceSpectator-formula-pit-stance-1215` (rollback generation)
+- `build/race-speech-generated` (generated English speech-bank staging for
+  `package_app.ps1`, pinned via `KEEP_BUILD_TOPS`; pruning it on 2026-12-15
+  shipped silent commentary/radio/subtitles, so `package_app.ps1` now fails
+  Shipping builds and `distribution.py package` requires the bank)
 
 Never pin bare substrings such as `dist/RaceSpectator` or `build/astra`:
 the 2026-12-15 audit found the former matched all 62 dist dirs (57 GB) and

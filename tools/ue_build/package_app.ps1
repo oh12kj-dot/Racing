@@ -134,7 +134,15 @@ try {
         Copy-Item -LiteralPath (Join-Path $VoiceDir $Name) -Destination $AudioDir -Force -ErrorAction Stop
     }
     Copy-Item -LiteralPath (Join-Path $VoiceDir 'speech-manifest.json') -Destination $AudioDir -Force -ErrorAction Stop
-} catch { Write-Warning "English speech bank unavailable; see tools/ue_build/README-speech.md. $_" }
+} catch {
+    # A speechless Shipping build is a failed build, not a warning: without the
+    # bank there is no commentary, team radio or subtitles at runtime. The
+    # 2026-12-15 prune deleted build/race-speech-generated and this warning
+    # shipped silently-silent packages. Development keeps the warning so
+    # sound-only test packages can still be built without the bank.
+    if($Config -eq "Shipping"){ Write-Error "English speech bank unavailable; refusing to package a speechless Shipping build (see tools/ue_build/README-speech.md). $_"; exit 4 }
+    Write-Warning "English speech bank unavailable; see tools/ue_build/README-speech.md. $_"
+}
 $Dll = Join-Path $Game "Binaries\Win64\sim_ffi.dll"
 if (-not (Test-Path $Dll)) {
     Write-Error "sim_ffi.dll was not staged at $Dll"

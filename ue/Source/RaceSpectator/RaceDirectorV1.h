@@ -46,8 +46,11 @@ public:
 	static constexpr double OnboardShare = 0.20;
 	// Tactical aerial establishing shot: every HeliLeaderEvery-th new Leader story
 	// opens from the air instead of trackside, for at most HeliMaxS (2026-12-15).
+	// At 5 the first auto aerial landed at t=285 s of the probe race (Leader
+	// stories are rare because Battle dominates), so viewers never saw it;
+	// 2 keeps it rare (max 8 s) but actually flowing (2026-12-15).
 	static constexpr double HeliMaxS = 8.0;
-	static constexpr int32 HeliLeaderEvery = 5;
+	static constexpr int32 HeliLeaderEvery = 2;
 
 	void SetRigs(TArray<double> InRigS, double InLapLength) override { Rigs.SetRigs(MoveTemp(InRigS), InLapLength); }
 	bool Update(const FDirectorInput& In) override;

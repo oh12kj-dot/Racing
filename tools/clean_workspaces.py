@@ -185,6 +185,10 @@ KEEP_BUILD_TOPS = {
     "startfix-20261209",
     "vehicles",
     "ue",
+    # Generated English speech bank staged for package_app.ps1. Pruning it
+    # (2026-12-15) made every later package ship without commentary, team
+    # radio or subtitles, with only a warning at build time.
+    "race-speech-generated",
 }
 EVIDENCE_EXTS = {".png", ".jpg", ".jpeg", ".txt", ".csv", ".md", ".log"}
 # Untracked worktree files worth backing up: authored source/text only.
