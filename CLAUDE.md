@@ -3,7 +3,7 @@
 **まず `HANDOFF.md` を読むこと。**
 現在地・実装済み API・環境・次作業・既知の落とし穴はそこから確認し、他の文書は必要なものだけ開く。
 
-- セッション開始時に `python -I tools/clean_workspaces.py check` を実行し、FAIL があれば作業前に容量を是正する（保持規則の正本は [docs/retention.md](docs/retention.md)）。
+- セッション開始時に `py -I tools/clean_workspaces.py check` を実行し、FAIL があれば作業前に容量を是正する（保持規則の正本は [docs/retention.md](docs/retention.md)。素の `python` はWindowsAppsスタブを掴む場合があるため `py` を使う）。
 - QA候補は `target/app1/package_Shipping_*` アーカイブに置く。`dist/` への名前付き手動ミラーは禁止（保持は現行ショートカット先＋ロールバック＋正規の3個まで）。クリーンな作業ツリーはセッション終了時に除去する（ブランチ参照は残る）。
 
 ```bash

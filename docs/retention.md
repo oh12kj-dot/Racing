@@ -3,7 +3,8 @@
 `build/`, `dist/` and `target/` are gitignored: git cannot restore them.
 This policy keeps them bounded and makes every deletion deliberate.
 
-Tool: `python -I tools/clean_workspaces.py inventory|check|prune-dist|prune-worktrees|prune-build`
+Tool: `py -I tools/clean_workspaces.py inventory|check|prune-dist|prune-worktrees|prune-build`
+(use the `py` launcher: bare `python` may resolve to the WindowsApps stub)
 (deletion commands are dry-run without `--apply`).
 
 ## Enforcement (2026-12-15)

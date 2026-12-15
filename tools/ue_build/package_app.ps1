@@ -15,6 +15,17 @@ param(
     [string]$CompilerVersion = "14.44.35227"
 )
 
+# Python selection (2026-12-15): see build_dist.ps1. Bare `python` may be the
+# WindowsApps stub (exit 9009); prefer `py` then, but keep `python` in a venv.
+$Python = "python"
+if (-not $env:VIRTUAL_ENV) {
+    $PyCmd = Get-Command py -ErrorAction SilentlyContinue
+    $PyReal = Get-Command python -ErrorAction SilentlyContinue
+    if ($PyCmd) {
+        if (-not $PyReal) { $Python = "py" }
+        elseif ($PyReal.Source -like "*\WindowsApps\*") { $Python = "py" }
+    }
+}
 $Repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $Uproject = Join-Path $Repo "ue\RaceSpectator.uproject"
 $OutDir = Join-Path $Repo "target\app1"
@@ -44,7 +55,7 @@ foreach ($F in @("target\release\sim_ffi.dll", "target\release\sim_ffi.dll.lib")
 }
 $DistCheck = Join-Path $PSScriptRoot "distribution.py"
 foreach ($Gate in @("preflight", "content")) {
-    & python $DistCheck $Gate
+    & $Python $DistCheck $Gate
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 $Manifest = Get-Content -Raw (Join-Path $PSScriptRoot "distribution.json") | ConvertFrom-Json
@@ -96,7 +107,7 @@ if(Get-Command ffmpeg -ErrorAction SilentlyContinue){
 $VoiceDir=if($env:RACE_SPEECH_ASSETS){$env:RACE_SPEECH_ASSETS}else{Join-Path $Repo 'build/race-speech-generated'}
 try {
     if(!(Test-Path (Join-Path $VoiceDir 'speech-manifest.json')) -and $env:RACE_SPEECH_MODEL_DIR){
-        python (Join-Path $PSScriptRoot 'render_race_speech.py') --model-dir $env:RACE_SPEECH_MODEL_DIR --out $VoiceDir
+        & $Python (Join-Path $PSScriptRoot 'render_race_speech.py') --model-dir $env:RACE_SPEECH_MODEL_DIR --out $VoiceDir
         if($LASTEXITCODE -ne 0){throw 'Voice synthesis failed'}
     }
     $Manifest=Get-Content -LiteralPath (Join-Path $VoiceDir 'speech-manifest.json') -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
@@ -144,7 +155,7 @@ if ((Get-FileHash -LiteralPath $Dll).Hash -ne $BuiltHash) {
 }
 
 $UnrealPak = Join-Path $EngineDir "Engine/Binaries/Win64/UnrealPak.exe"
-& python $DistCheck package --archive (Join-Path $Archive "Windows") --unrealpak $UnrealPak
+& $Python $DistCheck package --archive (Join-Path $Archive "Windows") --unrealpak $UnrealPak
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 # Provenance stamp: every packaged archive (and its mirror) carries the source commit it was built from.
 $Commit = (& git -C $Repo rev-parse HEAD 2>$null)

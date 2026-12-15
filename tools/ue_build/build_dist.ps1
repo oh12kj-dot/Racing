@@ -11,6 +11,19 @@ param(
 $ErrorActionPreference = "Stop"
 $Repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 Set-Location $Repo
+# Python selection (2026-12-15): bare `python` may resolve to the WindowsApps
+# stub (exit 9009) after a per-user Python upgrade. Prefer the `py` launcher
+# then, but keep `python` inside an activated venv (e.g. the speech env).
+$Python = "python"
+if (-not $env:VIRTUAL_ENV) {
+    $PyCmd = Get-Command py -ErrorAction SilentlyContinue
+    $PyReal = Get-Command python -ErrorAction SilentlyContinue
+    if ($PyCmd) {
+        if (-not $PyReal) { $Python = "py" }
+        elseif ($PyReal.Source -like "*\WindowsApps\*") { $Python = "py" }
+    }
+}
+Write-Output "python launcher: $Python"
 
 function Step([string]$Label, [scriptblock]$Body) {
     Write-Output "== $Label"
@@ -22,12 +35,12 @@ function Step([string]$Label, [scriptblock]$Body) {
 }
 
 Step "distribution input preflight" {
-    python tools/ue_build/distribution.py preflight
+    & $Python tools/ue_build/distribution.py preflight
 }
 $Gen = @("tools/ue_build/distribution.py", "generate")
 if ($SkipBlender) { $Gen += "--skip" }
 Step "Blender generation/manifest validation" {
-    python @Gen
+    & $Python @Gen
 }
 Step "cargo build sim-ffi" {
     cargo build --release -p sim-ffi
@@ -41,7 +54,7 @@ $env:UE_CMD = $Editor
 $StepArgs = @("tools/ue_build/run_ue_steps.py")
 if ($SkipImport) { $StepArgs += "--skip-import" }
 Step "build and check the editable expanded race grid" {
-    python @StepArgs
+    & $Python @StepArgs
 }
 Step "package and audit Shipping before mirroring" {
     & (Join-Path $PSScriptRoot "package_app.ps1") -Config Shipping -EngineDir $EngineDir -CompilerVersion $CompilerVersion -NoMirror:$NoMirror
@@ -51,7 +64,7 @@ Step "package and audit Shipping before mirroring" {
 # kept by the tool; the 6h grace protects same-day QA candidates. A prune failure
 # must not fail a verified build, so this warns instead of using Step.
 try {
-    python -I tools/clean_workspaces.py prune-dist --apply --grace-hours 6
+    & $Python -I tools/clean_workspaces.py prune-dist --apply --grace-hours 6
     if ($LASTEXITCODE -ne 0) { Write-Warning "retention prune-dist exited $LASTEXITCODE (build itself is OK)" }
 } catch { Write-Warning "retention prune-dist skipped: $_" }
 
