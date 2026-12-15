@@ -1113,10 +1113,35 @@ impl Driver {
                 && obs.sim_tick % 6 == 0 && (270.0..460.0).contains(&s_p)
                 && matches!(committed_offset, Some(crate::lateral::LateralPath::Lane(x)) if x.merge.is_none())
             {
-                crate::start_ownership_witness::parallel_rights_probe(
-                    obs, (s_p, perceived.t, v_p, psi_p), &planned_t,
-                    &view.relative_cars(obs.track).collect::<Vec<_>>(),
-                );
+                let peers:Vec<_>=view.relative_cars(obs.track).collect();
+                let state=(s_p,perceived.t,v_p,psi_p);
+                if let Some(mid)=crate::start_ownership_witness::parallel_rights_probe(obs,state,&planned_t,&peers) {
+                    if let Some(crate::lateral::LateralPath::Lane(lap))=committed_offset {
+                        let full_horizon=2.4;
+                        let span=v_p*full_horizon;
+                        let s_mid=obs.track.wrap_s(s_p+0.5*span);
+                        let (dq,ddq)=obs.trajectory.lateral_derivatives_at(s_mid);
+                        let raw=crate::lateral::LateralPath::Lane(lap);
+                        let proposal=crate::lateral::GridReturn {
+                            x0:lap.x(obs.track,s_p),span,
+                            midpoint:(mid.q-planned_t(s_mid),mid.dq-dq-raw.dt1(obs.track,s_mid),
+                                mid.ddq-ddq-raw.dt2(obs.track,s_mid)),
+                        };
+                        if let Some(owner_path)=lap.with_local_return(proposal) {
+                            // Exactly one owned LateralPath is queried by the
+                            // clearance, interaction and existing steering curvature models.
+                            // Commit remains disabled unless the full release is validated.
+                            let finite=crate::lateral::LateralPath::Lane(owner_path);
+                            let prospective=|s|obs.trajectory.t_at(s)+finite.dt(obs.track,s);
+                            let alt=assess(&prospective);
+                            let (paint,steer,peer,id,tm)=crate::start_ownership_witness::finite_grid_return_probe(
+                                obs,state,finite,full_horizon,&peers,envelope,
+                            );
+                            eprintln!("GRIDRETURN,{},{},{s_p:.4},{paint:.5},{steer:.5},{peer:.5},{id},{tm:.4},{:.5},{:.5}",
+                                obs.sim_tick,obs.ego_id+1,stock.v_safe,alt.v_safe);
+                        }
+                    }
+                }
             }
             static PEER_PROBE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
             if *PEER_PROBE.get_or_init(|| std::env::var_os("RACING_PEER_ROUTE_TRACE").is_some())

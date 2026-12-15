@@ -194,6 +194,35 @@ pub struct LaneMerge {
     pub target: f64,
 }
 
+/// Finite additive grid route that departs and rejoins the same ordinary guide.
+/// The offset jet is zero at both outer endpoints.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct GridReturn {
+    pub x0: f64,
+    pub span: f64,
+    pub midpoint: (f64, f64, f64),
+}
+
+impl GridReturn {
+    fn delta(self, x: f64) -> (f64, f64, f64) {
+        let d=x-self.x0;
+        if !(0.0..self.span).contains(&d) { return (0.0,0.0,0.0); }
+        let half=0.5*self.span;
+        let second=d>half;
+        let u=if second {(self.span-d)/half}else{d/half};
+        let (q,dq,ddq)=self.midpoint;
+        let q1=half*dq*if second {-1.0}else{1.0};
+        let q2=half*half*ddq;
+        let c3=10.0*q-4.0*q1+0.5*q2;
+        let c4=-15.0*q+7.0*q1-q2;
+        let c5=6.0*q-3.0*q1+0.5*q2;
+        let p=u*u*u*(c3+u*(c4+u*c5));
+        let p1=u*u*(3.0*c3+u*(4.0*c4+u*5.0*c5))/half*if second {-1.0}else{1.0};
+        let p2=u*(6.0*c3+u*(12.0*c4+u*20.0*c5))/(half*half);
+        (p,p1,p2)
+    }
+}
+
 /// Origin of the two columns must agree with how the grid was built.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum GridLane {
@@ -225,6 +254,7 @@ pub struct LanePath {
     gs: [f64; LANE_SAMPLES],
     /// The merge, once triggered.
     pub merge: Option<LaneMerge>,
+    local_return: Option<GridReturn>,
 }
 
 /// APP1 fix S10 (pre-registered): half separation of a grid pair [m] (the grid's `d_lat`) and
@@ -283,7 +313,15 @@ impl LanePath {
             samples[k] = t_ref;
             gs[k] = lane - t_ref;
         }
-        LanePath { s0, t_lane, length: track.length(), lapped: false, paired_start, samples, gs, merge: None }
+        LanePath { s0, t_lane, length: track.length(), lapped: false, paired_start, samples, gs, merge: None, local_return: None }
+    }
+
+    pub(crate) fn with_local_return(mut self, path: GridReturn) -> Option<Self> {
+        if self.merge.is_some() || self.local_return.is_some() || path.span <= 0.0
+            || path.x0 < 0.0 || path.x0+path.span > LANE_WINDOW_M
+        { return None; }
+        self.local_return=Some(path);
+        Some(self)
     }
 
     pub(crate) fn paired_hold(&self, track: &Track, s: f64) -> bool {
@@ -362,7 +400,9 @@ impl LanePath {
         let dt = (1.0 - f) * g + f * tgt;
         let dt1 = (1.0 - f) * g1 + f1 * (tgt - g);
         let dt2 = (1.0 - f) * g2 - 2.0 * f1 * g1 + f2 * (tgt - g);
-        (dt, dt1, dt2)
+        let (r,r1,r2)=self.local_return.map_or((0.0,0.0,0.0), |p| p.delta(x));
+        // Preserve bitwise legacy behavior when no proposal was selected.
+        if self.local_return.is_none() {(dt,dt1,dt2)} else {(dt+r,dt1+r1,dt2+r2)}
     }
 
     /// The merge has finished: the offset is the constant `target` from here on.
@@ -2048,5 +2088,20 @@ mod tests {
         assert!(!merged.is_complete(&fx.track, sm + 119.0));
         assert!(merged.is_complete(&fx.track, sm + 120.0));
         assert!((merged.dt(&fx.track, sm + 120.0) - 0.5).abs() < 1e-12);
+    }
+}
+
+#[test]
+fn local_grid_return_matches_ordinary_guide_at_both_ends() {
+    let r=GridReturn { x0: 100.0, span: 80.0, midpoint:(1.0,0.025,-0.001) };
+    assert_eq!(r.delta(100.0),(0.0,0.0,0.0));
+    assert_eq!(r.delta(180.0),(0.0,0.0,0.0));
+    let middle=r.delta(140.0);
+    assert!((middle.0-1.0).abs()<1e-12 && (middle.1-0.025).abs()<1e-12 && (middle.2+0.001).abs()<1e-12);
+    for (x, expected) in [(100.00001,(0.,0.,0.)),(139.99999,middle),(140.00001,middle),(179.99999,(0.,0.,0.))] {
+        let v=r.delta(x);
+        assert!((v.0-expected.0).abs()<1e-6);
+        assert!((v.1-expected.1).abs()<1e-6);
+        assert!((v.2-expected.2).abs()<1e-6);
     }
 }

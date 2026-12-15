@@ -1,9 +1,9 @@
 //! Steering continuity and a continuous swept-footprint witness for grid ownership.
 #[derive(Clone, Copy, Debug)]
-struct Jet {
-    q: f64,
-    dq: f64,
-    ddq: f64,
+pub(crate) struct Jet {
+    pub(crate) q: f64,
+    pub(crate) dq: f64,
+    pub(crate) ddq: f64,
 }
 
 /// Quintic Hermite bridge in road-station metres, sharing value, slope and curvature
@@ -560,9 +560,9 @@ fn local_parallel_rights_mirror_and_release_on_departure() {
 pub(crate) fn parallel_rights_probe(
     obs: &crate::DriverObservation<'_>, ego: (f64,f64,f64,f64),
     stock: &dyn Fn(f64)->f64, peers:&[crate::PerceivedCar],
-) {
+) -> Option<Jet> {
     let (s,t,v,yaw)=ego;
-    if v<=5.0{return;}
+    if v<=5.0{return None;}
     const TMAX:f64=1.2;
     let span=(0.55*v).max(12.0);
     // Retain observed roadway heading, then ease its lateral slope to zero.
@@ -617,4 +617,50 @@ pub(crate) fn parallel_rights_probe(
             obs.sim_tick,obs.ego_id+1,nearest_block.0,nearest_block.1,nearest_block.2,
             nearest_block.3,nearest_block.4,keep_conflict.0,keep_conflict.1);
     }
+    if s>=280.0 && blockers>0 && paint>0.0 && keep_conflict.1>0.0 {
+        Some(keep(v*TMAX))
+    } else { None }
+
+}
+
+
+/// Test both halves of the exact finite path using the same LateralPath
+/// implementation as ordinary interaction/controller curvature evaluation.
+pub(crate) fn finite_grid_return_probe(
+    obs:&crate::DriverObservation<'_>, ego:(f64,f64,f64,f64), path:crate::LateralPath,
+    horizon:f64, peers:&[crate::PerceivedCar], envelope:&sim_line::PerformanceEnvelope,
+) -> (f64,f64,f64,u32,f64) {
+    let (s0,t0,v,_)=ego;
+    let mut paint=f64::INFINITY;
+    let mut speed=f64::INFINITY;
+    let mut body=f64::INFINITY;
+    let mut worst=(0,0.0);
+    let at=|s:f64| obs.trajectory.t_at(s)+path.dt(obs.track,s);
+    for k in 0..=100 {
+        let tm=k as f64*horizon/100.0;
+        let ds=v*tm;
+        let s=obs.track.wrap_s(s0+ds);
+        let q=at(s);
+        let heading=obs.trajectory.lateral_derivatives_at(s).0+path.dt1(obs.track,s);
+        let actual_q=q+(t0-at(s0))*(1.0-ds/20.0).clamp(0.0,1.0);
+        let half_lat=obs.ego_half_width+obs.ego_half_length*(heading.atan().abs()+0.10).sin();
+        let (r,l)=obs.corridor.white_bounds(s);
+        paint=paint.min((actual_q-r).min(l-actual_q)-(half_lat-obs.ego_half_width)-0.35);
+        let curvature=path.kappa_path(obs.track,obs.trajectory,s);
+        let bank=obs.track.frame_at(s).banking;
+        speed=speed.min(0.95*envelope.max_lat_accel(v,bank,1.0,curvature.signum())-v*v*curvature.abs());
+        for p in peers {
+            // Visible motion plus the ordinary local uncertainty allowance;
+            // no inference of hidden grid allocation or scheduled merge.
+            let pt=p.t+(p.t_dot*tm).clamp(-1.0,1.0);
+            let dx=(p.ds+(p.s_dot-v)*tm).abs()
+                -obs.ego_half_length.hypot(obs.ego_half_width)-p.half_length.hypot(p.half_width)
+                -0.7-0.4*tm-1.0*tm*tm;
+            let dy=(pt-actual_q).abs()-half_lat-p.half_width
+                -p.half_length*(p.yaw_rel.abs()+0.10).sin()-0.30-0.2*tm-0.5*tm*tm;
+            let m=dx.max(dy);
+            if m<body {body=m;worst=(p.id+1,tm);}
+        }
+    }
+    (paint,speed,body,worst.0,worst.1)
 }
