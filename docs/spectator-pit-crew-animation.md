@@ -24,7 +24,13 @@ replacement. This never feeds back into wheel or traffic physics.
 The lane-side boot trajectory is biased along the car rather than into
 the live lane. Wheel props leave the axle before rolling away from the
 hub; the tyre may use a 60 cm edge strip only when both recorded frames
-have no nearby traffic in that buffer. Crew feet stay behind the line. If a
+have no nearby traffic in that buffer. The GT3 crew has a separate
+37 cm apron allowance measured from the painted edge. Nearby passing
+cars are tested against the actual pose using inflated, oriented body
+envelopes at both recording endpoints, not just a binary proximity flag.
+The reported lane margin is relative to that permitted apron, **not**
+always the paint. A positive margin does not mean no boot ever reached
+the stripe. If a
 car is parked too close to the road or a vehicle intrudes into the
 working area, do not assert that the obstructed wheel has been removed.
 The logged projected foot and knee margins use conservative cylinders;
@@ -49,3 +55,7 @@ reference images describe GT3 work posture and tools, not exact elapsed
 times or an SRO regulation for this fictional format.
 
 Reference photography: [BMW M Team WRT at Misano](https://www.press.bmwgroup.com/deutschland/photo/detail/P90611491/misano-ita-18-20-july-2025-gt-world-challenge-europe-powered-by-aws-sro-sprint-cup-gtwc-team-wrt-46-bmw-m4-gt3-evo-valentino-rossi-raffaele-marciello) and [Valencia](https://www.press.bmwgroup.com/deutschland/photo/detail/P90522136/valencia-esp-14th-to-17th-september-2023-bmw-m-motorsport-fanatec-gt-world-challenge-europe-powered-by-aws-sprint-cup-bmw-m-team-wrt-46-bmw-m4-gt3-valentino-rossi-ita-maxime-martin-bel). The fictional uniforms and wheel action are visually adapted, not imported from these photographs or treated as scanned geometry.
+
+
+For the recorded driver, Formula, service gait, body clearances and
+reproducible pose tests, see [athlete motion](spectator-athlete-motion.md).

@@ -542,13 +542,20 @@ namespace
                 const double Diagonal=Side*C*2.3+.78*S;
                 const double Tuck=.048*Fold*FMath::Sin(X*1.94+Diagonal)
                     +.029*Hem*FMath::Sin(X*2.09-Diagonal)+.009*FMath::Sin(X*.37+3.*Angle);
-                const double R=Ring.Y*(1.+Tuck);
+                // Allow for a padded fire suit, not just the bare arm.
+                // A bias seam curving around the elbow catches side light
+                // even when the narrow team colours move behind the hand.
+                const double Loft=Upper ? 1.22+.06*FMath::Exp(-FMath::Square((X-4.)/5.))
+                                        : 1.22-.13*FMath::Clamp((X-11.)/10.,0.,1.);
+                const double R=Ring.Y*Loft*(1.+1.48*Tuck);
                 // Stitched inset along the outer sleeve, following the same
                 // contour as the cloth. No detached badge mesh on the elbow.
                 const int32 D=FMath::Abs(J-(Side>0.?3:9));
                 const bool Inset=Upper ? (X>1. && X<18.) : (X>6. && X<19.6);
-                const FColor Dye=Inset && D<=1 ? Trim : (D==2 ? Seam : Cloth);
-                Shape.Point(FVector(X,R*C,R*S*.96),FVector(0,C,S),Dye);
+                const bool Band=Upper ? X>=6.2 && X<=9.8 : X>=15.6 && X<=17.35;
+                const bool Welt=Upper ? X>5.4 && X<6.2 : X>17.35 && X<18.3;
+                const FColor Dye=Band || (Inset && D<=1) ? Trim : (Welt || D==2 ? Seam : Cloth);
+                Shape.Point(FVector(X+.56*C*S,R*C,R*S*.97),FVector(0,C,S),Dye);
                 Shape.UV.Last()=FVector2D(X,23.*J/Sides);
             }
         }
@@ -569,10 +576,10 @@ namespace
         {
             // Glove gauntlet with a turned fabric border; the forearm ends
             // underneath it and the wrist endpoint remains inside the glove.
-            Shape.Tube(FVector(19.92,0,0),FVector(27.3,0,0),2.96,2.34,Glove,20,0);
-            Shape.Tube(FVector(19.8,0,0),FVector(20.28,0,0),3.0,3.0,Seam,20,0);
-            Shape.Tube(FVector(20.28,0,0),FVector(20.57,0,0),3.0,2.98,Trim,20,0);
-            Shape.Tube(FVector(21.1,0,0),FVector(21.33,0,0),2.94,2.91,GloveTop,20,0);
+            Shape.Tube(FVector(19.92,0,0),FVector(27.3,0,0),3.34,2.77,Glove,20,0);
+            Shape.Tube(FVector(19.8,0,0),FVector(20.28,0,0),3.39,3.39,Seam,20,0);
+            Shape.Tube(FVector(20.28,0,0),FVector(20.57,0,0),3.39,3.37,Trim,20,0);
+            Shape.Tube(FVector(21.1,0,0),FVector(21.33,0,0),3.31,3.29,GloveTop,20,0);
         }
     }
 

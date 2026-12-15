@@ -937,8 +937,9 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
         // A tyre may extend slightly past the paint, never past the clear
         // edge strip. Leave the crew on the apron. Check both recorded
         // frames for other cars before borrowing this strip.
+        TArray<RacePitHull::FHull,TInlineAllocator<4>> Adjacent;
         bool bClearEdge=!bOccupied;
-        for(int32 Other=0;Other<FMath::Min(int32(A.CarCount),Cars) && bClearEdge;++Other)
+        for(int32 Other=0;Other<FMath::Min(int32(A.CarCount),Cars);++Other)
         {
             if(Other==Car) continue;
             const auto Near=[&](const SimCarStatus& O)
@@ -946,20 +947,32 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                 return O.run_state!=SIM_RUN_WITHDRAWN && O.t>LaneOuter-1.83 &&
                     FMath::Abs(Geometry->Delta(S,O.s))<7.5;
             };
-            bClearEdge=!Near(A.Status[Other]) && !Near(B.Status[Other]);
+            if(!Near(A.Status[Other]) && !Near(B.Status[Other])) continue;
+            bClearEdge=false;
+            // The second car can be pointing 18 degrees into its own
+            // box. A 7.5 m rectangular proximity test alone used to move
+            // the mechanic by metres even when no part of that car came
+            // close. Preserve both recorded frames for the narrow phase.
+            const auto AddShell=[&](const FSimFrame& Sample)
+            {
+                const auto& V=Sample.Status[Other];
+                if(V.run_state!=SIM_RUN_WITHDRAWN)
+                    Adjacent.Add(ChassisHull(Sample,Sample,Other,0.,Geometry->ToUe(V.s,V.t),Left,0.,false));
+            };
+            AddShell(A);
+            AddShell(B);
         }
-        // The painted line is not the outer skin of a passing car. The
-        // approach already checks both frames for other cars turning in.
-        // Use the vacant shoulder strip for shoulders/boots as well as tyres;
-        // keep the full painted-apron margin whenever another car is close.
-        const double CrewEdge=LaneOuter-(bClearEdge?.37:0.);
-        const double LaneX=FMath::Max(-147.,(CrewEdge-Lateral)*100.+23.);
+        // Keep the existing outer bound on the apron shoulder. Below we
+        // check the moving shell against the full pose, not just the feet.
+        // Wheel staging still obeys the conservative paint-line check.
+        const double CrewEdge=LaneOuter-.37;
+        const double LaneX=FMath::Max(-150.,(CrewEdge-Lateral)*100.+21.);
         const auto Hull=ChassisHull(A,B,Car,Alpha,CentreForCar(*Geometry,T,B.Status[Car],Alpha),
             Left,BodyLift[Car],false);
         // Stand off the garage-side fender. Reach the flank from outside;
         // do not make the air-jack operator reach over/into the bonnet.
         const FVector Coupler=Ground(226.,101.)+FVector(0,0,58.+BodyLift[Car]);
-        const auto TrackX=[&](const FVector& V){return FVector::DotProduct(V-Center,Along);};
+
         for(int32 Role=0;Role<3;++Role)
         {
             auto& Rig=Crew.Rig[Role];
@@ -1034,28 +1047,42 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
             constexpr double RearDelay=3.16;
             const double Job=Age-(bRear ? RearDelay : 0.);
             const bool bTravelRear=Age>3.38 && Age<4.38;
-            const double RunningY=bLane?LaneX:167.;
+            // Move between the two tyres, not across one of them. The
+            // operator has a boot-width reserve on each side of the stance.
+            const double RunningY=bLane ? LaneX : 153.;
+            constexpr double Split=66.;
+            const auto Transfer=[](double Clock){return MixStep(2.44,3.085,Clock);};
+            const FVector Out=Side*Flat(Hull.Side);
+            const FVector Forward=Flat(Hull.Fwd);
+            const auto WheelStand=[&](int32 W,double Delta)
+            {
+                const FVector Pin=Hub(W);
+                FVector Floor=Pin+Forward*Delta+Out*((bLane?147.:149.)-(Pin-Hull.Origin).Dot(Out));
+                if(bLane) Floor+=Left*FMath::Max(0.,100.*(CrewEdge-Lat(Floor))+21.);
+                Floor.Z=Center.Z;
+                return Floor;
+            };
             const auto FeetAt=[&](double Now)
             {
                 if(bJack)
                 {
-                    const FVector Jack=Ground(288.,130.);
+                    const FVector Jack=Ground(288.,134.);
                     return Now<1.45 ? Segment(Gate,Jack,.18,1.45,Now) :
                         Segment(Jack,Gate,7.86,8.99,Now);
                 }
                 const bool Reared=Now>=4.16;
                 const double Clock=Now-(Reared ? RearDelay : 0.);
-                const double Shift=FMath::Lerp(63.,-65.,MixStep(2.55,2.98,Clock));
-                const FVector FrontWork=Ground(TrackX(Hub(Front))+63.,RunningY);
-                const FVector FrontDone=Ground(TrackX(Hub(Front))-65.,RunningY);
-                const FVector RearWork=Ground(TrackX(Hub(Rear))+63.,RunningY);
-                const FVector RearDone=Ground(TrackX(Hub(Rear))-65.,RunningY);
+                const double Shift=Split*(1.-2.*Transfer(Clock));
+                const FVector FrontWork=WheelStand(Front,Split);
+                const FVector FrontDone=WheelStand(Front,-Split);
+                const FVector RearWork=WheelStand(Rear,Split);
+                const FVector RearDone=WheelStand(Rear,-Split);
                 if(Now<2.05)
                 {
                     if(!bLane) return Segment(Gate,FrontWork,.18,1.78,Now);
                     const FVector Bend=Ground(347.,RunningY);
                     return Now<1.29 ? Segment(Gate,Bend,.18,1.29,Now) :
-                        Segment(Bend,FrontWork,1.29,2.05,Now);
+                        Segment(Bend,FrontWork,1.29,1.91,Now);
                 }
                 if(Now>=3.38 && Now<4.39) return Segment(FrontDone,RearWork,3.38,4.39,Now);
                 if(Now>=6.54)
@@ -1063,15 +1090,15 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                     if(!bLane) return Segment(RearDone,Gate,6.54,8.87,Now);
                     const FVector Bend=Ground(-386.,RunningY);
                     const FVector Stow=Geometry->ToUe(BoxS-3.86,FMath::Min(BoxT+3.07,Garage-1.50));
-                    return Now<7.38 ? Segment(RearDone,Bend,6.54,7.38,Now) :
+                    const double StepOut=MixStep(6.42,6.67,Now)*(1.-MixStep(6.71,7.,Now));
+                    return Now<7.38 ? Segment(RearDone,Bend,6.54,7.38,Now)+Out*(1.05*StepOut) :
                         Segment(Bend,Stow,7.38,9.02,Now);
                 }
-                return Ground(TrackX(Hub(Reared?Rear:Front))+Shift,RunningY);
+                return WheelStand(Reared?Rear:Front,Shift);
             };
             const FVector At=FeetAt(Age), Travel=FeetAt(Age+.045)-FeetAt(Age-.045);
             const double Pace=MixStep(.8,16.,Travel.Size2D());
             const FVector WorkHub=Hub(Corner);
-            const FVector Out=Side*Left;
             const FVector AirAnchor=Ground(292.,264.)+FVector(0,0,3.);
             const double HoldLine=bJack ? MixStep(1.72,2.12,Age)*(1.-MixStep(6.72,7.25,Age)) : 0.;
             const FVector Tool=bJack?Coupler:WorkHub+Out*32.;
@@ -1079,7 +1106,7 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
             // start, which decreases on the way back and inverts the gait.
             double Distance=0.;
             FVector LastMark=Gate;
-            for(double Time:{1.29,1.45,1.78,2.05,2.55,2.98,3.38,4.39,5.71,6.14,6.54,7.38,7.86})
+            for(double Time:{1.29,1.45,1.78,2.05,2.44,3.085,3.38,4.39,5.60,6.245,6.54,7.38,7.86})
             {
                 if(Age<=Time) break;
                 const FVector Mark=FeetAt(Time);
@@ -1087,15 +1114,42 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                 LastMark=Mark;
             }
             Distance+=FVector::Dist2D(LastMark,At);
-            const FVector Aim=FMath::Lerp(Flat(Tool-At),Flat(Travel),Pace);
+            const FVector CrossAim=bJack ? Flat(Tool-At) : -Out;
+            const double StepAcross=MixStep(3.24,3.64,Age)*(1.-MixStep(4.20,4.60,Age));
+            const FVector Aim=Flat(FMath::Lerp(FMath::Lerp(CrossAim,Flat(Travel),Pace*.44),
+                -Along*.996-Out*.08,StepAcross));
             const double Squat=bJack ?
                 FMath::Max(.74*HoldLine,
                     FMath::Max(MixStep(1.05,1.49,Age)*(1.-MixStep(1.76,2.29,Age)),
                                MixStep(6.76,7.02,Age)*(1.-MixStep(7.29,7.57,Age)))) :
-                MixStep(bRear?4.20:1.70,bRear?4.43:2.10,Age)*
-                    (1.-MixStep(bRear?6.34:3.16,bRear?6.54:3.39,Age));
+                MixStep(bRear?4.13:1.38,bRear?4.62:1.90,Age)*
+                    (1.-MixStep(bRear?6.495:3.34,bRear?6.96:3.81,Age));
             const double Press=bJack ? 0. : RaceCrewMotion::GunPulse(Job,false);
-            auto P=Blend(Walk(At,Aim,Distance,Pace),Service(At,Tool,Press,bJack),Squat);
+            const FVector Up=FVector::UpVector;
+            const double Change=Transfer(Job);
+            const double ReachSide=1.-2.*Change;
+            const FVector WorkDir=Flat(-Forward*ReachSide-.54*Out);
+            auto Working=Service(At,bJack?Tool:At+WorkDir*50.,Press,bJack);
+            if(!bJack)
+            {
+                const double Pull=4.*Change*(1.-Change);
+                const FVector Crouch=Up*(-11.+18.*Pull);
+                const double Window=MixStep(2.7,3.13,Job)*(1.-MixStep(3.42,3.94,Job));
+                const FVector Lean=Crouch+WorkDir*(2.4-4.*Pull)+Out*(5.+12.*Pull+10.5*Window);
+                Working.Pelvis+=Crouch;
+                Working.Chest+=Lean; Working.Head+=Lean+Out*(3.+1.*Pull);
+                for(int32 H=0;H<2;++H)
+                {
+                    const double D=H ? 1. : -1.;
+                    Working.Shoulder[H]+=Lean;
+                    const double NearSide=120.-(Working.Shoulder[H]-Hull.Origin).Dot(Out);
+                    Working.Shoulder[H]+=Out*FMath::Max(0.,NearSide);
+                    Working.Hip[H]=Working.Pelvis+Along*Side*9.*D;
+                    Working.Foot[H]=At+Along*Side*D*12.+Out*(D*4.)+Up*9.;
+                    Working.Knee[H]=Bend(Working.Hip[H],Working.Foot[H],Out*.22+Forward*D*Side,43.,43.);
+                }
+            }
+            auto P=Blend(Walk(At,Aim,Distance,Pace),Working,Squat);
             // Keep the incoming brace when the car stops and the folded
             // stance as work ends. Release and work use the same door mark.
             const double Start=1.-MixStep(SettleTime,SettleTime+.24,Age);
@@ -1107,23 +1161,6 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                 const auto Mark=ApronStance(At,Facing,Watching,Start>0.?1.:0.,Role,Frame+Alpha);
                 P=Blend(P,Mark,FMath::Max(Start,ExitBlend));
             }
-            if(!bJack && Squat>.02)
-            {
-                // Knees go towards the apron, not into the sidewall.
-                // Bias both boots longitudinally out of the swept rim,
-                // rather than stretching the stance across the fast lane.
-                const double Sign=TrackX(At)>=TrackX(WorkHub) ? 1. : -1.;
-                const FVector Lead=Along*Sign;
-                for(int32 Leg=0;Leg<2;++Leg)
-                {
-                    const double D=Leg?1.:-1.;
-                    const FVector Stable=At+Lead*(13.+15.*D)+Out*(bLane?2.-3.*D:9.*D)+FVector(0,0,9.);
-                    P.Foot[Leg]=FMath::Lerp(P.Foot[Leg],Stable,Squat);
-                    P.ToeLift[Leg]*=1.-Squat;
-                    P.Hip[Leg]=P.Pelvis+Along*D*9.;
-                    P.Knee[Leg]=Bend(P.Hip[Leg],P.Foot[Leg],Lead*.82+Out*.43,43.,43.);
-                }
-            }
             const double AxialWant=33.85;
             const double TyreStrip=LaneOuter-(bClearEdge ? .60 : 0.);
             const double AxialSpace=bLane ? (Lat(WorkHub)-TyreStrip)*100.-16.7 : 50.;
@@ -1134,39 +1171,52 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
             const double OffEnd=3.12;
             const double OnEnd=3.24;
             const double Pull=MixStep(From,From+.35,Job);
-            const double SetAside=MixStep(From+.31,2.99,Job);
-            const double NewLead=1.-MixStep(2.60,3.03,Job);
+            const double SetAside=Change;
+            const double NewLead=1.-Change;
             const double Seat=MixStep(OffEnd,OnEnd,Job);
             const double RestZ=Center.Z+(bRear?35.5:34.5);
             const auto KeepGrounded=[&](FVector V,double A){V.Z=FMath::Lerp(WorkHub.Z,RestZ,A);return V;};
-            const FVector Off=KeepGrounded(WorkHub+Out*Axial*Pull-Along*123.*SetAside,SetAside);
-            const FVector On=KeepGrounded(WorkHub+Out*Axial*(1.-Seat)+Along*73.*NewLead,NewLead);
+            const FVector Off=KeepGrounded(WorkHub+Out*Axial*Pull-Forward*(2.*Split*SetAside),SetAside);
+            const FVector On=KeepGrounded(WorkHub+Out*Axial*(1.-Seat)+Forward*(2.*Split*NewLead),NewLead);
             const bool bOff=bCanSwap && Job>=From && Job<OnEnd;
-            const bool bCarryOld=Job<2.55;
-            const FVector Handling=bCarryOld?Off:On;
-            if(bOff)
+            const int32 GunHand=bJack || bLane==(Change>.5) ? 1 : 0;
+            const bool bGun=!bJack && !bOff && !bTravelRear && (Job>=1.72 && Job<3.35);
+            const double HandOver=MixStep(2.535,2.919,Job);
+            const FVector Handling=FMath::Lerp(Off,On,HandOver);
+            if(!bJack)
             {
+                // Keep the gun in the working hand through the nut impulse.
+                // The other hand braces the tyre. Handover follows a short
+                // arc above the tread, leading the upper body through the turn.
+                const double Holding=MixStep(From,From+.265,Job)*(1.-MixStep(2.99,3.24,Job));
+                const double Reach=MixStep(1.45,1.86,Job)*(1.-MixStep(3.35,3.64,Job));
+                const FVector R=FVector::CrossProduct(Up,P.Forward);
+                const FVector End=WorkHub+Out*15.9;
+                const FVector Axis=-Out;
+                const FVector GunGrip=End-Axis*(23.4+.30*(1.-Press));
                 for(int32 H=0;H<2;++H)
                 {
                     const double D=H?1.:-1.;
-                    const double Tip=TrackX(At)>TrackX(Handling)?1.:-1.;
-                    const FVector Want=Handling+Along*(Tip*(21.+3.*D))+Out*(D*6.)+FVector(0,0,22.+7.*D);
-                    P.Hand[H]=P.Shoulder[H]+(Want-P.Shoulder[H]).GetClampedToMaxSize(53.);
-                    P.Elbow[H]=Bend(P.Shoulder[H],P.Hand[H],Out*.42+Along*.22*D-FVector::UpVector*.72,27.,27.);
-                    P.HandForward[H]=(Handling-P.Hand[H]).GetSafeNormal();
+                    const FVector Brace=WorkHub+(Forward*ReachSide*.66+Up*.76)*44.5+Out*34.;
+                    const FVector OldHand=Off+(Forward*.75+Up*.66)*44.+Out*(D*3.5+6.);
+                    const FVector NewHand=On+(-Forward*.75+Up*.66)*44.+Out*(D*3.5+6.);
+                    const double Arc=4.*HandOver*(1.-HandOver);
+                    const FVector Regrip=FMath::Lerp(OldHand,NewHand,HandOver)+Up*(12.*Arc)+Out*(9.*Arc);
+                    const FVector Rest=P.Shoulder[H]+P.Forward*6.+R*D*4.+Out*7.-Up*46.;
+                    FVector Want=FMath::Lerp(Rest,FMath::Lerp(H==GunHand ? GunGrip : Brace,Regrip,Holding),Reach);
+                    const double Wide=MixStep(1.23,1.72,Age)*(1.-MixStep(6.58,7.,Age));
+                    const double Outside=FMath::Lerp(125.,119.8,H==GunHand?Reach:0.);
+                    Want+=Out*(Wide*FMath::Max(0.,Outside-(Want-Hull.Origin).Dot(Out)));
+                    // A small protraction at the shoulder closes the socket
+                    // without scaling either forearm or the tool in motion.
+                    const FVector Arm=Want-P.Shoulder[H];
+                    const double Advance=FMath::Clamp(Arm.Size()-53.76,0.,6.8);
+                    P.Shoulder[H]+=Arm.GetSafeNormal()*(Advance*Reach);
+                    P.Hand[H]=P.Shoulder[H]+(Want-P.Shoulder[H]).GetClampedToMaxSize(53.8);
+                    P.Elbow[H]=Bend(P.Shoulder[H],P.Hand[H],-P.Forward*.82+Out*1.52+R*D*.36-Up*.46,27.,27.);
+                    const FVector Tip=FMath::Lerp(H==GunHand ? End : WorkHub,Handling,Holding);
+                    P.HandForward[H]=FMath::Lerp(P.Hand[H]-P.Elbow[H],Tip-P.Hand[H],Reach).GetSafeNormal();
                 }
-            }
-            const bool bGun=!bJack && !bOff && !bTravelRear && (Job>=1.72 && Job<3.35);
-            if(bGun)
-            {
-                // Socket rests against the centre-lock nut. The brace
-                // hand stays higher on the tread so neither passes through.
-                const FVector End=WorkHub+Out*15.9;
-                const FVector Axis=(-Out*.87+Along*(TrackX(At)>TrackX(WorkHub)?-.49:.49)).GetSafeNormal();
-                const FVector Want=End-Axis*(20.1-3.*Press);
-                P.Hand[1]=P.Shoulder[1]+(Want-P.Shoulder[1]).GetClampedToMaxSize(53.);
-                P.Elbow[1]=Bend(P.Shoulder[1],P.Hand[1],Out*.7-FVector::UpVector*.66,27.,27.);
-                P.HandForward[1]=Axis;
             }
             if(bJack)
             {
@@ -1176,13 +1226,20 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                 // Keep tension off the coupling, holding its upper span
                 // while the nozzle stays fixed. Glance across both front
                 // mechanics, then check down the sides before release.
-                const FVector Grip=FMath::Lerp(AirAnchor,Coupler,.59);
-                P.Hand[0]=FMath::Lerp(P.Hand[0],P.Shoulder[0]+(Grip-P.Shoulder[0]).GetClampedToMaxSize(53.),HoldLine);
-                P.Elbow[0]=Bend(P.Shoulder[0],P.Hand[0],-R-FVector::UpVector*.58,27.,27.);
+                const FVector Grip=FMath::Lerp(AirAnchor,Coupler,.81);
+                const double Connect=MixStep(1.24,1.63,Age)*(1.-MixStep(7.25,7.79,Age));
+                const FVector Guide=P.Shoulder[0]+R*4.+Out*8.-Up*39.;
+                P.Hand[0]=P.Shoulder[0]+(FMath::Lerp(Guide,Grip,Connect)-P.Shoulder[0]).GetClampedToMaxSize(53.);
+                P.Elbow[0]=Bend(P.Shoulder[0],P.Hand[0],Out+Along*.75-Up*.53,27.,27.);
                 P.HandForward[0]=HoldLine>.1 ? (AirAnchor-Coupler).GetSafeNormal() : P.Forward;
                 const double Wave=MixStep(7.48,7.68,Age)*(1.-MixStep(8.10,8.29,Age));
-                P.Hand[1]+=Wave*(R*8.+FVector(0,0,54.));
-                P.Elbow[1]=Bend(P.Shoulder[1],P.Hand[1],R-FVector::UpVector*.57,27.,27.);
+                const FVector Direction=Flat(Along*.28+Out*1.);
+                const FVector LanceSeat=Coupler+Direction*26.;
+                const FVector Low=FMath::Lerp(P.Shoulder[1]+P.Forward*8.+Out*7.-Up*45.,LanceSeat,Connect);
+                const FVector Raise=P.Shoulder[1]+R*9.+P.Forward*34.+Up*29.;
+                P.Hand[1]=P.Shoulder[1]+(FMath::Lerp(Low,Raise,Wave)-P.Shoulder[1]).GetClampedToMaxSize(53.);
+                P.HandForward[1]=FMath::Lerp(-Direction,P.Forward,Wave);
+                P.Elbow[1]=Bend(P.Shoulder[1],P.Hand[1],R*.58+Out*.79+Along*.76-Up*.57,27.,27.);
             }
             P.HeadForward=FMath::Lerp(P.Forward,(Tool-P.Head).GetSafeNormal(),Squat*.72);
             if(HoldLine>0.)
@@ -1199,6 +1256,23 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                 const double Under=FMath::Max(0.,.7-Margin(P.Foot[Leg],13.));
                 P.Foot[Leg]+=Left*Under;
                 P.Knee[Leg]+=Left*(Under*.45);
+            }
+            // Aim a planted knee between the walk pole and the open
+            // crouch pole. The old linearly interpolated solver would flip
+            // through the thigh when the two bends crossed.
+            if(!bJack)
+            {
+                const double FacingAngle=FMath::Atan2(Aim.Dot(Forward)*Side,-Aim.Dot(Out));
+                for(int32 Leg=0;Leg<2;++Leg)
+                {
+                    const double D=Leg?1.:-1.;
+                    const double Turn=FMath::Lerp(FacingAngle,1.76*D,Squat);
+                    const FVector Pole=-Out*FMath::Cos(Turn)+Forward*(Side*FMath::Sin(Turn));
+                    const FVector Delta=P.Foot[Leg]-P.Hip[Leg];
+                    if(Delta.SizeSquared()>85.88*85.88)
+                        P.Foot[Leg]=P.Hip[Leg]+Delta.GetSafeNormal()*85.88;
+                    P.Knee[Leg]=Bend(P.Hip[Leg],P.Foot[Leg],Pole,43.,43.);
+                }
             }
             // Keep boot/knee volumes out of all four actual wheel envelopes.
             // A tangent plane at the outer sidewall is conservative. We
@@ -1276,9 +1350,26 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                 ClearCombinedTread(P.Knee[Leg],9.);
                 ClearCombinedTread(P.Foot[Leg],12.);
             }
+            const auto TrafficGap=[&](const FPose& Q)
+            {
+                double Space=1000.;
+                if(bLane)
+                    for(const auto& OtherHull:Adjacent)
+                        Space=FMath::Min(Space,OtherHull.PoseGap(Q));
+                return Space;
+            };
+            constexpr double TrafficBuffer=6.;
+            if(!bClearEdge && bLane)
+            {
+                // Load the inboard foot by the missing clearance only;
+                // never snap to a different side of the parked car.
+                const double Need=FMath::Clamp(TrafficBuffer-TrafficGap(P),0.,37.);
+                if(Need>0.) P=RacePitHull::Translate(P,Left*Need);
+            }
             bool Moved=false;
             const double Shell=GuardCrew(P,Hull,Along,Left,[&](const FPose& Q)
             {
+                if(TrafficGap(Q)<TrafficBuffer) return false;
                 if(FMath::Min3(Margin(Q.Pelvis,19.),Margin(Q.Foot[0],13.),Margin(Q.Foot[1],13.))<0. ||
                     Lat(Q.Pelvis)>Garage-.21) return false;
                 for(int32 K=0;K<4;++K)
@@ -1315,7 +1406,7 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                     LegGap=FMath::Min3(LegGap,TyreGap(P.Foot[Leg],*V,15.8,36.,12.),TyreGap(P.Knee[Leg],*V,15.8,36.,9.));
             }
             Gt3WheelRoom[Car]=bLane ? AxialSpace : Gt3WheelRoom[Car];
-            bool bFits=Gap>=0. && Lat(P.Pelvis)<Garage-.21;
+            bool bFits=Gap>=0. && Lat(P.Pelvis)<Garage-.21 && TrafficGap(P)>=0.;
             for(int32 K=0;K<N;++K)
             {
                 const double D=FVector::Dist2D(Staged[K],P.Pelvis);
@@ -1347,9 +1438,9 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
             }
             if(!bJack && !bOff)
             {
-                const FVector AimGun=P.HandForward[1].IsNearlyZero() ?
-                    (P.Hand[1]-P.Elbow[1]).GetSafeNormal() : P.HandForward[1].GetSafeNormal();
-                Prop(4+Role,P.Hand[1]+AimGun*(bGun?0.:4.),AimGun.Rotation(),FVector::OneVector);
+                const FVector AimGun=P.HandForward[GunHand].IsNearlyZero() ?
+                    (P.Hand[GunHand]-P.Elbow[GunHand]).GetSafeNormal() : P.HandForward[GunHand].GetSafeNormal();
+                Prop(4+Role,P.Hand[GunHand]+AimGun*(bGun?0.:4.),AimGun.Rotation(),FVector(23.4/17.1,1.,1.));
             }
             if(bCanSwap)
             {

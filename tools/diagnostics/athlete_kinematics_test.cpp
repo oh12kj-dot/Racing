@@ -72,6 +72,38 @@ int main()
                     F.Family,Poses,RootTravel,WorstJump);
         assert(RootTravel<3. && WorstJump<.50);
     }
+    // The five distinct simulated wheel-to-hip locations emitted by the
+    // native GT3 cockpit report. Use Rodrigues about the inclined column,
+    // not an X roll; exercise both ends of the harness travel too.
+    const V Axle=V(1.,0.,-.32)/std::sqrt(1.+.32*.32);
+    double RootTravel=0., ElbowJump=0.;
+    int Count=0;
+    for(const auto Mount:{V(37.,0.,14.343),V(37.,0.,16.166),V(26.,0.,12.986),
+                          V(46.714,0.,10.679),V(45.845,0.,19.525)})
+    for(double Side:{-1.,1.}) for(double Fore:{-2.60,0.,3.20})
+    for(double Lean:{-3.4,0.,3.4}) for(double Heave:{-.58,0.,.58})
+    {
+        const V Root=V(.30*Fore,.32*Lean,.35*Heave)+Wheel(V(-3.,Side*12.7,18.),-Lean*1.85,-Fore*1.5);
+        const V Palm(-1.90,Side*12.05,.2);
+        const V Cross(-Axle.Z*Palm.Y,Axle.Z*Palm.X-Axle.X*Palm.Z,Axle.X*Palm.Y);
+        V Last(0.,0.,0.);
+        for(int I=-530;I<=530;++I)
+        {
+            const double R=-Rad*.1*I;
+            const V Wrist=Mount+Palm*std::cos(R)+Cross*std::sin(R)+Axle*(Axle.Dot(Palm)*(1.-std::cos(R)));
+            const auto Bone=Arm(Root,Wrist,V(-.45,Side*.66,-1.),28.,25.5);
+            assert((Bone.Tip-Wrist).Size()<1.e-10);
+            assert(std::abs((Bone.Joint-Bone.Root).Size()-28.)<1.e-10);
+            assert(std::abs((Bone.Tip-Bone.Joint).Size()-25.5)<1.e-10);
+            RootTravel=std::max(RootTravel,(Bone.Root-Root).Size());
+            if(I>-530) ElbowJump=std::max(ElbowJump,(Bone.Joint-Last).Size());
+            Last=Bone.Joint;
+            ++Count;
+        }
+    }
+    std::printf("GT3 %d poses; peak shoulder cm %.3f elbow step cm per 0.1 deg %.4f\n",
+                Count,RootTravel,ElbowJump);
+    assert(RootTravel<3. && ElbowJump<.50);
     for(const auto Target:{V(0.,0.,0.),V(0.,0.,-72.),V(1.,1.,1.)})
     {
         const auto B=Arm(V(0.,0.,0.),Target,V(0.,0.,-1.),28.,25.5);

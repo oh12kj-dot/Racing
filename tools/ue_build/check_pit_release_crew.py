@@ -7,7 +7,7 @@ motion_only="--motion-only" in sys.argv[2:]
 anatomy="--anatomy" in sys.argv[2:]
 def get(p):
     return dict(line.split("=",1) for line in p.read_text(encoding="utf-8-sig").splitlines() if "=" in line)
-rows={p.name:get(p) for p in sorted(folder.glob("crew.txt.b*-t*"))}
+rows={p.name:get(p) for p in sorted(folder.glob("crew.txt.b*-t*"),key=lambda p:tuple(map(int,re.findall(r'\d+',p.name))))}
 assert rows
 hist=Counter((int(r["selected_cue"]),int(r["selected_pit_phase"])) for r in rows.values())
 assert not any(c==2 and ph!=4 for c,ph in hist),hist
