@@ -1830,7 +1830,7 @@ impl Driver {
         // across both the current and predicted footprints, do not discard
         // the existing brake request if coasting consumes the stopping room.
         // No target, path, right of way or safety cap is relaxed here.
-        if self.road_grid && plan.gap_coast && view_fresh && view.is_complete()
+        if plan.gap_coast && view_fresh && view.is_complete()
             && pit_cmd.is_none() && retire.is_none() && rejoin_cmd.is_none()
             && matches!(self.planner.target_restriction(), T::FollowingGap | T::BrakingAvoidanceGap)
         {
@@ -1840,9 +1840,11 @@ impl Driver {
                     let lateral = perceived.speed * (yaw - perceived.sideslip).sin();
                     let side = car.t - perceived.t;
                     let width = obs.ego_half_width + car.half_width;
+                    let decel = self.lead_model.decel(lead.id);
                     if side.abs() < width
                         && (side + (car.t_dot - lateral) * interaction.tau).abs() < width
-                        && interaction.coast_exhausts_gap(lead, perceived.speed, self.lead_model.decel(lead.id))
+                        && (interaction.closing_before_response(lead, perceived.speed, decel)
+                            || (self.road_grid && interaction.coast_exhausts_gap(lead, perceived.speed, decel)))
                     {
                         plan.gap_coast = false;
                     }
