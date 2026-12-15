@@ -4352,6 +4352,7 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
         static constexpr FArtView Views[] = {
             {TEXT("gate"), 4108.0,-15.0,6.0, 0.0,0.0,25.f},
             {TEXT("stands"), 4032.0, 8.0, 9.0,3980.0,-32.0,24.f},
+            {TEXT("crowdclose"), 3937.0,-24.0,3.0,3937.0,-34.0,35.f},
             {TEXT("local-turn1"), 109.,-1.,5.5,144.,-21.,25.f},
             {TEXT("local-final"), 3929.,-3.,4.0,3974.,-20.,25.f},
             {TEXT("local-pit-straight"), 3902.,-18.,8.8,3990.,1.,24.f},

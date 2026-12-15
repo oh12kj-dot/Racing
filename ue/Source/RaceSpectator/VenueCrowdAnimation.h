@@ -17,7 +17,8 @@ public:
     void SetMesh(UProceduralMeshComponent* InMesh) { Mesh = InMesh; }
     void ApplyPictureTime(double Seconds);
 private:
-    struct FSection { int32 Index; TArray<FVector> Base, Normals; TArray<FMotion> Motion; };
+    struct FMotionRange { int32 Begin, End; FMotion Motion; };
+    struct FSection { int32 Index; TArray<FVector> Base, Normals; TArray<FMotionRange> Ranges; };
     TArray<FSection> Sections;
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> Mesh;
     double LastPictureTime = 0.0;
