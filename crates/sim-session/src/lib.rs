@@ -1201,8 +1201,14 @@ impl RaceSession {
         // Only the bundled, paired-grid app field. Edited specs and the
         // legacy evaluation preset retain their previous lines and controls.
         // from_baked_geometry also checks the actual track/spec hash.
-        let formula_grid = formula && world.track().name() == "Aoyama Ring"
-            && config.real_grid && config.start_lanes && matches!(config.total_laps, 5 | 8);
+        let app_grid = world.track().name() == "Aoyama Ring" && config.real_grid
+            && config.start_lanes && matches!(config.total_laps, 5 | 8);
+        let formula_grid = formula && app_grid;
+        // Keep the rain tyre and braking calibration independent. In rain,
+        // packed hairpin approaches need more longitudinal reserve.
+        let gt3_grid = app_grid && config.spectator_gt3 && config.spectator_gt3_expanded
+            && !config.spectator_road && config.incident_flags
+            && config.surface_condition == sim_track::surface::SurfaceCondition::Dry;
         if let Some(ref specs) = road_specs {
             world.enable_overtaking_foundation();
             world.attach_spectator_road_lines(specs, RacingLine::DEFAULT_STEP_M)
@@ -1338,6 +1344,8 @@ impl RaceSession {
         }
         if formula_grid {
             world.prepare_formula_grid(&params);
+        } else if gt3_grid {
+            world.prepare_gt3_grid();
         }
         if config.spectator_gt3 && config.spectator_gt3_expanded && config.incident_flags
             && matches!(config.total_laps, 5 | 8)

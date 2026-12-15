@@ -114,6 +114,17 @@ const CM_HOT_LATE_M: (f64, f64) = (4.0, 12.0);
 /// the solo late-brake probe).
 const CM_HOT_K: f64 = 0.5;
 
+/// Budget an early-braking error by the extra work deliverable over the
+/// misjudged distance, as for a late marker. A constant percentage alone
+/// removes speed squared worth of energy, including on fast, mild bends.
+/// The old factor is still the maximum severity, especially at low speed.
+fn early_brake_scale(draw: f64, size: f64, entry_mps: f64, decel: f64) -> f64 {
+    let (lo, hi) = CM_HOT_LATE_M;
+    let early_m = (lo + (draw - 0.08) / 0.12 * (hi - lo)) * size;
+    let work_limit = (1.0 - 2.0 * decel * early_m / entry_mps.max(1.0).powi(2)).max(0.0).sqrt();
+    (1.0 - draw * size).max(CM_OVERSLOW_MIN).max(work_limit)
+}
+
 
 /// How long the last complete [`TrafficView`] is kept, dead reckoned, while the delayed
 /// snapshot is incomplete [ticks] (1.0 s; ADR-0011 audit N3). After that the speed target
@@ -331,6 +342,7 @@ pub struct Driver {
     engagement: EngagementMachine,
     green_prep: crate::green_preparation::GreenPreparation,
     centre_grid: bool,
+    bound_overbraking: bool,
     /// The Pressure request of the previous tick (applied to the next tick's gap law).
     pressure: Option<Pressure>,
     /// The binding limiter of the previous tick was the engagement opponent's bound (the input
@@ -538,6 +550,7 @@ impl Driver {
             yielding: YieldMachine::new(),
             green_prep: crate::green_preparation::GreenPreparation::new(),
             centre_grid: false,
+            bound_overbraking: false,
             engagement: {
                 let mut e = EngagementMachine::new();
                 e.set_own_delay_s(preview_delay as f64 * SIM_DT);
@@ -1800,6 +1813,7 @@ impl Driver {
                 self.last_limiter = (0, v_free, v_free);
             }
         }
+        self.controller.observe_grid_rpm(obs.state.engine_rpm);
         let mut input = self.controller.update(
             &plan,
             &perceived,
@@ -2196,7 +2210,16 @@ impl Driver {
                 }
                 let over = self.rng_corner.bool_with_probability(0.5);
                 if force.map_or(over, |k| k == 0) {
-                    let f = (1.0 - self.rng_corner.range_f64(0.08, 0.20) * size).max(CM_OVERSLOW_MIN);
+                    // Same random draw, skill, pressure, occurrence and duration.
+                    // Only the affordable loss in entry speed differs.
+                    let draw = self.rng_corner.range_f64(0.08, 0.20);
+                    let f = if self.bound_overbraking {
+                        let v = obs.speed_profile.v_at(obs.track.wrap_s(s_p)).max(1.0);
+                        let a = crate::controller::deliverable_brake_decel(&self.envelope, v, 0.0, 1.0, 1.0);
+                        early_brake_scale(draw, size, v, a)
+                    } else {
+                        (1.0 - draw * size).max(CM_OVERSLOW_MIN)
+                    };
                     self.cm_active = Some((CornerMistake::Overslow(f), u32::MAX));
                 } else {
                     // The excess is smaller in a longer zone, so that the overshoot is about the
@@ -2446,7 +2469,13 @@ impl Driver {
     /// Initial setup for the paired standing start on the Formula route.
     pub fn prepare_formula_grid(&mut self, car: &sim_vehicle::VehicleParams) {
         self.centre_grid = true;
-        self.controller.prepare_formula_grid(car);
+        self.controller.prepare_grid(car, false);
+    }
+
+    /// Mixed GT3 spectator field, only armed when gridded by the session.
+    pub fn prepare_gt3_grid(&mut self, car: &sim_vehicle::VehicleParams) {
+        self.bound_overbraking = true;
+        self.controller.prepare_grid(car, true);
     }
 
     /// Enable early GT3 pass preparation.
@@ -3338,6 +3367,21 @@ mod pressure_gap_floor_tests {
 #[cfg(test)]
 mod corner_mistake_switch_tests {
     use super::*;
+
+    #[test]
+    fn early_mistake_keeps_the_draw_but_cannot_discard_impossible_energy() {
+        // 60 m/s, 12 m late or early times 2.0 pressure; 12 m/s² deliverable.
+        let f = early_brake_scale(0.20, 2.0, 60.0, 12.0);
+        let energy_per_kg = 0.5 * 60.0_f64.powi(2) * (1.0 - f * f);
+        assert!((energy_per_kg - 12.0 * 24.0).abs() < 1.0e-9);
+        assert!(f > 0.60 && f < 1.0);
+        assert!(early_brake_scale(0.08, 2.0, 60.0, 12.0) > f);
+        assert!(early_brake_scale(0.20, 1.0, 60.0, 12.0) > f);
+        assert!(early_brake_scale(0.20, 2.0, 60.0, 7.0) > f);
+        assert_eq!(early_brake_scale(0.20, 2.0, 15.0, 12.0), 0.60);
+        assert_eq!(early_brake_scale(0.20, 4.0, 0.0, 12.0), CM_OVERSLOW_MIN);
+        assert_eq!(early_brake_scale(0.20, 4.0, 0.0, 0.0), 1.0);
+    }
 
     /// Audit 2026-11-22 finding 1: switching corner mistakes off mid-race ends an active mistake.
     #[test]
