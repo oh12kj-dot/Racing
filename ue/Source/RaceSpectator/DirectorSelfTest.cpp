@@ -220,5 +220,30 @@ TArray<TPair<FString, bool>> RunDirectorSelfTest()
         const bool bLiveWins=D.Shot().BroadcastFocus!=EBroadcastFocus::PitReview && D.Shot().Car==0;
         R.Add({TEXT("pit_result_subject_and_urgent_live_priority"), bReview && bLiveWins});
     }
+	// 7. Tactical aerial: the fifth new Leader story opens from the air (Heli),
+	//    never the first four, and the Heli shot ends by HeliMaxS with a new angle.
+	{
+		FRun X;
+		const FCand Lead15 = Cand(EStory::Leader, TEXT("leader"), 0, 15.0);
+		const FCand Back100 = Cand(EStory::Leader, TEXT("leader"), 0, 100.0);
+		const FCand BattleU = Cand(EStory::Battle, TEXT("battle:4-5"), 5, 70.0, true);
+		bool bOk = true;
+		double T = 0.0;
+		X.Step(T, {Lead15});
+		bOk &= X.D.Shot().Kind != ECamKind::Heli; // Leader cut 1
+		for (int32 CutN = 2; CutN <= 5; ++CutN)
+		{
+			X.Run(T + 1.0 / 60.0, T + 4.0, {Lead15});
+			bOk &= X.Step(T + 4.0, {Lead15, BattleU}) && X.D.Shot().Story == TEXT("battle:4-5");
+			X.Run(T + 4.0 + 1.0 / 60.0, T + 14.5, {Lead15, BattleU});
+			T += 14.5;
+			bOk &= X.Step(T, {Back100, BattleU}) && X.D.Shot().Story == TEXT("leader");
+			bOk &= CutN < 5 ? X.D.Shot().Kind != ECamKind::Heli : X.D.Shot().Kind == ECamKind::Heli;
+		}
+		const bool bEarly = !X.Run(T + 1.0 / 60.0, T + FRaceDirectorV1::HeliMaxS - 1e-6, {Back100});
+		const bool bCut = X.Step(T + FRaceDirectorV1::HeliMaxS, {Back100});
+		bOk &= bEarly && bCut && X.D.Shot().Kind != ECamKind::Heli;
+		R.Add({TEXT("heli_leader_every_fifth"), bOk});
+	}
 	return R;
 }

@@ -4231,16 +4231,21 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
 	}
 	case ECamKind::Heli:
 	{
-		// Manual-only aerial follow: high behind the car with a slow lateral drift.
-		HeliPhase += Dt * 0.15;
+		// Tactical aerial: ~60 m up and 55 m behind the car, aiming just ahead of
+		// it, framed ~130 m wide so the nearby pack shape reads (not one car).
+		// Manual any time (C cycle); the director also opens every fifth new
+		// Leader story from here (HeliLeaderEvery, max HeliMaxS).
+		HeliPhase += Dt * 0.10;
 		const FVector SideVec(-FlatFwd.Y, FlatFwd.X, 0.0);
-		const FVector Want = CarLoc - FlatFwd * 2600.0
-			+ SideVec * (900.0 + FMath::Sin(HeliPhase) * 700.0) + FVector(0.0, 0.0, 1500.0);
-		CamLoc = bSnap ? Want : FMath::VInterpTo(CamLoc, Want, Dt, 3.f);
-		WantRot = (CarLoc + FlatFwd * 600.0 + FVector(0.0, 0.0, 60.0) - CamLoc).Rotation();
+		const FVector Want = CarLoc - FlatFwd * 5500.0
+			+ SideVec * (900.0 + FMath::Sin(HeliPhase) * 600.0) + FVector(0.0, 0.0, 6000.0);
+		CamLoc = bSnap ? Want : FMath::VInterpTo(CamLoc, Want, Dt, 3.5f);
+		const FVector Aim = CarLoc + FlatFwd * 1200.0 + FVector(0.0, 0.0, 60.0);
+		WantRot = (Aim - CamLoc).Rotation();
 		if (bSnap) StableCameraOperator.Reset();
-		CamRot = bSnap ? WantRot : StableCameraOperator.Pan(CamRot, WantRot, Dt, 12.);
-		CamFocal = 24.f;
+		CamRot = bSnap ? WantRot : StableCameraOperator.Pan(CamRot, WantRot, Dt, 10.);
+		const double DistM = FVector::Dist(Aim, CamLoc) / 100.0;
+		CamFocal = FMath::Clamp(static_cast<float>(23.76 * DistM / 130.0), 13.f, 22.f);
 		break;
 	}
 	}

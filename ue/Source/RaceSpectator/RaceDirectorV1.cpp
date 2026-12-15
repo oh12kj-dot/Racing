@@ -388,7 +388,12 @@ ECamKind FRaceDirectorV1::KindFor(const FCandidate& C, bool bSameStory, double T
 void FRaceDirectorV1::Cut(const FDirectorInput& In, const FCandidate& C, double Score, bool bCounted, bool bUrgent, bool bSameStory)
 {
 	const double T = In.T;
-	const ECamKind Kind = KindFor(C, bSameStory, T);
+	ECamKind Kind = KindFor(C, bSameStory, T);
+	if (!bSameStory && C.Kind == EStory::Leader && !C.bSwapWindow)
+	{
+		// Rare aerial establishing shot for the leader (see HeliLeaderEvery).
+		if (++LeaderStoryCuts % HeliLeaderEvery == 0) { Kind = ECamKind::Heli; }
+	}
 	if (bHasShot && Current.Kind == ECamKind::Onboard)
 	{
 		LastOnboardEndT = T;
@@ -511,6 +516,7 @@ void FRaceDirectorV1::ResetMemory()
 	LastOnboardEndT = -1e9;
 	OnboardTime = TotalTime = 0.0;
 	LeaderLockTau = 0.0;
+	LeaderStoryCuts = 0;
 	ShownT.Reset();
 }
 
@@ -700,7 +706,8 @@ bool FRaceDirectorV1::UpdateWith(const FDirectorInput& In, const TArray<FCandida
 			Cut(In, *Best, BestScore, true, false, false);
 			bCut = true;
 		}
-		else if (Age >= MaxShotS || (Current.Kind == ECamKind::Onboard && Age >= OnboardMaxS))
+		else if (Age >= MaxShotS || (Current.Kind == ECamKind::Onboard && Age >= OnboardMaxS)
+			|| (Current.Kind == ECamKind::Heli && Age >= HeliMaxS))
 		{
 			if (OnAir || !Best) { Cut(In, Same, OnAirScore, true, false, true); }
 			else { Cut(In, *Best, BestScore, true, false, false); }

@@ -2,7 +2,8 @@
 
 #include "CoreMinimal.h"
 
-/** APP1 M4 camera kinds. Heli is manual-only (the director never selects it). */
+/** APP1 M4 camera kinds. Heli (tactical aerial) is manual (C cycle) and, rarely,
+ *  the director's establishing shot for a new Leader story (RaceDirectorV1). */
 enum class ECamKind : uint8 { Trackside, Chase, Onboard, Heli };
 
 inline const TCHAR* CamKindName(ECamKind K)
