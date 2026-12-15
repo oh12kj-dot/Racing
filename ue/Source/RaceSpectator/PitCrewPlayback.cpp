@@ -728,6 +728,13 @@ void FPitCrewPlayback::RememberProbe(int32 Car,int32 Role,const FPose& P)
         Report.BoneCm[I][2]=FVector::Dist(P.Shoulder[I],P.Elbow[I]);
         Report.BoneCm[I][3]=FVector::Dist(P.Elbow[I],P.Hand[I]);
         Report.Toe[I]=P.ToeLift[I];
+        const FVector Boot=Flat(P.Forward).RotateAngleAxis(I?6.:-6.,FVector::UpVector);
+        const FVector Axis=(P.Foot[I]-P.Hip[I]).GetSafeNormal();
+        const FVector Pole=P.Knee[I]-P.Hip[I];
+        const FVector Actual=(Pole-Axis*Pole.Dot(Axis)).GetSafeNormal();
+        const FVector Expected=(Boot-Axis*Boot.Dot(Axis)).GetSafeNormal();
+        Report.KneeBootDot[I]=Actual.Dot(Expected);
+        Report.KneeForwardCm[I]=Pole.Dot(Boot);
     }
 }
 
@@ -2000,24 +2007,28 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
                 FVector Feet=Anchor+Away*(ForeAft+Retreat)+W.Out*Outward;
                 Feet.Z=Centre.Z;
                 FPose P=Service(Feet,Focus,Press,false);
-                const FVector Down=FVector::UpVector*(-6.5*Operate);
+                // Reach the hub from a low split squat, not a drop onto
+                // laterally folded knees. Raise the hips while keeping the
+                // upper-body reach and both soles on the apron.
+                const FVector Down=Up*(-3.5*Operate);
+                const FVector HipRise=Up*(7.5+2.5*(1.-Operate));
                 const FVector Lean=Down+P.Forward*FMath::Lerp(-4.,1.5,Operate);
-                P.Pelvis+=Down;
+                P.Pelvis+=Down+HipRise;
                 P.Chest+=Lean;
                 P.Head+=Lean;
-                // Staggered stance: one foot close, the opposite leg extended.
-                // Bend outside the tread and away from the floor. Both bones
-                // retain length even as the worker settles into the kneel.
+                // Use the same body/boot frame for foot placement and knee
+                // flexion. The wheel's axle stays a tool target, not a joint
+                // axis: it can point almost backwards relative to the boot.
                 const FVector R=FVector::CrossProduct(Up,P.Forward);
                 for(int32 H=0;H<2;++H)
                 {
                     const double Side=H ? 1. : -1.;
-                    P.Hip[H]+=Down;
+                    P.Hip[H]+=Down+HipRise;
                     P.Shoulder[H]+=Lean;
-                    const double Outer=H==GunHand ? 1. : -1.;
-                    P.Foot[H]=Feet+Away*(14.+Outer*13.)+W.Out*Outer*(bLane?8.:12.)+Up*9.;
-                    const FVector Pole=(Away*(Outer>.0?.55:-.28)+W.Out*(Outer>.0?.47:.49)).GetSafeNormal();
-                    P.Knee[H]=Bend(P.Hip[H],P.Foot[H],Pole,43.,43.);
+                    const double Lead=H==GunHand ? 1. : -1.;
+                    P.Foot[H]=Feet+R*Side*(bLane?14.:16.)+
+                        P.Forward*(Lead*(Lead>0.?16.:21.)-6.)+Up*9.;
+                    P.Knee[H]=Bend(P.Hip[H],P.Foot[H],P.Forward+R*(Side*.105),43.,43.);
                 }
                 FPose Stance=Walk(Feet,Focus-Feet,0.,0.);
                 for(int32 H=0;H<2;++H)
@@ -2026,6 +2037,11 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
                     Stance.Knee[H]=Bend(Stance.Hip[H],Stance.Foot[H],Stance.Forward,43.,43.);
                 }
                 P=Blend(Stance,P,Set);
+                for(int32 H=0;H<2;++H)
+                {
+                    const FVector Boot=P.Forward+R*((H?1.:-1.)*.105);
+                    P.Knee[H]=Bend(P.Hip[H],P.Foot[H],Boot,43.,43.);
+                }
                 const double Hold=bNew ? (W.bShow[Role] ? 1.-MixStep(1.62,1.93,Age) : 0.) :
                     bWorking ? MixStep(.24,.43,Age)*(1.-MixStep(1.84,2.35,Age)) : 0.;
                 const double AimTool=bNew ? (bWorking ? MixStep(1.69,1.93,Age)*(1.-MixStep(2.38,2.58,Age)) : 0.) :
@@ -2245,6 +2261,9 @@ void FPitCrewPlayback::WriteReport(const FString& Path) const
         for(int32 J=0;J<2;++J)
             Report+=FString::Printf(TEXT("worker_%d_bones_%d=%.3f,%.3f,%.3f,%.3f,%.3f\n"),
                 I,J,W.BoneCm[J][0],W.BoneCm[J][1],W.BoneCm[J][2],W.BoneCm[J][3],W.Toe[J]);
+        for(int32 J=0;J<2;++J)
+            Report+=FString::Printf(TEXT("worker_%d_knee_%d=%.4f,%.3f\n"),
+                I,J,W.KneeBootDot[J],W.KneeForwardCm[J]);
     }
     FFileHelper::SaveStringToFile(Report,*Path);
 }

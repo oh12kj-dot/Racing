@@ -1,0 +1,5 @@
+# Formula tyre handler stance
+
+The tyre handler used the wheel's axis to choose the knee bend while the boots pointed with the torso. The two directions could oppose each other at the same pose. Formula tyre handlers now put their feet in a modest fore-aft stagger, choose knee bend from the boot direction and keep the upper-body reach for the original tool targets. Jacks, race and pit timing, and the GT3 pose generator are unchanged.
+
+Regression: `tools/ue_build/probe_pit_release_crew.ps1 -Package <shipping> -Output <out> -Formula -Fixed -Seed 3 -Bays 5 -AgeList "-.45,0.12,0.23,0.42,0.85,1.33,1.75,2.23,2.68,3.34,4.13,6.10"`. The reported `worker_N_knee_I` values are the dot product of the bend pole with projected boot direction (1 means aligned) and horizontal knee position ahead of the hip in cm. Compare the same seek position and check chassis/tread clearance, crew visibility, wheel removal and the signal cue; an unchanged crew pool limit is not evidence of clipping. The broad withdrawal envelope in this scene still records two negative samples in both packages, so this is a stance fix, not a claim that every departure clears every envelope.
