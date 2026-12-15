@@ -46,5 +46,13 @@ Step "build and check the editable expanded race grid" {
 Step "package and audit Shipping before mirroring" {
     & (Join-Path $PSScriptRoot "package_app.ps1") -Config Shipping -EngineDir $EngineDir -CompilerVersion $CompilerVersion -NoMirror:$NoMirror
 }
+# Retention enforcement (docs/retention.md): prune stale hand-mirrored dist dirs.
+# Canonical output dist/RaceSpectator and the pinned shortcut/rollback dirs are
+# kept by the tool; the 6h grace protects same-day QA candidates. A prune failure
+# must not fail a verified build, so this warns instead of using Step.
+try {
+    python -I tools/clean_workspaces.py prune-dist --apply --grace-hours 6
+    if ($LASTEXITCODE -ne 0) { Write-Warning "retention prune-dist exited $LASTEXITCODE (build itself is OK)" }
+} catch { Write-Warning "retention prune-dist skipped: $_" }
 
 Write-Output "build_dist: OK"

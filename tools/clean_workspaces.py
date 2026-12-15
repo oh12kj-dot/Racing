@@ -19,6 +19,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -103,14 +104,17 @@ def worktrees() -> list[dict]:
     return entries
 
 
-def dist_dirs(measure: bool) -> list[dict]:
+def dist_dirs(measure_sizes: bool) -> list[dict]:
     base = REPO / "dist"
     out = []
     if not base.is_dir():
         return out
     for child in sorted(p for p in base.iterdir() if p.is_dir()):
         entry = {"name": child.name, "path": str(child)}
-        entry["size_bytes"] = dir_size(child) if measure else None
+        if measure_sizes:
+            entry["size_bytes"], entry["latest"] = measure(child)
+        else:
+            entry["size_bytes"] = entry["latest"] = None
         entry["kept"] = is_kept(child) or child.name == "RaceSpectator"
         entry["class"] = "KEEP" if entry["kept"] else "DELETE-CANDIDATE"
         out.append(entry)
@@ -139,7 +143,7 @@ def cmd_inventory(args) -> int:
     report = {
         "repo": str(REPO),
         "keep_substrings": KEEP_SUBSTRINGS + load_keep_extra(),
-        "dist": dist_dirs(measure=args.sizes in ("dist", "all")),
+        "dist": dist_dirs(measure_sizes=args.sizes in ("dist", "all")),
         "worktrees": worktrees(),
         "build_top_dirs": len([p for p in (REPO / "build").iterdir() if p.is_dir()])
         if (REPO / "build").is_dir() else 0,
@@ -399,13 +403,84 @@ def cmd_prune_build(args) -> int:
     return 0
 
 
+def overbroad_pins(substrings: list[str], dist_paths: list[Path]) -> list[tuple[str, int]]:
+    """Keep substrings matching >=2 dist dirs (the 2026-12-15 sprawl bug:
+    bare 'dist/RaceSpectator' matched every dist dir and silently kept all)."""
+    bad = []
+    for s in substrings:
+        hits = [p for p in dist_paths if s in p.as_posix()]
+        if len(hits) >= 2:
+            bad.append((s, len(hits)))
+    return bad
+
+
+CHECK_BUILD_BUDGET_BYTES = 25_000_000_000  # docs/retention.md hard budget for build/
+CHECK_DIST_GRACE_S = 6 * 3600  # younger non-keep dist dirs are in-flight QA: warn, not fail
+CHECK_CLEAN_WT_WARN = 5
+CHECK_CLEAN_WT_FAIL = 15
+
+
+def cmd_check(args) -> int:
+    """Session-start guard: fail loudly when ignored trees exceed retention budgets."""
+    failures: list[str] = []
+    warnings: list[str] = []
+
+    dists = dist_dirs(measure_sizes=True)
+    now = time.time()
+    for d in dists:
+        if d["class"] == "KEEP":
+            continue
+        age_h = (now - (d["latest"] or 0)) / 3600
+        msg = f"dist/{d['name']} is not pinned (keep = shortcut target + rollback + canonical)"
+        (warnings if age_h < CHECK_DIST_GRACE_S / 3600 else failures).append(
+            f"{msg}; age={age_h:.1f}h size={d['size_bytes'] / 1e9:.2f}GB")
+    dist_paths = [REPO / "dist" / d["name"] for d in dists]
+    for s, n in overbroad_pins(KEEP_SUBSTRINGS + load_keep_extra(), dist_paths):
+        failures.append(f"over-broad keep substring {s!r} matches {n} dist dirs; use exact dir names")
+    print(f"dist: {len(dists)} dirs ({sum(1 for d in dists if d['class'] == 'KEEP')} kept)")
+
+    build_total = 0
+    build = REPO / "build"
+    if build.is_dir():
+        for top in build.iterdir():
+            if top.is_dir() and not top.is_symlink():
+                build_total += measure(top)[0]
+    print(f"build: {build_total / 1e9:.2f} GB (budget {CHECK_BUILD_BUDGET_BYTES / 1e9:.0f} GB)")
+    if build_total > CHECK_BUILD_BUDGET_BYTES:
+        failures.append(f"build/ is {build_total / 1e9:.1f} GB > 25 GB budget; run prune-build")
+
+    wts = worktrees()
+    clean_wts = [w for w in wts if w["class"] in ("DELETE-CANDIDATE", "REVIEW-ACTIVE-BRANCH")]
+    print(f"worktrees: {len(wts)} total, {len(clean_wts)} clean prune candidates")
+    if len(clean_wts) >= CHECK_CLEAN_WT_FAIL:
+        failures.append(f"{len(clean_wts)} clean worktrees pending removal (branches survive); run prune-build")
+    elif len(clean_wts) >= CHECK_CLEAN_WT_WARN:
+        warnings.append(f"{len(clean_wts)} clean worktrees pending removal; run prune-build at session end")
+
+    if args.with_target:
+        tsize, _ = measure(REPO / "target")
+        print(f"target: {tsize / 1e9:.2f} GB (report only; QA outputs regenerate)")
+
+    for w in warnings:
+        print(f"[WARN] {w}")
+    for f in failures:
+        print(f"[FAIL] {f}")
+    print(f"check: {len(failures)} FAIL, {len(warnings)} WARN")
+    return 1 if failures else 0
+
+
 def cmd_prune_dist(args) -> int:
     manifest_dir = REPO / "build" / "retention-manifests"
-    candidates = [d for d in dist_dirs(measure=False) if d["class"] == "DELETE-CANDIDATE"]
+    candidates = [d for d in dist_dirs(measure_sizes=True) if d["class"] == "DELETE-CANDIDATE"]
     failures: list[str] = []
     deleted = 0
+    grace_s = getattr(args, "grace_hours", 0.0) * 3600
+    now = time.time()
     for entry in candidates:
         path = Path(entry["path"])
+        if grace_s and now - (entry["latest"] or 0) < grace_s:
+            print(f"SKIP-YOUNG (<{grace_s / 3600:.0f}h grace) {path}", flush=True)
+            continue
         print(("DELETE " if args.apply else "WOULD-DELETE ") + str(path), flush=True)
         if args.apply:
             manifest_dir.mkdir(parents=True, exist_ok=True)
@@ -445,10 +520,18 @@ def main() -> int:
     p_inv.add_argument("--out", default=None)
     p_inv.set_defaults(fn=cmd_inventory)
 
-    for name, fn in (("prune-dist", cmd_prune_dist), ("prune-worktrees", cmd_prune_worktrees), ("prune-build", cmd_prune_build)):
+    p_dist = sub.add_parser("prune-dist")
+    p_dist.add_argument("--apply", action="store_true", help="actually delete (default: dry-run)")
+    p_dist.add_argument("--grace-hours", type=float, default=0.0,
+                        help="skip candidates modified within this many hours (in-flight QA)")
+    p_dist.set_defaults(fn=cmd_prune_dist)
+    for name, fn in (("prune-worktrees", cmd_prune_worktrees), ("prune-build", cmd_prune_build)):
         p = sub.add_parser(name)
         p.add_argument("--apply", action="store_true", help="actually delete (default: dry-run)")
         p.set_defaults(fn=fn)
+    p_check = sub.add_parser("check")
+    p_check.add_argument("--with-target", action="store_true", help="also report target/ size")
+    p_check.set_defaults(fn=cmd_check)
 
     args = parser.parse_args()
     return args.fn(args)

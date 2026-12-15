@@ -3,8 +3,28 @@
 `build/`, `dist/` and `target/` are gitignored: git cannot restore them.
 This policy keeps them bounded and makes every deletion deliberate.
 
-Tool: `python -I tools/clean_workspaces.py inventory|prune-dist|prune-worktrees|prune-build`
+Tool: `python -I tools/clean_workspaces.py inventory|check|prune-dist|prune-worktrees|prune-build`
 (deletion commands are dry-run without `--apply`).
+
+## Enforcement (2026-12-15)
+
+Budgets alone did not stop regrowth (see Keep-pinned below), so:
+
+- **Session start**: run `check`. It FAILs on over-broad keep substrings
+  (matching ≥2 dist dirs), non-keep dist dirs older than 6h, `build/` over
+  25 GB, or ≥15 clean worktrees pending removal. Fix FAILs before coding.
+- **`build_dist.ps1`** ends with `prune-dist --apply --grace-hours 6`:
+  stale hand-mirrored dist dirs are deleted (manifest first); the 6h grace
+  protects same-day QA candidates. Prune failure warns, never fails a build.
+- **`package_app.ps1`** deletes its own UAT staging dir (`$Archive.stage`)
+  on success paths; the verified archive is the retained artifact.
+- **QA candidates live in `target/app1/package_Shipping_*` archives.**
+  Named hand-mirrors into `dist/` are prohibited; `dist/` holds at most
+  current shortcut target + rollback + canonical `RaceSpectator`.
+- **Pins are exact dist dir names, max two** (shortcut target + rollback).
+  Rotate them in the same change that moves the shortcut; never accumulate.
+- **Clean worktrees are removed at session end** (branch refs survive;
+  untracked source is backed up by prune-build). Tracked-dirty trees stay.
 
 ## Budgets
 
