@@ -131,6 +131,50 @@ fn early_brake_scale(draw: f64, size: f64, entry_mps: f64, decel: f64) -> f64 {
 /// is capped at the perceived speed until a complete view returns.
 const VIEW_HOLD_TICKS: u32 = (1.0 / SIM_DT + 0.5) as u32;
 
+/// Stable for successive ticks while the exact lateral route and its owner are unchanged.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct RouteId(u64);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SteeringOwner {
+    Planner(RouteId),
+    Rejoin,
+    PitBay,
+    PitBypass,
+    TrackAim,
+    PitHold,
+}
+
+struct RouteTransaction {
+    prediction: RouteId,
+    planned: RouteId,
+    steering: SteeringOwner,
+}
+
+impl RouteTransaction {
+    fn begin(id: RouteId) -> Self {
+        Self { prediction: id, planned: id, steering: SteeringOwner::Planner(id) }
+    }
+
+    fn prediction_path(&self, plan: &Plan) -> Option<crate::lateral::LateralPath> {
+        plan.offset.map(|o| o.lateral)
+    }
+
+    fn for_steering<'a>(&mut self, before: &Plan, after: &'a Plan) -> &'a Plan {
+        let exact = |p: &Plan| p.offset.map(|o| (o.owner, o.lateral));
+        if exact(before) != exact(after) {
+            self.planned = RouteId(self.prediction.0.wrapping_add(1));
+        }
+        self.steering = SteeringOwner::Planner(self.planned);
+        after
+    }
+
+    fn needs_reassessment(&self) -> bool {
+        self.steering != SteeringOwner::Planner(self.prediction)
+    }
+}
+
+
 /// 1 tick の観測。**すべて読み出し専用の借用**。
 pub struct DriverObservation<'a> {
     /// Absolute simulation decision tick, shared with authority orchestration.
@@ -492,6 +536,7 @@ pub struct Driver {
     // --- 読み出しキャッシュ ---
     last_intent: DriverIntent,
     last_plan: Plan,
+    route_id: RouteId,
     last_perceived: PerceivedSelf,
     last_gap: Option<PerceivedGap>,
     last_view: TrafficView,
@@ -631,6 +676,7 @@ impl Driver {
                 avoidance: None,
             },
             last_plan: Plan::zeroed(),
+            route_id: RouteId::default(),
             last_perceived: PerceivedSelf::zeroed(),
             last_gap: None,
             last_view: TrafficView::empty(),
@@ -824,7 +870,8 @@ impl Driver {
         // 他車との相互作用（ADR-0011 §2, §3）: 計画経路上（in-path）の先行車と安全上限
         // `v_S`、車間調整則（Pressure なら時間車間と追加車間が変わる）。
         let s_p = obs.track.wrap_s(perceived.s);
-        let committed_offset = self.last_plan.offset.map(|o| o.lateral);
+        let mut route = RouteTransaction::begin(self.route_id);
+        let committed_offset = route.prediction_path(&self.last_plan);
         // Overtaking v2 6.36 P: while the ego holds a set-up offset on the latched opponent and
         // that opponent has not turned in yet (its station's reference curvature below
         // `TURN_IN_KAPPA`), the opponent's predicted overlap does not put it in path; its current
@@ -1895,7 +1942,7 @@ impl Driver {
             .filter(|p| self.road_grid && p.owner == PathOwner::Engagement)
             .map(|_| engagement_bounds(obs.corridor, stabilise.s, obs.ego_half_width));
         let mut input = self.controller.update_with_bounds(
-            &plan,
+            route.for_steering(&self.last_plan, &plan),
             &perceived,
             &stabilise,
             obs.trajectory,
@@ -1967,24 +2014,28 @@ impl Driver {
             } else {
                 match c.drive {
                     Drive::Law => {
+                        route.steering = SteeringOwner::Rejoin;
                         input.steer = c.steer;
                         input.throttle = input.throttle.min(c.throttle_cap);
                         input.clutch = input.clutch.min(crate::rejoin::REJOIN_CLUTCH_MAX);
                     }
                     Drive::Roll => {
                         use crate::rejoin::*;
+                        route.steering = SteeringOwner::Rejoin;
                         input.steer = c.steer;
                         input.gear = 1;
                         input.clutch = REJOIN_CLUTCH_MAX;
                         input.throttle = roll_throttle(perceived.speed, c.throttle_cap);
                     }
                     Drive::Crawl => {
+                        route.steering = SteeringOwner::Rejoin;
                         input.steer = c.steer;
                         input.gear = 1;
                         input.clutch = 0.0;
                         input.throttle = c.crawl_power;
                     }
                     Drive::BackOut | Drive::Arrest => {
+                        route.steering = SteeringOwner::Rejoin;
                         input.steer = c.steer;
                         input.gear = -1;
                         input.clutch = 0.0;
@@ -1992,6 +2043,7 @@ impl Driver {
                         input.brake = if c.drive == Drive::Arrest { 0.65 } else { 0.0 };
                     }
                     Drive::Beached => {
+                        route.steering = SteeringOwner::Rejoin;
                         input.steer = 0.0;
                         input.gear = 1;
                         input.throttle = 0.0;
@@ -2018,6 +2070,7 @@ impl Driver {
             // The tracker reads the short-delay state and alone owns the steering here.
             let s = obs.track.wrap_s(stabilise.s);
             let psi = wrap_angle(stabilise.heading_error + obs.trajectory.heading_offset_at(s));
+            route.steering = SteeringOwner::PitBay;
             input.steer = self.pit.steer_to(aim, &stabilise, psi);
             self.controller.sync_steer(input.steer);
         }
@@ -2026,6 +2079,7 @@ impl Driver {
             let s = obs.track.wrap_s(stabilise.s);
             let psi = wrap_angle(stabilise.heading_error + obs.trajectory.heading_offset_at(s));
             if let Some(target_t) = b.target_t {
+                route.steering = SteeringOwner::PitBypass;
                 input.steer = self.pit.steer_to_t(target_t, &stabilise, psi);
                 self.controller.sync_steer(input.steer);
             }
@@ -2042,6 +2096,7 @@ impl Driver {
         if let Some(aim) = track_aim {
             let s = obs.track.wrap_s(stabilise.s);
             let psi = wrap_angle(stabilise.heading_error + obs.trajectory.heading_offset_at(s));
+            route.steering = SteeringOwner::TrackAim;
             input.steer = eye_cmd.and_then(|e|e.escape_steer).unwrap_or_else(||self.eye_steer.steer(
                 aim,
                 centreline_curvature(obs.track, s),
@@ -2060,6 +2115,7 @@ impl Driver {
         }
         // Pit box hold (Phase 6B): the stationary-hold controls until the crew releases the car.
         if pit_cmd.is_some_and(|c| c.hold) {
+            route.steering = SteeringOwner::PitHold;
             pedal_source = PedalRestrictions { throttle: P::PitBoxHold, brake: P::PitBoxHold };
             input = ControlInput {
                 steer: 0.0,
@@ -2082,6 +2138,12 @@ impl Driver {
         self.state.advance(clean);
 
         self.last_intent = intent;
+        // Checkpoint only: keep legacy timing and caps. A future transactional
+        // scheduler must recertify where these two consumers refer to different routes.
+        self.route_id = route.planned;
+        if route.needs_reassessment() && std::env::var_os("RACING_ROUTE_ID_TRACE").is_some() {
+            eprintln!("ROUTEID {} {} {:?} {:?}", obs.sim_tick, route.prediction.0, route.planned, route.steering);
+        }
         self.last_plan = plan;
         self.last_perceived = perceived;
         self.last_gap = interaction.lead.map(|l| PerceivedGap {
@@ -3786,5 +3848,48 @@ mod start_yield_tests {
     #[test]
     fn y1_departing_car_is_not_yielded_to() {
         assert!(start_yield(-2.0, 40.0, 2.3, 1.0, [moving(0, 8.0, 2.0, 1.0)].into_iter(), |_| -4.0, Some(0.0)).is_none());
+    }
+}
+
+#[cfg(test)]
+mod route_transaction_tests {
+    use super::*;
+
+    #[test]
+    fn exact_reuse_carries_identity_to_steering() {
+        let plan = Plan::zeroed();
+        let mut route = RouteTransaction::begin(RouteId(8));
+        assert!(route.prediction_path(&plan).is_none());
+        assert!(std::ptr::eq(route.for_steering(&plan, &plan), &plan));
+        assert_eq!(route.steering, SteeringOwner::Planner(RouteId(8)));
+        assert!(!route.needs_reassessment());
+    }
+
+    #[test]
+    fn late_planner_change_and_nonplanner_override_are_distinct_seams() {
+        let before = Plan::zeroed();
+        let mut after = Plan::zeroed();
+        let path = crate::planner::OffsetPath { start_s: 15.0, start_offset: 0.0, target: 1.0, l_trans: 50.0 };
+        after.offset = Some(crate::planner::PlanOffset {
+            path,
+            lateral: crate::lateral::LateralPath::Offset(path),
+            owner: PathOwner::SideClearance,
+            aim_t: 0.1,
+        });
+        let mut route = RouteTransaction::begin(RouteId(8));
+        assert!(route.prediction_path(&before).is_none());
+        assert!(std::ptr::eq(route.for_steering(&before, &after), &after));
+        assert_eq!(route.steering, SteeringOwner::Planner(RouteId(9)));
+        assert!(route.needs_reassessment());
+        for owner in [
+            SteeringOwner::Rejoin, SteeringOwner::PitBay, SteeringOwner::PitBypass,
+            SteeringOwner::TrackAim, SteeringOwner::PitHold,
+        ] {
+            let mut same = RouteTransaction::begin(RouteId(9));
+            same.for_steering(&after, &after);
+            same.steering = owner;
+            assert!(same.needs_reassessment());
+            assert_eq!(same.planned, RouteId(9)); // Preserve next tick’s legacy committed route.
+        }
     }
 }
