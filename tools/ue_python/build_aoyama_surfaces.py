@@ -34,6 +34,7 @@ try:
         return asset
     texture=import_map(raw)
     relief=import_map(raw.with_name("T_AoyamaDetail.png"))
+    service_texture=import_map(raw.with_name("T_AoyamaServiceAggregate.png"))
     path=f"{folder}/{name}"
     if lib.does_asset_exist(path):
         mat=lib.load_asset(path)
@@ -49,6 +50,9 @@ try:
     detail=m.create_material_expression(mat,u.MaterialExpressionTextureObject,-610,340)
     detail.set_editor_property("texture",relief)
     detail.set_editor_property("sampler_type",u.MaterialSamplerType.SAMPLERTYPE_MASKS)
+    service=m.create_material_expression(mat,u.MaterialExpressionTextureObject,-610,500)
+    service.set_editor_property("texture",service_texture)
+    service.set_editor_property("sampler_type",u.MaterialSamplerType.SAMPLERTYPE_MASKS)
     def scalar(p,v,y):
         e=m.create_material_expression(mat,u.MaterialExpressionScalarParameter,-620,y)
         e.set_editor_property("parameter_name",p)
@@ -62,7 +66,7 @@ try:
     custom=m.create_material_expression(mat,u.MaterialExpressionCustom,-315,20)
     custom.set_editor_property("output_type",u.CustomMaterialOutputType.CMOT_FLOAT3)
     inputs=[]
-    for p in ("Grain","SurfaceDetail","WorldCm","TrackUV","Tint","Mode","BaseRough"):
+    for p in ("Grain","SurfaceDetail","ServiceGrain","WorldCm","TrackUV","Tint","Mode","BaseRough"):
         i=u.CustomInput()
         i.set_editor_property("input_name",p)
         inputs.append(i)
@@ -81,10 +85,12 @@ float stripe=1.0-step(.5,abs(Mode-2.0));
 float grass=1.0-step(.5,abs(Mode-3.0));
 float stone=1.0-step(.5,abs(Mode-4.0));
 float racingAsphalt=1.0-step(.5,abs(Mode-7.0));
+float serviceRoad=1.0-step(.5,abs(Mode-8.0));
 float dust=1.0-step(.5,abs(Mode-6.0));
 float2 p=WorldCm.xy;
 float microScale=1.0/(176.0+grass*107.0+stone*25.0);
 float3 fine=Texture2DSample(Grain,GrainSampler,p*microScale).rgb;
+if (serviceRoad > .5) fine=Texture2DSample(ServiceGrain,ServiceGrainSampler,p/120.0).rgb;
 float2 rotated=float2(.822*p.x-.569*p.y,.569*p.x+.822*p.y);
 float3 coarse=Texture2DSample(Grain,GrainSampler,rotated/(1519.0+grass*322.0)).rgb;
 // Fine aggregate fades through texture mips, not analytic hash/floor noise.
@@ -152,7 +158,7 @@ float dry=BaseRough+exposed*.121+field*.097+patch*.15*asphalt+rubberMask*.04+dus
 SurfaceRoughness=saturate(lerp(dry,.57-film*.084+exposed*.022,wet));
 return col;
 """)
-    for e,n in ((uv,"TrackUV"),(pos,"WorldCm"),(tex,"Grain"),(detail,"SurfaceDetail"),(col,"Tint"),(mode,"Mode"),(rough,"BaseRough")):
+    for e,n in ((uv,"TrackUV"),(pos,"WorldCm"),(tex,"Grain"),(detail,"SurfaceDetail"),(service,"ServiceGrain"),(col,"Tint"),(mode,"Mode"),(rough,"BaseRough")):
         assert m.connect_material_expressions(e,"",custom,n)
     for output, prop in (("",u.MaterialProperty.MP_BASE_COLOR),
                          ("MicroNormal",u.MaterialProperty.MP_NORMAL),

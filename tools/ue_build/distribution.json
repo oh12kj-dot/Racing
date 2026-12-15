@@ -108,7 +108,8 @@
     "build_aoyama_surfaces.py": [
       "Materials/Aoyama/M_AoyamaSurface",
       "Materials/Aoyama/T_AoyamaAggregate",
-      "Materials/Aoyama/T_AoyamaDetail"
+      "Materials/Aoyama/T_AoyamaDetail",
+      "Materials/Aoyama/T_AoyamaServiceAggregate"
     ],
     "build_aoyama_ground.py": [
       "Materials/M_AoyamaGround"

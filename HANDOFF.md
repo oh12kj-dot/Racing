@@ -1,5 +1,14 @@
 # HANDOFF.md — 現在状態
 
+## コースのグラフィック改善（作業途中、2026-12-15）
+
+- ユーザー指定: Sol が設計、Terra が実装。管理通路、草地区画、パドック、砂利整備跡の順に、テクスチャ自体も改善する。各段階の検証・コミットを経て次へ進む。未完了。
+- ブランチ `codex/course-graphics-improvements`、開始 HEAD `7dd8fca6`、開始時クリーン。通常ショートカットは `dist/RaceSpectator-heli-1215/RaceSpectator.exe -SimAppVenueWalls`、スタンプ `644f63de`。
+- 第1段階: 高速区間と裏ストレートの施設脇に視覚専用通路を作り、通路周辺の低木・岩を避ける。管理舗装の独立マップを決定的に生成し、素材として取り込む。建物に突き当たる配置と低木の重なりを観測後に修正。`target/course-graphics-stage1-v4/m3_fast.png`、`m3_back.png` で2地点を確認。低い角度の映像とテクスチャの近接品質は今後も確認が必要。
+- `build_app.ps1` と `build_dist.ps1 -SkipBlender -SkipImport -NoMirror` 成功。隔離 Shipping は `target/app1/package_Shipping_0cb46110e5514d918ebf09c83c1a35d1/Windows`。後に加えた非青山コースへの適用抑止条件は Editor ビルド成功、Shipping では未検証。施設・視界・路面装飾の既存テスト3件合格。現行版と対象版のコース JSON 5件と DLL はハッシュ一致。NullRHI 8倍速の1周試験は双方24台、finish_frame=5778、non_finite=0だが、早送りの待機フレームは双方多数。通常速度の10〜70秒は双方3回とも待機ゼロ。`app_race_check.py` のAPI試験は両版で全車完走・順位一致・nan=0、`ref_digest.py` の1201フレームは両版 `0x52d356683f868280`（後者は venue を使わない）。
+- 1080p・24台・60秒を各3回計測: 現行の frame p95 13.44〜13.65 ms、GPU p95 13.03〜13.14 ms。対象は frame p95 13.03〜13.20 ms、GPU p95 12.58〜12.75 ms。全体 GPU メモリ使用ピークは各2回で現行5207〜5208 MiB、対象5228〜5229 MiB。`target/course-graphics-perf/` に記録。
+- ビルド時に英語音声バンク欠落の警告が出るが、現行ショートカット先にもバンクはなく、既存の音声6ファイルは隔離版とハッシュ一致。清浄な素材再生成経路・最終配布は未確認。第2〜4段階は未着手。
+
 現行ショートカットは `dist/RaceSpectator-heli-1215`（戦術空撮 `644f63de`、引数は `-SimAppVenueWalls` を維持）。ロールバックは `dist/RaceSpectator-people-motion-59fa50df`。
 
 - 戦術空撮（2026-12-15、ユーザー依頼）: 手動ヘリ（Cキー循環の4番目）を近接空撮から俯瞰（高さ約60 m・後方55 m・約130 m幅）に変更し、ディレクター v1 が新しい Leader ストーリーの5回目ごとに最初のショットを空撮（最長8 s）にするよう追加（`HeliLeaderEvery`/`HeliMaxS`、交代窓中は不使用）。契約は [docs/director-v1.md](docs/director-v1.md) §2 に追記、A12に `heli_leader_every_fifth` を追加し全10件合格。Editorビルド成功、台本撮影で空撮を確認（`target/app1/m3_heli_tactical3.png`、L_Spike）。同日 push 済み（GitHub master = `644f63de`）で、正規ビルド（`build_dist.ps1 -SkipBlender -SkipImport -NoMirror`）→ `dist/RaceSpectator-heli-1215` へミラー、パッケージ版の台本撮影でも空撮を確認し、デスクトップのショートカット先を切替済み（旧 `people-motion-59fa50df` はロールバックとして保持）。

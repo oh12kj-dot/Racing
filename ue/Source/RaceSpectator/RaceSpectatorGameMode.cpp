@@ -4353,6 +4353,8 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
             {TEXT("local-pit-straight"), 3902.,-18.,8.8,3990.,1.,24.f},
             {TEXT("fast"), 1057.0, 6.0,10.0,1102.0,-20.0,25.f},
             {TEXT("woodfast"), 1062.0,-5.0,10.5,1112.0,-29.0,27.f},
+            {TEXT("servicefast"), 1110.0,-85.0,32.0,1110.0,-48.0,24.f},
+            {TEXT("serviceback"), 2570.0,-88.0,32.0,2570.0,-51.0,24.f},
             {TEXT("woodinside"), 2478.0,-8.0,11.2,2546.0,24.0,25.f},
             {TEXT("woodridge"), 3294.0,-8.0,12.0,3337.0,-22.0,26.f},
             {TEXT("woodstands"), 4032.0,8.0,9.0,3980.0,-32.0,24.f},

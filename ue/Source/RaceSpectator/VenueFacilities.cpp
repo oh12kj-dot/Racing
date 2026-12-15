@@ -15,7 +15,7 @@
 namespace
 {
     enum EFinish { Pad, Concrete, Steel, Glass, Trim, Shutter, SeatLight, SeatBlue, Stripe,
-                   Orange, Blue, Cream, CrowdDark, CrowdLight, Skin, WhiteClad, RoofMetal, FrameLight, DeepGlass, Interior, Lit0, Lit1, Lit2, Lit3, Lit4, Finishes };
+                   Orange, Blue, Cream, CrowdDark, CrowdLight, Skin, WhiteClad, RoofMetal, FrameLight, DeepGlass, Interior, ServiceRoad, Lit0, Lit1, Lit2, Lit3, Lit4, Finishes };
     const FLinearColor Colors[Finishes] = {
         {0.18f,0.19f,0.19f}, {0.44f,0.45f,0.43f}, {0.048f,0.061f,0.073f}, {0.075f,0.143f,0.19f},
         {0.014f,0.21f,0.25f}, {0.105f,0.13f,0.15f}, {0.28f,0.33f,0.35f}, {0.031f,0.071f,0.111f},
@@ -23,6 +23,7 @@ namespace
         {0.57f,0.115f,0.024f}, {0.016f,0.074f,0.235f}, {0.62f,0.53f,0.31f},
         {0.072f,0.077f,0.10f}, {0.37f,0.41f,0.42f}, {0.39f,0.24f,0.16f},
         {0.60f,0.59f,0.55f}, {0.27f,0.29f,0.31f}, {0.23f,0.24f,0.24f}, {0.035f,0.057f,0.071f}, {0.085f,0.079f,0.067f},
+        {0.115f,0.108f,0.093f},
         {0.16f,0.008f,0.008f}, {0.16f,0.008f,0.008f},
         {0.16f,0.008f,0.008f}, {0.16f,0.008f,0.008f}, {0.16f,0.008f,0.008f},
     };
@@ -150,6 +151,34 @@ namespace
             if (!FMath::IsFinite(Min) || Max-Min>3.0 || Min<-12.0 || Max>12.0) { return false; }
             F.Origin.Z+=100.0*(Max+0.04);
             F.Box(Batch[Pad],-8.0,8.0,-6.0,0.0,Min-Max-0.20,0.04);
+            if (Index < 2 && FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1)
+            {
+                // Visual-only access from the rear edge of each pad into the
+                // maintenance clearing. Sample both edges so the road follows
+                // the existing triangulated terrain without altering physics.
+                constexpr int32 Steps=25;
+                auto RoadPoint=[&](double X,int32 Step)
+                {
+                    const double T=double(Step)/Steps;
+                    FVector P=F.Point(5.0+X,-6.0-25.0*T,0.0);
+                    const double Terrain=Scene.Height(P.X,P.Y)+3.0;
+                    const double PadTop=F.Origin.Z+4.0;
+                    P.Z=FMath::Lerp(PadTop,Terrain,FMath::SmoothStep(0.0,1.0,FMath::Min(1.0,T*8.0)));
+                    return P;
+                };
+                for (int32 Step=0; Step<Steps; ++Step)
+                    Batch[ServiceRoad].Quad(RoadPoint(-1.75,Step),RoadPoint(1.75,Step),
+                        RoadPoint(1.75,Step+1),RoadPoint(-1.75,Step+1));
+                // Gate posts mark the entrance from the unpaved maintenance clearing.
+                for (const double X : {-2.0,2.0})
+                {
+                    FFixture Gate=F;
+                    Gate.Origin=F.Point(5.0+X,-31.0,0.0);
+                    Gate.Origin.Z=Scene.Height(Gate.Origin.X,Gate.Origin.Y);
+                    Gate.Box(Batch[Steel],-.075,.075,-.075,.075,0.,1.15);
+                    Gate.Box(Batch[Cream],-.09,.09,-.09,.09,1.08,1.19);
+                }
+            }
             F.Box(Batch[Concrete],-2.55,2.55,-5.5,-0.72,0.04,2.68);
             F.Box(Batch[Post.Accent],-2.61,2.61,-5.55,-0.66,2.30,2.69);
             F.Box(Batch[Steel],-2.90,2.90,-5.76,-0.29,2.69,2.84);
@@ -576,8 +605,11 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
         const FBatch& B=Batch[I];
         if (B.Vertices.IsEmpty()) { continue; }
         Mesh->CreateMeshSection_LinearColor(I,B.Vertices,B.Indices,B.Normals,{}, {},{},false);
-        UMaterialInstanceDynamic* M=UMaterialInstanceDynamic::Create(Master,Mesh);
+        UMaterialInterface* Surface=I==ServiceRoad
+            ? LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/Aoyama/M_AoyamaSurface.M_AoyamaSurface")) : nullptr;
+        UMaterialInstanceDynamic* M=UMaterialInstanceDynamic::Create(Surface ? Surface : Master,Mesh);
         M->SetVectorParameterValue(TEXT("BaseColor"),Colors[I]);
+        if (I==ServiceRoad && Surface) { M->SetScalarParameterValue(TEXT("SurfaceKind"),8.0f); }
         M->SetScalarParameterValue(TEXT("Roughness"),(I==Glass || I==DeepGlass) ? 0.29f : (I==RoofMetal ? 0.64f : 0.88f));
         M->SetScalarParameterValue(TEXT("Metallic"),0.0f);
         Mesh->SetMaterial(I,M);

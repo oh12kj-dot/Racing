@@ -231,6 +231,22 @@ bool AddPlantedLandscape(AActor* Actor,UProceduralMeshComponent* Parent,UMateria
     // Conservative clearances also reserve room for the full crown, not just
     // the trunk. All fixed cameras sit much closer to the track than this.
     const auto GetBase=[&](FVector& P,double Clear,double& Min) {
+        // Keep the two authored service approaches clear of shrubs and rocks,
+        // including the width of their foliage rather than only their roots.
+        if (FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1)
+        {
+            for (const auto& Site : {TPair<double,double>(1105.0,-35.0),TPair<double,double>(2565.0,-38.0)})
+            {
+                const FVector Centre=Track.ToUe(Site.Key,Site.Value);
+                const FVector Along=(Track.ToUe(Site.Key+1.,0.)-Track.ToUe(Site.Key-1.,0.)).GetSafeNormal2D();
+                const FVector Across=(Track.ToUe(Site.Key,1.)-Track.ToUe(Site.Key,0.)).GetSafeNormal2D();
+                const FVector A=Centre+Along*500.-Across*600.;
+                const FVector B=Centre+Along*500.-Across*3100.;
+                const FVector2D Segment(B.X-A.X,B.Y-A.Y), Offset(P.X-A.X,P.Y-A.Y);
+                const double T=FMath::Clamp(FVector2D::DotProduct(Offset,Segment)/Segment.SizeSquared(),0.,1.);
+                if ((Offset-Segment*T).SizeSquared()<FMath::Square(430.)) return false;
+            }
+        }
         double D2=TNumericLimits<double>::Max();
         for (const FVector& q:Reference)
         {

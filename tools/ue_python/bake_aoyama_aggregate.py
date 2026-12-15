@@ -101,8 +101,8 @@ def detail(size=1024):
     return np.rint(np.clip(np.stack((np.asarray(repairs)/255.,gravel,tufts),2),0,1)*255).astype(np.uint8)
 
 
-def bake(size=1024):
-    rng=np.random.default_rng(120261211)
+def bake(size=1024, seed=120261211):
+    rng=np.random.default_rng(seed)
     broad=noise_grid(rng,size,17)
     medium=noise_grid(rng,size,61)
     grain=noise_grid(rng,size,167)
@@ -129,5 +129,6 @@ if __name__=="__main__":
     b=bake(a.size)
     a.output.parent.mkdir(parents=True,exist_ok=True)
     Image.fromarray(b).save(a.output)
+    Image.fromarray(bake(a.size, seed=120261215)).save(a.output.with_name("T_AoyamaServiceAggregate.png"))
     Image.fromarray(detail(a.size)).save(a.output.with_name("T_AoyamaDetail.png"))
     print(a.output,a.size,"albedo mean",round(float(b[:,:,0].mean())/255,4))
