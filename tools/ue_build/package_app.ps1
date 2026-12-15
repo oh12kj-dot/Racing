@@ -114,7 +114,8 @@ try {
     # 78 = the bank before immersion idea 7; 166 = with the quiet-spell cue, extra wordings and car callouts;
     # 1136 = with the December 2026 variations (new cues, more wordings, radio crews, replies, spoken numbers).
     # 1200 = all 1136 previous clips, plus two scripts for each context/launch cue and every presenter/analyst cast pairing.
-    if($Manifest.Count -notin @(78,166,1136,1200)){throw 'Voice bank must contain 78, 166, 1136 or 1200 FRaceAudio clips'}
+    # 1306 = callouts split into a car-number piece and a per-surname pool piece (53 surnames; names rotate per race).
+    if($Manifest.Count -notin @(78,166,1136,1200,1306)){throw 'Voice bank must contain 78, 166, 1136, 1200 or 1306 FRaceAudio clips'}
     if($Manifest.Count -eq 1200){
         $Names=@($Manifest | ForEach-Object { [string]$_.file })
         foreach($Cue in (59..66)){
@@ -128,13 +129,21 @@ try {
     $Seen=@{}
     foreach($Voice in $Manifest){
         $Name=[string]$Voice.file
-        if($Name -notmatch '^(?:voice-\d+(?:-v[1-9])?(?:-c[12])?(?:-m[1-3])?|callout-\d+(?:-f)?|reply-\d+-[1-3](?:-c[12])?(?:-f)?|num-[pgs]\d+(?:-c[12])?(?:-f)?)\.wav$' -or $Seen.ContainsKey($Name)){throw "Invalid speech filename $Name"}
+        if($Name -notmatch '^(?:voice-\d+(?:-v[1-9])?(?:-c[12])?(?:-m[1-3])?|callout-\d+(?:-f)?|calloutnum-\d+(?:-f)?|calloutsur-\d+(?:-f)?|reply-\d+-[1-3](?:-c[12])?(?:-f)?|num-[pgs]\d+(?:-c[12])?(?:-f)?)\.wav$' -or $Seen.ContainsKey($Name)){throw "Invalid speech filename $Name"}
         $Seen[$Name]=$true
         if(@($Voice.lines | Where-Object { !$_.text -or !$_.ja }).Count -or !$Voice.lines){throw "Missing bilingual captions for $Name"}
         Copy-Item -LiteralPath (Join-Path $VoiceDir $Name) -Destination $AudioDir -Force -ErrorAction Stop
     }
     Copy-Item -LiteralPath (Join-Path $VoiceDir 'speech-manifest.json') -Destination $AudioDir -Force -ErrorAction Stop
-} catch { Write-Warning "English speech bank unavailable; see tools/ue_build/README-speech.md. $_" }
+} catch {
+    # A speechless Shipping build is a failed build, not a warning: without the
+    # bank there is no commentary, team radio or subtitles at runtime. The
+    # 2026-12-15 prune deleted build/race-speech-generated and this warning
+    # shipped silently-silent packages. Development keeps the warning so
+    # sound-only test packages can still be built without the bank.
+    if($Config -eq "Shipping"){ Write-Error "English speech bank unavailable; refusing to package a speechless Shipping build (see tools/ue_build/README-speech.md). $_"; exit 4 }
+    Write-Warning "English speech bank unavailable; see tools/ue_build/README-speech.md. $_"
+}
 $Dll = Join-Path $Game "Binaries\Win64\sim_ffi.dll"
 if (-not (Test-Path $Dll)) {
     Write-Error "sim_ffi.dll was not staged at $Dll"

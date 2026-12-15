@@ -220,30 +220,47 @@ TArray<TPair<FString, bool>> RunDirectorSelfTest()
         const bool bLiveWins=D.Shot().BroadcastFocus!=EBroadcastFocus::PitReview && D.Shot().Car==0;
         R.Add({TEXT("pit_result_subject_and_urgent_live_priority"), bReview && bLiveWins});
     }
-	// 7. Tactical aerial: the fifth new Leader story opens from the air (Heli),
-	//    never the first four, and the Heli shot ends by HeliMaxS with a new angle.
+	// 7. Tactical aerial: no auto Heli before HeliAfterS, none inside a swap
+	//    window or within HeliMinGapS of the previous one; the first new-story
+	//    opening past the gap opens from the air, for at most HeliMaxS.
 	{
 		FRun X;
 		const FCand Lead15 = Cand(EStory::Leader, TEXT("leader"), 0, 15.0);
 		const FCand Back100 = Cand(EStory::Leader, TEXT("leader"), 0, 100.0);
-		const FCand BattleU = Cand(EStory::Battle, TEXT("battle:4-5"), 5, 70.0, true);
+		const FCand Back130 = Cand(EStory::Leader, TEXT("leader"), 0, 130.0);
+		const FCand Battle75 = Cand(EStory::Battle, TEXT("battle:4-5"), 5, 75.0);
+		const FCand Battle130 = Cand(EStory::Battle, TEXT("battle:4-5"), 5, 130.0);
+		FCand Swap100 = Cand(EStory::Battle, TEXT("battle:9-10"), 9, 100.0);
+		Swap100.bSwapWindow = true;
 		bool bOk = true;
-		double T = 0.0;
-		X.Step(T, {Lead15});
-		bOk &= X.D.Shot().Kind != ECamKind::Heli; // Leader cut 1
-		for (int32 CutN = 2; CutN <= 5; ++CutN)
+		X.Step(0.0, {Lead15});
+		bOk &= X.D.Shot().Kind != ECamKind::Heli;
+		X.Run(1.0 / 60.0, 58.0, {Lead15});
+		bool bSwitched = false;
+		double SwitchT = 58.0;
+		for (double T = 58.0; T < FRaceDirectorV1::HeliAfterS && !bSwitched; T += 0.5)
 		{
-			X.Run(T + 1.0 / 60.0, T + 4.0, {Lead15});
-			bOk &= X.Step(T + 4.0, {Lead15, BattleU}) && X.D.Shot().Story == TEXT("battle:4-5");
-			X.Run(T + 4.0 + 1.0 / 60.0, T + 14.5, {Lead15, BattleU});
-			T += 14.5;
-			bOk &= X.Step(T, {Back100, BattleU}) && X.D.Shot().Story == TEXT("leader");
-			bOk &= CutN < 5 ? X.D.Shot().Kind != ECamKind::Heli : X.D.Shot().Kind == ECamKind::Heli;
+			bSwitched = X.Step(T, {Lead15, Battle75});
+			SwitchT = T;
 		}
-		const bool bEarly = !X.Run(T + 1.0 / 60.0, T + FRaceDirectorV1::HeliMaxS - 1e-6, {Back100});
-		const bool bCut = X.Step(T + FRaceDirectorV1::HeliMaxS, {Back100});
+		bOk &= bSwitched && X.D.Shot().Story == TEXT("battle:4-5")
+			&& X.D.Shot().Kind != ECamKind::Heli; // new story, but before HeliAfterS
+		X.Run(SwitchT + 1.0 / 60.0, 70.0, {Lead15, Battle75});
+		bOk &= X.Step(70.0, {Back100, Battle75}) && X.D.Shot().Story == TEXT("leader")
+			&& X.D.Shot().Kind == ECamKind::Heli; // first eligible opening
+		const bool bEarly = !X.Run(70.0 + 1.0 / 60.0, 70.0 + FRaceDirectorV1::HeliMaxS - 1e-6, {Back100});
+		const bool bCut = X.Step(70.0 + FRaceDirectorV1::HeliMaxS, {Back100});
 		bOk &= bEarly && bCut && X.D.Shot().Kind != ECamKind::Heli;
-		R.Add({TEXT("heli_leader_every_fifth"), bOk});
+		X.Run(78.0 + 1.0 / 60.0, 84.0, {Back100});
+		bOk &= X.Step(84.0, {Back100, Battle130}) && X.D.Shot().Story == TEXT("battle:4-5")
+			&& X.D.Shot().Kind != ECamKind::Heli; // inside the gap
+		X.Run(84.0 + 1.0 / 60.0, 190.0, {Lead15, Battle130});
+		bOk &= X.Step(190.0, {Lead15, Battle130, Swap100}) && X.D.Shot().Story == TEXT("battle:9-10")
+			&& X.D.Shot().Kind != ECamKind::Heli; // eligible by time, but swap window
+		X.Run(190.0 + 1.0 / 60.0, 196.0, {Lead15, Battle130, Swap100});
+		bOk &= X.Step(196.0, {Back130, Battle130, Swap100}) && X.D.Shot().Story == TEXT("leader")
+			&& X.D.Shot().Kind == ECamKind::Heli; // gap elapsed (126 s), new story
+		R.Add({TEXT("heli_interval_gate"), bOk});
 	}
 	return R;
 }

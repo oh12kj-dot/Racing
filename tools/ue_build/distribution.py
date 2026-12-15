@@ -139,6 +139,22 @@ def package(m, archive, unrealpak):
             return hashlib.sha256(p.read_bytes()).digest()
         if sha(ROOT/"assets"/src) != sha(path):
             raise RuntimeError(f"packaged simulation asset differs from source: {path}")
+    # The English speech bank (commentary, team radio, subtitle timings) is
+    # generated outside the git tree and staged by package_app.ps1. A missing
+    # or partial bank ships a silently speechless build, so the packaged
+    # archive itself must carry a complete, bilingual bank. The accepted
+    # sizes mirror package_app.ps1 (78/166/1136/1200/1306 FRaceAudio clips).
+    audio = game / "SimAssets" / "Audio"
+    speech_manifest = audio / "speech-manifest.json"
+    require_paths([speech_manifest], "packaged English speech bank")
+    speech = json.loads(speech_manifest.read_text(encoding="utf8"))
+    if len(speech) not in (78, 166, 1136, 1200, 1306):
+        raise RuntimeError(f"packaged speech bank has {len(speech)} clips, expected 78, 166, 1136, 1200 or 1306")
+    require_paths([audio / str(entry["file"]) for entry in speech], "packaged speech bank clips")
+    for entry in speech:
+        lines = entry.get("lines") or []
+        if not lines or any(not line.get("text") or not line.get("ja") for line in lines):
+            raise RuntimeError(f"packaged speech bank clip {entry.get('file')} lacks bilingual captions")
     require_paths([unrealpak], "container analyzer")
     containers = sorted((game/"Content/Paks").glob("*.utoc"))
     pakfiles = sorted((game/"Content/Paks").glob("*.pak"))

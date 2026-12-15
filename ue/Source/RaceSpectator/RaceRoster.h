@@ -1,8 +1,12 @@
 #pragma once
 
-// Entry list for the broadcast (immersion idea 6, 2026-12-13): a made-up driver, team and nation per
-// car. Display only: nothing here reaches the sim, the recording or the classification, so race results
-// cannot change. Every name was invented for this app and is not meant to resemble a real person or team.
+// Entry list for the broadcast (immersion idea 6, 2026-12-13): a driver, team and nation per car.
+// Display only: nothing here reaches the sim, the recording or the classification, so race results
+// cannot change. Driver names are the common given names and surnames of each nation (user request,
+// 2026-12-15): ordinary names carried by very many people, not specific real persons. At every race
+// start SetSeed() draws 24 distinct surnames from the pool below, seeded by the race seed, so each
+// race fields a partly different set of drivers and the assignment of names to cars changes; a given
+// -SimAppSeed= always reproduces the same field. Teams stay fixed per car.
 // The liveries live here too, so the tower stripe, the helmets and the car paint share one table.
 
 #include "CoreMinimal.h"
@@ -72,6 +76,12 @@ namespace RaceRoster
 		inline const FNation MEX{TEXT("MEX"), EFlag::Vertical3, FColor(0x00, 0x68, 0x47), White, FColor(0xCE, 0x11, 0x26)};
 		inline const FNation EST{TEXT("EST"), EFlag::Horizontal3, FColor(0x00, 0x72, 0xCE), FColor(0x10, 0x10, 0x10), White};
 		inline const FNation PER{TEXT("PER"), EFlag::Vertical3, FColor(0xD9, 0x10, 0x23), White, FColor(0xD9, 0x10, 0x23)};
+		// Simplified chips for the nations the name pool (below) draws from.
+		inline const FNation USA{TEXT("USA"), EFlag::Horizontal3, FColor(0xB2, 0x22, 0x34), White, FColor(0x3C, 0x3B, 0x6E)};
+		inline const FNation POL{TEXT("POL"), EFlag::Horizontal3, White, FColor(0xDC, 0x14, 0x3C), FColor(0xDC, 0x14, 0x3C)};
+		inline const FNation POR{TEXT("POR"), EFlag::Vertical3, FColor(0x04, 0x6A, 0x38), FColor(0xDA, 0x29, 0x1C), FColor(0xDA, 0x29, 0x1C)};
+		inline const FNation KOR{TEXT("KOR"), EFlag::Disc, White, FColor(0xCD, 0x2E, 0x3A), White};
+		inline const FNation IND{TEXT("IND"), EFlag::Horizontal3, FColor(0xFF, 0x99, 0x33), White, FColor(0x13, 0x88, 0x08)};
 	}
 
 	struct FEntry
@@ -83,36 +93,170 @@ namespace RaceRoster
 		const FNation* Nation;
 	};
 
-	// Index = car id (car number - 1). Ids 3, 8, 13, 19 and 23 carry the women's radio voice
-	// (RaceAudio LoadVoiceCast), so those entries are women.
-	inline const FEntry Entries[] = {
-		{TEXT("Haruto"),    TEXT("Takahashi"),   TEXT("タカハシ"),     TEXT("Azure Kite Racing"),        &Nations::JPN},
-		{TEXT("Elias"),     TEXT("Brandvold"),  TEXT("ブランヴォル"),  TEXT("Crimson Ledger Motorsport"), &Nations::NOR},
-		{TEXT("Matteo"),    TEXT("Fioravelli"), TEXT("フィオラヴェリ"), TEXT("Verdant Arc Racing"),       &Nations::ITA},
-		{TEXT("Camille"),   TEXT("Roussande"),  TEXT("ルサンド"),     TEXT("Ember Coast GT"),           &Nations::FRA},
-		{TEXT("Jonas"),     TEXT("Feldkamper"), TEXT("フェルトカンパー"), TEXT("Polar Line Racing"),     &Nations::DEU},
-		{TEXT("Diego"),     TEXT("Valderriba"), TEXT("バルデリバ"),   TEXT("Night Comet Team"),         &Nations::ESP},
-		{TEXT("Aksel"),     TEXT("Ostervang"),  TEXT("エスターヴァン"), TEXT("Violet Meridian GT"),     &Nations::DNK},
-		{TEXT("Sem"),       TEXT("Van Doornik"), TEXT("ファンドールニク"), TEXT("Lime Circuit Works"),   &Nations::NLD},
-		{TEXT("Ingrid"),    TEXT("Solberget"),  TEXT("ソルベリエット"), TEXT("Garnet Crown Racing"),    &Nations::SWE},
-		{TEXT("Tobias"),    TEXT("Kreidlhof"),  TEXT("クライドルホフ"), TEXT("Skyline Tide Racing"),    &Nations::AUT},
-		{TEXT("Lucas"),     TEXT("Bergamont"),  TEXT("ベルガモン"),   TEXT("Sunvane Motorsport"),       &Nations::BEL},
-		{TEXT("Oskari"),    TEXT("Lindqvarn"),  TEXT("リンドクヴァルン"), TEXT("Graphite Teal GT"),      &Nations::FIN},
-		{TEXT("Rafael"),    TEXT("Quinteras"),  TEXT("キンテラス"),   TEXT("Rose Static Racing"),       &Nations::ARG},
-		{TEXT("Mio"),       TEXT("Nakamura"),     TEXT("ナカムラ"),       TEXT("Deep Harbor Racing"),       &Nations::JPN},
-		{TEXT("Cillian"),   TEXT("Dorrance"),   TEXT("ドランス"),     TEXT("Forest Pennant Racing"),    &Nations::IRL},
-		{TEXT("Bence"),     TEXT("Halmosi"),    TEXT("ハルモシ"),     TEXT("Silver Current GT"),        &Nations::HUN},
-		{TEXT("Andrei"),    TEXT("Valcescu"),   TEXT("ヴァルチェスク"), TEXT("Copper Dawn Racing"),     &Nations::ROU},
-		{TEXT("Kenta"),     TEXT("Hayashi"),   TEXT("ハヤシ"),     TEXT("Lagoon Spark Racing"),      &Nations::JPN},
-		{TEXT("Nils"),      TEXT("Askeby"),     TEXT("アスケビー"),   TEXT("Oxblood Works"),            &Nations::DNK},
-		{TEXT("Lena"),      TEXT("Vossberger"), TEXT("フォスベルガー"), TEXT("Neon Fern Racing"),       &Nations::DEU},
-		{TEXT("Gaspard"),   TEXT("Duvernelle"), TEXT("デュヴェルネル"), TEXT("Ivory Wave GT"),          &Nations::FRA},
-		{TEXT("Emiliano"),  TEXT("Carranzo"),   TEXT("カランソ"),     TEXT("Midnight Flare Racing"),    &Nations::MEX},
-		{TEXT("Karl"),      TEXT("Tammsaluk"),  TEXT("タムサルク"),   TEXT("Gilded Hornet Racing"),     &Nations::EST},
-		{TEXT("Valentina"), TEXT("Ocampera"),   TEXT("オカンペラ"),   TEXT("Magenta Drift Racing"),     &Nations::PER},
+	// Common surnames of each nation, with a common male and female given name and the katakana
+	// reading for the Japanese subtitles (user request, 2026-12-15). ASCII spellings only: the
+	// spoken callouts are rendered from these strings, and diacritics would be read out literally.
+	// Keep render_race_speech.py's POOL in step (same order = pool index used by the callout bank).
+	struct FPoolEntry
+	{
+		const TCHAR* Last;
+		const TCHAR* LastJa; // katakana, for the Japanese subtitles
+		const TCHAR* FirstM;
+		const TCHAR* FirstF;
+		const FNation* Nation;
 	};
-	static_assert(UE_ARRAY_COUNT(Entries) == 24, "one entry per car");
+
+	inline const FPoolEntry Pool[] = {
+		{TEXT("Tanaka"),     TEXT("タナカ"),        TEXT("Ren"),      TEXT("Yui"),      &Nations::JPN},
+		{TEXT("Suzuki"),     TEXT("スズキ"),        TEXT("Kenta"),    TEXT("Hana"),     &Nations::JPN},
+		{TEXT("Yamamoto"),   TEXT("ヤマモト"),      TEXT("Sota"),     TEXT("Aoi"),      &Nations::JPN},
+		{TEXT("Smith"),      TEXT("スミス"),        TEXT("James"),    TEXT("Emma"),     &Nations::USA},
+		{TEXT("Johnson"),    TEXT("ジョンソン"),    TEXT("Liam"),     TEXT("Olivia"),   &Nations::USA},
+		{TEXT("Williams"),   TEXT("ウィリアムズ"),  TEXT("Noah"),     TEXT("Ava"),      &Nations::USA},
+		{TEXT("Brown"),      TEXT("ブラウン"),      TEXT("Ethan"),    TEXT("Sophia"),   &Nations::USA},
+		{TEXT("Schneider"),  TEXT("シュナイダー"),  TEXT("Jonas"),    TEXT("Emilia"),   &Nations::DEU},
+		{TEXT("Fischer"),    TEXT("フィッシャー"),  TEXT("Leon"),     TEXT("Johanna"),  &Nations::DEU},
+		{TEXT("Weber"),      TEXT("ヴェーバー"),    TEXT("Finn"),     TEXT("Lena"),     &Nations::DEU},
+		{TEXT("Hoffmann"),   TEXT("ホフマン"),      TEXT("Paul"),     TEXT("Marie"),    &Nations::DEU},
+		{TEXT("Martin"),     TEXT("マルタン"),      TEXT("Hugo"),     TEXT("Jade"),     &Nations::FRA},
+		{TEXT("Bernard"),    TEXT("ベルナール"),    TEXT("Louis"),    TEXT("Emma"),     &Nations::FRA},
+		{TEXT("Dubois"),     TEXT("デュボワ"),      TEXT("Jules"),    TEXT("Chloe"),    &Nations::FRA},
+		{TEXT("Moreau"),     TEXT("モロー"),        TEXT("Raphael"),  TEXT("Adele"),    &Nations::FRA},
+		{TEXT("Rossi"),      TEXT("ロッシ"),        TEXT("Lorenzo"),  TEXT("Giulia"),   &Nations::ITA},
+		{TEXT("Russo"),      TEXT("ルッソ"),        TEXT("Matteo"),   TEXT("Sofia"),    &Nations::ITA},
+		{TEXT("Ferrari"),    TEXT("フェラーリ"),    TEXT("Alessandro"),TEXT("Chiara"),  &Nations::ITA},
+		{TEXT("Greco"),      TEXT("グレコ"),        TEXT("Marco"),    TEXT("Federica"), &Nations::ITA},
+		{TEXT("Garcia"),     TEXT("ガルシア"),      TEXT("Javier"),   TEXT("Lucia"),    &Nations::ESP},
+		{TEXT("Rodriguez"),  TEXT("ロドリゲス"),    TEXT("Manuel"),   TEXT("Maria"),    &Nations::ESP},
+		{TEXT("Gonzalez"),   TEXT("ゴンサレス"),    TEXT("Carlos"),   TEXT("Sofia"),    &Nations::ESP},
+		{TEXT("Lopez"),      TEXT("ロペス"),        TEXT("Miguel"),   TEXT("Carmen"),   &Nations::ESP},
+		{TEXT("Hansen"),     TEXT("ハンセン"),      TEXT("Elias"),    TEXT("Ingrid"),   &Nations::NOR},
+		{TEXT("Larsen"),     TEXT("ラーセン"),      TEXT("Aksel"),    TEXT("Nora"),     &Nations::NOR},
+		{TEXT("Olsen"),      TEXT("オルセン"),      TEXT("Magnus"),   TEXT("Emilie"),   &Nations::NOR},
+		{TEXT("Andersson"),  TEXT("アンデション"),  TEXT("Erik"),     TEXT("Elin"),     &Nations::SWE},
+		{TEXT("Johansson"),  TEXT("ヨハンソン"),    TEXT("Oscar"),    TEXT("Alice"),    &Nations::SWE},
+		{TEXT("Karlsson"),   TEXT("カールソン"),    TEXT("Hugo"),     TEXT("Maja"),     &Nations::SWE},
+		{TEXT("Nielsen"),    TEXT("ニールセン"),    TEXT("Lucas"),    TEXT("Freja"),    &Nations::DNK},
+		{TEXT("Pedersen"),   TEXT("ペダーセン"),    TEXT("Noah"),     TEXT("Ida"),      &Nations::DNK},
+		{TEXT("Jensen"),     TEXT("イェンセン"),    TEXT("Oliver"),   TEXT("Clara"),    &Nations::DNK},
+		{TEXT("Korhonen"),   TEXT("コルホネン"),    TEXT("Eero"),     TEXT("Aino"),     &Nations::FIN},
+		{TEXT("Virtanen"),   TEXT("ヴィルタネン"),  TEXT("Onni"),     TEXT("Elli"),     &Nations::FIN},
+		{TEXT("Makinen"),    TEXT("マキネン"),      TEXT("Leevi"),    TEXT("Sofia"),    &Nations::FIN},
+		{TEXT("De Jong"),    TEXT("デ・ヨング"),    TEXT("Sem"),      TEXT("Sophie"),   &Nations::NLD},
+		{TEXT("Bakker"),     TEXT("バッカー"),      TEXT("Milan"),    TEXT("Julia"),    &Nations::NLD},
+		{TEXT("Janssen"),    TEXT("ヤンセン"),      TEXT("Lucas"),    TEXT("Emma"),     &Nations::NLD},
+		{TEXT("Nowak"),      TEXT("ノヴァク"),      TEXT("Antoni"),   TEXT("Zofia"),    &Nations::POL},
+		{TEXT("Kowalski"),   TEXT("コヴァルスキ"),  TEXT("Jakub"),    TEXT("Aleksandra"),&Nations::POL},
+		{TEXT("Wisniewski"), TEXT("ヴィスニェフスキ"),TEXT("Szymon"),  TEXT("Hanna"),    &Nations::POL},
+		{TEXT("Silva"),      TEXT("シルヴァ"),      TEXT("Martim"),   TEXT("Maria"),    &Nations::POR},
+		{TEXT("Santos"),     TEXT("サントス"),      TEXT("Francisco"),TEXT("Ines"),     &Nations::POR},
+		{TEXT("Ferreira"),   TEXT("フェレイラ"),    TEXT("Joao"),     TEXT("Beatriz"),  &Nations::POR},
+		{TEXT("Kim"),        TEXT("キム"),          TEXT("Minjun"),   TEXT("Seoyeon"),  &Nations::KOR},
+		{TEXT("Lee"),        TEXT("イ"),            TEXT("Jiho"),     TEXT("Jiwoo"),    &Nations::KOR},
+		{TEXT("Park"),       TEXT("パク"),          TEXT("Doyun"),    TEXT("Harin"),    &Nations::KOR},
+		{TEXT("Patel"),      TEXT("パテル"),        TEXT("Aarav"),    TEXT("Diya"),     &Nations::IND},
+		{TEXT("Kumar"),      TEXT("クマール"),      TEXT("Vihaan"),   TEXT("Ananya"),   &Nations::IND},
+		{TEXT("Singh"),      TEXT("シン"),          TEXT("Arjun"),    TEXT("Priya"),    &Nations::IND},
+		{TEXT("Murphy"),     TEXT("マーフィー"),    TEXT("Jack"),     TEXT("Ava"),      &Nations::IRL},
+		{TEXT("Kelly"),      TEXT("ケリー"),        TEXT("Sean"),     TEXT("Aoife"),    &Nations::IRL},
+		{TEXT("Byrne"),      TEXT("バーン"),        TEXT("Cillian"),  TEXT("Niamh"),    &Nations::IRL},
+	};
+	inline constexpr int32 PoolCount = int32(UE_ARRAY_COUNT(Pool));
+	static_assert(PoolCount >= 24, "the pool must field a full grid");
 	static_assert(UE_ARRAY_COUNT(Liveries) == 24, "one livery per car");
+
+	// Teams stay fixed per car (index = car id); only the drivers rotate between races.
+	inline const TCHAR* const Teams[] = {
+		TEXT("Azure Kite Racing"), TEXT("Crimson Ledger Motorsport"), TEXT("Verdant Arc Racing"),
+		TEXT("Ember Coast GT"), TEXT("Polar Line Racing"), TEXT("Night Comet Team"),
+		TEXT("Violet Meridian GT"), TEXT("Lime Circuit Works"), TEXT("Garnet Crown Racing"),
+		TEXT("Skyline Tide Racing"), TEXT("Sunvane Motorsport"), TEXT("Graphite Teal GT"),
+		TEXT("Rose Static Racing"), TEXT("Deep Harbor Racing"), TEXT("Forest Pennant Racing"),
+		TEXT("Silver Current GT"), TEXT("Copper Dawn Racing"), TEXT("Lagoon Spark Racing"),
+		TEXT("Oxblood Works"), TEXT("Neon Fern Racing"), TEXT("Ivory Wave GT"),
+		TEXT("Midnight Flare Racing"), TEXT("Gilded Hornet Racing"), TEXT("Magenta Drift Racing"),
+	};
+	static_assert(UE_ARRAY_COUNT(Teams) == 24, "one team per car");
+
+	// Cars whose driver radio voice is female (1-based car numbers 3, 8, 13, 19, 23, matching
+	// WomenDrivers in FRaceAudio::LoadVoiceCast): those cars draw a female given name.
+	inline bool DriverVoiceFemale(int32 Car)
+	{
+		return Car == 2 || Car == 7 || Car == 12 || Car == 18 || Car == 22;
+	}
+
+	// This race's assignment, built by SetSeed. SplitMix64 only (same stream style as the voice
+	// cast): deterministic for a given race seed, independent of the sim RNG and of wall time.
+	struct FAssignment
+	{
+		FEntry Entries[24];
+		int32 PoolOf[24];
+		uint64 Seed;
+		bool bBuilt;
+	};
+
+	inline FAssignment& Assignment()
+	{
+		static FAssignment A{};
+		return A;
+	}
+
+	inline void Build(uint64 Seed)
+	{
+		FAssignment& A = Assignment();
+		uint64 State = Seed ^ 0x524f535445525f31ull; // "ROSTER_1"
+		const auto Next = [&State]()
+		{
+			uint64 X = (State += 0x9e3779b97f4a7c15ull);
+			X = (X ^ (X >> 30)) * 0xbf58476d1ce4e5b9ull;
+			X = (X ^ (X >> 27)) * 0x94d049bb133111ebull;
+			return X ^ (X >> 31);
+		};
+		int32 Perm[PoolCount];
+		for (int32 I = 0; I < PoolCount; ++I) Perm[I] = I;
+		for (int32 I = PoolCount - 1; I > 0; --I)
+		{
+			const int32 J = int32(Next() % uint64(I + 1));
+			Swap(Perm[I], Perm[J]);
+		}
+		int32 At = 0;
+		for (int32 Car = 0; Car < 24; ++Car)
+		{
+			if (DriverVoiceFemale(Car)) continue;
+			const FPoolEntry& P = Pool[Perm[At++]];
+			A.PoolOf[Car] = Perm[At - 1];
+			A.Entries[Car] = {P.FirstM, P.Last, P.LastJa, Teams[Car], P.Nation};
+		}
+		for (int32 Car = 0; Car < 24; ++Car)
+		{
+			if (!DriverVoiceFemale(Car)) continue;
+			const FPoolEntry& P = Pool[Perm[At++]];
+			A.PoolOf[Car] = Perm[At - 1];
+			A.Entries[Car] = {P.FirstF, P.Last, P.LastJa, Teams[Car], P.Nation};
+		}
+		A.Seed = Seed;
+		A.bBuilt = true;
+	}
+
+	// Called once per race with the resolved race seed (ARaceSpectatorGameMode::StartRace), before
+	// anything reads the roster. A repeat call with the same seed keeps the same field.
+	inline void SetSeed(uint64 Seed)
+	{
+		FAssignment& A = Assignment();
+		if (!A.bBuilt || A.Seed != Seed) Build(Seed);
+	}
+
+	inline void EnsureBuilt()
+	{
+		if (!Assignment().bBuilt) Build(0x51ab1e5eed5eed01ull);
+	}
+
+	// Pool index drawn for this car in the current race (for the spoken surname callout), or -1.
+	inline int32 PoolIndexOf(int32 Car)
+	{
+		EnsureBuilt();
+		return Car >= 0 && Car < 24 ? Assignment().PoolOf[Car] : -1;
+	}
 
 	// -SimAppNoRoster turns the names off; the broadcast then reads car numbers only, as before.
 	inline bool Enabled()
@@ -123,7 +267,9 @@ namespace RaceRoster
 
 	inline const FEntry* Find(int32 Car)
 	{
-		return Enabled() && Car >= 0 && Car < int32(UE_ARRAY_COUNT(Entries)) ? &Entries[Car] : nullptr;
+		if (!Enabled() || Car < 0 || Car >= 24) return nullptr;
+		EnsureBuilt();
+		return &Assignment().Entries[Car];
 	}
 
 	// "TAKAHASHI" for the tower and banners.

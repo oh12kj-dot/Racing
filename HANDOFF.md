@@ -1,5 +1,13 @@
 # HANDOFF.md — 現在状態
 
+## 音声バンク消失の復旧と自動空撮の発火（2026-12-16、ブランチ `fix/voice-and-heli-20261215`）
+
+- 実況・字幕・無線が全て出ない原因: 2026-12-15 のディスク整理で生成バンク置き場 `build/race-speech-generated` が削除され、`package_app.ps1` は警告のみで続行していたため、その後の正規ビルド（現行ショートカット先を含む）は音声バンクなしで出荷されていた（ランタイムは黙って0クリップ。設定は正常で字幕True・音量2.0だった）。ロールバック版 `dist/RaceSpectator-people-motion-59fa50df` に残っていた1200本バンクをステージングへ戻し、ピン留め（`KEEP_BUILD_TOPS`）と再発防止ゲート（`package_app.ps1` はShippingでバンク欠落をFAIL、`distribution.py package` は同梱バンクの完全性・英日字幕行を必須化）を追加。正規 `dist/RaceSpectator` とロールバック `dist/RaceSpectator-formula-pit-stance-1215` へも復旧投入。
+- 自動空撮が流れない原因: 発火条件が「新しいLeaderストーリーの回数」依存で、パッケージ版（L_Expanded・Mixed=3）ではLeaderストーリー自体が300秒以上開かないレースがある（seed 1812594824でLeaderカットはt=3sの1回のみ＝空撮0回。エディタ側L_Spike/Mixed=2の評価では見えにくい盲点）。発火を時間ベースに変更: 開始60秒以降、新しいストーリー開始時に前回から120秒以上あけて空撮（最長8秒、交代窓・緊急時は不使用）。A12は `heli_interval_gate` に書き換え、パッケージ版・Editorとも10/10合格。
+- 検証（新canonical `18aa1cec`）: 実況broadcast 4件、無線mode=1×7件（車5）、字幕は実画面で英日表示（`target/voice-fix-verify/after-shots-real/m3_sub1.png` 等）。自動空撮はパッケージ版でseed 1812594824: t=63.42/209.62、seed 3: t=66.87/197.40 に発火し、実画面も確認（`target/voice-fix-verify/final-autoheli-shot/m3_ah1.png`）。ビルドはクリーンな作業ツリー（Content/distributionはジャンクション、バンクは1200本版を複写）で実施し、作業ツリーは除去済み。
+- 現在のデスクトップショートカットは並行作業により `dist/RaceSpectator-road-closure-1215`（master `c55a429e`）を指している。こちらにも復旧した1200本バンクは入っているが、空撮条件は旧来の回数ベース（5回目ごと）のまま。canonical（`18aa1cec`、時間ベース発火入り）への切替はroad closure統合後に行うこと。
+- ブランチ `fix/voice-and-heli-20261215`（4コミット）をpush済み。master統合は並行セッションの未コミット変更（1306本バンク拡張が上記ゲートに相乗りする形で進行中、ゲート側の1306受付もそちらにある）と競合するため保留中。統合時に合わせて取り込むこと。なお並行作業中のアセット変更により、メイン作業ツリーから `distribution.py package` を現行canonicalに対して再実行すると `aoyama_ring.track.json` のソース不一致でFAILする（クリーン作業ツリーでのビルド時ゲートは通過済み）。
+
 ## コースのグラフィック改善（作業途中、2026-12-15）
 
 - ユーザー指定: Sol が設計、Terra が実装。管理通路、草地区画、パドック、砂利整備跡の順に、テクスチャ自体も改善する。各段階の検証・コミットを経て次へ進む。未完了。

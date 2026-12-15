@@ -4,6 +4,7 @@
 #include "RaceSpectator.h"
 
 #include "VenueGlyphs.h"
+#include "VenueCrowdAnimation.h"
 #include "Dom/JsonObject.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -287,6 +288,11 @@ bool FVenueFacilities::RunSelfTest()
         && RedCount(23,Pending)==1;
 }
 
+void FVenueFacilities::UpdateCrowd(double PictureSeconds)
+{
+    if (UVenueCrowdAnimation* Crowd = CrowdAnimation.Get()) Crowd->ApplyPictureTime(PictureSeconds);
+}
+
 bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueScene& Scene,
     const FString& PitJson,bool bPolish)
 {
@@ -309,6 +315,8 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
         FMath::IsFinite(AuthoredFront) && AuthoredFront>=PitT+HalfBay)
         Front=AuthoredFront;
     FBatch Batch[Finishes];
+    FBatch CrowdBatch[Finishes];
+    TArray<UVenueCrowdAnimation::FMotion> CrowdMotions[Finishes];
     const double HalfW=FMath::Min(6.35,Spacing*0.45);
     for (int32 I=0; I<static_cast<int32>(Boxes); ++I)
     {
@@ -557,9 +565,26 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
                         const double SX=X+(Seat-9)*0.86+0.14*((Pattern>>8u)&7u)/7.0;
                         const double SZ=0.55+0.15*((Pattern>>12u)&7u)/7.0;
                         const int32 Shirts[]={CrowdDark,CrowdLight,Orange,Cream,Blue,Trim};
-                        F.Box(Batch[Shirts[(Pattern>>16u)%UE_ARRAY_COUNT(Shirts)]],
-                              SX-0.21,SX+0.21,Y-0.72,Y-0.44,H+0.22,H+SZ);
-                        F.Box(Batch[Skin],SX-0.093,SX+0.093,Y-0.65,Y-0.45,H+SZ,H+SZ+0.19);
+                        const int32 Shirt=Shirts[(Pattern>>16u)%UE_ARRAY_COUNT(Shirts)];
+                        const float Phase=static_cast<float>(Pattern%10000u)*0.0006283185f;
+                        const FVector Hip=F.Point(SX,Y-0.58,H+0.22);
+                        auto PersonBox=[&](int32 Material, double X0, double X1, double Y0, double Y1,
+                                           double Z0, double Z1, int8 Arm, const FVector& Shoulder)
+                        {
+                            const int32 Start=CrowdBatch[Material].Vertices.Num();
+                            F.Box(CrowdBatch[Material],X0,X1,Y0,Y1,Z0,Z1);
+                            const UVenueCrowdAnimation::FMotion Motion{Hip,Shoulder,F.Along,F.Across,Phase,Arm};
+                            for (int32 V=Start; V<CrowdBatch[Material].Vertices.Num(); ++V) CrowdMotions[Material].Add(Motion);
+                        };
+                        PersonBox(Shirt,SX-0.17,SX+0.17,Y-0.72,Y-0.44,H+0.22,H+SZ,0,Hip);
+                        PersonBox(Skin,SX-0.093,SX+0.093,Y-0.65,Y-0.45,H+SZ,H+SZ+0.19,0,Hip);
+                        for (int8 Side : {int8(-1),int8(1)})
+                        {
+                            const double AX=SX+Side*0.215;
+                            const FVector Shoulder=F.Point(AX,Y-0.58,H+SZ-0.07);
+                            PersonBox(Shirt,AX-0.055,AX+0.055,Y-0.69,Y-0.48,H+SZ-0.28,H+SZ-0.04,Side,Shoulder);
+                            PersonBox(Skin,AX-0.047,AX+0.047,Y-0.68,Y-0.49,H+SZ-0.34,H+SZ-0.27,Side,Shoulder);
+                        }
                     }
                 }
             }
@@ -672,6 +697,26 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
         Mesh->SetMaterial(I,M);
         if (I>=Lit0) { LightMaterials.Add(M); }
     }
+    UVenueCrowdAnimation* Crowd=NewObject<UVenueCrowdAnimation>(Actor,TEXT("CrowdAnimation"));
+    CrowdAnimation=Crowd;
+    UProceduralMeshComponent* CrowdMesh=NewObject<UProceduralMeshComponent>(Actor,TEXT("Crowd"));
+    CrowdMesh->SetupAttachment(Mesh);
+    CrowdMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    CrowdMesh->RegisterComponent();
+    Crowd->SetMesh(CrowdMesh);
+    for (int32 I=0; I<Finishes; ++I)
+    {
+        const FBatch& B=CrowdBatch[I];
+        if (B.Vertices.IsEmpty()) continue;
+        CrowdMesh->CreateMeshSection_LinearColor(I,B.Vertices,B.Indices,B.Normals,{}, {},{},false);
+        UMaterialInstanceDynamic* M=UMaterialInstanceDynamic::Create(Master,CrowdMesh);
+        M->SetVectorParameterValue(TEXT("BaseColor"),Colors[I]);
+        M->SetScalarParameterValue(TEXT("Roughness"),0.88f);
+        M->SetScalarParameterValue(TEXT("Metallic"),0.0f);
+        CrowdMesh->SetMaterial(I,M);
+        Crowd->AddSection(I,B.Vertices,B.Normals,CrowdMotions[I]);
+    }
+    Crowd->RegisterComponent();
     UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP venue facilities boxes=%d grandstands=2 gantry_s=%.3f"),
         static_cast<int32>(Boxes),S);
     return true;
