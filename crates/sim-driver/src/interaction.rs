@@ -55,7 +55,7 @@ pub(crate) const HOLD_EXTRA_MARGIN_M: f64 = 0.2;
 /// The most a car's lateral drift is extrapolated [m].
 const PREDICT_DRIFT_MAX_M: f64 = 1.0;
 /// The longest horizon of the lateral extrapolation [s].
-const PREDICT_TIME_MAX_S: f64 = 2.0;
+pub(crate) const PREDICT_TIME_MAX_S: f64 = 2.0;
 /// The current-overlap term counts for a car the ego reaches within this time [s]
 /// (Phase 6C strategy section 17.1; at least the perception delay plus the pedal lag).
 const T_OVERLAP_NOW_S: f64 = 0.5;

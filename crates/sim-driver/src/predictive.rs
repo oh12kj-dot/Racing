@@ -187,6 +187,9 @@ struct CarState {
     decel: f64,
     /// Realistic R2: the latch was set, and held since, by the speed criterion alone.
     speed_only: bool,
+    /// The only stop cue was a straight car still waiting for its staggered launch.
+    /// This never waives the stop predicate itself or a subsequent deceleration cue.
+    grid_pause: bool,
     /// Contract M2: a stop, spin or excursion was seen while latched.
     breakdown: bool,
     /// Contract M2: the latest speed over the reference speed.
@@ -221,6 +224,8 @@ pub(crate) struct UpdateCtx<'a> {
     pub ego_s: f64,
     /// Ego speed (perceived) [m/s].
     pub ego_speed: f64,
+    /// Fresh view in a held, dry GT3 launch column.
+    pub paired_launch: bool,
     /// The hazard context of the 4-1 / 4-2 predicates.
     pub hazard: &'a HazardContext<'a>,
 }
@@ -339,6 +344,7 @@ impl LeadModel {
             onset_reason: 0,
             decel: 0.0,
             speed_only: false,
+            grid_pause: false,
             breakdown: false,
             ratio: 1.0,
         });
@@ -401,6 +407,7 @@ impl LeadModel {
                 onset_reason: 0,
                 decel: 0.0,
                 speed_only: false,
+                grid_pause: false,
                 breakdown: false,
                 ratio: 1.0,
             });
@@ -438,6 +445,21 @@ impl LeadModel {
                 && !(self.slow_accel_waiver && -st.decel >= SLOW_ACCEL_WAIVER_MPS2);
             let stop_spin = stop_or_spin(&c, ctx.ego_s, ctx.ego_speed, ctx.hazard);
             let outside = !ctx.track.is_within_limits(TrackCoord::new(s_abs, c.t));
+            // A car that begins moving a fraction of a second before the row ahead
+            // sees it as "stopped". Retain worst-case braking while it is stopped, but
+            // distinguish that initial observation from a car stopping at racing speed.
+            const ROLLING_MPS: f64 = 5.5;
+            const CLEAR_OBSERVATIONS: u32 = 12; // 0.2 s at 60 Hz
+            let grid_aligned = ctx.paired_launch
+                && c.s_dot >= -0.25
+                && c.yaw_rel.abs() < 0.20
+                && c.t_dot.abs() < 1.25;
+            if !grid_aligned || outside || hard_brake {
+                st.grid_pause = false;
+            } else if stop_spin {
+                st.grid_pause = ctx.ego_speed < ROLLING_MPS
+                    && (!st.anomalous || st.speed_only || st.grid_pause);
+            }
             if self.suspended {
                 st.anomalous = false;
                 st.clear_ticks = 0;
@@ -468,7 +490,13 @@ impl LeadModel {
                 // Realistic R2: a car latched by its speed alone is released once it accelerates
                 // (the slow exit is over; the normal prediction starts from its own speed).
                 let accelerating = self.slow_accel_waiver && -st.decel >= SLOW_ACCEL_WAIVER_MPS2;
-                if st.clear_ticks >= ANOMALY_CLEAR_TICKS || (st.speed_only && accelerating) {
+                let departed = st.grid_pause
+                    && st.clear_ticks >= CLEAR_OBSERVATIONS
+                    && v_c > ROLLING_MPS.max(0.65 * ctx.ego_speed)
+                    && accelerating
+                    && a_obs < 0.0;
+                if st.clear_ticks >= ANOMALY_CLEAR_TICKS || (st.speed_only && accelerating) || departed {
+                    st.grid_pause = false;
                     st.anomalous = false;
                     st.clear_ticks = 0;
                 }

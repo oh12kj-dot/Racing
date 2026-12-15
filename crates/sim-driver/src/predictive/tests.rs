@@ -136,6 +136,10 @@ impl<'a> Rig<'a> {
     }
 
     fn step(&mut self, cars: &[PerceivedCar]) {
+        self.step_in_column(cars, false);
+    }
+
+    fn step_in_column(&mut self, cars: &[PerceivedCar], paired_launch: bool) {
         let hazard = self.fx.hazard();
         self.model.update(
             cars.iter().copied(),
@@ -145,6 +149,7 @@ impl<'a> Rig<'a> {
                 profile: &self.fx.profile,
                 ego_s: self.ego_s,
                 ego_speed: self.ego_speed,
+                paired_launch,
                 hazard: &hazard,
             },
         );
@@ -154,6 +159,44 @@ impl<'a> Rig<'a> {
     /// The reference speed at the station `ds` ahead of the ego.
     fn v_ref(&self, ds: f64) -> f64 {
         self.fx.profile.v_at(self.fx.track.wrap_s(self.ego_s + ds))
+    }
+}
+
+#[test]
+fn a_staggered_start_is_not_a_two_second_emergency_after_departure() {
+    let fx = Fx::new();
+    let s = fx.flat_station(300.0);
+    for paired in [false, true] {
+        let mut r = Rig::new(&fx, s);
+        r.ego_speed = 1.0;
+        r.model.set_slow_accel_waiver(true);
+        for _ in 0..20 {
+            r.step_in_column(&[car(7, 16.0, 0.0)], paired);
+            assert!(r.model.is_anomalous(7), "stationary car retains worst-case protection");
+        }
+        for tick in 1..=55 {
+            r.step_in_column(&[car(7, 16.0, 0.13 * tick as f64)], paired);
+            if tick < 12 {
+                assert!(r.model.is_anomalous(7), "do not release on one velocity sample");
+            }
+        }
+        assert_eq!(r.model.is_anomalous(7), !paired);
+    }
+}
+
+#[test]
+fn a_stop_at_speed_or_a_spin_is_never_a_grid_pause() {
+    let fx = Fx::new();
+    let s = fx.flat_station(300.0);
+    for (ego, yaw) in [(20.0, 0.0), (1.0, 0.7)] {
+        let mut r = Rig::new(&fx, s);
+        r.ego_speed = ego;
+        r.model.set_slow_accel_waiver(true);
+        r.step_in_column(&[PerceivedCar { yaw_rel: yaw, ..car(7, 16.0, 0.0) }], true);
+        for tick in 1..=55 {
+            r.step_in_column(&[car(7, 16.0, 0.30 * tick as f64)], true);
+        }
+        assert!(r.model.is_anomalous(7));
     }
 }
 

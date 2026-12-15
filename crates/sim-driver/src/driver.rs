@@ -954,6 +954,17 @@ impl Driver {
         let eye_id = eye_cmd.and_then(|e| e.id);
         self.diag_eye = (self.eye.phase(), false);
         self.decision.set_eye_pass(eye_id);
+        // A held grid column is a different reference from the solo apex line. Only use
+        // that frame while even the forward forecast plus two car lengths stays in it.
+        let parallel_launch = self.gt3_grid
+            && committed_offset.is_some()
+            && self.planner.paired_hold(obs.track, s_p)
+            && self.planner.paired_hold(
+                obs.track,
+                obs.track.wrap_s(
+                    s_p + v_p * crate::interaction::PREDICT_TIME_MAX_S + 4.0 * obs.ego_half_length,
+                ),
+            );
         // Pace estimates and anomaly flags of the other cars (ADR-0012), from the same view
         // the consumers read. A view that is lost for good leaves the state as it was.
         if view.is_complete() {
@@ -965,6 +976,7 @@ impl Driver {
                     profile: obs.speed_profile,
                     ego_s: perceived.s,
                     ego_speed: v_p,
+                    paired_launch: parallel_launch && view_fresh,
                     hazard: &hazard_ctx,
                 },
             );
@@ -1048,7 +1060,11 @@ impl Driver {
                     ego_half_length: obs.ego_half_length,
                     ego_half_width: obs.ego_half_width,
                     planned_t: &planned_t,
-                    line_t: &|s: f64| obs.trajectory.t_at(s),
+                    // Only differences of this reference enter the other car's drift:
+                    // retain its own measured offset and lateral motion, not our column.
+                    line_t: &|s: f64| {
+                        if parallel_launch { planned_t(s) } else { obs.trajectory.t_at(s) }
+                    },
                     transition_len: &transition_len,
                     release_predicted,
                 },
