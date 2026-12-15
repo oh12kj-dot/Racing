@@ -1106,6 +1106,18 @@ impl Driver {
                 gap_fix,
             );
             let stock = assess(&planned_t);
+            static PARALLEL_PROBE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            if *PARALLEL_PROBE.get_or_init(|| std::env::var_os("RACING_PARALLEL_RIGHTS_TRACE").is_some())
+                && self.road_grid && view_fresh && view.is_complete() && !any_hazard
+                && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none() && eye_cmd.is_none()
+                && obs.sim_tick % 6 == 0 && (270.0..460.0).contains(&s_p)
+                && matches!(committed_offset, Some(crate::lateral::LateralPath::Lane(x)) if x.merge.is_none())
+            {
+                crate::start_ownership_witness::parallel_rights_probe(
+                    obs, (s_p, perceived.t, v_p, psi_p), &planned_t,
+                    &view.relative_cars(obs.track).collect::<Vec<_>>(),
+                );
+            }
             static PEER_PROBE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
             if *PEER_PROBE.get_or_init(|| std::env::var_os("RACING_PEER_ROUTE_TRACE").is_some())
                 && self.road_grid && obs.sim_tick == 1340 && matches!(obs.ego_id, 4 | 6)
