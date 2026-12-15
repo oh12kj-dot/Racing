@@ -4,7 +4,7 @@
 #pragma once
 
 constexpr FShape NewDimensions[]={
-    {137.35,222.25,236.32,94.35,140.3,33.755,33.95, 73.,160.,10.,91.,56.5,BodyBuck::Two},
+    {137.35,222.25,236.32,94.35,140.3,33.755,33.95, 74.,184.,7.,105.,56.5,BodyBuck::Two},
     {123.75,223.75,217.21,90.05,127.6,33.625,34.675, 84.,154.,18.,69.,50.,BodyBuck::Cayman}
 };
 
@@ -87,7 +87,8 @@ struct FNewCoach
             -2.28*Bell((V-.547)/.088)*Ease((T-.275)/.31)
             +2.29*Bell((V-.323)/.167)*Ease((T-.756)/.236) :
             -2.41*Bell((T-.611)/.118)*Bell((V-.268)/.199)
-            +2.76*Bell((T-.802)/.177)*Bell((V-.348)/.194);
+            +2.76*Bell((T-.802)/.177)*Bell((V-.348)/.194)
+            -2.23*Ease((V-.54)/.34)*Bell(T/.527);
         double EndTravel=Depth-Plane+RearPress+FrontDraw+(Mid?12.2:6.1)*Sq(Sq(T))*(.62+.38*Sq(1.-V));
         if(!Front && !Mid && T>.7 && V<.7)
         {
@@ -195,14 +196,17 @@ struct FNewCoach
                     const double F=(A.Y-12.)/(Section(A.X,S).Z-12.);
                     return FVector(A.X,S,FMath::Lerp(F,1.,V));
                 };
-                PressPanel(*this,EPressFace::Side,22,Count,[&](int J,int K){
-                    return SideAt(K,FMath::Lerp(High,Low,J/21.));
-                },Paint);
+                if(!Well) {
+                    PressPanel(*this,EPressFace::Side,22,Count,[&](int J,int K){
+                        return SideAt(K,FMath::Lerp(High,Low,J/21.));
+                    },Paint);
+                    return;
+                }
+                PressArch(*this,Count,[&](int K){return SideAt(K,0.);});
                 const auto Edge=[&](int K,double V) {
                     const FVector P=SideAt(K,V);
                     return Skin(P.X,P.Y,P.Z);
                 };
-                if(!Well) return;
                 M.Patch(3,Count,[&](int J,int K){
                     const FVector A=Edge(K,0.);
                     return A-Y*S*(J==0?0.:J==1?.42:1.33)-Z*(J?.38:0.);
@@ -293,7 +297,7 @@ struct FNewCoach
                 };
                 M.Line(At(J/41.),At((J+1.)/41.),Z,.341,Black);
             }
-            const FVector Handle=Skin(Mid?-31.:-35.,S,Mid?.831:.807);
+            const FVector Handle=Skin(Mid?-31.:-35.,S,Mid?.831:.873);
             M.Oval(Handle,{8.4,1.84,2.43},Black,16);
             M.Oval(Handle+Y*S*1.48,{7.72,1.45,1.68},Paint,18);
             SillLip(*this,Mid?4:3,S);
@@ -312,8 +316,8 @@ struct FNewCoach
         const auto Roof=[&](double T,double U){
             // The 982 ridge sits forward of the rear side glass. The G87
             // has a much longer flat centre and a distinct backlight break.
-            const double Peak=Mid?.56:.54;
-            const double H=T<Peak ? (Mid?6.64:4.48)*Sq(1.-T/Peak)
+            const double Peak=Mid?.56:.586;
+            const double H=T<Peak ? (Mid?6.64:4.09)*Sq(1.-T/Peak)
                 : (Mid?5.39:5.22)*Sq((T-Peak)/(1.-Peak));
             const double Cross=Sq(U);
             const double Q=FMath::Lerp(-D.Crown,D.Brow,T)+(2.*T-1.)*((Mid?8.21:7.74)*Cross-.79);
@@ -326,13 +330,13 @@ struct FNewCoach
         {
             const auto Wind=[&](double T,double U){
                 const FVector A=Skin(S>0.?D.Cowl:-D.Hatch,U*Opening);
-                const double Arch=4.*T*(1.-T)*(S<0.?(Mid?2.65:2.2):(Mid?3.78:3.08));
+                const double Arch=4.*T*(1.-T)*(S<0.?(Mid?2.65:2.22):(Mid?3.78:2.24));
                 return FMath::Lerp(A,Roof(S>0.?1.:0.,U),T)+Z*Arch+X*(S*.72*(1.-Sq(U))*Arch);
             };
             const auto Pane=[&](double T,double U){
                 const FVector Base=Skin(FMath::Lerp(-D.Hatch,D.Cowl,U),S*Opening);
                 const double H=4.*T*(1.-T);
-                const double Arc=FMath::Lerp(Mid?2.65:2.2,Mid?3.78:3.08,U);
+                const double Arc=FMath::Lerp(Mid?2.65:2.22,Mid?3.78:2.24,U);
                 return FMath::Lerp(Base,Roof(U,S),T)+Z*(H*Arc)
                     +Y*(S*H*(Mid?1.83:1.21)*4.*U*(1.-U));
             };

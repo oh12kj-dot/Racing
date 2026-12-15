@@ -7,6 +7,51 @@
 // A tall arch no longer forces the *entire* bonnet up or the trunk out.
 namespace BodyBuck
 {
+    // The trailing envelope angles up from the back of each wheel well.
+    // Bend the assembled undertray and the surrounding skin together: the
+    // old horizontal floor showed under the raised outside of the bumper.
+    // From/To are distances aft of the axle midpoint; the two Z limits keep the motion uniform
+    // over a tailpipe or fade it out below one, clear of plates and lamps.
+    struct FDeparture
+    {
+        double From,To,Rise,Low,High;
+        constexpr bool Valid() const
+        {
+            // max d(smoothstep)/dt = 1.5. Preserve a positive Jacobian.
+            return From<To && Rise>0. && High-Low>1.5*Rise;
+        }
+        void Form(FMesh& Mesh,int32 End) const
+        {
+            for(int32 I=0;I<End;++I)
+            {
+                FVector& P=Mesh.P[I];
+                if(-P.X<=From || P.Z>=High) continue;
+                const double T=FMath::Clamp((-P.X-From)/(To-From),0.,1.);
+                const double U=FMath::Clamp((High-P.Z)/(High-Low),0.,1.);
+                const double A=T*T*(3.-2.*T),B=U*U*(3.-2.*U);
+                P.Z+=Rise*A*B;
+                // Inverse transpose of the same shear, retaining the
+                // smooth die normals across the material boundaries.
+                const double Dx=-Rise*6.*T*(1.-T)*B/(To-From);
+                const double Dz=1.-Rise*A*6.*U*(1.-U)/(High-Low);
+                FVector& N=Mesh.N[I];
+                N=FVector(N.X*Dz-N.Z*Dx,N.Y*Dz,N.Z).GetSafeNormal();
+            }
+        }
+    };
+    inline constexpr FDeparture Departure[]={
+        {154.,207.,3.2,16.,24.},     // A90
+        {157.,203.,7.21,12.,25.8},   // RZ34
+        {166.,234.,3.72,14.,21.7},   // S650
+        {166.,209.,6.43,31.5,48.},   // G87
+        {152.,186.,1.83,12.,15.8},   // 982
+        {164.,196.,2.11,15.,21.5},   // 4S
+        {169.,219.,6.74,14.,25.6},   // R35
+        {164.,210.,8.43,30.5,47.8},  // FL5
+        {156.,204.,4.31,12.8,21.}    // ZN8
+    };
+    static_assert([]{ for(const auto& D:Departure) if(!D.Valid()) return false; return true; }());
+
     struct FMark
     {
         double X,Z,Ridge,Span;
@@ -36,6 +81,14 @@ namespace BodyBuck
         template<int32 N>
         constexpr FRun(const FMark (&In)[N]):Marks(In),Count(N) { static_assert(N>=2); }
 
+        constexpr bool Valid() const
+        {
+            for(int32 I=0;I<Count;++I) {
+                if(!(Marks[I].Span>0. && Marks[I].Z>0.)) return false;
+                if(I>0 && !(Marks[I].X>Marks[I-1].X)) return false;
+            }
+            return true;
+        }
         FSection At(double Q) const
         {
             int32 I=0;
@@ -85,11 +138,11 @@ namespace BodyBuck
     };
     // G87: square, flared wings, near-level boot, notchback rear light.
     inline constexpr FMark Two[]={
-        {-236.32,96.6,.47,86.9},{-217.,98.45,1.4,89.4},{-196.,101.91,1.46,92.},
-        {-165.,103.44,1.86,94.22},{-137.35,101.54,3.41,94.35},{-107.,99.42,3.52,93.96},
+        {-236.32,101.68,.47,86.9},{-217.,103.51,1.4,89.4},{-196.,104.94,1.46,92.},
+        {-165.,105.98,1.86,94.22},{-137.35,102.13,3.41,94.35},{-107.,99.42,3.52,93.96},
         {-78.,98.4,1.94,90.7},{-45.,97.25,1.31,88.69},{12.,96.95,1.27,88.18},
-        {44.,97.86,1.52,89.66},{73.,97.72,1.86,91.95},{110.,96.32,3.16,94.14},
-        {137.35,94.54,3.73,94.35},{164.,90.78,3.04,93.92},{185.,85.85,2.06,91.8},
+        {44.,96.71,1.52,89.66},{74.,96.04,1.86,91.95},{110.,94.49,3.16,94.14},
+        {137.35,91.97,3.73,94.35},{164.,88.91,3.04,93.92},{185.,84.94,2.06,91.8},
         {205.,78.93,1.11,89.22},{222.25,76.25,.48,87.23}
     };
     // 982: between the high lamp crowns the centre of the bonnet is low.
@@ -121,4 +174,6 @@ namespace BodyBuck
         {128.75,81.22,6.64,89.12},{151.,78.68,6.7,88.48},{175.,72.37,5.34,86.78},
         {191.,64.93,3.48,85.02},{209.996,57.4,2.52,83.47}
     };
+    static_assert(FRun(Supra).Valid() && FRun(Zed).Valid() && FRun(Fastback).Valid()
+        && FRun(Two).Valid() && FRun(Cayman).Valid() && FRun(Civic).Valid() && FRun(EightSix).Valid());
 }

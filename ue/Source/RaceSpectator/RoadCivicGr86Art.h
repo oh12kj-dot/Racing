@@ -55,7 +55,14 @@ struct FCivicGr86Coach
         // triangular quarterlight; the centre of the hatch stays high.
         const double ShoulderFall=(Civic?6.49:2.54)
             *Bell((Q+(Civic?161.:149.))/(Civic?32.:34.))*Ease((B-.52)/.31);
-        const double Y0=Loft.Span
+        // On the FL5 the lower rear door rises off the rocker, and the
+        // return behind the front wheel catches a second, shorter highlight.
+        const double SillRise=Civic?Ease((-Q-51.)/49.):0.;
+        const double Flute=Civic?Ease((V-.08)/.12)*Ease((.58-V)/.13):0.;
+        const double OuterReturn=Civic?
+            (1.94*Bell((V-.073-.116*SillRise)/.069)-1.28*Bell((V-.043)/.042))*SillRise
+            +Flute*(1.45*Bell((Q-96.-8.9*V)/4.52)-2.08*Bell((Q-87.1-13.9*V)/3.58)):0.;
+        const double Y0=Loft.Span+OuterReturn
             -(Civic?6.9:6.3)*Sq(1.-V)-(Civic?2.7:4.1)*Sq(Sq(V))+Crease +
             1.14*Arch*Bell((V-.63)/.18);
         // The old smoothstep x return could turn back on itself between
@@ -175,10 +182,11 @@ struct FCivicGr86Coach
                 const double C=Rear?-D.Axle:D.Axle;
                 const double Arc=R+(Civic?4.24:4.02);
                 const double End=K==2?D.Nose:C-Arc;
+                const int SpanCount=Civic && K==1?113:41;
                 Side([&](int I){
-                    const double Q=FMath::Lerp(Last,End,I/40.);
+                    const double Q=FMath::Lerp(Last,End,I/double(SpanCount-1));
                     return Rise(Q,FMath::Lerp(D.RearR,D.FrontR,Ease((Q+52.)/104.)));
-                },41,0.);
+                },SpanCount,0.);
                 if(K==2) break;
                 Side([&](int I){
                     const double T=UE_DOUBLE_PI*I/68.;
@@ -205,7 +213,9 @@ struct FCivicGr86Coach
                         -95.5-4.3*Ease((H-.28)/.33)-24.6*Ease((H-.603)/.357):
                         !Civic&&A<0.? -35.1-27.9*Ease((H-.126)/.62)+3.8*Ease((H-.719)/.242):
                         FMath::Lerp(A,B,H);
-                    return Skin(Q+.385*I,S,H)+S*Y*.123;
+                    const double X1=Q+.385*I;
+                    const double Z1=H+(Civic&&B<-120.?.094*Ease((.396-H)/.292):0.);
+                    return Skin(X1,S,Z1)+S*Y*.123;
                 },Tone);
             };
             Seam(Civic?82.:60.,Civic?92.:66.,38,Black);
@@ -233,7 +243,15 @@ struct FCivicGr86Coach
                 const double Ramp=FMath::Sin(K*UE_DOUBLE_PI/48.);
                 return Skin(Q,S,.026+T*.056)+S*Y*(1.22*Ramp*(.33+.67*(1.-T)))-Z*(.6*(1.-T));
             },Civic?Carbon:Black);
-            if(!Civic)
+            if(Civic)
+            {
+                M.Patch(8,43,[&](int J,int K) {
+                    const double H=K/42.,T=J/7.;
+                    const double Q=FMath::Lerp(-99.,-47.,H);
+                    return Skin(Q,S,.051+T*(.021+.092*Ease(1.-H)))+S*Y*(.19+.89*Ease(1.-H)*(1.-T));
+                },Carbon);
+            }
+            else
             {
                 M.Patch(4,25,[&](int J,int K) {
                     const double T=K/24.;
