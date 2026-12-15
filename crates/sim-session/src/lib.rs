@@ -991,6 +991,8 @@ pub struct RaceSession {
     rules: PitRules,
     arm: StrategyArm,
     green_tick: Option<u64>,
+    /// The dry, paired Aoyama production-car start, not pit or retirement holds.
+    road_grid: bool,
     last_blue: Vec<Option<BlueFlagSignal>>,
     /// Per car: `cross[k]` is the sim tick at which `laps_completed` became `k + 1`.
     cross: Vec<Vec<u64>>,
@@ -1203,10 +1205,16 @@ impl RaceSession {
         // from_baked_geometry also checks the actual track/spec hash.
         let formula_grid = formula && world.track().name() == "Aoyama Ring"
             && config.real_grid && config.start_lanes && matches!(config.total_laps, 5 | 8);
+        let road_grid = config.spectator_road && world.track().name() == "Aoyama Ring"
+            && config.real_grid && config.start_lanes && config.total_laps == 5
+            && config.surface_condition == sim_track::surface::SurfaceCondition::Dry;
         if let Some(ref specs) = road_specs {
             world.enable_overtaking_foundation();
-            world.attach_spectator_road_lines(specs, RacingLine::DEFAULT_STEP_M)
-                .map_err(SessionError::OvertakingLine)?;
+            if road_grid {
+                world.attach_road_grid_lines(specs, RacingLine::DEFAULT_STEP_M)
+            } else {
+                world.attach_spectator_road_lines(specs, RacingLine::DEFAULT_STEP_M)
+            }.map_err(SessionError::OvertakingLine)?;
         } else if let Some(ref specs) = gt3_specs {
             if foundation { world.enable_overtaking_foundation(); }
             world.attach_spectator_gt3_lines(specs, RacingLine::DEFAULT_STEP_M)
@@ -1338,6 +1346,8 @@ impl RaceSession {
         }
         if formula_grid {
             world.prepare_formula_grid(&params);
+        } else if road_grid {
+            world.prepare_road_grid();
         }
         if config.spectator_gt3 && config.spectator_gt3_expanded && config.incident_flags
             && matches!(config.total_laps, 5 | 8)
@@ -1465,6 +1475,7 @@ impl RaceSession {
             rules,
             arm,
             green_tick: None,
+            road_grid,
             last_blue: vec![None; CARS],
             cross: vec![Vec::new(); CARS],
             results: CheckerResults::new(config.total_laps, config.pit_call_policy),
@@ -1592,7 +1603,17 @@ impl RaceSession {
         let overrides: Vec<Option<ControlInput>> = (0..CARS)
             .map(|i| {
                 (self.rc.is_held(i) && !(self.hazard_latched[i] && self.hold_start[i].is_none()))
-                    .then_some(STATIONARY_HOLD)
+                    .then(|| {
+                        let mut hold = STATIONARY_HOLD;
+                        // Rev against the open clutch before each individual
+                        // reaction expires. No extra torque, no reset at green.
+                        if self.road_grid && self.green_tick.is_none_or(|green| tick - green < 60) {
+                            let car = &self.world.vehicles()[i].vehicle;
+                            let target = 0.43 * car.params().engine.limiter_rpm;
+                            hold.throttle = ((target - car.state().engine_rpm) / 700.0).clamp(0.0, 0.65);
+                        }
+                        hold
+                    })
             })
             .collect();
         self.world.step_sim_tick_with_overrides(&overrides);

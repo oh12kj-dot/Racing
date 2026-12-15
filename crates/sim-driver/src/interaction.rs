@@ -208,6 +208,26 @@ impl WorstCase {
 }
 
 impl Interaction {
+    /// Is the remaining bumper gap insufficient for a lift? Extrapolate
+    /// the observed deceleration no farther than one second or the leader's
+    /// stop. Ego braking starts after normal pedal/perception lag. Beyond
+    /// this horizon assume steady lead speed and shed remaining closing
+    /// speed at the ego's deliverable deceleration. SI units throughout.
+    pub(crate) fn coast_exhausts_gap(&self, lead: Lead, speed: f64, decel: f64) -> bool {
+        let rel = speed - lead.speed;
+        if lead.gap <= 0.0 || rel <= 1.0 || decel <= crate::predictive::OWN_BRAKING_DECEL_MPS2 {
+            return false;
+        }
+        let b = self.a_brake.max(1.0);
+        let horizon = crate::predictive::T_KEEP_BRAKING_S.min(lead.speed.max(0.0) / decel);
+        let braking = (horizon - self.tau).max(0.0);
+        let lost = rel * horizon + 0.5 * (decel * horizon * horizon - b * braking * braking);
+        let remaining = (rel + decel * horizon - b * braking).max(0.0);
+        // The leader can come to rest before we have reacted.
+        let lag_loss = remaining * (self.tau - horizon).max(0.0);
+        lead.gap <= D0_M + lost + lag_loss + remaining * remaining / (2.0 * b)
+    }
+
     /// No car in path.
     pub const fn none(a_brake: f64, tau: f64) -> Interaction {
         Interaction {
@@ -430,6 +450,8 @@ pub(crate) struct GapFix {
     /// mid lateral position, `ds (1 - kappa(s_mid) t_mid)`, less both half lengths projected on
     /// the track axis (the ego's by this yaw).
     pub(crate) geom_ego_yaw: Option<f64>,
+    /// A long-braking-road-car field has less reserve against rapid compression.
+    pub(crate) road_grid: bool,
 }
 
 impl GapFix {
@@ -438,6 +460,7 @@ impl GapFix {
     pub(crate) const OFF: GapFix = GapFix {
         delay_s: None,
         geom_ego_yaw: None,
+        road_grid: false,
     };
 
     /// `(c with the corrected ds, corrected bumper gap)` for the safety bound; `(c, gap)`
@@ -637,6 +660,13 @@ pub(crate) fn side_clearance_target_with_room(
     t_target.clamp(lower, upper)
 }
 
+/// A side request farther out than the shoulder cannot be fulfilled here.
+/// Don't turn the pointwise hard limit into a lasting offset back INTO the
+/// neighbouring car. Planner::clamp_target still clips every actual aim point.
+pub(crate) fn reversed_by_limit(wanted: f64, side: f64, limited: f64) -> bool {
+    (side - wanted) * (limited - wanted) < 0.0
+}
+
 /// The room obligation as bounds on the defender's track-local lateral target (B2): a qualified
 /// attacker X on side `sigma` (`+1` left, `-1` right) holds the offset `q_x = t_X - t_ref(s_X)`;
 /// the defender's offset `q = t - t_ref_ego` must satisfy `sigma (q_x - q) >= required`, so on the
@@ -776,11 +806,26 @@ pub(crate) fn assess_with_fix(
         let (in_path, overlapping) = ctx.relation(&c);
         let braking_on_route = !in_path && !overlapping && fix.geom_ego_yaw.is_some()
             && pred.is_some_and(|p| ctx.braking_on_route(&c, p.model.decel(c.id), tau));
-        if !(in_path || overlapping || braking_on_route) {
-            continue;
-        }
         let gap = ctx.bumper_gap(&c);
         let (c_b, gap_b) = fix.apply(ctx, &c, v, gap);
+        // At a large closing speed the notional meeting point may predict a
+        // clear lane, although the two occupied envelopes are about to meet
+        // while a slower car is still braking. Retain a short safety-only
+        // bound; do not turn a genuinely parallel pass into a following lead.
+        let road_closure = fix.road_grid && fix.geom_ego_yaw.is_some_and(|ego_yaw| {
+            let closing = v - c.s_dot;
+            let (_, ew) = projected_half_extents(ctx.ego_half_length, ctx.ego_half_width, ego_yaw);
+            let (_, cw) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+            let reach = ew + cw + IN_PATH_MARGIN_M;
+            let dt = (gap_b.max(0.) / closing.max(1.)).min(0.35);
+            let near = c.t - ctx.ego_t;
+            let moved = c.t + c.t_dot * dt - ctx.predicted_ego_t(c.ds.min(v * dt));
+            closing > 3.0 && gap_b < closing * 0.73
+                && near.abs() < reach && moved.abs() < reach + 0.08
+        });
+        if !(in_path || overlapping || braking_on_route || road_closure) {
+            continue;
+        }
         let bound = match pred {
             Some(p) if !p.model.is_anomalous(c.id) => {
                 let paired = pair.filter(|q| q.opp_id == c.id).map(|q| q.expect);
@@ -792,7 +837,19 @@ pub(crate) fn assess_with_fix(
                 safe_speed(c.s_dot, gap_b, v, a_brake, tau)
             }
         };
-        let bound = if braking_on_route {
+        // An in-path leader can brake on the very same swept route.
+        // For a production car within one second and actually closing,
+        // retain the braking bound too. Never apply it to a parallel pass.
+        let compression = fix.road_grid && fix.geom_ego_yaw.is_some()
+            && in_path && ctx.release_predicted != Some(c.id)
+            && c.s_dot > 0.0 && v - c.s_dot > 1.0 && gap_b > 0.0
+            && gap_b < v * crate::predictive::T_KEEP_BRAKING_S
+            && (ctx.predicted_ego_t(c.ds) - c.t).abs() < ctx.ego_half_width + c.half_width
+            && pred.is_some_and(|p| p.model.decel(c.id) > crate::predictive::OWN_BRAKING_DECEL_MPS2);
+        let bound = if road_closure {
+            let decel = pred.map_or(0., |p| p.model.decel(c.id)).clamp(0.0, 7.0);
+            bound.min(safe_speed((c.s_dot - decel * 0.32).max(0.), gap_b, v, a_brake, tau))
+        } else if braking_on_route || compression {
             bound.min(safe_speed(c.s_dot, gap_b, v, a_brake, tau))
         } else {
             bound
@@ -821,6 +878,35 @@ mod tests {
     use sim_math::DetMath;
     use sim_track::load_track;
     use std::path::PathBuf;
+
+    #[test]
+    fn a_clipped_outward_request_is_not_an_instruction_to_turn_in() {
+        for side in [-1., 1.] {
+            // Tight exit: reference 6.01, offset 3.02. Hard clamp to
+            // 7.05 is not an instruction to cut to offset 1.04.
+            assert!(reversed_by_limit(9.03 * side, 9.19 * side, 7.05 * side));
+            assert!(reversed_by_limit(8.6 * side, 8.9 * side, 6.9 * side));
+            // A real request toward the open lane must still be applied.
+            assert!(!reversed_by_limit(9.03 * side, 5.41 * side, 5.41 * side));
+            assert!(!reversed_by_limit(9.03 * side, 8.91 * side, 7.05 * side));
+            assert!(!reversed_by_limit(5.0 * side, 8.9 * side, 6.9 * side));
+            assert!(!reversed_by_limit(5.0 * side, 4.0 * side, 4.0 * side));
+            assert!(!reversed_by_limit(5.0 * side, 5.0 * side, 4.0 * side));
+        }
+    }
+
+    #[test]
+    fn ordinary_lifts_stay_soft_unless_a_braking_lead_uses_up_the_gap() {
+        let i = Interaction::none(8.5, 0.35);
+        let lead = Lead { id: 4, gap: 6.0, ds: 10.5, speed: 28.0 };
+        assert!(i.coast_exhausts_gap(lead, 34.0, 7.0));
+        assert!(!i.coast_exhausts_gap(Lead { gap: 30.0, ..lead }, 34.0, 7.0));
+        assert!(!i.coast_exhausts_gap(lead, 27.0, 7.0));
+        assert!(!i.coast_exhausts_gap(lead, 34.0, 0.0));
+        let stopped = Lead { speed: 0.0, gap: D0_M + 8.0, ..lead };
+        assert!(i.coast_exhausts_gap(stopped, 10.0, 7.0));
+        assert!(!Interaction::none(8.5, 0.0).coast_exhausts_gap(stopped, 10.0, 7.0));
+    }
 
     const EGO_HL: f64 = 2.4;
     const EGO_HW: f64 = 0.95;
@@ -1170,17 +1256,17 @@ mod tests {
         let (c0, g0) = GapFix::OFF.apply(&ctx, &c, 40.0, gap);
         assert_eq!((c0.ds.to_bits(), g0.to_bits()), (c.ds.to_bits(), gap.to_bits()));
         // Closing at 10 m/s over 0.2 s: 2 m nearer.
-        let dr = GapFix { delay_s: Some(0.2), geom_ego_yaw: None };
+        let dr = GapFix { road_grid: false, delay_s: Some(0.2), geom_ego_yaw: None };
         let (c1, g1) = dr.apply(&ctx, &c, 40.0, gap);
         assert!((c1.ds - 18.0).abs() < 1e-12 && (g1 - (gap - 2.0)).abs() < 1e-12, "{c1:?} {g1}");
         // Geometry: the formula, and a yawed ego takes more of the gap.
-        let geom = |psi: f64| GapFix { delay_s: None, geom_ego_yaw: Some(psi) }.apply(&ctx, &c, 40.0, gap).1;
+        let geom = |psi: f64| GapFix { road_grid: false, delay_s: None, geom_ego_yaw: Some(psi) }.apply(&ctx, &c, 40.0, gap).1;
         let kappa = centreline_curvature(&track, 1000.0 + 10.0);
         let want = 20.0 * (1.0 - kappa * 0.75) - EGO_HL - 2.4;
         assert!((geom(0.0) - want).abs() < 1e-9, "{} {want}", geom(0.0));
         assert!(geom(0.1) < geom(0.0));
         // Both: the delay-corrected ds goes into the geometry.
-        let both = GapFix { delay_s: Some(0.2), geom_ego_yaw: Some(0.0) };
+        let both = GapFix { road_grid: false, delay_s: Some(0.2), geom_ego_yaw: Some(0.0) };
         let (c2, g2) = both.apply(&ctx, &c, 40.0, gap);
         let kappa2 = centreline_curvature(&track, 1000.0 + 9.0);
         assert!((c2.ds - 18.0).abs() < 1e-12);

@@ -8,13 +8,6 @@ use crate::traffic_view::TrafficView;
 use crate::SIM_DT;
 use sim_track::Track;
 
-/// A side request farther out than the shoulder cannot be fulfilled here.
-/// Don't turn the pointwise hard limit into a lasting offset back INTO the
-/// neighbouring car. Planner::clamp_target still clips every actual aim point.
-pub(crate) fn reversed_by_limit(wanted: f64, side: f64, limited: f64) -> bool {
-    (side - wanted) * (limited - wanted) < 0.0
-}
-
 pub(crate) struct InsideLine<'a> {
     pub track: &'a Track,
     pub view: &'a TrafficView,
@@ -112,16 +105,6 @@ mod tests {
     use crate::traffic_view::TrafficNoise;
     use sim_math::Rng;
     use sim_track::load_track;
-
-    #[test]
-    fn a_clipped_outward_request_is_not_an_instruction_to_turn_in() {
-        for side in [-1., 1.] {
-            assert!(reversed_by_limit(8.6 * side, 8.9 * side, 6.9 * side));
-            assert!(!reversed_by_limit(5.0 * side, 8.9 * side, 6.9 * side));
-            assert!(!reversed_by_limit(5.0 * side, 4.0 * side, 4.0 * side));
-            assert!(!reversed_by_limit(5.0 * side, 5.0 * side, 4.0 * side));
-        }
-    }
 
     #[test]
     fn room_on_both_sides_only_when_the_inside_route_is_clear() {
