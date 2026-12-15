@@ -1113,6 +1113,14 @@ impl Driver {
                 crate::start_ownership_witness::road_turn_route_probe(
                     obs, s_p, perceived.t, v_p, psi_p, envelope, obs.ego_id == 6,
                 );
+                let measured = if obs.ego_id == 4 {
+                    // Observer-only peer row copied from #7's native ROADALIGN at this
+                    // exact snapshot; use #5 only as independent vehicle-model control.
+                    (441.021003, -3.074832, 41.343833, 0.000393)
+                } else { (s_p, perceived.t, v_p, psi_p) };
+                crate::start_ownership_witness::road_speed_envelope_probe(
+                    obs, measured, envelope, obs.ego_id == 6, self.model.braking_skill, tau,
+                );
             }
             if *PEER_PROBE.get_or_init(|| std::env::var_os("RACING_PEER_ROUTE_TRACE").is_some())
                 && self.road_grid && obs.ego_id == 6 && (418.7..419.4).contains(&s_p)
