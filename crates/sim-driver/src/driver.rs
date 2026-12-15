@@ -1106,6 +1106,21 @@ impl Driver {
                 gap_fix,
             );
             let stock = assess(&planned_t);
+            static PEER_PROBE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            if *PEER_PROBE.get_or_init(|| std::env::var_os("RACING_PEER_ROUTE_TRACE").is_some())
+                && self.centre_grid && obs.ego_id == 2 && (630..=1022).contains(&obs.sim_tick)
+            {
+                let path = PathCtx {
+                    track: obs.track, ego_s: perceived.s, ego_t: perceived.t, ego_speed: v_p,
+                    ego_half_length: obs.ego_half_length, ego_half_width: obs.ego_half_width,
+                    planned_t: &planned_t, line_t: &|s| obs.trajectory.t_at(s), transition_len: &transition_len,
+                    release_predicted,
+                };
+                // All visible peers, to detect a different bound replacing #2.
+                for c in view.relative_cars(obs.track) {
+                    path.trace_peer_route(obs.sim_tick, obs.ego_id + 1, &c, stock.v_safe_car, stock.v_safe);
+                }
+            }
             // Observe only before the original 280 m drift begins, on a settled,
             // non-overridden Formula grid guide. Never feed this unlatched shadow
             // into the controls or remove the existing current-overlap cap.

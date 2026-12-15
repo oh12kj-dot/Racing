@@ -385,6 +385,25 @@ impl PathCtx<'_> {
         c.t + drift
     }
 
+    /// Read-only breakdown for the matched opening witness. A flat road-frame
+    /// drift model is a diagnostic comparison, never an applied safety cap.
+    pub(crate) fn trace_peer_route(&self, tick: u64, ego: u32, peer: &PerceivedCar, safe_id: Option<u32>, v_safe: f64) {
+        let dt = closing_time(peer, self.ego_speed);
+        let ds_m = peer.ds + peer.s_dot.max(0.0) * dt;
+        let s0 = self.track.wrap_s(self.ego_s + peer.ds);
+        let s1 = self.track.wrap_s(self.ego_s + ds_m);
+        let solo_delta = (self.line_t)(s1) - (self.line_t)(s0);
+        let ego_t = self.predicted_ego_t(ds_m);
+        let stock_t = self.predicted_car_t(peer, dt, ds_m);
+        let observed_t = peer.t + (peer.t_dot * dt).clamp(-PREDICT_DRIFT_MAX_M, PREDICT_DRIFT_MAX_M);
+        let (_, hw_c) = projected_half_extents(peer.half_length, peer.half_width, peer.yaw_rel);
+        let reach = self.ego_half_width + hw_c + IN_PATH_MARGIN_M;
+        let (future, current) = self.relation(peer);
+        eprintln!("PEERROUTE,{tick},{ego},{},{:?},{v_safe:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{dt:.4},{:.4},{solo_delta:.4},{ego_t:.4},{stock_t:.4},{observed_t:.4},{reach:.4},{future},{current}",
+            peer.id + 1, safe_id.map(|i|i+1), self.ego_s, self.ego_t, self.ego_speed,
+            peer.ds, peer.t, peer.s_dot, peer.t_dot, peer.yaw_rel);
+    }
+
     /// `(in_path, overlapping_now)` for `c` (see the module documentation). The ahead
     /// condition is the caller's.
     pub(crate) fn relation(&self, c: &PerceivedCar) -> (bool, bool) {
