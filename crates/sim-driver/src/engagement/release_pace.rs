@@ -35,6 +35,7 @@ pub(super) struct RearProof {
     peer: u32,
     started: u64,
     last: u64,
+    feedback: bool,
 }
 
 impl RearProof {
@@ -250,6 +251,35 @@ impl EngagementMachine {
             && (self.return_decision == "traffic" || pressure)
             && v < current * PACE_MIN
             && v < current.max(preview) * QUEUE_PACE_RATIO;
+        // Break an observed low-speed feedback loop without granting a
+        // return. The former opponent may be a fully trailing follower.
+        // Repeat the held-path proof for every eligible return-side car.
+        let floor = peer.s_dot - ABORT_DROP_MPS <= YIELD_FLOOR_MPS;
+        let in_response_gap = bumper <= (GapLaw { h: env.tau }).desired_gap(peer.s_dot);
+        let congesting = near_floor
+            && in_response_gap
+            && v < current * PACE_MIN
+            && v < current.max(preview) * QUEUE_PACE_RATIO;
+        let response = age + env.tau;
+        let continuing_feedback = prior.is_some_and(|proof| proof.feedback && proof.ready());
+        let broken_feedback = self.return_decision == "traffic"
+            && ((floor && congesting) || continuing_feedback)
+            && i.view.cars().iter().all(|c| {
+                let ds = ahead(c);
+                if ds < 0.0 || in_pit(c) {
+                    return true;
+                }
+                let (l, _) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+                let closing = v - c.s_dot;
+                let decel = env.a_brake.max(LOOK_REF_DECEL_MPS2) + LON_ACCEL_ALLOWANCE;
+                let compression = (closing * response + 0.5 * decel * response * response).max(0.0);
+                ds - compression > length + l + v * response
+                    && (ds > ahead_limit
+                        || (closing <= -NEAR_CLOSING_MPS && c.yaw_rel.abs() <= 0.25))
+            })
+            && peers.clone().all(|(ds, c)| {
+                (continuing_feedback || c.s_dot <= v + 0.25) && separated_follower(i, env, side, age, ds, c)
+            });
         if self.ownership
             && fresh
             && i.mode == DriverMode::FreeAir
@@ -257,19 +287,21 @@ impl EngagementMachine {
                 || (self.return_decision == "path_in_motion" && !i.early_field))
             && p.heading_error.abs() < 0.2
             && (prior.is_some_and(RearProof::ready) || (backing_up && !drifting_out))
-            && !i
-                .view
-                .cars()
-                .iter()
-                .any(|c| (0.0..=ahead_limit).contains(&ahead(c)) && !in_pit(c))
-            && peers
-                .into_iter()
-                .all(|(ds, c)| c.id != opponent && separated_follower(i, env, side, age, ds, c))
+            && (broken_feedback
+                || (!i
+                    .view
+                    .cars()
+                    .iter()
+                    .any(|c| (0.0..=ahead_limit).contains(&ahead(c)) && !in_pit(c))
+                    && peers
+                        .into_iter()
+                        .all(|(ds, c)| c.id != opponent && separated_follower(i, env, side, age, ds, c))))
         {
             let proof = RearProof {
                 since,
                 peer: peer.id,
                 last: i.tick,
+                feedback: broken_feedback,
                 started: prior.map_or(i.tick, |prev| prev.started),
             };
             self.rear_proof = Some(proof);

@@ -2944,3 +2944,48 @@ fn changing_the_nearest_peer_restarts_confirmation() {
     assert_eq!(r.m.status().decision, "release_yield");
     assert!(r.m.abort_speed_cap().is_some());
 }
+
+#[test]
+fn a_fully_trailing_former_opponent_does_not_set_pace_on_a_settled_line() {
+    let fx = Fx::new();
+    for offset in [-1.6, 1.6] {
+        let mut sc = release_scene(&fx, offset);
+        sc.lateral = Some((
+            PathOwner::Engagement,
+            LateralPath::Offset(OffsetPath {
+                start_s: fx.track.wrap_s(sc.ego_s - 100.0),
+                start_offset: offset,
+                target: offset,
+                l_trans: 80.0,
+            }),
+        ));
+        sc.cars[1] = (2, -6.5, 0.0, 15.0);
+        let mut r = held_release(&fx, offset, 2);
+        for _ in 0..18 {
+            r.step_mode(&sc, DriverMode::FreeAir);
+        }
+        assert_eq!(r.m.status().return_decision, "traffic");
+        assert_eq!(r.m.abort_speed_cap(), None);
+        assert_eq!(r.m.target_offset(), Some(offset));
+
+        // Escaping the artificially low speed does not relock the same
+        // peer. The swept-body and obstruction gates still run.
+        sc.v = 18.0;
+        sc.cars[1].3 = 17.0;
+        r.step_mode(&sc, DriverMode::FreeAir);
+        assert_eq!(r.m.abort_speed_cap(), None);
+        assert_eq!(r.m.target_offset(), Some(offset));
+
+        // Another car can still block progress; this never gives a return.
+        sc.cars.push((3, 6.0, 0.0, 0.0));
+        r.step_mode(&sc, DriverMode::FreeAir);
+        assert!(r.m.abort_speed_cap().is_some());
+        assert_eq!(r.m.target_offset(), Some(offset));
+        sc.cars.pop();
+        sc.cars[1] = (2, -2.0, 0.0, 19.0);
+        for _ in 0..18 {
+            r.step_mode(&sc, DriverMode::FreeAir);
+            assert!(r.m.abort_speed_cap().is_some());
+        }
+    }
+}
