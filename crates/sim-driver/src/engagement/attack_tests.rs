@@ -195,6 +195,7 @@ struct Scene {
     v: f64,
     /// Override (car id, track-relative yaw, lateral velocity).
     peer_motion: Option<(u32, f64, f64)>,
+    ego_heading_error: f64,
     cars: Vec<(u32, f64, f64, f64)>,
     lateral: Option<(PathOwner, LateralPath)>,
     fresh: bool,
@@ -230,6 +231,7 @@ impl Scene {
             ego_s,
             v: V,
             peer_motion: None,
+            ego_heading_error: 0.0,
             cars: vec![(1, ds, 0.0, V - closing)],
             lateral: None,
             fresh: true,
@@ -332,6 +334,7 @@ impl<'a> Run<'a> {
             s: sc.ego_s,
             t: ego_t,
             speed: sc.v,
+            heading_error: sc.ego_heading_error,
             ..PerceivedSelf::zeroed()
         };
         let pred = PredictCtx {
@@ -2668,6 +2671,40 @@ fn a_second_catching_car_is_checked_by_distance_as_well_as_speed() {
         r.step_mode(&sc, DriverMode::FreeAir);
         assert_eq!(r.m.abort_speed_cap(), Some(17.5));
     }
+}
+
+#[test]
+fn a_legal_kerb_is_not_a_license_to_accelerate_further_off_the_road() {
+    let fx = Fx::new();
+    let s = 3720.0;
+    let frame = fx.track.frame_at(s);
+    let mut sc = Scene::tow(s, 90.0, 0.0);
+    sc.v = 16.0;
+    sc.snap_age = 16;
+    sc.ego_t = frame.width_left - 0.65;
+    let offset = sc.ego_t - fx.trajectory.t_at(s);
+    sc.lateral = Some((
+        PathOwner::Engagement,
+        LateralPath::Offset(OffsetPath {
+            start_s: s - 12.0,
+            start_offset: offset,
+            target: offset - 0.1,
+            l_trans: 80.0,
+        }),
+    ));
+    sc.cars.push((2, -8.5, 3.5 - fx.trajectory.t_at(s - 8.5), 14.0));
+    let mut r = held_release(&fx, offset, 1);
+    sc.ego_heading_error = 0.02 - fx.trajectory.heading_offset_at(s);
+    for _ in 0..20 {
+        r.step_mode(&sc, DriverMode::FreeAir);
+        assert_eq!(r.m.abort_speed_cap(), Some(15.0));
+    }
+    sc.ego_heading_error = -0.02 - fx.trajectory.heading_offset_at(s);
+    for _ in 0..20 {
+        r.step_mode(&sc, DriverMode::FreeAir);
+    }
+    assert_eq!(r.m.abort_speed_cap(), None);
+    assert_eq!(r.m.target_offset(), Some(offset));
 }
 
 #[test]

@@ -92,6 +92,13 @@ fn separated_follower(
     let (hl, hw) = projected_half_extents(env.ego_half_length, env.ego_half_width, yaw);
     let (lat, lon) = (yaw - p.sideslip).dsin_cos();
     let (lat, lon) = (p.speed * lat, p.speed * lon);
+    // A projected offset can be on a legal kerb while the actual car is
+    // still moving off the racing surface. Do not restore throttle in that
+    // situation: wait for the driver to settle or move back towards the road.
+    let frame = i.track.frame_at(p.s);
+    if (p.t + hw > frame.width_left && lat > 0.0) || (p.t - hw < -frame.width_right && lat < 0.0) {
+        return false;
+    }
     let closing = c.s_dot - lon;
     if ds >= -hl || c.yaw_rel.abs() > 0.25 {
         return false;
