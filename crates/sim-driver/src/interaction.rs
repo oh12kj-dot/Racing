@@ -208,6 +208,23 @@ impl WorstCase {
 }
 
 impl Interaction {
+    /// Would another response interval of coasting already violate the
+    /// ordinary braking-distance bound? The expected trajectory can rely on
+    /// the lead picking up speed again. While its braking is observed and
+    /// both bodies are in line, briefly project that braking instead.
+    /// Only retain the normal pedal request; this does not alter any limit.
+    pub(crate) fn closing_before_response(&self, lead: Lead, speed: f64, decel: f64) -> bool {
+        let closing = speed - lead.speed;
+        if self.v_safe_car != Some(lead.id) || lead.speed <= 0.0 || lead.gap <= 0.0
+            || closing <= PREDICT_CLOSURE_MIN_MPS || decel <= LOOK_REF_DECEL_MPS2
+        {
+            return false;
+        }
+        let dt = self.tau.min(lead.speed / decel);
+        let gap = lead.gap - closing * dt - 0.5 * decel * dt * dt;
+        speed > safe_speed(lead.speed - decel * dt, gap, speed, self.a_brake, self.tau)
+    }
+
     /// Is the remaining bumper gap insufficient for a lift? Extrapolate
     /// the observed deceleration no farther than one second or the leader's
     /// stop. Ego braking starts after normal pedal/perception lag. Beyond
@@ -893,6 +910,33 @@ mod tests {
             assert!(!reversed_by_limit(5.0 * side, 4.0 * side, 4.0 * side));
             assert!(!reversed_by_limit(5.0 * side, 5.0 * side, 4.0 * side));
         }
+    }
+
+    #[test]
+    fn already_braking_traffic_can_need_the_requested_brake_before_the_predictive_cap() {
+        // Aligned approach, SI units. The selected lead is braking hard
+        // while the free profile and expected safe speed still allow pace.
+        let mut i = Interaction::none(17.26, 0.35);
+        let lead = Lead { id: 4, gap: 35.66, ds: 40.51, speed: 61.05 };
+        i.v_safe_car = Some(lead.id);
+        i.v_safe = 71.20;
+        let speed = 63.88;
+        assert!(speed < i.v_safe);
+        assert!(!i.coast_exhausts_gap(lead, speed, 15.55));
+        assert!(i.closing_before_response(lead, speed, 15.55));
+        // A normal lift still suffices with room or modest closure.
+        assert!(!i.closing_before_response(Lead { gap: 90.0, ..lead }, speed, 15.55));
+        assert!(!i.closing_before_response(lead, 61.9, 15.55));
+        assert!(!i.closing_before_response(lead, 60.0, 15.55));
+        assert!(!i.closing_before_response(lead, speed, 0.0));
+        assert!(!i.closing_before_response(lead, speed, LOOK_REF_DECEL_MPS2));
+        // Overlap and stationary hazards keep their own existing policies.
+        assert!(!i.closing_before_response(Lead { gap: 0.0, ..lead }, speed, 15.55));
+        assert!(!i.closing_before_response(Lead { speed: 0.0, ..lead }, speed, 15.55));
+        i.v_safe_car = Some(lead.id + 1);
+        assert!(!i.closing_before_response(lead, speed, 15.55));
+        i.v_safe_car = None;
+        assert!(!i.closing_before_response(lead, speed, 15.55));
     }
 
     #[test]
