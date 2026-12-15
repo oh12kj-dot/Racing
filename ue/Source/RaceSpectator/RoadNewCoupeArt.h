@@ -4,8 +4,8 @@
 #pragma once
 
 constexpr FShape NewDimensions[]={
-    {137.35,222.25,236.32,94.35,140.3,33.755,33.95, 60.,173.,-3.,95.,54., 77.,88.,96.,99.,96.},
-    {123.75,223.75,217.21,90.05,127.6,33.625,34.675, 80.,162.,13.,81.,48., 51.,76.,87.,91.,83.}
+    {137.35,222.25,236.32,94.35,140.3,33.755,33.95, 73.,160.,10.,91.,56.5,BodyBuck::Two},
+    {123.75,223.75,217.21,90.05,127.6,33.625,34.675, 84.,154.,18.,69.,50.,BodyBuck::Cayman}
 };
 
 struct FNewCoach
@@ -37,33 +37,31 @@ struct FNewCoach
         const double Over=Sat((A-D.Axle)/(End-D.Axle));
         const double Tuck=Ease((A-D.Axle-40.)/(End-D.Axle-40.));
         const double Hip=Bell((A-D.Axle)/(Mid?59.:60.));
-        const double Side=Mid ? 7.33*(1.-Hip) : 5.31*(1.-Bell(Sq((A-D.Axle)/52.)));
+        const BodyBuck::FSection Loft=D.Sections.At(Q);
         // Measure the inward sweep separately from the side elevation.
         // At the corners the bumper turns in toward the undersill, rather
         // than retaining the vertical wall of the fender.
         const double Roll=(Mid?7.4:4.4)*Tuck*Sq(1.-V);
-        const double Belt=D.BeltZ+(Front ? D.FenderZ-D.BeltZ:D.HaunchZ-D.BeltZ)*Ease(A/D.Axle);
-        const double Top=FMath::Lerp(Belt,Front?D.NoseZ:D.TailZ,Sq(Over));
-        const double Bulge=Mid ? (Front?8.7:3.9)*Hip*Bell((T-.80)/.22)
-            + 4.7*Tuck*Bell((T-.78)/.24) : 3.8*Bell((T-.79)/.14)*Hip;
+        const double Bulge=Loft.Ridge*Bell((T-(Mid?.80:.79))/(Mid?.22:.14))
+            +(Mid?4.7*Tuck*Bell((T-.78)/.24):0.);
         const double Fold=Mid ? 3.65*Bell((V-.56)/.28) : 2.2*Bell((V-.58)/.14)-1.6*Bell((V-.74)/.08);
         const double Edge=Mid ? 5.1 : 3.6;
         // A shallow concavity travels from the front door edge to the
         // side intake on the 982. The fold is in the actual door surface,
         // not a separate bar casting a straight shadow across the door gap.
-        const double Door=Mid ? Ease((74.-Q)/43.)*Ease((Q+77.)/31.) : 0.;
-        const double RollLine=.233+.061*Ease((-Q-13.)/38.);
+        const double Door=Mid ? Ease((78.-Q)/43.)*Ease((Q+80.)/31.) : 0.;
+        const double RollLine=.221+.145*Ease((9.-Q)/74.);
         const double ShoulderReturn=Door*(2.03*Bell((V-RollLine)/.07)
             -2.64*Bell((V-.483)/.172)+1.36*Bell((V-.784)/.054))+
-            (Mid?0.:1.49*Bell((V-.736)/.061)*Hip-1.23*Bell((V-.364)/.099)*Bell(Q/67.));
-        const double Outer=D.Width-Side-2.0*Tuck-(1.-Hip)*Fold-5.5*Sq(1.-V)+ShoulderReturn
+            (Mid?0.:1.74*Bell((V-.759)/.061)*Hip-1.58*Bell((V-.355)/.153)*Bell(Q/67.));
+        const double Outer=Loft.Span-(1.-Hip)*Fold-5.5*Sq(1.-V)+ShoulderReturn
              -Edge*Sq(Sq(Sq(V)))+1.08*Hip*Bell((V-.62)/.24)-Roll
              +(Mid?1.35*Bell((V-.672)/.113):1.38*Bell((V-.772)/.072))*Bell(Q/81.)
              -(Mid?3.8:2.7)*Sq(Over)*Sq(Sq(T))*Tuck;
         const double Crease=Front ? (Mid ? -1.4*Bell((T-.55)/.08) :
             1.31*Bell((T-.381)/.054)+1.37*Bell((T-.69)/.048)
             -.82*Bell((T-.561)/.087))*Ease(Q/80.) : 0.;
-        const double Height=Top+Bulge+Crease-(Mid?5.1:3.3)*Sq(Sq(Sq(T)))
+        const double Height=Loft.Z+Bulge+Crease-(Mid?5.1:3.3)*Sq(Sq(Sq(T)))
             -(Mid?6.6:3.7)*Tuck*Sq(Sq(T));
         const double Rebate=Mid ? 2.2*Bell((V-.735)/.063)*Ease((.60-T)/.19) :
             6.4*Bell((V-.532)/.126)*Ease((.792-T)/.21)+2.15*Bell((V-.341)/.054);
@@ -312,10 +310,14 @@ struct FNewCoach
     void Canopy()
     {
         const auto Roof=[&](double T,double U){
-            const double H=Mid ? 5.6*Sq(2.*T-1.)+3.8*Sq(1.-T)-.78 : 6.6*Sq(2.*T-1.);
+            // The 982 ridge sits forward of the rear side glass. The G87
+            // has a much longer flat centre and a distinct backlight break.
+            const double Peak=Mid?.56:.54;
+            const double H=T<Peak ? (Mid?6.64:4.48)*Sq(1.-T/Peak)
+                : (Mid?5.39:5.22)*Sq((T-Peak)/(1.-Peak));
             const double Cross=Sq(U);
             const double Q=FMath::Lerp(-D.Crown,D.Brow,T)+(2.*T-1.)*((Mid?8.21:7.74)*Cross-.79);
-            return FVector(Q,U*(D.Eave+2.8*FMath::Sin(T*UE_DOUBLE_PI)),
+            return FVector(Q,U*(D.Eave+(Mid?4.2:3.3)*FMath::Sin(T*UE_DOUBLE_PI)),
                 D.Height-H-(Mid?3.81:3.29)*Cross-1.68*Sq(Cross)-1.21*Sq(2.*T-1.)*Cross);
         };
         M.Patch(25,35,[&](int J,int K){return Roof(1.-J/24.,K/17.-1.);},Mid?Paint:Carbon);
@@ -324,12 +326,15 @@ struct FNewCoach
         {
             const auto Wind=[&](double T,double U){
                 const FVector A=Skin(S>0.?D.Cowl:-D.Hatch,U*Opening);
-                const double Arch=4.*T*(1.-T)*(S<0.&&Mid?4.4:6.18);
-                return FMath::Lerp(A,Roof(S>0.?1.:0.,U),T)+Z*Arch+X*(S*.4*(1.-Sq(U))*Arch);
+                const double Arch=4.*T*(1.-T)*(S<0.?(Mid?2.65:2.2):(Mid?3.78:3.08));
+                return FMath::Lerp(A,Roof(S>0.?1.:0.,U),T)+Z*Arch+X*(S*.72*(1.-Sq(U))*Arch);
             };
             const auto Pane=[&](double T,double U){
                 const FVector Base=Skin(FMath::Lerp(-D.Hatch,D.Cowl,U),S*Opening);
-                return FMath::Lerp(Base,Roof(U,S),T)+Z*(4.*T*(1.-T)*FMath::Lerp(Mid?4.4:6.18,6.18,U));
+                const double H=4.*T*(1.-T);
+                const double Arc=FMath::Lerp(Mid?2.65:2.2,Mid?3.78:3.08,U);
+                return FMath::Lerp(Base,Roof(U,S),T)+Z*(H*Arc)
+                    +Y*(S*H*(Mid?1.83:1.21)*4.*U*(1.-U));
             };
             SideLight(M,Glass,Mid?4:3,S,Paint,Pane);
             if(S>0.) CabinMirror(M,Wind(.959,0.),Mid?4:3);

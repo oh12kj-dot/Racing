@@ -17,19 +17,20 @@ namespace RoadArt
     const FColor Steel(148,157,166,122), Bright(231,236,239,116), Rubber(36,36,38,228);
     const FColor Ice(181,210,228,62), Ruby(153,9,24,52), Hot(255,29,19,19);
     const FColor Pixel(149,224,251,19), Gold(244,161,53,19), Screen(11,24,33,51);
+    #include "RoadSectionLines.h"
     struct FShape
     {
         double Axle, Nose, Tail, Width, Height, FrontR, RearR;
         double Cowl, Hatch, Brow, Crown, Eave;
-        double NoseZ, FenderZ, BeltZ, HaunchZ, TailZ;
+        BodyBuck::FRun Sections;
     };
     // Nose and Tail locate the section planes, not the extremities:
     // include the projecting nose, valance, registration and roof scallops
     // when matching overall length and height to the simulation in cm.
     constexpr FShape Carspec[] = {
-        {123.5,202.98,234.25,93.25,130.15,33.055,33.755, 51.,164.,-12.,70.,58., 64.6,81.5,88.,94.8,89.},
-        {127.5,213.29,227.52,92.25,131.61,34.330,33.755, 57.,191.,-10.,77.,59., 61.,86.,93.,94.,88.},
-        {135.95,236.46,253.61,95.8,139.71,34.330,35.130, 62.,183.,-8.,83.,61., 77.,91.,96.,100.,96.}
+        {123.5,202.98,234.25,93.25,130.15,33.055,33.755, 52.,164.,-10.,70.,58.,BodyBuck::Supra},
+        {127.5,213.29,227.52,92.25,131.61,34.330,33.755, 57.,191.,-4.,74.,58.,BodyBuck::Zed},
+        {135.95,236.46,253.61,95.8,139.71,34.330,35.130, 67.,183.,-4.,86.,61.,BodyBuck::Fastback}
     };
     double Sat(double T) { return FMath::Clamp(T,0.,1.); }
     double Ease(double T) { T=Sat(T); return T*T*(3.-2.*T); }
@@ -132,8 +133,8 @@ namespace RoadArt
         {26.,-14.,-68.,-5.8,3.9, -87.,-107.,-80.,.054,.801},
         {41., -9.,-63.,-7.8,8.4, -84.,-108.,-82.,.067,.838},
         {42., -9.,-65.,-7.2,4.6, -91.,-121.,-84.,.043,.840},
-        {41., -3.,-58.,-6.5,5.4,-108.,-125.,-92.,.039,.864},
-        {52.,  4.,-42.,-6.3,4.1, -68., -93.,-66.,.038,.847}
+        {49.,  4.,-64.,-4.8,6.8,-110.,-127.,-91.,.044,.875},
+        {55., 11.,-47.,-5.8,3.7, -71., -94.,-70.,.039,.872}
     };
 
     template<class Patch>
@@ -361,19 +362,6 @@ namespace RoadArt
         FMesh M, Glass, Stop;
         FOpticalHardware Optics;
         FCoach(int32 Family,FColor Colour):Id(Family),D(Carspec[Family]),Paint(Colour) {}
-        double Top(double Q) const
-        {
-            const bool Front=Q>0.;
-            const double Peak=Front ? D.FenderZ : D.HaunchZ;
-            const double At=FMath::Abs(Q);
-            const double End=Front ? D.Nose : D.Tail;
-            const double Ramp=Sat((At-D.Axle)/(End-D.Axle));
-            const double Value=FMath::Lerp(D.BeltZ,Peak,Ease(At/D.Axle));
-            const double Lip=Front ? 0. : Id==0 ? 1.1*Bell((Q+D.Tail-6.)/14.) :
-                Id==1 ? 2.4*Bell((Q+D.Tail-5.)/14.) : 1.7*Bell((Q+D.Tail-9.)/23.);
-            const double Fold=Front ? (Id==0 ? 1.24 : Id==1 ? 1.45 : 2.7) : 2.;
-            return FMath::Lerp(Value,Front?D.NoseZ:D.TailZ,FMath::Pow(Ramp,Fold))+Lip;
-        }
         FVector Skin(double Q,double U,double V=1.) const
         {
             DressCorner(D,Id,Q,U,V);
@@ -386,10 +374,7 @@ namespace RoadArt
             const double Run=E-D.Axle-41.;
             const double Travel=Sat((At-D.Axle-41.)/Run), Over=Ease(Travel);
             const double Arch=Bell((At-D.Axle)/60.);
-            // Keep the slab sides distinct: the Supra waist is deeply cut,
-            // the Z carries a continuous arch, and the fastback has a
-            // pronounced upper crease over a separate lower kick.
-            const double Hip=Id==0 ? 5.26 : Id==1 ? 3.0 : 2.61;
+            const BodyBuck::FSection Loft=D.Sections.At(Q);
             const double Low=Sq(1.-V);
             const double Sweep=Sat((Q+D.Axle)/(2.*D.Axle));
             const double Sculpt=Id==0 ?
@@ -405,9 +390,19 @@ namespace RoadArt
                 1.31*Bell((V-(.778-.643*Ease((Q+72.)/61.)))/.08)*Bell((Q+47.)/33.):
                 Id==1?1.58*Bell((V-.747)/.104)*Bell(Q/98.)-1.1*Bell((V-.211)/.069)*Bell(Q/84.):
                 1.24*Bell((V-.706-.026*Sweep)/.099)*Bell((Q-15.)/158.)-1.06*Bell((V-.31)/.117)*Bell(Q/74.);
-            const double W=(D.Width-Hip*(1.-Arch)-Over*(Id==2 ? 2. : 3.))
+            // Stamped shoulder/slab differences are carried by the base
+            // section, not a strip on top of it. The raised S650 quarter
+            // runs forward from the rear arch and disappears into the door.
+            const double Swage=Id==0 ?
+                -1.67*Bell((V-(.36+.37*Ease((-Q-31.)/78.)))/.142)*Bell((Q+27.)/61.)*(1.-Arch)
+                +.91*Bell((V-.78)/.134)*Bell((Q+105.)/42.) :
+                Id==1 ? -1.10*Bell((V-.82)/.16)*Bell(Q/61.)*(1.-Arch)
+                    +1.04*Bell((V-.545)/.287)*Bell((Q-91.)/58.) :
+                    1.31*Bell((V-(.705+.112*Ease((-Q-43.)/72.)))/.105)*Bell((Q+88.)/68.)
+                    -.88*Bell((V-.573)/.145)*Bell((Q+5.)/78.)*(1.-Arch);
+            const double W=Loft.Span
                 *(1.-.061*Low-.047*Sq(Sq(Sq(V)))-.019*Bell((V-.43)/.23)*(1.-Arch)
-                  +.011*Bell((V-.726)/.14)*(1.-Arch))+(Sculpt+SideBreak)*(1.-Over)-Corner*Sq(Sq(T));
+                  +.011*Bell((V-.726)/.14)*(1.-Arch))+(Sculpt+SideBreak+Swage)*(1.-Over)-Corner*Sq(Sq(T));
             const double Chin=Front ? (Id==0 ? 9.*Bell(T/.26)*Ease(V) : Id==1 ? 5.*V : 1.1*V)
                                     : (Id==2 ? -6.5*Bell((V-.73)/.16):0.);
             // The pressed return under each boot lid wraps into the flanks.
@@ -465,19 +460,28 @@ namespace RoadArt
                     *Ease((D.Nose-Q)/33.) :
                 Id==1 ? 4.3*Bell(T/.265)-1.18*Bell((T-.53)/.109):
                     2.51*Bell(T/.27)-1.39*Bell((T-.437)/.114);
-            const double Crown=(Id==0?6.84:Id==1?4.27:3.15)*Arch*Bell((T-.81)/.184)
+            const double Crown=Loft.Ridge*Bell((T-.81)/.184)
                 -(Id==2?3.98:5.)*Sq(Sq(Sq(T)))+PowerBulge*Ease(Q/78.)+
                 (Id==0?1.53*Bell((T-.61)/.107)*Bell((Q-152.)/55.):0.);
-            const double BrowLift=Front ? (Id==0?5.96:Id==1?5.77:1.12)
+            const double BrowLift=Front ? (Id==0?4.11:Id==1?3.33:2.92)
                 *Over*Bell((T-.754)/.263) : 0.;
             const double DeckFall=Front ? 0. : (Id==2?1.2:Id==1?1.9:3.)*
                 Over*Bell((T-.84)/.20);
             // The middle of the A90 liftback stands well above the outboard
             // lamp lenses. Carry this volume through the deck rather than
             // drawing a broad, straight lip across all the rear shoulders.
-            const double HatchRise=Id==0 && !Front ? 11.41*Bell((Q+D.Tail-5.)/31.3)
-                *(1.-Ease((T-.067)/.585)) : 0.;
-            const double H=Top(Q)+Crown+BrowLift-DeckFall+HatchRise;
+            const double HatchRise=Id==0 && !Front ? 11.41*Bell((Q+D.Tail-3.8)/25.7)
+                *(1.-Ease((T-.046)/.528)) : 0.;
+            // Isolate the three outboard and centre lines in the hood/deck
+            // section: double haunch, crowned long nose, sprung fastback.
+            const double HoodDeck=Front ? (Id==0 ?
+                    -1.72*Bell((T-.48)/.174)*Bell((Q-160.)/43.) :
+                    Id==1 ? -2.51*Bell((T-.19)/.403)*Bell((Q-173.)/47.) :
+                    2.02*Bell((T-.69)/.169)*Bell((Q-173.)/49.)) :
+                (Id==0 ? 1.02*Bell((T-.72)/.18)*Bell((Q+154.)/36.) :
+                    Id==1 ? -1.01*Bell((T-.47)/.375)*Bell((Q+207.)/33.) :
+                    1.27*Bell((T-.76)/.19)*Bell((Q+160.)/46.));
+            const double H=Loft.Z+Crown+BrowLift-DeckFall+HatchRise+HoodDeck;
             const double Heel=Front?(Id==2?2.11:1.33)*Sq(Travel):
                 Sq(Travel)*(1.26+(Id==2?10.6:Id==1?8.83:8.81)*Sq(T));
             const FVector P(Ax,U*W,FMath::Lerp(14.+Heel,H,V));
@@ -730,9 +734,17 @@ namespace RoadArt
                 // the roof in side view, especially on the short coupe.
                 const double Cross=Sq(U), Tip=2.*T-1.;
                 const double Q=FMath::Lerp(-D.Crown,D.Brow,T)+Tip*(7.65*Cross-.81);
-                const double Bubble=Id==0 ? 2.2*Bell(U/.23) : 0.;
-                return FVector(Q,U*(D.Eave+2.*FMath::Sin(T*UE_DOUBLE_PI)),
-                    D.Height-(4.32+1.73*Cross)*Sq(Tip)-3.08*Cross-1.98*Sq(Cross)-Bubble);
+                // On the A90 the double bubble runs longitudinally and
+                // blends out toward the windscreen and liftback header.
+                const double Bubble=Id==0 ? 2.61*Bell(U/.218)*(.63+.37*Sq(FMath::Sin(T*UE_DOUBLE_PI))) : 0.;
+                // Profile references put the ridge farther forward on
+                // the Z and Mustang than on the shorter Supra cabin. Move
+                // the crown without moving either glazing seam endpoint.
+                const double Ridge=Id==0?.55:Id==1?.73:.688;
+                const double Rise=T<Ridge ? (Ridge-T)/Ridge : (T-Ridge)/(1.-Ridge);
+                const double WidthBow=Id==1?1.34:Id==2?1.62:2.;
+                return FVector(Q,U*(D.Eave+WidthBow*FMath::Sin(T*UE_DOUBLE_PI)),
+                    D.Height-((Id==1&&T>Ridge?2.85:Id==0?3.27:4.05)+1.73*Cross)*Sq(Rise)-3.08*Cross-1.98*Sq(Cross)-Bubble);
             };
             M.Patch(20,29,[&](int J,int K){return Roof(1.-J/19.,K/14.-1.);},RoofColour);
             M.Patch(15,23,[&](int J,int K){return Roof(J/14.,K/11.-1.)-Z*.84;},Fabric);
@@ -744,11 +756,11 @@ namespace RoadArt
                 const auto Wind=[&](double V,double U){
                     const FVector Foot=Skin(S>0.? D.Cowl : -D.Hatch,U*Opening);
                     const FVector TopPoint=Roof(S>0.?1.:0.,U);
-                    const double Arch=(S>0.?4.87:Id==1?3.94:3.55)*4.*V*(1.-V);
+                    const double Arch=(S>0.?3.72:Id==1?1.75:2.15)*4.*V*(1.-V);
                     return FMath::Lerp(Foot,TopPoint,V)+Z*Arch+X*(S*.74*(1.-Sq(U))*Arch);
                 };
                 const auto Pane=[&](double V,double T) {
-                    const double Bow=FMath::Lerp(Id==1 ? 3.94:3.55,4.87,T)*4.*V*(1.-V);
+                    const double Bow=FMath::Lerp(Id==1?1.75:2.15,3.72,T)*4.*V*(1.-V);
                     return FMath::Lerp(Rail(T,S),Roof(T,S),V)+Z*Bow+
                         S*Y*(1.7*4.*V*(1.-V)*4.*T*(1.-T));
                 };

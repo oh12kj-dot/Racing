@@ -713,7 +713,7 @@ namespace HeroRoad
         const bool R8=S0.R8();
         for(double S:{-1.,1.})
         {
-            const double Q=R8?66.:70.;
+            const double Q=R8?68.:38.7;
             const auto A=S0.Deck(Q,S*.946);
             const FVector C=A+FVector(-4.2,S*(R8?6.65:8.8),R8?8.5:9.3);
             M.Loft({{A.X-5.6,1.75,A.Z-3.21,A.Z+2.61,A.Y},
@@ -755,7 +755,7 @@ namespace HeroRoad
     inline void TailWingAndFloor(const FCoachSkin& Skin,FMesh& M,FMesh& Stop,FColor Paint)
     {
         const bool R8=Skin.R8();
-        const double X0=R8?-191.:-212.2,Half=R8?68.3:76.3,Z0=R8?93.1:108.7;
+        const double X0=R8?-191.:-212.2,Half=R8?68.3:76.3,Z0=R8?93.95:115.5;
         const double Feet=R8?44.:67.7;
         for(double S:{-1.,1.})
         {
