@@ -17,17 +17,25 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVenueCrowdPictureTimeTest, "RaceSpectator.Crow
 
 bool FVenueCrowdPictureTimeTest::RunTest(const FString&)
 {
-    auto* Mesh = NewObject<UProceduralMeshComponent>();
+    auto* Mesh = NewObject<UVenueCrowdMesh>();
     auto* Crowd = NewObject<UVenueCrowdAnimation>();
     const TArray<FVector> Vertices = {FVector(0,0,1), FVector(1,0,1), FVector(0,1,1)};
     const TArray<FVector> Normals = {FVector::UpVector, FVector::UpVector, FVector::UpVector};
     const UVenueCrowdAnimation::FMotion Motion{FVector::ZeroVector, FVector(0,0,1), FVector::ForwardVector, FVector::RightVector, 1.2f, 1};
-    Mesh->CreateMeshSection_LinearColor(0, Vertices, {0,1,2}, Normals, {}, {}, {}, false);
+    Mesh->AddSection(0, {0,1,2}, Vertices, Normals);
     Crowd->SetMesh(Mesh);
     Crowd->AddSection(0, Vertices, Normals, {Motion, Motion, Motion});
-    auto Sample = [&]() { return Mesh->GetProcMeshSection(0)->ProcVertexBuffer[0].Position; };
+    auto Sample = [&]() { return Mesh->GetPose()[0].Positions[0]; };
     Crowd->ApplyPictureTime(3.0);
     const FVector AtThree = Sample();
+    TestEqual(TEXT("Snapshot contains the section"), Mesh->GetPose().Num(), 1);
+    if (Mesh->GetPose().Num() == 1)
+    {
+        const auto& Pose = Mesh->GetPose()[0];
+        TestEqual(TEXT("Snapshot keeps the material section index"), Pose.Index, 0);
+        TestEqual(TEXT("Snapshot keeps every position"), Pose.Positions.Num(), Vertices.Num());
+        TestEqual(TEXT("Snapshot keeps every normal"), Pose.Normals.Num(), Normals.Num());
+    }
     Crowd->ApplyPictureTime(3.0);
     TestTrue(TEXT("Paused picture remains unchanged"), Sample().Equals(AtThree, 1.e-6));
     Crowd->ApplyPictureTime(6.0);
@@ -48,11 +56,13 @@ bool FVenueCrowdPictureTimeTest::RunTest(const FString&)
     const UVenueCrowdAnimation::FMotion Right{FVector(2,0,0), FVector(2,1,1), FVector::ForwardVector, FVector::RightVector, 2.1f, 1};
     const UVenueCrowdAnimation::FMotion Body{FVector::ZeroVector, FVector::ZeroVector, FVector::ForwardVector, FVector::RightVector, 1.4f, 0};
     const TArray<UVenueCrowdAnimation::FMotion> Motions = {Left, Left, Right, Body, Body, Left};
-    auto* CompareMesh = NewObject<UProceduralMeshComponent>();
+    auto* CompareMesh = NewObject<UVenueCrowdMesh>();
     auto* CompareCrowd = NewObject<UVenueCrowdAnimation>();
-    CompareMesh->CreateMeshSection_LinearColor(0, Points, {0,1,2,3,4,5}, InputNormals, {}, {}, {}, false);
+    CompareMesh->AddSection(0, {0,1,2,3,4,5}, Points, InputNormals);
     CompareCrowd->SetMesh(CompareMesh);
     CompareCrowd->AddSection(0, Points, InputNormals, Motions);
+    const FBox ConservativeBounds = CompareCrowd->GetConservativeLocalBounds();
+    TestTrue(TEXT("Conservative bounds are valid"), ConservativeBounds.IsValid != 0);
     for (double T : {0.0, 3.0, 120.5, 3.0, -1.0})
     {
         CompareCrowd->ApplyPictureTime(T);
@@ -71,9 +81,10 @@ bool FVenueCrowdPictureTimeTest::RunTest(const FString&)
                 Point = M.Shoulder + ArmRotation.RotateVector(Point - M.Shoulder);
                 Normal = ArmRotation.RotateVector(Normal);
             }
-            const auto& Actual = CompareMesh->GetProcMeshSection(0)->ProcVertexBuffer[I];
-            TestTrue(TEXT("Position matches per-vertex reference"), FVector(Actual.Position).Equals(M.Hip + Rotation.RotateVector(Point - M.Hip), 1.e-4));
-            TestTrue(TEXT("Normal matches per-vertex reference"), FVector(Actual.Normal).Equals(Rotation.RotateVector(Normal), 1.e-5));
+            const auto& Actual = CompareMesh->GetPose()[0];
+            TestTrue(TEXT("Animated vertex remains inside conservative bounds"), ConservativeBounds.IsInsideOrOn(FVector(Actual.Positions[I])));
+            TestTrue(TEXT("Position matches per-vertex reference"), FVector(Actual.Positions[I]).Equals(M.Hip + Rotation.RotateVector(Point - M.Hip), 1.e-4));
+            TestTrue(TEXT("Normal matches per-vertex reference"), FVector(Actual.Normals[I]).Equals(Rotation.RotateVector(Normal), 1.e-5));
         }
     }
     return true;
@@ -102,7 +113,9 @@ bool FVenueCrowdCostTest::RunTest(const FString&)
     auto* Mesh = NewObject<UProceduralMeshComponent>();
     Mesh->CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, {}, {}, {}, false);
     auto* Crowd = NewObject<UVenueCrowdAnimation>();
-    Crowd->SetMesh(Mesh);
+    auto* CrowdMesh = NewObject<UVenueCrowdMesh>();
+    CrowdMesh->AddSection(0, Triangles, Vertices, Normals);
+    Crowd->SetMesh(CrowdMesh);
     Crowd->AddSection(0, Vertices, Normals, Motions);
     auto Baseline = [&](double T)
     {
@@ -161,6 +174,30 @@ void UVenueCrowdAnimation::AddSection(int32 Section, const TArray<FVector>& Vert
     }
 }
 
+FBox UVenueCrowdAnimation::GetConservativeLocalBounds() const
+{
+    FBox Bounds(ForceInit);
+    for (const FSection& Section : Sections)
+    {
+        for (const FMotionRange& Range : Section.Ranges)
+        {
+            const FMotion& M = Range.Motion;
+            for (int32 I = Range.Begin; I < Range.End; ++I)
+            {
+                // Both rotations preserve distance. The triangle inequality covers
+                // every arm angle before the body rotates around the hip.
+                const double Radius = M.Arm == 0
+                    ? (Section.Base[I] - M.Hip).Size()
+                    : (M.Shoulder - M.Hip).Size() + (Section.Base[I] - M.Shoulder).Size();
+                const FVector Extent(Radius);
+                Bounds += M.Hip - Extent;
+                Bounds += M.Hip + Extent;
+            }
+        }
+    }
+    return Bounds;
+}
+
 void UVenueCrowdAnimation::ApplyPictureTime(double Seconds)
 {
     if (FParse::Param(FCommandLine::Get(), TEXT("SimAppFreezeCrowd"))) return;
@@ -173,10 +210,13 @@ void UVenueCrowdAnimation::ApplyPictureTime(double Seconds)
     }
     LastPictureTime = Seconds;
     bHasPictureTime = true;
+    auto NewPose = MakeShared<FVenueCrowdPose, ESPMode::ThreadSafe>();
+    NewPose->Reserve(Sections.Num());
     for (const FSection& Section : Sections)
     {
-        TArray<FVector> Positions = Section.Base;
-        TArray<FVector> Normals = Section.Normals;
+        FVenueCrowdSectionPose& Pose = NewPose->Add_GetRef({Section.Index, Section.Base, Section.Normals});
+        TArray<FVector>& Positions = Pose.Positions;
+        TArray<FVector>& Normals = Pose.Normals;
         for (const FMotionRange& Range : Section.Ranges)
         {
             const FMotion& M = Range.Motion;
@@ -204,6 +244,6 @@ void UVenueCrowdAnimation::ApplyPictureTime(double Seconds)
                 Normals[I] = Body.RotateVector(Normal);
             }
         }
-        Mesh->UpdateMeshSection_LinearColor(Section.Index, Positions, Normals, {}, {}, {});
     }
+    Mesh->SetPose(MoveTemp(NewPose));
 }
