@@ -58,7 +58,7 @@ namespace HeroRoad
         {37.,90.7,14.5,83.4,85.7},{68.,91.4,14.75,85.2,84.5},
         {97.,94.9,14.75,83.2,83.7},{132.5,97.,14.55,81.0,81.5},
         {157.,95.25,14.65,76.9,77.5},{185.,93.15,15.45,69.8,70.8},
-        {204.,90.5,15.7,64.2,66.3},{219.4,84.65,15.85,61.7,62.15}
+        {204.,91.22,15.7,64.2,66.3},{219.4,88.74,15.85,61.7,62.15}
     };
     inline constexpr FCanopy R8Roof[]={
         {-176.,-176.,62.,59.5,83.65},{-157.,-151.,66.,55.,93.6},
@@ -76,8 +76,8 @@ namespace HeroRoad
         {45.,92.5,15.25,92.8,94.7},{76.,91.5,15.15,91.3,93.7},
         {98.,92.7,14.3,90.1,92.6},{120.,94.4,14.0,90.5,89.6},
         {139.,94.75,13.6,89.8,86.9},{166.,93.05,13.0,85.5,83.1},
-        {193.,90.5,12.65,77.9,77.0},{213.,86.9,12.2,72.0,72.0},
-        {226.65,77.7,12.45,66.7,69.1}
+        {193.,90.5,12.65,77.9,77.0},{213.,89.1,12.2,72.0,72.0},
+        {226.65,84.1,12.45,69.3,69.1}
     };
     inline constexpr FCanopy GtrRoof[]={
         {-166.,-165.7,66.,65.6,101.7},{-144.,-139.,71.,57.5,112.2},
@@ -174,7 +174,8 @@ namespace HeroRoad
         {
             const double A=FMath::Abs(U);
             if(IsFront)
-                return -(R8()?19.3:30.0)*Ease((A-.32)/.68)*Ease((V-.46)/.54);
+                return -(R8()?19.3:35.24)*Ease((A-(R8()?.32:.55))/(R8()?.68:.45))*
+                    Ease((V-(R8()?.46:.568))/(R8()?.54:.432));
             // A rolled rear corner set in behind the tail lamp lens, and a
             // lower carbon ledge that turns into the quarter instead of a box.
             if(R8())
@@ -203,8 +204,15 @@ namespace HeroRoad
             const double Lip=Ease(1.-(Reach-FMath::Abs(Q))/(FrontEnd?P.FrontRoll:P.RearRoll));
             const double Run=Ease(1.-(Reach-FMath::Abs(Q))/(FrontEnd?52.:29.));
             const double FaceBow=(FrontEnd?R8()?.92:.77:1.35)*FMath::Sin(PI*V)*(1.-A*A);
+            // On the R35 keep the swept light tip ahead of the arch. A
+            // normalized height has wildly different physical values either
+            // side of the wheel opening. Start the longitudinal sweep only
+            // on the unbroken nose, with a tangent at the wheel-side join.
+            const double FromWheel=Sat((Q-183.)/(Front-183.));
+            const double FrontRun=FromWheel<.091?Sq(FromWheel)/.182:FromWheel-.0455;
             double X0=Q+(NoseX(FrontEnd,U)-(FrontEnd?Front:Rear))*Lip+
-                TipSweep(FrontEnd,U,V)*Run+(FrontEnd?1.:-1.)*FaceBow*Lip;
+                TipSweep(FrontEnd,U,V)*(!R8()&&FrontEnd?FrontRun/.9545:Run)+
+                (FrontEnd?1.:-1.)*FaceBow*Lip;
             double Y0=U*WidthAt(S,V);
             const double C=FMath::Lerp(S.Mid,S.Belt,FMath::Pow(A,R8()?2.5:3.));
             double Offset=0.;
@@ -222,14 +230,26 @@ namespace HeroRoad
             if(Distance<52. && FrontEnd) {
                 // Outboard headlight tips chase the arch, the middle plane
                 // turns under the hood edge. Compression ends before the hub.
-                const double Wing=R8()?.90:.84;
-                Z0+=Run*V*((R8()?3.61:6.29)*Bell((A-Wing)/.229)
+                const double Wing=R8()?.90:.96;
+                Z0+=Run*V*((R8()?3.61:10.64)*Bell((A-Wing)/.229)
                     -(R8()?1.61:1.35)*Bell(A/.43));
                 X0+=Lip*(R8()?
                     1.77*Bell((V-.623)/.084)*Bell((A-.807)/.199)
                     -2.68*Bell((V-.312)/.207)*Bell((A-.733)/.169):
-                    2.16*Bell((V-.578)/.089)*Bell((A-.764)/.227)
-                    -2.40*Bell((V-.294)/.251)*Bell((A-.786)/.174));
+                    2.16*Bell((V-.578)/.101)*Bell((A-.71)/.231)
+                    -4.83*Bell((V-.351)/.089)*Bell((A-.799)/.178));
+                if(!R8())
+                {
+                    // Stamped crease above the outboard day-light recess;
+                    // the upper shoulder turns back into the bonnet lamp.
+                    X0+=Run*.58*Bell((V-.527-.107*(A-.65))/.074)*Ease((A-.45)/.31);
+                    Z0+=Run*1.07*Bell((V-.474)/.094)*Ease((A-.638)/.28);
+                    // Once the leading shoulder has swept back, evaluate its
+                    // crown in physical x, not compressed hood-parameter x.
+                    const double High=Ease((A-.72)/.204)*Ease((Q-168.)/17.)*Ease((V-.66)/.312);
+                    const double Crown=85.43-.24*(X0-166.)+.00086*Sq(X0-166.);
+                    Z0=FMath::Lerp(Z0,FMath::Lerp(S.Sill,Crown,V),High);
+                }
             }
             if(!FrontEnd && Distance<41.) {
                 const double Tuck=Ease((A-.48)/.52);
@@ -489,11 +509,18 @@ namespace HeroRoad
                     Door(-59.,-64.,.245,.288);Door(-64.,-84.,.288,.993);
                 }
                 const auto Hood=[&](double T){
-                    const double Q=FMath::Lerp(BayFront,Front-(R8()?3.3:5.8),T);
-                    const double L=R8()?.817-.282*Ease(T):.644-.073*Ease(T);
+                    const double Q=FMath::Lerp(BayFront,Front,T);
+                    const double L=R8()?.817-.285*Ease(T):.779-.176*Ease(T);
                     return Deck(Q,Sign*L)+Z*.129;
                 };
                 for(int J=0;J<55;++J) M.Line(Hood(J/55.),Hood((J+1.)/55.),Z,.317,Seal);
+                for(int K=0;K<11;++K)
+                {
+                    const auto Link=[&](double T){
+                        return Face(true,Sign*(R8()?.532:.603),1.-(R8()?.141:.297)*T,-.104);
+                    };
+                    M.Line(Link(K/11.),Link((K+1.)/11.),X,.216,Seal);
+                }
                 const FVector Pull=Side(R8()?-46.:-64.,R8()?.939:.895,Sign);
                 M.Rod(Pull-X*4.4,Pull+X*3.45,.66,Seal,14,.66);
                 M.Rod(Pull-X*3.4+Y*(Sign*.37),Pull+X*2.55+Y*(Sign*.37),.42,R8()?Satin:Chrome,12,.81);
