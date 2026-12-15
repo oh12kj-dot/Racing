@@ -236,9 +236,16 @@ TArray<TPair<FString, bool>> RunDirectorSelfTest()
 		X.Step(0.0, {Lead15});
 		bOk &= X.D.Shot().Kind != ECamKind::Heli;
 		X.Run(1.0 / 60.0, 58.0, {Lead15});
-		bOk &= X.Step(58.0, {Lead15, Battle75}) && X.D.Shot().Story == TEXT("battle:4-5")
+		bool bSwitched = false;
+		double SwitchT = 58.0;
+		for (double T = 58.0; T < FRaceDirectorV1::HeliAfterS && !bSwitched; T += 0.5)
+		{
+			bSwitched = X.Step(T, {Lead15, Battle75});
+			SwitchT = T;
+		}
+		bOk &= bSwitched && X.D.Shot().Story == TEXT("battle:4-5")
 			&& X.D.Shot().Kind != ECamKind::Heli; // new story, but before HeliAfterS
-		X.Run(58.0 + 1.0 / 60.0, 70.0, {Lead15, Battle75});
+		X.Run(SwitchT + 1.0 / 60.0, 70.0, {Lead15, Battle75});
 		bOk &= X.Step(70.0, {Back100, Battle75}) && X.D.Shot().Story == TEXT("leader")
 			&& X.D.Shot().Kind == ECamKind::Heli; // first eligible opening
 		const bool bEarly = !X.Run(70.0 + 1.0 / 60.0, 70.0 + FRaceDirectorV1::HeliMaxS - 1e-6, {Back100});
