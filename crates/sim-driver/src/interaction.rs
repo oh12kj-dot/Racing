@@ -452,6 +452,8 @@ pub(crate) struct GapFix {
     pub(crate) geom_ego_yaw: Option<f64>,
     /// A long-braking-road-car field has less reserve against rapid compression.
     pub(crate) road_grid: bool,
+    /// Production paired field: perceived body yaw for a short, safety-only check.
+    pub(crate) visible_braking_yaw: Option<f64>,
 }
 
 impl GapFix {
@@ -461,6 +463,7 @@ impl GapFix {
         delay_s: None,
         geom_ego_yaw: None,
         road_grid: false,
+        visible_braking_yaw: None,
     };
 
     /// `(c with the corrected ds, corrected bumper gap)` for the safety bound; `(c, gap)`
@@ -823,7 +826,13 @@ pub(crate) fn assess_with_fix(
             closing > 3.0 && gap_b < closing * 0.73
                 && near.abs() < reach && moved.abs() < reach + 0.08
         });
-        if !(in_path || overlapping || braking_on_route || road_closure) {
+        let visible_braking = fix.visible_braking_yaw.zip(pred).and_then(|(yaw, p)| {
+            let mut effective = fix;
+            effective.geom_ego_yaw = Some(yaw);
+            let (_, gap) = effective.apply(ctx, &c, v, gap);
+            visible_braking_bound(ctx, &c, gap, v, yaw, p.model.decel(c.id), &out)
+        });
+        if !(in_path || overlapping || braking_on_route || road_closure || visible_braking.is_some()) {
             continue;
         }
         let bound = match pred {
@@ -854,6 +863,10 @@ pub(crate) fn assess_with_fix(
         } else {
             bound
         };
+        // Only a presently occupied, still-closing overlap can add this cap.
+        // Evaluate it per car, rather than assuming the more distant bottleneck
+        // also covers an intervening driver braking sooner.
+        let bound = visible_braking.map_or(bound, |limit| bound.min(limit));
         if bound < out.v_safe {
             out.v_safe_car = Some(c.id);
         }
@@ -870,6 +883,31 @@ pub(crate) fn assess_with_fix(
         }
     }
     out
+}
+
+/// An occupied, decelerating car between us and the main bottleneck can be
+/// more urgent. Use the existing compression test and a short brake bound on
+/// observed motion, without claiming it as a new following target.
+#[allow(clippy::too_many_arguments)]
+fn visible_braking_bound(
+    ctx: &PathCtx<'_>, car: &PerceivedCar, gap: f64, v: f64, yaw: f64, decel: f64,
+    interaction: &Interaction,
+) -> Option<f64> {
+    let lead = Lead { id: car.id, gap, ds: car.ds, speed: car.s_dot.max(0.0) };
+    if !interaction.coast_exhausts_gap(lead, v, decel) {
+        return None;
+    }
+    let (_, own) = projected_half_extents(ctx.ego_half_length, ctx.ego_half_width, yaw);
+    let (_, other) = projected_half_extents(car.half_length, car.half_width, car.yaw_rel);
+    let side = car.t - ctx.ego_t;
+    let reach = own + other;
+    let dt = (gap / (v - lead.speed)).clamp(0.0, 0.35);
+    let future = side + (car.t_dot - v * yaw.sin()) * dt;
+    if side.abs() >= reach || future.abs() >= reach {
+        return None;
+    }
+    let braked_v = (lead.speed - decel.clamp(0.0, 7.0) * 0.32).max(0.0);
+    Some(safe_speed(braked_v, gap, v, interaction.a_brake, interaction.tau))
 }
 
 #[cfg(test)]
@@ -987,6 +1025,29 @@ mod tests {
         }
         ctx.release_predicted = Some(19);
         assert!(!ctx.braking_on_route(&lead, 12.0, 0.43));
+    }
+
+    #[test]
+    fn nearer_measured_braking_does_not_treat_an_open_side_as_occupied() {
+        let track = track();
+        let ctx = PathCtx {
+            track: &track, ego_s: 900.0, ego_t: 0.0, ego_speed: 45.0,
+            ego_half_length: EGO_HL, ego_half_width: EGO_HW,
+            planned_t: &|_| 0.0, line_t: &|_| 0.0, transition_len: &|_| 5.0,
+            release_predicted: None,
+        };
+        let interaction = Interaction::none(10.0, 0.4);
+        let near = car(15, 9.5, 0.2, 36.0);
+        let cap = visible_braking_bound(&ctx, &near, 4.7, 45.0, 0.0, 7.5, &interaction)
+            .expect("real braking right ahead needs its own bound");
+        assert!(cap < near.s_dot);
+        let stationary_gap_speed = 36.2;
+        assert!(visible_braking_bound(&ctx, &near, 4.7, stationary_gap_speed, 0.0, 7.5, &interaction).is_none());
+        assert!(visible_braking_bound(&ctx, &near, 4.7, 45.0, 0.0, 0.0, &interaction).is_none());
+        let side_by_side = PerceivedCar { t: 2.6, ..near };
+        assert!(visible_braking_bound(&ctx, &side_by_side, 4.7, 45.0, 0.0, 7.5, &interaction).is_none());
+        let leaving = PerceivedCar { t: 1.8, t_dot: 2.8, ..near };
+        assert!(visible_braking_bound(&ctx, &leaving, 4.7, 45.0, 0.0, 7.5, &interaction).is_none());
     }
 
     fn ego_body() -> EgoBody {
@@ -1256,17 +1317,17 @@ mod tests {
         let (c0, g0) = GapFix::OFF.apply(&ctx, &c, 40.0, gap);
         assert_eq!((c0.ds.to_bits(), g0.to_bits()), (c.ds.to_bits(), gap.to_bits()));
         // Closing at 10 m/s over 0.2 s: 2 m nearer.
-        let dr = GapFix { road_grid: false, delay_s: Some(0.2), geom_ego_yaw: None };
+        let dr = GapFix { road_grid: false, visible_braking_yaw: None, delay_s: Some(0.2), geom_ego_yaw: None };
         let (c1, g1) = dr.apply(&ctx, &c, 40.0, gap);
         assert!((c1.ds - 18.0).abs() < 1e-12 && (g1 - (gap - 2.0)).abs() < 1e-12, "{c1:?} {g1}");
         // Geometry: the formula, and a yawed ego takes more of the gap.
-        let geom = |psi: f64| GapFix { road_grid: false, delay_s: None, geom_ego_yaw: Some(psi) }.apply(&ctx, &c, 40.0, gap).1;
+        let geom = |psi: f64| GapFix { road_grid: false, visible_braking_yaw: None, delay_s: None, geom_ego_yaw: Some(psi) }.apply(&ctx, &c, 40.0, gap).1;
         let kappa = centreline_curvature(&track, 1000.0 + 10.0);
         let want = 20.0 * (1.0 - kappa * 0.75) - EGO_HL - 2.4;
         assert!((geom(0.0) - want).abs() < 1e-9, "{} {want}", geom(0.0));
         assert!(geom(0.1) < geom(0.0));
         // Both: the delay-corrected ds goes into the geometry.
-        let both = GapFix { road_grid: false, delay_s: Some(0.2), geom_ego_yaw: Some(0.0) };
+        let both = GapFix { road_grid: false, visible_braking_yaw: None, delay_s: Some(0.2), geom_ego_yaw: Some(0.0) };
         let (c2, g2) = both.apply(&ctx, &c, 40.0, gap);
         let kappa2 = centreline_curvature(&track, 1000.0 + 9.0);
         assert!((c2.ds - 18.0).abs() < 1e-12);
