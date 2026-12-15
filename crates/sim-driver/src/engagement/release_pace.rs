@@ -1,0 +1,235 @@
+//! Longitudinal part of a lost attack. The *return* is checked separately
+//! against the full snapshot; none of these tests can grant a lane change.
+
+use super::{AttackEnv, EngagementInput, EngagementMachine, ABORT_DROP_MPS};
+use crate::decision::DriverMode;
+use crate::interaction::{look_ahead, SIDE_CLEARANCE_M};
+use crate::perception::NeighbourTruth;
+use crate::planner::clamp_target;
+use crate::predictive::PACE_MIN;
+use crate::traffic_gate::{projected_half_extents, LAT_ACCEL_ALLOWANCE, LON_ACCEL_ALLOWANCE};
+use crate::SIM_DT;
+use sim_line::Corridor;
+use sim_math::DetMath;
+use sim_track::Track;
+
+const FRESH_VIEW_S: f64 = 0.45;
+// Start only in the slow regime in which a following car can otherwise
+// remain latched in brake-only avoidance (see decision::hazard_4_1_hold).
+// This is a recognition threshold, never a minimum speed command.
+const QUEUE_PACE_RATIO: f64 = 0.60;
+const MAX_CLOSING_MPS: f64 = 1.5;
+const CONFIRM_S: f64 = 0.20;
+const MIN_PREVIEW_S: f64 = 0.35;
+const BODY_RESERVE_M: f64 = 0.30;
+
+/// Only the same return, same peer, and uninterrupted fresh evidence count.
+/// A changed peer, a missed tick, or a new hazard starts the proof over.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct RearProof {
+    since: u64,
+    peer: u32,
+    started: u64,
+    last: u64,
+}
+
+impl RearProof {
+    fn ready(self) -> bool {
+        self.last - self.started >= (CONFIRM_S / SIM_DT).round() as u64
+    }
+}
+
+/// A car on the separated part of the pit lane is not a speed reference for
+/// traffic on the circuit. Retain cars at both blends and any car whose
+/// projected body could come near the usable surface during the delay.
+pub(super) fn separated_pit_traffic(
+    track: &Track,
+    corridor: &Corridor,
+    c: &NeighbourTruth,
+    age: f64,
+) -> bool {
+    let Some(pit) = track.pit_lane() else {
+        return false;
+    };
+    let length = track.length();
+    if !pit.in_limit_zone(c.s, length) || !pit.contains(c.s, c.t, length) {
+        return false;
+    }
+    let (hl, hw) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+    let horizon = age + 0.65;
+    [0.0, 0.5 * horizon, horizon].into_iter().all(|dt| {
+        let s = track.wrap_s(c.s + c.s_dot * dt);
+        let t = c.t + c.t_dot * dt;
+        let (right, left) = corridor.limit_bounds(s);
+        let reach = hl + 0.5 * LON_ACCEL_ALLOWANCE * dt * dt;
+        let clearance = hw + SIDE_CLEARANCE_M + 0.5 * LAT_ACCEL_ALLOWANCE * dt * dt;
+        pit.in_limit_zone(track.wrap_s(s - reach), length)
+            && pit.in_limit_zone(track.wrap_s(s + reach), length)
+            && pit.contains(s, t, length)
+            && (t - clearance > left || t + clearance < right)
+    })
+}
+
+/// A follower sometimes slows for us while we are still holding our offset.
+/// Giving way to its *falling speed* then feeds our braking into its gap law.
+/// Check our own held trajectory, not the hypothetical return. Both cars are
+/// observed in the same delayed frame. Charge the full delay plus reaction
+/// and motion uncertainty; never gain longitudinal room by extrapolation.
+fn separated_follower(
+    i: &EngagementInput<'_>,
+    env: &AttackEnv<'_>,
+    side: f64,
+    age: f64,
+    ds: f64,
+    c: &NeighbourTruth,
+) -> bool {
+    let Some((_, path)) = env.lateral else {
+        return false;
+    };
+    let p = i.perceived;
+    let start = i.track.wrap_s(p.s);
+    let yaw = p.heading_error + env.trajectory.heading_offset_at(start);
+    let (hl, hw) = projected_half_extents(env.ego_half_length, env.ego_half_width, yaw);
+    let (lat, lon) = (yaw - p.sideslip).dsin_cos();
+    let (lat, lon) = (p.speed * lat, p.speed * lon);
+    let closing = c.s_dot - lon;
+    if ds >= -hl || c.yaw_rel.abs() > 0.25 || closing > MAX_CLOSING_MPS {
+        return false;
+    }
+    let (length, width) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+    let horizon = age + env.reaction_time.max(MIN_PREVIEW_S);
+    let rear_gap = -ds - hl - length - closing.max(0.0) * horizon;
+    let lateral_gap = (c.t - p.t).abs() - hw - width - ((lat - c.t_dot) * side).max(0.0) * horizon;
+    if rear_gap < 0.5 && lateral_gap < 0.4 {
+        return false;
+    }
+    let held_t = |s| {
+        clamp_target(
+            env.corridor,
+            Some(env.ego_half_width),
+            s,
+            env.trajectory.t_at(s) + path.dt(i.track, s),
+        )
+    };
+    // Retain the measured tracking error instead of snapping the ego onto
+    // a nominal line. The limit bounds include the actual usable kerbs.
+    let error = p.t - held_t(start);
+    (0..=4).all(|k| {
+        let dt = horizon * f64::from(k) / 4.0;
+        let s = i.track.wrap_s(p.s + lon * dt);
+        let t = held_t(s) + error;
+        let (right, left) = env.corridor.limit_bounds(s);
+        let yaw = (env.trajectory.heading_offset_at(s).dtan() + path.dt1(i.track, s)).datan();
+        let (l, w) = projected_half_extents(env.ego_half_length, env.ego_half_width, yaw);
+        let w = w.max(hw);
+        let rear =
+            -ds - closing.max(0.0) * dt - l.max(hl) - length - 0.5 * LON_ACCEL_ALLOWANCE * dt * dt;
+        let side_gap =
+            (c.t + c.t_dot * dt - t) * side - width - w - 0.5 * LAT_ACCEL_ALLOWANCE * dt * dt;
+        t - w >= right && t + w <= left && (rear > BODY_RESERVE_M || side_gap > BODY_RESERVE_M)
+    })
+}
+
+impl EngagementMachine {
+    pub(super) fn apply_release_pace(
+        &mut self,
+        i: &EngagementInput<'_>,
+        env: &AttackEnv<'_>,
+        offset: f64,
+        since: u64,
+        opponent: u32,
+    ) {
+        let p = i.perceived;
+        let v = p.speed.max(0.0);
+        let side = (env.scenario_offset - offset).signum();
+        let age = i.view.snapshot().age_ticks().unwrap_or(0) as f64 * SIM_DT;
+        let fresh = env.view_fresh && age <= FRESH_VIEW_S;
+        let ahead = |c: &NeighbourTruth| i.track.signed_delta_s(p.s, c.s);
+        let in_pit =
+            |c: &NeighbourTruth| fresh && separated_pit_traffic(i.track, env.corridor, c, age);
+        // Preserve the immediate, high-grip release for a fully trailing
+        // non-closing neighbour. More ambiguous pairs require proof below.
+        let (ego_length, ego_width) =
+            projected_half_extents(env.ego_half_length, env.ego_half_width, p.heading_error);
+        let frame = i.track.frame_at(p.s);
+        let holding_clear = self.clear_road_release
+            && self.return_decision == "path_in_motion"
+            && i.mode == DriverMode::FreeAir
+            && fresh
+            && p.heading_error.abs() <= 0.18
+            && i.speed_profile.v_at(p.s) >= 35.0
+            && p.t - ego_width >= -frame.width_right + 0.3
+            && p.t + ego_width <= frame.width_left - 0.3
+            && !i
+                .view
+                .cars()
+                .iter()
+                .any(|other| (0.0..=30.0).contains(&ahead(other)));
+        let peers = i.view.cars().iter().filter_map(|c| {
+            if side * (c.t - p.t) <= 0.0 {
+                return None;
+            }
+            let ds = ahead(c);
+            if ds.abs() > v.max(15.0) || in_pit(c) {
+                return None;
+            }
+            if holding_clear
+                && c.id != opponent
+                && c.yaw_rel.abs() <= 0.25
+                && c.s_dot <= self.ego_sdot + 0.1
+            {
+                let (l, _) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+                let closing = (c.s_dot - self.ego_sdot).max(0.0);
+                if -ds - ego_length - l - closing * (age + 0.65) >= 0.1 {
+                    return None;
+                }
+            }
+            Some((ds, c))
+        });
+        let Some((_, peer)) = peers.clone().min_by(|a, b| a.0.abs().total_cmp(&b.0.abs())) else {
+            return;
+        };
+        let prior = self.rear_proof.take().filter(|proof| {
+            proof.last + 1 == i.tick && proof.since == since && proof.peer == peer.id
+        });
+        // On a corner exit the profile is already rising ahead. Recognise
+        // the emerging low-speed obstruction before the chasing car reaches
+        // the quarter panel, while it is still safe to hold the current line.
+        let current = i.speed_profile.v_at(p.s);
+        let preview = i.speed_profile.v_at(i.track.wrap_s(p.s + look_ahead(v)));
+        let backing_up = v < current * PACE_MIN && v < current.max(preview) * QUEUE_PACE_RATIO;
+        if self.ownership
+            && fresh
+            && i.mode == DriverMode::FreeAir
+            && (self.return_decision == "traffic"
+                || (self.return_decision == "path_in_motion" && !i.early_field))
+            && p.heading_error.abs() < 0.2
+            && (prior.is_some_and(RearProof::ready) || backing_up)
+            && !i
+                .view
+                .cars()
+                .iter()
+                .any(|c| (0.0..=v.max(15.0)).contains(&ahead(c)) && !in_pit(c))
+            && peers
+                .into_iter()
+                .all(|(ds, c)| c.id != opponent && separated_follower(i, env, side, age, ds, c))
+        {
+            let proof = RearProof {
+                since,
+                peer: peer.id,
+                last: i.tick,
+                started: prior.map_or(i.tick, |prev| prev.started),
+            };
+            self.rear_proof = Some(proof);
+            if proof.ready() {
+                self.decision = "release_rear_progress";
+                return;
+            }
+        }
+        // G2 amendment 4c: ownership-on does not ratchet the cap down below
+        // 15 m/s when we have already slowed further.
+        let cap = (peer.s_dot - ABORT_DROP_MPS).max(15.0);
+        self.abort_cap = Some(if self.ownership { cap } else { v.min(cap) });
+        self.decision = "release_yield";
+    }
+}
