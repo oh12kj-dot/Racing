@@ -1119,6 +1119,12 @@ impl Driver {
                 // All visible peers, to detect a different bound replacing #2.
                 for c in view.relative_cars(obs.track) {
                     path.trace_peer_route(obs.sim_tick, obs.ego_id + 1, &c, stock.v_safe_car, stock.v_safe);
+                    if c.id == 1 && (800..=850).contains(&obs.sim_tick) {
+                        path.trace_same_time_route(
+                            obs.sim_tick, obs.ego_id + 1, &c, stock.v_safe_car,
+                            self.lead_model.decel(c.id), 12.0, a_brake_straight, tau,
+                        );
+                    }
                 }
             }
             // Observe only before the original 280 m drift begins, on a settled,
