@@ -23,6 +23,18 @@ $Archive = if ($Config -eq "Shipping") {
 } else { Join-Path $OutDir "package_$Config" }
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $Log = Join-Path $OutDir "m5_package_$Config.log"
+# Retention (2026-12-15): the UAT staging dir ($Archive.stage, Shipping only) is an
+# intermediate copy of the archive; leaving it doubles every package's footprint in
+# target/app1. Remove this run's staging dir on success paths only (kept on failure
+# for debugging). Cleanup failure must never fail a verified build.
+function Remove-Stage([string]$StagePath) {
+    if ($StagePath -and (Test-Path -LiteralPath $StagePath)) {
+        try {
+            Remove-Item -LiteralPath $StagePath -Recurse -Force -ErrorAction Stop
+            Write-Output "removed staging dir $StagePath"
+        } catch { Write-Warning "could not remove staging dir ${StagePath}: $_" }
+    }
+}
 
 foreach ($F in @("target\release\sim_ffi.dll", "target\release\sim_ffi.dll.lib")) {
     if (-not (Test-Path (Join-Path $Repo $F))) {
@@ -52,6 +64,12 @@ $Code = $LASTEXITCODE
 if ($Code -ne 0) {
     Write-Output "package exit=$Code log=$Log"
     exit $Code
+}
+# UAT can return success after silently substituting the checkerboard default
+# material. Treat failures of the authored track materials as package failures.
+if (Select-String -LiteralPath $Log -Pattern 'Failed to compile Material /Game/Spike/Materials/(M_AoyamaGround|Aoyama/M_AoyamaSurface)' -Quiet) {
+    Write-Error "Aoyama track material compilation failed; see $Log"
+    exit 4
 }
 
 $Game = Join-Path $Archive "Windows\RaceSpectator"
@@ -140,6 +158,7 @@ if ($Config -ne "Shipping" -or $NoMirror) {
     $Exe = Join-Path $Archive "Windows\RaceSpectator.exe"
     $Size = (Get-ChildItem -Recurse (Join-Path $Archive "Windows") | Measure-Object -Sum Length).Sum
     Write-Output ("package exit=0 exe={0} size_mb={1:N0} log={2}" -f $Exe, ($Size / 1MB), $Log)
+    Remove-Stage "$Archive.stage"
     exit 0
 }
 $Dist = Join-Path $Repo "dist\RaceSpectator"
@@ -161,4 +180,5 @@ if ($Shortcut) {
 }
 $Size = (Get-ChildItem -Recurse $Dist | Measure-Object -Sum Length).Sum
 Write-Output ("package exit=0 exe={0} size_mb={1:N0} log={2}" -f $Exe, ($Size / 1MB), $Log)
+Remove-Stage "$Archive.stage"
 exit 0

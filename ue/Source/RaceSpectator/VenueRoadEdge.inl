@@ -61,6 +61,14 @@ struct FRoadEdgeArt
         const FVector2D Box[]={{U0,V0},{U1,V0},{U1,V1},{U0,V1}};
         return Patch(Out,Q,MakeArrayView(Box),Lift);
     }
+    // Pointed ends so a raked pass fades out instead of ending in a square cut.
+    static bool Streak(FStrip& Out,const FVenueSurfaceQuad& Q,double U0,double U1,double V0,double V1,double Lift)
+    {
+        if (U1<=U0 || V1<=V0) { return false; }
+        const double Um0=U0+0.22*(U1-U0), Um1=U1-0.22*(U1-U0), Vm=0.5*(V0+V1);
+        const FVector2D Shape[]={{U0,Vm},{Um0,V0},{Um1,V0},{U1,Vm},{Um1,V1},{Um0,V1}};
+        return Patch(Out,Q,MakeArrayView(Shape),Lift);
+    }
     static double Rand(uint32 N)
     {
         N=(N^(N>>16u))*0x7feb352du;
@@ -131,6 +139,31 @@ struct FRoadEdgeArt
                     const FVector2D Grain[]={{0.10,V},{0.72,V-0.008},{0.94,V+0.006},{0.36,V+0.022}};
                     Counts.Gravel+=Patch(Parts[GravelDarker],Q,MakeArrayView(Grain),0.90) ? 1 : 0;
                 }
+            }
+            else if(!bLegacySurfaceMarks && Q.Material==2 && Width>3.0)
+            {
+                // Textured gravel: short raked passes left by a maintenance
+                // vehicle (a groove with a pale ridge beside it) and a thin
+                // pale deposit against the outer edge. Positions are
+                // deterministic per quad and change at each seam, so the
+                // result reads as separate passes, not a repeated pattern.
+                if(Rand(Pattern+7)>0.40)
+                {
+                    const int32 Lines=2+static_cast<int32>(Rand(Pattern+8)*2.99);
+                    const double U0=0.03+0.12*Rand(Pattern+14), U1=0.80+0.17*Rand(Pattern+15);
+                    const double Base=0.16+0.50*Rand(Pattern+9);
+                    for(int32 K=0; K<Lines; ++K)
+                    {
+                        const double V=Base+K*0.36/Width;
+                        if(V+0.12/Width>0.88) { break; }
+                        const double A=U0+0.04*Rand(Pattern+60+K), B=U1-0.06*Rand(Pattern+70+K);
+                        Counts.Gravel+=Streak(Parts[GravelDarker],Q,A,B,V,V+0.055/Width,0.9) ? 1 : 0;
+                        Streak(Parts[GravelDust],Q,A,B,V+0.09/Width,V+0.15/Width,0.9);
+                    }
+                }
+                if(Rand(Pattern+33)>0.70)
+                    Counts.Gravel+=Streak(Parts[GravelDust],Q,0.10+0.2*Rand(Pattern+34),0.60+0.3*Rand(Pattern+35),
+                                        1.0-(0.30+0.25*Rand(Pattern+36))/Width,1.0-0.06/Width,0.9) ? 1 : 0;
             }
             // Textured curbs already have varied paint abrasion; no hard-edged duplicate marks.
             else if (bLegacySurfaceMarks && Q.Material<=1 && Width>0.10 && Rand(Pattern)>0.56)

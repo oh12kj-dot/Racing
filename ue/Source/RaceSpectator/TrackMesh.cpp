@@ -739,7 +739,7 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
     const FLinearColor EdgeColors[RoadEdgeParts] = {
         {0.215f,0.206f,0.180f}, {0.085f,0.11f,0.122f}, {0.038f,0.044f,0.046f},
         {0.14f,0.117f,0.10f}, {0.40f,0.33f,0.28f},
-        (TrackFinish ? FLinearColor(0.320f,0.252f,0.190f) : FLinearColor(0.43f,0.34f,0.25f)), (TrackFinish ? FLinearColor(0.274f,0.216f,0.165f) : FLinearColor(0.366f,0.287f,0.214f)), {0.105f,0.114f,0.123f},
+        (TrackFinish ? FLinearColor(0.330f,0.262f,0.198f) : FLinearColor(0.43f,0.34f,0.25f)), (TrackFinish ? FLinearColor(0.150f,0.118f,0.088f) : FLinearColor(0.366f,0.287f,0.214f)), {0.105f,0.114f,0.123f},
     };
     int32 PatchTriangles=0;
     if (bEdgeArt && EdgeArt.Counts.Areas>0)

@@ -352,7 +352,25 @@ bool FVenueScene::Build(UWorld* World, const FTrackGeometry& Track,bool bPolish)
     UMaterialInterface* TurfMaterial=LoadObject<UMaterialInterface>(nullptr,
         TEXT("/Game/Spike/Materials/M_AoyamaGround.M_AoyamaGround"));
     Mesh->CreateMeshSection_LinearColor(0,Turf.V,Turf.Tri,Turf.Normal,Turf.UV,Turf.Color,{},false);
-    if(TurfMaterial) Mesh->SetMaterial(0,TurfMaterial);
+    if(TurfMaterial)
+    {
+        UMaterialInstanceDynamic* TurfInstance=UMaterialInstanceDynamic::Create(TurfMaterial,Mesh);
+        if (bPolish && FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1)
+        {
+            const double Stations[]={1105.,2565.,3337.};
+            const double Laterals[]={-49.,-52.,-48.};
+            for (int32 I=0;I<3;++I)
+            {
+                const FVector P=Track.ToUe(Stations[I],Laterals[I]);
+                const FVector A=(Track.ToUe(Stations[I]+1.,0.)-Track.ToUe(Stations[I]-1.,0.)).GetSafeNormal2D();
+                TurfInstance->SetVectorParameterValue(*FString::Printf(TEXT("MownArea%d"),I+1),
+                    FLinearColor(float(P.X*.01),float(P.Y*.01),float(FMath::Atan2(A.Y,A.X)),0.f));
+            }
+            TurfInstance->SetScalarParameterValue(TEXT("MownEnabled"),
+                FParse::Param(FCommandLine::Get(),TEXT("SimAppNoMown")) ? 0.f : 1.f);
+        }
+        Mesh->SetMaterial(0,TurfInstance);
+    }
     else
     {
         auto* Fallback=UMaterialInstanceDynamic::Create(Master,Mesh);
