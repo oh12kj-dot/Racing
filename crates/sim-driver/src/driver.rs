@@ -22,7 +22,7 @@ use crate::interaction::{
     assess_with_fix, brake_accel, pair_without_waived, pressure_time_gap, reaction_lag,
     side_clearance_target_with_room, without_waived, EgoBody, GapLaw, PairReq, PathCtx,
 };
-use crate::lateral::{engagement_bounds, GridLane, PathOwner};
+use crate::lateral::{engagement_bounds, GridLane, LateralPath, PathOwner};
 use crate::lock_release::LockRelease;
 use crate::model::{DriverModel, DriverModelError, DriverState};
 use crate::perception::{NeighbourTruth, PerceivedGap, PerceivedSelf, Perception};
@@ -747,6 +747,42 @@ impl Driver {
             Some(r) => scenario_offset + r.offset,
             None => scenario_offset,
         };
+        let scenario_offset = if pit_cmd.is_none() && retire.is_none() && give_way.is_none() {
+            if self.planner.opening_hold().is_some() {
+                let s = obs.track.wrap_s(perceived.s);
+                let settled = matches!(
+                    self.planner.lateral_path(),
+                    Some((PathOwner::Scenario, LateralPath::Offset(p))) if p.is_complete(obs.track, s)
+                );
+                if settled && view_fresh && view.is_complete() && self.engagement.belief().is_none()
+                    && !self.yielding.is_active() && v_p > 10.0
+                {
+                    let t_ref = obs.trajectory.t_at(s);
+                    let radii = (perceived.t.min(t_ref), perceived.t.max(t_ref));
+                    // Retain the alternative if returning would cut through
+                    // a moving neighbour or slot right behind its bumper.
+                    let clear = !view.relative_cars(obs.track).any(|c| {
+                        let dt = 0.7;
+                        let future_ds = c.ds + (c.s_dot - v_p) * dt;
+                        let buffered = obs.ego_half_length + c.half_length + 0.38 * v_p;
+                        let widths = obs.ego_half_width + c.half_width + 0.55;
+                        let t_other = c.t + c.t_dot * dt;
+                        c.ds.max(future_ds) > -buffered && c.ds.min(future_ds) < buffered
+                            && c.t.min(t_other) < radii.1 + widths
+                            && c.t.max(t_other) > radii.0 - widths
+                    });
+                    if clear {
+                        self.planner.finish_opening_hold();
+                    }
+                }
+                scenario_offset + self.planner.opening_hold().unwrap_or(0.0)
+            } else {
+                scenario_offset
+            }
+        } else {
+            self.planner.finish_opening_hold();
+            scenario_offset
+        };
         // 安定化経路: 遅延 0 の最新真値を短いバッファに通す（0.08 s 相当）。
         self.stab_buffer.push_front(self.perception.latest());
         while self.stab_buffer.len() > self.stab_capacity {
@@ -833,6 +869,17 @@ impl Driver {
         if self.start_lanes && self.start_phase.is_none() {
             self.start_phase = Some(StartPhase { t0: obs.sim_tick });
         }
+        // The paired corridor is authored for Aoyama's start; do not
+        // substitute its geometry on other circuits or legacy presets.
+        let grid = if self.centre_grid {
+            GridLane::CentrePaired
+        } else if (self.green_prep.enabled || self.road_grid) && obs.track.name() == "Aoyama Ring" {
+            GridLane::Paired
+        } else {
+            GridLane::Reference
+        };
+        let opening_traffic = self.start_lanes && grid != GridLane::Reference
+            && self.planner.opening_traffic();
         let release_predicted = if self.tow_close {
             self.engagement.belief().and_then(|b| {
                 let target = self.engagement.target_offset().unwrap_or(obs.target_offset_m);
@@ -880,6 +927,7 @@ impl Driver {
             hazards: obs.track_hazards,
             pit_queue: obs.pit.is_some()
                 && self.pit.phase() == Some(crate::pit::PitPhase::Approach),
+            opening_traffic,
         };
         // Flagged cars (docs/stopped-car-on-track.md, Amendment 1): the path of the ego for the
         // approach cap and the pass by eye. Nothing below runs, and nothing is read, without a flag
@@ -1015,8 +1063,8 @@ impl Driver {
                     .follow_gap_fix
                     .0
                     .then(|| self.perception.preview_delay_ticks() as f64 * SIM_DT),
-                geom_ego_yaw: self.follow_gap_fix.1.then_some(psi_p),
-                road_grid: self.road_grid,
+                geom_ego_yaw: (self.follow_gap_fix.1 || opening_traffic).then_some(psi_p),
+                road_grid: self.road_grid || opening_traffic,
             };
             gap_fix_used = gap_fix;
             assess_with_fix(
@@ -1428,7 +1476,7 @@ impl Driver {
         // overlapping car the target is returned unchanged.
         // The observer reports heading error against its *racing line*. Other bodies
         // use the track tangent. Project both footprints in that same coordinate frame.
-        let body_yaw = if self.road_grid {
+        let body_yaw = if self.road_grid || opening_traffic {
             wrap_angle(perceived.heading_error + obs.trajectory.heading_offset_at(s_p))
         } else {
             perceived.heading_error
@@ -1553,47 +1601,57 @@ impl Driver {
         // 新規開始する横経路の所有者タグ（値・分岐には影響しない。TASK-4-8 B2-1）。
         self.planner.set_target_owner(target_owner);
         if self.start_lanes {
-            // The paired corridor is authored for Aoyama's start; do not
-            // substitute its geometry on other circuits or legacy presets.
-            let grid = if self.centre_grid {
-                GridLane::CentrePaired
-            } else if (self.green_prep.enabled || self.road_grid) && obs.track.name() == "Aoyama Ring" {
-                GridLane::Paired
-            } else {
-                GridLane::Reference
-            };
-            let paired_start = grid != GridLane::Reference;
             self.planner.set_grid_lane(grid);
             // APP1 S10 (Opus 2026-12-09). A triggered lane merge starts only when nothing is beside
             // it ([`start_merge_clear`]). The S8a yield (v >= 30) runs while the car is within
             // 1000 m of its slot.
             let v = perceived.speed.max(0.0);
             let t_line = |ds: f64| obs.trajectory.t_at(obs.track.wrap_s(perceived.s + ds));
-            let clear = match self.planner.lane_merge_span(
-                obs.track,
-                obs.trajectory,
-                perceived.s,
-                perceived.t,
-                v,
-                self.model.reaction_time,
-                envelope,
-            ) {
-                None => true,
-                Some(span) => {
-                    let clear = start_merge_clear(
-                        v,
-                        obs.ego_half_length,
-                        obs.ego_half_width,
-                        span,
-                        view.relative_cars(obs.track),
-                    );
-                    if !clear && self.planner.lane_merge_wanted(obs.track, perceived.s, v) {
-                        self.diag_gate[2] += 1;
+            if grid == GridLane::Reference {
+                let clear = match self.planner.lane_merge_span(
+                    obs.track, obs.trajectory, perceived.s, perceived.t, v,
+                    self.model.reaction_time, envelope,
+                ) {
+                    None => true,
+                    Some(span) => {
+                        let clear = start_merge_clear(
+                            v, obs.ego_half_length, obs.ego_half_width, span,
+                            view.relative_cars(obs.track),
+                        );
+                        if !clear && self.planner.lane_merge_wanted(obs.track, perceived.s, v) {
+                            self.diag_gate[2] += 1;
+                        }
+                        clear
                     }
-                    clear
+                };
+                self.planner.set_lane_gap_clear(clear);
+            } else if view_fresh && view.is_complete()
+                && obs.sim_tick % 9 == self.perception.preview_delay_ticks() as u64 % 9
+                && !near_hazard.is_some_and(|h| h.yellow) && !self.yielding.is_active()
+                && pit_cmd.is_none() && retire.is_none() && rejoin_cmd.is_none()
+                && !self.engagement.needs_return()
+            {
+                if let Some((PathOwner::Scenario, LateralPath::Lane(lane))) = self.planner.lateral_path() {
+                    let search = crate::start_racecraft::Opening {
+                        track: obs.track,
+                        trajectory: obs.trajectory,
+                        profile: obs.speed_profile,
+                        envelope,
+                        perceived: &perceived,
+                        reaction: self.model.reaction_time,
+                        leads: &self.lead_model,
+                        half_length: obs.ego_half_length,
+                        half_width: obs.ego_half_width,
+                    };
+                    let may_release = !lane.paired_hold(obs.track, s_p)
+                        && intent.avoidance.is_none();
+                    if let Some(path) = search.choose(
+                        lane, view.relative_cars(obs.track), opening_traffic, may_release,
+                    ) {
+                        self.planner.set_opening_path(path, obs.track, s_p, v);
+                    }
                 }
-            };
-            self.planner.set_lane_gap_clear(clear);
+            }
             // The yield range is latched off once passed (the wrapped distance would restart it
             // after half a lap).
             if self
@@ -1603,52 +1661,21 @@ impl Driver {
             {
                 self.start_yield_over = true;
             }
-            // There is no crossing merge to yield to while both cars are
-            // holding their launch lanes. Standard lead/avoidance still runs.
-            let mut yield_is_parallel = false;
-            let yield_cap = if !self.planner.paired_hold(obs.track, perceived.s)
+            // A paired-grid neighbour does not owe the solo line a merge.
+            // Its actual motion is handled by the ordinary approach bound.
+            let yield_cap = if grid == GridLane::Reference
                 && !self.start_yield_over
                 && self.planner.start_distance(obs.track, perceived.s).is_some()
             {
-                // Y1: the ego's own lateral speed (perceived state only; +t is left).
-                let ego_t_dot = {
-                    let psi = wrap_angle(
-                        perceived.heading_error
-                            + obs.trajectory.heading_offset_at(obs.track.wrap_s(perceived.s)),
-                    );
-                    v * psi.sin()
-                };
-                let crossing: Option<f64> = None;
-                let _ = ego_t_dot;
-                let result = start_yield(
+                start_yield(
                     perceived.t,
                     v,
                     obs.ego_half_length,
                     obs.ego_half_width,
                     view.relative_cars(obs.track),
                     t_line,
-                    crossing,
-                );
-                if paired_start && (280.0..=345.0).contains(&perceived.s) {
-                    yield_is_parallel = result.is_some_and(|(_, id)| {
-                        // A release on single-file traffic is different from
-                        // an isolated parallel pair. Preserve the stronger
-                        // yielding policy when another vehicle is within one
-                        // second of forward travel.
-                        let open_ahead = !view.relative_cars(obs.track).any(|c| {
-                            c.id != id && c.ds > 0.0 && c.ds <= v + obs.ego_half_length
-                        });
-                        open_ahead && view.relative_cars(obs.track)
-                            .find(|c| c.id == id)
-                            .is_some_and(|car| {
-                                parallel_launch_neighbour(
-                                    perceived.t, ego_t_dot, v,
-                                    obs.ego_half_length, obs.ego_half_width, &car,
-                                )
-                            })
-                    });
-                }
-                result
+                    None,
+                )
             } else {
                 None
             };
@@ -1657,7 +1684,7 @@ impl Driver {
                 self.diag_yield.1 = Some(id);
             }
             self.planner.set_start_yield_cap(yield_cap.map(|(y, _)| y));
-            self.planner.set_start_yield_coast(yield_is_parallel);
+            self.planner.set_start_yield_coast(false);
         }
         use crate::TargetRestriction as T;
         let rejoin_cap = rejoin_cmd.filter(|c| !c.settle).map(|c| c.speed_cap);

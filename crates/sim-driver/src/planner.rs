@@ -441,6 +441,9 @@ pub struct Planner {
     lane_hold_ticks: u32,
     /// APP1 S8: no car ahead is in the corridor of a lane merge starting now (set every tick).
     lane_gap_clear: bool,
+    /// Once a driver leaves grid-mode at a nonzero offset, this remains
+    /// the ordinary racing line request until its path back is free.
+    opening_hold: Option<f64>,
     /// APP1 S9: the start station of the grid lane (kept after the merge) [m].
     start_s0: Option<f64>,
     /// APP1 S10: distance run since the grid lane started [m] and the previous station.
@@ -560,9 +563,23 @@ impl Planner {
         self.grid_lane = grid;
     }
 
-    pub(crate) fn paired_hold(&self, track: &Track, s: f64) -> bool {
-        matches!(self.lateral, Some(LateralPath::Lane(l)) if l.paired_hold(track, s))
+    pub(crate) fn opening_traffic(&self) -> bool {
+        // One-way accumulated distance; unlike wrapped station this never
+        // re-enables launch assumptions on subsequent laps.
+        self.start_travel < 1000.0
     }
+
+    pub(crate) fn set_opening_path(&mut self, lane: LanePath, track: &Track, s: f64, v: f64) {
+        if let Some(merge) = lane.merge {
+            self.lane_merge_debug = Some((lane.x(track, s), v, 4));
+            self.opening_hold = (merge.target.abs() >= 0.05).then_some(merge.target);
+        }
+        self.lateral = Some(LateralPath::Lane(lane));
+    }
+
+    pub(crate) fn opening_hold(&self) -> Option<f64> { self.opening_hold }
+
+    pub(crate) fn finish_opening_hold(&mut self) { self.opening_hold = None; }
 
     /// APP1 S8: whether a lane merge starting now has its corridor clear of cars ahead.
     pub(crate) fn set_lane_gap_clear(&mut self, clear: bool) {
@@ -934,12 +951,17 @@ impl Planner {
                     if d1 < 0.5 * track.length() { d1 + track.length() } else { d1 }
                 });
                 if lp.is_complete(track, s) {
-                    self.lateral = None;
+                    self.lateral = self.opening_hold.map(|target| LateralPath::Offset(OffsetPath {
+                        start_s: s,
+                        start_offset: target,
+                        target,
+                        l_trans: CONSTANT_HOLD_SPAN_M,
+                    }));
                     self.owner = PathOwner::Scenario;
                 } else if lp.merge.is_none() {
                     let v0 = perceived.speed.max(0.0);
-                    let g = lp.g(x).0;
-                    let wanted = !lp.paired_hold(track, s) && lane_trigger(v0, x);
+                    let g = LateralPath::Lane(lp).dt(track, s);
+                    let wanted = !lp.is_paired() && lane_trigger(v0, x);
                     if self.start_travel >= lap1_end {
                         self.lateral = Some(LateralPath::Offset(OffsetPath {
                             start_s: s,
@@ -1046,7 +1068,9 @@ impl Planner {
         // 最終クランプ（唯一の出口）。縁石可の limits。
         // Engagement-owned paths (attack, alongside, return) clamp to the limits minus the
         // engagement margin (Phase 5 Amendment 2); every other owner clamps to the limits.
-        let engaged = (self.lateral.is_some() && self.owner == PathOwner::Engagement)
+        let engaged = (self.lateral.is_some() && (self.owner == PathOwner::Engagement ||
+            (self.opening_hold.is_some() && self.owner == PathOwner::Scenario &&
+             matches!(self.lateral, Some(LateralPath::Offset(_))))))
             .then_some(self.ego_half_width);
         let clamped = clamp_target(corridor, engaged, s, t_path);
         if !self.initialised {
@@ -1336,7 +1360,7 @@ impl Planner {
 
         // TASK-4-4 A-4（是正 8）: aim 点の横位置はクランプを迂回しない。
         let owner = self.owner;
-        let aim_engaged = (owner == PathOwner::Engagement).then_some(self.ego_half_width);
+        let aim_engaged = engaged;
         let offset = self.lateral.map(|p| {
             let aim_t_raw = trajectory.t_at(aim_s) + p.dt(track, aim_s);
             let engaged = aim_engaged;

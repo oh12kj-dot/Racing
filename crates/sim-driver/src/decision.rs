@@ -135,6 +135,8 @@ pub struct HazardContext<'a> {
     /// way to the box. A car on the pit surface is then not an Avoidance candidate: the ego
     /// queues behind it under the interaction law.
     pub pit_queue: bool,
+    /// Opening field: neighbours have not yet adopted the solo racing line.
+    pub opening_traffic: bool,
 }
 
 /// ラッチ中の回避対象（TASK-4-7b A-4）。
@@ -153,6 +155,7 @@ struct CandidateGeom {
     v_p: f64,
     yaw_line: f64,
     t_dot_line: f64,
+    opening_traffic: bool,
     t_pred: f64,
 }
 
@@ -167,9 +170,16 @@ fn candidate_geom(
     let hl_sum = ctx.ego_half_length + c.half_length;
     let (t_r, t_l) = ctx.corridor.limit_bounds(s_obj);
     let v_p = ctx.speed_profile.v_at(s_obj);
-    let h = ctx.trajectory.heading_offset_at(s_obj);
+    let h = if ctx.opening_traffic { 0.0 } else { ctx.trajectory.heading_offset_at(s_obj) };
     let yaw_line = wrap_angle(c.yaw_rel - h);
-    let t_dot_line = c.t_dot - c.s_dot * h.dtan();
+    // On the opening lanes, do not treat a neighbour running parallel to the
+    // pavement as a spin just because our solo trajectory crosses the track.
+    // Momentum across its own heading remains evidence of a slide.
+    let t_dot_line = if ctx.opening_traffic {
+        c.t_dot * yaw_line.dcos() - c.s_dot * yaw_line.dsin()
+    } else {
+        c.t_dot - c.s_dot * h.dtan()
+    };
     // 横予測は in-path 判定と同じ（クランプ付き）ドリフト（`predicted_drift`）。予測が
     // リミットより外へ外挿されることは禁じるが、既に外にいる車は実位置のまま扱う。
     let t_pred = clamp(c.t + predicted_drift(c, v_self), t_r.min(c.t), t_l.max(c.t));
@@ -181,6 +191,7 @@ fn candidate_geom(
         yaw_line,
         t_dot_line,
         t_pred,
+        opening_traffic: ctx.opening_traffic,
     }
 }
 
@@ -189,6 +200,9 @@ fn candidate_geom(
 /// 減速しても横の接触を防げず、ego をその車の速度へ貼り付けるだけになる。
 fn hazard_4_1_entry(c: &PerceivedCar, g: &CandidateGeom, v_self: f64) -> bool {
     g.gap > g.hl_sum
+        // At lights-out, a tiny difference in launch time or observation
+        // noise between two cars at rest is not an obstructing stopped car.
+        && (!g.opening_traffic || v_self - c.s_dot.max(0.0) >= 4.0)
         && c.s_dot < STOP_RATIO_THRESHOLD * g.v_p
         && c.s_dot < STOP_RATIO_THRESHOLD * v_self
 }
@@ -761,6 +775,7 @@ mod emergency_tests {
             v_p,
             yaw_line,
             t_dot_line: 0.0,
+            opening_traffic: false,
             t_pred: 0.0,
         }
     }
@@ -1008,6 +1023,7 @@ mod avoidance_path_tests {
                 avoidance_enabled: true,
                 hazards: &[],
                 pit_queue: false,
+                opening_traffic: false,
             }
         }
 
@@ -1060,6 +1076,33 @@ mod avoidance_path_tests {
             )
             .mode
         }
+    }
+
+    #[test]
+    fn opening_distinguishes_launch_noise_from_real_stall_and_spin() {
+        let fx = fx();
+        let mut ctx = fx.ctx();
+        ctx.opening_traffic = true;
+        let (_, view) = fx.view(0.0, 0.0);
+        let mut lead = view.relative_cars(&fx.track).next().expect("lead");
+        lead.ds = 16.0;
+        lead.s_dot = 0.0;
+        lead.t_dot = 0.0;
+        lead.yaw_rel = 0.0;
+        assert!(!stop_or_spin(&lead, S, 0.02, &ctx), "two cars waiting for clutch take-up");
+        assert!(stop_or_spin(&lead, S, 14.0, &ctx), "a stationary car in the opening still matters");
+        lead.s_dot = 45.0;
+        let slope_peak = (0..340).map(f64::from).max_by(|a,b| {
+            fx.trajectory.heading_offset_at(*a).abs()
+                .total_cmp(&fx.trajectory.heading_offset_at(*b).abs())
+        }).unwrap();
+        assert!(!stop_or_spin(&lead, slope_peak - lead.ds, 45.0, &ctx),
+            "the lead is not following the solo line and is not spinning");
+        lead.t_dot = 7.0;
+        assert!(stop_or_spin(&lead, slope_peak - lead.ds, 45.0, &ctx), "real sideways motion");
+        lead.t_dot = 0.0;
+        lead.yaw_rel = 0.9;
+        assert!(stop_or_spin(&lead, slope_peak - lead.ds, 45.0, &ctx), "real lost heading");
     }
 
     /// The lateral clearance at which the stopped car leaves the in-path relation.

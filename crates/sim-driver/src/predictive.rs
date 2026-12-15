@@ -434,7 +434,14 @@ impl LeadModel {
             }
 
             let hard_brake = st.decel_ticks >= ANOMALY_DECEL_TICKS;
+            // A field still winding up to race speed is not a field of
+            // breakdowns. This waiver only covers speed-based suspicion of a
+            // similarly paced car; actual stops, spins, braking and excursions
+            // are checked separately and still use the worst-case bound.
+            let winding_up = ctx.hazard.opening_traffic && v_c < 5.0
+                && v_c + 4.0 >= ctx.ego_speed;
             let too_slow = v_c < ANOMALY_SLOW_RATIO * st.pace * w.min_v
+                && !winding_up
                 && !(self.slow_accel_waiver && -st.decel >= SLOW_ACCEL_WAIVER_MPS2);
             let stop_spin = stop_or_spin(&c, ctx.ego_s, ctx.ego_speed, ctx.hazard);
             let outside = !ctx.track.is_within_limits(TrackCoord::new(s_abs, c.t));
