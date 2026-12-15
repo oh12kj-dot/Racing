@@ -130,5 +130,12 @@ if __name__=="__main__":
     a.output.parent.mkdir(parents=True,exist_ok=True)
     Image.fromarray(b).save(a.output)
     Image.fromarray(bake(a.size, seed=120261215)).save(a.output.with_name("T_AoyamaServiceAggregate.png"))
-    Image.fromarray(detail(a.size)).save(a.output.with_name("T_AoyamaDetail.png"))
+    surfaces=detail(a.size)
+    Image.fromarray(surfaces).save(a.output.with_name("T_AoyamaDetail.png"))
+    # Grass has its own filtered albedo and relief rather than reusing asphalt.
+    leaf=surfaces[:,:,2].astype(np.float32)/255.
+    gx=(np.roll(leaf,1,1)-np.roll(leaf,-1,1))*.55
+    gy=(np.roll(leaf,1,0)-np.roll(leaf,-1,0))*.55
+    grass=np.rint(np.clip(np.stack((leaf,.5+gx,.5+gy),axis=2),0,1)*255).astype(np.uint8)
+    Image.fromarray(grass).save(a.output.with_name("T_AoyamaGrass.png"))
     print(a.output,a.size,"albedo mean",round(float(b[:,:,0].mean())/255,4))

@@ -35,6 +35,7 @@ try:
     texture=import_map(raw)
     relief=import_map(raw.with_name("T_AoyamaDetail.png"))
     service_texture=import_map(raw.with_name("T_AoyamaServiceAggregate.png"))
+    import_map(raw.with_name("T_AoyamaGrass.png"))
     path=f"{folder}/{name}"
     if lib.does_asset_exist(path):
         mat=lib.load_asset(path)

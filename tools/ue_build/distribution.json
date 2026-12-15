@@ -109,7 +109,8 @@
       "Materials/Aoyama/M_AoyamaSurface",
       "Materials/Aoyama/T_AoyamaAggregate",
       "Materials/Aoyama/T_AoyamaDetail",
-      "Materials/Aoyama/T_AoyamaServiceAggregate"
+      "Materials/Aoyama/T_AoyamaServiceAggregate",
+      "Materials/Aoyama/T_AoyamaGrass"
     ],
     "build_aoyama_ground.py": [
       "Materials/M_AoyamaGround"
