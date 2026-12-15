@@ -302,6 +302,15 @@ pub struct Controller {
     u_hist: [f64; SENSE_DELAY_TICKS],
 }
 
+/// The preview may anticipate an upcoming shoulder, but its release must
+/// not move the target at the stabilisation station past the local edge.
+/// A preview already farther inboard stays intact; this changes neither
+/// the active path nor the traffic gate.
+fn bounded_tracking_target(raw: f64, preview_shift: f64, here: Option<(f64, f64)>) -> f64 {
+    let preview = raw + preview_shift;
+    here.map_or(preview, |(lo, hi)| clamp(preview, lo, hi))
+}
+
 impl Controller {
     /// Overtaking v3 A1: the tyre-saving level for the next update (0..1).
     /// Overtaking v3 S2 (`docs/overtaking-v3-s2.md`): the car follows its line by the measured
@@ -437,6 +446,24 @@ impl Controller {
         rng: &mut Rng,
         own_aero_wake: AeroWake,
     ) -> ControlInput {
+        self.update_with_bounds(
+            plan, perceived, stabilise, trajectory, track, state, rng, own_aero_wake, None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn update_with_bounds(
+        &mut self,
+        plan: &Plan,
+        perceived: &PerceivedSelf,
+        stabilise: &PerceivedSelf,
+        trajectory: &Trajectory,
+        track: &Track,
+        state: &DriverState,
+        rng: &mut Rng,
+        own_aero_wake: AeroWake,
+        tracking_bounds: Option<(f64, f64)>,
+    ) -> ControlInput {
         // ================= 横方向 =================
         // 設計契約 `docs/lateral-controller-redesign.md`（Amendment 2）: 横指令は
         //   δ = (1 − w)·δ_old + w·δ_new + δ_cs（逆操舵）+ ミスのバイアス + ノイズ、
@@ -556,7 +583,8 @@ impl Controller {
                 // 先読み点でコリドーのクランプが効いているときは、その分だけ追従経路をずらす
                 // （従来の Pure Pursuit は `aim_t`（クランプ済み）を狙っていた）。
                 let aim_s = track.wrap_s(plan.aim_s);
-                t_path += po.aim_t - (trajectory.t_at(aim_s) + po.lateral.dt(track, aim_s));
+                let shift = po.aim_t - (trajectory.t_at(aim_s) + po.lateral.dt(track, aim_s));
+                t_path = bounded_tracking_target(t_path, shift, tracking_bounds);
             }
             let e_y = clamp(stabilise.t - t_path, -STATE_CLAMP_EY_M, STATE_CLAMP_EY_M);
             // S2: in a steady turn the nose points inside the path by the sideslip the turn needs.
@@ -1063,6 +1091,20 @@ fn countersteer_gain(beta: f64, beta_lead: f64, beta_lim: f64, r_err: f64, speed
 #[cfg(test)]
 mod countersteer_tests {
     use super::*;
+
+    #[test]
+    fn preview_may_tighten_but_cannot_reopen_the_current_edge() {
+        let bounds = Some((-7.05, 7.05));
+        for sign in [-1.0, 1.0] {
+            let aim = |q, shift| bounded_tracking_target(q * sign, shift * sign, bounds);
+            assert_eq!(aim(8.6, 0.0), 7.05 * sign);
+            assert_eq!(aim(8.6, -0.4), 7.05 * sign);
+            assert_eq!(aim(7.0, -0.5), 6.5 * sign);
+            assert_eq!(aim(8.5, -2.0), 6.5 * sign);
+            assert_eq!(aim(3.0, 1.0), 4.0 * sign);
+        }
+        assert_eq!(bounded_tracking_target(9.0, -0.5, None), 8.5);
+    }
 
     #[test]
     fn braking_lead_requires_divergence_and_fades_out_at_low_speed() {

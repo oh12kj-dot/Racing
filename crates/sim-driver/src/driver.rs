@@ -1843,7 +1843,10 @@ impl Driver {
             }
         }
         self.controller.observe_grid(obs.state);
-        let mut input = self.controller.update(
+        let tracking_bounds = plan.offset.as_ref()
+            .filter(|p| self.road_grid && p.owner == PathOwner::Engagement)
+            .map(|_| engagement_bounds(obs.corridor, stabilise.s, obs.ego_half_width));
+        let mut input = self.controller.update_with_bounds(
             &plan,
             &perceived,
             &stabilise,
@@ -1852,6 +1855,7 @@ impl Driver {
             &self.state,
             &mut self.rng_precision,
             obs.own_aero_wake,
+            tracking_bounds,
         );
         use PedalRestriction as P;
         let mut pedal_source = self.controller.pedal_restrictions();

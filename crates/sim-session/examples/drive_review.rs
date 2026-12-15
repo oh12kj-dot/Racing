@@ -171,7 +171,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 m.contact_samples += 1;
                 m.pressure_kn_s += force / 60000.;
                 m.peak_kn = m.peak_kn.max(force * 0.001);
-                m.hard_samples += u64::from(force > 50000.);
+                if force > 50_000.0 {
+                    m.hard_samples += 1;
+                    let d = w.driver(id).unwrap();
+                    writeln!(
+                        log,
+                        "impact {:.3} {} s={s:.1} t={t:.1} v={speed:.1} hit={:.2} edge={edge:.2} paint={paint:.2} lead={:?} atk={} restr={:?}",
+                        secs(tick), i + 1, force / 1_000.0, d.safe_bound().1.map(|x| x + 1),
+                        d.engagement_status().decision, d.target_restriction()
+                    )?;
+                }
             }
             let c = &mut m.cars[i];
             c.observe_launch(tick, speed);
