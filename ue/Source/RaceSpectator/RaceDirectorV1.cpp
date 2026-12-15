@@ -389,10 +389,11 @@ void FRaceDirectorV1::Cut(const FDirectorInput& In, const FCandidate& C, double 
 {
 	const double T = In.T;
 	ECamKind Kind = KindFor(C, bSameStory, T);
-	if (!bSameStory && C.Kind == EStory::Leader && !C.bSwapWindow)
+	if (!bSameStory && !bUrgent && !C.bSwapWindow && T >= HeliAfterS && T - LastAutoHeliT >= HeliMinGapS)
 	{
-		// Rare aerial establishing shot for the leader (see HeliLeaderEvery).
-		if (++LeaderStoryCuts % HeliLeaderEvery == 0) { Kind = ECamKind::Heli; }
+		// Aerial establishing shot for the new story (see HeliAfterS/HeliMinGapS).
+		Kind = ECamKind::Heli;
+		LastAutoHeliT = T;
 	}
 	if (bHasShot && Current.Kind == ECamKind::Onboard)
 	{
@@ -516,7 +517,7 @@ void FRaceDirectorV1::ResetMemory()
 	LastOnboardEndT = -1e9;
 	OnboardTime = TotalTime = 0.0;
 	LeaderLockTau = 0.0;
-	LeaderStoryCuts = 0;
+	LastAutoHeliT = -HeliMinGapS;
 	ShownT.Reset();
 }
 

@@ -44,13 +44,16 @@ public:
 	static constexpr double OnboardMaxS = 6.0;
 	static constexpr double OnboardRestS = 40.0;
 	static constexpr double OnboardShare = 0.20;
-	// Tactical aerial establishing shot: every HeliLeaderEvery-th new Leader story
-	// opens from the air instead of trackside, for at most HeliMaxS (2026-12-15).
-	// At 5 the first auto aerial landed at t=285 s of the probe race (Leader
-	// stories are rare because Battle dominates), so viewers never saw it;
-	// 2 keeps it rare (max 8 s) but actually flowing (2026-12-15).
+	// Tactical aerial establishing shot (max HeliMaxS): the first new story
+	// opening at/after HeliAfterS and at least HeliMinGapS after the previous
+	// auto aerial opens from the air instead of its normal kind (2026-12-15).
+	// Counting Leader stories starved the shot: in packaged mixed-field races
+	// the Leader story may not reopen for 300 s+, so no aerial ever fired
+	// (editor L_Spike probes looked fine). The time gate matches how real
+	// broadcasts space helicopter establishing shots.
 	static constexpr double HeliMaxS = 8.0;
-	static constexpr int32 HeliLeaderEvery = 2;
+	static constexpr double HeliAfterS = 60.0;
+	static constexpr double HeliMinGapS = 120.0;
 
 	void SetRigs(TArray<double> InRigS, double InLapLength) override { Rigs.SetRigs(MoveTemp(InRigS), InLapLength); }
 	bool Update(const FDirectorInput& In) override;
@@ -101,7 +104,7 @@ private:
 	TMap<int32, double> ShownT;      // car on air as main or Car2 -> last time
 	double SeekT = 0.0;
 	double LeaderLockTau = 0.0;
-	int32 LeaderStoryCuts = 0; // new Leader stories taken (drives the rare Heli shot)
+	double LastAutoHeliT = -HeliMinGapS; // last auto aerial opening (drives the Heli spacing)
 	static constexpr double LeaderHoldS = 10.0;
 	TArray<uint8> Served;            // per pass: bit 0 swap, bit 1 done window had a participant on air
 };
