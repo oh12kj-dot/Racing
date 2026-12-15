@@ -167,9 +167,17 @@ namespace
         else if(Type>=10)
         {
             if(Type==10) // release-lamp fixture; X is the upstream viewing axis
+            {
                 Shape.Box({-4.,-15.,-18.},{4.,15.,18.});
+                for(double Z:{-8.,8.})
+                {
+                    const int32 First=Metal.V.Num();
+                    Metal.Ring(4.01,5.50,7.6,0.,24);
+                    for(int32 I=First;I<Metal.V.Num();++I) Metal.V[I].Z+=Z;
+                }
+            }
             else if(Type==11 || Type==12)
-                Shape.Ring(3.9,5.5,8.5,0.,24);
+                Shape.Ring(5.69,5.96,7.25,0.,24);
             else if(Type==13 || Type==14) // two faces of the controller's paddle
             {
                 Shape.Ring(-1.,1.,12.5,0.,24);
@@ -211,7 +219,8 @@ namespace
             : Type==15 ? FLinearColor(.86f,.83f,.72f) : FLinearColor(.018f,.021f,.022f);
         if(!Shape.V.IsEmpty()) Shape.Add(P,Master,0,Type>=10 ? Signal : Type==2?FLinearColor(.20f,.10f,.025f):
             Type>=4 && Type<6?FLinearColor(.19f,.10f,.025f):FLinearColor(.018f,.021f,.022f));
-        if(!Metal.V.IsEmpty()) Metal.Add(P,Master,1,FLinearColor(.21f,.23f,.24f));
+        if(!Metal.V.IsEmpty()) Metal.Add(P,Master,1,
+            Type==10 ? FLinearColor(.050f,.053f,.054f) : FLinearColor(.21f,.23f,.24f));
         return P;
     }
 
@@ -444,9 +453,17 @@ namespace
     }
 }
 
-bool FPitCrewPlayback::Build(UWorld* World,const FTrackGeometry& Track,const FString& PitJson,bool bFormula)
+void FPitCrewPlayback::FFormulaSignal::SetCue(uint8 Value)
 {
-    bSingleSeater=bFormula;
+    if(Cue==Value) return;
+    Cue=Value;
+    if(auto* Lamp=Red.Get()) Lamp->SetVisibility(Cue==1);
+    if(auto* Lamp=Green.Get()) Lamp->SetVisibility(Cue==2);
+}
+
+bool FPitCrewPlayback::Build(UWorld* World,const FTrackGeometry& Track,const FString& PitJson,bool bFormula,bool bFormulaPitStops)
+{
+    bSingleSeater=bFormula && bFormulaPitStops;
     bFixedProbe=FParse::Param(FCommandLine::Get(),TEXT("SimAppFixedPitProbe"));
     if(!World || FParse::Param(FCommandLine::Get(),TEXT("SimAppNoPitCrew"))) return false;
     TSharedPtr<FJsonObject> Json;
@@ -477,6 +494,29 @@ bool FPitCrewPlayback::Build(UWorld* World,const FTrackGeometry& Track,const FSt
         Parent->RegisterComponent();
         if(auto* Mat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_VehicleMaster.M_VehicleMaster")))
         {
+            if(bFormula)
+            {
+                for(int32 Bay=0;Bay<BoxCount;++Bay)
+                {
+                    auto& Signal=FormulaSignals[Bay];
+                    const double S=BoxFirst+Bay*BoxSpacing+3.20;
+                    const FVector Centre=Track.ToUe(S,BoxT);
+                    const FVector Along=Flat(Track.ToUe(S+1.,BoxT)-Track.ToUe(S-1.,BoxT));
+                    const FVector Left=Flat(Track.ToUe(S,BoxT+1.)-Centre);
+                    const FVector Head=Track.ToUe(S,BoxT,2.09);
+                    const auto Fixture=[&](int32 Type,const FVector& At,const FVector& Dir,bool bVisible)
+                    {
+                        auto* Piece=BuildProp(Actor,Mat,Type);
+                        Piece->SetWorldLocationAndRotation(At,Dir.Rotation());
+                        Piece->SetVisibility(bVisible);
+                        return Piece;
+                    };
+                    Signal.Support=Fixture(16,Track.ToUe(S,BoxT+3.12),-Left,true);
+                    Signal.Housing=Fixture(10,Head,-Along,true);
+                    Signal.Red=Fixture(11,Head+FVector(0,0,8.),-Along,false);
+                    Signal.Green=Fixture(12,Head-FVector(0,0,8.),-Along,false);
+                }
+            }
             const auto Person=[&](double S,double T,double Offset,int32 Team,double Phase)
             {
                 const FVector C=Track.ToUe(S,T,0.);
@@ -758,6 +798,32 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
             }
         }
     }
+    if(bSingleSeater)
+    {
+        // Resolve a signal from the recorded bay occupant before allocating
+        // any animated crew slots. A working car wins over an arriving car.
+        int32 SignalCar[Cars];
+        for(auto& Car:SignalCar) Car=INDEX_NONE;
+        for(int32 Pass=0;Pass<2;++Pass)
+        for(int32 Car=0;Car<FMath::Min(int32(A.CarCount),Cars);++Car)
+        {
+            const int32 Bay=BayByCar[Car];
+            if(Bay!=INDEX_NONE && (ReadyByCar[Car]!=0)==(Pass!=0) && SignalCar[Bay]==INDEX_NONE)
+                SignalCar[Bay]=Car;
+        }
+        for(int32 Bay=0;Bay<BoxCount;++Bay)
+        {
+            const int32 Car=SignalCar[Bay];
+            uint8 Cue=0;
+            if(Car!=INDEX_NONE)
+            {
+                const double Since=SinceReleaseByCar[Car];
+                const bool bReleased=A.Status[Car].pit_phase==SIM_PIT_RELEASED;
+                Cue=bReleased && Since<.90 ? 2 : Since<0. ? 1 : 0;
+            }
+            FormulaSignals[Bay].SetCue(Cue);
+        }
+    }
     for(auto& Existing:Slot)
     {
         if(!Existing.bBuilt || Existing.Car==INDEX_NONE) continue;
@@ -801,8 +867,6 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                 for (int32 J=0;J<16;++J)
                     Crew.Prop[J]=J<8 ? FFormulaGrid::CreatePitWheel(Actor,J<4)
                                     : BuildProp(Actor,Mat,J<12 ? 4 : J<14 ? 9 : 17);
-                for(int32 K=16;K<19;++K) Crew.Prop[K]=BuildProp(Actor,Mat,K-6);
-                Crew.Prop[19]=BuildProp(Actor,Mat,16);
             }
             else
             {
@@ -869,12 +933,6 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
         };
         if (bSingleSeater)
         {
-            // Overhead housing faces the driver. Only a recorded release may show green.
-            const FVector Gantry=Geometry->ToUe(BoxS+3.20,BoxT,2.09);
-            Place(19,Geometry->ToUe(BoxS+3.20,BoxT+3.12),-Left);
-            Place(16,Gantry,-Along);
-            if(Since<0. || bSignalGreen)
-                Place(bSignalGreen?18:17,Gantry+FVector(0,0,bSignalGreen?-8.:8.),-Along);
             MarkCue(bSignalGreen,Since,Ready,Staging,bReleased);
             FormulaService(Crew,Car,Bay,Ready,Age,bOccupied,A,B,Alpha,Staging);
             continue;
@@ -2166,6 +2224,17 @@ void FPitCrewPlayback::WriteReport(const FString& Path) const
         SelectedGearCue,SelectedCuePhase,SelectedCrewRoute,int32(SelectedController));
     Report+=FString::Printf(TEXT("crew_red_samples=%d\ncrew_green_samples=%d\ncrew_premature_green=%d\nheld_withdrawal_samples=%d\ngt3_controller_samples=%d\n"),
         RedCueSamples,GreenCueSamples,PrematureGreen,HeldWithdrawalSamples,ControllerSamples);
+    int32 Fixtures=0,SignalRed=0,SignalGreen=0;
+    for(int32 Bay=0;Bay<BoxCount;++Bay)
+    {
+        const auto& Signal=FormulaSignals[Bay];
+        const auto* Head=Signal.Housing.Get();
+        const auto* Post=Signal.Support.Get();
+        if(Head && Head->IsVisible() && Post && Post->IsVisible()) ++Fixtures;
+        if(const auto* Lamp=Signal.Red.Get(); Lamp && Lamp->IsVisible()) ++SignalRed;
+        if(const auto* Lamp=Signal.Green.Get(); Lamp && Lamp->IsVisible()) ++SignalGreen;
+    }
+    Report+=FString::Printf(TEXT("formula_pit_fixtures=%d\nformula_pit_red=%d\nformula_pit_green=%d\n"),Fixtures,SignalRed,SignalGreen);
     for(int32 I=0;I<10;++I)
     {
         const auto& W=ProbeWorkers[I];
@@ -2184,4 +2253,5 @@ void FPitCrewPlayback::Stop()
 {
     if(auto* A=Owner.Get()) A->Destroy();
     Owner.Reset();
+    for(auto& Signal:FormulaSignals) Signal=FFormulaSignal{};
 }

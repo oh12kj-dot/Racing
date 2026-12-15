@@ -13,7 +13,7 @@ struct FTrackGeometry;
 class FPitCrewPlayback
 {
 public:
-    bool Build(UWorld* World,const FTrackGeometry& Track,const FString& PitJson,bool bFormula=false);
+    bool Build(UWorld* World,const FTrackGeometry& Track,const FString& PitJson,bool bFormula,bool bFormulaPitStops);
     void Apply(const FSimRecording& Recording,int64 Frame,int64 Next,double Alpha);
     bool FindService(const FSimRecording& Recording,int32 Ordinal,int64& At,int32& Car);
     bool Camera(int32 Car,FVector& Eye,FVector& Target,bool bProbe=false) const;
@@ -30,7 +30,7 @@ private:
     struct FSlot
     {
         RacePitCrew::FRig Rig[10];
-        TWeakObjectPtr<UProceduralMeshComponent> Prop[20];
+        TWeakObjectPtr<UProceduralMeshComponent> Prop[16];
         int32 Car=INDEX_NONE;
         bool bBuilt=false;
     };
@@ -49,6 +49,14 @@ private:
     static constexpr int32 Cars=24, Pool=8;
     TArray<FStop> Stops[Cars];
     FSlot Slot[Pool];
+    // Fixed Formula pit-box furniture is never owned by a reusable crew slot.
+    struct FFormulaSignal
+    {
+        TWeakObjectPtr<UProceduralMeshComponent> Support, Housing, Red, Green;
+        uint8 Cue=0; // 0: unlit, 1: hold, 2: release
+        void SetCue(uint8 Value);
+    };
+    FFormulaSignal FormulaSignals[Cars];
     FVector Eye[Cars],Target[Cars],ProbeEye=FVector::ZeroVector,ProbeTarget=FVector::ZeroVector;
     int32 ProbeCar=INDEX_NONE;
     bool bCamera[Cars]={},bWideCamera[Cars]={};
