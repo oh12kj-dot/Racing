@@ -59,6 +59,7 @@ impl Fx {
             avoidance_enabled: true,
             hazards: &[],
             pit_queue: false,
+        opener: false,
         }
     }
 

@@ -880,6 +880,11 @@ impl Driver {
             hazards: obs.track_hazards,
             pit_queue: obs.pit.is_some()
                 && self.pit.phase() == Some(crate::pit::PitPhase::Approach),
+            opener: self.start_lanes
+                && (self.centre_grid || (self.green_prep.enabled || self.road_grid)
+                    && obs.track.name() == "Aoyama Ring")
+                && self.start_phase.as_ref().is_some_and(|p| obs.sim_tick.saturating_sub(p.t0) <= 600)
+                && obs.track.signed_delta_s(0.0, s_p) < 290.0,
         };
         // Flagged cars (docs/stopped-car-on-track.md, Amendment 1): the path of the ego for the
         // approach cap and the pass by eye. Nothing below runs, and nothing is read, without a flag
@@ -1564,6 +1569,30 @@ impl Driver {
             };
             let paired_start = grid != GridLane::Reference;
             self.planner.set_grid_lane(grid);
+            if paired_start && view_fresh && view.is_complete()
+                && obs.sim_tick % 10 == self.perception.preview_delay_ticks() as u64 % 10
+                && !near_hazard.is_some_and(|h| h.yellow) && rejoin_cmd.is_none()
+                && pit_cmd.is_none() && retire.is_none() && !self.yielding.is_active()
+                && intent.avoidance.is_none() && !self.engagement.needs_return()
+                && !self.engagement.belief().is_some_and(|b| b.phase.in_attack())
+            {
+                if let Some((PathOwner::Scenario, crate::lateral::LateralPath::Lane(lane))) = self.planner.lateral_path() {
+                    let routes = crate::unfolding_start::Opening {
+                        track: obs.track, trajectory: obs.trajectory, corridor: obs.corridor,
+                        perceived: &perceived, profile: obs.speed_profile, envelope,
+                        leads: &self.lead_model,
+                        observed_lead: interaction.lead.map(|l| l.id),
+                        compressing: {
+                            let (free, gap) = self.planner.gap_speeds();
+                            gap + 1.5 < free
+                        },
+                        half_length: obs.ego_half_length, half_width: obs.ego_half_width,
+                    };
+                    if let Some(path) = routes.choose(lane, view.relative_cars(obs.track)) {
+                        self.planner.choose_start_ribbon(path);
+                    }
+                }
+            }
             // APP1 S10 (Opus 2026-12-09). A triggered lane merge starts only when nothing is beside
             // it ([`start_merge_clear`]). The S8a yield (v >= 30) runs while the car is within
             // 1000 m of its slot.

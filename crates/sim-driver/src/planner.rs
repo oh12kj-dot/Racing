@@ -564,6 +564,10 @@ impl Planner {
         matches!(self.lateral, Some(LateralPath::Lane(l)) if l.paired_hold(track, s))
     }
 
+    pub(crate) fn choose_start_ribbon(&mut self, lane: LanePath) {
+        self.lateral = Some(LateralPath::Lane(lane));
+    }
+
     /// APP1 S8: whether a lane merge starting now has its corridor clear of cars ahead.
     pub(crate) fn set_lane_gap_clear(&mut self, clear: bool) {
         self.lane_gap_clear = clear;

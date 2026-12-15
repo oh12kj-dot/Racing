@@ -50,6 +50,7 @@ mod risk;
 mod room;
 mod wet_room;
 mod snapshot;
+mod unfolding_start;
 #[cfg(test)]
 mod launch_sweep;
 mod traffic_gate;

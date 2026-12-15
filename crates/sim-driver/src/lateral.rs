@@ -221,6 +221,8 @@ pub struct LanePath {
     /// The car has run more than three quarters of a lap from `s0` (set by the planner).
     pub(crate) lapped: bool,
     paired_start: bool,
+    /// Settled travel distance of a chosen alternative launch ribbon.
+    alternate_until: Option<f64>,
     samples: [f64; LANE_SAMPLES],
     gs: [f64; LANE_SAMPLES],
     /// The merge, once triggered.
@@ -283,7 +285,7 @@ impl LanePath {
             samples[k] = t_ref;
             gs[k] = lane - t_ref;
         }
-        LanePath { s0, t_lane, length: track.length(), lapped: false, paired_start, samples, gs, merge: None }
+        LanePath { s0, t_lane, length: track.length(), lapped: false, paired_start, alternate_until: None, samples, gs, merge: None }
     }
 
     pub(crate) fn paired_hold(&self, track: &Track, s: f64) -> bool {
@@ -293,9 +295,44 @@ impl LanePath {
             && track.signed_delta_s(0.0, track.wrap_s(s)) < AOYAMA_PAIRED_TURN_EXIT_S
     }
 
+    pub(crate) fn alternate_available(&self, track: &Track, s: f64) -> bool {
+        self.paired_start && self.merge.is_none() && self.alternate_until.is_none()
+            && track.signed_delta_s(0.0, s) < 155.0
+    }
+
+    pub(crate) fn alternate(
+        mut self, track: &Track, trajectory: &Trajectory, corridor: &Corridor,
+        s: f64, t_candidate: f64, span: f64,
+    ) -> Self {
+        let x0 = self.x(track, s);
+        let end_slot = (t_candidate / 4.1).clamp(-1.0, 1.0) * LANE_PAIR_HALF_M;
+        self.alternate_until = Some(x0 + span);
+        for (k, g) in self.gs.iter_mut().enumerate() {
+            let x = k as f64 * LANE_DS_M;
+            if x <= x0 { continue; }
+            let q = ((x - x0) / span).clamp(0.0, 1.0);
+            let f = q * q * q * (10.0 - q * (15.0 - 6.0 * q));
+            let s_k = track.wrap_s(self.s0 + x);
+            let (r, l) = corridor.white_bounds(s_k);
+            let reserve = 0.50;
+            let (r, l) = (r + reserve, l - reserve);
+            if r + 2.0 * LANE_PAIR_HALF_M >= l { continue; }
+            let s_green = track.signed_delta_s(0.0, s_k);
+            let u = ((s_green - AOYAMA_PAIRED_TURN_EXIT_S) / AOYAMA_PAIRED_BLEND_M)
+                .clamp(0.0, 1.0);
+            let e = u * u * u * (10.0 - u * (15.0 - 6.0 * u));
+            let t_ref = trajectory.t_at(s_k);
+            let centre = t_ref.clamp(r + LANE_PAIR_HALF_M, l - LANE_PAIR_HALF_M);
+            let target = ((1.0 - e) * t_candidate + e * (centre + end_slot)).clamp(r, l);
+            *g += f * (target - t_ref - *g);
+        }
+        self
+    }
+
     pub(crate) fn race_ready(&self, track: &Track, s: f64) -> bool {
         self.is_complete(track, s)
-            || (self.paired_start && self.merge.is_none() && self.x(track, s) >= 38.0)
+            || (self.paired_start && self.merge.is_none() && self.x(track, s) >= 38.0
+                && self.alternate_until.is_none_or(|x| self.x(track, s) >= x))
     }
 
     /// Distance from the lane start [m]: unwrapped over a lap with `lapped`, never negative (before
@@ -458,6 +495,18 @@ impl LateralPath {
                     // Exact constant Frenet offset curvature, not a noisy
                     // second derivative of the difference to the eager line.
                     let frame = track.frame_at(s);
+                    if p.alternate_until.is_some() {
+                        let x = p.x(track, s);
+                        let (g, g1, g2) = p.g(x);
+                        let (b, b1, b2) = LanePath::cr(&p.samples, x);
+                        let t = g + b;
+                        let d = g1 + b1;
+                        let dd = g2 + b2;
+                        let k = frame.curvature;
+                        let a = (1.0 - k * t).max(0.5);
+                        let z = a * a + d * d;
+                        return (k * (a * a + 2.0 * d * d) + a * dd) / (z * z.sqrt());
+                    }
                     return frame.curvature / (1.0 - frame.curvature * p.t_lane).max(0.5);
                 }
                 let kappa = trajectory.curvature_at(s);
@@ -1999,6 +2048,26 @@ mod tests {
             for s in [310.0, 400.0, 500.0, 840.0] {
                 assert!((front.lane_t(s + 10.0) - back.lane_t(s + 150.0)).abs() < 1e-8);
             }
+        }
+    }
+
+    #[test]
+    fn alternative_stays_inside_a_driveable_paired_ribbon_after_the_opening() {
+        let fx = Fx::new();
+        let s0 = fx.track.wrap_s(-100.0);
+        let base = LanePath::new(
+            &fx.track, &fx.trajectory, &fx.corridor, s0, -2.117, 1.0, GridLane::CentrePaired,
+        );
+        let shift = base.alternate(&fx.track, &fx.trajectory, &fx.corridor, 35.0, 0.25, 60.0);
+        assert!(!shift.race_ready(&fx.track, 54.0));
+        assert!(shift.race_ready(&fx.track, 100.0));
+        assert!((shift.lane_t(125.0) - base.lane_t(125.0)).abs() < 1e-8);
+        assert!((shift.lane_t(220.0) - 0.25).abs() < 1e-8);
+        for x in (240..=1170).step_by(3) {
+            let s = fx.track.wrap_s(s0 + f64::from(x));
+            let (r, l) = fx.corridor.white_bounds(s);
+            let t = shift.lane_t(f64::from(x));
+            assert!(r + 0.27 <= t && t <= l - 0.27, "s={s} t={t} r={r} l={l}");
         }
     }
 
