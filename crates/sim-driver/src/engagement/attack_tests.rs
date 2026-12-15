@@ -2705,6 +2705,81 @@ fn a_legal_kerb_is_not_a_license_to_accelerate_further_off_the_road() {
     }
     assert_eq!(r.m.abort_speed_cap(), None);
     assert_eq!(r.m.target_offset(), Some(offset));
+
+    // Once separation is established a drift pauses acceleration, not
+    // a renewed bid against the slower rear car. A real overlap supersedes it.
+    sc.ego_heading_error = 0.02 - fx.trajectory.heading_offset_at(s);
+    r.step_mode(&sc, DriverMode::FreeAir);
+    assert_eq!(r.m.abort_speed_cap(), Some(sc.v));
+    sc.cars[1].1 = -1.5;
+    r.step_mode(&sc, DriverMode::FreeAir);
+    assert_eq!(r.m.abort_speed_cap(), Some(15.0));
+}
+
+/// A fraction of a fast section's reference pace can still be race
+/// speed. Require a plausible approach to the yield floor at current grip.
+#[test]
+fn a_slow_fraction_of_a_fast_profile_does_not_establish_a_queue() {
+    let fx = Fx::new();
+    for offset in [-1.6, 1.6] {
+        let mut sc = release_scene(&fx, offset);
+        sc.v = 23.0;
+        // A Formula car could physically brake this hard, but the
+        // distance to the floor at ordinary approach braking is too long.
+        sc.a_brake = 14.0;
+        sc.cars[1] = (2, -8.0, -offset, 22.0);
+        assert!(sc.v < fx.profile.v_at(sc.ego_s) * 0.6);
+        let mut r = held_release(&fx, offset, 1);
+        for _ in 0..24 {
+            r.step_mode(&sc, DriverMode::FreeAir);
+            assert_eq!(r.m.abort_speed_cap(), Some(21.0));
+        }
+
+        // At the same speed and gaps a driver with little deliverable
+        // braking cannot yet reach the floor within one response horizon.
+        sc.v = 18.0;
+        sc.cars[1].3 = 17.0;
+        sc.a_brake = 2.0;
+        for _ in 0..24 {
+            r.step_mode(&sc, DriverMode::FreeAir);
+            assert_eq!(r.m.abort_speed_cap(), Some(16.0));
+        }
+        sc.a_brake = A_BRAKE;
+        for _ in 0..24 {
+            r.step_mode(&sc, DriverMode::FreeAir);
+        }
+        assert_eq!(r.m.abort_speed_cap(), None);
+
+        // Once the two drivers have begun to escape, do not re-create
+        // the reciprocal cap when crossing the recognition threshold.
+        sc.v = 23.0;
+        sc.cars[1].3 = 22.0;
+        r.step_mode(&sc, DriverMode::FreeAir);
+        assert_eq!(r.m.abort_speed_cap(), None);
+        assert_eq!(r.m.target_offset(), Some(offset));
+    }
+}
+
+#[test]
+fn a_still_moving_lateral_path_needs_the_full_clear_road_buffer() {
+    let fx = Fx::new();
+    let mut sc = release_scene(&fx, 1.6);
+    sc.cars.push((3, 24.0, 0.0, 22.0));
+    let mut r = held_release(&fx, 1.6, 1);
+    for _ in 0..20 {
+        r.step_mode(&sc, DriverMode::FreeAir);
+        assert_eq!(r.m.status().return_decision, "path_in_motion");
+        assert_eq!(r.m.abort_speed_cap(), Some(15.0));
+    }
+    sc.cars[2].1 = 35.0;
+    for _ in 0..20 {
+        r.step_mode(&sc, DriverMode::FreeAir);
+    }
+    assert_eq!(r.m.abort_speed_cap(), None);
+    sc.cars[2].1 = 24.0;
+    r.step_mode(&sc, DriverMode::FreeAir);
+    assert_eq!(r.m.abort_speed_cap(), Some(15.0));
+    assert_eq!(r.m.target_offset(), Some(1.6));
 }
 
 #[test]
