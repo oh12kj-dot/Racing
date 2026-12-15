@@ -880,6 +880,11 @@ impl Driver {
             hazards: obs.track_hazards,
             pit_queue: obs.pit.is_some()
                 && self.pit.phase() == Some(crate::pit::PitPhase::Approach),
+            opener: self.start_lanes
+                && (self.centre_grid || (self.green_prep.enabled || self.road_grid)
+                    && obs.track.name() == "Aoyama Ring")
+                && self.start_phase.as_ref().is_some_and(|p| obs.sim_tick.saturating_sub(p.t0) <= 600)
+                && obs.track.signed_delta_s(0.0, s_p) < 290.0,
         };
         // Flagged cars (docs/stopped-car-on-track.md, Amendment 1): the path of the ego for the
         // approach cap and the pass by eye. Nothing below runs, and nothing is read, without a flag
@@ -1618,8 +1623,9 @@ impl Driver {
                     );
                     v * psi.sin()
                 };
-                let crossing: Option<f64> = None;
-                let _ = ego_t_dot;
+                // Do not treat adjacent launch traffic as crossing merely because
+                // each car could eventually return to the common solo line.
+                let crossing = paired_start.then_some(ego_t_dot);
                 let result = start_yield(
                     perceived.t,
                     v,
