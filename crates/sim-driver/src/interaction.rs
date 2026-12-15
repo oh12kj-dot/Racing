@@ -208,6 +208,26 @@ impl WorstCase {
 }
 
 impl Interaction {
+    /// Is the remaining bumper gap insufficient for a lift? Extrapolate
+    /// the observed deceleration no farther than one second or the leader's
+    /// stop. Ego braking starts after normal pedal/perception lag. Beyond
+    /// this horizon assume steady lead speed and shed remaining closing
+    /// speed at the ego's deliverable deceleration. SI units throughout.
+    pub(crate) fn coast_exhausts_gap(&self, lead: Lead, speed: f64, decel: f64) -> bool {
+        let rel = speed - lead.speed;
+        if lead.gap <= 0.0 || rel <= 1.0 || decel <= crate::predictive::OWN_BRAKING_DECEL_MPS2 {
+            return false;
+        }
+        let b = self.a_brake.max(1.0);
+        let horizon = crate::predictive::T_KEEP_BRAKING_S.min(lead.speed.max(0.0) / decel);
+        let braking = (horizon - self.tau).max(0.0);
+        let lost = rel * horizon + 0.5 * (decel * horizon * horizon - b * braking * braking);
+        let remaining = (rel + decel * horizon - b * braking).max(0.0);
+        // The leader can come to rest before we have reacted.
+        let lag_loss = remaining * (self.tau - horizon).max(0.0);
+        lead.gap <= D0_M + lost + lag_loss + remaining * remaining / (2.0 * b)
+    }
+
     /// No car in path.
     pub const fn none(a_brake: f64, tau: f64) -> Interaction {
         Interaction {
@@ -821,6 +841,19 @@ mod tests {
     use sim_math::DetMath;
     use sim_track::load_track;
     use std::path::PathBuf;
+
+    #[test]
+    fn ordinary_lifts_stay_soft_unless_a_braking_lead_uses_up_the_gap() {
+        let i = Interaction::none(8.5, 0.35);
+        let lead = Lead { id: 4, gap: 6.0, ds: 10.5, speed: 28.0 };
+        assert!(i.coast_exhausts_gap(lead, 34.0, 7.0));
+        assert!(!i.coast_exhausts_gap(Lead { gap: 30.0, ..lead }, 34.0, 7.0));
+        assert!(!i.coast_exhausts_gap(lead, 27.0, 7.0));
+        assert!(!i.coast_exhausts_gap(lead, 34.0, 0.0));
+        let stopped = Lead { speed: 0.0, gap: D0_M + 8.0, ..lead };
+        assert!(i.coast_exhausts_gap(stopped, 10.0, 7.0));
+        assert!(!Interaction::none(8.5, 0.0).coast_exhausts_gap(stopped, 10.0, 7.0));
+    }
 
     const EGO_HL: f64 = 2.4;
     const EGO_HW: f64 = 0.95;
