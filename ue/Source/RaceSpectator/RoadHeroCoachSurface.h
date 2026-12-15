@@ -515,6 +515,7 @@ namespace HeroRoad
 
         void CanopyShell(FMesh& M,FMesh& GlazingMesh) const
         {
+            CabinMirror(M,Canopy(P.FrontGlassStart+.11,0.),R8()?5:6);
             const auto Band=[&](FMesh& Out,int I,double TA,double TB,auto Range,FColor Tint){
                 Out.Patch(8,13,[&](int J,int K){
                     const double T=I+FMath::Lerp(TA,TB,J/7.);

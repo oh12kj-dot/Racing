@@ -872,31 +872,31 @@ struct FNewCoach
         // Keep it in the centre stack, away from the live driver's readout.
         const auto Map=[&](double Cy,double Cz,double Scale)
         {
-            const auto Point=[&](double U,double V,double Depth){
-                const double Y0=Cy+U*Scale;
-                const double X0=Mid?21.67:22.23+3.*(1.-Sq((Y0+18.)/35.));
-                return FVector(X0-Depth,Y0,Cz+V*Scale);
-            };
-            const auto Stroke=[&](double U,double V,double A,double B,double W,FColor Tint,double Depth=.08){
-                M.Line(Point(U,V,Depth),Point(A,B,Depth),-X,W*Scale,Tint);
-            };
-            const FColor MapLine(88,96,101,167),Water(40,88,114,142);
-            for(int I=0;I<5;++I)
+            const ConsoleArt::FPanel Pane{M,{Mid?21.57:25.11,Cy,Cz},Scale,Mid?0.:3.};
+            if(Mid)
             {
-                const double U=-6.3+2.45*I;
-                Stroke(U,-3.4,U+2.32,3.7,.085,MapLine);
+                // Day PCM page on the lower, separate flat unit.
+                Pane.Line(-7.05,0.,7.09,0.,8.51,FColor(131,144,143,19));
+                Pane.Line(-7.04,3.73,7.04,3.73,.934,FColor(58,65,74,19),.044);
+                Pane.Mark("NAV",-5.51,3.69,.584,ConsoleArt::Porcelain);
+                Pane.Mark("AOYAMA",4.42,3.69,.563,ConsoleArt::Porcelain);
+                ConsoleArt::Circuit({M,Pane.At(0.,-.45),5.27*Scale},FColor(162,57,47,19),true);
             }
-            for(double V:{-2.03,-.31,1.51,3.31}) Stroke(-6.67,V,6.28,V-.8,.09,MapLine);
-            Stroke(2.4,-3.64,3.6,.4,.45,Water,.16);
-            Stroke(3.6,.4,6.49,2.4,.46,Water,.16);
-            Stroke(-4.9,-2.9,-1.16,-.8,.31,Pixel,.21);
-            Stroke(-1.16,-.8,1.3,-.95,.31,Pixel,.22);
-            Stroke(1.3,-.95,2.7,2.6,.31,Pixel,.23);
-            Stroke(2.7,2.6,5.9,2.4,.31,Pixel,.24);
-            Stroke(-1.9,-1.71,-1.16,-.8,.44,Gold,.32);
-            Stroke(-1.16,-.8,-.36,-1.57,.44,Gold,.32);
-            Stroke(-7.6,-3.62,-7.6,3.66,.11,Slate);
-            for(int I=0;I<4;++I) Stroke(-8.51,2.81-1.87*I,-8.,2.81-1.87*I,.35,I==1?Gold:Ice);
+            else
+            {
+                // Night navigation wraps around the driver's continuous
+                // screen. Short longitudinal strokes follow the glass radius.
+                for(int K=0;K<8;++K)
+                {
+                    const double U=-6.51+1.67*K;
+                    Pane.Line(U,0.,U+1.69,0.,7.69,FColor(42,55,70,19));
+                }
+                for(int I=0;I<4;++I)
+                    Pane.Line(-7.31,2.81-1.87*I,-6.86,2.81-1.87*I,.37,I==1?Gold:ConsoleArt::Fog);
+                Pane.Mark("NAV",-4.98,3.10,.489,ConsoleArt::Porcelain);
+                ConsoleArt::Circuit({M,Pane.At(.14,0.,.044)+X*(Pane.Curve*Sq((Cy+.14*Scale+18.)/35.)),
+                    Scale*5.41,Pane.Curve},Pixel,false);
+            }
         };
 
         if(Mid)
@@ -974,7 +974,7 @@ struct FNewCoach
             const FVector P(20.8,V,Mid?54.:59.);
             M.Rod(P,P+X*2.4,2.44,Steel,18);
             M.Rod(P-X*.48,P+X*.06,2.22,Black,18);
-            InstrumentScale(M,P-X*.57,1.83,12,FColor(136,151,162,19));
+            ConsoleArt::Rotary(M,P-X*.534,2.20,V<0.?-1:1);
         }
         for(double V:{-48.,-37.,-26.})
         {

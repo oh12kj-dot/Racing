@@ -265,6 +265,7 @@ struct FCivicGr86Coach
     void Canopy()
     {
         M.Patch(27,39,[&](int J,int K){return Roof(1.-J/26.,K/19.-1.);},Paint);
+        CabinMirror(M,Glazing(true,.952,0.)-Z*.27,Civic?7:8);
         for(bool Front:{false,true})
         {
             const double W=Front?.964:Civic?.909:.819;
@@ -879,21 +880,15 @@ struct FCivicGr86Coach
         {
             M.Loft({{24.29,7.98,79.86,84.71},{26.45,7.45,78.86,85.45},
                     {34.04,7.55,79.36,84.55}},DashLower,.39,19);
-            // OEM-style two-row launcher. These are static colour samples
-            // on the display plane, not luminous dashes or a texture.
-            const FColor Tiles[]={ {74,88,99,158},{90,67,61,158},{100,70,66,158},{63,90,76,158},
-                 {55,74,88,158},{79,88,98,158},{62,75,93,158},{78,86,62,158} };
+            // Two rows of individually drawn launcher symbols and
+            // compact legends on the recessed panel, not repeated dashes.
+            const FColor Tiles[]={ {54,77,97,19},{98,66,59,19},{95,71,67,19},{55,86,69,19},
+                 {52,70,87,19},{75,85,96,19},{62,75,93,19},{78,86,62,19} };
             for(int R=0;R<2;++R) for(int C=0;C<4;++C)
             {
-                const double U=-7.62+C*3.61, V=Hz+2.06-R*3.72;
-                Quad(U-1.65,U+1.65,V-1.63,V+1.47,ScreenX-.132,Tiles[R*4+C]);
-                const FVector A(ScreenX-.194,U,V+.26);
-                const FColor Ink(158,164,172,175);
-                if(C==0) M.Rod(A-X*.022,A,.47,Ink,14);
-                else if(C==1) M.Line(A-Y*.42-Z*.39,A+Y*.45+Z*.42,-X,.157,Ink);
-                else for(int J=0;J<3;++J)
-                   M.Line(A+Y*(J*.32-.32)-Z*.29,A+Y*(J*.32-.32)+Z*(.2+.13*J),-X,.105,Ink);
-                M.Line(A-Y*.73-Z*1.11,A+Y*.73-Z*1.11,-X,.113,Ink);
+                const double U=-7.59+C*3.84, V=Hz+2.06-R*3.72;
+                Quad(U-1.75,U+1.75,V-1.63,V+1.58,ScreenX-.132,Tiles[R*4+C]);
+                ConsoleArt::Launcher({M,{ScreenX-.185,U,V}},R*4+C,ConsoleArt::Porcelain);
             }
             for(int K=0;K<5;++K)
             {
@@ -921,7 +916,12 @@ struct FCivicGr86Coach
         else
         {
             // The launch Japanese press car has a blank, optional head unit.
-            Quad(-9.22,9.22,Hz-3.92,Hz+3.92,ScreenX-.128,FColor(28,29,32,177));
+            Quad(-9.22,9.22,Hz-3.92,Hz+3.92,ScreenX-.128,FColor(25,31,36,133));
+            const ConsoleArt::FPanel Page{M,{ScreenX-.207,0.,Hz}};
+            Page.Mark("TRACK",-5.85,1.79,.968,ConsoleArt::Porcelain);
+            Page.Line(-8.21,.562,-3.44,.562,.137,ConsoleArt::Coral);
+            Page.Mark("AOYAMA",-5.85,-.79,.773,ConsoleArt::Fog);
+            ConsoleArt::Circuit({M,Page.At(2.69,-.04),5.29},FColor(200,211,214,19),false);
             for(double Side:{-1.,1.}) for(int K=0;K<3;++K)
             {
                 const double P=Hz+1.87-1.76*K;
@@ -1013,23 +1013,23 @@ struct FCivicGr86Coach
             const FVector A(21.18,U,Civic?62.69:63.78);
             M.Rod(A-X*.08,A+X*.61,2.68,Satin,24);
             M.Rod(A-X*.27,A+X*.12,2.32,Inset,24);
-            for(int K=0;K<13;++K){
-                const double V=(.37+.103*K)*UE_DOUBLE_PI;
-                const FVector R=Z*FMath::Cos(V)+Y*FMath::Sin(V);
-                M.Line(A-X*.30+R*1.89,A-X*.30+R*2.02,-X,.082,Satin);
-            }
+            ConsoleArt::Rotary(M,A-X*.335,2.32,U==0.?0:U<0.?-1:1,!Civic);
         }
         for(int K=0;K<8;++K){
             const double U=-9.38+2.68*K;
             M.Loft({{21.12,.72,57.51,58.61,U},{22.11,.86,57.4,58.76,U}},Inset,.32,10);
             M.Line({21.06,U-.3,58.04},{21.06,U+.3,58.04},-X,.096,Satin);
         }
-        M.Loft({{-89.,10.,17.,45.5},{-42.,11.7,17.,45.1},{0.,12.7,17.,52.4},
-                 {24.,13.8,16.,62.7},{38.,15.1,16.,68.7}},Alc,.34,22);
+        // The forward tunnel used to run straight through the controls,
+        // burying the lower halves of all three rotaries and the key bank.
+        M.Loft({{-89.,10.,17.,45.5},{-42.,11.7,17.,45.1},{0.,12.7,17.,50.3},
+                 {16.,13.4,16.,52.6},{22.,13.8,16.,55.41},{38.,15.1,16.,68.7}},Alc,.34,22);
+        M.Loft({{12.5,9.49,49.3,53.61},{18.,10.19,49.5,53.54},{22.5,10.81,49.8,55.76}},Inset,.30,24);
         for(double U:{-9.1,9.1})
             M.Rod({-44.,U,45.1},{10.,U*1.19,54.34},.61,Edge,10);
         M.Loft({{-2.8,6.27,47.8,52.12},{3.98,6.72,47.9,54.45},{13.,5.39,49.64,55.58}},Black,.24,22);
         M.Rod({4.3,0.,51.8},{3.05,0.,61.8},1.39,Black,15);
+        ConsoleArt::SelectorBoot(M,{4.19,0.,53.12},{3.34,0.,60.04},5.55,Accent);
         M.Oval({3.05,0.,63.06},{3.09,3.42,3.35},Civic?Steel:Hide,24);
         M.Line({2.1,-1.18,65.25},{3.84,1.18,65.25},Z,.21,Accent);
         if(!Civic) M.Rod({-24.,8.21,46.8},{-5.1,8.39,50.38},2.17,Hide,20,.82);
