@@ -160,11 +160,16 @@ private:
     TArray<float> Sine, Soft[RoadSportRoster::FamilyCount][EngineBandCapacity], Hard[RoadSportRoster::FamilyCount][EngineBandCapacity], PA[2], EngineTexture[RoadSportRoster::FamilyCount];
     static constexpr int32 MaxWordings=6, CrewSets=3, MaxReplies=3, NumberSlots=59;
     // Heap-held so the game mode's inline layout does not grow. Bank: voice-N(-vK)(-cS)(-mX).wav at
-    // BankAt(S,N,K,X) with K=0 for the plain wording; callout-N(-f).wav at CalloutAt(N-1,Female);
-    // reply-N-K(-cS)(-f).wav at ReplyAt(S,N,K-1,Female); num-*(-cS)(-f).wav at NumberAt(S,Slot,Female).
-    TArray<FCastClip> Bank, Callouts, Replies, Numbers;
+    // BankAt(S,N,K,X) with K=0 for the plain wording; the spoken car callout is two pieces played in
+    // sequence, calloutnum-N(-f).wav ("Car fourteen,") at CalloutNumberAt(N-1,Female) and
+    // calloutsur-P(-f).wav (the surname alone) at CalloutSurnameAt(P-1,Female), where P is the pool
+    // index RaceRoster drew for the car this race (names rotate between races, so number and surname
+    // are separate clips); reply-N-K(-cS)(-f).wav at ReplyAt(S,N,K-1,Female);
+    // num-*(-cS)(-f).wav at NumberAt(S,Slot,Female).
+    TArray<FCastClip> Bank, CalloutNumbers, CalloutSurnames, Replies, Numbers;
     static int32 BankAt(int32 Crew,int32 Cue,int32 K,uint8 Mask) { return ((Crew*CallCount+Cue)*(1+MaxWordings)+K)*4+Mask; }
-    static int32 CalloutAt(int32 Car,int32 Female) { return Car*2+Female; }
+    static int32 CalloutNumberAt(int32 Car,int32 Female) { return Car*2+Female; }
+    static int32 CalloutSurnameAt(int32 Pool,int32 Female) { return Pool*2+Female; }
     static int32 ReplyAt(int32 Crew,int32 Cue,int32 K,int32 Female) { return ((Crew*CallCount+Cue)*MaxReplies+K)*2+Female; }
     static int32 NumberAt(int32 Crew,int32 Slot,int32 Female) { return (Crew*NumberSlots+Slot)*2+Female; }
     const FCastClip& BankClip(int32 Crew,int32 Cue,int32 K,uint8 Mask) const;

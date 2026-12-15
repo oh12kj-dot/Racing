@@ -11,7 +11,7 @@ The simulator selects short, original clips from race telemetry. It never sends 
 
 ## Subtitles
 
-The packager ships the generated bilingual manifest alongside the matching WAVs (1200 from the current script; older 1136-, 166- or 78-clip banks still load). Its sample offsets match each cast variant, including individual radio turns. Enable either language in Settings: when both are on, English appears above smaller Japanese. Captions run even with the sound or voice bus muted. Pause, seek and non-1x playback do not leave an old caption on screen.
+The packager ships the generated bilingual manifest alongside the matching WAVs (1306 from the current script; older 1200-, 1136-, 166- or 78-clip banks still load). Its sample offsets match each cast variant, including individual radio turns. Enable either language in Settings: when both are on, English appears above smaller Japanese. Captions run even with the sound or voice bus muted. Pause, seek and non-1x playback do not leave an old caption on screen.
 
 ## Trigger scope
 
@@ -26,7 +26,9 @@ The switch transients are original synthesis, tuned with envelope and frequency 
 
 ## Car numbers and other wordings (December 2026)
 
-That step added 86 clips to the 80 base clips:, 38 other wordings of common broadcast cues (voice-N-vK.wav and voice-N-vK-mX.wav, "variant": K in the manifest), and a spoken car-number callout per car in a male and a female presenter voice (callout-N.wav and callout-N-f.wav, "Car fourteen, Nakamura." / 「14号車、ナカムラ。」). The names are the fictional roster in `ue/Source/RaceSpectator/RaceRoster.h`; the script's ROSTER table must match it.
+That step added 86 clips to the 80 base clips:, 38 other wordings of common broadcast cues (voice-N-vK.wav and voice-N-vK-mX.wav, "variant": K in the manifest), and a spoken car-number callout per car in a male and a female presenter voice (callout-N.wav and callout-N-f.wav, "Car fourteen, Nakamura." / 「14号車、ナカムラ。」).
+
+Since 2026-12-15 the callout is two clips played in sequence: a car-number piece (calloutnum-N(-f).wav, "Car fourteen," / 「14号車、」) and a surname piece (calloutsur-P(-f).wav, "Smith." / 「スミス。」). Driver names are the common names of each nation, drawn per race from a 53-surname pool by the race seed (`RaceRoster.h`); P is the pool index drawn for the car, and the script's POOL table must match `RaceRoster.h` in the same order. Banks rendered before this change carry a single `callout` entry per car instead; the game skips those entries (no spoken callout, subtitle tag shown) and loads the rest as before.
 
 - The game picks a wording per cue from the frame and the race seed, so a replay hears the same line.
 - For a broadcast cue about one car (pass, lead change, pit entry and so on) it plays the callout first, then the cue. Without callout files it shows the car tag in the subtitles instead ("#14 Nakamura | ..." / "14号車 ナカムラ｜...").
@@ -43,7 +45,7 @@ The script checks that it wrote exactly the number of clips `--count` prints.
 
 ## Ten variation ideas (December 13, 2026)
 
-`python tools/ue_build/render_race_speech.py --count` prints the bank size (1200 including the opening deck); it needs only NumPy. Every new file is optional: the game plays an older 1136-, 166- or 78-clip bank as before. See [race-voice-openings.md](../../docs/race-voice-openings.md) for the optional opening overlay.
+`python tools/ue_build/render_race_speech.py --count` prints the bank size (1306 including the opening deck); it needs only NumPy. Every new file is optional: the game plays an older 1200-, 1136-, 166- or 78-clip bank as before. `--reuse <dir>` reuses matching takes from an earlier bank (only the changed callout pieces are synthesized again). See [race-voice-openings.md](../../docs/race-voice-openings.md) for the optional opening overlay.
 
 1. More wordings for team radio (radio cues had one take each). Up to six other takes per cue: `voice-N-vK.wav`.
 2. No repeat: each cue skips the take it used last time; replies and joined broadcast takes do the same.

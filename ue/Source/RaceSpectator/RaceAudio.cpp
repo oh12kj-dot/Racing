@@ -1397,7 +1397,8 @@ void FRaceAudio::LoadExtraSpeech(const FString& Assets)
         V.RMS=float(FMath::Sqrt(Sum/FMath::Max(1,Float.Num())));
     };
     Bank.Reset(); Bank.SetNum(CrewSets*CallCount*(1+MaxWordings)*4);
-    Callouts.Reset(); Callouts.SetNum(MaxCars*2);
+    CalloutNumbers.Reset(); CalloutNumbers.SetNum(MaxCars*2);
+    CalloutSurnames.Reset(); CalloutSurnames.SetNum(RaceRoster::PoolCount*2);
     Replies.Reset(); Replies.SetNum(CrewSets*CallCount*MaxReplies*2);
     Numbers.Reset(); Numbers.SetNum(CrewSets*NumberSlots*2);
     bool NeededRadio[CrewSets][4]={};
@@ -1431,17 +1432,19 @@ void FRaceAudio::LoadExtraSpeech(const FString& Assets)
                     if(!K && !Crew) ++Base; else if(!Crew) ++Loaded; else ++Crews;
                 }
     }
+    const int32 PresenterFemale=(BroadcastMask&1)!=0 ? 1 : 0;
     for(int32 Car=0;Car<MaxCars;++Car)
-        for(int32 Female=0;Female<2;++Female)
-        {
-            FCastClip& V=Callouts[CalloutAt(Car,Female)];
-            if(Female!=((BroadcastMask&1)!=0 ? 1 : 0)) continue;
-            const FString Relative=Female
-                ? FString::Printf(TEXT("Audio/callout-%d-f.wav"),Car+1)
-                : FString::Printf(TEXT("Audio/callout-%d.wav"),Car+1);
-            Load(Assets/Relative,V,true);
-            Called+=!V.PCM.IsEmpty();
-        }
+    {
+        FCastClip& V=CalloutNumbers[CalloutNumberAt(Car,PresenterFemale)];
+        Load(Assets/FString::Printf(TEXT("Audio/calloutnum-%d%s.wav"),Car+1,PresenterFemale ? TEXT("-f") : TEXT("")),V,true);
+        Called+=!V.PCM.IsEmpty();
+    }
+    for(int32 Pool=0;Pool<RaceRoster::PoolCount;++Pool)
+    {
+        FCastClip& V=CalloutSurnames[CalloutSurnameAt(Pool,PresenterFemale)];
+        Load(Assets/FString::Printf(TEXT("Audio/calloutsur-%d%s.wav"),Pool+1,PresenterFemale ? TEXT("-f") : TEXT("")),V,true);
+        Called+=!V.PCM.IsEmpty();
+    }
     // Driver replies (idea 9) need the driver's voice, numbers (idea 6) the engineer's: load what this race's cars use.
     bool DriverFemale[CrewSets][2]={}, EngineerFemale[CrewSets][2]={};
     for(int32 Car=0;Car<MaxCars;++Car)
@@ -1476,7 +1479,7 @@ void FRaceAudio::LoadExtraSpeech(const FString& Assets)
             }
     }
     int64 Bytes=0;
-    for(const TArray<FCastClip>* Set:{&Bank,&Callouts,&Replies,&Numbers})
+    for(const TArray<FCastClip>* Set:{&Bank,&CalloutNumbers,&CalloutSurnames,&Replies,&Numbers})
         for(const FCastClip& V:*Set) Bytes+=V.PCM.Num()*int64(sizeof(int16));
     VoiceTrace+=FString::Printf(TEXT("voice_extra base=%d wordings=%d crew_clips=%d callouts=%d replies=%d numbers=%d bytes=%lld\n"),
         Base,Loaded,Crews,Called,Replied,Counted,Bytes);
@@ -1597,18 +1600,26 @@ void FRaceAudio::LoadSubtitleTimings(const FString& Assets)
     {
         const TSharedPtr<FJsonObject>* Object=nullptr;
         if(!Entry || !Entry->TryGetObject(Object) || !Object || !Object->IsValid()) continue;
-        int32 Cue=-1, Mask=0, Frames=0, SampleRate=0, Wording=0, Callout=0, Crew=0, Reply=0, Slot=-1;
+        int32 Cue=-1, Mask=0, Frames=0, SampleRate=0, Wording=0, CalloutNumber=0, CalloutSurname=0, Crew=0, Reply=0, Slot=-1;
         bool bFemale=false;
         const TArray<TSharedPtr<FJsonValue>>* Lines=nullptr;
         (*Object)->TryGetBoolField(TEXT("female"),bFemale);
         (*Object)->TryGetNumberField(TEXT("crew"),Crew);
         if(Crew<0 || Crew>=CrewSets) continue;
         FCastClip* Choice=nullptr;
-        if((*Object)->TryGetNumberField(TEXT("callout"),Callout))
+        if((*Object)->TryGetNumberField(TEXT("callout_number"),CalloutNumber))
         {
-            // Car-number callout (immersion idea 7): no cue, one line.
-            if(Callout<1 || Callout>MaxCars) continue;
-            Choice=&Callouts[CalloutAt(Callout-1,bFemale ? 1 : 0)];
+            // Spoken car-number piece of the callout ("Car fourteen,"): no cue, one line.
+            // (Banks rendered before the per-race name draw carry a single "callout" entry
+            // per car instead; those no longer match any clip and are skipped.)
+            if(CalloutNumber<1 || CalloutNumber>MaxCars) continue;
+            Choice=&CalloutNumbers[CalloutNumberAt(CalloutNumber-1,bFemale ? 1 : 0)];
+        }
+        else if((*Object)->TryGetNumberField(TEXT("callout_surname"),CalloutSurname))
+        {
+            // Spoken surname piece of the callout (pool index from RaceRoster): one line.
+            if(CalloutSurname<1 || CalloutSurname>RaceRoster::PoolCount) continue;
+            Choice=&CalloutSurnames[CalloutSurnameAt(CalloutSurname-1,bFemale ? 1 : 0)];
         }
         else if((*Object)->TryGetNumberField(TEXT("slot"),Slot))
         {
@@ -1829,18 +1840,21 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
         PickWording(Crew,Next,Loaded,Frame,Wording) : BankClip(Crew,Next,Wording=ForcedOpeningWording,Loaded);
     const uint64 Hash=SpeechHash(Frame,Next+101,VoiceSeed);
     TArray<FPiece,TInlineAllocator<4>> Pieces;
-    FSubtitleLine Name;
     bool bCallout=false;
     SpeechTagEn.Reset(); SpeechTagJa.Reset(); bTagEveryLine=false;
     if(Speech==ESpeech::Broadcast && NamesCar(Kind) && RaceRoster::Find(Car))
     {
-        // "Car fourteen, Nakamura." before the cue, in the presenter's voice for this race.
-        const int32 At=CalloutAt(Car,(BroadcastMask&1)!=0 ? 1 : 0);
-        const FCastClip* Call=Callouts.IsValidIndex(At) ? &Callouts[At] : nullptr;
-        if(Call && !Call->PCM.IsEmpty() && Frame-BroadcastLastName[Car]>=75*SimFrameHz)
+        // "Car fourteen, Smith." before the cue, in the presenter's voice for this race. The
+        // number and surname are separate clips (names rotate per race), each carrying its own
+        // caption line, so the composed callout needs no lead caption.
+        const int32 Female=(BroadcastMask&1)!=0 ? 1 : 0;
+        const int32 Pool=RaceRoster::PoolIndexOf(Car);
+        const FCastClip* CallNum=CalloutNumbers.IsValidIndex(CalloutNumberAt(Car,Female)) ? &CalloutNumbers[CalloutNumberAt(Car,Female)] : nullptr;
+        const FCastClip* CallSur=Pool>=0 && CalloutSurnames.IsValidIndex(CalloutSurnameAt(Pool,Female)) ? &CalloutSurnames[CalloutSurnameAt(Pool,Female)] : nullptr;
+        if(CallNum && CallSur && !CallNum->PCM.IsEmpty() && !CallSur->PCM.IsEmpty() && Frame-BroadcastLastName[Car]>=75*SimFrameHz)
         {
-            Pieces.Add({Call,0,Call->PCM.Num(),Rate*14/100});
-            Name.English=RaceRoster::SubtitleEn(Car); Name.Japanese=RaceRoster::SubtitleJa(Car);
+            Pieces.Add({CallNum,0,CallNum->PCM.Num(),Rate*10/100});
+            Pieces.Add({CallSur,0,CallSur->PCM.Num(),Rate*14/100});
             bCallout=true;
             BroadcastLastName[Car]=Frame;
         }
@@ -1901,7 +1915,7 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
             Pieces.Add({&Answer,0,Answer.PCM.Num(),0});
         }
     }
-    const FCastClip* Play=Pieces.Num()==1 && Pieces[0].Source==&Picked ? &Picked : Compose(Pieces,0,bCallout ? &Name : nullptr);
+    const FCastClip* Play=Pieces.Num()==1 && Pieces[0].Source==&Picked ? &Picked : Compose(Pieces,0,nullptr);
     Clip=Next; ActiveVoice=Play; ClipIndex=0; ClipPriority=Priority; LastCall=LastKind[Next]=Frame;
     if(bCast)
     {

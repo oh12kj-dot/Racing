@@ -368,14 +368,27 @@ def number_pieces():
 NUMBER_SLOTS = 59
 
 # Car-number callouts (immersion ideas 6 and 7): the presenter names the car before a cue about it.
-# Keep in step with ue/Source/RaceSpectator/RaceRoster.h (index = car number - 1). All names are invented.
-ROSTER = [
-    ("Takahashi", "タカハシ"), ("Brandvold", "ブランヴォル"), ("Fioravelli", "フィオラヴェリ"), ("Roussande", "ルサンド"),
-    ("Feldkamper", "フェルトカンパー"), ("Valderriba", "バルデリバ"), ("Ostervang", "エスターヴァン"), ("Van Doornik", "ファンドールニク"),
-    ("Solberget", "ソルベリエット"), ("Kreidlhof", "クライドルホフ"), ("Bergamont", "ベルガモン"), ("Lindqvarn", "リンドクヴァルン"),
-    ("Quinteras", "キンテラス"), ("Nakamura", "ナカムラ"), ("Dorrance", "ドランス"), ("Halmosi", "ハルモシ"),
-    ("Valcescu", "ヴァルチェスク"), ("Hayashi", "ハヤシ"), ("Askeby", "アスケビー"), ("Vossberger", "フォスベルガー"),
-    ("Duvernelle", "デュヴェルネル"), ("Carranzo", "カランソ"), ("Tammsaluk", "タムサルク"), ("Ocampera", "オカンペラ"),
+# The callout is two clips the game plays in sequence: a car-number piece ("Car fourteen,") and a
+# surname piece ("Smith."). Driver names rotate per race: RaceRoster draws 24 surnames from this
+# pool by the race seed, so the surname clips are keyed by pool index, not by car. Keep POOL in step
+# with ue/Source/RaceSpectator/RaceRoster.h (same order): common surnames of each nation.
+POOL = [
+    ("Tanaka", "タナカ"), ("Suzuki", "スズキ"), ("Yamamoto", "ヤマモト"),
+    ("Smith", "スミス"), ("Johnson", "ジョンソン"), ("Williams", "ウィリアムズ"), ("Brown", "ブラウン"),
+    ("Schneider", "シュナイダー"), ("Fischer", "フィッシャー"), ("Weber", "ヴェーバー"), ("Hoffmann", "ホフマン"),
+    ("Martin", "マルタン"), ("Bernard", "ベルナール"), ("Dubois", "デュボワ"), ("Moreau", "モロー"),
+    ("Rossi", "ロッシ"), ("Russo", "ルッソ"), ("Ferrari", "フェラーリ"), ("Greco", "グレコ"),
+    ("Garcia", "ガルシア"), ("Rodriguez", "ロドリゲス"), ("Gonzalez", "ゴンサレス"), ("Lopez", "ロペス"),
+    ("Hansen", "ハンセン"), ("Larsen", "ラーセン"), ("Olsen", "オルセン"),
+    ("Andersson", "アンデション"), ("Johansson", "ヨハンソン"), ("Karlsson", "カールソン"),
+    ("Nielsen", "ニールセン"), ("Pedersen", "ペダーセン"), ("Jensen", "イェンセン"),
+    ("Korhonen", "コルホネン"), ("Virtanen", "ヴィルタネン"), ("Makinen", "マキネン"),
+    ("De Jong", "デ・ヨング"), ("Bakker", "バッカー"), ("Janssen", "ヤンセン"),
+    ("Nowak", "ノヴァク"), ("Kowalski", "コヴァルスキ"), ("Wisniewski", "ヴィスニェフスキ"),
+    ("Silva", "シルヴァ"), ("Santos", "サントス"), ("Ferreira", "フェレイラ"),
+    ("Kim", "キム"), ("Lee", "イ"), ("Park", "パク"),
+    ("Patel", "パテル"), ("Kumar", "クマール"), ("Singh", "シン"),
+    ("Murphy", "マーフィー"), ("Kelly", "ケリー"), ("Byrne", "バーン"),
 ]
 NUMBER_WORDS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
                 "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty",
@@ -473,13 +486,13 @@ def clip_count() -> int:
     for i, lines in enumerate(CUES):
         takes = 1 + len(wordings(i))
         n += takes * len(masks_for(lines)) * len(crews_for(lines))
-    n += 2 * len(ROSTER)
+    n += 2 * len(NUMBER_WORDS) + 2 * len(POOL)
     n += sum(len(r) for r in REPLIES.values()) * 2 * len(CREWS)
     n += NUMBER_SLOTS * 2 * len(CREWS)
     return n
 
 def check_tables() -> None:
-    assert len(ROSTER) == len(NUMBER_WORDS) == 24
+    assert len(NUMBER_WORDS) == 24 and len(POOL) >= 24
     assert len(number_pieces()) == NUMBER_SLOTS
     for i, lines in enumerate(CUES):
         roles = [role for role, _, _ in lines]
@@ -682,16 +695,26 @@ def main():
                 render(i, lines, 0, 1., crew)
             for v,(variant,scale) in enumerate(wordings(i), start=1):
                 render(i, variant, v, scale, crew)
-    for number,(last,last_ja) in enumerate(ROSTER, start=1):
-        text=f"Car {NUMBER_WORDS[number-1]}, {last}."
-        ja=f"{number}号車、{last_ja}。"
+    for number in range(1,25):
+        text=f"Car {NUMBER_WORDS[number-1]},"
+        ja=f"{number}号車、"
         for female,(voice,lang) in enumerate(((VOICE[CAST][0],VOICE[CAST][1]),FEMALE_VOICE[CAST])):
             x=synth(CAST,text,voice,lang,CALLOUT_SPEED)
-            file=f"callout-{number}.wav" if not female else f"callout-{number}-f.wav"
+            file=f"calloutnum-{number}.wav" if not female else f"calloutnum-{number}-f.wav"
             write_wav(a.out/file,x)
-            manifest.append(dict(callout=number,female=bool(female),file=file,radio=False,frames=len(x),rate=RATE,
+            manifest.append(dict(callout_number=number,female=bool(female),file=file,radio=False,frames=len(x),rate=RATE,
                 lines=[dict(role=CAST,text=text,ja=ja,voice=voice,female=bool(female),speed=CALLOUT_SPEED,start=0,end=len(x))]))
-            print(f"callout {number:2}/{female} {len(x)/RATE:.2f}s {voice}",flush=True)
+            print(f"calloutnum {number:2}/{female} {len(x)/RATE:.2f}s {voice}",flush=True)
+    for pool,(last,last_ja) in enumerate(POOL, start=1):
+        text=f"{last}."
+        ja=f"{last_ja}。"
+        for female,(voice,lang) in enumerate(((VOICE[CAST][0],VOICE[CAST][1]),FEMALE_VOICE[CAST])):
+            x=synth(CAST,text,voice,lang,CALLOUT_SPEED)
+            file=f"calloutsur-{pool}.wav" if not female else f"calloutsur-{pool}-f.wav"
+            write_wav(a.out/file,x)
+            manifest.append(dict(callout_surname=pool,female=bool(female),file=file,radio=False,frames=len(x),rate=RATE,
+                lines=[dict(role=CAST,text=text,ja=ja,voice=voice,female=bool(female),speed=CALLOUT_SPEED,start=0,end=len(x))]))
+            print(f"calloutsur {pool:2}/{female} {len(x)/RATE:.2f}s {voice}",flush=True)
     for i, replies in sorted(REPLIES.items()):
         for r,(text,ja) in enumerate(replies, start=1):
             for crew in range(len(CREWS)):

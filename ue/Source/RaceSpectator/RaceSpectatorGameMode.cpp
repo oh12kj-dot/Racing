@@ -1313,6 +1313,9 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
     TArray<int32> SoundStyles;
     for(int32 C=0;C<SimMaxCars;++C)
         SoundStyles.Add(bRoadRace ? RoadSportRoster::FamilyBySlot(C) : bFormulaRace ? (C/2)%5 : GT3Cockpit.BodyStyle(C));
+    // This race's drivers are drawn from the common-name pool by the race seed (display only;
+    // the sim never sees them). Set before the audio cast (surname callouts) and the HUD draw.
+    RaceRoster::SetSeed(Seed);
     RaceAudio.Init(this,Track,Assets,SoundStyles,Seed,bFormulaRace,bRoadRace);
     PitComparison.Reset();
     PitCompareView={};
@@ -2872,6 +2875,7 @@ void ARaceSpectatorGameMode::ApplyPlayback(double Seconds)
 	const double Alpha = FMath::Clamp(FramePos - static_cast<double>(F0), 0.0, 1.0);
 	const FSimFrame& A = Recording->Get(F0);
 	const FSimFrame& B = Recording->Get(F1);
+	VenueFacilities.UpdateCrowd(Seconds);
 	VenueFacilities.UpdateStartLights(A.SimTick,A.GreenTick);
 	if (!bFormulaRace && !bRoadRace) GT3Effects.ApplyLamps(*Recording,FMath::Clamp<int64>(FMath::FloorToInt64(FramePos+1.0e-6),0,Published-1));
 	FWheelPlayback* WheelPlayback = WheelPlaybackByGameMode.Find(this);
