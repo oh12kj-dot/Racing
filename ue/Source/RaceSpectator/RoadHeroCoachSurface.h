@@ -58,7 +58,7 @@ namespace HeroRoad
         {37.,90.7,14.5,83.4,85.7},{68.,91.4,14.75,85.2,84.5},
         {97.,94.9,14.75,83.2,83.7},{132.5,97.,14.55,81.0,81.5},
         {157.,95.25,14.65,76.9,77.5},{185.,93.15,15.45,69.8,70.8},
-        {204.,88.6,15.7,64.2,66.3},{219.4,77.6,15.85,60.,62.15}
+        {204.,90.5,15.7,64.2,66.3},{219.4,84.65,15.85,61.7,62.15}
     };
     inline constexpr FCanopy R8Roof[]={
         {-176.,-176.,62.,59.5,83.65},{-157.,-151.,66.,55.,93.6},
@@ -180,7 +180,7 @@ namespace HeroRoad
             if(R8())
                 return 5.8*Ease((A-.64)/.36)*Ease((V-.59)/.41)+4.3*Ease((.39-V)/.39)*A*A;
             const double Return=Ease((A-.47)/.53);
-            return 9.5*Ease((V-.59)/.41)*Return+11.3*Ease((.58-V)/.58)*(.36+.64*A*A)-
+            return (2.1+5.6*Ease((A-.863)/.137))*Ease((V-.59)/.41)*Return+11.3*Ease((.58-V)/.58)*(.36+.64*A*A)-
                 (1.-A*A)*1.57*Bell((V-.665)/.112)+
                 2.32*Ease((V-.787)/.213)*(1.-A*A);
         }
@@ -196,7 +196,7 @@ namespace HeroRoad
             const double Distance=Reach-FMath::Abs(Q);
             const double Corner=Ease((FMath::Abs(Q)-F.Axle-41.)/18.);
             const FPress Die=R8()?FPress{17.8,12.8,.137,.131,.195}:
-                                      FPress{17.2,16.4,.152,.132,.169};
+                                      FrontEnd?FPress{17.2,16.4,.152,.132,.169}:FPress{17.2,10.4,.081,.091,.165};
             RollEdge(Reach,Die,.077*Corner,Q,U,V);
             const double A=FMath::Abs(U);
             const FStation S=Station(Q);
@@ -211,7 +211,7 @@ namespace HeroRoad
             if(Q>BayFront) {
                 const double Edge=Ease((Q-BayFront)/19.)*Ease((Front-Q)/17.);
                 const double Blade=Ease((Q-BayFront)/(Front-BayFront));
-                const double Power=R8()?.66-.221*Blade:.65-.227*Blade;
+                const double Power=R8()?.745-.211*Blade:.65-.227*Blade;
                 Offset=Edge*((R8()?-1.64:-1.39)*Bell((A-Power)/.082)
                     +(R8()?2.04:2.41)*Bell((A-.82)/.127)+
                     (R8()?.37:1.12)*Bell(A/.345));
@@ -250,8 +250,17 @@ namespace HeroRoad
                         *Ease((V-.348)/.077)*Ease((.659-V)/.075);
                     X0+=Run*(5.14*Edge+2.04*Bell((V-Ledge)/.058)
                         -1.20*Bell((V-.448)/.137)*Bell((A-.724)/.214));
-                    X0+=Run*2.45*Ease((V-.795)/.2)*Tuck;
+                    X0+=Run*.64*Ease((V-.843)/.157)*Tuck;
                     Z0-=Run*2.94*Sq(A)*V;
+
+                    // The 2024 tail panel is pressed around two *circular*
+                    // reflector buckets, not a UV decal wrapped over a rolled
+                    // shoulder. Keep the lens land metric in rear elevation.
+                    // Blend the land into the surrounding stamped quarter, lip
+                    // and deck. Recess, optic stack and brake ring all share it.
+                    const double Land=Run*Ease((V-.562)/.091)*Ease((A-.276)/.11);
+                    Y0=FMath::Lerp(Y0,U*FMath::Lerp(S.W,85.,Run),Land);
+                    Z0=FMath::Lerp(Z0,FMath::Lerp(S.Sill,S.Mid,V),Land);
                 }
             }
             return {X0,Y0,Z0};
@@ -481,7 +490,7 @@ namespace HeroRoad
                 }
                 const auto Hood=[&](double T){
                     const double Q=FMath::Lerp(BayFront,Front-(R8()?3.3:5.8),T);
-                    const double L=R8()?.647-.274*Ease(T):.644-.073*Ease(T);
+                    const double L=R8()?.817-.282*Ease(T):.644-.073*Ease(T);
                     return Deck(Q,Sign*L)+Z*.129;
                 };
                 for(int J=0;J<55;++J) M.Line(Hood(J/55.),Hood((J+1.)/55.),Z,.317,Seal);
