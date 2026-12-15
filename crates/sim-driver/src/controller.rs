@@ -302,6 +302,32 @@ pub struct Controller {
     u_hist: [f64; SENSE_DELAY_TICKS],
 }
 
+/// Position is bounded below, but a requested offset can still point out through the
+/// edge. Remove only the *excess* outward slope over the settling interval. Flattening
+/// the full heading in a single tick can cause a high-speed snap back into traffic.
+fn bounded_tracking_slope(
+    slope: f64,
+    here: Option<(f64, f64)>,
+    t: f64,
+    velocity_heading: f64,
+    speed: f64,
+) -> f64 {
+    let Some((right, left)) = here else { return slope };
+    if slope.abs() < 1.0e-6 {
+        return slope;
+    }
+    const SETTLE_S: f64 = 0.48;
+    let sign = slope.signum();
+    let to_bound = if sign > 0.0 { left - t } else { t - right };
+    // The planner's room includes a discretionary margin inside the physical body
+    // limit. Keep the positional aim inside that margin; arrest only an actual spill.
+    let room = (to_bound + crate::lateral::ENGAGEMENT_LIMIT_MARGIN_M).max(0.0);
+    let outward = sign * velocity_heading.dsin() * speed;
+    let spill = (outward.max(0.0) * SETTLE_S - room).max(0.0);
+    let excess = spill / (speed.max(1.0) * SETTLE_S);
+    sign * (slope.abs() - excess).max(0.0)
+}
+
 /// The preview may anticipate an upcoming shoulder, but its release must
 /// not move the target at the stabilisation station past the local edge.
 /// A preview already farther inboard stays intact; this changes neither
@@ -490,7 +516,14 @@ impl Controller {
             }
             Some(po) => {
                 let h = trajectory.heading_offset_at(stabilise.s);
-                let dpsi = (h.dtan() + po.lateral.dt1(track, stabilise.s)).datan() - h;
+                let slope = bounded_tracking_slope(
+                    h.dtan() + po.lateral.dt1(track, stabilise.s),
+                    tracking_bounds,
+                    stabilise.t,
+                    stabilise.heading_error + h - stabilise.sideslip,
+                    stabilise.speed,
+                );
+                let dpsi = slope.datan() - h;
                 let kappa_path_stab = po.lateral.kappa_path(track, trajectory, stabilise.s);
                 (
                     stabilise.heading_error - dpsi,
@@ -1091,6 +1124,21 @@ fn countersteer_gain(beta: f64, beta_lead: f64, beta_lim: f64, r_err: f64, speed
 #[cfg(test)]
 mod countersteer_tests {
     use super::*;
+
+    #[test]
+    fn near_edge_outward_slope_is_reduced_only_by_the_projected_excess() {
+        let bounds = Some((-5.0, 5.0));
+        for d in [-1.0, 1.0] {
+            let cap = |s, t, heading| bounded_tracking_slope(s * d, bounds, t * d, heading * d, 30.0);
+            assert_eq!(cap(0.16, 2.0, 0.10), 0.16 * d, "room to settle");
+            assert_eq!(cap(-0.16, 5.4, 0.10), -0.16 * d, "inward recovery");
+            assert_eq!(cap(0.16, 5.4, -0.10), 0.16 * d, "already moving inboard");
+            let correction = d * cap(0.16, 5.0, 0.10);
+            assert!(correction > 0.08 && correction < 0.12);
+            assert_eq!(cap(0.02, 5.6, 0.10), 0.0, "never reverse the requested heading");
+        }
+        assert_eq!(bounded_tracking_slope(0.2, None, 9.0, 0.5, 30.0), 0.2);
+    }
 
     #[test]
     fn preview_may_tighten_but_cannot_reopen_the_current_edge() {

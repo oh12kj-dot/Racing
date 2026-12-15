@@ -1426,10 +1426,17 @@ impl Driver {
         // the side clearance to every car in longitudinal overlap, on the side the ego is on.
         // Only the target is clamped (the Planner enters it through an OffsetPath); without an
         // overlapping car the target is returned unchanged.
+        // The observer reports heading error against its *racing line*. Other bodies
+        // use the track tangent. Project both footprints in that same coordinate frame.
+        let body_yaw = if self.road_grid {
+            wrap_angle(perceived.heading_error + obs.trajectory.heading_offset_at(s_p))
+        } else {
+            perceived.heading_error
+        };
         let ego_body = EgoBody {
             half_length: obs.ego_half_length,
             half_width: obs.ego_half_width,
-            yaw_rel: perceived.heading_error,
+            yaw_rel: body_yaw,
         };
         // The room obligation (Phase 5 A+B, B2): a qualified attacker beside this car keeps the
         // room it needs to the end of the corner. Merged with the side clearance; the body-aware
@@ -1453,7 +1460,7 @@ impl Driver {
             own_s: perceived.s,
             own_v: perceived.speed.max(0.0),
             own_t: perceived.t,
-            own_yaw_rel: perceived.heading_error,
+            own_yaw_rel: body_yaw,
             own_half_length: obs.ego_half_length,
             own_half_width: obs.ego_half_width,
             risk: self.risk,
