@@ -1200,8 +1200,9 @@ impl RaceSession {
             && spec_json.lines().eq(include_str!("../../../assets/vehicles/formula_x.spec.json").lines());
         // Only the bundled, paired-grid app field. Edited specs and the
         // legacy evaluation preset retain their previous lines and controls.
-        let formula_grid = formula && config.real_grid && config.start_lanes
-            && matches!(config.total_laps, 5 | 8);
+        // from_baked_geometry also checks the actual track/spec hash.
+        let formula_grid = formula && world.track().name() == "Aoyama Ring"
+            && config.real_grid && config.start_lanes && matches!(config.total_laps, 5 | 8);
         if let Some(ref specs) = road_specs {
             world.enable_overtaking_foundation();
             world.attach_spectator_road_lines(specs, RacingLine::DEFAULT_STEP_M)

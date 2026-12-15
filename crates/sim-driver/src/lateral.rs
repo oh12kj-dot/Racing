@@ -1971,6 +1971,25 @@ mod tests {
         assert!(checked >= 3, "checked = {checked}");
     }
 
+    #[test]
+    fn centre_pairs_keep_their_slot_then_merge_without_a_row_dependent_bias() {
+        let fx = Fx::new();
+        for side in [-2.117, 2.117] {
+            let row = |behind: f64| LanePath::new(
+                &fx.track, &fx.trajectory, &fx.corridor,
+                fx.track.wrap_s(-behind), side, 1.0, GridLane::CentrePaired,
+            );
+            let (front, back) = (row(10.0), row(150.0));
+            for s in [0.0, 100.0, 270.0] {
+                assert!((front.lane_t(s + 10.0) - side).abs() < 1e-8);
+                assert!((back.lane_t(s + 150.0) - side).abs() < 1e-8);
+            }
+            for s in [310.0, 400.0, 500.0, 840.0] {
+                assert!((front.lane_t(s + 10.0) - back.lane_t(s + 150.0)).abs() < 1e-8);
+            }
+        }
+    }
+
     /// APP1 S10: the lane follows the line as one of a pair: the pair separation is kept where
     /// the line runs to an edge (centre clamped), the lane stays inside the limits, it follows the
     /// line through curves, and `dt1` matches finite differences of `dt`.

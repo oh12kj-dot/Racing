@@ -2443,14 +2443,15 @@ impl Driver {
     pub fn traffic_snapshot(&self) -> TrafficSnapshot {
         self.snapshots.snapshot(self.last_sim_tick)
     }
-    /// 直近の出力（読み出し）。
     /// Initial setup for the paired standing start on the Formula route.
     pub fn prepare_formula_grid(&mut self, car: &sim_vehicle::VehicleParams) {
         self.centre_grid = true;
         self.controller.prepare_formula_grid(car);
     }
 
+    /// Enable early GT3 pass preparation.
     pub fn experimental_green_preparation(&mut self, enabled: bool) { self.green_prep.enabled=enabled; }
+    /// Last pass-preparation diagnostics.
     pub fn green_preparation_status(&self) -> (bool,bool,bool) {self.green_prep.status}
     /// Select the dry spectator preset's pace recovery after an abandoned pass.
     pub fn set_clear_road_release(&mut self, enabled: bool) {
@@ -2462,6 +2463,7 @@ impl Driver {
         self.green_prep.wet_return_room = enabled;
     }
 
+    /// 直近の出力（読み出し）。
     pub fn last_input(&self) -> ControlInput {
         self.last_input
     }

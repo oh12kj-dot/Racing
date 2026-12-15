@@ -221,7 +221,7 @@ fn longitudinal_demand(mode: LongMode, e: f64) -> (f64, f64) {
 struct StandingStart {
     torque_curve: Vec<[f64; 2]>,
     idle_rpm: f64,
-    preview_ms: f64, // [m/s] speed headroom while the clutch closes
+    preview_mps: f64, // [m/s] speed headroom while the clutch closes
     clutch_bite: f64,
 }
 
@@ -296,7 +296,7 @@ impl Controller {
         self.start = Some(StandingStart {
             torque_curve: car.engine.torque_curve.clone(),
             idle_rpm: car.engine.idle_rpm,
-            preview_ms: 2.4,
+            preview_mps: 2.4,
             clutch_bite: 0.23,
         });
     }
@@ -831,7 +831,7 @@ impl Controller {
     /// endpoint so an RPM increase across a torque hump stays conservative.
     fn drive_torque_bound(&self, speed: f64) -> f64 {
         let Some(start) = &self.start else { return self.peak_drive_torque };
-        let rpm = self.est_rpm(1, speed + start.preview_ms).max(start.idle_rpm);
+        let rpm = self.est_rpm(1, speed + start.preview_mps).max(start.idle_rpm);
         let at_rpm = sim_vehicle::powertrain::torque_at_rpm(&start.torque_curve, rpm);
         start.torque_curve.iter()
             .filter(|pt| pt[0] <= rpm)
@@ -1078,6 +1078,31 @@ mod countersteer_tests {
 #[cfg(all(test, feature = "serde"))]
 mod traction_cap_tests {
     use super::*;
+
+    #[test]
+    fn formula_grid_uses_reachable_torque_once_and_never_rearms_on_a_downshift() {
+        let car = VehicleParams::from_json_str(include_str!(
+            "../../../assets/vehicles/formula_x.spec.json"
+        )).unwrap();
+        let mut c = Controller::new(&DriverModel::balanced(), &car);
+        let default_limit = c.traction_throttle_cap(0.0, 0.0, 0.0, 1.0);
+        assert_eq!(c.drive_torque_bound(0.0), c.peak_drive_torque);
+        c.prepare_formula_grid(&car);
+        let idle = sim_vehicle::powertrain::torque_at_rpm(&car.engine.torque_curve, car.engine.idle_rpm);
+        assert_eq!(c.drive_torque_bound(0.0), idle);
+        assert!(c.traction_throttle_cap(0.0, 0.0, 0.0, 1.0) > default_limit);
+        for v in 0..50 {
+            let bound = c.drive_torque_bound(v as f64);
+            assert!(bound <= c.peak_drive_torque);
+            assert!(bound <= c.drive_torque_bound(v as f64 + 1.0));
+        }
+        c.update_gear(50.0);
+        assert_eq!(c.gear(), 2);
+        c.gear_dwell = c.min_gear_dwell;
+        c.update_gear(0.0);
+        assert_eq!(c.gear(), 1);
+        assert_eq!(c.traction_throttle_cap(0.0, 0.0, 0.0, 1.0), default_limit);
+    }
 
     fn controller() -> Controller {
         let params = VehicleParams::from_json_str(include_str!(
