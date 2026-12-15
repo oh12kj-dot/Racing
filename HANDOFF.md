@@ -3,7 +3,7 @@
 ## コースのグラフィック改善（作業途中、2026-12-15）
 
 - ユーザー指定: Sol が設計、Terra が実装。管理通路、草地区画、パドック、砂利整備跡の順に、テクスチャ自体も改善する。各段階の検証・コミットを経て次へ進む。未完了。
-- ブランチ `codex/course-graphics-improvements`、開始 HEAD `7dd8fca6`、開始時クリーン。通常ショートカットは `dist/RaceSpectator-heli-1215/RaceSpectator.exe -SimAppVenueWalls`、スタンプ `644f63de`。
+- ブランチ `codex/course-graphics-improvements` は master（`57a6010a`）へマージ済み。開始 HEAD `7dd8fca6`、開始時クリーン。通常ショートカット（デスクトップ `Race Spectator.lnk`）は 2026-12-15 に `dist/RaceSpectator/RaceSpectator.exe -SimAppVenueWalls`（正規ビルド、master `57a6010a`、4施策＋Formula ピット修正を含む）へ切替。ロールバックは `dist/RaceSpectator-formula-pit-stance-1215`（`d4913367`）。確認撮影 `target/course-graphics-final/`（paddock、servicefast、edgehairpin、fast）。
 - 第1段階: 高速区間と裏ストレートの施設脇に視覚専用通路を作り、通路周辺の低木・岩を避ける。管理舗装の独立マップを決定的に生成し、素材として取り込む。建物に突き当たる配置と低木の重なりを観測後に修正。`target/course-graphics-stage1-v4/m3_fast.png`、`m3_back.png` で2地点を確認。低い角度の映像とテクスチャの近接品質は今後も確認が必要。
 - `build_app.ps1` と `build_dist.ps1 -SkipBlender -SkipImport -NoMirror` 成功。隔離 Shipping は `target/app1/package_Shipping_0cb46110e5514d918ebf09c83c1a35d1/Windows`。後に加えた非青山コースへの適用抑止条件は Editor ビルド成功、Shipping では未検証。施設・視界・路面装飾の既存テスト3件合格。現行版と対象版のコース JSON 5件と DLL はハッシュ一致。NullRHI 8倍速の1周試験は双方24台、finish_frame=5778、non_finite=0だが、早送りの待機フレームは双方多数。通常速度の10〜70秒は双方3回とも待機ゼロ。`app_race_check.py` のAPI試験は両版で全車完走・順位一致・nan=0、`ref_digest.py` の1201フレームは両版 `0x52d356683f868280`（後者は venue を使わない）。
 - 1080p・24台・60秒を各3回計測: 現行の frame p95 13.44〜13.65 ms、GPU p95 13.03〜13.14 ms。対象は frame p95 13.03〜13.20 ms、GPU p95 12.58〜12.75 ms。全体 GPU メモリ使用ピークは各2回で現行5207〜5208 MiB、対象5228〜5229 MiB。`target/course-graphics-perf/` に記録。
@@ -14,7 +14,7 @@
 - ディスク整理（2026-12-15、ユーザー指示で即時削除）: `build/` 232→24.3 GB、`dist/` 57→2.6 GB（62個→3個: 現行 `RaceSpectator-heli-1215`・ロールバック `RaceSpectator-people-motion-59fa50df`・正規 `RaceSpectator`）、`target/` 41→24.3 GB、`ue/` の Intermediate/Binaries 削除（9.1→0.8 GB）。主因は保持ファイルの広すぎるピン（`dist/RaceSpectator` の部分一致で全dist保持＋作業ツリー個別ピン多数）で、正本のピンと `tools/clean_workspaces.py`（クリーンな branch worktree も削除対象、manifest 日付自動化）を是正した。クリーンな作業ツリー約80個を除去（ブランチ参照は保持）、未コミット変更のある12個は保持。manifest・証拠・退避は `build/retention-manifests/` の `*2026-12-15*` 配下と `target-prune-2026-12-15.json`。今夜の `target/app1` パッケージ群は実行中セッション（`package_Shipping_994ff344…` を起動中）のため残置。`cargo test --release` 全合格。
 - 再発防止（2026-12-15）: `clean_workspaces.py check` を新設（セッション開始時実行。予算逸脱・過広ピン・未ピンdist・クリーン作業ツリー滞留をFAIL化）、`build_dist.ps1` 末尾でdistを6時間猶予付き自動prune、`package_app.ps1` が成功時に自実行の `.stage` を除去、プロジェクトCLAUDE.mdと retention.md に「dist手動ミラー禁止・QA候補はtarget/app1・ピンは現行+ロールバックの2件まで回転・セッション終了時にクリーン作業ツリー除去」を明記。導入直後の check で実行中セッションの新規distミラー（`RaceSpectator-formula-pit-fixture-1215`）と `build/` 26.8GB（`pitFixture` 作業ツリー）を検知し、6時間猶予内として保持した。
 
-現行ショートカットは `dist/RaceSpectator-heli-1215`（戦術空撮 `644f63de`、引数は `-SimAppVenueWalls` を維持）。ロールバックは `dist/RaceSpectator-people-motion-59fa50df`。
+現行ショートカットは `dist/RaceSpectator`（正規ビルド、master `57a6010a`、引数は `-SimAppVenueWalls` を維持）。ロールバックは `dist/RaceSpectator-formula-pit-stance-1215`。
 
 - 戦術空撮（2026-12-15、ユーザー依頼）: 手動ヘリ（Cキー循環の4番目）を近接空撮から俯瞰（高さ約60 m・後方55 m・約130 m幅）に変更し、ディレクター v1 が新しい Leader ストーリーの5回目ごとに最初のショットを空撮（最長8 s）にするよう追加（`HeliLeaderEvery`/`HeliMaxS`、交代窓中は不使用）。契約は [docs/director-v1.md](docs/director-v1.md) §2 に追記、A12に `heli_leader_every_fifth` を追加し全10件合格。Editorビルド成功、台本撮影で空撮を確認（`target/app1/m3_heli_tactical3.png`、L_Spike）。同日 push 済み（GitHub master = `644f63de`）で、正規ビルド（`build_dist.ps1 -SkipBlender -SkipImport -NoMirror`）→ `dist/RaceSpectator-heli-1215` へミラー、パッケージ版の台本撮影でも空撮を確認し、デスクトップのショートカット先を切替済み（旧 `people-motion-59fa50df` はロールバックとして保持）。
 

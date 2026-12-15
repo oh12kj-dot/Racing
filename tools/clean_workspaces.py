@@ -29,8 +29,7 @@ REPO = Path(__file__).resolve().parent.parent
 # dust-reflect-1213) were retired 2026-12-13 after the canonical
 # build_dist.ps1 output was verified end-to-end (QA census + screenshots).
 KEEP_SUBSTRINGS = [
-    "RaceSpectator-heli-1215",           # current desktop shortcut target (2026-12-15)
-    "RaceSpectator-people-motion-59fa50df",  # rollback generation
+    "RaceSpectator-formula-pit-stance-1215",  # rollback generation (previous shortcut target, 2026-12-15)
 ]
 
 

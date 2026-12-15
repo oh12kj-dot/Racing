@@ -51,9 +51,8 @@ Budgets alone did not stop regrowth (see Keep-pinned below), so:
 The pinned set lives in `tools/clean_workspaces.py` (`KEEP_SUBSTRINGS`) and
 can be extended in `build/.keep-workspaces.json`. As of 2026-12-15:
 
-- `dist/RaceSpectator-heli-1215` (current desktop shortcut target)
-- `dist/RaceSpectator-people-motion-59fa50df` (rollback generation)
-- `dist/RaceSpectator` (canonical output, kept by the tool's name check)
+- `dist/RaceSpectator` (canonical output and current desktop shortcut target, kept by the tool's name check)
+- `dist/RaceSpectator-formula-pit-stance-1215` (rollback generation)
 
 Never pin bare substrings such as `dist/RaceSpectator` or `build/astra`:
 the 2026-12-15 audit found the former matched all 62 dist dirs (57 GB) and
