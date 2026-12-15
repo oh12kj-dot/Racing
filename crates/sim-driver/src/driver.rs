@@ -2506,9 +2506,14 @@ impl Driver {
     pub fn traffic_snapshot(&self) -> TrafficSnapshot {
         self.snapshots.snapshot(self.last_sim_tick)
     }
+    /// Use physical grid columns, without changing the launch controller.
+    pub fn use_centred_start_columns(&mut self) {
+        self.centre_grid = true;
+    }
+
     /// Initial setup for the paired standing start on the Formula route.
     pub fn prepare_formula_grid(&mut self, car: &sim_vehicle::VehicleParams) {
-        self.centre_grid = true;
+        self.use_centred_start_columns();
         self.controller.prepare_grid(car, false);
     }
 

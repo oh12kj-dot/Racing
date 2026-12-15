@@ -989,6 +989,13 @@ impl World {
         }
     }
 
+    /// Anchor the launch lanes to the same physical columns used to spawn the field.
+    pub fn use_centred_start_columns(&mut self) {
+        for driver in self.drivers.iter_mut().flatten() {
+            driver.use_centred_start_columns();
+        }
+    }
+
     /// Configure only the existing matched Formula field, before lights out.
     pub fn prepare_formula_grid(&mut self, car: &VehicleParams) {
         for driver in self.drivers.iter_mut().flatten() {

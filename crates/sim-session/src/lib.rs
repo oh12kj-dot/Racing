@@ -1205,6 +1205,11 @@ impl RaceSession {
         // from_baked_geometry also checks the actual track/spec hash.
         let formula_grid = formula && world.track().name() == "Aoyama Ring"
             && config.real_grid && config.start_lanes && matches!(config.total_laps, 5 | 8);
+        // Grid paint is on the road, not the later apex trajectory. The rear
+        // GT3 rows otherwise inherit a row-specific lateral offset from that line.
+        let gt3_grid = config.spectator_gt3 && config.spectator_gt3_expanded
+            && config.incident_flags && world.track().name() == "Aoyama Ring"
+            && config.real_grid && config.start_lanes && matches!(config.total_laps, 5 | 8);
         let road_grid = config.spectator_road && world.track().name() == "Aoyama Ring"
             && config.real_grid && config.start_lanes && config.total_laps == 5
             && config.surface_condition == sim_track::surface::SurfaceCondition::Dry;
@@ -1292,7 +1297,7 @@ impl RaceSession {
                     Some(2.0 * REAL_GRID_POSITION_M),
                     // The two columns remain parallel until the first bend
                     // clears, instead of converging on the solo line at green.
-                    |s| if formula_grid { 0.0 } else { trajectory.t_at(s) },
+                    |s| if formula_grid || gt3_grid { 0.0 } else { trajectory.t_at(s) },
                     |s| corridor.white_bounds(s),
                 )
                 .map_err(SessionError::Grid)?
@@ -1348,6 +1353,8 @@ impl RaceSession {
             world.prepare_formula_grid(&params);
         } else if road_grid {
             world.prepare_road_grid();
+        } else if gt3_grid {
+            world.use_centred_start_columns();
         }
         if config.spectator_gt3 && config.spectator_gt3_expanded && config.incident_flags
             && matches!(config.total_laps, 5 | 8)
