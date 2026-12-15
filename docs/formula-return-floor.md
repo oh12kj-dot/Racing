@@ -46,3 +46,18 @@ severe rows/peak unchanged (4, 114.49 kN), contact ticks115→114,
 no spin, aggregate high-profile true sub-60 car-s6.0→5.7.
 Formula /44213 and GT3 /66231 held-out full replays are in progress.
 Sim-driver tests: 496 passed, two ignored. No deployment.
+## Whole native A/B (V5)
+
+| Preset, seed | Result |
+|---|---|
+| Formula 8, 57631 | 24/24 finished, 24/24 legal stops (unchanged). Winner 602.82 s, finish 640.02 s, four passes, six severe samples, peak 114.49 kN, no spins, all unchanged. Contact ticks 145→144, impact score 33.50→34.21, paint-centre out 34.02→34.10 vehicle-s, true high-profile <60 km/h 6.0→5.7 vehicle-s. |
+| Formula 8, 44213 | Entire common 5 Hz CSV bit-identical to the shipped V18 runtime data (75,027 rows; normalized SHA-256 bda97d1fc204ad3dcbd119c8dcb7bf49af967a22791d4f1649a606ec5797631e). All 24 finished with legal stop. |
+| GT3 8, 66231 | Original convoy control. Entire common 5 Hz CSV bit-identical (91,359 rows; normalized SHA-256 949f0b06580d3e42fbefb261361eb6e001f8ca685b85d0ce466fcb6426ca3b35). All 24 finished with legal stop; original V18 fixes, two yaw excursions and legal racing events unchanged. |
+
+Baseline Formula /57631 used the full exact shipped-preset observer;
+its +180 results match the separately instrumented b01354a0 readout.
+Common held-outs compare every shared telemetry row after 10 to 5 Hz
+decimation, LF-normalized before hashing. These outcomes qualify the
+specific settled, rear-opponent feedback correction, not all false
+abort caps or all first-lap train cases. No claim of perfect safety,
+deployed app state or corrected pit strategy is made here.
