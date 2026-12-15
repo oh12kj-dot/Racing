@@ -1108,11 +1108,19 @@ impl Driver {
             let stock = assess(&planned_t);
             static PEER_PROBE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
             if *PEER_PROBE.get_or_init(|| std::env::var_os("RACING_PEER_ROUTE_TRACE").is_some())
+                && self.road_grid && obs.sim_tick == 1340 && matches!(obs.ego_id, 4 | 6)
+            {
+                crate::start_ownership_witness::road_turn_route_probe(
+                    obs, s_p, perceived.t, v_p, psi_p, envelope, obs.ego_id == 6,
+                );
+            }
+            if *PEER_PROBE.get_or_init(|| std::env::var_os("RACING_PEER_ROUTE_TRACE").is_some())
                 && self.road_grid && obs.ego_id == 6 && (418.7..419.4).contains(&s_p)
                 && view_fresh && view.is_complete() && !any_hazard && pit_cmd.is_none()
             {
                 let peers: Vec<_> = view.relative_cars(obs.track).collect();
                 if let Some(lead) = peers.iter().find(|c| c.id == 4) {
+                    eprintln!("ROADALIGN,{:.6},{:.6},{:.6},{:.6},{:.6}", s_p+lead.ds,lead.t,lead.s_dot,lead.yaw_rel,lead.t_dot);
                     let next = crate::attack::braking_ahead(obs.track, obs.speed_profile, s_p);
                     crate::start_ownership_witness::road_progress_probe(
                         obs, s_p, perceived.t, v_p, psi_p, next.start, next.end, next.in_zone,
