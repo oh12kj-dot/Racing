@@ -1,0 +1,25 @@
+# Opening field behavior, same seeds in GT3 and ROAD
+Baseline is 766c86da behavior with the isolated diagnostics off. Dry GT3 (G5) and ROAD (R5), same three seeds 42/57631/88579, all 24 cars, native 45s/20Hz. An order reversal is a sustained separated physical swap (<4.55m longitudinal at the swap, 2.2–7.0m lateral, both >40km/h, establishes opposite order >1.8m before and after); not the game's scored overtake count. Door-to-door time sums overlapping pair-seconds rather than clock seconds.
+| Series | Seed | Separated swaps pre-s280 / s280–460 | Pair-seconds | s280→600 max cars within one 1.5m lateral band | s280→600 middle 80% lateral span |
+|---|---:|---:|---:|---:|---:|
+| GT3 | 42 | 7 / 5 | 84.4 | 10→20 | 6.04→0.75m |
+| GT3 | 57631 | 7 / 7 | 110.1 | 10→22 | 6.04→0.09m |
+| GT3 | 88579 | 8 / 4 | 80.5 | 10→18 | 6.06→4.24m |
+| ROAD | 42 | 1 / 1 | 100.3 | 10→17 | 6.07→2.29m |
+| ROAD | 57631 | 1 / 5 | 92.8 | 10→19 | 6.09→2.13m |
+| ROAD | 88579 | 1 / 7 | 78.65 | 10→22 | 6.10→0.47m |
+
+Station-based bands compare cars on their individual arrival, not necessarily simultaneous formation. ROAD has single-digit real swaps and only one in each pre-280m sample despite ample pair time. GT3 still has plentiful initial battles before later compression. Each class still has the same structural float toward the solo reference in the nominally unmerged guide: s280–460 aim already displaced >0.35m from grid slot during 3,125/5,004 GT3 and 2,685/5,145 ROAD hold observations. This shows shared root geometry, not that every brake/collision has the same cause.
+
+Independent adjacent-strip screen: same-lane forward car 7–30m, lateral <1.7m, closing >2.5m/s. One other observed grid strip or a same-side +/−2.7m strip must be free by a simple 1s projected occupancy screen. This is an opportunity screen, not a painted swept permission or a promise of a pass; observations are frames by possible strip, not unique maneuvers. During s280–460:
+* GT3: 496 screened frames; 393 intent suppression and 419 TrafficSafety. Direct actual-lane proof example 42/#8 s288.602, #6 18.93m ahead on its lane and closing4.61m/s; already braking22.66%. Nominal adjacent strip also has #9 just 8.31m behind. Do not make this legitimate brake easier merely because another line appears open.
+* ROAD: 124 screened frames; 71 path_in_motion, the rest predominantly dwell/evidence/suppression. This is partly because positive pressure assesses overtaking but grid ownership is incompatible with ordinary attack. Current evidence also does not show that allowing all holding paths creates actual gains. V34/V37 archive (different earlier baseline): going from a settled path eligibility test to an additional non-tow exception changed 0/21,600 physical trace records per seed for six matching ROAD/GT3 cases. Labels differed under shadow but no physical benefit justified a skip.
+* ROAD 42 #7 s418.918 is a separate exact witness: t−2.853, v157.856km/h, current grid merge path in motion. #5 same-lane +22.12m, closing only2.52m/s; no ordinary safety-speed bound at this sample. Maintain continuity, ask if a safe side creates any completed pass before the actual next brake window. Do not merely replace the path-in-motion status.
+
+Reproduction: opening_quality.py and field_start_766.py in observer scratch, archives o766-{G5,R5}-57631.csv and field766-{G5,R5}-{42,88579}.csv. No active change from this audit; route ownership and physically resolved passing alternatives are separate from bypassing conservative brake logic.
+
+## Exact ROAD candidate screening (read-only)
+
+ROAD seed42, #7 against #5, native tick1340, s418.9185, t−2.8552, road-frame yaw−.0167. Observer sees ego43.8506m/s, lead41.3438m/s, +22.1025m center gap. Proposed single smooth 80m connector +2.7m outward starts at that visible jet and ends with zero slope/curvature on an open strip. Initial transition screening over all observed peers gives positive nominal/reserve separation +0.6263m (tightest #5 at ~1.824s) and +2.8668m paint; sample screening only, not a near-turn or terminal safety certificate.
+
+The built-in brake-zone scan sees no current profile brake zone, but the next one begins 400m ahead (~9.1219s at observed speed), and ends 560m ahead. At constant measured relative pace, geometric overlap would begin in 6.9411s, but completing the pass by enough to clear both cars needs 10.6933s; at brake entry ego is only ~0.76m ahead nose-to-nose, still overlapping by length. A complete pre-braking pass would need avg relative pace 2.939m/s instead of 2.507 (+0.432), or a certified side-by-side profile into that bend. So this visual opening suggests a genuine future contest, not a completed safe straight pass or reason to bypass the still-moving owner. Need next-corner curvature/brake and fallback viability on the exact route before active tests. GT3 actual-lane brake remains unchanged. 23s observer trace progress766-R5-42 matches the physics/controls byte-for-byte with field766-R5-42 prefix (11,041 lines). Set RACING_PEER_ROUTE_TRACE=1 for ROADPROG.
