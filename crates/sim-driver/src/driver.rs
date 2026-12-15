@@ -4,6 +4,7 @@
 //! （`sim-vehicle` の `Vehicle::step` と同じ規律）。[`sim_vehicle::VehicleState`] は
 //! `&` で受け取るのみで、書き換える経路を作らない。
 
+use sim_vehicle::GridProfile;
 use sim_math::DetMath;
 use crate::attack::{next_corner_exit, power_limited};
 use crate::blue_flag::{BlueFlagSignal, BlueFlagStatus, BlueFlagTransport};
@@ -342,7 +343,7 @@ pub struct Driver {
     engagement: EngagementMachine,
     green_prep: crate::green_preparation::GreenPreparation,
     centre_grid: bool,
-    road_grid: bool,
+    grid: Option<GridProfile>,
     /// The Pressure request of the previous tick (applied to the next tick's gap law).
     pressure: Option<Pressure>,
     /// The binding limiter of the previous tick was the engagement opponent's bound (the input
@@ -550,7 +551,7 @@ impl Driver {
             yielding: YieldMachine::new(),
             green_prep: crate::green_preparation::GreenPreparation::new(),
             centre_grid: false,
-            road_grid: false,
+            grid: None,
             engagement: {
                 let mut e = EngagementMachine::new();
                 e.set_own_delay_s(preview_delay as f64 * SIM_DT);
@@ -1016,7 +1017,7 @@ impl Driver {
                     .0
                     .then(|| self.perception.preview_delay_ticks() as f64 * SIM_DT),
                 geom_ego_yaw: self.follow_gap_fix.1.then_some(psi_p),
-                road_grid: self.road_grid,
+                road_grid: self.grid == Some(GridProfile::Road),
             };
             gap_fix_used = gap_fix;
             assess_with_fix(
@@ -1523,7 +1524,7 @@ impl Driver {
                 // while a car alongside requires more room outwards. Keep
                 // clipping the aim, but never convert that temporary edge
                 // into an opposite sustained steering request on return.
-                let protect_return = wet_pair || (self.road_grid && view_fresh && view.is_complete());
+                let protect_return = wet_pair || (self.grid == Some(GridProfile::Road) && view_fresh && view.is_complete());
                 if protect_return && owner == PathOwner::Engagement
                     && self.engagement.status().return_decision != "-"
                     && crate::interaction::reversed_by_limit(wanted, clamped, t)
@@ -1550,7 +1551,7 @@ impl Driver {
             // substitute its geometry on other circuits or legacy presets.
             let grid = if self.centre_grid {
                 GridLane::CentrePaired
-            } else if (self.green_prep.enabled || self.road_grid) && obs.track.name() == "Aoyama Ring" {
+            } else if (self.green_prep.enabled || self.grid == Some(GridProfile::Road)) && obs.track.name() == "Aoyama Ring" {
                 GridLane::Paired
             } else {
                 GridLane::Reference
@@ -1823,7 +1824,7 @@ impl Driver {
         // across both the current and predicted footprints, do not discard
         // the existing brake request if coasting consumes the stopping room.
         // No target, path, right of way or safety cap is relaxed here.
-        if self.road_grid && plan.gap_coast && view_fresh && view.is_complete()
+        if self.grid.is_some() && plan.gap_coast && view_fresh && view.is_complete()
             && pit_cmd.is_none() && retire.is_none() && rejoin_cmd.is_none()
             && matches!(self.planner.target_restriction(), T::FollowingGap | T::BrakingAvoidanceGap)
         {
@@ -1844,7 +1845,7 @@ impl Driver {
         }
         self.controller.observe_grid(obs.state);
         let tracking_bounds = plan.offset.as_ref()
-            .filter(|p| self.road_grid && p.owner == PathOwner::Engagement)
+            .filter(|p| self.grid == Some(GridProfile::Road) && p.owner == PathOwner::Engagement)
             .map(|_| engagement_bounds(obs.corridor, stabilise.s, obs.ego_half_width));
         let mut input = self.controller.update_with_bounds(
             &plan,
@@ -2246,7 +2247,7 @@ impl Driver {
                     // Same random draw, skill, pressure, occurrence and duration.
                     // Only the affordable loss in entry speed differs.
                     let draw = self.rng_corner.range_f64(0.08, 0.20);
-                    let f = if self.road_grid {
+                    let f = if self.grid.is_some() {
                         let v = obs.speed_profile.v_at(obs.track.wrap_s(s_p)).max(1.0);
                         let a = crate::controller::deliverable_brake_decel(&self.envelope, v, 0.0, 1.0, 1.0);
                         early_brake_scale(draw, size, v, a)
@@ -2502,13 +2503,13 @@ impl Driver {
     /// Initial setup for the paired standing start on the Formula route.
     pub fn prepare_formula_grid(&mut self, car: &sim_vehicle::VehicleParams) {
         self.centre_grid = true;
-        self.controller.prepare_grid(car, false);
+        self.controller.prepare_grid(car, None);
     }
 
-    /// Mixed production-car field, only armed when gridded by the session.
-    pub fn prepare_road_grid(&mut self, car: &sim_vehicle::VehicleParams) {
-        self.road_grid = true;
-        self.controller.prepare_grid(car, true);
+    /// Mixed vehicle field, only armed when gridded by the session.
+    pub fn prepare_mixed_grid(&mut self, car: &sim_vehicle::VehicleParams, profile: GridProfile) {
+        self.grid = Some(profile);
+        self.controller.prepare_grid(car, self.grid);
     }
 
     /// Enable early GT3 pass preparation.

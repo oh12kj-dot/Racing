@@ -1203,11 +1203,15 @@ impl RaceSession {
         // Only the bundled, paired-grid app field. Edited specs and the
         // legacy evaluation preset retain their previous lines and controls.
         // from_baked_geometry also checks the actual track/spec hash.
-        let formula_grid = formula && world.track().name() == "Aoyama Ring"
-            && config.real_grid && config.start_lanes && matches!(config.total_laps, 5 | 8);
-        let road_grid = config.spectator_road && world.track().name() == "Aoyama Ring"
-            && config.real_grid && config.start_lanes && config.total_laps == 5
-            && config.surface_condition == sim_track::surface::SurfaceCondition::Dry;
+        let app_grid = world.track().name() == "Aoyama Ring" && config.real_grid
+            && config.start_lanes && matches!(config.total_laps, 5 | 8);
+        let formula_grid = formula && app_grid;
+        // Keep the rain tyre and braking calibration independent. In rain,
+        // packed hairpin approaches need more longitudinal reserve.
+        let dry = app_grid && config.surface_condition == sim_track::surface::SurfaceCondition::Dry;
+        let road_grid = dry && config.spectator_road && config.total_laps == 5;
+        let gt3_grid = dry && config.spectator_gt3 && config.spectator_gt3_expanded
+            && !config.spectator_road && config.incident_flags;
         if let Some(ref specs) = road_specs {
             world.enable_overtaking_foundation();
             if road_grid {
@@ -1347,7 +1351,9 @@ impl RaceSession {
         if formula_grid {
             world.prepare_formula_grid(&params);
         } else if road_grid {
-            world.prepare_road_grid();
+            world.prepare_mixed_grid(sim_vehicle::GridProfile::Road);
+        } else if gt3_grid {
+            world.prepare_mixed_grid(sim_vehicle::GridProfile::Gt3);
         }
         if config.spectator_gt3 && config.spectator_gt3_expanded && config.incident_flags
             && matches!(config.total_laps, 5 | 8)

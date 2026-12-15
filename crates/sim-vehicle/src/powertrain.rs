@@ -56,6 +56,14 @@ pub(crate) struct Powertrain {
     launch: Launch,
 }
 
+/// Standing-start mode for a mixed, dry spectator field. Production
+/// vehicles stage on an open clutch, while GT3s launch from idle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GridProfile {
+    Road,
+    Gt3,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Launch {
     Off,
@@ -75,8 +83,11 @@ impl Powertrain {
         }
     }
 
-    pub(crate) fn arm_grid(&mut self) {
-        self.launch = Launch::Slipping;
+    pub(crate) fn arm_grid(&mut self, profile: GridProfile) {
+        self.launch = match profile {
+            GridProfile::Road => Launch::Slipping,
+            GridProfile::Gt3 => Launch::Coupled,
+        };
     }
 
     /// Effective rotating load per driven wheel during launch. The coupled
@@ -370,7 +381,7 @@ mod tests {
             let d = Derived::new(&p);
             let mut pt = Powertrain::new(p.engine.idle_rpm);
             pt.gear = 1;
-            pt.arm_grid();
+            pt.arm_grid(GridProfile::Road);
             let dt = 1.0 / 60.0;
             let held = ControlInput { gear: 1, throttle: 0.50, clutch: 1.0, brake: 1.0,
                                       ..ControlInput::default() };
@@ -407,7 +418,7 @@ mod tests {
         pt.gear = 1;
         let load = |pt: &Powertrain, clutch| pt.launch_inertia(&p, d.driven_count, clutch);
         assert_eq!(load(&pt, 0.0), 0.0);
-        pt.launch = Launch::Coupled;
+        pt.arm_grid(GridProfile::Gt3);
         assert_eq!(load(&pt, 1.0), 0.0);
         assert!(load(&pt, 0.0) > 0.0);
         assert_eq!(load(&pt, 0.5), load(&pt, 0.0) * 0.5);

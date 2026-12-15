@@ -997,11 +997,11 @@ impl World {
     }
 
     /// Read each car's real torque map and arm staging once at spawn.
-    pub fn prepare_road_grid(&mut self) {
+    pub fn prepare_mixed_grid(&mut self, profile: sim_vehicle::GridProfile) {
         for (entry, driver) in self.vehicles.iter_mut().zip(&mut self.drivers) {
             if let Some(driver) = driver {
-                driver.prepare_road_grid(entry.vehicle.params());
-                entry.vehicle.prepare_grid_launch();
+                driver.prepare_mixed_grid(entry.vehicle.params(), profile);
+                entry.vehicle.prepare_grid_launch(profile);
             }
         }
     }

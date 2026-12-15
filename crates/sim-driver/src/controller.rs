@@ -16,6 +16,7 @@
 //! - 逆操舵は滑りと逆符号（`beta` + すなわちオーバーステア気味 → road angle は右=負）。
 //! - 出力 [`ControlInput::steer`] は **+ が右** なので `steer = -delta_road / max_steer_angle`。
 
+use sim_vehicle::GridProfile;
 use sim_math::DetMath;
 use crate::lateral_control::{LateralGains, SingleTrack, SENSE_DELAY_TICKS};
 use crate::model::{DriverModel, DriverState};
@@ -225,19 +226,20 @@ struct StandingStart {
     clutch_bite: f64,
     // In a mixed grid the gear-derived estimate may lag a spinning wheel.
     // Use the engine's own tachometer as a second lower bound on peak RPM.
-    road: Option<RoadTach>,
+    tach: Option<GridTach>,
 }
 
 #[derive(Clone, Copy, Debug)]
-struct RoadTach {
+struct GridTach {
+    profile: GridProfile,
     rpm: f64,
     spin: f64,
 }
 
 impl StandingStart {
-    fn road_weight(&self, speed: f64) -> f64 {
+    fn launch_weight(&self, speed: f64) -> f64 {
         const FADE_MPS: f64 = 24.0;
-        if self.road.is_some() {
+        if self.tach.is_some() {
             1.0 - smoothstep(0.62 * FADE_MPS, FADE_MPS, speed)
         } else {
             0.0
@@ -319,22 +321,26 @@ impl Controller {
         self.handling = map;
     }
 
-    pub(crate) fn prepare_grid(&mut self, car: &VehicleParams, measured: bool) {
-        self.trail_braking_lead = true;
-        self.yaw_brake_reserve = true;
+    pub(crate) fn prepare_grid(&mut self, car: &VehicleParams, mixed: Option<GridProfile>) {
+        if mixed != Some(GridProfile::Gt3) {
+            self.trail_braking_lead = true;
+            self.yaw_brake_reserve = true;
+        }
         self.start = Some(StandingStart {
             torque_curve: car.engine.torque_curve.clone(),
             idle_rpm: car.engine.idle_rpm,
-            preview_mps: if measured { 1.8 } else { 2.4 },
+            preview_mps: if mixed.is_some() { 1.8 } else { 2.4 },
             clutch_bite: 0.23,
-            road: measured.then_some(RoadTach { rpm: car.engine.idle_rpm, spin: 0.0 }),
+            tach: mixed.map(|profile| GridTach { profile, rpm: car.engine.idle_rpm, spin: 0.0 }),
         });
     }
 
     pub(crate) fn observe_grid(&mut self, state: &sim_vehicle::VehicleState) {
-        if let Some(tach) = self.start.as_mut().and_then(|s| s.road.as_mut()) {
+        if let Some(tach) = self.start.as_mut().and_then(|s| s.tach.as_mut()) {
             tach.rpm = state.engine_rpm;
-            tach.spin = state.wheels.iter().map(|wheel| wheel.slip_ratio).fold(0.0, f64::max);
+            if tach.profile == GridProfile::Road {
+                tach.spin = state.wheels.iter().map(|wheel| wheel.slip_ratio).fold(0.0, f64::max);
+            }
         }
     }
 
@@ -888,7 +894,7 @@ impl Controller {
     fn drive_torque_bound(&self, speed: f64) -> f64 {
         let Some(start) = &self.start else { return self.peak_drive_torque };
         let rpm = self.est_rpm(1, speed + start.preview_mps).max(start.idle_rpm);
-        let rpm = start.road.map_or(rpm, |tach| rpm.max(tach.rpm));
+        let rpm = start.tach.map_or(rpm, |tach| rpm.max(tach.rpm));
         let at_rpm = sim_vehicle::powertrain::torque_at_rpm(&start.torque_curve, rpm);
         let reachable = start.torque_curve.iter()
             .filter(|pt| pt[0] <= rpm)
@@ -896,8 +902,8 @@ impl Controller {
             .fold(at_rpm, f64::max);
         // Ease back to the normal conservative estimate before a tall
         // first gear can reach racing speed. Formula keeps its own mapping.
-        if start.road.is_some() {
-            lerp(self.peak_drive_torque, reachable, start.road_weight(speed))
+        if start.tach.is_some() {
+            lerp(self.peak_drive_torque, reachable, start.launch_weight(speed))
         } else {
             reachable
         }
@@ -921,8 +927,8 @@ impl Controller {
         // Taper from 0.80 * 1.16 = 0.928 down to 0.80, and immediately
         // withdraw up to half the demand as measured wheelspin rises.
         let (scale, cut) = self.start.as_ref().and_then(|start| {
-            let tach = start.road?;
-            let w = start.road_weight(v);
+            let tach = start.tach.filter(|t| t.profile == GridProfile::Road)?;
+            let w = start.launch_weight(v);
             Some((1.0 + w * (1.16 - 1.0), 1.0 - 0.5 * smoothstep(0.06, 0.20, tach.spin) * w))
         }).unwrap_or((1.0, 1.0));
         let long_avail = self.envelope.driven_axles_long_force(v, 0.0, mu_s * scale, a_lat) * cut;
@@ -1173,7 +1179,7 @@ mod traction_cap_tests {
         let mut c = Controller::new(&DriverModel::balanced(), &car);
         let default_limit = c.traction_throttle_cap(0.0, 0.0, 0.0, 1.0);
         assert_eq!(c.drive_torque_bound(0.0), c.peak_drive_torque);
-        c.prepare_grid(&car, false);
+        c.prepare_grid(&car, None);
         let idle = sim_vehicle::powertrain::torque_at_rpm(&car.engine.torque_curve, car.engine.idle_rpm);
         assert_eq!(c.drive_torque_bound(0.0), idle);
         assert!(c.traction_throttle_cap(0.0, 0.0, 0.0, 1.0) > default_limit);
@@ -1191,12 +1197,33 @@ mod traction_cap_tests {
     }
 
     #[test]
+    fn gt3_launch_uses_the_tach_but_not_production_car_wheelspin_correction() {
+        let car = VehicleParams::from_json_str(include_str!(
+            "../../../assets/vehicles/gt_proto_a.spec.json"
+        )).unwrap();
+        let mut c = Controller::new(&DriverModel::balanced(), &car);
+        let original = (c.trail_braking_lead, c.yaw_brake_reserve);
+        c.prepare_grid(&car, Some(GridProfile::Gt3));
+        let mut state = sim_vehicle::Vehicle::new(car.clone(), sim_math::Vec3::ZERO, 0.0)
+            .unwrap().state().clone();
+        let idle = c.drive_torque_bound(0.0);
+        state.engine_rpm = car.engine.limiter_rpm;
+        c.observe_grid(&state);
+        assert!(c.drive_torque_bound(0.0) > idle);
+        let free = c.traction_throttle_cap(12.0, 0.0, 0.0, 1.0);
+        state.wheels[2].slip_ratio = 0.20;
+        c.observe_grid(&state);
+        assert_eq!(c.traction_throttle_cap(12.0, 0.0, 0.0, 1.0), free);
+        assert_eq!((c.trail_braking_lead, c.yaw_brake_reserve), original);
+    }
+
+    #[test]
     fn measured_launch_obeys_tachometer_and_fades_to_ordinary_peak() {
         let car = VehicleParams::from_json_str(include_str!(
             "../../../assets/vehicles/gt_proto_a.spec.json"
         )).unwrap();
         let mut c = Controller::new(&DriverModel::balanced(), &car);
-        c.prepare_grid(&car, true);
+        c.prepare_grid(&car, Some(GridProfile::Road));
         let idle = c.drive_torque_bound(0.0);
         let mut state = sim_vehicle::Vehicle::new(car.clone(), sim_math::Vec3::ZERO, 0.0)
             .unwrap().state().clone();

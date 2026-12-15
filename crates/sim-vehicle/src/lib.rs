@@ -64,6 +64,7 @@ pub use params::{
     VEHICLE_SCHEMA_VERSION,
 };
 pub use state::{ConsumableState, TyreThermalState, VehicleState, WheelIndex, WheelState};
+pub use powertrain::GridProfile;
 pub use vehicle::Vehicle;
 
 /// 固定物理タイムステップ [s]。**可変 dt は受け取らない。**

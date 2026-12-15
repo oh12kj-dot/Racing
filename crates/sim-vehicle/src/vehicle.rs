@@ -291,8 +291,8 @@ impl Vehicle {
     }
 
     /// Arm first-gear reflected inertia once when placed on the starting grid.
-    pub fn prepare_grid_launch(&mut self) {
-        self.powertrain.arm_grid();
+    pub fn prepare_grid_launch(&mut self, profile: crate::GridProfile) {
+        self.powertrain.arm_grid(profile);
     }
 
     /// How the tyres combine slips from now on (a parameter, not a state;
