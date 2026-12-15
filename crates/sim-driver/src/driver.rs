@@ -331,6 +331,7 @@ pub struct Driver {
     engagement: EngagementMachine,
     green_prep: crate::green_preparation::GreenPreparation,
     centre_grid: bool,
+    anticipate_braking_lead: bool,
     /// The Pressure request of the previous tick (applied to the next tick's gap law).
     pressure: Option<Pressure>,
     /// The binding limiter of the previous tick was the engagement opponent's bound (the input
@@ -538,6 +539,7 @@ impl Driver {
             yielding: YieldMachine::new(),
             green_prep: crate::green_preparation::GreenPreparation::new(),
             centre_grid: false,
+            anticipate_braking_lead: false,
             engagement: {
                 let mut e = EngagementMachine::new();
                 e.set_own_delay_s(preview_delay as f64 * SIM_DT);
@@ -1756,7 +1758,7 @@ impl Driver {
         };
         self.planner.set_tyre_save(tyre_save);
         self.controller.set_tyre_save(tyre_save);
-        let plan = self.planner.update_with_family(
+        let mut plan = self.planner.update_with_family(
             &intent,
             &perceived,
             obs.trajectory,
@@ -1800,6 +1802,30 @@ impl Driver {
                 self.last_limiter = (0, v_free, v_free);
             }
         }
+        // A gap-law lift is usually enough. When a closing leader brakes
+        // across both the current and predicted footprints, do not discard
+        // the existing brake request if coasting consumes the stopping room.
+        // No target, path, right of way or safety cap is relaxed here.
+        if self.anticipate_braking_lead && plan.gap_coast && view_fresh && view.is_complete()
+            && pit_cmd.is_none() && retire.is_none() && rejoin_cmd.is_none()
+            && matches!(self.planner.target_restriction(), T::FollowingGap | T::BrakingAvoidanceGap)
+        {
+            if let Some(lead) = interaction.lead {
+                if let Some(car) = view.car(lead.id, obs.track) {
+                    let yaw = perceived.heading_error + obs.trajectory.heading_offset_at(s_p);
+                    let lateral = perceived.speed * (yaw - perceived.sideslip).sin();
+                    let side = car.t - perceived.t;
+                    let width = obs.ego_half_width + car.half_width;
+                    if side.abs() < width
+                        && (side + (car.t_dot - lateral) * interaction.tau).abs() < width
+                        && interaction.coast_exhausts_gap(lead, perceived.speed, self.lead_model.decel(lead.id))
+                    {
+                        plan.gap_coast = false;
+                    }
+                }
+            }
+        }
+        self.controller.observe_grid_rpm(obs.state.engine_rpm);
         let mut input = self.controller.update(
             &plan,
             &perceived,
@@ -2446,7 +2472,13 @@ impl Driver {
     /// Initial setup for the paired standing start on the Formula route.
     pub fn prepare_formula_grid(&mut self, car: &sim_vehicle::VehicleParams) {
         self.centre_grid = true;
-        self.controller.prepare_formula_grid(car);
+        self.controller.prepare_grid(car, false);
+    }
+
+    /// Mixed GT3 spectator field, only armed when gridded by the session.
+    pub fn prepare_gt3_grid(&mut self, car: &sim_vehicle::VehicleParams) {
+        self.anticipate_braking_lead = true;
+        self.controller.prepare_grid(car, true);
     }
 
     /// Enable early GT3 pass preparation.

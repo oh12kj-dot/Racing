@@ -223,6 +223,9 @@ struct StandingStart {
     idle_rpm: f64,
     preview_mps: f64, // [m/s] speed headroom while the clutch closes
     clutch_bite: f64,
+    // In a mixed grid the gear-derived estimate may lag a spinning wheel.
+    // Use the engine's own tachometer as a second lower bound on peak RPM.
+    observed_rpm: Option<f64>,
 }
 
 /// Controller 層の状態。
@@ -290,15 +293,22 @@ impl Controller {
         self.handling = map;
     }
 
-    pub(crate) fn prepare_formula_grid(&mut self, car: &VehicleParams) {
+    pub(crate) fn prepare_grid(&mut self, car: &VehicleParams, measured: bool) {
         self.trail_braking_lead = true;
         self.yaw_brake_reserve = true;
         self.start = Some(StandingStart {
             torque_curve: car.engine.torque_curve.clone(),
             idle_rpm: car.engine.idle_rpm,
-            preview_mps: 2.4,
+            preview_mps: if measured { 1.8 } else { 2.4 },
             clutch_bite: 0.23,
+            observed_rpm: measured.then_some(car.engine.idle_rpm),
         });
+    }
+
+    pub(crate) fn observe_grid_rpm(&mut self, rpm: f64) {
+        if let Some(observed) = self.start.as_mut().and_then(|s| s.observed_rpm.as_mut()) {
+            *observed = rpm;
+        }
     }
 
     pub(crate) fn set_tyre_save(&mut self, level: f64) {
@@ -832,11 +842,21 @@ impl Controller {
     fn drive_torque_bound(&self, speed: f64) -> f64 {
         let Some(start) = &self.start else { return self.peak_drive_torque };
         let rpm = self.est_rpm(1, speed + start.preview_mps).max(start.idle_rpm);
+        let rpm = start.observed_rpm.map_or(rpm, |observed| rpm.max(observed));
         let at_rpm = sim_vehicle::powertrain::torque_at_rpm(&start.torque_curve, rpm);
-        start.torque_curve.iter()
+        let reachable = start.torque_curve.iter()
             .filter(|pt| pt[0] <= rpm)
             .map(|pt| pt[1])
-            .fold(at_rpm, f64::max)
+            .fold(at_rpm, f64::max);
+        // Ease back to the normal conservative estimate before a tall
+        // first gear can reach racing speed. Formula keeps its own mapping.
+        if start.observed_rpm.is_some() {
+            const FADE_MPS: f64 = 24.0;
+            let weight = 1.0 - smoothstep(0.62 * FADE_MPS, FADE_MPS, speed);
+            lerp(self.peak_drive_torque, reachable, weight)
+        } else {
+            reachable
+        }
     }
 
     /// トラクション制限フィードフォワード（PDC-3）。
@@ -1087,7 +1107,7 @@ mod traction_cap_tests {
         let mut c = Controller::new(&DriverModel::balanced(), &car);
         let default_limit = c.traction_throttle_cap(0.0, 0.0, 0.0, 1.0);
         assert_eq!(c.drive_torque_bound(0.0), c.peak_drive_torque);
-        c.prepare_formula_grid(&car);
+        c.prepare_grid(&car, false);
         let idle = sim_vehicle::powertrain::torque_at_rpm(&car.engine.torque_curve, car.engine.idle_rpm);
         assert_eq!(c.drive_torque_bound(0.0), idle);
         assert!(c.traction_throttle_cap(0.0, 0.0, 0.0, 1.0) > default_limit);
@@ -1102,6 +1122,25 @@ mod traction_cap_tests {
         c.update_gear(0.0);
         assert_eq!(c.gear(), 1);
         assert_eq!(c.traction_throttle_cap(0.0, 0.0, 0.0, 1.0), default_limit);
+    }
+
+    #[test]
+    fn measured_launch_obeys_tachometer_and_fades_to_ordinary_peak() {
+        let car = VehicleParams::from_json_str(include_str!(
+            "../../../assets/vehicles/gt_proto_a.spec.json"
+        )).unwrap();
+        let mut c = Controller::new(&DriverModel::balanced(), &car);
+        c.prepare_grid(&car, true);
+        let idle = c.drive_torque_bound(0.0);
+        c.observe_grid_rpm(car.engine.limiter_rpm);
+        assert_eq!(c.drive_torque_bound(0.0), c.peak_drive_torque);
+        assert!(c.peak_drive_torque > idle);
+        c.observe_grid_rpm(car.engine.idle_rpm);
+        assert_eq!(c.drive_torque_bound(24.0), c.peak_drive_torque);
+        c.update_gear(55.0);
+        assert!(c.start.is_none());
+        c.observe_grid_rpm(car.engine.idle_rpm);
+        assert_eq!(c.drive_torque_bound(0.0), c.peak_drive_torque);
     }
 
     fn controller() -> Controller {

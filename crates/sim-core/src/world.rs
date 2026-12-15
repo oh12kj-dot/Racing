@@ -990,6 +990,17 @@ impl World {
         }
     }
 
+    /// Use each GT3's own map and gearing, not the single prototype JSON
+    /// used to select the spectator preset. Arm the driveline once at spawn.
+    pub fn prepare_gt3_grid(&mut self) {
+        for (entry, driver) in self.vehicles.iter_mut().zip(&mut self.drivers) {
+            if let Some(driver) = driver {
+                driver.prepare_gt3_grid(entry.vehicle.params());
+                entry.vehicle.prepare_grid_launch();
+            }
+        }
+    }
+
     /// Enable the green-flag pass preparation for the current spectator drivers.
     /// The session chooses when the native desktop race should use this controller.
     pub fn set_green_pass_preparation(&mut self, enabled: bool) {

@@ -52,6 +52,8 @@ pub(crate) struct Powertrain {
     pub limiter_active: bool,
     /// 直近ステップのエンジン機械出力 [W]（燃料モデル有効時のみ更新。無効なら常に `0`）。
     pub engine_power_w: f64,
+    /// One-shot coupling on the spectator grid, never a later hairpin.
+    pub grid_launch: bool,
 }
 
 impl Powertrain {
@@ -62,7 +64,21 @@ impl Powertrain {
             shift_timer: 0.0,
             limiter_active: false,
             engine_power_w: 0.0,
+            grid_launch: false,
         }
+    }
+
+    /// Effective rotating load per driven wheel during launch. The coupled
+    /// share is a calibration, not the full locked flywheel: tyre relaxation,
+    /// clutch slip and gearbox compliance leave some motion uncoupled.
+    pub(crate) fn launch_inertia(&self, p: &VehicleParams, driven: f64, clutch: f64) -> f64 {
+        if !self.grid_launch || clutch >= 1.0 || self.limiter_active {
+            return 0.0;
+        }
+        const COUPLED_SHARE: f64 = 0.30;
+        let r = self.total_ratio(p);
+        COUPLED_SHARE * p.engine.inertia * r * r * p.drivetrain.driveline_efficiency
+            * (1.0 - clutch) / driven
     }
 
     /// 現在ギアの総減速比。ニュートラルは `0.0`。
@@ -117,6 +133,9 @@ pub(crate) fn step_powertrain(
         pt.shift_timer = (pt.shift_timer - dt).max(0.0);
     }
     let shifting = pt.shift_timer > 0.0;
+    if pt.gear != 1 {
+        pt.grid_launch = false;
+    }
 
     let ratio = pt.total_ratio(p);
     let engaged = 1.0 - clutch;
@@ -311,6 +330,28 @@ mod tests {
                 }
                 Awd => unreachable!(),
             }
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "serde")]
+    fn reflected_load_is_shared_only_until_first_upshift() {
+        let p = VehicleParams::from_json_str(include_str!(
+            "../../../assets/vehicles/gt_proto_a.spec.json"
+        )).unwrap();
+        let d = Derived::new(&p);
+        let mut pt = Powertrain::new(p.engine.idle_rpm);
+        pt.gear = 1;
+        let load = |pt: &Powertrain, clutch| pt.launch_inertia(&p, d.driven_count, clutch);
+        assert_eq!(load(&pt, 0.0), 0.0);
+        pt.grid_launch = true;
+        assert_eq!(load(&pt, 1.0), 0.0);
+        assert!(load(&pt, 0.0) > 0.0);
+        assert_eq!(load(&pt, 0.5), load(&pt, 0.0) * 0.5);
+        for gear in [2, 1] {
+            let input = ControlInput { gear, ..ControlInput::default() };
+            step_powertrain(&p, &d, &mut pt, &input, &[0.0; 4], None, 0.01, 1.0);
+            assert_eq!(load(&pt, 0.0), 0.0);
         }
     }
 
