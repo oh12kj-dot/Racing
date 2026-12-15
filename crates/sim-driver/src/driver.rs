@@ -1017,6 +1017,11 @@ impl Driver {
                     .then(|| self.perception.preview_delay_ticks() as f64 * SIM_DT),
                 geom_ego_yaw: self.follow_gap_fix.1.then_some(psi_p),
                 road_grid: self.road_grid,
+                visible_braking_yaw: (self.start_lanes && !self.road_grid
+                    && (self.centre_grid || self.green_prep.enabled)
+                    && obs.track.name() == "Aoyama Ring"
+                    && pit_cmd.is_none())
+                    .then_some(psi_p),
             };
             gap_fix_used = gap_fix;
             assess_with_fix(
