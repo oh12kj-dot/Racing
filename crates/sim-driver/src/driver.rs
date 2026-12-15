@@ -1106,6 +1106,17 @@ impl Driver {
                 gap_fix,
             );
             let stock = assess(&planned_t);
+            static EARLIER_ROUTE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            if *EARLIER_ROUTE.get_or_init(|| std::env::var_os("RACING_EARLIER_ROUTE_TRACE").is_some())
+                && self.road_grid && obs.ego_id == 20 && (10.5..11.8).contains(&s_p)
+                && view_fresh && view.is_complete() && !any_hazard && pit_cmd.is_none()
+            {
+                // A single diagnostic witness selected from physical replay,
+                // not a car-dependent driving rule or look into peer intent.
+                crate::start_ownership_witness::early_independent_lane_probe(
+                    obs,(s_p,perceived.t,v_p,psi_p),envelope,&view.relative_cars(obs.track).collect::<Vec<_>>(), self.model.braking_skill,tau,
+                );
+            }
             static PARALLEL_PROBE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
             if *PARALLEL_PROBE.get_or_init(|| std::env::var_os("RACING_PARALLEL_RIGHTS_TRACE").is_some())
                 && self.road_grid && view_fresh && view.is_complete() && !any_hazard

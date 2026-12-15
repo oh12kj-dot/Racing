@@ -664,3 +664,129 @@ pub(crate) fn finite_grid_return_probe(
     }
     (paint,speed,body,worst.0,worst.1)
 }
+
+
+/// Lower-speed, pre-blend independent lane witness. The destination is
+/// physical extra paint to the visible right/left, not a new grid slot.
+/// We do not nominate a timed return or relinquish ordinary brake safeguards.
+pub(crate) fn early_independent_lane_probe(
+    obs:&crate::DriverObservation<'_>, state:(f64,f64,f64,f64),
+    envelope:&sim_line::PerformanceEnvelope, peers:&[crate::PerceivedCar], skill:f64, tau:f64,
+) {
+    let (s0,t0,v,yaw)=state;
+    let start=Jet{q:t0,dq:yaw.tan(),ddq:0.0};
+    let end=Jet{q:t0+2.7,dq:0.0,ddq:0.0};
+    let f=obs.track.frame_at(s0);
+    // Single span from lateral authority and geometric curvature. No sweep,
+    // alternative throttle, shifting grid positions, or jamming predetection.
+    let goal_curvature=f.curvature/(1.0-f.curvature*end.q).max(0.5);
+    let available=0.95*envelope.max_lat_accel(v,f.banking,1.0,goal_curvature.signum())/(v*v);
+    let reserve=available-goal_curvature.abs();
+    if reserve<=0.0 {
+        eprintln!("EARLYLANE_NO_CURVATURE,{},{s0:.5},{t0:.5},{v:.5},{reserve:.6}",obs.sim_tick);
+        return;
+    }
+    let span=(6.0*2.7/reserve).sqrt().max(35.0);
+    let route=|d|bridge(start,end,span,d);
+    let mut min_paint=f64::INFINITY;
+    let mut min_lateral=f64::INFINITY;
+    let mut min_cap=f64::INFINITY;
+    for k in 0..=((450.0-s0)*2.0).ceil() as usize {
+        let ds=k as f64*0.5; let s=s0+ds; let q=route(ds);
+        let f=obs.track.frame_at(s);
+        let kappa=f.curvature/(1.0-f.curvature*q.q).max(0.5)+q.ddq;
+        let peak=0.95*envelope.max_lat_accel(v,f.banking,1.0,kappa.signum());
+        let cap=if kappa.abs()>1e-8{(peak/kappa.abs()).sqrt()}else{v};
+        min_cap=min_cap.min(cap.min(obs.speed_profile.v_at(obs.track.wrap_s(s))));
+        min_lateral=min_lateral.min(peak-v*v*kappa.abs());
+        let (r,l)=obs.corridor.white_bounds(s);
+        min_paint=min_paint.min((q.q-r).min(l-q.q)-obs.ego_half_length*(q.dq.atan().abs()+0.10).sin()-0.35);
+    }
+    let Some(lead)=peers.iter().filter(|p| (6.0..25.0).contains(&p.ds) && (p.t-t0).abs()<1.9 && v-p.s_dot>1.5)
+        .min_by(|a,b|a.ds.total_cmp(&b.ds)) else {return;};
+    let clear_pass=(lead.ds+obs.ego_half_length+lead.half_length)/(v-lead.s_dot);
+    let mut pure=(f64::INFINITY,0,0.0);
+    let mut ordinary=(f64::INFINITY,0,0.0);
+    // Hold actor's currently measured pace; test the launch transition and
+    // through the first putative pass opportunity, never infer another
+    // driver's hidden line. Winning the nominal time is not itself a permit.
+    let time=(span/v).max(clear_pass).min(5.0);
+    for k in 0..=200 {
+        let dt=k as f64*time/200.0;
+        let ds=v*dt;
+        let q=route(ds);
+        for p in peers {
+            let rel_s=p.ds+(p.s_dot-v)*dt;
+            let rel_t=p.t+(p.t_dot*dt).clamp(-1.0,1.0)-q.q;
+            let e=q.dq.atan();
+            let p_yaw=p.yaw_rel;
+            let m=[e,e+std::f64::consts::FRAC_PI_2,p_yaw,p_yaw+std::f64::consts::FRAC_PI_2].into_iter().map(|a|{
+                let ea=a-e;
+                let pa=a-p_yaw;
+                (rel_s*a.cos()+rel_t*a.sin()).abs()
+                    -obs.ego_half_length*ea.cos().abs()-obs.ego_half_width*ea.sin().abs()
+                    -p.half_length*pa.cos().abs()-p.half_width*pa.sin().abs()
+            }).fold(f64::NEG_INFINITY,f64::max);
+            if m<pure.0 {pure=(m,p.id+1,dt);}
+            let lon=rel_s.abs()-obs.ego_half_length.hypot(obs.ego_half_width)
+                -p.half_length.hypot(p.half_width)-0.70-0.4*dt-1.0*dt*dt;
+            let lat=rel_t.abs()-obs.ego_half_width-p.half_width
+                -obs.ego_half_length*(e.abs()+0.10).sin()-p.half_length*(p_yaw.abs()+0.10).sin()
+                -0.30-0.20*dt-0.5*dt*dt;
+            let m=lon.max(lat);
+            if m<ordinary.0{ordinary=(m,p.id+1,dt);}
+        }
+    }
+    eprintln!("EARLYLANE,{},{s0:.5},{t0:.5},{v:.5},{span:.5},{min_cap:.5},{min_paint:.5},{min_lateral:.5},{},{:.4},{:.4},{clear_pass:.4},{pure:?},{ordinary:?}",
+        obs.sim_tick,lead.id+1,lead.ds,v-lead.s_dot);
+    // Only the selected central observation is used for the pace follow-up.
+    // The per-station speed solver carries this same route through s450,
+    // without changing the accelerating/starting policy or forcing a merge.
+    if (11.0..11.2).contains(&s0) {
+        let step=0.5;
+        let n=((450.0-s0)/step).ceil() as usize;
+        let g:Vec<_>=(0..=n).map(|i|{
+            let d=i as f64*step; let s=s0+d; let q=route(d); let f=obs.track.frame_at(s);
+            let h=(1.0-f.curvature*q.q).max(0.5);
+            (s,q.q,q.dq,f.curvature/h+q.ddq,f.banking,h.hypot(q.dq))
+        }).collect();
+        let mut caps:Vec<_>=g.iter().map(|&(s,_,_,k,bank,_)|{
+            let mut lo=0.0; let mut hi=obs.speed_profile.v_at(obs.track.wrap_s(s)).min(v);
+            for _ in 0..28 {
+                let m=0.5*(lo+hi);
+                if m*m*k.abs()<=0.95*envelope.max_lat_accel(m,bank,1.0,k.signum()){lo=m;}else{hi=m;}
+            }
+            lo
+        }).collect();
+        let brake=|v:f64,k:f64,b:f64|crate::interaction::brake_accel(envelope,v,k,skill,obs.own_aero_wake)
+            .min(envelope.tyre_brake_decel(v,b,1.0,v*v*k.abs()));
+        for j in (0..n).rev(){
+            let (_,_,_,k,b,metric)=g[j];
+            let (_,_,_,k2,b2,metric2)=g[j+1];
+            let y=caps[j+1];
+            if caps[j]<=y {continue;}
+            let (mut lo,mut hi)=(y,caps[j]);
+            for _ in 0..28{
+                let m=0.5*(lo+hi);
+                let b=brake(m,k,b).min(brake(m,k2,b2));
+                if m*m-y*y <= 2.0*step*metric.min(metric2)*b {lo=m;}else{hi=m;}
+            }
+            caps[j]=lo;
+        }
+        let lag_min=caps.iter().take((v*tau/step).ceil() as usize+1).copied().fold(f64::INFINITY,f64::min);
+        eprintln!("EARLYPACE_ENTRY,{v:.5},{tau:.5},{lag_min:.5}");
+        let (mut time,mut prev)=(0.0,v);
+        for (j,&(s,q,dq,k,b,metric)) in g.iter().enumerate(){
+            let mut speed=caps[j];
+            if j>0 {
+                speed=speed.min((prev*prev+2.0*step*metric*envelope.drive_accel(prev,b,1.0,k).max(0.0)).sqrt());
+                time+=2.0*step*metric/(prev+speed).max(1.0);
+            }
+            eprintln!("EARLYPACE,{s:.4},{time:.5},{q:.5},{dq:.5},{speed:.5},{k:.7}");
+            prev=speed;
+        }
+    }
+    for p in peers.iter().filter(|p|p.ds.abs()<35.0) {
+        eprintln!("EARLYPEER,{},{},{:.5},{:.5},{:.5},{:.5},{:.5}",obs.sim_tick,p.id+1,p.ds,p.t,p.s_dot,p.t_dot,p.yaw_rel);
+    }
+}
