@@ -38,18 +38,22 @@ int main()
         }
         assert(previous==1.);
     }
-    int count=0;
-    previous=0.;
-    for(int t=0;t<=24000;++t)
+    for(bool formula:{false,true})
     {
-        const double age=t*.001;
-        const double pulse=GunPulse(age);
-        assert(pulse>=0. && pulse<=1.);
-        if(pulse>0. && previous==0.) ++count;
-        if((age>=5.85 && age<=8.05) || (age>=11.53 && age<=13.73) || age>=14.35)
-            assert(pulse<1.e-8);
-        previous=pulse;
+        int count=0;
+        previous=0.;
+        for(int t=-1000;t<=24000;++t)
+        {
+            const double age=t*.001;
+            const double pulse=GunPulse(age,formula);
+            assert(pulse>=0. && pulse<=1.);
+            if(pulse>0. && previous==0.) ++count;
+            if(formula ? (age<0. || (age>=.45 && age<=1.93) || age>=2.38) :
+                (age<1.72 || (age>=2.085 && age<=3.24) || age>=3.35))
+                assert(pulse<1.e-8);
+            previous=pulse;
+        }
+        assert(count==2);
     }
-    assert(count==4);
-    std::puts("PASS: restraint curves, gaze step, three approach weights, four finite tool pulses");
+    std::puts("PASS: restraint curves, gaze step, three approach weights, finite tool pulses in both jobs");
 }

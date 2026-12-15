@@ -5,7 +5,7 @@
 #include "Misc/Parse.h"
 #include "Engine/World.h"
 #include "SimCoords.h"
-#include "SimRecording.h"
+#include "DriverPlayback.h"
 #include "SpectatorBodyMesh.h"
 
 // Original, badge-free road coupes. All dimensions are centimetres about
@@ -1509,12 +1509,7 @@ namespace RoadArt
             else
             {
                 M.Oval({5.,0.,45.},{7.,7.,4.},Black,12);
-                M.Rod({5.,0.,45.},{4.,0.,55.},1.42,Steel);
                 ConsoleArt::SelectorBoot(M,{5.,0.,47.5},{4.24,0.,53.61},5.06,Id==1?Seat:Steel);
-                M.Oval({4.,0.,56.},{3.,3.,3.2},Black);
-                M.Oval({3.5,0.,58.6},{1.8,1.95,.51},Steel);
-                M.Line({2.61,-1.5,59.1},{2.61,1.5,59.1},Z,.19,Black);
-                for(double U:{-1.1,0.,1.1}) M.Line({2.41,U,59.1},{4.56,U,59.1},Z,.17,Black);
             }
 
             // Door-to-door fascia; a broad stitched bolster on the Z,
@@ -1702,14 +1697,10 @@ namespace RoadArt
                 AirRegister(M,{Id==2?22.5:23.02,U,A},W,Id==2?2.9:2.53,
                     Id==2?U*.007:0.,Id==2?Steel:Hide);
             }
-            // Driver, restrained torso and fixed upper arms. Forearms and
-            // gloved hands reach the rotating wheel at playback time.
-            M.Oval({-38.,-37.,64.},{12.,18.,27.},Fabric);
-            M.Rod({-42.,-37.,82.},{-42.,-37.,Id==2?103.:97.},6.,Hide);
-            M.Rod({-43.,-52.,86.},{-26.,-25.,48.},2.5,Black,9,.4);
+            // Legs rest in the footwell; RoadSuit joins them to each
+            // family-specific upper body at the seated pelvis.
             for(double S:{-1.,1.})
             {
-                M.Rod({-36.,-37.+S*15.,78.},{-16.,-37.+S*20.,62.},5.5,Fabric,12);
                 M.Rod({-39.,-37.+S*8.,44.},{5.,-37.+S*10.,53.},8.,Fabric,12);
                 M.Rod({5.,-37.+S*10.,53.},{47.,-37.+S*9.,24.},6.3,Fabric,10);
                 M.Oval({49.,-37.+S*9.,24.},{11.,5.,5.},Black,10);
@@ -1721,8 +1712,8 @@ namespace RoadArt
 
 #include "RoadRunningGear.h"
 
-    // The wheel, switch packs and gloved hands move as a unit. The
-    // forearm ends inside the cuff and follows the recorded rack motion.
+    // Steering wheel and switch packs. Replay fits each glove to its own
+    // rim and can release the inboard hand to a manual transmission.
     FMesh Steering(int32 Family)
     {
         const bool A90=Family==0,Zed=Family==1,GT=Family==2,G87=Family==3,Mid=Family==4;
@@ -1818,35 +1809,7 @@ namespace RoadArt
                     M.Rod({-2.87,8.,-4.36},{-2.8,8.,-4.36},1.16,Hide,18);
                 }
             }
-            // Palm, a rolled cuff, curved knuckles and individually bent
-            // fingertips. Thumb passes over the inner swell of the rim.
-            M.Loft({{-7.28,3.1,-3.26,3.3,16.18*S},{-5.62,3.44,-3.63,3.67,16.31*S},
-                    {-3.6,3.61,-4.17,4.04,16.55*S},{-2.11,3.63,-4.14,4.19,16.78*S},
-                    {-.36,2.26,-4.,4.04,17.76*S}},Fabric,.76,16);
-            M.Loft({{-7.64,3.27,-3.43,3.42,16.16*S},{-6.31,3.56,-3.63,3.62,16.28*S}},
-                    Black,.78,14);
-            for(int Finger=0;Finger<4;++Finger) {
-                const double H=2.91-1.91*Finger;
-                M.Skin(12,8,[&](int J,double A) {
-                    const double T=-.83+J*.313;
-                    const double R=2.63+.91*FMath::Cos(A);
-                    return FVector(FMath::Sin(T)*R,S*(16.74+R*FMath::Cos(T)),
-                        H+.889*FMath::Sin(A)+.14*FMath::Sin(T));
-                },Finger?Fabric:Hide);
-            }
-            M.Rod({-3.91,S*15.27,-.17},{-2.63,S*13.81,3.22},1.37,Fabric,12);
-            M.Oval({-2.41,S*13.89,3.31},{1.31,1.51,1.57},Fabric,12);
-            M.Line({-5.88,S*14.22,.36},{-4.91,S*14.23,1.84},-S*Y,.245,Thread);
         }
-        return M;
-    }
-    FMesh Helmet(FColor Coat)
-    {
-        FMesh M;
-        M.Oval({0.,0.,0.},{13.4,11.2,13.55},Coat,22);
-        M.Oval({5.,0.,-4.6},{10.8,10.5,7.3},Black,18);
-        M.Oval({5.,0.,1.},{9.9,11.7,5.1},FColor(24,40,54,118),22);
-        for(double S:{-1.,1.}) M.Ring({4.,11.5*S,1.},1.34,.34,Steel,12);
         return M;
     }
     constexpr int Masks[]={63,6,91,79,102,109,125,7,127,111};
@@ -1952,6 +1915,34 @@ namespace RoadArt
 
     bool IsHero(int32 Family) { return Family==RoadFamily::R8 || Family==RoadFamily::Gtr; }
 
+    bool ManualGearbox(int32 Family)
+    {
+        return Family!=RoadFamily::Supra && !IsHero(Family);
+    }
+    FVector SelectorCentre(int32 Family)
+    {
+        if(Family>=RoadFamily::Civic) return {3.05,0.,63.06};
+        return {Family>=RoadFamily::M2?2.:4.,0.,56.};
+    }
+    FVector HeadMount(int32 Family)
+    {
+        if(IsHero(Family)) return HeroDriverRig(HeroFor(Family)).Helmet;
+        const bool Rhd=Family>=RoadFamily::Civic;
+        const double ZPos=Family==RoadFamily::Civic ? 109. :
+            (Family==RoadFamily::M2 || Family==RoadFamily::Mustang) ? 108. : 102.;
+        return {-42.,Rhd?37.:-37.,ZPos};
+    }
+    FMesh SelectorMesh(int32 Family)
+    {
+        FMesh M;
+        M.Rod({1.10,0.,-10.},{0.,0.,0.},1.34,Steel,16);
+        M.Oval({0.,0.,0.},{3.01,3.16,3.36},Family==RoadFamily::Civic?Steel:Hide,24);
+        M.Oval({-.37,0.,2.91},{1.85,2.10,.52},Steel,20);
+        M.Line({-.45,-1.32,3.41},{-.45,1.32,3.41},Z,.15,Black);
+        for(double U:{-1.1,0.,1.1}) M.Line({-1.31,U,3.38},{.53,U,3.38},Z,.15,Black);
+        return M;
+    }
+
     FMesh FamilySteering(int32 Family)
     {
         if(IsHero(Family)) return HeroSteering(HeroFor(Family));
@@ -2016,21 +2007,11 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
                 if(C.Equals(Swatch.Old,1.e-5f)) { C=Swatch.New; break; }
         }
     };
-    FMesh Arm;
-    // Keep the live elbow and wrist pivots. A flattened forearm with
-    // flex folds and a fitted cuff bends with the same driven transform.
-    Arm.Loft({{0.,4.81,-4.82,4.86},{2.1,4.99,-5.23,5.19},{4.3,5.32,-5.09,5.19},
-              {7.1,4.89,-4.62,5.01},{8.6,5.01,-4.72,4.94},{10.21,4.36,-4.28,4.56},
-              {14.8,3.81,-3.81,4.01},{17.9,3.61,-3.47,3.59},{20.,3.05,-3.22,3.05}},
-              FColor(48,52,59,238),.93,18);
-    Arm.Loft({{15.7,3.88,-3.99,4.12},{16.1,4.07,-4.09,4.17},
-              {18.9,3.71,-3.8,3.84},{19.6,3.57,-3.52,3.41}},Black,.95,18);
-    Arm.Loft({{16.33,4.08,-4.09,4.16},{16.58,4.06,-4.06,4.13}},FColor(128,137,146,201),.95,18);
-    FinishCabin(Arm,0);
     // Build the dense fixed topology once per family. Install takes a
     // private copy, so colours and registration can change between slots.
     const auto InstallFamily=[&](int Id,auto& Body,int32 CabinStart, TOptional<FVector> FrontPlate={})
     {
+        RaceDriver::RoadSuit(Body.M,HeadMount(Id),Id>=RoadFamily::Civic,IsHero(Id));
         FMesh Controls=FamilySteering(Id);
         FinishCabin(Controls,0);
         static_assert(UE_ARRAY_COUNT(BodyBuck::Departure)==RoadFamily::FamilyCount);
@@ -2124,11 +2105,13 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             Body.Optics.Reflectors.Install(Owner,Reflector?Reflector:Surface)->SetCastShadow(false);
             Car.Stop=Body.Stop.Install(Owner,Surface);
             Car.Stop->SetCastShadow(false);
-            Car.Helm=Helmet(Colour).Install(Owner,Surface);
+            Car.Helm=RaceDriver::ShellHelmet(Colour,FColor(47,52,61,143),true).Install(Owner,Surface);
             Car.Controls=Controls.Install(Owner,Surface);
             Car.Cluster=FamilyReadout(0,0,Id).Install(Owner,Surface);
             Car.Cluster->SetCastShadow(false);
-            for(auto& Part:Car.Arm) Part=Arm.Install(Owner,Surface);
+            for(int K=0;K<2;++K)
+                Car.Arms[K].Bind(Owner,Surface,K?1.:-1.,Colour,!ManualGearbox(Id));
+            if(ManualGearbox(Id)) Car.Selector=SelectorMesh(Id).Install(Owner,Surface);
             for(int K=0;K<4;++K) {
                 Car.Wheel[K]=Wheels[K].Install(Owner,Surface);
                 Car.Caliper[K]=Calipers[K].Install(Owner,Surface);
@@ -2187,9 +2170,11 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
     return true;
 }
 
-void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimFrame& A,const FSimFrame& B,double Alpha)
+void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording& Recording,int64 Frame,int64 Next,double Alpha)
 {
     if(!Cars.IsValidIndex(Index)) return;
+    const auto& A=Recording.Get(Frame);
+    const auto& B=Recording.Get(Next);
     auto& Car=Cars[Index];
     auto* Root=Car.Shell.Get();
     if(!Root) return;
@@ -2226,25 +2211,38 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimFrame& A,c
     if(!RoadSportRoster::IsFamily(Family)) return;
     const bool bRhd=Family>=RoadSportRoster::Civic;
     const double DriverY=bRhd ? 37. : -37.;
-    FVector HelmAt(-42.,DriverY,Family==2||Family==3?108.:102.);
-    if(Family==RoadSportRoster::Civic) HelmAt.Z=109.;
-    FVector GripAt(6.,DriverY,74.), ElbowAt(-16.,DriverY,62.);
-    double ElbowSpan=20.;
-    if(RoadArt::IsHero(Family))
+    const FVector HelmAt=RoadArt::HeadMount(Family);
+    FVector GripAt(6.,DriverY,74.);
+    const bool Hero=RoadArt::IsHero(Family),R8=Family==RoadSportRoster::R8;
+    if(Hero)
     {
         const auto Rig=RoadArt::HeroDriverRig(RoadArt::HeroFor(Family));
-        GripAt=Rig.Grip; HelmAt=Rig.Helmet; ElbowAt=Rig.Elbow; ElbowSpan=Rig.ElbowSpan;
+        GripAt=Rig.Grip;
     }
-    if(auto* Helm=Car.Helm.Get())
-        Helm->SetRelativeLocationAndRotation(HelmAt,FRotator(-3.,FMath::Clamp(Steer*72.,-15.,15.),0.));
+    const auto Cue=RaceDriver::Helmet(Recording,Frame,Next,Alpha,Index,false);
+    if(auto* Helm=Car.Helm.Get()) Helm->SetRelativeLocationAndRotation(HelmAt+Cue.Shift,Cue.Look);
     const FTransform Grip(FRotator(-14.,0.,FMath::Clamp(Steer*510.,-71.,71.)),GripAt);
     if(auto* Rim=Car.Controls.Get()) Rim->SetRelativeTransform(Grip);
-    for(int K=0;K<2;++K) if(auto* Arm=Car.Arm[K].Get())
+    const bool Manual=RoadArt::ManualGearbox(Family);
+    const auto Lever=Manual?RaceDriver::Manual(Recording,Frame,Alpha,Index):RaceDriver::FManual{};
+    const auto Shift=Manual?RaceAnatomy::FShift{}:RaceDriver::Paddle(Recording,Frame,Alpha,Index);
+    const FQuat Stroke(FVector::RightVector,.139*Lever.Stroke);
+    const FVector Stem(-.44,0.,4.6);
+    const FVector Knob=RoadArt::SelectorCentre(Family)+Stroke.RotateVector(Stem)-Stem;
+    if(auto* Selector=Car.Selector.Get()) Selector->SetRelativeLocationAndRotation(Knob,Stroke);
+    for(int K=0;K<2;++K)
     {
         const double S=K?1.:-1.;
-        const FVector Elbow=ElbowAt+FVector(0.,S*ElbowSpan,0.);
-        const FVector Reach=Grip.TransformPosition({-5.83,S*16.28,0.})-Elbow;
-        Arm->SetRelativeTransform(FTransform(Reach.Rotation(),Elbow,FVector(Reach.Length()/20.,1.,1.)));
+        // Adjust to the actual recline and wheel station, not the outside
+        // dimensions of the vehicle. The joint lives inside the shoulder pad.
+        const FVector Base=Hero ? HelmAt+FVector(R8?1.2:3.3,S*13.4,-25.3)
+                                 : FVector(-36.,DriverY+S*15.,79.);
+        const FVector Shoulder=Base+Cue.Shift*.3;
+        const double Reach=K==(bRhd?0:1) ? Lever.Grip : 0.;
+        const FVector Contact(Hero?-.75:0.,S*(Hero?16.25:bRhd?17.30:16.45),0.);
+        Car.Arms[K].Pose(Grip,Contact,Shoulder,{-.27,S*(.67+.54*Reach),-1.},S,
+            Hero?(R8?32.:34.5):28.1,Hero?(R8?27.6:29.75):24.5,
+            K==Shift.Side?Shift.Pull:0.,K==Shift.Side?Shift.Curl:0.,Reach,Knob);
     }
     const int Gear=Alpha<.5 ? A.Gear[Index] : B.Gear[Index];
     const int RPM=RoadArt::RpmBand(FMath::Lerp(A.EngineRpm[Index],B.EngineRpm[Index],Alpha),Family);

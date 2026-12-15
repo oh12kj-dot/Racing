@@ -34,13 +34,15 @@ namespace RaceCrewMotion
         return 1.-Ease(2.+Role*.42,14.+Role*.8,Metres);
     }
 
-    // Two finite tool impulses on either side of each wheel exchange.
-    // Ages are in animation units, not seconds. No oscillation while carrying.
-    inline double GunPulse(double Age)
+    // Seconds on the current job, not the previous full-stop animation
+    // clock. Formula has both guns on the same cycle; GT3 repeats the
+    // shorter job independently at the second axle.
+    inline double GunPulse(double Age,bool Formula)
     {
-        const double Start = Age<10.4 ? 5.85 : 11.53;
-        const double T = Age-Start;
-        return Ease(-.72,-.55,T)*(1.-Ease(-.48,-.10,T))
-              +Ease(2.20,2.34,T)*(1.-Ease(2.40,2.64,T));
+        if(Formula)
+            return Ease(.06,.15,Age)*(1.-Ease(.24,.37,Age))+
+                   Ease(1.93,2.02,Age)*(1.-Ease(2.16,2.35,Age));
+        return Ease(1.72,1.90,Age)*(1.-Ease(2.00,2.08,Age))+
+               Ease(3.24,3.28,Age)*(1.-Ease(3.31,3.35,Age));
     }
 }

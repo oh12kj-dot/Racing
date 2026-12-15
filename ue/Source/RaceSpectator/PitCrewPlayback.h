@@ -39,6 +39,8 @@ private:
     {
         FVector Pelvis,LeftFoot,RightFoot;
         bool bShown=false;
+        double BoneCm[2][4]={};
+        double Toe[2]={};
     };
     FProbeWorker ProbeWorkers[10];
     void RememberProbe(int32 Car,int32 Role,const RacePitCrew::FPose& P);

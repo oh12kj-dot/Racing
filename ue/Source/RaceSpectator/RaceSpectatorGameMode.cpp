@@ -2923,12 +2923,12 @@ void ARaceSpectatorGameMode::ApplyPlayback(double Seconds)
         CarTransforms[C] = FTransform(Rot, Loc, FVector(Model && !bRoadRace ? Model->Wheelbase/2.75 : 1.,1.,1.));
         if (bRoadRace)
         {
-            RoadGrid.Apply(C,CarTransforms[C],A,B,Alpha);
+            RoadGrid.Apply(C,CarTransforms[C],*Recording,F0,F1,Alpha);
             continue;
         }
 		if (bFormulaRace)
         {
-            FormulaGrid.Apply(C,CarTransforms[C],A,B,Alpha,PitCrew);
+            FormulaGrid.Apply(C,CarTransforms[C],*Recording,F0,F1,Alpha,PitCrew);
             continue;
         }
         GT3Cockpit.Apply(C,*Recording,F0,F1,Alpha);

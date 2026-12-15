@@ -6,7 +6,7 @@
 #include "Materials/MaterialInterface.h"
 #include "ProceduralMeshComponent.h"
 #include "SimCoords.h"
-#include "SimRecording.h"
+#include "DriverPlayback.h"
 #include "SpectatorBodyMesh.h"
 
 // Original AX-26 single-seater. +X points along the nose, Z=0 is the road.
@@ -195,8 +195,8 @@ namespace FormulaArt
                 {40,6,13,54,23*S},{59,10,11,55,18*S},{68,12,13,54,14*S}},Paint,.49);
             M.Loft({{-39,7.,52,70,16*S},{-26,6.,53,69,18*S},{-8,4.,52,65,20*S},
                 {6,3.5,53,59,21*S},{20,2.5,53,56,22*S}},Carbon);
-            M.Rod({-10,15*S,51},{14,16*S,46},5.,Carbon);
-            M.Oval({14.,16.*S,46.},{5.,4.5,4.5},Carbon,12);
+            // Shoulder pads meet the moving sleeves below the cockpit rim.
+            M.Oval({-10.,13.1*S,49.6},{6.9,5.25,6.13},Cloth,18);
             M.Rod({-10,7*S,61},{10,5*S,35},2.3,Flash,9,.56);
             M.Rod({-28,21*S,56},{-36,22*S,80},2.91,Carbon);
             // Mirror pod, separate glass and a fork from the tub and deck.
@@ -359,70 +359,6 @@ namespace FormulaArt
         return M;
     }
 
-    FMesh Helmet(FColor Paint,FColor Trim)
-    {
-        FMesh M;
-        // The shell, eye opening and chin bar share one continuous section.
-        // Coordinates are helmet-local. The forward limit stays behind the
-        // eye-camera plane, including the original simulated head yaw.
-        struct FShell { double H,Fore,Aft,Width; };
-        const FShell Rings[]={{-13.,8.,-7.,6.},{-12.,14.,-9.,9.},{-10.5,16.,-10.,10.},
-            {-8.,16.7,-11.3,11.1},{-5.,16.6,-13.,12.},{-3.,15.4,-14.,12.4},
-            {0.,14.9,-14.5,12.55},{3.5,14.4,-14.5,12.3},{6.,13.6,-13.8,11.9},
-            {8.5,12.4,-12.6,11.05},{10.6,10.79,-11.,9.81},{12.4,8.5,-8.7,7.8},
-            {13.9,5.33,-5.53,5.32},{14.58,2.06,-2.28,2.3}};
-        const auto Surface=[&](double H,double A,double Build) {
-            int32 J=1;
-            while(J+1<int32(UE_ARRAY_COUNT(Rings)) && H>Rings[J].H) ++J;
-            const FShell& L=Rings[J-1]; const FShell& R=Rings[J];
-            const double U=(H-L.H)/(R.H-L.H);
-            const double F=FMath::Lerp(L.Fore,R.Fore,U), B=FMath::Lerp(L.Aft,R.Aft,U);
-            return FVector((B+F)*.5+((F-B)*.5+Build)*FMesh::Round(FMath::Cos(A),.92),
-                (FMath::Lerp(L.Width,R.Width,U)+Build)*FMesh::Round(FMath::Sin(A),.92),H);
-        };
-        M.Skin(UE_ARRAY_COUNT(Rings),40,[&](int J,double A){return Surface(Rings[J].H,A,0.);},Paint);
-        const auto Band=[&](double H,double Width,double Slope,FColor Hue) {
-            M.Patch(3,48,[&](int J,int K) {
-                const double A=2.*PI*K/48.;
-                return Surface(H+.5*J*Width+Slope*FMath::Cos(A),A,.14);
-            },Hue,true);
-        };
-        Band(-8.3,1.5,-1.41,Trim);
-        Band(-9.05,.5,-1.41,White);
-        Band(6.,2.,-1.76,Trim);
-        Band(9.14,.88,-1.6,White);
-        Band(-6.18,.66,-.63,White);
-        const auto Shield=[&](double Half,double Low,double Height,double Build,FColor Face) {
-            M.Patch(7,37,[&](int J,int K) {
-                const double U=(K-18)/18.;
-                return Surface(Low+1.79*U*U+(Height-2.75*U*U)*J/6.,Half*U,Build);
-            },Face);
-        };
-        Shield(1.47,-4.23,9.9,.30,Film);
-        const int32 Start=M.P.Num();
-        Shield(1.36,-3.37,8.3,.51,Glass);
-        // Iridescent film: a bright sky edge over the narrower smoked band.
-        for(int J=0;J<7;++J) for(int K=0;K<37;++K)
-        {
-            const double T=(K-18)/18.;
-            const float Edge=FMath::Exp(-42.*FMath::Square(T-.42))+.46*FMath::Exp(-91.*FMath::Square(T+.54));
-            M.C[Start+37*J+K]=FLinearColor(.011f+.065f*Edge,.039f+.093f*J/6.f+.215f*Edge,
-                .128f+.222f*J/6.f+.318f*Edge,.26f);
-        }
-        Shield(1.28,4.13,2.95,.64,White);
-        for (double S:{-1.,1.})
-        {
-            M.Ring({2.,S*12.62,1.6},1.22,.38,Graphite,16);
-            M.Ring({2.,S*13.,1.6},.58,.15,Alloy,12);
-            for(int J=0;J<3;++J)
-                M.Patch(2,5,[&](int L,int K){
-                    return Surface(-5.1-.86*J+.38*L,S*(.10+.085*K),.23);
-                },Film);
-            M.Rod({7.5,4.35*S,12.25},{3.11,4.35*S,13.79},.64,Film,9,.64);
-        }
-        return M;
-    }
-
     FMesh Controls(FColor Trim)
     {
         FMesh M;
@@ -435,28 +371,13 @@ namespace FormulaArt
         M.Loft({{-2.37,6.91,5.62,6.86},{-1.4,7.12,5.51,7.14}},Inlet,.44);
         for(double S:{-1.,1.})
         {
-            M.Loft({{2.45,2.12,-4.63,5.8,8.4*S},{3.5,2.3,-4.95,6.2,8.6*S},
-                {4.38,1.67,-4.73,5.8,8.7*S}},Carbon,.54,16);
+            // Rear pivot and column. Moving paddle blades are rigged to the index fingers.
+            M.Rod({1.51,S*5.8,1.5},{2.45,S*7.,2.05},.96,Carbon,13);
             M.Rod({0.,10.4*S,6.},{0.,14.*S,5.},1.56,Cloth,14);
             M.Oval({0.,13.97*S,4.99},{1.77,1.75,1.73},Cloth,16);
             M.Rod({0.,14.*S,5.},{0.,14.*S,-6.},1.72,Cloth,14);
             M.Rod({0.,14.*S,-6.},{0.,8.*S,-6.},1.74,Cloth,14);
-            // Fabric cuff, closed grip, articulated finger pads and thumb.
-            M.Loft({{-5.,2.76,-4.15,2.47,14.*S},{-2.7,3.12,-5.,3.82,14.08*S},
-                {-.6,3.26,-4.81,4.51,14.55*S},{1.42,2.88,-4.17,4.21,14.61*S}},Cloth,.6,18);
-            for(int32 K=0;K<4;++K)
-            {
-                const double H=3.23-K*1.88;
-                M.Rod({.5,16.48*S,H-.4},{2.45,14.21*S,H},1.23,Cloth,12,.82);
-                M.Rod({2.43,14.43*S,H},{2.39,11.73*S,H-.14},1.16,Cloth,12,.79);
-                M.Rod({2.81,15.15*S,H-.22},{3.46,13.16*S,H-.15},.31,Trim,8,.58);
-            }
-            M.Rod({-3.,14.51*S,1.44},{-2.45,12.18*S,4.06},1.54,Cloth,16);
-            M.Oval({-2.45,12.16*S,4.1},{1.56,1.36,1.55},Cloth,18);
-            M.Rod({-4.01,12.53*S,3.19},{-3.89,11.76*S,4.36},.18,Trim,9,.82);
-            M.Rod({-4.09,16.11*S,-3.17},{-4.58,15.9*S,1.45},.41,Trim,9,.7);
-            M.Loft({{-5.47,3.46,-4.7,2.79,14.*S},{-4.79,3.63,-4.6,2.88,14.*S},
-                {-4.38,3.42,-4.53,2.69,14.*S}},Cloth,.72,20);
+            M.Rod({.03,13.99*S,5.13},{.02,13.98*S,4.56},1.82,Trim,16);
             for(int K=0;K<4;++K)
             {
                 const FVector P0(-2.,(8.23+.42*(K==0))*S,5.13-2.54*K);
@@ -550,12 +471,9 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         const FColor Trim=J%3==0 ? Flash : J%3==1 ? White : FColor(76,231,208,88);
         auto& Car=Cars.AddDefaulted_GetRef();
         Car.Tub=Chassis(Livery,Trim,J+1).Install(Owner,Material);
-        Car.Helm=Helmet(Livery,Trim).Install(Owner,Material);
+        Car.Helm=RaceDriver::ShellHelmet(Livery,Trim,false).Install(Owner,Material);
         Car.Controls=Controls(Trim).Install(Owner,Material);
-        FMesh Sleeve;
-        Sleeve.Loft({{0.,4.,-4.,4.},{7.,4.5,-4.5,4.5},{16.,3.5,-3.5,3.5}},Carbon,.86,12);
-        Sleeve.Loft({{14.,3.7,-3.7,3.7},{17.,3.7,-3.7,3.7},{20.,3.35,-3.35,3.35}},Trim,.9,12);
-        for (auto& Arm:Car.Arm) Arm=Sleeve.Install(Owner,Material);
+        for(int K=0;K<2;++K) Car.Arms[K].Bind(Owner,Material,K?1.:-1.,Trim,true);
         Car.Panel=Instruments(0,0).Install(Owner,Material);
         Car.Panel->SetCastShadow(false);
         Car.Panel->AttachToComponent(Car.Controls.Get(),FAttachmentTransformRules::SnapToTargetNotIncludingScale);
@@ -573,9 +491,11 @@ UProceduralMeshComponent* FFormulaGrid::CreatePitWheel(AActor* Owner,bool bFront
     return Owner && Material ? FormulaArt::MakeWheel(bFront,1).Install(Owner,Material) : nullptr;
 }
 
-void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimFrame& A,const FSimFrame& B,double Alpha,const FPitCrewPlayback& PitCrew)
+void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording& Recording,int64 Frame,int64 Next,double Alpha,const FPitCrewPlayback& PitCrew)
 {
     if (!Cars.IsValidIndex(Index)) return;
+    const auto& A=Recording.Get(Frame);
+    const auto& B=Recording.Get(Next);
     auto& Car=Cars[Index];
     auto* Root=Car.Tub.Get();
     if (!Root) return;
@@ -613,19 +533,18 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimFrame& A,c
         Car.Panel->UpdateMeshSection_LinearColor(0,M.P,M.N,M.UV,M.C,{},false);
         Car.LastPanel=State;
     }
-    if (auto* Helm=Car.Helm.Get())
-        Helm->SetRelativeLocationAndRotation({-14.,0.,66.},FRotator(-3.,FMath::Clamp(Steer*70.,-16.,16.),0.));
-    if (auto* Wheel=Car.Controls.Get())
+    const auto Cue=RaceDriver::Helmet(Recording,Frame,Next,Alpha,Index,true);
+    if(auto* Helm=Car.Helm.Get())
+        Helm->SetRelativeLocationAndRotation(FVector(-14.,0.,66.)+Cue.Shift,Cue.Look);
+    const FTransform Grip(FRotator(9.,0.,FMath::Clamp(Steer*415.,-66.,66.)),FVector(34.,0.,56.8));
+    if(auto* Steering=Car.Controls.Get()) Steering->SetRelativeTransform(Grip);
+    const auto Shift=RaceDriver::Paddle(Recording,Frame,Alpha,Index);
+    for(int K=0;K<2;++K)
     {
-        const FTransform Grip(FRotator(9.,0.,FMath::Clamp(Steer*415.,-66.,66.)),FVector(34.,0.,56.8));
-        Wheel->SetRelativeTransform(Grip);
-        for(int32 K=0;K<2;++K) if (auto* Arm=Car.Arm[K].Get())
-        {
-            const double Side=K ? 1. : -1.;
-            const FVector Elbow(14.,16.*Side,46.);
-            const FVector Reach=Grip.TransformPosition(FVector(-1.,14.*Side,-.5))-Elbow;
-            Arm->SetRelativeTransform(FTransform(Reach.Rotation(),Elbow,FVector(Reach.Length()/20.,1.,1.)));
-        }
+        const double S=K?1.:-1.;
+        const FVector Shoulder=FVector(-10.,13.1*S,49.6)+Cue.Shift*.26;
+        Car.Arms[K].Pose(Grip,{0.,14.*S,-.65},Shoulder,{-.22,.17*S,-1.},S,
+            26.,22.65,K==Shift.Side?Shift.Pull:0.,K==Shift.Side?Shift.Curl:0.);
     }
 }
 

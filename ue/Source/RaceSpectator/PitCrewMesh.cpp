@@ -121,18 +121,38 @@ namespace
         case Torso:
             // Upper torso X follows the pelvis-to-shoulder axis. Clothing hangs
             // around the back and tapers at the waist, not a rectangular chest.
-            Loft(G[Suit],{{-8,9,8},{2,15.2,10},{20,15.6,10.4},{43,18,11},{67,20.8,12.1},
-                {87,22,11.1},{99,19,8.1},{107,11,5.8},{110,5.7,4.7}},16);
+            Loft(G[Suit],{{-8,9,8},{2,15.2,10},{18,15.7,10.6},{22,16.5,11.3},{26,15.8,10.3},
+                {32,17.2,11.2},{38,17.7,10.9},{49,18.4,11.7},{62,20.2,12.1},
+                {67,20.8,12.1},{87,22,11.1},{99,19,8.1},{107,11,5.8},{110,5.7,4.7}},20);
             Loft(G[DarkCloth],{{95,7.4,6.6},{104,7.3,6.2},{112,6.1,5.7},{119,5.2,5.2}},12);
             // A team-colour shoulder yoke, contrast waistband and reflective
             // piping follow the suit loft, including the back seen when kneeling.
-            Loft(G[Panel],{{66,20.96,12.29},{86,22.24,11.36},{95,20.1,9.35}},16);
-            Loft(G[Trim],{{63,20.64,12.21},{66,20.98,12.32}},16);
-            Loft(G[DarkCloth],{{11,15.77,10.58},{19,15.94,10.68}},16);
-            Loft(G[Panel],{{13,15.89,10.7},{15,15.92,10.73}},16);
+            // Use the same azimuth samples as the garment underneath.
+            // Mismatched 16/20-sided sections left little holes in the yoke.
+            Loft(G[Panel],{{66.1,20.99,12.29},{67,21.03,12.31},{87,22.24,11.36},{95,20.24,9.41}},20);
+            Loft(G[Trim],{{63,20.61,12.36},{66,20.98,12.37}},20);
+            Loft(G[DarkCloth],{{11,15.77,10.58},{19,16.14,10.91}},20);
+            Loft(G[Panel],{{13,15.99,10.80},{15,16.09,10.88}},20);
+            // Embroidered ID chevrons on the back of the jacket. Follow
+            // the local fall of the shoulder so the stitch lies on the cloth.
+            for(int32 I=-1;I<=1;++I)
+            {
+                const double Y=2.45*I;
+                Loft(G[DarkCloth],{{70,.63,.14,Y-1.,12.26-.014*(Y-1.)*(Y-1.)},
+                    {77,.71,.14,Y,11.94-.014*Y*Y},{84,.59,.14,Y+1.,11.62-.014*(Y+1.)*(Y+1.)}},8);
+            }
+            // Local -Z follows the sternum, +Z the back. Reinforced placket
+            // down the front; elastic gussets under each arm, not armour.
+            Loft(G[DarkCloth],{{21,.49,.59,0,-11.1},{33,.46,.56,0,-11.0},
+                {51,.44,.55,0,-11.52},{69,.50,.57,0,-11.93},{94,.46,.62,0,-9.37}},8);
+            for(double S:{-1.,1.})
+                Loft(G[DarkCloth],{{20,.67,1.29,S*15.51,0.},{39,1.11,3.13,S*16.92,0.},
+                    {53,.97,4.81,S*18.32,0.},{65,.77,4.13,S*19.62,0.}},10);
             break;
         case Pelvis:
-            Ellipse(G[Suit],{-1,0,1},{10.3,15.8,13.2},16,8);
+            Ellipse(G[Suit],{-1,0,1},{10.3,15.8,13.2},18,9);
+            for(double S:{-1.,1.})
+                Ellipse(G[Suit],{-4.2,S*6.9,-2.4},{8.12,8.86,8.31},12,8);
 
             break;
         case Neck:
@@ -142,8 +162,14 @@ namespace
                 {62,5.45,5.55},{89,5.8,5.7},{105,5.2,5.1}},12);
             break;
         case Head:
-            Ellipse(G[HelmetShell],{0,0,0},{11.5,9.55,11.95},18,11);
-            Ellipse(G[HelmetShell],{4.15,0,-6.55},{8.05,7.75,5.1},16,8);
+            Ellipse(G[HelmetShell],{0,0,0},{11.5,9.55,11.95},28,16);
+            // Chin bar returns under the visor, with a recessed air intake.
+            Loft(G[HelmetShell],{{-5.1,6.1,3.2,0,-5.35},{-1.2,8.6,5.5,0,-5.8},
+                {4.8,8.41,4.9,0,-6.41},{8.81,6.7,4.31,0,-6.66},
+                {11.81,4.55,3.15,0,-6.53},{12.71,2.3,2.44,0,-6.25}},16);
+            Loft(G[DarkCloth],{{11.23,4.5,1.4,0,-6.06},{12.88,2.35,1.11,0,-5.89}},14);
+            for(double H:{-6.42,-5.67})
+                Ellipse(G[Panel],{12.89,0.,H},{.13,2.12,.12},10,5);
             // Helmet ID band and ear protection read at the approach camera.
             Patch(G[Panel],{0,0,0},{11.68,9.71,12.11},-UE_PI,UE_PI,.49,.72,20,3);
             Patch(G[Trim],{0,0,0},{11.7,9.73,12.13},-UE_PI,UE_PI,.72,.79,20,2);
@@ -151,41 +177,86 @@ namespace
             Patch(G[DarkCloth],{0,0,0},{11.84,9.83,12.18},-1.06,1.06,-.305,.455,18,7);
             Patch(G[Visor],{0,0,0},{12.00,9.98,12.34},-.99,.99,-.245,.405,18,7);
             Patch(G[Trim],{0,0,0},{12.02,10.02,12.38},-.84,.84,.327,.344,14,2);
-            Ellipse(G[DarkCloth],{.4,-9.2,-1},{2.8,1.08,2.8},10,5);
-            Ellipse(G[DarkCloth],{.4,9.2,-1},{2.8,1.08,2.8},10,5);
+            for(double S:{-1.,1.})
+            {
+                Ellipse(G[DarkCloth],{.4,S*9.2,-1},{3.6,1.66,3.78},16,9);
+                Ellipse(G[Panel],{.4,S*10.48,-1},{2.23,.65,2.55},13,7);
+                Ellipse(G[Trim],{4.88,S*8.77,.92},{1.08,.63,1.08},12,7);
+            }
+            Patch(G[Panel],{0.,0.,0.},{11.71,9.76,12.08},1.85,4.44,-.79,-.63,20,3);
+            // Overhanging brow and vented rear lip. The shell and ear
+            // protectors remain inside the 14 cm head capsule.
+            Loft(G[HelmetShell],{{6.5,7.7,.84,0.,5.12},{9.7,6.83,.61,0.,5.06},
+                {11.63,4.88,.43,0.,4.95},{12.71,1.53,.19,0.,4.86}},14);
+            Loft(G[DarkCloth],{{-11.73,3.17,.42,0.,-3.2},{-10.23,5.93,.83,0.,-3.29},
+                {-8.87,6.89,.74,0.,-3.49}},14);
+            for(double S:{-1.,1.})
+            {
+                Loft(G[DarkCloth],{{.31,.70,.36,2.51*S,11.57},{2.84,.79,.53,2.43*S,11.21},
+                    {6.23,.68,.45,2.76*S,9.71},{7.17,.34,.17,2.95*S,8.82}},9);
+                Ellipse(G[Trim],{.27,S*11.09,-.97},{.55,.19,.61},10,5);
+            }
 
             break;
         case UpperArm0:
-            Loft(G[Suit],{{-20,2.5,2.5},{-10,5.6,6.5},{1,7.4,7.6},{21,7.5,7.3},
-                {44,6.6,6.2},{79,5.8,5.2},{98,5.45,5.4},{112,4.8,4.8},{119,2.2,2.2}},12);
-            Loft(G[Panel],{{4,7.58,7.77},{21,7.7,7.52},{38,7.06,6.66}},12);
+            Loft(G[Suit],{{-21,2.5,2.5},{-15,5.6,6.5},{-4,7.01,7.36},{3,7.41,7.51},{21,7.5,7.3},
+                {42,6.6,6.2},{50,6.93,6.5},{64,6.15,5.9},{70,6.59,6.21},{75,5.91,5.41},
+                {82,6.14,5.82},{93,5.53,5.24},{99,5.51,5.11},{112,4.8,4.8},{119,2.2,2.2}},16);
+            Loft(G[Panel],{{4,7.58,7.77},{21,7.7,7.52},{38,7.06,6.66}},16);
             break;
         case Forearm0:
-            Loft(G[Suit],{{-18,2.6,2.5},{-7,5,5.2},{13,5.6,5.6},{38,5.3,5.1},
-                {71,4.6,4.6},{93,4.15,4.35},{105,3.95,4.1}},12);
-            Loft(G[Panel],{{73,4.79,4.77},{87,4.5,4.57}},12);
+            Loft(G[Suit],{{-18,2.6,2.5},{-7,5,5.2},{3,5.75,5.35},{9,5.15,5.18},
+                {15,5.65,5.62},{22,5.28,5.21},{31,5.65,5.28},{43,5.31,5.07},
+                {53,4.83,4.89},{57,5.08,5.15},{71,4.6,4.6},{93,4.15,4.35},{105,3.95,4.1}},16);
+            Loft(G[Panel],{{73,4.79,4.77},{87,4.5,4.57}},16);
             Loft(G[DarkCloth],{{91,4.4,4.55},{101,4.45,4.57},{109,4.15,4.2}},12);
             break;
         case Glove0:
-            Ellipse(G[Leather],{5.6,0,0},{8.2,4.4,3.35},12,8);
-            Ellipse(G[Leather],{5.3,Mirror*3.2,-.7},{5.4,1.9,1.85},10,6);
-            for (int32 I=0;I<4;++I)
-                Ellipse(G[Leather],{10.7-FMath::Abs(I-1.4)*.68,(I-1.5)*1.72,-.7},
-                    {3.1,1.15,1.5},8,5);
+            // Palm ends before the last knuckle. Individual curled fingers
+            // and an opposed thumb wrap a tool handle rather than decorating
+            // a large oval that completely covers the tool.
+            Loft(G[Leather],{{-2.,3.31,2.96},{1.,3.94,2.93},{3.8,4.18,2.49},
+                {6.1,4.21,2.25,0.,.38},{8.37,3.89,1.77,0.,.69}},14);
+            for(int32 I=0;I<4;++I)
+            {
+                const double Y=(I-1.5)*1.88;
+                const double X=11.72-.58*FMath::Abs(I-1.35);
+                Loft(G[Leather],{{6.8,1.22,1.21,Y,.62},{8.66,1.06,1.23,Y,.91},
+                    {X-1.4,1.04,1.14,Y,.56},{X,.96,1.12,Y,-.14},
+                    {X+.78,.71,.93,Y,-.82}},9);
+                Ellipse(G[Leather],{X-.09,Y,-1.32},{.95,.94,1.67},9,6);
+                Ellipse(G[Leather],{X-.87,Y,-2.54},{1.28,.88,.84},9,5);
+            }
+            Loft(G[Leather],{{1.19,1.38,1.40,Mirror*2.44,-.64},
+                {3.3,1.67,1.57,Mirror*3.21,-1.12},{6.85,1.21,1.14,Mirror*3.79,-2.38},
+                {8.51,.79,.89,Mirror*3.41,-2.99}},12);
             break;
         case Thigh0:
             Loft(G[Suit],{{-23,3.,3.},{-13,8,8},{1,10.6,10.3},{20,10.2,10.2},{42,9.6,9.5},
-                {68,8.4,8.5},{86,7.4,7.6},{103,7.0,7.0},{113,5.5,5.3},{119,2.5,2.6}},14);
+                {53,9.13,9.01},{57,9.47,9.39},{62,8.79,8.61},{70,8.4,8.5},
+                {78,7.77,7.93},{82,8.18,8.17},{87,7.43,7.63},{103,7.0,7.0},
+                {113,5.5,5.3},{119,2.5,2.6}},16);
             break;
         case Shin0:
             Loft(G[Suit],{{-15,2.8,2.8},{-6,6.5,6.8},{13,7.1,7.4},{35,7.25,7.6},
-                {55,6.45,6.2},{77,5.0,5.0},{96,4.5,4.4},{106,4.35,4.3}},14);
+                {55,6.45,6.2},{68,5.2,5.3},{72,5.85,5.9},{77,5.15,5.21},
+                {83,5.64,5.5},{96,4.5,4.4},{106,4.35,4.3}},16);
+            // Articulated kneeling pad: follows the shin, not the thigh.
+            Loft(G[DarkCloth],{{-16,3.34,3.92},{-8,6.32,6.88},{6,7.33,7.65},
+                {19,7.38,7.57},{23,7.15,7.31}},16);
+            Loft(G[DarkCloth],{{-8,3.8,1.61,0,5.31},{3,5.42,1.18,0,6.93},
+                {13,5.3,1.01,0,7.15},{19,3.28,.69,0,7.15}},12);
             break;
         case Boot0:
             Loft(G[Leather],{{-6.4,2.1,2.5,0,-4.2},{-4.7,4.5,3.9,0,-3.2},
                 {-.7,5.5,5.6,0,-2.0},{4.8,5.5,5.35,0,-2.7},{10.9,5.4,3.9,0,-4.1},
                 {16.7,5.1,2.8,0,-5.4},{20,3.8,2.0,0,-5.9},{21.1,2.1,1.3,0,-6.1}},14);
-            Ellipse(G[Leather],{.4,0,.9},{6.2,5.4,7.1},12,7);
+            Ellipse(G[Leather],{.4,0,.9},{6.2,5.4,7.1},16,9);
+            for(int32 I=0;I<4;++I)
+                Ellipse(G[DarkCloth],{4.49+I*1.81,0.,4.11-I*1.22},{.56,3.31,.51},10,5);
+            for(double S:{-1.,1.})
+                Loft(G[DarkCloth],{{-4.,.36,.46,4.54*S,-3.21},{3.,.58,1.09,5.18*S,-3.72},
+                    {9.61,.49,.79,5.25*S,-4.11},{16.4,.25,.36,4.68*S,-5.56}},8);
             Loft(G[DarkCloth],{{-6.2,2.45,.7,0,-7.5},{-3.2,5.25,1.05,0,-7.7},
                 {4.8,5.7,1.05,0,-7.75},{12.5,5.6,1.03,0,-7.75},
                 {18.2,5,1.0,0,-7.8},{21.3,2.95,.7,0,-7.5}},12);
@@ -305,7 +376,10 @@ void FRig::Pose(const FPose& W)
         Limb(Shin0+K,W.Knee[I],W.Foot[I]);
         const FVector HandDirection=AxisOr(W.HandForward[I],AxisOr(W.Hand[I]-W.Elbow[I],F));
         Attach(Glove0+K,W.Hand[I],FRotationMatrix::MakeFromXY(HandDirection,ActualRight).ToQuat());
-        Attach(Boot0+K,W.Foot[I],Ground);
+        // Only the recovering foot tips off the floor. Keep the planted
+        // sole flat; the difference in left/right toe-out is a few degrees.
+        const FQuat Boot=Ground*FRotator(W.ToeLift[I],I?6.:-6.,0.).Quaternion();
+        Attach(Boot0+K,W.Foot[I],Boot);
     }
 }
 
@@ -321,7 +395,8 @@ void FRig::SetTeam(int32 Team)
     SuitMaterial->SetVectorParameterValue(TEXT("BaseColor"),
         FMath::Lerp(Charcoal,TeamColor,.055f+.018f*(BuildRole%3)));
     TeamPanel->SetVectorParameterValue(TEXT("BaseColor"),FMath::Lerp(TeamColor,FLinearColor::White,.095f));
-    HelmetMaterial->SetVectorParameterValue(TEXT("BaseColor"),FMath::Lerp(Neutral,FLinearColor::White,BuildRole==2?.76f:.34f));
+    const FLinearColor Shell=FMath::Lerp(Neutral,TeamColor,.12f);
+    HelmetMaterial->SetVectorParameterValue(TEXT("BaseColor"),FMath::Lerp(Shell,FLinearColor::White,BuildRole==2?.41f:.017f));
     CurrentTeam=Team;
 }
 

@@ -1112,10 +1112,7 @@ struct FCivicGr86Coach
         for(double U:{-9.1,9.1})
             M.Rod({-44.,U,45.1},{10.,U*1.19,54.34},.61,Edge,10);
         M.Loft({{-2.8,6.27,47.8,52.12},{3.98,6.72,47.9,54.45},{13.,5.39,49.64,55.58}},Black,.24,22);
-        M.Rod({4.3,0.,51.8},{3.05,0.,61.8},1.39,Black,15);
         ConsoleArt::SelectorBoot(M,{4.19,0.,53.12},{3.34,0.,60.04},5.55,Accent);
-        M.Oval({3.05,0.,63.06},{3.09,3.42,3.35},Civic?Steel:Hide,24);
-        M.Line({2.1,-1.18,65.25},{3.84,1.18,65.25},Z,.21,Accent);
         if(!Civic) M.Rod({-24.,8.21,46.8},{-5.1,8.39,50.38},2.17,Hide,20,.82);
         for(double Q:{-36.,-24.})
         {
@@ -1137,14 +1134,8 @@ struct FCivicGr86Coach
             Black,.40,22);
         M.Loft({{A.X-1.94,10.86,A.Z-2.67,A.Z+2.58},{A.X-1.66,10.8,A.Z-2.67,A.Z+2.58}},
             FColor(80,105,119,124),.38,22);
-        // Driver's restrained torso and upper limbs aligned with the shared
-        // RHD animation mount, pedal box and the fixed helmet head origin.
-        M.Oval({-38.,37.,64.},{12.,18.,27.},Fabric);
-        M.Rod({-42.,37.,83.},{-42.,37.,Civic?103.:97.},6.,Hide,14);
-        M.Rod({-43.,52.,86.},{-26.,25.,48.},2.17,Black,9,.42);
         for(double Side:{-1.,1.})
         {
-            M.Rod({-36.,37.+Side*15.,78.},{-16.,37.+Side*20.,62.},5.45,Fabric,13);
             M.Rod({-39.,37.+Side*8.,44.},{5.,37.+Side*10.,53.},7.8,Fabric,13);
             M.Rod({5.,37.+Side*10.,53.},{46.,37.+Side*9.,24.},6.2,Fabric,12);
             M.Oval({48.,37.+Side*9.,24.},{10.,5.,5.},Black,14);
@@ -1198,23 +1189,6 @@ FMesh CivicGr86Steering(bool Civic)
                 {-1.29,.69,-.102,1.11,C}},Edge,.49,10);
             M.Line({-3.57,C-.212,.49},{-3.57,C+.212,.49},-X,.128,Steel);
         }
-        // Cuff and individual knuckle wrap share the animated forearm
-        // contact point (-5.83, +/-16.28, 0) with the other road cars.
-        M.Loft({{-7.53,3.18,-3.30,3.36,16.18*S},{-6.36,3.44,-3.66,3.70,16.28*S},
-                  {-5.66,3.56,-3.79,3.78,16.32*S},{-3.6,3.75,-4.13,4.11,16.63*S},
-                  {-1.88,3.68,-4.07,4.15,17.03*S},{-.19,2.18,-3.95,4.17,17.90*S}},Fabric,.65,19);
-        M.Loft({{-7.67,3.24,-3.37,3.41,16.15*S},{-6.26,3.56,-3.62,3.63,16.26*S}},Black,.79,15);
-        for(int I=0;I<4;++I)
-        {
-            const double V=2.86-1.89*I;
-            M.Skin(13,9,[&](int J,double C){
-                const double U=-.81+J*.29,R=2.68+.83*FMath::Cos(C);
-                return FVector(R*FMath::Sin(U),S*(17.03+R*FMath::Cos(U)),
-                    V+.81*FMath::Sin(C)+.18*FMath::Sin(U));
-            },Fabric);
-        }
-        M.Rod({-3.96,15.47*S,-.15},{-2.65,13.97*S,3.13},1.47,Hide,14);
-        M.Oval({-2.44,13.98*S,3.25},{1.39,1.46,1.58},Fabric,16);
         for(int J=0;J<22;++J)
         {
             const double A=(J*.093+.36)*S;

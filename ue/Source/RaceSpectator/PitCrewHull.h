@@ -129,9 +129,20 @@ namespace RacePitHull
                 const FVector Away=(R*(H?1.:-1.)*.34+Out*.67-End*.12).GetSafeNormal();
                 const FVector Elbow=Q.Shoulder[H]+Away*20.-FVector::UpVector*15.;
                 const FVector Hand=Elbow+Q.Forward*12.+Away*9.-FVector::UpVector*11.;
-                Q.Elbow[H]=FMath::Lerp(Q.Elbow[H],Elbow,W);
-                Q.Hand[H]=FMath::Lerp(Q.Hand[H],Hand,W);
-                Q.HandForward[H]=FMath::Lerp(Q.HandForward[H],(Hand-Elbow).GetSafeNormal(),W);
+                // Rotate the upper/lower directions separately. Blending
+                // absolute joint positions shortened forearms by up to 13 cm
+                // when a hand had to clear a sidepod.
+                const auto Arc=[&](FVector From,FVector To)
+                {
+                    const double Length=From.Size();
+                    const FQuat Turn=FQuat::FindBetweenNormals(From.GetSafeNormal(),To.GetSafeNormal());
+                    return FQuat::Slerp(FQuat::Identity,Turn,W).RotateVector(From.GetSafeNormal())*Length;
+                };
+                const FVector Upper=Arc(Q.Elbow[H]-Q.Shoulder[H],Elbow-Q.Shoulder[H]);
+                const FVector Lower=Arc(Q.Hand[H]-Q.Elbow[H],Hand-Elbow);
+                Q.Elbow[H]=Q.Shoulder[H]+Upper;
+                Q.Hand[H]=Q.Elbow[H]+Lower;
+                Q.HandForward[H]=FMath::Lerp(Q.HandForward[H],Lower.GetSafeNormal(),W).GetSafeNormal();
             }
             return Q;
         };

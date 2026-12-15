@@ -1,7 +1,7 @@
 #include "GT3Cockpit.h"
 #include "RaceRoster.h"
 #include "GT3ShiftLamps.h"
-#include "RaceCrewMotion.h"
+#include "DriverPlayback.h"
 #include "SimRecording.h"
 #include "SimCoords.h"
 #include "TrackMesh.h"
@@ -424,33 +424,6 @@ namespace
 
     FVector PaddleHinge(int32 Side) {return FVector(3.25,Side==0 ? -5.20 : 5.20,2.25);}
 
-    struct FShiftPose {int32 Side=INDEX_NONE; double Curl=0.,Pull=0.;};
-    FShiftPose ShiftPose(const FSimRecording& R,int64 Frame,double Alpha,int32 Car)
-    {
-        // Sample published telemetry only. No timers or mutable event queues: replay
-        // seeks, freezes and different playback rates reconstruct this same pose.
-        constexpr int32 Window=10;
-        const double Cursor=double(Frame)+Alpha;
-        for(int64 I=Frame;I>0 && Frame-I<Window;--I)
-        {
-            const auto& After=R.Get(I);
-            const int32 From=R.Get(I-1).Gear[Car], To=After.Gear[Car];
-            if(From==To) continue;
-            if(From<=0 || To<=0 || From>9 || To>9 || After.SimTick<After.GreenTick) break;
-            const double Age=Cursor-double(I);
-            const auto Smooth=[](double T){
-                const double X=FMath::Clamp(T,0.,1.);
-                return X*X*(3.-2.*X);
-            };
-            FShiftPose P;
-            P.Side=To>From ? 1 : 0;
-            P.Curl=Smooth((Age+0.35)/1.60)*(1.-Smooth((Age-3.1)/6.20));
-            P.Pull=Smooth((Age+0.1)/2.15)*(1.-Smooth((Age-2.65)/4.5));
-            return P;
-        }
-        return {};
-    }
-
     double RoadSteer(const FSimFrame& F,int32 C)
     {
         const auto Body=SimCoords::ToUeRotation(F.Body[C].orientation);
@@ -462,26 +435,6 @@ namespace
             Sum+=FMath::Atan2(-Axle.X,Axle.Y);
         }
         return Sum*0.5;
-    }
-    FVector Acceleration(const FSimRecording& R,int64 Frame,int32 C)
-    {
-        // A 60 Hz recorded, causal double difference. Previously a frame could
-        // anticipate braking by nine ticks in a replay but not during live play.
-        constexpr int32 Span=5;
-        if(Frame<2*Span) return FVector::ZeroVector;
-        const auto Position=[&](int64 Index)
-        {
-            return SimCoords::ToUeLocation(R.Get(Index).Body[C].position);
-        };
-        const auto Load=[&](int64 Index)
-        {
-            return Position(Index)-2.*Position(Index-Span)+Position(Index-2*Span);
-        };
-        // Overshoot on release is deliberately small. Blend in the same frame
-        // basis, not different axes when the car yaws. No displacement at rest.
-        const FVector P=1.08*Load(Frame)-.08*Load(FMath::Max<int64>(2*Span,Frame-5));
-        return SimCoords::ToUeRotation(R.Get(Frame).Body[C].orientation).UnrotateVector(P)
-            *(double(SimFrameHz*SimFrameHz)/(100.*Span*Span));
     }
     void Put(UProceduralMeshComponent* C,FVector At,FQuat Q=FQuat::Identity,FVector Scale=FVector::OneVector)
     {
@@ -551,7 +504,7 @@ namespace
     }
     // The arm meshes are now authored at their actual bone length. A one-unit
     // longitudinal mesh scaled 25x made even shallow folds shade like saw teeth.
-    // Keep the physical joint solution; only adapt length on full extension.
+    // The shared joint solver rotates two constant-length sleeves.
     constexpr double ArmSpan=25.5;
     void SuitSleeve(FShape& Shape,bool Upper,double Side,FColor Trim)
     {
@@ -729,17 +682,7 @@ namespace
         }
     }
 
-    FVector ElbowFor(FVector Shoulder,FVector Wrist,FVector Bend)
-    {
-        // Solve the two-bone elbow between a body-attached shoulder and a rim-attached wrist.
-        constexpr double Upper=ArmSpan;
-        const FVector D=Wrist-Shoulder;
-        const FVector Forward=D.GetSafeNormal();
-        const double Dist=FVector::Distance(Shoulder,Wrist);
-        const double Along=FMath::Min(Dist*0.5,Upper);
-        const double Height=FMath::Sqrt(FMath::Max(0.,Upper*Upper-Along*Along));
-        return Shoulder+Forward*Along+FVector::VectorPlaneProject(Bend,Forward).GetSafeNormal()*Height;
-    }
+
 }
 
 void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>>& Actors,const FTrackGeometry& Geometry)
@@ -2091,10 +2034,20 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
             {
                 auto& Target=F<2 ? Hand : Fingers;
                 const FVector Knuckle=F<2 ? FVector::ZeroVector : FVector(-.25,S*.70,.50);
-                Target.Oval(FVector(.7,S*.9,F*1.32-2.05)-Knuckle,
-                    FVector(2.4,1.15,.72),Glove,FQuat::Identity,5,12);
+                const double Level=F*1.41-2.17;
+                const FVector RootFinger=FVector(-.65,S*1.42,Level)-Knuckle;
+                const FVector Fold=FVector(1.04,S*1.74,Level+.08)-Knuckle;
+                const FVector Tip=FVector(2.69,S*.08,Level+.18)-Knuckle;
+                Target.Tube(RootFinger,Fold,.83,.82,Glove,12);
+                Target.Oval(Fold,FVector(.84,.81,.77),Glove,FQuat::Identity,6,12);
+                Target.Tube(Fold,Tip,.82,.69,Glove,12);
+                Target.Oval(Tip,FVector(.72,.69,.67),Seam,FQuat::Identity,6,12);
+                Target.Tube(Fold+FVector(.21,S*.70,0.),Tip+FVector(.50,S*.29,0.),.075,.071,Seam,8);
             }
-            Hand.Oval(FVector(-.85,-S*1.75,1.67),FVector(1.9,.91,1.41),Glove);
+            Hand.Tube(FVector(-1.66,-S*1.01,.35),FVector(-1.19,-S*2.02,1.71),1.11,.99,Glove,15);
+            Hand.Tube(FVector(-1.19,-S*2.02,1.71),FVector(.22,-S*2.68,2.49),.99,.81,Glove,15);
+            Hand.Oval(FVector(.22,-S*2.68,2.49),FVector(.82,.80,.78),Glove);
+            Hand.Tube(FVector(-2.39,-S*2.26,1.77),FVector(-.59,-S*3.01,2.46),.114,.102,Seam,9);
             A.Upper[Side]=Upper.Create(Seat,Mat); A.Lower[Side]=Lower.Create(Seat,Mat); A.Glove[Side]=Hand.Create(Seat,Mat);
             A.Fingers[Side]=Fingers.Create(Seat,Mat);
         }
@@ -2247,7 +2200,7 @@ void FGT3Cockpit::Apply(int32 Car,const FSimRecording& Recording,int64 Frame,int
     const double Road=FMath::Lerp(RoadSteer(Now,Car),RoadSteer(Then,Car),Alpha);
     const double Degrees=FMath::Clamp(FMath::RadiansToDegrees(Road)*8.4,-53.,53.);
     const FQuat Turn(ColumnAxis, -FMath::DegreesToRadians(Degrees));
-    const FVector G=FMath::Lerp(Acceleration(Recording,Frame,Car),Acceleration(Recording,Next,Car),Alpha);
+    const FVector G=FMath::Lerp(RaceDriver::Acceleration(Recording,Frame,Car),RaceDriver::Acceleration(Recording,Next,Car),Alpha);
     const double Fore=RaceCrewMotion::Restraint(-G.X*.23,HeadForeMin,HeadForeMax);
     const double Side=RaceCrewMotion::Restraint(-G.Y*.21,-HeadSideMax,HeadSideMax);
     const double Heave=RaceCrewMotion::Restraint(-G.Z*.06,-HeadHeave,HeadHeave);
@@ -2280,16 +2233,16 @@ void FGT3Cockpit::Apply(int32 Car,const FSimRecording& Recording,int64 Frame,int
     Put(A.Rim.Get(),A.Wheel,Turn);
     Put(A.Torso.Get(),A.Hip+BodyShift,Lean);
     Put(A.Head.Get(),HeadAt,Look);
-    const auto Shift=ShiftPose(Recording,Frame,Alpha,Car);
+    const auto Shift=RaceDriver::Paddle(Recording,Frame,Alpha,Car);
     for(int32 I=0;I<2;++I)
     {
         const double S=I ? 1. : -1.;
         const FVector Grip=A.Wheel+Turn.RotateVector(FVector(.45,S*12.05,1.4));
         const FVector Shoulder=A.Hip+BodyShift+Lean.RotateVector(FVector(-3.0,S*12.7,18.0));
         const FVector Wrist=Grip+Turn.RotateVector(FVector(-2.35,0.,-1.2));
-        const FVector Elbow=ElbowFor(Shoulder,Wrist,FVector(-.45,S*.7,-1.));
-        Limb(A.Upper[I].Get(),Shoulder,Elbow,ArmSpan);
-        Limb(A.Lower[I].Get(),Elbow,Wrist,ArmSpan);
+        const auto Arm=RaceAnatomy::Arm(Shoulder,Wrist,FVector(-.45,S*.66,-1.),28.,25.5);
+        Limb(A.Upper[I].Get(),Arm.Root,Arm.Joint,ArmSpan);
+        Limb(A.Lower[I].Get(),Arm.Joint,Arm.Tip,ArmSpan);
         Put(A.Glove[I].Get(),Grip,Turn);
         const bool bMoving=Shift.Side==I;
         const double Curl=bMoving ? Shift.Curl : 0.;

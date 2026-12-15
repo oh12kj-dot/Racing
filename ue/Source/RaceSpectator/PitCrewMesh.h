@@ -16,6 +16,8 @@ namespace RacePitCrew
     {
         FVector Pelvis, Chest, Head;
         FVector Shoulder[2], Elbow[2], Hand[2], Hip[2], Knee[2], Foot[2];
+        // Sagittal boot articulation in degrees; zero while planted.
+        double ToeLift[2] = {};
         FVector Forward = FVector::ForwardVector;
         FVector HeadForward = FVector::ZeroVector; // optional line of sight to arriving driver, tool or hub
         // Optional hand direction for tyre contact / gun pointing, otherwise use forearm.

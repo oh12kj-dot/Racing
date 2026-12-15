@@ -1,20 +1,23 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "DriverWear.h"
 
 class UProceduralMeshComponent;
-struct FSimFrame;
+class FSimRecording;
 
 class FRoadCarGrid
 {
 public:
     bool Bind(UWorld* World,const TArray<FLinearColor>& Paint);
     int32 Num() const { return Cars.Num(); }
-    void Apply(int32 Index,const FTransform& Body,const FSimFrame& A,const FSimFrame& B,double Alpha);
+    void Apply(int32 Index,const FTransform& Body,const FSimRecording& Recording,int64 Frame,int64 Next,double Alpha);
     static bool View(int32 Index,bool bPassenger,FVector& Eye,FVector& Target);
 private:
     struct FCar
     {
-        TWeakObjectPtr<UProceduralMeshComponent> Shell, Helm, Controls, Arm[2], Wheel[4], Caliper[4], Stop, Cluster;
+        TWeakObjectPtr<UProceduralMeshComponent> Shell, Helm, Controls, Wheel[4], Caliper[4], Stop, Cluster;
+        RaceDriver::FArm Arms[2];
+        TWeakObjectPtr<UProceduralMeshComponent> Selector;
         int32 LastReadout = -1;
     };
     TArray<FCar> Cars;
