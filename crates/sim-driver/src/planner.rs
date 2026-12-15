@@ -14,7 +14,7 @@ use crate::controller::deliverable_brake_decel;
 use crate::decision::{DriverIntent, DriverMode};
 use crate::interaction::{GapLaw, Interaction};
 use crate::lateral::{
-    engagement_bounds, plan_settling, GeometryCtx, LaneMerge, LanePath, LateralPath, PathOwner,
+    engagement_bounds, plan_settling, GeometryCtx, GridLane, LaneMerge, LanePath, LateralPath, PathOwner,
     SettlingOutcome,
 };
 use crate::lateral_control::LateralGains;
@@ -434,7 +434,7 @@ pub struct Planner {
     /// APP1 fix S5: the first update starts a grid [`LanePath`] (standing start). Default
     /// off (bitwise).
     start_lane: bool,
-    paired_start: bool,
+    grid_lane: GridLane,
     /// APP1 S6 telemetry: the merge trigger `(x, v, reason)` (1 speed, 2 distance, 3 window
     /// room / S10 lap-1 hand-over) and the ticks a wanted merge was held off by a car beside.
     lane_merge_debug: Option<(f64, f64, u8)>,
@@ -556,8 +556,8 @@ impl Planner {
         self.start_lane = on;
     }
 
-    pub(crate) fn set_paired_start(&mut self, on: bool) {
-        self.paired_start = on;
+    pub(crate) fn set_grid_lane(&mut self, grid: GridLane) {
+        self.grid_lane = grid;
     }
 
     pub(crate) fn paired_hold(&self, track: &Track, s: f64) -> bool {
@@ -885,7 +885,7 @@ impl Planner {
                         s,
                         perceived.t,
                         self.ego_half_width,
-                        self.paired_start,
+                        self.grid_lane,
                     )))
                 }
             } else if e0.abs() > E_CAPTURE_MIN_M {

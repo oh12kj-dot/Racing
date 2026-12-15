@@ -1198,6 +1198,10 @@ impl RaceSession {
             && !config.spectator_gt3
             && !config.mixed
             && spec_json.lines().eq(include_str!("../../../assets/vehicles/formula_x.spec.json").lines());
+        // Only the bundled, paired-grid app field. Edited specs and the
+        // legacy evaluation preset retain their previous lines and controls.
+        let formula_grid = formula && config.real_grid && config.start_lanes
+            && matches!(config.total_laps, 5 | 8);
         if let Some(ref specs) = road_specs {
             world.enable_overtaking_foundation();
             world.attach_spectator_road_lines(specs, RacingLine::DEFAULT_STEP_M)
@@ -1218,8 +1222,12 @@ impl RaceSession {
             // parameters and opts out of the prototype's late-braking bonuses.
             // Edited/unknown specs still take the normal hash validation below.
             world.enable_overtaking_foundation();
-            world.attach_spectator_gt3_lines(std::slice::from_ref(&params), RacingLine::DEFAULT_STEP_M)
-                .map_err(SessionError::OvertakingLine)?;
+            if formula_grid {
+                world.attach_spectator_formula_line(&params, RacingLine::DEFAULT_STEP_M)
+            } else {
+                world.attach_spectator_gt3_lines(std::slice::from_ref(&params), RacingLine::DEFAULT_STEP_M)
+            }
+            .map_err(SessionError::OvertakingLine)?;
         } else {
             let line = if foundation {
                 world.enable_overtaking_foundation();
@@ -1273,7 +1281,9 @@ impl RaceSession {
                     track,
                     spec,
                     Some(2.0 * REAL_GRID_POSITION_M),
-                    |s| trajectory.t_at(s),
+                    // The two columns remain parallel until the first bend
+                    // clears, instead of converging on the solo line at green.
+                    |s| if formula_grid { 0.0 } else { trajectory.t_at(s) },
                     |s| corridor.white_bounds(s),
                 )
                 .map_err(SessionError::Grid)?
@@ -1325,6 +1335,9 @@ impl RaceSession {
                 .map_err(SessionError::World)?;
             assert_eq!(got, vid, "spawn_with_driver must assign VehicleId in call order");
         }
+        if formula_grid {
+            world.prepare_formula_grid(&params);
+        }
         if config.spectator_gt3 && config.spectator_gt3_expanded && config.incident_flags
             && matches!(config.total_laps, 5 | 8)
         {
@@ -1351,7 +1364,7 @@ impl RaceSession {
         // finishing work is not permission to depart into occupied pit traffic.
         let formula_stop = formula && config.total_laps == 8
             && matches!(config.pit_call_policy, PitCallPolicy::Laps { .. });
-        if formula_stop {
+        if formula_grid || formula_stop {
             world.set_close_runoff_escape(true);
         }
         // Tyres only: no driver handover or refuelling. Allow the
@@ -1799,6 +1812,12 @@ impl RaceSession {
         } else {
             RUN_RUNNING
         }
+    }
+
+    /// The accepted crossing for a car as (laps including grid crossing, tick).
+    /// Neither a post-checker lap nor a later retirement changes this result.
+    pub fn checker_crossing(&self, car: usize) -> Option<(u32, u64)> {
+        self.results.order.get(car)?.map(|f| (f.laps, f.tick))
     }
 
     /// Display order: checker results by completed laps and crossing time, then unfinished

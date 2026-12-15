@@ -22,7 +22,7 @@ use crate::interaction::{
     assess_with_fix, brake_accel, pair_without_waived, pressure_time_gap, reaction_lag,
     side_clearance_target_with_room, without_waived, EgoBody, GapLaw, PairReq, PathCtx,
 };
-use crate::lateral::{engagement_bounds, PathOwner};
+use crate::lateral::{engagement_bounds, GridLane, PathOwner};
 use crate::lock_release::LockRelease;
 use crate::model::{DriverModel, DriverModelError, DriverState};
 use crate::perception::{NeighbourTruth, PerceivedGap, PerceivedSelf, Perception};
@@ -330,6 +330,7 @@ pub struct Driver {
     /// state touched) unless the driver is Following a lead.
     engagement: EngagementMachine,
     green_prep: crate::green_preparation::GreenPreparation,
+    centre_grid: bool,
     /// The Pressure request of the previous tick (applied to the next tick's gap law).
     pressure: Option<Pressure>,
     /// The binding limiter of the previous tick was the engagement opponent's bound (the input
@@ -536,6 +537,7 @@ impl Driver {
             snapshots: SnapshotBuffer::new(preview_delay),
             yielding: YieldMachine::new(),
             green_prep: crate::green_preparation::GreenPreparation::new(),
+            centre_grid: false,
             engagement: {
                 let mut e = EngagementMachine::new();
                 e.set_own_delay_s(preview_delay as f64 * SIM_DT);
@@ -1527,8 +1529,15 @@ impl Driver {
         if self.start_lanes {
             // The paired corridor is authored for Aoyama's start; do not
             // substitute its geometry on other circuits or legacy presets.
-            let paired_start = self.green_prep.enabled && obs.track.name() == "Aoyama Ring";
-            self.planner.set_paired_start(paired_start);
+            let grid = if self.centre_grid {
+                GridLane::CentrePaired
+            } else if self.green_prep.enabled && obs.track.name() == "Aoyama Ring" {
+                GridLane::Paired
+            } else {
+                GridLane::Reference
+            };
+            let paired_start = grid != GridLane::Reference;
+            self.planner.set_grid_lane(grid);
             // APP1 S10 (Opus 2026-12-09). A triggered lane merge starts only when nothing is beside
             // it ([`start_merge_clear`]). The S8a yield (v >= 30) runs while the car is within
             // 1000 m of its slot.
@@ -2435,6 +2444,12 @@ impl Driver {
         self.snapshots.snapshot(self.last_sim_tick)
     }
     /// 直近の出力（読み出し）。
+    /// Initial setup for the paired standing start on the Formula route.
+    pub fn prepare_formula_grid(&mut self, car: &sim_vehicle::VehicleParams) {
+        self.centre_grid = true;
+        self.controller.prepare_formula_grid(car);
+    }
+
     pub fn experimental_green_preparation(&mut self, enabled: bool) { self.green_prep.enabled=enabled; }
     pub fn green_preparation_status(&self) -> (bool,bool,bool) {self.green_prep.status}
     /// Select the dry spectator preset's pace recovery after an abandoned pass.

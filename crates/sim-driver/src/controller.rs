@@ -216,12 +216,23 @@ fn longitudinal_demand(mode: LongMode, e: f64) -> (f64, f64) {
     }
 }
 
+/// Live only through the first upshift. A stalled rejoin, pit release or
+/// later first-gear hairpin must not re-arm a grid launch.
+struct StandingStart {
+    torque_curve: Vec<[f64; 2]>,
+    idle_rpm: f64,
+    preview_ms: f64, // [m/s] speed headroom while the clutch closes
+    clutch_bite: f64,
+}
+
 /// Controller 層の状態。
 pub struct Controller {
     /// Overtaking v3 A1 (`docs/overtaking-v3-step4.md`): the tyre-saving level 0..1 of this tick
     /// (tyre management times how hot the tyres run). 0 is bitwise the previous controller.
     tyre_save: f64,
     trail_braking_lead: bool,
+    yaw_brake_reserve: bool,
+    start: Option<StandingStart>,
     // --- 車両定数（`new` で `VehicleParams` から写す）---
     wheelbase: f64,
     max_steer_angle: f64,
@@ -279,6 +290,17 @@ impl Controller {
         self.handling = map;
     }
 
+    pub(crate) fn prepare_formula_grid(&mut self, car: &VehicleParams) {
+        self.trail_braking_lead = true;
+        self.yaw_brake_reserve = true;
+        self.start = Some(StandingStart {
+            torque_curve: car.engine.torque_curve.clone(),
+            idle_rpm: car.engine.idle_rpm,
+            preview_ms: 2.4,
+            clutch_bite: 0.23,
+        });
+    }
+
     pub(crate) fn set_tyre_save(&mut self, level: f64) {
         self.tyre_save = level.clamp(0.0, 1.0);
     }
@@ -287,6 +309,8 @@ impl Controller {
         let precision = model.precision().clamp(0.0, 1.0);
         Controller {
             tyre_save: 0.0,
+            yaw_brake_reserve: false,
+            start: None,
             // Only the five calibrated spectator profiles. Keep prototype and
             // legacy replay inputs on their original steering law.
             trail_braking_lead: matches!(
@@ -611,7 +635,15 @@ impl Controller {
         }
 
         // タイヤ限界ブレーキフィードフォワード（TASK-2-18・(M2) 是正）。
-        let brake_cap = self.tyre_brake_pedal_cap(stabilise.speed, kappa_path, 1.0, own_aero_wake);
+        // During a growing slide the tyres are already generating yaw
+        // beyond the path demand. Reserve for the larger lateral load
+        // before asking the friction ellipse for braking authority.
+        let brake_curvature = if self.yaw_brake_reserve && stabilise.speed > 15.0 && beta.abs() > 0.075 {
+            kappa_path.abs().max(stabilise.yaw_rate.abs() / stabilise.speed)
+        } else {
+            kappa_path
+        };
+        let brake_cap = self.tyre_brake_pedal_cap(stabilise.speed, brake_curvature, 1.0, own_aero_wake);
         let before = brake_raw;
         brake_raw = brake_raw.min(brake_cap);
         record(P::TyreBrakeLimit, before, brake_raw, &mut pedal_sources.brake);
@@ -697,7 +729,8 @@ impl Controller {
         );
         let clutch = if speed < LAUNCH_SPEED_MS && self.current_gear == 1 {
             // 半クラッチ発進: バイト点から始めて LAUNCH_SPEED_MS で全接続へ閉じる。
-            LAUNCH_CLUTCH_BITE * (1.0 - saturate(speed / LAUNCH_SPEED_MS)) * (1.0 - stall_release)
+            let bite = self.start.as_ref().map_or(LAUNCH_CLUTCH_BITE, |s| s.clutch_bite);
+            bite * (1.0 - saturate(speed / LAUNCH_SPEED_MS)) * (1.0 - stall_release)
         } else {
             0.0
         };
@@ -793,6 +826,19 @@ impl Controller {
         (delta_pp + delta_ff, delta_hd)
     }
 
+    /// Peak *reachable* torque during launch, not the distant catalog peak.
+    /// Cover every intermediate map knot as well as the interpolated upper
+    /// endpoint so an RPM increase across a torque hump stays conservative.
+    fn drive_torque_bound(&self, speed: f64) -> f64 {
+        let Some(start) = &self.start else { return self.peak_drive_torque };
+        let rpm = self.est_rpm(1, speed + start.preview_ms).max(start.idle_rpm);
+        let at_rpm = sim_vehicle::powertrain::torque_at_rpm(&start.torque_curve, rpm);
+        start.torque_curve.iter()
+            .filter(|pt| pt[0] <= rpm)
+            .map(|pt| pt[1])
+            .fold(at_rpm, f64::max)
+    }
+
     /// トラクション制限フィードフォワード（PDC-3）。
     ///
     /// フルスロットルで現在ギアが要求する駆動力が、リアタイヤのグリップ円の
@@ -812,7 +858,7 @@ impl Controller {
         // 現在ギアでフルスロットルが要求する駆動力（ピークトルクで保守的に）。
         let gi = (self.current_gear.max(1) as usize - 1).min(self.gear_ratios.len() - 1);
         let drive_full =
-            self.peak_drive_torque * self.gear_ratios[gi] * self.final_drive * self.driveline_eff
+            self.drive_torque_bound(v) * self.gear_ratios[gi] * self.final_drive * self.driveline_eff
                 / self.tyre_radius.max(1e-3);
 
         if drive_full > long_avail && drive_full > 1.0 {
@@ -868,6 +914,7 @@ impl Controller {
             let cur = self.est_rpm(self.current_gear, speed);
             if self.current_gear < n && cur > UPSHIFT_FRACTION * self.limiter_rpm {
                 self.current_gear += 1;
+                self.start = None;
                 self.gear_dwell = 0;
             } else if self.current_gear > 1 {
                 let post = self.est_rpm(self.current_gear - 1, speed);

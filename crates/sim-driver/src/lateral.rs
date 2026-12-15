@@ -194,6 +194,15 @@ pub struct LaneMerge {
     pub target: f64,
 }
 
+/// Origin of the two columns must agree with how the grid was built.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum GridLane {
+    #[default]
+    Reference,
+    Paired,
+    CentrePaired,
+}
+
 /// APP1 fix S5/S10 (Opus 2026-12-09): a standing-start grid lane. S10: the lane follows the
 /// line as one of a pair, `lane(s) = c(s) + d_i`, with the pair centre `c(s) = t_ref(s)` clamped
 /// `D_PAIR + w + margin` inside the track limits and `d_i = t_grid - c(s0)` (the lane itself is
@@ -232,8 +241,9 @@ impl LanePath {
         s0: f64,
         t_lane: f64,
         half_width: f64,
-        paired_start: bool,
+        grid: GridLane,
     ) -> LanePath {
+        let paired_start = grid != GridLane::Reference;
         let centre = |s: f64| {
             let (r, l) = corridor.limit_bounds(s);
             let (lo, hi) = (
@@ -243,7 +253,12 @@ impl LanePath {
             let t = trajectory.t_at(s);
             if lo <= hi { t.clamp(lo, hi) } else { 0.5 * (lo + hi) }
         };
-        let d_i = t_lane - centre(track.wrap_s(s0));
+        // A centreline grid is already in the column frame. Subtracting
+        // t_ref(s0) again would introduce a row-dependent lateral error.
+        let d_i = match grid {
+            GridLane::CentrePaired => t_lane,
+            _ => t_lane - centre(track.wrap_s(s0)),
+        };
         let mut samples = [0.0; LANE_SAMPLES];
         let mut gs = [0.0; LANE_SAMPLES];
         for k in 0..LANE_SAMPLES {
@@ -1965,8 +1980,8 @@ mod tests {
         let s0 = fx.track.wrap_s(fx.track.length() - 150.0);
         let t_ref0 = fx.trajectory.t_at(s0);
         let hw = 1.0;
-        let a = LanePath::new(&fx.track, &fx.trajectory, &fx.corridor, s0, t_ref0 + 2.117, hw, false);
-        let b = LanePath::new(&fx.track, &fx.trajectory, &fx.corridor, s0, t_ref0 - 2.117, hw, false);
+        let a = LanePath::new(&fx.track, &fx.trajectory, &fx.corridor, s0, t_ref0 + 2.117, hw, GridLane::Reference);
+        let b = LanePath::new(&fx.track, &fx.trajectory, &fx.corridor, s0, t_ref0 - 2.117, hw, GridLane::Reference);
         let (la, lb) = (LateralPath::Lane(a), LateralPath::Lane(b));
         let mut clamped_somewhere = false;
         for k in 0..390 {
@@ -1999,7 +2014,7 @@ mod tests {
     fn t_lane_merge_is_c1_and_ends_on_target() {
         let fx = Fx::new();
         let s0 = 100.0;
-        let mut lp = LanePath::new(&fx.track, &fx.trajectory, &fx.corridor, s0, 2.0, 1.0, false);
+        let mut lp = LanePath::new(&fx.track, &fx.trajectory, &fx.corridor, s0, 2.0, 1.0, GridLane::Reference);
         let before = LateralPath::Lane(lp);
         let x_m = 200.0;
         lp.merge = Some(LaneMerge { x_m, l_m: 120.0, target: 0.5 });

@@ -300,7 +300,7 @@ pub struct World {
     optimal_lines_enabled: bool,
     conservative_gt3_dives: bool,
     // A planning margin only; tyre forces continue to use each actual spec.
-    road_planning_grip: Option<f64>,
+    spectator_planning_grip: Option<f64>,
     pressure_hold_enabled: bool,
     tyre_skill_enabled: bool,
     flat_out_straights_enabled: bool,
@@ -467,7 +467,7 @@ impl World {
             line_tracking_enabled: false,
             optimal_lines_enabled: false,
             conservative_gt3_dives: false,
-            road_planning_grip: None,
+            spectator_planning_grip: None,
             pressure_hold_enabled: true,
             tyre_skill_enabled: true,
             flat_out_straights_enabled: false,
@@ -632,12 +632,22 @@ impl World {
     /// Build production road plans with lateral/longitudinal reserve for
     /// cool tyres, body pitch, and braking while the car is alongside traffic.
     pub fn attach_spectator_road_lines(&mut self, specs: &[VehicleParams], step_m: f64) -> Result<(), String> {
-        // This changes the driver's envelope, never the physical available grip.
-        let grip = 0.72;
+        self.attach_reserved_lines(specs, step_m, 0.72)
+    }
+
+    /// The single-seater needs room for simultaneous braking and turn-in:
+    /// at speed, the steady-state line alone assumes too much lateral reserve.
+    pub fn attach_spectator_formula_line(&mut self, car: &VehicleParams, step_m: f64) -> Result<(), String> {
+        self.attach_reserved_lines(std::slice::from_ref(car), step_m, 0.88)
+    }
+
+    fn attach_reserved_lines(&mut self, specs: &[VehicleParams], step_m: f64, grip: f64) -> Result<(), String> {
+        // Keep static line, loaded tyre/fuel families and driver envelopes
+        // consistent. Do not change the cars' real grip or engine maps.
         let mut cautious = specs.to_vec();
         for spec in &mut cautious { spec.tyre.mu0 *= grip; }
         self.attach_spectator_gt3_lines(&cautious, step_m)?;
-        self.road_planning_grip = Some(grip);
+        self.spectator_planning_grip = Some(grip);
         Ok(())
     }
 
@@ -970,6 +980,13 @@ impl World {
             for i in 0..self.drivers.len() {
                 self.install_dive_limits(i);
             }
+        }
+    }
+
+    /// Configure only the existing matched Formula field, before lights out.
+    pub fn prepare_formula_grid(&mut self, car: &VehicleParams) {
+        for driver in self.drivers.iter_mut().flatten() {
+            driver.prepare_formula_grid(car);
         }
     }
 
@@ -1414,7 +1431,7 @@ impl World {
         }
         // Driver::new は PerformanceEnvelope / Controller に params を要するので先に複製する。
         let mut forecast = forecast_params(&params, self.surface_condition);
-        if let Some(grip) = self.road_planning_grip {
+        if let Some(grip) = self.spectator_planning_grip {
             forecast.to_mut().tyre.mu0 *= grip;
         }
         let mut driver = Driver::new(model, &forecast, rng)?;
@@ -1426,7 +1443,7 @@ impl World {
         // Phase 6A-3: the spec's family inputs, taken before `params` moves (consumables on only).
         let family_spec = self.consumables.map(|_| {
             let mut envelope = PerformanceEnvelope::from_params(&params);
-            if let Some(grip) = self.road_planning_grip {
+            if let Some(grip) = self.spectator_planning_grip {
                 envelope.mu *= grip;
             }
             (
