@@ -127,6 +127,63 @@ def non_actuated_brake_need(f,shape,row):
     i=int(req.argmax())
     return float(req[i]),float(xx[i]),float(k[i]),float(math.sqrt(ceiling[i])*3.6)
 
+def smooth_floor(x, lower, w):
+    x=np.asarray(x); lower=np.asarray(lower)
+    d=x-lower
+    u=np.clip((d+w)/(2*w),0.,1.)
+    return np.where(d<=-w,lower,np.where(d>=w,x,lower+w*u**3*(2-u)))
+
+def smooth_bounded(x,lo,hi,w):
+    if np.any(np.asarray(hi)-np.asarray(lo)<4*w-1e-8):
+        raise ValueError('no two-sided smoothing interval; preserve fallback')
+    return -smooth_floor(-smooth_floor(x,lo,w),-np.asarray(hi),w)
+
+def authored_envelopes(f,authored, vals, forecast):
+    # Constrain both lane authoring stages; constant width over whole
+    # envelope avoids reintroducing a local curvature spike through w(s).
+    st,y,xx,zz,nx,nz,k,reported,exact,wl,wr=f.T
+    ref,l,h,centre,d,raw,rl,rh,clamped,tab=authored.T
+    v=vals[2];hl=vals[5];hw=vals[6]
+    reserve_lo=np.maximum(rl,-wr+hw+.25)
+    reserve_hi=np.minimum(rh,wl-hw-.25)
+    upper_width=min(np.min((h-l)/4.),np.min((reserve_hi-reserve_lo)/4.))
+    crossings=np.where(np.diff(np.sign(ref-l))!=0)[0]
+    if len(crossings)==0:return None
+    # Required width from maximum derivative of the integrated C² step:
+    # d²smooth_floor/dx² <= .75/w. Track curvature and the actual
+    # measured local lateral ability leave a finite curvature budget.
+    rprime=np.gradient(ref-l,st,edge_order=2)
+    rx=CubicSpline(st,xx+nx*ref); rz=CubicSpline(st,zz+nz*ref)
+    refk=np.abs(rx(st,1)*rz(st,2)-rz(st,1)*rx(st,2))/np.maximum(np.hypot(rx(st,1),rz(st,1)),.001)**3
+    cap=[]
+    for i in crossings:
+        ix=max(0,i-1); ds=st[ix]-vals[0]
+        if ds<0 or ds>forecast[-1,0]:continue
+        alat=.95*np.interp(ds,forecast[:,0],forecast[:,-1])
+        baseline_curv=max(abs(k[i]),float(np.max(refk[max(0,i-2):i+3])))
+        spare=alat/(v*v)-baseline_curv
+        if spare<=0:cap.append(float('inf'))
+        else:cap.append(.75*rprime[i]*rprime[i]/spare)
+    needed=max(cap,default=float('inf'))
+    w=min(upper_width,needed)
+    if not np.isfinite(w) or w<=0:return None
+    centre_smooth=smooth_bounded(ref,l,h,w)
+    sides=[smooth_bounded(centre_smooth+sign*d,reserve_lo,reserve_hi,w) for sign in (1,-1)]
+    return dict(width=float(w),need=float(needed),max_width=float(upper_width),
+                left=sides[0],right=sides[1],lo=reserve_lo,hi=reserve_hi)
+
+def splice(stock,authored,s0,length):
+    def route(x,order=0):
+        x=np.asarray(x)
+        u=np.clip((x-s0)/length,0.,1.)
+        f=u*u*u*(10.+u*(-15.+6.*u))
+        df=30*u*u*(1-u)*(1-u)/length
+        dd=60*u*(1-u)*(1-2*u)/length**2
+        if order==0:return stock(x)+f*(authored(x)-stock(x))
+        if order==1:return stock(x,1)+f*(authored(x,1)-stock(x,1))+df*(authored(x)-stock(x))
+        return stock(x,2)+f*(authored(x,2)-stock(x,2))+2*df*(authored(x,1)-stock(x,1))+dd*(authored(x)-stock(x))
+    return route
+
 def mirror_lane(f, authored):
     st,y,*_=f.T
     line,clo,chi,centre,d,raw,lo,hi,deck,tab=authored.T
@@ -147,7 +204,16 @@ if __name__=='__main__':
  m=mirror_lane(f,d)
  sm,orig,_=flatten_between(x,m,925.,980.)
  print('mirror counterpart geometry',evaluate(f,orig,sm))
- for row in return7(a.trace):
+ rows=list(return7(a.trace))
+ parent=next(r for r in rows if r[0]==1560)
+ gen=authored_envelopes(f,d,parent[1],parent[4])
+ if gen is not None:
+    print('generic bounded width',[(0 if v is None else v) for v in (gen['need'],gen['width'],gen['max_width'])])
+    ia=CubicSpline(x,gen['left'])
+    ib=CubicSpline(x,gen['right'])
+    print('generic authored left',evaluate(f,base,ia))
+    print('generic authored right',evaluate(f,orig,ib))
+ for row in rows:
     if row[0] not in (1560,1656,1662,1680):continue
     if row[0]==1560:
         demand=non_actuated_brake_need(f,shadow,row)
@@ -155,6 +221,13 @@ if __name__=='__main__':
         if demand[0]!='pre-response':
             print('one jointly predicted speed path',side_fit(f,base,shadow,row,hmax=2.3,brake=demand[0]))
     if row[1][0]<x[0]:continue
+    if gen is not None:
+        changed=splice(base,ia,row[1][0],row[1][7])
+        print('generic joined',row[0],evaluate(f,base,changed),side_fit(f,base,changed,row))
+        needed=non_actuated_brake_need(f,changed,row)
+        print('generic joint brake',row[0],needed)
+        if needed[0]!='pre-response':
+            print('generic terminal check',row[0],side_fit(f,base,changed,row,hmax=min(2.4,row[1][7]/row[1][2]),brake=needed[0]))
     print('side actual',side_fit(f,base,shadow,row))
     print('side actual physical only',side_fit(f,base,shadow,row,ordinary=False))
     print('side extended',side_fit(f,base,shadow,row,hmax=1.5))

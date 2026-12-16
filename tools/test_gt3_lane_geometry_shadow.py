@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 import numpy as np
 from scipy.interpolate import CubicSpline
-from gt3_lane_geometry_shadow import evaluate,flatten_between,mirror_lane,side_fit,non_actuated_brake_need
+from gt3_lane_geometry_shadow import evaluate,flatten_between,mirror_lane,side_fit,non_actuated_brake_need,authored_envelopes,splice,smooth_bounded
 
 FIXTURE=Path(__file__).parent/'fixtures/gt3_lane_clamp_42.json'
 
@@ -51,6 +51,35 @@ class Geometry(unittest.TestCase):
   self.assertGreater(r['smooth'][2],.988)
   self.assertLess(r['smooth'][1],-.7) # preserve edge veto, do not blanket-approve
 
+ def test_construction_width_and_both_lanes_keep_white_reserve_without_forcing_pace(self):
+  f,d=self.f,self.authoring
+  st=f[:,0]
+  self.assertEqual(st[0],780.)
+  r=self.origin(1560)
+  q=authored_envelopes(f,d,r[1],r[4])
+  self.assertGreater(q['need'],q['width'])
+  self.assertAlmostEqual(q['width'],q['max_width'])
+  self.assertTrue(2.52<q['width']<2.54)
+  self.assertGreater(np.min(q['left']-q['right']),2.98)
+  for lane in ('left','right'):
+   self.assertGreater(np.min(q[lane]-q['lo']),.08)
+   self.assertGreater(np.min(q['hi']-q[lane]),.08)
+  with self.assertRaises(ValueError):
+   smooth_bounded(np.array([0.,1.,2.]),-2.,2.,1.01)
+  base=CubicSpline(st,f[:,1]); placed=CubicSpline(st,q['left'])
+  assigned=splice(base,placed,r[1][0],r[1][7])
+  for n in range(3):
+   self.assertAlmostEqual(float(assigned(r[1][0],n)),float(base(r[1][0],n)),places=10)
+   end=r[1][0]+r[1][7]
+   self.assertAlmostEqual(float(assigned(end,n)),float(placed(end,n)),places=10)
+  m=evaluate(f,base,assigned)
+  self.assertLess(m['smooth'][0],.0064)
+  self.assertGreater(m['smooth'][1],3.63)
+  self.assertGreater(m['estimated_lat_accel'][1],23.)
+  demand=non_actuated_brake_need(f,assigned,r)
+  self.assertTrue(6.30<demand[0]<6.32)
+  self.assertEqual(side_fit(f,base,assigned,r,hmax=2.4,brake=demand[0])['veto'][1][:2],('peer',4))
+
  def test_actual_side_peer_has_shared_safe_prefix_with_no_terminal_permission(self):
   x=self.f[:,0]
   shape,base,_=flatten_between(x,self.f[:,1],925.,980.)
@@ -67,10 +96,10 @@ class Geometry(unittest.TestCase):
   veto=side_fit(self.f,base,shape,self.origin(1680))['veto']
   self.assertTrue(all(a[:2]==('peer',6) for a in veto))
   brake=non_actuated_brake_need(self.f,shape,self.origin(1560))
-  self.assertTrue(3.3<brake[0]<3.4)
+  self.assertTrue(3.45<brake[0]<3.55)
   coupled=side_fit(self.f,base,shape,self.origin(1560),hmax=2.3,brake=brake[0])
-  # Pre-mesh pose alignment is extrapolated by 11.48m; this keeps the
-  # negative illustrative only and does not certify any active authority.
+  # Exact native mesh contains the pre-brake pose. Physically possible
+  # demand is still not a certificate when the measured peer blocks it.
   self.assertEqual(coupled['veto'][1][:2],('peer',4))
 
 if __name__=='__main__':unittest.main()
