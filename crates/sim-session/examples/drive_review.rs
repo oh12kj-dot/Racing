@@ -108,6 +108,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut r = race(mode, seed, assets)?;
     std::fs::create_dir_all("target/exp")?;
     let base = format!("target/exp/{tag}-{mode}-{seed}");
+    let mut wheels = if std::env::var_os("RACING_GT3_WHEEL_TRACE").is_some() && mode != "R5" {
+        let mut file = BufWriter::new(std::fs::File::create(format!("{base}.wheels.csv"))?);
+        writeln!(file,"tick,car,s,speed,cmd,actual_throttle,brake,actual_brake,clutch,gear,rear_slip_left,rear_slip_right,rear_fx,rear_force_limit,rpm")?;
+        Some(file)
+    } else { None };
+
     let mut log = std::fs::File::create(format!("{base}.log"))?;
     let mut csv = if step != 0 {
         let mut out = BufWriter::new(std::fs::File::create(format!("{base}.csv"))?);
@@ -158,6 +164,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let paint = (frame.width_left - t).min(t + frame.width_right);
             let profile = line.speed_profile().v_at(s) * 3.6;
             let input = w.last_tick_inputs()[i];
+            if tick <= 720 {
+                if let Some(ref mut file) = wheels {
+                    let actual = state.last_input;
+                    let a = state.wheels[2];
+                    let b = state.wheels[3];
+                    writeln!(file,"{tick},{},{s:.6},{speed:.6},{:.6},{:.6},{:.6},{:.6},{:.6},{},{:.6},{:.6},{:.3},{:.3},{:.2}",
+                        i+1,input.throttle,actual.throttle,input.brake,actual.brake,actual.clutch,
+                        state.gear,a.slip_ratio,b.slip_ratio,a.force_long+b.force_long,
+                        a.friction_limit+b.friction_limit,state.engine_rpm)?;
+                }
+            }
             let force = w.last_vehicle_contact(id).map_or(0., |e| e.force.length());
             if ![speed, s, t, heading, force]
                 .into_iter()
