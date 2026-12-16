@@ -1696,6 +1696,20 @@ impl Driver {
                 && rejoin_cmd.is_none() && pit_cmd.is_none() && retire.is_none()
                 && intent.avoidance.and_then(|a| a.lateral_target).is_none()
                 && *ATOMIC_GT3_ZERO.get_or_init(||std::env::var_os("RACING_TRY_GT3_ATOMIC_ZERO").is_some());
+            if self.green_prep.enabled && !self.road_grid && !self.centre_grid &&
+                clear && merge_span.is_some() && self.planner.lane_merge_wanted(obs.track,s_p,v)
+                && std::env::var_os("RACING_TRACE_GT3_ATOMIC_GATE").is_some()
+            {
+                eprintln!("atomic_gate,{},{},{:.6},{:?},{:.6},{:?},{:?},{:?},{:?}",
+                    obs.sim_tick,obs.ego_id+1,s_p,target_owner,target_offset,intent.avoidance,
+                    [compare_zero_lane,self.start_yield_over,ordinary_gap_law,own_waiver.is_none(),pair_req.is_none(),
+                    conflict.is_none(),release_predicted.is_none(),stale_cap.is_none(),!any_hazard,eye_id.is_none(),
+                    !self.yielding.is_active(),!room.active,rejoin_cmd.is_none(),pit_cmd.is_none(),retire.is_none(),
+                    self.green_prep.wet_return_room],
+                    self.planner.preview_zero_lane_release(obs.track,s_p,v,self.model.reaction_time,envelope)
+                        .and_then(|p|if let crate::lateral::LateralPath::Lane(l)=p{l.merge}else{None}),
+                    std::env::var_os("RACING_TRY_GT3_ATOMIC_ZERO"));
+            }
             // The yield range is latched off once passed (the wrapped distance would restart it
             // after half a lap).
             if self
