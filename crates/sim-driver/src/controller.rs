@@ -358,7 +358,7 @@ impl Controller {
         });
     }
 
-    /// Use the prepared bite point, not ROAD's torque estimate or steering changes.
+    /// Observe clutch take-up with short feedback, keeping the original GT3 bite point.
     pub(crate) fn prepare_gt3_launch(&mut self) {
         self.gt3_bite = true;
     }
@@ -370,7 +370,7 @@ impl Controller {
             self.gt3_bite = false;
             return 0.0;
         }
-        let bite = if self.gt3_bite || self.start.is_some() {
+        let bite = if self.start.is_some() {
             GRID_CLUTCH_BITE
         } else {
             LAUNCH_CLUTCH_BITE
@@ -1240,8 +1240,8 @@ mod traction_cap_tests {
         let limit = c.traction_throttle_cap(0.0, 0.0, 0.0, 1.0);
         c.prepare_gt3_launch();
         assert_eq!(c.traction_throttle_cap(0.0, 0.0, 0.0, 1.0), limit);
-        assert_eq!(c.clutch_opening(0.0, 0.0, 0.0), GRID_CLUTCH_BITE);
-        assert_eq!(c.clutch_opening(0.0, 1.5, 0.0), GRID_CLUTCH_BITE * 0.5);
+        assert_eq!(c.clutch_opening(0.0, 0.0, 0.0), LAUNCH_CLUTCH_BITE);
+        assert_eq!(c.clutch_opening(0.0, 1.5, 0.0), LAUNCH_CLUTCH_BITE * 0.5);
         assert_eq!(c.clutch_opening(0.0, 3.0, 0.0), 0.0);
         assert_eq!(c.clutch_opening(0.5, 3.5, 0.0), 0.0);
         assert_eq!(c.clutch_opening(3.0, 4.0, 0.0), 0.0);
