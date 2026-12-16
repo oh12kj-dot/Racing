@@ -1664,8 +1664,8 @@ impl Driver {
                 && (clear || obs.sim_tick % 12 == 0)
             {
                 if let Some((_, crate::lateral::LateralPath::Lane(lane))) = self.planner.lateral_path() {
-                    use crate::lateral::{LaneMerge, LateralPath, OffsetPath};
-                    use crate::planner::offset_transition_length;
+                    use crate::lateral::{LaneMerge, LateralPath};
+                    use crate::planner::{OffsetPath, offset_transition_length};
                     let x = lane.x(obs.track, s_p);
                     let g = lane.g(x).0;
                     let len = offset_transition_length(-g, v, self.model.reaction_time, envelope);
@@ -1689,9 +1689,9 @@ impl Driver {
                         let r = if ds < len { &side } else { &ret };
                         let t = line+r.dt(obs.track,st);
                         let vmax = obs.speed_profile.v_at(st);
-                        (ds,line,frame.curvature,frame.width_left,frame.width_right,lo,hi,z,t,
+                        [ds,line,frame.curvature,frame.width_left,frame.width_right,lo,hi,z,t,
                          zero.kappa_path(obs.track,obs.trajectory,st),r.kappa_path(obs.track,obs.trajectory,st),
-                         vmax,envelope.max_lat_accel(v.min(vmax),0.,1.,1.))
+                         vmax,envelope.max_lat_accel(v.min(vmax),0.,1.,1.)]
                     }).collect::<Vec<_>>();
                     let peers=view.relative_cars(obs.track).filter(|c| c.ds.abs()<160.).map(|c|
                         (c.id+1,c.ds,c.t,c.s_dot,c.t_dot,c.half_length,c.half_width,c.yaw_rel)).collect::<Vec<_>>();
