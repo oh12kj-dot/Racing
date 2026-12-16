@@ -2629,7 +2629,11 @@ impl EngagementMachine {
             None => return true,
             Some((_, p)) if p.is_complete(track, s) => p.target(),
             // A path is still moving: the Planner would ignore a new target.
-            Some(_) => {
+            Some((owner, path)) => {
+                if std::env::var_os("RACING_TRACE_ANTE").is_some() && (3100.0..3520.0).contains(&s) && i.tick % 6 == 0 {
+                    eprintln!("ante_move,{},{:.3},{:.3},{:.3},{:?},{:.3},{:.5},{:.5},{:.3},{}", i.tick,s,i.perceived.t,v*3.6,owner,
+                        path.dt(track,s),path.dt1(track,s),path.dt2(track,s),path.target(), i.lead.map_or(0,|id|id+1));
+                }
                 self.return_decision = "path_in_motion";
                 return false;
             }
@@ -2681,6 +2685,98 @@ impl EngagementMachine {
                 "-"
             }
         });
+        // Observe exactly the same accepted full-return state. A failed
+        // complete return may still leave a narrower legal same-side path.
+        static PARTIAL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *PARTIAL.get_or_init(|| std::env::var_os("RACING_TRACE_PARTIAL").is_some())
+            && self.clear_road_release && env.view_fresh && i.tick % 3 == 0
+        {
+            use sim_math::DetMath;
+            let continuation = env.lateral.unwrap().1;
+            let raw = |x| env.trajectory.t_at(x) + continuation.dt(track, x);
+            let error = i.perceived.t - raw(s);
+            let yaw = i.perceived.heading_error + env.trajectory.heading_offset_at(s);
+            let (_, w0) = projected_half_extents(env.ego_half_length, env.ego_half_width, yaw);
+            let runway = crate::interaction::look_ahead(v).max(l_ret);
+            let margin = |p: &dyn Fn(f64) -> (f64, f64), len: f64| -> f64 {
+                let n = len.ceil() as usize;
+                (0..=n).map(|k| {
+                    let x = track.wrap_s(s + len * k as f64 / n.max(1) as f64);
+                    let f = track.frame_at(x);
+                    let (t, dt) = p(x);
+                    let yaw = (env.trajectory.heading_offset_at(x).dtan() + dt).datan();
+                    let (_, w) = projected_half_extents(env.ego_half_length, env.ego_half_width, yaw);
+                    let w = w.max(w0) + 0.30;
+                    (t + error - w + f.width_right).min(f.width_left - t - error - w)
+                }).fold(f64::INFINITY, f64::min)
+            };
+            let danger = margin(&|x| (raw(x), continuation.dt1(track, x)), runway);
+            if danger < 0.0 || (3100.0..3520.0).contains(&s) {
+                let results = self.with_ctx(i, env, |ctx| {
+                    [0.25, 0.50, 0.75, 1.0].map(|part| {
+                        let target = q_hold + part * (env.scenario_offset - q_hold);
+                        let len = offset_transition_length(target - q_hold, v, env.reaction_time, env.envelope);
+                        let path = OffsetPath { start_s: s, start_offset: q_hold, target, l_trans: len };
+                        let end = runway.max(len + HOLD_PROBE_M);
+                        let y = margin(&|x| (env.trajectory.t_at(x) + path.dt(track, x), path.dt1(track, x)), end);
+                        let geometry = attack_geometry_ok(ctx, v, &|x| i.speed_profile.v_at(track.wrap_s(x)), &path, s, end, 0.0);
+                        let shifted = LateralPath::Offset(path);
+                        let report = crate::traffic_gate::check_traffic(ctx, &crate::traffic_gate::TrafficQuery {
+                            snapshot: i.view.snapshot(), path: &shifted, start_s: track.wrap_s(s + v * age),
+                            length: end, speed: v, reaction_time: env.reaction_time, passer: None,
+                        });
+                        let inherited = (y >= 0.0 && geometry).then(|| {
+                            let response = env.reaction_time + age;
+                            // Shadow only: check coasting and modest speed drift. No
+                            // actual authority to use the path is granted here.
+                            let horizon = end / v.max(1.0) + env.reaction_time;
+                            let n = (horizon / SIM_DT).ceil() as usize;
+                            for k in 0..=n {
+                                let elapsed = (k as f64 * SIM_DT).min(horizon);
+                                let obs_elapsed = age + elapsed;
+                                let u = 0.5 * LON_ACCEL_ALLOWANCE * obs_elapsed * obs_elapsed;
+                                let ut = 0.5 * crate::traffic_gate::LAT_ACCEL_ALLOWANCE * obs_elapsed * obs_elapsed;
+                                for sign in [-1.0, 0.0, 1.0] {
+                                    let x = track.wrap_s(s + (v * obs_elapsed + sign * 0.5 * elapsed * elapsed).max(0.0));
+                                    let yy = |q: &LateralPath| {
+                                        let yaw = (env.trajectory.heading_offset_at(x).dtan() + q.dt1(track,x)).datan();
+                                        let dims = projected_half_extents(env.ego_half_length,env.ego_half_width,yaw);
+                                        (env.trajectory.t_at(x) + q.dt(track,x) + error, dims.0, dims.1.max(w0))
+                                    };
+                                    let (new_t,nl,nw) = yy(&shifted);
+                                    let (old_t,ol,ow) = yy(&continuation);
+                                    for c in i.view.cars() {
+                                        let cs = track.wrap_s(c.s + c.s_dot * obs_elapsed);
+                                        let ct = c.t+c.t_dot*obs_elapsed;
+                                        let (cl,cw)=projected_half_extents(c.half_length,c.half_width,c.yaw_rel);
+                                        let dx=track.signed_delta_s(x,cs).abs();
+                                        let physical=dx-nl-cl-u;
+                                        let lateral=(new_t-ct).abs()-nw-cw-ut-crate::traffic_gate::LAT_MARGIN_M;
+                                        let old_lateral=(old_t-ct).abs()-ow-cw-ut-crate::traffic_gate::LAT_MARGIN_M;
+                                        let lon=physical-crate::traffic_gate::LON_MARGIN_M;
+                                        if lon > 0.0 || lateral > 0.0 { continue; }
+                                        // At the shared prefix don't make a real overlapping
+                                        // body legal. A conservative conflict can only be
+                                        // inherited while physical rear room is still proven
+                                        // and this route isn't reducing the existing room.
+                                        let rear = track.signed_delta_s(x,cs) < 0.0;
+                                        let inherited_prefix = elapsed <= response && rear
+                                            && physical > 0.30 && nl <= ol + 0.001
+                                            && lateral + 0.001 >= old_lateral;
+                                        if !inherited_prefix {
+                                            return (c.id+1,elapsed,sign,physical,lateral,old_lateral);
+                                        }
+                                    }
+                                }
+                            }
+                            (0,0.,0.,0.,0.,0.)
+                        });
+                        (part, target, len, y, geometry, report.reason, report.conflict_time, inherited)
+                    })
+                });
+                eprintln!("partial,{},{:.3},{:.3},{:.3},{:.3},{:.3},{},{:?}",i.tick,s,i.perceived.t,v*3.6,q_hold,danger,reason,results);
+            }
+        }
         self.return_decision = reason;
         reason == "-"
     }
