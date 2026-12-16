@@ -142,6 +142,8 @@ const LAUNCH_SPEED_MS: f64 = 3.0;
 /// 調整対象（範囲 `[0.3, 1.0]`）。エンジン回転は idle にクランプされるため
 /// バイト点を上げたときの制約はエンジンのボギングではなく駆動輪のホイールスピン。
 const LAUNCH_CLUTCH_BITE: f64 = 0.6;
+/// Initial clutch opening for a prepared grid. Zero is fully coupled.
+const GRID_CLUTCH_BITE: f64 = 0.23;
 /// 発進デッドロック検出の速度しきい値 [m/s]。
 const LAUNCH_STALL_SPEED_MS: f64 = 0.5;
 /// 発進デッドロックと判定するまでの継続時間 [s]。
@@ -222,7 +224,6 @@ struct StandingStart {
     torque_curve: Vec<[f64; 2]>,
     idle_rpm: f64,
     preview_mps: f64, // [m/s] speed headroom while the clutch closes
-    clutch_bite: f64,
     // In a mixed grid the gear-derived estimate may lag a spinning wheel.
     // Use the engine's own tachometer as a second lower bound on peak RPM.
     road: Option<RoadTach>,
@@ -253,6 +254,7 @@ pub struct Controller {
     trail_braking_lead: bool,
     yaw_brake_reserve: bool,
     start: Option<StandingStart>,
+    gt3_bite: bool,
     // --- 車両定数（`new` で `VehicleParams` から写す）---
     wheelbase: f64,
     max_steer_angle: f64,
@@ -352,9 +354,30 @@ impl Controller {
             torque_curve: car.engine.torque_curve.clone(),
             idle_rpm: car.engine.idle_rpm,
             preview_mps: if measured { 1.8 } else { 2.4 },
-            clutch_bite: 0.23,
             road: measured.then_some(RoadTach { rpm: car.engine.idle_rpm, spin: 0.0 }),
         });
+    }
+
+    /// Use the prepared bite point, not ROAD's torque estimate or steering changes.
+    pub(crate) fn prepare_gt3_launch(&mut self) {
+        self.gt3_bite = true;
+    }
+
+    fn clutch_opening(&mut self, speed: f64, sensed: f64, stall_release: f64) -> f64 {
+        // Wait for the delayed signal before retiring the one-shot control.
+        // Otherwise it would switch back to the ordinary bite and reopen.
+        if speed >= LAUNCH_SPEED_MS || self.current_gear != 1 {
+            self.gt3_bite = false;
+            return 0.0;
+        }
+        let bite = if self.gt3_bite || self.start.is_some() {
+            GRID_CLUTCH_BITE
+        } else {
+            LAUNCH_CLUTCH_BITE
+        };
+        // At initial GT3 take-up, use the same short-delay sense as traction control.
+        let clutch_speed = if self.gt3_bite { sensed } else { speed };
+        bite * (1.0 - saturate(clutch_speed / LAUNCH_SPEED_MS)) * (1.0 - stall_release)
     }
 
     pub(crate) fn observe_grid(&mut self, state: &sim_vehicle::VehicleState) {
@@ -374,6 +397,7 @@ impl Controller {
             tyre_save: 0.0,
             yaw_brake_reserve: false,
             start: None,
+            gt3_bite: false,
             // Only the five calibrated spectator profiles. Keep prototype and
             // legacy replay inputs on their original steering law.
             trail_braking_lead: matches!(
@@ -816,13 +840,7 @@ impl Controller {
         let stall_release = saturate(
             (f64::from(self.stall_ticks) * SIM_DT - LAUNCH_STALL_DWELL_S) / LAUNCH_STALL_RAMP_S,
         );
-        let clutch = if speed < LAUNCH_SPEED_MS && self.current_gear == 1 {
-            // 半クラッチ発進: バイト点から始めて LAUNCH_SPEED_MS で全接続へ閉じる。
-            let bite = self.start.as_ref().map_or(LAUNCH_CLUTCH_BITE, |s| s.clutch_bite);
-            bite * (1.0 - saturate(speed / LAUNCH_SPEED_MS)) * (1.0 - stall_release)
-        } else {
-            0.0
-        };
+        let clutch = self.clutch_opening(speed, stabilise.speed, stall_release);
 
         ControlInput {
             steer,
@@ -1212,6 +1230,23 @@ mod countersteer_tests {
 #[cfg(all(test, feature = "serde"))]
 mod traction_cap_tests {
     use super::*;
+
+    #[test]
+    fn gt3_bite_follows_short_feedback_once_without_raising_the_traction_cap() {
+        let car = VehicleParams::from_json_str(include_str!(
+            "../../../assets/vehicles/gt_proto_a.spec.json"
+        )).unwrap();
+        let mut c = Controller::new(&DriverModel::balanced(), &car);
+        let limit = c.traction_throttle_cap(0.0, 0.0, 0.0, 1.0);
+        c.prepare_gt3_launch();
+        assert_eq!(c.traction_throttle_cap(0.0, 0.0, 0.0, 1.0), limit);
+        assert_eq!(c.clutch_opening(0.0, 0.0, 0.0), GRID_CLUTCH_BITE);
+        assert_eq!(c.clutch_opening(0.0, 1.5, 0.0), GRID_CLUTCH_BITE * 0.5);
+        assert_eq!(c.clutch_opening(0.0, 3.0, 0.0), 0.0);
+        assert_eq!(c.clutch_opening(0.5, 3.5, 0.0), 0.0);
+        assert_eq!(c.clutch_opening(3.0, 4.0, 0.0), 0.0);
+        assert_eq!(c.clutch_opening(0.0, 0.0, 0.0), LAUNCH_CLUTCH_BITE);
+    }
 
     #[test]
     fn formula_grid_uses_reachable_torque_once_and_never_rearms_on_a_downshift() {
