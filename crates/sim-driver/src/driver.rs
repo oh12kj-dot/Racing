@@ -1601,6 +1601,31 @@ impl Driver {
                 (owner,path.is_complete(obs.track,s_p),t0,e,motion,m)
             });
             let peers=view.relative_cars(obs.track).filter(|c|c.ds.abs()<45.).map(|c| (c.id+1,c.ds,c.t,c.s_dot,c.t_dot,c.yaw_rel)).collect::<Vec<_>>();
+            if std::env::var_os("RACING_DUMP_WET_RESERVE").is_some() &&
+                (obs.ego_id == 22 && (2052.0..2072.0).contains(&s_p))
+            {
+                if let Some((owner,path))=self.planner.lateral_path() {
+                    let (q0,path_end)=if let crate::lateral::LateralPath::Offset(p)=path {
+                       (p.target,obs.track.wrap_s(p.start_s+p.l_trans))
+                    } else {(path.target(),s_p)};
+                    let frames=(0..=260).map(|k| {
+                      let ds=k as f64*0.5;
+                      let x=obs.track.wrap_s(s_p+ds);
+                      let f=obs.track.frame_at(x);
+                      let (r,l)=obs.corridor.limit_bounds(x);
+                      let t=obs.trajectory.t_at(x)+path.dt(obs.track,x);
+                      (ds,t,f.width_right,f.width_left,r,l,f.curvature,obs.speed_profile.v_at(x),
+                      envelope.max_lat_accel(obs.speed_profile.v_at(x).min(v),0.,1.,1.))
+                    }).collect::<Vec<_>>();
+                    let cars=view.relative_cars(obs.track).filter(|c|c.ds.abs()<145.).map(|c|
+                       (c.id+1,c.ds,c.t,c.s_dot,c.t_dot,c.half_length,c.half_width,c.yaw_rel)).collect::<Vec<_>>();
+                    eprintln!("wet_tube,{},{},{:.6},{:.6},{:.6},{:.6},{:.6},{:.6},{:.6},{:.6},{:.6},{:.6},{:.6},{:?},{:?},{:?}",
+                      obs.sim_tick,obs.ego_id+1,s_p,perceived.t,v,q0,perceived.heading_error+obs.trajectory.heading_offset_at(s_p),
+                      obs.ego_half_length,obs.ego_half_width,self.model.reaction_time,
+                      view.snapshot().age_ticks().unwrap_or(0) as f64*SIM_DT,path_end,target_offset,owner,frames,cars);
+                }
+            }
+
             eprintln!("wet_life,{},{},{:.3},{:.3},{:.3},{},{},{},{:?},{:.3},{:?},{:?},{:?},{:?}",
               obs.sim_tick,obs.ego_id+1,s_p,perceived.t,v*3.6,state.decision,state.return_decision,state.decision_opponent.map_or(0,|id|id+1),
               target_owner,target_offset,self.diag_side,self.engagement.abort_speed_cap(),q,peers);
