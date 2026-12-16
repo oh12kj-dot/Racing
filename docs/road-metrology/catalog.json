@@ -1,0 +1,1607 @@
+{
+  "baseline": "5091b92dcb497ea5a07f012887d57deab4cea547",
+  "cars": {
+    "A90": {
+      "trim": "GR Supra RZ (A90, 3.0)",
+      "length_mm": 4380,
+      "width_without_mirrors_mm": 1865,
+      "height_mm": 1290,
+      "wheelbase_mm": 2470,
+      "dimensions_source": "https://global.toyota/en/newsroom/toyota/28110994.html",
+      "views": {
+        "front": [
+          "a90F"
+        ],
+        "side": [],
+        "oblique": [
+          "a90co2"
+        ]
+      },
+      "aperture_depth_mm": null,
+      "depth_explanation": "Local run/depth needs triangulable calibrated rays or OEM dimension; point pairs here describe projection."
+    },
+    "RZ34": {
+      "trim": "Nissan Z Performance 2023 US",
+      "length_mm": 4378.96,
+      "width_without_mirrors_mm": 1844.04,
+      "height_mm": 1315.72,
+      "wheelbase_mm": 2550.16,
+      "dimensions_source": "https://usa.nissannews.com/en-US/releases/2023-nissan-z-press-kit",
+      "views": {
+        "front": [
+          "Z39"
+        ],
+        "side": [
+          "Z16"
+        ],
+        "oblique": [
+          "Z09"
+        ]
+      },
+      "aperture_depth_mm": null,
+      "depth_explanation": "Local run/depth needs triangulable calibrated rays or OEM dimension; point pairs here describe projection."
+    },
+    "S650": {
+      "trim": "Ford Mustang GT Fastback 2024",
+      "length_mm": 4810.76,
+      "width_without_mirrors_mm": 1915.16,
+      "height_mm": 1397,
+      "wheelbase_mm": 2717.8,
+      "dimensions_source": "https://media.ford.com/content/dam/fordmedia/North%20America/US/2022/09/14/2024-mustang-technical-specifications.pdf",
+      "views": {
+        "front": [
+          "M1"
+        ],
+        "side": [
+          "M11"
+        ],
+        "oblique": [
+          "M06"
+        ]
+      },
+      "aperture_depth_mm": null,
+      "depth_explanation": "Local run/depth needs triangulable calibrated rays or OEM dimension; point pairs here describe projection."
+    },
+    "G87": {
+      "trim": "BMW M2 June 2024 update",
+      "length_mm": 4580,
+      "width_without_mirrors_mm": 1887,
+      "height_mm": 1403,
+      "wheelbase_mm": 2747,
+      "dimensions_source": "https://www.press.bmwgroup.com/asia/article/attachment/T0443241EN/618424",
+      "views": {
+        "front": [
+          "B53"
+        ],
+        "side": [
+          "B52"
+        ],
+        "oblique": [
+          "B41"
+        ]
+      },
+      "aperture_depth_mm": null,
+      "depth_explanation": "Local run/depth needs triangulable calibrated rays or OEM dimension; point pairs here describe projection."
+    },
+    "982": {
+      "trim": "Porsche 718 Cayman GTS 4.0 6MT",
+      "length_mm": 4405,
+      "width_without_mirrors_mm": 1801,
+      "height_mm": 1276,
+      "wheelbase_mm": 2475,
+      "dimensions_source": "https://newsroom.porsche.com/dam/jcr%3A5d1b4e09-a439-4c4f-880c-a0faae55c450/718%20Boxster%20GTS%204.0%20and%20718%20Cayman%20GTS%204.0%20US%20technical%20specifications_.pdf#page=1",
+      "views": {
+        "front": [
+          "p982F"
+        ],
+        "side": [],
+        "oblique": [
+          "p982co2"
+        ]
+      },
+      "aperture_depth_mm": null,
+      "depth_explanation": "Local run/depth needs triangulable calibrated rays or OEM dimension; point pairs here describe projection.",
+      "height_definition": "US 6MT; width 1801 mm excluding mirrors and 1994 mm including"
+    },
+    "4S": {
+      "trim": "Audi R8 V10 performance quattro Coupe",
+      "length_mm": 4429,
+      "width_without_mirrors_mm": 1940,
+      "height_mm": 1236,
+      "wheelbase_mm": 2650,
+      "dimensions_source": "https://www.audi.com/en/publications/dimensions/dimensions-r8-coupe-performance-1448/download",
+      "views": {
+        "front": [
+          "audiaxis"
+        ],
+        "side": [
+          "gaudi"
+        ],
+        "oblique": [
+          "audi16a"
+        ]
+      },
+      "aperture_depth_mm": null,
+      "depth_explanation": "Local run/depth needs triangulable calibrated rays or OEM dimension; point pairs here describe projection.",
+      "height_definition": "Not the RWD or Spyder"
+    },
+    "R35": {
+      "trim": "Nissan GT-R Premium MY24",
+      "length_mm": 4709.16,
+      "width_without_mirrors_mm": 1894.84,
+      "height_mm": 1369.06,
+      "wheelbase_mm": 2778.76,
+      "dimensions_source": "https://usa.nissannews.com/en-US/releases/2024-nissan-gt-r-press-kit",
+      "views": {
+        "front": [
+          "r35F"
+        ],
+        "side": [],
+        "oblique": [
+          "r35co2"
+        ]
+      },
+      "aperture_depth_mm": null,
+      "depth_explanation": "Local run/depth needs triangulable calibrated rays or OEM dimension; point pairs here describe projection.",
+      "height_definition": "US Premium factory specs in inches; converted, not measured Canadian studio example."
+    },
+    "FL5": {
+      "trim": "Honda Civic Type R FL5",
+      "length_mm": 4595,
+      "width_without_mirrors_mm": 1890,
+      "height_mm": 1405,
+      "wheelbase_mm": 2735,
+      "dimensions_source": "https://www.honda.co.jp/factbook/auto/CIVICTYPE_R/202209/P46.pdf",
+      "views": {
+        "front": [
+          "tfh11"
+        ],
+        "side": [
+          "ghon"
+        ],
+        "oblique": [
+          "fl5a"
+        ]
+      },
+      "aperture_depth_mm": null,
+      "depth_explanation": "Local run/depth needs triangulable calibrated rays or OEM dimension; point pairs here describe projection."
+    },
+    "ZN8": {
+      "trim": "Toyota GR86 (RZ) ZN8",
+      "length_mm": 4265,
+      "width_without_mirrors_mm": 1775,
+      "height_mm": 1310,
+      "wheelbase_mm": 2575,
+      "dimensions_source": "https://global.toyota/jp/newsroom/toyota/36247773.html",
+      "views": {
+        "front": [
+          "gr4"
+        ],
+        "side": [
+          "ggr"
+        ],
+        "oblique": [
+          "gr3"
+        ]
+      },
+      "aperture_depth_mm": null,
+      "depth_explanation": "Local run/depth needs triangulable calibrated rays or OEM dimension; point pairs here describe projection.",
+      "height_definition": "Published including antenna; roof 1280 mm"
+    }
+  },
+  "sources": {
+    "audiaxis": {
+      "car": "4S",
+      "view": "front",
+      "kind": "reference",
+      "file": "audiAxis.jpg",
+      "size_px": [
+        1920,
+        1080
+      ],
+      "toward": 1,
+      "camera_limit": "Auditography photo, slight yaw/pitch; both doors open; no tires or mirrors used for calibration ",
+      "sha256": "bea4bdef9c6e2fb67c29fdfa43c935ee518221e38b2a5d96b7b34660bb833338",
+      "url": "https://cdn.motor1.com/images/mgl/3lQBL/s1/2019-audi-r8-v10-performance-quattro-vegas-yellow.jpg"
+    },
+    "gaudi": {
+      "car": "4S",
+      "view": "side",
+      "kind": "reference",
+      "file": "gaudi.png",
+      "size_px": [
+        778,
+        280
+      ],
+      "toward": -1,
+      "camera_limit": "Factory technical projection crop, 4429x1940x1236mm, WB2650",
+      "sha256": "bd1db785dfccbf7ed88b015d6b335714484b9a37cc5cf2432d87b18e76b3b35c",
+      "url": "https://www.audi.com/en/publications/dimensions/dimensions-r8-coupe-performance-1448/download"
+    },
+    "tfh11": {
+      "car": "FL5",
+      "view": "front",
+      "kind": "reference",
+      "file": "tfh11.jpeg",
+      "size_px": [
+        928,
+        619
+      ],
+      "toward": 1,
+      "camera_limit": "Honda US rolling photo on cambered track; small roll, loaded suspension, plate omitted",
+      "sha256": "11a302eb7fc02b3973db6f93f973609b07bd3b42be81a1bcdaaaa7e8642588ec",
+      "url": "https://wieck-honda-production.s3.amazonaws.com/photos/c894e379ed83554cf608d4fbe87fa2ea538f7951/preview-928x522.jpg"
+    },
+    "ghon": {
+      "car": "FL5",
+      "view": "side",
+      "kind": "reference",
+      "file": "ghon.png",
+      "size_px": [
+        700,
+        245
+      ],
+      "toward": -1,
+      "camera_limit": "JDM factory profile crop; dimensions https://www.honda.co.jp/factbook/auto/CIVIC_TYPE_R/202209/P46.pdf",
+      "sha256": "510043e2f9e0af83dae9ad5c23379e89a2662dade4428509fbc309a4102294e9",
+      "url": "https://www.honda.co.jp/CIVICTYPE-R/webcatalog/design/"
+    },
+    "gr4": {
+      "car": "ZN8",
+      "view": "front",
+      "kind": "reference",
+      "file": "gr4.jpeg",
+      "size_px": [
+        900,
+        652
+      ],
+      "toward": 1,
+      "camera_limit": "Official studio front; verify projection differences near rounded fenders",
+      "sha256": "9a264986da4e8422eec5b79356bcda446b8ed6382447594a438b41f72a1166c3",
+      "url": "https://global.toyota/pages/news/images/2021/10/28/0900/004.jpg"
+    },
+    "ggr": {
+      "car": "ZN8",
+      "view": "side",
+      "kind": "reference",
+      "file": "ggr.png",
+      "size_px": [
+        858,
+        350
+      ],
+      "toward": -1,
+      "camera_limit": "Factory profile crop, body dimensions https://global.toyota/jp/newsroom/toyota/36247773.html ",
+      "sha256": "de214235c1acc2eadb9dd08261305344e8ead3c32656de7bd5334ba49549f71d",
+      "url": "https://global.toyota/pages/news/images/2021/10/28/0900/20211028_01_14_en.jpg"
+    },
+    "audi16a": {
+      "car": "4S",
+      "view": "oblique",
+      "kind": "reference",
+      "file": "16a.jpeg",
+      "size_px": [
+        960,
+        720
+      ],
+      "toward": 1,
+      "camera_limit": "Factory studio photo holdout ",
+      "sha256": "19d2f1d3289db7a2664779ea282f3d7181e48034963f80608de922a3fc42547c",
+      "url": "https://uploads.audi.com/system/production/media/74441/images/801c4e32829bdfb5a2b70cc3afe34c5ae10b8553/A192382_web_960.jpg"
+    },
+    "fl5a": {
+      "car": "FL5",
+      "view": "oblique",
+      "kind": "reference",
+      "file": "fl5a.jpeg",
+      "size_px": [
+        928,
+        619
+      ],
+      "toward": 1,
+      "camera_limit": "Honda US rolling holdout foreground red",
+      "sha256": "dd33121c4cf543ef9575e5129b3e0bdf3e61a77302ec53364322ad73b1749063",
+      "url": "https://wieck-honda-production.s3.amazonaws.com/photos/579c39ec79844568a8e17265ac3681844f76cc1d/preview-928x522.jpg"
+    },
+    "gr3": {
+      "car": "ZN8",
+      "view": "oblique",
+      "kind": "reference",
+      "file": "gr3.jpeg",
+      "size_px": [
+        900,
+        341
+      ],
+      "toward": 1,
+      "camera_limit": "Official studio photo holdout",
+      "sha256": "ac96e26da88161d56c2a6ee091deea552a6d7b9af03c4a03426f22cf67e98273",
+      "url": "https://global.toyota/pages/news/images/2021/10/28/0900/003.jpg"
+    },
+    "M1": {
+      "car": "S650",
+      "view": "front",
+      "kind": "reference",
+      "file": "mustang01.png",
+      "size_px": [
+        1920,
+        1080
+      ],
+      "toward": 1,
+      "camera_limit": "1920x1080; near axial, downward pitch, tread partly in deep shadow; https://bringatrailer.com/listing/2024-ford-mustang-50/",
+      "sha256": "9fb7ac63e749538e54ec24f3d25a771be795e5001f72e31056217a5587c14bce",
+      "url": "https://s3.us-east-1.amazonaws.com/prod-pipeline-mediaos-hearst-io/videos_collection/1b5c5aca-4ebb-4d22-9238-83d1a9bc16a1/Videos/15279154-d7cf-48ee-84bc-e7736d240c79_003.mp4#t=1"
+    },
+    "M11": {
+      "car": "S650",
+      "view": "side",
+      "kind": "reference",
+      "file": "walk-11.png",
+      "size_px": [
+        1920,
+        1080
+      ],
+      "toward": -1,
+      "camera_limit": "1920x1080; near-side from vehicle left, nose image left, slight visible front, hub line slopes with perspective; https://bringatrailer.com/listing/2024-ford-mustang-50/",
+      "sha256": "b3e8e445611182649ff3e08f903b9696aafbdc654c11e9eb85a72215f0e5716a",
+      "url": "https://s3.us-east-1.amazonaws.com/prod-pipeline-mediaos-hearst-io/videos_collection/1b5c5aca-4ebb-4d22-9238-83d1a9bc16a1/Videos/15279154-d7cf-48ee-84bc-e7736d240c79_003.mp4#t=11"
+    },
+    "B53": {
+      "car": "G87",
+      "view": "front",
+      "kind": "reference",
+      "file": "bm53.jpg",
+      "size_px": [
+        800,
+        600
+      ],
+      "toward": 1,
+      "camera_limit": "800x600; close to axial and level, but vehicle only 223px wide; estimated tread",
+      "sha256": "7b509084879334b166bb8dabcda859bf19b3e13837c3a70860fb544a44746bd9",
+      "url": "https://content.presspage.com/uploads/3242/4328de63-3c81-4308-876c-5ff099598372/800_P90553553_highRes_the-new-bmw-m2-06-20.jpg?10000"
+    },
+    "B52": {
+      "car": "G87",
+      "view": "side",
+      "kind": "reference",
+      "file": "bm52.jpg",
+      "size_px": [
+        800,
+        600
+      ],
+      "toward": -1,
+      "camera_limit": "800x600; near-side from vehicle left, nose image-left, mild pitch",
+      "sha256": "8db89590127d43887e70df0a143252f00431e939c73f4e2db023b9e49be02429",
+      "url": "https://content.presspage.com/uploads/3242/75a53b20-eef5-44df-b26b-7bad317e768b/800_P90553552_highRes_the-new-bmw-m2-06-20.jpg?10000"
+    },
+    "Z39": {
+      "car": "RZ34",
+      "view": "front",
+      "kind": "reference",
+      "file": "zframe-039.jpeg",
+      "size_px": [
+        854,
+        450
+      ],
+      "toward": 1,
+      "camera_limit": "854x450 decoded frame; mild yaw, mild downward pitch, hidden dark front tyre contact, blur",
+      "sha256": "6bb1ead744c3d9ec9cb908c11d26096d92eab4e73de224cdd98ba89aa7e1c3eb",
+      "url": "https://global.nissannews.com/en/videos/video-f34959dc65fa6147308490ca5713a972"
+    },
+    "Z16": {
+      "car": "RZ34",
+      "view": "side",
+      "kind": "reference",
+      "file": "tfz16.jpeg",
+      "size_px": [
+        928,
+        589
+      ],
+      "toward": -1,
+      "camera_limit": "928x589; near-side viewed from vehicle left, nose image-left, slight rear biased perspective",
+      "sha256": "2eed2b312fdd336cf97a4979c31f86d870a2ea876f878390d00aaf952a45f5d8",
+      "url": "https://wieck-nissanao-production.s3.amazonaws.com/photos/02e849000e8d069d74e0512ed690e7b6c88ade86/preview-928x522.jpg"
+    },
+    "Z09": {
+      "car": "RZ34",
+      "view": "oblique",
+      "kind": "reference",
+      "file": "zd09a.jpeg",
+      "size_px": [
+        927,
+        491
+      ],
+      "toward": 1,
+      "camera_limit": "927x491; front-left quarter above eye axis, not US Performance exact trim or scale",
+      "sha256": "f12c95b4aa755ffeaedf06ed7a15c94e71616bc282f67d24bd4210161210d459",
+      "url": "https://wieck-nissanao-production.s3.amazonaws.com/photos/b20cccd3aacb89c5d848024fa91fccd5527f8bb5/preview-928x522.jpg"
+    },
+    "M06": {
+      "car": "S650",
+      "view": "oblique",
+      "kind": "reference",
+      "file": "mustang06.png",
+      "size_px": [
+        1920,
+        1080
+      ],
+      "toward": 1,
+      "camera_limit": "1920x1080; front-left quarter looking down, no scale conversion; https://bringatrailer.com/listing/2024-ford-mustang-50/",
+      "sha256": "4276e9b67fef78ecc6eb7a72b273da0350a19adc10d5610007937c187977a2be",
+      "url": "https://s3.us-east-1.amazonaws.com/prod-pipeline-mediaos-hearst-io/videos_collection/1b5c5aca-4ebb-4d22-9238-83d1a9bc16a1/Videos/15279154-d7cf-48ee-84bc-e7736d240c79_003.mp4#t=6"
+    },
+    "B41": {
+      "car": "G87",
+      "view": "oblique",
+      "kind": "reference",
+      "file": "bm41.jpg",
+      "size_px": [
+        800,
+        600
+      ],
+      "toward": 1,
+      "camera_limit": "800x600; low front-left quarter, perspective, no scale conversion",
+      "sha256": "a55921014a6ea92347f4e0e66f5fd3433337f3e3e3c397c7a2b35c78a385f8ba",
+      "url": "https://content.presspage.com/uploads/3242/eaa042da-7e1d-4e5b-a139-4366478d521b/800_P90553541_highRes_the-new-bmw-m2-06-20.jpg?10000"
+    },
+    "r35F": {
+      "car": "R35",
+      "view": "front",
+      "kind": "reference",
+      "file": "R35-axis.jpg",
+      "size_px": [
+        2048,
+        1365
+      ],
+      "toward": 1,
+      "camera_limit": "Standing studio; near axial, high camera; tyre contact invisible, frame.left/right are outer ends of splitter and frame.ground estimated, use body width and lip anchor instead.",
+      "sha256": "eb9cecaa45b1fb2dc0708513e9a563903f90bde15d0b7bb90fe2eedb1e09df2b",
+      "url": "https://bringatrailer.com/wp-content/uploads/2026/07/2024_Nissan_GTR_Red-6-scaled-65472.jpg"
+    },
+    "p982F": {
+      "car": "982",
+      "view": "front",
+      "kind": "reference",
+      "file": "pcaugal_14.jpg",
+      "size_px": [
+        2600,
+        1733
+      ],
+      "toward": 1,
+      "camera_limit": "Long lens telephoto moving; slight positive yaw incl visible passenger side; apparent roll +0.1 deg. Straight only in projection. Plate occludes centre top web; width anchors do NOT imply centred optical axis. No upper grille.",
+      "sha256": "002ec64f37122e2bba221fde5d1acc8c33fa633231f0f1597947ebe999141fe3",
+      "url": "https://newsroom.porsche.com/dam/jcr:69db054b-62de-4ff5-96c1-b55b0ff9c1c6/Porsche%20718%20GTS-0746.jpg"
+    },
+    "a90F": {
+      "car": "A90",
+      "view": "front",
+      "kind": "reference",
+      "file": "jtHR03.jpeg",
+      "size_px": [
+        5651,
+        3521
+      ],
+      "toward": 1,
+      "camera_limit": "Near axial low elevation. Frame tyre outer edges distinct from guards, no mirror width. Number plate occludes centre aperture crown; do not fit fake top edge. Separate lamp outer hood gap from black mask and white guide.",
+      "sha256": "16019398c85249b394f20e2aca2bc11c26fa6ca45f362ae13be12e77c3377fa3",
+      "url": "https://global.toyota/pages/news/images/2019/05/17/1300/20190517_01_03.jpg"
+    },
+    "r35co2": {
+      "car": "R35",
+      "view": "oblique",
+      "kind": "reference",
+      "file": "R35_02.jpg",
+      "size_px": [
+        2048,
+        1365
+      ],
+      "toward": 1,
+      "camera_limit": "Canadian 3/4 studio, nose right; independent pose fitted only using hubs, roof, glass, fender, rear wing and skirts in R35_held. Test contours not in that pose fit. Do not claim full test with all-view refit coordinates.",
+      "sha256": "6b5134fa4232818b541fc819d91f7231f219cdb88bb60d3b7564c69e25284d22",
+      "url": "https://bringatrailer.com/wp-content/uploads/2026/07/2024_Nissan_GTR_Red-4-scaled-65472.jpg"
+    },
+    "p982co2": {
+      "car": "982",
+      "view": "oblique",
+      "kind": "reference",
+      "file": "pcaugal_12.jpg",
+      "size_px": [
+        2600,
+        1738
+      ],
+      "toward": 1,
+      "camera_limit": "Native image, near side on viewer left; x mirrored in pose/observation tables. Withheld front fascia, not calibration anchors.",
+      "sha256": "551ab33115bb3dc78c8485e0cdd8e6d1c388eb53dc0c259c8d7807114cd14492",
+      "url": "https://newsroom.porsche.com/dam/jcr:5143904f-2afc-4c4f-bad3-a0792abe150d/Porsche%20718%20GTS-0707.jpg"
+    },
+    "a90co2": {
+      "car": "A90",
+      "view": "oblique",
+      "kind": "reference",
+      "file": "A90uk03.jpg",
+      "size_px": [
+        2560,
+        1707
+      ],
+      "toward": 1,
+      "camera_limit": "UK 3.0 Pro supports a UK-market perspective check only, not exact JP lip/plate mounting. Native image, near side on viewer left; x mirrored in pose table, withheld front fascia apart from side vent.",
+      "sha256": "17645d3ce2041467f3d1ab523d3eb92853afdc7338e8bf6ac6c84e33d5937319",
+      "url": "https://media.toyota.co.uk/wp-content/uploads/sites/5/2019/05/JL3_3152-1-scaled.jpg"
+    },
+    "sim_4S_front": {
+      "car": "4S",
+      "view": "front",
+      "kind": "baseline",
+      "file": "m3_photo_6.png",
+      "size_px": [
+        1920,
+        1080
+      ],
+      "toward": 1,
+      "camera_limit": "Known software fixture; shaded contact/sill omitted if ambiguous. Lens and attitude recorded in the capture recipe.",
+      "sha256": "8bc8c2aa7f60e0f3cff12715dd61d2c86fc905f1694a196fbd49bcba0da4d749",
+      "revision": "5091b92dcb497ea5a07f012887d57deab4cea547"
+    },
+    "sim_4S_side": {
+      "car": "4S",
+      "view": "side",
+      "kind": "baseline",
+      "file": "m3_roadside_6.png",
+      "size_px": [
+        1920,
+        1080
+      ],
+      "toward": -1,
+      "camera_limit": "Known software fixture; shaded contact/sill omitted if ambiguous. Lens and attitude recorded in the capture recipe.",
+      "sha256": "c133f5c8ac124dd452b6b6d84e3c960afcb5f9c4073226dc89324b0aab3236f8",
+      "revision": "5091b92dcb497ea5a07f012887d57deab4cea547"
+    },
+    "sim_FL5_front": {
+      "car": "FL5",
+      "view": "front",
+      "kind": "baseline",
+      "file": "m3_photo_8.png",
+      "size_px": [
+        1920,
+        1080
+      ],
+      "toward": 1,
+      "camera_limit": "Known software fixture; shaded contact/sill omitted if ambiguous. Lens and attitude recorded in the capture recipe.",
+      "sha256": "1fae6ad4904e0e071f67619d27d9ebc66c6abe78463661114edaf6a16a9e6c4d",
+      "revision": "5091b92dcb497ea5a07f012887d57deab4cea547"
+    },
+    "sim_FL5_side": {
+      "car": "FL5",
+      "view": "side",
+      "kind": "baseline",
+      "file": "m3_roadside_8.png",
+      "size_px": [
+        1920,
+        1080
+      ],
+      "toward": -1,
+      "camera_limit": "Known software fixture; shaded contact/sill omitted if ambiguous. Lens and attitude recorded in the capture recipe.",
+      "sha256": "7c58a5b1d84572eeab9b1502776163a3733da8f619b164a8542dec20bdd8039c",
+      "revision": "5091b92dcb497ea5a07f012887d57deab4cea547"
+    },
+    "sim_ZN8_front": {
+      "car": "ZN8",
+      "view": "front",
+      "kind": "baseline",
+      "file": "m3_photo_9.png",
+      "size_px": [
+        1920,
+        1080
+      ],
+      "toward": 1,
+      "camera_limit": "Known software fixture; shaded contact/sill omitted if ambiguous. Lens and attitude recorded in the capture recipe.",
+      "sha256": "67fda9263cdf656e963c9266868e676125d2659817fcbb7063f836ceff4d71aa",
+      "revision": "5091b92dcb497ea5a07f012887d57deab4cea547"
+    },
+    "sim_ZN8_side": {
+      "car": "ZN8",
+      "view": "side",
+      "kind": "baseline",
+      "file": "m3_roadside_9.png",
+      "size_px": [
+        1920,
+        1080
+      ],
+      "toward": -1,
+      "camera_limit": "Known software fixture; shaded contact/sill omitted if ambiguous. Lens and attitude recorded in the capture recipe.",
+      "sha256": "a8e5002c81f044181ed98ced517e2d66174629e53543656753acebba23d37b37",
+      "revision": "5091b92dcb497ea5a07f012887d57deab4cea547"
+    },
+    "sim_4S_oblique": {
+      "car": "4S",
+      "view": "oblique",
+      "kind": "baseline",
+      "file": "m3_roadfront_6.png",
+      "size_px": [
+        1920,
+        1080
+      ],
+      "toward": 1,
+      "camera_limit": "Known software fixture; shaded contact/sill omitted if ambiguous. Lens and attitude recorded in the capture recipe.",
+      "sha256": "f6096fdd23dbaad7297cf7e3c117be8649fff60b40c80d36995807a6b24b5b4b",
+      "revision": "5091b92dcb497ea5a07f012887d57deab4cea547"
+    },
+    "sim_FL5_oblique": {
+      "car": "FL5",
+      "view": "oblique",
+      "kind": "baseline",
+      "file": "m3_roadfront_8.png",
+      "size_px": [
+        1920,
+        1080
+      ],
+      "toward": 1,
+      "camera_limit": "Known software fixture; shaded contact/sill omitted if ambiguous. Lens and attitude recorded in the capture recipe.",
+      "sha256": "c50c53a1a0e2c4c52edbf0d9ecd118711883e9b5209b5a115be9a38e5b3a3a39",
+      "revision": "5091b92dcb497ea5a07f012887d57deab4cea547"
+    },
+    "sim_ZN8_oblique": {
+      "car": "ZN8",
+      "view": "oblique",
+      "kind": "baseline",
+      "file": "m3_roadfront_9.png",
+      "size_px": [
+        1920,
+        1080
+      ],
+      "toward": 1,
+      "camera_limit": "Known software fixture; shaded contact/sill omitted if ambiguous. Lens and attitude recorded in the capture recipe.",
+      "sha256": "8519c7849d2962f25654207d0f22dc16bf4a287ff35f011fd5489af45f758bd4",
+      "revision": "5091b92dcb497ea5a07f012887d57deab4cea547"
+    },
+    "ue7": {
+      "car": "R35",
+      "view": "front",
+      "kind": "baseline",
+      "file": "m3_photo_7.png",
+      "size_px": [
+        1920,
+        1080
+      ],
+      "toward": 1,
+      "camera_limit": "PRODUCTION 5091b92d; QA camera; 1920x1080; image-left means viewer-left; ground reference inferred if tire occluded, not a fitting anchor.",
+      "sha256": "30c7d8706c8b5b51bef411cdd8a8d2371da486a243628e854da20b0bf1173bdb",
+      "revision": "5091b92dcb497ea5a07f012887d57deab4cea547"
+    },
+    "ue5": {
+      "car": "982",
+      "view": "front",
+      "kind": "baseline",
+      "file": "m3_photo_5.png",
+      "size_px": [
+        1920,
+        1080
+      ],
+      "toward": 1,
+      "camera_limit": "PRODUCTION 5091b92d; QA camera; 1920x1080; image-left means viewer-left; ground reference inferred if tire occluded, not a fitting anchor.",
+      "sha256": "93c76f122524cefb9909246d3f1a2fbf0fbef9946008440bf5b203b245fc6a30",
+      "revision": "5091b92dcb497ea5a07f012887d57deab4cea547"
+    },
+    "ue1": {
+      "car": "A90",
+      "view": "front",
+      "kind": "baseline",
+      "file": "m3_photo_1.png",
+      "size_px": [
+        1920,
+        1080
+      ],
+      "toward": 1,
+      "camera_limit": "PRODUCTION 5091b92d; QA camera; 1920x1080; image-left means viewer-left; ground reference inferred if tire occluded, not a fitting anchor.",
+      "sha256": "7a1fc2a57678b3efbf90ec38fc4e84fab11e1ccf1a4687b50c28f0a57c4beb62",
+      "revision": "5091b92dcb497ea5a07f012887d57deab4cea547"
+    },
+    "A2F": {
+      "car": "RZ34",
+      "view": "front",
+      "kind": "baseline",
+      "file": "m3_photo_2.png",
+      "size_px": [
+        1920,
+        1080
+      ],
+      "toward": 1,
+      "camera_limit": "Known software fixture; shaded contact/sill omitted if ambiguous. Lens and attitude recorded in the capture recipe.",
+      "sha256": "2f09544b68908b6e2a84d067cc3c61c5d7e1da1b20cfd4f993729686de24fd30",
+      "revision": "5091b92dcb497ea5a07f012887d57deab4cea547"
+    },
+    "A3F": {
+      "car": "S650",
+      "view": "front",
+      "kind": "baseline",
+      "file": "m3_photo_3.png",
+      "size_px": [
+        1920,
+        1080
+      ],
+      "toward": 1,
+      "camera_limit": "Known software fixture; shaded contact/sill omitted if ambiguous. Lens and attitude recorded in the capture recipe.",
+      "sha256": "0f04756c96c8c8134a4fca565a647e2cb66c0f1aabeacd98130908d67247c47d",
+      "revision": "5091b92dcb497ea5a07f012887d57deab4cea547"
+    },
+    "A4F": {
+      "car": "G87",
+      "view": "front",
+      "kind": "baseline",
+      "file": "m3_photo_4.png",
+      "size_px": [
+        1920,
+        1080
+      ],
+      "toward": 1,
+      "camera_limit": "Known software fixture; shaded contact/sill omitted if ambiguous. Lens and attitude recorded in the capture recipe.",
+      "sha256": "3b025e8e5935b34cbc64af717869eedcef03f168d2d9acdd08f847bad4647afc",
+      "revision": "5091b92dcb497ea5a07f012887d57deab4cea547"
+    },
+    "A2S": {
+      "car": "RZ34",
+      "view": "side",
+      "kind": "baseline",
+      "file": "m3_roadside_2.png",
+      "size_px": [
+        1920,
+        1080
+      ],
+      "toward": -1,
+      "camera_limit": "Known software fixture; shaded contact/sill omitted if ambiguous. Lens and attitude recorded in the capture recipe.",
+      "sha256": "e10764a72cdabd5a7c74726199f59e88bcaf917133a602233aab00360d2a3d5f",
+      "revision": "5091b92dcb497ea5a07f012887d57deab4cea547"
+    },
+    "A3S": {
+      "car": "S650",
+      "view": "side",
+      "kind": "baseline",
+      "file": "m3_roadside_3.png",
+      "size_px": [
+        1920,
+        1080
+      ],
+      "toward": -1,
+      "camera_limit": "Known software fixture; shaded contact/sill omitted if ambiguous. Lens and attitude recorded in the capture recipe.",
+      "sha256": "0854656a1d46d79b1617a8a550354a949eee936435e028f6ca43653d2c8d1266",
+      "revision": "5091b92dcb497ea5a07f012887d57deab4cea547"
+    },
+    "A4S": {
+      "car": "G87",
+      "view": "side",
+      "kind": "baseline",
+      "file": "m3_roadside_4.png",
+      "size_px": [
+        1920,
+        1080
+      ],
+      "toward": -1,
+      "camera_limit": "Known software fixture; shaded contact/sill omitted if ambiguous. Lens and attitude recorded in the capture recipe.",
+      "sha256": "db643c9545e7f5bafead295a861a031e68f9b32db0c0bc94a910d55a203accd8",
+      "revision": "5091b92dcb497ea5a07f012887d57deab4cea547"
+    },
+    "A2Q": {
+      "car": "RZ34",
+      "view": "oblique",
+      "kind": "baseline",
+      "file": "m3_roadfront_2.png",
+      "size_px": [
+        1920,
+        1080
+      ],
+      "toward": 1,
+      "camera_limit": "Known software fixture; shaded contact/sill omitted if ambiguous. Lens and attitude recorded in the capture recipe.",
+      "sha256": "444c3d1f2e66293bdab28b4b7dc99f642cf838042aa2056c0fd73f5e7d5ea299",
+      "revision": "5091b92dcb497ea5a07f012887d57deab4cea547"
+    },
+    "A3Q": {
+      "car": "S650",
+      "view": "oblique",
+      "kind": "baseline",
+      "file": "m3_roadfront_3.png",
+      "size_px": [
+        1920,
+        1080
+      ],
+      "toward": 1,
+      "camera_limit": "Known software fixture; shaded contact/sill omitted if ambiguous. Lens and attitude recorded in the capture recipe.",
+      "sha256": "78c6bbd6b55759a49adb43ca393c9806c52d64736acd0d8ca9c430e69b9b0ef4",
+      "revision": "5091b92dcb497ea5a07f012887d57deab4cea547"
+    },
+    "A4Q": {
+      "car": "G87",
+      "view": "oblique",
+      "kind": "baseline",
+      "file": "m3_roadfront_4.png",
+      "size_px": [
+        1920,
+        1080
+      ],
+      "toward": 1,
+      "camera_limit": "Known software fixture; shaded contact/sill omitted if ambiguous. Lens and attitude recorded in the capture recipe.",
+      "sha256": "0dce213c1ba3a411ea4ae13dbe3f6d223f2d04a2eebb62cedf5e3c12a94bd753",
+      "revision": "5091b92dcb497ea5a07f012887d57deab4cea547"
+    }
+  },
+  "comparisons": [
+    {
+      "id": "audiaxis__sim_4S_front",
+      "reference": "audiaxis",
+      "simulation": "sim_4S_front",
+      "origin": "body_line",
+      "purpose": "fit",
+      "contours": {
+        "lamp_left": [
+          "lamp_left.outer_top",
+          "lamp_left.outer_bottom",
+          "lamp_left.inner_top",
+          "lamp_left.inner_bottom"
+        ],
+        "lamp_right": [
+          "lamp_right.outer_top",
+          "lamp_right.outer_bottom",
+          "lamp_right.inner_top",
+          "lamp_right.inner_bottom"
+        ],
+        "intake_center": [
+          "intake_center.left_upper",
+          "intake_center.upper_left",
+          "intake_center.upper_right",
+          "intake_center.right_upper",
+          "intake_center.lower_left",
+          "intake_center.lower_right",
+          "intake_center.mid_lower"
+        ],
+        "intake_left": [
+          "intake_left.outside_upper",
+          "intake_left.inside_upper",
+          "intake_left.inside_lower",
+          "intake_left.outside_lower"
+        ],
+        "intake_right": [
+          "intake_right.outside_upper",
+          "intake_right.inside_upper",
+          "intake_right.inside_lower",
+          "intake_right.outside_lower"
+        ]
+      }
+    },
+    {
+      "id": "gaudi__sim_4S_side",
+      "reference": "gaudi",
+      "simulation": "sim_4S_side",
+      "origin": "hub_line",
+      "purpose": "side_holdout",
+      "contours": {}
+    },
+    {
+      "id": "tfh11__sim_FL5_front",
+      "reference": "tfh11",
+      "simulation": "sim_FL5_front",
+      "origin": "body_line",
+      "purpose": "fit",
+      "contours": {
+        "lamp_left": [
+          "lamp_left.outer_top",
+          "lamp_left.outer_bottom",
+          "lamp_left.inner_top",
+          "lamp_left.inner_bottom"
+        ],
+        "lamp_right": [
+          "lamp_right.outer_top",
+          "lamp_right.outer_bottom",
+          "lamp_right.inner_top",
+          "lamp_right.inner_bottom"
+        ],
+        "intake_upper": [
+          "intake_upper.upper_left",
+          "intake_upper.upper_right",
+          "intake_upper.lower_left",
+          "intake_upper.lower_right"
+        ],
+        "intake_center": [
+          "intake_center.upper_left",
+          "intake_center.upper_right",
+          "intake_center.left_wide",
+          "intake_center.right_wide",
+          "intake_center.lower_left",
+          "intake_center.lower_right"
+        ],
+        "intake_left": [
+          "intake_left.outer_upper",
+          "intake_left.outer_lower",
+          "intake_left.inner_lower",
+          "intake_left.inner_upper"
+        ],
+        "intake_right": [
+          "intake_right.outer_upper",
+          "intake_right.outer_lower",
+          "intake_right.inner_lower",
+          "intake_right.inner_upper"
+        ]
+      }
+    },
+    {
+      "id": "ghon__sim_FL5_side",
+      "reference": "ghon",
+      "simulation": "sim_FL5_side",
+      "origin": "ground_or_hub_midpoint",
+      "purpose": "side_holdout",
+      "contours": {}
+    },
+    {
+      "id": "gr4__sim_ZN8_front",
+      "reference": "gr4",
+      "simulation": "sim_ZN8_front",
+      "origin": "body_line",
+      "purpose": "fit",
+      "contours": {
+        "lamp_left": [
+          "lamp_left.outer_top",
+          "lamp_left.outer_bottom",
+          "lamp_left.inner_top",
+          "lamp_left.inner_bottom"
+        ],
+        "lamp_right": [
+          "lamp_right.outer_top",
+          "lamp_right.outer_bottom",
+          "lamp_right.inner_top",
+          "lamp_right.inner_bottom"
+        ],
+        "intake_center": [
+          "intake_center.upper_left",
+          "intake_center.upper_right",
+          "intake_center.left_wide",
+          "intake_center.right_wide",
+          "intake_center.lower_left",
+          "intake_center.lower_right"
+        ],
+        "intake_left": [
+          "intake_left.outer_upper",
+          "intake_left.inner_upper",
+          "intake_left.inner_knee",
+          "intake_left.inner_lower",
+          "intake_left.outer_lower"
+        ],
+        "intake_right": [
+          "intake_right.outer_upper",
+          "intake_right.inner_upper",
+          "intake_right.inner_knee",
+          "intake_right.inner_lower",
+          "intake_right.outer_lower"
+        ]
+      }
+    },
+    {
+      "id": "ggr__sim_ZN8_side",
+      "reference": "ggr",
+      "simulation": "sim_ZN8_side",
+      "origin": "ground_or_hub_midpoint",
+      "purpose": "side_holdout",
+      "contours": {}
+    },
+    {
+      "id": "M1__A3F",
+      "reference": "M1",
+      "simulation": "A3F",
+      "origin": "body_line",
+      "purpose": "fit",
+      "contours": {
+        "light.left": [
+          "light.left.00",
+          "light.left.01",
+          "light.left.02",
+          "light.left.03",
+          "light.left.04",
+          "light.left.05",
+          "light.left.06",
+          "light.left.07",
+          "light.left.08",
+          "light.left.09"
+        ],
+        "light.right": [
+          "light.right.00",
+          "light.right.01",
+          "light.right.02",
+          "light.right.03",
+          "light.right.04",
+          "light.right.05",
+          "light.right.06",
+          "light.right.07",
+          "light.right.08"
+        ],
+        "grille.upper": [
+          "grille.upper.00",
+          "grille.upper.01",
+          "grille.upper.02",
+          "grille.upper.03",
+          "grille.upper.04",
+          "grille.upper.05",
+          "grille.upper.06",
+          "grille.upper.07",
+          "grille.upper.08",
+          "grille.upper.09",
+          "grille.upper.10",
+          "grille.upper.11",
+          "grille.upper.12",
+          "grille.upper.13",
+          "grille.upper.14",
+          "grille.upper.15"
+        ],
+        "grille.upper_left_subport": [
+          "grille.upper_left_subport.00",
+          "grille.upper_left_subport.01",
+          "grille.upper_left_subport.02",
+          "grille.upper_left_subport.03",
+          "grille.upper_left_subport.04",
+          "grille.upper_left_subport.05"
+        ],
+        "grille.upper_right_subport": [
+          "grille.upper_right_subport.00",
+          "grille.upper_right_subport.01",
+          "grille.upper_right_subport.02",
+          "grille.upper_right_subport.03",
+          "grille.upper_right_subport.04",
+          "grille.upper_right_subport.05"
+        ],
+        "grille.lower": [
+          "grille.lower.00",
+          "grille.lower.01",
+          "grille.lower.02",
+          "grille.lower.03",
+          "grille.lower.04",
+          "grille.lower.05",
+          "grille.lower.06",
+          "grille.lower.07",
+          "grille.lower.08"
+        ],
+        "grille.left_duct": [
+          "grille.left_duct.00",
+          "grille.left_duct.01",
+          "grille.left_duct.02",
+          "grille.left_duct.03",
+          "grille.left_duct.04",
+          "grille.left_duct.05",
+          "grille.left_duct.06",
+          "grille.left_duct.07",
+          "grille.left_duct.08",
+          "grille.left_duct.09"
+        ],
+        "grille.right_duct": [
+          "grille.right_duct.00",
+          "grille.right_duct.01",
+          "grille.right_duct.02",
+          "grille.right_duct.03",
+          "grille.right_duct.04",
+          "grille.right_duct.05",
+          "grille.right_duct.06",
+          "grille.right_duct.07",
+          "grille.right_duct.08"
+        ]
+      }
+    },
+    {
+      "id": "M11__A3S",
+      "reference": "M11",
+      "simulation": "A3S",
+      "origin": "hub_line",
+      "purpose": "side_holdout",
+      "contours": {
+        "duct.near": [
+          "duct.near.00",
+          "duct.near.01",
+          "duct.near.02",
+          "duct.near.03",
+          "duct.near.04",
+          "duct.near.05",
+          "duct.near.06"
+        ]
+      }
+    },
+    {
+      "id": "B53__A4F",
+      "reference": "B53",
+      "simulation": "A4F",
+      "origin": "body_line",
+      "purpose": "fit",
+      "contours": {
+        "light.left": [
+          "light.left.00",
+          "light.left.01",
+          "light.left.02",
+          "light.left.03",
+          "light.left.04",
+          "light.left.05",
+          "light.left.06",
+          "light.left.07",
+          "light.left.08",
+          "light.left.09"
+        ],
+        "light.right": [
+          "light.right.00",
+          "light.right.01",
+          "light.right.02",
+          "light.right.03",
+          "light.right.04",
+          "light.right.05",
+          "light.right.06",
+          "light.right.07",
+          "light.right.08",
+          "light.right.09"
+        ],
+        "grille.kidney_left": [
+          "grille.kidney_left.00",
+          "grille.kidney_left.01",
+          "grille.kidney_left.02",
+          "grille.kidney_left.03",
+          "grille.kidney_left.04",
+          "grille.kidney_left.05",
+          "grille.kidney_left.06",
+          "grille.kidney_left.07",
+          "grille.kidney_left.08"
+        ],
+        "grille.kidney_right": [
+          "grille.kidney_right.00",
+          "grille.kidney_right.01",
+          "grille.kidney_right.02",
+          "grille.kidney_right.03",
+          "grille.kidney_right.04",
+          "grille.kidney_right.05",
+          "grille.kidney_right.06",
+          "grille.kidney_right.07",
+          "grille.kidney_right.08"
+        ],
+        "grille.lower": [
+          "grille.lower.00",
+          "grille.lower.01",
+          "grille.lower.02",
+          "grille.lower.03",
+          "grille.lower.04",
+          "grille.lower.05",
+          "grille.lower.06",
+          "grille.lower.07",
+          "grille.lower.08"
+        ],
+        "grille.left_duct": [
+          "grille.left_duct.00",
+          "grille.left_duct.01",
+          "grille.left_duct.02",
+          "grille.left_duct.03",
+          "grille.left_duct.04",
+          "grille.left_duct.05",
+          "grille.left_duct.06"
+        ],
+        "grille.right_duct": [
+          "grille.right_duct.00",
+          "grille.right_duct.01",
+          "grille.right_duct.02",
+          "grille.right_duct.03",
+          "grille.right_duct.04",
+          "grille.right_duct.05"
+        ]
+      }
+    },
+    {
+      "id": "B52__A4S",
+      "reference": "B52",
+      "simulation": "A4S",
+      "origin": "hub_line",
+      "purpose": "side_holdout",
+      "contours": {
+        "duct.near": [
+          "duct.near.00",
+          "duct.near.01",
+          "duct.near.02",
+          "duct.near.03",
+          "duct.near.04"
+        ]
+      }
+    },
+    {
+      "id": "Z39__A2F",
+      "reference": "Z39",
+      "simulation": "A2F",
+      "origin": "body_line",
+      "purpose": "fit",
+      "contours": {
+        "light.left": [
+          "light.left.00",
+          "light.left.01",
+          "light.left.02",
+          "light.left.03",
+          "light.left.04",
+          "light.left.05",
+          "light.left.06",
+          "light.left.07",
+          "light.left.08",
+          "light.left.09",
+          "light.left.10",
+          "light.left.11"
+        ],
+        "light.right": [
+          "light.right.00",
+          "light.right.01",
+          "light.right.02",
+          "light.right.03",
+          "light.right.04",
+          "light.right.05",
+          "light.right.06",
+          "light.right.07",
+          "light.right.08",
+          "light.right.09",
+          "light.right.10"
+        ],
+        "grille.main": [
+          "grille.main.00",
+          "grille.main.01",
+          "grille.main.02",
+          "grille.main.03",
+          "grille.main.04",
+          "grille.main.05",
+          "grille.main.06",
+          "grille.main.07",
+          "grille.main.08",
+          "grille.main.09",
+          "grille.main.10",
+          "grille.main.11"
+        ]
+      }
+    },
+    {
+      "id": "Z16__A2S",
+      "reference": "Z16",
+      "simulation": "A2S",
+      "origin": "hub_line",
+      "purpose": "side_holdout",
+      "contours": {
+        "duct.grille.near": [
+          "duct.grille.near.00",
+          "duct.grille.near.01",
+          "duct.grille.near.02",
+          "duct.grille.near.03"
+        ]
+      }
+    },
+    {
+      "id": "r35F__ue7",
+      "reference": "r35F",
+      "simulation": "ue7",
+      "origin": "body_line",
+      "purpose": "fit",
+      "contours": {
+        "lamp_left": [
+          "lamp_left.outer_top",
+          "lamp_left.p01",
+          "lamp_left.p02",
+          "lamp_left.p03",
+          "lamp_left.inner_top",
+          "lamp_left.p05",
+          "lamp_left.p06",
+          "lamp_left.p07",
+          "lamp_left.p08",
+          "lamp_left.p09",
+          "lamp_left.inner_tip",
+          "lamp_left.p11",
+          "lamp_left.p12",
+          "lamp_left.inner_bottom",
+          "lamp_left.p14",
+          "lamp_left.p15",
+          "lamp_left.p16",
+          "lamp_left.outer_bottom",
+          "lamp_left.p18",
+          "lamp_left.p19",
+          "lamp_left.p20",
+          "lamp_left.p21",
+          "lamp_left.p22",
+          "lamp_left.p23"
+        ],
+        "lamp_right": [
+          "lamp_right.outer_top",
+          "lamp_right.p01",
+          "lamp_right.p02",
+          "lamp_right.p03",
+          "lamp_right.inner_top",
+          "lamp_right.p05",
+          "lamp_right.p06",
+          "lamp_right.p07",
+          "lamp_right.p08",
+          "lamp_right.p09",
+          "lamp_right.inner_tip",
+          "lamp_right.p11",
+          "lamp_right.p12",
+          "lamp_right.inner_bottom",
+          "lamp_right.p14",
+          "lamp_right.p15",
+          "lamp_right.outer_bottom",
+          "lamp_right.p17",
+          "lamp_right.p18",
+          "lamp_right.p19",
+          "lamp_right.p20",
+          "lamp_right.p21"
+        ],
+        "grille_upper": [
+          "grille_upper.left_bottom",
+          "grille_upper.p01",
+          "grille_upper.p02",
+          "grille_upper.p03",
+          "grille_upper.p04",
+          "grille_upper.left_top",
+          "grille_upper.p06",
+          "grille_upper.mid_top",
+          "grille_upper.p08",
+          "grille_upper.right_top",
+          "grille_upper.p10",
+          "grille_upper.p11",
+          "grille_upper.right_bottom",
+          "grille_upper.p13",
+          "grille_upper.p14",
+          "grille_upper.p15",
+          "grille_upper.mid_bottom",
+          "grille_upper.p17",
+          "grille_upper.p18",
+          "grille_upper.p19"
+        ],
+        "grille_lower": [
+          "grille_lower.left_top",
+          "grille_lower.p01",
+          "grille_lower.p02",
+          "grille_lower.p03",
+          "grille_lower.mid_top",
+          "grille_lower.p05",
+          "grille_lower.p06",
+          "grille_lower.right_top",
+          "grille_lower.p08",
+          "grille_lower.p09",
+          "grille_lower.p10",
+          "grille_lower.right_bottom",
+          "grille_lower.p12",
+          "grille_lower.p13",
+          "grille_lower.p14",
+          "grille_lower.mid_bottom",
+          "grille_lower.p16",
+          "grille_lower.p17",
+          "grille_lower.p18",
+          "grille_lower.left_bottom",
+          "grille_lower.p20",
+          "grille_lower.p21",
+          "grille_lower.left_outer",
+          "grille_lower.p23"
+        ]
+      }
+    },
+    {
+      "id": "p982F__ue5",
+      "reference": "p982F",
+      "simulation": "ue5",
+      "origin": "body_line",
+      "purpose": "fit",
+      "contours": {
+        "lamp_left": [
+          "lamp_left.p00",
+          "lamp_left.outer_top",
+          "lamp_left.p02",
+          "lamp_left.p03",
+          "lamp_left.p04",
+          "lamp_left.p05",
+          "lamp_left.inner_top",
+          "lamp_left.p07",
+          "lamp_left.p08",
+          "lamp_left.p09",
+          "lamp_left.inner_tip",
+          "lamp_left.p11",
+          "lamp_left.inner_bottom",
+          "lamp_left.p13",
+          "lamp_left.p14",
+          "lamp_left.p15",
+          "lamp_left.outer_bottom",
+          "lamp_left.p17",
+          "lamp_left.p18",
+          "lamp_left.p19",
+          "lamp_left.p20"
+        ],
+        "lamp_right": [
+          "lamp_right.p00",
+          "lamp_right.outer_top",
+          "lamp_right.p02",
+          "lamp_right.p03",
+          "lamp_right.p04",
+          "lamp_right.p05",
+          "lamp_right.inner_top",
+          "lamp_right.p07",
+          "lamp_right.p08",
+          "lamp_right.p09",
+          "lamp_right.inner_tip",
+          "lamp_right.p11",
+          "lamp_right.inner_bottom",
+          "lamp_right.p13",
+          "lamp_right.p14",
+          "lamp_right.p15",
+          "lamp_right.outer_bottom",
+          "lamp_right.p17",
+          "lamp_right.p18",
+          "lamp_right.p19",
+          "lamp_right.p20"
+        ],
+        "duct_left": [
+          "duct_left.outer_top",
+          "duct_left.p01",
+          "duct_left.p02",
+          "duct_left.p03",
+          "duct_left.inner_top",
+          "duct_left.p05",
+          "duct_left.p06",
+          "duct_left.p07",
+          "duct_left.inner_bottom",
+          "duct_left.p09",
+          "duct_left.p10",
+          "duct_left.outer_bottom",
+          "duct_left.p12",
+          "duct_left.p13"
+        ],
+        "grille_lower": [
+          "grille_lower.left_bottom",
+          "grille_lower.p01",
+          "grille_lower.p02",
+          "grille_lower.left_top",
+          "grille_lower.p04",
+          "grille_lower.mid_top",
+          "grille_lower.p06",
+          "grille_lower.right_top",
+          "grille_lower.p08",
+          "grille_lower.p09",
+          "grille_lower.right_bottom",
+          "grille_lower.p11",
+          "grille_lower.p12",
+          "grille_lower.mid_bottom",
+          "grille_lower.p14",
+          "grille_lower.p15"
+        ],
+        "grille_lower_web": [
+          "grille_lower_web.p00",
+          "grille_lower_web.p01",
+          "grille_lower_web.p02",
+          "grille_lower_web.p03",
+          "grille_lower_web.p04",
+          "grille_lower_web.p05",
+          "grille_lower_web.p06",
+          "grille_lower_web.p07"
+        ]
+      }
+    },
+    {
+      "id": "a90F__ue1",
+      "reference": "a90F",
+      "simulation": "ue1",
+      "origin": "ground_or_hub_midpoint",
+      "purpose": "fit",
+      "contours": {
+        "lamp_left": [
+          "lamp_left.outer_top",
+          "lamp_left.p01",
+          "lamp_left.p02",
+          "lamp_left.p03",
+          "lamp_left.p04",
+          "lamp_left.p05",
+          "lamp_left.p06",
+          "lamp_left.p07",
+          "lamp_left.inner_top",
+          "lamp_left.p09",
+          "lamp_left.p10",
+          "lamp_left.p11",
+          "lamp_left.p12",
+          "lamp_left.p13",
+          "lamp_left.p14",
+          "lamp_left.p15",
+          "lamp_left.p16",
+          "lamp_left.p17",
+          "lamp_left.inner_tip",
+          "lamp_left.inner_bottom",
+          "lamp_left.p20",
+          "lamp_left.p21",
+          "lamp_left.p22",
+          "lamp_left.p23",
+          "lamp_left.p24",
+          "lamp_left.p25",
+          "lamp_left.p26",
+          "lamp_left.outer_bottom",
+          "lamp_left.p28",
+          "lamp_left.p29"
+        ],
+        "lamp_right": [
+          "lamp_right.outer_top",
+          "lamp_right.p01",
+          "lamp_right.p02",
+          "lamp_right.p03",
+          "lamp_right.p04",
+          "lamp_right.p05",
+          "lamp_right.p06",
+          "lamp_right.p07",
+          "lamp_right.inner_top",
+          "lamp_right.p09",
+          "lamp_right.p10",
+          "lamp_right.p11",
+          "lamp_right.p12",
+          "lamp_right.p13",
+          "lamp_right.p14",
+          "lamp_right.p15",
+          "lamp_right.p16",
+          "lamp_right.p17",
+          "lamp_right.inner_tip",
+          "lamp_right.inner_bottom",
+          "lamp_right.p20",
+          "lamp_right.p21",
+          "lamp_right.p22",
+          "lamp_right.p23",
+          "lamp_right.p24",
+          "lamp_right.p25",
+          "lamp_right.p26",
+          "lamp_right.outer_bottom",
+          "lamp_right.p28",
+          "lamp_right.p29"
+        ],
+        "duct_left": [
+          "duct_left.outer_bottom",
+          "duct_left.p01",
+          "duct_left.p02",
+          "duct_left.p03",
+          "duct_left.p04",
+          "duct_left.p05",
+          "duct_left.p06",
+          "duct_left.p07",
+          "duct_left.p08",
+          "duct_left.outer_top",
+          "duct_left.p10",
+          "duct_left.p11",
+          "duct_left.p12",
+          "duct_left.p13",
+          "duct_left.inner_top",
+          "duct_left.p15",
+          "duct_left.p16",
+          "duct_left.p17",
+          "duct_left.p18",
+          "duct_left.p19",
+          "duct_left.p20",
+          "duct_left.inner_bottom",
+          "duct_left.p22",
+          "duct_left.p23",
+          "duct_left.p24",
+          "duct_left.p25",
+          "duct_left.p26",
+          "duct_left.p27",
+          "duct_left.p28",
+          "duct_left.p29"
+        ],
+        "duct_crossbar_left": [
+          "duct_crossbar_left.p00",
+          "duct_crossbar_left.p01",
+          "duct_crossbar_left.p02",
+          "duct_crossbar_left.p03",
+          "duct_crossbar_left.p04",
+          "duct_crossbar_left.p05",
+          "duct_crossbar_left.p06",
+          "duct_crossbar_left.p07"
+        ],
+        "grille_lower": [
+          "grille_lower.left_bottom",
+          "grille_lower.p01",
+          "grille_lower.p02",
+          "grille_lower.p03",
+          "grille_lower.p04",
+          "grille_lower.p05",
+          "grille_lower.p06",
+          "grille_lower.left_top",
+          "grille_lower.p08",
+          "grille_lower.p09",
+          "grille_lower.right_top",
+          "grille_lower.p11",
+          "grille_lower.p12",
+          "grille_lower.p13",
+          "grille_lower.p14",
+          "grille_lower.p15",
+          "grille_lower.right_bottom",
+          "grille_lower.p17",
+          "grille_lower.mid_bottom",
+          "grille_lower.p19"
+        ]
+      }
+    }
+  ]
+}
