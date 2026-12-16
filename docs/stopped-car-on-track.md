@@ -398,3 +398,29 @@ The back phase is not ended by the timeout: handing the car to the tracker while
 1. Unit tests: (a) the session withdraws a latched car still rolling at `retire_tick + 2700` and keeps the hold path otherwise; (b) the eye cap is `V_EYE` for the first 600 back ticks and `None` after, and resets with a new latch.
 2. Regression: workspace tests, session equivalence `0xe928535caac4a0de`, clippy no new warnings.
 3. F0, FB and FC rerun (run 5), rows R1-R6 as preregistered.
+
+## Pit penalties adjudicated after rejoining
+
+The exclusion of pit retirements in section 4.1 applies on the **pit surface**.
+A failed service may instead become a retirement after leaving the pit road.
+At the retirement tick, a car whose centre is in the racing corridor and not
+on the pit surface now uses the existing yellow, pull-aside, hold and recovery
+sequence, even when the recorded reason is `DNF_PIT`. The result stays
+`DNF_PIT`. The pit-specific 60 s withdrawal, beached cars, ordinary live spins
+and the existing 45 s / 120 s recovery clocks are unchanged.
+
+Reproduction: desktop GT3, 24 cars, dry, eight laps, seed 66231, from
+`c55a429e` (before the traffic changes). At +473.00 s, #21 hit #24 in its
+box. #21 beached off track; #24 missed service and was disqualified on
+asphalt at s=820.77 m (+582.50 s). The old pit-only withdrawal could never
+clear it there. The archived unmodified race recorded zero finishers at
+1200 s; a fresh replay matched that collision and queue through 610 s.
+
+Applying **only** the retirement change to the same fixture leaves the impact
+and the two DNF results intact. The first 69,645 sampled driver rows (5 Hz)
+are identical, until adjudication. #24 stops at the edge at tick 36008 and
+is recovered at 43208, exactly 7200 ticks later. The other 22 cars finish by
++814.23 s. This is recovery evidence, not prevention of the original contact.
+The newer traffic timing on `766c86da` does not reproduce the original contact.
+
+Focused check: `cargo test --release -p sim-session --lib pit_penalty_after_rejoin`.

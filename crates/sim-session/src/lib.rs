@@ -1004,8 +1004,8 @@ pub struct RaceSession {
     scheduled_retire: Vec<(usize, u64)>,
     /// Per car: the retirement has been classified (`docs/stopped-car-on-track.md` 4.1).
     hazard_decided: Vec<bool>,
-    /// Per car: retired with reason "other" with its centre inside the track limits when it was
-    /// retired. Such a car is a track hazard until it is recovered.
+    /// Whether the retiring car needed on-track recovery when race control retired it.
+    /// A pit infraction can be adjudicated after the car has rejoined the track.
     hazard_latched: Vec<bool>,
     /// Per car: the tick the retirement was classified (A4.1).
     retire_tick: Vec<Option<u64>>,
@@ -1589,7 +1589,7 @@ impl RaceSession {
             Err(_) => self.last_blue = vec![None; batch.len()],
         }
 
-        // A car race control retired on the track (reason other, centre inside the limits) is a
+        // A car that needs recovery on the racing surface is a
         // track hazard: the others know it (yellow zone, go around). It brakes and pulls to the
         // track edge on its own Driver until it stops, is held from then on and is recovered
         // after RECOVERY_TICKS (docs/stopped-car-on-track.md 4.1, 4.2). Without such a car
@@ -1722,7 +1722,10 @@ impl RaceSession {
             if !self.hazard_decided[i] {
                 self.hazard_decided[i] = true;
                 self.retire_tick[i] = Some(tick);
-                self.hazard_latched[i] = self.physical_dnf_reason(i) == DNF_OTHER && self.on_track(i);
+                self.hazard_latched[i] = self.needs_track_recovery(
+                    self.physical_dnf_reason(i),
+                    self.world.vehicles()[i].coord,
+                );
             }
             if !self.hazard_latched[i] || self.world.is_withdrawn(id) {
                 continue;
@@ -1752,17 +1755,25 @@ impl RaceSession {
                 continue;
             }
             let rejoin = self.world.driver(id).is_some_and(|d| d.rejoin_status().0);
-            *flag = rejoin && self.on_track(i);
+            *flag = rejoin && self.on_track(self.world.vehicles()[i].coord);
         }
         out
     }
 
-    /// Whether car `i`'s centre is inside the track limits of its racing line's corridor.
-    fn on_track(&self, i: usize) -> bool {
+    /// The reason decides the result, the location decides who clears the car.
+    /// Pit control only recovers cars on the pit surface. A failed stop detected
+    /// after rejoining must not turn into an unflagged permanent obstacle.
+    fn needs_track_recovery(&self, reason: u32, c: TrackCoord) -> bool {
+        self.on_track(c)
+            && (reason == DNF_OTHER
+                || (reason == DNF_PIT && self.world.track().surface_at(c) != SurfaceKind::PitLane))
+    }
+
+    /// Whether the car's centre is inside the limits of its racing line's corridor.
+    fn on_track(&self, c: TrackCoord) -> bool {
         let Some(line) = self.world.racing_line() else {
             return false;
         };
-        let c = self.world.vehicles()[i].coord;
         let (right, left) = line
             .corridor()
             .limit_bounds(self.world.track().wrap_s(c.s));
@@ -1797,7 +1808,7 @@ impl RaceSession {
     }
 
     /// The track hazard flags delivered on the last tick (one per car): a car retired on the
-    /// track (reason other, centre inside the limits) until it is recovered.
+    /// track (including a failed stop adjudicated after rejoining) until recovery.
     pub fn track_hazards(&self) -> &[bool] {
         &self.last_hazards
     }
@@ -2181,6 +2192,46 @@ mod tests {
         // Held where it is: it comes to a stop.
         s.step(1200);
         assert!(s.car_status()[5].speed_mps < 0.5);
+    }
+
+    #[test]
+    fn pit_penalty_after_rejoin_recovers_the_car_without_reversing_the_ruling() {
+        let mut s = session(StrategyArm::All);
+        let car = (0..CARS)
+            .find(|&i| s.on_track(s.world.vehicles()[i].coord))
+            .expect("car on track");
+        let here = s.world.vehicles()[car].coord;
+        let def = s.world.track().pit_lane().unwrap();
+        let bay = TrackCoord { s: def.box_first_s, t: def.box_t };
+        assert_eq!(s.world.track().surface_at(bay), SurfaceKind::PitLane);
+        assert!(!s.needs_track_recovery(DNF_PIT, bay));
+        assert!(!s.needs_track_recovery(DNF_BEACHED, here));
+        assert!(!s.needs_track_recovery(DNF_NONE, here));
+
+        // Let race control adjudicate a real missed deadline with the car on
+        // the racing surface. No scheduled retirement or direct hazard override.
+        let snapshots: Vec<_> = s.world.vehicles().iter().enumerate().map(|(i, e)| PitCarInput {
+            laps: if i == car { 6 } else { 1 },
+            s: e.coord.s,
+            t: e.coord.t,
+            speed: 0.0,
+            services_done: 0,
+            retired: false,
+        }).collect();
+        let tick = 1200;
+        s.pit.ctl.set_call_policy(PitCallPolicy::Laps { first: 3, last: 5 });
+        s.pit.ctl.update_running(tick, Some(0), true, &snapshots);
+        assert!(s.pit.ctl.wants_retire(car));
+        s.pit.race_control(&mut s.world, &mut s.rc, tick);
+        assert_eq!(s.car_status()[car].dnf_reason, DNF_PIT);
+        let hazards = s.update_track_hazards(tick);
+        assert!(hazards[car]);
+        assert_eq!(hazards.iter().filter(|&&h| h).count(), 1);
+        assert!(s.update_track_hazards(tick + RECOVERY_TICKS - 1)[car]);
+        assert!(!s.world.is_withdrawn(VehicleId(car)));
+        assert!(!s.update_track_hazards(tick + RECOVERY_TICKS)[car]);
+        assert!(s.world.is_withdrawn(VehicleId(car)));
+        assert_eq!(s.car_status()[car].dnf_reason, DNF_PIT);
     }
 
     #[test]
