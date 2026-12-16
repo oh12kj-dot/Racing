@@ -387,13 +387,14 @@ struct FNewCoach
         const double Q=Front?D.Nose:-D.Tail;
         const FVector Out=Front?X:-X;
         const auto At=[&](double U,double V,double Depth=0.){return Skin(Q,U,V)-Out*Depth;};
-        enum class ETile { Paintwork, Lamp, Kidney, Intake, Pipes, Strip };
+        enum class ETile { Paintwork, Lamp, Kidney, Intake, Pipes, Strip, Running };
         const auto Tile=[&](double A,double B,double Low,double High,ETile Type){
             const double S=A+B>0.?1.:-1.;
             const auto P=[&](double U,double V){return FVector(Q,FMath::Lerp(A,B,.5+.5*U),FMath::Lerp(Low,High,.5+.5*V));};
             const bool Lamp=Type==ETile::Lamp, Kidney=Type==ETile::Kidney, Pipes=Type==ETile::Pipes;
-            const bool Centre=A*B<0.;
-            const FColor Surround=Pipes||Type==ETile::Strip?Carbon:Paint;
+            const bool Centre=A*B<0., Running=Type==ETile::Running;
+            const FColor Surround=Pipes||Type==ETile::Strip||
+                (Mid&&Front&&Type==ETile::Intake)?Carbon:Paint;
             if(Type==ETile::Paintwork||Type==ETile::Strip)
             {
                 const bool Rebate=!Front && Centre && Low>.22 && Low<.63;
@@ -407,10 +408,15 @@ struct FNewCoach
             const auto Well=[&](double U,double V){
                 const double T=U*S;
                 if(Pipes) return P(.878*U,.796*V);
-                if(Kidney) return P(.918*U*(1.+.046*V),.568*V-.025+.012*T);
+                if(Kidney) return P(.914*U*(1.+.039*V),.627*V-.029+.026*T);
+                if(Running) return P(S*(.904*T+.051*V),.761*V+.082*T);
                 if(Lamp)
                 {
-                    if(Front) return P(.92*U+.057*S*V,(.364+.091*T)*V+.155*T+.387);
+                    if(Front)
+                    {
+                        if(Mid) return P(S*(.841*T+.108*V),(.423+.085*T)*V+.143*T+.247);
+                        return P(.938*U+.021*S*V,(.406+.064*T)*V+.102*T+.348);
+                    }
                     if(Mid)
                     {
                         const double Off=.35+.65*(.5+.5*T);
@@ -426,14 +432,23 @@ struct FNewCoach
                 }
                 if(Mid)
                 {
-                    if(Centre) return P((.812-.128*V)*U,.429*V-.273);
-                    return P(.896*U-.062*S*V-.024*S,.519*V-.039-.114*Bell((.69+.31*T-.78)/.24));
+                    if(Centre) return P((.909-.075*V)*U,.778*V-.038);
+                    return P(S*(.897*T+.049*V+.019),(.717-.074*Sq(T))*V+.109*T);
                 }
-                return P(.898*U*(1.-.05*V)+(Centre?0.:.056*S*V),(Centre?.827:.739)*V+(Centre?-.026:.014));
+                return P((Centre?.909:.901)*U*(1.-(Centre?.032:.057)*V)+(Centre?0.:.031*S*V),
+                    (Centre?.821:.817)*V+(Centre?-.031:.028));
             };
             const auto Rim=[&](double U,double V){const FVector C=Well(U,V);return Skin(C.X,C.Y,C.Z);};
-            Recess(P,Well,EPressFace::End,Out,Pipes?.34:Kidney?.279:Lamp?(Mid?.719:Front?.348:.52):Mid?.316:.181,
-                Lamp?5.8:Pipes?16.:10.,Surround,Pipes?Carbon:Black,Lamp);
+            Recess(P,Well,EPressFace::End,Out,Pipes?.34:Kidney?.169:Running?.24:Lamp?(Mid?.683:Front?.297:.52):Mid?.204:.181,
+                Lamp?5.8:Running?3.4:Pipes?16.:10.,Surround,Pipes?Carbon:Black,Lamp);
+            if(Running)
+            {
+                M.Patch(5,27,[&](int J,int K){
+                    const double T=K/13.-1.;
+                    return Rim(.90*T,(J/2.-1.)*.36)-Out*(1.26+.51*Sq(J/2.-1.));
+                },FColor(149,162,169,103));
+                return;
+            }
             if(Pipes)
             {
                 const int Count=Mid?1:2;
@@ -570,33 +585,35 @@ struct FNewCoach
         };
         if(Front)
         {
-            const double Bottom=Mid?.727:.452;
-            const double Centre=Mid?.409:.554;
+            const double Bottom=Mid?.508:.472;
+            const double Centre=Mid?.507:.539;
             Tile(-Centre,Centre,0.,Bottom,ETile::Intake);
-            if(Mid) Tile(-1.,1.,Bottom,1.,ETile::Paintwork);
+            if(Mid)
+            {
+                Tile(-1.,1.,.592,1.,ETile::Paintwork);
+                Tile(-.475,.475,Bottom,.592,ETile::Paintwork);
+                Tile(-.978,-.475,Bottom,.592,ETile::Running);
+                Tile(.475,.978,Bottom,.592,ETile::Running);
+                Tile(-1.,-.978,Bottom,.592,ETile::Paintwork);
+                Tile(.978,1.,Bottom,.592,ETile::Paintwork);
+            }
             for(double S:{-1.,1.})
             {
                 Tile(S>0.?Centre:-1.,S>0.?1.:-Centre,0.,Bottom,ETile::Intake);
                 if(!Mid)
                 {
-                    constexpr double Bridge=.535;
+                    constexpr double Bridge=.551;
                     Tile(S>0.?0.:-Bridge,S>0.?Bridge:0.,Bottom,1.,ETile::Kidney);
                     Tile(S>0.?Bridge:-1.,S>0.?1.:-Bridge,Bottom,1.,ETile::Lamp);
                 }
                 else
                 {
-                    // Join the three openings with the lower graphite valance.
-                    // Trapezoidal struts are independent of the recessed louvres.
-                    M.Patch(4,34,[&](int J,int K){
-                        const double T=K/33.;
-                        return At(S*(.953*T),.009+.026*J,-.54);
-                    },Carbon);
-                    M.Patch(7,6,[&](int J,int K){
-                        const double T=J/6.,U=K/5.;
-                        return At(S*(.373-.104*T+(.064+.073*T)*U),.066+.431*T,-.49-.622*FMath::Sin(U*UE_DOUBLE_PI));
-                    },Carbon);
-                    M.Patch(3,33,[&](int J,int K){
-                        return At(S*.303*K/32.,.456+.018*J,-.5);
+                    // Aperture lands in one continuous graphite valance.
+                    // The swept divider is the actual metal between the
+                    // adjacent ports, not a trim panel hiding another port.
+                    M.Patch(5,43,[&](int J,int K){
+                        const double T=K/42.,Z0=.007+.017*J;
+                        return At(S*(.971*T),Z0,-.28-.651*FMath::Sin(J*UE_DOUBLE_PI/4.));
                     },Carbon);
                 }
             }

@@ -3,6 +3,7 @@
 python tools/road_finish_ab.py PACKAGE NEW_OUTPUT_DIR [--exterior] [--native4k]
 python tools/road_finish_ab.py PACKAGE NEW_OUTPUT_DIR --catalog [--native4k]
 python tools/road_finish_ab.py PACKAGE NEW_OUTPUT_DIR --body-audit [--native4k]
+python tools/road_finish_ab.py PACKAGE NEW_OUTPUT_DIR --face-fit
 """
 import argparse
 import ctypes
@@ -26,7 +27,23 @@ def slots_for(app, families=FAMILIES):
     return [grid.index(i) + 1 for i in range(len(families))]
 
 
-def script(slots, preset, exterior, *, catalog=False, body_audit=False):
+# Physically positioned, approximate reference angles only. See
+# docs/road-face-reference-fit.md for source photographs, assumptions,
+# and units. Do not put these in the real player or director cameras.
+PHOTO_FIT = (
+    (980.93, 100.47, -0.07, 71.92, 38.62),
+    (644.96, 142.20, -1.10, 71.62, 22.26),
+    (650.00, 168.00, 0.45, 71.69, 20.20),
+    (990.00, 81.91, -1.12, 71.75, 38.90),
+    (1004.59, 141.03, 1.88, 71.45, 39.77),
+    (656.01, 115.91, -1.27, 71.84, 22.80),
+    (857.29, 159.77, -0.32, 71.39, 32.60),
+    (954.36, 88.07, 0.03, 71.88, 37.32),
+    (1292.73, 95.04, -0.23, 71.73, 53.80),
+)
+def script(slots, preset, exterior, *, catalog=False, body_audit=False, photo_fit=False):
+    if photo_fit:
+        body_audit = True
     if body_audit:
         catalog = exterior = True
     ops = ["pause", "waitframes:125", "displaymode:borderless", "resolution:" + preset,
@@ -67,6 +84,10 @@ def script(slots, preset, exterior, *, catalog=False, body_audit=False):
             ops.append(f"select:{slot}")
             for side in ("front", "rear"):
                 ops += ["venueview:roadsquare" + side, "wait:.52", f"shot:{side}_square_{i}"]
+    if photo_fit:
+        for i, (slot, pose) in enumerate(zip(slots, PHOTO_FIT, strict=True), 1):
+            rig = ",".join(f"{value:.2f}" for value in pose)
+            ops += [f"select:{slot}", f"venueview:roadphoto,{rig}", "wait:.57", f"shot:photo_{i}"]
     return ";".join(ops + ["quit"])
 
 
@@ -136,17 +157,19 @@ def main():
                      help="Single production pass: all nine families, 57 views; no legacy comparison.")
     cli.add_argument("--body-audit", action="store_true",
                      help="Catalog plus square front/rear views for the first five cars (67 stills).")
+    cli.add_argument("--face-fit", action="store_true",
+                     help="Full body audit plus nine approximate photo-perspective views (76 stills).")
     cli.add_argument("--native4k", action="store_true")
     cli.add_argument("--dry-run", action="store_true", help="Check DLL roster and print commands only.")
     args = cli.parse_args()
     app = args.package.resolve(strict=True)
     out = args.output.resolve()
-    catalog = args.catalog or args.body_audit
+    catalog = args.catalog or args.body_audit or args.face_fit
     families = ALL_FAMILIES if args.nine or catalog else FAMILIES
     slots = slots_for(app, families)
     print(dict(zip(families, slots)))
     ops = script(slots, "4k" if args.native4k else "1080p",
-                 args.exterior or catalog, catalog=catalog, body_audit=args.body_audit)
+                 args.exterior or catalog, catalog=catalog, body_audit=args.body_audit, photo_fit=args.face_fit)
     if args.dry_run:
         print(ops)
         return
@@ -158,7 +181,7 @@ def main():
         _, raster, sizes = check(out, ops, expected, families)
         dimensions = tuple(map(int, expected.split("x")))
         valid_raster = all(field + expected in raster for field in ("viewport=", "render=", "view="))
-        count = 67 if args.body_audit else 57
+        count = 76 if args.face_fit else 67 if args.body_audit else 57
         if not valid_raster or sizes != [dimensions] * count:
             sys.exit(f"Full catalog requires {count} native-resolution stills.")
         return

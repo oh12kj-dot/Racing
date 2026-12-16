@@ -4484,9 +4484,27 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
             FRoadCarGrid::View(Shot.Car,true,Eye,Target);
             Target=FVector(91.,-27.,63.);
         }
+        CamFocal=VenueOverview==TEXT("roadcabin") ? 13.5f : 32.f;
+        // Script-only fixture for press photos. Match perspective by changing
+        // the physical camera, never by squeezing or skewing a render.
+        // roadphoto,horizontal range cm, height cm, yaw deg, aim height, mm.
+        if(VenueOverview.StartsWith(TEXT("roadphoto,")))
+        {
+            TArray<FString> Fields;
+            VenueOverview.ParseIntoArray(Fields,TEXT(","),false);
+            if(Fields.Num()==6&&Fields[1].IsNumeric()&&Fields[2].IsNumeric()&&
+               Fields[3].IsNumeric()&&Fields[4].IsNumeric()&&Fields[5].IsNumeric())
+            {
+                const double Distance=FMath::Clamp(FCString::Atod(*Fields[1]),420.,6500.);
+                const double Yaw=FMath::DegreesToRadians(FMath::Clamp(FCString::Atod(*Fields[3]),-22.,22.));
+                Eye=FVector(Distance*FMath::Cos(Yaw),Distance*FMath::Sin(Yaw),
+                    FMath::Clamp(FCString::Atod(*Fields[2]),24.,360.));
+                Target.Z=FMath::Clamp(FCString::Atod(*Fields[4]),10.,155.);
+                CamFocal=FMath::Clamp(FCString::Atof(*Fields[5]),20.f,285.f);
+            }
+        }
         CamLoc=Body.TransformPosition(Eye);
         CamRot=(Body.TransformPosition(Target)-CamLoc).Rotation();
-        CamFocal=VenueOverview==TEXT("roadcabin") ? 13.5f : 32.f;
     }
     if (bScripted && bFormulaRace && VenueOverview.StartsWith(TEXT("formula")) && CarTransforms.Num())
     {

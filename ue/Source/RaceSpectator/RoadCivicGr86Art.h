@@ -438,14 +438,14 @@ struct FCivicGr86Coach
         const auto Corner=[&](int Col,int Row) {
             static constexpr double HondaV[5][5]={
                 {0.,0.,0.,0.,0.},{.092,.091,.094,.105,.109},
-                {.152,.159,.204,.214,.214},{.882,.889,.879,.852,.849},{1.,1.,1.,1.,1.}};
+                {.139,.141,.211,.244,.244},{.864,.871,.876,.882,.879},{1.,1.,1.,1.,1.}};
             static constexpr double ToyotaV[5][5]={
                 {0.,0.,0.,0.,0.},{.075,.075,.074,.073,.072},
                 {.742,.739,.688,.664,.664},{.813,.813,.87,.844,.84},{1.,1.,1.,1.,1.}};
             const double V=Civic?HondaV[Row][Col]:ToyotaV[Row][Col];
             const double U=Col==0?0.:Col==1?(Civic?.095:.048):
-                Col==2?(Civic?.757-.191*V:.771-.193*V):
-                Col==3?(Civic?.92-.171*V:.936-.082*V):1.;
+                Col==2?(Civic?.619+.234*V:.771-.193*V):
+                Col==3?(Civic?.831+.105*V:.936-.082*V):1.;
             return FVector2D(U,V);
         };
         const auto Coord=[&](int C,int R,double T,double H){
@@ -495,7 +495,18 @@ struct FCivicGr86Coach
         // Civic it wraps around the central triple tips; on the 86 it
         // arches over the two separate outlets and dips under the plate.
         const auto Height=[&](double U,double V){
-            if(Front||V>=LightBase) return V;
+            if(Front)
+            {
+                // The FL5 brow continues into both corner lenses. One
+                // shallow rising tool face, not three separate bubbles.
+                if(!Civic) return V;
+                const double A=FMath::Abs(U);
+                const double Rise=.071*Ease((A-.319)/.642)+.017*Bell((A-.854)/.37);
+                const double Tip=.385*Ease((A-.826)/.164)*(V-.796)
+                    *Ease((V-.637)/.061)*Ease((1.-V)/.09);
+                return V+Rise*Ease((V-.658)/.132)*Ease((1.-V)/.105)-Tip;
+            }
+            if(V>=LightBase) return V;
             const double W=FMath::Abs(U);
             const double Lower=Civic?.329-.197*Ease((W-.475)/.294):
                 .235+.134*Ease((W-.299)/.236)-.249*Ease((W-.749)/.247);
@@ -530,12 +541,19 @@ struct FCivicGr86Coach
                 if(Kind==Headlamp)
                 {
                     U0=Side*(Civic?.956*T+.033*V:.884*T+.072*V);
-                    if(Civic) V0=.105+.195*T+V*(.481-.078*Sq(T));
+                    if(Civic)
+                    {
+                        // Grille and optics share their outer surround.
+                        // Slight lift at the shoulder without pulling the
+                        // inner corners away from the centre grille.
+                        U0=Side*(.987*T+.011*V);
+                        V0=.046+.062*T+V*(.862-.118*Sq(T));
+                    }
                     else {
                         // Lower sill advances almost horizontally; only the
                         // upper edge rises into the wheel-arch highlight.
                         const double Rise=Ease((T+.98)/1.67);
-                        V0=-.459+.018*T-.019*Rise+(1.+V)*(.389+.245*Rise);
+                        V0=-.416+.078*T-.084*Rise+(1.+V)*(.377+.243*Rise);
                     }
                 }
                 else if(Kind==Taillamp)
@@ -553,9 +571,9 @@ struct FCivicGr86Coach
                 else if(Kind==Grille)
                 {
                     const bool Upper=D0>.1;
-                    U0*=Civic?(Upper?.977:.889)*(1.-(Upper?.017:.106)*V):.851*(1.-.104*V);
-                    V0=(Civic?(Upper?.549:.816):.786)*V+(Civic?(Upper?.049:.013):.043);
-                    if(Civic&&Upper) V0+=.088*Sq(U);
+                    U0*=Civic?(Upper?.984:.908)*(1.-(Upper?.006:.084)*V):.854*(1.-.042*V);
+                    V0=(Civic?(Upper?.858:.816):.754)*V+(Civic?(Upper?-.011:.013):.043);
+                    if(Civic&&Upper) V0+=.044*Sq(U);
                 }
                 else { U0*=Civic?.703:.59; V0=V*.723-.103; }
                 return FVector2D(FMath::Clamp(U0,-.992,.992),FMath::Clamp(V0,-.992,.992));
@@ -624,8 +642,8 @@ struct FCivicGr86Coach
                         },FColor(161,163,166,116));
                     }
                     Strip([&](double T){
-                        return FVector2D(-.93+1.85*T,.70-.17*Sq(T)-.09*Ease((T-.87)/.13));
-                    },false,.35,16,Ice);
+                        return FVector2D(-.921+1.848*T,.667+.105*T-.21*Ease((T-.889)/.111));
+                    },false,.37,22,Ice);
                 }
                 else if(Front)
                 {
@@ -664,6 +682,15 @@ struct FCivicGr86Coach
             }
             if(Kind==Grille)
             {
+                if(Front&&Civic&&D0==0.)
+                {
+                    // The radiator is visible through the lower grille.
+                    // Fins sit behind the separate grille at a real depth.
+                    for(int I=0;I<12;++I) M.Patch(3,32,[&](int J,int K) {
+                        const double T=2.*K/31.-1.;
+                        return Inner(.816*T,-.685+I*.121+J*.016,7.62-.27*(J==1));
+                    },FColor(101,106,111,122));
+                }
                 for(int I=-3;I<=3;++I) for(int J=-10;J<10;++J) {
                     const double U=(J+.5*(I%2))/11.7,V=I/4.27;
                     if(FMath::Abs(U)>.89)continue;
@@ -679,14 +706,30 @@ struct FCivicGr86Coach
         if(Front)
         {
             const double Band=Civic?.637:.669;
-            const double Low=Civic?.652:.708;
-            const double Up=Civic?.417:.553;
-            Tile(-Up,Up,Band,1.,Civic?Grille:Painted,Paint);
+            const double Low=Civic?.718:.714;
             Tile(-Low,Low,0.,Band,Grille,Paint);
-            for(double Side:{-1.,1.})
+            for(double Side:{-1.,1.}) AirCurtain(Side,Low,Band);
+            if(Civic)
             {
-                Tile(Side>0.?Up:-1.,Side>0.?1.:-Up,Band,1.,Headlamp,Paint);
-                AirCurtain(Side,Low,Band);
+                // One inset dark grille-and-headlamp surround between
+                // two continuous stampings. All five spans meet on the
+                // exact same formed boundaries. The three openings are
+                // real wells; there is no floating strip across the lenses.
+                constexpr double In=.471,Out=.964,Lo=.696,Hi=.897;
+                Tile(-1.,1.,Band,Lo,Painted,Paint);
+                Tile(-1.,1.,Hi,1.,Painted,Paint);
+                Tile(-In,In,Lo,Hi,Grille,Black);
+                Tile(-Out,-In,Lo,Hi,Headlamp,Black);
+                Tile(In,Out,Lo,Hi,Headlamp,Black);
+                Tile(-1.,-Out,Lo,Hi,Painted,Paint);
+                Tile(Out,1.,Lo,Hi,Painted,Paint);
+            }
+            else
+            {
+                constexpr double Up=.553;
+                Tile(-Up,Up,Band,1.,Painted,Paint);
+                Tile(-1.,-Up,Band,1.,Headlamp,Paint);
+                Tile(Up,1.,Band,1.,Headlamp,Paint);
             }
             M.Patch(6,51,[&](int J,int K){
                 const double T=K/25.-1.;

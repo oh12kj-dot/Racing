@@ -570,7 +570,7 @@ namespace RoadArt
             {
                 // The S650 extractor interrupts the hood skin instead of
                 // painting vents on a flat sheet. The real unit is shallow.
-                const double L=D.Nose-69., R=L+20.7, U=.284;
+                const double L=D.Nose-69., R=L+20.7, U=.381;
                 Deck(D.Cowl,L,-1.,1.,26,65);
                 Deck(R,D.Nose,-1.,1.,29,65);
                 Deck(L,R,-1.,-U,14,29);
@@ -585,7 +585,7 @@ namespace RoadArt
                         return FVector((L+R)*.5+(R-L)*.5*Q/Rho,U*H/Rho,1.);
                     }
                     const FVector2D UV=ApertureRay(Q,H,.253);
-                    return FVector((L+R)*.5+9.55*UV.X,.259*(1.-.063*UV.X)*UV.Y,1.);
+                    return FVector((L+R)*.5+9.55*UV.X,.353*(1.-.063*UV.X)*UV.Y,1.);
                 };
                 PressPanel(*this,EPressFace::Deck,4,64,[&](int J,int K){
                     return FMath::Lerp(Edge(K,true),Edge(K,false),J/3.);
@@ -597,11 +597,11 @@ namespace RoadArt
                     return Skin(FMath::Lerp((L+R)*.5,UV.X,Fraction[J]),UV.Y*Fraction[J])+Z*Lift[J];
                 },Black,true);
                 M.Patch(9,27,[&](int J,int K){
-                    return Skin(FMath::Lerp(R-.83,L+.83,J/8.),.251*(K/13.-1.))-Z*1.69;
+                    return Skin(FMath::Lerp(R-.83,L+.83,J/8.),.344*(K/13.-1.))-Z*1.69;
                 },Inlet);
                 for(int J=0;J<5;++J) M.Patch(4,25,[&](int I,int K){
                     const double H=K/12.-1.;
-                    return Skin(L+4.18+J*3.21-I*.59,(.219-.004*J)*H)+Z*(.58-.49*I-.13*Sq(H));
+                    return Skin(L+4.18+J*3.21-I*.59,(.301-.004*J)*H)+Z*(.58-.49*I-.13*Sq(H));
                 },FColor(49,52,55,151));
                 for(int J=0;J<6;++J) M.Rod(Skin(L+1.48+J*2.95,0.)+Z*.57,
                     Skin(L+1.48+(J+1)*2.95,0.)+Z*.57,.58,Black,6);
@@ -898,14 +898,24 @@ namespace RoadArt
                     // The short A90 centre intake climbs up between the two
                     // narrow lamp tips. Carry the same lifted parting line
                     // under both lamps, not three identical low openings.
+                    if(Id==2)
+                    {
+                        // The two upper corners of the grille tilt in
+                        // under the straight brow. Keep its full width
+                        // lower down; the light tips meet it without a
+                        // vertical painted web between two square tiles.
+                        const double Tip=.088*Bell((T-.737)/.194)
+                            *Ease((V-.555)/.211)*Ease((1.-V)/.076);
+                        return FVector(Q,U-FMath::Sign(U)*Tip,V);
+                    }
                     if(Id!=0) return FVector(Q,U,V);
-                    const double Lift=.107*Ease((.366-T)/.139)+.027*Ease((T-.379)/.233)
+                    const double Lift=.146*Ease((.361-T)/.144)+.031*Ease((T-.379)/.233)
                         +.128*Ease((T-.803)/.116);
                     constexpr double Joint=.611;
                     const double Rise=V<Joint?Ease(V/Joint):1.-Ease((V-Joint)/(1.-Joint));
                     // The divider slopes in towards the nose above the sill.
                     // Offset both sides of the divider, never just one rim.
-                    const double Sweep=(.044-.133*V)*Ease(V/.091)*Ease((.693-V)/.144);
+                    const double Sweep=(.031-.116*V)*Ease(V/.091)*Ease((.693-V)/.137);
                     const double Part=Ease(T/.297)*Ease((.632-T)/.328);
                     return FVector(Q,U+FMath::Sign(U)*Sweep*Part,V+Lift*Rise);
                 }
@@ -925,7 +935,7 @@ namespace RoadArt
                 return Skin(C.X,C.Y,C.Z)-Sign*X*Depth;
             };
             enum EPort { Intake, Beam, Tail, Solid, Exhaust, SideVent };
-            const double LensPower=Front ? (Id==0?.303:Id==1?1.245:.263) :
+            const double LensPower=Front ? (Id==0?.303:Id==1?.964:.263) :
                 Id==0?.553:Id==1?.318:.246;
             const auto Cell=[&](double Left,double Right,double Bottom,double TopV,EPort Type) {
                 const double S=Left+Right>0.? 1.:-1.;
@@ -977,18 +987,25 @@ namespace RoadArt
                         return Tile(S*(.744*Out+.124*V-.063+.139*V*Out),.51+.471*V);
                     }
                     if(Type==Intake&&Id==0) {
-                        if(!Outer) return Tile(U*(.843-.101*V),.093+.853*V);
+                        if(!Outer) return Tile(U*(.838-.079*V),.107+.839*V);
                         // Rising shoulder, a radiused knee and a diagonal
                         // return towards the outer lip at splitter height.
                         const double Shoulder=Ease((Out-.28)/.68);
-                        const double High=.779+.117*Ease((Out+.918)/1.21)-.403*Shoulder;
-                        const double Low=-.641-.083*Ease((Out+.713)/1.501)+.074*Shoulder;
+                        const double High=.813+.101*Ease((Out+.918)/1.21)-.426*Shoulder;
+                        const double Low=-.701-.066*Ease((Out+.713)/1.501)+.067*Shoulder;
                         return Tile(S*(.924*Out-.032*V-.011),FMath::Lerp(Low,High,.5+.5*V));
                     }
                     if(Type==Intake && Id==2 && Bottom>.01) {
                         // Three straight edges meet at the GT grille knee.
-                        const double Corner=Sat((-.217-V)/.662);
-                        return Tile(U*(.915-.096*V-.203*Corner),.039+.842*V);
+                        const double Corner=Sat((-.282-V)/.697);
+                        return Tile(U*(.951-.035*V-.239*Corner),.088+.869*V);
+                    }
+                    if(Type==Intake && Id==2 && Front)
+                    {
+                        // The long centre slot is shallow and opens into
+                        // square corner intakes, each with its own throat.
+                        if(!Outer) return Tile(U*(.969-.075*V),-.115+.673*V);
+                        return Tile(S*(.868*Out+.103*V),-.024+.824*V+.064*Out);
                     }
                     if(Type==Beam)
                     {
@@ -996,7 +1013,7 @@ namespace RoadArt
                             // A90: a low fine nose sweeping up into a nearly
                             // level upper chord above the six reflectors.
                             const double Rise=Ease((Out+.612)/.725);
-                            const double BaseLine=-.617+.384*Rise-.164*Ease((Out-.54)/.348)
+                            const double BaseLine=-.592+.368*Rise-.152*Ease((Out-.54)/.348)
                                 -.226*Ease((-Out-.677)/.293);
                             const double Span=Height*(.121+.879*Rise);
                             return Tile(S*(.952*Out+.022*V),BaseLine+(1.+V)*Span);
@@ -1004,11 +1021,14 @@ namespace RoadArt
                         if(Id==1) {
                             // The Z lens is almond-shaped in plan and has a
                             // short, upswept point at either end in elevation.
-                            const double Arc=.348*Out-.032+.044*Sq(Out);
-                            return Tile(S*(.938*Out+.155*V),Arc+V*Height*(1.-.169*Sq(Out)));
+                            const double Arc=.312*Out-.097+.094*Sq(Out);
+                            return Tile(S*(.917*Out+.069*V),Arc+V*Height*(1.-.175*Sq(Out)));
                         }
-                        return Tile(S*((.851+.107*V)*Out+.026*V),.522+.041*Out+V*Height*(1.-.128*Out));
+                        return Tile(S*((.938+.022*V)*Out+.012*V),.566+.079*Out+
+                            V*Height*(1.-.049*Out));
                     }
+                    if(Type==Intake && Id==1 && Front)
+                        return Tile(U*(.963-.026*V),.043+.901*V);
                     const double Tilt=Type==Tail?.039*Out+.009:Type==Exhaust?-.135:
                         Id==2?(Outer?-.034+.097*Out:-.118):
                         0.;
@@ -1026,7 +1046,7 @@ namespace RoadArt
                 };
                 const double Power=Type==Exhaust ? (Id==2?.52:1.) :
                         IsLight ? LensPower : Type==SideVent?.679:
-                        Id==1?.16:Id==0?(Outer?.234:.170):Bottom>.01?.116:.236;
+                        Id==1?.16:Id==0?(Outer?.234:.170):Bottom>.01?.113:Outer?.218:.136;
                 constexpr int Slats=80;
                 // Follow a ray from the centre through the outer tile.
                 // Uniform angular steps *before* a signed power used to
@@ -1123,15 +1143,17 @@ namespace RoadArt
                             Optics.Projector(M,Inside(U*S,-.06,2.84),X+Y*S*.36+Z*.14,2.16);
                         if(Id==1)
                         {
-                            // RZ34: unrelated upper and lower eyebrow arcs,
-                            // dark projector shelf and amber outside return.
-                            for(double Dir:{-1.,1.}) M.Patch(5,28,[&](int J,int K){
-                                const double T=K/27.,W=J/2.-1.;
-                                const double H=.04+.113*FMath::Sin(T*UE_DOUBLE_PI);
-                                const double Arc=.251+.426*FMath::Sin((.071+.893*T)*UE_DOUBLE_PI);
-                                const double U=Dir>0.?-.342+.983*T:-.587+1.085*T;
-                                return Inside(S*U,Dir*(Arc+H*W),2.14+.277*Sq(W));
-                            },Ice);
+                            // The real RZ34 uses two separate frosted half-moon
+                            // light guides within a single lens, not a round
+                            // outline. Thin out before both recessed tips.
+                            for(double Dir:{-1.,1.}) M.Patch(5,36,[&](int J,int K){
+                                const double T=K/35.,W=J/2.-1.;
+                                const double Rise=FMath::Sin(T*UE_DOUBLE_PI);
+                                const double H=.027+.106*Rise;
+                                const double Arc=Dir*(.21+.436*Rise);
+                                const double U=(Dir>0.?-.78:-.83)+(Dir>0.?1.57:1.62)*T;
+                                return Inside(S*U,Arc+.042*(T-.5)+H*W,1.51+.623*Sq(W));
+                            },FColor(166,180,187,104));
                             M.Patch(5,17,[&](int J,int K){
                                 const double T=K/16.,V=J/2.-1.;
                                 return Inside(S*(.613+.117*T+.072*V),-.28+.597*T,2.04+.26*Sq(V));
@@ -1244,15 +1266,15 @@ namespace RoadArt
                 }
                 else if(Type==Intake || Type==SideVent)
                 {
-                    if(Id==2 && Bottom>.01)
+                    if(Front && Id==2 && Bottom>.01)
                     {
                         for(double Side:{-1.,1.}) {
                             for(int K=0;K<6;++K) {
                                 const double H=K/6.;
-                                M.Rod(Inside(Side*(.55+.12*H),-.68+1.32*H,2.5),
-                                    Inside(Side*(.57+.12*H),-.46+1.32*H,2.5),1.44,Hide,7);
+                                M.Rod(Inside(Side*(.764+.037*H),-.68+1.32*H,2.5),
+                                    Inside(Side*(.77+.044*H),-.46+1.32*H,2.5),1.20,Hide,7);
                             }
-                            M.Rod(Inside(Side*.55,-.68,2.5),Inside(Side*.83,-.55,2.5),1.1,Hide,7);
+                            M.Rod(Inside(Side*.764,-.68,2.5),Inside(Side*.943,-.55,2.5),.98,Hide,7);
                         }
                     }
                     if(Id==1)
@@ -1309,10 +1331,10 @@ namespace RoadArt
                     }
                 }
             };
-            const double Band=Front ? Id==2?.366:Id==1?.663:.611 : Id==2?.542:Id==1?.65:.608;
+            const double Band=Front ? Id==2?.366:Id==1?.689:.611 : Id==2?.542:Id==1?.65:.608;
             const double TopBand=Id==1 && !Front?.9:1.;
-            const double Split=Front?(Id==0?.304:Id==1?.599:.562):Id==0?.408:Id==1?.36:.47;
-            const double Centre=Front?(Id==0?.274:Id==1?.456:.594):Id==0?.258:Id==1?.306:.467;
+            const double Split=Front?(Id==0?.304:Id==1?.642:.562):Id==0?.408:Id==1?.36:.47;
+            const double Centre=Front?(Id==0?.274:Id==1?.679:.738):Id==0?.258:Id==1?.306:.467;
             const double Lower=Front ? Band : Id==0?.300:Id==1?.305:.311;
             Cell(-Split,Split,0.,Lower,Front?Intake:Solid);
             if(!Front) Cell(-1.,1.,Lower,Band,Solid);
@@ -1340,14 +1362,18 @@ namespace RoadArt
                     const double H[]={1.42,.941,.04,-1.83,-2.29,-2.31};
                     return At(U,.008+Raise*(1.-Ease(J/3.)),-Depth[J]*Sill)+Z*(H[J]*(.045+.955*Sill));
                 },Black);
-                if(Id==2) for(double S:{-1.,1.}) {
-                    // A short side-facing intake with a rigid sill under
-                    // its throat, not a dark diagonal line across the nose.
-                    M.Patch(5,19,[&](int J,int K) {
-                        const double T=K/18.,W=J/2.-1.;
-                        const double A=.923-.022*T+.011*W;
-                        return At(S*A,.049+.235*T,-.36-.21*(1.-Sq(W)));
-                    },Black);
+                if(Id==2)
+                {
+                    // The steel hood shuts across the width of the face
+                    // at the shallow brow. Tie the seam to the curved die.
+                    for(int K=0;K<60;++K)
+                    {
+                        const auto Shut=[&](int I) {
+                            const double U=.76*(I/30.-1.);
+                            return At(U,.965-.029*Sq(U/.76),-.062);
+                        };
+                        M.Line(Shut(K),Shut(K+1),X,.123,Hide);
+                    }
                 }
                 return;
             }
