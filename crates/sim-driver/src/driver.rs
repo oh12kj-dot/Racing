@@ -1568,7 +1568,7 @@ impl Driver {
             let grid = if self.centre_grid {
                 GridLane::CentrePaired
             } else if (self.green_prep.enabled || self.road_grid) && obs.track.name() == "Aoyama Ring" {
-                GridLane::Paired
+                if self.road_grid {GridLane::Paired} else {GridLane::Staggered}
             } else {
                 GridLane::Reference
             };
@@ -1608,7 +1608,7 @@ impl Driver {
             // road grid. A Formula car may instead continue an existing
             // side-by-side fight: its paired lanes share a lateral origin,
             // unlike the row-dependent corrections on staggered grids.
-            let handover = (self.road_grid || (self.centre_grid && !self.start_yield_over))
+            let handover = (self.road_grid || ((self.centre_grid || self.green_prep.enabled) && !self.start_yield_over))
                 && paired_start && view_fresh && view.is_complete()
                 && merge_span.is_some() && self.planner.lane_merge_wanted(obs.track, s_p, v);
             let shoulder = if handover
