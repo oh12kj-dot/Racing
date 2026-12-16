@@ -2362,6 +2362,25 @@ impl EngagementMachine {
                 (0,0.,0.,0.,0.,0.,0.)
             });
             eprintln!("abort_witness,{},{:.3},{:?}",i.tick,s,abort_witness);
+            if std::env::var_os("RACING_TRACE_CONTRACT").is_some() &&
+                (2920.0..2980.0).contains(&s) {
+              let fdata=(0..=396).map(|k| {
+                  let ds=k as f64;
+                  let x=track.wrap_s(s+ds);
+                  let f=track.frame_at(x);
+                  let (r,l)=env.corridor.limit_bounds(x);
+                  (ds,env.trajectory.t_at(x),f.curvature,f.width_left,f.width_right,r,l,
+                     i.speed_profile.v_at(x),
+                     env.envelope.max_lat_accel(i.speed_profile.v_at(x).min(v),0.0,1.0,1.0))
+              }).collect::<Vec<_>>();
+              let cars=i.view.cars().iter().map(|c| {
+                   (c.id+1,track.signed_delta_s(s,c.s),c.t,c.s_dot,c.t_dot,c.half_length,c.half_width,c.yaw_rel)
+              }).collect::<Vec<_>>();
+              eprintln!("contract,{},{:.5},{:.5},{:.5},{:.5},{},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:?},{:?}",
+                i.tick,s,v,i.perceived.t,yaw,opp.id+1,q_hold,offset,l_trans,d_x,ret_len,env.reaction_time,age,
+                env.ego_half_length,env.ego_half_width,fdata,cars);
+            }
+
 
             eprintln!("admission,{},{:.3},{:.3},{:.3},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:?},{:?},{:?},{},{:?}",
             i.tick,s,i.perceived.t,v*3.6,opp.id+1,q_hold,offset,l_trans,d_x,stop,span,ret_len,
@@ -2693,6 +2712,25 @@ impl EngagementMachine {
                 (0,0.,0.,0.,0.,0.,0.)
             });
             eprintln!("abort_witness,{},{:.3},{:?}",i.tick,s,abort_witness);
+            if std::env::var_os("RACING_TRACE_CONTRACT").is_some() &&
+                (2920.0..2980.0).contains(&s) {
+              let fdata=(0..=396).map(|k| {
+                  let ds=k as f64;
+                  let x=track.wrap_s(s+ds);
+                  let f=track.frame_at(x);
+                  let (r,l)=env.corridor.limit_bounds(x);
+                  (ds,env.trajectory.t_at(x),f.curvature,f.width_left,f.width_right,r,l,
+                     i.speed_profile.v_at(x),
+                     env.envelope.max_lat_accel(i.speed_profile.v_at(x).min(v),0.0,1.0,1.0))
+              }).collect::<Vec<_>>();
+              let cars=i.view.cars().iter().map(|c| {
+                   (c.id+1,track.signed_delta_s(s,c.s),c.t,c.s_dot,c.t_dot,c.half_length,c.half_width,c.yaw_rel)
+              }).collect::<Vec<_>>();
+              eprintln!("contract,{},{:.5},{:.5},{:.5},{:.5},{},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:?},{:?}",
+                i.tick,s,v,i.perceived.t,yaw,opp.id+1,q_hold,offset,l_trans,d_x,ret_len,env.reaction_time,age,
+                env.ego_half_length,env.ego_half_width,fdata,cars);
+            }
+
 
             eprintln!("admission,{},{:.3},{:.3},{:.3},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:?},{:?},{:?},{},{:?}",
             i.tick,s,i.perceived.t,v*3.6,opp.id+1,q_hold,offset,l_trans,d_x,stop,span,ret_len,
