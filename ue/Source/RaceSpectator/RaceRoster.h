@@ -6,7 +6,8 @@
 // 2026-12-15): ordinary names carried by very many people, not specific real persons. At every race
 // start SetSeed() draws 24 distinct surnames from the pool below, seeded by the race seed, so each
 // race fields a partly different set of drivers and the assignment of names to cars changes; a given
-// -SimAppSeed= always reproduces the same field. Teams stay fixed per car.
+// -SimAppSeed= always reproduces the same field. Every nation has four surnames in the pool (2026-12-16),
+// so the draw favors no nation over another. Teams stay fixed per car.
 // The liveries live here too, so the tower stripe, the helmets and the car paint share one table.
 
 #include "CoreMinimal.h"
@@ -160,9 +161,23 @@ namespace RaceRoster
 		{TEXT("Murphy"),     TEXT("マーフィー"),    TEXT("Jack"),     TEXT("Ava"),      &Nations::IRL},
 		{TEXT("Kelly"),      TEXT("ケリー"),        TEXT("Sean"),     TEXT("Aoife"),    &Nations::IRL},
 		{TEXT("Byrne"),      TEXT("バーン"),        TEXT("Cillian"),  TEXT("Niamh"),    &Nations::IRL},
+		// One more common surname for each nation that had three (2026-12-16): every nation now has
+		// four surnames, so the per-race draw favors no nation. Appended at the end on purpose: the
+		// spoken surname clips are keyed by pool index, and existing indices must not shift.
+		{TEXT("Sato"),       TEXT("サトウ"),        TEXT("Haruto"),   TEXT("Mei"),      &Nations::JPN},
+		{TEXT("Johansen"),   TEXT("ヨハンセン"),    TEXT("Marius"),   TEXT("Ingrid"),   &Nations::NOR},
+		{TEXT("Larsson"),    TEXT("ラーション"),    TEXT("Anton"),    TEXT("Elin"),     &Nations::SWE},
+		{TEXT("Christensen"),TEXT("クリステンセン"),TEXT("Frederik"), TEXT("Freja"),    &Nations::DNK},
+		{TEXT("Jarvinen"),   TEXT("ヤルヴィネン"),  TEXT("Aleksi"),   TEXT("Aino"),     &Nations::FIN},
+		{TEXT("Smit"),       TEXT("スミット"),      TEXT("Daan"),     TEXT("Sophie"),   &Nations::NLD},
+		{TEXT("Wozniak"),    TEXT("ヴォズニャク"),  TEXT("Kacper"),   TEXT("Zofia"),    &Nations::POL},
+		{TEXT("Costa"),      TEXT("コスタ"),        TEXT("Tiago"),    TEXT("Maria"),    &Nations::POR},
+		{TEXT("Choi"),       TEXT("チェ"),          TEXT("Seojun"),   TEXT("Seoyeon"),  &Nations::KOR},
+		{TEXT("Sharma"),     TEXT("シャルマ"),      TEXT("Kabir"),     TEXT("Diya"),    &Nations::IND},
+		{TEXT("Sullivan"),   TEXT("サリヴァン"),    TEXT("Luke"),     TEXT("Ava"),      &Nations::IRL},
 	};
 	inline constexpr int32 PoolCount = int32(UE_ARRAY_COUNT(Pool));
-	static_assert(PoolCount >= 24, "the pool must field a full grid");
+	static_assert(PoolCount == 64, "16 nations x 4 surnames: no nation is favored in the draw");
 	static_assert(UE_ARRAY_COUNT(Liveries) == 24, "one livery per car");
 
 	// Teams stay fixed per car (index = car id); only the drivers rotate between races.
