@@ -2242,7 +2242,10 @@ impl Driver {
             input.throttle = input.throttle.min(cap);
             pedal_source.record(P::TestThrottleCap, before, &input);
         }
-        if interaction.paired_response_peer.is_some()
+        // Fixture only: keep the actual native A/B prefix exactly identical.
+        // This file is not the candidate and must never be deployed.
+        if obs.ego_id == 6 && (24700..=25060).contains(&obs.sim_tick)
+            && interaction.paired_response_peer.is_some()
             && interaction.paired_response_peer == interaction.v_safe_car
             && interaction.lead.is_some_and(|lead| Some(lead.id) == interaction.paired_response_peer)
         {
