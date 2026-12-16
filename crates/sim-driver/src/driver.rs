@@ -1646,30 +1646,54 @@ impl Driver {
                     yield_is_parallel = result.is_some_and(|(_, id)| {
                         let Some(car) = view.relative_cars(obs.track).find(|c| c.id == id)
                         else { return false };
+                        let ego_yaw = wrap_angle(perceived.heading_error
+                            + obs.trajectory.heading_offset_at(s_p));
+                        let ego_extent = crate::traffic_gate::projected_half_extents(
+                            obs.ego_half_length, obs.ego_half_width, ego_yaw,
+                        );
+                        let open_ahead = |length: f64| !view.relative_cars(obs.track).any(|c| {
+                            c.id != id && c.ds > 0.0 && c.ds <= v + length
+                        });
+                        let ordinary_running = view_fresh && view.is_complete()
+                            && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
+                            && intent.avoidance.is_none()
+                            && !near_hazard.is_some_and(|h| h.yellow)
+                            && interaction.v_safe >= v;
+                        // A GT3 on the adjacent lane may already be moving away.
+                        // The solo line passing through our lane does not, by
+                        // itself, make that car an imminent cut-in. The planner
+                        // can lift only if StartYield is the sole binding cap.
+                        if self.green_prep.enabled && !self.road_grid && ordinary_running
+                            && ego_yaw.abs() < 0.15 && open_ahead(ego_extent.0)
+                            && self.planner.lateral_path().is_some_and(|(_, path)| {
+                                let crate::lateral::LateralPath::Lane(_) = path else {
+                                    return false;
+                                };
+                                let bias = perceived.t - obs.trajectory.t_at(s_p) - path.dt(obs.track, s_p);
+                                departing_launch_clear(
+                                    (perceived.t, ego_t_dot), v, ego_extent, tau, &car,
+                                    || view.relative_cars(obs.track),
+                                    |dt| {
+                                        let at = obs.track.wrap_s(s_p + v * dt);
+                                        let t = obs.trajectory.t_at(at) + path.dt(obs.track, at) + bias;
+                                        let (right, left) = obs.corridor.white_bounds(at);
+                                        (right..=left).contains(&t).then_some(t)
+                                    },
+                                )
+                            })
+                        {
+                            return true;
+                        }
                         if !parallel_launch_neighbour(
                             perceived.t, ego_t_dot, v,
                             obs.ego_half_length, obs.ego_half_width, &car,
                         ) {
                             return false;
                         }
-                        // Preserve the original isolated-pair release.
-                        // Extend it only to bodies genuinely abreast: a
-                        // neighbouring car already ahead could still cross.
-                        let ego_yaw = wrap_angle(perceived.heading_error
-                            + obs.trajectory.heading_offset_at(s_p));
-                        let ego_extent = crate::traffic_gate::projected_half_extents(
-                            obs.ego_half_length, obs.ego_half_width, ego_yaw,
-                        );
-                        let open_ahead = !view.relative_cars(obs.track).any(|c| {
-                            c.id != id && c.ds > 0.0 && c.ds <= v + obs.ego_half_length
-                        });
-                        let isolated = (280.0..=345.0).contains(&perceived.s) && open_ahead;
-                        isolated || (
-                            view_fresh && view.is_complete()
-                            && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
-                            && intent.avoidance.is_none()
-                            && !near_hazard.is_some_and(|h| h.yellow)
-                            && interaction.v_safe >= v
+                        // Preserve the original isolated-pair and abreast releases.
+                        let isolated = (280.0..=345.0).contains(&perceived.s)
+                            && open_ahead(obs.ego_half_length);
+                        isolated || (ordinary_running
                             && self.planner.lateral_path().is_some_and(|(_, path)| {
                                 let crate::lateral::LateralPath::Lane(lane) = path else {
                                     return false;
@@ -1896,7 +1920,13 @@ impl Driver {
                     if side.abs() < width
                         && (side + (car.t_dot - lateral) * interaction.tau).abs() < width
                         && (interaction.closing_before_response(lead, perceived.speed, decel)
-                            || (self.road_grid && interaction.coast_exhausts_gap(lead, perceived.speed, decel)))
+                            || (self.road_grid && interaction.coast_exhausts_gap(lead, perceived.speed, decel))
+                            // Even a steady leader can be too close behind a
+                            // staggered start. Do not throw away the normal
+                            // brake request while its bumper reserve is closing.
+                            || (held_gt3_grid && lead.gap > 0.0 && perceived.speed - lead.speed > 1.0
+                                && lead.gap < crate::interaction::D0_M
+                                    + (perceived.speed - lead.speed) * interaction.tau))
                     {
                         plan.gap_coast = false;
                     }
@@ -3555,6 +3585,49 @@ fn parallel_launch_neighbour(
         && side.abs() - 1.25 * closing > (half_width + car.half_width + 1.55).max(3.70)
 }
 
+/// A departing launch neighbour is neither alongside nor a following target.
+/// Keep the normal yield unless the bodies retain a braking reserve throughout
+/// the response window, and no third car or track edge consumes our own lane.
+fn departing_launch_clear<I>(
+    (t, t_dot): (f64, f64),
+    speed: f64,
+    (ego_l, ego_w): (f64, f64),
+    tau: f64,
+    peer: &crate::perception::PerceivedCar,
+    cars: impl Fn() -> I,
+    lane: impl Fn(f64) -> Option<f64>,
+) -> bool
+where
+    I: Iterator<Item = crate::perception::PerceivedCar>,
+{
+    use crate::interaction::D0_M;
+    let (peer_l, peer_w) = crate::traffic_gate::projected_half_extents(
+        peer.half_length, peer.half_width, peer.yaw_rel,
+    );
+    let gap = peer.ds - ego_l - peer_l;
+    let dv = peer.s_dot - speed;
+    let lag = tau + START_T_LAG_S;
+    if gap + dv.min(0.0) * lag <= D0_M || peer.yaw_rel.abs() >= 0.15 {
+        return false;
+    }
+    let side = peer.t - t;
+    let closure = ((t_dot - peer.t_dot) * side.signum()).max(0.0);
+    let lateral = side.abs() - ego_w - peer_w - START_PAD_M;
+    let stays_apart = lateral > lag * closure.max(0.01) && dv > -2.0;
+    let opening = gap + dv * lag >= D0_M + speed * START_T_LAG_S && dv > 0.0;
+    (stays_apart || opening) && [0.0, 0.5 * lag, lag].into_iter().all(|dt| {
+        let Some(aim) = lane(dt) else { return false };
+        !cars().filter(|c| c.id != peer.id).any(|c| {
+            let (l, w) = crate::traffic_gate::projected_half_extents(
+                c.half_length, c.half_width, c.yaw_rel,
+            );
+            let ds = c.ds + (c.s_dot - speed) * dt;
+            ds > -ego_l - l && ds < ego_l + l + speed * START_T_ACC_S
+                && (c.t + c.t_dot * dt - aim).abs() < ego_w + w + START_PAD_M
+        })
+    })
+}
+
 /// Check one second of the held launch lane and a possible permitted merge.
 /// The selected start-yield car has actually to overlap our longitudinal
 /// footprint. A vehicle ahead, a converging peer, a blocked route or an
@@ -3696,6 +3769,31 @@ mod start_yield_tests {
             half_length: 2.3,
             half_width: 1.0,
         }
+    }
+
+    #[test]
+    fn a_departing_launch_peer_needs_space_and_an_unblocked_own_lane() {
+        let neighbour = car(1, 9.0, 2.0, 40.4);
+        let beside = car(2, -2.0, -2.2, 40.0);
+        let clear = |c: PerceivedCar, other: Option<PerceivedCar>, open: bool| {
+            departing_launch_clear(
+                (-2.0, 0.0), 40.0, (2.3, 1.0), 0.40, &c,
+                || std::iter::once(c).chain(other),
+                |dt| (open || dt < 0.5).then_some(-2.0),
+            )
+        };
+        assert!(clear(neighbour, None, true));
+        assert!(!clear(neighbour, Some(beside), true));
+        assert!(!clear(neighbour, None, false));
+        assert!(!clear(car(1, 6.5, 2.0, 40.4), None, true));
+        assert!(!clear(car(1, 9.0, 2.0, 36.0), None, true));
+        let mut crossing = neighbour;
+        crossing.t_dot = -3.0;
+        assert!(!clear(crossing, None, true));
+        crossing.ds = 15.0;
+        assert!(clear(crossing, None, true)); // already clear and pulling away
+        crossing.yaw_rel = -0.25;
+        assert!(!clear(crossing, None, true));
     }
 
     #[test]
