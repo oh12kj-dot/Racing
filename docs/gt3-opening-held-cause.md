@@ -274,3 +274,16 @@ W5/57631 another real but different grant gives one clean gain and
 already fails a whole-lap regression: low triples0.4 ->2.0 and
 hard12 ->16. The positive opening proofs cannot by themselves
 justify release even within wet GT3.
+
+Full wet independent paired 547197 is now complete. Narrow opening
+versus native 2ae baseline: W5 triples 3.2 ->2.2s, hard32->18,
+peak181.35->166.35 kN, passes4->5, 24/24; centre-off60.78->83.63s.
+W8 triples3.2->1.0, hard30->14, same peak fall, passes5->4,
+24/24 and 24 mandatory legal stops; centre-off57.43->65.23s.
+The changed W5 downstream excursions cluster in actual moving/aborted
+holds in sectors around s2066 and s3314, not the grid release itself.
+This independent outcome verifies both a genuine opening benefit and
+the still-missing late route contract. W5/57631 remains an actual
+second independent +135s hard-impact regression, therefore these
+positive subsets do not qualify the variant. All diagnostics were
+private; no live branch or shortcut was altered.
