@@ -12,6 +12,7 @@ def cases(path):
         vals=list(map(float,a[3:14]))
         sample=int(a[14].removeprefix('Some(').removesuffix(')'))
         clear=a[15]=='true'
+        if ']],[' not in a[16] or not a[16].endswith(']'):continue
         fr,peers=a[16].split(']],[')
         yield tick,car,vals,sample,clear,np.array(ast.literal_eval(fr+']]')),ast.literal_eval('['+peers)
 
@@ -21,7 +22,23 @@ def shapes(vals,f):
     # Both native curves share the same initial state and tracking error.
     err=t-z[0]
     assert abs(z[0]-h[0])<1e-8
-    return {'stock zero':(z+err,zk),'keep observed shoulder, then return':(h+err,hk)}
+    # C² phase reshaping inside the same stock Lane transaction: both
+    # endpoints and the handoff station/owner are identical to stock.
+    # Never migrate across the reference or add a later shoulder owner.
+    u=np.clip(x/L,0.,1.)
+    f=u*u*u*(10.+u*(-15.+6.*u))
+    held=h-z
+    bump=np.where(x<L,held*(1.-f),0.)
+    held_release=z+bump+err
+    def curvature(y):
+        d=np.gradient(y,x,edge_order=2)
+        a=np.arctan2(d,1-k*y)
+        return (k+np.gradient(a,x,edge_order=2))/np.hypot(1.-k*y,d)
+    return {
+        'stock zero': (z+err,zk),
+        'retain within original handoff': (held_release, zk+curvature(held_release)-curvature(z+err)),
+        'keep observed shoulder, then return': (h+err,hk),
+    }
 
 def screen(row,name,h,ordinary=True, *, residual=None):
     tick,car,vals,sample,clear,f,peers=row
@@ -66,6 +83,50 @@ def screen(row,name,h,ordinary=True, *, residual=None):
                 note('peer',dt,reach,oid)
     return events,tuple(round(n,3) for n in mins)
 
+def actual_stock_and_shadow(row,drive,name='retain within original handoff'):
+    tick,car,vals,sample,clear,f,peers=row
+    s,t,v,psi,g,L,R,react,hl,hw,_=vals
+    x,ref,k,wl,wr,lo,hi,z,side,zk,hk,p,grip=f.T
+    later={(int(q['tick'])+120,int(q['car'])):q for q in csv.DictReader(Path(drive).open(encoding='utf8'))}
+    known={q[0]:q[5:7] for q in peers}
+    known[car]=(hl,hw)
+    # Actual native positions are evaluation only. Policy can never see
+    # these at admission. An unknown-body peer gets an upper envelope.
+    if not clear:return None
+    shape,cpath=shapes(vals,f)[name]
+    gdiff=shape-shapes(vals,f)['stock zero'][0]
+    slope=np.gradient(gdiff,x,edge_order=2)
+    result=[]
+    for world in sorted({k[0] for k in later if k[1]==car and k[0]>=tick}):
+        own=later[world,car]
+        xx=float(own['s'])-s
+        if xx<0:continue
+        if xx>L+23.:break
+        y0=float(own['t']); yaw=abs(float(own['heading'])); speed=float(own['v'])/3.6
+        y1=y0+float(np.interp(xx,x,gdiff))
+        yaw1=yaw+abs(math.atan(float(np.interp(xx,x,slope))))
+        if abs(xx)>x[-1]:break
+        v_lim=float(np.interp(xx,x,grip))
+        curv1=float(np.interp(xx,x,cpath))
+        bounds=[float(np.interp(xx,x,n)) for n in (wl,wr)]
+        arms=[]
+        for center,angle in ((y0,yaw),(y1,yaw1)):
+            a=abs(math.cos(angle))*hl+abs(math.sin(angle))*hw
+            b=abs(math.cos(angle))*hw+abs(math.sin(angle))*hl
+            physical_rear=[]
+            for oid in range(1,25):
+                if oid==car or (world,oid) not in later:continue
+                p0=later[world,oid]
+                s1=float(p0['s']);t1=float(p0['t']);psi1=abs(float(p0['heading']))
+                h1,w1=known.get(oid,(2.504,1.03))
+                a1=h1*abs(math.cos(psi1))+w1*abs(math.sin(psi1))
+                b1=w1*abs(math.cos(psi1))+h1*abs(math.sin(psi1))
+                physical_rear.append((max(abs(s1-(s+xx))-a-a1,abs(t1-center)-b-b1),oid))
+            arms.append((min(bounds[0]-center-b,bounds[1]+center-b),min(physical_rear)))
+        result.append((world,xx,y0,y1,float(own['v']),float(own['br']),float(own['steer']),
+                       float(own['hit']),v_lim-speed*speed*abs(curv1),*arms))
+    return result
+
 def compare(path):
     rows=list(cases(path))
     unique={}
@@ -76,11 +137,18 @@ def compare(path):
         tick,car,v,sample,clear,fr,peers=row
         if abs(v[4])<.1:continue
         complete=(v[5]+v[6])/v[2]-(tick-sample)/60.
-        results=[(n,screen(row,n,0.6,False),screen(row,n,0.6,True),screen(row,n,complete,True)) for n in shapes(v,fr)]
+        results=[(n,screen(row,n,0.6,False),screen(row,n,0.6,True),screen(row,n,(v[5]/v[2]-(tick-sample)/60.) if n=='retain within original handoff' else complete,True)) for n in shapes(v,fr)]
         print(tick,car,round(v[0],2),clear,'g-L-R',tuple(round(x,2) for x in v[4:7]),round(complete,2),results)
     return rows
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('trace');a=p.parse_args()
-    compare(a.trace)
+    p=argparse.ArgumentParser();p.add_argument('trace');p.add_argument('--drive');p.add_argument('--car',type=int,default=1);a=p.parse_args()
+    rows=compare(a.trace)
+    if a.drive:
+        witness=next((r for r in rows if r[1]==a.car and r[4]),None)
+        if witness:
+            data=actual_stock_and_shadow(witness,a.drive)
+            print('stock-world fitted pair',len(data),'states',data[0],data[-1])
+            print('stock min paint,peer', min(q[-2][0] for q in data),min(q[-2][1] for q in data))
+            print('shadow min paint,peer,grip',min(q[-1][0] for q in data),min(q[-1][1] for q in data),min(q[-3] for q in data))
 
