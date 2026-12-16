@@ -1743,6 +1743,18 @@ impl Driver {
                         let n=(len.max(dh+ret)+3.).ceil() as usize;
                         let trace=clear || obs.sim_tick%12==0;
                         if trace {
+                            // Diagnostic only. Compare measured peer kinematics and
+                            // the existing normal lead model on exactly the same view.
+                            if clear && std::env::var_os("RACING_TRACE_ZERO_PREDICTORS").is_some() {
+                                let model_rows=view.relative_cars(obs.track).filter(|c|c.ds.abs()<100.).map(|c| {
+                                    let (decel, pace)=self.lead_model.raw_decel_pace(c.id).unwrap_or((0.,1.));
+                                    let s0=obs.track.wrap_s(s_p+c.ds);
+                                    let guide=crate::predictive::lead_trajectory_braking(
+                                        &pred_ctx,obs.track,s0,c.s_dot,pace,crate::predictive::LeadMode::Normal,decel);
+                                    (c.id+1,decel,pace,guide)
+                                }).collect::<Vec<_>>();
+                                eprintln!("zero_predict,{},{},{:?}",obs.sim_tick,obs.ego_id+1,model_rows);
+                            }
                             let route=(0..=n).map(|j| {
                                 let ds=j as f64;
                                 let at=obs.track.wrap_s(s_p+ds);

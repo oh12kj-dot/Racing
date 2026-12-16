@@ -253,3 +253,22 @@ It does not mean the next six frames are inherently dangerous and it does
 not mean shortening the check grants a safe fallback. Robust change must
 maintain a feasible continuation or risk-reducing braking branch at every
 decision, with the current path and its pedal constraint committed together.
+
+### Existing LeadModel is advisory, not a release certificate
+
+`RACING_TRACE_ZERO_PREDICTORS=1` adds no simulation effect: four 26s
+`zeroModel` driving CSVs match the previous 149,760 rows byte-for-byte.
+Matched peer samples (up to 100 m away, 267–296 per case at reaction) compare
+constant observed velocity, signed observed LeadModel trend with the
+existing one-second hold, and existing stock normal lead predictor.
+The signed trend improves median at reaction from .62–.73m to .26–.31m,
+but worsens p90 in seeds 42 and 40493 (1.47→1.76m, 1.35→1.40m).
+Among the close 15–19 peer samples per seed the reaction p90 also worsens
+in 42 (1.66→2.05m) and 66231 (1.51→1.52m).
+At decision+1s, the all-peer per-case p90 is 5.52–6.98m constant,
+8.04–9.90m signed trend, and 8.25–9.60m stock normal lead trajectory.
+At the eventual return horizon both alternative models worsen p90 in all
+four cases. This comparison is on the same per-case matched sample set
+and is not a claim to remove conservative existing brakes. The estimated
+rolling speed trend provides an advisory cue before ordinary braking,
+but does not establish a safe future merge or enable any actuator change.
