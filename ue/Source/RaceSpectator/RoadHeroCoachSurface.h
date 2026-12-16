@@ -29,6 +29,8 @@ inline bool HeroRoadView(HeroRoadModel Model,bool Passenger,FVector& Eye,FVector
     Target=FVector(320.,Passenger?Y0-18.:Eye.Y,R8?63.:69.);
     return true;
 }
+#include "RoadR35Measured.h"
+#include "RoadR8Measured.h"
 namespace HeroRoad
 {
     inline const FColor Satin(103,111,119,128), Seal(27,31,36,135), Alcantara(63,67,72,203),
@@ -192,9 +194,11 @@ namespace HeroRoad
         // and the light-sensitive ridge ran across the nose like a box lid.
         // Form the rolls before cutting any lights or radiator mouths, so
         // all three panels, plus the recessed hardware, share the same die.
-        FVector Surface(double Q,double U,double V) const
+        FVector Surface(double Q,double U,double V,bool UseMeasure=true) const
         {
             const bool FrontEnd=Q>0.;
+            const double FrameDraw=UseMeasure&&R8()&&FrontEnd&&Q>Front-27.?
+                R8Measured::SingleframeProjection(U,V)*Ease((Q-Front+27.)/27.):0.;
             const double Reach=FrontEnd?Front:-Rear;
             const double Distance=Reach-FMath::Abs(Q);
             const double Corner=Ease((FMath::Abs(Q)-F.Axle-41.)/18.);
@@ -254,6 +258,15 @@ namespace HeroRoad
                     const double High=Ease((A-.637)/.297)*Ease((Q-164.)/26.)*Ease((V-.615)/.361);
                     const double Crown=84.14-.34*(X0-166.)+.00078*Sq(X0-166.);
                     Z0=FMath::Lerp(Z0,FMath::Lerp(S.Sill,Crown,V),High);
+                    // Triangulated Premium side trim centres, cm:
+                    // lip side (205.9,82.6,22.4), running outer (200.1,87.4,42.8).
+                    // Continue this lower-corner return into the SIDE, not
+                    // just the fascia, to keep the wheel-side seam sealed.
+                    const double Wrap=Ease((A-.768)/.232)*Ease((Q-177.)/(Front-177.));
+                    const double Low=Bell((V-.171)/.151),RunBand=Bell((V-.444)/.152);
+                    X0-=Wrap*(8.41*Low+13.88*RunBand);
+                    Y0+=FMath::Sign(U)*Wrap*(4.48*Low+6.28*RunBand);
+                    Z0+=Wrap*(-.92*Low+1.45*RunBand);
                 }
             }
             if(!FrontEnd && Distance<41.) {
@@ -288,15 +301,87 @@ namespace HeroRoad
                     Z0=FMath::Lerp(Z0,FMath::Lerp(S.Sill,S.Mid,V),Land);
                 }
             }
+            if(UseMeasure&&R8()&&FrontEnd)
+            {
+                // R8 engineering side/plan views place the outer headlamp
+                // and cooler roughly 20 cm behind the original model.
+                // Compress the final longitudinal run with a monotone
+                // map, fixed tangent at the wheel envelope and exact
+                // junction to the reshaped end. That corrects the whole
+                // side/upper crease rather than sinking the lamp alone.
+                const double Fixed=F.Axle+F.FrontRadius+5.65;
+                if(X0>Fixed && Q>Fixed)
+                {
+                    const double OldEnd=Surface(Front,U,V,false).X;
+                    if(OldEnd>Fixed+.05)
+                    {
+                        const double NewEnd=R8Measured::ReturnFloor(OldEnd+R8Measured::Retreat(A,V),Fixed+7.3,6.6);
+                        const double Range=OldEnd-Fixed;
+                        const double T=Sat((X0-Fixed)/Range);
+                        X0=Fixed+(X0-Fixed)/(1.+T*(Range/(NewEnd-Fixed)-1.));
+                        const double Spread=FMath::Abs(Y0)+R8Measured::SideLift(A,V)*Ease(T);
+                        Y0=-FMath::Sign(U)*R8Measured::ReturnFloor(-Spread,-96.95,1.2);
+                    }
+                }
+            }
             const auto& Fit=BodyBuck::GlassFit[R8()?5:6];
-            return (FrontEnd?Fit.Front:Fit.Rear).Dress({X0,Y0,Z0},Q-(FrontEnd?BayFront:BayRear),U,
-                FrontEnd?FrontSpan:RearSpan,V,S.Mid,Crest,FrontEnd);
+            FVector Formed=(FrontEnd?Fit.Front:Fit.Rear).Dress({X0,Y0,Z0},
+                Q-(FrontEnd?BayFront:BayRear),U,FrontEnd?FrontSpan:RearSpan,V,S.Mid,Crest,FrontEnd);
+            if(UseMeasure&&R8()&&FrontEnd)
+            {
+                Formed.X+=FrameDraw;
+                Formed.Z-=R8Measured::CowlDrop(Formed.X)*Ease((V-.56)/.40);
+            }
+            return Formed;
         }
         FVector Side(double Q,double V,double Sign,double Inset=0.) const
         {
             return Surface(Q,Sign,V)-Y*(Sign*Inset);
         }
         FVector Deck(double Q,double U) const { return Surface(Q,U,1.); }
+
+        // Exact chord already emitted by Shell's fifteen outer-wing rows.
+        // A cooler support column can insert many additional vertices, which
+        // must lie on these same chords, rather than sampling the continuous
+        // die again and leaving a visible zipper through the bumper paint.
+        void R8WingEnd(double U,double V,FVector& Point,FVector& Normal) const
+        {
+            constexpr int Bands=14;
+            const double Index=Sat(V)*Bands;
+            const int K=FMath::Min(int(Index),Bands-1);
+            const double A=double(K)/Bands,B=double(K+1)/Bands;
+            const auto N=[&](double H){
+                const FVector Along=Surface(Front,U,H)-Surface(Front-.091,U,H);
+                const FVector Height=Surface(Front,U,FMath::Min(1.,H+.0013))
+                    -Surface(Front,U,FMath::Max(0.,H-.0013));
+                return (FVector::CrossProduct(Height,Along)*FMath::Sign(U)).GetSafeNormal();
+            };
+            Point=FMath::Lerp(Surface(Front,U,A),Surface(Front,U,B),Index-K);
+            Normal=FMath::Lerp(N(A),N(B),Index-K).GetSafeNormal();
+        }
+
+        // The measured R35 headlamp begins over the front wing, not on
+        // the vertical bumper face. Author both sides of the rollover as
+        // one continuous strip for the fascia, lamp and bonnet apertures.
+        double NoseBandTop() const { return R8()?1.:1.95; }
+        double NoseBandDeckStart() const { return R8()?Front:Front-103.; }
+        FVector NoseBand(double U,double V,double Recess=0.) const
+        {
+            if(R8()) return Face(true,U,V,Recess);
+            // A single tangent arc across the bumper-to-bonnet rollover:
+            // below it follow the fascia, above it the measured wing. A
+            // sharp switch at V=1 would add an unintended crease under the lens.
+            const double Dq=(Front-NoseBandDeckStart())/(NoseBandTop()-1.);
+            const double T=Sat((V-.90)/.20);
+            const double Along=V>=1.10?(V-1.)*Dq:.10*Dq*Sq(T);
+            const double Rise=V<=.90?V:1.-.10*Sq(1.-T);
+            const FVector Point=Surface(Front-Along,U,Rise)+R35Measured::Correction(U,V);
+            if(Recess==0.) return Point;
+            // A liner turns towards the back of the wing on the bonnet,
+            // instead of tunnelling horizontally through the lens cover.
+            const double Bend=R8()?0.:Ease((V-.87)/.39);
+            return Point-Recess*(X*(1.-Bend)+Z*Bend).GetSafeNormal();
+        }
 
         template<class Param>
         void Sheet(FMesh& M,EPressFace Type,int Rows,int Columns,Param Coord,FColor Colour) const
@@ -352,13 +437,17 @@ namespace HeroRoad
                 R8()?4.03:4.18,NearEnd);
             if(A<=Header) {
                 const double R=Sq(A/Header);
-                return {RoofX+Along-Bow*R,Side*Top*A/Header,
-                    RoofZ-Cant*R*(1.-.32*NearEnd*(1.-R))-Inset};
+                const double RoofReach=RoofX+Along-Bow*R;
+                const double CowlDelta=R8()?R8Measured::CowlDrop(RoofReach):0.;
+                return {RoofReach,Side*Top*A/Header,
+                    RoofZ-Cant*R*(1.-.32*NearEnd*(1.-R))-Inset-CowlDelta};
             }
             const double V=(A-Header)/(1.-Header);
-            return {FMath::Lerp(RoofX+Along-Bow,Bond.X,V),
+            const double RoofLip=RoofX+Along-Bow;
+            const double CowlDelta=R8()?R8Measured::CowlDrop(RoofLip):0.;
+            return {FMath::Lerp(RoofLip,Bond.X,V),
                 Side*(FMath::Lerp(Top,Foot,V)+NearEnd*(R8()?1.23:1.65)*4.*V*(1.-V)-Inset),
-                FMath::Lerp(RoofZ-Cant,Bond.Z,V)+NearEnd*3.8*V*(1.-V)};
+                FMath::Lerp(RoofZ-Cant-CowlDelta,Bond.Z,V)+NearEnd*3.8*V*(1.-V)};
         }
 
         FVector Face(bool IsFront,double U,double V,double Recess=0.) const
@@ -372,7 +461,7 @@ namespace HeroRoad
             M.Loft({{Rear+.7,54.,18.5,22.1},{-F.Axle-23.,54.7,13.,16.},
                 {-F.Axle+27.,57.,12.1,15.9},{0.,70.,11.7,14.8},
                 {F.Axle-31.,56.5,12.5,14.8},{F.Axle+26.,55.5,13.7,16.7},
-                {Front-1.1,56.2,16.1,19.8}},Carbon,.7,28);
+                {Front-(R8()?12.1:1.1),56.2,16.1,19.8}},Carbon,.7,28);
             for(double Sign:{-1.,1.}) for (int Ax=0;Ax<2;++Ax)
             {
                 const double Centre=Ax?F.Axle:-F.Axle;
@@ -530,12 +619,16 @@ namespace HeroRoad
                     Door(-59.,-64.,.202,.244);Door(-64.,-67.,.244,.993);
                 }
                 const auto Hood=[&](double T){
-                    const double Q=FMath::Lerp(BayFront,Front,T);
-                    const double L=R8()?.817-.285*Ease(T):.779-.176*Ease(T);
-                    return Deck(Q,Sign*L)+Z*.129;
+                    if(R8()) return Deck(FMath::Lerp(BayFront,Front,T),Sign*(.817-.285*Ease(T)))+Z*.129;
+                    const FVector2D Tip=R35Measured::HoodSideTip;
+                    const double EndQ=Front-(Tip.Y-1.)*(Front-NoseBandDeckStart())/.95;
+                    const double Q=FMath::Lerp(BayFront,EndQ,T);
+                    const double U=Sign*FMath::Lerp(.790,Tip.X,Ease(T));
+                    if(Q<NoseBandDeckStart()) return Deck(Q,U)+Z*.129;
+                    return NoseBand(U,1.+.95*(Front-Q)/(Front-NoseBandDeckStart()),-.094);
                 };
                 for(int J=0;J<55;++J) M.Line(Hood(J/55.),Hood((J+1.)/55.),Z,.317,Seal);
-                for(int K=0;K<11;++K)
+                for(int K=0;R8()&&K<11;++K)
                 {
                     const auto Link=[&](double T){
                         return Face(true,Sign*(R8()?.532:.603),1.-(R8()?.141:.297)*T,-.104);
@@ -556,7 +649,7 @@ namespace HeroRoad
                         return FVector(Q,Sign*FMath::Lerp(Inner,1.,K/double(Width-1)),1.);
                     },Paint);
                 };
-                DeckRun(Rear,BayRear,false);DeckRun(BayRear,BayFront,true);DeckRun(BayFront,Front,false);
+                DeckRun(Rear,BayRear,false);DeckRun(BayRear,BayFront,true);DeckRun(BayFront,NoseBandDeckStart(),false);
             }
             CanopyShell(M,GlazingMesh);
         }
