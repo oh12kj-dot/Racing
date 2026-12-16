@@ -2629,7 +2629,11 @@ impl EngagementMachine {
             None => return true,
             Some((_, p)) if p.is_complete(track, s) => p.target(),
             // A path is still moving: the Planner would ignore a new target.
-            Some(_) => {
+            Some((owner, path)) => {
+                if std::env::var_os("RACING_TRACE_ANTE").is_some() && (3100.0..3520.0).contains(&s) && i.tick % 6 == 0 {
+                    eprintln!("ante_move,{},{:.3},{:.3},{:.3},{:?},{:.3},{:.5},{:.5},{:.3},{}", i.tick,s,i.perceived.t,v*3.6,owner,
+                        path.dt(track,s),path.dt1(track,s),path.dt2(track,s),path.target(), i.lead.map_or(0,|id|id+1));
+                }
                 self.return_decision = "path_in_motion";
                 return false;
             }
@@ -2685,7 +2689,7 @@ impl EngagementMachine {
         // complete return may still leave a narrower legal same-side path.
         static PARTIAL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         if *PARTIAL.get_or_init(|| std::env::var_os("RACING_TRACE_PARTIAL").is_some())
-            && self.clear_road_release && env.view_fresh && reason != "-" && i.tick % 3 == 0
+            && self.clear_road_release && env.view_fresh && i.tick % 3 == 0
         {
             use sim_math::DetMath;
             let continuation = env.lateral.unwrap().1;
@@ -2707,7 +2711,7 @@ impl EngagementMachine {
                 }).fold(f64::INFINITY, f64::min)
             };
             let danger = margin(&|x| (raw(x), continuation.dt1(track, x)), runway);
-            if danger < 0.0 {
+            if danger < 0.0 || (3100.0..3520.0).contains(&s) {
                 let results = self.with_ctx(i, env, |ctx| {
                     [0.25, 0.50, 0.75, 1.0].map(|part| {
                         let target = q_hold + part * (env.scenario_offset - q_hold);
