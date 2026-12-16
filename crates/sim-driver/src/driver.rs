@@ -1180,6 +1180,7 @@ impl Driver {
         // The gap law (see [`select_gap_law`]); lapped = fewer confirmed laps, the race-public
         // data Engagement reads.
         let lead_lapped = |id: u32| lapped_by(obs.laps_completed, obs.ego_id, id);
+        let ordinary_gap_law = self.pressure.is_none();
         let mut law_kind = 0u8;
         let mut law = select_gap_law(
             &self.model,
@@ -1597,6 +1598,7 @@ impl Driver {
             (target_offset, target_owner)
         };
         self.planner.set_target_owner(target_owner);
+        let mut compare_zero_lane = false;
         if self.start_lanes {
             // The paired corridor is authored for Aoyama's start; do not
             // substitute its geometry on other circuits or legacy presets.
@@ -1679,6 +1681,21 @@ impl Driver {
                     )
                 }));
             self.planner.set_lane_release(shoulder.or_else(|| clear.then_some(0.0)));
+            // An ordinary scheduled zero merge has no automatic pedal privilege.
+            // Keep all lateral arbitration before preparing the chosen path's pace.
+            static ATOMIC_GT3_ZERO: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            compare_zero_lane = paired_start && self.green_prep.enabled && !self.green_prep.wet_return_room
+                && !self.centre_grid && !self.road_grid && !self.start_yield_over
+                && clear && shoulder.is_none() && merge_span.is_some() && view_fresh && view.is_complete()
+                && ordinary_gap_law && own_waiver.is_none() && pair_req.is_none()
+                && conflict.is_none() && release_predicted.is_none() && stale_cap.is_none()
+                && !self.safety_off_for_tests && !self.script_attack_without_gap_for_tests
+                && !any_hazard && eye_id.is_none() && self.pit.bypass_id().is_none()
+                && target_owner == PathOwner::Scenario && target_offset == 0.0
+                && !self.yielding.is_active() && !room.active
+                && rejoin_cmd.is_none() && pit_cmd.is_none() && retire.is_none()
+                && intent.avoidance.and_then(|a| a.lateral_target).is_none()
+                && *ATOMIC_GT3_ZERO.get_or_init(||std::env::var_os("RACING_TRY_GT3_ATOMIC_ZERO").is_some());
             // The yield range is latched off once passed (the wrapped distance would restart it
             // after half a lap).
             if self
@@ -1923,6 +1940,28 @@ impl Driver {
         };
         self.planner.set_tyre_save(tyre_save);
         self.controller.set_tyre_save(tyre_save);
+        let lane_pace = if compare_zero_lane {
+            self.planner.preview_zero_lane_release(obs.track,s_p,v_p,self.model.reaction_time,envelope)
+                .map(|path| {
+                    // Same native assessment and braking law, on the new route now selected.
+                    // The old assessment still informed deliberation, never a second cap.
+                    let chosen = assess_with_fix(view.relative_cars(obs.track), v_p,
+                        a_brake,a_brake_straight,tau,&PathCtx {
+                            track:obs.track,ego_s:perceived.s,ego_t:perceived.t,ego_speed:v_p,
+                            ego_half_length:obs.ego_half_length,ego_half_width:obs.ego_half_width,
+                            planned_t:&|at|obs.trajectory.t_at(at)+path.dt(obs.track,at),
+                            line_t:&|at|obs.trajectory.t_at(at),
+                            transition_len:&|delta|offset_transition_length(delta,v_p,
+                                    self.model.reaction_time,envelope),
+                            release_predicted:None,
+                        },Some(&pred_ctx),None,None,gap_fix_used);
+                    let mut chosen_law=select_gap_law(&self.model,None,chosen.lead.map(|l|l.id),&lead_lapped,None);
+                    if let Some(sp)=self.start_phase.as_ref() {
+                        chosen_law.h *= sp.h_scale(obs.sim_tick);
+                    }
+                    crate::planner::LanePaceChoice {path, interaction:chosen, law:chosen_law}
+                })
+        } else { None };
         let mut plan = self.planner.update_with_family(
             &intent,
             &perceived,
@@ -1937,7 +1976,14 @@ impl Driver {
             &interaction,
             &law,
             target_offset,
+            lane_pace.as_ref(),
         );
+        if let Some(chosen)=lane_pace.filter(|p|self.planner.uses_lane_pace(p)
+            && plan.offset.as_ref().is_some_and(|o|p.matches(o.owner,&o.lateral))) {
+            interaction=chosen.interaction;
+            self.last_law=(chosen.law.h,0);
+            self.last_p_debug=(None,interaction.v_x,interaction.mirror_pair,interaction.lead.map(|l|l.id));
+        }
         {
             // The binding limiter of this tick (read by the next tick's engagement step): the
             // minimum of the safety bound and the gap regulation, below the free target, and

@@ -417,8 +417,21 @@ pub(crate) fn tow_factor(cd_mult: f64, power_limited: bool) -> Option<f64> {
     (k > 1.0).then_some(k)
 }
 
-/// The grip/mass belief as a speed-limit source (Phase 6A-4): the spec's [`ProfileFamily`]
-/// read at `(g_plan, m_plan)`.
+/// The actuator may use a refreshed pace only when ordinary lateral arbitration
+/// really selected the exact lane for which that assessment was computed.
+pub(crate) struct LanePaceChoice {
+    pub path: LateralPath,
+    pub interaction: Interaction,
+    pub law: GapLaw,
+}
+
+impl LanePaceChoice {
+    pub fn matches(&self, owner: PathOwner, path: &LateralPath) -> bool {
+        owner == PathOwner::Scenario && path == &self.path
+    }
+}
+
+/// Grip/mass belief node providing the speed limits.
 #[derive(Clone, Copy)]
 pub(crate) struct FamilyCap<'a> {
     pub family: &'a ProfileFamily,
@@ -570,6 +583,33 @@ impl Planner {
     /// Stage the observed clearance and destination as a single decision.
     pub(crate) fn set_lane_release(&mut self, target: Option<f64>) {
         self.lane_release = target;
+    }
+
+    pub(crate) fn preview_zero_lane_release(
+        &self, track: &Track, s: f64, v: f64, reaction: f64, envelope: &PerformanceEnvelope,
+    ) -> Option<LateralPath> {
+        if self.owner != PathOwner::Scenario || self.target_owner != PathOwner::Scenario
+            || self.lane_release != Some(0.0) || !self.lane_merge_wanted(track,s,v) {
+            return None;
+        }
+        let Some(LateralPath::Lane(lane)) = self.lateral else { return None; };
+        Some(LateralPath::Lane(Self::begin_lane_merge(lane, track, s, v, reaction, envelope, 0.0)))
+    }
+
+    pub(crate) fn uses_lane_pace(&self, pace: &LanePaceChoice) -> bool {
+        self.target_owner == PathOwner::Scenario
+            && self.lateral.as_ref().is_some_and(|p| pace.matches(self.owner,p))
+    }
+
+    fn begin_lane_merge(
+        mut lane: LanePath, track: &Track, s: f64, v: f64, reaction: f64,
+        envelope: &PerformanceEnvelope, target: f64,
+    ) -> LanePath {
+        let x = lane.x(track,track.wrap_s(s));
+        let g = lane.g(x).0;
+        let l = compute_l_trans_n(0.0 - g, v, reaction, envelope, N_PREVIEW);
+        lane.merge = Some(LaneMerge { x_m:x, l_m:l.max(L_TRANS_MIN_M), target });
+        lane
     }
 
     pub(crate) fn challenge_offset(&self) -> Option<f64> {
@@ -868,6 +908,7 @@ impl Planner {
             interaction,
             law,
             target_offset,
+            None,
         )
     }
 
@@ -891,6 +932,7 @@ impl Planner {
         interaction: &Interaction,
         law: &GapLaw,
         target_offset: f64,
+        pace_choice: Option<&LanePaceChoice>,
     ) -> Plan {
         // The station speed limit: the reference profile, or the family at the belief.
         let profile_v_at = |x: f64| match family {
@@ -986,19 +1028,8 @@ impl Planner {
                     } else if let Some(target) = self.lane_release.filter(|_| wanted) {
                         // Screen and execute against the full original
                         // release duration, even for a nearer shoulder.
-                        let l = compute_l_trans_n(
-                            0.0 - g,
-                            v0,
-                            model.reaction_time,
-                            envelope,
-                            N_PREVIEW,
-                        );
                         self.launch_challenge = target != 0.0;
-                        lp.merge = Some(LaneMerge {
-                            x_m: x,
-                            l_m: l.max(L_TRANS_MIN_M),
-                            target,
-                        });
+                        lp = Self::begin_lane_merge(lp,track,s,v0,model.reaction_time,envelope,target);
                         self.lateral = Some(LateralPath::Lane(lp));
                         let reason = if v0 >= V_LANE_REL_MPS { 1 } else { 2 };
                         self.lane_merge_debug = Some((x, v0, reason));
@@ -1081,6 +1112,7 @@ impl Planner {
         {
             self.launch_challenge = false;
         }
+        let (interaction,law) = pace_choice.filter(|p| self.uses_lane_pace(p)).map_or((interaction,law), |chosen| (&chosen.interaction,&chosen.law));
         let t_path = match &self.lateral {
             None => t_ref,
             Some(p) => t_ref + p.dt(track, s),
@@ -2104,6 +2136,7 @@ mod family_tests {
                 &Interaction::none(8.0, 0.4),
                 &GapLaw { h: 0.6 },
                 0.0,
+                None,
             )
         };
         let mut lower = 0;
@@ -2214,6 +2247,47 @@ mod start_lane_tests {
             s += 1.0;
         }
         pl
+    }
+
+    #[test]
+    fn zero_merge_pace_needs_exact_selected_route_and_ordinary_owner() {
+        let track = load_track(std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tracks/aoyama_ring.track.json")).unwrap();
+        let params = VehicleParams::from_json_str(include_str!(
+            "../../../assets/vehicles/gt_proto_a.spec.json")).unwrap();
+        let corridor = Corridor::from_track(&track,2.0,0.5*params.dimensions.width,0.2);
+        let trajectory = Trajectory::reference(&corridor,&track,2.0);
+        let envelope = PerformanceEnvelope::from_params(&params);
+        let profile = SpeedProfile::generate(&trajectory,&track,&envelope,2.0);
+        let model = DriverModel::balanced();
+        let intent=DriverIntent {mode:DriverMode::FreeAir,target_gap:0.6,avoidance:None};
+        for rejected in [false,true] {
+            let mut planner=Planner::new();
+            planner.set_start_lane(true);
+            planner.set_grid_lane(GridLane::Paired);
+            let mut ego=PerceivedSelf {s:50.0,t:2.4,speed:45.0,within_limits:true,..PerceivedSelf::zeroed()};
+            let original=Interaction::none(10.0,0.3);
+            let law=GapLaw {h:0.6};
+            planner.update(&intent,&ego,&trajectory,&corridor,&profile,&track,&envelope,&model,0.7,&original,&law,0.0);
+            ego.s=300.;
+            assert!(planner.preview_zero_lane_release(&track,ego.s,ego.speed,model.reaction_time,&envelope).is_none());
+            planner.set_lane_release(Some(0.0));
+            let candidate=planner.preview_zero_lane_release(&track,ego.s,ego.speed,model.reaction_time,&envelope).unwrap();
+            let hold=planner.lateral_path().unwrap().1;
+            assert_eq!(hold.dt(&track,ego.s),candidate.dt(&track,ego.s));
+            assert_eq!(hold.dt1(&track,ego.s),candidate.dt1(&track,ego.s));
+            assert_ne!(hold.dt(&track,ego.s+30.),candidate.dt(&track,ego.s+30.));
+            let choice=LanePaceChoice {path:candidate,interaction:Interaction{v_safe:20.0,..original},law};
+            assert!(!planner.uses_lane_pace(&choice));
+            if rejected {
+                planner.set_target_owner(PathOwner::SideClearance);
+            }
+            let plan=planner.update_with_family(&intent,&ego,&trajectory,&corridor,&profile,None,&track,
+                &envelope,&model,0.7,&original,&law,0.0,Some(&choice));
+            assert_eq!(plan.offset.unwrap().lateral,candidate);
+            assert_eq!(planner.uses_lane_pace(&choice),!rejected);
+            assert_eq!(plan.safe_v,if rejected { f64::INFINITY } else { 20.0 });
+        }
     }
 
     /// APP1 S6: the merge eases onto the line (never the request of that tick) and hands over
