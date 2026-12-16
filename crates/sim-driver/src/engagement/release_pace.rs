@@ -275,6 +275,34 @@ impl EngagementMachine {
                 .cars()
                 .iter()
                 .any(|other| (0.0..=UNSETTLED_AHEAD_M).contains(&ahead(other)));
+        if self.diag_release_ego == Some(9)
+            && (5258..=5276).contains(&i.tick)
+            && std::env::var_os("RACING_TRACE_RELEASE_EXTEND").is_some()
+        {
+            if let Some((_, crate::lateral::LateralPath::Offset(path))) = env.lateral {
+                let p = i.perceived;
+                let left = path.l_trans - i.track.signed_delta_s(path.start_s, p.s);
+                let actual_decision = self.return_decision;
+                for (label, advance, gain) in [
+                    ("native", 0.0, 0.0),
+                    ("pulse", 0.06125, 0.35),
+                ] {
+                    let perceived = crate::perception::PerceivedSelf {
+                        s: i.track.wrap_s(p.s + advance),
+                        speed: v + gain,
+                        ..*p
+                    };
+                    let trial_i = EngagementInput { perceived: &perceived, attack: None, ..*i };
+                    let accepted = self.checked_return(&trial_i, env);
+                    eprintln!(
+                        "release_extension,{},{},{},{},{},{},{},{}",
+                        i.tick, label, left - advance, perceived.speed, offset,
+                        accepted, self.return_decision, actual_decision,
+                    );
+                }
+                self.return_decision = actual_decision;
+            }
+        }
         let peers = i.view.cars().iter().filter_map(|c| {
             if side * (c.t - p.t) <= 0.0 {
                 return None;
@@ -476,9 +504,16 @@ impl EngagementMachine {
                 return;
             }
         }
-        if self.diag_release_ego.is_some_and(|ego| matches!(ego,9|14|20))
-            && (4800..6400).contains(&i.tick) && v<23.
-            && std::env::var_os("RACING_TRACE_RELEASE_IDENTITY").is_none()
+        let extend=self.diag_release_ego.is_some_and(|_| std::env::var_os("RACING_TRACE_RELEASE_EXTEND").is_some());
+        let focus=self.diag_release_ego.is_some_and(|ego| {
+            if extend { matches!((ego,i.tick),(9,5258..=5276)) }
+            else if std::env::var_os("RACING_TRACE_RELEASE_FOCUS").is_some() {
+                matches!((ego,i.tick),(9,5334..=5376)|(20,5508..=5556)|(20,5970..=6030))
+            } else { matches!(ego,9|14|20) }
+        });
+        if focus && (4800..6400).contains(&i.tick) && v<23.
+            && (std::env::var_os("RACING_TRACE_RELEASE_IDENTITY").is_none()
+                || std::env::var_os("RACING_TRACE_RELEASE_FOCUS").is_some())
         {
             if let Some((owner,crate::lateral::LateralPath::Offset(path)))=env.lateral {
                 use crate::lateral::LateralPath;
@@ -504,7 +539,13 @@ impl EngagementMachine {
                         0.95*env.envelope.max_lat_accel(v,0.,1.,k.signum()),
                         c.width_left,c.width_right]
                 };
-                let span=left.max(0.)+super::HOLD_PROBE_M;
+                let normal_span=left.max(0.)+super::HOLD_PROBE_M;
+                // Inspect the already-owned constant part beyond the endpoint,
+                // not a trajectory or speed grant. A caller still has to distinguish
+                // the live completed authority from a hypothetical continuation.
+                let span=if extend {
+                    normal_span.max(v*(age+env.tau+env.reaction_time.max(MIN_PREVIEW_S))+3.)
+                } else { normal_span };
                 let n=span.ceil() as usize;
                 let full=(0..=n).map(|j|inspect(i.track.wrap_s(p.s+span*j as f64/n.max(1) as f64)))
                     .collect::<Vec<_>>();
@@ -522,8 +563,8 @@ impl EngagementMachine {
                     p.sideslip,p.heading_error,all_peers),full);
             }
         }
-        if self.diag_release_ego.is_some_and(|ego| matches!(ego,9|14|20))
-            && (4920..6400).contains(&i.tick) && v<23. && std::env::var_os("RACING_TRACE_RELEASE_IDENTITY").is_some()
+        if focus && (4920..6400).contains(&i.tick) && v<23.
+            && std::env::var_os("RACING_TRACE_RELEASE_IDENTITY").is_some()
         {
             if let Some((owner,crate::lateral::LateralPath::Offset(path)))=env.lateral {
                 let ego=self.diag_release_ego.unwrap();
