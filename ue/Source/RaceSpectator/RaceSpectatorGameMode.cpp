@@ -4375,6 +4375,7 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
             {TEXT("garage-overview"), 3862.0,8.0,21.0,3895.0,26.0,23.f},
             {TEXT("paddock"), 3858.0,22.0,24.0,3892.0,62.0,24.f},
             {TEXT("paddock-back"), 3892.0,110.0,16.0,3892.0,58.0,26.f},
+            {TEXT("paddock-low"), 3858.0,59.0,1.7,3900.0,63.0,28.f},
             {TEXT("marshal"), 555.0,-6.0,2.6,598.0,-23.0,30.f},
             {TEXT("tyrerun1"), 1462.0,-5.0,3.0,1520.0,-20.0,30.f},
             {TEXT("tyrerun2"), 2842.0,-5.0,3.0,2880.0,-20.0,30.f},

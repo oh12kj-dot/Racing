@@ -5,6 +5,9 @@
 
 #include "VenueGlyphs.h"
 #include "VenueCrowdAnimation.h"
+#include "VenuePaddockActivity.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Dom/JsonObject.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -328,6 +331,7 @@ bool FVenueFacilities::RunSelfTest()
 void FVenueFacilities::UpdateCrowd(double PictureSeconds,const FVenueCrowdStimulus& Stimulus)
 {
     if (UVenueCrowdAnimation* Crowd = CrowdAnimation.Get()) Crowd->ApplyPictureTime(PictureSeconds,Stimulus);
+    if (UVenuePaddockActivity* Paddock = PaddockActivity.Get()) Paddock->ApplyPictureTime(PictureSeconds);
 }
 
 bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueScene& Scene,
@@ -772,6 +776,15 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
     CrowdMesh->SetMotionBounds(Crowd->GetConservativeLocalBounds());
     CrowdMesh->RegisterComponent();
     Crowd->RegisterComponent();
+    // Staff working in the Aoyama paddock yard, which only the polished venue builds.
+    if (bPolish && FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1
+        && !FParse::Param(FCommandLine::Get(),TEXT("SimAppNoPaddockActivity")))
+    {
+        UVenuePaddockActivity* Paddock=NewObject<UVenuePaddockActivity>(Actor,TEXT("PaddockActivity"));
+        Paddock->RegisterComponent();
+        Paddock->Build(Track,Scene,Mesh,Master);
+        PaddockActivity=Paddock;
+    }
     UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP venue facilities boxes=%d grandstands=2 gantry_s=%.3f"),
         static_cast<int32>(Boxes),S);
     return true;
