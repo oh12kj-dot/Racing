@@ -279,6 +279,38 @@ pub(crate) fn choose(
     }
     let plan = LateralPath::Lane(chosen);
     let tracking_error = ((g - current) * side).max(0.0);
+    // The existing overlap can be continued only within its own clear
+    // shoulder. A forward car on this same shoulder cannot be treated as
+    // an unavailable merge door on the other side. Check the exact path
+    // through modest ordinary lead braking before spending the gap.
+    static FORWARD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if lane.staggered.is_some()
+        && *FORWARD.get_or_init(|| std::env::var_os("RACING_TRY_CONTINUATION_RUNWAY").is_some())
+    {
+        let age=view.snapshot().age_ticks()? as f64*crate::SIM_DT;
+        let react=age+reaction;
+        let delta=current-g;
+        for c in view.relative_cars(track).filter(|c|c.id!=lead.id && c.ds>0.0) {
+            let (cl,cw)=body(&c);
+            let guard=own_l+cl+speed*react;
+            let ds0=c.ds;
+            for k in 0..=16 {
+                let dt=horizon*f64::from(k)/16.;
+                let travel=speed*dt;
+                let x=track.wrap_s(s+travel);
+                let t=ref_t(s+travel)+plan.dt(track,x)+delta;
+                let dtc=dt.min(c.s_dot.max(0.)/crate::interaction::LOOK_REF_DECEL_MPS2);
+                let ds=ds0+c.s_dot*dtc-0.5*crate::interaction::LOOK_REF_DECEL_MPS2*dtc*dtc-travel;
+                let ct=c.t+(c.t_dot*dt).clamp(-1.,1.);
+                if ds>=-own_l-cl && ds<guard && (ct-t).abs()<own_w+cw+SIDE_CLEARANCE_M {
+                    if std::env::var_os("RACING_TRACE_OPENING_RUNWAY").is_some() {
+                        eprintln!("runway_veto {} {} {:.2} {:.2} {:.2} {:.2}",obs.ego_id+1,c.id+1,s,dt,ds,guard);
+                    }
+                    return None;
+                }
+            }
+        }
+    }
     let mut pressure = false;
     for c in view.relative_cars(track).filter(|c| c.id != lead.id) {
         let (other_l, other_w) = body(&c);
