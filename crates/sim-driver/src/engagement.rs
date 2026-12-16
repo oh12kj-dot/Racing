@@ -2687,6 +2687,7 @@ impl EngagementMachine {
         if *PARTIAL.get_or_init(|| std::env::var_os("RACING_TRACE_PARTIAL").is_some())
             && self.clear_road_release && env.view_fresh && reason != "-" && i.tick % 3 == 0
         {
+            use sim_math::DetMath;
             let continuation = env.lateral.unwrap().1;
             let raw = |x| env.trajectory.t_at(x) + continuation.dt(track, x);
             let error = i.perceived.t - raw(s);
