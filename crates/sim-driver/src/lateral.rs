@@ -200,6 +200,7 @@ pub(crate) enum GridLane {
     #[default]
     Reference,
     Paired,
+    Staggered,
     CentrePaired,
 }
 
@@ -221,6 +222,7 @@ pub struct LanePath {
     /// The car has run more than three quarters of a lap from `s0` (set by the planner).
     pub(crate) lapped: bool,
     paired_start: bool,
+    pub(crate) staggered: Option<f64>,
     samples: [f64; LANE_SAMPLES],
     gs: [f64; LANE_SAMPLES],
     /// The merge, once triggered.
@@ -283,7 +285,7 @@ impl LanePath {
             samples[k] = t_ref;
             gs[k] = lane - t_ref;
         }
-        LanePath { s0, t_lane, length: track.length(), lapped: false, paired_start, samples, gs, merge: None }
+        LanePath { s0, t_lane, length: track.length(), lapped: false, paired_start, staggered: (grid==GridLane::Staggered).then_some(d_i), samples, gs, merge: None }
     }
 
     pub(crate) fn paired_hold(&self, track: &Track, s: f64) -> bool {
@@ -340,6 +342,22 @@ impl LanePath {
         Self::cr(&self.gs, x).0 + Self::cr(&self.samples, x).0
     }
 
+    fn splice_coeff(&self, m: LaneMerge) -> [f64; 6] {
+        let (p, slope, curvature) = self.g(m.x_m);
+        let a = slope * m.l_m;
+        let b = 0.5 * curvature * m.l_m * m.l_m;
+        let d = m.target - p;
+        [p, a, b, 10.*d - 6.*a - 3.*b, -15.*d + 8.*a + 3.*b, 6.*d - 3.*a - b]
+    }
+    pub(crate) fn closes_monotone(&self) -> (bool, [f64; 5]) {
+        let m = self.merge.unwrap();
+        let [p,a,b,_,_,j] = self.splice_coeff(m);
+        // The derivative's sign comes from a quadratic times (1-u)^2.
+        let f = |u: f64| (a + u*(2.*(a+b) + u*5.*j)) * p.signum();
+        let v = if j == 0. { 0. } else { (-(a+b)/(5.*j)).clamp(0.,1.) };
+        (f(0.).max(f(v)).max(f(1.)) <= 1e-10, [p,m.target,f(0.),f(v),f(1.)])
+    }
+
     fn ease(&self, x: f64) -> (f64, f64, f64) {
         let Some(m) = self.merge else {
             return (0.0, 0.0, 0.0);
@@ -359,6 +377,18 @@ impl LanePath {
         let (g, g1, g2) = self.g(x);
         let (f, f1, f2) = self.ease(x);
         let tgt = self.merge.map_or(0.0, |m| m.target);
+        if self.staggered.is_some() && tgt != 0.0 {
+            let m = self.merge.unwrap();
+            if x >= m.x_m + m.l_m { return (tgt, 0.0, 0.0); }
+            if x > m.x_m {
+                let u = (x - m.x_m) / m.l_m;
+                let [p, a, b, c, h, j] = self.splice_coeff(m);
+                let y = p + u*(a + u*(b + u*(c + u*(h + u*j))));
+                let dy = (a + u*(2.*b + u*(3.*c + u*(4.*h + u*5.*j))))/m.l_m;
+                let ddy = (2.*b + u*(6.*c + u*(12.*h + u*20.*j)))/(m.l_m*m.l_m);
+                return (y, dy, ddy);
+            }
+        }
         let dt = (1.0 - f) * g + f * tgt;
         let dt1 = (1.0 - f) * g1 + f1 * (tgt - g);
         let dt2 = (1.0 - f) * g2 - 2.0 * f1 * g1 + f2 * (tgt - g);
