@@ -876,6 +876,7 @@ fn dive_inside_offset(
 }
 
 /// The per-driver engagement state machine (attacker Assess, Pressure and attack).
+#[derive(Clone)]
 pub(crate) struct EngagementMachine {
     /// A2-1 (`docs/attack-defence-contract.md`): the commit gap limit follows the law in force. Default off.
     /// A2-2: a dive-window commit does not need the run to reach the overlap before the braking point (G2 decides).
@@ -1960,7 +1961,70 @@ impl EngagementMachine {
         let q_hold = match env.lateral {
             None => 0.0,
             Some((_, p)) if p.is_complete(track, s) => p.target(),
-            Some(_) => {
+            Some((owner, p)) => {
+                // Diagnostic only: clone the exact request state and close only a tiny,
+                // nearly flat Scenario path, retaining its realised offset.
+                if owner == PathOwner::Scenario
+                    && std::env::var_os("RACING_GT3_SETTLED_ATTACK_SHADOW").is_some()
+                    && i.tick < 5000 && (2920.0..3065.0).contains(&s)
+                    && i.view.is_complete() && opp.id == 19
+                {
+                    let q = p.dt(track, s);
+                    let derivative = p.dt1(track, s);
+                    let reserve = |d: f64| {
+                        let k = track.wrap_s(s + d);
+                        let extreme = env.trajectory.t_at(k) + q + (i.perceived.t - (env.trajectory.t_at(s) + q));
+                        let f = track.frame_at(k);
+                        let yaw = env.trajectory.heading_offset_at(k);
+                        let (_, hw) = crate::traffic_gate::projected_half_extents(env.ego_half_length, env.ego_half_width, yaw);
+                        (extreme + f.width_right).min(f.width_left - extreme) - hw
+                    };
+                    let paint = (0..=24).map(|n| reserve(5.0 * n as f64)).fold(f64::INFINITY, f64::min);
+                    if (p.target() - q).abs() <= 0.25 && derivative.abs() <= 0.003 && paint > 0.30 {
+                        let mut shadow = self.clone();
+                        let held = LateralPath::Offset(OffsetPath {
+                            start_s: track.wrap_s(s - 2.0),
+                            start_offset: q, target: q, l_trans: 1.0,
+                        });
+                        let alt = EngagementInput {
+                            attack: Some(AttackEnv {
+                                lateral: Some((owner, held)),
+                                ..*env
+                            }),
+                            ..*i
+                        };
+                        shadow.try_attack(&alt, opp, v, dwell);
+                        if (2951.0..2957.0).contains(&s) {
+                            use sim_math::DetMath;
+                            let rem = (p.span() - track.signed_delta_s(p.start_s(), s)).max(0.0);
+                            let n = rem.ceil() as usize;
+                            let mut excursion: f64 = 0.0;
+                            let mut delta_yaw: f64 = 0.0;
+                            let mut delta_kappa: f64 = 0.0;
+                            let mut paint_full = f64::INFINITY;
+                            let hp = LateralPath::Offset(OffsetPath {
+                                start_s: track.wrap_s(s - 2.0), start_offset: q, target: q, l_trans: 1.0,
+                            });
+                            for j in 0..=n {
+                                let x = track.wrap_s(s + rem * j as f64 / n.max(1) as f64);
+                                let h = env.trajectory.heading_offset_at(x);
+                                excursion = excursion.max((p.dt(track, x) - q).abs());
+                                delta_yaw = delta_yaw.max(((h.dtan()+p.dt1(track,x)).datan()-h).abs());
+                                delta_kappa = delta_kappa.max((p.kappa_path(track, env.trajectory, x)-hp.kappa_path(track, env.trajectory, x)).abs());
+                                let f = track.frame_at(x);
+                                let t = env.trajectory.t_at(x)+q+(i.perceived.t-(env.trajectory.t_at(s)+q));
+                                let (_, hw) = crate::traffic_gate::projected_half_extents(env.ego_half_length, env.ego_half_width, h);
+                                paint_full = paint_full.min((t+f.width_right).min(f.width_left-t)-hw);
+                            }
+                            eprintln!("settled_hold tick={} s={:.6} remaining={:.6} seconds={:.6} excursion={:.6} dyaw={:.7} dkappa={:.8} paint={:.6} ego_yaw={:.5} realised_error={:.5} latency_t={:.6}",
+                                i.tick,s,rem,rem/v,excursion,delta_yaw,delta_kappa,paint_full,
+                                i.perceived.heading_error,i.perceived.t-env.trajectory.t_at(s)-q,v*delta_yaw);
+                        }
+                        eprintln!("settledshadow tick={} s={:.6} v={:.5} ds={:.5} peer_v={:.5} p_start={:.5} q={:.5} dp={:.6} paint={:.5} decision={} setup={} requested={:?}",
+                            i.tick, s, v, opp.ds, opp.s_dot, p.start_s(), q, derivative, paint,
+                            shadow.decision, shadow.setup_decision, shadow.target);
+                    }
+                }
                 self.decision = "path_in_motion";
                 return;
             }

@@ -567,6 +567,7 @@ pub(crate) struct GeometryCtx<'a> {
 
 /// The partition points of a [`GeometryCtx`], built once and shared so that the
 /// per-tick state machine does not rebuild and sort them (B2-3).
+#[derive(Clone)]
 pub(crate) struct KnotTable {
     station_step: f64,
     knots: Vec<f64>,

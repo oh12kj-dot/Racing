@@ -1262,6 +1262,11 @@ impl Driver {
         // Suppressed whenever a higher-priority lateral owner is active or could become so
         // (Avoidance, any non-Idle blue-flag state). Its Pressure request applies to the next
         // tick's gap law; its lateral target is arbitrated below.
+        // Isolated read-only witness. Never used by any driving decision.
+        let route_witness = obs.ego_id == 20
+            && obs.sim_tick < 6300 && (2700.0..3360.0).contains(&s_p)
+            && std::env::var_os("RACING_GT3_ROUTE_WITNESS").is_some();
+        let route_before = route_witness.then(|| self.planner.lateral_path()).flatten();
         self.pressure = self.engagement.step(&EngagementInput {
             tick: obs.sim_tick,
             early_field: obs.laps_completed.get(obs.ego_id as usize).copied().unwrap_or(0) < 2,
@@ -1903,6 +1908,32 @@ impl Driver {
             &law,
             target_offset,
         );
+        if route_witness {
+            let path_fmt = |r: Option<(PathOwner, crate::lateral::LateralPath)>| {
+                r.map_or_else(|| "-".to_owned(), |(o, p)| format!(
+                    "{:?},{:.4},{:.4},{:.4},{:.4},{:.5},{}",
+                    o, p.start_s(), p.span(), p.target(), p.dt(obs.track, s_p),
+                    p.dt1(obs.track, s_p), p.is_complete(obs.track, s_p)
+                ))
+            };
+            let ep = self.engagement.status();
+            let seen = view.relative_cars(obs.track)
+                .filter(|p| (16..=22).contains(&p.id))
+                .map(|p| format!("{}:{:.4}:{:.4}:{:.4}:{:.4}:{:.4}", p.id+1, p.ds, p.t,
+                    p.s_dot, p.t_dot, p.yaw_rel)).collect::<Vec<_>>().join("|");
+            let actual = obs.neighbours.iter()
+                .filter(|p| (16..=22).contains(&p.id) && p.id!=obs.ego_id)
+                .map(|p| format!("{}:{:.4}:{:.4}:{:.4}:{:.4}:{:.4}",p.id+1,
+                    obs.track.signed_delta_s(obs.coord.s, p.s),p.t,p.s_dot,p.t_dot,p.yaw_rel))
+                .collect::<Vec<_>>().join("|");
+            eprintln!("route#21 tk={} s={:.5} t={:.5} v={:.5} ref={:.5} ego={:.5}:{:.5}:{:.5} fresh={} full={} pre={} post={} req={:?}:{:.5} side={:.5}:{:.5}:{:.5} decision={} setup={} return={} attack={:?} opp={:?} request={:?} bound={:?}:{:.4} seen={} actual={}",
+                obs.sim_tick, s_p, perceived.t, perceived.speed, obs.trajectory.t_at(s_p),
+                obs.coord.s, obs.coord.t, obs.state.velocity.length(),
+                view_fresh, view.is_complete(), path_fmt(route_before), path_fmt(self.planner.lateral_path()),
+                target_owner, target_offset, self.diag_side.0, self.diag_side.1, self.diag_side.2,
+                ep.decision, ep.setup_decision, ep.return_decision, ep.attack_kind, ep.decision_opponent,
+                ep.target_offset, interaction.v_safe_car, interaction.v_safe, seen, actual);
+        }
         {
             // The binding limiter of this tick (read by the next tick's engagement step): the
             // minimum of the safety bound and the gap regulation, below the free target, and

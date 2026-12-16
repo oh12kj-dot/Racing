@@ -361,6 +361,20 @@ pub(crate) fn traffic_ok(
             passer: None,
         },
     );
+    if snapshot.ego_id() == 20 && (2948.0..2965.0).contains(&s)
+        && std::env::var_os("RACING_GT3_SETTLED_ATTACK_SHADOW").is_some()
+    {
+        let cases = [0_u64, 1, 2, 3, 5, 8].map(|ticks| {
+            let extra = snapshot.audit_with_extra_age(ticks);
+            let age = extra.age_ticks().unwrap_or(0) as f64 * SIM_DT;
+            let r = check_traffic(ctx, &TrafficQuery {
+                snapshot: &extra, path: &lateral, start_s: ctx.track.wrap_s(s + v * age),
+                length, speed: v, reaction_time, passer: None,
+            });
+            (ticks, r.reason, r.conflict_time)
+        });
+        eprintln!("gtaudit_t s={:.6} gapage={:?} length={:.5} cases={:?}", s, snapshot.age_ticks(), length, cases);
+    }
     report.reason == TrafficReason::Ok
 }
 

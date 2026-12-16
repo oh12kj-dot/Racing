@@ -79,6 +79,12 @@ impl TrafficSnapshot {
         self.sample_tick.map(|t| self.now_tick.saturating_sub(t))
     }
 
+    pub(crate) fn audit_with_extra_age(&self, ticks: u64) -> Self {
+        let mut out = self.clone();
+        out.now_tick = out.now_tick.saturating_add(ticks);
+        out
+    }
+
     /// Identity of the ego, which is excluded from [`TrafficSnapshot::cars`].
     pub fn ego_id(&self) -> u32 {
         self.ego_id
