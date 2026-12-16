@@ -235,3 +235,42 @@ No new owner or acceleration is warranted at this snapshot.
 No active late-only or combined patch was started. A genuinely earlier
 committed, corridor-relative trackable guide with an enforceable brake
 reserve remains an architecture task, not a scalar target adjustment.
+
+## Proposed later route transaction (not authorized by current evidence)
+
+At voluntary planning admission, a single ref-counted route transaction
+would describe *one exact* piecewise Frenet guide plus the bounded
+longitudinal acceleration schedule (response delay, pedal build-up,
+grip/braking limits, remaining horizon) used to certify it. There are two
+roles: the offered continuation and one legal brake/follow/re-entry
+fallback. Both must end in a station/velocity/corridor from which the
+ordinary planner can independently proceed. Re-evaluate the same route
+and both forward/rear occupancy as fresh observations arrive. Never
+publish a new target if actuator/geometry cannot realize the checked
+path; path repair preserves existing ownership and steering continuity.
+If cert fails, keep ordinary current route and hard safety priority,
+and do not authorize an optimistic throttle grant or a late crossing.
+Cancel/replan at latest certified horizon without extrapolating a
+future peer's goodwill.
+
+The earlier measured #16 admission around s2947.085 was checked with
+a C2 offered shoulder and reserved return, using real observed peers,
+static native corridor, body yaw, a signed -4m/s^2 after response or
+a coast motion. Both fail the required occupied tube at +0.117s
+against #17 (~-2.05m longitudinal / -3.14m lateral safety reserve)
+before any signed brake has time to take effect. The empty-road
+counterexample would genuinely fit and stay below sampled grip; the
+later-only abort shadow which skipped entry therefore gave false
+confidence. See pure read-only fixture a4ab7c86; 9,240 rows parity.
+This is not proof that every alternate longitudinal schedule fails,
+only that neither supported directly observed route is safe to
+activate here with preserved margins. No controller changes were made.
+
+Independent early screen with frozen narrow #9-style predicate:
+G5/547197, 3, 73129 exact no-op, 48,600 matched rows; W5/547197 one
+real observed shoulder grant retains extra clean gain (4 -> 5)
+and alongside time (5.2 -> 6.8 pair-s at 5 Hz), no opening contacts.
+W5/57631 another real but different grant gives one clean gain and
+already fails a whole-lap regression: low triples0.4 ->2.0 and
+hard12 ->16. The positive opening proofs cannot by themselves
+justify release even within wet GT3.
