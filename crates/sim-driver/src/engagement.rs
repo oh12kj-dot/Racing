@@ -2757,7 +2757,7 @@ impl EngagementMachine {
                 let (r,l)=env.corridor.limit_bounds(x);
                 let t=env.trajectory.t_at(x)+actual.dt(track,x);
                 let vp=i.speed_profile.v_at(x).min(v);
-                (ds,t,f.width_right,f.width_left,r,l,f.kappa,i.speed_profile.v_at(x),
+                (ds,t,f.width_right,f.width_left,r,l,f.curvature,i.speed_profile.v_at(x),
                     env.envelope.max_lat_accel(vp,0.0,1.0,1.0))
             }).collect();
             let cars:Vec<_>=i.view.cars().iter().filter_map(|c| {
