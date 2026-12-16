@@ -92,3 +92,36 @@ No elimination of the unrelated 9.2 s stock longest train at 42.
 G8/40493 all 24 cars completed one mandatory stop on laps 3–5.
 Formula F5, ROAD R5, wet W5 and W8 opening control outputs all matched
 (21,600 rows sampled at 5 Hz through +45s, seed 40493).
+
+## Final dry paired matrix
+
+Exact native 24-car races, 5/8 laps x 42, 40493, 547197, 66231.
+192/192 finished both sides; all 96 mandatory stops exactly once on
+laps 3-5. All 547197 rows identical (54,531 G5 and 90,659 G8), and
+G8/66231 all 90,500 rows identical.
+
+| Case | Slow triple seconds | Classified passes | Hard car-ticks |
+|---|---|---|---|
+| G5/42 | 16.8 -> 14.2 | 8 -> 12 | 12 -> 12 |
+| G8/42 | 16.8 -> 18.8 | 1 -> 10 | 10 -> 10 |
+| G5/40493 | 5.0 -> 0.2 | 9 -> 13 | 8 -> 2 |
+| G8/40493 | 3.2 -> 0.2 | 9 -> 8 | 2 -> 2 |
+| G5/547197 | 6.4 -> 6.4 | 8 -> 8 | 12 -> 12 |
+| G8/547197 | 4.0 -> 4.0 | 13 -> 13 | 4 -> 4 |
+| G5/66231 | 10.8 -> 0.8 | 12 -> 11 | 2 -> 2 |
+| G8/66231 | 2.0 -> 2.0 | 14 -> 14 | 2 -> 2 |
+| All eight | 65.0 -> 46.6 | 74 -> 89 | 52 -> 46 |
+
+Aggregate longest 10.8 -> 9.2s, contacts 3278 -> 3309, centre-off
+386.22 -> 397.72 vehicle-s, both spins remain, peak 184.13 kN
+unchanged. G8/42 shows the strongest adverse contact deltas (468 ->
+736 ticks), but all ten hard car-ticks are the identical pre-change
+incidents. Sampled added late touches stayed below 6.75 kN. This is a
+limited net improvement, not a no-contact or every-seed guarantee.
+
+Runtime commit d80a2338 is checked against 64c921ae excluding the
+opt-in trace, and repeats the +135-second exact native output.
+f292554b exercise: same complete held path can accelerate on two
+mirrored sides, but actual forward occupancy, fast rear approach and
+future loss of painted-road margin keep the cap; new test part of
+512 pass and 2 ignored driver suite.
