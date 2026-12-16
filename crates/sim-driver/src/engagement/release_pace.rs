@@ -439,6 +439,7 @@ impl EngagementMachine {
                     .iter()
                     .any(|c| (0.0..=ahead_limit).contains(&ahead(c)) && !in_pit(c))
                     && peers
+                        .clone()
                         .into_iter()
                         .all(|(ds, c)| c.id != opponent && separated_follower(i, env, side, age, ds, c))))
         {
@@ -477,6 +478,43 @@ impl EngagementMachine {
         }
         // G2 amendment 4c: ownership-on does not ratchet the cap down below
         // 15 m/s when we have already slowed further.
+        if let Some(ego)=self.diag_release_ego.filter(|_| {
+            (4500..6750).contains(&i.tick) && i.tick%6==0
+            && self.return_decision=="path_in_motion" && v<27.
+        }) {
+            let route=env.lateral.map(|(owner,path)| {
+                let s0=i.track.wrap_s(p.s);
+                let raw=|s|env.trajectory.t_at(s)+path.dt(i.track,s);
+                let actual=|s|clamp_target(env.corridor,Some(env.ego_half_width),s,raw(s));
+                let error=p.t-actual(s0);
+                let react=age+env.reaction_time.max(MIN_PREVIEW_S);
+                let own_age=(env.reaction_time/SIM_DT).ceil()*SIM_DT;
+                let geom=(0..=8).map(|k| {
+                    let dt=react*f64::from(k)/8.;
+                    let s=i.track.wrap_s(s0+v*(own_age+dt));
+                    let part=actual(s)+error;
+                    let nominal=raw(s)+error;
+                    let psi=(env.trajectory.heading_offset_at(s).dtan()+path.dt1(i.track,s)).datan();
+                    let (hu,wu)=projected_half_extents(env.ego_half_length,env.ego_half_width,psi);
+                    let (lo,hi)=env.corridor.white_bounds(s);
+                    let lim=env.corridor.limit_bounds(s);
+                    [dt,s,part,nominal,hu,wu,lo,hi,lim.0,lim.1]
+                }).collect::<Vec<_>>();
+                (owner, path.target(), path.dt(i.track,s0), path.is_complete(i.track,s0),
+                    held_alignment(i,env,offset),continuation_clear(i,env,side,age,offset,width,&in_pit),age,own_age,geom)
+            });
+            let actual=peers.clone().map(|(ds,c)| {
+                (c.id+1,ds,c.t,c.s_dot,c.t_dot,c.yaw_rel,c.half_length,c.half_width,separated_follower(i,env,side,age,ds,c))
+            }).collect::<Vec<_>>();
+            let front=i.view.cars().iter().filter(|c|ahead(c)>=0.&&ahead(c)<ahead_limit)
+                .map(|c|(c.id+1,ahead(c),c.t,c.s_dot,c.t_dot,c.yaw_rel,c.half_length,c.half_width)).collect::<Vec<_>>();
+            eprintln!("move_rel,{},{},{},{},{},{},{},{},{},{:?},{:?},{:?},{:?},{:?},{:?},{:?}",
+                i.tick,ego+1,opponent+1,peer.id+1,p.s,p.t,v,peer.s_dot,
+                (peer.s_dot-ABORT_DROP_MPS).max(YIELD_FLOOR_MPS),i.mode,
+                i.lead.map(|x|x+1),[fresh,i.early_field,self.clear_road_release,holding_clear,
+                backing_up,drifting_out,alignment,broken_feedback,in_response_gap],
+                route,actual,front,self.rear_proof);
+        }
         let cap = (peer.s_dot - ABORT_DROP_MPS).max(YIELD_FLOOR_MPS);
         // During renewed confirmation a fully separated, visibly slower rear car
         // cannot be the reason to brake. No acceleration permission is granted.

@@ -1275,6 +1275,10 @@ impl Driver {
         // Suppressed whenever a higher-priority lateral owner is active or could become so
         // (Avoidance, any non-Idle blue-flag state). Its Pressure request applies to the next
         // tick's gap law; its lateral target is arbitrated below.
+        static DIAG_MOVING_RELEASE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *DIAG_MOVING_RELEASE.get_or_init(||std::env::var_os("RACING_TRACE_RELEASE_PHYSICAL").is_some()) {
+            self.engagement.diag_release_ego=Some(obs.ego_id);
+        }
         self.pressure = self.engagement.step(&EngagementInput {
             tick: obs.sim_tick,
             early_field: obs.laps_completed.get(obs.ego_id as usize).copied().unwrap_or(0) < 2,

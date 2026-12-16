@@ -1035,6 +1035,7 @@ pub(crate) struct EngagementMachine {
     loss_now: bool,
     /// M3b: the ego's speed along the track tangent this tick [m/s].
     ego_sdot: f64,
+    pub(crate) diag_release_ego: Option<u32>,
     /// M3b telemetry: the time gap at the ego's place this tick [s].
     loss_v_lead: Option<f64>,
 }
@@ -1123,6 +1124,7 @@ impl EngagementMachine {
             loss_until: 0,
             loss_now: false,
             ego_sdot: 0.0,
+            diag_release_ego: None,
             loss_v_lead: None,
         }
     }
