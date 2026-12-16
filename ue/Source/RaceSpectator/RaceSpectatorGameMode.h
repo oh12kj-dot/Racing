@@ -249,10 +249,9 @@ private:
 	double InspectAngle = 0.0;
 	void KeyAuto();
 
-	// Free camera (X), PiP (P), lap/sector scan and picture updates.
+	// Free camera (X): WASD/QE moves, right-drag looks. PiP (P), lap/sector scan and picture updates.
 	void KeyFreeCam();
 	void ExitFreeCam();
-	void SetFreeMouseCapture(bool bCapture);
 	void LookFree(FVector2D Delta);
 	void UpdateFreeCamera(float DeltaSeconds);
 	ACineCameraActor* ActiveViewActor() const;
@@ -341,13 +340,11 @@ private:
 	TArray<SimPassEvent> PassCache; // copy of the worker's list, oldest first
 
 	// Free camera (X): the picture poses AppCam directly, the director is only resumed on exit.
+	// No mouse capture: WASD/QE flies, and the view turns from MouseX/MouseY axis deltas
+	// only while the right button is held (right-drag; see CabinMouseX/CabinMouseY).
 	bool bFreeCam = false;
-	bool bFreeLookCaptured = false;
 	FVector FreeLoc = FVector::ZeroVector;
 	FRotator FreeRot = FRotator::ZeroRotator;
-	double FreeCaptureStartedAt = 0.0;
-	bool bSettingsPriorFreeCapture = false;
-	bool bReturnPromptPriorFreeCapture = false;
 
 	// Picture-in-picture: a second camera held at the subject car's onboard pose.
 	// Off by default (the extra scene capture costs ~8 ms/frame at 1080p in measured
