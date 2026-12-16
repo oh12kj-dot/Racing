@@ -506,7 +506,7 @@ impl Decision {
             let g=candidate_geom(c,perceived.s,v,ctx);
             let side_now=(c.t-perceived.t).abs();
             (c.id+1,c.ds,c.t,c.s_dot,c.t_dot,c.yaw_rel,
-            side_now, g.t_pred,g.yaw_line,g.t_dot_line,g.v_p,
+            (side_now, g.t_pred,g.yaw_line,g.t_dot_line,g.v_p),
             entry.relation(c),ret.relation_with_margin(c,IN_PATH_MARGIN_M+HOLD_EXTRA_MARGIN_M),
             (hazard_4_1_entry(c,&g,v),hazard_4_2_entry(&g), hazard_4_1_hold(c,&g),hazard_4_2_hold(&g)),
             (ia.worst_case.contains(c.id),emergency_entry(c,&g,v,ctx.ego_half_length,ia),flagged(ctx.hazards,c.id)))
