@@ -645,14 +645,14 @@ impl PitControl {
                 let ego_lo = (0.5 * 1.65 * (t-0.35).max(0.0).powi(2)).min(t*8.5);
                 let ego_hi = (0.5 * 3.1 * end*end).min(end*12.0);
                 let other_lo = d + (speed*t - 0.50*t*t).max(0.0);
-                let other_hi = d + if self.accelerating_pit_traffic
+                let other_hi = d + if self.accelerating_pit_traffic && rolling_soon
                     && o.t >= self.def.lane_t - RELEASE_LANE_HALF_M
                     && o.t <= self.def.lane_t + RELEASE_LANE_HALF_M
                 {
                     // The fast-lane limiter caps speed, not displacement above
-                    // coasting. Integrate the same launch acceleration envelope
-                    // as the exiting car, then coast at the pit limit.
-                    let a = 3.1;
+                    // coasting. Integrate a recently released car's measured
+                    // recovery envelope, then coast at the pit limit.
+                    let a = 5.5;
                     let limit = self.def.limit_mps.max(speed);
                     let accelerating = end.min((limit - speed) / a);
                     speed * accelerating + 0.5 * a * accelerating * accelerating
@@ -970,6 +970,9 @@ mod tests {
         let mut rows = [car(3, s, 20.0, 0.0, 0), car(3, s - 49.5, 15.3, 9.328, 0)];
         assert!(p.lane_clear(0, 0, &rows));
         p.set_accelerating_pit_traffic(true);
+        assert!(p.lane_clear(0, 0, &rows));
+        p.cars[1].state = PitState::Released;
+        p.cars[1].released_tick = Some(0);
         assert!(!p.lane_clear(0, 0, &rows));
         rows[1].s = s - 95.0;
         assert!(p.lane_clear(0, 0, &rows));
