@@ -1905,6 +1905,47 @@ impl Driver {
                 }
             }
         }
+        // During the parallel release, the ordinary prediction can still
+        // count on a slower car accelerating into free air. Do not spend
+        // more drive than the current physical gap allows. This is a lift,
+        // never a new brake request or a relaxation of a tighter limit.
+        if held_gt3_grid && view_fresh && view.is_complete()
+            && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
+        {
+            let feedback = if plan.fast_speed { stabilise.speed } else { perceived.speed };
+            if plan.v_target > feedback {
+                let yaw = perceived.heading_error + obs.trajectory.heading_offset_at(s_p);
+                let lateral = perceived.speed * (yaw - perceived.sideslip).sin();
+                let (ego_l, ego_w) = crate::traffic_gate::projected_half_extents(
+                    obs.ego_half_length, obs.ego_half_width, yaw,
+                );
+                for car in view.relative_cars(obs.track) {
+                    if car.ds <= 0.0 || car.ds > crate::interaction::look_ahead(perceived.speed) { continue; }
+                    let (l, w) = crate::traffic_gate::projected_half_extents(
+                        car.half_length, car.half_width, car.yaw_rel,
+                    );
+                    let gap = car.ds - ego_l - l;
+                    let side = car.t - perceived.t;
+                    let later = side + (car.t_dot - lateral) * interaction.tau;
+                    if gap <= 0.0 || side.abs() >= ego_w + w || later.abs() >= ego_w + w {
+                        continue;
+                    }
+                    // The ordinary stopping bound is for a braking peer.
+                    // For a normal accelerating grid pair the risk is the
+                    // difference in speed: do not spend the bumper reserve
+                    // during reaction plus one forecast interval. Measure
+                    // both speeds at the same observation time.
+                    let closing = perceived.speed - car.s_dot;
+                    if closing <= 0.0 { continue; }
+                    let horizon = interaction.tau + crate::predictive::T_KEEP_BRAKING_S;
+                    let relative_limit = (gap - crate::interaction::D0_M) / horizon;
+                    let desired = feedback + (relative_limit - closing).max(0.0);
+                    if desired < plan.v_target {
+                        plan.v_target = desired;
+                    }
+                }
+            }
+        }
         self.controller.observe_grid(obs.state);
         let tracking_bounds = plan.offset.as_ref()
             .filter(|p| self.road_grid && p.owner == PathOwner::Engagement)
