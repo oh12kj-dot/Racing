@@ -389,6 +389,10 @@ POOL = [
     ("Kim", "キム"), ("Lee", "イ"), ("Park", "パク"),
     ("Patel", "パテル"), ("Kumar", "クマール"), ("Singh", "シン"),
     ("Murphy", "マーフィー"), ("Kelly", "ケリー"), ("Byrne", "バーン"),
+    # Appended 2026-12-16 (four surnames per nation, indices of existing entries unchanged):
+    ("Sato", "サトウ"), ("Johansen", "ヨハンセン"), ("Larsson", "ラーション"), ("Christensen", "クリステンセン"),
+    ("Jarvinen", "ヤルヴィネン"), ("Smit", "スミット"), ("Wozniak", "ヴォズニャク"), ("Costa", "コスタ"),
+    ("Choi", "チェ"), ("Sharma", "シャルマ"), ("Sullivan", "サリヴァン"),
 ]
 NUMBER_WORDS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
                 "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty",
@@ -492,7 +496,8 @@ def clip_count() -> int:
     return n
 
 def check_tables() -> None:
-    assert len(NUMBER_WORDS) == 24 and len(POOL) >= 24
+    # 16 nations x 4 common surnames: no nation is favored in the per-race draw.
+    assert len(NUMBER_WORDS) == 24 and len(POOL) == 64
     assert len(number_pieces()) == NUMBER_SLOTS
     for i, lines in enumerate(CUES):
         roles = [role for role, _, _ in lines]
