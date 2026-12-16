@@ -499,6 +499,11 @@ impl Controller {
         )
     }
 
+    // DEBUG ONLY: previous brake and its (unmodified) controller rate.
+    pub(crate) fn diag_rolling_brake(&self) -> (f64,f64) {
+        (self.prev_brake, lerp(3.0,8.0,self.precision))
+    }
+
     /// Driver, steering rack and tyre lag. The controller already compensates
     /// for sensing delay, so do not charge that again as tracking error.
     pub(crate) fn lateral_response_s(&self, speed: f64) -> f64 {

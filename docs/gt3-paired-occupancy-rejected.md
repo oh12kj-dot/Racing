@@ -272,3 +272,50 @@ four cases. This comparison is on the same per-case matched sample set
 and is not a claim to remove conservative existing brakes. The estimated
 rolling speed trend provides an advisory cue before ordinary braking,
 but does not establish a safe future merge or enable any actuator change.
+
+### Rolling authority audit, using the actual controller's previous pedal/rate
+
+Loop: same observer/view through same native interaction, three exact
+guides (unchanged hold, immediate zero and one-response delayed zero),
+stabilisation age and angular response for the driven footprint, and
+optimistic fallback using the native deliverable brake ellipse and current
+pedal rate without inventing an instant full brake. This is not a closed
+physics rollout; only a mechanically plausible negative or local witness.
+None of the four cases had a protected hold-brake branch that improved
+projected alongside duration by >=.05s relative to the original zero/brake.
+#2 G5/42 preserves .33s alongside during the first local interval under
+both, but the proposed delayed return with optimistic later brake is
+occupied by #1 at +1.267s (protected margin -.018m); the stock branch
+remains +.424m locally. 547197 #2 clears the local fallback under both
+(+.637/+ .140m for original/delayed) but both 1.18s aside, no improvement.
+Observed occupied 547197 #4 gives current-alternative margin -.041m vs
+stock +.060m immediate; keeping the normal brake and fallback is necessary.
+
+Separate confirmed same-tick authority defect: 84/84 observed first
+ordinary admissions produce exactly matched native caps if reassessed on
+the inherited lane. 6/84 caps change under the exact chosen zero path.
+Seed42 abs1067 #15 actual Scenario LaneMerge x400.486115/l112.553671/q0:
+current road station and first derivative both agree (absolute q6.493337,
+q'.013554), but at controller aim s302.477372 the new commanded q5.983333 vs
+old q6.201944 materially differs. Actual native steer .036850, throttle
+.745036, brake 0, applied safe/target 35.795772m/s from #13 on the old
+path. Same observed frame with the actual commanded future path has
+27.993301m/s (by #12). The ordinary cap adapts on subsequent frames:
+t1070 target99.368km/h brake .2362, t1073 target97.102 brake .5906. In the
+independent 547197 abs1151 #19 trace a similar actual aim change
+(6.278273→6.093084m relative guide) paired with the old cap 33.408428m/s
+instead of the new 25.881152; actual brake .22237 already active. Not an
+argument that cap should be absent or that the nearest peer is omitted:
+the steering route and the speed law referred to two different futures.
+
+Candidate to validate separately: preserve the original safe grant and
+exact merge curve. Reassess native Interaction and neutral following
+law once against a frozen, source-identical chosen course. Use receipt
+only if Planner still selected the identical path/owner, matching final
+actuator and telemetry. Stale/wet/pit/yellow/side owner or scripted action
+cannot use this substitution. No change to route widening, merge timing,
+prior safety bounds for unchanged geometry, or startup throttle. Test
+same-steer first branch and true closing, then native matched full dry
+5/8-lap sets plus untouched wet/F/ROAD parity. Reject any repeated new
+collision/queue and report distinct intended scope: matching steering
+and pace at the first merge, not a promise of dynamically diverse lines.

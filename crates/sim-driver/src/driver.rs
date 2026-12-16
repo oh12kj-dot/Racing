@@ -1597,6 +1597,7 @@ impl Driver {
             (target_offset, target_owner)
         };
         self.planner.set_target_owner(target_owner);
+        let mut diag_roll_selected = None;
         if self.start_lanes {
             // The paired corridor is authored for Aoyama's start; do not
             // substitute its geometry on other circuits or legacy presets.
@@ -1754,6 +1755,45 @@ impl Driver {
                                     (c.id+1,decel,pace,guide)
                                 }).collect::<Vec<_>>();
                                 eprintln!("zero_predict,{},{},{:?}",obs.sim_tick,obs.ego_id+1,model_rows);
+                            }
+                            if clear && view_fresh && view.is_complete() && !any_hazard
+                                && pit_cmd.is_none() && retire.is_none() && rejoin_cmd.is_none()
+                                && own_waiver.is_none() && pair_req.is_none() && conflict.is_none()
+                                && release_predicted.is_none() && std::env::var_os("RACING_TRACE_ROLLING").is_some()
+                            {
+                                let base=(interaction.v_safe,interaction.v_safe_car,interaction.a_brake);
+                                // Reassess the exact geometry on the SAME native observed view.
+                                // No mutated engagement, pace or Planner ownership; no authority granted.
+                                let r=paths.map(|path| {
+                                    let adjust=crate::controller::deliverable_brake_decel(envelope,v,
+                                        path.kappa_path(obs.track,obs.trajectory,s_p),self.model.braking_skill,1.);
+                                    let res=assess_with_fix(view.relative_cars(obs.track),v_p,a_brake.min(adjust),
+                                        a_brake_straight,tau,&PathCtx {
+                                            track:obs.track,ego_s:s_p,ego_t:perceived.t,ego_speed:v_p,
+                                            ego_half_length:obs.ego_half_length,ego_half_width:obs.ego_half_width,
+                                            planned_t:&|at|obs.trajectory.t_at(at)+path.dt(obs.track,at),
+                                            line_t:&|at|obs.trajectory.t_at(at),
+                                            transition_len:&|delta|offset_transition_length(delta,v,
+                                                self.model.reaction_time,envelope),
+                                            release_predicted:None,
+                                        },Some(&pred_ctx),None,None,gap_fix_used);
+                                    (res.v_safe,res.v_safe_car,res.a_brake)
+                                });
+                                diag_roll_selected=Some((paths[0],paths[1],base,r));
+                                let (pedal,rate)=self.controller.diag_rolling_brake();
+                                let stability_age=self.perception.stabilisation_delay_ticks() as f64*crate::SIM_DT;
+                                let response=self.controller.lateral_response_s(stabilise.speed);
+                                let avail=(0..=n).map(|j| {
+                                    let at=obs.track.wrap_s(s_p+j as f64);
+                                    paths.map(|path| {
+                                        let k=path.kappa_path(obs.track,obs.trajectory,at);
+                                        [crate::controller::deliverable_brake_decel(envelope,v,k,self.model.braking_skill,1.),
+                                        crate::controller::deliverable_brake_decel(envelope,0.85*v,k,self.model.braking_skill,1.)]
+                                    })
+                                }).collect::<Vec<_>>();
+                                eprintln!("roll_admit,{},{},{:.8},{:.8},{:.8},{:.8},{:.8},{:.8},{:.8},{:?},{:?},{:?}",
+                                    obs.sim_tick,obs.ego_id+1,stabilise.s,stabilise.t,stabilise.speed,
+                                    stability_age,response,pedal,rate,base,r,avail);
                             }
                             let route=(0..=n).map(|j| {
                                 let ds=j as f64;
@@ -2412,6 +2452,21 @@ impl Driver {
             let before = (input.throttle, input.brake);
             input.throttle = input.throttle.min(cap);
             pedal_source.record(P::TestThrottleCap, before, &input);
+        }
+        if let Some((zero,held,base,rs))=diag_roll_selected {
+            let actual=plan.offset.map(|o|o.lateral);
+            let row=|at:f64| {
+                let at=obs.track.wrap_s(at);
+                [at,held.dt(obs.track,at),zero.dt(obs.track,at),
+                    actual.map_or(0.,|p|p.dt(obs.track,at)),
+                    held.dt1(obs.track,at),zero.dt1(obs.track,at),
+                    actual.map_or(0.,|p|p.dt1(obs.track,at))]
+            };
+            eprintln!("roll_acted,{},{},{:.7},{:.7},{:.7},{:.7},{:.7},{:.7},{:?},{:?},{:?},{:?},{:?},{:?},{:?}",
+                obs.sim_tick,obs.ego_id+1,plan.v_target,plan.safe_v,input.throttle,input.brake,input.steer,
+                plan.t_target,plan.offset.map(|o|o.owner),self.planner.target_restriction(),
+                actual.and_then(|p| match p {crate::lateral::LateralPath::Lane(l)=>l.merge,_=>None}),
+                row(s_p),row(stabilise.s),row(plan.aim_s),[base.0,rs[0].0,rs[1].0,rs[2].0]);
         }
         self.last_input = input;
         self.last_pedal_restrictions = pedal_source;
