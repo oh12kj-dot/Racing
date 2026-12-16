@@ -92,7 +92,7 @@ measured crossing geometry fails: nine actual observations and
 the same full-lane-shift counterfactual.
 
 The matching discrepancy was therefore meaningful, not numeric:
-the normal predictor respects mild measured braking below the 2 m/s²
+the normal predictor respects mild measured braking below the 2 m/s2
 mirror threshold; the latched pair at this instant assumed a plausible
 but unearned resumption of acceleration despite being boxed in.
 At +748.200 the stock paired trajectory advanced 15.7379 m in 0.5 s
@@ -106,3 +106,39 @@ alter lateral commands, upstream observations, the current reserve,
 ego reaction, or emergency braking. The affected ramp still goes
 through the ordinary planner/control path. Full-race qualification
 is separate; neither is a release commit.
+
+## First actuating tests: independent and compound
+
+The same paired-only delta has different full-race outcomes on
+different engagement policies. The isolated latest-base test is
+**rejected**, despite shrinking the 66231 slow queues. It instead
+caused a same-line contact chain from +726.5 s (#3/#8), followed by
+#5/#9 and #16/#5, and finally #22/#16 at +731.633 s. At that last
+contact the speeds were 66.9 and 31.8 km/h, both on the road, both
+under BrakingAvoidanceGap. This is not a tolerated random mistake.
+The early stock +93.100 s and +656.650 s events did not disappear.
+
+On the c60e0865 positive fixture, the later +748.767 and +749.067
+rear-end events are absent. At +748.000 #21 brakes at 38.5% and
+106.88 km/h, versus zero brake, 89.0% accelerator and 119.05 km/h
+in c60. At +748.200 it brakes at 47.9% and 97.92 km/h, versus zero
+brake, 91.1% accelerator and 122.76 km/h. The full trajectories had
+already diverged at +104.2 s; it is a full causal replay plus an
+exact frozen-state prediction witness, not a claim of identical inputs
+at +748.00 under both actuators.
+
+| G8/66231 | Finishes and legal stops | Passes | Fastslow vehicle-s | Hard samples | Peak kN |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Existing base (a7770c11 GT3 control) | 24/24 | 11 | 89.8 | 6 | 89.43 |
+| Standalone paired-only b59204a7 (0de4dbda) | 24/24 | 13 | 19.4 | 34 | 351.99 |
+| Endpoint-only c60e0865 | 24/24 | 13 | 6.1 | 10 | 125.91 |
+| Compound ddfd9408 endpoint + paired cap | 24/24 | 14 | 3.9 | 2 | 61.92 |
+
+The endpoint compound preserves the earlier +93.100 s #10/#12 event
+and is not a fix for that failed wide path. Its comparative main
+queue is at most 2.0 s below 70 km/h and no connected triple below
+60, but that improvement is strong only for the witness condition.
+The compound was rebased as 87171c17 (0de4dbda -> 76b78c20 -> 87171c17)
+for independent full ordinary checks. Do not merge the standalone or
+use the positive fixture as proof of a safe driving change. No change
+here alters 0–100 calibration or deploys to Race Spectator.
