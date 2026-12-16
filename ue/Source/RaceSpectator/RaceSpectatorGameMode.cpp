@@ -441,6 +441,7 @@ void ARaceSpectatorGameMode::BeginPlay()
 {
 	Super::BeginPlay();
 	RaceClearSky::Apply(GetWorld());
+	RaceClearSky::FreezeCloudWind(GetWorld());
 	ReadDisplayPreset();
     RaceAudio.LoadSettings();
     if(GConfig) GConfig->GetFloat(TEXT("RaceSpectator.Cockpit"),TEXT("MotionStrength"),CabinMotionStrength,GGameUserSettingsIni);
