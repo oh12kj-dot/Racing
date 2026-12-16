@@ -395,7 +395,7 @@ TSharedRef<SWidget> SRaceHud::MakeTower()
 		.Padding(FMargin(8.f, 4.f))
 		[
 			SNew(STextBlock)
-			.Font(Font(14, true))
+			.Font(Font(15, true))
 			.ColorAndOpacity(FLinearColor::White)
 			.Text_Lambda([M = Model]() { return FText::FromString(M->Header); })
 		]
@@ -417,6 +417,9 @@ TSharedRef<SWidget> SRaceHud::MakeTower()
 		]
 	];
 
+	// Columns only the full tower has room for.
+	const TAttribute<EVisibility> FullOnly = TAttribute<EVisibility>::CreateLambda([M = Model]()
+		{ return M->bTowerExpanded ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; });
 	auto Cell = [](float Width, TAttribute<FText> Text, TAttribute<FSlateColor> Color, bool bRight, int32 Size)
 	{
 		return SNew(SBox)
@@ -430,19 +433,23 @@ TSharedRef<SWidget> SRaceHud::MakeTower()
 	{
 		const FSlateColor Dim(DimColor);
 		return SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[0], FText::FromString(A), Dim, false, 9)]
-			+ SHorizontalBox::Slot().AutoWidth().Padding(9.f, 0.f, 0.f, 0.f)[Cell(ColW[1], FText::FromString(B), Dim, false, 9)]
-			+ SHorizontalBox::Slot().AutoWidth()[Cell(RaceRoster::Enabled() ? NameW : 0.f, FText::FromString(RaceRoster::Enabled() ? TEXT("DRIVER") : TEXT("")), Dim, false, 9)]
-			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[2], FText::FromString(C), Dim, true, 9)]
-			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[3], FText::FromString(D), Dim, true, 9)]
-			+ SHorizontalBox::Slot().AutoWidth().Padding(8.f, 0.f, 0.f, 0.f)[Cell(ColW[4], FText::FromString(E), Dim, false, 9)]
-			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[5], FText::FromString(F), Dim, true, 9)]
-			+ SHorizontalBox::Slot().AutoWidth().Padding(LastLapGutter, 0.f, 0.f, 0.f)[Cell(ColW[6], FText::FromString(G), Dim, true, 9)]
-			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[7], FText::FromString(H), Dim, true, 9)];
+			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[0], FText::FromString(A), Dim, false, 11)]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(9.f, 0.f, 0.f, 0.f)[Cell(ColW[1], FText::FromString(B), Dim, false, 11)]
+			+ SHorizontalBox::Slot().AutoWidth()[Cell(RaceRoster::Enabled() ? NameW : 0.f, FText::FromString(RaceRoster::Enabled() ? TEXT("DRIVER") : TEXT("")), Dim, false, 11)]
+			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[2], FText::FromString(C), Dim, true, 11)]
+			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[3], FText::FromString(D), Dim, true, 11)]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(8.f, 0.f, 0.f, 0.f)[Cell(ColW[4], FText::FromString(E), Dim, false, 11)]
+			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[5], FText::FromString(F), Dim, true, 11)]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(LastLapGutter, 0.f, 0.f, 0.f)[Cell(ColW[6], FText::FromString(G), Dim, true, 11)]
+			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[7], FText::FromString(H), Dim, true, 11)];
 	};
 
 	TSharedRef<SVerticalBox> Rows = SNew(SVerticalBox);
-	Rows->AddSlot().AutoHeight().Padding(0.f, 2.f)[Titles(TEXT("POS"), TEXT("CAR"), TEXT("GAP"), TEXT("INT"), TEXT(""), TEXT("LAP"), TEXT("LAST"), TEXT("km/h"))];
+	Rows->AddSlot().AutoHeight().Padding(0.f, 2.f)
+	[
+		SNew(SBox).Visibility(FullOnly)
+		[Titles(TEXT("POS"), TEXT("CAR"), TEXT("GAP"), TEXT("INT"), TEXT(""), TEXT("LAP"), TEXT("LAST"), TEXT("km/h"))]
+	];
 	for (int32 I = 0; I < FHudModel::MaxRows; ++I)
 	{
 		auto Field = [M = Model, I](FString FTowerRow::* Member)
@@ -453,12 +460,45 @@ TSharedRef<SWidget> SRaceHud::MakeTower()
 		{
 			return FSlateColor(M->Rows[I].bFocus ? FocusColor : TextColor);
 		});
+		Rows->AddSlot().AutoHeight()
+		[
+			SNew(SBox).HeightOverride(9.f)
+			.Visibility_Lambda([M = Model, I]() { return M->GapAbove(I) ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+			[SNew(STextBlock).Font(Font(10, true)).ColorAndOpacity(DimColor).Text(FText::FromString(TEXT("\u00B7\u00B7\u00B7")))]
+		];
+		// The state column doubles as a chip: pit, retirement, flag, or places just won or lost.
+		auto ChipText = [M = Model, I]()
+		{
+			const FTowerRow& R = M->Rows[I];
+			if (!R.State.IsEmpty()) { return FText::FromString(R.State); }
+			return R.PosDelta == 0 ? FText::GetEmpty()
+				: FText::FromString(FString::Printf(TEXT("%s%d"), R.PosDelta > 0 ? TEXT("\u25B2") : TEXT("\u25BC"), FMath::Abs(R.PosDelta)));
+		};
+		auto ChipBack = [M = Model, I]()
+		{
+			const FTowerRow& R = M->Rows[I];
+			if (R.State == TEXT("PIT")) { return FSlateColor(FLinearColor(.02f, .16f, .65f, 1.f)); }
+			if (R.State == TEXT("DNF")) { return FSlateColor(FLinearColor(.30f, .01f, .01f, 1.f)); }
+			if (R.State == TEXT("FIN")) { return FSlateColor(FLinearColor(.85f, .85f, .85f, 1.f)); }
+			if (R.PosDelta > 0) { return FSlateColor(FLinearColor(.01f, .25f, .04f, 1.f)); }
+			if (R.PosDelta < 0) { return FSlateColor(FLinearColor(.40f, .02f, .02f, 1.f)); }
+			return FSlateColor(FLinearColor::Transparent);
+		};
+		const TAttribute<FSlateColor> IntervalColor = TAttribute<FSlateColor>::CreateLambda([M = Model, I]()
+		{
+			return FSlateColor(M->Rows[I].bClose ? FLinearColor(1.f, .33f, .03f, 1.f) : M->Rows[I].bFocus ? FocusColor : TextColor);
+		});
 		Rows->AddSlot().AutoHeight().Padding(0.f, 1.f)
 		[
 			SNew(SBorder)
-			.BorderImage(FCoreStyle::Get().GetBrush("NoBorder"))
+			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+			.BorderBackgroundColor_Lambda([M = Model, I]()
+			{
+				return FSlateColor(M->Rows[I].bFocus || I == M->ShownRow
+					? FLinearColor(1.f, .65f, .02f, .18f) : FLinearColor::Transparent);
+			})
 			.Padding(0.f)
-			.Visibility_Lambda([M = Model, I]() { return I < M->NumRows ? EVisibility::Visible : EVisibility::Collapsed; })
+			.Visibility_Lambda([M = Model, I]() { return M->RowVisible(I) ? EVisibility::Visible : EVisibility::Collapsed; })
 			.OnMouseButtonDown_Lambda([M = Model, A = Actions, I](const FGeometry&, const FPointerEvent& Event)
 			{
                 if (Event.GetEffectingButton()!=EKeys::LeftMouseButton) return FReply::Unhandled();
@@ -468,7 +508,7 @@ TSharedRef<SWidget> SRaceHud::MakeTower()
 			})
 			[
 			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[0], Field(&FTowerRow::Pos), Color, false, 12)]
+			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[0], Field(&FTowerRow::Pos), Color, false, 13)]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 4.f, 0.f)
 			[
 				// The car's livery colour, as broadcast towers show a team colour beside the number.
@@ -483,7 +523,7 @@ TSharedRef<SWidget> SRaceHud::MakeTower()
 					})
 				]
 			]
-			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[1], Field(&FTowerRow::Num), Color, false, 12)]
+			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[1], Field(&FTowerRow::Num), Color, false, 13)]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 			[
 				// Flag chip and surname from the made-up entry list (RaceRoster.h).
@@ -495,23 +535,51 @@ TSharedRef<SWidget> SRaceHud::MakeTower()
 					[MakeFlagChip(TAttribute<int32>::CreateLambda([M = Model, I]() { return M->Rows[I].Car; }))]
 					+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
 					[
-						SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Color)
+						SNew(STextBlock).Font(Font(13)).ColorAndOpacity(Color)
 						.Text_Lambda([M = Model, I]() { return FText::FromString(RaceRoster::Surname(M->Rows[I].Car)); })
 					]
 				]
 			]
-			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[2], Field(&FTowerRow::Gap), Color, true, 12)]
-			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[3], Field(&FTowerRow::Interval), Color, true, 12)]
-			+ SHorizontalBox::Slot().AutoWidth().Padding(8.f, 0.f, 0.f, 0.f)[Cell(ColW[4], Field(&FTowerRow::State), Color, false, 12)]
-			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[5], Field(&FTowerRow::Lap), Color, true, 12)]
-			+ SHorizontalBox::Slot().AutoWidth().Padding(LastLapGutter, 0.f, 0.f, 0.f)[Cell(ColW[6], Field(&FTowerRow::LapTime), Color, true, 12)]
-			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[7], Field(&FTowerRow::SpeedKmh), Color, true, 12)]
+			+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).Visibility(FullOnly)[Cell(ColW[2], Field(&FTowerRow::Gap), Color, true, 13)]]
+			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[3], Field(&FTowerRow::Interval), IntervalColor, true, 13)]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8.f, 0.f, 0.f, 0.f)
+			[
+				SNew(SBox).WidthOverride(ColW[4])
+				[
+					SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+					.BorderBackgroundColor_Lambda(ChipBack).Padding(FMargin(1.f, 0.f)).HAlign(HAlign_Center)
+					[
+						SNew(STextBlock).Font(Font(12, true)).Text_Lambda(ChipText)
+						.ColorAndOpacity_Lambda([M = Model, I]()
+						{ return FSlateColor(M->Rows[I].State == TEXT("FIN") ? FLinearColor::Black : FLinearColor::White); })
+					]
+				]
+			]
+			+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).Visibility(FullOnly)[Cell(ColW[5], Field(&FTowerRow::Lap), Color, true, 13)]]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(LastLapGutter, 0.f, 0.f, 0.f)[SNew(SBox).Visibility(FullOnly)[Cell(ColW[6], Field(&FTowerRow::LapTime), Color, true, 13)]]
+			+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).Visibility(FullOnly)[Cell(ColW[7], Field(&FTowerRow::SpeedKmh), Color, true, 13)]]
 			]
 		];
 	}
 	Box->AddSlot().AutoHeight()
 	[
 		SNew(SBorder).BorderImage(&PanelBrush()).Padding(FMargin(8.f, 4.f))[Rows]
+	];
+	Box->AddSlot().AutoHeight()
+	[
+		SNew(SBorder).BorderImage(&HeaderBrush()).Padding(FMargin(8.f, 2.f)).HAlign(HAlign_Center)
+		.OnMouseButtonDown_Lambda([A = Actions](const FGeometry&, const FPointerEvent& Event)
+		{
+			if (Event.GetEffectingButton() != EKeys::LeftMouseButton) return FReply::Unhandled();
+			if (A->ToggleTower) { A->ToggleTower(); }
+			ReturnFocus();
+			return FReply::Handled();
+		})
+		[
+			SNew(STextBlock).Font(Font(12, true)).ColorAndOpacity(FLinearColor::White)
+			.Text_Lambda([M = Model]() { return FText::FromString(M->bTowerExpanded
+				? TEXT("TOP 10  \u25B2  [T]") : FString::Printf(TEXT("ALL %d  \u25BC  [T]"), M->NumRows)); })
+		]
 	];
 	return Box;
 }
@@ -523,6 +591,13 @@ TSharedRef<SWidget> SRaceHud::MakeCarPanel()
 	{
 		return SNew(STextBlock).Font(Font(Size)).ColorAndOpacity(Color)
 			.Text_Lambda([Ptr = M.Get(), Member]() { return FText::FromString(Ptr->*Member); });
+	};
+	// Sector, tyre and fuel lines belong to the full view.
+	auto Detail = [M, &Line](FString FHudModel::* Member, int32 Size, FLinearColor Color)
+	{
+		return SNew(SBox)
+			.Visibility_Lambda([Ptr = M.Get()]() { return Ptr->bTowerExpanded ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; })
+			[Line(Member, Size, Color)];
 	};
 	auto PedalBar = [M](const TCHAR* Label, float FHudModel::* Member, FLinearColor Fill)
 	{
@@ -539,7 +614,7 @@ TSharedRef<SWidget> SRaceHud::MakeCarPanel()
 				SNew(SOverlay)
 				+ SOverlay::Slot()
 				[
-					SNew(SBox).WidthOverride(150.f).HeightOverride(8.f)
+					SNew(SBox).WidthOverride(120.f).HeightOverride(8.f)
 					[
 						SNew(SImage).Image(FCoreStyle::Get().GetBrush("WhiteBrush"))
 						.ColorAndOpacity(FLinearColor(0.16f, 0.17f, 0.18f, 1.f))
@@ -549,7 +624,7 @@ TSharedRef<SWidget> SRaceHud::MakeCarPanel()
 				+ SOverlay::Slot()
 				[
 					SNew(SBox).HeightOverride(8.f)
-					.WidthOverride_Lambda([Ptr = M.Get(), Member]() { return 150.f * FMath::Clamp(Ptr->*Member, 0.f, 1.f); })
+					.WidthOverride_Lambda([Ptr = M.Get(), Member]() { return 120.f * FMath::Clamp(Ptr->*Member, 0.f, 1.f); })
 					[
 						SNew(SImage).Image(FCoreStyle::Get().GetBrush("WhiteBrush"))
 						.ColorAndOpacity(Fill)
@@ -572,15 +647,15 @@ TSharedRef<SWidget> SRaceHud::MakeCarPanel()
 		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f, 0.f, 0.f)
 		[
-			Line(&FHudModel::PanelSectorText, 12, TextColor)
+			Detail(&FHudModel::PanelSectorText, 12, TextColor)
 		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f, 0.f, 0.f)
 		[
-			Line(&FHudModel::PanelTyreText, 12, TextColor)
+			Detail(&FHudModel::PanelTyreText, 12, TextColor)
 		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f, 0.f, 0.f)
 		[
-			Line(&FHudModel::PanelFuelText, 12, TextColor)
+			Detail(&FHudModel::PanelFuelText, 12, TextColor)
 		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 3.f, 0.f, 0.f)
 		[
@@ -737,6 +812,7 @@ TSharedRef<SWidget> SRaceHud::MakeHelp()
 		{TEXT("N"), TEXT("次の抜きへ")},
 		{TEXT("その他"), nullptr},
 		{TEXT("B"), TEXT("順位表と実況カードを表示 / 非表示")},
+		{TEXT("T"), TEXT("順位表を上位 10 台 / 全車に切り替え")},
 		{TEXT("H"), TEXT("この説明を開く / 閉じる")},
 		{TEXT("I / R"), TEXT("助手席視点 / 視線を戻す")},
         {TEXT("Tab"), TEXT("HUD全体を表示 / 非表示。車内ではカーソルも切り替え")},
@@ -858,3 +934,35 @@ FString SRaceHud::RightRailReport() const
     };
     return Describe(TEXT("map_rect"),MapCard)+TEXT("\t")+Describe(TEXT("pip_rect"),PipCard);
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRaceHudTowerTest, "RaceSpectator.Hud.CompactTower",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRaceHudTowerTest::RunTest(const FString&)
+{
+	FHudModel M;
+	M.NumRows = 24;
+	auto Count = [&M]() { int32 N = 0; for (int32 I = 0; I < FHudModel::MaxRows; ++I) { N += M.RowVisible(I); } return N; };
+	auto Gaps = [&M]() { int32 N = 0; for (int32 I = 0; I < FHudModel::MaxRows; ++I) { N += M.GapAbove(I); } return N; };
+	M.ShownRow = 0;
+	TestEqual(TEXT("Leader on screen shows the top ten"), Count(), 10);
+	TestEqual(TEXT("No separator without a window"), Gaps(), 0);
+	M.ShownRow = 19;
+	TestTrue(TEXT("The car on screen is never cut off"), M.RowVisible(19) && M.RowVisible(18) && M.RowVisible(20));
+	TestFalse(TEXT("Cars between are left out"), M.RowVisible(14));
+	TestEqual(TEXT("Top ten and three around P20"), Count(), 13);
+	TestTrue(TEXT("Separator above the window"), M.GapAbove(18) && Gaps() == 1);
+	M.ShownRow = 11;
+	TestTrue(TEXT("A window joined to the top ten has no separator"), Count() == 13 && Gaps() == 0);
+	M.bTowerExpanded = true;
+	TestTrue(TEXT("Full view lists every car"), Count() == 24 && Gaps() == 0);
+	M.bTowerExpanded = false;
+	M.NumRows = 6;
+	M.ShownRow = INDEX_NONE;
+	TestEqual(TEXT("A small field shows everyone, no empty rows"), Count(), 6);
+	return true;
+}
+#endif
