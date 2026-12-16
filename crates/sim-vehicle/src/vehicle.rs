@@ -1257,6 +1257,37 @@ mod tests {
     use super::tests_support::sample_params;
     use super::*;
     use crate::ground::FlatGround;
+
+    #[test]
+    fn locked_grid_feedback_respects_pedals_and_disarms_after_first_shift() {
+        let params = VehicleParams::from_json_str(include_str!(
+            "../../../assets/vehicles/gt_proto_a.spec.json"
+        )).unwrap();
+        let cg = params.mass.cg_height;
+        let mut v = Vehicle::new_with_velocity(
+            params, Vec3::new(0.0, cg, 0.0), 0.0, Vec3::new(18.0, 0.0, 0.0),
+        ).unwrap();
+        v.powertrain.gear = 1;
+        v.arm_standing_slip_feedback();
+        let r = v.derived.tyre_radius;
+        for i in 2..4 {
+            v.state.wheels[i].spin = 27.0 / r[i];
+            v.tyre[i].slip_ratio = 0.4;
+        }
+        let ground = FlatGround::asphalt(0.0);
+        let input = ControlInput { gear: 1, throttle: 0.8, ..ControlInput::default() };
+        v.step(&input, &ground, &[], PHYSICS_DT);
+        assert!(v.state().last_input.throttle < input.throttle);
+        assert_eq!(v.state().last_input.brake, 0.0);
+        assert_eq!(v.state().last_input.clutch, input.clutch);
+        let with_brake = ControlInput { brake: 0.2, ..input };
+        v.step(&with_brake, &ground, &[], PHYSICS_DT);
+        assert_eq!(v.state().last_input.throttle, input.throttle);
+        assert_eq!(v.state().last_input.brake, 0.2);
+        v.step(&ControlInput { gear: 2, ..input }, &ground, &[], PHYSICS_DT);
+        assert!(!v.standing_slip_feedback);
+    }
+
     #[test]
     fn sample_params_are_valid() {
         sample_params().validate().expect("sample params valid");
