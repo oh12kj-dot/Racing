@@ -145,9 +145,28 @@ tracker predicted about #18. Do not fix this by exempting the leading
 car from context-aware braking or declaring all impacts unacceptable.
 
 The focused unit test passed. Exact a7770c11 G8/44213 and wet W8/42
-matched all 32,400 records each through 135 s (no dry comparison
-outside its declared scope). The dry 66231 candidate first differed
+matched all 32,400 records each through 135 s. In the full dry G8/44213
+the first difference was #24 at +750.3 s, but the finish, 24 legal pit
+windows, 14 passes, 1.1 fastslow car-s and 85.29 kN peak all matched. The dry 66231 candidate first differed
 in #7 at +76.3 s, where it kept the completed path and shifted
 "path_in_motion" to an ordinary traffic-blocked return, with unchanged
 longitudinal target. This is not a GT3 launch fix and changes no
 0–100 times in those three runs.
+The independent selected-peer observer (03fb9ce0, audit only) matched
+17,984 car samples in the 1 Hz export through +753 s. It logs the
+60 Hz decision itself from each complete delayed view. At +748.200
+both #18 and #12 were in-path **and overlapping** for #21. #18 had
+4.249 m of corrected bumper gap and modest observed deceleration
+1.298 m/s². The expected cap was 38.067 m/s (137.0 km/h); the
+ordinary stopping cap was 29.814 m/s (107.3 km/h). The farther #12
+expected cap was lower (37.724 m/s) and therefore won. By +748.400,
+#12's observed braking had increased to 7.327 m/s², but #18 remained
+at 1.362 in the delayed observation, so #12 still won. #18 first
+became the more restrictive peer later, and by +748.700 it had a
+0.254 m corrected bumper margin and 12.003 m/s² observed deceleration.
+The +748.767 contact did not occur because #18 was absent. The
+ordinary stopping bound would protect earlier in this particular
+frame; the model's normal expected headway was overly optimistic for
+the actual compression. Other trials have shown that enabling ordinary
+braking broadly on accelerating or parallel cars reintroduces false
+queues; it cannot be inferred from this single witness as a general fix.
