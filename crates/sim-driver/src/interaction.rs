@@ -788,6 +788,8 @@ pub(crate) fn assess_with(
     )
 }
 
+thread_local! { pub(crate) static TRACE_LAUNCH_TAKEUP: std::cell::Cell<Option<(u64,u32)>> = const { std::cell::Cell::new(None) }; }
+
 /// Forecast the paired car's actual available headway when a third vehicle
 /// fills its lane. This only caps the paired forecast, not the occupied-path
 /// normal safety bound, and preserves the original pair reserve.
@@ -970,6 +972,9 @@ pub(crate) fn assess_with_fix(
         } else {
             bound
         };
+        if let Some((tick,ego)) = TRACE_LAUNCH_TAKEUP.with(|v| v.get()) {
+            eprintln!("takeup {tick} ego={ego} peer={} v={v:.3} c_v={:.3} ds={:.3} gap={gap_b:.3} dlat={:.3} lt_dot={:.3} path={in_path} overlap={overlapping} decay={:.3} brake={a_brake:.3} tau={tau:.3} bad={} route={:?} cap={bound:.4} prior={:.4}",c.id+1,c.s_dot,c.ds,c.t-ctx.ego_t,c.t_dot,pred.map_or(0.,|p|p.model.decel(c.id)),pred.is_some_and(|p|p.model.is_anomalous(c.id)),pair.filter(|q|q.opp_id==c.id).map(|q|(q.expect.k_b,q.expect.d_pair)),out.v_safe);
+        }
         if bound < out.v_safe {
             out.v_safe_car = Some(c.id);
         }

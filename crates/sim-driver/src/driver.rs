@@ -1032,6 +1032,9 @@ impl Driver {
                     && !any_hazard,
             };
             gap_fix_used = gap_fix;
+            thread_local! { static LAUNCH_TRACE: bool = std::env::var_os("RACING_TRACE_EARLY_TAKEUP").is_some(); }
+            let trace = LAUNCH_TRACE.with(|v| *v) && (360..=470).contains(&obs.sim_tick) && [4,6,8,10,12,14].contains(&obs.ego_id);
+            crate::interaction::TRACE_LAUNCH_TAKEUP.with(|v| v.set(trace.then_some((obs.sim_tick,obs.ego_id+1))));
             assess_with_fix(
                 without_waived(view.relative_cars(obs.track), own_waiver).filter(|c| {
                     bypass_id != Some(c.id)
