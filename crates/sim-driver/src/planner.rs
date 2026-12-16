@@ -778,6 +778,16 @@ impl Planner {
         self.lateral.map(|p| (self.owner, p))
     }
 
+    /// Final arbiter supplies the same source route seen during validation.
+    pub(crate) fn accept_scenario_handoff(&mut self, old: LateralPath, new: LateralPath) -> bool {
+        if self.lateral_path() != Some((PathOwner::Scenario, old)) {
+            return false;
+        }
+        self.lateral = Some(new);
+        self.owner = PathOwner::Engagement;
+        true
+    }
+
     /// A genuine box hold breaks path continuity: steering is now owned by
     /// the pit tracker, not the overtaking manoeuvre from the racing line.
     /// Retain safety paths and allow all new requests through normal arbitration.
@@ -2257,5 +2267,36 @@ mod start_lane_tests {
 
     fn run_gap(clear: bool, metres: f64) -> Planner {
         run_with(PathOwner::Scenario, 0.0, 45.0, metres, clear)
+    }
+}
+
+#[cfg(test)]
+mod scenario_handoff_tests {
+    use super::*;
+    use crate::lateral::SettlingPath;
+    use crate::r5b::R5b;
+
+    #[test]
+    fn handoff_needs_exact_active_scenario_authority() {
+        let mut planner = Planner::new();
+        let scenario = LateralPath::Offset(OffsetPath {
+            start_s: 100.0, start_offset: 0.17, target: 0.0, l_trans: 149.0,
+        });
+        let alternate = LateralPath::Offset(OffsetPath {
+            start_s: 101.0, start_offset: 0.17, target: 0.0, l_trans: 149.0,
+        });
+        let c2 = R5b::build_handoff(0.152606, -0.001320, -0.000043, 3.0, 145.0, 400.0, 0.16).unwrap();
+        let proposed = LateralPath::Settling(SettlingPath::new_handoff(140.0, c2).unwrap());
+        assert!(!planner.accept_scenario_handoff(scenario, proposed));
+        planner.lateral = Some(scenario);
+        planner.owner = PathOwner::SideClearance;
+        assert!(!planner.accept_scenario_handoff(scenario, proposed));
+        assert_eq!(planner.lateral_path(), Some((PathOwner::SideClearance, scenario)));
+        planner.owner = PathOwner::Scenario;
+        assert!(!planner.accept_scenario_handoff(alternate, proposed));
+        assert_eq!(planner.lateral_path(), Some((PathOwner::Scenario, scenario)));
+        assert!(planner.accept_scenario_handoff(scenario, proposed));
+        assert_eq!(planner.lateral_path(), Some((PathOwner::Engagement, proposed)));
+        assert!(!planner.accept_scenario_handoff(scenario, proposed));
     }
 }

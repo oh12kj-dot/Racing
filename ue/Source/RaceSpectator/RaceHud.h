@@ -22,6 +22,8 @@ struct FTowerRow
 	FString SpeedKmh;
 	int32 Car = INDEX_NONE;
 	bool bFocus = false;
+	int32 PosDelta = 0;  // places gained (+) or lost (-) in the last five seconds
+	bool bClose = false; // within a second of the car ahead on the same lap
 };
 
 /** Everything the HUD shows. Owned by the game mode, rewritten every frame on the game thread. */
@@ -40,6 +42,20 @@ struct FHudModel
     FRaceSubtitleText Subtitle;
 	TArray<FTowerRow> Rows; // sized MaxRows; NumRows are shown
 	int32 NumRows = 0;
+	// The compact tower shows the top ten and the cars around the one on screen.
+	bool bTowerExpanded = false;
+	int32 ShownRow = INDEX_NONE;
+	static constexpr int32 TopRows = 10;
+	bool RowVisible(int32 I) const
+	{
+		return I >= 0 && I < NumRows
+			&& (bTowerExpanded || I < TopRows || (ShownRow >= 0 && FMath::Abs(I - ShownRow) <= 1));
+	}
+	// True on the first row of the window below the top ten when cars are left out above it.
+	bool GapAbove(int32 I) const
+	{
+		return !bTowerExpanded && I > TopRows && RowVisible(I) && !RowVisible(I - 1);
+	}
 
 	FString TimeText;      // "03:12.4 / 05:40.0"
 	FString StateText;     // "LIVE", "PAUSED", "WAITING", "x2"
@@ -107,6 +123,7 @@ struct FHudActions
 	TFunction<void(int32)> SelectCar; // car id, from a click on a tower row
 	TFunction<void()> ToggleHelp;
 	TFunction<void()> ToggleBoard;
+	TFunction<void()> ToggleTower; // compact / all cars
     TFunction<void()> ToggleSettings;
     TFunction<void()> OpenStartMenu;
 	TFunction<void(FIntPoint, bool)> DisplayResolution;

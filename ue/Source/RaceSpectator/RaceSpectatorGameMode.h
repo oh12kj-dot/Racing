@@ -265,6 +265,7 @@ private:
 	float BestSectorAt(int32 Car, int64 Frame, int32 Sector) const;
 	void ToggleHelp();
 	void ToggleBoard();
+	void ToggleTower();
 	void SetDisplayResolution(FIntPoint Size, bool bUpscale4K = false);
 	void SetDisplayWindowMode(EWindowMode::Type Mode);
 	void ReadDisplayPreset();
