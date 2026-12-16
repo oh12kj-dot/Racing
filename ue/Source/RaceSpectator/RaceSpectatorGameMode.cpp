@@ -3237,10 +3237,11 @@ void ARaceSpectatorGameMode::FinishRun()
 	{
 		// Census over the whole recording (read only): how much dust and smoke the race produces.
 		const int64 Total=Recording->NumPublished();
+		RaceDust.ResetCounters();
 		for (int64 F=0; F<Total; F+=15) { RaceDust.Update(*Recording,F,Track,FVector(0,0,5000)); }
-		DustLine=FString::Printf(TEXT("run_dust bound=1 dust_puffs=%d smoke_puffs=%d peak_puffs=%d first_dust_frame=%lld first_smoke_frame=%lld dust_st=%.1f,%.1f smoke_st=%.1f,%.1f\n"),
+		DustLine=FString::Printf(TEXT("run_dust bound=1 dust_puffs=%d smoke_puffs=%d peak_puffs=%d first_dust_frame=%lld first_smoke_frame=%lld dust_st=%.1f,%.1f smoke_st=%.1f,%.1f dust_logged_gravel_share=%.3f\n"),
 			RaceDust.DustPuffsSeen(),RaceDust.SmokePuffsSeen(),RaceDust.PuffPeak(),RaceDust.FirstDustFrame(),RaceDust.FirstSmokeFrame(),
-			RaceDust.FirstDustST().X,RaceDust.FirstDustST().Y,RaceDust.FirstSmokeST().X,RaceDust.FirstSmokeST().Y);
+			RaceDust.FirstDustST().X,RaceDust.FirstDustST().Y,RaceDust.FirstSmokeST().X,RaceDust.FirstSmokeST().Y,RaceDust.DustLoggedGravelShare());
 	}
     FString CrewReport;
     if(FParse::Value(FCommandLine::Get(),TEXT("SimAppPitCrewReport="),CrewReport)) { PitCrew.WriteReport(CrewReport); }
