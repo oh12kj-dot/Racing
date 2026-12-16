@@ -1263,8 +1263,8 @@ impl Planner {
                     eprintln!("world_curv7,{tick},{s:.6},{exact:.8},{:?},{:?},{:?}",lane.merge,
                         [geometry(exact,0.05),geometry(exact,0.25),geometry(exact,1.),geometry(exact,3.)],mesh);
                     if tick==1560 || tick==1680 {
-                        let points=(0..=260).map(|j| {
-                            let st=825.+j as f64;
+                        let points=(0..=305).map(|j| {
+                            let st=780.+j as f64;
                             let at=track.wrap_s(st);
                             let f=track.frame_at(at);
                             let y=trajectory.t_at(at)+native.dt(track,at);
