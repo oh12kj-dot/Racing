@@ -197,6 +197,8 @@ namespace HeroRoad
         FVector Surface(double Q,double U,double V,bool UseMeasure=true) const
         {
             const bool FrontEnd=Q>0.;
+            const double FrameDraw=UseMeasure&&R8()&&FrontEnd&&Q>Front-27.?
+                R8Measured::SingleframeProjection(U,V)*Ease((Q-Front+27.)/27.):0.;
             const double Reach=FrontEnd?Front:-Rear;
             const double Distance=Reach-FMath::Abs(Q);
             const double Corner=Ease((FMath::Abs(Q)-F.Axle-41.)/18.);
@@ -326,7 +328,10 @@ namespace HeroRoad
             FVector Formed=(FrontEnd?Fit.Front:Fit.Rear).Dress({X0,Y0,Z0},
                 Q-(FrontEnd?BayFront:BayRear),U,FrontEnd?FrontSpan:RearSpan,V,S.Mid,Crest,FrontEnd);
             if(UseMeasure&&R8()&&FrontEnd)
+            {
+                Formed.X+=FrameDraw;
                 Formed.Z-=R8Measured::CowlDrop(Formed.X)*Ease((V-.56)/.40);
+            }
             return Formed;
         }
         FVector Side(double Q,double V,double Sign,double Inset=0.) const

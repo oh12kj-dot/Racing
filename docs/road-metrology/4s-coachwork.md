@@ -81,3 +81,20 @@ surface at independent spacing put the seam as much as 4 mm off the wing
 chord in the first native build, giving the jagged paint transition seen
 beside the light. Preserve separate narrow shut lines only in the places
 where the actual source has them. The wing draw stop uses a short tangent blend rather than clamping a flat section behind the lights.
+
+### Singleframe shoulder depth cross-check
+
+The frontal dimensions did not by themselves constrain the Singleframe's
+swept return. Independent side/plan registration put the outer and lower
+marks respectively around X=221.3 and 225.8 cm, versus 217.3 and 221.9 cm
+in the first build. The face now has a single local forward forming field
+and a re-traced lower mouth. Its floor, hood join, cooling slots and
+outer wing joins are unchanged. The mesh cover and radiator share the
+formed edge, not separately shifted inserts.
+
+On the actual assembled mesh and the same fixed cameras, grille mask
+IoU is .8942 to .9651 in the frontal photo, and .8275 to .8753 in
+the reserved moving quarter. The reserved P90 boundary error drops
+from 40.28 to 22.68 pixels (2880 px frame). This is a perspective/
+projection check, not a complete appearance or exact-match claim.
+The held-out optical cover also stays stable (.872 to .875).
