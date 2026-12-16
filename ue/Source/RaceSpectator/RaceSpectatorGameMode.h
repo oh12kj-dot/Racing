@@ -444,6 +444,8 @@ private:
 	TArray<int32> OffRun;
 	TArray<int32> LastIncident; // per car: index into Incidents, INDEX_NONE
 	TArray<bool> IncidentOpen;
+	TArray<FRaceIncidentNote> IncidentNotes; // for the commentary; append-only, frame order
+	TArray<uint8> IncidentNoted;             // per car: what the open incident has already noted
 	TArray<uint32> LastRunState;
 	TArray<int32> SlowRun;
 	TArray<int32> RefLastBin;

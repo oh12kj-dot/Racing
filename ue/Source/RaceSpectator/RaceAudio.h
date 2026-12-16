@@ -16,9 +16,33 @@ struct FRaceSubtitleText { FString English, Japanese; };
 
 enum class ERaceAudioBus : uint8 { Radio, Commentary, Cabin, Live, Count };
 
+// Commentary facts found by the game mode's incident scan (docs/broadcast-liveliness.md). Appended in
+// frame order at the frame of detection and never changed, so what is said does not depend on how far
+// the recording has been simulated. Kind: 0 off, 1 spin, 2 slow, 3 retired, 4 incident over, 5 turned round.
+struct FRaceIncidentNote
+{
+    enum EKind : uint8 { Off, Spin, Slow, Retired, End, Turned };
+    int64 Frame=0;
+    int32 Car=INDEX_NONE;
+    uint8 Kind=Off;
+    bool bMinor=false;
+    uint8 Dnf=0;
+};
+
+// What the live director is showing; all INDEX_NONE when it is not broadcasting.
+struct FRaceAudioOnAir
+{
+    int32 Car=INDEX_NONE, Car2=INDEX_NONE;
+    FString Story;
+    double StartT=0.;
+    bool Shows(int32 Which) const { return Which>=0 && (Which==Car || Which==Car2); }
+};
+
 class FRaceAudio
 {
 public:
+    // Call before Update each frame; the note view only has to stay valid until Update returns.
+    void SetBroadcastContext(const FRaceAudioOnAir& Shown,TConstArrayView<FRaceIncidentNote> InNotes) { OnAir=Shown; Notes=InNotes; }
     void Init(AActor* Owner,const FTrackGeometry& Track,const FString& Assets,const TArray<int32>& Styles,uint64 RaceSeed,bool bFormula=false,bool bRoad=false);
     void Update(const FSimRecording& Rec,double Time,double Dt,double Speed,bool bRunning,
         const FTransform& Listener,int32 CabinCar,int64 FinishFrame,bool bBroadcast,uint32 RaceLaps,TConstArrayView<SimPassEvent> Passes,bool bGridPreview=false);
@@ -101,6 +125,11 @@ private:
         RadioNumGapAheadDown, RadioNumGapAheadUp, RadioNumGapBehindDown, RadioNumGapBehindUp,
         RadioThreeToGo, RadioHalfway, RadioTyresGood, RadioTyresHot, RadioLapImproved, RadioLapConsistent,
         RadioQuickerThanAhead, RadioAheadQuicker, RadioBehindQuicker, RadioBehindLostTime, RadioEncourage,
+        // Broadcast liveliness (docs/broadcast-liveliness.md): incidents, composed calls, wrap-up, hot delivery.
+        CastSpin, CastMoment, CastOffTrack, CastOffTrackMinor, CastSlowCar, CastRetiredGravel, CastRetired,
+        CastBackUnderway, CastDownTo, CastUpInto, CastLeadingBy, CastGapChasing, CastBigMover, CastFastestRecap,
+        CastWinner, CastMargin, CastSecond, CastThird, CastWrapLedAll, CastWrapStarted, CastWrapClose, CastWrapClean,
+        LeadChangeHot, CastPassFrontHot, RaceFinishHot, CastFinalLapHot,
         Count
     };
     enum class ESpeech : uint8 { Off, Radio, Broadcast };
@@ -174,6 +203,20 @@ private:
     static int32 BankAt(int32 Crew,int32 Cue,int32 K,uint8 Mask) { return ((Crew*CallCount+Cue)*(1+MaxWordings)+K)*4+Mask; }
     static int32 CalloutNumberAt(int32 Car,int32 Female) { return Car*2+Female; }
     static int32 CalloutSurnameAt(int32 Pool,int32 Female) { return Pool*2+Female; }
+    // Numbers the presenter appends to a composed call: P1-P24, 0.1-2.9 s, 3-9 s, 2-7 laps to go.
+    static constexpr int32 CastSlotCount=66;
+    static int32 CastPositionSlot(uint32 Position) { return Position>=1 && Position<=24 ? int32(Position)-1 : INDEX_NONE; }
+    static int32 CastGapSlot(double Seconds);
+    static int32 CastLapsSlot(int32 Laps) { return Laps>=2 && Laps<=7 ? 60+Laps-2 : INDEX_NONE; }
+    TArray<FCastClip> CastSlots; // [slot*2+female]
+    // A call built from parts: [car callout] + cue + [number] or [car name]. A missing part refuses the call.
+    struct FParts { int32 Slot=INDEX_NONE, TailCar=INDEX_NONE; bool bForceCallout=false, bSlotOnly=false; };
+    FParts PendingParts;
+    bool PlayComposed(ECall Kind,int32 Priority,int64 Frame,int32 Car,const FParts& Parts,int32 RepeatSec=0);
+    bool CalloutClips(int32 Car,const FCastClip*& Number,const FCastClip*& Surname) const;
+    static bool IsUrgentClass(ECall Kind);
+    static bool IsHot(ECall Kind) { return Kind==ECall::CastSpin || Kind>=ECall::LeadChangeHot; }
+    float ClipGain=1.f;
     static int32 ReplyAt(int32 Crew,int32 Cue,int32 K,int32 Female) { return ((Crew*CallCount+Cue)*MaxReplies+K)*2+Female; }
     static int32 NumberAt(int32 Crew,int32 Slot,int32 Female) { return (Crew*NumberSlots+Slot)*2+Female; }
     const FCastClip& BankClip(int32 Crew,int32 Cue,int32 K,uint8 Mask) const;
@@ -226,7 +269,8 @@ private:
     int32 LastDropReason=0;                                  // 0 spoken, else PlaySpeech's refusal reason (see voice_drop)
     int64 ClipEndedAt=-3600, LastPassClassAt=-3600;
     bool bClipSeen=false;
-    static bool IsPassClass(ECall Kind) { return Kind==ECall::CastPass || Kind==ECall::CastPassFront || Kind==ECall::LeadChange || Kind==ECall::CastLeadPit; }
+    static bool IsPassClass(ECall Kind) { return Kind==ECall::CastPass || Kind==ECall::CastPassFront || Kind==ECall::LeadChange || Kind==ECall::CastLeadPit ||
+        Kind==ECall::LeadChangeHot || Kind==ECall::CastPassFrontHot || Kind==ECall::CastUpInto; }
     void DropPendingPass(int64 Frame,const TCHAR* Why);
     enum class EBattleBeat : uint8 { None, Closing, Pressure, Alongside, Clear, Passed };
     struct FBattleStory
@@ -242,7 +286,38 @@ private:
     void RememberPass(TMap<int32,FBattleStory>& Stories,int64 Frame,int32 Car,int32 Opp);
     int32 PendingFastest=INDEX_NONE;
     int64 PendingFastestAt=-1;
+    FRaceAudioOnAir OnAir;
+    TConstArrayView<FRaceIncidentNote> Notes;
     bool bQuietAnalysis=false;
+    // Broadcast liveliness (docs/broadcast-liveliness.md). Line crossings and who has led are history, rebuilt
+    // after a seek; the rest belongs to one speech session and is never backfilled.
+    struct FLineCross { uint32 Laps=0; uint64 Tick=0; };
+    FLineCross LineCross[MaxCars][3];
+    uint32 LedMask=0;
+    struct FPendingIncident
+    {
+        bool bValid=false, bMinor=false, bTurned=false;
+        int32 Car=INDEX_NONE, Rank=0;
+        uint8 Kind=0, Dnf=0;
+        int64 Frame=0;
+    };
+    FPendingIncident PendingIncident;
+    int64 IncidentSpokenAt[MaxCars], BackAt[MaxCars], LastIncidentAt=-3600, LastMinorAt=-36000,
+        LastHotAt=-3600, LastFillAt=-3600, LastRecapAt=-36000, LastLeadingByAt=-36000;
+    uint8 SpokenPosition[MaxCars]={};
+    int32 LapsSaid=0, QuietFills=0, WrapStage=0, WrapWinner=INDEX_NONE, WrapSecond=INDEX_NONE, WrapThird=INDEX_NONE;
+    bool bFinishHeard=false, bBigMoverSaid=false;
+    uint64 FinishTick=0, SecondTick=0;
+    bool HasCastSlots() const;
+    // Seconds between the two cars at the line on the last lap both have completed, or -1.
+    double GapFact(int32 Ahead,int32 Behind,uint64 Now) const;
+    ECall HotOr(ECall Hot,ECall Plain,bool bHot,int64 Frame) const;
+    bool PlayPass(int32 Car,int32 Opp,int64 Frame,const FSimFrame& B,double GapSeconds);
+    void TakeIncidentNotes(int64 Frame,const FSimFrame& B);
+    void DispatchIncidents(int64 Frame,const FSimFrame& B);
+    void DispatchQuiet(int64 Frame,const FSimFrame& B,int32 Lead,int32 Second,uint32 LapNow,uint32 RaceLaps,bool bWet);
+    void DispatchWrapUp(int64 Frame,const FSimFrame& A,const FSimFrame& B);
+    void TraceFact(int64 Frame,ECall Cue,int32 Car,int32 Slot,double Value);
     struct FRadioGap
     {
         int32 Candidate=INDEX_NONE;
