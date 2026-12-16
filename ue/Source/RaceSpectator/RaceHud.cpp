@@ -46,7 +46,7 @@ namespace
 	// Column widths (px at 1080p): pos, number, gap, interval, state, lap, last lap, km/h.
 	constexpr float ColW[] = {30.f, 43.f, 78.f, 70.f, 40.f, 31.f, 72.f, 57.f};
 	constexpr float LastLapGutter = 14.f;
-	constexpr float NameW = 104.f; // flag chip + surname (immersion idea 6); 0 with -SimAppNoRoster
+	constexpr float NameW = 122.f; // flag chip + surname (immersion idea 6); 0 with -SimAppNoRoster
 
 	const FSlateColorBrush& YellowBrush()
 	{
