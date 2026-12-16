@@ -837,6 +837,9 @@ impl Driver {
         // APP1 fix S4: the start (the first update's tick) for the time-gap ramp.
         if self.start_lanes && self.start_phase.is_none() {
             self.start_phase = Some(StartPhase { t0: obs.sim_tick });
+            if self.green_prep.enabled && !self.road_grid && obs.track.name() == "Aoyama Ring" {
+                self.controller.use_short_clutch_feedback_at_start();
+            }
         }
         let release_predicted = if self.tow_close {
             self.engagement.belief().and_then(|b| {

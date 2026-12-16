@@ -253,6 +253,7 @@ pub struct Controller {
     trail_braking_lead: bool,
     yaw_brake_reserve: bool,
     start: Option<StandingStart>,
+    short_clutch_take_up: bool,
     // --- 車両定数（`new` で `VehicleParams` から写す）---
     wheelbase: f64,
     max_steer_angle: f64,
@@ -379,6 +380,10 @@ impl Controller {
         });
     }
 
+    pub(crate) fn use_short_clutch_feedback_at_start(&mut self) {
+        self.short_clutch_take_up = true;
+    }
+
     pub(crate) fn observe_grid(&mut self, state: &sim_vehicle::VehicleState) {
         if let Some(tach) = self.start.as_mut().and_then(|s| s.road.as_mut()) {
             tach.rpm = state.engine_rpm;
@@ -396,6 +401,7 @@ impl Controller {
             tyre_save: 0.0,
             yaw_brake_reserve: false,
             start: None,
+            short_clutch_take_up: false,
             // Only the five calibrated spectator profiles. Keep prototype and
             // legacy replay inputs on their original steering law.
             trail_braking_lead: matches!(
@@ -855,10 +861,14 @@ impl Controller {
         let stall_release = saturate(
             (f64::from(self.stall_ticks) * SIM_DT - LAUNCH_STALL_DWELL_S) / LAUNCH_STALL_RAMP_S,
         );
+        if speed >= LAUNCH_SPEED_MS || self.current_gear != 1 {
+            self.short_clutch_take_up = false;
+        }
+        let coupling_speed = if self.short_clutch_take_up { stabilise.speed } else { speed };
         let clutch = if speed < LAUNCH_SPEED_MS && self.current_gear == 1 {
             // 半クラッチ発進: バイト点から始めて LAUNCH_SPEED_MS で全接続へ閉じる。
             let bite = self.start.as_ref().map_or(LAUNCH_CLUTCH_BITE, |s| s.clutch_bite);
-            bite * (1.0 - saturate(speed / LAUNCH_SPEED_MS)) * (1.0 - stall_release)
+            bite * (1.0 - saturate(coupling_speed / LAUNCH_SPEED_MS)) * (1.0 - stall_release)
         } else {
             0.0
         };
