@@ -115,3 +115,24 @@ The new measure is first run on the current build to give the baseline. That bas
 
 **Implementer:** Sonnet, effort high. The design is fixed, but per-frame stepping and request ordering are subtle.
 **Audit:** a bounded Opus audit (medium) is required. This changes director behaviour, the public `FDirectorInput` and the determinism contract across subsystems.
+
+## Revision 1 (Opus, 2026-12-16): first failed verification, pre-registered next fix
+**Result 1:** M1–M3 pass (105/107 matched). M4 fails: total calls 34, 34, 31, 28 (s2 and s3 below 34); car-naming calls 81 %, 91 %, 74 %, 66 % of baseline (s2 and s3 fail); longest silence 58.5 s in s3 (365–429 s). No `dir_hitch`. All four fixed runs returned exit code -1 (under investigation).
+
+**Causes (from the traces):**
+- Non-urgent requests are almost never served: of 153 score-58 requests the director cut to the call 2 times (score 68–78: about 80 %). In about 54 % of the 4 s windows the director did cut, but to another battle (battle candidates score 60–74 and do not tire); `MaxShotS` re-cuts the same story; the normal branch needs a 12-point margin.
+- `Want` keeps the first-seen time, so a fact that stays true is never asked about again once its deadline has passed.
+- The settle frames for incidents are not a main cause (1 reason-8 incident drop in four seeds).
+- Battle-class lines account for 19 of the 31 lost car-naming calls.
+
+**Fix (the gate, `MinShotS`, `NormalCutS`, both margins, the urgent branch and the hold-pair rule are unchanged):**
+- **R1, director:** only when `UpdateWith` is already cutting through the normal-margin branch, the `MaxShotS` / `OnboardMaxS` / `HeliMaxS` branch or the rig-lost re-cut, the cut goes to an open non-urgent request when: it passes `Allowed` and `Keeps`; the shot is not locked; the shot does not already show the request's cars; neither the current story nor the branch's target is a Pass, Incident, Pit, Finish or Grid story, urgent, or in a swap window.
+- **R2:** the deadline for LeadPressure, Closing, PackBattle and LeadClear goes from 4 s to 13 s from first wanted; the fact is still rechecked every frame.
+- **R3:** a want whose deadline has passed restarts when the same fact is still wanted 20 s or more after that deadline.
+- **R4:** only urgent wants block quiet fills (replaces "Quiet fills stay blocked while anything is pending").
+
+**Director acceptance:** cut times are unchanged, only the target changes (A1, A4 unchanged; A8 holds through `Allowed`; A2, A3 protected by the exclusions). Watch A5, A6, A7, A10.
+
+**Diagnostic (recorded, not a criterion):** share of score-58 requests served by a `call:` cut, expected 60 % or more.
+
+**Pass criteria:** M1–M6 unchanged. A second M4 failure means Opus reviews the whole design first. Any change to the M4 floor is a user decision.

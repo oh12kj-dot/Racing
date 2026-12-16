@@ -1858,11 +1858,13 @@ void FRaceAudio::Want(EWant Source,int32 Car,int32 Car2,int32 Score,bool bUrgent
 {
     if(Car==INDEX_NONE) return;
     FWant* W=Wants.FindByPredicate([&](const FWant& X){ return X.Source==Source && X.Car==Car && X.Car2==Car2 && Frame<=X.Expiry+SimFrameHz; });
-    // Deadline<0: four seconds from when this was first wanted.
+    // Deadline<0 (battle facts): 13 s from when first wanted, one director shot and the request delay.
+    // Still true 20 s after that lapsed, the fact is asked about afresh.
+    if(W && Deadline<0 && Frame>=W->Deadline+20*SimFrameHz) { W->First=Frame; W->Deadline=Frame+13*SimFrameHz; }
     if(!W)
     {
         W=&Wants.AddDefaulted_GetRef();
-        *W={Source,Car,Car2,Score,bUrgent,Frame,Frame,Deadline>=0 ? Deadline : Frame+4*SimFrameHz};
+        *W={Source,Car,Car2,Score,bUrgent,Frame,Frame,Deadline>=0 ? Deadline : Frame+13*SimFrameHz};
     }
     W->Expiry=Frame+Hold;
 }
@@ -2489,7 +2491,7 @@ void FRaceAudio::DispatchIncidents(int64 Frame,const FSimFrame& B)
 void FRaceAudio::DispatchQuiet(int64 Frame,const FSimFrame& B,int32 Lead,int32 Second,uint32 LapNow,uint32 RaceLaps,bool bWet)
 {
     if(Clip>=0 || PendingPass.bValid || PendingIncident.bValid || PendingFastest!=INDEX_NONE || PitCar!=INDEX_NONE || Lead==INDEX_NONE) return;
-    if(Wants.ContainsByPredicate([Frame](const FWant& W){ return Frame<=W.Expiry && Frame<=W.Deadline; })) return;
+    if(Wants.ContainsByPredicate([Frame](const FWant& W){ return W.bUrgent && Frame<=W.Expiry && Frame<=W.Deadline; })) return;
     const int64 SinceGreen=int64(B.SimTick-B.GreenTick);
     if(SinceGreen<30*SimFrameHz || Frame-ClipEndedAt<20*SimFrameHz || Frame-LastFillAt<40*SimFrameHz) return;
     const int32 Cars=FMath::Min(int32(B.CarCount),MaxCars);

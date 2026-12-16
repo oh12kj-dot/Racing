@@ -721,6 +721,21 @@ bool FRaceDirectorV1::UpdateWith(const FDirectorInput& In, const TArray<FCandida
 			if (Keeps(Current.Car, INDEX_NONE)) Current.Car2 = INDEX_NONE;
 		}
 	}
+	// A battle call (not urgent) rarely beats another battle by the margin. When a cut is due anyway,
+	// point it at the request instead (docs/screen-match.md revision 1). Cut times do not change.
+	const FCandidate* Ask = Cands.FindByPredicate([](const FCandidate& C) { return C.Kind == EStory::Call && !C.bUrgent; });
+	const auto Fixed = [](EStory K) { return K == EStory::Pass || K == EStory::Incident || K == EStory::Pit || K == EStory::Finish || K == EStory::Grid; };
+	const auto Shows = [this](int32 Car) { return Car == INDEX_NONE || Current.Car == Car || Current.Car2 == Car; };
+	const auto Redirect = [&](const FCandidate& Target)
+	{
+		if (!Ask || Ask->Story == Current.Story || !Allowed(*Ask, T) || bLocked || (Shows(Ask->Car) && Shows(Ask->Car2))
+			|| Fixed(CurrentKind) || (OnAir && OnAir->bUrgent) || Fixed(Target.Kind) || Target.bUrgent || Target.bSwapWindow)
+		{
+			return false;
+		}
+		Cut(In, *Ask, Scored(*Ask, T, false), true, false, false);
+		return true;
+	};
 	if (Age >= MinShotS)
 	{
 		// The story on air as a candidate (it may have gone: then only its car and kind remain).
@@ -753,19 +768,23 @@ bool FRaceDirectorV1::UpdateWith(const FDirectorInput& In, const TArray<FCandida
 		}
 		else if (Best && Age >= NormalCutS && BestScore >= OnAirScore + NormalMargin)
 		{
-			Cut(In, *Best, BestScore, true, false, false);
+			if (!Redirect(*Best)) Cut(In, *Best, BestScore, true, false, false);
 			bCut = true;
 		}
 		else if (Age >= MaxShotS || (Current.Kind == ECamKind::Onboard && Age >= OnboardMaxS)
 			|| (Current.Kind == ECamKind::Heli && Age >= HeliMaxS))
 		{
-			if (bLocked || OnAir || !Best) { Cut(In, Same, OnAirScore, true, false, true); }
-			else { Cut(In, *Best, BestScore, true, false, false); }
+			const bool bSame = bLocked || OnAir || !Best;
+			if (!Redirect(bSame ? Same : *Best))
+			{
+				if (bSame) { Cut(In, Same, OnAirScore, true, false, true); }
+				else { Cut(In, *Best, BestScore, true, false, false); }
+			}
 			bCut = true;
 		}
 		else if (Current.Kind == ECamKind::Trackside && In.CarS.IsValidIndex(Current.Car) && Rigs.RigLost(Current.Cam, In.CarS[Current.Car]))
 		{
-			Cut(In, Same, OnAirScore, true, false, true);
+			if (!Redirect(Same)) Cut(In, Same, OnAirScore, true, false, true);
 			bCut = true;
 		}
 	}

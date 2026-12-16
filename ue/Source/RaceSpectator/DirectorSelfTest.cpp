@@ -300,6 +300,36 @@ TArray<TPair<FString, bool>> RunDirectorSelfTest()
 		M.D.SetManual(2, ECamKind::Chase, 1.0);
 		const bool bManualCut = Call && M.Step(5.0, {Leader, *Call});
 		R.Add({TEXT("call_ignored_manual"), !bManualCut && M.D.Shot().Car == 2});
+
+		// Revision 1: a due cut goes to an open battle call, except away from urgent or locked pictures.
+		FCand Battle = Cand(EStory::Call, TEXT("call:2"), 8, 20.0);
+		const auto AtMax = [&Step](FRun& X, const FCand& On, const FCand& Asked, const FDirectorLock& Held)
+		{
+			X.Step(0.0, {On});
+			X.Run(1.0 / 60.0, FRaceDirectorV1::MaxShotS, {On});
+			Step(X, FRaceDirectorV1::MaxShotS, {On, Asked}, Held);
+			return X.D.Shot().Story;
+		};
+		FRun P;
+		R.Add({TEXT("call_takes_due_cut"), AtMax(P, Leader, Battle, {}) == TEXT("call:2")});
+		FRun Q;
+		R.Add({TEXT("call_waits_for_urgent"), AtMax(Q, Cand(EStory::Battle, TEXT("battle:1-2"), 2, 70.0, true), Battle, {}) == TEXT("battle:1-2")});
+		FRun S;
+		FCand Swap = Cand(EStory::Pass, TEXT("pass:1"), 3, 30.0);
+		Swap.bSwapWindow = true;
+		R.Add({TEXT("call_waits_for_swap"), AtMax(S, Swap, Battle, {}) == TEXT("pass:1")});
+		FRun L;
+		R.Add({TEXT("call_waits_for_lock"), AtMax(L, Leader, Battle, {0, INDEX_NONE, 20.0}) == TEXT("leader")});
+		FRun A;
+		A.Step(0.0, {Cand(EStory::Battle, TEXT("battle:7-8"), 8, 30.0)});
+		A.Run(1.0 / 60.0, 5.0, {Cand(EStory::Battle, TEXT("battle:7-8"), 8, 30.0)});
+		A.Step(5.0, {Cand(EStory::Battle, TEXT("battle:1-2"), 2, 60.0)}); // car 8 goes off air
+		A.Run(5.0 + 1.0 / 60.0, 10.0, {Leader, Cand(EStory::Battle, TEXT("battle:1-2"), 2, 60.0)});
+		const FCand Held = Cand(EStory::Battle, TEXT("battle:1-2"), 2, 60.0);
+		A.Run(10.0, 17.0 - 1e-6, {Held});
+		const bool bRecent = A.D.Shot().Story == TEXT("battle:1-2");
+		A.Step(14.9, {Held, Battle});
+		R.Add({TEXT("call_respects_pingpong"), bRecent && A.D.Shot().Story == TEXT("battle:1-2")});
 	}
 	return R;
 }
