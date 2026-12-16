@@ -37,6 +37,7 @@ fn gt3_pit_timing_matrix() {
     let mut mark = [(0, 0, 0); CARS]; // on-mark, service-complete, released
     let mut last_decision = [None; CARS];
     let mut pit_contact_ticks = 0;
+    let mut checked_departure = [false; CARS];
     let mut nan = 0;
     for _ in 0..65_000 {
         s.step(1);
@@ -72,7 +73,23 @@ fn gt3_pit_timing_matrix() {
                 );
             }
             if ctl.is_called(i) && s.world.track().surface_at(e.coord) == SurfaceKind::PitLane {
-                contact |= s.world.last_vehicle_contact(VehicleId(i)).is_some();
+                let id = VehicleId(i);
+                contact |= s.world.last_vehicle_contact(id).is_some();
+                if ctl.state(i) == PitState::Released && ctl.stops(i) == 1 {
+                    // A dormant attack path is invisible while the bay tracker
+                    // owns the wheel, but would steer the car as soon as it
+                    // hands back. Detect the bad ownership before a collision.
+                    checked_departure[i] = true;
+                    let path = s.world.driver(id).unwrap().plan().offset;
+                    assert_ne!(
+                        path.map(|p| p.owner),
+                        Some(sim_driver::PathOwner::Engagement),
+                        "racing manoeuvre survived pit service: car={} tick={tick} s={} t={}",
+                        i + 1,
+                        e.coord.s,
+                        e.coord.t,
+                    );
+                }
             }
             nan += u32::from(
                 !(e.coord.s.is_finite()
@@ -114,6 +131,11 @@ fn gt3_pit_timing_matrix() {
         .count();
     let finished = s.results.order.iter().flatten().count();
     let retired = (0..CARS).filter(|&i| s.rc.is_retired(i)).count();
+    let peak_mps = (0..CARS).map(|i| ctl.max_zone_speed(i)).fold(0.0, f64::max);
+    println!(
+        "PITCONTROL peak_mps={peak_mps:.3} violations={:?}",
+        ctl.violations()
+    );
     let order = s.classification();
     println!("GT3RESULT seed={seed} rain={wet} formula={formula} laps={laps} tick={} stopped={actual} finished={finished} retired={retired} unsafe={unsafe_release} bad={bad_stop} contacts={pit_contact_ticks} nan={nan} order={order:?}",s.sim_tick());
     assert_eq!(finished, CARS);
@@ -125,6 +147,7 @@ fn gt3_pit_timing_matrix() {
     for (i, m) in mark.into_iter().enumerate() {
         if laps == 8 {
             assert_eq!(ctl.stops(i), 1);
+            assert!(checked_departure[i], "never observed car {} leaving the pit", i + 1);
             if let Some(strategy) = &s.pit.team_strategy {
                 let decision = strategy.decisions[i].expect("every stop was a team decision or deadline");
                 assert_eq!(Some(decision.lap), ctl.entry_lap(i));
