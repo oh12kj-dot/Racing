@@ -3186,3 +3186,53 @@ fn formula_alignment_tracks_one_return_not_the_next_owner() {
     active.owner = PathOwner::Scenario;
     assert!(!r.m.protect_alignment(Some(&active)));
 }
+
+/// A blocked re-entry is distinct from keeping the complete occupied route.
+/// Exercise the native release machine with exactly the same snapshot and
+/// approach shape for every one of the proof ticks.
+#[test]
+fn completed_gt3_hold_can_keep_pace_but_never_grants_return() {
+    let fx = Fx::new();
+    let signed = |side: f64, s: f64| {
+        let f = fx.track.frame_at(s);
+        (if side > 0.0 { f.width_left } else { f.width_right })
+            - side * fx.trajectory.t_at(s)
+    };
+    for side in [-1.0, 1.0] {
+        let (s, edge_inner) = fx.stations().find_map(|s| {
+            let min = (0..=70).map(|i| signed(side, fx.track.wrap_s(s + f64::from(i))))
+                .fold(f64::INFINITY, f64::min);
+            (fx.profile.v_at(s) >= 42.0 && min > 2.8 && signed(side, s) - min > 0.6)
+                .then_some((s, min))
+        }).expect("a fast approach with sufficient current room and an inward edge ahead");
+        let offset = side;
+        let mut sc = Scene::tow(s, 90.0, 0.0);
+        sc.v = 20.0;
+        sc.snap_age = 16;
+        sc.ego_t = fx.trajectory.t_at(s) + offset;
+        sc.cars = vec![(1, 200.0, 0.0, 35.0), (2, -9.0, -offset, 19.0)];
+        sc.lateral = Some((PathOwner::Engagement, LateralPath::Offset(OffsetPath {
+            start_s: fx.track.wrap_s(s - 90.0), start_offset: offset, target: offset, l_trans: 80.0,
+        })));
+        let run = |sc: &Scene, enabled: bool| {
+            let mut r = held_release(&fx, offset, 1);
+            r.m.clear_road_release = enabled;
+            for _ in 0..24 { r.step_mode_in_field(sc, DriverMode::FreeAir, true); }
+            (r.m.target_offset(), r.m.abort_speed_cap(), r.m.status().return_decision, r.m.status().decision)
+        };
+        let positive = run(&sc, true);
+        assert_eq!(positive, (Some(offset), None, "traffic", "continued_held_route"), "side {side}");
+        assert!(run(&sc, false).1.is_some(), "dry route policy must opt in");
+
+        let mut occupant = sc.clone();
+        occupant.cars.push((3, 10.0, offset, 10.0));
+        let a = run(&occupant, true); assert_eq!(a.2, "traffic"); assert!(a.1.is_some(), "ahead car");
+        let mut approaching = sc.clone();
+        approaching.cars[1].3 = 26.0;
+        let r = run(&approaching, true); assert_eq!(r.2, "traffic"); assert!(r.1.is_some(), "approaching rear car");
+        let mut paint = sc.clone();
+        paint.ego_t = fx.trajectory.t_at(s) + side * (edge_inner - paint.ego_hw + 0.05);
+        assert!(signed(side, s) - (paint.ego_t - fx.trajectory.t_at(s)).abs() > paint.ego_hw);
+        let q = run(&paint, true); assert_eq!(q.2, "traffic"); assert!(q.1.is_some(), "paint disappears ahead");
+    }
+}
