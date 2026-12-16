@@ -370,6 +370,18 @@ impl LanePath {
         self.merge.is_some_and(|m| self.x(track, s) >= m.x_m + m.l_m)
     }
 
+    /// The completed lane endpoint can use the ordinary offset handover
+    /// immediately, just like a completed settling path. No zero-length ease.
+    pub(crate) fn completed_offset(&self) -> Option<OffsetPath> {
+        let q = self.merge?.target;
+        (q != 0.0).then_some(OffsetPath {
+            start_s: self.s0,
+            start_offset: q,
+            target: q,
+            l_trans: self.span(),
+        })
+    }
+
     /// Terminal offset: the merge target, or the lane's offset at its start.
     pub fn target(&self) -> f64 {
         self.merge.map_or(self.gs[0], |m| m.target)
@@ -2048,5 +2060,30 @@ mod tests {
         assert!(!merged.is_complete(&fx.track, sm + 119.0));
         assert!(merged.is_complete(&fx.track, sm + 120.0));
         assert!((merged.dt(&fx.track, sm + 120.0) - 0.5).abs() < 1e-12);
+    }
+
+    #[test]
+    fn paired_endpoint_preserves_position_heading_and_curvature_across_grid_wrap() {
+        let fx = Fx::new();
+        let s0 = fx.track.length() - 64.0;
+        let mut lane = LanePath::new(
+            &fx.track, &fx.trajectory, &fx.corridor, s0, 2.0, 1.0, GridLane::CentrePaired,
+        );
+        assert!(lane.completed_offset().is_none());
+        for target in [2.8, -2.8, 0.0] {
+            lane.merge = Some(LaneMerge { x_m: 460.0, l_m: 132.0, target });
+            if target == 0.0 {
+                assert!(lane.completed_offset().is_none());
+                continue;
+            }
+            let end = 528.0;
+            let old = LateralPath::Lane(lane);
+            let new = LateralPath::Offset(lane.completed_offset().unwrap());
+            assert!(old.is_complete(&fx.track, end));
+            assert!(new.is_complete(&fx.track, end));
+            assert_eq!(old.dt(&fx.track, end), new.dt(&fx.track, end));
+            assert_eq!(old.dt1(&fx.track, end), new.dt1(&fx.track, end));
+            assert_eq!(old.dt2(&fx.track, end), new.dt2(&fx.track, end));
+        }
     }
 }
