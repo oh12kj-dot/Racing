@@ -788,6 +788,8 @@ pub(crate) fn assess_with(
     )
 }
 
+thread_local! { pub(crate) static TRACE_GT_437: std::cell::Cell<Option<(u64,u32)>> = const { std::cell::Cell::new(None) }; }
+
 /// Forecast the paired car's actual available headway when a third vehicle
 /// fills its lane. This only caps the paired forecast, not the occupied-path
 /// normal safety bound, and preserves the original pair reserve.
@@ -942,9 +944,13 @@ pub(crate) fn assess_with_fix(
                 let bound = expected_bound(p, ctx.track, ctx.ego_s, &c_b, gap_b, a_brake, tau, paired);
                 if fix.paired_compression && in_path && overlapping {
                     if let (Some(pair),Some(yaw))=(paired,fix.geom_ego_yaw) {
-                        if let Some(cap)=paired_compression_bound(
+                        let cap=paired_compression_bound(
                             ctx,p,&c,&c_b,gap_b,v,a_brake,tau,pair,&paired_traffic,yaw,
-                        ) { bound.min(cap) } else { bound }
+                        );
+                        if let Some((tick,ego))=TRACE_GT_437.with(|t|t.get()) {
+                            eprintln!("cap437 {tick} ego={ego} peer={} raw={bound:.4} alternative={cap:?} rule={:?}",c.id+1,(pair.k_b,pair.d_pair));
+                        }
+                        cap.map_or(bound, |cap| bound.min(cap))
                     } else { bound }
                 } else { bound }
             }
@@ -970,6 +976,9 @@ pub(crate) fn assess_with_fix(
         } else {
             bound
         };
+        if let Some((tick,ego))=TRACE_GT_437.with(|t|t.get()) {
+            eprintln!("bound437 {tick} ego={ego} peer={} v={v:.3} speed={:.3} ds={:.3} gap={gap_b:.4} td={:.3} yaw={:.4} br={a_brake:.3} tau={tau:.3} pred_a={:.3} anom={} paired={:?} enabled={} in_path={in_path} overlaps={overlapping} cap={bound:.4} safe={:.4} prior={:.4}",c.id+1,c.s_dot,c.ds,c.t-ctx.ego_t,c.yaw_rel,pred.map_or(0.,|p|p.model.decel(c.id)),pred.is_some_and(|p|p.model.is_anomalous(c.id)),pair.filter(|q|q.opp_id==c.id).map(|q|(q.expect.k_b,q.expect.d_pair)),fix.paired_compression,safe_speed(c.s_dot,gap_b,v,a_brake,tau),out.v_safe);
+        }
         if bound < out.v_safe {
             out.v_safe_car = Some(c.id);
         }
