@@ -788,6 +788,32 @@ pub(crate) fn assess_with(
     )
 }
 
+/// Positive only when a close, genuinely same-path paired follower lacks the
+/// gap to allow an immediate near-leader brake and one delayed matching
+/// response. This is a short decision envelope, not an infinite stop model.
+fn paired_response_distance_shortfall(
+    gap: f64,
+    v: f64,
+    peer_v: f64,
+    brake: f64,
+    tau: f64,
+    pair_reserve: f64,
+    centre_deltas: [f64; 3],
+    lateral_reach: f64,
+) -> Option<f64> {
+    if v < 50.0 || peer_v < 0.9 * v || !(0.0 < gap && gap < v * tau * 0.25)
+        || !centre_deltas.into_iter().all(|d| d.abs() < lateral_reach)
+    {
+        return None;
+    }
+    let response_interval = 2.0 * tau;
+    let closing_loss = (v - peer_v) * response_interval;
+    // Equal deliverable brake after one delay: 1/2*a*(2 tau)^2 -
+    // 1/2*a*tau^2, over the response and its first settled interval.
+    let reserve_needed = pair_reserve + (closing_loss + 1.5 * brake * tau * tau).max(0.0);
+    (gap < reserve_needed).then_some(reserve_needed - gap)
+}
+
 thread_local! { pub(crate) static TRACE_GT_437: std::cell::Cell<Option<(u64,u32)>> = const { std::cell::Cell::new(None) }; }
 
 /// Forecast the paired car's actual available headway when a third vehicle
@@ -983,6 +1009,25 @@ pub(crate) fn assess_with_fix(
             bound
         };
         if let Some((tick,ego))=TRACE_GT_437.with(|t|t.get()) {
+            if fix.paired_compression && in_path && overlapping && ctx.release_predicted != Some(c.id) {
+                if let (Some(p),Some(yaw)) = (pair.filter(|p| p.opp_id == c.id),fix.geom_ego_yaw) {
+                    let (_, w) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+                    let (_, ew) = projected_half_extents(ctx.ego_half_length,ctx.ego_half_width,yaw);
+                    let route = [0.,tau,2.*tau].map(|dt| {
+                        let center = ctx.predicted_ego_t(v * dt);
+                        let ego = center + (ctx.ego_t - ctx.predicted_ego_t(0.0));
+                        c.t + c.t_dot * dt - ego
+                    });
+                    let preview=paired_response_distance_shortfall(
+                        gap_b,v,c.s_dot,a_brake,tau,p.expect.d_pair,route,w+ew-SIDE_CLEARANCE_M,
+                    );
+                    let alongside=[w+ew+0.5;3];
+                    let disjoint=[0.0,w+ew+0.5,w+ew+1.0];
+                    eprintln!("reserve415 {tick} ego={ego} peer={} short={preview:?} alongside={:?} disjoint={:?} gap={gap_b:.4} v={v:.4} lead={:.4} route={route:?} cap={bound:.4}",c.id+1,
+                        paired_response_distance_shortfall(gap_b,v,c.s_dot,a_brake,tau,p.expect.d_pair,alongside,w+ew-SIDE_CLEARANCE_M),
+                        paired_response_distance_shortfall(gap_b,v,c.s_dot,a_brake,tau,p.expect.d_pair,disjoint,w+ew-SIDE_CLEARANCE_M),c.s_dot);
+                }
+            }
             eprintln!("bound437 {tick} ego={ego} peer={} v={v:.3} speed={:.3} ds={:.3} gap={gap_b:.4} td={:.3} yaw={:.4} br={a_brake:.3} tau={tau:.3} pred_a={:.3} anom={} paired={:?} enabled={} in_path={in_path} overlaps={overlapping} cap={bound:.4} safe={:.4} prior={:.4}",c.id+1,c.s_dot,c.ds,c.t-ctx.ego_t,c.yaw_rel,pred.map_or(0.,|p|p.model.decel(c.id)),pred.is_some_and(|p|p.model.is_anomalous(c.id)),pair.filter(|q|q.opp_id==c.id).map(|q|(q.expect.k_b,q.expect.d_pair)),fix.paired_compression,safe_speed(c.s_dot,gap_b,v,a_brake,tau),out.v_safe);
         }
         if bound < out.v_safe {
