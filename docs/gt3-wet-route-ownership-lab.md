@@ -138,3 +138,13 @@ reaction time after decision, retaining age on both observed state
 projections) still does not certify a stop at any of these origins.
 At s1748.021 the crossing remains 98.7 km/h and #22 vetoes by +2.15 s;
 at s1947.938 the geometrical stop is 43.05 m but #22 screens it by +1.53s.
+Exact e428 runtime companion pair, W5/547197, 24 cars x 72 s,
+5 Hz review export, 8,640 rows per arm:
+stock 4c3342faa034f43410a37e382792a91f1bb71c580810aafc6c0da8162aabf2ca
+opening trial 066bf5d1fbc7d9723535aad60868686cec6f3d76b1885ee6661f6fb1624456f7
+Trial output is byte-identical to earlier native trial despite carrying
+the production e428 rollover change. At exact replay tick 4080, widened
+route reserve is -3.543 m, and the old intent is still not realized at
+tick 4179. Native centre-off exposure 5.13→9.12 car-s by 72 s; no
+contact in either short arm. This short diagnosis is not a full race
+gate, and no runtime fix or deployment is asserted.
