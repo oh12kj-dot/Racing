@@ -2327,6 +2327,42 @@ impl EngagementMachine {
             let retreat=OffsetPath {start_s:midpoint,start_offset:offset,target:env.scenario_offset,l_trans:ret_len};
             let all= i.view.relative_cars(track).take(24).map(|c|(c.id+1,c.ds,c.t,c.s_dot,c.t_dot)).collect::<Vec<_>>();
             let stock_ok=self.with_ctx(i,env,|ctx| traffic_ok(ctx,i.view.snapshot(),&straight,s,v,l_trans,env.reaction_time));
+            let age=i.view.snapshot().age_ticks().unwrap_or(0) as f64*SIM_DT;
+            // At admission, a return time is not known. Check an early abort
+            // at the first completed offset under both coast and normal
+            // brake intent; no future vehicle state is consulted.
+            let abort_witness = [0.0, -env.a_brake.min(4.0)].map(|acc| {
+                let horizon=(l_trans+ret_len)/(v*0.75).max(1.0) + env.reaction_time;
+                let n=(horizon/SIM_DT).ceil() as usize;
+                for k in 0..=n {
+                    let t=(k as f64*SIM_DT).min(horizon);
+                    let ds=(v*t+0.5*acc*t*t).max(0.0);
+                    if ds<l_trans {continue}
+                    let xs=track.wrap_s(s+ds);
+                    let q=retreat.dt(track,xs);
+                    let xy=env.trajectory.t_at(xs)+q+error;
+                    let yaw=(env.trajectory.heading_offset_at(xs).dtan()+retreat.dt1(track,xs)).datan();
+                    let (hl,hw)=projected_half_extents(env.ego_half_length,env.ego_half_width,yaw);
+                    let dt=age+t;
+                    for c in i.view.cars() {
+                        let (cl,cw)=projected_half_extents(c.half_length,c.half_width,c.yaw_rel);
+                        let cs=track.wrap_s(c.s+c.s_dot*dt);
+                        let ct=c.t+c.t_dot*dt;
+                        let lon=track.signed_delta_s(xs,cs).abs()-hl-cl;
+                        let lat=(ct-xy).abs()-hw.max(w0)-cw;
+                        // Report physical buffered margin, with the same
+                        // reachable-body growth as the ordinary traffic gate.
+                        let un_s=0.5*LON_ACCEL_ALLOWANCE*dt*dt;
+                        let un_t=0.5*crate::traffic_gate::LAT_ACCEL_ALLOWANCE*dt*dt;
+                        if lon<un_s+crate::traffic_gate::LON_MARGIN_M && lat<un_t+crate::traffic_gate::LAT_MARGIN_M {
+                            return (c.id+1,t,ds,lon,lat,un_s,un_t);
+                        }
+                    }
+                }
+                (0,0.,0.,0.,0.,0.,0.)
+            });
+            eprintln!("abort_witness,{},{:.3},{:?}",i.tick,s,abort_witness);
+
             eprintln!("admission,{},{:.3},{:.3},{:.3},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:?},{:?},{:?},{},{:?}",
             i.tick,s,i.perceived.t,v*3.6,opp.id+1,q_hold,offset,l_trans,d_x,stop,span,ret_len,
               margin(&offered,0.,span),margin(&straight,0.,span),margin(&retreat,l_trans,ret_len+HOLD_PROBE_M),stock_ok,all);
@@ -2622,6 +2658,42 @@ impl EngagementMachine {
             let retreat=OffsetPath {start_s:midpoint,start_offset:offset,target:env.scenario_offset,l_trans:ret_len};
             let all= i.view.relative_cars(track).take(24).map(|c|(c.id+1,c.ds,c.t,c.s_dot,c.t_dot)).collect::<Vec<_>>();
             let stock_ok=self.with_ctx(i,env,|ctx| traffic_ok(ctx,i.view.snapshot(),&straight,s,v,l_trans,env.reaction_time));
+            let age=i.view.snapshot().age_ticks().unwrap_or(0) as f64*SIM_DT;
+            // At admission, a return time is not known. Check an early abort
+            // at the first completed offset under both coast and normal
+            // brake intent; no future vehicle state is consulted.
+            let abort_witness = [0.0, -env.a_brake.min(4.0)].map(|acc| {
+                let horizon=(l_trans+ret_len)/(v*0.75).max(1.0) + env.reaction_time;
+                let n=(horizon/SIM_DT).ceil() as usize;
+                for k in 0..=n {
+                    let t=(k as f64*SIM_DT).min(horizon);
+                    let ds=(v*t+0.5*acc*t*t).max(0.0);
+                    if ds<l_trans {continue}
+                    let xs=track.wrap_s(s+ds);
+                    let q=retreat.dt(track,xs);
+                    let xy=env.trajectory.t_at(xs)+q+error;
+                    let yaw=(env.trajectory.heading_offset_at(xs).dtan()+retreat.dt1(track,xs)).datan();
+                    let (hl,hw)=projected_half_extents(env.ego_half_length,env.ego_half_width,yaw);
+                    let dt=age+t;
+                    for c in i.view.cars() {
+                        let (cl,cw)=projected_half_extents(c.half_length,c.half_width,c.yaw_rel);
+                        let cs=track.wrap_s(c.s+c.s_dot*dt);
+                        let ct=c.t+c.t_dot*dt;
+                        let lon=track.signed_delta_s(xs,cs).abs()-hl-cl;
+                        let lat=(ct-xy).abs()-hw.max(w0)-cw;
+                        // Report physical buffered margin, with the same
+                        // reachable-body growth as the ordinary traffic gate.
+                        let un_s=0.5*LON_ACCEL_ALLOWANCE*dt*dt;
+                        let un_t=0.5*crate::traffic_gate::LAT_ACCEL_ALLOWANCE*dt*dt;
+                        if lon<un_s+crate::traffic_gate::LON_MARGIN_M && lat<un_t+crate::traffic_gate::LAT_MARGIN_M {
+                            return (c.id+1,t,ds,lon,lat,un_s,un_t);
+                        }
+                    }
+                }
+                (0,0.,0.,0.,0.,0.,0.)
+            });
+            eprintln!("abort_witness,{},{:.3},{:?}",i.tick,s,abort_witness);
+
             eprintln!("admission,{},{:.3},{:.3},{:.3},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:?},{:?},{:?},{},{:?}",
             i.tick,s,i.perceived.t,v*3.6,opp.id+1,q_hold,offset,l_trans,d_x,stop,span,ret_len,
               margin(&offered,0.,span),margin(&straight,0.,span),margin(&retreat,l_trans,ret_len+HOLD_PROBE_M),stock_ok,all);
