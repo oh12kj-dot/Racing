@@ -144,14 +144,14 @@ namespace
 	}
 
 	// A rear tyre on a hard surface (not grass or gravel) slipping hard enough.
-	bool RearTyreSliding(const FSimFrame& F, int32 Car)
+	bool RearTyreSliding(const FSimFrame& F, int32 Car, double MinSlip)
 	{
 		if (!F.bWheelAudio) { return false; }
 		for (int32 W = 2; W < 4; ++W)
 		{
 			const uint16 Code = F.WheelAudio[Car][W];
 			const int32 Surface = Code & 7;
-			if ((Surface == 1 || Surface == 2 || Surface == 5) && (Code >> 9) * .45 / 127. >= MinSmokeSlip) { return true; }
+			if ((Surface == 1 || Surface == 2 || Surface == 5) && (Code >> 9) * .45 / 127. >= MinSlip) { return true; }
 		}
 		return false;
 	}
@@ -241,6 +241,7 @@ void FRaceDust::Build(const FSimRecording& Recording, int64 Frame, TFunctionRef<
 	};
 	bool bNewDustST = FirstDust < 0, bNewSmokeST = FirstSmoke < 0;
 	static const double SlipSmokeDeg = []{ double D=10.0; FParse::Value(FCommandLine::Get(), TEXT("SimAppSmokeDeg="), D); return D; }();
+	static const double TyreSlip = []{ double S=MinSmokeSlip; FParse::Value(FCommandLine::Get(), TEXT("SimAppSmokeSlip="), S); return S; }();
 	const FSimFrame& Initial = Recording.Get(0);
 	const FSimFrame& Now = Recording.Get(Frame);
 	for (int32 Car = 0; Car < static_cast<int32>(Now.CarCount) && Car < SimMaxCars; ++Car)
@@ -308,7 +309,7 @@ void FRaceDust::Build(const FSimRecording& Recording, int64 Frame, TFunctionRef<
 				}
 			}
 			// Tyre smoke: heading versus the direction of travel (sliding), on the asphalt.
-			if (Over <= 0.0 && Speed > MinSmokeSpeed && Age < SmokeLifeS && RearTyreSliding(At, Car))
+			if (Over <= 0.0 && Speed > MinSmokeSpeed && Age < SmokeLifeS && RearTyreSliding(At, Car, TyreSlip))
 			{
 				const FVector VelDir = FVector(Vel.X, Vel.Y, 0.0).GetSafeNormal();
 				const double Slip = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(VelDir, FlatFwd), -1.0, 1.0)));
@@ -469,6 +470,47 @@ bool FRaceDustPersistenceTest::RunTest(const FString&)
 				if (FVector::Dist(Centre, (Next.Positions[J] + Next.Positions[J + 3]) * .5) < 30.) { ++Kept; break; }
 		}
 		TestTrue(TEXT("Puffs persist between frames"), Kept * 3 >= A.Num() * 2);
+	}
+	{
+		// Gravel dust: a car crosses a ten metre gravel patch outside the road edge.
+		FVenueSurfaceQuad Gravel{};
+		Gravel.Material = 2;
+		Gravel.P[0] = FVector(10, 0, -5);
+		Gravel.P[1] = FVector(20, 0, -5);
+		Gravel.P[2] = FVector(10, 0, 5);
+		Gravel.P[3] = FVector(20, 0, 5);
+		DustSurfaces.Source = nullptr;
+		DustSurfaces.Cells.Reset();
+		for (int32 X = 0; X <= 3; ++X)
+			for (int32 Z = -1; Z <= 0; ++Z) { DustSurfaces.Cells.FindOrAdd(FIntPoint(X, Z)).Add(&Gravel); }
+		FSimRecording Tape(600);
+		for (int32 F = 0; F < 300; ++F)
+		{
+			FSimFrame* Out = Tape.BeginAppend();
+			FMemory::Memzero(*Out);
+			Out->CarCount = 1;
+			Out->Body[0].position[0] = 30. * F / SimFrameHz;
+			Out->Body[0].position[1] = .555;
+			Out->Body[0].orientation[3] = 1.;
+			Out->Status[0].t = -8.;
+			for (int32 W = 0; W < 4; ++W)
+			{
+				Out->Wheel[W].position[0] = Out->Body[0].position[0];
+				Out->Wheel[W].position[1] = F == 0 ? .345 : .355; // full droop, then 1 cm compressed
+			}
+			Tape.Publish();
+		}
+		auto Peak = [&](int64 Frame)
+		{
+			float Max = 0.f;
+			for (const FLinearColor& C : Count(Tape, Frame).Colours) { Max = FMath::Max(Max, C.A); }
+			return Max;
+		};
+		TestTrue(TEXT("Dust on gravel"), Peak(39) > 0.f);
+		TestTrue(TEXT("Dust still dense 0.5 s after leaving"), Peak(69) >= .9f * Peak(39));
+		TestTrue(TEXT("Dust hangs 2 s after leaving"), Peak(39 + 120) > 0.f);
+		TestEqual(TEXT("Dust gone after 3 s"), Count(Tape, 39 + 183).Dust, 0);
+		DustSurfaces.Cells.Reset();
 	}
 	{
 		FSimRecording Tape(600);
