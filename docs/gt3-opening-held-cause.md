@@ -210,3 +210,28 @@ lower side-traffic margin to get one. Compare against existing valid
 passed and blocked examples independently before pairing an opening.
 This is not a tested new policy or a claim that every race can avoid
 ordinary mistakes and collisions.
+
+## Deterministic corridor-relative fixture
+
+Diagnostic commits b6b185de/43025888 on the isolated #9 branch captured
+only observed poses, dimensions and velocity, and the actual Frenet path
+plus static track/vehicle curves. The first 10,560 replay rows were
+identical to the same native run without the logger. The fixture and
+three tests are in diagnostic commits 13ac01be and dfcd98c8.
+
+At s3393.169 (#16 first complete release), replacing a fixed offset
+against the evolving racing reference with a C2 blend to the measured
+track-width fraction restores raw-painted margin -1.700 -> +2.794m,
+and legal margin -0.700 -> +3.794m; empty-road sampled dynamics fit.
+The observed #14 still intersects the required reachable-box reserve
+at +0.367s: 3.743m of longitudinal and 0.878m of lateral buffer absent.
+Neither path passes. Removing only the competing #14 makes the
+geometry candidate pass the local sweep; it is a discriminating
+physical negative control, not an instruction to ignore #14.
+With age plus reaction 0.3568s, optimistic acceleration after this
+response cannot recover the lateral buffer. Even giving a no-delay
+9.81m/s^2 longitudinal increment over .367s recovers only ~0.66m.
+No new owner or acceleration is warranted at this snapshot.
+No active late-only or combined patch was started. A genuinely earlier
+committed, corridor-relative trackable guide with an enforceable brake
+reserve remains an architecture task, not a scalar target adjustment.
