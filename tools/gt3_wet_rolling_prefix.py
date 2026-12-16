@@ -9,7 +9,7 @@ from gt3_wet_rolling_calibration import native_snapshots
 # exact case only and do not prove a general prediction uncertainty model.
 GRID=np.array([(0.,1.387,1.227),(.2,1.387,1.227),(.4,2.315,2.633),(.6,4.045,4.643),(1.,8.577,9.768)])
 
-def certify(x,y,k,r,l,grip,cars,v,yaw,hl,hw,age,reaction,horizon,brake=0.,ordinary=False):
+def certify(x,y,k,r,l,grip,cars,v,yaw,hl,hw,age,reaction,horizon,brake=0.,ordinary=False,*,_mixed_clock_test=False):
  d=np.gradient(y,x,edge_order=2)
  a=np.arctan2(d,1-k*y)
  curve=(k+np.gradient(a,x,edge_order=2))/np.hypot(1-k*y,d)
@@ -19,7 +19,7 @@ def certify(x,y,k,r,l,grip,cars,v,yaw,hl,hw,age,reaction,horizon,brake=0.,ordina
  for row in range(math.ceil(horizon*60)+1):
   dt=min(row/60,horizon)
   elapsed=max(0.,dt-age-reaction)
-  ds=v*dt-.5*brake*elapsed**2; vv=v-brake*elapsed
+  ds=v*(dt+(0. if _mixed_clock_test else age))-.5*brake*elapsed**2; vv=v-brake*elapsed
   cy,ka,ln,wd,rt,lf,g=[np.interp(ds,x,n) for n in (y,curve,le,w,r,l,grip)]
   remaining=min(cy-wd-rt,lf-cy-wd); clearance=min(clearance,remaining)
   if remaining<0:return ('paint',dt,ds,remaining)

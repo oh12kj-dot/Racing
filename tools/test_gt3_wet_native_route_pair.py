@@ -5,6 +5,7 @@ from pathlib import Path
 import unittest
 import numpy as np
 from gt3_wet_route_contract_lab import Reservation,resolve_command
+from gt3_wet_rolling_prefix import certify
 
 F=Path(__file__).parent/'fixtures/gt3_wet_native_route_pair.json'
 
@@ -47,6 +48,24 @@ class NativePair(unittest.TestCase):
   self.assertLess(paint,-4.)
   self.assertLess(clear,1.)
   self.assertTrue(any(q['owner']=='Engagement' and q['target_q']>4.7 for q in self.d['old_trial']['lifecycle']))
+
+ def test_common_delayed_origin_and_real_nearby_peer_splice(self):
+  d=self.d['same_pose']['4020']
+  _,t,v,_,yaw,hl,hw,react,age,_,_=d['values']
+  x,raw,_,_,r,l,k,_,g,_=np.array(d['frames']).T
+  y=raw+t-raw[0]
+  def check(cars,*,mixed=False):
+   return certify(x,y,k,r,l,g,cars,v,yaw,hl,hw,age,react,.4,_mixed_clock_test=mixed)
+  ok=check(d['cars'])
+  self.assertEqual(ok[0],'prefix only')
+  self.assertGreater(ok[-1],2.94)
+  mixed=check(d['cars'],mixed=True)
+  self.assertEqual(mixed[:2],('peer',22))
+  self.assertAlmostEqual(mixed[2],.2666667,places=5)
+  splice=[d['trial_22'] if car[0]==22 else car for car in d['cars']]
+  actual_other_snapshot=check(splice)
+  self.assertEqual(actual_other_snapshot[:2],('peer',22))
+  self.assertAlmostEqual(actual_other_snapshot[2],.2833333,places=5)
 
  def test_atomic_tag_and_time_for_path_progress_read(self):
   x=np.arange(101.)

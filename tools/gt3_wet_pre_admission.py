@@ -28,7 +28,7 @@ def compare(vals, fr, cars):
  def dynamic(y,end,br):
   le,wi,cu=dims(y)
   for step in range(1200):
-   dt=step/60; shift=max(0.,dt-reaction-age); px=v*dt-.5*br*shift**2; speed=v-br*shift
+   dt=step/60; shift=max(0.,dt-reaction-age); px=v*(age+dt)-.5*br*shift**2; speed=v-br*shift
    if px>=end or speed<0:return ('terminal',round(dt,3),round(px,3),round(speed,3))
    yc,le1,wi1,kc,rd,ld,gr=(np.interp(px,x,data) for data in (y,le,wi,cu,r,l,grip))
    if not rd+wi1<=yc<=ld-wi1:return ('paint',round(dt,3),round(px,3))

@@ -20,12 +20,14 @@ class RollingPrefix(unittest.TestCase):
    self.assertEqual(result[0],'prefix only')
    self.assertGreater(result[-1],2.29)
    ordinary=certify(x,y,k,r,l,g,d['cars'],v,yaw,hl,hw,age,react,1,ordinary=True)
-   self.assertEqual(ordinary[:3],('peer',22,0.))
-  lead=[[99,3.-v*age,t,v,0.,2.2,1.05,0.]]
+   self.assertEqual(ordinary[:2],('peer',22))
+   self.assertGreater(ordinary[2],.6)
+   self.assertLess(ordinary[2],.66)
+  lead=[[99,3.,t,v,0.,2.2,1.05,0.]]
   self.assertEqual(certify(x,ref+t-ref[0],k,r,l,g,lead,v,yaw,hl,hw,age,react,.4)[:3], ('peer',99,0.))
 
  def test_inward_perturbation_does_not_restore_later_peer_clearance(self):
-  d=self.d['prefix_controls']['3708']
+  d=self.d['prefix_controls']['4092']
   _,t,v,q,yaw,hl,hw,react,age,_,_=d['values']
   x,raw,_,_,r,l,k,_,g,_=np.array(d['frames']).T
   for y in (raw+t-raw[0],raw+t-raw[0]-np.sign(q)*ease(x/60)):

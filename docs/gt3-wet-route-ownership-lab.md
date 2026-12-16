@@ -12,13 +12,13 @@ variant cannot qualify, not a claim that its wet event is stock's root cause.
 * Same-tick geometric alternatives: follow +1.448 m protected minimum;
   current attack −0.704 m; same-side C² early retreat +2.292 m; partial
   side with return +2.035 m; opposite −1.878 m. Fixed-demand forecasts do
-  not establish a fallback: measured #22 sweeps into each of the lawful
-  alternatives, earlier for stronger braking. They are conservative
+  not establish a fallback: the measured #20 screens coasting at +4.350 s;
+  #22 screens -2/-4 m/s² at +3.667/+2.933 s, earlier for stronger braking. They are conservative
   checks, not predictions cars necessarily touch.
 * 62 native delayed snapshots (0.2 s spacing) scan from s1644.328 to
   s2017.624. Earliest observable paint boundary s1748.021 at +123 m;
-  measured-envelope stop crosses it at 98.7 km/h. A later geometric
-  stop s1947.938 is screened by the observed rear-side car #22. Do not
+  measured-envelope stop crosses it at 109.9 km/h. A later geometric
+  stop s1947.938 is screened by the observed rear-side car #22 at +1.45 s. Do not
   claim every unobserved steering/acceleration control impossible.
 * Root differential: at s2004.901 local side protection is made durable
   Engagement target q3.606→4.7856, a new 83.2 m route; raw/actual
@@ -28,12 +28,37 @@ variant cannot qualify, not a claim that its wet event is stock's root cause.
 * Rolling finite checks, using the aged snapshot's exact time and green
   tick 120: delayed linear forecast error #22 p90 at 0.4 s 1.48 m
   longitudinal / .90 m lateral, at 2 s 11.92 / 8.66 m. The 1 s
-  physical prefix at admission allows both plans but does not satisfy
-  durable future or ordinary traffic authority. At 0.4 s 34/62
-  measured same-state candidate origins fail; first s1854.942, before
-  widening. Perturbation is not an actionable handoff (same 34/62).
+  physical prefix at admission allows both plans and the ordinary screen
+  clears .6 s; it fails at .633/.650 s and does not authorize a durable
+  guide. At 0.4 s 20/62 origins fail, first s1835.385 (grip), before the
+  widening. At 0.6 s 37/62 fail, and an inward perturbation gives 20/36
+  failures (same/one fewer). Earlier 34/62 and 38/62 numbers from a
+  mixed clock are invalid: both perceived ego and peer observations use
+  the same preview delay, so both must be advanced from that sample epoch.
   The offline empirical tube is data-limited; never replace native
   conservative exclusion with a same-run percentile.
+
+## Native positive and same-pose peer ablation
+
+At exact e428 runtime, W5/547197 #23 responds to nearby traffic, then
+SideClearance→Scenario tick 4023, s2004.602, q+.0383→0 over 83.952 m.
+Through the settled exit at tick 4179, same-tick native lateral position,
+heading, speed, steering, and actual pedals were recorded together.
+Fifteen 5 Hz vehicle samples show min actual yawed body-to-paint +.133 m,
+min #22 rectangle separation +4.528 m, no own contact sample, speed
+105.87–129.53 km/h. This is genuine observed safe motion, not same-pose
+proof that the opening variant has the same option. The older stock
+side-authority witness around s2057 is a different laboratory revision.
+
+At stock tick 4020, s2003.601, unchanged pose and same steering/speed pair,
+the physical forecast clears +.400 s at +2.941 m protected margin. Keeping
+all else identical and substituting only actual #22 delayed data from the
+nearby trial s2005.845 (same local road coordinates, anchor-relative
+longitudinal gap), the hold fails at +.283 s. This is a conservative
+same-pose ablation with a native measured peer state, not a physically
+replayed transplant. The mixed-clock version falsely fails the *genuine
+stock* case at +.267 s. Tests pin both outcomes, and preserve the stock
+pre-existing safety margin without waiving it for any proposed route.
 
 ## Viable architecture to implement only on affirmative native evidence
 
