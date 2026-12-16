@@ -141,4 +141,62 @@ queue is at most 2.0 s below 70 km/h and no connected triple below
 The compound was rebased as 87171c17 (0de4dbda -> 76b78c20 -> 87171c17)
 for independent full ordinary checks. Do not merge the standalone or
 use the positive fixture as proof of a safe driving change. No change
-here alters 0–100 calibration or deploys to Race Spectator.
+here alters 0?100 calibration or deploys to Race Spectator.
+
+## Latest-base compound 87171c17: six full race pairs
+
+Comparison with the archived matching same-seed GT3 controls (the
+intervening desktop changes were isolated to ROAD/F1, with their native
+GT3 parity checks). All 144 cars in each arm finished; every mandatory
+stop was exactly once on laps 3–5. Car-seconds are accumulated per
+vehicle, not elapsed queue duration.
+
+| Race | Fastslow car-s (stock -> trial) | Passes | Hard samples | Peak kN |
+| --- | ---: | ---: | ---: | ---: |
+| Dry G8/66231 | 89.8 -> 3.9 | 11 -> 14 | 6 -> 2 | 89.43 -> 61.92 |
+| Dry G8/44213 | 1.1 -> 1.1 | 14 -> 14 | 4 -> 4 | 85.29 -> 85.29 |
+| Wet W8/42 | 9.5 -> 9.5 | 8 -> 8 | 6 -> 6 | 57.81 -> 57.81 |
+| Dry G5/42 | 148.6 -> 89.1 | 6 -> 8 | 12 -> 12 | 157.56 -> 157.56 |
+| Dry G5/57631 | 74.3 -> 99.5 | 2 -> 7 | 16 -> 20 | 231.63 -> 231.63 |
+| Dry G5/547197 | 60.6 -> 31.5 | 8 -> 8 | 12 -> 12 | 184.13 -> 184.13 |
+| **Total** | **383.9 -> 234.6** | **49 -> 59** | **56 -> 56** | — |
+
+W8 matched all 199,578 rows, and G8/44213 first differed only at
++750.3 s without changing race metrics or the pit window. The rebased
+G8/66231 matched all 181,015 exports of the validated isolated compound.
+G5/42 had fewer long queues (sub-70 connected longest 12.6 -> 5.4 s)
+as well as less time nearly stationary (31.8 -> 4.7 car-s). G5/547197's
+holdout stock late #23 outside-wall recovery ended in 10 s stationary;
+the trial had no episode at that point, existing worst contact unchanged.
+Some runs have more short queues or off-paint exposure; the effects are
+not uniformly positive. No code deliberately suppresses driver mistakes.
+
+G5/57631's same original post-contact slow group worsened slightly in
+duration, below 70 km/h 8.2 -> 8.8 s and below 60 6.6 -> 7.0 s.
+A different late contact chain occurred at +437.850 (#18 into #19,
+96.57 kN) and +437.883 (#21 into #18, 62.95 kN), against stock's
+later single side contact on a different part of the lap. This is
+a remaining safety realism concern, not a claim of zero regressions.
+
+Observer a1ea35f8 matched 52,651 exports at 5 Hz through +439 s.
+Among the four vehicles in this chain, it examined 345 paired cap
+evaluations through the contacts; 58 allowed an alternative, but
+none lowered the bound within 0.0001 m/s. At +437.200 #18 was already
+biased to a 39.68965 m/s cap against #19 (ego 46.620, #19 43.354,
+corrected bumper gap 2.5015 m, observed opponent decel 15.731 m/s²).
+The paired compression result exactly equalled the stock cap. #21
+likewise recognised full braking at 14.495 m/s² in the physically
+overlapping #18 and already used a 41.9089 m/s ordinary interaction
+cap, regardless of predicted in-path being false. They were already
+braking on the pedals. This differs from +748's mild-sensed brake
+being ignored by an accelerating paired forecast: the +437 residual
+is a high-deceleration braking shock. The combined policy changed
+traffic distribution earlier, but did not directly apply new braking
+to that chain. Treat it as an explicit residual to investigate, not
+a random scripted mistake.
+
+The evidence supports a bounded improvement in GT3 midrace traffic
+on aggregate, not an absolute guarantee of no new contacts or an
+improvement to GT3 launch. All 0–100 figures stayed identical at
+the existing paired precision. Standalone b59204a7 is disqualified;
+do not separate the two runtime commits for release testing.
