@@ -772,6 +772,8 @@ pub(crate) fn assess_with(
     )
 }
 
+thread_local! { pub(crate) static RETURN_BOUND_TICK: std::cell::Cell<Option<(u64,u32)>> = const { std::cell::Cell::new(None) }; }
+
 /// [`assess_with`] with the following-gap corrections `fix` of the safety bound ([`GapFix`]).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn assess_with_fix(
@@ -840,6 +842,10 @@ pub(crate) fn assess_with_fix(
             closing > 3.0 && gap_b < closing * 0.73
                 && near.abs() < reach && moved.abs() < reach + 0.08
         });
+        let trace = RETURN_BOUND_TICK.with(|t| t.get());
+        if let Some((tick,ego)) = trace {
+            eprintln!("peer {tick} ego={ego} c={} s={:.2} t={:.3} v={:.3} sdot={:.3} ds={:.3} peer_t={:.3} tdot={:.3} yaw={:.4} path={} overlap={} alt={} gap={:.4} bgap={:.4} tau={:.3} brake={:.3} helddec={:.3} anomaly={} ego_path_now={:.3} ego_path_then={:.3}", c.id+1,ctx.ego_s,ctx.ego_t,v,c.s_dot,c.ds,c.t,c.t_dot,c.yaw_rel,in_path,overlapping,braking_on_route||road_closure,gap,gap_b,tau,a_brake,pred.map_or(0.,|p|p.model.decel(c.id)),pred.is_some_and(|p|p.model.is_anomalous(c.id)),ctx.predicted_ego_t(0.0),ctx.predicted_ego_t(c.ds));
+        }
         if !(in_path || overlapping || braking_on_route || road_closure) {
             continue;
         }
@@ -871,6 +877,7 @@ pub(crate) fn assess_with_fix(
         } else {
             bound
         };
+        if let Some((tick,ego)) = trace { eprintln!("bound {tick} ego={ego} peer={} bound={:.4} ordinary={:.4} prev={:.4}",c.id+1,bound,safe_speed(c.s_dot,gap_b,v,a_brake,tau),out.v_safe); }
         if bound < out.v_safe {
             out.v_safe_car = Some(c.id);
         }

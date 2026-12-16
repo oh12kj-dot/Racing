@@ -1024,6 +1024,10 @@ impl Driver {
                 road_grid: self.road_grid,
             };
             gap_fix_used = gap_fix;
+            thread_local! { static OBSERVE_BOUND: bool = std::env::var_os("GT_BOUND_TRACE").is_some(); }
+            let diag = OBSERVE_BOUND.with(|v| *v) && (44970..=45065).contains(&obs.sim_tick)
+                && [11,17,20].contains(&obs.ego_id);
+            crate::interaction::RETURN_BOUND_TICK.with(|t| t.set(diag.then_some((obs.sim_tick,obs.ego_id+1))));
             assess_with_fix(
                 without_waived(view.relative_cars(obs.track), own_waiver).filter(|c| {
                     bypass_id != Some(c.id)
