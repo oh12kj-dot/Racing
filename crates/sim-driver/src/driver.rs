@@ -1655,6 +1655,53 @@ impl Driver {
                         obs, &view, &perceived, &lane, envelope, self.model.reaction_time,
                     )
                 }));
+            // Read-only diagnostic: literal production grid with no authority changes.
+            static START_TUBE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            if *START_TUBE.get_or_init(|| std::env::var_os("RACING_TRACE_PAIRED_FUNNEL").is_some())
+                && paired_start && !self.centre_grid && !self.road_grid
+                && view_fresh && view.is_complete()
+                && self.planner.lane_merge_wanted(obs.track, s_p, v)
+                && (clear || obs.sim_tick % 12 == 0)
+            {
+                if let Some((_, crate::lateral::LateralPath::Lane(lane))) = self.planner.lateral_path() {
+                    use crate::lateral::{LaneMerge, LateralPath, OffsetPath};
+                    use crate::planner::offset_transition_length;
+                    let x = lane.x(obs.track, s_p);
+                    let g = lane.g(x).0;
+                    let len = offset_transition_length(-g, v, self.model.reaction_time, envelope);
+                    let return_start = obs.track.wrap_s(s_p + len);
+                    let hold_v = obs.speed_profile.v_at(return_start);
+                    let return_len = offset_transition_length(-g, hold_v, self.model.reaction_time, envelope);
+                    let mut zero = lane;
+                    zero.merge = Some(LaneMerge { x_m:x, l_m:len, target:0.0 });
+                    let mut side = lane;
+                    side.merge = Some(LaneMerge { x_m:x, l_m:len, target:g });
+                    let ret = OffsetPath {start_s:return_start, start_offset:g, target:0.0, l_trans:return_len};
+                    let (zero,side,ret) = (LateralPath::Lane(zero),LateralPath::Lane(side),LateralPath::Offset(ret));
+                    let n = ((len+return_len+25.) / 2.).ceil() as usize;
+                    let frames = (0..=n).map(|j| {
+                        let ds = j as f64 * 2.;
+                        let st = obs.track.wrap_s(s_p+ds);
+                        let frame = obs.track.frame_at(st);
+                        let line = obs.trajectory.t_at(st);
+                        let (lo,hi) = obs.corridor.white_bounds(st);
+                        let z = line+zero.dt(obs.track,st);
+                        let r = if ds < len { &side } else { &ret };
+                        let t = line+r.dt(obs.track,st);
+                        let vmax = obs.speed_profile.v_at(st);
+                        (ds,line,frame.curvature,frame.width_left,frame.width_right,lo,hi,z,t,
+                         zero.kappa_path(obs.track,obs.trajectory,st),r.kappa_path(obs.track,obs.trajectory,st),
+                         vmax,envelope.max_lat_accel(v.min(vmax),0.,1.,1.))
+                    }).collect::<Vec<_>>();
+                    let peers=view.relative_cars(obs.track).filter(|c| c.ds.abs()<160.).map(|c|
+                        (c.id+1,c.ds,c.t,c.s_dot,c.t_dot,c.half_length,c.half_width,c.yaw_rel)).collect::<Vec<_>>();
+                    eprintln!("native_funnel,{},{},{:.7},{:.7},{:.7},{:.7},{:.7},{:.7},{:.7},{:.7},{:.7},{:.7},{:.7},{:?},{:?},{:?},{:?}",
+                        obs.sim_tick, obs.ego_id+1, s_p, perceived.t,v,
+                        perceived.heading_error+obs.trajectory.heading_offset_at(s_p),g, len,return_len,
+                        self.model.reaction_time,obs.ego_half_length,obs.ego_half_width, interaction.v_safe,
+                        view.snapshot().sample_tick(), clear, frames, peers);
+                }
+            }
             self.planner.set_lane_release(shoulder.or_else(|| clear.then_some(0.0)));
             // The yield range is latched off once passed (the wrapped distance would restart it
             // after half a lap).
