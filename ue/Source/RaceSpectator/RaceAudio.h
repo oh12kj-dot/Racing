@@ -204,6 +204,7 @@ private:
     int32 StableLeader=INDEX_NONE, CandidateLeader=INDEX_NONE, Hazard=INDEX_NONE, AnnouncedHazard=INDEX_NONE;
     int64 LeaderSince=0, HazardSince=0, LastCall=-3600;
     int64 LastKind[static_cast<int32>(ECall::Count)]={};
+    int64 DropLogAt[static_cast<int32>(ECall::Count)]={};   // diagnostic speech-drop log throttle
     enum class EBattleBeat : uint8 { None, Closing, Pressure, Alongside, Clear, Passed };
     struct FBattleStory
     {

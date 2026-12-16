@@ -1815,9 +1815,22 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
     if(BankClip(Crew,Next,0,0).PCM.IsEmpty()) Crew=0;
     const uint8 Loaded=Requested && !BankClip(Crew,Next,0,Requested).PCM.IsEmpty() ? Requested : 0;
     const auto& Choice=BankClip(Crew,Next,0,Loaded);
-    if(Choice.PCM.IsEmpty() || (Clip>=0 && Priority<=ClipPriority)
-        || (Priority<=2 && Frame-LastCall<Cooldown*SimFrameHz)
-        || Frame-LastKind[Next]<RepeatSec*SimFrameHz) return false;
+    // DIAGNOSTIC (speech-drop log): why a call that the dispatcher asked for was not spoken. Logging only.
+    const int32 Drop=Choice.PCM.IsEmpty() ? 1
+        : (Clip>=0 && Priority<=ClipPriority) ? 2
+        : (Priority<=2 && Frame-LastCall<Cooldown*SimFrameHz) ? 3
+        : Frame-LastKind[Next]<RepeatSec*SimFrameHz ? 4 : 0;
+    if(Drop)
+    {
+        if((!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty()) && Frame-DropLogAt[Next]>=SimFrameHz/2)
+        {
+            DropLogAt[Next]=Frame;
+            VoiceTrace+=FString::Printf(TEXT("voice_drop mode=%d kind=%d tick=%lld car=%d priority=%d reason=%d busy_kind=%d busy_priority=%d since_last_call_s=%.2f since_same_kind_s=%.2f\n"),
+                int32(Speech),Next,Frame,Car+1,Priority,Drop,Clip,ClipPriority,
+                double(Frame-LastCall)/SimFrameHz,double(Frame-LastKind[Next])/SimFrameHz);
+        }
+        return false;
+    }
     // Idea 6: a number cue ("Gap to the car ahead.") only ever plays with its number piece.
     const bool bOpen=Kind==ECall::RadioNumPosition || Kind==ECall::RadioNumGapAhead || Kind==ECall::RadioNumGapBehind;
     const FCastClip* Number=nullptr;
