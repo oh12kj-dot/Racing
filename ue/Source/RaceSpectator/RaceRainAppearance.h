@@ -47,7 +47,8 @@ namespace RaceRain
         for (TActorIterator<AVolumetricCloud> It(World); It; ++It)
             if (auto* Cloud = It->FindComponentByClass<UVolumetricCloudComponent>())
                 if (auto* Parent = Cloud->GetMaterial())
-                    if (auto* Material = UMaterialInstanceDynamic::Create(Parent,Cloud))
+                    if (auto* Material = Cast<UMaterialInstanceDynamic>(Parent) ? Cast<UMaterialInstanceDynamic>(Parent)
+                        : UMaterialInstanceDynamic::Create(Parent,Cloud))
                     {
                         Material->SetScalarParameterValue(TEXT("Cloud_GlobalCoverage"),.29f);
                         Material->SetScalarParameterValue(TEXT("Cloud_GlobalDensity"),.014f);
