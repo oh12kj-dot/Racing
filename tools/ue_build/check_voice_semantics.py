@@ -188,6 +188,63 @@ def broadcast_metrics(data, indices):
     )
 
 
+# Incident cue -> (note kind it must follow, seconds the note stays good for).
+INCIDENT_CUES = {"CastSpin": (1, 5), "CastMoment": (1, 5), "CastOffTrack": (0, 5), "CastOffTrackMinor": (0, 3),
+                 "CastSlowCar": (2, 8), "CastRetired": (3, 15), "CastRetiredGravel": (3, 15)}
+HOT_GATED = ("LeadChangeHot", "CastPassFrontHot", "RaceFinishHot", "CastFinalLapHot")
+QUIET_FILLS = ("CastGapChasing", "CastLeadingBy", "CastFastestRecap", "CastBigMover", "CastQuiet", "CastQuietWet",
+               "CastQuietLate")
+WRAP = ("CastWinner", "CastMargin", "CastSecond", "CastThird")
+WRAP_CLOSE = ("CastWrapLedAll", "CastWrapStarted", "CastWrapClose", "CastWrapClean")
+
+
+def validate_broadcast(data, indices):
+    """Invariants I1-I6 of docs/broadcast-liveliness.md for one uninterrupted broadcast trace."""
+    events = [e for e in data["voice_cast"] if e["mode"] == 2]
+    name = {index: cue for cue, index in indices.items()}
+    finish = next((e["tick"] for e in events if name[e["cue"]].startswith("RaceFinish")), None)
+    incidents, spoken, last_minor, last_hot, last_fill = [], {}, None, None, None
+    for previous, e in zip([None] + events, events):
+        cue, tick, car = name[e["cue"]], e["tick"], e["car"]
+        if e["cue"] >= indices["CastSpin"] and previous:
+            assert previous["tick"] + previous["samples"] / 800 <= tick + 1, ("new call cut a clip", e)
+        if cue in INCIDENT_CUES:
+            kind, window = INCIDENT_CUES[cue]
+            assert any(n["car"] == car and n["kind"] == kind and 0 <= tick - n["tick"] <= window * 60
+                       for n in data["voice_note"]), ("incident call without a note", e)
+            retired = kind == 3
+            assert retired or car in (e["air_car"], e["air_car2"]), ("incident call off air", e)
+            assert finish is None or tick < finish, ("incident after the flag", e)
+            assert not incidents or tick - incidents[-1] >= 12 * 60, ("incidents too close", e)
+            assert retired or car not in spoken or tick - spoken[car] >= 45 * 60, ("same car too soon", e)
+            incidents.append(tick)
+            spoken[car] = tick
+            if cue == "CastOffTrackMinor":
+                assert last_minor is None or tick - last_minor >= 90 * 60, ("minor calls too close", e)
+                last_minor = tick
+        if cue in ("CastBackUnderway", "CastDownTo"):
+            assert car in spoken and 4 * 60 <= tick - spoken[car], ("back underway too soon or unprompted", e)
+        if cue in HOT_GATED:
+            assert last_hot is None or tick - last_hot >= 20 * 60, ("hot calls too close", e)
+        if cue in HOT_GATED or cue == "CastSpin":
+            last_hot = tick
+        if cue in QUIET_FILLS and (cue != "CastLeadingBy" or e["slot"] >= 0):
+            assert last_fill is None or tick - last_fill >= 40 * 60, ("quiet fills too close", e)
+            last_fill = tick
+        if e.get("slot", -1) >= 0:
+            facts = [f for f in data["voice_compose"] if f["tick"] == tick]
+            assert len(facts) == 1 and facts[0]["slot"] == e["slot"], ("composed number without its fact", e)
+            slot, value = e["slot"], facts[0]["value"]
+            said = (slot + 1 if slot < 24 else (slot - 23) / 10 if slot < 53 else slot - 50 if slot < 60
+                    else slot - 58)
+            assert abs(said - value) <= (.0501 if 24 <= slot < 53 else .501), ("number differs from fact", e, value)
+    order = [name[e["cue"]] for e in events if name[e["cue"]] in WRAP + WRAP_CLOSE]
+    if order:
+        assert finish is not None and all(e["tick"] > finish for e in events if name[e["cue"]] in WRAP + WRAP_CLOSE)
+        ranks = [WRAP.index(c) if c in WRAP else len(WRAP) for c in order]
+        assert ranks == sorted(set(ranks)), ("wrap-up out of order or repeated", order)
+
+
 def self_test(indices):
     """The invariants must reject the mistakes they are there for."""
     def event(tick, name, reply=0):
@@ -210,6 +267,13 @@ def self_test(indices):
     first = dict(wrong, tick=0, gap_s=1.0, trend=0, prev_gap_s=-1, prev_tick=-1, cue=indices["RadioNumGapAhead"])
     data = collections.defaultdict(list, voice_cast=[event(0, "RadioNumGapAhead"), event(2100, "RadioNumGapAheadDown")],
                                    voice_fact=[first, wrong])
+    off_air = collections.defaultdict(list, voice_note=[dict(tick=0, car=5, kind=1)], voice_cast=[
+        dict(event(90, "CastMoment"), mode=2, air_car=7, air_car2=0)])
+    try:
+        validate_broadcast(off_air, indices)
+        raise RuntimeError("off-air incident call accepted")
+    except AssertionError:
+        pass
     try:
         validate(data, 1, indices)
     except AssertionError:
@@ -272,7 +336,10 @@ def main():
         self_test(indices)
         return
     if args.broadcast:
-        print(broadcast_metrics(read(args.broadcast, 10 ** 9), indices))
+        data = read(args.broadcast, 10 ** 9)
+        validate_broadcast(data, indices)
+        print("invariants: OK")
+        print(broadcast_metrics(data, indices))
         return
     if args.radio:
         data = read(args.radio, 10 ** 9)
