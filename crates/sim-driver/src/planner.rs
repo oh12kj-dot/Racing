@@ -442,6 +442,8 @@ pub struct Planner {
     /// This tick's authorised grid release: None = occupied, Some = terminal
     /// lateral offset. Only consumed when the ordinary trigger actually fires.
     lane_release: Option<f64>,
+    /// True only through the uninterrupted hand-off to ordinary side clearance.
+    launch_challenge: bool,
     /// APP1 S9: the start station of the grid lane (kept after the merge) [m].
     start_s0: Option<f64>,
     /// APP1 S10: distance run since the grid lane started [m] and the previous station.
@@ -568,6 +570,15 @@ impl Planner {
     /// Stage the observed clearance and destination as a single decision.
     pub(crate) fn set_lane_release(&mut self, target: Option<f64>) {
         self.lane_release = target;
+    }
+
+    pub(crate) fn challenge_offset(&self) -> Option<f64> {
+        if let Some(LateralPath::Offset(p)) = self.lateral {
+            if self.launch_challenge && self.owner == PathOwner::SideClearance && p.target != 0.0 {
+                return Some(p.target);
+            }
+        }
+        None
     }
 
     /// APP1 S8: the start-phase yield speed (`None`: no yield).
@@ -961,6 +972,7 @@ impl Planner {
                             envelope,
                             N_PREVIEW,
                         );
+                        self.launch_challenge = target != 0.0;
                         lp.merge = Some(LaneMerge {
                             x_m: x,
                             l_m: l.max(L_TRANS_MIN_M),
@@ -1043,6 +1055,11 @@ impl Planner {
         }
 
         // --- 1. 横位置 ---
+        if !matches!(self.lateral, Some(LateralPath::Lane(_) | LateralPath::Offset(_)))
+            || !matches!(self.owner, PathOwner::Scenario | PathOwner::SideClearance)
+        {
+            self.launch_challenge = false;
+        }
         let t_path = match &self.lateral {
             None => t_ref,
             Some(p) => t_ref + p.dt(track, s),

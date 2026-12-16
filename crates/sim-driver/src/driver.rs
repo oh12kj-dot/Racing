@@ -1569,7 +1569,7 @@ impl Driver {
             // 1000 m of its slot.
             let v = perceived.speed.max(0.0);
             let t_line = |ds: f64| obs.trajectory.t_at(obs.track.wrap_s(perceived.s + ds));
-            let clear = match self.planner.lane_merge_span(
+            let merge_span = self.planner.lane_merge_span(
                 obs.track,
                 obs.trajectory,
                 perceived.s,
@@ -1577,7 +1577,8 @@ impl Driver {
                 v,
                 self.model.reaction_time,
                 envelope,
-            ) {
+            );
+            let clear = match merge_span {
                 None => true,
                 Some(span) => {
                     let clear = start_merge_clear(
@@ -1593,15 +1594,15 @@ impl Driver {
                     clear
                 }
             };
-            // Keep the old clearance test and speed trigger. Only the
-            // endpoint of an otherwise authorised paired release can change.
-            let shoulder = if clear
-                && paired_start
+            // Permission to join the solo line does not imply permission
+            // to continue a challenge, or vice versa.
+            let shoulder = if paired_start
                 && view_fresh
                 && view.is_complete()
                 && self.planner.lane_merge_wanted(obs.track, s_p, v)
-                && target_owner == PathOwner::Scenario
-                && target_offset == 0.0
+                && ((target_owner == PathOwner::Scenario && target_offset == 0.0)
+                    || (!clear && target_owner == PathOwner::SideClearance))
+                && intent.avoidance.is_none()
                 && pit_cmd.is_none()
                 && rejoin_cmd.is_none()
                 && retire.is_none()
@@ -1612,12 +1613,14 @@ impl Driver {
                     let crate::lateral::LateralPath::Lane(lane) = path else { return None };
                     crate::launch_line::choose(
                         obs, &view, &perceived, &lane, envelope, self.model.reaction_time,
-                    )
+                        merge_span.filter(|_| !clear),
+                    ).filter(|q| target_offset == 0.0
+                        || (q.signum() == target_offset.signum() && q.abs() >= target_offset.abs()))
                 })
             } else {
                 None
             };
-            self.planner.set_lane_release(clear.then_some(shoulder.unwrap_or(0.0)));
+            self.planner.set_lane_release(shoulder.or_else(|| clear.then_some(0.0)));
             // The yield range is latched off once passed (the wrapped distance would restart it
             // after half a lap).
             if self
@@ -1653,7 +1656,7 @@ impl Driver {
                     t_line,
                     crossing,
                 );
-                if paired_start {
+                if paired_start && shoulder.is_none() {
                     yield_is_parallel = result.is_some_and(|(_, id)| {
                         let Some(car) = view.relative_cars(obs.track).find(|c| c.id == id)
                         else { return false };
@@ -1747,7 +1750,22 @@ impl Driver {
             Some(crate::engagement::OwnPhase::Pending)
         );
         let bwl_cap = if self.brake_with_lead && bwl_pending { bwl.and_then(|(_, c, _)| c) } else { None };
+        // If our grid shoulder runs out of width during a projected
+        // overlap, keep a return open while still behind. No faster
+        // approach, brake or side-clearance law is waived.
+        let shoulder_cap = self.planner.challenge_offset().and_then(|q| {
+            if !view_fresh || !view.is_complete()
+                || target_owner != PathOwner::SideClearance
+                || rejoin_cmd.is_some() || retire.is_some() || pit_cmd.is_some()
+                || self.yielding.is_active() || intent.avoidance.is_some()
+                || near_hazard.is_some_and(|h| h.yellow)
+            {
+                return None;
+            }
+            crate::launch_line::closing_cap(obs, &view, &perceived, q, a_brake, tau)
+        });
         let auxiliary_caps = [
+            (T::LeadBraking, shoulder_cap),
             (T::PitSpeed, pit_cmd.and_then(|c| c.speed_cap)),
             (T::AbortFeasibility, af),
             (T::LeadBraking, bwl_cap),

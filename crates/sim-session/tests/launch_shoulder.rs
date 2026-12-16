@@ -12,11 +12,11 @@ use sim_vehicle::WheelIndex;
 fn paired_handover_keeps_a_real_shoulder_open() {
     let mut race = RaceSession::new_with_config(
         include_str!("../../../assets/tracks/aoyama_ring.track.json"),
-        include_str!("../../../assets/vehicles/formula_x.spec.json"),
+        include_str!("../../../assets/vehicles/road_supra.spec.json"),
         include_str!("../../../assets/tracks/aoyama_ring.pit.json"),
-        57631,
-        StrategyArm::All,
-        &Pb2Config::app(false, 5).with_desktop_pits(),
+        40493,
+        StrategyArm::None,
+        &Pb2Config::app_road().with_desktop_pits(),
     )
     .unwrap();
     race.configure_venue_walls(include_str!(
@@ -26,7 +26,7 @@ fn paired_handover_keeps_a_real_shoulder_open() {
     let mut crossed = [None; CARS];
     let mut previous = [None::<(f64, f64)>; CARS];
     loop {
-        race.step(3);
+        race.step(1);
         let Some(green) = race.green_tick() else {
             continue;
         };
