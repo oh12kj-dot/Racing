@@ -312,7 +312,7 @@ private:
     // Seconds between the two cars at the line on the last lap both have completed, or -1.
     double GapFact(int32 Ahead,int32 Behind,uint64 Now) const;
     ECall HotOr(ECall Hot,ECall Plain,bool bHot,int64 Frame) const;
-    bool PlayPass(int32 Car,int32 Opp,int64 Frame,const FSimFrame& B,double GapSeconds,bool bFinalLap);
+    bool PlayPass(int32 Car,int32 Opp,int64 Frame,const FSimFrame& B,double GapSeconds);
     void TakeIncidentNotes(int64 Frame,const FSimFrame& B);
     void DispatchIncidents(int64 Frame,const FSimFrame& B);
     void DispatchQuiet(int64 Frame,const FSimFrame& B,int32 Lead,int32 Second,uint32 LapNow,uint32 RaceLaps,bool bWet);

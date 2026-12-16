@@ -138,4 +138,9 @@ below baseline; >=4 composed calls from >=2 templates; hot 1..35% of car-named c
 36-60 calls. Second seed/condition with a retirement and a spin: >=1 retirement call and >=1 spin or moment.
 
 ## Judgement ledger
-(filled during review)
+Audit (Opus, medium): adopted R1 (CastPassFrontHot needs the 0.6 s gap; "final lap" alone no longer picks it,
+because both wordings say the cars are together), R2 (on-air pair only in P3..P16), R3 (a waiting slow-car call
+is dropped when the incident ends), R4a (hot takes only when nothing is playing), O3 (big mover judged over all
+running cars). Rejected R4b: CastSpin is "always hot" (P4), so the 20 s hot spacing governs the optional hot
+takes only; a spin may follow another hot call sooner. Rejected O5 (matches the contract). Open, not fixed:
+O1 (a note published between the scan and the audio update at the live edge could be skipped).

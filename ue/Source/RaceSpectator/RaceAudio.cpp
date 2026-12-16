@@ -2242,7 +2242,8 @@ double FRaceAudio::GapFact(int32 Ahead,int32 Behind,uint64 Now) const
 
 FRaceAudio::ECall FRaceAudio::HotOr(ECall Hot,ECall Plain,bool bHot,int64 Frame) const
 {
-    if(bHot && Frame-LastHotAt>=20*SimFrameHz)
+    // Never over a playing clip: then the plain cue is used, with the rules it always had.
+    if(bHot && Clip<0 && Frame-LastHotAt>=20*SimFrameHz)
     {
         const ECall Cue=Situational(Hot);
         if(!BankClip(0,int32(Cue),0,0).PCM.IsEmpty()) return Cue;
@@ -2256,11 +2257,11 @@ void FRaceAudio::TraceFact(int64 Frame,ECall Cue,int32 Car,int32 Slot,double Val
         VoiceTrace+=FString::Printf(TEXT("voice_compose tick=%lld cue=%d car=%d slot=%d value=%.3f\n"),Frame,int32(Cue),Car+1,Slot,Value);
 }
 
-bool FRaceAudio::PlayPass(int32 Car,int32 Opp,int64 Frame,const FSimFrame& B,double GapSeconds,bool bFinalLap)
+bool FRaceAudio::PlayPass(int32 Car,int32 Opp,int64 Frame,const FSimFrame& B,double GapSeconds)
 {
     const uint32 Position=B.Status[Car].position;
     if(Position<=3)
-        return PlaySpeech(HotOr(ECall::CastPassFrontHot,ECall::CastPassFront,bFinalLap || GapSeconds<.6,Frame),2,Frame,Car);
+        return PlaySpeech(HotOr(ECall::CastPassFrontHot,ECall::CastPassFront,GapSeconds<.6,Frame),2,Frame,Car);
     // Composed form for the upper midfield: "Car seven, Smith. Up into P5."
     if(Position<=10 && RaceRoster::Find(Car) && Frame-BroadcastLastName[Car]>=75*SimFrameHz &&
         (SpeechHash(Frame,Car+211,VoiceSeed)&1)==0 && HasCue(ECall::CastUpInto,BroadcastMask))
@@ -2285,6 +2286,7 @@ void FRaceAudio::TakeIncidentNotes(int64 Frame,const FSimFrame& B)
                 Frame,Car+1,int32(Note.Kind),Note.bMinor,int32(Note.Dnf),OnAir.Shows(Car),Position);
         if(Note.Kind==FRaceIncidentNote::End)
         {
+            if(PendingIncident.Car==Car && PendingIncident.Kind==FRaceIncidentNote::Slow) PendingIncident.bValid=false;
             if(Frame-IncidentSpokenAt[Car]<=20*SimFrameHz) BackAt[Car]=Frame;
             continue;
         }
@@ -2408,9 +2410,9 @@ void FRaceAudio::DispatchQuiet(int64 Frame,const FSimFrame& B,int32 Lead,int32 S
         for(int32 C=0;C<Cars;++C)
         {
             const int32 G=int32(GridPos[C])-int32(B.Status[C].position);
-            if(Racing(C) && B.Status[C].position>0 && G>Gain) { Best=C; Gain=G; }
+            if(B.Status[C].run_state==SIM_RUN_RUNNING && B.Status[C].position>0 && G>Gain) { Best=C; Gain=G; }
         }
-        if(Best!=INDEX_NONE && OnAir.Shows(Best) &&
+        if(Best!=INDEX_NONE && Racing(Best) && OnAir.Shows(Best) &&
             Say(ECall::CastBigMover,Best,CastPositionSlot(B.Status[Best].position),B.Status[Best].position))
         { bBigMoverSaid=true; return; }
     }
@@ -2620,7 +2622,7 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
                 if(I-PendingPass.EventFrame>(bFront ? 420 : 270)) DropPendingPass(I,TEXT("expired"));
                 else if(!OnTrack(PC) || !OnTrack(PO) || PC.laps!=PO.laps || PC.position>=PO.position || PC.position==1)
                     DropPendingPass(I,TEXT("invalid"));
-                else if(PlayPass(PendingPass.Car,PendingPass.Opp,I,B,Behind(PC,PO),LapNow>=RaceLaps))
+                else if(PlayPass(PendingPass.Car,PendingPass.Opp,I,B,Behind(PC,PO)))
                 {
                     if(bLog) VoiceTrace+=FString::Printf(TEXT("voice_defer_play tick=%lld car=%d opponent=%d age_s=%.2f pos=%u opp_pos=%u\n"),
                         I,PendingPass.Car+1,PendingPass.Opp+1,double(I-PendingPass.EventFrame)/SimFrameHz,PC.position,PO.position);
@@ -2645,7 +2647,7 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
                         }
                         else DropPendingPass(I,TEXT("superseded"));
                     }
-                    if(bTry && !PlayPass(PassCar,PassedCar,I,B,Behind(B.Status[PassCar],B.Status[PassedCar]),LapNow>=RaceLaps)
+                    if(bTry && !PlayPass(PassCar,PassedCar,I,B,Behind(B.Status[PassCar],B.Status[PassedCar]))
                         && Deferrable())
                     {
                         PendingPass={true,PassCar,PassedCar,I};
@@ -2732,6 +2734,7 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
                     int32 C=Pos>2 ? ByPosition[Pos] : OnAir.Car, J=Pos>2 ? ByPosition[Pos+1] : OnAir.Car2;
                     if(C<0 || J<0 || C>=Cars || J>=Cars || C==J) continue;
                     if(B.Status[C].position>B.Status[J].position) Swap(C,J);
+                    if(B.Status[C].position<3 || B.Status[C].position>15) continue;
                     const auto& X=B.Status[C]; const auto& Y=B.Status[J];
                     if(!OnTrack(X) || !OnTrack(Y) || X.laps!=Y.laps || FMath::Min(X.speed_mps,Y.speed_mps)<15.) continue;
                     const double D=FMath::Abs(Gap(X,Y)), T=FMath::Abs(X.t-Y.t);
