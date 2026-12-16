@@ -176,3 +176,20 @@ Not fixed (recorded):
 - **R7:** a pass in its swap window, with neither car on screen, takes the picture from a running battle (after the minimum shot; never under a lock or from a pass, incident, pit, finish or grid shot).
 
 **Pass criteria:** A-rows unchanged, then M1–M6 and I12 again on four seeds, twice each.
+
+## Final results (2026-12-17, bank 1936, revision 3 with master `5091b92d`)
+Director run, seed 1812594824: A2 7/8, A3 7/8 (pre-fix 7/8, 6/8); A1 0 short cuts, A4 12.00 s, A5 .741 (availability .997), A6 .188, A8 0, A10 4.85 s, A11 8 wide; self-test 0 failed; same race digest, NaN 0.
+Four seeds, two runs each: voice_cast, voice_shot and voice_request lines identical, no `dir_hitch`, invariants OK.
+
+| | std | 1 | 2 | 3 |
+|---|---|---|---|---|
+| car-naming calls matched | 33/34 | 29/29 | 32/33 | 33/36 |
+| all calls | 39 | 35 | 38 | 40 |
+| longest silence s | 20.1 | 22.0 | 24.4 | 20.2 |
+| CastOnAirBattle lines | 12 | 10 | 9 | 10 |
+
+Pooled matched 127/132 (96.2%), lost 0; pass-class 23 (floor 21); fastest 11 (floor 10).
+A13: two packaged runs each, alternating, against the shipped `7f062eb1`: wall p95 17.83/17.56 ms before, 18.09/17.49 ms after (mean +0.09 ms); director 0.11 ms in both. `-nosound` runs, so mixer cost is not in this figure.
+Before the fix the same measure gave 18/138 (13%).
+
+Judgement ledger for revision 3: Opus diagnosis and design adopted as written. No criterion was loosened.

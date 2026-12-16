@@ -137,6 +137,9 @@ Soft targets (standard seed): >=2 incident calls and >=50% of on-air non-minor i
 below baseline; >=4 composed calls from >=2 templates; hot 1..35% of car-named calls; >=2 wrap-up calls;
 36-60 calls. Second seed/condition with a retirement and a spin: >=1 retirement call and >=1 spin or moment.
 
+Later (2026-12-17): the "director unchanged" rule (I9) is withdrawn; `docs/screen-match.md` changes the director so
+the picture and the words match (on-air share of car-named calls 96%).
+
 ## Judgement ledger
 Audit (Opus, medium): adopted R1 (CastPassFrontHot needs the 0.6 s gap; "final lap" alone no longer picks it,
 because both wordings say the cars are together), R2 (on-air pair only in P3..P16), R3 (a waiting slow-car call

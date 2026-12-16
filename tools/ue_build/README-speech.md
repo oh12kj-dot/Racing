@@ -67,3 +67,7 @@ Adds 348 clips (1676 with the 64-surname pool). Cues 55-57 gained five openers e
 ## Broadcast liveliness (December 16, 2026)
 
 Adds 252 clips (1928). Cues 82-103 cover incidents (off, spin, slow, retired, back underway), sentence openers that the game completes with a number or a name, and the post-race wrap-up. Cues 104-107 are hotter takes of the lead change, front pass, finish and final lap (read about 10% faster and mixed 1.12x). `castnum-<p|t|s|l>N(-f).wav` are the presenter's numbers (manifest field `cast_slot`). Lines for cues 82 on may not claim causes or damage (`BANNED` in `check_tables`). Older banks still play without the new calls. Contract: `docs/broadcast-liveliness.md`. Measure a broadcast trace with `python tools/ue_build/check_voice_semantics.py --broadcast cast.txt`.
+
+## Screen match (December 17, 2026)
+
+Adds 8 clips (1936): cue 108, the on-screen battle line. A car-naming call is spoken only while the director's shot holds those cars (`docs/screen-match.md`).
