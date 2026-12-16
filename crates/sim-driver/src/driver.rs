@@ -1590,7 +1590,7 @@ impl Driver {
             });
             let peers=view.relative_cars(obs.track).filter(|c|c.ds.abs()<45.).map(|c| (c.id+1,c.ds,c.t,c.s_dot,c.t_dot,c.yaw_rel)).collect::<Vec<_>>();
             if std::env::var_os("RACING_DUMP_WET_RESERVE").is_some() &&
-                ((obs.ego_id == 22 && (1770.0..2018.0).contains(&s_p) && obs.sim_tick % 12 == 0) ||
+                ((obs.ego_id == 22 && (1625.0..2018.0).contains(&s_p) && obs.sim_tick % 12 == 0) ||
                  (obs.ego_id == 16 && v*3.6 < 45.0 && (3309.0..3323.0).contains(&s_p)))
             {
                 if let Some((owner,path))=self.planner.lateral_path() {
