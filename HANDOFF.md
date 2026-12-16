@@ -1,5 +1,11 @@
 # HANDOFF.md — 現在状態
 
+## 観客専用描画の統合と配布（2026-12-16）
+
+- `t3/isolate-spectator-render-load` を master へ統合（`aa45073a`）。`cargo test --release` 1119 passed / 0 failed。正規ビルド `dist/RaceSpectator`（`SOURCE_COMMIT.txt` = `aa45073a`、ビルドは並行セッションが実行）。Shipping 起動で観客の描画と動き、待機0・非有限値0を確認（`target/app1/crowd-release-smoke/`）。
+- 現行ショートカットは `dist/RaceSpectator`（引数 `-SimAppVenueWalls`）。直前の版は `dist/RaceSpectator-racecraft-1dcc7db8`。GitHub への push は未実施。
+- 停止中の遠景は約+0.2〜0.4 msの悪化をユーザーが許容。RT経路の材質は未実証。観客の造形は箱形のままで、自然さは未合格。
+
 ## 音声バンク消失の復旧と自動空撮の発火（2026-12-16、ブランチ `fix/voice-and-heli-20261215`）
 
 - 実況・字幕・無線が全て出ない原因: 2026-12-15 のディスク整理で生成バンク置き場 `build/race-speech-generated` が削除され、`package_app.ps1` は警告のみで続行していたため、その後の正規ビルド（現行ショートカット先を含む）は音声バンクなしで出荷されていた（ランタイムは黙って0クリップ。設定は正常で字幕True・音量2.0だった）。ロールバック版 `dist/RaceSpectator-people-motion-59fa50df` に残っていた1200本バンクをステージングへ戻し、ピン留め（`KEEP_BUILD_TOPS`）と再発防止ゲート（`package_app.ps1` はShippingでバンク欠落をFAIL、`distribution.py package` は同梱バンクの完全性・英日字幕行を必須化）を追加。正規 `dist/RaceSpectator` とロールバック `dist/RaceSpectator-formula-pit-stance-1215` へも復旧投入。
