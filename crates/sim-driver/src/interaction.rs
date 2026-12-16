@@ -774,6 +774,77 @@ pub(crate) fn assess_with(
 
 thread_local! { pub(crate) static RETURN_BOUND_TICK: std::cell::Cell<Option<(u64,u32)>> = const { std::cell::Cell::new(None) }; }
 
+/// Read-only shadow of a same-snapshot two-car compression. Retain a
+/// width reserve against signed lateral motion, and never assume full
+/// emergency braking propagates to the second car.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn observe_two_ahead_shadow(
+    ctx: &PathCtx<'_>,
+    pred: &PredictCtx<'_>,
+    peers: &[PerceivedCar],
+    v: f64,
+    a_brake: f64,
+    tau: f64,
+    fix: GapFix,
+    tick: u64,
+    ego: u32,
+) {
+    use crate::predictive::{
+        expected_bound_xc, lead_trajectory_braking, LeadMode, D_PRED_M,
+        PREDICT_STEP_S, T_KEEP_BRAKING_S,
+    };
+    let response = tau.max(0.45);
+    let close_horizon = v * response;
+    let half = |c: &PerceivedCar| projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+    let signed_sep = |a: &PerceivedCar,b: &PerceivedCar,dt| (a.t-b.t)+(a.t_dot-b.t_dot)*dt;
+    for near in peers {
+        let (in_path, overlapping) = ctx.relation(near);
+        let (near_l, near_w) = half(near);
+        let base_gap = ctx.bumper_gap(near);
+        let (adapted, gap) = fix.apply(ctx,near,v,base_gap);
+        if !(in_path && overlapping && gap>0.0 && v>near.s_dot && near.s_dot>0.0 && gap<close_horizon)
+            || ctx.release_predicted == Some(near.id)
+            || pred.model.is_anomalous(near.id)
+        { continue; }
+        for upstream in peers {
+            if upstream.s_dot <= 0.0 || upstream.ds <= near.ds || upstream.s_dot >= near.s_dot
+                || pred.model.is_anomalous(upstream.id)
+            { continue; }
+            let (ul,uw)=half(upstream);
+            let mid=ctx.ego_s+(near.ds+upstream.ds)*0.5;
+            let scale=1.0-centreline_curvature(ctx.track,mid)*(near.t+upstream.t)*0.5;
+            let space=(upstream.ds-near.ds)*scale-near_l-ul;
+            let decel=pred.model.decel(upstream.id).clamp(0.0,a_brake);
+            let projected=space-(near.s_dot-upstream.s_dot)*response-0.5*decel*response*response;
+            if space<=0.0 || projected>=D_PRED_M { continue; }
+            let reserve=near_w+uw-SIDE_CLEARANCE_M*0.5;
+            let stay = |offset: f64| [0.0,response].iter().all(|&dt| {
+                (signed_sep(near,upstream,dt)+offset).abs()<reserve
+            });
+            if !stay(0.0) {
+                eprintln!("split {tick} ego={ego} near={} far={} n_t={:.3} u_t={:.3} space={space:.3} projected={projected:.3}",near.id+1,upstream.id+1,near.t,upstream.t);
+                continue;
+            }
+            let nd=pred.model.decel(near.id).clamp(0.0,a_brake);
+            let bd=nd.max(decel.min(LOOK_REF_DECEL_MPS2));
+            let normal=lead_trajectory_braking(pred,ctx.track,ctx.track.wrap_s(ctx.ego_s+adapted.ds),near.s_dot,pred.model.pace(near.id),LeadMode::Normal,nd);
+            let mut shadow=normal;
+            let mut x=0.0;
+            for k in 0..crate::predictive::PREDICT_STEPS {
+                let t=k as f64*PREDICT_STEP_S;
+                let a=if t<response {nd} else {bd};
+                x+=(near.s_dot-nd*t.min(response)-a*(t-response).max(0.0)).max(0.0)*PREDICT_STEP_S;
+                if t<T_KEEP_BRAKING_S {shadow[k+1]=shadow[k+1].min(x);}
+                else {shadow[k+1]=shadow[k+1].min(shadow[k]+(normal[k+1]-normal[k]).max(0.0));}
+            }
+            let compute=|d|expected_bound_xc(pred,ctx.track,ctx.ego_s,d,gap,a_brake,tau,D_PRED_M);
+            let stock=compute(&normal);
+            let new=compute(&shadow);
+            eprintln!("twoahead {tick} ego={ego} near={} far={} sep={:.3} lead_space={space:.3} future_space={projected:.3} stock={stock:.4} candidate={new:.4} n500={:.4} s500={:.4} hypothetical_other_lane={}",near.id+1,upstream.id+1,signed_sep(near,upstream,0.0),normal[5],shadow[5],stay(4.0));
+        }
+    }
+}
+
 /// [`assess_with`] with the following-gap corrections `fix` of the safety bound ([`GapFix`]).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn assess_with_fix(

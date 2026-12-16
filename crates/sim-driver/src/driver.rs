@@ -1028,6 +1028,24 @@ impl Driver {
             let diag = OBSERVE_BOUND.with(|v| *v) && (44970..=45065).contains(&obs.sim_tick)
                 && [11,17,20].contains(&obs.ego_id);
             crate::interaction::RETURN_BOUND_TICK.with(|t| t.set(diag.then_some((obs.sim_tick,obs.ego_id+1))));
+            let path = PathCtx {
+                    track: obs.track,
+                    ego_s: perceived.s,
+                    ego_t: perceived.t,
+                    ego_speed: v_p,
+                    ego_half_length: obs.ego_half_length,
+                    ego_half_width: obs.ego_half_width,
+                    planned_t: &planned_t,
+                    line_t: &|s: f64| obs.trajectory.t_at(s),
+                    transition_len: &transition_len,
+                    release_predicted,
+                };
+            if diag && view_fresh && view.is_complete() && pit_cmd.is_none() {
+                let peers=view.relative_cars(obs.track).collect::<Vec<_>>();
+                crate::interaction::observe_two_ahead_shadow(
+                    &path,&pred_ctx,&peers,v_p,a_brake,tau,gap_fix,obs.sim_tick,obs.ego_id+1,
+                );
+            }
             assess_with_fix(
                 without_waived(view.relative_cars(obs.track), own_waiver).filter(|c| {
                     bypass_id != Some(c.id)
@@ -1050,18 +1068,7 @@ impl Driver {
                 a_brake,
                 a_brake_straight,
                 tau,
-                &PathCtx {
-                    track: obs.track,
-                    ego_s: perceived.s,
-                    ego_t: perceived.t,
-                    ego_speed: v_p,
-                    ego_half_length: obs.ego_half_length,
-                    ego_half_width: obs.ego_half_width,
-                    planned_t: &planned_t,
-                    line_t: &|s: f64| obs.trajectory.t_at(s),
-                    transition_len: &transition_len,
-                    release_predicted,
-                },
+                &path,
                 Some(&pred_ctx),
                 conflict.as_ref(),
                 pair_req.as_ref(),
