@@ -132,7 +132,7 @@ const TRAIL_MIN: f64 = 0.35;
 /// トレイルブレーキングが効き始めるトラジェクトリ曲率 [1/m]。
 const KAPPA_TRAIL: f64 = 0.03;
 /// 発進クラッチを当てる速度上限 [m/s]。
-const LAUNCH_SPEED_MS: f64 = 3.0;
+pub(crate) const LAUNCH_SPEED_MS: f64 = 3.0;
 /// 静止発進時のクラッチ値（`0` = 全接続 / `1` = 全切断）。
 ///
 /// `speed = 0` では `1 - speed/LAUNCH_SPEED_MS` が恒等的に `1.0`（全切断）になり
@@ -361,6 +361,10 @@ impl Controller {
     /// Use the prepared bite point, not ROAD's torque estimate or steering changes.
     pub(crate) fn prepare_gt3_launch(&mut self) {
         self.gt3_bite = true;
+    }
+
+    pub(crate) fn taking_up_gt3_clutch(&self) -> bool {
+        self.gt3_bite
     }
 
     fn clutch_opening(&mut self, speed: f64, sensed: f64, stall_release: f64) -> f64 {

@@ -115,6 +115,47 @@ fn car(id: u32, ds: f64, s_dot: f64) -> PerceivedCar {
     }
 }
 
+#[test]
+fn staggered_grid_reactions_keep_real_hazards_and_need_observed_acceleration() {
+    let fx = Fx::new();
+    let mut hazard = fx.hazard();
+    hazard.hazards = &[false, true];
+    let mut ctx = UpdateCtx {
+        tick: 0,
+        track: &fx.track,
+        profile: &fx.profile,
+        ego_s: 0.0,
+        ego_speed: 1.0,
+        gt3_take_up: true,
+        hazard: &hazard,
+    };
+    let stopped = car(0, 16.0, 0.0);
+    assert!(ctx.staggered_release(&stopped));
+    assert!(!ctx.staggered_release(&car(1, 16.0, 0.0))); // flagged
+    assert!(!ctx.staggered_release(&car(0, 6.0, 0.0))); // no safe gap
+    assert!(!ctx.staggered_release(&car(0, 16.0, -1.0)));
+    assert!(!ctx.staggered_release(&PerceivedCar { yaw_rel: 0.25, ..stopped }));
+    assert!(!ctx.staggered_release(&PerceivedCar { t_dot: 1.2, ..stopped }));
+    ctx.ego_speed = 4.0;
+    assert!(!ctx.staggered_release(&stopped));
+    ctx.ego_speed = 1.0;
+    ctx.gt3_take_up = false;
+    assert!(!ctx.staggered_release(&stopped));
+    ctx.gt3_take_up = true;
+    let mut model = LeadModel::new();
+    model.set_slow_accel_waiver(true);
+    for tick in 0..18 {
+        ctx.tick = tick;
+        model.update([stopped].into_iter(), &ctx);
+        assert!(model.is_anomalous(0), "no unconditional go signal");
+    }
+    for n in 1..=12 {
+        ctx.tick += 1;
+        model.update([car(0, 16.0, f64::from(n) * 0.1)].into_iter(), &ctx);
+    }
+    assert!(!model.is_anomalous(0), "take-up was not a two-second breakdown");
+}
+
 /// A test rig: one lead model observed from a fixed ego station.
 struct Rig<'a> {
     fx: &'a Fx,
@@ -145,6 +186,7 @@ impl<'a> Rig<'a> {
                 profile: &self.fx.profile,
                 ego_s: self.ego_s,
                 ego_speed: self.ego_speed,
+                gt3_take_up: false,
                 hazard: &hazard,
             },
         );
