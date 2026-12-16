@@ -2741,6 +2741,33 @@ impl EngagementMachine {
                 "-"
             }
         });
+        // Read only: current exact route and the road/peer data that the
+        // controller has observed. No pose, force, owner or policy writes.
+        static DUMP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *DUMP.get_or_init(||std::env::var_os("RACING_DUMP_HELD_TUBE").is_some())
+            && self.clear_road_release && (3388.0..3415.0).contains(&s)
+            && (2.0..2.5).contains(&q_hold) && i.tick%3==0
+        {
+            let p=i.perceived;
+            let actual=env.lateral.unwrap().1;
+            let frames:Vec<_>=(0..=220).map(|k| {
+                let ds=k as f64*0.5;
+                let x=track.wrap_s(s+ds);
+                let f=track.frame_at(x);
+                let (r,l)=env.corridor.limit_bounds(x);
+                let t=env.trajectory.t_at(x)+actual.dt(track,x);
+                let vp=i.speed_profile.v_at(x).min(v);
+                (ds,t,f.width_right,f.width_left,r,l,f.kappa,i.speed_profile.v_at(x),
+                    env.envelope.max_lat_accel(vp,0.0,1.0,1.0))
+            }).collect();
+            let cars:Vec<_>=i.view.cars().iter().filter_map(|c| {
+                let ds=track.signed_delta_s(s,c.s);
+                (ds.abs()<140.).then_some((c.id+1,ds,c.t,c.s_dot,c.t_dot,c.half_length,c.half_width,c.yaw_rel))
+            }).collect();
+            eprintln!("held_tube,{},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{},{:?},{:?}",
+                i.tick,s,p.t,v,q_hold,p.heading_error+env.trajectory.heading_offset_at(s),env.ego_half_length,env.ego_half_width,env.reaction_time,
+                age,length,reason,frames,cars);
+        }
         self.return_decision = reason;
         reason == "-"
     }
