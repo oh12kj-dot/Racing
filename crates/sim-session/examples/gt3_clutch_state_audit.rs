@@ -54,7 +54,7 @@ fn main() {
         let world = race.world();
         for (i,id) in ids.into_iter().enumerate() {
             let input = world.last_tick_inputs()[id];
-            let wake = world.aero_wake(VehicleId(id as u32)).unwrap_or(AeroWake::NEUTRAL);
+            let wake = world.aero_wake(VehicleId(id)).unwrap_or(AeroWake::NEUTRAL);
             let truth = world.vehicles()[id].vehicle.state().forward_speed();
             if input.throttle > 0. && triggered[i][0].is_none() { triggered[i][0] = Some(tick); }
             if input.brake == 0. && triggered[i][1].is_none() { triggered[i][1] = Some(tick); }
@@ -84,7 +84,7 @@ fn main() {
                             threshold[i][flag][j] = Some((tick-1)*4+k);
                         }
                     }
-                    let l = s.wheels[2]; let r = s.wheels[3];
+                    let l = &s.wheels[2]; let r = &s.wheels[3];
                     println!("{seed},{wet},{},{flag},{tick},{},{speed:.8},{:.5},{:.8},{:.8},{:.8},{},{:.8},{:.9},{:.9},{:.9},{:.9},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5}",
                         id+1,(tick-1)*4+k,s.engine_rpm,input.throttle,input.brake,input.clutch,input.gear,
                         input.steer,raw(v,WheelIndex::RearLeft),raw(v,WheelIndex::RearRight),l.slip_ratio,r.slip_ratio,
