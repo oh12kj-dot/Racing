@@ -88,5 +88,24 @@ class HeldCorridorTests(unittest.TestCase):
   self.assertAlmostEqual(hit[1],0.367,places=3)
   self.assertIsNone(sweep(new,l,w,[c for c in peers if c[0]!=14],base))
 
+ def test_late_arm_cannot_create_reserved_room_in_reaction_interval(self):
+  data=read_fixture()
+  paths,size,_,sweep,peers=solve(data)
+  old=paths["existing"]; new=paths["corridor_relative"]
+  oldl,oldw,_=size(old); l,w,_=size(new)
+  i,t,ds,lon,lat=sweep(new,l,w,peers,(old,oldl,oldw))
+  self.assertEqual(i,14)
+  reaction=data[8]+data[9]
+  # No promised advance in the observation delay. Even granting the
+  # full sampled instantaneous lateral envelope after that response,
+  # the initial blocked state cannot gain the missing buffer in time.
+  active=max(0., t-reaction)
+  max_lat=data[-2][data[-2][:,0]<=ds,8].max()
+  self.assertLess(0.5*max_lat*active*active,-lat)
+  self.assertLess(0.5*9.81*t*t,-lon)
+  # At the native witness the observed centre motion is already toward
+  # this peer, so the optimistic increments are not additive to a
+  # favourable lateral drift. A real earlier locked path is needed.
+
 if __name__=='__main__':
  unittest.main()
