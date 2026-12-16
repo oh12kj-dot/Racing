@@ -125,3 +125,49 @@ f292554b exercise: same complete held path can accelerate on two
 mirrored sides, but actual forward occupancy, fast rear approach and
 future loss of painted-road margin keep the cap; new test part of
 512 pass and 2 ignored driver suite.
+
+## Continued opening investigation (production baseline 2ae200e7)
+
+Read-only P52 and production replays matched their prior first 11,280
+sampled rows. #16 production follows #14 at 78s; moving path clears
+by +88.6 without the P52 aborted #17 setup. P52 #16 is genuinely
+suppressed at +78, then completes its Engagement correction between
+s3392.141 and s3393.169. The first held-path sample has +0.117m
+paint reserve; next at s3394.202 is already -0.021m. Even at the
+first complete sample ordinary full and partial routes are blocked
+by #14 at t=0 and a protected shared-prefix check still vetoes.
+Potentials tested at +85 were not held back by timing alone.
+
+At admission, observed controller tick 4485 and s2947.085,
+v229.555 km/h, target +3.000 m from q0 over 134.567 m,
+and its own abort conflict station +369.567 m. Raw reserved paint
+on the offered route reaches -1.807 at the known abort station;
+the held q0 path retains +0.081 over that interval. #17 was
++12.556m away and faster by ~0.30m/s; #14 was +28.963m ahead.
+Buffered coast return is not certified: #17 threatens the swept
+body at +3.083s. A shadow using an explicitly hypothetical
+-4m/s^2 avoids marked overlap, but owns no such brake schedule.
+This admission readout matched 9,240 rows exactly.
+
+An isolated policy ablation deferred only successful dry GT3
+braking setups where raw route violates legal bounds before its
+abort, q0 follows a non-slower lead on paint, and coast retreat
+is blocked with ordinary margins. The gate is not valid for
+deployment. On exact 2ae stock/40493 it first changes #10's
+successful setup at +34.6 s1239.8, target 205.49 ->181.78. This is
+a valid local fallback: #11 centre gap grows 9.1 -> 14.5m by +37,
+brakes still zero; through +45 neither baseline nor trial has a
+new collision, and deferral is up 29.3m/25.7km/h. But it moves #10
+123.3m ahead of its original path by +60, redistributing later
+traffic. A different pair (#14/#16) has a new 81.71kN contact at
++78.8; another reaches 90.87kN at +98.033. Slow triples 0.2 -> 7.2s.
+Local viability did not imply a superior race trajectory. No
+component of the blanket veto is shippable.
+
+On independent exact 2ae+P52 control, the same ablation retains
+the opening pair then removes the specific #16 late attack,
+bringing +45..135 slow triples 9.4 -> 0.6 seconds. It still adds
+a later #7/#9 58.48kN hit at +133.55, and fails stock badly.
+The remaining question is genuine observed downstream connectivity
+between an offered route and its controlled alternative, not
+finding a better static margin at the existing blocked return.
