@@ -106,3 +106,48 @@ runs the normal geometry and traffic checks, and never grants extra
 pace. It does not alter an in-flight path or publish a change. This
 is a lifecycle correction only; no claim it prevents the existing
 off-paint accident at +93.100 without separate qualification.
+## Runtime candidate evaluation
+
+Full normal G8/66231, neither arm with any standing-start changes:
+
+| Metric | a7770c11 | c60e0865 |
+| --- | ---: | ---: |
+| Finishes and legal pit windows | 24 / 24 | 24 / 24 |
+| Passes | 11 | 13 |
+| Connected triple or larger below 70 km/h, longest | 10.4 s | 2.0 s |
+| Connected triple or larger below 60 km/h, longest | 8.6 s | 0.0 s |
+| Fixed line3, existing audit_release_queue, longest | 5.8 s | 2.0 s |
+| Fastslow vehicle-seconds | 89.8 | 6.1 |
+| Yaw excursions | 2 | 0 |
+| Hard samples above 50 kN | 6 | 10 |
+| Peak contact | 89.43 kN | 125.91 kN |
+
+The simple connected-group screen uses 0.2 s samples, outside the pits,
+solo profile >110 km/h and connections for 0.5–20 m centre-to-centre
+longitudinal separation (with wrap) plus <2.5 m lateral separation.
+It follows overlapping membership between successive frames. The
+fixed-triple production audit is stricter; the two durations should not
+be conflated. The early +93.100 s impact was unchanged. A different
+CornerMistake contact at +129.100 s (#22/#23) is not by itself evidence
+of a fault. The candidate remains **unqualified** because a new rear-end
+traffic chain occurs at +748.767 s (#21/#18 at 125.91 kN; #18/#12 at
++749.067 s, 68.35 kN). This too is not a count of unique crashes.
+
+At +748.200 s #21 requests 91% throttle at 122.76 km/h and sees a
+136.27 km/h ceiling assigned to #12. #18 is only 9.10 m ahead,
+0.71 m to the side and at 106.15 km/h. At +748.400 #18 brakes with
+55% pedal at 97.65; #21 still has 58% accelerator plus 21% brake
+and 126.16 km/h. At +748.600 the centre gap has reached 6.19 m,
+the closing speed is 29.72 km/h, and the forward cap remains tied
+to #12. The CSV lead may differ from other risk contributors, so
+the min-over-peer witness must next establish precisely what the
+tracker predicted about #18. Do not fix this by exempting the leading
+car from context-aware braking or declaring all impacts unacceptable.
+
+The focused unit test passed. Exact a7770c11 G8/44213 and wet W8/42
+matched all 32,400 records each through 135 s (no dry comparison
+outside its declared scope). The dry 66231 candidate first differed
+in #7 at +76.3 s, where it kept the completed path and shifted
+"path_in_motion" to an ordinary traffic-blocked return, with unchanged
+longitudinal target. This is not a GT3 launch fix and changes no
+0–100 times in those three runs.
