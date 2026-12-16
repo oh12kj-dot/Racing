@@ -1008,6 +1008,11 @@ impl World {
         }
     }
 
+    /// Arm one-shot standing first-gear tyre-slip feedback on these cars.
+    pub fn arm_standing_slip_feedback(&mut self) {
+        for entry in &mut self.vehicles { entry.vehicle.arm_standing_slip_feedback(); }
+    }
+
     /// Enable the green-flag pass preparation for the current spectator drivers.
     /// The session chooses when the native desktop race should use this controller.
     pub fn set_green_pass_preparation(&mut self, enabled: bool) {

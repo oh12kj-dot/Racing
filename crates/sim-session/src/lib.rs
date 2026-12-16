@@ -1355,6 +1355,11 @@ impl RaceSession {
             let enabled = std::env::var("RACING_EXPERIMENTAL_GREEN_PREP").as_deref() != Ok("0");
             world.set_green_pass_preparation(enabled);
             world.enable_divider_recovery();
+            if std::env::var_os("RACING_GT3_FIRST_GEAR_SLIP_FEEDBACK").as_deref()
+                == Some(std::ffi::OsStr::new("1"))
+            {
+                world.arm_standing_slip_feedback();
+            }
         }
         // Overtaking v3 G2 Amendment 2: every car has its baked dive limits (the runner asserts it).
         if !world.dive_limit_errors().is_empty() {
