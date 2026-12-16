@@ -1011,8 +1011,12 @@ impl World {
     /// Enable the green-flag pass preparation for the current spectator drivers.
     /// The session chooses when the native desktop race should use this controller.
     pub fn set_green_pass_preparation(&mut self, enabled: bool) {
+        let handoff = enabled && self.surface_condition == SurfaceCondition::Dry
+            && std::env::var_os("RACING_GT3_SCENARIO_HANDOFF").as_deref()
+                == Some(std::ffi::OsStr::new("1"));
         for driver in self.drivers.iter_mut().flatten() {
             driver.experimental_green_preparation(enabled);
+            driver.set_scenario_handoff(handoff);
             // Dry releases longitudinal yielding; rain instead anticipates side room.
             driver.set_clear_road_release(enabled && self.surface_condition == SurfaceCondition::Dry);
             driver.set_wet_return_room(enabled && self.surface_condition == SurfaceCondition::LightRainWithWets);
