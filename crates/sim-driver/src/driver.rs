@@ -1546,6 +1546,18 @@ impl Driver {
                     (t - t_ref, owner)
                 }
             };
+            thread_local! {
+                static RET_TRACE: Option<u64> = std::env::var("GT_RETURN_TICK").ok().and_then(|v| v.parse().ok());
+            }
+            if (3250.0..3790.0).contains(&s_p)
+                && obs.sim_tick % 12 == 0
+                && RET_TRACE.with(|opt| opt.is_some_and(|t| obs.sim_tick.abs_diff(t) <= 545))
+                && self.engagement.status().return_decision != "-"
+            {
+                let realized = side_clamped(obs.corridor, s_p, obs.ego_half_width, clamped, target_owner);
+                let reversed = crate::interaction::reversed_by_limit(wanted,clamped,realized.0);
+                eprintln!("room tick={} s={:.2} t={:.3} want={:.3} room={:.3} realized={:.3} request={:.3} rev={} bounds={:?} owner={:?} wet={}",obs.sim_tick,s_p,perceived.t,wanted,clamped,realized.0,target_offset,reversed,room_bounds,target_owner,wet_pair);
+            }
             self.diag_side = (wanted, clamped, target_offset);
             if room.active {
                 // The limit bound overriding the obligation is a conflict.

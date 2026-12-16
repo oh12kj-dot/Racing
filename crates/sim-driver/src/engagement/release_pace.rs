@@ -261,6 +261,32 @@ impl EngagementMachine {
             && v < current * PACE_MIN
             && v < current.max(preview) * QUEUE_PACE_RATIO;
         let response = age + env.tau;
+        thread_local! {
+            static TRACE: Option<u64> = std::env::var("GT_RETURN_TICK").ok().and_then(|v| v.parse().ok());
+        }
+        if TRACE.with(|opt| opt.is_some_and(|t| i.tick.abs_diff(t) <= 545))
+            && i.tick % 12 == 0 && (3250.0..3790.0).contains(&p.s)
+        {
+            let yaw = p.heading_error + env.trajectory.heading_offset_at(p.s);
+            let (ll, ww) = projected_half_extents(env.ego_half_length, env.ego_half_width, yaw);
+            let (pr, pl) = env.corridor.limit_bounds(p.s);
+            let tc = i.track.frame_at(p.s);
+            let model = env.lateral.map(|(_, path)| {
+                let s = i.track.wrap_s(p.s);
+                let raw = env.trajectory.t_at(s) + path.dt(i.track, s);
+                let clamped = clamp_target(env.corridor, Some(env.ego_half_width), s, raw);
+                let err = p.t - clamped;
+                let min = [0.0, 0.25, 0.5, 0.75, 1.0].into_iter().map(|r| {
+                    let s = i.track.wrap_s(s + r * v * (age + env.tau));
+                    let t = env.trajectory.t_at(s) + path.dt(i.track,s);
+                    let t = clamp_target(env.corridor, Some(env.ego_half_width), s, t);
+                    let frame = i.track.frame_at(s);
+                    (frame.width_left - t - err).min(t + err + frame.width_right) - ww
+                }).fold(f64::INFINITY,f64::min);
+                (raw, clamped, err, path.dt1(i.track, s), min)
+            });
+            eprintln!("ret tick={} s={:.2} t={:.3} v={:.2} yaw={:.3} ss={:.3} max_b={:.3} tau={:.3} age={:.3} len={:.3} width={:.3} paint=({:.3},{:.3}) limit=({:.3},{:.3}) mode={:?} decision={} own={} early={} floor={} conf={} off={:.3} path={:?} tracking={:?} original={} chosen={} peers={:?} forward={:?}", i.tick,p.s,p.t,v,yaw,p.sideslip,env.a_brake,env.tau,age,ll,ww,-tc.width_right,tc.width_left,pr,pl,i.mode,self.return_decision,self.ownership,i.early_field,floor,congesting,offset,env.lateral,model,opponent+1,peer.id+1,peers.clone().map(|(ds,c)| (c.id+1,ds,c.t,c.s_dot,c.t_dot,c.yaw_rel,c.half_length,c.half_width,separated_follower(i,env,side,age,ds,c))).collect::<Vec<_>>(),i.view.cars().iter().filter(|c| (0.0..=80.0).contains(&ahead(c))&&!in_pit(c)).map(|c| (c.id+1,ahead(c),c.t,c.s_dot,c.t_dot)).collect::<Vec<_>>());
+        }
         let continuing_feedback = prior.is_some_and(|proof| proof.feedback && proof.ready());
         let broken_feedback = self.return_decision == "traffic"
             && ((floor && congesting) || continuing_feedback)
