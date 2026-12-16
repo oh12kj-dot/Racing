@@ -255,7 +255,7 @@ pub(crate) fn choose(
     };
     // No cross-grid move. A challenge is a continuation on our present
     // shoulder, never a fresh lane change out of a tightly packed bunch.
-    if lane.t_lane * side < 0.0 || g.abs().min(current * side) < q {
+    if lane.staggered.unwrap_or(lane.t_lane) * side < 0.0 || g.abs().min(current * side) < q {
         return None;
     }
     let target = side * q;
@@ -272,6 +272,11 @@ pub(crate) fn choose(
         l_m: length,
         target,
     });
+    if chosen.staggered.is_some() {
+        let (ok, c) = chosen.closes_monotone();
+        eprintln!("probe_s52 x={:.3} lead={} ok={} {:?}",x,lead.id,ok,c);
+        if !ok { return None; }
+    }
     let plan = LateralPath::Lane(chosen);
     let tracking_error = ((g - current) * side).max(0.0);
     let mut pressure = false;
@@ -399,6 +404,9 @@ pub(crate) fn choose(
         {
             return None;
         }
+    }
+    if chosen.staggered.is_some() {
+        eprintln!("granted_s52 x={:.3} lead={} target={:.3}",x,lead.id,target);
     }
     Some(target)
 }

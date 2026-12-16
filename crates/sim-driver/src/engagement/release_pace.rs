@@ -399,6 +399,32 @@ impl EngagementMachine {
         // G2 amendment 4c: ownership-on does not ratchet the cap down below
         // 15 m/s when we have already slowed further.
         let cap = (peer.s_dot - ABORT_DROP_MPS).max(YIELD_FLOOR_MPS);
+        thread_local! { static REAR_WITNESS: bool = std::env::var_os("RACING_REAR_NONORIGINAL").is_some(); }
+        if REAR_WITNESS.with(|h|*h) && (5220..=7200).contains(&i.tick)
+            && peer.id != opponent && self.clear_road_release && i.mode == DriverMode::FreeAir
+        {
+            let start=i.track.wrap_s(p.s);
+            let preview=env.lateral.map(|(_,path)| {
+                let error=p.t-env.trajectory.t_at(start)-path.dt(i.track,start);
+                (0..=6).map(|j| {
+                    let dt=(age+env.tau)*j as f64/6.0;
+                    let s=i.track.wrap_s(start+v*dt);
+                    let f=i.track.frame_at(s);
+                    let target=env.trajectory.t_at(s)+path.dt(i.track,s);
+                    let yaw=(env.trajectory.heading_offset_at(s).dtan()+path.dt1(i.track,s)).datan();
+                    let (_,w)=projected_half_extents(env.ego_half_length,env.ego_half_width,yaw);
+                    let t=target+error;
+                    let paint=(t+f.width_right).min(f.width_left-t)-w.max(width);
+                    (dt,target,t,paint)
+                }).collect::<Vec<_>>()
+            });
+            let visible=i.view.cars().iter().filter(|c| ahead(c).abs()<30. || c.id==opponent).map(|c| {
+                let ds=ahead(c);
+                (c.id+1,ds,c.t,c.t_dot,c.s_dot,c.yaw_rel,separated_follower(i,env,side,age,ds,c))
+            }).collect::<Vec<_>>();
+            let actual_paint=(p.t+frame.width_right).min(frame.width_left-p.t)-width;
+            eprintln!("rearWitness {} s={:.4} t={:.4} v={:.4} target={:.4} age={:.4} tau={:.4} yaw={:.4} return={} original={} peer={} ds={:.4} bumper={:.4} prior={} pathclear={} clear={} floor={} near={} feedback={} paint={:.4} peers={:?} span={:?}",i.tick,p.s,p.t,v,cap,age,env.tau,yaw,self.return_decision,opponent+1,peer.id+1,peer_ds,bumper,prior.is_some(),separated_follower(i,env,side,age,peer_ds,peer),holding_clear,floor,near_floor,broken_feedback,actual_paint,visible,preview);
+        }
         // During renewed confirmation a fully separated, visibly slower rear car
         // cannot be the reason to brake. No acceleration permission is granted.
         self.abort_cap = Some(if !self.ownership {
