@@ -1,0 +1,6 @@
+tag,n_distinct_held_points,med_px,p90_px,max_px,worst_point
+R35,24,3.46,9.76,15.17,lip_center
+p982,21,8.9,18.79,30.34,lip_center
+a90,19,7.55,12.82,18.12,drl_outer
+4s,24,7.76,17.05,19.01,splitter_middle
+s650r,33,6.59,15.96,23.58,grille_centre_high

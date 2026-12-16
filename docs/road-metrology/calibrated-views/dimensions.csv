@@ -1,0 +1,10 @@
+tag,target,reference,nominal_mm,L_mm,W_mm,H_mm,WB_mm,track_front_mm,track_rear_mm,source
+R35,Nissan GT-R Premium MY24 CA,US GT-R Premium MY24 inch values converted,,4709.16,1894.84,1369.06,2778.76,1590.04,1600.2,https://www.nissanusa.com/content/dam/Nissan/us/vehicle-brochures/2024/2024-nissan-gt-r-brochure-en.pdf#page=10
+R35,Nissan GT-R Premium MY24 CA,Japan MY24 T-spec; external scale only,Y,4710,1895,1370,2780,,,https://global.nissannews.com/en/releases/230113-01-e?origin=channel-NNG243
+R35,Nissan GT-R Premium MY24 CA,Canada MY23 track proxy only,,,,,,1590,1600,https://www.nissan.ca/content/dam/Nissan/Canada/vehicle-brochures/2023/2023-nissan-gtr-en.pdf#page=7
+a90,Toyota GR Supra RZ 3.0,Japan launch nominal,Y,4380,1865,1295,2470,1594,1589,https://global.toyota/en/newsroom/toyota/26144480.html
+a90,Toyota GR Supra 3.0 Pro,UK press; axial cap differs from JP nominal,,4379,1854,1292,2470,1594,1589,https://media.toyota.co.uk/wp-content/uploads/sites/5/2021/03/1614278028210223MGRSupraTechSpec.pdf#page=3
+p982,Porsche 718 Cayman GTS 4.0,Porsche US GTS 4.0,Y,4405,1801,1276,2475,1527,1535,https://newsroom.porsche.com/dam/jcr%3A5d1b4e09-a439-4c4f-880c-a0faae55c450/718%20Boxster%20GTS%204.0%20and%20718%20Cayman%20GTS%204.0%20US%20technical%20specifications_.pdf
+4s,Audi R8 V10 performance quattro coupe,Audi official dimensions post-facelift F/R overhang=993/786,Y,4429,1940,1236,2650,1645,1599,https://www.audi.com/en/publications/dimensions/dimensions-r8-coupe-performance-1448/download
+s650r,Ford Mustang GT Premium Fastback 6MT,MY24.50 Germany; solver uses US 1397mm roof,Y,4810,1916,1404,2719,1585,1642,https://media.ford.com/content/dam/fordmedia/Europe/de/Produkte/PKW/Mustang/TechSpec_Mustang_MY24.50_DE_05.09.2024.pdf#page=2
+s650r,Ford Mustang GT Premium Fastback 6MT,US preliminary GT inch values converted,,4810.76,1915.16,1397,2717.8,1574.8,1643.38,https://media.ford.com/content/dam/fordmedia/North%20America/US/2022/09/14/2024-mustang-technical-specifications.pdf#page=2
