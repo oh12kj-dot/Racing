@@ -655,8 +655,9 @@ impl PitControl {
                     && self.cars[j].state == PitState::Released
                     && d < 0.0
                     && acceleration > 1.0
-                    && o.t >= self.def.lane_t - RELEASE_LANE_HALF_M
-                    && o.t <= self.def.lane_t + RELEASE_LANE_HALF_M
+                    // This rate model describes acceleration along the fast lane,
+                    // not another car still turning out of a bay.
+                    && (o.t - self.def.lane_t).abs() <= sim_track::pit::BAY_HANDBACK_LATERAL_M
                 {
                     // The fast-lane limiter caps speed, not displacement above
                     // coasting. Integrate the same launch acceleration envelope
