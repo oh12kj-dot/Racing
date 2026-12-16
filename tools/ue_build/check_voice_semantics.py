@@ -28,7 +28,7 @@ def read(path, end):
     data = collections.defaultdict(list)
     for line in path.read_text(encoding="utf-8-sig").splitlines():
         token = line.split(maxsplit=1)
-        if not token or token[0] not in {"voice_cast", "voice_story", "voice_fact", "voice_filler", "voice_note", "voice_compose"}:
+        if not token or token[0] not in {"voice_cast", "voice_story", "voice_fact", "voice_filler", "voice_note", "voice_compose", "voice_vis"}:
             continue
         event = {k: float(v) if "." in v else int(v) for k, v in FIELDS.findall(line)}
         if event["tick"] <= end:
@@ -163,7 +163,8 @@ def broadcast_metrics(data, indices):
     assert events, "no broadcast speech"
     ids = {indices[n] for n in NAMED_CUES if n in indices}
     green = next((e["tick"] for e in events if e["cue"] in {indices["RaceGreen"], indices["RaceGreenWet"]}), events[0]["tick"])
-    finish = next((e["tick"] for e in events if e["cue"] in {indices["RaceFinish"], indices["RaceFinishClose"]}), events[-1]["tick"])
+    finish = next((e["tick"] for e in events if e["cue"] in {indices["RaceFinish"], indices["RaceFinishClose"], indices["RaceFinishHot"]}),
+                  events[-1]["tick"])
     end = events[-1]["tick"] + events[-1]["samples"] / 800
     spans = []
     for e, following in zip(events, events[1:] + [None]):
@@ -185,6 +186,54 @@ def broadcast_metrics(data, indices):
         notes={k: sum(n["kind"] == k for n in notes) for k in range(6)},
         on_air_major_notes=sum(n["air"] and not n["minor"] and n["kind"] < 3 for n in notes),
         cues=dict(sorted(collections.Counter(e["cue"] for e in events).items())),
+    )
+
+
+# Call classes of docs/screen-match.md (M3).
+MATCH_CLASSES = {
+    "pass": ("CastPass", "CastPassFront", "CastPassFrontHot", "CastUpInto"),
+    "lead": ("LeadChange", "LeadChangeHot", "CastLeadPit"),
+    "fastest": ("CastFastestLap",), "launch": ("CastLaunchGain",),
+    "final_lap": ("CastFinalLap", "CastFinalLapClose", "CastFinalLapHot"), "pit_entry": ("CastPitEntry",),
+    "pair": ("CastLeadPressure", "CastClosing", "CastPackBattle", "CastGapChasing"), "lead_clear": ("CastLeadClear",),
+    "incident": ("CastSpin", "CastMoment", "CastOffTrack", "CastOffTrackMinor", "CastSlowCar", "CastRetiredGravel",
+                 "CastRetired"),
+    "rejoin": ("CastBackUnderway", "CastDownTo"), "winner": ("CastWinner",), "podium": ("CastSecond", "CastThird"),
+    "quiet": ("CastLeadingBy", "CastBigMover", "CastFastestRecap"),
+    "finish": ("RaceFinish", "RaceFinishClose", "RaceFinishHot"),
+    "pit_compare": ("CastPitCompareRejoin", "CastPitCompareResult"),
+}
+
+
+def screen_match(data, indices):
+    """Per clip about a car: were all of its cars in the picture (onset at +0.3 s, share of the clip)?"""
+    clips = collections.defaultdict(list)
+    for row in data["voice_vis"]:
+        clips[row["start"], row["cue"]].append(row)
+    name = {index: cue for cue, index in indices.items()}
+    result = []
+    for (start, cue), rows in sorted(clips.items()):
+        seen = lambda r: bool(r["vis1"] and (not r["r2"] or r["vis2"]))
+        total = sum(r["dt"] for r in rows)
+        coverage = sum(r["dt"] for r in rows if seen(r)) / total if total else 0.0
+        onset_row = next((r for r in rows if r["tick"] >= start + 18), rows[-1])
+        onset = seen(onset_row)
+        kind = next((k for k, cues in MATCH_CLASSES.items() if name[cue] in cues), "other")
+        result.append(dict(start=start, cue=name[cue], kind=kind, onset=onset, coverage=coverage,
+                           matched=onset and coverage >= 0.8))
+    return result
+
+
+def match_metrics(clips):
+    by_class = collections.defaultdict(list)
+    for c in clips:
+        by_class[c["kind"]].append(c["matched"])
+    return dict(
+        car_calls=len(clips),
+        matched=sum(c["matched"] for c in clips),
+        matched_share=round(sum(c["matched"] for c in clips) / max(1, len(clips)), 3),
+        lost=sum(c["coverage"] < 0.3 for c in clips),
+        classes={k: f"{sum(v)}/{len(v)}" for k, v in sorted(by_class.items())},
     )
 
 
@@ -274,6 +323,11 @@ def self_test(indices):
         raise RuntimeError("off-air incident call accepted")
     except AssertionError:
         pass
+    vis = lambda tick, v1, v2: dict(tick=tick, dt=1 / 60, start=100, cue=indices["CastClosing"], r2=4, vis1=v1, vis2=v2)
+    seen = screen_match(collections.defaultdict(list, voice_vis=[vis(t, 1, 1) for t in range(100, 200)]), indices)
+    half = screen_match(collections.defaultdict(list, voice_vis=[vis(t, 1, int(t < 150)) for t in range(100, 200)]),
+                        indices)
+    assert seen[0]["matched"] and not half[0]["matched"] and half[0]["coverage"] == 0.5, "screen match arithmetic"
     try:
         validate(data, 1, indices)
     except AssertionError:
@@ -340,6 +394,8 @@ def main():
         validate_broadcast(data, indices)
         print("invariants: OK")
         print(broadcast_metrics(data, indices))
+        if data["voice_vis"]:
+            print("screen match:", match_metrics(screen_match(data, indices)))
         return
     if args.radio:
         data = read(args.radio, 10 ** 9)

@@ -1785,6 +1785,17 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
         RaceAudio.Update(*Recording,PictureSeconds,DeltaSeconds,Speed,!bPaused && !bWaiting,
             Ear->GetActorTransform(),CabinCar,bReplay ? -1 : LeaderFinishFrame,
             bOnAir, TotalLaps, PassCache, bGridPreviewShown && PictureSeconds<.75);
+        // Screen match measurement: while a clip about a car plays, is that car in the picture?
+        FRaceAudio::FSpeakingSubject Said;
+        if(bOnAir && bHasAppliedShot && RaceAudio.HasVoiceReport() && RaceAudio.SpeakingSubject(Said))
+        {
+            const auto Seen=[this](int32 Car)
+            {
+                return Car!=INDEX_NONE && (IsOnScreen(Car) || (AppliedShot.Kind==ECamKind::Onboard && AppliedShot.Car==Car));
+            };
+            RaceAudio.TraceVisibility(PictureFrame,DeltaSeconds,Said,Seen(Said.Car),Seen(Said.Car2),
+                AppliedShot.Car,AppliedShot.Car2,int32(AppliedShot.Kind));
+        }
     }
 	if (Perf) { Measure(Perf->Audio); }
     if (PitCompareView.Stage!=FPitComparison::EStage::Off)

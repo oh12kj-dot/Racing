@@ -60,6 +60,11 @@ public:
     bool SubtitleEnabled(ERaceSubtitle Language) const { return Language==ERaceSubtitle::English ? bEnglishSubtitles : bJapaneseSubtitles; }
     FRaceSubtitleText CurrentSubtitle() const;
     bool CuePitComparison(bool bResult,int64 Frame,int32 Car);
+    // Screen match (docs/screen-match.md): the cars the playing broadcast clip is about.
+    struct FSpeakingSubject { int32 Cue=INDEX_NONE, Car=INDEX_NONE, Car2=INDEX_NONE; int64 Start=-1; };
+    bool SpeakingSubject(FSpeakingSubject& Out) const;
+    bool HasVoiceReport() const { return !VoiceReportPath.IsEmpty(); }
+    void TraceVisibility(int64 Frame,double Dt,const FSpeakingSubject& S,bool bSeen,bool bSeen2,int32 ShotCar,int32 ShotCar2,int32 ShotKind);
     bool IsRadioEnabled() const { return bRadioEnabled; }
     bool IsCommentaryEnabled() const { return bCommentaryEnabled; }
     bool IsMuted() const { return bMuted; }
@@ -151,7 +156,11 @@ private:
     FString VoiceCastReport() const;
     void ResetSpeech();
     void ResetBroadcastHistory();
-    bool PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int32 RepeatSec=0);
+    bool PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int32 RepeatSec=0,int32 Car2=INDEX_NONE);
+    // Every wording of these cues may point at a second car, so both must be on air.
+    static bool IsPairCue(ECall Kind);
+    static void RequiredCars(ECall Kind,int32 Car,int32 Car2,int32 TailCar,bool bSlotOnly,int32& R1,int32& R2);
+    FSpeakingSubject Speaking;
     ECall RaceOpeningCue(uint32 Laps) const;
     bool HasOpeningDeck(ECall Kind) const;
     bool PlayRaceOpening(ECall Kind,int64 Frame);
@@ -210,7 +219,7 @@ private:
     static int32 CastLapsSlot(int32 Laps) { return Laps>=2 && Laps<=7 ? 60+Laps-2 : INDEX_NONE; }
     TArray<FCastClip> CastSlots; // [slot*2+female]
     // A call built from parts: [car callout] + cue + [number] or [car name]. A missing part refuses the call.
-    struct FParts { int32 Slot=INDEX_NONE, TailCar=INDEX_NONE; bool bForceCallout=false, bSlotOnly=false; };
+    struct FParts { int32 Slot=INDEX_NONE, TailCar=INDEX_NONE, Car2=INDEX_NONE; bool bForceCallout=false, bSlotOnly=false; };
     FParts PendingParts;
     bool PlayComposed(ECall Kind,int32 Priority,int64 Frame,int32 Car,const FParts& Parts,int32 RepeatSec=0);
     bool CalloutClips(int32 Car,const FCastClip*& Number,const FCastClip*& Surname) const;
