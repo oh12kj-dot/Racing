@@ -1025,6 +1025,13 @@ impl World {
         self.divider_recovery = true;
     }
 
+    /// Enable protected retirement after a settled rollover outside the race surface.
+    pub fn enable_runoff_overturn_retirement(&mut self) {
+        for driver in self.drivers.iter_mut().flatten() {
+            driver.enable_overturn_retirement();
+        }
+    }
+
     /// Opt the current field into bounded narrow-runoff recovery.
     pub fn set_close_runoff_escape(&mut self, enabled: bool) {
         for driver in self.drivers.iter_mut().flatten() {
