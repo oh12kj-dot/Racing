@@ -1594,12 +1594,13 @@ impl Driver {
                     clear
                 }
             };
-            // Permission to join the solo line does not imply permission
-            // to continue a challenge, or vice versa.
-            let shoulder = if paired_start
-                && view_fresh
-                && view.is_complete()
-                && self.planner.lane_merge_wanted(obs.track, s_p, v)
+            // The reverse-pace road grid pairs different power and brake
+            // envelopes. A closed return slot need not block a parallel
+            // challenge, and permission for one does not grant the other.
+            let road_handover = self.road_grid && paired_start && view_fresh
+                && view.is_complete() && merge_span.is_some()
+                && self.planner.lane_merge_wanted(obs.track, s_p, v);
+            let shoulder = if road_handover
                 && ((target_owner == PathOwner::Scenario && target_offset == 0.0)
                     || (!clear && target_owner == PathOwner::SideClearance))
                 && intent.avoidance.is_none()
@@ -1620,6 +1621,13 @@ impl Driver {
             } else {
                 None
             };
+            let clear = clear && !(road_handover && shoulder.is_none()
+                && self.planner.lateral_path().is_some_and(|(_, path)| {
+                    let crate::lateral::LateralPath::Lane(lane) = path else { return false };
+                    crate::launch_line::rear_arrival(
+                        obs, &view, &perceived, &lane, envelope, self.model.reaction_time,
+                    )
+                }));
             self.planner.set_lane_release(shoulder.or_else(|| clear.then_some(0.0)));
             // The yield range is latched off once passed (the wrapped distance would restart it
             // after half a lap).
@@ -1656,6 +1664,8 @@ impl Driver {
                     t_line,
                     crossing,
                 );
+                // The legacy coasting waiver forecasts a solo-line
+                // return only. A challenge keeps ordinary brake authority.
                 if paired_start && shoulder.is_none() {
                     yield_is_parallel = result.is_some_and(|(_, id)| {
                         let Some(car) = view.relative_cars(obs.track).find(|c| c.id == id)
@@ -3666,7 +3676,7 @@ const START_YIELD_EXTRA_M: f64 = 10.0;
 const START_V_YIELD_MPS: f64 = 30.0;
 /// APP1 fix S9/S10 (Opus 2026-12-09, pre-registered, not tuned): the beside-window time [s] and the
 /// yield range from the grid slot [m].
-const START_T_LAG_S: f64 = 0.2;
+pub(crate) const START_T_LAG_S: f64 = 0.2;
 const START_YIELD_RANGE_M: f64 = 1000.0;
 const START_H_HOLD_S: f64 = 3.0;
 /// APP1 fix Y1 (Opus 2026-12-09, pre-registered, not tuned): the lateral closing speed [m/s] and

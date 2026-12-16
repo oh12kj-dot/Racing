@@ -207,7 +207,7 @@ const FRAC_LAT: f64 = 0.6;
 /// 遷移長下限（拘束 (ii)・最大ヘディング変化）の上限 [rad]。
 const HEADING_ADD_MAX_RAD: f64 = 0.15;
 /// `v_peak` を上から抑えるための縦加速度の上界 [m/s²]（TASK-4-2 ゲート裁定 是正 2）。
-const A_LONG_BOUND_MPS2: f64 = 9.81;
+pub(crate) const A_LONG_BOUND_MPS2: f64 = 9.81;
 /// 遷移長の下限 [m]。
 const L_TRANS_MIN_M: f64 = 10.0;
 /// quintic ease `f(u) = 10u³-15u⁴+6u⁵` の 1 階微分の最大値（`u=0.5`）。
@@ -965,6 +965,8 @@ impl Planner {
                         self.owner = PathOwner::SideClearance;
                         self.lane_merge_debug = Some((x, v0, 3));
                     } else if let Some(target) = self.lane_release.filter(|_| wanted) {
+                        // Screen and execute against the full original
+                        // release duration, even for a nearer shoulder.
                         let l = compute_l_trans_n(
                             0.0 - g,
                             v0,

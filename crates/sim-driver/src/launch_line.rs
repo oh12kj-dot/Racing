@@ -1,15 +1,22 @@
-//! First release from a paired grid. If a car already occupies the solo line,
+//! First release from a reverse-pace road grid. If a car already occupies the solo line,
 //! use the visible shoulder to challenge it instead of aiming for its tail.
-//! This selects geometry only: all ordinary following, yield, braking and
-//! side-clearance laws still apply. There is no lane or time to hold.
-use crate::driver::DriverObservation;
+//! Follow, yield and braking bounds still apply; the only additional
+//! speed bound protects a closing shoulder. No lane or time is forced.
+use crate::driver::{DriverObservation, START_T_LAG_S};
 use crate::interaction::{IN_PATH_MARGIN_M, Q_OVERLAP_M, SIDE_CLEARANCE_M};
 use crate::lateral::{LaneMerge, LanePath, LateralPath};
 use crate::perception::{PerceivedCar, PerceivedSelf};
-use crate::planner::{offset_transition_length, OffsetPath};
+use crate::planner::{offset_transition_length, OffsetPath, A_LONG_BOUND_MPS2};
 use crate::traffic_view::TrafficView;
 use sim_line::PerformanceEnvelope;
 use sim_math::DetMath;
+
+/// Look beyond the immediate beside window for a second slower rival.
+/// Once the first overlap is imminent this applies to the occupied
+/// shoulder, not a car further along the solo trajectory.
+const SLOT_S: f64 = 0.5;
+const YAW_LIMIT_RAD: f64 = 0.08;
+const TRACKING_RESERVE_M: f64 = 0.25;
 
 /// Only challenge a car actually covering the destination. Undoing a closing
 /// move must not rely on catching it instantly or on predicting a pass.
@@ -21,19 +28,18 @@ fn challenge(
     signed_lead_offset: f64,
 ) -> Option<f64> {
     if gap < 3.0 + 1.5 * (speed - lead.s_dot).max(0.0)
-        || lead.s_dot > 1.18 * speed
-        || lead.yaw_rel.abs() > 0.08
+        || lead.s_dot > speed
+        || lead.yaw_rel.abs() > YAW_LIMIT_RAD
     {
         return None;
     }
     // One body-width plus normal clearance and a tracking reserve.
-    Some(widths + (SIDE_CLEARANCE_M + 0.25) + signed_lead_offset.max(0.0))
+    Some(widths + (SIDE_CLEARANCE_M + TRACKING_RESERVE_M) + signed_lead_offset.max(0.0))
 }
 
 /// Check what is happening, not just whether an ideal flat-out pass
 /// might be possible. A car already opening the gap is not a target.
-/// Once we actually gain on them, even if our own car uses
-/// its available power after the reaction delay, can the nose reach the
+/// Given the available acceleration after the reaction delay, can the nose reach the
 /// existing qualifying-overlap threshold? The rival need not slow down.
 /// This is only an opportunity test, never a speed or right-of-way grant.
 fn can_challenge(
@@ -45,7 +51,7 @@ fn can_challenge(
     drive: f64,
     profile: f64,
 ) -> bool {
-    if (speed - rival_speed) * horizon < Q_OVERLAP_M {
+    if speed - rival_speed <= crate::interaction::SIDE_LOOK_CLOSING_MPS {
         return false;
     }
     let powered = (horizon - reaction).max(0.0);
@@ -64,14 +70,25 @@ fn occupied(
     widths: f64,
     horizon: f64,
     sweep: f64,
+    imminent: bool,
     signed_offset: impl Fn(f64, f64) -> f64,
 ) -> bool {
     let end_gap = car.ds + (car.s_dot - speed) * horizon;
-    let reach = length + 0.20 * speed;
-    if car.ds.min(end_gap) > reach || car.ds.max(end_gap) < -reach {
+    let reach = length + START_T_LAG_S * speed;
+    let y0 = signed_offset(car.ds, car.t);
+    // A further rival occupying the shoulder matters even when
+    // the first two are abreast. If we have yet to draw alongside,
+    // also leave a usable slot behind a slower car on the solo line.
+    let front = if (!imminent || y0 > car.half_width)
+        && car.s_dot <= speed + crate::interaction::SIDE_LOOK_CLOSING_MPS
+    {
+        length + SLOT_S * speed
+    } else {
+        reach
+    };
+    if car.ds.min(end_gap) > front || car.ds.max(end_gap) < -reach {
         return false;
     }
-    let y0 = signed_offset(car.ds, car.t);
     let y1 = signed_offset(
         car.ds + car.s_dot * horizon,
         car.t + (car.t_dot * horizon).clamp(-1.0, 1.0),
@@ -80,8 +97,8 @@ fn occupied(
     y0.max(y1) >= -pad && y0.min(y1) <= sweep + pad
 }
 
-/// Called only for a fresh, normally authorised paired merge, before it
-/// is committed. A failed check means the regular solo-line release.
+/// Evaluate an alternative to an immediate return to the solo line.
+/// If it fails, ordinary safe-merge permission remains mandatory.
 pub(crate) fn choose(
     obs: &DriverObservation<'_>,
     view: &TrafficView,
@@ -98,7 +115,7 @@ pub(crate) fn choose(
     let speed = own.speed.max(0.0);
     let current = own.t - ref_t(s);
     let g = lane.g(x).0;
-    if !own.within_limits || g.abs() < 1.0 || (current - g).abs() > 0.55 {
+    if speed <= 0.0 || !own.within_limits || g.abs() < 1.0 || (current - g).abs() > 0.55 {
         return None;
     }
     let side = g.signum();
@@ -117,13 +134,16 @@ pub(crate) fn choose(
         .min_by(|a, b| a.ds.total_cmp(&b.ds))?;
     let widths = obs.ego_half_width + lead.half_width;
     let gap = lead.ds - obs.ego_half_length - lead.half_length;
-    if (lead.t - ref_t(s + lead.ds)).abs() > lead.half_width + IN_PATH_MARGIN_M {
+    // Do not start a challenge against a car that has already
+    // fallen behind by the time this decision takes effect.
+    let peer = (lead.t - ref_t(s + lead.ds)) * side;
+    if lead.ds <= (speed - lead.s_dot) * START_T_LAG_S || peer.abs() > lead.half_width {
         return None;
     }
     let q = if let Some(span) = blocked_span {
         // The lead must be the only reason the direct route is unavailable.
         if (own.t - lead.t) * side < widths + SIDE_CLEARANCE_M
-            || lead.yaw_rel.abs() > 0.08
+            || lead.yaw_rel.abs() > YAW_LIMIT_RAD
             || speed <= lead.s_dot
             || !crate::driver::start_merge_clear(
                 speed,
@@ -135,22 +155,18 @@ pub(crate) fn choose(
         {
             return None;
         }
-        widths + SIDE_CLEARANCE_M + 0.25 + ((lead.t - ref_t(s + lead.ds)) * side).max(0.0)
+        widths + SIDE_CLEARANCE_M + TRACKING_RESERVE_M + peer.max(0.0)
     } else {
-        challenge(
-            &lead,
-            gap,
-            speed,
-            widths,
-            (lead.t - ref_t(s + lead.ds)) * side,
-        )?
+        challenge(&lead, gap, speed, widths, peer)?
     };
     // No cross-grid move. A challenge is a continuation on our present
     // shoulder, never a fresh lane change out of a tightly packed bunch.
-    if lane.t_lane * side < 0.0 || g.abs().min(current * side) + 1.15 < q {
+    if lane.t_lane * side < 0.0 || g.abs().min(current * side) < q {
         return None;
     }
     let target = side * q;
+    // Preserve the original full lane-release duration. The planner
+    // uses this same length, not a shorter lane-to-shoulder transition.
     let length = offset_transition_length(g.abs(), speed, reaction, envelope);
     let horizon = (length / speed).min(2.5);
     if view.relative_cars(track).any(|c| {
@@ -164,6 +180,7 @@ pub(crate) fn choose(
             obs.ego_half_width + c.half_width,
             horizon,
             q.max(g.abs()),
+            gap <= SLOT_S * (speed - lead.s_dot),
             |ds, y| (y - ref_t(s + ds)) * side,
         )
     }) {
@@ -192,12 +209,12 @@ pub(crate) fn choose(
         return None;
     }
     let closing = speed - lead.s_dot;
-    let lead_y0 = side * (lead.t - ref_t(s + lead.ds));
+    let lead_y0 = peer;
     let lead_y1 = side
         * (lead.t + (lead.t_dot * horizon).clamp(-1.0, 1.0)
             - ref_t(s + lead.ds + lead.s_dot * horizon));
     let tracking_error = ((g - current) * side).max(0.0);
-    let upper_speed = |ds: f64| (speed * speed + 2.0 * 9.81 * ds).sqrt();
+    let upper_speed = |ds: f64| (speed * speed + 2.0 * A_LONG_BOUND_MPS2 * ds).sqrt();
     let return_length = offset_transition_length(q, upper_speed(length), reaction, envelope);
     let end = length + return_length;
     if x + end >= 0.5 * track.length() {
@@ -226,7 +243,7 @@ pub(crate) fn choose(
             return None;
         }
         if ds < length
-            && gap - closing * dt < speed * 0.20
+            && gap - closing * dt < speed * START_T_LAG_S
             && (y - ref_t(at)) * side - tracking_error
                 < lead_y0.max(lead_y1) + widths + IN_PATH_MARGIN_M
         {
@@ -306,6 +323,61 @@ pub(crate) fn closing_cap(
     cap.is_finite().then_some(cap)
 }
 
+/// A clear slot now need not stay clear. Before joining the solo line
+/// check whether a car already on it will reach us from behind while
+/// our two bodies still occupy intersecting strips of the route.
+pub(crate) fn rear_arrival(
+    obs: &DriverObservation<'_>,
+    view: &TrafficView,
+    own: &PerceivedSelf,
+    lane: &LanePath,
+    envelope: &PerformanceEnvelope,
+    reaction: f64,
+) -> bool {
+    use crate::interaction::{SIDE_LOOK_CLOSING_MPS, T_SIDE_LOOK_S};
+    let track = obs.track;
+    let s = track.wrap_s(own.s);
+    let x = lane.x(track, s);
+    let g = lane.g(x).0;
+    if own.speed <= 0.0 || g.abs() < obs.ego_half_width {
+        return false;
+    }
+    // A delayed merge can be compressed from both ends: if we're still
+    // catching a car in our strip, the closing car on the solo line
+    // cannot rely on us matching its pace on return.
+    if !view.relative_cars(track).any(|front| {
+        front.ds > 0.0
+            && front.ds < own.speed * SLOT_S + obs.ego_half_length + front.half_length
+            && front.s_dot < own.speed + SIDE_LOOK_CLOSING_MPS
+            && (front.t - own.t).abs() < obs.ego_half_width + front.half_width
+    }) {
+        return false;
+    }
+    let length = offset_transition_length(g.abs(), own.speed, reaction, envelope);
+    let horizon = (length / own.speed).min(T_SIDE_LOOK_S);
+    let mut path = *lane;
+    path.merge = Some(LaneMerge {
+        x_m: x,
+        l_m: length,
+        target: 0.0,
+    });
+    let path = LateralPath::Lane(path);
+    view.relative_cars(track).any(|car| {
+        let closing = car.s_dot - own.speed;
+        let gap = -car.ds - obs.ego_half_length - car.half_length;
+        if gap <= 0.0 || closing <= SIDE_LOOK_CLOSING_MPS || gap >= horizon * closing {
+            return false;
+        }
+        let peer_q = car.t - obs.trajectory.t_at(track.wrap_s(s + car.ds));
+        let widths = obs.ego_half_width + car.half_width;
+        if peer_q.abs() > car.half_width || (own.t - car.t).abs() < widths {
+            return false;
+        }
+        let reach = track.wrap_s(s + own.speed * gap / closing);
+        (path.dt(track, reach) - peer_q).abs() < widths + IN_PATH_MARGIN_M
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -325,7 +397,7 @@ mod tests {
 
     #[test]
     fn target_leaves_room_but_does_not_chase_a_faster_or_yawed_rival() {
-        let mut lead = peer(25., 0., 42.);
+        let mut lead = peer(25., 0., 39.);
         let target = challenge(&lead, 20., 40., 2., 0.25).unwrap();
         assert!((target - 3.10).abs() < 1e-10);
         assert_eq!(challenge(&lead, 20., 40., 2., -0.25), Some(2.85));
@@ -353,10 +425,23 @@ mod tests {
 
     #[test]
     fn block_a_faster_arrival_from_behind_and_a_lateral_cut_in() {
-        let blocks = |c: PerceivedCar| occupied(&c, 40., 4.6, 2., 2., 3., |_, y| y);
+        let blocks = |c: PerceivedCar| occupied(&c, 40., 4.6, 2., 2., 3., true, |_, y| y);
         assert!(!blocks(peer(-22., 2., 40.)));
         assert!(blocks(peer(-22., 2., 50.)));
         assert!(blocks(peer(22., 1., 30.)));
+        assert!(blocks(peer(21., 2., 40.)));
+        assert!(!blocks(peer(21., 2., 42.)));
+        assert!(!blocks(peer(21., 0., 40.)));
+        assert!(occupied(
+            &peer(21., 0., 40.),
+            40.,
+            4.6,
+            2.,
+            2.,
+            3.,
+            false,
+            |_, y| y
+        ));
         let mut rival = peer(-2., 6., 40.);
         assert!(!blocks(rival));
         rival.t_dot = -0.8;
