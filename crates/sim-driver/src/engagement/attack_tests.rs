@@ -297,6 +297,15 @@ impl<'a> Run<'a> {
     }
 
     fn step_mode(&mut self, sc: &Scene, mode: DriverMode) -> Option<Pressure> {
+        self.step_mode_in_field(sc, mode, false)
+    }
+
+    fn step_mode_in_field(
+        &mut self,
+        sc: &Scene,
+        mode: DriverMode,
+        early_field: bool,
+    ) -> Option<Pressure> {
         let fx = self.fx;
         let cars: Vec<NeighbourTruth> = sc
             .cars
@@ -345,7 +354,7 @@ impl<'a> Run<'a> {
         };
         let out = self.m.step(&EngagementInput {
             tick: self.tick,
-            early_field: false,
+            early_field,
             mode,
             lead: Some(1),
             suppressed: sc.suppressed,
@@ -2988,4 +2997,159 @@ fn a_fully_trailing_former_opponent_does_not_set_pace_on_a_settled_line() {
             assert!(r.m.abort_speed_cap().is_some());
         }
     }
+}
+
+#[test]
+fn formula_alignment_opens_pace_but_keeps_the_held_line() {
+    let fx = Fx::new();
+    for offset in [-1.6, 1.6] {
+        let mut sc = release_scene(&fx, offset);
+        sc.cars[1] = (2, -9.0, -offset, 14.0);
+        let mut r = held_release(&fx, offset, 2);
+        r.m.formula_release = true;
+        for k in 0..20 {
+            r.step_mode_in_field(&sc, DriverMode::FreeAir, true);
+            if k < 12 {
+                assert_eq!(r.m.abort_speed_cap(), Some(15.0));
+            }
+        }
+        assert_eq!(r.m.abort_speed_cap(), None);
+        assert_eq!(r.m.status().decision, "release_rear_progress");
+        assert_eq!(r.m.status().return_decision, "path_in_motion");
+        assert_eq!(r.m.target_offset(), Some(offset * 0.9));
+        sc.v = 24.0;
+        sc.cars[1] = (2, -14.0, -offset, 22.0);
+        r.step_mode_in_field(&sc, DriverMode::FreeAir, true);
+        assert_eq!(r.m.abort_speed_cap(), None);
+        // The driver has not started a merge. A different follower cannot inherit proof.
+        sc.cars[0].0 = 2;
+        sc.cars[1].0 = 1;
+        r.step_mode_in_field(&sc, DriverMode::FreeAir, true);
+        assert!(r.m.abort_speed_cap().is_some());
+        assert_eq!(r.m.target_offset(), Some(offset * 0.9));
+    }
+}
+
+#[test]
+fn formula_alignment_preserves_side_threats_and_the_road_edge() {
+    let fx = Fx::new();
+    for offset in [-1.6, 1.6] {
+        let check = |sc: &Scene, enabled| {
+            let mut r = held_release(&fx, offset, 2);
+            r.m.formula_release = enabled;
+            for _ in 0..22 {
+                r.step_mode_in_field(sc, DriverMode::FreeAir, true);
+                assert!(r.m.abort_speed_cap().is_some());
+                assert_eq!(r.m.target_offset(), Some(offset));
+            }
+        };
+        let mut sc = release_scene(&fx, offset);
+        sc.cars[1] = (2, -9.0, -offset, 14.0);
+        check(&sc, false);
+        let held = sc.lateral;
+        if let Some((_, LateralPath::Offset(path))) = &mut sc.lateral {
+            // A significant second transition is pending. An apparently
+            // clear first segment must not certify the complete motion.
+            path.target = offset + offset.signum() * 0.5;
+        }
+        check(&sc, true);
+        sc.lateral = held;
+        sc.fresh = false;
+        check(&sc, true);
+        sc.fresh = true;
+        sc.cars[1].1 = -1.0;
+        check(&sc, true);
+        // Despite enough lateral space, a car in the side keep-out
+        // zone is not a fully trailing peer during a transition.
+        sc.cars[1].1 = -(2.0 * HL + 1.0);
+        check(&sc, true);
+        sc.cars[1].1 = -9.0;
+        sc.cars.push((3, 9.0, 0.0, 14.0));
+        check(&sc, true);
+        sc.cars.pop();
+        let frame = fx.track.frame_at(sc.ego_s);
+        sc.ego_t = if offset > 0.0 {
+            frame.width_left - HW
+        } else {
+            -frame.width_right + HW
+        };
+        check(&sc, true);
+    }
+}
+
+#[test]
+fn formula_alignment_rechecks_the_same_follower_before_accelerating() {
+    let fx = Fx::new();
+    for offset in [-1.6, 1.6] {
+        let mut sc = release_scene(&fx, offset);
+        sc.cars[1] = (2, -9.0, -offset, 14.0);
+        let mut r = held_release(&fx, offset, 2);
+        r.m.formula_release = true;
+        let step = |r: &mut Run<'_>, sc: &Scene| {
+            r.step_mode_in_field(sc, DriverMode::FreeAir, true);
+            r.m.abort_speed_cap()
+        };
+        for _ in 0..20 {
+            step(&mut r, &sc);
+        }
+        assert!(r.m.aligning());
+        let held = offset * 0.9;
+        sc.lateral = Some((
+            PathOwner::Engagement,
+            LateralPath::Offset(OffsetPath {
+                start_s: fx.track.wrap_s(sc.ego_s - 100.0),
+                start_offset: held,
+                target: held,
+                l_trans: 80.0,
+            }),
+        ));
+        sc.v = 24.0;
+        sc.cars[1] = (2, -10.0, -offset, 22.0);
+        sc.fresh = false;
+        assert_eq!(step(&mut r, &sc), Some(21.0));
+        sc.fresh = true;
+        assert_eq!(step(&mut r, &sc), Some(sc.v));
+        assert_eq!(r.m.status().return_decision, "traffic");
+        // A caught rear quarter revokes provisional hold, too.
+        sc.cars[1].1 = -1.0;
+        assert_eq!(step(&mut r, &sc), Some(21.0));
+        sc.cars[1].1 = -10.0;
+        for _ in 0..12 {
+            assert_eq!(step(&mut r, &sc), Some(sc.v));
+        }
+        assert_eq!(step(&mut r, &sc), None);
+        assert_eq!(r.m.target_offset(), Some(held));
+        r.m.release = Some((offset, r.tick - super::ABORT_DWELL_TICKS, 2));
+        assert!(!r.m.aligning());
+        assert_eq!(step(&mut r, &sc), Some(21.0));
+    }
+}
+
+#[test]
+fn formula_alignment_tracks_one_return_not_the_next_owner() {
+    use crate::planner::PlanOffset;
+    let fx = Fx::new();
+    let mut r = held_release(&fx, 1.6, 2);
+    r.m.formula_release = true;
+    r.m.alignment_pair = Some((10, 2));
+    let path = OffsetPath {
+        start_s: 100.0,
+        start_offset: 1.6,
+        target: 0.0,
+        l_trans: 80.0,
+    };
+    let mut active = PlanOffset {
+        owner: PathOwner::Engagement,
+        lateral: LateralPath::Offset(path),
+        path,
+        aim_t: 0.0,
+    };
+    assert!(r.m.protect_alignment(Some(&active)));
+    r.m.release = None;
+    active.owner = PathOwner::Scenario;
+    assert!(r.m.protect_alignment(Some(&active)));
+    active.owner = PathOwner::Avoidance;
+    assert!(!r.m.protect_alignment(Some(&active)));
+    active.owner = PathOwner::Scenario;
+    assert!(!r.m.protect_alignment(Some(&active)));
 }

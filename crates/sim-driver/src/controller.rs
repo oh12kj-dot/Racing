@@ -337,6 +337,28 @@ fn bounded_tracking_target(raw: f64, preview_shift: f64, here: Option<(f64, f64)
     here.map_or(preview, |(lo, hi)| clamp(preview, lo, hi))
 }
 
+/// A clipped tangent still needs to be attainable from the perceived
+/// position. Keep the smaller of the commanded and observed headroom
+/// on its outward side; never reduce an inward correction.
+fn held_tangent(slope: f64, (lo, hi): (f64, f64), path: f64, measured: f64, run: f64) -> f64 {
+    let right = ((lo - path.min(measured)) / run).min(0.0);
+    let left = ((hi - path.max(measured)) / run).max(0.0);
+    slope.clamp(right, left)
+}
+
+#[test]
+fn formula_alignment_tangent_keeps_rack_headroom() {
+    for sign in [-1.0, 1.0] {
+        let safe = |slope, plan, actual| {
+            sign * held_tangent(slope * sign, (-4.0, 4.0), plan * sign, actual * sign, 4.0)
+        };
+        assert_eq!(safe(0.25, 3.5, 3.0), 0.125);
+        assert_eq!(safe(0.25, 3.0, 3.5), 0.125);
+        assert_eq!(safe(0.25, 4.1, 3.0), 0.0);
+        assert_eq!(safe(-0.25, 4.1, 3.0), -0.25);
+    }
+}
+
 impl Controller {
     /// Overtaking v3 A1: the tyre-saving level for the next update (0..1).
     /// Overtaking v3 S2 (`docs/overtaking-v3-s2.md`): the car follows its line by the measured
@@ -473,8 +495,14 @@ impl Controller {
         own_aero_wake: AeroWake,
     ) -> ControlInput {
         self.update_with_bounds(
-            plan, perceived, stabilise, trajectory, track, state, rng, own_aero_wake, None,
+            plan, perceived, stabilise, trajectory, track, state, rng, own_aero_wake, None, false,
         )
+    }
+
+    /// Driver, steering rack and tyre lag. The controller already compensates
+    /// for sensing delay, so do not charge that again as tracking error.
+    pub(crate) fn lateral_response_s(&self, speed: f64) -> f64 {
+        self.lateral.model.lag_time(speed.max(0.0))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -489,6 +517,7 @@ impl Controller {
         rng: &mut Rng,
         own_aero_wake: AeroWake,
         tracking_bounds: Option<(f64, f64)>,
+        protect_aim: bool,
     ) -> ControlInput {
         // ================= 横方向 =================
         // 設計契約 `docs/lateral-controller-redesign.md`（Amendment 2）: 横指令は
@@ -523,6 +552,16 @@ impl Controller {
                     stabilise.heading_error + h - stabilise.sideslip,
                     stabilise.speed,
                 );
+                // A clipped target can still point straight out of the
+                // corridor. Retain a return towards it, not a feed-forward
+                // tangent farther out than the rack can follow inside paint.
+                let slope = if let (true, Some((lo, hi))) = (protect_aim, tracking_bounds) {
+                    let path_t = trajectory.t_at(stabilise.s) + po.lateral.dt(track, stabilise.s);
+                    let travel = stabilise.speed.max(1.0) * self.lateral_response_s(stabilise.speed);
+                    held_tangent(slope, (lo, hi), path_t, stabilise.t, travel)
+                } else {
+                    slope
+                };
                 let dpsi = slope.datan() - h;
                 let kappa_path_stab = po.lateral.kappa_path(track, trajectory, stabilise.s);
                 (
