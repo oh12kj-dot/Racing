@@ -1140,7 +1140,7 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
             return;
         }
     }
-    else GT3Effects.Bind(GetWorld(),CarActors);
+    else GT3Effects.Bind(GetWorld(),CarActors,&Track);
     if (!bRaceRain) BrakeLockSmoke.Bind(this);
 	RaceDust.Bind(GetWorld());
 	YellowFlags.Bind(GetWorld(),Track);
@@ -2059,6 +2059,7 @@ void ARaceSpectatorGameMode::CreateHud()
 	HudActions->SelectCar = [this](int32 Car) { SelectCar(Car); };
 	HudActions->ToggleHelp = [this]() { ToggleHelp(); };
 	HudActions->ToggleBoard = [this]() { ToggleBoard(); };
+	HudActions->ToggleTower = [this]() { ToggleTower(); };
     HudActions->ToggleSettings = [this]() { ToggleSettings(); };
     HudActions->OpenStartMenu = [this]() { OpenStartMenuPrompt(); };
 	HudActions->DisplayResolution = [this](FIntPoint Size, bool bUpscaled) { SetDisplayResolution(Size,bUpscaled); };
@@ -2108,6 +2109,7 @@ void ARaceSpectatorGameMode::BindKeys()
 	InputComponent->BindKey(EKeys::F10, IE_Pressed, this, &ARaceSpectatorGameMode::ToggleDisplayFullscreen);
 	InputComponent->BindKey(EKeys::H, IE_Pressed, this, &ARaceSpectatorGameMode::ToggleHelp);
 	InputComponent->BindKey(EKeys::B, IE_Pressed, this, &ARaceSpectatorGameMode::ToggleBoard);
+	InputComponent->BindKey(EKeys::T, IE_Pressed, this, &ARaceSpectatorGameMode::ToggleTower);
 	InputComponent->BindKey(EKeys::Zero, IE_Pressed, this, &ARaceSpectatorGameMode::KeyD0);
 	InputComponent->BindKey(EKeys::One, IE_Pressed, this, &ARaceSpectatorGameMode::KeyD1);
 	InputComponent->BindKey(EKeys::Two, IE_Pressed, this, &ARaceSpectatorGameMode::KeyD2);
@@ -2295,6 +2297,24 @@ void ARaceSpectatorGameMode::UpdateHud()
 	}
 	M.NumRows = Row;
 
+	// Places won or lost and close intervals, from the shown frame and the one five seconds before.
+	const FSimFrame& Earlier = Recording->Get(FMath::Max<int64>(0, FrameIdx - 5 * SimFrameHz));
+	for (int32 I = 0; I < Row; ++I)
+	{
+		FTowerRow& R = M.Rows[I];
+		R.PosDelta = 0;
+		R.bClose = false;
+		const SimCarStatus* S = FindStatus(F, static_cast<uint32>(R.Car));
+		if (bFinal || !bTimingAvailable || !S || S->run_state != SIM_RUN_RUNNING) { continue; }
+		for (uint32 J = 0; J < Earlier.ClassCount; ++J)
+		{
+			if (Earlier.Classification[J] == static_cast<uint32>(R.Car)) { R.PosDelta = static_cast<int32>(J) - I; break; }
+		}
+		const SimCarStatus* Ahead = I > 0 ? FindStatus(F, static_cast<uint32>(M.Rows[I - 1].Car)) : nullptr;
+		R.bClose = Ahead && LapsDown(*Ahead, *S) == 0
+			&& TimeBehind(FrameIdx, static_cast<uint32>(M.Rows[I - 1].Car), *S) < 1.0;
+	}
+
 	// Focus-car panel, incident ticker and track map: facts of the shown frame only,
 	// so seeking back shows the same values (scan histories are absolute-frame marks).
 	M.bPanelVisible = false;
@@ -2393,6 +2413,11 @@ void ARaceSpectatorGameMode::UpdateHud()
 			M.PanelThrottle = FMath::IsFinite(F.Pedals[Idx].throttle) ? FMath::Clamp(static_cast<float>(F.Pedals[Idx].throttle), 0.f, 1.f) : 0.f;
 			M.PanelBrake = FMath::IsFinite(F.Pedals[Idx].brake) ? FMath::Clamp(static_cast<float>(F.Pedals[Idx].brake), 0.f, 1.f) : 0.f;
 		}
+	}
+	M.ShownRow = INDEX_NONE;
+	for (int32 I = 0; I < M.NumRows; ++I)
+	{
+		if (M.Rows[I].Car == M.MapFocusCar) { M.ShownRow = I; break; }
 	}
 }
 
@@ -2781,7 +2806,12 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
 		{
 			UpdateHud();
 			const int64 I = ShownFrame();
-			FString Line = FString::Printf(TEXT("%s shown=%d rows=%d frame=%lld"), *Arg, HudModel->bShowBoard, HudModel->NumRows, I);
+			FString Line = FString::Printf(TEXT("%s shown=%d rows=%d frame=%lld expanded=%d"), *Arg, HudModel->bShowBoard, HudModel->NumRows, I, HudModel->bTowerExpanded);
+			for (int32 R = 0; R < HudModel->NumRows; ++R)
+			{
+				const FTowerRow& Row = HudModel->Rows[R];
+				Line += FString::Printf(TEXT(" row%d=%d,%d,%d,%s,%d"), R + 1, Row.Car + 1, HudModel->RowVisible(R), Row.PosDelta, *Row.State, Row.bClose);
+			}
 			for (int32 R = 0; R < HudModel->NumRows && I >= 0; ++R)
 			{
 				const FTowerRow& Row = HudModel->Rows[R];
@@ -5120,6 +5150,11 @@ void ARaceSpectatorGameMode::ToggleBoard()
         bShowRaceInfo = bShowRaceInfoDuringCleanView;
     }
     HudModel->bShowBoard = (bShowRaceHud ? bShowRaceInfo : bShowRaceInfoDuringCleanView);
+}
+
+void ARaceSpectatorGameMode::ToggleTower()
+{
+    HudModel->bTowerExpanded = !HudModel->bTowerExpanded;
 }
 
 void ARaceSpectatorGameMode::ToggleHelp()

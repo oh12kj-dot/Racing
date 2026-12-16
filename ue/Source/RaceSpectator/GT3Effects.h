@@ -7,12 +7,13 @@ class UMaterialInstanceDynamic;
 class UProceduralMeshComponent;
 class UStaticMeshComponent;
 class UWorld;
+struct FTrackGeometry;
 
 // Spectator-only effects. Playback reads the actual published pedal inputs;
 // never writes back to the solver or changes the recorded frame ABI.
 struct FGT3Effects
 {
-    void Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>>& Actors);
+    void Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>>& Actors,const FTrackGeometry* Track);
     void ApplyLamps(const FSimRecording& Recording,int64 Frame);
     void UpdateHeat(const FSimRecording& Recording,int64 Frame,double PlaySeconds,const TArray<FTransform>& Cars,const FVector& Eye);
     void WriteReport(const FString& Path) const;

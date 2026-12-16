@@ -32,7 +32,7 @@ def tint(m, name, value, y):
 
 def op(m, shades, code):
     custom = node(m, u.MaterialExpressionCustom, -235, -50, code=code,
-                  description="Sparse race deposits; dot-free edges", output_type=u.CustomMaterialOutputType.CMOT_FLOAT1)
+                  description="Sparse race deposits; irregular blotches", output_type=u.CustomMaterialOutputType.CMOT_FLOAT1)
     inputs=[]
     for name, expr in shades:
         i=u.CustomInput()
@@ -59,18 +59,23 @@ seed=scalar(m,"Seed",0.,180)
 opacity=op(m, [("UV",uv),("Coverage",cover),("Pattern",pattern),("Seed",seed)], """
 float2 f=UV*2-1;
 float E=saturate((1-dot(f,f))*1.5);
-float2 scale=Pattern<0.5 ? float2(55,30) : (Pattern<1.5?float2(35,13):(Pattern<2.5?float2(27,21):float2(7,49)));
+// Irregular blotches from three octaves of value noise: a dot lattice reads as a
+// printed pattern on bodywork, not as dirt. Scuffs (pattern 3) are long streaks.
+float2 scale=Pattern<0.5 ? float2(9,6) : (Pattern<1.5?float2(8,4):(Pattern<2.5?float2(6,5):float2(2,14)));
 float2 p=UV*scale+float2(Seed,Seed*.739);
-float2 g=floor(p);
-float3 j=frac(float3(g.x,g.y,g.x)*.1031);
-j+=dot(j,j.yzx+33.33);
-float hash=frac((j.x+j.y)*j.z);
-float2 grain=frac(p)-float2(.27+.26*hash,.32+.28*hash);
-float rag=1-smoothstep(.03,.18,dot(grain,grain));
-float active=smoothstep(.68-Coverage*.24, .88-Coverage*.14, hash);
-float bumps=max(0.0,active)*rag;
-float film=Pattern<0.5 ? .025 : (Pattern<1.5 ? .11 : (Pattern<2.5 ? .09 : .19));
-return saturate(Coverage*E*(film + .66*bumps));
+float n=0, weight=.57;
+for(int octave=0; octave<3; ++octave)
+{
+    float2 g=floor(p), f2=frac(p);
+    f2=f2*f2*(3-2*f2);
+    float4 h=frac(sin(float4(dot(g,float2(127.1,311.7)), dot(g+float2(1,0),float2(127.1,311.7)),
+        dot(g+float2(0,1),float2(127.1,311.7)), dot(g+float2(1,1),float2(127.1,311.7))))*43758.5453);
+    n+=weight*lerp(lerp(h.x,h.y,f2.x), lerp(h.z,h.w,f2.x), f2.y);
+    weight*=.5;
+    p=p*2.7+19.19;
+}
+float body=Pattern<0.5 ? .22 : (Pattern<1.5 ? .34 : (Pattern<2.5 ? .24 : .48));
+return saturate(Coverage*E*body*(.25+1.5*smoothstep(.3,.75,n)));
 """)
 output(m, tint(m,"DirtTint",(.03,.025,.02,1),340),u.MaterialProperty.MP_BASE_COLOR,"RGB")
 output(m, scalar(m,"WearRoughness",.83,465),u.MaterialProperty.MP_ROUGHNESS)
