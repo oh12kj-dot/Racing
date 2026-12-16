@@ -2721,7 +2721,53 @@ impl EngagementMachine {
                             snapshot: i.view.snapshot(), path: &shifted, start_s: track.wrap_s(s + v * age),
                             length: end, speed: v, reaction_time: env.reaction_time, passer: None,
                         });
-                        (part, target, len, y, geometry, report.reason, report.conflict_time)
+                        let inherited = (y >= 0.0 && geometry).then(|| {
+                            let response = env.reaction_time + age;
+                            // Shadow only: check coasting and modest speed drift. No
+                            // actual authority to use the path is granted here.
+                            let horizon = end / v.max(1.0) + env.reaction_time;
+                            let n = (horizon / SIM_DT).ceil() as usize;
+                            for k in 0..=n {
+                                let elapsed = (k as f64 * SIM_DT).min(horizon);
+                                let obs_elapsed = age + elapsed;
+                                let u = 0.5 * LON_ACCEL_ALLOWANCE * obs_elapsed * obs_elapsed;
+                                let ut = 0.5 * crate::traffic_gate::LAT_ACCEL_ALLOWANCE * obs_elapsed * obs_elapsed;
+                                for sign in [-1.0, 0.0, 1.0] {
+                                    let x = track.wrap_s(s + (v * obs_elapsed + sign * 0.5 * elapsed * elapsed).max(0.0));
+                                    let yy = |q: &LateralPath| {
+                                        let yaw = (env.trajectory.heading_offset_at(x).dtan() + q.dt1(track,x)).datan();
+                                        let dims = projected_half_extents(env.ego_half_length,env.ego_half_width,yaw);
+                                        (env.trajectory.t_at(x) + q.dt(track,x) + error, dims.0, dims.1.max(w0))
+                                    };
+                                    let (new_t,nl,nw) = yy(&shifted);
+                                    let (old_t,ol,ow) = yy(&continuation);
+                                    for c in i.view.cars() {
+                                        let cs = track.wrap_s(c.s + c.s_dot * obs_elapsed);
+                                        let ct = c.t+c.t_dot*obs_elapsed;
+                                        let (cl,cw)=projected_half_extents(c.half_length,c.half_width,c.yaw_rel);
+                                        let dx=track.signed_delta_s(x,cs).abs();
+                                        let physical=dx-nl-cl-u;
+                                        let lateral=(new_t-ct).abs()-nw-cw-ut-crate::traffic_gate::LAT_MARGIN_M;
+                                        let old_lateral=(old_t-ct).abs()-ow-cw-ut-crate::traffic_gate::LAT_MARGIN_M;
+                                        let lon=physical-crate::traffic_gate::LON_MARGIN_M;
+                                        if lon > 0.0 || lateral > 0.0 { continue; }
+                                        // At the shared prefix don't make a real overlapping
+                                        // body legal. A conservative conflict can only be
+                                        // inherited while physical rear room is still proven
+                                        // and this route isn't reducing the existing room.
+                                        let rear = track.signed_delta_s(x,cs) < 0.0;
+                                        let inherited_prefix = elapsed <= response && rear
+                                            && physical > 0.30 && nl <= ol + 0.001
+                                            && lateral + 0.001 >= old_lateral;
+                                        if !inherited_prefix {
+                                            return (c.id+1,elapsed,sign,physical,lateral,old_lateral);
+                                        }
+                                    }
+                                }
+                            }
+                            (0,0.,0.,0.,0.,0.)
+                        });
+                        (part, target, len, y, geometry, report.reason, report.conflict_time, inherited)
                     })
                 });
                 eprintln!("partial,{},{:.3},{:.3},{:.3},{:.3},{:.3},{},{:?}",i.tick,s,i.perceived.t,v*3.6,q_hold,danger,reason,results);
