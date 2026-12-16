@@ -2578,6 +2578,11 @@ impl Driver {
         self.controller.prepare_grid(car, true);
     }
 
+    /// Arm only the one-shot standing-start clutch. Traffic and braking stay live.
+    pub fn prepare_gt3_launch(&mut self) {
+        self.controller.prepare_gt3_launch();
+    }
+
     /// Enable early GT3 pass preparation.
     pub fn experimental_green_preparation(&mut self, enabled: bool) { self.green_prep.enabled=enabled; }
     /// Last pass-preparation diagnostics.

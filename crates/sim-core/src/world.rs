@@ -1008,6 +1008,16 @@ impl World {
         }
     }
 
+    /// GT3 shares the open-clutch preparation, not ROAD steering or grip calibration.
+    pub fn prepare_gt3_launch(&mut self) {
+        for (entry, driver) in self.vehicles.iter_mut().zip(&mut self.drivers) {
+            if let Some(driver) = driver {
+                driver.prepare_gt3_launch();
+                entry.vehicle.prepare_grid_launch();
+            }
+        }
+    }
+
     /// Enable the green-flag pass preparation for the current spectator drivers.
     /// The session chooses when the native desktop race should use this controller.
     pub fn set_green_pass_preparation(&mut self, enabled: bool) {

@@ -991,8 +991,8 @@ pub struct RaceSession {
     rules: PitRules,
     arm: StrategyArm,
     green_tick: Option<u64>,
-    /// The dry, paired Aoyama production-car start, not pit or retirement holds.
-    road_grid: bool,
+    /// Paired Aoyama grids with a staged clutch, not pit or retirement holds.
+    staged_grid: bool,
     last_blue: Vec<Option<BlueFlagSignal>>,
     /// Per car: `cross[k]` is the sim tick at which `laps_completed` became `k + 1`.
     cross: Vec<Vec<u64>>,
@@ -1208,6 +1208,10 @@ impl RaceSession {
         let road_grid = config.spectator_road && world.track().name() == "Aoyama Ring"
             && config.real_grid && config.start_lanes && config.total_laps == 5
             && config.surface_condition == sim_track::surface::SurfaceCondition::Dry;
+        let expanded_gt3 = config.spectator_gt3 && config.spectator_gt3_expanded
+            && config.incident_flags && matches!(config.total_laps, 5 | 8);
+        let gt3_grid = expanded_gt3 && !config.spectator_road
+            && config.real_grid && config.start_lanes && world.track().name() == "Aoyama Ring";
         if let Some(ref specs) = road_specs {
             world.enable_overtaking_foundation();
             if road_grid {
@@ -1348,10 +1352,10 @@ impl RaceSession {
             world.prepare_formula_grid(&params);
         } else if road_grid {
             world.prepare_road_grid();
+        } else if gt3_grid {
+            world.prepare_gt3_launch();
         }
-        if config.spectator_gt3 && config.spectator_gt3_expanded && config.incident_flags
-            && matches!(config.total_laps, 5 | 8)
-        {
+        if expanded_gt3 {
             let enabled = std::env::var("RACING_EXPERIMENTAL_GREEN_PREP").as_deref() != Ok("0");
             world.set_green_pass_preparation(enabled);
             world.enable_divider_recovery();
@@ -1476,7 +1480,7 @@ impl RaceSession {
             rules,
             arm,
             green_tick: None,
-            road_grid,
+            staged_grid: road_grid || gt3_grid,
             last_blue: vec![None; CARS],
             cross: vec![Vec::new(); CARS],
             results: CheckerResults::new(config.total_laps, config.pit_call_policy),
@@ -1608,7 +1612,7 @@ impl RaceSession {
                         let mut hold = STATIONARY_HOLD;
                         // Rev against the open clutch before each individual
                         // reaction expires. No extra torque, no reset at green.
-                        if self.road_grid && self.green_tick.is_none_or(|green| tick - green < 60) {
+                        if self.staged_grid && self.green_tick.is_none_or(|green| tick - green < 60) {
                             let car = &self.world.vehicles()[i].vehicle;
                             let target = 0.43 * car.params().engine.limiter_rpm;
                             hold.throttle = ((target - car.state().engine_rpm) / 700.0).clamp(0.0, 0.65);
@@ -2075,6 +2079,47 @@ mod tests {
         // three product-only fields above (see Pb2Config::app_gt3 docs).
         let stripped = Pb2Config { spectator_gt3: false, spectator_gt3_expanded: false, tow_look: 0, ..gt3 };
         assert_eq!(stripped, base);
+    }
+
+    #[test]
+    fn paired_gt3_builds_revs_without_creeping_and_releases_each_driver() {
+        use sim_track::surface::SurfaceCondition::{Dry, LightRainWithWets};
+        for (laps, surface) in [(5, Dry), (8, LightRainWithWets)] {
+            let mut config = Pb2Config::app_gt3(true, laps).with_desktop_pits();
+            config.surface_condition = surface;
+            let mut race = RaceSession::new_with_config(
+                AOYAMA, SPEC, PIT, 42, StrategyArm::All, &config,
+            ).expect("paired GT3 grid");
+            while race.green_tick().is_none() {
+                race.step(1);
+                assert!(race.sim_tick() < 600);
+            }
+            let w = race.world();
+            for (car, input) in w.vehicles().iter().zip(w.last_tick_inputs()) {
+                let state = car.vehicle.state();
+                let engine = &car.vehicle.params().engine;
+                assert!(state.forward_speed().abs() < 0.01);
+                assert_eq!((input.brake, input.clutch), (1.0, 1.0));
+                assert!(state.engine_rpm > 2.0 * engine.idle_rpm);
+                assert!(state.engine_rpm < 0.5 * engine.limiter_rpm);
+            }
+
+            let mut release = [None; CARS];
+            for tick in 1..=120 {
+                race.step(1);
+                for (i, input) in race.world().last_tick_inputs().iter().enumerate() {
+                    if input.clutch < 1.0 && release[i].is_none() {
+                        assert!(input.clutch <= 0.25);
+                        release[i] = Some(tick);
+                    }
+                }
+            }
+            assert!(release.iter().all(Option::is_some));
+            assert_ne!(release.iter().min(), release.iter().max());
+            for car in race.world().vehicles() {
+                assert!(car.vehicle.state().forward_speed() * 3.6 > 20.0);
+            }
+        }
     }
 
     /// The launch from a grid behind the line is not a racing lap: a 1-lap race is still running
