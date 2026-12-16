@@ -664,8 +664,10 @@ impl PitControl {
                     let a = (acceleration + 2.0).clamp(3.1, 6.0);
                     let limit = self.def.limit_mps.max(speed);
                     let accelerating = end.min((limit - speed) / a);
-                    speed * accelerating + 0.5 * a * accelerating * accelerating
-                        + limit * (end - accelerating)
+                    let limited = speed * accelerating + 0.5 * a * accelerating * accelerating
+                        + limit * (end - accelerating);
+                    // Preserve every potential overlap already seen by the original sweep.
+                    limited.max(speed * end + (0.55 * end * end).min(7.0))
                 } else {
                     speed * end + (0.55 * end * end).min(7.0)
                 };
