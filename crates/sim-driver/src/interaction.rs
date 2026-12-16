@@ -469,6 +469,7 @@ pub(crate) struct GapFix {
     pub(crate) geom_ego_yaw: Option<f64>,
     /// A long-braking-road-car field has less reserve against rapid compression.
     pub(crate) road_grid: bool,
+    pub(crate) paired_compression: bool,
 }
 
 impl GapFix {
@@ -478,6 +479,7 @@ impl GapFix {
         delay_s: None,
         geom_ego_yaw: None,
         road_grid: false,
+        paired_compression: false,
     };
 
     /// `(c with the corrected ds, corrected bumper gap)` for the safety bound; `(c, gap)`
@@ -786,6 +788,78 @@ pub(crate) fn assess_with(
     )
 }
 
+/// Forecast the paired car's actual available headway when a third vehicle
+/// fills its lane. This only caps the paired forecast, not the occupied-path
+/// normal safety bound, and preserves the original pair reserve.
+#[allow(clippy::too_many_arguments)]
+fn paired_compression_bound(
+    ctx: &PathCtx<'_>,
+    pred: &PredictCtx<'_>,
+    peer: &PerceivedCar,
+    corrected: &PerceivedCar,
+    gap: f64,
+    v: f64,
+    a_brake: f64,
+    tau: f64,
+    pair: PairExpect,
+    candidates: &[PerceivedCar],
+    ego_yaw: f64,
+) -> Option<f64> {
+    use crate::predictive::{expected_bound_xc, lead_trajectory_braking, D_PRED_M,
+        PREDICT_STEP_S, PREDICT_STEPS, T_KEEP_BRAKING_S};
+    let response = tau.max(0.45);
+    let hl_hw = |c: &PerceivedCar| projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+    let (nl,nw) = hl_hw(peer);
+    let (_, ew) = projected_half_extents(ctx.ego_half_length, ctx.ego_half_width, ego_yaw);
+    let padding = SIDE_CLEARANCE_M * 0.5;
+    if peer.s_dot <= 0.0 || v <= peer.s_dot || !(gap > 0.0 && gap < v * response)
+        || ctx.release_predicted == Some(peer.id)
+        || (peer.t - ctx.ego_t).abs() >= ew + nw - padding
+        || (peer.t + peer.t_dot * response - ctx.predicted_ego_t(v * response)).abs()
+            >= ew + nw - padding
+    { return None; }
+
+    // All positions, velocities, and model braking estimates are from
+    // this ego's single fresh view. Lateral clearances are independent
+    // of the nearest-vehicle name selected for the driver display.
+    let upstream_brake = candidates.iter().filter_map(|far| {
+        if far.ds <= peer.ds || !(far.s_dot > 0.0 && far.s_dot < peer.s_dot)
+            || pred.model.is_anomalous(far.id)
+        { return None; }
+        let (fl,fw) = hl_hw(far);
+        let side = far.t - peer.t;
+        let later = side + (far.t_dot - peer.t_dot) * response;
+        if side.abs().max(later.abs()) >= nw + fw - padding { return None; }
+        let mid = ctx.ego_s + (peer.ds + far.ds) * 0.5;
+        let geometry = 1.0 - centreline_curvature(ctx.track,mid) * (peer.t + far.t) * 0.5;
+        let headway = (far.ds - peer.ds) * geometry - nl - fl;
+        let decel = pred.model.decel(far.id).clamp(0.0,a_brake);
+        let end = headway - (peer.s_dot - far.s_dot) * response
+            - 0.5 * decel * response * response;
+        (headway > 0.0 && end < D_PRED_M).then_some(decel)
+    }).max_by(f64::total_cmp)?;
+    let measured = pred.model.decel(peer.id);
+    let actual = measured.clamp(0.0,a_brake);
+    let response_decel = actual.max(upstream_brake.min(LOOK_REF_DECEL_MPS2));
+    let mode = LeadMode::Mirror { k_b: pair.k_b };
+    let start = ctx.track.wrap_s(ctx.ego_s + corrected.ds);
+    let stock = lead_trajectory_braking(pred,ctx.track,start,peer.s_dot,
+        pred.model.pace(peer.id),mode,measured);
+    let mut constrained = stock;
+    let mut s = 0.0;
+    for k in 0..PREDICT_STEPS {
+        let t = k as f64 * PREDICT_STEP_S;
+        s += (peer.s_dot - actual * t.min(response) - response_decel * (t - response).max(0.0))
+            .max(0.0) * PREDICT_STEP_S;
+        constrained[k+1] = if t < T_KEEP_BRAKING_S {
+            stock[k+1].min(s)
+        } else {
+            constrained[k] + (stock[k+1] - stock[k]).max(0.0)
+        };
+    }
+    Some(expected_bound_xc(pred,ctx.track,ctx.ego_s,&constrained,gap,a_brake,tau,pair.d_pair))
+}
+
 /// [`assess_with`] with the following-gap corrections `fix` of the safety bound ([`GapFix`]).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn assess_with_fix(
@@ -806,7 +880,11 @@ pub(crate) fn assess_with_fix(
         out.worst_case = WorstCase::ALL;
     }
     let mut lead_ds = f64::INFINITY;
-    for c in cars {
+    let mut cars = cars;
+    let paired_traffic: Vec<_> = if fix.paired_compression && pair.is_some() {
+        cars.by_ref().collect()
+    } else { Vec::new() };
+    for c in paired_traffic.iter().copied().chain(cars) {
         if let (Some(req), Some(p)) = (conflict, pred) {
             // The latched opponent of an armed committed pass, in path or not. A car that is
             // no longer ahead has nothing to conflict about (the waiver releases the bound).
@@ -861,7 +939,14 @@ pub(crate) fn assess_with_fix(
             Some(p) if !p.model.is_anomalous(c.id) => {
                 let paired = pair.filter(|q| q.opp_id == c.id).map(|q| q.expect);
                 out.mirror_pair |= paired.is_some();
-                expected_bound(p, ctx.track, ctx.ego_s, &c_b, gap_b, a_brake, tau, paired)
+                let bound = expected_bound(p, ctx.track, ctx.ego_s, &c_b, gap_b, a_brake, tau, paired);
+                if fix.paired_compression && in_path && overlapping {
+                    if let (Some(pair),Some(yaw))=(paired,fix.geom_ego_yaw) {
+                        if let Some(cap)=paired_compression_bound(
+                            ctx,p,&c,&c_b,gap_b,v,a_brake,tau,pair,&paired_traffic,yaw,
+                        ) { bound.min(cap) } else { bound }
+                    } else { bound }
+                } else { bound }
             }
             _ => {
                 out.worst_case.insert(c.id);
@@ -1314,17 +1399,17 @@ mod tests {
         let (c0, g0) = GapFix::OFF.apply(&ctx, &c, 40.0, gap);
         assert_eq!((c0.ds.to_bits(), g0.to_bits()), (c.ds.to_bits(), gap.to_bits()));
         // Closing at 10 m/s over 0.2 s: 2 m nearer.
-        let dr = GapFix { road_grid: false, delay_s: Some(0.2), geom_ego_yaw: None };
+        let dr = GapFix { road_grid: false, paired_compression: false, delay_s: Some(0.2), geom_ego_yaw: None };
         let (c1, g1) = dr.apply(&ctx, &c, 40.0, gap);
         assert!((c1.ds - 18.0).abs() < 1e-12 && (g1 - (gap - 2.0)).abs() < 1e-12, "{c1:?} {g1}");
         // Geometry: the formula, and a yawed ego takes more of the gap.
-        let geom = |psi: f64| GapFix { road_grid: false, delay_s: None, geom_ego_yaw: Some(psi) }.apply(&ctx, &c, 40.0, gap).1;
+        let geom = |psi: f64| GapFix { road_grid: false, paired_compression: false, delay_s: None, geom_ego_yaw: Some(psi) }.apply(&ctx, &c, 40.0, gap).1;
         let kappa = centreline_curvature(&track, 1000.0 + 10.0);
         let want = 20.0 * (1.0 - kappa * 0.75) - EGO_HL - 2.4;
         assert!((geom(0.0) - want).abs() < 1e-9, "{} {want}", geom(0.0));
         assert!(geom(0.1) < geom(0.0));
         // Both: the delay-corrected ds goes into the geometry.
-        let both = GapFix { road_grid: false, delay_s: Some(0.2), geom_ego_yaw: Some(0.0) };
+        let both = GapFix { road_grid: false, paired_compression: false, delay_s: Some(0.2), geom_ego_yaw: Some(0.0) };
         let (c2, g2) = both.apply(&ctx, &c, 40.0, gap);
         let kappa2 = centreline_curvature(&track, 1000.0 + 9.0);
         assert!((c2.ds - 18.0).abs() < 1e-12);

@@ -1022,6 +1022,11 @@ impl Driver {
                     .then(|| self.perception.preview_delay_ticks() as f64 * SIM_DT),
                 geom_ego_yaw: self.follow_gap_fix.1.then_some(psi_p),
                 road_grid: self.road_grid,
+                paired_compression: self.green_prep.enabled
+                    && self.engagement.clear_road_release
+                    && view_fresh && view.is_complete()
+                    && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
+                    && !any_hazard,
             };
             gap_fix_used = gap_fix;
             assess_with_fix(
