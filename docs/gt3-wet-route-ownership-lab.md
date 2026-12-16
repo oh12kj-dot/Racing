@@ -103,3 +103,33 @@ synthetic peer is physically overtaken and the vehicle settles onto
 line with >.99 m protected reserve, while its safe hold is verified
 throughout. This is a minimal contract/fixture demonstration, not
 proof of an e428 native controller or of the W5 fix. No runtime change.
+## Minimal native seams and active gates
+
+* In Driver::step, keep the existing priority of rejoin, pit, retire,
+  yellow/blue/avoidance and ordinary track/body protection. Do not
+  alter their outputs or add extra authority outside a complete, fresh
+  GT3 wet traffic view under green. Existing side_clamped tags only
+  Scenario as SideClearance and retains Engagement; currently its
+  modified target then reaches Planner::set_target_owner as durable.
+  Split the clamp result into intent (offset, owner, route_epoch) and
+  temporary obligation (bounded aim, binding peer IDs, age/expiry).
+* Shadow only an already-owned ordinary wet Engagement on a needed
+  return when the actual peer-created clamp changed its requested target.
+  Preserve live limiting authority for a real side conflict even if a
+  candidate cannot be proved; paint/room reversal at the current station
+  can veto new durable intent but cannot bypass the room brake. Never
+  resume a remembered offset without a C² handoff from the current
+  position/tangent/curvature and re-certification on the shared epoch.
+* Track path generation separately from the immediate safety authority
+  generation. Both steering and speed forecast consume one resolved
+  reservation containing station progress and lateral path. Require
+  the contemporaneous body footprint and legal curvature, attainable
+  grip-limited braking, same-age peer tube and no existing ordinary
+  yield veto, plus a separately certified terminal continuation/fallback
+  before promotion. A closed/corner gate or missing observation expires
+  promotion only. Existing safety cannot be removed by expiry.
+* The observed peer yaw and lateral speed do not reveal whether #22 will
+  keep its route through the curve. The observed shape and corridor do
+  not supply a jointly attainable brake/steer schedule or a lawful
+  terminal route. Neither genuine example justifies runtime retargeting.
+
