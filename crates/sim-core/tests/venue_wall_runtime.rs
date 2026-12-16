@@ -90,6 +90,22 @@ fn late_head_on_hit_preserves_travel_and_rebounds_once_at_seam() {
 }
 
 #[test]
+fn query_box_matches_the_original_static_wall_solver_for_every_gt3() {
+    use sim_core::variants::{expanded_spectator_gt3_params, EXPANDED_SPECTATOR_GT3_COUNT};
+
+    for style in 0..EXPANDED_SPECTATOR_GT3_COUNT {
+        let params = expanded_spectator_gt3_params(style);
+        let dims = params.dimensions;
+        let clearance = 0.10_f64.min(dims.height * 0.25);
+        let height = dims.height - clearance;
+        let old_half = Vec3::new(dims.length * 0.5, height * 0.5, dims.width * 0.5);
+        let old_offset = Vec3::Y * (clearance + height * 0.5 - params.mass.cg_height);
+        let v = Vehicle::new_with_velocity(params, Vec3::ZERO, 0.0, Vec3::ZERO).unwrap();
+        assert_eq!(v.chassis_box(), (old_half, old_offset));
+    }
+}
+
+#[test]
 fn existing_vehicle_step_uses_wall_impulse_only_when_enabled() {
     let p = variant_params(0);
     let width = p.dimensions.width;

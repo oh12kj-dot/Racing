@@ -378,6 +378,19 @@ impl Vehicle {
         self.step_with_constraint(input, ground, external, wake, dt, None);
     }
 
+    /// Local half extents (forward, up, right) and centre offset from the CG [m]
+    /// of the static-barrier collision box. Queries and impacts use the same shape.
+    #[inline]
+    pub fn chassis_box(&self) -> (Vec3, Vec3) {
+        let dims = self.params.dimensions;
+        let clearance = 0.10_f64.min(dims.height * 0.25);
+        let height = dims.height - clearance;
+        (
+            Vec3::new(dims.length * 0.5, height * 0.5, dims.width * 0.5),
+            Vec3::Y * (clearance + height * 0.5 - self.params.mass.cg_height),
+        )
+    }
+
     /// Record a bounded power loss supplied by the actual vehicle contact solver. A
     /// multi-sample impact cannot add loss repeatedly: only the largest severity is retained.
     pub fn record_contact_power_loss(&mut self, loss: f64) {
@@ -944,9 +957,7 @@ impl Vehicle {
         let omega_body = omega_body + alpha * dt;
         self.state.angular_velocity = self.state.orientation * omega_body;
         if let Some(constraint) = constraint {
-            let dims = self.params.dimensions;
-            let clearance = 0.10_f64.min(dims.height * 0.25);
-            let height = dims.height - clearance;
+            let (half_extents, box_offset) = self.chassis_box();
             if let Some(resolved) = constraint.resolve(ChassisMotion {
                 position,
                 orientation: self.state.orientation,
@@ -954,8 +965,8 @@ impl Vehicle {
                 angular_velocity: self.state.angular_velocity,
                 mass,
                 inverse_inertia: inv_inertia,
-                half_extents: Vec3::new(dims.length * 0.5, height * 0.5, dims.width * 0.5),
-                box_offset: Vec3::Y * (clearance + height * 0.5 - self.params.mass.cg_height),
+                half_extents,
+                box_offset,
                 dt,
             }) {
                 self.state.position = resolved.position;
