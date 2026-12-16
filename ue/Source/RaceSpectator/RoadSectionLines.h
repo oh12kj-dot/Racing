@@ -74,6 +74,29 @@ namespace BodyBuck
         const double D=B-A;
         return A+U*(MA+U*((3.*D-2.*MA-MB)+U*(-2.*D+MA+MB)));
     }
+    // Evaluate tangents in physical x. A cubic in station *index*
+    // has a jump in dZ/dx at every unevenly spaced survey section.
+    template<typename Row> struct TStation
+    {
+        const Row* Marks;
+        int32 Count,I=0;
+        double Length,U;
+        TStation(const Row* In,int32 N,double Q):Marks(In),Count(N)
+        {
+            while(I+2<Count && Q>Marks[I+1].X) ++I;
+            Length=Marks[I+1].X-Marks[I].X;
+            U=FMath::Clamp((Q-Marks[I].X)/Length,0.,1.);
+        }
+        double Read(double Row::*Attr) const
+        {
+            const Row& A=Marks[I];
+            const Row& B=Marks[I+1];
+            const double D=(B.*Attr-A.*Attr)/Length;
+            const double DA=I ? Slope(D,(A.*Attr-Marks[I-1].*Attr)/(A.X-Marks[I-1].X)) : D;
+            const double DB=I+2<Count ? Slope(D,(Marks[I+2].*Attr-B.*Attr)/(Marks[I+2].X-B.X)) : D;
+            return Segment(A.*Attr,B.*Attr,DA*Length,DB*Length,U);
+        }
+    };
     struct FRun
     {
         const FMark* Marks;
@@ -91,19 +114,8 @@ namespace BodyBuck
         }
         FSection At(double Q) const
         {
-            int32 I=0;
-            while(I+2<Count && Q>Marks[I+1].X) ++I;
-            const FMark& A=Marks[I];
-            const FMark& B=Marks[I+1];
-            const double Length=B.X-A.X;
-            const double U=FMath::Clamp((Q-A.X)/Length,0.,1.);
-            const auto Read=[&](double FMark::*Attr){
-                const double D=(B.*Attr-A.*Attr)/Length;
-                const double DA=I ? Slope(D,(A.*Attr-Marks[I-1].*Attr)/(A.X-Marks[I-1].X)) : D;
-                const double DB=I+2<Count ? Slope(D,(Marks[I+2].*Attr-B.*Attr)/(Marks[I+2].X-B.X)) : D;
-                return Segment(A.*Attr,B.*Attr,DA*Length,DB*Length,U);
-            };
-            return {Read(&FMark::Z),Read(&FMark::Ridge),Read(&FMark::Span)};
+            const TStation<FMark> P(Marks,Count,Q);
+            return {P.Read(&FMark::Z),P.Read(&FMark::Ridge),P.Read(&FMark::Span)};
         }
     };
 
@@ -114,8 +126,8 @@ namespace BodyBuck
         {-164.,97.,4.5,92.9},{-133.,97.1,6.55,93.25},{-105.,94.1,6.4,92.3},
         {-78.,92.,3.45,89.4},{-37.,90.8,1.26,86.8},{5.,90.7,.88,86.5},
         {51.,92.25,2.28,88.7},{83.,89.75,4.72,91.6},{118.,85.7,6.75,93.25},
-        {143.,82.1,6.1,92.8},{167.,76.6,4.93,90.96},{187.,69.2,3.6,87.9},
-        {202.98,61.8,1.41,85.81}
+        {143.,82.1,5.83,92.8},{167.,77.3,4.17,90.96},{187.,72.5,1.93,88.86},
+        {202.98,68.6,.52,87.1}
     };
     // Z: long barrel bonnet and a straight rising belt below a falling roof.
     inline constexpr FMark Zed[]={
@@ -123,8 +135,8 @@ namespace BodyBuck
         {-157.,96.5,2.57,91.55},{-127.5,95.64,3.5,92.25},{-98.,94.7,3.26,91.9},
         {-64.,93.4,2.3,90.05},{-19.,92.7,1.18,88.7},{26.,92.76,1.4,88.25},
         {57.,93.86,2.42,89.26},{91.,91.8,3.4,91.15},{127.5,87.64,4.19,92.25},
-        {151.,84.6,3.64,91.9},{174.,78.2,3.5,90.7},{199.,66.4,2.5,88.25},
-        {213.29,60.2,1.6,86.6}
+        {151.,84.6,3.64,91.9},{174.,78.9,3.26,90.7},{199.,71.1,2.18,88.25},
+        {213.29,66.6,1.21,86.6}
     };
     // Fastback: straight high wing rail, spring out into the rear quarter,
     // a short kick at the end of the deck and a low horizontal leading edge.
@@ -133,8 +145,8 @@ namespace BodyBuck
         {-183.,103.5,2.69,94.65},{-151.,102.1,3.5,95.79},{-126.,100.,3.6,95.69},
         {-87.,98.1,2.7,93.94},{-53.,97.,1.99,92.2},{-6.,96.25,1.82,91.61},
         {47.,96.82,1.9,92.8},{78.,96.7,2.27,93.73},{112.,95.61,2.9,95.41},
-        {135.95,93.8,3.15,95.8},{162.,90.67,3.0,95.34},{187.,83.1,2.19,93.67},
-        {214.,75.96,1.73,92.65},{236.46,74.17,1.28,91.27}
+        {135.95,93.8,3.15,95.8},{162.,90.67,3.0,95.34},{187.,85.1,1.84,93.67},
+        {214.,80.6,.79,92.65},{236.46,78.14,.33,91.27}
     };
     // G87: square, flared wings, near-level boot, notchback rear light.
     inline constexpr FMark Two[]={
@@ -161,8 +173,8 @@ namespace BodyBuck
         {-177.,112.21,1.81,94.6},{-153.,109.38,2.36,94.96},{-136.75,103.5,2.4,95.08},{-103.,101.1,1.4,94.82},
         {-71.,99.3,1.09,92.41},{-32.,98.3,1.18,91.22},{18.,97.35,1.34,90.97},
         {55.,96.94,1.4,91.59},{94.,95.12,2.4,94.37},{117.,92.92,3.,94.95},
-        {136.75,90.8,3.23,95.08},{164.,87.36,3.19,94.38},{191.,82.3,2.34,92.96},
-        {214.,76.8,1.1,91.63},{230.67,74.63,.89,89.75}
+        {136.75,90.8,3.23,95.08},{164.,87.36,3.19,94.38},{191.,82.45,2.16,92.96},
+        {214.,78.21,.98,91.63},{230.67,75.8,.56,89.75}
     };
     // ZN8: broad arch peaks and a rounded fall from bonnet to grille,
     // swept-up tail below the lip of the boot.
@@ -170,9 +182,9 @@ namespace BodyBuck
         {-220.65,87.64,.49,83.95},{-204.,90.,1.18,85.1},{-191.,94.98,1.54,86.3},
         {-162.,98.01,3.58,88.36},{-128.75,93.8,5.15,89.12},{-105.,92.35,4.4,88.45},
         {-76.,90.85,3.26,85.43},{-38.,89.48,1.72,83.73},{9.,88.6,1.18,83.18},
-        {43.,88.25,2.,84.04},{77.,88.25,3.13,86.45},{101.,85.89,5.7,88.36},
-        {128.75,81.22,6.64,89.12},{151.,78.68,6.7,88.48},{175.,72.37,5.34,86.78},
-        {191.,64.93,3.48,85.02},{209.996,57.4,2.52,83.47}
+        {43.,88.25,2.,84.04},{77.,88.25,3.13,86.45},{101.,85.89,5.14,88.36},
+        {128.75,81.22,5.56,89.12},{151.,78.68,5.28,88.48},{175.,73.56,4.44,86.78},
+        {191.,69.55,3.21,85.02},{209.996,64.71,2.29,83.47}
     };
     static_assert(FRun(Supra).Valid() && FRun(Zed).Valid() && FRun(Fastback).Valid()
         && FRun(Two).Valid() && FRun(Cayman).Valid() && FRun(Civic).Valid() && FRun(EightSix).Valid());

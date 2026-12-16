@@ -39,14 +39,14 @@ namespace HeroRoad
             if(P.Type==EPort::Frame)
             {
                 const double T=FMath::Abs(U);
-                return {.180-.011*T+.465*Sat((T-.792)/.208),
-                        .851-.025*T-.183*Sat((T-.684)/.316)};
+                return {.161-.009*T+.385*Sat((T-.792)/.208),
+                        .881-.030*T-.199*Sat((T-.684)/.316)};
             }
             if(P.Type==EPort::BladeLamp)
             {
                 const double T=P.Tilt>0.?S:1.-S;
-                return {.823-.122*Sat(T/.253)+.030*T+.023*Sq(Sq(T)),
-                        .830+.150*T-.009*Ease((T-.957)/.043)};
+                return {.802-.091*Sat(T/.229)+.039*T+.051*Sq(T),
+                        .821+.158*T-.013*Ease((T-.961)/.039)};
             }
             if(P.Type==EPort::Cooler)
             {
@@ -62,25 +62,33 @@ namespace HeroRoad
             if(P.Type==EPort::UpperCore)
             {
                 const double T=FMath::Abs(U);
-                return {.624+.004*T,.826-.013*T-.173*Ease((T-.882)/.118)};
+                return {.641+.007*T,.791-.011*T-.094*Ease((T-.883)/.117)};
             }
             if(P.Type==EPort::LowerCore)
             {
                 const double T=FMath::Abs(U);
-                return {.091+.038*Sat((T-.872)/.128),.449-.025*T-.044*Ease((T-.958)/.042)};
+                return {.086+.048*Sat((T-.895)/.105),.427+.014*T-.033*Ease((T-.963)/.037)};
             }
             if(P.Type==EPort::RunningCells)
             {
                 const double T=P.Tilt>0.?S:1.-S;
-                return {.368-.031*Sat(T/.22)+.004*T+.064*Sat((T-.761)/.239),
-                        .380+.067*Sat(T/.206)+.009*T-.015*Sat((T-.768)/.232)};
+                return {.423-.015*Sat(T/.15)+.094*T-.013*Ease((T-.866)/.134),
+                        .436+.049*Sat(T/.202)+.074*T-.047*Ease((T-.879)/.121)};
             }
             if(P.Type==EPort::MainLamp)
             {
                 const double T=P.Tilt>0.?S:1.-S;
                 // Lower projector pocket, hard knee and long fender tip.
-                return {.646-.052*T+.339*Sat((T-.554)/.446)+.022*Ease((.118-T)/.118),
-                        .697+.272*T+.086*FMath::Sin(PI*T)};
+                return {.674+.057*T+.193*Ease((T-.477)/.523)+.012*Ease((.122-T)/.122),
+                        .741+.241*T+.047*FMath::Sin(PI*T)};
+            }
+            if(P.Type==EPort::Plate)
+            {
+                // A plate recess has short vertical sides, not two points.
+                // Keep the curved lip and the bumper on the same contour.
+                const double Corner=Sat((FMath::Abs(U)-.851)/.149);
+                const double Radius=H*(.746+.254*FMath::Sqrt(1.-Corner*Corner));
+                return {C-Radius,C+Radius};
             }
             const double End=Ease((FMath::Abs(U)-.698)/.302);
             // Corner bevels taper to the tip just like the port itself.
@@ -92,7 +100,7 @@ namespace HeroRoad
         {
             const bool Ring=Interiors.size() && Interiors.begin()->Type==EPort::TailRing;
             const int32 W=Ring?33:FMath::Clamp(int32(FMath::Abs(Right-Left)*49.)+1,12,51);
-            const int32 H=Ring?6:(Cap-Floor<.4?7:12);
+            const int32 H=Ring?9:(Cap-Floor<.4?7:12);
             const auto Param=[&](int K){return .5-.5*FMath::Cos(PI*K/(W-1.));};
             const auto End=[&](double S,double V){return FVector(Front?Skin.Front:Skin.Rear,FMath::Lerp(Left,Right,S),V);};
             if(Interiors.size()==0) {
@@ -546,7 +554,7 @@ namespace HeroRoad
             // A single continuous fascia carries the lower and upper ports
             // in the same columns and the lip passes *under* the air curtain.
             TArray<FMouth> Openings;
-            Openings.Add({-56,56,{EPort::Frame,.178,.847,0.,2.}});
+            Openings.Add({-62,62,{EPort::Frame,.161,.881,0.,2.}});
             Openings.Add({-11,11,{EPort::Vent,.881,.916,0.,5.2}});
             for(int S:{-1,1})
             {
@@ -554,9 +562,9 @@ namespace HeroRoad
                     Openings.Add({S<0?-R:L,S<0?-L:R,P});
                 };
                 Port(13,35,{EPort::Vent,.878,.916,-S*.004,4.7});
-                Port(89,99,{EPort::Curtain,.118,.417,S*.01,2.});
-                Port(59,94,{EPort::Cooler,.214,.639,S*.01,2.});
-                Port(46,97,{EPort::BladeLamp,.701,.975,S*.01,2.});
+                Port(90,99,{EPort::Curtain,.118,.417,S*.01,2.});
+                Port(63,94,{EPort::Cooler,.214,.639,S*.01,2.});
+                Port(45,98,{EPort::BladeLamp,.701,.975,S*.01,2.});
             }
             PressNose(Openings,Paint);
             for(double S:{-1.,1.})
@@ -572,12 +580,12 @@ namespace HeroRoad
         void GtrFront(FColor Paint)
         {
             TArray<FMouth> Openings;
-            Openings.Add({-58,58,{EPort::LowerCore,.091,.449,0.,2.}});
-            Openings.Add({-54,54,{EPort::UpperCore,.624,.826,0.,2.}});
+            Openings.Add({-59,59,{EPort::LowerCore,.086,.441,0.,2.}});
+            Openings.Add({-57,57,{EPort::UpperCore,.641,.791,0.,2.}});
             for(int S:{-1,1})
             {
-                Openings.Add({S<0?-94:62,S<0?-62:94,{EPort::RunningCells,.334,.463,S*.01,4.9}});
-                Openings.Add({S<0?-97:57,S<0?-57:97,{EPort::MainLamp,.665,.967,S*.01,2.}});
+                Openings.Add({S<0?-98:76,S<0?-76:98,{EPort::RunningCells,.409,.559,S*.01,4.9}});
+                Openings.Add({S<0?-98:65,S<0?-65:98,{EPort::MainLamp,.674,.982,S*.01,2.}});
             }
             PressNose(Openings,Paint);
             for(double S:{-1.,1.})
@@ -588,16 +596,14 @@ namespace HeroRoad
                 for(bool Upper:{true,false})
                 {
                     M.Patch(4,13,[&](int J,int K){
-                        const double U=S*((Upper?.395:.413)+(S<0.?3-J:J)*.013);
-                        const double V=FMath::Lerp(Upper?.633:.111,Upper?.804:.426,K/12.);
+                        const double U=S*((Upper?.534:.515)+(S<0.?3-J:J)*.011);
+                        const double V=FMath::Lerp(Upper?.645:.110,Upper?.767:.430,K/12.);
                         return Skin.Face(true,U,V,1.48+.46*Sq(J-1.5));
                     },Lower);
                 }
-                for(int I=0;I<3;++I)
-                {
-                    const double H=.159+I*.09;
-                    M.Line(Skin.Face(true,S*.458,H,1.81),Skin.Face(true,S*.545,H,1.8),X,.332,Seal);
-                }
+                // The small DRL banks, not grille slats, sit outside
+                // the main port. The port's two vanes are set back.
+
                 // Reflector at the outer fender return.
                 M.Patch(4,18,[&](int J,int K){
                     const double T=(S<0.?K:17-K)/17.;

@@ -1,5 +1,12 @@
 # HANDOFF.md — 現在状態
 
+## フリーカメラの右ドラッグ視点（2026-12-16、master 統合・配布版反映済み）
+
+- 既存の自由カメラ（X、WASD/QE移動）はそのままで、マウスキャプチャ視点を右ボタン長押しドラッグに置き換えた。キャプチャ関連（`SetFreeMouseCapture`、`bFreeLookCaptured`、設定・戻る確認の復元、Tick監視）は全廃し、Esc は1回で退出。視点は MouseX/MouseY 軸イベントを右ボタン保持中だけ適用する（`CabinMouseX/Y` の自由カメラ分岐）。座標取得（`GetMousePosition`）はこのHUD構成で常に失敗したため不採用（診断ログで確認、除去済み）。
+- 検証: Editor/Shipping ビルド成功。Shipping 実機（実入力＋`-SimAppLiveCameraReport`）で、W 2秒移動=約50m（25 m/s）、ボタンなし移動では視点不変、右ドラッグ600px右/120px下で yaw +131.6°/pitch -24.3°（約0.22°/px、係数は `.065/.06`）を確認。証拠は `target/freecam-right-drag/`（スクリプトとCSV）。`cargo test --release` 全合格。
+- ホイールズームも追加済み: 自由カメラ中のホイールで焦点距離を 8〜300mm に変更（1ノッチ≈×1.18）。Shipping実機で 35→80.07mm（5ノッチ上）と逆方向を確認。
+- 統合と配布（2026-12-16、ユーザー指示「変更済みのものは全て反映」）: master を `feat/freecam-right-drag` へマージ（競合なし、結合 `7f062eb1`）して master へ fast-forward 統合。`cargo test --release` 全合格。正規版 `dist/RaceSpectator`（`SOURCE_COMMIT.txt` = `7f062eb1`、QAアーカイブ `target/app1/package_Shipping_a7f32be4db744ebe88e88a7cd91f39c5`）へ反映し、デスクトップショートカットを正規版（`-SimAppVenueWalls`）へ切替。直前の版 `dist/RaceSpectator-racecraft-526a9c77` は6時間猶予で保持。配布版60秒走行で待機0・一時停止0・正常終了（`target/freecam-reflect1216/live_camera.csv`）。結合後の自由カメラ実入力の再検証はこのセッションでウィンドウのフォアグラウンド・画面取得が得られず未実施（統合前の実機検証は `target/freecam-right-drag/`、結合差分でも自由カメラ関連の関数は無変更）。感度は150% DPI環境での実測合わせ（軸デルタは画面pxの約3.4倍で届く）。
+
 ## 放送実況の改善（2026-12-16、master 統合・配布版反映）
 
 - 事故（コースオフ・スピン・低速・リタイア・復帰）、カメラの2台の並走、部品を組み立てる文（差・順位）、熱い言い方、静かな時間帯の話題、レース後の振り返りを追加。音声バンクは1928本。契約と検証結果: `docs/broadcast-liveliness.md`。確認は `check_voice_semantics.py --broadcast cast.txt`。

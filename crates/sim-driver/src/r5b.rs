@@ -21,6 +21,8 @@ const JUMP_LIMIT: f64 = 1e-10;
 pub(crate) enum R5bOutcome {
     /// Monotone control polygon, finite span and handover jumps within 1e-10.
     Pass,
+    /// Independently bounded C2 preemptive handoff, not monotone settling.
+    HandoffPass,
     /// The polygon is not monotone (conservative: not proof of reversal).
     PolygonReject,
     /// A handover derivative jump exceeds the registered threshold.
@@ -102,6 +104,30 @@ impl R5b {
             j1,
             j2,
         }
+    }
+
+    /// Build a C2 handoff for a nearly settled path. The Bernstein hull
+    /// bounds any small initial excursion against the new target.
+    /// This does not change the registered monotone settling contract.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn build_handoff(
+        y: f64, d: f64, e: f64, target: f64, h: f64, max_span: f64, reserve: f64,
+    ) -> Option<Self> {
+        let side = if target >= y { 1.0 } else { -1.0 };
+        let mut c = Self::build(0.0, y, d, e, target, h, side, max_span);
+        if !reserve.is_finite() || reserve < 0.0
+            || c.outcome == R5bOutcome::SpanInvalid
+            || !c.p.iter().all(|p| p.is_finite()
+                && *p >= y.min(target) - reserve && *p <= y.max(target) + reserve)
+        {
+            return None;
+        }
+        let (j1, j2) = jumps(&c.p, h, d, e);
+        if !(j1.abs_le(JUMP_LIMIT) && j2.abs_le(JUMP_LIMIT)) {
+            return None;
+        }
+        c.outcome = R5bOutcome::HandoffPass;
+        Some(c)
     }
 
     /// Value and derivatives with respect to u, deterministic, no FMA.
@@ -365,5 +391,44 @@ mod tests {
                 assert!(qs_u.is_finite());
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod handoff_tests {
+    use super::*;
+
+    #[test]
+    fn new_handoff_preserves_c2_and_bounds_opposing_residual() {
+        for (q, d, e) in [
+            (0.152606, -0.001320, -0.000043),
+            (0.146831, -0.001490, -0.000038),
+            (0.160000, -0.001220, -0.000047),
+        ] {
+            let target = 3.0;
+            let h = 145.0;
+            let c = R5b::build_handoff(q, d, e, target, h, 400.0, 0.16).expect("bounded residual");
+            assert_eq!(c.outcome, R5bOutcome::HandoffPass);
+            assert_eq!(R5b::build(0.0, q, d, e, target, h, 1.0, 400.0).outcome,
+                R5bOutcome::PolygonReject);
+            let (y0, d0, e0) = c.eval(0.0);
+            assert_eq!(y0.to_bits(), q.to_bits());
+            assert!((d0 - d).abs() < 1e-12 && (e0 - e).abs() < 1e-12);
+            assert_eq!(c.eval(h), (target, 0.0, 0.0));
+            assert_eq!(c.eval(h + 12.0), (target, 0.0, 0.0));
+            for n in 0..=400 {
+                let (y, dy, ddy) = c.eval(h * n as f64 / 400.);
+                assert!((q - 0.16..=target + 0.16).contains(&y));
+                assert!(dy.is_finite() && ddy.is_finite());
+            }
+        }
+    }
+
+    #[test]
+    fn handoff_rejects_real_sweeping_motion_and_false_reserve() {
+        assert!(R5b::build_handoff(0.15, -0.043, -0.001, 3.0, 145.0, 400.0, 0.16).is_none());
+        assert!(R5b::build_handoff(0.15, -0.00149, -0.00003, 3.0, 145.0, 400.0, 0.00).is_none());
+        assert!(R5b::build_handoff(0.15, -0.00149, -0.00003, 3.0, 145.0, 140.0, 0.16).is_none());
+        assert!(R5b::build_handoff(0.15, -0.00149, -0.00003, 3.0, 145.0, 400.0, f64::NAN).is_none());
     }
 }

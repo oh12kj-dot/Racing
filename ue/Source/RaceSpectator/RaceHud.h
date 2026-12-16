@@ -105,9 +105,8 @@ struct FHudModel
 	FString PipLabel;
 	TWeakObjectPtr<UTextureRenderTarget2D> PipTarget;
 
-	// Free camera (key X): hint line and mouse-capture state for hit testing.
+	// Free camera (key X): hint line only (right-drag look needs no capture state).
 	bool bFreeCam = false;
-	bool bFreeLookCaptured = false;
 
 	FHudModel() { Rows.SetNum(MaxRows); }
 };

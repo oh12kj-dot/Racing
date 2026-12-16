@@ -347,13 +347,24 @@ pub(crate) fn traffic_ok(
     length: f64,
     reaction_time: f64,
 ) -> bool {
+    traffic_ok_lateral(ctx, snapshot, &LateralPath::Offset(*path), s, v, length, reaction_time)
+}
+
+pub(crate) fn traffic_ok_lateral(
+    ctx: &GeometryCtx<'_>,
+    snapshot: &TrafficSnapshot,
+    path: &LateralPath,
+    s: f64,
+    v: f64,
+    length: f64,
+    reaction_time: f64,
+) -> bool {
     let age = snapshot.age_ticks().unwrap_or(0) as f64 * SIM_DT;
-    let lateral = LateralPath::Offset(*path);
     let report = check_traffic(
         ctx,
         &TrafficQuery {
             snapshot,
-            path: &lateral,
+            path,
             start_s: ctx.track.wrap_s(s + v * age),
             length,
             speed: v,

@@ -191,7 +191,7 @@ void SRaceHud::Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel
 	ChildSlot
 	[
 		SNew(SOverlay)
-        .Visibility_Lambda([M=Model]() { return !M->bShowRaceHud && !M->bShowBoard ? EVisibility::Collapsed : (M->bCockpitMouseCaptured || M->bFreeLookCaptured) ? EVisibility::HitTestInvisible : EVisibility::SelfHitTestInvisible; })
+        .Visibility_Lambda([M=Model]() { return !M->bShowRaceHud && !M->bShowBoard ? EVisibility::Collapsed : M->bCockpitMouseCaptured ? EVisibility::HitTestInvisible : EVisibility::SelfHitTestInvisible; })
 		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(24.f, 24.f)
 		[
 			SNew(SVerticalBox)
@@ -367,7 +367,7 @@ void SRaceHud::Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel
             [
                 SNew(STextBlock).Font(Font(11)).ColorAndOpacity(TextColor)
                 .Text_Lambda([M=Model]() { return FText::FromString(M->bFreeCam
-                    ? TEXT("自由カメラ [X]  WASD/QE：移動  マウス：視点  Shift：加速  Esc/X：戻す")
+                    ? TEXT("自由カメラ [X]  WASD/QE：移動  右ドラッグ：視点  ホイール：ズーム  Shift：加速  Esc/X：戻す")
                     : M->bCockpitMouseCaptured
                     ? TEXT("マウス：見回す  Tab：HUD  Esc：カーソル  R：視点リセット") : TEXT("Tab：HUD／マウス操作  R：視点リセット")); })
             ]
@@ -799,7 +799,7 @@ TSharedRef<SWidget> SRaceHud::MakeHelp()
 		{TEXT("I"), TEXT("コクピット視点（もう一度で解除）")},
         {TEXT("右ドラッグ / R"), TEXT("コクピットで見回す / 視点を戻す")},
 		{TEXT("V"), TEXT("近接観察（選択中の車を周回、もう一度で解除）")},
-		{TEXT("X"), TEXT("自由カメラ（WASD/QE＋マウス、もう一度で解除）")},
+		{TEXT("X"), TEXT("自由カメラ（WASD/QE＋右ドラッグ＋ホイールズーム、もう一度で解除）")},
 		{TEXT("P"), TEXT("子画面オンボードを表示 / 非表示")},
 		{TEXT("A"), TEXT("自動の TV 中継に戻す")},
 		{TEXT("再生"), nullptr},
