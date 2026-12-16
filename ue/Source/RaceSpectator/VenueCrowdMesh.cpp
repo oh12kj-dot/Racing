@@ -608,9 +608,11 @@ bool FVenueCrowdHWRTTest::RunTest(const FString&)
 }
 #endif
 
+// Disabled: the RT-debug BaseColor harness returns black even for a stock ProceduralMeshComponent
+// (control run 2026-12-16), so it cannot judge RT material binding. Re-enable once the harness works.
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS && RHI_RAYTRACING
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVenueCrowdHWRTMaterialTest, "RaceSpectator.Crowd.HWRTMaterial",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::Disabled)
 
 bool FVenueCrowdHWRTMaterialTest::RunTest(const FString&)
 {
