@@ -172,7 +172,15 @@ fn main() {
                             ..stock
                         }
                     }
-                    3 => choose(arm, stock, &mut ground, wake),
+                    3 if world
+                        .driver(VehicleId(0))
+                        .unwrap()
+                        .pedal_restrictions()
+                        .throttle
+                        == sim_driver::PedalRestriction::TractionLimit =>
+                    {
+                        choose(arm, stock, &mut ground, wake)
+                    }
                     _ => stock,
                 };
                 ratio = ratio.max(p.throttle);
