@@ -157,8 +157,8 @@ submitted to the planner. We hold the same measured longitudinal speed
 against all three paths to isolate geometry; we neither accelerate nor
 remove any actual brake. Output checks body/paint, curve and stock-profile
 capacity and relative traffic footprints on one common sampled clock.
-Heading is a native trajectory heading-plus-relative-slope approximation,
-and longer forecasts under the observed velocities and the 2m/s² bounding
+Use the same heading transform atan(tan(reference heading) + offset slope).
+Longer forecasts under the observed velocities and the 2m/s² bounding
 allowance can reject a maneuver that becomes available later. This is a
 screen, not a proof that no safe physical action exists. No hidden truth of
 a peer's future steer/speed was used.
@@ -173,26 +173,31 @@ seed547197 e84a0ad99a6a410196039bb1a3259575a5fd56ae79de5755246ada41518a11a0.
 |---|---:|---:|---:|---:|
 | GT3 5L 42 | 20 | 8 / 9 | 3 | 0 |
 | GT3 5L 547197 | 21 | 9 / 9 | 1 | 0 |
-| GT3 5L 40493 | 24 | 14 / 13 | 3 | 0 |
-| GT3 8L 66231 | 22 | 10 / 9 | 3 | 0 |
+| GT3 5L 40493 | 24 | 14 / 13 | 2 | 0 |
+| GT3 8L 66231 | 22 | 10 / 9 | 2 | 0 |
 
 At seed42 #2, absolute 834, s280.120, actual 156.66km/h; the ordinary
 first response yields equal 0.628s predicted protected side-by-side time
 for both. The longer alternate would have more nominal side-by-side time
-(1.338 to 1.604s), but on the same viewed #1 velocity and footprint it
-fails both inherited terminal sweeps (physical-box margins -10.58m).
+(1.342 to 1.642s), but on the same viewed #1 velocity and footprint it
+fails both inherited terminal sweeps (physical-box margins -13.12m).
 Independent seed547197 #2, abs827, s280.065, actual 159.13km/h gives
-0.584s both, and a longer 1.552 to 1.652s conditional outcome with margin
--9.30m. They are not safe overtakes. Cleared controls (e.g. seed42 #3
-abs856) preserve both full paths with +1.94m ordinary traffic margin, but
+0.584s both, and a longer 1.557 to 1.624s conditional outcome with margin
+-11.61m. They are not safe overtakes. Cleared controls (e.g. seed42 #3
+abs856) preserve both full paths with +1.37m ordinary traffic margin, but
 zero alongside time, and no material overtaking intent. The genuinely
 occupied control seed547197 #4 abs902 keeps the same native brake (1.47%
 at that instant; an active TrafficSafety target), and rejects the alternate
 in its first prefix. Further true native braking exists in 27/87 accepted
 samples at this exact merge decision above 12% brake, so “lane clear at
 the origin” must not be confused with “hold/accelerate/no need to brake”.
-Retained prefix and terminal use identical perceived geometry clock; old
-zero is never modified by a failed proposal.
+Measured ego and peer clocks are advanced independently to the same
+decision epoch (own preview delay is ceil(reaction / SIM_DT), peer age
+comes from TrafficSnapshot). Start of future zero now truly follows the
+proposed response interval measured at the decision epoch. This corrects
+a provisional 10-dual-clear count to eight. All 149,760 CSV lines across
+replays are byte-identical before vs after adding corrected diagnostics.
+Old zero is never modified by a failed proposal.
 
 The earliest branch therefore cannot be improved by a blind defer timer or
 an unconditional zero-to-side substitution, even using actual observed
@@ -204,3 +209,28 @@ two-side capacity nor a certified faster path to an overtake. Further shadow
 work should validate this rolling control contract from measured prediction
 errors and actual wheel/brake changes, not relax the whole-route guard just
 for the affected car. No opt-in implementation or desktop changes.
+
+
+### Peer forecast calibration, no changes to the guard
+
+Raw trace `zeroClocks` is replayed with the peer age plus the future time
+since decision. Actual CSV truth is used only offline to score residual,
+never for a simulated driver's release authority. At each driver's own
+reaction horizon, the observed-station/velocity predictor's longitudinal
+median absolute error is .611–.679m by case, p90 1.31–1.76m. Lateral p90
+.318–.387m. At decision +1s, longitudinal p90 is 5.32–6.85m and lateral
+1.02–1.34m. The 2m/s²-only uncertainty term alone is not a coverage claim
+(it omits deterministic pad and tracking tolerance; do not shrink it).
+Transporting today's observed offset along the nominal solo trajectory
+does not improve lateral p90 on the same eligible peers at reaction or
+1s in any of the four cases. This rejects another universal reference-line
+forecast, not physically observed braking or any known occupied corridor.
+
+A next architecture cycle should compare actual observed recent speed
+changes (already available via LeadModel) vs constant speed on the *same
+decision clock*, and pass those reachable tubes to each admissible
+steer/pace combination. Failed/expired combined proposals should preserve
+native speed bounds and choose an already-proved non-increasing-risk path,
+not restart a shaping sweep. With no independently verified useful native
+candidate this remains a design requirement; do not steer or pre-empt
+brake yet.

@@ -1734,7 +1734,7 @@ impl Driver {
                         // interval, no open-loop drive action or extension is granted.
                         let age=view.snapshot().age_ticks().unwrap_or(0) as f64*crate::SIM_DT;
                         let horizon=age+self.model.reaction_time;
-                        let dh=v*horizon;
+                        let dh=v*(self.perception.preview_delay_ticks() as f64*crate::SIM_DT+horizon);
                         let ret=crate::planner::offset_transition_length(-lane.g(x+dh).0,v,self.model.reaction_time,envelope);
                         postponed.merge=Some(LaneMerge{x_m:x+dh,l_m:ret,target:0.});
                         let paths=[LateralPath::Lane(zero),LateralPath::Lane(lane),LateralPath::Lane(postponed)];
@@ -1749,7 +1749,7 @@ impl Driver {
                                 let (lo,hi)=obs.corridor.white_bounds(at);
                                 let vp=obs.speed_profile.v_at(at);
                                 let ref_t=obs.trajectory.t_at(at);
-                                let guide=paths.map(|p|[ref_t+p.dt(obs.track,at),p.dt1(obs.track,at)+obs.trajectory.heading_offset_at(at),p.kappa_path(obs.track,obs.trajectory,at)]);
+                                let guide=paths.map(|p|[ref_t+p.dt(obs.track,at),(p.dt1(obs.track,at)+obs.trajectory.heading_offset_at(at).tan()).atan(),p.kappa_path(obs.track,obs.trajectory,at)]);
                                 [ds,lo,hi,vp,envelope.max_lat_accel(v.min(vp),0.,1.,1.),ref_t,
                                     guide[0][0],guide[0][1],guide[0][2],guide[1][0],guide[1][1],guide[1][2],
                                     guide[2][0],guide[2][1],guide[2][2]]

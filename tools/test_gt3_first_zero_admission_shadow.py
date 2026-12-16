@@ -1,4 +1,4 @@
-import json
+import json,math
 import unittest
 from pathlib import Path
 import numpy as np
@@ -10,7 +10,7 @@ class FirstZero(unittest.TestCase):
     cls.rows=json.loads((Path(__file__).parent/'fixtures/gt3_first_zero_admission.json').read_text(encoding='utf8'))
  def read(self,key):
     v,r,p=(np.asarray(q) for q in self.rows[key])
-    return v,r,p,v[5]+v[6],(v[10]+v[11])/v[4]-v[5]
+    return v,r,p,v[5]+v[6],(v[10]+v[11])/v[4]-math.ceil(v[6]*60.)/60.
 
  def test_observed_abreast_prefix_and_unchanged_inherited_fallback_is_not_terminally_clear(self):
     v,r,p,prefix,terminal=self.read('42/834/2')
@@ -29,6 +29,18 @@ class FirstZero(unittest.TestCase):
     a=sweep(v,r,p,terminal,0); b=sweep(v,r,p,terminal,2)
     self.assertGreater(min(a[:5]),0); self.assertGreater(min(b[:5]),0)
     self.assertEqual((a[-1],b[-1]),(0.,0.))
+
+ def test_own_and_peer_timestamps_refer_to_distinct_origins(self):
+    # Same speed but a younger peer report. Treating both as young
+    # wrongly leaves a full clear gap; advancing own separately puts
+    # the bodies at the same physical station, so the sweep rejects.
+    v=np.array([300,1,280,0,40,.1,.6,2.25,1.,60.,44.,60.,1.,1.])
+    r=np.zeros((120,15)); r[:,0]=np.arange(120)
+    r[:,1:5]=[-8.,8.,60.,12.]
+    peer=np.asarray([[2,20,0,40,0,2.25,1.,0.]])
+    self.assertLess(sweep(v,r,peer,.05,2)[3],-2.3)
+    v[6]=.1
+    self.assertGreater(sweep(v,r,peer,.05,2)[4],5.)
 
  def test_future_occupied_on_independent_alongside_control(self):
     v,r,p,prefix,terminal=self.read('547197/827/2')

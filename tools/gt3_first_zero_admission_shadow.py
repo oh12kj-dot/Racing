@@ -16,8 +16,11 @@ def native_rows(path):
 def sweep(vals,r,p,h,idx):
     _,_,_,own_y,v,age,reaction,hl,hw,*_=vals
     times=np.linspace(0,h,max(2,math.ceil(60*h)+1))
+    own_age=math.ceil(reaction*60.)/60.
     time=age+times
-    ds=v*time
+    ego_time=own_age+times
+    ds=v*ego_time
+    box_age=np.maximum(time,ego_time)
     if ds[-1]>r[-1,0]:return None
     y,yaw,k=[np.interp(ds,r[:,0],r[:,i]) for i in range(6+idx*3,9+idx*3)]
     lo,hi,vprofile,lat=[np.interp(ds,r[:,0],r[:,i]) for i in range(1,5)]
@@ -25,15 +28,15 @@ def sweep(vals,r,p,h,idx):
     el=hl*abs(np.cos(yaw))+hw*abs(np.sin(yaw))
     ew=hw*abs(np.cos(yaw))+hl*abs(np.sin(yaw))
     paint=np.min(np.minimum(y-lo-ew,hi-y-ew))
-    grip=np.min(lat-v*v*abs(k))
+    grip=np.min(.95*lat-v*v*abs(k))
     pace=np.min(vprofile-v)
     if len(p)==0:return paint,grip,pace,99.,99.,0,0.
     L=p[:,5]*abs(np.cos(p[:,7]))+p[:,6]*abs(np.sin(p[:,7]))
     W=p[:,6]*abs(np.cos(p[:,7]))+p[:,5]*abs(np.sin(p[:,7]))
-    longitudinal=p[:,1:2]+(p[:,3:4]-v)*time
+    longitudinal=p[:,1:2]+p[:,3:4]*time-ds
     lateral=p[:,2:3]+p[:,4:5]*time-y
-    lon=abs(longitudinal)-L[:,None]-el-time**2
-    lat=abs(lateral)-W[:,None]-ew-time**2
+    lon=abs(longitudinal)-L[:,None]-el-box_age**2
+    lat=abs(lateral)-W[:,None]-ew-box_age**2
     both=np.maximum(lon,lat)
     protected=np.maximum(lon-10.,lat-1.)
     # Qualified pair-abreast duration (neither physically overlaps nor is
@@ -59,7 +62,7 @@ def run(path,csv_path):
         if not clear or not fresh or car in seen:continue
         seen.add(car)
         prefix=vals[5]+vals[6]
-        terminal=(vals[10]+vals[11])/vals[4]-vals[5]
+        terminal=(vals[10]+vals[11])/vals[4]-math.ceil(vals[6]*60.)/60.
         outcomes=[sweep(vals,route,peers,prefix,i) for i in (0,1,2)]
         finish=[sweep(vals,route,peers,terminal,i) for i in (0,2)]
         row=parents.get((tick,car),())
