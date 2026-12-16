@@ -1,9 +1,8 @@
 //! REJOIN-1 (Phase 5 Amendment 4 §4, `docs/rejoin.md`): the off-track rejoin.
 //!
-//! A per-driver state machine. It reads only the perceived self (station, offset, speed,
-//! heading) and the delayed `TrafficView`, and acts only through the permitted controls: the
-//! steering command and the Planner's absolute speed cap. Without an entry condition nothing
-//! changes, so an on-track run is bitwise unchanged.
+//! A per-driver state machine. It reads the perceived self, the driver's own flag,
+//! tactile divider contact, and the delayed `TrafficView`. It acts via normal driving
+//! controls, never a pose correction. Without an entry condition nothing changes.
 
 use sim_math::DetMath;
 use crate::lateral::engagement_bounds;
@@ -104,9 +103,11 @@ pub(crate) enum Drive {
     Roll,
     /// Gravel Crawl: gear 1, clutch 0, fixed throttle, steering limited.
     Crawl,
-    /// Back away from an off-track obstruction; brake before returning to first.
+    /// Back away from an obstruction; brake before returning to first.
     BackOut,
     Arrest,
+    /// Stay braked at a confirmed divider until the complete manoeuvre has room.
+    WaitForGap,
     /// Latched end state: throttle 0, brake 1, steer 0, gear 1.
     Beached,
 }
@@ -191,12 +192,22 @@ impl AttitudeCycle {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum ReverseSpace {
+    Runoff,
+    Shoulder,
+    Divider,
+}
+
+const REVERSE_TICKS: u32 = 240;
+const ARREST_TICKS: u32 = 24;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum BackOut {
     #[default]
     Ready,
-    Moving { remaining: u32, steer: f64, shoulder: bool },
-    Arrest(u32),
+    Moving { remaining: u32, steer: f64, space: ReverseSpace },
+    Arrest { remaining: u32, divider: bool },
     Done,
 }
 
@@ -205,6 +216,9 @@ enum BackOut {
 pub(crate) struct Rejoin {
     active: bool,
     pub(crate) close_runoff_escape: bool,
+    pub(crate) divider_flagged: bool,
+    pub(crate) divider_contact: bool,
+    divider_ticks: u32,
     back_out: BackOut,
     turn_origin: Option<(f64, u32)>,
     clear_ticks: u32,
@@ -348,6 +362,7 @@ impl Rejoin {
             self.commit_ticks = 0;
             self.was_blocked = false;
             self.back_out = BackOut::Ready;
+            self.divider_ticks = 0;
             self.turn_origin = None;
             self.age = 0;
             self.crawling = false;
@@ -409,11 +424,28 @@ impl Rejoin {
         let mut negative_t_busy = false;
         let mut room_behind = short.is_some();
         let mut shoulder_clear = short.is_some();
+        // Reserve the remaining reverse time plus arrest, sight delay and a
+        // forward turn. Do not start or continue on a held/dead-reckoned view.
+        let divider_horizon = match self.back_out {
+            BackOut::Ready if self.divider_contact => 4.0 + f64::from(REVERSE_TICKS) / TICKS_PER_S,
+            BackOut::Moving { space: ReverseSpace::Divider, remaining, .. } => {
+                4.0 + f64::from(remaining) / TICKS_PER_S
+            }
+            BackOut::Arrest { divider: true, .. } => 4.0,
+            _ => 0.0,
+        };
+        let mut divider_clear = self.divider_flagged && short.is_some() && divider_horizon > 0.0;
         let mut fast_attitude_clear=true;
         for c in cars {
             // Include the other side of the track and immediate closing traffic.
             let closing = (-c.ds.signum() * c.s_dot).max(0.0);
             room_behind &= c.ds.abs() > 20.0 + 2.5 * closing;
+            if divider_clear {
+                // Entire width, either direction, with a 40 m buffer and
+                // 4 m/s² acceleration allowance. Never assume others will yield.
+                let h = divider_horizon;
+                divider_clear = c.ds.abs() > 40.0 + h * closing + 2.0 * h * h;
+            }
             if self.close_runoff_escape {
                 // The fallback may reach the outer paved shoulder. Reserve the full
                 // reverse/brake manoeuvre and time for the approaching driver to see us.
@@ -633,9 +665,9 @@ impl Rejoin {
                 - (REJOIN_TC_MAX - 0.1) * speed_weight * bearing_weight.max(yaw_weight);
             throttle_cap = throttle_cap.min(turning_cap);
         }
-        // A car facing an obstruction, with its entire body off the road, has no
-        // forward turning radius. A low-speed reverse is allowed only within the
-        // run-off. Keep the turning side throughout, then stop before first gear.
+        // With a blocked nose there is no forward turning radius. Default
+        // recovery needs space off-track. The distinct, flagged divider case
+        // below needs physical contact and an empty section before backing up.
         let side = (p.t - 0.5 * (left + right)).signum();
         let clear = room_behind && !blocked && !gravel && outside && !overlap;
         let f = i.track.frame_at(s);
@@ -650,6 +682,31 @@ impl Rejoin {
         });
         let outside_heading = side * psi.dsin();
         let ordinary_room = d_in > 0.15 && margin > 1.0 && outside_heading > 0.8;
+        // At a narrow divider the nose meets the wall while the centre
+        // remains *inside* the paint. Require a near-square, settled impact;
+        // a brake hold replaces pushing the nose into the wall. Only one
+        // three-point turn is allowed in this incident, with no retry.
+        // On a radius >= 100 m the tangent departs by < 0.25 m over 7 m.
+        let supported = divider_horizon > 0.0 && !outside && f.curvature.abs() <= 0.01
+            && matches!(i.track.surface_at(TrackCoord::new(s, p.t)),
+                SurfaceKind::Asphalt | SurfaceKind::Kerb);
+        let near_edge = (p.t - 0.5 * (wl + wr)).abs() >= 0.5 * (wl - wr) - 0.6;
+        let settled = short.is_some_and(|q| q.speed.abs() < 0.12 && q.yaw_rate.abs() < 0.12);
+        let pinned = first && self.divider_contact && supported && near_edge && outside_heading > 0.95;
+        let protected = supported && divider_clear && !gate_hit && !overlap;
+        self.divider_ticks = if pinned && settled { self.divider_ticks.saturating_add(1) } else { 0 };
+        if pinned {
+            if self.divider_ticks >= 90 && protected {
+                self.back_out = BackOut::Moving {
+                    remaining: REVERSE_TICKS, steer: -side, space: ReverseSpace::Divider,
+                };
+                self.turn_origin = None;
+            } else {
+                drive = Drive::WaitForGap;
+                steer = 0.0;
+                throttle_cap = 0.0;
+            }
+        }
         // A long car can reach a wall before its whole body clears a narrow shoulder.
         // A retry still requires the existing measurable rotation and fresh gap.
         let shoulder = self.close_runoff_escape && (first || second) && !ordinary_room
@@ -660,33 +717,50 @@ impl Rejoin {
             && short.is_some_and(|q| q.speed.abs() < 0.12 && q.yaw_rate.abs() < 0.12)
         {
             self.turn_origin = first.then_some((psi, self.age));
-            self.back_out = BackOut::Moving { remaining: 240, steer: -side, shoulder };
+            let space = if shoulder { ReverseSpace::Shoulder } else { ReverseSpace::Runoff };
+            self.back_out = BackOut::Moving { remaining: REVERSE_TICKS, steer: -side, space };
         }
-        if let BackOut::Moving { remaining, steer: lock, shoulder } = self.back_out {
+        if let BackOut::Moving { remaining, steer: lock, space } = self.back_out {
             let v = short.map_or(0.0, |q| -q.speed);
             // Reserve body clearance, 250 ms sensing and 4 m/s² braking.
             let stopping = 0.32 + 0.25 * v.max(0.0) + 0.125 * v * v;
-            const MAX_SHOULDER_INTRUSION_M: f64 = 2.25;
-            let allowed = if shoulder { MAX_SHOULDER_INTRUSION_M } else { 0.0 };
-            if !clear || (shoulder && !shoulder_clear) || remaining == 0
-                || margin + allowed < stopping || outside_heading < 0.35 || v > 1.6
-            {
+            let divider = space == ReverseSpace::Divider;
+            let room = match space {
+                ReverseSpace::Runoff => clear && margin >= stopping,
+                ReverseSpace::Shoulder => shoulder_clear && clear && margin + 2.25 >= stopping,
+                ReverseSpace::Divider => {
+                    // Stay entirely on the original half even as the tail swings.
+                    // Project the whole swept radius, not a zero-yaw footprint.
+                    let radius = i.half_length.dhypot(i.half_width);
+                    protected && side == -lock && short.is_some_and(|q| {
+                        side * (q.t - 0.5 * (wl + wr)) > radius + stopping
+                    })
+                }
+            };
+            let min_outward = if divider { 0.55 } else { 0.35 };
+            if !room || remaining == 0 || outside_heading < min_outward || v > 1.6 {
                 if !clear {
                     self.turn_origin = None;
                 }
-                self.back_out = BackOut::Arrest(24);
+                self.back_out = BackOut::Arrest { remaining: ARREST_TICKS, divider };
             } else {
-                self.back_out = BackOut::Moving { remaining: remaining - 1, steer: lock, shoulder };
+                self.back_out = BackOut::Moving { remaining: remaining - 1, steer: lock, space };
                 steer = lock;
                 drive = Drive::BackOut;
                 throttle_cap = ((1.1 - v) * 0.35).clamp(0.0, 0.30);
             }
         }
-        if let BackOut::Arrest(left) = self.back_out {
+        if let BackOut::Arrest { remaining, divider } = self.back_out {
             steer = 0.0;
             drive = Drive::Arrest;
             throttle_cap = 0.0;
-            self.back_out = if left > 1 { BackOut::Arrest(left - 1) } else { BackOut::Done };
+            // A new threat or stale observation during an exposed manoeuvre
+            // keeps the car braked. Resume only after a fresh gap and standstill.
+            if remaining > 1 {
+                self.back_out = BackOut::Arrest { remaining: remaining - 1, divider };
+            } else if !divider || (protected && settled) {
+                self.back_out = BackOut::Done;
+            }
         }
         self.last_command_cap = throttle_cap;
         Some(RejoinCommand {
@@ -916,6 +990,71 @@ mod tests {
             },
             cars.iter().copied(),
         )
+    }
+
+    #[test]
+    fn divider_recovery_needs_sustained_contact_and_space_on_both_sides() {
+        let f = fx();
+        let s = 165.58;
+        let p = self_at(&f, s, 6.94, 0.0, 1.646 - f.trajectory.heading_offset_at(s));
+        let i = RejoinInput {
+            tick: 0, grip: None, perceived: &p, track: &f.track, corridor: &f.corridor,
+            trajectory: &f.trajectory, half_length: 2.245, half_width: 1.022, rear_slip: 0.0,
+        };
+        let mut r = Rejoin::default();
+        let clear = |r: &mut Rejoin| r.update_attitude(&i, std::iter::empty(), Some(&p)).unwrap();
+        for _ in 0..150 {
+            assert_eq!(clear(&mut r).drive, Drive::Law, "not touching a divider");
+        }
+        r.divider_flagged = true;
+        r.divider_contact = true;
+        for _ in 0..89 {
+            assert_eq!(clear(&mut r).drive, Drive::WaitForGap, "still settling");
+        }
+        let almost = r;
+        r.divider_contact = false;
+        assert_eq!(clear(&mut r).drive, Drive::Law, "contact lost");
+        r.divider_contact = true;
+        assert_eq!(clear(&mut r).drive, Drive::WaitForGap, "must qualify again");
+        let peer = PerceivedCar {
+            id: 7, ds: -240.0, t: -5.0, s_dot: 60.0, t_dot: 0.0,
+            yaw_rel: 0.0, half_length: 2.4, half_width: 1.0,
+        };
+        r = almost;
+        for traffic in [
+            peer,
+            PerceivedCar { ds: 4.0, s_dot: 0.0, ..peer },
+            PerceivedCar { ds: 125.0, s_dot: -12.0, ..peer },
+        ] {
+            let held = r.update_attitude(&i, [traffic].into_iter(), Some(&p)).unwrap();
+            assert_eq!(held.drive, Drive::WaitForGap);
+            assert_eq!(held.throttle_cap, 0.0);
+        }
+        let mut stale = almost;
+        assert_eq!(stale.update_attitude(&i, std::iter::empty(), None).unwrap().drive,
+            Drive::WaitForGap, "missing fresh view");
+        let reversing = clear(&mut r);
+        assert_eq!(reversing.drive, Drive::BackOut);
+        assert!(reversing.steer < 0.0 && reversing.throttle_cap > 0.0);
+        let mut obstructed = r;
+        for _ in 0..45 {
+            assert_eq!(obstructed.update_attitude(&i, [peer].into_iter(), Some(&p)).unwrap().drive, Drive::Arrest);
+        }
+        assert_eq!(clear(&mut obstructed).drive, Drive::Arrest);
+        assert_eq!(clear(&mut obstructed).drive, Drive::Law);
+        let mut unflagged = r;
+        unflagged.divider_flagged = false;
+        assert_eq!(clear(&mut unflagged).drive, Drive::Arrest);
+        let mut fast = r;
+        let overspeed = PerceivedSelf { speed: -1.65, ..p };
+        assert_eq!(fast.update_attitude(&i, std::iter::empty(), Some(&overspeed)).unwrap().drive, Drive::Arrest);
+        let mut edge = r;
+        let close = PerceivedSelf { t: 3.0, speed: -1.0, ..p };
+        assert_eq!(edge.update_attitude(&i, std::iter::empty(), Some(&close)).unwrap().drive, Drive::Arrest);
+        assert_eq!(r.update_attitude(&i, std::iter::empty(), None).unwrap().drive, Drive::Arrest);
+        for _ in 0..660 {
+            assert_ne!(clear(&mut r).drive, Drive::BackOut, "only one attempt");
+        }
     }
 
     #[test]

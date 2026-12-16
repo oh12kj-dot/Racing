@@ -155,6 +155,34 @@ impl VenueWalls {
         Self { faces, tree }
     }
 
+    /// Near-contact with a real two-sided divider while essentially stationary.
+    /// Query the finite chassis and wall face (not an infinitely extended plane).
+    /// Limited to the track-facing side and a nearly square-on nose.
+    pub(crate) fn at_divider_nose(&self, car: &sim_vehicle::Vehicle) -> bool {
+        let state = car.state();
+        if state.velocity.length_squared() > 0.15 * 0.15 {
+            return false;
+        }
+        let (half, offset) = car.chassis_box();
+        let axes = [state.forward(), state.up(), state.right()];
+        let centre = state.position + state.orientation * offset;
+        // A few centimetres of rest clearance account for contact skin/bounce.
+        const TOUCH_M: f64 = 0.04;
+        let extent = Vec3::splat(half.length() + TOUCH_M);
+        let mut blocked = false;
+        if let Some(tree) = &self.tree {
+            tree.visit(&self.faces, centre - extent, centre + extent, &mut |face| {
+                if face.two_sided && axes[0].dot(face.inward) < -0.95
+                    && (centre - face.vertices[0]).dot(face.inward) > 0.0
+                    && face.separation(centre, axes, half) <= TOUCH_M
+                {
+                    blocked = true;
+                }
+            });
+        }
+        blocked
+    }
+
     /// Find the first closing contact. Includes chassis rotation and finite wall height.
     pub fn first_impact(&self, m: ChassisMotion) -> Option<WallImpact> {
         let radius = m.half_extents.length() + m.box_offset.length();
@@ -364,5 +392,46 @@ impl ChassisConstraint for VenueWalls {
             velocity: m.velocity,
             angular_velocity: m.angular_velocity,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sim_track::venue::{BarrierSide, BarrierStation};
+    use sim_vehicle::Vehicle;
+    use std::f64::consts::FRAC_PI_2;
+
+    #[test]
+    fn tactile_contact_is_finite_stationary_square_and_track_side_only() {
+        let wall = |two_sided| {
+            let station = |x| BarrierStation {
+                s: x + 5.0,
+                bottom: [x, 0.0, 0.0],
+                top: [x, 1.1, 0.0],
+                inward: [0.0, 0.0, 1.0],
+            };
+            VenueWalls::new(&[BarrierStrip {
+                id: "divider".into(),
+                side: BarrierSide::Left,
+                two_sided,
+                keep_legacy_boards: false,
+                stations: vec![station(-5.0), station(5.0)],
+            }])
+        };
+        let p = crate::variants::expanded_spectator_gt3_params(4);
+        let rest = Vec3::new(0.0, p.mass.cg_height, p.dimensions.length * 0.5 + 0.01);
+        let car = |x, yaw, v| Vehicle::new_with_velocity(p.clone(), x, yaw, v).unwrap();
+        let pinned = car(rest, FRAC_PI_2, Vec3::ZERO);
+        let w = wall(true);
+        assert!(w.at_divider_nose(&pinned));
+        assert!(!wall(false).at_divider_nose(&pinned));
+        assert!(!w.at_divider_nose(&car(rest, FRAC_PI_2, Vec3::X * 5.0)));
+        assert!(!w.at_divider_nose(&car(rest, -FRAC_PI_2, Vec3::ZERO)));
+        assert!(!w.at_divider_nose(&car(rest + Vec3::X * 6.3, FRAC_PI_2, Vec3::ZERO)));
+        assert!(!w.at_divider_nose(&car(rest + Vec3::Y * 1.5, FRAC_PI_2, Vec3::ZERO)));
+        assert!(!w.at_divider_nose(&car(rest + Vec3::Z * 0.06, FRAC_PI_2, Vec3::ZERO)));
+        let pit_side = Vec3::new(rest.x, rest.y, -rest.z);
+        assert!(!w.at_divider_nose(&car(pit_side, -FRAC_PI_2, Vec3::ZERO)));
     }
 }
