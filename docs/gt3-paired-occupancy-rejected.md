@@ -54,3 +54,39 @@ treat the latter as the entire origin or independently loosen
 re-entry/side protection. Stable source/diagnosis sought with a
 passive route and exact winning horizon station in both arms.
 
+## Confirmed upstream route and downstream selection distinction
+
+The literal 526 postmortem trace adds passive probes only; both dry
+29 s arms match the first 3,480 checked native full CSV rows exactly.
+
+* Stock #7's lane releases at s444.951/tick1152 and becomes the
+  solo line by s581.832. Trial at equivalent s445.591 stops
+  release because actual #4 is alongside (ds −.337m, lateral
+  −2.821m, opening rate ~1.65m/s), unlike stock #4 already
+  −14.410m behind. That veto is real, so do not blindly move #7.
+* Trial #7 remains Scenario's original unmerged Lane, not an
+  Engagement owner. Its 2,000m debug span denotes unmerged, not
+  requested longitudinal time. It does not authorize release to
+  zero until s922.099/tick1698, after decelerating.
+* Exact first sharp native horizon at tick1560: ego s813.520,
+  v61.362m/s, expected free v68.990m/s. Winning wall at
+  s953.520 (+140m) derived path curvature .017599 1/m versus
+  reference .003219, with q″ .014358 and model deceleration
+  floor 1m/s², cap34.988m/s. At tick1680 winning station
+  s952.352 path curvature .025540 vs ref .003155, q″ .022363,
+  cap27.197m/s. The 5m horizon sample phase drives further
+  large oscillations. No nearby forward peer required this first
+  brake. It is unsafe to raise the cap before proving the actual
+  geometric guide and steering/braking continuation.
+* Independent per-peer trace at #9→#6 (worker's read-only
+  same 8a5dc0a7 replay): #6 already PRESENT as in-path Mirror
+  and actually swept/body overlapping at +26.8. At +27.4
+  #6 candidate cap36.30m/s despite measured braking13.13m/s²
+  and adjusted bumper 4.92m; #7 31.97 wins. At +27.8 the
+  respective bounds are 32.62/31.09; +28.0 #6 finally wins
+  30.344m/s. The first adverse is not lookup omission or
+  engagement release attributed to #7. There is a too-late
+  restrictive bound relative to current gap and look-ahead,
+  exacerbated by the independently observed upstream lane
+  preview geometry. Do not loosen generic brake priority.
+
