@@ -60,6 +60,43 @@ namespace
             Face(E,F,G,H); Face(A,B0,F,E); Face(B0,C,G,F);
             Face(C,D,H,G); Face(D,A,E,H); Face(D,C,B0,A);
         }
+
+        // Upright tapered prism with 4 or 6 sides, for people. RX/RY are half
+        // extents along the fixture axes at the bottom (0) and top (1).
+        void Taper(FBatch& B, double X, double Y, double Z0, double Z1, double RX0, double RY0,
+            double RX1, double RY1, int32 Sides, bool bBottom=true, bool bTop=true) const
+        {
+            check(Sides==4 || Sides==6);
+            FVector Low[6], High[6];
+            const double Start=PI/Sides;
+            const double Fit=1.0/FMath::Cos(Start); // flat faces reach the half extent
+            for (int32 I=0; I<Sides; ++I)
+            {
+                const double Angle=Start+2.0*PI*I/Sides;
+                const double C=FMath::Cos(Angle)*(Sides==4?Fit:1.0), S=FMath::Sin(Angle)*(Sides==4?Fit:1.0);
+                Low[I]=Point(X+C*RX0,Y+S*RY0,Z0);
+                High[I]=Point(X+C*RX1,Y+S*RY1,Z1);
+            }
+            auto Face=[&](const FVector& P,const FVector& Q,const FVector& R,const FVector& S) {
+                if (FVector::CrossProduct(Along,Across).Z > 0) { B.Quad(P,Q,R,S); }
+                else { B.Quad(P,S,R,Q); }
+            };
+            for (int32 I=0; I<Sides; ++I)
+            {
+                const int32 J=(I+1)%Sides;
+                Face(Low[I],Low[J],High[J],High[I]);
+            }
+            if (bTop)
+            {
+                Face(High[0],High[1],High[2],High[3]);
+                if (Sides==6) Face(High[0],High[3],High[4],High[5]);
+            }
+            if (bBottom)
+            {
+                Face(Low[3],Low[2],Low[1],Low[0]);
+                if (Sides==6) Face(Low[5],Low[4],Low[3],Low[0]);
+            }
+        }
     };
 
     // One small closed prism per visible diagonal. Static opaque batches
@@ -568,22 +605,27 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
                         const int32 Shirt=Shirts[(Pattern>>16u)%UE_ARRAY_COUNT(Shirts)];
                         const float Phase=static_cast<float>(Pattern%10000u)*0.0006283185f;
                         const FVector Hip=F.Point(SX,Y-0.58,H+0.22);
-                        auto PersonBox=[&](int32 Material, double X0, double X1, double Y0, double Y1,
-                                           double Z0, double Z1, int8 Arm, const FVector& Shoulder)
+                        auto PersonPart=[&](int32 Material, int8 Arm, const FVector& Shoulder, auto&& Build)
                         {
                             const int32 Start=CrowdBatch[Material].Vertices.Num();
-                            F.Box(CrowdBatch[Material],X0,X1,Y0,Y1,Z0,Z1);
+                            Build(CrowdBatch[Material]);
                             const UVenueCrowdAnimation::FMotion Motion{Hip,Shoulder,F.Along,F.Across,Phase,Arm};
                             for (int32 V=Start; V<CrowdBatch[Material].Vertices.Num(); ++V) CrowdMotions[Material].Add(Motion);
                         };
-                        PersonBox(Shirt,SX-0.17,SX+0.17,Y-0.72,Y-0.44,H+0.22,H+SZ,0,Hip);
-                        PersonBox(Skin,SX-0.093,SX+0.093,Y-0.65,Y-0.45,H+SZ,H+SZ+0.19,0,Hip);
+                        // Torso widens from waist to shoulders; head has a chin and a rounded crown.
+                        PersonPart(Shirt,0,Hip,[&](FBatch& B){
+                            F.Taper(B,SX,Y-0.58,H+0.22,H+SZ,0.13,0.12,0.19,0.11,6); });
+                        PersonPart(Skin,0,Hip,[&](FBatch& B){
+                            F.Taper(B,SX,Y-0.55,H+SZ,H+SZ+0.09,0.055,0.055,0.11,0.11,6,true,false);
+                            F.Taper(B,SX,Y-0.55,H+SZ+0.09,H+SZ+0.21,0.11,0.11,0.06,0.06,6,false,true); });
                         for (int8 Side : {int8(-1),int8(1)})
                         {
                             const double AX=SX+Side*0.215;
                             const FVector Shoulder=F.Point(AX,Y-0.58,H+SZ-0.07);
-                            PersonBox(Shirt,AX-0.055,AX+0.055,Y-0.69,Y-0.48,H+SZ-0.28,H+SZ-0.04,Side,Shoulder);
-                            PersonBox(Skin,AX-0.047,AX+0.047,Y-0.68,Y-0.49,H+SZ-0.34,H+SZ-0.27,Side,Shoulder);
+                            PersonPart(Shirt,Side,Shoulder,[&](FBatch& B){
+                                F.Taper(B,AX,Y-0.585,H+SZ-0.28,H+SZ-0.04,0.038,0.06,0.058,0.085,4); });
+                            PersonPart(Skin,Side,Shoulder,[&](FBatch& B){
+                                F.Taper(B,AX,Y-0.585,H+SZ-0.35,H+SZ-0.27,0.025,0.04,0.038,0.055,4); });
                         }
                     }
                 }
