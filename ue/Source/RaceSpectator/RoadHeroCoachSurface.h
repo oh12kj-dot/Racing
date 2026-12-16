@@ -64,12 +64,12 @@ namespace HeroRoad
         {219.4,88.74,15.85,61.7,62.15}
     };
     inline constexpr FCanopy R8Roof[]={
-        {-170.,-170.,65.2,64.7,87.1},{-152.,-146.,70.,54.1,94.55},
+        {-170.,-170.,65.2,64.7,87.06},{-152.,-146.,70.,54.1,94.55},
         {-133.,-119.,73.,51.9,101.8},{-111.,-87.,75.,53.,110.55},
         {-94.,-61.,76.25,56.3,117.05},{-32.,-32.,77.3,60.1,122.1},
         {-8.,-7.,77.9,62.4,123.76},{27.,23.,78.,63.6,123.25},
         {54.,54.,76.,64.4,117.65},{88.,85.,74.3,66.8,105.4},
-        {124.,124.,72.4,72.,85.6}
+        {124.,124.,72.4,72.,85.68}
     };
     inline constexpr FStation GtrSide[]={
         {-228.1,84.55,24.0,90.8,94.9},{-216.,89.6,16.9,98.6,101.9},
@@ -84,12 +84,12 @@ namespace HeroRoad
         {226.65,84.1,12.45,66.9,65.77}
     };
     inline constexpr FCanopy GtrRoof[]={
-        {-165.,-165.,68.,67.5,108.5},{-140.,-141.,71.,59.1,115.3},
+        {-165.,-165.,68.,67.5,108.41},{-140.,-141.,71.,59.1,115.3},
         {-114.,-116.,74.1,55.4,122.5},{-82.,-86.,76.2,56.9,131.0},
         {-49.,-56.,77.6,59.8,135.1},{-37.,-39.,78.5,61.9,136.2},
         {-19.,-21.,78.65,63.45,137.0},{-5.,-6.,78.3,64.6,136.7},
         {9.,9.,77.9,65.15,134.4},{38.,37.,75.7,67.4,121.3},
-        {70.,70.,72.9,72.5,96.95}
+        {70.,70.,72.9,72.5,96.96}
     };
     inline FProfile Profile(HeroRoadModel M)
     {
@@ -109,32 +109,26 @@ namespace HeroRoad
         const double A0=I?A-F(I-1):D,B0=I+2<Count?F(I+2)-B:D;
         return BodyBuck::Segment(A,B,BodyBuck::Slope(A0,D),BodyBuck::Slope(B0,D),U);
     }
-    template<typename Sample>
-    inline double IndexAt(double Wanted,int32 Count,Sample F)
-    {
-        int32 I=0;
-        while(I<Count-2 && F(I+1)<Wanted) ++I;
-        // Atlas columns have strictly increasing physical x.
-        const double A=F(I),B=F(I+1);
-        return I+Sat((Wanted-A)/(B-A));
-    }
     struct FCoachSkin
     {
         HeroRoadModel Model;
         FProfile P;
         FHeroFitment F;
         FColor Paint;
-        double Rear,Front,BayRear,BayFront;
+        double Rear,Front,BayRear,BayFront,RearSpan,FrontSpan;
         explicit FCoachSkin(HeroRoadModel In,FColor Colour):
             Model(In),P(Profile(In)),F(HeroFitment(In)),Paint(Colour),
             Rear(P.Side[0].X),Front(P.Side[P.StationCount-1].X),
-            BayRear(P.Rail[0].X),BayFront(P.Rail[P.RailCount-1].X) {}
+            BayRear(P.Rail[0].X),BayFront(P.Rail[P.RailCount-1].X)
+        {
+            RearSpan=P.Rail[0].Foot/WidthAt(Station(BayRear),1.);
+            FrontSpan=P.Rail[P.RailCount-1].Foot/WidthAt(Station(BayFront),1.);
+        }
         bool R8() const { return Model==HeroRoadModel::R8; }
         FStation Station(double Q) const
         {
-            const double T=IndexAt(Q,P.StationCount,[&](int I){return P.Side[I].X;});
-            const auto A=[&](double FStation::*V){return Cubic(T,P.StationCount,[&](int I){return P.Side[I].*V;});};
-            return {Q,A(&FStation::W),A(&FStation::Sill),A(&FStation::Belt),A(&FStation::Mid)};
+            const BodyBuck::TStation<FStation> At(P.Side,P.StationCount,Q);
+            return {Q,At.Read(&FStation::W),At.Read(&FStation::Sill),At.Read(&FStation::Belt),At.Read(&FStation::Mid)};
         }
         double ArchZ(double Q,const FStation& S) const
         {
@@ -176,8 +170,14 @@ namespace HeroRoad
         {
             const double A=FMath::Abs(U);
             if(IsFront)
-                return -(R8()?18.85:31.14)*Ease((A-(R8()?.32:.55))/(R8()?.68:.45))*
-                    Ease((V-(R8()?.46:.568))/(R8()?.54:.432));
+            {
+                // Roll the entire outer bumper, not only the top half:
+                // a vertical squared-off ram used to remain below each lamp.
+                const double Knee=Ease((A-.576)/.424);
+                const double Base=(R8()?7.32:9.6)*Knee;
+                const double Top=(R8()?17.76:31.5)*Ease((A-(R8()?.362:.477))/(R8()?.638:.523));
+                return -FMath::Lerp(Base,Top,Ease((V-(R8()?.415:.448))/(R8()?.554:.536)));
+            }
             // A rolled rear corner set in behind the tail lamp lens, and a
             // lower carbon ledge that turns into the quarter instead of a box.
             if(R8())
@@ -215,31 +215,34 @@ namespace HeroRoad
             double X0=Q+(NoseX(FrontEnd,U)-(FrontEnd?Front:Rear))*Lip+
                 TipSweep(FrontEnd,U,V)*(!R8()&&FrontEnd?FrontRun/.9545:Run)+
                 (FrontEnd?1.:-1.)*FaceBow*Lip;
-            double Y0=U*WidthAt(S,V);
             const double C=FMath::Lerp(S.Mid,S.Belt,FMath::Pow(A,R8()?2.5:3.));
             double Offset=0.;
             if(Q>BayFront) {
                 const double Edge=Ease((Q-BayFront)/19.)*Ease((Front-Q)/17.);
                 const double Blade=Ease((Q-BayFront)/(Front-BayFront));
                 const double Power=R8()?.745-.211*Blade:.65-.227*Blade;
-                Offset=Edge*((R8()?-1.64:-1.39)*Bell((A-Power)/.082)
-                    +(R8()?2.04:2.41)*Bell((A-.82)/.127)+
-                    (R8()?.37:1.12)*Bell(A/.345));
-                if(!R8()) Offset-=.79*Bell((A-.414-.0011*(Q-160.))/.063)*Bell((Q-167.)/14.8);
+                Offset=Edge*((R8()?-.77:-.68)*Bell((A-Power)/.108)
+                    +(R8()?1.54:1.85)*Bell((A-.828)/.157)+
+                    (R8()?.37:1.05)*Bell(A/.369));
+                if(!R8()) Offset-=.51*Bell((A-.414-.0011*(Q-160.))/.082)*Bell((Q-167.)/18.6);
             }
-            const double Crest=C+Offset*Ease((1.-A)*12.);
+            const double Crest=C+Offset*Ease((1.-A)*7.1);
             double Z0=FMath::Lerp(ArchZ(Q,S),Crest,V);
+            // V is relative to the local wheel opening. On the arch
+            // crown V=0 is a shoulder, not a rolled-under rocker panel.
+            const double BodyHeight=Sat((Z0-S.Sill)/(Crest-S.Sill));
+            double Y0=U*WidthAt(S,BodyHeight);
             if(Distance<52. && FrontEnd) {
                 // Outboard headlight tips chase the arch, the middle plane
                 // turns under the hood edge. Compression ends before the hub.
-                const double Wing=R8()?.90:.96;
-                Z0+=Run*V*((R8()?3.18:8.33)*Bell((A-Wing)/.229)
-                    -(R8()?1.61:1.35)*Bell(A/.43));
+                const double Wing=Ease((A-(R8()?.335:.374))/(R8()?.568:.512));
+                Z0+=Run*V*((R8()?3.41:8.86)*Wing-(R8()?1.46:1.02)*(1.-Wing));
+                Y0-=U*Run*Ease((A-.64)/.36)*(R8()?2.71:3.53)*Ease((.627-V)/.607);
                 X0+=Lip*(R8()?
-                    1.77*Bell((V-.623)/.084)*Bell((A-.807)/.199)
-                    -2.68*Bell((V-.312)/.207)*Bell((A-.733)/.169):
-                    2.16*Bell((V-.578)/.101)*Bell((A-.71)/.231)
-                    -4.83*Bell((V-.351)/.089)*Bell((A-.799)/.178));
+                    1.04*Bell((V-.623)/.118)*Bell((A-.812)/.215)
+                    -1.58*Bell((V-.312)/.218)*Bell((A-.733)/.19):
+                    1.47*Bell((V-.578)/.129)*Bell((A-.71)/.265)
+                    -2.85*Bell((V-.351)/.133)*Bell((A-.802)/.208));
                 if(!R8())
                 {
                     // Stamped crease above the outboard day-light recess;
@@ -248,7 +251,7 @@ namespace HeroRoad
                     Z0+=Run*1.07*Bell((V-.474)/.094)*Ease((A-.638)/.28);
                     // Once the leading shoulder has swept back, evaluate its
                     // crown in physical x, not compressed hood-parameter x.
-                    const double High=Ease((A-.72)/.204)*Ease((Q-168.)/17.)*Ease((V-.66)/.312);
+                    const double High=Ease((A-.637)/.297)*Ease((Q-164.)/26.)*Ease((V-.615)/.361);
                     const double Crown=84.14-.34*(X0-166.)+.00078*Sq(X0-166.);
                     Z0=FMath::Lerp(Z0,FMath::Lerp(S.Sill,Crown,V),High);
                 }
@@ -270,7 +273,7 @@ namespace HeroRoad
                     const double Ledge=.615-.042*Ease((A-.437)/.422);
                     const double Edge=Ease((.425+.081*(V-.492)-A)/.16)
                         *Ease((V-.348)/.077)*Ease((.659-V)/.075);
-                    X0+=Run*(6.12*Edge+2.91*Bell((V-Ledge)/.062)
+                    X0+=Run*(4.26*Edge+1.81*Bell((V-Ledge)/.081)
                         -1.20*Bell((V-.448)/.137)*Bell((A-.724)/.214));
                     X0+=Run*.64*Ease((V-.843)/.157)*Tuck;
                     Z0-=Run*2.94*Sq(A)*V;
@@ -285,7 +288,9 @@ namespace HeroRoad
                     Z0=FMath::Lerp(Z0,FMath::Lerp(S.Sill,S.Mid,V),Land);
                 }
             }
-            return {X0,Y0,Z0};
+            const auto& Fit=BodyBuck::GlassFit[R8()?5:6];
+            return (FrontEnd?Fit.Front:Fit.Rear).Dress({X0,Y0,Z0},Q-(FrontEnd?BayFront:BayRear),U,
+                FrontEnd?FrontSpan:RearSpan,V,S.Mid,Crest,FrontEnd);
         }
         FVector Side(double Q,double V,double Sign,double Inset=0.) const
         {
@@ -330,20 +335,28 @@ namespace HeroRoad
             const double RoofX=RailVal(T,&FCanopy::TopX);
             const double RoofZ=RailVal(T,&FCanopy::Height);
             const FVector Bond=Deck(Q,Side*Foot/WidthAt(Station(Q),1.));
-            // Curve in plan as well as in elevation. The foot is bonded to
-            // the deck, so the glass bow must vanish at all four corners.
-            const double NearEnd=Ease(T/1.67)*Ease((P.RailCount-1.-T)/1.43);
-            const double AtScreen=Ease((T-P.FrontGlassStart)/1.43);
-            const double Back=Ease((P.RearGlassEnd-T)/2.9);
-            const double Cant=NearEnd*(R8()?4.03:4.18);
-            const double Bow=NearEnd*(AtScreen*(R8()?6.9:5.4)-Back*(R8()?4.4:6.4));
+            // Carry the sweep continuously from the roof to the sill.
+            // Previously both ends were flat and the glass bulged only
+            // halfway up; this made a second reflection across the pane.
+            const auto& Fit=BodyBuck::GlassFit[R8()?5:6];
+            const double End=P.RailCount-1.;
+            const double Forward=Ease((T-P.FrontGlassStart+2.)/2.);
+            const double Back=Ease((P.RearGlassEnd+2.-T)/2.);
+            const double AtCowl=Ease((T-P.FrontGlassStart)/(End-P.FrontGlassStart));
+            const double AtHatch=Ease(1.-T/P.RearGlassEnd);
+            const double NearEnd=Ease(T/1.67)*Ease((End-T)/1.43);
+            const double Along=Fit.Front.Sweep*AtCowl-Fit.Rear.Sweep*AtHatch;
+            const double Ratio=FMath::Lerp(1.,Sq(Top/Foot),AtCowl+AtHatch);
+            const double Bow=Along*Ratio+Forward*Fit.Brow*(1.-AtCowl)-Back*Fit.Crown*(1.-AtHatch);
+            const double Cant=FMath::Lerp((T>P.FrontGlassStart?Fit.Front.Drop:Fit.Rear.Drop)*Ratio,
+                R8()?4.03:4.18,NearEnd);
             if(A<=Header) {
-                const double S=A/Header;
-                return {RoofX-Bow*Sq(S),Side*Top*S,
-                    RoofZ-Cant*Sq(S)*(.64+.36*Sq(S))-Inset};
+                const double R=Sq(A/Header);
+                return {RoofX+Along-Bow*R,Side*Top*A/Header,
+                    RoofZ-Cant*R*(1.-.32*NearEnd*(1.-R))-Inset};
             }
             const double V=(A-Header)/(1.-Header);
-            return {FMath::Lerp(RoofX-Bow,Bond.X,V),
+            return {FMath::Lerp(RoofX+Along-Bow,Bond.X,V),
                 Side*(FMath::Lerp(Top,Foot,V)+NearEnd*(R8()?1.23:1.65)*4.*V*(1.-V)-Inset),
                 FMath::Lerp(RoofZ-Cant,Bond.Z,V)+NearEnd*3.8*V*(1.-V)};
         }
@@ -551,6 +564,9 @@ namespace HeroRoad
         void CanopyShell(FMesh& M,FMesh& GlazingMesh) const
         {
             CabinMirror(M,Canopy(P.FrontGlassStart+.11,0.),R8()?5:6);
+            BodyBuck::ParkedWipers(M,[&](double V,double U){
+                return Canopy(FMath::Lerp(P.RailCount-1.11,double(P.FrontGlassStart),V),.672*U);
+            },false);
             const auto Band=[&](FMesh& Out,int I,double TA,double TB,auto Range,FColor Tint){
                 Out.Patch(8,13,[&](int J,int K){
                     const double T=I+FMath::Lerp(TA,TB,J/7.);
@@ -576,9 +592,23 @@ namespace HeroRoad
                 const double Re=I==0?.17:0., Fr=I==P.RailCount-2?.89:1.;
                 const bool RearWindow=I<P.RearGlassEnd, FrontWindow=I>=P.FrontGlassStart;
                 if(RearWindow||FrontWindow) {
+                    const auto Edge=[&](double T){return FrontWindow?.672:BackGlassEdge(T);};
+                    // One unbroken pane across the centreline, with tangent
+                    // normals across station boundaries rather than two
+                    // independently faceted half-panes per rail segment.
+                    const int32 Base=GlazingMesh.P.Num();
+                    constexpr int32 N=35;
+                    for(int32 J=0;J<8;++J) {
+                        const double T=I+FMath::Lerp(Re,Fr,J/7.);
+                        for(int32 K=0;K<N;++K) {
+                            const double U=Edge(T)*(1.-2.*K/(N-1.));
+                            const FVector Along=Canopy(T+.001,U)-Canopy(T-.001,U);
+                            const FVector Across=Canopy(T,U+.001)-Canopy(T,U-.001);
+                            GlazingMesh.Vertex(Canopy(T,U),FVector::CrossProduct(Along,Across).GetSafeNormal(),GlassTint);
+                        }
+                    }
+                    BodyBuck::PaneIndices(GlazingMesh,Base,8,N);
                     for(double Sign:{-1.,1.}) {
-                        const auto Edge=[&](double T){return FrontWindow?.672:BackGlassEdge(T);};
-                        Band(GlazingMesh,I,Re,Fr,[&](double T){return FVector2D(0.,Sign*Edge(T));},GlassTint);
                         Band(M,I,Re,Fr,[&](double T){return FVector2D(Sign*Edge(T),Sign*(Edge(T)+.017));},Seal);
                         Band(M,I,Re,Fr,[&](double T){return FVector2D(Sign*(Edge(T)+.017),Sign*.711);},Paint);
                         if(Re>0.) Strip(M,I,0.,Re,0.,Sign*.711,Paint);
@@ -631,7 +661,9 @@ namespace HeroRoad
                     const double Q=RailVal(T,&FCanopy::X);
                     // At |u|=1 both positions coincide. A small pressed foot
                     // ends below the cowl, not in a row of zero normals.
-                    return FMath::Lerp(Deck(Q,U*FootU(Q))-Z*.32,Canopy(T,U),J/3.);
+                    const FVector Edge=Canopy(T,U);
+                    const double Span=Edge.Y/WidthAt(Station(Q),1.);
+                    return FMath::Lerp(Deck(Q,Span)-Z*.32,Edge,J/3.);
                 },Seal);
             }
         }

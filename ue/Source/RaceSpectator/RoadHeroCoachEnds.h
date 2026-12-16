@@ -45,8 +45,8 @@ namespace HeroRoad
             if(P.Type==EPort::BladeLamp)
             {
                 const double T=P.Tilt>0.?S:1.-S;
-                return {.823-.122*Sat(T/.253)+.030*T+.023*Sq(Sq(T)),
-                        .830+.150*T-.009*Ease((T-.957)/.043)};
+                return {.813-.111*Sat(T/.245)+.026*T+.018*Sq(T),
+                        .828+.141*T-.008*Ease((T-.961)/.039)};
             }
             if(P.Type==EPort::Cooler)
             {
@@ -79,8 +79,16 @@ namespace HeroRoad
             {
                 const double T=P.Tilt>0.?S:1.-S;
                 // Lower projector pocket, hard knee and long fender tip.
-                return {.646-.052*T+.339*Sat((T-.554)/.446)+.022*Ease((.118-T)/.118),
-                        .697+.272*T+.086*FMath::Sin(PI*T)};
+                return {.704-.044*T+.284*Sat((T-.514)/.486)+.021*Ease((.102-T)/.102),
+                        .756+.224*T+.059*FMath::Sin(PI*T)};
+            }
+            if(P.Type==EPort::Plate)
+            {
+                // A plate recess has short vertical sides, not two points.
+                // Keep the curved lip and the bumper on the same contour.
+                const double Corner=Sat((FMath::Abs(U)-.851)/.149);
+                const double Radius=H*(.746+.254*FMath::Sqrt(1.-Corner*Corner));
+                return {C-Radius,C+Radius};
             }
             const double End=Ease((FMath::Abs(U)-.698)/.302);
             // Corner bevels taper to the tip just like the port itself.
@@ -92,7 +100,7 @@ namespace HeroRoad
         {
             const bool Ring=Interiors.size() && Interiors.begin()->Type==EPort::TailRing;
             const int32 W=Ring?33:FMath::Clamp(int32(FMath::Abs(Right-Left)*49.)+1,12,51);
-            const int32 H=Ring?6:(Cap-Floor<.4?7:12);
+            const int32 H=Ring?9:(Cap-Floor<.4?7:12);
             const auto Param=[&](int K){return .5-.5*FMath::Cos(PI*K/(W-1.));};
             const auto End=[&](double S,double V){return FVector(Front?Skin.Front:Skin.Rear,FMath::Lerp(Left,Right,S),V);};
             if(Interiors.size()==0) {
@@ -554,7 +562,7 @@ namespace HeroRoad
                     Openings.Add({S<0?-R:L,S<0?-L:R,P});
                 };
                 Port(13,35,{EPort::Vent,.878,.916,-S*.004,4.7});
-                Port(89,99,{EPort::Curtain,.118,.417,S*.01,2.});
+                Port(90,99,{EPort::Curtain,.118,.417,S*.01,2.});
                 Port(59,94,{EPort::Cooler,.214,.639,S*.01,2.});
                 Port(46,97,{EPort::BladeLamp,.701,.975,S*.01,2.});
             }

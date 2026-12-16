@@ -2,6 +2,17 @@
 // Surfaces stay in car-local space; only the brake insert is switched at runtime.
 #pragma once
 
+// Sample the superellipse on rays from the tile centre. Signed powers
+// of sin/cos put a long, nearly straight chord over the middle of a
+// curved lamp (most visible on the S650). Use the same rays on both
+// sides of the seal, including the transparent cover.
+inline FVector2D ApertureRay(double U,double V,double Power)
+{
+    const double N=2./Power;
+    const double R=FMath::Pow(FMath::Pow(FMath::Abs(U),N)+FMath::Pow(FMath::Abs(V),N),-1./N);
+    return FVector2D(U*R,V*R);
+}
+
 struct FOpticalHardware
 {
     FMesh Polycarbonate, Garnet, Reflectors;
@@ -55,7 +66,7 @@ struct FOpticalHardware
     // LEDs in some viewing directions. Sample the compound curve out to
     // its gasket, ending at a small, non-degenerate central disk.
     template<class Profile>
-    void Lens(bool Rear,FVector Out,Profile Rim,double Power,double Seat,double Bow)
+    void Lens(bool Rear,FVector Out,Profile Rim,double Power,double Seat,double Bow,int Count)
     {
         auto& Cover=Rear?Garnet:Polycarbonate;
         const auto Point=[&](double U,double V,double R){
@@ -65,14 +76,15 @@ struct FOpticalHardware
             Rim(.5,0.)-Rim(-.5,0.),Rim(0.,.5)-Rim(0.,-.5)))<0.?-1.:1.;
         const int First=Cover.P.Num();
         const FColor Tint=Rear?FColor(105,43,51,64):Ice;
-        Cover.Patch(8,64,[&](int J,int K){
-            const double T=Winding*2.*UE_DOUBLE_PI*K/64.;
-            return Point(FMesh::Round(FMath::Cos(T),Power),FMesh::Round(FMath::Sin(T),Power),1.-J/8.);
+        Cover.Patch(8,Count,[&](int J,int K){
+            const double T=Winding*2.*UE_DOUBLE_PI*K/Count;
+            const auto UV=ApertureRay(FMath::Cos(T),FMath::Sin(T),Power);
+            return Point(UV.X,UV.Y,1.-J/8.);
         },Tint,true);
         const int Centre=Cover.P.Num();
         Cover.Vertex(Point(0.,0.,0.),Out,Tint);
-        for(int K=0;K<64;++K)
-            Cover.Tri(Centre,First+7*64+K,First+7*64+(K+1)%64);
+        for(int K=0;K<Count;++K)
+            Cover.Tri(Centre,First+7*Count+K,First+7*Count+(K+1)%Count);
     }
 };
 

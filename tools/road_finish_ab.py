@@ -2,6 +2,7 @@
 
 python tools/road_finish_ab.py PACKAGE NEW_OUTPUT_DIR [--exterior] [--native4k]
 python tools/road_finish_ab.py PACKAGE NEW_OUTPUT_DIR --catalog [--native4k]
+python tools/road_finish_ab.py PACKAGE NEW_OUTPUT_DIR --body-audit [--native4k]
 """
 import argparse
 import ctypes
@@ -25,7 +26,9 @@ def slots_for(app, families=FAMILIES):
     return [grid.index(i) + 1 for i in range(len(families))]
 
 
-def script(slots, preset, exterior, *, catalog=False):
+def script(slots, preset, exterior, *, catalog=False, body_audit=False):
+    if body_audit:
+        catalog = exterior = True
     ops = ["pause", "waitframes:125", "displaymode:borderless", "resolution:" + preset,
            "wait:.6", "seek:1", "key:Tab", f"select:{slots[0]}", "key:I", "wait:.5", "resstate:pass"]
     # No venueview operation while inside: this preserves the real I-camera
@@ -55,7 +58,12 @@ def script(slots, preset, exterior, *, catalog=False):
     if catalog:
         # Keep the preceding forty-nine angles at their exact existing
         # timestamps. Head-on checks are appended, not interleaved.
-        for i, slot in enumerate(slots[5:], 6):
+        elevations = list(enumerate(slots[5:], 6))
+        if body_audit:
+            # Keep the original catalog a prefix; complete both elevations
+            # for the original five cars without changing the locked clock.
+            elevations += list(enumerate(slots[:5], 1))
+        for i, slot in elevations:
             ops.append(f"select:{slot}")
             for side in ("front", "rear"):
                 ops += ["venueview:roadsquare" + side, "wait:.52", f"shot:{side}_square_{i}"]
@@ -126,29 +134,33 @@ def main():
     cli.add_argument("--nine", action="store_true", help="Require all nine Road Sport families.")
     cli.add_argument("--catalog", action="store_true",
                      help="Single production pass: all nine families, 57 views; no legacy comparison.")
+    cli.add_argument("--body-audit", action="store_true",
+                     help="Catalog plus square front/rear views for the first five cars (67 stills).")
     cli.add_argument("--native4k", action="store_true")
     cli.add_argument("--dry-run", action="store_true", help="Check DLL roster and print commands only.")
     args = cli.parse_args()
     app = args.package.resolve(strict=True)
     out = args.output.resolve()
-    families = ALL_FAMILIES if args.nine or args.catalog else FAMILIES
+    catalog = args.catalog or args.body_audit
+    families = ALL_FAMILIES if args.nine or catalog else FAMILIES
     slots = slots_for(app, families)
     print(dict(zip(families, slots)))
     ops = script(slots, "4k" if args.native4k else "1080p",
-                 args.exterior or args.catalog, catalog=args.catalog)
+                 args.exterior or catalog, catalog=catalog, body_audit=args.body_audit)
     if args.dry_run:
         print(ops)
         return
     expected = "3840x2160" if args.native4k else "1920x1080"
     if out.exists():
         sys.exit("Select a fresh output directory; the inspection never overwrites prior frames.")
-    if args.catalog:
+    if catalog:
         capture(app, out, ops, False, args.native4k)
         _, raster, sizes = check(out, ops, expected, families)
         dimensions = tuple(map(int, expected.split("x")))
         valid_raster = all(field + expected in raster for field in ("viewport=", "render=", "view="))
-        if not valid_raster or sizes != [dimensions] * 57:
-            sys.exit("Full catalog requires 57 native-resolution stills.")
+        count = 67 if args.body_audit else 57
+        if not valid_raster or sizes != [dimensions] * count:
+            sys.exit(f"Full catalog requires {count} native-resolution stills.")
         return
     import mmap
     with (app / "RaceSpectator/Binaries/Win64/RaceSpectator-Win64-Shipping.exe").open("rb") as f:
