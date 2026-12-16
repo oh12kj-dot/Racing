@@ -182,10 +182,37 @@ CUE_NAMES = [
     "RadioNumPosition", "RadioNumGapAhead", "RadioNumGapBehind", "CastQuietLate",
 ]
 CUE_NAMES += OPENING_NAMES
+# Radio variety (December 2026). 67-70 say which way the gap moved since the driver last heard it, then a
+# number piece follows. 71-72 are lap milestones; 73-81 fill quiet time with facts from the recording.
+VARIETY_FIRST = len(CUES)
+assert VARIETY_FIRST == 67
+CUES += [
+    [(ENG, "Gap ahead is coming down,", "前との差が縮まっている、")],
+    [(ENG, "Gap ahead has gone up,", "前との差が広がった、")],
+    [(ENG, "Car behind is closing,", "後ろが詰めてきている、")],
+    [(ENG, "Pulling away from the car behind,", "後ろを引き離している、")],
+    [(ENG, "Three laps to go.", "残り3周。")],
+    [(ENG, "Halfway. Keep it tidy.", "レース半分。きれいにいこう。")],
+    [(ENG, "Tyre temps look good.", "タイヤ温度はいい感じだ。")],
+    [(ENG, "Tyres are running hot. Look after them.", "タイヤが熱くなっている。いたわって。")],
+    [(ENG, "Quicker than last lap. Good.", "前の周より速い。いいぞ。")],
+    [(ENG, "Nice and consistent. Similar lap again.", "安定している。ほぼ同じタイムだ。")],
+    [(ENG, "You were quicker than the car ahead that lap.", "今の周は前の車より速かった。")],
+    [(ENG, "Car ahead was a bit quicker that lap.", "今の周は前の車の方が少し速かった。")],
+    [(ENG, "Car behind was quicker that lap.", "今の周は後ろの車の方が速かった。")],
+    [(ENG, "Car behind lost time that lap.", "今の周、後ろの車はタイムを落とした。")],
+    [(ENG, "Looking good out there.", "いい走りだ。")],
+]
+CUE_NAMES += [
+    "RadioNumGapAheadDown", "RadioNumGapAheadUp", "RadioNumGapBehindDown", "RadioNumGapBehindUp",
+    "RadioThreeToGo", "RadioHalfway", "RadioTyresGood", "RadioTyresHot", "RadioLapImproved",
+    "RadioLapConsistent", "RadioQuickerThanAhead", "RadioAheadQuicker", "RadioBehindQuicker",
+    "RadioBehindLostTime", "RadioEncourage",
+]
 CALL_COUNT = len(CUES)
-assert CALL_COUNT == len(CUE_NAMES) == 67
+assert CALL_COUNT == len(CUE_NAMES) == 82
 # Cues that keep their closing squelch off: the game appends a number piece that carries it (idea 6).
-OPEN_ENDED = {55, 56, 57}
+OPEN_ENDED = {55, 56, 57, 67, 68, 69, 70}
 MAX_WORDINGS = 6  # FRaceAudio::MaxWordings: voice-N-v1 ... voice-N-v6
 
 # Other wordings for the same moment (immersion idea 7, then ideas 1, 3 and 8). Each variant keeps the roles of its
@@ -316,6 +343,30 @@ VARIANTS = {
     54: [[(ENG, "Pressure from behind. They're right on your gearbox.", "後ろから来ている。ぴったりついている。")]],
     58: [[(ANALYST, "Not many laps left. Everyone's weighing up how much risk to take.", "残り周回は多くありません。各車どこまでリスクを取るか考えています。")]],
 }
+# Radio variety: the number openers had one wording each and were most of the radio traffic.
+def _eng(*pairs):
+    return [[(ENG, english, japanese)] for english, japanese in pairs]
+
+
+VARIANTS.update({
+    55: _eng(("Position now,", "今の順位、"), ("You're running", "現在、"), ("Current position,", "現在のポジション、"),
+             ("That puts you", "これで"), ("Running in", "現在の位置、")),
+    56: _eng(("Gap ahead,", "前との差、"), ("Car in front,", "前の車まで、"), ("To the car in front,", "前の車との差は、"),
+             ("Interval to the car ahead,", "前とのインターバル、"), ("Ahead of you, the gap is", "前の車との間隔は、")),
+    57: _eng(("Gap behind,", "後ろとの差、"), ("Car behind is at", "後ろの車は、"), ("Behind you,", "後ろの車まで、"),
+             ("Car behind, gap", "後ろの車との差、"), ("Your margin to the car behind,", "後ろとのマージン、")),
+    67: _eng(("Closing on the car ahead,", "前に近づいている、"), ("You're catching them. Gap,", "追いついている。差は、")),
+    68: _eng(("Car ahead has pulled out a bit,", "前の車が少し離れた、"),
+             ("Losing a bit to the car ahead,", "前に少し離されている、")),
+    69: _eng(("Gap behind is coming down,", "後ろとの差が縮まっている、"), ("They're closing from behind,", "後ろが近づいている、")),
+    70: _eng(("Gap behind is growing,", "後ろとの差が広がっている、"),
+             ("Pulling clear of the car behind,", "後ろを離しつつある、")),
+    71: _eng(("Three laps remaining.", "残り3周だ。")),
+    73: _eng(("Temperatures are fine. Tyres are working.", "温度は問題ない。タイヤは機能している。")),
+    75: _eng(("That lap was an improvement.", "今の周は前より良くなった。")),
+    81: _eng(("Good job. Keep doing what you're doing.", "いいぞ。その調子で。"),
+             ("Stay focused. Good work so far.", "集中を切らさずに。ここまでいい仕事だ。")),
+})
 # The same sentence again at another pace (idea 10): wordings after the text variants, same words, "speed": factor.
 SPEED_TAKES = {5: [1.08], 7: [1.08], 8: [1.10], 9: [.92], 12: [.95], 13: [1.06]}
 # Broadcast pairs the game may mix lead-by-reply (idea 5); every wording keeps the same two roles.
@@ -339,6 +390,21 @@ REPLIES = {
     52: [("Yeah, good launch.", "うん、いい蹴り出しだった。")],
     53: [("Copy. I'll get them back.", "了解。取り返す。")],
     54: [("Copy, I've seen them.", "了解、見えてる。")],
+    # Radio variety: the driver now answers more than strategy calls.
+    14: [("Copy. Thanks, everyone.", "了解。みんなありがとう。")],
+    45: [("Yeah, that felt tidy.", "うん、まとまった周だった。")],
+    46: [("Copy, feels good.", "了解、いい感じだ。")],
+    50: [("Copy, two to go.", "了解、あと2周。")],
+    71: [("Copy.", "了解。")],
+    73: [("Yeah, they feel good.", "うん、いい感触だ。")],
+    74: [("Copy, I'll look after them.", "了解、いたわる。")],
+    75: [("Copy, thanks.", "了解、ありがとう。")],
+    76: [("Copy.", "了解。")],
+    77: [("Copy. Keep me posted.", "了解。また教えて。")],
+    78: [("Copy, I'll keep at it.", "了解、粘る。")],
+    79: [("Copy, understood.", "了解、わかった。")],
+    80: [("Copy, thanks.", "了解、ありがとう。")],
+    81: [("Yeah, feeling good.", "うん、調子はいい。"), ("Copy, thanks.", "了解、ありがとう。")],
 }
 MAX_REPLIES = 3  # FRaceAudio::MaxReplies
 
@@ -509,7 +575,10 @@ def check_tables() -> None:
         assert len(replies) <= MAX_REPLIES, i
         assert len(CUES[i]) == 1 and CUES[i][0][0] == ENG, i  # replies follow a one-line engineer call
     for i in OPEN_ENDED:
-        assert len(CUES[i]) == 1 and CUES[i][0][0] == ENG and i not in VARIANTS and i not in REPLIES, i
+        # The number piece follows: every wording is a single engineer opener, and no reply can follow it.
+        assert len(CUES[i]) == 1 and CUES[i][0][0] == ENG and i not in REPLIES, i
+        for take, _ in wordings(i):
+            assert [role for role, _, _ in take] == [ENG], i
 
 def gap(seconds: float) -> np.ndarray:
     return np.zeros(round(seconds*RATE),dtype="float32")
@@ -594,7 +663,7 @@ def main():
 
     def render(i, lines, variant=0, scale=1., crew=0):
         radio=is_radio(lines)
-        is_opening=i>=OPENING_FIRST
+        is_opening=OPENING_FIRST<=i<OPENING_FIRST+len(OPENING_DECK)
         takes={}
         for j,(role,text,ja) in enumerate(lines):
             default_speed=VOICE[role][2]
@@ -677,7 +746,7 @@ def main():
         print(f"{file} {len(y)/RATE:.2f}s {voice}",flush=True)
 
     if a.opening_overlay:
-        for i, lines in enumerate(CUES[OPENING_FIRST:],start=OPENING_FIRST):
+        for i, lines in enumerate(CUES[OPENING_FIRST:OPENING_FIRST+len(OPENING_DECK)],start=OPENING_FIRST):
             render(i,lines)
             for variant,(take,scale) in enumerate(wordings(i),start=1):
                 render(i,take,variant,scale)

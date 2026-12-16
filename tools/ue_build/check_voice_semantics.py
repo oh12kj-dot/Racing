@@ -28,7 +28,7 @@ def read(path, end):
     data = collections.defaultdict(list)
     for line in path.read_text(encoding="utf-8-sig").splitlines():
         token = line.split(maxsplit=1)
-        if not token or token[0] not in {"voice_cast", "voice_story", "voice_fact"}:
+        if not token or token[0] not in {"voice_cast", "voice_story", "voice_fact", "voice_filler"}:
             continue
         event = {k: float(v) if "." in v else int(v) for k, v in FIELDS.findall(line)}
         if event["tick"] <= end:
@@ -70,6 +70,114 @@ def gap_slot(seconds):
     return 24 + min(29, max(2, tenths)) - 2 if tenths < 30 else 52 + min(9, max(3, math.floor(seconds + 0.5))) - 3
 
 
+def slot_seconds(slot):
+    return (slot - 24 + 2) / 10 if slot < 52 else float(slot - 52 + 3)
+
+
+NUMBER_CUES = ("RadioNumPosition", "RadioNumGapAhead", "RadioNumGapBehind", "RadioNumGapAheadDown",
+               "RadioNumGapAheadUp", "RadioNumGapBehindDown", "RadioNumGapBehindUp")
+NO_REPLY = ("Box", "ServiceDone", "StoppedAhead", "Retired", "RadioAlongside", "RadioClear", "RadioLane",
+            "RadioRejoin", "RadioDefend") + NUMBER_CUES
+SAFETY = ("StoppedAhead", "RadioAlongside", "RadioClear")
+
+
+def validate_radio(data, indices):
+    """Invariants that hold for every radio trace, whatever happens in the race."""
+    events = [e for e in data["voice_cast"] if e["mode"] == 1]
+    ids = lambda names: {indices[n] for n in names}
+    assert not [e for e in events if e["cue"] == indices["RadioDefend"]]
+    gaps = [e["tick"] for e in events if e["cue"] in ids(NUMBER_CUES[1:])]
+    assert all(b - a >= 35 * 60 for a, b in zip(gaps, gaps[1:])), ("gap read-outs too close", gaps)
+    replies = [e for e in events if e["reply"] > 0]
+    assert not [e for e in replies if e["cue"] in ids(NO_REPLY)], "reply on a call the driver must not answer"
+    assert all(b["tick"] - a["tick"] >= 20 * 60 for a, b in zip(replies, replies[1:])), "replies too close"
+    safety = [e["tick"] for e in events if e["cue"] in ids(SAFETY)]
+    assert not [e for e in replies for t in safety if 0 < e["tick"] - t < 6 * 60], "reply straight after a safety call"
+    fillers = data["voice_filler"]
+    assert all(b["tick"] - a["tick"] >= 25 * 60 for a, b in zip(fillers, fillers[1:])), "fillers too close"
+    assert sum(e["cue"] == indices["RadioEncourage"] for e in fillers) <= 3
+    for e in fillers:
+        own, rival, cue = e["own_s"], e["rival_s"], e["cue"]
+        if cue == indices["RadioQuickerThanAhead"]:
+            assert e["pos"] > 1 and own <= rival - .199
+        elif cue == indices["RadioAheadQuicker"]:
+            assert e["pos"] > 1 and own >= rival + .299
+        elif cue == indices["RadioBehindQuicker"]:
+            assert rival <= own - .199
+        elif cue == indices["RadioBehindLostTime"]:
+            assert rival >= own + .299
+        elif cue == indices["RadioLapImproved"]:
+            assert own <= rival - .249
+        elif cue == indices["RadioLapConsistent"]:
+            assert abs(own - rival) <= .151
+        elif cue == indices["RadioTyresGood"]:
+            assert abs(e["temp_f"] - e["window"]) <= 8.05 and abs(e["temp_r"] - e["window"]) <= 8.05
+        elif cue == indices["RadioTyresHot"]:
+            assert (e["temp_f"] + e["temp_r"]) / 2 > e["window"] + 11.9
+
+
+def acceptance(data, indices):
+    """Targets of the radio-variety contract for the standard 5-lap cabin run."""
+    events = [e for e in data["voice_cast"] if e["mode"] == 1]
+    ids = lambda names: {indices[n] for n in names}
+    numbers = [e for e in events if e["cue"] in ids(NUMBER_CUES)]
+    gaps = [e for e in events if e["cue"] in ids(NUMBER_CUES[1:])]
+    fillers = [e for e in events if indices["RadioThreeToGo"] <= e["cue"] <= indices["RadioEncourage"]]
+    replies = [e for e in events if e["reply"] > 0]
+    total = sum(e["samples"] for e in events)
+    green = next((e["tick"] for e in events if e["cue"] in ids(("RadioGreen", "RadioGreenWet"))), 0)
+    flags = ids(("RadioFlag", "RadioFlagWin", "RadioFlagPodium", "RadioFlagGained", "RadioFlagLost"))
+    finish = next((e["tick"] for e in events if e["cue"] in flags), events[-1]["tick"])
+    starts = [e["tick"] for e in events if green + 25 * 60 <= e["tick"] <= finish]
+    quiet = max((b - a for a, b in zip(starts, starts[1:])), default=0) / 60
+    checks = [
+        ("1 gap read-outs 3-10", len(gaps), 3 <= len(gaps) <= 10),
+        ("2 number share of calls <=40%", round(len(numbers) / len(events), 3), len(numbers) <= .4 * len(events)),
+        ("2 number share of speech <=50%", round(sum(e["samples"] for e in numbers) / total, 3),
+         sum(e["samples"] for e in numbers) <= .5 * total),
+        ("3 fillers >=5 with >=3 cues", (len(fillers), len({e["cue"] for e in fillers})),
+         len(fillers) >= 5 and len({e["cue"] for e in fillers}) >= 3),
+        ("4 replies >=4 and <=50% of others", (len(replies), len(events) - len(numbers)),
+         4 <= len(replies) <= .5 * (len(events) - len(numbers))),
+        ("5 longest quiet <=70 s", round(quiet, 1), quiet <= 70),
+    ]
+    for name, value, ok in checks:
+        print(f"{'PASS' if ok else 'FAIL'} {name}: {value}")
+    print("cues", dict(sorted(collections.Counter(e["cue"] for e in events).items())))
+    print("calls", len(events), "speech_s", round(total / 48000, 1))
+    return all(ok for _, _, ok in checks)
+
+
+def self_test(indices):
+    """The invariants must reject the mistakes they are there for."""
+    def event(tick, name, reply=0):
+        return dict(tick=tick, mode=1, cue=indices[name], reply=reply, car=5, samples=48000, rms=.1)
+
+    def rejected(events):
+        data = collections.defaultdict(list, voice_cast=events)
+        try:
+            validate_radio(data, indices)
+        except AssertionError:
+            return True
+        return False
+
+    assert not rejected([event(0, "RadioNumGapAhead"), event(2100, "RadioNumGapBehind")])
+    assert rejected([event(0, "RadioNumGapAhead"), event(2094, "RadioNumGapBehind")]), "34.9 s spacing accepted"
+    assert rejected([event(0, "RadioAlongside"), event(120, "RadioPassed", 1)]), "reply after alongside accepted"
+    assert rejected([event(0, "RadioClear", 1)]), "reply on a clear call accepted"
+    wrong = dict(tick=2100, car=5, opponent=3, direction=-1, gap_s=1.5, trend=-1, prev_gap_s=1.0, prev_tick=0,
+                 cue=indices["RadioNumGapAheadDown"])
+    first = dict(wrong, tick=0, gap_s=1.0, trend=0, prev_gap_s=-1, prev_tick=-1, cue=indices["RadioNumGapAhead"])
+    data = collections.defaultdict(list, voice_cast=[event(0, "RadioNumGapAhead"), event(2100, "RadioNumGapAheadDown")],
+                                   voice_fact=[first, wrong])
+    try:
+        validate(data, 1, indices)
+    except AssertionError:
+        print("self-test: OK")
+        return
+    raise AssertionError("wrong trend sign accepted")
+
+
 def validate(data, mode, indices, *, require_story=False):
     events = [e for e in data["voice_cast"] if e["mode"] == mode]
     assert events, f"missing mode {mode} speech"
@@ -83,9 +191,7 @@ def validate(data, mode, indices, *, require_story=False):
         ):
             assert sum(e["cue"] in {indices[n] for n in group} for e in events) <= 1, ("repeated one-shot", group)
     if mode == 1:
-        directive = {indices[n] for n in ("RadioPush", "RadioSave")}
-        assert not [e for e in events if e["reply"] > 0 and e["cue"] not in directive]
-        assert not [e for e in events if e["cue"] == indices["RadioDefend"]]
+        validate_radio(data, indices)
     cast = {(e["tick"], e["car"], e["cue"]) for e in events}
     story_names = {
         (1, 1): "RadioClosing", (1, 3): "RadioAlongside", (1, 4): "RadioClear",
@@ -99,26 +205,38 @@ def validate(data, mode, indices, *, require_story=False):
     heard = {}
     for e in data["voice_fact"]:
         assert e["direction"] in (-1, 1) and e["car"] != e["opponent"] and 0.15 <= e["gap_s"] < 9.5
-        cue = indices["RadioNumGapAhead" if e["direction"] == -1 else "RadioNumGapBehind"]
-        assert (e["tick"], e["car"], cue) in cast
-        key = e["car"], e["direction"]
-        previous = heard.get(key)
-        if previous and previous["opponent"] == e["opponent"] and previous["tick"] <= e["tick"]:
-            assert gap_slot(previous["gap_s"]) != gap_slot(e["gap_s"]), ("identical spoken gap", previous, e)
-            assert e["tick"] - previous["tick"] >= 12 * 60, ("repeated gap arrived too early", previous, e)
+        assert (e["tick"], e["car"], e["cue"]) in cast
+        previous = heard.get((e["car"], e["direction"]))
+        if e["trend"]:
+            assert previous and previous["opponent"] == e["opponent"], ("trend without a previous report", e)
+            assert e["prev_tick"] == previous["tick"] and e["tick"] - previous["tick"] <= 120 * 60
+            moved = slot_seconds(gap_slot(e["gap_s"])) - slot_seconds(gap_slot(previous["gap_s"]))
+            assert moved * e["trend"] > 0, ("trend says the opposite of the numbers", previous, e)
             # Logs round to 1 ms; allow 1 ms tolerance at the numeric threshold.
-            assert abs(e["gap_s"] - previous["gap_s"]) + .001 >= max(.30, previous["gap_s"]*.30)
-        heard[key] = e
+            assert abs(e["gap_s"] - previous["gap_s"]) + .001 >= max(.40, previous["gap_s"]*.25)
+        heard[e["car"], e["direction"]] = e
 
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("--baseline", nargs=2, type=pathlib.Path, required=True, metavar=("CAST", "RADIO"))
-    cli.add_argument("--candidate", nargs=2, type=pathlib.Path, required=True, metavar=("CAST", "RADIO"))
+    cli.add_argument("--baseline", nargs=2, type=pathlib.Path, metavar=("CAST", "RADIO"))
+    cli.add_argument("--candidate", nargs=2, type=pathlib.Path, metavar=("CAST", "RADIO"))
+    cli.add_argument("--radio", type=pathlib.Path, help="Check one full radio trace against the variety targets")
+    cli.add_argument("--self-test", action="store_true")
     cli.add_argument("--seconds", type=float, default=160)
     cli.add_argument("--require-story", action="store_true")
     args = cli.parse_args()
     indices = cue_indices()
+    if args.self_test:
+        self_test(indices)
+        return
+    if args.radio:
+        data = read(args.radio, 10 ** 9)
+        validate(data, 1, indices)
+        print("invariants: OK")
+        raise SystemExit(0 if acceptance(data, indices) else 1)
+    if not args.baseline or not args.candidate:
+        cli.error("--baseline and --candidate, --radio or --self-test is required")
     for mode, mode_name, before, after in zip((2, 1), ("broadcast", "radio"), args.baseline, args.candidate):
         print(mode_name)
         for label, path in (("baseline", before), ("candidate", after)):

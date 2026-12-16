@@ -97,6 +97,10 @@ private:
         RadioNumPosition, RadioNumGapAhead, RadioNumGapBehind, CastQuietLate,
         CastOpenGT3Dry5, CastOpenGT3Dry8, CastOpenGT3Wet5, CastOpenGT3Wet8,
         CastOpenFormula5, CastOpenFormula8, CastOpenRoad5, CastLaunchGain,
+        // Radio variety: gap trend openers (a number piece follows), lap milestones and quiet-time facts.
+        RadioNumGapAheadDown, RadioNumGapAheadUp, RadioNumGapBehindDown, RadioNumGapBehindUp,
+        RadioThreeToGo, RadioHalfway, RadioTyresGood, RadioTyresHot, RadioLapImproved, RadioLapConsistent,
+        RadioQuickerThanAhead, RadioAheadQuicker, RadioBehindQuicker, RadioBehindLostTime, RadioEncourage,
         Count
     };
     enum class ESpeech : uint8 { Off, Radio, Broadcast };
@@ -190,6 +194,16 @@ private:
     int64 PaceSince=0, StintSince=-1;
     int32 HeardPosition=0, CandidatePosition=0;
     int64 PositionSince=0;
+    // Radio variety. Lap times are rebuilt with the history; the rest is cleared by ResetSpeech (no backfill).
+    double LastLap[MaxCars]={}, PrevLap[MaxCars]={};
+    struct FLapFact { int32 Cue=INDEX_NONE; int32 Rule=0; int64 Expires=0; double Own=0., Rival=0.; };
+    FLapFact PendingLapFact;
+    int64 LastFillerAt=-3600, LastReplyAt=-3600, CabinCrossAt=-3600, HotSince=-1;
+    bool bMentionedThreeToGo=false, bMentionedHalfway=false, bTyresGood=false;
+    int32 EncourageCount=0;
+    // No car alongside, no stopped car ahead, no clearance due, and six seconds since any of those was said.
+    bool RadioCalm(int64 Frame) const;
+    static int32 ReplyChance(int32 Cue);
     FString SpeechTagEn, SpeechTagJa;              // car tag for subtitles when no callout was spoken
     bool bTagEveryLine=false;
     uint64 VoiceSeed=0;
@@ -240,6 +254,7 @@ private:
         int32 Opponent=INDEX_NONE, Slot=INDEX_NONE;
         int64 At=-1;
         double Seconds=0.;
+        uint32 CarStops=0, OppStops=0;
     };
     FRadioGap RadioGaps[MaxCars][2];
     // Mixer resets flush the current clip, but not the facts this crew has told us.

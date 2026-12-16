@@ -59,3 +59,7 @@ The script checks that it wrote exactly the number of clips `--count` prints.
 10. Same sentence at another pace: some wordings are the base words rendered faster or slower (`"speed"` in the manifest).
 
 Memory: the game loads only the masks and crews this race can use, and keeps the clips as 16-bit PCM. `voice_extra ... bytes=` in the voice report shows the total.
+
+## Radio variety (December 16, 2026)
+
+Adds 348 clips (1654 with the 53-surname pool). Cues 55-57 gained five openers each. Cues 67-70 say which way a gap moved since the driver last heard it, ahead of the same number pieces. Cues 71-81 are lap milestones, tyre temperature, lap-time comparisons and brief encouragement. The driver now replies to more calls. Older banks still play: trend cues fall back to cues 56/57 and the other new cues stay silent. Check a full cabin trace with `python tools/ue_build/check_voice_semantics.py --radio cast.txt`.

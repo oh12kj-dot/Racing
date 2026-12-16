@@ -1252,6 +1252,9 @@ namespace
         {1,true,-1},{1,true,-1},{1,true,-1},{2,false,30},                                                    // 55-58
         {3,false,-1},{3,false,-1},{3,false,-1},{3,false,-1},                                                 // 59-62
         {3,false,-1},{3,false,-1},{3,false,-1},{3,false,-1},                                                 // 63-66
+        {1,true,56},{1,true,56},{1,true,57},{1,true,57},{1,true,-1},                                         // 67-71
+        {1,true,-1},{1,true,-1},{1,true,-1},{1,true,-1},{1,true,-1},                                         // 72-76
+        {1,true,-1},{1,true,-1},{1,true,-1},{1,true,-1},{1,true,-1},                                         // 77-81
     };
 
     uint64 SpeechHash(int64 Frame,int32 Salt,uint64 Seed)
@@ -1271,6 +1274,8 @@ namespace
         if(Tenths<30) return 24+FMath::Clamp(Tenths,2,29)-2;
         return 52+FMath::Clamp(FMath::RoundToInt(Seconds),3,9)-3;
     }
+    // The value a gap slot actually says, so a trend is judged on what the driver heard.
+    double SlotSeconds(int32 Slot) { return Slot<52 ? (Slot-24+2)/10. : double(Slot-52+3); }
     const TCHAR* NumberName(int32 Slot,TCHAR* Buffer,int32 Size)
     {
         if(Slot<24) FCString::Snprintf(Buffer,Size,TEXT("p%d"),Slot+1);
@@ -1730,9 +1735,41 @@ void FRaceAudio::ResetSpeech()
     bTyresIn=bTyresCold=bMentionedTwoToGo=bMentionedLastLap=bMentionedStart=false;
     PaceShown=PaceCandidate=MAX_uint32; PaceSince=0; StintSince=-1;
     HeardPosition=CandidatePosition=0; PositionSince=0;
+    PendingLapFact={};
+    LastFillerAt=LastReplyAt=CabinCrossAt=-3600; HotSince=-1;
+    bMentionedThreeToGo=bMentionedHalfway=bTyresGood=false; EncourageCount=0;
     PendingNumber=INDEX_NONE;
     DropPendingPass(-1,TEXT("reset"));
     ClipEndedAt=LastPassClassAt=-3600; bClipSeen=false;
+}
+
+bool FRaceAudio::RadioCalm(int64 Frame) const
+{
+    // A clearance that could not be said within its three-second window is stale, not pending.
+    if(Alongside!=INDEX_NONE || Hazard!=INDEX_NONE ||
+        (Clearing!=INDEX_NONE && Frame-ClearanceSince<3*SimFrameHz)) return false;
+    for(const ECall Safety:{ECall::StoppedAhead,ECall::RadioAlongside,ECall::RadioClear})
+        if(Frame-LastKind[static_cast<int32>(Safety)]<6*SimFrameHz) return false;
+    return true;
+}
+
+int32 FRaceAudio::ReplyChance(int32 Cue)
+{
+    // Percent of calls the driver answers. Never on safety, traffic, pit-procedure or number calls.
+    switch(static_cast<ECall>(Cue))
+    {
+    case ECall::RadioTyresIn: return 25;
+    case ECall::RadioClosing: case ECall::RadioTyresCold: case ECall::RadioTwoToGo: case ECall::RadioThreeToGo:
+    case ECall::RadioLapImproved: case ECall::RadioLapConsistent: case ECall::RadioBehindLostTime: return 30;
+    case ECall::RadioLost: case ECall::RadioPersonalBest: case ECall::RadioTyresGood:
+    case ECall::RadioAheadQuicker: case ECall::RadioBehindQuicker: return 35;
+    case ECall::RadioPassed: case ECall::RadioLastLap: case ECall::RadioGoodStart: case ECall::RadioBadStart:
+    case ECall::RadioTyresHot: case ECall::RadioQuickerThanAhead: case ECall::RadioEncourage: return 40;
+    case ECall::RadioPush: case ECall::RadioSave: return 45;
+    case ECall::RadioFastestLap: return 50;
+    case ECall::RadioFlag: case ECall::RadioFlagPodium: case ECall::RadioFlagGained: case ECall::RadioFlagLost: return 60;
+    default: return 0;
+    }
 }
 
 void FRaceAudio::DropPendingPass(int64 Frame,const TCHAR* Why)
@@ -1850,7 +1887,8 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
         return false;
     }
     // Idea 6: a number cue ("Gap to the car ahead.") only ever plays with its number piece.
-    const bool bOpen=Kind==ECall::RadioNumPosition || Kind==ECall::RadioNumGapAhead || Kind==ECall::RadioNumGapBehind;
+    const bool bOpen=Kind==ECall::RadioNumPosition || Kind==ECall::RadioNumGapAhead || Kind==ECall::RadioNumGapBehind ||
+        (Kind>=ECall::RadioNumGapAheadDown && Kind<=ECall::RadioNumGapBehindUp);
     const FCastClip* Number=nullptr;
     if(bOpen)
     {
@@ -1927,10 +1965,10 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
         Pieces.Last().GapAfter=Rate*12/100;
         Pieces.Add({Number,0,Number->PCM.Num(),0});
     }
-    else if(Speech==ESpeech::Radio && CastCar>=0 &&
-        (Kind==ECall::RadioPush || Kind==ECall::RadioSave) && Hash%100<45)
+    else if(Speech==ESpeech::Radio && CastCar>=0 && int32(Hash%100)<ReplyChance(Next) &&
+        Frame-LastReplyAt>=20*SimFrameHz && RadioCalm(Frame))
     {
-        // Observations are one-way; only an actual strategy directive can earn an optional reply.
+        // The driver acknowledges some calls (never safety or number calls, and never while traffic is close).
         const int32 Female=(RadioMask[CastCar]&2)!=0 ? 1 : 0;
         int32 Options[MaxReplies], N=0;
         for(int32 K=0;K<MaxReplies;++K)
@@ -1941,6 +1979,7 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
             if(N>1 && Options[Pick]==LastReply[Next]) Pick=(Pick+1)%N;
             LastReply[Next]=int8(Options[Pick]);
             Reply=Options[Pick]+1;
+            LastReplyAt=Frame;
             const FCastClip& Answer=Replies[ReplyAt(Crew,Next,Options[Pick],Female)];
             Pieces.Last().GapAfter=Rate*22/100;
             Pieces.Add({&Answer,0,Answer.PCM.Num(),0});
@@ -2038,6 +2077,7 @@ FRaceAudio::FLapNews FRaceAudio::TrackFrame(const FSimFrame& A,const FSimFrame& 
         if(S.laps<=A.Status[C].laps || S.laps<=Grid) continue; // exclude the grid-to-line crossing
         const double L=S.last_lap_s;
         if(!FMath::IsFinite(L) || L<10.) continue;
+        PrevLap[C]=LastLap[C]; LastLap[C]=L;
         if(PersonalBest[C]<=0. || L<PersonalBest[C]-.005)
         {
             if(PersonalBest[C]>0.) News.Best|=1u<<C;
@@ -2058,6 +2098,7 @@ void FRaceAudio::ScanHistory(const FSimRecording& Rec,int64 To)
     {
         // Rebuilt from the start of the recording after every seek, so a call never depends on where viewing began.
         FMemory::Memzero(GridPos); FMemory::Memzero(PersonalBest);
+        FMemory::Memzero(LastLap); FMemory::Memzero(PrevLap);
         FastestLap=0.; FastestCar=INDEX_NONE; HistoryTo=0; bHistoryKnown=true;
     }
     for(int64 I=HistoryTo+1;I<=To;++I) TrackFrame(Rec.Get(I-1),Rec.Get(I));
@@ -2299,7 +2340,7 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
         if(bGreen && OnTrack(Car))
         {
             PlaySpeech(bWet ? Situational(ECall::RadioGreenWet) : ECall::RadioGreen,3,I,Cabin);
-            StintSince=I; bTyresIn=bTyresCold=false;
+            StintSince=I; bTyresIn=bTyresCold=bTyresGood=false; HotSince=-1;
         }
         if(Prev.run_state==SIM_RUN_RUNNING && Car.run_state==SIM_RUN_RETIRED
             && (Finish<0 || I<Finish))
@@ -2329,7 +2370,7 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
         if(Prev.pit_phase==SIM_PIT_RELEASED && Car.pit_phase==SIM_PIT_RACING)
         {
             PlaySpeech(ECall::RadioRejoin,3,I,Cabin,12);
-            StintSince=I; bTyresIn=bTyresCold=false;
+            StintSince=I; bTyresIn=bTyresCold=bTyresGood=false; HotSince=-1;
         }
         if(PassCar==Cabin || PassedCar==Cabin)
         {
@@ -2354,6 +2395,46 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
                 bMentionedStart=Delta>=2 ? PlaySpeech(ECall::RadioGoodStart,2,I,Cabin)
                     : Delta<=-2 ? PlaySpeech(ECall::RadioBadStart,2,I,Cabin) : true;
             }
+            if(!bMentionedThreeToGo && RaceLaps>=5 && LapNow==RaceLaps-2 && bEarlyInLap)
+                bMentionedThreeToGo=PlaySpeech(ECall::RadioThreeToGo,2,I,Cabin);
+            if(!bMentionedHalfway && RaceLaps==8 && LapNow==5 && bEarlyInLap)
+                bMentionedHalfway=PlaySpeech(ECall::RadioHalfway,2,I,Cabin);
+            // A lap fact waits for a quiet moment: against the car ahead, the car behind, or the last lap.
+            if(Car.laps>Prev.laps && Done>=2 && FMath::IsFinite(Car.last_lap_s) && Car.last_lap_s>=10.)
+            {
+                CabinCrossAt=I;
+                PendingLapFact={};
+                for(int32 J=0;J<Cars && PendingLapFact.Cue==INDEX_NONE;++J)
+                {
+                    const auto& Other=B.Status[J];
+                    if(J==Cabin || Other.position+1!=Car.position || !OnTrack(Other) || Other.laps!=Car.laps ||
+                        !FMath::IsFinite(Other.last_lap_s) || Other.last_lap_s<10.) continue;
+                    if(Car.last_lap_s<=Other.last_lap_s-.20)
+                        PendingLapFact={int32(ECall::RadioQuickerThanAhead),1,I+20*SimFrameHz,Car.last_lap_s,Other.last_lap_s};
+                    else if(Car.last_lap_s>=Other.last_lap_s+.30)
+                        PendingLapFact={int32(ECall::RadioAheadQuicker),1,I+20*SimFrameHz,Car.last_lap_s,Other.last_lap_s};
+                }
+                if(PendingLapFact.Cue==INDEX_NONE && Done>=3 && PrevLap[Cabin]>0. && News.Fastest!=Cabin &&
+                    !(News.Best & (1u<<Cabin)))
+                {
+                    const double Change=Car.last_lap_s-PrevLap[Cabin];
+                    if(Change<=-.25) PendingLapFact={int32(ECall::RadioLapImproved),3,I+20*SimFrameHz,Car.last_lap_s,PrevLap[Cabin]};
+                    else if(FMath::Abs(Change)<=.15) PendingLapFact={int32(ECall::RadioLapConsistent),3,I+20*SimFrameHz,Car.last_lap_s,PrevLap[Cabin]};
+                }
+            }
+            if(I-CabinCrossAt<=15*SimFrameHz && PendingLapFact.Rule!=1 && FMath::IsFinite(Car.last_lap_s))
+            {
+                for(int32 J=0;J<Cars;++J)
+                {
+                    const auto& Other=B.Status[J];
+                    if(J==Cabin || Other.position!=Car.position+1 || !OnTrack(Other) || Other.laps!=Car.laps ||
+                        Other.laps<=A.Status[J].laps || !FMath::IsFinite(Other.last_lap_s) || Other.last_lap_s<10.) continue;
+                    if(Other.last_lap_s<=Car.last_lap_s-.20)
+                        PendingLapFact={int32(ECall::RadioBehindQuicker),2,I+20*SimFrameHz,Car.last_lap_s,Other.last_lap_s};
+                    else if(Other.last_lap_s>=Car.last_lap_s+.30)
+                        PendingLapFact={int32(ECall::RadioBehindLostTime),2,I+20*SimFrameHz,Car.last_lap_s,Other.last_lap_s};
+                }
+            }
             if(!bMentionedTwoToGo && RaceLaps>=4 && LapNow==RaceLaps-1 && bEarlyInLap)
                 bMentionedTwoToGo=PlaySpeech(ECall::RadioTwoToGo,2,I,Cabin);
             if(!bMentionedLastLap && RaceLaps>=2 && LapNow==RaceLaps && bEarlyInLap)
@@ -2369,6 +2450,8 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
                     PlaySpeech(ECall::RadioTyresCold,2,I,Cabin,90);
                 else if(!bTyresIn && bTyresCold && Into>=6*SimFrameHz && Temp>=Window-15.)
                     bTyresIn=PlaySpeech(ECall::RadioTyresIn,1,I,Cabin) || Into>=150*SimFrameHz;
+                if(Temp>Window+12.) { if(HotSince<0) HotSince=I; }
+                else HotSince=-1;
             }
             // Push or save when the pace mode changes and holds for three seconds.
             if(SinceGreen>=20*SimFrameHz)
@@ -2444,8 +2527,12 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
         // the estimate but an older interval alone never triggers a call.
         if(I%15!=0 || SinceGreen<11*SimFrameHz || Length<=200. || !OnTrack(Car) ||
             Car.speed_mps<15. || Near!=INDEX_NONE || Side!=INDEX_NONE) continue;
-        for(int32 Dir:{-1,1})
+        // The direction heard least recently goes first; one read-out per 35 s across both.
+        const bool bBehindFirst=HeardRadioGaps[Cabin][1].At<HeardRadioGaps[Cabin][0].At;
+        for(int32 Dir:{bBehindFirst ? 1 : -1, bBehindFirst ? -1 : 1})
         {
+            const int64 LastRead=FMath::Max(HeardRadioGaps[Cabin][0].At,HeardRadioGaps[Cabin][1].At);
+            if(LastRead>=0 && I-LastRead<35*SimFrameHz) break;
             const int32 DirectionIndex=Dir<0 ? 0 : 1;
             auto& State=RadioGaps[Cabin][DirectionIndex];
             auto& Heard=HeardRadioGaps[Cabin][DirectionIndex];
@@ -2470,20 +2557,54 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
                 const double Fact=Car.laps>Prev.laps && FMath::IsFinite(Timing) && FMath::Abs(Live-Timing)<.25
                     ? Timing : Live;
                 const int32 Slot=GapSlot(Fact);
-                // The rounded asset is what the driver actually hears.
-                // A new same-opponent report needs a different spoken number
-                // and material movement across a settled interval, not a restart.
-                if(Heard.Opponent==J && (Heard.Slot==Slot || I-Heard.At<12*SimFrameHz ||
-                    FMath::Abs(Fact-Heard.Seconds)<FMath::Max(.30,Heard.Seconds*.30))) break;
-                if(PlayNumber(Dir<0 ? ECall::RadioNumGapAhead : ECall::RadioNumGapBehind,Slot,I,Cabin,0))
+                // The rounded asset is what the driver actually hears. A fresh report on the same car needs a
+                // different spoken number and material movement, and says which way it moved.
+                if(Slot<0) break;
+                const bool bSame=Heard.Opponent==J && Heard.At>=0 && I-Heard.At<=120*SimFrameHz &&
+                    Heard.CarStops==Car.stops && Heard.OppStops==Other.stops;
+                if(bSame && (Heard.Slot==Slot || FMath::Abs(Fact-Heard.Seconds)<FMath::Max(.40,Heard.Seconds*.25))) break;
+                const ECall Plain=Dir<0 ? ECall::RadioNumGapAhead : ECall::RadioNumGapBehind;
+                const int32 Trend=!bSame ? 0 : SlotSeconds(Slot)<SlotSeconds(Heard.Slot) ? -1 : 1;
+                ECall Opener=Plain;
+                if(Trend<0) Opener=Situational(Dir<0 ? ECall::RadioNumGapAheadDown : ECall::RadioNumGapBehindDown);
+                else if(Trend>0) Opener=Situational(Dir<0 ? ECall::RadioNumGapAheadUp : ECall::RadioNumGapBehindUp);
+                // "Closing" has just been said as its own call.
+                if(Dir<0 && Trend<0 && I-LastKind[static_cast<int32>(ECall::RadioClosing)]<20*SimFrameHz) break;
+                if(PlayNumber(Opener,Slot,I,Cabin,0))
                 {
-                    Heard={J,Slot,I,Fact};
                     if(!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty())
-                        VoiceTrace+=FString::Printf(TEXT("voice_fact mode=1 tick=%lld car=%d opponent=%d direction=%d gap_s=%.3f\n"),
-                            I,Cabin+1,J+1,Dir,Fact);
+                        VoiceTrace+=FString::Printf(TEXT("voice_fact mode=1 tick=%lld car=%d opponent=%d direction=%d gap_s=%.3f trend=%d prev_gap_s=%.3f prev_tick=%lld cue=%d\n"),
+                            I,Cabin+1,J+1,Dir,Fact,Opener==Plain ? 0 : Trend,bSame ? SlotSeconds(Heard.Slot) : -1.,
+                            bSame ? Heard.At : int64(-1),int32(Opener));
+                    Heard={J,Slot,I,Fact,Car.stops,Other.stops};
                 }
                 break;
             }
+        }
+
+        // Quiet-time facts. Only what the recording shows, never over traffic, and well apart.
+        if(Clip>=0 || SinceGreen<25*SimFrameHz || I-LastCall<10*SimFrameHz || I-LastFillerAt<25*SimFrameHz ||
+            !RadioCalm(I)) continue;
+        if(PendingLapFact.Cue!=INDEX_NONE && I>PendingLapFact.Expires) PendingLapFact={};
+        const double Front=Car.tyre_temp_c[0], Rear=Car.tyre_temp_c[1], Window=TyreWindow(Car.compound_id);
+        const FLapFact Fact=PendingLapFact;
+        int32 Said=INDEX_NONE;
+        if(Fact.Cue!=INDEX_NONE && PlaySpeech(static_cast<ECall>(Fact.Cue),1,I,Cabin))
+        { Said=Fact.Cue; PendingLapFact={}; }
+        else if(HotSince>=0 && I-HotSince>=10*SimFrameHz && PlaySpeech(ECall::RadioTyresHot,1,I,Cabin,150))
+            Said=int32(ECall::RadioTyresHot);
+        else if(!bTyresGood && !bTyresIn && StintSince>=0 && I-StintSince>=60*SimFrameHz &&
+            FMath::Abs(Front-Window)<=8. && FMath::Abs(Rear-Window)<=8. && PlaySpeech(ECall::RadioTyresGood,1,I,Cabin))
+        { bTyresGood=true; Said=int32(ECall::RadioTyresGood); }
+        else if(EncourageCount<3 && I-LastCall>=30*SimFrameHz && PlaySpeech(ECall::RadioEncourage,1,I,Cabin,100))
+        { ++EncourageCount; Said=int32(ECall::RadioEncourage); }
+        if(Said!=INDEX_NONE)
+        {
+            LastFillerAt=I;
+            if(!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty())
+                VoiceTrace+=FString::Printf(TEXT("voice_filler tick=%lld car=%d cue=%d pos=%u own_s=%.3f rival_s=%.3f temp_f=%.1f temp_r=%.1f window=%.0f\n"),
+                    I,Cabin+1,Said,Car.position,Said==Fact.Cue ? Fact.Own : -1.,Said==Fact.Cue ? Fact.Rival : -1.,
+                    Front,Rear,Window);
         }
     }
 }

@@ -17,9 +17,14 @@ would not fix either issue.
   battles in the field, and only offer generic context once per playback.
 - In-car calls prioritize an actual obstacle and spotter overlap/clearance.
   A stable spatial time estimate or corroborated timing-line interval gives a
-  short spoken gap, with a material-change threshold. Automatic driver replies
-  are reserved for strategy commands; existing pit and checkered exchanges
-  retain their baked English speech and subtitles.
+  short spoken gap, with a material-change threshold. Gap read-outs are at
+  least 35 s apart; a repeat about the same car says which way the gap moved.
+- Quiet time carries facts from the recording only (laps left, tyre
+  temperature, lap times against the cars directly ahead and behind, brief
+  encouragement), at least 25 s apart and never over traffic or a hazard.
+- The driver answers some calls (user-approved policy, December 2026): never
+  safety, traffic, pit-procedure or number calls, at least 20 s apart, and not
+  within 6 s of an alongside, clear or stopped-car call.
 - Voice bank, role genders, radio processing, volume and bilingual subtitle
   settings are unchanged. The numeric observation is an estimate, not a
   claim to independent official timing; left/right is not invented for an
