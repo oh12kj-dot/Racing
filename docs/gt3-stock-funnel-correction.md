@@ -116,3 +116,38 @@ rival brake controls, and then a per-peer decision based on whether
 the supposed crossing persists. Do not turn on crossing=Some or the
 old broad coast exception merely because it hides this example.
 
+## Same-clock speed-law evidence
+
+G5/42 #2 absolute tick837: #1 is +3.541 m ahead by centre distance,
+lateral body paths are opening slightly (signed relative motion
+-.028 m/s) and the yawed footprints clear throughout measured
+age + reaction response .628 s. Min combined separation including
+required road coverage is +2.517 m existing and +2.780 m away
+shape. The actual native cap is 106.431 km/h and normal traffic
+safety cap is infinity; mere substitution of the ego steer guide
+in the legacy rival-destination argument still returns exactly the
+same cap. That substitution has the wrong semantics by design.
+
+G5/547197 #2 tick942 actual #1 is +.675 m longitudinal while
+closing laterally at +2.649 m/s. Both projections occupy the
+body envelope within the .584 s response (−.393 m for active stock
+guide, −.888 m for away-shape shadow). Ordinary cap is also
+infinity at this instant; do not use that flag alone. Passing the
+legacy crossing=Some branch rejects BOTH examples because the
+rival's rear is not already longitudinally clear, thus loses
+necessary brake authority. At the real tick933 precursor the
+stock physical prefix clears by +.103 m but the alternative
+overlaps −.540 m, showing why both routes must be evaluated
+independently. Actual pedal samples: #2/42 brakes 66.49% at abs900;
+#2/547197 brakes 64.89% at abs948. These are different physical
+situations and brake observation alone cannot separate them.
+
+The native cap-law shadow can now remove only the current selected
+peer if both existing and alternative footprints, age, paint and
+normal safety cap certify the complete response interval. The exact
+gap law and unfiltered other candidates remain identical. This is
+diagnostic only, and is deliberately not promoted to game logic:
+retiring one current hypothesised interaction for a short window
+does not prove a coherent safe route/brake schedule into the next
+decision. A per-peer and shape versioned transaction is needed.
+
