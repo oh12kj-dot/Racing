@@ -55,10 +55,10 @@ bool FGT3Effects::IsBrake(const FSimRecording& Recording,int64 Frame,int32 Car)
         && K.Status[Car].run_state!=SIM_RUN_WITHDRAWN && PedalLights(K.Pedals[Car].brake);
 }
 
-void FGT3Effects::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>>& Actors)
+void FGT3Effects::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>>& Actors,const FTrackGeometry* Track)
 {
     if (!World || FParse::Param(FCommandLine::Get(),TEXT("SimAppNoGT3Effects"))) { return; }
-    SurfaceWear.Bind(World,Actors);
+    SurfaceWear.Bind(World,Actors,Track);
     UMaterialInterface* Lamp=LoadObject<UMaterialInterface>(nullptr,
         TEXT("/Game/Spike/CarEffects/M_GT3TailLens.M_GT3TailLens"));
     UMaterialInterface* Heat=FParse::Param(FCommandLine::Get(),TEXT("SimAppNoGT3Heat")) ? nullptr :

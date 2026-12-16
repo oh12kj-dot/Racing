@@ -1140,7 +1140,7 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
             return;
         }
     }
-    else GT3Effects.Bind(GetWorld(),CarActors);
+    else GT3Effects.Bind(GetWorld(),CarActors,&Track);
     if (!bRaceRain) BrakeLockSmoke.Bind(this);
 	RaceDust.Bind(GetWorld());
 	YellowFlags.Bind(GetWorld(),Track);
