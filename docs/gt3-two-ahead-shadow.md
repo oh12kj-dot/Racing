@@ -200,3 +200,11 @@ on aggregate, not an absolute guarantee of no new contacts or an
 improvement to GT3 launch. All 0–100 figures stayed identical at
 the existing paired precision. Standalone b59204a7 is disqualified;
 do not separate the two runtime commits for release testing.
+
+Independent exact-871 integration: sim-driver 509 passed, 2 ignored;
+production aoyama_launch 1 passed. At 60 Hz, eight native review runs
+(0de4dbda vs 87171c17; F5/R5/W5/G5 seed 42, 17 s) yielded
+97,920 shared records identical at exported precision. In the
+isolated release FFI, seed-42 dry and wet GT3 each matched 21,600
+location, gear, RPM and pedal fields through +15 s. No launch
+adjustment is part of this version.
