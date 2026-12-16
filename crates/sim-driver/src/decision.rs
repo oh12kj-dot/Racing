@@ -511,9 +511,44 @@ impl Decision {
             (hazard_4_1_entry(c,&g,v),hazard_4_2_entry(&g), hazard_4_1_hold(c,&g),hazard_4_2_hold(&g)),
             (ia.worst_case.contains(c.id),emergency_entry(c,&g,v,ctx.ego_half_length,ia),flagged(ctx.hazards,c.id)))
         };
+        let proof=ia.lead.and_then(|l|view.car(l.id,ctx.track)).map(|c| {
+            let delay = ctx.preview_delay_s + ia.tau;
+            let ht = |s| ctx.trajectory.t_at(s)+ctx.committed_offset.map_or(0.0,|p|p.dt(ctx.track,s));
+            let s0 = ctx.track.wrap_s(perceived.s);
+            let err = perceived.t-ht(s0);
+            let yaw0=perceived.heading_error + ctx.trajectory.heading_offset_at(s0);
+            let (el,ew)=projected_half_extents(ctx.ego_half_length,ctx.ego_half_width,yaw0);
+            let (pl,pw)=projected_half_extents(c.half_length,c.half_width,c.yaw_rel);
+            let ext_v=(yaw0-perceived.sideslip).dsin()*v;
+            let mut near=f64::INFINITY;
+            let mut turn_in=f64::INFINITY;
+            let mut paint=f64::INFINITY;
+            let direction=(c.t-perceived.t).signum();
+            for n in 0..=16 {
+                let dt=delay*f64::from(n)/16.0;
+                let s=ctx.track.wrap_s(s0+v*dt);
+                let f=ctx.track.frame_at(s);
+                let held=ht(s)+err;
+                let dy=ctx.trajectory.heading_offset_at(s).dtan()+ctx.committed_offset.map_or(0.0,|p|p.dt1(ctx.track,s));
+                let (l,w)=projected_half_extents(ctx.ego_half_length,ctx.ego_half_width,dy.datan());
+                let w=w.max(ew);
+                let measured=perceived.t + ext_v * dt;
+                let lo=measured.min(held);
+                let hi=measured.max(held);
+                paint=paint.min((lo+f.width_right).min(f.width_left-hi)-w);
+                let padding=0.3+crate::traffic_gate::LAT_ACCEL_ALLOWANCE*dt*dt;
+                let ds=c.ds+(c.s_dot-v)*dt;
+                let lon=ds.abs()-el.max(l)-pl-0.3-crate::traffic_gate::LON_ACCEL_ALLOWANCE*dt*dt;
+                let gap=|t:f64| (t-hi).max(lo-t)-w-pw-padding;
+                let motion=c.t+c.t_dot*dt;
+                near=near.min(lon.max(gap(motion)));
+                turn_in=turn_in.min(lon.max(gap(motion-direction*2.0*dt)));
+            }
+            (c.id+1,delay,near,turn_in,paint,view.is_complete())
+        });
         let latch=latched.and_then(|(id,_)|view.car(id,ctx.track)).as_ref().map(peer);
         let lead=ia.lead.and_then(|l|view.car(l.id,ctx.track)).as_ref().map(peer);
-        eprintln!("avoidWitness {tick} ego={ego} s={:.4} t={:.4} v={v:.4} safety={:.4} owner={:?} scenario={:.4} committed={actual_motion:?} latch={latch:?} lead={lead:?}",perceived.s,perceived.t,ia.v_safe,(self.mode,latched),ctx.scenario_offset);
+        eprintln!("avoidWitness {tick} ego={ego} s={:.4} t={:.4} v={v:.4} safety={:.4} owner={:?} scenario={:.4} committed={actual_motion:?} latch={latch:?} lead={lead:?} proof={proof:?}",perceived.s,perceived.t,ia.v_safe,(self.mode,latched),ctx.scenario_offset);
     }
 
     /// The flagged car being passed by eye this tick (`docs/stopped-car-on-track.md` A1.3), or
