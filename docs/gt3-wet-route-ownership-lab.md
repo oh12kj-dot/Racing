@@ -133,3 +133,8 @@ proof of an e428 native controller or of the W5 fix. No runtime change.
   not supply a jointly attainable brake/steer schedule or a lawful
   terminal route. Neither genuine example justifies runtime retargeting.
 
+Clock sensitivity: giving ego the more optimistic residual delay (only
+reaction time after decision, retaining age on both observed state
+projections) still does not certify a stop at any of these origins.
+At s1748.021 the crossing remains 98.7 km/h and #22 vetoes by +2.15 s;
+at s1947.938 the geometrical stop is 43.05 m but #22 screens it by +1.53s.
