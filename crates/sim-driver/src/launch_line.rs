@@ -406,7 +406,8 @@ pub(crate) fn choose(
         }
     }
     if chosen.staggered.is_some() {
-        eprintln!("granted_s52 x={:.3} lead={} target={:.3}",x,lead.id,target);
+        let neighbor:Vec<_>=view.relative_cars(track).filter(|c| c.ds.abs()<100.0).map(|c|(c.id+1,c.ds,c.t,c.s_dot,c.t_dot,c.yaw_rel)).collect();
+        eprintln!("grant_detail,{},{:.4},{:.4},{:.4},{},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:?}",obs.ego_id+1,s,own.t,speed,lead.id+1,lead.ds,lead.s_dot,g,current,target,length,horizon,return_length,neighbor);
     }
     Some(target)
 }
