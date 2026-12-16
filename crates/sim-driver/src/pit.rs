@@ -7,7 +7,7 @@ use sim_math::DetMath;
 use crate::perception::{PerceivedCar, PerceivedSelf};
 use sim_line::Trajectory;
 use sim_math::wrap_angle;
-use sim_track::{BoxClass, Track};
+use sim_track::{pit::BAY_HANDBACK_LATERAL_M, BoxClass, Track};
 use sim_vehicle::VehicleParams;
 
 /// The bay path runs over this distance before and after the box [m].
@@ -32,8 +32,6 @@ const PAST_LINE_M: f64 = 5.0;
 const LEAVE_CAP_MPS: f64 = 8.0;
 /// The box cap acts within this distance before the box [m].
 const BOX_CAP_RANGE_M: f64 = 200.0;
-/// Hand-back: within this of the lane [m] ...
-const HANDBACK_DT_M: f64 = 0.4;
 /// ... and this of the tangent [rad] ...
 const HANDBACK_PSI_RAD: f64 = 0.07;
 /// ... for this long [ticks] ...
@@ -618,7 +616,7 @@ impl PitMachine {
             },
             PitPhase::Leave => {
                 if !self.handed_back {
-                    let near = (t - lane_t).abs() <= HANDBACK_DT_M && psi.abs() <= HANDBACK_PSI_RAD;
+                    let near = (t - lane_t).abs() <= BAY_HANDBACK_LATERAL_M && psi.abs() <= HANDBACK_PSI_RAD;
                     self.converged_ticks = if near { self.converged_ticks + 1 } else { 0 };
                     if self.converged_ticks >= HANDBACK_TICKS
                         || d < -HANDBACK_D_M
@@ -938,7 +936,7 @@ impl PitMachine {
         }
         // Past it: back to the lane before the Controller takes the car again.
         if self.bypass_back {
-            if (p.t - def.lane_t).abs() <= HANDBACK_DT_M {
+            if (p.t - def.lane_t).abs() <= BAY_HANDBACK_LATERAL_M {
                 self.bypass_back = false;
                 self.bypass_left = None;
                 return None;

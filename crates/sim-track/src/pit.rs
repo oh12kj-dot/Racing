@@ -7,6 +7,9 @@
 /// The approach ramp of [`PitLaneDef::cap_at`] reaches this far before the cap zone [m].
 const ENTRY_RAMP_M: f64 = 300.0;
 
+/// Maximum lateral error [m] when a departing pit car returns to lane following.
+pub const BAY_HANDBACK_LATERAL_M: f64 = 0.4;
+
 /// Where a car is against its box (`docs/phase-6b-pit-procedure.md` section 5). The one
 /// definition, for the Driver and race control.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
