@@ -147,6 +147,49 @@ fn separated_follower(
     })
 }
 
+/// Certify the remainder of a *held* alignment, not a fresh lane change.
+/// The planner can spend several seconds finishing even a very small
+/// correction to its old attack offset. Do not mistake that for a safe
+/// lane: its reference can bend out to the edge of the road. Sample the
+/// *unclipped* path through the normal end probe, keeping the tracking
+/// error and yawed body inside paint.
+fn held_alignment(i: &EngagementInput<'_>, env: &AttackEnv<'_>, offset: f64) -> bool {
+    use crate::lateral::{LateralPath, PathOwner};
+    let Some((PathOwner::Engagement, LateralPath::Offset(path))) = env.lateral else {
+        return false;
+    };
+    let track = i.track;
+    let p = i.perceived;
+    let s0 = track.wrap_s(p.s);
+    let end = track.wrap_s(path.start_s + path.l_trans);
+    let remaining = track.signed_delta_s(s0, end);
+    if !remaining.is_finite()
+        || remaining <= 0.0
+        || remaining > path.l_trans
+        // A temporary side-clearance target can trigger another offset path
+        // as soon as this one finishes. The certificate below covers only a
+        // correction that fits in its reserved margin, not a second manoeuvre.
+        || (offset - path.target).abs() > BODY_RESERVE_M
+        || (path.target - path.dt(track, s0)).abs() > env.ego_half_width
+    {
+        return false;
+    }
+    let error = p.t - env.trajectory.t_at(s0) - path.dt(track, s0);
+    let yaw0 = p.heading_error + env.trajectory.heading_offset_at(s0);
+    let (_, actual_width) = projected_half_extents(env.ego_half_length, env.ego_half_width, yaw0);
+    let span = remaining + super::HOLD_PROBE_M;
+    let n = span.ceil() as usize;
+    (0..=n).all(|k| {
+        let s = track.wrap_s(s0 + span * k as f64 / n as f64);
+        let t = env.trajectory.t_at(s) + path.dt(track, s);
+        let yaw = (env.trajectory.heading_offset_at(s).dtan() + path.dt1(track, s)).datan();
+        let (_, width) = projected_half_extents(env.ego_half_length, env.ego_half_width, yaw);
+        let frame = track.frame_at(s);
+        let w = width.max(actual_width) + error.abs() + BODY_RESERVE_M;
+        t - w >= -frame.width_right && t + w <= frame.width_left
+    })
+}
+
 impl EngagementMachine {
     pub(super) fn apply_release_pace(
         &mut self,
@@ -262,8 +305,28 @@ impl EngagementMachine {
             && v < current.max(preview) * QUEUE_PACE_RATIO;
         let response = age + env.tau;
         let continuing_feedback = prior.is_some_and(|proof| proof.feedback && proof.ready());
-        let broken_feedback = self.return_decision == "traffic"
+        let alignment = self.formula_release
+            // Side-by-side clearance still owns any car overlapping our
+            // existing footprint, including the look-ahead buffer.
+            && bumper >= crate::interaction::SIDE_KEEP_OUT_LONG_MARGIN_M
+            && fresh
+            && self.ownership
+            && i.mode == DriverMode::FreeAir
+            && self.return_decision == "path_in_motion"
             && ((floor && congesting) || continuing_feedback)
+            && held_alignment(i, env, offset);
+        // Reacquire proof for the same interrupted release, never a different peer.
+        // When the two cars exchange sides along a bend, the settled path can still
+        // be the same blocked return. Do not wait for a second collapse to 15 m/s.
+        let same_alignment = self.alignment_pair == Some((since, peer.id))
+            && self.return_decision == "traffic"
+            && bumper >= crate::interaction::SIDE_KEEP_OUT_LONG_MARGIN_M
+            && p.t - width >= -frame.width_right
+            && p.t + width <= frame.width_left
+            && in_response_gap
+            && v < current * PACE_MIN;
+        let broken_feedback = (self.return_decision == "traffic" || alignment)
+            && ((floor && congesting) || continuing_feedback || same_alignment)
             && i.view.cars().iter().all(|c| {
                 let ds = ahead(c);
                 if ds < 0.0 || in_pit(c) {
@@ -280,13 +343,17 @@ impl EngagementMachine {
             && peers.clone().all(|(ds, c)| {
                 (continuing_feedback || c.s_dot <= v + 0.25) && separated_follower(i, env, side, age, ds, c)
             });
+        let qualified_alignment = (alignment || same_alignment) && broken_feedback;
+        let mut reacquiring = false;
         if self.ownership
             && fresh
             && i.mode == DriverMode::FreeAir
             && (self.return_decision == "traffic"
-                || (self.return_decision == "path_in_motion" && !i.early_field))
+                || (self.return_decision == "path_in_motion" && !i.early_field)
+                || (alignment && broken_feedback))
             && p.heading_error.abs() < 0.2
-            && (prior.is_some_and(RearProof::ready) || (backing_up && !drifting_out))
+            && (prior.is_some_and(RearProof::ready)
+                || ((backing_up || qualified_alignment) && !drifting_out))
             && (broken_feedback
                 || (!i
                     .view
@@ -305,7 +372,19 @@ impl EngagementMachine {
                 started: prior.map_or(i.tick, |prev| prev.started),
             };
             self.rear_proof = Some(proof);
+            reacquiring = same_alignment && broken_feedback;
             if proof.ready() {
+                if alignment {
+                    self.alignment_pair = Some((since, peer.id));
+                    // Hold the actual certified endpoint. Replaying the former
+                    // attack offset when a side adjustment finishes would
+                    // silently install a second, unchecked offset transition.
+                    if let Some((_, path)) = env.lateral {
+                        let held = path.target();
+                        self.release = Some((held, since, opponent));
+                        self.target = Some(held);
+                    }
+                }
                 // A small outward movement on a legal kerb means pause the
                 // acceleration, not brake in response to a separated follower.
                 // A new proof cannot begin here. Lost physical clearance still
@@ -320,7 +399,15 @@ impl EngagementMachine {
         // G2 amendment 4c: ownership-on does not ratchet the cap down below
         // 15 m/s when we have already slowed further.
         let cap = (peer.s_dot - ABORT_DROP_MPS).max(YIELD_FLOOR_MPS);
-        self.abort_cap = Some(if self.ownership { cap } else { v.min(cap) });
+        // During renewed confirmation a fully separated, visibly slower rear car
+        // cannot be the reason to brake. No acceleration permission is granted.
+        self.abort_cap = Some(if !self.ownership {
+            v.min(cap)
+        } else if reacquiring {
+            v
+        } else {
+            cap
+        });
         self.decision = "release_yield";
     }
 }

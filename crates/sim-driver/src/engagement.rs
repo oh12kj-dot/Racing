@@ -906,6 +906,11 @@ pub(crate) struct EngagementMachine {
     release: Option<(f64, u64, u32)>,
     /// Opt-in for the validated high-grip, green-flag spectator configuration.
     pub(crate) clear_road_release: bool,
+    /// Formula route: progress through the end of a retained alignment.
+    pub(crate) formula_release: bool,
+    /// Origin tick and rear peer that first earned a held-line release. Only a
+    /// recognition hint; every observation still needs a fresh clearance check.
+    alignment_pair: Option<(u64, u32)>,
     /// Continuous evidence that maintaining the current corridor does not block a peer.
     rear_proof: Option<release_pace::RearProof>,
     decision: &'static str,
@@ -1053,6 +1058,8 @@ impl EngagementMachine {
             attack: None,
             release: None,
             clear_road_release: false,
+            formula_release: false,
+            alignment_pair: None,
             rear_proof: None,
             decision: "no_lead",
             setup_decision: "-",
@@ -1298,6 +1305,34 @@ impl EngagementMachine {
 
     pub(crate) fn set_live_abort(&mut self, on: bool) {
         self.live_abort = on;
+    }
+
+    /// A checked return is owned by Scenario until the very last metre.
+    /// Do not drop the body-aware bound merely because the owner changed.
+    pub(crate) fn protect_alignment(&mut self, path: Option<&crate::planner::PlanOffset>) -> bool {
+        use crate::lateral::PathOwner;
+        if self.alignment_pair.is_none() {
+            return false;
+        }
+        if self.aligning() {
+            return path.is_some_and(|p| p.owner == PathOwner::Engagement);
+        }
+        if self.release.is_none()
+            && path.is_some_and(|p| {
+                p.owner == PathOwner::Scenario
+                    && p.path.target.abs() < 1e-9
+                    && p.path.start_offset.abs() > 1e-9
+            })
+        {
+            return true;
+        }
+        self.alignment_pair = None;
+        false
+    }
+
+    fn aligning(&self) -> bool {
+        matches!((self.release, self.alignment_pair),
+            (Some((_, since, _)), Some((origin, _))) if origin == since)
     }
 
     /// Keep the geometry inputs available until an outstanding return is resolved.

@@ -644,6 +644,26 @@ pub(crate) fn side_clearance_target_with_room(
     room: (f64, f64),
     pair: &PairClearance,
 ) -> f64 {
+    let (lower, upper) = side_clearance_bounds(cars, ego, ego_t, ego_v, room, pair);
+    if t_target >= lower && t_target <= upper {
+        return t_target;
+    }
+    if lower > upper {
+        return 0.5 * (lower + upper);
+    }
+    t_target.clamp(lower, upper)
+}
+
+/// Keep the interval available to the steering controller. A collapsed
+/// feasible interval is distinct from opponents on both sides leaving no room.
+pub(crate) fn side_clearance_bounds(
+    cars: impl Iterator<Item = PerceivedCar>,
+    ego: &EgoBody,
+    ego_t: f64,
+    ego_v: f64,
+    room: (f64, f64),
+    pair: &PairClearance,
+) -> (f64, f64) {
     let (ego_hl, ego_hw) = projected_half_extents(ego.half_length, ego.half_width, ego.yaw_rel);
     let mut lower = room.0;
     let mut upper = room.1;
@@ -668,13 +688,7 @@ pub(crate) fn side_clearance_target_with_room(
             upper = upper.min(c.t - required);
         }
     }
-    if t_target >= lower && t_target <= upper {
-        return t_target;
-    }
-    if lower > upper {
-        return 0.5 * (lower + upper);
-    }
-    t_target.clamp(lower, upper)
+    (lower, upper)
 }
 
 /// A side request farther out than the shoulder cannot be fulfilled here.

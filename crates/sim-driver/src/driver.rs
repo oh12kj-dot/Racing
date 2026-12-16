@@ -1951,6 +1951,35 @@ impl Driver {
         let tracking_bounds = plan.offset.as_ref()
             .filter(|p| self.road_grid && p.owner == PathOwner::Engagement)
             .map(|_| engagement_bounds(obs.corridor, stabilise.s, obs.ego_half_width));
+        let retained = self.engagement.protect_alignment(plan.offset.as_ref());
+        let tracking_bounds = if let Some(offset) = plan
+            .offset
+            .as_ref()
+            .filter(|_| retained && view_fresh && view.is_complete() && !room.active)
+        {
+            let ego_body = EgoBody {
+                yaw_rel: wrap_angle(
+                    perceived.heading_error + obs.trajectory.heading_offset_at(s_p),
+                ),
+                ..ego_body
+            };
+            held_line_bounds(
+                obs,
+                &stabilise,
+                offset,
+                self.controller.lateral_response_s(stabilise.speed),
+                crate::interaction::side_clearance_bounds(
+                    view.relative_cars(obs.track),
+                    &ego_body,
+                    perceived.t,
+                    perceived.speed,
+                    room.bounds,
+                    &pair,
+                ),
+            )
+        } else {
+            tracking_bounds
+        };
         let mut input = self.controller.update_with_bounds(
             &plan,
             &perceived,
@@ -1961,6 +1990,7 @@ impl Driver {
             &mut self.rng_precision,
             obs.own_aero_wake,
             tracking_bounds,
+            retained,
         );
         use PedalRestriction as P;
         let mut pedal_source = self.controller.pedal_restrictions();
@@ -2621,6 +2651,7 @@ impl Driver {
     /// Initial setup for the paired standing start on the Formula route.
     pub fn prepare_formula_grid(&mut self, car: &sim_vehicle::VehicleParams) {
         self.centre_grid = true;
+        self.engagement.formula_release = true;
         self.controller.prepare_grid(car, false);
     }
 
@@ -3277,6 +3308,94 @@ fn probe_dive_factor(
         Some(z) => engagement.dive_factor(z.key),
         None => crate::dive_limits::DIVE_FACTOR_DEFAULT,
     }
+}
+
+/// Tracking a held attack offset literally can put a car through the outside
+/// kerb as the reference curves away. Protect both position and tangent using
+/// the existing tracking controller; a passing neighbour keeps priority.
+fn held_line_bounds(
+    obs: &DriverObservation<'_>,
+    stabilise: &PerceivedSelf,
+    offset: &crate::planner::PlanOffset,
+    lag: f64,
+    side: (f64, f64),
+) -> Option<(f64, f64)> {
+    let (lo, hi) = obs.corridor.white_bounds(stabilise.s);
+    let reference = obs.trajectory.heading_offset_at(stabilise.s);
+    let predicted = (reference.dtan() + offset.lateral.dt1(obs.track, stabilise.s)).datan();
+    let yaw = stabilise.heading_error + reference;
+    let (_, w) = crate::traffic_gate::projected_half_extents(
+        obs.ego_half_length,
+        obs.ego_half_width,
+        yaw,
+    );
+    let (_, w_ref) = crate::traffic_gate::projected_half_extents(
+        obs.ego_half_length,
+        obs.ego_half_width,
+        predicted,
+    );
+    // White bounds already include the static half-width. Reserve
+    // only the extra span of a yawed chassis plus lateral travel
+    // over the same steering/tyre lag used for feed-forward.
+    let travel = stabilise.speed.max(0.0) * lag;
+    let ahead = obs.track.wrap_s(stabilise.s + travel);
+    let heading = |s| {
+        let tangent = obs.track.frame_at(s).tangent;
+        (-tangent.z).datan2(tangent.x)
+    };
+    let road_turn = wrap_angle(heading(ahead) - heading(stabilise.s));
+    let future_yaw = yaw + lag * stabilise.yaw_rate - road_turn;
+    let (_, future_width) = crate::traffic_gate::projected_half_extents(
+        obs.ego_half_length,
+        obs.ego_half_width,
+        future_yaw,
+    );
+    // Hold the observed yaw rate and sideslip for the rack response.
+    // Integrate lateral velocity relative to the road across that sweep.
+    let drift = 0.5 * travel * (
+        (yaw - stabilise.sideslip).dsin()
+            + (future_yaw - stabilise.sideslip).dsin()
+    );
+    let line = |s| obs.trajectory.t_at(s) + offset.lateral.dt(obs.track, s);
+    let request = line(ahead) - line(stabilise.s);
+    let pad = (w.max(w_ref).max(future_width) - obs.ego_half_width).max(0.0)
+        + crate::lateral::ENGAGEMENT_LIMIT_MARGIN_M;
+    let (lo, hi) = (
+        lo + pad - drift.min(request).min(0.0),
+        hi - pad - drift.max(request).max(0.0),
+    );
+    let frame = obs.track.frame_at(stabilise.s);
+    let physical = (-frame.width_right + w, frame.width_left - w);
+    alignment_window((lo, hi), physical, side)
+}
+
+/// A passing neighbour may use our extra steering reserve. Aim for the
+/// nearest feasible point, not the unconstrained outside kerb. If there
+/// is no room even without the reserve, defer to normal traffic handling.
+fn alignment_window(
+    preferred: (f64, f64),
+    physical: (f64, f64),
+    side: (f64, f64),
+) -> Option<(f64, f64)> {
+    let right = physical.0.max(side.0);
+    let left = physical.1.min(side.1);
+    if !(right <= left && preferred.0 <= preferred.1) {
+        return None;
+    }
+    Some((preferred.0.clamp(right, left), preferred.1.clamp(right, left)))
+}
+
+#[test]
+fn formula_alignment_window_keeps_room_without_dropping_steering() {
+    let window = |side| alignment_window((-3.8, 3.8), (-4.9, 4.9), side);
+    let far = f64::INFINITY;
+    assert_eq!(window((-far, far)), Some((-3.8, 3.8)));
+    assert_eq!(window((1.0, far)), Some((1.0, 3.8)));
+    assert_eq!(window((4.4, far)), Some((4.4, 4.4)));
+    assert_eq!(window((-far, -4.4)), Some((-4.4, -4.4)));
+    assert_eq!(window((4.95, far)), None);
+    assert_eq!(window((-far, -4.95)), None);
+    assert_eq!(window((0.2, -0.2)), None);
 }
 
 #[cfg(test)]
