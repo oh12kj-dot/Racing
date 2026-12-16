@@ -439,8 +439,9 @@ pub struct Planner {
     /// room / S10 lap-1 hand-over) and the ticks a wanted merge was held off by a car beside.
     lane_merge_debug: Option<(f64, f64, u8)>,
     lane_hold_ticks: u32,
-    /// APP1 S8: no car ahead is in the corridor of a lane merge starting now (set every tick).
-    lane_gap_clear: bool,
+    /// This tick's authorised grid release: None = occupied, Some = terminal
+    /// lateral offset. Only consumed when the ordinary trigger actually fires.
+    lane_release: Option<f64>,
     /// APP1 S9: the start station of the grid lane (kept after the merge) [m].
     start_s0: Option<f64>,
     /// APP1 S10: distance run since the grid lane started [m] and the previous station.
@@ -564,9 +565,9 @@ impl Planner {
         matches!(self.lateral, Some(LateralPath::Lane(l)) if l.paired_hold(track, s))
     }
 
-    /// APP1 S8: whether a lane merge starting now has its corridor clear of cars ahead.
-    pub(crate) fn set_lane_gap_clear(&mut self, clear: bool) {
-        self.lane_gap_clear = clear;
+    /// Stage the observed clearance and destination as a single decision.
+    pub(crate) fn set_lane_release(&mut self, target: Option<f64>) {
+        self.lane_release = target;
     }
 
     /// APP1 S8: the start-phase yield speed (`None`: no yield).
@@ -923,8 +924,8 @@ impl Planner {
             self.owner = if self.start_lane { PathOwner::Scenario } else { self.target_owner };
         } else {
             // APP1 S5/S10: a grid lane (one of a pair following the line) ignores the requested
-            // offset. Once it wants to merge (speed or distance) it eases onto the line (offset 0)
-            // when nothing is beside it (`lane_gap_clear`); it is never forced. A lane still
+            // offset. Once triggered and clear, ease towards the line or a
+            // traffic-selected shoulder. Never force a blocked release. A lane still
             // unmerged at the end of lap 1 hands over to the race logic as a side-clearance hold.
             if self.start_s0.is_some() {
                 if let Some(prev) = self.start_prev_s {
@@ -943,7 +944,10 @@ impl Planner {
                     if d1 < 0.5 * track.length() { d1 + track.length() } else { d1 }
                 });
                 if lp.is_complete(track, s) {
-                    self.lateral = None;
+                    // A nonzero endpoint must not teleport to the solo line.
+                    // Pass the completed C² endpoint to the ordinary offset
+                    // rules below: return now, or give an adjacent car room.
+                    self.lateral = lp.completed_offset().map(LateralPath::Offset);
                     self.owner = PathOwner::Scenario;
                 } else if lp.merge.is_none() {
                     let v0 = perceived.speed.max(0.0);
@@ -958,7 +962,7 @@ impl Planner {
                         }));
                         self.owner = PathOwner::SideClearance;
                         self.lane_merge_debug = Some((x, v0, 3));
-                    } else if wanted && self.lane_gap_clear {
+                    } else if let Some(target) = self.lane_release.filter(|_| wanted) {
                         let l = compute_l_trans_n(
                             0.0 - g,
                             v0,
@@ -969,7 +973,7 @@ impl Planner {
                         lp.merge = Some(LaneMerge {
                             x_m: x,
                             l_m: l.max(L_TRANS_MIN_M),
-                            target: 0.0,
+                            target,
                         });
                         self.lateral = Some(LateralPath::Lane(lp));
                         let reason = if v0 >= V_LANE_REL_MPS { 1 } else { 2 };
@@ -2152,7 +2156,7 @@ mod start_lane_tests {
         let mut pl = Planner::new();
         pl.set_start_lane(true);
         pl.set_target_owner(owner);
-        pl.set_lane_gap_clear(clear);
+        pl.set_lane_release(clear.then_some(0.0));
         let s0 = 50.0;
         let t0 = trajectory.t_at(s0) + 3.0;
         let mut s = s0;
