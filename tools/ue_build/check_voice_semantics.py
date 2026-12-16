@@ -28,7 +28,7 @@ def read(path, end):
     data = collections.defaultdict(list)
     for line in path.read_text(encoding="utf-8-sig").splitlines():
         token = line.split(maxsplit=1)
-        if not token or token[0] not in {"voice_cast", "voice_story", "voice_fact", "voice_filler"}:
+        if not token or token[0] not in {"voice_cast", "voice_story", "voice_fact", "voice_filler", "voice_note"}:
             continue
         event = {k: float(v) if "." in v else int(v) for k, v in FIELDS.findall(line)}
         if event["tick"] <= end:
@@ -148,6 +148,43 @@ def acceptance(data, indices):
     return all(ok for _, _, ok in checks)
 
 
+# Broadcast lines that name one car (FRaceAudio::NamesCar plus the liveliness cues).
+NAMED_CUES = ("LeadChange", "CastPitEntry", "CastPass", "CastLeadPressure", "CastPackBattle", "CastLeadClear",
+              "CastFinalLap", "CastLeadPit", "CastClosing", "CastPitCompareRejoin", "CastPitCompareResult",
+              "CastPassFront", "CastFinalLapClose", "CastFastestLap", "CastLaunchGain")
+
+
+def broadcast_metrics(data, indices):
+    """Measurements of one full broadcast trace (docs/broadcast-liveliness.md soft targets)."""
+    events = [e for e in data["voice_cast"] if e["mode"] == 2]
+    assert events, "no broadcast speech"
+    ids = {indices[n] for n in NAMED_CUES if n in indices}
+    green = next((e["tick"] for e in events if e["cue"] in {indices["RaceGreen"], indices["RaceGreenWet"]}), events[0]["tick"])
+    finish = next((e["tick"] for e in events if e["cue"] in {indices["RaceFinish"], indices["RaceFinishClose"]}), events[-1]["tick"])
+    end = events[-1]["tick"] + events[-1]["samples"] / 800
+    spans = []
+    for e, following in zip(events, events[1:] + [None]):
+        stop = e["tick"] + e["samples"] / 800  # 48 kHz samples -> 60 Hz ticks
+        spans.append((e["tick"], min(stop, following["tick"]) if following else stop))
+    covered = lambda a, b: sum(max(0.0, min(y, b) - max(x, a)) for x, y in spans)
+    silence = max((following[0] - previous[1] for previous, following in zip(spans, spans[1:])
+                   if previous[1] >= green and following[0] <= finish), default=0) / 60
+    named = [e for e in events if e["cue"] in ids and e["car"] > 0]
+    on_air = [e for e in named if e["car"] in (e.get("air_car"), e.get("air_car2"))]
+    notes = data["voice_note"]
+    return dict(
+        calls=len(events),
+        speech_share=round(covered(green, end) / max(1, end - green), 3),
+        worst_60s_share=round(max(covered(t, t + 3600) / 3600 for t, _ in spans), 3),
+        longest_silence_s=round(silence, 1),
+        named_calls=len(named),
+        on_air_share=round(len(on_air) / max(1, len(named)), 3),
+        notes={k: sum(n["kind"] == k for n in notes) for k in range(6)},
+        on_air_major_notes=sum(n["air"] and not n["minor"] and n["kind"] < 3 for n in notes),
+        cues=dict(sorted(collections.Counter(e["cue"] for e in events).items())),
+    )
+
+
 def self_test(indices):
     """The invariants must reject the mistakes they are there for."""
     def event(tick, name, reply=0):
@@ -222,6 +259,7 @@ def main():
     cli.add_argument("--baseline", nargs=2, type=pathlib.Path, metavar=("CAST", "RADIO"))
     cli.add_argument("--candidate", nargs=2, type=pathlib.Path, metavar=("CAST", "RADIO"))
     cli.add_argument("--radio", type=pathlib.Path, help="Check one full radio trace against the variety targets")
+    cli.add_argument("--broadcast", type=pathlib.Path, help="Print the measurements of one full broadcast trace")
     cli.add_argument("--self-test", action="store_true")
     cli.add_argument("--seconds", type=float, default=160)
     cli.add_argument("--require-story", action="store_true")
@@ -230,13 +268,16 @@ def main():
     if args.self_test:
         self_test(indices)
         return
+    if args.broadcast:
+        print(broadcast_metrics(read(args.broadcast, 10 ** 9), indices))
+        return
     if args.radio:
         data = read(args.radio, 10 ** 9)
         validate(data, 1, indices)
         print("invariants: OK")
         raise SystemExit(0 if acceptance(data, indices) else 1)
     if not args.baseline or not args.candidate:
-        cli.error("--baseline and --candidate, --radio or --self-test is required")
+        cli.error("--baseline and --candidate, --radio, --broadcast or --self-test is required")
     for mode, mode_name, before, after in zip((2, 1), ("broadcast", "radio"), args.baseline, args.candidate):
         print(mode_name)
         for label, path in (("baseline", before), ("candidate", after)):

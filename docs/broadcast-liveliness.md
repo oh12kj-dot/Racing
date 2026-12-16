@@ -9,7 +9,8 @@ Selection stays a hash of frame + seed.
 - **Incident notes**: GameMode appends `FRaceIncidentNote{int64 Frame; int32 Car; uint8 Kind; bool bMinor; uint8 Dnf;}`
   in `ScanIncidents` at the frame of detection; never changed or reset afterwards. Kind: 0 off, 1 spin,
   2 slow, 3 retired, 4 end (incident closes), 5 turned (first |yaw| >= 1.57 in an open incident),
-  6 upgrade (minor to major, or kind change). Audio must not read `Incidents` (worker-progress dependent).
+  Each of off/spin/slow/turned is noted once per activation when it first shows (so a kind change inside one
+  incident has its own note; there is no separate upgrade note). Audio must not read `Incidents` (worker-progress dependent).
   Audio consumes notes with `Frame == I`; after `ResetSpeech` the cursor jumps past the current frame.
 - **On-air context**: `SetBroadcastContext(FRaceAudioOnAir{Car, Car2, Story, StartT}, notes)` before `Update`;
   cleared (INDEX_NONE) when the director is manual, replaying or not broadcasting.

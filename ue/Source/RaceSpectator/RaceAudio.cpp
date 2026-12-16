@@ -2000,8 +2000,9 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
         Trace+=FString::Printf(TEXT("speech kind=%d tick=%lld car=%d audio_s=%.4f wording=%d callout=%d crew=%d joined=%d reply=%d number=%d\n"),
             Next,Frame,Car+1,Capture.Num()/2./Rate,Wording,bCallout,Crew,Joined,Reply,Number ? PendingNumber : -1);
     if(!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty())
-        VoiceTrace+=FString::Printf(TEXT("voice_cast cue=%d mode=%d tick=%lld car=%d requested=%d loaded=%d samples=%d rms=%.6f wording=%d callout=%d crew=%d joined=%d reply=%d\n"),
-            Next,static_cast<int32>(Speech),Frame,Car+1,Requested,Loaded,Play->PCM.Num(),Play->RMS,Wording,bCallout,Crew,Joined,Reply);
+        VoiceTrace+=FString::Printf(TEXT("voice_cast cue=%d mode=%d tick=%lld car=%d requested=%d loaded=%d samples=%d rms=%.6f wording=%d callout=%d crew=%d joined=%d reply=%d air_car=%d air_car2=%d air_story=%s\n"),
+            Next,static_cast<int32>(Speech),Frame,Car+1,Requested,Loaded,Play->PCM.Num(),Play->RMS,Wording,bCallout,Crew,Joined,Reply,
+            OnAir.Car+1,OnAir.Car2+1,OnAir.Story.IsEmpty() ? TEXT("-") : *OnAir.Story.Replace(TEXT(" "),TEXT("_")));
     return true;
 }
 
@@ -2186,6 +2187,11 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
                 if(A.Status[C].pit_phase==SIM_PIT_BOXING && S.pit_phase==SIM_PIT_IN_LANE && S.position<=5)
                     PlaySpeech(ECall::CastPitEntry,2,I,C,30);
             }
+            if(!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty())
+                for(int32 N=Algo::LowerBoundBy(Notes,I,&FRaceIncidentNote::Frame);N<Notes.Num() && Notes[N].Frame==I;++N)
+                    VoiceTrace+=FString::Printf(TEXT("voice_note tick=%lld car=%d kind=%d minor=%d dnf=%d air=%d position=%u\n"),
+                        I,Notes[N].Car+1,int32(Notes[N].Kind),Notes[N].bMinor,int32(Notes[N].Dnf),OnAir.Shows(Notes[N].Car),
+                        Notes[N].Car>=0 && Notes[N].Car<Cars ? B.Status[Notes[N].Car].position : 0u);
             if(Lead==INDEX_NONE) { CandidateLeader=INDEX_NONE; continue; }
             const auto& First=B.Status[Lead];
             const uint32 LapNow=Lap(First);

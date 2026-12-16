@@ -16,9 +16,33 @@ struct FRaceSubtitleText { FString English, Japanese; };
 
 enum class ERaceAudioBus : uint8 { Radio, Commentary, Cabin, Live, Count };
 
+// Commentary facts found by the game mode's incident scan (docs/broadcast-liveliness.md). Appended in
+// frame order at the frame of detection and never changed, so what is said does not depend on how far
+// the recording has been simulated. Kind: 0 off, 1 spin, 2 slow, 3 retired, 4 incident over, 5 turned round.
+struct FRaceIncidentNote
+{
+    enum EKind : uint8 { Off, Spin, Slow, Retired, End, Turned };
+    int64 Frame=0;
+    int32 Car=INDEX_NONE;
+    uint8 Kind=Off;
+    bool bMinor=false;
+    uint8 Dnf=0;
+};
+
+// What the live director is showing; all INDEX_NONE when it is not broadcasting.
+struct FRaceAudioOnAir
+{
+    int32 Car=INDEX_NONE, Car2=INDEX_NONE;
+    FString Story;
+    double StartT=0.;
+    bool Shows(int32 Which) const { return Which>=0 && (Which==Car || Which==Car2); }
+};
+
 class FRaceAudio
 {
 public:
+    // Call before Update each frame; the note view only has to stay valid until Update returns.
+    void SetBroadcastContext(const FRaceAudioOnAir& Shown,TConstArrayView<FRaceIncidentNote> InNotes) { OnAir=Shown; Notes=InNotes; }
     void Init(AActor* Owner,const FTrackGeometry& Track,const FString& Assets,const TArray<int32>& Styles,uint64 RaceSeed,bool bFormula=false,bool bRoad=false);
     void Update(const FSimRecording& Rec,double Time,double Dt,double Speed,bool bRunning,
         const FTransform& Listener,int32 CabinCar,int64 FinishFrame,bool bBroadcast,uint32 RaceLaps,TConstArrayView<SimPassEvent> Passes,bool bGridPreview=false);
@@ -242,6 +266,8 @@ private:
     void RememberPass(TMap<int32,FBattleStory>& Stories,int64 Frame,int32 Car,int32 Opp);
     int32 PendingFastest=INDEX_NONE;
     int64 PendingFastestAt=-1;
+    FRaceAudioOnAir OnAir;
+    TConstArrayView<FRaceIncidentNote> Notes;
     bool bQuietAnalysis=false;
     struct FRadioGap
     {
