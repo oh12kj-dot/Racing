@@ -204,6 +204,16 @@ private:
     int32 StableLeader=INDEX_NONE, CandidateLeader=INDEX_NONE, Hazard=INDEX_NONE, AnnouncedHazard=INDEX_NONE;
     int64 LeaderSince=0, HazardSince=0, LastCall=-3600;
     int64 LastKind[static_cast<int32>(ECall::Count)]={};
+    int64 DropLogAt[static_cast<int32>(ECall::Count)]={};   // diagnostic speech-drop log throttle
+    // Broadcast pass calls that were refused (cooldown / clip playing) wait here and are revalidated every frame.
+    // Depth 1; never holds PCM; cleared by ResetSpeech so seek, pause and non-1x playback never backfill.
+    struct FDeferredPass { bool bValid=false; int32 Car=INDEX_NONE, Opp=INDEX_NONE; int64 EventFrame=0; };
+    FDeferredPass PendingPass;
+    int32 LastDropReason=0;                                  // 0 spoken, else PlaySpeech's refusal reason (see voice_drop)
+    int64 ClipEndedAt=-3600, LastPassClassAt=-3600;
+    bool bClipSeen=false;
+    static bool IsPassClass(ECall Kind) { return Kind==ECall::CastPass || Kind==ECall::CastPassFront || Kind==ECall::LeadChange || Kind==ECall::CastLeadPit; }
+    void DropPendingPass(int64 Frame,const TCHAR* Why);
     enum class EBattleBeat : uint8 { None, Closing, Pressure, Alongside, Clear, Passed };
     struct FBattleStory
     {
