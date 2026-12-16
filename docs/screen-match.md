@@ -152,3 +152,12 @@ The new measure is first run on the current build to give the baseline. That bas
 
 **Runs:** one game at a time; runs with `dir_hitch` do not count for M5.
 **Pass criteria:** M1–M6 and I12 unchanged. A failure only on the M4 floor goes to the user, with the numbers.
+
+## Audit ledger (Opus, medium, 2026-12-16; C1–C7 on 6ec55b09..234bb955)
+C2, C4–C7 pass. Adopted:
+- **M-1 (C1):** after a game-thread stall the lock could end while the line was still audible. The lock now holds while the mixer still plays the locked clip (8 s cap).
+- **X-1:** an open request kept its old score and urgency when another want for the same cars took over. It is now re-posted under the same id.
+- **X-2:** the final-lap request expired 4 s after the first attempt; it now lasts while the leader is inside 0.35 of the lap.
+
+Not fixed (recorded):
+- **M-2 (C3):** pit comparison view and pit-crew readiness are read once per tick, so in multi-frame ticks a pit shot can differ by a frame. Both inputs depended on the render tick before this change and affect pit shots only (the comparison exists only in 8-lap races). Determinism at 1x is therefore claimed for one frame per tick.

@@ -1885,18 +1885,22 @@ void FRaceAudio::ResolveRequest(int64 Frame)
         if(Frame<=W.Expiry && Frame<=W.Deadline && (!Top || W.Score>Top->Score || (W.Score==Top->Score && W.First<Top->First))) Top=&W;
     FAsk* Open=Asks.Num() && Asks.Last().End==MAX_int64 ? &Asks.Last() : nullptr;
     // A posted request stays while it is still wanted, so the director holds the car until it is said.
-    if(Open && Top && Open->Call.Car==Top->Car && Open->Call.Car2==Top->Car2) return;
+    const bool bSameCars=Open && Top && Open->Call.Car==Top->Car && Open->Call.Car2==Top->Car2;
+    if(bSameCars && Open->Call.Score==double(Top->Score) && Open->Call.bUrgent==Top->bUrgent) return;
+    // Same cars with another weight: same id, so the director keeps the one story.
+    const int32 KeptId=bSameCars ? Open->Call.Id : 0;
     if(Open)
     {
         Open->End=Frame;
         if(!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty()) VoiceTrace+=FString::Printf(TEXT("voice_request_end tick=%lld id=%d\n"),Frame,Open->Call.Id);
     }
     const FRaceAudioOnAir Now=ShotAt(Frame);
-    if(Top && !(Now.Shows(Top->Car) && (Top->Car2==INDEX_NONE || Now.Shows(Top->Car2))))
+    if(Top && (KeptId || !(Now.Shows(Top->Car) && (Top->Car2==INDEX_NONE || Now.Shows(Top->Car2)))))
     {
-        Asks.Add({Frame,MAX_int64,{Top->Car,Top->Car2,double(Top->Score),Top->bUrgent,++NextAsk}});
+        const int32 Id=KeptId ? KeptId : ++NextAsk;
+        Asks.Add({Frame,MAX_int64,{Top->Car,Top->Car2,double(Top->Score),Top->bUrgent,Id}});
         if(!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty())
-            VoiceTrace+=FString::Printf(TEXT("voice_request tick=%lld car=%d car2=%d score=%d id=%d\n"),Frame,Top->Car+1,Top->Car2+1,Top->Score,NextAsk);
+            VoiceTrace+=FString::Printf(TEXT("voice_request tick=%lld car=%d car2=%d score=%d id=%d\n"),Frame,Top->Car+1,Top->Car2+1,Top->Score,Id);
     }
     while(Asks.Num() && Asks[0].End!=MAX_int64 && Frame-Asks[0].End>2*SimFrameHz) Asks.RemoveAt(0);
 }
@@ -1907,8 +1911,10 @@ void FRaceAudio::DirectorAsks(int64 Frame,FDirectorCall& Request,FDirectorLock& 
     // Delayed both ways, so it does not matter whether audio or director ran first within a tick.
     for(int32 N=Asks.Num()-1;N>=0;--N)
         if(Frame>=Asks[N].Post+AskDelay && (Asks[N].End==MAX_int64 || Frame<Asks[N].End+AskDelay)) { Request=Asks[N].Call; break; }
-    if(Lock.Car!=INDEX_NONE && Frame>Lock.Start && Frame<Lock.Until)
-        OutLock={Lock.Car,Lock.Car2,double(Lock.Until)/SimFrameHz};
+    // After a stall the mixer runs behind the recording clock: hold on while the line is still audible.
+    const bool bAudible=Clip>=0 && !QueuedVoice && Speaking.Start==Lock.Start && Frame<Lock.Start+8*SimFrameHz;
+    if(Lock.Car!=INDEX_NONE && Frame>Lock.Start && (Frame<Lock.Until || bAudible))
+        OutLock={Lock.Car,Lock.Car2,double(FMath::Max(Lock.Until,Frame+1))/SimFrameHz};
 }
 
 void FRaceAudio::TraceShot(int64 Frame,int32 Car,int32 Car2,int32 Kind,const FString& Story)
@@ -2874,12 +2880,12 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
                 // The close and hot lines speak of second place too; without it in the picture, the plain line.
                 const int32 Other=bClose && Settled(I,Second) ? Second : INDEX_NONE;
                 const bool bWaitPair=bClose && Other==INDEX_NONE && First.s<Length*.2;
-                if(bWaitPair) Want(EWant::Final,Lead,Second,68,true,I,15,I+4*SimFrameHz);
+                if(bWaitPair) Want(EWant::Final,Lead,Second,68,true,I,15,I+60*SimFrameHz);
                 else
                 {
                     bClose&=Other!=INDEX_NONE;
                     bMentionedFinal=PlaySpeech(HotOr(ECall::CastFinalLapHot,bClose ? ECall::CastFinalLapClose : ECall::CastFinalLap,bNose && bClose,I),2,I,Lead,0,Other);
-                    if(!bMentionedFinal && bLastOffAir) Want(EWant::Final,Lead,INDEX_NONE,68,true,I,15,I+4*SimFrameHz);
+                    if(!bMentionedFinal && bLastOffAir) Want(EWant::Final,Lead,INDEX_NONE,68,true,I,15,I+60*SimFrameHz);
                 }
             }
             if(!bMentionedPitWindow && RaceLaps==8 && LapNow==3 && Length>0. && First.s<Length*.36)
