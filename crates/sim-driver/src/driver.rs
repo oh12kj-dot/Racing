@@ -1604,14 +1604,15 @@ impl Driver {
                     clear
                 }
             };
-            // The reverse-pace road grid pairs different power and brake
-            // envelopes. A closed return slot need not block a parallel
-            // challenge, and permission for one does not grant the other.
-            let road_handover = self.road_grid && paired_start && view_fresh
-                && view.is_complete() && merge_span.is_some()
-                && self.planner.lane_merge_wanted(obs.track, s_p, v);
-            let shoulder = if road_handover
-                && ((target_owner == PathOwner::Scenario && target_offset == 0.0)
+            // An open slot is still a normal merge except on the mixed-pace
+            // road grid. A Formula car may instead continue an existing
+            // side-by-side fight: its paired lanes share a lateral origin,
+            // unlike the row-dependent corrections on staggered grids.
+            let handover = (self.road_grid || (self.centre_grid && !self.start_yield_over))
+                && paired_start && view_fresh && view.is_complete()
+                && merge_span.is_some() && self.planner.lane_merge_wanted(obs.track, s_p, v);
+            let shoulder = if handover
+                && ((self.road_grid && target_owner == PathOwner::Scenario && target_offset == 0.0)
                     || (!clear && target_owner == PathOwner::SideClearance))
                 && intent.avoidance.is_none()
                 && pit_cmd.is_none()
@@ -1624,14 +1625,18 @@ impl Driver {
                     let crate::lateral::LateralPath::Lane(lane) = path else { return None };
                     crate::launch_line::choose(
                         obs, &view, &perceived, &lane, envelope, self.model.reaction_time,
-                        merge_span.filter(|_| !clear),
+                        if self.road_grid {
+                            crate::launch_line::Slot::Road(merge_span.filter(|_| !clear))
+                        } else {
+                            crate::launch_line::Slot::Column(merge_span?)
+                        },
                     ).filter(|q| target_offset == 0.0
                         || (q.signum() == target_offset.signum() && q.abs() >= target_offset.abs()))
                 })
             } else {
                 None
             };
-            let clear = clear && !(road_handover && shoulder.is_none()
+            let clear = clear && !(self.road_grid && handover && shoulder.is_none()
                 && self.planner.lateral_path().is_some_and(|(_, path)| {
                     let crate::lateral::LateralPath::Lane(lane) = path else { return false };
                     crate::launch_line::rear_arrival(
