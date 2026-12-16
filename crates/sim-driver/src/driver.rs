@@ -1593,7 +1593,31 @@ impl Driver {
                     clear
                 }
             };
-            self.planner.set_lane_gap_clear(clear);
+            // Keep the old clearance test and speed trigger. Only the
+            // endpoint of an otherwise authorised paired release can change.
+            let shoulder = if clear
+                && paired_start
+                && view_fresh
+                && view.is_complete()
+                && self.planner.lane_merge_wanted(obs.track, s_p, v)
+                && target_owner == PathOwner::Scenario
+                && target_offset == 0.0
+                && pit_cmd.is_none()
+                && rejoin_cmd.is_none()
+                && retire.is_none()
+                && !self.yielding.is_active()
+                && !near_hazard.is_some_and(|h| h.yellow)
+            {
+                self.planner.lateral_path().and_then(|(_, path)| {
+                    let crate::lateral::LateralPath::Lane(lane) = path else { return None };
+                    crate::launch_line::choose(
+                        obs, &view, &perceived, &lane, envelope, self.model.reaction_time,
+                    )
+                })
+            } else {
+                None
+            };
+            self.planner.set_lane_release(clear.then_some(shoulder.unwrap_or(0.0)));
             // The yield range is latched off once passed (the wrapped distance would restart it
             // after half a lap).
             if self

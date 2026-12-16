@@ -37,6 +37,7 @@ mod hot_wide;
 mod interaction;
 mod lateral;
 mod lateral_control;
+mod launch_line;
 mod lock_release;
 mod model;
 mod ownership;
