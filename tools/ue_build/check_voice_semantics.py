@@ -28,7 +28,7 @@ def read(path, end):
     data = collections.defaultdict(list)
     for line in path.read_text(encoding="utf-8-sig").splitlines():
         token = line.split(maxsplit=1)
-        if not token or token[0] not in {"voice_cast", "voice_story", "voice_fact", "voice_filler", "voice_note"}:
+        if not token or token[0] not in {"voice_cast", "voice_story", "voice_fact", "voice_filler", "voice_note", "voice_compose"}:
             continue
         event = {k: float(v) if "." in v else int(v) for k, v in FIELDS.findall(line)}
         if event["tick"] <= end:
@@ -151,7 +151,10 @@ def acceptance(data, indices):
 # Broadcast lines that name one car (FRaceAudio::NamesCar plus the liveliness cues).
 NAMED_CUES = ("LeadChange", "CastPitEntry", "CastPass", "CastLeadPressure", "CastPackBattle", "CastLeadClear",
               "CastFinalLap", "CastLeadPit", "CastClosing", "CastPitCompareRejoin", "CastPitCompareResult",
-              "CastPassFront", "CastFinalLapClose", "CastFastestLap", "CastLaunchGain")
+              "CastPassFront", "CastFinalLapClose", "CastFastestLap", "CastLaunchGain", "CastSpin", "CastMoment",
+              "CastOffTrack", "CastOffTrackMinor", "CastSlowCar", "CastRetiredGravel", "CastRetired",
+              "CastBackUnderway", "CastDownTo", "CastUpInto", "CastLeadingBy", "CastGapChasing", "CastBigMover",
+              "CastFastestRecap", "CastWinner", "LeadChangeHot", "CastPassFrontHot", "CastFinalLapHot")
 
 
 def broadcast_metrics(data, indices):

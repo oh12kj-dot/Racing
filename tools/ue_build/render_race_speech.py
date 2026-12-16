@@ -209,8 +209,78 @@ CUE_NAMES += [
     "RadioLapConsistent", "RadioQuickerThanAhead", "RadioAheadQuicker", "RadioBehindQuicker",
     "RadioBehindLostTime", "RadioEncourage",
 ]
+assert len(CUES) == len(CUE_NAMES) == 82
+
+# Broadcast liveliness (docs/broadcast-liveliness.md): incidents, composed calls, wrap-up and hot delivery.
+# A line that ends without a full stop leads into a cast slot or a name that the game appends.
+LIVELY_FIRST = len(CUES)
+def _cast(english, japanese):
+    return [(CAST, english, japanese)]
+def _calm(english, japanese):
+    return [(ANALYST, english, japanese)]
+def _pair(presenter, presenter_ja, analyst, analyst_ja):
+    return [(CAST, presenter, presenter_ja), (ANALYST, analyst, analyst_ja)]
+LIVELY = [  # name, wordings
+    ("CastSpin", [_pair("And that's a spin!", "スピンです！", "Round they go. Let's see if they can get going again.", "回ってしまいました。再スタートできるでしょうか。"),
+                  _pair("And it's around!", "回った！", "That's turned right round. They'll need to get going again.", "完全に向きが変わりました。立て直せるでしょうか。")]),
+    ("CastMoment", [_pair("Big moment there!", "ヒヤリとする場面！", "Sideways for a second there. They've held on to it.", "一瞬横を向きました。なんとか立て直しています。")]),
+    ("CastOffTrack", [_pair("Off the track there!", "コースオフ！", "That's scrubbed off a lot of speed.", "かなり速度を落としました。"),
+                      _pair("And they're off!", "コースを外れた！", "Well off the circuit. Getting back on cleanly is the job now.", "大きくはみ出しました。まずは安全にコースへ戻ることです。")]),
+    ("CastOffTrackMinor", [_cast("Just a little wide there.", "少しはらみました。"),
+                           _cast("Runs wide, but keeps it going.", "ワイドに膨らみましたが、そのまま走っています。"),
+                           _cast("Over the line for a moment there.", "一瞬コースをはみ出しました。")]),
+    ("CastSlowCar", [_pair("Going very slowly here.", "かなりゆっくり走っています。", "Well below the usual speed through this part of the track.", "この区間の通常の速度を大きく下回っています。"),
+                     _pair("Very slow now.", "今はかなり遅いです。", "That's a big loss of time.", "大きなタイムロスです。")]),
+    ("CastRetiredGravel", [_cast("Stuck in the gravel. That's the end of their race.", "グラベルで止まってしまいました。レースはここまでです。"),
+                           _cast("Beached in the gravel, and out of the race.", "グラベルにはまり、リタイアです。")]),
+    ("CastRetired", [_cast("And that's the end of their race.", "ここでレースを終えます。"), _cast("Out of the race.", "リタイアです。")]),
+    ("CastBackUnderway", [_cast("And they're going again.", "再び走り出しました。"), _cast("Back on the road and going again.", "コースに戻って走り出しました。")]),
+    ("CastDownTo", [_cast("Going again, but down to", "再び走り出しましたが、順位は")]),
+    ("CastUpInto", [_cast("Up into", "浮上して"), _cast("That's up to", "これで")]),
+    ("CastLeadingBy", [_cast("Leading by", "リードは"), _cast("The lead is", "トップの差は")]),
+    ("CastGapChasing", [_cast("Chasing, and the gap is", "追う展開、前との差は"), _cast("Gap to the car ahead,", "前との差、")]),
+    ("CastBigMover", [_cast("The big mover so far. Now running", "ここまで最も順位を上げています。現在"),
+                      _cast("Nobody's gained more since the start. Now running", "スタートから最も順位を上げたのはこの車。現在")]),
+    ("CastFastestRecap", [_cast("Still holds the fastest lap of the race.", "依然としてレースのファステストラップを保持しています。"),
+                          _cast("Their lap is still the quickest of the race.", "ここまでの最速ラップは今もこの車です。")]),
+    ("CastWinner", [_cast("Takes the win!", "優勝です！"), _cast("Wins the race!", "レースを制しました！")]),
+    ("CastMargin", [_cast("The winning margin,", "勝負の差は"), _cast("At the line, the gap was", "フィニッシュでの差は")]),
+    ("CastSecond", [_cast("Second place goes to", "2位は"), _cast("In second,", "2位に入ったのは")]),
+    ("CastThird", [_cast("And third,", "そして3位は"), _cast("Completing the podium,", "表彰台の最後の1台は")]),
+    ("CastWrapLedAll", [_calm("Never lost the lead after the start. A controlled run.", "スタート後は一度もトップを譲りませんでした。落ち着いた走りです。")]),
+    ("CastWrapStarted", [_cast("The winner started", "優勝者のスタート位置は")]),
+    ("CastWrapClose", [_calm("Close all the way to the line. Very little in it at the end.", "ゴールラインまで接戦でした。最後はほとんど差がありません。")]),
+    ("CastWrapClean", [_calm("A clean race for the top three. No trouble for any of them.", "上位3台はトラブルなくレースを終えました。")]),
+    ("LeadChangeHot", [_cast("New leader! What a moment!", "トップ交代！ すごい場面です！"), _cast("And they've taken the lead!", "トップを奪いました！")]),
+    ("CastPassFrontHot", [_pair("Through, and up the order at the front!", "抜きました！ 上位で順位が動きます！", "Still almost nothing between them. This isn't over.", "まだ差はほとんどありません。勝負は続きます。"),
+                          _pair("Through they go at the front!", "上位で抜きました！", "And the car behind is right there to answer.", "抜かれた側もすぐ後ろにいます。")]),
+    ("RaceFinishHot", [_cast("Checkered flag! By the smallest of margins!", "チェッカー！ ほんのわずかな差です！"),
+                       _cast("And they've held on at the line! Unbelievable!", "ラインまで守り切りました！ 信じられません！")]),
+    ("CastFinalLapHot", [_pair("Final lap, and they're nose to tail!", "ファイナルラップ、テール・トゥ・ノーズです！", "Half a second or less. Anything can happen.", "0.5秒もありません。何が起きてもおかしくない。")]),
+]
+CUE_NAMES += [name for name, _ in LIVELY]
+CUES += [takes[0] for _, takes in LIVELY]
 CALL_COUNT = len(CUES)
-assert CALL_COUNT == len(CUE_NAMES) == 82
+assert CALL_COUNT == len(CUE_NAMES) == 108
+BANNED = ("damage", "puncture", "contact", "crash", "collision", "safety car", "yellow", "flag", "mistake", "error",
+          "engine", "gearbox", "failure", "penalty", "brake")
+
+# Cast slots (P3): the numbers the presenter appends to a composed call. Order mirrors FRaceAudio::CastSlot*.
+CAST_SPEED = 1.04
+def cast_pieces():
+    words = ["zero"] + NUMBER_WORDS
+    out = []
+    for n in range(1, 25):
+        out.append((f"p{n}", f"P {words[n]}.", f"P{n}.", f"{n}位。"))
+    for t in range(1, 30):
+        said = f"point {words[t]} of a second." if t < 10 else f"{words[t // 10]} point {words[t % 10]} seconds."
+        out.append((f"t{t}", said, f"{t // 10}.{t % 10} seconds.", f"{t // 10}.{t % 10}秒。"))
+    for n in range(3, 10):
+        out.append((f"s{n}", f"{words[n]} seconds.", f"{n} seconds.", f"{n}秒。"))
+    for n in range(2, 8):
+        out.append((f"l{n}", f"{words[n].capitalize()} laps to go.", f"{n} laps to go.", f"残り{n}周。"))
+    return out
+CAST_SLOTS = 66
 # Cues that keep their closing squelch off: the game appends a number piece that carries it (idea 6).
 OPEN_ENDED = {55, 56, 57, 67, 68, 69, 70}
 MAX_WORDINGS = 6  # FRaceAudio::MaxWordings: voice-N-v1 ... voice-N-v6
@@ -367,6 +437,19 @@ VARIANTS.update({
     81: _eng(("Good job. Keep doing what you're doing.", "いいぞ。その調子で。"),
              ("Stay focused. Good work so far.", "集中を切らさずに。ここまでいい仕事だ。")),
 })
+VARIANTS[30] += [
+    [(ANALYST, "Nothing's changed for a while. The next move usually starts with someone losing a tenth.",
+      "しばらく動きがありません。次の展開は、誰かが0.1秒失うところから始まります。")],
+    [(ANALYST, "A calmer phase. Everyone's found a rhythm through the faster corners.",
+      "落ち着いた時間帯です。各車、高速コーナーでリズムをつかんでいます。")],
+]
+VARIANTS[58] += [
+    [(ANALYST, "Not long left now. Every tenth counts from here.", "残りわずか。ここからは0.1秒が大事です。")],
+    [(ANALYST, "The closing laps. Track position is everything now.", "終盤です。今は前にいることがすべてです。")],
+]
+for _i, (_, _takes) in enumerate(LIVELY, start=LIVELY_FIRST):
+    if len(_takes) > 1:
+        VARIANTS[_i] = _takes[1:]
 # The same sentence again at another pace (idea 10): wordings after the text variants, same words, "speed": factor.
 SPEED_TAKES = {5: [1.08], 7: [1.08], 8: [1.10], 9: [.92], 12: [.95], 13: [1.06]}
 # Broadcast pairs the game may mix lead-by-reply (idea 5); every wording keeps the same two roles.
@@ -472,6 +555,14 @@ PACE = {
     16:(1.01,.94),17:(.99,),18:(1.05,.97),19:(1.07,.99),20:(.95,),
     21:(1.04,.96),22:(.96,),23:(1.02,.97),24:(1.05,.97),25:(.96,),26:(1.02,),27:(.99,),28:(.97,),
 }
+_cue = {name: index for index, name in enumerate(CUE_NAMES)}
+# Delivery (P4): hot calls are read about 10% faster, the reflective ones about 5% slower.
+HOT_CUES = ("CastSpin", "LeadChangeHot", "CastPassFrontHot", "RaceFinishHot", "CastFinalLapHot")
+CALM_CUES = ("CastWrapLedAll", "CastWrapClose", "CastWrapClean")
+for _name in HOT_CUES:
+    PACE[_cue[_name]] = tuple(round(VOICE[role][2]*1.10, 4) for role, _, _ in CUES[_cue[_name]])
+for _name in CALM_CUES:
+    PACE[_cue[_name]] = tuple(round(VOICE[role][2]*.95, 4) for role, _, _ in CUES[_cue[_name]])
 REPLY_PAUSE = {0:.205, 3:.285, 15:.30, 16:.33, 18:.22, 19:.24, 21:.24, 23:.29, 24:.21}
 
 def filtered(raw: bytes, in_rate: int, role: str) -> np.ndarray:
@@ -559,12 +650,19 @@ def clip_count() -> int:
     n += 2 * len(NUMBER_WORDS) + 2 * len(POOL)
     n += sum(len(r) for r in REPLIES.values()) * 2 * len(CREWS)
     n += NUMBER_SLOTS * 2 * len(CREWS)
+    n += CAST_SLOTS * 2
     return n
 
 def check_tables() -> None:
     # 16 nations x 4 common surnames: no nation is favored in the per-race draw.
     assert len(NUMBER_WORDS) == 24 and len(POOL) == 64
     assert len(number_pieces()) == NUMBER_SLOTS
+    assert len(cast_pieces()) == CAST_SLOTS
+    for i in range(LIVELY_FIRST, len(CUES)):
+        for take in [CUES[i]] + [take for take, _ in wordings(i)]:
+            for _, english, _ in take:
+                plain = english.lower().replace("checkered flag", "")
+                assert not [w for w in BANNED if w in plain], (i, english)
     for i, lines in enumerate(CUES):
         roles = [role for role, _, _ in lines]
         assert len({is_radio([line]) for line in lines}) == 1, i
@@ -804,6 +902,14 @@ def main():
                 file=f"num-{name}{suffix(crew)}{'-f' if female else ''}.wav"
                 piece(file,ENG,say,text,ja,voice,lang,NUMBER_SPEED,977003+slot,False,
                       dict(number=name,slot=slot,crew=crew,female=bool(female)))
+    for slot,(name,say,text,ja) in enumerate(cast_pieces()):
+        for female,(voice,lang) in enumerate(((VOICE[CAST][0],VOICE[CAST][1]),FEMALE_VOICE[CAST])):
+            x=synth(CAST,say,voice,lang,CAST_SPEED)
+            file=f"castnum-{name}-f.wav" if female else f"castnum-{name}.wav"
+            write_wav(a.out/file,x)
+            manifest.append(dict(cast_slot=slot,female=bool(female),file=file,radio=False,frames=len(x),rate=RATE,
+                lines=[dict(role=CAST,text=text,say=say,ja=ja,voice=voice,female=bool(female),speed=CAST_SPEED,start=0,end=len(x))]))
+            print(f"{file} {len(x)/RATE:.2f}s {voice}",flush=True)
     assert len(manifest)==expected, (len(manifest),expected)
     (a.out/"speech-manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding="utf-8")
 

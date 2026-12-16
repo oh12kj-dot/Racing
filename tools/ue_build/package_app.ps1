@@ -116,8 +116,9 @@ try {
     # 1200 = all 1136 previous clips, plus two scripts for each context/launch cue and every presenter/analyst cast pairing.
     # 1306 = callouts split into a car-number piece and a per-surname pool piece (53 surnames; names rotate per race).
     # 1328 = pool balanced to four surnames per nation (64 surnames), so no nation is favored in the draw.
+    # 1928 = 1676 plus incident, composed, wrap-up and hot calls and the presenter's number slots.
     # 1676 = 1328 plus radio variety: more number openers, gap trend openers, lap and tyre facts and more driver replies.
-    if($Manifest.Count -notin @(78,166,1136,1200,1306,1328,1676)){throw 'Voice bank must contain 78, 166, 1136, 1200, 1306, 1328 or 1676 FRaceAudio clips'}
+    if($Manifest.Count -notin @(78,166,1136,1200,1306,1328,1676,1928)){throw 'Voice bank must contain 78, 166, 1136, 1200, 1306, 1328, 1676 or 1928 FRaceAudio clips'}
     if($Manifest.Count -eq 1200){
         $Names=@($Manifest | ForEach-Object { [string]$_.file })
         foreach($Cue in (59..66)){
