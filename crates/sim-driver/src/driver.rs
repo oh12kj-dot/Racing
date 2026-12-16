@@ -1684,6 +1684,21 @@ impl Driver {
                     t_line,
                     crossing,
                 );
+                thread_local! { static HANDOFF_TRACE: bool = std::env::var_os("RACING_TRACE_GT_HANDOFF").is_some(); }
+                if HANDOFF_TRACE.with(|t|*t) && (820..=980).contains(&obs.sim_tick) && obs.ego_id <= 1 {
+                    let peer=result.and_then(|(_,id)|view.relative_cars(obs.track).find(|c|c.id==id));
+                    let planned=self.planner.lateral_path().map(|(owner,path)| {
+                        let samples=[0.0,0.15,0.3,0.45,0.6,0.9].map(|dt| {
+                            let s=obs.track.wrap_s(s_p+v*dt);
+                            (s,obs.trajectory.t_at(s)+path.dt(obs.track,s))
+                        });
+                        let merge=match path { crate::lateral::LateralPath::Lane(lane)=>lane.merge, _=>None };
+                        (owner,merge,samples)
+                    });
+                    let pairs=view.relative_cars(obs.track).filter(|c|c.ds.abs()<50.0).map(|c|(c.id+1,c.ds,c.t,c.t_dot,c.s_dot,c.yaw_rel,c.half_length,c.half_width,t_line(c.ds))).collect::<Vec<_>>();
+                    let parallel=peer.is_some_and(|c|parallel_launch_neighbour(perceived.t,ego_t_dot,v,obs.ego_half_length,obs.ego_half_width,&c));
+                    eprintln!("handoff tick={} car={} s={:.3} t={:.4} vt={:.4} v={:.3} half={:.3}/{:.3} fresh={} full={} ordinary={:.3} clear={} parallel={} cap={:?} planned={:?} pairs={:?}",obs.sim_tick,obs.ego_id+1,s_p,perceived.t,ego_t_dot,v,obs.ego_half_length,obs.ego_half_width,view_fresh,view.is_complete(),interaction.v_safe,clear,parallel,result.map(|(v,c)|(v,c+1)),planned,pairs);
+                }
                 // The legacy coasting waiver forecasts a solo-line
                 // return only. A challenge keeps ordinary brake authority.
                 if paired_start && shoulder.is_none() {
