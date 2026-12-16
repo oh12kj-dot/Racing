@@ -16,7 +16,7 @@ def cases(path):
         fr,peers=a[16].split(']],[')
         yield tick,car,vals,sample,clear,np.array(ast.literal_eval(fr+']]')),ast.literal_eval('['+peers)
 
-def shapes(vals,f):
+def shapes(vals,f,peers=()):
     s,t,v,psi,g,L,R,react,hl,hw,_=vals
     x,ref,k,wl,wr,lo,hi,z,h,zk,hk,p,grip=f.T
     # Both native curves share the same initial state and tracking error.
@@ -34,17 +34,33 @@ def shapes(vals,f):
         d=np.gradient(y,x,edge_order=2)
         a=np.arctan2(d,1-k*y)
         return (k+np.gradient(a,x,edge_order=2))/np.hypot(1.-k*y,d)
-    return {
+    out={
         'stock zero': (z+err,zk),
         'retain within original handoff': (held_release, zk+curvature(held_release)-curvature(z+err)),
         'keep observed shoulder, then return': (h+err,hk),
     }
+    # Bearing, not signed offset relative to solo line. Only genuine
+    # observed overlap, not a car far ahead creating a hypothetical block.
+    h0=hl*abs(math.cos(psi))+hw*abs(math.sin(psi))
+    w0=hw*abs(math.cos(psi))+hl*abs(math.sin(psi))
+    adjacent=[]
+    for id,ds,ct,cv,cy,ch,cw,ya in peers:
+        hh=ch*abs(math.cos(ya))+cw*abs(math.sin(ya))
+        ww=cw*abs(math.cos(ya))+ch*abs(math.sin(ya))
+        sep=ct-t
+        if abs(ds)<h0+hh and w0+ww<abs(sep)<w0+ww+4.0:
+            adjacent.append((abs(sep),id,sep))
+    if adjacent:
+        chosen=min(adjacent)
+        away=z+err-math.copysign(1.,chosen[2])*abs(bump)
+        out['away from real peer, same handoff']=(away,zk+curvature(away)-curvature(z+err))
+    return out
 
 def screen(row,name,h,ordinary=True, *, residual=None):
     tick,car,vals,sample,clear,f,peers=row
     s,t,v,psi,g,L,R,react,hl,hw,_=vals
     x,ref,k,wl,wr,lo,hi,z,side,zk,hk,p,grip=f.T
-    path,curve=shapes(vals,f)[name]
+    path,curve=shapes(vals,f,peers)[name]
     yprime=np.gradient(path,x,edge_order=2)
     angle=np.arctan2(yprime,1-k*path)
     le=hl*abs(np.cos(angle))+hw*abs(np.sin(angle))
@@ -93,7 +109,7 @@ def actual_stock_and_shadow(row,drive,name='retain within original handoff'):
     # Actual native positions are evaluation only. Policy can never see
     # these at admission. An unknown-body peer gets an upper envelope.
     if not clear:return None
-    shape,cpath=shapes(vals,f)[name]
+    shape,cpath=shapes(vals,f,peers)[name]
     gdiff=shape-shapes(vals,f)['stock zero'][0]
     slope=np.gradient(gdiff,x,edge_order=2)
     result=[]
@@ -137,7 +153,7 @@ def compare(path):
         tick,car,v,sample,clear,fr,peers=row
         if abs(v[4])<.1:continue
         complete=(v[5]+v[6])/v[2]-(tick-sample)/60.
-        results=[(n,screen(row,n,0.6,False),screen(row,n,0.6,True),screen(row,n,(v[5]/v[2]-(tick-sample)/60.) if n=='retain within original handoff' else complete,True)) for n in shapes(v,fr)]
+        results=[(n,screen(row,n,0.6,False),screen(row,n,0.6,True),screen(row,n,(v[5]/v[2]-(tick-sample)/60.) if n in ('retain within original handoff','away from real peer, same handoff') else complete,True)) for n in shapes(v,fr,peers)]
         print(tick,car,round(v[0],2),clear,'g-L-R',tuple(round(x,2) for x in v[4:7]),round(complete,2),results)
     return rows
 
