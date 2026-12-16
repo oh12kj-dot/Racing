@@ -674,6 +674,11 @@ impl Driver {
             ),
         );
 
+        // A held car has parked in its own box. A racing manoeuvre cannot
+        // survive the stop and steer it back across the apron on departure.
+        if pit_cmd.is_some_and(|c| c.hold) {
+            self.planner.cancel_parked_engagement();
+        }
         // Perception: 予見経路（遅延 + 低域ノイズ）。他車は遅延済みスナップショットから
         // 作る唯一の認知経路 `TrafficView` だけ（ADR-0011 §1）。自車のノイズに続けて、同じ
         // 乱数系列から車 ID 昇順に車ごとのノイズを引く（他車ゼロなら乱数消費ゼロ）。

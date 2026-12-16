@@ -766,6 +766,15 @@ impl Planner {
         self.lateral.map(|p| (self.owner, p))
     }
 
+    /// A genuine box hold breaks path continuity: steering is now owned by
+    /// the pit tracker, not the overtaking manoeuvre from the racing line.
+    /// Retain safety paths and allow all new requests through normal arbitration.
+    pub(crate) fn cancel_parked_engagement(&mut self) {
+        if self.owner == PathOwner::Engagement {
+            self.lateral = None;
+        }
+    }
+
     /// 横経路への割り込み（TASK-4-8 B2-1）。`s` は現在の（認知）弧長、`speed` は
     /// 幾何ゲート G の速度。現在の経路が未完で横速度が非ゼロなら、登録された 16 組
     /// `(H, D)` を登録順に試し、R5B 厳密証明と標本化ゲート G を通った最初の組を
@@ -1717,6 +1726,43 @@ mod interaction_law_tests {
                 (PathOwner::SideClearance, request, s)
             );
             assert!((revised.start_offset - realised).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn holding_in_the_box_discards_only_the_previous_racing_path() {
+        let fx = fx();
+        for offset in [-1.05, 3.0] {
+            let mut pl = Planner::new();
+            let (_, p) = step(&fx, &mut pl, S, PathOwner::Engagement, offset).unwrap();
+            // A held line can survive past half a lap. Make both ends of the
+            // path non-zero: neither end may be inherited by the pit exit.
+            let held_s = S + p.l_trans + 1.0;
+            let (_, held) =
+                step(&fx, &mut pl, held_s, PathOwner::Engagement, offset * 0.5).unwrap();
+            assert_eq!(held.start_offset, offset);
+            let later = fx.track.wrap_s(held_s + 0.75 * fx.track.length());
+            pl.cancel_parked_engagement();
+            assert!(pl.lateral_path().is_none());
+            assert!(step(&fx, &mut pl, later, PathOwner::Scenario, 0.0).is_none());
+            // A fresh clearance request after service can still take ownership.
+            let (owner, p) = step(&fx, &mut pl, later, PathOwner::SideClearance, 1.0).unwrap();
+            assert_eq!(
+                (owner, p.start_offset, p.target),
+                (PathOwner::SideClearance, 0.0, 1.0)
+            );
+        }
+        for owner in [
+            PathOwner::Avoidance,
+            PathOwner::BlueFlag,
+            PathOwner::SideClearance,
+            PathOwner::Scenario,
+        ] {
+            let mut pl = Planner::new();
+            step(&fx, &mut pl, S, owner, 1.0).unwrap();
+            let prior = pl.lateral_path().unwrap();
+            pl.cancel_parked_engagement();
+            assert_eq!(pl.lateral_path(), Some(prior));
         }
     }
 
