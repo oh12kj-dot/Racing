@@ -144,3 +144,21 @@ is dropped when the incident ends), R4a (hot takes only when nothing is playing)
 running cars). Rejected R4b: CastSpin is "always hot" (P4), so the 20 s hot spacing governs the optional hot
 takes only; a spin may follow another hot call sooner. Rejected O5 (matches the contract). Open, not fixed:
 O1 (a note published between the scan and the audio update at the live edge could be skipped).
+
+## Results (2026-12-16, package of `2e44bd11`, bank 1928)
+Invariants (`check_voice_semantics.py --broadcast`): OK on seeds 1812594824, 1, 2, 3 and 42 (42 on the build before
+the audit fixes) and with the 1676 bank (no new cue, 32 calls as before). Radio run: invariants and targets 1-5 pass,
+same cues as before.
+
+Soft targets met: 37-41 calls; speech 39-44%; worst 60 s at most 68%; longest silence 24-35 s; hot 1 call per race;
+2+ wrap-up calls; 2+ incident calls on the standard seed; composed calls on the standard seed 4.
+Soft targets NOT met:
+- on-air share of car-named calls 21-44% (target >=60%). Not below the old build (17% with the same measure): the
+  director is unchanged and pass calls report passes the camera is not showing.
+- on-air non-minor incidents spoken about 40% on the standard seed (target >=50%): incidents arriving together are
+  limited to one per 12 s.
+- only the standard seed had both a retirement and a spin call; seeds 1, 2, 3, 42 had no retirement.
+
+Director regression (`run_m4.ps1 -Seed 1812594824`, idle machine, master `99e6521a` against this branch): digest
+identical, NaN 0, p95 13.25 -> 13.09 ms, cuts 83 -> 84, pass coverage identical; `-SelfTest` 0 failed. A2 and A3 of
+docs/director-v1.md fail on both builds alike (confirm windows 7/8, swap windows 6/8), so this is not from this change.
