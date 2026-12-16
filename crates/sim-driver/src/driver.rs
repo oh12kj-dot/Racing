@@ -1030,8 +1030,8 @@ impl Driver {
             };
             gap_fix_used = gap_fix;
             thread_local! { static TRACE_437: bool = std::env::var_os("RACING_TRACE_437").is_some(); }
-            let capture=TRACE_437.with(|v|*v) && (26292..=26400).contains(&obs.sim_tick)
-                && [15,17,18,20].contains(&obs.ego_id);
+            let capture=TRACE_437.with(|v|*v) && (24825..=25060).contains(&obs.sim_tick)
+                && [3,4,5,6,8].contains(&obs.ego_id);
             crate::interaction::TRACE_GT_437.with(|v|v.set(capture.then_some((obs.sim_tick,obs.ego_id+1))));
             assess_with_fix(
                 without_waived(view.relative_cars(obs.track), own_waiver).filter(|c| {

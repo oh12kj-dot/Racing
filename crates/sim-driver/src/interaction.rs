@@ -814,6 +814,9 @@ fn paired_compression_bound(
     let (nl,nw) = hl_hw(peer);
     let (_, ew) = projected_half_extents(ctx.ego_half_length, ctx.ego_half_width, ego_yaw);
     let padding = SIDE_CLEARANCE_M * 0.5;
+    if let Some((tick,ego))=TRACE_GT_437.with(|t|t.get()) {
+        eprintln!("gate415 {tick} ego={ego} peer={} v={v:.4} peer_v={:.4} gap={gap:.4} response={response:.4} released={:?} side={:.4} future={:.4} lateral_lim={:.4} peer_decel={:.4}",peer.id+1,peer.s_dot,ctx.release_predicted.map(|p|p+1),(peer.t-ctx.ego_t).abs(),(peer.t + peer.t_dot * response - ctx.predicted_ego_t(v * response)).abs(),ew+nw-padding,pred.model.decel(peer.id));
+    }
     if peer.s_dot <= 0.0 || v <= peer.s_dot || !(gap > 0.0 && gap < v * response)
         || ctx.release_predicted == Some(peer.id)
         || (peer.t - ctx.ego_t).abs() >= ew + nw - padding
@@ -838,6 +841,9 @@ fn paired_compression_bound(
         let decel = pred.model.decel(far.id).clamp(0.0,a_brake);
         let end = headway - (peer.s_dot - far.s_dot) * response
             - 0.5 * decel * response * response;
+        if let Some((tick,ego))=TRACE_GT_437.with(|t|t.get()) {
+            eprintln!("up415 {tick} ego={ego} peer={} far={} headway={headway:.4} end={end:.4} trigger={D_PRED_M:.4} far_v={:.4} decel={decel:.4}",peer.id+1,far.id+1,far.s_dot);
+        }
         (headway > 0.0 && end < D_PRED_M).then_some(decel)
     }).max_by(f64::total_cmp)?;
     let measured = pred.model.decel(peer.id);
