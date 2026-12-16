@@ -1,0 +1,17 @@
+# Dry GT3 locked first-gear slip: measurement before actuator change
+
+Source base aa45073a (native driving crates match 1dcc7db8). No desktop/release interaction. Previous short-clutch, speculative StartYield coast, stronger launch look-ahead and rear-response trials are not used. Preserve ordinary reaction, route selection, braking, and real mistakes.
+
+## Causal scope
+
+Across 11 prior GT3 native opening flags, the median first positive pedal is +0.308s in dry and wet cases, with motion typically +0.34–0.35s. The commanded clutch remains partly open until roughly +1.83–1.87s in dry and +2.16–2.26s in wet; 0→20 is 2.05–2.15s dry, 2.66–2.75s wet. There is significant remaining acceleration time after lock, even for the pole without an ordinary forward restriction. Delaying green, changes to the chronological reaction spread and simply increasing rpm do not explain that interval.
+
+The exact pole clone on G5/42 matched stock pole speed to logged precision below 100km/h, using the same native tyre surface, outer 240Hz updates, and stock requested brake/steering trajectory. At +0.917s dry, 4.11km/h, engine1200rpm, clutch opening0.520, traction cap0.728, measured rear 3.60kN out of 10.43kN with relaxed slip0.011. At the same wet tick, 3.00km/h and traction cap0.539, rear2.50/7.90kN, relaxed slip0.006. Demanding more only before the reference 20km/h advances the threshold by ~0.33s dry and 0.78s wet, but subsequent positive slip persists and neither fixed-command pulse arm reaches 50km/h. Demanding full pedal only after20 also fails to reach 50: dry +2.567s rear6.23/10.94kN with slip2.48 while stock9.96/11.43kN and slip0.063. This is an open-loop counterfactual, not a simulation response promise after downstream path divergence.
+
+A clutch-only pulse with two exact 240Hz tyre previews and extra demand tapering to zero as clutch closes (`gt3_bounded_takeup_audit`) improves 0→20 2.050→1.983 dry and2.567→2.383 wet. It fails 0→100 in dry fixed-command replay, instead uncovering the out-of-scope locked-phase instability: stock dry raw slip rises above its existing peak0.117 at +3.17s, and is0.784 at +3.50s while rear force only9.57kN and requested throttle~0.72. In other words, GT3 currently overdrives wheels after coupling even though it conservatively rations torque before coupling. No boost in the native candidate.
+
+## Narrow native test
+
+`78c80543` default disabled; opt in per native process using `RACING_GT3_FIRST_GEAR_SLIP_FEEDBACK=1`. Starts only for expanded GT3 standing race presets; only the existing first gear after clutch lock, and permanently disarms at first upshift. Positive commanded traction only, with no service brake, contact, limiter or shift intervention. Current combined-slip tyre forces and measured contact-patch velocity feed back to the positive drive request through the existing wheel inertia relation. This limits additional spin over the physical tyre’s existing relaxation time and respects real driver requests; no road/tyre, grip, brake, gear, motor-map or steering change. Comparison with native stock controls is required; a repeatable dry launch benefit is not sufficient if it merely moves collisions or long queues later.
+
+During experiments set `RACING_GT3_WHEEL_TRACE=1` with `drive_review` to get a separate exact input/delivered pedal trace. Normal output is unaffected. Compare without route fixture changes first; W5/W8 must not be said to improve where no actuation is measured. This cannot by itself remove the established false StartYield farther along the opening.
