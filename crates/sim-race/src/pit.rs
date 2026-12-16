@@ -645,6 +645,7 @@ impl PitControl {
             // Swept envelopes over each 0.15 s interval, expanded for body
             // length/width, acceleration error and launch/steering variation.
             // Preserve a tail gap while ego accelerates after reaching the lane.
+            let aligning = rolling_soon && bias * (o.t - self.def.lane_t) < -0.30;
             !(0..32).any(|k| {
                 let t = k as f64 * 0.15;
                 let end = t + 0.15;
@@ -654,14 +655,15 @@ impl PitControl {
                 let other_hi = d + if self.accelerating_pit_traffic
                     && self.cars[j].state == PitState::Released
                     && d < 0.0
-                    && acceleration > 1.0
+                    && (acceleration > 1.0 || aligning)
                     && o.t >= self.def.lane_t - RELEASE_LANE_HALF_M
                     && o.t <= self.def.lane_t + RELEASE_LANE_HALF_M
                 {
                     // The fast-lane limiter caps speed, not displacement above
                     // coasting. Integrate the same launch acceleration envelope
                     // as the exiting car, then coast at the pit limit.
-                    let a = (acceleration + 2.0).clamp(3.1, 6.0);
+                    let a = if aligning { (acceleration + 2.0).clamp(4.5, 6.0) }
+                        else { (acceleration + 2.0).clamp(3.1, 6.0) };
                     let limit = self.def.limit_mps.max(speed);
                     let accelerating = end.min((limit - speed) / a);
                     let limited = speed * accelerating + 0.5 * a * accelerating * accelerating
