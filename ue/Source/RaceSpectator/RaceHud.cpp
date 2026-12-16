@@ -966,3 +966,32 @@ bool FRaceHudTowerTest::RunTest(const FString&)
 	return true;
 }
 #endif
+
+#if WITH_DEV_AUTOMATION_TESTS
+// Cars sharing a body shape must differ clearly in body colour (#8 and #20 were both lime).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRaceLiveryTest, "RaceSpectator.Roster.LiveryDistinct",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRaceLiveryTest::RunTest(const FString&)
+{
+	auto Lab = [](const FColor& C)
+	{
+		const FLinearColor L = FLinearColor::FromSRGBColor(C);
+		auto F = [](double V) { return V > 0.008856 ? FMath::Pow(V, 1. / 3.) : 7.787 * V + 16. / 116.; };
+		const double X = F((0.4124 * L.R + 0.3576 * L.G + 0.1805 * L.B) / 0.95047);
+		const double Y = F(0.2126 * L.R + 0.7152 * L.G + 0.0722 * L.B);
+		const double Z = F((0.0193 * L.R + 0.1192 * L.G + 0.9505 * L.B) / 1.08883);
+		return FVector(116. * Y - 16., 500. * (X - Y), 200. * (Y - Z));
+	};
+	// Body family of a car id, as the game mode assigns them; the two Ridge slots are one family.
+	auto Family = [](int32 Car) { return Car % 6 == 5 ? 2 : Car % 6; };
+	double Nearest = 1000.;
+	for (int32 A = 0; A < UE_ARRAY_COUNT(RaceRoster::Liveries); ++A)
+		for (int32 B = A + 1; B < UE_ARRAY_COUNT(RaceRoster::Liveries); ++B)
+			if (Family(A) == Family(B))
+				Nearest = FMath::Min(Nearest, FVector::Dist(Lab(RaceRoster::LiveryOf(A).Body), Lab(RaceRoster::LiveryOf(B).Body)));
+	TestTrue(TEXT("Same body shape, clearly different colour"), Nearest >= 20.);
+	TestTrue(TEXT("The old pair of limes would fail"), FVector::Dist(Lab(FColor(0x9B, 0xC5, 0x3D)), Lab(FColor(0x7F, 0xD1, 0x3B))) < 20.);
+	return true;
+}
+#endif
