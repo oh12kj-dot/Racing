@@ -1573,6 +1573,38 @@ impl Driver {
             (target_offset, target_owner)
         };
         // 新規開始する横経路の所有者タグ（値・分岐には影響しない。TASK-4-8 B2-1）。
+        static LIFECYCLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *LIFECYCLE.get_or_init(||std::env::var_os("RACING_TRACE_WET_HELD").is_some())
+            && self.green_prep.wet_return_room && obs.sim_tick % 3 == 0
+            && ((1600.0..2190.0).contains(&s_p) || (3200.0..3540.0).contains(&s_p))
+        {
+            let v=perceived.speed;
+            let state=self.engagement.status();
+            let q=self.planner.lateral_path().map(|(owner,path)| {
+                let motion = if let crate::lateral::LateralPath::Offset(p)=path {
+                    Some((p.start_s,p.start_offset,p.target,p.l_trans))
+                } else {None};
+                let t0=obs.trajectory.t_at(s_p)+path.dt(obs.track,s_p);
+                let e=perceived.t-t0;
+                let span=crate::interaction::look_ahead(v);
+                let n=span.ceil() as usize;
+                let m=(0..=n).map(|k| {
+                    let ds=span*k as f64/n.max(1) as f64;
+                    let s=obs.track.wrap_s(s_p+ds);
+                    let t=obs.trajectory.t_at(s)+path.dt(obs.track,s)+e;
+                    let yaw=(obs.trajectory.heading_offset_at(s).dtan()+path.dt1(obs.track,s)).datan();
+                    let (_,w)=crate::traffic_gate::projected_half_extents(obs.ego_half_length,obs.ego_half_width,yaw);
+                    let (r,l)=obs.corridor.limit_bounds(s);
+                    let f=obs.track.frame_at(s);
+                    ((t-w+f.width_right).min(f.width_left-t-w),(t-w-r).min(l-t-w),ds)
+                }).min_by(|a,b| a.0.total_cmp(&b.0));
+                (owner,path.is_complete(obs.track,s_p),t0,e,motion,m)
+            });
+            let peers=view.relative_cars(obs.track).filter(|c|c.ds.abs()<45.).map(|c| (c.id+1,c.ds,c.t,c.s_dot,c.t_dot,c.yaw_rel)).collect::<Vec<_>>();
+            eprintln!("wet_life,{},{},{:.3},{:.3},{:.3},{},{},{},{:?},{:.3},{:?},{:?},{:?},{:?}",
+              obs.sim_tick,obs.ego_id+1,s_p,perceived.t,v*3.6,state.decision,state.return_decision,state.decision_opponent.map_or(0,|id|id+1),
+              target_owner,target_offset,self.diag_side,self.engagement.abort_speed_cap(),q,peers);
+        }
         self.planner.set_target_owner(target_owner);
         if self.start_lanes {
             // The paired corridor is authored for Aoyama's start; do not
