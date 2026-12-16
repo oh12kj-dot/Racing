@@ -2561,6 +2561,94 @@ impl EngagementMachine {
         } else {
             OwnPhase::Off
         };
+        if std::env::var_os("RACING_TRACE_ADMISSION").is_some() && (1610.0..1660.0).contains(&s) {
+            use sim_math::DetMath;
+            let l_trans=l_att;
+            let offered=OffsetPath {start_s:s,start_offset:q_hold,target:offset,l_trans};
+            let yaw=i.perceived.heading_error+env.trajectory.heading_offset_at(s);
+            let (_,w0)=projected_half_extents(env.ego_half_length,env.ego_half_width,yaw);
+            let error=i.perceived.t-env.trajectory.t_at(s)-q_hold;
+            let stop=v*v/(2.0*env.a_brake.max(1.0));
+            let span=l_trans.max(d_x).max(stop);
+            let margin=|path:&OffsetPath,from:f64,len:f64| {
+                let n=len.ceil() as usize;
+                (0..=n).map(|k| {
+                    let dx=from+len*k as f64/n.max(1) as f64;
+                    let x=track.wrap_s(s+dx);
+                    let f=track.frame_at(x);
+                    let t=env.trajectory.t_at(x)+path.dt(track,x)+error;
+                    let yaw=(env.trajectory.heading_offset_at(x).dtan()+path.dt1(track,x)).datan();
+                    let (_,w)=projected_half_extents(env.ego_half_length,env.ego_half_width,yaw);
+                    let w=w.max(w0)+0.30;
+                    ((t-w+f.width_right).min(f.width_left-t-w),dx)
+                }).min_by(|a,b|a.0.total_cmp(&b.0)).unwrap()
+            };
+            let straight=OffsetPath {start_s:s,start_offset:q_hold,target:q_hold,l_trans};
+            let midpoint=track.wrap_s(s+l_trans);
+            let rev_v=i.speed_profile.v_at(midpoint).min(v);
+            let ret_len=offset_transition_length(env.scenario_offset-offset,rev_v,env.reaction_time,env.envelope);
+            let retreat=OffsetPath {start_s:midpoint,start_offset:offset,target:env.scenario_offset,l_trans:ret_len};
+            let all= i.view.relative_cars(track).take(24).map(|c|(c.id+1,c.ds,c.t,c.s_dot,c.t_dot)).collect::<Vec<_>>();
+            let stock_ok=self.with_ctx(i,env,|ctx| traffic_ok(ctx,i.view.snapshot(),&straight,s,v,l_trans,env.reaction_time));
+            let age=i.view.snapshot().age_ticks().unwrap_or(0) as f64*SIM_DT;
+            // At admission, a return time is not known. Check an early abort
+            // at the first completed offset under both coast and normal
+            // brake intent; no future vehicle state is consulted.
+            let abort_witness = [0.0, -env.a_brake.min(4.0)].map(|acc| {
+                let horizon=(l_trans+ret_len)/(v*0.75).max(1.0) + env.reaction_time;
+                let n=(horizon/SIM_DT).ceil() as usize;
+                for k in 0..=n {
+                    let t=(k as f64*SIM_DT).min(horizon);
+                    let ds=(v*t+0.5*acc*t*t).max(0.0);
+                    if ds<l_trans {continue}
+                    let xs=track.wrap_s(s+ds);
+                    let q=retreat.dt(track,xs);
+                    let xy=env.trajectory.t_at(xs)+q+error;
+                    let yaw=(env.trajectory.heading_offset_at(xs).dtan()+retreat.dt1(track,xs)).datan();
+                    let (hl,hw)=projected_half_extents(env.ego_half_length,env.ego_half_width,yaw);
+                    let dt=age+t;
+                    for c in i.view.cars() {
+                        let (cl,cw)=projected_half_extents(c.half_length,c.half_width,c.yaw_rel);
+                        let cs=track.wrap_s(c.s+c.s_dot*dt);
+                        let ct=c.t+c.t_dot*dt;
+                        let lon=track.signed_delta_s(xs,cs).abs()-hl-cl;
+                        let lat=(ct-xy).abs()-hw.max(w0)-cw;
+                        // Report physical buffered margin, with the same
+                        // reachable-body growth as the ordinary traffic gate.
+                        let un_s=0.5*LON_ACCEL_ALLOWANCE*dt*dt;
+                        let un_t=0.5*crate::traffic_gate::LAT_ACCEL_ALLOWANCE*dt*dt;
+                        if lon<un_s+crate::traffic_gate::LON_MARGIN_M && lat<un_t+crate::traffic_gate::LAT_MARGIN_M {
+                            return (c.id+1,t,ds,lon,lat,un_s,un_t);
+                        }
+                    }
+                }
+                (0,0.,0.,0.,0.,0.,0.)
+            });
+            eprintln!("abort_witness,{},{:.3},{:?}",i.tick,s,abort_witness);
+            if std::env::var_os("RACING_TRACE_CONTRACT").is_some() &&
+                (1610.0..1660.0).contains(&s) {
+              let fdata=(0..=396).map(|k| {
+                  let ds=k as f64;
+                  let x=track.wrap_s(s+ds);
+                  let f=track.frame_at(x);
+                  let (r,l)=env.corridor.limit_bounds(x);
+                  (ds,env.trajectory.t_at(x),f.curvature,f.width_left,f.width_right,r,l,
+                     i.speed_profile.v_at(x),
+                     env.envelope.max_lat_accel(i.speed_profile.v_at(x).min(v),0.0,1.0,1.0))
+              }).collect::<Vec<_>>();
+              let cars=i.view.cars().iter().map(|c| {
+                   (c.id+1,track.signed_delta_s(s,c.s),c.t,c.s_dot,c.t_dot,c.half_length,c.half_width,c.yaw_rel)
+              }).collect::<Vec<_>>();
+              eprintln!("contract,{},{:.5},{:.5},{:.5},{:.5},{},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:?},{:?}",
+                i.tick,s,v,i.perceived.t,yaw,opp.id+1,q_hold,offset,l_trans,d_x,ret_len,env.reaction_time,age,
+                env.ego_half_length,env.ego_half_width,fdata,cars);
+            }
+
+
+            eprintln!("admission,{},{:.3},{:.3},{:.3},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:?},{:?},{:?},{},{:?}",
+            i.tick,s,i.perceived.t,v*3.6,opp.id+1,q_hold,offset,l_trans,d_x,stop,span,ret_len,
+              margin(&offered,0.,span),margin(&straight,0.,span),margin(&retreat,l_trans,ret_len+HOLD_PROBE_M),stock_ok,all);
+        }
         self.attack = Some(AttackState {
             kind: AttackKind::Braking,
             offset,
