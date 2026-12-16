@@ -487,6 +487,35 @@ impl Decision {
         }
     }
 
+    pub(crate) fn observe_parallel_queue(&self,tick:u64, ego:u32, perceived:&PerceivedSelf,
+        view:&TrafficView, ia:&Interaction, ctx:&HazardContext<'_>)
+    {
+        let v = perceived.speed;
+        let entry_planned = |s| ctx.trajectory.t_at(s)
+            + ctx.committed_offset.map_or(0.0, |path|path.dt(ctx.track,s));
+        let return_planned = |s| ctx.trajectory.t_at(s) + ctx.scenario_offset;
+        let tl = |s| ctx.trajectory.t_at(s);
+        let x = |delta| offset_transition_length(delta,v,0.25,ctx.envelope);
+        let entry = PathCtx {track:ctx.track,ego_s:perceived.s,ego_t:perceived.t,ego_speed:v,
+            ego_half_length:ctx.ego_half_length,ego_half_width:ctx.ego_half_width,
+            planned_t:&entry_planned,line_t:&tl,transition_len:&x,release_predicted:None};
+        let ret=PathCtx {planned_t:&return_planned,..entry};
+        let actual_motion = ctx.committed_offset.map(|path|(path.dt(ctx.track,perceived.s),path.dt1(ctx.track,perceived.s)));
+        let latched=self.latch.map(|l|(l.id,l.lateral_target));
+        let peer=|c:&PerceivedCar|{
+            let g=candidate_geom(c,perceived.s,v,ctx);
+            let side_now=(c.t-perceived.t).abs();
+            (c.id+1,c.ds,c.t,c.s_dot,c.t_dot,c.yaw_rel,
+            side_now, g.t_pred,g.yaw_line,g.t_dot_line,g.v_p,
+            entry.relation(c),ret.relation_with_margin(c,IN_PATH_MARGIN_M+HOLD_EXTRA_MARGIN_M),
+            (hazard_4_1_entry(c,&g,v),hazard_4_2_entry(&g), hazard_4_1_hold(c,&g),hazard_4_2_hold(&g)),
+            (ia.worst_case.contains(c.id),emergency_entry(c,&g,v,ctx.ego_half_length,ia),flagged(ctx.hazards,c.id)))
+        };
+        let latch=latched.and_then(|(id,_)|view.car(id,ctx.track)).as_ref().map(peer);
+        let lead=ia.lead.and_then(|l|view.car(l.id,ctx.track)).as_ref().map(peer);
+        eprintln!("avoidWitness {tick} ego={ego} s={:.4} t={:.4} v={v:.4} safety={:.4} owner={:?} scenario={:.4} committed={actual_motion:?} latch={latch:?} lead={lead:?}",perceived.s,perceived.t,ia.v_safe,(self.mode,latched),ctx.scenario_offset);
+    }
+
     /// The flagged car being passed by eye this tick (`docs/stopped-car-on-track.md` A1.3), or
     /// `None`. Set by the Driver before [`Decision::update`]; never set without a hazard flag.
     pub(crate) fn set_eye_pass(&mut self, id: Option<u32>) {

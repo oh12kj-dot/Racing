@@ -1223,6 +1223,12 @@ impl Driver {
             &law,
             &hazard_ctx,
         );
+        thread_local! { static AUDIT_AVOID: bool = std::env::var_os("RACING_GT3_AVOID_CAUSE").is_some(); }
+        if AUDIT_AVOID.with(|v|*v) && matches!(obs.ego_id,21|23)
+            && (380..=459).contains(&obs.sim_tick)
+        {
+            self.decision.observe_parallel_queue(obs.sim_tick,obs.ego_id+1,&perceived,&view,&interaction,&hazard_ctx);
+        }
         // Flagged cars near the ego (docs/stopped-car-on-track.md 4.4, A1.2): the approach cap
         // behind a hazard the ego is not passing by eye, the yellow cap and no racing in the
         // yellow zone. `None` without a flag in the observation.
