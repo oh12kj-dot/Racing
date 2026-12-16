@@ -966,6 +966,7 @@ impl Driver {
                     profile: obs.speed_profile,
                     ego_s: perceived.s,
                     ego_speed: v_p,
+                    gt3_take_up: held_gt3_grid && self.controller.taking_up_gt3_clutch(),
                     hazard: &hazard_ctx,
                 },
             );

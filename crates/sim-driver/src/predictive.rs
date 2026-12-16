@@ -221,8 +221,27 @@ pub(crate) struct UpdateCtx<'a> {
     pub ego_s: f64,
     /// Ego speed (perceived) [m/s].
     pub ego_speed: f64,
+    /// Only during the original GT3 grid release, never ordinary first gear.
+    pub gt3_take_up: bool,
     /// The hazard context of the 4-1 / 4-2 predicates.
     pub hazard: &'a HazardContext<'a>,
+}
+
+impl UpdateCtx<'_> {
+    /// During clutch take-up the observer can already be rolling while a car
+    /// ahead still waits for its own lights-out reaction. Only classify that
+    /// as a *speed* anomaly while there is room for delayed observation and a
+    /// further half-second of closing, and the other car is straight and unflagged.
+    fn staggered_release(&self, c: &PerceivedCar) -> bool {
+        self.gt3_take_up
+            && self.ego_speed < crate::controller::LAUNCH_SPEED_MS
+            && c.s_dot >= -0.2
+            && c.t_dot.abs() < 0.6
+            && c.yaw_rel.abs() < 0.15
+            && !self.hazard.hazards.get(c.id as usize).copied().unwrap_or(false)
+            && c.ds - self.hazard.ego_half_length - c.half_length
+                > crate::interaction::D0_M + self.ego_speed * (self.hazard.preview_delay_s + 0.5)
+    }
 }
 
 /// Pace estimates and anomaly flags of the observed cars (keyed by car id).
@@ -436,7 +455,10 @@ impl LeadModel {
             let hard_brake = st.decel_ticks >= ANOMALY_DECEL_TICKS;
             let too_slow = v_c < ANOMALY_SLOW_RATIO * st.pace * w.min_v
                 && !(self.slow_accel_waiver && -st.decel >= SLOW_ACCEL_WAIVER_MPS2);
-            let stop_spin = stop_or_spin(&c, ctx.ego_s, ctx.ego_speed, ctx.hazard);
+            // Preserve the speed latch and emergency decision. A genuine stall
+            // stays slow; only observed acceleration can clear the speed latch.
+            let stop_spin = !ctx.staggered_release(&c)
+                && stop_or_spin(&c, ctx.ego_s, ctx.ego_speed, ctx.hazard);
             let outside = !ctx.track.is_within_limits(TrackCoord::new(s_abs, c.t));
             if self.suspended {
                 st.anomalous = false;
