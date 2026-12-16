@@ -39,3 +39,56 @@ route ownership, braking-horizon and full look-ahead paint and legal
 margins (with yawed body and actual tracking error) from mere permission
 to return. This is a diagnosis, not grounds to weaken paint, brakes,
 side clearance or approved return envelopes.
+
+## Continuous physical evidence
+
+Opt-in stock shape replay SHA-256 `5c428a18…` exactly matches prior
+frozen stock G5/40493 +135s. At stock #10's cap, the actual path is a
+completed Engagement offset; raw paint room >=1.671 m over 71.43 m
+and >=1.741 m over a 21.46 m response span. Actual tracking error is
+-0.003 m. All seven nearby rear peers pass the short retained-route
+segregation check. A nearby negative control under the same clock has
+an ahead car in the prospective space and negative raw paint margin.
+
+P52 #16 is different. At s3485.133, its *completed* old offset now
+projects raw paint margin -1.67 m and legal edge -0.67 m at +18.79 m,
+and the short response alone already has -0.55 m legal. It is drifting
+out. It cannot gain pace from the new retained-path proof. The cause
+can be seen earlier at s3400–3410: the route bends outward as the solo
+reference changes, but the natural return conflicts with #14.
+
+The P52 two-phase shadow compares 25%, 50%, 75% and full return at the
+actual first loss of painted-road reserve. At s3400.179, 50% restores
++0.339 m, 75% +0.841 m, full +1.350 m. All conflict with #14 on the
+generic boxed sweep at time zero. Preserving the common prefix
+passes the initial inherited conservative box, but those same
+candidates worsen separation once they begin diverging (50/75%
++0.20 s, full +0.183 s). A positive longitudinal body gap is not
+enough. None is approved. Shadow is byte-identical across the first
+10,920 common samples; no P52 policy was changed or deployed.
+
+## Independent dry held-route ablation (not the opening change)
+
+64c921ae requires fresh complete observations, same planner owner and
+endpoint, paint and body reserve along the continuation and every
+nearby rival accounted for; any unclear rival or path falls back.
+In the first two laps only a completed route can qualify. Accepting
+the pace on the already committed path does not grant a sideways
+return. Hard safety caps and controller are unchanged.
+
+G5/40493 matched control and candidate exactly through +102.0 s.
+#10 at +102.2 s: brake 32.86%→0, throttle 0→81.92%, target
+80.55→188.14 km/h, no finite forward cap either side. At +104.8 its
+actual speed is 73.03→144.60; no artificial pass/position rule.
+
+| Full-race paired case | Finishers | Slow triples (s) | Passes | Hard car-ticks | Peak kN |
+|---|---|---|---|---|---|
+| dry G5/40493 | 24→24 | 5.0→0.2 | 9→13 | 8→2 | 180.23→78.70 |
+| dry G5/42 | 24→24 | 16.8→14.2 | 8→12 | 12→12 | 157.56→157.56 |
+| dry G8/40493 | 24→24 | ≥3.2→0.2 | 9→8 | 2→2 | 78.70→78.70 |
+
+42 total touch ticks rise 468→504 and centre-off time 36.72→40.75 s.
+No elimination of the unrelated 9.2 s stock longest train at 42.
+G8/40493 all 24 cars completed one mandatory stop on laps 3–5.
+Formula F5, ROAD R5, wet W5 and W8 opening control outputs all matched
+(21,600 rows sampled at 5 Hz through +45s, seed 40493).
