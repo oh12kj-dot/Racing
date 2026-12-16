@@ -50,3 +50,20 @@ windscreen, in-car geometry, tire contact, brakes and Rust simulation
 use the existing definitions. Validate all remaining documented
 differences and eight models separately; this is not a nine-car
 completion report.
+
+### Reserved depth check
+
+The second 3D fit uses the alternate studio quarter and side images.
+The high quarter (r35co2) remains excluded. Its projected optical
+cover IoU improves from .714 to .806; the strictly frontal cover
+stays .923 to .924. The other side comparison improves from .530 to
+.760. These are separate cover-mask checks, not the empty-aperture
+figures in the preceding table.
+
+A test of the full depth adaptation folded a single discrete
+recess triangle despite a positive underlying field Jacobian. A
+conservative uniform gain is used instead and preserves geometric
+winding and triangle area across the fitted fascia, cover and optics.
+The field shifts all the front mesh pieces along the same calibrated
+frontal rays and fades outside the fascia and near the tyre. No
+wheel, interior, other body family, or simulation is changed.

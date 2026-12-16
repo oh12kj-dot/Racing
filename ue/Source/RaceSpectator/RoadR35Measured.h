@@ -40,6 +40,64 @@ inline FVector Correction(double U,double V)
         D+=K.Delta*FMath::Exp(-Sq(A-K.U)/.0961-Sq(V-K.V)/.1156);
     return FVector(D.X,FMath::Sign(U)*D.Y*Ease(A/.2),D.Z)*Fade;
 }
+// Secondary GT-R depth fit from calibrated side and yawed measurements.
+// Shift along a fixed frontal-camera ray, keeping the evidence in that
+// image independent of the fitted longitudinal offsets. A bounded 58%
+// solve preserves all measured finite triangles (the full fit does not).
+// These are absolute cm stations, mirrored at the centreline.
+struct FDepthControl { double Long,Half,Rise,Weight; };
+inline constexpr FDepthControl LensDepth[]={
+    {154.96,82.5,82.5,-4.8865},{166.,73.,81.,5.7822},
+    {181.,83.,75.,-6.9416},{195.,64.,72.,3.5176},
+    {199.,81.,61.,-1.5870},{213.,58.,63.,-1.9455},
+};
+inline void CorrectHeadlampDepth(FMesh& Mesh)
+{
+    for(int32 I=0;I<Mesh.P.Num();++I)
+    {
+        FVector& Point=Mesh.P[I];
+        const double Lat=FMath::Abs(Point.Y),SideSign=FMath::Sign(Point.Y);
+        if(Point.X<=124.||Point.X>=233.||Lat<=45.) continue;
+        // Keep a tangent join to the unmodified upper arch and wheel liner;
+        // the fitted glass, gasket, housing, and paint share this field.
+        const double WheelX=Point.X-139.,WheelZ=Point.Z-35.60;
+        const double Radius=FMath::Sqrt(Sq(WheelX)+Sq(WheelZ));
+        if(Radius<=38.) continue;
+
+        const double A=Sat((Point.X-124.)/24.),B=Sat((233.-Point.X)/13.);
+        const double C=Sat((Lat-45.)/10.),D=Sat((Radius-38.)/7.);
+        const double W0=Ease(A),W1=Ease(B),W2=Ease(C),W3=Ease(D);
+        const double W=W0*W1*W2*W3;
+        const double Wx=(6.*A*(1.-A)/24.*W1-W0*6.*B*(1.-B)/13.)*W2*W3;
+        const double Wy=W0*W1*6.*C*(1.-C)*SideSign/10.*W3;
+        const double Wr=W0*W1*W2*6.*D*(1.-D)/(7.*Radius);
+        const FVector WeightGradient(Wx+WheelX*Wr,Wy,WheelZ*Wr);
+
+        double Sum=0.;
+        FVector Gradient(0.,0.,0.);
+        for(const auto& K:LensDepth)
+        {
+            const FVector Off(Point.X-K.Long,Lat-K.Half,Point.Z-K.Rise);
+            const double Response=K.Weight*FMath::Exp(-.5*(Sq(Off.X/13.)+Sq(Off.Y/8.5)+Sq(Off.Z/7.5)));
+            Sum+=Response;
+            Gradient-=Response*FVector(Off.X/169.,SideSign*Off.Y/72.25,Off.Z/56.25);
+        }
+        const double Shift=.58*Sum*W,Range=1172.-Point.X;
+        const FVector Ray(1.,-Point.Y/Range,(200.-Point.Z)/Range);
+        const FVector Grad=.58*(Gradient*W+WeightGradient*Sum);
+        // Cofactor of the same deformation Jacobian, not a normal
+        // recalculation across a transparent or material seam.
+        const FVector Longitudinal=X+Ray*Grad.X+(Ray-X)*(Shift/Range);
+        const FVector Crosswise=Y*(1.-Shift/Range)+Ray*Grad.Y;
+        const FVector Vertical=Z*(1.-Shift/Range)+Ray*Grad.Z;
+        FVector& N=Mesh.N[I];
+        N=(FVector::CrossProduct(Crosswise,Vertical)*N.X+
+            FVector::CrossProduct(Vertical,Longitudinal)*N.Y+
+            FVector::CrossProduct(Longitudinal,Crosswise)*N.Z).GetSafeNormal();
+        Point+=Shift*Ray;
+    }
+}
+
 struct FEdge { double Low,High; };
 template<unsigned N>
 inline FVector2D Span(const FEdge (&Edges)[N],double T)

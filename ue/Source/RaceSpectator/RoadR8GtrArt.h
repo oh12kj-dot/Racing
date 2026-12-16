@@ -45,6 +45,9 @@ struct FGtrCoach
         Ends.GtrRear(Paint);
         HeroRoad::MirrorPods(Skin,M,Paint);
         HeroRoad::TailWingAndFloor(Skin,M,Stop,Paint);
+        R35Measured::CorrectHeadlampDepth(M);
+        R35Measured::CorrectHeadlampDepth(Optics.Polycarbonate);
+        R35Measured::CorrectHeadlampDepth(Optics.Reflectors);
         const int32 Start=M.P.Num();
         HeroRoad::Cabin(M,Skin);
         return Start;
