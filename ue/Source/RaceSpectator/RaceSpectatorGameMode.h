@@ -249,10 +249,12 @@ private:
 	double InspectAngle = 0.0;
 	void KeyAuto();
 
-	// Free camera (X): WASD/QE moves, right-drag looks. PiP (P), lap/sector scan and picture updates.
+	// Free camera (X): WASD/QE moves, right-drag looks, wheel zooms (focal length).
+	// PiP (P), lap/sector scan and picture updates.
 	void KeyFreeCam();
 	void ExitFreeCam();
 	void LookFree(FVector2D Delta);
+	void FreeMouseWheel(float Delta);
 	void UpdateFreeCamera(float DeltaSeconds);
 	ACineCameraActor* ActiveViewActor() const;
 	void TogglePip();

@@ -2076,6 +2076,7 @@ void ARaceSpectatorGameMode::BindKeys()
     InputComponent->BindKey(EKeys::Tab, IE_Pressed, this, &ARaceSpectatorGameMode::ToggleRaceHud);
     InputComponent->BindAxisKey(EKeys::MouseX, this, &ARaceSpectatorGameMode::CabinMouseX);
     InputComponent->BindAxisKey(EKeys::MouseY, this, &ARaceSpectatorGameMode::CabinMouseY);
+    InputComponent->BindAxisKey(EKeys::MouseWheelAxis, this, &ARaceSpectatorGameMode::FreeMouseWheel);
 	InputComponent->BindKey(EKeys::A, IE_Pressed, this, &ARaceSpectatorGameMode::KeyAuto);
 	InputComponent->BindKey(EKeys::X, IE_Pressed, this, &ARaceSpectatorGameMode::KeyFreeCam);
 	InputComponent->BindKey(EKeys::P, IE_Pressed, this, &ARaceSpectatorGameMode::TogglePip);
@@ -4776,6 +4777,17 @@ void ARaceSpectatorGameMode::CabinMouseY(float)
     }
     if(!bCockpitMouseCaptured) return;
     LookCockpit(FVector2D(0.,-PC->PlayerInput->GetRawKeyValue(EKeys::MouseY)));
+}
+void ARaceSpectatorGameMode::FreeMouseWheel(float Delta)
+{
+    if(!bFreeCam || SettingsPanel || StartMenuPrompt || Delta == 0.f || !FMath::IsFinite(Delta)) return;
+    ACineCameraActor* View = ActiveViewActor();
+    UCineCameraComponent* Cine = View ? View->GetCineCameraComponent() : nullptr;
+    if(!Cine) return;
+    // Optical zoom: one notch (Delta=1) multiplies the focal length by ~1.18;
+    // fractional/trackpad deltas scale proportionally. Clamp keeps the wide end
+    // usable and the long end below the director's telephoto shots.
+    Cine->CurrentFocalLength = FMath::Clamp(Cine->CurrentFocalLength * FMath::Pow(1.18f, Delta), 8.f, 300.f);
 }
 void ARaceSpectatorGameMode::SetCockpitMouseCapture(bool bCapture)
 {

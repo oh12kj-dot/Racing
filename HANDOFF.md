@@ -4,7 +4,8 @@
 
 - 既存の自由カメラ（X、WASD/QE移動）はそのままで、マウスキャプチャ視点を右ボタン長押しドラッグに置き換えた。キャプチャ関連（`SetFreeMouseCapture`、`bFreeLookCaptured`、設定・戻る確認の復元、Tick監視）は全廃し、Esc は1回で退出。視点は MouseX/MouseY 軸イベントを右ボタン保持中だけ適用する（`CabinMouseX/Y` の自由カメラ分岐）。座標取得（`GetMousePosition`）はこのHUD構成で常に失敗したため不採用（診断ログで確認、除去済み）。
 - 検証: Editor/Shipping ビルド成功。Shipping 実機（実入力＋`-SimAppLiveCameraReport`）で、W 2秒移動=約50m（25 m/s）、ボタンなし移動では視点不変、右ドラッグ600px右/120px下で yaw +131.6°/pitch -24.3°（約0.22°/px、係数は `.065/.06`）を確認。証拠は `target/freecam-right-drag/`（スクリプトとCSV）。`cargo test --release` 全合格。
-- QA候補: `target/app1/package_Shipping_aef0fdc2e30644278c8fe7f0561d0336`。感度は150% DPI環境での実測合わせ（軸デルタは画面pxの約3.4倍で届く）。次は master へ統合するかユーザーが判断。
+- ホイールズームも追加済み: 自由カメラ中のホイールで焦点距離を 8〜300mm に変更（1ノッチ≈×1.18）。Shipping実機で 35→80.07mm（5ノッチ上）と逆方向を確認。
+- QA候補: `target/app1/package_Shipping_dda59cb6d8d34cabb7686818d4d47df1`。感度は150% DPI環境での実測合わせ（軸デルタは画面pxの約3.4倍で届く）。次は master へ統合するかユーザーが判断。
 
 ## 放送実況の改善（2026-12-16、master 統合・配布版反映）
 
