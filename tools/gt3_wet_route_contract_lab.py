@@ -20,6 +20,25 @@ class Reservation:
     terminal_station: float | None # Authorized geometry endpoint, not time expiry.
 
 @dataclass(frozen=True)
+class PairedCommand:
+    source: str
+    age: float
+    station: float
+    lateral_m: float
+    speed_mps: float
+
+def resolve_command(reservation, dt):
+    # One read/version and one time mapping. A released or expired
+    # reservation must not continue to emit commands.
+    if dt < 0 or reservation.terminal_station is None:
+        return None
+    v=max(0.,reservation.initial_speed-reservation.brake*dt)
+    station=reservation.x[0]+.5*(v+reservation.initial_speed)*dt
+    if station > reservation.terminal_station or station > reservation.x[-1]:
+        return None
+    return PairedCommand(reservation.source,dt,station,float(np.interp(station,reservation.x,reservation.centre)),v)
+
+@dataclass(frozen=True)
 class Decision:
     transient_source: str
     reserved_source: str | None
