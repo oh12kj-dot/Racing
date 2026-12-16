@@ -1604,7 +1604,9 @@ impl Driver {
                       let (r,l)=obs.corridor.limit_bounds(x);
                       let t=obs.trajectory.t_at(x)+path.dt(obs.track,x);
                       (ds,t,f.width_right,f.width_left,r,l,f.curvature,obs.speed_profile.v_at(x),
-                      envelope.max_lat_accel(obs.speed_profile.v_at(x).min(v),0.,1.,1.))
+                      envelope.max_lat_accel(obs.speed_profile.v_at(x).min(v),0.,1.,1.),
+                      brake_accel(envelope,v,path.kappa_path(obs.track,obs.trajectory,x),
+                        self.model.braking_skill,obs.own_aero_wake))
                     }).collect::<Vec<_>>();
                     let cars=view.relative_cars(obs.track).filter(|c|c.ds.abs()<145.).map(|c|
                        (c.id+1,c.ds,c.t,c.s_dot,c.t_dot,c.half_length,c.half_width,c.yaw_rel)).collect::<Vec<_>>();
