@@ -2561,6 +2561,66 @@ impl EngagementMachine {
         } else {
             OwnPhase::Off
         };
+        // Experimental causal ablation: only the existing dry GT3
+        // pre-braking setup, after the usual traffic/geometry/ownership checks.
+        // A return plan should not rely on the race line's pointwise clamp.
+        static CHECK_RESERVE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *CHECK_RESERVE.get_or_init(|| std::env::var_os("RACING_TRY_BRAKING_RESERVE").is_some())
+            && self.clear_road_release && env.view_fresh && i.view.is_complete()
+            && self.ownership && opp.ds > 0.0 && opp.s_dot >= v
+            && q_hold == env.scenario_offset && d_x >= l_att
+        {
+            use sim_math::DetMath;
+            let error = i.perceived.t - env.trajectory.t_at(s) - q_hold;
+            let (_, width) = projected_half_extents(env.ego_half_length, env.ego_half_width,
+                i.perceived.heading_error + env.trajectory.heading_offset_at(s));
+            let raw = |p: &OffsetPath, dx: f64| {
+                let x=track.wrap_s(s+dx);
+                let yaw=(env.trajectory.heading_offset_at(x).dtan()+p.dt1(track,x)).datan();
+                let (_,w)=projected_half_extents(env.ego_half_length,env.ego_half_width,yaw);
+                (x,env.trajectory.t_at(x)+p.dt(track,x)+error,w.max(width))
+            };
+            let check = |p: &OffsetPath, painted: bool| {
+                let n=d_x.ceil() as usize;
+                (0..=n).all(|k| {
+                    let (x,t,w)=raw(p,d_x*k as f64/n.max(1) as f64);
+                    let f=track.frame_at(x);
+                    let (r,l)=if painted {(-f.width_right,f.width_left)} else {env.corridor.limit_bounds(x)};
+                    t-w>=r && t+w<=l
+                })
+            };
+            let following=OffsetPath{start_s:s,start_offset:q_hold,target:q_hold,l_trans:l_att};
+            if !check(&path,false) && check(&following,true) {
+                let mid=track.wrap_s(s+l_att);
+                let entry_v=i.speed_profile.v_at(mid).min(v);
+                let len=offset_transition_length(env.scenario_offset-offset,entry_v,env.reaction_time,env.envelope);
+                let retreat=OffsetPath{start_s:mid,start_offset:offset,target:env.scenario_offset,l_trans:len};
+                let age=i.view.snapshot().age_ticks().unwrap_or(0) as f64*SIM_DT;
+                let end=l_att+len+HOLD_PROBE_M;
+                let steps=(end/v.max(1.0)/SIM_DT).ceil() as usize;
+                let blocked=(0..=steps).any(|k| {
+                    let dt=k as f64*SIM_DT;
+                    let dx=v*dt;
+                    if dx<l_att {return false}
+                    let dt=dt+age;
+                    let (x,t,w)=raw(&retreat,dx+v*age);
+                    let yaw=(env.trajectory.heading_offset_at(x).dtan()+retreat.dt1(track,x)).datan();
+                    let (hl,_)=projected_half_extents(env.ego_half_length,env.ego_half_width,yaw);
+                    i.view.cars().iter().any(|c| {
+                        let (l,cw)=projected_half_extents(c.half_length,c.half_width,c.yaw_rel);
+                        let xs=track.wrap_s(c.s+c.s_dot*dt);
+                        let ys=c.t+c.t_dot*dt;
+                        track.signed_delta_s(x,xs).abs() <= hl+l+crate::traffic_gate::LON_MARGIN_M+0.5*LON_ACCEL_ALLOWANCE*dt*dt
+                        && (t-ys).abs() <= w+cw+crate::traffic_gate::LAT_MARGIN_M+0.5*crate::traffic_gate::LAT_ACCEL_ALLOWANCE*dt*dt
+                    })
+                });
+                if blocked {
+                    self.setup_decision="setup_no_held_route_reserve";
+                    self.counters.setup_refusals[5] += 1;
+                    return false;
+                }
+            }
+        }
         self.attack = Some(AttackState {
             kind: AttackKind::Braking,
             offset,
