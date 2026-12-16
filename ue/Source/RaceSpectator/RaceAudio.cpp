@@ -1731,6 +1731,17 @@ void FRaceAudio::ResetSpeech()
     PaceShown=PaceCandidate=MAX_uint32; PaceSince=0; StintSince=-1;
     HeardPosition=CandidatePosition=0; PositionSince=0;
     PendingNumber=INDEX_NONE;
+    DropPendingPass(-1,TEXT("reset"));
+    ClipEndedAt=LastPassClassAt=-3600; bClipSeen=false;
+}
+
+void FRaceAudio::DropPendingPass(int64 Frame,const TCHAR* Why)
+{
+    if(!PendingPass.bValid) return;
+    if(!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty())
+        VoiceTrace+=FString::Printf(TEXT("voice_defer_drop reason=%s tick=%lld car=%d opponent=%d age_s=%.2f\n"),
+            Why,Frame,PendingPass.Car+1,PendingPass.Opp+1,Frame>=0 ? double(Frame-PendingPass.EventFrame)/SimFrameHz : -1.);
+    PendingPass.bValid=false;
 }
 
 void FRaceAudio::ResetRadioFactHistory()
@@ -1807,7 +1818,9 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
 {
     const bool bCast=Speech==ESpeech::Broadcast;
     const int32 Next=static_cast<int32>(Kind);
-    const int32 Cooldown=Speech==ESpeech::Broadcast ? 9 : 6;
+    const bool bPassClass=bCast && IsPassClass(Kind);
+    // Pass-class broadcast calls (pass, lead change) use a shorter cooldown but never cut a clip off.
+    const int32 Cooldown=Speech==ESpeech::Broadcast ? (bPassClass ? 4 : 9) : 6;
     const int32 CastCar=Speech==ESpeech::Radio?SpeechCar:INDEX_NONE;
     const uint8 Requested=RequestedMask(Next,Speech,CastCar);
     // Idea 7: the cabin car's own radio crew, or the original pair where an older bank has no crew takes.
@@ -1816,10 +1829,15 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
     const uint8 Loaded=Requested && !BankClip(Crew,Next,0,Requested).PCM.IsEmpty() ? Requested : 0;
     const auto& Choice=BankClip(Crew,Next,0,Loaded);
     // DIAGNOSTIC (speech-drop log): why a call that the dispatcher asked for was not spoken. Logging only.
+    // reason: 1 no clip, 2 busy, 3 cooldown, 4 repeat guard, 5 held for a waiting pass, 6 <0.8 s after a clip, 7 pass-class spacing
     const int32 Drop=Choice.PCM.IsEmpty() ? 1
-        : (Clip>=0 && Priority<=ClipPriority) ? 2
+        : (bPassClass ? Clip>=0 : (Clip>=0 && Priority<=ClipPriority)) ? 2
+        : (bCast && Priority<=1 && PendingPass.bValid) ? 5
         : (Priority<=2 && Frame-LastCall<Cooldown*SimFrameHz) ? 3
+        : (bPassClass && Frame-ClipEndedAt<SimFrameHz*4/5) ? 6
+        : (bPassClass && Frame-LastPassClassAt<6*SimFrameHz) ? 7
         : Frame-LastKind[Next]<RepeatSec*SimFrameHz ? 4 : 0;
+    LastDropReason=Drop;
     if(Drop)
     {
         if((!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty()) && Frame-DropLogAt[Next]>=SimFrameHz/2)
@@ -1930,6 +1948,7 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
     }
     const FCastClip* Play=Pieces.Num()==1 && Pieces[0].Source==&Picked ? &Picked : Compose(Pieces,0,nullptr);
     Clip=Next; ActiveVoice=Play; ClipIndex=0; ClipPriority=Priority; LastCall=LastKind[Next]=Frame;
+    if(bPassClass) LastPassClassAt=Frame;
     if(bCast)
     {
         if(!Picked.Lines.IsEmpty())
@@ -2085,7 +2104,8 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
         const bool bGreen=A.SimTick<A.GreenTick;
         const uint32 Grid=FFieldFinish::GridLineCrossings;
         const auto Lap=[Grid](const SimCarStatus& S){return S.laps>Grid ? S.laps-Grid+1 : 1u;};
-        int32 PassCar=INDEX_NONE, PassedCar=INDEX_NONE;
+        int32 PassCar=INDEX_NONE, PassedCar=INDEX_NONE, PassN=0, PassCars[4], PassedCars[4];
+        if(Clip>=0) bClipSeen=true; else if(bClipSeen) { ClipEndedAt=I; bClipSeen=false; }
         for(; Passes.IsValidIndex(PassAt) && Passes[PassAt].tick<=B.SimTick; ++PassAt)
         {
             const auto& P=Passes[PassAt];
@@ -2095,7 +2115,10 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
                 || B.Status[Car].position>=B.Status[Opp].position
                 || B.Status[Car].laps!=B.Status[Opp].laps) continue;
             if(Speech==ESpeech::Radio && Car!=Cabin && Opp!=Cabin) continue;
-            PassCar=Car; PassedCar=Opp;
+            if(PassN<4) { PassCars[PassN]=Car; PassedCars[PassN]=Opp; ++PassN; }
+            // Broadcast speaks for the highest-placed pass of the frame; radio keeps the last one.
+            if(Speech!=ESpeech::Broadcast || PassCar==INDEX_NONE || B.Status[Car].position<B.Status[PassCar].position)
+            { PassCar=Car; PassedCar=Opp; }
         }
         if(Speech==ESpeech::Broadcast)
         {
@@ -2114,7 +2137,7 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
                 const bool bClose=Lead!=INDEX_NONE && Second!=INDEX_NONE && Length>0. && Behind(B.Status[Lead],B.Status[Second])<1.;
                 PlaySpeech(bClose ? Situational(ECall::RaceFinishClose) : ECall::RaceFinish,5,I,INDEX_NONE);
             }
-            if(Finish>=0 && I>=Finish) continue;
+            if(Finish>=0 && I>=Finish) { DropPendingPass(I,TEXT("finish")); continue; }
             for(int32 C=0;C<Cars;++C)
             {
                 const auto& S=B.Status[C];
@@ -2137,12 +2160,48 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
                 }
                 else StableLeader=Lead;
             }
+            const bool bLog=!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty();
+            const auto Deferrable=[this]{ return LastDropReason==2 || LastDropReason==3 || LastDropReason==6 || LastDropReason==7; };
+            if(PendingPass.bValid)
+            {
+                // A refused pass waits for the clip/cooldown, but only while it is still true and recent.
+                const auto& PC=B.Status[PendingPass.Car]; const auto& PO=B.Status[PendingPass.Opp];
+                const bool bFront=PC.position<=3;
+                if(I-PendingPass.EventFrame>(bFront ? 420 : 270)) DropPendingPass(I,TEXT("expired"));
+                else if(!OnTrack(PC) || !OnTrack(PO) || PC.laps!=PO.laps || PC.position>=PO.position || PC.position==1)
+                    DropPendingPass(I,TEXT("invalid"));
+                else if(PlaySpeech(bFront ? Situational(ECall::CastPassFront) : ECall::CastPass,2,I,PendingPass.Car))
+                {
+                    if(bLog) VoiceTrace+=FString::Printf(TEXT("voice_defer_play tick=%lld car=%d opponent=%d age_s=%.2f pos=%u opp_pos=%u\n"),
+                        I,PendingPass.Car+1,PendingPass.Opp+1,double(I-PendingPass.EventFrame)/SimFrameHz,PC.position,PO.position);
+                    PendingPass.bValid=false;
+                }
+                else if(!Deferrable()) DropPendingPass(I,TEXT("invalid"));
+            }
             if(PassCar!=INDEX_NONE && SinceGreen>=9*SimFrameHz)
             {
                 // The stable lead-change call already describes a confirmed pass for P1.
                 if(B.Status[PassCar].position!=1)
-                    PlaySpeech(B.Status[PassCar].position<=3 ? Situational(ECall::CastPassFront) : ECall::CastPass,2,I,PassCar);
-                RememberPass(BroadcastStories,I,PassCar,PassedCar);
+                {
+                    const bool bFront=B.Status[PassCar].position<=3;
+                    bool bTry=true;
+                    if(PendingPass.bValid)
+                    {
+                        // Keep the more valuable pass (top three first); equal value keeps the newer one.
+                        if(B.Status[PendingPass.Car].position<=3 && !bFront)
+                        {
+                            bTry=false;
+                            if(bLog) VoiceTrace+=FString::Printf(TEXT("voice_defer_drop reason=superseded tick=%lld car=%d opponent=%d age_s=0.00\n"),I,PassCar+1,PassedCar+1);
+                        }
+                        else DropPendingPass(I,TEXT("superseded"));
+                    }
+                    if(bTry && !PlaySpeech(bFront ? Situational(ECall::CastPassFront) : ECall::CastPass,2,I,PassCar) && Deferrable())
+                    {
+                        PendingPass={true,PassCar,PassedCar,I};
+                        if(bLog) VoiceTrace+=FString::Printf(TEXT("voice_defer tick=%lld car=%d opponent=%d reason=%d front=%d\n"),I,PassCar+1,PassedCar+1,LastDropReason,bFront);
+                    }
+                }
+                for(int32 N=0;N<PassN;++N) RememberPass(BroadcastStories,I,PassCars[N],PassedCars[N]);
             }
             if(News.Fastest!=INDEX_NONE && News.Fastest<Cars)
             { PendingFastest=News.Fastest; PendingFastestAt=I; }
