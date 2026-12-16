@@ -36,6 +36,7 @@ pub(super) struct RearProof {
     started: u64,
     last: u64,
     feedback: bool,
+    continuation: bool,
 }
 
 impl RearProof {
@@ -190,6 +191,55 @@ fn held_alignment(i: &EngagementInput<'_>, env: &AttackEnv<'_>, offset: f64) -> 
     })
 }
 
+/// Certify the actual planner route and every nearby observed rival.
+/// This never grants re-entry, a steering command or another throttle law.
+fn continuation_clear(
+    i: &EngagementInput<'_>,
+    env: &AttackEnv<'_>,
+    side: f64,
+    age: f64,
+    offset: f64,
+    actual_width: f64,
+    in_pit: &impl Fn(&NeighbourTruth) -> bool,
+) -> bool {
+    use crate::lateral::PathOwner;
+    let Some((PathOwner::Engagement, path)) = env.lateral else { return false };
+    if !i.view.is_complete() || (path.target() - offset).abs() > BODY_RESERVE_M {
+        return false;
+    }
+    let track = i.track;
+    let p = i.perceived;
+    let s0 = track.wrap_s(p.s);
+    let response = age + env.tau + env.reaction_time;
+    let runway = look_ahead(p.speed).max(p.speed * response);
+    if i.view.cars().iter().any(|car| {
+        let ds = track.signed_delta_s(s0, car.s);
+        if in_pit(car) { return false; }
+        let gap = runway + env.ego_half_length + car.half_length;
+        if ds >= 0.0 {
+            let closing = (p.speed - car.s_dot).max(0.0);
+            ds <= gap + closing * response + 0.5 * LON_ACCEL_ALLOWANCE * response * response
+        } else {
+            -ds <= gap + (car.s_dot - p.speed).max(0.0) * response
+                && !separated_follower(i, env, side, age, ds, car)
+        }
+    }) {
+        return false;
+    }
+    let raw = |s| env.trajectory.t_at(s) + path.dt(track, s);
+    let error = p.t - raw(s0);
+    let n = runway.ceil() as usize;
+    (0..=n).all(|k| {
+        let s = track.wrap_s(s0 + runway * k as f64 / n.max(1) as f64);
+        let t = raw(s) + error;
+        let yaw = (env.trajectory.heading_offset_at(s).dtan() + path.dt1(track, s)).datan();
+        let (_, width) = projected_half_extents(env.ego_half_length, env.ego_half_width, yaw);
+        let width = width.max(actual_width) + BODY_RESERVE_M;
+        let frame = track.frame_at(s);
+        t - width >= -frame.width_right && t + width <= frame.width_left
+    })
+}
+
 impl EngagementMachine {
     pub(super) fn apply_release_pace(
         &mut self,
@@ -297,6 +347,34 @@ impl EngagementMachine {
         // Break an observed low-speed feedback loop without granting a
         // return. The former opponent may be a fully trailing follower.
         // Repeat the held-path proof for every eligible return-side car.
+        // A rejected return does not require giving away free space on the
+        // held path. Prove the actual continuation without granting a new target.
+        if self.clear_road_release && self.ownership && fresh
+            && i.mode == DriverMode::FreeAir
+            && (!i.early_field || env.lateral.is_some_and(|(_, path)| path.is_complete(i.track, i.perceived.s)))
+            && self.return_decision == "traffic" && !drifting_out
+            && peer_ds < 0.0 && peer.s_dot - ABORT_DROP_MPS < v
+            && v < current * PACE_MIN
+            && continuation_clear(i, env, side, age, offset, width, &in_pit)
+        {
+            let proof = RearProof {
+                since,
+                peer: peer.id,
+                last: i.tick,
+                feedback: false,
+                continuation: true,
+                started: prior.filter(|p| p.continuation).map_or(i.tick, |p| p.started),
+            };
+            self.rear_proof = Some(proof);
+            if proof.ready() {
+                self.decision = "continued_held_route";
+                return;
+            }
+            self.abort_cap = Some((peer.s_dot - ABORT_DROP_MPS).max(YIELD_FLOOR_MPS));
+            self.decision = "release_yield";
+            return;
+        }
+        let prior = prior.filter(|p| !p.continuation);
         let floor = peer.s_dot - ABORT_DROP_MPS <= YIELD_FLOOR_MPS;
         let in_response_gap = bumper <= (GapLaw { h: env.tau }).desired_gap(peer.s_dot);
         let congesting = near_floor
@@ -369,6 +447,7 @@ impl EngagementMachine {
                 peer: peer.id,
                 last: i.tick,
                 feedback: broken_feedback,
+                continuation: false,
                 started: prior.map_or(i.tick, |prev| prev.started),
             };
             self.rear_proof = Some(proof);
