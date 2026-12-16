@@ -399,6 +399,45 @@ impl EngagementMachine {
         // G2 amendment 4c: ownership-on does not ratchet the cap down below
         // 15 m/s when we have already slowed further.
         let cap = (peer.s_dot - ABORT_DROP_MPS).max(YIELD_FLOOR_MPS);
+        // Opt-in diagnostics only. Keep the same route and accelerations.
+        static TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *TRACE.get_or_init(|| std::env::var_os("RACING_TRACE_HELD_PATH").is_some())
+            && i.mode == DriverMode::FreeAir && i.tick % 3 == 0 && v < 24.0
+        {
+            if let Some((owner, path)) = env.lateral {
+                let track = i.track;
+                let s0 = track.wrap_s(p.s);
+                let track_error = p.t - (env.trajectory.t_at(s0) + path.dt(track, s0));
+                let response = v * (age + env.tau + env.reaction_time);
+                let span = response.max(look_ahead(v));
+                let n = span.ceil() as usize;
+                let mut min = [(f64::INFINITY, 0.0); 4];
+                for k in 0..=n {
+                    let ds = span * k as f64 / n.max(1) as f64;
+                    let s = track.wrap_s(s0 + ds);
+                    let t = env.trajectory.t_at(s) + path.dt(track, s) + track_error;
+                    let yaw = (env.trajectory.heading_offset_at(s).dtan() + path.dt1(track, s)).datan();
+                    let (_, w) = projected_half_extents(env.ego_half_length, env.ego_half_width, yaw);
+                    let w = w.max(width);
+                    let f = track.frame_at(s);
+                    let (r, l) = env.corridor.limit_bounds(s);
+                    let paint = (t - w + f.width_right).min(f.width_left - t - w);
+                    let legal = (t - w - r).min(l - t - w);
+                    for (j, x) in [(0, paint), (1, legal), (2, paint), (3, legal)] {
+                        if (j < 2 || ds <= response) && x < min[j].0 { min[j] = (x, ds); }
+                    }
+                }
+                let cars: Vec<_> = i.view.cars().iter().filter_map(|c| {
+                    let ds = ahead(c);
+                    (ds.abs() <= span.max(v)).then(|| (c.id + 1, ds, c.t, c.s_dot,
+                        separated_follower(i, env, side, age, ds, c)))
+                }).collect();
+                eprintln!("held_path,{},{:.3},{:.3},{:.3},{},{},{:.3},{:.3},{:.3},{:.3},{:?},{},{},{},{},{},{},{:.3},{:.3},{:.3},{:?},{:?}",
+                    i.tick,s0,p.t,v*3.6,opponent+1,peer.id+1,peer_ds,bumper,cap*3.6,age,owner,
+                    path.is_complete(track,s0),self.return_decision,backing_up,broken_feedback,drifting_out,fresh,
+                    track_error,response,span,min,cars);
+            }
+        }
         // During renewed confirmation a fully separated, visibly slower rear car
         // cannot be the reason to brake. No acceleration permission is granted.
         self.abort_cap = Some(if !self.ownership {
