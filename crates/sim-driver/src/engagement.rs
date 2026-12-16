@@ -2593,6 +2593,39 @@ impl EngagementMachine {
         } else {
             OwnPhase::Off
         };
+        if std::env::var_os("RACING_TRACE_ADMISSION").is_some() && (2850.0..3150.0).contains(&s) {
+            use sim_math::DetMath;
+            let l_trans=l_att;
+            let offered=OffsetPath {start_s:s,start_offset:q_hold,target:offset,l_trans};
+            let yaw=i.perceived.heading_error+env.trajectory.heading_offset_at(s);
+            let (_,w0)=projected_half_extents(env.ego_half_length,env.ego_half_width,yaw);
+            let error=i.perceived.t-env.trajectory.t_at(s)-q_hold;
+            let stop=v*v/(2.0*env.a_brake.max(1.0));
+            let span=l_trans.max(d_x).max(stop);
+            let margin=|path:&OffsetPath,from:f64,len:f64| {
+                let n=len.ceil() as usize;
+                (0..=n).map(|k| {
+                    let dx=from+len*k as f64/n.max(1) as f64;
+                    let x=track.wrap_s(s+dx);
+                    let f=track.frame_at(x);
+                    let t=env.trajectory.t_at(x)+path.dt(track,x)+error;
+                    let yaw=(env.trajectory.heading_offset_at(x).dtan()+path.dt1(track,x)).datan();
+                    let (_,w)=projected_half_extents(env.ego_half_length,env.ego_half_width,yaw);
+                    let w=w.max(w0)+0.30;
+                    ((t-w+f.width_right).min(f.width_left-t-w),dx)
+                }).min_by(|a,b|a.0.total_cmp(&b.0)).unwrap()
+            };
+            let straight=OffsetPath {start_s:s,start_offset:q_hold,target:q_hold,l_trans};
+            let midpoint=track.wrap_s(s+l_trans);
+            let rev_v=i.speed_profile.v_at(midpoint).min(v);
+            let ret_len=offset_transition_length(env.scenario_offset-offset,rev_v,env.reaction_time,env.envelope);
+            let retreat=OffsetPath {start_s:midpoint,start_offset:offset,target:env.scenario_offset,l_trans:ret_len};
+            let all= i.view.relative_cars(track).take(24).map(|c|(c.id+1,c.ds,c.t,c.s_dot,c.t_dot)).collect::<Vec<_>>();
+            let stock_ok=self.with_ctx(i,env,|ctx| traffic_ok(ctx,i.view.snapshot(),&straight,s,v,l_trans,env.reaction_time));
+            eprintln!("admission,{},{:.3},{:.3},{:.3},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:?},{:?},{:?},{},{:?}",
+            i.tick,s,i.perceived.t,v*3.6,opp.id+1,q_hold,offset,l_trans,d_x,stop,span,ret_len,
+              margin(&offered,0.,span),margin(&straight,0.,span),margin(&retreat,l_trans,ret_len+HOLD_PROBE_M),stock_ok,all);
+        }
         self.attack = Some(AttackState {
             kind: AttackKind::Braking,
             offset,
