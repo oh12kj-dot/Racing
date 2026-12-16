@@ -262,5 +262,44 @@ TArray<TPair<FString, bool>> RunDirectorSelfTest()
 			&& X.D.Shot().Kind == ECamKind::Heli; // gap elapsed (126 s), new story
 		R.Add({TEXT("heli_interval_gate"), bOk});
 	}
+	// Screen match (docs/screen-match.md): commentary requests and the sentence lock.
+	{
+		const auto Step = [](FRun& X, double At, const TArray<FCand>& C, const FDirectorLock& Lock)
+		{
+			FDirectorInput In;
+			In.T = At;
+			In.Lock = Lock;
+			return X.D.UpdateWith(In, C);
+		};
+		FDirectorInput Ask;
+		Ask.Request = {7, INDEX_NONE, 75.0, true, 1};
+		FRaceDirectorV1 Builder;
+		const auto Built = Builder.BuildCandidates(Ask);
+		const FCand* Call = Built.FindByPredicate([](const FCand& C) { return C.Kind == EStory::Call; });
+		FRun X;
+		X.Step(0.0, {Leader});
+		X.Run(1.0 / 60.0, 2.9, {Leader});
+		const bool bNo = Call && !X.Step(2.9, {Leader, *Call});
+		const bool bYes = Call && X.Step(3.0, {Leader, *Call}) && X.D.Shot().Car == 7;
+		R.Add({TEXT("call_min_shot"), bNo && bYes});
+
+		const FCand Pass = Cand(EStory::Pass, TEXT("pass:0"), 3, 70.0, true);
+		const FDirectorLock Lock{0, INDEX_NONE, 20.0};
+		FRun Y;
+		Y.Step(0.0, {Leader});
+		bool bCutAway = false;
+		for (double At = 0.5; At < 11.9; At += 0.5) { bCutAway |= Step(Y, At, {Leader, Pass}, Lock); }
+		R.Add({TEXT("lock_holds"), !bCutAway && Y.D.Shot().Car == 0});
+		const bool bAtMax = Step(Y, FRaceDirectorV1::MaxShotS, {Pass}, Lock);
+		R.Add({TEXT("lock_max_shot_keeps_car"), bAtMax && Y.D.Shot().Car == 0 && Y.D.Shot().Story == TEXT("leader")});
+		const bool bAfter = Step(Y, 24.0, {Leader, Pass}, Lock);
+		R.Add({TEXT("lock_expires"), bAfter && Y.D.Shot().Car == 3});
+
+		FRun M;
+		M.Step(0.0, {Leader});
+		M.D.SetManual(2, ECamKind::Chase, 1.0);
+		const bool bManualCut = Call && M.Step(5.0, {Leader, *Call});
+		R.Add({TEXT("call_ignored_manual"), !bManualCut && M.D.Shot().Car == 2});
+	}
 	return R;
 }

@@ -12,7 +12,7 @@
 class FRaceDirectorV1 : public IRaceDirector
 {
 public:
-	enum class EStory : uint8 { Pass, Battle, Pack, Incident, Leader, Pit, Grid };
+	enum class EStory : uint8 { Pass, Battle, Pack, Incident, Leader, Pit, Grid, Call, Finish };
 
 	explicit FRaceDirectorV1(bool bInPhysicalBroadcast = true) : bPhysicalBroadcast(bInPhysicalBroadcast) {}
 	struct FCandidate
@@ -91,6 +91,11 @@ private:
 	bool bHasShot = false;
 	bool bLastCounted = false;
 	bool bManual = false;
+	int32 LockedA = INDEX_NONE, LockedB = INDEX_NONE; // locked cars the shot on air holds, this frame
+	bool Keeps(int32 Car, int32 Car2) const
+	{
+		return (LockedA == INDEX_NONE || LockedA == Car || LockedA == Car2) && (LockedB == INDEX_NONE || LockedB == Car || LockedB == Car2);
+	}
 	EStory CurrentKind = EStory::Leader;
 	double StoryStartT = 0.0;
 	int32 ShotInStory = 0;

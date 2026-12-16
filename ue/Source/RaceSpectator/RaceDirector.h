@@ -41,6 +41,24 @@ struct FDirectorTraffic
 	bool bPitCrewReady = false; // a fixed service-side view is available
 };
 
+/** Screen match (docs/screen-match.md): the commentary wants to talk about a car that is not on air. */
+struct FDirectorCall
+{
+	int32 Car = INDEX_NONE;
+	int32 Car2 = INDEX_NONE;
+	double Score = 0.0;
+	bool bUrgent = false;
+	int32 Id = 0;
+};
+
+/** A sentence about these cars is being spoken: until UntilT no cut may lose them. */
+struct FDirectorLock
+{
+	int32 Car = INDEX_NONE;
+	int32 Car2 = INDEX_NONE;
+	double UntilT = 0.0;
+};
+
 /** What the director reads each frame. Everything comes from the recording at the shown time. */
 struct FDirectorInput
 {
@@ -63,6 +81,10 @@ struct FDirectorInput
     bool bComparePitALeads=false;
 	bool bPreGreen = false;
 	double GreenT = 0.0;             // play seconds of the green flag
+	FDirectorCall Request;
+	FDirectorLock Lock;
+	int32 FinishCar = INDEX_NONE;    // the leader (and a close second) around the chequered flag
+	int32 FinishCar2 = INDEX_NONE;
 };
 
 /** Director v1: an incident found in the recording (off track, spin, slow, retired). */

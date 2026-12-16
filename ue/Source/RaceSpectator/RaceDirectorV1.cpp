@@ -41,6 +41,32 @@ TArray<FRaceDirectorV1::FCandidate> FRaceDirectorV1::BuildCandidates(const FDire
 		Out.Add(MoveTemp(C));
 		return Out;
 	}
+	if (In.Request.Car != INDEX_NONE)
+	{
+		FCandidate C;
+		C.Kind = EStory::Call;
+		C.Story = FString::Printf(TEXT("call:%d"), In.Request.Id);
+		C.Car = In.Request.Car;
+		C.Car2 = In.Request.Car2;
+		C.Base = In.Request.Score;
+		C.bUrgent = In.Request.bUrgent;
+		C.bNoFatigue = true;
+		C.Reason = FString::Printf(TEXT("commentary car=%d"), C.Car);
+		Out.Add(MoveTemp(C));
+	}
+	if (In.FinishCar != INDEX_NONE)
+	{
+		FCandidate C;
+		C.Kind = EStory::Finish;
+		C.Story = TEXT("finish");
+		C.Car = In.FinishCar;
+		C.Car2 = In.FinishCar2;
+		C.Base = 90.0;
+		C.bUrgent = true;
+		C.bNoFatigue = true;
+		C.Reason = TEXT("chequered flag");
+		Out.Add(MoveTemp(C));
+	}
 	auto Running = [&In](int32 Pos) { return In.RunningByPos.IsValidIndex(Pos) && In.RunningByPos[Pos]; };
 
 	// Passes: the swap window (-4 s .. +2 s around the swap), its preview (-6 .. -4 s), the done
@@ -369,6 +395,12 @@ ECamKind FRaceDirectorV1::KindFor(const FCandidate& C, bool bSameStory, double T
 		break;
 	case EStory::Grid:
 		return ECamKind::Trackside;
+	case EStory::Finish:
+		return ECamKind::Trackside;
+	case EStory::Call:
+		if (C.Car2 != INDEX_NONE) return ECamKind::Trackside;
+		K = N % 2 == 0 ? ECamKind::Trackside : ECamKind::Chase;
+		break;
 	case EStory::Pit:
 		if (C.Focus != EBroadcastFocus::None) return ECamKind::Trackside;
 		K = ECamKind::Chase;
@@ -389,11 +421,18 @@ void FRaceDirectorV1::Cut(const FDirectorInput& In, const FCandidate& C, double 
 {
 	const double T = In.T;
 	ECamKind Kind = KindFor(C, bSameStory, T);
-	if (!bSameStory && !bUrgent && !C.bSwapWindow && T >= HeliAfterS && T - LastAutoHeliT >= HeliMinGapS)
+	const bool bLocked = LockedA != INDEX_NONE || LockedB != INDEX_NONE;
+	if (!bLocked && C.Kind != EStory::Call && C.Kind != EStory::Finish && !bSameStory && !bUrgent && !C.bSwapWindow && T >= HeliAfterS && T - LastAutoHeliT >= HeliMinGapS)
 	{
 		// Aerial establishing shot for the new story (see HeliAfterS/HeliMinGapS).
 		Kind = ECamKind::Heli;
 		LastAutoHeliT = T;
+	}
+	// Two locked cars, or a locked car that is only the second one, need the trackside pair framing.
+	if ((LockedA != INDEX_NONE && LockedB != INDEX_NONE) || (LockedA != INDEX_NONE && LockedA != C.Car)
+		|| (LockedB != INDEX_NONE && LockedB != C.Car))
+	{
+		Kind = ECamKind::Trackside;
 	}
 	if (bHasShot && Current.Kind == ECamKind::Onboard)
 	{
@@ -592,6 +631,14 @@ bool FRaceDirectorV1::UpdateWith(const FDirectorInput& In, const TArray<FCandida
 		return false;
 	}
 
+	const bool bFresh = !bHasShot || In.bJumped;
+	// Only cars the shot already holds are locked: the lock keeps, it never forces a cut.
+	const bool bLockOn = !bFresh && In.Lock.Car != INDEX_NONE && T < In.Lock.UntilT;
+	const auto Holds = [this](int32 Car) { return Car != INDEX_NONE && (Current.Car == Car || Current.Car2 == Car); };
+	LockedA = bLockOn && Holds(In.Lock.Car) ? In.Lock.Car : INDEX_NONE;
+	LockedB = bLockOn && Holds(In.Lock.Car2) ? In.Lock.Car2 : INDEX_NONE;
+	const bool bLocked = LockedA != INDEX_NONE || LockedB != INDEX_NONE;
+
 	const FCandidate* OnAir = nullptr;
 	for (const FCandidate& C : Cands)
 	{
@@ -600,10 +647,9 @@ bool FRaceDirectorV1::UpdateWith(const FDirectorInput& In, const TArray<FCandida
 	const double OnAirScore = OnAir ? Scored(*OnAir, T, true) : 0.0;
 	const FCandidate* Best = nullptr;
 	double BestScore = -1e9;
-	const bool bFresh = !bHasShot || In.bJumped;
 	for (const FCandidate& C : Cands)
 	{
-		if (!bFresh && (C.Story == Current.Story || !Allowed(C, T))) { continue; }
+		if (!bFresh && (C.Story == Current.Story || !Allowed(C, T) || !Keeps(C.Car, C.Car2))) { continue; }
 		const double S = Scored(C, T, false);
 		if (S > BestScore) { BestScore = S; Best = &C; }
 	}
@@ -661,7 +707,8 @@ bool FRaceDirectorV1::UpdateWith(const FDirectorInput& In, const TArray<FCandida
 				(Current.BroadcastRig == EBroadcastRig::PitService) != OnAir->bPitService ||
 				(OnAir->Focus == EBroadcastFocus::PitRejoin &&
 				Current.BroadcastFocus != EBroadcastFocus::PitRejoin);
-			if (!bPitTransition)
+			bPitTransition = bPitTransition && Keeps(OnAir->Car, OnAir->Car2);
+			if (!bPitTransition && Keeps(Current.Car, OnAir->Car2))
 			{
 				UpdateFocus(*OnAir);
 				Current.Car2 = OnAir->Car2; // local racing rival can enter/leave the framing safely
@@ -671,7 +718,7 @@ bool FRaceDirectorV1::UpdateWith(const FDirectorInput& In, const TArray<FCandida
 		{
 			Current.BroadcastFocus = EBroadcastFocus::None;
 			Current.FocusCar = Current.FocusRival = INDEX_NONE;
-			Current.Car2 = INDEX_NONE;
+			if (Keeps(Current.Car, INDEX_NONE)) Current.Car2 = INDEX_NONE;
 		}
 	}
 	if (Age >= MinShotS)
@@ -680,6 +727,7 @@ bool FRaceDirectorV1::UpdateWith(const FDirectorInput& In, const TArray<FCandida
 		FCandidate Same;
 		if (OnAir) { Same = *OnAir; }
 		else { Same.Kind = CurrentKind; Same.Story = Current.Story; Same.Car = Current.Car; Same.Car2 = Current.Car2; Same.Reason = Current.Reason; }
+		if (bLocked) { Same.Car = Current.Car; Same.Car2 = Current.Car2; } // the angle may change, the cars may not
 		if (CurrentKind == EStory::Grid && !In.bPreGreen && Best)
 		{
 			Cut(In, *Best, BestScore, true, false, false);
@@ -692,7 +740,8 @@ bool FRaceDirectorV1::UpdateWith(const FDirectorInput& In, const TArray<FCandida
 			bCut = true;
 		}
 		else if (bHoldPair && !Rigs.RigLost(Current.Cam, In.CarS[Current.Car]) &&
-			(!Best || Best->Kind != EStory::Incident || !Best->bUrgent))
+			(!Best || !Best->bUrgent || (Best->Kind != EStory::Incident &&
+			((Best->Kind != EStory::Call && Best->Kind != EStory::Finish) || BestScore < OnAirScore + UrgentMargin))))
 		{
 			// Stay on this exact pair through overlap and exit, even if the classification
 			// swaps or a pass event changes the story id. The camera never teleports in a shot.
@@ -710,7 +759,7 @@ bool FRaceDirectorV1::UpdateWith(const FDirectorInput& In, const TArray<FCandida
 		else if (Age >= MaxShotS || (Current.Kind == ECamKind::Onboard && Age >= OnboardMaxS)
 			|| (Current.Kind == ECamKind::Heli && Age >= HeliMaxS))
 		{
-			if (OnAir || !Best) { Cut(In, Same, OnAirScore, true, false, true); }
+			if (bLocked || OnAir || !Best) { Cut(In, Same, OnAirScore, true, false, true); }
 			else { Cut(In, *Best, BestScore, true, false, false); }
 			bCut = true;
 		}

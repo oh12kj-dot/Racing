@@ -300,6 +300,11 @@ private:
 	// picks a new random seed so every launch is a different race (user 2026-12-09).
 	uint64 Seed = 0;
 	uint32 TotalLaps = 0;
+	// Screen match: at 1x the director steps once per recording frame and keeps what was on air at each.
+	static constexpr int32 OnAirRingSize = 128;
+	FRaceAudioOnAir OnAirRing[OnAirRingSize];
+	int64 DirectorStepped = -1, NewestOnAir = -1;
+	void RecordOnAir(int64 Frame);
 	double CgHeightM = 0.42;    // read from the vehicle spec; body pose is the CG, the mesh origin is on the ground
 
 	TArray<TArray<TWeakObjectPtr<AActor>>> CarActors; // level actors, owned by the level

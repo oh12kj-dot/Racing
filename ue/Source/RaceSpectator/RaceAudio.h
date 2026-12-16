@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "RoadSportRoster.h"
+#include "RaceDirector.h"
 
 class AActor;
 class UAudioComponent;
@@ -29,20 +30,27 @@ struct FRaceIncidentNote
     uint8 Dnf=0;
 };
 
-// What the live director is showing; all INDEX_NONE when it is not broadcasting.
+// What the live director showed at one recording frame; all INDEX_NONE when it is not broadcasting.
 struct FRaceAudioOnAir
 {
     int32 Car=INDEX_NONE, Car2=INDEX_NONE;
     FString Story;
     double StartT=0.;
+    int64 Frame=-1;
     bool Shows(int32 Which) const { return Which>=0 && (Which==Car || Which==Car2); }
 };
 
 class FRaceAudio
 {
 public:
-    // Call before Update each frame; the note view only has to stay valid until Update returns.
-    void SetBroadcastContext(const FRaceAudioOnAir& Shown,TConstArrayView<FRaceIncidentNote> InNotes) { OnAir=Shown; Notes=InNotes; }
+    // Call before Update each frame. Shown is a ring indexed by recording frame % size (empty when not
+    // broadcasting), Newest its latest frame; it has to outlive the tick. Notes only until Update returns.
+    void SetBroadcastContext(TConstArrayView<FRaceAudioOnAir> Shown,int64 Newest,TConstArrayView<FRaceIncidentNote> InNotes)
+    { Ring=Shown; NewestShot=Newest; Notes=InNotes; OnAir=ShotAt(Newest); }
+    // Screen match (docs/screen-match.md): what the commentary asks of the director at a recording frame.
+    void DirectorAsks(int64 Frame,FDirectorCall& Request,FDirectorLock& Lock) const;
+    void TraceShot(int64 Frame,int32 Car,int32 Car2,int32 Kind,const FString& Story);
+    void TraceHitch(int64 Frame,int32 Span);
     void Init(AActor* Owner,const FTrackGeometry& Track,const FString& Assets,const TArray<int32>& Styles,uint64 RaceSeed,bool bFormula=false,bool bRoad=false);
     void Update(const FSimRecording& Rec,double Time,double Dt,double Speed,bool bRunning,
         const FTransform& Listener,int32 CabinCar,int64 FinishFrame,bool bBroadcast,uint32 RaceLaps,TConstArrayView<SimPassEvent> Passes,bool bGridPreview=false);
@@ -297,6 +305,24 @@ private:
     int64 PendingFastestAt=-1;
     FRaceAudioOnAir OnAir;
     TConstArrayView<FRaceIncidentNote> Notes;
+    // Screen match: the director's shots, what is waiting to be said about a car, the open request and lock.
+    TConstArrayView<FRaceAudioOnAir> Ring;
+    int64 NewestShot=-1;
+    FRaceAudioOnAir ShotAt(int64 Frame) const;
+    static constexpr int32 SettleFrames=24, AskDelay=15;
+    bool Settled(int64 Frame,int32 Car) const;
+    enum class EWant : uint8 { Pass, Lead, Fastest, Pit, Battle, Launch, Final, Winner, Second, Third };
+    struct FWant { EWant Source=EWant::Pass; int32 Car=INDEX_NONE, Car2=INDEX_NONE, Score=0; bool bUrgent=false; int64 First=0, Expiry=0, Deadline=0; };
+    TArray<FWant,TInlineAllocator<8>> Wants;
+    void Want(EWant Source,int32 Car,int32 Car2,int32 Score,bool bUrgent,int64 Frame,int32 Hold,int64 Deadline);
+    void ResolveRequest(int64 Frame);
+    struct FAsk { int64 Post=0, End=MAX_int64; FDirectorCall Call; };
+    TArray<FAsk,TInlineAllocator<4>> Asks;
+    int32 NextAsk=0;
+    struct FSpokenLock { int64 Start=-1, Until=-1; int32 Car=INDEX_NONE, Car2=INDEX_NONE; } Lock;
+    bool bLastOffAir=false;
+    int32 PitCar=INDEX_NONE;
+    int64 PitAt=0, ThirdTick=0;
     bool bQuietAnalysis=false;
     // Broadcast liveliness (docs/broadcast-liveliness.md). Line crossings and who has led are history, rebuilt
     // after a seek; the rest belongs to one speech session and is never backfilled.
