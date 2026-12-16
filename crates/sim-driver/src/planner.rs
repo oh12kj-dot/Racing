@@ -1258,10 +1258,10 @@ impl Planner {
                     let mesh=(0..=40).map(|j| {
                         let at=945.+0.5*j as f64;
                         [at,trajectory.t_at(at)+native.dt(track,at),native.kappa_path(track,trajectory,at),
-                            geometry(at,.25),geometry(at,1.),geometry(at,3.)]
+                            geometry(at,0.25),geometry(at,1.),geometry(at,3.)]
                     }).collect::<Vec<_>>();
                     eprintln!("world_curv7,{tick},{s:.6},{exact:.8},{:?},{:?},{:?}",lane.merge,
-                        [geometry(exact,.05),geometry(exact,.25),geometry(exact,1.),geometry(exact,3.)],mesh);
+                        [geometry(exact,0.05),geometry(exact,0.25),geometry(exact,1.),geometry(exact,3.)],mesh);
                 }
             }
         }
