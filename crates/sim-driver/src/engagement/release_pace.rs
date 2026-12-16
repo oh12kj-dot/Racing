@@ -476,6 +476,51 @@ impl EngagementMachine {
                 return;
             }
         }
+        if self.diag_release_ego.is_some_and(|ego| matches!(ego,9|14|20))
+            && (4800..6400).contains(&i.tick) && v<23.
+        {
+            if let Some((owner,crate::lateral::LateralPath::Offset(path)))=env.lateral {
+                use crate::lateral::LateralPath;
+                let ego=self.diag_release_ego.unwrap();
+                let s0=i.track.wrap_s(p.s);
+                let actual=LateralPath::Offset(path);
+                let end=i.track.wrap_s(path.start_s+path.l_trans);
+                let left=i.track.signed_delta_s(s0,end);
+                let raw=|s|env.trajectory.t_at(s)+actual.dt(i.track,s);
+                let clipped=clamp_target(env.corridor,Some(env.ego_half_width),s0,raw(s0));
+                let error_raw=p.t-raw(s0);
+                let error_clip=p.t-clipped;
+                let inspect=|s:f64| {
+                    let c=i.track.frame_at(s);
+                    let psi=(env.trajectory.heading_offset_at(s).dtan()+actual.dt1(i.track,s)).datan();
+                    let (l,w)=projected_half_extents(env.ego_half_length,env.ego_half_width,psi);
+                    let k=actual.kappa_path(i.track,env.trajectory,s);
+                    let (white_lo,white_hi)=env.corridor.white_bounds(s);
+                    let (road_lo,road_hi)=env.corridor.limit_bounds(s);
+                    [s,raw(s),clamp_target(env.corridor,Some(env.ego_half_width),s,raw(s)),
+                        l,w.max(width),white_lo,white_hi,road_lo,road_hi,k,
+                        i.speed_profile.v_at(s),env.envelope.drive_accel(v,0.,1.,k),
+                        0.95*env.envelope.max_lat_accel(v,0.,1.,k.signum()),
+                        c.width_left,c.width_right]
+                };
+                let span=left.max(0.)+super::HOLD_PROBE_M;
+                let n=span.ceil() as usize;
+                let full=(0..=n).map(|j|inspect(i.track.wrap_s(p.s+span*j as f64/n.max(1) as f64)))
+                    .collect::<Vec<_>>();
+                let current=path.dt(i.track,s0);
+                let all_peers = i.view.cars().iter().filter(|q|ahead(q).abs()<=45. || q.id==peer.id)
+                    .filter(|q|!in_pit(q)).map(|c| (c.id+1,ahead(c),c.t,c.s_dot,c.t_dot,c.yaw_rel,c.half_length,c.half_width,
+                        separated_follower(i,env,side,age,ahead(c),c))).collect::<Vec<_>>();
+                eprintln!("release_full,{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{:?},{:?},{:?},{:?}",
+                    i.tick,ego+1,s0,p.t,v,offset,env.scenario_offset,current,path.target,left,error_raw,error_clip,
+                    env.a_brake,env.tau,env.reaction_time,age,owner,
+                    [drifting_out,holding_clear,alignment,fresh,i.early_field,
+                    held_alignment(i,env,offset),continuation_clear(i,env,side,age,offset,width,&in_pit),
+                    self.return_decision=="path_in_motion"],
+                    (peer.id+1,opponent+1,i.mode,(peer.s_dot-ABORT_DROP_MPS).max(YIELD_FLOOR_MPS),
+                    p.sideslip,p.heading_error,all_peers),full);
+            }
+        }
         // G2 amendment 4c: ownership-on does not ratchet the cap down below
         // 15 m/s when we have already slowed further.
         if let Some(ego)=self.diag_release_ego.filter(|_| {
