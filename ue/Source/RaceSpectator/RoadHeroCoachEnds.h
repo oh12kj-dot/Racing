@@ -36,29 +36,10 @@ namespace HeroRoad
             // Keep the long straight sections of the 4S facelift and
             // the two cooling duct knees. Their grille, light and recess
             // all use these same curves; an ellipse rounds off both corners.
-            if(P.Type==EPort::Frame)
-            {
-                const double T=FMath::Abs(U);
-                return {.161-.009*T+.385*Sat((T-.792)/.208),
-                        .881-.030*T-.199*Sat((T-.684)/.316)};
-            }
-            if(P.Type==EPort::BladeLamp)
-            {
-                const double T=P.Tilt>0.?S:1.-S;
-                return {.802-.091*Sat(T/.229)+.039*T+.051*Sq(T),
-                        .821+.158*T-.013*Ease((T-.961)/.039)};
-            }
-            if(P.Type==EPort::Cooler)
-            {
-                const double T=P.Tilt>0.?S:1.-S;
-                return {.208+.016*T+.315*Sat((T-.808)/.192),
-                        .224+.334*Sat(T/.232)+.087*T-.097*Ease((T-.944)/.056)};
-            }
-            if(P.Type==EPort::Curtain)
-            {
-                const double T=P.Tilt>0.?S:1.-S;
-                return {.159-.059*T,.171+.363*Sat((T-.064)/.639)-.428*Sat((T-.703)/.297)};
-            }
+            if(P.Type==EPort::Frame) return R8Measured::Span(R8Measured::Frame,FMath::Abs(U));
+            if(P.Type==EPort::BladeLamp) return R8Measured::Span(R8Measured::Lamp,P.Tilt>0.?S:1.-S);
+            if(P.Type==EPort::Cooler) return R8Measured::Span(R8Measured::Cooler,P.Tilt>0.?S:1.-S);
+            if(P.Type==EPort::Curtain) return R8Measured::Span(R8Measured::Curtain,P.Tilt>0.?S:1.-S);
             if(P.Type==EPort::UpperCore) return R35Measured::Span(R35Measured::Upper,FMath::Abs(U));
             if(P.Type==EPort::LowerCore) return R35Measured::Span(R35Measured::Lower,FMath::Abs(U));
             if(P.Type==EPort::RunningCells) return R35Measured::Span(R35Measured::Running,P.Tilt>0.?S:1.-S);
@@ -140,7 +121,9 @@ namespace HeroRoad
                         const double A=FMath::Abs(U)*25.,K=int(A),S=FMath::Sign(U),Q=Skin.NoseBandDeckStart();
                         P=FMath::Lerp(Skin.Deck(Q,S*K/25.),Skin.Deck(Q,S*(K+1.)/25.),A-K);
                     }
-                    M.Vertex(P,FVector::CrossProduct(Y1,Z1).GetSafeNormal(),Paint);
+                    FVector Normal=FVector::CrossProduct(Y1,Z1).GetSafeNormal();
+                    if(Skin.R8()&&FMath::Abs(I)==100) Skin.R8WingEnd(U,V,P,Normal);
+                    M.Vertex(P,Normal,Paint);
                 };
                 double Bottom=0.;
                 const auto Fill=[&](double To)
@@ -151,7 +134,7 @@ namespace HeroRoad
                 for(const FMouth& P:Mouths)
                 {
                     const bool Open=I>=P.From&&I<=P.To;
-                    const bool Support=!Skin.R8()&&(I==P.From-1||I==P.To+1);
+                    const bool Support=I==P.From-1||I==P.To+1;
                     if(!Open&&!Support) {Next.Low.Add(-1); Next.High.Add(-1); continue;}
                     const auto B=Bounds(P.Port,Sat((I-P.From)/double(P.To-P.From)));
                     Fill(B.X);
@@ -206,7 +189,7 @@ namespace HeroRoad
             const double Dir=Front?1.:-1.;
             const double Mid=.5*(Left+Right);
             const auto Pnt=[&](double Q,double T,double D,double Inlay=1.){
-                if(Front&&!Skin.R8())
+                if(Front)
                 {
                     // Recess relative to the local discrete edge. Moving
                     // towards one average height crosses the outer part of
@@ -273,48 +256,55 @@ namespace HeroRoad
             {
                 if(Skin.R8())
                 {
-                    for(int K=0;K<2;++K)
+                    // The factory front view shows one squared projector
+                    // at the outer side and an inboard rectangular blade
+                    // bank, rather than two round projector buttons.
+                    const double Side=FMath::Sign(Mid);
+                    const FVector2D UV=R8Measured::MainCell;
+                    const FVector C=Skin.NoseBand(Side*UV.X,UV.Y,4.8);
+                    const FVector Ax=(X+Y*Side*.095+Z*.072).GetSafeNormal();
+                    const FVector Right0=FVector::CrossProduct(Z,Ax).GetSafeNormal();
+                    const FVector Up0=FVector::CrossProduct(Ax,Right0);
+                    const auto Box=[&](int K,double R,double D)
                     {
-                        const double Outer=.407+.346*K;
-                        const double Q=Mid>0.?Outer:1.-Outer;
-                        const bool Primary=K==1;
-                        const FVector C=Pnt(Q,Primary?.51:.463,3.7,.933);
-                        const FVector A=(X*Dir+Y*(Mid*.49)+Z*.21).GetSafeNormal();
-                        Lamps.Projector(M,C,A,Primary?2.69:1.76);
-                        const double Side=FMath::Sign(Mid);
-                        M.Line(C-Z*2.6-Y*(Side*2.7),C-Z*1.45+Y*(Side*2.32),Dir*X,.29,Chrome);
-                    }
-                }
-                // Audi's hard contour and Nissan's swept upper light blade
-                // are structural light guides under the external cover.
-                if(Skin.R8())
-                {
-                    // A cold, passive light guide across the upper edge turns
-                    // down at the OUTER end, beside the large projector.
-                    // These are silver-backed passive light guides; the
-                    // headlight does not become a daytime point source.
-                    const auto Blade=[&](double U,double V,double D){
-                        return Pnt(Mid>0.?U:1.-U,V,D,.949);
+                        const double T=K*2.*PI/48.;
+                        return C+Ax*D+R*(3.43*Right0*FMesh::Round(FMath::Cos(T),.48)
+                            +2.79*Up0*FMesh::Round(FMath::Sin(T),.48));
                     };
-                    const auto GuideEdge=[&](double U){
-                        return .821+.052*Ease((U-.122)/.326);
+                    M.Patch(4,48,[&](int J,int K){return Box(K,1.02-.037*J,-2.+.62*J);},Black,true);
+                    Lamps.Reflectors.Patch(5,48,[&](int J,int K){
+                        const double R[]={.939,.893,.85,.801,.65},D[]={-.083,.023,.061,-.041,-.596};
+                        return Box(K,R[J],D[J]);
+                    },Steel,true);
+                    M.Patch(5,48,[&](int J,int K){
+                        return Box(K,.642-.158*J,-.561+.16*J- .029*Sq(J-1.8));
+                    },FColor(65,86,102,105),true);
+                    const auto At=[&](double T,double Height,double Depth0)
+                    {
+                        return Pnt(Side>0.?T:1.-T,Height,Depth0,.944);
                     };
-                    for(int K=0;K<32;++K)
+                    for(int K=0;K<10;++K)
                     {
-                        const double A=.081+.86*K/32.,B=.081+.86*(K+1)/32.;
-                        Lamps.Reflectors.Line(Blade(A,GuideEdge(A)-.037,1.90),Blade(B,GuideEdge(B)-.037,1.90),X,1.04,Satin);
-                        M.Line(Blade(A,GuideEdge(A)+.024,1.72),Blade(B,GuideEdge(B)+.024,1.72),X,.639,LampWhite);
+                        const double T=.244+.032*K;
+                        Lamps.Reflectors.Patch(5,4,[&](int J,int I){
+                            return At(T+.024*I/3.,.246+.47*J/4.-.057*T,2.74+.35*Sq(2.*I/3.-1.));
+                        },Satin);
                     }
-                    for(int K=0;K<9;++K)
+                    for(int K=1;K<UE_ARRAY_COUNT(R8Measured::LowerGuide);++K)
                     {
-                        const double A=K/9.,B=(K+1)/9.;
-                        const auto Pt=[&](double T){return Blade(.941-.020*T,.897-.624*T,1.72+.11*T);};
-                        M.Line(Pt(A),Pt(B),X,.617,LampWhite);
-                    }
-                    for(int K=0;K<13;++K)
-                    {
-                        const double U=.288+.036*K;
-                        Lamps.Reflectors.Line(Blade(U,.371,2.11),Blade(U+.018,.62,2.45),X,.32,Satin);
+                        const FVector2D A=R8Measured::LowerGuide[K-1],B=R8Measured::LowerGuide[K];
+                        for(int J=0;J<4;++J)
+                        {
+                            const auto G=[&](double T){
+                                const double F=Sat((100.*FMath::Lerp(A.X,B.X,T)-R8Measured::LampFrom)/
+                                    (R8Measured::LampTo-R8Measured::LampFrom));
+                                const double At0=Side>0.?F:1.-F;
+                                const FVector2D E=Bounds(P,At0);
+                                const double H=FMath::Clamp((FMath::Lerp(A.Y,B.Y,T)-E.X)/(E.Y-E.X),.11,.91);
+                                return Pnt(At0,H,2.39,.962);
+                            };
+                            M.Line(G(J/4.),G((J+1.)/4.),Ax,.769,LampWhite);
+                        }
                     }
                 }
                 else
@@ -509,7 +499,7 @@ namespace HeroRoad
                         const double T=.5+(Point.X-Mid)/((Right-Left)*Inset);
                         if(T<0.||T>1.) return false;
                         const auto B=Bounds(P,T);
-                        if(Front&&!Skin.R8())
+                        if(Front)
                         {
                             // The measured panel uses its actual two edges
                             // for clipping. Clearance accounts for the wire
@@ -540,7 +530,7 @@ namespace HeroRoad
                         }
                         if((A-B).SizeSquared()<.000008) continue;
                         const auto Point=[&](FVector Q){
-                            return Front&&!Skin.R8()?Skin.NoseBand(Q.X,Q.Y,5.3):Skin.Face(Front,Q.X,Q.Y,DepthOfCore);
+                            return Front?Skin.NoseBand(Q.X,Q.Y,Skin.R8()?3.68:5.3):Skin.Face(Front,Q.X,Q.Y,DepthOfCore);
                         };
                         M.Line(Point(A),Point(B),(Dir*X+Z*(J==1?.22:.39)).GetSafeNormal(),
                             Small?.327:.436,FColor(75,81,86,120));
@@ -595,7 +585,8 @@ namespace HeroRoad
             // A single continuous fascia carries the lower and upper ports
             // in the same columns and the lip passes *under* the air curtain.
             TArray<FMouth> Openings;
-            Openings.Add({-62,62,{EPort::Frame,.161,.881,0.,2.}});
+            using namespace R8Measured;
+            Openings.Add({-FrameTo,FrameTo,{EPort::Frame,.19,.873,0.,2.}});
             Openings.Add({-11,11,{EPort::Vent,.881,.916,0.,5.2}});
             for(int S:{-1,1})
             {
@@ -603,9 +594,9 @@ namespace HeroRoad
                     Openings.Add({S<0?-R:L,S<0?-L:R,P});
                 };
                 Port(13,35,{EPort::Vent,.878,.916,-S*.004,4.7});
-                Port(90,99,{EPort::Curtain,.118,.417,S*.01,2.});
-                Port(63,94,{EPort::Cooler,.214,.639,S*.01,2.});
-                Port(45,98,{EPort::BladeLamp,.701,.975,S*.01,2.});
+                Port(CurtainFrom,CurtainTo,{EPort::Curtain,.097,.47,S*.01,2.});
+                Port(CoolerFrom,CoolerTo,{EPort::Cooler,.223,.673,S*.01,2.});
+                Port(LampFrom,LampTo,{EPort::BladeLamp,.727,.980,S*.01,2.});
             }
             PressNose(Openings,Paint);
             for(double S:{-1.,1.})
