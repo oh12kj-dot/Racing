@@ -782,6 +782,7 @@ pub(crate) fn observe_two_ahead_shadow(
     ctx: &PathCtx<'_>,
     pred: &PredictCtx<'_>,
     peers: &[PerceivedCar],
+    pair: Option<&PairReq>,
     v: f64,
     a_brake: f64,
     tau: f64,
@@ -827,7 +828,11 @@ pub(crate) fn observe_two_ahead_shadow(
             }
             let nd=pred.model.decel(near.id).clamp(0.0,a_brake);
             let bd=nd.max(decel.min(LOOK_REF_DECEL_MPS2));
-            let normal=lead_trajectory_braking(pred,ctx.track,ctx.track.wrap_s(ctx.ego_s+adapted.ds),near.s_dot,pred.model.pace(near.id),LeadMode::Normal,nd);
+            let paired=pair.filter(|q|q.opp_id==near.id).map(|q|q.expect);
+            let (mode, gap_req)=paired.map_or((LeadMode::Normal,D_PRED_M), |p| {
+                (LeadMode::Mirror { k_b: p.k_b },p.d_pair)
+            });
+            let normal=lead_trajectory_braking(pred,ctx.track,ctx.track.wrap_s(ctx.ego_s+adapted.ds),near.s_dot,pred.model.pace(near.id),mode,pred.model.decel(near.id));
             let mut shadow=normal;
             let mut x=0.0;
             for k in 0..crate::predictive::PREDICT_STEPS {
@@ -837,10 +842,10 @@ pub(crate) fn observe_two_ahead_shadow(
                 if t<T_KEEP_BRAKING_S {shadow[k+1]=shadow[k+1].min(x);}
                 else {shadow[k+1]=shadow[k+1].min(shadow[k]+(normal[k+1]-normal[k]).max(0.0));}
             }
-            let compute=|d|expected_bound_xc(pred,ctx.track,ctx.ego_s,d,gap,a_brake,tau,D_PRED_M);
+            let compute=|d|expected_bound_xc(pred,ctx.track,ctx.ego_s,d,gap,a_brake,tau,gap_req);
             let stock=compute(&normal);
             let new=compute(&shadow);
-            eprintln!("twoahead {tick} ego={ego} near={} far={} sep={:.3} lead_space={space:.3} future_space={projected:.3} stock={stock:.4} candidate={new:.4} n500={:.4} s500={:.4} hypothetical_other_lane={}",near.id+1,upstream.id+1,signed_sep(near,upstream,0.0),normal[5],shadow[5],stay(4.0));
+            eprintln!("twoahead {tick} ego={ego} near={} far={} sep={:.3} lead_space={space:.3} future_space={projected:.3} paired={} gap_req={gap_req:.3} stock={stock:.4} candidate={new:.4} n500={:.4} s500={:.4} hypothetical_other_lane={}",near.id+1,upstream.id+1,signed_sep(near,upstream,0.0),paired.is_some(),normal[5],shadow[5],stay(4.0));
         }
     }
 }
@@ -948,7 +953,7 @@ pub(crate) fn assess_with_fix(
         } else {
             bound
         };
-        if let Some((tick,ego)) = trace { eprintln!("bound {tick} ego={ego} peer={} bound={:.4} ordinary={:.4} prev={:.4}",c.id+1,bound,safe_speed(c.s_dot,gap_b,v,a_brake,tau),out.v_safe); }
+        if let Some((tick,ego)) = trace { eprintln!("bound {tick} ego={ego} peer={} bound={:.4} ordinary={:.4} prev={:.4} expected_pair={:?}",c.id+1,bound,safe_speed(c.s_dot,gap_b,v,a_brake,tau),out.v_safe,pair.filter(|q|q.opp_id==c.id).map(|q|(q.expect.k_b,q.expect.d_pair))); }
         if bound < out.v_safe {
             out.v_safe_car = Some(c.id);
         }

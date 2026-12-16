@@ -1043,7 +1043,7 @@ impl Driver {
             if diag && view_fresh && view.is_complete() && pit_cmd.is_none() {
                 let peers=view.relative_cars(obs.track).collect::<Vec<_>>();
                 crate::interaction::observe_two_ahead_shadow(
-                    &path,&pred_ctx,&peers,v_p,a_brake,tau,gap_fix,obs.sim_tick,obs.ego_id+1,
+                    &path,&pred_ctx,&peers,pair_req.as_ref(),v_p,a_brake,tau,gap_fix,obs.sim_tick,obs.ego_id+1,
                 );
             }
             assess_with_fix(
