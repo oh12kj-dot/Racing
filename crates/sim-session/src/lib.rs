@@ -2090,6 +2090,9 @@ mod tests {
             let mut race = RaceSession::new_with_config(
                 AOYAMA, SPEC, PIT, 42, StrategyArm::All, &config,
             ).expect("paired GT3 grid");
+            race.configure_venue_walls(include_str!(
+                "../../../assets/tracks/aoyama_ring.venue.json"
+            )).expect("venue walls");
             while race.green_tick().is_none() {
                 race.step(1);
                 assert!(race.sim_tick() < 600);
@@ -2119,6 +2122,24 @@ mod tests {
             for car in race.world().vehicles() {
                 assert!(car.vehicle.state().forward_speed() * 3.6 > 20.0);
             }
+
+            // Regression bounds on this specific matched grid, not targets
+            // for every start. Measure from green, not from first motion.
+            let mut reached = [false; CARS];
+            let max_ticks = if surface == Dry { 6 * 60 } else { 8 * 60 };
+            for _ in 120..max_ticks {
+                race.step(1);
+                let world = race.world();
+                for (i, car) in world.vehicles().iter().enumerate() {
+                    reached[i] |= car.vehicle.state().forward_speed() * 3.6 >= 100.0;
+                    assert!(world.diagnostic_car_contact_force(VehicleId(i)).unwrap() <= 40.0,
+                        "car {} made contact on the launch", i + 1);
+                }
+                if reached.iter().all(|v| *v) {
+                    break;
+                }
+            }
+            assert!(reached.iter().all(|v| *v), "initial acceleration: {surface:?} {reached:?}");
         }
     }
 
