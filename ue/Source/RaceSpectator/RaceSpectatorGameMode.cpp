@@ -1,4 +1,5 @@
 #include "RaceSpectatorGameMode.h"
+#include "VenueCrowdAnimation.h"
 #include "RoadSportRoster.h"
 #include "CoreGlobals.h"
 #include "RaceBroadcastIntro.h"
@@ -2875,7 +2876,7 @@ void ARaceSpectatorGameMode::ApplyPlayback(double Seconds)
 	const double Alpha = FMath::Clamp(FramePos - static_cast<double>(F0), 0.0, 1.0);
 	const FSimFrame& A = Recording->Get(F0);
 	const FSimFrame& B = Recording->Get(F1);
-	VenueFacilities.UpdateCrowd(Seconds);
+	VenueFacilities.UpdateCrowd(Seconds,FVenueCrowdStimulus::FromRecording(*Recording,Seconds));
 	VenueFacilities.UpdateStartLights(A.SimTick,A.GreenTick);
 	if (!bFormulaRace && !bRoadRace) GT3Effects.ApplyLamps(*Recording,FMath::Clamp<int64>(FMath::FloorToInt64(FramePos+1.0e-6),0,Published-1));
 	FWheelPlayback* WheelPlayback = WheelPlaybackByGameMode.Find(this);

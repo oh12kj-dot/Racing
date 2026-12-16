@@ -325,9 +325,9 @@ bool FVenueFacilities::RunSelfTest()
         && RedCount(23,Pending)==1;
 }
 
-void FVenueFacilities::UpdateCrowd(double PictureSeconds)
+void FVenueFacilities::UpdateCrowd(double PictureSeconds,const FVenueCrowdStimulus& Stimulus)
 {
-    if (UVenueCrowdAnimation* Crowd = CrowdAnimation.Get()) Crowd->ApplyPictureTime(PictureSeconds);
+    if (UVenueCrowdAnimation* Crowd = CrowdAnimation.Get()) Crowd->ApplyPictureTime(PictureSeconds,Stimulus);
 }
 
 bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueScene& Scene,
@@ -354,6 +354,7 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
     FBatch Batch[Finishes];
     FBatch CrowdBatch[Finishes];
     TArray<UVenueCrowdAnimation::FMotion> CrowdMotions[Finishes];
+    TArray<UVenueCrowdAnimation::FPerson> CrowdPeople;
     const double HalfW=FMath::Min(6.35,Spacing*0.45);
     for (int32 I=0; I<static_cast<int32>(Boxes); ++I)
     {
@@ -605,19 +606,29 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
                         const int32 Shirt=Shirts[(Pattern>>16u)%UE_ARRAY_COUNT(Shirts)];
                         const float Phase=static_cast<float>(Pattern%10000u)*0.0006283185f;
                         const FVector Hip=F.Point(SX,Y-0.58,H+0.22);
+                        // Its own mixed bits, so reactions are unrelated to shirt and position.
+                        const uint32 Mood=(Pattern*2654435761u)^(Pattern>>13u);
+                        const FVector Neck=F.Point(SX,Y-0.55,H+SZ);
+                        const int32 Person=CrowdPeople.Add({Hip,F.Along,F.Across,
+                            static_cast<uint8>((Mood>>4u)%FVenueCrowdStimulus::Buckets),
+                            0.6f+0.4f*((Mood>>8u)&255u)/255.f, 0.45f+0.5f*((Mood>>16u)&255u)/255.f,
+                            (Mood>>24u)%100u<35u});
+                        int8 Part=0;
                         auto PersonPart=[&](int32 Material, int8 Arm, const FVector& Shoulder, auto&& Build)
                         {
                             const int32 Start=CrowdBatch[Material].Vertices.Num();
                             Build(CrowdBatch[Material]);
-                            const UVenueCrowdAnimation::FMotion Motion{Hip,Shoulder,F.Along,F.Across,Phase,Arm};
+                            const UVenueCrowdAnimation::FMotion Motion{Hip,Shoulder,F.Along,F.Across,Phase,Arm,Neck,Person,Part};
                             for (int32 V=Start; V<CrowdBatch[Material].Vertices.Num(); ++V) CrowdMotions[Material].Add(Motion);
                         };
                         // Torso widens from waist to shoulders; head has a chin and a rounded crown.
                         PersonPart(Shirt,0,Hip,[&](FBatch& B){
                             F.Taper(B,SX,Y-0.58,H+0.22,H+SZ,0.13,0.12,0.19,0.11,6); });
+                        Part=1;
                         PersonPart(Skin,0,Hip,[&](FBatch& B){
                             F.Taper(B,SX,Y-0.55,H+SZ,H+SZ+0.09,0.055,0.055,0.11,0.11,6,true,false);
                             F.Taper(B,SX,Y-0.55,H+SZ+0.09,H+SZ+0.21,0.11,0.11,0.06,0.06,6,false,true); });
+                        Part=0;
                         for (int8 Side : {int8(-1),int8(1)})
                         {
                             const double AX=SX+Side*0.215;
@@ -745,6 +756,7 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
     CrowdMesh->SetupAttachment(Mesh);
     CrowdMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Crowd->SetMesh(CrowdMesh);
+    Crowd->SetPeople(CrowdPeople);
     for (int32 I=0; I<Finishes; ++I)
     {
         const FBatch& B=CrowdBatch[I];

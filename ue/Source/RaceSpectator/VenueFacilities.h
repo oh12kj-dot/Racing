@@ -7,12 +7,13 @@ class UWorld;
 class UVenueCrowdAnimation;
 struct FTrackGeometry;
 struct FVenueScene;
+struct FVenueCrowdStimulus;
 
 struct FVenueFacilities
 {
     bool Build(UWorld* World, const FTrackGeometry& Track, FVenueScene& Scene, const FString& PitJson,bool bPolish);
     void UpdateStartLights(uint64 Tick, uint64 GreenTick);
-    void UpdateCrowd(double PictureSeconds);
+    void UpdateCrowd(double PictureSeconds, const FVenueCrowdStimulus& Stimulus);
     static int32 RedCount(uint64 Tick, uint64 GreenTick);
     static bool RunSelfTest();
 
