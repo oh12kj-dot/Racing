@@ -511,6 +511,7 @@ pub struct Planner {
     /// The parts of the free target of the latest update (read-only telemetry, overtaking v2):
     /// `[v_cap_eff, corner margin, v_horizon, v_pace, offset-path cap]` [m/s].
     last_free_parts: [f64; 5],
+    pub(crate) diag_horizon_tick: Option<u64>,
     last_target_restriction: TargetRestriction,
     /// Overtaking v2 S4: the gap law's speed is floored at the lead's speed.
     gap_floor_at_lead: bool,
@@ -1139,6 +1140,7 @@ impl Planner {
         );
 
         let mut v_horizon = v_cap_eff;
+        let mut horizon_witness = None;
         let mut a_min = a_ref;
         let a_deliv = self.late_braking.map(|_| {
             let kappa_now = match &self.lateral {
@@ -1193,6 +1195,10 @@ impl Planner {
             let ds_plan = self.mistake_entry_scale.map_or(ds_i, |late_m| ds_i + late_m);
             let reachable = (v_i * v_i + 2.0 * a_plan * ds_plan).sqrt();
             if reachable < v_horizon {
+                if self.diag_horizon_tick.is_some() {
+                    horizon_witness = Some((s_i, ds_i, v_i, kappa_i, trajectory.curvature_at(s_i),
+                        a_plan, self.lateral.as_ref().map(|p| (p.dt(track,s_i),p.dt1(track,s_i),p.dt2(track,s_i)))));
+                }
                 v_horizon = reachable;
             }
             d += HORIZON_STEP_M;
@@ -1226,6 +1232,11 @@ impl Planner {
                 v_target = v_target.min(v_path_lat);
                 v_path_cap = v_path_lat;
             }
+        }
+        if let Some(tick)=self.diag_horizon_tick {
+            let path=self.lateral.map(|p| (p.as_offset_path(),p.is_complete(track,s),p.dt(track,s),p.dt1(track,s),p.dt2(track,s)));
+            eprintln!("horizon7,{tick},{s:.6},{:.6},{v:.6},{v_cap_eff:.6},{v_horizon:.6},{v_path_cap:.6},{:?},{:?},{:?}",
+                perceived.t,self.owner,path,horizon_witness);
         }
         self.last_free_parts = [v_cap_eff, v_cap_eff * corner_margin, v_horizon, v_pace, v_path_cap];
 

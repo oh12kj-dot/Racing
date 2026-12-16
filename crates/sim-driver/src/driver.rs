@@ -1995,6 +1995,18 @@ impl Driver {
         };
         self.planner.set_tyre_save(tyre_save);
         self.controller.set_tyre_save(tyre_save);
+        static TRACE_HORIZON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *TRACE_HORIZON.get_or_init(||std::env::var_os("RACING_TRACE_HORIZON7").is_some()) && obs.ego_id==6 {
+            self.planner.diag_horizon_tick = ((900..1850).contains(&obs.sim_tick) && obs.sim_tick%3==0).then_some(obs.sim_tick);
+            if self.planner.diag_horizon_tick.is_some() {
+                let q=self.planner.lateral_path().map(|(o,p)|(o,p.as_offset_path()));
+                let vista=view.relative_cars(obs.track).filter(|c|c.ds.abs()<40.).map(|c|
+                    (c.id+1,c.ds,c.t,c.s_dot,c.t_dot,c.yaw_rel)).collect::<Vec<_>>();
+                eprintln!("pre_horizon7,{},{:.6},{:.6},{:.6},{:?},{:.6},{:?},{:?},{:?},{:?}",
+                    obs.sim_tick,s_p,perceived.t,perceived.speed,target_owner,target_offset,self.engagement.status().decision,
+                    self.engagement.status().return_decision,q,vista);
+            }
+        }
         let mut plan = self.planner.update_with_family(
             &intent,
             &perceived,
