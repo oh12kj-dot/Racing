@@ -1716,6 +1716,51 @@ impl Driver {
                     }
                 }
             }
+            static TRACE_ZERO_ADMISSION: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            if *TRACE_ZERO_ADMISSION.get_or_init(||std::env::var_os("RACING_TRACE_ZERO_ADMISSION").is_some())
+                && self.green_prep.enabled && !self.road_grid && !self.centre_grid && paired_start
+                && (278.0..=535.0).contains(&s_p) && self.planner.lane_merge_wanted(obs.track,s_p,v)
+            {
+                if let Some((_,crate::lateral::LateralPath::Lane(lane)))=self.planner.lateral_path() {
+                    use crate::lateral::{LateralPath,LaneMerge};
+                    if lane.merge.is_none() {
+                        let x=lane.x(obs.track,s_p);
+                        let g=lane.g(x).0;
+                        let len=crate::planner::offset_transition_length(-g,v,self.model.reaction_time,envelope);
+                        let mut zero=lane;
+                        zero.merge=Some(LaneMerge{x_m:x,l_m:len,target:0.});
+                        let mut postponed=lane;
+                        // Audit witness only: one actually measured all-traffic view/reaction
+                        // interval, no open-loop drive action or extension is granted.
+                        let age=view.snapshot().age_ticks().unwrap_or(0) as f64*crate::SIM_DT;
+                        let horizon=age+self.model.reaction_time;
+                        let dh=v*horizon;
+                        let ret=crate::planner::offset_transition_length(-lane.g(x+dh).0,v,self.model.reaction_time,envelope);
+                        postponed.merge=Some(LaneMerge{x_m:x+dh,l_m:ret,target:0.});
+                        let paths=[LateralPath::Lane(zero),LateralPath::Lane(lane),LateralPath::Lane(postponed)];
+                        let peers=view.relative_cars(obs.track).filter(|p|p.ds.abs()<180.).map(|c|
+                            (c.id+1,c.ds,c.t,c.s_dot,c.t_dot,c.half_length,c.half_width,c.yaw_rel)).collect::<Vec<_>>();
+                        let n=(len.max(dh+ret)+3.).ceil() as usize;
+                        let trace=clear || obs.sim_tick%12==0;
+                        if trace {
+                            let route=(0..=n).map(|j| {
+                                let ds=j as f64;
+                                let at=obs.track.wrap_s(s_p+ds);
+                                let (lo,hi)=obs.corridor.white_bounds(at);
+                                let vp=obs.speed_profile.v_at(at);
+                                let ref_t=obs.trajectory.t_at(at);
+                                let guide=paths.map(|p|[ref_t+p.dt(obs.track,at),p.dt1(obs.track,at)+obs.trajectory.heading_offset_at(at),p.kappa_path(obs.track,obs.trajectory,at)]);
+                                [ds,lo,hi,vp,envelope.max_lat_accel(v.min(vp),0.,1.,1.),ref_t,
+                                    guide[0][0],guide[0][1],guide[0][2],guide[1][0],guide[1][1],guide[1][2],
+                                    guide[2][0],guide[2][1],guide[2][2]]
+                            }).collect::<Vec<_>>();
+                            eprintln!("zero_admit,{},{},{:.8},{:.8},{:.8},{:.8},{:.8},{:.8},{:.8},{:.8},{:.8},{:.8},{},{},{:?},{:?}",
+                                obs.sim_tick,obs.ego_id+1,s_p,perceived.t,v,age,self.model.reaction_time,obs.ego_half_length,
+                                obs.ego_half_width,len,dh,ret,u8::from(clear),u8::from(view.is_complete()&&view_fresh),route,peers);
+                        }
+                    }
+                }
+            }
             self.planner.set_lane_release(shoulder.or_else(|| clear.then_some(0.0)));
             // The yield range is latched off once passed (the wrapped distance would restart it
             // after half a lap).

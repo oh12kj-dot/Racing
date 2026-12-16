@@ -1,0 +1,43 @@
+import json
+import unittest
+from pathlib import Path
+import numpy as np
+from gt3_first_zero_admission_shadow import sweep
+
+class FirstZero(unittest.TestCase):
+ @classmethod
+ def setUpClass(cls):
+    cls.rows=json.loads((Path(__file__).parent/'fixtures/gt3_first_zero_admission.json').read_text(encoding='utf8'))
+ def read(self,key):
+    v,r,p=(np.asarray(q) for q in self.rows[key])
+    return v,r,p,v[5]+v[6],(v[10]+v[11])/v[4]-v[5]
+
+ def test_observed_abreast_prefix_and_unchanged_inherited_fallback_is_not_terminally_clear(self):
+    v,r,p,prefix,terminal=self.read('42/834/2')
+    a=sweep(v,r,p,prefix,0); b=sweep(v,r,p,prefix,2)
+    self.assertGreater(min(a[:5]),0)
+    self.assertGreater(min(b[:5]),0)
+    self.assertGreater(a[-1],.62)
+    self.assertAlmostEqual(a[-1],b[-1])
+    a=sweep(v,r,p,terminal,0); b=sweep(v,r,p,terminal,2)
+    self.assertGreater(b[-1]-a[-1],.25)
+    self.assertEqual((a[5],b[5]),(1,1))
+    self.assertLess(max(a[3],b[3]),-10.)
+
+ def test_alternate_safe_empty_lane_is_not_a_racing_gain(self):
+    v,r,p,_,terminal=self.read('42/856/3')
+    a=sweep(v,r,p,terminal,0); b=sweep(v,r,p,terminal,2)
+    self.assertGreater(min(a[:5]),0); self.assertGreater(min(b[:5]),0)
+    self.assertEqual((a[-1],b[-1]),(0.,0.))
+
+ def test_future_occupied_on_independent_alongside_control(self):
+    v,r,p,prefix,terminal=self.read('547197/827/2')
+    self.assertGreater(sweep(v,r,p,prefix,2)[-1],.58)
+    self.assertLess(sweep(v,r,p,terminal,2)[3],-9.)
+    v,r,p,prefix,_=self.read('547197/902/4')
+    out=sweep(v,r,p,prefix,2)
+    self.assertLess(out[4],0)
+    self.assertGreater(out[-1],.6)
+
+if __name__=='__main__':
+ unittest.main()

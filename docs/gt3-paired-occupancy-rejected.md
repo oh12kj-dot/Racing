@@ -143,3 +143,64 @@ who may return nor suppress ordinary braking.
   aggregate exposure fell. Neither initial smoothing construction avoids
   exposing an unresolved positive/negative traffic certification tradeoff
   without changing the zero-merge owner. This remains diagnosis only.
+
+## First safe-zero admission: defer current side for one observed interval
+
+This is a new branch, not a wider shoulder or a new grid geometry. At the
+first fresh, complete, permitted native zero admission the shadow records
+the actual accepted C² zero guide, the inherited native lane, and that same
+lane easing to zero after one observation-plus-reaction interval with the
+unchanged native transition policy. Rejecting the alternate leaves the
+original admission/zero unmodified. Holding a prefix is **not** proof that
+the later inherited zero has permission, and the alternative is never
+submitted to the planner. We hold the same measured longitudinal speed
+against all three paths to isolate geometry; we neither accelerate nor
+remove any actual brake. Output checks body/paint, curve and stock-profile
+capacity and relative traffic footprints on one common sampled clock.
+Heading is a native trajectory heading-plus-relative-slope approximation,
+and longer forecasts under the observed velocities and the 2m/s² bounding
+allowance can reject a maneuver that becomes available later. This is a
+screen, not a proof that no safe physical action exists. No hidden truth of
+a peer's future steer/speed was used.
+
+Dry 24-car stock 526a9c77 26s replays, 37,440 rows each. Known former probe
+matches exact fields on all 3,120 overlapping seed42 decimated timestamps
+and 2,160 independent seed547197 rows. SHA-256 on the full seed42 CSV is
+38a461ab4d6a16c727ca563974c08b45f5980654455b152f6fb08d37c2bf1231;
+seed547197 e84a0ad99a6a410196039bb1a3259575a5fd56ae79de5755246ada41518a11a0.
+
+| Native case | Fresh admissions | Stock / defer prefix clears | Both full paths clear | Of full clears, genuine alongside gain |
+|---|---:|---:|---:|---:|
+| GT3 5L 42 | 20 | 8 / 9 | 3 | 0 |
+| GT3 5L 547197 | 21 | 9 / 9 | 1 | 0 |
+| GT3 5L 40493 | 24 | 14 / 13 | 3 | 0 |
+| GT3 8L 66231 | 22 | 10 / 9 | 3 | 0 |
+
+At seed42 #2, absolute 834, s280.120, actual 156.66km/h; the ordinary
+first response yields equal 0.628s predicted protected side-by-side time
+for both. The longer alternate would have more nominal side-by-side time
+(1.338 to 1.604s), but on the same viewed #1 velocity and footprint it
+fails both inherited terminal sweeps (physical-box margins -10.58m).
+Independent seed547197 #2, abs827, s280.065, actual 159.13km/h gives
+0.584s both, and a longer 1.552 to 1.652s conditional outcome with margin
+-9.30m. They are not safe overtakes. Cleared controls (e.g. seed42 #3
+abs856) preserve both full paths with +1.94m ordinary traffic margin, but
+zero alongside time, and no material overtaking intent. The genuinely
+occupied control seed547197 #4 abs902 keeps the same native brake (1.47%
+at that instant; an active TrafficSafety target), and rejects the alternate
+in its first prefix. Further true native braking exists in 27/87 accepted
+samples at this exact merge decision above 12% brake, so “lane clear at
+the origin” must not be confused with “hold/accelerate/no need to brake”.
+Retained prefix and terminal use identical perceived geometry clock; old
+zero is never modified by a failed proposal.
+
+The earliest branch therefore cannot be improved by a blind defer timer or
+an unconditional zero-to-side substitution, even using actual observed
+lateral directions. The actionable architecture is to reserve a short
+observed trajectory and its controlling speed together; require the next
+observation to authorize a still viable route or a genuinely controllable
+escape/stop. The observed four-case screen establishes neither a persistent
+two-side capacity nor a certified faster path to an overtake. Further shadow
+work should validate this rolling control contract from measured prediction
+errors and actual wheel/brake changes, not relax the whole-route guard just
+for the affected car. No opt-in implementation or desktop changes.
