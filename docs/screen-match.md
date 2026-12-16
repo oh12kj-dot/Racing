@@ -161,3 +161,7 @@ C2, C4–C7 pass. Adopted:
 
 Not fixed (recorded):
 - **M-2 (C3):** pit comparison view and pit-crew readiness are read once per tick, so in multi-frame ticks a pit shot can differ by a frame. Both inputs depended on the render tick before this change and affect pit shots only (the comparison exists only in 8-lap races). Determinism at 1x is therefore claimed for one frame per tick.
+
+## Revision 2a (2026-12-16): R5 spacing, decided before the final runs
+**Result 2 (R2, four seeds one by one):** M1–M4 and I12 pass (car calls 152/157 matched, none lost; totals 43, 40, 41, 45; car-naming 40, 37, 38, 42; pass-class 25; fastest 13; silence 19 s or less). Missed prediction: R5 spoke 13–16 times a race (predicted 5–12), four wordings of one thought about every 28 s.
+**Change:** R5 lines 25 s apart or more (was 15 s); I12 follows. A greedy filter of the R2 traces gives 9, 10, 9, 12 lines. Criteria unchanged; all seeds are run again, twice each, for M1–M6.

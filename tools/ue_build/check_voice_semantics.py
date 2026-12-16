@@ -295,7 +295,7 @@ def validate_broadcast(data, indices):
         story = [s for s in data["voice_story"] if s["tick"] == e["tick"] and s["beat"] == 6]
         assert len(story) == 1, ("battle line without its pair", e)
         pair = frozenset((story[0]["car"], story[0]["opponent"]))
-        assert not battles or e["tick"] - battles[-1][0] >= 15 * 60, ("battle lines too close", e)
+        assert not battles or e["tick"] - battles[-1][0] >= 25 * 60, ("battle lines too close", e)
         assert all(e["tick"] - tick >= 40 * 60 for tick, other in battles if other == pair), ("same battle too soon", e)
         assert not previous or e["tick"] - (previous["tick"] + previous["samples"] / 800) >= 6 * 60 - 1, ("battle line into a clip", e)
         battles.append((e["tick"], pair))

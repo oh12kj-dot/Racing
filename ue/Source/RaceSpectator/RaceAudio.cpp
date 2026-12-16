@@ -2935,7 +2935,7 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
             // The battle on screen (screen match revision 2): the director shows it, so talk about it.
             if((OnAir.Story.StartsWith(TEXT("battle:")) || OnAir.Story.StartsWith(TEXT("pack:"))) &&
                 OnAir.Car>=0 && OnAir.Car<Cars && OnAir.Car2>=0 && OnAir.Car2<Cars && !Busy(I) && I-ClipEndedAt>=6*SimFrameHz &&
-                I-LastOnAirBattleAt>=15*SimFrameHz && !PendingPass.bValid && !PendingIncident.bValid &&
+                I-LastOnAirBattleAt>=25*SimFrameHz && !PendingPass.bValid && !PendingIncident.bValid &&
                 PendingFastest==INDEX_NONE && PitCar==INDEX_NONE &&
                 !Wants.ContainsByPredicate([I](const FWant& W){ return W.bUrgent && I<=W.Expiry && I<=W.Deadline; }) &&
                 Settled(I,OnAir.Car) && Settled(I,OnAir.Car2))
