@@ -96,12 +96,12 @@
 
 use crate::attack::{
     attack_geometry_ok, attack_offset, braking_ahead, braking_zone_key, conflict_station,
-    corner_ahead, dive_window, power_limited, traffic_ok, two_wide_ok, two_wide_width,
+    corner_ahead, dive_window, power_limited, traffic_ok, traffic_ok_lateral, two_wide_ok, two_wide_width,
     HOLD_PROBE_M, SPAN_MAX_M,
 };
 use crate::decision::DriverMode;
 use crate::interaction::{bumper_gap, conflict_speed, ConflictReq, D0_M, SIDE_CLEARANCE_M};
-use crate::lateral::{GeometryCtx, KnotTable, LateralPath, PathOwner};
+use crate::lateral::{check_geometry_realised, GeometryCtx, KnotTable, LateralPath, PathOwner, SettlingPath};
 use crate::ownership::{self, OwnEgo, OwnInput, OwnPlan, OwnTelemetry, OWN_EVAL_TICKS, PNR_M};
 use crate::perception::{PerceivedCar, PerceivedSelf};
 use crate::planner::{clamp_target, offset_transition_length, OffsetPath};
@@ -875,6 +875,15 @@ fn dive_inside_offset(
     Some(if side * want > side * offset { want } else { offset })
 }
 
+/// A fully checked setup awaiting the same tick's planner authority.
+#[derive(Clone, Copy)]
+pub(crate) struct ScenarioSetupHandoff {
+    pub source: LateralPath,
+    pub target: LateralPath,
+    pub opponent: u32,
+    attack: AttackState,
+}
+
 /// The per-driver engagement state machine (attacker Assess, Pressure and attack).
 pub(crate) struct EngagementMachine {
     /// A2-1 (`docs/attack-defence-contract.md`): the commit gap limit follows the law in force. Default off.
@@ -902,6 +911,8 @@ pub(crate) struct EngagementMachine {
     surplus: VecDeque<f64>,
     /// The running attack (a belief in an attack phase has one).
     attack: Option<AttackState>,
+    pub(crate) scenario_handoff_enabled: bool,
+    scenario_handoff: Option<ScenarioSetupHandoff>,
     /// Side retained after losing the opponent while the Planner still holds the attack path.
     release: Option<(f64, u64, u32)>,
     /// Opt-in for the validated high-grip, green-flag spectator configuration.
@@ -1056,6 +1067,8 @@ impl EngagementMachine {
             c_corner: 0.0,
             surplus: VecDeque::with_capacity(CLOSING_1S_TICKS),
             attack: None,
+            scenario_handoff_enabled: false,
+            scenario_handoff: None,
             release: None,
             clear_road_release: false,
             formula_release: false,
@@ -1438,6 +1451,7 @@ impl EngagementMachine {
     /// One machine step. Called once per Driver tick. Returns the Pressure request for the
     /// next interaction law, if any; the lateral target is [`Self::target_offset`].
     pub(crate) fn step(&mut self, i: &EngagementInput<'_>) -> Option<Pressure> {
+        self.scenario_handoff = None;
         self.target = None;
         self.abort_cap = None;
         self.ov_cap = None;
@@ -1956,6 +1970,41 @@ impl EngagementMachine {
         }
         let track = i.track;
         let s = track.wrap_s(i.perceived.s);
+        // A tiny Scenario settle may be continuously spliced into a setup.
+        // This is not permission to interrupt an occupied or actively moving lane.
+        if self.scenario_handoff_enabled && self.clear_road_release
+            && self.live_abort && i.view.is_complete() && env.scenario_offset == 0.0
+        {
+            if let Some((PathOwner::Scenario, active @ LateralPath::Offset(p))) = env.lateral {
+                let q = p.dt(track, s);
+                let d = p.dt1(track, s);
+                let e = p.dt2(track, s);
+                // Distances are fractions of a half body width; permit only
+                // small residual motion throughout the decision lag.
+                let extent = env.ego_half_width;
+                let latency = env.tau.max(crate::SIM_DT);
+                let slow_lateral = (d*v).abs()*latency + 0.5*(e*v*v).abs()*latency*latency;
+                let tracking = (i.perceived.t - (env.trajectory.t_at(s) + q)).abs();
+                let ego_hw = projected_half_extents(env.ego_half_length, extent, i.perceived.heading_error).1;
+                let paint = track.frame_at(s);
+                let body = (i.perceived.t + paint.width_right).min(paint.width_left - i.perceived.t) - ego_hw;
+                let opp_len = projected_half_extents(opp.half_length, opp.half_width, opp.yaw_rel).0;
+                if !p.is_complete(track, s) && p.target == 0.0
+                    && q.abs() <= 0.20 * extent && slow_lateral <= 0.10 * extent
+                    && tracking <= 0.50 * extent && body >= 0.30 * extent
+                    && (i.perceived.heading_error - d.atan()).abs() <= 0.02
+                    && opp.ds > env.ego_half_length + opp_len + SIDE_CLEARANCE_M
+                    && i.cd_mult <= COMMIT_CD_MAX
+                    && power_limited(track, env.trajectory, i.speed_profile, s)
+                {
+                    self.try_setup(i, env, opp, v, q, braking_ahead(track, i.speed_profile, s), Some(active));
+                    if self.scenario_handoff.is_none() {
+                        self.decision = "path_in_motion";
+                    }
+                    return;
+                }
+            }
+        }
         // The Planner can only start a path when none is moving.
         let q_hold = match env.lateral {
             None => 0.0,
@@ -1974,7 +2023,7 @@ impl EngagementMachine {
         let straight_ok =
             i.cd_mult <= COMMIT_CD_MAX && power_limited(track, env.trajectory, i.speed_profile, s);
         // Overtaking v2 6.42 SU: with the live switch, the set-up commit is tried first.
-        if self.live_abort && straight_ok && self.try_setup(i, env, opp, v, q_hold, ahead) {
+        if self.live_abort && straight_ok && self.try_setup(i, env, opp, v, q_hold, ahead, None) {
             return;
         }
         // Contract M3b: while the opponent is losing time the straight and wake condition and the
@@ -2352,6 +2401,7 @@ impl EngagementMachine {
         v: f64,
         q_hold: f64,
         ahead: crate::attack::BrakingAhead,
+        handoff: Option<LateralPath>,
     ) -> bool {
         let track = i.track;
         let s = track.wrap_s(i.perceived.s);
@@ -2441,20 +2491,45 @@ impl EngagementMachine {
             target: offset,
             l_trans: l_att,
         };
+        let candidate = if let Some(active) = handoff {
+            let b = crate::r5b::R5b::build_handoff(q_hold, active.dt1(track, s),
+                active.dt2(track, s), offset, l_att, SPAN_MAX_M, 0.20 * env.ego_half_width);
+            let Some(p) = b.and_then(|c| SettlingPath::new_handoff(s, c)) else {
+                self.setup_decision = "handoff_shape";
+                return false;
+            };
+            let p = LateralPath::Settling(p);
+            // Body, not centre-line, must fit without relying on clamp.
+            // Carry the current measured error across the candidate horizon.
+            let tracking = i.perceived.t - (env.trajectory.t_at(s) + q_hold);
+            let n = (l_att + HOLD_PROBE_M).ceil() as usize;
+            let fits = (0..=n).all(|k| {
+                let x = track.wrap_s(s + (l_att + HOLD_PROBE_M) * k as f64 / n.max(1) as f64);
+                let t = env.trajectory.t_at(x) + p.dt(track, x);
+                let yaw = (env.trajectory.heading_offset_at(x).tan() + p.dt1(track, x)).atan();
+                let (_, w) = projected_half_extents(env.ego_half_length, env.ego_half_width, yaw);
+                let frame = track.frame_at(x);
+                let margin = w + 0.30 * env.ego_half_width;
+                t + tracking.min(0.) - margin >= -frame.width_right
+                    && t + tracking.max(0.) + margin <= frame.width_left
+            });
+            if !fits {
+                self.setup_decision = "handoff_paint";
+                return false;
+            }
+            p
+        } else {
+            LateralPath::Offset(path)
+        };
         let span = (corner.exit + HOLD_PROBE_M).min(SPAN_MAX_M);
         let length = span.max(l_att + HOLD_PROBE_M);
         let snapshot = i.view.snapshot().without_car(opp.id);
         let exempt = self.ownership;
         let geometry = self.with_ctx_ex(i, env, exempt, |ctx| {
-            attack_geometry_ok(
-                ctx,
-                v,
-                &|x| i.speed_profile.v_at(track.wrap_s(x)),
-                &path,
-                s,
-                length,
-                l_att + HOLD_PROBE_M,
-            )
+            check_geometry_realised(
+                ctx, v, &|x| i.speed_profile.v_at(track.wrap_s(x)), &candidate,
+                s, length, l_att + HOLD_PROBE_M,
+            ).pass
         });
         if !geometry {
             self.setup_decision = "geometry";
@@ -2462,7 +2537,7 @@ impl EngagementMachine {
             return false;
         }
         let traffic = self.with_ctx(i, env, |ctx| {
-            traffic_ok(ctx, &snapshot, &path, s, v, l_att + HOLD_PROBE_M, env.reaction_time)
+            traffic_ok_lateral(ctx, &snapshot, &candidate, s, v, l_att + HOLD_PROBE_M, env.reaction_time)
         });
         if !traffic {
             self.setup_decision = "traffic";
@@ -2475,7 +2550,7 @@ impl EngagementMachine {
                 env.corridor,
                 Some(env.ego_half_width),
                 x,
-                env.trajectory.t_at(x) + path.dt(track, x),
+                env.trajectory.t_at(x) + candidate.dt(track, x),
             )
         };
         let t_lead = |x: f64| env.corridor.clamp_limits(x, env.trajectory.t_at(x) + t_shift);
@@ -2517,7 +2592,6 @@ impl EngagementMachine {
         }
         // Overtaking v3 G2 step 1 (Position): the dive must be predicted to own the apex.
         let own = if self.ownership {
-            let lateral = LateralPath::Offset(path);
             let position = ownership::ownership_prediction(
                 &OwnInput {
                     track,
@@ -2528,7 +2602,7 @@ impl EngagementMachine {
                     ego_v: i.perceived.speed.max(0.0),
                     ego_half_length: env.ego_half_length,
                     ego_half_width: env.ego_half_width,
-                    path: Some(&lateral),
+                    path: Some(&candidate),
                     opp,
                     meet_margin: self.meet_margin_m(),
                     lead_kb: self.own_lead_kb.unwrap_or(ownership::K_C),
@@ -2561,7 +2635,7 @@ impl EngagementMachine {
         } else {
             OwnPhase::Off
         };
-        self.attack = Some(AttackState {
+        let setup = AttackState {
             kind: AttackKind::Braking,
             offset,
             abort_remaining: d_x,
@@ -2580,15 +2654,40 @@ impl EngagementMachine {
             own,
             own_lead_braking_ticks: 0,
             dive_hold: None,
-        });
+        };
+        if let Some(source) = handoff {
+            self.scenario_handoff = Some(ScenarioSetupHandoff {
+                source, target: candidate, opponent: opp.id, attack: setup,
+            });
+            self.decision = "setup_handoff_proposed";
+            return true;
+        }
+        self.commit_setup(setup, i.tick);
+        true
+    }
+
+    fn commit_setup(&mut self, setup: AttackState, tick: u64) {
+        self.attack = Some(setup);
         self.decision = "setup_committed";
-        self.set_phase(EngagementPhase::Attack, i.tick);
+        self.set_phase(EngagementPhase::Attack, tick);
         self.counters.attack_entries = self.counters.attack_entries.saturating_add(1);
         self.counters.setup_entries = self.counters.setup_entries.saturating_add(1);
         self.counters.attack_braking_entries =
             self.counters.attack_braking_entries.saturating_add(1);
-        self.target = Some(offset);
-        true
+        self.target = Some(setup.offset);
+    }
+
+    pub(crate) fn take_scenario_handoff(&mut self) -> Option<ScenarioSetupHandoff> {
+        self.scenario_handoff.take()
+    }
+
+    pub(crate) fn commit_scenario_handoff(&mut self, proposal: ScenarioSetupHandoff, tick: u64) {
+        self.commit_setup(proposal.attack, tick);
+    }
+
+    pub(crate) fn reject_scenario_handoff(&mut self) {
+        self.decision = "path_in_motion";
+        self.setup_decision = "handoff_authority";
     }
 
     fn completed_release_endpoint(

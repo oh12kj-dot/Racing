@@ -1573,6 +1573,29 @@ impl Driver {
             (target_offset, target_owner)
         };
         // 新規開始する横経路の所有者タグ（値・分岐には影響しない。TASK-4-8 B2-1）。
+        let (target_offset, target_owner) = if let Some(handoff) = self.engagement.take_scenario_handoff() {
+            let offset = handoff.target.target();
+            let wanted = obs.trajectory.t_at(s_p) + offset;
+            // Stock arbitration has already run. A competing owner or room
+            // obligation beats this optional setup; do not retarget the certified path.
+            pair.push(handoff.opponent);
+            let permitted = target_owner == PathOwner::Scenario
+                && target_offset == 0.0 && !room.active && !self.yielding.is_active()
+                && side_clearance_target_with_room(
+                    view.relative_cars(obs.track), &ego_body, perceived.t,
+                    perceived.speed, wanted, room.bounds, &pair,
+                ) == wanted;
+            if permitted && self.planner.accept_scenario_handoff(handoff.source, handoff.target) {
+                self.engagement.commit_scenario_handoff(handoff, obs.sim_tick);
+                self.diag_side = (wanted, wanted, offset);
+                (offset, PathOwner::Engagement)
+            } else {
+                self.engagement.reject_scenario_handoff();
+                (target_offset, target_owner)
+            }
+        } else {
+            (target_offset, target_owner)
+        };
         self.planner.set_target_owner(target_owner);
         if self.start_lanes {
             // The paired corridor is authored for Aoyama's start; do not
@@ -2738,6 +2761,11 @@ impl Driver {
     /// Select the dry spectator preset's pace recovery after an abandoned pass.
     pub fn set_clear_road_release(&mut self, enabled: bool) {
         self.engagement.clear_road_release = enabled;
+    }
+
+    /// Enable the isolated dry-GT3 Scenario handoff experiment.
+    pub fn set_scenario_handoff(&mut self, enabled: bool) {
+        self.engagement.scenario_handoff_enabled = enabled;
     }
 
     /// Allow extra side room on a wet corner exit; off in stock drivers.
