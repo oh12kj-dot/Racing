@@ -1,5 +1,10 @@
 # HANDOFF.md — 現在状態
 
+## 放送実況の追い抜き遅延再生（2026-12-16、master `b397fbd2` へ統合・配布版反映済み）
+
+- クールダウン等で断られた追い抜きコールを深さ1の待機枠で再生（`RaceAudio.cpp`）。標準レース（seed 1812594824、5周）で追い抜き実況 約4→9回。取りこぼし理由は `voice_drop` ログ。
+- 未実証: 無線モードの変更前後一致、巻き戻し/一時停止・レース終了での待機枠リセット、他の seed/天候/Formula（ユーザー指示で他条件の計測は省略）。
+
 ## 観客専用描画の統合と配布（2026-12-16）
 
 - `t3/isolate-spectator-render-load` を master へ統合（`aa45073a`）。`cargo test --release` 1119 passed / 0 failed。正規ビルド `dist/RaceSpectator`（`SOURCE_COMMIT.txt` = `aa45073a`、ビルドは並行セッションが実行）。Shipping 起動で観客の描画と動き、待機0・非有限値0を確認（`target/app1/crowd-release-smoke/`）。
