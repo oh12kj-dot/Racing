@@ -478,6 +478,7 @@ impl EngagementMachine {
         }
         if self.diag_release_ego.is_some_and(|ego| matches!(ego,9|14|20))
             && (4800..6400).contains(&i.tick) && v<23.
+            && std::env::var_os("RACING_TRACE_RELEASE_IDENTITY").is_none()
         {
             if let Some((owner,crate::lateral::LateralPath::Offset(path)))=env.lateral {
                 use crate::lateral::LateralPath;
@@ -519,6 +520,34 @@ impl EngagementMachine {
                     self.return_decision=="path_in_motion"],
                     (peer.id+1,opponent+1,i.mode,(peer.s_dot-ABORT_DROP_MPS).max(YIELD_FLOOR_MPS),
                     p.sideslip,p.heading_error,all_peers),full);
+            }
+        }
+        if self.diag_release_ego.is_some_and(|ego| matches!(ego,9|14|20))
+            && (4920..6400).contains(&i.tick) && v<23. && std::env::var_os("RACING_TRACE_RELEASE_IDENTITY").is_some()
+        {
+            if let Some((owner,crate::lateral::LateralPath::Offset(path)))=env.lateral {
+                let ego=self.diag_release_ego.unwrap();
+                let s0=i.track.wrap_s(p.s);
+                let response=age+env.tau+env.reaction_time;
+                let runway=look_ahead(p.speed).max(p.speed*response);
+                let nearby=i.view.cars().iter().filter_map(|q| {
+                    let ds=ahead(q);
+                    let gap=runway+env.ego_half_length+q.half_length;
+                    if in_pit(q) { return None; }
+                    let closing=if ds>=0. { (p.speed-q.s_dot).max(0.) } else {(q.s_dot-p.speed).max(0.)};
+                    let reserve=if ds>=0. {ds-gap-closing*response-0.5*LON_ACCEL_ALLOWANCE*response*response}
+                                else {-ds-gap-closing*response};
+                    (reserve<0.).then(|| (q.id+1,ds,q.t,closing,reserve,
+                        separated_follower(i,env,side,age,ds,q)))
+                }).collect::<Vec<_>>();
+                eprintln!("identity_release,{},{},{},{},{},{},{},{},{},{},{},{},{:?},{:?},{:?}",
+                    i.tick,ego+1,s0,v,offset,path.start_offset,path.target,path.dt(i.track,s0),
+                    i.track.signed_delta_s(s0,i.track.wrap_s(path.start_s+path.l_trans)),
+                    peer.id+1,runway,response,owner,
+                    [held_alignment(i,env,offset),held_alignment(i,env,path.target),
+                    continuation_clear(i,env,side,age,offset,width,&in_pit),
+                    continuation_clear(i,env,side,age,path.target,width,&in_pit)],
+                    nearby);
             }
         }
         // G2 amendment 4c: ownership-on does not ratchet the cap down below

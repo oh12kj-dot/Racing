@@ -15,7 +15,7 @@ def full_rows(file):
     flags=rustliteral(z[18])
     peer,opp,mode,cap,beta,heading,all_peers=split(z[19][1:-1])
     path=np.array(rustliteral(z[20]))
-    yield int(tk),int(ego),vals,owner,flags,(int(peer),int(opp),mode,float(cap),float(beta),float(heading),rustliteral(all_peers)),path
+    yield int(tk),int(ego),vals,owner,flags,(int(peer),int(opp),mode.strip(),float(cap),float(beta),float(heading),rustliteral(all_peers)),path
 
 def assess(vals,m,road,accel):
     s,t,v,request,scenario,current,target,left,err_raw,err_clip,brake,tau,react,age=vals
@@ -34,8 +34,8 @@ def assess(vals,m,road,accel):
     raw,clip,hl,hw,wl,wr,lo,hi,k,profile,drive,grip,lw,rw=x
     raw=raw+err_raw
     clip=clip+err_clip
-    paint_raw=np.min(np.minimum(raw-wl-hw,wr-raw-hw))
-    paint_clipped=np.min(np.minimum(clip-wl-hw,wr-clip-hw))
+    paint_raw=np.min(np.minimum(raw+rw-hw,lw-raw-hw))
+    paint_clipped=np.min(np.minimum(clip+rw-hw,lw-clip-hw))
     circ=np.min(grip-v_new*v_new*abs(k))
     headroom=np.min(profile-v_new)
     current=np.min(drive-accel)
@@ -60,9 +60,9 @@ def static(vals,road):
     raw,clip,hl,hw,wlo,whi,lo,hi,k,profile,drive,grip,lw,rw=road[:,1:].T
     p=raw+err
     requested=p+(vals[3]-vals[6])
-    painted=np.minimum(p-hw-wlo,whi-p-hw)
-    req=np.minimum(requested-hw-wlo,whi-requested-hw)
-    robust=np.minimum(raw-hw-wlo,whi-raw-hw)-abs(err)-.30
+    painted=np.minimum(p-hw+rw,lw-p-hw)
+    req=np.minimum(requested-hw+rw,lw-requested-hw)
+    robust=np.minimum(raw-hw+rw,lw-raw-hw)-abs(err)-.30
     ix=int(np.argmin(robust)); idx=int(np.argmin(painted))
     return tuple(map(float,(np.min(painted),robust[ix],road[idx,0],road[ix,0],np.min(req))))
 
