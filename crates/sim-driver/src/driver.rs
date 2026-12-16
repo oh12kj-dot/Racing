@@ -1991,6 +1991,13 @@ impl Driver {
                         input.throttle = c.throttle_cap;
                         input.brake = if c.drive == Drive::Arrest { 0.65 } else { 0.0 };
                     }
+                    Drive::WaitForGap => {
+                        input.steer = 0.0;
+                        input.gear = 1;
+                        input.clutch = 1.0;
+                        input.throttle = 0.0;
+                        input.brake = 0.65;
+                    }
                     Drive::Beached => {
                         input.steer = 0.0;
                         input.gear = 1;
@@ -2457,6 +2464,13 @@ impl Driver {
     /// Defaults off; existing GT3 and road recovery envelopes are unchanged.
     pub fn set_close_runoff_escape(&mut self, enabled: bool) {
         self.rejoin.close_runoff_escape = enabled;
+    }
+
+    /// Race control's current incident flag and tactile contact at one's own nose.
+    /// The flag must stay active even after the nose has cleared the wall.
+    pub fn set_divider_observation(&mut self, flagged: bool, touching: bool) {
+        self.rejoin.divider_flagged = flagged;
+        self.rejoin.divider_contact = flagged && touching;
     }
 
     /// Whether the REJOIN-1 off-track rejoin is active, and how many rejoins have started.

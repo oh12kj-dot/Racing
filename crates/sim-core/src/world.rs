@@ -233,6 +233,7 @@ pub struct World {
     track: Track,
     surface_condition: SurfaceCondition,
     venue_walls: Option<crate::venue_wall::VenueWalls>,
+    divider_recovery: bool,
     venue_surfaces: Option<sim_track::venue_surface::VenueSurfaces>,
     vehicles: Vec<VehicleEntry>,
     /// `vehicles` と**並行**な Driver 列。AI を持たない車は `None`。
@@ -514,6 +515,7 @@ impl World {
             sim_tick: 0,
             step_pool: None,
             venue_walls: None,
+            divider_recovery: false,
             venue_surfaces: None,
         }
     }
@@ -1015,6 +1017,12 @@ impl World {
             driver.set_clear_road_release(enabled && self.surface_condition == SurfaceCondition::Dry);
             driver.set_wet_return_room(enabled && self.surface_condition == SurfaceCondition::LightRainWithWets);
         }
+    }
+
+    /// Arm the spectator GT3 incident response. A static divider must actually be
+    /// present at the stopped car's nose, independently of this opt-in.
+    pub fn enable_divider_recovery(&mut self) {
+        self.divider_recovery = true;
     }
 
     /// Opt the current field into bounded narrow-runoff recovery.
@@ -1958,6 +1966,8 @@ impl World {
                 blue_flags,
                 track_hazards,
                 track_incidents,
+                venue_walls,
+                divider_recovery,
                 sim_tick,
                 dash_held,
                 families,
@@ -1997,6 +2007,7 @@ impl World {
             let (neighbours, laps_scratch) = (&neighbours, &laps_scratch);
             let track_hazards: &[bool] = track_hazards;
             let track_incidents: &[bool] = track_incidents;
+            let divider = venue_walls.as_ref().filter(|_| *divider_recovery);
 
             // One car's Driver phase. Reads only the shared tick-start data above and writes only
             // `driver_slot`, so the serial loop and the pool give the same bits
@@ -2056,6 +2067,15 @@ impl World {
                                     .collect();
                                 &merged
                             };
+                            // Contact at one's own nose is tactile. No peer positions or
+                            // intentions are supplied outside the driver's delayed view.
+                            let flagged_divider = divider.filter(|_| {
+                                track_incidents.get(i) == Some(&true) && pit.is_none() && over.is_none()
+                            });
+                            driver.set_divider_observation(
+                                flagged_divider.is_some(),
+                                flagged_divider.is_some_and(|walls| walls.at_divider_nose(&entry.vehicle)),
+                            );
                             let obs = DriverObservation {
                                 sim_tick: *sim_tick,
                                 blue_flag: blue_flags[i],
