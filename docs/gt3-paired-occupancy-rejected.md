@@ -319,3 +319,39 @@ same-steer first branch and true closing, then native matched full dry
 5/8-lap sets plus untouched wet/F/ROAD parity. Reject any repeated new
 collision/queue and report distinct intended scope: matching steering
 and pace at the first merge, not a promise of dynamically diverse lines.
+
+### Ordinary authority prototype, guard outcomes (full A/B pending)
+
+Trial code is isolated as 85b1ae9c with RACING_TRY_GT3_ATOMIC_ZERO=1.
+The Planner's pure zero preview and committed LaneMerge now come from one
+builder, and the route-specific assessment exists only after ordinary
+native arbitration granted that merge. Full path equality and owner checks
+before speed selection and after native Plan prevents a stale candidate
+pace being used for another driver's active guide. Extra protection modes
+(yellow/pit/side/rejoin/retire/flags/stale and non-dry class) remain in
+original authority. It does not allow a new source/destination.
+
+26s opening native dry G5/42 37,440 rows unchanged (genuinely competing
+SideClearance on #15; see below). Dry G5/547197 37,439/37,440 rows identical;
+#23 only cap/peer changed and actual pedals identical. Genuine ordinary #5
+G5/40493 output at matched t981 has identical steering .0178, no brake,
+throttle 1→.9029 and speed167.982→167.964km/h; target 201.784→172.530
+committed concurrently with new steering, one tick before stock uses it.
+G8/66231 ordinary #5 at t1033 same steer .0135, no brake, throttle
+1→.9591, actual speed146.568→146.559km/h and target204.782→151.742.
+Both actual speeds match to .001km/h by +2s; no contacts or centre-off on
+either first 26s arm. These are verified timing changes, not a visible
+pace or overtaking improvement. W5/547197, F5/42 and R5/42 controls all
+37,440 rows exact on both arms (112,320 matched unaffected rows total).
+
+Separate SideClearance veto diagnostic dc19d01c: seed42 #15 t1067 receives
+a strong lateral protection q+4.937514m while actual stock Lane authors the
+zero return. Only #14 met the observed ordinary side-look requirement:
+ds12.724m, lateral -4.021m, closing4.315m/s, eligible reach about15.28m;
+#12 later brakes on chosen path but wasn't the source of side protection.
+At +40/+60m the zero path t=-1.374/-3.028m, held t=-.105/-.522m, while the
+observed side request corresponds to t around -1.332m at the decision.
+A true side protection issue is why this independent ordinary pace guard
+must not take authority. It is not permission to retain longer: the short
+rolling brake test already fails for the nearby #14 and any alternative
+still must show actual progress and a feasible fallback with all peers.
