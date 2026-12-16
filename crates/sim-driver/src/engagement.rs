@@ -1549,8 +1549,28 @@ impl EngagementMachine {
                     self.target = None;
                     self.decision = "release_checked";
                     self.return_decision = "-";
-                } else if i.tick.saturating_sub(since) >= ABORT_DWELL_TICKS {
-                    self.apply_release_pace(i, env, offset, since, opponent);
+                } else {
+                    // If side clearance and the local road limit have already
+                    // replaced the held attack line, keep its *completed*
+                    // same-side endpoint. Do not restore the aborted request
+                    // and start a fresh offset transition. The checked return
+                    // and the independent traffic/speed bounds still own the
+                    // decision to merge or accelerate.
+                    let held = if self.clear_road_release
+                        && env.view_fresh
+                        && matches!(self.return_decision, "traffic" | "geometry")
+                    {
+                        Self::completed_release_endpoint(i, env, offset).unwrap_or(offset)
+                    } else {
+                        offset
+                    };
+                    if held != offset {
+                        self.release = Some((held, since, opponent));
+                        self.target = Some(held);
+                    }
+                    if i.tick.saturating_sub(since) >= ABORT_DWELL_TICKS {
+                        self.apply_release_pace(i, env, held, since, opponent);
+                    }
                 }
             }
             return None;
@@ -2569,6 +2589,31 @@ impl EngagementMachine {
             self.counters.attack_braking_entries.saturating_add(1);
         self.target = Some(offset);
         true
+    }
+
+    fn completed_release_endpoint(
+        i: &EngagementInput<'_>,
+        env: &AttackEnv<'_>,
+        request: f64,
+    ) -> Option<f64> {
+        let Some((PathOwner::Engagement, LateralPath::Offset(path))) = env.lateral else {
+            return None;
+        };
+        let s = i.track.wrap_s(i.perceived.s);
+        let delta = request - env.scenario_offset;
+        let there = path.target - env.scenario_offset;
+        if !path.is_complete(i.track, s)
+            // Only an existing inward adjustment of our own held path.
+            // An unrelated owner, side change, or turn back toward the
+            // racing line may not replace the release lock.
+            || (path.start_offset - request).abs() > SIDE_CLEARANCE_M / 2.0
+            || there.signum() != delta.signum()
+            || there.abs() < SIDE_CLEARANCE_M
+            || (delta.abs() - there.abs()) <= SIDE_CLEARANCE_M / 2.0
+        {
+            return None;
+        }
+        Some(path.target)
     }
 
     /// The checked return to the scenario offset: gate G and gate T (every car, the passed

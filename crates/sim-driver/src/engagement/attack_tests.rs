@@ -2598,6 +2598,39 @@ fn held_release(fx: &Fx, offset: f64, opponent: u32) -> Run<'_> {
 }
 
 #[test]
+fn a_blocked_release_keeps_the_completed_safety_adjustment_but_not_an_inflight_cut() {
+    let fx = Fx::new();
+    for side in [-1.0, 1.0] {
+        let (initial, endpoint) = (side * 3.0, side * 1.6);
+        for (age_m, owner, fresh, expected) in [
+            (100.0, PathOwner::Engagement, true, endpoint),
+            (12.0, PathOwner::Engagement, true, initial),
+            (100.0, PathOwner::SideClearance, true, initial),
+            (100.0, PathOwner::Engagement, false, initial),
+        ] {
+            let mut sc = release_scene(&fx, endpoint);
+            sc.cars[1] = (2, -1.5, 0.0, 15.0);
+            sc.fresh = fresh;
+            sc.lateral = Some((
+                owner,
+                LateralPath::Offset(OffsetPath {
+                    start_s: fx.track.wrap_s(sc.ego_s - age_m),
+                    start_offset: initial,
+                    target: endpoint,
+                    l_trans: 80.0,
+                }),
+            ));
+            let mut r = held_release(&fx, initial, 1);
+            r.m.clear_road_release = true;
+            r.step_mode(&sc, DriverMode::FreeAir);
+            assert_eq!(r.m.target_offset(), Some(expected));
+            assert_eq!(r.m.release, Some((expected, 10, 1)));
+            assert!(r.m.abort_speed_cap().is_some());
+        }
+    }
+}
+
+#[test]
 fn trailing_queue_does_not_grant_a_merge_or_bid_down_the_speed() {
     let fx = Fx::new();
     for offset in [-1.6, 1.6] {
