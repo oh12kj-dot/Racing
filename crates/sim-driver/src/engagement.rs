@@ -2716,8 +2716,12 @@ impl EngagementMachine {
                         let end = runway.max(len + HOLD_PROBE_M);
                         let y = margin(&|x| (env.trajectory.t_at(x) + path.dt(track, x), path.dt1(track, x)), end);
                         let geometry = attack_geometry_ok(ctx, v, &|x| i.speed_profile.v_at(track.wrap_s(x)), &path, s, end, 0.0);
-                        let traffic = geometry && traffic_ok(ctx, i.view.snapshot(), &path, s, v, end, env.reaction_time);
-                        (part, target, len, y, geometry, traffic)
+                        let shifted = LateralPath::Offset(path);
+                        let report = crate::traffic_gate::check_traffic(ctx, &crate::traffic_gate::TrafficQuery {
+                            snapshot: i.view.snapshot(), path: &shifted, start_s: track.wrap_s(s + v * age),
+                            length: end, speed: v, reaction_time: env.reaction_time, passer: None,
+                        });
+                        (part, target, len, y, geometry, report.reason, report.conflict_time)
                     })
                 });
                 eprintln!("partial,{},{:.3},{:.3},{:.3},{:.3},{:.3},{},{:?}",i.tick,s,i.perceived.t,v*3.6,q_hold,danger,reason,results);
