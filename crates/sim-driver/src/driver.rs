@@ -954,6 +954,7 @@ impl Driver {
         let eye_id = eye_cmd.and_then(|e| e.id);
         self.diag_eye = (self.eye.phase(), false);
         self.decision.set_eye_pass(eye_id);
+        let held_gt3_grid = self.green_prep.enabled && self.planner.paired_hold(obs.track, s_p);
         // Pace estimates and anomaly flags of the other cars (ADR-0012), from the same view
         // the consumers read. A view that is lost for good leaves the state as it was.
         if view.is_complete() {
@@ -1001,6 +1002,12 @@ impl Driver {
             let transition_len = |delta: f64| {
                 offset_transition_length(delta, v_p, self.model.reaction_time, envelope)
             };
+            // Predict parallel running only while the ego's committed lane also covers
+            // the extrapolation horizon, including the age of the observed traffic.
+            let horizon = crate::interaction::PREDICT_TIME_MAX_S + hazard_ctx.preview_delay_s;
+            let keep_columns = held_gt3_grid && self.planner.paired_hold(
+                obs.track, s_p + v_p * horizon + obs.ego_half_length,
+            );
             // Parked cars (procedure contract 7.3): `None` without a pit call.
             let parked_box_t = pit_cmd.and_then(|_| obs.track.pit_lane()).map(|p| p.box_t);
             let bypass_id = self.pit.bypass_id();
@@ -1052,7 +1059,7 @@ impl Driver {
                     line_t: &|s: f64| obs.trajectory.t_at(s),
                     transition_len: &transition_len,
                     release_predicted,
-                },
+                }.with_held_columns(keep_columns),
                 Some(&pred_ctx),
                 conflict.as_ref(),
                 pair_req.as_ref(),

@@ -55,7 +55,7 @@ pub(crate) const HOLD_EXTRA_MARGIN_M: f64 = 0.2;
 /// The most a car's lateral drift is extrapolated [m].
 const PREDICT_DRIFT_MAX_M: f64 = 1.0;
 /// The longest horizon of the lateral extrapolation [s].
-const PREDICT_TIME_MAX_S: f64 = 2.0;
+pub(crate) const PREDICT_TIME_MAX_S: f64 = 2.0;
 /// The current-overlap term counts for a car the ego reaches within this time [s]
 /// (Phase 6C strategy section 17.1; at least the perception delay plus the pedal lag).
 const T_OVERLAP_NOW_S: f64 = 0.5;
@@ -343,6 +343,16 @@ pub(crate) struct PathCtx<'a> {
 }
 
 impl PathCtx<'_> {
+    /// Both columns follow parallel paths before the merge. Extrapolate the
+    /// peer's own measured lateral position and drift relative to this common
+    /// direction, not a solo line which neither car is currently following.
+    pub(crate) fn with_held_columns(mut self, held: bool) -> Self {
+        if held {
+            self.line_t = self.planned_t;
+        }
+        self
+    }
+
     /// The ego's predicted lateral position at the station `ds` ahead [m].
     ///
     /// Tracking error (ruling 2026-10-28; Phase 6C strategy section 17 M2 extends it to
@@ -976,6 +986,31 @@ mod tests {
             half_length: 2.4,
             half_width: 0.95,
         }
+    }
+
+    #[test]
+    fn held_columns_remove_solo_line_drift_but_keep_real_closing_motion() {
+        let circuit = track();
+        let solo = |s: f64| (0.003 * (s - 104.0).max(0.0).powi(2)).min(2.4);
+        let path = PathCtx {
+            track: &circuit,
+            ego_s: 100.0,
+            ego_t: 0.0,
+            ego_speed: 21.4,
+            ego_half_length: EGO_HL,
+            ego_half_width: EGO_HW,
+            planned_t: &|_| 0.0,
+            line_t: &solo,
+            transition_len: &|_| 20.0,
+            release_predicted: None,
+        };
+        let parallel = car(1, 4.0, -4.39, 19.5);
+        assert!(path.relation(&parallel).0, "solo line predicts a false cut-in");
+        let held = path.with_held_columns(true);
+        assert_eq!(held.relation(&parallel), (false, false));
+        let closing = PerceivedCar { t: -2.8, t_dot: 0.55, ..parallel };
+        assert!(held.relation(&closing).0);
+        assert!(held.relation(&car(2, 15.0, 0.0, 18.0)).1);
     }
 
     /// Ego at `ego_t` with speed `v`, planning the line `planned`; no offset path.
