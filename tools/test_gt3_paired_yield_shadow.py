@@ -15,6 +15,16 @@ class YieldShadow(unittest.TestCase):
   base=base.copy()
   base[9]=float(base[9])
   return assess((base,legacy,substituted,closure,peer,u)),d['native_replay']
+ def test_same_rust_cap_law_excludes_only_disjoint_observed_pair(self):
+  quiet=self.d['42/837']['existing_rust_law']
+  self.assertTrue(quiet['separated'])
+  n,q=quiet['old_and_exclusion']
+  self.assertAlmostEqual(n[0],29.564,places=3)
+  self.assertIsNone(q)
+  for k in ('547197/933','547197/942'):
+   held=self.d[k]['existing_rust_law']
+   self.assertFalse(held['separated'])
+   self.assertEqual(*held['old_and_exclusion'])
  def test_unconditional_solo_crossing_not_supported_by_observed_peer(self):
   x,native=self.case('42/837')
   self.assertTrue(x['implied'])
