@@ -2681,6 +2681,47 @@ impl EngagementMachine {
                 "-"
             }
         });
+        // Observe exactly the same accepted full-return state. A failed
+        // complete return may still leave a narrower legal same-side path.
+        static PARTIAL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *PARTIAL.get_or_init(|| std::env::var_os("RACING_TRACE_PARTIAL").is_some())
+            && self.clear_road_release && env.view_fresh && reason != "-" && i.tick % 3 == 0
+        {
+            let continuation = env.lateral.unwrap().1;
+            let raw = |x| env.trajectory.t_at(x) + continuation.dt(track, x);
+            let error = i.perceived.t - raw(s);
+            let yaw = i.perceived.heading_error + env.trajectory.heading_offset_at(s);
+            let (_, w0) = projected_half_extents(env.ego_half_length, env.ego_half_width, yaw);
+            let runway = crate::interaction::look_ahead(v).max(l_ret);
+            let margin = |p: &dyn Fn(f64) -> (f64, f64), len: f64| -> f64 {
+                let n = len.ceil() as usize;
+                (0..=n).map(|k| {
+                    let x = track.wrap_s(s + len * k as f64 / n.max(1) as f64);
+                    let f = track.frame_at(x);
+                    let (t, dt) = p(x);
+                    let yaw = (env.trajectory.heading_offset_at(x).dtan() + dt).datan();
+                    let (_, w) = projected_half_extents(env.ego_half_length, env.ego_half_width, yaw);
+                    let w = w.max(w0) + 0.30;
+                    (t + error - w + f.width_right).min(f.width_left - t - error - w)
+                }).fold(f64::INFINITY, f64::min)
+            };
+            let danger = margin(&|x| (raw(x), continuation.dt1(track, x)), runway);
+            if danger < 0.0 {
+                let results = self.with_ctx(i, env, |ctx| {
+                    [0.25, 0.50, 0.75, 1.0].map(|part| {
+                        let target = q_hold + part * (env.scenario_offset - q_hold);
+                        let len = offset_transition_length(target - q_hold, v, env.reaction_time, env.envelope);
+                        let path = OffsetPath { start_s: s, start_offset: q_hold, target, l_trans: len };
+                        let end = runway.max(len + HOLD_PROBE_M);
+                        let y = margin(&|x| (env.trajectory.t_at(x) + path.dt(track, x), path.dt1(track, x)), end);
+                        let geometry = attack_geometry_ok(ctx, v, &|x| i.speed_profile.v_at(track.wrap_s(x)), &path, s, end, 0.0);
+                        let traffic = geometry && traffic_ok(ctx, i.view.snapshot(), &path, s, v, end, env.reaction_time);
+                        (part, target, len, y, geometry, traffic)
+                    })
+                });
+                eprintln!("partial,{},{:.3},{:.3},{:.3},{:.3},{:.3},{},{:?}",i.tick,s,i.perceived.t,v*3.6,q_hold,danger,reason,results);
+            }
+        }
         self.return_decision = reason;
         reason == "-"
     }
