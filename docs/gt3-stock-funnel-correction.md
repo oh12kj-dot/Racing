@@ -80,3 +80,39 @@ generation in steering and pace forecasts.
 Runnable tooling, off-path baseline evidence, and three frozen tests
 are diagnostic only. No game binary or public branch is changed.
 
+## Genuine-overlap holdouts and StartYield causal branch
+
+All three matched native opening replays completed (24 cars × 24 s,
+5 Hz, 2,880 rows per case). Authorized release / truly parallel
+eligible observations: G5/40493 21/2, G5/42 17/4, W5/547197 21/4.
+The actual-bearing alternative improves and preserves the .6 s
+ordinary reserve of both paths in only one genuine case: G5/42 #2,
+absolute 834, delayed s280.120, #1 +3.511 m longitudinal and
++5.081 m lateral. In both arms terminal station and owner are
+unchanged. Keeping signed g=+3.306 from solo moves toward the actual
+car and reduces .6 s reserve .509→.122m; choosing by real peer
+bearing moves away and increases it .509→.896m. The fixed-snapshot
+ordinary screen still becomes unknown/overlapping at .967 s; no
+end-to-end live proof yet. Independent actual-stated offline shadow
+through 17 positions beyond original handoff gives 2.962→3.093 m
+physical peer separation, +1.276 m min paint, +8.90m/s² min grip.
+
+At this exact native instant, the legacy yield projects peer #1 from
+t+2.394 toward SOLO at roughly -6.267 m. #2 does not occupy #1's
+measured lateral envelope, but ego t-2.686 lies in the projected
+strip [-8.617,+4.744]. There is nose/door overlap, signed bumper gap
+-.898m, so gap law with legacy unconditional crossing=None produces
+105.835 km/h. Ordinary cap is infinite. Actual logs next sample
+at tick840 show target106.944. By tick900, #2 brakes at 66.49% even
+though #1 is quicker and still 5.22m to the side; by tick924 it has
+fallen from 157.60 to 131.77 km/h.
+
+The paired steering change does not automatically update StartYield:
+its closure describes a rival's supposed destination, not ego
+geometry. Feeding own updated guide to that slot is a read-only
+contrast, not correct semantics. The proof needs the two compatible
+swept footprints on the same timestamp/pace, existing exclusion and
+rival brake controls, and then a per-peer decision based on whether
+the supposed crossing persists. Do not turn on crossing=Some or the
+old broad coast exception merely because it hides this example.
+
