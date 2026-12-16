@@ -1302,6 +1302,8 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 	OffRun.Init(0, SimMaxCars);
 	LastIncident.Init(INDEX_NONE, SimMaxCars);
 	IncidentOpen.Init(false, SimMaxCars);
+	IncidentNoted.Init(0, SimMaxCars);
+	IncidentNotes.Reset();
 	LastRunState.Init(SIM_RUN_RUNNING, SimMaxCars);
 	SlowRun.Init(0, SimMaxCars);
 	RefLastBin.Init(INDEX_NONE, SimMaxCars);
@@ -1776,9 +1778,13 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
     {
         const int32 CabinCar=bCockpit && !bInspect && Director && VenueOverview.IsEmpty() ? Director->Shot().Car : INDEX_NONE;
 		// Replay pictures and engine position share one clock; the live HUD uses PlaySeconds.
+        const bool bOnAir=!bReplay && bUseDirector && Director && !Director->IsManual() && !bInspect && !bCockpit && VenueOverview.IsEmpty();
+        FRaceAudioOnAir Shown;
+        if(bOnAir && bHasAppliedShot) Shown={AppliedShot.Car,AppliedShot.Car2,AppliedShot.Story,AppliedShot.StartT};
+        RaceAudio.SetBroadcastContext(Shown,IncidentNotes);
         RaceAudio.Update(*Recording,PictureSeconds,DeltaSeconds,Speed,!bPaused && !bWaiting,
             Ear->GetActorTransform(),CabinCar,bReplay ? -1 : LeaderFinishFrame,
-            !bReplay && bUseDirector && Director && !Director->IsManual() && !bInspect && !bCockpit && VenueOverview.IsEmpty(), TotalLaps, PassCache, bGridPreviewShown && PictureSeconds<.75);
+            bOnAir, TotalLaps, PassCache, bGridPreviewShown && PictureSeconds<.75);
     }
 	if (Perf) { Measure(Perf->Audio); }
     if (PitCompareView.Stage!=FPitComparison::EStage::Off)
@@ -3672,6 +3678,7 @@ void ARaceSpectatorGameMode::ScanIncidents()
 				{
 					Incidents.Add({T, T + 8.0, static_cast<int32>(Car), 3});
 					UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP incident t=%.2f car=%u kind=retired"), T, Car);
+					IncidentNotes.Add({IncidentScanned, static_cast<int32>(Car), FRaceIncidentNote::Retired, false, static_cast<uint8>(S.dnf_reason)});
 				}
 				LastRunState[Car] = S.run_state;
 				IncidentOpen[Car] = false;
@@ -3745,6 +3752,27 @@ void ARaceSpectatorGameMode::ScanIncidents()
 			if (bActive && LastIncident[Car] != INDEX_NONE)
 			{
 				Incidents[LastIncident[Car]].EndT = T;
+			}
+			// Commentary notes: each thing that happens inside one activation, once, when it first shows.
+			{
+				uint8& Noted = IncidentNoted[Car];
+				const auto Note = [&](uint8 Bit, uint8 Kind, bool bMinor)
+				{
+					Noted |= Bit;
+					IncidentNotes.Add({IncidentScanned, static_cast<int32>(Car), Kind, bMinor, 0});
+				};
+				if (bActive)
+				{
+					if (bOff && !(Noted & 1)) { Note(1, FRaceIncidentNote::Off, !bOffSlow); }
+					if (bSpin && !(Noted & 2)) { Note(2, FRaceIncidentNote::Spin, false); }
+					if (bSlow && !(Noted & 4)) { Note(4, FRaceIncidentNote::Slow, false); }
+					if (FMath::Abs(Yaw) >= 1.57 && !(Noted & 8)) { Note(8, FRaceIncidentNote::Turned, false); }
+				}
+				else if (Noted)
+				{
+					Note(0, FRaceIncidentNote::End, false);
+					Noted = 0;
+				}
 			}
 			IncidentOpen[Car] = bActive;
 		}

@@ -28,7 +28,7 @@ def read(path, end):
     data = collections.defaultdict(list)
     for line in path.read_text(encoding="utf-8-sig").splitlines():
         token = line.split(maxsplit=1)
-        if not token or token[0] not in {"voice_cast", "voice_story", "voice_fact", "voice_filler"}:
+        if not token or token[0] not in {"voice_cast", "voice_story", "voice_fact", "voice_filler", "voice_note", "voice_compose"}:
             continue
         event = {k: float(v) if "." in v else int(v) for k, v in FIELDS.findall(line)}
         if event["tick"] <= end:
@@ -148,6 +148,103 @@ def acceptance(data, indices):
     return all(ok for _, _, ok in checks)
 
 
+# Broadcast lines that name one car (FRaceAudio::NamesCar plus the liveliness cues).
+NAMED_CUES = ("LeadChange", "CastPitEntry", "CastPass", "CastLeadPressure", "CastPackBattle", "CastLeadClear",
+              "CastFinalLap", "CastLeadPit", "CastClosing", "CastPitCompareRejoin", "CastPitCompareResult",
+              "CastPassFront", "CastFinalLapClose", "CastFastestLap", "CastLaunchGain", "CastSpin", "CastMoment",
+              "CastOffTrack", "CastOffTrackMinor", "CastSlowCar", "CastRetiredGravel", "CastRetired",
+              "CastBackUnderway", "CastDownTo", "CastUpInto", "CastLeadingBy", "CastGapChasing", "CastBigMover",
+              "CastFastestRecap", "CastWinner", "LeadChangeHot", "CastPassFrontHot", "CastFinalLapHot")
+
+
+def broadcast_metrics(data, indices):
+    """Measurements of one full broadcast trace (docs/broadcast-liveliness.md soft targets)."""
+    events = [e for e in data["voice_cast"] if e["mode"] == 2]
+    assert events, "no broadcast speech"
+    ids = {indices[n] for n in NAMED_CUES if n in indices}
+    green = next((e["tick"] for e in events if e["cue"] in {indices["RaceGreen"], indices["RaceGreenWet"]}), events[0]["tick"])
+    finish = next((e["tick"] for e in events if e["cue"] in {indices["RaceFinish"], indices["RaceFinishClose"]}), events[-1]["tick"])
+    end = events[-1]["tick"] + events[-1]["samples"] / 800
+    spans = []
+    for e, following in zip(events, events[1:] + [None]):
+        stop = e["tick"] + e["samples"] / 800  # 48 kHz samples -> 60 Hz ticks
+        spans.append((e["tick"], min(stop, following["tick"]) if following else stop))
+    covered = lambda a, b: sum(max(0.0, min(y, b) - max(x, a)) for x, y in spans)
+    silence = max((following[0] - previous[1] for previous, following in zip(spans, spans[1:])
+                   if previous[1] >= green and following[0] <= finish), default=0) / 60
+    named = [e for e in events if e["cue"] in ids and e["car"] > 0]
+    on_air = [e for e in named if e["car"] in (e.get("air_car"), e.get("air_car2"))]
+    notes = data["voice_note"]
+    return dict(
+        calls=len(events),
+        speech_share=round(covered(green, end) / max(1, end - green), 3),
+        worst_60s_share=round(max(covered(t, t + 3600) / 3600 for t, _ in spans), 3),
+        longest_silence_s=round(silence, 1),
+        named_calls=len(named),
+        on_air_share=round(len(on_air) / max(1, len(named)), 3),
+        notes={k: sum(n["kind"] == k for n in notes) for k in range(6)},
+        on_air_major_notes=sum(n["air"] and not n["minor"] and n["kind"] < 3 for n in notes),
+        cues=dict(sorted(collections.Counter(e["cue"] for e in events).items())),
+    )
+
+
+# Incident cue -> (note kind it must follow, seconds the note stays good for).
+INCIDENT_CUES = {"CastSpin": (1, 5), "CastMoment": (1, 5), "CastOffTrack": (0, 5), "CastOffTrackMinor": (0, 3),
+                 "CastSlowCar": (2, 8), "CastRetired": (3, 15), "CastRetiredGravel": (3, 15)}
+HOT_GATED = ("LeadChangeHot", "CastPassFrontHot", "RaceFinishHot", "CastFinalLapHot")
+QUIET_FILLS = ("CastGapChasing", "CastLeadingBy", "CastFastestRecap", "CastBigMover", "CastQuiet", "CastQuietWet",
+               "CastQuietLate")
+WRAP = ("CastWinner", "CastMargin", "CastSecond", "CastThird")
+WRAP_CLOSE = ("CastWrapLedAll", "CastWrapStarted", "CastWrapClose", "CastWrapClean")
+
+
+def validate_broadcast(data, indices):
+    """Invariants I1-I6 of docs/broadcast-liveliness.md for one uninterrupted broadcast trace."""
+    events = [e for e in data["voice_cast"] if e["mode"] == 2]
+    name = {index: cue for cue, index in indices.items()}
+    finish = next((e["tick"] for e in events if name[e["cue"]].startswith("RaceFinish")), None)
+    incidents, spoken, last_minor, last_hot, last_fill = [], {}, None, None, None
+    for previous, e in zip([None] + events, events):
+        cue, tick, car = name[e["cue"]], e["tick"], e["car"]
+        if e["cue"] >= indices["CastSpin"] and previous:
+            assert previous["tick"] + previous["samples"] / 800 <= tick + 1, ("new call cut a clip", e)
+        if cue in INCIDENT_CUES:
+            kind, window = INCIDENT_CUES[cue]
+            assert any(n["car"] == car and n["kind"] == kind and 0 <= tick - n["tick"] <= window * 60
+                       for n in data["voice_note"]), ("incident call without a note", e)
+            retired = kind == 3
+            assert retired or car in (e["air_car"], e["air_car2"]), ("incident call off air", e)
+            assert finish is None or tick < finish, ("incident after the flag", e)
+            assert not incidents or tick - incidents[-1] >= 12 * 60, ("incidents too close", e)
+            assert retired or car not in spoken or tick - spoken[car] >= 45 * 60, ("same car too soon", e)
+            incidents.append(tick)
+            spoken[car] = tick
+            if cue == "CastOffTrackMinor":
+                assert last_minor is None or tick - last_minor >= 90 * 60, ("minor calls too close", e)
+                last_minor = tick
+        if cue in ("CastBackUnderway", "CastDownTo"):
+            assert car in spoken and 4 * 60 <= tick - spoken[car], ("back underway too soon or unprompted", e)
+        if cue in HOT_GATED:
+            assert last_hot is None or tick - last_hot >= 20 * 60, ("hot calls too close", e)
+        if cue in HOT_GATED or cue == "CastSpin":
+            last_hot = tick
+        if cue in QUIET_FILLS and (cue != "CastLeadingBy" or e["slot"] >= 0):
+            assert last_fill is None or tick - last_fill >= 40 * 60, ("quiet fills too close", e)
+            last_fill = tick
+        if e.get("slot", -1) >= 0:
+            facts = [f for f in data["voice_compose"] if f["tick"] == tick]
+            assert len(facts) == 1 and facts[0]["slot"] == e["slot"], ("composed number without its fact", e)
+            slot, value = e["slot"], facts[0]["value"]
+            said = (slot + 1 if slot < 24 else (slot - 23) / 10 if slot < 53 else slot - 50 if slot < 60
+                    else slot - 58)
+            assert abs(said - value) <= (.0501 if 24 <= slot < 53 else .501), ("number differs from fact", e, value)
+    order = [name[e["cue"]] for e in events if name[e["cue"]] in WRAP + WRAP_CLOSE]
+    if order:
+        assert finish is not None and all(e["tick"] > finish for e in events if name[e["cue"]] in WRAP + WRAP_CLOSE)
+        ranks = [WRAP.index(c) if c in WRAP else len(WRAP) for c in order]
+        assert ranks == sorted(set(ranks)), ("wrap-up out of order or repeated", order)
+
+
 def self_test(indices):
     """The invariants must reject the mistakes they are there for."""
     def event(tick, name, reply=0):
@@ -170,6 +267,13 @@ def self_test(indices):
     first = dict(wrong, tick=0, gap_s=1.0, trend=0, prev_gap_s=-1, prev_tick=-1, cue=indices["RadioNumGapAhead"])
     data = collections.defaultdict(list, voice_cast=[event(0, "RadioNumGapAhead"), event(2100, "RadioNumGapAheadDown")],
                                    voice_fact=[first, wrong])
+    off_air = collections.defaultdict(list, voice_note=[dict(tick=0, car=5, kind=1)], voice_cast=[
+        dict(event(90, "CastMoment"), mode=2, air_car=7, air_car2=0)])
+    try:
+        validate_broadcast(off_air, indices)
+        raise RuntimeError("off-air incident call accepted")
+    except AssertionError:
+        pass
     try:
         validate(data, 1, indices)
     except AssertionError:
@@ -222,6 +326,7 @@ def main():
     cli.add_argument("--baseline", nargs=2, type=pathlib.Path, metavar=("CAST", "RADIO"))
     cli.add_argument("--candidate", nargs=2, type=pathlib.Path, metavar=("CAST", "RADIO"))
     cli.add_argument("--radio", type=pathlib.Path, help="Check one full radio trace against the variety targets")
+    cli.add_argument("--broadcast", type=pathlib.Path, help="Print the measurements of one full broadcast trace")
     cli.add_argument("--self-test", action="store_true")
     cli.add_argument("--seconds", type=float, default=160)
     cli.add_argument("--require-story", action="store_true")
@@ -230,13 +335,19 @@ def main():
     if args.self_test:
         self_test(indices)
         return
+    if args.broadcast:
+        data = read(args.broadcast, 10 ** 9)
+        validate_broadcast(data, indices)
+        print("invariants: OK")
+        print(broadcast_metrics(data, indices))
+        return
     if args.radio:
         data = read(args.radio, 10 ** 9)
         validate(data, 1, indices)
         print("invariants: OK")
         raise SystemExit(0 if acceptance(data, indices) else 1)
     if not args.baseline or not args.candidate:
-        cli.error("--baseline and --candidate, --radio or --self-test is required")
+        cli.error("--baseline and --candidate, --radio, --broadcast or --self-test is required")
     for mode, mode_name, before, after in zip((2, 1), ("broadcast", "radio"), args.baseline, args.candidate):
         print(mode_name)
         for label, path in (("baseline", before), ("candidate", after)):

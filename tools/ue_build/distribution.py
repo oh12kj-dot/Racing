@@ -143,13 +143,13 @@ def package(m, archive, unrealpak):
     # generated outside the git tree and staged by package_app.ps1. A missing
     # or partial bank ships a silently speechless build, so the packaged
     # archive itself must carry a complete, bilingual bank. The accepted
-    # sizes mirror package_app.ps1 (78/166/1136/1200/1306/1328/1676 FRaceAudio clips).
+    # sizes mirror package_app.ps1 (78/166/1136/1200/1306/1328/1676/1928 FRaceAudio clips).
     audio = game / "SimAssets" / "Audio"
     speech_manifest = audio / "speech-manifest.json"
     require_paths([speech_manifest], "packaged English speech bank")
     speech = json.loads(speech_manifest.read_text(encoding="utf8"))
-    if len(speech) not in (78, 166, 1136, 1200, 1306, 1328, 1676):
-        raise RuntimeError(f"packaged speech bank has {len(speech)} clips, expected 78, 166, 1136, 1200, 1306, 1328 or 1676")
+    if len(speech) not in (78, 166, 1136, 1200, 1306, 1328, 1676, 1928):
+        raise RuntimeError(f"packaged speech bank has {len(speech)} clips, expected 78, 166, 1136, 1200, 1306, 1328, 1676 or 1928")
     require_paths([audio / str(entry["file"]) for entry in speech], "packaged speech bank clips")
     for entry in speech:
         lines = entry.get("lines") or []
