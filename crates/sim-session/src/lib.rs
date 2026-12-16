@@ -1355,6 +1355,7 @@ impl RaceSession {
             let enabled = std::env::var("RACING_EXPERIMENTAL_GREEN_PREP").as_deref() != Ok("0");
             world.set_green_pass_preparation(enabled);
             world.enable_divider_recovery();
+            world.enable_runoff_overturn_retirement();
         }
         // Overtaking v3 G2 Amendment 2: every car has its baked dive limits (the runner asserts it).
         if !world.dive_limit_errors().is_empty() {
@@ -1548,13 +1549,14 @@ impl RaceSession {
         if self.rc.state() == RaceState::Green {
             self.observe_passes(tick);
         }
-        // Phase 6B: Beached -> DNF on that tick, then the pit calls and releases.
+        // A beached or overturned car that cannot recover ends its own race,
+        // then the pit calls and releases run as usual. No pose or flag change.
         for i in 0..CARS {
             if !self.rc.is_retired(i)
                 && self
                     .world
                     .driver(VehicleId(i))
-                    .is_some_and(|d| d.beached().is_some())
+                    .is_some_and(|d| d.beached().is_some() || d.overturned_at_rest())
             {
                 self.rc.retire(i);
             }

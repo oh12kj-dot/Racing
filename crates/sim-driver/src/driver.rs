@@ -920,8 +920,21 @@ impl Driver {
         // already active. Decisions and traffic still use the delayed view.
         let short_attitude=(self.rejoin.active() && view_fresh
             && pit_cmd.is_none() && retire.is_none()).then_some(&stabilise);
-        let rejoin_cmd = (!pit_box_area)
-            .then(|| {
+        // The driver feels a settled rollover directly, rather than deriving
+        // it from what a wheel's downward suspension probe calls "grounded".
+        // Outside the track only; do not take control from a pit or flagged stop.
+        let overturn = if self.rejoin.watches_overturn() && pit_cmd.is_none() && retire.is_none() {
+            Self::runoff_overturn_sample(
+                obs.track, obs.corridor, obs.state, obs.coord,
+                obs.ego_half_length, obs.ego_half_width,
+            )
+        } else {
+            None
+        };
+        let gravel = overturn.is_some()
+            && obs.track.surface_at(obs.coord) == sim_track::SurfaceKind::Gravel;
+        let rejoin_cmd = self.rejoin.park_overturned(overturn, gravel).or_else(||
+            (!pit_box_area).then(|| {
                 self.rejoin.update_attitude(
                     &RejoinInput {
                         tick: obs.sim_tick,
@@ -944,8 +957,7 @@ impl Driver {
                     view.relative_cars(obs.track),
                     short_attitude,
                 )
-            })
-            .flatten();
+            }).flatten());
         // The low-speed pass by eye (A1.3). The retiring car does not pass anything.
         // REJOIN owns the steering and the car's state when it is active (A3.5): the pass ends and
         // gives no command, no cap and no aim.
@@ -2088,7 +2100,7 @@ impl Driver {
                         input.throttle = c.throttle_cap;
                         input.brake = if c.drive == Drive::Arrest { 0.65 } else { 0.0 };
                     }
-                    Drive::WaitForGap => {
+                    Drive::WaitForGap | Drive::ParkOverturned => {
                         input.steer = 0.0;
                         input.gear = 1;
                         input.clutch = 1.0;
@@ -2105,7 +2117,7 @@ impl Driver {
             }
             // Gravel (section 10.2): rolling drag alone slows the car; the Planner's brake
             // is allowed only for a perceived car overlapping laterally within 15 m ahead.
-            if c.gravel && !matches!(c.drive, Drive::Beached | Drive::Arrest) {
+            if c.gravel && !matches!(c.drive, Drive::Beached | Drive::Arrest | Drive::ParkOverturned) {
                 if c.overlap {
                     if input.brake > 0.0 {
                         input.throttle = 0.0;
@@ -2561,6 +2573,54 @@ impl Driver {
     /// Defaults off; existing GT3 and road recovery envelopes are unchanged.
     pub fn set_close_runoff_escape(&mut self, enabled: bool) {
         self.rejoin.close_runoff_escape = enabled;
+    }
+
+    /// Enable a stationary retirement after a confirmed overturn in isolated runoff.
+    pub fn enable_overturn_retirement(&mut self) {
+        self.rejoin.enable_overturn_retirement();
+    }
+
+    /// The car in the runoff has braked to a stop on its roof; let race control classify it.
+    pub fn overturned_at_rest(&self) -> bool {
+        self.rejoin.overturned_at_rest()
+    }
+
+    fn runoff_overturn_sample(
+        track: &Track,
+        corridor: &Corridor,
+        state: &VehicleState,
+        coord: TrackCoord,
+        half_length: f64,
+        half_width: f64,
+    ) -> Option<crate::rejoin::OverturnSample> {
+        let frame = track.frame_at(coord.s);
+        let up = state.up().dot(frame.normal);
+        if up > crate::rejoin::OVERTURN_UP_DOT {
+            return None;
+        }
+        let side = coord.t.signum();
+        // Overestimate the swept footprint, including body roll/corner swing,
+        // and keep several metres of runoff even during an inward skid.
+        let radius = half_length + half_width + 0.50;
+        let inward = (-side * state.velocity.dot(frame.lateral)).max(0.0);
+        let reserve = radius + 5.0 + inward * 0.15 + inward * inward / 3.0;
+        let clear = [-radius, 0.0, radius].into_iter().all(|ds| {
+            let s = track.wrap_s(coord.s + ds);
+            let (right, left) = corridor.limit_bounds(s);
+            let f = track.frame_at(s);
+            let edge = if side > 0.0 {
+                left.max(f.width_left)
+            } else {
+                (-right).max(f.width_right)
+            };
+            coord.t.abs() > edge + reserve
+        });
+        clear.then(|| crate::rejoin::OverturnSample {
+            up_dot_ground: up,
+            angular_speed_sq: state.angular_velocity.length_squared(),
+            speed_sq: state.velocity.length_squared(),
+            vertical_speed: state.velocity.dot(frame.normal),
+        })
     }
 
     /// Race control's current incident flag and tactile contact at one's own nose.
@@ -3576,6 +3636,40 @@ mod view_hold_tests {
         let raw = buf.snapshot(10);
         assert_eq!(raw.is_complete(), complete);
         TrafficNoise::new([0.0; 5]).perceive(&raw, ego_s, track, &mut Rng::from_seed(1))
+    }
+
+    #[test]
+    fn roof_and_footprint_are_relative_to_the_banked_racing_surface() {
+        use sim_math::Quat;
+        let mut def = sim_track::track_from_json_str(include_str!(
+            "../../../assets/tracks/aoyama_ring.track.json"
+        )).unwrap();
+        for section in &mut def.sections {
+            section.banking = 0.45;
+        }
+        let track = Track::build(&def).unwrap();
+        let params = VehicleParams::from_json_str(include_str!(
+            "../../../assets/vehicles/gt3_crest.spec.json"
+        )).unwrap();
+        let corridor = Corridor::from_track(&track, 2.0, 0.5 * params.dimensions.width, 0.20);
+        let mut state = sim_vehicle::Vehicle::new(params, Vec3::ZERO, 0.0).unwrap().state().clone();
+        let s = 1571.17; // significant uphill gradient as well as bank
+        let frame = track.frame_at(s);
+        let axis = Vec3::Y.cross(frame.normal).try_normalize().unwrap();
+        let sample = |state: &VehicleState, t| Driver::runoff_overturn_sample(
+            &track, &corridor, state, TrackCoord::new(s, t), 2.40, 1.025,
+        );
+        state.orientation = Quat::from_axis_angle(axis, 2.60);
+        assert!(state.up().y < crate::rejoin::OVERTURN_UP_DOT);
+        assert!(sample(&state, 21.7).is_none(), "world-up alone would falsely trigger");
+        state.orientation = Quat::from_axis_angle(axis, -2.16);
+        assert!(state.up().y > crate::rejoin::OVERTURN_UP_DOT);
+        assert!(sample(&state, 21.7).is_some(), "roof-down relative to the bank");
+        assert!(sample(&state, -21.7).is_some(), "both sides of the racing surface");
+        assert!(sample(&state, 0.0).is_none(), "leave an on-course incident flagged");
+        assert!(sample(&state, frame.width_left + 3.0).is_none(), "no exposed hold at the edge");
+        state.velocity = -frame.lateral * 8.0;
+        assert!(sample(&state, 21.7).is_none(), "sliding toward the course is not a protected stop");
     }
 
     /// N3: a lost snapshot keeps the last complete view, dead reckoned at constant
