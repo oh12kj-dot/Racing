@@ -1781,6 +1781,26 @@ impl Driver {
                                     |ds| {let at=obs.track.wrap_s(s_p+ds);own(at)+phase(at)-phase(s_p)},None);
                                 let aligned = start_yield(perceived.t,v,obs.ego_half_length,obs.ego_half_width,
                                     view.relative_cars(obs.track),t_line,Some(ego_t_dot));
+                                // Feed the original cap law the same roster, excluding ONLY
+                                // this current winner when BOTH measured route continuations
+                                // and its observed physical footprint stay disjoint through
+                                // the full response interval. Pure diagnostic, no authority.
+                                let (pl,pw)=crate::traffic_gate::projected_half_extents(
+                                    peer.half_length,peer.half_width,peer.yaw_rel);
+                                let k=(reach_time/0.025).ceil() as usize;
+                                let separated=reach_time<=0.9 && interaction.v_safe>=v
+                                    && trace.iter().take(k+1).all(|r| {
+                                        let [dt,ds,a,b,y,lo,hi]=*r;
+                                        let u=(dt+clock)*(dt+clock);
+                                        let paint=[a,b].iter().all(|t|
+                                            *t-(hw-obs.ego_half_width)>=lo && *t+(hw-obs.ego_half_width)<=hi);
+                                        paint && [a,b].iter().all(|t| {
+                                            ds.abs()>hl+pl+u || (*t-y).abs()>hw+pw+u
+                                        })
+                                    });
+                                let occupied = start_yield(perceived.t,v,obs.ego_half_length,obs.ego_half_width,
+                                    view.relative_cars(obs.track).filter(|c| !separated || c.id!=id),t_line,None);
+                                eprintln!("yield_occupied,{},{},{:?},{:?},{:?}",obs.sim_tick,obs.ego_id+1,separated,result,occupied);
                                 eprintln!("yield_tube,{},{},{:.7},{:.7},{:.7},{:.7},{:.7},{:.7},{:.7},{:.7},{:.7},{:.7},{:.7},{:.7},{:.7},{:?},{:?},{:?},{:?},{:?}",
                                     obs.sim_tick,obs.ego_id+1,s_p,perceived.t,v,clock,reach_time,hl,hw,interaction.v_safe,
                                     obs.ego_half_length,obs.ego_half_width,ego_t_dot,t_line(peer.ds),self.model.reaction_time,
