@@ -257,11 +257,16 @@ LIVELY = [  # name, wordings
     ("RaceFinishHot", [_cast("Checkered flag! By the smallest of margins!", "チェッカー！ ほんのわずかな差です！"),
                        _cast("And they've held on at the line! Unbelievable!", "ラインまで守り切りました！ 信じられません！")]),
     ("CastFinalLapHot", [_pair("Final lap, and they're nose to tail!", "ファイナルラップ、テール・トゥ・ノーズです！", "Half a second or less. Anything can happen.", "0.5秒もありません。何が起きてもおかしくない。")]),
+    # Screen match revision 2: the battle that is on screen (the chaser is named first).
+    ("CastOnAirBattle", [_cast("Still hunting the car ahead.", "前の車を追っています。"),
+                         _cast("Keeping the pressure on the car in front.", "前の車にプレッシャーをかけ続けています。"),
+                         _cast("In a fight with the car ahead.", "前の車と争っています。"),
+                         _cast("Working on the car in front.", "前の車に仕掛ける機会をうかがっています。")]),
 ]
 CUE_NAMES += [name for name, _ in LIVELY]
 CUES += [takes[0] for _, takes in LIVELY]
 CALL_COUNT = len(CUES)
-assert CALL_COUNT == len(CUE_NAMES) == 108
+assert CALL_COUNT == len(CUE_NAMES) == 109
 BANNED = ("damage", "puncture", "contact", "crash", "collision", "safety car", "yellow", "flag", "mistake", "error",
           "engine", "gearbox", "failure", "penalty", "brake")
 

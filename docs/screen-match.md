@@ -136,3 +136,19 @@ The new measure is first run on the current build to give the baseline. That bas
 **Diagnostic (recorded, not a criterion):** share of score-58 requests served by a `call:` cut, expected 60 % or more.
 
 **Pass criteria:** M1–M6 unchanged. A second M4 failure means Opus reviews the whole design first. Any change to the M4 floor is a user decision.
+
+## Revision 2 (Opus, 2026-12-16): second failed verification, whole-design review
+**Result 2 (R1):** M1–M3 pass (109/111 matched). M4 fails: totals 35, 34, 31, 31; car-naming 86 %, 91 %, 71 %, 74 % of baseline (s2, s3 fail); silence 34 s or less (pass). Score-58 requests served by a `call:` cut: 13/124 (predicted 60 % or more). M5: the runs before this differ by 1–2 frames after the flag; revision 1 runs, four in parallel, logged `dir_hitch`.
+
+**Review:** pulling the camera to an off-screen battle fights the director (pair holds up to 12 s, the lock during speech, urgent side-by-side cuts). Of 53 first cuts that did not serve a request, 23 fell inside a lock and 22 came under 5 s; 56 requests met no cut. The real gap is in the bank: the director shows mid-field battles in 70 % of shots, but the only broadcast line for a nose-to-tail mid-field pair is the quiet fill `CastGapChasing` (I4, 40 s apart or more). Battle-class calls fell from 47 to 33. The gate, the lock, the frame-stepped director and R1–R4 stay.
+
+**Fix (two parts, attributed separately):**
+- **R5, on-screen battle line:** new cue `CastOnAirBattle` (108), presenter only, four wordings without leader, position or duration claims, chaser named by a forced callout, pair-required, in the scorer's `NAMED_CUES` and "pair" class, not a quiet fill. Spoken in broadcast, while no clip plays, when: the shot is a `battle:` or `pack:` story showing both cars, settled 0.4 s; the two cars are adjacent in position, same lap, both racing, 1.5 s or less apart; 6 s or more since the last clip ended, 15 s since the last R5 line, 40 s since R5 named that pair; no urgent want open and no pass, incident, fastest-lap or pit call pending. Priority 1, tried after the other battle checks and before the quiet fills. Trace `voice_story ... beat=6`.
+- **R6, deterministic clip end:** `ClipEndFrame = start frame + ceil(samples × 60 / rate)`. Broadcast dispatch (busy, `ClipEndedAt`, cooldowns, wrap-up, quiet) uses only it. The mixer starts a newly dispatched clip after the previous one's samples have run out, so none is cut. `voice_request_end` is logged.
+
+**New invariant I12:** R5 lines 15 s apart or more, the same pair 40 s, starting 6 s or more after a clip ends, logged pair adjacent and within 1.5 s.
+
+**Predictions (pre-registered; a replay of the revision 1 traces gave 12, 11, 13, 14 R5 opportunities):** R5 lines 5–12 in every seed; totals 37 or more in every seed; car-naming calls 29 or more in every seed; pass-class calls pooled within ±2 of revision 1; R5 matched 90 % or more; the two runs of every seed identical including the wrap-up. **Falsifiers:** fewer than 4 R5 lines in a seed (check the trigger evidence before any patch); pass-class calls down by more than 3.
+
+**Runs:** one game at a time; runs with `dir_hitch` do not count for M5.
+**Pass criteria:** M1–M6 and I12 unchanged. A failure only on the M4 floor goes to the user, with the numbers.

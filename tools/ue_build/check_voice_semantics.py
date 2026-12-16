@@ -154,7 +154,7 @@ NAMED_CUES = ("LeadChange", "CastPitEntry", "CastPass", "CastLeadPressure", "Cas
               "CastPassFront", "CastFinalLapClose", "CastFastestLap", "CastLaunchGain", "CastSpin", "CastMoment",
               "CastOffTrack", "CastOffTrackMinor", "CastSlowCar", "CastRetiredGravel", "CastRetired",
               "CastBackUnderway", "CastDownTo", "CastUpInto", "CastLeadingBy", "CastGapChasing", "CastBigMover",
-              "CastFastestRecap", "CastWinner", "LeadChangeHot", "CastPassFrontHot", "CastFinalLapHot")
+              "CastFastestRecap", "CastWinner", "LeadChangeHot", "CastPassFrontHot", "CastFinalLapHot", "CastOnAirBattle")
 
 
 def broadcast_metrics(data, indices):
@@ -195,7 +195,7 @@ MATCH_CLASSES = {
     "lead": ("LeadChange", "LeadChangeHot", "CastLeadPit"),
     "fastest": ("CastFastestLap",), "launch": ("CastLaunchGain",),
     "final_lap": ("CastFinalLap", "CastFinalLapClose", "CastFinalLapHot"), "pit_entry": ("CastPitEntry",),
-    "pair": ("CastLeadPressure", "CastClosing", "CastPackBattle", "CastGapChasing"), "lead_clear": ("CastLeadClear",),
+    "pair": ("CastLeadPressure", "CastClosing", "CastPackBattle", "CastGapChasing", "CastOnAirBattle"), "lead_clear": ("CastLeadClear",),
     "incident": ("CastSpin", "CastMoment", "CastOffTrack", "CastOffTrackMinor", "CastSlowCar", "CastRetiredGravel",
                  "CastRetired"),
     "rejoin": ("CastBackUnderway", "CastDownTo"), "winner": ("CastWinner",), "podium": ("CastSecond", "CastThird"),
@@ -287,6 +287,18 @@ def validate_broadcast(data, indices):
             said = (slot + 1 if slot < 24 else (slot - 23) / 10 if slot < 53 else slot - 50 if slot < 60
                     else slot - 58)
             assert abs(said - value) <= (.0501 if 24 <= slot < 53 else .501), ("number differs from fact", e, value)
+    # I12: on-screen battle lines are spaced, follow silence and report a real battle.
+    battles = []
+    for previous, e in zip([None] + events, events):
+        if name[e["cue"]] != "CastOnAirBattle":
+            continue
+        story = [s for s in data["voice_story"] if s["tick"] == e["tick"] and s["beat"] == 6]
+        assert len(story) == 1, ("battle line without its pair", e)
+        pair = frozenset((story[0]["car"], story[0]["opponent"]))
+        assert not battles or e["tick"] - battles[-1][0] >= 15 * 60, ("battle lines too close", e)
+        assert all(e["tick"] - tick >= 40 * 60 for tick, other in battles if other == pair), ("same battle too soon", e)
+        assert not previous or e["tick"] - (previous["tick"] + previous["samples"] / 800) >= 6 * 60 - 1, ("battle line into a clip", e)
+        battles.append((e["tick"], pair))
     order = [name[e["cue"]] for e in events if name[e["cue"]] in WRAP + WRAP_CLOSE]
     if order:
         assert finish is not None and all(e["tick"] > finish for e in events if name[e["cue"]] in WRAP + WRAP_CLOSE)
@@ -353,7 +365,7 @@ def validate(data, mode, indices, *, require_story=False):
     cast = {(e["tick"], e["car"], e["cue"]) for e in events}
     story_names = {
         (1, 1): "RadioClosing", (1, 3): "RadioAlongside", (1, 4): "RadioClear",
-        (2, 1): "CastClosing", (2, 2): "CastLeadPressure", (2, 3): "CastPackBattle", (2, 4): "CastLeadClear",
+        (2, 1): "CastClosing", (2, 2): "CastLeadPressure", (2, 3): "CastPackBattle", (2, 4): "CastLeadClear", (2, 6): "CastOnAirBattle",
     }
     for e in data["voice_story"]:
         assert e["car"] > 0 and e["opponent"] > 0 and e["car"] != e["opponent"] and e["gap_m"] >= 0

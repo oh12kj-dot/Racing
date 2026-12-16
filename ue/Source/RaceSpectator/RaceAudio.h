@@ -143,6 +143,8 @@ private:
         CastBackUnderway, CastDownTo, CastUpInto, CastLeadingBy, CastGapChasing, CastBigMover, CastFastestRecap,
         CastWinner, CastMargin, CastSecond, CastThird, CastWrapLedAll, CastWrapStarted, CastWrapClose, CastWrapClean,
         LeadChangeHot, CastPassFrontHot, RaceFinishHot, CastFinalLapHot,
+        // Screen match revision 2: the battle on screen.
+        CastOnAirBattle,
         Count
     };
     enum class ESpeech : uint8 { Off, Radio, Broadcast };
@@ -232,7 +234,7 @@ private:
     bool PlayComposed(ECall Kind,int32 Priority,int64 Frame,int32 Car,const FParts& Parts,int32 RepeatSec=0);
     bool CalloutClips(int32 Car,const FCastClip*& Number,const FCastClip*& Surname) const;
     static bool IsUrgentClass(ECall Kind);
-    static bool IsHot(ECall Kind) { return Kind==ECall::CastSpin || Kind>=ECall::LeadChangeHot; }
+    static bool IsHot(ECall Kind) { return Kind==ECall::CastSpin || (Kind>=ECall::LeadChangeHot && Kind<=ECall::CastFinalLapHot); }
     float ClipGain=1.f;
     static int32 ReplyAt(int32 Crew,int32 Cue,int32 K,int32 Female) { return ((Crew*CallCount+Cue)*MaxReplies+K)*2+Female; }
     static int32 NumberAt(int32 Crew,int32 Slot,int32 Female) { return (Crew*NumberSlots+Slot)*2+Female; }
@@ -323,6 +325,15 @@ private:
     bool bLastOffAir=false;
     int32 PitCar=INDEX_NONE;
     int64 PitAt=0, ThirdTick=0;
+    int64 LastOnAirBattleAt=-36000;
+    TMap<int32,int64> OnAirBattleSaid; // pair -> frame last named
+    // Screen match revision 2: broadcast timing is counted in recording frames, not mixer samples, so it
+    // does not depend on the frame rate. A clip the mixer has not finished yet makes the next one wait.
+    int64 ClipEndFrame=-1;
+    bool Busy(int64 Frame) const { return Speech==ESpeech::Broadcast ? Frame<ClipEndFrame : Clip>=0; }
+    const FCastClip* QueuedVoice=nullptr;
+    int32 QueuedClip=INDEX_NONE, QueuedPriority=0;
+    void StartQueued();
     bool bQuietAnalysis=false;
     // Broadcast liveliness (docs/broadcast-liveliness.md). Line crossings and who has led are history, rebuilt
     // after a seek; the rest belongs to one speech session and is never backfilled.
