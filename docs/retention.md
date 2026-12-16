@@ -22,8 +22,9 @@ Budgets alone did not stop regrowth (see Keep-pinned below), so:
 - **QA candidates live in `target/app1/package_Shipping_*` archives.**
   Named hand-mirrors into `dist/` are prohibited; `dist/` holds at most
   current shortcut target + rollback + canonical `RaceSpectator`.
-- **Pins are exact dist dir names, max two** (shortcut target + rollback).
-  Rotate them in the same change that moves the shortcut; never accumulate.
+- **The active Windows shortcut is a live pin**, not a hand-maintained
+  substring. Rotate the explicit rollback pin when moving the shortcut;
+  never accumulate historic release pins.
 - **Clean worktrees are removed at session end** (branch refs survive;
   untracked source is backed up by prune-build). Tracked-dirty trees stay.
 
@@ -51,10 +52,18 @@ Budgets alone did not stop regrowth (see Keep-pinned below), so:
 
 ## Keep-pinned
 
-The pinned set lives in `tools/clean_workspaces.py` (`KEEP_SUBSTRINGS`) and
-can be extended in `build/.keep-workspaces.json`. As of 2026-12-15:
+On Windows, `inventory`, `check` and `prune-dist` read **Race Spectator.lnk**
+from the user and Public Desktop known folders (including a redirected
+Desktop). For each link, protect the exact top-level package containing its
+executable under this checkout's `dist/`. Neither similarly named directories
+nor copies sharing hardlinked files become live pins. A missing, unreadable
+or broken shortcut with no verifiable target blocks pruning with exit code 2.
+Non-Windows runs retain the explicit pin policy.
 
-- `dist/RaceSpectator` (canonical output and current desktop shortcut target, kept by the tool's name check)
+Other pins live in `tools/clean_workspaces.py` and can be extended in
+`build/.keep-workspaces.json`:
+
+- `dist/RaceSpectator` (canonical output, always kept even if the shortcut points elsewhere)
 - `dist/RaceSpectator-formula-pit-stance-1215` (rollback generation)
 - `build/race-speech-generated` (generated English speech-bank staging for
   `package_app.ps1`, pinned via `KEEP_BUILD_TOPS`; pruning it on 2026-12-15
@@ -81,6 +90,10 @@ auto-deleted; see the inventory classes below.
    `REVIEW-*`). Nothing tracked-dirty is ever auto-deleted.
 2. `prune-dist --apply` writes a manifest (file list + SHA-256 of
    exe/dll/pak/utoc/ucas) to `build/retention-manifests/` before deleting.
+   After hashing, it checks the live shortcut and pins **again** before
+   each deletion. A package promoted during hashing is skipped; its manifest
+   alone is not evidence of deletion. Test this without deleting releases:
+   `py -I -B -m unittest discover -s tools -p test_clean_workspaces.py -v`.
 3. Worktrees are removed with `git worktree remove` (never raw `rm` of the
    directory), so git registration stays consistent. Branch refs are kept;
    delete merged branches separately after confirming integration.
