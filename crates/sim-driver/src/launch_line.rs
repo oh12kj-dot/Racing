@@ -1,4 +1,4 @@
-//! First release from a reverse-pace road grid. If a car already occupies the solo line,
+//! First release from a paired grid. If a car already occupies the solo line,
 //! use the visible shoulder to challenge it instead of aiming for its tail.
 //! Follow, yield and braking bounds still apply; the only additional
 //! speed bound protects a closing shoulder. No lane or time is forced.
@@ -7,6 +7,7 @@ use crate::interaction::{IN_PATH_MARGIN_M, Q_OVERLAP_M, SIDE_CLEARANCE_M};
 use crate::lateral::{LaneMerge, LanePath, LateralPath};
 use crate::perception::{PerceivedCar, PerceivedSelf};
 use crate::planner::{offset_transition_length, OffsetPath, A_LONG_BOUND_MPS2};
+use crate::traffic_gate::projected_half_extents;
 use crate::traffic_view::TrafficView;
 use sim_line::PerformanceEnvelope;
 use sim_math::DetMath;
@@ -102,6 +103,42 @@ fn occupied(
     y0.max(y1) >= -pad && y0.min(y1) <= start + pad
 }
 
+/// Ordinary merge strip to screen. Formula requires a blocked, contested lane.
+#[derive(Clone, Copy)]
+pub(crate) enum Slot {
+    Road(Option<(f64, f64)>),
+    Column((f64, f64)),
+}
+
+/// A third car somewhere ahead is not sufficient. Even without adding power,
+/// can our rear clear the first car, and will the next one occupy the same
+/// merge window during the remaining lookahead? This is a reason to choose
+/// a shoulder, not evidence that this shoulder is safe.
+fn covers_return(
+    lead: &PerceivedCar,
+    next: &PerceivedCar,
+    own_l: f64,
+    speed: f64,
+    horizon: f64,
+) -> bool {
+    let closing = speed - lead.s_dot;
+    if closing <= 0.0
+        || lead.s_dot <= 0.0
+        || next.s_dot <= 0.0
+        || next.ds <= lead.ds
+        || speed - next.s_dot <= crate::interaction::SIDE_LOOK_CLOSING_MPS
+    {
+        return false;
+    }
+    let (lead_l, _) = projected_half_extents(lead.half_length, lead.half_width, lead.yaw_rel);
+    let (next_l, _) = projected_half_extents(next.half_length, next.half_width, next.yaw_rel);
+    let clear_at = (lead.ds + own_l + lead_l + crate::interaction::D0_M) / closing;
+    let window = own_l + next_l + speed * START_T_LAG_S;
+    clear_at <= horizon
+        && next.ds + (next.s_dot - speed) * horizon <= window
+        && next.ds + (next.s_dot - speed) * clear_at >= -window
+}
+
 /// Evaluate an alternative to an immediate return to the solo line.
 /// If it fails, ordinary safe-merge permission remains mandatory.
 pub(crate) fn choose(
@@ -111,8 +148,13 @@ pub(crate) fn choose(
     lane: &LanePath,
     envelope: &PerformanceEnvelope,
     reaction: f64,
-    blocked_span: Option<(f64, f64)>,
+    slot: Slot,
 ) -> Option<f64> {
+    let column = matches!(slot, Slot::Column(_));
+    let blocked_span = match slot {
+        Slot::Road(span) => span,
+        Slot::Column(span) => Some(span),
+    };
     let track = obs.track;
     let s = track.wrap_s(own.s);
     let x = lane.x(track, s);
@@ -137,7 +179,29 @@ pub(crate) fn choose(
                     < obs.ego_half_width + c.half_width + IN_PATH_MARGIN_M
         })
         .min_by(|a, b| a.ds.total_cmp(&b.ds))?;
-    let widths = obs.ego_half_width + lead.half_width;
+    let (own_l, own_w) = if column {
+        projected_half_extents(
+            obs.ego_half_length,
+            obs.ego_half_width,
+            own.heading_error + obs.trajectory.heading_offset_at(s),
+        )
+    } else {
+        (obs.ego_half_length, obs.ego_half_width)
+    };
+    let body = |c: &PerceivedCar| {
+        if column {
+            projected_half_extents(c.half_length, c.half_width, c.yaw_rel)
+        } else {
+            (c.half_length, c.half_width)
+        }
+    };
+    let (lead_l, lead_w) = body(&lead);
+    // A column extension is for a real overlapping battle, not a dive
+    // towards a presently clear rear bumper.
+    if column && lead.ds > own_l + lead_l {
+        return None;
+    }
+    let widths = own_w + lead_w;
     let gap = lead.ds - obs.ego_half_length - lead.half_length;
     // Once our nose is already past the rival's centre, this is
     // an existing side-by-side fight, not a new challenge. Leave
@@ -153,17 +217,19 @@ pub(crate) fn choose(
         return None;
     }
     let q = if let Some(span) = blocked_span {
-        // The lead must be the only reason the direct route is unavailable.
+        // The road policy is a one-opponent challenge. The column case
+        // tests each obstruction against the actual alternative path below.
         if (own.t - lead.t) * side < widths + SIDE_CLEARANCE_M
             || lead.yaw_rel.abs() > YAW_LIMIT_RAD
             || speed <= lead.s_dot
-            || !crate::driver::start_merge_clear(
-                speed,
-                obs.ego_half_length,
-                obs.ego_half_width,
-                span,
-                view.relative_cars(track).filter(|car| car.id != lead.id),
-            )
+            || (!column
+                && !crate::driver::start_merge_clear(
+                    speed,
+                    obs.ego_half_length,
+                    obs.ego_half_width,
+                    span,
+                    view.relative_cars(track).filter(|car| car.id != lead.id),
+                ))
         {
             return None;
         }
@@ -181,26 +247,6 @@ pub(crate) fn choose(
     // uses this same length, not a shorter lane-to-shoulder transition.
     let length = offset_transition_length(g.abs(), speed, reaction, envelope);
     let horizon = (length / speed).min(2.5);
-    if view.relative_cars(track).any(|c| {
-        if c.id == lead.id {
-            return false; // the specific side-by-side conflict is tested on the curve below
-        }
-        occupied(
-            &c,
-            speed,
-            (
-                obs.ego_half_length + c.half_length,
-                obs.ego_half_width + c.half_width,
-            ),
-            horizon,
-            (q, g.abs()),
-            gap <= SLOT_S * (speed - lead.s_dot),
-            |ds, y| (y - ref_t(s + ds)) * side,
-        )
-    }) {
-        return None;
-    }
-
     // Check the same easing the planner uses, including the underlying
     // moving column. Its endpoints alone cannot prove that its middle
     // never crosses another lane. Also screen the ordinary way back.
@@ -211,6 +257,65 @@ pub(crate) fn choose(
         target,
     });
     let plan = LateralPath::Lane(chosen);
+    let tracking_error = ((g - current) * side).max(0.0);
+    let mut pressure = false;
+    for c in view.relative_cars(track).filter(|c| c.id != lead.id) {
+        let (other_l, other_w) = body(&c);
+        let space = own_w + other_w;
+        let relative = |ds: f64, y: f64| (y - ref_t(s + ds)) * side;
+        let now = relative(c.ds, c.t);
+        let in_column = column
+            && now.abs() < space + IN_PATH_MARGIN_M
+            && covers_return(&lead, &c, own_l, speed, horizon);
+        pressure |= in_column;
+        let in_merge = column
+            && blocked_span.is_some_and(|span| {
+                !crate::driver::start_merge_clear(
+                    speed,
+                    obs.ego_half_length,
+                    obs.ego_half_width,
+                    span,
+                    std::iter::once(c),
+                )
+            });
+        if !in_merge
+            && !occupied(
+                &c,
+                speed,
+                (own_l + other_l, space),
+                horizon,
+                (q, g.abs()),
+                gap <= SLOT_S * (speed - lead.s_dot),
+                relative,
+            )
+        {
+            continue;
+        }
+        // No other traffic gets this exception. A slower member of the
+        // column must be on the far side for the entire easing, including
+        // the observed lateral drift and current tracking error.
+        let guard = space + SIDE_CLEARANCE_M;
+        if !in_column
+            || c.yaw_rel.abs() > YAW_LIMIT_RAD
+            || now > c.half_width
+            || (own.t - c.t) * side < guard
+        {
+            return None;
+        }
+        let samples = (length / 3.0).ceil() as usize;
+        for k in 0..=samples {
+            let ds = length * k as f64 / samples as f64;
+            let dt = (ds / speed).min(horizon);
+            let drift = relative(c.ds + c.s_dot * dt, c.t + (c.t_dot * dt).clamp(-1.0, 1.0));
+            let held = plan.dt(track, track.wrap_s(s + ds)) * side - tracking_error;
+            if held < now.max(drift) + guard {
+                return None;
+            }
+        }
+    }
+    if column && !pressure {
+        return None;
+    }
     if !can_challenge(
         gap,
         speed,
@@ -227,7 +332,6 @@ pub(crate) fn choose(
     let lead_y1 = side
         * (lead.t + (lead.t_dot * horizon).clamp(-1.0, 1.0)
             - ref_t(s + lead.ds + lead.s_dot * horizon));
-    let tracking_error = ((g - current) * side).max(0.0);
     let upper_speed = |ds: f64| (speed * speed + 2.0 * A_LONG_BOUND_MPS2 * ds).sqrt();
     let return_length = offset_transition_length(q, upper_speed(length), reaction, envelope);
     let end = length + return_length;
@@ -408,6 +512,26 @@ mod tests {
             half_length: 2.3,
             half_width: 1.,
         }
+    }
+
+    #[test]
+    fn only_extend_a_column_that_will_block_the_return_after_real_clearance() {
+        let lead = peer(4.2, 0., 32.);
+        let next = peer(26., 0., 33.);
+        let covers = |a, b, horizon| covers_return(&a, &b, 2.3, 40., horizon);
+        assert!(covers(lead, next, 2.5));
+        // No space to complete the first pass on observed speeds.
+        assert!(!covers(lead, next, 1.));
+        assert!(!covers(peer(4.2, 0., 39.), next, 2.5));
+        // Trailing, distant, escaping, or already behind by the time
+        // we finish passing the first rival: none close the return slot.
+        assert!(!covers(lead, peer(-2., 0., 32.), 2.5));
+        assert!(!covers(lead, peer(60., 0., 33.), 2.5));
+        assert!(!covers(lead, peer(10., 0., 42.), 2.5));
+        assert!(!covers(lead, peer(18., 0., 14.), 2.5));
+        // Stopped and wrong-way cars belong to hazard handling.
+        assert!(!covers(lead, peer(52., 0., 0.), 2.5));
+        assert!(!covers(peer(4.2, 0., -5.), next, 2.5));
     }
 
     #[test]
