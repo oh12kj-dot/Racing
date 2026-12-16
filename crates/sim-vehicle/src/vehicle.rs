@@ -111,6 +111,7 @@ pub struct Vehicle {
     tyre: [TyreMemory; 4],
     powertrain: Powertrain,
     contact_power_loss: f64,
+    standing_slip_feedback: bool,
     applied_power_loss: f64,
     /// タイヤモデルが有効ならそのコンパウンド（構築時に決まり、以後不変）。
     compound: Option<TyreCompoundParams>,
@@ -228,6 +229,7 @@ impl Vehicle {
         Ok(Vehicle {
             powertrain: Powertrain::new(params.engine.idle_rpm),
             contact_power_loss: 0.0,
+            standing_slip_feedback: false,
             applied_power_loss: 0.0,
             params,
             derived,
@@ -293,6 +295,12 @@ impl Vehicle {
     /// Arm first-gear reflected inertia once when placed on the starting grid.
     pub fn prepare_grid_launch(&mut self) {
         self.powertrain.arm_grid();
+    }
+
+    /// Evaluate dry/wet standing launch traction feedback until first upshift.
+    /// No throttle addition or change to this vehicle's mechanical grip.
+    pub fn arm_standing_slip_feedback(&mut self) {
+        self.standing_slip_feedback = true;
     }
 
     /// How the tyres combine slips from now on (a parameter, not a state;
@@ -423,7 +431,7 @@ impl Vehicle {
             return;
         }
 
-        let input = input.sanitized(self.params.drivetrain.gear_ratios.len());
+        let mut input = input.sanitized(self.params.drivetrain.gear_ratios.len());
         let snapshot = self.state.clone();
         let tyre_snapshot = self.tyre;
         let powertrain_snapshot = self.powertrain;
@@ -432,6 +440,14 @@ impl Vehicle {
 
         self.apply_steering(&input, dt);
         let contacts = self.solve_suspension(ground, dt);
+        if self.standing_slip_feedback {
+            // A subsequent pit release or first-gear corner must not re-arm it.
+            if input.gear > 1 || self.powertrain.gear > 1 {
+                self.standing_slip_feedback = false;
+            } else if external.is_empty() {
+                input.throttle = self.locked_launch_throttle(input, &contacts, dt);
+            }
+        }
         let heat = self.solve_wheels(&input, &contacts, dt);
         self.integrate_body(&contacts, external, wake, dt, constraint);
         // 消耗品は `None` なら分岐だけで何も走らない。質量・慣性（積分）は更新前の燃料を使う。
@@ -594,6 +610,89 @@ impl Vehicle {
     // ----------------------------------------------------------------------------------
     // 車輪とタイヤ（サブステップ）
     // ----------------------------------------------------------------------------------
+
+    /// Tire slip feedback at the same 240 Hz update as the delivered torque.
+    /// It cannot grant a throttle increase, touch a braking command, or change
+    /// tyre forces. Evaluate the actual axle torque with a cloned engine state.
+    fn locked_launch_throttle(&self, input: ControlInput, contacts: &[Contact; 4], dt: f64) -> f64 {
+        let requested = input.throttle;
+        if input.brake > 0.0 || requested <= 0.0 || input.clutch > 0.0 || input.gear != 1
+            || self.powertrain.gear != 1 || self.powertrain.shift_timer > 0.0
+            || self.powertrain.limiter_active || self.contact_power_loss > 0.0
+            || !matches!(self.params.drivetrain.layout, crate::params::DrivetrainLayout::Rwd)
+            || !contacts[2..].iter().all(|c| c.grounded)
+        { return requested; }
+        let tyre = &self.params.tyre;
+        let peak = self.derived.kappa_peak;
+        let mut omega = [0.0; 4];
+        let mut error = [0.0; 4];
+        let mut response = [1.0; 4];
+        let mut force_long = [0.0; 4];
+        let scale = |i: usize| match (&self.compound, &self.state.consumables) {
+            (Some(_), Some(c)) => c.tyres[i].grip_factor,
+            _ => 1.0,
+        };
+        let h = dt / f64::from(WHEEL_SUBSTEPS);
+        for i in 2..4 {
+            let c = &contacts[i];
+            let v = c.velocity.dot(c.forward);
+            if v < crate::tyre::LOW_SPEED_BLEND { return requested; }
+            let radius = self.derived.tyre_radius[i];
+            omega[i] = self.state.wheels[i].spin;
+            let allowed_omega = v * (1.0 + peak) / radius;
+            let raw_excess = omega[i] - allowed_omega;
+            // Relaxed slip is the actual model state; raw slip anticipates
+            // overshoot that hasn't reached the relaxed tyre state yet.
+            let relaxed_excess = (self.tyre[i].slip_ratio - peak) * v / radius;
+            error[i] = raw_excess.max(relaxed_excess).max(0.0);
+            response[i] = (tyre.relaxation_length / v).max(dt);
+            if error[i] > 0.0 || i == 2 || error[2] > 0.0 {
+                let mut memory = self.tyre[i];
+                let out = step_tyre(tyre, &self.derived, &TyreInput {
+                    load: self.state.wheels[i].load,
+                    grip: c.grip * scale(i), v_long: v,
+                    v_lat: c.velocity.dot(c.right), spin: omega[i], radius,
+                }, &mut memory, h);
+                force_long[i] = out.force_long;
+            }
+        }
+        if error[2] == 0.0 && error[3] == 0.0 { return requested; }
+        let total = (force_long[2] + force_long[3]).max(0.0);
+        // With the existing force still applied, keep the driven wheel at
+        // tyre peak as the chassis accelerates. Remove excess spin over one
+        // tyre relaxation length, never through the service brakes.
+        let mass = self.effective_mass_inertia().0;
+        let mut torque = [f64::INFINITY; 4];
+        for i in 2..4 {
+            if error[i] == 0.0 { continue; }
+            let r = self.derived.tyre_radius[i];
+            let growth = (1.0 + peak) * total / (mass * r);
+            let omega_dot = growth - error[i] / response[i];
+            torque[i] = force_long[i] * r + self.derived.wheel_inertia[i] * omega_dot;
+        }
+        omega[0] = self.state.wheels[0].spin;
+        omega[1] = self.state.wheels[1].spin;
+        let forecast = |throttle| {
+            let mut p = self.powertrain;
+            let trial = ControlInput { throttle, ..input };
+            step_powertrain(&self.params, &self.derived, &mut p, &trial, &omega,
+                self.state.consumables.and_then(|c| c.fuel_kg), dt, 1.0).wheel_torque
+        };
+        let fits = |throttle| {
+            let axle = forecast(throttle);
+            axle[2] <= torque[2] && axle[3] <= torque[3]
+        };
+        if fits(requested) { return requested; }
+        // Constraint is monotone in nonnegative throttle under normal first
+        // gear drive. Bisection resolution is finer than one pedal percent.
+        let mut lo = 0.0;
+        let mut hi = requested;
+        for _ in 0..8 {
+            let mid = 0.5 * (lo + hi);
+            if fits(mid) { lo = mid; } else { hi = mid; }
+        }
+        lo
+    }
 
     /// タイヤモデルが有効なら、サブステップ平均のスリップ仕事率などを返す。
     fn solve_wheels(
