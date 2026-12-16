@@ -13,6 +13,11 @@ UVenueCrowdAnimation::UVenueCrowdAnimation()
     PrimaryComponentTick.bCanEverTick = false;
 }
 
+namespace
+{
+    constexpr double RiseCm = 40.0;
+}
+
 void UVenueCrowdAnimation::SetMesh(UVenueCrowdMesh* InMesh)
 {
     Mesh = InMesh;
@@ -67,8 +72,8 @@ UVenueCrowdAnimation::FReaction UVenueCrowdAnimation::React(const FPerson& Perso
     const double Excitement = Person.Gain * (1.0 - FMath::Exp(-1.5 * Total));
     const double Turn = ((FVector::UpVector ^ Person.Across) | Person.Along) >= 0.0 ? 1.0 : -1.0;
     const double Yaw = Turn * std::tanh(1.6 * Side) * Excitement;
-    Out.TorsoYaw = 0.30 * Yaw;
-    Out.HeadYaw = 0.45 * Yaw;
+    Out.TorsoYaw = 0.55 * Yaw;
+    Out.HeadYaw = 0.80 * Yaw;
     if (Person.bCheers)
         Out.Cheer = FMath::SmoothStep(Person.CheerThreshold - 0.15, Person.CheerThreshold + 0.15, Excitement);
     return Out;
@@ -242,7 +247,8 @@ bool FVenueCrowdReactionTest::RunTest(const FString&)
         const TArray<FVector> Idle = Rig.Pose(3.0, FVenueCrowdStimulus());
         const FVenueCrowdStimulus Pack = Cars({FVector(1500, 3000, 0), FVector(1500, 3000, 0), FVector(1500, 3000, 0)});
         const TArray<FVector> Right = Rig.Pose(3.0, Pack);
-        TestTrue(TEXT("Raised hand is higher"), Right[2].Z > Idle[2].Z + 20.0);
+        TestTrue(TEXT("Raised hand is higher"), Right[2].Z > Idle[2].Z + 60.0);
+        TestTrue(TEXT("A cheering person rises"), Right[1].Z > Idle[1].Z + 25.0);
         TestTrue(TEXT("Raised hand is toward the track"), Right[2].Y > Idle[2].Y);
         TestTrue(TEXT("Head turns toward a car on +Along"), Right[1].X > Idle[1].X + 2.0);
         const TArray<FVector> Left = Rig.Pose(3.0, Cars({FVector(-1500, 3000, 0), FVector(-1500, 3000, 0)}));
@@ -283,7 +289,7 @@ bool FVenueCrowdReactionTest::RunTest(const FString&)
             Raised += Active[P * 3 + 2].Z > Idle[P * 3 + 2].Z + 15.0;
             Turns.Add(FMath::RoundToInt32((Active[P * 3 + 1].X - Idle[P * 3 + 1].X) * 2.0));
         }
-        TestTrue(FString::Printf(TEXT("Some, not all, raise their arms (%d of 60)"), Raised), Raised >= 4 && Raised <= 24);
+        TestTrue(FString::Printf(TEXT("Some, not all, raise their arms (%d of 60)"), Raised), Raised >= 8 && Raised <= 24);
         TestTrue(FString::Printf(TEXT("The stand does not turn in lockstep (%d distinct)"), Turns.Num()), Turns.Num() >= 8);
         for (const double CarX : {-2000.0, 3000.0, 8000.0})
             for (const FVector& V : Rig.Pose(7.0, Cars({FVector(CarX, 1500, 0), FVector(CarX, 1500, 0), FVector(CarX, 1500, 0)})))
@@ -423,7 +429,7 @@ FBox UVenueCrowdAnimation::GetConservativeLocalBounds() const
                     : (Section.Base[I] - M.Hip).Size();
                 const FVector Extent(Radius);
                 Bounds += M.Hip - Extent;
-                Bounds += M.Hip + Extent;
+                Bounds += M.Hip + Extent + FVector(0, 0, RiseCm);
             }
         }
     }
@@ -473,7 +479,9 @@ void UVenueCrowdAnimation::ApplyPictureTime(double Seconds, const FVenueCrowdSti
             {
                 const double Angle = 0.16 * FMath::Sin(T * (0.55 + 0.11 * FMath::Sin(P * 1.3)) + P * 3.1 + M.Arm)
                                    + 0.08 * FMath::Sin(T * 0.23 + P * 2.0);
-                Arm = FQuat(M.Along, FMath::Lerp(Angle, 2.4 * Reaction.RaiseSign, Reaction.Cheer));
+                // Raised arms wave.
+                const double Raised = (2.6 + 0.35 * FMath::Sin(T * 7.0 + P * 5.0 + M.Arm)) * Reaction.RaiseSign;
+                Arm = FQuat(M.Along, FMath::Lerp(Angle, Raised, Reaction.Cheer));
             }
             for (int32 I = Range.Begin; I < Range.End; ++I)
             {
@@ -489,6 +497,9 @@ void UVenueCrowdAnimation::ApplyPictureTime(double Seconds, const FVenueCrowdSti
                     Normal = Head.RotateVector(Normal);
                 }
                 Positions[I] = M.Hip + Body.RotateVector(Point - M.Hip);
+                // Rising from the seat: the waist stays, everything above it goes up.
+                if (Reaction.Cheer > 0.0 && (M.Arm != 0 || M.Part == 1 || Section.Base[I].Z > M.Hip.Z + 1.0))
+                    Positions[I].Z += RiseCm * Reaction.Cheer;
                 Normals[I] = Body.RotateVector(Normal);
             }
         }

@@ -611,8 +611,8 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
                         const FVector Neck=F.Point(SX,Y-0.55,H+SZ);
                         const int32 Person=CrowdPeople.Add({Hip,F.Along,F.Across,
                             static_cast<uint8>((Mood>>4u)%FVenueCrowdStimulus::Buckets),
-                            0.6f+0.4f*((Mood>>8u)&255u)/255.f, 0.45f+0.5f*((Mood>>16u)&255u)/255.f,
-                            (Mood>>24u)%100u<35u});
+                            0.6f+0.4f*((Mood>>8u)&255u)/255.f, 0.35f+0.45f*((Mood>>16u)&255u)/255.f,
+                            (Mood>>24u)%100u<65u});
                         int8 Part=0;
                         auto PersonPart=[&](int32 Material, int8 Arm, const FVector& Shoulder, auto&& Build)
                         {
