@@ -56,6 +56,11 @@ impl SettlingPath {
             .then_some(SettlingPath { start_s, r5b })
     }
 
+    pub(crate) fn new_handoff(start_s: f64, r5b: R5b) -> Option<Self> {
+        (r5b.outcome == R5bOutcome::HandoffPass && r5b.s0 == 0.0 && start_s.is_finite())
+            .then_some(Self { start_s, r5b })
+    }
+
     /// Handover station (wrapped arc length) [m].
     pub fn start_s(&self) -> f64 {
         self.start_s
