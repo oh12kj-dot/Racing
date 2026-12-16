@@ -34,9 +34,12 @@ class FirstZero(unittest.TestCase):
     for key in ('42/834/2','547197/827/2'):
         v,r,p,_,terminal=self.read(key)
         peer=next(q for q in p if q[0]==1)
-        limit=painted_abreast_horizon(r,v[8]+peer[6])
-        self.assertTrue(2.92<limit<2.93)
-        self.assertGreater(terminal+max(v[5],math.ceil(v[6]*60.)/60.),limit+.8)
+        # TrackFrame mesh s280..470 gives exact paint-to-paint width
+        # 16.00m. Corridor.white_bounds in r already removes nominal
+        # width+safety and cannot be used as the physical road extent.
+        limit=painted_abreast_horizon(16.0,v[8]+peer[6])
+        self.assertTrue(3.30<limit<3.31)
+        self.assertGreater(terminal+max(v[5],math.ceil(v[6]*60.)/60.),limit+.52)
 
  def test_own_and_peer_timestamps_refer_to_distinct_origins(self):
     # Same speed but a younger peer report. Treating both as young

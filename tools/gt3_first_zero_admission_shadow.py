@@ -13,10 +13,9 @@ def native_rows(path):
         # hold-distance,return-length,stock-clear,fresh complete.
         yield np.asarray([float(a) for a in names]),np.asarray(ast.literal_eval(r+']]')),np.asarray(ast.literal_eval('['+p)).reshape((-1,8))
 
-def painted_abreast_horizon(r, half_width_sum, lat_margin=1.0, lateral_accel_allowance=2.0):
+def painted_abreast_horizon(physical_width, half_width_sum, lat_margin=1.0, lateral_accel_allowance=2.0):
     """Permissive upper bound, not a permission to hold until this time."""
-    width=float(np.max(r[:,2]-r[:,1]))
-    lateral_budget=max(0.,width-2.*half_width_sum-lat_margin)
+    lateral_budget=max(0.,physical_width-2.*half_width_sum-lat_margin)
     return math.sqrt(2.*lateral_budget/lateral_accel_allowance)
 
 def sweep(vals,r,p,h,idx):

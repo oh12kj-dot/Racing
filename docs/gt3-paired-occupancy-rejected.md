@@ -155,7 +155,7 @@ original admission/zero unmodified. Holding a prefix is **not** proof that
 the later inherited zero has permission, and the alternative is never
 submitted to the planner. We hold the same measured longitudinal speed
 against all three paths to isolate geometry; we neither accelerate nor
-remove any actual brake. Output checks body/paint, curve and stock-profile
+remove any actual brake. Output applies a deliberately conservative body/centre-band check (the corridor white band is already narrowed), curve and stock-profile
 capacity and relative traffic footprints on one common sampled clock.
 Use the same heading transform atan(tan(reference heading) + offset slope).
 Longer forecasts under the observed velocities and the 2m/s² bounding
@@ -237,12 +237,13 @@ brake yet.
 
 ### Why no long-horizon painted side can certify a genuine fight here
 
-The exact #2 view has at most 13.65 m between paint edges, and the projected
-body half-widths (optimistically unyawed) sum to 2.05 m. Even occupying the
-two outermost lawful positions only allows 11.60 m separation between
-centres. Subtract the pair footprints and ordinary lateral reserve and the
-most that can possibly be tolerated is 8.55 m independently of the lane
-authoring. At common source lead sqrt(8.55) = 2.924 s the uncertainty term
+The native TrackFrame mesh is 16.00 m paint-to-paint at s280..470.
+(13.65 m is the already narrowed Corridor.white_bounds centre band, not
+physical paint.) Two body half-widths sum to 2.05 m. Even the two outermost
+lawful positions permit at most 13.95 m centre separation. Subtract both
+footprints and the ordinary 1m reserve and the largest uncertainty possible
+while still abreast is 10.90 m, independent of lane authoring.
+At common source lead sqrt(10.90) = 3.302 s the uncertainty term
 alone saturates it. The proposed full inherited zero is 3.53–3.73 s after
 decision in these two witnesses; the true uncertainty term is 14.68–16.40 m.
 A nominal alongside pair would therefore need to be separated
