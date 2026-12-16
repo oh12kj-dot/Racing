@@ -5,6 +5,7 @@
 class UMaterialInstanceDynamic;
 class UWorld;
 class UVenueCrowdAnimation;
+class UVenuePaddockActivity;
 struct FTrackGeometry;
 struct FVenueScene;
 struct FVenueCrowdStimulus;
@@ -21,4 +22,5 @@ private:
     TArray<TWeakObjectPtr<UMaterialInstanceDynamic>> LightMaterials;
     int32 LastRedCount = INDEX_NONE;
     TWeakObjectPtr<UVenueCrowdAnimation> CrowdAnimation;
+    TWeakObjectPtr<UVenuePaddockActivity> PaddockActivity;
 };
