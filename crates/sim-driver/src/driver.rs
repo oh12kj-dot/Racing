@@ -1030,6 +1030,18 @@ impl Driver {
                     .then(|| self.perception.preview_delay_ticks() as f64 * SIM_DT),
                 geom_ego_yaw: self.follow_gap_fix.1.then_some(psi_p),
                 road_grid: self.road_grid,
+                gt3_approach: if self.green_prep.enabled && !self.road_grid && self.start_lanes
+                    && obs.track.name() == "Aoyama Ring" && view_fresh && view.is_complete()
+                    && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
+                {
+                    Some(if self.green_prep.wet_return_room {
+                        crate::interaction::Gt3Approach::Wets
+                    } else {
+                        crate::interaction::Gt3Approach::Slicks
+                    })
+                } else {
+                    None
+                },
             };
             gap_fix_used = gap_fix;
             assess_with_fix(

@@ -437,6 +437,31 @@ impl PathCtx<'_> {
         (c.t - self.predicted_ego_t(c.ds)).abs() < self.ego_half_width + hw
     }
 
+    /// Hard, same-lane braking is not evidence that a car ahead will be
+    /// back up to solo pace after the trajectory model's one-second hold.
+    /// Consider only a fast approach with both footprints on our route.
+    fn gt3_compression(
+        &self, c: &PerceivedCar, gap: f64, v: f64, a_brake: f64, decel: f64, grip: Gt3Approach,
+    ) -> bool {
+        let closing = v - c.s_dot;
+        if v <= 40.0 || c.s_dot <= 0.0 || gap <= 0.0
+            || gap >= v * crate::predictive::T_KEEP_BRAKING_S
+            || self.release_predicted == Some(c.id) || decel <= 0.5 * a_brake
+        {
+            return false;
+        }
+        // These are detector thresholds (m/s and m/s^2), not brake or
+        // grip boosts. With less stopping reserve do not wait for the
+        // dry threshold before using the normal braking-distance limit.
+        let hard_closure = match grip {
+            Gt3Approach::Slicks => closing > 6.0 && decel > 8.0,
+            Gt3Approach::Wets => closing > 3.0,
+        };
+        let width = self.ego_half_width + c.half_width;
+        hard_closure && (self.ego_t - c.t).abs() < width
+            && (self.predicted_ego_t(c.ds) - c.t).abs() < width
+    }
+
     /// Bumper gap to `c` [m]: the arc-length difference less both half lengths (the
     /// car's projected on the track axis).
     pub(crate) fn bumper_gap(&self, c: &PerceivedCar) -> f64 {
@@ -464,6 +489,13 @@ pub(crate) fn bumper_gap(c: &PerceivedCar, ego_half_length: f64) -> f64 {
     c.ds - ego_half_length - hl_c
 }
 
+/// Fresh, on-track observations on the expanded GT3 grid only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Gt3Approach {
+    Slicks,
+    Wets,
+}
+
 /// The following-gap corrections of the safety bound (safety bound contract C-d1/C-d2, both
 /// default off). They change only the gap (and the lead's start station) the safety bound of an
 /// in-path or overlapping car is computed from; the in-path relation, the lead and every other
@@ -479,6 +511,8 @@ pub(crate) struct GapFix {
     pub(crate) geom_ego_yaw: Option<f64>,
     /// A long-braking-road-car field has less reserve against rapid compression.
     pub(crate) road_grid: bool,
+    /// Retain the conventional distance bound for measured heavy braking.
+    pub(crate) gt3_approach: Option<Gt3Approach>,
 }
 
 impl GapFix {
@@ -488,6 +522,7 @@ impl GapFix {
         delay_s: None,
         geom_ego_yaw: None,
         road_grid: false,
+        gt3_approach: None,
     };
 
     /// `(c with the corrected ds, corrected bumper gap)` for the safety bound; `(c, gap)`
@@ -873,10 +908,19 @@ pub(crate) fn assess_with_fix(
             && gap_b < v * crate::predictive::T_KEEP_BRAKING_S
             && (ctx.predicted_ego_t(c.ds) - c.t).abs() < ctx.ego_half_width + c.half_width
             && pred.is_some_and(|p| p.model.decel(c.id) > crate::predictive::OWN_BRAKING_DECEL_MPS2);
+        // Keep every observed car in the min-over-peers scan. The
+        // closest car, the engagement peer and the lowest expected cap
+        // may all be different. Never replace a more restrictive cap.
+        let gt3_compression = in_path && overlapping && fix.geom_ego_yaw.is_some()
+            && fix.gt3_approach.is_some_and(|grip| {
+                pred.is_some_and(|p| ctx.gt3_compression(
+                    &c, gap_b, v, a_brake, p.model.decel(c.id), grip,
+                ))
+            });
         let bound = if road_closure {
             let decel = pred.map_or(0., |p| p.model.decel(c.id)).clamp(0.0, 7.0);
             bound.min(safe_speed((c.s_dot - decel * 0.32).max(0.), gap_b, v, a_brake, tau))
-        } else if braking_on_route || compression {
+        } else if braking_on_route || compression || gt3_compression {
             bound.min(safe_speed(c.s_dot, gap_b, v, a_brake, tau))
         } else {
             bound
@@ -1322,6 +1366,31 @@ mod tests {
         }
     }
 
+    #[test]
+    fn gt3_hard_braking_keeps_the_distance_bound_on_the_same_route_only() {
+        let track = track();
+        let zero = |_: f64| 0.0;
+        let mut ctx = offset_ctx(&track, 0.0, &zero, &|_| 30.0);
+        let mut lead = car(12, 56.46, 0.0, 59.59);
+        let dry = Gt3Approach::Slicks;
+        let wet = Gt3Approach::Wets;
+        assert!(ctx.gt3_compression(&lead, 49.23, 68.83, 15.9, 16.64, dry));
+        assert!(safe_speed(59.59, 49.23, 68.83, 15.9, 0.433) < 68.83);
+        assert!(!ctx.gt3_compression(&lead, 49.23, 68.83, 15.9, 3.0, dry));
+        assert!(!ctx.gt3_compression(&lead, 70.0, 68.83, 15.9, 16.64, dry));
+        assert!(!ctx.gt3_compression(&lead, 49.23, 64.0, 15.9, 9.0, dry));
+        assert!(ctx.gt3_compression(&lead, 49.23, 64.0, 11.0, 9.0, wet));
+        assert!(!ctx.gt3_compression(&lead, 49.23, 59.5, 11.0, 9.0, wet));
+        lead.t = 3.5;
+        assert!(!ctx.gt3_compression(&lead, 49.23, 68.83, 15.9, 16.64, dry));
+        lead.t = 0.0;
+        ctx.release_predicted = Some(lead.id);
+        assert!(!ctx.gt3_compression(&lead, 49.23, 68.83, 15.9, 16.64, dry));
+        ctx.release_predicted = None;
+        ctx.planned_t = &|_| 3.5;
+        assert!(!ctx.gt3_compression(&lead, 49.23, 68.83, 15.9, 16.64, dry));
+    }
+
     /// Safety bound contract C-d1/C-d2: off is bitwise the perceived car and gap; the delay
     /// correction moves ds by the relative motion over the delay; the geometry correction is
     /// the mid-line arc less both projected half lengths, and a yawed ego is longer on the axis.
@@ -1335,17 +1404,17 @@ mod tests {
         let (c0, g0) = GapFix::OFF.apply(&ctx, &c, 40.0, gap);
         assert_eq!((c0.ds.to_bits(), g0.to_bits()), (c.ds.to_bits(), gap.to_bits()));
         // Closing at 10 m/s over 0.2 s: 2 m nearer.
-        let dr = GapFix { road_grid: false, delay_s: Some(0.2), geom_ego_yaw: None };
+        let dr = GapFix { delay_s: Some(0.2), ..GapFix::OFF };
         let (c1, g1) = dr.apply(&ctx, &c, 40.0, gap);
         assert!((c1.ds - 18.0).abs() < 1e-12 && (g1 - (gap - 2.0)).abs() < 1e-12, "{c1:?} {g1}");
         // Geometry: the formula, and a yawed ego takes more of the gap.
-        let geom = |psi: f64| GapFix { road_grid: false, delay_s: None, geom_ego_yaw: Some(psi) }.apply(&ctx, &c, 40.0, gap).1;
+        let geom = |psi: f64| GapFix { geom_ego_yaw: Some(psi), ..GapFix::OFF }.apply(&ctx, &c, 40.0, gap).1;
         let kappa = centreline_curvature(&track, 1000.0 + 10.0);
         let want = 20.0 * (1.0 - kappa * 0.75) - EGO_HL - 2.4;
         assert!((geom(0.0) - want).abs() < 1e-9, "{} {want}", geom(0.0));
         assert!(geom(0.1) < geom(0.0));
         // Both: the delay-corrected ds goes into the geometry.
-        let both = GapFix { road_grid: false, delay_s: Some(0.2), geom_ego_yaw: Some(0.0) };
+        let both = GapFix { delay_s: Some(0.2), geom_ego_yaw: Some(0.0), ..GapFix::OFF };
         let (c2, g2) = both.apply(&ctx, &c, 40.0, gap);
         let kappa2 = centreline_curvature(&track, 1000.0 + 9.0);
         assert!((c2.ds - 18.0).abs() < 1e-12);
