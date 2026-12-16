@@ -108,6 +108,8 @@ pub(crate) enum Drive {
     Arrest,
     /// Stay braked at a confirmed divider until the complete manoeuvre has room.
     WaitForGap,
+    /// A settled rollover in protected runoff cannot be driven back to the track.
+    ParkOverturned,
     /// Latched end state: throttle 0, brake 1, steer 0, gear 1.
     Beached,
 }
@@ -211,6 +213,60 @@ enum BackOut {
     Done,
 }
 
+/// About 143 degrees from the local road normal, not a banked or merely side-on car.
+pub(crate) const OVERTURN_UP_DOT: f64 = -0.80;
+
+/// Own-car attitude and motion, with the entire chassis clear of the racing surface.
+#[derive(Clone, Copy)]
+pub(crate) struct OverturnSample {
+    pub(crate) up_dot_ground: f64,
+    pub(crate) angular_speed_sq: f64,
+    pub(crate) speed_sq: f64,
+    pub(crate) vertical_speed: f64,
+}
+
+/// Keep attempting ordinary recovery through a transient roll. Only a car that
+/// stays on its roof in the runoff can give up, and only after braking to rest.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct OverturnWatch {
+    enabled: bool,
+    roof_ticks: u8,
+    parked_ticks: u8,
+    retire: bool,
+}
+
+impl OverturnWatch {
+    fn observe(&mut self, sample: Option<OverturnSample>) -> bool {
+        const ROOF_TICKS: u8 = 60;
+        const PARK_TICKS: u8 = 30;
+        if !self.enabled {
+            return false;
+        }
+        if self.retire {
+            return true;
+        }
+        let Some(s) = sample.filter(|s| s.up_dot_ground <= OVERTURN_UP_DOT) else {
+            self.roof_ticks = 0;
+            self.parked_ticks = 0;
+            return false;
+        };
+        if self.roof_ticks < ROOF_TICKS {
+            if s.angular_speed_sq <= 0.70 * 0.70 && s.vertical_speed.abs() <= 0.40 {
+                self.roof_ticks += 1;
+            } else {
+                self.roof_ticks = 0;
+            }
+        }
+        if self.roof_ticks < ROOF_TICKS {
+            return false;
+        }
+        let stopped = s.speed_sq <= 0.12 * 0.12 && s.angular_speed_sq <= 0.12 * 0.12;
+        self.parked_ticks = if stopped { self.parked_ticks + 1 } else { 0 };
+        self.retire = self.parked_ticks >= PARK_TICKS;
+        true
+    }
+}
+
 /// The rejoin state machine.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Rejoin {
@@ -218,6 +274,7 @@ pub(crate) struct Rejoin {
     pub(crate) close_runoff_escape: bool,
     pub(crate) divider_flagged: bool,
     pub(crate) divider_contact: bool,
+    overturn: OverturnWatch,
     divider_ticks: u32,
     back_out: BackOut,
     turn_origin: Option<(f64, u32)>,
@@ -322,6 +379,41 @@ impl Rejoin {
     /// `(throttle ceiling, gate T blocked)` of the latest tick (read-only telemetry).
     pub fn telemetry(&self) -> (f64, bool) {
         (self.last_command_cap, self.last_blocked)
+    }
+
+    pub(crate) fn enable_overturn_retirement(&mut self) {
+        self.overturn.enabled = true;
+    }
+
+    pub(crate) fn watches_overturn(&self) -> bool {
+        self.overturn.enabled && self.active
+    }
+
+    pub(crate) fn overturned_at_rest(&self) -> bool {
+        self.overturn.retire
+    }
+
+    pub(crate) fn park_overturned(
+        &mut self,
+        sample: Option<OverturnSample>,
+        gravel: bool,
+    ) -> Option<RejoinCommand> {
+        if !self.overturn.observe(sample) {
+            return None;
+        }
+        self.last_blocked = false;
+        self.last_command_cap = 0.0;
+        Some(RejoinCommand {
+            drive: Drive::ParkOverturned,
+            gravel,
+            overlap: false,
+            settle: false,
+            steer: 0.0,
+            speed_cap: 0.0,
+            throttle_cap: 0.0,
+            crawl_power: 0.0,
+            blocked: false,
+        })
     }
 
     /// One tick. `cars` is the ego-relative TrafficView. `None` when no rejoin is active.
@@ -859,6 +951,38 @@ mod tests {
             track,
             corridor,
             trajectory,
+        }
+    }
+
+    #[test]
+    fn requiring_a_settled_roof_then_stationary_brake_hold() {
+        let idle = OverturnSample {
+            up_dot_ground: -0.97,
+            angular_speed_sq: 0.01,
+            speed_sq: 0.01,
+            vertical_speed: 0.02,
+        };
+        let mut watch = OverturnWatch::default();
+        assert!(!watch.observe(Some(idle)), "disabled");
+        watch.enabled = true;
+        for _ in 0..90 {
+            let tumbling = OverturnSample { angular_speed_sq: 1.3, ..idle };
+            let airborne = OverturnSample { vertical_speed: 0.6, ..idle };
+            assert!(!watch.observe(Some(tumbling)));
+            assert!(!watch.observe(Some(airborne)));
+        }
+        for _ in 0..55 {
+            assert!(!watch.observe(Some(idle)));
+        }
+        assert!(!watch.observe(None), "lost footprint clearance resets the witness");
+        let sliding = OverturnSample { speed_sq: 5.0, ..idle };
+        for i in 0..70 {
+            assert_eq!(watch.observe(Some(sliding)), i >= 59);
+            assert!(!watch.retire, "braking in a slide is not retirement");
+        }
+        for i in 0..30 {
+            assert!(watch.observe(Some(idle)));
+            assert_eq!(watch.retire, i == 29);
         }
     }
 

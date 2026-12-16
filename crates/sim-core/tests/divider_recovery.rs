@@ -65,6 +65,8 @@ fn run(
             yaw,
         )
         .unwrap();
+    // Run the independent rollover safeguard alongside the divider path.
+    w.enable_runoff_overturn_retirement();
     let mut out = ResultSample {
         min_clear: f64::INFINITY,
         ..Default::default()
@@ -79,6 +81,7 @@ fn run(
         let v = c.vehicle.state();
         let input = w.last_tick_inputs()[0];
         assert_eq!(v.recovered_steps, 0);
+        assert!(!w.driver(id).unwrap().overturned_at_rest());
         assert!(v.velocity.length().is_finite());
         if input.gear < 0 {
             out.first_reverse.get_or_insert(k);
