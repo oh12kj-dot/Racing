@@ -1738,6 +1738,57 @@ impl Driver {
                     t_line,
                     crossing,
                 );
+                // Diagnostic-only shadow: the legacy line closure and
+                // the same speed law fed a real paired-route occupancy tube.
+                static YIELD_TUBE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+                if *YIELD_TUBE.get_or_init(|| std::env::var_os("RACING_TRACE_PAIRED_YIELD").is_some())
+                    && paired_start && !self.centre_grid && !self.road_grid
+                    && view_fresh && view.is_complete() && obs.sim_tick % 3 == 0
+                {
+                    if let (Some((_, id)), Some((_, path @ crate::lateral::LateralPath::Lane(lane)))) =
+                        (result, self.planner.lateral_path())
+                    {
+                        if let Some(merge) = lane.merge {
+                            if let Some(peer) = view.car(id, obs.track) {
+                                let clock = view.snapshot().age_ticks().unwrap_or(0) as f64 * crate::SIM_DT;
+                                let reach_time = (clock+self.model.reaction_time).max(START_T_LAG_S);
+                                let side = -(peer.t-perceived.t).signum();
+                                let mag = lane.g(merge.x_m).0.abs();
+                                let (hl,hw)=crate::traffic_gate::projected_half_extents(
+                                    obs.ego_half_length,obs.ego_half_width,
+                                    perceived.heading_error+obs.trajectory.heading_offset_at(s_p));
+                                let err = perceived.t-t_line(0.)-path.dt(obs.track,s_p);
+                                let phase = |s:f64| {
+                                    let u=((lane.x(obs.track,s)-merge.x_m)/merge.l_m).clamp(0.,1.);
+                                    let f=u*u*u*(10.+u*(-15.+6.*u));
+                                    side*mag*f*(1.-f)
+                                };
+                                let own = |s:f64| obs.trajectory.t_at(s)+path.dt(obs.track,s)+err;
+                                let trace = (0..=36).map(|j| {
+                                    let dt=0.025*j as f64;
+                                    let at=obs.track.wrap_s(s_p+v*(clock+dt));
+                                    let q=own(at);
+                                    let y=q+phase(at)-phase(s_p);
+                                    let old=peer.t+peer.t_dot*(clock+dt);
+                                    let car_s=peer.ds+(peer.s_dot-v)*(clock+dt);
+                                    let (lo,hi)=obs.corridor.white_bounds(at);
+                                    [dt,car_s,q,y,old,lo,hi]
+                                }).collect::<Vec<_>>();
+                                let raw=|c:crate::perception::PerceivedCar|
+                                    (c.id+1,c.ds,c.t,c.s_dot,c.t_dot,c.half_length,c.half_width,c.yaw_rel);
+                                let shape = start_yield(perceived.t,v,obs.ego_half_length,obs.ego_half_width,
+                                    view.relative_cars(obs.track),
+                                    |ds| {let at=obs.track.wrap_s(s_p+ds);own(at)+phase(at)-phase(s_p)},None);
+                                let aligned = start_yield(perceived.t,v,obs.ego_half_length,obs.ego_half_width,
+                                    view.relative_cars(obs.track),t_line,Some(ego_t_dot));
+                                eprintln!("yield_tube,{},{},{:.7},{:.7},{:.7},{:.7},{:.7},{:.7},{:.7},{:.7},{:.7},{:.7},{:.7},{:.7},{:.7},{:?},{:?},{:?},{:?},{:?}",
+                                    obs.sim_tick,obs.ego_id+1,s_p,perceived.t,v,clock,reach_time,hl,hw,interaction.v_safe,
+                                    obs.ego_half_length,obs.ego_half_width,ego_t_dot,t_line(peer.ds),self.model.reaction_time,
+                                    result,shape,aligned,raw(peer),trace);
+                            }
+                        }
+                    }
+                }
                 // The legacy coasting waiver forecasts a solo-line
                 // return only. A challenge keeps ordinary brake authority.
                 if paired_start && shoulder.is_none() {
