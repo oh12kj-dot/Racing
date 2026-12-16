@@ -1734,6 +1734,52 @@ impl Driver {
                         )
                     });
                 }
+                // This legacy yield predicts a neighbour travelling to the
+                // solo line, not the envelope of our already committed merge.
+                // Do not replace it with throttle: only coast while an open,
+                // physically separate corridor is verified by current traffic.
+                if !yield_is_parallel && paired_start && shoulder.is_none()
+                    && gap_fix_used.paired_compression
+                    && intent.avoidance.is_none() && interaction.v_safe >= v
+                {
+                    yield_is_parallel = result.is_some_and(|(cap, id)| {
+                        cap < v
+                            && self.planner.lateral_path().is_some_and(|(_, path)| {
+                                let crate::lateral::LateralPath::Lane(lane) = path else {
+                                    return false;
+                                };
+                                if lane.merge.is_none() {
+                                    return false;
+                                }
+                                let err = perceived.t - (obs.trajectory.t_at(s_p) + path.dt(obs.track, s_p));
+                                let ego_yaw = wrap_angle(perceived.heading_error
+                                    + obs.trajectory.heading_offset_at(s_p));
+                                let ego_extent = crate::traffic_gate::projected_half_extents(
+                                    obs.ego_half_length, obs.ego_half_width, ego_yaw,
+                                );
+                                let cars = || view.relative_cars(obs.track);
+                                cars().find(|c| c.id == id).is_some_and(|peer| {
+                                    opening_merge_coast_clear(
+                                        v, ego_extent, &peer, cars, |dt| {
+                                            let at = obs.track.wrap_s(s_p + v * dt);
+                                            let planned = obs.trajectory.t_at(at) + path.dt(obs.track, at) + err;
+                                            let measured = perceived.t + ego_t_dot * dt;
+                                            // Uncertainty covers imperfect tracking, yaw and
+                                            // acceleration. Require the whole footprint on paint.
+                                            let pad = 0.12 + 1.25 * dt * dt;
+                                            let lo = planned.min(measured) - pad;
+                                            let hi = planned.max(measured) + pad;
+                                            let extra = (ego_extent.1 - obs.ego_half_width).max(0.0);
+                                            [-ego_extent.0, 0.0, ego_extent.0].into_iter().all(|ds| {
+                                                let (right, left) = obs.corridor.white_bounds(obs.track.wrap_s(at + ds));
+                                                lo - extra >= right && hi + extra <= left
+                                            }).then_some((lo, hi))
+                                        },
+                                    )
+                                })
+                            })
+                    });
+                }
                 result
             } else {
                 None
@@ -3754,6 +3800,39 @@ where
         })
 }
 
+/// The leader is opening, and neither continuing today's measured heading
+/// nor tracking the committed merge can hit any observed vehicle's body.
+fn opening_merge_coast_clear<I>(
+    speed: f64,
+    (ego_l, ego_w): (f64, f64),
+    peer: &crate::perception::PerceivedCar,
+    cars: impl Fn() -> I,
+    sweep: impl Fn(f64) -> Option<(f64, f64)>,
+) -> bool
+where
+    I: Iterator<Item = crate::perception::PerceivedCar>,
+{
+    if peer.s_dot - speed <= 0.5 {
+        return false;
+    }
+    (0..=10).all(|i| {
+        let dt = 0.05 * f64::from(i);
+        let Some((lo, hi)) = sweep(dt) else { return false };
+        cars().all(|c| {
+            let (l, w) = crate::traffic_gate::projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+            let dv = c.s_dot - speed;
+            let ds = c.ds + dv * dt;
+            let t = c.t + c.t_dot * dt;
+            let lat_pad = 0.45 + c.t_dot.abs() * 0.025 + 1.25 * dt * dt;
+            // Include half a sample and ordinary relative deceleration.
+            let lon_pad = 0.6 + dv.abs() * 0.025 + 5.0 * dt * dt;
+            ds.abs() > ego_l + l + lon_pad
+                || t < lo - (ego_w + w + lat_pad)
+                || t > hi + (ego_w + w + lat_pad)
+        })
+    })
+}
+
 /// APP1 fix S8/S8a: the start-phase yield of a trailing car (only at `v >= 30 m/s`), `(speed cap, car id)` of the most
 /// restrictive car ahead within `0 < ds <= L + v T_ACC + extra` that is not beside the ego and
 /// must cross the ego's lateral position to reach the line (`t_line(ds)`): it is followed at the
@@ -3880,6 +3959,29 @@ mod start_yield_tests {
         assert!(!launch_parallel_sweep_clear(v, (2.3, 1.0), &beside, || [beside, slow_ahead].into_iter(), away));
         let pinches = |dt| (dt < 0.75).then_some((-6.3, -4.5));
         assert!(!launch_parallel_sweep_clear(v, (2.3, 1.0), &beside, || [beside].into_iter(), pinches));
+    }
+
+    #[test]
+    fn committed_opening_merge_coasts_only_in_separate_occupied_space() {
+        let v = 41.7;
+        let extent = (2.3, 1.0);
+        let opening = car(1, 2.83, 5.43, 47.8);
+        let committed = |_| Some((-0.5, 0.30));
+        assert!(opening_merge_coast_clear(v, extent, &opening, || [opening].into_iter(), committed));
+
+        let mut closing = opening;
+        closing.s_dot = 40.0;
+        assert!(!opening_merge_coast_clear(v, extent, &closing, || [closing].into_iter(), committed));
+        let mut crossing = opening;
+        crossing.t_dot = -8.0;
+        assert!(!opening_merge_coast_clear(v, extent, &crossing, || [crossing].into_iter(), committed));
+        let front = car(2, 10.0, 0.3, 29.0);
+        assert!(!opening_merge_coast_clear(v, extent, &opening, || [opening, front].into_iter(), committed));
+        let rear = car(3, -8.0, -0.2, 47.0);
+        assert!(!opening_merge_coast_clear(v, extent, &opening, || [opening, rear].into_iter(), committed));
+        assert!(!opening_merge_coast_clear(v, extent, &opening, || [opening].into_iter(), |dt| {
+            (dt < 0.35).then_some((-0.5, 0.30))
+        }));
     }
 
     /// APP1 S8: the pole ahead in the other lane must cross the trailing car's lane to reach
