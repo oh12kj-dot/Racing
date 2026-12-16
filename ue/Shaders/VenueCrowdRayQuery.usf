@@ -1,0 +1,21 @@
+#include "/Engine/Public/Platform.ush"
+
+RaytracingAccelerationStructure CrowdScene;
+RWStructuredBuffer<float2> Hits;
+float4 RayOffsets;
+
+[numthreads(4, 1, 1)]
+void MainCS(uint3 ThreadId : SV_DispatchThreadID)
+{
+    const uint Index = ThreadId.x;
+    RayDesc Ray;
+    Ray.Origin = float3(0, RayOffsets[Index], 0);
+    Ray.Direction = float3(1, 0, 0);
+    Ray.TMin = 0.01;
+    Ray.TMax = 1000.0;
+    RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> Query;
+    Query.TraceRayInline(CrowdScene, RAY_FLAG_NONE, 0xff, Ray);
+    while (Query.Proceed()) {}
+    Hits[Index] = Query.CommittedStatus() == COMMITTED_TRIANGLE_HIT
+        ? float2(Query.CommittedRayT(), Query.CommittedInstanceID()) : float2(-1, -1);
+}

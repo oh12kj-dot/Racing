@@ -200,3 +200,12 @@ S5 の調整値、S6、G1〜G3 は未完。短縮レースの結果は診断用�
 ## Git
 
 作業ブランチ `claude/app1-g0`（`codex/racing-mj1-eight-race-validation` の 84142e89 から分岐、既定は master）。push しない。reset/rebase しない。
+
+## 観客専用描画経路（2026-12-16、受け入れ済み・master 未統合）
+
+- ブランチ `t3/isolate-spectator-render-load`。`UVenueCrowdMesh` / `FCrowdSceneProxy`（VenueCrowdMesh.cpp/.h、ue/Shaders/VenueCrowdRayQuery.usf）が PMC を置き換え、全材質セクションを同一スナップショットで位置・タンジェントのみ更新し、RT は BLAS を refit する。
+- 検証: Editor 自動試験 RaceSpectator.Crowd.{Cost,PictureTime,RenderLifecycle,HWRTGeometry} 成功（DX12 HWRT。HWRTGeometry は実 BLAS の旧位置 miss／新位置 hit／再登録／逆シークを GPU 読み戻しで確認）。独立レビューは境界表示の指摘を修正後に再レビュー通過。
+- Shipping 性能（隔離環境、5組交互）: 通常再生の frame p95 中央値 近景 13.85→11.97 ms、遠景 13.76→12.34 ms。停止中の遠景は候補が約 +0.2〜0.4 ms 遅い。原因は未特定（RT 経路に局在、bAllowUpdate 仮説は否定）。ユーザーが許容して受け入れ（2026-12-16）。
+- 未実証: RT 経路の材質バインディング。HWRTMaterial 試験は枠組みが黒を返す（標準 PMC でも同じ）ため Disabled。コード上は描画と同じ MaterialRenderProxy を使用。
+- 詳細: target/crowd-isolated-2d2d2ff2882b45188fc86948002ca397/verification-resume-20261216.md
+- 次: master への統合（ユーザー指示待ち）。

@@ -7,7 +7,7 @@
 		{
 			"Name": "RaceSpectator",
 			"Type": "Runtime",
-			"LoadingPhase": "Default"
+			"LoadingPhase": "PostConfigInit"
 		}
 	],
 	"Plugins": [

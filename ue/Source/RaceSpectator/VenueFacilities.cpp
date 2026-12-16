@@ -699,16 +699,15 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
     }
     UVenueCrowdAnimation* Crowd=NewObject<UVenueCrowdAnimation>(Actor,TEXT("CrowdAnimation"));
     CrowdAnimation=Crowd;
-    UProceduralMeshComponent* CrowdMesh=NewObject<UProceduralMeshComponent>(Actor,TEXT("Crowd"));
+    UVenueCrowdMesh* CrowdMesh=NewObject<UVenueCrowdMesh>(Actor,TEXT("Crowd"));
     CrowdMesh->SetupAttachment(Mesh);
     CrowdMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    CrowdMesh->RegisterComponent();
     Crowd->SetMesh(CrowdMesh);
     for (int32 I=0; I<Finishes; ++I)
     {
         const FBatch& B=CrowdBatch[I];
         if (B.Vertices.IsEmpty()) continue;
-        CrowdMesh->CreateMeshSection_LinearColor(I,B.Vertices,B.Indices,B.Normals,{}, {},{},false);
+        CrowdMesh->AddSection(I,B.Indices,B.Vertices,B.Normals);
         UMaterialInstanceDynamic* M=UMaterialInstanceDynamic::Create(Master,CrowdMesh);
         M->SetVectorParameterValue(TEXT("BaseColor"),Colors[I]);
         M->SetScalarParameterValue(TEXT("Roughness"),0.88f);
@@ -716,6 +715,8 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
         CrowdMesh->SetMaterial(I,M);
         Crowd->AddSection(I,B.Vertices,B.Normals,CrowdMotions[I]);
     }
+    CrowdMesh->SetMotionBounds(Crowd->GetConservativeLocalBounds());
+    CrowdMesh->RegisterComponent();
     Crowd->RegisterComponent();
     UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP venue facilities boxes=%d grandstands=2 gantry_s=%.3f"),
         static_cast<int32>(Boxes),S);
