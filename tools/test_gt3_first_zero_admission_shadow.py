@@ -2,7 +2,7 @@ import json,math
 import unittest
 from pathlib import Path
 import numpy as np
-from gt3_first_zero_admission_shadow import sweep
+from gt3_first_zero_admission_shadow import painted_abreast_horizon,sweep
 
 class FirstZero(unittest.TestCase):
  @classmethod
@@ -29,6 +29,14 @@ class FirstZero(unittest.TestCase):
     a=sweep(v,r,p,terminal,0); b=sweep(v,r,p,terminal,2)
     self.assertGreater(min(a[:5]),0); self.assertGreater(min(b[:5]),0)
     self.assertEqual((a[-1],b[-1]),(0.,0.))
+
+ def test_entire_return_tube_exceeds_any_painted_abreast_width(self):
+    for key in ('42/834/2','547197/827/2'):
+        v,r,p,_,terminal=self.read(key)
+        peer=next(q for q in p if q[0]==1)
+        limit=painted_abreast_horizon(r,v[8]+peer[6])
+        self.assertTrue(2.92<limit<2.93)
+        self.assertGreater(terminal+max(v[5],math.ceil(v[6]*60.)/60.),limit+.8)
 
  def test_own_and_peer_timestamps_refer_to_distinct_origins(self):
     # Same speed but a younger peer report. Treating both as young

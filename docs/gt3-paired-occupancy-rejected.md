@@ -234,3 +234,22 @@ native speed bounds and choose an already-proved non-increasing-risk path,
 not restart a shaping sweep. With no independently verified useful native
 candidate this remains a design requirement; do not steer or pre-empt
 brake yet.
+
+### Why no long-horizon painted side can certify a genuine fight here
+
+The exact #2 view has at most 13.65 m between paint edges, and the projected
+body half-widths (optimistically unyawed) sum to 2.05 m. Even occupying the
+two outermost lawful positions only allows 11.60 m separation between
+centres. Subtract the pair footprints and ordinary lateral reserve and the
+most that can possibly be tolerated is 8.55 m independently of the lane
+authoring. At common source lead sqrt(8.55) = 2.924 s the uncertainty term
+alone saturates it. The proposed full inherited zero is 3.53–3.73 s after
+decision in these two witnesses; the true uncertainty term is 14.68–16.40 m.
+A nominal alongside pair would therefore need to be separated
+longitudinally by approximately 29.1–30.8 m at the terminal sweep. This
+explains the failure even after measured brake/geometry improvements: the
+long blind interval is structurally hostile to validating true battles.
+It does not mean the next six frames are inherently dangerous and it does
+not mean shortening the check grants a safe fallback. Robust change must
+maintain a feasible continuation or risk-reducing braking branch at every
+decision, with the current path and its pedal constraint committed together.
