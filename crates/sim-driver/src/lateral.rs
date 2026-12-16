@@ -291,6 +291,27 @@ impl LanePath {
         LanePath { s0, t_lane, length: track.length(), lapped: false, paired_start, samples, gs, merge: None }
     }
 
+    // Diagnostic decomposition for the existing ordinary Paired lane.
+    pub(crate) fn diag_paired_authoring(&self, track:&Track, trajectory:&Trajectory,
+        corridor:&Corridor, half_width:f64, at:f64) -> [f64;10] {
+        let base = |s| {
+            let (r,l) = corridor.limit_bounds(s);
+            let (lo,hi)=(r+LANE_PAIR_HALF_M+half_width+LANE_MARGIN_M,l-LANE_PAIR_HALF_M-half_width-LANE_MARGIN_M);
+            let line=trajectory.t_at(s);
+            let centre=if lo<=hi {line.clamp(lo,hi)} else {0.5*(lo+hi)};
+            (centre,line,lo,hi,r,l)
+        };
+        let d=self.t_lane-base(self.s0).0;
+        let (centre,line,c_lo,c_hi,r,l)=base(at);
+        let from_start=track.signed_delta_s(0.0,at);
+        let u=((from_start-AOYAMA_PAIRED_TURN_EXIT_S)/AOYAMA_PAIRED_BLEND_M).clamp(0.,1.);
+        let q=u*u*u*(10.-15.*u+6.*u*u);
+        let raw=self.t_lane*(1.-q)+(centre+d)*q;
+        let (lo,hi)=(r+half_width+LANE_MARGIN_M,l-half_width-LANE_MARGIN_M);
+        let lane=if lo<=hi {raw.clamp(lo,hi)} else {0.5*(lo+hi)};
+        [line,c_lo,c_hi,centre,d,raw,lo,hi,lane,self.lane_t(self.x(track,at))]
+    }
+
     pub(crate) fn paired_hold(&self, track: &Track, s: f64) -> bool {
         self.paired_start
             && self.merge.is_none()

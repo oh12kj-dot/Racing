@@ -1262,6 +1262,18 @@ impl Planner {
                     }).collect::<Vec<_>>();
                     eprintln!("world_curv7,{tick},{s:.6},{exact:.8},{:?},{:?},{:?}",lane.merge,
                         [geometry(exact,0.05),geometry(exact,0.25),geometry(exact,1.),geometry(exact,3.)],mesh);
+                    if tick==1560 || tick==1680 {
+                        let points=(0..=260).map(|j| {
+                            let st=825.+j as f64;
+                            let at=track.wrap_s(st);
+                            let f=track.frame_at(at);
+                            let y=trajectory.t_at(at)+native.dt(track,at);
+                            let road=lane.diag_paired_authoring(track,trajectory,corridor,self.ego_half_width,at);
+                            ([st,y,f.position.x,f.position.z,f.lateral.x,f.lateral.z,f.curvature,
+                                native.kappa_path(track,trajectory,at),geometry(at,0.25),f.width_left,f.width_right],road)
+                        }).collect::<Vec<_>>();
+                        eprintln!("authored7,{tick},{:?}",points);
+                    }
                 }
             }
         }
