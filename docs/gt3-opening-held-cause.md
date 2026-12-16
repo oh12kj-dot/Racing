@@ -171,3 +171,42 @@ a later #7/#9 58.48kN hit at +133.55, and fails stock badly.
 The remaining question is genuine observed downstream connectivity
 between an offered route and its controlled alternative, not
 finding a better static margin at the existing blocked return.
+
+## Independent #9-type smaller opening counterfactual
+
+We did not re-use the braking-setup veto. Starting at published
+2ae200e7, the exact P52 opening was replayed with a physically motivated
+forward-shoulder reserve (same camera/driver, observed braking response,
+raw current tracking, no rank or identification policy). In dry 40493
+the condition admits #9's actual overlap against #8, centre 4.449m
+ahead and closing 10.24m/s. On that same frame the alternative shoulder
+already occupied by #17 ahead of #19 has 22.22m longitudinal room vs
+26.92m required with response, so the #19 expansion is vetoed. The live
+#9 continuation is preserved; at +15.4s ordinary blocked forward bound
+159.0km/h is no longer binding.
+
+One grant is already enough to expose the problematic late state.
+The exact event chain has #9 first diverging +15.4, #8 +16.0,
+#10 +16.2, #12 +16.8, #14 +17.2, #16 +17.6. The closing
+#19 alternative isn't needed for the terminal queue. At +90.4,
+the same later #16 pose as broad P52 persists (s3484.856, v59.798,
+target60.486, infinite forward bound and zero throttle), under
+EngagementAbort while the raw trajectory is drifting outward.
+The candidate returns to an actual rear yield at +90.6, then resumes
+pace only after a legal corridor opens. Multiple following cars build
+a 5.4s train. Total triplets +45..135s: 0.2 s stock vs 7.4 s.
+Hard count stays 2, but new #18/#20 contact 69.89 kN at +102.517
+shows a displaced failure. Opening-only patch not qualified.
+
+A separate shared-controller design should treat current lane reserve
+and alternative re-entry as two decisions. Use the planner's exact
+path transaction with curvature/steering, occupancy, paint and brake
+tube before extending an owned move; reserve a recoverable end state,
+re-evaluate that same tube instead of arbitrarily retaining a scalar
+offset behind a new solo-line reference, and preserve the ordinary
+safety braking and current higher-priority evasive path on failure.
+If neither candidate can remain legal, do not promise pace or use a
+lower side-traffic margin to get one. Compare against existing valid
+passed and blocked examples independently before pairing an opening.
+This is not a tested new policy or a claim that every race can avoid
+ordinary mistakes and collisions.
