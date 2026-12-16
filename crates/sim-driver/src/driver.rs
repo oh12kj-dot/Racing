@@ -1680,7 +1680,7 @@ impl Driver {
                 }));
             static TRACE_RETURN7: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
             if *TRACE_RETURN7.get_or_init(||std::env::var_os("RACING_TRACE_RETURN7").is_some())
-                && obs.ego_id == 6 && (1490..1690).contains(&obs.sim_tick)
+                && obs.ego_id == 6 && ((1490..1690).contains(&obs.sim_tick) || matches!(obs.sim_tick, 120|240|480|660|810|900|960|1020|1080|1140|1200|1260|1320|1380|1440))
                 && obs.sim_tick%6==0
             {
                 if let Some((_,crate::lateral::LateralPath::Lane(lane)))=self.planner.lateral_path() {
@@ -2035,7 +2035,7 @@ impl Driver {
         self.controller.set_tyre_save(tyre_save);
         static TRACE_HORIZON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         if *TRACE_HORIZON.get_or_init(||std::env::var_os("RACING_TRACE_HORIZON7").is_some()) && obs.ego_id==6 {
-            self.planner.diag_horizon_tick = ((900..1850).contains(&obs.sim_tick) && obs.sim_tick%3==0).then_some(obs.sim_tick);
+            self.planner.diag_horizon_tick = (((900..1850).contains(&obs.sim_tick) && obs.sim_tick%3==0) || obs.sim_tick==120 || obs.sim_tick==660).then_some(obs.sim_tick);
             if self.planner.diag_horizon_tick.is_some() {
                 let q=self.planner.lateral_path().map(|(o,p)|(o,p.as_offset_path()));
                 let vista=view.relative_cars(obs.track).filter(|c|c.ds.abs()<40.).map(|c|

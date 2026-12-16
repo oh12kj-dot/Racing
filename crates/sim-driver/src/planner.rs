@@ -1237,7 +1237,7 @@ impl Planner {
             let path=self.lateral.map(|p| (p.as_offset_path(),p.is_complete(track,s),p.dt(track,s),p.dt1(track,s),p.dt2(track,s)));
             eprintln!("horizon7,{tick},{s:.6},{:.6},{v:.6},{v_cap_eff:.6},{v_horizon:.6},{v_path_cap:.6},{:?},{:?},{:?}",
                 perceived.t,self.owner,path,horizon_witness);
-            if (1530..1690).contains(&tick) && tick%6==0 {
+            if ((1530..1690).contains(&tick) && tick%6==0) || tick==120 || tick==660 {
                 if let Some(LateralPath::Lane(lane))=self.lateral {
                     let native=LateralPath::Lane(lane);
                     let world=|st:f64| {
@@ -1262,9 +1262,10 @@ impl Planner {
                     }).collect::<Vec<_>>();
                     eprintln!("world_curv7,{tick},{s:.6},{exact:.8},{:?},{:?},{:?}",lane.merge,
                         [geometry(exact,0.05),geometry(exact,0.25),geometry(exact,1.),geometry(exact,3.)],mesh);
-                    if tick==1560 || tick==1680 {
-                        let points=(0..=305).map(|j| {
-                            let st=780.+j as f64;
+                    if tick==1560 || tick==1680 || tick==120 || tick==660 {
+                        let (mesh_begin,mesh_steps)=if tick<=660 {(lane.s0, (1085.+track.length()-lane.s0).ceil() as usize)} else {(780.,305)};
+                        let points=(0..=mesh_steps).map(|j| {
+                            let st=mesh_begin+j as f64;
                             let at=track.wrap_s(st);
                             let f=track.frame_at(at);
                             let y=trajectory.t_at(at)+native.dt(track,at);

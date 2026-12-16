@@ -90,3 +90,56 @@ The literal 526 postmortem trace adds passive probes only; both dry
   exacerbated by the independently observed upstream lane
   preview geometry. Do not loosen generic brake priority.
 
+
+### Construct from native grid, not during the s813 emergency
+
+The exact passive green-to-29s output remains byte-identical to the already
+frozen no-probe rows for both stock 526a9c77 (3,480 rows, SHA-256
+3013e669ba213e9cfdfd55fde01c34cfe43d84ce5b2a6a5103e15220cecfe3d7)
+and the rejected opt-in (same rows, SHA-256
+029dddc6f28b6390c7f2e388a7fe7b179a4045364e1c343272d92af9f724fd73).
+The mesh comes from the native Paired grid slot stored in #7 before the
+first bend; it unwraps the grid across s=0 and ends at s1085. This is not the
+old staggered route. Both proposals keep the native row slot, the fixed hold
+through s280, the same 180 m start easing, a no-op fallback, and apply only
+the 5 m table delta through the native Catmull-Rom basis. They do not change
+who may return nor suppress ordinary braking.
+
+* Independent road-constrained smoothing for each side reproduces the
+  local smoother curvature and paint margin, but compresses pair spacing
+  from 4.236 to 3.649 m during blend, then as low as 2.990 m downstream.
+  Do not treat the nominal footprints as independently occupyable.
+* A common centre confined to the intersection of both centred white-body
+  bounds preserves 4.236 m nominal spacing and initial hold exactly. Native
+  G5/42 #7 at s344.63 has same-pose response margin -0.126 to +0.090 m;
+  at s388.19 +0.457 to +1.010. However s304.56 remains independently occupied
+  by #4 with -0.137 m protected margin; in the opt-in state s434.21 and
+  s480.87 still fail the conservative physical screen (-0.220/-0.202 m even
+  with ordinary buffers removed). These are predicted swept envelopes on
+  common observed clocks, not actual future impacts.
+* The constant common-centre smoothing budget must fit both lanes along
+  the trajectory. Native headings and 5 m table resampling of the resulting
+  rigid pair still give left peak curvature .01355 1/m at the former kink
+  and right .03351 1/m, with yawed paint positive for the audited knot
+  (+4.486/+0.231 m), not a license to run it at the existing speed. Starting
+  from the last high-speed native #7 state at s813.52, the rightward/leftward
+  pair-preserving correction recorded 13.41 m/s² equivalent brake demand
+  on the actual left trajectory and an occupied #4 sweep by .983 s upon
+  pairing that nominal speed schedule. The geometry certificate does not
+  constitute achievable braking or certified avoidance. No threshold or
+  actuator was changed.
+* At the white-corridor clamp, the actual outer route changes .239 m over
+  s950–955; it changes .146 m over s951–954. The hard shared centre switches
+  from the width bound to the solo trajectory between s951 and s952; the
+  actual geometry and the native path-curvature estimate agree. Keep the
+  stock speed cap on that path. The operational brake issue (#9/#6) is not
+  a missing nearest peer, and is outside this geometry shadow.
+* In the full rejected trial finishers were 24/24 on each arm. Classified
+  race time 467.70 to 466.13 s; passes 12 to 10; peak 157.56 to 119.34 kN and
+  hard car-ticks remained 12. Fast-profile <60 exposure 82.6 to 65.6 car-s;
+  opening connected <70 queue changed 14.2 to 13.2 s and longest 9.2 to
+  7.0 s. Centre-off 40.75 to 44.20 car-s, protected-edge 209.92 to 230.67.
+  A new 119.34 kN #9/#6 contact near +28.02 s is not acceptable just because
+  aggregate exposure fell. Neither initial smoothing construction avoids
+  exposing an unresolved positive/negative traffic certification tradeoff
+  without changing the zero-merge owner. This remains diagnosis only.

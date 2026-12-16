@@ -96,7 +96,7 @@ def side_fit(f, base, smooth, row, own_half=(2.2575118,1.0260878), hmax=None, or
                 lh=L*abs(math.cos(psi))+W*abs(math.sin(psi))
                 wh=W*abs(math.cos(psi))+L*abs(math.sin(psi))
                 u=a*a
-                g=abs(ds+(sv-v)*a)-le-lh-u-(10. if ordinary else 0.)
+                g=abs(ds+sv*a-(now-s))-le-lh-u-(10. if ordinary else 0.)
                 b=abs(ty+tv*a-y)-we-wh-u-(1. if ordinary else 0.)
                 m=max(g,b)
                 min_margin[i]=min(min_margin[i],m)
