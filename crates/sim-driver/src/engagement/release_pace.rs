@@ -350,7 +350,8 @@ impl EngagementMachine {
         // A rejected return does not require giving away free space on the
         // held path. Prove the actual continuation without granting a new target.
         if self.clear_road_release && self.ownership && fresh
-            && i.mode == DriverMode::FreeAir && !i.early_field
+            && i.mode == DriverMode::FreeAir
+            && (!i.early_field || env.lateral.is_some_and(|(_, path)| path.is_complete(i.track, i.perceived.s)))
             && self.return_decision == "traffic" && !drifting_out
             && peer_ds < 0.0 && peer.s_dot - ABORT_DROP_MPS < v
             && v < current * PACE_MIN
