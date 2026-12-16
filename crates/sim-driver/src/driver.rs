@@ -288,6 +288,8 @@ pub enum PedalRestriction {
     FlaggedHazard,
     /// The overlapping engagement safety bound cut a pedal.
     OverlapSafety,
+    /// A close same-path paired follower lifted to preserve reaction room.
+    PairedResponseLift,
     /// Green-flag passing preparation cut a pedal.
     GreenPreparation,
     /// Wheel lock feedback released the front brakes.
@@ -2239,6 +2241,14 @@ impl Driver {
             let before = (input.throttle, input.brake);
             input.throttle = input.throttle.min(cap);
             pedal_source.record(P::TestThrottleCap, before, &input);
+        }
+        if interaction.paired_response_peer.is_some()
+            && interaction.paired_response_peer == interaction.v_safe_car
+            && interaction.lead.is_some_and(|lead| Some(lead.id) == interaction.paired_response_peer)
+        {
+            let before = (input.throttle, input.brake);
+            input.throttle = 0.0;
+            pedal_source.record(P::PairedResponseLift, before, &input);
         }
         self.last_input = input;
         self.last_pedal_restrictions = pedal_source;

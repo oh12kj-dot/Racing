@@ -778,6 +778,7 @@ mod emergency_tests {
             v_x: f64::INFINITY,
             v_safe_car: None,
             mirror_pair: false,
+            paired_response_peer: None,
         }
     }
 

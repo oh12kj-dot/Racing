@@ -161,6 +161,8 @@ pub struct Interaction {
     pub(crate) v_safe_car: Option<u32>,
     /// The pair opponent was bounded with the mirror braking model this tick (G1).
     pub(crate) mirror_pair: bool,
+    /// Binding paired leader whose physical same-path response reserve is short.
+    pub(crate) paired_response_peer: Option<u32>,
 }
 
 /// A small set of car ids covered by the worst-case bound: up to [`WorstCase::CAP`] ids, or
@@ -257,6 +259,7 @@ impl Interaction {
             v_x: f64::INFINITY,
             v_safe_car: None,
             mirror_pair: false,
+            paired_response_peer: None,
         }
     }
 }
@@ -788,6 +791,32 @@ pub(crate) fn assess_with(
     )
 }
 
+/// Positive only when a close, genuinely same-path paired follower lacks the
+/// gap to allow an immediate near-leader brake and one delayed matching
+/// response. This is a short decision envelope, not an infinite stop model.
+fn paired_response_distance_shortfall(
+    gap: f64,
+    v: f64,
+    peer_v: f64,
+    brake: f64,
+    tau: f64,
+    pair_reserve: f64,
+    centre_deltas: [f64; 3],
+    lateral_reach: f64,
+) -> Option<f64> {
+    if v < 50.0 || peer_v < 0.9 * v || !(0.0 < gap && gap < v * tau * 0.25)
+        || !centre_deltas.into_iter().all(|d| d.abs() < lateral_reach)
+    {
+        return None;
+    }
+    let response_interval = 2.0 * tau;
+    let closing_loss = (v - peer_v) * response_interval;
+    // Equal deliverable brake after one delay: 1/2*a*(2 tau)^2 -
+    // 1/2*a*tau^2, over the response and its first settled interval.
+    let reserve_needed = pair_reserve + (closing_loss + 1.5 * brake * tau * tau).max(0.0);
+    (gap < reserve_needed).then_some(reserve_needed - gap)
+}
+
 /// Forecast the paired car's actual available headway when a third vehicle
 /// fills its lane. This only caps the paired forecast, not the occupied-path
 /// normal safety bound, and preserves the original pair reserve.
@@ -972,6 +1001,26 @@ pub(crate) fn assess_with_fix(
         };
         if bound < out.v_safe {
             out.v_safe_car = Some(c.id);
+            out.paired_response_peer = None;
+            if fix.paired_compression && in_path && overlapping
+                && ctx.release_predicted != Some(c.id)
+                && pred.is_some_and(|p| !p.model.is_anomalous(c.id))
+            {
+                if let (Some(p), Some(yaw)) = (pair.filter(|p| p.opp_id == c.id), fix.geom_ego_yaw) {
+                    let (_, w) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+                    let (_, ew) = projected_half_extents(ctx.ego_half_length, ctx.ego_half_width, yaw);
+                    let error = ctx.ego_t - ctx.predicted_ego_t(0.0);
+                    let route = [0., tau, 2. * tau].map(|dt| {
+                        c.t + c.t_dot * dt - (ctx.predicted_ego_t(v * dt) + error)
+                    });
+                    if paired_response_distance_shortfall(
+                        gap_b, v, c.s_dot, a_brake, tau, p.expect.d_pair,
+                        route, w + ew - SIDE_CLEARANCE_M,
+                    ).is_some() {
+                        out.paired_response_peer = Some(c.id);
+                    }
+                }
+            }
         }
         out.v_safe = out.v_safe.min(bound);
         if in_path && (c.ds < lead_ds || (c.ds == lead_ds && out.lead.is_some_and(|l| c.id < l.id)))
@@ -1553,6 +1602,20 @@ mod tests {
         let out = run(&[], &|_| 0.0, 40.0);
         assert_eq!(out.lead, None);
         assert_eq!(out.v_safe, f64::INFINITY);
+    }
+
+    #[test]
+    fn paired_response_reserve_respects_short_same_path_occupancy() {
+        let solve = |gap, v, peer_v, route| {
+            paired_response_distance_shortfall(gap, v, peer_v, 15.802, 0.45, 0.472, route, 1.604)
+        };
+        let measured = [0.0033, 0.0224, 0.046];
+        assert!(solve(3.0986, 66.3532, 66.4560, measured).unwrap() > 2.0);
+        assert_eq!(solve(3.0986, 66.3532, 66.4560, [3.1; 3]), None);
+        assert_eq!(solve(3.0986, 66.3532, 66.4560, [0.0033, 3.1, 3.6]), None);
+        assert_eq!(solve(8.0, 66.3532, 66.4560, measured), None);
+        assert_eq!(solve(3.0986, 66.3532, 72.5, measured), None);
+        assert_eq!(solve(3.0986, 33.0, 33.0, measured), None);
     }
 
     #[test]
