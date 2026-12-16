@@ -28,6 +28,13 @@ class HeldReturnGeometry(unittest.TestCase):
     self.assertLess(a[0],-.35)
     self.assertEqual(a[-1][0][0],14)
     self.assertLess(a[-1][0][2],-.60)
+ def test_revoke_before_endpoint_while_path_still_physically_clear(self):
+    v,_,_,m,r=self.data[5189,10]
+    self.assertIsNotNone(assess(v,m,r,1.))
+    v,_,_,m,r=self.data[5190,10]
+    self.assertGreater(static(v,r)[1],2.6)
+    self.assertIsNone(assess(v,m,r,1.))
+
  def test_does_not_cross_unapproved_path_completion(self):
     v,_,_,m,r=self.data[5220,10]
     self.assertGreater(static(v,r)[1],2.8)

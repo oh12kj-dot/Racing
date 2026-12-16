@@ -28,7 +28,9 @@ def assess(vals,m,road,accel):
     ds=v*(own_age+tt)+.5*accel*powered**2
     v_new=v+accel*powered
     ar=road[:,0]-s
-    if ds[-1]>ar[-1] or np.any(np.diff(ar)<=0.):
+    # The five extra metres are a geometry probe, not a new ownership lease.
+    end_uncertainty = (own_age+h)**2 # same 2 m/s^2 allowance as traffic gate
+    if ds[-1]+end_uncertainty>min(ar[-1],left) or np.any(np.diff(ar)<=0.):
         return None
     x=np.array([np.interp(ds,ar,road[:,i]) for i in range(1,15)])
     raw,clip,hl,hw,wl,wr,lo,hi,k,profile,drive,grip,lw,rw=x
