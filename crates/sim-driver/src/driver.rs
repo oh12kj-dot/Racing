@@ -3619,13 +3619,20 @@ where
     let gap = peer.ds - ego_l - peer_l;
     let dv = peer.s_dot - speed;
     let lag = tau + START_T_LAG_S;
-    if gap + dv.min(0.0) * lag <= D0_M || peer.yaw_rel.abs() >= 0.15 {
-        return false;
-    }
     let side = peer.t - t;
     let closure = ((t_dot - peer.t_dot) * side.signum()).max(0.0);
     let lateral = side.abs() - ego_w - peer_w - START_PAD_M;
-    let stays_apart = lateral > lag * closure.max(0.01) && dv > -2.0;
+    let side_reserve = lateral - lag * closure;
+    let forward_reserve = gap + dv.min(0.0) * lag;
+    // Staggered cars may have less than two metres nose to tail
+    // while retaining the full reserve sideways. Measure it on the
+    // two swept axes, not just along the road as if in single file.
+    if peer.yaw_rel.abs() >= 0.15 || forward_reserve <= 0.0
+        || forward_reserve.max(side_reserve) <= D0_M
+    {
+        return false;
+    }
+    let stays_apart = side_reserve > 0.0 && dv > -2.0;
     let opening = gap + dv * lag >= D0_M + speed * START_T_LAG_S && dv > 0.0;
     (stays_apart || opening) && [0.0, 0.5 * lag, lag].into_iter().all(|dt| {
         let Some(aim) = lane(dt) else { return false };
@@ -3798,6 +3805,10 @@ mod start_yield_tests {
         assert!(!clear(neighbour, Some(beside), true));
         assert!(!clear(neighbour, None, false));
         assert!(!clear(car(1, 6.5, 2.0, 40.4), None, true));
+        let mut staggered = car(1, 6.5, 3.0, 39.0);
+        assert!(clear(staggered, None, true));
+        staggered.t_dot = -1.5;
+        assert!(!clear(staggered, None, true));
         assert!(!clear(car(1, 9.0, 2.0, 36.0), None, true));
         let mut crossing = neighbour;
         crossing.t_dot = -3.0;
