@@ -24,7 +24,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 
-# Current shortcut target plus one rollback generation (docs/retention.md).
+# Rollback generation. The live shortcut is resolved separately: its target
+# is not necessarily the canonical mirror and changes between checkouts.
 # The former staging pins (immersion-phase2-work, gt3-face-audit,
 # dust-reflect-1213) were retired 2026-12-13 after the canonical
 # build_dist.ps1 output was verified end-to-end (QA census + screenshots).
@@ -103,18 +104,92 @@ def worktrees() -> list[dict]:
     return entries
 
 
+class ShortcutError(RuntimeError):
+    """We cannot safely identify the user's current distribution."""
+
+
+def desktop_targets() -> tuple[Path, ...]:
+    """Read the same Windows known folder as package_app.ps1, plus Public Desktop."""
+    if sys.platform != "win32":
+        return ()
+    # No profiles, no shortcut creation/save, and no path interpolation into code.
+    # DesktopDirectory follows folder redirection (e.g. OneDrive).
+    script = r"""
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+$shell = New-Object -ComObject WScript.Shell
+$targets = @()
+foreach ($name in 'DesktopDirectory', 'CommonDesktopDirectory') {
+    $folder = [Environment]::GetFolderPath($name)
+    if (!$folder -or !(Test-Path -LiteralPath $folder -PathType Container)) {
+        throw "Cannot inspect $name"
+    }
+    $link = Join-Path $folder 'Race Spectator.lnk'
+    if (Test-Path -LiteralPath $link -PathType Leaf) {
+        $targets += $shell.CreateShortcut($link).TargetPath
+    }
+}
+ConvertTo-Json -InputObject $targets -Compress
+"""
+    try:
+        shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+        result = subprocess.run(
+            [str(shell), "-NoProfile", "-NonInteractive", "-Command", script],
+            capture_output=True, check=True, timeout=15,
+        )
+        targets = json.loads(result.stdout)
+        if not isinstance(targets, list) or not targets:
+            raise ValueError("no Race Spectator.lnk on the user or public Desktop")
+        paths = tuple(Path(t) for t in targets)
+        if any(not p.is_absolute() or not p.is_file() for p in paths):
+            raise ValueError("empty, relative or missing shortcut target")
+        return paths
+    except subprocess.SubprocessError as exc:
+        raise ShortcutError("desktop lookup failed or timed out; dist pruning blocked") from exc
+    except (OSError, KeyError, ValueError, TypeError) as exc:
+        raise ShortcutError(f"cannot verify Race Spectator.lnk; dist pruning blocked: {exc}") from exc
+
+
+def live_dist_dirs(base: Path) -> set[Path]:
+    """Pin the whole containing package, never a substring or a sibling."""
+    live = set()
+    targets = desktop_targets()
+    try:
+        root = base.resolve(strict=True)
+        for exe in targets:
+            # Protect the named package and the resolved destination if linked.
+            for target in (Path(os.path.abspath(exe)), exe.resolve(strict=True)):
+                if target.is_relative_to(root):
+                    rel = target.relative_to(root)
+                    if len(rel.parts) >= 2:
+                        live.add(root / rel.parts[0])
+    except (OSError, RuntimeError) as exc:
+        raise ShortcutError(f"cannot resolve desktop package; dist pruning blocked: {exc}") from exc
+    return live
+
+
+def dist_kept(path: Path, live: set[Path]) -> bool:
+    if path.name.casefold() == "racespectator" or is_kept(path):
+        return True
+    # A redirected top-level directory is not a disposable package. Compare
+    # path components, not file IDs: hardlinked rollback assets are common.
+    resolved = path.resolve(strict=True)
+    return resolved != path.parent.resolve(strict=True) / path.name or resolved in live
+
+
 def dist_dirs(measure_sizes: bool) -> list[dict]:
     base = REPO / "dist"
     out = []
     if not base.is_dir():
         return out
+    live = live_dist_dirs(base)
     for child in sorted(p for p in base.iterdir() if p.is_dir()):
         entry = {"name": child.name, "path": str(child)}
         if measure_sizes:
             entry["size_bytes"], entry["latest"] = measure(child)
         else:
             entry["size_bytes"] = entry["latest"] = None
-        entry["kept"] = is_kept(child) or child.name == "RaceSpectator"
+        entry["kept"] = dist_kept(child, live)
         entry["class"] = "KEEP" if entry["kept"] else "DELETE-CANDIDATE"
         out.append(entry)
     return out
@@ -484,15 +559,23 @@ def cmd_prune_dist(args) -> int:
         if grace_s and now - (entry["latest"] or 0) < grace_s:
             print(f"SKIP-YOUNG (<{grace_s / 3600:.0f}h grace) {path}", flush=True)
             continue
-        print(("DELETE " if args.apply else "WOULD-DELETE ") + str(path), flush=True)
         if args.apply:
             manifest_dir.mkdir(parents=True, exist_ok=True)
             (manifest_dir / f"{path.name}.json").write_text(
                 json.dumps(manifest_for(path), indent=1), encoding="utf-8"
             )
+            # Manifest hashing is slow. A concurrent release may have promoted
+            # this very package since inventory; do not trust the old plan.
+            if dist_kept(path, live_dist_dirs(REPO / "dist")):
+                print(f"SKIP-PROTECTED {path}", flush=True)
+                continue
             rmtree_force(path, failures)
+            print(f"DELETE {path}", flush=True)
             if not path.exists():
                 deleted += 1
+        else:
+            print(f"WOULD-DELETE {path}", flush=True)
+            deleted += 1
     print(f"{'deleted' if args.apply else 'would delete'} {deleted}/{len(candidates)} dist dirs"
           + ("" if args.apply else " (dry-run; pass --apply)"))
     if failures:
@@ -537,7 +620,11 @@ def main() -> int:
     p_check.set_defaults(fn=cmd_check)
 
     args = parser.parse_args()
-    return args.fn(args)
+    try:
+        return args.fn(args)
+    except ShortcutError as exc:
+        print(f"[FAIL] {exc}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":
