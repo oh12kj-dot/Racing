@@ -1678,6 +1678,44 @@ impl Driver {
                         obs, &view, &perceived, &lane, envelope, self.model.reaction_time,
                     )
                 }));
+            static TRACE_RETURN7: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            if *TRACE_RETURN7.get_or_init(||std::env::var_os("RACING_TRACE_RETURN7").is_some())
+                && obs.ego_id == 6 && (1490..1690).contains(&obs.sim_tick)
+                && obs.sim_tick%6==0
+            {
+                if let Some((_,crate::lateral::LateralPath::Lane(lane)))=self.planner.lateral_path() {
+                    use crate::lateral::{LateralPath,LaneMerge};
+                    if lane.merge.is_none() {
+                        let x=lane.x(obs.track,s_p);
+                        let g=lane.g(x).0;
+                        let len=crate::planner::offset_transition_length(-g,v,self.model.reaction_time,envelope);
+                        let mut return_path=lane;
+                        return_path.merge=Some(LaneMerge{x_m:x,l_m:len,target:0.});
+                        let shape=LateralPath::Lane(return_path);
+                        let age=view.snapshot().age_ticks().unwrap_or(0) as f64*crate::SIM_DT;
+                        let peers=view.relative_cars(obs.track).filter(|p|p.ds.abs()<180.).map(|c|
+                            (c.id+1,c.ds,c.t,c.s_dot,c.t_dot,c.half_length,c.half_width,c.yaw_rel)).collect::<Vec<_>>();
+                        let (hl,hw)=crate::traffic_gate::projected_half_extents(obs.ego_half_length,obs.ego_half_width,
+                            perceived.heading_error+obs.trajectory.heading_offset_at(s_p));
+                        let err=perceived.t-obs.trajectory.t_at(s_p)-shape.dt(obs.track,s_p);
+                        let frame_count=(len+16.).ceil() as usize;
+                        let route=(0..=frame_count).map(|dx| {
+                            let ds=dx as f64;
+                            let st=obs.track.wrap_s(s_p+ds);
+                            let corner=obs.track.frame_at(st);
+                            let (lo,hi)=obs.corridor.white_bounds(st);
+                            let y=obs.trajectory.t_at(st)+shape.dt(obs.track,st)+err;
+                            let geometry=shape.kappa_path(obs.track,obs.trajectory,st);
+                            let vp=obs.speed_profile.v_at(st);
+                            [ds,y,geometry,lo,hi,corner.width_left,corner.width_right,vp,
+                                envelope.max_lat_accel(v.min(vp),0.,1.,1.)]
+                        }).collect::<Vec<_>>();
+                        eprintln!("return7,{},{:.7},{:.7},{:.7},{:.7},{:.7},{:.7},{:.7},{:.7},{:?},{:?},{:?},{:?}",
+                            obs.sim_tick,s_p,perceived.t,v,age,self.model.reaction_time,hl,hw,len,
+                            clear,merge_span,route,peers);
+                    }
+                }
+            }
             self.planner.set_lane_release(shoulder.or_else(|| clear.then_some(0.0)));
             // The yield range is latched off once passed (the wrapped distance would restart it
             // after half a lap).

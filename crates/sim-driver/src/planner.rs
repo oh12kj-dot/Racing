@@ -1237,6 +1237,33 @@ impl Planner {
             let path=self.lateral.map(|p| (p.as_offset_path(),p.is_complete(track,s),p.dt(track,s),p.dt1(track,s),p.dt2(track,s)));
             eprintln!("horizon7,{tick},{s:.6},{:.6},{v:.6},{v_cap_eff:.6},{v_horizon:.6},{v_path_cap:.6},{:?},{:?},{:?}",
                 perceived.t,self.owner,path,horizon_witness);
+            if (1530..1690).contains(&tick) && tick%6==0 {
+                if let Some(LateralPath::Lane(lane))=self.lateral {
+                    let native=LateralPath::Lane(lane);
+                    let world=|st:f64| {
+                        let q=track.wrap_s(st);
+                        let f=track.frame_at(q);
+                        let y=trajectory.t_at(q)+native.dt(track,q);
+                        f.position+f.lateral*y
+                    };
+                    let geometry=|u:f64,h:f64| {
+                        let mid=world(u);
+                        let a=world(u-h)-mid;
+                        let b=world(u+h)-mid;
+                        let (a,b)=((a.x,a.z),(b.x,b.z));
+                        let x=a.0.hypot(a.1)*b.0.hypot(b.1)*(a.0-b.0).hypot(a.1-b.1);
+                        if x<=f64::EPSILON {0.} else {2.*(a.0*b.1-a.1*b.0).abs()/x}
+                    };
+                    let exact=horizon_witness.map(|w|w.0).unwrap_or(952.0);
+                    let mesh=(0..=40).map(|j| {
+                        let at=945.+0.5*j as f64;
+                        [at,trajectory.t_at(at)+native.dt(track,at),native.kappa_path(track,trajectory,at),
+                            geometry(at,.25),geometry(at,1.),geometry(at,3.)]
+                    }).collect::<Vec<_>>();
+                    eprintln!("world_curv7,{tick},{s:.6},{exact:.8},{:?},{:?},{:?}",lane.merge,
+                        [geometry(exact,.05),geometry(exact,.25),geometry(exact,1.),geometry(exact,3.)],mesh);
+                }
+            }
         }
         self.last_free_parts = [v_cap_eff, v_cap_eff * corner_margin, v_horizon, v_pace, v_path_cap];
 
