@@ -1,5 +1,6 @@
 #include "RaceSurfaceEffects.h"
 #include "RaceSpectator.h"
+#include "TrackMesh.h"
 #include "Components/DecalComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -12,8 +13,64 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 
-void FRaceSurfaceEffects::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>>& Actors)
+namespace
 {
+    constexpr int32 MarbleLimit=2400;
+
+    uint32 MarbleHash(uint32 Sample,uint32 Car)
+    {
+        uint32 N=Sample*0x9e3779b1u+Car*0x85ebca6bu;
+        N^=N>>16; N*=0x7feb352du; N^=N>>15; N*=0x846ca68bu; N^=N>>16;
+        return N;
+    }
+}
+
+uint64 FMarbleLog::Key(double S,double T)
+{
+    return (uint64(uint32(FMath::FloorToInt32(S/2.5)))<<32)|uint32(FMath::FloorToInt32(T/.8));
+}
+
+bool FMarbleLog::Add(uint64 InKey,int64 Frame)
+{
+    if(Num()>=MarbleLimit || Keys.Contains(InKey)) { return false; }
+    Keys.Add(InKey); Order.Add(InKey); Frames.Add(Frame);
+    return true;
+}
+
+int32 FMarbleLog::Rewind(int64 Frame)
+{
+    int32 Removed=0;
+    while(Num()>0 && Frames.Last()>Frame)
+    {
+        Keys.Remove(Order.Pop(EAllowShrinking::No));
+        Frames.Pop(EAllowShrinking::No);
+        ++Removed;
+    }
+    return Removed;
+}
+
+float FRaceSurfaceEffects::CoverageParam(uint8 Amount,int32 Layer)
+{
+    // The recorded values alone gave only 5-15 % opacity, lost at broadcast range.
+    constexpr float Gain[4]={2.6f,2.4f,1.8f,1.5f};
+    return Amount/255.f*Gain[FMath::Clamp(Layer,0,3)];
+}
+
+bool FRaceSurfaceEffects::PlaceMarble(const SimCarStatus& Status,const FTrackStation& Station,uint32 Hash,double& OutT)
+{
+    if(Status.run_state!=SIM_RUN_RUNNING || Status.pit_phase!=SIM_PIT_RACING || !(Status.speed_mps>15.)
+        || !FMath::IsFinite(Status.s) || !FMath::IsFinite(Status.t)
+        || FMath::Abs(Station.Curvature)<.0045 || (Hash&0xFFFFu)>=2294u) { return false; }
+    // Thrown to the outside of the corner; +t and positive curvature are both left.
+    const double Outside=Station.Curvature>0. ? -1. : 1.;
+    const double T=Status.t+Outside*(1.7+1.3*((Hash>>16)/65535.));
+    OutT=FMath::Clamp(T,-Station.WidthRight+.5,Station.WidthLeft-.5);
+    return (OutT-Status.t)*Outside>=1.2;
+}
+
+void FRaceSurfaceEffects::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>>& Actors,const FTrackGeometry* InTrack)
+{
+    Track=InTrack; Marbles.Reset();
     auto Destroy=[](const FLayer& L) { if (auto* C=L.Component.Get()) { C->DestroyComponent(); } };
     for (const auto& C:Cars)
     {
@@ -50,7 +107,7 @@ void FRaceSurfaceEffects::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<
                 Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
                 Mesh->SetCastShadow(false); Mesh->SetCanEverAffectNavigation(false);
                 Mesh->SetReceivesDecals(false); Mesh->SetCollisionResponseToAllChannels(ECR_Ignore);
-                Mesh->SetCullDistances(6500,10500); Mesh->SetMaterial(0,Materials[I]);
+                Mesh->SetCullDistances(20000,28000); Mesh->SetMaterial(0,Materials[I]);
                 Mesh->RegisterComponent(); Road[I]=Mesh;
             }
         }
@@ -111,19 +168,19 @@ void FRaceSurfaceEffects::Apply(const FSimRecording& Recording,int64 Frame)
 {
     if (Frame==LastFrame || Frame<0 || Frame>=Recording.NumPublished()) { return; }
     const auto& F=Recording.Get(Frame);
-    auto Set=[](FLayer& L,uint8 Amount)
+    auto Set=[](FLayer& L,uint8 Amount,int32 Layer)
     {
         if(Amount==L.Last) { return; }
         L.Last=Amount;
-        if(auto* M=L.Material.Get()) { M->SetScalarParameterValue(TEXT("Coverage"),Amount/255.f); }
+        if(auto* M=L.Material.Get()) { M->SetScalarParameterValue(TEXT("Coverage"),CoverageParam(Amount,Layer)); }
     };
     for(int32 C=0; C<Cars.Num() && C<int32(F.CarCount); ++C)
     {
         auto& Car=Cars[C]; const auto& D=F.Grime[C];
-        Set(Car.Nose,D.Nose);
-        Set(Car.Soil[0],D.SoilLeft); Set(Car.Soil[1],D.SoilRight);
-        Set(Car.Dust[0],D.BrakeDust); Set(Car.Dust[1],D.BrakeDust);
-        Set(Car.Scuff,D.Scuff);
+        Set(Car.Nose,D.Nose,0);
+        Set(Car.Soil[0],D.SoilLeft,2); Set(Car.Soil[1],D.SoilRight,2);
+        Set(Car.Dust[0],D.BrakeDust,1); Set(Car.Dust[1],D.BrakeDust,1);
+        Set(Car.Scuff,D.Scuff,3);
         const FIntVector P(D.ContactX,D.ContactY,D.ContactZ);
         if(D.Scuff && P!=Car.ScuffPoint)
         {
@@ -159,24 +216,24 @@ void FRaceSurfaceEffects::Apply(const FSimRecording& Recording,int64 Frame)
         {
             // Remove only the future suffix. Reverse scrubbing does not
             // rebuild thousands of unchanged instances each input step.
-            for (int32 I=0;I<2;++I)
+            const auto Trim=[&](int32 I,int32 Old,int32 End)
             {
-                auto& History=MarkFrames[I];
-                int32 End=History.Num();
-                while (End>0 && History[End-1]>Frame) { --End; }
-                if (End<History.Num())
-                {
-                    TArray<int32> Remove;
-                    Remove.Reserve(History.Num()-End);
-                    for(int32 J=History.Num()-1;J>=End;--J) { Remove.Add(J); }
-                    if(auto* R=Road[I].Get()) { R->RemoveInstances(Remove,true); }
-                    History.SetNum(End,EAllowShrinking::No);
-                }
-            }
+                if (End>=Old) { return; }
+                TArray<int32> Remove;
+                Remove.Reserve(Old-End);
+                for(int32 J=Old-1;J>=End;--J) { Remove.Add(J); }
+                if(auto* R=Road[I].Get()) { R->RemoveInstances(Remove,true); }
+            };
+            int32 End=MarkFrames[0].Num();
+            while (End>0 && MarkFrames[0][End-1]>Frame) { --End; }
+            Trim(0,MarkFrames[0].Num(),End);
+            MarkFrames[0].SetNum(End,EAllowShrinking::No);
+            const int32 Old=Marbles.Num();
+            Trim(1,Old,Old-Marbles.Rewind(Frame));
             ++Seeks;
         }
         TArray<FTransform> Poses[2];
-        TArray<int64> NewFrames[2];
+        TArray<int64> NewFrames;
         // Only cadence-bearing frames contain events. First slot has sim tick 0.
         const int64 First=bSeek?Frame+1:FMath::Max<int64>(0,LastFrame+1);
         const int64 Aligned=((First+SimMarkCadence-1)/SimMarkCadence)*SimMarkCadence;
@@ -186,18 +243,31 @@ void FRaceSurfaceEffects::Apply(const FSimRecording& Recording,int64 Frame)
             for (int32 J=0;J<Sample.SurfaceMarkCount;++J)
             {
                 const auto& Mark=Sample.SurfaceMarks[J];
-                const int32 Kind=int32(Mark.Kind)-1;
-                if(Kind<0 || Kind>1 || MarkFrames[Kind].Num()+Poses[Kind].Num()>=SimMarkLimit) { continue; }
+                // Recorded marble events sit on the racing line, so only rubber is drawn.
+                if(Mark.Kind!=1 || MarkFrames[0].Num()+Poses[0].Num()>=SimMarkLimit) { continue; }
                 const FVector N=FVector(Mark.Normal).GetSafeNormal();
                 if(N.Z<.48) { continue; }
                 const FVector Fwd=(FVector(Mark.Direction)-N*FVector::DotProduct(FVector(Mark.Direction),N)).GetSafeNormal();
                 if(Fwd.IsNearlyZero()) { continue; }
                 const float Strength=Mark.Strength/255.f;
-                const FVector Size=Kind==0 ? FVector(.35+.62*Strength,.14+.10*Strength,1.)
-                    : FVector(.27+.20*Strength,.24+.10*Strength,1.);
-                Poses[Kind].Emplace(FRotationMatrix::MakeFromXZ(Fwd,N).ToQuat(),
-                    FVector(Mark.Point)+N*(Kind==0?1.15:1.25),Size);
-                NewFrames[Kind].Add(K);
+                // Long enough to join ten samples a second into a streak.
+                Poses[0].Emplace(FRotationMatrix::MakeFromXZ(Fwd,N).ToQuat(),
+                    FVector(Mark.Point)+N*1.15,FVector(.9+2.4*Strength,.20+.06*Strength,1.));
+                NewFrames.Add(K);
+            }
+            for (int32 C=0; Track && Road[1].IsValid() && C<int32(Sample.CarCount) && C<SimMaxCars; ++C)
+            {
+                const auto& Status=Sample.Status[C];
+                if(!FMath::IsFinite(Status.s)) { continue; }
+                const uint32 Hash=MarbleHash(uint32(K/SimMarkCadence),uint32(C));
+                const FTrackStation Station=Track->At(Status.s);
+                double T=0.;
+                if(!PlaceMarble(Status,Station,Hash,T) || !Marbles.Add(FMarbleLog::Key(Status.s,T),K)) { continue; }
+                const FVector Point=Track->ToUe(Status.s,T,.0125);
+                const FVector N=FVector(Station.Normal.X,Station.Normal.Z,Station.Normal.Y).GetSafeNormal();
+                const FVector Fwd=Track->ToUe(Status.s+1.,T,.0125)-Point;
+                const double U=((Hash>>8)&0xFFu)/255.;
+                Poses[1].Emplace(FRotationMatrix::MakeFromXZ(Fwd,N).ToQuat(),Point,FVector(1.2+.6*U,.7+.3*U,1.));
             }
         }
         for (int32 I=0;I<2;++I)
@@ -205,7 +275,7 @@ void FRaceSurfaceEffects::Apply(const FSimRecording& Recording,int64 Frame)
             if(auto* R=Road[I].Get(); R && !Poses[I].IsEmpty())
             {
                 R->AddInstances(Poses[I],false,true,false);
-                MarkFrames[I].Append(NewFrames[I]);
+                if(I==0) { MarkFrames[0].Append(NewFrames); }
             }
         }
     }
@@ -226,7 +296,7 @@ void FRaceSurfaceEffects::UpdateEye(const FVector& Eye)
     {
         const auto* A=C.Body.Get();
         if(!A) { continue; }
-        const bool bNear=FVector::DistSquared(A->GetActorLocation(),Eye)<49000000.;
+        const bool bNear=DecalInRange(FVector::DistSquared(A->GetActorLocation(),Eye));
         Near(C.Nose,bNear); Near(C.Scuff,bNear);
         for(int32 I=0;I<2;++I) { Near(C.Soil[I],bNear); Near(C.Dust[I],bNear); }
     }
@@ -241,6 +311,48 @@ void FRaceSurfaceEffects::WriteReport(const FString& Path) const
         for (const auto* L:Layers) { if(const auto* D=L->Component.Get()) { Visible+=D->IsVisible(); } }
         Dirty+=C.Nose.Last>=8 || C.Dust[0].Last>=8;
         Soiled+=C.Soil[0].Last>=8 || C.Soil[1].Last>=8; Scuffed+=C.Scuff.Last>=8; }
-    FFileHelper::SaveStringToFile(FString::Printf(TEXT("frame=%lld\nbound_cars=%d\nvisible_decals=%d\nwear_cars=%d\nsoil_cars=%d\nscuffed_cars=%d\nrubber=%d\nmarbles=%d\nrewinds=%d\n"),
-        LastFrame,Bound,Visible,Dirty,Soiled,Scuffed,MarkFrames[0].Num(),MarkFrames[1].Num(),Seeks),*Path);
+    FFileHelper::SaveStringToFile(FString::Printf(TEXT("frame=%lld\nbound_cars=%d\nvisible_decals=%d\nwear_cars=%d\nsoil_cars=%d\nscuffed_cars=%d\nrubber=%d\nmarbles=%d\nmarble_keys=%d\nrewinds=%d\n"),
+        LastFrame,Bound,Visible,Dirty,Soiled,Scuffed,MarkFrames[0].Num(),Marbles.Num(),Marbles.Keys.Num(),Seeks),*Path);
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRaceSurfaceWearTest, "RaceSpectator.SurfaceWear.Readability",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRaceSurfaceWearTest::RunTest(const FString&)
+{
+    TestTrue(TEXT("Saturated nose"), FMath::IsNearlyEqual(FRaceSurfaceEffects::CoverageParam(255,0),2.6f));
+    for(int32 L=0;L<4;++L) { TestEqual(TEXT("Clean car stays clean"), FRaceSurfaceEffects::CoverageParam(0,L), 0.f); }
+    TestTrue(TEXT("More grime, more coverage"), FRaceSurfaceEffects::CoverageParam(100,1)<FRaceSurfaceEffects::CoverageParam(101,1));
+    TestTrue(TEXT("Long lens range"), FRaceSurfaceEffects::DecalInRange(15000.*15000.));
+    TestFalse(TEXT("Beyond range"), FRaceSurfaceEffects::DecalInRange(30001.*30001.));
+
+    SimCarStatus St{};
+    St.run_state=SIM_RUN_RUNNING; St.pit_phase=SIM_PIT_RACING; St.speed_mps=40.; St.s=100.; St.t=0.;
+    FTrackStation Left; Left.WidthLeft=Left.WidthRight=7.; Left.Curvature=.01;
+    double T=0., Again=0.;
+    TestTrue(TEXT("Corner sheds a marble"), FRaceSurfaceEffects::PlaceMarble(St,Left,0,T));
+    TestTrue(TEXT("Outside of a left corner, on the road"), T<=-1.2 && T>=-6.5);
+    TestTrue(TEXT("Repeatable"), FRaceSurfaceEffects::PlaceMarble(St,Left,0,Again) && T==Again);
+    FTrackStation Right=Left; Right.Curvature=-.01;
+    TestTrue(TEXT("Outside of a right corner"), FRaceSurfaceEffects::PlaceMarble(St,Right,0,T) && T>=1.2);
+    FTrackStation Straight=Left; Straight.Curvature=.003;
+    TestFalse(TEXT("No marbles on a straight"), FRaceSurfaceEffects::PlaceMarble(St,Straight,0,T));
+    TestFalse(TEXT("Most samples shed nothing"), FRaceSurfaceEffects::PlaceMarble(St,Left,60000,T));
+    SimCarStatus Edge=St; Edge.t=-6.;
+    TestFalse(TEXT("No room outside a car at the edge"), FRaceSurfaceEffects::PlaceMarble(Edge,Left,0,T));
+    SimCarStatus Pit=St; Pit.pit_phase=SIM_PIT_RACING+1;
+    TestFalse(TEXT("No marbles from the pit lane"), FRaceSurfaceEffects::PlaceMarble(Pit,Left,0,T));
+
+    FMarbleLog Log;
+    TestTrue(TEXT("First marble"), Log.Add(FMarbleLog::Key(100.,-2.),60));
+    TestFalse(TEXT("Same cell once"), Log.Add(FMarbleLog::Key(101.,-2.1),66));
+    TestTrue(TEXT("Next cell"), Log.Add(FMarbleLog::Key(104.,-2.),120));
+    TestEqual(TEXT("Seeking back removes the later one"), Log.Rewind(90), 1);
+    TestEqual(TEXT("Its cell is free again"), Log.Keys.Num(), 1);
+    TestTrue(TEXT("Replaying lays it again"), Log.Add(FMarbleLog::Key(104.,-2.),120) && Log.Num()==2);
+    return true;
+}
+#endif
