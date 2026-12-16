@@ -165,3 +165,14 @@ Not fixed (recorded):
 ## Revision 2a (2026-12-16): R5 spacing, decided before the final runs
 **Result 2 (R2, four seeds one by one):** M1–M4 and I12 pass (car calls 152/157 matched, none lost; totals 43, 40, 41, 45; car-naming 40, 37, 38, 42; pass-class 25; fastest 13; silence 19 s or less). Missed prediction: R5 spoke 13–16 times a race (predicted 5–12), four wordings of one thought about every 28 s.
 **Change:** R5 lines 25 s apart or more (was 15 s); I12 follows. A greedy filter of the R2 traces gives 9, 10, 9, 12 lines. Criteria unchanged; all seeds are run again, twice each, for M1–M6.
+
+## Revision 3 (Opus, 2026-12-17): director criteria failed, whole-design review
+**Result 3:** the director rows of `director-v1.md` were first run on the fix after revision 2a (seed 1812594824): A2 4/8 (floor 7/8), A3 5/8 (floor 6/8). Pre-fix run of the same race: 7/8, 6/8. Other rows passed.
+
+**Cause:** single-car commentary calls took the picture from a developing battle or pass (3 of the 4 lost done windows). The swap misses at 99.25/99.68 are an indirect timing effect of an earlier score-58 redirect.
+
+**Fix (director only; audio, scores, deadlines, gate and lock unchanged):**
+- **R6:** a call below pass weight (score under 75) does not break a held pair, and does not take the picture from a pass, incident, pit, finish, grid or urgent story. The request stays open; if its deadline passes first it is dropped.
+- **R7:** a pass in its swap window, with neither car on screen, takes the picture from a running battle (after the minimum shot; never under a lock or from a pass, incident, pit, finish or grid shot).
+
+**Pass criteria:** A-rows unchanged, then M1–M6 and I12 again on four seeds, twice each.

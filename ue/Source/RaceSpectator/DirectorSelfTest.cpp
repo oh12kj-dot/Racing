@@ -331,5 +331,39 @@ TArray<TPair<FString, bool>> RunDirectorSelfTest()
 		A.Step(14.9, {Held, Battle});
 		R.Add({TEXT("call_respects_pingpong"), bRecent && A.D.Shot().Story == TEXT("battle:1-2")});
 	}
+	// Revision 3: low calls yield to protected pictures; a swap beats a battle elsewhere.
+	{
+		// A side-by-side pair (cars 0, 1) on air, then one more candidate at 3.5 s; true if it is taken.
+		const auto Takes = [](const FCand& On, const FCand& Next, const FDirectorLock& Held)
+		{
+			FRaceDirectorV1 D;
+			D.SetRigs({100., 330., 560.}, 1200.);
+			FDirectorInput In;
+			In.CarS = {90., 87., 70., 60., 50., 40., 30., 20.};
+			In.Order = {0, 1, 2, 3, 4, 5, 6, 7};
+			In.Traffic.SetNum(8);
+			for (int32 I = 0; I < 8; ++I) { In.Traffic[I] = {In.CarS[I], 0., 30., I + 1, SIM_PIT_RACING, SIM_PIT_RACING, true}; }
+			In.T = 0.0;
+			D.UpdateWith(In, {On});
+			In.Lock = Held;
+			for (int32 I = 1; I < 210; ++I) { In.T = I / 60.0; D.UpdateWith(In, {On}); }
+			In.T = 3.5;
+			D.UpdateWith(In, {On, Next});
+			return D.Shot().Story == Next.Story;
+		};
+		FCand Pair = Cand(EStory::Battle, TEXT("battle:1-2"), 0, 60.0, true);
+		Pair.Car2 = 1;
+		Pair.Focus = EBroadcastFocus::SideBySide;
+		const FCand OnPass = Cand(EStory::Pass, TEXT("pass:2"), 2, 60.0, true);
+		const FCand Low = Cand(EStory::Call, TEXT("call:5"), 7, 74.0, true);
+		const FCand Weighty = Cand(EStory::Call, TEXT("call:6"), 7, 75.0, true);
+		R.Add({TEXT("low_call_keeps_pair"), !Takes(Pair, Low, {}) && Takes(Pair, Weighty, {})});
+		R.Add({TEXT("low_call_keeps_pass"), !Takes(OnPass, Low, {}) && Takes(OnPass, Weighty, {})});
+		FCand Swapping = Cand(EStory::Pass, TEXT("pass:3"), 3, 70.0, true);
+		Swapping.Car2 = 4;
+		Swapping.bSwapWindow = true;
+		R.Add({TEXT("swap_beats_pair"), Takes(Pair, Swapping, {}) && !Takes(Pair, Swapping, {0, 1, 20.0})
+			&& !Takes(Cand(EStory::Incident, TEXT("inc:0"), 2, 90.0, true), Swapping, {})});
+	}
 	return R;
 }

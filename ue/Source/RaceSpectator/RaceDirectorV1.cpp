@@ -736,6 +736,21 @@ bool FRaceDirectorV1::UpdateWith(const FDirectorInput& In, const TArray<FCandida
 		Cut(In, *Ask, Scored(*Ask, T, false), true, false, false);
 		return true;
 	};
+	// Revision 3 (docs/screen-match.md). A call below pass weight (fastest lap, launch, final lap, pit,
+	// podium, score-58) does not take the picture from a pass, incident or urgent story; it stays open.
+	const auto LowCall = [](const FCandidate& C) { return C.Kind == EStory::Call && C.Base < 75.0; };
+	const bool bProtected = Fixed(CurrentKind) || (OnAir && OnAir->bUrgent);
+	// Revision 3: an actual position change elsewhere beats a running battle.
+	const FCandidate* Swap = nullptr;
+	double SwapScore = -1e9;
+	const auto Elsewhere = [this](int32 Car) { return Car == INDEX_NONE || (Car != Current.Car && Car != Current.Car2); };
+	for (const FCandidate& C : Cands)
+	{
+		if (C.Kind != EStory::Pass || !C.bSwapWindow || !C.bUrgent || !Elsewhere(C.Car) || !Elsewhere(C.Car2)
+			|| !Allowed(C, T) || !Keeps(C.Car, C.Car2)) { continue; }
+		const double S = Scored(C, T, false);
+		if (S > SwapScore) { SwapScore = S; Swap = &C; }
+	}
 	if (Age >= MinShotS)
 	{
 		// The story on air as a candidate (it may have gone: then only its car and kind remain).
@@ -754,19 +769,24 @@ bool FRaceDirectorV1::UpdateWith(const FDirectorInput& In, const TArray<FCandida
 			Cut(In, *OnAir, OnAirScore, true, false, true);
 			bCut = true;
 		}
+		else if (Swap && !bLocked && !Fixed(CurrentKind))
+		{
+			Cut(In, *Swap, SwapScore, true, true, false);
+			bCut = true;
+		}
 		else if (bHoldPair && !Rigs.RigLost(Current.Cam, In.CarS[Current.Car]) &&
 			(!Best || !Best->bUrgent || (Best->Kind != EStory::Incident &&
-			((Best->Kind != EStory::Call && Best->Kind != EStory::Finish) || BestScore < OnAirScore + UrgentMargin))))
+			((Best->Kind != EStory::Call && Best->Kind != EStory::Finish) || LowCall(*Best) || BestScore < OnAirScore + UrgentMargin))))
 		{
 			// Stay on this exact pair through overlap and exit, even if the classification
 			// swaps or a pass event changes the story id. The camera never teleports in a shot.
 		}
-		else if (Best && Best->bUrgent && BestScore >= OnAirScore + UrgentMargin)
+		else if (Best && Best->bUrgent && BestScore >= OnAirScore + UrgentMargin && !(LowCall(*Best) && bProtected))
 		{
 			Cut(In, *Best, BestScore, true, true, false);
 			bCut = true;
 		}
-		else if (Best && Age >= NormalCutS && BestScore >= OnAirScore + NormalMargin)
+		else if (Best && Age >= NormalCutS && BestScore >= OnAirScore + NormalMargin && !(LowCall(*Best) && bProtected))
 		{
 			if (!Redirect(*Best)) Cut(In, *Best, BestScore, true, false, false);
 			bCut = true;
