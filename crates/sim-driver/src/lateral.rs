@@ -1269,9 +1269,15 @@ mod tests {
         let lane=LanePath::new(&f.track,&f.trajectory,&f.corridor,0.0,2.117,0.9,GridLane::CentrePaired);
         let anchor=lane.lane_t(270.0);
         let next=lane.track_ribbon(&f.track,&f.corridor,280.0,(270.0,anchor),40.0,445.0,90.0).unwrap();
-        for s in [0.0,240.0,270.0,279.0,280.0,285.0] {
+        for s in [0.0,240.0,270.0,279.0,280.0] {
             assert_eq!(next.eval(&f.track,s),lane.eval(&f.track,s),"continuity at {s}");
         }
+        // At the first changed interval Catmull-Rom preserves value and slope,
+        // not curvature. The geometry gate must check the actual interpolant.
+        let before=lane.eval(&f.track,285.0);
+        let after=next.eval(&f.track,285.0);
+        assert_eq!((before.0,before.1),(after.0,after.1));
+        assert!((before.2-after.2).abs()<0.0001);
         let (r0,l0)=f.corridor.white_bounds(270.0);
         let (r,l)=f.corridor.white_bounds(400.0);
         let fraction=(anchor-r0-0.35)/(l0-r0-0.70);
