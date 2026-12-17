@@ -881,7 +881,8 @@ pub(crate) fn assess_with_fix(
     }
     let mut lead_ds = f64::INFINITY;
     let mut cars = cars;
-    let paired_traffic: Vec<_> = if fix.paired_compression && pair.is_some() {
+    let lab_closure=MIRROR_CLOSURE.get();
+    let paired_traffic: Vec<_> = if (fix.paired_compression || lab_closure) && pair.is_some() {
         cars.by_ref().collect()
     } else { Vec::new() };
     for c in paired_traffic.iter().copied().chain(cars) {
@@ -950,6 +951,23 @@ pub(crate) fn assess_with_fix(
                 let paired = pair.filter(|q| q.opp_id == c.id).map(|q| q.expect);
                 out.mirror_pair |= paired.is_some();
                 let bound = expected_bound(p, ctx.track, ctx.ego_s, &c_b, gap_b, a_brake, tau, paired);
+                let bound=if lab_closure && in_path && overlapping {
+                    if let (Some(observed_pair),Some(yaw))=(paired,fix.geom_ego_yaw) {
+                        let (_,ew)=projected_half_extents(ctx.ego_half_length,ctx.ego_half_width,yaw);
+                        let (_,pw)=projected_half_extents(c.half_length,c.half_width,c.yaw_rel);
+                        let guard=observed_same_path_closure(gap_b,v,c_b.s_dot,tau,
+                            ctx.release_predicted!=Some(c.id),p.model.observed_braking_ticks(c.id),
+                            c.t-ctx.ego_t,c.t+c.t_dot*tau-ctx.predicted_ego_t(c.ds.min(v*tau)),
+                            ew+pw-SIDE_CLEARANCE_M*0.5);
+                        let upstream=paired_compression_bound(ctx,p,&c,&c_b,gap_b,v,a_brake,tau,observed_pair,&paired_traffic,yaw);
+                        let normal=guard.then(||expected_bound(p,ctx.track,ctx.ego_s,&c_b,gap_b,a_brake,tau,None));
+                        let compared=bound.min(normal.unwrap_or(f64::INFINITY)).min(upstream.unwrap_or(f64::INFINITY));
+                        if PEER_TRACE.get()!=0 && matches!(c.id,4|6) {
+                            eprintln!("mirror_closure tick={} id={} streak={} guard={} expected={} normal={:?} upstream={:?} compared={}",PEER_TRACE.get(),c.id,p.model.observed_braking_ticks(c.id),guard,bound,normal,upstream,compared);
+                        }
+                        if mirror_closure_mode()==2 && guard {compared} else {bound}
+                    } else {bound}
+                } else {bound};
                 if fix.paired_compression && in_path && overlapping {
                     if let (Some(pair),Some(yaw))=(paired,fix.geom_ego_yaw) {
                         if let Some(cap)=paired_compression_bound(
@@ -1011,10 +1029,40 @@ pub(crate) fn assess_with_fix(
     out
 }
 
+pub(crate) fn mirror_closure_mode()->u8 {
+    static MODE:std::sync::OnceLock<u8> = std::sync::OnceLock::new();
+    *MODE.get_or_init(|| match std::env::var("SIM_F1_MIRROR_CLOSURE").as_deref() {
+        Ok("shadow")=>1, Ok("apply")=>2, _=>0,
+    })
+}
+thread_local! { pub(crate) static MIRROR_CLOSURE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+
+fn observed_same_path_closure(gap:f64,ego_v:f64,peer_v:f64,response:f64,
+    same_path:bool,keep_braking:u32,now:f64,future:f64,reach:f64)->bool
+{
+    let needed=(crate::perception::STABILISATION_DELAY_S / crate::SIM_DT).ceil() as u32;
+    same_path && keep_braking>=needed && gap>0.0 && gap<ego_v*response
+        && peer_v>0.0 && ego_v-peer_v>1.0
+        && now.abs().max(future.abs()) < reach
+}
+
 thread_local! { pub(crate) static PEER_TRACE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) }; }
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mirror_closure_guard_rejects_parallel_open_and_brief_noise() {
+        let test=|gap,peer,same,streak,now,future|observed_same_path_closure(
+            gap,84.0,peer,0.48,same,streak,now,future,1.60);
+        assert!(test(37.0,81.0,true,5,0.19,0.20));
+        assert!(!test(37.0,85.0,true,5,0.19,0.20));
+        assert!(!test(37.0,81.0,true,1,0.19,0.20));
+        assert!(!test(37.0,81.0,true,5,1.70,1.70));
+        assert!(!test(37.0,81.0,true,5,0.19,1.70));
+        assert!(!test(37.0,81.0,false,5,0.19,0.20));
+        assert!(!test(50.0,81.0,true,5,0.19,0.20));
+    }
     use sim_math::DetMath;
     use sim_track::load_track;
     use std::path::PathBuf;

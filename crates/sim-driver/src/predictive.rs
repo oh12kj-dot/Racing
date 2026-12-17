@@ -175,6 +175,7 @@ struct CarState {
     prev_speed: Option<f64>,
     /// Consecutive ticks on which the deceleration excess exceeded the threshold.
     decel_ticks: u32,
+    observed_braking_ticks: u32,
     /// The latched anomaly flag.
     anomalous: bool,
     /// Consecutive ticks the anomaly conditions have been clear while latched.
@@ -284,6 +285,10 @@ impl LeadModel {
     }
 
     /// The observed deceleration of `id` [m/s^2], at least 0 (0 for a car not seen yet).
+    pub(crate) fn observed_braking_ticks(&self,id:u32)->u32 {
+        self.state(id).map_or(0,|s|s.observed_braking_ticks)
+    }
+
     pub(crate) fn decel(&self, id: u32) -> f64 {
         self.state(id).map_or(0.0, |s| s.decel.max(0.0))
     }
@@ -334,6 +339,7 @@ impl LeadModel {
             pace: 1.0,
             prev_speed: None,
             decel_ticks: 0,
+            observed_braking_ticks: 0,
             anomalous: false,
             clear_ticks: 0,
             onset_reason: 0,
@@ -396,6 +402,7 @@ impl LeadModel {
                 pace: 1.0,
                 prev_speed: None,
                 decel_ticks: 0,
+                observed_braking_ticks: 0,
                 anomalous: false,
                 clear_ticks: 0,
                 onset_reason: 0,
@@ -420,6 +427,9 @@ impl LeadModel {
             // Deceleration beyond what the profile requires anywhere in the window.
             let a_obs = st.prev_speed.map_or(0.0, |p| (p - c.s_dot) / SIM_DT);
             st.prev_speed = Some(c.s_dot);
+            st.observed_braking_ticks= if a_obs > OWN_BRAKING_DECEL_MPS2 {
+                st.observed_braking_ticks.saturating_add(1)
+            } else { 0 };
             st.decel += (1.0 - (-SIM_DT / DECEL_TAU_S).dexp()) * (a_obs - st.decel);
             let allowed = if self.slow_allowance {
                 w.max_decel

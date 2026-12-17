@@ -1125,6 +1125,10 @@ impl Driver {
                         obs.sim_tick,id,view.snapshot().age_ticks(),(perceived.s,perceived.t,v_p,psi_p),raw,old,view.car(id,obs.track),release_predicted,bypass_id,eye_id);
                 }
             }
+            let trial=self.engagement.formula_release && view_fresh && view.is_complete()
+                && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none() && !any_hazard;
+            let gate=trial && crate::interaction::mirror_closure_mode()>0;
+            crate::interaction::MIRROR_CLOSURE.set(gate);
             let scan=assess_with_fix(
                 without_waived(view.relative_cars(obs.track), own_waiver).filter(|c| {
                     bypass_id != Some(c.id)
@@ -1164,6 +1168,7 @@ impl Driver {
                 pair_req.as_ref(),
                 gap_fix,
             );
+            crate::interaction::MIRROR_CLOSURE.set(false);
             if diag {
                 crate::interaction::PEER_TRACE.set(0);
                 eprintln!("peer_winner tick={} nearest={:?} car={:?} cap={} conflict={} tau={} brake={}",obs.sim_tick,scan.lead.map(|l|l.id),scan.v_safe_car,scan.v_safe,scan.v_x,tau,a_brake);
