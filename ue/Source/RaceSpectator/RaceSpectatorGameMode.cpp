@@ -3838,6 +3838,8 @@ void ARaceSpectatorGameMode::ScanIncidents()
 			const bool bRef = Ref.Count >= 24 && Ref.Median > 1.0;
 			const double Width = S.t > 0.0 ? St.WidthLeft : St.WidthRight;
 			OffRun[Car] = FMath::Abs(S.t) > Width + 1.0 ? OffRun[Car] + 1 : 0;
+			// The pit road lies outside the track width: a car pitting (or on the pit road) is not off.
+			if (!bRacing) { OffRun[Car] = 0; }
 			const bool bOff = OffRun[Car] >= SimFrameHz / 2;
 			// Heading against the track direction (sim frame: body +X is forward).
 			const FVector3d Tan = (Track.At(S.s + 0.5).Pos - Track.At(S.s - 0.5).Pos).GetSafeNormal();
@@ -3845,7 +3847,7 @@ void ARaceSpectatorGameMode::ScanIncidents()
 			const FQuat4d Q(P.orientation[0], P.orientation[1], P.orientation[2], P.orientation[3]);
 			const FVector3d Fwd = Q.RotateVector(FVector3d(1.0, 0.0, 0.0));
 			const double Yaw = FMath::Atan2(FVector3d::DotProduct(Fwd, St.Lateral), FVector3d::DotProduct(Fwd, Tan));
-			const bool bSpin = FMath::Abs(Yaw) > 0.8;
+			const bool bSpin = bRacing && FMath::Abs(Yaw) > 0.8;
 			const bool bSlowNow = T >= GreenT + 20.0 && bRacing && bRef && S.speed_mps < 0.6 * Ref.Median;
 			SlowRun[Car] = bSlowNow ? SlowRun[Car] + 1 : 0;
 			const bool bSlow = SlowRun[Car] >= SimFrameHz;
