@@ -118,8 +118,9 @@ try {
     # 1328 = pool balanced to four surnames per nation (64 surnames), so no nation is favored in the draw.
     # 1928 = 1676 plus incident, composed, wrap-up and hot calls and the presenter's number slots.
     # 1936 = 1928 plus four wordings of the on-screen battle line.
+    # 2292 = 1936 plus the common-gaps cues 109-122 and cast slots 66-209 (docs/commentary-common-gaps.md).
     # 1676 = 1328 plus radio variety: more number openers, gap trend openers, lap and tyre facts and more driver replies.
-    if($Manifest.Count -notin @(78,166,1136,1200,1306,1328,1676,1928,1936)){throw 'Voice bank must contain 78, 166, 1136, 1200, 1306, 1328, 1676, 1928 or 1936 FRaceAudio clips'}
+    if($Manifest.Count -notin @(78,166,1136,1200,1306,1328,1676,1928,1936,2292)){throw 'Voice bank must contain 78, 166, 1136, 1200, 1306, 1328, 1676, 1928, 1936 or 2292 FRaceAudio clips'}
     if($Manifest.Count -eq 1200){
         $Names=@($Manifest | ForEach-Object { [string]$_.file })
         foreach($Cue in (59..66)){

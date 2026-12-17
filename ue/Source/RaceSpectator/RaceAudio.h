@@ -22,12 +22,15 @@ enum class ERaceAudioBus : uint8 { Radio, Commentary, Cabin, Live, Count };
 // the recording has been simulated. Kind: 0 off, 1 spin, 2 slow, 3 retired, 4 incident over, 5 turned round.
 struct FRaceIncidentNote
 {
-    enum EKind : uint8 { Off, Spin, Slow, Retired, End, Turned };
+    // Contact and Yellow (docs/commentary-common-gaps.md item 3): a new car/car touch, with the other car
+    // in Car2, and a car that the yellow-flag display has just started to show as stopped.
+    enum EKind : uint8 { Off, Spin, Slow, Retired, End, Turned, Contact, Yellow };
     int64 Frame=0;
     int32 Car=INDEX_NONE;
     uint8 Kind=Off;
     bool bMinor=false;
     uint8 Dnf=0;
+    int32 Car2=INDEX_NONE;
 };
 
 // What the live director showed at one recording frame; all INDEX_NONE when it is not broadcasting.
@@ -145,6 +148,8 @@ private:
         LeadChangeHot, CastPassFrontHot, RaceFinishHot, CastFinalLapHot,
         // Screen match revision 2: the battle on screen.
         CastOnAirBattle,
+        CastContact, CastYellow, CastRadioPush, CastRadioSave, CastRadioLaps, CastRadioBest,
+        CastAskBattle, CastAskLate, CastAskTyres, CastRecapTime, CastStopTime, CastFromNation, CastTeam, CastStartedFrom,
         Count
     };
     enum class ESpeech : uint8 { Off, Radio, Broadcast };
@@ -223,13 +228,25 @@ private:
     static int32 CalloutNumberAt(int32 Car,int32 Female) { return Car*2+Female; }
     static int32 CalloutSurnameAt(int32 Pool,int32 Female) { return Pool*2+Female; }
     // Numbers the presenter appends to a composed call: P1-P24, 0.1-2.9 s, 3-9 s, 2-7 laps to go.
-    static constexpr int32 CastSlotCount=66;
+    // Cast slots, in the order of cast_pieces() in render_race_speech.py: 0-23 P1-P24, 24-52 0.1-2.9 s, 53-59
+    // 3-9 s, 60-65 2-7 laps to go, then (common gaps) 66-96 10-40 s, 97-99 lap minutes, 100-159 lap seconds,
+    // 160-169 lap tenths, 170-185 nations, 186-209 teams.
+    static constexpr int32 CastSlotCount=210, CastFirstLapMinute=97, CastFirstLapSecond=100, CastFirstLapTenth=160,
+        CastFirstNation=170, CastFirstTeam=186;
     static int32 CastPositionSlot(uint32 Position) { return Position>=1 && Position<=24 ? int32(Position)-1 : INDEX_NONE; }
     static int32 CastGapSlot(double Seconds);
     static int32 CastLapsSlot(int32 Laps) { return Laps>=2 && Laps<=7 ? 60+Laps-2 : INDEX_NONE; }
+    static int32 CastSecondsSlot(int32 Seconds) { return Seconds>=3 && Seconds<=9 ? 53+Seconds-3 : Seconds>=10 && Seconds<=40 ? 66+Seconds-10 : INDEX_NONE; }
+    static bool CastLapTimeSlots(double Seconds,int32& Minute,int32& Second,int32& Tenth);
+    static int32 CastNationSlot(int32 Car);
+    static int32 CastTeamSlot(int32 Car) { return Car>=0 && Car<24 ? CastFirstTeam+Car : INDEX_NONE; }
+    static FString CastSlotName(int32 Slot);
     TArray<FCastClip> CastSlots; // [slot*2+female]
     // A call built from parts: [car callout] + cue + [number] or [car name]. A missing part refuses the call.
-    struct FParts { int32 Slot=INDEX_NONE, TailCar=INDEX_NONE, Car2=INDEX_NONE; bool bForceCallout=false, bSlotOnly=false; };
+    // Slot2 and Slot3 follow Slot (a lap time is three pieces). Follow is a broadcast line said after the clip:
+    // the analyst's word after team radio heard in the broadcast (common gaps item 4).
+    struct FParts { int32 Slot=INDEX_NONE, TailCar=INDEX_NONE, Car2=INDEX_NONE, Slot2=INDEX_NONE, Slot3=INDEX_NONE;
+        bool bForceCallout=false, bSlotOnly=false; ECall Follow=ECall::Count; };
     FParts PendingParts;
     bool PlayComposed(ECall Kind,int32 Priority,int64 Frame,int32 Car,const FParts& Parts,int32 RepeatSec=0);
     bool CalloutClips(int32 Car,const FCastClip*& Number,const FCastClip*& Surname) const;
@@ -268,6 +285,7 @@ private:
     static int32 ReplyChance(int32 Cue);
     FString SpeechTagEn, SpeechTagJa;              // car tag for subtitles when no callout was spoken
     bool bTagEveryLine=false;
+    int32 TagLines=1;                              // lines that carry the car tag when not every line does
     uint64 VoiceSeed=0;
     uint8 BroadcastMask=0;
     uint8 RadioMask[MaxCars]={};
@@ -326,6 +344,31 @@ private:
     int32 PitCar=INDEX_NONE;
     int64 PitAt=0, ThirdTick=0;
     int64 LastOnAirBattleAt=-36000;
+    // Common gaps (docs/commentary-common-gaps.md).
+    int32 InsertCar=INDEX_NONE;                    // item 4: the car whose team radio PlaySpeech is putting on air
+    enum class EPhase : uint8 { Early, Middle, Closing };
+    EPhase Phase=EPhase::Early;                    // item 8: from the leader's laps to go, set per frame
+    int64 FillSpacing() const;                     // between quiet fills: 28 s early, 24 s middle, 16 s closing
+    int64 HotSpacing() const;                      // between hot calls: 20 s, 12 s in the closing laps
+    struct FPendingRadio { ECall Radio=ECall::Count, Follow=ECall::Count; int32 Car=INDEX_NONE; int64 Frame=0; };
+    FPendingRadio PendingRadio;
+    int64 LastInsertAt=-36000;
+    uint32 InsertPace[MaxCars]={};
+    uint8 InsertLapsSaid[MaxCars]={};
+    struct FPendingPair { bool bValid=false; int32 Car=INDEX_NONE, Car2=INDEX_NONE; int64 Frame=0; };
+    FPendingPair PendingContact, PendingYellow, PendingStop;
+    double StopSeconds=0.;
+    int64 StationarySince[MaxCars]={};
+    TMap<int32,int64> ContactSaid;                 // pair -> frame of the last touch called
+    uint32 YellowSaid=0, BackgroundSaid=0;
+    int32 BackgroundCount=0, AskBattleCount=0;
+    bool bAskLateSaid=false, bAskTyresSaid=false;
+    int64 LastAskBattleAt=-36000;
+    int64 BroadcastLastFull[MaxCars]={};           // item 6: when the full "Car seven, Smith." was last said
+    void TakeRadioInserts(int64 Frame,const FSimFrame& A,const FSimFrame& B,uint32 BestMask,uint32 RaceLaps);
+    void DispatchRadioInsert(int64 Frame,const FSimFrame& B);
+    bool DispatchBackground(int64 Frame,const FSimFrame& B);
+    void DispatchStopTime(int64 Frame,const FSimFrame& A,const FSimFrame& B);
     TMap<int32,int64> OnAirBattleSaid; // pair -> frame last named
     // Screen match revision 2: broadcast timing is counted in recording frames, not mixer samples, so it
     // does not depend on the frame rate. A clip the mixer has not finished yet makes the next one wait.

@@ -20,17 +20,19 @@ VOICE = {
     ANALYST: ("am_fenrir", "en-us", .97),
     ENG: ("bm_george", "en-gb", 1.02),
     DRIVER: ("am_michael", "en-us", 1.04),
-    PIT: ("af_heart", "en-us", .99),
+    PIT: ("am_eric", "en-us", .99),
 }
 FEMALE_VOICE = {
     CAST: ("bf_emma", "en-gb"),
     ANALYST: ("af_heart", "en-us"),
     ENG: ("bf_alice", "en-gb"),
     DRIVER: ("af_sarah", "en-us"),
-    PIT: ("af_heart", "en-us"),
+    PIT: ("bf_lily", "en-gb"),
 }
 ROLE_BIT={CAST:1, ENG:1, ANALYST:2, DRIVER:2, PIT:2}
-VOICE[PIT]=VOICE[ANALYST]
+# Common gaps item 10 (docs/commentary-common-gaps.md): the pit reporter has a voice of its own. It used to
+# borrow the analyst's, so the pit lane sounded like the booth. PIT shares the analyst's mask bit (no cue has both).
+assert VOICE[PIT][0] != VOICE[ANALYST][0] and FEMALE_VOICE[PIT] != FEMALE_VOICE[ANALYST]
 # Index mirrors FRaceAudio::ECall. Playback and event qualification are untouched.
 CUES = [  # role, spoken English, Japanese subtitle
     [(ENG, "Box this lap. Box.", "この周でピットイン。ピットへ。"), (DRIVER, "Yeah, copy. Coming in.", "了解、入るよ。")],
@@ -262,13 +264,47 @@ LIVELY = [  # name, wordings
                          _cast("Keeping the pressure on the car in front.", "前の車にプレッシャーをかけ続けています。"),
                          _cast("In a fight with the car ahead.", "前の車と争っています。"),
                          _cast("Working on the car in front.", "前の車に仕掛ける機会をうかがっています。")]),
+    # ---- Common gaps with real F1 and GT3 broadcasts (docs/commentary-common-gaps.md), cues 109-122.
+    # 109-110 item 3: a touch between two cars, and the local yellow for a stopped car. Nothing about blame,
+    # penalties or a safety car: the sim models none of them.
+    ("CastContact", [_pair("And they've touched!", "接触がありました！", "A bit of a touch there. That's close racing.", "少し当たりましたね。それだけ接近戦ということです。"),
+                     _pair("Wheel to wheel, and they've touched!", "並走のまま、当たりました！", "Both still going. That was very tight.", "2台とも走り続けています。かなり際どかったですね。")]),
+    ("CastYellow", [_cast("Yellow flags are out for the stopped car.", "停止車両に対してイエローフラッグが出ています。"),
+                    _cast("A yellow flag at that post for the car that's stopped.", "止まった車のために、ポストでイエローフラッグが振られています。")]),
+    # 111-114 item 4: the analyst's word after a team radio message heard in the broadcast.
+    ("CastRadioPush", [_calm("So they've been told to push. Let's see what that's worth.", "プッシュの指示が出ました。どれだけ速くなるか見てみましょう。"),
+                       _calm("The team want more pace now.", "チームはもっとペースを求めています。")]),
+    ("CastRadioSave", [_calm("And they're being asked to look after the car.", "車をいたわるように指示が出ています。"),
+                       _calm("Saving mode. They're thinking about the finish.", "セーブモードです。ゴールまでを考えていますね。")]),
+    ("CastRadioLaps", [_calm("The team keeping them calm for the last laps.", "チームが最後の数周に向けて落ち着かせています。"),
+                       _calm("Clear and calm from the pit wall. That helps at this stage.", "ピットからの落ち着いた声。この段階では心強いですね。")]),
+    ("CastRadioBest", [_calm("A personal best, and the team want more of the same.", "自己ベスト。チームはこの調子を続けてほしいところです。"),
+                       _calm("Getting quicker. That's what the team wanted to hear.", "速くなっています。チームが聞きたかった知らせです。")]),
+    # 115-117 item 5: the presenter asks, the analyst answers (and the tyre one comes back to the presenter).
+    ("CastAskBattle", [_pair("How long can they hold them off?", "いつまで抑えられるでしょうか？", "Not long at this rate. It'll be decided on the exit of a corner.", "このままだと長くはないでしょう。勝負はコーナーの立ち上がりです。"),
+                       _pair("Is there a way past here?", "ここで抜けるでしょうか？", "Only with a better exit. The car in front is placing it well.", "立ち上がりで上回るしかありません。前の車はうまく抑えています。")]),
+    ("CastAskLate", [_pair("Is this one decided now?", "もう勝負は決まったでしょうか？", "Not yet. A couple of laps is enough to lose a lead like this.", "まだです。2周あれば、このくらいのリードは失うこともあります。"),
+                     _pair("Can anyone catch the leader now?", "トップに追いつける車はいるでしょうか？", "Only if something happens up front. On pace alone, it looks done.", "前で何か起きればですね。ペースだけなら決まりそうです。")]),
+    ("CastAskTyres", [[(CAST, "What are the tyres doing by now?", "タイヤは今どんな状態でしょう？"),
+                       (ANALYST, "They're past their best, so the drivers are smoother on the exits.", "ピークは過ぎています。だから各ドライバーは立ち上がりを丁寧にしています。"),
+                       (CAST, "So patience is worth time out there.", "我慢がタイムにつながるわけですね。")]]),
+    # 118-119 item 7: real numbers. A lap time is three pieces (minute, seconds, tenth); a stop is whole seconds.
+    ("CastRecapTime", [_cast("The fastest lap of the race so far is theirs.", "ここまでのファステストラップはこの車です。"),
+                       _cast("Still the quickest lap of the race.", "今もレース最速のラップです。")]),
+    ("CastStopTime", [_cast("Stationary for", "停止時間は"), _cast("The stop took", "作業時間は")]),
+    # 120-122 item 9: background, said once a car is on screen and the race is quiet.
+    ("CastFromNation", [_cast("Representing", "国籍は"), _cast("The driver comes from", "このドライバーの出身は")]),
+    ("CastTeam", [_cast("Driving for", "所属チームは"), _cast("At the wheel for", "所属は")]),
+    ("CastStartedFrom", [_cast("Started this race from", "このレースのスタート位置は"), _cast("Lined up on the grid in", "グリッドの位置は")]),
 ]
 CUE_NAMES += [name for name, _ in LIVELY]
 CUES += [takes[0] for _, takes in LIVELY]
 CALL_COUNT = len(CUES)
-assert CALL_COUNT == len(CUE_NAMES) == 109
+assert CALL_COUNT == len(CUE_NAMES) == 123
 BANNED = ("damage", "puncture", "contact", "crash", "collision", "safety car", "yellow", "flag", "mistake", "error",
           "engine", "gearbox", "failure", "penalty", "brake")
+# The one cue that may say the words: it is spoken only for a car the yellow-flag display shows stopped.
+BANNED_ALLOWED = {"CastYellow": ("yellow", "flag")}
 
 # Cast slots (P3): the numbers the presenter appends to a composed call. Order mirrors FRaceAudio::CastSlot*.
 CAST_SPEED = 1.04
@@ -284,8 +320,54 @@ def cast_pieces():
         out.append((f"s{n}", f"{words[n]} seconds.", f"{n} seconds.", f"{n}秒。"))
     for n in range(2, 8):
         out.append((f"l{n}", f"{words[n].capitalize()} laps to go.", f"{n} laps to go.", f"残り{n}周。"))
+    # Common gaps (docs/commentary-common-gaps.md). Appended, so slots 0-65 keep their numbers.
+    # 66-96 item 7: whole seconds 10-40 for a pit stop (3-9 are slots 53-59).
+    for n in range(10, 41):
+        out.append((f"s{n}", f"{spoken_number(n)} seconds.", f"{n} seconds.", f"{n}秒。"))
+    # 97-169 item 7: a lap time in three pieces, "One" "thirty-two" "point four." (1:32.4).
+    for m in range(1, 4):
+        out.append((f"lm{m}", f"{words[m].capitalize()}", f"{words[m].capitalize()}", f"{m}分"))
+    for n in range(60):
+        said = f"oh {words[n]}" if 0 < n < 10 else "oh oh" if n == 0 else spoken_number(n)
+        out.append((f"ls{n:02d}", said, said, f"{n:02d}"))
+    for d in range(10):
+        out.append((f"lt{d}", f"point {words[d]}.", f"point {words[d]}.", f".{d}秒。"))
+    # 170-185 item 9: nations, in the order of NATIONS (RaceAudio.cpp CastNationCodes).
+    for code, english, japanese in NATIONS:
+        out.append((f"n{code.lower()}", f"{english}.", f"{english}.", f"{japanese}。"))
+    # 186-209 item 9: each car's team (RaceRoster::Teams, index = car id).
+    for car, team in enumerate(TEAMS, start=1):
+        out.append((f"k{car}", f"{team}.", f"{team}.", f"{team}。"))
     return out
-CAST_SLOTS = 66
+CAST_SLOTS = 210
+CAST_FIRST_SECONDS, CAST_FIRST_LAPTIME, CAST_FIRST_NATION, CAST_FIRST_TEAM = 66, 97, 170, 186
+# The 16 nations of the name pool (RaceRoster.h), in the order RaceAudio.cpp looks them up.
+NATIONS = [
+    ("JPN", "Japan", "日本"), ("USA", "the United States", "アメリカ"), ("DEU", "Germany", "ドイツ"),
+    ("FRA", "France", "フランス"), ("ITA", "Italy", "イタリア"), ("ESP", "Spain", "スペイン"),
+    ("NOR", "Norway", "ノルウェー"), ("SWE", "Sweden", "スウェーデン"), ("DNK", "Denmark", "デンマーク"),
+    ("FIN", "Finland", "フィンランド"), ("NLD", "the Netherlands", "オランダ"), ("POL", "Poland", "ポーランド"),
+    ("POR", "Portugal", "ポルトガル"), ("KOR", "South Korea", "韓国"), ("IND", "India", "インド"),
+    ("IRL", "Ireland", "アイルランド"),
+]
+# RaceRoster::Teams, same order (one fixed team per car).
+TEAMS = [
+    "Azure Kite Racing", "Crimson Ledger Motorsport", "Verdant Arc Racing", "Ember Coast GT", "Polar Line Racing",
+    "Night Comet Team", "Violet Meridian GT", "Lime Circuit Works", "Garnet Crown Racing", "Skyline Tide Racing",
+    "Sunvane Motorsport", "Graphite Teal GT", "Rose Static Racing", "Deep Harbor Racing", "Forest Pennant Racing",
+    "Silver Current GT", "Copper Dawn Racing", "Lagoon Spark Racing", "Oxblood Works", "Neon Fern Racing",
+    "Ivory Wave GT", "Midnight Flare Racing", "Gilded Hornet Racing", "Magenta Drift Racing",
+]
+TENS = {20: "twenty", 30: "thirty", 40: "forty", 50: "fifty"}
+TEENS = ["ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"]
+def spoken_number(n):
+    """0-59 as read aloud: "thirty-two"."""
+    ones = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
+    if n < 10:
+        return ones[n]
+    if n < 20:
+        return TEENS[n - 10]
+    return TENS[n // 10 * 10] + ("" if n % 10 == 0 else "-" + ones[n % 10])
 # Cues that keep their closing squelch off: the game appends a number piece that carries it (idea 6).
 OPEN_ENDED = {55, 56, 57, 67, 68, 69, 70}
 MAX_WORDINGS = 6  # FRaceAudio::MaxWordings: voice-N-v1 ... voice-N-v6
@@ -658,16 +740,36 @@ def clip_count() -> int:
     n += CAST_SLOTS * 2
     return n
 
+def check_roster() -> None:
+    """NATIONS and TEAMS must match RaceRoster.h (the slots are looked up by nation code and car id)."""
+    import re
+    header = Path(__file__).resolve().parents[2] / "ue/Source/RaceSpectator/RaceRoster.h"
+    if not header.is_file():
+        return
+    text = header.read_text(encoding="utf-8")
+    pool = re.findall(r'\{TEXT\("[^"]+"\),\s*TEXT\("[^"]+"\),\s*TEXT\("[^"]+"\),\s*TEXT\("[^"]+"\),\s*&Nations::(\w+)\}', text)
+    assert len(pool) == len(POOL), len(pool)
+    assert sorted(set(pool)) == sorted(code for code, _, _ in NATIONS), (sorted(set(pool)), NATIONS)
+    teams = re.search(r"Teams\[\]\s*=\s*\{(.*?)\};", text, re.S)[1]
+    assert re.findall(r'TEXT\("([^"]+)"\)', teams) == TEAMS
+
+
 def check_tables() -> None:
     # 16 nations x 4 common surnames: no nation is favored in the per-race draw.
     assert len(NUMBER_WORDS) == 24 and len(POOL) == 64
     assert len(number_pieces()) == NUMBER_SLOTS
-    assert len(cast_pieces()) == CAST_SLOTS
+    pieces = cast_pieces()
+    assert len(pieces) == CAST_SLOTS and len({name for name, _, _, _ in pieces}) == CAST_SLOTS
+    assert [pieces[i][0] for i in (CAST_FIRST_SECONDS, CAST_FIRST_LAPTIME, CAST_FIRST_NATION, CAST_FIRST_TEAM)] == \
+        ["s10", "lm1", "njpn", "k1"]
+    assert len(NATIONS) == 16 and len(TEAMS) == 24
+    check_roster()
     for i in range(LIVELY_FIRST, len(CUES)):
         for take in [CUES[i]] + [take for take, _ in wordings(i)]:
             for _, english, _ in take:
                 plain = english.lower().replace("checkered flag", "")
-                assert not [w for w in BANNED if w in plain], (i, english)
+                allowed = BANNED_ALLOWED.get(CUE_NAMES[i], ())
+                assert not [w for w in BANNED if w in plain and w not in allowed], (i, english)
     for i, lines in enumerate(CUES):
         roles = [role for role, _, _ in lines]
         assert len({is_radio([line]) for line in lines}) == 1, i

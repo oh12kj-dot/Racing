@@ -28,7 +28,8 @@ def read(path, end):
     data = collections.defaultdict(list)
     for line in path.read_text(encoding="utf-8-sig").splitlines():
         token = line.split(maxsplit=1)
-        if not token or token[0] not in {"voice_cast", "voice_story", "voice_fact", "voice_filler", "voice_note", "voice_compose", "voice_vis"}:
+        if not token or token[0] not in {"voice_cast", "voice_story", "voice_fact", "voice_filler", "voice_note", "voice_compose", "voice_vis",
+                                         "voice_insert"}:
             continue
         event = {k: float(v) if "." in v else int(v) for k, v in FIELDS.findall(line)}
         if event["tick"] <= end:
@@ -154,7 +155,10 @@ NAMED_CUES = ("LeadChange", "CastPitEntry", "CastPass", "CastLeadPressure", "Cas
               "CastPassFront", "CastFinalLapClose", "CastFastestLap", "CastLaunchGain", "CastSpin", "CastMoment",
               "CastOffTrack", "CastOffTrackMinor", "CastSlowCar", "CastRetiredGravel", "CastRetired",
               "CastBackUnderway", "CastDownTo", "CastUpInto", "CastLeadingBy", "CastGapChasing", "CastBigMover",
-              "CastFastestRecap", "CastWinner", "LeadChangeHot", "CastPassFrontHot", "CastFinalLapHot", "CastOnAirBattle")
+              "CastFastestRecap", "CastWinner", "LeadChangeHot", "CastPassFrontHot", "CastFinalLapHot", "CastOnAirBattle",
+              # docs/commentary-common-gaps.md
+              "CastContact", "CastAskBattle", "CastAskLate", "CastRecapTime", "CastStopTime", "CastFromNation", "CastTeam",
+              "CastStartedFrom")
 
 
 def broadcast_metrics(data, indices):
@@ -183,8 +187,11 @@ def broadcast_metrics(data, indices):
         longest_silence_s=round(silence, 1),
         named_calls=len(named),
         on_air_share=round(len(on_air) / max(1, len(named)), 3),
-        notes={k: sum(n["kind"] == k for n in notes) for k in range(6)},
+        notes={k: sum(n["kind"] == k for n in notes) for k in range(8)},
         on_air_major_notes=sum(n["air"] and not n["minor"] and n["kind"] < 3 for n in notes),
+        radio_inserts=sum(e.get("insert", 0) > 0 for e in events),
+        surname_only=sum(e.get("named", 0) == 1 for e in events),
+        phases={p: sum(e.get("phase", -1) == p for e in events) for p in range(3)},
         cues=dict(sorted(collections.Counter(e["cue"] for e in events).items())),
     )
 
@@ -195,11 +202,15 @@ MATCH_CLASSES = {
     "lead": ("LeadChange", "LeadChangeHot", "CastLeadPit"),
     "fastest": ("CastFastestLap",), "launch": ("CastLaunchGain",),
     "final_lap": ("CastFinalLap", "CastFinalLapClose", "CastFinalLapHot"), "pit_entry": ("CastPitEntry",),
-    "pair": ("CastLeadPressure", "CastClosing", "CastPackBattle", "CastGapChasing", "CastOnAirBattle"), "lead_clear": ("CastLeadClear",),
+    "pair": ("CastLeadPressure", "CastClosing", "CastPackBattle", "CastGapChasing", "CastOnAirBattle", "CastAskBattle"),
+    "lead_clear": ("CastLeadClear",),
+    "contact": ("CastContact",), "background": ("CastFromNation", "CastTeam", "CastStartedFrom"),
+    "stop_time": ("CastStopTime",), "ask_late": ("CastAskLate",),
+    "radio_insert": ("RadioPush", "RadioSave", "RadioTwoToGo", "RadioLastLap", "RadioPersonalBest"),
     "incident": ("CastSpin", "CastMoment", "CastOffTrack", "CastOffTrackMinor", "CastSlowCar", "CastRetiredGravel",
                  "CastRetired"),
     "rejoin": ("CastBackUnderway", "CastDownTo"), "winner": ("CastWinner",), "podium": ("CastSecond", "CastThird"),
-    "quiet": ("CastLeadingBy", "CastBigMover", "CastFastestRecap"),
+    "quiet": ("CastLeadingBy", "CastBigMover", "CastFastestRecap", "CastRecapTime"),
     "finish": ("RaceFinish", "RaceFinishClose", "RaceFinishHot"),
     "pit_compare": ("CastPitCompareRejoin", "CastPitCompareResult"),
 }
@@ -242,7 +253,28 @@ INCIDENT_CUES = {"CastSpin": (1, 5), "CastMoment": (1, 5), "CastOffTrack": (0, 5
                  "CastSlowCar": (2, 8), "CastRetired": (3, 15), "CastRetiredGravel": (3, 15)}
 HOT_GATED = ("LeadChangeHot", "CastPassFrontHot", "RaceFinishHot", "CastFinalLapHot")
 QUIET_FILLS = ("CastGapChasing", "CastLeadingBy", "CastFastestRecap", "CastBigMover", "CastQuiet", "CastQuietWet",
-               "CastQuietLate")
+               "CastQuietLate", "CastAskBattle", "CastAskLate", "CastRecapTime", "CastFromNation", "CastTeam",
+               "CastStartedFrom", "CastAskTyres")
+# docs/commentary-common-gaps.md: fill spacing by race phase (0 early, 1 middle, 2 closing); traces without a
+# phase keep the old 40 s. Hot calls are 12 s apart in the closing phase, 20 s otherwise.
+FILL_SPACING = {0: 28, 1: 24, 2: 16}
+INSERT_RADIO = ("RadioPush", "RadioSave", "RadioTwoToGo", "RadioLastLap", "RadioPersonalBest")
+INSERT_FOLLOW = ("CastRadioPush", "CastRadioSave", "CastRadioLaps", "CastRadioBest")
+CONTACT, YELLOW = 6, 7
+
+
+def slot_said(slot):
+    """The number a cast slot says, in the order of cast_pieces() in render_race_speech.py."""
+    if slot < 24: return slot + 1
+    if slot < 53: return (slot - 23) / 10
+    if slot < 60: return slot - 50
+    if slot < 66: return slot - 58
+    if slot < 97: return slot - 56          # 10-40 s
+    if slot < 100: return slot - 96         # lap minutes
+    if slot < 160: return slot - 100        # lap seconds
+    if slot < 170: return (slot - 160) / 10  # lap tenths
+    if slot < 186: return slot - 169        # nation, 1-based in the NATIONS order
+    return slot - 185                       # team, 1-based car
 WRAP = ("CastWinner", "CastMargin", "CastSecond", "CastThird")
 WRAP_CLOSE = ("CastWrapLedAll", "CastWrapStarted", "CastWrapClose", "CastWrapClean")
 
@@ -253,6 +285,8 @@ def validate_broadcast(data, indices):
     name = {index: cue for cue, index in indices.items()}
     finish = next((e["tick"] for e in events if name[e["cue"]].startswith("RaceFinish")), None)
     incidents, spoken, last_minor, last_hot, last_fill = [], {}, None, None, None
+    contacts, yellows, inserts = {}, set(), []
+    radio_ids = {indices[n] for n in INSERT_RADIO}
     for previous, e in zip([None] + events, events):
         cue, tick, car = name[e["cue"]], e["tick"], e["car"]
         if e["cue"] >= indices["CastSpin"] and previous:
@@ -271,22 +305,53 @@ def validate_broadcast(data, indices):
             if cue == "CastOffTrackMinor":
                 assert last_minor is None or tick - last_minor >= 90 * 60, ("minor calls too close", e)
                 last_minor = tick
+        if cue == "CastContact":
+            notes = [n for n in data["voice_note"] if n["car"] == car and n["kind"] == CONTACT and 0 <= tick - n["tick"] <= 4 * 60]
+            assert notes, ("contact call without a note", e)
+            other = notes[-1]["car2"]
+            assert {car, other} <= {e["air_car"], e["air_car2"]}, ("contact call off air", e)
+            assert finish is None or tick < finish, ("contact after the flag", e)
+            assert not incidents or tick - incidents[-1] >= 12 * 60, ("contact too close to an incident", e)
+            assert all(c not in spoken or tick - spoken[c] >= 45 * 60 for c in (car, other)), ("contact too soon after an incident", e)
+            pair = frozenset((car, other))
+            assert pair not in contacts or tick - contacts[pair] >= 90 * 60, ("same contact pair too soon", e)
+            contacts[pair] = tick
+        if cue == "CastYellow":
+            assert any(n["car"] == car and n["kind"] == YELLOW and 0 <= tick - n["tick"] <= 20 * 60
+                       for n in data["voice_note"]), ("yellow call without a note", e)
+            assert car not in yellows, ("yellow called twice for one car", e)
+            assert finish is None or tick < finish, ("yellow after the flag", e)
+            assert not incidents or tick - incidents[-1] >= 12 * 60, ("yellow too close to an incident", e)
+            yellows.add(car)
+        if e["cue"] in radio_ids:
+            assert e.get("insert", 0) == car > 0, ("team radio in the broadcast without its car", e)
+            assert car in (e["air_car"], e["air_car2"]), ("team radio of a car off air", e)
+            assert not inserts or tick - inserts[-1] >= 60 * 60, ("team radio inserts too close", e)
+            assert e.get("follow", -1) in {-1} | {indices[n] for n in INSERT_FOLLOW}, ("wrong line after team radio", e)
+            inserts.append(tick)
         if cue in ("CastBackUnderway", "CastDownTo"):
             assert car in spoken and 4 * 60 <= tick - spoken[car], ("back underway too soon or unprompted", e)
         if cue in HOT_GATED:
-            assert last_hot is None or tick - last_hot >= 20 * 60, ("hot calls too close", e)
+            spacing = 12 if e.get("phase") == 2 else 20
+            assert last_hot is None or tick - last_hot >= spacing * 60, ("hot calls too close", e)
         if cue in HOT_GATED or cue == "CastSpin":
             last_hot = tick
         if cue in QUIET_FILLS and (cue != "CastLeadingBy" or e["slot"] >= 0):
-            assert last_fill is None or tick - last_fill >= 40 * 60, ("quiet fills too close", e)
+            spacing = FILL_SPACING.get(e.get("phase"), 40)
+            assert last_fill is None or tick - last_fill >= spacing * 60, ("quiet fills too close", e)
             last_fill = tick
         if e.get("slot", -1) >= 0:
             facts = [f for f in data["voice_compose"] if f["tick"] == tick]
             assert len(facts) == 1 and facts[0]["slot"] == e["slot"], ("composed number without its fact", e)
             slot, value = e["slot"], facts[0]["value"]
-            said = (slot + 1 if slot < 24 else (slot - 23) / 10 if slot < 53 else slot - 50 if slot < 60
-                    else slot - 58)
-            assert abs(said - value) <= (.0501 if 24 <= slot < 53 else .501), ("number differs from fact", e, value)
+            said = slot_said(slot)
+            tolerance = .0501 if 24 <= slot < 53 else .501
+            if cue == "CastRecapTime":
+                # A lap time is three slots: minutes, seconds, tenths.
+                assert 97 <= slot < 100 and 100 <= e["slot2"] < 160 and 160 <= e["slot3"] < 170, ("lap time slots", e)
+                said = slot_said(slot) * 60 + slot_said(e["slot2"]) + slot_said(e["slot3"])
+                tolerance = .0501
+            assert abs(said - value) <= tolerance, ("number differs from fact", e, value)
     # I12: on-screen battle lines are spaced, follow silence and report a real battle.
     battles = []
     for previous, e in zip([None] + events, events):
@@ -333,6 +398,37 @@ def self_test(indices):
     try:
         validate_broadcast(off_air, indices)
         raise RuntimeError("off-air incident call accepted")
+    except AssertionError:
+        pass
+    def broadcast_accepted(notes, events):
+        try:
+            validate_broadcast(collections.defaultdict(list, voice_note=notes, voice_cast=events), indices)
+        except AssertionError:
+            return False
+        return True
+
+    cast = lambda tick, name, **kw: dict(dict(tick=tick, mode=2, cue=indices[name], car=5, samples=4800, rms=.1,
+                                              air_car=5, air_car2=3, slot=-1), **kw)
+    touch = [dict(tick=0, car=5, kind=CONTACT, car2=3)]
+    assert broadcast_accepted(touch, [cast(60, "CastContact")]), "contact on air rejected"
+    assert not broadcast_accepted(touch, [cast(60, "CastContact", air_car2=0)]), "contact with one car off air accepted"
+    assert not broadcast_accepted([dict(tick=0, car=5, kind=YELLOW)] * 2, [cast(60, "CastYellow"), cast(2000, "CastYellow")]), \
+        "yellow twice accepted"
+    fills = lambda gap, phase: [cast(0, "CastQuiet", phase=phase), cast(gap * 60, "CastBigMover", phase=phase)]
+    assert broadcast_accepted([], fills(16, 2)) and not broadcast_accepted([], fills(16, 1)), "fill spacing by phase"
+    radio = lambda tick, **kw: cast(tick, "RadioPush", **dict(dict(insert=5, follow=indices["CastRadioPush"]), **kw))
+    assert broadcast_accepted([], [radio(0), radio(3600)]), "inserts a minute apart rejected"
+    assert not broadcast_accepted([], [radio(0), radio(3000)]), "inserts too close accepted"
+    assert not broadcast_accepted([], [radio(0, insert=0)]), "team radio without its car accepted"
+    lap = dict(tick=0, cue=indices["CastRecapTime"], car=5, slot=97, value=92.4)
+    recap = cast(0, "CastRecapTime", slot=97, slot2=132, slot3=164)
+    try:
+        validate_broadcast(collections.defaultdict(list, voice_compose=[lap], voice_cast=[recap]), indices)
+    except AssertionError as error:
+        raise AssertionError("1:32.4 read as 1:32.4 rejected") from error
+    try:
+        validate_broadcast(collections.defaultdict(list, voice_compose=[dict(lap, value=93.4)], voice_cast=[recap]), indices)
+        raise RuntimeError("1:33.4 read as 1:32.4 accepted")
     except AssertionError:
         pass
     vis = lambda tick, v1, v2: dict(tick=tick, dt=1 / 60, start=100, cue=indices["CastClosing"], r2=4, vis1=v1, vis2=v2)
