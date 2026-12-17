@@ -1,5 +1,6 @@
 #include "RaceSettings.h"
 #include "RaceAudio.h"
+#include "RaceHdrOutput.h"
 
 #include "Brushes/SlateColorBrush.h"
 #include "Framework/Application/SlateApplication.h"
@@ -49,6 +50,8 @@ void SRaceSettings::Construct(const FArguments&,FRaceSettingsActions InActions)
     const TCHAR* Buses[]={TEXT("無線"),TEXT("実況"),TEXT("車内"),TEXT("ライブカメラ"),TEXT("同乗視点の揺れ")};
     auto ResRow=SNew(SHorizontalBox);
     auto WindowRow=SNew(SHorizontalBox);
+    auto HdrRow=SNew(SHorizontalBox);
+    auto HdrWhiteRow=SNew(SHorizontalBox);
     auto MixRow=SNew(SHorizontalBox);
     auto SubtitleRow=SNew(SHorizontalBox);
     auto Sliders=SNew(SVerticalBox);
@@ -69,6 +72,36 @@ void SRaceSettings::Construct(const FArguments&,FRaceSettingsActions InActions)
                 .Text_Lambda([this,I,Name=Sw[I]](){
                     return FText::FromString(FString(Name)+(Actions.Enabled(I)?TEXT("   ON"):TEXT("   OFF")));})];
         MixRow->AddSlot().FillWidth(1).Padding(0,0,6,0)[Switch[I].ToSharedRef()];
+    }
+    // HDR output row: the toggle is disabled with an explanation when the display
+    // cannot do HDR (or r.AllowHDR=0). Paper-white steps only matter to HDR mode.
+    SAssignNew(HdrButton,SButton)
+        .ClickMethod(EButtonClickMethod::MouseDown).ContentPadding(FMargin(12,7))
+        .IsEnabled_Lambda([this](){return Actions.HdrAvailable();})
+        .ButtonColorAndOpacity_Lambda([this](){return FSlateColor(Actions.HdrEnabled()?Active:Idle);})
+        .OnClicked_Lambda([this](){Actions.ToggleHdr(); return FReply::Handled();})
+        [SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",13)).ColorAndOpacity(Paper)
+            .Text_Lambda([this](){
+                if(!Actions.HdrAvailable()) return FText::FromString(TEXT("HDR 非対応"));
+                return FText::FromString(Actions.HdrEnabled()?TEXT("HDR出力   ON"):TEXT("HDR出力   OFF"));})];
+    HdrRow->AddSlot().AutoWidth().Padding(0,0,12,0)[HdrButton.ToSharedRef()];
+    HdrRow->AddSlot().FillWidth(1).VAlign(VAlign_Center)[
+        SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular",12)).ColorAndOpacity(Muted)
+        .Text_Lambda([this](){
+            return FText::FromString(Actions.HdrAvailable()
+                ? TEXT("BT.2020 / ST.2084 で出力します")
+                : TEXT("このディスプレイではHDRを利用できません"));})];
+    HdrWhiteRow->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,12,0)[Label(TEXT("HDR 白点"),13,Paper)];
+    for(int32 I=0;I<3;++I)
+    {
+        SAssignNew(PaperWhite[I],SButton)
+            .ClickMethod(EButtonClickMethod::MouseDown).ContentPadding(FMargin(10,7))
+            .IsEnabled_Lambda([this](){return Actions.HdrAvailable();})
+            .ButtonColorAndOpacity_Lambda([this,I](){return FSlateColor(Actions.HdrPaperWhite()==I?Active:Idle);})
+            .OnClicked_Lambda([this,I](){Actions.SetHdrPaperWhite(I); return FReply::Handled();})
+            [SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",13)).ColorAndOpacity(Paper)
+                .Text_Lambda([I](){return FText::FromString(FString::Printf(TEXT("%d nit"),FMath::RoundToInt(RaceHdrOutput::PaperWhiteValue(I))));})];
+        HdrWhiteRow->AddSlot().FillWidth(1).Padding(0,0,6,0)[PaperWhite[I].ToSharedRef()];
     }
     const TCHAR* Languages[]={TEXT("英語字幕"),TEXT("日本語字幕")};
     for(int32 I=3;I<5;++I)
@@ -137,6 +170,8 @@ void SRaceSettings::Construct(const FArguments&,FRaceSettingsActions InActions)
                                 .Text_Lambda([this](){return Actions.DisplayStatus();})]
                         + SVerticalBox::Slot().AutoHeight()[ResRow]
                         + SVerticalBox::Slot().AutoHeight().Padding(0,6,0,0)[WindowRow]
+                        + SVerticalBox::Slot().AutoHeight().Padding(0,4,0,0)[HdrRow]
+                        + SVerticalBox::Slot().AutoHeight().Padding(0,2,0,0)[HdrWhiteRow]
                         + SVerticalBox::Slot().AutoHeight().Padding(0,14,0,6)[Label(TEXT("音声"),17,Lime,true)]
                         + SVerticalBox::Slot().AutoHeight()[MixRow]
                         + SVerticalBox::Slot().AutoHeight().Padding(0,8,0,0)[Sliders]

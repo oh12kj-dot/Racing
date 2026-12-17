@@ -57,6 +57,8 @@
 #include "Misc/Paths.h"
 #include "RenderCore.h"
 #include "RHI.h"
+#include "HDRHelper.h"
+#include "RaceHdrOutput.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 
@@ -155,6 +157,51 @@ namespace
             return int32(M.Width)==Preset.X && int32(M.Height)==Preset.Y;
         })) return Preset;
         return Extents.Desktop;
+    }
+
+    // Best-effort answer to "what is the highest HDR luminance the OS reports for an
+    // HDR-capable display?" Prefers the display under the game window; falls back to the
+    // best HDR display. Returns 0 when nothing is known (headless, no HDR display).
+    float HdrOsMaxLuminance()
+    {
+        TArray<FDisplayInformation> Displays;
+        RHIGetDisplaysInformation(Displays);
+        float Best = 0.f, WindowBest = 0.f;
+        bool bAnyHdr = false;
+        FIntRect WindowRect;
+        bool bHaveWindow = false;
+        if (FSlateApplication::IsInitialized() && GEngine && GEngine->GameViewport)
+        {
+            if (const TSharedPtr<SWindow> Window = GEngine->GameViewport->GetWindow(); Window.IsValid())
+            {
+                const FVector2D Pos = Window->GetPositionInScreen();
+                const FVector2D Size = Window->GetSizeInScreen();
+                WindowRect = FIntRect(FMath::FloorToInt(Pos.X), FMath::FloorToInt(Pos.Y),
+                    FMath::FloorToInt(Pos.X + Size.X), FMath::FloorToInt(Pos.Y + Size.Y));
+                bHaveWindow = true;
+            }
+        }
+        for (const FDisplayInformation& Info : Displays)
+        {
+            if (!Info.bHDRSupported || !FMath::IsFinite(Info.MaximumLuminanceInNits) || Info.MaximumLuminanceInNits <= 0.f)
+            {
+                continue;
+            }
+            bAnyHdr = true;
+            Best = FMath::Max(Best, Info.MaximumLuminanceInNits);
+            if (bHaveWindow)
+            {
+                const FIntRect& R = Info.DesktopCoordinates;
+                const int32 L = FMath::Max(WindowRect.Min.X, R.Min.X), T = FMath::Max(WindowRect.Min.Y, R.Min.Y);
+                const int32 Rr = FMath::Min(WindowRect.Max.X, R.Max.X), B = FMath::Min(WindowRect.Max.Y, R.Max.Y);
+                if (Rr > L && B > T)
+                {
+                    WindowBest = FMath::Max(WindowBest, Info.MaximumLuminanceInNits);
+                }
+            }
+        }
+        if (bHaveWindow && WindowBest > 0.f) return WindowBest;
+        return bAnyHdr ? Best : 0.f;
     }
 
 	constexpr uint32 RaceArm = SIM_ARM_ALL; // accepted race wiring (same as G0)
@@ -453,6 +500,12 @@ void ARaceSpectatorGameMode::BeginPlay()
     CabinMotionStrength=FMath::IsFinite(CabinMotionStrength)?FMath::Clamp(CabinMotionStrength,0.f,1.f):.65f;
     { double Parsed=ExposureBias; if(FParse::Value(FCommandLine::Get(),TEXT("SimAppExposureBias="),Parsed)&&FMath::IsFinite(Parsed)) ExposureBias=FMath::Clamp(float(Parsed),-8.f,8.f); }
     UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP exposure_bias=%.2f"),ExposureBias);
+    {
+        const auto* HdrSettings=GEngine ? GEngine->GetGameUserSettings() : nullptr;
+        const float PaperWhite=HdrSettings ? HdrSettings->GetHDRPaperWhiteNits() : RaceHdrOutput::DefaultPaperWhiteNits;
+        UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP hdr available=%d enabled=%d nits=%d paper_white=%.0f"),
+            IsHdrAvailable()?1:0,IsHdrEnabled()?1:0,HdrPeakNits(),PaperWhite);
+    }
 
 	const TCHAR* Cmd = FCommandLine::Get();
 	bCmdVenueWalls = FParse::Param(Cmd, TEXT("SimAppVenueWalls"));
@@ -466,6 +519,16 @@ void ARaceSpectatorGameMode::BeginPlay()
 		FString Report;
 		if (FParse::Value(Cmd, TEXT("SimAppResolutionReport="), Report))
 			FFileHelper::SaveStringToFile(bPass ? TEXT("pass") : TEXT("fail"), *Report);
+		FPlatformMisc::RequestExitWithStatus(false, bPass ? 0 : 4);
+		return;
+	}
+	if (FParse::Param(Cmd, TEXT("SimAppHdrTest")))
+	{
+		const bool bPass = RaceHdrOutput::SelfTest();
+		FString Report;
+		if (FParse::Value(Cmd, TEXT("SimAppHdrReport="), Report))
+			FFileHelper::SaveStringToFile(bPass ? TEXT("pass") : TEXT("fail"), *Report);
+		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP hdr_test=%s"), bPass ? TEXT("pass") : TEXT("fail"));
 		FPlatformMisc::RequestExitWithStatus(false, bPass ? 0 : 4);
 		return;
 	}
@@ -608,6 +671,11 @@ void ARaceSpectatorGameMode::ToggleSettings()
         return FText::FromString(FString::Printf(TEXT("出力 %d × %d  /  3D 描画 %d × %d"),
             ViewSize.X,ViewSize.Y,DisplayRenderSize.X,DisplayRenderSize.Y));
     };
+    Actions.HdrAvailable=[this](){return IsHdrAvailable();};
+    Actions.HdrEnabled=[this](){return IsHdrEnabled();};
+    Actions.ToggleHdr=[this](){ToggleHdr(); FocusSettings();};
+    Actions.HdrPaperWhite=[this](){return HdrPaperWhiteIndex();};
+    Actions.SetHdrPaperWhite=[this](int32 I){SetHdrPaperWhite(I); FocusSettings();};
     Actions.Enabled=[this](int32 I){return I<3 ? (I==0?!RaceAudio.IsMuted():I==1?RaceAudio.IsRadioEnabled():RaceAudio.IsCommentaryEnabled())
         : I==5 ? BattlePip.IsEnabled() : I==6 ? RaceAudio.IsSurround()
         : RaceAudio.SubtitleEnabled(static_cast<ERaceSubtitle>(I-3));};
@@ -655,12 +723,13 @@ void ARaceSpectatorGameMode::CloseSettings(bool bRestore)
 FString ARaceSpectatorGameMode::SettingsReport() const
 {
     const auto* GS=GEngine ? GEngine->GetGameUserSettings() : nullptr;
-    return FString::Printf(TEXT("open=%d\npause=%d\ncapture=%d\nresolution=%dx%d\nupscaled=%d\nwindow=%d\nmaster=%d\nradio=%d\ncommentary=%d\nsubtitles_en=%d\nsubtitles_ja=%d\nvolumes=%.2f,%.2f,%.2f,%.2f\n"),
+    return FString::Printf(TEXT("open=%d\npause=%d\ncapture=%d\nresolution=%dx%d\nupscaled=%d\nwindow=%d\nmaster=%d\nradio=%d\ncommentary=%d\nsubtitles_en=%d\nsubtitles_ja=%d\nvolumes=%.2f,%.2f,%.2f,%.2f\nhdr_available=%d\nhdr=%d\nhdr_nits=%d\nhdr_paper_white=%.0f\n"),
         SettingsPanel.IsValid(),bPaused,bCockpitMouseCaptured,DisplayPreset.X,DisplayPreset.Y,bDisplayUpscaled,
         GS?int32(GS->GetFullscreenMode()):-1,!RaceAudio.IsMuted(),RaceAudio.IsRadioEnabled(),RaceAudio.IsCommentaryEnabled(),
         RaceAudio.SubtitleEnabled(ERaceSubtitle::English),RaceAudio.SubtitleEnabled(ERaceSubtitle::Japanese),
         RaceAudio.GetVolume(ERaceAudioBus::Radio),RaceAudio.GetVolume(ERaceAudioBus::Commentary),
-        RaceAudio.GetVolume(ERaceAudioBus::Cabin),RaceAudio.GetVolume(ERaceAudioBus::Live));
+        RaceAudio.GetVolume(ERaceAudioBus::Cabin),RaceAudio.GetVolume(ERaceAudioBus::Live),
+        IsHdrAvailable()?1:0,IsHdrEnabled()?1:0,HdrPeakNits(),GS?GS->GetHDRPaperWhiteNits():0.f);
 }
 
 void ARaceSpectatorGameMode::TickSettingsTest(double MenuAge)
@@ -5060,6 +5129,66 @@ void ARaceSpectatorGameMode::CycleDisplayResolution()
 {
     const auto& P=RaceDisplayPresets::Table[RaceDisplayPresets::Next(DisplayPreset,bDisplayUpscaled)];
     SetDisplayResolution(P.Output,P.bUpscaled);
+}
+
+bool ARaceSpectatorGameMode::IsHdrAvailable() const
+{
+    return IsHDRAllowed() && GRHISupportsHDROutput;
+}
+
+bool ARaceSpectatorGameMode::IsHdrEnabled() const
+{
+    const auto* Settings=GEngine ? GEngine->GetGameUserSettings() : nullptr;
+    return Settings && Settings->IsHDREnabled();
+}
+
+int32 ARaceSpectatorGameMode::HdrPeakNits() const
+{
+    const auto* Settings=GEngine ? GEngine->GetGameUserSettings() : nullptr;
+    return Settings ? Settings->GetMaximumHDRDisplayNits() : 0;
+}
+
+int32 ARaceSpectatorGameMode::HdrPaperWhiteIndex() const
+{
+    const auto* Settings=GEngine ? GEngine->GetGameUserSettings() : nullptr;
+    const float Nits=Settings ? Settings->GetHDRPaperWhiteNits() : RaceHdrOutput::DefaultPaperWhiteNits;
+    return RaceHdrOutput::PaperWhiteIndex(Nits);
+}
+
+void ARaceSpectatorGameMode::ToggleHdr()
+{
+    auto* Settings=GEngine ? GEngine->GetGameUserSettings() : nullptr;
+    if(!Settings) return;
+    const bool bTarget=!Settings->IsHDREnabled();
+    if(bTarget && !IsHdrAvailable())
+    {
+        UE_LOG(LogRaceSpectator,Warning,TEXT("SIMAPP hdr enable rejected: display does not report HDR support (or r.AllowHDR=0)"));
+        return;
+    }
+    const float OsMax=HdrOsMaxLuminance();
+    const int32 TargetNits=bTarget ? RaceHdrOutput::SelectNits(OsMax) : FMath::Max(1000,Settings->GetMaximumHDRDisplayNits());
+    Settings->EnableHDRDisplayOutput(bTarget,TargetNits);
+    Settings->SetHDRUILuminanceSeparate(false);
+    // Push the HDR state into the renderer (HDR cvars, ACES tonemap parameters, paper white).
+    // The viewport notices the bHDRStale mismatch on the next paint and recreates the
+    // swapchain with the HDR color space by itself (FSceneViewport::UpdateViewportRHI ->
+    // FD3D12Viewport::Resize -> EnableHDR/ShutdownHDR), so no explicit resize is needed here.
+    Settings->ApplyNonResolutionSettings();
+    Settings->SaveSettings();
+    UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP hdr enabled=%d nits=%d paper_white=%.0f os_max=%.0f"),
+        bTarget?1:0,bTarget?TargetNits:0,Settings->GetHDRPaperWhiteNits(),OsMax);
+}
+
+void ARaceSpectatorGameMode::SetHdrPaperWhite(int32 Index)
+{
+    auto* Settings=GEngine ? GEngine->GetGameUserSettings() : nullptr;
+    if(!Settings) return;
+    const float Nits=RaceHdrOutput::PaperWhiteValue(Index);
+    Settings->SetHDRPaperWhiteNits(Nits);
+    Settings->SetHDRUILuminanceSeparate(false);
+    Settings->ApplyNonResolutionSettings();
+    Settings->SaveSettings();
+    UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP hdr paper_white=%.0f enabled=%d"),Nits,Settings->IsHDREnabled()?1:0);
 }
 
 void ARaceSpectatorGameMode::ToggleBoard()

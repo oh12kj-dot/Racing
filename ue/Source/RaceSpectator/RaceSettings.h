@@ -20,6 +20,11 @@ struct FRaceSettingsActions
     TFunction<void(int32,float)> SetVolume;
     TFunction<void()> Flush;
     TFunction<void()> Close;
+    TFunction<bool()> HdrAvailable;
+    TFunction<bool()> HdrEnabled;
+    TFunction<void()> ToggleHdr;
+    TFunction<int32()> HdrPaperWhite;
+    TFunction<void(int32)> SetHdrPaperWhite;
 };
 
 class SRaceSettings : public SCompoundWidget
@@ -35,6 +40,6 @@ public:
 
 private:
     FRaceSettingsActions Actions;
-    TSharedPtr<SButton> Resolution[RaceDisplayPresets::Count],Window[3],Switch[7],Back; // Switch 5 battle window, 6 5.1 surround
+    TSharedPtr<SButton> Resolution[RaceDisplayPresets::Count],Window[3],Switch[7],HdrButton,PaperWhite[3],Back; // Switch 5 battle window, 6 5.1 surround
     TSharedPtr<SSlider> Slider[5];
 };
