@@ -3202,7 +3202,7 @@ fn formula_alignment_tracks_one_return_not_the_next_owner() {
     let fx = Fx::new();
     let mut r = held_release(&fx, 1.6, 2);
     r.m.formula_release = true;
-    r.m.alignment_pair = Some((10, 2));
+    r.m.alignment = Some(super::release_pace::Alignment { since: 10, peer: 2, trimmed: false });
     let path = OffsetPath {
         start_s: 100.0,
         start_offset: 1.6,
@@ -3324,6 +3324,100 @@ fn gt3_trim_needs_continuous_evidence_and_keeps_the_same_lane() {
         assert_eq!(r.m.target_offset(), Some(side * 0.9));
         r.step_mode_in_field(&sc, DriverMode::FreeAir, true);
         assert_eq!(r.m.abort_speed_cap(), Some(15.0));
+    }
+}
+
+#[test]
+fn formula_trim_requires_clear_road_ahead_even_when_the_next_car_is_pulling_away() {
+    let fx = Fx::new();
+    for side in [-1.0, 1.0] {
+        let mut sc = trimmed_exit(&fx, side);
+        let mut r = held_release(&fx, side * 1.6, 2);
+        r.m.formula_release = true;
+        let step = |r: &mut Run<'_>, sc: &Scene| {
+            r.step_mode_in_field(sc, DriverMode::FreeAir, true);
+            r.m.abort_speed_cap().unwrap()
+        };
+        // Past the nominal 30 m, but not 30 m ahead of our nose.
+        sc.cars.push((3, 32.0, 0.0, 32.0));
+        for _ in 0..24 {
+            assert_eq!(step(&mut r, &sc), 15.0);
+            assert_eq!(r.m.target_offset(), Some(side * 1.6));
+        }
+        sc.cars.pop();
+        for _ in 0..12 {
+            assert_eq!(step(&mut r, &sc), 15.0);
+        }
+        for _ in 0..6 {
+            let gain = step(&mut r, &sc) - sc.v;
+            assert!(gain > 0.0 && gain < 2.0);
+            assert_eq!(r.m.target_offset(), Some(side * 0.9));
+            assert_eq!(r.m.status().return_decision, "path_in_motion");
+        }
+        // A previously confirmed trim does not turn into an ordinary,
+        // less restrictive held alignment on the next observation.
+        sc.cars.push((3, 19.0, 0.0, 32.0));
+        for _ in 0..24 {
+            assert_eq!(step(&mut r, &sc), 15.0);
+            assert_eq!(r.m.target_offset(), Some(side * 0.9));
+        }
+    }
+}
+
+#[test]
+fn formula_trim_accepts_only_a_confirmed_rear_gap_with_swept_clearance() {
+    let fx = Fx::new();
+    for side in [-1.0, 1.0] {
+        let mut sc = trimmed_exit(&fx, side);
+        let mut r = held_release(&fx, side * 1.6, 2);
+        r.m.formula_release = true;
+        let step = |r: &mut Run<'_>, sc: &Scene| {
+            r.step_mode_in_field(sc, DriverMode::FreeAir, true);
+            r.m.abort_speed_cap().unwrap()
+        };
+        let mut close = sc.clone();
+        close.cars[1].1 = -(2.0 * HL + 1.7);
+        for _ in 0..24 {
+            assert_eq!(step(&mut r, &close), 15.0);
+        }
+        for _ in 0..13 {
+            step(&mut r, &sc);
+        }
+        assert!(step(&mut r, &close) > sc.v);
+        sc.cars[1].1 = -(2.0 * HL + 0.45);
+        assert_eq!(step(&mut r, &sc), 15.0);
+        assert_eq!(step(&mut r, &close), 15.0);
+    }
+}
+
+#[test]
+fn formula_trim_never_inherits_clearance_from_another_route_or_stale_snapshot() {
+    let fx = Fx::new();
+    for side in [-1.0, 1.0] {
+        let sc = trimmed_exit(&fx, side);
+        let mut close = sc.clone();
+        close.cars[1].1 = -(2.0 * HL + 1.7);
+        let mut changed = close.clone();
+        let Some((_, LateralPath::Offset(ref mut route))) = changed.lateral else {
+            unreachable!();
+        };
+        route.l_trans += 8.0;
+        let mut stale = close.clone();
+        stale.snap_age = 30;
+        for hazard in [&changed, &stale] {
+            let mut r = held_release(&fx, side * 1.6, 2);
+            r.m.formula_release = true;
+            for _ in 0..13 {
+                r.step_mode_in_field(&sc, DriverMode::FreeAir, true);
+            }
+            r.step_mode_in_field(&close, DriverMode::FreeAir, true);
+            assert_eq!(r.m.status().decision, "release_rear_progress");
+            for scene in [hazard, &close] {
+                r.step_mode_in_field(scene, DriverMode::FreeAir, true);
+                assert_eq!(r.m.abort_speed_cap(), Some(15.0));
+                assert_eq!(r.m.status().decision, "release_yield");
+            }
+        }
     }
 }
 

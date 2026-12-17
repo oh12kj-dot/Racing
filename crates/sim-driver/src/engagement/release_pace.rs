@@ -27,6 +27,15 @@ const CONFIRM_S: f64 = 0.20;
 const MIN_PREVIEW_S: f64 = 0.35;
 const BODY_RESERVE_M: f64 = 0.30;
 
+/// The original request may have been superseded by an inward trim.
+/// Remember which proof was required, never the permission itself.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Alignment {
+    pub(super) since: u64,
+    pub(super) peer: u32,
+    pub(super) trimmed: bool,
+}
+
 /// Only the same return, same peer, and uninterrupted fresh evidence count.
 /// A changed peer, a missed tick, or a new hazard starts the proof over.
 #[derive(Clone, Copy, Debug)]
@@ -433,11 +442,25 @@ impl EngagementMachine {
         // its own falling speed. Demand bumper-to-bumper separation through
         // the delayed response, and ordinary clear road *ahead of the nose*.
         // This qualifies only pace on our held path, never side clearance.
-        let correction = if self.clear_road_release
-            && eligible
+        let same_peer = self.alignment.is_some_and(|a| a.since == since && a.peer == peer.id);
+        let reserve = BODY_RESERVE_M + 0.5 * LON_ACCEL_ALLOWANCE * response * response;
+        let entry = (self.clear_road_release
+            || (self.formula_release && bumper >= crate::interaction::SIDE_KEEP_OUT_LONG_MARGIN_M))
+            && peer.s_dot <= self.ego_sdot;
+        // Once the same trim is confirmed, a follower moving within the
+        // initial keep-out margin is not a reason to brake in front of it.
+        // Retest the physical separation through the delayed response as
+        // well as the full swept-body and forward checks on every tick.
+        let continuing_trim = self.formula_release && continuing_feedback && same_peer
+            && prior.and_then(|proof| proof.correction).is_some_and(|route| {
+                use crate::lateral::{LateralPath, PathOwner};
+                matches!(env.lateral, Some((PathOwner::Engagement, LateralPath::Offset(p))) if p == route)
+            })
+            && bumper >= reserve + (peer.s_dot - self.ego_sdot).max(0.0) * response;
+        let correction = if eligible
+            && (entry || continuing_trim)
             && i.view.is_complete()
-            && peer.s_dot <= self.ego_sdot
-            && bumper >= BODY_RESERVE_M + 0.5 * LON_ACCEL_ALLOWANCE * response * response
+            && bumper >= reserve
             && !i.view.cars().iter().any(|c| {
                 let ds = ahead(c);
                 if ds < 0.0 || in_pit(c) {
@@ -447,20 +470,26 @@ impl EngagementMachine {
                 ds <= length + l + ahead_limit
             })
         {
-            let rebound = self.alignment_pair == Some((since, peer.id));
-            held_correction(i, env, offset, rebound, response)
+            held_correction(i, env, offset, same_peer, response)
         } else {
             None
         };
+        // Once this trim has replaced the former request, comparing its
+        // endpoint with itself would let it silently fall through to a
+        // less restrictive alignment. Demand the same proof until settled.
+        let pending_trim = self.formula_release
+            && self.return_decision == "path_in_motion"
+            && self.alignment.is_some_and(|a| a.since == since && a.trimmed);
         let alignment = correction.is_some()
             || (self.formula_release
+                && !pending_trim
                 && eligible
                 && bumper >= crate::interaction::SIDE_KEEP_OUT_LONG_MARGIN_M
                 && held_alignment(i, env, offset, 0.0));
         // Reacquire proof for the same interrupted release, never a different peer.
         // When the two cars exchange sides along a bend, the settled path can still
         // be the same blocked return. Do not wait for a second collapse to 15 m/s.
-        let same_alignment = self.alignment_pair == Some((since, peer.id))
+        let same_alignment = same_peer
             && self.return_decision == "traffic"
             && bumper >= crate::interaction::SIDE_KEEP_OUT_LONG_MARGIN_M
             && p.t - width >= -frame.width_right
@@ -493,6 +522,7 @@ impl EngagementMachine {
             && (self.return_decision == "traffic"
                 || (self.return_decision == "path_in_motion" && !i.early_field)
                 || (alignment && broken_feedback))
+            && (!pending_trim || correction.is_some())
             && (correction.is_none() || broken_feedback)
             && p.heading_error.abs() < 0.2
             && (prior.is_some_and(RearProof::ready)
@@ -522,7 +552,11 @@ impl EngagementMachine {
             reacquiring = same_alignment && broken_feedback;
             if proof.ready() {
                 if alignment {
-                    self.alignment_pair = Some((since, peer.id));
+                    self.alignment = Some(Alignment {
+                        since,
+                        peer: peer.id,
+                        trimmed: correction.is_some(),
+                    });
                     // Hold the actual certified endpoint. Replaying the former
                     // attack offset when a side adjustment finishes would
                     // silently install a second, unchecked offset transition.

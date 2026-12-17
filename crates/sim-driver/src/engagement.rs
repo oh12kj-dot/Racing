@@ -921,7 +921,7 @@ pub(crate) struct EngagementMachine {
     pub(crate) formula_release: bool,
     /// Origin tick and rear peer that first earned a held-line release. Only a
     /// recognition hint; every observation still needs a fresh clearance check.
-    alignment_pair: Option<(u64, u32)>,
+    alignment: Option<release_pace::Alignment>,
     /// Continuous evidence that maintaining the current corridor does not block a peer.
     rear_proof: Option<release_pace::RearProof>,
     decision: &'static str,
@@ -1071,7 +1071,7 @@ impl EngagementMachine {
             release: None,
             clear_road_release: false,
             formula_release: false,
-            alignment_pair: None,
+            alignment: None,
             rear_proof: None,
             decision: "no_lead",
             setup_decision: "-",
@@ -1323,7 +1323,7 @@ impl EngagementMachine {
     /// Do not drop the body-aware bound merely because the owner changed.
     pub(crate) fn protect_alignment(&mut self, path: Option<&crate::planner::PlanOffset>) -> bool {
         use crate::lateral::PathOwner;
-        if self.alignment_pair.is_none() {
+        if self.alignment.is_none() {
             return false;
         }
         if self.aligning() {
@@ -1338,13 +1338,13 @@ impl EngagementMachine {
         {
             return true;
         }
-        self.alignment_pair = None;
+        self.alignment = None;
         false
     }
 
     fn aligning(&self) -> bool {
-        matches!((self.release, self.alignment_pair),
-            (Some((_, since, _)), Some((origin, _))) if origin == since)
+        matches!((self.release, self.alignment),
+            (Some((_, since, _)), Some(a)) if a.since == since)
     }
 
     /// Keep the geometry inputs available until an outstanding return is resolved.
