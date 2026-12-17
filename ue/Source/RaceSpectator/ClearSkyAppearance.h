@@ -1,8 +1,10 @@
 #pragma once
 
+#include "Components/ExponentialHeightFogComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/VolumetricCloudComponent.h"
+#include "Engine/ExponentialHeightFog.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/SkyLight.h"
 #include "EngineUtils.h"
@@ -62,8 +64,8 @@ namespace RaceClearSky
         for (TActorIterator<ASkyLight> It(World); It; ++It)
             if (auto* Fill=It->FindComponentByClass<USkyLightComponent>())
             {
-                Fill->SetIntensity(1.31f);
-                Fill->SetLowerHemisphereColor(FLinearColor(.088f,.085f,.079f));
+                Fill->SetIntensity(1.24f);
+                Fill->SetLowerHemisphereColor(FLinearColor(.082f,.080f,.075f));
             }
         for (TActorIterator<ASkyAtmosphere> It(World); It; ++It)
         {
@@ -71,8 +73,37 @@ namespace RaceClearSky
             {
                 // Match the map generator's fair-weather preset. This colors the sky itself,
                 // without grading the cars or changing sunlight, fog, clouds or exposure.
-                Sky->SetSkyLuminanceFactor(FLinearColor(.25f, .48f, 1.03f, 1.0f));
+                Sky->SetSkyLuminanceFactor(FLinearColor(.27f, .49f, 1.01f, 1.0f));
             }
         }
+        for (TActorIterator<AExponentialHeightFog> It(World); It; ++It)
+            if (auto* Fog = It->FindComponentByClass<UExponentialHeightFogComponent>())
+            {
+                // Light, cool distance haze gives depth without hiding the venue.
+                Fog->SetFogDensity(.016f);
+                Fog->SetFogHeightFalloff(.22f);
+                Fog->SetFogMaxOpacity(.80f);
+                Fog->SetStartDistance(1200.f);
+                Fog->SetDirectionalInscatteringExponent(6.f);
+                Fog->SetDirectionalInscatteringStartDistance(8000.f);
+                Fog->SetDirectionalInscatteringColor(FLinearColor(.55f, .42f, .27f));
+                Fog->SetSkyAtmosphereAmbientContributionColorScale(FLinearColor(.86f, .94f, 1.08f));
+            }
+        for (TActorIterator<AVolumetricCloud> It(World); It; ++It)
+            if (auto* Cloud = It->FindComponentByClass<UVolumetricCloudComponent>())
+                if (auto* Parent = Cloud->GetMaterial())
+                {
+                    auto* Material = Cast<UMaterialInstanceDynamic>(Parent);
+                    if (!Material)
+                    {
+                        Material = UMaterialInstanceDynamic::Create(Parent, Cloud);
+                        if (Material) Cloud->SetMaterial(Material);
+                    }
+                    if (Material)
+                    {
+                        Material->SetScalarParameterValue(TEXT("Cloud_GlobalCoverage"), -.22f);
+                        Material->SetScalarParameterValue(TEXT("Cloud_GlobalDensity"), .008f);
+                    }
+                }
     }
 }

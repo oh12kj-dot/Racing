@@ -4919,6 +4919,33 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
         // highlight clipping in scripted shots, overridable for calibration runs.
         Grade.bOverride_AutoExposureBias=true;
         Grade.AutoExposureBias=ExposureBias;
+        // Broadcast finish: slightly richer contrast and warm highlights, soft
+        // highlight bloom, contact occlusion and a fine lens texture. These
+        // operate on the rendered image only and never touch the simulation.
+        Grade.bOverride_ColorSaturation=true;
+        Grade.ColorSaturation=FVector4(1.05,1.05,1.05,1.0);
+        Grade.bOverride_ColorContrast=true;
+        Grade.ColorContrast=FVector4(1.05,1.05,1.05,1.0);
+        Grade.bOverride_ColorGain=true;
+        Grade.ColorGain=FVector4(1.01,1.0,.98,1.0);
+        Grade.bOverride_FilmSlope=true;
+        Grade.FilmSlope=.92f;
+        Grade.bOverride_FilmToe=true;
+        Grade.FilmToe=.56f;
+        Grade.bOverride_FilmShoulder=true;
+        Grade.FilmShoulder=.28f;
+        Grade.bOverride_BloomIntensity=true;
+        Grade.BloomIntensity=.85f;
+        Grade.bOverride_VignetteIntensity=true;
+        Grade.VignetteIntensity=.30f;
+        Grade.bOverride_FilmGrainIntensity=true;
+        Grade.FilmGrainIntensity=.08f;
+        Grade.bOverride_Sharpen=true;
+        Grade.Sharpen=.25f;
+        Grade.bOverride_AmbientOcclusionIntensity=true;
+        Grade.AmbientOcclusionIntensity=.65f;
+        Grade.bOverride_AmbientOcclusionRadius=true;
+        Grade.AmbientOcclusionRadius=80.f;
         Grade.bOverride_ColorGammaShadows=CabinCameraCar!=INDEX_NONE;
         Grade.bOverride_ColorOffsetShadows=CabinCameraCar!=INDEX_NONE;
         Grade.bOverride_MotionBlurAmount=CabinCameraCar!=INDEX_NONE;
