@@ -3500,3 +3500,107 @@ fn gt3_trim_confirmation_belongs_to_the_physical_route_and_restarts_after_a_bloc
     r.step_mode_in_field(&sc, DriverMode::FreeAir, true);
     assert_eq!(r.m.status().decision, "release_rear_progress");
 }
+
+fn road_outward_exit(fx: &Fx, side: f64) -> Scene {
+    let mut sc = release_scene(fx, side * 1.6);
+    sc.v = 18.0;
+    let s = fx
+        .stations()
+        .find(|&s| {
+            fx.profile.v_at(s) >= 36.0
+                && fx
+                    .profile
+                    .v_at(fx.track.wrap_s(s + crate::interaction::look_ahead(sc.v)))
+                    > fx.profile.v_at(s)
+                && fx.trajectory.t_at(s).abs() < 2.0
+                && fx.trajectory.heading_offset_at(s).abs() < 0.1
+        })
+        .expect("rising exit with space");
+    sc.ego_s = s;
+    sc.ego_t = fx.trajectory.t_at(s) + side * 1.6;
+    sc.cars[1] = (2, -6.5, side * 0.5, 17.0);
+    sc.lateral = Some((
+        PathOwner::Engagement,
+        LateralPath::Offset(OffsetPath {
+            start_s: fx.track.wrap_s(s - 12.0),
+            start_offset: side * 1.6,
+            target: side * 2.3,
+            l_trans: 90.0,
+        }),
+    ));
+    sc
+}
+
+#[test]
+fn road_outward_correction_does_not_brake_for_the_follower_slowing_behind() {
+    let fx = Fx::new();
+    for side in [-1.0, 1.0] {
+        let sc = road_outward_exit(&fx, side);
+        let mut driver = held_release(&fx, side * 1.6, 1);
+        driver.m.production_release = true;
+        driver.step_mode_in_field(&sc, DriverMode::FreeAir, false);
+        assert_eq!(driver.m.status().decision, "release_rear_progress");
+        assert!(driver.m.abort_speed_cap().is_some_and(|cap| cap > sc.v));
+        for _ in 0..18 {
+            driver.step_mode_in_field(&sc, DriverMode::FreeAir, false);
+        }
+        assert!(driver.m.abort_speed_cap().is_none_or(|cap| cap >= sc.v));
+        assert_eq!(driver.m.target_offset(), Some(side * 1.6));
+        assert_eq!(driver.m.status().return_decision, "path_in_motion");
+        let mut blocked = sc.clone();
+        blocked.cars[0].1 = 10.0;
+        driver.step_mode_in_field(&blocked, DriverMode::FreeAir, false);
+        assert_eq!(driver.m.abort_speed_cap(), Some(16.0));
+    }
+}
+
+#[test]
+fn road_exit_does_not_steal_a_pass_or_override_the_return_checks() {
+    let fx = Fx::new();
+    for side in [-1.0, 1.0] {
+        let sc = road_outward_exit(&fx, side);
+        let check = |scene: &Scene, original, mode, early| {
+            let mut driver = held_release(&fx, side * 1.6, original);
+            driver.m.production_release = true;
+            for _ in 0..20 {
+                driver.step_mode_in_field(scene, mode, early);
+                assert_eq!(driver.m.status().decision, "release_yield");
+                assert_eq!(driver.m.target_offset(), Some(side * 1.6));
+                assert!(driver.m.abort_speed_cap().is_some());
+            }
+        };
+        let mut stock = held_release(&fx, side * 1.6, 1);
+        stock.step_mode_in_field(&sc, DriverMode::FreeAir, false);
+        assert_eq!(stock.m.abort_speed_cap(), Some(16.0));
+        check(&sc, 1, DriverMode::Following, false);
+        check(&sc, 1, DriverMode::FreeAir, true);
+        check(&sc, 2, DriverMode::FreeAir, false);
+        for (ds, speed) in [(-1.0, 17.0), (-6.0, 22.0), (2.0, 17.0)] {
+            let mut rival = sc.clone();
+            rival.cars[1] = (2, ds, side * 0.5, speed);
+            check(&rival, 1, DriverMode::FreeAir, false);
+        }
+        // No licence to sweep into an occupied lane, nor to move on a
+        // previous route's evidence. A tiny correction is not a departure.
+        for (start, target) in [(1.6, 1.61), (1.6, 0.9), (0.8, 2.3)] {
+            let mut other = sc.clone();
+            if let Some((_, LateralPath::Offset(ref mut path))) = other.lateral {
+                path.start_offset = side * start;
+                path.target = side * target;
+            }
+            let mut r = held_release(&fx, side * 1.6, 1);
+            r.m.production_release = true;
+            r.step_mode_in_field(&other, DriverMode::FreeAir, false);
+            assert_eq!(r.m.abort_speed_cap(), Some(16.0));
+        }
+        for speed in [16.0, 18.0] {
+            let mut slow_front = sc.clone();
+            slow_front.cars[0].1 = 24.0;
+            slow_front.cars[0].3 = speed;
+            check(&slow_front, 1, DriverMode::FreeAir, false);
+        }
+        let mut stale = sc.clone();
+        stale.snap_age = 30;
+        check(&stale, 1, DriverMode::FreeAir, false);
+    }
+}

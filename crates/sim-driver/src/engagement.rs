@@ -917,6 +917,8 @@ pub(crate) struct EngagementMachine {
     release: Option<(f64, u64, u32)>,
     /// Opt-in for the validated high-grip, green-flag spectator configuration.
     pub(crate) clear_road_release: bool,
+    /// Use the actual, outward side-clearance path in dry production grids.
+    pub(crate) production_release: bool,
     /// Formula route: progress through the end of a retained alignment.
     pub(crate) formula_release: bool,
     /// Origin tick and rear peer that first earned a held-line release. Only a
@@ -1070,6 +1072,7 @@ impl EngagementMachine {
             scenario_handoff: None,
             release: None,
             clear_road_release: false,
+            production_release: false,
             formula_release: false,
             alignment: None,
             rear_proof: None,

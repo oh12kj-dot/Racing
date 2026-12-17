@@ -496,20 +496,20 @@ impl EngagementMachine {
             && p.t + width <= frame.width_left
             && in_response_gap
             && v < current * PACE_MIN;
+        let forward_room = |ds: f64, c: &NeighbourTruth| {
+            let closing = v - c.s_dot;
+            let (l, _) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+            let decel = env.a_brake.max(LOOK_REF_DECEL_MPS2) + LON_ACCEL_ALLOWANCE;
+            let compression = (closing * response + 0.5 * decel * response * response).max(0.0);
+            ds - compression > length + l + v * response
+                && (ds > ahead_limit
+                    || (closing <= -NEAR_CLOSING_MPS && c.yaw_rel.abs() <= 0.25))
+        };
         let broken_feedback = (self.return_decision == "traffic" || alignment)
             && ((floor && congesting) || continuing_feedback || same_alignment)
             && i.view.cars().iter().all(|c| {
                 let ds = ahead(c);
-                if ds < 0.0 || in_pit(c) {
-                    return true;
-                }
-                let (l, _) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
-                let closing = v - c.s_dot;
-                let decel = env.a_brake.max(LOOK_REF_DECEL_MPS2) + LON_ACCEL_ALLOWANCE;
-                let compression = (closing * response + 0.5 * decel * response * response).max(0.0);
-                ds - compression > length + l + v * response
-                    && (ds > ahead_limit
-                        || (closing <= -NEAR_CLOSING_MPS && c.yaw_rel.abs() <= 0.25))
+                ds < 0.0 || in_pit(c) || forward_room(ds, c)
             })
             && peers.clone().all(|(ds, c)| {
                 (continuing_feedback || c.s_dot <= v + 0.25) && separated_follower(i, env, side, age, ds, c)
@@ -581,6 +581,48 @@ impl EngagementMachine {
                 self.decision = "release_rear_progress";
                 return;
             }
+        }
+        // On a mixed road grid the planner can still be moving us
+        // *away* from a follower when an attack ends. Braking to fall
+        // behind that car while it brakes for us creates a rolling queue.
+        // Certify the actual swept path again every tick. This grants no
+        // lateral return, only one response interval of ordinary recovery.
+        use crate::lateral::{LateralPath, PathOwner};
+        if self.production_release
+            && self.ownership
+            && fresh
+            && i.view.is_complete()
+            && !i.early_field
+            && i.mode == DriverMode::FreeAir
+            && self.return_decision == "path_in_motion"
+            && matches!(env.lateral,
+                Some((PathOwner::Engagement, LateralPath::Offset(path)))
+                    if (path.start_offset - offset).abs() <= BODY_RESERVE_M
+                        && side * (path.start_offset - path.target) > BODY_RESERVE_M
+                        && side * (offset - path.target) > BODY_RESERVE_M
+                        && side * path.dt1(i.track, p.s) <= 0.0
+            )
+            && !drifting_out
+            && p.heading_error.abs() < 0.2
+            && pressure
+            && near_floor
+            && v > YIELD_FLOOR_MPS
+            && v < current * PACE_MIN
+            && preview > current
+            && peer.id != opponent && p.t - width >= -frame.width_right && p.t + width <= frame.width_left
+            && bumper >= BODY_RESERVE_M
+            && peer.s_dot - ABORT_DROP_MPS < self.ego_sdot
+            && i.view.cars().iter().all(|c| {
+                let ds = ahead(c);
+                if ds < 0.0 {
+                    return ds < -v || separated_follower(i, env, side, age, ds, c);
+                }
+                ds > v && forward_room(ds, c)
+            })
+        {
+            self.abort_cap = Some(v + LON_ACCEL_ALLOWANCE * response);
+            self.decision = "release_rear_progress";
+            return;
         }
         // G2 amendment 4c: ownership-on does not ratchet the cap down below
         // 15 m/s when we have already slowed further.

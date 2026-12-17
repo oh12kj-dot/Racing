@@ -2805,6 +2805,7 @@ impl Driver {
     /// Mixed production-car field, only armed when gridded by the session.
     pub fn prepare_road_grid(&mut self, car: &sim_vehicle::VehicleParams) {
         self.road_grid = true;
+        self.engagement.production_release = true;
         self.controller.prepare_grid(car, true);
     }
 
