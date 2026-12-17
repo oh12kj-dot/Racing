@@ -778,6 +778,23 @@ impl Planner {
         self.lateral.map(|p| (self.owner, p))
     }
 
+    /// Only a primary-speed challenge may extend a still owned grid lane.
+    /// The distance-based fallback exists so slow launches can merge, not
+    /// to authorize a new passing attempt.
+    pub(crate) fn may_extend_column(&self, track: &Track, s: f64, v: f64) -> bool {
+        v >= V_LANE_REL_MPS
+            && self.owner == PathOwner::Scenario
+            && self.lane_merge_wanted(track, s, v)
+    }
+
+    pub(crate) fn extend_grid_lane(&mut self, old: LanePath, next: LanePath) -> bool {
+        if self.lateral_path() != Some((PathOwner::Scenario, LateralPath::Lane(old))) {
+            return false;
+        }
+        self.lateral = Some(LateralPath::Lane(next));
+        true
+    }
+
     /// Final arbiter supplies the same source route seen during validation.
     pub(crate) fn accept_scenario_handoff(&mut self, old: LateralPath, new: LateralPath) -> bool {
         if self.lateral_path() != Some((PathOwner::Scenario, old)) {

@@ -226,6 +226,9 @@ pub struct LanePath {
     /// The car has run more than three quarters of a lap from `s0` (set by the planner).
     pub(crate) lapped: bool,
     paired_start: bool,
+    /// A passing opportunity extended this grid guide once. Keep the
+    /// normal merge gate and sweep the return until the merge starts.
+    pub(crate) extended: bool,
     samples: [f64; LANE_SAMPLES],
     gs: [f64; LANE_SAMPLES],
     /// The merge, once triggered.
@@ -288,7 +291,7 @@ impl LanePath {
             samples[k] = t_ref;
             gs[k] = lane - t_ref;
         }
-        LanePath { s0, t_lane, length: track.length(), lapped: false, paired_start, samples, gs, merge: None }
+        LanePath { s0, t_lane, length: track.length(), lapped: false, paired_start, extended: false, samples, gs, merge: None }
     }
 
     pub(crate) fn paired_hold(&self, track: &Track, s: f64) -> bool {
@@ -343,6 +346,70 @@ impl LanePath {
     /// The planned absolute lane `t` at `x` (inside the window; telemetry and tests).
     pub fn lane_t(&self, x: f64) -> f64 {
         Self::cr(&self.gs, x).0 + Self::cr(&self.samples, x).0
+    }
+
+    /// Continue along the space already occupied, not a new side offset.
+    /// The first changed sample lies strictly beyond the four Catmull-Rom
+    /// controls supporting the estimated current point. The original guide
+    /// resumes before turn-in; an earlier release still uses LaneMerge.
+    pub(crate) fn extend_column(
+        &mut self,
+        first: f64,
+        length: f64,
+        held_t: f64,
+        end: f64,
+        track: &Track,
+        corridor: &Corridor,
+    ) {
+        let start = ((first / LANE_DS_M).floor() + 2.0) * LANE_DS_M;
+        let ease = |u: f64| {
+            let u = u.clamp(0.0, 1.0);
+            u * u * u * (10.0 - 15.0 * u + 6.0 * u * u)
+        };
+        for (i, g) in self.gs.iter_mut().enumerate() {
+            let at = i as f64 * LANE_DS_M;
+            if at > start && at < end {
+                let w = ease((at - start) / length) * ease((end - at) / length);
+                *g += (held_t - self.samples[i] - *g) * w;
+            }
+        }
+        // A return can be blocked. Do not let a held guide acquire the
+        // curvature spike of the kerb clamp at the first bend. Round its
+        // absolute road coordinate (not its offset from the moving line),
+        // including a sample halo to avoid a second kink at either splice.
+        let radius = (0.2 * length / LANE_DS_M).ceil() as usize;
+        let halo = radius as f64 * LANE_DS_M;
+        let mut white = self.gs;
+        for (i, t) in white.iter_mut().enumerate() {
+            let at = i as f64 * LANE_DS_M;
+            if at < end - length - halo || at > end + 3.0 * length + halo {
+                continue;
+            }
+            let (right, left) = corridor.white_bounds(track.wrap_s(self.s0 + at));
+            let margin = 2.0 * LANE_MARGIN_M;
+            let y = *t + self.samples[i];
+            *t = if right + margin >= left - margin {
+                (right + left) * 0.5
+            } else {
+                y.clamp(right + margin, left - margin)
+            };
+        }
+        for i in radius..LANE_SAMPLES - radius {
+            let u = (i as f64 * LANE_DS_M - end) / length;
+            if !(-1.0..3.0).contains(&u) {
+                continue;
+            }
+            let w = ease(u + 1.0) * ease(3.0 - u);
+            let mut sum = 0.0;
+            let mut weights = 0.0;
+            for (j, t) in white[i - radius..=i + radius].iter().enumerate() {
+                let scale = (radius + 1 - j.abs_diff(radius)) as f64;
+                sum += scale * t;
+                weights += scale;
+            }
+            self.gs[i] += w * (sum / weights - self.samples[i] - self.gs[i]);
+        }
+        self.extended = true;
     }
 
     fn ease(&self, x: f64) -> (f64, f64, f64) {
@@ -1986,6 +2053,41 @@ mod tests {
             assert!(b >= a * (1.0 - 1e-9), "curvature max {a} vs critical {b}");
         }
         assert!(checked >= 3, "checked = {checked}");
+    }
+
+    #[test]
+    fn held_column_preserves_the_approach_and_can_still_return_to_zero() {
+        let fx = Fx::new();
+        let mut lane = LanePath::new(
+            &fx.track,
+            &fx.trajectory,
+            &fx.corridor,
+            0.0,
+            2.117,
+            1.0,
+            GridLane::Paired,
+        );
+        let before = lane;
+        let first = 392.32;
+        let length = 136.0;
+        let held_t = -2.18;
+        lane.extend_column(first, length, held_t, 800.0, &fx.track, &fx.corridor);
+        assert!(lane.extended);
+        assert!(lane.merge.is_none());
+        for x in [0.0, 280.0, 350.0, 377.9, first] {
+            assert_eq!(before.g(x), lane.g(x));
+        }
+        assert!((lane.lane_t(600.0) - held_t).abs() < 1e-9);
+        assert_eq!(before.g(1350.0), lane.g(1350.0));
+        let x = 700.0;
+        let at = lane.eval(&fx.track, x);
+        lane.merge = Some(LaneMerge {
+            x_m: x,
+            l_m: length,
+            target: 0.0,
+        });
+        assert_eq!(at, lane.eval(&fx.track, x));
+        assert_eq!((0.0, 0.0, 0.0), lane.eval(&fx.track, x + length));
     }
 
     #[test]

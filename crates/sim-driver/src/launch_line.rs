@@ -2,6 +2,8 @@
 //! use the visible shoulder to challenge it instead of aiming for its tail.
 //! Follow, yield and braking bounds still apply; the only additional
 //! speed bound protects a closing shoulder. No lane or time is forced.
+pub(crate) mod column;
+
 use crate::driver::{DriverObservation, START_T_LAG_S};
 use crate::interaction::{IN_PATH_MARGIN_M, Q_OVERLAP_M, SIDE_CLEARANCE_M};
 use crate::lateral::{LaneMerge, LanePath, LateralPath};
