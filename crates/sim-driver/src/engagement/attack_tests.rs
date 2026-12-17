@@ -3236,3 +3236,135 @@ fn completed_gt3_hold_can_keep_pace_but_never_grants_return() {
         let q = run(&paint, true); assert_eq!(q.2, "traffic"); assert!(q.1.is_some(), "paint disappears ahead");
     }
 }
+
+/// Translated and mirrored versions of a corner exit: the live planner is
+/// already correcting the aborted request inward. The rival is entirely
+/// behind but within an ordinary response gap, not the pressure gap.
+fn trimmed_exit(fx: &Fx, side: f64) -> Scene {
+    let mut sc = release_scene(fx, side * 1.6);
+    sc.v = 15.0;
+    sc.cars[1] = (2, -11.1, -side, 14.7);
+    sc.lateral = Some((
+        PathOwner::Engagement,
+        LateralPath::Offset(OffsetPath {
+            start_s: fx.track.wrap_s(sc.ego_s - 12.0),
+            start_offset: side * 1.6,
+            target: side * 0.9,
+            l_trans: 48.0,
+        }),
+    ));
+    sc
+}
+
+#[test]
+fn gt3_trim_needs_continuous_evidence_and_keeps_the_same_lane() {
+    let fx = Fx::new();
+    for side in [-1.0, 1.0] {
+        let sc = trimmed_exit(&fx, side);
+        let mut r = held_release(&fx, side * 1.6, 2);
+        r.m.clear_road_release = true;
+        for _ in 0..12 {
+            r.step_mode_in_field(&sc, DriverMode::FreeAir, true);
+            assert_eq!(r.m.abort_speed_cap(), Some(15.0));
+            assert_eq!(r.m.target_offset(), Some(side * 1.6));
+        }
+        for _ in 0..6 {
+            r.step_mode_in_field(&sc, DriverMode::FreeAir, true);
+            assert_eq!(r.m.target_offset(), Some(side * 0.9));
+            assert_eq!(r.m.status().return_decision, "path_in_motion");
+            assert_eq!(r.m.status().decision, "release_rear_progress");
+            let gain = r.m.abort_speed_cap().unwrap() - sc.v;
+            assert!(gain > 0.0 && gain < 2.0);
+        }
+
+        // A new front risk vetoes even a continuing proof; the rear car
+        // does not get merge permission, and the old request stays retired.
+        let mut blocked = sc.clone();
+        blocked.cars.push((3, 32.0, 0.0, 0.0));
+        r.step_mode_in_field(&blocked, DriverMode::FreeAir, true);
+        assert_eq!(r.m.abort_speed_cap(), Some(15.0));
+        assert_eq!(r.m.target_offset(), Some(side * 0.9));
+        r.step_mode_in_field(&sc, DriverMode::FreeAir, true);
+        assert_eq!(r.m.abort_speed_cap(), Some(15.0));
+    }
+}
+
+#[test]
+fn gt3_trim_cannot_bypass_traffic_path_ownership_or_preset_gates() {
+    let fx = Fx::new();
+    for side in [-1.0, 1.0] {
+        let sc = trimmed_exit(&fx, side);
+        let reject = |scene: &Scene, dry: bool| {
+            let mut r = held_release(&fx, side * 1.6, 2);
+            r.m.clear_road_release = dry;
+            for _ in 0..24 {
+                r.step_mode_in_field(scene, DriverMode::FreeAir, true);
+                assert_eq!(r.m.status().decision, "release_yield");
+                assert_eq!(r.m.target_offset(), Some(side * 1.6));
+                assert!(r.m.abort_speed_cap().is_some());
+            }
+        };
+        reject(&sc, false);
+        for (ds, speed) in [(4.0, 14.7), (-4.0, 14.7), (-11.1, 15.3), (-13.0, 14.7)] {
+            let mut traffic = sc.clone();
+            traffic.cars[1] = (2, ds, -side, speed);
+            reject(&traffic, true);
+        }
+        let mut stale = sc.clone();
+        stale.snap_age = 30;
+        reject(&stale, true);
+        let mut leaving = sc.clone();
+        leaving.ego_t = side * 7.5;
+        reject(&leaving, true);
+        for (owner, target) in [
+            (PathOwner::SideClearance, 0.9),
+            (PathOwner::Scenario, 0.9),
+            (PathOwner::Engagement, 2.1),
+            (PathOwner::Engagement, -0.9),
+            (PathOwner::Engagement, 0.0),
+        ] {
+            let mut other = sc.clone();
+            let Some((_, LateralPath::Offset(mut route))) = sc.lateral else {
+                unreachable!();
+            };
+            route.target = target * side;
+            other.lateral = Some((owner, LateralPath::Offset(route)));
+            reject(&other, true);
+        }
+    }
+}
+
+#[test]
+fn gt3_trim_confirmation_belongs_to_the_physical_route_and_restarts_after_a_block() {
+    let fx = Fx::new();
+    let mut sc = trimmed_exit(&fx, 1.0);
+    let mut r = held_release(&fx, 1.6, 2);
+    r.m.clear_road_release = true;
+    for _ in 0..12 {
+        r.step_mode_in_field(&sc, DriverMode::FreeAir, true);
+    }
+    // Same peer and side, but the planner has rebuilt the correction. No
+    // evidence accumulated on the former trajectory may certify this one.
+    let Some((_, LateralPath::Offset(ref mut path))) = sc.lateral else {
+        unreachable!();
+    };
+    path.l_trans += 8.0;
+    for _ in 0..12 {
+        r.step_mode_in_field(&sc, DriverMode::FreeAir, true);
+        assert_eq!(r.m.status().decision, "release_yield");
+    }
+    r.step_mode_in_field(&sc, DriverMode::FreeAir, true);
+    assert_eq!(r.m.status().decision, "release_rear_progress");
+
+    let mut blocked = sc.clone();
+    blocked.cars.push((3, 24.0, 0.0, 3.0));
+    r.step_mode_in_field(&blocked, DriverMode::FreeAir, true);
+    assert_eq!(r.m.status().decision, "release_yield");
+    for _ in 0..12 {
+        r.step_mode_in_field(&sc, DriverMode::FreeAir, true);
+        assert_eq!(r.m.status().decision, "release_yield");
+        assert_eq!(r.m.target_offset(), Some(0.9));
+    }
+    r.step_mode_in_field(&sc, DriverMode::FreeAir, true);
+    assert_eq!(r.m.status().decision, "release_rear_progress");
+}

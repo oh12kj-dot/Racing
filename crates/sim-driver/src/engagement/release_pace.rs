@@ -37,6 +37,8 @@ pub(super) struct RearProof {
     last: u64,
     feedback: bool,
     continuation: bool,
+    // A replan on the same side for the same peer is still a different route.
+    correction: Option<crate::planner::OffsetPath>,
 }
 
 impl RearProof {
@@ -154,7 +156,12 @@ fn separated_follower(
 /// lane: its reference can bend out to the edge of the road. Sample the
 /// *unclipped* path through the normal end probe, keeping the tracking
 /// error and yawed body inside paint.
-fn held_alignment(i: &EngagementInput<'_>, env: &AttackEnv<'_>, offset: f64) -> bool {
+fn held_alignment(
+    i: &EngagementInput<'_>,
+    env: &AttackEnv<'_>,
+    offset: f64,
+    min_span: f64,
+) -> bool {
     use crate::lateral::{LateralPath, PathOwner};
     let Some((PathOwner::Engagement, LateralPath::Offset(path))) = env.lateral else {
         return false;
@@ -178,7 +185,7 @@ fn held_alignment(i: &EngagementInput<'_>, env: &AttackEnv<'_>, offset: f64) -> 
     let error = p.t - env.trajectory.t_at(s0) - path.dt(track, s0);
     let yaw0 = p.heading_error + env.trajectory.heading_offset_at(s0);
     let (_, actual_width) = projected_half_extents(env.ego_half_length, env.ego_half_width, yaw0);
-    let span = remaining + super::HOLD_PROBE_M;
+    let span = (remaining + super::HOLD_PROBE_M).max(min_span);
     let n = span.ceil() as usize;
     (0..=n).all(|k| {
         let s = track.wrap_s(s0 + span * k as f64 / n as f64);
@@ -189,6 +196,39 @@ fn held_alignment(i: &EngagementInput<'_>, env: &AttackEnv<'_>, offset: f64) -> 
         let w = width.max(actual_width) + error.abs() + BODY_RESERVE_M;
         t - w >= -frame.width_right && t + w <= frame.width_left
     })
+}
+
+/// A side-room correction can still be converging on a *nearer* offset
+/// when the driver aborts. The planner owns that actual route, not the
+/// superseded request. Only accept an inward trim on the same side, never
+/// a fresh attack, a return to the reference or someone else's route.
+fn held_correction(
+    i: &EngagementInput<'_>,
+    env: &AttackEnv<'_>,
+    request: f64,
+    rebound: bool,
+    response: f64,
+) -> Option<crate::planner::OffsetPath> {
+    use crate::lateral::{LateralPath, PathOwner};
+    let Some((PathOwner::Engagement, LateralPath::Offset(path))) = env.lateral else {
+        return None;
+    };
+    let from = path.start_offset - env.scenario_offset;
+    let to = path.target - env.scenario_offset;
+    if from.signum() != to.signum()
+        || to.abs() < SIDE_CLEARANCE_M
+        || from.abs() - to.abs() <= BODY_RESERVE_M
+        || ((path.start_offset - request).abs() > BODY_RESERVE_M
+            && !(rebound && request == path.target))
+    {
+        return None;
+    }
+
+    // Also check the constant held section if the remaining correction
+    // ends during our delayed observation and response. A merge still
+    // needs the ordinary checked_return on a subsequent observation.
+    let travel = i.perceived.speed * response + 0.5 * LON_ACCEL_ALLOWANCE * response * response;
+    held_alignment(i, env, path.target, travel).then_some(path)
 }
 
 /// Certify the actual planner route and every nearby observed rival.
@@ -363,6 +403,7 @@ impl EngagementMachine {
                 last: i.tick,
                 feedback: false,
                 continuation: true,
+                correction: None,
                 started: prior.filter(|p| p.continuation).map_or(i.tick, |p| p.started),
             };
             self.rear_proof = Some(proof);
@@ -383,16 +424,39 @@ impl EngagementMachine {
             && v < current.max(preview) * QUEUE_PACE_RATIO;
         let response = age + env.tau;
         let continuing_feedback = prior.is_some_and(|proof| proof.feedback && proof.ready());
-        let alignment = self.formula_release
-            // Side-by-side clearance still owns any car overlapping our
-            // existing footprint, including the look-ahead buffer.
-            && bumper >= crate::interaction::SIDE_KEEP_OUT_LONG_MARGIN_M
-            && fresh
+        let eligible = fresh
             && self.ownership
             && i.mode == DriverMode::FreeAir
             && self.return_decision == "path_in_motion"
-            && ((floor && congesting) || continuing_feedback)
-            && held_alignment(i, env, offset);
+            && ((floor && congesting) || continuing_feedback);
+        // A following car that slows for us cannot clear a yield based on
+        // its own falling speed. Demand bumper-to-bumper separation through
+        // the delayed response, and ordinary clear road *ahead of the nose*.
+        // This qualifies only pace on our held path, never side clearance.
+        let correction = if self.clear_road_release
+            && eligible
+            && i.view.is_complete()
+            && peer.s_dot <= self.ego_sdot
+            && bumper >= BODY_RESERVE_M + 0.5 * LON_ACCEL_ALLOWANCE * response * response
+            && !i.view.cars().iter().any(|c| {
+                let ds = ahead(c);
+                if ds < 0.0 || in_pit(c) {
+                    return false;
+                }
+                let (l, _) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+                ds <= length + l + ahead_limit
+            })
+        {
+            let rebound = self.alignment_pair == Some((since, peer.id));
+            held_correction(i, env, offset, rebound, response)
+        } else {
+            None
+        };
+        let alignment = correction.is_some()
+            || (self.formula_release
+                && eligible
+                && bumper >= crate::interaction::SIDE_KEEP_OUT_LONG_MARGIN_M
+                && held_alignment(i, env, offset, 0.0));
         // Reacquire proof for the same interrupted release, never a different peer.
         // When the two cars exchange sides along a bend, the settled path can still
         // be the same blocked return. Do not wait for a second collapse to 15 m/s.
@@ -429,6 +493,7 @@ impl EngagementMachine {
             && (self.return_decision == "traffic"
                 || (self.return_decision == "path_in_motion" && !i.early_field)
                 || (alignment && broken_feedback))
+            && (correction.is_none() || broken_feedback)
             && p.heading_error.abs() < 0.2
             && (prior.is_some_and(RearProof::ready)
                 || ((backing_up || qualified_alignment) && !drifting_out))
@@ -448,7 +513,10 @@ impl EngagementMachine {
                 last: i.tick,
                 feedback: broken_feedback,
                 continuation: false,
-                started: prior.map_or(i.tick, |prev| prev.started),
+                correction,
+                started: prior
+                    .filter(|prev| correction.is_none() || prev.correction == correction)
+                    .map_or(i.tick, |prev| prev.started),
             };
             self.rear_proof = Some(proof);
             reacquiring = same_alignment && broken_feedback;
@@ -470,6 +538,11 @@ impl EngagementMachine {
                 // revokes an established proof and applies the normal yield.
                 if drifting_out {
                     self.abort_cap = Some(v);
+                } else if correction.is_some() {
+                    // While still moving across the road, let the ordinary
+                    // controller recover just one response horizon of pace.
+                    // Revoke immediately on loss of the clearance evidence.
+                    self.abort_cap = Some(v + LON_ACCEL_ALLOWANCE * response);
                 }
                 self.decision = "release_rear_progress";
                 return;
