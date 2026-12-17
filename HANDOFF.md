@@ -3,6 +3,7 @@
 ## 実況の共通差異11項目（2026-12-17、master 統合・配布版反映）
 
 - クラウド作成の `claude/commentary-common-gaps-20261217` を KJPC でビルド・検証して統合した。契約と結果は `docs/commentary-common-gaps.md`。音声バンクは2292本（`C:\AI\tools\kokoro\bank-2292`、パッケージ時に `RACE_SPEECH_ASSETS` で指定）。
+- 配布: `dist/RaceSpectator`（`SOURCE_COMMIT.txt` = `c12fe7d2`）。デスクトップのショートカットをここへ切替（引数 `-SimAppVenueWalls`）。ロールバックは `dist/RaceSpectator-racecraft-31967c7c`。`build/race-speech-generated` も2292本に更新。起動確認で描画・音声・正常終了。GitHub への push は未実施。
 - 未達・未確認: 最長の沈黙は8レースで15.3〜22.8秒（目安約15秒、従来は20.2〜69.5秒）。8レースで一度も出なかった台詞は「勝負は決まったか」と無線の PUSH/SAVE 後の解説。新しい声と台詞の耳での確認は未実施。
 - 接触は車ごとに最も強い接触だけを物理が残すため、後からの弱い接触は検出しない。ペナルティと SC はシミュレーター側の対応が先。
 
