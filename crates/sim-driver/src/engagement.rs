@@ -1352,6 +1352,18 @@ impl EngagementMachine {
         self.release.is_some()
     }
 
+    /// A Formula driver can be pushed beyond the aim limit while
+    /// traffic still blocks a return from a settled offset. Do not let
+    /// an outward side request turn that local clip into a lasting
+    /// inward re-aim. If there is room to move over, correct as usual.
+    pub(crate) fn protects_formula_release(&self, side_step: f64, beyond_limit: f64) -> bool {
+        self.formula_release
+            && self.return_decision == "traffic"
+            && self.release.is_some_and(|(held, _, _)| {
+                side_step * held > 0.0 && beyond_limit * held > 0.0
+            })
+    }
+
     pub(crate) fn belief(&self) -> Option<EngagementBelief> {
         self.belief
     }

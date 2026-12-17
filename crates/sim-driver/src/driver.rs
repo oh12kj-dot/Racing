@@ -1588,7 +1588,10 @@ impl Driver {
                 // while a car alongside requires more room outwards. Keep
                 // clipping the aim, but never convert that temporary edge
                 // into an opposite sustained steering request on return.
-                let protect_return = wet_pair || (self.road_grid && view_fresh && view.is_complete());
+                let formula_hold = !room.active
+                    && self.engagement.protects_formula_release(clamped - wanted, perceived.t - t);
+                let protect_return = wet_pair
+                    || ((self.road_grid || formula_hold) && view_fresh && view.is_complete());
                 if protect_return && owner == PathOwner::Engagement
                     && self.engagement.status().return_decision != "-"
                     && crate::interaction::reversed_by_limit(wanted, clamped, t)

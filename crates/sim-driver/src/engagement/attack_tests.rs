@@ -3033,6 +3033,44 @@ fn a_fully_trailing_former_opponent_does_not_set_pace_on_a_settled_line() {
 }
 
 #[test]
+fn formula_shoulder_clip_does_not_reverse_a_blocked_release() {
+    let fx = Fx::new();
+    for side in [-1.0, 1.0] {
+        let offset = side * 1.6;
+        let mut sc = release_scene(&fx, offset);
+        let mut r = held_release(&fx, offset, 1);
+        r.m.formula_release = true;
+        r.step_mode(&sc, DriverMode::FreeAir);
+        assert_eq!(r.m.status().return_decision, "path_in_motion");
+        assert!(!r.m.protects_formula_release(0.1 * side, side));
+
+        sc.lateral = Some((
+            PathOwner::Engagement,
+            LateralPath::Offset(OffsetPath {
+                start_s: fx.track.wrap_s(sc.ego_s - 100.0),
+                start_offset: offset,
+                target: offset,
+                l_trans: 80.0,
+            }),
+        ));
+        sc.cars[1] = (2, -6.5, 0.0, 15.0);
+        r.step_mode(&sc, DriverMode::FreeAir);
+        assert_eq!(r.m.status().return_decision, "traffic");
+        assert!(r.m.protects_formula_release(0.1 * side, side));
+        assert!(!r.m.protects_formula_release(-0.1 * side, side));
+        assert!(!r.m.protects_formula_release(0.1 * side, -side));
+        assert!(!r.m.protects_formula_release(0.1 * side, 0.0));
+        assert!(r.m.abort_speed_cap().is_some());
+        assert_eq!(r.m.target_offset(), Some(offset));
+        r.m.formula_release = false;
+        assert!(!r.m.protects_formula_release(0.1 * side, side));
+        r.m.formula_release = true;
+        r.m.release = None;
+        assert!(!r.m.protects_formula_release(0.1 * side, side));
+    }
+}
+
+#[test]
 fn formula_alignment_opens_pace_but_keeps_the_held_line() {
     let fx = Fx::new();
     for offset in [-1.6, 1.6] {
