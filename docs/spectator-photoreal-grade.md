@@ -48,6 +48,13 @@
   値は参考外。GPU p95 11.99 ms（既定値 12.5〜13.2 ms の範囲内、追加の
   レンダーパスなし）。空き状況の良い環境での再計測は未実施。
 
+## 正規パッケージ
+- `tools/ue_build/build_dist.ps1 -SkipBlender -NoMirror` 成功。QA アーカイブは
+  `target/app1/package_Shipping_b1c3a90a955f4d3d85286b5a060dafed/Windows`
+  （`SOURCE_COMMIT.txt` = `461bc6fb`）。同梱 exe の起動スモーク（固定 4 視点撮影）は
+  exit 0、`target/photo-test/pkg-verify/` で iter2 と同じ見た目を確認。
+- `dist/RaceSpectator` への mirror は行っていない（上記「未確認・注意」参照）。
+
 ## 未確認・注意
 - 配布版 `dist/RaceSpectator` への反映は、別セッションが `dist/` のピンと
   `build/fix-feedback` の検証を進行中だったため、本変更では実施していない。

@@ -1,5 +1,12 @@
 # HANDOFF.md — 現在状態
 
+## フォトリアル調の空・大気・グレード（2026-12-18、master 統合・配布版未反映）
+- 変更: `ue/Source/RaceSpectator/ClearSkyAppearance.h` — SkyLight 1.24、ExponentialHeightFog（density .016 / height falloff .22 / max opacity .80 / start 1200 cm / directional inscattering 暖色・exponent 6・start 8000 / sky-atmosphere 寄与を僅かに青へ）、VolumetricCloud の MID に coverage -.22 / density .008。`ue/Source/RaceSpectator/RaceSpectatorGameMode.cpp` の `AimCamera` カメラ PostProcess — Saturation 1.05、Contrast 1.05、Gain (1.01,1.0,.98)、FilmSlope .92 / Toe .56 / Shoulder .28、Bloom .85、Vignette .30、FilmGrain .08、Sharpen .25、AO .65 / radius 80。露出 -0.5 EV（`-SimAppExposureBias=` 可）とカクピット時の上書きは不変。雨天は `RaceRain::Configure` の上書きを維持。`-SimAppLegacyClearSky` は従来どおり適用しない。詳細は [docs/spectator-photoreal-grade.md](docs/spectator-photoreal-grade.md)。
+- 検証: Shipping ビルド成功。`cargo test --release` 全合格（初回は別セッションの NullRHI ベンチ 4 本同時実行の負荷で `t_drv_05_performance` が 30.6 us/call と一時超過、再実行 9.3 us/call・全体再実行 exit 0）。固定 12 視点の Before/After は `target/photo-test/before_after.png`（全 12 枚は `target/photo-test/iter2/`、基準は `target/photo-baseline-views/`）、雨天は `target/photo-test/rain/`。画面中央帯の平均輝度 +3.0〜+7.5、標準偏差 +2.4〜+5.4（0-255）、p1 は概ね ±4 以内。性能 `-SimAppTimingReport` は GPU p95 11.99 ms（基準 12.5〜13.2 ms 内、追加パスなし。同時実行中のため wall p95 は参考外、空いた環境での再計測は未実施）。
+- 正規パッケージ: `tools/ue_build/build_dist.ps1 -SkipBlender -NoMirror` 成功。`target/app1/package_Shipping_b1c3a90a955f4d3d85286b5a060dafed/Windows`（SOURCE_COMMIT `461bc6fb`）、同梱 exe 起動スモーク exit 0・`target/photo-test/pkg-verify/`。
+- 配布版未反映: 別セッションが `dist/` を更新中（`RaceSpectator-racecraft-74f3d066` 追加、`build/fix-feedback` で検証中）のため `-NoMirror` で実施し、`dist/RaceSpectator` は `c12fe7d2` のまま。mirror する時は別セッションの build_dist と重ならないことを確認してから正規アーカイブを `dist/RaceSpectator` へ反映する。
+- 既知: `py -I tools/clean_workspaces.py check` は別セッションが書いた `build/.keep-workspaces.json` の `"dist/RaceSpectator"` が 5 個の dist ディレクトリに一致して FAIL（当該ファイルと dist は未編集）。残るリアリズム改善の主対象は草・コンクリート・観客席などのマテリアル質感（UE コンテンツ生成側の変更が必要）。
+
 ## 実況の共通差異11項目（2026-12-17、master 統合・配布版反映）
 
 - クラウド作成の `claude/commentary-common-gaps-20261217` を KJPC でビルド・検証して統合した。契約と結果は `docs/commentary-common-gaps.md`。音声バンクは2292本（`C:\AI\tools\kokoro\bank-2292`、パッケージ時に `RACE_SPEECH_ASSETS` で指定）。
