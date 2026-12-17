@@ -278,6 +278,15 @@ private:
 	void ToggleDisplayFullscreen();
 	void ApplyDisplaySettings(EWindowMode::Type Mode);
 	void CycleDisplayResolution();
+	// HDR output. Off by default; toggled from the settings panel.
+	// Policy (nit selection, paper-white steps) lives in RaceHdrOutput.h;
+	// the HDR on/off state itself is persisted by UGameUserSettings.
+	bool IsHdrAvailable() const;
+	bool IsHdrEnabled() const;
+	int32 HdrPeakNits() const;
+	int32 HdrPaperWhiteIndex() const;
+	void ToggleHdr();
+	void SetHdrPaperWhite(int32 Index);
 	void KeyD0() { KeyDigit(0); } void KeyD1() { KeyDigit(1); } void KeyD2() { KeyDigit(2); } void KeyD3() { KeyDigit(3); }
 	void KeyD4() { KeyDigit(4); } void KeyD5() { KeyDigit(5); } void KeyD6() { KeyDigit(6); } void KeyD7() { KeyDigit(7); }
 	void KeyD8() { KeyDigit(8); } void KeyD9() { KeyDigit(9); }

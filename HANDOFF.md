@@ -5,6 +5,15 @@
 - 実況が車を名指しするのは、その車が画面に映っている間だけ。ディレクターは実況の要求に従い、文の間は対象を外さない。車名指しの実況と画面の一致は 13% → 96.2%（4 seed、映せなかった実況 0）。監督の受け入れ基準と決定性も合格。契約・結果・判断台帳は `docs/screen-match.md`。音声バンクは1936本（`C:\AI\tools\kokoro\bank-1936`）。
 - 未修正（記録のみ）: ピット比較画面の状態は描画tickごとに1回読むため、ピットの画は1フレームずれ得る（監査 M-2）。描画時間の比較は `-nosound`。
 
+## HDR 出力サポート（2026-12-17、feat/hdr-output、master に統合）
+- 設定パネルの「画面」欄に「HDR出力 OFF/ON」トグルと「HDR 白点」（150/203/260 nit、既定 203 = BT.2408）を追加。HDR は既定 OFF。パネル既存部分は変更なし（HDR 行のみ増設）。
+- 実装: 新設 `ue/Source/RaceSpectator/RaceHdrOutput.h`（ピーク nits 選択＝OS 報告の最大輝度が 1400 nit 以上なら 2000、それ以外・不明は 1000／白点クランプ／自己テスト）、`DefaultEngine.ini` に `r.AllowHDR=1`（ECVF_ReadOnly）を追加。トグルは `UGameUserSettings::EnableHDRDisplayOutput` → `ApplyNonResolutionSettings()`（HDR cvar・ACES トーンマップへ反映）→ `SaveSettings()`。スワップチェーンの色空間切替はエンジンの paint 時 `bHDRStale` 検出（`FSceneViewport::UpdateViewportRHI` → `FD3D12Viewport::Resize` → `EnableHDR`）に任せ、手動リサイズは行わない。UI の ON/OFF・ピーク nits・白点は GameUserSettings に永続化。起動時はエンジンが保存値を viewport 作成前に復元する（BeginPlay ではログ出力のみ）。
+- 利用可否は `IsHDRAllowed() && GRHISupportsHDROutput`（`r.AllowHDR=0` や `-nohdr`、HDR 非対応環境ではボタン無効化＋理由表示。クラッシュしない）。HDR ON は `-SimAppHdrTest`（自己テスト、exit 0/4）で確認可能。`SettingsReport()` に `hdr_available/hdr/nits/paper_white` を追加。
+- 検証: `cargo test --release` 全合格。UE Editor Development/Shipping ビルド成功。`-SimAppHdrTest`=pass、`-SimAppDisplayPresetTest`=pass、設定書き込みテスト（`-SimAppSettingsTest=write`）=pass（`settings_report.txt` に `hdr_available=1 hdr=0` 等を確認）。HDR トグル ON の実機 HDR 表示切替はこの環境では未検証（HDR ディスプレイへの切替はユーザーの画面状態を変えるため自動検証していない）。実機での HDR ON/OFF・白点切替の目視確認が必要。
+- 補足: 設定パネルは 720p では従来から下部（字幕以降・閉じるボタン）が窓外に切れる（`SScaleBox` が overlay から無制限の高さを受け取るため実質スケールしない設計）。今回 +2 行を足したので 720p ではさらに数px多く切れる。1080p 以上では問題ない。根本修正（スクロール化または ScaleBox の高さ制限）は別タスク。
+- 証拠: `target/app1/settings_capture2/settings.png`（HDR 行の表示）、`target/app1/settings_capture2/settings_report.txt`（settings=pass + HDR フィールド）、`target/app1/hdr_test5/hdr_report.txt`（pass）。
+
+
 ## フリーカメラの右ドラッグ視点（2026-12-16、master 統合・配布版反映済み）
 
 - 既存の自由カメラ（X、WASD/QE移動）はそのままで、マウスキャプチャ視点を右ボタン長押しドラッグに置き換えた。キャプチャ関連（`SetFreeMouseCapture`、`bFreeLookCaptured`、設定・戻る確認の復元、Tick監視）は全廃し、Esc は1回で退出。視点は MouseX/MouseY 軸イベントを右ボタン保持中だけ適用する（`CabinMouseX/Y` の自由カメラ分岐）。座標取得（`GetMousePosition`）はこのHUD構成で常に失敗したため不採用（診断ログで確認、除去済み）。
