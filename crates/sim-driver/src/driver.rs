@@ -1726,6 +1726,10 @@ impl Driver {
                         obs, &view, &perceived, lane, envelope, self.model.reaction_time,
                     ))
             });
+            crate::launch_line::route_probe::sample(
+                obs, &view, &perceived, &self.planner, envelope,
+                self.model.reaction_time, clear, shoulder,
+            );
             self.planner.set_lane_release(shoulder.or_else(|| clear.then_some(0.0)));
             // The yield range is latched off once passed (the wrapped distance would restart it
             // after half a lap).

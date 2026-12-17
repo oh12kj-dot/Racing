@@ -1,0 +1,212 @@
+//! Read-only start-route comparison, enabled by SIM_ROUTE_CHOICE_TRACE.
+//! No sampled route can modify release, following, steering, or pedals.
+use super::{
+    projected_half_extents, DriverObservation, LateralPath, PerceivedSelf, PerformanceEnvelope,
+    TrafficView,
+};
+use crate::planner::Planner;
+use crate::traffic_gate::{LAT_ACCEL_ALLOWANCE, LON_ACCEL_ALLOWANCE};
+use crate::SIM_DT;
+use sim_math::DetMath;
+use std::sync::OnceLock;
+
+const STEP_S: f64 = 0.05; // Shadow sample, not a driving authority.
+const HORIZON_S: f64 = 1.75;
+const PROGRESS_STEP_S: f64 = 0.2;
+const SIDE_PAD_M: f64 = 0.35;
+const REAR_PAD_M: f64 = 1.0;
+
+#[derive(Debug)]
+struct Screen {
+    boundary: f64,
+    tyre: f64,
+    clearance: f64,
+    peer: u32,
+    time: f64,
+    cap: f64,
+    end: f64,
+}
+
+fn box_gap(ds: f64, dt: f64, l: f64, w: f64) -> f64 {
+    (ds.abs() - l).max(dt.abs() - w)
+}
+
+fn inspect(
+    obs: &DriverObservation<'_>,
+    view: &TrafficView,
+    own: &PerceivedSelf,
+    env: &PerformanceEnvelope,
+    path: LateralPath,
+    reaction: f64,
+) -> Screen {
+    let track = obs.track;
+    let age = view.snapshot().age_ticks().unwrap_or(0) as f64 * SIM_DT;
+    // Both cars start in the same delayed observation. Charge age as
+    // uncertainty throughout but do not advance only the other vehicle.
+    let s0 = track.wrap_s(own.s);
+    let v = own.speed.max(1.0);
+    let t = |s: f64| obs.trajectory.t_at(s) + path.dt(track, s);
+    let e0 = own.t - t(s0);
+    let mut out = Screen {
+        boundary: f64::INFINITY,
+        tyre: f64::INFINITY,
+        clearance: f64::INFINITY,
+        peer: u32::MAX,
+        time: f64::NAN,
+        cap: f64::INFINITY,
+        end: f64::NAN,
+    };
+    for k in 0..=((HORIZON_S + reaction) / STEP_S).ceil() as u32 {
+        let dt = f64::from(k) * STEP_S;
+        let station = track.wrap_s(s0 + v * dt);
+        let error = e0 * (1.0 - dt / reaction.max(STEP_S)).max(0.);
+        let y = t(station) + error;
+        let heading =
+            (obs.trajectory.heading_offset_at(station).dtan() + path.dt1(track, station)).datan();
+        let (el, ew) = projected_half_extents(obs.ego_half_length, obs.ego_half_width, heading);
+        let excess = (ew - obs.ego_half_width).max(0.);
+        for end in [-el, 0.0, el] {
+            let eval = track.wrap_s(station + end);
+            let (right, left) = obs.corridor.white_bounds(eval);
+            let pos = t(eval) + error;
+            out.boundary = out
+                .boundary
+                .min((pos - right).min(left - pos) - excess - 0.15);
+        }
+        let tyre_v = v.min(obs.speed_profile.v_at(station));
+        out.tyre = out.tyre.min(
+            env.max_lat_accel(tyre_v, 0., 1., 1.)
+                - tyre_v * tyre_v * path.kappa_path(track, obs.trajectory, station).abs(),
+        );
+        out.end = y;
+        let margin_dt = dt + age;
+        let unc_s = 0.5 * LON_ACCEL_ALLOWANCE * margin_dt * margin_dt;
+        let unc_t = 0.5 * LAT_ACCEL_ALLOWANCE * margin_dt * margin_dt;
+        for peer in view.relative_cars(track).filter(|p| p.ds.abs() <= 140.) {
+            let (pl, pw) = projected_half_extents(peer.half_length, peer.half_width, peer.yaw_rel);
+            let ds = peer.ds + (peer.s_dot - v) * dt;
+            let dy = peer.t + peer.t_dot * dt - y;
+            let g = box_gap(
+                ds,
+                dy,
+                el + pl + REAR_PAD_M + unc_s,
+                ew + pw + SIDE_PAD_M + unc_t,
+            );
+            if g < out.clearance {
+                out.clearance = g;
+                out.peer = peer.id;
+                out.time = dt;
+            }
+            // Progress is assessed only by vehicles ahead *on this route*.
+            // Rear and side obstacles still participate in the sweep above.
+            if ds > 0. && dy.abs() < ew + pw + SIDE_PAD_M + unc_t && v > peer.s_dot {
+                let brake = crate::controller::deliverable_brake_decel(
+                    env,
+                    v,
+                    path.kappa_path(track, obs.trajectory, station),
+                    1.,
+                    1.,
+                )
+                .max(0.1);
+                let cap = crate::interaction::safe_speed(
+                    peer.s_dot,
+                    (ds - el - pl - unc_s).max(0.),
+                    v,
+                    brake,
+                    reaction.max(PROGRESS_STEP_S),
+                );
+                out.cap = out.cap.min(cap);
+            }
+        }
+    }
+    out
+}
+
+pub(crate) fn sample(
+    obs: &DriverObservation<'_>,
+    view: &TrafficView,
+    own: &PerceivedSelf,
+    planner: &Planner,
+    env: &PerformanceEnvelope,
+    reaction: f64,
+    legacy_clear: bool,
+    legacy_shoulder: Option<f64>,
+) {
+    static TRACE: OnceLock<bool> = OnceLock::new();
+    if !*TRACE.get_or_init(|| std::env::var_os("SIM_ROUTE_CHOICE_TRACE").is_some()) {
+        return;
+    }
+    if obs.sim_tick % 6 != 0
+        || !view.is_complete()
+        || view.snapshot().age_ticks().is_none_or(|n| n > 30)
+    {
+        return;
+    }
+    let Some((owner, LateralPath::Lane(lane))) = planner.lateral_path() else {
+        return;
+    };
+    if lane.merge.is_some()
+        || obs.track.name() != "Aoyama Ring"
+        || own.speed < 20.
+        || !(240. ..=640.).contains(&own.s)
+    {
+        return;
+    }
+    let x = lane.x(obs.track, own.s);
+    let q = lane.g(x).0;
+    let options = [
+        ("held", lane),
+        (
+            "solo",
+            planner
+                .preview_start_merge(obs.track, own.s, own.speed, reaction, env, 0.)
+                .unwrap(),
+        ),
+        (
+            "same",
+            planner
+                .preview_start_merge(obs.track, own.s, own.speed, reaction, env, q)
+                .unwrap(),
+        ),
+        (
+            "other",
+            planner
+                .preview_start_merge(obs.track, own.s, own.speed, reaction, env, -q)
+                .unwrap(),
+        ),
+    ];
+    for (kind, trial) in options {
+        let o = inspect(obs, view, own, env, LateralPath::Lane(trial), reaction);
+        eprintln!(
+            "ROUTE,{},{},{:.4},{:.4},{:.4},{:?},{},{:.4},{},{:.4},{:.4},{:.4},{:.4},{},{:.4},{:.4}",
+            obs.sim_tick,
+            obs.ego_id + 1,
+            own.s,
+            own.t,
+            own.speed,
+            owner,
+            legacy_clear,
+            legacy_shoulder.unwrap_or(f64::NAN),
+            kind,
+            q,
+            o.boundary,
+            o.tyre,
+            o.clearance,
+            o.peer.wrapping_add(1),
+            o.time,
+            o.cap
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::box_gap;
+    #[test]
+    fn front_or_lateral_separation_discriminates_swept_body() {
+        assert!(box_gap(8., 0.1, 6., 2.5) > 0.);
+        assert!(box_gap(1., 3.0, 6., 2.5) > 0.);
+        assert!(box_gap(-1., 2.0, 6., 2.5) < 0.);
+        assert_eq!(box_gap(-6., 2.5, 6., 2.5), 0.);
+    }
+}

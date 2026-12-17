@@ -605,6 +605,25 @@ impl Planner {
         }
     }
 
+    /// Diagnostic candidate with the *same* station, duration, and curve
+    /// used by the subsequent production grid-lane dispatch.
+    pub(crate) fn preview_start_merge(
+        &self, track: &Track, s: f64, v: f64, reaction: f64,
+        envelope: &PerformanceEnvelope, target: f64,
+    ) -> Option<LanePath> {
+        let Some(LateralPath::Lane(mut lane)) = self.lateral else { return None };
+        if lane.merge.is_some() { return None; }
+        let x = lane.x(track, track.wrap_s(s));
+        let g = lane.g(x).0;
+        lane.merge = Some(LaneMerge {
+            x_m: x,
+            l_m: compute_l_trans_n(-g, v.max(0.0), reaction, envelope, N_PREVIEW)
+                .max(L_TRANS_MIN_M),
+            target,
+        });
+        Some(lane)
+    }
+
     /// APP1 S8: the lateral span `[lo, hi]` (absolute `t`) a lane merge starting now would sweep
     /// (from `t_now` to the line over the merge length), or `None` without an unmerged lane.
     #[allow(clippy::too_many_arguments)]
