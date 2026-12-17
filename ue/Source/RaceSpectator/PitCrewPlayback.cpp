@@ -890,7 +890,8 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
             Crew.Car=Car;
             for(auto& Rig:Crew.Rig) Rig.SetTeam(Bay%6);
         }
-        for(auto& Prop:Crew.Prop) if(Prop.IsValid()) Prop->SetVisibility(false);
+        if(!bSingleSeater)
+            for(auto& Prop:Crew.Prop) if(Prop.IsValid()) Prop->SetVisibility(false);
         const auto& T=A.Status[Car];
         const double BoxS=BoxFirst+Bay*BoxSpacing;
         // Fixed high pit-wall view across the lane. Keep the whole working
@@ -1568,7 +1569,17 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
 {
     const auto& Status=A.Status[Car];
     const bool bWorking=Ready==0 && !bOccupied;
-    if(bOccupied && Ready==0) { ++Blocked; for(auto& Rig:Crew.Rig) Rig.SetVisible(false); return; }
+    if(bOccupied && Ready==0)
+    {
+        ++Blocked;
+        for(auto& Rig:Crew.Rig) Rig.SetVisible(false);
+        for(auto& Prop:Crew.Prop) if(Prop.IsValid()) Prop->SetVisibility(false);
+        return;
+    }
+    // Only changed visibility should invalidate render state. A full F1 crew
+    // has 160 articulated components before tools; hide/show of already
+    // visible parts every frame forces unnecessary scene-proxy recreation.
+    uint32 VisibleRigs=0, VisibleProps=0;
     const double BoxS=BoxFirst+Bay*BoxSpacing;
     // The parked axle is not necessarily on the painted stopping mark.
     // Step back to the fixed departure marks while still inside the bay,
@@ -1645,10 +1656,9 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
             const FQuat Facing=J<8 ? FQuat(Dir,Roll)*FRotationMatrix::MakeFromYZ(Dir,Up).ToQuat()
                                      : FRotationMatrix::MakeFromX(Dir).ToQuat();
             P->SetWorldTransform(FTransform(Facing,Pos,Scale));
-            P->SetVisibility(true);
+            VisibleProps|=1u<<J;
         }
     };
-    for(auto& Rig:Crew.Rig) Rig.SetVisible(false);
     // Safe extra space on the garage side is always available during
     // staging. The occupancy interlock above still forbids work at this bay.
     const double Route=Staging;
@@ -1852,7 +1862,7 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
         }
         auto& Rig=Crew.Rig[J];
         Rig.Pose(P);
-        Rig.SetVisible(true);
+        VisibleRigs|=1u<<J;
         RememberProbe(Car,J,P);
         for (int32 K=0;K<3;++K)
             PoseHash=HashCombineFast(PoseHash,GetTypeHash(FMath::RoundToInt(P.Hand[1][K]*10.)));
@@ -2157,11 +2167,17 @@ void FPitCrewPlayback::FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Read
     }
     if(Ready==2 || EarlyRearOld(6))
         for(int32 J=0;J<16;++J)
-            if(auto* Tool=Crew.Prop[J].Get();Tool && Tool->IsVisible())
+            if(auto* Tool=Crew.Prop[J].Get();Tool && (VisibleProps&(1u<<J)))
             {
                 const int32 Role=J<8 ? J : J<12 ? 2*(J-8) : 8+(J&1);
                 Tool->SetWorldLocation(Tool->GetComponentLocation()+CarryCorrection[Role]);
             }
+    // Reconcile the final state for this exact recorded frame. This also
+    // clears props after a seek and leaves no previous-frame dependencies.
+    for(int32 J=0;J<16;++J)
+        if(auto* Tool=Crew.Prop[J].Get()) Tool->SetVisibility((VisibleProps&(1u<<J))!=0);
+    for(int32 J=0;J<10;++J)
+        Crew.Rig[J].SetVisible((VisibleRigs&(1u<<J))!=0);
     ActiveNow+=Shown;
     LastVisible[Car]=Shown;
     PeakCrew=FMath::Max(PeakCrew,ActiveNow);
