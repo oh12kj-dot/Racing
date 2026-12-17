@@ -268,7 +268,7 @@ LIVELY = [  # name, wordings
     # 109-110 item 3: a touch between two cars, and the local yellow for a stopped car. Nothing about blame,
     # penalties or a safety car: the sim models none of them.
     ("CastContact", [_pair("And they've touched!", "接触がありました！", "A bit of a touch there. That's close racing.", "少し当たりましたね。それだけ接近戦ということです。"),
-                     _pair("Wheel to wheel, and they've touched!", "並走のまま、当たりました！", "Both still going. That was very tight.", "2台とも走り続けています。かなり際どかったですね。")]),
+                     _pair("Those two have touched!", "2台が当たりました！", "That was very tight indeed.", "かなり際どかったですね。")]),
     ("CastYellow", [_cast("Yellow flags are out for the stopped car.", "停止車両に対してイエローフラッグが出ています。"),
                     _cast("A yellow flag at that post for the car that's stopped.", "止まった車のために、ポストでイエローフラッグが振られています。")]),
     # 111-114 item 4: the analyst's word after a team radio message heard in the broadcast.
@@ -281,7 +281,7 @@ LIVELY = [  # name, wordings
     ("CastRadioBest", [_calm("A personal best, and the team want more of the same.", "自己ベスト。チームはこの調子を続けてほしいところです。"),
                        _calm("Getting quicker. That's what the team wanted to hear.", "速くなっています。チームが聞きたかった知らせです。")]),
     # 115-117 item 5: the presenter asks, the analyst answers (and the tyre one comes back to the presenter).
-    ("CastAskBattle", [_pair("How long can they hold them off?", "いつまで抑えられるでしょうか？", "Not long at this rate. It'll be decided on the exit of a corner.", "このままだと長くはないでしょう。勝負はコーナーの立ち上がりです。"),
+    ("CastAskBattle", [_pair("Can they find a way past?", "前に出られるでしょうか？", "It could all come down to the exit of a corner.", "勝負はコーナーの立ち上がりになるかもしれません。"),
                        _pair("Is there a way past here?", "ここで抜けるでしょうか？", "Only with a better exit. The car in front is placing it well.", "立ち上がりで上回るしかありません。前の車はうまく抑えています。")]),
     ("CastAskLate", [_pair("Is this one decided now?", "もう勝負は決まったでしょうか？", "Not yet. A couple of laps is enough to lose a lead like this.", "まだです。2周あれば、このくらいのリードは失うこともあります。"),
                      _pair("Can anyone catch the leader now?", "トップに追いつける車はいるでしょうか？", "Only if something happens up front. On pace alone, it looks done.", "前で何か起きればですね。ペースだけなら決まりそうです。")]),

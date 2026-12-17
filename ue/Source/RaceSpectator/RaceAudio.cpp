@@ -2283,7 +2283,7 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
         // The analyst says what the radio means, 0.45 s after it, in the broadcast voices.
         const int32 F=static_cast<int32>(PendingParts.Follow);
         const uint8 M=RequestedMask(F,ESpeech::Broadcast,INDEX_NONE);
-        if(M && !BankClip(0,F,0,M).PCM.IsEmpty())
+        if(!BankClip(0,F,0,M).PCM.IsEmpty())
         {
             const FCastClip& Said=PickWording(0,F,M,Frame,FollowWording);
             Pieces.Last().GapAfter=Rate*45/100;
@@ -2688,6 +2688,9 @@ void FRaceAudio::DispatchQuiet(int64 Frame,const FSimFrame& B,int32 Lead,int32 S
         const int32 Slot=CastGapSlot(G);
         if(Slot!=INDEX_NONE && Say(ECall::CastGapChasing,Back,Slot,G,Front)) return;
     }
+    // Item 5: late in the race with a clear leader, "Is it over?" and the analyst's answer, once.
+    if(!bAskLateSaid && ToGo>=1 && ToGo<=2 && Second!=INDEX_NONE && OnAir.Shows(Lead) && Racing(Lead) && Racing(Second) &&
+        GapFact(Lead,Second,B.SimTick)>=2. && Say(ECall::CastAskLate,Lead,INDEX_NONE,0.)) { bAskLateSaid=true; return; }
     // 2. The lead.
     if(Second!=INDEX_NONE && OnAir.Shows(Lead) && Racing(Lead) && Racing(Second) && Frame-LastLeadingByAt>=90*SimFrameHz)
     {
@@ -2695,9 +2698,6 @@ void FRaceAudio::DispatchQuiet(int64 Frame,const FSimFrame& B,int32 Lead,int32 S
         const int32 Slot=CastGapSlot(G);
         if(Slot!=INDEX_NONE && Say(ECall::CastLeadingBy,Lead,Slot,G)) { LastLeadingByAt=Frame; return; }
     }
-    // Item 5: late in the race with a clear leader, "Is it over?" and the analyst's answer, once.
-    if(!bAskLateSaid && ToGo>=1 && ToGo<=2 && Second!=INDEX_NONE && OnAir.Shows(Lead) && Racing(Lead) && Racing(Second) &&
-        GapFact(Lead,Second,B.SimTick)>=2. && Say(ECall::CastAskLate,Lead,INDEX_NONE,0.)) { bAskLateSaid=true; return; }
     // 3. Laps to go: the slot is the whole line.
     if(CastLapsSlot(ToGo)!=INDEX_NONE && LapsSaid!=ToGo && Geometry && B.Status[Lead].s<Geometry->Length*.4)
     {
@@ -2753,6 +2753,8 @@ void FRaceAudio::TakeRadioInserts(int64 Frame,const FSimFrame& A,const FSimFrame
     const int32 Cars=FMath::Min3(int32(A.CarCount),int32(B.CarCount),MaxCars);
     const uint32 Grid=FFieldFinish::GridLineCrossings;
     const int64 SinceGreen=int64(B.SimTick-B.GreenTick);
+    uint32 LeadLaps=0;
+    for(int32 C=0;C<Cars;++C) LeadLaps=FMath::Max(LeadLaps,uint32(B.Status[C].laps));
     for(int32 C=0;C<Cars;++C)
     {
         const auto& S=B.Status[C];
@@ -2766,7 +2768,7 @@ void FRaceAudio::TakeRadioInserts(int64 Frame,const FSimFrame& A,const FSimFrame
         if(S.laps<=A.Status[C].laps || S.laps<=Grid) continue;
         const int32 ToGo=int32(RaceLaps)-int32(S.laps-Grid+1)+1;
         const uint8 Bit=ToGo==2 ? 1 : ToGo==1 ? 2 : 0;
-        if(Bit && (RaceLaps>=4 || ToGo==1) && !(InsertLapsSaid[C]&Bit))
+        if(Bit && uint32(S.laps)>=LeadLaps && (RaceLaps>=4 || ToGo==1) && !(InsertLapsSaid[C]&Bit))
         {
             InsertLapsSaid[C]|=Bit;
             Hold(ToGo==2 ? ECall::RadioTwoToGo : ECall::RadioLastLap,ECall::CastRadioLaps);
@@ -2784,7 +2786,7 @@ void FRaceAudio::DispatchRadioInsert(int64 Frame,const FSimFrame& B)
     if(Frame-P.Frame>8*SimFrameHz || P.Car>=int32(B.CarCount) || B.Status[P.Car].run_state!=SIM_RUN_RUNNING || bPaceGone ||
         Frame-LastInsertAt<60*SimFrameHz) { P={}; return; }
     if(!OnAir.Shows(P.Car) || Busy(Frame) || Frame-ClipEndedAt<6*SimFrameHz || PendingPass.bValid || PendingIncident.bValid ||
-        PendingContact.bValid || PendingFastest!=INDEX_NONE || PitCar!=INDEX_NONE ||
+        PendingContact.bValid || PendingYellow.bValid || PendingFastest!=INDEX_NONE || PitCar!=INDEX_NONE ||
         Wants.ContainsByPredicate([Frame](const FWant& W){ return W.bUrgent && Frame<=W.Expiry && Frame<=W.Deadline; })) return;
     InsertCar=P.Car;
     FParts Parts; Parts.Follow=P.Follow;
