@@ -211,6 +211,10 @@ pub(crate) fn trial(
     env: &PerformanceEnvelope,
     reaction: f64,
 ) -> Option<super::LanePath> {
+    static FIXED: OnceLock<bool> = OnceLock::new();
+    if *FIXED.get_or_init(|| std::env::var_os("SIM_ROUTE_CHOICE_FIXED").is_some()) {
+        return fixed_screen(obs, view, own, planner, env, reaction);
+    }
     static TRIAL: OnceLock<bool> = OnceLock::new();
     if !*TRIAL.get_or_init(|| std::env::var_os("SIM_ROUTE_CHOICE_TRIAL").is_some()) {
         return None;
@@ -294,6 +298,97 @@ pub(crate) fn trial(
         alternate.clearance
     );
     Some(trial)
+}
+
+/// Experimental absolute-coordinate continuation. Unlike retaining q, this
+/// does not learn its position from the path of an unrelated solo runner.
+fn fixed_screen(
+    obs: &DriverObservation<'_>,
+    view: &TrafficView,
+    own: &PerceivedSelf,
+    planner: &Planner,
+    env: &PerformanceEnvelope,
+    reaction: f64,
+) -> Option<super::LanePath> {
+    let track = obs.track;
+    let age = view.snapshot().age_ticks()? as f64 * SIM_DT;
+    let Some((crate::lateral::PathOwner::Scenario, LateralPath::Lane(lane))) =
+        planner.lateral_path()
+    else {
+        return None;
+    };
+    if lane.merge.is_some()
+        || lane.extended
+        || age > 0.5
+        || !view.is_complete()
+        || !own.within_limits
+        || own.speed < 40.
+        || own.heading_error.abs() > 0.20
+    {
+        return None;
+    }
+    let x = lane.x(track, own.s);
+    let current = lane.lane_t(x);
+    if (current - own.t).abs() > 0.45 {
+        return None;
+    }
+    // Preserve the observation-to-actuation prefix and the existing body
+    // position; length derives from reaction and the stocked spline spacing.
+    let v = own.speed;
+    let first = x + v * age;
+    let blend = (v * (age + reaction)).max(6. * crate::lateral::LANE_DS_M);
+    let end = x + v * (HORIZON_S + reaction) + blend;
+    if end + 3. * blend >= crate::lateral::LANE_WINDOW_M {
+        return None;
+    }
+    let mut candidate = lane;
+    candidate.extend_column(first, blend, current, end, track, obs.corridor);
+    let active = inspect(obs, view, own, env, LateralPath::Lane(lane), reaction);
+    let route = LateralPath::Lane(candidate);
+    let geometry = inspect(obs, view, own, env, route, reaction);
+    if active.cap >= v - 1.0
+        || geometry.cap < v
+        || geometry.clearance <= 0.30
+        || geometry.boundary <= 0.30
+        || geometry.tyre <= 0.
+    {
+        return None;
+    }
+    let stop = crate::controller::deliverable_brake_decel(
+        env,
+        v,
+        route.kappa_path(track, obs.trajectory, own.s),
+        1.,
+        1.,
+    )
+    .max(0.1);
+    let reach = (end - x + 3. * blend).max(v * (age + reaction) + 0.5 * v * v / stop);
+    let steps = (reach / 2.).ceil() as u32;
+    for k in 0..=steps {
+        let at = track.wrap_s(own.s + reach * f64::from(k) / f64::from(steps.max(1)));
+        let y = obs.trajectory.t_at(at) + route.dt(track, at);
+        let h = (obs.trajectory.heading_offset_at(at).dtan() + route.dt1(track, at)).datan();
+        let (hl, hw) = projected_half_extents(obs.ego_half_length, obs.ego_half_width, h);
+        for ds in [-hl, 0., hl] {
+            let (r, l) = obs.corridor.white_bounds(track.wrap_s(at + ds));
+            if y <= r + (hw - obs.ego_half_width).max(0.) + 0.25
+                || y >= l - (hw - obs.ego_half_width).max(0.) - 0.25
+            {
+                return None;
+            }
+        }
+    }
+    eprintln!(
+        "ROUTE_FIXED,{},{},{:.3},{:.3},{:.3},{:.3},{:.3}",
+        obs.sim_tick,
+        obs.ego_id + 1,
+        own.s,
+        v,
+        active.cap,
+        geometry.cap,
+        geometry.clearance
+    );
+    Some(candidate)
 }
 
 #[cfg(test)]

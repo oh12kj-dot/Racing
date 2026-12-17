@@ -1520,6 +1520,36 @@ mod interaction_law_tests {
         }
     }
 
+    #[test]
+    fn opening_preview_equals_the_route_installed_by_the_planner() {
+        let f = fx();
+        let model = DriverModel::balanced();
+        let update = |pl: &mut Planner, s: f64| {
+            let intent = DriverIntent {
+                mode: DriverMode::FreeAir, target_gap: 0.6, avoidance: None,
+            };
+            let perceived = PerceivedSelf {
+                s, t: f.trajectory.t_at(50.0)+2.0, speed: 45.0, within_limits: true,
+                ..PerceivedSelf::zeroed()
+            };
+            pl.update(&intent,&perceived,&f.trajectory,&f.corridor,
+                &f.speed_profile,&f.track,&f.envelope,&model,0.7,
+                &Interaction::none(10.,0.3),&GapLaw { h: 0.6 },0.);
+        };
+        for target in [0.0,1.5,-1.5] {
+            let mut pl=Planner::new();
+            pl.set_start_lane(true);
+            pl.set_lane_release(None);
+            update(&mut pl,50.);
+            let snapshot=pl.lateral_path();
+            let route=pl.preview_start_merge(&f.track,51.,45.,model.reaction_time,&f.envelope,target).unwrap();
+            assert_eq!(pl.lateral_path(),snapshot,"preview must not change the current path");
+            pl.set_lane_release(Some(target));
+            update(&mut pl,51.);
+            assert_eq!(pl.lateral_path().map(|(_,l)|l),Some(LateralPath::Lane(route)));
+        }
+    }
+
     const S: f64 = 500.0;
     const V: f64 = 40.0;
 
