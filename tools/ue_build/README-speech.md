@@ -71,3 +71,7 @@ Adds 252 clips (1928). Cues 82-103 cover incidents (off, spin, slow, retired, ba
 ## Screen match (December 17, 2026)
 
 Adds 8 clips (1936): cue 108, the on-screen battle line. A car-naming call is spoken only while the director's shot holds those cars (`docs/screen-match.md`).
+
+## Common gaps with real broadcasts (December 17, 2026)
+
+Adds 356 clips (2292). Cues 109-122: contact, yellow flags, the presenter's follow line after a team radio played on the broadcast (push, save, last laps, personal best), questions and answers (battle, is it decided, tyres), the fastest lap time, the pit stop time, and nation, team and grid slot. Cast slots grow to 210: lap minutes, seconds and tenths (`castnum-l…`), 16 nations and 24 team names. The pit reporter now has its own voice (am_eric, female bf_lily). "contact" and "yellow"/"flag" are allowed only in their own cues (`BANNED_ALLOWED`). Older banks still play without the new calls. Contract: `docs/commentary-common-gaps.md`. Render into `C:\AI\tools\kokoro\bank-2292` with `--reuse`; check with `check_voice_semantics.py --self-test` and `--broadcast`.

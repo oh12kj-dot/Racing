@@ -1370,6 +1370,8 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 	IncidentOpen.Init(false, SimMaxCars);
 	IncidentNoted.Init(0, SimMaxCars);
 	IncidentNotes.Reset();
+	ContactNoted.Reset();
+	YellowNoted = 0;
 	LastRunState.Init(SIM_RUN_RUNNING, SimMaxCars);
 	SlowRun.Init(0, SimMaxCars);
 	RefLastBin.Init(INDEX_NONE, SimMaxCars);
@@ -3900,8 +3902,68 @@ void ARaceSpectatorGameMode::ScanIncidents()
 			}
 			IncidentOpen[Car] = bActive;
 		}
+		NoteContactsAndYellows(F, N);
 	}
 	IncidentSeen.SetNumZeroed(Incidents.Num());
+}
+
+void ARaceSpectatorGameMode::NoteContactsAndYellows(const FSimFrame& F, int32 N)
+{
+	// Common gaps item 3 (docs/commentary-common-gaps.md), for the commentary only. A new car/car touch: the
+	// solver keeps the strongest contact so far for each car, so a new one shows as a change in it (the same
+	// test as RaceImpactFx). The other car is the nearest running car within 8 m along and 3.5 m across.
+	if (IncidentScanned >= 1 && Track.Length > 0.0)
+	{
+		const FSimFrame& E = Recording->Get(IncidentScanned - 1);
+		for (int32 C = 0; C < N; ++C)
+		{
+			const FSimGrime& G = F.Grime[C];
+			const FSimGrime& H = E.Grime[C];
+			if (G.Scuff == 0 || (G.Scuff == H.Scuff && G.ContactX == H.ContactX && G.ContactY == H.ContactY && G.ContactZ == H.ContactZ))
+			{
+				continue;
+			}
+			const SimCarStatus& S = F.Status[C];
+			if (S.run_state != SIM_RUN_RUNNING || S.car >= static_cast<uint32>(SimMaxCars)) { continue; }
+			int32 Other = INDEX_NONE;
+			double Best = TNumericLimits<double>::Max();
+			for (int32 J = 0; J < N; ++J)
+			{
+				const SimCarStatus& O = F.Status[J];
+				if (J == C || O.run_state != SIM_RUN_RUNNING || O.car >= static_cast<uint32>(SimMaxCars)) { continue; }
+				double D = FMath::Fmod(O.s - S.s, Track.Length);
+				if (D > Track.Length * 0.5) { D -= Track.Length; }
+				else if (D < -Track.Length * 0.5) { D += Track.Length; }
+				const double Across = FMath::Abs(O.t - S.t);
+				if (FMath::Abs(D) < 8.0 && Across < 3.5 && FMath::Abs(D) + Across < Best) { Best = FMath::Abs(D) + Across; Other = J; }
+			}
+			if (Other == INDEX_NONE) { continue; }
+			const int32 Car = static_cast<int32>(S.car), Car2 = static_cast<int32>(F.Status[Other].car);
+			const int32 Key = FMath::Min(Car, Car2) * SimMaxCars + FMath::Max(Car, Car2);
+			const int64* Last = ContactNoted.Find(Key);
+			if (Last && IncidentScanned - *Last < 10 * SimFrameHz) { continue; }
+			ContactNoted.Add(Key, IncidentScanned);
+			FRaceIncidentNote Note{IncidentScanned, Car, FRaceIncidentNote::Contact, false, 0};
+			Note.Car2 = Car2;
+			IncidentNotes.Add(Note);
+			UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP incident frame=%lld car=%d car2=%d kind=contact"), IncidentScanned, Car, Car2);
+		}
+	}
+	// A car the yellow-flag display starts to show as stopped (the same scan as the flags themselves).
+	YellowFlags.Scan(*Recording, IncidentScanned, LeaderFinishFrame, YellowScratch);
+	uint32 Now = 0;
+	for (const FRaceYellowFlags::FHazard& H : YellowScratch)
+	{
+		if (H.Car >= 0 && H.Car < 32) { Now |= 1u << H.Car; }
+	}
+	for (int32 Car = 0; Car < 32; ++Car)
+	{
+		if ((Now & ~YellowNoted) & (1u << Car))
+		{
+			IncidentNotes.Add({IncidentScanned, Car, FRaceIncidentNote::Yellow, false, 0});
+		}
+	}
+	YellowNoted = Now;
 }
 
 void ARaceSpectatorGameMode::AccumulateAir(const FDirectorInput& In, bool bNewShot, bool bCounted)

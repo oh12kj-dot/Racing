@@ -210,6 +210,7 @@ private:
 	bool IsOnScreen(int32 Car) const;
 	void TrackPassVisibility();
 	void ScanIncidents();
+	void NoteContactsAndYellows(const FSimFrame& F, int32 N); // common gaps item 3
 	void AccumulateAir(const FDirectorInput& In, bool bNewShot, bool bCounted);
 	void SelectCar(int32 Car);
 	void KeyDigit(int32 Digit);
@@ -460,6 +461,9 @@ private:
 	TArray<bool> IncidentOpen;
 	TArray<FRaceIncidentNote> IncidentNotes; // for the commentary; append-only, frame order
 	TArray<uint8> IncidentNoted;             // per car: what the open incident has already noted
+	TMap<int32, int64> ContactNoted;         // common gaps item 3: car pair -> frame of the last touch noted
+	uint32 YellowNoted = 0;                  // cars the yellow-flag scan showed as stopped on the frame before
+	TArray<FRaceYellowFlags::FHazard> YellowScratch;
 	TArray<uint32> LastRunState;
 	TArray<int32> SlowRun;
 	TArray<int32> RefLastBin;
