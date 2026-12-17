@@ -1327,8 +1327,8 @@ int32 FRaceAudio::CrewFor(int32 Cue) const
     return IsRadioCue(Cue) && Speech==ESpeech::Radio && SpeechCar>=0 && SpeechCar<MaxCars ? RadioCrew[SpeechCar] : 0;
 }
 
-int64 FRaceAudio::FillSpacing() const { return int64(Phase==EPhase::Closing ? 16 : Phase==EPhase::Early ? 28 : 24)*SimFrameHz; }
-int64 FRaceAudio::HotSpacing() const { return int64(Phase==EPhase::Closing ? 12 : 20)*SimFrameHz; }
+int64 FRaceAudio::FillSpacing() const { return int64(RacePhase==EPhase::Closing ? 16 : RacePhase==EPhase::Early ? 28 : 24)*SimFrameHz; }
+int64 FRaceAudio::HotSpacing() const { return int64(RacePhase==EPhase::Closing ? 12 : 20)*SimFrameHz; }
 
 namespace
 {
@@ -1868,7 +1868,7 @@ void FRaceAudio::ResetSpeech()
     LastIncidentAt=LastHotAt=LastFillAt=-3600; bFinishHeard=false; WrapStage=0;
     WrapWinner=WrapSecond=WrapThird=INDEX_NONE; FinishTick=SecondTick=0;
     // Common gaps (docs/commentary-common-gaps.md).
-    InsertCar=INDEX_NONE; Phase=EPhase::Early; PendingRadio={}; LastInsertAt=-36000;
+    InsertCar=INDEX_NONE; RacePhase=EPhase::Early; PendingRadio={}; LastInsertAt=-36000;
     FMemory::Memzero(InsertPace); FMemory::Memzero(InsertLapsSaid);
     PendingContact=PendingYellow=PendingStop={}; StopSeconds=0.;
     for(auto& T:StationarySince) T=-1;
@@ -2364,7 +2364,7 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
         VoiceTrace+=FString::Printf(TEXT("voice_cast cue=%d mode=%d tick=%lld car=%d requested=%d loaded=%d samples=%d rms=%.6f wording=%d callout=%d crew=%d joined=%d reply=%d air_car=%d air_car2=%d air_story=%s slot=%d tail=%d phase=%d slot2=%d slot3=%d named=%d insert=%d follow=%d follow_wording=%d\n"),
             Next,static_cast<int32>(Speech),Frame,Car+1,Requested,Loaded,Play->PCM.Num(),Play->RMS,Wording,bCallout,Crew,Joined,Reply,
             OnAir.Car+1,OnAir.Car2+1,OnAir.Story.IsEmpty() ? TEXT("-") : *OnAir.Story.Replace(TEXT(" "),TEXT("_")),
-            PendingParts.Slot,PendingParts.TailCar+1,static_cast<int32>(Phase),PendingParts.Slot2,PendingParts.Slot3,Named,
+            PendingParts.Slot,PendingParts.TailCar+1,static_cast<int32>(RacePhase),PendingParts.Slot2,PendingParts.Slot3,Named,
             bInsert ? InsertCar+1 : 0,FollowWording>=0 ? static_cast<int32>(PendingParts.Follow) : -1,FollowWording);
     return true;
 }
@@ -2517,7 +2517,7 @@ bool FRaceAudio::PlayPass(int32 Car,int32 Opp,int64 Frame,const FSimFrame& B,dou
 {
     const uint32 Position=B.Status[Car].position;
     if(Position<=3)
-        return PlaySpeech(HotOr(ECall::CastPassFrontHot,ECall::CastPassFront,GapSeconds<(Phase==EPhase::Closing ? .9 : .6),Frame),2,Frame,Car,0,Opp);
+        return PlaySpeech(HotOr(ECall::CastPassFrontHot,ECall::CastPassFront,GapSeconds<(RacePhase==EPhase::Closing ? .9 : .6),Frame),2,Frame,Car,0,Opp);
     // Composed form for the upper midfield: "Car seven, Smith. Up into P5."
     if(Position<=10 && RaceRoster::Find(Car) && Frame-BroadcastLastName[Car]>=75*SimFrameHz &&
         (SpeechHash(Frame,Car+211,VoiceSeed)&1)==0 && HasCue(ECall::CastUpInto,BroadcastMask))
@@ -3053,8 +3053,8 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
             const uint32 LapNow=Lap(First);
             // Common gaps item 8: the race builds up. The first lap, the middle, and the last two laps.
             const int32 LeaderToGo=int32(RaceLaps)-int32(LapNow)+1;
-            Phase=RaceLaps>1 && LeaderToGo<=2 ? EPhase::Closing : LapNow<=1 ? EPhase::Early : EPhase::Middle;
-            const double HotGap=Phase==EPhase::Closing ? .9 : .6;
+            RacePhase=RaceLaps>1 && LeaderToGo<=2 ? EPhase::Closing : LapNow<=1 ? EPhase::Early : EPhase::Middle;
+            const double HotGap=RacePhase==EPhase::Closing ? .9 : .6;
             if(CandidateLeader!=Lead) { CandidateLeader=Lead; LeaderSince=I; }
             if(I-LeaderSince>=2*SimFrameHz && StableLeader!=Lead)
             {
@@ -3166,7 +3166,7 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
             if(!bMentionedFinal && RaceLaps>1 && LapNow==RaceLaps && Length>0. && First.s<Length*.35)
             {
                 bool bClose=Second!=INDEX_NONE && OnTrack(B.Status[Second]) && Behind(First,B.Status[Second])<1.2;
-                const bool bNose=bClose && Behind(First,B.Status[Second])<(Phase==EPhase::Closing ? .8 : .5);
+                const bool bNose=bClose && Behind(First,B.Status[Second])<(RacePhase==EPhase::Closing ? .8 : .5);
                 // The close and hot lines speak of second place too; without it in the picture, the plain line.
                 const int32 Other=bClose && Settled(I,Second) ? Second : INDEX_NONE;
                 const bool bWaitPair=bClose && Other==INDEX_NONE && First.s<Length*.2;

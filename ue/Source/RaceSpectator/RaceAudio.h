@@ -347,7 +347,7 @@ private:
     // Common gaps (docs/commentary-common-gaps.md).
     int32 InsertCar=INDEX_NONE;                    // item 4: the car whose team radio PlaySpeech is putting on air
     enum class EPhase : uint8 { Early, Middle, Closing };
-    EPhase Phase=EPhase::Early;                    // item 8: from the leader's laps to go, set per frame
+    EPhase RacePhase=EPhase::Early;                    // item 8: from the leader's laps to go, set per frame
     int64 FillSpacing() const;                     // between quiet fills: 28 s early, 24 s middle, 16 s closing
     int64 HotSpacing() const;                      // between hot calls: 20 s, 12 s in the closing laps
     struct FPendingRadio { ECall Radio=ECall::Count, Follow=ECall::Count; int32 Car=INDEX_NONE; int64 Frame=0; };
