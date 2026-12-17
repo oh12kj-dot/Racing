@@ -829,7 +829,43 @@ impl Driver {
         // 他車との相互作用（ADR-0011 §2, §3）: 計画経路上（in-path）の先行車と安全上限
         // `v_S`、車間調整則（Pressure なら時間車間と追加車間が変わる）。
         let s_p = obs.track.wrap_s(perceived.s);
-        let committed_offset = self.last_plan.offset.map(|o| o.lateral);
+        // Any extension must be the route used by following, braking and
+        // steering on this same observation, before assessing the traffic.
+        let mut committed_offset = self.last_plan.offset.map(|o| o.lateral);
+        if self.start_lanes
+            && self.green_prep.enabled
+            && !self.start_yield_over
+            && !self.centre_grid
+            && !self.road_grid
+            && obs.track.name() == "Aoyama Ring"
+            && self.engagement.clear_road_release
+            && self
+                .planner
+                .may_extend_column(obs.track, s_p, perceived.speed)
+            && view_fresh
+            && view.is_complete()
+            && pit_cmd.is_none()
+            && retire.is_none()
+            && !self.rejoin.active()
+            && !self.yielding.is_active()
+            && !obs.track_hazards.iter().any(|&h| h)
+            && self.engagement.target_offset().is_none()
+        {
+            if let Some(crate::lateral::LateralPath::Lane(lane)) = committed_offset {
+                if let Some(next) = crate::launch_line::column::extend(
+                    obs,
+                    &view,
+                    &perceived,
+                    lane,
+                    envelope,
+                    self.model.reaction_time,
+                ) {
+                    if self.planner.extend_grid_lane(lane, next) {
+                        committed_offset = Some(crate::lateral::LateralPath::Lane(next));
+                    }
+                }
+            }
+        }
         // Overtaking v2 6.36 P: while the ego holds a set-up offset on the latched opponent and
         // that opponent has not turned in yet (its station's reference curvature below
         // `TURN_IN_KAPPA`), the opponent's predicted overlap does not put it in path; its current
@@ -1678,6 +1714,15 @@ impl Driver {
                         obs, &view, &perceived, &lane, envelope, self.model.reaction_time,
                     )
                 }));
+            // The original span check remains necessary. A closing rear
+            // neighbour can also reach a previously extended return.
+            let clear = clear && !self.planner.lateral_path().is_some_and(|(_, path)| {
+                let crate::lateral::LateralPath::Lane(lane) = path else { return false };
+                lane.extended && lane.merge.is_none() && (!view_fresh || !view.is_complete()
+                    || !crate::launch_line::column::return_clear(
+                        obs, &view, &perceived, lane, envelope, self.model.reaction_time,
+                    ))
+            });
             self.planner.set_lane_release(shoulder.or_else(|| clear.then_some(0.0)));
             // The yield range is latched off once passed (the wrapped distance would restart it
             // after half a lap).
@@ -1824,7 +1869,13 @@ impl Driver {
             }
             crate::launch_line::closing_cap(obs, &view, &perceived, q, a_brake, tau)
         });
+        let column_cap = committed_offset.and_then(|path| {
+            let crate::lateral::LateralPath::Lane(lane) = path else { return None };
+            if !lane.extended || !view_fresh || !view.is_complete() { return None; }
+            crate::launch_line::column::closing_cap(obs, &view, &perceived, path, a_brake, tau)
+        });
         let auxiliary_caps = [
+            (T::LeadBraking, column_cap),
             (T::LeadBraking, shoulder_cap),
             (T::PitSpeed, pit_cmd.and_then(|c| c.speed_cap)),
             (T::AbortFeasibility, af),
