@@ -46,6 +46,8 @@ namespace RaceRoster
 		Horizontal3, // three horizontal bands A / B / C (top to bottom)
 		Disc,        // field A with a centred disc B
 		NordicCross, // field A, cross B, optional inner cross C (C == B for a plain cross)
+		Taegeuk,     // field A with a centred disc, upper half B and lower half C (Korea)
+		StripesCanton, // horizontal stripes A/B with a canton C at top left (USA)
 	};
 
 	struct FNation
@@ -78,10 +80,10 @@ namespace RaceRoster
 		inline const FNation EST{TEXT("EST"), EFlag::Horizontal3, FColor(0x00, 0x72, 0xCE), FColor(0x10, 0x10, 0x10), White};
 		inline const FNation PER{TEXT("PER"), EFlag::Vertical3, FColor(0xD9, 0x10, 0x23), White, FColor(0xD9, 0x10, 0x23)};
 		// Simplified chips for the nations the name pool (below) draws from.
-		inline const FNation USA{TEXT("USA"), EFlag::Horizontal3, FColor(0xB2, 0x22, 0x34), White, FColor(0x3C, 0x3B, 0x6E)};
+		inline const FNation USA{TEXT("USA"), EFlag::StripesCanton, FColor(0xB2, 0x22, 0x34), White, FColor(0x3C, 0x3B, 0x6E)};
 		inline const FNation POL{TEXT("POL"), EFlag::Horizontal3, White, FColor(0xDC, 0x14, 0x3C), FColor(0xDC, 0x14, 0x3C)};
 		inline const FNation POR{TEXT("POR"), EFlag::Vertical3, FColor(0x04, 0x6A, 0x38), FColor(0xDA, 0x29, 0x1C), FColor(0xDA, 0x29, 0x1C)};
-		inline const FNation KOR{TEXT("KOR"), EFlag::Disc, White, FColor(0xCD, 0x2E, 0x3A), White};
+		inline const FNation KOR{TEXT("KOR"), EFlag::Taegeuk, White, FColor(0xCD, 0x2E, 0x3A), FColor(0x00, 0x47, 0xA0)};
 		inline const FNation IND{TEXT("IND"), EFlag::Horizontal3, FColor(0xFF, 0x99, 0x33), White, FColor(0x13, 0x88, 0x08)};
 	}
 

@@ -85,6 +85,8 @@ namespace
 		const FSlateBrush* White = FCoreStyle::Get().GetBrush("WhiteBrush");
 		static const FSlateRoundedBoxBrush Disc(FLinearColor::White, H * 0.3f);
 		auto Fill = [White](TAttribute<FSlateColor> C) { return SNew(SImage).Image(White).ColorAndOpacity(C); };
+		static const FSlateRoundedBoxBrush DiscTop(FLinearColor::White, FVector4(H * 0.3f, H * 0.3f, 0.f, 0.f));
+		static const FSlateRoundedBoxBrush DiscBottom(FLinearColor::White, FVector4(0.f, 0.f, H * 0.3f, H * 0.3f));
 		return SNew(SBox).WidthOverride(W).HeightOverride(H)
 		[
 			SNew(SOverlay)
@@ -111,6 +113,34 @@ namespace
 					SNew(SBox).WidthOverride(H * 0.6f).HeightOverride(H * 0.6f)
 					[SNew(SImage).Image(&Disc).ColorAndOpacity(Band(1))]
 				]
+			]
+			+ SOverlay::Slot()
+			[
+				SNew(SOverlay).Visibility(Is(RaceRoster::EFlag::Taegeuk))
+				+ SOverlay::Slot()[Fill(Band(0))]
+				+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()
+					[SNew(SBox).WidthOverride(H * 0.6f).HeightOverride(H * 0.3f)[SNew(SImage).Image(&DiscTop).ColorAndOpacity(Band(1))]]
+					+ SVerticalBox::Slot().AutoHeight()
+					[SNew(SBox).WidthOverride(H * 0.6f).HeightOverride(H * 0.3f)[SNew(SImage).Image(&DiscBottom).ColorAndOpacity(Band(2))]]
+				]
+			]
+			+ SOverlay::Slot()
+			[
+				SNew(SOverlay).Visibility(Is(RaceRoster::EFlag::StripesCanton))
+				+ SOverlay::Slot()
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().FillHeight(1.f)[Fill(Band(0))]
+					+ SVerticalBox::Slot().FillHeight(1.f)[Fill(Band(1))]
+					+ SVerticalBox::Slot().FillHeight(1.f)[Fill(Band(0))]
+					+ SVerticalBox::Slot().FillHeight(1.f)[Fill(Band(1))]
+					+ SVerticalBox::Slot().FillHeight(1.f)[Fill(Band(0))]
+				]
+				+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top)
+				[SNew(SBox).WidthOverride(W * 0.45f).HeightOverride(H * 0.6f)[Fill(Band(2))]]
 			]
 			+ SOverlay::Slot()
 			[
