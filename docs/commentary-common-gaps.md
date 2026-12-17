@@ -95,10 +95,20 @@ the phase spacing since the last fill.
 - Every named cue still obeys the on-air rule of `docs/screen-match.md`.
 - `--self-test` covers each rule with an accepted and a rejected case.
 
-## Verification still to do on KJPC
-1. Build Editor and Shipping (the C++ was reviewed but not compiled in the cloud).
-2. Render the bank with `render_race_speech.py --reuse` into `bank-2292`; `--count` must print 2292.
-3. `python tools/ue_build/check_voice_semantics.py --self-test`, then `--broadcast` on 4 seeds of 5-lap and
-   8-lap races. Compare longest silence (target about 15 s) and screen match (no drop below 90%).
-4. `cargo test --release`.
-5. Merge to master and deploy, one session at a time.
+## Verification on KJPC (2026-12-17)
+- Fixed before release: `RacePhase` rename (compile error C4458); packaging filename check did not accept the new
+  `castnum-` slots (`lm`, `ls`, `lt`, `n<code>`, `k`).
+- `cargo test --release` 1142 passed, 0 failed (no crate changed after). Checker self-test OK. Editor and Shipping built.
+- Broadcast traces, seeds 1812594824, 1, 2, 3 at 5 and 8 laps: invariants OK in all 8; no director hitch.
+  Screen match 93.8-98.4% (floor 90%; previous release 90.6-100%). Longest silence 15.3-22.8 s
+  (previous 20.2-69.5 s; the target of about 15 s is not met in every race). Calls per race 42-71 (previous 35-61).
+- Never fired in these 8 races: CastAskLate, CastRadioPush, CastRadioSave. Not listened to by a person.
+
+## Review ledger (Opus audit of the merged diff, 2026-12-17)
+C1 memory, C2 reset, C3 old banks, C6 Python/C++ consistency passed. All five findings accepted and fixed:
+F1 follow line lost with an all-male cast; F2 laps to go from the on-air car's own laps; F3 insert did not wait
+for a pending yellow, late-race question ordered after the lead gap; F4 contact wordings claimed "wheel to wheel"
+and "both still going"; F5 battle question worded as defence after the chaser's name. No recheck round (the fixes
+are local; the traces above were recorded after them).
+Noted, not changed: stop-time line does not check urgent wants; a pause or speed change resets the 60 s insert
+spacing; yellow and stop time keep only the latest pending car; two tyre/yellow wordings are not tied to data.
