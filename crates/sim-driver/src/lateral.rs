@@ -229,6 +229,7 @@ pub struct LanePath {
     /// A passing opportunity extended this grid guide once. Keep the
     /// normal merge gate and sweep the return until the merge starts.
     pub(crate) extended: bool,
+    ribbon_end_m: Option<f64>,
     samples: [f64; LANE_SAMPLES],
     gs: [f64; LANE_SAMPLES],
     /// The merge, once triggered.
@@ -291,7 +292,7 @@ impl LanePath {
             samples[k] = t_ref;
             gs[k] = lane - t_ref;
         }
-        LanePath { s0, t_lane, length: track.length(), lapped: false, paired_start, extended: false, samples, gs, merge: None }
+        LanePath { s0, t_lane, length: track.length(), lapped: false, paired_start, extended: false, ribbon_end_m: None, samples, gs, merge: None }
     }
 
     pub(crate) fn paired_hold(&self, track: &Track, s: f64) -> bool {
@@ -410,6 +411,52 @@ impl LanePath {
             self.gs[i] += w * (sum / weights - self.samples[i] - self.gs[i]);
         }
         self.extended = true;
+    }
+
+    /// Lab: preserve the exact spline prefix, then continue at a fixed
+    /// fraction of the usable road, independent of the solo-line offset.
+    /// Crest/edge, tyre and traffic authority are assessed on the final
+    /// interpolated route by the caller, never by clipping its steering.
+    pub(crate) fn track_ribbon(
+        mut self, track: &Track, corridor: &Corridor, first: f64,
+        anchor: (f64,f64), blend: f64, open_until: f64, return_len: f64,
+    ) -> Option<Self> {
+        if self.merge.is_some() || self.extended || !self.paired_start
+            || !first.is_finite() || blend<4.0*LANE_DS_M || return_len<blend
+            || open_until<=first+blend || open_until+return_len>LANE_WINDOW_M-3.0*LANE_DS_M {
+            return None;
+        }
+        const RESERVE: f64 = 0.35;
+        let bounds=|s:f64| {
+            let (right,left)=corridor.white_bounds(track.wrap_s(s));
+            (right+RESERVE,left-RESERVE)
+        };
+        let (r,l)=bounds(anchor.0);
+        let ratio=(anchor.1-r)/(l-r);
+        if !ratio.is_finite() || !(0. ..=1.).contains(&ratio) || l<=r {return None;}
+        // Do not change any of the four points that evaluate the path at
+        // the end of the reaction prefix, including Catmull-Rom lookahead.
+        let start=((first/LANE_DS_M).floor()+2.0)*LANE_DS_M;
+        let ease=|u:f64| {
+            let u=u.clamp(0.,1.);
+            u*u*u*(10.0-15.0*u+6.0*u*u)
+        };
+        for (i, target) in self.gs.iter_mut().enumerate(){
+            let x=i as f64*LANE_DS_M;
+            if x<=start || x>=open_until+return_len {continue;}
+            let (right,left)=bounds(self.s0+x);
+            if left<=right{return None;}
+            let road_t=right+(left-right)*ratio;
+            let w=ease((x-start)/blend)*ease((open_until+return_len-x)/return_len);
+            *target+=(road_t-self.samples[i]-*target)*w;
+        }
+        self.extended=true;
+        self.ribbon_end_m=Some(open_until+return_len+2.0*LANE_DS_M);
+        Some(self)
+    }
+
+    pub(crate) fn ribbon_owned_at(&self, track: &Track, s: f64) -> bool {
+        self.merge.is_none() && self.ribbon_end_m.is_some_and(|end| self.x(track,s)<end)
     }
 
     fn ease(&self, x: f64) -> (f64, f64, f64) {
@@ -1215,6 +1262,25 @@ mod tests {
     use sim_line::SpeedProfile;
     use sim_track::load_track;
     use sim_vehicle::VehicleParams;
+
+    #[test]
+    fn track_ribbon_prefix_followable_and_not_solo_relative() {
+        let f=Fx::new();
+        let lane=LanePath::new(&f.track,&f.trajectory,&f.corridor,0.0,2.117,0.9,GridLane::CentrePaired);
+        let anchor=lane.lane_t(270.0);
+        let next=lane.track_ribbon(&f.track,&f.corridor,280.0,(270.0,anchor),40.0,445.0,90.0).unwrap();
+        for s in [0.0,240.0,270.0,279.0,280.0,285.0] {
+            assert_eq!(next.eval(&f.track,s),lane.eval(&f.track,s),"continuity at {s}");
+        }
+        let (r0,l0)=f.corridor.white_bounds(270.0);
+        let (r,l)=f.corridor.white_bounds(400.0);
+        let fraction=(anchor-r0-0.35)/(l0-r0-0.70);
+        let desired=r+0.35+fraction*(l-r-0.70);
+        assert!((next.lane_t(400.0)-desired).abs()<1.0e-8);
+        assert_ne!(next.lane_t(400.0),lane.lane_t(400.0));
+        assert_eq!(next.eval(&f.track,545.0),lane.eval(&f.track,545.0));
+        assert!(lane.track_ribbon(&f.track,&f.corridor,280.0,(270.0,25.0),40.0,445.0,90.0).is_none());
+    }
 
     const SPEC_JSON: &str = include_str!("../../../assets/vehicles/gt_proto_a.spec.json");
     const STEP_M: f64 = 2.0;

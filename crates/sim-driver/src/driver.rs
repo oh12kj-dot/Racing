@@ -885,6 +885,25 @@ impl Driver {
                 }
             }
         }
+        if crate::launch_line::route_probe::ribbon_requested()
+            && self.start_lanes && !self.start_yield_over && !self.road_grid
+            && (self.centre_grid || self.green_prep.enabled)
+            && obs.track.name()=="Aoyama Ring"
+            && view_fresh && view.is_complete() && pit_cmd.is_none() && retire.is_none()
+            && !self.rejoin.active() && !self.yielding.is_active()
+            && !obs.track_hazards.iter().any(|&h| h)
+            && self.engagement.target_offset().is_none()
+        {
+            if let Some(crate::lateral::LateralPath::Lane(lane))=committed_offset {
+                if let Some(next)=crate::launch_line::route_probe::ribbon_trial(
+                    obs,&view,&perceived,&self.planner,envelope,self.model.reaction_time,
+                ) {
+                    if self.planner.extend_grid_lane(lane,next) {
+                        committed_offset=Some(crate::lateral::LateralPath::Lane(next));
+                    }
+                }
+            }
+        }
         // Overtaking v2 6.36 P: while the ego holds a set-up offset on the latched opponent and
         // that opponent has not turned in yet (its station's reference curvature below
         // `TURN_IN_KAPPA`), the opponent's predicted overlap does not put it in path; its current
@@ -1745,11 +1764,19 @@ impl Driver {
                         obs, &view, &perceived, lane, envelope, self.model.reaction_time,
                     ))
             });
+            // An admitted ribbon is one transaction. Do not replace it
+            // after traffic has been assessed on it earlier in this tick.
+            let owned_ribbon = committed_offset.and_then(|p| {
+                let crate::lateral::LateralPath::Lane(lane)=p else{return None;};
+                lane.ribbon_owned_at(obs.track,s_p).then_some(p)
+            });
+            let release = if owned_ribbon.is_some() { None }
+                else { shoulder.or_else(|| clear.then_some(0.0)) };
             crate::launch_line::route_probe::sample(
                 obs, &view, &perceived, &self.planner, envelope,
                 self.model.reaction_time, clear, shoulder,
             );
-            self.planner.set_lane_release(shoulder.or_else(|| clear.then_some(0.0)));
+            self.planner.set_lane_release(release);
             // The yield range is latched off once passed (the wrapped distance would restart it
             // after half a lap).
             if self
@@ -1781,7 +1808,13 @@ impl Driver {
                     v,
                     obs.ego_half_length,
                     obs.ego_half_width,
-                    view.relative_cars(obs.track),
+                    view.relative_cars(obs.track).filter(|c|{
+                        owned_ribbon.is_none_or(|path| {
+                            !view_fresh || !view.is_complete() || crate::launch_line::route_probe::ribbon_crossing(
+                                obs,&view,&perceived,path,c,
+                            )
+                        })
+                    }),
                     t_line,
                     crossing,
                 );
