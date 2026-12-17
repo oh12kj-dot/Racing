@@ -932,6 +932,16 @@ pub(crate) fn assess_with_fix(
             closing > 3.0 && gap_b < closing * 0.73
                 && near.abs() < reach && moved.abs() < reach + 0.08
         });
+        let tick = PEER_TRACE.get();
+        let watched=tick!=0 && matches!(c.id,4|6);
+        if watched {
+            let dt=closing_time(&c,v);
+            let future=c.ds+c.s_dot.max(0.)*dt;
+            eprintln!("peer_gate tick={tick} id={} in={} overlap={} brake_route={} closure={} gap={} gap_b={} dt={} ds_future={} ego_future={} rival_future={} ego_station={} decel={} anomaly={}",
+                c.id,in_path,overlapping,braking_on_route,road_closure,gap,gap_b,dt,future,ctx.predicted_ego_t(future),
+                ctx.predicted_car_t(&c,dt,future),ctx.predicted_ego_t(c.ds),pred.map_or(0.,|p|p.model.decel(c.id)),
+                pred.is_some_and(|p|p.model.is_anomalous(c.id)));
+        }
         if !(in_path || overlapping || braking_on_route || road_closure) {
             continue;
         }
@@ -962,6 +972,7 @@ pub(crate) fn assess_with_fix(
             && gap_b < v * crate::predictive::T_KEEP_BRAKING_S
             && (ctx.predicted_ego_t(c.ds) - c.t).abs() < ctx.ego_half_width + c.half_width
             && pred.is_some_and(|p| p.model.decel(c.id) > crate::predictive::OWN_BRAKING_DECEL_MPS2);
+        let expected_cap=bound;
         let bound = if road_closure {
             let decel = pred.map_or(0., |p| p.model.decel(c.id)).clamp(0.0, 7.0);
             bound.min(safe_speed((c.s_dot - decel * 0.32).max(0.), gap_b, v, a_brake, tau))
@@ -970,6 +981,18 @@ pub(crate) fn assess_with_fix(
         } else {
             bound
         };
+        if watched {
+            let ordinary=pred.filter(|p| !p.model.is_anomalous(c.id)).map_or(f64::NAN,|p|
+                expected_bound(p,ctx.track,ctx.ego_s,&c_b,gap_b,a_brake,tau,None));
+            let mirror=pair.filter(|p|p.opp_id==c.id).map(|p|p.expect);
+            let short_gap=pred.filter(|p| !p.model.is_anomalous(c.id)).map_or(f64::NAN, |p| {
+                let mode=mirror.map_or(LeadMode::Normal,|q|LeadMode::Mirror{k_b:q.k_b});
+                let x=crate::predictive::lead_trajectory_braking(p,ctx.track,ctx.track.wrap_s(ctx.ego_s+c_b.ds),c_b.s_dot,p.model.pace(c.id),mode,p.model.decel(c.id));
+                x[(0.5 / crate::predictive::PREDICT_STEP_S).round() as usize]
+            });
+            eprintln!("peer_cap tick={tick} id={} expected={} unpaired={} projected_0p5={} corrected_speed={} emergency={} final={} comp={} mirror={}",
+                c.id,expected_cap,ordinary,short_gap,c_b.s_dot,safe_speed(c.s_dot,gap_b,v,a_brake,tau),bound,compression,mirror.is_some());
+        }
         if bound < out.v_safe {
             out.v_safe_car = Some(c.id);
         }
@@ -988,6 +1011,7 @@ pub(crate) fn assess_with_fix(
     out
 }
 
+thread_local! { pub(crate) static PEER_TRACE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) }; }
 #[cfg(test)]
 mod tests {
     use super::*;

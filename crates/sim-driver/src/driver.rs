@@ -1115,7 +1115,17 @@ impl Driver {
                     && !any_hazard,
             };
             gap_fix_used = gap_fix;
-            assess_with_fix(
+            let diag=obs.ego_id==8 && (3510..=4220).contains(&obs.sim_tick) && std::env::var_os("SIM_F1_PEER_DIAG").is_some();
+            if diag {
+                crate::interaction::PEER_TRACE.set(obs.sim_tick);
+                for id in [4,6] {
+                    let raw=obs.neighbours.iter().find(|c| c.id==id);
+                    let old=view.snapshot().cars().iter().find(|c| c.id==id);
+                    eprintln!("peer_input tick={} id={} age={:?} ego={:?} raw={:?} delayed_raw={:?} noisy={:?} release={:?} bypass={:?} eye={:?}",
+                        obs.sim_tick,id,view.snapshot().age_ticks(),(perceived.s,perceived.t,v_p,psi_p),raw,old,view.car(id,obs.track),release_predicted,bypass_id,eye_id);
+                }
+            }
+            let scan=assess_with_fix(
                 without_waived(view.relative_cars(obs.track), own_waiver).filter(|c| {
                     bypass_id != Some(c.id)
                         && eye_id != Some(c.id)
@@ -1153,7 +1163,12 @@ impl Driver {
                 conflict.as_ref(),
                 pair_req.as_ref(),
                 gap_fix,
-            )
+            );
+            if diag {
+                crate::interaction::PEER_TRACE.set(0);
+                eprintln!("peer_winner tick={} nearest={:?} car={:?} cap={} conflict={} tau={} brake={}",obs.sim_tick,scan.lead.map(|l|l.id),scan.v_safe_car,scan.v_safe,scan.v_x,tau,a_brake);
+            }
+            scan
         };
         // Telemetry only (safety bound observation): the expected bound of the hindsight lead
         // again with its true speed, and with its actual trajectory.
