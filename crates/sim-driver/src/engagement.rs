@@ -926,6 +926,9 @@ pub(crate) struct EngagementMachine {
     alignment: Option<release_pace::Alignment>,
     /// Continuous evidence that maintaining the current corridor does not block a peer.
     rear_proof: Option<release_pace::RearProof>,
+    /// Only a continuous observation of the same rear quarter on the
+    /// same release can remain alongside (release, peer, last tick).
+    flank_hold: Option<(u64, u32, u64)>,
     decision: &'static str,
     setup_decision: &'static str,
     return_decision: &'static str,
@@ -1076,6 +1079,7 @@ impl EngagementMachine {
             formula_release: false,
             alignment: None,
             rear_proof: None,
+            flank_hold: None,
             decision: "no_lead",
             setup_decision: "-",
             return_decision: "-",

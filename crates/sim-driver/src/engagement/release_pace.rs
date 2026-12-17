@@ -381,7 +381,7 @@ impl EngagementMachine {
         // rear car to be close enough that even the shortest normal pressure
         // headway would oblige a follower to back off. Gate entry only:
         // opening a gap should not reinstate the original braking loop.
-        let (peer_length, _) =
+        let (peer_length, peer_width) =
             projected_half_extents(peer.half_length, peer.half_width, peer.yaw_rel);
         let bumper = -peer_ds - length - peer_length;
         let pressure = bumper
@@ -582,47 +582,84 @@ impl EngagementMachine {
                 return;
             }
         }
-        // On a mixed road grid the planner can still be moving us
-        // *away* from a follower when an attack ends. Braking to fall
-        // behind that car while it brakes for us creates a rolling queue.
-        // Certify the actual swept path again every tick. This grants no
-        // lateral return, only one response interval of ordinary recovery.
+        // Neither road exit case below changes a path or opens a merge.
+        // The original opponent and a fast-closing car keep the normal yield.
         use crate::lateral::{LateralPath, PathOwner};
-        if self.production_release
-            && self.ownership
-            && fresh
-            && i.view.is_complete()
-            && !i.early_field
-            && i.mode == DriverMode::FreeAir
-            && self.return_decision == "path_in_motion"
-            && matches!(env.lateral,
-                Some((PathOwner::Engagement, LateralPath::Offset(path)))
-                    if (path.start_offset - offset).abs() <= BODY_RESERVE_M
-                        && side * (path.start_offset - path.target) > BODY_RESERVE_M
-                        && side * (offset - path.target) > BODY_RESERVE_M
-                        && side * path.dt1(i.track, p.s) <= 0.0
-            )
-            && !drifting_out
-            && p.heading_error.abs() < 0.2
-            && pressure
-            && near_floor
-            && v > YIELD_FLOOR_MPS
-            && v < current * PACE_MIN
-            && preview > current
-            && peer.id != opponent && p.t - width >= -frame.width_right && p.t + width <= frame.width_left
-            && bumper >= BODY_RESERVE_M
-            && peer.s_dot - ABORT_DROP_MPS < self.ego_sdot
-            && i.view.cars().iter().all(|c| {
-                let ds = ahead(c);
-                if ds < 0.0 {
-                    return ds < -v || separated_follower(i, env, side, age, ds, c);
-                }
-                ds > v && forward_room(ds, c)
-            })
-        {
-            self.abort_cap = Some(v + LON_ACCEL_ALLOWANCE * response);
-            self.decision = "release_rear_progress";
-            return;
+        if let Some((PathOwner::Engagement, LateralPath::Offset(path))) = env.lateral.filter(|_| {
+            self.production_release
+                && self.ownership
+                && fresh
+                && i.view.is_complete()
+                && !i.early_field
+                && i.mode == DriverMode::FreeAir
+                && self.return_decision == "path_in_motion"
+                && !drifting_out
+                && p.heading_error.abs() < 0.2
+                && pressure
+                && v > YIELD_FLOOR_MPS
+                && v < current
+                && preview > current
+                && peer.id != opponent
+                && peer.s_dot - ABORT_DROP_MPS < self.ego_sdot
+        }) {
+            let on_paint = p.t - width >= -frame.width_right && p.t + width <= frame.width_left;
+            // The planner can still be moving us away from a car following
+            // our old lane. Permit only a response interval of acceleration
+            // on an independently verified clear continuation.
+            if on_paint
+                && (path.start_offset - offset).abs() <= BODY_RESERVE_M
+                && side * (path.start_offset - path.target) > BODY_RESERVE_M
+                && side * (offset - path.target) > BODY_RESERVE_M
+                && side * path.dt1(i.track, p.s) <= 0.0
+                && near_floor
+                && v < current * PACE_MIN
+                && bumper >= BODY_RESERVE_M
+                && i.view.cars().iter().all(|c| {
+                    let ds = ahead(c);
+                    if ds < 0.0 {
+                        return ds < -v || separated_follower(i, env, side, age, ds, c);
+                    }
+                    ds > v && forward_room(ds, c)
+                })
+            {
+                self.abort_cap = Some(v + LON_ACCEL_ALLOWANCE * response);
+                self.decision = "release_rear_progress";
+                return;
+            }
+
+            // With a rear quarter already occupied at the kerb, braking
+            // into that car creates a positive feedback loop: they brake
+            // for us, we demand their speed minus the yield deficit.
+            // Enter only after seeing two distinct lanes. Yaw may consume
+            // their clearance before the next observation. Keep checking
+            // the bodies, front, traffic and route every tick until clear.
+            let separation = (peer.t - p.t).abs();
+            if !on_paint
+                && (path.target - offset).abs() <= BODY_RESERVE_M
+                && (path.dt(i.track, p.s) - path.target).abs() <= BODY_RESERVE_M
+                && peer_ds < -length
+                && bumper < 0.0
+                && peer.yaw_rel.abs() <= 0.25
+                && (separation >= env.ego_half_width + peer.half_width
+                    || self.flank_hold == Some((since, peer.id, i.tick.saturating_sub(1))))
+                && separation < width + peer_width
+                && i.view.cars().iter().all(|c| {
+                    let ds = ahead(c);
+                    if ds < 0.0 {
+                        return ds < -length;
+                    }
+                    let (l, _) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+                    ds > length + l + v * env.tau
+                        && (ds > ahead_limit || c.s_dot > v + NEAR_CLOSING_MPS)
+                })
+            {
+                self.flank_hold = Some((since, peer.id, i.tick));
+                // No acceleration allowance. The gap, grip and traffic
+                // speed limits can still demand braking independently.
+                self.abort_cap = Some(v);
+                self.decision = "release_yield";
+                return;
+            }
         }
         // G2 amendment 4c: ownership-on does not ratchet the cap down below
         // 15 m/s when we have already slowed further.

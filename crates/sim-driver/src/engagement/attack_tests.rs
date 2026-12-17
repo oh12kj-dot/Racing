@@ -3604,3 +3604,88 @@ fn road_exit_does_not_steal_a_pass_or_override_the_return_checks() {
         check(&stale, 1, DriverMode::FreeAir, false);
     }
 }
+
+fn road_kerb_pair(fx: &Fx, side: f64, separation: f64) -> (Scene, f64) {
+    let mut sc = road_outward_exit(fx, side);
+    let s = sc.ego_s;
+    let frame = fx.track.frame_at(s);
+    let edge = if side > 0.0 { frame.width_left } else { -frame.width_right };
+    sc.ego_t = edge - side * (HW - 0.1);
+    sc.ego_heading_error = -fx.trajectory.heading_offset_at(s);
+    let offset = sc.ego_t - fx.trajectory.t_at(s);
+    let rival_s = fx.track.wrap_s(s - 3.6);
+    let rival_t = sc.ego_t - side * separation - fx.trajectory.t_at(rival_s);
+    sc.cars[1] = (2, -3.6, rival_t, sc.v - 1.0);
+    sc.peer_motion = Some((2, side * 0.12, 0.0));
+    sc.lateral = Some((
+        PathOwner::Engagement,
+        LateralPath::Offset(OffsetPath {
+            start_s: fx.track.wrap_s(s - 12.0),
+            start_offset: offset,
+            target: offset + side * 0.01,
+            l_trans: 90.0,
+        }),
+    ));
+    (sc, offset)
+}
+
+#[test]
+fn road_kerb_pair_holds_speed_only_on_continuous_rear_quarter_evidence() {
+    let fx = Fx::new();
+    for side in [-1.0, 1.0] {
+        let (sc, offset) = road_kerb_pair(&fx, side, 2.0 * HW + 0.1);
+        let (squeezed, _) = road_kerb_pair(&fx, side, 2.0 * HW - 0.1);
+        let mut r = held_release(&fx, offset, 1);
+        r.m.production_release = true;
+        let mut step = |scene| {
+            r.step_mode_in_field(scene, DriverMode::FreeAir, false);
+            assert_eq!(r.m.target_offset(), Some(offset));
+            assert_eq!(r.m.status().return_decision, "path_in_motion");
+            r.m.abort_speed_cap()
+        };
+        // No prior evidence that the trailing car was in a separate lane.
+        assert_eq!(step(&squeezed), Some(16.0));
+        assert_eq!(step(&sc), Some(sc.v));
+        assert_eq!(step(&squeezed), Some(sc.v));
+        let mut blocked = squeezed.clone();
+        blocked.cars[0].1 = 6.0;
+        assert_eq!(step(&blocked), Some(16.0));
+        assert_eq!(step(&squeezed), Some(16.0));
+        assert_eq!(step(&sc), Some(sc.v));
+        let mut stale = squeezed.clone();
+        stale.snap_age = 30;
+        assert_eq!(step(&stale), Some(16.0));
+        assert_eq!(step(&squeezed), Some(16.0));
+    }
+}
+
+#[test]
+fn road_kerb_pair_keeps_a_real_pass_and_lateral_guards_intact() {
+    let fx = Fx::new();
+    for side in [-1.0, 1.0] {
+        let (sc, offset) = road_kerb_pair(&fx, side, 2.0 * HW + 0.1);
+        let check = |scene: &Scene, road: bool, original, early, mode| {
+            let mut r = held_release(&fx, offset, original);
+            r.m.production_release = road;
+            r.step_mode_in_field(scene, mode, early);
+            assert_eq!(r.m.abort_speed_cap(), Some(16.0));
+            assert_eq!(r.m.status().return_decision, "path_in_motion");
+            assert_eq!(r.m.target_offset(), Some(offset));
+        };
+        check(&sc, false, 1, false, DriverMode::FreeAir);
+        check(&sc, true, 2, false, DriverMode::FreeAir);
+        check(&sc, true, 1, true, DriverMode::FreeAir);
+        check(&sc, true, 1, false, DriverMode::Following);
+        let mut level = sc.clone();
+        level.cars[1].1 = -1.0;
+        check(&level, true, 1, false, DriverMode::FreeAir);
+        let mut across = sc.clone();
+        across.peer_motion = None;
+        check(&across, true, 1, false, DriverMode::FreeAir);
+        let mut departing = sc.clone();
+        if let Some((_, LateralPath::Offset(ref mut path))) = departing.lateral {
+            path.target = offset - side * 1.0;
+        }
+        check(&departing, true, 1, false, DriverMode::FreeAir);
+    }
+}
