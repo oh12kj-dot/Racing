@@ -199,6 +199,103 @@ pub(crate) fn sample(
     }
 }
 
+/// Local A/B only. Admit a nonzero continuation only while the original
+/// paired lane is still owned and the exact same-state solo route would
+/// materially reduce speed. Full geometric/braking distance and an
+/// unblocked swept transition are both mandatory.
+pub(crate) fn trial(
+    obs: &DriverObservation<'_>,
+    view: &TrafficView,
+    own: &PerceivedSelf,
+    planner: &Planner,
+    env: &PerformanceEnvelope,
+    reaction: f64,
+) -> Option<super::LanePath> {
+    static TRIAL: OnceLock<bool> = OnceLock::new();
+    if !*TRIAL.get_or_init(|| std::env::var_os("SIM_ROUTE_CHOICE_TRIAL").is_some()) {
+        return None;
+    }
+    let track = obs.track;
+    if !view.is_complete()
+        || view.snapshot().age_ticks()? > 30
+        || !own.within_limits
+        || own.speed < 40.
+        || !planner.lane_merge_wanted(track, own.s, own.speed)
+    {
+        return None;
+    }
+    let Some((crate::lateral::PathOwner::Scenario, LateralPath::Lane(lane))) =
+        planner.lateral_path()
+    else {
+        return None;
+    };
+    let x = lane.x(track, own.s);
+    let offset = lane.g(x).0;
+    // Do not weave to the far side to improve a score.
+    if lane.extended || offset.abs() < 0.65 || (lane.lane_t(x) - own.t).abs() > 0.40 {
+        return None;
+    }
+    let solo = planner.preview_start_merge(track, own.s, own.speed, reaction, env, 0.)?;
+    let trial = planner.preview_start_merge(track, own.s, own.speed, reaction, env, offset)?;
+    let route = LateralPath::Lane(trial);
+    let ordinary = inspect(obs, view, own, env, LateralPath::Lane(solo), reaction);
+    let alternate = inspect(obs, view, own, env, route, reaction);
+    if ordinary.cap >= own.speed - 1.
+        || alternate.cap < own.speed
+        || alternate.boundary < 0.25
+        || alternate.tyre <= 0.
+        || alternate.clearance <= 0.25
+    {
+        return None;
+    }
+    let merge = trial.merge?;
+    let speed = own.speed.max(1.0);
+    // Require the certified sweep to cover the complete lateral transition.
+    // The geometric terminal horizon additionally allows a stop on the
+    // new lane without depending on an immediate second lane change.
+    if merge.l_m > HORIZON_S * speed {
+        return None;
+    }
+    let brake = crate::controller::deliverable_brake_decel(
+        env,
+        speed,
+        route.kappa_path(track, obs.trajectory, own.s),
+        1.,
+        1.,
+    )
+    .max(0.1);
+    let reach = merge.l_m + reaction * speed + 0.5 * speed * speed / brake;
+    if reach > 300. {
+        return None;
+    }
+    let steps = (reach / 2.0).ceil() as u32;
+    for k in 0..=steps {
+        let s = track.wrap_s(own.s + reach * f64::from(k) / f64::from(steps.max(1)));
+        let y = obs.trajectory.t_at(s) + route.dt(track, s);
+        let h = (obs.trajectory.heading_offset_at(s).dtan() + route.dt1(track, s)).datan();
+        let (hl, hw) = projected_half_extents(obs.ego_half_length, obs.ego_half_width, h);
+        for ds in [-hl, 0., hl] {
+            let (r, l) = obs.corridor.white_bounds(track.wrap_s(s + ds));
+            if y <= r + (hw - obs.ego_half_width).max(0.) + 0.25
+                || y >= l - (hw - obs.ego_half_width).max(0.) - 0.25
+            {
+                return None;
+            }
+        }
+    }
+    eprintln!(
+        "ROUTE_TRIAL,{},{},{:.3},{:.3},{:.3},{:.3},{:.3}",
+        obs.sim_tick,
+        obs.ego_id + 1,
+        own.s,
+        own.speed,
+        ordinary.cap,
+        alternate.cap,
+        alternate.clearance
+    );
+    Some(trial)
+}
+
 #[cfg(test)]
 mod tests {
     use super::box_gap;

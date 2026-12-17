@@ -866,6 +866,25 @@ impl Driver {
                 }
             }
         }
+        if self.start_lanes
+            && self.centre_grid
+            && !self.start_yield_over
+            && view_fresh && view.is_complete()
+            && pit_cmd.is_none() && retire.is_none()
+            && !self.rejoin.active() && !self.yielding.is_active()
+            && !obs.track_hazards.iter().any(|&h| h)
+            && self.engagement.target_offset().is_none()
+        {
+            if let Some(crate::lateral::LateralPath::Lane(lane)) = committed_offset {
+                if let Some(next) = crate::launch_line::route_probe::trial(
+                    obs, &view, &perceived, &self.planner, envelope, self.model.reaction_time,
+                ) {
+                    if self.planner.extend_grid_lane(lane, next) {
+                        committed_offset = Some(crate::lateral::LateralPath::Lane(next));
+                    }
+                }
+            }
+        }
         // Overtaking v2 6.36 P: while the ego holds a set-up offset on the latched opponent and
         // that opponent has not turned in yet (its station's reference curvature below
         // `TURN_IN_KAPPA`), the opponent's predicted overlap does not put it in path; its current
