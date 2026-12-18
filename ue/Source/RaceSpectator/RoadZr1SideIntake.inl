@@ -13,7 +13,7 @@
         const BodyBuck::TStation<FZrInductionSection> S(ZrIntakeRows,UE_ARRAY_COUNT(ZrIntakeRows),Q);
         return FVector2D(S.Read(&FZrInductionSection::Low),S.Read(&FZrInductionSection::High));
     }
-    void ZrInduction(double Side)
+    void ZrInduction(double Side,const TArray<double>& Stations)
     {
         constexpr FColor LipCoat(37,41,45,215),ZrCavity(20,23,28,213),
             ZrScreen(41,44,48,165);
@@ -27,10 +27,13 @@
         const auto Reach=[&](double Q){
             return Ease((Q-Back)/8.)*Ease((Fore-Q)/10.);
         };
-        for(int32 Sect=1;Sect<UE_ARRAY_COUNT(ZrIntakeRows);++Sect)
+        for(int32 Sect=1;Sect<Stations.Num();++Sect)
         {
-            const double A=ZrIntakeRows[Sect-1].X,B=ZrIntakeRows[Sect].X;
-            constexpr int32 Steps=7;
+            const double A=Stations[Sect-1],B=Stations[Sect];
+            if(A<Back || B>Fore || B<=A) continue;
+            // These are the exact landing vertices used by both sides of
+            // Flanks, which avoids tiny light gaps at the scalloped lip.
+            constexpr int32 Steps=2;
             for(bool Upper:{false,true})
             {
                 M.Patch(6,Steps,[&](int32 J,int32 K){
