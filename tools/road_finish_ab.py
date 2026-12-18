@@ -4,6 +4,7 @@ python tools/road_finish_ab.py PACKAGE NEW_OUTPUT_DIR [--exterior] [--native4k]
 python tools/road_finish_ab.py PACKAGE NEW_OUTPUT_DIR --catalog [--native4k]
 python tools/road_finish_ab.py PACKAGE NEW_OUTPUT_DIR --body-audit [--native4k]
 python tools/road_finish_ab.py PACKAGE NEW_OUTPUT_DIR --face-fit
+python tools/road_finish_ab.py PACKAGE NEW_OUTPUT_DIR --new-four [--native4k]
 """
 import argparse
 import ctypes
@@ -14,6 +15,8 @@ import sys
 
 FAMILIES = ("A90", "RZ34", "S650", "G87", "982")
 ALL_FAMILIES = FAMILIES + ("R8 4S", "R35", "FL5", "ZN8")
+ADDED_FAMILIES = ("Corvette ZR1", "Camaro ZL1 1LE", "Aston Martin DB11 AMR", "Maserati MC20")
+FULL_ROAD = ALL_FAMILIES + ADDED_FAMILIES
 LEGACY = "SimAppRoadStockFinish"
 
 
@@ -22,8 +25,12 @@ def slots_for(app, families=FAMILIES):
     family = lib.sim_road_family_for_slot
     family.argtypes, family.restype = [ctypes.c_uint32], ctypes.c_uint32
     grid = [family(i) for i in range(24)]
-    if set(grid) != set(range(len(families))):
+    ids = set(grid)
+    if (len(ids) not in (len(FAMILIES), len(ALL_FAMILIES), len(FULL_ROAD))
+            or ids != set(range(len(ids))) or len(ids) < len(families)):
         raise RuntimeError(f"Unexpected roster: {grid}")
+    if len(ids) == len(FULL_ROAD) and (grid[-1] != 9 or grid.count(9) != 1):
+        raise RuntimeError(f"Expected one Corvette ZR1, starting last: {grid}")
     return [grid.index(i) + 1 for i in range(len(families))]
 
 
@@ -41,7 +48,7 @@ PHOTO_FIT = (
     (954.36, 88.07, 0.03, 71.88, 37.32),
     (1292.73, 95.04, -0.23, 71.73, 53.80),
 )
-def script(slots, preset, exterior, *, catalog=False, body_audit=False, photo_fit=False):
+def script(slots, preset, exterior, *, catalog=False, body_audit=False, photo_fit=False, new_four=False):
     if photo_fit:
         body_audit = True
     if body_audit:
@@ -81,6 +88,11 @@ def script(slots, preset, exterior, *, catalog=False, body_audit=False, photo_fi
             # for the original five cars without changing the locked clock.
             elevations += list(enumerate(slots[:5], 1))
         for i, slot in elevations:
+            ops.append(f"select:{slot}")
+            for side in ("front", "rear"):
+                ops += ["venueview:roadsquare" + side, "wait:.52", f"shot:{side}_square_{i}"]
+    if new_four:
+        for i, slot in enumerate(slots, 1):
             ops.append(f"select:{slot}")
             for side in ("front", "rear"):
                 ops += ["venueview:roadsquare" + side, "wait:.52", f"shot:{side}_square_{i}"]
@@ -159,29 +171,34 @@ def main():
                      help="Catalog plus square front/rear views for the first five cars (67 stills).")
     cli.add_argument("--face-fit", action="store_true",
                      help="Full body audit plus nine approximate photo-perspective views (76 stills).")
+    cli.add_argument("--new-four", action="store_true",
+                     help="Single production pass: four newest cars, 28 cabin/exterior views.")
     cli.add_argument("--native4k", action="store_true")
     cli.add_argument("--dry-run", action="store_true", help="Check DLL roster and print commands only.")
     args = cli.parse_args()
     app = args.package.resolve(strict=True)
     out = args.output.resolve()
     catalog = args.catalog or args.body_audit or args.face_fit
-    families = ALL_FAMILIES if args.nine or catalog else FAMILIES
-    slots = slots_for(app, families)
+    if args.new_four and (catalog or args.nine):
+        cli.error("--new-four is a separate inspection from the legacy catalog")
+    families = ADDED_FAMILIES if args.new_four else ALL_FAMILIES if args.nine or catalog else FAMILIES
+    slots = slots_for(app, FULL_ROAD)[len(ALL_FAMILIES):] if args.new_four else slots_for(app, families)
     print(dict(zip(families, slots)))
     ops = script(slots, "4k" if args.native4k else "1080p",
-                 args.exterior or catalog, catalog=catalog, body_audit=args.body_audit, photo_fit=args.face_fit)
+                 args.exterior or catalog or args.new_four, catalog=catalog, body_audit=args.body_audit,
+                 photo_fit=args.face_fit, new_four=args.new_four)
     if args.dry_run:
         print(ops)
         return
     expected = "3840x2160" if args.native4k else "1920x1080"
     if out.exists():
         sys.exit("Select a fresh output directory; the inspection never overwrites prior frames.")
-    if catalog:
+    if catalog or args.new_four:
         capture(app, out, ops, False, args.native4k)
         _, raster, sizes = check(out, ops, expected, families)
         dimensions = tuple(map(int, expected.split("x")))
         valid_raster = all(field + expected in raster for field in ("viewport=", "render=", "view="))
-        count = 76 if args.face_fit else 67 if args.body_audit else 57
+        count = 28 if args.new_four else 76 if args.face_fit else 67 if args.body_audit else 57
         if not valid_raster or sizes != [dimensions] * count:
             sys.exit(f"Full catalog requires {count} native-resolution stills.")
         return

@@ -3009,6 +3009,8 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
     {
         const auto Rig=RoadArt::GmRoadRig(Family==RoadSportRoster::Zr1);
         GripAt=Rig.Grip;
+        // Nominal local centreline of the sculpted steering rim.
+        RimHalf=Family==RoadSportRoster::Zr1 ? 15.2 : 16.1;
         ShoulderAnchor=HelmAt+FVector(1.4,0.,-25.3);
         ShoulderHalf=12.62; Upper=33.; Fore=28.5;
     }
