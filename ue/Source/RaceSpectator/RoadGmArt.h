@@ -28,6 +28,7 @@ struct FGmRoadCoach
     const double Nose=Zr?231.7:239.2;
     const double Tail=Zr?240.5:244.0;
     double Bottom() const {return Zr?13.:15.;}
+    bool SolZrR4() const { return Zr&&FParse::Param(FCommandLine::Get(),TEXT("SimAppSolZrR4")); }
     // Waist stations are independent from the glasshouse and arch cuts.
     // Narrower door section, aft swell and low swept front are specific to C8.
     Station Body(double Q) const
@@ -644,8 +645,9 @@ struct FGmRoadCoach
             const double Y0=S*((Zr?6.62:52.9)+J*(Zr?12.84:11.1));
             const double Z0=Zr?23.0:18.9;
             const double U=Y0/Body(-Tail).W;
-            const double Q=Zr?ZrLowerPoint(U,.135).X+2.23:Skin(-Tail,U,0.).X+1.5;
-            const double R=Zr?5.36:4.78;
+            const bool Old=SolZrR4();
+            const double Q=Zr&&!Old?ZrLowerPoint(U,.135).X+2.23:Skin(-Tail,U,0.).X+1.5;
+            const double R=Zr?(Old?5.12:5.36):4.78;
             M.Mouth({Q+.9,R+.58,Z0-R-.58,Z0+R+.58,Y0},{Q-.55,R,Z0-R,Z0+R,Y0},
                 {Q+9.,R-.25,Z0-R+.25,Z0+R-.25,Y0},Steel,.91);
         }
@@ -826,7 +828,9 @@ struct FGmRoadCoach
             // The broad C8 rear heat outlets cannot share the light-pair
             // separator: its old 0.61 cut fell through the hole, folding
             // the surrounding face. Partition each row by its own ports.
-            Zr1Diffuser();
+            if(SolZrR4()) Bumper(false,{0.,.375,.455},{-1.,-.337,.337,1.},
+                {{0.,.127,.306,.115,0.,.51,3}});
+            else Zr1Diffuser();
             Bumper(false,{.455,.718},{-1.,-.285,.285,1.},
                 {{-.713,.573,.208,.081,.09,.49,0},{.713,.573,.208,.081,-.09,.49,0}});
             Bumper(false,{.718,1.},{-1.,-.390,.390,1.},
