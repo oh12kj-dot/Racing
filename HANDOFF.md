@@ -5,13 +5,13 @@
 - A の変更: `tools/ue_python/build_aoyama_structure.py`（新規）、`tools/ue_build/distribution.json`、`tools/ue_python/build_distribution_assets.py`、`ue/Source/RaceSpectator/VenueFacilities.cpp`、`ue/Source/RaceSpectator/TrackMesh.cpp`。検証: Shipping QA `target/app1/package_Shipping_4b820ceef99c4ca7b0db16e6243abc53`、画像 `target/photo-test/structure/{views2,close2,rain}`、性能 `target/photo-test/structure/perf2`（GPU p95 8.40 ms）、`cargo test --release` exit 0。Opus 独立レビューは Opus サブエージェント利用不可のため未実施。
 - 次: C（望遠 DOF・色収差、`AimCamera` の `UCineCameraComponent` / PostProcess、`RaceSpectatorGameMode.cpp` の `Cine->FocusSettings.FocusMethod=Disable` 箇所と 4917 行付近の Grade 設定を参照）→ D → E → F → G → H。dist 正規版への反映は未実施。
 
-## ドライバーの架空の経歴（2026-12-18、master 統合、監査済み）
+## ドライバーの架空の経歴（2026-12-18、master 統合・配布版反映（`dist/RaceSpectator`、SOURCE_COMMIT `34314a50`）、Opus 監査済み）
 
 - 中継が、画面に映る選手の架空の経歴（出身と競技歴／戦績／人柄の3種から1つ）を語り、解説が一言添える。選手（プール番号）ごとに固定の文で、実在の名前・地名・年は含まない。契約は `docs/driver-backstories.md`、データは `tools/ue_build/driver_bios.py` と `ue/Source/RaceSpectator/DriverBios.h`（検査値で一致）。
 - 音声バンクは 2780 本（`C:\AI\tools\kokoro\bank-2780`、Chatterbox 版 `C:\AI\tools\chatterbox\bank-2780-cb`。フォールバック2行: 女声 Ireland とリード「Now, some background.」）。
 - 発話は quiet fill の枠で、1レース最大3〜4回・1選手1回・中盤のみ。背景情報（出身国／チーム／スタート位置）と交代で、先頭は経歴。8レースで計11回、不変条件OK、同一seedで一致、画面一致96.6%。
 - ゲーム内（実行時）音声合成は検証の結果、採用しない: `docs/runtime-tts-verification.md`（フレーム時間 p95 が +9〜+30 ms、espeak-ng は GPL-3）。
-- 未確認: 耳での確認。ワークツリーには `build/distribution` と `ue/Content` をメインからコピーしてある（生成物）。
+- 他セッションのコミット `3258bfa1` の `ClearSkyAppearance.h` が include 不足でビルド失敗したため `RaceSpectator.h` を追加（`34314a50`）。未確認: 耳での確認。ワークツリーには `build/distribution` と `ue/Content` をメインからコピーしてある（生成物）。
 
 ## 実況の抑揚（Chatterbox 化、2026-12-18、master 統合・配布版反映）
 
