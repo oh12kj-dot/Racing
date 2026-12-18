@@ -2,6 +2,7 @@
 #include "Misc/ScopeExit.h"
 #include "RoadSportRoster.h"
 #include "RaceRoster.h"
+#include "DriverBios.h"
 #include "SimCoords.h"
 #include "SimRecording.h"
 #include "FieldFinish.h"
@@ -1265,6 +1266,7 @@ namespace
         // exchanges, lap and stop times, background.
         {3,false,-1},{1,false,-1},{2,false,-1},{2,false,-1},{2,false,-1},{2,false,-1},                       // 109-114
         {3,false,-1},{3,false,-1},{3,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1}, // 115-122
+        {1,false,-1},                                                                                        // 123 CastBio
     };
 
     uint64 SpeechHash(int64 Frame,int32 Salt,uint64 Seed)
@@ -1517,6 +1519,45 @@ void FRaceAudio::LoadExtraSpeech(const FString& Assets)
         Load(Assets/FString::Printf(TEXT("Audio/castnum-%s%s.wav"),*Name,PresenterFemale ? TEXT("-f") : TEXT("")),V,true);
         Called+=!V.PCM.IsEmpty();
     }
+    // Driver backstories (docs/driver-backstories.md): this race's 24 drivers in the presenter's voice, and the analyst's
+    // notes those stories need. All optional; a part longer than 5.4 s (presenter) or 4.4 s (analyst) is dropped.
+    BioPresenter.Reset(); BioPresenter.SetNum(MaxCars);
+    BioNote.Reset(); BioNote.SetNum(DriverBios::Kinds*DriverBios::Options*2);
+    BioKindOf.Init(int8(INDEX_NONE),MaxCars); BioOptionOf.Init(int8(INDEX_NONE),MaxCars);
+    bBioReady=false;
+    int32 BioParts=0, BioNotes=0, BioLong=0;
+    {
+        static const bool bBiosOk=DriverBios::SelfTest();
+        ensureMsgf(bBiosOk,TEXT("DriverBios self-test failed: driver backstories are off"));
+        if(bBiosOk && RaceRoster::Enabled())
+        {
+            const int32 AnalystFemale=(BroadcastMask&2)!=0 ? 1 : 0;
+            bool bNeed[DriverBios::Kinds][DriverBios::Options]={};
+            for(int32 Car=0;Car<MaxCars;++Car)
+            {
+                const int32 Pool=RaceRoster::PoolIndexOf(Car);
+                const int32 Kind=Pool>=0 ? DriverBios::Kind(VoiceSeed,Pool) : INDEX_NONE;
+                const int32 Option=Pool>=0 ? DriverBios::Option(Pool,Kind) : INDEX_NONE;
+                if(Option==INDEX_NONE) continue;
+                FCastClip& V=BioPresenter[Car];
+                Load(Assets/FString::Printf(TEXT("Audio/bio-%d-%d%s.wav"),Pool+1,Kind,PresenterFemale ? TEXT("-f") : TEXT("")),V,true);
+                if(V.PCM.Num()>Rate*54/10) { V.PCM.Reset(); V.Lines.Reset(); ++BioLong; }
+                if(V.PCM.IsEmpty()) continue;
+                BioKindOf[Car]=int8(Kind); BioOptionOf[Car]=int8(Option); bNeed[Kind][Option]=true; ++BioParts;
+            }
+            for(int32 Kind=0;Kind<DriverBios::Kinds;++Kind)
+                for(int32 Option=0;Option<DriverBios::Options;++Option)
+                    for(int32 W=1;W<=2;++W)
+                    {
+                        if(!bNeed[Kind][Option]) continue;
+                        FCastClip& V=BioNote[BioNoteAt(Kind,Option,W)];
+                        Load(Assets/FString::Printf(TEXT("Audio/bioa-%d-%d-%d%s.wav"),Kind,Option,W,AnalystFemale ? TEXT("-f") : TEXT("")),V,true);
+                        if(V.PCM.Num()>Rate*44/10) { V.PCM.Reset(); V.Lines.Reset(); ++BioLong; }
+                        BioNotes+=!V.PCM.IsEmpty();
+                    }
+            bBioReady=BioParts>0 && BioNotes>0;
+        }
+    }
     // Driver replies (idea 9) need the driver's voice, numbers (idea 6) the engineer's: load what this race's cars use.
     bool DriverFemale[CrewSets][2]={}, EngineerFemale[CrewSets][2]={};
     for(int32 Car=0;Car<MaxCars;++Car)
@@ -1551,10 +1592,10 @@ void FRaceAudio::LoadExtraSpeech(const FString& Assets)
             }
     }
     int64 Bytes=0;
-    for(const TArray<FCastClip>* Set:{&Bank,&CalloutNumbers,&CalloutSurnames,&Replies,&Numbers,&CastSlots})
+    for(const TArray<FCastClip>* Set:{&Bank,&CalloutNumbers,&CalloutSurnames,&Replies,&Numbers,&CastSlots,&BioPresenter,&BioNote})
         for(const FCastClip& V:*Set) Bytes+=V.PCM.Num()*int64(sizeof(int16));
-    VoiceTrace+=FString::Printf(TEXT("voice_extra base=%d wordings=%d crew_clips=%d callouts=%d replies=%d numbers=%d bytes=%lld\n"),
-        Base,Loaded,Crews,Called,Replied,Counted,Bytes);
+    VoiceTrace+=FString::Printf(TEXT("voice_extra base=%d wordings=%d crew_clips=%d callouts=%d replies=%d numbers=%d bio=%d/%d bio_long=%d bytes=%lld\n"),
+        Base,Loaded,Crews,Called,Replied,Counted,BioParts,BioNotes,BioLong,Bytes);
 }
 
 bool FRaceAudio::NamesCar(ECall Kind)
@@ -1571,7 +1612,7 @@ bool FRaceAudio::NamesCar(ECall Kind)
     case ECall::CastBigMover: case ECall::CastFastestRecap: case ECall::CastWinner: case ECall::LeadChangeHot:
     case ECall::CastPassFrontHot: case ECall::CastFinalLapHot: case ECall::CastOnAirBattle:
     case ECall::CastContact: case ECall::CastAskBattle: case ECall::CastAskLate: case ECall::CastRecapTime: case ECall::CastStopTime: case ECall::CastFromNation: case ECall::CastTeam:
-    case ECall::CastStartedFrom:
+    case ECall::CastStartedFrom: case ECall::CastBio:
         return true;
     default:
         return false;
@@ -1715,6 +1756,7 @@ void FRaceAudio::LoadSubtitleTimings(const FString& Assets)
         const TSharedPtr<FJsonObject>* Object=nullptr;
         if(!Entry || !Entry->TryGetObject(Object) || !Object || !Object->IsValid()) continue;
         int32 Cue=-1, Mask=0, Frames=0, SampleRate=0, Wording=0, CalloutNumber=0, CalloutSurname=0, Crew=0, Reply=0, Slot=-1;
+        int32 BioPool=0, BioNoteKind=0, BioNoteOption=0, BioNoteWording=0;
         bool bFemale=false;
         const TArray<TSharedPtr<FJsonValue>>* Lines=nullptr;
         (*Object)->TryGetBoolField(TEXT("female"),bFemale);
@@ -1739,6 +1781,25 @@ void FRaceAudio::LoadSubtitleTimings(const FString& Assets)
         {
             if(Slot<0 || Slot>=CastSlotCount) continue;
             Choice=&CastSlots[Slot*2+(bFemale ? 1 : 0)];
+        }
+        else if((*Object)->TryGetNumberField(TEXT("bio_pool"),BioPool))
+        {
+            // A driver's story (presenter), held per car for this race: only the presenter's own gender is loaded.
+            int32 BioKind=-1;
+            if(!(*Object)->TryGetNumberField(TEXT("bio_kind"),BioKind) || BioPool<1 || BioPool>RaceRoster::PoolCount ||
+                (bFemale ? 1 : 0)!=((BroadcastMask&1)!=0 ? 1 : 0)) continue;
+            for(int32 Car=0;Car<MaxCars && !Choice;++Car)
+                if(RaceRoster::PoolIndexOf(Car)==BioPool-1 && BioKindOf.IsValidIndex(Car) && BioKindOf[Car]==BioKind) Choice=&BioPresenter[Car];
+            if(!Choice) continue;
+        }
+        else if((*Object)->TryGetNumberField(TEXT("bio_note_kind"),BioNoteKind))
+        {
+            // The analyst's note on a story (shared by every driver with that option).
+            if(!(*Object)->TryGetNumberField(TEXT("bio_note_option"),BioNoteOption) ||
+                !(*Object)->TryGetNumberField(TEXT("bio_note_wording"),BioNoteWording) ||
+                BioNoteKind<0 || BioNoteKind>=DriverBios::Kinds || BioNoteOption<0 || BioNoteOption>=DriverBios::Options ||
+                BioNoteWording<1 || BioNoteWording>2 || (bFemale ? 1 : 0)!=((BroadcastMask&2)!=0 ? 1 : 0)) continue;
+            Choice=&BioNote[BioNoteAt(BioNoteKind,BioNoteOption,BioNoteWording)];
         }
         else if((*Object)->TryGetNumberField(TEXT("slot"),Slot))
         {
@@ -2012,6 +2073,7 @@ void FRaceAudio::ResetBroadcastHistory()
     for(auto& T:BroadcastLastName) T=-600*SimFrameHz;
     for(auto& T:BroadcastLastFull) T=-600*SimFrameHz;
     ContactSaid.Reset(); YellowSaid=BackgroundSaid=0; BackgroundCount=AskBattleCount=0;
+    BioSaid=0; BioCount=0; LastBioAt=LastWhoAt=-36000; BioNoteUsed=0; bLastWhoBio=false; WhoSaidAt.Init(-36000,MaxCars);
     bAskLateSaid=bAskTyresSaid=false; LastAskBattleAt=-36000;
     FMemory::Memzero(BroadcastTakeUse);
     RecentBroadcastLines.Reset();
@@ -2141,6 +2203,17 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
     const FCastClip* Slot2=CastPiece(PendingParts.Slot2);
     const FCastClip* Slot3=CastPiece(PendingParts.Slot3);
     if(PendingParts.TailCar!=INDEX_NONE) bMissingPart|=!CalloutClips(PendingParts.TailCar,TailNumber,TailSurname);
+    // A driver's story: the car's own part and the analyst's note must both be there.
+    const FCastClip* BioLine=nullptr;
+    const FCastClip* BioNoteClip=nullptr;
+    if(PendingParts.BioWording>0)
+    {
+        const bool bCar=Car>=0 && BioKindOf.IsValidIndex(Car) && BioKindOf[Car]>=0 && BioOptionOf[Car]>=0;
+        const int32 At=bCar ? BioNoteAt(BioKindOf[Car],BioOptionOf[Car],PendingParts.BioWording) : INDEX_NONE;
+        BioLine=bCar && BioPresenter.IsValidIndex(Car) && !BioPresenter[Car].PCM.IsEmpty() ? &BioPresenter[Car] : nullptr;
+        BioNoteClip=BioNote.IsValidIndex(At) && !BioNote[At].PCM.IsEmpty() ? &BioNote[At] : nullptr;
+        bMissingPart|=!BioLine || !BioNoteClip;
+    }
     // Screen match: a line about a car waits until the director has held that car for 0.4 s.
     // The flag call is on the finish shot and is never delayed.
     int32 R1=INDEX_NONE, R2=INDEX_NONE;
@@ -2203,7 +2276,7 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
         const int32 Pool=RaceRoster::PoolIndexOf(Car);
         const FCastClip* CallNum=CalloutNumbers.IsValidIndex(CalloutNumberAt(Car,Female)) ? &CalloutNumbers[CalloutNumberAt(Car,Female)] : nullptr;
         const FCastClip* CallSur=Pool>=0 && CalloutSurnames.IsValidIndex(CalloutSurnameAt(Pool,Female)) ? &CalloutSurnames[CalloutSurnameAt(Pool,Female)] : nullptr;
-        if(CallNum && CallSur && !CallNum->PCM.IsEmpty() && !CallSur->PCM.IsEmpty() &&
+        if(!PendingParts.bNoCallout && CallNum && CallSur && !CallNum->PCM.IsEmpty() && !CallSur->PCM.IsEmpty() &&
             (PendingParts.bForceCallout || Frame-BroadcastLastName[Car]>=75*SimFrameHz))
         {
             // Common gaps item 6: the number once every four minutes, the surname alone in between.
@@ -2251,6 +2324,16 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
         const int32 Pause=FMath::Clamp(Other->Lines[1].Start-Other->Lines[0].End,Rate/10,Rate*6/10);
         Pieces.Add({&Picked,0,Picked.Lines[0].End,Pause});
         Pieces.Add({Other,Other->Lines[1].Start,Other->PCM.Num(),0});
+    }
+    else if(BioLine && BioNoteClip)
+    {
+        // [lead-in] [the driver's story] [the analyst's note]; the lead-in goes when the whole would pass 10 s.
+        const int32 LeadGap=Rate*12/100, NoteGap=Rate*35/100;
+        const int32 Whole=Picked.PCM.Num()+LeadGap+BioLine->PCM.Num()+NoteGap+BioNoteClip->PCM.Num();
+        bLastBioLead=Whole<=Rate*10;
+        if(bLastBioLead) Pieces.Add({&Picked,0,Picked.PCM.Num(),LeadGap});
+        Pieces.Add({BioLine,0,BioLine->PCM.Num(),NoteGap});
+        Pieces.Add({BioNoteClip,0,BioNoteClip->PCM.Num(),0});
     }
     else if(PendingParts.bSlotOnly && Slot) Pieces.Add({Slot,0,Slot->PCM.Num(),0});
     else Pieces.Add({&Picked,0,Picked.PCM.Num(),0});
@@ -2340,6 +2423,7 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
     else { Clip=Next; ActiveVoice=Play; ClipIndex=0; ClipPriority=Priority; QueuedVoice=nullptr; }
     if(bCast) { ClipEndFrame=Frame+(Play->PCM.Num()+Rate/SimFrameHz-1)/(Rate/SimFrameHz); ClipPriority=Priority; }
     LastCall=LastKind[Next]=Frame;
+    if(BioLine) BroadcastLastName[Car]=Frame;   // the story names the driver: no callout for a while
     Speaking=FSpeakingSubject();
     if(bCast)
     {
@@ -2732,8 +2816,9 @@ void FRaceAudio::DispatchQuiet(int64 Frame,const FSimFrame& B,int32 Lead,int32 S
             Say(ECall::CastBigMover,Best,CastPositionSlot(B.Status[Best].position),B.Status[Best].position))
         { bBigMoverSaid=true; return; }
     }
-    // Item 9: who the driver on screen is.
-    if(SinceGreen>=60*SimFrameHz && DispatchBackground(Frame,B)) return;
+    // The driver's story and the background facts take turns.
+    if(SinceGreen>=60*SimFrameHz &&
+        (bLastWhoBio ? (DispatchBackground(Frame,B) || DispatchBio(Frame,B,RaceLaps)) : (DispatchBio(Frame,B,RaceLaps) || DispatchBackground(Frame,B)))) return;
     // Item 5: the presenter asks about the tyres and the analyst answers, once, from the third lap in the dry.
     if(!bAskTyresSaid && !bWet && LapNow>=3 && PlaySpeech(ECall::CastAskTyres,1,Frame,INDEX_NONE))
     { bAskTyresSaid=true; LastFillAt=Frame; return; }
@@ -2836,6 +2921,8 @@ bool FRaceAudio::DispatchBackground(int64 Frame,const FSimFrame& B)
     const int32 Car=OnAir.Car;
     if(BackgroundCount>=4 || Car<0 || Car>=FMath::Min(int32(B.CarCount),MaxCars) || (BackgroundSaid&(1u<<Car)) ||
         !RaceRoster::Find(Car) || B.Status[Car].run_state!=SIM_RUN_RUNNING || B.Status[Car].pit_phase!=SIM_PIT_RACING) return false;
+    // Not on the heels of a driver's story: 45 s after any, 120 s for the same car.
+    if(Frame-LastBioAt<45*SimFrameHz || (WhoSaidAt.IsValidIndex(Car) && Frame-WhoSaidAt[Car]<120*SimFrameHz)) return false;
     const int32 Nation=CastNationSlot(Car);
     const ECall Cues[3]={ECall::CastFromNation,ECall::CastTeam,ECall::CastStartedFrom};
     const int32 Slots[3]={Nation,CastTeamSlot(Car),GridPos[Car]>0 ? CastPositionSlot(uint32(GridPos[Car])) : INDEX_NONE};
@@ -2849,11 +2936,66 @@ bool FRaceAudio::DispatchBackground(int64 Frame,const FSimFrame& B)
         if(PlayComposed(Cues[N],1,Frame,Car,Parts))
         {
             BackgroundSaid|=1u<<Car; ++BackgroundCount; LastFillAt=Frame;
+            LastWhoAt=Frame; bLastWhoBio=false;
+            if(WhoSaidAt.IsValidIndex(Car)) WhoSaidAt[Car]=Frame;
             TraceFact(Frame,Cues[N],Car,Slots[N],Values[N]);
             return true;
         }
         if(LastDropReason!=1) return false;
     }
+    return false;
+}
+
+bool FRaceAudio::DispatchBio(int64 Frame,const FSimFrame& B,uint32 RaceLaps)
+{
+    // docs/driver-backstories.md 3.2: a fictional story about the driver on screen, once for each driver, in the
+    // middle of the race only, with the analyst's note on it.
+    const int32 Car=OnAir.Car;
+    const int32 Cars=FMath::Min(int32(B.CarCount),MaxCars);
+    if(!bBioReady || RacePhase!=EPhase::Middle || bFinishHeard || Car<0 || Car>=Cars || (BioSaid&(1u<<Car)) ||
+        BioCount>=(RaceLaps<=5 ? 3 : 4) || int64(B.SimTick-B.GreenTick)<90*SimFrameHz) return false;
+    if(!RaceRoster::Find(Car) || B.Status[Car].run_state!=SIM_RUN_RUNNING || B.Status[Car].pit_phase!=SIM_PIT_RACING ||
+        !HasCue(ECall::CastBio,BroadcastMask)) return false;
+    if(Frame-LastBioAt<90*SimFrameHz || Frame-LastWhoAt<45*SimFrameHz || !WhoSaidAt.IsValidIndex(Car) ||
+        Frame-WhoSaidAt[Car]<120*SimFrameHz) return false;
+    // Not near an incident, and nothing urgent waiting.
+    if(Frame-LastIncidentAt<30*SimFrameHz || Frame-LastKind[int32(ECall::CastContact)]<30*SimFrameHz ||
+        Frame-LastKind[int32(ECall::CastYellow)]<30*SimFrameHz || Frame-IncidentSpokenAt[Car]<60*SimFrameHz ||
+        PendingContact.bValid || PendingYellow.bValid || PendingStop.bValid || PendingRadio.Car!=INDEX_NONE) return false;
+    // The fight on screen belongs to the battle calls.
+    const int32 Other=OnAir.Car2;
+    if(Other>=0 && Other<Cars && B.Status[Other].run_state==SIM_RUN_RUNNING && B.Status[Other].pit_phase==SIM_PIT_RACING)
+    {
+        int32 Front=Car, Back=Other;
+        if(B.Status[Front].position>B.Status[Back].position) Swap(Front,Back);
+        if(B.Status[Back].position==B.Status[Front].position+1)
+        {
+            const double G=GapFact(Front,Back,B.SimTick);
+            if(G>=0. && G<1.) return false;
+        }
+    }
+    const int32 Kind=BioKindOf[Car], Option=BioOptionOf[Car];
+    if(Kind<0 || Option<0) return false;
+    // The analyst's note: one of two wordings by a hash of the frame, never one already used in this race.
+    const int32 First=1+int32(SpeechHash(Frame,409+Car,VoiceSeed)&1);
+    int32 Wording=0;
+    for(int32 T=0;T<2 && !Wording;++T)
+    {
+        const int32 Try=1+((First-1+T)&1);
+        if(!(BioNoteUsed&(1ull<<DriverBios::NoteBit(Kind,Option,Try)))) Wording=Try;
+    }
+    if(!Wording) return false;
+    FParts Parts; Parts.BioWording=Wording; Parts.bNoCallout=true;
+    if(PlayComposed(ECall::CastBio,1,Frame,Car,Parts))
+    {
+        BioSaid|=1u<<Car; ++BioCount; LastFillAt=LastBioAt=LastWhoAt=WhoSaidAt[Car]=Frame; bLastWhoBio=true;
+        BioNoteUsed|=1ull<<DriverBios::NoteBit(Kind,Option,Wording);
+        if(!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty())
+            VoiceTrace+=FString::Printf(TEXT("voice_bio tick=%lld car=%d pool=%d kind=%d option=%d wording=%d lead=%d seed=%llu\n"),
+                Frame,Car+1,RaceRoster::PoolIndexOf(Car)+1,Kind,Option,Wording,bLastBioLead ? 1 : 0,VoiceSeed);
+        return true;
+    }
+    if(LastDropReason==1) BioSaid|=1u<<Car;   // a part is missing: do not try this driver again
     return false;
 }
 

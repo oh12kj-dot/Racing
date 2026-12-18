@@ -150,6 +150,7 @@ private:
         CastOnAirBattle,
         CastContact, CastYellow, CastRadioPush, CastRadioSave, CastRadioLaps, CastRadioBest,
         CastAskBattle, CastAskLate, CastAskTyres, CastRecapTime, CastStopTime, CastFromNation, CastTeam, CastStartedFrom,
+        CastBio,   // 123: lead-in to a driver backstory (docs/driver-backstories.md)
         Count
     };
     enum class ESpeech : uint8 { Off, Radio, Broadcast };
@@ -246,7 +247,8 @@ private:
     // Slot2 and Slot3 follow Slot (a lap time is three pieces). Follow is a broadcast line said after the clip:
     // the analyst's word after team radio heard in the broadcast (common gaps item 4).
     struct FParts { int32 Slot=INDEX_NONE, TailCar=INDEX_NONE, Car2=INDEX_NONE, Slot2=INDEX_NONE, Slot3=INDEX_NONE;
-        bool bForceCallout=false, bSlotOnly=false; ECall Follow=ECall::Count; };
+        bool bForceCallout=false, bSlotOnly=false; ECall Follow=ECall::Count;
+        int32 BioWording=0; bool bNoCallout=false; };   // BioWording 1-2: lead + the car's story + the analyst's note
     FParts PendingParts;
     bool PlayComposed(ECall Kind,int32 Priority,int64 Frame,int32 Car,const FParts& Parts,int32 RepeatSec=0);
     bool CalloutClips(int32 Car,const FCastClip*& Number,const FCastClip*& Surname) const;
@@ -368,6 +370,18 @@ private:
     void TakeRadioInserts(int64 Frame,const FSimFrame& A,const FSimFrame& B,uint32 BestMask,uint32 RaceLaps);
     void DispatchRadioInsert(int64 Frame,const FSimFrame& B);
     bool DispatchBackground(int64 Frame,const FSimFrame& B);
+    // Driver backstories (docs/driver-backstories.md): bio-<pool>-<kind>(-f).wav for this race's 24 drivers, held per car,
+    // and bioa-<kind>-<option>-<wording>(-f).wav (the analyst's note) at BioNoteAt. Optional files.
+    bool DispatchBio(int64 Frame,const FSimFrame& B,uint32 RaceLaps);
+    static int32 BioNoteAt(int32 Kind,int32 Option,int32 Wording) { return Kind*16+Option*2+(Wording-1); }
+    TArray<FCastClip> BioPresenter, BioNote;
+    TArray<int8> BioKindOf, BioOptionOf;
+    TArray<int64> WhoSaidAt;                       // per car: when a background fact or a backstory was last said
+    uint32 BioSaid=0;
+    int32 BioCount=0;
+    int64 LastBioAt=-36000, LastWhoAt=-36000;
+    uint64 BioNoteUsed=0;
+    bool bLastWhoBio=false, bBioReady=false, bLastBioLead=false;
     void DispatchStopTime(int64 Frame,const FSimFrame& A,const FSimFrame& B);
     TMap<int32,int64> OnAirBattleSaid; // pair -> frame last named
     // Screen match revision 2: broadcast timing is counted in recording frames, not mixer samples, so it

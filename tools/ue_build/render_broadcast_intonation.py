@@ -24,6 +24,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import driver_bios  # noqa: E402
 import render_race_speech as base  # noqa: E402  (NumPy only at import)
 
 RATE = base.RATE
@@ -42,10 +43,21 @@ SOUNDS_LIKE = {"Byrne.": "burn"}
 DURATION_RANGE = (.6, 1.75)
 
 
+def longest_s(entry: dict) -> float | None:
+    """Absolute length limits of the backstory parts (docs/driver-backstories.md 2.4); the game drops longer ones."""
+    if "bio_pool" in entry:
+        return driver_bios.MAX_PRESENTER_S
+    if "bio_note_kind" in entry:
+        return driver_bios.MAX_ANALYST_S
+    if entry.get("cue") == base.CUE_NAMES.index("CastBio"):
+        return driver_bios.MAX_LEAD_S
+    return None
+
+
 def delivery_of(entry: dict, line: dict) -> str:
     if "callout_number" in entry or "callout_surname" in entry:
         return "up"
-    if "cast_slot" in entry:
+    if "cast_slot" in entry or "bio_pool" in entry or "bio_note_kind" in entry:
         return "calm"
     name = base.CUE_NAMES[entry["cue"]]
     energy = "hot" if name in HOT else "up" if name in UP else "calm"
@@ -130,8 +142,9 @@ def main() -> None:
 
     def revoice(entry: dict, line: dict, kokoro: np.ndarray) -> tuple[np.ndarray, bool]:
         energy = delivery_of(entry, line)
+        limit = longest_s(entry)
         say = line.get("say", line["text"])
-        key = hashlib.sha1(f"{line['role']}|{line['female']}|{say}|{energy}".encode()).hexdigest()[:16]
+        key = hashlib.sha1((f"{line['role']}|{line['female']}|{say}|{energy}" + (f"|{limit}" if limit else "")).encode()).hexdigest()[:16]
         meta = cache / f"{key}.json"
         if key in done:
             return done[key], True
@@ -163,7 +176,7 @@ def main() -> None:
                         similarity(heard, SOUNDS_LIKE.get(say, say)))
             # An exact transcript may simply be said faster than Kokoro (a one-word name, say).
             shortest = .45 if score >= .95 else DURATION_RANGE[0]
-            ok = score >= MIN_SIMILARITY and shortest <= ratio <= DURATION_RANGE[1]
+            ok = score >= MIN_SIMILARITY and shortest <= ratio <= DURATION_RANGE[1] and len(x) / RATE <= (limit or 99.)
             if best is None or (ok, score) > (best[0], best[1]):
                 best = (ok, score, x, heard, ratio, attempt)
             if ok:
