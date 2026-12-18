@@ -292,8 +292,8 @@ struct FGmRoadCoach
     {
         const bool Front=Q>0.;
         const double T=(Q-(Front?Axle:-Axle))/ArchR(Front);
-        if(FMath::Abs(T)>1.) return 0.;
-        const double Height=ArchHub(Front)+ArchR(Front)*FMath::Sqrt(1.-Sq(T));
+        if(FMath::Abs(T)>1.+1.e-8) return 0.;
+        const double Height=ArchHub(Front)+ArchR(Front)*FMath::Sqrt(FMath::Max(0.,1.-Sq(T)));
         return Sat((Height-Bottom())/(DeckZ(Q,1.)-Bottom()));
     }
     void Flanks(double S)
@@ -592,7 +592,7 @@ struct FGmRoadCoach
             {2.,12.,31.,59.},{22.,14.,34.,65.},{43.,16.,36.,Zr?73.:67.},{55.,13.,41.,75.}},Hide,.58,24);
         const FVector Info=Zr?FVector(36.,-4.,82.):FVector(27.,1.,78.);
         M.Oval(Info+X*1.8,{2.8,Zr?10.1:11.0,Zr?7.1:6.7},Black,23);
-        M.Patch(2,3,[&](int J,int K){return Info+FVector(-.49,K*9.-9.,J*11.-5.5);},Screen);
+        M.Patch(2,3,[&](int J,int K){return Info+FVector(-.49,9.-K*9.,J*11.-5.5);},Screen);
         for(int J=0;J<4;++J) for(int K=0;K<5;++K)
         {
             const auto P=Info+FVector(-.55,2.77*(K-2),2.2*(J-1.5));
@@ -755,7 +755,7 @@ inline FMesh GmRoadReadout(int Gear,int Band,bool Zr)
     const auto Bar=[&](double A,double B,double D,double E,double W,FColor Color){
         M.Line(At(A,B),At(D,E),-X,W,Color);
     };
-    M.Patch(2,2,[&](int J,int K){return At(K?12.4:-12.4,J?5.7:-5.7);},Screen);
+    M.Patch(2,2,[&](int J,int K){return At(K?-12.4:12.4,J?5.7:-5.7);},Screen);
     // Every sampled RPM/gear has identical vertex and triangle topology.
     // UE's UpdateMeshSection changes attributes, not the index buffer.
     if(Zr)
