@@ -47,8 +47,11 @@ namespace EuroRoad
     }
     // The fitted Y fractions follow the body rather than the perspective
     // of either validation shot. See docs/road-four-sol-photo-fit.md.
-    inline constexpr FLandmark DbMouth[]={{0.,.188,.754},{.27,.191,.751},{.49,.214,.670},
-        {.62,.248,.581},{.72,.299,.506},{.763,.370,.437},{.774,.395,.398}};
+    // Same LHD AMR axial photo: narrower/taller than the initial oval,
+    // with a broad almost-level upper shelf and the shoulder tucked in.
+    inline constexpr FLandmark DbMouth[]={{0.,.177,.846},{.22,.179,.840},{.43,.187,.791},
+        {.555,.203,.710},{.622,.228,.628},{.681,.268,.562},{.724,.321,.492},
+        {.739,.382,.448},{.743,.415,.417}};
     // AMR lower mesh is one continuous, rising chin opening, not two
     // isolated slots under a body-coloured blanking plate.
     inline constexpr FLandmark DbCooler[]={{0.,.035,.131},{.32,.044,.143},{.55,.056,.158},
