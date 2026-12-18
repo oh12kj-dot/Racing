@@ -1,0 +1,38 @@
+# tools/check_trackside_sight.py --no-spans --derive  (state before the F1 fix: no SightClear spans)
+rig  6 (s=1440 right) banner on the left  bank at wall s 1505..1562 m: 4 of 4 crossing points not cleared
+rig  6 (s=1440 right) fence  on the left  bank at wall s 1489..1566 m: 46 of 46 crossing points not cleared
+rig  7 (s=1670 left) banner on the left  bank at wall s 1448..1534 m: 12 of 12 crossing points not cleared
+rig  8 (s=1900 left) banner on the left  bank at wall s 1784..1799 m: 5 of 5 crossing points not cleared
+rig  9 (s=2130 left) banner on the left  bank at wall s 1798..1798 m: 1 of 1 crossing points not cleared
+rig 14 (s=3280 right) banner on the left  bank at wall s 3268..3410 m: 13 of 13 crossing points not cleared
+rig 14 (s=3280 right) fence  on the left  bank at wall s 3256..3438 m: 95 of 95 crossing points not cleared
+rig 15 (s=3510 left) banner on the left  bank at wall s 3198..3284 m: 13 of 13 crossing points not cleared
+rig 16 (s=3740 left) banner on the right bank at wall s 3390..3432 m: 9 of 9 crossing points not cleared
+right banner-only spans: [(3378.0, 3444.0)]
+left  fence+banner spans: [(1477.0, 1578.0), (3244.0, 3450.0)]
+left  banner-only spans: [(1436.0, 1546.0), (1549.0, 1574.0), (1772.0, 1811.0), (3186.0, 3296.0), (3328.0, 3352.0), (3354.0, 3422.0)]
+17 rigs, 3570 fence/banner records, 0 SightClear spans: 9 rig/bank/kind groups meet uncleared furniture
+
+# tools/check_trackside_sight.py  (final)
+17 rigs, 3570 fence/banner records, 6 SightClear spans: OK
+
+# tools/check_trackside_sites.py
+17 rigs, 16 flag posts: OK
+
+# R1 (2026-12-19 re-review): banners hung on the PRE-EXISTING catch-fence zones (CatchZones[]) were not audited
+# tools/check_trackside_sight.py --derive, the tool extended to read CatchZones[] (state before: SightClear without {2000,2026,true,true})
+rig  9 (s=2130 left) banner on the left  bank at wall s 2012..2014 m: 2 of 2 crossing points not cleared
+left  banner-only spans: [(2000.0, 2026.0)]
+17 rigs, 3773 fence/banner records, 6 SightClear spans: 1 rig/bank/kind groups meet uncleared furniture
+
+# tools/check_trackside_sight.py --no-spans --examples (the rig 9 lines; the wall s 1798 point is the F1-era span 1772..1811)
+rig  9 (s=2130 left) banner on the left  bank at wall s 1798..2014 m: 3 of 3 crossing points not cleared
+    wall s 1798: eye 21.0 m, car s 1770 t -8 m, crossing 279 m from the rig
+    wall s 2012: eye 7.0 m, car s 1780 t -2 m, crossing 129 m from the rig
+    wall s 2014: eye 7.0 m, car s 1780 t +0 m, crossing 128 m from the rig
+
+# tools/check_trackside_sight.py (R1 final, SightClear gains {2000,2026,true,true})
+17 rigs, 3773 fence/banner records, 7 SightClear spans: OK
+
+# tools/check_trackside_sites.py
+17 rigs, 16 flag posts: OK

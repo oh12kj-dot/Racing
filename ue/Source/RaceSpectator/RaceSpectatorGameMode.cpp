@@ -4840,6 +4840,12 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
             {TEXT("wall"), 3952.0,-9.0,3.5,3973.0,-23.0,24.f},
             {TEXT("wallpit"), 110.0,12.0,6.5,142.0,24.0,24.f},
             {TEXT("wallhp"), 3313.0,-13.5,3.4,3331.0,-22.0,31.f},
+            // Trackside furniture (docs/trackside-furniture.md): flag posts, banners and the added fence.
+            {TEXT("flagpostR"), 1538.0,-4.0,1.7,1562.0,-19.4,32.f},
+            {TEXT("flagpostL"), 1538.0,4.0,1.7,1562.0,19.4,32.f},
+            {TEXT("fencebanner"), 1668.0,-3.0,2.3,1706.0,-15.8,30.f},
+            {TEXT("fenceleft"), 1480.0,3.0,2.0,1520.0,15.8,30.f},
+            {TEXT("hairpinfence"), 3200.0,-7.0,4.0,3262.0,-15.8,28.f},
         };
         for (const FArtView& View : Views)
             if (VenueOverview==View.Name)

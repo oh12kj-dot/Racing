@@ -1,0 +1,16 @@
+old run1: frames 10855 gpu p50/p95 17.27/20.25 wall p50/p95 17.65/20.65
+old run2: frames 11063 gpu p50/p95 16.93/19.91 wall p50/p95 17.29/20.31
+old pooled: frames 21918 gpu p50/p95 17.10/20.08 wall p50/p95 17.46/20.51
+   trackside rig14: frames 832 gpu p95 16.73
+   rig15: frames 3503 gpu p95 20.74
+   rig7: frames 3712 gpu p95 16.87
+   rig8: frames 2389 gpu p95 18.26
+   rig0: frames 2119 gpu p95 18.37
+new run1: frames 11104 gpu p50/p95 16.98/19.64 wall p50/p95 17.32/20.02
+new run2: frames 10816 gpu p50/p95 17.43/20.14 wall p50/p95 17.78/20.54
+new pooled: frames 21920 gpu p50/p95 17.15/19.90 wall p50/p95 17.54/20.30
+   trackside rig14: frames 823 gpu p95 16.91
+   rig15: frames 3519 gpu p95 20.50
+   rig7: frames 3658 gpu p95 17.09
+   rig8: frames 2389 gpu p95 18.11
+   rig0: frames 2119 gpu p95 18.48

@@ -1,7 +1,8 @@
 // Included beside FStrip in TrackMesh.cpp. These sections are visual-only and
 // inherit the exact authored wall path. No geometry is sent to the simulator.
 enum class EBarrierFinish : uint8 { Legacy, Grandstand, PitOuter, Hairpin, FastRail, Perimeter, Divider };
-enum EBarrierPart { Concrete, ConcreteAlt, Joint, Steel, Wire, Rubber, Sidewall, Mount, Paint, RailFace, RailShade, RailReflect, BarrierPartCount };
+enum EBarrierPart { Concrete, ConcreteAlt, Joint, Steel, Wire, Rubber, Sidewall, Mount, Paint, RailFace, RailShade, RailReflect,
+                    BannerBlue, BannerRed, BannerAmber, BannerLight, BarrierPartCount };
 
 EBarrierFinish BarrierFinish(const FVenueWall& Wall,bool bEnabled)
 {
@@ -119,7 +120,23 @@ struct FBarrierDressStats
 {
     int32 Main=0, Pit=0, Hairpin=0, Posts=0, Tyres=0, Signs=0;
     int32 FastRail=0, RailPosts=0, RailJoints=0, RailMarkers=0, RailEnds=0;
-    int32 Perimeter=0, Dividers=0, MountedPanels=0, CatchFence=0, TyreRuns=0;
+    int32 Perimeter=0, Dividers=0, MountedPanels=0, CatchFence=0, TyreRuns=0, Banners=0;
+    double FenceMetres=0.0;
+};
+
+// The fence, banners and tyres added by the trackside-furniture pass live outside the lap-long barrier
+// mesh: in 250 m cells, so each cell is frustum culled and drawn only when near, and without shadows
+// (a 1.8 cm picket gains nothing from a shadow pass). Cells hold one strip per barrier part.
+struct FFurniture
+{
+    static constexpr double CellM=250.0;
+    TMap<int32,TArray<FStrip>> Cells;
+    FStrip* At(double S)
+    {
+        TArray<FStrip>& Cell=Cells.FindOrAdd(FMath::FloorToInt(S/CellM));
+        if (Cell.IsEmpty()) { Cell.SetNum(BarrierPartCount); }
+        return Cell.GetData();
+    }
 };
 
 #include "VenueFastRail.inl"
@@ -129,24 +146,61 @@ struct FBarrierDressStats
 // concrete: the outside of the fast bend and the run-off bends. Visual only, on top of the
 // authored wall; posts, three cables and thin pickets, like the grandstand fence but 3.4 m.
 struct FCatchZone { const TCHAR* Wall; double From, To; };
+// Chosen from where the broadcast cameras actually spend their time (docs/trackside-furniture.md): the
+// long sweeper run, the hairpin and its approach/exit, and the eastern straight were bare concrete.
 constexpr FCatchZone CatchZones[] = {
     {TEXT("fast_left_outside"),980.0,1270.0}, {TEXT("central_sector_outer"),1430.0,1600.0},
     {TEXT("central_sector_outer"),1825.0,1995.0}, {TEXT("infield_perimeter"),1980.0,2090.0},
     {TEXT("central_sector_outer"),2320.0,2500.0}, {TEXT("central_sector_outer"),2820.0,2920.0},
     {TEXT("infield_perimeter"),3510.0,3580.0},
 };
+// Added zones (switched off together by -SimAppNoTracksideFurniture, with the banners and flag posts).
+constexpr FCatchZone CatchZonesAdded[] = {
+    {TEXT("central_sector_outer"),1270.0,1430.0}, {TEXT("central_sector_outer"),1600.0,1825.0},
+    {TEXT("central_sector_outer"),3180.0,3300.0}, {TEXT("final_approach_outer"),3355.0,3440.0},
+    {TEXT("eastern_straight_outer"),560.0,980.0},
+    {TEXT("infield_perimeter"),1430.0,1980.0},     {TEXT("infield_perimeter"),3180.0,3510.0},
+};
+bool TracksideFurnitureEnabled()
+{
+    static const bool bOn=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoTracksideFurniture"));
+    return bOn;
+}
 
-void DressCatchFences(const FVenueWall& Wall,FStrip (&Parts)[BarrierPartCount],FBarrierDressStats& Stats)
+
+// A 0.85 m banner between two fence posts: a coloured field with a pale band, two sides, hung at 2.3 m.
+void DressBanner(const FVenueWall& Wall,double S0,double S1,int32 Index,FStrip* Parts,FBarrierDressStats& Stats)
+{
+    constexpr double Z0=230.0, Z1=315.0, Depth=0.30;
+    const EBarrierPart Field[]={BannerBlue,BannerRed,BannerAmber};
+    const FVenueWallPoint A=WallSample(Wall,S0), B=WallSample(Wall,S1);
+    const FVector LA=WallPt(A,1.0,Depth)+FVector(0,0,Z0), LB=WallPt(B,1.0,Depth)+FVector(0,0,Z0);
+    const FVector UA=LA+FVector(0,0,Z1-Z0), UB=LB+FVector(0,0,Z1-Z0);
+    const FVector In0=WallIn(A), In1=WallIn(B);
+    Parts[Field[Index%3]].AddQuad(LA,UA,LB,UB,In0,In1);
+    const FVector Over=In0*0.6;
+    Parts[BannerLight].AddQuad(LA+FVector(0,0,Z1-Z0-17.0)+Over,UA+Over,LB+FVector(0,0,Z1-Z0-17.0)+Over,UB+Over,In0,In1);
+    ++Stats.Banners;
+}
+
+void DressCatchFences(const FVenueWall& Wall,FStrip (&Base)[BarrierPartCount],FFurniture& Furniture,FBarrierDressStats& Stats)
 {
     constexpr double Gap=3.5, Height=340.0, Depth=0.35;
+    // A fixed broadcast rig looks over the barrier from 30 m back, so a fence closer than 70 m to it on its
+    // own side would fill the foreground; added fence leaves that window open, as a camera pit does.
+    constexpr double RigWindow=70.0, BannerWindow=100.0;
     const double Start=Wall.Points[0].S, End=Wall.Points.Last().S;
-    for (const FCatchZone& Zone : CatchZones)
+    const auto DressZone=[&](const FCatchZone& Zone,bool bAdded)
     {
-        if (Wall.Id!=Zone.Wall) { continue; }
+        if (Wall.Id!=Zone.Wall) { return; }
         const double Z0=FMath::Max(Zone.From,Start+1.0), Z1=FMath::Min(Zone.To,End-1.0);
-        if (Z1<=Z0) { continue; }
+        if (Z1<=Z0) { return; }
         for (double S=Z0; S<Z1; S+=Gap)
         {
+            if (bAdded && VenueTrackside::NearRig(S+Gap*0.5,Wall.bLeft,RigWindow)) { continue; }
+            // Also where a rig looks across the track or the hairpin island at cars through this bank.
+            if (bAdded && VenueTrackside::SightCleared(S+Gap*0.5,Wall.bLeft,false)) { continue; }
+            FStrip* Parts=bAdded ? Furniture.At(S+Gap*0.5) : Base;
             const FVenueWallPoint P=WallSample(Wall,S);
             const FVector In=WallIn(P);
             const FVector Along=FVector::CrossProduct(FVector::UpVector,In);
@@ -164,9 +218,19 @@ void DressCatchFences(const FVenueWall& Wall,FStrip (&Parts)[BarrierPartCount],F
                 const FVector V=FVector::CrossProduct(FVector::UpVector,WallIn(W))*0.9;
                 DressQuad(Parts[Wire],B-V,B+V,B+FVector(0,0,Height-4)-V,B+FVector(0,0,Height-4)+V,WallIn(W));
             }
+            // Sponsor-style mesh banner on every fourth bay, on the track side of the posts. Banners are
+            // opaque, so none stand within 100 m of a broadcast rig on the same side.
+            const int32 Bay=FMath::FloorToInt((S-Z0)/Gap);
+            if (TracksideFurnitureEnabled() && Bay%4==1 && S+Gap<Z1-6.0 && S>Z0+6.0
+                && !VenueTrackside::NearRig(S+Gap*0.5,Wall.bLeft,BannerWindow)
+                && !VenueTrackside::SightCleared(S+Gap*0.5,Wall.bLeft,true))
+                DressBanner(Wall,S+0.25,S+Gap-0.25,Bay/4,Furniture.At(S+Gap*0.5),Stats);
+            Stats.FenceMetres+=Gap;
         }
         ++Stats.CatchFence;
-    }
+    };
+    for (const FCatchZone& Zone : CatchZones) { DressZone(Zone,false); }
+    if (TracksideFurnitureEnabled()) { for (const FCatchZone& Zone : CatchZonesAdded) { DressZone(Zone,true); } }
 }
 
 // Tyre walls in front of the concrete at the run-off bends (three high, nearest the road).
@@ -174,16 +238,20 @@ constexpr FCatchZone TyreZones[] = {
     {TEXT("central_sector_outer"),1475.0,1560.0}, {TEXT("central_sector_outer"),2850.0,2900.0},
     {TEXT("central_sector_outer"),2340.0,2400.0}, {TEXT("infield_perimeter"),3525.0,3565.0},
 };
+constexpr FCatchZone TyreZonesAdded[] = {
+    {TEXT("central_sector_outer"),3235.0,3300.0}, {TEXT("final_approach_outer"),3355.0,3395.0},
+};
 
-void DressTyreRuns(const FVenueWall& Wall,FStrip (&Parts)[BarrierPartCount],FBarrierDressStats& Stats)
+void DressTyreRuns(const FVenueWall& Wall,FStrip (&Base)[BarrierPartCount],FFurniture& Furniture,FBarrierDressStats& Stats)
 {
     const double Start=Wall.Points[0].S, End=Wall.Points.Last().S;
-    for (const FCatchZone& Zone : TyreZones)
+    const auto Run=[&](const FCatchZone& Zone,bool bAdded)
     {
-        if (Wall.Id!=Zone.Wall) { continue; }
+        if (Wall.Id!=Zone.Wall) { return; }
         const double Z0=FMath::Max(Zone.From,Start+1.0), Z1=FMath::Min(Zone.To,End-1.0);
         for (double S=Z0; S<Z1; S+=0.74)
         {
+            FStrip* Parts=bAdded ? Furniture.At(S) : Base;
             const FVenueWallPoint P=WallSample(Wall,S);
             const FVector Origin=WallPt(P,0.0,-0.42)+FVector(0,0,1);
             for (int32 Row=0; Row<3; ++Row)
@@ -193,15 +261,17 @@ void DressTyreRuns(const FVenueWall& Wall,FStrip (&Parts)[BarrierPartCount],FBar
             }
         }
         if (Z1>Z0) { ++Stats.TyreRuns; }
-    }
+    };
+    for (const FCatchZone& Zone : TyreZones) { Run(Zone,false); }
+    if (TracksideFurnitureEnabled()) { for (const FCatchZone& Zone : TyreZonesAdded) { Run(Zone,true); } }
 }
 
 void DressBarrier(const FVenueWall& Wall,EBarrierFinish Kind,FStrip (&Parts)[BarrierPartCount],
-                  FBarrierDressStats& Stats)
+                  FFurniture& Furniture,FBarrierDressStats& Stats)
 {
     if (Kind==EBarrierFinish::Legacy) { return; }
-    DressCatchFences(Wall,Parts,Stats);
-    DressTyreRuns(Wall,Parts,Stats);
+    DressCatchFences(Wall,Parts,Furniture,Stats);
+    DressTyreRuns(Wall,Parts,Furniture,Stats);
     if (Kind==EBarrierFinish::FastRail) { DressFastRail(Wall,Parts,Stats); return; }
     const bool bHairpin=Kind==EBarrierFinish::Hairpin;
     const bool bFence=Kind==EBarrierFinish::Grandstand;

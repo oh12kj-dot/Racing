@@ -4,9 +4,11 @@
 #include "RaceSpectator.h"
 
 #include "VenueGlyphs.h"
+#include "VenueTracksideSites.h"
 #include "VenueCrowdAnimation.h"
 #include "VenuePaddockActivity.h"
 #include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Dom/JsonObject.h"
 #include "Engine/World.h"
@@ -282,6 +284,7 @@ namespace
     }
 
 #include "VenueLocalLandmarks.inl"
+#include "VenueFlagPosts.inl"
 
     // Foundations which can accommodate the difference between the road grade
     // and visual terrain without changing the existing pit footprint.
@@ -722,6 +725,11 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
     }
 
     if (bPolish && !BuildMarshalPosts(Track,Scene,Batch)) { return false; }
+    if (bPolish && FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1
+        && !FParse::Param(FCommandLine::Get(),TEXT("SimAppNoTracksideFurniture")))
+    {
+        BuildFlagPosts(Track,Scene,Batch);
+    }
     if (bPolish && FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1)
     {
         const bool bTerrace=ApproachTerrace(Track,Scene,Batch);
