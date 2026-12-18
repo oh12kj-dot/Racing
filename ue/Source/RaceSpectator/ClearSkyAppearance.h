@@ -1,5 +1,6 @@
 #pragma once
 
+#include "RaceSpectator.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
