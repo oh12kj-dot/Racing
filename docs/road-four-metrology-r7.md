@@ -62,3 +62,23 @@ gate reports a positive 0.09363 normalized conservative ZR arch margin,
 0.03843 AMR aperture interval separation, 0.1693 cm conservative static
 gaiter/animated shaft margin, and >5.20 cm near-wheel MC brow design
 margin. It does not claim all combined cockpit/hand or collision states.
+
+
+### Next independent MC20 wheelhouse witness (not included)
+
+In the short wheel-reference crop, bright body color shows through upper
+spokes in both shipped and test images. Euro `FSkin::Arch` moves the
+painted shell but the assembly does not build a dark inboard arch liner
+across that void. That source-level omission is a plausible cause;
+validate with liner-only silhouette and placement before promotion,
+not by muting body paint globally.
+
+Existing Exact 3c291788 published-road tyre FFI sweep, 1,801 samples at
+three ticks per sample over the first 90 s, seed 1812594824, car #18:
+front inner transverse extent |Y| ≥69.686 cm and rear ≥67.200 cm;
+front X is 100.321–169.679 cm mirrored by ±Y; rear is
+−169.550…−100.450 cm; maxima Z 69.94/70.82 cm. A prototype liner at
+inside Y≤66 cm front/64 cm rear and existing outer arch flight over
+Z~72 cm avoids this sampled envelope; this alone is not proof without
+a real full steered/contact case and upper rim/quarter capture. Keep
+brake assemblies, tyres and newly fitted carbon sill unchanged.
