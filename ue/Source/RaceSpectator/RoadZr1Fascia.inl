@@ -16,13 +16,16 @@ static double ZrFaceDraw(double A,double V)
     const double DieA=A-Sq(FMath::Max(0.,A-.88))/.24;
     const double Sweep=50.7*FMath::Pow(DieA,1.45);
     const double Lower=(3.0+6.5*Bell((A-.425)/.202))*(1.-Ease((V-.17)/.62));
-    const double Knee=4.0*Bell((V-.645)/.110)*Ease((A-.66)/.25);
+    // Below the brow the radiator sidewall advances at the knee. The shallow
+    // recessed upper shoulder is distinct from the round bottom-corner return.
+    const double Knee=4.0*Bell((V-.645)/.110)*Ease((A-.66)/.25)
+                    -1.48*Bell((V-.817)/.105)*Ease((A-.73)/.165);
     return Sweep-Lower-Knee;
 }
 static double ZrBrowV(double U)
 {
     const double A=FMath::Min(1.,FMath::Abs(U)/.915);
-    return .668+.170*FMath::Pow(A,1.25);
+    return .668+.170*FMath::Pow(A,1.25)-.023*Ease((FMath::Abs(U)-.76)/.145);
 }
 static double ZrFloorV(double U)
 {
@@ -33,7 +36,9 @@ static double ZrFloorV(double U)
 // belong to the same outline, not to three independent rounded windows.
 static double ZrPortU(double T)
 {
-    return .932-.028*Ease(T)-.035*(1.-Ease(T/.095))
+    // True boundary stays almost vertically over its lower lip in front view;
+    // the old large lower-radius inset produced a false outward splay.
+    return .940-.049*Ease(T)-.022*(1.-Ease(T/.095))
          +.010*Ease((T-.78)/.14)+.004*Ease((T-.94)/.06);
 }
 FVector ZrMouth(double A,double T) const

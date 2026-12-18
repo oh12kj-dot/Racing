@@ -164,9 +164,9 @@
         54.91276372592903
       ],
       "candidate_xyz_cm": [
-        186.51203124242176,
-        -84.40247207796499,
-        54.076312388511084
+        186.5018722610127,
+        -83.25723429799704,
+        52.96645470780883
       ]
     },
     "outboard_knee": {
@@ -199,9 +199,9 @@
         44.457801147642925
       ],
       "candidate_xyz_cm": [
-        190.90471205738274,
-        -83.10635879751489,
-        46.604739024701466
+        191.86928717905138,
+        -82.23399791516006,
+        45.72245824408704
       ]
     },
     "outboard_floor": {
@@ -234,9 +234,9 @@
         32.23476210007029
       ],
       "candidate_xyz_cm": [
-        190.81207525302005,
-        -79.68752804569151,
-        22.92133277460385
+        189.06340479781477,
+        -81.28902479309995,
+        22.919730432399785
       ]
     },
     "fin_root": {
@@ -265,9 +265,9 @@
       ],
       "previous_xyz_cm": null,
       "candidate_xyz_cm": [
-        226.20799552589088,
-        -38.07141012926727,
-        18.61963659912304
+        225.6597370094335,
+        -38.96742945924405,
+        18.68335309156944
       ]
     },
     "fin_tip": {
@@ -296,9 +296,9 @@
       ],
       "previous_xyz_cm": null,
       "candidate_xyz_cm": [
-        210.84855352506221,
-        -50.29025453445649,
-        36.542972549998396
+        210.99793824337326,
+        -50.11011872937392,
+        36.50990118801241
       ]
     },
     "split_centre": {
@@ -338,7 +338,7 @@
     }
   },
   "simulated_click_uncertainty": {
-    "method": "320 seeded Gaussian sigma=2.5px Å} perturbations at fixed fitted cameras; does not include extrinsics, trim or model error",
+    "method": "320 seeded Gaussian sigma=2.5px ¬± perturbations at fixed fitted cameras; does not include extrinsics, trim or model error",
     "columns": [
       "outer-minus-center dx",
       "outer-minus-center dy",
@@ -385,5 +385,6 @@
         34.53
       ]
     ]
-  }
+  },
+  "variant_qualification": "Separate cheek-return proposal, not the earlier f23f2bd1 native capture arm. Source/photographic checks only."
 }
