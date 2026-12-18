@@ -48,7 +48,9 @@ namespace EuroRoad
             const auto Low=Front?(Mc?Opening(McCooler):Opening(DbCooler)):(Mc?Opening(McLower):Opening(DbLower));
             const auto High=Front?(Mc?Opening(McMouth):Opening(DbMouth)):(Mc?Opening(McTail):Opening(DbTail));
             WithCuts(M,0.,1.,Low,High,Flip,[&](double U,double V){return Pt(U,V,0.);},Paint,52);
-            Lip(M,Low,Pt,5.4,Matrix,Flip,Front);
+            // The Aston's chin is continuous across the centre. Do not
+            // emit a transverse return where its two symmetric lips meet.
+            Lip(M,Low,Pt,5.4,Matrix,Flip,Front&&Mc);
             Well(M,Low,Pt,Front?10.5:11.7,Under,Flip);
             Lip(M,High,Pt,Front?12.2:2.7,Front?Matrix:LensDark,Flip,!Front);
             if(Front)
@@ -111,17 +113,20 @@ namespace EuroRoad
                 for(int I=0;I<31;++I)
                 {
                     const double U0=I/31., U1=(I+1)/31.;
-                    const double K0=Mc?.658:.794-.355*Ease((U0-.77)/.23);
-                    const double K1=Mc?.658:.794-.355*Ease((U1-.77)/.23);
-                    M.Line(Sample(High,Pt,U0,K0,1.2),Sample(High,Pt,U1,K1,1.2),-X,.65,OffRed);
-                    // Unlit lens remains a real separate surface; brake is
-                    // the existing independently animated mesh.
+                    const double K0=Mc?.783:.802-.192*Ease((U0-.74)/.26);
+                    const double K1=Mc?.783:.802-.192*Ease((U1-.74)/.26);
+                    M.Line(Sample(High,Pt,U0,K0,1.2),Sample(High,Pt,U1,K1,1.2),-X,
+                        Mc?.58:.40,OffRed);
+                    // The MC20 has two separate guides; the inner lower
+                    // crescent terminates before the lens wraps outward.
+                    if(Mc&&I>=3&&I<=24)
+                        M.Line(Sample(High,Pt,U0,.27,1.11),Sample(High,Pt,U1,.27,1.11),-X,.69,OffRed);
                     Stop.Line(Sample(High,Pt,U0,K0,.25),Sample(High,Pt,U1,K1,.25),-X,.52,LitRed);
                 }
-                const double Pos=Mc?.49:.68;
-                const double V=Mc?.397:.228;
+                const double Pos=Mc?.365:.687;
+                const double V=Mc?.245:.228;
                 const auto Pipe=Pt(Pos,V,1.5);
-                Tube(M,Pipe,Mc?4.8:6.4,Mc?3.7:3.05,6.5,Satin);
+                Tube(M,Pipe,Mc?4.62:5.18,Mc?4.44:4.13,6.5,Satin);
                 for(int I=0;I<3;++I)
                 {
                     const double U=.11+.13*I;
