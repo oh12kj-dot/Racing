@@ -59,7 +59,15 @@ struct FGmRoadCoach
         };
         return {Q,Blend(&Station::W),Blend(&Station::H)};
     }
-    double DeckZ(double Q,double U) const
+    static double ZrDeckRelief(double PressQ,double End,double Span)
+    {
+        // The weight is in the *undressed* panel coordinates. Camera-facing
+        // crown return pulls Q aft as V rises; using that rounded Q would
+        // deepen the hood again near the lip and introduce a new fold.
+        const double T=Sat((End-PressQ)/Span);
+        return T*Sq(T)*(10.+T*(-15.+6.*T));
+    }
+    double DeckZ(double Q,double U,double PressQ,double PressU) const
     {
         const bool Front=Q>28.;
         const double A=FMath::Abs(U),V=Body(Q).H;
@@ -75,15 +83,30 @@ struct FGmRoadCoach
         // separate hood duct; taper before the terminal lip.
         const double ZrLensSaddle=Zr&&!GmR8PhotoControl()?11.65*Ease((Q-173.6)/13.)*Ease((228.4-Q)/19.)*
             Bell((A-.788)/.114)*Ease((.977-A)/.132):0.;
+        // The optical relief belongs to the upper pressed deck. Feeding its
+        // full depth into the rounded fascia created two low points in the
+        // grille seam where the same-trim frontal photo has a single sweep.
+        // The C2 collars are constant across each undressed section:
+        // carry the inboard tip but fade the outboard saddle where the
+        // light has already swept inboard, rather than embossing both
+        // lobes into the single pressed lip above the main cooling grille.
+        const double ZrCentreCollar=Zr?ZrDeckRelief(PressQ,Nose,25.):0.;
+        // Keep the fender beyond the actual swept aperture on its own
+        // formed surface. The narrow collar begins outside the optical cut.
+        const double OuterLamp=Zr&&ZrLensSaddle>1.e-7?ZrLampBounds(PressQ).Y:0.;
+        const double ZrOuterCollar=Zr&&ZrLensSaddle>1.e-7?
+            ZrDeckRelief(PressQ,222.,30.)*ZrDeckRelief(FMath::Abs(PressU),OuterLamp+.16,.16):0.;
         return V-4.3*Sq(Sq(A))+(Zr?4.4:1.8)*Arch*Bell((A-.82)/.22)
-            +(Front?Hood:0.)-ZrDish-ZrLensSaddle;
+            +(Front?Hood:0.)-ZrDish*ZrCentreCollar-ZrLensSaddle*ZrOuterCollar;
     }
+    double DeckZ(double Q,double U) const { return DeckZ(Q,U,Q,U); }
     FVector Skin(double Q,double U,double V) const
     {
         // The face, wing and bonnet are samples of the same rounded end
         // volume. A flat face joined to the deck at a hard normal change
         // read as one wide horizontal glued seam, especially in daylight.
         const FPress Die=Zr?FPress{20.8,19.2,.206,.109,.145}:FPress{15.7,18.6,.157,.095,.143};
+        const double PressQ=Q, PressU=U;
         RollEdge(Q>0.?Nose:Tail,Die,.061,Q,U,V);
         const Station F=Body(Q);
         const double A=FMath::Abs(U),T=FMath::Abs(Q);
@@ -104,7 +127,7 @@ struct FGmRoadCoach
             Bell((V-.37)/.20)*Ease(V/.27)*Ease((1.-V)/.47);
         const double Tuck=Front?0.:E*(Zr?5.7:5.1)*Sq(A)*Sq(1.-V);
         const double Side=F.W-5.*Sq(1.-V)+Shoulder*Sq(A)-Tuck;
-        return {Q-FMath::Sign(Q)*E*(Roll+Bay+Tray),U*Side,FMath::Lerp(Bottom(),DeckZ(Q,U),V+Rise)};
+        return {Q-FMath::Sign(Q)*E*(Roll+Bay+Tray),U*Side,FMath::Lerp(Bottom(),DeckZ(Q,U,PressQ,PressU),V+Rise)};
     }
     template<class F>
     void Surface(FMesh& D,EPressFace Face,int R,int C,F At,FColor Color,bool Loop=false)
