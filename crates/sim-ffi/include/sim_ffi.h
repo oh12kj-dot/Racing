@@ -775,7 +775,8 @@ int32_t sim_race_create_with_setup(const char *track_json,
                                    struct SimRace **out);
 
 /**
- * Opt-in, constant weather preset. Weather 0 is dry; 1 is light rain on pre-fitted wets.
+ * Opt-in, constant weather preset. Weather 0 is dry; 1 is light rain (treaded road tyres for Road Sport,
+ * pre-fitted rain compounds for GT3/Formula).
  * This is an additive entry point; the setup structure and legacy exports do not change.
  *
  * # Safety

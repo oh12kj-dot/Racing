@@ -1519,7 +1519,8 @@ pub mod ffi {
         unsafe { sim_race_create_with_weather(track_json, vehicle_spec_json, pit_json, setup, 0, out) }
     }
 
-    /// Opt-in, constant weather preset. Weather 0 is dry; 1 is light rain on pre-fitted wets.
+    /// Opt-in, constant weather preset. Weather 0 is dry; 1 is light rain (treaded road tyres for Road Sport,
+    /// pre-fitted rain compounds for GT3/Formula).
     /// This is an additive entry point; the setup structure and legacy exports do not change.
     ///
     /// # Safety
@@ -1551,8 +1552,8 @@ pub mod ffi {
                     config_from_setup(&setup).map_err(|e| (SIM_ERR_INVALID_ARGUMENT, e))?;
                 config.surface_condition = match weather {
                     0 => sim_track::surface::SurfaceCondition::Dry,
-                    1 if config.spectator_gt3 => sim_track::surface::SurfaceCondition::LightRainWithWets,
-                    1 => return Err((SIM_ERR_INVALID_ARGUMENT, "rain requires the GT3 spectator field".into())),
+                    1 if setup.preset == SIM_PRESET_APP => sim_track::surface::SurfaceCondition::LightRainWithWets,
+                    1 => return Err((SIM_ERR_INVALID_ARGUMENT, "rain requires a desktop spectator field".into())),
                     _ => return Err((SIM_ERR_INVALID_ARGUMENT, format!("unknown weather {weather}"))),
                 };
                 // SAFETY: 呼び出し側契約により有効な NUL 終端文字列。
@@ -2046,7 +2047,7 @@ mod race_tests {
     }
 
     #[test]
-    fn weather_api_defaults_to_legacy_and_only_accepts_rain_for_gt3() {
+    fn weather_api_defaults_to_legacy_and_rejects_invalid_fields() {
         let (t, v, p) = cstrings();
         let st = setup(SIM_PRESET_APP, 3, 1, 1, 1, 5);
         let mut old = ptr::null_mut();
@@ -2081,6 +2082,34 @@ mod race_tests {
         assert_ne!(body_bytes(dry), body_bytes(wet), "rain affects solver, not just render");
         for r in [old, dry, wet] {
             unsafe { sim_race_destroy(r) };
+        }
+    }
+
+    #[test]
+    fn weather_api_uses_wet_physics_in_formula_and_road() {
+        let (track, _, pit) = cstrings();
+        let formula = CString::new(include_str!("../../../assets/vehicles/formula_x.spec.json")).unwrap();
+        for (field, laps, spec, expected_tyres) in [
+            (0, 5, &formula, [1, 2]),
+            (0, 8, &formula, [1, 2]),
+            (SIM_APP_FIELD_ROAD, 5, &formula, [3, 3]),
+        ] {
+            let mut settings = setup(SIM_PRESET_APP, field, 1, 1, 42, laps);
+            if field == SIM_APP_FIELD_ROAD { settings.arm = SIM_ARM_NONE; }
+            let mut handles = [ptr::null_mut(); 2];
+            for (weather, handle) in handles.iter_mut().enumerate() {
+                assert_eq!(unsafe { sim_race_create_with_weather(
+                    track.as_ptr(), spec.as_ptr(), pit.as_ptr(), &settings, weather as u32, handle
+                ) }, SIM_OK);
+                let mut written = 0;
+                let mut rows = [std::mem::MaybeUninit::<SimCarStatus>::uninit(); 24];
+                assert_eq!(unsafe { sim_race_car_status(*handle, rows.as_mut_ptr().cast(), 24, &mut written) }, SIM_OK);
+                assert_eq!(written, 24);
+                assert!(rows.iter().all(|row| unsafe { row.assume_init_ref().compound_id } == expected_tyres[weather]));
+                assert_eq!(unsafe { sim_race_step(*handle, 720) }, SIM_OK);
+            }
+            assert_ne!(body_bytes(handles[0]), body_bytes(handles[1]), "weather must change vehicle motion");
+            for handle in handles { unsafe { sim_race_destroy(handle) }; }
         }
     }
 

@@ -618,7 +618,7 @@ impl core::fmt::Display for SessionError {
             SessionError::OvertakingLine(e) => write!(f, "overtaking line: {e}"),
             SessionError::World(e) => write!(f, "world: {e}"),
             SessionError::Wiring(e) => write!(f, "wiring: {e:?}"),
-            SessionError::WeatherNotSupported => write!(f, "rain requires the GT3 spectator field"),
+            SessionError::WeatherNotSupported => write!(f, "rain requires a GT3, Formula AX-26 or Road Sport spectator field"),
         }
     }
 }
@@ -685,7 +685,7 @@ pub struct CarStatus {
 /// [`RaceSession::new`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pb2Config {
-    /// Optional constant weather for the GT3 spectator field.
+    /// Optional constant weather for desktop spectator fields.
     pub surface_condition: sim_track::surface::SurfaceCondition,
     /// Desktop rules for short-format pit stops. Legacy for other presets.
     pub pit_call_policy: PitCallPolicy,
@@ -1195,9 +1195,6 @@ impl RaceSession {
             return Err(SessionError::Pit("definition invalid for this track".into()));
         }
 
-        if config.surface_condition != sim_track::surface::SurfaceCondition::Dry && !config.spectator_gt3 {
-            return Err(SessionError::WeatherNotSupported);
-        }
         let mut world = World::with_surface_condition(track, config.surface_condition);
         let gt3_specs = config.spectator_gt3.then(|| {
             use sim_core::variants::*;
@@ -1208,6 +1205,11 @@ impl RaceSession {
             && !config.spectator_gt3
             && !config.mixed
             && spec_json.lines().eq(include_str!("../../../assets/vehicles/formula_x.spec.json").lines());
+        if config.surface_condition != sim_track::surface::SurfaceCondition::Dry
+            && !(config.spectator_gt3 || config.spectator_road || (formula && config.real_grid && config.start_lanes))
+        {
+            return Err(SessionError::WeatherNotSupported);
+        }
         // Only the bundled, paired-grid app field. Edited specs and the
         // legacy evaluation preset retain their previous lines and controls.
         // from_baked_geometry also checks the actual track/spec hash.

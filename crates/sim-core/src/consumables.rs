@@ -44,7 +44,8 @@ pub struct ConsumablesConfig {
 }
 
 impl ConsumablesConfig {
-    /// Starting consumables for the short dry production race on treaded road tyres.
+    /// Starting consumables for the short production race on treaded road tyres.
+    /// Light rain reduces road grip through the surface model without refitting race tyres.
     pub fn road_summer() -> Self {
         let file = sim_vehicle::TyreCompoundFile::from_json_str(include_str!(
             "../../../assets/tyres/road_summer.tyre.json"

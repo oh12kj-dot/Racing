@@ -8,7 +8,8 @@ class UStaticMeshComponent;
 class FRaceWetVisuals
 {
 public:
-    void Bind(AActor* Owner,const TArray<TArray<TWeakObjectPtr<AActor>>>& Cars);
+    void Bind(AActor* Owner,const TArray<TArray<TWeakObjectPtr<AActor>>>& Cars,bool bUseWindscreens);
+    bool HasCabinGlass(int32 CabinCar) const;
     void Draw(const FSimRecording& Recording,int64 Frame,double Seconds,const FTransform& Camera,int32 CabinCar);
     inline bool HasAirRain() const { return Air.IsValid(); }
     void WriteReport(const FString& Path) const;

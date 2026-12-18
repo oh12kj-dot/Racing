@@ -27,7 +27,9 @@ void SRaceBroadcastIntro::Construct(const FArguments&, uint32 Laps, bool bRain, 
 {
 	const FString Format = FString::Printf(TEXT("%u LAPS  /  24 CARS"), Laps);
 	const TCHAR* Rules = Laps == 8 ? TEXT("MANDATORY STOP   /   LAPS 3–5") : TEXT("NO PIT STOPS");
-	const TCHAR* Conditions = bRain ? TEXT("WET TRACK  /  RAIN TYRES") : TEXT("DRY TRACK  /  SLICK TYRES");
+	const TCHAR* Conditions = bRoad
+        ? (bRain ? TEXT("WET TRACK  /  ROAD TYRES") : TEXT("DRY TRACK  /  ROAD TYRES"))
+        : (bRain ? TEXT("WET TRACK  /  RAIN TYRES") : TEXT("DRY TRACK  /  SLICK TYRES"));
 
 	ChildSlot
 	[
