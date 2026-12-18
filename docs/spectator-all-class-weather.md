@@ -43,3 +43,31 @@ glass keeps its existing drops/wiper path.
    shortcut with the new build. No other checked-out work should be replaced.
 
 This isolated source change was not built or launched on Windows yet.
+
+### Exact isolated release checks (PowerShell)
+
+From the integrated release worktree (not the shared editor checkout),
+with the package/build lane confirmed idle:
+
+```powershell
+cargo test -p sim-ffi weather_api_
+powershell -ExecutionPolicy Bypass -File tools/ue_build/build_dist.ps1 -NoMirror
+$archive = Get-ChildItem target/app1 -Directory -Filter 'package_Shipping_*' |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1
+$package = Join-Path $archive.FullName 'Windows'
+$qa = Join-Path $env:TEMP ("race-weather-" + (Get-Date -Format yyyyMMdd-HHmmss))
+$dll = Join-Path (Get-Location) 'target/release/sim_ffi.dll'
+powershell -ExecutionPolicy Bypass -File tools/ue_build/test_start_menu_layout.ps1 -Package $package -Out "$qa/menu"
+py -I tools/ue_build/app_race_check.py --dll $dll --seed 42 --formula --laps 8 --rain
+py -I tools/ue_build/app_race_check.py --dll $dll --seed 42 --formula --laps 8
+py -I tools/ue_build/app_race_check.py --dll $dll --seed 42 --formula --laps 5 --rain
+py -I tools/ue_build/app_race_check.py --dll $dll --seed 42 --road --laps 5 --rain
+py -I tools/ue_build/app_race_check.py --dll $dll --seed 42 --road --laps 5
+```
+
+The whole-race Formula 8 fixture requires one stationary service per car,
+pit-lane entry laps 3 through 5, and race rain compound both at the grid and
+on every tick including after service. The Road fixture requires the same
+24-car population without any pit phase or stop; the packaged menu fixture
+separately validates all 13 Road families and the starting position of the
+sole ZR1 for both menu inputs, wet and dry.
