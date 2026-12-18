@@ -260,7 +260,8 @@ namespace EuroRoad
             M.Loft({{-97.,58.,24.,88.8},{-91.,61.,24.,90.1},{-85.,59.,24.,86.}},Carbon,.95,24);
             M.Loft({{-65.,8.1,24.,55.2},{-27.,9.7,23.,53.4},{11.,10.2,23.,53.8},
                 {34.,12.7,23.,60.},{52.,17.2,25.,65.}},Carbon,.56,24);
-            const FVector Centre(37.6,-1.3,74.7);
+            // Keep the full rear case aft of the closest dash surface at X=36 cm.
+            const FVector Centre(29.5,-1.3,74.7);
             CentreBinnacle(M,true,Centre);
             CentreGlass(M,Centre,11.32,6.37,.245,.13,true);
             Vent(M,{45.,21.,72.5},13.1,1.68);
