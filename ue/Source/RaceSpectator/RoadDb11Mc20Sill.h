@@ -6,10 +6,10 @@ namespace EuroRoad
     // a dark molded channel between the two, not solid color under a hole.
     struct FSillSection { double X,V,Draw; };
     inline constexpr FSillSection McSill[]={
-        {-99.,0.,0.},{-92.,.044,.22},{-86.,.109,.88},{-77.,.193,2.19},
-        {-67.,.265,3.42},{-56.,.309,4.03},{-33.,.299,4.26},
-        {-6.,.289,3.75},{27.,.282,3.76},{52.,.277,3.95},
-        {67.,.275,3.37},{78.,.145,1.24},{89.,.027,.24},{93.,0.,0.}};
+        {-96.,0.,0.},{-92.,.037,.21},{-86.,.104,.76},{-76.,.186,1.84},
+        {-66.,.252,2.76},{-44.,.305,3.60},{-29.,.298,3.68},
+        {-6.,.287,3.26},{27.,.279,3.20},{47.,.275,3.35},
+        {62.,.271,2.74},{72.,.130,1.01},{82.,.025,.20},{87.,0.,0.}};
     inline constexpr double SillBack=McSill[0].X;
     inline constexpr double SillFront=McSill[UE_ARRAY_COUNT(McSill)-1].X;
     inline FSillSection Sill(double Q)
@@ -29,6 +29,9 @@ namespace EuroRoad
     }
     template<class F> inline void McFlank(FMesh& M,const FSkin& S,double Side,F Wall,FColor Paint)
     {
+        // The high-curvature main flank is a lower-gloss exposed
+        // composite, not the brighter toroidal carbon edge moulding.
+        constexpr FColor FlankWeave(24,26,30,194);
         const auto RearThroat=Opening(McIntake), Upper=Opening(McQuarterDuct);
         TArray<double> Breaks{S.Rear,S.Front};
         for(const auto& Sta:McSill) Breaks.AddUnique(Sta.X);
@@ -49,7 +52,7 @@ namespace EuroRoad
                     const bool Active=Coat?TopHere:LowHere;
                     const double Bottom=Coat?Top:0.,End=Coat?1.:Top;
                     return Wall(X0,Id?FMath::Lerp(Hole.High,End,T):FMath::Lerp(Bottom,Active?Hole.Low:End,T),0.);
-                },Coat?Paint:Carbon);
+                },Coat?Paint:FlankWeave);
             };
             Band(true,0);
             if(TopHere)Band(true,1);
