@@ -99,3 +99,13 @@ inside Y≤66 cm front/64 cm rear and existing outer arch flight over
 Z~72 cm avoids this sampled envelope; this alone is not proof without
 a real full steered/contact case and upper rim/quarter capture. Keep
 brake assemblies, tyres and newly fitted carbon sill unchanged.
+
+### Authored installation angle versus photographed chord
+
+The Camaro selector bezel plane rises 0.243 cm per forward centimetre,
+so the fitted surround is pitched 13.66 degrees above the local X/Y
+floor plane. The MC20 boresight plane displaces 0.073 cm forward per
+centimetre up, so the authored face leans 4.18 degrees from vertical.
+These are measured **model** angles, not factory drawing dimensions.
+The off-axis cabin photographs and noncoplanar reference features
+do not justify calling these factory 3-D mounting angles.
