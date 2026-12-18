@@ -357,6 +357,10 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
 
     UMaterialInterface* TrackFinish = FParse::Param(FCommandLine::Get(),TEXT("SimAppNoAoyamaSurface"))
         ? nullptr : LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/Aoyama/M_AoyamaSurface.M_AoyamaSurface"));
+    // World-space weathered concrete/painted cladding for barriers, rails and
+    // hoardings that previously used the flat master material.
+    UMaterialInterface* Structure = FParse::Param(FCommandLine::Get(),TEXT("SimAppNoAoyamaStructure"))
+        ? nullptr : LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/Aoyama/M_AoyamaStructure.M_AoyamaStructure"));
     UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP aoyama_surface textured=%d texture_lookups=2 no_geometry_change=1"),
         TrackFinish ? 1 : 0);
 
@@ -721,15 +725,15 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
 	const TArray<FLinearColor> NoColor;
 	const TArray<FProcMeshTangent> NoTangent;
 	int32 Section = 0;
-	struct FBand { FStrip* Strip; FLinearColor Color; float Rough; int32 Finish = -1; };
+	struct FBand { FStrip* Strip; FLinearColor Color; float Rough; int32 Finish = -1; int32 StructureMode = -1; };
 	TArray<FBand> Bands = {
 		FBand{&Road, (TrackFinish ? FLinearColor(0.045f, 0.047f, 0.050f) : FLinearColor(0.045f, 0.045f, 0.05f)), 0.85f, bAoyamaRubber ? 7 : 0},
 		FBand{&KerbRed, (TrackFinish ? FLinearColor(0.37f, 0.012f, 0.016f) : FLinearColor(0.55f, 0.03f, 0.03f)), 0.78f, 1},
 		FBand{&KerbWhite, (TrackFinish ? FLinearColor(0.66f, 0.65f, 0.61f) : FLinearColor(0.75f, 0.75f, 0.74f)), 0.78f, 1},
 		FBand{&Lines, FLinearColor(0.70f, 0.70f, 0.68f), 0.85f, 2},
 		FBand{&Verge, FLinearColor(0.068f, 0.131f, 0.039f), 0.95f, 3},
-		FBand{&Barrier, FLinearColor(0.55f, 0.56f, 0.58f), 0.6f},
-        FBand{&VenueBarrier, FLinearColor(0.45f, 0.44f, 0.41f), 0.86f},
+		FBand{&Barrier, FLinearColor(0.55f, 0.56f, 0.58f), 0.6f, -1, 0},
+        FBand{&VenueBarrier, FLinearColor(0.45f, 0.44f, 0.41f), 0.86f, -1, 0},
         FBand{&Gravel, (TrackFinish ? FLinearColor(0.244f, 0.201f, 0.154f) : FLinearColor(0.40f, 0.31f, 0.23f)), 0.97f, 4},
         FBand{&PavedRunoff, FLinearColor(0.092f, 0.107f, 0.122f), 0.90f, 0},
         FBand{&PitAsphalt, FLinearColor(0.068f, 0.079f, 0.090f), 0.90f, 0},
@@ -782,7 +786,12 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
         {0.29f,0.34f,0.36f}, {0.119f,0.155f,0.169f}, {0.68f,0.20f,0.018f},
     };
     for (int32 I=0; I<BarrierPartCount; ++I)
-        Bands.Add(FBand{&BarrierParts[I],BarrierColors[I],I==RailFace || I==RailShade ? 0.40f : (I==Steel || I==Wire ? 0.58f : 0.88f)});
+    {
+        // Concrete kerbs/joints weather as concrete; steel, mesh, rubber and
+        // paint weather as painted metal. Rubber stays on the flat master.
+        const int32 Mode = I==Rubber ? -1 : (I==Concrete || I==ConcreteAlt || I==Joint ? 0 : 1);
+        Bands.Add(FBand{&BarrierParts[I],BarrierColors[I],I==RailFace || I==RailShade ? 0.40f : (I==Steel || I==Wire ? 0.58f : 0.88f), -1, Mode});
+    }
     FString ArtReportFile;
     if (FParse::Value(FCommandLine::Get(),TEXT("SimAppWallArtReport="),ArtReportFile) && !ArtReportFile.IsEmpty())
     {
@@ -801,7 +810,7 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
 		FLinearColor(0.02f, 0.02f, 0.02f), FLinearColor(0.01f, 0.30f, 0.12f)};
 	for (int32 C = 0; C < NumBoardColors; ++C)
 	{
-		Bands.Add(FBand{&Boards[C], BoardColors[C], 0.5f});
+		Bands.Add(FBand{&Boards[C], BoardColors[C], 0.5f, -1, 1});
 	}
 	int32 BoardQuads = 0;
 	for (const FStrip& B : Boards) { BoardQuads += B.Verts.Num() / 4; }
@@ -813,14 +822,20 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
 		}
 		Mesh->CreateMeshSection_LinearColor(Section, B.Strip->Verts, B.Strip->Tris, B.Strip->Normals, B.Strip==&Road ? RubberUV : B.Strip==&Verge ? ShoulderUV : NoUv, NoColor, NoTangent, false);
         const bool bTextured = TrackFinish && B.Finish>=0;
+        const bool bStructure = !bTextured && Structure && B.StructureMode>=0;
         const bool bWetPaving = bWet && (B.Strip == &Road || B.Strip == &PavedRunoff || B.Strip == &PitAsphalt);
         const bool bWetKerb = bWet && (B.Strip == &KerbRed || B.Strip == &KerbWhite);
         // Small variations in the water film are applied in the material, not by a reflective overlay.
-        auto* Finish = MakeMaterial(Mesh,bTextured ? TrackFinish : Master,
+        auto* Finish = MakeMaterial(Mesh,bTextured ? TrackFinish : (bStructure ? Structure : Master),
             bWetPaving ? B.Color * .81f : bWetKerb ? B.Color * .91f : B.Color,
             bWetPaving ? .48f : bWetKerb ? .45f : B.Rough);
         if(bTextured)
             Finish->SetScalarParameterValue(TEXT("SurfaceKind"),static_cast<float>(B.Finish));
+        else if(bStructure)
+        {
+            Finish->SetScalarParameterValue(TEXT("Mode"),static_cast<float>(B.StructureMode));
+            Finish->SetScalarParameterValue(TEXT("Weather"),1.0f);
+        }
         Mesh->SetMaterial(Section,Finish);
 		++Section;
 	}

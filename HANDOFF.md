@@ -1,5 +1,10 @@
 # HANDOFF.md — 現在状態
 
+## フォトリアル化 A〜H（進行中、2026-12-18）
+- ユーザー指示「A-Hを順に進めてください」。A（構造物テクスチャマテリアル `M_AoyamaStructure`）実装・検証済み（コミット対象、master 上）。詳細は [docs/spectator-photoreal-grade.md](docs/spectator-photoreal-grade.md) の末尾。
+- A の変更: `tools/ue_python/build_aoyama_structure.py`（新規）、`tools/ue_build/distribution.json`、`tools/ue_python/build_distribution_assets.py`、`ue/Source/RaceSpectator/VenueFacilities.cpp`、`ue/Source/RaceSpectator/TrackMesh.cpp`。検証: Shipping QA `target/app1/package_Shipping_4b820ceef99c4ca7b0db16e6243abc53`、画像 `target/photo-test/structure/{views2,close2,rain}`、性能 `target/photo-test/structure/perf2`（GPU p95 8.40 ms）、`cargo test --release` exit 0。Opus 独立レビューは Opus サブエージェント利用不可のため未実施。
+- 次: B（`M_AoyamaSurface` の経年変化・タイヤ痕・雨天反射とテクスチャ再ベイク）、C（望遠 DOF・色収差）、D、E、F、G、H。dist 正規版への反映は未実施。
+
 ## 実況の抑揚（Chatterbox 化、2026-12-18、master 統合・配布版反映）
 
 - ユーザーは聞き比べの4番（Chatterbox 標準の声・抑揚強め）を選択。実況・解説・ピットリポーターの1008本中1007本を差し替え、無線は Kokoro のまま。作り方は `tools/ue_build/README-speech.md`、道具は `render_broadcast_intonation.py`。

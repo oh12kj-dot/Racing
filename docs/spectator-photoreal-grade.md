@@ -64,3 +64,41 @@
   一致するため FAIL になる（本変更とは無関係。当該ファイル・dist は触っていない）。
 - 草・コンクリート等のマテリアル質感は UE コンテンツ生成側の変更が必要で、
   今回は未着手。残るリアリズム改善の主対象。
+
+---
+
+# 提案 A: 構造物のテクスチャマテリアル（2026-12-18）
+
+## 変更点
+- `tools/ue_python/build_aoyama_structure.py`（新規）: `/Game/Spike/Materials/Aoyama/M_AoyamaStructure`
+  を生成。既存の `T_AoyamaAggregate`（R=ノイズ、G/B=勾配）を共有し、WorldPosition と
+  頂点法線によるトライプラナ 6 サンプル（粗 190cm、縦面は Z 760cm に伸ばして雨筋、
+  細 34cm）でコンクリート／塗装の汚れ・雨筋・型枠目地（Z 122cm 周期、`fwidth` で AA）・
+  粗さ変化・微小法線を付与。パラメータ `BaseColor` / `Roughness` / `Metallic` /
+  `Mode`（0=コンクリート・左官、1=塗装・金属）/ `Weather`（既定 1）。Specular 0.30。
+- `tools/ue_build/distribution.json` / `tools/ue_python/build_distribution_assets.py`:
+  マテリアル生成リストと `RACE_STRUCTURE_REPORT` 出力先を追加。
+- `ue/Source/RaceSpectator/VenueFacilities.cpp`: パドック・グランドスタンド・ピットビル等の
+  構造系 finish（Pad/Concrete/Steel/Trim/Shutter/Seat*/Stripe/Orange/Blue/Cream/
+  WhiteClad/RoofMetal/FrameLight/Interior）に `M_AoyamaStructure` を割当（finish ごとの
+  Roughness テーブル、塗装系は `Mode=1`）。Glass/DeepGlass/Crowd*/Skin/Lit0.. は
+  `M_VehicleMaster` 維持、ServiceRoad は従来どおり `M_AoyamaSurface` Kind 8。
+- `ue/Source/RaceSpectator/TrackMesh.cpp`: バリア・ガードレール・看板のストリップ
+  （Concrete/ConcreteAlt/Joint は Mode 0、Steel/Wire/Rail/Boards は Mode 1、Rubber は
+  Master 維持）に適用。`-SimAppNoAoyamaStructure` で無効化可能。
+
+## 検証
+- ビルド: `build_dist.ps1 -SkipBlender -SkipImport -NoMirror` 成功、Shipping パッケージ
+  `target/app1/package_Shipping_4b820ceef99c4ca7b0db16e6243abc53/Windows`。
+- 画像比較（同一 seed、1920x1080）: 固定 12 視点 `target/photo-test/structure/views2/`
+  （基準 `target/photo-test/iter2/`）。画面中央帯の平均輝度差 −0.4〜−6.0、輝度差平均
+  0.8〜6.0（crowdclose が最大）。近接 12 視点 `target/photo-test/structure/close2/`
+  で壁面の雨筋・ムラ・型枠目地、スタンド躯体・パドック事務棟の汚れを確認
+  （`target/photo-test/structure/close2/m3_v_wall.png`、`.../m3_v_paddock-low.png`）。
+  雨天 `target/photo-test/structure/rain/` も破綻なし。
+- 性能（1080p・24台・60秒、`-SimAppTimingReport`、空き環境）:
+  `target/photo-test/structure/perf2/` — wall p95 11.59 ms、game p95 7.25 ms、
+  render p95 11.58 ms、GPU p95 8.40 ms（基準 12.5〜13.2 ms 内）。
+  初回計測 `.../perf/` は別セッションの RaceSpectator ベンチ同時実行で汚染されたため参考外。
+- `cargo test --release`: exit 0（初回のみ別プロセスの負荷で一時的に exit 1、再実行で全合格）。
+- 独立 Opus レビュー: 未実施（この環境では Opus サブエージェント利用不可）。

@@ -64,7 +64,9 @@ def main():
         from build_livery import build_livery_material
         build_livery_material(unreal, "/Game/Spike/Materials/M_RaceNumberV2")
         for script, packages in m["materials"].items():
-            stage(script, report_var="RACE_SURFACE_REPORT" if script == "build_aoyama_surfaces.py" else None)
+            report_var = {"build_aoyama_surfaces.py": "RACE_SURFACE_REPORT",
+                          "build_aoyama_structure.py": "RACE_STRUCTURE_REPORT"}.get(script)
+            stage(script, report_var=report_var)
             require_assets([f"/Game/Spike/{p}" for p in packages])
         require_assets(material_packages(m))
         for name in m["models"]:

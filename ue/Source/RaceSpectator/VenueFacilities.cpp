@@ -339,6 +339,7 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
 {
     if (!World || !Scene.IsReady()) { return false; }
     UMaterialInterface* Master=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_VehicleMaster.M_VehicleMaster"));
+    UMaterialInterface* Structure=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/Aoyama/M_AoyamaStructure.M_AoyamaStructure"));
     TSharedPtr<FJsonObject> Pit;
     if (!Master || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(PitJson),Pit) || !Pit.IsValid())
         { return false; }
@@ -746,10 +747,30 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
         Mesh->CreateMeshSection_LinearColor(I,B.Vertices,B.Indices,B.Normals,{}, {},{},false);
         UMaterialInterface* Surface=I==ServiceRoad
             ? LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/Aoyama/M_AoyamaSurface.M_AoyamaSurface")) : nullptr;
-        UMaterialInstanceDynamic* M=UMaterialInstanceDynamic::Create(Surface ? Surface : Master,Mesh);
+        // Painted cladding/metal uses the painted weathering mode; concrete,
+        // plaster, seats and interior walls use the concrete mode. Glass and
+        // emissive lamp lenses keep the flat master.
+        const bool bPainted = I==Steel || I==Trim || I==Shutter || I==SeatLight
+            || I==SeatBlue || I==Stripe || I==Orange || I==Blue || I==Cream || I==WhiteClad
+            || I==RoofMetal || I==FrameLight;
+        const bool bStructure = Structure && I!=ServiceRoad && I!=Glass && I!=DeepGlass
+            && I!=CrowdDark && I!=CrowdLight && I!=Skin && I<Lit0;
+        UMaterialInterface* Base = I==ServiceRoad ? (Surface ? Surface : Master)
+            : (bStructure ? Structure : Master);
+        UMaterialInstanceDynamic* M=UMaterialInstanceDynamic::Create(Base,Mesh);
         M->SetVectorParameterValue(TEXT("BaseColor"),Colors[I]);
         if (I==ServiceRoad && Surface) { M->SetScalarParameterValue(TEXT("SurfaceKind"),8.0f); }
-        M->SetScalarParameterValue(TEXT("Roughness"),(I==Glass || I==DeepGlass) ? 0.29f : (I==RoofMetal ? 0.64f : 0.88f));
+        float Roughness = (I==Glass || I==DeepGlass) ? 0.29f : (I==RoofMetal ? 0.64f : 0.88f);
+        if (bStructure)
+        {
+            static const float Tuned[Finishes] = {
+                0.92f, 0.90f, 0.62f, 0.29f, 0.70f, 0.58f, 0.78f, 0.78f, 0.72f, 0.72f, 0.72f, 0.72f,
+                0.88f, 0.88f, 0.88f, 0.74f, 0.62f, 0.66f, 0.29f, 0.90f, 0.88f};
+            Roughness = Tuned[I];
+            M->SetScalarParameterValue(TEXT("Mode"), bPainted ? 1.0f : 0.0f);
+            M->SetScalarParameterValue(TEXT("Weather"), 1.0f);
+        }
+        M->SetScalarParameterValue(TEXT("Roughness"),Roughness);
         M->SetScalarParameterValue(TEXT("Metallic"),0.0f);
         Mesh->SetMaterial(I,M);
         if (I>=Lit0) { LightMaterials.Add(M); }
