@@ -148,24 +148,37 @@ namespace EuroRoad
             const auto Point=[&](double Q,double U,double D){
                 return S.Point(Q,U*Side,1.)-FVector(.57,0.,.82)*D;
             };
-            Lip(M,Hole,Point,3.45,LensDark,Side>0.);
-            Well(M,Hole,Point,4.2,Under,Side>0.);
+            Lip(M,Hole,Point,4.35,LensDark,Side>0.);
+            Well(M,Hole,Point,5.45,Under,Side>0.);
+            // Dull graphite carrier behind the glass is the visible shape;
+            // neither of these housings is an exposed chrome bowl. Keep the
+            // cover separate while seating the emitters below its return.
+            Strip(M,0.,1.,34,12,Side>0.,[&](double U,double V){
+                return Sample(Hole,Point,U,V,2.68+.64*Sq(2.*V-1.));
+            },FColor(24,29,34,188));
             Strip(Optics.Polycarbonate,0.,1.,33,8,Side>0.,[&](double U,double V){
-                return Sample(Hole,Point,U,V,.30-.16*Bell((V-.5)/.32));
-            },LampCover);
+                return Sample(Hole,Point,U,V,.72-.10*Bell((V-.5)/.32));
+            },FColor(92,120,142,78));
             Lip(M,Duct,Point,4.,Matrix,Side>0.);
             Well(M,Duct,Point,6.9,Under,Side>0.);
             for(int K=0;K<(S.Mc?3:2);++K)
             {
                 const double U=(S.Mc?.26:.29)+(S.Mc?.215:.25)*K;
-                const auto C=Sample(Hole,Point,U,.55,2.2);
-                M.Oval(C,{2.,S.Mc?1.28:1.68,.81},LensDark,16);
-                Optics.Reflectors.Oval(C+FVector(1.21,0.,.42),{.74,S.Mc?1.04:1.48,.64},Satin,18);
+                const auto C=Sample(Hole,Point,U,.56,2.63);
+                M.Oval(C,{.69,S.Mc?1.18:1.49,.61},LensDark,16);
+                M.Oval(C+FVector(.46,0.,.25),{.32,S.Mc?.84:1.10,.42},
+                    FColor(73,91,111,98),18);
+                Optics.Reflectors.Oval(C+FVector(.67,0.,.28),{.12,S.Mc?.28:.41,.19},
+                    Satin,14);
             }
             for(int K=0;K<21;++K)
             {
                 const double A=.069+.862*K/21., B=.069+.862*(K+1)/21.;
-                M.Line(Sample(Hole,Point,A,.23,1.15),Sample(Hole,Point,B,.23,1.15),Z,.49,IceLamp);
+                // The fixed clear light guide is barely visible unlit.
+                // Avoid a broad glowing outline when driving in daylight.
+                const double SideU=S.Mc?.21:.23;
+                M.Line(Sample(Hole,Point,A,SideU,1.65),Sample(Hole,Point,B,SideU,1.65),Z,
+                    S.Mc?.35:.30,FColor(155,177,189,77));
             }
             for(int K=0;K<5;++K)
             {

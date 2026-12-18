@@ -77,6 +77,11 @@ namespace EuroRoad
         }
         FVector Point(double Q,double U,double V) const
         {
+            // One die roll for the three body patches. Near a shared seam
+            // toroidal tangents keep the light from abruptly changing as
+            // the same surface bends around the bonnet or rear shoulder.
+            const auto Die=Mc?FPress{24.8,21.9,.208,.146,.188}:FPress{25.5,20.2,.244,.142,.173};
+            RollEdge(Q>=0.?Front:-Rear,Die,.066,Q,U,V);
             const auto S=Station(Q);
             const double A=FMath::Abs(U);
             const bool Nose=Q>=0.;
@@ -90,7 +95,9 @@ namespace EuroRoad
             const double ArchLift=(Arch(Q,S.Sill)-S.Sill)*FMath::Pow(A,12.);
             const double DeckZ=FMath::Lerp(S.Mid,S.Belt,Sq(A))+
                 (Mc?1.94:1.42)*Bell((A-.824)/.12)*Bell((Q-(Mc?149.:123.))/66.)+
-                (Mc?.76:1.66)*Bell((A-.577)/.102)*Bell((Q-114.)/62.);
+                (Mc?.76:1.66)*Bell((A-.577)/.102)*Bell((Q-114.)/62.)-
+                (Mc?1.21:.94)*Bell((A-(Mc?.451:.509))/.096)*
+                    Ease((Q-(Mc?85.:89.))/16.)*Ease(((Mc?216.:222.)-Q)/21.);
             const double Roller=End*(Nose?14.9:12.0)*FMath::Pow(A,2.8)*(Nose?.73+.27*V:.92);
             const double EndCrown=End*(Nose?1.09:1.20)*FMath::Sin(PI*V)*(1.-Sq(A));
             const double LowerTuck=End*(Nose?2.8:3.8)*(1.-V)*A*A;
