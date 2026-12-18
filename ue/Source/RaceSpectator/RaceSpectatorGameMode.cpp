@@ -4948,6 +4948,25 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
         Grade.AmbientOcclusionIntensity=.65f;
         Grade.bOverride_AmbientOcclusionRadius=true;
         Grade.AmbientOcclusionRadius=80.f;
+        // Telephoto lens character: a weak depth of field and a touch of
+        // chromatic aberration, as a long broadcast lens shows. Wide and
+        // onboard shots stay sharp, and the cockpit keeps its overrides.
+        const bool bLens = CabinCameraCar==INDEX_NONE && !bInspect;
+        const bool bTeleDof = bLens && CamFocal>=85.f;
+        Grade.bOverride_DepthOfFieldFocalDistance=bTeleDof;
+        Grade.bOverride_DepthOfFieldFstop=bTeleDof;
+        Grade.bOverride_DepthOfFieldSensorWidth=bTeleDof;
+        if(bTeleDof)
+        {
+            Grade.DepthOfFieldFocalDistance=FMath::Max(1500.f,static_cast<float>(FVector::Dist(AimLoc,CamLoc)));
+            // Daylight long lens (sunny-16): the pack stays sharp, only the
+            // far background falls away.
+            Grade.DepthOfFieldFstop=FMath::Clamp(CamFocal/20.f,5.6f,16.f);
+            Grade.DepthOfFieldSensorWidth=23.76f;
+        }
+        Grade.bOverride_SceneFringeIntensity=bLens;
+        Grade.SceneFringeIntensity=bLens
+            ? FMath::Clamp(.20f+(CamFocal-80.f)*.0016f,0.f,.80f) : 0.f;
         Grade.bOverride_ColorGammaShadows=CabinCameraCar!=INDEX_NONE;
         Grade.bOverride_ColorOffsetShadows=CabinCameraCar!=INDEX_NONE;
         Grade.bOverride_MotionBlurAmount=CabinCameraCar!=INDEX_NONE;
