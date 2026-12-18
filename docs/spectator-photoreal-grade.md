@@ -102,3 +102,40 @@
   初回計測 `.../perf/` は別セッションの RaceSpectator ベンチ同時実行で汚染されたため参考外。
 - `cargo test --release`: exit 0（初回のみ別プロセスの負荷で一時的に exit 1、再実行で全合格）。
 - 独立 Opus レビュー: 未実施（この環境では Opus サブエージェント利用不可）。
+
+---
+
+# 提案 B: 路面の経年変化・タイヤ痕・雨天反射（2026-12-18）
+
+## 変更点
+- `tools/ue_python/build_aoyama_surfaces.py`（`M_AoyamaSurface` の Custom HLSL 拡張）
+  - 経年変化: 3370 cm 周期の広域な日焼け・汚れムラ（`age`）、レーン中央の油染み（`oil`）、
+    43 m 周期のディテールマップ R からのヘアラインクラック／目地（`crack`、`fwidth` 不要の
+    フィルタ済みしきい値で遠景ではミップに溶ける）。
+  - タイヤ痕: 計測ライン中心からの左右 2 本のホイールトラック（±0.84 m、σ 0.30 m）と
+    中央バンドの合成、デポジット傾向の高い区間でのロックアップ痕（`streak`）、
+    最大減光率 30% → 44%。
+  - 雨天反射: 水膜（`film`）と排水域の溜まり水（`puddle`、面積約 1〜2 割）を分離。
+    溜まり水は粗さ 0.16〜0.18・ベース色 −22%・Specular を .23 → .36 へ動的化し、
+    空や車体の映り込みを出す。乾燥時の Specular は従来どおり .23。
+    Specular は Custom ノードの追加出力 `SurfaceSpecular` から接続。
+- `tools/ue_python/bake_aoyama_aggregate.py`: `T_AoyamaDetail` の R チャンネルに
+  ヘアラインクラック 72 本（分岐付き、2px 幅、fill 14）を再ベイク。パッチ／補修形状は維持。
+  `T_AoyamaAggregate` の統計は不変。
+
+## 検証
+- ビルド: `build_dist.ps1 -SkipBlender -SkipImport -NoMirror` 成功（ベイク → マテリアル →
+  Shipping パッケージ）。QA アーカイブは
+  `target/app1/package_Shipping_34c7a5e9a7d440fdb2f4e5d566e326e8/Windows`。
+- 画像比較（同一 seed、1920x1080）:
+  - 乾燥 12 視点 `target/photo-test/surface/views/`（比較 `target/photo-test/structure/views2/`）。
+    中央帯平均輝度差 −0.3〜−3.3、輝度差平均 1.2〜4.3。近景クロップ
+    `target/photo-test/surface/crops/cmp_dry_turn1.png` でヘアラインクラック、
+    `cmp_dry_fast.png` で広域ムラ・補修跡を確認。
+  - 雨天 4 視点 `target/photo-test/surface/rain/`（`-SimAppLightRain`、比較
+    `target/photo-test/structure/rain/`）。`crops/cmp_m3_v_fast.png` で路面に
+    水膜の映り込みとまだらな濡れが見えるようになった。
+- 性能: 別セッションの Chatterbox 音声生成（GPU 使用率 40% 超・VRAM 6.1GB 占有）と
+  重なり、`target/photo-test/surface/perf/` の計測は汚染（GPU p50 258 ms）で参考外。
+  同一シェーダの追加はテクスチャ 1 サンプル＋ALU のみ。空き環境での再計測は未実施。
+- 独立 Opus レビュー: 未実施（Opus サブエージェント利用不可）。

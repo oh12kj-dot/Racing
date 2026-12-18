@@ -74,7 +74,8 @@ try:
     custom.set_editor_property("inputs",inputs)
     outputs=[]
     for n,t in (("MicroNormal",u.CustomMaterialOutputType.CMOT_FLOAT3),
-                ("SurfaceRoughness",u.CustomMaterialOutputType.CMOT_FLOAT1)):
+                ("SurfaceRoughness",u.CustomMaterialOutputType.CMOT_FLOAT1),
+                ("SurfaceSpecular",u.CustomMaterialOutputType.CMOT_FLOAT1)):
         o=u.CustomOutput()
         o.set_editor_property("output_name",n)
         o.set_editor_property("output_type",t)
@@ -105,7 +106,11 @@ float3 local=Texture2DSample(SurfaceDetail,SurfaceDetailSampler,rotated/(242.+gr
 // from the aggregate. Sharp grain belongs in normals, not the water depth.
 float3 district=Texture2DSampleBias(Grain,GrainSampler,p/7241.,2.35).rgb;
 float2 drift=float2(coarse.r-.5,coarse.b-.5)*3.5 + (district.rg-.5)*128.;
-float repair=Texture2DSample(SurfaceDetail,SurfaceDetailSampler,(p+drift)/4291.).r-.502;
+float3 wearTex=Texture2DSample(SurfaceDetail,SurfaceDetailSampler,(p+drift)/4291.).rgb;
+float repair=wearTex.r-.502;
+float crack=smoothstep(.16,.07,wearTex.r);
+// Broad sun-bleach and age mottling, independent of the repairs.
+float age=Texture2DSample(Grain,GrainSampler,p/3370.+float2(.37,.61)).r-.5;
 float patch=smoothstep(.29,.64,district.r+field*.4)*repair;
 float zone=(district.r-.5);
 float3 col=Tint.rgb*modulation;
@@ -131,11 +136,19 @@ col=lerp(col, float3(.135,.130,.119)*(.91+field*.35), wear);
  // World-space aggregate modulates the edges and the darkest spots independently.
 float shift=field*.42+(coarse.b-.5)*.26;
 float x=TrackUV.x+shift;
-float width=lerp(1.20,1.85,saturate(TrackUV.y+field*.7));
-float broad=1.0-smoothstep(.12,width,abs(x));
-float breakup=smoothstep(.32,.67,coarse.g+exposed*.16);
-float rubberMask=racingAsphalt*TrackUV.y*broad*(.40+.60*breakup);
-col*=1.0-rubberMask*.30;
+float load=saturate(TrackUV.y+field*.55);
+float width=lerp(1.25,1.95,load);
+float broad=1.0-smoothstep(.10,width,abs(x));
+// Two wheel paths (~1.66 m track) plus a softer centre band.
+float xl=(x+.84)/.30;
+float xr=(x-.84)/.30;
+float wheel=max(exp(-xl*xl),exp(-xr*xr));
+float breakup=smoothstep(.28,.64,coarse.g+exposed*.18+local.g*.22);
+float streak=smoothstep(.44,.74,fine.r+field*.5);
+float rubberMask=racingAsphalt*TrackUV.y*max(broad*.58,wheel*(.58+.42*load))*(.38+.62*breakup);
+// Lock-up flats: harsher short patches where the deposit tendency is high.
+rubberMask=saturate(rubberMask+racingAsphalt*smoothstep(.42,.68,TrackUV.y)*wheel*streak*.50);
+col*=1.0-rubberMask*.44;
 float band=pow(saturate(1.0-abs(TrackUV.x*2.0-1.0)),1.75);
 float fade=smoothstep(.02,.15,TrackUV.y)*(1.0-smoothstep(.84,.99,TrackUV.y));
 // Loose rubber / dust speckles lighten the asphalt beside the line, strongest in grain peaks.
@@ -145,29 +158,38 @@ col=lerp(col,col*2.3+float3(.010,.010,.009),dustMask*.62);
 float asphalt=saturate(1.0-paint-stripe-grass-stone);
 float stain=smoothstep(.60,.84,coarse.g+exposed*.22)*asphalt;
 col*=1.0-stain*.24;
+// Oily drips in the lane centre and broad age patches.
+float oil=smoothstep(.60,.80,coarse.r+field*.3)*smoothstep(.42,.62,age+.5)*asphalt*(1.0-rubberMask);
+col*=1.0-oil*.20;
+// Hairline cracks / sealed seams from the detail map fade into mips at distance.
+col*=1.0-crack*.62*asphalt;
 // Distinguish newer sealed repairs and weathered aggregate. Do not create
 // another racing-line decal or fake tyre decal.
-col*=1.+asphalt*(patch*.83+zone*.46+field*.33+exposed*.34);
-float film=smoothstep(.37,.65,.46+zone*.93+field*.11-patch*.17);
+col*=1.+asphalt*(patch*.83+zone*.46+field*.33+exposed*.34+age*.62);
+float film=smoothstep(.30,.58,.46+zone*.93+field*.11-patch*.17);
+float puddle=smoothstep(.52,.72,.44+zone*1.45+field*.22+local.g*.12-patch*.25);
 col*=1.-wet*asphalt*(.036+field*.29+zone*.22);
 col*=1.-wet*film*.058;
+col*=1.-wet*asphalt*puddle*.22;
 float normalWeight=.61+.50*stone+.10*grass-.30*paint-.27*stripe-.16*wet;
 MicroNormal=normalize(float3((fine.gb-.5)*normalWeight,1.0));
-float dry=BaseRough+exposed*.121+field*.097+patch*.15*asphalt+rubberMask*.04+dustMask*.10;
-// Break up highlights; keep most damp tarmac satin and only a small
-// fraction close to the costly reflection threshold.
-SurfaceRoughness=saturate(lerp(dry,.57-film*.084+exposed*.022,wet));
+float dry=BaseRough+exposed*.121+field*.097+patch*.15*asphalt+rubberMask*.04+dustMask*.10
+    +age*.09*asphalt+crack*.10*asphalt-oil*.12*asphalt;
+// Damp tarmac stays satin; standing water in the drainage areas turns glossy
+// and darkens, which lets the sky and cars reflect in the rain.
+float damp=.50+exposed*.03+field*.03-patch*.03;
+float wetRough=lerp(damp,.16+exposed*.025+field*.02,puddle);
+SurfaceRoughness=saturate(lerp(dry,wetRough,wet));
+SurfaceSpecular=lerp(.23,.36,wet*saturate(film*.45+puddle*.55));
 return col;
 """)
     for e,n in ((uv,"TrackUV"),(pos,"WorldCm"),(tex,"Grain"),(detail,"SurfaceDetail"),(service,"ServiceGrain"),(col,"Tint"),(mode,"Mode"),(rough,"BaseRough")):
         assert m.connect_material_expressions(e,"",custom,n)
     for output, prop in (("",u.MaterialProperty.MP_BASE_COLOR),
                          ("MicroNormal",u.MaterialProperty.MP_NORMAL),
-                         ("SurfaceRoughness",u.MaterialProperty.MP_ROUGHNESS)):
+                         ("SurfaceRoughness",u.MaterialProperty.MP_ROUGHNESS),
+                         ("SurfaceSpecular",u.MaterialProperty.MP_SPECULAR)):
         assert m.connect_material_property(custom,output,prop),(output,prop)
-    spec=m.create_material_expression(mat,u.MaterialExpressionConstant,5,210)
-    spec.set_editor_property("r",.23)
-    assert m.connect_material_property(spec,"",u.MaterialProperty.MP_SPECULAR)
     m.recompile_material(mat)
     assert lib.save_loaded_asset(mat,False)
     report.write_text(json.dumps({"ok":True,"path":path,"texture":texture.get_path_name(),"detail":relief.get_path_name(),"lookups":5}))

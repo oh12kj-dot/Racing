@@ -78,15 +78,24 @@ def detail(size=1024):
         points=[(int(size*(x+a*w+b*tilt*h)),int(size*(y+b*h)))
                 for a,b in [(-1,-.97),(.94,-1),(1,.97),(-.98,1)]]
         pen.polygon(points,fill=int(rng.choice([56,74,81,184,190])),outline=20,width=max(1,size//600))
-    for _ in range(46):
-        path=rng.uniform(.16,.84,2)
+    # Hairline cracks and sealed seams: dark thin lines with occasional branches.
+    for _ in range(72):
+        path=rng.uniform(.10,.90,2)
         angle=rng.uniform(0,6.28)
-        points=[]
-        for k in range(16):
-            a=angle+rng.normal(0,.42)
-            path+=np.array([np.cos(a),np.sin(a)])*rng.uniform(.001,.009)
+        points=[tuple((path*size).astype(int))]
+        for k in range(int(rng.integers(8,24))):
+            a=angle+rng.normal(0,.34)
+            path+=np.array([np.cos(a),np.sin(a)])*rng.uniform(.001,.008)
             points.append(tuple((path*size).astype(int)))
-        pen.line(points,fill=30,width=max(1,size//700))
+            if k==5 and rng.random()<.55:
+                side=angle+rng.choice([-1,1])*rng.uniform(.7,1.2)
+                b=path.copy()
+                branch=[tuple((b*size).astype(int))]
+                for _ in range(int(rng.integers(3,9))):
+                    b+=np.array([np.cos(side),np.sin(side)])*rng.uniform(.001,.005)
+                    branch.append(tuple((b*size).astype(int)))
+                pen.line(branch,fill=16,width=max(1,size//640))
+        pen.line(points,fill=14,width=max(2,size//512))
     gravel=gravel_bed(size)
     blades=Image.new('L',(size,size),125)
     pen=ImageDraw.Draw(blades)
