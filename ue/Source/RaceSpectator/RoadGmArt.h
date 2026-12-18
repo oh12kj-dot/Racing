@@ -83,6 +83,49 @@ struct FGmRoadCoach
         FormPanel(D,Nose,Tail,S,Face,R,C,At,Color,Loop);
     }
     struct Aperture { double U,V,W,H,Tilt,Power; int Kind; };
+    FVector2D ApertureForm(const Aperture& F,bool Front,double U,double V) const
+    {
+        const double Side=F.U<0.?-1.:1.;
+        const double A=U*Side;
+        if(Front)
+        {
+            if(F.Kind==1)
+            {
+                // 1LE clear housing: the corner next to the grille tapers;
+                // the outside projector end has a taller transom.
+                V*=.86+.14*A;
+                V+=.13*Sq(1.-FMath::Abs(U))*(1.-Sq(V));
+            }
+            else if(F.Kind==0 && F.W>.30)
+            {
+                if(Zr)
+                {
+                    // ZTK grille top drops toward the nose centre. The
+                    // three body-colour webs remain physical skin.
+                    U*=.970+.028*V;
+                    V+=.15*Sq(U)*(1.-Sq(V));
+                }
+                else if(F.H>.12)
+                {
+                    // ZL1 1LE grille narrows toward its lower lip. This is
+                    // the aperture wall, not a masked graphic.
+                    U*=.924+.076*V;
+                }
+            }
+            else if(F.Kind==0)
+            {
+                U+=Side*.11*V*(1.-Sq(U));
+                V*=.94+.047*A;
+            }
+        }
+        else if(Zr && F.Kind==2)
+        {
+            // C8 chevron lens: shorter upper outline, broad lower return.
+            U+=Side*.19*V*(1.-Sq(U));
+            V*=.91+.075*A;
+        }
+        return {U,V};
+    }
     // Lamps and ducts are clipped into the parent sheet, never applied over a cap.
     // U,V denote half-width/height fractions of each developed bumper.
     void Bumper(bool Front,std::initializer_list<double> Rows,std::initializer_list<double> Cols,
@@ -94,8 +137,8 @@ struct FGmRoadCoach
             for(int C=0;C<int(Cols.size())-1;++C)
             {
                 const double A=Cols.begin()[C],B=Cols.begin()[C+1];
-                const FColor Panel=!Front && R==0?Carbon:Paint;
                 const double L=Rows.begin()[R],H=Rows.begin()[R+1];
+                const FColor Panel=!Front && L<.001?Carbon:Paint;
                 const Aperture* Cut=nullptr;
                 for(const auto& P:Openings) if(P.U>A && P.U<B && P.V>L && P.V<H){Cut=&P;break;}
                 if(!Cut)
@@ -106,7 +149,14 @@ struct FGmRoadCoach
                     continue;
                 }
                 const auto F=*Cut;
-                const auto Rim=[&](double U,double V){return YZ(F.U+F.W*U,F.V+F.H*(V+F.Tilt*U));};
+                const auto RimUV=[&](double U,double V) {
+                    const auto T=ApertureForm(F,Front,U,V);
+                    return FVector2D(F.U+F.W*T.X,F.V+F.H*(T.Y+F.Tilt*T.X));
+                };
+                const auto Rim=[&](double U,double V){
+                    const auto T=RimUV(U,V);
+                    return YZ(T.X,T.Y);
+                };
                 const auto UV=[&](int K) {
                     // Include rays through every tile corner. Adjacent solid tiles
                     // have the identical analytic edge, so no sawtooth cutouts.
@@ -127,7 +177,7 @@ struct FGmRoadCoach
                 const auto Bound=[&](int K) {
                     const auto D=UV(K);
                     const auto P=ApertureRay(D.X,D.Y,F.Power);
-                    return FVector2D(F.U+F.W*P.X,F.V+F.H*(P.Y+F.Tilt*P.X));
+                    return RimUV(P.X,P.Y);
                 };
                 Surface(M,EPressFace::End,13,80,[&](int J,int K) {
                     const auto P=FMath::Lerp(Edge(K),Bound(K),J/12.);
@@ -161,20 +211,34 @@ struct FGmRoadCoach
                 for(int K=0;K<80;++K) M.Tri(I,I+1+K,I+1+(K+1)%80);
                 if(Lamp)
                 {
-                    Optics.Lens(!Front,N,[&](double U,double V){return Rim(.945*U,.945*V);},
+                    // MY24 1LE factory-tinted optics are neutral smoked
+                    // in daylight; the red emitter lives in the separate
+                    // brake channel, behind the lens.
+                    Optics.Lens(!Front&&Zr,N,[&](double U,double V){return Rim(.945*U,.945*V);},
                         F.Power,.71,.21,80);
                     if(Front)
                     {
-                        for(double U:{-.37,.33})
-                            Optics.Projector(M,Rim(U,.021)-N*1.68,N,Zr?2.02:2.53);
-                        M.Line(Rim(-.78,-.40)-N*1.22,Rim(.72,-.40)-N*1.22,N,
-                               Zr?1.08:.82,Ice);
+                        const double S=FMath::Sign(F.U);
+                        // The 1LE has a single round main projector toward
+                        // each fender. The inboard facet is a reflector.
+                        Optics.Projector(M,Rim(.37*S,.14)-N*1.97,N,3.05);
+                        const FVector C0=Rim(-.44*S,.17)-N*1.77;
+                        Optics.Reflectors.Oval(C0,{.57,2.36,1.16},Steel,22);
+                        for(int J=0;J<18;++J)
+                        {
+                            const auto Point=[&](int K){
+                                const double U=FMath::Lerp(-.74,.79,K/18.);
+                                return Rim(S*U,-.64+.42*Sq(U))-N*1.15;
+                            };
+                            M.Line(Point(J),Point(J+1),N,.74,Ice);
+                        }
                     }
                     else
                     {
                         auto Ink=[&](double A1,double B1,double A2,double B2) {
-                            M.Line(Rim(A1,B1)+X*1.52,Rim(A2,B2)+X*1.52,N,1.05,Ruby);
-                            Stop.Line(Rim(A1,B1)+X*1.48,Rim(A2,B2)+X*1.48,N,1.05,Hot);
+                            M.Line(Rim(A1,B1)+X*1.52,Rim(A2,B2)+X*1.52,N,Zr?1.05:.86,
+                                Zr?Ruby:FColor(143,147,148,109));
+                            Stop.Line(Rim(A1,B1)+X*1.48,Rim(A2,B2)+X*1.48,N,Zr?1.05:.86,Hot);
                         };
                         if(Zr)
                         {
@@ -229,7 +293,7 @@ struct FGmRoadCoach
     {
         const bool Lens=Mode==1;
         const double QC=Lens?198.:159.,UC=Lens?S*.759:0.;
-        const double W=Lens?.176:.575,H=Lens?16.2:(Zr?11.2:13.);
+        const double W=Lens?.190:.575,H=Lens?16.2:(Zr?11.2:13.);
         auto P=[&](double U,double V) {
             return FVector(QC+H*V+(Lens?-10.7*S*U:0.),UC+W*U,1.);
         };
@@ -536,7 +600,7 @@ struct FGmRoadCoach
         // Four open exhaust bores; C8 grouped amidships, ZL1 spread.
         for(double S:{-1.,1.}) for(int J=0;J<2;++J)
         {
-            const double Y0=S*((Zr?5.8:59.)+J*(Zr?10.3:11.0));
+            const double Y0=S*((Zr?5.8:52.9)+J*(Zr?10.3:11.1));
             const double Z0=Zr?20.1:18.9;
             const double Q=Skin(-Tail,Y0/Body(-Tail).W,0.).X+1.5;
             const double R=Zr?4.57:4.78;
@@ -653,13 +717,19 @@ struct FGmRoadCoach
     {
         if(Zr)
         {
-            Bumper(true,{0.,.11,.75,1.},{-1.,-.55,.55,1.},
-                {{-.77,.424,.177,.252,-.26,.50,0},{0.,.363,.527,.208,0.,.49,0},{.77,.424,.177,.252,.26,.50,0}});
-            Bumper(false,{0.,.227,.455,.718,1.},{-1.,-.61,-.285,.285,.61,1.},
-                {{-.776,.849,.152,.101,-.20,.54,2},{-.44,.850,.135,.106,-.17,.53,2},
-                 {.44,.850,.135,.106,.17,.53,2},{.776,.849,.152,.101,.20,.54,2},
-                 {-.71,.575,.220,.088,.10,.56,0},{.71,.575,.220,.088,-.10,.56,0},
-                 {0.,.112,.257,.091,0.,.49,3}});
+            Bumper(true,{0.,.11,.91,1.},{-1.,-.568,.568,1.},
+                {{-.780,.518,.173,.263,-.34,.46,0},{0.,.466,.551,.320,0.,.46,0},
+                 {.780,.518,.173,.263,.34,.46,0}});
+            // The broad C8 rear heat outlets cannot share the light-pair
+            // separator: its old 0.61 cut fell through the hole, folding
+            // the surrounding face. Partition each row by its own ports.
+            Bumper(false,{0.,.227,.455},{-1.,-.285,.285,1.},
+                {{0.,.112,.257,.091,0.,.49,3}});
+            Bumper(false,{.455,.718},{-1.,-.285,.285,1.},
+                {{-.713,.573,.198,.078,.09,.52,0},{.713,.573,.198,.078,-.09,.52,0}});
+            Bumper(false,{.718,1.},{-1.,-.61,-.285,.285,.61,1.},
+                {{-.777,.854,.139,.091,-.20,.54,2},{-.447,.853,.142,.096,-.17,.53,2},
+                 {.447,.853,.142,.096,.17,.53,2},{.777,.854,.139,.091,.20,.54,2}});
             DeckTile(FrontFoot,135.,-1.,1.);
             DeckTile(135.,173.,-1.,-.60);
             DeckTile(135.,173.,.60,1.);
@@ -671,14 +741,17 @@ struct FGmRoadCoach
         }
         else
         {
-            Bumper(true,{0.,.095,.619,.748,1.},{-1.,-.57,.57,1.},
-                {{-.770,.314,.174,.167,-.29,.54,0},{0.,.355,.554,.231,0.,.47,0},
-                 {.770,.314,.174,.167,.29,.54,0},{0.,.817,.545,.060,0.,.48,0},
-                 {-.767,.846,.174,.091,.22,.53,1},{.767,.846,.174,.091,-.22,.53,1}});
-            Bumper(false,{0.,.204,.46,.71,1.},{-1.,-.59,-.34,.34,.59,1.},
-                {{-.787,.836,.154,.090,-.02,.52,2},{-.486,.838,.104,.097,0.,.52,2},
-                 {.486,.838,.104,.097,0.,.52,2},{.787,.836,.154,.090,.02,.52,2},
-                 {-.715,.092,.148,.079,0.,.52,3},{.715,.092,.148,.079,0.,.52,3}});
+            Bumper(true,{0.,.088,.715},{-1.,-.650,.650,1.},
+                {{-.794,.363,.135,.177,-.34,.52,0},{0.,.394,.649,.268,0.,.42,0},
+                 {.794,.363,.135,.177,.34,.52,0}});
+            Bumper(true,{.715,1.},{-1.,-.543,.543,1.},
+                {{0.,.875,.523,.066,0.,.46,0},
+                 {-.746,.885,.191,.096,-.11,.51,1},{.746,.885,.191,.096,.11,.51,1}});
+            Bumper(false,{0.,.204,.46,.71},{-1.,-.370,.370,1.},
+                {{-.626,.101,.139,.085,0.,.52,3},{.626,.101,.139,.085,0.,.52,3}});
+            Bumper(false,{.71,1.},{-1.,-.648,-.357,.357,.648,1.},
+                {{-.778,.845,.119,.092,-.02,.50,2},{-.504,.842,.133,.098,0.,.50,2},
+                 {.504,.842,.133,.098,0.,.50,2},{.778,.845,.119,.092,.02,.50,2}});
             // Satin hood wrap stops at the shaped bonnet perimeter, against
             // the metal fenders; it is not a raised overlapping applique.
             Surface(M,EPressFace::Deck,36,41,[&](int J,int K){
