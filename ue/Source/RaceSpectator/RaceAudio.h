@@ -283,10 +283,10 @@ private:
     int64 CornerKindAt[5]={};
     uint8 TopicUses[TopicCount]={};
     bool bTallySaid=false;
-    struct FGapPoint { int64 Tick; double Gap; };
-    TMap<FIntPoint,TArray<FGapPoint>> GapSample;   // the gap of a pair on screen, one point every ~6 s, newest last
     uint8 CornerUses[5]={};
-    void SampleGap(int64 Frame,const FSimFrame& B);
+    uint8 ReplayUsed[6]={};                        // wordings of the replay lines already spoken, per cue (bit per wording)
+    FPassEvidence EvidenceCache; int32 EvidenceCar=INDEX_NONE, EvidenceOpp=INDEX_NONE; int64 EvidenceFrame=-36000;
+    int64 SilenceFrom=-1; int32 SilenceBy[6]={};   // voice_silence: frames of a quiet spell and what held the fills back
     bool bYieldable=false;
     uint32 CornerKindSaid=0;
     struct FReplayVoice
@@ -298,7 +298,7 @@ private:
     } ReplayVoice;
     void DispatchReplay(const FSimRecording& Rec,int64 I,double PictureSeconds);
     bool bPrevReplay=false;
-    bool DispatchTopics(int64 Frame,const FSimFrame& B,int32 Lead,uint32 LapNow);
+    bool DispatchTopics(int64 Frame,const FSimFrame& B,int32 Lead,uint32 LapNow,bool bNoNameOnly=false);
     int32 CornerOfS(double S,int32& Part) const;
     bool bAoyama() const { return Geometry && Corners.Num()==7 && Geometry->Length>3500. && Geometry->Length<4200.; }
     bool PlayComposed(ECall Kind,int32 Priority,int64 Frame,int32 Car,const FParts& Parts,int32 RepeatSec=0);
