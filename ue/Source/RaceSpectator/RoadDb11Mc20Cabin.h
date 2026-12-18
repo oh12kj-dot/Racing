@@ -12,6 +12,7 @@ inline bool EuroRoadView(bool Mc,bool Passenger,FVector& Eye,FVector& Target)
     return true;
 }
 #include "RoadDb11Waterfall.h"
+#include "RoadDb11AmrBinnacle.h"
 
 namespace EuroRoad
 {
@@ -294,7 +295,8 @@ namespace EuroRoad
             M.Oval(Touch+Z*.42,{4.14,4.14,.60},Under,26);
         }
         const auto G=Gauge(Mc);
-        RoundedPanel(M,G,6.2,Mc?11.47:14.1,Mc?6.15:6.8,.55,Under,Screen);
+        if(Mc) RoundedPanel(M,G,6.2,11.47,6.15,.55,Under,Screen);
+        else DbAmrBinnacle(M);
         const FVector Grip=EuroDriverRig(Mc).Grip;
         M.Rod(Grip+X*2.,Grip+FVector(16.5,0.,-1.2),3.97,Black,18);
         for(int K=0;K<2;++K)
@@ -333,6 +335,7 @@ inline FMesh EuroSteering(bool Mc)
 }
 inline FMesh EuroReadout(int32 Gear,int32 RPMBand,bool Mc)
 {
+    if(!Mc) return EuroRoad::DbAmrReadout(Gear,RPMBand);
     FMesh M;
     const int32 Bits[]={63,6,91,79,102,109,125,7,127,111};
     const int32 On=Bits[FMath::Clamp(Gear,0,9)];
@@ -345,9 +348,9 @@ inline FMesh EuroReadout(int32 Gear,int32 RPMBand,bool Mc)
     Glyph(32,-.97,0.,-.97,1.87);Glyph(64,-.97,0.,.97,0.);
     for(int K=0;K<18;++K)
     {
-        const double A=K/17., T=PI*(-.683+1.366*A);
-        M.Line(Mc?At(-8.6+17.2*A,3.8):At(5.65*FMath::Sin(T),4.47*FMath::Cos(T)),
-            Mc?At(-8.6+17.2*A,4.8):At(6.10*FMath::Sin(T),5.16*FMath::Cos(T)), -X,.39,
+        const double A=K/17.;
+        M.Line(At(-8.6+17.2*A,3.8),
+            At(-8.6+17.2*A,4.8), -X,.39,
             RPMBand>K?(K>14?Gold:Pixel):EuroRoad::Matrix);
     }
     return M;
