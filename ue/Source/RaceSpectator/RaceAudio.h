@@ -283,7 +283,10 @@ private:
     int64 CornerKindAt[5]={};
     uint8 TopicUses[TopicCount]={};
     bool bTallySaid=false;
-    TMap<FIntPoint,TPair<double,int64>> GapSample;
+    struct FGapPoint { int64 Tick; double Gap; };
+    TMap<FIntPoint,TArray<FGapPoint>> GapSample;   // the gap of a pair on screen, one point every ~6 s, newest last
+    uint8 CornerUses[5]={};
+    void SampleGap(int64 Frame,const FSimFrame& B);
     bool bYieldable=false;
     uint32 CornerKindSaid=0;
     struct FReplayVoice
