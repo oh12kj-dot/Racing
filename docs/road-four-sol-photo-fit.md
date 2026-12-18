@@ -10,8 +10,8 @@ Do not estimate an unseen duct depth or cross-section from a frontal photo.
 | Car | Target | Body hard points, cm (length / width without mirrors / wheelbase) |
 |---|---|---|
 | ZR1 | 2025 C8 coupé, ZTK carbon aero package | 472.2 / 202.5 / 272.3 |
-| 1LE | 2024 ZL1 coupé, 1LE Extreme Track, 6-speed manual | 483.1 / 190.5 / 281.1 (2024 Chevrolet dealer-order nominal external envelope; the shorter 481.2 conversion of rounded early data is not a hard constraint) |
-| DB11 | 2019 V12 AMR coupé (not base V8 or Volante) | 475.0 / 195.0 / 280.5 |
+| 1LE | 2024 ZL1 coupé, 1LE Extreme Track, 6-speed manual | 483.1 / 190.5 / 281.2 (2024 Chevrolet dealer-order nominal ZL1 envelope, before optional aero projection; 190.2 in = 483.1 cm; the guide labels wheelbase 111 in while its metric entry is 2812 mm) |
+| DB11 | 2019 V12 AMR coupé (not base V8 or Volante) | 475.0 / 195.0 / 280.5 (length includes plate plinth) |
 | MC20 | 2022 Nettuno coupé (not Cielo or GT2) | 466.9 / 196.5 / 270.0 |
 
 ## Primary sources by view
