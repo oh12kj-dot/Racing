@@ -36,7 +36,7 @@ struct FEuroRoadAxle
             for(double S:{-1.,1.})
             {
                 M.Patch(16,10,[&](int K,int Q){
-                    const double T=K/15., V=Q/9.;
+                    const double T=K/15., V=(Side>0.?9-Q:Q)/9.;
                     const double Join=Ease((T-(Mc?.35:.18))/(Mc?.65:.82));
                     const double Angle=A+S*(Mc?.171:.071)*Join+.021*FMath::Sin(PI*T);
                     const double Width=(Mc?3.25:1.65)+.42*Bell((T-.16)/.18)-.83*Join;
@@ -73,5 +73,3 @@ struct FEuroRoadAxle
         return M;
     }
 };
-
-

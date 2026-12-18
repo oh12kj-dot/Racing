@@ -10,10 +10,12 @@ namespace EuroRoad
             const auto Head=Mc?Opening(McHead):Opening(DbHead);
             const auto Hood=Mc?Opening(McBonnetGills):Opening(DbBonnetGills);
             const auto Wall=[&](double Q,double V,double D){return S.Point(Q,Side,V)-Y*Side*D;};
-            WithCuts(M,S.Rear,S.Front,SideHole,SideHole,Side<0.,
-                [&](double Q,double V){return Wall(Q,V,0.);},Paint,153,true,false);
+            const auto UpperDuct=Opening(McQuarterDuct);
+            WithCuts(M,S.Rear,S.Front,SideHole,UpperDuct,Side<0.,
+                [&](double Q,double V){return Wall(Q,V,0.);},Paint,153,true,Mc);
             Lip(M,SideHole,Wall,Mc?5.8:2.75,Matrix,Side<0.);
             Well(M,SideHole,Wall,Mc?7.8:4.9,Under,Side<0.);
+            if(Mc) { Lip(M,UpperDuct,Wall,4.55,Matrix,Side<0.); Well(M,UpperDuct,Wall,8.2,Under,Side<0.); }
             if(!Mc)
                 for(int I=0;I<16;++I)
                     M.Line(Sample(SideHole,Wall,I/16.,.59,1.23),
@@ -32,7 +34,7 @@ namespace EuroRoad
             // pieces use cuts in the same UV frame and cannot float.
             const auto Roof=[&](double Q,double U){return S.Roof(Q,Side*U);};
             const double BackHeader=Mc?-93.:-109.;
-            const double FrontHeader=Mc?2.:14.;
+            const double FrontHeader=Mc?1.:-5.;
             const auto Pane=[&](FMesh& Layer,double A,double B,double In,double Out,FColor C,int R=22){
                 Strip(Layer,A,B,R,22,Side>0.,[&](double Q,double U){return Roof(Q,FMath::Lerp(In,Out,U));},C);
             };
@@ -131,5 +133,3 @@ struct FEuroCoach
         return Start;
     }
 };
-
-

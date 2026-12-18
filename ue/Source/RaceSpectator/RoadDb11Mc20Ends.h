@@ -31,7 +31,7 @@ namespace EuroRoad
     {
         for(bool Inside:{false,true})
             M.Patch(6,36,[&](int J,int K){
-                const double T=2.*PI*(Inside?K:35-K)/36.;
+                const double T=2.*PI*(Inside?35-K:K)/36.;
                 const double F=Inside?.78+.12*(5-J)/5.:.90+.10*FMath::Sin(PI*J/10.);
                 return Centre+FVector(D*J/5.,Ry*FMath::Cos(T)*F,Rz*FMath::Sin(T)*F);
             },Inside?LensDark:Edge,true);
@@ -170,5 +170,3 @@ namespace EuroRoad
         }
     }
 }
-
-
