@@ -6,7 +6,6 @@ are frozen historic analytical correspondences, not a restatement of a current d
 from pathlib import Path
 import subprocess
 import argparse, json, math, shutil, tempfile
-from pathlib import Path
 args=argparse.ArgumentParser(description=__doc__)
 args.add_argument('--compiler',help='C++17 compiler (cl in a VS developer prompt, clang++ or g++)')
 args.add_argument('--dump',type=Path,help='optional output of the compile-time mesh witness')
@@ -50,9 +49,15 @@ shim+=r'''int main(){GM c;c.ZrFrontFascia();c.ZrFrontSplitter();
 for(int k=0;k<c.M.P.Num();k++){auto p=c.M.P[k],n=c.M.N[k];printf("v %.6f %.6f %.6f %d %.5f %.5f %.5f\n",p.X,p.Y,p.Z,c.M.C[k],n.X,n.Y,n.Z);}
 for(int k=0;k<c.M.I.Num();k+=3)printf("f %d %d %d\n",c.M.I[k],c.M.I[k+1],c.M.I[k+2]);
 for(double a:{-1.,-.604,-.481,0.})for(double h:{0.,.006,.498,.75,1.}){auto p=c.ZrMouth(a,h);printf("m %.3f %.3f %.7f %.7f %.7f\n",a,h,p.X,p.Y,p.Z);}
+// End rows collapse to a *single bonded point*, not a conveniently nearest optical vertex.
+for(double sign:{-1.,1.}){
+ const auto& L=c.ZrFrontLightRows[UE_ARRAY_COUNT(c.ZrFrontLightRows)-1];
+ auto w=c.ZrLampBounds(L.X); if(std::abs(w.X-w.Y)>1e-9) return 5;
+ auto p=c.Skin(L.X,sign*w.X,1.);printf("ap %.0f %.7f %.7f %.7f\n",sign,p.X,p.Y,p.Z);
+}
 for(double q:{171.,180.,195.,215.,231.7})for(double u:{-.995,-.92,-.5,0.,.5,.92,.995})for(double v:{.01,.15,.65,.85,1.}){auto p=c.Skin(q,u,v);printf("s %.3f %.3f %.3f %.7f %.7f %.7f\n",q,u,v,p.X,p.Y,p.Z);}
 }'''
-(ev/'mesh_fixture.cpp').write_text(shim)
+(ev/'mesh_fixture.cpp').write_text(shim,encoding='utf-8')
 
 cc=args.compiler or shutil.which("cl") or shutil.which("clang++") or shutil.which("g++")
 if not cc: raise SystemExit("Run from the VS x64 Native Tools prompt, or pass --compiler clang++/g++")
@@ -62,9 +67,10 @@ if Path(cc).stem.lower()=='cl':
 else: cmd=[cc,"-std=c++17","-O1","mesh_fixture.cpp","-o",str(exe)]
 subprocess.run(cmd,cwd=ev,check=True);raw=subprocess.check_output([str(exe)],text=True)
 if args.dump:args.dump.write_text(raw,encoding="utf8")
-v=[];mouth={}
+v=[];mouth={};apices={}
 for line in raw.splitlines():
     w=line.split()
+    if w[0]=='ap':apices[float(w[1])]=list(map(float,w[2:]))
     if w[0]=='v':v.append(list(map(float,w[1:4])))
     if w[0]=='m':mouth[tuple(map(float,w[1:3]))]=list(map(float,w[3:]))
 pts={"centre_brow":mouth[0.,1.],"upper_corner":mouth[-1.,1.],"outboard_knee":mouth[-1.,.75],
@@ -92,3 +98,17 @@ for k,cam in enumerate(data["views"]):
     print(f'  {cam["name"]}: {rms(hist):.2f} -> {rms(new):.2f} working px')
     if rms(new)>=rms(hist)*.6 or rms(new)>12:raise SystemExit("Photographic regression in "+cam["name"])
 print("Conditional geometry check only; use the actual editor/package to assess shading, joins and occlusion.")
+
+lamp=json.loads((repo/"docs/road-metrology/r8/zr1-ztk-optical-apex.json").read_text(encoding="utf-8"))
+apex=apices[-1.]; right=apices[1.]
+if math.dist(apex,[right[0],-right[1],right[2]])>1e-5:raise SystemExit("Bonded lens asymmetry")
+if math.dist(apex,lamp['source_apex_cm']['revised'])>.10:raise SystemExit("Bonded apex source drift")
+print("Strict physical apex in cm:",apex)
+for name,row in lamp["holdouts"]["withheld_optical_views"].items():
+    x,y,z,roll,f,cx,cy=row["camera"]
+    cam={"camera_eye_cm":[x,y,z],"aim_cm":[0.,0.,55.],"roll_radians":roll,"focal_px":f,"principal_px":[cx,cy]}
+    pos=proj(apex,cam);err=math.dist(pos,row["lamp_apex_mark"])
+    prior,row_expected=row["baseline_first_final_error_px"][0],row["baseline_first_final_error_px"][-1]
+    # Lock the observed residual, NOT a final release qualification when it remains large.
+    if abs(err-row_expected)>0.3 or err>=prior:raise SystemExit("Independent photo regression in "+name)
+    print(f"  held-out {name}: {prior:.2f} -> {err:.2f} px, non-optical registration; release is separate")

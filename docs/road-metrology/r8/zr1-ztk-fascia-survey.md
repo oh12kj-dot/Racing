@@ -11,7 +11,7 @@ Use the original images at the four working sizes in [the survey](zr1-ztk-fascia
 * [Almost frontal, 840 x 582](https://bringatrailer.com/wp-content/uploads/2025/08/2025_chevrolet_corvette-zr1_IMG_3411-07144.jpeg)
 * [Reserved side view, 839 x 559](https://bringatrailer.com/wp-content/uploads/2025/08/2025_chevrolet_corvette-zr1_334_v202508201245084-17076.jpg)
 
-The first three camera poses and homologous landmarks were fitted jointly, with known wheelbase (272.3 cm), project front/rear track and outer rim diameters, symmetric lip/lamp pairs in the near-frontal view, and a weak overhang prior. Fourteen approximate styling/wheel controls are not a calibrated scan. A second pass sampled the unbroken upper paint/dark boundary at absolute lateral stations 0,12,...,84 cm. Extending a crease behind an occlusion is not an observation. The fourth camera was established from wheels and lamp points only; no bumper vertex was fitted to it. The far lamp edge can be ambiguous even on an unobstructed side photo. Only use that angle as an independent shape check, not as proof of exact intrinsic calibration.
+The first three camera poses and homologous landmarks were fitted jointly, with known wheelbase (272.3 cm), project front/rear track and outer rim diameters, symmetric lip/lamp pairs in the near-frontal view, and a weak overhang prior. These approximate styling/wheel controls are not a calibrated scan. A second pass sampled the unbroken upper paint/dark boundary at absolute lateral stations 0,12,...,84 cm. Extending a crease behind an occlusion is not an observation. The fourth camera was established from wheels and lamp points only; no bumper vertex was fitted to it. The far lamp edge can be ambiguous even on an unobstructed side photo. Only use that angle as an independent shape check, not as proof of exact intrinsic calibration.
 
 | Measurement | Photo estimate | Previous geometry | Revised source mesh |
 |---|---:|---:|---:|
@@ -41,7 +41,7 @@ From a VS x64 Native Tools prompt, run `python tools/audit_zr1_ztk_fascia.py`. A
 
 Seven actual C++ geometry landmarks are independently sampled; five have valid historic counterparts. In particular, the held-out side upper outer corner still misses the picked point by about 13 px, so this is **not** a claim of perfect matching. The directly compiled bumper/splitter geometry has 7,370 source vertices / 10,630 nondegenerate triangles. The 175 direct C++ skin samples agreed with the independent numerical press evaluator to <0.0001 cm.
 
-Additional local checks, not collision proofs: densified mesh against both forward lamp skin and conservative 2.64 cm rear bucket, minimum sampled clearance cheeks 13.43, cross-vane 19.25, fins 20.83, splitter 35.60 cm; outboard blade to swept front tyre cylinder at 141 steer angles from −35 to +35°, 2.34 cm. Deck, end and side panels were checked on separate parameter grids: no new signed surface-normal reversals. Interior projected coordinates of the original round die collapse onto the fillet and are not a volume invertibility certificate.
+Additional local checks, not collision proofs: densified mesh against both forward lamp skin and conservative 2.64 cm rear bucket, minimum sampled clearance cheeks 12.57, cross-vane 17.06, fins 19.20, splitter 40.23 cm; outboard blade to swept front tyre cylinder at 141 steer angles from −35 to +35°, 2.34 cm. Deck, end and side panels were checked on separate parameter grids: no new signed surface-normal reversals. Interior projected coordinates of the original round die collapse onto the fillet and are not a volume invertibility certificate.
 
 ## Separate engine/render acceptance
 Before a desktop promotion, freeze the 24th ROAD model in a single replay, and render both archived and candidate modes from the same high, low, near-frontal and reserved-side cameras plus wheel, occupied-cabin and an unchanged-car control. Fail a view if another vehicle, wall, panel or framing hides the markers, if the rim reference registration is grossly wrong, or if resolution/frame/pose differ. Do **not** infer success from a clean compile.
@@ -50,3 +50,19 @@ Before a desktop promotion, freeze the 24th ROAD model in a single replay, and r
 3. Inspect the fast side/shoulder crop for an above-vane hole interrupted by a painted strut, an exposed open end, a floating root, lamp/cladding clipping or a tyre intersecting the outboard blade. Reject any persistent visible gap between fin and sill/vane as well as any obvious penetration into lamp lenses or tyre. The unchanged car and cockpit are controls, not proofs of exterior fidelity.
 
 Separate candidate only until these views pass. An occluded side, a moving external benchmark or missing independent camera is **unverified**, never a pass.
+
+
+## Optical seat follow-through and independent photographs
+
+The new shoulder changes the world coordinates represented by the developed hood station. Carrying forward the old bonded light tip at developed (211 cm, |u|=.361) put it **46 px from the actual tip in the fitting frontal photo**. Moving only the tip, without re-stamping the adjoining paint, introduced folded surface normals and was discarded. The production part now cuts the complete, bilaterally mirrored aperture at measured longitudinal stations obtained by reconciling the inner and outer visible edges in three photos; its final point is (224.5, .466). The surrounding paint, polycarbonate, bucket, seal and inner guide follow this common continuous carrier. The actual mesh tip is at (207.49, -43.22, 57.36) cm in the axle-midpoint frame.
+
+Actual previous vs revised apex-to-picked-point discrepancies in the three fit views are 30.8/16.0/39.3 vs 0.3/0.9/1.0 working pixels, **not validation**. The previous side camera used lamp endpoints in its pose: it also cannot validate this change.
+
+Two **additional actual photos of the same car not used for lens or bumper fitting** were sealed as measurement checks. On each the visible point is the *forward sharp tip where the black polycarbonate seal meets the paint*, not a projector centre or chrome glint. The working images are 839 px wide. Their cameras use front/rear rims, bonnet badge, door-intake point and A-pillar feet independent of lamp and bumper pixels. [Stored picks, feature projections, original URLs and camera registrations](zr1-ztk-optical-apex.json).
+
+| Independent view (file ending) | Previous | New bumper with previous lamp | New physical aperture |
+|---|---:|---:|---:|
+| [05898, low three-quarter](https://bringatrailer.com/wp-content/uploads/2025/08/334_V202508201245082-05898.jpg) | 41.4 px | 22.2 px | **21.8 px** |
+| [05938, lower front-biased](https://bringatrailer.com/wp-content/uploads/2025/08/334_V2025082012450812-05938.jpg) | 32.5 px | 28.7 px | **3.8 px** |
+
+The first held-out case is **not a close match**: most of its improvement already comes from the bumper. It remains outside the suggested 12 px threshold. A-pillar registration errors up to 12.2 px on that shot, the foreshortened outer rims and input photograph projection prevent attributing all 21.8 px to a particular 3-D axis. The same evidence cannot certify every optical housing detail. Confirm stock/candidate native views separately at pinned replay frames.

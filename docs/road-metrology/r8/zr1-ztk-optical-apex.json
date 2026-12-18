@@ -1,0 +1,262 @@
+{
+  "subject": "Same VIN 2025 Corvette ZR1 ZTK. Working 839px non-optical holds; pixels rather than manufacturer scan data.",
+  "source_apex_cm": {
+    "previous": [
+      210.34,
+      -33.73,
+      56.87
+    ],
+    "first_fascia_with_old_optics": [
+      203.22,
+      -33.73,
+      51.96
+    ],
+    "revised": [
+      207.49,
+      -43.22,
+      57.36
+    ]
+  },
+  "holdout_settings": {
+    "aim": [
+      0,
+      0,
+      55
+    ],
+    "wheelbase_cm": 272.3,
+    "rim_extrema_weight_px": "centres 2.8 front /3 rear; front R/top/bottom 4; rear 5",
+    "styling_marks_weight_px": 3.5,
+    "residual_notes": "Three training cameras fixed for triangulating non-optical holds, then sealed. Fifth/sixth poses fit only wheels, leading intake, A-pillar feet and badge; no fascia or lens marks. Some remote controls disagree by >10 px, so residuals include pose, triangulation, partial rim and click errors."
+  },
+  "holdouts": {
+    "control_world_xyz_cm": {
+      "badge_bottom": [
+        225.9784845384708,
+        -0.04461375984688701,
+        53.36453579802991
+      ],
+      "door_intake_leading_point": [
+        -4.499888879718664,
+        -80.44434527654981,
+        86.00576712390213
+      ],
+      "near_A_outer_lower": [
+        79.89367274580538,
+        -77.18146995129217,
+        81.22785728828305
+      ],
+      "far_A_outer_lower": [
+        136.9529233611439,
+        67.76384911778857,
+        85.23148545429106
+      ]
+    },
+    "training_marks": {
+      "badge_bottom": [
+        [
+          163,
+          337
+        ],
+        [
+          109,
+          330
+        ],
+        [
+          413,
+          320
+        ]
+      ],
+      "door_intake_leading_point": [
+        [
+          689,
+          193
+        ],
+        [
+          555,
+          278
+        ],
+        null
+      ],
+      "near_A_outer_lower": [
+        [
+          593,
+          211
+        ],
+        [
+          436,
+          272
+        ],
+        [
+          668,
+          157
+        ]
+      ],
+      "far_A_outer_lower": [
+        [
+          237,
+          192
+        ],
+        [
+          241,
+          270
+        ],
+        [
+          171,
+          166
+        ]
+      ]
+    },
+    "withheld_optical_views": {
+      "G02": {
+        "view_url": "https://bringatrailer.com/wp-content/uploads/2025/08/334_V202508201245082-05898.jpg",
+        "camera": [
+          287.8237848232937,
+          -261.24301095523964,
+          57.69726281607575,
+          0.02703939196077428,
+          620.78730178052,
+          536.2289637506101,
+          299.36889594271315
+        ],
+        "wheel_observations": [
+          [
+            478,
+            363
+          ],
+          [
+            776,
+            339
+          ],
+          548,
+          284,
+          440,
+          803,
+          281,
+          390
+        ],
+        "nonoptical_marks": {
+          "badge_bottom": [
+            111,
+            301
+          ],
+          "door_intake_leading_point": [
+            649,
+            247
+          ],
+          "near_A_outer_lower": [
+            542,
+            231
+          ],
+          "far_A_outer_lower": [
+            275,
+            230
+          ]
+        },
+        "lamp_apex_mark": [
+          234,
+          292
+        ],
+        "baseline_first_final_projected": [
+          [
+            192.80297092752164,
+            288.21445153084426
+          ],
+          [
+            214.6500228984857,
+            302.8889534383372
+          ],
+          [
+            212.657580239141,
+            287.32497737663556
+          ]
+        ],
+        "baseline_first_final_error_px": [
+          41.370588364331425,
+          22.203398857188574,
+          21.848448864339872
+        ],
+        "body_mark_px_residual": {
+          "badge_bottom": 5.343085534096834,
+          "door_intake_leading_point": 3.8403028500368834,
+          "near_A_outer_lower": 12.163362995624935,
+          "far_A_outer_lower": 7.014147675470645
+        }
+      },
+      "G05": {
+        "view_url": "https://bringatrailer.com/wp-content/uploads/2025/08/334_V2025082012450812-05938.jpg",
+        "camera": [
+          658.3518733045413,
+          -288.4459618299187,
+          57.69848271683114,
+          0.0081848402934646,
+          1558.6328395785688,
+          493.4415082034217,
+          334.6210653166549
+        ],
+        "wheel_observations": [
+          [
+            585,
+            402
+          ],
+          [
+            776,
+            374
+          ],
+          624,
+          323,
+          477,
+          790,
+          314,
+          437
+        ],
+        "nonoptical_marks": {
+          "badge_bottom": [
+            218,
+            336
+          ],
+          "door_intake_leading_point": [
+            661,
+            274
+          ],
+          "near_A_outer_lower": [
+            592,
+            261
+          ],
+          "far_A_outer_lower": [
+            201,
+            259
+          ]
+        },
+        "lamp_apex_mark": [
+          363,
+          326
+        ],
+        "baseline_first_final_projected": [
+          [
+            330.74291953067234,
+            329.9569379979488
+          ],
+          [
+            341.25131665233755,
+            344.75406682706597
+          ],
+          [
+            360.3519368228775,
+            328.7116482673584
+          ]
+        ],
+        "baseline_first_final_error_px": [
+          32.498870729985235,
+          28.717942995816156,
+          3.7901549989281094
+        ],
+        "body_mark_px_residual": {
+          "badge_bottom": 3.7692939827118233,
+          "door_intake_leading_point": 8.447189826912503,
+          "near_A_outer_lower": 8.895200166911792,
+          "far_A_outer_lower": 2.033660900040525
+        }
+      }
+    }
+  }
+}
