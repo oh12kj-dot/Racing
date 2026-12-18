@@ -356,7 +356,7 @@ private:
     int32 LastDropReason=0;                                  // 0 spoken, else PlaySpeech's refusal reason (see voice_drop)
     int64 ClipEndedAt=-3600, LastPassClassAt=-3600;
     bool bClipSeen=false;
-    static bool IsPassClass(ECall Kind) { return Kind==ECall::CastPass || Kind==ECall::CastPassFront || Kind==ECall::LeadChange || Kind==ECall::CastLeadPit ||
+    static bool IsPassClass(ECall Kind) { return Kind==ECall::CastPass || Kind==ECall::CastPassWhere || Kind==ECall::CastPassFront || Kind==ECall::LeadChange || Kind==ECall::CastLeadPit ||
         Kind==ECall::LeadChangeHot || Kind==ECall::CastPassFrontHot || Kind==ECall::CastUpInto; }
     void DropPendingPass(int64 Frame,const TCHAR* Why);
     enum class EBattleBeat : uint8 { None, Closing, Pressure, Alongside, Clear, Passed };

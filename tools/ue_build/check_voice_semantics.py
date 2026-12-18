@@ -351,7 +351,7 @@ def validate_broadcast(data, indices):
             spacing = FILL_SPACING.get(e.get("phase"), 40)
             assert last_fill is None or tick - last_fill >= spacing * 60, ("quiet fills too close", e)
             last_fill = tick
-        if e.get("slot", -1) >= 0:
+        if 0 <= e.get("slot", -1) < 210:   # 210+ are place labels, checked by validate_where
             facts = [f for f in data["voice_compose"] if f["tick"] == tick]
             assert len(facts) == 1 and facts[0]["slot"] == e["slot"], ("composed number without its fact", e)
             slot, value = e["slot"], facts[0]["value"]
@@ -401,6 +401,8 @@ def validate_where(data, indices):
         cue = name[e["cue"]]
         if cue in pass_cues or cue.startswith("LeadChange"):
             stats["pass_lines"] += 1
+            stats["lead_pit"] += cue == "CastLeadPit"
+            stats["valid_evidence"] += bool(wheres.get((e["tick"], e["car"])) and wheres[(e["tick"], e["car"])][-1]["valid"])
         rows = wheres.get((e["tick"], e["car"]), [])
         f = e.get("follow", -1)
         if cue == "CastPassWhere":

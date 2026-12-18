@@ -2763,10 +2763,12 @@ bool FRaceAudio::PlayPass(int32 Car,int32 Opp,int64 Frame,const FSimFrame& B,dou
     const ECall WhyCues[4]={ECall::Count,ECall::CastWhyBrake,ECall::CastWhyExit,ECall::CastWhyTow};
     const auto WhyFollow=[&]()->ECall{ return E.Why>0 && HasCue(WhyCues[E.Why],BroadcastMask) ? WhyCues[E.Why] : ECall::Count; };
     const uint32 Position=B.Status[Car].position;
-    if(Position<=3)
+    const ECall Front=HotOr(ECall::CastPassFrontHot,ECall::CastPassFront,GapSeconds<(RacePhase==EPhase::Closing ? .9 : .6),Frame);
+    if(Position<=3 && !(Front==ECall::CastPassFront && E.bValid))
     {
+        // The hot line keeps its shout; the plain front-running line gives way to the one that says where.
         FParts Hot; Hot.Follow=WhyFollow(); Hot.Car2=Opp;
-        return PlayComposed(HotOr(ECall::CastPassFrontHot,ECall::CastPassFront,GapSeconds<(RacePhase==EPhase::Closing ? .9 : .6),Frame),2,Frame,Car,Hot);
+        return PlayComposed(Front,2,Frame,Car,Hot);
     }
     if(E.bValid && RaceRoster::Find(Car) && HasCue(ECall::CastPassWhere,BroadcastMask))
     {
@@ -3116,6 +3118,7 @@ bool FRaceAudio::DispatchTopics(int64 Frame,const FSimFrame& B,int32 Lead,uint32
         Parts.bYield=true; Parts.Topic=Topic;
         if(!HasCue(Cue,BroadcastMask) || !PlayComposed(Cue,1,Frame,Car,Parts)) return false;
         TopicAt[Topic]=LastFillAt=Frame; ++TopicUses[Topic];
+        if(Cue==ECall::CastGapDown || Cue==ECall::CastGapUp) TraceFact(Frame,Cue,Car,Parts.Slot,Value);
         if(!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty())
             VoiceTrace+=FString::Printf(TEXT("voice_topic tick=%lld topic=%d corner=%d air_car=%d air_s=%.1f value=%.2f\n"),
                 Frame,Topic,Corner,OnAir.Car+1,OnAir.Car>=0 && OnAir.Car<Cars ? B.Status[OnAir.Car].s : -1.,Value);
