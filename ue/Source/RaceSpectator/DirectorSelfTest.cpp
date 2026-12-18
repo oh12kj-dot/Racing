@@ -272,7 +272,7 @@ TArray<TPair<FString, bool>> RunDirectorSelfTest()
 			return X.D.UpdateWith(In, C);
 		};
 		FDirectorInput Ask;
-		Ask.Request = {7, INDEX_NONE, 75.0, true, 1};
+		Ask.Request = {7, INDEX_NONE, INDEX_NONE, 75.0, true, 1};
 		FRaceDirectorV1 Builder;
 		const auto Built = Builder.BuildCandidates(Ask);
 		const FCand* Call = Built.FindByPredicate([](const FCand& C) { return C.Kind == EStory::Call; });
@@ -284,7 +284,7 @@ TArray<TPair<FString, bool>> RunDirectorSelfTest()
 		R.Add({TEXT("call_min_shot"), bNo && bYes});
 
 		const FCand Pass = Cand(EStory::Pass, TEXT("pass:0"), 3, 70.0, true);
-		const FDirectorLock Lock{0, INDEX_NONE, 20.0};
+		const FDirectorLock Lock{0, INDEX_NONE, INDEX_NONE, 20.0};
 		FRun Y;
 		Y.Step(0.0, {Leader});
 		bool bCutAway = false;
@@ -311,15 +311,15 @@ TArray<TPair<FString, bool>> RunDirectorSelfTest()
 			return X.D.Shot().Story;
 		};
 		FRun P;
-		R.Add({TEXT("call_takes_due_cut"), AtMax(P, Leader, Battle, {}) == TEXT("call:2")});
+		R.Add({TEXT("call_takes_due_cut"), AtMax(P, Leader, Battle, {0, INDEX_NONE, INDEX_NONE, 0.0}) == TEXT("call:2")});
 		FRun Q;
-		R.Add({TEXT("call_waits_for_urgent"), AtMax(Q, Cand(EStory::Battle, TEXT("battle:1-2"), 2, 70.0, true), Battle, {}) == TEXT("battle:1-2")});
+		R.Add({TEXT("call_waits_for_urgent"), AtMax(Q, Cand(EStory::Battle, TEXT("battle:1-2"), 2, 70.0, true), Battle, {0, INDEX_NONE, INDEX_NONE, 0.0}) == TEXT("battle:1-2")});
 		FRun S;
 		FCand Swap = Cand(EStory::Pass, TEXT("pass:1"), 3, 30.0);
 		Swap.bSwapWindow = true;
-		R.Add({TEXT("call_waits_for_swap"), AtMax(S, Swap, Battle, {}) == TEXT("pass:1")});
+		R.Add({TEXT("call_waits_for_swap"), AtMax(S, Swap, Battle, {0, INDEX_NONE, INDEX_NONE, 0.0}) == TEXT("pass:1")});
 		FRun L;
-		R.Add({TEXT("call_waits_for_lock"), AtMax(L, Leader, Battle, {0, INDEX_NONE, 20.0}) == TEXT("leader")});
+		R.Add({TEXT("call_waits_for_lock"), AtMax(L, Leader, Battle, {0, INDEX_NONE, INDEX_NONE, 20.0}) == TEXT("leader")});
 		FRun A;
 		A.Step(0.0, {Cand(EStory::Battle, TEXT("battle:7-8"), 8, 30.0)});
 		A.Run(1.0 / 60.0, 5.0, {Cand(EStory::Battle, TEXT("battle:7-8"), 8, 30.0)});
@@ -357,13 +357,13 @@ TArray<TPair<FString, bool>> RunDirectorSelfTest()
 		const FCand OnPass = Cand(EStory::Pass, TEXT("pass:2"), 2, 60.0, true);
 		const FCand Low = Cand(EStory::Call, TEXT("call:5"), 7, 74.0, true);
 		const FCand Weighty = Cand(EStory::Call, TEXT("call:6"), 7, 75.0, true);
-		R.Add({TEXT("low_call_keeps_pair"), !Takes(Pair, Low, {}) && Takes(Pair, Weighty, {})});
-		R.Add({TEXT("low_call_keeps_pass"), !Takes(OnPass, Low, {}) && Takes(OnPass, Weighty, {})});
+		R.Add({TEXT("low_call_keeps_pair"), !Takes(Pair, Low, {0, INDEX_NONE, INDEX_NONE, 0.0}) && Takes(Pair, Weighty, {0, INDEX_NONE, INDEX_NONE, 0.0})});
+		R.Add({TEXT("low_call_keeps_pass"), !Takes(OnPass, Low, {0, INDEX_NONE, INDEX_NONE, 0.0}) && Takes(OnPass, Weighty, {0, INDEX_NONE, INDEX_NONE, 0.0})});
 		FCand Swapping = Cand(EStory::Pass, TEXT("pass:3"), 3, 70.0, true);
 		Swapping.Car2 = 4;
 		Swapping.bSwapWindow = true;
-		R.Add({TEXT("swap_beats_pair"), Takes(Pair, Swapping, {}) && !Takes(Pair, Swapping, {0, 1, 20.0})
-			&& !Takes(Cand(EStory::Incident, TEXT("inc:0"), 2, 90.0, true), Swapping, {})});
+		R.Add({TEXT("swap_beats_pair"), Takes(Pair, Swapping, {0, INDEX_NONE, INDEX_NONE, 0.0}) && !Takes(Pair, Swapping, {0, 1, INDEX_NONE, 20.0})
+			&& !Takes(Cand(EStory::Incident, TEXT("inc:0"), 2, 90.0, true), Swapping, {0, INDEX_NONE, INDEX_NONE, 0.0})});
 	}
 	return R;
 }
