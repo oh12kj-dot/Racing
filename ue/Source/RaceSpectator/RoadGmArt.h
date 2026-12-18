@@ -69,12 +69,22 @@ struct FGmRoadCoach
         const double A=FMath::Abs(U),T=FMath::Abs(Q);
         const bool Front=Q>0.;
         const double End=Front?Nose:Tail, E=Ease((T-Axle-36.)/(End-Axle-36.));
-        const double Roll=(Front?(Zr?24.:13.):(Zr?18.:15.))*Sq(Sq(A))
+        const double Roll=(Front?(Zr?24.:13.):(Zr?24.5:20.8))*Sq(Sq(A))
             +3.*Sq(V-.59)+4.*Bell((A-.9)/.25)*Sq(1.-V);
         const double Shoulder=Bell(Q/(Zr?95.:118.))*(
             -2.5*Bell((V-.44)/.27)+2.0*Bell((V-.14)/.14));
-        const double Side=F.W-5.*Sq(1.-V)+Shoulder*Sq(A);
-        return {Q-FMath::Sign(Q)*E*Roll,U*Side,FMath::Lerp(Bottom(),DeckZ(Q,U),V)};
+        // The rear end is a drawn buck with a shoulder, licence well and
+        // turned undertray, not an extruded square wall across the width.
+        // Using one formed skin keeps fascia, sides and fitted modules joined.
+        const double Bay=Front?0.:(Zr?6.0:4.8)*Ease((.407-A)/.105)*
+            Ease((V-.432)/.095)*Ease((.744-V)/.079);
+        const double Tray=Front?0.:(Zr?6.6:5.9)*Sq(1.-V)*(.86+.14*A)
+            +(Zr?1.4:1.9)*Bell((V-.391)/.075)*Bell((A-.63)/.24);
+        const double Rise=Front?0.:E*(Zr?.031:.015)*(1.-Sq(A))*
+            Bell((V-.37)/.20)*Ease(V/.27)*Ease((1.-V)/.47);
+        const double Tuck=Front?0.:E*(Zr?5.7:5.1)*Sq(A)*Sq(1.-V);
+        const double Side=F.W-5.*Sq(1.-V)+Shoulder*Sq(A)-Tuck;
+        return {Q-FMath::Sign(Q)*E*(Roll+Bay+Tray),U*Side,FMath::Lerp(Bottom(),DeckZ(Q,U),V+Rise)};
     }
     template<class F>
     void Surface(FMesh& D,EPressFace Face,int R,int C,F At,FColor Color,bool Loop=false)
@@ -120,9 +130,11 @@ struct FGmRoadCoach
         }
         else if(Zr && F.Kind==2)
         {
-            // C8 chevron lens: shorter upper outline, broad lower return.
-            U+=Side*.19*V*(1.-Sq(U));
-            V*=.91+.075*A;
+            // The exact C8 unit is one tapered housing with two chevrons,
+            // not four separate camera-sized rounded rectangles.
+            U-=Side*.12*V*(1.-Sq(U));
+            V*=.86+.110*A;
+            V+=.08*Sq(U)*(1.-Sq(V));
         }
         return {U,V};
     }
@@ -243,8 +255,22 @@ struct FGmRoadCoach
                         if(Zr)
                         {
                             const double S=FMath::Sign(F.U);
-                            Ink(-.74*S,-.44,.27*S,-.44); Ink(.27*S,-.44,.69*S,.38);
-                            Ink(-.80*S,.42,.69*S,.38);
+                            for(double Centre:{-.437,.434})
+                            {
+                                const auto U=[&](double A0){return S*(Centre+A0);};
+                                Ink(U(-.37),-.54,U(.16),-.50);
+                                Ink(U(.16),-.50,U(.34),-.30);
+                                Ink(U(.34),-.30,U(.42),.06);
+                                Ink(U(.42),.06,U(.31),.42);
+                                // Reverse/reflective optics occupy the
+                                // separate upper bay behind the red lens.
+                                for(int J=0;J<6;++J)
+                                {
+                                    const double T0=-.333+J*.092,T1=T0+.072;
+                                    Optics.Reflectors.Line(Rim(U(T0),.48)+X*1.11,
+                                        Rim(U(T1),.48)+X*1.11,N,.65,Steel);
+                                }
+                            }
                         }
                         else
                         { Ink(-.69,-.48,.69,-.48); Ink(.69,-.48,.78,.31);
@@ -608,10 +634,10 @@ struct FGmRoadCoach
         // Four open exhaust bores; C8 grouped amidships, ZL1 spread.
         for(double S:{-1.,1.}) for(int J=0;J<2;++J)
         {
-            const double Y0=S*((Zr?5.8:52.9)+J*(Zr?10.3:11.1));
-            const double Z0=Zr?20.1:18.9;
+            const double Y0=S*((Zr?6.62:52.9)+J*(Zr?12.84:11.1));
+            const double Z0=Zr?23.0:18.9;
             const double Q=Skin(-Tail,Y0/Body(-Tail).W,0.).X+1.5;
-            const double R=Zr?4.57:4.78;
+            const double R=Zr?5.12:4.78;
             M.Mouth({Q+.9,R+.58,Z0-R-.58,Z0+R+.58,Y0},{Q-.55,R,Z0-R,Z0+R,Y0},
                 {Q+9.,R-.25,Z0-R+.25,Z0+R-.25,Y0},Steel,.91);
         }
@@ -731,13 +757,18 @@ struct FGmRoadCoach
             // The broad C8 rear heat outlets cannot share the light-pair
             // separator: its old 0.61 cut fell through the hole, folding
             // the surrounding face. Partition each row by its own ports.
-            Bumper(false,{0.,.227,.455},{-1.,-.285,.285,1.},
-                {{0.,.112,.257,.091,0.,.49,3}});
+            Bumper(false,{0.,.375,.455},{-1.,-.337,.337,1.},
+                {{0.,.127,.306,.115,0.,.51,3}});
             Bumper(false,{.455,.718},{-1.,-.285,.285,1.},
-                {{-.713,.573,.198,.078,.09,.52,0},{.713,.573,.198,.078,-.09,.52,0}});
-            Bumper(false,{.718,1.},{-1.,-.61,-.285,.285,.61,1.},
-                {{-.777,.854,.139,.091,-.20,.54,2},{-.447,.853,.142,.096,-.17,.53,2},
-                 {.447,.853,.142,.096,.17,.53,2},{.777,.854,.139,.091,.20,.54,2}});
+                {{-.713,.573,.208,.081,.09,.49,0},{.713,.573,.208,.081,-.09,.49,0}});
+            Bumper(false,{.718,1.},{-1.,-.390,.390,1.},
+                {{-.696,.852,.263,.100,-.12,.46,2},{.696,.852,.263,.100,.12,.46,2}});
+            for(int J=0;J<24;++J)
+            {
+                const auto P=[&](int K){return Skin(-Tail,FMath::Lerp(-.285,.285,K/24.),.947)-X*.20;};
+                M.Line(P(J),P(J+1),-X,.40,Black);
+                Stop.Line(P(J),P(J+1),-X,.34,Hot);
+            }
             DeckTile(FrontFoot,135.,-1.,1.);
             DeckTile(135.,173.,-1.,-.60);
             DeckTile(135.,173.,.60,1.);
