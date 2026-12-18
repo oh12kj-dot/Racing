@@ -86,7 +86,7 @@ namespace EuroRoad
     // Side aperture is expressed with the side wall's own Z coordinate.
     // The true rear-side air throat is inside the continuous carbon sill;
     // it is neither the full dark rocker nor one floating black oval.
-    inline constexpr FLandmark McIntake[]={{-91.,.039,.043},{-87.,.043,.080},
+    inline constexpr FLandmark McIntake[]={{-90.,.037,.040},{-87.,.043,.080},
         {-79.,.045,.128},{-67.,.062,.196},{-55.,.083,.252},{-47.,.104,.226},
         {-41.,.139,.179},{-38.,.156,.160}};
     inline constexpr FLandmark McQuarterDuct[]={{-116.,.85,.864},{-111.,.832,.90},{-101.,.846,.941},{-91.,.88,.931},{-86.,.902,.907}};
