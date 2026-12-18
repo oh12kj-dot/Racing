@@ -112,7 +112,13 @@ namespace EuroRoad
         {
             using C=HeroRoad::FCanopy;
             const BodyBuck::TStation<C> At(RoofRows,NR,Q);
-            const double Foot=At.Read(&C::Foot), Top=At.Read(&C::Top), H=At.Read(&C::Height);
+            const double Foot=At.Read(&C::Foot), H=At.Read(&C::Height);
+            // DB11's narrow rear rail opens into a strongly splayed, deep
+            // flying buttress. Shape the blade instead of painting over
+            // the too-wide side glazing. No shift at the lower deck bond
+            // or the forward windscreen points.
+            const double DbRearDraw=Mc?0.:Bell((Q+96.)/39.8)*Ease((-Q-20.)/36.);
+            const double Top=At.Read(&C::Top)-12.20*DbRearDraw;
             const double A=FMath::Abs(U), Side=U<0.?-1.:1.;
             const double Crown=(4.2+(Mc?1.9:.68)*Bell((Q-26.)/28.))*
                 Ease((Q-RearEdge)/24.)*Ease((FrontEdge-Q)/27.);
@@ -135,7 +141,12 @@ namespace EuroRoad
             const FVector B(Q+Curve,Side*Top,H-Crown);
             const FVector A0=FMath::Lerp(Point(Q,Side*Foot*.72/S.W,1.0),B,Run);
             const double T=(A-Rail)/(1.-Rail);
-            return FMath::Lerp(A0,Bond,T)+FVector(0.,Side*2.35,1.75)*FMath::Sin(PI*T)*Run;
+            if(DbRearDraw<=1.e-12)
+                return FMath::Lerp(A0,Bond,T)+FVector(0.,Side*2.35,1.75)*FMath::Sin(PI*T)*Run;
+            const double WingT=.085*T+.915*FMath::Pow(T,1.+6.50*DbRearDraw);
+            FVector P=FMath::Lerp(A0,Bond,T);
+            P.Y=FMath::Lerp(A0.Y,Bond.Y,WingT);
+            return P+FVector(0.,Side*2.35,1.75)*FMath::Sin(PI*T)*Run;
         }
     };
 }
