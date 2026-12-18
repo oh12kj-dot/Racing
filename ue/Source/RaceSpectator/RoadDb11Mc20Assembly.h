@@ -89,7 +89,7 @@ namespace EuroRoad
                 // MC20 door ends at the thin post. The white sail behind
                 // the post remains a closed body panel, not a second window.
                 Pane(M,S.RearEdge,BackHeader,.746,1.,Paint,36);
-                Pane(M,BackHeader,B,.746,.965,Paint,25);
+                Pane(M,BackHeader,B,.746,1.,Paint,25);
             }
             else
             {
@@ -102,7 +102,7 @@ namespace EuroRoad
             Pane(M,B,A,.723,.965,Under,17);
             Pane(Glass,A,FrontHeader,.746,.965,GlassTone);
             Pane(M,A,FrontHeader,.723,.746,Mc?Carbon:Matrix,25);
-            Pane(M,BackHeader,FrontHeader,.965,1.,Matrix,39);
+            Pane(M,Mc?B:BackHeader,FrontHeader,.965,1.,Matrix,39);
             if(!Mc)
             {
                 // Follow the continuous sill and C-pillar with cut French
