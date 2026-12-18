@@ -126,7 +126,17 @@ struct FShot
 	EBroadcastRig BroadcastRig = EBroadcastRig::Traditional;
 	int32 FocusCar = INDEX_NONE;
 	int32 FocusRival = INDEX_NONE;
+	// Sightline (docs/camera-sightline.md): the lift [cm] a fixed rig needs so its view of the car(s) stays
+	// clear of walls and hills over the look-ahead path of this shot. 0 when no sight query is installed.
+	double SightLiftCm = 0.0;
+	// No fixed rig can see the subject over the shot's path (docs/camera-sightline.md): the traditional shot starts on the
+	// inboard eyes and stays there, instead of cutting from the rig to them part-way through.
+	bool bInboardEye = false;
 };
+
+/** The lift [cm] the eye of rig Rig (of the given broadcast kind) needs to see Car (and Car2) over the
+ *  look-ahead path starting at race time T; 0 = the view is clear. Installed by the game mode. */
+using FRigSightFn = TFunction<double(int32 Rig, EBroadcastRig Kind, int32 Car, int32 Car2, double T)>;
 
 /** What the game mode drives: director v0 or v1. */
 class IRaceDirector
@@ -141,6 +151,8 @@ public:
 	virtual const FShot& Shot() const = 0;
 	virtual const FShot& Previous() const = 0;
 	virtual bool LastCutCounted() const = 0;
+	/** Optional: lets rig choice avoid walls and hills between a rig and the car (null = rig by arc length only). */
+	virtual void SetRigSight(FRigSightFn) {}
 };
 
 /**
@@ -177,6 +189,15 @@ public:
 	int32 PickRig(double CarS) const;
 	bool RigLost(int32 Rig, double CarS) const;
 
+	void SetRigSight(FRigSightFn Fn) override { RigSight = MoveTemp(Fn); }
+	bool HasRigSight() const { return static_cast<bool>(RigSight); }
+	struct FRigChoice { int32 Rig = INDEX_NONE; double LiftCm = 0.0; };
+	/** PickRig, but when the rig it would pick has its view of the car(s) blocked, the clearest of the rigs the car
+	 *  is driving towards (30 to 400 m ahead) wins. A clear rig is never replaced, so unobstructed shots are unchanged. */
+	FRigChoice PickRigSighted(double CarS, int32 Car, int32 Car2, EBroadcastRig Kind, double T) const;
+	/** A different rig must save at least this much lift [cm] to replace the arc-length pick. */
+	static constexpr double SightGainCm = 30.0;
+
 private:
 	struct FWant { int32 Car = INDEX_NONE; int32 Priority = 0; FString Reason; };
 	bool Decide(const FDirectorInput& In);
@@ -190,6 +211,7 @@ private:
 
 	TArray<double> RigS;
 	double LapLength = 1.0;
+	FRigSightFn RigSight;
 	FShot Current;
 	FShot Prev;
 	bool bHasShot = false;

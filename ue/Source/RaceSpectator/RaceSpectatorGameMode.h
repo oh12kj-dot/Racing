@@ -207,6 +207,9 @@ private:
 	float InstantReplayFocal = 45.f;
 	double InstantReplayNextSample = 0.;
 	void AimCamera(float DeltaSeconds, bool bSnap);
+	/** Lift [cm] a fixed rig eye needs to see Car (and Car2) over the look-ahead path of a shot (docs/camera-sightline.md). */
+	double SightLift(const FVector& Eye, int32 Rig, int32 Car, int32 Car2, double T, double* OutRoad = nullptr) const;
+	void RecordSightSample(const FShot& Shot, const FVector& CarLoc, bool bTwo, double RaceDt);
 	bool IsOnScreen(int32 Car) const;
 	void TrackPassVisibility();
 	void ScanIncidents();
@@ -436,9 +439,17 @@ private:
 	double VenueCameraLift = 0.0;
 	bool bVenueBaseEye = false;
 	bool bVenueSight = false;
+	bool bRigSight = true;         // rig choice and tripod lift look along the shot's path (-SimAppNoRigSight = old behaviour)
+	FString SightReportPath;       // -SimAppSightReport=: per-frame line of sight of the shot on air
+	FString SightReportRows;
+	FString SightQueryRows;
+	double SightMsTotal = 0.0, SightMsMax = 0.0; // cost of the sight queries at the cuts (-SimAppSightReport)
+	int32 SightQueries = 0;
 	TArray<FVector> RigLoc;        // UE cm
 	TArray<FVector> LowRigLoc;
 	FVector BroadcastEye = FVector::ZeroVector;
+	mutable TMap<uint64, float> RoadEnvelopeCache; // SightLift: need over the whole road width per rig eye and 10 m station
+	double BroadcastSightLift = 0.0; // cm the fixed rig's eye stands above its rig (cut-time lift plus the mast's later rise)
 	FRotator BroadcastAim = FRotator::ZeroRotator;
 	float BroadcastStartFocal = 35.f;
 	RaceCameraStabilizer::FOperator StableCameraOperator;

@@ -1,0 +1,27 @@
+build=package_Shipping_2367923300af44bdb01d2e25518966de seed=1812594830 variant=base (-SimAppNoRigSight) run=1x nullrhi waitplay:430 window=--until 430
+== r4/base_830.csv: 38731 frames, 427.0 race s, 87 shots
+kind       rig               sec  hidden s  hidden %  >100cm s
+chase      -                49.3       0.0      0.00       0.0
+heli       -                15.3       0.0      0.00       0.0
+trackside  grid              3.0       0.0      0.00       0.0
+trackside  long_lens       347.2      30.9      8.89      27.4
+trackside  low_fixed        12.2       4.4     36.34       0.0
+trackside shots: 74 (pair 64); with hidden time 20; with >=1 s hidden span 15; pair shots with hidden time 18; longest hidden span 3.75 s
+longest hidden runs (race_s, len s, rig kind, rig, car, car2, peak need cm):
+    352.17  3.75 long_lens    15  19  23    3650
+     75.88  3.33 long_lens    14   2   1    1320
+    333.16  3.10 long_lens    15   8   6    3557
+    248.73  3.08 long_lens    15   5   3    3600
+    382.93  2.40 long_lens     7   3   6     535
+    349.80  2.36 long_lens    14  15  18     892
+    167.48  1.94 long_lens    15   9  10    1233
+    162.50  1.88 long_lens    15   6   4    2546
+    174.21  1.80 long_lens    15  16  13    2567
+    141.15  1.78 low_fixed     9   3   8       8
+     38.89  1.62 low_fixed     5  23  -1      52
+    386.34  1.46 long_lens     7   9   7     522
+    341.55  1.38 long_lens    15  14  12    2207
+    159.98  1.14 long_lens    15   1   0    1273
+fixed-rig shots 73; eye rises more than 100 cm part-way through the shot: 0 (largest 0 cm, largest in 0.5 s 0 cm)
+
+sight query cost: queries=0 total_ms=0.000 max_ms=0.000

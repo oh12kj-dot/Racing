@@ -1,0 +1,14 @@
+build=package_Shipping_2367923300af44bdb01d2e25518966de seed=1812594830 variant=fixed run=1x nullrhi waitplay:430 window=--until 430
+== r4/fixed_830.csv: 38958 frames, 427.0 race s, 87 shots
+kind       rig               sec  hidden s  hidden %  >100cm s
+chase      -                49.3       0.0      0.00       0.0
+heli       -                15.3       0.0      0.00       0.0
+trackside  grid              3.0       0.0      0.00       0.0
+trackside  long_lens       289.1       0.0      0.00       0.0
+trackside  low_fixed         3.0       0.0      0.00       0.0
+trackside  traditional      67.3       0.0      0.00       0.0
+trackside shots: 74 (pair 64); with hidden time 0; with >=1 s hidden span 0; pair shots with hidden time 0; longest hidden span 0.00 s
+longest hidden runs (race_s, len s, rig kind, rig, car, car2, peak need cm):
+fixed-rig shots 61; eye rises more than 100 cm part-way through the shot: 0 (largest 0 cm, largest in 0.5 s 0 cm)
+
+sight query cost: queries=83 total_ms=68.174 max_ms=5.708

@@ -1,5 +1,11 @@
 # HANDOFF.md — 現在状態
 
+## 中継カメラの視線確保（2026-12-19、ブランチ `fix/broadcast-improvements-d3`、未コミット）
+- trackside の固定リグ（LongLens/LowFixed）で手前の壁に車が隠れる問題を修正。詳細・結果・証拠は [docs/camera-sightline.md](docs/camera-sightline.md)。レビュー必須指摘（F1: 三脚がショット途中で 301→1304 cm に急上昇、D1〜D3: 文書の事実誤り）を反映済み。F1 の原因は、予測が「車の今の横位置 ±3 m」だけを持ち上げに使い、道路全幅は判定専用だったこと。切り替え時の持ち上げを「道路の全幅と縁の外 1 m（10 m 刻みの包絡、保持）」と「車の線」の最大にし、インナー視点の 2 台入りも 2 台目を判定に入れた。
+- 同一ビルド `package_Shipping_2367923300af44bdb01d2e25518966de` の 4 seed（1812594824/826/828/830）で、隠れ 31.9〜44.3 s → 0 s、1 秒以上の隠れ 11〜18 件 → 0、三脚の途中上昇（100 cm 超）0 件（旧最終ビルドは 5〜6 件、最大 1003 cm）、カット数・3 秒未満カット 0 は不変、`-SimAppDirectorTest` 29 件合格、seed 826 は 3 回でカットのログ一致。A/B は `-SimAppNoRigSight`、レポートは `-SimAppSightReport=<csv>` と `tools/camera_sight_report.py`。
+- 代償: Traditional（内側視点）が trackside の 9.5〜22.6 %、切り替え時の三脚が最初から高い（500 cm 超 26 %、1000 cm 超 9 %、最大 1395 cm）。`RigLiftCapCm`（1400）を下げると高い三脚が減る代わりに Traditional が増える（好みの判断）。seed 1812594824 は負荷で再生が 1 倍速より速くなり結果が揺れる（この変更とは無関係、変更前でも同様）。
+- 未コミットの変更: `RaceDirector.h/.cpp`、`RaceDirectorV1.h/.cpp`、`RaceCameraStabilizer.h`、`RaceSpectatorGameMode.h/.cpp`、`DirectorSelfTest.cpp`、`docs/camera-sightline.md`、`docs/evidence/camera-sightline/`（画像 10 対は `images/`、集計は `runs/final/`）、`tools/camera_sight_report.py`。手動カメラの操作は実機未確認。独立レビュー（別の Opus）は未実施。
+
 ## フォトリアル化 A〜H（進行中、2026-12-18）
 - ユーザー指示「A-Hを順に進めてください」。A（構造物テクスチャマテリアル `M_AoyamaStructure`）実装・検証済み（コミット対象、master 上）。詳細は [docs/spectator-photoreal-grade.md](docs/spectator-photoreal-grade.md) の末尾。
 - A の変更: `tools/ue_python/build_aoyama_structure.py`（新規）、`tools/ue_build/distribution.json`、`tools/ue_python/build_distribution_assets.py`、`ue/Source/RaceSpectator/VenueFacilities.cpp`、`ue/Source/RaceSpectator/TrackMesh.cpp`。検証: Shipping QA `target/app1/package_Shipping_4b820ceef99c4ca7b0db16e6243abc53`、画像 `target/photo-test/structure/{views2,close2,rain}`、性能 `target/photo-test/structure/perf2`（GPU p95 8.40 ms）、`cargo test --release` exit 0。Opus 独立レビューは Opus サブエージェント利用不可のため未実施。

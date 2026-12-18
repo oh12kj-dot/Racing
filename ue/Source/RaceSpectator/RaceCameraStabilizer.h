@@ -12,7 +12,9 @@ namespace RaceCameraStabilizer
 		if (A.Kind != B.Kind || A.Cam != B.Cam || A.BroadcastRig != B.BroadcastRig) return false;
 		if (A.Kind == ECamKind::Trackside &&
 			(A.BroadcastRig == EBroadcastRig::LongLens || A.BroadcastRig == EBroadcastRig::LowFixed))
-			return true;
+			// The same tripod keeps its eye for a new subject, unless the new subject needs it raised
+			// higher than it stands (a wall between the eye and the new subject).
+			return B.SightLiftCm <= A.SightLiftCm + 15.0;
 		return A.Car == B.Car;
 	}
 

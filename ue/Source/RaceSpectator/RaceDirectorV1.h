@@ -56,7 +56,15 @@ public:
 	static constexpr double HeliAfterS = 60.0;
 	static constexpr double HeliMinGapS = 120.0;
 
+	// Sightline policy for the fixed broadcast rigs (docs/camera-sightline.md). Only used when the game mode
+	// installs a sight query; without one the rig is picked by arc length alone (the self-tests).
+	static constexpr double LowLiftTolCm = 250.0;   // a low rig lifted more than this is no longer a low shot
+	// The most lift a rig may need at the cut. AimCamera raises a fixed rig by at most 1650 cm; the rest is headroom
+	// for the mast to rise later if a car takes another line than the one predicted.
+	static constexpr double RigLiftCapCm = 1400.0;
+
 	void SetRigs(TArray<double> InRigS, double InLapLength) override { Rigs.SetRigs(MoveTemp(InRigS), InLapLength); }
+	void SetRigSight(FRigSightFn Fn) override { Rigs.SetRigSight(MoveTemp(Fn)); }
 	bool Update(const FDirectorInput& In) override;
 	void SetManual(int32 Car, ECamKind Kind, double T) override;
 	void ClearManual(double T) override;

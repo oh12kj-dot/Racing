@@ -28,6 +28,38 @@ int32 FRaceDirector::PickRig(double CarS) const
 	return Best != INDEX_NONE ? Best : Nearest;
 }
 
+FRaceDirector::FRigChoice FRaceDirector::PickRigSighted(double CarS, int32 Car, int32 Car2, EBroadcastRig Kind, double T) const
+{
+	FRigChoice Out;
+	Out.Rig = PickRig(CarS);
+	if (!RigSight || Out.Rig == INDEX_NONE)
+	{
+		return Out;
+	}
+	Out.LiftCm = RigSight(Out.Rig, Kind, Car, Car2, T);
+	if (Out.LiftCm <= 0.0)
+	{
+		return Out; // the arc-length pick sees the car: nothing changes
+	}
+	// Same window as PickRig (30 to 400 m ahead of the car): the clearest rig wins, a rig must beat the
+	// pick by SightGainCm so near-ties keep the established choice.
+	for (int32 I = 0; I < RigS.Num(); ++I)
+	{
+		const double D = Delta(CarS, RigS[I]);
+		if (I == Out.Rig || D < 30.0 || D > 400.0)
+		{
+			continue;
+		}
+		const double Lift = RigSight(I, Kind, Car, Car2, T);
+		if (Lift < Out.LiftCm - SightGainCm)
+		{
+			Out.Rig = I;
+			Out.LiftCm = Lift;
+		}
+	}
+	return Out;
+}
+
 bool FRaceDirector::RigLost(int32 Rig, double CarS) const
 {
 	// The car is well past the rig: the shot would be its gearbox at a grazing angle.

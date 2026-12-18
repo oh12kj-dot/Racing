@@ -1,4 +1,5 @@
 #include "RaceDirectorV1.h"
+#include "RaceCameraStabilizer.h"
 #include "sim_ffi.h"
 
 // Scripted checks of director v1's cut rules (docs/director-v1.md A12, `-SimAppDirectorTest`).
@@ -364,6 +365,63 @@ TArray<TPair<FString, bool>> RunDirectorSelfTest()
 		Swapping.bSwapWindow = true;
 		R.Add({TEXT("swap_beats_pair"), Takes(Pair, Swapping, {0, INDEX_NONE, INDEX_NONE, 0.0}) && !Takes(Pair, Swapping, {0, 1, INDEX_NONE, 20.0})
 			&& !Takes(Cand(EStory::Incident, TEXT("inc:0"), 2, 90.0, true), Swapping, {0, INDEX_NONE, INDEX_NONE, 0.0})});
+	}
+	// Sightline (docs/camera-sightline.md): rig choice looks at the wall/hill sight query when one is installed.
+	{
+		// The first shot of `Story` with car 0 at s=90 and rigs at 130 (40 m ahead), 300 (210 m) and 560 (470 m,
+		// outside the 30-400 m window). Lift[rig][0] is the lift for a low rig, [1] for any other kind.
+		struct FSightOut { int32 Rig; EBroadcastRig Kind; double Lift; bool bInboard; };
+		const auto Shoot = [](EStory Story, const double (&Lift)[3][2], bool bSight)
+		{
+			FRaceDirectorV1 D;
+			D.SetRigs({130., 300., 560.}, 1200.);
+			if (bSight)
+			{
+				D.SetRigSight([Lift](int32 Rig, EBroadcastRig Kind, int32, int32, double) -> double
+				{
+					return Lift[Rig][Kind == EBroadcastRig::LowFixed ? 0 : 1];
+				});
+			}
+			FDirectorInput In;
+			In.CarS = {90., 70., 50.};
+			In.Order = {0, 1, 2};
+			In.Traffic.SetNum(3);
+			for (int32 I = 0; I < 3; ++I) { In.Traffic[I] = {In.CarS[I], 0., 30., I + 1, SIM_PIT_RACING, SIM_PIT_RACING, true}; }
+			In.T = 0.0;
+			D.UpdateWith(In, {Cand(Story, TEXT("s"), 0, 40.0)});
+			return FSightOut{D.Shot().Cam, D.Shot().BroadcastRig, D.Shot().SightLiftCm, D.Shot().bInboardEye};
+		};
+		const double Clear[3][2] = {{0, 0}, {0, 0}, {0, 0}};
+		const double Walled[3][2] = {{800, 800}, {0, 0}, {0, 0}};
+		const double Soft[3][2] = {{100, 100}, {90, 90}, {0, 0}};
+		const double Shut[3][2] = {{2000, 2000}, {2500, 2500}, {0, 0}};
+		const double LowTall[3][2] = {{400, 0}, {500, 0}, {0, 0}};
+		const FSightOut Plain = Shoot(EStory::Leader, Clear, false);
+		const FSightOut Seen = Shoot(EStory::Leader, Clear, true);
+		R.Add({TEXT("sight_clear_pick_unchanged"), Plain.Rig == 0 && Seen.Rig == 0 && Plain.Kind == EBroadcastRig::LongLens
+			&& Seen.Kind == EBroadcastRig::LongLens && Seen.Lift == 0.0});
+		const FSightOut Wall = Shoot(EStory::Leader, Walled, true);
+		R.Add({TEXT("sight_walled_rig_replaced_by_clear_rig"), Wall.Rig == 1 && Wall.Kind == EBroadcastRig::LongLens && Wall.Lift == 0.0});
+		const FSightOut Near = Shoot(EStory::Leader, Soft, true);
+		R.Add({TEXT("sight_near_tie_keeps_arc_length_rig"), Near.Rig == 0 && Near.Lift == 100.0});
+		const FSightOut Out = Shoot(EStory::Leader, Shut, true);
+		R.Add({TEXT("sight_no_liftable_rig_falls_back_to_traditional"), Out.Rig == 0 && Out.Kind == EBroadcastRig::Traditional && Out.Lift == 0.0 && Out.bInboard
+			&& !Wall.bInboard && !Seen.bInboard});
+		const FSightOut Low = Shoot(EStory::Pack, LowTall, true);
+		const FSightOut LowOk = Shoot(EStory::Pack, Soft, true);
+		R.Add({TEXT("sight_tall_low_rig_becomes_long_lens"), Low.Kind == EBroadcastRig::LongLens && Low.Lift == 0.0
+			&& LowOk.Kind == EBroadcastRig::LowFixed && LowOk.Lift == 100.0});
+		FShot A, B;
+		A.Kind = B.Kind = ECamKind::Trackside;
+		A.BroadcastRig = B.BroadcastRig = EBroadcastRig::LongLens;
+		A.Cam = B.Cam = 3;
+		A.Car = 1;
+		B.Car = 2;
+		const bool bSameLow = RaceCameraStabilizer::SameEye(A, B);
+		B.SightLiftCm = 200.0;
+		const bool bNeedsHigher = !RaceCameraStabilizer::SameEye(A, B);
+		A.SightLiftCm = 300.0;
+		R.Add({TEXT("sight_tripod_moves_only_when_subject_needs_higher_eye"), bSameLow && bNeedsHigher && RaceCameraStabilizer::SameEye(A, B)});
 	}
 	return R;
 }
