@@ -144,9 +144,10 @@ struct FGmRoadCoach
                 }
                 else if(F.H>.12)
                 {
-                    // ZL1 1LE grille narrows toward its lower lip. This is
-                    // the aperture wall, not a masked graphic.
-                    U*=.924+.076*V;
+                    // The 1LE mouth remains tapered but carries farther
+                    // out near its lower shoulder; dress the genuine aperture
+                    // rim rather than scaling the hood, lamp or side intake.
+                    U*=.924+.076*V+.055*Bell((V+.35)/.75);
                 }
             }
             else if(F.Kind==0)
@@ -890,7 +891,7 @@ struct FGmRoadCoach
         else
         {
             Bumper(true,{0.,.088,.720},{-1.,-.652,.652,1.},
-                {{-.822,.378,.150,.190,-.104,.35,0},{0.,.414,.651,.277,0.,.35,0},
+                {{-.822,.378,.150,.190,-.104,.35,0},{0.,.414,.651,.277,0.,.24,0},
                  {.822,.378,.150,.190,.104,.35,0}});
             Bumper(true,{.720,1.},{-1.,-.545,.545,1.},
                 {{0.,.889,.530,.0877,0.,.431,0},
