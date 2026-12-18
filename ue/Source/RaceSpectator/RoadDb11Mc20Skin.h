@@ -55,7 +55,7 @@ namespace EuroRoad
         const HeroRoad::FCanopy* RoofRows;
         int32 N,NR;
         double Front,Rear,Axle,FrontEdge,RearEdge;
-        FSkin(bool In):Mc(In),SideRows(In?McSide:DbSide),RoofRows(In?McRoof:DbRoof),
+        FSkin(bool In):Mc(In),SideRows(In?McSide:DbSide),RoofRows(In?(FParse::Param(FCommandLine::Get(),TEXT("SimAppRoadR8StockRoof"))?McRoofR8Control:McRoof):DbRoof),
             N(In?UE_ARRAY_COUNT(McSide):UE_ARRAY_COUNT(DbSide)),NR(In?UE_ARRAY_COUNT(McRoof):UE_ARRAY_COUNT(DbRoof)),
             Front(SideRows[N-1].X),Rear(SideRows[0].X),Axle(In?135.:140.25),
             FrontEdge(RoofRows[NR-1].X),RearEdge(RoofRows[0].X){}
