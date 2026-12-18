@@ -174,13 +174,24 @@
 
 # 提案 D: 時間帯・太陽バリエーション
 
-## 予定
-- `ue/Source/RaceSpectator/RaceSpectatorGameMode.cpp` で時間帯に応じた太陽高度・方位の変化を追加。
-- 既定は現在の「晴れ」1日パターンを維持し、`-SimAppSunPath=<preset>` でプリセット選択。
-- プリセット候補:
-  1. 朝日（Low Sun、Golden Hour）
-  2. 正午（High Sun、Hard Shadows）
-  3. 夕暮れ（Low Sun、Long Shadows）
+## 実装完了（2026-12-18）
+
+### 変更箇所
+- `ue/Source/RaceSpectator/ClearSkyAppearance.h`：太陽プリセット機能を追加
+- `tools/ue_python/aoyama_environment.py`：Python側の太陽設定をプリセット化
+
+### 機能
+`-SimAppSunPath=<preset>` 引数で時間帯を指定：
+- `morning`：朝日（Low Sun、Golden Hour）、回転(0,-15,111)、強度12.5、色温度5200K
+- `noon`：正午（High Sun、Hard Shadows）、回転(0,-40,111)、強度15.0、色温度5800K
+- `sunset`：夕暮れ（Low Sun、Long Shadows）、回転(0,-33,111)、強度13.9、色温度5500K
+- `default`：デフォルト（現行の晴れパターン）、回転(0,-33,111)、強度13.9、色温度5500K
+
+### 仕様のポイント
+- 太陽の回転は UE の `DirectionalLight` コンポーネントに適用
+- 光強度と色温度も同時に調整
+- 雨天時の太陽設定は `RaceRainAppearance.h` が上書き（Dの変更と衝突なし）
+- 既定モードは現行と同様、明示的な `-SimAppSunPath` が指定された時のみプリセット適用
 
 ---
 

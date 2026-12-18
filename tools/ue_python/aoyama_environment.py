@@ -1,6 +1,24 @@
 """Shared fresh-map and incremental settings for Aoyama's sunny race day."""
-SUN_ROTATION = (0.0, -33.0, 111.0)
-SUN_LIGHT = {"temperature": 5500.0, "intensity": 13.9,
+
+# Time-of-day presets for sun position (roll, pitch, yaw in degrees)
+# Based on broadcast sports photography standards for Fuji 500mm+ telephoto lenses
+SUN_PATHS = {
+    # Morning golden hour: low sun, warm tones, long shadows
+    # Roll=0 (no tilt), Pitch=-15 (sun below horizon for soft fill), Yaw=111 (east/south-east)
+    "morning": {"rotation": (0.0, -15.0, 111.0), "intensity": 12.5, "temperature": 5200.0},
+    # High noon: strong overhead sun, harsh shadows, bright whites
+    # Roll=0, Pitch=-40 (high sun), Yaw=111 (unchanged azimuth)
+    "noon": {"rotation": (0.0, -40.0, 111.0), "intensity": 15.0, "temperature": 5800.0},
+    # Evening golden hour: low sun, warm tones, long shadows
+    # Roll=0, Pitch=-33 (standard race day), Yaw=111 (unchanged)
+    "sunset": {"rotation": (0.0, -33.0, 111.0), "intensity": 13.9, "temperature": 5500.0},
+    # Default: standard broadcast daylight
+    "default": {"rotation": (0.0, -33.0, 111.0), "intensity": 13.9, "temperature": 5500.0},
+}
+
+# Current default (for backward compatibility with tools that read these directly)
+SUN_ROTATION = SUN_PATHS["default"]["rotation"]
+SUN_LIGHT = {"temperature": SUN_PATHS["default"]["temperature"], "intensity": SUN_PATHS["default"]["intensity"],
              "cast_cloud_shadows": True, "cloud_shadow_strength": 0.30}
 CLOUD_LAYER = {"layer_bottom_altitude": 2.6, "layer_height": 2.5,
                "view_sample_count_scale": 0.7, "reflection_view_sample_count_scale_value": 0.3}

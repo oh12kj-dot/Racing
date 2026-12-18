@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
@@ -7,12 +8,52 @@
 #include "Engine/ExponentialHeightFog.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/SkyLight.h"
+#include "Engine/DirectionalLight.h"
 #include "EngineUtils.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 
 namespace RaceClearSky
 {
+    // Time-of-day sun presets for broadcast photography
+    // Based on Fuji 500mm+ telephoto lens standards
+    struct FSunPreset
+    {
+        FVector Rotation;  // (roll, pitch, yaw) in degrees
+        float Intensity;
+        float Temperature; // Kelvin
+    };
+
+    inline const TMap<FString, FSunPreset> SunPresets = {
+        {TEXT("morning"), {FVector(0.0f, -15.0f, 111.0f), 12.5f, 5200.0f}},
+        {TEXT("noon"),    {FVector(0.0f, -40.0f, 111.0f), 15.0f, 5800.0f}},
+        {TEXT("sunset"),  {FVector(0.0f, -33.0f, 111.0f), 13.9f, 5500.0f}},
+        {TEXT("default"), {FVector(0.0f, -33.0f, 111.0f), 13.9f, 5500.0f}},
+    };
+
+    // Convert Kelvin to sRGB color (simplified blackbody approximation)
+    // Based on tannerhellanderson's algorithm
+    inline FLinearColor KelvinToColor(float TempK)
+    {
+        const float Temp = FMath::Clamp(TempK / 100.0f, 1000.0f, 25000.0f);
+        float R = 0.0f, G = 0.0f, B = 0.0f;
+
+        // Red
+        if (Temp <= 6600.0f) R = 1.0f;
+        else R = FMath::Clamp(1.2929625f * FMath::Pow(Temp - 6000.0f, -0.13320475f), 0.0f, 1.0f);
+
+        // Green
+        if (Temp <= 6600.0f) G = FMath::Clamp(0.390081573f * FMath::Pow(Temp, 0.2788613f), 0.0f, 1.0f);
+        else G = FMath::Clamp(1.11941057f * FMath::Pow(Temp - 6000.0f, -0.07551414f), 0.0f, 1.0f);
+
+        // Blue
+        if (Temp >= 6600.0f) B = 1.0f;
+        else if (Temp <= 1900.0f) B = 0.0f;
+        else B = FMath::Clamp(1.39952206f * FMath::Pow(Temp - 1000.0f, -0.1798483f), 0.0f, 1.0f);
+
+        return FLinearColor(R, G, B, 1.0f);
+    }
+
     // The engine cloud material scrolls on engine time, which keeps running while the race is
     // paused: clouds (and their shadows in rain) moved in a frozen picture and differed after a
     // seek. With every wind parameter at zero the sky is still.
@@ -53,12 +94,39 @@ namespace RaceClearSky
         }
     }
 
+    // Apply sun position from a preset (called before general sky settings)
+    inline void ApplySunPreset(UWorld* World, const FString& PresetName)
+    {
+        const auto* Preset = SunPresets.Find(PresetName);
+        if (!Preset) return;
+
+        for (TActorIterator<ADirectionalLight> It(World); It; ++It)
+            if (auto* Sun = It->FindComponentByClass<UDirectionalLightComponent>())
+            {
+                Sun->SetIntensity(Preset->Intensity);
+                Sun->SetLightColor(KelvinToColor(Preset->Temperature));
+                // FRotator(Pitch, Yaw, Roll) - Python's (roll, pitch, yaw) maps accordingly
+                Sun->SetRelativeRotation(FRotator(Preset->Rotation.Y, Preset->Rotation.Z, Preset->Rotation.X));
+            }
+
+        UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP sun_path=%s intensity=%.1f temperature=%.0fK rotation=(%.0f,%.0f,%.0f)"),
+            *PresetName, Preset->Intensity, Preset->Temperature, Preset->Rotation.X, Preset->Rotation.Y, Preset->Rotation.Z);
+    }
+
     inline void Apply(UWorld* World)
     {
         if (!World || FParse::Param(FCommandLine::Get(), TEXT("SimAppLegacyClearSky")))
         {
             return;
         }
+
+        // Process time-of-day sun preset from command line
+        FString SunPath;
+        if (FParse::Value(FCommandLine::Get(), TEXT("SimAppSunPath="), SunPath) && !SunPath.IsEmpty())
+        {
+            ApplySunPreset(World, SunPath);
+        }
+
         // Retain fixed broadcast exposure. A neutral lower hemisphere gives
         // recessed surfaces light reflected by the track and pit apron.
         for (TActorIterator<ASkyLight> It(World); It; ++It)
