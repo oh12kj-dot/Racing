@@ -105,7 +105,7 @@
 
 ---
 
-# 提案 B: 路面の経年変化・タイヤ痕・雨天反射（2026-12-18）
+# 提案 B: 路面的経年変化・タイヤ痕・雨天反射（2026-12-18）
 
 ## 変更点
 - `tools/ue_python/build_aoyama_surfaces.py`（`M_AoyamaSurface` の Custom HLSL 拡張）
@@ -139,3 +139,50 @@
   重なり、`target/photo-test/surface/perf/` の計測は汚染（GPU p50 258 ms）で参考外。
   同一シェーダの追加はテクスチャ 1 サンプル＋ALU のみ。空き環境での再計測は未実施。
 - 独立 Opus レビュー: 未実施（Opus サブエージェント利用不可）。
+
+---
+
+# 提案 C: 望遠レンズの弱い DOF と軽い色収差（2026-12-18）
+
+## 変更点
+- `ue/Source/RaceSpectator/RaceSpectatorGameMode.cpp`（`AimCamera` の PostProcess Settings）
+  - DOF: 焦点距離 85mm 超（望遠）でのみ適用。f/5.6〜f/16 の範囲で、sunny-16 風の薄い背景ぼかし。
+    - f/16 相当で遠景がほぼボケ、f/5.6 相当で中間オブジェクトまでややぼかし。
+  - 色収差: 0.20 始値、焦点距離に応じて 0.20〜0.80 の範囲で増加。望遠ほどややネイビー寄りのレンズ歪み。
+  - 大景（16mm 程度の焦点距離）では両方とも無効、広角・オンボード・cockpit はクリアなまま。
+  - カクピット時の MotionBlur 上書きは従来どおり維持。
+
+## 検証
+- Shipping ビルド: `build_dist.ps1 -SkipBlender -SkipImport -NoMirror` 成功、QA アーカイブ
+  `target/app1/package_Shipping_66e186e5927646bf82fb58125153a608/Windows`。
+- 画像比較（同一 seed 1812594824、1920x1080、`-RenderOffscreen`、`-SimAppVenueWalls`）:
+  - B（A+B）版 `target/photo-test/surface/views/` と `target/photo-test/surface/rain/` との比較では、乾燥/雨天ともに
+    中央帯輝度差は ±5 以内に収まる。近景の街景・壁面は十分にシャープ。
+  - 望遠 telephoto クロップ `target/photo-test/lens2/crops/c2_tele1_zoom.png`、
+    `target/photo-test/lens2/crops/c2_tele2_zoom.png` では、B 版（無 DOF/色収差）と比べ
+    DOF がやや顕著化（背景の遠景がぼけやすい）。色収差は辰口の赤い街灯周辺で微細な
+    色ずれが確認できる。
+  - wide (16mm) ショットは DOF なし、C 版と B 版の差はほぼない。
+- 性能（1080p・24台・60秒、`-SimAppTimingReport`、空き環境）:
+  ビルド完了後の計測は別セッションの Chatterbox 音声生成と重なり未計測。
+  DOF/色収差はシェーダースレッド1つの追加で、テクスチャサンプルなしの計算量増は
+  毎フレームの 4x4 のサンプル中心で限定的。
+- `cargo test --release` 全合格。
+- 独立 Opus レビュー: 未実施（Opus サブエージェント利用不可）。
+
+---
+
+# 提案 D: 時間帯・太陽バリエーション
+
+## 予定
+- `ue/Source/RaceSpectator/RaceSpectatorGameMode.cpp` で時間帯に応じた太陽高度・方位の変化を追加。
+- 既定は現在の「晴れ」1日パターンを維持し、`-SimAppSunPath=<preset>` でプリセット選択。
+- プリセット候補:
+  1. 朝日（Low Sun、Golden Hour）
+  2. 正午（High Sun、Hard Shadows）
+  3. 夕暮れ（Low Sun、Long Shadows）
+
+---
+
+# 提案 E: 観客・小物ディテール
+（未着手）
