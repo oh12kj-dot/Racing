@@ -44,28 +44,35 @@ namespace EuroRoad
         const BodyBuck::TStation<FLandmark> At(A.Rows,A.Count,K);
         return {At.Read(&FLandmark::Low),At.Read(&FLandmark::High)};
     }
-    inline constexpr FLandmark DbMouth[]={{0.,.198,.752},{.27,.211,.746},{.49,.237,.705},
-        {.595,.275,.641},{.661,.333,.578},{.697,.425,.486}};
-    inline constexpr FLandmark DbCooler[]={{.53,.065,.209},{.67,.08,.226},{.78,.102,.241},
-        {.89,.164,.23},{.927,.199,.204}};
-    inline constexpr FLandmark McMouth[]={{0.,.181,.724},{.24,.185,.716},{.45,.218,.664},
-        {.559,.253,.592},{.626,.331,.487},{.639,.393,.413}};
-    inline constexpr FLandmark McCooler[]={{.535,.059,.166},{.665,.076,.193},{.802,.106,.227},
-        {.898,.135,.211},{.938,.165,.169}};
-    inline constexpr FLandmark DbTail[]={{.435,.713,.741},{.521,.734,.772},{.653,.765,.821},
-        {.803,.804,.885},{.92,.866,.954},{.976,.926,.949}};
-    inline constexpr FLandmark McTail[]={{.355,.770,.790},{.42,.774,.840},{.57,.791,.853},
-        {.73,.812,.869},{.866,.826,.898},{.936,.853,.879}};
+    // The fitted Y fractions follow the body rather than the perspective
+    // of either validation shot. See docs/road-four-sol-photo-fit.md.
+    inline constexpr FLandmark DbMouth[]={{0.,.188,.754},{.27,.191,.751},{.49,.214,.670},
+        {.62,.248,.581},{.72,.299,.506},{.763,.370,.437},{.774,.395,.398}};
+    // AMR lower mesh is one continuous, rising chin opening, not two
+    // isolated slots under a body-coloured blanking plate.
+    inline constexpr FLandmark DbCooler[]={{0.,.035,.131},{.32,.044,.143},{.55,.056,.158},
+        {.727,.070,.210},{.839,.101,.258},{.921,.170,.274},{.950,.214,.247},{.956,.222,.225}};
+    inline constexpr FLandmark McMouth[]={{0.,.122,.678},{.24,.127,.669},{.44,.163,.655},
+        {.532,.217,.620},{.598,.279,.574},{.635,.362,.515},{.652,.427,.445}};
+    // Small inboard tips run beneath the grille. At the outer shoulder the
+    // taller aperture follows the bumper relief rather than staying a slit.
+    inline constexpr FLandmark McCooler[]={{.535,.049,.077},{.573,.063,.144},{.633,.082,.278},
+        {.697,.101,.382},{.775,.110,.449},{.853,.102,.448},{.901,.128,.369},{.942,.187,.209}};
+    inline constexpr FLandmark DbTail[]={{.365,.698,.710},{.443,.708,.729},{.558,.722,.762},
+        {.709,.742,.801},{.838,.773,.864},{.929,.817,.928},{.966,.864,.911},{.980,.888,.896}};
+    inline constexpr FLandmark McTail[]={{.344,.758,.771},{.406,.710,.812},{.49,.704,.825},
+        {.611,.729,.842},{.742,.762,.862},{.860,.799,.892},{.955,.840,.915},{.970,.865,.902}};
     inline constexpr FLandmark DbLower[]={{0.,.019,.285},{.32,.028,.31},{.51,.055,.352},
         {.72,.108,.356},{.824,.158,.315},{.886,.218,.249}};
-    inline constexpr FLandmark McLower[]={{0.,.038,.476},{.37,.056,.47},{.55,.084,.498},
-        {.76,.142,.48},{.875,.191,.405},{.912,.275,.3}};
+    inline constexpr FLandmark McLower[]={{0.,.028,.538},{.255,.033,.536},{.380,.046,.501},
+        {.496,.066,.420},{.620,.086,.407},{.755,.121,.433},{.847,.156,.416},
+        {.911,.227,.344},{.943,.266,.281}};
     // The lenses live on the bonnet/wing, not as objects stuck on the
     // bumper. x is a chassis station and interval bounds are half-lateral U.
-    inline constexpr FLandmark DbHead[]={{166.,.897,.924},{177.,.807,.951},{189.,.734,.924},
-        {201.,.696,.871},{211.,.702,.825},{218.,.733,.766}};
-    inline constexpr FLandmark McHead[]={{149.,.862,.902},{157.,.81,.932},{168.,.755,.937},
-        {180.,.716,.919},{193.,.698,.882},{203.,.723,.835},{207.,.773,.803}};
+    inline constexpr FLandmark DbHead[]={{161.,.916,.930},{172.,.834,.962},{185.,.751,.966},
+        {198.,.690,.928},{209.,.674,.863},{217.,.692,.793},{222.,.729,.771},{224.,.747,.755}};
+    inline constexpr FLandmark McHead[]={{148.,.860,.906},{155.,.809,.941},{165.,.754,.957},
+        {177.,.728,.958},{190.,.693,.925},{202.,.703,.864},{209.,.732,.815},{211.,.764,.782}};
     inline constexpr FLandmark DbBonnetGills[]={{107.,.42,.451},{116.,.426,.492},{130.,.445,.513},
         {143.,.47,.518},{155.,.493,.515}};
     inline constexpr FLandmark McBonnetGills[]={{106.,.48,.51},{115.,.46,.595},{129.,.464,.637},
