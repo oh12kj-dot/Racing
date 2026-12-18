@@ -4,15 +4,30 @@ namespace EuroRoad
     inline void Shell(FMesh& M,FMesh& Glass,const FSkin& S,FColor Paint)
     {
         const bool Mc=S.Mc;
+        // Deliberately QA-only: reconstruct the released silhouette in
+        // this executable to control lighting, camera, level and meshes.
+        const bool Legacy=Mc&&FParse::Param(FCommandLine::Get(),TEXT("SimAppSolMc20R4"));
+        static constexpr FLandmark R4Intake[]={{-95.,.162,.175},{-86.,.074,.307},{-72.,.052,.289},
+            {-54.,.071,.235},{-41.,.103,.172},{-36.,.132,.139}};
         for(double Side:{-1.,1.})
         {
             const auto SideHole=Mc?Opening(McIntake):Opening(DbGill);
             const auto Head=Mc?Opening(McHead):Opening(DbHead);
             const auto Hood=Mc?Opening(McBonnetGills):Opening(DbBonnetGills);
             const auto Wall=[&](double Q,double V,double D){
-                return S.Point(Q,Side,V)-Y*Side*(D+(Mc?McChannelDraw(Q,V):0.));
+                return S.Point(Q,Side,V)-Y*Side*(D+(Mc&&!Legacy?McChannelDraw(Q,V):0.));
             };
-            if(Mc) McFlank(M,S,Side,Wall,Paint);
+            if(Legacy)
+            {
+                const auto Lower=Opening(R4Intake),Upper=Opening(McQuarterDuct);
+                WithCuts(M,S.Rear,S.Front,Lower,Upper,Side<0.,
+                    [&](double Q,double V){return Wall(Q,V,0.);},Paint,153);
+                Lip(M,Lower,Wall,5.8,Matrix,Side<0.);
+                Well(M,Lower,Wall,7.8,Under,Side<0.);
+                Lip(M,Upper,Wall,4.55,Matrix,Side<0.);
+                Well(M,Upper,Wall,8.2,Under,Side<0.);
+            }
+            else if(Mc) McFlank(M,S,Side,Wall,Paint);
             else
             {
                 WithCuts(M,S.Rear,S.Front,SideHole,SideHole,Side<0.,
@@ -92,7 +107,7 @@ namespace EuroRoad
                 // MC20 door ends at the thin post. The white sail behind
                 // the post remains a closed body panel, not a second window.
                 Pane(M,S.RearEdge,BackHeader,.746,1.,Paint,36);
-                Pane(M,BackHeader,B,.746,1.,Paint,25);
+                Pane(M,BackHeader,B,.746,Legacy?.965:1.,Paint,25);
             }
             else
             {
@@ -105,7 +120,7 @@ namespace EuroRoad
             Pane(M,B,A,.723,.965,Under,17);
             Pane(Glass,A,FrontHeader,.746,.965,GlassTone);
             Pane(M,A,FrontHeader,.723,.746,Mc?Carbon:Matrix,25);
-            Pane(M,Mc?B:BackHeader,FrontHeader,.965,1.,Matrix,39);
+            Pane(M,Mc&&!Legacy?B:BackHeader,FrontHeader,.965,1.,Matrix,39);
             if(!Mc)
             {
                 // Follow the continuous sill and C-pillar with cut French
