@@ -3167,7 +3167,8 @@ bool FRaceAudio::DispatchTopics(int64 Frame,const FSimFrame& B,int32 Lead,uint32
     if(!Geometry || Corners.IsEmpty()) return false;
     const int32 Cars=FMath::Min(int32(B.CarCount),MaxCars);
     const auto Racing=[&B](int32 C){ return B.Status[C].run_state==SIM_RUN_RUNNING && B.Status[C].pit_phase==SIM_PIT_RACING; };
-    const auto Ready=[&](int32 T){ return Frame-TopicAt[T]>=90*SimFrameHz && TopicUses[T]<(T>=TopicCraft ? 7 : 3); };   // never more uses than wordings: 3 for gap and recall, 7 for the talk
+    // Once every wording has been heard (3 for gap and recall, 7 for the talk) a topic comes back only after a long rest, so a long race never runs dry.
+    const auto Ready=[&](int32 T){ const bool bAll=TopicUses[T]>=(T>=TopicCraft ? 7 : 3); return Frame-TopicAt[T]>=(bAll ? 300 : 90)*SimFrameHz; };
     const auto Go=[&](ECall Cue,int32 Topic,int32 Car,FParts Parts,int32 Corner,double Value)->bool
     {
         Parts.bYield=true; Parts.Topic=Topic;
@@ -3235,7 +3236,7 @@ bool FRaceAudio::DispatchTopics(int64 Frame,const FSimFrame& B,int32 Lead,uint32
         if(Corner>0) Kind=Corner<=Corners.Num() ? int32(Corners[Corner-1].Kind==RaceCorners::EKind::Hairpin ? 0 : Corners[Corner-1].Kind==RaceCorners::EKind::Esses ? 1 :
             Corners[Corner-1].Kind==RaceCorners::EKind::Fast ? 2 : 3) : -1;
         else if(S>Corners.Last().S1+RaceCorners::ExitM) Kind=4;
-        if(Kind>=0 && Frame-CornerKindAt[Kind]>=90*SimFrameHz && CornerUses[Kind]<4)
+        if(Kind>=0 && Frame-CornerKindAt[Kind]>=(CornerUses[Kind]>=4 ? 240 : 90)*SimFrameHz)
         {
             static const ECall Cues[5]={ECall::CastCornerHairpin,ECall::CastCornerEsses,ECall::CastCornerFast,ECall::CastCornerMedium,ECall::CastCornerStraight};
             FParts Parts; Parts.bNoCallout=true;
