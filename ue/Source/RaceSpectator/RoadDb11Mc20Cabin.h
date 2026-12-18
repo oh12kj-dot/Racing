@@ -16,7 +16,7 @@ inline bool EuroRoadView(bool Mc,bool Passenger,FVector& Eye,FVector& Target)
 
 namespace EuroRoad
 {
-    inline FVector Gauge(bool Mc) { return Mc?FVector(36.7,-37.,82.6):FVector(49.,-37.,88.); }
+    inline FVector Gauge(bool Mc) { return Mc?FVector(43.,-36.65,78.45):FVector(49.,-37.,88.); }
     inline void RoundedPanel(FMesh& M,FVector C,double D,double W,double H,double Lean,FColor Edge,FColor Fill)
     {
         const auto At=[&](double A,double T,double Depth){return C+FVector(Depth+Lean*T*FMesh::Round(FMath::Sin(A),.31),
@@ -99,10 +99,17 @@ namespace EuroRoad
             M.Line(C+FVector(-.25,-.86*Width,V),C+FVector(-.25,.86*Width,V),-X,.36,Soft);
         }
     }
+    inline double McGaugeSaddle(double T,double U)
+    {
+        // Small molded relief under the real cluster. The screen must not
+        // sit between the rim and a dash surface that hides its lower gear.
+        return 1.75*Bell((T-.145)/.161)*Bell((U+.55)/.158);
+    }
     inline FVector DashTop(bool Mc,double T,double U)
     {
         return {FMath::Lerp(36.,Mc?68.:67.,T)+6.25*Sq(U),U*(66.+2.*T),
-            (Mc?71.:78.)+FMath::Lerp(1.23,9.41,Sat(1.6*T))+3.65*Bell((U+.53)/.28)-6.03*Sq(U)};
+            (Mc?71.:78.)+FMath::Lerp(1.23,9.41,Sat(1.6*T))+3.65*Bell((U+.53)/.28)-6.03*Sq(U)
+                -(Mc?McGaugeSaddle(T,U):0.)};
     }
     inline void FrontTub(FMesh& M,const FSkin& S)
     {
@@ -237,7 +244,8 @@ namespace EuroRoad
         M.Patch(14,39,[&](int J,int K){
             const double T=J/13.,U=2.*K/38.-1.;
             const double UZ=3.65*Bell((U+.53)/.28)-6.03*Sq(U);
-            return FVector(36.+6.25*Sq(U)+Ease(T)*9.8,U*66.,Z0+1.23+UZ-16.*T);
+            return FVector(36.+6.25*Sq(U)+Ease(T)*9.8,U*66.,Z0+1.23+UZ-16.*T
+                -(Mc?McGaugeSaddle(0.,U)*(1.-Ease(T)):0.));
         },Hide);
         for(double Side:{-1.,1.})
         {
@@ -338,18 +346,40 @@ inline FMesh EuroReadout(int32 Gear,int32 RPMBand,bool Mc)
     FMesh M;
     const int32 Bits[]={63,6,91,79,102,109,125,7,127,111};
     const int32 On=Bits[FMath::Clamp(Gear,0,9)];
-    const auto At=[&](double Y0,double Z0){return EuroRoad::Gauge(Mc)+FVector(-.41,Y0,Z0);};
+    const FVector Location=EuroRoad::Gauge(Mc);
+    const auto At=[&](double Y0,double Z0){
+        return Mc?EuroRoad::McLcdPoint(Location,Y0,Z0,-.78):Location+FVector(-.41,Y0,Z0);
+    };
     const auto Glyph=[&](int Mask,double A,double B,double C,double D){
-        M.Line(At(A,B),At(C,D),-X,.25,On&Mask?Pixel:Screen);
+        const double CentreRise=Mc?-.80:0.;
+        M.Line(At(A,B+CentreRise),At(C,D+CentreRise),-X,Mc?.31:.25,On&Mask?Pixel:Screen);
     };
     Glyph(1,-.97,1.87,.97,1.87);Glyph(2,.97,1.87,.97,0.);Glyph(4,.97,0.,.97,-1.87);
     Glyph(8,.97,-1.87,-.97,-1.87);Glyph(16,-.97,-1.87,-.97,0.);
     Glyph(32,-.97,0.,-.97,1.87);Glyph(64,-.97,0.,.97,0.);
+    if(Mc)
+    {
+        // OEM-style horizontal rev ruler above the existing live gear.
+        // These are the same Gear/RPMBand inputs and same dynamic mesh;
+        // the lower screen shows no fabricated lap, speed or performance data.
+        constexpr FColor Ruler(65,87,103,160),TickDark(48,62,75,165);
+        const auto RevTop=[](double U){ return 1.66+1.11*(1.-Sq(U/6.48)); };
+        for(int K=0;K<18;++K)
+        {
+            const double U=-6.39+12.78*K/17., D=12.78/17.;
+            const bool Major=K%3==0;
+            const double Top=RevTop(U),Base=Top-.96;
+            if(K<17) M.Line(At(U,Base-.16),At(U+D,RevTop(U+D)-1.12),-X,.19,Ruler);
+            M.Line(At(U,Base),At(U,Major?Top:Top-.25),-X,Major?.295:.224,
+                RPMBand>K?(K>14?Gold:Pixel):(Major?Ruler:TickDark));
+        }
+        return M;
+    }
     for(int K=0;K<18;++K)
     {
-        const double A=K/17., T=PI*(-.683+1.366*A);
-        M.Line(Mc?At(-8.6+17.2*A,3.8):At(5.65*FMath::Sin(T),4.47*FMath::Cos(T)),
-            Mc?At(-8.6+17.2*A,4.8):At(6.10*FMath::Sin(T),5.16*FMath::Cos(T)), -X,.39,
+        const double A=K/17.,T=PI*(-.683+1.366*A);
+        M.Line(At(5.65*FMath::Sin(T),4.47*FMath::Cos(T)),
+            At(6.10*FMath::Sin(T),5.16*FMath::Cos(T)),-X,.39,
             RPMBand>K?(K>14?Gold:Pixel):EuroRoad::Matrix);
     }
     return M;
