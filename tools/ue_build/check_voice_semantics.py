@@ -31,10 +31,13 @@ def read(path, end):
     for line in path.read_text(encoding="utf-8-sig").splitlines():
         token = line.split(maxsplit=1)
         if not token or token[0] not in {"voice_cast", "voice_story", "voice_fact", "voice_filler", "voice_note", "voice_compose", "voice_vis",
-                                         "voice_insert", "voice_bio", "voice_where", "voice_corner"}:
+                                         "voice_insert", "voice_bio", "voice_where", "voice_corner", "voice_yield", "voice_topic",
+                                         "voice_replay", "voice_history_reset"}:
             continue
         event = {k: float(v) if "." in v else int(v) for k, v in FIELDS.findall(line)}
-        if event["tick"] <= end:
+        if token[0] == "voice_cast" and event.get("replay", 0):
+            data["replay_cast"].append(event)   # video ticks, not live ticks: outside every live-broadcast rule
+        elif event.get("tick", 0) <= end:
             data[token[0]].append(event)
     return data
 
@@ -195,6 +198,11 @@ def broadcast_metrics(data, indices):
         radio_inserts=sum(e.get("insert", 0) > 0 for e in events),
         surname_only=sum(e.get("named", 0) == 1 for e in events),
         phases={p: sum(e.get("phase", -1) == p for e in events) for p in range(3)},
+        topics=dict(sorted(collections.Counter(int(t["topic"]) for t in data["voice_topic"]).items())),
+        yields=len(data["voice_yield"]),
+        replays=dict(sorted(collections.Counter(int(r["outcome"]) for r in data["voice_replay"]).items())),
+        replay_lines=len(data["replay_cast"]),
+        history_resets=dict(sorted(collections.Counter(int(r["reason"]) for r in data["voice_history_reset"]).items())),
         cues=dict(sorted(collections.Counter(e["cue"] for e in events).items())),
     )
 
@@ -293,7 +301,7 @@ def validate_broadcast(data, indices):
     for previous, e in zip([None] + events, events):
         cue, tick, car = name[e["cue"]], e["tick"], e["car"]
         if e["cue"] >= indices["CastSpin"] and previous:
-            assert previous["tick"] + previous["samples"] / 800 <= tick + 1, ("new call cut a clip", e)
+            assert previous.get("yield", 0) or previous["tick"] + previous["samples"] / 800 <= tick + 1, ("new call cut a clip", e)
         if cue in INCIDENT_CUES:
             kind, window = INCIDENT_CUES[cue]
             assert any(n["car"] == car and n["kind"] == kind and 0 <= tick - n["tick"] <= window * 60
