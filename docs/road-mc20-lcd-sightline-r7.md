@@ -45,3 +45,30 @@ camera clipping or faked copy of a factory photograph.
 Run python tools/road_mc20_sightline.py for the dependency-free math witness.
 The exact replay shows 3416.77 rpm in 1st at frame 60; loaded comparison
 uses frame 1030 (17.166667s), 7091.34 rpm in 2nd at the same seed.
+
+## Native result: scoped sightline gate passed
+
+QA-only `7b1274a8` compiled and linked in UE 5.8. The exact same
+executable rendered six before and six after 1920-by-1080 frames. For
+the same closed-cabin MC20, both arms held frame 60 (3417 rpm, gear 1)
+and frame 1030 (7091 rpm, gear 2). The two independent driver poses are
+just forward of the modeled helmet and with an unoccluded wheel view;
+seated passenger captures confirmed `mode=1`, yaw −22° and pitch −9.2°.
+
+The old hood and steering rim obscure most of the old rev band from the
+nominal driver witness. In the revision the low hood no longer crosses
+the driver's upper wheel contour, the wide rev ruler and gear are
+visible below the top wheel arc, bright segments respond at the two
+verified telemetry values, and the instrument stays attached to the
+dash. The seated passenger can see both gear values and useful rev
+segments, with near-rim partial occlusion left as in the ray test.
+No windshield streak, extra false readout, or detached trim was seen
+in either tested pose. The real screen shows much more instrumentation
+and higher-detail glass, reflections and trim; this is not a claim that
+the full cockpit is indistinguishable from factory imagery.
+
+The matching factory image can be opened directly:
+[MC20 OEM cockpit photograph](https://www.maserati.com/content/dam/maserati/international/Models/mc20/interior/02-desktop.jpg).
+Reference photograph and game render use comparable angle, not identical
+lenses; only each native before/after pair shares an exact camera and tick.
+This result qualifies the staged shape, not an installed release.
