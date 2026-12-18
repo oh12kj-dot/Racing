@@ -84,19 +84,32 @@ namespace EuroRoad
                 }
                 else
                 {
-                    // Dark AMR horizontal blades follow the horseshoe, not
-                    // a texture pasted across the centre opening.
-                    for(int I=0;I<8;++I)
-                    for(int K=0;K<25;++K)
+                    // AMR black plated fins are broad, nearly horizontal
+                    // and sit immediately beneath the true chromed lip;
+                    // an unlit black disk would erase their shape.
+                    constexpr FColor DbFinTone(49,52,57,154),DbFinRear(28,31,34,202);
+                    for(int I=0;I<6;++I)
                     {
-                        const double V=.105+.111*I;
-                        M.Line(Sample(High,Pt,K/25.,V,3.7),Sample(High,Pt,(K+1)/25.,V,3.7),
-                            X,I==0?.72:.54,I==0?Satin:Matrix);
+                        const double V=.132+.148*I;
+                        const auto Blade=[&](double U,double J){
+                            const double End=Ease((.983-U)/.134);
+                            const double D[]={3.95,1.56,1.46,1.94,4.06};
+                            const double Camber[]={.024,.019,.003,-.018,-.026};
+                            const int32 K=FMath::Clamp(FMath::RoundToInt(J*4.),0,4);
+                            const double H=FMath::Lerp(V,.50,.105*Sq(U))+Camber[K]*End;
+                            return Sample(High,Pt,U,H,D[K]+1.21*Ease((U-.81)/.17));
+                        };
+                        Strip(M,0.,.984,38,5,Flip,Blade,DbFinTone);
+                        Strip(M,0.,.984,38,3,!Flip,[&](double U,double V0){
+                            return FMath::Lerp(Blade(U,0.),Blade(U,1.),V0)+X*.12;
+                        },DbFinRear);
                     }
-                    for(int I=1;I<=5;++I)
+                    for(double U:{.233,.469,.697,.851})
                     {
-                        const double U=.15*I;
-                        M.Line(Sample(High,Pt,U,0.,8.6),Sample(High,Pt,U,1.,8.6),X,.51,Under);
+                        // Vertical mounts stay behind the leading edges.
+                        const auto B0=Sample(High,Pt,U,.081,4.63);
+                        const auto B1=Sample(High,Pt,U,.929,4.63);
+                        M.Rod(B0,B1,.272,Matrix,8,.64);
                     }
                 }
                 for(int I=1;I<4;++I)
