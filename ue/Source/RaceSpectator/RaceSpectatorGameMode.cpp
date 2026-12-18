@@ -905,6 +905,7 @@ void ARaceSpectatorGameMode::ReportStartMenuTest()
         for (const SimCarStatus& C : Frame.Status) CompoundCount += (C.compound_id == ExpectedTyre);
     }
     uint32 RoadMask=0;
+    int32 Zr1Count=0;
     FString RoadOrder;
     if(bRoadRace)
     {
@@ -912,12 +913,15 @@ void ARaceSpectatorGameMode::ReportStartMenuTest()
         {
             const int32 Family=RoadSportRoster::FamilyBySlot(C);
             if(Family>=0 && Family<RoadSportRoster::FamilyCount) RoadMask|=1u<<Family;
+            Zr1Count += Family==RoadSportRoster::Zr1;
+            if(C>0) RoadOrder+=TEXT(",");
             RoadOrder += FString::FromInt(Family);
         }
     }
     const bool bPass = TotalLaps == StartMenuTestLaps && Hud && !StartMenu && Worker && Recording
         && bFormulaRace == bStartMenuTestFormula && (!bFormulaRace || FormulaGrid.Num() == SimMaxCars)
-        && bRoadRace == bStartMenuTestRoad && (!bRoadRace || (RoadGrid.Num() == SimMaxCars && RoadMask==((1u<<RoadSportRoster::FamilyCount)-1)))
+        && bRoadRace == bStartMenuTestRoad && (!bRoadRace || (RoadGrid.Num() == SimMaxCars && RoadMask==((1u<<RoadSportRoster::FamilyCount)-1)
+            && Zr1Count==1 && RoadSportRoster::FamilyBySlot(SimMaxCars-1)==RoadSportRoster::Zr1))
         && HudModel->Header == Expected && Recording->NumPublished() > 0
         && bRaceRain == bStartMenuTestRain && bRaceContactDamage == bStartMenuTestDamage && CompoundCount == SimMaxCars;
 	FString Message = FString::Printf(TEXT("menu=%s input=%s requested=%u setup_laps=%u hud=%s weather=%s matching_tyres=%u damage=%s"),
