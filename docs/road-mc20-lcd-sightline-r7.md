@@ -29,9 +29,9 @@ full-width physical clearance) are:
 
 | View | All gear points to rim/spokes | All RPM points to rim/spokes | Right half RPM | Minimum dash ray in visible subset |
 |---|---:|---:|---:|---:|
-| Driver ahead of helmet | 2.216 cm | 0.930 cm | 0.930 cm | 1.493 cm |
-| Axial nearer driver | 3.846 cm | 2.654 cm | 2.654 cm | 1.493 cm |
-| Seated passenger | 0.407 cm | left side is partly blocked naturally | 2.160 cm | 1.493 cm |
+| Driver ahead of helmet | 2.216 cm | 0.930 cm | 0.930 cm | 1.487 cm |
+| Axial nearer driver | 3.846 cm | 2.654 cm | 2.654 cm | 1.487 cm |
+| Seated passenger | 0.407 cm | left side is partly blocked naturally | 2.160 cm | 1.487 cm |
 
 Axial analytic face/steering projected widths are 0.451 and 0.568 for the
 separate LCD and outer hood vs photographed 0.458 and 0.581. This is a
@@ -41,3 +41,7 @@ seated-passenger exposures, both low and active RPM; the partial wheel
 shadow seen from the passenger is acceptable, but the same-side gear
 and right-hand portion must remain readable. No glare/exposure tricks,
 camera clipping or faked copy of a factory photograph.
+
+Run python tools/road_mc20_sightline.py for the dependency-free math witness.
+The exact replay shows 3416.77 rpm in 1st at frame 60; loaded comparison
+uses frame 1030 (17.166667s), 7091.34 rpm in 2nd at the same seed.
