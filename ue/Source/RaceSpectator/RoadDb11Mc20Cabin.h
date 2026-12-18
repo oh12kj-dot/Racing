@@ -304,31 +304,34 @@ namespace EuroRoad
         }
     }
 }
+#include "RoadDb11AmrSteering.h"
+
 inline FMesh EuroSteering(bool Mc)
 {
+    if(!Mc) return EuroRoad::DbAmrSteering();
     FMesh M;
-    const double R=Mc?15.65:16.25;
+    constexpr double R=15.65;
     for(int I=0;I<52;++I)
     {
         const auto At=[&](double K){
            const double A=2.*PI*K/52., S0=FMath::Cos(A);
            return FVector(.41*FMath::Sin(A),R*FMath::Sin(A),
-               R*(S0<-.64?-.64+(S0+.64)*(Mc?.50:.82):S0));
+               R*(S0<-.64?-.64+(S0+.64)*.50:S0));
         };
-        M.Rod(At(I),At(I+1),1.46,Mc?EuroRoad::Soft:Hide,10,1.18);
+        M.Rod(At(I),At(I+1),1.46,EuroRoad::Soft,10,1.18);
     }
     for(double Side:{-1.,1.})
     {
         M.Rod({.32,Side*4.8,1.},{.22,Side*(R-1.),2.3},2.0,EuroRoad::Satin,14,1.68);
-        M.Rod({.36,Side*3.,-3.2},{.24,Side*(Mc?6.61:4.98),-11.9},Mc?1.52:2.30,Carbon,14,1.57);
+        M.Rod({.36,Side*3.,-3.2},{.24,Side*(6.61),-11.9},1.52,Carbon,14,1.57);
         M.Patch(11,7,[&](int J,int K){
             const double T=(10-J)/10.,V=K/6.;
             return FVector(1.18+T*.22,Side*(9.45+V*2.57+.57*T),FMath::Lerp(-6.,7.65,T));
         },EuroRoad::Satin);
     }
-    M.Oval({-.87,0.,.56},{2.12,Mc?6.05:7.4,Mc?5.78:7.11},Hide,26);
+    M.Oval({-.87,0.,.56},{2.12,6.05,5.78},Hide,26);
     for(double S:{-1.,1.})
-        M.Rod({-1.8,S*9.6,-1.88},{-2.15,S*10.9,-1.88},.82,Mc?Ruby:EuroRoad::Under,14);
+        M.Rod({-1.8,S*9.6,-1.88},{-2.15,S*10.9,-1.88},.82,Ruby,14);
     return M;
 }
 inline FMesh EuroReadout(int32 Gear,int32 RPMBand,bool Mc)
