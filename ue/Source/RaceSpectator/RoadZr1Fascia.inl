@@ -76,14 +76,33 @@ void ZrFrontFascia()
         M.Patch(6,25,[&](int J,int K){return Duct(S,K/24.,(S>0?J:5-J)/5.);},Carbon);
     }
     M.Patch(11,N,[&](int J,int K){return Duct(Across(K),J/10.,1.);},Inlet);
-    // Shallow radiator ribs sit behind the spanning vane. Break at the
-    // centre badge rather than drawing a grid on the outermost bumper.
+    const FColor CoreRim(53,58,63,216), DuctTrim(26,29,33,213);
+    // On the physical ZTK the upper volume includes a carbon brow/impact
+    // lip: slightly deep at centre, vanishing into the outer radiator ends.
+    M.Patch(5,N,[&](int J,int K){
+        const double A=Across(K), V=1.-Ease(J/4.);
+        const double H=1.-.135*(.57+.43*Ease((.76-FMath::Abs(A))/.30))*V;
+        return ZrMouth(A,H)-X*(.30+.75*V)+Z*(-.10*(1.-V));
+    },DuctTrim);
+    // The core fins and open hex webs are separate from the vane. Side
+    // cooling packets are densely slatted; the centre has coarse hex cells.
     for(double S:{-1.,1.}) {
-        for(int L=1;L<7;++L)
-            M.Patch(2,24,[&](int J,int K){
-                const double A=S*(.055+.911*K/23.),T=.07+.122*L+.017*(S>0?1-J:J);
-                return Duct(A,T,.834)-X*(J*.54);
-            },Carbon);
+        for(int L=1;L<11;++L)
+            M.Patch(2,18,[&](int J,int K){
+                const double A=S*(.60+.36*K/17.), T=.025+.084*L+.015*(S>0?J:1-J);
+                return Duct(A,T,.80)-X*(J*.22);
+            },CoreRim);
+    }
+    for(int R=0;R<6;++R) for(int C=-6;C<=6;++C) {
+        const double A=.088*(C+.5*(R&1)), H=.13+.126*R;
+        if(FMath::Abs(A)>.56) continue;
+        for(int I=0;I<3;++I) {
+            const auto End=[&](int J) {
+                const double T=UE_DOUBLE_PI*(I+J)/6.;
+                return Duct(A+.0505*FMath::Sin(T),H+.084*FMath::Cos(T),.74);
+            };
+            M.Line(End(0),End(1),X,.37,CoreRim);
+        }
     }
     // Across-car aero vane, deep and tapered. It ties into the outboard
     // radiator cheeks but does not turn into a body-colour pillar above it.
