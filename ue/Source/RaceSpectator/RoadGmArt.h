@@ -433,7 +433,7 @@ struct FGmRoadCoach
             }
             else Patch(A,B,17,0.,1.,true);
         }
-        if(Zr) ZrInduction(S);
+        if(Zr) ZrInduction(S,Station);
         for(bool F:{false,true})
         {
             const double W=ArchR(F),Hub=ArchHub(F);
@@ -633,6 +633,7 @@ struct FGmRoadCoach
     double TipHeight() const {return Zr?14.:8.5;}
 
     #include "RoadCamaroPassengerDash.inl"
+    #include "RoadCamaroManualGaiter.inl"
 
     void Cabin()
     {
@@ -765,7 +766,7 @@ struct FGmRoadCoach
                 for(int J=-2;J<=2;++J) M.Line(P-X*.22+Z*(J*.86)-Y*2.47,
                     P-X*.22+Z*(J*.86)+Y*2.47,-X,.33,Black);
             }
-            M.Oval(Rig.Selector-Z*8.5,{6.,4.4,2.8},Hide,21);
+            CamaroManualGaiter(Rig.Selector);
         }
         const FVector Gauge=Zr?FVector(35.8,-35.,91.):FVector(23.2,-37.,97.);
         M.Loft({{Gauge.X-.55,13.4,Gauge.Z-8.3,Gauge.Z+6.8,Gauge.Y},
