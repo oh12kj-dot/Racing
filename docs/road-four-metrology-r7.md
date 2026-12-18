@@ -40,7 +40,7 @@ picture registration alone.
   of projected wheel), and the enclosing hood x218…501 (0.581). The
   black hood panel has its own contoured surround. A 2-D fraction changes
   with screen and wheel distances; keep the published diagonal in 3-D.
-  
+
 ## Native acceptance
 
 For each new part keep stock/candidate lighting, view, scene seed,
