@@ -172,7 +172,13 @@ struct FGmRoadCoach
                     // ZTK grille top drops toward the nose centre. The
                     // three body-colour webs remain physical skin.
                     U*=.970+.028*V;
+                    const double V0=V;
                     V+=.15*Sq(U)*(1.-Sq(V));
+                    // Exact ZTK near-axial paint-to-grille control: the
+                    // upper edge falls smoothly to the center. Sculpt the
+                    // port itself, not a second body-wide lamp depression.
+                    // Other openings and the entire lower lip stay fixed.
+                    V-=.40*Ease(1.-FMath::Abs(U)/.987)*Ease(V0);
                 }
                 else if(F.H>.12)
                 {
