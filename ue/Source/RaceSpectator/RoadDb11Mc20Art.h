@@ -25,13 +25,19 @@ namespace EuroRoad
         {-85.,-85.,79.8,59.6,126.2},{-53.,-53.,80.,60.1,129.},
         {-23.,-23.,79.5,60.9,128.4},{-5.,-5.,78.5,61.5,125.},{21.,21.,77.3,64.7,115.},
         {46.,46.,74.7,68.2,104.},{72.,72.,73.,73.,88.2}};
+    // MC20 roof and rear quarter buck, rebuilt through the physical stations.
+    // The first-pass roof had a wide raised plateau behind the cabin;
+    // taper into the deck starts earlier and the transverse crown rounds
+    // into the existing glass/belt bond. OEM overall height and both deck
+    // transitions are fixed. Seam/glass pieces share FSkin::Roof.
+    // Scope and photo residuals: docs/road-whole-vehicle-metrology-r8.md.
     inline constexpr HeroRoad::FCanopy McRoof[]={
-        {-204.,-204.,67.8,67.8,81.9},{-176.,-176.,71.2,64.,90.5},
-        {-141.,-141.,74.6,59.3,103.4},{-102.,-102.,76.3,57.3,117.9},
-        {-78.,-78.,76.4,58.7,121.6},{-53.,-53.,76.1,60.7,122.4},
-        {-23.,-23.,76.2,61.7,122.0},{1.,1.,77.,63.,120.34},
-        {25.,25.,78.,65.6,115.4},{47.,47.,78.3,69.7,107.2},
-        {73.,73.,78.6,73.,93.9},{104.,104.,79.,79.,81.1}};
+        {-204.,-204.,67.8,67.8,81.9},        {-176.,-176.,71.2,64.,87.3},
+        {-141.,-141.,74.6,55.6,95.5},        {-102.,-102.,76.3,53.2,105.5},
+        {-78.,-78.,76.4,54.3,114.},        {-53.,-53.,76.1,57.1,120.8},
+        {-23.,-23.,76.2,58.9,122.4},        {1.,1.,77.,60.3,120.8},
+        {25.,25.,78.,64.6,115.7},        {47.,47.,78.3,69.4,109.1},
+        {73.,73.,78.6,73.,94.5},        {104.,104.,79.,79.,81.1}};
     inline const FColor Under(28,31,34,167), Soft(55,57,60,202), GlassTone(127,150,173,61);
     inline const FColor LampCover(191,207,219,48), LensDark(33,40,47,141), Garnet(149,24,38,141);
     inline const FColor OffRed(106,13,29,133), LitRed(255,29,31,19), IceLamp(197,216,220,63);

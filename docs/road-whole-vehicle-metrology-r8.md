@@ -66,3 +66,31 @@ rear-seat depth, hardware angle, spoke thickness or screen pitch is
 inferred solely from a nonmatching image. The follow-up requires seated
 and independent oblique native witness and a matched capture that shows
 both cabin depth and source controls before closing the broader issue.
+
+## First physical rerack: MC20 whole canopy and rear quarter
+
+R8 does not touch lamps, calipers, scoop trims or the R7 gauge while
+verifying the whole MC20 greenhouse. All transverse and longitudinal roof
+sections now narrow into the actual rear deck instead of exposing a broad,
+high plateau. The 122.4 cm peak remains; its station moves 30 cm forward
+(from X −53 to X −23 cm). The height of the rear shoulder at X −102
+changes from 117.9 to 105.5 cm; the shared half-rail widths there reduce
+from 57.3 to 53.2 cm. Their physical controls are authored from more than
+one silhouette projection rather than claiming hidden factory section
+coordinates. Both factory-height envelope and front/rear deck-to-glass
+anchor coordinates are unchanged. There is no extra mesh overlay.
+
+A Python emulation of the `FSkin` upper branch projected dense profile
+samples through the fixed, independently solved cameras; it is an
+analytical directional gate, not an Unreal native pixel capture. Primary
+closed-side roof silhouette RMS 17.50→14.59 px; last five points
+24.23→20.20 px. Independent alternate OEM 3Q roof silhouette RMS
+15.70→13.64 px and aft five 23.11→19.14 px. Neither result supports a
+claim of full likeness. Some more aggressive longitudinal shifts reduced
+one view but worsened the alternate view; they were rejected. The
+source near-profile campaign may include practical crop/shape-lens
+ambiguity (one image cannot fix depth); the native gate must re-check.
+A sampled sweep of the actual `ShellHelmet` ring dimensions including
+motion limits, ±17° yaw, and extra shell/trim margin leaves 2.70 cm
+at the revised modeled roof (old 3.19 cm). This is not a runtime head
+mesh guarantee; uncut cabin and active-motion native frames are pending.
