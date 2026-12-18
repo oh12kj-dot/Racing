@@ -1,0 +1,328 @@
+{
+  "photograph": "https://bringatrailer.com/wp-content/uploads/2025/08/334_V2025082012450814-05945.jpg",
+  "target": "front high angle; held out all bumper points, but not lens validation",
+  "camera": [
+    400.3988117655114,
+    7.121909362702657,
+    149.81901731631046,
+    -0.007451024095927059,
+    756.262217180522,
+    400.6390343811244,
+    184.4883822913229
+  ],
+  "calibration": {
+    "lamp_tip": [
+      [
+        572,
+        348
+      ],
+      [
+        258.3,
+        354.5
+      ]
+    ],
+    "lamp_tail": [
+      [
+        664.6,
+        219.7
+      ],
+      [
+        149.5,
+        225.6
+      ]
+    ],
+    "badge": [
+      [
+        417.5,
+        392.8
+      ],
+      null
+    ]
+  },
+  "raw_checks": [
+    {
+      "point": "centre_brow",
+      "mark": [
+        418.9,
+        442.0
+      ],
+      "projection": [
+        419.2120549228697,
+        442.4808149544558
+      ],
+      "error_px": 0.5732026651329952
+    },
+    {
+      "point": "split_centre",
+      "mark": [
+        419.7,
+        548.3
+      ],
+      "projection": [
+        420.1011571923739,
+        546.5504678721561
+      ],
+      "error_px": 1.7949344721607883
+    },
+    {
+      "point": "outboard_floor",
+      "mark": [
+        673.1,
+        433.4
+      ],
+      "projection": [
+        674.9885902997974,
+        420.92757438724755
+      ],
+      "error_px": 12.614601618209408
+    },
+    {
+      "point": "outboard_floor",
+      "mark": [
+        149.1,
+        439.0
+      ],
+      "projection": [
+        148.42003404539452,
+        429.9153430804507
+      ],
+      "error_px": 9.11006833373587
+    },
+    {
+      "point": "upper_corner",
+      "mark": [
+        689.5,
+        337.4
+      ],
+      "projection": [
+        683.7046177089562,
+        328.88847283082987
+      ],
+      "error_px": 10.2972108189968
+    },
+    {
+      "point": "upper_corner",
+      "mark": [
+        134.4,
+        346.1
+      ],
+      "projection": [
+        138.0874114065574,
+        337.04634624380355
+      ],
+      "error_px": 9.775768472007714
+    },
+    {
+      "point": "fin_root",
+      "mark": [
+        560.5,
+        505.4
+      ],
+      "projection": [
+        561.9449871301017,
+        510.5827780023509
+      ],
+      "error_px": 5.380443813275268
+    },
+    {
+      "point": "fin_root",
+      "mark": [
+        274.5,
+        513.0
+      ],
+      "projection": [
+        273.6611961643468,
+        516.0843537493537
+      ],
+      "error_px": 3.196377625666068
+    },
+    {
+      "point": "fin_tip",
+      "mark": [
+        589.1,
+        426.0
+      ],
+      "projection": [
+        595.1852314658935,
+        420.3375255703544
+      ],
+      "error_px": 8.31225953997409
+    },
+    {
+      "point": "fin_tip",
+      "mark": [
+        244.0,
+        430.2
+      ],
+      "projection": [
+        235.47513584006984,
+        426.4611156771234
+      ],
+      "error_px": 9.308735946685456
+    }
+  ],
+  "actual_compiled_landmarks": [
+    {
+      "landmark": "centre_brow",
+      "photo_px": [
+        418.9,
+        442.0
+      ],
+      "old_projected_px": [
+        419.04343092994947,
+        426.64702284693294
+      ],
+      "old_error_px": 15.353647120285958,
+      "actual_candidate_projected_px": [
+        419.1247624770809,
+        441.0642463614064
+      ],
+      "actual_candidate_error_px": 0.9623684550341013
+    },
+    {
+      "landmark": "split_centre",
+      "photo_px": [
+        419.7,
+        548.3
+      ],
+      "old_projected_px": [
+        417.3049463043481,
+        519.4832910667616
+      ],
+      "old_error_px": 28.916068127393046,
+      "actual_candidate_projected_px": [
+        420.03595707035157,
+        548.9890118721194
+      ],
+      "actual_candidate_error_px": 0.7665536595964503
+    },
+    {
+      "landmark": "outboard_floor",
+      "photo_px": [
+        673.1,
+        433.4
+      ],
+      "old_projected_px": [
+        710.0983612791023,
+        432.57492759390504
+      ],
+      "old_error_px": 37.00755979275413,
+      "actual_candidate_projected_px": [
+        673.1883989975486,
+        420.61254056595726
+      ],
+      "actual_candidate_error_px": 12.787764979074947
+    },
+    {
+      "landmark": "outboard_floor",
+      "photo_px": [
+        149.1,
+        439.0
+      ],
+      "old_projected_px": [
+        117.80811527946571,
+        442.85167638119833
+      ],
+      "old_error_px": 31.528042443334286,
+      "actual_candidate_projected_px": [
+        150.18703979321504,
+        429.5352574001967
+      ],
+      "actual_candidate_error_px": 9.526962159710937
+    },
+    {
+      "landmark": "upper_corner",
+      "photo_px": [
+        689.5,
+        337.4
+      ],
+      "old_projected_px": [
+        728.226302623124,
+        359.6047060064859
+      ],
+      "old_error_px": 44.640513927286385,
+      "actual_candidate_projected_px": [
+        683.8967492122958,
+        327.7805409794107
+      ],
+      "actual_candidate_error_px": 11.13240365952939
+    },
+    {
+      "landmark": "upper_corner",
+      "photo_px": [
+        134.4,
+        346.1
+      ],
+      "old_projected_px": [
+        98.96452535551936,
+        369.4686011302867
+      ],
+      "old_error_px": 42.447195220250606,
+      "actual_candidate_projected_px": [
+        137.9258077523391,
+        335.92980405145124
+      ],
+      "actual_candidate_error_px": 10.764023687187448
+    },
+    {
+      "landmark": "fin_root",
+      "photo_px": [
+        560.5,
+        505.4
+      ],
+      "old_projected_px": null,
+      "old_error_px": null,
+      "actual_candidate_projected_px": [
+        564.7509917279535,
+        511.194024115498
+      ],
+      "actual_candidate_error_px": 7.186212223564091
+    },
+    {
+      "landmark": "fin_root",
+      "photo_px": [
+        274.5,
+        513.0
+      ],
+      "old_projected_px": null,
+      "old_error_px": null,
+      "actual_candidate_projected_px": [
+        270.7461271206994,
+        516.8092706346146
+      ],
+      "actual_candidate_error_px": 5.348093525891777
+    },
+    {
+      "landmark": "fin_tip",
+      "photo_px": [
+        589.1,
+        426.0
+      ],
+      "old_projected_px": null,
+      "old_error_px": null,
+      "actual_candidate_projected_px": [
+        595.0875967591121,
+        420.59513777646816
+      ],
+      "actual_candidate_error_px": 8.06621662274768
+    },
+    {
+      "landmark": "fin_tip",
+      "photo_px": [
+        244.0,
+        430.2
+      ],
+      "old_projected_px": null,
+      "old_error_px": null,
+      "actual_candidate_projected_px": [
+        235.23473405595828,
+        426.7232758333313
+      ],
+      "actual_candidate_error_px": 9.429607521041143
+    }
+  ],
+  "paired_comparable_rms": [
+    34.71308659022698,
+    9.088438772106214
+  ]
+}
