@@ -1301,6 +1301,12 @@ namespace
         {3,false,-1},{1,false,-1},{2,false,-1},{2,false,-1},{2,false,-1},{2,false,-1},                       // 109-114
         {3,false,-1},{3,false,-1},{3,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1}, // 115-122
         {1,false,-1},                                                                                        // 123 CastBio
+        // 124-145 (docs/commentary-phase456.md)
+        {1,false,-1},{2,false,-1},{2,false,-1},{2,false,-1},                                                 // 124-127
+        {2,false,-1},{2,false,-1},{2,false,-1},{2,false,-1},{2,false,-1},                                    // 128-132
+        {1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},                                                 // 133-136
+        {2,false,-1},{2,false,-1},{2,false,-1},                                                              // 137-139
+        {2,false,-1},{2,false,-1},{2,false,-1},{2,false,-1},{2,false,-1},{2,false,-1},                       // 140-145
     };
 
     uint64 SpeechHash(int64 Frame,int32 Salt,uint64 Seed)
@@ -1406,7 +1412,10 @@ FString FRaceAudio::CastSlotName(int32 Slot)
     if(Slot<CastFirstLapTenth) return FString::Printf(TEXT("ls%02d"),Slot-CastFirstLapSecond);
     if(Slot<CastFirstNation) return FString::Printf(TEXT("lt%d"),Slot-CastFirstLapTenth);
     if(Slot<CastFirstTeam) return FString(TEXT("n"))+FString(CastNationCodes[Slot-CastFirstNation]).ToLower();
-    return FString::Printf(TEXT("k%d"),Slot-CastFirstTeam+1);
+    if(Slot<CastFirstTurnIn) return FString::Printf(TEXT("k%d"),Slot-CastFirstTeam+1);
+    if(Slot<CastFirstTurnOut) return FString::Printf(TEXT("ti%d"),Slot-CastFirstTurnIn+1);
+    if(Slot<CastSideInside) return FString::Printf(TEXT("to%d"),Slot-CastFirstTurnOut+1);
+    return Slot==CastSideInside ? FString(TEXT("sin")) : Slot==CastSideOutside ? FString(TEXT("sout")) : FString(TEXT("sst"));
 }
 
 const FRaceAudio::FCastClip& FRaceAudio::BankClip(int32 Crew,int32 Cue,int32 K,uint8 Mask) const
@@ -1649,7 +1658,8 @@ bool FRaceAudio::NamesCar(ECall Kind)
     case ECall::CastBigMover: case ECall::CastFastestRecap: case ECall::CastWinner: case ECall::LeadChangeHot:
     case ECall::CastPassFrontHot: case ECall::CastFinalLapHot: case ECall::CastOnAirBattle:
     case ECall::CastContact: case ECall::CastAskBattle: case ECall::CastAskLate: case ECall::CastRecapTime: case ECall::CastStopTime: case ECall::CastFromNation: case ECall::CastTeam:
-    case ECall::CastStartedFrom: case ECall::CastBio:
+    case ECall::CastStartedFrom: case ECall::CastBio: case ECall::CastPassWhere: case ECall::CastRecallPass:
+    case ECall::CastGapDown: case ECall::CastGapUp:
         return true;
     default:
         return false;
@@ -2399,9 +2409,9 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
         BroadcastLastName[PendingParts.TailCar]=Frame;
     }
     int32 FollowWording=-1;
-    if(bInsert && PendingParts.Follow!=ECall::Count)
+    if(PendingParts.Follow!=ECall::Count)
     {
-        // The analyst says what the radio means, 0.45 s after it, in the broadcast voices.
+        // The analyst says what the radio means (or, after a pass, why it happened), 0.45 s after it, in the broadcast voices.
         const int32 F=static_cast<int32>(PendingParts.Follow);
         const uint8 M=RequestedMask(F,ESpeech::Broadcast,INDEX_NONE);
         if(!BankClip(0,F,0,M).PCM.IsEmpty())
@@ -2732,24 +2742,44 @@ FRaceAudio::FPassEvidence FRaceAudio::GatherPassEvidence(int32 Car,int32 Opp,int
 
 bool FRaceAudio::PlayPass(int32 Car,int32 Opp,int64 Frame,const FSimFrame& B,double GapSeconds)
 {
+    // docs/commentary-phase456.md 2.2-2.4: where the pass happened, on which side and, when the recording backs it, why.
+    const FPassEvidence E=GatherPassEvidence(Car,Opp,Frame);
     if(!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty())
-    {
-        const FPassEvidence E=GatherPassEvidence(Car,Opp,Frame);
         VoiceTrace+=FString::Printf(TEXT("voice_where tick=%lld car=%d opp=%d valid=%d swap_tick=%lld swap_s=%.1f corner=%d part=%d side=%d d_m=%.2f brake_c=%.1f brake_o=%.1f exit_dv=%.2f tow_gap=%.2f thr_ok=%d inline=%d why=%d\n"),
             Frame,Car+1,Opp+1,E.bValid,E.SwapTick,E.SwapS,E.Corner,E.Part,E.Side,E.SideM,E.BrakeC,E.BrakeO,E.ExitDv,E.TowGap,E.bThrottle,E.bInline,E.Why);
-    }
+    const ECall WhyCues[4]={ECall::Count,ECall::CastWhyBrake,ECall::CastWhyExit,ECall::CastWhyTow};
+    const auto WhyFollow=[&]()->ECall{ return E.Why>0 && HasCue(WhyCues[E.Why],BroadcastMask) ? WhyCues[E.Why] : ECall::Count; };
     const uint32 Position=B.Status[Car].position;
     if(Position<=3)
-        return PlaySpeech(HotOr(ECall::CastPassFrontHot,ECall::CastPassFront,GapSeconds<(RacePhase==EPhase::Closing ? .9 : .6),Frame),2,Frame,Car,0,Opp);
-    // Composed form for the upper midfield: "Car seven, Smith. Up into P5."
+    {
+        FParts Hot; Hot.Follow=WhyFollow(); Hot.Car2=Opp;
+        return PlayComposed(HotOr(ECall::CastPassFrontHot,ECall::CastPassFront,GapSeconds<(RacePhase==EPhase::Closing ? .9 : .6),Frame),2,Frame,Car,Hot);
+    }
+    if(E.bValid && RaceRoster::Find(Car) && HasCue(ECall::CastPassWhere,BroadcastMask))
+    {
+        FParts Parts; Parts.bForceCallout=true; Parts.Follow=WhyFollow();
+        int32 Place=INDEX_NONE;
+        if(E.Part==0) Place=CastDownStraight;
+        else if(E.Corner>=1 && E.Corner<=10) Place=(E.Part==1 ? CastFirstTurnIn : CastFirstTurnOut)+E.Corner-1;
+        const int32 Side=E.Part!=0 ? (E.Side==1 ? CastSideInside : E.Side==2 ? CastSideOutside : INDEX_NONE) : INDEX_NONE;
+        if(Place!=INDEX_NONE || Side!=INDEX_NONE)
+        {
+            if(Side!=INDEX_NONE) { Parts.Slot=Side; Parts.Slot2=Place; }
+            else Parts.Slot=Place;
+            if(PlayComposed(ECall::CastPassWhere,2,Frame,Car,Parts)) return true;
+            if(LastDropReason!=1) return false;
+        }
+    }
+    // Composed form for the upper midfield: "Smith. Up into P5."
     if(Position<=10 && RaceRoster::Find(Car) && Frame-BroadcastLastName[Car]>=75*SimFrameHz &&
         (SpeechHash(Frame,Car+211,VoiceSeed)&1)==0 && HasCue(ECall::CastUpInto,BroadcastMask))
     {
-        FParts Parts; Parts.Slot=CastPositionSlot(Position);
+        FParts Parts; Parts.Slot=CastPositionSlot(Position); Parts.Follow=WhyFollow();
         if(PlayComposed(ECall::CastUpInto,2,Frame,Car,Parts)) { TraceFact(Frame,ECall::CastUpInto,Car,Parts.Slot,Position); return true; }
         if(LastDropReason!=1) return false;
     }
-    return PlaySpeech(ECall::CastPass,2,Frame,Car,0,Opp);
+    FParts Parts; Parts.Follow=WhyFollow();
+    return PlayComposed(ECall::CastPass,2,Frame,Car,Parts);
 }
 
 void FRaceAudio::TakeIncidentNotes(int64 Frame,const FSimFrame& B)

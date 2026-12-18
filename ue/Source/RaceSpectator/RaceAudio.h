@@ -154,6 +154,11 @@ private:
         CastContact, CastYellow, CastRadioPush, CastRadioSave, CastRadioLaps, CastRadioBest,
         CastAskBattle, CastAskLate, CastAskTyres, CastRecapTime, CastStopTime, CastFromNation, CastTeam, CastStartedFrom,
         CastBio,   // 123: lead-in to a driver backstory (docs/driver-backstories.md)
+        // 124-145 (docs/commentary-phase456.md): where and why a pass happened, corner talk, tally, gaps, replay talk.
+        CastPassWhere, CastWhyBrake, CastWhyExit, CastWhyTow,
+        CastCornerHairpin, CastCornerEsses, CastCornerFast, CastCornerMedium, CastCornerStraight,
+        CastPassTally, CastRecallPass, CastGapDown, CastGapUp, CastTalkCraft, CastTalkTyres, CastTalkTrack,
+        CastReplayBrake, CastReplayExit, CastReplayTow, CastReplayInside, CastReplayOutside, CastReplayPlain,
         Count
     };
     enum class ESpeech : uint8 { Off, Radio, Broadcast };
@@ -247,7 +252,7 @@ private:
     // Cast slots, in the order of cast_pieces() in render_race_speech.py: 0-23 P1-P24, 24-52 0.1-2.9 s, 53-59
     // 3-9 s, 60-65 2-7 laps to go, then (common gaps) 66-96 10-40 s, 97-99 lap minutes, 100-159 lap seconds,
     // 160-169 lap tenths, 170-185 nations, 186-209 teams.
-    static constexpr int32 CastSlotCount=210, CastFirstLapMinute=97, CastFirstLapSecond=100, CastFirstLapTenth=160,
+    static constexpr int32 CastSlotCount=233, CastFirstTurnIn=210, CastFirstTurnOut=220, CastSideInside=230, CastSideOutside=231, CastDownStraight=232, CastFirstLapMinute=97, CastFirstLapSecond=100, CastFirstLapTenth=160,
         CastFirstNation=170, CastFirstTeam=186;
     static int32 CastPositionSlot(uint32 Position) { return Position>=1 && Position<=24 ? int32(Position)-1 : INDEX_NONE; }
     static int32 CastGapSlot(double Seconds);

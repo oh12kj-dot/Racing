@@ -31,7 +31,7 @@ def read(path, end):
     for line in path.read_text(encoding="utf-8-sig").splitlines():
         token = line.split(maxsplit=1)
         if not token or token[0] not in {"voice_cast", "voice_story", "voice_fact", "voice_filler", "voice_note", "voice_compose", "voice_vis",
-                                         "voice_insert", "voice_bio"}:
+                                         "voice_insert", "voice_bio", "voice_where", "voice_corner"}:
             continue
         event = {k: float(v) if "." in v else int(v) for k, v in FIELDS.findall(line)}
         if event["tick"] <= end:
@@ -376,6 +376,43 @@ def validate_broadcast(data, indices):
     validate_bios(data, events, name, indices)
 
 
+def validate_where(data, indices):
+    """B4-2 / B4-3 of docs/commentary-phase456.md: where/why lines agree with the evidence trace."""
+    name = {v: k for k, v in indices.items()}
+    if "CastPassWhere" not in indices:
+        return {}
+    wheres = collections.defaultdict(list)
+    for w in data["voice_where"]:
+        wheres[(w["tick"], w["car"])].append(w)
+    why_cue = {indices[n]: i for i, n in ((1, "CastWhyBrake"), (2, "CastWhyExit"), (3, "CastWhyTow"))}
+    pass_cues = {"CastPass", "CastPassFront", "CastUpInto", "CastPassWhere", "CastPassFrontHot", "CastLeadPit"}
+    stats = collections.Counter()
+    for e in data["voice_cast"]:
+        if e.get("replay", 0):
+            continue
+        cue = name[e["cue"]]
+        if cue in pass_cues or cue.startswith("LeadChange"):
+            stats["pass_lines"] += 1
+        rows = wheres.get((e["tick"], e["car"]), [])
+        f = e.get("follow", -1)
+        if cue == "CastPassWhere":
+            stats["where"] += 1
+            assert rows and rows[-1]["valid"] == 1, ("CastPassWhere without valid evidence", e)
+            w = rows[-1]
+            slots = [x for x in (e["slot"], e["slot2"]) if x >= 0]
+            if w["part"] == 0:
+                assert slots == [232], ("straight place slot", e, w)
+            else:
+                side = {1: 230, 2: 231}.get(w["side"])
+                base = 210 if w["part"] == 1 else 220
+                want = ([side] if side else []) + [base + w["corner"] - 1]
+                assert slots == want, ("slots disagree with evidence", slots, want, w)
+        if f in why_cue:
+            stats["why"] += 1
+            assert rows and rows[-1]["why"] == why_cue[f], ("Why line without matching evidence", e, rows[-1:] )
+    return dict(stats)
+
+
 def validate_bios(data, events, name, indices):
     """B1-B8 of docs/driver-backstories.md."""
     bios = data["voice_bio"]
@@ -554,6 +591,7 @@ def main():
     if args.broadcast:
         data = read(args.broadcast, 10 ** 9)
         validate_broadcast(data, indices)
+        print("where:", validate_where(data, indices))
         print("invariants: OK")
         print(broadcast_metrics(data, indices))
         if data["voice_vis"]:
