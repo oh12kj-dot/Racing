@@ -92,6 +92,9 @@ bool RunVenueRoadDetailTest()
 
 // Presentation only: three hazy ridge silhouettes far beyond the venue terrain, so the horizon is
 // not a flat grass edge. Distance-faded colours stand in for atmospheric perspective.
+// The ridges lie 11-25 km out, beyond the clear-sky height-fog cutoff (RaceClearSky::Apply), so they
+// are not tinted by the fog's saturated ambient blue: these colours are the lit result, pale and
+// bluer with distance. (Under the fog they rendered as a dark navy band against the pale horizon.)
 static void SpawnDistantRidges(UWorld* World,const FTrackGeometry& Track,UMaterialInterface* Master)
 {
     if (!World || !Master || FParse::Param(FCommandLine::Get(),TEXT("SimAppNoRidges"))) { return; }
@@ -100,9 +103,9 @@ static void SpawnDistantRidges(UWorld* World,const FTrackGeometry& Track,UMateri
     for (int32 I=0; I<Samples; ++I) { Centre+=Track.ToUe(Track.Length*I/Samples,0.0)/Samples; }
     struct FRidge { double Radius,Height; FLinearColor Color; double Phase; };
     const FRidge Ridges[]={
-        {1.10e6,0.62e5,FLinearColor(0.150f,0.205f,0.200f),0.7},
-        {1.75e6,1.15e5,FLinearColor(0.225f,0.295f,0.335f),2.9},
-        {2.50e6,1.55e5,FLinearColor(0.300f,0.375f,0.425f),4.6}};
+        {1.10e6,0.62e5,FLinearColor(0.340f,0.420f,0.480f),0.7},
+        {1.75e6,1.15e5,FLinearColor(0.450f,0.530f,0.610f),2.9},
+        {2.50e6,1.55e5,FLinearColor(0.560f,0.640f,0.740f),4.6}};
     FActorSpawnParameters Params;
     Params.Name=TEXT("AoyamaDistantRidges");
     AActor* Actor=World->SpawnActor<AActor>(AActor::StaticClass(),FTransform::Identity,Params);
