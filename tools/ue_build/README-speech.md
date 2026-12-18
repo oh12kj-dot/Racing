@@ -85,3 +85,7 @@ python tools/ue_build/render_broadcast_intonation.py --bank <kokoro bank> --out 
 ```
 
 It needs `chatterbox-tts`, CUDA torch and `transformers` (Whisper) in an isolated environment (on KJPC: `C:\AI\tools\chatterbox\venv`, which also needs `setuptools<81`), and takes about 40 minutes on an RTX 4060 Ti. The male presenter is Chatterbox's default voice; the other roles use the synthetic Kokoro take as their voice reference. Each line is checked by transcript and duration and retried (`--attempts`); failures keep the Kokoro audio and are listed in `intonation-report.json`. Then point `RACE_SPEECH_ASSETS` at the new folder (on KJPC: `C:\AI\tools\chatterbox\bank-2292-cb`, also copied to `build/race-speech-generated`). Chatterbox is MIT licensed and its output carries an inaudible Perth watermark.
+
+## Driver backstories (December 18, 2026)
+
+Adds 488 clips (2780): the lead-in cue `CastBio` (cue 123), 384 presenter stories `bio-<pool>-<kind>(-f).wav` (64 drivers x 3 kinds x 2 voices) and 96 analyst notes `bioa-<kind>-<option>-<wording>(-f).wav`. A backstory is fictional and depends on the driver's pool index alone; `driver_bios.py` (mirrored by `DriverBios.h`) holds the tables and the self-test. Contract: `docs/driver-backstories.md`. Render with `--reuse` into `C:\AI\tools\kokoro\bank-2780`, copy `C:\AI\tools\chatterbox\bank-2292-cb\_takes` into the new Chatterbox output folder first, then run `render_broadcast_intonation.py` (only the new lines are generated).

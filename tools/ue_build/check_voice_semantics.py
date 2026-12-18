@@ -12,8 +12,10 @@ import collections
 import math
 import pathlib
 import re
+import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 FIELDS = re.compile(r"(\w+)=(-?\d+(?:\.\d+)?)")
 
 
@@ -29,7 +31,7 @@ def read(path, end):
     for line in path.read_text(encoding="utf-8-sig").splitlines():
         token = line.split(maxsplit=1)
         if not token or token[0] not in {"voice_cast", "voice_story", "voice_fact", "voice_filler", "voice_note", "voice_compose", "voice_vis",
-                                         "voice_insert"}:
+                                         "voice_insert", "voice_bio"}:
             continue
         event = {k: float(v) if "." in v else int(v) for k, v in FIELDS.findall(line)}
         if event["tick"] <= end:
@@ -158,7 +160,7 @@ NAMED_CUES = ("LeadChange", "CastPitEntry", "CastPass", "CastLeadPressure", "Cas
               "CastFastestRecap", "CastWinner", "LeadChangeHot", "CastPassFrontHot", "CastFinalLapHot", "CastOnAirBattle",
               # docs/commentary-common-gaps.md
               "CastContact", "CastAskBattle", "CastAskLate", "CastRecapTime", "CastStopTime", "CastFromNation", "CastTeam",
-              "CastStartedFrom")
+              "CastStartedFrom", "CastBio")
 
 
 def broadcast_metrics(data, indices):
@@ -189,6 +191,7 @@ def broadcast_metrics(data, indices):
         on_air_share=round(len(on_air) / max(1, len(named)), 3),
         notes={k: sum(n["kind"] == k for n in notes) for k in range(8)},
         on_air_major_notes=sum(n["air"] and not n["minor"] and n["kind"] < 3 for n in notes),
+        bios=len(data["voice_bio"]),
         radio_inserts=sum(e.get("insert", 0) > 0 for e in events),
         surname_only=sum(e.get("named", 0) == 1 for e in events),
         phases={p: sum(e.get("phase", -1) == p for e in events) for p in range(3)},
@@ -204,7 +207,7 @@ MATCH_CLASSES = {
     "final_lap": ("CastFinalLap", "CastFinalLapClose", "CastFinalLapHot"), "pit_entry": ("CastPitEntry",),
     "pair": ("CastLeadPressure", "CastClosing", "CastPackBattle", "CastGapChasing", "CastOnAirBattle", "CastAskBattle"),
     "lead_clear": ("CastLeadClear",),
-    "contact": ("CastContact",), "background": ("CastFromNation", "CastTeam", "CastStartedFrom"),
+    "contact": ("CastContact",), "bio": ("CastBio",), "background": ("CastFromNation", "CastTeam", "CastStartedFrom"),
     "stop_time": ("CastStopTime",), "ask_late": ("CastAskLate",),
     "radio_insert": ("RadioPush", "RadioSave", "RadioTwoToGo", "RadioLastLap", "RadioPersonalBest"),
     "incident": ("CastSpin", "CastMoment", "CastOffTrack", "CastOffTrackMinor", "CastSlowCar", "CastRetiredGravel",
@@ -254,7 +257,7 @@ INCIDENT_CUES = {"CastSpin": (1, 5), "CastMoment": (1, 5), "CastOffTrack": (0, 5
 HOT_GATED = ("LeadChangeHot", "CastPassFrontHot", "RaceFinishHot", "CastFinalLapHot")
 QUIET_FILLS = ("CastGapChasing", "CastLeadingBy", "CastFastestRecap", "CastBigMover", "CastQuiet", "CastQuietWet",
                "CastQuietLate", "CastAskBattle", "CastAskLate", "CastRecapTime", "CastFromNation", "CastTeam",
-               "CastStartedFrom", "CastAskTyres")
+               "CastStartedFrom", "CastAskTyres", "CastBio")
 # docs/commentary-common-gaps.md: fill spacing by race phase (0 early, 1 middle, 2 closing); traces without a
 # phase keep the old 40 s. Hot calls are 12 s apart in the closing phase, 20 s otherwise.
 FILL_SPACING = {0: 28, 1: 24, 2: 16}
@@ -370,6 +373,38 @@ def validate_broadcast(data, indices):
         ranks = [WRAP.index(c) if c in WRAP else len(WRAP) for c in order]
         assert ranks == sorted(set(ranks)), ("wrap-up out of order or repeated", order)
 
+    validate_bios(data, events, name, indices)
+
+
+def validate_bios(data, events, name, indices):
+    """B1-B8 of docs/driver-backstories.md."""
+    bios = data["voice_bio"]
+    casts = [e for e in events if name[e["cue"]] == "CastBio"]
+    assert len(casts) == len(bios), ("voice_cast CastBio and voice_bio differ in number", len(casts), len(bios))
+    if not bios:
+        return
+    import driver_bios
+    import render_race_speech as rs
+    ranks = driver_bios.pool_ranks(rs.POOL_NATION)
+    green = next((e["tick"] for e in events if name[e["cue"]] in ("RaceGreen", "RaceGreenWet")), events[0]["tick"])
+    cars, pools, notes, last = set(), set(), set(), None
+    assert len(bios) <= 4, ("too many bios", len(bios))
+    others = [e["tick"] for e in events if name[e["cue"]] in ("CastFromNation", "CastTeam", "CastStartedFrom")]
+    for b, c in zip(bios, casts):
+        assert (b["tick"], b["car"]) == (c["tick"], c["car"]), ("bio trace and call differ", b, c)
+        assert c["car"] in (c["air_car"], c["air_car2"]), ("bio of a car off air", b)
+        assert c.get("phase", 1) == 1, ("bio outside the middle phase", b)
+        assert b["tick"] - green >= 90 * 60, ("bio before 90 s", b)
+        assert b["car"] not in cars and b["pool"] not in pools, ("driver told twice", b)
+        assert last is None or b["tick"] - last >= 90 * 60, ("bios too close", b)
+        assert all(abs(b["tick"] - t) >= 45 * 60 for t in others), ("bio too close to a background call", b)
+        n, r = ranks[b["pool"] - 1]
+        assert b["kind"] == driver_bios.bio_kind(b["seed"], b["pool"] - 1), ("wrong story kind", b)
+        assert b["option"] == driver_bios.option_for(n, r, b["kind"]), ("wrong option", b)
+        key = (b["kind"], b["option"], b["wording"])
+        assert b["wording"] in (1, 2) and key not in notes, ("repeated note", b)
+        cars.add(b["car"]); pools.add(b["pool"]); notes.add(key); last = b["tick"]
+
 
 def self_test(indices):
     """The invariants must reject the mistakes they are there for."""
@@ -431,6 +466,25 @@ def self_test(indices):
         raise RuntimeError("1:33.4 read as 1:32.4 accepted")
     except AssertionError:
         pass
+    import driver_bios, render_race_speech as rs
+    n0, r0 = driver_bios.pool_ranks(rs.POOL_NATION)[4]
+    seed = 1812594824
+    kind = driver_bios.bio_kind(seed, 4)
+    bio = lambda tick, **kw: dict(dict(tick=tick, car=5, pool=5, kind=kind, option=driver_bios.option_for(n0, r0, kind),
+                                       wording=1, lead=1, seed=seed), **kw)
+    green = cast(0, "RaceGreen", car=0)
+    def bio_accepted(rows, events):
+        casts = [cast(b["tick"], "CastBio", phase=1, car=b["car"]) for b in rows]
+        try:
+            validate_broadcast(collections.defaultdict(list, voice_bio=rows, voice_cast=[green] + casts + events), indices)
+        except AssertionError:
+            return False
+        return True
+    assert bio_accepted([bio(6000)], []), "valid bio rejected"
+    assert not bio_accepted([bio(3000)], []), "bio before 90 s accepted"
+    assert not bio_accepted([bio(6000), bio(6000 + 3600, car=6, pool=6)], []), "bios 60 s apart accepted"
+    assert not bio_accepted([bio(6000), bio(20000)], []), "same driver twice accepted"
+    assert not bio_accepted([bio(6000, option=(bio(0)["option"] + 1) % 8)], []), "wrong option accepted"
     vis = lambda tick, v1, v2: dict(tick=tick, dt=1 / 60, start=100, cue=indices["CastClosing"], r2=4, vis1=v1, vis2=v2)
     seen = screen_match(collections.defaultdict(list, voice_vis=[vis(t, 1, 1) for t in range(100, 200)]), indices)
     half = screen_match(collections.defaultdict(list, voice_vis=[vis(t, 1, int(t < 150)) for t in range(100, 200)]),

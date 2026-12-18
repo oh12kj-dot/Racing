@@ -13,6 +13,10 @@ import wave
 
 import numpy as np
 
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import driver_bios  # noqa: E402
+
 RATE = 48000
 CAST, ANALYST, ENG, DRIVER, PIT = "cast", "analyst", "engineer", "driver", "pit_analyst"
 VOICE = {
@@ -296,11 +300,14 @@ LIVELY = [  # name, wordings
     ("CastFromNation", [_cast("Representing", "国籍は"), _cast("The driver comes from", "このドライバーの出身は")]),
     ("CastTeam", [_cast("Driving for", "所属チームは"), _cast("At the wheel for", "所属は")]),
     ("CastStartedFrom", [_cast("Started this race from", "このレースのスタート位置は"), _cast("Lined up on the grid in", "グリッドの位置は")]),
+    # 123 (docs/driver-backstories.md): the presenter's lead-in to a driver's fictional backstory. The story itself and
+    # the analyst's word on it are separate parts (bio-*, bioa-*), chosen by the game.
+    ("CastBio", [_cast(en, ja) for en, ja in driver_bios.LEADS]),
 ]
 CUE_NAMES += [name for name, _ in LIVELY]
 CUES += [takes[0] for _, takes in LIVELY]
 CALL_COUNT = len(CUES)
-assert CALL_COUNT == len(CUE_NAMES) == 123
+assert CALL_COUNT == len(CUE_NAMES) == 124
 BANNED = ("damage", "puncture", "contact", "crash", "collision", "safety car", "yellow", "flag", "mistake", "error",
           "engine", "gearbox", "failure", "penalty", "brake")
 # The one cue that may say the words: it is spoken only for a car the yellow-flag display shows stopped.
@@ -630,6 +637,10 @@ POOL = [
     ("Jarvinen", "ヤルヴィネン"), ("Smit", "スミット"), ("Wozniak", "ヴォズニャク"), ("Costa", "コスタ"),
     ("Choi", "チェ"), ("Sharma", "シャルマ"), ("Sullivan", "サリヴァン"),
 ]
+# The nation of each POOL entry, same order (RaceRoster.h; check_roster compares them).
+POOL_NATION = ["JPN"] * 3 + ["USA"] * 4 + ["DEU"] * 4 + ["FRA"] * 4 + ["ITA"] * 4 + ["ESP"] * 4 + ["NOR"] * 3 + ["SWE"] * 3 + \
+    ["DNK"] * 3 + ["FIN"] * 3 + ["NLD"] * 3 + ["POL"] * 3 + ["POR"] * 3 + ["KOR"] * 3 + ["IND"] * 3 + ["IRL"] * 3 + \
+    ["JPN", "NOR", "SWE", "DNK", "FIN", "NLD", "POL", "POR", "KOR", "IND", "IRL"]
 NUMBER_WORDS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
                 "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty",
                 "twenty-one", "twenty-two", "twenty-three", "twenty-four"]
@@ -738,6 +749,7 @@ def clip_count() -> int:
     n += sum(len(r) for r in REPLIES.values()) * 2 * len(CREWS)
     n += NUMBER_SLOTS * 2 * len(CREWS)
     n += CAST_SLOTS * 2
+    n += len(bio_parts())
     return n
 
 def check_roster() -> None:
@@ -750,11 +762,35 @@ def check_roster() -> None:
     pool = re.findall(r'\{TEXT\("[^"]+"\),\s*TEXT\("[^"]+"\),\s*TEXT\("[^"]+"\),\s*TEXT\("[^"]+"\),\s*&Nations::(\w+)\}', text)
     assert len(pool) == len(POOL), len(pool)
     assert sorted(set(pool)) == sorted(code for code, _, _ in NATIONS), (sorted(set(pool)), NATIONS)
+    assert pool == POOL_NATION, pool
     teams = re.search(r"Teams\[\]\s*=\s*\{(.*?)\};", text, re.S)[1]
     assert re.findall(r'TEXT\("([^"]+)"\)', teams) == TEAMS
 
 
+def bio_parts():
+    """(file, role, english, japanese, manifest fields, longest allowed seconds) for every backstory part, both genders."""
+    out = []
+    ranks = driver_bios.pool_ranks(POOL_NATION)
+    for pool, ((last, last_ja), (n, r)) in enumerate(zip(POOL, ranks), start=1):
+        for kind in range(driver_bios.KINDS):
+            en, ja = driver_bios.presenter_line(n, r, kind, last, last_ja)
+            for female in (0, 1):
+                out.append((f"bio-{pool}-{kind}{'-f' if female else ''}.wav", CAST, en, ja,
+                            dict(bio_pool=pool, bio_kind=kind, bio_option=driver_bios.option_for(n, r, kind)),
+                            driver_bios.MAX_PRESENTER_S, female))
+    for kind in range(driver_bios.KINDS):
+        for option in range(driver_bios.OPTIONS):
+            for wording in (1, 2):
+                en, ja = driver_bios.note_line(kind, option, wording)
+                for female in (0, 1):
+                    out.append((f"bioa-{kind}-{option}-{wording}{'-f' if female else ''}.wav", ANALYST, en, ja,
+                                dict(bio_note_kind=kind, bio_note_option=option, bio_note_wording=wording),
+                                driver_bios.MAX_ANALYST_S, female))
+    return out
+
+
 def check_tables() -> None:
+    driver_bios.check(BANNED, POOL, POOL_NATION)
     # 16 nations x 4 common surnames: no nation is favored in the per-race draw.
     assert len(NUMBER_WORDS) == 24 and len(POOL) == 64
     assert len(number_pieces()) == NUMBER_SLOTS
@@ -1017,6 +1053,15 @@ def main():
             manifest.append(dict(cast_slot=slot,female=bool(female),file=file,radio=False,frames=len(x),rate=RATE,
                 lines=[dict(role=CAST,text=text,say=say,ja=ja,voice=voice,female=bool(female),speed=CAST_SPEED,start=0,end=len(x))]))
             print(f"{file} {len(x)/RATE:.2f}s {voice}",flush=True)
+    for file,role,en,ja,fields,longest,female in bio_parts():
+        voice,lang=((VOICE[role][0],VOICE[role][1]) if not female else FEMALE_VOICE[role])
+        speed=CAST_SPEED if role==CAST else VOICE[role][2]
+        x=synth(role,en,voice,lang,speed)
+        assert len(x)/RATE<=longest,(file,en,len(x)/RATE,longest)
+        write_wav(a.out/file,x)
+        manifest.append(dict(fields,female=bool(female),file=file,radio=False,frames=len(x),rate=RATE,
+            lines=[dict(role=role,text=en,ja=ja,voice=voice,female=bool(female),speed=speed,start=0,end=len(x))]))
+        print(f"{file} {len(x)/RATE:.2f}s {voice}",flush=True)
     assert len(manifest)==expected, (len(manifest),expected)
     (a.out/"speech-manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding="utf-8")
 
