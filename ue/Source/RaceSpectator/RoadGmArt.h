@@ -393,6 +393,8 @@ struct FGmRoadCoach
         const double Height=ArchHub(Front)+ArchR(Front)*FMath::Sqrt(FMath::Max(0.,1.-Sq(T)));
         return Sat((Height-Bottom())/(DeckZ(Q,1.)-Bottom()));
     }
+    #include "RoadZr1SideIntake.inl"
+
     void Flanks(double S)
     {
         // Bottom termination tracks the arch circle rather than stretching
@@ -405,8 +407,9 @@ struct FGmRoadCoach
         }
         for(bool F:{false,true}) for(int J=0;J<=64;++J)
             Station.Add((F?Axle:-Axle)-ArchR(F)*FMath::Cos(J/64.*UE_DOUBLE_PI));
-        const double U0=-91.,U1=6.,V0=.393,V1=.950;
-        if(Zr) { Station.Add(U0);Station.Add(U1); }
+        const double U0=ZrIntakeRows[0].X;
+        const double U1=ZrIntakeRows[UE_ARRAY_COUNT(ZrIntakeRows)-1].X;
+        if(Zr) for(const auto& Cut:ZrIntakeRows) Station.AddUnique(Cut.X);
         Station.Sort();
         auto Patch=[&](double A,double B,int R,double L,double H,bool Wheel) {
             Surface(M,EPressFace::Side,R,2,[&](int J,int K){
@@ -418,42 +421,19 @@ struct FGmRoadCoach
         {
             const double A=Station[J-1],B=Station[J];
             if(Zr && A>=U0 && B<=U1)
-            {Patch(A,B,9,0.,V0,false);Patch(A,B,5,V1,1.,false);}
+            {
+                for(bool Top:{false,true})
+                    Surface(M,EPressFace::Side,Top?9:13,2,[&](int J,int K){
+                        const double Q=K?B:A;
+                        const auto Bound=ZrIntakeBounds(Q);
+                        const double V=Top?FMath::Lerp(Bound.Y,1.,J/8.):
+                            FMath::Lerp(ArchLevel(Q),Bound.X,J/12.);
+                        return FVector(Q,S,V);
+                    },Paint);
+            }
             else Patch(A,B,17,0.,1.,true);
         }
-        if(Zr)
-        {
-            // Moving aft, the narrow arrow under the shoulder opens up
-            // behind the door and turns into the actual induction duct.
-            const double Q=-49.,V=.735;
-            auto Rim=[&](double U,double H){
-                return FVector(Q+40.*U,S,V+.095*(H*(1.-.56*Ease((U+.30)/1.30))-.38*U));
-            };
-            auto At=[&](FVector T){return Skin(T.X,T.Y,T.Z);};
-            auto Local=[&](int K) {
-                const double Ang[]={FMath::Atan2(V1-V,(U1-Q)/100.),
-                    FMath::Atan2(V1-V,(U0-Q)/100.),FMath::Atan2(V0-V,(U0-Q)/100.)+2.*UE_DOUBLE_PI,
-                    FMath::Atan2(V0-V,(U1-Q)/100.)+2.*UE_DOUBLE_PI};
-                const double T=FMath::Lerp(Ang[K/20],K<60?Ang[K/20+1]:Ang[0]+2.*UE_DOUBLE_PI,(K%20)/20.);
-                const double C=FMath::Cos(T),H=FMath::Sin(T);
-                const double F=FMath::Min(FMath::Abs(C)<1.e-8?1e8:((C>0.?U1:U0)-Q)/(100.*C),
-                    FMath::Abs(H)<1.e-8?1e8:((H>0.?V1:V0)-V)/H);
-                const auto P=ApertureRay(100.*C/40.,(H+.38*.095*100.*C/40.)/.095,.62);
-                return FVector4(Q+100.*C*F,V+H*F,P.X,P.Y);
-            };
-            Surface(M,EPressFace::Side,17,80,[&](int J,int K){
-                const auto P=Local(K);
-                return FMath::Lerp(FVector(P.X,S,P.Y),Rim(P.Z,P.W),J/16.);
-            },Paint,true);
-            M.Patch(4,80,[&](int J,int K){
-                auto D=Local(S>0?79-K:K);
-                return At(Rim(D.Z*(1.-.041*J),D.W*(1.-.046*J)))-S*Y*(2.4*J);
-            },Carbon,true);
-            const int I=M.P.Num();
-            M.Vertex(At(Rim(0,0))-S*Y*7.2,S*Y,Inlet);
-            for(int K=0;K<80;++K) {auto D=Local(K);M.Vertex(At(Rim(.877*D.Z,.862*D.W))-S*Y*7.2,S*Y,Inlet);}
-            for(int K=0;K<80;++K) M.Tri(I,I+1+K,I+1+(K+1)%80);
-        }
+        if(Zr) ZrInduction(S);
         for(bool F:{false,true})
         {
             const double W=ArchR(F),Hub=ArchHub(F);
