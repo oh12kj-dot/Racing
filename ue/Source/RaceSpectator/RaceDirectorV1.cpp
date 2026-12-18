@@ -493,6 +493,35 @@ void FRaceDirectorV1::Cut(const FDirectorInput& In, const FCandidate& C, double 
 		else Current.BroadcastRig = EBroadcastRig::LongLens;
 	}
 	Current.Cam = Kind == ECamKind::Trackside && In.CarS.IsValidIndex(C.Car) ? Rigs.PickRig(In.CarS[C.Car]) : INDEX_NONE;
+	Current.SightLiftCm = 0.0;
+	Current.bInboardEye = false;
+	if (Kind == ECamKind::Trackside && Rigs.HasRigSight() && In.CarS.IsValidIndex(C.Car) &&
+		(Current.BroadcastRig == EBroadcastRig::LongLens || Current.BroadcastRig == EBroadcastRig::LowFixed))
+	{
+		// Pick the rig that sees the car(s) over this shot's path. A low rig that would need a tall lift is
+		// not a low shot any more, so take the long-lens rig if that is clearer; a rig that no lift can
+		// clear is dropped for the arc-length rig with the per-frame lift of the traditional shot.
+		const double CarS = In.CarS[C.Car];
+		auto Choice = Rigs.PickRigSighted(CarS, C.Car, Current.Car2, Current.BroadcastRig, T);
+		if (Current.BroadcastRig == EBroadcastRig::LowFixed && Choice.LiftCm > LowLiftTolCm)
+		{
+			const auto High = Rigs.PickRigSighted(CarS, C.Car, Current.Car2, EBroadcastRig::LongLens, T);
+			if (High.LiftCm < Choice.LiftCm)
+			{
+				Current.BroadcastRig = EBroadcastRig::LongLens;
+				Choice = High;
+			}
+		}
+		if (Choice.LiftCm > RigLiftCapCm)
+		{
+			Current.BroadcastRig = EBroadcastRig::Traditional;
+			Choice.Rig = Rigs.PickRig(CarS);
+			Choice.LiftCm = 0.0;
+			Current.bInboardEye = true;
+		}
+		Current.Cam = Choice.Rig;
+		Current.SightLiftCm = Choice.LiftCm;
+	}
 	bHasShot = true;
 }
 
@@ -588,6 +617,8 @@ void FRaceDirectorV1::SetManual(int32 Car, ECamKind Kind, double T)
 	Current.Story = TEXT("manual");
 	Current.Reason = TEXT("manual");
 	Current.StartT = T;
+	Current.SightLiftCm = 0.0;
+	Current.bInboardEye = false;
 	Current.Cam = INDEX_NONE;
 }
 

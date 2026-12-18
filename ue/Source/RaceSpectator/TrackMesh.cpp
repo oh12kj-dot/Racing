@@ -7,6 +7,7 @@
 #include "Dom/JsonObject.h"
 #include "DrawDebugHelpers.h"
 #include "Misc/CommandLine.h"
+#include "VenueTracksideSites.h"
 #include "Misc/Parse.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
@@ -634,6 +635,7 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
     const bool bDressWalls=bVenueSurfaces && !bDebugWalls &&
         !FParse::Param(FCommandLine::Get(),TEXT("SimAppNoWallArt"));
     FStrip BarrierParts[BarrierPartCount];
+    FFurniture Furniture;
     FBarrierDressStats DressStats;
     int32 LegacyWallSegments=0;
     const bool bNoFastRail=FParse::Param(FCommandLine::Get(),TEXT("SimAppNoFastRail"));
@@ -642,7 +644,7 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
         const EBarrierFinish Finish=BarrierFinish(Wall,bDressWalls);
         if (Finish!=EBarrierFinish::Legacy && !(Finish==EBarrierFinish::FastRail && bNoFastRail))
         {
-            DressBarrier(Wall,Finish,BarrierParts,DressStats);
+            DressBarrier(Wall,Finish,BarrierParts,Furniture,DressStats);
             continue;
         }
         for (int32 I = 1; I < Wall.Points.Num(); ++I)
@@ -784,6 +786,8 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
         {0.125f,0.16f,0.17f}, {0.15f,0.19f,0.19f}, {0.032f,0.035f,0.038f},
         {0.043f,0.047f,0.05f}, {0.062f,0.075f,0.081f}, {0.018f,0.205f,0.240f},
         {0.29f,0.34f,0.36f}, {0.119f,0.155f,0.169f}, {0.68f,0.20f,0.018f},
+        // Fence banners: blue, red, amber fields and the pale band (fictional, no logos).
+        {0.018f,0.060f,0.280f}, {0.470f,0.035f,0.025f}, {0.640f,0.420f,0.020f}, {0.560f,0.570f,0.540f},
     };
     for (int32 I=0; I<BarrierPartCount; ++I)
     {
@@ -795,13 +799,17 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
     FString ArtReportFile;
     if (FParse::Value(FCommandLine::Get(),TEXT("SimAppWallArtReport="),ArtReportFile) && !ArtReportFile.IsEmpty())
     {
-        int32 ArtQuads=0;
+        int32 ArtQuads=0, FurnitureQuads=0;
         for (const FStrip& Part : BarrierParts) { ArtQuads+=Part.Verts.Num()/4; }
+        for (const TPair<int32,TArray<FStrip>>& Cell : Furniture.Cells)
+            for (const FStrip& Part : Cell.Value) { FurnitureQuads+=Part.Verts.Num()/4; }
         const FString Report=FString::Printf(
-            TEXT("main=%d\npit_outer=%d\nhairpin=%d\nposts=%d\ntyres=%d\nplaques=%d\nquads=%d\nfast_rail=%d\nrail_posts=%d\nrail_joints=%d\nrail_markers=%d\nrail_ends=%d\nperimeter=%d\ndividers=%d\nmounted_panels=%d\nlegacy_wall_segments=%d\n"),
+            TEXT("main=%d\npit_outer=%d\nhairpin=%d\nposts=%d\ntyres=%d\nplaques=%d\nquads=%d\nfast_rail=%d\nrail_posts=%d\nrail_joints=%d\nrail_markers=%d\nrail_ends=%d\nperimeter=%d\ndividers=%d\nmounted_panels=%d\nlegacy_wall_segments=%d\ncatch_fence_zones=%d\nfence_metres=%.0f\nbanners=%d\ntyre_runs=%d\nfurniture_cells=%d\nfurniture_quads=%d\n"),
             DressStats.Main,DressStats.Pit,DressStats.Hairpin,DressStats.Posts,DressStats.Tyres,DressStats.Signs,ArtQuads,
             DressStats.FastRail,DressStats.RailPosts,DressStats.RailJoints,DressStats.RailMarkers,DressStats.RailEnds,
-            DressStats.Perimeter,DressStats.Dividers,DressStats.MountedPanels,LegacyWallSegments);
+            DressStats.Perimeter,DressStats.Dividers,DressStats.MountedPanels,LegacyWallSegments,
+            DressStats.CatchFence,DressStats.FenceMetres,DressStats.Banners,DressStats.TyreRuns,
+            Furniture.Cells.Num(),FurnitureQuads);
         FFileHelper::SaveStringToFile(Report,*ArtReportFile);
     }
 	// Hoarding colours (linear): fictional sponsors' panels.
@@ -839,6 +847,47 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
         Mesh->SetMaterial(Section,Finish);
 		++Section;
 	}
+    // Trackside furniture cells: culled by cell, drawn only within 900 m, no shadow pass.
+    int32 FurnitureTriangles=0;
+    if (!Furniture.Cells.IsEmpty())
+    {
+        TArray<UMaterialInstanceDynamic*> FurnitureMaterials;
+        FurnitureMaterials.Init(nullptr,BarrierPartCount);
+        for (int32 I=0; I<BarrierPartCount; ++I)
+        {
+            const int32 Mode = I==Rubber ? -1 : (I==Concrete || I==ConcreteAlt || I==Joint ? 0 : 1);
+            const bool bStructure = Structure && Mode>=0;
+            FurnitureMaterials[I]=MakeMaterial(Actor,bStructure ? Structure : Master,BarrierColors[I],
+                I==RailFace || I==RailShade ? 0.40f : (I==Steel || I==Wire ? 0.58f : 0.88f));
+            if (bStructure)
+            {
+                FurnitureMaterials[I]->SetScalarParameterValue(TEXT("Mode"),static_cast<float>(Mode));
+                FurnitureMaterials[I]->SetScalarParameterValue(TEXT("Weather"),1.0f);
+            }
+        }
+        Furniture.Cells.KeySort(TLess<int32>());
+        for (TPair<int32,TArray<FStrip>>& Cell : Furniture.Cells)
+        {
+            UProceduralMeshComponent* Piece=NewObject<UProceduralMeshComponent>(Actor,
+                *FString::Printf(TEXT("TracksideFurniture%d"),Cell.Key));
+            Piece->SetupAttachment(Mesh);
+            Piece->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Piece->SetCastShadow(false);
+            Piece->SetCullDistance(90000.0f);
+            Piece->RegisterComponent();
+            int32 PieceSection=0;
+            for (int32 I=0; I<BarrierPartCount; ++I)
+            {
+                const FStrip& P=Cell.Value[I];
+                if (P.Verts.IsEmpty()) { continue; }
+                Piece->CreateMeshSection_LinearColor(PieceSection,P.Verts,P.Tris,P.Normals,NoUv,NoColor,NoTangent,false);
+                Piece->SetMaterial(PieceSection,FurnitureMaterials[I]);
+                FurnitureTriangles+=P.Tris.Num()/3;
+                ++PieceSection;
+            }
+        }
+    }
+    UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP venue furniture cells=%d triangles=%d"),Furniture.Cells.Num(),FurnitureTriangles);
     UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP venue surfaces enabled=%d quads=%d"),
         bVenueSurfaces ? 1 : 0, VenueSurfaceQuads);
     UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP venue strips=%d faces=%d debug=%d (render only)"),

@@ -1068,6 +1068,8 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 		return;
 	}
 	FParse::Value(FCommandLine::Get(), TEXT("SimAppBroadcastReport="), BroadcastReportPath);
+	FParse::Value(FCommandLine::Get(), TEXT("SimAppSightReport="), SightReportPath);
+	bRigSight = !FParse::Param(FCommandLine::Get(), TEXT("SimAppNoRigSight"));
 	bCollectFrameStats = bScripted || RunSeconds > 0.0 || !TimingReportPath.IsEmpty()
 		|| bCmdRaceReport;
 	if (!TimingReportPath.IsEmpty()) { PlaybackTiming.Reserve(16384); }
@@ -3402,6 +3404,16 @@ void ARaceSpectatorGameMode::FinishRun()
 		FFileHelper::SaveStringToFile(Heading + BroadcastReportRows, *BroadcastReportPath,
 			FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 	}
+	if (!SightReportPath.IsEmpty())
+	{
+		const FString Heading = TEXT("race_s,dt,shot_start,kind,rig_kind,rig,car,car2,x,y,z,need_car,need_car2,sight_cm,lift_cm,pos_err_cm,car_s,car_t,car2_s,car2_t\n");
+		FFileHelper::SaveStringToFile(Heading + SightReportRows, *SightReportPath,
+			FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		FFileHelper::SaveStringToFile(FString::Printf(TEXT("queries=%d total_ms=%.3f max_ms=%.3f\n"), SightQueries, SightMsTotal, SightMsMax),
+			*(SightReportPath + TEXT(".cost.txt")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		FFileHelper::SaveStringToFile(FString(TEXT("t,rig,rig_kind,car,car2,lift_cm,car_s,car_t,speed,env_cm\n")) + SightQueryRows,
+			*(SightReportPath + TEXT(".queries.csv")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	}
 	if (!TimingReportPath.IsEmpty())
 	{
 		// Wall/engine counters precede this tick; subsystem columns measure this tick.
@@ -3586,6 +3598,29 @@ bool ARaceSpectatorGameMode::SetupTrackAndRigs()
 		LowRigLoc.Add(Track.ToUe(S, Lateral, 2.9));
 	}
 	Director->SetRigs(RigS, Track.Length);
+	if (bRigSight && bVenueSight)
+	{
+		// Rig choice and the tripod lift see the same wall/hill model, along the shot's path.
+		Director->SetRigSight([this](int32 Rig, EBroadcastRig Kind, int32 Car, int32 Car2, double T) -> double
+		{
+			const TArray<FVector>& Eyes = Kind == EBroadcastRig::LowFixed ? LowRigLoc : RigLoc;
+			const double Begin = FPlatformTime::Seconds();
+			double Road = 0.0;
+			const double Lift = Eyes.IsValidIndex(Rig) ? SightLift(Eyes[Rig], Rig, Car, Car2, T, &Road) : 0.0;
+			const double Ms = (FPlatformTime::Seconds() - Begin) * 1000.0;
+			SightMsTotal += Ms;
+			SightMsMax = FMath::Max(SightMsMax, Ms);
+			++SightQueries;
+			if (!SightReportPath.IsEmpty() && Recording && Recording->NumPublished() > 0)
+			{
+				const SimCarStatus* S = FindStatus(Recording->Get(FMath::Clamp<int64>(static_cast<int64>(FMath::FloorToDouble(T * SimFrameHz)),
+					0, Recording->NumPublished() - 1)), static_cast<uint32>(FMath::Max(Car, 0)));
+				SightQueryRows += FString::Printf(TEXT("%.3f,%d,%d,%d,%d,%.0f,%.1f,%.2f,%.1f,%.0f\n"), T, Rig, int32(Kind), Car, Car2, Lift,
+					S ? S->s : -1.0, S ? S->t : 0.0, S ? S->speed_mps : 0.0, Road);
+			}
+			return Lift;
+		});
+	}
 
 	FActorSpawnParameters Params;
 	Params.Name = TEXT("AppCam");
@@ -4355,6 +4390,133 @@ void ARaceSpectatorGameMode::AimInstantReplay(float DeltaSeconds, bool bSnap)
 	if (auto* Cine = AppCam->GetCineCameraComponent()) Cine->CurrentFocalLength = InstantReplayFocal;
 }
 
+double ARaceSpectatorGameMode::SightLift(const FVector& Eye, int32 Rig, int32 Car, int32 Car2, double T, double* OutRoad) const
+{
+	// How high the eye must stand to see the car(s) over the walls and hills for the whole look-ahead path
+	// of the shot (docs/camera-sightline.md). Deterministic: it reads only the frame shown at T (never frames the
+	// sim worker may not have written yet). The walls that hide a car are narrow in track distance and the need
+	// swings by hundreds of cm per metre of lateral offset, so the path is sampled by distance (every StepM),
+	// not by time, over everything the car can cover in a shot.
+	// Two things are measured at each station of the path:
+	//  - the lines near the car's own lateral position (+-SpreadM), at the car's own stations;
+	//  - the whole road width and the kerb beyond it (EnvelopeAt), because a car brakes and swings across the road into a corner, and a
+	//    tripod is cut once: whatever the car does within the road, the eye already stands high enough. Only the
+	//    unforeseen (a car off the road) is left to the mast's backstop in AimCamera.
+	constexpr double HorizonS = 10.0;      // a shot is at most 12 s and ends when the rig is lost
+	constexpr double MinSpeed = 35.0;      // a slow car can still accelerate away
+	constexpr double StepM = 10.0;
+	constexpr double SpreadM = 3.0;        // lateral allowance either side of where the car is now
+	constexpr double RigLostM = 120.0;     // FRaceDirector::RigLost
+	constexpr double OvershootM = 60.0;    // a shot outlives RigLost: the cut comes frames late, and the pair's second car runs on
+	constexpr double LateralStepM = 2.0;   // spacing of the road-width samples
+	// A car's centre runs past the road edge on the kerb: 2.3 % of the frames in four races, 0.24 % by more than 1 m
+	// (tools/camera_sight_report.py, docs/camera-sightline.md). The need grows by hundreds of cm per metre there, so
+	// the envelope reaches this far beyond each edge.
+	constexpr double EdgeMarginM = 1.0;
+	constexpr double CapCm = FRaceDirectorV1::RigLiftCapCm; // beyond it the rig is dropped: only "too much" matters
+	if (!bVenueSight || !VenueScene.IsReady() || !Recording || Recording->NumPublished() <= 0 || Track.Length <= 0.0)
+	{
+		return 0.0;
+	}
+	const int64 Idx = FMath::Clamp<int64>(static_cast<int64>(FMath::FloorToDouble(T * SimFrameHz)), 0, Recording->NumPublished() - 1);
+	const FSimFrame& F = Recording->Get(Idx);
+	double Worst = 0.0;    // lift for the lines the car can take within SpreadM of where it is now
+	double Envelope = 0.0; // lift for any lateral position within the road, over the same stretch
+	// The envelope depends on the rig's eye and the station only: it is computed once and kept.
+	const uint64 EyeKey = (static_cast<uint64>(static_cast<uint32>(FMath::Max(Rig, 0))) << 48)
+		| (static_cast<uint64>(static_cast<uint32>(FMath::RoundToInt(Eye.Z) + 100000)) << 20);
+	const auto EnvelopeAt = [&](double Along) -> double
+	{
+		const int64 Station = static_cast<int64>(FMath::FloorToDouble(FMath::Fmod(Along, Track.Length) / StepM));
+		const uint64 Key = EyeKey | static_cast<uint64>(Station);
+		if (const float* Hit = RoadEnvelopeCache.Find(Key))
+		{
+			return *Hit;
+		}
+		const double Grid = FMath::FloorToDouble(Along / StepM) * StepM;
+		const FTrackStation St = Track.At(Grid);
+		const double Span = St.WidthLeft + St.WidthRight + 2.0 * EdgeMarginM;
+		const int32 N = FMath::Max(2, FMath::CeilToInt(Span / LateralStepM) + 1);
+		double Need = 0.0;
+		for (int32 I = 0; I < N; ++I)
+		{
+			const double Lateral = -St.WidthRight - EdgeMarginM + Span * I / (N - 1);
+			Need = FMath::Max(Need, VenueScene.RequiredLift(Eye, Track.ToUe(Grid, Lateral, 0.62)));
+		}
+		RoadEnvelopeCache.Add(Key, static_cast<float>(Need));
+		return Need;
+	};
+	for (const int32 Id : {Car, Car2})
+	{
+		const SimCarStatus* S = Id >= 0 ? FindStatus(F, static_cast<uint32>(Id)) : nullptr;
+		if (!S)
+		{
+			continue;
+		}
+		double Reach = FMath::Max(MinSpeed, static_cast<double>(S->speed_mps)) * HorizonS;
+		if (RigS.IsValidIndex(Rig))
+		{
+			Reach = FMath::Min(Reach, Track.Delta(S->s, RigS[Rig]) + RigLostM + OvershootM); // beyond this the rig is lost
+		}
+		for (double Along = S->s; Along <= S->s + FMath::Max(0.0, Reach) + 1.e-9; Along += StepM)
+		{
+			const FTrackStation St = Track.At(Along);
+			for (const double Offset : {0.0, SpreadM, -SpreadM})
+			{
+				const double Lateral = FMath::Clamp(static_cast<double>(S->t) + Offset, -St.WidthRight, St.WidthLeft);
+				Worst = FMath::Max(Worst, VenueScene.RequiredLift(Eye, Track.ToUe(Along, Lateral, 0.62)));
+			}
+			Envelope = FMath::Max(Envelope, EnvelopeAt(Along));
+			if (Worst > CapCm || Envelope > CapCm)
+			{
+				if (OutRoad) *OutRoad = Envelope;
+				return FMath::Max(Worst, Envelope);
+			}
+		}
+	}
+	if (OutRoad) *OutRoad = Envelope;
+	return FMath::Max(Worst, Envelope);
+}
+
+void ARaceSpectatorGameMode::RecordSightSample(const FShot& Shot, const FVector& CarLoc, bool bTwo, double RaceDt)
+{
+	// -SimAppSightReport: is the car (and the second car) hidden from the camera that is actually on air this frame?
+	// need_* = the extra eye height [cm] the wall/hill model says is still missing (0 = the car is in view).
+	if (SightReportPath.IsEmpty() || !VenueScene.IsReady() || RaceDt <= 0.0 || bInspect || bCockpit
+		|| Shot.Kind == ECamKind::Onboard || !VenueOverview.IsEmpty())
+	{
+		return;
+	}
+	const double Need1 = VenueScene.RequiredLift(CamLoc, CarLoc + FVector(0, 0, 62.0));
+	const double Need2 = bTwo ? VenueScene.RequiredLift(CamLoc, CarTransforms[Shot.Car2].GetLocation() + FVector(0, 0, 62.0)) : 0.0;
+	// lift_cm: how far above its rig the eye stands. pos_err_cm: the track-coordinate position of the car (what SightLift
+	// predicts from) against where the car is drawn; it must be small or the prediction looks at the wrong place.
+	const bool bFixedRig = Shot.Kind == ECamKind::Trackside && (Shot.BroadcastRig == EBroadcastRig::LongLens || Shot.BroadcastRig == EBroadcastRig::LowFixed);
+	const TArray<FVector>& Eyes = Shot.BroadcastRig == EBroadcastRig::LowFixed ? LowRigLoc : RigLoc;
+	const double LiftCm = bFixedRig && Eyes.IsValidIndex(Shot.Cam) ? CamLoc.Z - Eyes[Shot.Cam].Z : VenueCameraLift;
+	double PosErr = -1.0;
+	double CarS = -1.0, CarT = 0.0, Car2S = -1.0, Car2T = 0.0;
+	if (Recording && Recording->NumPublished() > 0)
+	{
+		const int64 Idx = FMath::Clamp<int64>(ShownFrame(), 0, Recording->NumPublished() - 1);
+		if (const SimCarStatus* S = FindStatus(Recording->Get(Idx), static_cast<uint32>(FMath::Max(Shot.Car, 0))))
+		{
+			PosErr = FVector::Dist(Track.ToUe(S->s, S->t, 0.62), CarLoc + FVector(0, 0, 62.0));
+			CarS = S->s; CarT = S->t;
+		}
+		if (bTwo)
+		{
+			if (const SimCarStatus* S2 = FindStatus(Recording->Get(Idx), static_cast<uint32>(FMath::Max(Shot.Car2, 0))))
+			{
+				Car2S = S2->s; Car2T = S2->t;
+			}
+		}
+	}
+	SightReportRows += FString::Printf(TEXT("%.3f,%.4f,%.3f,%s,%d,%d,%d,%d,%.0f,%.0f,%.0f,%.1f,%.1f,%.0f,%.0f,%.0f,%.1f,%.2f,%.1f,%.2f\n"),
+		PlaySeconds, RaceDt, Shot.StartT, CamKindName(Shot.Kind), int32(Shot.BroadcastRig), Shot.Cam, Shot.Car, Shot.Car2,
+		CamLoc.X, CamLoc.Y, CamLoc.Z, Need1, Need2, Shot.SightLiftCm, LiftCm, PosErr, CarS, CarT, Car2S, Car2T);
+}
+
 void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
 {
 	const FShot& Shot = Director->Shot();
@@ -4431,9 +4593,25 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
 					double Lift = VenueScene.RequiredLift(WantLoc, CarLoc + FVector(0,0,62.0));
 					if (bTwo) Lift = FMath::Max(Lift, VenueScene.RequiredLift(WantLoc,
 						CarTransforms[Shot.Car2].GetLocation() + FVector(0,0,62.0)));
-					WantLoc.Z += FMath::Clamp(Lift, 0., 1650.);
+					// The tripod stays where it is cut, so it must clear the whole path of the shot, not only this instant.
+					if (bRigSight) Lift = FMath::Max(Lift, Shot.SightLiftCm);
+					Lift = FMath::Clamp(Lift, 0., 1650.);
+					WantLoc.Z += Lift;
+					BroadcastSightLift = Lift;
 				}
+				else BroadcastSightLift = 0.0;
 				BroadcastEye = WantLoc;
+			}
+			else if (bVenueSight && bRigSight && !bFrameCrew && !bPit && !bGrid && VenueScene.IsReady())
+			{
+				// The shot's path is predicted at the cut (Shot.SightLiftCm), but a car that takes another line than
+				// the prediction can still go behind a wall. Raise the mast only as far as that car needs, never lower.
+				double Need = VenueScene.RequiredLift(BroadcastEye, CarLoc + FVector(0,0,62.0));
+				if (bTwo) Need = FMath::Max(Need, VenueScene.RequiredLift(BroadcastEye,
+					CarTransforms[Shot.Car2].GetLocation() + FVector(0,0,62.0)));
+				const double Add = FMath::Clamp(Need, 0., FMath::Max(0., 1650. - BroadcastSightLift));
+				BroadcastEye.Z += Add;
+				BroadcastSightLift += Add;
 			}
 			CamLoc = BroadcastEye;
 			const FVector Lead = FlatFwd * (bPit ? 120. : bTwo ? 175. : bLow ? 570. : 270.);
@@ -4546,7 +4724,7 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
             };
             double Need = LiftAt(CamLoc);
             bool bFallback = false;
-            if (Need > 1350.0)
+            if (Need > 1350.0 || (Shot.bInboardEye && Shot.Kind == ECamKind::Trackside))
             {
                 // Near a wall at the subject, a tall lift on a distant rig is not
                 // useful. Keep the selected car but bring the camera inboard.
@@ -4557,9 +4735,12 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
                     CarLoc - FlatFwd * 1200.0 + FVector(0,0,950.0),
                 };
                 Need = TNumericLimits<double>::Max();
+                // A trackside pair must stay in view as well: the second car was hidden for over a second on the inboard
+                // eyes that only looked at the first (docs/camera-sightline.md).
+                const bool bBoth = bTwo && Shot.Kind == ECamKind::Trackside;
                 for (const FVector& Eye : Eyes)
                 {
-                    const double Candidate = VenueScene.RequiredLift(Eye, Primary);
+                    const double Candidate = bBoth ? LiftAt(Eye) : VenueScene.RequiredLift(Eye, Primary);
                     if (Candidate < Need)
                     {
                         CamLoc = Eye;
@@ -4660,6 +4841,12 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
             {TEXT("wall"), 3952.0,-9.0,3.5,3973.0,-23.0,24.f},
             {TEXT("wallpit"), 110.0,12.0,6.5,142.0,24.0,24.f},
             {TEXT("wallhp"), 3313.0,-13.5,3.4,3331.0,-22.0,31.f},
+            // Trackside furniture (docs/trackside-furniture.md): flag posts, banners and the added fence.
+            {TEXT("flagpostR"), 1538.0,-4.0,1.7,1562.0,-19.4,32.f},
+            {TEXT("flagpostL"), 1538.0,4.0,1.7,1562.0,19.4,32.f},
+            {TEXT("fencebanner"), 1668.0,-3.0,2.3,1706.0,-15.8,30.f},
+            {TEXT("fenceleft"), 1480.0,3.0,2.0,1520.0,15.8,30.f},
+            {TEXT("hairpinfence"), 3200.0,-7.0,4.0,3262.0,-15.8,28.f},
         };
         for (const FArtView& View : Views)
             if (VenueOverview==View.Name)
@@ -4895,6 +5082,7 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
         bCabinCameraCutPending=false;
         LastCabinCameraCar=CabinCameraCar;
     }
+	RecordSightSample(Shot, CarLoc, bTwo, Dt);
 	FRotator ApplyRot = CamRot;
 	AppCam->SetActorLocationAndRotation(CamLoc, ApplyRot);
 	if (UCineCameraComponent* Cine = AppCam->GetCineCameraComponent())
@@ -4916,6 +5104,7 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
             Pip.Cars=&CarTransforms;
             Pip.Actors=&CarActors;
             Pip.PitCrew=&PitCrew;
+            Pip.bRain=bRaceRain;
             Pip.bAllowed=bShowRaceHud && !bInspect && !SettingsPanel && !StartMenu.IsValid() && VenueOverview.IsEmpty()
                 && (!bScripted || FParse::Param(FCommandLine::Get(),TEXT("SimAppPip")));
             BattlePip.Update(GetWorld(),Pip);
@@ -5586,6 +5775,10 @@ void ARaceSpectatorGameMode::UpdatePipPicture()
 	const int64 Frame = ShownFrame();
 	if (Frame != PipLastFrame || Subject != PipLastCar)
 	{
+		// Wet race: same grade-down as the battle window (FRaceBattlePip::WetGain); a dry race leaves the capture's own grade.
+		auto& PipGrade = PipCapture->PostProcessSettings;
+		PipGrade.bOverride_ColorGain = bRaceRain;
+		PipGrade.ColorGain = bRaceRain ? FVector4(FRaceBattlePip::WetGain, FRaceBattlePip::WetGain, FRaceBattlePip::WetGain, 1.0) : FVector4(1.0, 1.0, 1.0, 1.0);
 		PipCapture->CaptureScene();
 		PipLastFrame = Frame;
 		PipLastCar = Subject;

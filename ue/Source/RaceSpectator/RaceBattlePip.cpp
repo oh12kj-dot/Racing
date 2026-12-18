@@ -148,6 +148,10 @@ void FRaceBattlePip::Update(UWorld* World, const FInput& In)
 	if (!bChanged && (Wall - LastCapture < MinCaptureGap || In.Frame == LastFrame)) { return; }
 
 	auto* Camera = Capture->GetCaptureComponent2D();
+	// Wet race: the SkyLight and wet road wash the capture out (no eye adaptation here, so the main camera's
+	// exposure bias does not apply). 2^-1.5 on the colour gain; a dry race keeps the capture's own grade.
+	Camera->PostProcessSettings.bOverride_ColorGain = In.bRain;
+	Camera->PostProcessSettings.ColorGain = In.bRain ? FVector4(WetGain, WetGain, WetGain, 1.0) : FVector4(1.0, 1.0, 1.0, 1.0);
 	if (Mode == EMode::Battle)
 	{
 		// Roof camera just above the chasing car, looking down the road at the car ahead.

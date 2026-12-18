@@ -1,0 +1,49 @@
+# tools/camera_sight_report.py --until 415: seed 826 (old display = -SimAppNoTracksideFurniture, then new), 828, 830; package e163a7d2
+== sight_old_826/sight.csv: 142273 frames, 407.0 race s, 82 shots
+kind       rig               sec  hidden s  hidden %  >100cm s
+chase      -                48.4       0.0      0.00       0.0
+heli       -                11.0       0.0      0.00       0.0
+trackside  grid              3.0       0.0      0.00       0.0
+trackside  long_lens       276.4       0.0      0.00       0.0
+trackside  low_fixed         3.0       0.0      0.00       0.0
+trackside  traditional      65.3       0.0      0.00       0.0
+trackside shots: 69 (pair 55); with hidden time 0; with >=1 s hidden span 0; pair shots with hidden time 0; longest hidden span 0.00 s
+longest hidden runs (race_s, len s, rig kind, rig, car, car2, peak need cm):
+fixed-rig shots 58; eye rises more than 100 cm part-way through the shot: 0 (largest 0 cm, largest in 0.5 s 0 cm)
+
+== sight_new_826/sight.csv: 143339 frames, 407.0 race s, 82 shots
+kind       rig               sec  hidden s  hidden %  >100cm s
+chase      -                48.3       0.0      0.00       0.0
+heli       -                11.0       0.0      0.00       0.0
+trackside  grid              3.0       0.0      0.00       0.0
+trackside  long_lens       276.3       0.0      0.00       0.0
+trackside  low_fixed         3.0       0.0      0.00       0.0
+trackside  traditional      65.3       0.0      0.00       0.0
+trackside shots: 69 (pair 55); with hidden time 0; with >=1 s hidden span 0; pair shots with hidden time 0; longest hidden span 0.00 s
+longest hidden runs (race_s, len s, rig kind, rig, car, car2, peak need cm):
+fixed-rig shots 58; eye rises more than 100 cm part-way through the shot: 0 (largest 0 cm, largest in 0.5 s 0 cm)
+
+== expo_1812594828/sight.csv: 146244 frames, 415.0 race s, 82 shots
+kind       rig               sec  hidden s  hidden %  >100cm s
+chase      -                43.1       0.0      0.00       0.0
+heli       -                15.3       0.0      0.00       0.0
+trackside  grid              3.0       0.0      0.00       0.0
+trackside  long_lens       314.4       0.0      0.00       0.0
+trackside  low_fixed         4.0       0.0      0.00       0.0
+trackside  traditional      35.2       0.0      0.00       0.0
+trackside shots: 70 (pair 62); with hidden time 0; with >=1 s hidden span 0; pair shots with hidden time 0; longest hidden span 0.00 s
+longest hidden runs (race_s, len s, rig kind, rig, car, car2, peak need cm):
+fixed-rig shots 62; eye rises more than 100 cm part-way through the shot: 0 (largest 0 cm, largest in 0.5 s 0 cm)
+
+== expo_1812594830/sight.csv: 144931 frames, 415.0 race s, 85 shots
+kind       rig               sec  hidden s  hidden %  >100cm s
+chase      -                49.3       0.0      0.00       0.0
+heli       -                15.3       0.0      0.00       0.0
+trackside  grid              3.0       0.0      0.00       0.0
+trackside  long_lens       277.2       0.0      0.00       0.0
+trackside  low_fixed         3.0       0.0      0.00       0.0
+trackside  traditional      67.2       0.0      0.00       0.0
+trackside shots: 72 (pair 62); with hidden time 0; with >=1 s hidden span 0; pair shots with hidden time 0; longest hidden span 0.00 s
+longest hidden runs (race_s, len s, rig kind, rig, car, car2, peak need cm):
+fixed-rig shots 59; eye rises more than 100 cm part-way through the shot: 0 (largest 0 cm, largest in 0.5 s 0 cm)
+

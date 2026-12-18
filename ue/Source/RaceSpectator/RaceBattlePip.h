@@ -29,6 +29,9 @@ class FRaceBattlePip
 public:
 	enum class EMode : uint8 { None, Battle, Pit };
 
+	// Colour gain for a wet race's captures, 2^-1.5. The old P-key window (the game mode's PipCapture) uses it too.
+	static constexpr double WetGain = 0.35355339059327373;
+
 	struct FInput
 	{
 		const FSimRecording* Recording = nullptr;
@@ -38,6 +41,7 @@ public:
 		const TArray<TArray<TWeakObjectPtr<AActor>>>* Actors = nullptr;
 		const FPitCrewPlayback* PitCrew = nullptr;
 		bool bAllowed = true; // false in menus, settings, inspect and scripted views
+		bool bRain = false;   // wet race: the capture is graded down (the capture has no eye adaptation, so the wet sky and road would clip)
 	};
 
 	// Which window to show, and for which car. PitCameraOk says whether a car's pit bay has a camera.

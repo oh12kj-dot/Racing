@@ -1,0 +1,11 @@
+# package a49c12b7f4234e4dbdfe477afd42931b (R1), seed 1812594828, -SimAppVenueWalls: -SimAppWallArtReport; previous package e163a7d2 in the second column
+item                 e163a7d2   a49c12b7
+fence_metres         2124       2124
+banners              74         73
+quads (main mesh)    261160     261160
+furniture_cells      10         10
+furniture_quads      35885      35883
+tyre_runs            6          6
+flag posts           16 built   16 built, 0 skipped (-SimAppFlagPostReport)
+self-tests (-nullrhi): SimAppDirectorTest 0, SimAppVenueSightTest 0, SimAppFacilityTest 0, SimAppRoadDetailTest 0 (exit codes)
+offline replica of the bay rule: banners 74 -> 73, the one dropped is infield_perimeter mid 2013.2 m; added fence m identical
