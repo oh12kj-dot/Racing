@@ -1,11 +1,17 @@
 # HANDOFF.md — 現在状態
 
-## 実況 Phase 4〜6（コーナー表・追い抜きの理由・話す量・リプレイ実況、2026-12-18、`feat/commentary-p456`、作業中）
+## 実況 Phase 4〜6（コーナー表・追い抜きの理由・話す量・リプレイ実況、2026-12-19、master 統合・配布版反映）
 
-- 契約: `docs/commentary-phase456.md`（Opus、APPROVED WITH NOTES）。手順 S0〜S7。**契約は計画の目標を緩めている**: 発話率 70-85% → 平均 0.50 以上、最長無音 8 s → 10 s（録音済み方式の上限のため）。ユーザーへの明示が必要（CLAUDE.md §4）。
-- 完了: S1 の Python 参照実装 `tools/ue_build/corner_table.py` と `corner_reference.json`（Aoyama の T1-T7、図で目視確認済み: `target/corner-table.png`）。
-- 未着手: S0（リプレイで履歴が解除される疑いの計測）、S1 の C++ 移植（`CornerTable.h`、`voice_corner` をこの Python と照合）、S2〜S7。
-- 注意: ワークツリー `build/p456` には `build/distribution` と `ue/Content` をメインからコピーしてからビルドする。master は E1 の修正（`d3fb3016`）後はビルド可能なはず（未確認）。
+- 契約と結果: `docs/commentary-phase456.md`（§11 が結果、§11.3 が不合格・緩めた項目、§11.4 が Opus 監査の判断台帳）。配布: `dist/RaceSpectator`（SOURCE_COMMIT `8ffab5f6`、master `b5c957d7`）。
+- 内容: コーナー表（`CornerTable.h`、Aoyama は T1〜T7）、追い抜きの証拠（`voice_where`）と「どこで・どちら側で・なぜ」（CastPassWhere、CastWhyBrake/Exit/Tow）、
+  埋め草の話題（GapDown/Up、RecallPass、PassTally、コーナー解説、一般論）と譲る規則、リプレイ実況（`SetReplay`/`DispatchReplay`、cue 140〜145）。
+  バンクは 3000 本（`C:\AI\tools\chatterbox\bank-3000-mx`、マスタリング済み。`build/race-speech-generated` にも反映）。
+- 不合格（ユーザー判断待ち）: 最長無音 ≤10 s は 8 本中 7 本が不合格（8.1〜23 s、原因は話題の在庫切れ）、発話率の平均 0.496（目標 0.50）。
+  直すには話題の文を増やす（バンク作り直し）か基準を緩める。耳での確認は未実施。
+- 既知: `cargo test --release` で `sim-session` の `paired_handover_keeps_a_real_shoulder_open` が失敗（`hard contact while releasing car 6 at 1245`）。crate は変更しておらず
+  master と同一コードなので、この作業とは無関係の既存の失敗。
+- 注意: 並列に走らせるレースが多いと放送モードが 1 フレームごとに切り替わりトレースが無効になる（`mix.wav.txt` の `speech_mode` が 1 行でないものは捨てる）。
+- ワークツリー `build/p456` は作業後に除去。レース用スクリプト生成器は `target/p456-gen.py`（コミット外）。
 
 ## フォトリアル化 A〜H（進行中、2026-12-18）
 - ユーザー指示「A-Hを順に進めてください」。A（構造物テクスチャマテリアル `M_AoyamaStructure`）実装・検証済み（コミット対象、master 上）。詳細は [docs/spectator-photoreal-grade.md](docs/spectator-photoreal-grade.md) の末尾。
