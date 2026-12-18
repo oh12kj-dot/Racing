@@ -16,7 +16,15 @@ inline bool EuroRoadView(bool Mc,bool Passenger,FVector& Eye,FVector& Target)
 
 namespace EuroRoad
 {
-    inline FVector Gauge(bool Mc) { return Mc?FVector(43.,-36.65,78.45):FVector(49.,-37.,88.); }
+    inline bool McLcdQaLegacy()
+    {
+        static const bool Restore=FParse::Param(FCommandLine::Get(),TEXT("SimAppSolRoadR6"));
+        return Restore;
+    }
+    inline FVector Gauge(bool Mc)
+    {
+        return Mc?(McLcdQaLegacy()?FVector(45.,-37.,81.):FVector(43.,-36.65,78.45)):FVector(49.,-37.,88.);
+    }
     inline void RoundedPanel(FMesh& M,FVector C,double D,double W,double H,double Lean,FColor Edge,FColor Fill)
     {
         const auto At=[&](double A,double T,double Depth){return C+FVector(Depth+Lean*T*FMesh::Round(FMath::Sin(A),.31),
@@ -109,7 +117,7 @@ namespace EuroRoad
     {
         return {FMath::Lerp(36.,Mc?68.:67.,T)+6.25*Sq(U),U*(66.+2.*T),
             (Mc?71.:78.)+FMath::Lerp(1.23,9.41,Sat(1.6*T))+3.65*Bell((U+.53)/.28)-6.03*Sq(U)
-                -(Mc?McGaugeSaddle(T,U):0.)};
+                -(Mc&&!McLcdQaLegacy()?McGaugeSaddle(T,U):0.)};
     }
     inline void FrontTub(FMesh& M,const FSkin& S)
     {
@@ -245,7 +253,7 @@ namespace EuroRoad
             const double T=J/13.,U=2.*K/38.-1.;
             const double UZ=3.65*Bell((U+.53)/.28)-6.03*Sq(U);
             return FVector(36.+6.25*Sq(U)+Ease(T)*9.8,U*66.,Z0+1.23+UZ-16.*T
-                -(Mc?McGaugeSaddle(0.,U)*(1.-Ease(T)):0.));
+                -(Mc&&!McLcdQaLegacy()?McGaugeSaddle(0.,U)*(1.-Ease(T)):0.));
         },Hide);
         for(double Side:{-1.,1.})
         {
@@ -303,8 +311,8 @@ namespace EuroRoad
             M.Oval(Touch+Z*.42,{4.14,4.14,.60},Under,26);
         }
         const auto G=Gauge(Mc);
-        if(Mc) Mc20InstrumentBrow(M,G);
-        else RoundedPanel(M,G,6.2,14.1,6.8,.55,Under,Screen);
+        if(Mc&&!McLcdQaLegacy()) Mc20InstrumentBrow(M,G);
+        else RoundedPanel(M,G,6.2,Mc?11.47:14.1,Mc?6.15:6.8,.55,Under,Screen);
         const FVector Grip=EuroDriverRig(Mc).Grip;
         M.Rod(Grip+X*2.,Grip+FVector(16.5,0.,-1.2),3.97,Black,18);
         for(int K=0;K<2;++K)
@@ -347,17 +355,18 @@ inline FMesh EuroReadout(int32 Gear,int32 RPMBand,bool Mc)
     const int32 Bits[]={63,6,91,79,102,109,125,7,127,111};
     const int32 On=Bits[FMath::Clamp(Gear,0,9)];
     const FVector Location=EuroRoad::Gauge(Mc);
+    const bool Styled=Mc&&!EuroRoad::McLcdQaLegacy();
     const auto At=[&](double Y0,double Z0){
-        return Mc?EuroRoad::McLcdPoint(Location,Y0,Z0,-.78):Location+FVector(-.41,Y0,Z0);
+        return Styled?EuroRoad::McLcdPoint(Location,Y0,Z0,-.78):Location+FVector(-.41,Y0,Z0);
     };
     const auto Glyph=[&](int Mask,double A,double B,double C,double D){
-        const double CentreRise=Mc?-.80:0.;
-        M.Line(At(A,B+CentreRise),At(C,D+CentreRise),-X,Mc?.31:.25,On&Mask?Pixel:Screen);
+        const double CentreRise=Styled?-.80:0.;
+        M.Line(At(A,B+CentreRise),At(C,D+CentreRise),-X,Styled?.31:.25,On&Mask?Pixel:Screen);
     };
     Glyph(1,-.97,1.87,.97,1.87);Glyph(2,.97,1.87,.97,0.);Glyph(4,.97,0.,.97,-1.87);
     Glyph(8,.97,-1.87,-.97,-1.87);Glyph(16,-.97,-1.87,-.97,0.);
     Glyph(32,-.97,0.,-.97,1.87);Glyph(64,-.97,0.,.97,0.);
-    if(Mc)
+    if(Styled)
     {
         // OEM-style horizontal rev ruler above the existing live gear.
         // These are the same Gear/RPMBand inputs and same dynamic mesh;
@@ -378,8 +387,8 @@ inline FMesh EuroReadout(int32 Gear,int32 RPMBand,bool Mc)
     for(int K=0;K<18;++K)
     {
         const double A=K/17.,T=PI*(-.683+1.366*A);
-        M.Line(At(5.65*FMath::Sin(T),4.47*FMath::Cos(T)),
-            At(6.10*FMath::Sin(T),5.16*FMath::Cos(T)),-X,.39,
+        M.Line(Mc?At(-8.6+17.2*A,3.8):At(5.65*FMath::Sin(T),4.47*FMath::Cos(T)),
+            Mc?At(-8.6+17.2*A,4.8):At(6.10*FMath::Sin(T),5.16*FMath::Cos(T)),-X,.39,
             RPMBand>K?(K>14?Gold:Pixel):EuroRoad::Matrix);
     }
     return M;
