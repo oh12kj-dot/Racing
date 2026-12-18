@@ -690,15 +690,16 @@ struct FGmRoadCoach
             const double Edge=GlassPlane(true,0.,.93*U).Z-.48;
             return FVector(Head,Y0,FMath::Lerp(Z0,Edge,T)+1.4*FMath::Sin(UE_DOUBLE_PI*T));
         };
+        const bool CamLegacy=!Zr&&FParse::Param(FCommandLine::Get(),TEXT("SimAppSolCamR6"));
         M.Patch(21,37,[&](int J,int K){return DashAt(1.-J/20.,K/18.-1.);},FColor(54,57,61,177));
         M.Patch(13,37,[&](int J,int K){
             const double T=J/12.;
-            const double U=FMath::Lerp(-1.,Zr?1.:CamPassengerStart,K/36.);
+            const double U=FMath::Lerp(-1.,Zr||CamLegacy?1.:CamPassengerStart,K/36.);
             const auto A=DashAt(0.,U);
             return A+FVector(4.*T+2.*Sq(T),0.,-T*(Zr?24.:23.));
         },Hide);
-        if(!Zr) CamaroPassengerDash(DashAt);
-        if(Zr) for(int J=0;J<28;++J)
+        if(!Zr&&!CamLegacy) CamaroPassengerDash(DashAt);
+        if(Zr||CamLegacy) for(int J=0;J<28;++J)
         {
             const double U=.12+.78*J/28.,V=.12+.78*(J+1)/28.;
             const auto A=DashAt(.014,U)-Z*3.8, B=DashAt(.014,V)-Z*3.8;
