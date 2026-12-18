@@ -1,0 +1,389 @@
+{
+  "units": "cm; model +X forward, Y lateral, Z up; screen pixels top-left",
+  "views": [
+    {
+      "name": "high",
+      "source": "https://bringatrailer.com/wp-content/uploads/2025/08/2025_chevrolet_corvette-zr1_334_v2025082012450811-17022.jpg",
+      "size": [
+        839,
+        559
+      ],
+      "camera_eye_cm": [
+        389.469280903057,
+        -223.85188507122,
+        121.20036422636389
+      ],
+      "roll_radians": 0.01693440558023065,
+      "focal_px": 862.9357099247886,
+      "principal_px": [
+        537.7449801256577,
+        245.1101222037317
+      ],
+      "aim_cm": [
+        0,
+        0,
+        55
+      ]
+    },
+    {
+      "name": "low",
+      "source": "https://bringatrailer.com/wp-content/uploads/2025/08/2025_chevrolet_corvette-zr1_IMG_3317-35429.jpeg",
+      "size": [
+        840,
+        612
+      ],
+      "camera_eye_cm": [
+        627.0004484323819,
+        -718.5545245571451,
+        61.81905587836188
+      ],
+      "roll_radians": -0.01098354127107369,
+      "focal_px": 1630.1598404869112,
+      "principal_px": [
+        453.44552873342843,
+        321.2839102251342
+      ],
+      "aim_cm": [
+        0,
+        0,
+        55
+      ]
+    },
+    {
+      "name": "front",
+      "source": "https://bringatrailer.com/wp-content/uploads/2025/08/2025_chevrolet_corvette-zr1_IMG_3411-07144.jpeg",
+      "size": [
+        840,
+        582
+      ],
+      "camera_eye_cm": [
+        580.9898131052547,
+        -8.103886541721176,
+        105.70346417590032
+      ],
+      "roll_radians": -0.025460468659160407,
+      "focal_px": 1609.9286678632059,
+      "principal_px": [
+        424.3756248357295,
+        222.50490848931616
+      ],
+      "aim_cm": [
+        0,
+        0,
+        55
+      ]
+    },
+    {
+      "name": "side-holdout",
+      "source": "https://bringatrailer.com/wp-content/uploads/2025/08/2025_chevrolet_corvette-zr1_334_v202508201245084-17076.jpg",
+      "size": [
+        839,
+        559
+      ],
+      "camera_eye_cm": [
+        144.8129092232619,
+        -945.77280335085,
+        97.95405030521755
+      ],
+      "roll_radians": 0.02671202105689598,
+      "focal_px": 1462.5226894345326,
+      "principal_px": [
+        412.5850721750218,
+        298.3585064174965
+      ],
+      "aim_cm": [
+        0,
+        0,
+        55
+      ]
+    }
+  ],
+  "observations": {
+    "centre_brow": {
+      "image_marks_px": [
+        [
+          147,
+          377
+        ],
+        [
+          94,
+          350
+        ],
+        [
+          413,
+          362
+        ],
+        [
+          56,
+          309
+        ]
+      ],
+      "triangulated_xyz_cm": [
+        232.48990046469493,
+        -0.0007859192141932625,
+        44.15571624372981
+      ],
+      "previous_xyz_cm": [
+        231.68612689933357,
+        3.0848243150500918e-15,
+        48.04457261099214
+      ],
+      "candidate_xyz_cm": [
+        232.01060812595506,
+        0.0,
+        44.24879209991299
+      ]
+    },
+    "upper_corner": {
+      "image_marks_px": [
+        [
+          465,
+          354
+        ],
+        [
+          273,
+          333
+        ],
+        [
+          753,
+          290
+        ],
+        [
+          104,
+          306
+        ]
+      ],
+      "triangulated_xyz_cm": [
+        186.3030399067475,
+        -83.31136514458777,
+        52.510297594274476
+      ],
+      "previous_xyz_cm": [
+        211.9394429176706,
+        -85.47640358670026,
+        54.91276372592903
+      ],
+      "candidate_xyz_cm": [
+        186.51203124242176,
+        -84.40247207796499,
+        54.076312388511084
+      ]
+    },
+    "outboard_knee": {
+      "image_marks_px": [
+        [
+          451,
+          378
+        ],
+        [
+          259,
+          344
+        ],
+        [
+          754,
+          322
+        ],
+        [
+          98,
+          318
+        ]
+      ],
+      "triangulated_xyz_cm": [
+        192.36445908356785,
+        -82.0809951242606,
+        46.331235152656454
+      ],
+      "previous_xyz_cm": [
+        209.28657293338347,
+        -85.80485787083435,
+        44.457801147642925
+      ],
+      "candidate_xyz_cm": [
+        190.90471205738274,
+        -83.10635879751489,
+        46.604739024701466
+      ]
+    },
+    "outboard_floor": {
+      "image_marks_px": [
+        [
+          455,
+          450
+        ],
+        [
+          265,
+          395
+        ],
+        [
+          750,
+          408
+        ],
+        [
+          99,
+          352
+        ]
+      ],
+      "triangulated_xyz_cm": [
+        189.40149597560975,
+        -81.72225878429045,
+        23.002815586967053
+      ],
+      "previous_xyz_cm": [
+        211.13383168753867,
+        -82.80925523488644,
+        32.23476210007029
+      ],
+      "candidate_xyz_cm": [
+        190.81207525302005,
+        -79.68752804569151,
+        22.92133277460385
+      ]
+    },
+    "fin_root": {
+      "image_marks_px": [
+        [
+          255,
+          474
+        ],
+        [
+          151,
+          402
+        ],
+        [
+          588,
+          467
+        ],
+        [
+          54,
+          355
+        ]
+      ],
+      "triangulated_xyz_cm": [
+        225.8993845591027,
+        -38.14795195588833,
+        19.06535778370734
+      ],
+      "previous_xyz_cm": null,
+      "candidate_xyz_cm": [
+        226.20799552589088,
+        -38.07141012926727,
+        18.61963659912304
+      ]
+    },
+    "fin_tip": {
+      "image_marks_px": [
+        [
+          320,
+          403
+        ],
+        [
+          185,
+          363
+        ],
+        [
+          630,
+          374
+        ],
+        [
+          79,
+          325
+        ]
+      ],
+      "triangulated_xyz_cm": [
+        212.2426277329199,
+        -49.757117054358154,
+        37.3334716859241
+      ],
+      "previous_xyz_cm": null,
+      "candidate_xyz_cm": [
+        210.84855352506221,
+        -50.29025453445649,
+        36.542972549998396
+      ]
+    },
+    "split_centre": {
+      "image_marks_px": [
+        [
+          138,
+          464
+        ],
+        [
+          85,
+          401
+        ],
+        [
+          416,
+          489
+        ],
+        [
+          41,
+          356
+        ]
+      ],
+      "triangulated_xyz_cm": [
+        236.68134394547673,
+        0.0001808447350358708,
+        17.57762805635768
+      ],
+      "previous_xyz_cm": [
+        219.24020268573162,
+        0.0,
+        12.14
+      ],
+      "candidate_xyz_cm": [
+        236.27770410658513,
+        0.0,
+        16.54
+      ]
+    }
+  },
+  "simulated_click_uncertainty": {
+    "method": "320 seeded Gaussian sigma=2.5px Å} perturbations at fixed fitted cameras; does not include extrinsics, trim or model error",
+    "columns": [
+      "outer-minus-center dx",
+      "outer-minus-center dy",
+      "outer-minus-center dz",
+      "split-minus-center dx",
+      "split-minus-center dy",
+      "split-minus-center dz",
+      "plan sweep deg",
+      "rake from vertical deg",
+      "fin lean in transverse plane deg"
+    ],
+    "percentiles_5_50_95": [
+      [
+        -48.27,
+        -83.94,
+        7.25,
+        2.98,
+        -0.2,
+        -27.5,
+        28.12,
+        6.38,
+        29.95
+      ],
+      [
+        -46.57,
+        -83.28,
+        8.22,
+        4.84,
+        0.01,
+        -26.39,
+        29.21,
+        10.43,
+        32.24
+      ],
+      [
+        -44.72,
+        -82.6,
+        9.34,
+        6.46,
+        0.21,
+        -25.38,
+        30.11,
+        13.97,
+        34.53
+      ]
+    ]
+  }
+}

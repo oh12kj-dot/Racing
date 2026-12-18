@@ -1,0 +1,94 @@
+"""Compile the actual ZTK press/mesh methods with scalar-compatible vector and buffer types.
+Compare five source mesh landmarks with four photographic views. No engine, GPU, image download,
+SciPy or calibrated-camera claim is required; a C++17 compiler is needed. Stock coordinates
+are frozen historic analytical correspondences, not a restatement of a current desktop binary.
+"""
+from pathlib import Path
+import subprocess
+import argparse, json, math, shutil, tempfile
+from pathlib import Path
+args=argparse.ArgumentParser(description=__doc__)
+args.add_argument('--compiler',help='C++17 compiler (cl in a VS developer prompt, clang++ or g++)')
+args.add_argument('--dump',type=Path,help='optional output of the compile-time mesh witness')
+args=args.parse_args()
+scratch=tempfile.TemporaryDirectory(); ev=Path(scratch.name);repo=Path(__file__).resolve().parents[1];src=repo/'ue/Source/RaceSpectator'
+def txt(n):return (src/n).read_text(encoding='utf-8-sig')
+g=txt('RoadGmArt.h');c=txt('RoadCarGrid.cpp');mesh=txt('SpectatorBodyMesh.h');t=txt('RoadZrFrontForm.inl');sec=txt('RoadSectionLines.h')
+def part(s,start,end):return s[s.index(start):s.index(end,s.index(start))]
+shim=r'''
+#include <cmath>
+#include <vector>
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <initializer_list>
+using int32=int;
+#define UE_ARRAY_COUNT(x) (sizeof(x)/sizeof((x)[0]))
+#define PI 3.14159265358979323846
+#define UE_DOUBLE_PI PI
+using std::swap;
+template<class T> void Swap(T&a,T&b){swap(a,b);}
+template<class T> struct TArray:std::vector<T>{int Num()const{return (int)this->size();}void Add(T v){this->push_back(v);}void Append(std::initializer_list<T> p){this->insert(this->end(),p);}};
+struct MATH{
+ template<class T>static T Min(T a,T b){return std::min(a,b);}template<class T> static T Max(T a,T b){return std::max(a,b);}
+ template<class T>static T Clamp(T a,T l,T h){return std::min(h,std::max(l,a));}template<class T>static T Lerp(T a,T b,double t){return a+(b-a)*t;}
+ static double Sqrt(double a){return sqrt(a);}static double Sign(double a){return (a>0)-(a<0);}static double Abs(double a){return std::abs(a);}static double Exp(double a){return exp(a);}static double Pow(double a,double b){return pow(a,b);}static double Sin(double a){return sin(a);}static double Cos(double a){return cos(a);}
+};using FMath=MATH;
+struct FVector2D{double X,Y;FVector2D(double a=0,double b=0):X(a),Y(b){}};
+struct FVector{double X,Y,Z;FVector(double a=0,double b=0,double c=0):X(a),Y(b),Z(c){};FVector operator+(FVector b)const{return {X+b.X,Y+b.Y,Z+b.Z};}FVector operator-(FVector b)const{return {X-b.X,Y-b.Y,Z-b.Z};}FVector operator-()const{return {-X,-Y,-Z};}FVector operator*(double s)const{return {X*s,Y*s,Z*s};}FVector operator/(double s)const{return (*this)*(1./s);}void operator+=(FVector b){*this=*this+b;}void operator/=(double s){*this=*this/s;}
+ static double DotProduct(FVector a,FVector b){return a.X*b.X+a.Y*b.Y+a.Z*b.Z;}static FVector CrossProduct(FVector a,FVector b){return {a.Y*b.Z-a.Z*b.Y,a.Z*b.X-a.X*b.Z,a.X*b.Y-a.Y*b.X};}double SizeSquared()const{return DotProduct(*this,*this);}FVector GetSafeNormal()const{double n=sqrt(SizeSquared());return n>1e-10?(*this)/n:FVector();}static const FVector ZeroVector;};
+FVector operator*(double n,FVector a){return a*n;}const FVector FVector::ZeroVector={0,0,0};const FVector X(1,0,0),Y(0,1,0),Z(0,0,1);
+struct FColor{int id; FColor(int val=0):id(val){} FColor(int r,int g,int b,int a):id(r>40?4:5){} operator int() const {return id;}};const FColor Carbon=2,Inlet=3;
+struct FMesh{TArray<FVector>P,N;TArray<int>I,C;void Vertex(FVector p,FVector n,FColor c){P.Add(p);N.Add(n);C.Add(c);}
+'''
+shim+=part(mesh,'        void Tri(','        static double Round(')+part(mesh,'        template <typename F>\n        void Patch(','        // Shared radial loops')+part(mesh,'        void Line(','        UProceduralMeshComponent* Install(')+' };\n'
+shim+=part(c,'    double Sat(','    #include "RoadGlassSeat.h"')+part(c,'    struct FPress','    static void DressCorner')+part(c,'    enum class EPressFace','    // Cut horizontal rows')+part(c,'    template<typename Surface,typename F>','    template<typename Coach,typename F>\n    static void PressPanel')
+shim+='namespace BodyBuck{'+part(sec,'    inline double Slope(','    struct FRun\n')+'}\n'
+shim+='struct GM { bool Zr=true; int Paint=1;FMesh M;'+part(g,'    struct Station {','    #include "RoadZr1Fascia.inl"')+part(t,'    struct FZrFrontRow','    void ZrFormedFrontDeck')+txt('RoadZr1Fascia.inl')+part(g,'    FVector Skin(double Q,double U,double V) const','    struct Aperture {')+'};\n'
+shim+=r'''int main(){GM c;c.ZrFrontFascia();c.ZrFrontSplitter();
+for(int k=0;k<c.M.P.Num();k++){auto p=c.M.P[k],n=c.M.N[k];printf("v %.6f %.6f %.6f %d %.5f %.5f %.5f\n",p.X,p.Y,p.Z,c.M.C[k],n.X,n.Y,n.Z);}
+for(int k=0;k<c.M.I.Num();k+=3)printf("f %d %d %d\n",c.M.I[k],c.M.I[k+1],c.M.I[k+2]);
+for(double a:{-1.,-.604,-.481,0.})for(double h:{0.,.006,.498,.75,1.}){auto p=c.ZrMouth(a,h);printf("m %.3f %.3f %.7f %.7f %.7f\n",a,h,p.X,p.Y,p.Z);}
+for(double q:{171.,180.,195.,215.,231.7})for(double u:{-.995,-.92,-.5,0.,.5,.92,.995})for(double v:{.01,.15,.65,.85,1.}){auto p=c.Skin(q,u,v);printf("s %.3f %.3f %.3f %.7f %.7f %.7f\n",q,u,v,p.X,p.Y,p.Z);}
+}'''
+(ev/'mesh_fixture.cpp').write_text(shim)
+
+cc=args.compiler or shutil.which("cl") or shutil.which("clang++") or shutil.which("g++")
+if not cc: raise SystemExit("Run from the VS x64 Native Tools prompt, or pass --compiler clang++/g++")
+exe=ev/("witness.exe" if __import__('os').name=='nt' else 'witness')
+if Path(cc).stem.lower()=='cl':
+    cmd=[cc,"/nologo","/EHsc","/std:c++17","/O1","mesh_fixture.cpp","/Fe"+str(exe)]
+else: cmd=[cc,"-std=c++17","-O1","mesh_fixture.cpp","-o",str(exe)]
+subprocess.run(cmd,cwd=ev,check=True);raw=subprocess.check_output([str(exe)],text=True)
+if args.dump:args.dump.write_text(raw,encoding="utf8")
+v=[];mouth={}
+for line in raw.splitlines():
+    w=line.split()
+    if w[0]=='v':v.append(list(map(float,w[1:4])))
+    if w[0]=='m':mouth[tuple(map(float,w[1:3]))]=list(map(float,w[3:]))
+pts={"centre_brow":mouth[0.,1.],"upper_corner":mouth[-1.,1.],"outboard_knee":mouth[-1.,.75],
+     "outboard_floor":mouth[-1.,0.],"split_centre":v[-896+36],"fin_root":v[-896-186+1],"fin_tip":v[-896-186+21]}
+data=json.loads((repo/"docs/road-metrology/r8/zr1-ztk-fascia-survey.json").read_text())
+dot=lambda a,b:sum(x*y for x,y in zip(a,b))
+minus=lambda a,b:[x-y for x,y in zip(a,b)]
+unit=lambda a:[x/math.sqrt(dot(a,a)) for x in a]
+cross=lambda a,b:[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]
+def proj(point,cam):
+    eye=cam["camera_eye_cm"];f=unit(minus(cam["aim_cm"],eye));r=unit(cross([0.,0.,1.],f));u=cross(f,r)
+    c,s=math.cos(cam["roll_radians"]),math.sin(cam["roll_radians"]); rel=minus(point,eye);z=dot(f,rel);fx=cam["focal_px"]
+    return [cam["principal_px"][0]+fx*(c*dot(r,rel)+s*dot(u,rel))/z,cam["principal_px"][1]-fx*(c*dot(u,rel)-s*dot(r,rel))/z]
+print("Candidate registered 2D RMS at five common geometric landmarks:")
+for k,cam in enumerate(data["views"]):
+    hist=[];new=[]
+    for name,ob in data["observations"].items():
+        # Confirms only the seven directly sampled source landmarks, not all triangles.
+        if math.dist(pts[name],ob["candidate_xyz_cm"])>.12: raise SystemExit("Stale C++ geometry: "+name)
+        if ob["previous_xyz_cm"] is None:continue
+        observed=ob["image_marks_px"][k]
+        hist.append(math.dist(proj(ob["previous_xyz_cm"],cam),observed))
+        new.append(math.dist(proj(pts[name],cam),observed))
+    rms=lambda v:math.sqrt(sum(x*x for x in v)/len(v))
+    print(f'  {cam["name"]}: {rms(hist):.2f} -> {rms(new):.2f} working px')
+    if rms(new)>=rms(hist)*.6 or rms(new)>12:raise SystemExit("Photographic regression in "+cam["name"])
+print("Conditional geometry check only; use the actual editor/package to assess shading, joins and occlusion.")
