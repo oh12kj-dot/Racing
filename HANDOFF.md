@@ -1,5 +1,13 @@
 # HANDOFF.md — 現在状態
 
+## ドライバーの架空の経歴（2026-12-18、`feat/driver-bios`、監査後に master 統合予定）
+
+- 中継が、画面に映る選手の架空の経歴（出身と競技歴／戦績／人柄の3種から1つ）を語り、解説が一言添える。選手（プール番号）ごとに固定の文で、実在の名前・地名・年は含まない。契約は `docs/driver-backstories.md`、データは `tools/ue_build/driver_bios.py` と `ue/Source/RaceSpectator/DriverBios.h`（検査値で一致）。
+- 音声バンクは 2780 本（`C:\AI\tools\kokoro\bank-2780`、Chatterbox 版 `C:\AI\tools\chatterbox\bank-2780-cb`。フォールバック2行: 女声 Ireland とリード「Now, some background.」）。
+- 発話は quiet fill の枠で、1レース最大3〜4回・1選手1回・中盤のみ。背景情報（出身国／チーム／スタート位置）と交代で、先頭は経歴。8レースで計11回、不変条件OK、同一seedで一致、画面一致96.6%。
+- ゲーム内（実行時）音声合成は検証の結果、採用しない: `docs/runtime-tts-verification.md`（フレーム時間 p95 が +9〜+30 ms、espeak-ng は GPL-3）。
+- 未確認: 耳での確認。ワークツリーには `build/distribution` と `ue/Content` をメインからコピーしてある（生成物）。
+
 ## 実況の抑揚（Chatterbox 化、2026-12-18、master 統合・配布版反映）
 
 - ユーザーは聞き比べの4番（Chatterbox 標準の声・抑揚強め）を選択。実況・解説・ピットリポーターの1008本中1007本を差し替え、無線は Kokoro のまま。作り方は `tools/ue_build/README-speech.md`、道具は `render_broadcast_intonation.py`。
