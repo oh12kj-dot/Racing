@@ -101,3 +101,46 @@ true normal vectors. No EXIF intrinsics were available in these public exports.
   capture the exact version's front/rear/side/cabin (including headlamp
   off and soft brake-light state) and check geometric seam/glass/crew
   occlusion, independent oblique views and the installed shortcut build.
+
+## First native build witness and the following corrective
+
+A Windows DX12 native view from the development candidate, not the desktop
+shortcut, was captured at 1920×1080 in a ROAD event. Its side/rear/axial
+front/cabin views falsified a "photo-real" claim even after the aperture-fit
+pass. At the axial views, ZL1's lower mouth was approximately 62% of the
+projected body width (reference ~62%) and the C8 central mouth ~54% (reference
+~54%). But those ratios did not cure the long straight shadow boundary along
+the whole bonnet/face join. In the closest pair, MC20's grille was still
+approximately 62% against the catalogue's ~58%; camera perspective was not
+fully solved so this is an apparent residual, not a machining offset.
+
+- The native images reveal an approximately hard tangent break at the common
+  bonnet/bumper/side boundary. All four now evaluate one pressed corner
+  mapping, with variant-specific front/behind longitudinal nominal radii
+  (ZR1 20.8/19.2 cm; 1LE 15.7/18.6 cm; AMR 25.5/20.2 cm; MC20 24.8/21.9
+  cm). Those are mesh parameters selected against the curves, not OEM claims.
+  As a synthetic sanity test, aligned derivatives on a simple surface with
+  the same operator cut an 82° joining angle to <0.05° (101 stations in the
+  central 80% of width per car). This does not substitute for inspecting
+  mesh illumination in the after-capture.
+- ZR1's [near-axial Chevrolet-supplied studio photo](https://hips.hearstapps.com/hmg-prod/images/2025-chevrolet-corvette-zr1-104-66a1570f6f1e3.jpg?resize=1250:*)
+  and [Chevrolet's high centred rear view](https://news.chevrolet.com/content/dam/Media/images/US/Vehicles/Chevrolet/Cars/Corvette_ZR1/2025/Product/chevrolet-corvette-zr1-coupe-005.jpg)
+  show two continuous rear cassettes with two guides each. In the 1250×833
+  studio canvas the painted body spans x208–989, the left housing x234–427
+  and the four pipe centers x520, 573, 625, 681 at y~570. That is ~25% of
+  body width per housing, not two boxes per side, and pipe centers 7% and
+  21% of rear half-width from the centre. Match the lip/chrome shape, not the
+  lit appearance. This revision uses two seated common cassettes with split
+  internals, a real taller textured valance, a recessed licence well, and
+  Ø10.24 cm grouped pipes in a larger shared opening. The forming work also
+  removes the near-vertical 1LE rear shoulder and undertray corners witnessed
+  in the first native side images.
+- DB11 and MC20 front light carriers appeared to be exposed chrome plates
+  on the first render. Keep the separate cover and fit the dark housing,
+  tiny separate radii of the reflectors, and a recessed unlit guide. The
+  daylight render should not resemble a powered light. Red brake channels
+  remain independent.
+- Do not conflate the native test executable with the user's installed
+  version. A later native pair must explicitly witness exterior continuity,
+  steering and windshield/cowl clearance, plus the exact eventual shortcut
+  image. Until then the second set is a candidate, not final acceptance.
