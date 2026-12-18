@@ -96,7 +96,7 @@ for line in raw.splitlines():
     if w[0]=='m':mouth[tuple(map(float,w[1:3]))]=list(map(float,w[3:]))
 pts={"centre_brow":mouth[0.,1.],"upper_corner":mouth[-1.,1.],"outboard_knee":mouth[-1.,.75],
      "outboard_floor":mouth[-1.,0.],"split_centre":v[-896+36],"fin_root":v[-896-186+1],"fin_tip":v[-896-186+21]}
-data=json.loads((repo/"docs/road-metrology/r8/zr1-ztk-fascia-survey.json").read_text())
+data=json.loads((repo/"docs/road-metrology/r8/zr1-ztk-fascia-survey.json").read_text(encoding="utf-8"))
 dot=lambda a,b:sum(x*y for x,y in zip(a,b))
 minus=lambda a,b:[x-y for x,y in zip(a,b)]
 unit=lambda a:[x/math.sqrt(dot(a,a)) for x in a]
