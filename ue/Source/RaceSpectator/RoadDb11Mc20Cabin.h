@@ -230,7 +230,6 @@ namespace EuroRoad
         M.Patch(21,39,[&](int J,int K){
             const double T=(20-J)/20., U=2.*K/38.-1.;
             return DashTop(Mc,T,U); // Tapered lower boundary follows this press.
-                Z0+FMath::Lerp(1.23,9.41,Sat(1.6*T))+3.65*Bell((U+.53)/.28)-6.03*Sq(U));
         },Soft);
         M.Patch(14,39,[&](int J,int K){
             const double T=J/13.,U=2.*K/38.-1.;
