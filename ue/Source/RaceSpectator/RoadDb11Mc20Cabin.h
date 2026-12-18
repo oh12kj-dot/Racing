@@ -20,30 +20,67 @@ namespace EuroRoad
             W*T*FMesh::Round(FMath::Cos(A),.32),H*T*FMesh::Round(FMath::Sin(A),.33));};
         // perimeter facing the cabin, not a solid slab
         M.Patch(4,44,[&](int J,int K){
-            return At(2.*PI*K/44.,1.-.035*J, D*(1.-J/3.));
+            return At(-2.*PI*K/44.,1.-.035*J, D*(1.-J/3.));
         },Edge,true);
         M.Patch(4,44,[&](int J,int K){
-            return At(2.*PI*K/44.,.895*(1.-J/3.),.09);
+            return At(-2.*PI*K/44.,.895*(1.-J/3.),.09);
         },Fill,true);
     }
     inline void Chair(FMesh& M,bool Mc,double Y0)
     {
         const FColor Stitch=Mc?Blue:Lime;
         const double Seat=Mc?35.:40.;
-        const double Back=Mc?91.:97.;
+        const double Back=Mc?95.:99.;
         HeroRoad::Cushion(M,Y0,-19.,Seat,21.5,29.,!Mc);
-        M.Skin(24,28,[&](int J,double A){
-            const double T=J/23.;
+        const auto BackAt=[&](double T,double A){
             const double Spread=13.5+9.7*Bell((T-.48)/.34)-5.68*Ease((T-.77)/.23);
             const double Side=FMesh::Round(FMath::Cos(A),.60), Depth=FMesh::Round(FMath::Sin(A),.72);
-            return FVector(-36.-27.*T+(4.4+3.5*Bell((T-.45)/.32)*Sq(Side))*Depth+
+            return FVector(-36.-(Mc?24.:26.)*T+(4.4+3.5*Bell((T-.45)/.32)*Sq(Side))*Depth+
                 4.4*Sq(Side),Y0+Side*Spread,FMath::Lerp(Seat-2.,Back,T));
-        },Hide);
+        };
+        if(Mc)
+        {
+            constexpr double Below=.685, Above=.808, HalfAngle=1.045;
+            for(FSpan S0:{FSpan{0.,Below},FSpan{Above,1.}})
+                M.Skin(18,34,[&](int J,double A){return BackAt(FMath::Lerp(S0.Low,S0.High,J/17.),A);},Hide,false);
+            for(double Centre:{0.,UE_DOUBLE_PI})
+            {
+                // These are the two surviving seat shells; no patch is
+                // produced between them in the harness-hole interval.
+                M.Patch(11,20,[&](int J,int K) {
+                    return BackAt(FMath::Lerp(Below,Above,J/10.),Centre+HalfAngle*(1.-2.*K/19.));
+                },Hide);
+                const double Orientation=Centre==0.?1.:-1.;
+                M.Patch(11,9,[&](int J,int K){
+                    const double T=FMath::Lerp(Below,Above,J/10.);
+                    const double V=(Orientation>0.?K:8-K)/8.;
+                    return FMath::Lerp(BackAt(T,Centre-HalfAngle),BackAt(T,Centre+HalfAngle),V);
+                },Carbon);
+            }
+            for(double T:{Below,Above})
+                M.Patch(11,9,[&](int J,int K){
+                    const double B=T==Below?K/8.:(8-K)/8.;
+                    const double A=FMath::Lerp(HalfAngle,PI-HalfAngle,J/10.);
+                    return FMath::Lerp(BackAt(T,A),BackAt(T,2.*PI-A),B);
+                },Carbon);
+        }
+        else
+        {
+            M.Skin(35,34,[&](int J,double A){return BackAt(J/34.,A);},Hide);
+            M.Patch(25,7,[&](int J,int K){
+                return BackAt(FMath::Lerp(.071,.755,J/24.),PI*.5+.0175*(3-K))+X*.128;
+            },Lime);
+            M.Patch(21,7,[&](int J,int K){
+                const double L=FMath::Lerp(.065,.95,J/20.), U=.0208*(3-K);
+                return FVector(-19.+29.*(L-.52)-Sq(U)*2.,Y0+21.5*U,
+                    Seat-2.81*L+3.89*Bell((L-.68)/.54)+.12);
+            },Lime);
+        }
         for(double Side:{-1.,1.})
         {
             for(int J=0;J<15;++J)
             {
-                const auto Sew=[&](double T){return FVector(-30.84-27.*T+3.92*Sq(.77),
+                const auto Sew=[&](double T){return FVector(-30.84-(Mc?24.:26.)*T+3.92*Sq(.77),
                     Y0+Side*(13.5+9.7*Bell((T-.48)/.34)-5.68*Ease((T-.77)/.23))*.77,
                     FMath::Lerp(Seat-2.,Back,T));};
                 M.Line(Sew(.09+.85*J/15.),Sew(.09+.85*(J+1)/15.),X,.24,Stitch);
@@ -126,15 +163,15 @@ namespace EuroRoad
             }
             M.Loft({{-145.,57.,22.,30.},{-119.,56.,22.,25.},{-87.,58.,22.,24.}},Fabric,.91,26);
             M.Loft({{-87.,10.,25.,59.},{-48.,12.4,23.,61.},{-20.,14.,23.,61.},
-                {9.,16.5,23.,64.},{27.,18.9,24.,73.},{48.,17.5,28.,86.8}},Hide,.52,24);
+                {9.,16.5,23.,64.},{27.,15.85,24.,73.},{48.,16.1,28.,82.3}},Hide,.52,24);
             const FVector Centre(48.,0.,92.);
             RoundedPanel(M,Centre,3.2,10.65,6.1,1.38,Satin,Screen);
             M.Rod({49.,0.,84.},{51.,0.,87.6},2.7,Under,16);
-            for(double Y0:{-8.7,8.7}) Vent(M,{42.5,Y0,77.9},6.99,2.04);
+            for(double Y0:{-8.7,8.7}) Vent(M,{42.5,Y0,82.2},6.99,2.04);
             for(double Y0:{-11.6,-5.8,0.,5.8,11.6})
             {
-                M.Rod({43.7,Y0,83.4},{41.3,Y0,83.4},1.48,Satin,14);
-                M.Rod({41.28,Y0,83.4},{41.08,Y0,83.4},1.18,Y0==0.?OffRed:Under,14);
+                M.Rod({43.7,Y0,77.4},{41.3,Y0,77.4},1.48,Satin,14);
+                M.Rod({41.28,Y0,77.4},{41.08,Y0,77.4},1.18,Y0==0.?OffRed:Under,14);
             }
             for(int K=0;K<4;++K)
             for(double Y0:{-10.,-5.,0.,5.,10.})
@@ -169,13 +206,13 @@ inline FMesh EuroSteering(bool Mc)
     for(double Side:{-1.,1.})
     {
         M.Rod({.32,Side*4.8,1.},{.22,Side*(R-1.),2.3},2.0,EuroRoad::Satin,14,1.68);
-        M.Rod({.36,Side*3.,-3.2},{.24,Side*7.04,-11.9},1.46,Mc?Carbon:EuroRoad::Satin,14,1.57);
+        M.Rod({.36,Side*3.,-3.2},{.24,Side*(Mc?6.61:4.98),-11.9},Mc?1.52:2.30,Carbon,14,1.57);
         M.Patch(11,7,[&](int J,int K){
             const double T=(10-J)/10.,V=K/6.;
             return FVector(1.18+T*.22,Side*(9.45+V*2.57+.57*T),FMath::Lerp(-6.,7.65,T));
         },EuroRoad::Satin);
     }
-    M.Oval({-.87,0.,.56},{2.12,5.37,4.82},Hide,26);
+    M.Oval({-.87,0.,.56},{2.12,Mc?6.05:7.4,Mc?5.78:7.11},Hide,26);
     for(double S:{-1.,1.})
         M.Rod({-1.8,S*9.6,-1.88},{-2.15,S*10.9,-1.88},.82,Mc?Ruby:EuroRoad::Under,14);
     return M;
@@ -201,6 +238,3 @@ inline FMesh EuroReadout(int32 Gear,int32 RPMBand,bool Mc)
     }
     return M;
 }
-
-
-
