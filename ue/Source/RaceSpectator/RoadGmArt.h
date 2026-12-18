@@ -61,7 +61,7 @@ struct FGmRoadCoach
         const double T=Sat((End-PressQ)/Span);
         return T*Sq(T)*(10.+T*(-15.+6.*T));
     }
-    double DeckZ(double Q,double U,double PressQ) const
+    double DeckZ(double Q,double U,double PressQ,double PressU) const
     {
         const bool Front=Q>28.;
         const double A=FMath::Abs(U),V=Body(Q).H;
@@ -85,7 +85,11 @@ struct FGmRoadCoach
         // light has already swept inboard, rather than embossing both
         // lobes into the single pressed lip above the main cooling grille.
         const double ZrCentreCollar=Zr?ZrDeckRelief(PressQ,Nose,25.):0.;
-        const double ZrOuterCollar=Zr?ZrDeckRelief(PressQ,222.,30.):0.;
+        // Keep the fender beyond the actual swept aperture on its own
+        // formed surface. The narrow collar begins outside the optical cut.
+        const double OuterLamp=Zr&&ZrLensSaddle>1.e-7?ZrLampBounds(PressQ).Y:0.;
+        const double ZrOuterCollar=Zr&&ZrLensSaddle>1.e-7?
+            ZrDeckRelief(PressQ,222.,30.)*ZrDeckRelief(FMath::Abs(PressU),OuterLamp+.16,.16):0.;
         return V-4.3*Sq(Sq(A))+(Zr?4.4:1.8)*Arch*Bell((A-.82)/.22)
             +(Front?Hood:0.)-ZrDish*ZrCentreCollar-ZrLensSaddle*ZrOuterCollar;
     }
@@ -107,14 +111,14 @@ struct FGmRoadCoach
         return Shoulder*(36.4*Deck+26.5*(1.-Deck)*Ease(V/.19)
                        +.95*Ease((.29-V)/.23));
     }
-    double DeckZ(double Q,double U) const { return DeckZ(Q,U,Q); }
+    double DeckZ(double Q,double U) const { return DeckZ(Q,U,Q,U); }
     FVector Skin(double Q,double U,double V) const
     {
         // The face, wing and bonnet are samples of the same rounded end
         // volume. A flat face joined to the deck at a hard normal change
         // read as one wide horizontal glued seam, especially in daylight.
         const FPress Die=Zr?FPress{20.8,19.2,.206,.109,.145}:FPress{15.7,18.6,.157,.095,.143};
-        const double PressQ=Q;
+        const double PressQ=Q, PressU=U;
         RollEdge(Q>0.?Nose:Tail,Die,.061,Q,U,V);
         const Station F=Body(Q);
         const double A=FMath::Abs(U),T=FMath::Abs(Q);
@@ -138,7 +142,7 @@ struct FGmRoadCoach
         const double CamDraw=(!Zr && Front)?CamaroFormRun(Q)*CamaroFrontTuck(U,V)
             -2.45*Ease((Q-181.)/52.)*Bell((V-.734)/.063)*(1.-.4*Ease((A-.65)/.35)):0.;
         return {Q-FMath::Sign(Q)*E*(Roll+Bay+Tray)-CamDraw,U*Side,
-            FMath::Lerp(Bottom(),DeckZ(Q,U,PressQ),V+Rise)};
+            FMath::Lerp(Bottom(),DeckZ(Q,U,PressQ,PressU),V+Rise)};
     }
     template<class F>
     void Surface(FMesh& D,EPressFace Face,int R,int C,F At,FColor Color,bool Loop=false)
