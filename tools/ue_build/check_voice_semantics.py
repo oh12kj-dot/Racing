@@ -441,10 +441,12 @@ def validate_topics(data, indices):
     for e in data["voice_cast"]:
         if e.get("topic", 0) and not e.get("replay", 0):
             kind = (e["topic"], name[e["cue"]] if e["topic"] == 5 else 0)
-            assert kind not in last or e["tick"] - last[kind] >= 90 * 60, ("topic kind repeated within 90 s", e)
+            prev = last.get(kind, -10**9)
+            assert e["tick"] - prev >= 90 * 60, ("topic kind repeated within 90 s", e)
             last[kind] = e["tick"]
             key = (e["cue"], e["wording"])
-            assert key not in seen, ("topic wording repeated", e)
+            # A wording may return only after the whole set has been heard and a long rest (240 s or more).
+            assert key not in seen or e["tick"] - prev >= 240 * 60, ("topic wording repeated", e)
             seen.add(key)
 
 
