@@ -16,7 +16,15 @@ inline bool EuroRoadView(bool Mc,bool Passenger,FVector& Eye,FVector& Target)
 
 namespace EuroRoad
 {
-    inline FVector Gauge(bool Mc) { return Mc?FVector(36.7,-37.,82.6):FVector(49.,-37.,88.); }
+    inline bool McR7Stock()
+    {
+        static const bool b=FParse::Param(FCommandLine::Get(),TEXT("SimAppSolRoadR6"));
+        return b;
+    }
+    inline FVector Gauge(bool Mc)
+    {
+        return Mc?(McR7Stock()?FVector(45.,-37.,81.):FVector(36.7,-37.,82.6)):FVector(49.,-37.,88.);
+    }
     inline void RoundedPanel(FMesh& M,FVector C,double D,double W,double H,double Lean,FColor Edge,FColor Fill)
     {
         const auto At=[&](double A,double T,double Depth){return C+FVector(Depth+Lean*T*FMesh::Round(FMath::Sin(A),.31),
@@ -295,8 +303,8 @@ namespace EuroRoad
             M.Oval(Touch+Z*.42,{4.14,4.14,.60},Under,26);
         }
         const auto G=Gauge(Mc);
-        if(Mc) Mc20InstrumentBrow(M,G);
-        else RoundedPanel(M,G,6.2,14.1,6.8,.55,Under,Screen);
+        if(Mc&&!McR7Stock()) Mc20InstrumentBrow(M,G);
+        else RoundedPanel(M,G,6.2,Mc?11.47:14.1,Mc?6.15:6.8,.55,Under,Screen);
         const FVector Grip=EuroDriverRig(Mc).Grip;
         M.Rod(Grip+X*2.,Grip+FVector(16.5,0.,-1.2),3.97,Black,18);
         for(int K=0;K<2;++K)

@@ -49,6 +49,8 @@ namespace EuroRoad
     // of either validation shot. See docs/road-four-sol-photo-fit.md.
     // Same LHD AMR axial photo: narrower/taller than the initial oval,
     // with a broad almost-level upper shelf and the shoulder tucked in.
+    inline constexpr FLandmark DbR6Mouth[]={{0.,.188,.754},{.27,.191,.751},{.49,.214,.670},
+        {.62,.248,.581},{.72,.299,.506},{.763,.370,.437},{.774,.395,.398}};
     inline constexpr FLandmark DbMouth[]={{0.,.177,.846},{.22,.179,.840},{.43,.187,.791},
         {.555,.203,.710},{.622,.228,.628},{.681,.268,.562},{.724,.321,.492},
         {.739,.382,.448},{.743,.415,.417}};

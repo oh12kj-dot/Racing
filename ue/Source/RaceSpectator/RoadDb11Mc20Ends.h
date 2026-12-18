@@ -46,7 +46,9 @@ namespace EuroRoad
             const bool Flip=(Side>0.)==Front;
             const auto Pt=[&](double U,double V,double D){return S.Point(Q,Side*U,V)-X*(Front?D:-D);};
             const auto Low=Front?(Mc?Opening(McCooler):Opening(DbCooler)):(Mc?Opening(McLower):Opening(DbLower));
-            const auto High=Front?(Mc?Opening(McMouth):Opening(DbMouth)):(Mc?Opening(McTail):Opening(DbTail));
+            const bool DbR7Stock=Front&&!Mc&&FParse::Param(FCommandLine::Get(),TEXT("SimAppSolRoadR6"));
+            const auto High=Front?(Mc?Opening(McMouth):DbR7Stock?Opening(DbR6Mouth):Opening(DbMouth)):
+                (Mc?Opening(McTail):Opening(DbTail));
             WithCuts(M,0.,1.,Low,High,Flip,[&](double U,double V){return Pt(U,V,0.);},Paint,52);
             // The Aston's chin is continuous across the centre. Do not
             // emit a transverse return where its two symmetric lips meet.
@@ -80,6 +82,23 @@ namespace EuroRoad
                     {
                         M.Line(P-Z*1.53,P+Y*Arm*2.43+Z*1.49,X,.68,Satin);
                         M.Line(P+Y*Arm*2.43+Z*1.49,P+Y*Arm*3.15+Z*4.03,X,.66,Satin);
+                    }
+                }
+                else if(DbR7Stock)
+                {
+                    // Dark AMR horizontal blades follow the horseshoe, not
+                    // a texture pasted across the centre opening.
+                    for(int I=0;I<8;++I)
+                    for(int K=0;K<25;++K)
+                    {
+                        const double V=.105+.111*I;
+                        M.Line(Sample(High,Pt,K/25.,V,3.7),Sample(High,Pt,(K+1)/25.,V,3.7),
+                            X,I==0?.72:.54,I==0?Satin:Matrix);
+                    }
+                    for(int I=1;I<=5;++I)
+                    {
+                        const double U=.15*I;
+                        M.Line(Sample(High,Pt,U,0.,8.6),Sample(High,Pt,U,1.,8.6),X,.51,Under);
                     }
                 }
                 else

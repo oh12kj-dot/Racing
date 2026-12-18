@@ -4725,6 +4725,26 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
                 CamFocal=FMath::Clamp(FCString::Atof(*Fields[5]),20.f,285.f);
             }
         }
+        // QA-only metric camera: eye x,y,z; look-at x,y,z; focal length
+        // in mm. Coordinates are cm on the axle-centred body.
+        if(VenueOverview.StartsWith(TEXT("roadsolcam,")))
+        {
+            TArray<FString> Fields;
+            VenueOverview.ParseIntoArray(Fields,TEXT(","),false);
+            bool bValid=Fields.Num()==8;
+            for(int32 I=1;I<Fields.Num();++I) bValid &= Fields[I].IsNumeric();
+            if(bValid)
+            {
+                const auto At=[&](int32 I){return FCString::Atod(*Fields[I]);};
+                const FVector EyePose(At(1),At(2),At(3)),TargetPose(At(4),At(5),At(6));
+                if(EyePose.Size()<10000.&&EyePose.Z>8.&&TargetPose.Size()<700.&&
+                    (EyePose-TargetPose).Size()>115.)
+                {
+                    Eye=EyePose; Target=TargetPose;
+                    CamFocal=FMath::Clamp(FCString::Atof(*Fields[7]),12.f,285.f);
+                }
+            }
+        }
         CamLoc=Body.TransformPosition(Eye);
         CamRot=(Body.TransformPosition(Target)-CamLoc).Rotation();
     }

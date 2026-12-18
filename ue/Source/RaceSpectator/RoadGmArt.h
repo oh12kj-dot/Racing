@@ -395,8 +395,113 @@ struct FGmRoadCoach
     }
     #include "RoadZr1SideIntake.inl"
 
+    void R7StockFlanks(double S)
+    {
+        // Bottom termination tracks the arch circle rather than stretching
+        // the rocker across it. Integrate the lateral return to the liner.
+        TArray<double> Station;
+        for(int J=0;J<=161;++J)
+        {
+            const double Q=FMath::Lerp(-Tail,Nose,J/161.);
+            if(FMath::Abs(FMath::Abs(Q)-Axle)>ArchR(Q>0.)) Station.Add(Q);
+        }
+        for(bool F:{false,true}) for(int J=0;J<=64;++J)
+            Station.Add((F?Axle:-Axle)-ArchR(F)*FMath::Cos(J/64.*UE_DOUBLE_PI));
+        const double U0=-91.,U1=6.,V0=.393,V1=.950;
+        if(Zr) { Station.Add(U0);Station.Add(U1); }
+        Station.Sort();
+        auto Patch=[&](double A,double B,int R,double L,double H,bool Wheel) {
+            Surface(M,EPressFace::Side,R,2,[&](int J,int K){
+                const double Q=K?B:A,T=J/double(R-1);
+                return FVector(Q,S,FMath::Lerp(Wheel?ArchLevel(Q):L,H,T));
+            },Paint);
+        };
+        for(int J=1;J<Station.Num();++J)
+        {
+            const double A=Station[J-1],B=Station[J];
+            if(Zr && A>=U0 && B<=U1)
+            {Patch(A,B,9,0.,V0,false);Patch(A,B,5,V1,1.,false);}
+            else Patch(A,B,17,0.,1.,true);
+        }
+        if(Zr)
+        {
+            // Moving aft, the narrow arrow under the shoulder opens up
+            // behind the door and turns into the actual induction duct.
+            const double Q=-49.,V=.735;
+            auto Rim=[&](double U,double H){
+                return FVector(Q+40.*U,S,V+.095*(H*(1.-.56*Ease((U+.30)/1.30))-.38*U));
+            };
+            auto At=[&](FVector T){return Skin(T.X,T.Y,T.Z);};
+            auto Local=[&](int K) {
+                const double Ang[]={FMath::Atan2(V1-V,(U1-Q)/100.),
+                    FMath::Atan2(V1-V,(U0-Q)/100.),FMath::Atan2(V0-V,(U0-Q)/100.)+2.*UE_DOUBLE_PI,
+                    FMath::Atan2(V0-V,(U1-Q)/100.)+2.*UE_DOUBLE_PI};
+                const double T=FMath::Lerp(Ang[K/20],K<60?Ang[K/20+1]:Ang[0]+2.*UE_DOUBLE_PI,(K%20)/20.);
+                const double C=FMath::Cos(T),H=FMath::Sin(T);
+                const double F=FMath::Min(FMath::Abs(C)<1.e-8?1e8:((C>0.?U1:U0)-Q)/(100.*C),
+                    FMath::Abs(H)<1.e-8?1e8:((H>0.?V1:V0)-V)/H);
+                const auto P=ApertureRay(100.*C/40.,(H+.38*.095*100.*C/40.)/.095,.62);
+                return FVector4(Q+100.*C*F,V+H*F,P.X,P.Y);
+            };
+            Surface(M,EPressFace::Side,17,80,[&](int J,int K){
+                const auto P=Local(K);
+                return FMath::Lerp(FVector(P.X,S,P.Y),Rim(P.Z,P.W),J/16.);
+            },Paint,true);
+            M.Patch(4,80,[&](int J,int K){
+                auto D=Local(S>0?79-K:K);
+                return At(Rim(D.Z*(1.-.041*J),D.W*(1.-.046*J)))-S*Y*(2.4*J);
+            },Carbon,true);
+            const int I=M.P.Num();
+            M.Vertex(At(Rim(0,0))-S*Y*7.2,S*Y,Inlet);
+            for(int K=0;K<80;++K) {auto D=Local(K);M.Vertex(At(Rim(.877*D.Z,.862*D.W))-S*Y*7.2,S*Y,Inlet);}
+            for(int K=0;K<80;++K) M.Tri(I,I+1+K,I+1+(K+1)%80);
+        }
+        for(bool F:{false,true})
+        {
+            const double W=ArchR(F),Hub=ArchHub(F);
+            const auto Cut=[&](int J,double Depth,double Rad){
+                const double A=UE_DOUBLE_PI*J/64.;
+                const double Q=(F?Axle:-Axle)-(W+Rad)*FMath::Cos(A);
+                const double V0=Sat((Hub+(W+Rad)*FMath::Sin(A)-Bottom())/(DeckZ(Q,S)-Bottom()));
+                return Skin(Q,S,V0)-S*Y*Depth;
+            };
+            M.Patch(4,65,[&](int J,int K){
+                return Cut(S>0?64-K:K,J*2.65,-.17*J);
+            },Black);
+            // Wheel tubs wrap over tread and leave clear room for loaded
+            // travel; there is no vertical sheet intersecting the tread.
+            M.Patch(3,65,[&](int J,int K){
+                const auto P=Cut(S>0?64-K:K,7.95,0.);
+                return P-S*Y*(J*11.)+Z*(J*.6);
+            },Black);
+        }
+        auto Door=[&](double T) {
+            const double Q=Zr?63.-148.*T:74.-159.*T;
+            const double V=.074+.035*Sq(T);
+            return Skin(Q,S,V)+S*Y*.08;
+        };
+        for(int K=0;K<36;++K) M.Line(Door(K/36.),Door((K+1)/36.),S*Y,.26,Black);
+        for(double X0:{Zr?63.:74.,Zr?-85.:-85.})
+            for(int J=0;J<20;++J)
+            {
+                const auto A=[&](double T){return Skin(X0+(X0>0.?-4.:13.)*T,S,.94-.86*T)+S*Y*.085;};
+                if(!Zr || X0>0.) M.Line(A(J/20.),A((J+1)/20.),S*Y,.28,Black);
+            }
+        if(!Zr)
+        {
+            FVector Handle=Skin(-47.,S,.859);
+            M.Rod(Handle+X*5.,Handle-X*6.,1.36,Paint,12,.60);
+            M.Line(Handle+X*5.3+S*Y*.66-Z*1.3,Handle-X*6.3+S*Y*.66-Z*1.3,S*Y,.54,Black);
+        }
+    }
+
     void Flanks(double S)
     {
+        if(Zr&&FParse::Param(FCommandLine::Get(),TEXT("SimAppSolRoadR6")))
+        {
+            R7StockFlanks(S);
+            return;
+        }
         // Bottom termination tracks the arch circle rather than stretching
         // the rocker across it. Integrate the lateral return to the liner.
         TArray<double> Station;
@@ -671,15 +776,16 @@ struct FGmRoadCoach
             const double Edge=GlassPlane(true,0.,.93*U).Z-.48;
             return FVector(Head,Y0,FMath::Lerp(Z0,Edge,T)+1.4*FMath::Sin(UE_DOUBLE_PI*T));
         };
+        const bool CamR7Stock=!Zr&&FParse::Param(FCommandLine::Get(),TEXT("SimAppSolRoadR6"));
         M.Patch(21,37,[&](int J,int K){return DashAt(1.-J/20.,K/18.-1.);},FColor(54,57,61,177));
         M.Patch(13,37,[&](int J,int K){
             const double T=J/12.;
-            const double U=FMath::Lerp(-1.,Zr?1.:CamPassengerStart,K/36.);
+            const double U=FMath::Lerp(-1.,Zr||CamR7Stock?1.:CamPassengerStart,K/36.);
             const auto A=DashAt(0.,U);
             return A+FVector(4.*T+2.*Sq(T),0.,-T*(Zr?24.:23.));
         },Hide);
-        if(!Zr) CamaroPassengerDash(DashAt);
-        if(Zr) for(int J=0;J<28;++J)
+        if(!Zr&&!CamR7Stock) CamaroPassengerDash(DashAt);
+        if(Zr||CamR7Stock) for(int J=0;J<28;++J)
         {
             const double U=.12+.78*J/28.,V=.12+.78*(J+1)/28.;
             const auto A=DashAt(.014,U)-Z*3.8, B=DashAt(.014,V)-Z*3.8;
@@ -766,7 +872,8 @@ struct FGmRoadCoach
                 for(int J=-2;J<=2;++J) M.Line(P-X*.22+Z*(J*.86)-Y*2.47,
                     P-X*.22+Z*(J*.86)+Y*2.47,-X,.33,Black);
             }
-            CamaroManualGaiter(Rig.Selector);
+            if(CamR7Stock) M.Oval(Rig.Selector-Z*8.5,{6.,4.4,2.8},Hide,21);
+            else CamaroManualGaiter(Rig.Selector);
         }
         const FVector Gauge=Zr?FVector(35.8,-35.,91.):FVector(23.2,-37.,97.);
         M.Loft({{Gauge.X-.55,13.4,Gauge.Z-8.3,Gauge.Z+6.8,Gauge.Y},
