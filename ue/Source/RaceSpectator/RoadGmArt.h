@@ -423,9 +423,9 @@ struct FGmRoadCoach
         {
             // Moving aft, the narrow arrow under the shoulder opens up
             // behind the door and turns into the actual induction duct.
-            const double Q=-49.,V=.669;
+            const double Q=-49.,V=.735;
             auto Rim=[&](double U,double H){
-                return FVector(Q+40.*U,S,V+.141*(H*(1.-.56*Ease((U+.30)/1.30))-.83*U));
+                return FVector(Q+40.*U,S,V+.095*(H*(1.-.56*Ease((U+.30)/1.30))-.38*U));
             };
             auto At=[&](FVector T){return Skin(T.X,T.Y,T.Z);};
             auto Local=[&](int K) {
@@ -436,7 +436,7 @@ struct FGmRoadCoach
                 const double C=FMath::Cos(T),H=FMath::Sin(T);
                 const double F=FMath::Min(FMath::Abs(C)<1.e-8?1e8:((C>0.?U1:U0)-Q)/(100.*C),
                     FMath::Abs(H)<1.e-8?1e8:((H>0.?V1:V0)-V)/H);
-                const auto P=ApertureRay(100.*C/40.,(H+.83*.141*100.*C/40.)/.141,.62);
+                const auto P=ApertureRay(100.*C/40.,(H+.38*.095*100.*C/40.)/.095,.62);
                 return FVector4(Q+100.*C*F,V+H*F,P.X,P.Y);
             };
             Surface(M,EPressFace::Side,17,80,[&](int J,int K){
@@ -552,13 +552,13 @@ struct FGmRoadCoach
                 const double Q=FMath::Lerp(A.X,B.X,U);
                 const double Belt=FMath::Lerp(BeltWidth(false)/Body(RearFoot).W,BeltWidth(true)/Body(FrontFoot).W,U);
                 const double Bulge=1.98*FMath::Sin(UE_DOUBLE_PI*U)*FMath::Sin(UE_DOUBLE_PI*H);
-                return FVector(Q,FMath::Lerp(A.Y,B.Y,U)+S*Bulge,
+                return FVector(Q,FMath::Lerp(A.Y,B.Y,U)+S*(Bulge+(Body(Q).W*Belt-FMath::Lerp(BeltWidth(false),BeltWidth(true),U))*(1.-H)),
                     FMath::Lerp(A.Z,B.Z,U)+(DeckZ(Q,S*Belt)-FMath::Lerp(GlassPlane(false,0.,S).Z,GlassPlane(true,0.,S).Z,U))*(1.-H));
             };
             auto Bound=[&](int I,double H) {
                 const double R=Zr ? .274+.18*Sq(H-.67)+.19*Sq(1.-H) :
                     .110+.17*Bell((H-.89)/.31)+.240*Sq(1.-H);
-                const double F=(Zr?.908:.922)-.051*Sq(H-.56);
+                const double F=(Zr?.959:.949)-.025*Sq(H-.56);
                 const double P=(Zr?.458:.404)+.030*(H-.50);
                 switch(I) {case 0:return 0.; case 1:return R; case 2:return P-.026;
                     case 3:return P+.026; case 4:return F; default:return 1.;}
@@ -654,12 +654,48 @@ struct FGmRoadCoach
         Greenhouse();
         const double F=Zr?55.:46.,R=Zr?-94.:-118.;
         const auto Rig=GmRoadRig(Zr);
-        M.Loft({{R,72.,22.,28.},{-71.,75.,22.,29.},{-31.,76.,22.,27.},
-            {19.,76.,23.,27.},{F+11.,72.,26.,32.}},Fabric,.52,32);
+        // Put a continuous carpeted floor, forward toe wall and upper cowl
+        // behind the dash. The dark lower cut must reveal cabin, not asphalt.
+        const double Toe=FrontFoot+1.;
+        M.Patch(13,29,[&](int J,int K){
+            const double T=J/12.,U=K/14.-1.;
+            return FVector(FMath::Lerp(Toe,R-3.,T),U*(73.0+2.*Bell((T-.53)/.34)),
+                25.6+2.4*Sq(U)+.42*Ease((T-.65)/.35));
+        },Fabric);
+        M.Patch(13,29,[&](int J,int K){
+            const double T=J/12.,U=1.-K/14.;
+            return FVector(Toe+1.7*Sq(U)*T,75.*U,25.+(DeckZ(FrontFoot,U*.78)-25.1)*T);
+        },Black);
+        for(double S:{-1.,1.}) M.Patch(13,31,[&](int J,int K){
+            const double U=(S>0.?K:30-K)/30.;
+            const double Q=FMath::Lerp(R-3.,Toe,U);
+            return FVector(Q,S*(74.+3.6*J/12.),26.+J/12.*(DeckZ(Q,S*.83)-26.));
+        },Fabric);
         M.Loft({{R-3.,71.,25.,68.},{R+4.,74.,25.,73.},{R+9.,74.,26.,71.}},Black,.62,23);
-        M.Loft({{F-13.,72.,57.,79.},{F-4.,73.,55.,Zr?87.:94.},
-            {F+18.,72.,52.,Zr?86.:94.},{F+33.,69.,49.,Zr?81.:91.}},
-            FColor(35,36,40,170),.48,39);
+
+        // Contoured upper dash: sweep the passenger shelf backwards only
+        // near the side register. Keep the cluster brow separate from both
+        // the center stack and the windscreen gasket.
+        auto DashAt=[&](double T,double U) {
+            const double Y0=73.*U;
+            const double Rear=F-13.-(Zr?3.4:5.2)*Bell((U-.66)/.39)
+                +(Zr?1.5:2.8)*Bell((U+.48)/.26);
+            const double Head=FMath::Lerp(Rear,FrontFoot+1.,T);
+            const double Z0=(Zr?84.:89.)+3.9*Bell((U+.48)/.24)-2.2*Sq(U);
+            const double Edge=GlassPlane(true,0.,.93*U).Z-.48;
+            return FVector(Head,Y0,FMath::Lerp(Z0,Edge,T)+1.4*FMath::Sin(UE_DOUBLE_PI*T));
+        };
+        M.Patch(21,37,[&](int J,int K){return DashAt(1.-J/20.,K/18.-1.);},FColor(54,57,61,177));
+        M.Patch(13,37,[&](int J,int K){
+            const double T=J/12.; const auto A=DashAt(0.,K/18.-1.);
+            return A+FVector(4.*T+2.*Sq(T),0.,-T*(Zr?24.:23.));
+        },Hide);
+        for(int J=0;J<28;++J)
+        {
+            const double U=.12+.78*J/28.,V=.12+.78*(J+1)/28.;
+            const auto A=DashAt(.014,U)-Z*3.8, B=DashAt(.014,V)-Z*3.8;
+            M.Line(A-X*.41,B-X*.41,-X,.31,Steel);
+        }
         for(double S:{-1.,1.})
         {
             const double Y0=Rig.Grip.Y*S;
@@ -685,14 +721,38 @@ struct FGmRoadCoach
         }
         M.Loft({{-87.,11.5,28.,49.},{-58.,12.5,28.,54.},{-19.,13.,28.,54.},
             {2.,12.,31.,59.},{22.,14.,34.,65.},{43.,16.,36.,Zr?73.:67.},{55.,13.,41.,75.}},Hide,.58,24);
-        const FVector Info=Zr?FVector(36.,-4.,82.):FVector(27.,1.,78.);
-        M.Oval(Info+X*1.8,{2.8,Zr?10.1:11.0,Zr?7.1:6.7},Black,23);
-        M.Patch(2,3,[&](int J,int K){return Info+FVector(-.49,9.-K*9.,J*11.-5.5);},Screen);
+        // Screen, gasket and shell are nested in their own frame coordinates.
+        // X depth is monotonic so no housing can cut through the lit display.
+        const FVector Info=Zr?FVector(31.,-3.5,86.):FVector(26.,.1,80.);
+        const double ScreenHalfW=Zr?9.2:10.4,ScreenHalfH=Zr?5.4:5.35;
+        const FVector ScreenRight(Zr?-.255:-.045,.997,0.);
+        const FVector ScreenUp(Zr?.091:.239,0.,.983);
+        const FVector FrontN=-FVector::CrossProduct(ScreenRight,ScreenUp).GetSafeNormal();
+        const auto On=[&](double U,double V,double D){
+            return Info+ScreenRight*U+ScreenUp*V+FrontN*D;
+        };
+        constexpr int NS=64;
+        const auto Rim=[&](int K,double Trim,double Depth){
+            const double A=2.*UE_DOUBLE_PI*K/NS;
+            return On((ScreenHalfW+Trim)*FMesh::Round(FMath::Cos(A),.19),
+                (ScreenHalfH+Trim)*FMesh::Round(FMath::Sin(A),.19),Depth);
+        };
+        M.Patch(5,NS,[&](int J,int K) {
+            const double Tr[]={-1.0,.65,1.22,.91,.29},D[]={-4.25,-2.85,-.97,.025,.14};
+            return Rim(NS-1-K,Tr[J],D[J]);
+        },Black,true);
+        const int SI=M.P.Num();
+        M.Vertex(Info+FrontN*.12,FrontN,Screen);
+        for(int K=0;K<NS;++K) M.Vertex(Rim(K,.28,.12),FrontN,Screen);
+        for(int K=0;K<NS;++K) M.Tri(SI,SI+1+K,SI+1+(K+1)%NS);
         for(int J=0;J<4;++J) for(int K=0;K<5;++K)
         {
-            const auto P=Info+FVector(-.55,2.77*(K-2),2.2*(J-1.5));
-            M.Line(P-Y*.66,P+Y*.66,-X,.63,FColor(68,117,151,19));
+            const double U=2.78*(K-2),V=1.91*(J-1.5);
+            M.Line(On(U-.56,V,.20),On(U+.56,V,.20),FrontN,.61,
+                FColor(J==0?91:75,J==0?149:115,J==0?162:140,19));
         }
+        for(int J=0;J<5;++J) M.Line(On(1.43*(J-2)-.37,-4.11,.20),On(1.43*(J-2)+.37,-4.11,.20),
+            FrontN,.21,J==2?Pixel:Ice);
         // 2025 C8 console divides the cockpit with the sloped row of small
         // climate buttons. ZL1 uses paired round outlets and a short manual gate.
         if(Zr)
@@ -711,7 +771,8 @@ struct FGmRoadCoach
         {
             for(double S:{-1.,1.})
             {
-                const FVector P(23.,S*6.0,64.);
+                const FVector P(21.,S*5.6,72.2);
+                M.Rod(P+X*4.2,P+X*.52,4.45,Black,24);
                 Optics.Projector(M,P,-X,4.07);
                 for(int J=-2;J<=2;++J) M.Line(P-X*.22+Z*(J*.86)-Y*2.47,
                     P-X*.22+Z*(J*.86)+Y*2.47,-X,.33,Black);
