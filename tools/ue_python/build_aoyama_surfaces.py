@@ -136,19 +136,32 @@ col=lerp(col, float3(.135,.130,.119)*(.91+field*.35), wear);
  // World-space aggregate modulates the edges and the darkest spots independently.
 float shift=field*.42+(coarse.b-.5)*.26;
 float x=TrackUV.x+shift;
+float ax=abs(x);
 float load=saturate(TrackUV.y+field*.55);
+// A circuit is driven in along its line even on a straight, so the wheel paths keep a
+// floor of deposit (TrackUV.y is ~.04 on a straight and ~.5 under braking); the braking
+// and corner deposit adds to it.
+float drive=racingAsphalt*saturate(.26+TrackUV.y*1.30);
 float width=lerp(1.25,1.95,load);
-float broad=1.0-smoothstep(.10,width,abs(x));
+float broad=1.0-smoothstep(.10,width,ax);
 // Two wheel paths (~1.66 m track) plus a softer centre band.
 float xl=(x+.84)/.30;
 float xr=(x-.84)/.30;
 float wheel=max(exp(-xl*xl),exp(-xr*xr));
 float breakup=smoothstep(.28,.64,coarse.g+exposed*.18+local.g*.22);
 float streak=smoothstep(.44,.74,fine.r+field*.5);
-float rubberMask=racingAsphalt*TrackUV.y*max(broad*.58,wheel*(.58+.42*load))*(.38+.62*breakup);
+float rubberMask=drive*max(broad*.46,wheel*(.62+.38*load))*(.20+.80*breakup);
 // Lock-up flats: harsher short patches where the deposit tendency is high.
-rubberMask=saturate(rubberMask+racingAsphalt*smoothstep(.42,.68,TrackUV.y)*wheel*streak*.50);
-col*=1.0-rubberMask*.44;
+rubberMask=saturate(rubberMask+racingAsphalt*smoothstep(.42,.68,TrackUV.y)*wheel*streak*.55);
+col*=1.0-rubberMask*.60;
+// Away from the line the aggregate is sun-bleached and dusty. That gives the
+// rubbered line something to read against, and the lightening is uneven.
+float offline=racingAsphalt*smoothstep(1.7,3.8,ax)*(1.0-rubberMask);
+float bleach=offline*(.20+.34*smoothstep(.30,.70,coarse.g+exposed*.22+field*.2));
+col*=1.0+bleach;
+// Loose marbles and dust collect beyond the line, only as fine flecks.
+float fleck=offline*smoothstep(.60,.78,fine.r+field*.34)*smoothstep(2.6,5.5,ax);
+col=lerp(col,col*1.9+float3(.006,.006,.006),fleck*.30);
 float band=pow(saturate(1.0-abs(TrackUV.x*2.0-1.0)),1.75);
 float fade=smoothstep(.02,.15,TrackUV.y)*(1.0-smoothstep(.84,.99,TrackUV.y));
 // Loose rubber / dust speckles lighten the asphalt beside the line, strongest in grain peaks.
@@ -168,16 +181,19 @@ col*=1.0-crack*.62*asphalt;
 col*=1.+asphalt*(patch*.83+zone*.46+field*.33+exposed*.34+age*.62);
 float film=smoothstep(.30,.58,.46+zone*.93+field*.11-patch*.17);
 float puddle=smoothstep(.52,.72,.44+zone*1.45+field*.22+local.g*.12-patch*.25);
+float lineWet=saturate(rubberMask*1.8);
+puddle*=1.0-lineWet*.60;
 col*=1.-wet*asphalt*(.036+field*.29+zone*.22);
 col*=1.-wet*film*.058;
 col*=1.-wet*asphalt*puddle*.22;
+col*=1.-wet*lineWet*.20;
 float normalWeight=.61+.50*stone+.10*grass-.30*paint-.27*stripe-.16*wet;
 MicroNormal=normalize(float3((fine.gb-.5)*normalWeight,1.0));
-float dry=BaseRough+exposed*.121+field*.097+patch*.15*asphalt+rubberMask*.04+dustMask*.10
+float dry=BaseRough+exposed*.121+field*.097+patch*.15*asphalt-rubberMask*.07+bleach*.10+dustMask*.10
     +age*.09*asphalt+crack*.10*asphalt-oil*.12*asphalt;
 // Damp tarmac stays satin; standing water in the drainage areas turns glossy
 // and darkens, which lets the sky and cars reflect in the rain.
-float damp=.50+exposed*.03+field*.03-patch*.03;
+float damp=.50+exposed*.03+field*.03-patch*.03-lineWet*.14;
 float wetRough=lerp(damp,.16+exposed*.025+field*.02,puddle);
 SurfaceRoughness=saturate(lerp(dry,wetRough,wet));
 SurfaceSpecular=lerp(.23,.36,wet*saturate(film*.45+puddle*.55));
