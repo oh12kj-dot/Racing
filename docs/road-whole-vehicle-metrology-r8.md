@@ -94,3 +94,25 @@ A sampled sweep of the actual `ShellHelmet` ring dimensions including
 motion limits, ±17° yaw, and extra shell/trim margin leaves 2.70 cm
 at the revised modeled roof (old 3.19 cm). This is not a runtime head
 mesh guarantee; uncut cabin and active-motion native frames are pending.
+
+## Second physical rerack: 2024 Camaro ZL1 1LE glasshouse
+
+Keep the ZR1 branch of the shared GM shell exact. Reshape the Camaro
+upper buck as one assembly: rear-glass deck bond moves from −157.0 to
+−169.7 cm local X, roof rail terminates 3.0 cm farther aft, plateau peak
+datum lowers 1.49 cm, and its half-width reduces 1.50 cm. The crown in
+the center of the curved sheet lifts to roughly 132.13 cm with the
+existing 0.78 cm local crown; the brochure configuration is 131.8 cm.
+Pillar, glued glass and side glass share these changed controls.
+
+Side-profile analytical RMS **6.20→4.45 px** on the **same 12** outline
+points that were covered by both surfaces; the revision also covers an
+aft point the old mesh did not reach. The independent same-VIN front-3Q
+outline moves **11.22→9.71 px RMS**, but two far aft picks worsen (e.g.
+−5.73→−8.29 px vertical), so the rear-quarter holdout is a known residual
+rather than a perfect match. A candidate with the smallest profile-only
+error widened the holdout discrepancy and was not taken. Roof clearance
+from the full posed helmet with extra shell tolerance is about 5.01 cm
+in the analytic check. Native silhouette, bond seam and cabin images
+remain required; the fascia profile and interior layers are not fixed
+by this patch.
