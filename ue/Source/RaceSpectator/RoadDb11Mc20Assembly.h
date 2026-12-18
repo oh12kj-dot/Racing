@@ -1,4 +1,5 @@
 #pragma once
+#include "RoadDb11Glasshouse.h"
 namespace EuroRoad
 {
     // A black molded inner wheelhouse is visible through the MC20 alloy.
@@ -110,30 +111,13 @@ namespace EuroRoad
                 // the post remains a closed body panel, not a second window.
                 Pane(M,S.RearEdge,BackHeader,.746,1.,Paint,36);
                 Pane(M,BackHeader,B,.746,1.,Paint,25);
+                Pane(M,BackHeader,B,.723,.746,Carbon,25);
+                Pane(M,B,A,.723,.965,Under,17);
+                Pane(Glass,A,FrontHeader,.746,.965,GlassTone);
+                Pane(M,A,FrontHeader,.723,.746,Carbon,25);
+                Pane(M,B,FrontHeader,.965,1.,Matrix,39);
             }
-            else
-            {
-                const double QuarterTip=-120.0;
-                Pane(M,S.RearEdge,QuarterTip,.746,1.,Under,32);
-                GlazedWedge(QuarterTip,BackHeader,.746,false);
-                Pane(Glass,BackHeader,B,.746,.965,GlassTone);
-            }
-            Pane(M,BackHeader,B,.723,.746,Mc?Carbon:Matrix,25);
-            Pane(M,B,A,.723,.965,Under,17);
-            Pane(Glass,A,FrontHeader,.746,.965,GlassTone);
-            Pane(M,A,FrontHeader,.723,.746,Mc?Carbon:Matrix,25);
-            Pane(M,Mc?B:BackHeader,FrontHeader,.965,1.,Matrix,39);
-            if(!Mc)
-            {
-                // Follow the continuous sill and C-pillar with cut French
-                // blue/green trim at an actual crease, not a separate panel.
-                for(int I=0;I<38;++I)
-                {
-                    const double Q=FMath::Lerp(-180.,65.,I/38.);
-                    const double Q1=FMath::Lerp(-180.,65.,(I+1)/38.);
-                    M.Line(Roof(Q,.731)+Z*.08,Roof(Q1,.731)+Z*.08,Z,.25,Matrix);
-                }
-            }
+            else DbSideGlass(M,Glass,S,Side,BackHeader,FrontHeader,Paint);
             for(bool Front:{false,true})
             {
                 const double Hub=Front?S.Axle:-S.Axle;
