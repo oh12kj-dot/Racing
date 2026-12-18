@@ -125,13 +125,21 @@ namespace EuroRoad
             const double Curve=(Q<0.?-3.1:6.55)*Ease((FMath::Abs(Q)-12.)/63.)*
                 Ease((Q-RearEdge)/19.)*Ease((FrontEdge-Q)/20.);
             const double Rail=.72;
+            // Preserve the rounded far roof silhouette when reducing the
+            // visible glass width. The lift tapers to zero before every
+            // measured glazing edge and never changes the roof centre.
+            const double Cap=Mc?0.:.64*Crown*Bell((Q+116.)/43.)*Ease((-Q-20.)/36.);
+            const double Fade=Sat((A-Rail)/.087);
+            const double CapLift=Cap*(A<=Rail?FMath::Pow(A/Rail,3.):
+                1.-3.*Sq(Fade)+2.*Sq(Fade)*Fade+
+                (3.*.087/Rail)*(Fade-2.*Sq(Fade)+Sq(Fade)*Fade));
             if(A<=Rail && Q>RearEdge+.001 && Q<FrontEdge-.001)
             {
                 const double R=A/Rail;
                 const auto EndY=Point(Q,U*Foot/Station(Q).W,1.);
                 const double Running=Ease((Q-RearEdge)/19.)*Ease((FrontEdge-Q)/20.);
                 const double YY=FMath::Lerp(FMath::Abs(EndY.Y),Top*R,Running);
-                return {FMath::Lerp(EndY.X,Q+Curve*Sq(R),Running),Side*YY,FMath::Lerp(EndY.Z,H-Crown*Sq(R),Running)};
+                return {FMath::Lerp(EndY.X,Q+Curve*Sq(R),Running),Side*YY,FMath::Lerp(EndY.Z,H-Crown*Sq(R),Running)+CapLift};
             }
             const auto S=Station(Q);
             const auto Bond=Point(Q,Side*Foot/S.W,1.);
@@ -146,7 +154,7 @@ namespace EuroRoad
             const double WingT=.085*T+.915*FMath::Pow(T,1.+6.50*DbRearDraw);
             FVector P=FMath::Lerp(A0,Bond,T);
             P.Y=FMath::Lerp(A0.Y,Bond.Y,WingT);
-            return P+FVector(0.,Side*2.35,1.75)*FMath::Sin(PI*T)*Run;
+            return P+FVector(0.,Side*2.35,1.75)*FMath::Sin(PI*T)*Run+Z*CapLift;
         }
     };
 }
