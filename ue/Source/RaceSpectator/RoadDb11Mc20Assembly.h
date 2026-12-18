@@ -24,6 +24,26 @@ namespace EuroRoad
             const auto Skin=[&](double Q,double U){return S.Point(Q,Side*U,1.);};
             Strip(M,S.Rear,S.RearEdge,18,32,Side>0.,Skin,Paint);
             WithCuts(M,S.FrontEdge,S.Front,Hood,Head,Side>0.,Skin,Paint,81);
+            if(Mc)
+            {
+                // The production hood is a narrow, trapezoidal panel.
+                // Its actual fine shut lines follow the formed sheet and
+                // do not change the lamp/duct openings.
+                const auto Bonnet=[&](double T){
+                    const double W=FMath::Lerp(.452,.314,Ease(T));
+                    return S.Point(FMath::Lerp(107.,204.,T),Side*W,1.)+Z*.075;
+                };
+                for(int J=0;J<31;++J)
+                    M.Line(Bonnet(J/31.),Bonnet((J+1)/31.),Z,.126,Matrix);
+                for(int J=0;J<21;++J)
+                {
+                    const auto Edge=[&](int K){
+                        const double T=K/21.;
+                        return S.Point(204.+3.6*(1.-T*T),Side*.314*T,1.)+Z*.075;
+                    };
+                    M.Line(Edge(J),Edge(J+1),Z,.126,Matrix);
+                }
+            }
             Strip(M,S.RearEdge,S.FrontEdge,112,21,Side>0.,[&](double Q,double U){
                 const auto Frame=S.Station(Q);
                 const BodyBuck::TStation<HeroRoad::FCanopy> At(S.RoofRows,S.NR,Q);
@@ -34,7 +54,7 @@ namespace EuroRoad
             // pieces use cuts in the same UV frame and cannot float.
             const auto Roof=[&](double Q,double U){return S.Roof(Q,Side*U);};
             const double BackHeader=Mc?-93.:-109.;
-            const double FrontHeader=Mc?1.:-5.;
+            const double FrontHeader=Mc?24.:-10.;
             const auto Pane=[&](FMesh& Layer,double A,double B,double In,double Out,FColor C,int R=22){
                 Strip(Layer,A,B,R,22,Side>0.,[&](double Q,double U){return Roof(Q,FMath::Lerp(In,Out,U));},C);
             };
@@ -43,15 +63,46 @@ namespace EuroRoad
             Pane(M,BackHeader,FrontHeader,0.,.723,Mc?Carbon:FColor(27,32,38,114),37);
             Pane(M,S.RearEdge,BackHeader,.695,.746,Mc?Carbon:Matrix,36);
             Pane(M,FrontHeader,S.FrontEdge,.697,.74,Mc?Carbon:Matrix,36);
-            Pane(M,S.RearEdge,BackHeader,.746,1.,Mc?Paint:Under,36);
-            Pane(M,FrontHeader,S.FrontEdge,.74,1.,Paint,36);
-            const double B=Mc?-59.:-56., A=Mc?-33.:-28.;
-            Pane(Glass,BackHeader,B,.746,.965,GlassTone);
-            Pane(M,BackHeader,B,.723,.746,Mc?Carbon:Matrix,22);
-            Pane(M,B,A,.723,.965,Under,14);
+            // Seat the forward side glass in a tapered surround that runs
+            // down to the A-post, instead of painting a tall opaque triangle
+            // on the whole windshield flank. On both layers the two seam
+            // curves come from the same evaluated roof buck.
+            const auto GlazedWedge=[&](double Q0,double Q1,double U0,bool TaperTowardFront) {
+                const auto Border=[&](double Q) {
+                    const double T=Sat((Q-Q0)/(Q1-Q0));
+                    const double Distance=TaperTowardFront?T:1.-T;
+                    return FMath::Lerp(U0,.965,FMath::Pow(Distance,
+                        TaperTowardFront?(Mc?1.21:1.61):1.38));
+                };
+                Strip(M,Q0,Q1,41,23,Side>0.,[&](double Q,double U){
+                    return Roof(Q,FMath::Lerp(U0,Border(Q),U));
+                },Matrix);
+                Strip(Glass,Q0,Q1,41,23,Side>0.,[&](double Q,double U){
+                    return Roof(Q,FMath::Lerp(Border(Q),.965,U));
+                },GlassTone);
+                Pane(M,Q0,Q1,.965,1.,Mc?Carbon:Matrix,37);
+            };
+            GlazedWedge(FrontHeader,S.FrontEdge,.74,true);
+            const double B=Mc?-52.0:-63.0,A=Mc?-42.2:-51.2;
+            if(Mc)
+            {
+                // MC20 door ends at the thin post. The white sail behind
+                // the post remains a closed body panel, not a second window.
+                Pane(M,S.RearEdge,BackHeader,.746,1.,Paint,36);
+                Pane(M,BackHeader,B,.746,.965,Paint,25);
+            }
+            else
+            {
+                const double QuarterTip=-120.0;
+                Pane(M,S.RearEdge,QuarterTip,.746,1.,Under,32);
+                GlazedWedge(QuarterTip,BackHeader,.746,false);
+                Pane(Glass,BackHeader,B,.746,.965,GlassTone);
+            }
+            Pane(M,BackHeader,B,.723,.746,Mc?Carbon:Matrix,25);
+            Pane(M,B,A,.723,.965,Under,17);
             Pane(Glass,A,FrontHeader,.746,.965,GlassTone);
-            Pane(M,A,FrontHeader,.723,.746,Mc?Carbon:Matrix,22);
-            Pane(M,BackHeader,FrontHeader,.965,1.,Matrix,37);
+            Pane(M,A,FrontHeader,.723,.746,Mc?Carbon:Matrix,25);
+            Pane(M,BackHeader,FrontHeader,.965,1.,Matrix,39);
             if(!Mc)
             {
                 // Follow the continuous sill and C-pillar with cut French
