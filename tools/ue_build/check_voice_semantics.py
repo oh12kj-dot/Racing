@@ -307,7 +307,9 @@ def validate_broadcast(data, indices):
     for previous, e in zip([None] + events, events):
         cue, tick, car = name[e["cue"]], e["tick"], e["car"]
         if e["cue"] >= indices["CastSpin"] and previous:
-            assert previous.get("yield", 0) or clip_end(previous) <= tick + 1, ("new call cut a clip", e)
+            assert clip_end(previous) <= tick + 1 or (previous.get("yield", 0) and (
+                cue in {"CastPass", "CastPassWhere", "CastPassFront", "CastPassFrontHot", "LeadChange", "LeadChangeHot", "CastLeadPit",
+                        "CastContact"} or cue in INCIDENT_CUES)), ("new call cut a clip", e)
         if cue in INCIDENT_CUES:
             kind, window = INCIDENT_CUES[cue]
             assert any(n["car"] == car and n["kind"] == kind and 0 <= tick - n["tick"] <= window * 60
@@ -423,10 +425,26 @@ def validate_where(data, indices):
                 base = 210 if w["part"] == 1 else 220
                 want = ([side] if side else []) + [base + w["corner"] - 1]
                 assert slots == want, ("slots disagree with evidence", slots, want, w)
+        if rows and rows[-1]["why"] == 1:
+            assert rows[-1]["part"] == 1 and rows[-1]["brake_c"] - rows[-1]["brake_o"] >= 8, ("Brake why without a later brake point", rows[-1])
         if f in why_cue:
             stats["why"] += 1
             assert rows and rows[-1]["why"] == why_cue[f], ("Why line without matching evidence", e, rows[-1:] )
     return dict(stats)
+
+
+def validate_topics(data, indices):
+    """B5-4: a topic kind is not repeated within 90 s and a (cue, wording) is used once per race."""
+    name = {v: k for k, v in indices.items()}
+    seen, last = set(), {}
+    for e in data["voice_cast"]:
+        if e.get("topic", 0) and not e.get("replay", 0):
+            kind = (e["topic"], name[e["cue"]] if e["topic"] == 5 else 0)
+            assert kind not in last or e["tick"] - last[kind] >= 90 * 60, ("topic kind repeated within 90 s", e)
+            last[kind] = e["tick"]
+            key = (e["cue"], e["wording"])
+            assert key not in seen, ("topic wording repeated", e)
+            seen.add(key)
 
 
 def validate_bios(data, events, name, indices):
@@ -608,6 +626,7 @@ def main():
         data = read(args.broadcast, 10 ** 9)
         validate_broadcast(data, indices)
         print("where:", validate_where(data, indices))
+        validate_topics(data, indices)
         print("invariants: OK")
         print(broadcast_metrics(data, indices))
         if data["voice_vis"]:

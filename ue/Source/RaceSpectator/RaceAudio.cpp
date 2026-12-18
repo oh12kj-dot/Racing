@@ -1993,7 +1993,7 @@ void FRaceAudio::ResetSpeech()
     ClipEndFrame=-1; QueuedVoice=nullptr;
     Wants.Reset(); Asks.Reset(); Lock={}; Speaking={}; bLastOffAir=false; PitCar=INDEX_NONE; PitAt=ThirdTick=0;
     for(int32 C=0;C<MaxCars;++C) { IncidentSpokenAt[C]=BackAt[C]=-36000; SpokenPosition[C]=0; }
-    LastIncidentAt=LastHotAt=LastFillAt=-3600; bFinishHeard=false; WrapStage=0;
+    bFinishHeard=false; WrapStage=0;   // what the broadcast said, and when, is kept by ResetBroadcastHistory
     WrapWinner=WrapSecond=WrapThird=INDEX_NONE; FinishTick=SecondTick=0;
     // Common gaps (docs/commentary-common-gaps.md).
     InsertCar=INDEX_NONE; RacePhase=EPhase::Early; PendingRadio={}; LastInsertAt=-36000;
@@ -2144,6 +2144,7 @@ void FRaceAudio::ResetBroadcastHistory()
     bAskLateSaid=bAskTyresSaid=false; LastAskBattleAt=-36000;
     FMemory::Memzero(BroadcastTakeUse);
     RecentBroadcastLines.Reset();
+    LastIncidentAt=LastHotAt=LastFillAt=-3600;
     PassNotes.Reset(); bTallySaid=false; bYieldable=false; FMemory::Memzero(ReplayUsed); EvidenceCar=EvidenceOpp=INDEX_NONE; EvidenceCache={};
     LastOnAirBattleAt=-36000; OnAirBattleSaid.Reset();   // the pacing of battle lines survives a replay (it is not a rewind)
     for(auto& T:TopicAt) T=-36000;
