@@ -65,6 +65,11 @@ struct FGmRoadCoach
     }
     FVector Skin(double Q,double U,double V) const
     {
+        // The face, wing and bonnet are samples of the same rounded end
+        // volume. A flat face joined to the deck at a hard normal change
+        // read as one wide horizontal glued seam, especially in daylight.
+        const FPress Die=Zr?FPress{20.8,19.2,.206,.109,.145}:FPress{15.7,18.6,.157,.095,.143};
+        RollEdge(Q>0.?Nose:Tail,Die,.061,Q,U,V);
         const Station F=Body(Q);
         const double A=FMath::Abs(U),T=FMath::Abs(Q);
         const bool Front=Q>0.;
@@ -788,7 +793,7 @@ struct FGmRoadCoach
             Surface(M,EPressFace::Deck,36,41,[&](int J,int K){
                 const double T=J/35.;
                 return FVector(FMath::Lerp(FrontFoot,Nose,T),(K/20.-1.)*(.843-.076*Ease(T)),1.);
-            },FColor(35,36,39,218));
+            },FColor(25,26,29,226));
             for(double S:{-1.,1.}) Surface(M,EPressFace::Deck,36,15,[&](int J,int K){
                 const double T=J/35.,W=.843-.076*Ease(T);
                 return FVector(FMath::Lerp(FrontFoot,Nose,T),S*FMath::Lerp(W,1.,K/14.),1.);
