@@ -58,11 +58,29 @@ the shallow cup bounds toward the cabin. A measured near-round opening
 is removed from the fascia, with a fitted curved rim, true recess,
 vanes, nonreflective baffle, small actual adjuster, and retained
 glove-box volume. The new rim's lateral sampling is 11.02 cm before
-perspective, with ~9–10 cm vertical span across the curved face and
-a positive shell margin in the local parameter domain. Hidden depth,
-floor return curvature and finish are original interpretation.
+perspective, with 8.31 cm vertical envelope (8.58 cm local tilted
+vertical chord). The 4,097-point cut sweep has positive minimum edge
+margins of 0.0255 width and 0.109 height in parameter space. Hidden
+depth, floor return curvature and finish are original interpretation.
 
 No reference images, logos or borrowed meshes are shipped. No claims
 of entire-cabin or factory assembly identity are implied. Real player
 passenger and oblique views, plus same-camera unrelated vehicle
 controls, are the acceptance gate before any installation.
+
+
+## Native same-scene validation
+
+Same Development executable with a stock-reconstruction test switch:
+8 + 8 native DX12 stills at an actual 1920 x 1080 viewport/render.
+A race-time-1 s real passenger eye, mouse-look right, a source-oriented
+driver three-quarter and a tight passenger-side close-up confirm the
+new recess and the trimmed hood edge. A 12 s actual passenger frame
+confirms the structure remains visible while the vehicle moves. The
+dedicated under-dash fixture was underexposed and was not treated as
+affirmative low-clearance evidence. No clipping was seen in the lit
+obliques. C8 and DB11 same-cabin controls retain their geometry; their
+lower-half per-channel (difference >15) noise crops had only 98 and
+216 of 829,764 pixels, versus 18,898 for stock-to-new Camaro passenger.
+The old tight central assembly, deep gloss across the actual dash
+spear and shape inside the driver-side register remain outside this pass.
