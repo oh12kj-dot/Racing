@@ -11,7 +11,7 @@
 - 音声バンクは 2780 本（`C:\AI\tools\kokoro\bank-2780`、Chatterbox 版 `C:\AI\tools\chatterbox\bank-2780-cb`。フォールバック2行: 女声 Ireland とリード「Now, some background.」）。
 - 発話は quiet fill の枠で、1レース最大3〜4回・1選手1回・中盤のみ。背景情報（出身国／チーム／スタート位置）と交代で、先頭は経歴。8レースで計11回、不変条件OK、同一seedで一致、画面一致96.6%。
 - ゲーム内（実行時）音声合成は検証の結果、採用しない: `docs/runtime-tts-verification.md`（フレーム時間 p95 が +9〜+30 ms、espeak-ng は GPL-3）。
-- 他セッションのコミット `3258bfa1` の `ClearSkyAppearance.h` が include 不足でビルド失敗したため `RaceSpectator.h` を追加（`34314a50`）。未確認: 耳での確認。ワークツリーには `build/distribution` と `ue/Content` をメインからコピーしてある（生成物）。
+- 他セッションのコミット `3258bfa1` の `ClearSkyAppearance.h` が `LogRaceSpectator` の宣言不足でビルド失敗する（C2065）。配布版は `RaceSpectator.h` を include する修正（ブランチ `feat/driver-bios` の `34314a50`、未統合）で作った。本体には他セッションの未コミット修正（`LogTemp` への置換）があるため、そちらをコミットする際は `34314a50` を捨ててよい。未確認: 耳での確認。ワークツリーには `build/distribution` と `ue/Content` をメインからコピーしてある（生成物）。
 
 ## 実況の抑揚（Chatterbox 化、2026-12-18、master 統合・配布版反映）
 
