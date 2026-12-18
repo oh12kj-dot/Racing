@@ -46,17 +46,21 @@ pub const CARS: usize = 24;
 // Slowest first by measured three-flying-lap pace on the dry Aoyama course;
 // regenerate with the road_clean_pace example when changing the profiles.
 /// Number of immutable ROAD SPORT family IDs.
-pub const ROAD_FAMILY_COUNT: usize = 9;
+pub const ROAD_FAMILY_COUNT: usize = 13;
 const ROAD_GRID: [usize; CARS] = [
-    8, 8, 8, // GR86
-    7, 7, 7, // FL5
-    2, 2, 2, // Mustang
-    1, 1, 1, // Z
-    0, 0, 0, // Supra
-    3, 3, 3, // M2
-    4, 4,    // 718
-    6, 6,    // GT-R
-    5, 5,    // R8
+    8, 8, // GR86
+    7, 7, // FL5
+    2, 2, // Mustang
+    1, 1, // Z
+    0, 0, // Supra
+    3, 3, // M2
+    4, 4, // 718
+    11,   // DB11 AMR
+    6, 6, // GT-R
+    12, 12, // MC20
+    5, 5, // R8
+    10, 10, // Camaro ZL1 1LE
+    9, // one Corvette ZR1 ZTK, from the last spot
 ];
 
 /// Zero-based production family for a zero-based ROAD SPORT slot.
@@ -1174,6 +1178,10 @@ impl RaceSession {
                 include_str!("../../../assets/vehicles/road_gtr.spec.json"),
                 include_str!("../../../assets/vehicles/road_fl5.spec.json"),
                 include_str!("../../../assets/vehicles/road_gr86.spec.json"),
+                include_str!("../../../assets/vehicles/road_zr1.spec.json"),
+                include_str!("../../../assets/vehicles/road_camaro_zl1.spec.json"),
+                include_str!("../../../assets/vehicles/road_db11.spec.json"),
+                include_str!("../../../assets/vehicles/road_mc20.spec.json"),
             ].map(|s| VehicleParams::from_json_str(s).expect("bundled road vehicle spec is valid"))
         });
         let params = if let Some(ref specs) = road_specs {
