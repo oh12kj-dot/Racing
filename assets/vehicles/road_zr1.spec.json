@@ -1,0 +1,125 @@
+{
+  "schema_version": 1,
+  "name": "Road Corvette ZR1 ZTK",
+  "class": "road",
+  "dimensions": {
+    "length": 4.722,
+    "width": 2.025,
+    "height": 1.234,
+    "wheelbase": 2.723,
+    "track_front": 1.685,
+    "track_rear": 1.678,
+    "front_overhang": 0.98,
+    "rear_overhang": 1.019,
+    "ride_height_front": 0.104,
+    "ride_height_rear": 0.104
+  },
+  "mass": {
+    "total_kg": 1735,
+    "distribution_front": 0.4,
+    "cg_height": 0.45,
+    "unsprung_kg_per_wheel": 47
+  },
+  "tyre": {
+    "front": {
+      "radius": 0.3365,
+      "width": 0.275,
+      "rim_diameter_in": 20
+    },
+    "rear": {
+      "radius": 0.35295,
+      "width": 0.345,
+      "rim_diameter_in": 21
+    },
+    "mu0": 1.35,
+    "load_sensitivity": 0.105
+  },
+  "engine": {
+    "idle_rpm": 850,
+    "max_rpm": 7000,
+    "limiter_rpm": 8000,
+    "torque_curve": [
+      [
+        850,
+        205
+      ],
+      [
+        2000,
+        640
+      ],
+      [
+        3000,
+        850
+      ],
+      [
+        4000,
+        990
+      ],
+      [
+        5000,
+        1100
+      ],
+      [
+        6000,
+        1123
+      ],
+      [
+        7000,
+        1082.4
+      ],
+      [
+        7500,
+        993
+      ],
+      [
+        8000,
+        876
+      ]
+    ]
+  },
+  "drivetrain": {
+    "layout": "rwd",
+    "gear_ratios": [
+      2.905,
+      1.759,
+      1.22,
+      0.878,
+      0.653,
+      0.508,
+      0.397,
+      0.329
+    ],
+    "final_drive": 5.56,
+    "reverse_ratio": 2.632,
+    "shift_time_s": 0.095,
+    "lsd_power_ratio": 0.33,
+    "lsd_coast_ratio": 0.12
+  },
+  "aero": {
+    "frontal_area": 2.08,
+    "cd": 0.44,
+    "cl_front": 0.16,
+    "cl_rear": 0.3,
+    "cop_front_x": 1.08,
+    "cop_rear_x": -1.09
+  },
+  "brakes": {
+    "max_torque_front": 3000,
+    "max_torque_rear": 2100,
+    "bias_front": 0.6,
+    "disc_radius_front": 0.2,
+    "disc_radius_rear": 0.195
+  },
+  "suspension": {
+    "spring_rate_front": 79000,
+    "spring_rate_rear": 99000,
+    "damper_bump_front": 3400,
+    "damper_rebound_front": 5550,
+    "damper_bump_rear": 3450,
+    "damper_rebound_rear": 5600,
+    "arb_front": 19500,
+    "arb_rear": 15700,
+    "travel_up": 0.066,
+    "travel_down": 0.075
+  }
+}

@@ -69,7 +69,8 @@ fn measure(name: &str) -> f64 {
 }
 
 fn main() {
-    let names = ["supra", "z", "mustang", "m2", "718", "r8", "gtr", "fl5", "gr86"];
+    let names = ["supra", "z", "mustang", "m2", "718", "r8", "gtr", "fl5", "gr86",
+                 "zr1", "camaro_zl1", "db11", "mc20"];
     let mut times = Vec::with_capacity(names.len());
     for pair in names.chunks(2) {
         std::thread::scope(|scope| {
