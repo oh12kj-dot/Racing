@@ -3,6 +3,7 @@
 #include "CornerTable.h"
 #include "RoadSportRoster.h"
 #include "RaceDirector.h"
+#include "BroadcastReplay.h"
 
 class AActor;
 class UAudioComponent;
@@ -51,6 +52,9 @@ class FRaceAudio
 public:
     // Call before Update each frame. Shown is a ring indexed by recording frame % size (empty when not
     // broadcasting), Newest its latest frame; it has to outlive the tick. Notes only until Update returns.
+    // docs/commentary-phase456.md section 4: the instant replay on air (nullptr otherwise), the live clock and
+    // whether it is the finish recap. Call before Update each frame.
+    void SetReplay(const FBroadcastReplay::FClip* Shown,double LiveSeconds,bool bRecap);
     void SetBroadcastContext(TConstArrayView<FRaceAudioOnAir> Shown,int64 Newest,TConstArrayView<FRaceIncidentNote> InNotes)
     { Ring=Shown; NewestShot=Newest; Notes=InNotes; OnAir=ShotAt(Newest); }
     // Screen match (docs/screen-match.md): what the commentary asks of the director at a recording frame.
@@ -268,8 +272,31 @@ private:
     // the analyst's word after team radio heard in the broadcast (common gaps item 4).
     struct FParts { int32 Slot=INDEX_NONE, TailCar=INDEX_NONE, Car2=INDEX_NONE, Slot2=INDEX_NONE, Slot3=INDEX_NONE;
         bool bForceCallout=false, bSlotOnly=false; ECall Follow=ECall::Count;
-        int32 BioWording=0; bool bNoCallout=false; };   // BioWording 1-2: lead + the car's story + the analyst's note
+        int32 BioWording=0; bool bNoCallout=false;
+        bool bYield=false; int32 Topic=0; };   // BioWording 1-2: lead + the car's story + the analyst's note
     FParts PendingParts;
+    // docs/commentary-phase456.md section 3: topic fills, which a pass, an incident or a contact may cut short.
+    enum ETopic : int32 { TopicNone=0, TopicGapDown, TopicGapUp, TopicRecall, TopicTally, TopicCorner, TopicCraft, TopicTyres, TopicTrack, TopicCount };
+    struct FPassNote { int32 Car=INDEX_NONE, Corner=0, Part=0; int64 Tick=0; };
+    TArray<FPassNote> PassNotes;
+    int64 TopicAt[TopicCount]={};
+    int64 CornerKindAt[5]={};
+    uint8 TopicUses[TopicCount]={};
+    bool bTallySaid=false;
+    TMap<FIntPoint,TPair<double,int64>> GapSample;
+    bool bYieldable=false;
+    uint32 CornerKindSaid=0;
+    struct FReplayVoice
+    {
+        bool bActive=false, bDecided=false, bPlayed=false;
+        double Start=0., End=0., SwapT=0., Live=0., V0=0.;
+        int32 Car=INDEX_NONE, Opp=INDEX_NONE, Wording=-1, Outcome=1;
+        int32 Cue=-1;
+    } ReplayVoice;
+    void DispatchReplay(const FSimRecording& Rec,int64 I,double PictureSeconds);
+    bool DispatchTopics(int64 Frame,const FSimFrame& B,int32 Lead,uint32 LapNow);
+    int32 CornerOfS(double S,int32& Part) const;
+    bool bAoyama() const { return Geometry && Corners.Num()==7 && Geometry->Length>3500. && Geometry->Length<4200.; }
     bool PlayComposed(ECall Kind,int32 Priority,int64 Frame,int32 Car,const FParts& Parts,int32 RepeatSec=0);
     bool CalloutClips(int32 Car,const FCastClip*& Number,const FCastClip*& Surname) const;
     static bool IsUrgentClass(ECall Kind);

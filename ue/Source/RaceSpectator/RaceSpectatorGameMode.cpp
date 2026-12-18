@@ -1847,6 +1847,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
         const bool bShown=bOnAir && bHasAppliedShot;
         RaceAudio.SetBroadcastContext(bShown ? TConstArrayView<FRaceAudioOnAir>(OnAirRing,OnAirRingSize) : TConstArrayView<FRaceAudioOnAir>(),
             bShown ? NewestOnAir : -1,IncidentNotes);
+        RaceAudio.SetReplay(bReplay ? &*Insert : nullptr,PlaySeconds,bFinishReviewClip);
         RaceAudio.Update(*Recording,PictureSeconds,DeltaSeconds,Speed,!bPaused && !bWaiting,
             Ear->GetActorTransform(),CabinCar,bReplay ? -1 : LeaderFinishFrame,
             bOnAir, TotalLaps, PassCache, bGridPreviewShown && PictureSeconds<.75);
