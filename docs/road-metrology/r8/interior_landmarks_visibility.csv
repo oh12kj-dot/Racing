@@ -1,0 +1,36 @@
+view,named_feature,src_or_frame_u0,src_or_frame_v0,src_or_frame_u1,src_or_frame_v1,registration_status,note
+zr_cabin,wheel_outer,239,69,456,327,actual reference; 2-D projected pick only,same VIN open drivers side; visible rim
+zr_cabin,center_display,401,64,501,180,actual reference; 2-D projected pick only,near-side monitor case behind centre separator
+zr_cabin,driver_display,132,93,301,212,actual reference; 2-D projected pick only,dark vehicle-specific cluster inside driver brow
+zr_cabin,separator_front_end,509,138,,,actual reference; 2-D projected pick only,button bridge by monitor
+zr_cabin,separator_rear_end,724,298,,,actual reference; 2-D projected pick only,persistent raised wall dividing front occupants
+zr_cabin,seat_front_bolster,535,374,,,actual reference; 2-D projected pick only,"near driver cushion, open door view"
+zr_cabin,stock_center_display,307,211,457,334,unregistered / do not infer delta,passenger-side camera at different angle; wheel clipped
+zr_cabin,stock_driver_display,56,151,239,271,unregistered / do not infer delta,"LHD, same console viewpoint only"
+zr_cabin,stock_separator_front,345,343,,,unregistered / do not infer delta,"one approximate edge, not a calibrated matching ray"
+cam_cabin,wheel_outer,205,153,592,563,actual reference; 2-D projected pick only,manual VIN passenger-side dash visible through driver door
+cam_cabin,center_display,544,216,705,338,actual reference; 2-D projected pick only,separate fascia brow and active display
+cam_cabin,passenger_vent,849,207,907,267,actual reference; 2-D projected pick only,actual circular register facing occupant
+cam_cabin,manual_gate,661,415,795,575,actual reference; 2-D projected pick only,"clutch and shift cabin, no automatic delta"
+cam_cabin,passenger_panel_top,704,222,,,actual reference; 2-D projected pick only,"carbon edge, downstream door joint"
+cam_cabin,passenger_panel_bottom,789,328,,,actual reference; 2-D projected pick only,dash tapers down and turns toward transverse vent
+cam_cabin,stock_center_display,357,325,533,438,unregistered / do not infer delta,app app oblique; major shape seen
+cam_cabin,stock_passenger_vent,,,,,unregistered / do not infer delta,no stock perforated outlet at same passenger location; screen radii clipped
+cam_cabin,stock_wheel_outer,,,,,unregistered / do not infer delta,rim clipped by image boundary
+db_cabin,steering_rim,282,10,406,210,actual reference; 2-D projected pick only,steeply foreshortened near passenger-door side
+db_cabin,center_display,532,46,660,146,actual reference; 2-D projected pick only,Aston exact AMR #19
+db_cabin,waterfall_left_top,504,98,,,actual reference; 2-D projected pick only,structural outer lip
+db_cabin,waterfall_left_base,346,352,,,actual reference; 2-D projected pick only,seam where sloped fascia becomes low tunnel
+db_cabin,passenger_vent,957,214,1041,283,actual reference; 2-D projected pick only,doorward vent contiguous with soft dash
+db_cabin,seat_near_horizon,406,512,,,actual reference; 2-D projected pick only,partial passenger cushion; contrasting stitch
+db_cabin,stock_center_display,63,351,286,476,unregistered / do not infer delta,lower screenshot image truncates arm and chair; exact passenger photo no
+db_cabin,stock_passenger_vent,683,480,785,528,unregistered / do not infer delta,observable location and topology only
+db_cabin,stock_steering_rim,,,,,unregistered / do not infer delta,not in original app framing
+mc_cabin,wheel_outer,135,9,732,563,actual reference; 2-D projected pick only,official OEM near driver eye lens; full rim
+mc_cabin,cluster_outer,267,76,618,204,actual reference; 2-D projected pick only,separate shaped hood and gauge face
+mc_cabin,cluster_active,300,117,574,196,actual reference; 2-D projected pick only,curved rpm graphics + side monochrome settings
+mc_cabin,center_display,730,256,1011,380,actual reference; 2-D projected pick only,further forward/right to steering axis; recessed not tablet projecting out
+mc_cabin,console_rotary,804,500,874,561,actual reference; 2-D projected pick only,selectable mode dial down on transmission tunnel
+mc_cabin,stock_center_display,957,422,1048,583,unregistered / do not infer delta,different view partially clipped; do not compare width
+mc_cabin,stock_cluster_outer,394,251,662,397,unregistered / do not infer delta,exact released art; illuminated strip obscured by rim
+mc_cabin,stock_wheel_outer,,,,,unregistered / do not infer delta,physical baseline driver camera rim lower part out of view; no exact wheel-plane registration
