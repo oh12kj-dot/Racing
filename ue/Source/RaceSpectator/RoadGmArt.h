@@ -53,7 +53,7 @@ struct FGmRoadCoach
         };
         return {Q,Blend(&Station::W),Blend(&Station::H)};
     }
-    double DeckZ(double Q,double U) const
+    double DeckZ(double Q,double U,double DeckV=1.) const
     {
         const bool Front=Q>28.;
         const double A=FMath::Abs(U),V=Body(Q).H;
@@ -69,8 +69,17 @@ struct FGmRoadCoach
         // separate hood duct; taper before the terminal lip.
         const double ZrLensSaddle=Zr?11.65*Ease((Q-173.6)/13.)*Ease((228.4-Q)/19.)*
             Bell((A-.788)/.114)*Ease((.977-A)/.132):0.;
+        // The optical relief belongs to the upper pressed deck. Feeding its
+        // full depth into the rounded fascia created two low points in the
+        // grille seam where the same-trim frontal photo has a single sweep.
+        // A C2 longitudinal fade starts after the measured lamp tip; the
+        // quadratic vertical continuation keeps the return monotonic rather
+        // than trying to remove it with a sharp top-edge mask.
+        const double EndFade=Sat((Nose-Q)/25.);
+        const double PressedDeck=Sq(DeckV)*EndFade*Sq(EndFade)*
+            (10.+EndFade*(-15.+6.*EndFade));
         return V-4.3*Sq(Sq(A))+(Zr?4.4:1.8)*Arch*Bell((A-.82)/.22)
-            +(Front?Hood:0.)-ZrDish-ZrLensSaddle;
+            +(Front?Hood:0.)-(ZrDish+ZrLensSaddle)*PressedDeck;
     }
     // Camaro's fascia is a swept three-dimensional press. The headlamp
     // eyes run back toward the front wheels; the black insert is not a flat
@@ -96,6 +105,7 @@ struct FGmRoadCoach
         // volume. A flat face joined to the deck at a hard normal change
         // read as one wide horizontal glued seam, especially in daylight.
         const FPress Die=Zr?FPress{20.8,19.2,.206,.109,.145}:FPress{15.7,18.6,.157,.095,.143};
+        const double DeckV=V;
         RollEdge(Q>0.?Nose:Tail,Die,.061,Q,U,V);
         const Station F=Body(Q);
         const double A=FMath::Abs(U),T=FMath::Abs(Q);
@@ -119,7 +129,7 @@ struct FGmRoadCoach
         const double CamDraw=(!Zr && Front)?CamaroFormRun(Q)*CamaroFrontTuck(U,V)
             -2.45*Ease((Q-181.)/52.)*Bell((V-.734)/.063)*(1.-.4*Ease((A-.65)/.35)):0.;
         return {Q-FMath::Sign(Q)*E*(Roll+Bay+Tray)-CamDraw,U*Side,
-            FMath::Lerp(Bottom(),DeckZ(Q,U),V+Rise)};
+            FMath::Lerp(Bottom(),DeckZ(Q,U,DeckV),V+Rise)};
     }
     template<class F>
     void Surface(FMesh& D,EPressFace Face,int R,int C,F At,FColor Color,bool Loop=false)
