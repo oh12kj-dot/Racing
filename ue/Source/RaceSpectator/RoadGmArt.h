@@ -100,6 +100,7 @@ struct FGmRoadCoach
             +(Front?Hood:0.)-ZrDish*ZrCentreCollar-ZrLensSaddle*ZrOuterCollar;
     }
     double DeckZ(double Q,double U) const { return DeckZ(Q,U,Q,U); }
+    #include "RoadZr1Fascia.inl"
     FVector Skin(double Q,double U,double V) const
     {
         // The face, wing and bonnet are samples of the same rounded end
@@ -127,7 +128,10 @@ struct FGmRoadCoach
             Bell((V-.37)/.20)*Ease(V/.27)*Ease((1.-V)/.47);
         const double Tuck=Front?0.:E*(Zr?5.7:5.1)*Sq(A)*Sq(1.-V);
         const double Side=F.W-5.*Sq(1.-V)+Shoulder*Sq(A)-Tuck;
-        return {Q-FMath::Sign(Q)*E*(Roll+Bay+Tray),U*Side,FMath::Lerp(Bottom(),DeckZ(Q,U,PressQ,PressU),V+Rise)};
+        const bool Ztk=Zr && Front && !GmR8PhotoControl();
+        const double Draw=Ztk?ZrPressRun(Q)*ZrFaceDraw(A,V):FMath::Sign(Q)*E*(Roll+Bay+Tray);
+        const double CapDrop=Ztk?ZrPressRun(Q)*Sq(V)*(9.7-6.9*Ease(A/.91)):0.;
+        return {Q-Draw,U*Side,FMath::Lerp(Bottom(),DeckZ(Q,U,PressQ,PressU),V+Rise)-CapDrop};
     }
     template<class F>
     void Surface(FMesh& D,EPressFace Face,int R,int C,F At,FColor Color,bool Loop=false)
@@ -688,13 +692,30 @@ struct FGmRoadCoach
             P.Z=Bottom()-2.5+1.9*Sq(U);
             return P;
         };
+        if(Zr&&!GmR8PhotoControl()) ZrFrontSplitter();
+        else {
         M.Patch(6,53,[&](int J,int K){return Under(K/26.-1.,1.-J/5.);},Carbon);
         M.Patch(3,53,[&](int J,int K){return Under(K/26.-1.,0.)+Z*(J*.82);},Carbon);
+        }
         for(double S:{-1.,1.})
         {
             M.Loft({{Zr?-103.:-119.,3.8,Bottom()+.1,Bottom()+3.8,S*85.},
                 {-62.,4.1,Bottom()-.4,Bottom()+4.3,S*86.},{16.,4.4,Bottom()-.1,Bottom()+4.7,S*85.7},
                 {Zr?83.:91.,2.7,Bottom()+.3,Bottom()+3.2,S*86.}},Carbon,.63,14);
+                if(Zr&&!GmR8PhotoControl()){
+                // One continuous outboard ZTK blade, rooted on the actual
+                // side press. Fixed-coordinate stacked rods floated after
+                // the formerly flat radiator cheeks were swept aft.
+                M.Skin(19,14,[&](int J,double Angle) {
+                    const double T=J/18., C=.5-.5*FMath::Cos(Angle);
+                    const double Q=FMath::Lerp(Nose,173.8,T);
+                    const auto Root=Skin(Q,S,.092+.107*T*T);
+                    const double Width=4.6+6.8*Ease(T/.71)-2.0*Ease((T-.74)/.26);
+                    return Root + S*Y*(-.48+Width*C)
+                         + X*((1.-T)*2.4*C-1.8*T*C)
+                         + Z*(C*(1.1+7.1*Sq(T))+.44*FMath::Sin(Angle));
+                },Carbon);
+                }else
             for(int J=0;J<(Zr?2:1);++J)
             {
                 const double X0=Nose-21.-J*5.,Z0=Zr?21.+J*8.:25.;
@@ -909,7 +930,8 @@ struct FGmRoadCoach
     {
         if(Zr)
         {
-            Bumper(true,{0.,.11,.91,1.},{-1.,-.568,.568,1.},
+            if(!GmR8PhotoControl()) ZrFrontFascia();
+            else Bumper(true,{0.,.11,.91,1.},{-1.,-.568,.568,1.},
                 {{-.780,.518,.173,.263,-.34,.46,0},{0.,.466,.551,.320,0.,.46,0},
                  {.780,.518,.173,.263,.34,.46,0}});
             // The broad C8 rear heat outlets cannot share the light-pair

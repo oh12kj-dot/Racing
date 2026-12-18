@@ -1,0 +1,135 @@
+// C8 ZR1 ZTK. Positive X is forward (cm). These curves describe the exterior
+// press; the recess and the carbon vane are real, separate surfaces within it.
+static double ZrPressRun(double Q)
+{
+    // C1 nearly linear draw with zero slope at each end. There is no
+    // deformation at or behind the foremost wheel-opening return.
+    const double T=Sat((Q-171.8)/(231.7-171.8)), B=.105;
+    if(T<B) return T*T/(2.*B*(1.-B));
+    if(T>1.-B) return 1.-Sq(1.-T)/(2.*B*(1.-B));
+    return (T-.5*B)/(1.-B);
+}
+static double ZrFaceDraw(double A,double V)
+{
+    // An outer radiator shoulder sweeps back, not straight across like a
+    // rectangular end cap. Lower cheek projects ahead of the upper corner.
+    const double DieA=A-Sq(FMath::Max(0.,A-.88))/.24;
+    const double Sweep=50.7*FMath::Pow(DieA,1.45);
+    const double Lower=(3.0+6.5*Bell((A-.425)/.202))*(1.-Ease((V-.17)/.62));
+    const double Knee=4.0*Bell((V-.645)/.110)*Ease((A-.66)/.25);
+    return Sweep-Lower-Knee;
+}
+static double ZrBrowV(double U)
+{
+    const double A=FMath::Min(1.,FMath::Abs(U)/.915);
+    return .668+.170*FMath::Pow(A,1.25);
+}
+static double ZrFloorV(double U)
+{
+    const double A=FMath::Abs(U);
+    return .147+.047*Ease((A-.33)/.46)-.043*Bell((A-.435)/.117);
+}
+// Half-width of the open throat at each height; restrained corner radii
+// belong to the same outline, not to three independent rounded windows.
+static double ZrPortU(double T)
+{
+    return .932-.028*Ease(T)-.035*(1.-Ease(T/.095))
+         +.010*Ease((T-.78)/.14)+.004*Ease((T-.94)/.06);
+}
+FVector ZrMouth(double A,double T) const
+{
+    const double U=A*ZrPortU(T);
+    return Skin(Nose,U,FMath::Lerp(ZrFloorV(U),ZrBrowV(U),T));
+}
+void ZrFrontFascia()
+{
+    constexpr int N=67;
+    const auto Across=[&](int K){return K/33.-1.;};
+    // Split the sheet exactly at the open side tangencies. Across the top
+    // there is ONLY AIR under the unbroken brow, including above each fin.
+    for(double Edge:{0.,1.})
+        for(int Band=0;Band<3;++Band) {
+            const double W=ZrPortU(Edge); const double Bounds[]={-1.,-W,W,1.};
+            const int Cols=Band==1?N:9;
+            Surface(M,EPressFace::End,9,Cols,[&](int J,int K){
+                const double U=FMath::Lerp(Bounds[Band],Bounds[Band+1],K/double(Cols-1));
+                return FVector(Nose,U,Edge>.5?FMath::Lerp(ZrBrowV(U),1.,J/8.):
+                                               FMath::Lerp(0.,ZrFloorV(U),J/8.));
+            },Paint);
+        }
+    for(double S:{-1.,1.}) {
+        Surface(M,EPressFace::End,25,9,[&](int J,int K){
+            const double T=J/24., A=S*FMath::Lerp(ZrPortU(T),1.,K/8.);
+            return FVector(Nose,A,FMath::Lerp(ZrFloorV(A),ZrBrowV(A),T));
+        },Paint);
+    }
+    // Recessed radiator packet. Squeezing only the throat (not the front
+    // opening) gives real, lit duct returns behind the leading paint edge.
+    const auto Duct=[&](double A,double T,double D) {
+        const double H=FMath::Lerp(T,.5+(T-.5)*.84,D);
+        return ZrMouth(A*(1.-.046*D),H)-X*(D*(12.+4.*(1.-Sq(A))));
+    };
+    for(double E:{0.,1.}) {
+        M.Patch(6,N,[&](int J,int K){return Duct(Across(K),E,(E>.5?5-J:J)/5.);},Carbon);
+    }
+    for(double S:{-1.,1.}) {
+        M.Patch(6,25,[&](int J,int K){return Duct(S,K/24.,(S>0?J:5-J)/5.);},Carbon);
+    }
+    M.Patch(11,N,[&](int J,int K){return Duct(Across(K),J/10.,1.);},Inlet);
+    // Shallow radiator ribs sit behind the spanning vane. Break at the
+    // centre badge rather than drawing a grid on the outermost bumper.
+    for(double S:{-1.,1.}) {
+        for(int L=1;L<7;++L)
+            M.Patch(2,24,[&](int J,int K){
+                const double A=S*(.055+.911*K/23.),T=.07+.122*L+.017*(S>0?1-J:J);
+                return Duct(A,T,.834)-X*(J*.54);
+            },Carbon);
+    }
+    // Across-car aero vane, deep and tapered. It ties into the outboard
+    // radiator cheeks but does not turn into a body-colour pillar above it.
+    M.Skin(49,10,[&](int K,double Theta){
+        const double A=K/24.-1., H=.44+.23*Sq(A);
+        return ZrMouth(A,H)-X*(2.95+2.65*FMath::Cos(Theta))
+             +Z*(.76*FMath::Sin(Theta));
+    },Carbon);
+    // Two formed, asymmetrical triangular buttresses. The exposed ridge
+    // runs OUT as it rises and back into the vane; the foot grows broad
+    // in depth and cross-section. Section joins are closed without decals.
+    for(double S:{-1.,1.}) {
+        const auto P=[&](int J,int K){
+            const double T=J/10., H=.006+.492*T;
+            const double A=.481+.123*T;
+            const auto Root=ZrMouth(S*A,H)-X*(3.15*T);
+            const double W=FMath::Lerp(13.2,1.22,T),D=FMath::Lerp(13.7,2.9,T);
+            switch(K) {
+                case 0: return Root;
+                case 1: return Root-X*(.90*D)+Y*(S*W);
+                case 2: return Root-X*(1.14*D)+Y*(S*W*.74);
+                default:return Root-X*(.51*D)-Y*(S*.78);
+            }
+        };
+        for(int Face=0;Face<4;++Face)
+            M.Patch(11,2,[&](int J,int K){return P(J,(Face+(S>0?K:1-K))%4);},
+                Face==0 || Face==3?Paint:Carbon);
+        const FVector Tip=(P(10,0)+P(10,1)+P(10,2)+P(10,3))*.25;
+        const int Base=M.P.Num(); M.Vertex(Tip,Z,Carbon);
+        for(int K=0;K<4;++K) M.Vertex(P(10,K),Z,Carbon);
+        for(int K=0;K<4;++K) M.Tri(Base,Base+1+K,Base+1+(K+1)%4);
+    }
+}
+void ZrFrontSplitter()
+{
+    // The visible edge is in front of the painted chin, never 11 cm behind
+    // it. It overlaps the underside, then turns under as a thin carbon foil.
+    const auto Blade=[&](int K,double V,double H) {
+        const double A=K/36.-1., W=FMath::Abs(A);
+        const auto Lip=Skin(Nose,A,.083);
+        const double Delta=FMath::Lerp(-15.,1.50+2.6*Bell((W-.44)/.13),V);
+        return FVector(Lip.X+Delta, A*(91.8+7.0*Ease((W-.80)/.20)*V),
+                       15.0+.80*Sq(A)-1.72*Ease((W-.24)/.16)+.50*V+1.04*H);
+    };
+    M.Patch(5,73,[&](int J,int K){return Blade(K,1.-J/4.,1.);},Carbon);
+    M.Patch(5,73,[&](int J,int K){return Blade(K,J/4.,0.);},Carbon);
+    M.Patch(2,73,[&](int J,int K){return Blade(K,1.,J);},Carbon);
+    for(int K:{0,72}) M.Patch(2,5,[&](int J,int L){return Blade(K,(K?4-L:L)/4.,J);},Carbon);
+}
