@@ -48,7 +48,7 @@ example fails if the measured order and the solver roster drift apart.
 | 18–19 | MC20 | 113.011 |
 | 20–21 | R8 performance quattro | 112.794 |
 | 22–23 | Camaro ZL1 1LE | 109.322 |
-| 24 | Corvette ZR1 ZTK | fastest |
+| 24 | Corvette ZR1 ZTK | 104.667 |
 
 These are simulated clear-air reference times, not real-world measurements
 or prescribed race pace. The assignment is fixed before the start and does
@@ -143,3 +143,20 @@ sizes, loads and powertrains differ. Full car-specific K&C measurements, drag, d
 radius, driver aids and launch strategies are not independently validated. No BoP or scenario-specific horsepower multiplier.
 Use `cargo run --release -p sim-session --example road_launch_pace` for a repeatable standalone scripted launch, and
 `cargo test --release -p sim-session road_desktop_two_complete_races -- --ignored --nocapture` for native pack behavior.
+
+Flat dry chassis run, common gearing policy and scripted clutch/traction control, timed without rollout
+or reaction delay (seconds). These are **vehicle simulation checks**, not target or guaranteed game start times:
+
+| Car | 0–60 mph | 0–100 km/h | 0–200 km/h |
+|---|---:|---:|---:|
+| Corvette ZR1 ZTK | 4.492 | 4.617 | 8.625 |
+| Camaro ZL1 1LE | 4.346 | 4.475 | 11.017 |
+| DB11 AMR | 5.104 | 5.254 | 12.471 |
+| MC20 | 4.362 | 4.487 | 10.304 |
+
+The Corvette dominates flying laps and speed buildup above 100 km/h; it does not lead this generic
+standing-start fixture. The [GM Corvette performance test](https://news.chevrolet.com/newsroom.detail.html/Pages/news/us/en/2024/dec/1218-zr1.html)
+quotes 2.3 seconds to 60 mph with ZTK on a prepared strip. Our fixture lacks the factory launch
+control and specific surface, and Aston/Maserati also lag factory 0–100 figures. Do not treat
+these measurements as verified OEM launch reproduction. Do not inflate grip or power to force
+a match with a different launch protocol.
