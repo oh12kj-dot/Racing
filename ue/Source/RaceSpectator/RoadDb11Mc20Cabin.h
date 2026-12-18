@@ -96,17 +96,140 @@ namespace EuroRoad
             M.Line(C+FVector(-.25,-.86*Width,V),C+FVector(-.25,.86*Width,V),-X,.36,Soft);
         }
     }
+    inline FVector DashTop(bool Mc,double T,double U)
+    {
+        return {FMath::Lerp(36.,Mc?68.:67.,T)+6.25*Sq(U),U*(66.+2.*T),
+            (Mc?71.:78.)+FMath::Lerp(1.23,9.41,Sat(1.6*T))+3.65*Bell((U+.53)/.28)-6.03*Sq(U)};
+    }
+    inline void FrontTub(FMesh& M,const FSkin& S)
+    {
+        const bool Mc=S.Mc;
+        const auto Heel=[&](double Q,double U){
+            const double Width=FMath::Lerp(74.,58.,Ease((Q-53.)/50.));
+            return FVector(Q,U*Width,24.45-1.26*Bell((Q-49.)/39.)+1.13*Sq(U));
+        };
+        // Loft caps are not the footwell floor (their outer walls also
+        // cannot shield a camera sitting at positive Z on the inside).
+        // This is one continuous inward-facing carpet/monocoque deck.
+        Strip(M,-103.,94.,25,27,true, [&](double Q,double T){return Heel(Q,2.*T-1.);},
+            Mc?FColor(39,43,47,210):Fabric);
+        Strip(M,-99.,82.,21,17,true,[&](double Q,double T){
+            const double U=-.902+.745*T;
+            auto P=Heel(Q,U); P.Z+=.17;
+            return P;
+        },FColor(44,48,52,218));
+        Strip(M,65.,93.,11,31,true,[&](double Q,double V){
+            return Heel(Q,2.*V-1.)+Z*(.26+.95*Ease((Q-65.)/28.));
+        },Mc?Matrix:Hide);
+        for(double Side:{-1.,1.})
+        {
+            // Return the floor up into the real sill. Make the side view
+            // continuous below the pedal box as the camera rotates.
+            Strip(M,-97.,94.,25,10,Side>0.,[&](double Q,double T){
+                const auto Foot=Heel(Q,Side);
+                const auto Top=Foot+FVector(0.,Side*1.9,19.4-8.2*Ease((Q-61.)/33.));
+                return FMath::Lerp(Foot,Top,T);
+            },Mc?Carbon:Hide);
+        }
+        const auto Cowl=[&](double U) {
+            // Full lower windscreen bond, with the plastic scuttle
+            // slightly behind/below the exterior's rolled glazing seat.
+            const auto Edge=S.Roof(S.FrontEdge,U);
+            return Edge+FVector(2.1,-U*.56,-.77);
+        };
+        Strip(M,0.,1.,18,36,true,[&](double T,double V){
+            const double U=2.*V-1.;
+            const auto A=DashTop(Mc,.845,U);
+            const auto B=Cowl(U);
+            const double Q=FMath::Lerp(A.X,B.X,T);
+            const auto Below=S.Point(Q,U*.59,1.);
+            auto P=FMath::Lerp(A-Z*.10,B,T);
+            // Match close to the exterior glass bond, but never poke
+            // through the bonnet at its low central drop-away.
+            P.Z=FMath::Lerp(P.Z,FMath::Min(P.Z,Below.Z-.64),Ease(T/.28));
+            return P;
+        },Mc?FColor(24,27,32,200):FColor(30,33,35,190));
+        Strip(M,0.,1.,11,36,true,[&](double T,double V){
+            const double U=2.*V-1.;
+            const auto B=Cowl(U);
+            const auto A=Heel(Mc?89.:73.5,U);
+            return FMath::Lerp(A,B,T)-X*.14*FMath::Sin(PI*T);
+        },Mc?Carbon:Hide);
+        for(double Side:{-1.,1.})
+        {
+            for(int J=0;J<6;++J)
+            {
+                const auto A=DashTop(Mc,.89,Side*(.28+.07*J));
+                const auto B=Cowl(Side*(.28+.07*J));
+                const auto C=FMath::Lerp(A,B,.43);
+                M.Line(C-Y*1.68,C+Y*1.68,Z,.31,Under);
+            }
+        }
+    }
+    inline void CentreGlass(FMesh& M,FVector C,double Width,double Height,double Slope,double Yaw,bool Mc)
+    {
+        const auto At=[&](double U,double V,double D) {
+            return C+FVector(D+V*Slope+U*Yaw,U,V);
+        };
+        const auto Corners=[&](double A,double R,double D) {
+            return At(R*Width*FMesh::Round(FMath::Cos(A),Mc?.20:.16),
+                R*Height*FMesh::Round(FMath::Sin(A),Mc?.24:.16),D);
+        };
+        // Comparable to the reference's thin automotive LCD bezel, rather
+        // than a rounded tablet enclosure protruding in front of the dash.
+        M.Patch(4,52,[&](int J,int K){
+            const double D[]={2.2,.68,.25,.13}, R[]={1.001,1.006,.989,.952};
+            return Corners(-2.*PI*K/52.,R[J],D[J]);
+        },Mc?Carbon:Matrix,true);
+        M.Patch(3,52,[&](int J,int K){
+            return Corners(-2.*PI*K/52.,J==0?.955:J==1?.937:.001,.133-J*.011);
+        },Screen,true);
+        if(Mc)
+        {
+            for(int I=0;I<4;++I) for(int K=0;K<2;++K)
+            {
+                const auto A=At(-.72*Width+K*.47*Width,.63*Height-I*1.09,.05);
+                M.Line(A,A+FVector(.205*.10,(K?.17:.25)*Width,0.),-X,.22,I==0?Pixel:Blue);
+            }
+        }
+    }
+    inline void CentreBinnacle(FMesh& M,bool Mc,FVector Panel)
+    {
+        const auto At=[&](double T,double U,double Depth){
+            const double Half=Mc?FMath::Lerp(8.0,11.67,FMath::Sin(PI*T*.5)):FMath::Lerp(11.65,16.,FMath::Sin(PI*T*.5));
+            const double X0=Mc?FMath::Lerp(21.,Panel.X+2.5,T):FMath::Lerp(8.,Panel.X+2.4,T);
+            const double Z0=Mc?FMath::Lerp(55.1,Panel.Z-4.3,T):FMath::Lerp(62.6,Panel.Z-4.7,T);
+            return FVector(X0+Depth+4.06*Sq(U)*T,Panel.Y+U*Half,Z0-.85*Sq(U));
+        };
+        // One integrated console spine and return into the dash. The rim
+        // meets the LCD casing; the visible end starts underneath the glass.
+        M.Patch(23,17,[&](int J,int K){return At((22-J)/22.,2.*K/16.-1.,0.);},Mc?Carbon:Hide);
+        for(double Side:{-1.,1.})
+        {
+            M.Patch(23,9,[&](int J,int K){
+                const double T=(Side>0.?22-J:J)/22., U=K/8.;
+                return At(T,Side,2.27*U)-Z*5.11*U;
+            },Mc?Carbon:Matrix);
+            if(!Mc) for(int I=0;I<23;++I)
+            {
+                const auto A=At(I/23.,Side*.959,.08)+Z*.08;
+                const auto B=At((I+1)/23.,Side*.959,.08)+Z*.08;
+                M.Line(A,B,Z,.27,Satin);
+            }
+        }
+    }
     inline void Cabin(FMesh& M,const FSkin& S)
     {
         const bool Mc=S.Mc;
-        const double Cowl=Mc?68.:67., Z0=Mc?71.:78.;
+        const double Z0=Mc?71.:78.;
+        FrontTub(M,S);
         M.Loft({{-92.,57.,23.,26.},{-66.,68.,23.,26.},{-12.,70.,22.,25.},
             {29.,69.,21.,24.},{68.,58.,21.,26.}},Fabric,.87,24);
         // Tapered dash core above open footwells; intact shallow windscreen
         // shelf is set aft of the scuttle rather than clipping through it.
         M.Patch(21,39,[&](int J,int K){
             const double T=(20-J)/20., U=2.*K/38.-1.;
-            return FVector(FMath::Lerp(36.,Cowl,T)+6.25*Sq(U),U*(66.+2.*T),
+            return DashTop(Mc,T,U); // Tapered lower boundary follows this press.
                 Z0+FMath::Lerp(1.23,9.41,Sat(1.6*T))+3.65*Bell((U+.53)/.28)-6.03*Sq(U));
         },Soft);
         M.Patch(14,39,[&](int J,int K){
@@ -138,12 +261,9 @@ namespace EuroRoad
             M.Loft({{-97.,58.,24.,88.8},{-91.,61.,24.,90.1},{-85.,59.,24.,86.}},Carbon,.95,24);
             M.Loft({{-65.,8.1,24.,55.2},{-27.,9.7,23.,53.4},{11.,10.2,23.,53.8},
                 {34.,12.7,23.,60.},{52.,17.2,25.,65.}},Carbon,.56,24);
-            const FVector Centre(43.5,-2.2,81.4);
-            RoundedPanel(M,Centre,2.9,11.38,6.83,1.6,Satin,Screen);
-            M.Rod(Centre-FVector(0.,0.,7.3),{49.,-2.2,66.},2.56,Carbon,18);
-            for(int I=0;I<4;++I)
-                M.Line(Centre+FVector(-.12,-8.,3.5-2.1*I),Centre+FVector(-.12,-4.,3.5-2.1*I),-X,.62,
-                    I&1?Lime:Blue);
+            const FVector Centre(37.6,-1.3,74.7);
+            CentreBinnacle(M,true,Centre);
+            CentreGlass(M,Centre,11.32,6.37,.245,.13,true);
             Vent(M,{45.,21.,72.5},13.1,1.68);
             Vent(M,{43.,-57.,72.1},5.8,1.31);
             M.Rod({5.,.15,53.3},{5.,.15,56.3},3.48,Steel,34);
@@ -164,9 +284,9 @@ namespace EuroRoad
             M.Loft({{-145.,57.,22.,30.},{-119.,56.,22.,25.},{-87.,58.,22.,24.}},Fabric,.91,26);
             M.Loft({{-87.,10.,25.,59.},{-48.,12.4,23.,61.},{-20.,14.,23.,61.},
                 {9.,16.5,23.,64.},{27.,15.85,24.,73.},{48.,16.1,28.,82.3}},Hide,.52,24);
-            const FVector Centre(48.,0.,92.);
-            RoundedPanel(M,Centre,3.2,10.65,6.1,1.38,Satin,Screen);
-            M.Rod({49.,0.,84.},{51.,0.,87.6},2.7,Under,16);
+            const FVector Centre(44.4,0.,90.5);
+            CentreBinnacle(M,false,Centre);
+            CentreGlass(M,Centre,9.18,5.29,.255,0.,false);
             for(double Y0:{-8.7,8.7}) Vent(M,{42.5,Y0,82.2},6.99,2.04);
             Vent(M,{42.0,57.4,78.05},5.95,2.75);
             Vent(M,{41.7,-59.5,78.8},4.27,3.35);
