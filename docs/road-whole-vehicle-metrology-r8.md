@@ -116,3 +116,49 @@ from the full posed helmet with extra shell tolerance is about 5.01 cm
 in the analytic check. Native silhouette, bond seam and cabin images
 remain required; the fascia profile and interior layers are not fixed
 by this patch.
+
+## Third structural rerack: ZR1 upper nose/fender split
+
+Two distinct same-VIN ZTK fore-quarter views added to the initial camera
+set: [higher fore 3Q](https://bringatrailer.com/wp-content/uploads/2025/08/2025_chevrolet_corvette-zr1_334_v2025082012450811-17022.jpg)
+and [lower 3Q / removable roof off](https://bringatrailer.com/wp-content/uploads/2025/08/2025_chevrolet_corvette-zr1_IMG_3317-35429.jpeg).
+Use the latter for nose hardware only, not canopy. Near-rim reprojection
+RMS 3.00 / 1.83 px. The final untilted camera test is independent using
+[the same car straight ahead](https://bringatrailer.com/wp-content/uploads/2025/08/2025_chevrolet_corvette-zr1_IMG_3411-07144.jpeg).
+
+Do not translate the entire vehicle or shorten its wheelbase. The old
+fender lamp piece lived outside a rectangular fixed boundary (abs U
+roughly .565); the hero car's sharp inner tip physically crosses that
+line and drops toward the bumper. Replace the outer split with a formed
+stationed contour and traced unbroken pressed deck, sharing each new
+edge between paint, seal, bowl and optically recessed pane. The outer
+elbow stays high toward the wheel; a separate broad deeper saddle sits
+in front of its swept envelope. Retain the separate factory central
+extractor with its original physical opening topology and simplify away
+the old unreachable rectangular lamp branch.
+
+Two-ray measured approximations and nearest ring errors before→after:
+
+| Lamp landmark | Photo estimate X / Y / Z cm | Rays' closest miss | Modeled ring-to-estimate error |
+|---|---|---:|---:|
+| Pointed front / inboard tip | +201.44 / −28.29 / 56.69 | 3.70 cm | 29.50→0.66 cm |
+| Outer / rear elbow | +149.38 / −87.34 / 78.05 | 7.27 cm | 27.11→3.04 cm |
+| Low-side rim control | +179.83 / −76.90 / 63.61 | 7.36 cm | 14.08→4.52 cm |
+
+Errors smaller than the ray misses are not claims of sub-centimeter
+factory accuracy. The figures show evidence for the direction and size
+of the old geometric error. Other marks, notably the cowl, did not agree
+well enough and do not control this surface. Static harmonic ordering
+preserves a minimum normalized lateral separation 0.0607 between the
+fixed centre extractor reservation and headlamp, and leaves the wheel
+arch outer boundary untouched; still inspect front/3Q actual lighting,
+full same-phase lens/hood junction and spinning/steered wheels in native
+before any promotion. No native or installed release validation yet.
+
+DB11 follow-up: direct same-VIN camera projection of its actual rear
+quarter pane tip (X −120, U .965) is about x779/y313 vs reference x775/y303.
+The much larger stock screenshot side-pick difference +73 px is not an
+appropriate physical relocation. The paired front/rear photo canopy
+projections disagree in which direction the aft height should move;
+do not force a cosmetic q-window move instead of calibrating real
+surround/quarter panel and matching native views.
