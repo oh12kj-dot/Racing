@@ -103,7 +103,7 @@ def script(slots, preset, exterior, *, catalog=False, body_audit=False, photo_fi
     return ";".join(ops + ["quit"])
 
 
-def capture(app, path, ops, legacy, native4k):
+def capture(app, path, ops, legacy, native4k, *, isolate_road=False):
     path.mkdir(parents=True, exist_ok=False)
     args = ["-SimAppRoad", "-SimAppLaps=5", "-SimAppVenueWalls", "-RenderOffscreen",
             "-unattended", "-NoCrashDialog", "-nosound", "-Windowed",
@@ -113,6 +113,8 @@ def capture(app, path, ops, legacy, native4k):
             f"-SimAppResolutionReport={path / 'raster.txt'}"]
     if native4k:
         args += ["-SimAppResolutionTestDesktop"]
+    if isolate_road:
+        args += ["-SimAppRoadPhotoIsolate"]
     if legacy:
         args += ["-" + LEGACY]
     exe = str(app / "RaceSpectator.exe")
@@ -194,7 +196,7 @@ def main():
     if out.exists():
         sys.exit("Select a fresh output directory; the inspection never overwrites prior frames.")
     if catalog or args.new_four:
-        capture(app, out, ops, False, args.native4k)
+        capture(app, out, ops, False, args.native4k, isolate_road=args.new_four)
         _, raster, sizes = check(out, ops, expected, families)
         dimensions = tuple(map(int, expected.split("x")))
         valid_raster = all(field + expected in raster for field in ("viewport=", "render=", "view="))

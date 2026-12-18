@@ -508,6 +508,7 @@ void ARaceSpectatorGameMode::BeginPlay()
     }
 
 	const TCHAR* Cmd = FCommandLine::Get();
+    bRoadPhotoIsolate=FParse::Param(Cmd,TEXT("SimAppRoadPhotoIsolate"));
 	bCmdVenueWalls = FParse::Param(Cmd, TEXT("SimAppVenueWalls"));
 	bCmdRaceReport = FParse::Param(Cmd, TEXT("SimAppRaceReport"));
 	bCmdSeconds = FParse::Value(Cmd, TEXT("SimAppSeconds="), CmdSecondsValue);
@@ -2992,6 +2993,9 @@ void ARaceSpectatorGameMode::ApplyPlayback(double Seconds)
 	if (!bFormulaRace && !bRoadRace) GT3Effects.ApplyLamps(*Recording,FMath::Clamp<int64>(FMath::FloorToInt64(FramePos+1.0e-6),0,Published-1));
 	FWheelPlayback* WheelPlayback = WheelPlaybackByGameMode.Find(this);
 	const bool bOptimized = WheelPlayback != nullptr;
+    // Fixture-only visibility, evaluated even on a paused, cached replay frame.
+    if(bRoadRace && bScripted && bRoadPhotoIsolate && Director)
+        RoadGrid.SetPhotoSubject(VenueOverview.StartsWith(TEXT("road")) ? Director->Shot().Car : INDEX_NONE);
 	if (bOptimized)
 	{
 		if (F0 == WheelPlayback->LastFrame && F1 == WheelPlayback->LastNext && Alpha == WheelPlayback->LastAlpha)
@@ -4704,8 +4708,9 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
         CamFocal=VenueOverview==TEXT("roadcabin") ? 13.5f : 32.f;
         // Script-only fixture for press photos. Match perspective by changing
         // the physical camera, never by squeezing or skewing a render.
-        // roadphoto,horizontal range cm, height cm, yaw deg, aim height, mm.
-        if(VenueOverview.StartsWith(TEXT("roadphoto,")))
+        // roadphoto / roadphotorear, range cm, height cm, yaw deg, aim height, mm.
+        const bool bRearPhoto=VenueOverview.StartsWith(TEXT("roadphotorear,"));
+        if(bRearPhoto || VenueOverview.StartsWith(TEXT("roadphoto,")))
         {
             TArray<FString> Fields;
             VenueOverview.ParseIntoArray(Fields,TEXT(","),false);
@@ -4714,7 +4719,7 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
             {
                 const double Distance=FMath::Clamp(FCString::Atod(*Fields[1]),420.,6500.);
                 const double Yaw=FMath::DegreesToRadians(FMath::Clamp(FCString::Atod(*Fields[3]),-22.,22.));
-                Eye=FVector(Distance*FMath::Cos(Yaw),Distance*FMath::Sin(Yaw),
+                Eye=FVector((bRearPhoto?-1.:1.)*Distance*FMath::Cos(Yaw),Distance*FMath::Sin(Yaw),
                     FMath::Clamp(FCString::Atod(*Fields[2]),24.,360.));
                 Target.Z=FMath::Clamp(FCString::Atod(*Fields[4]),10.,155.);
                 CamFocal=FMath::Clamp(FCString::Atof(*Fields[5]),20.f,285.f);

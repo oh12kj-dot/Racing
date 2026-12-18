@@ -2950,6 +2950,22 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
     return true;
 }
 
+void FRoadCarGrid::SetPhotoSubject(int32 Index)
+{
+    if(PhotoSubject==Index) return;
+    PhotoSubject=Index;
+    for(int32 Slot=0;Slot<Cars.Num();++Slot)
+    {
+        const FCar& Car=Cars[Slot];
+        if(auto* Shell=Car.Shell.Get())
+        {
+            auto* Owner=Shell->GetOwner();
+            const bool Hidden=Car.bWithdrawn || (PhotoSubject!=INDEX_NONE && Slot!=PhotoSubject);
+            if(Owner->IsHidden()!=Hidden) Owner->SetActorHiddenInGame(Hidden);
+        }
+    }
+}
+
 void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording& Recording,int64 Frame,int64 Next,double Alpha)
 {
     if(!Cars.IsValidIndex(Index)) return;
@@ -2959,9 +2975,10 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
     auto* Root=Car.Shell.Get();
     if(!Root) return;
     auto* Owner=Root->GetOwner();
-    const bool Hidden=A.Status[Index].run_state==SIM_RUN_WITHDRAWN;
+    Car.bWithdrawn=A.Status[Index].run_state==SIM_RUN_WITHDRAWN;
+    const bool Hidden=Car.bWithdrawn || (PhotoSubject!=INDEX_NONE && Index!=PhotoSubject);
     if(Owner->IsHidden()!=Hidden) Owner->SetActorHiddenInGame(Hidden);
-    if(Hidden) return;
+    if(Car.bWithdrawn) return;
     Root->SetWorldTransform(Body);
     double Steer=0.;
     for(int K=0;K<4;++K)
