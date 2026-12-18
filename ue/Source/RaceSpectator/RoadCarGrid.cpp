@@ -2866,7 +2866,23 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             if(!WindowFilm) return false;
             WindowFilm->SetScalarParameterValue(TEXT("SideGlassOpacity"),Id==1||Id==3?.486f:.461f);
             Body.Glass.Install(Owner,WindowFilm)->SetCastShadow(false);
-            Body.Optics.Polycarbonate.Install(Owner,FrontCover?FrontCover:Glazing)->SetCastShadow(false);
+            UMaterialInterface* LensFinish=FrontCover?FrontCover:Glazing;
+            if(IsEuro(Id))
+            {
+                // These two low, long road-car covers are laminated over
+                // dark cassettes. The race optic's uniform environment glow
+                // made the whole aperture a white bowl in the axial shot.
+                // Reuse the cooked angular transmission material, keeping
+                // a narrow reflection at grazing angles and safe end caps.
+                if(auto* Laminate=UMaterialInstanceDynamic::Create(Glazing,Owner))
+                {
+                    Laminate->SetVectorParameterValue(TEXT("GlassTint"),Id==RoadFamily::Mc20?
+                        FLinearColor(.032f,.044f,.056f,1.f):FLinearColor(.036f,.045f,.054f,1.f));
+                    Laminate->SetScalarParameterValue(TEXT("SideGlassOpacity"),.337f);
+                    LensFinish=Laminate;
+                }
+            }
+            Body.Optics.Polycarbonate.Install(Owner,LensFinish)->SetCastShadow(false);
             Body.Optics.Garnet.Install(Owner,RearCover?RearCover:Glazing)->SetCastShadow(false);
             Body.Optics.Reflectors.Install(Owner,Reflector?Reflector:Surface)->SetCastShadow(false);
             Car.Stop=Body.Stop.Install(Owner,Surface);
