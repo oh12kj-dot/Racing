@@ -116,9 +116,11 @@ void ZrFrontFascia()
     // in depth and cross-section. Section joins are closed without decals.
     for(double S:{-1.,1.}) {
         const auto P=[&](int J,int K){
-            const double T=J/10., H=.006+.492*T;
-            const double A=.481+.123*T;
-            const auto Root=ZrMouth(S*A,H)-X*(3.15*T);
+            const double T=J/10., A=.481+.123*T;
+            // Start inside the painted sill; terminate inside the actual
+            // vane ellipse, not at a neighbouring approximate height.
+            const double H=T*(.44+.23*Sq(A));
+            const auto Root=ZrMouth(S*A,H)-X*(3.15*T)-Z*(.18+.30*T);
             const double W=FMath::Lerp(13.2,1.22,T),D=FMath::Lerp(13.7,2.9,T);
             switch(K) {
                 case 0: return Root;
