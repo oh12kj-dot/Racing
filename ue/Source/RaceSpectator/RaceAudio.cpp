@@ -3167,7 +3167,7 @@ bool FRaceAudio::DispatchTopics(int64 Frame,const FSimFrame& B,int32 Lead,uint32
     if(!Geometry || Corners.IsEmpty()) return false;
     const int32 Cars=FMath::Min(int32(B.CarCount),MaxCars);
     const auto Racing=[&B](int32 C){ return B.Status[C].run_state==SIM_RUN_RUNNING && B.Status[C].pit_phase==SIM_PIT_RACING; };
-    const auto Ready=[&](int32 T){ return Frame-TopicAt[T]>=90*SimFrameHz && TopicUses[T]<(T>=TopicCraft ? 7 : 4); };
+    const auto Ready=[&](int32 T){ return Frame-TopicAt[T]>=90*SimFrameHz && TopicUses[T]<(T>=TopicCraft ? 7 : 3); };   // never more uses than wordings: 3 for gap and recall, 7 for the talk
     const auto Go=[&](ECall Cue,int32 Topic,int32 Car,FParts Parts,int32 Corner,double Value)->bool
     {
         Parts.bYield=true; Parts.Topic=Topic;

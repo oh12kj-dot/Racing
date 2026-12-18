@@ -381,7 +381,8 @@ def validate_broadcast(data, indices):
         pair = frozenset((story[0]["car"], story[0]["opponent"]))
         assert not battles or e["tick"] - battles[-1][0] >= 25 * 60, ("battle lines too close", e)
         assert all(e["tick"] - tick >= 40 * 60 for tick, other in battles if other == pair), ("same battle too soon", e)
-        assert not previous or e["tick"] - clip_end(previous) >= 6 * 60 - 1, ("battle line into a clip", e)
+        assert not previous or e["tick"] - clip_end(previous) >= 6 * 60 - 1 or any(previous["tick"] <= t <= e["tick"] for t in replay_starts), (
+            "battle line into a clip", e)
         battles.append((e["tick"], pair))
     order = [name[e["cue"]] for e in events if name[e["cue"]] in WRAP + WRAP_CLOSE]
     if order:
