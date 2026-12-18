@@ -312,6 +312,8 @@ struct FGmRoadCoach
             }
     }
 
+    #include "RoadZr1Diffuser.inl"
+
     void DeckTile(double Q0,double Q1,double U0,double U1)
     {
         Surface(M,EPressFace::Deck,26,33,[&](int J,int K){
@@ -641,8 +643,9 @@ struct FGmRoadCoach
         {
             const double Y0=S*((Zr?6.62:52.9)+J*(Zr?12.84:11.1));
             const double Z0=Zr?23.0:18.9;
-            const double Q=Skin(-Tail,Y0/Body(-Tail).W,0.).X+1.5;
-            const double R=Zr?5.12:4.78;
+            const double U=Y0/Body(-Tail).W;
+            const double Q=Zr?ZrLowerPoint(U,.135).X+2.23:Skin(-Tail,U,0.).X+1.5;
+            const double R=Zr?5.36:4.78;
             M.Mouth({Q+.9,R+.58,Z0-R-.58,Z0+R+.58,Y0},{Q-.55,R,Z0-R,Z0+R,Y0},
                 {Q+9.,R-.25,Z0-R+.25,Z0+R-.25,Y0},Steel,.91);
         }
@@ -823,8 +826,7 @@ struct FGmRoadCoach
             // The broad C8 rear heat outlets cannot share the light-pair
             // separator: its old 0.61 cut fell through the hole, folding
             // the surrounding face. Partition each row by its own ports.
-            Bumper(false,{0.,.375,.455},{-1.,-.337,.337,1.},
-                {{0.,.127,.306,.115,0.,.51,3}});
+            Zr1Diffuser();
             Bumper(false,{.455,.718},{-1.,-.285,.285,1.},
                 {{-.713,.573,.208,.081,.09,.49,0},{.713,.573,.208,.081,-.09,.49,0}});
             Bumper(false,{.718,1.},{-1.,-.390,.390,1.},
