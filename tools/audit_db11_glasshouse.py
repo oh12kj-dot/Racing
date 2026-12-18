@@ -25,6 +25,7 @@ CFG=re.search(r'Bell\(\(Q\+([\d.]+)\)/([\d.]+)\)\*Ease\(\(-Q-20\.\)/36\.\)',SKIN
 CENTRE,WIDTH=map(float,CFG.groups())
 PINCH=float(re.search(r'([\d.]+)\*DbRearDraw;',SKIN)[1])
 POWER=float(re.search(r'1\.\+([\d.]+)\*DbRearDraw',SKIN)[1])
+CAP=float(re.search(r'Mc\?0\.:([\d.]+)\*Crown\*Bell',SKIN)[1])
 
 
 def sat(x): return min(1.,max(0.,x))
@@ -74,7 +75,7 @@ def body(q,u):
     return q,u*width,h
 
 
-def roof(q,u,new):
+def roof(q,u,new,cap=True):
     foot,top,h=rows(R,q)
     crown=(4.2+.68*bell((q-26.)/28.))*ease((q+174.)/24.)*ease((72.-q)/27.)
     run=ease((q+174.)/19.)*ease((72.-q)/20.)
@@ -84,17 +85,21 @@ def roof(q,u,new):
     w=rows(S,q)[0]
     side=copysign(1.,u)
     a=abs(u)
+    fade=sat((a-.72)/.087)
+    t=a/.72
+    lift=(CAP*crown*bell((q+116.)/43.)*ease((-q-20.)/36.)) if new and cap else 0.
+    lift*=t**3 if a<=.72 else 1.-3.*fade**2+2.*fade**3+(3.*.087/.72)*(fade-2.*fade**2+fade**3)
     if q<=-173.999 or q>=71.999:
         return body(q,foot*u/w)
     if a<=.72:
         t=a/.72; p=body(q,foot*u/w)
-        return lerp(p[0],q+curve*t*t,run),side*lerp(abs(p[1]),top*t,run),lerp(p[2],h-crown*t*t,run)
+        return lerp(p[0],q+curve*t*t,run),side*lerp(abs(p[1]),top*t,run),lerp(p[2],h-crown*t*t,run)+lift
     bond=body(q,side*foot/w)
     corner=tuple(lerp(x,y,run) for x,y in zip(body(q,side*.72*foot/w),(q+curve,side*top,h-crown)))
     t=(a-.72)/.28
     wing=.085*t+.915*t**(1.+POWER*pinch)
     bow=sin(pi*t)*run
-    return lerp(corner[0],bond[0],t),lerp(corner[1],bond[1],wing)+side*2.35*bow,lerp(corner[2],bond[2],t)+1.75*bow
+    return lerp(corner[0],bond[0],t),lerp(corner[1],bond[1],wing)+side*2.35*bow,lerp(corner[2],bond[2],t)+1.75*bow+lift
 
 
 def project(k,p):
@@ -110,6 +115,36 @@ def post(u):
     t=sat((u-C[0][0])/(C[-1][0]-C[0][0]))
     return lerp(C[0][1],C[-1][1],t)-.46*sin(pi*t)
 
+
+
+def silhouette():
+    # 14 additional outline points per frame, selected apart from the
+    # five pane targets. Coordinates are on the camera fit's 1042 canvas.
+    outline={
+        'db_side':((369,309),(397,291),(429,276),(464,263),(496,253),(527,248),(564,245),
+                   (600,247),(640,249),(678,253),(720,258),(759,264),(799,272),(836,282)),
+        'db_hold':((379,284),(408,268),(441,255),(473,249),(511,247),(553,246),(599,246),
+                   (637,249),(672,254),(703,262),(742,274),(770,286),(799,298),(823,309)),
+    }
+    # Bin contour predictions once per view. Use the same fit and support
+    # for all three versions; resolution is enough to detect ~2px regression.
+    for k,obs in outline.items():
+        out=[]
+        for stage in range(3):
+            sky=[1e8]*1043
+            for j in range(985):
+                q=-174.+.25*j
+                for i in range(58):
+                    u=min(1.,-1.+.035*i)
+                    x,y=mul(project(k,roof(q,u,stage>0,stage==2)),1042./1320.)
+                    xi=round(x)
+                    if 0<=xi<len(sky):
+                        sky[xi]=min(y,sky[xi])
+            r=[sky[x]-y for x,y in obs]
+            assert max(r)<100.
+            out.append(sqrt(dot(r,r)/len(r)))
+        print(k,'held-aside whole roof RMS old/width-only/crowned:',*(round(y,2) for y in out))
+        assert out[2]<out[0]+.55
 
 def z_at_xy(x,y,new):
     q=x
@@ -191,6 +226,7 @@ def main():
         assert norm(sub(roof(q,-1.,True),roof(q,-1.,False)))<1e-9
     assert all(roof(q,-u,True)==roof(q,-u,False) for q in (-20.,-5.,15.,35.,72.) for u in (.3,.71,.76,.95))
     helmet()
+    silhouette()
 
 
 if __name__=='__main__':
