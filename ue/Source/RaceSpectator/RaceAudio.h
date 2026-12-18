@@ -294,7 +294,7 @@ private:
         bool bActive=false, bDecided=false, bPlayed=false;
         double Start=0., End=0., SwapT=0., Live=0., V0=0.;
         int32 Car=INDEX_NONE, Opp=INDEX_NONE, Wording=-1, Outcome=1;
-        int32 Cue=-1;
+        int32 Cue=-1, Frames=0, LastDrop=0; double LastPicture=0.;
     } ReplayVoice;
     void DispatchReplay(const FSimRecording& Rec,int64 I,double PictureSeconds);
     bool DispatchTopics(int64 Frame,const FSimFrame& B,int32 Lead,uint32 LapNow);

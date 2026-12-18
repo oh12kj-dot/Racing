@@ -32,7 +32,7 @@ def read(path, end):
         token = line.split(maxsplit=1)
         if not token or token[0] not in {"voice_cast", "voice_story", "voice_fact", "voice_filler", "voice_note", "voice_compose", "voice_vis",
                                          "voice_insert", "voice_bio", "voice_where", "voice_corner", "voice_yield", "voice_topic",
-                                         "voice_replay", "voice_history_reset"}:
+                                         "voice_replay", "voice_replay_end", "voice_history_reset"}:
             continue
         event = {k: float(v) if "." in v else int(v) for k, v in FIELDS.findall(line)}
         if token[0] == "voice_cast" and event.get("replay", 0):
@@ -298,10 +298,16 @@ def validate_broadcast(data, indices):
     incidents, spoken, last_minor, last_hot, last_fill = [], {}, None, None, None
     contacts, yellows, inserts = {}, set(), []
     radio_ids = {indices[n] for n in INSERT_RADIO}
+    # A replay on air stops the live clip (the mixer is reset); a clip ends there, not at its nominal length.
+    replay_starts = sorted(r["live"] * 60 for r in data["voice_replay"])
+
+    def clip_end(clip):
+        end = clip["tick"] + clip["samples"] / 800
+        return min([end] + [t for t in replay_starts if clip["tick"] <= t < end])
     for previous, e in zip([None] + events, events):
         cue, tick, car = name[e["cue"]], e["tick"], e["car"]
         if e["cue"] >= indices["CastSpin"] and previous:
-            assert previous.get("yield", 0) or previous["tick"] + previous["samples"] / 800 <= tick + 1, ("new call cut a clip", e)
+            assert previous.get("yield", 0) or clip_end(previous) <= tick + 1, ("new call cut a clip", e)
         if cue in INCIDENT_CUES:
             kind, window = INCIDENT_CUES[cue]
             assert any(n["car"] == car and n["kind"] == kind and 0 <= tick - n["tick"] <= window * 60
@@ -373,7 +379,7 @@ def validate_broadcast(data, indices):
         pair = frozenset((story[0]["car"], story[0]["opponent"]))
         assert not battles or e["tick"] - battles[-1][0] >= 25 * 60, ("battle lines too close", e)
         assert all(e["tick"] - tick >= 40 * 60 for tick, other in battles if other == pair), ("same battle too soon", e)
-        assert not previous or e["tick"] - (previous["tick"] + previous["samples"] / 800) >= 6 * 60 - 1, ("battle line into a clip", e)
+        assert not previous or e["tick"] - clip_end(previous) >= 6 * 60 - 1, ("battle line into a clip", e)
         battles.append((e["tick"], pair))
     order = [name[e["cue"]] for e in events if name[e["cue"]] in WRAP + WRAP_CLOSE]
     if order:

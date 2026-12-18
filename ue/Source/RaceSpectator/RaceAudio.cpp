@@ -1972,7 +1972,7 @@ void FRaceAudio::ResetSpeech()
     DropPendingPass(-1,TEXT("reset"));
     ClipEndedAt=LastPassClassAt=-3600; bClipSeen=false;
     PendingIncident={};
-    ClipEndFrame=-1; QueuedVoice=nullptr; LastOnAirBattleAt=-36000; OnAirBattleSaid.Reset();
+    ClipEndFrame=-1; QueuedVoice=nullptr;
     Wants.Reset(); Asks.Reset(); Lock={}; Speaking={}; bLastOffAir=false; PitCar=INDEX_NONE; PitAt=ThirdTick=0;
     for(int32 C=0;C<MaxCars;++C) { IncidentSpokenAt[C]=BackAt[C]=-36000; SpokenPosition[C]=0; }
     LastIncidentAt=LastHotAt=LastFillAt=-3600; bFinishHeard=false; WrapStage=0;
@@ -2127,6 +2127,7 @@ void FRaceAudio::ResetBroadcastHistory()
     FMemory::Memzero(BroadcastTakeUse);
     RecentBroadcastLines.Reset();
     PassNotes.Reset(); GapSample.Reset(); bTallySaid=false; bYieldable=false;
+    LastOnAirBattleAt=-36000; OnAirBattleSaid.Reset();   // the pacing of battle lines survives a replay (it is not a rewind)
     for(auto& T:TopicAt) T=-36000;
     for(auto& T:CornerKindAt) T=-36000;
     FMemory::Memzero(TopicUses); FMemory::Memzero(CornerUses);
@@ -3025,9 +3026,9 @@ void FRaceAudio::SetReplay(const FBroadcastReplay::FClip* Shown,double LiveSecon
     const bool bOn=Shown && !bRecap;
     if(!bOn)
     {
-        if(ReplayVoice.bActive && ReplayVoice.bPlayed && Busy(int64(ReplayVoice.V0*SimFrameHz)+1) && Shown==nullptr &&
-            (!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty()))
-            VoiceTrace+=FString::Printf(TEXT("voice_replay_end live=%.2f cue=%d outcome=2\n"),LiveSeconds,ReplayVoice.Cue);
+        if(ReplayVoice.bActive && (!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty()))
+            VoiceTrace+=FString::Printf(TEXT("voice_replay_end live=%.2f start=%.2f cue=%d played=%d frames=%d last_picture=%.2f v0=%.2f last_drop=%d recap=%d\n"),
+                LiveSeconds,ReplayVoice.Start,ReplayVoice.Cue,ReplayVoice.bPlayed,ReplayVoice.Frames,ReplayVoice.LastPicture,ReplayVoice.V0,ReplayVoice.LastDrop,bRecap);
         ReplayVoice.bActive=false;
         return;
     }
@@ -3044,6 +3045,7 @@ void FRaceAudio::DispatchReplay(const FSimRecording& Rec,int64 I,double PictureS
 {
     auto& R=ReplayVoice;
     Recording=&Rec;
+    ++R.Frames; R.LastPicture=PictureSeconds;
     if(!R.bDecided)
     {
         R.bDecided=true;
@@ -3090,7 +3092,7 @@ void FRaceAudio::DispatchReplay(const FSimRecording& Rec,int64 I,double PictureS
     FParts Parts; Parts.bNoCallout=true;
     const bool bSpoke=PlayComposed(ECall(R.Cue),3,I,INDEX_NONE,Parts);
     ForcedOpeningWording=INDEX_NONE;
-    if(bSpoke) R.bPlayed=true; else if(LastDropReason!=2) R.Outcome=1;
+    if(bSpoke) R.bPlayed=true; else { R.LastDrop=LastDropReason; if(LastDropReason!=2) R.Outcome=1; }
 }
 
 void FRaceAudio::SampleGap(int64 Frame,const FSimFrame& B)
