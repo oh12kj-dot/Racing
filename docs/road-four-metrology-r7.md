@@ -55,6 +55,23 @@ to force a metric. Mesh apertures must not overlap, hood/collar cannot
 hit wheel/hand/tyre envelopes and no whole-cabin light leaks should be
 hidden by crop. New geometry is not publishable until native gates clear.
 
+Treat these as comparison bands, not numbers adjustable to pass a build:
+- ZR1 side: after hub rescale, check the fork's two extent stations and
+  throat apex; flag if either tip differs from the reference by more
+  than 0.04 of wheelbase or the lower intake collapses into a slot.
+- DB11 near-axis: compare main grille/shell against 0.697 (working
+  allowable band 0.669–0.725) and aperture height/width against 0.212
+  (0.185–0.239). Retain a completely separate lower cooling slot.
+- Camaro: require a fully seated opening and no light line through the
+  shifter boot at the recorded positive or negative shift-stroke apex.
+  Only compare trim sizes/angles in a genuinely matched camera; the
+  two reference photos do not define OEM drawing coordinates.
+- MC20: with the same near-driver wheel-plane parallax, score the
+  active display and surrounding hood separately, not as one dark
+  rectangle. Both must clear the spokes/rim and remain below the
+  glass boundary. Do not treat a passenger/cropped frame as direct
+  evidence that the entire driver's display was visible.
+
 
 Run `python tools/road_r7_geometry_audit.py` for the independent math
 gate. Median or isolated photos cannot replace the native checks. This
