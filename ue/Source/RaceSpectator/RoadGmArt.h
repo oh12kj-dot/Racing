@@ -112,6 +112,8 @@ struct FGmRoadCoach
                        +.95*Ease((.29-V)/.23));
     }
     double DeckZ(double Q,double U) const { return DeckZ(Q,U,Q,U); }
+    #include "RoadZr1Fascia.inl"
+
     FVector Skin(double Q,double U,double V) const
     {
         // The face, wing and bonnet are samples of the same rounded end
@@ -141,8 +143,12 @@ struct FGmRoadCoach
         const double Side=F.W-5.*Sq(1.-V)+Shoulder*Sq(A)-Tuck;
         const double CamDraw=(!Zr && Front)?CamaroFormRun(Q)*CamaroFrontTuck(U,V)
             -2.45*Ease((Q-181.)/52.)*Bell((V-.734)/.063)*(1.-.4*Ease((A-.65)/.35)):0.;
-        return {Q-FMath::Sign(Q)*E*(Roll+Bay+Tray)-CamDraw,U*Side,
-            FMath::Lerp(Bottom(),DeckZ(Q,U,PressQ,PressU),V+Rise)};
+        // Front body, deck, lamp seat and inlet all sample this same drawn sheet.
+        // Replace (never add to) the old fourth-power end roll.
+        const bool Ztk=Zr && Front;
+        const double Draw=Ztk?ZrPressRun(Q)*ZrFaceDraw(A,V):FMath::Sign(Q)*E*(Roll+Bay+Tray)+CamDraw;
+        const double CapDrop=Ztk?ZrPressRun(Q)*Sq(V)*(9.7-6.9*Ease(A/.91)):0.;
+        return {Q-Draw,U*Side,FMath::Lerp(Bottom(),DeckZ(Q,U,PressQ,PressU),V+Rise)-CapDrop};
     }
     template<class F>
     void Surface(FMesh& D,EPressFace Face,int R,int C,F At,FColor Color,bool Loop=false)
@@ -167,20 +173,7 @@ struct FGmRoadCoach
             }
             else if(F.Kind==0 && F.W>.30)
             {
-                if(Zr)
-                {
-                    // ZTK grille top drops toward the nose centre. The
-                    // three body-colour webs remain physical skin.
-                    U*=.970+.028*V;
-                    const double V0=V;
-                    V+=.15*Sq(U)*(1.-Sq(V));
-                    // Exact ZTK near-axial paint-to-grille control: the
-                    // upper edge falls smoothly to the center. Sculpt the
-                    // port itself, not a second body-wide lamp depression.
-                    // Other openings and the entire lower lip stay fixed.
-                    V-=.40*Ease(1.-FMath::Abs(U)/.987)*Ease(V0);
-                }
-                else if(F.H>.12)
+                if(!Zr && F.H>.12)
                 {
                     // ZL1 1LE grille narrows toward its lower lip. This is
                     // the aperture wall, not a masked graphic.
@@ -652,8 +645,11 @@ struct FGmRoadCoach
             P.Z=Bottom()-2.5+1.9*Sq(U);
             return P;
         };
-        M.Patch(6,53,[&](int J,int K){return Under(K/26.-1.,1.-J/5.);},Carbon);
-        M.Patch(3,53,[&](int J,int K){return Under(K/26.-1.,0.)+Z*(J*.82);},Carbon);
+        if(Zr) ZrFrontSplitter();
+        else {
+            M.Patch(6,53,[&](int J,int K){return Under(K/26.-1.,1.-J/5.);},Carbon);
+            M.Patch(3,53,[&](int J,int K){return Under(K/26.-1.,0.)+Z*(J*.82);},Carbon);
+        }
         for(double S:{-1.,1.})
         {
             M.Loft({{Zr?-103.:-119.,3.8,Bottom()+.1,Bottom()+3.8,S*85.},
@@ -661,15 +657,18 @@ struct FGmRoadCoach
                 {Zr?83.:91.,2.7,Bottom()+.3,Bottom()+3.2,S*86.}},Carbon,.63,14);
             if(Zr)
             {
-                for(int J=0;J<2;++J)
-                {
-                    const double X0=Nose-21.-J*5.,Z0=21.+J*8.;
-                    M.Skin(4,12,[&](int K,double T){
-                        const double A=K/3.;
-                        return FVector(X0-26.*A+8.9*FMath::Cos(T)*(1.-.43*A),
-                            S*(86.+13.*A+FMath::Sin(T)*1.31),Z0+18.*A*A+.57*FMath::Sin(T));
-                    },Carbon);
-                }
+                // One continuous outboard ZTK blade, rooted on the actual
+                // side press. Fixed-coordinate stacked rods floated after
+                // the formerly flat radiator cheeks were swept aft.
+                M.Skin(19,14,[&](int J,double Angle) {
+                    const double T=J/18., C=.5-.5*FMath::Cos(Angle);
+                    const double Q=FMath::Lerp(Nose,173.8,T);
+                    const auto Root=Skin(Q,S,.092+.107*T*T);
+                    const double Width=4.6+6.8*Ease(T/.71)-2.0*Ease((T-.74)/.26);
+                    return Root + S*Y*(-.48+Width*C)
+                         + X*((1.-T)*2.4*C-1.8*T*C)
+                         + Z*(C*(1.1+7.1*Sq(T))+.44*FMath::Sin(Angle));
+                },Carbon);
             }
             else
             {
@@ -889,9 +888,7 @@ struct FGmRoadCoach
     {
         if(Zr)
         {
-            Bumper(true,{0.,.11,.91,1.},{-1.,-.568,.568,1.},
-                {{-.780,.518,.173,.263,-.34,.46,0},{0.,.466,.551,.320,0.,.46,0},
-                 {.780,.518,.173,.263,.34,.46,0}});
+            ZrFrontFascia();
             // The broad C8 rear heat outlets cannot share the light-pair
             // separator: its old 0.61 cut fell through the hole, folding
             // the surrounding face. Partition each row by its own ports.
