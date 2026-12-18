@@ -396,10 +396,10 @@ struct FGmRoadCoach
         }
     }
 
-    const double FrontFoot=Zr?94.:68.;
+    const double FrontFoot=Zr?94.:62.;
     const double RearFoot=Zr?-151.:-157.;
-    const double FrontRoof=Zr?23.:14.;
-    const double RearRoof=Zr?-53.:-73.;
+    const double FrontRoof=Zr?23.:10.;
+    const double RearRoof=Zr?-53.:-83.;
     const double Roof=Zr?122.62:132.84;
     const double RoofW=Zr?57.2:61.2;
     FVector GlassPlane(bool Front,double T,double U) const
@@ -460,19 +460,27 @@ struct FGmRoadCoach
                 return FVector(Q,FMath::Lerp(A.Y,B.Y,U)+S*Bulge,
                     FMath::Lerp(A.Z,B.Z,U)+(DeckZ(Q,S*Belt)-FMath::Lerp(GlassPlane(false,0.,S).Z,GlassPlane(true,0.,S).Z,U))*(1.-H));
             };
-            auto SidePiece=[&](FMesh& Part,double A,double B,double L,double H,FColor Color) {
+            auto Bound=[&](int I,double H) {
+                const double R=Zr ? .274+.18*Sq(H-.67)+.19*Sq(1.-H) :
+                    .110+.17*Bell((H-.89)/.31)+.240*Sq(1.-H);
+                const double F=(Zr?.908:.922)-.051*Sq(H-.56);
+                const double P=(Zr?.458:.404)+.030*(H-.50);
+                switch(I) {case 0:return 0.; case 1:return R; case 2:return P-.026;
+                    case 3:return P+.026; case 4:return F; default:return 1.;}
+            };
+            auto SidePiece=[&](FMesh& Part,int A,int B,double L,double H,FColor Color) {
                 Part.Patch(21,27,[&](int J,int K){
-                    return SideAt(FMath::Lerp(L,H,J/20.),FMath::Lerp(A,B,(S>0.?26-K:K)/26.));
+                    const double V=FMath::Lerp(L,H,J/20.);
+                    return SideAt(V,FMath::Lerp(Bound(A,V),Bound(B,V),(S>0.?26-K:K)/26.));
                 },Color);
             };
-            const double Rear=Zr?.375:.275,Front=.931,Post=Zr?.466:.421;
-            SidePiece(M,0.,Rear,0.,1.,Paint);
-            SidePiece(M,Front,1.,0.,1.,Paint);
-            SidePiece(M,Rear,Front,0.,.085,Black);
-            SidePiece(M,Rear,Front,.947,1.,Paint);
-            SidePiece(M,Post-.035,Post+.035,.085,.947,Black);
-            SidePiece(Glass,Rear,Post-.035,.085,.947,Ice);
-            SidePiece(Glass,Post+.035,Front,.085,.947,Ice);
+            SidePiece(M,0,1,0.,1.,Paint);
+            SidePiece(M,4,5,0.,1.,Paint);
+            SidePiece(M,1,4,0.,.085,Black);
+            SidePiece(M,1,4,.947,1.,Paint);
+            SidePiece(M,2,3,.085,.947,Black);
+            SidePiece(Glass,1,2,.085,.947,Ice);
+            SidePiece(Glass,3,4,.085,.947,Ice);
             MirrorAssembly(M,Zr?0:2,SideAt(.06,.88),S,Zr?Paint:Black);
             // Upholstered door case with upper sill, sculpted hand rest,
             // silver pull and perforated forward speaker insert.
@@ -773,6 +781,21 @@ inline FMesh GmRoadReadout(int Gear,int Band,bool Zr)
             }
             const double T=UE_DOUBLE_PI*(-.72+1.44*Sat(Band/18.));
             Bar(H+.4*FMath::Sin(T),.4*FMath::Cos(T),H+3.65*FMath::Sin(T),3.74*FMath::Cos(T),.29,Hot);
+        }
+    }
+    if(!Zr)
+    {
+        for(int K=0;K<4;++K)
+        {
+            const double U=(K-1.5)*2.33,V=4.26;
+            for(int J=0;J<9;++J)
+            {
+                const double A=UE_DOUBLE_PI*(-.87+J*.204),B=A+.115;
+                Bar(U+.83*FMath::Sin(A),V+.83*FMath::Cos(A),
+                    U+.83*FMath::Sin(B),V+.83*FMath::Cos(B),.116,Ice);
+            }
+            const double T=K==0?-.43:K==1?.23:K==2?-.11:.18;
+            Bar(U,V,U+.65*FMath::Sin(T),V+.63*FMath::Cos(T),.14,Hot);
         }
     }
     static constexpr int Bits[10]={63,6,91,79,102,109,125,7,127,111};
