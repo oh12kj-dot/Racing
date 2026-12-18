@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "CornerTable.h"
 #include "RoadSportRoster.h"
 #include "RaceDirector.h"
 
@@ -205,6 +206,18 @@ private:
         uint32 RaceLaps,TConstArrayView<SimPassEvent> Passes);
     void Dispatch(const FSimRecording& Rec,int64 From,int64 To,int64 Finish,int32 Cabin);
     const FTrackGeometry* Geometry=nullptr;
+    TArray<RaceCorners::FCorner> Corners; // docs/commentary-phase456.md 2.1
+    const FSimRecording* Recording=nullptr; // set by DispatchSpeech: the evidence of a pass looks back up to 12 s
+    struct FPassEvidence
+    {
+        bool bValid=false;
+        int64 SwapTick=-1; double SwapS=-1.;
+        int32 Corner=0, Part=0, Side=0;        // Part: 0 straight, 1 entry, 2 exit. Side: 0 none, 1 inside, 2 outside
+        double SideM=0., BrakeC=-1., BrakeO=-1., ExitDv=-1000., TowGap=-1.;
+        bool bThrottle=false, bInline=false;
+        int32 Why=0;                           // 0 none, 1 brake, 2 exit, 3 tow
+    };
+    FPassEvidence GatherPassEvidence(int32 Car,int32 Opp,int64 Frame) const;
     TMap<FIntPoint,TArray<int32>> Cells;
     TArray<FPatch> Patches;
     TArray<FAcousticWall> AcousticWalls;

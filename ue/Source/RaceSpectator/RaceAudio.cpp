@@ -215,6 +215,7 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
         return;
     }
     Geometry=Track.Stations.Num()>1 ? &Track : nullptr;
+    Corners=RaceCorners::Build(Track);
     if(Geometry)
     {
         Stands[0]=Track.ToUe(3937.,-32.,5.0); Stands[1]=Track.ToUe(4020.,-32.,5.0);
@@ -588,6 +589,8 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
     // listener changes can reset the mixer without moving the replay back.
     if(I+SimFrameHz<LatestSpeechFrame)
     {
+        if(!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty())
+            VoiceTrace+=FString::Printf(TEXT("voice_history_reset tick=%lld latest=%lld reason=1\n"),I,LatestSpeechFrame);
         ResetRadioFactHistory();
         ResetBroadcastHistory();
         LatestSpeechFrame=I;
@@ -1625,6 +1628,9 @@ void FRaceAudio::LoadExtraSpeech(const FString& Assets)
     int64 Bytes=0;
     for(const TArray<FCastClip>* Set:{&Bank,&CalloutNumbers,&CalloutSurnames,&Replies,&Numbers,&CastSlots,&BioPresenter,&BioNote})
         for(const FCastClip& V:*Set) Bytes+=V.PCM.Num()*int64(sizeof(int16));
+    for(const RaceCorners::FCorner& C:Corners)
+        VoiceTrace+=FString::Printf(TEXT("voice_corner id=%d s0=%.1f s1=%.1f apex=%.1f dir=%d turn_deg=%.1f min_r=%.0f kind=%d\n"),
+            C.Id,C.S0,C.S1,C.Apex,C.Dir,C.TurnDeg,C.MinR,int32(C.Kind));
     VoiceTrace+=FString::Printf(TEXT("voice_extra base=%d wordings=%d crew_clips=%d callouts=%d replies=%d numbers=%d bio=%d/%d bio_long=%d bytes=%lld\n"),
         Base,Loaded,Crews,Called,Replied,Counted,BioParts,BioNotes,BioLong,Bytes);
 }
@@ -2640,8 +2646,98 @@ void FRaceAudio::TraceFact(int64 Frame,ECall Cue,int32 Car,int32 Slot,double Val
         VoiceTrace+=FString::Printf(TEXT("voice_compose tick=%lld cue=%d car=%d slot=%d value=%.3f\n"),Frame,int32(Cue),Car+1,Slot,Value);
 }
 
+FRaceAudio::FPassEvidence FRaceAudio::GatherPassEvidence(int32 Car,int32 Opp,int64 Frame) const
+{
+    // docs/commentary-phase456.md 2.2 and 2.3: everything is read back from the recording.
+    FPassEvidence E;
+    if(!Recording || !Geometry || Corners.IsEmpty() || Frame<1 || Frame>=Recording->NumPublished()) return E;
+    const double L=Geometry->Length;
+    const auto St=[&](int64 F,int32 C)->const SimCarStatus&{ return Recording->Get(F).Status[C]; };
+    const auto Ahead=[&](int64 F)
+    {
+        const auto& C=St(F,Car); const auto& O=St(F,Opp);
+        if(C.laps!=O.laps) return C.laps>O.laps;
+        return Geometry->Delta(O.s,C.s)>0.;
+    };
+    const int64 Floor=FMath::Max<int64>(0,Frame-12*SimFrameHz);
+    int64 Swap=-1;
+    for(int64 F=Frame;F>=Floor;--F) if(!Ahead(F)) { Swap=F+1; break; }
+    if(Swap<0 || Swap>Frame) return E;
+    E.bValid=true; E.SwapTick=Swap; E.SwapS=St(Swap,Car).s;
+    // Zone of the swap: entry [s0-150, apex], exit (apex, s1+150]; the nearer apex wins an overlap.
+    const double Ss=E.SwapS; int32 Best=INDEX_NONE; double BestD=1.e9;
+    for(int32 K=0;K<Corners.Num();++K)
+    {
+        const auto& C=Corners[K];
+        const double Da=Geometry->Delta(C.Apex,Ss);          // + after the apex
+        const double Ds0=Geometry->Delta(C.S0-RaceCorners::ApproachM,Ss);
+        const double De=Geometry->Delta(C.S1+RaceCorners::ExitM,Ss);
+        const bool bEntry=Da<=0. && Ds0>=0., bExit=Da>0. && De<=0.;
+        if((bEntry || bExit) && FMath::Abs(Da)<BestD) { BestD=FMath::Abs(Da); Best=K; E.Part=bEntry ? 1 : 2; }
+    }
+    if(Best!=INDEX_NONE)
+    {
+        const auto& C=Corners[Best]; E.Corner=C.Id;
+        const double D=(St(Swap,Car).t-St(Swap,Opp).t)*C.Dir;
+        E.SideM=D; E.Side=D>=.8 ? 1 : (D<=-.8 ? 2 : 0);
+    }
+    // The corner before the swap point, for the exit and tow evidence.
+    int32 Prev=INDEX_NONE; double PrevD=1.e9;
+    for(int32 K=0;K<Corners.Num();++K)
+    {
+        const double D=Geometry->Delta(Corners[K].S1,Ss);
+        if(D>=0. && D<PrevD) { PrevD=D; Prev=K; }
+    }
+    const auto CrossFrame=[&](int32 C,double S)->int64
+    {
+        for(int64 F=Swap;F>=Floor;--F) if(Geometry->Delta(S,St(F,C).s)<0.) return F+1;
+        return -1;
+    };
+    if(Prev!=INDEX_NONE && PrevD<=450.)
+    {
+        const int64 FC=CrossFrame(Car,Corners[Prev].S1), FO=CrossFrame(Opp,Corners[Prev].S1);
+        if(FC>=0 && FO>=0 && FC<=Recording->NumPublished()-1)
+        {
+            E.ExitDv=St(FC,Car).speed_mps-St(FO,Opp).speed_mps;
+            E.TowGap=double(FC-FO)/SimFrameHz;
+        }
+    }
+    if(Best!=INDEX_NONE && E.Part==1)
+    {
+        const auto& C=Corners[Best];
+        const auto FirstBrake=[&](int32 Who)->double
+        {
+            double At=-1.;
+            for(int64 F=Swap;F>=Floor;--F)
+            {
+                const double Ds=Geometry->Delta(C.S0-300.,St(F,Who).s);
+                if(Ds<0.) break;
+                if(Geometry->Delta(C.Apex,St(F,Who).s)>0.) continue;
+                if(Recording->Get(F).Pedals[Who].brake>=.3) At=St(F,Who).s;
+            }
+            return At;
+        };
+        E.BrakeC=FirstBrake(Car); E.BrakeO=FirstBrake(Opp);
+    }
+    E.bThrottle=true;
+    for(int64 F=FMath::Max<int64>(0,Swap-2*SimFrameHz);F<Swap;++F)
+        if(Recording->Get(F).Pedals[Car].throttle<.95 || Recording->Get(F).Pedals[Opp].throttle<.95) { E.bThrottle=false; break; }
+    const int64 Before=FMath::Max<int64>(0,Swap-SimFrameHz);
+    E.bInline=FMath::Abs(St(Before,Car).t-St(Before,Opp).t)<1.2;
+    if(Best!=INDEX_NONE && E.Part==1 && E.BrakeC>=0. && E.BrakeO>=0. && Geometry->Delta(E.BrakeC,E.BrakeO)>=8.) E.Why=1;
+    else if(((Best!=INDEX_NONE && E.Part==2) || (Best==INDEX_NONE && Prev!=INDEX_NONE && PrevD<=400.)) && E.ExitDv>=1.5) E.Why=2;
+    else if(Best==INDEX_NONE && E.TowGap>=0. && E.TowGap<=.6 && E.ExitDv<1.5 && E.ExitDv>-999. && E.bThrottle && E.bInline) E.Why=3;
+    return E;
+}
+
 bool FRaceAudio::PlayPass(int32 Car,int32 Opp,int64 Frame,const FSimFrame& B,double GapSeconds)
 {
+    if(!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty())
+    {
+        const FPassEvidence E=GatherPassEvidence(Car,Opp,Frame);
+        VoiceTrace+=FString::Printf(TEXT("voice_where tick=%lld car=%d opp=%d valid=%d swap_tick=%lld swap_s=%.1f corner=%d part=%d side=%d d_m=%.2f brake_c=%.1f brake_o=%.1f exit_dv=%.2f tow_gap=%.2f thr_ok=%d inline=%d why=%d\n"),
+            Frame,Car+1,Opp+1,E.bValid,E.SwapTick,E.SwapS,E.Corner,E.Part,E.Side,E.SideM,E.BrakeC,E.BrakeO,E.ExitDv,E.TowGap,E.bThrottle,E.bInline,E.Why);
+    }
     const uint32 Position=B.Status[Car].position;
     if(Position<=3)
         return PlaySpeech(HotOr(ECall::CastPassFrontHot,ECall::CastPassFront,GapSeconds<(RacePhase==EPhase::Closing ? .9 : .6),Frame),2,Frame,Car,0,Opp);
@@ -3136,6 +3232,7 @@ void FRaceAudio::DispatchWrapUp(int64 Frame,const FSimFrame& A,const FSimFrame& 
 void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int64 Finish,int32 Cabin,
     uint32 RaceLaps,TConstArrayView<SimPassEvent> Passes)
 {
+    Recording=&Rec;
     if(To<=From) return;
     ScanHistory(Rec,From);
     const double Length=Geometry ? Geometry->Length : 0.;
