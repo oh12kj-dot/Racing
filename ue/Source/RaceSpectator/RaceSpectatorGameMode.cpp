@@ -4041,11 +4041,11 @@ void ARaceSpectatorGameMode::RecordOnAir(int64 Frame)
 {
 	const FShot& S = Director->Shot();
 	const auto& Before = OnAirRing[NewestOnAir >= 0 ? NewestOnAir % OnAirRingSize : 0];
-	if (RaceAudio.HasVoiceReport() && (NewestOnAir < 0 || Before.Car != S.Car || Before.Car2 != S.Car2 || Before.StartT != S.StartT))
+	if (RaceAudio.HasVoiceReport() && (NewestOnAir < 0 || Before.Car != S.Car || Before.Car2 != S.Car2 || Before.ObjectId != S.ObjectId || Before.StartT != S.StartT))
 	{
-		RaceAudio.TraceShot(Frame, S.Car, S.Car2, int32(S.Kind), S.Story);
+		RaceAudio.TraceShot(Frame, S.Car, S.Car2, S.ObjectId, int32(S.Kind), S.Story);
 	}
-	OnAirRing[Frame % OnAirRingSize] = {S.Car, S.Car2, S.Story, S.StartT, Frame};
+	OnAirRing[Frame % OnAirRingSize] = {S.Car, S.Car2, S.ObjectId, S.Story, S.StartT, Frame};
 	NewestOnAir = Frame;
 }
 

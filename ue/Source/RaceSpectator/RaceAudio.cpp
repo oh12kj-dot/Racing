@@ -2035,9 +2035,9 @@ void FRaceAudio::DirectorAsks(int64 Frame,FDirectorCall& Request,FDirectorLock& 
         OutLock={Lock.Car,Lock.Car2,double(FMath::Max(Lock.Until,Frame+1))/SimFrameHz};
 }
 
-void FRaceAudio::TraceShot(int64 Frame,int32 Car,int32 Car2,int32 Kind,const FString& Story)
+void FRaceAudio::TraceShot(int64 Frame,int32 Car,int32 Car2,int32 ObjectId,int32 Kind,const FString& Story)
 {
-    VoiceTrace+=FString::Printf(TEXT("voice_shot tick=%lld car=%d car2=%d kind=%d story=%s\n"),Frame,Car+1,Car2+1,Kind,*Story.Replace(TEXT(" "),TEXT("_")));
+    VoiceTrace+=FString::Printf(TEXT("voice_shot tick=%lld car=%d car2=%d object=%d kind=%d story=%s\n"),Frame,Car+1,Car2+1,ObjectId+1,Kind,*Story.Replace(TEXT(" "),TEXT("_")));
 }
 
 void FRaceAudio::TraceHitch(int64 Frame,int32 Span)

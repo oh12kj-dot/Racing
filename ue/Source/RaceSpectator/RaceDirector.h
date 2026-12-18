@@ -41,21 +41,29 @@ struct FDirectorTraffic
 	bool bPitCrewReady = false; // a fixed service-side view is available
 };
 
-/** Screen match (docs/screen-match.md): the commentary wants to talk about a car that is not on air. */
+/** Screen match (docs/screen-match.md): the commentary wants to talk about a car that is not on air.
+ * E1: Also supports spectators and objects (pit crew, carts, barriers) via ObjectId.
+ * ObjectId > 10000: spectator/object ID (e.g., pit crew member, event banner)
+ * ObjectId < 0: invalid (INDEX_NONE)
+ */
 struct FDirectorCall
 {
-	int32 Car = INDEX_NONE;
-	int32 Car2 = INDEX_NONE;
+	int32 Car = INDEX_NONE;   // main subject (car id or spectator/object id)
+	int32 Car2 = INDEX_NONE;  // second subject (pair calls)
+	int32 ObjectId = INDEX_NONE; // for spectator/object calls: the object being named
 	double Score = 0.0;
 	bool bUrgent = false;
 	int32 Id = 0;
 };
 
-/** A sentence about these cars is being spoken: until UntilT no cut may lose them. */
+/** A sentence about these cars/spectators is being spoken: until UntilT no cut may lose them.
+ * E1: Also locks on spectator/object ids.
+ */
 struct FDirectorLock
 {
 	int32 Car = INDEX_NONE;
 	int32 Car2 = INDEX_NONE;
+	int32 ObjectId = INDEX_NONE; // spectator/object being locked
 	double UntilT = 0.0;
 };
 
@@ -108,6 +116,7 @@ struct FShot
 	FString Reason;
 	// Director v1 (defaults in v0).
 	int32 Car2 = INDEX_NONE; // second car to keep in frame (trackside)
+	int32 ObjectId = INDEX_NONE; // spectator/object being shown
 	bool bWide = false;      // wide framing (packs, incidents)
 	FString Story;           // story id, e.g. "battle:3-7"
 	double Score = 0.0;      // the story's score at the cut

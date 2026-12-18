@@ -21,6 +21,7 @@ public:
 		FString Story;
 		int32 Car = INDEX_NONE;
 		int32 Car2 = INDEX_NONE;
+		int32 ObjectId = INDEX_NONE; // E1: spectator/object calls
 		double Base = 0.0;
 		bool bUrgent = false;     // unserved pass window (>= 65) or a fresh incident (>= 60)
 		bool bNoFatigue = false;  // a pass or incident window is open
@@ -91,10 +92,12 @@ private:
 	bool bHasShot = false;
 	bool bLastCounted = false;
 	bool bManual = false;
-	int32 LockedA = INDEX_NONE, LockedB = INDEX_NONE; // locked cars the shot on air holds, this frame
-	bool Keeps(int32 Car, int32 Car2) const
+	int32 LockedA = INDEX_NONE, LockedB = INDEX_NONE, LockedObject = INDEX_NONE; // objects the shot on air holds, this frame
+	bool Keeps(int32 Car, int32 Car2, int32 Obj = INDEX_NONE) const
 	{
-		return (LockedA == INDEX_NONE || LockedA == Car || LockedA == Car2) && (LockedB == INDEX_NONE || LockedB == Car || LockedB == Car2);
+		return (LockedA == INDEX_NONE || LockedA == Car || LockedA == Car2 || LockedA == Obj)
+			&& (LockedB == INDEX_NONE || LockedB == Car || LockedB == Car2 || LockedB == Obj)
+			&& (LockedObject == INDEX_NONE || LockedObject == Car || LockedObject == Car2 || LockedObject == Obj);
 	}
 	EStory CurrentKind = EStory::Leader;
 	double StoryStartT = 0.0;

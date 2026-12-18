@@ -195,5 +195,13 @@
 
 ---
 
+## D の正規パッケージ
+- `tools/ue_build/build_dist.ps1 -SkipBlender -NoMirror` 成功、QA アーカイブ
+  `target/app1/package_Shipping_8c3a0aae4f144423b2450c9b18504f73/Windows`。
+- `dist/RaceSpectator` へのミラー完了（`SOURCE_COMMIT.txt` = `8a168979`）。
+- `cargo test --release` 全合格。
+
+---
+
 # 提案 E: 観客・小物ディテール
 （未着手）

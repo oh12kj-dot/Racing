@@ -48,10 +48,17 @@ TArray<FRaceDirectorV1::FCandidate> FRaceDirectorV1::BuildCandidates(const FDire
 		C.Story = FString::Printf(TEXT("call:%d"), In.Request.Id);
 		C.Car = In.Request.Car;
 		C.Car2 = In.Request.Car2;
+		C.ObjectId = In.Request.ObjectId; // E1: spectator/object calls
 		C.Base = In.Request.Score;
 		C.bUrgent = In.Request.bUrgent;
 		C.bNoFatigue = true;
-		C.Reason = FString::Printf(TEXT("commentary car=%d"), C.Car);
+		C.Reason = FString::Printf(TEXT("commentary car=%d%s%s"), C.Car,
+			C.Car2 != INDEX_NONE ? TEXT(" car2=") : TEXT(""),
+			C.Car2 != INDEX_NONE ? *FString::FromInt(C.Car2) : TEXT(""));
+		if (C.ObjectId != INDEX_NONE)
+		{
+			C.Reason = FString::Printf(TEXT("commentary object=%d"), C.ObjectId);
+		}
 		Out.Add(MoveTemp(C));
 	}
 	if (In.FinishCar != INDEX_NONE)
@@ -421,7 +428,7 @@ void FRaceDirectorV1::Cut(const FDirectorInput& In, const FCandidate& C, double 
 {
 	const double T = In.T;
 	ECamKind Kind = KindFor(C, bSameStory, T);
-	const bool bLocked = LockedA != INDEX_NONE || LockedB != INDEX_NONE;
+	const bool bLocked = LockedA != INDEX_NONE || LockedB != INDEX_NONE || LockedObject != INDEX_NONE;
 	if (!bLocked && C.Kind != EStory::Call && C.Kind != EStory::Finish && !bSameStory && !bUrgent && !C.bSwapWindow && T >= HeliAfterS && T - LastAutoHeliT >= HeliMinGapS)
 	{
 		// Aerial establishing shot for the new story (see HeliAfterS/HeliMinGapS).
@@ -429,8 +436,10 @@ void FRaceDirectorV1::Cut(const FDirectorInput& In, const FCandidate& C, double 
 		LastAutoHeliT = T;
 	}
 	// Two locked cars, or a locked car that is only the second one, need the trackside pair framing.
-	if ((LockedA != INDEX_NONE && LockedB != INDEX_NONE) || (LockedA != INDEX_NONE && LockedA != C.Car)
-		|| (LockedB != INDEX_NONE && LockedB != C.Car))
+	// E1: Also handle locked objects (spectators, pit crew, etc.)
+	if ((LockedA != INDEX_NONE && LockedB != INDEX_NONE) || (LockedA != INDEX_NONE && LockedA != C.Car && LockedA != C.ObjectId)
+		|| (LockedB != INDEX_NONE && LockedB != C.Car && LockedB != C.ObjectId)
+		|| (LockedObject != INDEX_NONE && LockedObject != C.Car && LockedObject != C.Car2 && LockedObject != C.ObjectId))
 	{
 		Kind = ECamKind::Trackside;
 	}

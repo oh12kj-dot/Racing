@@ -37,10 +37,12 @@ struct FRaceIncidentNote
 struct FRaceAudioOnAir
 {
     int32 Car=INDEX_NONE, Car2=INDEX_NONE;
+    int32 ObjectId=INDEX_NONE; // E1: spectator/object being shown
     FString Story;
     double StartT=0.;
     int64 Frame=-1;
-    bool Shows(int32 Which) const { return Which>=0 && (Which==Car || Which==Car2); }
+    bool Shows(int32 Which) const { return Which>=0 && (Which==Car || Which==Car2 || Which==ObjectId); }
+    bool ShowsAny() const { return Car!=INDEX_NONE || Car2!=INDEX_NONE || ObjectId!=INDEX_NONE; }
 };
 
 class FRaceAudio
@@ -52,7 +54,7 @@ public:
     { Ring=Shown; NewestShot=Newest; Notes=InNotes; OnAir=ShotAt(Newest); }
     // Screen match (docs/screen-match.md): what the commentary asks of the director at a recording frame.
     void DirectorAsks(int64 Frame,FDirectorCall& Request,FDirectorLock& Lock) const;
-    void TraceShot(int64 Frame,int32 Car,int32 Car2,int32 Kind,const FString& Story);
+    void TraceShot(int64 Frame,int32 Car,int32 Car2,int32 ObjectId,int32 Kind,const FString& Story);
     void TraceHitch(int64 Frame,int32 Span);
     void Init(AActor* Owner,const FTrackGeometry& Track,const FString& Assets,const TArray<int32>& Styles,uint64 RaceSeed,bool bFormula=false,bool bRoad=false);
     void Update(const FSimRecording& Rec,double Time,double Dt,double Speed,bool bRunning,
@@ -72,7 +74,7 @@ public:
     FRaceSubtitleText CurrentSubtitle() const;
     bool CuePitComparison(bool bResult,int64 Frame,int32 Car);
     // Screen match (docs/screen-match.md): the cars the playing broadcast clip is about.
-    struct FSpeakingSubject { int32 Cue=INDEX_NONE, Car=INDEX_NONE, Car2=INDEX_NONE; int64 Start=-1; };
+    struct FSpeakingSubject { int32 Cue=INDEX_NONE, Car=INDEX_NONE, Car2=INDEX_NONE, ObjectId=INDEX_NONE; int64 Start=-1; };
     bool SpeakingSubject(FSpeakingSubject& Out) const;
     bool HasVoiceReport() const { return !VoiceReportPath.IsEmpty(); }
     void TraceVisibility(int64 Frame,double Dt,const FSpeakingSubject& S,bool bSeen,bool bSeen2,int32 ShotCar,int32 ShotCar2,int32 ShotKind);
