@@ -1,11 +1,17 @@
 # HANDOFF.md — 現在状態
 
+## 実況の抑揚（Chatterbox 化、2026-12-18、master 統合・配布版反映）
+
+- ユーザーは聞き比べの4番（Chatterbox 標準の声・抑揚強め）を選択。実況・解説・ピットリポーターの1008本中1007本を差し替え、無線は Kokoro のまま。作り方は `tools/ue_build/README-speech.md`、道具は `render_broadcast_intonation.py`。
+- 音声バンク: `C:\AI\tools\chatterbox\bank-2292-cb`（`build/race-speech-generated` にも反映）。元の Kokoro 版は `C:\AI\tools\kokoro\bank-2292`。
+- 配布: `dist/RaceSpectator`（`SOURCE_COMMIT.txt` = `db9e139e`）。起動確認と5周1レースの音声選択は正常。試聴用抜粋は `target/intonation-1218/sample-*.wav`。
+- 未確認・残り: 耳での確認は未実施。女性の実況（レースの約半分）は抑揚の幅が男性より小さい。改善計画の番号呼びかけ削減・ミックス調整は未着手（`target/commentary-sample/broadcast-parity-plan.md`）。
+
 ## ピット誤実況と国旗の修正、配布版反映（2026-12-18、master）
 
 - 修正: ピット中の車をコース外・スピンと判定しない。韓国の国旗を太極旗に、アメリカの国旗を縞とカントンに変更。
 - 検証: 8周×4レースでコース外判定 30〜35回→6〜11回、コース外の実況 計8回→2回（残る2回はピットと無関係の短いはみ出し）。記録は `target/pit-flags-1218/`。
 - 配布: `dist/RaceSpectator`（`SOURCE_COMMIT.txt` = `cf6fa4a1`、空・色味の変更 `461bc6fb` を含む）。起動確認は正常終了。デスクトップのショートカットをここへ切替。直前の版は `dist/RaceSpectator-racecraft-74f3d066`。
-- 抑揚の改善: Chatterbox の聞き比べサンプルを `target/commentary-sample/prosody/` に作成し、ユーザーの選択待ち。全体の改善案は `target/commentary-sample/broadcast-parity-plan.md`。
 
 ## フォトリアル調の空・大気・グレード（2026-12-18、master 統合・配布版反映）
 - 変更: `ue/Source/RaceSpectator/ClearSkyAppearance.h` — SkyLight 1.24、ExponentialHeightFog（density .016 / height falloff .22 / max opacity .80 / start 1200 cm / directional inscattering 暖色・exponent 6・start 8000 / sky-atmosphere 寄与を僅かに青へ）、VolumetricCloud の MID に coverage -.22 / density .008。`ue/Source/RaceSpectator/RaceSpectatorGameMode.cpp` の `AimCamera` カメラ PostProcess — Saturation 1.05、Contrast 1.05、Gain (1.01,1.0,.98)、FilmSlope .92 / Toe .56 / Shoulder .28、Bloom .85、Vignette .30、FilmGrain .08、Sharpen .25、AO .65 / radius 80。露出 -0.5 EV（`-SimAppExposureBias=` 可）とカクピット時の上書きは不変。雨天は `RaceRain::Configure` の上書きを維持。`-SimAppLegacyClearSky` は従来どおり適用しない。詳細は [docs/spectator-photoreal-grade.md](docs/spectator-photoreal-grade.md)。
