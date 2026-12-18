@@ -1208,6 +1208,12 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
             if(bAudibleVoice) { if(Speech==ESpeech::Radio) ++RadioSamples; else ++CommentarySamples; }
             if(ClipIndex>=ActiveVoice->PCM.Num()) { Clip=INDEX_NONE; ActiveVoice=nullptr; ClipPriority=0; StartQueued(); }
         }
+        if(FadeIndex<FadeOut.Num())
+        {
+            const float Ramp=1.f-float(FadeIndex)/float(FadeOut.Num());
+            const float Sig=FadeOut[FadeIndex++]*(1.f/32767.f)*FadeBase*SpeechGain*Ramp;
+            L+=Sig; R+=Sig; SpeechC+=Sig;
+        }
         const auto PCM=[&](float S)
         {
             const float D=S*.86f*Master;
@@ -1902,6 +1908,7 @@ void FRaceAudio::StartQueued()
 
 void FRaceAudio::ResetSpeech()
 {
+    FadeOut.Reset(); FadeIndex=0;
     Clip=INDEX_NONE; ClipIndex=0; ClipPriority=0; SpeechDuck=0.f; BroadcastBedPower=0.f;
     ActiveVoice=nullptr; TailVoice=nullptr; SquelchTailIndex=0; ClipGain=1.f; PendingParts={};
     StableLeader=CandidateLeader=Hazard=AnnouncedHazard=INDEX_NONE;
@@ -2420,7 +2427,18 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
     if(bCast && IsHot(Kind)) LastHotAt=Frame;
     // The previous line has ended on the recording's clock but not yet in the mixer: follow it, do not cut it.
     if(bCast && Clip>=0 && Frame>=ClipEndFrame) { QueuedVoice=Play; QueuedClip=Next; QueuedPriority=Priority; }
-    else { Clip=Next; ActiveVoice=Play; ClipIndex=0; ClipPriority=Priority; QueuedVoice=nullptr; }
+    else
+    {
+        // A call that replaces a clip still playing: let the old one die away over ~80 ms instead of a hard cut.
+        FadeIndex=0; FadeOut.Reset();
+        if(Clip>=0 && ActiveVoice && ClipIndex<ActiveVoice->PCM.Num())
+        {
+            const int32 N=FMath::Min(Rate/12,ActiveVoice->PCM.Num()-ClipIndex);
+            FadeOut.Append(ActiveVoice->PCM.GetData()+ClipIndex,N);
+            FadeBase=Speech==ESpeech::Radio ? .50f : .72f*ClipGain;
+        }
+        Clip=Next; ActiveVoice=Play; ClipIndex=0; ClipPriority=Priority; QueuedVoice=nullptr;
+    }
     if(bCast) { ClipEndFrame=Frame+(Play->PCM.Num()+Rate/SimFrameHz-1)/(Rate/SimFrameHz); ClipPriority=Priority; }
     LastCall=LastKind[Next]=Frame;
     if(BioLine) BroadcastLastName[Car]=Frame;   // the story names the driver: no callout for a while
