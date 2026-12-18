@@ -1,0 +1,206 @@
+#pragma once
+inline FHeroDriverPose EuroDriverRig(bool Mc)
+{
+    return Mc?FHeroDriverPose{{23.,-37.,74.},{-37.,-37.,102.},{-14.,-37.,59.},18.5}:
+              FHeroDriverPose{{27.,-37.,79.},{-34.,-37.,108.},{-10.,-37.,64.},19.0};
+}
+inline bool EuroRoadView(bool Mc,bool Passenger,FVector& Eye,FVector& Target)
+{
+    const auto R=EuroDriverRig(Mc);
+    Eye=R.Helmet+FVector(5.2,Passenger?74.:0.,.36);
+    Target={320.,Passenger?27.:Eye.Y,Mc?63.:70.};
+    return true;
+}
+namespace EuroRoad
+{
+    inline FVector Gauge(bool Mc) { return Mc?FVector(45.,-37.,81.):FVector(49.,-37.,88.); }
+    inline void RoundedPanel(FMesh& M,FVector C,double D,double W,double H,double Lean,FColor Edge,FColor Fill)
+    {
+        const auto At=[&](double A,double T,double Depth){return C+FVector(Depth+Lean*T*FMesh::Round(FMath::Sin(A),.31),
+            W*T*FMesh::Round(FMath::Cos(A),.32),H*T*FMesh::Round(FMath::Sin(A),.33));};
+        // perimeter facing the cabin, not a solid slab
+        M.Patch(4,44,[&](int J,int K){
+            return At(2.*PI*K/44.,1.-.035*J, D*(1.-J/3.));
+        },Edge,true);
+        M.Patch(4,44,[&](int J,int K){
+            return At(2.*PI*K/44.,.895*(1.-J/3.),.09);
+        },Fill,true);
+    }
+    inline void Chair(FMesh& M,bool Mc,double Y0)
+    {
+        const FColor Stitch=Mc?Blue:Lime;
+        const double Seat=Mc?35.:40.;
+        const double Back=Mc?91.:97.;
+        HeroRoad::Cushion(M,Y0,-19.,Seat,21.5,29.,!Mc);
+        M.Skin(24,28,[&](int J,double A){
+            const double T=J/23.;
+            const double Spread=13.5+9.7*Bell((T-.48)/.34)-5.68*Ease((T-.77)/.23);
+            const double Side=FMesh::Round(FMath::Cos(A),.60), Depth=FMesh::Round(FMath::Sin(A),.72);
+            return FVector(-36.-27.*T+(4.4+3.5*Bell((T-.45)/.32)*Sq(Side))*Depth+
+                4.4*Sq(Side),Y0+Side*Spread,FMath::Lerp(Seat-2.,Back,T));
+        },Hide);
+        for(double Side:{-1.,1.})
+        {
+            for(int J=0;J<15;++J)
+            {
+                const auto Sew=[&](double T){return FVector(-30.84-27.*T+3.92*Sq(.77),
+                    Y0+Side*(13.5+9.7*Bell((T-.48)/.34)-5.68*Ease((T-.77)/.23))*.77,
+                    FMath::Lerp(Seat-2.,Back,T));};
+                M.Line(Sew(.09+.85*J/15.),Sew(.09+.85*(J+1)/15.),X,.24,Stitch);
+            }
+        }
+    }
+    inline void Vent(FMesh& M,FVector C,double Width,double Height)
+    {
+        RoundedPanel(M,C,1.17,Width,Height,.46,Satin,Under);
+        for(int I=0;I<4;++I)
+        {
+            const double V=(I-1.5)*Height*.39;
+            M.Line(C+FVector(-.25,-.86*Width,V),C+FVector(-.25,.86*Width,V),-X,.36,Soft);
+        }
+    }
+    inline void Cabin(FMesh& M,const FSkin& S)
+    {
+        const bool Mc=S.Mc;
+        const double Cowl=Mc?68.:67., Z0=Mc?71.:78.;
+        M.Loft({{-92.,57.,23.,26.},{-66.,68.,23.,26.},{-12.,70.,22.,25.},
+            {29.,69.,21.,24.},{68.,58.,21.,26.}},Fabric,.87,24);
+        // Tapered dash core above open footwells; intact shallow windscreen
+        // shelf is set aft of the scuttle rather than clipping through it.
+        M.Patch(21,39,[&](int J,int K){
+            const double T=(20-J)/20., U=2.*K/38.-1.;
+            return FVector(FMath::Lerp(36.,Cowl,T)+6.25*Sq(U),U*(66.+2.*T),
+                Z0+FMath::Lerp(1.23,9.41,Sat(1.6*T))+3.65*Bell((U+.53)/.28)-6.03*Sq(U));
+        },Soft);
+        M.Patch(14,39,[&](int J,int K){
+            const double T=J/13.,U=2.*K/38.-1.;
+            const double UZ=3.65*Bell((U+.53)/.28)-6.03*Sq(U);
+            return FVector(36.+6.25*Sq(U)+Ease(T)*9.8,U*66.,Z0+1.23+UZ-16.*T);
+        },Hide);
+        for(double Side:{-1.,1.})
+        {
+            // The pull, sill, speaker and door inner skin share a coherent
+            // lower and upper boundary. It is not a floating trim strip.
+            M.Patch(14,39,[&](int J,int K){
+                const double T=J/13., U=(Side>0.?38-K:K)/38.;
+                const double Q=FMath::Lerp(-74.,56.,U);
+                const double Top=FMath::Min(S.Station(Q).Belt-2.82,Mc?77.:82.)+1.3*Bell((Q-18.)/27.);
+                return FVector(Q,Side*(69.5-3.52*Bell((T-.53)/.17)+4.49*Sq(T)),FMath::Lerp(23.,Top,T));
+            },Mc?Carbon:Hide);
+            M.Rod({-25.,Side*67.,62.},{19.,Side*68.2,67.5},1.22,Mc?Soft:Satin,14,1.36);
+            M.Oval({32.,Side*70.,43.},{7.65,1.4,6.6},Under,20);
+            for(int J=0;J<6;++J)
+                M.Line({30.-.57*J,Side*68.72,40.5+.8*J},
+                    {35.+.39*J,Side*68.72,40.5+.8*J},-Y*Side,.33,Matrix);
+            Chair(M,Mc,Side*37.);
+        }
+        if(Mc)
+        {
+            // The forward carbon tub, rear wall, two detached screens,
+            // low console spine and high driver orientated secondary display.
+            M.Loft({{-97.,58.,24.,88.8},{-91.,61.,24.,90.1},{-85.,59.,24.,86.}},Carbon,.95,24);
+            M.Loft({{-65.,8.1,24.,55.2},{-27.,9.7,23.,53.4},{11.,10.2,23.,53.8},
+                {34.,12.7,23.,60.},{52.,17.2,25.,65.}},Carbon,.56,24);
+            const FVector Centre(43.5,-2.2,81.4);
+            RoundedPanel(M,Centre,2.9,11.38,6.83,1.6,Satin,Screen);
+            M.Rod(Centre-FVector(0.,0.,7.3),{49.,-2.2,66.},2.56,Carbon,18);
+            for(int I=0;I<4;++I)
+                M.Line(Centre+FVector(-.12,-8.,3.5-2.1*I),Centre+FVector(-.12,-4.,3.5-2.1*I),-X,.62,
+                    I&1?Lime:Blue);
+            Vent(M,{45.,21.,72.5},13.1,1.68);
+            Vent(M,{43.,-57.,72.1},5.8,1.31);
+            M.Rod({5.,.15,53.3},{5.,.15,56.3},3.48,Steel,34);
+            M.Rod({5.,.15,56.15},{5.,.15,57.12},3.12,Screen,30);
+            for(double Q:{-4.1,-12.1})
+                M.Oval({Q,.0,54.8},{2.34,3.11,.74},Satin,18);
+        }
+        else
+        {
+            // A genuine 2+2 cabin. Keep the high GT buttresses on the sides
+            // while leaving knee and heel room behind the front chairs.
+            for(double Y0:{-33.,33.})
+            {
+                HeroRoad::Cushion(M,Y0,-111.,42.,19.7,18.,true);
+                M.Oval({-130.,Y0,62.5},{10.7,21.2,26.4},Hide,24);
+                M.Oval({-138.,Y0,87.4},{5.5,11.9,7.5},Soft,20);
+            }
+            M.Loft({{-145.,57.,22.,30.},{-119.,56.,22.,25.},{-87.,58.,22.,24.}},Fabric,.91,26);
+            M.Loft({{-87.,10.,25.,59.},{-48.,12.4,23.,61.},{-20.,14.,23.,61.},
+                {9.,16.5,23.,64.},{27.,18.9,24.,73.},{48.,17.5,28.,86.8}},Hide,.52,24);
+            const FVector Centre(48.,0.,92.);
+            RoundedPanel(M,Centre,3.2,10.65,6.1,1.38,Satin,Screen);
+            M.Rod({49.,0.,84.},{51.,0.,87.6},2.7,Under,16);
+            for(double Y0:{-8.7,8.7}) Vent(M,{42.5,Y0,77.9},6.99,2.04);
+            for(double Y0:{-11.6,-5.8,0.,5.8,11.6})
+            {
+                M.Rod({43.7,Y0,83.4},{41.3,Y0,83.4},1.48,Satin,14);
+                M.Rod({41.28,Y0,83.4},{41.08,Y0,83.4},1.18,Y0==0.?OffRed:Under,14);
+            }
+            for(int K=0;K<4;++K)
+            for(double Y0:{-10.,-5.,0.,5.,10.})
+                M.Oval({33.-4.53*K,Y0,72.5-1.99*K},{1.14,1.30,.44},Soft,12);
+            M.Rod({-4.,0.,62.7},{-4.,0.,65.0},4.77,Satin,26);
+            M.Oval({-4.,0.,65.15},{4.14,4.14,.78},Under,26);
+        }
+        const auto G=Gauge(Mc);
+        RoundedPanel(M,G,6.2,Mc?11.47:14.1,Mc?6.15:6.8,.55,Under,Screen);
+        const FVector Grip=EuroDriverRig(Mc).Grip;
+        M.Rod(Grip+X*2.,Grip+FVector(16.5,0.,-1.2),3.97,Black,18);
+        for(int K=0;K<2;++K)
+        {
+            const FVector C(70.,-31.-K*13.3,27.+K*2.1);
+            RoundedPanel(M,C,1.38,3.2,5.3,.85,Satin,Soft);
+        }
+    }
+}
+inline FMesh EuroSteering(bool Mc)
+{
+    FMesh M;
+    const double R=Mc?15.65:16.25;
+    for(int I=0;I<52;++I)
+    {
+        const auto At=[&](double K){
+           const double A=2.*PI*K/52., S0=FMath::Cos(A);
+           return FVector(.41*FMath::Sin(A),R*FMath::Sin(A),
+               R*(S0<-.64?-.64+(S0+.64)*(Mc?.50:.82):S0));
+        };
+        M.Rod(At(I),At(I+1),1.46,Mc?EuroRoad::Soft:Hide,10,1.18);
+    }
+    for(double Side:{-1.,1.})
+    {
+        M.Rod({.32,Side*4.8,1.},{.22,Side*(R-1.),2.3},2.0,EuroRoad::Satin,14,1.68);
+        M.Rod({.36,Side*3.,-3.2},{.24,Side*7.04,-11.9},1.46,Mc?Carbon:EuroRoad::Satin,14,1.57);
+        M.Patch(11,7,[&](int J,int K){
+            const double T=(10-J)/10.,V=K/6.;
+            return FVector(1.18+T*.22,Side*(9.45+V*2.57+.57*T),FMath::Lerp(-6.,7.65,T));
+        },EuroRoad::Satin);
+    }
+    M.Oval({-.87,0.,.56},{2.12,5.37,4.82},Hide,26);
+    for(double S:{-1.,1.})
+        M.Rod({-1.8,S*9.6,-1.88},{-2.15,S*10.9,-1.88},.82,Mc?Ruby:EuroRoad::Under,14);
+    return M;
+}
+inline FMesh EuroReadout(int32 Gear,int32 RPMBand,bool Mc)
+{
+    FMesh M;
+    const int32 Bits[]={63,6,91,79,102,109,125,7,127,111};
+    const int32 On=Bits[FMath::Clamp(Gear,0,9)];
+    const auto At=[&](double Y0,double Z0){return EuroRoad::Gauge(Mc)+FVector(-.41,Y0,Z0);};
+    const auto Glyph=[&](int Mask,double A,double B,double C,double D){
+        M.Line(At(A,B),At(C,D),-X,.25,On&Mask?Pixel:Screen);
+    };
+    Glyph(1,-.97,1.87,.97,1.87);Glyph(2,.97,1.87,.97,0.);Glyph(4,.97,0.,.97,-1.87);
+    Glyph(8,.97,-1.87,-.97,-1.87);Glyph(16,-.97,-1.87,-.97,0.);
+    Glyph(32,-.97,0.,-.97,1.87);Glyph(64,-.97,0.,.97,0.);
+    for(int K=0;K<18;++K)
+    {
+        const double A=K/17., T=PI*(-.683+1.366*A);
+        M.Line(Mc?At(-8.6+17.2*A,3.8):At(5.65*FMath::Sin(T),4.47*FMath::Cos(T)),
+            Mc?At(-8.6+17.2*A,4.8):At(6.10*FMath::Sin(T),5.16*FMath::Cos(T)), -X,.39,
+            RPMBand>K?(K>14?Gold:Pixel):EuroRoad::Matrix);
+    }
+    return M;
+}
+
+
+
