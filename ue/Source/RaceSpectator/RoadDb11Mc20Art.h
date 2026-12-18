@@ -84,7 +84,11 @@ namespace EuroRoad
     inline constexpr FLandmark McBonnetGills[]={{106.,.48,.51},{115.,.46,.595},{129.,.464,.637},
         {143.,.502,.641},{151.,.571,.624}};
     // Side aperture is expressed with the side wall's own Z coordinate.
-    inline constexpr FLandmark McIntake[]={{-95.,.162,.175},{-86.,.074,.307},{-72.,.052,.289},{-54.,.071,.235},{-41.,.103,.172},{-36.,.132,.139}};
+    // The true rear-side air throat is inside the continuous carbon sill;
+    // it is neither the full dark rocker nor one floating black oval.
+    inline constexpr FLandmark McIntake[]={{-91.,.039,.043},{-87.,.043,.080},
+        {-79.,.045,.128},{-67.,.062,.196},{-55.,.083,.252},{-47.,.104,.226},
+        {-41.,.139,.179},{-38.,.156,.160}};
     inline constexpr FLandmark McQuarterDuct[]={{-116.,.85,.864},{-111.,.832,.90},{-101.,.846,.941},{-91.,.88,.931},{-86.,.902,.907}};
     inline constexpr FLandmark DbGill[]={{71.,.669,.688},{79.,.648,.717},{94.,.667,.761},
         {104.,.706,.792},{110.,.76,.799}};
@@ -94,4 +98,5 @@ namespace EuroRoad
 #include "RoadDb11Mc20Ends.h"
 #include "RoadDb11Mc20Cabin.h"
 #include "RoadDb11Mc20Wheels.h"
+#include "RoadDb11Mc20Sill.h"
 #include "RoadDb11Mc20Assembly.h"
