@@ -51,16 +51,18 @@
                 // and polycarbonate attached slightly below the painted lip.
                 for(bool Outer:{false,true})
                     M.Patch(Count,5,[&](int32 J,int32 K){
-                        const double Q=QAt(Outer==(S>0.)?Count-1-J:J);
+                        const double Q=QAt(Outer==(S<0.)?Count-1-J:J);
                         const double T=K*.25, End=Ease(WidthAt(Q)/.060);
                         return At(Q,Outer?1.-T*.095:T*.095,(.17*T+2.47*Sq(T))*End);
                     },ZrSeal);
+                // Patch normals are dAcross cross dStation. Traverse X
+                // backwards so both exposed optical faces resolve upwards.
                 M.Patch(Count,11,[&](int32 J,int32 K){
-                    const double Q=QAt(J), U=(S>0.?K:10-K)*.1;
+                    const double Q=QAt(Count-1-J), U=(S>0.?K:10-K)*.1;
                     return At(Q,FMath::Lerp(.095,.905,U),2.64*Ease(WidthAt(Q)/.060));
                 },ZrBucket);
                 Optics.Polycarbonate.Patch(Count,12,[&](int32 J,int32 K){
-                    const double Q=QAt(J), U=(S>0.?K:11-K)/11.;
+                    const double Q=QAt(Count-1-J), U=(S>0.?K:11-K)/11.;
                     return At(Q,FMath::Lerp(.027,.973,U),(.22+.17*Sq(2.*U-1.))*Ease(WidthAt(Q)/.060));
                 },Ice);
             }
