@@ -54,3 +54,11 @@ Match source-pose uncertainty explicitly; do not stretch an app change
 to force a metric. Mesh apertures must not overlap, hood/collar cannot
 hit wheel/hand/tyre envelopes and no whole-cabin light leaks should be
 hidden by crop. New geometry is not publishable until native gates clear.
+
+
+Run `python tools/road_r7_geometry_audit.py` for the independent math
+gate. Median or isolated photos cannot replace the native checks. This
+gate reports a positive 0.09363 normalized conservative ZR arch margin,
+0.03843 AMR aperture interval separation, 0.1693 cm conservative static
+gaiter/animated shaft margin, and >5.20 cm near-wheel MC brow design
+margin. It does not claim all combined cockpit/hand or collision states.
