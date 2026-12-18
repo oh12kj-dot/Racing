@@ -4906,6 +4906,7 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
             Pip.Cars=&CarTransforms;
             Pip.Actors=&CarActors;
             Pip.PitCrew=&PitCrew;
+            Pip.bRain=bRaceRain;
             Pip.bAllowed=bShowRaceHud && !bInspect && !SettingsPanel && !StartMenu.IsValid() && VenueOverview.IsEmpty()
                 && (!bScripted || FParse::Param(FCommandLine::Get(),TEXT("SimAppPip")));
             BattlePip.Update(GetWorld(),Pip);
@@ -5576,6 +5577,10 @@ void ARaceSpectatorGameMode::UpdatePipPicture()
 	const int64 Frame = ShownFrame();
 	if (Frame != PipLastFrame || Subject != PipLastCar)
 	{
+		// Wet race: same grade-down as the battle window (FRaceBattlePip::WetGain); a dry race leaves the capture's own grade.
+		auto& PipGrade = PipCapture->PostProcessSettings;
+		PipGrade.bOverride_ColorGain = bRaceRain;
+		PipGrade.ColorGain = bRaceRain ? FVector4(FRaceBattlePip::WetGain, FRaceBattlePip::WetGain, FRaceBattlePip::WetGain, 1.0) : FVector4(1.0, 1.0, 1.0, 1.0);
 		PipCapture->CaptureScene();
 		PipLastFrame = Frame;
 		PipLastCar = Subject;
