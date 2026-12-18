@@ -3,6 +3,23 @@
 #include "RoadDb11Door.h"
 namespace EuroRoad
 {
+    // A black molded inner wheelhouse is visible through the MC20 alloy.
+    // The old outer arch return alone left a clear ray to the opposite
+    // painted quarter. Add a molded tub behind the existing return, outside
+    // the swept tyre volume even at full lock. No exposed fender datum moves.
+    inline void McInnerWheelhouse(FMesh& M,bool Front,double Hub,double Side)
+    {
+        const double Ahead=Front?57.:46., Behind=Front?46.:52.;
+        const double Deep=Front?54.4:62.4;
+        const auto Panel=[&](double Q,double T){
+            const double A=FMath::Abs((Q-Hub)/(Q<Hub?Behind:Ahead));
+            const double Upper=(Front?76.:78.)-(Front?16.:17.)*Sq(A);
+            const double Lower=12.6+6.5*Sq(A);
+            const double Mold=.94*FMath::Sin(PI*T)*(1.-.54*Sq(A));
+            return FVector(Q,Side*(Deep-Mold),FMath::Lerp(Lower,Upper,T));
+        };
+        Strip(M,Hub-Behind,Hub+Ahead,23,13,Side<0.,Panel,FColor(22,25,28,179));
+    }
     inline void Shell(FMesh& M,FMesh& Glass,const FSkin& S,FColor Paint)
     {
         const bool Mc=S.Mc;
@@ -119,6 +136,7 @@ namespace EuroRoad
                     const auto A0=Wall(Q,0.,0.);
                     return FVector(A0.X,FMath::Lerp(A0.Y,Side*62.9,V),A0.Z+1.02*Ease(V));
                 },Under);
+                if(Mc) McInnerWheelhouse(M,Front,Hub,Side);
             }
             const double Q=Mc?53.5:39.5;
             const FVector Base=Roof(Q,.978);
