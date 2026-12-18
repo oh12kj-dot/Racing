@@ -1,16 +1,32 @@
-    // Forward inboard and rear outboard points are from two rim-calibrated
-    // images of the same ZTK. The light seat crosses the former rectangular
+    // The forward tip and carrier are refitted across three wheel-based
+    // views of the same ZTK. The light seat crosses the former rectangular
     // hood/fender partition, so both pressed ends must share these stations.
-    struct FZrFrontRow { double X,Inner,Outer; };
+    struct FZrFrontRow { double X,Inner,Outer,InnerDz=0.,OuterDz=0.; };
     inline static constexpr FZrFrontRow ZrFrontLightRows[]={
         {146.0,.895,.895},{149.8,.837,.913},{155.5,.791,.930},
-        {163.,.728,.936},{172.,.670,.929},{180.,.571,.872},
-        {188.,.456,.784},{195.,.358,.693},{200.,.305,.593},
-        {204.,.293,.500},{208.,.318,.412},{211.,.361,.361}};
+        {163.,.728,.936},{172.,.670,.929,-2.2,-3.4},{180.,.646,.852,-4.4,-5.2},
+        {188.,.611,.784,-3.3,-1.8},{196.,.576,.739,-1.4,-2.2},
+        {204.,.543,.662,.6,-6.1},{211.,.511,.590,2.,-4.6},
+        {217.,.491,.546,.7,-2.9},{221.,.477,.511,-1.3,-2.6},
+        {224.5,.466,.466,-2.9,-2.9}};
     static FVector2D ZrLampBounds(double Q)
     {
         const BodyBuck::TStation<FZrFrontRow> Row(ZrFrontLightRows,UE_ARRAY_COUNT(ZrFrontLightRows),Q);
         return {Row.Read(&FZrFrontRow::Inner),Row.Read(&FZrFrontRow::Outer)};
+    }
+    // The swept bumper changes a developed deck coordinate's physical X.
+    // Therefore the lens cut itself must be relocated on that same press.
+    // Height offset is sampled at the two *physical* optical edges. Fade smoothly
+    // into neighbouring paint; never emboss a second lamp into the brow.
+    static double ZrCarrierCorrection(double Q,double U)
+    {
+        if(Q<=163. || Q>=231.7) return 0.;
+        const BodyBuck::TStation<FZrFrontRow> P(ZrFrontLightRows,UE_ARRAY_COUNT(ZrFrontLightRows),Q);
+        const double A=FMath::Abs(U), I=P.Read(&FZrFrontRow::Inner), O=P.Read(&FZrFrontRow::Outer);
+        const double T=Sat((A-I)/FMath::Max(.001,O-I));
+        const double Edge=Ease((A-I+.14)/.14)*Ease((O+.14-A)/.14);
+        return FMath::Lerp(P.Read(&FZrFrontRow::InnerDz),P.Read(&FZrFrontRow::OuterDz),T)
+             *Edge*(1.-Ease((Q-224.5)/7.2));
     }
     void ZrFormedFrontDeck()
     {
@@ -74,7 +90,7 @@
             {
                 const auto P=[&](int32 I){
                     const double T=I/42.;
-                    return At(FMath::Lerp(152.6,206.,T),.237+.108*Sq(1.-T),.78);
+                    return At(FMath::Lerp(152.6,222.1,T),.237+.108*Sq(1.-T),.78);
                 };
                 Optics.Reflectors.Line(P(K),P(K+1),Z,.51,ZrLampIce);
             }
