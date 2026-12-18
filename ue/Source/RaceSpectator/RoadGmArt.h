@@ -60,8 +60,17 @@ struct FGmRoadCoach
         const double Arch=Bell((Q-Axle)/59.)+Bell((Q+Axle)/57.);
         const double Hood=Zr ? -3.6*Bell(A/.52)*Bell((Q-155.)/61.)
                              : 3.1*Bell(A/.45)*Bell((Q-138.)/80.);
+        // C8 outer shoulder stays up over the wheel. The measured front
+        // inner lamp seat drops into a whole pressed nose valley, shared
+        // by the fender, hood panel and top of the formed bumper.
+        const double ZrDish=Zr?15.2*Ease((Q-166.)/40.)*Bell((A-.298)/.284)*Ease((.88-A)/.24):0.;
+        // A saddle under the outer lens returns the sloping fender sheet
+        // down into the bumper. Start beyond the front wheel return and
+        // separate hood duct; taper before the terminal lip.
+        const double ZrLensSaddle=Zr?11.65*Ease((Q-173.6)/13.)*Ease((228.4-Q)/19.)*
+            Bell((A-.788)/.114)*Ease((.977-A)/.132):0.;
         return V-4.3*Sq(Sq(A))+(Zr?4.4:1.8)*Arch*Bell((A-.82)/.22)
-            +(Front?Hood:0.);
+            +(Front?Hood:0.)-ZrDish-ZrLensSaddle;
     }
     FVector Skin(double Q,double U,double V) const
     {
@@ -320,15 +329,14 @@ struct FGmRoadCoach
             return FVector(FMath::Lerp(Q0,Q1,J/25.),FMath::Lerp(U0,U1,K/32.),1.);
         },Paint);
     }
-    // The C8 nose lenses lie on the hood/fender slope, not on the bumper.
-    // The GM Super-Track hood opening and both lenses share the original skin.
-    void DeckCut(double Q0,double Q1,double U0,double U1,int Mode,double S)
+    // The unchanged Super-Track central extractor retains its own inward
+    // duct. Adjacent lamp parts now roll through the front deck as one skin.
+    void ZrCentreExtractor()
     {
-        const bool Lens=Mode==1;
-        const double QC=Lens?198.:159.,UC=Lens?S*.759:0.;
-        const double W=Lens?.190:.575,H=Lens?16.2:(Zr?11.2:13.);
+        constexpr double Q0=135.,Q1=173.,U0=-.60,U1=.60;
+        constexpr double QC=159.,UC=0.,W=.575,H=11.2;
         auto P=[&](double U,double V) {
-            return FVector(QC+H*V+(Lens?-10.7*S*U:0.),UC+W*U,1.);
+            return FVector(QC+H*V,UC+W*U,1.);
         };
         auto At=[&](double U,double V){const auto A=P(U,V); return Skin(A.X,A.Y,A.Z);};
         const int N=80;
@@ -341,12 +349,12 @@ struct FGmRoadCoach
             const double X0=FMath::Cos(A),Y0=FMath::Sin(A);
             const double Dist=FMath::Min(FMath::Abs(X0)<1.e-9?1.e9:((X0>0.?Q1:Q0)-QC)/X0,
                 FMath::Abs(Y0)<1.e-9?1.e9:((Y0>0.?U1:U0)-UC)/Y0);
-            const FVector2D D(Y0/W,(X0+(Lens?10.7*S*Y0/W:0.))/H);
+            const FVector2D D(Y0/W,X0/H);
             return FVector4(QC+X0*Dist,UC+Y0*Dist,D.X,D.Y);
         };
         auto In=[&](int K){
             const auto D=Dir(K);
-            const auto A=ApertureRay(D.Z,D.W,Lens?.70:.60);
+            const auto A=ApertureRay(D.Z,D.W,.60);
             return A;
         };
         Surface(M,EPressFace::Deck,19,N,[&](int J,int K){
@@ -355,29 +363,20 @@ struct FGmRoadCoach
         },Paint,true);
         M.Patch(4,N,[&](int J,int K){
             const auto A=In(N-1-K);
-            return At(A.X*(1.-.044*J),A.Y*(1.-.044*J))-Z*(Lens?1.04*J:1.82*J);
+            return At(A.X*(1.-.044*J),A.Y*(1.-.044*J))-Z*(1.82*J);
         },Black,true);
         const int I=M.P.Num();
-        const double D=Lens?3.12:5.46;
+        constexpr double D=5.46;
         M.Vertex(At(0,0)-Z*D,Z,Inlet);
         for(int K=0;K<N;++K){auto A=In(K);M.Vertex(At(.868*A.X,.868*A.Y)-Z*D,Z,Inlet);}
         for(int K=0;K<N;++K) M.Tri(I,I+1+K,I+1+(K+1)%N);
-        if(Lens)
-        {
-            Optics.Lens(false,{.26,0.,.966},[&](double U,double V){return At(.94*U,.94*V);},
-                .70,.36,.19,80);
-            Optics.Projector(M,At(S*.42,.12)-Z*1.48,FVector(.67,0,.74),1.62);
-            Optics.Projector(M,At(S*.28,-.35)-Z*1.38,FVector(.67,0,.74),1.33);
-            M.Line(At(-S*.80,.45)-Z*.79,At(S*.51,.57)-Z*.79,Z,.64,Ice);
-        }
-        else
-        {
-            for(double U:{-.54,.54}) M.Patch(2,8,[&](int J,int K){
-                const double T=K/7.; return At(U+.04*J,.66-1.22*T)+Z*(3.5*FMath::Sin(UE_DOUBLE_PI*T)-1.1);
-            },Carbon);
-            if(Zr) M.Rod(At(-.86,-.62),At(.86,-.62),.51,Carbon,10,.74);
-        }
+        for(double U:{-.54,.54}) M.Patch(2,8,[&](int J,int K){
+            const double T=K/7.; return At(U+.04*J,.66-1.22*T)+Z*(3.5*FMath::Sin(UE_DOUBLE_PI*T)-1.1);
+        },Carbon);
+        M.Rod(At(-.86,-.62),At(.86,-.62),.51,Carbon,10,.74);
     }
+    #include "RoadZrFrontForm.inl"
+
     double ArchR(bool Front) const
     {
         // Static tyres + suspension/steering visibility allowance. The front
@@ -841,13 +840,8 @@ struct FGmRoadCoach
                 Stop.Line(P(J),P(J+1),-X,.34,Hot);
             }
             DeckTile(FrontFoot,135.,-1.,1.);
-            DeckTile(135.,173.,-1.,-.60);
-            DeckTile(135.,173.,.60,1.);
-            DeckCut(135.,173.,-.60,.60,0,1.);
-            DeckCut(173.,227.,-1.,-.565,1,-1.);
-            DeckCut(173.,227.,.565,1.,1,1.);
-            DeckTile(173.,227.,-.565,.565);
-            DeckTile(227.,Nose,-1.,1.);
+            ZrCentreExtractor();
+            ZrFormedFrontDeck();
         }
         else
         {
