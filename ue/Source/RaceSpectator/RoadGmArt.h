@@ -53,13 +53,13 @@ struct FGmRoadCoach
         };
         return {Q,Blend(&Station::W),Blend(&Station::H)};
     }
-    double ZrDeckRelief(double PressQ,double PressV) const
+    double ZrDeckRelief(double PressQ) const
     {
         // The weight is in the *undressed* panel coordinates. Camera-facing
         // crown return pulls Q aft as V rises; using that rounded Q would
         // deepen the hood again near the lip and introduce a new fold.
         const double T=Sat((Nose-PressQ)/25.);
-        return Sq(PressV)*T*Sq(T)*(10.+T*(-15.+6.*T));
+        return T*Sq(T)*(10.+T*(-15.+6.*T));
     }
     double DeckZ(double Q,double U,double PressedDeck) const
     {
@@ -80,9 +80,9 @@ struct FGmRoadCoach
         // The optical relief belongs to the upper pressed deck. Feeding its
         // full depth into the rounded fascia created two low points in the
         // grille seam where the same-trim frontal photo has a single sweep.
-        // A C2 longitudinal fade starts after the measured lamp tip; the
-        // quadratic vertical continuation keeps the return monotonic rather
-        // than trying to remove it with a sharp top-edge mask.
+        // The C2 longitudinal collar is constant across each undressed
+        // cross-section: it joins the lamp buck to the untouched pressed
+        // leading line without a second vertical mask that could fold it.
         return V-4.3*Sq(Sq(A))+(Zr?4.4:1.8)*Arch*Bell((A-.82)/.22)
             +(Front?Hood:0.)-(ZrDish+ZrLensSaddle)*PressedDeck;
     }
@@ -104,14 +104,14 @@ struct FGmRoadCoach
         return Shoulder*(36.4*Deck+26.5*(1.-Deck)*Ease(V/.19)
                        +.95*Ease((.29-V)/.23));
     }
-    double DeckZ(double Q,double U) const { return DeckZ(Q,U,Zr?ZrDeckRelief(Q,1.):0.); }
+    double DeckZ(double Q,double U) const { return DeckZ(Q,U,Zr?ZrDeckRelief(Q):0.); }
     FVector Skin(double Q,double U,double V) const
     {
         // The face, wing and bonnet are samples of the same rounded end
         // volume. A flat face joined to the deck at a hard normal change
         // read as one wide horizontal glued seam, especially in daylight.
         const FPress Die=Zr?FPress{20.8,19.2,.206,.109,.145}:FPress{15.7,18.6,.157,.095,.143};
-        const double FrontRelief=Zr?ZrDeckRelief(Q,V):0.;
+        const double FrontRelief=Zr?ZrDeckRelief(Q):0.;
         RollEdge(Q>0.?Nose:Tail,Die,.061,Q,U,V);
         const Station F=Body(Q);
         const double A=FMath::Abs(U),T=FMath::Abs(Q);
