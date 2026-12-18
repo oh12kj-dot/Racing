@@ -50,6 +50,43 @@ shim+=r'''int main(){GM c;c.ZrFrontFascia();c.ZrFrontSplitter();
 for(int k=0;k<c.M.P.Num();k++){auto p=c.M.P[k],n=c.M.N[k];printf("v %.6f %.6f %.6f %d %.5f %.5f %.5f\n",p.X,p.Y,p.Z,c.M.C[k],n.X,n.Y,n.Z);}
 for(int k=0;k<c.M.I.Num();k+=3)printf("f %d %d %d\n",c.M.I[k],c.M.I[k+1],c.M.I[k+2]);
 for(double a:{-1.,-.604,-.481,0.})for(double h:{0.,.006,.498,.75,1.}){auto p=c.ZrMouth(a,h);printf("m %.3f %.3f %.7f %.7f %.7f\n",a,h,p.X,p.Y,p.Z);}
+
+for(int i=0;i<4;i++){
+ double t=(i<2?1.:.79),a=(i==1||i==2)?c.ZrCheekSplit(t):0.;auto p=c.ZrCheekSkin(-1,t,a);
+ printf("cheek %d %.7f %.7f %.7f\n",i,p.X,p.Y,p.Z);
+}
+for(double s:{-1.,1.}) for(double t:{.83,.89,.95}){
+ double r=c.ZrCheekSplit(t),e=.0001;
+ auto f=[&](double h,double a){return c.ZrCheekSkin(s,h,c.ZrCheekSplit(h)+a);};
+ auto z=f(t,0),u=(f(t+e,0)-f(t-e,0))/(2.*e),l=(z-f(t,-e))/e,b=(f(t,e)-z)/e;
+ auto n1=FVector::CrossProduct(l,u).GetSafeNormal()*s,n2=FVector::CrossProduct(b,u).GetSafeNormal()*s;
+ double ang=std::acos(FMath::Clamp(FVector::DotProduct(n1,n2),-1.,1.))*180./PI;
+ printf("facet %.0f %.2f %.5f %.5f %.5f\n",s,t,ang,n1.X,n2.X);
+ if(ang<5.||ang>90.||n1.X<0.||n2.X<0.)return 9;
+}
+
+double seam=0.,mirror=0.,minCheekNormal=1.e20;
+for(int j=0;j<=240;j++){
+ double t=j/120.,lo=c.ZrPortU(FMath::Min(1.,t)),
+    vi=t<=1.?FMath::Lerp(c.ZrFloorV(lo),c.ZrBrowV(lo),t):FMath::Lerp(c.ZrBrowV(lo),1.,t-1.),
+    vo=t<=1.?FMath::Lerp(c.ZrFloorV(1.),c.ZrBrowV(1.),t):FMath::Lerp(c.ZrBrowV(1.),1.,t-1.);
+ for(double side:{-1.,1.}){
+  seam=FMath::Max(seam,std::sqrt((c.ZrCheekSkin(side,t,0.)-c.Skin(c.Nose,side*lo,vi)).SizeSquared()));
+  seam=FMath::Max(seam,std::sqrt((c.ZrCheekSkin(side,t,1.)-c.Skin(c.Nose,side,vo)).SizeSquared()));
+ }
+ for(int k=0;k<=40;k++){
+  double a=k/40.;auto v=c.ZrCheekSkin(1.,t,a),other=c.ZrCheekSkin(-1.,t,a);
+  mirror=FMath::Max(mirror,std::sqrt((v-FVector(other.X,-other.Y,other.Z)).SizeSquared()));
+  if(j==0||j==240){double u=FMath::Lerp(lo,1.,a);auto target=c.Skin(c.Nose,u,j==0?c.ZrFloorV(u):1.);
+   seam=FMath::Max(seam,std::sqrt((v-target).SizeSquared()));}
+  if(j>0&&j<240&&k>0&&k<40){
+   auto ds=c.ZrCheekSkin(1.,t,a+.00002)-c.ZrCheekSkin(1.,t,a-.00002),dt=c.ZrCheekSkin(1.,t+.00002,a)-c.ZrCheekSkin(1.,t-.00002,a);
+   minCheekNormal=FMath::Min(minCheekNormal,FVector::CrossProduct(ds,dt).GetSafeNormal().X);
+  }
+ }
+}
+printf("seams %.7f %.7f %.5f\n",seam,mirror,minCheekNormal);
+if(seam>.00001||mirror>.00001||minCheekNormal<=0.)return 10;
 // End rows collapse to a *single bonded point*, not a conveniently nearest optical vertex.
 for(double sign:{-1.,1.}){
  const auto& L=c.ZrFrontLightRows[UE_ARRAY_COUNT(c.ZrFrontLightRows)-1];
@@ -87,9 +124,12 @@ if Path(cc).stem.lower()=='cl':
 else: cmd=[cc,"-std=c++17","-O1","mesh_fixture.cpp","-o",str(exe)]
 subprocess.run(cmd,cwd=ev,check=True);raw=subprocess.check_output([str(exe)],text=True)
 if args.dump:args.dump.write_text(raw,encoding="utf8")
-v=[];mouth={};apices={}
+v=[];mouth={};apices={};cheek={}
 for line in raw.splitlines():
     w=line.split()
+    if w[0]=='seams':print(f'Cheek boundaries {w[1]} cm max; mirror {w[2]} cm; min outward-normal X {w[3]}')
+    if w[0]=='cheek':cheek['ABCD'[int(w[1])]]=list(map(float,w[2:]))
+    if w[0]=='facet':print(f'Flank {w[1]} station {w[2]}: facet-normal break {w[3]} degrees')
     if w[0]=='opt':print(f'Actual bonded optical shell: {w[1]} vertices, {w[2]} triangles, {w[4]} bad outward normals, {w[5]} winding disagreements; min sampled hood projected area {w[6]}')
     if w[0]=='ap':apices[float(w[1])]=list(map(float,w[2:]))
     if w[0]=='v':v.append(list(map(float,w[1:4])))
@@ -133,3 +173,13 @@ for name,row in lamp["holdouts"]["withheld_optical_views"].items():
     # Lock the observed residual, NOT a final release qualification when it remains large.
     if abs(err-row_expected)>0.3 or err>=prior:raise SystemExit("Independent photo regression in "+name)
     print(f"  held-out {name}: {prior:.2f} -> {err:.2f} px, non-optical registration; release is separate")
+
+flank=json.loads((repo/"docs/road-metrology/r8/zr1-ztk-cheek-opposite-oblique.json").read_text(encoding="utf-8"))
+for name,p in cheek.items():
+    if math.dist(p,flank["rendered_corner_world_cm"][name])>.12:raise SystemExit("Painted shelf corner drift: "+name)
+cp=flank["camera"];c={"camera_eye_cm":cp[:3],"aim_cm":[0,0,55],"roll_radians":cp[3],"focal_px":cp[4],"principal_px":cp[5:7]}
+rr=[minus(proj(cheek[n],c),flank["crease_holdout_picks"][n]) for n in "ABCD"]
+abs_rms=math.sqrt(sum(dot(q,q) for q in rr)/4)
+relative_rms=math.sqrt(sum(dot(minus(q,rr[0]),minus(q,rr[0])) for q in rr[1:])/3)
+print(f"Opposite side cheek check: {abs_rms:.2f} working-px absolute; after observed A translation only {relative_rms:.2f} px. Absolute position is NOT qualified.")
+if abs(abs_rms-flank["four_view_local_and_absolute_residuals"]["3"]["absolute_rms_px"])>.20:raise SystemExit("Unexpected projected corner change")
