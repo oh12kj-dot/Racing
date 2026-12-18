@@ -297,6 +297,7 @@ private:
         int32 Cue=-1, Frames=0, LastDrop=0; double LastPicture=0.;
     } ReplayVoice;
     void DispatchReplay(const FSimRecording& Rec,int64 I,double PictureSeconds);
+    bool bPrevReplay=false;
     bool DispatchTopics(int64 Frame,const FSimFrame& B,int32 Lead,uint32 LapNow);
     int32 CornerOfS(double S,int32& Part) const;
     bool bAoyama() const { return Geometry && Corners.Num()==7 && Geometry->Length>3500. && Geometry->Length<4200.; }

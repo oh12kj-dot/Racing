@@ -619,6 +619,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
         : Cabin>=0 ? (HasSubtitles() || (bRadioEnabled && GetVolume(ERaceAudioBus::Radio)>.001f) ? ESpeech::Radio : ESpeech::Off)
         : ((bBroadcast || ReplayVoice.bActive) && (HasSubtitles() || (bCommentaryEnabled && GetVolume(ERaceAudioBus::Commentary)>.001f)) ? ESpeech::Broadcast : ESpeech::Off);
     const int32 SpeechTarget=Mode==ESpeech::Radio ? Cabin : INDEX_NONE;
+    const bool bReplayNow=ReplayVoice.bActive;
     if(Speech!=Mode || SpeechCar!=SpeechTarget || I<LastFrame || I-LastFrame>48)
     {
         if(Speech!=Mode || SpeechCar!=SpeechTarget)
@@ -626,7 +627,23 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
             if(!CapturePath.IsEmpty()) Trace+=FString::Printf(TEXT("speech_mode mode=%d tick=%lld car=%d\n"),int32(Mode),I,SpeechTarget+1);
             if((Clip>=0 || SpeechDuck>0.001f) && Stream.IsValid()) { Stream->ResetRaceAudio(); LastQueued=0; }
         }
+        // A replay starting or ending resets the mixer but is not a rewind of the race: what the broadcast has said
+        // and when it said it carries over (docs/commentary-phase456.md 4.1).
+        const bool bReplayEdge=ReplayVoice.bActive!=bPrevReplay;
+        const int64 KeepFill=LastFillAt, KeepHot=LastHotAt, KeepIncident=LastIncidentAt, KeepPass=LastPassClassAt;
+        int64 KeepKind[static_cast<int32>(ECall::Count)], KeepSpoken[MaxCars], KeepBack[MaxCars];
+        if(bReplayEdge)
+        {
+            FMemory::Memcpy(KeepKind,LastKind,sizeof(KeepKind));
+            for(int32 C=0;C<MaxCars;++C) { KeepSpoken[C]=IncidentSpokenAt[C]; KeepBack[C]=BackAt[C]; }
+        }
         ResetSpeech();
+        if(bReplayEdge)
+        {
+            LastFillAt=KeepFill; LastHotAt=KeepHot; LastIncidentAt=KeepIncident; LastPassClassAt=KeepPass;
+            FMemory::Memcpy(LastKind,KeepKind,sizeof(KeepKind));
+            for(int32 C=0;C<MaxCars;++C) { IncidentSpokenAt[C]=KeepSpoken[C]; BackAt[C]=KeepBack[C]; }
+        }
         Speech=Mode; SpeechCar=SpeechTarget;
         // Do not attribute earlier frames or another car's cue to the new view.
     }
@@ -638,6 +655,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
     if(bGridPreview && !bGridPreviewPlayed && Mode==ESpeech::Broadcast && !HasOpeningDeck(RaceOpeningCue(RaceLaps)))
         bGridPreviewPlayed=PlaySpeech(Wetness>.5f ? Situational(ECall::CastGridPreviewWet) : ECall::CastGridPreview,3,I,INDEX_NONE);
     if(I<LastFrame || I-LastFrame>48) LastFrame=-1;
+    bPrevReplay=bReplayNow;
     double Score[MaxCars]={};
     float BestDistance=2000.f;
     float Gain[MaxCars]={}, AmpSum=0., Weighted=0.;
