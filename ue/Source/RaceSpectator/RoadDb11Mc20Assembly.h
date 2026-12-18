@@ -43,9 +43,29 @@ namespace EuroRoad
             Pane(M,BackHeader,FrontHeader,0.,.723,Mc?Carbon:FColor(27,32,38,114),37);
             Pane(M,S.RearEdge,BackHeader,.695,.746,Mc?Carbon:Matrix,36);
             Pane(M,FrontHeader,S.FrontEdge,.697,.74,Mc?Carbon:Matrix,36);
-            Pane(M,S.RearEdge,BackHeader,.746,1.,Mc?Paint:Under,36);
-            Pane(M,FrontHeader,S.FrontEdge,.74,1.,Paint,36);
-            const double B=Mc?-59.:-56., A=Mc?-33.:-28.;
+            // Side glass remains visible alongside the windshield and back
+            // light. The original entire forward/rear triangles were solid
+            // paint, turning the small side windows into upright rectangles.
+            const auto AngledGlass=[&](bool Front) {
+                const double A=Front?FrontHeader:S.RearEdge;
+                const double B=Front?S.FrontEdge:BackHeader;
+                const double U0=Front?.74:.746;
+                const auto Border=[&](double Q){
+                    const double T=Sat((Q-A)/(B-A));
+                    const double Dist=Front?T:1.-T;
+                    return FMath::Lerp(U0,.965,FMath::Pow(Dist,Front?2.18:Mc?1.39:2.64));
+                };
+                Strip(M,A,B,37,19,Side>0.,[&](double Q,double U){
+                    return Roof(Q,FMath::Lerp(U0,Border(Q),U));
+                },Mc?Carbon:Matrix);
+                Strip(Glass,A,B,37,19,Side>0.,[&](double Q,double U){
+                    return Roof(Q,FMath::Lerp(Border(Q),.965,U));
+                },GlassTone);
+                Pane(M,A,B,.965,1.,Mc?Carbon:Matrix,37);
+            };
+            AngledGlass(false);
+            AngledGlass(true);
+            const double B=Mc?-51.5:-48.5, A=Mc?-41.5:-38.;
             Pane(Glass,BackHeader,B,.746,.965,GlassTone);
             Pane(M,BackHeader,B,.723,.746,Mc?Carbon:Matrix,22);
             Pane(M,B,A,.723,.965,Under,14);
