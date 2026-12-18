@@ -814,8 +814,18 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
 	}
 	int32 BoardQuads = 0;
 	for (const FStrip& B : Boards) { BoardQuads += B.Verts.Num() / 4; }
+    const bool bRoadPhotoClearWalls = FParse::Param(FCommandLine::Get(), TEXT("SimAppRoadPhotoIsolate"))
+        && FParse::Param(FCommandLine::Get(), TEXT("SimAppRoadPhotoClearWalls"));
+    if (bRoadPhotoClearWalls) UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP ROAD photo: omitting non-colliding barrier/board render bands only"));
 	for (const FBand& B : Bands)
 	{
+        if(bRoadPhotoClearWalls)
+        {
+            bool bBlocker=B.Strip==&Barrier || B.Strip==&VenueBarrier;
+            for(const FStrip& Part : BarrierParts) bBlocker |= B.Strip==&Part;
+            for(const FStrip& Sign : Boards) bBlocker |= B.Strip==&Sign;
+            if(bBlocker) continue;
+        }
 		if (B.Strip->Verts.Num() == 0)
 		{
 			continue;
