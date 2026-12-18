@@ -15,6 +15,12 @@ inline FGmRoadRig GmRoadRig(bool Zr)
         {-34.,-37.,111.},{-36.,37.,111.},{-45.,-37.,85.},16.1};
 }
 
+inline bool GmR8PhotoControl()
+{
+    static const bool UseArchived=FParse::Param(FCommandLine::Get(),TEXT("SimAppRoadR8StockRoof"));
+    return UseArchived;
+}
+
 struct FGmRoadCoach
 {
     const bool Zr;
@@ -63,11 +69,11 @@ struct FGmRoadCoach
         // C8 outer shoulder stays up over the wheel. The measured front
         // inner lamp seat drops into a whole pressed nose valley, shared
         // by the fender, hood panel and top of the formed bumper.
-        const double ZrDish=Zr?15.2*Ease((Q-166.)/40.)*Bell((A-.298)/.284)*Ease((.88-A)/.24):0.;
+        const double ZrDish=Zr&&!GmR8PhotoControl()?15.2*Ease((Q-166.)/40.)*Bell((A-.298)/.284)*Ease((.88-A)/.24):0.;
         // A saddle under the outer lens returns the sloping fender sheet
         // down into the bumper. Start beyond the front wheel return and
         // separate hood duct; taper before the terminal lip.
-        const double ZrLensSaddle=Zr?11.65*Ease((Q-173.6)/13.)*Ease((228.4-Q)/19.)*
+        const double ZrLensSaddle=Zr&&!GmR8PhotoControl()?11.65*Ease((Q-173.6)/13.)*Ease((228.4-Q)/19.)*
             Bell((A-.788)/.114)*Ease((.977-A)/.132):0.;
         return V-4.3*Sq(Sq(A))+(Zr?4.4:1.8)*Arch*Bell((A-.82)/.22)
             +(Front?Hood:0.)-ZrDish-ZrLensSaddle;
@@ -329,6 +335,64 @@ struct FGmRoadCoach
             return FVector(FMath::Lerp(Q0,Q1,J/25.),FMath::Lerp(U0,U1,K/32.),1.);
         },Paint);
     }
+    // The C8 nose lenses lie on the hood/fender slope, not on the bumper.
+    // The GM Super-Track hood opening and both lenses share the original skin.
+    void StockR8ZrDeckCut(double Q0,double Q1,double U0,double U1,int Mode,double S)
+    {
+        const bool Lens=Mode==1;
+        const double QC=Lens?198.:159.,UC=Lens?S*.759:0.;
+        const double W=Lens?.190:.575,H=Lens?16.2:(Zr?11.2:13.);
+        auto P=[&](double U,double V) {
+            return FVector(QC+H*V+(Lens?-10.7*S*U:0.),UC+W*U,1.);
+        };
+        auto At=[&](double U,double V){const auto A=P(U,V); return Skin(A.X,A.Y,A.Z);};
+        const int N=80;
+        auto Dir=[&](int K) {
+            // Plan-view corner rays in the Q/U plane.
+            const double Ang[]={FMath::Atan2(U1-UC,Q1-QC),FMath::Atan2(U1-UC,Q0-QC),
+                FMath::Atan2(U0-UC,Q0-QC)+2.*UE_DOUBLE_PI,
+                FMath::Atan2(U0-UC,Q1-QC)+2.*UE_DOUBLE_PI};
+            const double A=FMath::Lerp(Ang[K/20],K<60?Ang[K/20+1]:Ang[0]+2.*UE_DOUBLE_PI,(K%20)/20.);
+            const double X0=FMath::Cos(A),Y0=FMath::Sin(A);
+            const double Dist=FMath::Min(FMath::Abs(X0)<1.e-9?1.e9:((X0>0.?Q1:Q0)-QC)/X0,
+                FMath::Abs(Y0)<1.e-9?1.e9:((Y0>0.?U1:U0)-UC)/Y0);
+            const FVector2D D(Y0/W,(X0+(Lens?10.7*S*Y0/W:0.))/H);
+            return FVector4(QC+X0*Dist,UC+Y0*Dist,D.X,D.Y);
+        };
+        auto In=[&](int K){
+            const auto D=Dir(K);
+            const auto A=ApertureRay(D.Z,D.W,Lens?.70:.60);
+            return A;
+        };
+        Surface(M,EPressFace::Deck,19,N,[&](int J,int K){
+            const auto D=Dir(K); const auto A=In(K);
+            return FMath::Lerp(FVector(D.X,D.Y,1.),P(A.X,A.Y),J/18.);
+        },Paint,true);
+        M.Patch(4,N,[&](int J,int K){
+            const auto A=In(N-1-K);
+            return At(A.X*(1.-.044*J),A.Y*(1.-.044*J))-Z*(Lens?1.04*J:1.82*J);
+        },Black,true);
+        const int I=M.P.Num();
+        const double D=Lens?3.12:5.46;
+        M.Vertex(At(0,0)-Z*D,Z,Inlet);
+        for(int K=0;K<N;++K){auto A=In(K);M.Vertex(At(.868*A.X,.868*A.Y)-Z*D,Z,Inlet);}
+        for(int K=0;K<N;++K) M.Tri(I,I+1+K,I+1+(K+1)%N);
+        if(Lens)
+        {
+            Optics.Lens(false,{.26,0.,.966},[&](double U,double V){return At(.94*U,.94*V);},
+                .70,.36,.19,80);
+            Optics.Projector(M,At(S*.42,.12)-Z*1.48,FVector(.67,0,.74),1.62);
+            Optics.Projector(M,At(S*.28,-.35)-Z*1.38,FVector(.67,0,.74),1.33);
+            M.Line(At(-S*.80,.45)-Z*.79,At(S*.51,.57)-Z*.79,Z,.64,Ice);
+        }
+        else
+        {
+            for(double U:{-.54,.54}) M.Patch(2,8,[&](int J,int K){
+                const double T=K/7.; return At(U+.04*J,.66-1.22*T)+Z*(3.5*FMath::Sin(UE_DOUBLE_PI*T)-1.1);
+            },Carbon);
+            if(Zr) M.Rod(At(-.86,-.62),At(.86,-.62),.51,Carbon,10,.74);
+        }
+    }
     // The unchanged Super-Track central extractor retains its own inward
     // duct. Adjacent lamp parts now roll through the front deck as one skin.
     void ZrCentreExtractor()
@@ -496,11 +560,11 @@ struct FGmRoadCoach
     // exact manual VIN side and independent front 3Q; do not peg the roof
     // or side windows to a copied flat half-width. Corvette stays frozen.
     const double FrontFoot=Zr?94.:62.;
-    const double RearFoot=Zr?-151.:-169.7;
+    const double RearFoot=Zr?-151.:(GmR8PhotoControl()?-157.:-169.7);
     const double FrontRoof=Zr?23.:10.;
-    const double RearRoof=Zr?-53.:-86.;
-    const double Roof=Zr?122.62:131.35;
-    const double RoofW=Zr?57.2:59.7;
+    const double RearRoof=Zr?-53.:(GmR8PhotoControl()?-83.:-86.);
+    const double Roof=Zr?122.62:(GmR8PhotoControl()?132.84:131.35);
+    const double RoofW=Zr?57.2:(GmR8PhotoControl()?61.2:59.7);
     FVector GlassPlane(bool Front,double T,double U) const
     {
         const double Q=Front?FrontFoot:RearFoot;
@@ -840,8 +904,21 @@ struct FGmRoadCoach
                 Stop.Line(P(J),P(J+1),-X,.34,Hot);
             }
             DeckTile(FrontFoot,135.,-1.,1.);
-            ZrCentreExtractor();
-            ZrFormedFrontDeck();
+            if(GmR8PhotoControl())
+            {
+                DeckTile(135.,173.,-1.,-.60);
+                DeckTile(135.,173.,.60,1.);
+                StockR8ZrDeckCut(135.,173.,-.60,.60,0,1.);
+                StockR8ZrDeckCut(173.,227.,-1.,-.565,1,-1.);
+                StockR8ZrDeckCut(173.,227.,.565,1.,1,1.);
+                DeckTile(173.,227.,-.565,.565);
+                DeckTile(227.,Nose,-1.,1.);
+            }
+            else
+            {
+                ZrCentreExtractor();
+                ZrFormedFrontDeck();
+            }
         }
         else
         {
