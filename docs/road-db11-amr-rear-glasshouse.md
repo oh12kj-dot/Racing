@@ -73,3 +73,16 @@ Still required: same-camera profile and rear 3/4 native A/B, seated and
 passenger look-back, occupied steering motion, glazing/reflection,
 view of the quarter from the front, and no visible tessellation seam.
 No native package, desktop shortcut or remote branch was touched.
+
+### Secondary silhouette guard
+The width-only version worsened the rear-quarter top silhouette, even
+though all five pane marks improved. Add a C1 crown support only above
+the pane, with an exact zero taper at U=.807, before the first glass
+landmark U=.809. The 14 separate whole-roof contour picks in each
+working canvas now give: side 13.37 stock / 13.30 width-only / 13.67
+crowned px; rear 14.21 / 16.04 / 14.49 px. The crown correction avoids
+almost all of the whole-outline regression; a 0.30/0.28 px RMS residual
+relative to the old outline remains. These contour picks are distinct
+from the glazing controls, still on the same original camera fits.
+The photo pane points are unchanged, sampled upper helmet clearance is
+3.79 cm, and the crown reinforcement cannot exceed the centre datum.
