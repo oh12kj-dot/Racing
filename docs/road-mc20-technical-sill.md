@@ -1,8 +1,8 @@
 # MC20 lower sill and quarter-air openings: R4 follow-up
 
 Target: 2022 Maserati MC20 coupe, not the Cielo / GT2 / MCPURA. This isolated
-branch follows the accepted R4 models; it is not included in the frozen
-Shipping build.
+branch follows the accepted 3c291788 R4 models. The first R4 build
+did not include these changes.
 
 ## Physical meaning from the manufacturer
 
@@ -35,7 +35,7 @@ is not all an exposed aperture.
 | Front upper carbon ramp | (468,285)→(506,245) | ~46° rising; follow the concave side extractor from behind the front tyre to the upper lip |
 | Long carbon lip | (506,245)→(762,241) | ~0.9° apparent rise; ~101 cm projected in the wheelbase-scaled frame |
 | Rear droop before rear wheel | (783,243)→(894,283) | ~20° fall; dark silhouette eases into the lower rear arch |
-| Visible sill span, excluding long road shadow | (458,287)→(913,292) | ~179 cm projected; model 192 cm including zero-width tapers, ~181 cm between small but visible edge anchors |
+| Visible sill span, excluding long road shadow | (458,287)→(913,292) | ~179 cm projected; first native 189 cm apparent, final 183 cm authoring span including zero-width tips |
 | Rear open throat within the carbon | forward peak near (782,246), rear runout near (891,282) | ~18° downward ramp and pointed closed end; preserve lip above/below rather than punching through the finished paint |
 | Quarter intake from the separate front 3/4 image | (~1034,413)→(~1095,393), full hero canvas | ~18° projected only; don't use this angle as true 3-D. Closeup corroborates two-tier inlet with divider and different cell scales |
 
@@ -48,20 +48,46 @@ trim/shell meshes, without a new render component or an extra opaque smoke
 layer. Move the door seam onto the same wall so it cannot float over the new
 cut.
 
-### Offline qualification and remaining limits
+### Native fixture and clearance limits
 
-- Sampled 16,385 stations on each aperture using monotone interpolation of
-  the traced normalized vertical intervals. Lower throat remains inside
-  the sill, with minimum positive top clearance +0.00991 and bottom
-  clearance +0.03900; the upper quarter opening is at least +0.79300 above
-  the sill section. These are section-height fractions, not centimetres.
+- QA paired the released reconstruction and first updated cockpit/rocker
+  at the same deterministic scene in the same Development executable.
+  All 13 views on each side were native 1920 x 1080, exact replay frame;
+  front 3/4, calibrated closed side, mirrored side and wheel close-ups.
+  The long view at the grid originally hit the pit wall and was not
+  counted. The subsequent axial scene is at frame 1323 and the mirrored
+  reference control at 1440; the body stays stationary during each exposure.
+- The source front 3/4 camera was fit to two rim centres and orthogonal rim
+  extents, about 47.2 degrees azimuth and near 2.7 pixels anchor error at
+  1500 px width. The native renderer does not reproduce slight source roll
+  (~5.5 degrees), finish/lighting or a cropped principal point. This is
+  independently registered perspective, not full factory photometry.
+- Measured first native side paint line: front up-slope ~42 degrees versus
+  source ~46, back fall ~23 versus 20, long shallow lip ~0.74 versus 0.9,
+  first projected visible span ~189 cm versus 179. The final revision
+  shortens the end profile from 192 to 183 cm authored, reduces main curved
+  inward relief from 4.26 to 3.68 cm, and uses a lower-gloss flank swatch
+  without changing the existing material graph or adding a component.
+- A 90 s sample, seed 1812594824, Road car #18, published sim FFI, steps
+  every three ticks at 60 Hz (1,801 poses), reconstructed the exact
+  axle-centred render transform from body/tyre poses. Retained wheel
+  cylinder envelopes reached +100.321 cm at the front and -100.450 cm
+  at the rear, leaving 13.321/4.450 cm horizontal separation to the final
+  rocker endpoints. Actual steering extrema were -3.609 and +2.718
+  degrees at 63.85 and 83.5 seconds. Physical sim points, not a static
+  illustration; this is evidence on the tested track and seed, not a
+  guarantee of all conceivable wheel states.
+- Sampled 16,385 positions per cut using the exact harmonic-slope Hermite
+  interpolation in RoadSectionLines.h. Minimum exit-to-paint +0.013309,
+  exit-to-floor +0.037000, high cut-to-sill +0.798000; normalized section
+  fractions, not cm. Upper air path also remains above the swept rear
+  tyre when they project to the same station.
 - Hidden inner duct cheek, throat depth, exact carbon weave and component
-  normal cannot be measured from the cutout edge. Backing depth is a
-  plausible original geometric closure, not factory data.
-- Native side and front three-quarter renders of this branch and wheel turn/
-  travel checks are required before promotion. Compare with R4 at the
-  same road side and close oblique view. The exact Shipping build should
-  remain unchanged until this independent check is accepted.
+  normals cannot be measured from the edge. Internals are plausible
+  original geometry, not factory CAD. Rim-through wheel well colour is
+  unchanged by this revision and was visible both before and after.
+- The cue is the sculpted silhouette and integrated sill, not a claim
+  that material and lower body now match every photograph.
 
 ## Feasible path where procedural detail remains visibly non-photo-real
 
