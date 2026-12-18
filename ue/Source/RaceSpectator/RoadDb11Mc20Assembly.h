@@ -9,17 +9,20 @@ namespace EuroRoad
             const auto SideHole=Mc?Opening(McIntake):Opening(DbGill);
             const auto Head=Mc?Opening(McHead):Opening(DbHead);
             const auto Hood=Mc?Opening(McBonnetGills):Opening(DbBonnetGills);
-            const auto Wall=[&](double Q,double V,double D){return S.Point(Q,Side,V)-Y*Side*D;};
-            const auto UpperDuct=Opening(McQuarterDuct);
-            WithCuts(M,S.Rear,S.Front,SideHole,UpperDuct,Side<0.,
-                [&](double Q,double V){return Wall(Q,V,0.);},Paint,153,true,Mc);
-            Lip(M,SideHole,Wall,Mc?5.8:2.75,Matrix,Side<0.);
-            Well(M,SideHole,Wall,Mc?7.8:4.9,Under,Side<0.);
-            if(Mc) { Lip(M,UpperDuct,Wall,4.55,Matrix,Side<0.); Well(M,UpperDuct,Wall,8.2,Under,Side<0.); }
-            if(!Mc)
+            const auto Wall=[&](double Q,double V,double D){
+                return S.Point(Q,Side,V)-Y*Side*(D+(Mc?McChannelDraw(Q,V):0.));
+            };
+            if(Mc) McFlank(M,S,Side,Wall,Paint);
+            else
+            {
+                WithCuts(M,S.Rear,S.Front,SideHole,SideHole,Side<0.,
+                    [&](double Q,double V){return Wall(Q,V,0.);},Paint,153,true,false);
+                Lip(M,SideHole,Wall,2.75,Matrix,Side<0.);
+                Well(M,SideHole,Wall,4.9,Under,Side<0.);
                 for(int I=0;I<16;++I)
                     M.Line(Sample(SideHole,Wall,I/16.,.59,1.23),
                         Sample(SideHole,Wall,(I+1)/16.,.59,1.23),Y*Side,.61,Satin);
+            }
 
             const auto Skin=[&](double Q,double U){return S.Point(Q,Side*U,1.);};
             Strip(M,S.Rear,S.RearEdge,18,32,Side>0.,Skin,Paint);
@@ -135,7 +138,7 @@ namespace EuroRoad
             for(double Shut:{Mc?-77.:-82.,Mc?59.:69.})
                 for(int K=0;K<23;++K)
                 {
-                    const auto Pl=[&](double T){return S.Point(Shut+6.6*T,Side,.14+.81*T)+.122*Y*Side;};
+                    const auto Pl=[&](double T){return Wall(Shut+6.6*T,.14+.81*T,-.122);};
                     M.Line(Pl(K/23.),Pl((K+1)/23.),Y*Side,.24,Under);
                 }
             const double Handle=Mc?-55.:-48.;
