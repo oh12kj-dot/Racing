@@ -1,0 +1,31 @@
+model,photo_id,canvas_px,view,part,x0_px,y0_px,x1_px,y1_px,anchor,anchor_px,dx_anchor,dy_anchor,signed_image_chord_deg,caveat
+ZR1 ZTK,ZR_ax,800x532,same VIN dealer axial side,hub axis,199,322,627,323,hubs,428.0,1.00000,0.00234,0.134,longitudinal 2723mm
+ZR1 ZTK,ZR_ax,800x532,same VIN dealer axial side,screen side chord,231,244,372,192,hubs,428.0,0.32944,0.12150,-20.244,A pillar
+ZR1 ZTK,ZR_ax,800x532,same VIN dealer axial side,roof run,372,193,447,193,hubs,428.0,0.17523,0.00000,0.000,visible side arc
+ZR1 ZTK,ZR_ax,800x532,same VIN dealer axial side,scoop upper root,427,253,583,261,hubs,428.0,0.36449,0.01869,2.936,forward tip to rear haunch
+ZR1 ZTK,ZR_ax,800x532,same VIN dealer axial side,main throat drop,497,273,479,322,hubs,428.0,0.04206,0.11449,110.171,"shadow/visible mouth, no depth"
+ZR1 ZTK,ZR_ax,800x532,same VIN dealer axial side,lower sill climb ahead of throat,374,337,473,323,hubs,428.0,0.23131,0.03271,-8.049,visible paint crest
+ZR1 ZTK,ZR_ax,800x532,same VIN dealer axial side,rear deck spoiler support rise,650,227,651,208,hubs,428.0,0.00234,0.04439,-86.987,"visible bracket, not true relation"
+ZR1 ZTK,ZR_macro,850x567,GM ZTK intake oblique,carbon fork upper shoulder,148,221,561,132,visible upper root width,416.0,0.99279,0.21394,-12.161,oblique slot crest
+ZR1 ZTK,ZR_macro,850x567,GM ZTK intake oblique,dark throat lower diagonal,442,250,337,476,visible upper root width,416.0,0.25240,0.54327,114.920,"inlet wall projected, not physical angle"
+ZR1 ZTK,ZR_macro,850x567,GM ZTK intake oblique,between upper fork and low loaded sill,310,202,375,385,visible upper root width,416.0,0.15625,0.43990,70.445,cannot infer hidden depth
+ZR1 ZTK,ZR_macro,850x567,GM ZTK intake oblique,upper rear angled fork,361,199,560,133,visible upper root width,416.0,0.47837,0.15865,-18.349,separate finish and geometry
+Camaro ZL1 1LE 6MT,Cam_VIN7,850x567,same VIN manual shaft close,manual knob width,328,310,471,310,knob projected width,143.0,1.00000,0.00000,0.000,relative optical anchor
+Camaro ZL1 1LE 6MT,Cam_VIN7,850x567,same VIN manual shaft close,upper stem appears after head,394,352,388,389,knob projected width,143.0,0.04196,0.25874,99.211,oblique pitch appears vertical
+Camaro ZL1 1LE 6MT,Cam_VIN7,850x567,same VIN manual shaft close,outer gaiter span,257,362,583,369,knob projected width,143.0,2.27972,0.04895,1.230,outer bright metal edges approximate
+Camaro ZL1 1LE 6MT,Cam_VIN7,850x567,same VIN manual shaft close,leather seam drop,377,368,413,542,knob projected width,143.0,0.25175,1.21678,78.311,"curved seam, only resulting chord"
+Camaro ZL1 1LE 6MT,Cam_VIN7,850x567,same VIN manual shaft close,left centre vent exterior span,77,145,275,144,knob projected width,143.0,1.38462,0.00699,-0.289,center AC register not the passenger register
+Camaro ZL1 1LE 6MT,Cam_VIN5,1800x1200,same VIN front-seat driver oblique,passenger spears lower chord,1205,609,1576,481,local passenger insert projected width,383.0,0.96867,0.33420,-19.035,"lower contour projected, no 3D"
+Camaro ZL1 1LE 6MT,Cam_VIN5,1800x1200,same VIN front-seat driver oblique,passenger register x span,1476,414,1571,414,local passenger insert projected width,383.0,0.24804,0.00000,0.000,outboard register
+Camaro ZL1 1LE 6MT,Cam_VIN5,1800x1200,same VIN front-seat driver oblique,passenger register y span,1521,358,1521,470,local passenger insert projected width,383.0,0.00000,0.29243,90.000,outboard register local ellipse
+DB11 AMR,DB_front,same car original,dealer frame 11 square,front body without mirrors,348,559,966,559,shell width,618.0,1.00000,0.00000,0.000,scale reference subject to perspective
+DB11 AMR,DB_front,same car original,dealer frame 11 square,main grille outer width,450,610,881,612,shell width,618.0,0.69741,0.00324,0.266,"use mouth steep edges, not chin"
+DB11 AMR,DB_front,same car original,dealer frame 11 square,main aperture centre height,652,551,652,642,shell width,618.0,0.00000,0.14725,90.000,separate bonnet crown/bottom line
+DB11 AMR,DB_front,same car original,dealer frame 11 square,upper contours horizontal centre shelf,547,556,778,559,shell width,618.0,0.37379,0.00485,0.744,slope is approximate
+DB11 AMR,DB_front,same car original,dealer frame 11 square,left swept lamp cover,376,479,486,550,shell width,618.0,0.17799,0.11489,32.840,apparent orientation
+DB11 AMR,DB_front,same car original,dealer frame 11 square,lower cooler apparent width,418,647,905,654,shell width,618.0,0.78803,0.01133,0.823,"lower separate inlet, target darker core"
+MC20 Coupe,MC_dash,850x479,Maserati interior 02 frontal wheel,wheel extremal radius (apparent),109,227,596,226,wheel projected width,487.0,1.00000,0.00205,-0.118,scale within this photograph
+MC20 Coupe,MC_dash,850x479,Maserati interior 02 frontal wheel,active central instrument view,243,130,466,130,wheel projected width,487.0,0.45791,0.00000,0.000,"clear lit pixels, not whole screen case"
+MC20 Coupe,MC_dash,850x479,Maserati interior 02 frontal wheel,driver cluster outside dark hood,218,98,501,98,wheel projected width,487.0,0.58111,0.00000,0.000,part falls behind wheel face
+MC20 Coupe,MC_dash,850x479,Maserati interior 02 frontal wheel,active screen vertical centre relative wheel hub,352,255,352,125,wheel projected width,487.0,0.00000,0.26694,-90.000,"screen goes behind wheel, parallax strong"
+MC20 Coupe,MC_dash,850x479,Maserati interior 02 frontal wheel,lower spoke dash touch panel,633,210,816,280,wheel projected width,487.0,0.37577,0.14374,20.933,outside current instrument hood scope

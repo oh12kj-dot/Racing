@@ -1,6 +1,7 @@
 # R7 four-family physical-fit matrix
 
-Read [the compact tracker](road-metrology/four-family-r7-matrix.csv)
+Read [the compact tracker](road-metrology/four-family-r7-matrix.csv) (with
+[raw projected chords](road-metrology/four-family-r7-points.csv))
 by the `basis` and `status` columns. Base is published source
 `afbbe702`. The retained Camaro fascia is a candidate, not a deployment.
 The four new high-priority studies are deliberately paired exterior and
@@ -28,14 +29,15 @@ picture registration alone.
 - Camaro [VIN-confirmed 2024 1LE manual](https://carsandbids.com/auctions/3RD5OjOR/2024-chevrolet-camaro-zl1-coupe)
   and [source photo metadata](road-camaro-passenger-fascia.md). The
   850×567 working resize of exact selector source has knob silhouette
-  x330–469; outer visible boot width about x257–597 in different
+  x328–471; outer visible boot width about x257–583 in a different
   vertical slice, so only relative span and folds are extracted.
 - Aston Martin and Maserati primary links and exact images in
   [the EU reference notes](road-db11-mc20-reference.md). DB11 AMR near
   axial original mouth x450…881 with shell x348…966, height near 91 px.
   Native known baseline aperture x665…1257 vs body x554…1361
   (approximately 592/807); height 97 px. MC20 OEM frontal interior
-  working 850 px canvas wheel x108…595, active panel x243…466, the
+  working 850 px canvas wheel x109…596, active panel x243…466 (0.458
+  of projected wheel), and the enclosing hood x218…501 (0.581). The
   black hood panel has its own contoured surround. A 2-D fraction changes
   with screen and wheel distances; keep the published diagonal in 3-D.
   
