@@ -16,9 +16,11 @@ fn main() {
             .expect("spawn clear-road dynamics fixture");
         let ground = FlatGround::asphalt(0.);
         v.prepare_grid_launch();
-        let held = ControlInput { throttle: 0.50, brake: 1., clutch: 1., gear: 1,
+        let mut held = ControlInput { throttle: 0.50, brake: 1., clutch: 1., gear: 1,
                                   ..ControlInput::default() };
+        let target_rpm = p.engine.limiter_rpm * 0.52;
         for _ in 0..720 {
+            held.throttle = ((target_rpm - v.state().engine_rpm) / 500.).clamp(0., 0.50);
             v.step(&held, &ground, &[], PHYSICS_DT);
         }
         let start_rpm = v.state().engine_rpm;
@@ -35,7 +37,8 @@ fn main() {
                 gear += 1;
             }
             let u = ControlInput {
-                throttle: (1. - 4. * (avg_slip - 0.09)).clamp(0., 1.),
+                throttle: if s.engine_rpm > p.engine.limiter_rpm - 100. { 0.0 }
+                          else { (1. - 4. * (avg_slip - 0.09)).clamp(0., 1.) },
                 clutch: 0.23 * (1. - speed / 7.).clamp(0., 1.),
                 gear,
                 ..ControlInput::default()
@@ -48,7 +51,7 @@ fn main() {
             }
             if launch[2].is_some() { break; }
         }
-        println!("{}: launch {:.0} rpm, 0–60mph/100/200kmh = {:.3?} s", p.name, start_rpm, launch);
+        println!("{}: launch {:.0} rpm, 0-60mph/100/200kmh = {:.3?} s", p.name, start_rpm, launch);
         assert!(launch.iter().all(Option::is_some), "{} did not reach 200 km/h", p.name);
         assert_eq!(v.state().recovered_steps, 0, "{} needed numerical recovery", p.name);
     }
