@@ -36,10 +36,10 @@ struct FGmRoadCoach
             {-136.15,101.25,93.},{-116,101.0,90.},{-79,96.7,83.},{-45,92.7,80.},
             {3,91.,79.},{45,91.1,78.},{75,92.5,77.},{107,95.0,80.},{136.15,97.0,81.},
             {163,96.1,80.},{186,95.,76.},{210,93.5,72.},{231.7,92.2,67.}};
-        constexpr Station ZL[]={{-244,94.0,99.},{-221,95.9,99.},{-176,96.,99.},
-            {-140.55,96.25,101.},{-102,96.,99.},{-64,93.,93.},{-22,91.6,92.},
-            {32,91.6,93.},{70,92.9,94.},{102,94.8,94.5},{140.55,96.15,95.},
-            {176,95.5,92.4},{204,93.8,88.8},{239.2,92.9,82.}};
+        constexpr Station ZL[]={{-244,94.0,99.},{-221,95.10,99.},{-176,95.20,99.},
+            {-140.55,95.25,101.},{-102,95.21,99.},{-64,93.,93.},{-22,91.6,92.},
+            {32,91.6,93.},{70,92.9,94.},{102,94.8,94.5},{140.55,95.20,95.},
+            {176,95.12,92.4},{204,93.8,88.8},{239.2,92.9,82.}};
         const Station* S=Zr?C8:ZL;
         const int L=Zr?UE_ARRAY_COUNT(C8):UE_ARRAY_COUNT(ZL);
         int I=1; while(I<L-1 && Q>S[I].X) ++I;
@@ -94,6 +94,7 @@ struct FGmRoadCoach
             for(int C=0;C<int(Cols.size())-1;++C)
             {
                 const double A=Cols.begin()[C],B=Cols.begin()[C+1];
+                const FColor Panel=!Front && R==0?Carbon:Paint;
                 const double L=Rows.begin()[R],H=Rows.begin()[R+1];
                 const Aperture* Cut=nullptr;
                 for(const auto& P:Openings) if(P.U>A && P.U<B && P.V>L && P.V<H){Cut=&P;break;}
@@ -101,7 +102,7 @@ struct FGmRoadCoach
                 {
                     Surface(M,EPressFace::End,8,17,[&](int J,int K){
                         return FVector(Q,FMath::Lerp(A,B,K/16.),FMath::Lerp(L,H,J/7.));
-                    },Paint);
+                    },Panel);
                     continue;
                 }
                 const auto F=*Cut;
@@ -131,7 +132,7 @@ struct FGmRoadCoach
                 Surface(M,EPressFace::End,13,80,[&](int J,int K) {
                     const auto P=FMath::Lerp(Edge(K),Bound(K),J/12.);
                     return FVector(Q,P.X,P.Y);
-                },Paint,true);
+                },Panel,true);
                 const bool Lamp=F.Kind==1 || F.Kind==2;
                 const FVector Mid=Rim(0,0);
                 const double D=Lamp?3.2:9.4;
@@ -286,7 +287,7 @@ struct FGmRoadCoach
         // return is slightly wider in X than a posed straight-ahead tyre.
         return Zr?(Front?37.4:39.2):(Front?36.8:37.1);
     }
-    double ArchHub(bool Front) const {return Zr?(Front?33.65:35.295):(Front?32.705:33.205);}
+    double ArchHub(bool Front) const {return Zr?(Front?33.65:35.295):(Front?33.28:33.88);}
     double ArchLevel(double Q) const
     {
         const bool Front=Q>0.;
@@ -399,7 +400,7 @@ struct FGmRoadCoach
     const double RearFoot=Zr?-151.:-157.;
     const double FrontRoof=Zr?23.:14.;
     const double RearRoof=Zr?-53.:-73.;
-    const double Roof=Zr?123.4:134.5;
+    const double Roof=Zr?122.62:132.84;
     const double RoofW=Zr?57.2:61.2;
     FVector GlassPlane(bool Front,double T,double U) const
     {
@@ -433,9 +434,13 @@ struct FGmRoadCoach
             Quad(M,-Side,Side,.958,1.,Black);
             if(!F && Zr)
             {
-                Quad(M,-.056,.056,.052,.958,Carbon);
-                Quad(Glass,-Side,-.056,.052,.958,Ice);
-                Quad(Glass,.056,Side,.052,.958,Ice);
+                Quad(M,-.161,.161,.052,.958,Paint);
+                for(int J=0;J<6;++J) {
+                    const double T=.18+.092*J;
+                    M.Rod(Pane(T,-.140)+Z*.30,Pane(T,.140)+Z*.30,.47,Carbon,7,.72);
+                }
+                Quad(Glass,-Side,-.161,.052,.958,Ice);
+                Quad(Glass,.161,Side,.052,.958,Ice);
             }
             else Quad(Glass,-Side,Side,.052,.958,Ice);
             if(F) BodyBuck::ParkedWipers(M,Pane,false);
@@ -450,14 +455,14 @@ struct FGmRoadCoach
             auto SideAt=[&](double H,double U) {
                 const auto A=GlassPlane(false,H,S), B=GlassPlane(true,H,S);
                 const double Q=FMath::Lerp(A.X,B.X,U);
-                const double Z0=FMath::Lerp(DeckZ(Q,S*.77),FMath::Lerp(A.Z,B.Z,U),Ease(H));
+                const double Belt=FMath::Lerp(BeltWidth(false)/Body(RearFoot).W,BeltWidth(true)/Body(FrontFoot).W,U);
                 const double Bulge=1.98*FMath::Sin(UE_DOUBLE_PI*U)*FMath::Sin(UE_DOUBLE_PI*H);
                 return FVector(Q,FMath::Lerp(A.Y,B.Y,U)+S*Bulge,
-                    FMath::Lerp(A.Z,B.Z,U)+(Z0-FMath::Lerp(A.Z,B.Z,U))*.30*FMath::Sin(UE_DOUBLE_PI*U));
+                    FMath::Lerp(A.Z,B.Z,U)+(DeckZ(Q,S*Belt)-FMath::Lerp(GlassPlane(false,0.,S).Z,GlassPlane(true,0.,S).Z,U))*(1.-H));
             };
             auto SidePiece=[&](FMesh& Part,double A,double B,double L,double H,FColor Color) {
                 Part.Patch(21,27,[&](int J,int K){
-                    return SideAt(FMath::Lerp(L,H,J/20.),FMath::Lerp(A,B,(S>0.?K:26-K)/26.));
+                    return SideAt(FMath::Lerp(L,H,J/20.),FMath::Lerp(A,B,(S>0.?26-K:K)/26.));
                 },Color);
             };
             const double Rear=Zr?.375:.275,Front=.931,Post=Zr?.466:.421;
@@ -650,10 +655,11 @@ struct FGmRoadCoach
         {
             Bumper(true,{0.,.11,.75,1.},{-1.,-.55,.55,1.},
                 {{-.77,.424,.177,.252,-.26,.50,0},{0.,.363,.527,.208,0.,.49,0},{.77,.424,.177,.252,.26,.50,0}});
-            Bumper(false,{0.,.455,.718,1.},{-1.,-.61,-.285,.285,.61,1.},
+            Bumper(false,{0.,.227,.455,.718,1.},{-1.,-.61,-.285,.285,.61,1.},
                 {{-.776,.849,.152,.101,-.20,.54,2},{-.44,.850,.135,.106,-.17,.53,2},
                  {.44,.850,.135,.106,.17,.53,2},{.776,.849,.152,.101,.20,.54,2},
-                 {-.71,.575,.220,.088,.10,.56,0},{.71,.575,.220,.088,-.10,.56,0}});
+                 {-.71,.575,.220,.088,.10,.56,0},{.71,.575,.220,.088,-.10,.56,0},
+                 {0.,.112,.257,.091,0.,.49,3}});
             DeckTile(FrontFoot,135.,-1.,1.);
             DeckTile(135.,173.,-1.,-.60);
             DeckTile(135.,173.,.60,1.);
@@ -669,9 +675,10 @@ struct FGmRoadCoach
                 {{-.770,.314,.174,.167,-.29,.54,0},{0.,.355,.554,.231,0.,.47,0},
                  {.770,.314,.174,.167,.29,.54,0},{0.,.817,.545,.060,0.,.48,0},
                  {-.767,.846,.174,.091,.22,.53,1},{.767,.846,.174,.091,-.22,.53,1}});
-            Bumper(false,{0.,.46,.71,1.},{-1.,-.63,-.34,.34,.63,1.},
-                {{-.787,.836,.154,.090,-.02,.52,2},{-.486,.838,.130,.097,0.,.52,2},
-                 {.486,.838,.130,.097,0.,.52,2},{.787,.836,.154,.090,.02,.52,2}});
+            Bumper(false,{0.,.204,.46,.71,1.},{-1.,-.59,-.34,.34,.59,1.},
+                {{-.787,.836,.154,.090,-.02,.52,2},{-.486,.838,.104,.097,0.,.52,2},
+                 {.486,.838,.104,.097,0.,.52,2},{.787,.836,.154,.090,.02,.52,2},
+                 {-.715,.092,.148,.079,0.,.52,3},{.715,.092,.148,.079,0.,.52,3}});
             // Satin hood wrap stops at the shaped bonnet perimeter, against
             // the metal fenders; it is not a raised overlapping applique.
             Surface(M,EPressFace::Deck,36,41,[&](int J,int K){
@@ -786,7 +793,7 @@ struct FGmRoadAxle
     const double Side,R,H,B,Disc;
     const FVector Axis;
     FGmRoadAxle(bool bZr,bool bFront,double Sign):Zr(bZr),Front(bFront),Side(Sign),
-        R(Zr?(Front?33.65:35.295):(Front?32.705:33.205)),
+        R(Zr?(Front?33.65:35.295):(Front?33.28:33.88)),
         H(Zr?(Front?13.75:17.25):(Front?15.25:16.25)),
         B(Zr?(Front?25.40:26.67):24.13),
         Disc(Zr?(Front?20.:19.5):(Front?19.5:18.25)),Axis(Side*Y) {}
