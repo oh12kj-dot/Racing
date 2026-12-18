@@ -97,7 +97,10 @@ namespace EuroRoad
                 (Mc?1.94:1.42)*Bell((A-.824)/.12)*Bell((Q-(Mc?149.:123.))/66.)+
                 (Mc?.76:1.66)*Bell((A-.577)/.102)*Bell((Q-114.)/62.)-
                 (Mc?1.21:.94)*Bell((A-(Mc?.451:.509))/.096)*
-                    Ease((Q-(Mc?85.:89.))/16.)*Ease(((Mc?216.:222.)-Q)/21.);
+                    Ease((Q-(Mc?85.:89.))/16.)*Ease(((Mc?216.:222.)-Q)/21.)-
+                (Mc?3.72:3.07)*Bell((A-.774)/.163)*
+                    Ease((Q-173.)/42.)*Ease(((Mc?232.:245.)-Q)/11.)+
+                (Mc?1.12:1.35)*Bell((A-.886)/.107)*Bell((Q-156.)/30.);
             const double Roller=End*(Nose?14.9:12.0)*FMath::Pow(A,2.8)*(Nose?.73+.27*V:.92);
             const double EndCrown=End*(Nose?1.09:1.20)*FMath::Sin(PI*V)*(1.-Sq(A));
             const double LowerTuck=End*(Nose?2.8:3.8)*(1.-V)*A*A;
@@ -111,7 +114,8 @@ namespace EuroRoad
             const BodyBuck::TStation<C> At(RoofRows,NR,Q);
             const double Foot=At.Read(&C::Foot), Top=At.Read(&C::Top), H=At.Read(&C::Height);
             const double A=FMath::Abs(U), Side=U<0.?-1.:1.;
-            const double Crown=4.2*Ease((Q-RearEdge)/24.)*Ease((FrontEdge-Q)/27.);
+            const double Crown=(4.2+(Mc?1.9:.68)*Bell((Q-26.)/28.))*
+                Ease((Q-RearEdge)/24.)*Ease((FrontEdge-Q)/27.);
             const double Curve=(Q<0.?-3.1:6.55)*Ease((FMath::Abs(Q)-12.)/63.)*
                 Ease((Q-RearEdge)/19.)*Ease((FrontEdge-Q)/20.);
             const double Rail=.72;
