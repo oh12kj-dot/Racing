@@ -29,10 +29,10 @@ namespace EuroRoad
     }
     template<class F> inline void McFlank(FMesh& M,const FSkin& S,double Side,F Wall,FColor Paint)
     {
-        const auto Inlet=Opening(McIntake), Upper=Opening(McQuarterDuct);
+        const auto RearThroat=Opening(McIntake), Upper=Opening(McQuarterDuct);
         TArray<double> Breaks{S.Rear,S.Front};
         for(const auto& Sta:McSill) Breaks.AddUnique(Sta.X);
-        for(const auto Op:{Inlet,Upper})
+        for(const auto Op:{RearThroat,Upper})
             for(int32 I=0;I<Op.Count;++I) Breaks.AddUnique(Op.Rows[I].X);
         Breaks.Sort();
         for(int32 I=1;I<Breaks.Num();++I)
@@ -45,7 +45,7 @@ namespace EuroRoad
             const auto Band=[&](bool Coat,int32 Id) {
                 Strip(M,L,R,Rows,Coat?16:10,Side<0.,[&](double X0,double T){
                     const double Top=CarbonHere?Sill(X0).V:0.;
-                    const auto Hole=Coat?CutAt(Upper,X0,Top,1.):CutAt(Inlet,X0,0.,Top);
+                    const auto Hole=Coat?CutAt(Upper,X0,Top,1.):CutAt(RearThroat,X0,0.,Top);
                     const bool Active=Coat?TopHere:LowHere;
                     const double Bottom=Coat?Top:0.,End=Coat?1.:Top;
                     return Wall(X0,Id?FMath::Lerp(Hole.High,End,T):FMath::Lerp(Bottom,Active?Hole.Low:End,T),0.);
@@ -56,8 +56,8 @@ namespace EuroRoad
             if(CarbonHere)Band(false,0);
             if(LowHere)Band(false,1);
         }
-        Lip(M,Inlet,Wall,5.2,Matrix,Side<0.);
-        Well(M,Inlet,Wall,8.05,Under,Side<0.);
+        Lip(M,RearThroat,Wall,5.2,Matrix,Side<0.);
+        Well(M,RearThroat,Wall,8.05,Under,Side<0.);
         Lip(M,Upper,Wall,4.55,Matrix,Side<0.);
         Well(M,Upper,Wall,8.2,Under,Side<0.);
         const auto At=[&](double U,double V,double D){return Sample(Upper,Wall,U,V,D);};
