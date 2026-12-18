@@ -93,4 +93,3 @@ after its 3.2 cm recess. Actual rotating/steered tire clearance, glass
 materials, cone curvature at source camera distances, and the hood
 split in native drawing remain unverified. No third-party mesh or image
 asset is in this candidate.
-
