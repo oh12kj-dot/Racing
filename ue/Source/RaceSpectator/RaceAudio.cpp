@@ -2023,7 +2023,7 @@ void FRaceAudio::ResolveRequest(int64 Frame)
     if(Top && (KeptId || !(Now.Shows(Top->Car) && (Top->Car2==INDEX_NONE || Now.Shows(Top->Car2)))))
     {
         const int32 Id=KeptId ? KeptId : ++NextAsk;
-        Asks.Add({Frame,MAX_int64,{Top->Car,Top->Car2,double(Top->Score),Top->bUrgent,Id}});
+        Asks.Add({Frame,MAX_int64,{Top->Car,Top->Car2,INDEX_NONE,double(Top->Score),Top->bUrgent,Id}});
         if(!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty())
             VoiceTrace+=FString::Printf(TEXT("voice_request tick=%lld car=%d car2=%d score=%d id=%d\n"),Frame,Top->Car+1,Top->Car2+1,Top->Score,Id);
     }
@@ -2039,7 +2039,7 @@ void FRaceAudio::DirectorAsks(int64 Frame,FDirectorCall& Request,FDirectorLock& 
     // After a stall the mixer runs behind the recording clock: hold on while the line is still audible.
     const bool bAudible=Clip>=0 && !QueuedVoice && Speaking.Start==Lock.Start && Frame<Lock.Start+8*SimFrameHz;
     if(Lock.Car!=INDEX_NONE && Frame>Lock.Start && (Frame<Lock.Until || bAudible))
-        OutLock={Lock.Car,Lock.Car2,double(FMath::Max(Lock.Until,Frame+1))/SimFrameHz};
+        OutLock={Lock.Car,Lock.Car2,INDEX_NONE,double(FMath::Max(Lock.Until,Frame+1))/SimFrameHz};
 }
 
 void FRaceAudio::TraceShot(int64 Frame,int32 Car,int32 Car2,int32 ObjectId,int32 Kind,const FString& Story)
@@ -2445,7 +2445,7 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
     Speaking=FSpeakingSubject();
     if(bCast)
     {
-        Speaking={Next,R1,R2,Frame};
+        Speaking={Next,R1,R2,INDEX_NONE,Frame};
         // The director keeps these cars for the sentence and 0.3 s after it, at most 8 s.
         Lock={Frame,Frame+FMath::Min<int64>(Play->PCM.Num()/(Rate/SimFrameHz)+18,8*SimFrameHz),R1,R2};
         if(R1!=INDEX_NONE) Wants.RemoveAll([R1](const FWant& W){ return W.Car==R1; });
