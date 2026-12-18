@@ -56,8 +56,9 @@
 - `dist/RaceSpectator` への mirror は行っていない（上記「未確認・注意」参照）。
 
 ## 未確認・注意
-- 配布版 `dist/RaceSpectator` への反映は、別セッションが `dist/` のピンと
-  `build/fix-feedback` の検証を進行中だったため、本変更では実施していない。
+- 配布版 `dist/RaceSpectator` には別セッションが 2026-12-18 0:43 に `cf6fa4a1`
+  （本変更 `461bc6fb` を含むマージ）として反映済み。dist 版 exe の撮影で新ルックを
+  確認（`target/photo-test/dist-check/`）。
 - `py -I tools/clean_workspaces.py check` は、別セッションが追加した
   `build/.keep-workspaces.json` の `"dist/RaceSpectator"` が 5 個の dist ディレクトリに
   一致するため FAIL になる（本変更とは無関係。当該ファイル・dist は触っていない）。
