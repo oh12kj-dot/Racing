@@ -255,6 +255,7 @@ private:
     static bool IsUrgentClass(ECall Kind);
     static bool IsHot(ECall Kind) { return Kind==ECall::CastSpin || (Kind>=ECall::LeadChangeHot && Kind<=ECall::CastFinalLapHot); }
     float ClipGain=1.f;
+    TArray<int16> FadeOut; int32 FadeIndex=0; float FadeBase=1.f; // the tail of a clip that a new call replaced
     static int32 ReplyAt(int32 Crew,int32 Cue,int32 K,int32 Female) { return ((Crew*CallCount+Cue)*MaxReplies+K)*2+Female; }
     static int32 NumberAt(int32 Crew,int32 Slot,int32 Female) { return (Crew*NumberSlots+Slot)*2+Female; }
     const FCastClip& BankClip(int32 Crew,int32 Cue,int32 K,uint8 Mask) const;
