@@ -1,5 +1,12 @@
 # HANDOFF.md — 現在状態
 
+## 実況 Phase 4〜6（コーナー表・追い抜きの理由・話す量・リプレイ実況、2026-12-18、`feat/commentary-p456`、作業中）
+
+- 契約: `docs/commentary-phase456.md`（Opus、APPROVED WITH NOTES）。手順 S0〜S7。**契約は計画の目標を緩めている**: 発話率 70-85% → 平均 0.50 以上、最長無音 8 s → 10 s（録音済み方式の上限のため）。ユーザーへの明示が必要（CLAUDE.md §4）。
+- 完了: S1 の Python 参照実装 `tools/ue_build/corner_table.py` と `corner_reference.json`（Aoyama の T1-T7、図で目視確認済み: `target/corner-table.png`）。
+- 未着手: S0（リプレイで履歴が解除される疑いの計測）、S1 の C++ 移植（`CornerTable.h`、`voice_corner` をこの Python と照合）、S2〜S7。
+- 注意: ワークツリー `build/p456` には `build/distribution` と `ue/Content` をメインからコピーしてからビルドする。master は E1 の修正（`d3fb3016`）後はビルド可能なはず（未確認）。
+
 ## フォトリアル化 A〜H（進行中、2026-12-18）
 - ユーザー指示「A-Hを順に進めてください」。A（構造物テクスチャマテリアル `M_AoyamaStructure`）実装・検証済み（コミット対象、master 上）。詳細は [docs/spectator-photoreal-grade.md](docs/spectator-photoreal-grade.md) の末尾。
 - A の変更: `tools/ue_python/build_aoyama_structure.py`（新規）、`tools/ue_build/distribution.json`、`tools/ue_python/build_distribution_assets.py`、`ue/Source/RaceSpectator/VenueFacilities.cpp`、`ue/Source/RaceSpectator/TrackMesh.cpp`。検証: Shipping QA `target/app1/package_Shipping_4b820ceef99c4ca7b0db16e6243abc53`、画像 `target/photo-test/structure/{views2,close2,rain}`、性能 `target/photo-test/structure/perf2`（GPU p95 8.40 ms）、`cargo test --release` exit 0。Opus 独立レビューは Opus サブエージェント利用不可のため未実施。
