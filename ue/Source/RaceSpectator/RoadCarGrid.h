@@ -11,6 +11,7 @@ public:
     bool Bind(UWorld* World,const TArray<FLinearColor>& Paint);
     int32 Num() const { return Cars.Num(); }
     void Apply(int32 Index,const FTransform& Body,const FSimRecording& Recording,int64 Frame,int64 Next,double Alpha);
+    void SetPhotoSubject(int32 Index);
     static bool View(int32 Index,bool bPassenger,FVector& Eye,FVector& Target);
 private:
     struct FCar
@@ -19,6 +20,8 @@ private:
         RaceDriver::FArm Arms[2];
         TWeakObjectPtr<UProceduralMeshComponent> Selector;
         int32 LastReadout = -1;
+        bool bWithdrawn = false;
     };
     TArray<FCar> Cars;
+    int32 PhotoSubject = INDEX_NONE;
 };

@@ -10,11 +10,11 @@ import re
 import subprocess
 import wave
 
-from road_finish_ab import ALL_FAMILIES, slots_for
+from road_finish_ab import ALL_FAMILIES, FULL_ROAD, slots_for
 
 
 def capture(package, out, family, slot):
-    path = out / f"road_{family}_{ALL_FAMILIES[family].replace(' ', '_')}.wav"
+    path = out / f"road_{family}_{FULL_ROAD[family].replace(' ', '_')}.wav"
     exe = str(package / "RaceSpectator.exe")
     options = [
         "-SimAppRoad", "-SimAppLaps=5", "-SimAppVenueWalls",
@@ -46,19 +46,20 @@ def capture(package, out, family, slot):
     m = re.search(rf"^style{family} cars=(\d+) blocks=(\d+) shifts=(\d+)", trace, re.M)
     if not m or not all(int(v) > 0 for v in m.groups()[:2]):
         raise RuntimeError(f"Missing audible selected model: {path}")
-    print(f"{ALL_FAMILIES[family]} slot={slot} peak={peak} {m.group(0)}", flush=True)
+    print(f"{FULL_ROAD[family]} slot={slot} peak={peak} {m.group(0)}", flush=True)
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("package", type=Path)
     p.add_argument("output", type=Path)
+    p.add_argument("--new-four", action="store_true", help="Capture Corvette, Camaro, DB11 and MC20 instead.")
     args = p.parse_args()
     package = args.package.resolve(strict=True)
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=False)
-    slots = slots_for(package, ALL_FAMILIES)
-    for family in range(5, 9):
+    slots = slots_for(package, FULL_ROAD if args.new_four else ALL_FAMILIES)
+    for family in range(len(ALL_FAMILIES), len(FULL_ROAD)) if args.new_four else range(5, len(ALL_FAMILIES)):
         capture(package, out, family, slots[family])
 
 

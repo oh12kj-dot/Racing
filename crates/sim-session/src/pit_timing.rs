@@ -201,9 +201,12 @@ fn road_seats_repeat_without_pace_handicaps() {
 fn road_field_slowest_first_on_road_tyres() {
     let mut session = road_session(7);
     let names = ["Road Supra", "Road Z", "Road Mustang", "Road M2", "Road 718",
-                 "Road R8", "Road GT-R", "Road FL5", "Road GR86"];
-    let wheelbases = [2.470, 2.550, 2.719, 2.747, 2.475, 2.650, 2.780, 2.735, 2.575];
-    let expected = [8,8,8,7,7,7,2,2,2,1,1,1,0,0,0,3,3,3,4,4,6,6,5,5];
+                 "Road R8", "Road GT-R", "Road FL5", "Road GR86",
+                 "Road Corvette ZR1 ZTK", "Road Camaro ZL1 1LE", "Road Aston Martin DB11 AMR",
+                 "Road Maserati MC20"];
+    let wheelbases = [2.470, 2.550, 2.719, 2.747, 2.475, 2.650, 2.780, 2.735, 2.575,
+                      2.723, 2.811, 2.805, 2.700];
+    let expected = [8,8,7,7,2,2,1,1,0,0,3,3,4,4,11,6,6,12,12,5,5,10,10,9];
     let mut counts = [0; ROAD_FAMILY_COUNT];
     let field = session.world.vehicles();
     assert_eq!(field.len(), 24);
@@ -214,7 +217,9 @@ fn road_field_slowest_first_on_road_tyres() {
         assert_eq!(entry.vehicle.params().name, names[family]);
         assert_eq!(entry.vehicle.params().dimensions.wheelbase, wheelbases[family]);
     }
-    assert!(counts.iter().all(|count| (2..=3).contains(count)));
+    assert_eq!(counts, [2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 2, 1, 2]);
+    assert_eq!(road_family_for_slot(CARS - 1), Some(9));
+    assert_eq!(session.results.distance, 5 + GRID_LINE_CROSSINGS);
     assert_eq!(session.world.profile_family_count(), names.len());
     assert_eq!(session.world.consumables(), Some(&sim_core::ConsumablesConfig::road_summer()));
     assert_eq!(session.pit.call_policy, PitCallPolicy::Disabled);
@@ -232,6 +237,7 @@ fn road_desktop_two_complete_races() {
     for seed in seeds {
         let mut session = road_session(seed);
         let mut peak_kmh = [0_f64; ROAD_FAMILY_COUNT];
+        let mut green_to_100 = [None; CARS];
         let mut best_laps = [f64::INFINITY; ROAD_FAMILY_COUNT];
         let mut contact_ticks = 0u32;
         let mut slow_cluster_streak = 0u32;
@@ -244,6 +250,9 @@ fn road_desktop_two_complete_races() {
             for (i,c) in cars.iter().enumerate() {
                 let style = road_family_for_slot(i).unwrap();
                 peak_kmh[style] = peak_kmh[style].max(c.speed_mps * 3.6);
+                if green_to_100[i].is_none() && c.speed_mps >= 100.0 / 3.6 {
+                    green_to_100[i] = session.green_tick().map(|green| (session.sim_tick() - green) as f64 / 60.);
+                }
                 if c.last_lap_s.is_finite() && c.last_lap_s > 0. {
                     best_laps[style] = best_laps[style].min(c.last_lap_s);
                 }
@@ -284,6 +293,7 @@ fn road_desktop_two_complete_races() {
             .collect();
         println!("pass events (tick, car, family, passed car)={passes_by_car:?}");
         println!("longest slow cluster={:.1}s", f64::from(longest_slow_cluster) / 10.0);
+        println!("green-to-100s (traffic and reaction time)={green_to_100:.2?}");
         println!("peak_kmh={peak_kmh:.1?} best_laps={best_laps:.2?} contact_ticks={contact_ticks}");
         assert!(best_laps.iter().all(|x| x.is_finite()));
         assert_eq!(finished, 24, "race must record all 24 finishers");

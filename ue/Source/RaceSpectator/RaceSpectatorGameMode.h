@@ -431,6 +431,7 @@ private:
 	FVenueScene VenueScene;
 	FVenueFacilities VenueFacilities;
 	FString VenueOverview;
+    bool bRoadPhotoIsolate = false;
 	FVector VenueBaseEye = FVector::ZeroVector;
 	double VenueCameraLift = 0.0;
 	bool bVenueBaseEye = false;

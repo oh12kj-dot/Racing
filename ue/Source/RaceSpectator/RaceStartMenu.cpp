@@ -128,7 +128,7 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
     FString RoadLineup(TEXT("Road Sport grid:\n"));
     for(int32 Family=0;Family<RoadSportRoster::FamilyCount;++Family)
     {
-        if(Family>0) RoadLineup+=TEXT("  /  ");
+        if(Family>0) RoadLineup+=(Family%3==0 ? TEXT("\n") : TEXT("  /  "));
         RoadLineup+=RoadSportRoster::DisplayNames[Family];
     }
     RoadRace->SetToolTipText(FText::FromString(RoadLineup));

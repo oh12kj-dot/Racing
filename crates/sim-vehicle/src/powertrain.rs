@@ -331,6 +331,10 @@ mod tests {
              AwdCoupled { front_percent: 8, front_max_percent: 50 }),
             (include_str!("../../../assets/vehicles/road_fl5.spec.json"), Fwd),
             (include_str!("../../../assets/vehicles/road_gr86.spec.json"), Rwd),
+            (include_str!("../../../assets/vehicles/road_zr1.spec.json"), Rwd),
+            (include_str!("../../../assets/vehicles/road_camaro_zl1.spec.json"), Rwd),
+            (include_str!("../../../assets/vehicles/road_db11.spec.json"), Rwd),
+            (include_str!("../../../assets/vehicles/road_mc20.spec.json"), Rwd),
         ] {
             let p = VehicleParams::from_json_str(spec).unwrap();
             assert_eq!(p.drivetrain.layout, kind);

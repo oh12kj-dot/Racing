@@ -40,7 +40,7 @@ namespace
     struct FProfile
     {
         int32 Pulses;
-        float Weights[10], Delay[10];
+        float Weights[12], Delay[12];
         float Low, High, Damping, Level, CabinHz, Intake, Mesh, Texture, Variance, Lift;
     };
     // Fictional GT3 acoustic proxies; all five use the actual 720-degree
@@ -100,7 +100,20 @@ namespace
         // GR86 FA24: naturally aspirated front boxer-four; close to
         // even-fired but with deliberately unequal exhaust path coloration.
         {4,{1.17f,.88f,1.09f,.86f},{-.009f,.007f,-.004f,.006f},
-            268.f,1010.f,.94f,.86f,1180.f,.30f,.51f,.043f,.086f,.105f}
+            268.f,1010.f,.94f,.86f,1180.f,.30f,.51f,.043f,.086f,.105f},
+        // ZR1 LT7: eight nearly equal pulses, higher resonance and turbo damping.
+        {8,{1.04f,.97f,1.01f,.98f,1.03f,.96f,1.02f,.99f},{-.002f,.001f,-.001f,.002f,-.002f,.002f,-.001f,.001f},
+            601.f,1470.f,.82f,1.07f,1260.f,.25f,.56f,.046f,.081f,.110f},
+        // Camaro LT4: cross-plane pulses with unequal bank paths; driven blower added below.
+        {8,{1.28f,.85f,.75f,1.10f,.87f,1.16f,1.06f,.93f},{-.018f,.008f,.025f,-.009f,-.018f,.010f,.018f,-.010f},
+            289.f,930.f,.98f,1.08f,944.f,.23f,.65f,.054f,.094f,.117f},
+        // DB11 AE31: twelve even firing events, with a softer closed-cabin exhaust edge.
+        {12,{1.04f,.97f,1.00f,1.03f,.96f,1.01f,1.02f,.98f,1.03f,.97f,1.01f,.98f},
+            {-.001f,.001f,-.001f,0.f,.001f,-.001f,.001f,0.f,-.001f,.001f,0.f,0.f},
+            471.f,1150.f,.76f,.96f,882.f,.13f,.47f,.032f,.067f,.070f},
+        // MC20 Nettuno: 90-degree twin-turbo V6, stronger unequal bank colouring.
+        {6,{1.15f,.84f,1.06f,.89f,1.12f,.94f},{-.006f,.008f,-.007f,.007f,-.004f,.002f},
+            467.f,1270.f,.87f,1.02f,1160.f,.27f,.63f,.047f,.10f,.094f}
     };
     static_assert(UE_ARRAY_COUNT(RoadEngine)==RoadSportRoster::FamilyCount);
     // AX-26: even-firing turbo V6. Reuse the six-cylinder compressor path,
@@ -162,7 +175,11 @@ namespace
         {.46f,.88f,1.24f,.99f,.102f,.62f,654.f,.035f,.047f,1.18f},
         {.56f,.82f,1.16f,.77f,.104f,.54f,409.f,.045f,.052f,.84f},
         {.69f,.88f,1.06f,.87f,.118f,.48f,510.f,.036f,.052f,1.05f},
-        {.65f,.83f,1.03f,.81f,.130f,.54f,449.f,.045f,.056f,1.13f}
+        {.65f,.83f,1.03f,.81f,.130f,.54f,449.f,.045f,.056f,1.13f},
+        {.46f,.92f,1.30f,1.09f,.091f,.66f,694.f,.029f,.046f,.99f},
+        {.70f,.91f,1.19f,.91f,.145f,.61f,347.f,.051f,.061f,1.23f},
+        {.59f,.82f,1.08f,.70f,.106f,.51f,486.f,.037f,.042f,.81f},
+        {.46f,.88f,1.26f,.92f,.092f,.61f,538.f,.033f,.052f,1.18f}
     };
     static_assert(UE_ARRAY_COUNT(RoadFamilies)==RoadSportRoster::FamilyCount);
     constexpr int32 StyleCount(bool bRoad) { return bRoad ? UE_ARRAY_COUNT(RoadEngine) : UE_ARRAY_COUNT(Engine); }
@@ -1058,7 +1075,15 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
             Approach(V.Intake,(HardMix-SoftMix)*P.Intake*(.10f+.90f*SoundLoad),.39f);
             const float Turbo=V.Spool*(.027f*(Text-V.Texture)+.018f*Sample(Sine,Wrap(V.GearPhase*2.f)))+
                 .055f*V.Spool*V.Lift*(Text-V.Texture);
-            const float Motor=P.Level*(Exhaust+Grit+Overrun+V.Intake*FMath::Lerp(M.Direct,1.17f,V.TCabinMix)*Family.IntakeAir+Turbo);
+            float Blower=0.f;
+            if(bRoadSport && V.Style==RoadSportRoster::Camaro)
+            {
+                // Track crank speed (not boost spool). Belt/rotor harmonics stay phase-locked.
+                const float Rotor=Wrap(V.Phase*30.f);
+                const float PitchLevel=.023f*WorkingLoad*Ease(1900.f,5700.f,V.Rev)*FMath::Lerp(FMath::Lerp(.55f,1.25f,V.Front),.86f,V.TCabinMix);
+                Blower=PitchLevel*(.79f*Sample(Sine,Rotor)+.21f*Sample(Sine,Wrap(Rotor*2.f)));
+            }
+            const float Motor=P.Level*(Exhaust+Grit+Overrun+V.Intake*FMath::Lerp(M.Direct,1.17f,V.TCabinMix)*Family.IntakeAir+Turbo+Blower);
             Approach(V.GearAmp,V.TCabinMix*.023f*P.Mesh*Ease(5.f,21.f,V.TSpeed)*(.41f+.59f*V.Load),.0009f);
             V.KerbPhase=Wrap(V.KerbPhase+(16.f+1.45f*V.TSpeed)/Rate);
             Approach(V.KerbOut,V.Kerb,.0013f);
@@ -1140,7 +1165,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
                     const float KerbSide=V.RoadEnvelope[Side]*(.136f*Sample(Sine,Wrap(V.RoadTone[Side]*2.f))+
                         (.045f+.065f*Ripple)*V.Noise)+V.KerbEdge[Side]*(.070f*V.Noise+.062f*Sample(Sine,V.RoadTone[Side]));
                     const float TyreSide=V.ScrubEnv[Side]*(.151f*(Nz-V.Noise)+.074f*V.Noise);
-                    static constexpr float Texture[]={.96f,1.10f,.88f,1.03f,1.02f,1.03f,.95f,.99f,1.05f};
+                    static constexpr float Texture[]={.96f,1.10f,.88f,1.03f,1.02f,1.03f,.95f,.99f,1.05f,1.08f,1.07f,.92f,1.04f};
                     static_assert(UE_ARRAY_COUNT(Texture)==RoadSportRoster::FamilyCount);
                     const float SideSignal=(KerbSide+TyreSide)*V.Amp*V.TCabinMix*Texture[V.Style];
                     L+=SideSignal*(Side==0 ? .86f:.32f);

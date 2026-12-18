@@ -1,0 +1,119 @@
+{
+  "schema_version": 1,
+  "name": "Road Camaro ZL1 1LE",
+  "class": "road",
+  "dimensions": {
+    "length": 4.831,
+    "width": 1.905,
+    "height": 1.318,
+    "wheelbase": 2.811,
+    "track_front": 1.625,
+    "track_rear": 1.618,
+    "front_overhang": 1.001,
+    "rear_overhang": 1.019,
+    "ride_height_front": 0.115,
+    "ride_height_rear": 0.115
+  },
+  "mass": {
+    "total_kg": 1734,
+    "distribution_front": 0.54,
+    "cg_height": 0.51,
+    "unsprung_kg_per_wheel": 48
+  },
+  "tyre": {
+    "front": {
+      "radius": 0.3328,
+      "width": 0.305,
+      "rim_diameter_in": 19
+    },
+    "rear": {
+      "radius": 0.3388,
+      "width": 0.325,
+      "rim_diameter_in": 19
+    },
+    "mu0": 1.3,
+    "load_sensitivity": 0.111
+  },
+  "engine": {
+    "idle_rpm": 720,
+    "max_rpm": 6400,
+    "limiter_rpm": 6600,
+    "torque_curve": [
+      [
+        720,
+        245
+      ],
+      [
+        1500,
+        620
+      ],
+      [
+        2500,
+        770
+      ],
+      [
+        3600,
+        881
+      ],
+      [
+        4500,
+        865
+      ],
+      [
+        5500,
+        811
+      ],
+      [
+        6400,
+        723
+      ],
+      [
+        6600,
+        688
+      ]
+    ]
+  },
+  "drivetrain": {
+    "layout": "rwd",
+    "gear_ratios": [
+      2.29,
+      1.61,
+      1.21,
+      1.0,
+      0.82,
+      0.68
+    ],
+    "final_drive": 3.73,
+    "reverse_ratio": 3.11,
+    "shift_time_s": 0.217,
+    "lsd_power_ratio": 0.35,
+    "lsd_coast_ratio": 0.14
+  },
+  "aero": {
+    "frontal_area": 2.15,
+    "cd": 0.39,
+    "cl_front": 0.135,
+    "cl_rear": 0.24,
+    "cop_front_x": 1.2,
+    "cop_rear_x": -1.16
+  },
+  "brakes": {
+    "max_torque_front": 2750,
+    "max_torque_rear": 1730,
+    "bias_front": 0.628,
+    "disc_radius_front": 0.195,
+    "disc_radius_rear": 0.183
+  },
+  "suspension": {
+    "spring_rate_front": 75000,
+    "spring_rate_rear": 84000,
+    "damper_bump_front": 3380,
+    "damper_rebound_front": 5440,
+    "damper_bump_rear": 3150,
+    "damper_rebound_rear": 5175,
+    "arb_front": 17200,
+    "arb_rear": 14750,
+    "travel_up": 0.068,
+    "travel_down": 0.08
+  }
+}

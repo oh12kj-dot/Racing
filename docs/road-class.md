@@ -1,6 +1,6 @@
 # Dry production-car sprint
 
-The production-car race uses 24 slots, nine distinct road-car profiles,
+The production-car race uses 24 slots, thirteen distinct road-car profiles,
 five laps, and no pit calls, stops or visits to the pit lane. Profile IDs follow
 the solver-owned starting grid below. `sim_road_family_for_slot` maps a zero-based
 slot to a zero-based family ID, with `UINT32_MAX` for an invalid slot. Future
@@ -18,11 +18,17 @@ family ID to the renderer; no UI selection is implied by the first release.
 | 6 | Nissan GT-R R35 MY2024 Premium edition JDM 6DCT | 2.780m | 1.590/1.600m | 255/40ZRF20, 285/35ZRF20 |
 | 7 | Honda Civic Type R 6BA-FL5 JDM 6MT | 2.735m | 1.625/1.615m | 265/30ZR19 square |
 | 8 | Toyota GR86 RZ ZN8 JDM 6MT | 2.575m | 1.520/1.550m | 215/40R18 square |
+| 9 | Chevrolet Corvette C8 ZR1 ZTK Coupe (MY2025) | 2.723m | 1.685/1.678m | 275/30ZR20, 345/25ZR21 |
+| 10 | Chevrolet Camaro ZL1 1LE Coupe 6MT (MY2024) | 2.811m | 1.625/1.618m* | 305/30ZR19, 325/30ZR19 |
+| 11 | Aston Martin DB11 AMR V12 Coupe | 2.805m | 1.665/1.645m | 255/40ZR20, 295/35ZR20 |
+| 12 | Maserati MC20 Coupe | 2.700m | 1.681/1.649m | 245/35ZR20, 305/30ZR20 |
+
+*Camaro hub track is an estimate, not a measurement of ZL1 1LE offsets.
 
 ### Slowest first, ROAD SPORT only
 
 Run `cargo run --release -p sim-session --example road_clean_pace` to measure
-all nine cars individually, not a fictional horsepower ranking. The same
+all thirteen cars individually, not a fictional horsepower ranking. The same
 balanced driver with stochastic errors disabled, seed 3, dry Aoyama Ring with
 venue walls, summer tyres starting at 32 °C and 20 kg of fuel is used for each.
 Discard the opening lap, then average the following three flying laps. The
@@ -30,15 +36,19 @@ example fails if the measured order and the solver roster drift apart.
 
 | Grid positions (one-based) | Car | Solo mean (s) |
 |---|---|---:|
-| 1–3 | GR86 | 121.756 |
-| 4–6 | Civic Type R | 121.494 |
-| 7–9 | Mustang | 119.639 |
-| 10–12 | Z | 119.400 |
-| 13–15 | Supra | 118.861 |
-| 16–18 | M2 | 118.233 |
-| 19–20 | 718 | 117.222 |
-| 21–22 | GT-R Premium | 113.867 |
-| 23–24 | R8 performance quattro | 112.794 |
+| 1–2 | GR86 | 121.756 |
+| 3–4 | Civic Type R | 121.494 |
+| 5–6 | Mustang | 119.639 |
+| 7–8 | Z | 119.400 |
+| 9–10 | Supra | 118.861 |
+| 11–12 | M2 | 118.233 |
+| 13–14 | 718 | 117.222 |
+| 15 | DB11 AMR | 116.967 |
+| 16–17 | GT-R Premium | 113.867 |
+| 18–19 | MC20 | 113.011 |
+| 20–21 | R8 performance quattro | 112.794 |
+| 22–23 | Camaro ZL1 1LE | 109.322 |
+| 24 | Corvette ZR1 ZTK | 104.667 |
 
 These are simulated clear-air reference times, not real-world measurements
 or prescribed race pace. The assignment is fixed before the start and does
@@ -65,7 +75,7 @@ These are generation-level specifications, not a claim that every option or
 market-specific 2024 weight is matched. The simulator treats the quoted mass
 as its reference before adding a shared starting fuel load.
 
-The added four use the [Audi Japan R8 technical brochure](https://www.audi.co.jp/dam/nemo/jp/catalogue/r8/my21/my21_r8_di_coupe_201007.pdf#page=3),
+R8, GT-R, FL5 and GR86 use the [Audi Japan R8 technical brochure](https://www.audi.co.jp/dam/nemo/jp/catalogue/r8/my21/my21_r8_di_coupe_201007.pdf#page=3),
 [Japan MY2024 Nissan reference](https://global.nissannews.com/ja-JP/releases/230113-01-j),
 [Honda FL5 technical sheet](https://www.honda.co.jp/factbook/auto/CIVIC_TYPE_R/202209/P46.pdf), and
 [Toyota GR86 technical sheet](https://toyota.jp/pages/contents/carlineup/archive/gr86/2024-07/pdf/gr86_main_s_202407_202504.pdf#page=9).
@@ -106,3 +116,47 @@ consistency but is not parsed for this production class.
 
 Run `cargo test --release -p sim-session --lib road_desktop_two -- --ignored --nocapture`
 for two complete fixed-seed races or set `ROAD_SEED` for a single reproduction.
+
+### Additional ROAD production profiles
+
+- **ZR1 ZTK, LT7 V8:** [Chevrolet MY2025 technical sheet](https://news.chevrolet.com/newsroom.detail.html/Pages/news/us/en/2024/jul/0725-zr1.html)
+  establishes 1064 SAE hp at 7000 rpm (~793 kW by unit conversion; the kW column is inconsistent), 1123 Nm at 6000 rpm,
+  1665 kg dry, 400/390 mm discs and the 8-speed M1K DCT. Michelin Cup 2 R and ZTK high-downforce geometry distinguish it from the base car.
+  The 1735 kg pre-fuel running-mass reference, interpolated dyno shape, individual gear set and axle aero split are modeled estimates.
+  The combined lift coefficient (~0.46 in downforce convention) gives roughly 5.4 kN at 215 mph, near the order of magnitude of GM's
+  stated 1200 lb figure at top speed; there is no claim of matching GM's detailed aero map or test protocol.
+- **Camaro ZL1 1LE, LT4 V8:** [Chevrolet MY2024 ZL1 sheet](https://media.gm.com/content/dam/Media/images/US/Vehicles/Chevrolet/Cars/Camaro_ZL1/2024/2024-Chevrolet-Camaro-ZL1-110123.pdf)
+  confirms 650 SAE hp / 650 lb-ft and 1LE/manual availability. The [GM MH3 technical bulletin](https://static.nhtsa.gov/odi/tsbs/2017/MC-10126120-9999.pdf#page=4)
+  supplies the 1LE-generation 2.29/1.61/1.21/1.00/0.82/0.68 manual set and 3.73 final drive, not the A10 or standard ZL1's sixth gear.
+  The 1734 kg pre-fuel reference and exact 1LE aero/suspension behavior are estimates; the model is not a Collector Edition or a Garage 56 Edition.
+- **DB11 AMR, AE31 V12:** [Aston Martin's AMR technical sheet](https://media.astonmartin.com/db11-amr-new-performance-flagship-of-the-db11-range/?lang=eng)
+  gives 470 kW at 6500 rpm, 700 Nm from 1500 rpm, 7200 rpm maximum engine speed, 1870 kg EU kerb,
+  51% front distribution, 2.703 final drive and 400/360 mm discs. Eight-speed individual ratios use a representative automatic
+  gear set, not a claim of exact Aston software/ratios. The factory 0–100 km/h benchmark is 3.7 seconds.
+- **MC20, Nettuno V6:** [Maserati Japan technical sheet](https://www.maserati.com/jp/ja/news/maserati-new-era-super-sports-car-mc20-launched-in-japan)
+  gives 630 PS at 7500 rpm, 730 Nm at 3000–5500 rpm, Cd 0.38, standard steel 380/350 mm discs, and the actual
+  8-speed DCT ratio set with 5.174 final drive. An estimated 1540 kg running reference is used before modeled race fuel;
+  do not confuse it with the published sub-1500 kg vehicle reference. The factory 0–100 km/h benchmark is below 2.9 s.
+
+Common ROAD summer-tyre thermal and wear curves are retained; the respective road-legal compound grip parameters,
+sizes, loads and powertrains differ. Full car-specific K&C measurements, drag, downforce distribution, effective rolling
+radius, driver aids and launch strategies are not independently validated. No BoP or scenario-specific horsepower multiplier.
+Use `cargo run --release -p sim-session --example road_launch_pace` for a repeatable standalone scripted launch, and
+`cargo test --release -p sim-session road_desktop_two_complete_races -- --ignored --nocapture` for native pack behavior.
+
+Flat dry chassis run, common gearing policy and scripted clutch/traction control, timed without rollout
+or reaction delay (seconds). These are **vehicle simulation checks**, not target or guaranteed game start times:
+
+| Car | 0–60 mph | 0–100 km/h | 0–200 km/h |
+|---|---:|---:|---:|
+| Corvette ZR1 ZTK | 4.492 | 4.617 | 8.625 |
+| Camaro ZL1 1LE | 4.346 | 4.475 | 11.017 |
+| DB11 AMR | 5.104 | 5.254 | 12.471 |
+| MC20 | 4.362 | 4.487 | 10.304 |
+
+The Corvette dominates flying laps and speed buildup above 100 km/h; it does not lead this generic
+standing-start fixture. The [GM Corvette performance test](https://news.chevrolet.com/newsroom.detail.html/Pages/news/us/en/2024/dec/1218-zr1.html)
+quotes 2.3 seconds to 60 mph with ZTK on a prepared strip. Our fixture lacks the factory launch
+control and specific surface, and Aston/Maserati also lag factory 0–100 figures. Do not treat
+these measurements as verified OEM launch reproduction. Do not inflate grip or power to force
+a match with a different launch protocol.

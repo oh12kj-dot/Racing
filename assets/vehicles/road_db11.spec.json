@@ -1,0 +1,121 @@
+{
+  "schema_version": 1,
+  "name": "Road Aston Martin DB11 AMR",
+  "class": "road",
+  "dimensions": {
+    "length": 4.75,
+    "width": 1.95,
+    "height": 1.29,
+    "wheelbase": 2.805,
+    "track_front": 1.665,
+    "track_rear": 1.645,
+    "front_overhang": 0.975,
+    "rear_overhang": 0.97,
+    "ride_height_front": 0.133,
+    "ride_height_rear": 0.133
+  },
+  "mass": {
+    "total_kg": 1870,
+    "distribution_front": 0.51,
+    "cg_height": 0.51,
+    "unsprung_kg_per_wheel": 46
+  },
+  "tyre": {
+    "front": {
+      "radius": 0.356,
+      "width": 0.255,
+      "rim_diameter_in": 20
+    },
+    "rear": {
+      "radius": 0.35725,
+      "width": 0.295,
+      "rim_diameter_in": 20
+    },
+    "mu0": 1.12,
+    "load_sensitivity": 0.106
+  },
+  "engine": {
+    "idle_rpm": 680,
+    "max_rpm": 6500,
+    "limiter_rpm": 7200,
+    "torque_curve": [
+      [
+        680,
+        165
+      ],
+      [
+        1500,
+        700
+      ],
+      [
+        4000,
+        700
+      ],
+      [
+        5500,
+        700
+      ],
+      [
+        6000,
+        692
+      ],
+      [
+        6500,
+        690.5
+      ],
+      [
+        6800,
+        655
+      ],
+      [
+        7200,
+        601
+      ]
+    ]
+  },
+  "drivetrain": {
+    "layout": "rwd",
+    "gear_ratios": [
+      4.714,
+      3.143,
+      2.106,
+      1.667,
+      1.285,
+      1.0,
+      0.839,
+      0.667
+    ],
+    "final_drive": 2.703,
+    "reverse_ratio": 3.317,
+    "shift_time_s": 0.135,
+    "lsd_power_ratio": 0.3,
+    "lsd_coast_ratio": 0.12
+  },
+  "aero": {
+    "frontal_area": 2.11,
+    "cd": 0.34,
+    "cl_front": 0.022,
+    "cl_rear": 0.063,
+    "cop_front_x": 1.17,
+    "cop_rear_x": -1.17
+  },
+  "brakes": {
+    "max_torque_front": 2720,
+    "max_torque_rear": 1760,
+    "bias_front": 0.621,
+    "disc_radius_front": 0.2,
+    "disc_radius_rear": 0.18
+  },
+  "suspension": {
+    "spring_rate_front": 59000,
+    "spring_rate_rear": 68500,
+    "damper_bump_front": 2720,
+    "damper_rebound_front": 4420,
+    "damper_bump_rear": 2700,
+    "damper_rebound_rear": 4270,
+    "arb_front": 15600,
+    "arb_rear": 11800,
+    "travel_up": 0.078,
+    "travel_down": 0.086
+  }
+}
