@@ -493,12 +493,15 @@ struct FGmRoadCoach
         }
     }
 
+    // Camaro roof and rear-glass buck were fitted together to the same
+    // exact manual VIN side and independent front 3Q; do not peg the roof
+    // or side windows to a copied flat half-width. Corvette stays frozen.
     const double FrontFoot=Zr?94.:62.;
-    const double RearFoot=Zr?-151.:-157.;
+    const double RearFoot=Zr?-151.:-169.7;
     const double FrontRoof=Zr?23.:10.;
-    const double RearRoof=Zr?-53.:-83.;
-    const double Roof=Zr?122.62:132.84;
-    const double RoofW=Zr?57.2:61.2;
+    const double RearRoof=Zr?-53.:-86.;
+    const double Roof=Zr?122.62:131.35;
+    const double RoofW=Zr?57.2:59.7;
     FVector GlassPlane(bool Front,double T,double U) const
     {
         const double Q=Front?FrontFoot:RearFoot;
