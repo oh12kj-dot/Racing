@@ -40,17 +40,17 @@ namespace EuroRoad
             };
             Pane(Glass,S.RearEdge,BackHeader,0.,.695,GlassTone,36);
             Pane(Glass,FrontHeader,S.FrontEdge,0.,.697,GlassTone,36);
-            Pane(M,BackHeader,FrontHeader,0.,.723,Mc?Carbon:Paint,37);
-            Pane(M,S.RearEdge,BackHeader,.695,.746,Mc?Carbon:Satin,36);
-            Pane(M,FrontHeader,S.FrontEdge,.697,.74,Mc?Carbon:Satin,36);
+            Pane(M,BackHeader,FrontHeader,0.,.723,Mc?Carbon:FColor(27,32,38,114),37);
+            Pane(M,S.RearEdge,BackHeader,.695,.746,Mc?Carbon:Matrix,36);
+            Pane(M,FrontHeader,S.FrontEdge,.697,.74,Mc?Carbon:Matrix,36);
             Pane(M,S.RearEdge,BackHeader,.746,1.,Mc?Paint:Under,36);
             Pane(M,FrontHeader,S.FrontEdge,.74,1.,Paint,36);
             const double B=Mc?-59.:-56., A=Mc?-33.:-28.;
             Pane(Glass,BackHeader,B,.746,.965,GlassTone);
-            Pane(M,BackHeader,B,.723,.746,Mc?Carbon:Satin,22);
+            Pane(M,BackHeader,B,.723,.746,Mc?Carbon:Matrix,22);
             Pane(M,B,A,.723,.965,Under,14);
             Pane(Glass,A,FrontHeader,.746,.965,GlassTone);
-            Pane(M,A,FrontHeader,.723,.746,Mc?Carbon:Satin,22);
+            Pane(M,A,FrontHeader,.723,.746,Mc?Carbon:Matrix,22);
             Pane(M,BackHeader,FrontHeader,.965,1.,Matrix,37);
             if(!Mc)
             {
@@ -60,7 +60,7 @@ namespace EuroRoad
                 {
                     const double Q=FMath::Lerp(-180.,65.,I/38.);
                     const double Q1=FMath::Lerp(-180.,65.,(I+1)/38.);
-                    M.Line(Roof(Q,.731)+Z*.08,Roof(Q1,.731)+Z*.08,Z,.30,Satin);
+                    M.Line(Roof(Q,.731)+Z*.08,Roof(Q1,.731)+Z*.08,Z,.25,Matrix);
                 }
             }
             for(bool Front:{false,true})
