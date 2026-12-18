@@ -2309,11 +2309,11 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
         const FCastClip* CallNum=CalloutNumbers.IsValidIndex(CalloutNumberAt(Car,Female)) ? &CalloutNumbers[CalloutNumberAt(Car,Female)] : nullptr;
         const FCastClip* CallSur=Pool>=0 && CalloutSurnames.IsValidIndex(CalloutSurnameAt(Pool,Female)) ? &CalloutSurnames[CalloutSurnameAt(Pool,Female)] : nullptr;
         if(!PendingParts.bNoCallout && CallNum && CallSur && !CallNum->PCM.IsEmpty() && !CallSur->PCM.IsEmpty() &&
-            (PendingParts.bForceCallout || Frame-BroadcastLastName[Car]>=75*SimFrameHz))
+            Frame-BroadcastLastName[Car]>=(PendingParts.bForceCallout ? 25 : 75)*SimFrameHz)
         {
-            // Common gaps item 6: the number once every four minutes, the surname alone in between.
-            Named=Frame-BroadcastLastFull[Car]>=240*SimFrameHz ? 2 : 1;
-            if(Named==2) { Pieces.Add({CallNum,0,CallNum->PCM.Num(),Rate*10/100}); BroadcastLastFull[Car]=Frame; }
+            // Broadcasters say the name, not "Car seven": the surname alone, never the number (it stays in the
+            // caption tag of the lines that carry no callout). A forced callout still waits 25 s after the last name.
+            Named=1;
             Pieces.Add({CallSur,0,CallSur->PCM.Num(),Rate*14/100});
             bCallout=true;
             BroadcastLastName[Car]=Frame;
