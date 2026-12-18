@@ -75,3 +75,13 @@ Adds 8 clips (1936): cue 108, the on-screen battle line. A car-naming call is sp
 ## Common gaps with real broadcasts (December 17, 2026)
 
 Adds 356 clips (2292). Cues 109-122: contact, yellow flags, the presenter's follow line after a team radio played on the broadcast (push, save, last laps, personal best), questions and answers (battle, is it decided, tyres), the fastest lap time, the pit stop time, and nation, team and grid slot. Cast slots grow to 210: lap minutes, seconds and tenths (`castnum-l…`), 16 nations and 24 team names. The pit reporter now has its own voice (am_eric, female bf_lily). "contact" and "yellow"/"flag" are allowed only in their own cues (`BANNED_ALLOWED`). Older banks still play without the new calls. Contract: `docs/commentary-common-gaps.md`. Render into `C:\AI\tools\kokoro\bank-2292` with `--reuse`; check with `check_voice_semantics.py --self-test` and `--broadcast`.
+
+## Broadcast intonation (December 18, 2026)
+
+The shipped bank has its broadcast lines (presenter, analyst, pit reporter) re-voiced with Chatterbox so calm, building and dramatic calls sound different. Team radio stays Kokoro. Run it on a finished Kokoro bank; file names and the clip count do not change:
+
+```
+python tools/ue_build/render_broadcast_intonation.py --bank <kokoro bank> --out <new folder>
+```
+
+It needs `chatterbox-tts`, CUDA torch and `transformers` (Whisper) in an isolated environment (on KJPC: `C:\AI\tools\chatterbox\venv`, which also needs `setuptools<81`), and takes about 40 minutes on an RTX 4060 Ti. The male presenter is Chatterbox's default voice; the other roles use the synthetic Kokoro take as their voice reference. Each line is checked by transcript and duration and retried (`--attempts`); failures keep the Kokoro audio and are listed in `intonation-report.json`. Then point `RACE_SPEECH_ASSETS` at the new folder (on KJPC: `C:\AI\tools\chatterbox\bank-2292-cb`, also copied to `build/race-speech-generated`). Chatterbox is MIT licensed and its output carries an inaudible Perth watermark.
