@@ -291,8 +291,7 @@ struct FGmRoadCoach
                                 return YZ(F.U+F.W*S*O,F.V+F.H*V);
                             };
                             Optics.Projector(M,Seat(.207,.301)-N*1.97,N,3.05);
-                            const FVector C0=Seat(-.577,.051)-N*1.77;
-                            Optics.Reflectors.Oval(C0,{.57,2.36,1.16},Steel,22);
+                            CamaroInboardReflector(Seat);
                             for(int J=1;J<int(sizeof(CamaroEyeGuide)/sizeof(*CamaroEyeGuide));++J)
                             {
                                 const auto& A1=CamaroEyeGuide[J-1]; const auto& B1=CamaroEyeGuide[J];

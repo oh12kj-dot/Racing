@@ -33,3 +33,37 @@
         const double Scale=First<1.e9?First:1.;
         return {U*Scale,V*Scale};
     }
+    // Stamped inboard passive reflecting bay, not a second headlight projector.
+    // The outer clear cover, body paint, dark gutter and vehicle lights remain unchanged.
+    inline static constexpr FCamLampXY CamaroReflectorBay[4] = {
+        {-.3369,.3261},{-.8028,.3337},{-.9639,-.2821},{-.4806,-.2145}
+    };
+    template<class SeatFn>
+    void CamaroInboardReflector(SeatFn Seat)
+    {
+        static constexpr int Cells=6;
+        // An exposed lip, a returned top wall, then the tilted/fluted reflector floor.
+        // Depths in cm behind the curved cover carrier. No light is emitted here.
+        static constexpr double YRow[]={0.,.15,.65,1.};
+        static constexpr double Depth[]={1.41,1.86,2.06,1.29};
+        auto At=[&](int I,int J){
+            const double U=double(I)/(2*Cells), V=YRow[J];
+            const auto& P=CamaroReflectorBay;
+            double O=FMath::Lerp(FMath::Lerp(P[0].X,P[1].X,U),FMath::Lerp(P[3].X,P[2].X,U),V);
+            double H=FMath::Lerp(FMath::Lerp(P[0].Y,P[1].Y,U),FMath::Lerp(P[3].Y,P[2].Y,U),V);
+            const double Rib=(I%2 && (J==1 || J==2))?.32:0.;
+            return Seat(O,H)-X*(Depth[J]-Rib);
+        };
+        for(int I=0;I<2*Cells;++I)
+        for(int J=0;J<3;++J)
+        {
+            const FVector A=At(I,J),B=At(I+1,J),C=At(I+1,J+1),D=At(I,J+1);
+            FVector Normal=FVector::CrossProduct(B-A,D-A).GetSafeNormal();
+            // End faces are mirrored, hard normals follow the actual stamped facets.
+            if(FVector::DotProduct(Normal,X)<0.) Normal=-Normal;
+            const int Base=Optics.Reflectors.P.Num();
+            const auto Tint=J==0?FColor(125,130,137,119):Steel;
+            for(const FVector& P0:{A,B,C,D}) Optics.Reflectors.Vertex(P0,Normal,Tint);
+            Optics.Reflectors.Tri(Base,Base+1,Base+2); Optics.Reflectors.Tri(Base,Base+2,Base+3);
+        }
+    }

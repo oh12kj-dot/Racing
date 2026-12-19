@@ -1,0 +1,15 @@
+# Camaro ZL1 1LE: passive inner lamp reflector, not a brighter headlight
+
+Scope: the 2024 6-speed ZL1 1LE cabin, body, paint, clear outer lens, DRL, projector, emissive channels, every other car and global finish are unchanged. Follows 99e0fd43, whose formed upper opening is a separate, already native-tested fix.
+
+Primary daylight photo of the same VIN ending 118333: [Cars & Bids listing](https://carsandbids.com/auctions/3RD5OjOR/2024-chevrolet-camaro-zl1-coupe). The inboard bright optical return is a broad skewed four-sided bay. The front pressure-formed fascia is strongly swept in plan: an ordinary axis-aligned ellipsoid gives the wrong narrow edge from the second, low-quarter angle. In the exact native pair that resolved the upper housing, its interior was still dark, with a tiny almost featureless inner fleck instead of the real reflective structure.
+
+The former piece was an axis-aligned ellipsoid with radii (0.57, 2.36, 1.16) cm. Its bounded projection in the **already registered opening** is 19.3 by 8.9 px in the axial photograph and only 3.8 by 6.0 px in the low forequarter. At fixed registration the frontal press follows four marks (171,251.5), (204,251), (215.5,266.7), (181,264.8) on the 800x533 source plane; the corrected part projects to 44.5 by 15.7 px. The sloping floor, return and local flutes use the existing passive reflector finish; the fold count tessellates the changing highlights, it is not asserted as a measured count of factory mould features. This replaces the ellipsoid with a physically swept non-emissive piece and does not change the shader or brighten the whole lamp.
+
+At the independent low-quarter view (1042x695), the inner reflective **highlight** crosses approximately x144 through x154 at y383-384. It cannot establish the complete boundary of a dark carrier. The old carrier is too narrow to contain even both of these bright witness points; the new projected carrier, x130.5..165.5/y377.0..387.2, contains both. Opening-registered results are not world-position accuracy and different lighting cannot be fit by transcribing a photo colour.
+
+Static: sampled axial distances from the new 72 triangles per side to the opaque end-cap/return and to the clear shell were at least 0.856/0.598 cm respectively. All 72 triangle centres on each side cross the clear cover and miss the module's painted end-cap/return along both the axial and the low-quarter camera rays. This check does not eliminate other possible scene occluders.
+
+Native acceptance pending: retain the earlier left/right axial brow gate, compare same fixed dry shots and inspect the reflective inboard region in axial/low-quarter before any package. Reject if it remains a single chrome dot, shadows disappear across the full lamp, the clear cover emits instead of reflects, or the optic interferes with paint. An upper projector surround and casing depth remain visually distinct from the real car; no general front, car or photorealistic release approval.
+
+Run: python tools/audit_camaro_passive_reflector.py and python tools/audit_camaro_optic_press.py.
