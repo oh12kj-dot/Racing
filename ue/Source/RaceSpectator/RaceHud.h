@@ -4,6 +4,7 @@
 #include "Styling/SlateBrush.h"
 #include "RaceAudio.h"
 #include "GenericPlatform/GenericWindow.h"
+#include "Framework/Application/IInputProcessor.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
@@ -77,6 +78,7 @@ struct FHudModel
 	bool bShowRaceHud = true;
 	bool bShowBoard = true; // actual effective timing tower visibility
     bool bShowControls = true; // defer to the physical instruments while looking around
+	float ControlsOpacity = 1.f; // playback bar fade (auto-hide); the bar is collapsed at 0
 	bool bShowHelp = false; // controls panel, toggled by the HELP button or H
 	TArray<FLinearColor> CarColors; // per car id: livery body colour (tower swatch); empty = none
 
@@ -130,6 +132,32 @@ struct FHudActions
 	TFunction<void(EWindowMode::Type)> DisplayWindowMode;
 };
 
+/** Shared between the Slate input watcher and the game mode's auto-hide timer (game thread only). */
+struct FHudActivity
+{
+	double LastAt = 0.0;   // FPlatformTime::Seconds() of the last pointer or key use
+	bool bFreeCam = false; // free-camera keys and the wheel steer the camera, not the controls
+	void Touch();
+};
+
+/**
+ * Records real pointer and key activity so the playback bar can come back. It sees
+ * input before the widgets do and never consumes any of it.
+ */
+class FHudActivityWatcher : public IInputProcessor
+{
+public:
+	explicit FHudActivityWatcher(TSharedRef<FHudActivity> InState) : State(InState) {}
+	virtual void Tick(const float, FSlateApplication&, TSharedRef<ICursor>) override {}
+	virtual bool HandleKeyDownEvent(FSlateApplication&, const FKeyEvent& Event) override;
+	virtual bool HandleMouseMoveEvent(FSlateApplication&, const FPointerEvent& Event) override;
+	virtual bool HandleMouseButtonDownEvent(FSlateApplication&, const FPointerEvent& Event) override;
+	virtual bool HandleMouseWheelOrGestureEvent(FSlateApplication&, const FPointerEvent& Event, const FPointerEvent*) override;
+	virtual const TCHAR* GetDebugName() const override { return TEXT("RaceHudActivity"); }
+private:
+	TSharedRef<FHudActivity> State;
+};
+
 /**
  * APP1 M3 overlay: timing tower (top left), banner (top centre) and playback bar (bottom).
  * It only reads FHudModel and forwards clicks to FHudActions; it never touches the recording.
@@ -144,6 +172,10 @@ public:
 
 	FString RightRailReport() const;
 
+	/** True while the pointer is over the playback bar (auto-hide keeps the bar up then). */
+	bool IsBarHovered() const;
+	FString BarReport() const;
+
 private:
 	TSharedRef<SWidget> MakeTower();
 	TSharedRef<SWidget> MakeBar();
@@ -155,7 +187,7 @@ private:
 	TSharedPtr<FHudActions> Actions;
 
 	// PiP image brush, re-pointed at the capture target when the model changes it.
-	TSharedPtr<class SBorder> MapCard, PipCard;
+	TSharedPtr<class SBorder> MapCard, PipCard, BarCard;
 	FSlateBrush PipBrush;
 	TWeakObjectPtr<UTextureRenderTarget2D> PipBrushTarget;
 };

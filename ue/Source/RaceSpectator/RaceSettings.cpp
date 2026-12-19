@@ -115,8 +115,8 @@ void SRaceSettings::Construct(const FArguments&,FRaceSettingsActions InActions)
                     return FText::FromString(FString(Name)+(Actions.Enabled(I)?TEXT("   ON"):TEXT("   OFF")));})];
         SubtitleRow->AddSlot().FillWidth(1).Padding(0,0,6,0)[Switch[I].ToSharedRef()];
     }
-    // Immersion ideas 15 and 17: the battle window and 5.1 output.
-    const TCHAR* Extras[]={TEXT("バトル小窓"),TEXT("5.1ch サラウンド")};
+    // Immersion ideas 15 and 17: the battle window and 5.1 output; plus the playback bar auto-hide.
+    const TCHAR* Extras[]={TEXT("バトル小窓"),TEXT("5.1ch サラウンド"),TEXT("操作バー自動非表示")};
     auto ExtraRow=SNew(SHorizontalBox);
     for(int32 I=5;I<7;++I)
     {
@@ -129,6 +129,17 @@ void SRaceSettings::Construct(const FArguments&,FRaceSettingsActions InActions)
                     return FText::FromString(FString(Name)+(Actions.Enabled(I)?TEXT("   ON"):TEXT("   OFF")));})];
         ExtraRow->AddSlot().FillWidth(1).Padding(0,0,6,0)[Switch[I].ToSharedRef()];
     }
+    // Playback bar auto-hide: its own row, so the battle-window and 5.1 buttons keep their width.
+    auto BarRow=SNew(SHorizontalBox);
+    SAssignNew(Switch[7],SButton)
+        .ClickMethod(EButtonClickMethod::MouseDown).ContentPadding(FMargin(10,7))
+        .ButtonColorAndOpacity_Lambda([this](){return FSlateColor(Actions.Enabled(7)?Active:Idle);})
+        .OnClicked_Lambda([this](){Actions.Toggle(7); return FReply::Handled();})
+        [SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",13)).ColorAndOpacity(Paper)
+            .Text_Lambda([this,Name=Extras[2]](){
+                return FText::FromString(FString(Name)+(Actions.Enabled(7)?TEXT("   ON"):TEXT("   OFF")));})];
+    BarRow->AddSlot().FillWidth(1).Padding(0,0,6,0)[Switch[7].ToSharedRef()];
+    BarRow->AddSlot().FillWidth(1).VAlign(VAlign_Center)[Label(TEXT("約 4 秒操作しないと隠れます"),12,Muted)];
     for(int32 I=0;I<5;++I)
     {
         const float Max=I==4?1.f:FRaceAudio::MaxUserVolume;
@@ -179,6 +190,7 @@ void SRaceSettings::Construct(const FArguments&,FRaceSettingsActions InActions)
                         + SVerticalBox::Slot().AutoHeight()[SubtitleRow]
                         + SVerticalBox::Slot().AutoHeight().Padding(0,11,0,4)[Label(TEXT("映像と音の演出"),17,Lime,true)]
                         + SVerticalBox::Slot().AutoHeight()[ExtraRow]
+                        + SVerticalBox::Slot().AutoHeight().Padding(0,6,0,0)[BarRow]
                         + SVerticalBox::Slot().AutoHeight().Padding(0,9,0,0)
                         [
                             SNew(SHorizontalBox)

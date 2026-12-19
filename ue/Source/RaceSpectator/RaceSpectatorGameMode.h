@@ -420,6 +420,22 @@ private:
     bool bShowRaceHud = true;  // Tab: all race overlays, without changing the B preference
     bool bCabinHudReleased = false; // Tab can reveal controls and release the cockpit cursor
 
+	// Playback bar auto-hide (live comparison item 7): fades after ControlsIdleSeconds without
+	// pointer/key use; never while paused, waiting, a panel is open or the pointer is on the bar.
+	bool bControlsAutoHide = true;      // effective switch (settings; scripted runs default to off)
+	double ControlsIdleSeconds = 4.0;   // -SimAppBarIdle= overrides (verification)
+	double ControlsTickAt = 0.0;
+	bool bControlsEligiblePrev = true;
+	int32 ControlsLoggedState = -1;      // -SimAppBarLog=: last logged state (0 hidden, 1 shown)
+	FString ControlsLogPath;
+	TSharedRef<FHudActivity> HudActivity = MakeShared<FHudActivity>();
+	TSharedPtr<FHudActivityWatcher> HudActivityWatcher;
+	void TickControlsAutoHide();
+	bool ControlsShown() const;
+	void NoteHudActivity();
+	void SetControlsAutoHide(bool bOn);
+	FString BarAutoHideReport() const;
+
 	// Verification script (M3).
 	TArray<FString> Script;
 	int32 ScriptPos = 0;

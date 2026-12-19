@@ -40,6 +40,6 @@ public:
 
 private:
     FRaceSettingsActions Actions;
-    TSharedPtr<SButton> Resolution[RaceDisplayPresets::Count],Window[3],Switch[7],HdrButton,PaperWhite[3],Back; // Switch 5 battle window, 6 5.1 surround
+    TSharedPtr<SButton> Resolution[RaceDisplayPresets::Count],Window[3],Switch[8],HdrButton,PaperWhite[3],Back; // Switch 5 battle window, 6 5.1 surround, 7 playback bar auto-hide
     TSharedPtr<SSlider> Slider[5];
 };

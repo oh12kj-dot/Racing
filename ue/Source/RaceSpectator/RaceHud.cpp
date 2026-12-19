@@ -2,6 +2,7 @@
 #include "RaceSubtitleWidget.h"
 #include "RaceDisplayPresets.h"
 #include "RaceRoster.h"
+#include "RaceHudAutoHide.h"
 
 #include "Brushes/SlateColorBrush.h"
 #include "Engine/TextureRenderTarget2D.h"
@@ -778,8 +779,11 @@ TSharedRef<SWidget> SRaceHud::MakeBar()
 			return FSlateColor(M->bShowHelp ? FLinearColor(0.7f, 0.08f, 0.08f, 1.f) : FLinearColor(0.25f, 0.25f, 0.25f, 1.f));
 		})));
 
-	return SNew(SBorder)
+	// Auto-hide fades the whole bar: the panel tint and the content share one opacity.
+	return SAssignNew(BarCard, SBorder)
 		.BorderImage(&PanelBrush())
+		.BorderBackgroundColor_Lambda([M]() { return FSlateColor(FLinearColor(1.f, 1.f, 1.f, M->ControlsOpacity)); })
+		.ColorAndOpacity_Lambda([M]() { return FLinearColor(1.f, 1.f, 1.f, M->ControlsOpacity); })
 		.Padding(FMargin(12.f, 8.f))
 		[
 			SNew(SVerticalBox)
@@ -848,6 +852,7 @@ TSharedRef<SWidget> SRaceHud::MakeHelp()
         {TEXT("Tab"), TEXT("HUD全体を表示 / 非表示。車内ではカーソルも切り替え")},
         {TEXT("F8"), TEXT("設定を開く / 閉じる")},
         {TEXT("M"), TEXT("走行音のミュート切替")},
+        {TEXT("操作バー"), TEXT("約 4 秒操作しないと自動で隠れる。マウス・キー操作で再表示（一時停止中・設定中は表示のまま。設定で ON/OFF）")},
         {TEXT("Esc"), TEXT("助手席視点ではカーソル解放 / 視点を抜ける．通常時は終了")},
 	};
 
@@ -949,6 +954,57 @@ TSharedRef<SWidget> SRaceHud::MakeHelp()
 		[
 			Box
 		];
+}
+
+void FHudActivity::Touch()
+{
+	LastAt = FPlatformTime::Seconds();
+}
+
+bool FHudActivityWatcher::HandleKeyDownEvent(FSlateApplication&, const FKeyEvent& Event)
+{
+	if (RaceHudAutoHide::KeyCountsAsActivity(Event.GetKey(), State->bFreeCam)) { State->Touch(); }
+	return false;
+}
+
+bool FHudActivityWatcher::HandleMouseMoveEvent(FSlateApplication&, const FPointerEvent& Event)
+{
+	// Synthesized moves (a widget appeared under a still cursor) carry no delta; a right-drag is
+	// the free camera's look, not the viewer reaching for the controls.
+	if (!Event.GetCursorDelta().IsNearlyZero() && !Event.IsMouseButtonDown(EKeys::RightMouseButton)) { State->Touch(); }
+	return false;
+}
+
+bool FHudActivityWatcher::HandleMouseButtonDownEvent(FSlateApplication&, const FPointerEvent& Event)
+{
+	if (Event.GetEffectingButton() != EKeys::RightMouseButton) { State->Touch(); }
+	return false;
+}
+
+bool FHudActivityWatcher::HandleMouseWheelOrGestureEvent(FSlateApplication&, const FPointerEvent&, const FPointerEvent*)
+{
+	if (!State->bFreeCam) { State->Touch(); }
+	return false;
+}
+
+bool SRaceHud::IsBarHovered() const
+{
+	if (!BarCard.IsValid() || !Model.IsValid() || !Model->bShowControls) { return false; }
+	// Hover tracking can lag a still cursor; the cursor position against the bar's rectangle is exact.
+	if (BarCard->IsHovered()) { return true; }
+	return FSlateApplication::IsInitialized() && BarCard->GetCachedGeometry().IsUnderLocation(FSlateApplication::Get().GetCursorPos());
+}
+
+FString SRaceHud::BarReport() const
+{
+	if (!BarCard.IsValid() || !Model.IsValid() || !Model->bShowControls)
+	{
+		return FString::Printf(TEXT("bar_rect=hidden\tbar_opacity=%.3f"), Model.IsValid() ? Model->ControlsOpacity : 0.f);
+	}
+	const FGeometry& G = BarCard->GetCachedGeometry();
+	const FVector2D A = G.LocalToAbsolute(FVector2D::ZeroVector);
+	const FVector2D B = G.LocalToAbsolute(G.GetLocalSize());
+	return FString::Printf(TEXT("bar_rect=%.1f,%.1f,%.1f,%.1f\tbar_opacity=%.3f\tbar_hover=%d"), A.X, A.Y, B.X, B.Y, Model->ControlsOpacity, BarCard->IsHovered() ? 1 : 0);
 }
 
 FString SRaceHud::RightRailReport() const

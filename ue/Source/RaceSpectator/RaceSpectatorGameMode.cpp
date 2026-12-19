@@ -59,6 +59,7 @@
 #include "RHI.h"
 #include "HDRHelper.h"
 #include "RaceHdrOutput.h"
+#include "RaceHudAutoHide.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 
@@ -496,6 +497,9 @@ void ARaceSpectatorGameMode::BeginPlay()
         bool bPip=true;
         if(GConfig) GConfig->GetBool(TEXT("RaceSpectator.Immersion"),TEXT("BattlePip"),bPip,GGameUserSettingsIni);
         BattlePip.SetEnabled(bPip);
+        bool bBarAuto=true;
+        if(GConfig) GConfig->GetBool(TEXT("RaceSpectator.Immersion"),TEXT("ControlsAutoHide"),bBarAuto,GGameUserSettingsIni);
+        bControlsAutoHide=bBarAuto;
     }
     CabinMotionStrength=FMath::IsFinite(CabinMotionStrength)?FMath::Clamp(CabinMotionStrength,0.f,1.f):.65f;
     { double Parsed=ExposureBias; if(FParse::Value(FCommandLine::Get(),TEXT("SimAppExposureBias="),Parsed)&&FMath::IsFinite(Parsed)) ExposureBias=FMath::Clamp(float(Parsed),-8.f,8.f); }
@@ -530,6 +534,16 @@ void ARaceSpectatorGameMode::BeginPlay()
 		if (FParse::Value(Cmd, TEXT("SimAppHdrReport="), Report))
 			FFileHelper::SaveStringToFile(bPass ? TEXT("pass") : TEXT("fail"), *Report);
 		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP hdr_test=%s"), bPass ? TEXT("pass") : TEXT("fail"));
+		FPlatformMisc::RequestExitWithStatus(false, bPass ? 0 : 4);
+		return;
+	}
+	if (FParse::Param(Cmd, TEXT("SimAppHudAutoHideTest")))
+	{
+		const bool bPass = RaceHudAutoHide::SelfTest();
+		FString Report;
+		if (FParse::Value(Cmd, TEXT("SimAppHudAutoHideReport="), Report))
+			FFileHelper::SaveStringToFile(bPass ? TEXT("pass") : TEXT("fail"), *Report);
+		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP hud_autohide_test=%s"), bPass ? TEXT("pass") : TEXT("fail"));
 		FPlatformMisc::RequestExitWithStatus(false, bPass ? 0 : 4);
 		return;
 	}
@@ -678,7 +692,7 @@ void ARaceSpectatorGameMode::ToggleSettings()
     Actions.HdrPaperWhite=[this](){return HdrPaperWhiteIndex();};
     Actions.SetHdrPaperWhite=[this](int32 I){SetHdrPaperWhite(I); FocusSettings();};
     Actions.Enabled=[this](int32 I){return I<3 ? (I==0?!RaceAudio.IsMuted():I==1?RaceAudio.IsRadioEnabled():RaceAudio.IsCommentaryEnabled())
-        : I==5 ? BattlePip.IsEnabled() : I==6 ? RaceAudio.IsSurround()
+        : I==5 ? BattlePip.IsEnabled() : I==6 ? RaceAudio.IsSurround() : I==7 ? bControlsAutoHide
         : RaceAudio.SubtitleEnabled(static_cast<ERaceSubtitle>(I-3));};
     Actions.Toggle=[this](int32 I){
         if(I==0) ToggleRaceAudio(); else if(I==1) ToggleTeamRadio(); else if(I==2) ToggleCommentary();
@@ -688,6 +702,7 @@ void ARaceSpectatorGameMode::ToggleSettings()
             if(GConfig) GConfig->SetBool(TEXT("RaceSpectator.Immersion"),TEXT("BattlePip"),BattlePip.IsEnabled(),GGameUserSettingsIni);
         }
         else if(I==6) RaceAudio.SetSurround(!RaceAudio.IsSurround());
+        else if(I==7) SetControlsAutoHide(!bControlsAutoHide);
         else RaceAudio.ToggleSubtitle(static_cast<ERaceSubtitle>(I-3));
     };
     Actions.Volume=[this](int32 I){return I==4?CabinMotionStrength:RaceAudio.GetVolume(static_cast<ERaceAudioBus>(I));};
@@ -1677,6 +1692,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 		CreateHud();
 		BindKeys();
 	}
+	if (Hud) TickControlsAutoHide();
 
     if(bCockpitMouseCaptured && !FParse::Param(FCommandLine::Get(),TEXT("RenderOffscreen")) &&
         FPlatformTime::Seconds()-CaptureStartedAt>.25)
@@ -2190,6 +2206,23 @@ void ARaceSpectatorGameMode::CreateHud()
 	HudActions->DisplayWindowMode = [this](EWindowMode::Type Mode) { SetDisplayWindowMode(Mode); };
 	SAssignNew(Hud, SRaceHud, HudModel, HudActions).Visibility(EVisibility::Visible);
 	GEngine->GameViewport->AddViewportWidgetContent(Hud.ToSharedRef(), 10);
+	// Playback bar auto-hide. Scripted verification runs keep the bar (their screenshots predate the
+	// feature); -SimAppBarAutoHide / -SimAppNoBarAutoHide force it either way, -SimAppBarIdle= sets the time.
+	const TCHAR* Cmd = FCommandLine::Get();
+	if (bScripted) bControlsAutoHide = false;
+	if (FParse::Param(Cmd, TEXT("SimAppBarAutoHide"))) bControlsAutoHide = true;
+	if (FParse::Param(Cmd, TEXT("SimAppNoBarAutoHide"))) bControlsAutoHide = false;
+	double IdleOverride = 0.0;
+	if (FParse::Value(Cmd, TEXT("SimAppBarIdle="), IdleOverride) && FMath::IsFinite(IdleOverride))
+		ControlsIdleSeconds = FMath::Clamp(IdleOverride, 0.5, 600.0);
+	FParse::Value(Cmd, TEXT("SimAppBarLog="), ControlsLogPath);
+	HudActivity->Touch();
+	HudModel->ControlsOpacity = 1.f;
+	if (FSlateApplication::IsInitialized() && !HudActivityWatcher.IsValid())
+	{
+		HudActivityWatcher = MakeShared<FHudActivityWatcher>(HudActivity);
+		FSlateApplication::Get().RegisterInputPreProcessor(HudActivityWatcher);
+	}
 	UpdateHud();
 }
 
@@ -2259,7 +2292,7 @@ void ARaceSpectatorGameMode::UpdateHud()
     M.bShowRaceHud = bShowRaceHud;
     M.Subtitle = bPaused ? FRaceSubtitleText{} : RaceAudio.CurrentSubtitle();
     M.bShowBoard = (bShowRaceHud ? bShowRaceInfo : bShowRaceInfoDuringCleanView);
-    M.bShowControls = PlaybackBarVisible();
+    M.bShowControls = ControlsShown();
     M.bFreeCam = bFreeCam;
     M.bLightRain = bRaceRain;
     M.RacePhase.Reset();
@@ -2815,6 +2848,7 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
 		// Through the player controller's input stack, so the key bindings themselves are exercised.
 		const bool bShift = Arg.EndsWith(TEXT("+shift"));
 		const FKey Key(*Arg.Replace(TEXT("+shift"), TEXT("")));
+		NoteHudActivity(); // a scripted key stands for a real key press (the input watcher only sees Slate input)
 		if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
 		{
 			// Shift goes down a frame before the key and everything is released at the next step,
@@ -2842,6 +2876,15 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
         FString Path;
         if(FParse::Value(FCommandLine::Get(),TEXT("SimAppSettingsReport="),Path))
             FFileHelper::SaveStringToFile(SettingsReport(),*(Path+TEXT(".")+Arg));
+    }
+    else if(Op==TEXT("hudpoke")) { NoteHudActivity(); }
+    else if(Op==TEXT("barstate"))
+    {
+        // Playback bar auto-hide state (and the bar's on-screen rectangle) for verification.
+        FString Out;
+        if(FParse::Value(FCommandLine::Get(),TEXT("SimAppBarReport="),Out))
+            FFileHelper::SaveStringToFile(FString::Printf(TEXT("%s\tplay_s=%.2f\t%s\n"),*Arg,PlaySeconds,*BarAutoHideReport()),
+                *Out,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);
     }
     else if(Op==TEXT("perfreset"))
     {
@@ -3570,6 +3613,11 @@ void ARaceSpectatorGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		GEngine->GameViewport->RemoveViewportWidgetContent(Hud.ToSharedRef());
 	}
 	Hud.Reset();
+	if (HudActivityWatcher.IsValid())
+	{
+		if (FSlateApplication::IsInitialized()) FSlateApplication::Get().UnregisterInputPreProcessor(HudActivityWatcher);
+		HudActivityWatcher.Reset();
+	}
 	ShutdownWorker();
 	Worker.Reset();
 	Recording.Reset(); // after the join: nothing reads or writes it any more
@@ -5385,6 +5433,70 @@ bool ARaceSpectatorGameMode::PlaybackBarVisible() const
     return bShowRaceHud && (!bCockpit || bInspect || !VenueOverview.IsEmpty() || !bCockpitMouseCaptured);
 }
 
+// The bar is on screen while the mode allows it and auto-hide has not faded it out.
+bool ARaceSpectatorGameMode::ControlsShown() const
+{
+    return PlaybackBarVisible() && HudModel->ControlsOpacity > 0.f;
+}
+
+void ARaceSpectatorGameMode::NoteHudActivity()
+{
+    HudActivity->Touch();
+}
+
+void ARaceSpectatorGameMode::SetControlsAutoHide(bool bOn)
+{
+    bControlsAutoHide=bOn;
+    NoteHudActivity();
+    if(GConfig)
+    {
+        GConfig->SetBool(TEXT("RaceSpectator.Immersion"),TEXT("ControlsAutoHide"),bOn,GGameUserSettingsIni);
+        GConfig->Flush(false,GGameUserSettingsIni);
+    }
+    UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP op bar_autohide=%d"),bOn?1:0);
+}
+
+void ARaceSpectatorGameMode::TickControlsAutoHide()
+{
+    const double Now=FPlatformTime::Seconds();
+    const double Dt=ControlsTickAt>0.0 ? Now-ControlsTickAt : 0.0;
+    ControlsTickAt=Now;
+    HudActivity->bFreeCam=bFreeCam;
+    const bool bEligible=PlaybackBarVisible();
+    // Coming back from a mode that hid the bar (Tab, leaving the cockpit) starts a fresh countdown.
+    if(bEligible && !bControlsEligiblePrev) NoteHudActivity();
+    bControlsEligiblePrev=bEligible;
+    // State the viewer needs to see, or is using right now, keeps the bar up.
+    const bool bPointerBusy=FSlateApplication::IsInitialized() && FSlateApplication::Get().GetPressedMouseButtons().Contains(EKeys::LeftMouseButton);
+    const bool bHold=bPaused || bWaiting || Phase!=EPhase::Playing || HudModel->bShowHelp || SettingsPanel.IsValid()
+        || StartMenu.IsValid() || StartMenuPrompt.IsValid() || bPointerBusy || (Hud.IsValid() && Hud->IsBarHovered());
+    if(bHold) NoteHudActivity();
+    const bool bShown=RaceHudAutoHide::WantShown(bControlsAutoHide,bHold,Now,HudActivity->LastAt,ControlsIdleSeconds);
+    HudModel->ControlsOpacity=RaceHudAutoHide::StepOpacity(HudModel->ControlsOpacity,bShown,Dt);
+    HudModel->bShowControls=ControlsShown();
+    // Verification log: one line per settled state change (fully hidden / fully shown), wall time and play time.
+    if(!ControlsLogPath.IsEmpty())
+    {
+        const int32 Settled=HudModel->ControlsOpacity<=0.f ? 0 : HudModel->ControlsOpacity>=1.f ? 1 : -2;
+        if(Settled>=0 && Settled!=ControlsLoggedState)
+        {
+            ControlsLoggedState=Settled;
+            FFileHelper::SaveStringToFile(FString::Printf(TEXT("wall=%.3f\tplay_s=%.2f\tbar=%s\thold=%d\tidle=%.2f\tpaused=%d\t%s\n"),
+                Now,PlaySeconds,Settled?TEXT("shown"):TEXT("hidden"),bHold?1:0,Now-HudActivity->LastAt,bPaused?1:0,
+                Hud.IsValid()?*Hud->BarReport():TEXT("bar_rect=none")),
+                *ControlsLogPath,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);
+        }
+    }
+}
+
+FString ARaceSpectatorGameMode::BarAutoHideReport() const
+{
+    const double Now=FPlatformTime::Seconds();
+    return FString::Printf(TEXT("autohide=%d\tidle_s=%.2f\tsince_activity_s=%.2f\tcontrols=%d\tpaused=%d\twaiting=%d\thelp=%d\tsettings=%d\t%s"),
+        bControlsAutoHide?1:0,ControlsIdleSeconds,Now-HudActivity->LastAt,HudModel->bShowControls?1:0,bPaused?1:0,bWaiting?1:0,
+        HudModel->bShowHelp?1:0,SettingsPanel.IsValid()?1:0,Hud.IsValid()?*Hud->BarReport():TEXT("bar_rect=none"));
+}
+
 void ARaceSpectatorGameMode::ToggleRaceHud()
 {
     if (StartMenu || SettingsPanel) return;
@@ -5397,7 +5509,8 @@ void ARaceSpectatorGameMode::ToggleRaceHud()
     }
     HudModel->bShowRaceHud = bShowRaceHud;
     HudModel->bShowBoard = (bShowRaceHud ? bShowRaceInfo : bShowRaceInfoDuringCleanView);
-    HudModel->bShowControls = PlaybackBarVisible();
+    NoteHudActivity();
+    HudModel->bShowControls = ControlsShown();
 }
 void ARaceSpectatorGameMode::OpenStartMenuPrompt()
 {
