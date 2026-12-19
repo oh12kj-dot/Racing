@@ -1,0 +1,22 @@
+== C:/Users/oh12k/AppData/Local/Temp/claude/0910bc22d0d67be4/75693a28-046c-4f1d-aa17-f72c945054f0/scratchpad/runs4/base_s1.csv: 68108 frames, 411.0 race s, 80 shots
+kind       rig               sec  hidden s  hidden %  >100cm s
+chase      -                30.1       0.0      0.00       0.0
+heli       -                19.1       0.0      0.00       0.0
+trackside  grid              3.0       0.0      0.00       0.0
+trackside  long_lens       338.1      35.7     10.57      32.3
+trackside  low_fixed        20.7       1.6      7.82       0.0
+trackside shots: 71 (pair 60); with hidden time 21; with >=1 s hidden span 17; pair shots with hidden time 18; longest hidden span 3.96 s
+longest hidden runs (race_s, len s, rig kind, rig, car, car2, peak need cm):
+    336.66  3.96 long_lens    15   9   7    3850
+    245.38  3.84 long_lens    15   4   3    2409
+    249.22  3.70 long_lens    15  10   7    3821
+     92.37  2.58 long_lens    15  23  20    2923
+     79.79  2.55 long_lens    15   9  12    3306
+    162.26  2.32 long_lens    15   6   5    3404
+    256.30  2.19 long_lens    15  13  11    3909
+    375.92  2.11 long_lens     1  21  -1    1129
+    206.96  1.73 long_lens     7   2   1     549
+    335.02  1.64 long_lens    14   3   2    1273
+    128.10  1.63 long_lens     7   9  12     542
+    390.38  1.62 low_fixed     6  11  -1       7
+

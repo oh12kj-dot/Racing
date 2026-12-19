@@ -205,3 +205,40 @@
 
 # 提案 E: 観客・小物ディテール
 （未着手）
+---
+
+# 提案 B 補正: 路面のタイヤ痕・磨耗・ムラの視認性（2026-12-19、未コミット）
+
+## 評価（配布版 `b1b7ff55` と現行 HEAD `9934d26c` の Shipping 実機）
+- 提案 B（`a7aa6828`）は HEAD・配布版（ショートカット先 `dist/RaceSpectator-b1b7ff55`）に入っているが、
+  乾燥時の効果は実写 GT 中継に対して不足していた。ピット直線・ヘアピン・第1コーナー・高速区間の
+  固定視点（4 周経過後も確認）で、路面はほぼ一様な暗い無地で、レーシングラインのタイヤ痕・ライン外の
+  磨耗は識別できなかった。原因: レーシングライン（`TrackUV.y` = 曲率由来の堆積傾向）が直線で約 0.04 しかなく、
+  黒に近い基準色（約 0.045）に対する最大 44% の減光では見えない。雨天は水たまりの映り込みが効いていた。
+- 画像は `target/road-wear-1219/baseline-shipping-{dry,rain}/`。
+
+## 変更（`tools/ue_python/build_aoyama_surfaces.py` の `M_AoyamaSurface` Custom HLSL のみ。物理・C++・Rust は不変）
+- 直線でも走り込まれたタイヤ通過帯が出るよう、堆積の下限（`drive = .26 + y*1.3`）を設け、減光を .44 → .60 に。
+  途切れ（`breakup`）を強めて線路のように均一に見えないようにした。
+- ライン外（|x| 1.7〜3.8 m）を日焼け・粉塵で最大 +54% 明るく、ムラ付き（`bleach`）。縁寄り（2.6〜5.5 m）に
+  微細なタイヤかす／粉塵の点（`fleck`）。ライン上は粗さを下げ、ライン外は上げる。
+- 雨天: ライン上の水たまりを 60% 抑え（`lineWet`）、ラインを暗く・濡れた艶に。ライン外のまだらな水たまりは従来どおり。
+- 追加テクスチャサンプルなし（ALU のみ）。`-SimAppNoRubberLine` で従来どおり無効化できる（C++ 既存）。
+
+## 検証
+- 素材再生成: `py tools/ue_build/run_ue_steps.py --skip-import`（33 秒）。Shipping:
+  `package_app.ps1 -Config Shipping -NoMirror`（`RACE_SPEECH_ASSETS=C:\AI\tools\chatterbox\bank-2780-cb`）→
+  `target/app1/package_Shipping_9a0d5551e72e425da220952213dad020/Windows`（`SOURCE_COMMIT` = `9934d26c…-dirty`）。
+- 画像（同一 seed 1812594824、1920x1080、乾燥/雨天）: 固定視点 10 箇所 `target/road-wear-1219/{baseline,new}-shipping-{dry,rain}/`、
+  対比 `target/road-wear-1219/images/ship_dry_a.png` `ship_rain_a.png`、放送カメラ `shcam_dry.png` `shcam_rain.png`。
+  新旧の差分は路面のみ（`diff_local-pit-straight.png`）。
+- 性能（1080p・24台・75 秒、`-SimAppTimingReport`、旧 A/新 B を交互に各 3 回、GPU 使用率 2〜3% の空き環境）:
+  GPU p50 A 12.66/12.59/12.69 → B 12.94/12.53/12.48 ms、GPU p95 A 16.73/16.50/16.77 → B 17.32/16.43/16.40 ms
+  （差は run 間のばらつき内）。`target/road-wear-1219/perf/`。A は `b1b7ff55`、B は `9934d26c` 基準（カメラ視線確保を含む）。
+- 衝突・物理・シミュレーションは不変（変更は素材生成スクリプト 1 ファイルのみ）。
+
+## 未確認・限界
+- 標準の望遠放送カメラ・空撮では路面が小さくミップに溶けるため、改善は控えめ（低い角度・近景・直線で明確）。
+- 雨天の水たまりの角ばった形（補修パッチ由来）は未着手。ライン上の抑制は定数 `.60`（`puddle*=1-lineWet*.60`）で調整可。
+- 走行履歴に応じた実タイヤ痕（`RaceSurfaceEffects` のスキッド・マーブル）の見え方は今回未変更・未評価。
+- 独立 Opus レビュー: 未実施（視覚専用の素材変更、子委任禁止のため）。`cargo test` は Rust/C++ 変更がないため未実行。
