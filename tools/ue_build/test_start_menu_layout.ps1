@@ -3,20 +3,30 @@ $ErrorActionPreference='Stop'
 $Package=(Resolve-Path -LiteralPath $Package).Path
 $Out=(New-Item -Path $Out -ItemType Directory -Force).FullName
 $cases=@(
- @{Mode='5-key';  Flags=@(); Match='setup_laps=5.*weather=dry'},
+ @{Mode='5-key';  Flags=@(); Match='setup_laps=5.*weather=dry.*damage=off'},
  @{Mode='8-click'; Flags=@('-SimAppRaceMenuTestRain','-SimAppRaceMenuTestDamage'); Match='setup_laps=8.*weather=wet.*damage=on'; Size=@(1280,720)},
- @{Mode='formula-click'; Flags=@(); Match='setup_laps=5.*weather=dry.*formula=AX-26'},
- @{Mode='formula8-key'; Flags=@(); Match='setup_laps=8.*weather=dry.*formula=AX-26'},
- @{Mode='road-click'; Flags=@(); Match="setup_laps=5.*weather=dry.*road=ROAD-SPORT models=$ExpectedRoadFamilies grid=24"; Size=@(960,540)},
- @{Mode='road-key'; Flags=@(); Match="setup_laps=5.*weather=dry.*road=ROAD-SPORT models=$ExpectedRoadFamilies grid=24"}
+ @{Mode='formula-click'; Flags=@(); Match='setup_laps=5.*weather=dry.*damage=off.*formula=AX-26'},
+ @{Mode='formula8-key'; Flags=@(); Match='setup_laps=8.*weather=dry.*damage=off.*formula=AX-26'},
+ @{Mode='road-click'; Flags=@(); Match="setup_laps=5.*weather=dry.*damage=off.*road=ROAD-SPORT models=$ExpectedRoadFamilies grid=24"; Size=@(960,540)},
+ @{Mode='road-key'; Flags=@(); Match="setup_laps=5.*weather=dry.*damage=off.*road=ROAD-SPORT models=$ExpectedRoadFamilies grid=24"},
+ @{Mode='formula-wet-click'; Input='formula-click'; Flags=@('-SimAppRaceMenuTestRain'); Match='setup_laps=5.*weather=wet.*matching_tyres=24.*damage=off.*formula=AX-26'; Size=@(1280,720)},
+ @{Mode='formula8-wet-key'; Input='formula8-key'; Flags=@('-SimAppRaceMenuTestRain'); Match='setup_laps=8.*weather=wet.*matching_tyres=24.*damage=off.*formula=AX-26'},
+ @{Mode='road-wet-click'; Input='road-click'; Flags=@('-SimAppRaceMenuTestRain'); Match="setup_laps=5.*weather=wet.*matching_tyres=24.*damage=off.*road=ROAD-SPORT models=$ExpectedRoadFamilies grid=24"; Size=@(960,540)},
+ @{Mode='road-wet-key'; Input='road-key'; Flags=@('-SimAppRaceMenuTestRain'); Match="setup_laps=5.*weather=wet.*matching_tyres=24.*damage=off.*road=ROAD-SPORT models=$ExpectedRoadFamilies grid=24"},
+ @{Mode='gt3-damage-key'; Input='5-key'; Flags=@('-SimAppRaceMenuTestDamage'); Match='setup_laps=5.*weather=dry.*damage=on'},
+ @{Mode='formula-damage-click'; Input='formula-click'; Flags=@('-SimAppRaceMenuTestDamage'); Match='setup_laps=5.*weather=dry.*damage=on.*formula=AX-26'},
+ @{Mode='formula8-wet-damage-key'; Input='formula8-key'; Flags=@('-SimAppRaceMenuTestRain','-SimAppRaceMenuTestDamage'); Match='setup_laps=8.*weather=wet.*matching_tyres=24.*damage=on.*formula=AX-26'},
+ @{Mode='road-wet-damage-click'; Input='road-click'; Flags=@('-SimAppRaceMenuTestRain','-SimAppRaceMenuTestDamage'); Match="setup_laps=5.*weather=wet.*matching_tyres=24.*damage=on.*road=ROAD-SPORT models=$ExpectedRoadFamilies grid=24"},
+ @{Mode='road-damage-key'; Input='road-key'; Flags=@('-SimAppRaceMenuTestDamage'); Match="setup_laps=5.*weather=dry.*damage=on.*road=ROAD-SPORT models=$ExpectedRoadFamilies grid=24"}
 )
 foreach($case in $cases){
  $name=$case.Mode
+ $inputMode=if($case.Input){$case.Input}else{$name}
  $report=Join-Path $Out "$name.txt"
  if(Test-Path $report){throw "Use a fresh test output folder: $report"}
  $user=Join-Path $Out "user-$name"
  $args=@('-SimAppVenueWalls','-unattended','-nosound','-NoCrashDialog',("-UserDir=""$user"""),
- '-SimAppSeed=1812594824','-SimAppPreroll=2',"-SimAppRaceMenuTest=$name",("-SimAppRaceMenuReport=""$report"""))+$case.Flags
+ '-SimAppSeed=1812594824','-SimAppPreroll=2',"-SimAppRaceMenuTest=$inputMode",("-SimAppRaceMenuReport=""$report"""))+$case.Flags
  if($case.Size){
    $png=Join-Path $Out "$name.png"
    $args+=@('-RenderOffscreen','-Windowed',"-ResX=$($case.Size[0])","-ResY=$($case.Size[1])",("-SimAppRaceMenuCapture=""$png"""))
