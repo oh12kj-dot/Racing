@@ -1,5 +1,10 @@
 # HANDOFF.md — 現在状態
 
+## ガレージ（各車の360度ビューア、2026-12-19、ブランチ `oh12kj-dot/capricorn`、未配布）
+- スタートメニューの「GARAGE [V]」（選択中のクラス: GT3 24台／Formula 24台／Road Sport 13車種）。停止したグリッドの1台だけを表示し、軌道カメラで回す。左右キーか A/D で車を切替（循環）、ドラッグで回転、ホイールでズーム、Space で自動回転、R で視点リセット、Esc でメニューへ戻る（確認なし）。HUD・実況・レース進行は無効（`bPaused` 固定）。
+- 実装: `RaceSpectatorGameMode.*` の `bGarage`/`GarageBegin`/`GarageAim`（`AimCamera` 内で上書き）、`BindKeys` はガレージ用キーだけ、`FFormulaGrid::SetSubject`、Road は既存の `SetPhotoSubject`、GT3 は `ApplyPlayback` の部品非表示。表示は `SRaceGarageOverlay`（`RaceStartMenu.*`）。レース本体（Rust・凍結クレート）は未変更。
+- 検証: Development エディタビルド成功。実起動（`-SimAppGarage=gt3|formula|road [-SimAppGarageCar=n]`、メニュー経由は `-SimAppGarageMenuTest`）で3クラスとも他車が写らないこと・車の切替と循環・メニューの V キーから入ることを確認。画像は `target/garage-check/`。未確認: マウスドラッグ／ホイールの実入力、Shipping パッケージ、配布版への反映、`cargo test`（Rust 無変更）。
+
 ## ライブ映像比較 1〜7（2026-12-19、作業中）
 - 配布（2026-12-19、ユーザー指示「他セッションの未反映も含めて…配布版まで」）: `dist/RaceSpectator` = `3c048e1f`、master 統合・push 済み。内容: 放送改善 1〜7（`fix/broadcast-improvements-d3`）＋既存ゼッケン見直し（`4b21ccbd`、屋根番号・追加縞・キャビン外殻塗装は削除）＋雨天ガラス水滴・濡れ塗装＋遠景の集落（22棟、地形高と見通し判定、`-SimAppNoRidges` で無効）＋会場静的化の試作（`-SimAppFacilityStaticPrototype` 指定時のみ、既定は従来表示。アセットは ue/Content 内で git 管理外）。`cargo test --release`: 72 スイート合格、`paired_handover_keeps_a_real_shoulder_open` のみ失敗（既存、Rust は master と同一）。起動確認 exit 0、遠景・ゼッケンは画像で確認（`build/number-panel-1219/target/far_check/`、`final_check/`）。ロールバック `dist/RaceSpectator-rollback-dc6ba177-20261219`。未反映で残したもの: 12/18 の sim-driver 研究用作業ツリー（`r-*`、`racing-sol-*` 等、凍結クレートへの未検証変更。master へは入れない）、`dot/astra62-*`・`dot/zr1-*` の車体 QA 候補ブランチ、`t3/optimize-crowd-animation*`。遠景・雨天の GPU 時間差は競合で未確定。
 - 項目1〜7は作業ブランチ `fix/broadcast-improvements-d3` にコミット済み（項目6 `6e287bc9`、項目7 `3e8f24ed`）。master 統合と配布版（`dist/RaceSpectator`）への反映は未実施。

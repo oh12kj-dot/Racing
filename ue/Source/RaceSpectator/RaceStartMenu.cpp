@@ -72,6 +72,37 @@ void SRaceMenuReturnPrompt::Construct(const FArguments&, TFunction<void(bool)> I
     ];
 }
 
+void SRaceGarageOverlay::Construct(const FArguments&, TFunction<FText()> InTitle, TFunction<FText()> InDetail)
+{
+    static const FSlateColorBrush Shade(FLinearColor(0.01f,0.015f,0.022f,.62f));
+    SetVisibility(EVisibility::HitTestInvisible);
+    ChildSlot
+    [
+        SNew(SVerticalBox)
+        + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(28,22,0,0)
+        [
+            SNew(SBorder).BorderImage(&Shade).Padding(FMargin(16,10))
+            [
+                SNew(SVerticalBox)
+                + SVerticalBox::Slot().AutoHeight()
+                [Text(TEXT("GARAGE"),12,Lime,true)]
+                + SVerticalBox::Slot().AutoHeight().Padding(0,2,0,0)
+                [SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",30)).ColorAndOpacity(Paper)
+                    .Text_Lambda([InTitle]() { return InTitle(); })]
+                + SVerticalBox::Slot().AutoHeight().Padding(0,4,0,0)
+                [SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular",14)).ColorAndOpacity(Muted)
+                    .Text_Lambda([InDetail]() { return InDetail(); })]
+            ]
+        ]
+        + SVerticalBox::Slot().FillHeight(1.f)
+        + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0,0,0,22)
+        [
+            SNew(SBorder).BorderImage(&Shade).Padding(FMargin(16,8))
+            [Text(TEXT("Left / Right  or  A / D   car        Drag  rotate        Wheel  zoom        Space  auto-rotate        R  reset view        Esc  back to menu"),13,Muted)]
+        ]
+    ];
+}
+
 void SRaceMenuReturnPrompt::Choose(bool bReturn)
 {
     auto Hold=SharedThis(this);
@@ -154,6 +185,10 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
             .Text_Lambda([this](){ return FText::FromString(bDamageSelected ? TEXT("Damage on  [D]") : TEXT("Damage off  [D]")); })
         ];
     DamageChoice->SetToolTipText(FText::FromString(TEXT("Strong car-to-car impacts can reduce power when enabled. Contact forces are always active.")));
+    GarageChoice = SNew(SButton).ButtonStyle(&Tile()).IsFocusable(false).ClickMethod(EButtonClickMethod::MouseDown)
+        .ContentPadding(FMargin(18,12)).OnClicked_Lambda([this](){ return OpenGarage(); })
+        [Text(TEXT("GARAGE  [V]"),17,Paper,true)];
+    GarageChoice->SetToolTipText(FText::FromString(TEXT("View each car of the selected class in 360 degrees.")));
     StartChoice = SNew(SButton).ButtonStyle(&Tile()).IsFocusable(false).ClickMethod(EButtonClickMethod::MouseDown)
         .ContentPadding(FMargin(18,12)).OnClicked_Lambda([this](){ return StartSelected(); })
         [Text(TEXT("START RACE  [ENTER]"),17,Lime,true)];
@@ -220,6 +255,7 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
                                 SelectedClass==ERaceClass::Road ? TEXT("ROAD SPORT") :
                                     SelectedClass==ERaceClass::Formula ? TEXT("FORMULA AX-26") : TEXT("GT3"),
                                 SelectedLaps,bRainSelected ? TEXT("LIGHT RAIN") : TEXT("CLEAR"))); })]
+                        + SHorizontalBox::Slot().AutoWidth().Padding(0,0,8,0)[GarageChoice.ToSharedRef()]
                         + SHorizontalBox::Slot().AutoWidth()[StartChoice.ToSharedRef()], FMargin(16,10))]
                     + SVerticalBox::Slot().AutoHeight().Padding(0,11,0,0)
                     [SNew(SHorizontalBox)
@@ -237,6 +273,13 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
             ]
         ]
     ];
+}
+
+FReply SRaceStartMenu::OpenGarage()
+{
+    if (Actions.Garage)
+        Actions.Garage(SelectedClass==ERaceClass::Road ? 2 : SelectedClass==ERaceClass::Formula ? 1 : 0);
+    return FReply::Handled();
 }
 
 FReply SRaceStartMenu::SetClass(ERaceClass RaceClass)
@@ -296,6 +339,7 @@ FReply SRaceStartMenu::OnKeyDown(const FGeometry&, const FKeyEvent& Event)
         SetClass(ERaceClass::Road);
         return StartSelected();
     }
+    if (Key==EKeys::V) return OpenGarage();
     if (Key==EKeys::R) return SetWeather(!bRainSelected);
 	else if (Key == EKeys::D) return ToggleDamage();
 	else if (Key == EKeys::Escape) Actions.Exit();

@@ -16,6 +16,8 @@ public:
     void Apply(int32 Index,const FTransform& Body,const FSimRecording& Recording,int64 Frame,int64 Next,double Alpha,const FPitCrewPlayback& PitCrew);
     static UProceduralMeshComponent* CreatePitWheel(AActor* Owner,bool bFront);
     static bool View(FVector& Eye,FVector& Target);
+    // Garage: show only this slot (INDEX_NONE = all). Applied at once and kept by Apply.
+    void SetSubject(int32 Index);
 
 private:
     struct FCar
@@ -25,4 +27,5 @@ private:
         int32 LastPanel = -1;
     };
     TArray<FCar> Cars;
+    int32 Subject=INDEX_NONE;
 };

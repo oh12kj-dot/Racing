@@ -35,6 +35,7 @@ class SRaceHud;
 class SRaceStartMenu;
 class SRaceBroadcastIntro;
 class SRaceMenuReturnPrompt;
+class SRaceGarageOverlay;
 class SRaceSettings;
 
 /**
@@ -451,6 +452,30 @@ private:
 	FVenueFacilities VenueFacilities;
 	FString VenueOverview;
     bool bRoadPhotoIsolate = false;
+
+    // Garage: a paused grid with one car shown at a time and an orbit camera (360 degrees).
+    // Display only; the race session behind it is never advanced.
+    bool bGarage = false;
+    TArray<int32> GarageSlots;       // one slot per entry (road: first slot of each model)
+    int32 GarageIndex = 0;
+    int32 GarageStartIndex = 0;      // -SimAppGarageCar=
+    double GarageYaw = 35., GaragePitch = 12., GarageDist = 820.;
+    double GarageIdleUntil = 0.;     // wall time until which auto-rotate stays off after a drag
+    bool bGarageAuto = true;
+    TSharedPtr<SRaceGarageOverlay> GarageOverlay;
+    void GarageBegin();
+    void GarageStep(int32 Delta);
+    void GarageSubject();
+    void GarageResetView();
+    void GarageToggleAuto();
+    void GarageLook(FVector2D Delta);
+    void GarageZoom(float Notches);
+    bool GarageHides(int32 Car) const { return bGarage && GarageSlots.IsValidIndex(GarageIndex) && Car!=GarageSlots[GarageIndex]; }
+    FText GarageTitle() const;
+    FText GarageDetail() const;
+    void KeyGaragePrev() { GarageStep(-1); }
+    void KeyGarageNext() { GarageStep(1); }
+    void GarageAim(float DeltaSeconds);
 	FVector VenueBaseEye = FVector::ZeroVector;
 	double VenueCameraLift = 0.0;
 	bool bVenueBaseEye = false;

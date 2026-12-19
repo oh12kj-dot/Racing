@@ -491,6 +491,18 @@ UProceduralMeshComponent* FFormulaGrid::CreatePitWheel(AActor* Owner,bool bFront
     return Owner && Material ? FormulaArt::MakeWheel(bFront,1).Install(Owner,Material) : nullptr;
 }
 
+void FFormulaGrid::SetSubject(int32 Index)
+{
+    Subject=Index;
+    for(int32 Slot=0;Slot<Cars.Num();++Slot)
+        if(auto* Tub=Cars[Slot].Tub.Get())
+            if(auto* Owner=Tub->GetOwner())
+            {
+                const bool bHidden=Subject!=INDEX_NONE && Slot!=Subject;
+                if(Owner->IsHidden()!=bHidden) Owner->SetActorHiddenInGame(bHidden);
+            }
+}
+
 void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording& Recording,int64 Frame,int64 Next,double Alpha,const FPitCrewPlayback& PitCrew)
 {
     if (!Cars.IsValidIndex(Index)) return;
@@ -500,7 +512,7 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
     auto* Root=Car.Tub.Get();
     if (!Root) return;
     auto* Owner=Root->GetOwner();
-    const bool bHidden=A.Status[Index].run_state==SIM_RUN_WITHDRAWN;
+    const bool bHidden=A.Status[Index].run_state==SIM_RUN_WITHDRAWN || (Subject!=INDEX_NONE && Index!=Subject);
     if (Owner->IsHidden()!=bHidden) Owner->SetActorHiddenInGame(bHidden);
     if (bHidden) return;
     Root->SetWorldTransform(Body);

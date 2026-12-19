@@ -12,6 +12,7 @@ struct FRaceStartActions
 	TFunction<void(uint32)> Start;
 	TFunction<void(uint32)> Formula;
 	TFunction<void()> Road;
+	TFunction<void(int32)> Garage; // 0 GT3, 1 Formula AX-26, 2 Road Sport: free 360-degree car viewer
 	TFunction<void(bool)> Weather;
 	TFunction<void(bool)> ContactDamage;
 	TFunction<void()> Exit;
@@ -36,6 +37,15 @@ private:
     TFunction<void(bool)> Choice;
 };
 
+// Garage HUD: the selected car's name and the controls. Never takes input.
+class SRaceGarageOverlay : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SRaceGarageOverlay) {}
+	SLATE_END_ARGS()
+	void Construct(const FArguments&, TFunction<FText()> InTitle, TFunction<FText()> InDetail);
+};
+
 class SRaceStartMenu : public SCompoundWidget
 {
 public:
@@ -58,10 +68,11 @@ private:
     bool bDamageSelected = false;
 
     TSharedPtr<SButton> GT3Choice, FormulaChoice, RoadChoice;
-    TSharedPtr<SButton> SprintChoice, FeatureChoice, RainChoice, DamageChoice, StartChoice;
+    TSharedPtr<SButton> SprintChoice, FeatureChoice, RainChoice, DamageChoice, StartChoice, GarageChoice;
     FReply SetClass(ERaceClass RaceClass);
     FReply SetLaps(uint32 Laps);
     FReply SetWeather(bool bRain);
     FReply ToggleDamage();
     FReply StartSelected();
+    FReply OpenGarage();
 };
