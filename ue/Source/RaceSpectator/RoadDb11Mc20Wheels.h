@@ -8,6 +8,7 @@ struct FEuroRoadAxle
         R(Mc?(Front?33.975:34.55):(Front?35.60:35.725)),
         W(Mc?(Front?12.25:15.25):(Front?12.75:14.75)){}
     FVector Rad(double T) const { return {FMath::Sin(T),0.,FMath::Cos(T)}; }
+#include "RoadMc20WindowAlloy.inl"
     FMesh RollingMesh() const
     {
         FMesh M;
@@ -28,26 +29,26 @@ struct FEuroRoadAxle
         const auto Spoke=Mc?FColor(65,70,76,127):FColor(52,54,58,126);
         Circle({{-W+.68,L-.23},{-W+.92,L-1.59},{W-4.9,L-2.41},{W-1.0,L-1.2},
             {W-.70,L-.46},{W-.92,L+.28},{W-2.1,L+.19}},Spoke);
-        Circle({{W-5.51,7.5},{W-5.51,19.4},{W-5.09,19.4},{W-5.09,7.5}},EuroRoad::Satin);
-        const int N=Mc?5:10;
-        for(int J=0;J<N;++J)
+        Circle({{W-5.51,7.5},{W-5.51,19.4},{W-5.09,19.4},{W-5.09,7.5}},Mc?FColor(70,74,78,157):EuroRoad::Satin);
+        if(Mc) McBirdcageAlloy(M,L);
+        else for(int J=0;J<10;++J)
         {
-            const double A=2.*PI*(J+(Mc?.25:.08))/N;
+            const double A=2.*PI*(J+.08)/10.;
             for(double S:{-1.,1.})
             {
                 M.Patch(16,10,[&](int K,int Q){
                     const double T=K/15., V=(Side>0.?9-Q:Q)/9.;
-                    const double Join=Ease((T-(Mc?.35:.18))/(Mc?.65:.82));
-                    const double Angle=A+S*(Mc?.171:.071)*Join+.021*FMath::Sin(PI*T);
-                    const double Width=(Mc?3.25:1.65)+.42*Bell((T-.16)/.18)-.83*Join;
+                    const double Join=Ease((T-.18)/.82);
+                    const double Angle=A+S*(.071)*Join+.021*FMath::Sin(PI*T);
+                    const double Width=1.65+.42*Bell((T-.16)/.18)-.83*Join;
                     const double H=FMath::Lerp(6.1,L-1.12,T);
                     return Rad(Angle+(V-.5)*Width/H)*H+
-                        Y*Side*(W-1.41-(Mc?2.15:2.63)*Bell((T-.16)/.27)-.83*Sq(2.*V-1.));
+                        Y*Side*(W-1.41-2.63*Bell((T-.16)/.27)-.83*Sq(2.*V-1.));
                 },Spoke);
             }
         }
         M.Rod(Y*(Side*(W-6.1)),Y*(Side*(W-2.9)),7.27,Spoke,36);
-        M.Rod(Y*(Side*(W-3.2)),Y*(Side*(W-2.13)),3.61,Steel,32);
+        M.Rod(Y*(Side*(W-3.2)),Y*(Side*(W-2.13)),Mc?2.79:3.61,Mc?FColor(57,61,65,148):Steel,32);
         for(int K=0;K<5;++K)
         {
             const auto C=Rad(2.*PI*K/5.)*5.03+Y*(Side*(W-2.76));
