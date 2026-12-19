@@ -1,0 +1,162 @@
+{
+  "G02": {
+    "original": {
+      "anchor_error_px": {
+        "badge_bottom": 5.34,
+        "door_intake_leading_point": 3.84,
+        "near_A_outer_lower": 12.16,
+        "far_A_outer_lower": 7.01
+      },
+      "wheel_rms_sigma": 2.22,
+      "camera": [
+        287.823785,
+        -261.243011,
+        57.697263,
+        0.027039,
+        620.787302,
+        536.228964,
+        299.368896
+      ],
+      "used": [
+        "badge_bottom",
+        "door_intake_leading_point",
+        "near_A_outer_lower",
+        "far_A_outer_lower"
+      ],
+      "excluded_apex_px": 21.85,
+      "R5": 16.79,
+      "R6": 28.44
+    },
+    "omit_far": {
+      "anchor_error_px": {
+        "badge_bottom": 1.99,
+        "door_intake_leading_point": 1.94,
+        "near_A_outer_lower": 11.26,
+        "far_A_outer_lower": 27.22
+      },
+      "wheel_rms_sigma": 2.08,
+      "camera": [
+        323.951178,
+        -277.201736,
+        53.004864,
+        0.012575,
+        722.024101,
+        525.612601,
+        303.244062
+      ],
+      "used": [
+        "badge_bottom",
+        "door_intake_leading_point",
+        "near_A_outer_lower"
+      ],
+      "excluded_apex_px": 14.67,
+      "R5": 25.36,
+      "R6": 44.56
+    },
+    "omit_both": {
+      "anchor_error_px": {
+        "badge_bottom": 1.28,
+        "door_intake_leading_point": 0.39,
+        "near_A_outer_lower": 12.53,
+        "far_A_outer_lower": 22.96
+      },
+      "wheel_rms_sigma": 2.12,
+      "camera": [
+        314.600966,
+        -273.908452,
+        52.814855,
+        0.012446,
+        695.530636,
+        528.034739,
+        304.227328
+      ],
+      "used": [
+        "badge_bottom",
+        "door_intake_leading_point"
+      ],
+      "excluded_apex_px": 16.26,
+      "R5": 25.46,
+      "R6": 44.76
+    }
+  },
+  "G05": {
+    "original": {
+      "anchor_error_px": {
+        "badge_bottom": 3.77,
+        "door_intake_leading_point": 8.45,
+        "near_A_outer_lower": 8.9,
+        "far_A_outer_lower": 2.03
+      },
+      "wheel_rms_sigma": 1.36,
+      "camera": [
+        658.351873,
+        -288.445962,
+        57.698483,
+        0.008185,
+        1558.63284,
+        493.441508,
+        334.621065
+      ],
+      "used": [
+        "badge_bottom",
+        "door_intake_leading_point",
+        "near_A_outer_lower",
+        "far_A_outer_lower"
+      ],
+      "excluded_apex_px": 3.79,
+      "R5": 55.66,
+      "R6": 49.93
+    },
+    "omit_far": {
+      "anchor_error_px": {
+        "badge_bottom": 0.49,
+        "door_intake_leading_point": 15.47,
+        "near_A_outer_lower": 3.92,
+        "far_A_outer_lower": 27.47
+      },
+      "wheel_rms_sigma": 1.13,
+      "camera": [
+        777.441966,
+        -309.062717,
+        66.321977,
+        0.022782,
+        1947.662368,
+        477.059891,
+        328.02904
+      ],
+      "used": [
+        "badge_bottom",
+        "door_intake_leading_point",
+        "near_A_outer_lower"
+      ],
+      "excluded_apex_px": 1.25,
+      "R5": 56.98,
+      "R6": 54.2
+    },
+    "omit_both": {
+      "anchor_error_px": {
+        "badge_bottom": 1.31,
+        "door_intake_leading_point": 12.37,
+        "near_A_outer_lower": 6.4,
+        "far_A_outer_lower": 19.24
+      },
+      "wheel_rms_sigma": 1.24,
+      "camera": [
+        743.620177,
+        -305.956539,
+        64.719094,
+        0.021264,
+        1829.059088,
+        482.000559,
+        330.10089
+      ],
+      "used": [
+        "badge_bottom",
+        "door_intake_leading_point"
+      ],
+      "excluded_apex_px": 2.14,
+      "R5": 56.1,
+      "R6": 49.45
+    }
+  }
+}
