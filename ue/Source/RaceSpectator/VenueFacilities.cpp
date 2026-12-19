@@ -10,11 +10,17 @@
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
+#include "Misc/Paths.h"
+#include "Misc/Crc.h"
 #include "Dom/JsonObject.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "ProceduralMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "StaticMeshResources.h"
+#include "Rendering/NaniteResources.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 
@@ -738,6 +744,67 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
             int32(bTerrace),Boards);
     }
 
+    // Fingerprint the actual fixed geometry, including all source-dependent
+    // geometry and normals, before using any offline-generated replacement.
+    uint32 FixedFingerprint=0;
+    for (int32 I=0; I<Lit0; ++I)
+    {
+        const FBatch& B=Batch[I];
+        FixedFingerprint=FCrc::MemCrc32(&I,sizeof(I),FixedFingerprint);
+        const int32 NV=B.Vertices.Num(), NI=B.Indices.Num(), NN=B.Normals.Num();
+        FixedFingerprint=FCrc::MemCrc32(&NV,sizeof(NV),FixedFingerprint);
+        FixedFingerprint=FCrc::MemCrc32(&NI,sizeof(NI),FixedFingerprint);
+        FixedFingerprint=FCrc::MemCrc32(&NN,sizeof(NN),FixedFingerprint);
+        for (const FVector& P : B.Vertices) {
+            FixedFingerprint=FCrc::MemCrc32(&P.X,sizeof(P.X),FixedFingerprint);
+            FixedFingerprint=FCrc::MemCrc32(&P.Y,sizeof(P.Y),FixedFingerprint);
+            FixedFingerprint=FCrc::MemCrc32(&P.Z,sizeof(P.Z),FixedFingerprint);
+        }
+        for (const FVector& N : B.Normals) {
+            FixedFingerprint=FCrc::MemCrc32(&N.X,sizeof(N.X),FixedFingerprint);
+            FixedFingerprint=FCrc::MemCrc32(&N.Y,sizeof(N.Y),FixedFingerprint);
+            FixedFingerprint=FCrc::MemCrc32(&N.Z,sizeof(N.Z),FixedFingerprint);
+        }
+        if (NI) FixedFingerprint=FCrc::MemCrc32(B.Indices.GetData(),NI*sizeof(B.Indices[0]),FixedFingerprint);
+    }
+    UE_LOG(LogRaceSpectator,Display,TEXT("Facility fixed geometry fingerprint=%08x"),FixedFingerprint);
+#if WITH_EDITOR
+    // Offline geometry prototype only: export the fixed finish batches, excluding
+    // start lights and the separately animated crowd. The live mesh is unchanged.
+    if (FParse::Param(FCommandLine::Get(), TEXT("SimAppExportFacilityObj")))
+    {
+        FString Obj(TEXT("# Facility geometry in Unreal centimetres; finish sections exclude lights and crowd\nmtllib FacilityGeometryPrototype.mtl\n"));
+        FString Mtl(TEXT("# Flat colour preview only; original UE materials must be rebound by finish ID.\n"));
+        int64 Offset=1;
+        for (int32 I=0; I<Lit0; ++I)
+        {
+            const FBatch& B=Batch[I];
+            if (B.Vertices.IsEmpty()) continue;
+            Obj+=FString::Printf(TEXT("g finish_%d\nusemtl finish_%d\n"),I,I);
+            Mtl+=FString::Printf(TEXT("newmtl finish_%d\nKd %.6f %.6f %.6f\n\n"),I,Colors[I].R,Colors[I].G,Colors[I].B);
+            for (const FVector& P : B.Vertices)
+                Obj+=FString::Printf(TEXT("v %.6f %.6f %.6f\n"),P.X,P.Y,P.Z);
+            for (const FVector& N : B.Normals)
+                Obj+=FString::Printf(TEXT("vn %.6f %.6f %.6f\n"),N.X,N.Y,N.Z);
+            if (B.Normals.Num()!=B.Vertices.Num())
+            {
+                UE_LOG(LogRaceSpectator,Error,TEXT("Facility geometry export: normal count mismatch in finish %d"),I);
+                return false;
+            }
+            for (int32 J=0; J+2<B.Indices.Num(); J+=3)
+            {
+                const int64 A=Offset+B.Indices[J], C=Offset+B.Indices[J+1], D=Offset+B.Indices[J+2];
+                Obj+=FString::Printf(TEXT("f %lld//%lld %lld//%lld %lld//%lld\n"),A,A,C,C,D,D);
+            }
+            Offset+=B.Vertices.Num();
+        }
+        const FString Path=FPaths::Combine(FPaths::ProjectSavedDir(),TEXT("FacilityGeometryPrototype.obj"));
+        const FString MtlPath=FPaths::Combine(FPaths::ProjectSavedDir(),TEXT("FacilityGeometryPrototype.mtl"));
+        const bool bSaved=FFileHelper::SaveStringToFile(Obj,*Path,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)
+            && FFileHelper::SaveStringToFile(Mtl,*MtlPath,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+        UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP facility geometry prototype saved=%d path=%s vertices=%lld"),int32(bSaved),*Path,Offset-1);
+    }
+#endif
     FActorSpawnParameters Params;
     Params.Name=TEXT("AoyamaFacilities");
     AActor* Actor=World->SpawnActor<AActor>(AActor::StaticClass(),FTransform::Identity,Params);
@@ -746,13 +813,31 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
     Actor->SetRootComponent(Mesh);
     Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Mesh->RegisterComponent();
+    UStaticMeshComponent* StaticPrototype=nullptr;
+    if (FParse::Param(FCommandLine::Get(),TEXT("SimAppFacilityStaticPrototype")))
+    {
+        UStaticMesh* Asset=LoadObject<UStaticMesh>(nullptr,TEXT("/Game/FacilityPrototype/FacilityGeometryCorrected/StaticMeshes/FacilityGeometryCorrected.FacilityGeometryCorrected"));
+        if (Asset)
+        {
+            UE_LOG(LogRaceSpectator,Display,TEXT("Facility prototype asset triangles=%u slots=%d bounds=%s"),Asset->GetNumTriangles(0),Asset->GetStaticMaterials().Num(),*Asset->GetBounds().GetBox().ToString());
+            const FStaticMeshRenderData* RenderData=Asset->GetRenderData();
+            const Nanite::FResources* NaniteData=RenderData ? RenderData->NaniteResourcesPtr.Get() : nullptr;
+            UE_LOG(LogRaceSpectator,Display,TEXT("Facility prototype Nanite root_pages=%u"),NaniteData ? NaniteData->NumRootPages : 0);
+            StaticPrototype=NewObject<UStaticMeshComponent>(Actor,TEXT("FacilityStaticPrototype"));
+            StaticPrototype->SetStaticMesh(Asset);
+            StaticPrototype->SetupAttachment(Mesh);
+            StaticPrototype->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            StaticPrototype->RegisterComponent();
+        }
+    }
     LightMaterials.Reset();
     LastRedCount=INDEX_NONE;
     for (int32 I=0; I<Finishes; ++I)
     {
         const FBatch& B=Batch[I];
         if (B.Vertices.IsEmpty()) { continue; }
-        Mesh->CreateMeshSection_LinearColor(I,B.Vertices,B.Indices,B.Normals,{}, {},{},false);
+        if (!StaticPrototype || I>=Lit0)
+            Mesh->CreateMeshSection_LinearColor(I,B.Vertices,B.Indices,B.Normals,{}, {},{},false);
         UMaterialInterface* Surface=I==ServiceRoad
             ? LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/Aoyama/M_AoyamaSurface.M_AoyamaSurface")) : nullptr;
         // Painted cladding/metal uses the painted weathering mode; concrete,
@@ -781,6 +866,11 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
         M->SetScalarParameterValue(TEXT("Roughness"),Roughness);
         M->SetScalarParameterValue(TEXT("Metallic"),0.0f);
         Mesh->SetMaterial(I,M);
+        if (StaticPrototype && I<Lit0)
+        {
+            const int32 Slot=StaticPrototype->GetMaterialIndex(FName(*FString::Printf(TEXT("finish_%d"),I)));
+            if (Slot!=INDEX_NONE) StaticPrototype->SetMaterial(Slot,M);
+        }
         if (I>=Lit0) { LightMaterials.Add(M); }
     }
     UVenueCrowdAnimation* Crowd=NewObject<UVenueCrowdAnimation>(Actor,TEXT("CrowdAnimation"));
