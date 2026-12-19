@@ -88,6 +88,31 @@ flicker test, Shipping validation or performance measurement. The earlier
 evidence. Remaining visible rear panel and material differences, other
 angles, all other cars, LOD and performance remain open.
 
+A subsequent plate-recess candidate changed depth from 13.8 to 11.4 cm and
+fillet from 7.3 to 9.4 cm. The independent reviewer considered the dark
+overhang visually thinner in the two available views, with no visible new
+gaps. The acceptance decision nevertheless rejected the candidate: in the
+same rear camera's x=505–775, y=355–380 region, the proportion of pixels
+with sRGB-weighted brightness below 20 changed from 91.2% to 99.8%, so the
+evidence did not establish an improvement in the central dark region.
+This is a screen-space diagnostic, not a physical luminance measurement or
+proof that every part of the surface became darker. The code and editor
+build were restored to the committed values; screenshots remain under
+`target/supra-plate-*-candidate-v1/` as rejected experiment evidence.
+
+For the committed geometry, the same rear view was captured using Unlit in
+`target/supra-rear-unlit-diagnostic-v1/` and WorldNormal in
+`target/supra-rear-worldnormal-v2/`; logs confirm both modes. At screen
+coordinate (640,370), normal rendering is RGB (8,1,2) and Unlit is
+(126,56,61); an adjacent panel sample at (480,370) is (127,57,62) in Unlit.
+The normal visualization varies sharply above the plate, consistent with a
+downward-facing return. These observations implicate view-dependent lighting
+or material response in the dark appearance, but do not isolate direct
+light, shadow, occlusion and reflection, nor prove part identity. The first
+WorldNormal attempt used an invalid mode name and is not evidence. `Clay`
+mode disables lighting in this UE version and is not a diffuse-lighting
+isolation test. No further geometry change is justified by these samples alone.
+
 ## Nissan Z: specification cross-check
 
 The project's reference is RZ34 Performance 6MT, with no explicit model year
