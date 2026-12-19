@@ -16,13 +16,16 @@ static double ZrFaceDraw(double A,double V)
     const double DieA=A-Sq(FMath::Max(0.,A-.88))/.24;
     const double Sweep=50.7*FMath::Pow(DieA,1.45);
     const double Lower=(3.0+6.5*Bell((A-.425)/.202))*(1.-Ease((V-.17)/.62));
-    const double Knee=4.0*Bell((V-.645)/.110)*Ease((A-.66)/.25);
+    // Below the brow the radiator sidewall advances at the knee. The shallow
+    // recessed upper shoulder is distinct from the round bottom-corner return.
+    const double Knee=4.0*Bell((V-.645)/.110)*Ease((A-.66)/.25)
+                    -1.48*Bell((V-.817)/.105)*Ease((A-.73)/.165);
     return Sweep-Lower-Knee;
 }
 static double ZrBrowV(double U)
 {
     const double A=FMath::Min(1.,FMath::Abs(U)/.915);
-    return .668+.170*FMath::Pow(A,1.25);
+    return .668+.170*FMath::Pow(A,1.25)-.023*Ease((FMath::Abs(U)-.76)/.145);
 }
 static double ZrFloorV(double U)
 {
@@ -33,13 +36,65 @@ static double ZrFloorV(double U)
 // belong to the same outline, not to three independent rounded windows.
 static double ZrPortU(double T)
 {
-    return .932-.028*Ease(T)-.035*(1.-Ease(T/.095))
+    // True boundary stays almost vertically over its lower lip in front view;
+    // the old large lower-radius inset produced a false outward splay.
+    return .940-.049*Ease(T)-.022*(1.-Ease(T/.095))
          +.010*Ease((T-.78)/.14)+.004*Ease((T-.94)/.06);
+}
+// Coordinate the actual press, duct mouth and paint across the upper outboard die.
+// Four adjustments were estimated jointly from the three construction photographs;
+// near/far shoulder points in the separate grazing-light photograph are not fit.
+static FVector ZrShoulderDie(double Q,double U,double V)
+{
+    const double W=FMath::Abs(U);
+    if(Q<=219. || W<.80 || V<.54 || V>.94) return FVector(0.,0.,0.);
+    const double T=(V-ZrFloorV(W))/(ZrBrowV(W)-ZrFloorV(W));
+    const double P=ZrPortU(Sat(T)), H=(W-P)/(1.-P), R=ZrCheekSplit(T);
+    const double WT=Ease((T-.62)/.17)*(1.-Ease((T-1.052)/.14));
+    const double WH=Ease((H+.78)/.78)*(1.-Ease((H-R)/(1.-R)));
+    const double S=Ease(H/R), K=Ease((T-.79)/.21);
+    // Unit: centimetres; Y outward here, reflected on the opposite flank.
+    const FVector D(.75,.33,.33), C(.24,.10,.53), A(1.,-.26,-.95), B(-.34,-.01,-.02);
+    const FVector At=(D*(1.-S)+C*S)*(1.-K)+(A*(1.-S)+B*S)*K;
+    const double Weight=Ease((Q-219.)/12.7)*WT*WH;
+    return FVector(At.X,FMath::Sign(U)*At.Y,At.Z)*Weight;
 }
 FVector ZrMouth(double A,double T) const
 {
     const double U=A*ZrPortU(T);
     return Skin(Nose,U,FMath::Lerp(ZrFloorV(U),ZrBrowV(U),T));
+}
+// The outer radiator quarter is a real stamped shelf, not a painted triangular highlight.
+static double ZrCheekSplit(double T)
+{
+    return FMath::Lerp(.285,.60,Sat((T-.79)/.21));
+}
+FVector ZrCheekSkin(double S,double T,double A) const
+{
+    const double Lo=ZrPortU(FMath::Min(T,1.)), U=FMath::Lerp(Lo,1.,A);
+    const double V0=ZrFloorV(U), V1=ZrBrowV(U), R=ZrCheekSplit(T);
+    // Coincident ring boundaries keep the pressed flank welded to the intake, deck and side.
+    const double Across=A<R?A/R:(1.-A)/(1.-R);
+    const double Crown=T<=1.?Sat((T-.79)/.21):1.-Ease((T-1.)/.38);
+    const double V=(T<=1.?FMath::Lerp(V0,V1,T):FMath::Lerp(V1,1.,T-1.))
+                   +.026*Crown*Across;
+    const double Well=T<.79?Ease((T-.64)/.15):1.-Sat((T-.79)/.21);
+    return Skin(Nose,S*U,V)-X*(2.75*FMath::Max(0.,Well)*Across);
+}
+void ZrCheekPress(double S)
+{
+    // Split one connected sheet at the die lines. Shared positions and separate
+    // normals reveal the folded face in changing light, without a floating plate.
+    constexpr double Rings[]={0.,.64,.79,1.,1.38,2.};
+    for(int32 B=0;B<5;++B) for(int32 C=0;C<2;++C){
+        const double T0=Rings[B],T1=Rings[B+1];
+        const int32 Rows=FMath::Max(3,1+FMath::CeilToInt((T1-T0)*23));
+        M.Patch(Rows,7,[&](int32 J,int32 K){
+            const double T=FMath::Lerp(T0,T1,J/double(Rows-1)), R=ZrCheekSplit(T);
+            const double H=(S>0.?K:6-K)/6.;
+            return ZrCheekSkin(S,T,C==0?H*R:FMath::Lerp(R,1.,H));
+        },Paint);
+    }
 }
 void ZrFrontFascia()
 {
@@ -49,6 +104,7 @@ void ZrFrontFascia()
     // there is ONLY AIR under the unbroken brow, including above each fin.
     for(double Edge:{0.,1.})
         for(int Band=0;Band<3;++Band) {
+            if(Edge>.5 && Band!=1) continue; // outboard ends share the physically creased cheek press
             const double W=ZrPortU(Edge); const double Bounds[]={-1.,-W,W,1.};
             const int Cols=Band==1?N:9;
             Surface(M,EPressFace::End,9,Cols,[&](int J,int K){
@@ -57,12 +113,7 @@ void ZrFrontFascia()
                                                FMath::Lerp(0.,ZrFloorV(U),J/8.));
             },Paint);
         }
-    for(double S:{-1.,1.}) {
-        Surface(M,EPressFace::End,25,9,[&](int J,int K){
-            const double T=J/24., A=S*FMath::Lerp(ZrPortU(T),1.,K/8.);
-            return FVector(Nose,A,FMath::Lerp(ZrFloorV(A),ZrBrowV(A),T));
-        },Paint);
-    }
+    for(double S:{-1.,1.}) ZrCheekPress(S);
     // Recessed radiator packet. Squeezing only the throat (not the front
     // opening) gives real, lit duct returns behind the leading paint edge.
     const auto Duct=[&](double A,double T,double D) {
