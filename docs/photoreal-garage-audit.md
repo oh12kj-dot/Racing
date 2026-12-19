@@ -148,3 +148,23 @@ playback are in `target/supra-wheel-race-candidate-v1/` and
 `target/supra-wheel-motion-samples-v1/`; they are sparse and do not establish
 continuous absence of flicker. Shipping behavior, precise OEM matching,
 LOD, and the incremental GPU and memory cost remain unmeasured.
+
+
+### Supra A-pillar color candidate
+
+The Toyota 2019 Japanese side photo and Toyota 2025 US brochure show dark
+front pillars, while the prior candidate had body-colored broad panels at
+the front of the side glass and either side of the windshield. For Supra
+only those panel surfaces now use the existing black trim color; roof,
+rear pillar and other car color branches remain unchanged.
+
+The Editor build passed. The matched side camera before and after is
+`target/supra-side-rear-candidate-v1/m3_side.png` and
+`target/supra-pillar-side-candidate-v1/m3_side.png`; the front-quarter
+candidate is `target/supra-pillar-quarter-candidate-v1/m3_quarter.png`.
+Independent review found dark A-pillar faces, no obvious new gaps or dark
+color spilling onto roof or rear pillar in those views, and no code change
+to other cars. Exact width and reflective response are not established by
+these differently lit references; opposite-side, rear and moving views have
+not been checked for this change. This does not establish a complete or
+photorealistic match.

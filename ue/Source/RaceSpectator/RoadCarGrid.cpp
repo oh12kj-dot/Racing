@@ -235,7 +235,7 @@ namespace RoadArt
             Target.Patch(N+1,Cols,[&](int J,int K) {
                 const double H=double(J)/N;
                 return At(H,Across(H,Part,K,Cols),bGlass?Depth:0.);
-            },bGlass?Ice:Part==2?Black:Part==0?Return:Header);
+            },bGlass?Ice:(Part==2 || (Id==0 && Part==4))?Black:Part==0?Return:Header);
             for(int Top:{0,1}) {
                 // Painted reveal over the door, sill and short return to the
                 // recessed glass. The gasket has real depth on both sides.
@@ -1736,7 +1736,7 @@ namespace RoadArt
                     M.Patch(20,9,[&](int J,int K){
                         const double T=K/8.;
                         return Wind(J/19.,Side*FMath::Lerp(Trim,1.,T))+Z*(.69*4.*T*(1.-T));
-                    },RoofColour);
+                    },Id==0 && S>0. ? Black : RoofColour);
                     for(int K=0;K<19;++K)
                         M.Rod(Wind(K/19.,Side*Trim),Wind((K+1)/19.,Side*Trim),.83,Black,6);
                 }
