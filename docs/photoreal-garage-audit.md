@@ -58,6 +58,36 @@ concluding which surface to change. The known dark-and-machined five-pair
 wheel pattern and Toyota hub mark remain secondary observations; unmatched
 view and illumination preclude precise spoke and color measurements.
 
+### Local Supra corrections (candidate, not release)
+
+The original side scallop included a raised dark strip 0.36–3.18 cm wide.
+Complete removal lost a boundary visible in the reference. A 0.20 cm trial
+was subpixel and visibly discontinuous in the 1280-pixel garage view. The
+0.45 cm trial retains a fine, mostly continuous line in the checked view;
+the width is a visual approximation, not a factory measurement. Independent
+visual review accepted this limited result. The reference is the 2019
+Japanese car; the selected 2025 US configuration remains a separate claim.
+
+The rear originally had a narrow central height peak: its transverse
+`HatchRise` fell to zero beyond 57.4% of the half width. The candidate keeps
+its original peak height and longitudinal placement while broadening the
+falloff to 91% of the half width. With the same studio camera,
+`target/supra-rear-audit-v1/m3_rear.png` and
+`target/supra-rear-candidate-v1/m3_rear.png` show the sharp central hill
+changed to a broader arc. The candidate's side and rear-quarter witnesses
+are in `target/supra-side-rear-candidate-v1/` and
+`target/supra-rear-quarter-candidate-v1/`. Independent review found no
+obvious new gaps in those views and confirmed the side lip remains, but did
+not certify hidden surfaces or a precise match to US MY2025.
+
+In an isolated UE Development run, `target/supra-rear-race-candidate-v2/`
+records the actual Supra (car 9) at replay time 12.0 s and during playback
+at 16.0 s; the log records both frames. These are two stills, not a continuous
+flicker test, Shipping validation or performance measurement. The earlier
+`supra-rear-race-candidate-v1` selected car 8 and must not be used as Supra
+evidence. Remaining visible rear panel and material differences, other
+angles, all other cars, LOD and performance remain open.
+
 ## Nissan Z: specification cross-check
 
 The project's reference is RZ34 Performance 6MT, with no explicit model year

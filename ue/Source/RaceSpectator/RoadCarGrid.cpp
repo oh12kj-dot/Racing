@@ -1373,11 +1373,10 @@ namespace RoadArt
                 *Over*Ease((T-.363)/.515) : 0.;
             const double DeckFall=Front ? 0. : (Id==2?1.2:Id==1?1.9:3.)*
                 Over*Bell((T-.84)/.20);
-            // The middle of the A90 liftback stands well above the outboard
-            // lamp lenses. Carry this volume through the deck rather than
-            // drawing a broad, straight lip across all the rear shoulders.
+            // Visual fit to the rear photograph: the A90 ducktail crowns
+            // broadly between the lamps, then blends into the quarters.
             const double HatchRise=Id==0 && !Front ? 10.55*Bell((Q+D.Tail-3.8)/25.7)
-                *(1.-Ease((T-.046)/.528)) : 0.;
+                *Sq(1.-Sq(FMath::Min(T/.91,1.))) : 0.;
             // Isolate the three outboard and centre lines in the hood/deck
             // section: double haunch, crowned long nose, sprung fastback.
             const double HoodDeck=Front ? (Id==0 ?
