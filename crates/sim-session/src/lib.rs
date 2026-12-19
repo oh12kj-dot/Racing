@@ -38,6 +38,8 @@ use sim_vehicle::{ServiceRequest, VehicleParams, VehicleParamsError};
 use std::sync::Arc;
 
 mod team_pit;
+pub mod player;
+pub use player::{PlayerAssist, PlayerRaw, PLAYER_AUTO_GEAR, PLAYER_DIGITAL_PEDALS, PLAYER_DIGITAL_STEER};
 
 /// Cars in a session (fixed, as the accepted race).
 pub const CARS: usize = 24;
@@ -1024,6 +1026,8 @@ pub struct RaceSession {
     /// [`Pb2Config::incident_flags`].
     incident_flags: bool,
     spectator_stall_review: bool,
+    /// Test drive: the one human-driven car and its input assists (docs/test-drive.md).
+    player: Option<(usize, PlayerAssist)>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1503,6 +1507,7 @@ impl RaceSession {
             passes: Vec::new(),
             incident_flags: config.incident_flags,
             spectator_stall_review: (config.spectator_gt3 || config.spectator_road) && config.incident_flags,
+            player: None,
         })
     }
 
@@ -1514,6 +1519,37 @@ impl RaceSession {
         if car < CARS {
             self.scheduled_retire.push((car, at_sim_tick));
         }
+    }
+
+    /// Test drive: `car` is driven by a human from now on. Its Driver no longer runs (the
+    /// override path skips it), the strategist and the pit wiring treat it as a car that
+    /// is not theirs, and race control's stall rule is told it is progressing. With `solo`
+    /// the other cars are retired and withdrawn (no contact, no wake, hidden by the view).
+    /// A session that never calls this is bit-identical to before.
+    pub fn set_player(&mut self, car: usize, solo: bool) -> bool {
+        if car >= CARS {
+            return false;
+        }
+        self.player = Some((car, PlayerAssist::new()));
+        if solo {
+            for i in (0..CARS).filter(|&i| i != car) {
+                self.rc.retire(i);
+                self.world.withdraw(VehicleId(i));
+            }
+        }
+        true
+    }
+
+    /// Test drive: the human's raw input for the coming ticks. Ignored without a player.
+    pub fn set_player_input(&mut self, raw: PlayerRaw) {
+        if let Some((_, assist)) = self.player.as_mut() {
+            assist.set_raw(raw);
+        }
+    }
+
+    /// The human-driven car, if any.
+    pub fn player_car(&self) -> Option<usize> {
+        self.player.as_ref().map(|(car, _)| *car)
     }
 
     /// Speed only: the per-car phases run on the pool; the result bits are the same.
@@ -1563,6 +1599,7 @@ impl RaceSession {
         // then the pit calls and releases run as usual. No pose or flag change.
         for i in 0..CARS {
             if !self.rc.is_retired(i)
+                && self.player.as_ref().is_none_or(|(p, _)| *p != i)
                 && self
                     .world
                     .driver(VehicleId(i))
@@ -1576,7 +1613,16 @@ impl RaceSession {
                 self.rc.retire(i);
             }
         }
-        let retired: Vec<bool> = (0..CARS).map(|i| self.rc.is_retired(i)).collect();
+        // The human's car is never progress-stalled by race control, and is invisible to the
+        // strategist and the pit wiring (they would call it in and wait for a Driver).
+        let player_car = self.player.as_ref().map(|(p, _)| *p);
+        if let Some(p) = player_car {
+            let s = self.world.vehicles()[p].coord.s;
+            self.rc.hold_progress(p, s, tick);
+        }
+        let retired: Vec<bool> = (0..CARS)
+            .map(|i| self.rc.is_retired(i) || player_car == Some(i))
+            .collect();
         if let Some(w) = self.strategy.as_mut() {
             w.update(&mut self.world, &mut self.pit, self.green_tick, &|i| retired[i]);
         }
@@ -1614,8 +1660,20 @@ impl RaceSession {
             let incidents = self.track_incidents();
             self.world.set_track_incidents(&incidents);
         }
+        // The human's command (race control's hold still wins before green and under flags).
+        let player_cmd: Option<(usize, ControlInput)> = match self.player.as_mut() {
+            Some((p, assist)) if !self.rc.is_held(*p) => {
+                Some((*p, assist.control(&self.world.vehicles()[*p].vehicle)))
+            }
+            _ => None,
+        };
         let overrides: Vec<Option<ControlInput>> = (0..CARS)
             .map(|i| {
+                if let Some((p, cmd)) = player_cmd {
+                    if p == i {
+                        return Some(cmd);
+                    }
+                }
                 (self.rc.is_held(i) && !(self.hazard_latched[i] && self.hold_start[i].is_none()))
                     .then(|| {
                         let mut hold = STATIONARY_HOLD;
@@ -2075,6 +2133,126 @@ mod tests {
 
     fn session(arm: StrategyArm) -> RaceSession {
         RaceSession::new(AOYAMA, SPEC, PIT, 0x6C0A_0051, arm).expect("session builds")
+    }
+
+    fn drive_session(solo: bool) -> RaceSession {
+        let cfg = Pb2Config::app(true, UNLIMITED_LAPS);
+        let mut s = RaceSession::new_with_config(AOYAMA, SPEC, PIT, 77, StrategyArm::All, &cfg).expect("session builds");
+        assert!(s.set_player(5, solo));
+        s
+    }
+
+    fn to_green(s: &mut RaceSession) {
+        let mut ticks = 0;
+        while s.green_tick.is_none() {
+            s.step(1);
+            ticks += 1;
+            assert!(ticks < 60 * 180, "the start sequence reaches green");
+        }
+    }
+
+    fn player_bits(s: &RaceSession) -> [u64; 4] {
+        let st = s.world().vehicles()[5].vehicle.state();
+        [st.position.x.to_bits(), st.position.y.to_bits(), st.position.z.to_bits(), st.velocity.x.to_bits()]
+    }
+
+    fn full_throttle() -> PlayerRaw {
+        PlayerRaw { throttle: 1.0, flags: PLAYER_AUTO_GEAR | PLAYER_DIGITAL_PEDALS, ..PlayerRaw::default() }
+    }
+
+    /// Test drive: the player's car launches, shifts up by itself and accelerates; the grid
+    /// stays put before green (race control holds the human too).
+    #[test]
+    fn player_is_held_before_green_then_drives_away() {
+        let mut s = drive_session(true);
+        s.set_player_input(full_throttle());
+        let start = s.world().vehicles()[5].vehicle.state().position;
+        s.step(30);
+        let held = s.world().vehicles()[5].vehicle.state().position;
+        assert!((held - start).length() < 0.5, "held on the grid before green");
+        to_green(&mut s);
+        // The grid faces a wall about 300 m on: six seconds is a clean run.
+        s.step(60 * 6);
+        let v = s.world().vehicles()[5].vehicle.state().velocity.length();
+        let gear = s.world().vehicles()[5].vehicle.state().gear;
+        assert!(v > 25.0, "full throttle for 6 s reaches speed (got {v})");
+        assert!(gear >= 2, "auto gear shifted up (gear {gear})");
+        assert!(s.player_car() == Some(5));
+    }
+
+    #[test]
+    #[ignore = "diagnostic print"]
+    fn zz_drive_trace() {
+        let mut s = RaceSession::new_with_config(
+            include_str!("../../../assets/tracks/aoyama_ring.track.json"), "",
+            include_str!("../../../assets/tracks/aoyama_ring.pit.json"), 7, StrategyArm::All, &Pb2Config::app_road(),
+        ).unwrap();
+        assert!(s.set_player(2, true));
+        to_green(&mut s);
+        s.set_player_input(full_throttle());
+        for k in 0..30 {
+            s.step(30);
+            let st = s.world().vehicles()[2].vehicle.state();
+            println!("sr={:?} spin={:.1} t={:.1} v={:.1} rpm={:.0} gear={} cl={:.2} thr={:.2} pos=({:.0},{:.0})", st.wheels.iter().map(|w| (w.slip_ratio*100.0).round()/100.0).collect::<Vec<_>>(), st.wheels[2].spin, (k+1) as f64*0.5, st.velocity.length(), st.engine_rpm, st.gear, st.last_input.clutch, st.last_input.throttle, st.position.x, st.position.y);
+        }
+        let p = s.world().vehicles()[2].vehicle.params();
+        println!("lim={} ratios={:?} fd={} shift={}", p.engine.limiter_rpm, p.drivetrain.gear_ratios, p.drivetrain.final_drive, p.drivetrain.shift_time_s);
+    }
+
+    /// Same seed, same raw input stream: bit-identical car state.
+    #[test]
+    fn player_path_is_deterministic() {
+        let run = || {
+            let mut s = drive_session(true);
+            to_green(&mut s);
+            for k in 0..600u32 {
+                s.set_player_input(PlayerRaw {
+                    steer: ((k / 90) % 2) as f64 * 0.4 - 0.2,
+                    throttle: if k % 200 < 150 { 1.0 } else { 0.0 },
+                    brake: if k % 200 >= 150 { 0.8 } else { 0.0 },
+                    flags: PLAYER_AUTO_GEAR | PLAYER_DIGITAL_STEER | PLAYER_DIGITAL_PEDALS,
+                    ..PlayerRaw::default()
+                });
+                s.step(1);
+            }
+            player_bits(&s)
+        };
+        assert_eq!(run(), run());
+    }
+
+    /// A non-finite input never reaches the physics as a value; a non-finite brake is the safe side.
+    #[test]
+    fn player_non_finite_input_is_sanitised() {
+        let mut s = drive_session(true);
+        to_green(&mut s);
+        s.set_player_input(PlayerRaw { steer: f64::NAN, throttle: f64::INFINITY, brake: f64::NAN, ..PlayerRaw::default() });
+        s.step(120);
+        let st = s.world().vehicles()[5].vehicle.state();
+        assert!(st.position.x.is_finite() && st.velocity.length().is_finite());
+        assert!(st.velocity.length() < 1.0, "NaN brake holds the car (safe side)");
+    }
+
+    /// Solo: the other 23 cars are withdrawn and the human is not retired by race control.
+    #[test]
+    fn player_solo_withdraws_the_field_and_is_not_retired() {
+        let mut s = drive_session(true);
+        for i in 0..CARS {
+            assert_eq!(s.world().is_withdrawn(VehicleId(i)), i != 5);
+        }
+        to_green(&mut s);
+        s.set_player_input(PlayerRaw::default()); // sits still for 40 s under green
+        s.step(60 * 40);
+        assert!(!s.rc.is_retired(5), "race control's stall rule must not retire the human");
+    }
+
+    /// A session without a player is untouched by the player code.
+    #[test]
+    fn no_player_means_no_player_effects() {
+        let mut s = session(StrategyArm::All);
+        assert!(s.player_car().is_none());
+        s.set_player_input(full_throttle());
+        s.step(5);
+        assert!(s.player_car().is_none());
     }
 
     #[test]

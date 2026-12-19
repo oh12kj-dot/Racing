@@ -476,6 +476,22 @@ private:
     void KeyGaragePrev() { GarageStep(-1); }
     void KeyGarageNext() { GarageStep(1); }
     void GarageAim(float DeltaSeconds);
+    // Enter: drive the shown car yourself (a fresh solo session in real time, see docs/test-drive.md).
+    bool bTestDrive = false;
+    int32 DriveSlot = 0;
+    SimPlayerInput DriveInput{};
+    bool bDriveAuto = true;
+    FVector ChaseFlat = FVector::ForwardVector;
+    bool bChaseInit = false;
+    FString GarageReloadOptions;
+    void BuildGarageSlots();
+    void GarageReload(bool bDrive);
+    void TickDrive(float DeltaSeconds);
+    void KeyDriveUp() { ++DriveInput.shift_up_count; }
+    void KeyDriveDown() { ++DriveInput.shift_down_count; }
+    void KeyDriveAuto() { bDriveAuto = !bDriveAuto; }
+    void KeyDriveRestart() { GarageReload(true); }
+    void KeyGarageDrive() { GarageReload(true); }
     // I: orbit -> driver's seat -> passenger's seat (Road Sport only) -> orbit.
     int32 GarageView = 0;
     double GarageSeatYaw = 0., GarageSeatPitch = 0.;

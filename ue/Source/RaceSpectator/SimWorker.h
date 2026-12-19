@@ -26,6 +26,10 @@ struct FSimRaceInputs
     decltype(&sim_race_surfaces) ReadSurfaces=nullptr;
     decltype(&sim_race_wheel_brake_slip) ReadBrakeSlip=nullptr;
     bool bStopAtFieldFinish = false;
+    // Test drive (garage): car `PlayerCar` is driven by the human, solo on the track, and the
+    // worker steps in real time (60 Hz) reading the latest input before every tick.
+    bool bPlayerDrive = false;
+    uint32 PlayerCar = 0;
 };
 
 /**
@@ -54,6 +58,9 @@ public:
 	double GetComputeSeconds() const { return ComputeSeconds; }
 	uint32 GetAbi() const { return Abi; }
 
+	/** Game thread. The human's latest raw input (test drive only); read by the worker before each tick. */
+	void SetPlayerInput(const SimPlayerInput& Input);
+
 	/** Any thread. Copies the completed passes recorded so far (oldest first) from index From on. */
 	void CopyPasses(int32 From, TArray<SimPassEvent>& Out) const;
 	int32 NumPasses() const;
@@ -81,6 +88,8 @@ private:
     FGrimeAccumulator Grime[SimMaxCars];
     TSet<FIntVector> MarkCells; // bounded replay-only cache, 1m cells
 	FFieldFinish FieldFinish;
+	mutable FCriticalSection PlayerLock;
+	SimPlayerInput PlayerInput{};
 	FRunnableThread* Thread = nullptr;
 	std::atomic<bool> bStopRequested{false};
 	std::atomic<bool> bFailed{false};

@@ -43,7 +43,7 @@ class SRaceGarageOverlay : public SCompoundWidget
 public:
 	SLATE_BEGIN_ARGS(SRaceGarageOverlay) {}
 	SLATE_END_ARGS()
-	void Construct(const FArguments&, TFunction<FText()> InTitle, TFunction<FText()> InDetail);
+	void Construct(const FArguments&, TFunction<FText()> InTitle, TFunction<FText()> InDetail, FString InHint);
 };
 
 class SRaceStartMenu : public SCompoundWidget

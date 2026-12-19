@@ -38,6 +38,12 @@ void FSimWorker::StopAndJoin()
 	}
 }
 
+void FSimWorker::SetPlayerInput(const SimPlayerInput& Input)
+{
+	FScopeLock Lock(&PlayerLock);
+	PlayerInput = Input;
+}
+
 FString FSimWorker::GetError() const
 {
 	return Error;
@@ -294,10 +300,40 @@ uint32 FSimWorker::Run()
     // by a race worker on exit; optional exports share the already loaded module.
     ReadSurfaces=Inputs.ReadSurfaces;
     ReadBrakeSlip=Inputs.ReadBrakeSlip;
+	if (Inputs.bPlayerDrive)
+	{
+		const int32 PlayerRc = sim_race_set_player(Race, Inputs.PlayerCar, 1);
+		if (PlayerRc != SIM_OK)
+		{
+			SetError(TEXT("sim_race_set_player"), PlayerRc);
+			sim_race_destroy(Race);
+			return 1;
+		}
+	}
 	const double T0 = FPlatformTime::Seconds();
+	double NextTickAt = 0.0;
 	bool bOk = RecordFrame(Race); // frame 0: state right after creation
 	while (bOk && !bStopRequested.load(std::memory_order_acquire))
 	{
+		if (Inputs.bPlayerDrive)
+		{
+			// Real time: one tick per 1/60 s of wall clock. A late worker resyncs instead of
+			// racing ahead of the human, so the latest input is never older than a tick.
+			const double Dt = 1.0 / SimFrameHz;
+			NextTickAt = NextTickAt > 0.0 ? NextTickAt + Dt : FPlatformTime::Seconds() + Dt;
+			for (;;)
+			{
+				const double Now = FPlatformTime::Seconds();
+				if (Now >= NextTickAt || bStopRequested.load(std::memory_order_acquire)) { if (Now - NextTickAt > 0.25) NextTickAt = Now; break; }
+				FPlatformProcess::SleepNoStats(Now + 0.0015 < NextTickAt ? 0.001f : 0.f);
+			}
+			SimPlayerInput In;
+			{
+				FScopeLock Lock(&PlayerLock);
+				In = PlayerInput;
+			}
+			sim_race_set_player_input(Race, &In);
+		}
 		const int32 StepRc = sim_race_step(Race, 1);
 		if (StepRc != SIM_OK)
 		{
