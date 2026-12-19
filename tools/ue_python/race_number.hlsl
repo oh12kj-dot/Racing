@@ -12,9 +12,6 @@ float tint=dot(trim,float3(.2126,.7152,.0722));
 livery=lerp(livery,lightness.xxx,.12)*.75;
 trim=lerp(trim,tint.xxx,.17)*.66;
 
-// Cabin shell (roof and pillars live in the glass mesh): Shell==1. It shares the
-// body paint response and carries only the roof number, never the flank stripes.
-float shell=saturate(Shell);
 // One continuous, anti-aliased accent per car. It fades instead of changing
 // on a face/zone boundary. No simulated sponsor blocks, dots, or checker seams.
 float f=max(0.65,1.1*fwidth(py));
@@ -37,26 +34,9 @@ float pin=1.0-smoothstep(1.0,3.8,abs(pz-sidePos));
 float lowerFade=smoothstep(15.0,29.0,pz);
 float broad=number%3==0 ? .74*spine*upper : .21*pin*flank*lowerFade;
 float3 pinInk = tint>.32 ? float3(.032,.038,.049) : float3(.76,.76,.73);
-float flankOn=1.-shell;
-livery=lerp(livery,trim,.90*sweep*flankOn);
-livery=lerp(livery,pinInk,.83*pinStripe*flankOn);
-livery=lerp(livery,trim,broad*flankOn);
-// Bonnet and rear-deck stripes for the cars without the number%3==0 spine, so
-// the three groups of eight read differently from the front and from behind.
-// Mesh-local, filtered by the pixel footprint (they melt into a tint at distance).
-float aaY=clamp(fwidth(py)*.6,.3,3.);
-// Up-facing surfaces only (hood, rear deck), chosen by the local normal because the
-// bonnet height differs by model (41 to 83 cm on the centre line).
-float deckOn=saturate((NLocal.z-.50)/.30)*flankOn;
-float twin=1.-smoothstep(1.55-aaY,1.55+aaY,abs(py-10.6));
-float centre=1.-smoothstep(9.8-aaY,9.8+aaY,py);
-float centreEdge=1.-smoothstep(.5-aaY,.5+aaY,abs(py-12.3));
-if (number%3==1) livery=lerp(livery,trim,.86*twin*deckOn);
-if (number%3==2)
-{
-    livery=lerp(livery,trim,.84*centre*deckOn);
-    livery=lerp(livery,pinInk,.78*centreEdge*deckOn);
-}
+livery=lerp(livery,trim,.90*sweep);
+livery=lerp(livery,pinInk,.83*pinStripe);
+livery=lerp(livery,trim,broad);
 // Avoid a painted-in shading gradient; the body and clear coat are lit by the scene.
 
 // One material, one paint surface: no overlay mesh or decal depth fighting.
@@ -136,57 +116,35 @@ const float3 ink=float3(.016,.018,.021);
 const float3 paper=float3(.83,.84,.83);
 // Positions are existing body-local projections. Negative/positive Y are read in
 // opposite directions so numbers read normally from each side of the same car.
-bool isDoor=shell<.5 && abs(P.y)>71.0;
-bool isHood=shell<.5 && P.z>50.0 && P.x>85.0 && abs(P.y)<26.0;
-// Roof number: Roof = (plate centre x, crown height, plate length), all cm.
-// Digits read from the car's right side, tops toward the left: +X is the reading direction.
-bool isRoof=shell>.5 && pz>Roof.y-9.0 && abs(P.x-Roof.x)<Roof.z*.56 && py<27.0;
+bool isDoor=abs(P.y)>71.0;
+bool isHood=P.z>50.0 && abs(P.y)<26.0;
 float2 side=float2(sign(P.y)*(P.x-25.0)/61.0,(40.0-P.z)/42.0);
 float2 hood=float2(-P.y/43.0,(P.x-136.5)/37.0);
-float2 roof=float2((P.x-Roof.x)/Roof.z,P.y/44.0);
-float2 q=isDoor ? side : (isHood ? hood : roof);
-float2 dudv=isDoor ? fwidth(side) : (isHood ? fwidth(hood) : fwidth(roof));
-if (!isDoor && !isHood && !isRoof)
+float2 q=isDoor ? side : hood;
+float2 dudv=isDoor ? fwidth(side) : fwidth(hood);
+if (!isDoor && !isHood)
     return float4(livery,0.0);
 float aa=clamp(.70*max(dudv.x,dudv.y),.001,.065);
 if (any(abs(q)>.53+aa))
     return float4(livery,0.0);
 
-float outer=panel.Cover(panel.Box(q,float2(.50,.49),.033),aa);
-float inset=panel.Cover(panel.Box(q,float2(.487,.476),.029),aa);
+// Clean motorsport number panel: a narrow dark keyline and high-contrast,
+// warm white face. Keep the existing door and hood positions unchanged.
+float outer=panel.Cover(panel.Box(q,float2(.50,.49),.015),aa);
+float inset=panel.Cover(panel.Box(q,float2(.489,.479),.011),aa);
 float3 vinyl=lerp(ink,paper,inset);
-float stripe=1.0-smoothstep(-aa,aa,q.y+(isDoor ? .312 : (isHood ? .366 : 9.)));
-float3 band=lerp(float3(.048,.060,.071), saturate(trim)*.68,.44);
-vinyl=lerp(vinyl,band,stripe*inset);
-// Own class mark on the door panel, not a borrowed sponsor logo.
-// Open G, T, then three rising strokes, above the race number.
-float2 emblem=float2(q.x-.186,q.y+.391);
-emblem.x+=.20*emblem.y;
-float G=abs(panel.Box(emblem,float2(.042,.042),.017))-.010;
-if(emblem.x>.010 && emblem.y<.006 && emblem.y>-.025) G=1.;
-G=min(G,panel.Box(emblem-float2(.024,.006),float2(.021,.009),.001));
-float T=min(panel.Box(emblem-float2(.104,-.041),float2(.043,.011),.002),
-            panel.Box(emblem-float2(.105,.000),float2(.012,.048),.002));
-float wing=1.;
-for(int j=0;j<3;j++) wing=min(wing,panel.Box(emblem-float2(.18+j*.037,.0),float2(.010,.048),.002));
-float mark=panel.Cover(min(G,min(T,wing)),aa)*(1.-smoothstep(.012,.039,aa));
-vinyl=lerp(vinyl,paper,mark*inset*(isDoor?1.:0.));
-// Two restrained registration keys at the other end of the strip.
-float keyOne=panel.Cover(panel.Box(q-float2(-.366,-.393),float2(.055,.017),.005),aa);
-float keyTwo=panel.Cover(panel.Box(q-float2(-.276,-.393),float2(.012,.017),.004),aa);
-vinyl=lerp(vinyl,paper,.60*(keyOne+keyTwo)*stripe*inset*(isDoor ? 1.0 : 0.0));
+// A narrow class-colour header keeps the panel grounded in racing graphics.
+float header = 1.0-smoothstep(-aa,aa,q.y+.36);
+vinyl=lerp(vinyl,lerp(float3(.025,.030,.037),trim,.35),header*inset);
 
 int tens=number/10;
-float yg=(q.y+(isDoor ? .295 : (isHood ? .345 : .40)))/(isDoor ? .75 : .80);
-// Thin team-colour keyline inside the roof plate (the door has its class strip).
-float keyline=isRoof ? inset*(1.-panel.Cover(panel.Box(q,float2(.452,.442),.024),aa)) : 0.;
-vinyl=lerp(vinyl,saturate(trim)*.78,keyline);
+float yg=(q.y+.30)/.74;
 float width=tens>0 ? .37 : .46;
 float center=tens>0 ? (q.x<0.0 ? -.206 : .206) : 0.0;
 int n=(tens>0 && q.x<0.0) ? tens : number-10*tens;
-float d=panel.Glyph(float2(.5+(q.x-center)/width,yg),n)-.089;
+float d=panel.Glyph(float2(.5+(q.x-center)/width,yg),n)-.105;
 float ga=clamp(.58*max(dudv.x/width,dudv.y/.75),.002,.17);
-float glyph=panel.Cover(d,ga)*inset*(1.0-stripe);
+float glyph=panel.Cover(d,ga)*inset*(1.-header);
 // Reuse the exact, filtered outline for the specular finish. This is
 // coverage of the vinyl, not opacity of the car or darkness of the ink.
 return float4(lerp(livery,lerp(vinyl,ink,glyph),outer),outer);

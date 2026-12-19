@@ -39,23 +39,11 @@ def build_livery_material(unreal, asset_path=LIVERY_MATERIAL):
                        transform_type=space.TRANSFORMPOSSOURCE_LOCAL)
     if not editing.connect_material_expressions(world, "", local, ""):
         raise RuntimeError("could not transform race paint to mesh-local space")
-    # Surface normal in the mesh frame (Z up): picks the up-facing bonnet and rear deck.
-    pixel_normal = expression(unreal.MaterialExpressionPixelNormalWS, -780, -200)
-    local_normal = expression(unreal.MaterialExpressionTransform, -600, -200,
-                              transform_source_type=unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_WORLD,
-                              transform_type=unreal.MaterialVectorCoordTransform.TRANSFORM_LOCAL)
-    if not editing.connect_material_expressions(pixel_normal, "", local_normal, ""):
-        raise RuntimeError("could not transform the race paint normal to mesh-local space")
     inputs = {
         "P": local,
-        "NLocal": local_normal,
         "Paint": vector("BaseColorFactor", (0.3, 0.3, 0.3, 1.0), -180),
         "Trim": vector("LiveryTrim", (0.8, 0.1, 0.05, 1.0), -40),
         "CarNumber": scalar("LiveryNumber", 1, 110),
-        # Roof number frame (x centre, crown height, plate length), cm; Shell is 1 on the
-        # cabin shell (roof and pillars), which carries the roof number but no flank stripes.
-        "Roof": vector("LiveryRoof", (-40.0, 117.0, 64.0, 0.0), 240),
-        "Shell": scalar("LiveryShell", 0.0, 330),
     }
     custom_inputs = []
     for name in inputs:
