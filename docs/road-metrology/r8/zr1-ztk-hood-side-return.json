@@ -1,0 +1,316 @@
+{
+  "units": "cm, +X forwards. 2D working-pixel coordinates only, not calibrated factory drawings.",
+  "wire_format": "hood_pick: [high3q, low3q (if seen), near front, withheld G19 front high]; first and third near-side marks used in reconstruction; fourth used for honest reprojection. G19 camera used lamp and badge, not these hood points.",
+  "hood": {
+    "hood seam centre": {
+      "marks": [
+        [
+          192,
+          305
+        ],
+        [
+          130,
+          315
+        ],
+        [
+          414,
+          278
+        ],
+        [
+          416,
+          344
+        ]
+      ],
+      "stereo_xyz_cm": [
+        215.4042,
+        -0.27034,
+        61.37149
+      ],
+      "developed_qu": [
+        215.5222788,
+        -0.0029015
+      ],
+      "r3_xyz_cm": [
+        215.4042,
+        -0.27034,
+        58.07106
+      ]
+    },
+    "inner rib at seam": {
+      "marks": [
+        [
+          243,
+          306
+        ],
+        null,
+        [
+          473,
+          272
+        ],
+        [
+          467,
+          334
+        ]
+      ],
+      "stereo_xyz_cm": [
+        207.4188,
+        -13.91574,
+        61.43119
+      ],
+      "developed_qu": [
+        209.4804665,
+        -0.1487806
+      ],
+      "r3_xyz_cm": [
+        207.4188,
+        -13.91574,
+        53.27473
+      ]
+    },
+    "adjacent rib at seam": {
+      "marks": [
+        [
+          251,
+          309
+        ],
+        null,
+        [
+          493,
+          272
+        ],
+        [
+          487,
+          337
+        ]
+      ],
+      "stereo_xyz_cm": [
+        208.41547,
+        -18.56303,
+        61.37822
+      ],
+      "developed_qu": [
+        211.761067,
+        -0.1987635
+      ],
+      "r3_xyz_cm": [
+        208.41547,
+        -18.56303,
+        51.59327
+      ]
+    },
+    "outboard closure at tangent": {
+      "marks": [
+        [
+          310,
+          307
+        ],
+        null,
+        [
+          552,
+          262
+        ],
+        [
+          539,
+          321
+        ]
+      ],
+      "stereo_xyz_cm": [
+        198.08873,
+        -33.01699,
+        62.11316
+      ],
+      "developed_qu": [
+        204.1618367,
+        -0.3517368
+      ],
+      "r3_xyz_cm": [
+        198.08873,
+        -33.01699,
+        53.21662
+      ]
+    }
+  },
+  "intake_inboard_edge": {
+    "marks_are": [
+      "image_y_px",
+      "image_x_px"
+    ],
+    "sample_rows": {
+      "high": [
+        [
+          380.0,
+          451.0
+        ],
+        [
+          392.0,
+          452.0
+        ],
+        [
+          406.0,
+          453.0
+        ],
+        [
+          420.0,
+          455.0
+        ],
+        [
+          434.0,
+          457.0
+        ],
+        [
+          445.0,
+          457.0
+        ]
+      ],
+      "low": [
+        [
+          348.0,
+          259.0
+        ],
+        [
+          357.0,
+          260.0
+        ],
+        [
+          366.0,
+          262.0
+        ],
+        [
+          376.0,
+          264.0
+        ],
+        [
+          385.0,
+          266.0
+        ],
+        [
+          392.0,
+          265.0
+        ]
+      ],
+      "side": [
+        [
+          315.0,
+          96.0
+        ],
+        [
+          322.0,
+          96.0
+        ],
+        [
+          330.0,
+          97.0
+        ],
+        [
+          339.0,
+          99.0
+        ],
+        [
+          346.0,
+          101.0
+        ],
+        [
+          351.0,
+          101.0
+        ]
+      ],
+      "front": [
+        [
+          328.0,
+          756.0
+        ],
+        [
+          343.0,
+          756.0
+        ],
+        [
+          356.0,
+          756.0
+        ],
+        [
+          372.0,
+          756.0
+        ],
+        [
+          391.0,
+          756.0
+        ],
+        [
+          402.0,
+          754.0
+        ]
+      ]
+    },
+    "r3_station_x_residuals_px": {
+      "high": [
+        0.23,
+        3.84,
+        8.8,
+        8.17,
+        5.96,
+        2.19
+      ],
+      "low": [
+        1.69,
+        5.83,
+        7.56,
+        6.47,
+        4.42,
+        2.13
+      ],
+      "side": [
+        9.4,
+        13.07,
+        15.98,
+        14.66,
+        12.54,
+        11.4
+      ],
+      "front": [
+        -0.95,
+        -1.76,
+        -1.51,
+        -0.89,
+        -1.09,
+        -1.19
+      ]
+    },
+    "fit_views": [
+      "high",
+      "low",
+      "front"
+    ],
+    "holdout": "side; nominal camera incorporates rims / lamp, no side paint boundary in fit"
+  },
+  "sources": {
+    "construction_views_from_previous_survey": "zr1-ztk-fascia-survey.json",
+    "heldout_G19_same_vehicle": "https://bringatrailer.com/wp-content/uploads/2025/08/334_V2025082012450814-05945.jpg"
+  },
+  "G19_camera": [
+    400.3988117655114,
+    7.121909362702657,
+    149.81901731631046,
+    -0.007451024095927059,
+    756.262217180522,
+    400.6390343811244,
+    184.4883822913229
+  ],
+  "rejected_reflection_correspondence": {
+    "picks": [
+      [
+        206,
+        340
+      ],
+      null,
+      [
+        466,
+        325
+      ],
+      [
+        466,
+        403
+      ]
+    ],
+    "reason": "soft and lighting-dependent; vertical mismatch near 13 px on G19 when fit to high and front, so not used in die"
+  }
+}

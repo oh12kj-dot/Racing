@@ -45,7 +45,7 @@ struct FMesh{TArray<FVector>P,N;TArray<int>I,C;void Vertex(FVector p,FVector n,F
 shim+=part(mesh,'        void Tri(','        static double Round(')+part(mesh,'        template <typename F>\n        void Patch(','        // Shared radial loops')+part(mesh,'        void Line(','        UProceduralMeshComponent* Install(')+' };\n'
 shim+=part(c,'    double Sat(','    #include "RoadGlassSeat.h"')+part(c,'    struct FPress','    static void DressCorner')+part(c,'    enum class EPressFace','    // Cut horizontal rows')+part(c,'    template<typename Surface,typename F>','    template<typename Coach,typename F>\n    static void PressPanel')
 shim+='namespace BodyBuck{'+part(sec,'    inline double Slope(','    struct FRun\n')+'}\n'
-shim+='struct OpticalWitness{FMesh Polycarbonate,Reflectors;void Projector(FMesh&,FVector,FVector,double){} /* projector furnishing not under test */};struct GM {OpticalWitness Optics; bool Zr=true; int Paint=1;FMesh M;'+part(g,'    struct Station {','    #include "RoadZr1Fascia.inl"')+t+txt('RoadZr1Fascia.inl')+part(g,'    FVector Skin(double Q,double U,double V) const','    struct Aperture {')+'};\n'
+shim+='struct OpticalWitness{FMesh Polycarbonate,Reflectors;void Projector(FMesh&,FVector,FVector,double){} /* projector furnishing not under test */};struct GM {OpticalWitness Optics; bool Zr=true; FColor Paint{1};FMesh M;'+part(g,'    struct Station {','    #include "RoadZr1Fascia.inl"')+t+txt('RoadZr1Fascia.inl')+part(g,'    FVector PressedBase(double Q,double U,double V) const','    struct Aperture {')+'};\n'
 shim+=r'''int main(){GM c;c.ZrFrontFascia();c.ZrFrontSplitter();
 for(int k=0;k<c.M.P.Num();k++){auto p=c.M.P[k],n=c.M.N[k];printf("v %.6f %.6f %.6f %d %.5f %.5f %.5f\n",p.X,p.Y,p.Z,c.M.C[k],n.X,n.Y,n.Z);}
 for(int k=0;k<c.M.I.Num();k+=3)printf("f %d %d %d\n",c.M.I[k],c.M.I[k+1],c.M.I[k+2]);
@@ -87,6 +87,20 @@ for(int j=0;j<=240;j++){
 }
 printf("seams %.7f %.7f %.5f\n",seam,mirror,minCheekNormal);
 if(seam>.00001||mirror>.00001||minCheekNormal<=0.)return 10;
+
+for(int j=0;j<=120;j++) {
+ auto p=c.ZrMouth(-1.,j/120.); printf("rail %.9f %.7f %.7f %.7f\n",j/120.,p.X,p.Y,p.Z);
+}
+{ const auto top=c.ZrImpactBlock(0.,0.),base=c.ZrImpactBlock(0.,1.),vane=c.ZrCrossVane(0.,PI);
+ printf("impact %.4f %.4f %.4f %.4f %.4f %.4f\n",top.X,top.Z,base.X,base.Z,vane.X,vane.Z);
+ if(std::abs(top.X-231.3)>1.8||std::abs(top.Z-40.9)>1.8||
+    std::abs(base.X-226.)>2.3||std::abs(base.Z-33.35)>2.3||
+    std::abs(base.X-vane.X)>2.5||std::abs(base.Z-vane.Z)>2.5)return 12;
+}
+{auto p=c.Skin(215.5222788,-0.0029015,1.); printf("hood 0 %.7f %.7f %.7f\n",p.X,p.Y,p.Z);}
+{auto p=c.Skin(209.4804665,-0.1487806,1.); printf("hood 1 %.7f %.7f %.7f\n",p.X,p.Y,p.Z);}
+{auto p=c.Skin(211.7610670,-0.1987635,1.); printf("hood 2 %.7f %.7f %.7f\n",p.X,p.Y,p.Z);}
+{auto p=c.Skin(204.1618367,-0.3517368,1.); printf("hood 3 %.7f %.7f %.7f\n",p.X,p.Y,p.Z);}
 // End rows collapse to a *single bonded point*, not a conveniently nearest optical vertex.
 for(double sign:{-1.,1.}){
  const auto& L=c.ZrFrontLightRows[UE_ARRAY_COUNT(c.ZrFrontLightRows)-1];
@@ -183,3 +197,23 @@ abs_rms=math.sqrt(sum(dot(q,q) for q in rr)/4)
 relative_rms=math.sqrt(sum(dot(minus(q,rr[0]),minus(q,rr[0])) for q in rr[1:])/3)
 print(f"Opposite side cheek check: {abs_rms:.2f} working-px absolute; after observed A translation only {relative_rms:.2f} px. Absolute position is NOT qualified.")
 if abs(abs_rms-flank["four_view_local_and_absolute_residuals"]["3"]["absolute_rms_px"])>.20:raise SystemExit("Unexpected projected corner change")
+
+# Rendered feature measurements are deliberately separate from camera/mesh gate.
+hood_data=json.loads((repo/"docs/road-metrology/r8/zr1-ztk-hood-side-return.json").read_text())
+entries={int(w[1]):list(map(float,w[2:])) for l in raw.splitlines() if (w:=l.split())[0]=="hood"}
+rail=[list(map(float,w[2:])) for l in raw.splitlines() if (w:=l.split())[0]=="rail"]
+cp=hood_data["G19_camera"]; hc={"camera_eye_cm":cp[:3],"aim_cm":[0,0,55],"roll_radians":cp[3],"focal_px":cp[4],"principal_px":cp[5:7]}
+for i,(n,ob) in enumerate(hood_data["hood"].items()):
+    p=entries[i];h=p[2]-ob["stereo_xyz_cm"][2];old_h=ob["r3_xyz_cm"][2]-ob["stereo_xyz_cm"][2]
+    target=ob["marks"][3];old_r=math.dist(proj(ob["r3_xyz_cm"],hc),target);new_r=math.dist(proj(p,hc),target)
+    print(f"{n}: signed height {old_h:.2f} -> {h:.2f} cm; G19 {old_r:.2f} -> {new_r:.2f} px")
+    if abs(h)>2.1 or new_r>=old_r:raise SystemExit("Hood station or holdout regression: "+n)
+rr=hood_data["intake_inboard_edge"]
+for j,n in enumerate(("high","low","front","side")):
+    cs=data["views"][j];xy=sorted((proj(p,cs) for p in rail),key=lambda p:p[1]);errs=[]
+    for y,x in rr["sample_rows"][n]:
+        a,b=next((a,b) for a,b in zip(xy,xy[1:]) if a[1]<=y<=b[1]);sx=a[0]+(b[0]-a[0])*(y-a[1])/(b[1]-a[1]);errs.append(sx-x)
+    rms=lambda a: math.sqrt(sum(e*e for e in a)/len(a))
+    before,now=rms(rr["r3_station_x_residuals_px"][n]),rms(errs)
+    print(f"Real core/paint boundary, {n}: {before:.2f} -> {now:.2f} px RMS")
+    if now>(10.1 if n=="side" else 2.6) or (n!="front" and now>=before):raise SystemExit("Paint/core rail regression: "+n)
