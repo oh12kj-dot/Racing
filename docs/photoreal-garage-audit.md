@@ -168,3 +168,22 @@ to other cars. Exact width and reflective response are not established by
 these differently lit references; opposite-side, rear and moving views have
 not been checked for this change. This does not establish a complete or
 photorealistic match.
+
+
+### Supra bonnet trim width candidate
+
+The model's dark trim behind the front wheel appeared substantially broader
+than in the 2019 Japanese Toyota side and front-quarter images. In the
+Supra-only surface patch its transverse parameter is scaled to 0.55 while
+the center and length remain fixed. This is a visual trial, not a measured
+factory width; the scaling also changes the patch's small U-squared height.
+
+The UE Editor build passed. Before-and-after captures use identical garage
+cameras: `target/supra-pillar-side-candidate-v1/m3_side.png` versus
+`target/supra-hood-side-candidate-v1/m3_side.png`, and
+`target/supra-pillar-quarter-candidate-v1/m3_quarter.png` versus
+`target/supra-hood-quarter-candidate-v1/m3_quarter.png`. Independent review
+found a thinner continuous trim and no obvious new floating, intersection,
+or gaps in these views; apparent width is closer to the differently lit
+2019 images. Exact 2025 US width and depth, the hidden contact surface,
+opposite side and flicker during movement have not been verified.

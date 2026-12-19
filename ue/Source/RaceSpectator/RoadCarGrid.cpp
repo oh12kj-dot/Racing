@@ -1585,7 +1585,7 @@ namespace RoadArt
                     // the wing, behind the tyre. Give the surround and
                     // the recessed blank the same swept cross section.
                     M.Patch(9,31,[&](int J,int K){
-                        const double T=K/30.,U=-S*(J/4.-1.);
+                        const double T=K/30.,U=-S*.55*(J/4.-1.); // Visual trial, not measured width.
                         const double Width=FMath::Sqrt(Sat(4.*T*(1.-T)+.008));
                         const double Q=95.1-23.16*T+1.81*U*Width;
                         const double R=.837+.313*T+.022*U*Width;
