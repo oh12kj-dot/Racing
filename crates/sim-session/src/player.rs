@@ -52,6 +52,9 @@ const STALL_RAMP_TICKS: f64 = 30.0;
 /// 停止中にブレーキを踏み続けるとバックへ入る tick。
 const REVERSE_ENGAGE_TICKS: u32 = 24;
 
+/// 舵角上限の見積り: タイヤのピークスリップ角 [rad] と、当てにする横加速度 [m/s^2]。
+const PEAK_SLIP_ANGLE: f64 = 0.08;
+const GRIP_ACCEL: f64 = 7.0;
 const TC_SLIP_START: f64 = 0.15;
 const TC_SLIP_RANGE: f64 = 0.25;
 const TC_MIN: f64 = 0.4;
@@ -158,11 +161,11 @@ impl PlayerAssist {
         }
 
         // --- ステアリング（速度で舵角を絞る。キーボードは舵速を制限）
-        let lock = if self.raw.flags & PLAYER_DIGITAL_STEER != 0 {
-            (1.0 / (1.0 + speed / 25.0)).max(0.25)
-        } else {
-            (1.0 / (1.0 + speed / 60.0)).max(0.4)
-        };
+        // 舵角の上限は「タイヤが飽和しない最大の舵角」: 定常旋回に要る角 + ピークスリップ角。
+        // 全舵を一気に入れてもフロントが飽和して曲がらない／滑る、を防ぐ。
+        let v = speed.max(6.0);
+        let usable = (PEAK_SLIP_ANGLE + GRIP_ACCEL * 2.7 / (v * v)) / params.steering.max_steer_angle.max(0.05);
+        let lock = if self.raw.flags & PLAYER_DIGITAL_STEER != 0 { usable * 0.9 } else { usable }.clamp(0.12, 1.0);
         let target = raw_steer * lock;
         if self.raw.flags & PLAYER_DIGITAL_STEER != 0 {
             let toward_centre = target.abs() < self.steer.abs() || target * self.steer < 0.0;

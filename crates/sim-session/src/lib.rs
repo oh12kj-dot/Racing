@@ -2189,14 +2189,26 @@ mod tests {
         ).unwrap();
         assert!(s.set_player(2, true));
         to_green(&mut s);
-        s.set_player_input(PlayerRaw { steer: 0.15, ..full_throttle() });
+        s.set_player_input(PlayerRaw { steer: 0.0, throttle: 1.0, flags: PLAYER_AUTO_GEAR | PLAYER_DIGITAL_STEER | PLAYER_DIGITAL_PEDALS, ..PlayerRaw::default() });
         for k in 0..30 {
+            if k == 9 { s.set_player_input(PlayerRaw { steer: -1.0, throttle: 0.6, flags: PLAYER_AUTO_GEAR | PLAYER_DIGITAL_STEER | PLAYER_DIGITAL_PEDALS, ..PlayerRaw::default() }); }
             s.step(30);
             let st = s.world().vehicles()[2].vehicle.state();
+            println!("MU {:.2} {:.2} {:.2} {:.2}", st.wheels[0].friction_limit/st.wheels[0].load.max(1.0), st.wheels[1].friction_limit/st.wheels[1].load.max(1.0), st.wheels[2].friction_limit/st.wheels[2].load.max(1.0), st.wheels[3].friction_limit/st.wheels[3].load.max(1.0));
             println!("sr={:?} spin={:.1} t={:.1} v={:.1} rpm={:.0} gear={} cl={:.2} thr={:.2} pos=({:.0},{:.0}) yaw={:.2} sa={:.3}", st.wheels.iter().map(|w| (w.slip_ratio*100.0).round()/100.0).collect::<Vec<_>>(), st.wheels[2].spin, (k+1) as f64*0.5, st.velocity.length(), st.engine_rpm, st.gear, st.last_input.clutch, st.last_input.throttle, st.position.x, st.position.y, st.angular_velocity.y, st.wheels[0].steer_angle);
         }
+        { let st = s.world().vehicles()[2].vehicle.state(); let w=&st.wheels[0]; println!("W0 load={:.0} limit={:.0} usage={:.2} slip_angle={:.3} flat={:.0} flong={:.0}", w.load, w.friction_limit, w.grip_usage, w.slip_angle, w.force_lat, w.force_long); println!("{:?}", st.consumables.as_ref().map(|c| c.tyres)); }
         let p = s.world().vehicles()[2].vehicle.params();
         println!("lim={} ratios={:?} fd={} shift={}", p.engine.limiter_rpm, p.drivetrain.gear_ratios, p.drivetrain.final_drive, p.drivetrain.shift_time_s);
+        {
+            let mut a = RaceSession::new_with_config(
+                include_str!("../../../assets/tracks/aoyama_ring.track.json"), "",
+                include_str!("../../../assets/tracks/aoyama_ring.pit.json"), 7, StrategyArm::All, &Pb2Config::app_road(),
+            ).unwrap();
+            to_green(&mut a);
+            a.step(900);
+            for c in [2usize, 3] { let st = a.world().vehicles()[c].vehicle.state(); let w=&st.wheels[0]; println!("AI{} v={:.1} load={:.0} limit={:.0} mu={:.2} grip_factor={:?}", c, st.velocity.length(), w.load, w.friction_limit, w.friction_limit/w.load.max(1.0), st.consumables.as_ref().map(|c| c.tyres[0].grip_factor)); }
+        }
     }
 
     /// Same seed, same raw input stream: bit-identical car state.
