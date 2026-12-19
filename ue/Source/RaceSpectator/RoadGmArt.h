@@ -78,8 +78,14 @@ struct FGmRoadCoach
     {
         const double A=FMath::Abs(U), Shoulder=Ease((A-.29)/.63);
         const double Deck=Ease((V-.53)/.21);
+        // The rail around the lower mouth projects forward of the outboard
+        // cooler surround on the 1LE. The previous symmetric axial width fit
+        // left the nearest rail too far back when seen from the drivers side.
+        // Form it in the sheet used by the painted body, border and throat.
+        const double MouthRail=2.5*Ease((A-.38)/.19)*Ease((.714-A)/.082)
+            *Ease((V-.107)/.17)*Ease((.716-V)/.12);
         return Shoulder*(36.4*Deck+26.5*(1.-Deck)*Ease(V/.19)
-                       +.95*Ease((.29-V)/.23));
+                       +.95*Ease((.29-V)/.23))-MouthRail;
     }
     FVector Skin(double Q,double U,double V) const
     {
