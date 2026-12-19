@@ -81,7 +81,14 @@ namespace EuroRoad
             // toroidal tangents keep the light from abruptly changing as
             // the same surface bends around the bonnet or rear shoulder.
             const auto Die=Mc?FPress{24.8,21.9,.208,.146,.188}:FPress{25.5,20.2,.244,.142,.173};
-            RollEdge(Q>=0.?Front:-Rear,Die,.066,Q,U,V);
+            // The rocker uses a folded lower seam. A wheel opening is a cut
+            // through that seam, not a turn of the exterior skin down inside
+            // the wheel. Rounding U *before* ArchLift (|U|^12) can displace
+            // the near painted edge below the spokes, in front of the liner.
+            const double WheelD=FMath::Abs(FMath::Abs(Q)-Axle);
+            const double ArchRadius=TireR(Q>=0.)+3.75;
+            const double LowerReturn=Mc?.066*Ease((WheelD-ArchRadius)/7.):.066;
+            RollEdge(Q>=0.?Front:-Rear,Die,LowerReturn,Q,U,V);
             const auto S=Station(Q);
             const double A=FMath::Abs(U);
             const bool Nose=Q>=0.;
