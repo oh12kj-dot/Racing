@@ -57,3 +57,17 @@ model at comparable poses and register against wheel centers before
 concluding which surface to change. The known dark-and-machined five-pair
 wheel pattern and Toyota hub mark remain secondary observations; unmatched
 view and illumination preclude precise spoke and color measurements.
+
+## Nissan Z: specification cross-check
+
+The project's reference is RZ34 Performance 6MT, with no explicit model year
+in the roster. The [Nissan USA 2025 specification](https://usa.nissannews.com/en-US/releases/2025-nissan-z-specifications)
+is a useful reference for this configuration, but the existing model has not
+been proven to reproduce that exact model year. The Performance measurements
+are 172.4 × 72.6 × 51.8 inches with a 100.4-inch wheelbase, approximately
+4379 × 1844 × 1316 mm and 2550 mm after rounding. The local specification's
+4380 × 1845 × 1316 mm and 2550 mm are consistent with this rounded table.
+The official Performance wheel sizes are 19 × 9.5 and 19 × 10 inches, with
+255/40R19 front and 275/35R19 rear tires. Do not substitute NISMO trim.
+Direction-by-direction photographs, a matching 6MT interior, and comparison
+against the actual rendered mesh are still outstanding.
