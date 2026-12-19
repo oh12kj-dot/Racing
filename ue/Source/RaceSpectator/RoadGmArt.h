@@ -63,6 +63,30 @@ struct FGmRoadCoach
         return V-4.3*Sq(Sq(A))+(Zr?4.4:1.8)*Arch*Bell((A-.82)/.22)
             +(Front?Hood:0.);
     }
+    // Camaro's fascia is a swept three-dimensional press. The headlamp
+    // eyes run back toward the front wheels; the black insert is not a flat
+    // transverse board. Keep all draw outside the fender lip at X=177.35.
+    static double CamaroFormRun(double Q)
+    {
+        constexpr double Corner=.120;
+        const double T=Sat((Q-178.2)/61.0);
+        if(T<Corner) return Sq(T)/(2.*Corner*(1.-Corner));
+        if(T>1.-Corner) return 1.-Sq(1.-T)/(2.*Corner*(1.-Corner));
+        return (T-.5*Corner)/(1.-Corner);
+    }
+    static double CamaroFrontTuck(double U,double V)
+    {
+        const double A=FMath::Abs(U), Shoulder=Ease((A-.29)/.63);
+        const double Deck=Ease((V-.53)/.21);
+        // The rail around the lower mouth projects forward of the outboard
+        // cooler surround on the 1LE. The previous symmetric axial width fit
+        // left the nearest rail too far back when seen from the drivers side.
+        // Form it in the sheet used by the painted body, border and throat.
+        const double MouthRail=2.5*Ease((A-.38)/.19)*Ease((.714-A)/.082)
+            *Ease((V-.107)/.17)*Ease((.716-V)/.12);
+        return Shoulder*(36.4*Deck+26.5*(1.-Deck)*Ease(V/.19)
+                       +.95*Ease((.29-V)/.23))-MouthRail;
+    }
     FVector Skin(double Q,double U,double V) const
     {
         // The face, wing and bonnet are samples of the same rounded end
@@ -89,7 +113,10 @@ struct FGmRoadCoach
             Bell((V-.37)/.20)*Ease(V/.27)*Ease((1.-V)/.47);
         const double Tuck=Front?0.:E*(Zr?5.7:5.1)*Sq(A)*Sq(1.-V);
         const double Side=F.W-5.*Sq(1.-V)+Shoulder*Sq(A)-Tuck;
-        return {Q-FMath::Sign(Q)*E*(Roll+Bay+Tray),U*Side,FMath::Lerp(Bottom(),DeckZ(Q,U),V+Rise)};
+        const double CamDraw=(!Zr && Front)?CamaroFormRun(Q)*CamaroFrontTuck(U,V)
+            -2.45*Ease((Q-181.)/52.)*Bell((V-.734)/.063)*(1.-.4*Ease((A-.65)/.35)):0.;
+        return {Q-FMath::Sign(Q)*E*(Roll+Bay+Tray)-CamDraw,U*Side,
+            FMath::Lerp(Bottom(),DeckZ(Q,U),V+Rise)};
     }
     template<class F>
     void Surface(FMesh& D,EPressFace Face,int R,int C,F At,FColor Color,bool Loop=false)
@@ -97,6 +124,7 @@ struct FGmRoadCoach
         const auto S=[&](double Q,double U,double V){return Skin(Q,U,V);};
         FormPanel(D,Nose,Tail,S,Face,R,C,At,Color,Loop);
     }
+#include "RoadCamaroLampPress.inl"
     struct Aperture { double U,V,W,H,Tilt,Power; int Kind; };
     FVector2D ApertureForm(const Aperture& F,bool Front,double U,double V) const
     {
@@ -104,12 +132,18 @@ struct FGmRoadCoach
         const double A=U*Side;
         if(Front)
         {
+            if(!Zr && F.Kind==1)
+            {
+                const auto P=CamaroEyeBoundary(Side*U,V);
+                return {Side*P.X,P.Y};
+            }
             if(F.Kind==1)
             {
-                // 1LE clear housing: the corner next to the grille tapers;
-                // the outside projector end has a taller transom.
-                V*=.86+.14*A;
-                V+=.13*Sq(1.-FMath::Abs(U))*(1.-Sq(V));
+                // The 1LE hood eyebrow is nearly straight and flows into the
+                // central mail slot. The lower outer tip clips inwards over
+                // the cheek, rather than ending in a superellipse bulge.
+                U-=Side*.142*(1.-V)*.5*Sq(A);
+                V=V*(.94+.06*A)-.055*(1.-Sq(A))*(1.-Sq(V));
             }
             else if(F.Kind==0 && F.W>.30)
             {
@@ -122,9 +156,10 @@ struct FGmRoadCoach
                 }
                 else if(F.H>.12)
                 {
-                    // ZL1 1LE grille narrows toward its lower lip. This is
-                    // the aperture wall, not a masked graphic.
-                    U*=.924+.076*V;
+                    // The 1LE mouth remains tapered but carries farther
+                    // out near its lower shoulder; dress the genuine aperture
+                    // rim rather than scaling the hood, lamp or side intake.
+                    U*=.924+.076*V+.055*Bell((V+.35)/.75);
                 }
             }
             else if(F.Kind==0)
@@ -191,9 +226,21 @@ struct FGmRoadCoach
                         FMath::Abs(D.Y)<1e-8?1e6:((D.Y>0?H:L)-F.V)/D.Y);
                     return FVector2D(F.U+D.X*S,F.V+D.Y*S);
                 };
+                const auto CutDirection=[&](const FVector2D& Ray) {
+                    if(!Zr && Front && F.Kind==1)
+                    {
+                        // Ray is measured on the host sheet, not in square lens units.
+                        // Matching it on both sides of the return avoids folded paint
+                        // in the nearly flush hood/outer-eyebrow corner.
+                        const double U=Ray.X/F.W,V=Ray.Y/F.H;
+                        const double Inv=1./FMath::Sqrt(U*U+V*V);
+                        return FVector2D(U*Inv,V*Inv);
+                    }
+                    return ApertureRay(Ray.X,Ray.Y,F.Power);
+                };
                 const auto Bound=[&](int K) {
                     const auto D=UV(K);
-                    const auto P=ApertureRay(D.X,D.Y,F.Power);
+                    const auto P=CutDirection(D);
                     return RimUV(P.X,P.Y);
                 };
                 Surface(M,EPressFace::End,13,80,[&](int J,int K) {
@@ -206,7 +253,7 @@ struct FGmRoadCoach
                 // Use explicit normals for returning walls and recessed cap.
                 const auto Inner=[&](int K,double F0,double Depth) {
                     const auto V=UV(K);
-                    const auto P=ApertureRay(V.X,V.Y,F.Power);
+                    const auto P=CutDirection(V);
                     return Rim(P.X*F0,P.Y*F0)-N*Depth;
                 };
                 auto Ring=[&](double S0,double D0,double S1,double D1,FColor Tint) {
@@ -221,7 +268,7 @@ struct FGmRoadCoach
                         M.Tri(A0,B0,A0+1); M.Tri(A0+1,B0,B0+1);}
                 };
                 Ring(1.,0.,.965,.6,Lamp?Black:Carbon);
-                Ring(.965,.6,.855,D,Lamp?Steel:Inlet);
+                Ring(.965,.6,.855,D,(!Zr && Front && F.Kind==1)?FColor(47,49,53,174):(Lamp?Steel:Inlet));
                 int I=M.P.Num();
                 M.Vertex(Mid-N*D,N,Inlet);
                 for(int K=0;K<80;++K) M.Vertex(Inner(K,.855,D),N,Inlet);
@@ -238,16 +285,33 @@ struct FGmRoadCoach
                         const double S=FMath::Sign(F.U);
                         // The 1LE has a single round main projector toward
                         // each fender. The inboard facet is a reflector.
-                        Optics.Projector(M,Rim(.37*S,.14)-N*1.97,N,3.05);
-                        const FVector C0=Rim(-.44*S,.17)-N*1.77;
-                        Optics.Reflectors.Oval(C0,{.57,2.36,1.16},Steel,22);
-                        for(int J=0;J<18;++J)
+                        if(!Zr)
                         {
-                            const auto Point=[&](int K){
-                                const double U=FMath::Lerp(-.74,.79,K/18.);
-                                return Rim(S*U,-.64+.42*Sq(U))-N*1.15;
+                            const auto Seat=[&](double O,double V){
+                                return YZ(F.U+F.W*S*O,F.V+F.H*V);
                             };
-                            M.Line(Point(J),Point(J+1),N,.74,Ice);
+                            Optics.Projector(M,Seat(.207,.301)-N*1.97,N,3.05);
+                            const FVector C0=Seat(-.577,.051)-N*1.77;
+                            Optics.Reflectors.Oval(C0,{.57,2.36,1.16},Steel,22);
+                            for(int J=1;J<int(sizeof(CamaroEyeGuide)/sizeof(*CamaroEyeGuide));++J)
+                            {
+                                const auto& A1=CamaroEyeGuide[J-1]; const auto& B1=CamaroEyeGuide[J];
+                                M.Line(Seat(A1.X,A1.Y)-N*1.15,Seat(B1.X,B1.Y)-N*1.15,N,1.14,Ice);
+                            }
+                        }
+                        else
+                        {
+                            Optics.Projector(M,Rim(.37*S,.14)-N*1.97,N,3.05);
+                            const FVector C0=Rim(-.44*S,.17)-N*1.77;
+                            Optics.Reflectors.Oval(C0,{.57,2.36,1.16},Steel,22);
+                            for(int J=0;J<18;++J)
+                            {
+                                const auto Point=[&](int K){
+                                    const double U=FMath::Lerp(-.74,.79,K/18.);
+                                    return Rim(S*U,-.64+.42*Sq(U))-N*1.15;
+                                };
+                                M.Line(Point(J),Point(J+1),N,.74,Ice);
+                            }
                         }
                     }
                     else
@@ -493,12 +557,15 @@ struct FGmRoadCoach
         }
     }
 
+    // Camaro roof and rear-glass buck were fitted together to the same
+    // exact manual VIN side and independent front 3Q; do not peg the roof
+    // or side windows to a copied flat half-width. Corvette stays frozen.
     const double FrontFoot=Zr?94.:62.;
-    const double RearFoot=Zr?-151.:-157.;
+    const double RearFoot=Zr?-151.:-169.7;
     const double FrontRoof=Zr?23.:10.;
-    const double RearRoof=Zr?-53.:-83.;
-    const double Roof=Zr?122.62:132.84;
-    const double RoofW=Zr?57.2:61.2;
+    const double RearRoof=Zr?-53.:-86.;
+    const double Roof=Zr?122.62:131.35;
+    const double RoofW=Zr?57.2:59.7;
     FVector GlassPlane(bool Front,double T,double U) const
     {
         const double Q=Front?FrontFoot:RearFoot;
@@ -606,13 +673,29 @@ struct FGmRoadCoach
             M.Loft({{Zr?-103.:-119.,3.8,Bottom()+.1,Bottom()+3.8,S*85.},
                 {-62.,4.1,Bottom()-.4,Bottom()+4.3,S*86.},{16.,4.4,Bottom()-.1,Bottom()+4.7,S*85.7},
                 {Zr?83.:91.,2.7,Bottom()+.3,Bottom()+3.2,S*86.}},Carbon,.63,14);
-            for(int J=0;J<(Zr?2:1);++J)
+            if(Zr)
             {
-                const double X0=Nose-21.-J*5.,Z0=Zr?21.+J*8.:25.;
-                M.Skin(4,12,[&](int K,double T){
-                    const double A=K/3.;
-                    return FVector(X0-26.*A+8.9*FMath::Cos(T)*(1.-.43*A),
-                        S*(86.+13.*A+FMath::Sin(T)*1.31),Z0+18.*A*A+.57*FMath::Sin(T));
+                for(int J=0;J<2;++J)
+                {
+                    const double X0=Nose-21.-J*5.,Z0=21.+J*8.;
+                    M.Skin(4,12,[&](int K,double T){
+                        const double A=K/3.;
+                        return FVector(X0-26.*A+8.9*FMath::Cos(T)*(1.-.43*A),
+                            S*(86.+13.*A+FMath::Sin(T)*1.31),Z0+18.*A*A+.57*FMath::Sin(T));
+                    },Carbon);
+                }
+            }
+            else
+            {
+                // Re-seat the 1LE dive plane on the moved side press. Reusing
+                // the old fixed X makes the carbon root float off the inlet.
+                M.Skin(13,28,[&](int J,double A) {
+                    const double T=J/12., C=.5-.5*FMath::Cos(A);
+                    const auto Root=Skin(Nose-20.8*C,S,.174+.039*C);
+                    const auto Tip=FVector(Root.X-8.4+4.4*C,S*(102.2-2.2*C),
+                        Root.Z+14.1-4.8*C);
+                    return FMath::Lerp(Root,Tip,T)
+                        +Z*(.75-.33*T)*FMath::Sin(A)-S*Y*(.28*(1.-T));
                 },Carbon);
             }
         }
@@ -848,27 +931,41 @@ struct FGmRoadCoach
         }
         else
         {
-            Bumper(true,{0.,.088,.715},{-1.,-.650,.650,1.},
-                {{-.794,.363,.135,.177,-.34,.52,0},{0.,.394,.649,.268,0.,.42,0},
-                 {.794,.363,.135,.177,.34,.52,0}});
-            Bumper(true,{.715,1.},{-1.,-.543,.543,1.},
-                {{0.,.875,.523,.066,0.,.46,0},
-                 {-.746,.885,.191,.096,-.11,.51,1},{.746,.885,.191,.096,.11,.51,1}});
+            Bumper(true,{0.,.088,.720},{-1.,-.652,.652,1.},
+                {{-.822,.378,.150,.190,-.104,.35,0},{0.,.414,.651,.277,0.,.24,0},
+                 {.822,.378,.150,.190,.104,.35,0}});
+            Bumper(true,{.720,1.},{-1.,-.545,.545,1.},
+                {{0.,.889,.530,.0877,0.,.431,0},
+                 {-.780,.8765,.2035,.1008,0.,1.,1},{.780,.8765,.2035,.1008,0.,1.,1}});
             Bumper(false,{0.,.204,.46,.71},{-1.,-.370,.370,1.},
                 {{-.626,.101,.139,.085,0.,.52,3},{.626,.101,.139,.085,0.,.52,3}});
             Bumper(false,{.71,1.},{-1.,-.648,-.357,.357,.648,1.},
                 {{-.778,.845,.119,.092,-.02,.50,2},{-.504,.842,.133,.098,0.,.50,2},
                  {.504,.842,.133,.098,0.,.50,2},{.778,.845,.119,.092,.02,.50,2}});
-            // Satin hood wrap stops at the shaped bonnet perimeter, against
-            // the metal fenders; it is not a raised overlapping applique.
+            // The satin bonnet ends behind the painted front header. It is
+            // one skin split at the material/tuck station, not an overlay.
+            constexpr double Header=219.8;
+            const auto Wrap=[&](double Q) {return .843-.076*Ease((Q-FrontFoot)/(Nose-FrontFoot));};
             Surface(M,EPressFace::Deck,36,41,[&](int J,int K){
-                const double T=J/35.;
-                return FVector(FMath::Lerp(FrontFoot,Nose,T),(K/20.-1.)*(.843-.076*Ease(T)),1.);
+                const double Q=FMath::Lerp(FrontFoot,Header,J/35.);
+                return FVector(Q,(K/20.-1.)*Wrap(Q),1.);
             },FColor(25,26,29,226));
             for(double S:{-1.,1.}) Surface(M,EPressFace::Deck,36,15,[&](int J,int K){
-                const double T=J/35.,W=.843-.076*Ease(T);
-                return FVector(FMath::Lerp(FrontFoot,Nose,T),S*FMath::Lerp(W,1.,K/14.),1.);
+                const double Q=FMath::Lerp(FrontFoot,Header,J/35.);
+                return FVector(Q,S*FMath::Lerp(Wrap(Q),1.,K/14.),1.);
             },Paint);
+            // Preserve three transverse row divisions along the contact
+            // boundary so both colour strips meet the same sample chords.
+            const double W=Wrap(Header);
+            auto HeaderStrip=[&](double Low,double High,int Columns) {
+                Surface(M,EPressFace::Deck,13,Columns,[&](int J,int K) {
+                    return FVector(FMath::Lerp(Header,Nose,J/12.),
+                                   FMath::Lerp(Low,High,K/double(Columns-1)),1.);
+                },Paint);
+            };
+            HeaderStrip(-1.,-W,15);
+            HeaderStrip(-W,W,41);
+            HeaderStrip(W,1.,15);
         }
         DeckTile(-Tail,RearFoot,-1.,1.);
         // Shoulder deck outside the glazed volume. The floor, footwells,
