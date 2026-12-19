@@ -124,6 +124,7 @@ struct FGmRoadCoach
         const auto S=[&](double Q,double U,double V){return Skin(Q,U,V);};
         FormPanel(D,Nose,Tail,S,Face,R,C,At,Color,Loop);
     }
+#include "RoadCamaroLampPress.inl"
     struct Aperture { double U,V,W,H,Tilt,Power; int Kind; };
     FVector2D ApertureForm(const Aperture& F,bool Front,double U,double V) const
     {
@@ -131,6 +132,11 @@ struct FGmRoadCoach
         const double A=U*Side;
         if(Front)
         {
+            if(!Zr && F.Kind==1)
+            {
+                const auto P=CamaroEyeBoundary(Side*U,V);
+                return {Side*P.X,P.Y};
+            }
             if(F.Kind==1)
             {
                 // The 1LE hood eyebrow is nearly straight and flows into the
@@ -220,9 +226,21 @@ struct FGmRoadCoach
                         FMath::Abs(D.Y)<1e-8?1e6:((D.Y>0?H:L)-F.V)/D.Y);
                     return FVector2D(F.U+D.X*S,F.V+D.Y*S);
                 };
+                const auto CutDirection=[&](const FVector2D& Ray) {
+                    if(!Zr && Front && F.Kind==1)
+                    {
+                        // Ray is measured on the host sheet, not in square lens units.
+                        // Matching it on both sides of the return avoids folded paint
+                        // in the nearly flush hood/outer-eyebrow corner.
+                        const double U=Ray.X/F.W,V=Ray.Y/F.H;
+                        const double Inv=1./FMath::Sqrt(U*U+V*V);
+                        return FVector2D(U*Inv,V*Inv);
+                    }
+                    return ApertureRay(Ray.X,Ray.Y,F.Power);
+                };
                 const auto Bound=[&](int K) {
                     const auto D=UV(K);
-                    const auto P=ApertureRay(D.X,D.Y,F.Power);
+                    const auto P=CutDirection(D);
                     return RimUV(P.X,P.Y);
                 };
                 Surface(M,EPressFace::End,13,80,[&](int J,int K) {
@@ -235,7 +253,7 @@ struct FGmRoadCoach
                 // Use explicit normals for returning walls and recessed cap.
                 const auto Inner=[&](int K,double F0,double Depth) {
                     const auto V=UV(K);
-                    const auto P=ApertureRay(V.X,V.Y,F.Power);
+                    const auto P=CutDirection(V);
                     return Rim(P.X*F0,P.Y*F0)-N*Depth;
                 };
                 auto Ring=[&](double S0,double D0,double S1,double D1,FColor Tint) {
@@ -250,7 +268,7 @@ struct FGmRoadCoach
                         M.Tri(A0,B0,A0+1); M.Tri(A0+1,B0,B0+1);}
                 };
                 Ring(1.,0.,.965,.6,Lamp?Black:Carbon);
-                Ring(.965,.6,.855,D,Lamp?Steel:Inlet);
+                Ring(.965,.6,.855,D,(!Zr && Front && F.Kind==1)?FColor(47,49,53,174):(Lamp?Steel:Inlet));
                 int I=M.P.Num();
                 M.Vertex(Mid-N*D,N,Inlet);
                 for(int K=0;K<80;++K) M.Vertex(Inner(K,.855,D),N,Inlet);
@@ -267,16 +285,33 @@ struct FGmRoadCoach
                         const double S=FMath::Sign(F.U);
                         // The 1LE has a single round main projector toward
                         // each fender. The inboard facet is a reflector.
-                        Optics.Projector(M,Rim(.37*S,.14)-N*1.97,N,3.05);
-                        const FVector C0=Rim(-.44*S,.17)-N*1.77;
-                        Optics.Reflectors.Oval(C0,{.57,2.36,1.16},Steel,22);
-                        for(int J=0;J<18;++J)
+                        if(!Zr)
                         {
-                            const auto Point=[&](int K){
-                                const double U=FMath::Lerp(-.74,.79,K/18.);
-                                return Rim(S*U,-.64+.42*Sq(U))-N*1.15;
+                            const auto Seat=[&](double O,double V){
+                                return YZ(F.U+F.W*S*O,F.V+F.H*V);
                             };
-                            M.Line(Point(J),Point(J+1),N,.74,Ice);
+                            Optics.Projector(M,Seat(.207,.301)-N*1.97,N,3.05);
+                            const FVector C0=Seat(-.577,.051)-N*1.77;
+                            Optics.Reflectors.Oval(C0,{.57,2.36,1.16},Steel,22);
+                            for(int J=1;J<int(sizeof(CamaroEyeGuide)/sizeof(*CamaroEyeGuide));++J)
+                            {
+                                const auto& A1=CamaroEyeGuide[J-1]; const auto& B1=CamaroEyeGuide[J];
+                                M.Line(Seat(A1.X,A1.Y)-N*1.15,Seat(B1.X,B1.Y)-N*1.15,N,1.14,Ice);
+                            }
+                        }
+                        else
+                        {
+                            Optics.Projector(M,Rim(.37*S,.14)-N*1.97,N,3.05);
+                            const FVector C0=Rim(-.44*S,.17)-N*1.77;
+                            Optics.Reflectors.Oval(C0,{.57,2.36,1.16},Steel,22);
+                            for(int J=0;J<18;++J)
+                            {
+                                const auto Point=[&](int K){
+                                    const double U=FMath::Lerp(-.74,.79,K/18.);
+                                    return Rim(S*U,-.64+.42*Sq(U))-N*1.15;
+                                };
+                                M.Line(Point(J),Point(J+1),N,.74,Ice);
+                            }
                         }
                     }
                     else
@@ -901,7 +936,7 @@ struct FGmRoadCoach
                  {.822,.378,.150,.190,.104,.35,0}});
             Bumper(true,{.720,1.},{-1.,-.545,.545,1.},
                 {{0.,.889,.530,.0877,0.,.431,0},
-                 {-.780,.8765,.2035,.1008,.270,.700,1},{.780,.8765,.2035,.1008,-.270,.700,1}});
+                 {-.780,.8765,.2035,.1008,0.,1.,1},{.780,.8765,.2035,.1008,0.,1.,1}});
             Bumper(false,{0.,.204,.46,.71},{-1.,-.370,.370,1.},
                 {{-.626,.101,.139,.085,0.,.52,3},{.626,.101,.139,.085,0.,.52,3}});
             Bumper(false,{.71,1.},{-1.,-.648,-.357,.357,.648,1.},
