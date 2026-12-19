@@ -1,0 +1,90 @@
+# R8 starting from the whole vehicle, not the previous trim candidate
+
+Baseline code is the installed `307764ad`. The previous experimental
+R7 source (`c96b36c1`) is a frozen negative visual control, not a merger
+parent. All listed body names and year/trim remain fixed. Working files
+in [road-metrology/r8](road-metrology/r8) contain hand-picked projected
+landmarks, current-geometry screenshot readings, and fit residuals.
+Nothing in this worksheet or candidate is a released modification.
+
+## Camera/shape separation
+
+1. Pick the near front/rear hub, four extrema at each visible rim, and
+   tyre-ground witness independently in each working photo. Anchor to
+   factory wheelbase, track/tyre/rim sizes. Fit a pinhole camera with
+   constrained principal point, roll, loaded radius and slight front
+   steer. A near-profile camera cannot fully separate focal length from
+   distance, and ten 2-D rim points do not make hidden body depth known.
+2. Solve another distinct front/rear quarter in each trim/edition as a
+   check. Axial front images also follow an independent outline analysis
+   aligned by painted shell width and tyre-ground level. No headlamp,
+   glass or intake point sets camera scale; these are targets, not
+   reference anchors. We did not pretend the older game shots are the
+   solved source pose. New QA must put the synthetic camera at that pose.
+3. Raw side 2-D signed differences use a two-hub rigid similarity (one
+   rotation and uniform scale; no shape warp), expressed in working pixel
+   coordinates plus percentages of source painted-body width and
+   roof-to-ground. Screen x grows toward the rear for the side views.
+   It is not a claim to move each model part by the photographed pixel
+   difference in centimetres. Right/left parts are not conflated.
+4. FFI replay on the same recorded seed 1812594824 at frames 0, 60 and
+   1030 reproduces the renderer's published shell-to-physics shift from
+   mass distribution, wheelbase and CG height. All four true wheel X
+   stations coincide with their configured axle midpoint ± half the
+   wheelbase. A chassis global translation is not a fix for the warped
+   appearance. Vertical tyre travel/orientation is not zero and is
+   recorded separately, not judged relative to pixel shadows.
+
+| Exact trim | Primary / held-out photo | Rim reprojection RMS (px) | Signed side snapshot, notable remaining shape difference |
+|---|---|---:|---|
+| 2025 Corvette C8 ZR1 ZTK Coupe | [same car near-side](https://bringatrailer.com/wp-content/uploads/2025/08/2025_chevrolet_corvette-zr1_334_v202508201245084-17076.jpg) / [same-car rear 3Q](https://bringatrailer.com/wp-content/uploads/2025/08/2025_chevrolet_corvette-zr1_334_v2025082012450842-17054.jpg) | 1.39 / 3.65 | Rear lamp tip +58 px aft, front splitter +42 px aft; side door/roof coordinate differences are not cured by an induction-hole edit. |
+| 2024 Camaro ZL1 1LE 6MT | [same manual VIN front, side and cabin](https://carsandbids.com/auctions/3RD5OjOR/2024-chevrolet-camaro-zl1-coupe) / same-car outward 3Q | 1.60 / 3.04 | Outer lamp edge -80 px forward and nose sheet -72 px forward; roof plateau ends -69 px forward. The extremely thick band above the headlamps moulds the face poorly before changing lenses. |
+| 2019 Aston Martin DB11 AMR | [same car #2 side](https://www.astonmartinofgreenwich.com/imagetag/6141/2/l/Used-2019-Aston-Martin-DB11-AMR.jpg) / [same car #4 rear 3Q](https://www.astonmartinofgreenwich.com/imagetag/6141/4/l/Used-2019-Aston-Martin-DB11-AMR.jpg) | 4.07 / 4.54 | Side glass lower tail +73 px aft and +31 px down; a broad dark slab instead of a distinct structural pillar/quarter panel. Bumper and lamps lower shape differ too. |
+| 2022 Maserati MC20 Coupe | [closed side of the current coupe, right car only](https://www.maserati.com/content/dam/maserati/international/Models/mc20/exterior/01-desktop.jpg) / [OEM launch front 3Q](https://maserati.scene7.com/is/image/maserati/maserati/international/Models/my23/mc20/hero/mc20_hero_desktop.jpg?wid=1500&fit=constrain) | 1.17 / 3.13 | High, flat roof shoulder extends +65 px aft, lamp rear tip +30 px aft / +19 px down. Source B-pillar, rear cap and fender follow different surfaces. The open-door brochure cannot corroborate closed glass shape. |
+
+Rims remain the projection constraints, not consumer-visible likeness
+scores. The ground landmark check has up to 16.3 px remaining error,
+partly shadows and ambiguous surface; all camera solutions are marked
+directional only. Vehicle ride, lens distortion, product-photo crop,
+and occlusion influence any inferred absolute measurement. The datasets
+label local source and native landmarks, not a physically known 3-D
+CAD part model. Source images are linked, not included or copied into
+paint/textures. Raw papers' and photographs' redistribution terms have
+not been established.
+
+## Cabin controls: comparison quality gate
+
+The first-round showroom photographs are generally from outside a door;
+the older native images for ZR1, Camaro and DB11 often clip the wheel or
+passenger seat. This is insufficient to claim a cockpit geometry match.
+[The cabin visibility matrix](road-metrology/r8/interior_landmarks_visibility.csv)
+records actual screen/wheel/seat/console boundaries by eye and explicitly
+marks cropped game features as unregistered. The measured published
+10.25-inch MC20 LCD anchors an actual physical size, not the placement
+of every surrounding knob seen in its projection. No fabricated
+rear-seat depth, hardware angle, spoke thickness or screen pitch is
+inferred solely from a nonmatching image. The follow-up requires seated
+and independent oblique native witness and a matched capture that shows
+both cabin depth and source controls before closing the broader issue.
+
+## Second physical rerack: 2024 Camaro ZL1 1LE glasshouse
+
+Keep the ZR1 branch of the shared GM shell exact. Reshape the Camaro
+upper buck as one assembly: rear-glass deck bond moves from −157.0 to
+−169.7 cm local X, roof rail terminates 3.0 cm farther aft, plateau peak
+datum lowers 1.49 cm, and its half-width reduces 1.50 cm. The crown in
+the center of the curved sheet lifts to roughly 132.13 cm with the
+existing 0.78 cm local crown; the brochure configuration is 131.8 cm.
+Pillar, glued glass and side glass share these changed controls.
+
+Side-profile analytical RMS **6.20→4.45 px** on the **same 12** outline
+points that were covered by both surfaces; the revision also covers an
+aft point the old mesh did not reach. The independent same-VIN front-3Q
+outline moves **11.22→9.71 px RMS**, but two far aft picks worsen (e.g.
+−5.73→−8.29 px vertical), so the rear-quarter holdout is a known residual
+rather than a perfect match. A candidate with the smallest profile-only
+error widened the holdout discrepancy and was not taken. Roof clearance
+from the full posed helmet with extra shell tolerance is about 5.01 cm
+in the analytic check. Native silhouette, bond seam and cabin images
+remain required; the fascia profile and interior layers are not fixed
+by this patch.
