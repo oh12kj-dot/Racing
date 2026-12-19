@@ -1,5 +1,12 @@
 # HANDOFF.md — 現在状態
 
+## 車両フォトリアル化（2026-12-19、未完了）
+- 全車種が対象。完成画像を共有するまで配布版に反映しない。候補ツリー `build/photoreal-garage-candidate`、ブランチ `art/photoreal-garage-candidate`、基点 `cf5bc837`。元の `pacu` は開始時 HEAD `dbb214b195f629be80998008bad910f66e18fb90` でクリーン。別セッション `capricorn` の未コミット変更には触れない。
+- ROAD 13車種は `docs/road-class.md`、架空GT3は `docs/gt3-groundup-plan.md`、架空Formulaもガレージに含まれる。実車との対応と資料不足を区別する。
+- 候補の `ue/Content` は別作業ツリーからコピー済み（Git管理外）。`cargo build --release -p sim-ffi` と `tools/ue_build/build_app.ps1` は成功。GR Supraの公式カタログを `target/grsupra-2025-toyota.pdf` に保存。写真の多くは3.0 Premiumで、3.0との内装素材の差に注意。
+- 並行セッションのShippingアプリが動作中、候補のガレージにビデオメモリ不足の表示が出た。撮影・性能比較には使用不可。自分の検証プロセスは終了し、他セッションは停止していない。実車画像の全方向収集、車両修正、比較、走行・リプレイ・室内・性能の検証、レビューは未完了。
+- 再開時はGPU競合が解消したことを確認してガレージ撮影を再実行し、`SimAppOut` と `abslog` には絶対パスを指定する。車種ごとに年式・仕様と写真を照合し、検証後は必要な独立レビューを受ける。変更は検証後に自分のファイルだけコミットする。
+
 ## ガレージ（各車の360度ビューア、2026-12-19、ブランチ `oh12kj-dot/capricorn`、未配布）
 - スタートメニューの「GARAGE [V]」（選択中のクラス: GT3 24台／Formula 24台／Road Sport 13車種）。停止したグリッドの1台だけを表示し、軌道カメラで回す。左右キーか A/D で車を切替（循環）、ドラッグで回転、ホイールでズーム、Space で自動回転、R で視点リセット、Esc でメニューへ戻る（確認なし）。HUD・実況・レース進行は無効（`bPaused` 固定）。
 - 実装: `RaceSpectatorGameMode.*` の `bGarage`/`GarageBegin`/`GarageAim`（`AimCamera` 内で上書き）、`BindKeys` はガレージ用キーだけ、`FFormulaGrid::SetSubject`、Road は既存の `SetPhotoSubject`、GT3 は `ApplyPlayback` の部品非表示。表示は `SRaceGarageOverlay`（`RaceStartMenu.*`）。レース本体（Rust・凍結クレート）は未変更。
