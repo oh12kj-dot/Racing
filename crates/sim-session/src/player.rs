@@ -52,9 +52,9 @@ const STALL_RAMP_TICKS: f64 = 30.0;
 /// 停止中にブレーキを踏み続けるとバックへ入る tick。
 const REVERSE_ENGAGE_TICKS: u32 = 24;
 
-const TC_SLIP_START: f64 = 0.12;
+const TC_SLIP_START: f64 = 0.15;
 const TC_SLIP_RANGE: f64 = 0.25;
-const TC_MIN: f64 = 0.2;
+const TC_MIN: f64 = 0.4;
 
 /// 入力補助の状態（セッションが1台ぶん持つ）。
 #[derive(Clone, Debug)]
@@ -193,7 +193,7 @@ impl PlayerAssist {
                     // Wheel-speed rpm only: the real engine rpm spikes while the clutch slips.
                     let cur = est(self.gear, speed).max(if speed > 6.0 { state.engine_rpm.min(limiter * 1.05) } else { 0.0 });
                     // Never upshift into an rpm that the downshift rule would undo (hunting).
-                    let lands_ok = self.gear < n && est(self.gear + 1, speed) > (DOWNSHIFT_TRIGGER_FRACTION + 0.05) * limiter;
+                    let lands_ok = self.gear < n && cur * (if self.gear < n { ratios[self.gear as usize] / ratios[self.gear as usize - 1] } else { 1.0 }) > (DOWNSHIFT_TRIGGER_FRACTION + 0.05) * limiter;
                     if lands_ok && cur > UPSHIFT_FRACTION * limiter {
                         self.gear += 1;
                         self.dwell = 0;
@@ -234,7 +234,7 @@ impl PlayerAssist {
         // --- トラクションコントロール（自動変速＝ビギナー補助のときだけ）。
         // 駆動輪のスリップ比が大きいほどスロットルを絞る（前輪駆動で全開にすると空転して進まない）。
         let mut out_throttle = self.throttle;
-        if self.raw.flags & PLAYER_AUTO_GEAR != 0 && !self.reverse {
+        if self.raw.flags & PLAYER_AUTO_GEAR != 0 && !self.reverse && speed > 4.0 {
             use sim_vehicle::DrivetrainLayout as L;
             let driven = |i: usize| match params.drivetrain.layout {
                 L::Rwd => i >= 2,

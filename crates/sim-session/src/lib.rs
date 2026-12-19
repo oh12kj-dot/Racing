@@ -2189,11 +2189,11 @@ mod tests {
         ).unwrap();
         assert!(s.set_player(2, true));
         to_green(&mut s);
-        s.set_player_input(full_throttle());
+        s.set_player_input(PlayerRaw { steer: 0.15, ..full_throttle() });
         for k in 0..30 {
             s.step(30);
             let st = s.world().vehicles()[2].vehicle.state();
-            println!("sr={:?} spin={:.1} t={:.1} v={:.1} rpm={:.0} gear={} cl={:.2} thr={:.2} pos=({:.0},{:.0})", st.wheels.iter().map(|w| (w.slip_ratio*100.0).round()/100.0).collect::<Vec<_>>(), st.wheels[2].spin, (k+1) as f64*0.5, st.velocity.length(), st.engine_rpm, st.gear, st.last_input.clutch, st.last_input.throttle, st.position.x, st.position.y);
+            println!("sr={:?} spin={:.1} t={:.1} v={:.1} rpm={:.0} gear={} cl={:.2} thr={:.2} pos=({:.0},{:.0}) yaw={:.2} sa={:.3}", st.wheels.iter().map(|w| (w.slip_ratio*100.0).round()/100.0).collect::<Vec<_>>(), st.wheels[2].spin, (k+1) as f64*0.5, st.velocity.length(), st.engine_rpm, st.gear, st.last_input.clutch, st.last_input.throttle, st.position.x, st.position.y, st.angular_velocity.y, st.wheels[0].steer_angle);
         }
         let p = s.world().vehicles()[2].vehicle.params();
         println!("lim={} ratios={:?} fd={} shift={}", p.engine.limiter_rpm, p.drivetrain.gear_ratios, p.drivetrain.final_drive, p.drivetrain.shift_time_s);
