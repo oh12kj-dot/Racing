@@ -187,3 +187,33 @@ found a thinner continuous trim and no obvious new floating, intersection,
 or gaps in these views; apparent width is closer to the differently lit
 2019 images. Exact 2025 US width and depth, the hidden contact surface,
 opposite side and flicker during movement have not been verified.
+
+
+### Supra front wheel-arch clearance investigation
+
+On the candidate side image the dark region between the apparent tyre top
+and painted arch is roughly 25--33 pixels for a 162--168 pixel apparent
+tyre diameter; in the 2019 Japanese reference the corresponding estimates
+are 29--55 pixels for a 450--480 pixel tyre. Boundaries in the dark tyre
+and wheel house are uncertain, and these are screen-space estimates, not
+measurements of physical clearance. Different lighting and camera geometry
+also affect the comparison. The body construction uses an arch radius of
+tyre radius + 3.65 cm and adds 1.14 cm at the crown. This yields 4.79 cm
+of design clearance only when the centres coincide and ignores tyre width,
+steer, camera projection and suspension movement.
+
+For investigation only, `target/supra_pose_probe.py` instruments a copy
+of `tools/ue_build/app_race_check.py` without changing the app and writes
+`target/supra-pose-probe.jsonl`. A regenerated Road Sport run with seed
+1812594824 collected 2,099 ticks at 60 Hz for Supra slots 8 and 9. The
+probe ends at the time limit, so its original race-finish checker reports
+`ok: false`, with no error and zero non-finite pose values; this is not a
+finished race test. Inverse-rotating the front hub position relative to the
+physical body gives local vertical ranges, in cm, of -18.392 to -13.852
+and -17.095 to -13.637 for slot 8, and -17.862 to -13.858 and -17.327 to
+-13.637 for slot 9. The visual body uses a 49 cm CG-height correction, plus
+separate axle-midpoint and small kerb-roll adjustments; these reported
+values are relative to the physical CG, not final rendered tyre clearances.
+Steer, tyre width, liner geometry, interpolated frames and extreme conditions
+remain to be incorporated. A single 35-second run cannot establish the
+minimum safe opening, so the arch was not altered.
