@@ -1,5 +1,6 @@
 #pragma once
 #include "RoadDb11Glasshouse.h"
+#include "RoadDb11Door.h"
 namespace EuroRoad
 {
     inline void Shell(FMesh& M,FMesh& Glass,const FSkin& S,FColor Paint)
@@ -16,8 +17,10 @@ namespace EuroRoad
             if(Mc) McFlank(M,S,Side,Wall,Paint);
             else
             {
-                WithCuts(M,S.Rear,S.Front,SideHole,SideHole,Side<0.,
-                    [&](double Q,double V){return Wall(Q,V,0.);},Paint,153,true,false);
+                const auto BaseWall=[&](double Q,double V){return Wall(Q,V,0.);};
+                Strip(M,S.Rear,DbDoorBack,52,13,Side<0.,BaseWall,Paint);
+                DbDoorPanel(M,S,Side,Paint);
+                WithCuts(M,DbDoorNose,S.Front,SideHole,SideHole,Side<0.,BaseWall,Paint,55,true,false);
                 Lip(M,SideHole,Wall,2.75,Matrix,Side<0.);
                 Well(M,SideHole,Wall,4.9,Under,Side<0.);
                 for(int I=0;I<16;++I)
@@ -48,12 +51,19 @@ namespace EuroRoad
                     M.Line(Edge(J),Edge(J+1),Z,.126,Matrix);
                 }
             }
-            Strip(M,S.RearEdge,S.FrontEdge,112,21,Side>0.,[&](double Q,double U){
+            const auto Shoulder=[&](double Q,double U){
                 const auto Frame=S.Station(Q);
                 const BodyBuck::TStation<HeroRoad::FCanopy> At(S.RoofRows,S.NR,Q);
                 const double Foot=At.Read(&HeroRoad::FCanopy::Foot);
                 return S.Point(Q,Side*FMath::Lerp(Foot/Frame.W,1.,U),1.);
-            },Paint);
+            };
+            if(Mc) Strip(M,S.RearEdge,S.FrontEdge,112,21,Side>0.,Shoulder,Paint);
+            else
+            {
+                Strip(M,S.RearEdge,DbDoorBack,41,21,Side>0.,Shoulder,Paint);
+                DbDoorShoulder(M,Side,Shoulder,Paint);
+                Strip(M,DbDoorNose,S.FrontEdge,3,21,Side>0.,Shoulder,Paint);
+            }
             // Fixed points on top at the actual perimeter; separate trim
             // pieces use cuts in the same UV frame and cannot float.
             const auto Roof=[&](double Q,double U){return S.Roof(Q,Side*U);};
@@ -119,15 +129,18 @@ namespace EuroRoad
             M.Oval(Pod+FVector(-6.52,0.,.16),{.81,5.88,2.26},Steel,26);
             // Wing and quarter adjacent panels are continuous; these cuts
             // are only narrow shut lines.
-            for(double Shut:{Mc?-77.:-82.,Mc?59.:69.})
-                for(int K=0;K<23;++K)
-                {
-                    const auto Pl=[&](double T){return Wall(Shut+6.6*T,.14+.81*T,-.122);};
-                    M.Line(Pl(K/23.),Pl((K+1)/23.),Y*Side,.24,Under);
-                }
-            const double Handle=Mc?-55.:-48.;
-            M.Line(S.Point(Handle-4.6,Side,.83)+.23*Y*Side,
-                S.Point(Handle+4.6,Side,.84)+.23*Y*Side,Y*Side,.82,Mc?Matrix:Under);
+            if(Mc)
+            {
+                for(double Shut:{-77.,59.})
+                    for(int K=0;K<23;++K)
+                    {
+                        const auto Pl=[&](double T){return Wall(Shut+6.6*T,.14+.81*T,-.122);};
+                        M.Line(Pl(K/23.),Pl((K+1)/23.),Y*Side,.24,Under);
+                    }
+                constexpr double Handle=-55.;
+                M.Line(S.Point(Handle-4.6,Side,.83)+.23*Y*Side,
+                    S.Point(Handle+4.6,Side,.84)+.23*Y*Side,Y*Side,.82,Matrix);
+            }
         }
         M.Loft({{S.Rear+13.,61.,15.,19.},{-S.Axle-27.,59.,12.6,17.},
             {-S.Axle+34.,60.,12.4,17.},{0.,67.,12.4,18.},{S.Axle-30.,60.,12.7,17.},
