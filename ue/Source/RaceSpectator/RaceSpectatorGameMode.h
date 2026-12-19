@@ -460,6 +460,9 @@ private:
     int32 GarageIndex = 0;
     int32 GarageStartIndex = 0;      // -SimAppGarageCar=
     double GarageYaw = 35., GaragePitch = 12., GarageDist = 820.;
+    double GarageQaFocus = 62., GarageQaFocal = 35.;
+    bool bGarageQaFocus = false, bGarageQaFocal = false;
+    bool bGarageQaPitch = false, bGarageQaDistance = false;
     double GarageIdleUntil = 0.;     // wall time until which auto-rotate stays off after a drag
     bool bGarageAuto = true;
     TSharedPtr<SRaceGarageOverlay> GarageOverlay;

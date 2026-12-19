@@ -903,6 +903,27 @@ void ARaceSpectatorGameMode::GarageBegin()
     GarageIndex = GarageSlots.IsValidIndex(GarageStartIndex) ? GarageStartIndex : 0;
     UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP garage begin class=%s entries=%d"), bRoadRace ? TEXT("road") : bFormulaRace ? TEXT("formula") : TEXT("gt3"), GarageSlots.Num());
     GarageDist = bFormulaRace ? 720. : 820.;
+    // Explicit QA capture options only; absent options leave the normal viewer untouched.
+    const TCHAR* GarageCmd = FCommandLine::Get();
+    bool bQaPose = false;
+    auto QaValue = [&](const TCHAR* Key, double Min, double Max, double& Out) {
+        double Value = 0.;
+        if (!FParse::Value(GarageCmd, Key, Value)) return false;
+        if (!FMath::IsFinite(Value)) {
+            UE_LOG(LogRaceSpectator, Warning, TEXT("SIMAPP garage QA invalid %s"), Key);
+            return false;
+        }
+        Out = FMath::Clamp(Value, Min, Max);
+        UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP garage QA %s%.4f"), Key, Out);
+        return true;
+    };
+    bQaPose |= QaValue(TEXT("SimAppGarageYaw="), -360., 360., GarageYaw);
+    bGarageQaPitch = QaValue(TEXT("SimAppGaragePitch="), -45., 75., GaragePitch);
+    bGarageQaDistance = QaValue(TEXT("SimAppGarageDistance="), 330., 10000., GarageDist);
+    bQaPose |= bGarageQaPitch || bGarageQaDistance;
+    bGarageQaFocus = QaValue(TEXT("SimAppGarageFocus="), -100., 300., GarageQaFocus);
+    bGarageQaFocal = QaValue(TEXT("SimAppGarageFocal="), 10., 1200., GarageQaFocal);
+    if (bQaPose || bGarageQaFocus || bGarageQaFocal) bGarageAuto = false;
     // Paused at the stationary grid; the viewer never advances the race.
     bPaused = true;
     bShowRaceHud = false;
@@ -961,6 +982,7 @@ void ARaceSpectatorGameMode::GarageResetView()
 {
     if (!bGarage || SettingsPanel) return;
     GarageYaw = 35.; GaragePitch = 12.; GarageDist = bFormulaRace ? 720. : 820.;
+    bGarageQaFocus = bGarageQaFocal = bGarageQaPitch = bGarageQaDistance = false;
     GarageView = 0; GarageSeatYaw = GarageSeatPitch = 0.;
     bGarageAuto = true; GarageIdleUntil = 0.;
 }
@@ -982,7 +1004,7 @@ void ARaceSpectatorGameMode::GarageLook(FVector2D Delta)
         return;
     }
     GarageYaw = FMath::Fmod(GarageYaw - Delta.X*.30, 360.);
-    GaragePitch = FMath::Clamp(GaragePitch - Delta.Y*.25, 1., 75.);
+    GaragePitch = FMath::Clamp(GaragePitch - Delta.Y*.25, bGarageQaPitch ? -45. : 1., 75.);
     GarageIdleUntil = FPlatformTime::Seconds() + 3.;
 }
 
@@ -990,7 +1012,7 @@ void ARaceSpectatorGameMode::GarageZoom(float Notches)
 {
     if (!FMath::IsFinite(Notches) || Notches==0.f) return;
     if (GarageView != 0) return;
-    GarageDist = FMath::Clamp(GarageDist * FMath::Pow(1.12, -static_cast<double>(Notches)), 330., bGarageStudio ? 1250. : 1500.);
+    GarageDist = FMath::Clamp(GarageDist * FMath::Pow(1.12, -static_cast<double>(Notches)), 330., bGarageQaDistance ? 10000. : (bGarageStudio ? 1250. : 1500.));
 }
 
 void ARaceSpectatorGameMode::GarageCycleView()
@@ -1147,12 +1169,12 @@ void ARaceSpectatorGameMode::GarageAim(float DeltaSeconds)
         GarageView = 0;
     }
     // The body's local frame (+X forward, +Y right, +Z up); yaw 0 looks at the nose.
-    const FVector Target(bFormulaRace ? 10. : 0., 0., bFormulaRace ? 48. : 62.);
+    const FVector Target(bFormulaRace ? 10. : 0., 0., bGarageQaFocus ? GarageQaFocus : (bFormulaRace ? 48. : 62.));
     const double Yaw = FMath::DegreesToRadians(GarageYaw), Pitch = FMath::DegreesToRadians(GaragePitch);
     const FVector Eye = Target + GarageDist*FVector(FMath::Cos(Pitch)*FMath::Cos(Yaw), FMath::Cos(Pitch)*FMath::Sin(Yaw), FMath::Sin(Pitch));
     CamLoc = Body.TransformPositionNoScale(Eye);
     CamRot = (Body.TransformPositionNoScale(Target) - CamLoc).Rotation();
-    CamFocal = 35.f;
+    CamFocal = bGarageQaFocal ? static_cast<float>(GarageQaFocal) : 35.f;
 }
 
 void ARaceSpectatorGameMode::RemoveStartMenu()
