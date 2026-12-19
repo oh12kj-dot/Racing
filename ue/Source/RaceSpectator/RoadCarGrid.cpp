@@ -1560,9 +1560,9 @@ namespace RoadArt
                 },Black);
                 if(Id==0)
                 {
-                    // A90 scallop tapers into the sill along the lower door.
+                    // Narrow A90 scallop boundary; width is a visual trial, not an OEM measurement.
                     M.Patch(4,41,[&](int J,int K){
-                        const double T=K/40.,Width=.12+.94*(1.-T);
+                        const double T=K/40.,Width=.45/3.;
                         const double Q=-74.+14.*T+45.*Sq(T);
                         return Skin(Q+Width*J,S,.767-.629*T)+S*Y*(.231+.206*FMath::Sin(J*UE_DOUBLE_PI/3.));
                     },Black);
