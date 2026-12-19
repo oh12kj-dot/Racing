@@ -164,7 +164,7 @@ struct FGmRoadCoach
         // bumper; do not move the polished lens, its pointed end, the
         // upper intake, or the wheel arch to reveal it.
         double RailReturn=0.;
-        if(Ztk && !ZrQaPreviousFront() && PressQ>202. && PressV>.84){
+        if(Ztk && PressQ>202. && PressV>.84){
             const double A0=FMath::Abs(PressU), Outer=ZrLampBounds(PressQ).Y;
             const double Width=Ease((A0-Outer-.006)/.102)*Ease((.99-A0)/.104);
             RailReturn=2.4*Width*Ease((PressQ-202.)/21.)*Ease((PressV-.84)/.16);
@@ -192,7 +192,7 @@ struct FGmRoadCoach
         // beyond it use shape-preserving bounded tangents. Short edge
         // collars preserve C1 to the moulded gasket and wheel-arch flange.
         const double Lo=FMath::Min(0.,DZ*2.3), Hi=FMath::Max(0.,DZ*2.3);
-        const double A0=ZrQaPreviousFront()?M0:FMath::Clamp(M0,Lo,Hi),A1=ZrQaPreviousFront()?M1:FMath::Clamp(M1,Lo,Hi);
+        const double A0=FMath::Clamp(M0,Lo,Hi),A1=FMath::Clamp(M1,Lo,Hi);
         constexpr double Join=.065;
         const double C0=Sq(Sat(1.-T/Join)),C1=Sq(Sat(1.-U0/Join));
         const double Fair=Z0+DZ*T+(A0-DZ)*T*Sq(U0)+(DZ-A1)*Sq(T)*U0
@@ -206,7 +206,7 @@ struct FGmRoadCoach
     void Surface(FMesh& D,EPressFace Face,int R,int C,F At,FColor Color,bool Loop=false)
     {
         const auto S=[&](double Q,double U,double V){return Skin(Q,U,V);};
-        if(Zr && !ZrQaPreviousFront() && Face==EPressFace::Deck && At(0,0).X>=93.9 && At(R-1,C-1).X>=93.9) {
+        if(Zr && Face==EPressFace::Deck && At(0,0).X>=93.9 && At(R-1,C-1).X>=93.9) {
             ZrSplitFrontDeck(D,R,C,At,Color,Loop); return;
         }
         FormPanel(D,Nose,Tail,S,Face,R,C,At,Color,Loop);
