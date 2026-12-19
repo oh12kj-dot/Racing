@@ -1,10 +1,10 @@
 # HANDOFF.md — 現在状態
 
 ## ライブ映像比較 1〜7（2026-12-19、作業中）
-- 項目1〜5は作業ブランチ `fix/broadcast-improvements-d3` にコミット済み（最新 `70fb83c0`）。配布版への反映は未実施。項目6は車両外観の4ファイルと `docs/car-livery-glass.md`、`docs/evidence/car-livery/` が未コミット。
+- 項目1〜7は作業ブランチ `fix/broadcast-improvements-d3` にコミット済み（項目6 `6e287bc9`、項目7 `3e8f24ed`）。master 統合と配布版（`dist/RaceSpectator`）への反映は未実施。
 - 項目6の車内カメラは晴雨・5車種を撮影し、確認範囲で屋根番号の裏写りや追加の室内側水滴なし。証拠 `target/car-livery-1219/cabin-review/`。独立レビューの残件は車内と雨天性能を確認した。
 - 雨天性能はGPU競合を記録して除外した後、各2本の有効な比較で GPU p95 は基準 17.60/17.17 ms、変更後 18.11/17.68 ms。平均差約0.5 msの有意性は未確定。記録は `docs/evidence/car-livery/rain-perf/`。実写との新たな照合も未実施。
-- 項目7（操作バーの4秒自動非表示・設定ON/OFF）は実装・Shipping実入力検証済み、未コミット。契約・結果・未確認は [docs/hud-auto-hide.md](docs/hud-auto-hide.md)。変更は `RaceHud.*`、`RaceHudAutoHide.h`（新規）、`RaceSettings.*`、`RaceSpectatorGameMode.*`、`tools/ue_build/package_readme.txt`。確認用パッケージ `target/app1/package_Shipping_90f9cb57d1ad4a0c98eca2c5ae25f081`（配布はしていない）。
+- 項目7（操作バーの4秒自動非表示・設定ON/OFF）は実装・Shipping実入力検証済み、コミット済み。契約・結果・未確認は [docs/hud-auto-hide.md](docs/hud-auto-hide.md)。変更は `RaceHud.*`、`RaceHudAutoHide.h`（新規）、`RaceSettings.*`、`RaceSpectatorGameMode.*`、`tools/ue_build/package_readme.txt`。確認用パッケージ `target/app1/package_Shipping_90f9cb57d1ad4a0c98eca2c5ae25f081`（配布はしていない）。
 
 ## 中継カメラの視線確保（2026-12-19、ブランチ `fix/broadcast-improvements-d3`、未コミット）
 - trackside の固定リグ（LongLens/LowFixed）で手前の壁に車が隠れる問題を修正。詳細・結果・証拠は [docs/camera-sightline.md](docs/camera-sightline.md)。レビュー必須指摘（F1: 三脚がショット途中で 301→1304 cm に急上昇、D1〜D3: 文書の事実誤り）を反映済み。F1 の原因は、予測が「車の今の横位置 ±3 m」だけを持ち上げに使い、道路全幅は判定専用だったこと。切り替え時の持ち上げを「道路の全幅と縁の外 1 m（10 m 刻みの包絡、保持）」と「車の線」の最大にし、インナー視点の 2 台入りも 2 台目を判定に入れた。
