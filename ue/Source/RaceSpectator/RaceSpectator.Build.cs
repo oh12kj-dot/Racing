@@ -17,7 +17,7 @@ public class RaceSpectator : ModuleRules
 		// (declared in AudioExtensions), so the editor target fails to link without it.
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "AudioExtensions", "CinematicCamera", "Json", "RenderCore", "RHI", "InputCore", "Slate", "SlateCore", "ApplicationCore", "ProceduralMeshComponent" });
 
-		if (Target.bBuildEditor) PrivateDependencyModuleNames.Add("Renderer");
+		if (Target.bBuildEditor) PrivateDependencyModuleNames.AddRange(new string[] { "Renderer", "MeshDescription", "StaticMeshDescription", "AssetRegistry" });
 
 		// <repo>/ue/Source/RaceSpectator -> <repo>
 		string RepoRoot = Path.GetFullPath(Path.Combine(ModuleDirectory, "..", "..", ".."));

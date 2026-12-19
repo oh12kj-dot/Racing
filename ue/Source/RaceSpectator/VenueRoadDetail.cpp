@@ -1,4 +1,5 @@
 #include "VenueRoadDetail.h"
+#include "VenueScene.h"
 #include "TrackMesh.h"
 #include "RaceSpectator.h"
 
@@ -143,7 +144,7 @@ static void SpawnDistantRidges(UWorld* World,const FTrackGeometry& Track,UMateri
     }
 }
 
-bool SpawnVenueRoadDetail(UWorld* World,const FTrackGeometry& Track)
+bool SpawnVenueRoadDetail(UWorld* World,const FTrackGeometry& Track,const FVenueScene& Scene)
 {
     UMaterialInterface* Master=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_VehicleMaster.M_VehicleMaster"));
     if (!World || !Master || !RunVenueRoadDetailTest()) { return false; }
@@ -418,6 +419,46 @@ bool SpawnVenueRoadDetail(UWorld* World,const FTrackGeometry& Track)
     Add(Signs[1],FLinearColor(0.72f,0.72f,0.66f));
     Add(Signs[2],FLinearColor(0.019f,0.25f,0.27f));
     SpawnDistantRidges(World,Track,Master);
+    if (Scene.IsReady() && !FParse::Param(FCommandLine::Get(),TEXT("SimAppNoRidges")))
+    {
+        const FVector Eye=Track.ToUe(1057.,6.,10.), Aim=Track.ToUe(1102.,-20.,2.);
+        const FVector Forward=FVector(Aim.X-Eye.X,Aim.Y-Eye.Y,0).GetSafeNormal(), Right(-Forward.Y,Forward.X,0);
+        FStrip Town, Roof, Windows; int32 Visible=0;
+        for(int32 I=0; I<22; ++I)
+        {
+            const FVector XY=Eye+Forward*(35000.+(I%4)*1400.)+Right*((I-10.5)*1700.);
+            const double Ground=Scene.Height(XY.X,XY.Y); if(Ground < -1.e8) continue;
+            const double H=260.+(I%5)*75.; const FVector Top(XY.X,XY.Y,Ground+H);
+            bool Clear=true;
+            for(int32 K=1; K<100; ++K) { const FVector Q=FMath::Lerp(Eye,Top,double(K)/100.); if(Scene.Height(Q.X,Q.Y)>Q.Z-100.) { Clear=false; break; } }
+            if(!Clear) continue;
+            const FVector B(XY.X,XY.Y,Ground-50.), W=Right*(200.+(I%3)*45.), V(0,0,H+50.);
+            const FVector D=Forward*(240.+(I%3)*40.); const FVector A=B-W-D, C=B+W-D, E=B-W+D, F=B+W+D;
+            Town.Quad(A,C,C+V,A+V,-Forward); Town.Quad(C,F,F+V,C+V,Right);
+            Town.Quad(F,E,E+V,F+V,Forward); Town.Quad(E,A,A+V,E+V,-Right);
+            const FVector Apex=B+V+FVector(0,0,120.);
+            Roof.Quad(A+V,C+V,Apex+W,Apex-W,FVector(0,0,1));
+            Roof.Quad(F+V,E+V,Apex-W,Apex+W,FVector(0,0,1));
+            const FVector Front=B-D-Forward*2.;
+            for(int32 J=-1; J<=1; ++J) { const FVector Q=Front+W*(J*.50)+V*.5; const FVector WW=Right*32., HH(0,0,55.); Windows.Quad(Q-WW-HH,Q+WW-HH,Q+WW+HH,Q-WW+HH,-Forward); }
+            ++Visible;
+        }
+        UE_LOG(LogRaceSpectator,Log,TEXT("Distant settlement visible=%d"),Visible);
+        if(Visible) { AActor* A=World->SpawnActor<AActor>(); if(A) {
+            auto* M=NewObject<UProceduralMeshComponent>(A,TEXT("DistantSettlement"));
+            M->SetCollisionEnabled(ECollisionEnabled::NoCollision); M->SetCastShadow(false);
+            A->SetRootComponent(M); M->RegisterComponent();
+            M->CreateMeshSection_LinearColor(0,Town.P,Town.Tri,Town.N,{}, {},{},false);
+            auto* Mat=UMaterialInstanceDynamic::Create(Master,M);
+            Mat->SetVectorParameterValue(TEXT("BaseColor"),FLinearColor(.40f,.43f,.44f));
+            Mat->SetScalarParameterValue(TEXT("Roughness"),1.f); M->SetMaterial(0,Mat);
+            M->CreateMeshSection_LinearColor(1,Roof.P,Roof.Tri,Roof.N,{}, {},{},false);
+            auto* RM=UMaterialInstanceDynamic::Create(Master,M); RM->SetVectorParameterValue(TEXT("BaseColor"),FLinearColor(.20f,.19f,.17f)); RM->SetScalarParameterValue(TEXT("Roughness"),1.f); M->SetMaterial(1,RM);
+            M->CreateMeshSection_LinearColor(2,Windows.P,Windows.Tri,Windows.N,{}, {},{},false);
+            auto* WM=UMaterialInstanceDynamic::Create(Master,M); WM->SetVectorParameterValue(TEXT("BaseColor"),FLinearColor(.08f,.11f,.13f)); WM->SetScalarParameterValue(TEXT("Roughness"),.7f); M->SetMaterial(2,WM);
+        } }
+    }
+
     UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP road detail braking_boards=%d people=%d corner_signs=%d"),
         Boards,People,CornerSigns);
     return true;

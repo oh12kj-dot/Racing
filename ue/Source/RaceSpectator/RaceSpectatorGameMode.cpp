@@ -3570,7 +3570,7 @@ bool ARaceSpectatorGameMode::SetupTrackAndRigs()
         MarkVenue(bPolish ? TEXT("facilities-polished") : TEXT("facilities-baseline"));
         MarkVenue(TEXT("facilities-ready"));
         if(!bRoadRace) PitCrew.Build(GetWorld(),Track,PitJson,bFormulaRace,TotalLaps == 8);
-        if (!SpawnVenueRoadDetail(GetWorld(),Track))
+        if (!SpawnVenueRoadDetail(GetWorld(),Track,VenueScene))
         {
             MarkVenue(TEXT("road-markings-failed"));
             Fail(TEXT("cannot create Aoyama road markings"),3);
