@@ -217,3 +217,26 @@ values are relative to the physical CG, not final rendered tyre clearances.
 Steer, tyre width, liner geometry, interpolated frames and extreme conditions
 remain to be incorporated. A single 35-second run cannot establish the
 minimum safe opening, so the arch was not altered.
+
+
+### Supra centre vent and hazard switch candidate
+
+Toyota's 2025 brochure interior shows horizontal centre-vent slats around
+a framed hazard switch. The previous A90 cabin had two separate rounded
+registers and an isolated triangle. The Supra-only candidate replaces them
+with a shared dark face, horizontal slats and an estimated trapezoidal
+switch frame with a red triangle. Dimensions and material values are visual
+approximations, not factory measurements.
+
+The first candidate built, but independent review rejected it because the
+slats could not be reliably read against the dark face in the passenger view
+(`target/supra-interior-vent-candidate-v1/m3_passenger.png`). The slats
+were made slightly wider and lighter and moved forward by 0.05 cm; the
+Editor rebuilt successfully. In `target/supra-interior-vent-candidate-v2/`
+the passenger view shows three slats on each side and the framed triangle.
+The independent re-review found the original visibility issue resolved
+without obvious excessive emission, floating or occlusion in that view.
+The old passenger view is `target/garage-baseline-roster/m3_supra-passenger.png`.
+The driver image cuts the vent out of frame, so its visibility from there
+was not assessed. Other lighting, contact depth and moving flicker remain
+unverified; the reference photo may show Premium interior options.

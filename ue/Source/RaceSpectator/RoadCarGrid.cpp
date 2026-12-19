@@ -2407,13 +2407,24 @@ namespace RoadArt
                 // A90's long recessed vent is above the radio switches.
                 M.Loft({{22.,31.,72.,78.5,16.},{25.36,34.,71.,78.8,16.},
                         {30.,33.,71.,80.1,16.}},Black,.25,20);
-                for(double U:{-7.93,7.93})
-                    AirRegister(M,{21.42,U,75.35},6.93,2.36,0.,Hide);
+                // Dimensions are visual estimates from the 2025 catalogue.
+                M.Line({21.42,-14.8,75.35},{21.42,14.8,75.35},-X,5.1,Black);
+                for(double H:{74.0,75.2,76.4})
+                {
+                    const FColor Slat(76,80,84,193);
+                    M.Line({21.25,-14.5,H},{21.25,-2.3,H},-X,.36,Slat);
+                    M.Line({21.25,2.3,H},{21.25,14.5,H},-X,.36,Slat);
+                }
+                // A shallow, framed hazard switch covers the central slats.
+                M.Line({21.20,-1.9,73.8},{21.20,1.9,73.8},-X,.18,Steel);
+                M.Line({21.20,-1.9,73.8},{21.20,-1.35,76.65},-X,.18,Steel);
+                M.Line({21.20,1.9,73.8},{21.20,1.35,76.65},-X,.18,Steel);
+                M.Line({21.20,-1.35,76.65},{21.20,1.35,76.65},-X,.18,Steel);
                 M.Line({21.33,14.7,75.24},{21.33,47.,75.24},-X,.36,Steel);
                 M.Line({21.37,14.7,77.62},{21.37,47.,77.62},-X,.19,Steel);
-                M.Line({21.21,-.79,74.7},{21.21,0.,76.23},-X,.25,AccentLight);
-                M.Line({21.21,.79,74.7},{21.21,0.,76.23},-X,.25,AccentLight);
-                M.Line({21.21,-.79,74.7},{21.21,.79,74.7},-X,.22,AccentLight);
+                M.Line({21.10,-.55,74.7},{21.10,0.,75.8},-X,.18,Ruby);
+                M.Line({21.10,.55,74.7},{21.10,0.,75.8},-X,.18,Ruby);
+                M.Line({21.10,-.55,74.7},{21.10,.55,74.7},-X,.18,Ruby);
             }
             if(Id==1)
             {
