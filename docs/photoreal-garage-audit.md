@@ -126,3 +126,25 @@ The official Performance wheel sizes are 19 × 9.5 and 19 × 10 inches, with
 255/40R19 front and 275/35R19 rear tires. Do not substitute NISMO trim.
 Direction-by-direction photographs, a matching 6MT interior, and comparison
 against the actual rendered mesh are still outstanding.
+
+
+### Supra wheel hub candidate
+
+The original Supra wheels lacked the centre mark visible in the Toyota
+2025 brochure. A small black cap and an approximate three-oval metallic
+mark were added to the rolling mesh for the Supra only. The cap adds 33
+vertices and 32 triangles and the three outlines add 384 vertices and 192
+triangles per wheel. This is a geometric approximation, not a verified
+replica of the factory mark.
+
+The Development Editor build passed. Garage captures in
+`target/supra-wheel-left-candidate-v1/` and
+`target/supra-wheel-right-candidate-v1/` show the mark on all four wheels.
+The actual saved resolutions were 1280 x 720 and 1920 x 1080 respectively,
+so the exact emblem shape, mirrored orientation and depth contact cannot be
+certified from these images. Independent review found no obvious floating
+or penetration in the available views. Still frames during actual Supra
+playback are in `target/supra-wheel-race-candidate-v1/` and
+`target/supra-wheel-motion-samples-v1/`; they are sparse and do not establish
+continuous absence of flicker. Shipping behavior, precise OEM matching,
+LOD, and the incremental GPU and memory cost remain unmeasured.
