@@ -41,7 +41,7 @@ ATTEMPTS = 6
 FEMALE_EXAGGERATION, FEMALE_CFG = .3, -.05
 MIN_SIMILARITY = .8
 # Spellings the recognizer uses for a correctly said name.
-SOUNDS_LIKE = {"Byrne.": "burn"}
+SOUNDS_LIKE = {"Byrne.": "burn", "Ireland.": "island"}
 DURATION_RANGE = (.6, 1.75)
 
 
