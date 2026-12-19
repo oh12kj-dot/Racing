@@ -9,10 +9,36 @@
         {204.,.543,.662,.6,-6.1},{211.,.511,.590,2.,-4.6},
         {217.,.491,.546,.7,-2.9},{221.,.477,.511,-1.3,-2.6},
         {224.5,.466,.466,-2.9,-2.9}};
+    struct FZrRearLamp { double X,InnerU,OuterU,InnerZ,OuterZ; };
+    // Fixed longitudinal stations: registered near-front and high-3/4
+    // aperture contours. The low view was withheld from the section fit.
+    // Corrections are centimeters vertically and fractions of half-width
+    // laterally. Keep the independently measured leading tip untouched.
+    inline static constexpr FZrRearLamp ZrRearLampRows[]={
+        {135.,0.,0.,0.,0.},{139.,0.,0.,-.6,-.6},
+        {146.,.001,.001,-5.25,-5.25},{150.,.027,-.008,-5.6,-4.85},
+        {155.5,.064,-.020,-5.05,-5.55},{159.,.081,-.022,-4.68,-6.36},
+        {163.,.076,-.027,-5.20,-7.25},{167.,.059,-.031,-5.30,-7.60},
+        {172.,.028,-.034,-4.70,-7.07},{176.,.015,-.014,-2.79,-5.76},
+        {180.,.004,.014,-.62,-2.92},{184.,0.,0.,0.,-.27},{187.,0.,0.,0.,0.}};
     static FVector2D ZrLampBounds(double Q)
     {
         const BodyBuck::TStation<FZrFrontRow> Row(ZrFrontLightRows,UE_ARRAY_COUNT(ZrFrontLightRows),Q);
-        return {Row.Read(&FZrFrontRow::Inner),Row.Read(&FZrFrontRow::Outer)};
+        const FVector2D B(Row.Read(&FZrFrontRow::Inner),Row.Read(&FZrFrontRow::Outer));
+        if(Q<=135.||Q>=187.)return B;
+        const BodyBuck::TStation<FZrRearLamp> N(ZrRearLampRows,UE_ARRAY_COUNT(ZrRearLampRows),Q);
+        return {B.X+N.Read(&FZrRearLamp::InnerU),B.Y+N.Read(&FZrRearLamp::OuterU)};
+    }
+    static double ZrRearLampClosure(double Q,double U) {
+        if(Q<=135.||Q>=187.)return 0.;
+        const BodyBuck::TStation<FZrRearLamp> N(ZrRearLampRows,UE_ARRAY_COUNT(ZrRearLampRows),Q);
+        const auto B=ZrLampBounds(Q);
+        const double A=FMath::Abs(U),T=Sat((A-B.X)/FMath::Max(.001,B.Y-B.X));
+        const double Li=FMath::Min(.165,FMath::Max(.045,B.X-.666));
+        const double Lo=FMath::Min(.135,1.-B.Y);
+        const double W=Ease((A-B.X+Li)/Li)*Ease((B.Y+Lo-A)/Lo);
+        // Clamp to the physical wheel-arch flange; do not lower the tire envelope.
+        return FMath::Lerp(N.Read(&FZrRearLamp::InnerZ),N.Read(&FZrRearLamp::OuterZ),T)*W;
     }
     // The swept bumper changes a developed deck coordinate's physical X.
     // Therefore the lens cut itself must be relocated on that same press.
@@ -20,12 +46,13 @@
     // into neighbouring paint; never emboss a second lamp into the brow.
     static double ZrCarrierCorrection(double Q,double U)
     {
-        if(Q<=163. || Q>=231.7) return 0.;
+        const double Rear=ZrRearLampClosure(Q,U);
+        if(Q<=163. || Q>=231.7) return Rear;
         const BodyBuck::TStation<FZrFrontRow> P(ZrFrontLightRows,UE_ARRAY_COUNT(ZrFrontLightRows),Q);
         const double A=FMath::Abs(U), I=P.Read(&FZrFrontRow::Inner), O=P.Read(&FZrFrontRow::Outer);
         const double T=Sat((A-I)/FMath::Max(.001,O-I));
         const double Edge=Ease((A-I+.14)/.14)*Ease((O+.14-A)/.14);
-        return FMath::Lerp(P.Read(&FZrFrontRow::InnerDz),P.Read(&FZrFrontRow::OuterDz),T)
+        return Rear+FMath::Lerp(P.Read(&FZrFrontRow::InnerDz),P.Read(&FZrFrontRow::OuterDz),T)
              *Edge*(1.-Ease((Q-224.5)/7.2));
     }
     void ZrFormedFrontDeck()
@@ -97,20 +124,31 @@
             const auto Edge=[](double Q){
                 return .395+.392*Ease((Q-176.)/33.)-.105*Ease((Q-214.)/8.);
             };
-            constexpr int Long=57,Wide=9;
-            for(int Facet=0;Facet<3;++Facet)
-                Optics.Reflectors.Patch(Long,Wide,[&](int J,int K){
-                    const double Q=FMath::Lerp(151.9,222.54,(Long-1.-J)/(Long-1.));
-                    const double T=(S>0.?K:Wide-1-K)/double(Wide-1);
-                    const double L[]={.0,.30,.64},H[]={.255,.601,1.0};
-                    const double W=FMath::Lerp(L[Facet],H[Facet],T);
-                    const double U=FMath::Lerp(.088,Edge(Q),W);
-                    // Three distinct concave metallised facets catch different
-                    // incident light, separated by real narrow dark channels.
-                    const double Floor=.88+.50*(1.-Sq(2.*T-1.))+.25*W+
-                        .20*Ease((177.-Q)/18.);
-                    return At(Q,U,Floor);
-                },Steel);
+            // One continuous stamped reflector rather than three identical
+            // chrome stripes. Two short diagonal press flutes dissolve across
+            // the broad blade; they are not a set of parallel luminous tubes.
+            constexpr int Long=61,Wide=23;
+            Optics.Reflectors.Patch(Long,Wide,[&](int J,int K){
+                const double Q=FMath::Lerp(154.6,222.54,(Long-1.-J)/(Long-1.));
+                const double W=(S>0.?K:Wide-1-K)/double(Wide-1);
+                const double Rear=Ease((Q-154.6)/18.);
+                const double In=.082+.09*(1.-Rear);
+                const double Out=FMath::Lerp(.248,Edge(Q),Rear);
+                const double U=FMath::Lerp(In,Out,W);
+                const double Flute=.19*Bell((Q-(178.+13.*W))/2.4)
+                                  +.14*Bell((Q-(200.+7.*W))/1.9);
+                const double Floor=.81+.44*(1.-Sq(2.*W-1.))+.29*W+Flute;
+                return At(Q,U,Floor);
+            },Steel);
+            // Small, non-emissive bronze side-marker insert at the outboard
+            // rear; remains surrounded by the original dark housing.
+            M.Patch(16,5,[&](int J,int K){
+                const double Q=FMath::Lerp(149.8,164.,(15.-J)/15.);
+                const double T=(S>0.?K:4-K)*.25;
+                const double Width=.086*Ease((Q-149.8)/4.)*Ease((164.-Q)/3.2);
+                const double U=.83+(T-.5)*Width;
+                return At(Q,U,1.05+.14*Sq(T*2.-1.));
+            },FColor(106,56,25,174));
             // The outboard flank has a tall return and a short bright sweep, not
             // a second light spanning the whole opening. Keep its rim unlit.
             Optics.Reflectors.Patch(35,5,[&](int J,int K){
