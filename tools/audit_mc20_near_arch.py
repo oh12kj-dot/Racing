@@ -7,15 +7,45 @@ transform. Evidence of the rendered symptom is the paired native capture.
 from math import *
 from pathlib import Path
 import numpy as np
-import audit_db11_glasshouse as g
+import re
 from audit_mc20_wheelhouse import PANEL
 UE=Path(__file__).resolve().parents[1]/'ue/Source/RaceSpectator'
 ART=(UE/'RoadDb11Mc20Art.h').read_text(encoding='utf-8')
-S=g.array(ART,'McSide')
+def array(s, name):
+    hit=re.search(r'\b'+name+r'\[\]\s*=\s*\{(.*?)\};',s,re.S)
+    return [tuple(map(float,p.split(','))) for p in re.findall(r'\{([0-9.,\s-]+)\}',hit[1])]
+
+
+def sat(x): return min(1.,max(0.,x))
+def ease(t):
+    t=sat(t)
+    return t*t*(3.-2.*t)
+def lerp(a,b,t): return a+(b-a)*t
+def bell(t): return exp(-t*t)
+def slope(a,b): return 2.*a*b/(a+b) if a*b>0. else 0.
+def rows(a,q):
+    i=1
+    while i<len(a)-1 and a[i][0]<q: i+=1
+    l,r=a[i-1],a[i]
+    dx=r[0]-l[0]
+    t=sat((q-l[0])/dx)
+    out=[]
+    for k in range(1,len(l)):
+        A,B=l[k],r[k]
+        D=(B-A)/dx
+        U=D if i==1 else slope(D,(A-a[i-2][k])/(l[0]-a[i-2][0]))
+        V=D if i==len(a)-1 else slope(D,(a[i+1][k]-B)/(a[i+1][0]-r[0]))
+        MA,MB=U*dx,V*dx
+        out.append(A+t*(MA+t*(3.*(B-A)-2.*MA-MB+t*(-2.*(B-A)+MA+MB))))
+    return tuple(out)
+
+
+
+S=array(ART,'McSide')
 C=(UE/'RoadDb11Mc20Skin.h').read_text()
 assert 'const double LowerReturn=Mc?.066*Ease((WheelD-ArchRadius)/7.):.066;' in C
 assert 'const double ArchLift=(Arch(Q,S.Sill)-S.Sill)*FMath::Pow(A,12.);' in C
-sat,ease,bell,lerp=g.sat,g.ease,g.bell,g.lerp
+
 def ty(q):return 33.975 if q>=0 else 34.55
 def wall(q,v,new):
     # The sampled bands are within neither nose nor tail die radius. McChannelDraw
@@ -25,7 +55,7 @@ def wall(q,v,new):
     ry=lerp(.188,.146,ease((v-.58)/.35));rz=.208 if v>.5 else lr
     fz=sat(1.-min(1.-v,v)/rz)*ease(rz/.071) if rz>1e-6 else 0.
     cut=1.-1./sqrt(1.+fz*fz);u+=ry*cut;v+=(-1. if v>.5 else 1.)*rz*fz*cut
-    w,s,b,m=g.rows(S,q);a=abs(u);top=r+sqrt(max(0.,rArch**2-d*d))
+    w,s,b,m=rows(S,q);a=abs(u);top=r+sqrt(max(0.,rArch**2-d*d))
     arch=lerp(s,top,ease((rArch-d)/3.8))
     mid=bell((q+13.)/93.)
     width=w-1.07*(v-.60)**2-5.8*mid*bell((v-.31)/.24)+1.57*mid*bell((v-.065)/.092)+1.54*mid*bell((v-.76)/.20)
