@@ -129,9 +129,9 @@
         48.04457261099214
       ],
       "candidate_xyz_cm": [
-        232.01060812595506,
+        232.0106081,
         0.0,
-        44.24879209991299
+        44.2487921
       ]
     },
     "upper_corner": {
@@ -164,9 +164,9 @@
         54.91276372592903
       ],
       "candidate_xyz_cm": [
-        186.5018722610127,
-        -83.25723429799704,
-        52.96645470780883
+        187.4986259,
+        -82.9983506,
+        52.0205192
       ]
     },
     "outboard_knee": {
@@ -199,9 +199,9 @@
         44.457801147642925
       ],
       "candidate_xyz_cm": [
-        191.86928717905138,
-        -82.23399791516006,
-        45.72245824408704
+        192.5085792,
+        -82.515231,
+        46.0036914
       ]
     },
     "outboard_floor": {
@@ -234,9 +234,9 @@
         32.23476210007029
       ],
       "candidate_xyz_cm": [
-        189.06340479781477,
-        -81.28902479309995,
-        22.919730432399785
+        189.0634048,
+        -81.2890248,
+        22.9197304
       ]
     },
     "fin_root": {
@@ -265,9 +265,9 @@
       ],
       "previous_xyz_cm": null,
       "candidate_xyz_cm": [
-        225.6597370094335,
-        -38.96742945924405,
-        18.68335309156944
+        225.659737,
+        -38.967429,
+        18.683353
       ]
     },
     "fin_tip": {
@@ -296,9 +296,9 @@
       ],
       "previous_xyz_cm": null,
       "candidate_xyz_cm": [
-        210.99793824337326,
-        -50.11011872937392,
-        36.50990118801241
+        210.997938,
+        -50.110119,
+        36.509901
       ]
     },
     "split_centre": {
@@ -331,14 +331,14 @@
         12.14
       ],
       "candidate_xyz_cm": [
-        236.27770410658513,
+        236.277732,
         0.0,
         16.54
       ]
     }
   },
   "simulated_click_uncertainty": {
-    "method": "320 seeded Gaussian sigma=2.5px ± perturbations at fixed fitted cameras; does not include extrinsics, trim or model error",
+    "method": "320 seeded Gaussian sigma=2.5px \uff82\uff71 perturbations at fixed fitted cameras; does not include extrinsics, trim or model error",
     "columns": [
       "outer-minus-center dx",
       "outer-minus-center dy",

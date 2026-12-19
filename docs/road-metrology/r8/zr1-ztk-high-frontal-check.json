@@ -242,6 +242,170 @@
       ],
       "old_error_px": 44.640513927286385,
       "actual_candidate_projected_px": [
+        684.06144303074,
+        332.01859247301616
+      ],
+      "actual_candidate_error_px": 7.650976988552846
+    },
+    {
+      "landmark": "upper_corner",
+      "photo_px": [
+        134.4,
+        346.1
+      ],
+      "old_projected_px": [
+        98.96452535551936,
+        369.4686011302867
+      ],
+      "old_error_px": 42.447195220250606,
+      "actual_candidate_projected_px": [
+        138.0113389256614,
+        340.22238154992124
+      ],
+      "actual_candidate_error_px": 6.898417751970641
+    },
+    {
+      "landmark": "fin_root",
+      "photo_px": [
+        560.5,
+        505.4
+      ],
+      "old_projected_px": null,
+      "old_error_px": null,
+      "actual_candidate_projected_px": [
+        564.7509917279535,
+        511.194024115498
+      ],
+      "actual_candidate_error_px": 7.186212223564091
+    },
+    {
+      "landmark": "fin_root",
+      "photo_px": [
+        274.5,
+        513.0
+      ],
+      "old_projected_px": null,
+      "old_error_px": null,
+      "actual_candidate_projected_px": [
+        270.7461271206994,
+        516.8092706346146
+      ],
+      "actual_candidate_error_px": 5.348093525891777
+    },
+    {
+      "landmark": "fin_tip",
+      "photo_px": [
+        589.1,
+        426.0
+      ],
+      "old_projected_px": null,
+      "old_error_px": null,
+      "actual_candidate_projected_px": [
+        595.0875967591121,
+        420.59513777646816
+      ],
+      "actual_candidate_error_px": 8.06621662274768
+    },
+    {
+      "landmark": "fin_tip",
+      "photo_px": [
+        244.0,
+        430.2
+      ],
+      "old_projected_px": null,
+      "old_error_px": null,
+      "actual_candidate_projected_px": [
+        235.23473405595828,
+        426.7232758333313
+      ],
+      "actual_candidate_error_px": 9.429607521041143
+    }
+  ],
+  "paired_comparable_rms": [
+    34.71308659022698,
+    7.766695082948452
+  ],
+  "first_press_absolute": [
+    {
+      "landmark": "centre_brow",
+      "photo_px": [
+        418.9,
+        442.0
+      ],
+      "old_projected_px": [
+        419.04343092994947,
+        426.64702284693294
+      ],
+      "old_error_px": 15.353647120285958,
+      "actual_candidate_projected_px": [
+        419.1247624770809,
+        441.0642463614064
+      ],
+      "actual_candidate_error_px": 0.9623684550341013
+    },
+    {
+      "landmark": "split_centre",
+      "photo_px": [
+        419.7,
+        548.3
+      ],
+      "old_projected_px": [
+        417.3049463043481,
+        519.4832910667616
+      ],
+      "old_error_px": 28.916068127393046,
+      "actual_candidate_projected_px": [
+        420.03595707035157,
+        548.9890118721194
+      ],
+      "actual_candidate_error_px": 0.7665536595964503
+    },
+    {
+      "landmark": "outboard_floor",
+      "photo_px": [
+        673.1,
+        433.4
+      ],
+      "old_projected_px": [
+        710.0983612791023,
+        432.57492759390504
+      ],
+      "old_error_px": 37.00755979275413,
+      "actual_candidate_projected_px": [
+        673.1883989975486,
+        420.61254056595726
+      ],
+      "actual_candidate_error_px": 12.787764979074947
+    },
+    {
+      "landmark": "outboard_floor",
+      "photo_px": [
+        149.1,
+        439.0
+      ],
+      "old_projected_px": [
+        117.80811527946571,
+        442.85167638119833
+      ],
+      "old_error_px": 31.528042443334286,
+      "actual_candidate_projected_px": [
+        150.18703979321504,
+        429.5352574001967
+      ],
+      "actual_candidate_error_px": 9.526962159710937
+    },
+    {
+      "landmark": "upper_corner",
+      "photo_px": [
+        689.5,
+        337.4
+      ],
+      "old_projected_px": [
+        728.226302623124,
+        359.6047060064859
+      ],
+      "old_error_px": 44.640513927286385,
+      "actual_candidate_projected_px": [
         683.8967492122958,
         327.7805409794107
       ],
@@ -320,9 +484,5 @@
       ],
       "actual_candidate_error_px": 9.429607521041143
     }
-  ],
-  "paired_comparable_rms": [
-    34.71308659022698,
-    9.088438772106214
   ]
 }

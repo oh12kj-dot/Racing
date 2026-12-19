@@ -149,7 +149,8 @@ struct FGmRoadCoach
         const double Draw=Ztk?ZrPressRun(Q)*ZrFaceDraw(A,V):FMath::Sign(Q)*E*(Roll+Bay+Tray)+CamDraw;
         const double CapDrop=Ztk?ZrPressRun(Q)*Sq(V)*(9.7-6.9*Ease(A/.91)):0.;
         const double Seat=(Ztk && V>.63)?V*Ease((V-.63)/.28)*ZrCarrierCorrection(PressQ,PressU):0.;
-        return {Q-Draw,U*Side,FMath::Lerp(Bottom(),DeckZ(Q,U,PressQ,PressU),V+Rise)-CapDrop+Seat};
+        const FVector Form(Q-Draw,U*Side,FMath::Lerp(Bottom(),DeckZ(Q,U,PressQ,PressU),V+Rise)-CapDrop+Seat);
+        return Ztk ? Form+ZrShoulderDie(Q,U,V) : Form;
     }
     template<class F>
     void Surface(FMesh& D,EPressFace Face,int R,int C,F At,FColor Color,bool Loop=false)

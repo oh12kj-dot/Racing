@@ -41,6 +41,24 @@ static double ZrPortU(double T)
     return .940-.049*Ease(T)-.022*(1.-Ease(T/.095))
          +.010*Ease((T-.78)/.14)+.004*Ease((T-.94)/.06);
 }
+// Coordinate the actual press, duct mouth and paint across the upper outboard die.
+// Four adjustments were estimated jointly from the three construction photographs;
+// near/far shoulder points in the separate grazing-light photograph are not fit.
+static FVector ZrShoulderDie(double Q,double U,double V)
+{
+    const double W=FMath::Abs(U);
+    if(Q<=219. || W<.80 || V<.54 || V>.94) return FVector(0.,0.,0.);
+    const double T=(V-ZrFloorV(W))/(ZrBrowV(W)-ZrFloorV(W));
+    const double P=ZrPortU(Sat(T)), H=(W-P)/(1.-P), R=ZrCheekSplit(T);
+    const double WT=Ease((T-.62)/.17)*(1.-Ease((T-1.052)/.14));
+    const double WH=Ease((H+.78)/.78)*(1.-Ease((H-R)/(1.-R)));
+    const double S=Ease(H/R), K=Ease((T-.79)/.21);
+    // Unit: centimetres; Y outward here, reflected on the opposite flank.
+    const FVector D(.75,.33,.33), C(.24,.10,.53), A(1.,-.26,-.95), B(-.34,-.01,-.02);
+    const FVector At=(D*(1.-S)+C*S)*(1.-K)+(A*(1.-S)+B*S)*K;
+    const double Weight=Ease((Q-219.)/12.7)*WT*WH;
+    return FVector(At.X,FMath::Sign(U)*At.Y,At.Z)*Weight;
+}
 FVector ZrMouth(double A,double T) const
 {
     const double U=A*ZrPortU(T);
