@@ -148,12 +148,12 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
     RainChoice = Option(TEXT("Light rain"),Ice,[this](){ return bRainSelected; },[this](){ return SetWeather(true); });
     DamageChoice = SNew(SButton).ButtonStyle(&Tile()).IsFocusable(false).ClickMethod(EButtonClickMethod::MouseDown)
         .ContentPadding(FMargin(14,9)).OnClicked_Lambda([this](){ return ToggleDamage(); })
-        .Visibility_Lambda([this](){ return SelectedClass==ERaceClass::GT3 ? EVisibility::Visible : EVisibility::Collapsed; })
         [
             SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",13))
             .ColorAndOpacity_Lambda([this]() -> FSlateColor { return bDamageSelected ? Red : Muted; })
             .Text_Lambda([this](){ return FText::FromString(bDamageSelected ? TEXT("Damage on  [D]") : TEXT("Damage off  [D]")); })
         ];
+    DamageChoice->SetToolTipText(FText::FromString(TEXT("Strong car-to-car impacts can reduce power when enabled. Contact forces are always active.")));
     StartChoice = SNew(SButton).ButtonStyle(&Tile()).IsFocusable(false).ClickMethod(EButtonClickMethod::MouseDown)
         .ContentPadding(FMargin(18,12)).OnClicked_Lambda([this](){ return StartSelected(); })
         [Text(TEXT("START RACE  [ENTER]"),17,Lime,true)];
@@ -243,11 +243,6 @@ FReply SRaceStartMenu::SetClass(ERaceClass RaceClass)
 {
     SelectedClass = RaceClass;
     if (SelectedClass==ERaceClass::Road) SelectedLaps = 5;
-    if (SelectedClass!=ERaceClass::GT3 && bDamageSelected)
-    {
-        bDamageSelected = false;
-        if (Actions.ContactDamage) Actions.ContactDamage(false);
-    }
     return FReply::Handled();
 }
 
@@ -274,7 +269,6 @@ FReply SRaceStartMenu::SetWeather(bool bRain)
 
 FReply SRaceStartMenu::ToggleDamage()
 {
-    if (SelectedClass!=ERaceClass::GT3) return FReply::Handled();
     bDamageSelected = !bDamageSelected;
     if (Actions.ContactDamage) Actions.ContactDamage(bDamageSelected);
     return FReply::Handled();
@@ -314,8 +308,7 @@ FReply SRaceStartMenu::OnKeyDown(const FGeometry&, const FKeyEvent& Event)
 
 bool SRaceStartMenu::RunInputCheck(uint32 Laps, bool bMouse, bool bRain, bool bDamage, bool bFormula, bool bRoad)
 {
-    if ((Laps!=5 && Laps!=8) || (bFormula && bRoad) || (bRoad && Laps!=5)
-        || (bDamage && (bFormula || bRoad))) return false;
+    if ((Laps!=5 && Laps!=8) || (bFormula && bRoad) || (bRoad && Laps!=5)) return false;
 
     const auto Click = [](const TSharedPtr<SButton>& Button)
     {
@@ -330,6 +323,10 @@ bool SRaceStartMenu::RunInputCheck(uint32 Laps, bool bMouse, bool bRain, bool bD
         const FKeyEvent Event(Key,FModifierKeysState(),0,false,0,0);
         return OnKeyDown(GetCachedGeometry(),Event).IsEventHandled();
     };
+    // A fresh menu starts OFF. Exercise ON and, when requested, return to OFF.
+    // Keyboard quick-start must carry the selection through its class switch.
+    const auto ChangeDamage = [&]() { return bMouse ? Click(DamageChoice) : Press(EKeys::D); };
+    if (bDamageSelected || (!bMouse && (!ChangeDamage() || !bDamageSelected))) return false;
     if (bMouse)
     {
         // Exercise a stale 8-lap GT3 selection before switching to Road.
@@ -339,9 +336,10 @@ bool SRaceStartMenu::RunInputCheck(uint32 Laps, bool bMouse, bool bRain, bool bD
         if (!Click(Laps==5 ? SprintChoice : FeatureChoice)) return false;
     }
     if (bRain && !(bMouse ? Click(RainChoice) : Press(EKeys::R))) return false;
-    if (bDamage && !(bMouse ? Click(DamageChoice) : Press(EKeys::D))) return false;
+    if (bMouse && (!ChangeDamage() || !bDamageSelected)) return false;
+    if (!bDamage && (!ChangeDamage() || bDamageSelected)) return false;
     if (bRainSelected!=bRain || bDamageSelected!=bDamage) return false;
     if (bMouse) return Click(StartChoice);
     return Press(bRoad ? EKeys::T : bFormula ? (Laps==5 ? EKeys::F : EKeys::G)
-        : Laps==5 ? EKeys::Five : EKeys::Eight);
+        : Laps==5 ? EKeys::Five : EKeys::Eight) && bDamageSelected==bDamage;
 }

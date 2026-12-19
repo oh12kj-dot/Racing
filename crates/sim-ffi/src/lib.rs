@@ -2113,6 +2113,40 @@ mod race_tests {
         }
     }
 
+    #[test]
+    fn all_class_contact_damage_ffi_accepts_dry_and_wet_before_first_tick() {
+        let (track, gt3, pit) = cstrings();
+        let formula = CString::new(include_str!("../../../assets/vehicles/formula_x.spec.json")).unwrap();
+        for (field, laps, spec) in [(3, 5, &gt3), (0, 5, &formula), (0, 8, &formula), (SIM_APP_FIELD_ROAD, 5, &formula)] {
+            let mut settings = setup(SIM_PRESET_APP, field, 1, 1, 42, laps);
+            if field == SIM_APP_FIELD_ROAD {
+                settings.arm = SIM_ARM_NONE;
+            }
+            for weather in [0, 1] {
+                let mut handles = [ptr::null_mut(); 2];
+                for handle in &mut handles {
+                    assert_eq!(unsafe {
+                        sim_race_create_with_weather(
+                            track.as_ptr(), spec.as_ptr(), pit.as_ptr(), &settings, weather, handle,
+                        )
+                    }, SIM_OK, "field={field}, laps={laps}, weather={weather}");
+                }
+                let [stock, toggle] = handles;
+                assert_eq!(unsafe { sim_race_enable_contact_consequence(toggle, 2) }, SIM_ERR_INVALID_ARGUMENT);
+                assert_eq!(unsafe { sim_race_enable_contact_consequence(toggle, 1) }, SIM_OK);
+                assert_eq!(unsafe { sim_race_enable_contact_consequence(toggle, 0) }, SIM_OK);
+                assert_eq!(unsafe { sim_race_step(stock, 2) }, SIM_OK);
+                assert_eq!(unsafe { sim_race_step(toggle, 2) }, SIM_OK);
+                assert_eq!(body_bytes(stock), body_bytes(toggle), "explicit OFF is the default");
+                assert_eq!(unsafe { sim_race_enable_contact_consequence(toggle, 1) }, SIM_ERR_INVALID_ARGUMENT);
+                unsafe {
+                    sim_race_destroy(stock);
+                    sim_race_destroy(toggle);
+                }
+            }
+        }
+    }
+
     /// The default setup is the old `sim_race_create`, bit for bit.
     #[test]
     fn default_setup_matches_sim_race_create() {

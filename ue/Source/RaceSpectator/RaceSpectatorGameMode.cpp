@@ -786,14 +786,12 @@ void ARaceSpectatorGameMode::TickStartMenu()
         {
             if (PendingMenuLaps) return;
             bFormulaRace = true; bRoadRace = false;
-            bRaceContactDamage = false;
             PendingMenuLaps = Laps;
         };
         Actions.Road = [this]()
         {
             if (PendingMenuLaps) return;
             bFormulaRace = false; bRoadRace = true;
-            bRaceContactDamage = false;
             PendingMenuLaps = 5;
         };
         Actions.Start = [this](uint32 Laps)
@@ -1014,17 +1012,16 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
         Mixed=SIM_APP_FIELD_ROAD;
         Preset=SIM_PRESET_APP;
         FollowGap=1;
-        bRaceContactDamage=false;
     }
     if (bFormulaRace)
     {
         Mixed = 0;
         Preset = SIM_PRESET_APP;
         FollowGap = 1;
-        bRaceContactDamage = false;
     }
     RaceAudio.SetWetness(bRaceRain ? 1.f : 0.f);
-    if (bRaceRain && (Preset != SIM_PRESET_APP || !(bFormulaRace || bRoadRace || Mixed == 2 || Mixed == 3)))
+    const bool bSupportedRaceConditions = Preset == SIM_PRESET_APP && (bFormulaRace || bRoadRace || Mixed == 2 || Mixed == 3);
+    if (bRaceRain && !bSupportedRaceConditions)
     {
         Fail(TEXT("Light rain requires a GT3, Formula AX-26 or Road Sport race"), 3);
         return;
@@ -1117,9 +1114,16 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
             return;
         }
     }
-    if (bRaceContactDamage && Preset==SIM_PRESET_APP && (Mixed==2 || Mixed==3))
-        Inputs.EnableContactDamage=reinterpret_cast<decltype(Inputs.EnableContactDamage)>(
-            FPlatformProcess::GetDllExport(FfiDllHandle,TEXT("sim_race_enable_contact_consequence")));
+    if (bRaceContactDamage)
+    {
+        if (!bSupportedRaceConditions)
+        {
+            Fail(TEXT("Optional contact damage requires a GT3, Formula AX-26 or Road Sport race"), 3);
+            return;
+        }
+        Inputs.EnableContactDamage = reinterpret_cast<decltype(Inputs.EnableContactDamage)>(
+            FPlatformProcess::GetDllExport(FfiDllHandle, TEXT("sim_race_enable_contact_consequence")));
+    }
     if (bRaceContactDamage && !Inputs.EnableContactDamage)
     {
         Fail(TEXT("This simulator build does not include optional contact damage"),3);

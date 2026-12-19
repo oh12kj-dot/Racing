@@ -4,10 +4,17 @@ The start menu now uses a class picker, distance picker, common weather
 setting and a distinct Start button. Clear/light rain are available for
 GT3, Formula AX-26 and Road Sport. Existing direct keys (5/8, F/G, T)
 still launch the listed formats with the selected weather; R toggles it,
-D toggles GT3-only optional damage, and Enter starts the selected race.
+D toggles optional damage for all three classes, and Enter starts the selected race.
 Selecting Road Sport after an 8-lap class resets the distance to 5 laps.
 The menu summary and pre-race card show the actual conditions and tyre
 family.
+
+Damage defaults OFF and keeps its selection when changing class on this menu.
+OFF still simulates physical car-to-car contact; ON additionally allows
+a sufficiently strong closing impact to reduce power. This does not add
+deformation, mandatory retirement, or a change to pit rules. Explicit
+headless launches can use the existing -SimAppContactDamage option with
+the same three spectator fields.
 
 | Class | Formats | Dry | Light rain |
 |---|---|---|---|
@@ -33,7 +40,7 @@ glass keeps its existing drops/wiper path.
    no invalid weather/unsupported field, and dry/wet trajectory divergence.
 2. Run 'tools/ue_build/test_start_menu_layout.ps1' on the isolated packaged
    executable; retain mouse/keyboard reports for all formats, wet Formula
-   5/8 and Road 5, and compare captures at 960x540 and 1280x720.
+   5/8 and Road 5, including damage off/on through the button and D key, and compare captures at 960x540 and 1280x720.
 3. Check actual pit entry/service/exit on wet Formula 8, ROAD 5's fixed
    13-model field with no stops, plus Formula open cockpit, Road exterior
    and cockpit, and GT3 windshield visual control. Compare with a matched
@@ -51,6 +58,8 @@ with the package/build lane confirmed idle:
 
 ```powershell
 cargo test -p sim-ffi weather_api_
+cargo test -p sim-ffi all_class_contact_damage
+cargo test -p sim-core --lib all_class_contact_damage
 powershell -ExecutionPolicy Bypass -File tools/ue_build/build_dist.ps1 -NoMirror
 $archive = Get-ChildItem target/app1 -Directory -Filter 'package_Shipping_*' |
     Sort-Object LastWriteTime -Descending | Select-Object -First 1
