@@ -16,6 +16,7 @@ import numpy as np
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import driver_bios  # noqa: E402
+import phase456_texts as p456  # noqa: E402
 
 RATE = 48000
 CAST, ANALYST, ENG, DRIVER, PIT = "cast", "analyst", "engineer", "driver", "pit_analyst"
@@ -303,15 +304,39 @@ LIVELY = [  # name, wordings
     # 123 (docs/driver-backstories.md): the presenter's lead-in to a driver's fictional backstory. The story itself and
     # the analyst's word on it are separate parts (bio-*, bioa-*), chosen by the game.
     ("CastBio", [_cast(en, ja) for en, ja in driver_bios.LEADS]),
+    # 124-145 (docs/commentary-phase456.md): where and why a pass happened, corner talk, the pass tally, gaps closing and
+    # opening, general talk, and the analyst over a replay.
+    ("CastPassWhere", [_cast(en, ja) for en, ja in p456.PASS_WHERE]),
+    ("CastWhyBrake", [_calm(en, ja) for en, ja in p456.WHY_BRAKE]),
+    ("CastWhyExit", [_calm(en, ja) for en, ja in p456.WHY_EXIT]),
+    ("CastWhyTow", [_calm(en, ja) for en, ja in p456.WHY_TOW]),
+    ("CastCornerHairpin", [_calm(en, ja) for en, ja in p456.CORNER_HAIRPIN]),
+    ("CastCornerEsses", [_calm(en, ja) for en, ja in p456.CORNER_ESSES]),
+    ("CastCornerFast", [_calm(en, ja) for en, ja in p456.CORNER_FAST]),
+    ("CastCornerMedium", [_calm(en, ja) for en, ja in p456.CORNER_MEDIUM]),
+    ("CastCornerStraight", [_calm(en, ja) for en, ja in p456.CORNER_STRAIGHT]),
+    ("CastPassTally", [_cast(en, ja) for en, ja in p456.PASS_TALLY]),
+    ("CastRecallPass", [_cast(en, ja) for en, ja in p456.RECALL_PASS]),
+    ("CastGapDown", [_cast(en, ja) for en, ja in p456.GAP_DOWN]),
+    ("CastGapUp", [_cast(en, ja) for en, ja in p456.GAP_UP]),
+    ("CastTalkCraft", [_calm(en, ja) for en, ja in p456.TALK_CRAFT]),
+    ("CastTalkTyres", [_calm(en, ja) for en, ja in p456.TALK_TYRES]),
+    ("CastTalkTrack", [_calm(en, ja) for en, ja in p456.TALK_TRACK]),
+    ("CastReplayBrake", [_calm(en, ja) for en, ja in p456.REPLAY_BRAKE]),
+    ("CastReplayExit", [_calm(en, ja) for en, ja in p456.REPLAY_EXIT]),
+    ("CastReplayTow", [_calm(en, ja) for en, ja in p456.REPLAY_TOW]),
+    ("CastReplayInside", [_calm(en, ja) for en, ja in p456.REPLAY_INSIDE]),
+    ("CastReplayOutside", [_calm(en, ja) for en, ja in p456.REPLAY_OUTSIDE]),
+    ("CastReplayPlain", [_calm(en, ja) for en, ja in p456.REPLAY_PLAIN]),
 ]
 CUE_NAMES += [name for name, _ in LIVELY]
 CUES += [takes[0] for _, takes in LIVELY]
 CALL_COUNT = len(CUES)
-assert CALL_COUNT == len(CUE_NAMES) == 124
+assert CALL_COUNT == len(CUE_NAMES) == 146
 BANNED = ("damage", "puncture", "contact", "crash", "collision", "safety car", "yellow", "flag", "mistake", "error",
           "engine", "gearbox", "failure", "penalty", "brake")
 # The one cue that may say the words: it is spoken only for a car the yellow-flag display shows stopped.
-BANNED_ALLOWED = {"CastYellow": ("yellow", "flag")}
+BANNED_ALLOWED = {"CastYellow": ("yellow", "flag"), "CastWhyBrake": ("brake",), "CastReplayBrake": ("brake",)}
 
 # Cast slots (P3): the numbers the presenter appends to a composed call. Order mirrors FRaceAudio::CastSlot*.
 CAST_SPEED = 1.04
@@ -345,8 +370,9 @@ def cast_pieces():
     # 186-209 item 9: each car's team (RaceRoster::Teams, index = car id).
     for car, team in enumerate(TEAMS, start=1):
         out.append((f"k{car}", f"{team}.", f"{team}.", f"{team}。"))
+    out += p456.slots()  # 210-232
     return out
-CAST_SLOTS = 210
+CAST_SLOTS = 233
 CAST_FIRST_SECONDS, CAST_FIRST_LAPTIME, CAST_FIRST_NATION, CAST_FIRST_TEAM = 66, 97, 170, 186
 # The 16 nations of the name pool (RaceRoster.h), in the order RaceAudio.cpp looks them up.
 NATIONS = [

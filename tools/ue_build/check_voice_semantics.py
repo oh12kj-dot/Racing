@@ -31,10 +31,13 @@ def read(path, end):
     for line in path.read_text(encoding="utf-8-sig").splitlines():
         token = line.split(maxsplit=1)
         if not token or token[0] not in {"voice_cast", "voice_story", "voice_fact", "voice_filler", "voice_note", "voice_compose", "voice_vis",
-                                         "voice_insert", "voice_bio"}:
+                                         "voice_insert", "voice_bio", "voice_where", "voice_corner", "voice_yield", "voice_topic",
+                                         "voice_replay", "voice_replay_end", "voice_history_reset"}:
             continue
         event = {k: float(v) if "." in v else int(v) for k, v in FIELDS.findall(line)}
-        if event["tick"] <= end:
+        if token[0] == "voice_cast" and event.get("replay", 0):
+            data["replay_cast"].append(event)   # video ticks, not live ticks: outside every live-broadcast rule
+        elif event.get("tick", 0) <= end:
             data[token[0]].append(event)
     return data
 
@@ -195,6 +198,11 @@ def broadcast_metrics(data, indices):
         radio_inserts=sum(e.get("insert", 0) > 0 for e in events),
         surname_only=sum(e.get("named", 0) == 1 for e in events),
         phases={p: sum(e.get("phase", -1) == p for e in events) for p in range(3)},
+        topics=dict(sorted(collections.Counter(int(t["topic"]) for t in data["voice_topic"]).items())),
+        yields=len(data["voice_yield"]),
+        replays=dict(sorted(collections.Counter(int(r["outcome"]) for r in data["voice_replay"]).items())),
+        replay_lines=len(data["replay_cast"]),
+        history_resets=dict(sorted(collections.Counter(int(r["reason"]) for r in data["voice_history_reset"]).items())),
         cues=dict(sorted(collections.Counter(e["cue"] for e in events).items())),
     )
 
@@ -290,10 +298,18 @@ def validate_broadcast(data, indices):
     incidents, spoken, last_minor, last_hot, last_fill = [], {}, None, None, None
     contacts, yellows, inserts = {}, set(), []
     radio_ids = {indices[n] for n in INSERT_RADIO}
+    # A replay on air stops the live clip (the mixer is reset); a clip ends there, not at its nominal length.
+    replay_starts = sorted(r["live"] * 60 for r in data["voice_replay"])
+
+    def clip_end(clip):
+        end = clip["tick"] + clip["samples"] / 800
+        return min([end] + [t for t in replay_starts if clip["tick"] <= t < end])
     for previous, e in zip([None] + events, events):
         cue, tick, car = name[e["cue"]], e["tick"], e["car"]
         if e["cue"] >= indices["CastSpin"] and previous:
-            assert previous["tick"] + previous["samples"] / 800 <= tick + 1, ("new call cut a clip", e)
+            assert clip_end(previous) <= tick + 1 or (previous.get("yield", 0) and (
+                cue in {"CastPass", "CastPassWhere", "CastPassFront", "CastPassFrontHot", "LeadChange", "LeadChangeHot", "CastLeadPit",
+                        "CastContact"} or cue in INCIDENT_CUES)), ("new call cut a clip", e)
         if cue in INCIDENT_CUES:
             kind, window = INCIDENT_CUES[cue]
             assert any(n["car"] == car and n["kind"] == kind and 0 <= tick - n["tick"] <= window * 60
@@ -343,7 +359,7 @@ def validate_broadcast(data, indices):
             spacing = FILL_SPACING.get(e.get("phase"), 40)
             assert last_fill is None or tick - last_fill >= spacing * 60, ("quiet fills too close", e)
             last_fill = tick
-        if e.get("slot", -1) >= 0:
+        if 0 <= e.get("slot", -1) < 210:   # 210+ are place labels, checked by validate_where
             facts = [f for f in data["voice_compose"] if f["tick"] == tick]
             assert len(facts) == 1 and facts[0]["slot"] == e["slot"], ("composed number without its fact", e)
             slot, value = e["slot"], facts[0]["value"]
@@ -365,7 +381,8 @@ def validate_broadcast(data, indices):
         pair = frozenset((story[0]["car"], story[0]["opponent"]))
         assert not battles or e["tick"] - battles[-1][0] >= 25 * 60, ("battle lines too close", e)
         assert all(e["tick"] - tick >= 40 * 60 for tick, other in battles if other == pair), ("same battle too soon", e)
-        assert not previous or e["tick"] - (previous["tick"] + previous["samples"] / 800) >= 6 * 60 - 1, ("battle line into a clip", e)
+        assert not previous or e["tick"] - clip_end(previous) >= 6 * 60 - 1 or any(previous["tick"] <= t <= e["tick"] for t in replay_starts), (
+            "battle line into a clip", e)
         battles.append((e["tick"], pair))
     order = [name[e["cue"]] for e in events if name[e["cue"]] in WRAP + WRAP_CLOSE]
     if order:
@@ -374,6 +391,63 @@ def validate_broadcast(data, indices):
         assert ranks == sorted(set(ranks)), ("wrap-up out of order or repeated", order)
 
     validate_bios(data, events, name, indices)
+
+
+def validate_where(data, indices):
+    """B4-2 / B4-3 of docs/commentary-phase456.md: where/why lines agree with the evidence trace."""
+    name = {v: k for k, v in indices.items()}
+    if "CastPassWhere" not in indices:
+        return {}
+    wheres = collections.defaultdict(list)
+    for w in data["voice_where"]:
+        wheres[(w["tick"], w["car"])].append(w)
+    why_cue = {indices[n]: i for i, n in ((1, "CastWhyBrake"), (2, "CastWhyExit"), (3, "CastWhyTow"))}
+    pass_cues = {"CastPass", "CastPassFront", "CastUpInto", "CastPassWhere", "CastPassFrontHot", "CastLeadPit"}
+    stats = collections.Counter()
+    for e in data["voice_cast"]:
+        if e.get("replay", 0):
+            continue
+        cue = name[e["cue"]]
+        if cue in pass_cues or cue.startswith("LeadChange"):
+            stats["pass_lines"] += 1
+            stats["lead_pit"] += cue == "CastLeadPit"
+            stats["valid_evidence"] += bool(wheres.get((e["tick"], e["car"])) and wheres[(e["tick"], e["car"])][-1]["valid"])
+        rows = wheres.get((e["tick"], e["car"]), [])
+        f = e.get("follow", -1)
+        if cue == "CastPassWhere":
+            stats["where"] += 1
+            assert rows and rows[-1]["valid"] == 1, ("CastPassWhere without valid evidence", e)
+            w = rows[-1]
+            slots = [x for x in (e["slot"], e["slot2"]) if x >= 0]
+            if w["part"] == 0:
+                assert slots == [232], ("straight place slot", e, w)
+            else:
+                side = {1: 230, 2: 231}.get(w["side"])
+                base = 210 if w["part"] == 1 else 220
+                want = ([side] if side else []) + [base + w["corner"] - 1]
+                assert slots == want, ("slots disagree with evidence", slots, want, w)
+        if rows and rows[-1]["why"] == 1:
+            assert rows[-1]["part"] == 1 and rows[-1]["brake_c"] - rows[-1]["brake_o"] >= 8, ("Brake why without a later brake point", rows[-1])
+        if f in why_cue:
+            stats["why"] += 1
+            assert rows and rows[-1]["why"] == why_cue[f], ("Why line without matching evidence", e, rows[-1:] )
+    return dict(stats)
+
+
+def validate_topics(data, indices):
+    """B5-4: a topic kind is not repeated within 90 s and a (cue, wording) is used once per race."""
+    name = {v: k for k, v in indices.items()}
+    seen, last = set(), {}
+    for e in data["voice_cast"]:
+        if e.get("topic", 0) and not e.get("replay", 0):
+            kind = (e["topic"], name[e["cue"]] if e["topic"] == 5 else 0)
+            prev = last.get(kind, -10**9)
+            assert e["tick"] - prev >= 90 * 60, ("topic kind repeated within 90 s", e)
+            last[kind] = e["tick"]
+            key = (e["cue"], e["wording"])
+            # A wording may return only after the whole set has been heard and a long rest (240 s or more).
+            assert key not in seen or e["tick"] - prev >= 240 * 60, ("topic wording repeated", e)
+            seen.add(key)
 
 
 def validate_bios(data, events, name, indices):
@@ -554,6 +628,8 @@ def main():
     if args.broadcast:
         data = read(args.broadcast, 10 ** 9)
         validate_broadcast(data, indices)
+        print("where:", validate_where(data, indices))
+        validate_topics(data, indices)
         print("invariants: OK")
         print(broadcast_metrics(data, indices))
         if data["voice_vis"]:

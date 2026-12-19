@@ -37,9 +37,11 @@ UP = {"CastPitEntry", "CastLeadPressure", "CastPackBattle", "CastClosing", "Cast
       "CastOffTrackMinor", "CastSlowCar", "CastRetiredGravel", "CastRetired", "CastBackUnderway", "CastUpInto",
       "CastAskBattle", "CastAskLate", "CastOnAirBattle", "CastLeadPit", "CastYellow"}
 ATTEMPTS = 6
+# The female presenter is delivered a little stronger than the male one (listening choice "+0.3", 2026-12-19).
+FEMALE_EXAGGERATION, FEMALE_CFG = .3, -.05
 MIN_SIMILARITY = .8
 # Spellings the recognizer uses for a correctly said name.
-SOUNDS_LIKE = {"Byrne.": "burn"}
+SOUNDS_LIKE = {"Byrne.": "burn", "Ireland.": "island"}
 DURATION_RANGE = (.6, 1.75)
 
 
@@ -144,7 +146,7 @@ def main() -> None:
         energy = delivery_of(entry, line)
         limit = longest_s(entry)
         say = line.get("say", line["text"])
-        key = hashlib.sha1((f"{line['role']}|{line['female']}|{say}|{energy}" + (f"|{limit}" if limit else "")).encode()).hexdigest()[:16]
+        key = hashlib.sha1((f"{line['role']}|{line['female']}|{say}|{energy}" + (f"|{limit}" if limit else "") + ("|f3" if line["female"] and energy != "calm" else "")).encode()).hexdigest()[:16]
         meta = cache / f"{key}.json"
         if key in done:
             return done[key], True
@@ -159,6 +161,8 @@ def main() -> None:
         heard_kokoro = transcribe(kokoro)
         model.conds = conds[(line["role"], line["female"])]
         exaggeration, cfg = DELIVERY[energy]
+        if line["female"] and energy != "calm":
+            exaggeration, cfg = min(2., exaggeration + FEMALE_EXAGGERATION), max(.05, cfg + FEMALE_CFG)
         best = None
         for attempt in range(a.attempts):
             torch.manual_seed(int(key[:8], 16) + attempt)

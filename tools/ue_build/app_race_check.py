@@ -46,14 +46,24 @@ def main() -> int:
     ap.add_argument("--follow-gap", type=int, default=1)
     ap.add_argument("--mixed", type=int, default=1)
     ap.add_argument("--max-minutes", type=float, default=30.0)
-    ap.add_argument("--formula", action="store_true", help="check the single-make AX-26 dry 5/8 lap race through the full app finish rule")
+    ap.add_argument("--formula", action="store_true", help="check the single-make AX-26 5/8 lap race through the full app finish rule")
+    ap.add_argument("--road", action="store_true", help="check the 5-lap Road Sport desktop field")
+    ap.add_argument("--rain", action="store_true", help="use the native light-rain API")
     a = ap.parse_args()
+    desktop = a.formula or a.road or a.rain
+    if a.road and (a.formula or a.laps != 5 or a.follow_gap != 1):
+        ap.error("Road Sport supports 5 laps only, follow-gap on")
+    if a.rain and not (a.formula or a.road or a.mixed in (2, 3)):
+        ap.error("use --formula, --road or --mixed 2/3 for rain")
     if a.formula and (a.laps not in (5, 8) or a.follow_gap != 1):
         ap.error("the Formula field supports 5 or 8 laps, follow-gap on")
 
     lib = ctypes.CDLL(str(a.dll))
     lib.sim_race_create_with_setup.argtypes = [c_char_p, c_char_p, c_char_p, POINTER(SimRaceSetup), POINTER(c_void_p)]
     lib.sim_race_create_with_setup.restype = c_int32
+    if a.rain:
+        lib.sim_race_create_with_weather.argtypes = [c_char_p, c_char_p, c_char_p, POINTER(SimRaceSetup), c_uint32, POINTER(c_void_p)]
+        lib.sim_race_create_with_weather.restype = c_int32
     lib.sim_race_step.argtypes = [c_void_p, c_uint32]
     lib.sim_race_step.restype = c_int32
     for name, t in (("sim_race_body_poses", SimPose), ("sim_race_wheel_poses", SimPose),
@@ -68,12 +78,14 @@ def main() -> int:
 
     assets = REPO / "assets"
     spec = "vehicles/formula_x.spec.json" if a.formula else "vehicles/gt_proto_a.spec.json"
-    st = SimRaceSetup(2 if a.formula else 1, 0 if a.formula else a.mixed, a.follow_gap, a.follow_gap, a.seed, 1, a.laps)
+    st = SimRaceSetup(2 if desktop else 1, 0 if a.formula else 4 if a.road else a.mixed, a.follow_gap, a.follow_gap, a.seed, 0 if a.road else 1, a.laps)
     race = c_void_p()
-    rc = lib.sim_race_create_with_setup((assets / "tracks/aoyama_ring.track.json").read_bytes(),
-                                        (assets / spec).read_bytes(),
-                                        (assets / "tracks/aoyama_ring.pit.json").read_bytes(),
-                                        byref(st), byref(race))
+    inputs = ((assets / "tracks/aoyama_ring.track.json").read_bytes(),
+              (assets / spec).read_bytes(),
+              (assets / "tracks/aoyama_ring.pit.json").read_bytes(),
+              byref(st))
+    rc = (lib.sim_race_create_with_weather(*inputs, 1, byref(race)) if a.rain
+          else lib.sim_race_create_with_setup(*inputs, byref(race)))
     if rc != 0:
         print(json.dumps({"seed": a.seed, "ok": False, "error": f"create rc={rc} {lib.sim_last_error()!r}"}))
         return 1
@@ -83,7 +95,7 @@ def main() -> int:
     status = (SimCarStatus * n)()
     w = c_uint32()
     nan = 0
-    if a.formula:
+    if desktop:
         lib.sim_race_set_venue.argtypes = [c_void_p, c_char_p]
         lib.sim_race_gears.argtypes = [c_void_p, POINTER(c_int32), c_uint32, POINTER(c_uint32)]
         if lib.sim_race_set_venue(race, (assets / "tracks/aoyama_ring.venue.json").read_bytes()):
@@ -103,8 +115,13 @@ def main() -> int:
     max_ticks = int(a.max_minutes * 60 * 60)
     tick = 0
     error = None
+    expected_compound = 3 if a.road else 2 if a.rain else 1
     try:
-        while tick < max_ticks:
+        if desktop:
+            rc = lib.sim_race_car_status(race, status, n, byref(w))
+            if rc or w.value != n or any(c.compound_id != expected_compound for c in status):
+                error = "wrong grid compound or population"
+        while error is None and tick < max_ticks:
             rc = lib.sim_race_step(race, 1)
             if rc != 0:
                 error = f"step rc={rc} {lib.sim_last_error()!r}"
@@ -116,12 +133,18 @@ def main() -> int:
                 for v in list(p.position) + list(p.orientation):
                     if not math.isfinite(v):
                         nan += 1
-            lib.sim_race_car_status(race, status, n, byref(w))
-            if a.formula:
+            rc = lib.sim_race_car_status(race, status, n, byref(w))
+            if desktop and (rc or w.value != n or any(c.compound_id != expected_compound for c in status)):
+                error = f"wrong compound or population at tick {tick}"
+                break
+            if a.road and any(c.stops or c.pit_phase for c in status):
+                error = f"Road Sport pit activity at tick {tick}"
+                break
+            if desktop:
                 if w.value != n or set(c.car for c in status) != set(range(n)):
                     error = "missing car(s)"
                     break
-                if lib.sim_race_gears(race, gears, n, byref(w)) or w.value != n:
+                if a.formula and (lib.sim_race_gears(race, gears, n, byref(w)) or w.value != n):
                     error = "missing gear telemetry"
                     break
                 max_gear = max(max_gear, max(gears))
@@ -170,10 +193,13 @@ def main() -> int:
             "error": error,
         }
         out["ok"] = error is None and nan == 0 and leader_finish is not None and last_flag is not None
+        if desktop:
+            out.update(road=a.road, rain=a.rain, expected_compound=expected_compound)
+            out["ok"] &= not out["dnf"]
         if a.formula:
             out.update(formula=True, max_gear=max_gear, vmax_kmh=max_speed * 3.6, best_lap=best_lap if math.isfinite(best_lap) else None,
                        min_crossings=min(c.laps for c in status), waiting=sorted(at_flag))
-            out["ok"] &= not out["dnf"] and math.isfinite(best_lap) and max_gear == 8
+            out["ok"] &= not out["dnf"] and math.isfinite(best_lap) and (6 <= max_gear <= 8 if a.rain else max_gear == 8)
             out["pit_events"] = pit_events
             for c in status:
                 events = pit_events[c.car]

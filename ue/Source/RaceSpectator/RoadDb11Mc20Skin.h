@@ -81,7 +81,14 @@ namespace EuroRoad
             // toroidal tangents keep the light from abruptly changing as
             // the same surface bends around the bonnet or rear shoulder.
             const auto Die=Mc?FPress{24.8,21.9,.208,.146,.188}:FPress{25.5,20.2,.244,.142,.173};
-            RollEdge(Q>=0.?Front:-Rear,Die,.066,Q,U,V);
+            // The rocker uses a folded lower seam. A wheel opening is a cut
+            // through that seam, not a turn of the exterior skin down inside
+            // the wheel. Rounding U *before* ArchLift (|U|^12) can displace
+            // the near painted edge below the spokes, in front of the liner.
+            const double WheelD=FMath::Abs(FMath::Abs(Q)-Axle);
+            const double ArchRadius=TireR(Q>=0.)+3.75;
+            const double LowerReturn=Mc?.066*Ease((WheelD-ArchRadius)/7.):.066;
+            RollEdge(Q>=0.?Front:-Rear,Die,LowerReturn,Q,U,V);
             const auto S=Station(Q);
             const double A=FMath::Abs(U);
             const bool Nose=Q>=0.;
@@ -112,20 +119,34 @@ namespace EuroRoad
         {
             using C=HeroRoad::FCanopy;
             const BodyBuck::TStation<C> At(RoofRows,NR,Q);
-            const double Foot=At.Read(&C::Foot), Top=At.Read(&C::Top), H=At.Read(&C::Height);
+            const double Foot=At.Read(&C::Foot), H=At.Read(&C::Height);
+            // DB11's narrow rear rail opens into a strongly splayed, deep
+            // flying buttress. Shape the blade instead of painting over
+            // the too-wide side glazing. No shift at the lower deck bond
+            // or the forward windscreen points.
+            const double DbRearDraw=Mc?0.:Bell((Q+96.)/39.8)*Ease((-Q-20.)/36.);
+            const double Top=At.Read(&C::Top)-12.20*DbRearDraw;
             const double A=FMath::Abs(U), Side=U<0.?-1.:1.;
             const double Crown=(4.2+(Mc?1.9:.68)*Bell((Q-26.)/28.))*
                 Ease((Q-RearEdge)/24.)*Ease((FrontEdge-Q)/27.);
             const double Curve=(Q<0.?-3.1:6.55)*Ease((FMath::Abs(Q)-12.)/63.)*
                 Ease((Q-RearEdge)/19.)*Ease((FrontEdge-Q)/20.);
             const double Rail=.72;
+            // Preserve the rounded far roof silhouette when reducing the
+            // visible glass width. The lift tapers to zero before every
+            // measured glazing edge and never changes the roof centre.
+            const double Cap=Mc?0.:.64*Crown*Bell((Q+116.)/43.)*Ease((-Q-20.)/36.);
+            const double Fade=Sat((A-Rail)/.087);
+            const double CapLift=Cap*(A<=Rail?FMath::Pow(A/Rail,3.):
+                1.-3.*Sq(Fade)+2.*Sq(Fade)*Fade+
+                (3.*.087/Rail)*(Fade-2.*Sq(Fade)+Sq(Fade)*Fade));
             if(A<=Rail && Q>RearEdge+.001 && Q<FrontEdge-.001)
             {
                 const double R=A/Rail;
                 const auto EndY=Point(Q,U*Foot/Station(Q).W,1.);
                 const double Running=Ease((Q-RearEdge)/19.)*Ease((FrontEdge-Q)/20.);
                 const double YY=FMath::Lerp(FMath::Abs(EndY.Y),Top*R,Running);
-                return {FMath::Lerp(EndY.X,Q+Curve*Sq(R),Running),Side*YY,FMath::Lerp(EndY.Z,H-Crown*Sq(R),Running)};
+                return {FMath::Lerp(EndY.X,Q+Curve*Sq(R),Running),Side*YY,FMath::Lerp(EndY.Z,H-Crown*Sq(R),Running)+CapLift};
             }
             const auto S=Station(Q);
             const auto Bond=Point(Q,Side*Foot/S.W,1.);
@@ -135,7 +156,12 @@ namespace EuroRoad
             const FVector B(Q+Curve,Side*Top,H-Crown);
             const FVector A0=FMath::Lerp(Point(Q,Side*Foot*.72/S.W,1.0),B,Run);
             const double T=(A-Rail)/(1.-Rail);
-            return FMath::Lerp(A0,Bond,T)+FVector(0.,Side*2.35,1.75)*FMath::Sin(PI*T)*Run;
+            if(DbRearDraw<=1.e-12)
+                return FMath::Lerp(A0,Bond,T)+FVector(0.,Side*2.35,1.75)*FMath::Sin(PI*T)*Run;
+            const double WingT=.085*T+.915*FMath::Pow(T,1.+6.50*DbRearDraw);
+            FVector P=FMath::Lerp(A0,Bond,T);
+            P.Y=FMath::Lerp(A0.Y,Bond.Y,WingT);
+            return P+FVector(0.,Side*2.35,1.75)*FMath::Sin(PI*T)*Run+Z*CapLift;
         }
     };
 }

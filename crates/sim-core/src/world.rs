@@ -2207,6 +2207,65 @@ mod observer_tests {
     use super::*;
 
     #[test]
+    fn all_class_contact_damage_preserves_impact_wrench_and_requires_a_severe_hit() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tracks/aoyama_ring.track.json");
+        for json in [
+            include_str!("../../../assets/vehicles/gt3_crest.spec.json"),
+            include_str!("../../../assets/vehicles/formula_x.spec.json"),
+            include_str!("../../../assets/vehicles/road_718.spec.json"),
+        ] {
+            let params = VehicleParams::from_json_str(json).unwrap();
+            let length = params.dimensions.length;
+            let name = &params.name;
+            // Both slight and severe tests use the same overlap; closing speed alone changes.
+            for (gap, closing, contact, damage) in [
+                (length + 3.0, 23.0, false, false),
+                (length - 0.18, 2.0, true, false),
+                (length - 0.18, 23.0, true, true),
+            ] {
+                let make_world = |enable| {
+                    let mut w = World::new(sim_track::load_track(&path).unwrap());
+                    w.set_contact_consequence(enable);
+                    w.spawn(params.clone(), 100.0, 0.0).unwrap();
+                    w.spawn(params.clone(), 100.0 + gap, 0.0).unwrap();
+                    let first = w.vehicles[0].vehicle.state();
+                    let (origin, yaw, forward) = (first.position, first.yaw(), first.forward());
+                    for (entry, (s, velocity)) in
+                        w.vehicles.iter_mut().zip([(0.0, 22.0 + closing), (gap, 22.0)])
+                    {
+                        entry.vehicle = Vehicle::new_with_velocity(
+                            params.clone(),
+                            origin + forward * s,
+                            yaw,
+                            forward * velocity,
+                        ).unwrap();
+                    }
+                    w
+                };
+                let (mut off, mut on) = (make_world(false), make_world(true));
+                off.step(&[]);
+                on.step(&[]);
+                for i in 0..2 {
+                    let id = VehicleId(i);
+                    let wrench = off.last_vehicle_contact(id);
+                    assert_eq!(wrench.is_some(), contact, "{name}: gap {gap} / closing {closing}");
+                    assert_eq!(wrench, on.last_vehicle_contact(id), "{name}: toggle changed forces");
+                    assert_eq!(off.vehicles[i].vehicle.contact_power_loss(), 0.0, "{name}: OFF");
+                    let actual = on.vehicles[i].vehicle.contact_power_loss();
+                    if damage {
+                        assert!((0.06..=0.12).contains(&actual), "{name}: lost {actual}");
+                    } else {
+                        assert_eq!(actual, 0.0, "{name}: false damage");
+                        assert_eq!(off.vehicles[i].vehicle.state().position, on.vehicles[i].vehicle.state().position);
+                        assert_eq!(off.vehicles[i].vehicle.state().velocity, on.vehicles[i].vehicle.state().velocity);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn physical_observer_pairs_input_geometry_with_applied_wake() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../assets/tracks/aoyama_ring.track.json");

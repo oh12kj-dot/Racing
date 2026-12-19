@@ -50,15 +50,18 @@ public:
 	bool RunInputCheck(uint32 Laps, bool bMouse, bool bRain, bool bDamage, bool bFormula = false, bool bRoad = false);
 
 private:
-	TSharedRef<SButton> MakeRaceCard(const TCHAR* Key, bool bFeature, const FLinearColor& Accent, TFunction<void()> Click);
-	FRaceStartActions Actions;
-	TSharedPtr<SButton> FormulaRace, FormulaFeature, RoadRace;
-	TSharedPtr<SButton> ShortRace;
-	TSharedPtr<SButton> FeatureRace;
-	TSharedPtr<SButton> RainChoice;
-    TSharedPtr<SButton> DamageChoice;
-    bool bDamageSelected = false;
-    FReply ToggleDamage();
+    enum class ERaceClass : uint8 { GT3, Formula, Road };
+    FRaceStartActions Actions;
+    ERaceClass SelectedClass = ERaceClass::GT3;
+    uint32 SelectedLaps = 5;
     bool bRainSelected = false;
-	FReply SetWeather(bool bRain);
+    bool bDamageSelected = false;
+
+    TSharedPtr<SButton> GT3Choice, FormulaChoice, RoadChoice;
+    TSharedPtr<SButton> SprintChoice, FeatureChoice, RainChoice, DamageChoice, StartChoice;
+    FReply SetClass(ERaceClass RaceClass);
+    FReply SetLaps(uint32 Laps);
+    FReply SetWeather(bool bRain);
+    FReply ToggleDamage();
+    FReply StartSelected();
 };

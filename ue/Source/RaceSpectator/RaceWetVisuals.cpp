@@ -93,7 +93,7 @@ bool FRaceWetVisuals::FGlass::Project(double U,double V,FVector& Position) const
     return true;
 }
 
-void FRaceWetVisuals::Bind(AActor* Owner,const TArray<TArray<TWeakObjectPtr<AActor>>>& Cars)
+void FRaceWetVisuals::Bind(AActor* Owner,const TArray<TArray<TWeakObjectPtr<AActor>>>& Cars,bool bUseWindscreens)
 {
     if(!Owner) return;
     auto* Soft=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_RaceSoftPuff.M_RaceSoftPuff"));
@@ -118,6 +118,7 @@ void FRaceWetVisuals::Bind(AActor* Owner,const TArray<TArray<TWeakObjectPtr<AAct
     auto* Rubber=UMaterialInstanceDynamic::Create(Soft,Owner);
     Rubber->SetScalarParameterValue(TEXT("GlassBead"),2.f);
     Blade=Create(Owner,TEXT("WindshieldWiperBlade"),Rubber,BladeLimit,7);
+    if(!bUseWindscreens) return;
     TMap<UStaticMesh*,int32> ByMesh;
     GlassComponents.SetNum(Cars.Num());
     GlassIndex.Init(INDEX_NONE,Cars.Num());
@@ -170,13 +171,22 @@ void FRaceWetVisuals::Bind(AActor* Owner,const TArray<TArray<TWeakObjectPtr<AAct
     }
 }
 
+bool FRaceWetVisuals::HasCabinGlass(int32 CabinCar) const
+{
+    return GlassIndex.IsValidIndex(CabinCar) && Glass.IsValidIndex(GlassIndex[CabinCar])
+        && GlassComponents[CabinCar].IsValid();
+}
+
 void FRaceWetVisuals::Draw(const FSimRecording& R,int64 Frame,double Seconds,const FTransform& View,int32 CabinCar)
 {
     if(!Spray.IsValid() || Frame<0 || Frame>=R.NumPublished()) return;
     ++Frames;
     const FVector Cam=View.GetLocation(), Right=View.GetUnitAxis(EAxis::Y);
     const FVector ViewUp=View.GetUnitAxis(EAxis::Z), Forward=View.GetUnitAxis(EAxis::X);
-    if(CabinCar==INDEX_NONE && Air.IsValid())
+    const bool bCabinGlass = HasCabinGlass(CabinCar);
+    // Formula is open. Procedural car glazing cannot use the static mesh
+    // windscreen projection yet; keep the actual rain outside instead.
+    if(!bCabinGlass && Air.IsValid())
     {
         FCards Drops(AirLimit,Cam);
         // A world-tiled shallow rain volume around the active camera. Individual
@@ -288,8 +298,7 @@ void FRaceWetVisuals::Draw(const FSimRecording& R,int64 Frame,double Seconds,con
     }
     Fog.Draw(Spray.Get());
     SprayPeak=FMath::Max(SprayPeak,Fog.Count);
-    if(!GlassIndex.IsValidIndex(CabinCar) || !Glass.IsValidIndex(GlassIndex[CabinCar]) ||
-        !GlassComponents[CabinCar].IsValid())
+    if(!bCabinGlass)
     {
         if(Beads.IsValid()) Beads->SetVisibility(false);
         if(Blade.IsValid()) Blade->SetVisibility(false);

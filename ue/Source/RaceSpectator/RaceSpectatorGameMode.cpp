@@ -801,14 +801,12 @@ void ARaceSpectatorGameMode::TickStartMenu()
         {
             if (PendingMenuLaps) return;
             bFormulaRace = true; bRoadRace = false;
-            bRaceRain = bRaceContactDamage = false;
             PendingMenuLaps = Laps;
         };
         Actions.Road = [this]()
         {
             if (PendingMenuLaps) return;
             bFormulaRace = false; bRoadRace = true;
-            bRaceRain = bRaceContactDamage = false;
             PendingMenuLaps = 5;
         };
         Actions.Start = [this](uint32 Laps)
@@ -1029,19 +1027,18 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
         Mixed=SIM_APP_FIELD_ROAD;
         Preset=SIM_PRESET_APP;
         FollowGap=1;
-        bRaceRain=bRaceContactDamage=false;
     }
     if (bFormulaRace)
     {
         Mixed = 0;
         Preset = SIM_PRESET_APP;
         FollowGap = 1;
-        bRaceRain = bRaceContactDamage = false;
     }
     RaceAudio.SetWetness(bRaceRain ? 1.f : 0.f);
-    if (bRaceRain && (Preset != SIM_PRESET_APP || (Mixed != 2 && Mixed != 3)))
+    const bool bSupportedRaceConditions = Preset == SIM_PRESET_APP && (bFormulaRace || bRoadRace || Mixed == 2 || Mixed == 3);
+    if (bRaceRain && !bSupportedRaceConditions)
     {
-        Fail(TEXT("Light rain requires a GT3 race"), 3);
+        Fail(TEXT("Light rain requires a GT3, Formula AX-26 or Road Sport race"), 3);
         return;
     }
     if (bRaceRain) RainStreaks = RaceRain::Configure(this);
@@ -1134,9 +1131,16 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
             return;
         }
     }
-    if (bRaceContactDamage && Preset==SIM_PRESET_APP && (Mixed==2 || Mixed==3))
-        Inputs.EnableContactDamage=reinterpret_cast<decltype(Inputs.EnableContactDamage)>(
-            FPlatformProcess::GetDllExport(FfiDllHandle,TEXT("sim_race_enable_contact_consequence")));
+    if (bRaceContactDamage)
+    {
+        if (!bSupportedRaceConditions)
+        {
+            Fail(TEXT("Optional contact damage requires a GT3, Formula AX-26 or Road Sport race"), 3);
+            return;
+        }
+        Inputs.EnableContactDamage = reinterpret_cast<decltype(Inputs.EnableContactDamage)>(
+            FPlatformProcess::GetDllExport(FfiDllHandle, TEXT("sim_race_enable_contact_consequence")));
+    }
     if (bRaceContactDamage && !Inputs.EnableContactDamage)
     {
         Fail(TEXT("This simulator build does not include optional contact damage"),3);
@@ -1235,7 +1239,7 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 	YellowFlags.Bind(GetWorld(),Track);
 	ImpactFx.Bind(this,CarActors);
     if (!bFormulaRace && !bRoadRace) GT3Cockpit.Bind(GetWorld(),CarActors,Track);
-    if (bRaceRain) WetVisuals.Bind(this,CarActors);
+    if (bRaceRain) WetVisuals.Bind(this,CarActors,!bFormulaRace);
     if(Mixed==2 || Mixed==3 || bRoadRace)
     {
         static constexpr const TCHAR* Files[]={TEXT("crest"),TEXT("flare"),TEXT("ridge"),TEXT("mesa"),TEXT("ion")};
@@ -1902,7 +1906,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
         if (bRaceRain && RainStreaks.IsValid())
         {
             const int32 Cabin = bCockpit && !bInspect && VenueOverview.IsEmpty() ? LastCabinCameraCar : INDEX_NONE;
-            if (Cabin == INDEX_NONE && !WetVisuals.HasAirRain())
+            if (!WetVisuals.HasCabinGlass(Cabin) && !WetVisuals.HasAirRain())
                 RaceRain::Draw(*RainStreaks.Get(), PictureView->GetActorTransform(), PictureSeconds);
             else
                 RainStreaks->Flush();
@@ -1923,6 +1927,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
         const bool bShown=bOnAir && bHasAppliedShot;
         RaceAudio.SetBroadcastContext(bShown ? TConstArrayView<FRaceAudioOnAir>(OnAirRing,OnAirRingSize) : TConstArrayView<FRaceAudioOnAir>(),
             bShown ? NewestOnAir : -1,IncidentNotes);
+        RaceAudio.SetReplay(bReplay ? &*Insert : nullptr,PlaySeconds,bFinishReviewClip);
         RaceAudio.Update(*Recording,PictureSeconds,DeltaSeconds,Speed,!bPaused && !bWaiting,
             Ear->GetActorTransform(),CabinCar,bReplay ? -1 : LeaderFinishFrame,
             bOnAir, TotalLaps, PassCache, bGridPreviewShown && PictureSeconds<.75);

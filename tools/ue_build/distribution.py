@@ -148,8 +148,8 @@ def package(m, archive, unrealpak):
     speech_manifest = audio / "speech-manifest.json"
     require_paths([speech_manifest], "packaged English speech bank")
     speech = json.loads(speech_manifest.read_text(encoding="utf8"))
-    if len(speech) not in (78, 166, 1136, 1200, 1306, 1328, 1676, 1928, 1936, 2292, 2780):
-        raise RuntimeError(f"packaged speech bank has {len(speech)} clips, expected 78, 166, 1136, 1200, 1306, 1328, 1676, 1928, 1936, 2292 or 2780")
+    if len(speech) not in (78, 166, 1136, 1200, 1306, 1328, 1676, 1928, 1936, 2292, 2780, 3000):
+        raise RuntimeError(f"packaged speech bank has {len(speech)} clips, expected 78, 166, 1136, 1200, 1306, 1328, 1676, 1928, 1936, 2292, 2780 or 3000")
     require_paths([audio / str(entry["file"]) for entry in speech], "packaged speech bank clips")
     for entry in speech:
         lines = entry.get("lines") or []

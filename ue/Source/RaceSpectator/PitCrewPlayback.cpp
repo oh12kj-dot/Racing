@@ -890,8 +890,10 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
             Crew.Car=Car;
             for(auto& Rig:Crew.Rig) Rig.SetTeam(Bay%6);
         }
-        if(!bSingleSeater)
-            for(auto& Prop:Crew.Prop) if(Prop.IsValid()) Prop->SetVisibility(false);
+        // The GT3 prop mask is built from this recorded frame; do not hide
+        // then re-show an unchanged tool, since each transition dirties its
+        // render state. Formula owns its separate reconciliation.
+        uint32 VisibleGt3Props=0;
         const auto& T=A.Status[Car];
         const double BoxS=BoxFirst+Bay*BoxSpacing;
         // Fixed high pit-wall view across the lane. Keep the whole working
@@ -936,7 +938,7 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
             if(auto* P=Crew.Prop[Id].Get())
             {
                 P->SetWorldLocationAndRotation(At,Dir.Rotation());
-                P->SetVisibility(true);
+                VisibleGt3Props|=1u<<Id;
             }
         };
         if (bSingleSeater)
@@ -948,7 +950,7 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
         // The controller is the one person who stays by the safe garage-side
         // edge while crew and tools move away. Never walk across the car's nose.
         auto& Controller=Crew.Rig[3];
-        Controller.SetVisible(false);
+        bool bControllerVisible=false;
         const double GuideT=FMath::Min(BoxT+3.25,Garage-1.40);
         if(GuideT>BoxT+2.65)
         {
@@ -964,7 +966,7 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
             P=GaragePose(P,BoxS,GuideRoute,3,Since>=0.);
             if(MainRoadClear(P,BoxS))
             {
-                Controller.Pose(P); Controller.SetVisible(true); RememberProbe(Car,3,P);
+                Controller.Pose(P); bControllerVisible=true; RememberProbe(Car,3,P);
                 const FVector Paddle= P.Hand[1]+FVector(0.,0.,27.);
                 const FVector Face=Flat(Driver-Paddle);
                 if(Since<0. || bSignalGreen) Place(bSignalGreen?14:13,Paddle,Face);
@@ -993,7 +995,7 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                     const FVector Pad=Ground(Leg<2?129.:-134.,Leg==0?59.:Leg==1?-59.:0.);
                     Foot->SetWorldTransform(FTransform(FRotator(90.,0.,0.),Pad,
                         FVector((10.+BodyLift[Car])/15.,1.,1.)));
-                    Foot->SetVisibility(true);
+                    VisibleGt3Props|=1u<<(6+Leg);
                 }
             }
         }
@@ -1092,7 +1094,7 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                 if(auto* Held=Crew.Prop[ToolId].Get())
                 {
                     Held->SetWorldLocationAndRotation(P.Hand[1]+P.HandForward[1]*4.,P.HandForward[1].Rotation());
-                    Held->SetVisibility(true);
+                    VisibleGt3Props|=1u<<ToolId;
                 }
                 Rig.Pose(P); Rig.SetVisible(true);
                 RememberProbe(Car,Role,P);
@@ -1490,7 +1492,7 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                 if(auto* Part=Crew.Prop[K].Get())
                 {
                     Part->SetWorldTransform(FTransform(Q,Point,Scale));
-                    Part->SetVisibility(true);
+                    VisibleGt3Props|=1u<<K;
                 }
             };
             if(bJack)
@@ -1526,6 +1528,15 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
             for(const FVector& V:{P.Foot[0],P.Foot[1],P.Chest,P.Hand[0],P.Hand[1]})
                 for(int32 K=0;K<3;++K) PoseHash=HashCombineFast(PoseHash,GetTypeHash(FMath::RoundToInt(V[K]*10.)));
         }
+        // Reconcile before either camera branch (or early-out), including
+        // hidden, blocked and released shots and arbitrary replay seeks.
+        for(int32 J=0;J<16;++J)
+            if(auto* P=Crew.Prop[J].Get();P)
+            {
+                const bool bVisible=(VisibleGt3Props&(1u<<J))!=0;
+                if(P->IsVisible()!=bVisible) P->SetVisibility(bVisible);
+            }
+        Controller.SetVisible(bControllerVisible);
         if(!N && !Waiting) continue;
         PeakCrew=FMath::Max(PeakCrew,ActiveNow);
         if(bReady || Age>=8.78)
