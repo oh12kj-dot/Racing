@@ -128,38 +128,23 @@ float aa=clamp(.70*max(dudv.x,dudv.y),.001,.065);
 if (any(abs(q)>.53+aa))
     return float4(livery,0.0);
 
-float outer=panel.Cover(panel.Box(q,float2(.50,.49),.033),aa);
-float inset=panel.Cover(panel.Box(q,float2(.487,.476),.029),aa);
+// Clean motorsport number panel: a narrow dark keyline and high-contrast,
+// warm white face. Keep the existing door and hood positions unchanged.
+float outer=panel.Cover(panel.Box(q,float2(.50,.49),.015),aa);
+float inset=panel.Cover(panel.Box(q,float2(.489,.479),.011),aa);
 float3 vinyl=lerp(ink,paper,inset);
-float stripe=1.0-smoothstep(-aa,aa,q.y+(isDoor ? .312 : .366));
-float3 band=lerp(float3(.048,.060,.071), saturate(trim)*.68,.44);
-vinyl=lerp(vinyl,band,stripe*inset);
-// Own class mark on the door panel, not a borrowed sponsor logo.
-// Open G, T, then three rising strokes, above the race number.
-float2 emblem=float2(q.x-.186,q.y+.391);
-emblem.x+=.20*emblem.y;
-float G=abs(panel.Box(emblem,float2(.042,.042),.017))-.010;
-if(emblem.x>.010 && emblem.y<.006 && emblem.y>-.025) G=1.;
-G=min(G,panel.Box(emblem-float2(.024,.006),float2(.021,.009),.001));
-float T=min(panel.Box(emblem-float2(.104,-.041),float2(.043,.011),.002),
-            panel.Box(emblem-float2(.105,.000),float2(.012,.048),.002));
-float wing=1.;
-for(int j=0;j<3;j++) wing=min(wing,panel.Box(emblem-float2(.18+j*.037,.0),float2(.010,.048),.002));
-float mark=panel.Cover(min(G,min(T,wing)),aa)*(1.-smoothstep(.012,.039,aa));
-vinyl=lerp(vinyl,paper,mark*inset*(isDoor?1.:0.));
-// Two restrained registration keys at the other end of the strip.
-float keyOne=panel.Cover(panel.Box(q-float2(-.366,-.393),float2(.055,.017),.005),aa);
-float keyTwo=panel.Cover(panel.Box(q-float2(-.276,-.393),float2(.012,.017),.004),aa);
-vinyl=lerp(vinyl,paper,.60*(keyOne+keyTwo)*stripe*inset*(isDoor ? 1.0 : 0.0));
+// A narrow class-colour header keeps the panel grounded in racing graphics.
+float header = 1.0-smoothstep(-aa,aa,q.y+.36);
+vinyl=lerp(vinyl,lerp(float3(.025,.030,.037),trim,.35),header*inset);
 
 int tens=number/10;
-float yg=(q.y+(isDoor ? .295 : .345))/(isDoor ? .75 : .80);
+float yg=(q.y+.30)/.74;
 float width=tens>0 ? .37 : .46;
 float center=tens>0 ? (q.x<0.0 ? -.206 : .206) : 0.0;
 int n=(tens>0 && q.x<0.0) ? tens : number-10*tens;
-float d=panel.Glyph(float2(.5+(q.x-center)/width,yg),n)-.089;
+float d=panel.Glyph(float2(.5+(q.x-center)/width,yg),n)-.105;
 float ga=clamp(.58*max(dudv.x/width,dudv.y/.75),.002,.17);
-float glyph=panel.Cover(d,ga)*inset*(1.0-stripe);
+float glyph=panel.Cover(d,ga)*inset*(1.-header);
 // Reuse the exact, filtered outline for the specular finish. This is
 // coverage of the vinyl, not opacity of the car or darkness of the ink.
 return float4(lerp(livery,lerp(vinyl,ink,glyph),outer),outer);
