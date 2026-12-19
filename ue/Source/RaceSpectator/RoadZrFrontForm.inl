@@ -42,6 +42,12 @@
                 const auto Width=ZrLampBounds(Q);
                 return Skin(Q,S*FMath::Lerp(Width.X,Width.Y,Across),1.)-Z*D;
             };
+            // The forward clear shell is not the optical reflector. The larger
+            // chromed return sits next to a dark outboard projector pocket.
+            // Roof/sky glints will move with viewpoint; do not tint the cover white.
+            const auto Recess=[&](double Q,double U){
+                return 2.64+2.88*Bell((Q-167.4)/13.6)*Bell((U-.657)/.28);
+            };
             const auto WidthAt=[&](double Q){return ZrLampBounds(Q).Y-ZrLampBounds(Q).X;};
             for(int32 I=1;I<Knots.Num();++I)
             {
@@ -69,30 +75,55 @@
                     M.Patch(Count,5,[&](int32 J,int32 K){
                         const double Q=QAt(Outer==(S<0.)?Count-1-J:J);
                         const double T=K*.25, End=Ease(WidthAt(Q)/.060);
-                        return At(Q,Outer?1.-T*.095:T*.095,(.17*T+2.47*Sq(T))*End);
+                        const double U=Outer?1.-T*.095:T*.095;
+                        return At(Q,U,(.17*T+(Recess(Q,U)-.17)*Sq(T))*End);
                     },ZrSeal);
                 // Patch normals are dAcross cross dStation. Traverse X
                 // backwards so both exposed optical faces resolve upwards.
                 M.Patch(Count,11,[&](int32 J,int32 K){
                     const double Q=QAt(Count-1-J), U=(S>0.?K:10-K)*.1;
-                    return At(Q,FMath::Lerp(.095,.905,U),2.64*Ease(WidthAt(Q)/.060));
+                    const double V0=FMath::Lerp(.095,.905,U);
+                    return At(Q,V0,Recess(Q,V0)*Ease(WidthAt(Q)/.060));
                 },ZrBucket);
                 Optics.Polycarbonate.Patch(Count,12,[&](int32 J,int32 K){
                     const double Q=QAt(Count-1-J), U=(S>0.?K:11-K)/11.;
                     return At(Q,FMath::Lerp(.027,.973,U),(.22+.17*Sq(2.*U-1.))*Ease(WidthAt(Q)/.060));
                 },Ice);
             }
-            // Optics sit below the bonded polycarbonate shell, aligned
-            // to the fender plane, not pasted across the inner pointed tip.
-            Optics.Projector(M,At(163.4,.665,1.90),FVector(.57,.074*S,.819),1.77);
-            Optics.Projector(M,At(172.8,.654,1.89),FVector(.58,.072*S,.812),1.51);
-            for(int32 K=0;K<42;++K)
-            {
-                const auto P=[&](int32 I){
-                    const double T=I/42.;
-                    return At(FMath::Lerp(152.6,222.1,T),.237+.108*Sq(1.-T),.78);
-                };
-                Optics.Reflectors.Line(P(K),P(K+1),Z,.51,ZrLampIce);
-            }
+            // On the three photographs, at Q~181..196 the inboard
+            // 40--50% is reflective while the outer triangular recess remains
+            // dark. The reflector widens towards the pointed tip. This is
+            // reflective, not emissive, and retains both projector apertures.
+            const auto Edge=[](double Q){
+                return .395+.392*Ease((Q-176.)/33.)-.105*Ease((Q-214.)/8.);
+            };
+            constexpr int Long=57,Wide=9;
+            for(int Facet=0;Facet<3;++Facet)
+                Optics.Reflectors.Patch(Long,Wide,[&](int J,int K){
+                    const double Q=FMath::Lerp(151.9,222.54,(Long-1.-J)/(Long-1.));
+                    const double T=(S>0.?K:Wide-1-K)/double(Wide-1);
+                    const double L[]={.0,.30,.64},H[]={.255,.601,1.0};
+                    const double W=FMath::Lerp(L[Facet],H[Facet],T);
+                    const double U=FMath::Lerp(.088,Edge(Q),W);
+                    // Three distinct concave metallised facets catch different
+                    // incident light, separated by real narrow dark channels.
+                    const double Floor=.88+.50*(1.-Sq(2.*T-1.))+.25*W+
+                        .20*Ease((177.-Q)/18.);
+                    return At(Q,U,Floor);
+                },Steel);
+            // The outboard flank has a tall return and a short bright sweep, not
+            // a second light spanning the whole opening. Keep its rim unlit.
+            Optics.Reflectors.Patch(35,5,[&](int J,int K){
+                const double Q=FMath::Lerp(151.4,193.4,(34.-J)/34.);
+                const double T=(S>0.?K:4-K)*.25;
+                const double Mid=.862+.014*Ease((Q-161.)/19.);
+                const double U=Mid+.056*(T-.5)*(.42+.58*Ease((190.-Q)/11.));
+                return At(Q,U,.72+.46*T);
+            },Steel);
+            // Projectors throw down the road: the old +.82 Z axes aimed up
+            // through the bonnet. Seat each below the local crown in its enlarged
+            // black cassette, with angular visor and dark space between the two.
+            Optics.Projector(M,At(163.4,.665,2.72),FVector(1.,.030*S,-.014),1.77);
+            Optics.Projector(M,At(172.8,.656,2.55),FVector(1.,.026*S,-.013),1.51);
         }
     }

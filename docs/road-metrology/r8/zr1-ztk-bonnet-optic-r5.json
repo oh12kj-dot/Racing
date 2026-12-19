@@ -1,0 +1,73 @@
+{
+  "units": "area percentage of traced photographic aperture, or visible cavity (as named); not luminance or render proof",
+  "ray_ranges": "same-view digital pinhole, full mesh including body, window unlit",
+  "checks": [
+    "floor at design center 203 / 203",
+    "two real paint shoulders at +/-7 mm 203 / 203",
+    "failing []",
+    "depth percentiles at floor [0.456, 0.467, 0.47, 0.473, 0.501]",
+    "projector/reflector vertices beneath clear skin 2098 not under its projected footprint 0 vertical Z min/p5/p50,p95,max [cm] [0.342, 0.567, 1.106, 3.277, 4.319] cross 0"
+  ],
+  "three_views": {
+    "high": {
+      "before": {
+        "opaque_body_in_front_pct": 18.8,
+        "overlap_of_observed_photo_and_model_visible_cover_pct": 63.57,
+        "portion_of_photographed_optic_that_is_occluded_paint_intersection_pct": 21.45,
+        "reflective_hardware_share_of_visible_inner_pct": 2.35
+      },
+      "uncollared_tangent_diagnostic": {
+        "opaque_body_in_front_pct": 11.67,
+        "overlap_of_observed_photo_and_model_visible_cover_pct": 72.81,
+        "portion_of_photographed_optic_that_is_occluded_paint_intersection_pct": 12.21,
+        "reflective_hardware_share_of_visible_inner_pct": 44.01
+      },
+      "R5": {
+        "opaque_body_in_front_pct": 5.86,
+        "overlap_of_observed_photo_and_model_visible_cover_pct": 80.26,
+        "portion_of_photographed_optic_that_is_occluded_paint_intersection_pct": 4.77,
+        "reflective_hardware_share_of_visible_inner_pct": 46.19
+      }
+    },
+    "low": {
+      "before": {
+        "opaque_body_in_front_pct": 37.1,
+        "overlap_of_observed_photo_and_model_visible_cover_pct": 24.84,
+        "portion_of_photographed_optic_that_is_occluded_paint_intersection_pct": 41.59,
+        "reflective_hardware_share_of_visible_inner_pct": 1.77
+      },
+      "uncollared_tangent_diagnostic": {
+        "opaque_body_in_front_pct": 27.16,
+        "overlap_of_observed_photo_and_model_visible_cover_pct": 40.37,
+        "portion_of_photographed_optic_that_is_occluded_paint_intersection_pct": 26.05,
+        "reflective_hardware_share_of_visible_inner_pct": 47.26
+      },
+      "R5": {
+        "opaque_body_in_front_pct": 18.63,
+        "overlap_of_observed_photo_and_model_visible_cover_pct": 52.18,
+        "portion_of_photographed_optic_that_is_occluded_paint_intersection_pct": 14.24,
+        "reflective_hardware_share_of_visible_inner_pct": 49.57
+      }
+    },
+    "front": {
+      "before": {
+        "opaque_body_in_front_pct": 13.8,
+        "overlap_of_observed_photo_and_model_visible_cover_pct": 79.17,
+        "portion_of_photographed_optic_that_is_occluded_paint_intersection_pct": 15.31,
+        "reflective_hardware_share_of_visible_inner_pct": 3.54
+      },
+      "uncollared_tangent_diagnostic": {
+        "opaque_body_in_front_pct": 9.51,
+        "overlap_of_observed_photo_and_model_visible_cover_pct": 85.13,
+        "portion_of_photographed_optic_that_is_occluded_paint_intersection_pct": 9.35,
+        "reflective_hardware_share_of_visible_inner_pct": 42.89
+      },
+      "R5": {
+        "opaque_body_in_front_pct": 4.63,
+        "overlap_of_observed_photo_and_model_visible_cover_pct": 91.89,
+        "portion_of_photographed_optic_that_is_occluded_paint_intersection_pct": 2.6,
+        "reflective_hardware_share_of_visible_inner_pct": 44.02
+      }
+    }
+  }
+}

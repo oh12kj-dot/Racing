@@ -158,7 +158,17 @@ struct FGmRoadCoach
         const double Draw=Ztk?ZrPressRun(Q)*ZrFaceDraw(A,V):FMath::Sign(Q)*E*(Roll+Bay+Tray)+CamDraw;
         const double CapDrop=Ztk?ZrPressRun(Q)*Sq(V)*(9.7-6.9*Ease(A/.91)):0.;
         const double Seat=(Ztk && V>.63)?V*Ease((V-.63)/.28)*ZrCarrierCorrection(PressQ,PressU):0.;
-        const FVector Form(Q-Draw,U*Side,FMath::Lerp(Bottom(),DeckZ(Q,U,PressQ,PressU),V+Rise)-CapDrop+Seat);
+        // The stamped return beyond the outer lens used to lift across the
+        // driver's lamp on oblique sightlines. Lower that crown into the
+        // bumper; do not move the polished lens, its pointed end, the
+        // upper intake, or the wheel arch to reveal it.
+        double RailReturn=0.;
+        if(Ztk && PressQ>202. && PressV>.84){
+            const double A0=FMath::Abs(PressU), Outer=ZrLampBounds(PressQ).Y;
+            const double Width=Ease((A0-Outer-.006)/.102)*Ease((.99-A0)/.104);
+            RailReturn=2.4*Width*Ease((PressQ-202.)/21.)*Ease((PressV-.84)/.16);
+        }
+        const FVector Form(Q-Draw,U*Side,FMath::Lerp(Bottom(),DeckZ(Q,U,PressQ,PressU),V+Rise)-CapDrop+Seat-RailReturn);
         return Ztk ? Form+ZrShoulderDie(Q,U,V)+ZrSideReturn(PressQ,PressU,PressV) : Form;
     }
     FVector Skin(double Q,double U,double V) const
@@ -176,15 +186,28 @@ struct FGmRoadCoach
         const double M0=(PressedBase(Q,Lip+D,1.).Z-Z0)*Span/D;
         const double M1=(Z1-PressedBase(Q,1.-D,1.).Z)*Span/D;
         const double DZ=Z1-Z0;
-        const double Fair=Z0+DZ*T+(M0-DZ)*T*Sq(U0)+(DZ-M1)*Sq(T)*U0;
+        // A steep derivative of the old optical die must not extend
+        // across the entire fender. Confine the return to the joint;
+        // beyond it use shape-preserving bounded tangents. Short edge
+        // collars preserve C1 to the moulded gasket and wheel-arch flange.
+        const double Lo=FMath::Min(0.,DZ*2.3), Hi=FMath::Max(0.,DZ*2.3);
+        const double A0=FMath::Clamp(M0,Lo,Hi),A1=FMath::Clamp(M1,Lo,Hi);
+        constexpr double Join=.065;
+        const double C0=Sq(Sat(1.-T/Join)),C1=Sq(Sat(1.-U0/Join));
+        const double Fair=Z0+DZ*T+(A0-DZ)*T*Sq(U0)+(DZ-A1)*Sq(T)*U0
+                    +(M0-A0)*T*C0-(M1-A1)*U0*C1;
         const double ZBase=V>=1.?P.Z:PressedBase(Q,A,1.).Z;
         const double W=Ease((Q-169.)/12.)*(1.-Ease((Q-217.)/12.))*V*Ease((V-.68)/.32);
         return P+Z*((Fair-ZBase)*W);
     }
+    #include "RoadZr1Closures.inl"
     template<class F>
     void Surface(FMesh& D,EPressFace Face,int R,int C,F At,FColor Color,bool Loop=false)
     {
         const auto S=[&](double Q,double U,double V){return Skin(Q,U,V);};
+        if(Zr && Face==EPressFace::Deck && At(0,0).X>=93.9 && At(R-1,C-1).X>=93.9) {
+            ZrSplitFrontDeck(D,R,C,At,Color,Loop); return;
+        }
         FormPanel(D,Nose,Tail,S,Face,R,C,At,Color,Loop);
     }
     struct Aperture { double U,V,W,H,Tilt,Power; int Kind; };

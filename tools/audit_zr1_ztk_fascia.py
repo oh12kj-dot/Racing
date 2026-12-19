@@ -39,13 +39,14 @@ struct FVector2D{double X,Y;FVector2D(double a=0,double b=0):X(a),Y(b){}};
 struct FVector{double X,Y,Z;FVector(double a=0,double b=0,double c=0):X(a),Y(b),Z(c){};FVector operator+(FVector b)const{return {X+b.X,Y+b.Y,Z+b.Z};}FVector operator-(FVector b)const{return {X-b.X,Y-b.Y,Z-b.Z};}FVector operator-()const{return {-X,-Y,-Z};}FVector operator*(double s)const{return {X*s,Y*s,Z*s};}FVector operator/(double s)const{return (*this)*(1./s);}void operator+=(FVector b){*this=*this+b;}void operator/=(double s){*this=*this/s;}
  static double DotProduct(FVector a,FVector b){return a.X*b.X+a.Y*b.Y+a.Z*b.Z;}static FVector CrossProduct(FVector a,FVector b){return {a.Y*b.Z-a.Z*b.Y,a.Z*b.X-a.X*b.Z,a.X*b.Y-a.Y*b.X};}double SizeSquared()const{return DotProduct(*this,*this);}FVector GetSafeNormal()const{double n=sqrt(SizeSquared());return n>1e-10?(*this)/n:FVector();}static const FVector ZeroVector;};
 FVector operator*(double n,FVector a){return a*n;}const FVector FVector::ZeroVector={0,0,0};const FVector X(1,0,0),Y(0,1,0),Z(0,0,1);
-struct FColor{int id; constexpr FColor(int val=0):id(val){} constexpr FColor(int r,int g,int b,int a):id(r>40?4:5){} operator int() const {return id;}};const FColor Carbon=2,Inlet=3,Ice=6;
+struct FColor{int id; constexpr FColor(int val=0):id(val){} constexpr FColor(int r,int g,int b,int a):id(r>40?4:5){} operator int() const {return id;}};const FColor Carbon=2,Inlet=3,Ice=6,Steel=7;
 struct FMesh{TArray<FVector>P,N;TArray<int>I,C;void Vertex(FVector p,FVector n,FColor c){P.Add(p);N.Add(n);C.Add(c);}
 '''
 shim+=part(mesh,'        void Tri(','        static double Round(')+part(mesh,'        template <typename F>\n        void Patch(','        // Shared radial loops')+part(mesh,'        void Line(','        UProceduralMeshComponent* Install(')+' };\n'
 shim+=part(c,'    double Sat(','    #include "RoadGlassSeat.h"')+part(c,'    struct FPress','    static void DressCorner')+part(c,'    enum class EPressFace','    // Cut horizontal rows')+part(c,'    template<typename Surface,typename F>','    template<typename Coach,typename F>\n    static void PressPanel')
 shim+='namespace BodyBuck{'+part(sec,'    inline double Slope(','    struct FRun\n')+'}\n'
 shim+='struct OpticalWitness{FMesh Polycarbonate,Reflectors;void Projector(FMesh&,FVector,FVector,double){} /* projector furnishing not under test */};struct GM {OpticalWitness Optics; bool Zr=true; FColor Paint{1};FMesh M;'+part(g,'    struct Station {','    #include "RoadZr1Fascia.inl"')+t+txt('RoadZr1Fascia.inl')+part(g,'    FVector PressedBase(double Q,double U,double V) const','    struct Aperture {')+'};\n'
+shim=shim.replace('#include "RoadZr1Closures.inl"',txt('RoadZr1Closures.inl'))
 shim+=r'''int main(){GM c;c.ZrFrontFascia();c.ZrFrontSplitter();
 for(int k=0;k<c.M.P.Num();k++){auto p=c.M.P[k],n=c.M.N[k];printf("v %.6f %.6f %.6f %d %.5f %.5f %.5f\n",p.X,p.Y,p.Z,c.M.C[k],n.X,n.Y,n.Z);}
 for(int k=0;k<c.M.I.Num();k+=3)printf("f %d %d %d\n",c.M.I[k],c.M.I[k+1],c.M.I[k+2]);
