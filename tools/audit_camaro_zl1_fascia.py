@@ -56,7 +56,7 @@ def run(q):
         return 1.-(1.-t)**2/(.24*.88)
     return (t-.06)/.88
 
-def skin(q,u,v,new):
+def skin(q,u,v,new,rail=True):
     ry = lerp(.143,.095,ease((v-.58)/.35))
     rz = .157 if v>.5 else .061
     fx = sat(1.-(NOSE-q)/15.7)
@@ -76,11 +76,14 @@ def skin(q,u,v,new):
     if new:
         d = ease((v-.53)/.21)
         draw = run(q)*ease((a-.29)/.63)*(36.4*d+26.5*(1.-d)*ease(v/.19)+.95*ease((.29-v)/.23))
+        if rail:
+            draw -= run(q)*2.5*ease((a-.38)/.19)*ease((.714-a)/.082)*ease((v-.107)/.17)*ease((.716-v)/.12)
         draw -= 2.45*ease((q-181.)/52.)*bell((v-.734)/.063)*(1.-.4*ease((a-.65)/.35))
     return q-ease((q-176.55)/(NOSE-176.55))*roll-draw, u*side, 15.+v*(deck-15.)
 
-def rims(k,new):
+def rims(k,new,mouth_shoulder=True):
     c,d,w,h,tilt,power = (NEW if new else OLD)[k]
+    if k==2 and new and mouth_shoulder: power=.24
     s = copysign(1.,c)
     for i in range(1440):
         a = 2*pi*i/1440
@@ -96,7 +99,7 @@ def rims(k,new):
                 y *= .86+.14*p
                 y += .13*(1.-abs(x))**2*(1.-y*y)
         elif k == 2:
-            x *= .924+.076*y
+            x *= .924+.076*y+(.055*bell((y+.35)/.75) if new and mouth_shoulder else 0.)
         elif k == 3:
             x += s*.11*y*(1.-x*x)
             y *= .94+.047*x*s
