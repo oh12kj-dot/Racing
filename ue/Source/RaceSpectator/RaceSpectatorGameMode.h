@@ -476,6 +476,19 @@ private:
     void KeyGaragePrev() { GarageStep(-1); }
     void KeyGarageNext() { GarageStep(1); }
     void GarageAim(float DeltaSeconds);
+    // I: orbit -> driver's seat -> passenger's seat (Road Sport only) -> orbit.
+    int32 GarageView = 0;
+    double GarageSeatYaw = 0., GarageSeatPitch = 0.;
+    void GarageCycleView();
+    void KeyGarageView() { GarageCycleView(); }
+    // L: lit studio room built around the shown car (sun, sky and fog switched off meanwhile).
+    bool bGarageStudio = false;
+    TWeakObjectPtr<AActor> StudioRoom;
+    TArray<TWeakObjectPtr<USceneComponent>> StudioMuted;
+    TArray<TWeakObjectPtr<AActor>> StudioHiddenScenery;
+    void GarageSetStudio(bool bOn);
+    void GaragePlaceStudio();
+    void KeyGarageStudio() { GarageSetStudio(!bGarageStudio); }
 	FVector VenueBaseEye = FVector::ZeroVector;
 	double VenueCameraLift = 0.0;
 	bool bVenueBaseEye = false;

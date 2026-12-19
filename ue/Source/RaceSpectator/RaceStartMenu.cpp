@@ -98,7 +98,7 @@ void SRaceGarageOverlay::Construct(const FArguments&, TFunction<FText()> InTitle
         + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0,0,0,22)
         [
             SNew(SBorder).BorderImage(&Shade).Padding(FMargin(16,8))
-            [Text(TEXT("Left / Right  or  A / D   car        Drag  rotate        Wheel  zoom        Space  auto-rotate        R  reset view        Esc  back to menu"),13,Muted)]
+            [Text(TEXT("Left / Right  or  A / D   car        Drag  rotate        Wheel  zoom        I  seat view        L  studio        Space  auto-rotate        R  reset        Esc  menu"),13,Muted)]
         ]
     ];
 }

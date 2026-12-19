@@ -60,6 +60,16 @@
 #include "HDRHelper.h"
 #include "RaceHdrOutput.h"
 #include "RaceHudAutoHide.h"
+#include "Components/PointLightComponent.h"
+#include "Components/LightComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "Engine/DirectionalLight.h"
+#include "Engine/SkyLight.h"
+#include "Engine/ExponentialHeightFog.h"
+#include "ProceduralMeshComponent.h"
+#include "Components/MeshComponent.h"
+#include "SpectatorBodyMesh.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 
@@ -921,9 +931,11 @@ FText ARaceSpectatorGameMode::GarageTitle() const
 
 FText ARaceSpectatorGameMode::GarageDetail() const
 {
-    return FText::FromString(FString::Printf(TEXT("%d / %d     %s     %s"), GarageIndex+1, GarageSlots.Num(),
+    return FText::FromString(FString::Printf(TEXT("%d / %d     %s     %s     %s"), GarageIndex+1, GarageSlots.Num(),
         bRoadRace ? TEXT("Road Sport") : bFormulaRace ? TEXT("Open-wheel single-seater") : TEXT("Purpose-built GT race car"),
-        bGarageAuto ? TEXT("auto-rotate on") : TEXT("auto-rotate off")));
+        bGarageStudio ? TEXT("studio") : TEXT("track"),
+        GarageView==0 ? (bGarageAuto ? TEXT("orbit / auto-rotate on") : TEXT("orbit / auto-rotate off"))
+            : GarageView==1 ? TEXT("driver's seat") : TEXT("passenger's seat")));
 }
 
 void ARaceSpectatorGameMode::GarageSubject()
@@ -934,6 +946,7 @@ void ARaceSpectatorGameMode::GarageSubject()
     else if (bFormulaRace) FormulaGrid.SetSubject(Slot);
     // GT3 parts are hidden by ApplyPlayback; force one more pass over the cached frame.
     if (FWheelPlayback* Playback = WheelPlaybackByGameMode.Find(this)) Playback->LastFrame = -1;
+    GaragePlaceStudio();
 }
 
 void ARaceSpectatorGameMode::GarageStep(int32 Delta)
@@ -948,6 +961,7 @@ void ARaceSpectatorGameMode::GarageResetView()
 {
     if (!bGarage || SettingsPanel) return;
     GarageYaw = 35.; GaragePitch = 12.; GarageDist = bFormulaRace ? 720. : 820.;
+    GarageView = 0; GarageSeatYaw = GarageSeatPitch = 0.;
     bGarageAuto = true; GarageIdleUntil = 0.;
 }
 
@@ -960,6 +974,13 @@ void ARaceSpectatorGameMode::GarageToggleAuto()
 void ARaceSpectatorGameMode::GarageLook(FVector2D Delta)
 {
     if (!FMath::IsFinite(Delta.X) || !FMath::IsFinite(Delta.Y)) return;
+    if (GarageView != 0)
+    {
+        // Seat views: drag looks around from the seat (right = look right, up = look up).
+        GarageSeatYaw = FMath::Clamp(GarageSeatYaw + Delta.X*.20, -140., 140.);
+        GarageSeatPitch = FMath::Clamp(GarageSeatPitch + Delta.Y*.20, -60., 60.);
+        return;
+    }
     GarageYaw = FMath::Fmod(GarageYaw - Delta.X*.30, 360.);
     GaragePitch = FMath::Clamp(GaragePitch - Delta.Y*.25, 1., 75.);
     GarageIdleUntil = FPlatformTime::Seconds() + 3.;
@@ -968,7 +989,137 @@ void ARaceSpectatorGameMode::GarageLook(FVector2D Delta)
 void ARaceSpectatorGameMode::GarageZoom(float Notches)
 {
     if (!FMath::IsFinite(Notches) || Notches==0.f) return;
-    GarageDist = FMath::Clamp(GarageDist * FMath::Pow(1.12, -static_cast<double>(Notches)), 330., 1500.);
+    if (GarageView != 0) return;
+    GarageDist = FMath::Clamp(GarageDist * FMath::Pow(1.12, -static_cast<double>(Notches)), 330., bGarageStudio ? 1250. : 1500.);
+}
+
+void ARaceSpectatorGameMode::GarageCycleView()
+{
+    if (!bGarage || SettingsPanel) return;
+    // GT3 and Formula cars have a driver's seat only.
+    GarageView = (GarageView + 1) % (bRoadRace ? 3 : 2);
+    GarageSeatYaw = GarageSeatPitch = 0.;
+}
+
+void ARaceSpectatorGameMode::GarageSetStudio(bool bOn)
+{
+    if (!bGarage || SettingsPanel || bGarageStudio==bOn) return;
+    auto* World = GetWorld();
+    if (!World) return;
+    bGarageStudio = bOn;
+    if (bOn)
+    {
+        // Daylight off: the room is lit only by its own lamps.
+        const auto Mute = [this](USceneComponent* C)
+        {
+            if (C && C->IsVisible()) { C->SetVisibility(false); StudioMuted.Add(C); }
+        };
+        for (TActorIterator<ADirectionalLight> It(World); It; ++It) Mute(It->GetLightComponent());
+        for (TActorIterator<ASkyLight> It(World); It; ++It) Mute(It->GetLightComponent());
+        for (TActorIterator<AExponentialHeightFog> It(World); It; ++It) Mute(It->FindComponentByClass<UExponentialHeightFogComponent>());
+        // Hide the circuit (track, walls, stands) so nothing stands inside the room. The shown car's
+        // own parts are small and next to it; everything big or far from it goes.
+        if (GarageSlots.IsValidIndex(GarageIndex) && CarTransforms.IsValidIndex(GarageSlots[GarageIndex]))
+        {
+            const FVector CarAt = CarTransforms[GarageSlots[GarageIndex]].GetLocation();
+            for (TActorIterator<AActor> It(World); It; ++It)
+            {
+                AActor* A = *It;
+                if (A == this || A->IsHidden() || A->IsA<ACineCameraActor>() || A->IsA<APawn>() || A->IsA<AController>()) continue;
+                if (!A->FindComponentByClass<UMeshComponent>()) continue;
+                // Keep the actor when one of its own meshes is small and beside the car (the car's body,
+                // wheels and cabin parts); venue actors are made of large or distant meshes.
+                bool bCarPart = false;
+                TArray<UMeshComponent*> Meshes;
+                A->GetComponents<UMeshComponent>(Meshes);
+                for (const UMeshComponent* M : Meshes)
+                    if (M->IsVisible() && M->Bounds.SphereRadius < 700. && FVector::Dist(M->Bounds.Origin, CarAt) < 700.) { bCarPart = true; break; }
+                if (bCarPart) continue;
+                A->SetActorHiddenInGame(true);
+                StudioHiddenScenery.Add(A);
+            }
+        }
+        auto* Room = World->SpawnActor<AActor>();
+        auto* Root = NewObject<USceneComponent>(Room);
+        Room->SetRootComponent(Root);
+        Root->SetMobility(EComponentMobility::Movable);
+        Root->RegisterComponent();
+        // Local frame: +X car forward, +Y right, +Z up, origin on the floor under the car.
+        using namespace SpectatorBody;
+        FMesh Shell;
+        const double HX = 1700., HY = 1500., H = 780.;
+        const auto Quad = [&Shell](FVector A, FVector B, FVector C, FVector D, FVector N, FColor Col)
+        {
+            const int32 F = Shell.P.Num();
+            for (const FVector& V : {A, B, C, D}) Shell.Vertex(V, N, Col);
+            Shell.Tri(F, F+1, F+2); Shell.Tri(F, F+2, F+3);
+        };
+        const FColor Floor(150,152,156,74), Wall(96,99,104,74), Ceil(118,120,124,74), Band(38,40,44,74);
+        Quad({-HX,-HY,0},{HX,-HY,0},{HX,HY,0},{-HX,HY,0},FVector::UpVector,Floor);
+        Quad({-HX,-HY,H},{-HX,HY,H},{HX,HY,H},{HX,-HY,H},-FVector::UpVector,Ceil);
+        Quad({HX,-HY,0},{HX,-HY,H},{HX,HY,H},{HX,HY,0},-FVector::ForwardVector,Wall);
+        Quad({-HX,-HY,0},{-HX,HY,0},{-HX,HY,H},{-HX,-HY,H},FVector::ForwardVector,Wall);
+        Quad({-HX,HY,0},{HX,HY,0},{HX,HY,H},{-HX,HY,H},-FVector::RightVector,Wall);
+        Quad({-HX,-HY,0},{-HX,-HY,H},{HX,-HY,H},{HX,-HY,0},FVector::RightVector,Wall);
+        // Dark skirting band and a turntable disc under the car.
+        Quad({HX-1,-HY,0},{HX-1,-HY,60},{HX-1,HY,60},{HX-1,HY,0},-FVector::ForwardVector,Band);
+        Quad({-HX+1,-HY,0},{-HX+1,HY,0},{-HX+1,HY,60},{-HX+1,-HY,60},FVector::ForwardVector,Band);
+        Quad({-HX,HY-1,0},{HX,HY-1,0},{HX,HY-1,60},{-HX,HY-1,60},-FVector::RightVector,Band);
+        Quad({-HX,-HY+1,0},{-HX,-HY+1,60},{HX,-HY+1,60},{HX,-HY+1,0},FVector::RightVector,Band);
+        {
+            const int32 C0 = Shell.P.Num();
+            Shell.Vertex({0,0,1.2},FVector::UpVector,FColor(60,62,66,74));
+            for (int32 K=0;K<48;++K)
+            {
+                const double A = 2.*PI*K/48.;
+                Shell.Vertex({620.*FMath::Cos(A),620.*FMath::Sin(A),1.2},FVector::UpVector,FColor(60,62,66,74));
+            }
+            for (int32 K=0;K<48;++K) Shell.Tri(C0, C0+1+K, C0+1+(K+1)%48);
+        }
+        if (auto* Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Spike/Materials/M_GT3CabinStable.M_GT3CabinStable")))
+        {
+            if (auto* Mesh = Shell.Install(Room, Material)) Mesh->SetCastShadow(true);
+        }
+        float StudioCd = 400.f;
+        FParse::Value(FCommandLine::Get(), TEXT("SimAppStudioCd="), StudioCd);
+        const FVector Lamps[] = {{-700,-650,H-40},{700,-650,H-40},{-700,650,H-40},{700,650,H-40},{0,0,H-40}};
+        for (const FVector& At : Lamps)
+        {
+            auto* L = NewObject<UPointLightComponent>(Room);
+            L->SetupAttachment(Root);
+            L->SetMobility(EComponentMobility::Movable);
+            L->SetRelativeLocation(At);
+            L->SetIntensityUnits(ELightUnits::Candelas);
+            L->SetIntensity(StudioCd * (At.X==0. ? 1.5f : 1.f));
+            L->SetAttenuationRadius(3600.f);
+            L->SetSourceRadius(60.f);
+            L->SetLightColor(FLinearColor(1.f,.97f,.92f));
+            L->SetCastShadows(true);
+            Room->AddInstanceComponent(L);
+            L->RegisterComponent();
+        }
+        StudioRoom = Room;
+        GaragePlaceStudio();
+    }
+    else
+    {
+        if (auto* Room = StudioRoom.Get()) Room->Destroy();
+        StudioRoom.Reset();
+        for (const auto& A : StudioHiddenScenery) if (auto* P = A.Get()) P->SetActorHiddenInGame(false);
+        StudioHiddenScenery.Reset();
+        for (const auto& C : StudioMuted) if (auto* P = C.Get()) P->SetVisibility(true);
+        StudioMuted.Reset();
+    }
+}
+
+void ARaceSpectatorGameMode::GaragePlaceStudio()
+{
+    auto* Room = StudioRoom.Get();
+    if (!Room || !GarageSlots.IsValidIndex(GarageIndex) || !CarTransforms.IsValidIndex(GarageSlots[GarageIndex])) return;
+    const FTransform& Body = CarTransforms[GarageSlots[GarageIndex]];
+    const double Yaw = Body.GetRotation().Rotator().Yaw;
+    // The body origin sits at the axle line near the ground, the same height the tyres touch.
+    Room->SetActorLocationAndRotation(FVector(Body.GetLocation().X, Body.GetLocation().Y, Body.GetLocation().Z + 1.), FRotator(0., Yaw, 0.));
 }
 
 void ARaceSpectatorGameMode::GarageAim(float DeltaSeconds)
@@ -977,6 +1128,24 @@ void ARaceSpectatorGameMode::GarageAim(float DeltaSeconds)
     if (bGarageAuto && FPlatformTime::Seconds() >= GarageIdleUntil)
         GarageYaw = FMath::Fmod(GarageYaw + DeltaSeconds*16., 360.);
     const FTransform& Body = CarTransforms[GarageSlots[GarageIndex]];
+    if (GarageView != 0)
+    {
+        FVector SeatEye, SeatTarget;
+        const int32 Slot = GarageSlots[GarageIndex];
+        const bool bOk = bRoadRace ? FRoadCarGrid::View(Slot, GarageView==2, SeatEye, SeatTarget)
+            : bFormulaRace ? FFormulaGrid::View(SeatEye, SeatTarget) : GT3Cockpit.View(Slot, SeatEye, SeatTarget);
+        if (bOk)
+        {
+            FRotator Look = (SeatTarget - SeatEye).Rotation();
+            Look.Yaw = FMath::UnwindDegrees(Look.Yaw + GarageSeatYaw);
+            Look.Pitch = FMath::Clamp(Look.Pitch + GarageSeatPitch, -68., 63.);
+            CamLoc = Body.TransformPosition(SeatEye);
+            CamRot = Body.TransformRotation(Look.Quaternion()).Rotator();
+            CamFocal = 15.4f;
+            return;
+        }
+        GarageView = 0;
+    }
     // The body's local frame (+X forward, +Y right, +Z up); yaw 0 looks at the nose.
     const FVector Target(bFormulaRace ? 10. : 0., 0., bFormulaRace ? 48. : 62.);
     const double Yaw = FMath::DegreesToRadians(GarageYaw), Pitch = FMath::DegreesToRadians(GaragePitch);
@@ -2362,6 +2531,8 @@ void ARaceSpectatorGameMode::BindKeys()
 		InputComponent->BindKey(EKeys::D, IE_Pressed, this, &ARaceSpectatorGameMode::KeyGarageNext);
 		InputComponent->BindKey(EKeys::SpaceBar, IE_Pressed, this, &ARaceSpectatorGameMode::GarageToggleAuto);
 		InputComponent->BindKey(EKeys::R, IE_Pressed, this, &ARaceSpectatorGameMode::GarageResetView);
+		InputComponent->BindKey(EKeys::I, IE_Pressed, this, &ARaceSpectatorGameMode::KeyGarageView);
+		InputComponent->BindKey(EKeys::L, IE_Pressed, this, &ARaceSpectatorGameMode::KeyGarageStudio);
 		InputComponent->BindKey(EKeys::F8, IE_Pressed, this, &ARaceSpectatorGameMode::ToggleSettings);
 		InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ARaceSpectatorGameMode::HandleEscape);
 		InputComponent->BindAxisKey(EKeys::MouseX, this, &ARaceSpectatorGameMode::CabinMouseX);
