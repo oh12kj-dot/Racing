@@ -810,6 +810,12 @@ void ARaceSpectatorGameMode::TickStartMenu()
 	if (PendingMenuLaps)
 	{
 		const uint32 Laps = PendingMenuLaps;
+		if (bGarage)
+		{
+			// The race build below blocks for seconds: put the loading card on screen first.
+			if (!LoadingOverlay.IsValid()) { ShowLoading(bTestDrive ? TEXT("Test drive") : TEXT("Garage")); LoadingHoldFrames = 3; return; }
+			if (LoadingHoldFrames > 0) { --LoadingHoldFrames; return; }
+		}
 		bWaitingForRaceChoice = false;
 		RemoveStartMenu();
 		if (FSlateApplication::IsInitialized()) FSlateApplication::Get().SetAllUserFocusToGameViewport();
@@ -1029,6 +1035,23 @@ void ARaceSpectatorGameMode::GarageZoom(float Notches)
     if (!FMath::IsFinite(Notches) || Notches==0.f) return;
     if (GarageView != 0) return;
     GarageDist = FMath::Clamp(GarageDist * FMath::Pow(1.12, -static_cast<double>(Notches)), 330., bGarageStudio ? 1250. : 1500.);
+}
+
+void ARaceSpectatorGameMode::ShowLoading(const TCHAR* Subtitle)
+{
+    if (LoadingOverlay.IsValid()) return;
+    auto* World = GetWorld();
+    if (!World || !World->GetGameViewport()) return;
+    SAssignNew(LoadingOverlay, SRaceLoadingOverlay, FString(Subtitle));
+    World->GetGameViewport()->AddViewportWidgetContent(LoadingOverlay.ToSharedRef(), 100);
+    LoadingShownFrames = 0;
+}
+
+void ARaceSpectatorGameMode::HideLoading()
+{
+    if (!LoadingOverlay.IsValid()) return;
+    if (GEngine && GEngine->GameViewport) GEngine->GameViewport->RemoveViewportWidgetContent(LoadingOverlay.ToSharedRef());
+    LoadingOverlay.Reset();
 }
 
 void ARaceSpectatorGameMode::GarageReload(bool bDrive)
@@ -2022,8 +2045,26 @@ void ARaceSpectatorGameMode::ApplyLiveries()
 void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+    if (bGarage)
+    {
+        if (!LoadingOverlay.IsValid() && LoadingShownFrames == 0 && !GarageOverlay.IsValid()) { ShowLoading(bTestDrive ? TEXT("Test drive") : TEXT("Garage")); LoadingHoldFrames = 3; }
+        if (LoadingOverlay.IsValid() && GarageOverlay.IsValid() && GarageReloadOptions.IsEmpty()
+            && Recording && Recording->NumPublished() > 0 && ++LoadingShownFrames > 20)
+        {
+            HideLoading();
+            LoadingShownFrames = -1; // done: never show again in this world
+        }
+    }
     if(!GarageReloadOptions.IsEmpty())
     {
+        // Draw the loading card first: the level load below blocks, and the last drawn frame stays up.
+        if (!LoadingOverlay.IsValid())
+        {
+            ShowLoading(bTestDrive || GarageReloadOptions.Contains(TEXT("TestDrive=1")) ? TEXT("Test drive") : TEXT("Garage"));
+            LoadingHoldFrames = 3;
+            return;
+        }
+        if (LoadingHoldFrames > 0) { --LoadingHoldFrames; return; }
         const FString Options=MoveTemp(GarageReloadOptions);
         GarageReloadOptions.Reset();
         const FString Map=UGameplayStatics::GetCurrentLevelName(this,true);
@@ -4051,6 +4092,13 @@ void ARaceSpectatorGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
     if(SettingsPanel) CloseSettings(false);
     RaceAudio.Stop();
     PitCrew.Stop();
+    if (GEngine && GEngine->GameViewport && GarageOverlay.IsValid())
+    {
+        // Its text lambdas capture this game mode: leaving it up across a level reload crashes in Prepass.
+        GEngine->GameViewport->RemoveViewportWidgetContent(GarageOverlay.ToSharedRef());
+    }
+    GarageOverlay.Reset();
+    HideLoading(); // the next world draws its own card from its first tick
 	WheelPlaybackByGameMode.Remove(this);
 	RemoveStartMenu();
 	RemoveBroadcastIntro();

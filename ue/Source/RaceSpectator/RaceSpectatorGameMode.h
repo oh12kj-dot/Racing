@@ -36,6 +36,7 @@ class SRaceStartMenu;
 class SRaceBroadcastIntro;
 class SRaceMenuReturnPrompt;
 class SRaceGarageOverlay;
+class SRaceLoadingOverlay;
 class SRaceSettings;
 
 /**
@@ -463,6 +464,11 @@ private:
     double GarageIdleUntil = 0.;     // wall time until which auto-rotate stays off after a drag
     bool bGarageAuto = true;
     TSharedPtr<SRaceGarageOverlay> GarageOverlay;
+    TSharedPtr<SRaceLoadingOverlay> LoadingOverlay;
+    int32 LoadingHoldFrames = 0;     // frames the card must be drawn before a blocking load starts
+    int32 LoadingShownFrames = 0;    // frames since the garage / drive became playable
+    void ShowLoading(const TCHAR* Subtitle);
+    void HideLoading();
     void GarageBegin();
     void GarageStep(int32 Delta);
     void GarageSubject();

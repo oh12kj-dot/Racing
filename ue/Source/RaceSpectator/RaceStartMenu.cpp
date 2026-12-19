@@ -103,6 +103,49 @@ void SRaceGarageOverlay::Construct(const FArguments&, TFunction<FText()> InTitle
     ];
 }
 
+void SRaceLoadingOverlay::Construct(const FArguments&, FString InSubtitle)
+{
+    static const FSlateColorBrush Back(FLinearColor(0.012f,0.016f,0.022f,1.f));
+    static const FSlateColorBrush Track(FLinearColor(0.12f,0.14f,0.17f,1.f));
+    static const FSlateColorBrush Fill(FLinearColor(0.67f,0.97f,0.42f,1.f));
+    // Visible but never takes input: the load must not swallow the Esc / Enter that follows.
+    SetVisibility(EVisibility::HitTestInvisible);
+    const double Start = FPlatformTime::Seconds();
+    ChildSlot
+    [
+        SNew(SBorder).BorderImage(&Back).Padding(0)
+        [
+            SNew(SVerticalBox)
+            + SVerticalBox::Slot().FillHeight(1.f)
+            + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+            [Text(TEXT("LOADING"),34,Paper,true)]
+            + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0,8,0,0)
+            [Text(*InSubtitle,15,Muted)]
+            + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0,26,0,0)
+            [
+                SNew(SBox).WidthOverride(360.f).HeightOverride(4.f).Clipping(EWidgetClipping::ClipToBounds)
+                [
+                    SNew(SBorder).BorderImage(&Track).Padding(0)
+                    [
+                        // A looping sweep: the real load is one blocking call, so progress is not measurable.
+                        SNew(SBox).HAlign(HAlign_Left).WidthOverride(360.f)
+                        [
+                            SNew(SBorder).BorderImage(&Fill).Padding(0)
+                            .RenderTransform_Lambda([Start]()
+                            {
+                                const double T = FMath::Fmod(FPlatformTime::Seconds() - Start, 1.4) / 1.4;
+                                return FSlateRenderTransform(FVector2D(-360. + 720. * T, 0.));
+                            })
+                            [SNew(SBox).WidthOverride(120.f).HeightOverride(4.f)]
+                        ]
+                    ]
+                ]
+            ]
+            + SVerticalBox::Slot().FillHeight(1.f)
+        ]
+    ];
+}
+
 void SRaceMenuReturnPrompt::Choose(bool bReturn)
 {
     auto Hold=SharedThis(this);
