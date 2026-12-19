@@ -1,7 +1,7 @@
 # HANDOFF.md — 現在状態
 
 ## ライブ映像比較 1〜7（2026-12-19、作業中）
-- 配布（2026-12-19、ユーザー指示）: `dist/RaceSpectator` = `dc6ba177`（ブランチ `release/merged-1219`）。`fix/broadcast-improvements-d3`（`519a0381`）に既存ドア・ボンネットのゼッケン見直し（`4b21ccbd`）を統合し、屋根番号・ボンネット／リア縞・キャビン外殻塗装を削除。雨天ガラスの水滴と濡れ塗装は維持。起動確認 exit 0、晴雨の画像で番号を確認（`build/number-panel-1219/target/final_check/`）。ロールバック `dist/RaceSpectator-rollback-519a0381-20261219`。master 未統合。未配布: 遠景の建物（`build/photoreal-current-1219` 未コミット、性能比較は GPU 競合で無効）、会場静的化（試験モードのみ、信号・性能未確認）。
+- 配布（2026-12-19、ユーザー指示「他セッションの未反映も含めて…配布版まで」）: `dist/RaceSpectator` = `3c048e1f`、master 統合・push 済み。内容: 放送改善 1〜7（`fix/broadcast-improvements-d3`）＋既存ゼッケン見直し（`4b21ccbd`、屋根番号・追加縞・キャビン外殻塗装は削除）＋雨天ガラス水滴・濡れ塗装＋遠景の集落（22棟、地形高と見通し判定、`-SimAppNoRidges` で無効）＋会場静的化の試作（`-SimAppFacilityStaticPrototype` 指定時のみ、既定は従来表示。アセットは ue/Content 内で git 管理外）。`cargo test --release`: 72 スイート合格、`paired_handover_keeps_a_real_shoulder_open` のみ失敗（既存、Rust は master と同一）。起動確認 exit 0、遠景・ゼッケンは画像で確認（`build/number-panel-1219/target/far_check/`、`final_check/`）。ロールバック `dist/RaceSpectator-rollback-dc6ba177-20261219`。未反映で残したもの: 12/18 の sim-driver 研究用作業ツリー（`r-*`、`racing-sol-*` 等、凍結クレートへの未検証変更。master へは入れない）、`dot/astra62-*`・`dot/zr1-*` の車体 QA 候補ブランチ、`t3/optimize-crowd-animation*`。遠景・雨天の GPU 時間差は競合で未確定。
 - 項目1〜7は作業ブランチ `fix/broadcast-improvements-d3` にコミット済み（項目6 `6e287bc9`、項目7 `3e8f24ed`）。master 統合と配布版（`dist/RaceSpectator`）への反映は未実施。
 - 項目6の車内カメラは晴雨・5車種を撮影し、確認範囲で屋根番号の裏写りや追加の室内側水滴なし。証拠 `target/car-livery-1219/cabin-review/`。独立レビューの残件は車内と雨天性能を確認した。
 - 雨天性能はGPU競合を記録して除外した後、各2本の有効な比較で GPU p95 は基準 17.60/17.17 ms、変更後 18.11/17.68 ms。平均差約0.5 msの有意性は未確定。記録は `docs/evidence/car-livery/rain-perf/`。実写との新たな照合も未実施。
