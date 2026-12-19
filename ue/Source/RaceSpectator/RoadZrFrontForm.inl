@@ -1,7 +1,7 @@
     // The forward tip and carrier are refitted across three wheel-based
     // views of the same ZTK. The light seat crosses the former rectangular
     // hood/fender partition, so both pressed ends must share these stations.
-    struct FZrFrontRow { double X,Inner,Outer,InnerDz=0.,OuterDz=0.; };
+    struct FZrFrontRow { double X,Inner,Outer,InnerDz,OuterDz; };
     inline static constexpr FZrFrontRow ZrFrontLightRows[]={
         {146.0,.895,.895},{149.8,.837,.913},{155.5,.791,.930},
         {163.,.728,.936},{172.,.670,.929,-2.2,-3.4},{180.,.646,.852,-4.4,-5.2},

@@ -59,6 +59,23 @@ static FVector ZrShoulderDie(double Q,double U,double V)
     const double Weight=Ease((Q-219.)/12.7)*WT*WH;
     return FVector(At.X,FMath::Sign(U)*At.Y,At.Z)*Weight;
 }
+// Same-car painted/black rail profiles at six heights in three views.
+// The first shoulder die matched its extrema but dished the middle wall
+// backwards 3-4 cm. Fair the entire sidewall into the arch/side press,
+// not only its visible lip. Positive Y below means towards vehicle centre.
+struct FZrSideDraw { double X,Forward,In; };
+static FVector ZrSideReturn(double Q,double U,double V)
+{
+    const double A=FMath::Abs(U);
+    if(Q<=173.6 || A<=.74) return FVector(0.,0.,0.);
+    const double T=(V-ZrFloorV(A))/(ZrBrowV(A)-ZrFloorV(A));
+    if(T<=0. || T>=.75) return FVector(0.,0.,0.);
+    constexpr FZrSideDraw Stations[]={{0.,0.,0.},{.14,2.49,.12},
+        {.30,3.42,.34},{.50,3.81,.34},{.65,1.28,.12},{.75,0.,0.},{1.,0.,0.}};
+    const BodyBuck::TStation<FZrSideDraw> P(Stations,UE_ARRAY_COUNT(Stations),T);
+    const double W=Ease((Q-173.6)/(231.7-173.6))*Ease((A-.74)/.14);
+    return FVector(P.Read(&FZrSideDraw::Forward),-FMath::Sign(U)*P.Read(&FZrSideDraw::In),0.)*W;
+}
 FVector ZrMouth(double A,double T) const
 {
     const double U=A*ZrPortU(T);
@@ -95,6 +112,24 @@ void ZrCheekPress(double S)
             return ZrCheekSkin(S,T,C==0?H*R:FMath::Lerp(R,1.,H));
         },Paint);
     }
+}
+FVector ZrImpactBlock(double A,double T) const
+{
+    const double W=1.-Ease((FMath::Abs(A)-.447)/.237);
+    const double RootH=1.-.135*(.57+.43*Ease((.76-FMath::Abs(A))/.30));
+    const FVector Upper=ZrMouth(A,RootH)-X*1.05;
+    const double Fold=1.-Ease((FMath::Abs(A)-.48)/.20);
+    return Upper-X*(W*(5.20*T+1.1*T*T)+T*.1)-Z*(W*(7.95*T+1.15*T*T))
+           -X*(.125*Fold*FMath::Sin(UE_DOUBLE_PI*T));
+}
+FVector ZrCrossVane(double A,double Theta) const
+{
+    // Recess to the measured impact block at centre; keep each outboard
+    // fin tip on its existing vane at the measured longitudinal station.
+    const double H=.44+.23*Sq(A);
+    const double Return=7.8*(1.-Ease((FMath::Abs(A)-.28)/.324));
+    return ZrMouth(A,H)-X*(Return+2.95+2.65*FMath::Cos(Theta))
+         +Z*(.76*FMath::Sin(Theta));
 }
 void ZrFrontFascia()
 {
@@ -135,6 +170,17 @@ void ZrFrontFascia()
         const double H=1.-.135*(.57+.43*Ease((.76-FMath::Abs(A))/.30))*V;
         return ZrMouth(A,H)-X*(.30+.75*V)+Z*(-.10*(1.-V));
     },DuctTrim);
+    // The radiator impact block under the centre brow is opaque and
+    // continues down behind the grille carrier. A thin top ribbon with air
+    // beneath it left open sky between the nose and the transverse vane in
+    // profile. The real block progressively retreats going down and out,
+    // opening the side radiator rather than sealing it with a flat card.
+    for(int32 I=0;I<3;++I) {
+        M.Patch(4,71,[&](int J,int K){
+            const double A=.684*(K/35.-1.),T=1.-(I+J/3.)/3.;
+            return ZrImpactBlock(A,T);
+        },I==2?Carbon:DuctTrim);
+    }
     // The core fins and open hex webs are separate from the vane. Side
     // cooling packets are densely slatted; the centre has coarse hex cells.
     for(double S:{-1.,1.}) {
@@ -157,11 +203,7 @@ void ZrFrontFascia()
     }
     // Across-car aero vane, deep and tapered. It ties into the outboard
     // radiator cheeks but does not turn into a body-colour pillar above it.
-    M.Skin(49,10,[&](int K,double Theta){
-        const double A=K/24.-1., H=.44+.23*Sq(A);
-        return ZrMouth(A,H)-X*(2.95+2.65*FMath::Cos(Theta))
-             +Z*(.76*FMath::Sin(Theta));
-    },Carbon);
+    M.Skin(49,10,[&](int K,double Theta){return ZrCrossVane(K/24.-1.,Theta);},Carbon);
     // Two formed, asymmetrical triangular buttresses. The exposed ridge
     // runs OUT as it rises and back into the vane; the foot grows broad
     // in depth and cross-section. Section joins are closed without decals.

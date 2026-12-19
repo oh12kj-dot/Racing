@@ -96,18 +96,27 @@ struct FGmRoadCoach
         const double OuterLamp=Zr&&ZrLensSaddle>1.e-7?ZrLampBounds(PressQ).Y:0.;
         const double ZrOuterCollar=Zr&&ZrLensSaddle>1.e-7?
             ZrDeckRelief(PressQ,222.,30.)*ZrDeckRelief(FMath::Abs(PressU),OuterLamp+.16,.16):0.;
+        // On the real ZTK the front closure stays nearly level *across* the
+        // car. The steep two valleys came from carrying the lamp die through
+        // the entire hood. Keep the measured aperture unchanged; fade back
+        // to the shallow centre stamping before the inner optical boundary.
+        double LidWeight=1.;
+        if(Zr && ZrDish>1.e-7 && ZrCentreCollar>0.) {
+            const double Gap=ZrLampBounds(PressQ).X-FMath::Abs(PressU);
+            LidWeight-=(.86-.16*Ease(FMath::Abs(PressU)/.32))*Ease(Gap/.202);
+        }
         return V-4.3*Sq(Sq(A))+(Zr?4.4:1.8)*Arch*Bell((A-.82)/.22)
-            +(Front?Hood:0.)-ZrDish*ZrCentreCollar-ZrLensSaddle*ZrOuterCollar;
+            +(Front?Hood:0.)-ZrDish*ZrCentreCollar*LidWeight-ZrLensSaddle*ZrOuterCollar;
     }
     double DeckZ(double Q,double U) const { return DeckZ(Q,U,Q,U); }
     #include "RoadZr1Fascia.inl"
-    FVector Skin(double Q,double U,double V) const
+    FVector PressedBase(double Q,double U,double V) const
     {
         // The face, wing and bonnet are samples of the same rounded end
         // volume. A flat face joined to the deck at a hard normal change
         // read as one wide horizontal glued seam, especially in daylight.
         const FPress Die=Zr?FPress{20.8,19.2,.206,.109,.145}:FPress{15.7,18.6,.157,.095,.143};
-        const double PressQ=Q, PressU=U;
+        const double PressQ=Q, PressU=U, PressV=V;
         RollEdge(Q>0.?Nose:Tail,Die,.061,Q,U,V);
         const Station F=Body(Q);
         const double A=FMath::Abs(U),T=FMath::Abs(Q);
@@ -133,7 +142,27 @@ struct FGmRoadCoach
         const double CapDrop=Ztk?ZrPressRun(Q)*Sq(V)*(9.7-6.9*Ease(A/.91)):0.;
         const double Seat=(Ztk && V>.63)?V*Ease((V-.63)/.28)*ZrCarrierCorrection(PressQ,PressU):0.;
         const FVector Form(Q-Draw,U*Side,FMath::Lerp(Bottom(),DeckZ(Q,U,PressQ,PressU),V+Rise)-CapDrop+Seat);
-        return Ztk ? Form+ZrShoulderDie(Q,U,V) : Form;
+        return Ztk ? Form+ZrShoulderDie(Q,U,V)+ZrSideReturn(PressQ,PressU,PressV) : Form;
+    }
+    FVector Skin(double Q,double U,double V) const
+    {
+        const FVector P=PressedBase(Q,U,V);
+        if(!Zr || GmR8PhotoControl() || Q<=169. || Q>=229. || V<=.68) return P;
+        const double A=FMath::Abs(U), Lip=ZrLampBounds(Q).Y;
+        if(A<=Lip || A>=1.) return P;
+        // Hermite fairing joins the physical optical seat to the arch
+        // flange. Both endpoint heights and tangents are the original
+        // skin's: no extra part, overlap or sharp ring around the light.
+        constexpr double D=.0007;
+        const double Span=1.-Lip, T=(A-Lip)/Span, U0=1.-T;
+        const double Z0=PressedBase(Q,Lip,1.).Z, Z1=PressedBase(Q,1.,1.).Z;
+        const double M0=(PressedBase(Q,Lip+D,1.).Z-Z0)*Span/D;
+        const double M1=(Z1-PressedBase(Q,1.-D,1.).Z)*Span/D;
+        const double DZ=Z1-Z0;
+        const double Fair=Z0+DZ*T+(M0-DZ)*T*Sq(U0)+(DZ-M1)*Sq(T)*U0;
+        const double ZBase=V>=1.?P.Z:PressedBase(Q,A,1.).Z;
+        const double W=Ease((Q-169.)/12.)*(1.-Ease((Q-217.)/12.))*V*Ease((V-.68)/.32);
+        return P+Z*((Fair-ZBase)*W);
     }
     template<class F>
     void Surface(FMesh& D,EPressFace Face,int R,int C,F At,FColor Color,bool Loop=false)
