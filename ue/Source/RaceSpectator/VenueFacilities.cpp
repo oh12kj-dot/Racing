@@ -292,6 +292,8 @@ namespace
 #include "VenueLocalLandmarks.inl"
 #include "VenueFlagPosts.inl"
 #include "VenueTracksideProps.inl"
+#include "VenueEventLandmarks.inl"
+#include "VenueEventBridge.inl"
 
     // Foundations which can accommodate the difference between the road grade
     // and visual terrain without changing the existing pit footprint.
@@ -748,8 +750,10 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
         const bool bTerrace=ApproachTerrace(Track,Scene,Batch);
         const int32 Boards=FinalExitBoards(Track,Scene,Batch);
         const bool bScreen=MidSectorScreen(Track,Scene,Batch);
-        UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP venue landmarks terrace=%d boards=%d screen=%d covered_approaches=2"),
-            int32(bTerrace),Boards,int32(bScreen));
+        const int32 Events=BuildEventLandmarks(Track,Scene,Batch);
+        const bool bBridge=MidSectorServiceBridge(Track,Scene,Batch);
+        UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP venue landmarks terrace=%d boards=%d screen=%d events=%d bridge=%d covered_approaches=2"),
+            int32(bTerrace),Boards,int32(bScreen),Events,int32(bBridge));
     }
 
     // Fingerprint the actual fixed geometry, including all source-dependent
