@@ -904,8 +904,8 @@ struct FGmRoadCoach
         if(Zr)
         {
             Bumper(true,{0.,.11,.91,1.},{-1.,-.568,.568,1.},
-                {{-.780,.518,.173,.263,-.34,.46,0},{0.,.466,.551,.320,0.,.46,0},
-                 {.780,.518,.173,.263,.34,.46,0}});
+                {{-.800,.400,.150,.215,-.34,.46,0},{0.,.372,.550,.240,0.,.46,0},
+                 {.800,.400,.150,.215,.34,.46,0}});
             // The broad C8 rear heat outlets cannot share the light-pair
             // separator: its old 0.61 cut fell through the hole, folding
             // the surrounding face. Partition each row by its own ports.
@@ -1067,7 +1067,7 @@ inline FMesh GmRoadReadout(int Gear,int Band,bool Zr)
             Bar(U,V,U+.65*FMath::Sin(T),V+.63*FMath::Cos(T),.14,Hot);
         }
     }
-    static constexpr int Bits[10]={63,6,91,79,102,109,125,7,127,111};
+    static constexpr int Bits[10]={84,6,91,79,102,109,125,7,127,111};
     const int V=Bits[FMath::Clamp(Gear,0,9)];
     auto Segment=[&](int Bit,double A,double B,double D,double E) {
         Bar(A,B,D,E,.35,V&Bit?Pixel:Screen);

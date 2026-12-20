@@ -5,6 +5,19 @@
 
 # HANDOFF.md — 現在状態
 
+## 車両フォトリアル化（2026-12-19、未完了）
+
+- 2026-12-20: 全13車にエンブレム追加（`RoadEmblems.h`、`-SimAppNoEmblems` で無効）。R8 ウイングを厚く修正。実車比較ボード `target/board_A.png` / `board_B.png`（生成: `target/board.py`、写真: `refs/`、未追跡）。
+- 残る差: ZR1（C8 のミッドシップ形状・前面）、DB11/MC20（ガラス・面の丸さ）、GT-R/Civic/Camaro の前面、塗装反射。FPS/メモリ・走行中確認・独立レビューは未実施。
+- 既知: 側面ショット撮影で Camaro が一度だけ GPU 側アサートで落ちた（再実行 2/2 で再現せず）。
+- 全車種が対象。完成画像を共有するまで配布版に反映しない。候補ツリー `build/photoreal-garage-candidate`、ブランチ `art/photoreal-garage-candidate`、基点 `cf5bc837`。元の `pacu` は開始時 HEAD `dbb214b195f629be80998008bad910f66e18fb90` でクリーン。別セッション `capricorn` の未コミット変更には触れない。
+- ROAD 13車種は `docs/road-class.md`、架空GT3は `docs/gt3-groundup-plan.md`、架空Formulaもガレージに含まれる。実車との対応と資料不足を区別する。
+- 候補の `ue/Content` は別作業ツリーからコピー済み（Git管理外）。`cargo build --release -p sim-ffi` と `tools/ue_build/build_app.ps1` は成功。GR Supraの公式カタログを `target/grsupra-2025-toyota.pdf` に保存。写真の多くは3.0 Premiumで、3.0との内装素材の差に注意。
+- 並行セッションのShippingアプリが動作中、候補のガレージにビデオメモリ不足の表示が出た。撮影・性能比較には使用不可。自分の検証プロセスは終了し、他セッションは停止していない。実車画像の全方向収集、車両修正、比較、走行・リプレイ・室内・性能の検証、レビューは未完了。
+- 再開時はGPU競合が解消したことを確認してガレージ撮影を再実行し、`SimAppOut` と `abslog` には絶対パスを指定する。車種ごとに年式・仕様と写真を照合し、検証後は必要な独立レビューを受ける。変更は検証後に自分のファイルだけコミットする。
+- 2026-12-20 進捗（HEAD f098b522）: Supra中央吹出口＋ハザード枠、Supra円形タコメーター（目盛り・数字0-7・赤ゾーン）、全13車の中立表示を「0」→「n」。QA引数 `-SimAppGarageSeatPitch`（座席視点の角度）追加。ダッシュ上面の明るさはスタジオ照明が主因（BaseColor 66→通常160、マテリアル側の空光項は約15%）でモデル変更なし。VRAM警告は並行アプリ停止後の再撮影（`target/roster-ext-v1`）で再現せず。全車の運転席・助手席は `target/roster-interior-v1/sheet_*.png`、外観は `target/roster-ext-v1/sheet_ext.png`。
+- 未完了: 他12車の公式資料との照合（資料未収集）、Supra以外のメーター形状（Z/Mustang/M2等は汎用の左右ダイヤルのまま）、走行中・リプレイ・FPS/メモリ計測、速度デジタル表示、Supra後部の波打つ反射（過去の診断では照明起因の疑い、未確定）。
+
 ## ガレージ（各車の360度ビューア、2026-12-19、ブランチ `oh12kj-dot/capricorn`、未配布）
 - スタートメニューの「GARAGE [V]」（選択中のクラス: GT3 24台／Formula 24台／Road Sport 13車種）。停止したグリッドの1台だけを表示し、軌道カメラで回す。左右キーか A/D で車を切替（循環）、ドラッグで回転、ホイールでズーム、Space で自動回転、R で視点リセット、Esc でメニューへ戻る（確認なし）。HUD・実況・レース進行は無効（`bPaused` 固定）。
 - 実装: `RaceSpectatorGameMode.*` の `bGarage`/`GarageBegin`/`GarageAim`（`AimCamera` 内で上書き）、`BindKeys` はガレージ用キーだけ、`FFormulaGrid::SetSubject`、Road は既存の `SetPhotoSubject`、GT3 は `ApplyPlayback` の部品非表示。表示は `SRaceGarageOverlay`（`RaceStartMenu.*`）。レース本体（Rust・凍結クレート）は未変更。

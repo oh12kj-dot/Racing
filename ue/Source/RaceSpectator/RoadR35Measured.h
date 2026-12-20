@@ -38,7 +38,9 @@ inline FVector Correction(double U,double V)
     FVector D(0.,0.,0.);
     for(const auto& K:Land)
         D+=K.Delta*FMath::Exp(-Sq(A-K.U)/.0961-Sq(V-K.V)/.1156);
-    return FVector(D.X,FMath::Sign(U)*D.Y*Ease(A/.2),D.Z)*Fade;
+    // The landmark fit dented the nose (GT-R front corner, 2026-12-20 evidence: scale 1 crumpled, 0 smooth). Default off; -SimAppR35CorrScale=<f> restores it.
+    static const double QaScale=[]{ double V=0.; FParse::Value(FCommandLine::Get(),TEXT("SimAppR35CorrScale="),V); return V; }();
+    return FVector(D.X,FMath::Sign(U)*D.Y*Ease(A/.2),D.Z)*Fade*QaScale;
 }
 // Secondary GT-R depth fit from calibrated side and yawed measurements.
 // Shift along a fixed frontal-camera ray, keeping the evidence in that
