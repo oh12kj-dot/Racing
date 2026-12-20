@@ -1,6 +1,10 @@
 # HANDOFF.md — 現在状態
 
 ## 車両フォトリアル化（2026-12-19、未完了）
+
+- 2026-12-20: 全13車にエンブレム追加（`RoadEmblems.h`、`-SimAppNoEmblems` で無効）。R8 ウイングを厚く修正。実車比較ボード `target/board_A.png` / `board_B.png`（生成: `target/board.py`、写真: `refs/`、未追跡）。
+- 残る差: ZR1（C8 のミッドシップ形状・前面）、DB11/MC20（ガラス・面の丸さ）、GT-R/Civic/Camaro の前面、塗装反射。FPS/メモリ・走行中確認・独立レビューは未実施。
+- 既知: 側面ショット撮影で Camaro が一度だけ GPU 側アサートで落ちた（再実行 2/2 で再現せず）。
 - 全車種が対象。完成画像を共有するまで配布版に反映しない。候補ツリー `build/photoreal-garage-candidate`、ブランチ `art/photoreal-garage-candidate`、基点 `cf5bc837`。元の `pacu` は開始時 HEAD `dbb214b195f629be80998008bad910f66e18fb90` でクリーン。別セッション `capricorn` の未コミット変更には触れない。
 - ROAD 13車種は `docs/road-class.md`、架空GT3は `docs/gt3-groundup-plan.md`、架空Formulaもガレージに含まれる。実車との対応と資料不足を区別する。
 - 候補の `ue/Content` は別作業ツリーからコピー済み（Git管理外）。`cargo build --release -p sim-ffi` と `tools/ue_build/build_app.ps1` は成功。GR Supraの公式カタログを `target/grsupra-2025-toyota.pdf` に保存。写真の多くは3.0 Premiumで、3.0との内装素材の差に注意。

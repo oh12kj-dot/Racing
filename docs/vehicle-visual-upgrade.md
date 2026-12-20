@@ -98,7 +98,10 @@
 - 24台の塗装は `RaceSpectatorGameMode.cpp` の `Liveries[]` で既に実装済み。
 - ナンバーは `M_RaceNumber` で実装済み。
 - 追加: クラス色の帯（`M_GridAccent`）、架空スポンサー風の幾何学グラフィック
-  （実在ロゴは禁止。`vehicle_spec_schema.md` の IP ポリシー）。
+  （レース用の車両・スポンサー表現では実在ロゴは禁止。`vehicle_spec_schema.md` の IP ポリシー）。
+  例外（ユーザー指示 2026-12-20）: ロードカー13車のガレージ用エンブレムのみ、実ロゴ画像から起こした
+  `RoadEmblems.h` / `RoadEmblemData.h` を使う。出典: Porsche は Commons 公有、Mustang / Corvette は
+  carlogos.org（低解像度）、Aston Martin は en.wikipedia（フェアユース）。`-SimAppNoEmblems` で無効化できる。
 
 ## 4. 性能予算
 
