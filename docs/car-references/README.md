@@ -8,7 +8,7 @@
 - **細部確認だけ**（detail）：角度・レンズ・改造などで輪郭の基準にはならない。ライトやグリルの配置、部品の有無などの確認にだけ使う。形の合否判定には使わない。
 - **使えない**（unusable）：ゆがみが強いなどで、形にも細部にも使わない。
 
-集計：輪郭の基準 36／細部確認だけ 3／使えない 0（13車種×3視点＝39）。
+集計：輪郭の基準 39／細部確認だけ 0／使えない 0（13車種×3視点＝39）。
 
 ## 写真の扱い
 
@@ -27,9 +27,9 @@
 | Toyota GR Supra（A90） | 米国仕様 GR Supra 3.0／3.0 Premium、8速AT、2021〜2025年モデル | 正面 | **輪郭の基準に使える** | メーカー公式のスタジオ写真。正対・遠めから撮っていてゆがみが少なく、車全体が写っている。 | [トヨタ米国プレスルーム 2023 GR Supra アルバム](https://pressroom.toyota.com/album/2023-toyota-gr-supra/) | 画像001 |
 | Toyota GR Supra（A90） | 米国仕様 GR Supra 3.0／3.0 Premium、8速AT、2021〜2025年モデル | 真横 | **輪郭の基準に使える** | メーカー公式のスタジオ写真。真横・車の中ほどの高さから撮っている。 | [トヨタ米国プレスルーム 2023 GR Supra アルバム](https://pressroom.toyota.com/album/2023-toyota-gr-supra/) | 画像004 |
 | Toyota GR Supra（A90） | 米国仕様 GR Supra 3.0／3.0 Premium、8速AT、2021〜2025年モデル | 真後ろ | **輪郭の基準に使える** | メーカー公式のスタジオ写真。真後ろから撮っていてゆがみが少ない。 | [トヨタ米国プレスルーム 2023 GR Supra アルバム](https://pressroom.toyota.com/album/2023-toyota-gr-supra/) | 画像005 |
-| Nissan Z（RZ34） | 米国仕様 Z Performance、6速MT、2023〜2024年モデル | 正面 | **細部確認だけ** | 販売店のスタジオ写真。近くから少し高い位置で撮っていて、ボンネットが短く、前端が大きく写る。 | [Classics on Autotrader 2023 Z Proto Spec（Duncan Imports）](https://classics.autotrader.com/classic-cars/2023/nissan/z/102781893) | 出品写真3 |
+| Nissan Z（RZ34） | 米国仕様 Z Performance、6速MT、2023〜2024年モデル | 正面 | **輪郭の基準に使える** | Hagerty Marketplace のオークションに出品者が載せた写真（2023年型 Z Proto Spec、純正のまま）。真正面・少し離れて撮っていて、車全体が写っている。少し高めからなのでボンネットが見える。 | [Hagerty Marketplace「5,100-mile 2023 Nissan Z Proto Spec Six-Speed」のオークション写真](https://www.hagerty.com/marketplace/auction/2023-nissan-z-proto-spec/7qDCr8TPilnSaGetSRNHnD) | 写真 6/164 |
 | Nissan Z（RZ34） | 米国仕様 Z Performance、6速MT、2023〜2024年モデル | 真横 | **輪郭の基準に使える** | 販売店のスタジオ写真。真横・中ほどの高さから撮っていて、車全体が写っている。Proto Specのため金色ホイールと黄色キャリパーは量産のPerformanceと違う（形は同じ）。 | [Classics on Autotrader 2023 Z Proto Spec（Duncan Imports）](https://classics.autotrader.com/classic-cars/2023/nissan/z/102781893) | 出品写真4 |
-| Nissan Z（RZ34） | 米国仕様 Z Performance、6速MT、2023〜2024年モデル | 真後ろ | **細部確認だけ** | 近くから少し高い位置で撮っていて、屋根とトランクが大きく写る。 | [Classics on Autotrader 2023 Z Proto Spec（Duncan Imports）](https://classics.autotrader.com/classic-cars/2023/nissan/z/102781893) | 出品写真6 |
+| Nissan Z（RZ34） | 米国仕様 Z Performance、6速MT、2023〜2024年モデル | 真後ろ | **輪郭の基準に使える** | Hagerty Marketplace のオークションに出品者が載せた写真（同じ2023年型 Z Proto Spec）。真後ろ・中ほどの高さから撮っていて、車全体が写っている。ナンバーはぼかした。 | [Hagerty Marketplace「5,100-mile 2023 Nissan Z Proto Spec Six-Speed」のオークション写真](https://www.hagerty.com/marketplace/auction/2023-nissan-z-proto-spec/7qDCr8TPilnSaGetSRNHnD) | 写真 10/164 |
 | Ford Mustang（S650） | 米国仕様 Mustang GT ファストバック、6速MT、GTパフォーマンスパッケージ＋アクティブバルブ排気付き、2024年モデル以降 | 正面 | **輪郭の基準に使える** | フォードの公式写真（2024年 GT Premium）。正対・望遠で撮っている。逆光で下側が暗く、バンパー下端の線は読み取りにくい。 | [Edmunds の写真ページ（メーカー提供の公式写真） Ford 2024 Mustang](https://www.edmunds.com/ford/mustang/2024/pictures) | ファイル名 2024_ford_mustang_coupe_gt-premium_f_oem_1 |
 | Ford Mustang（S650） | 米国仕様 Mustang GT ファストバック、6速MT、GTパフォーマンスパッケージ＋アクティブバルブ排気付き、2024年モデル以降 | 真横 | **輪郭の基準に使える** | フォードの公式写真（2024年 GT Premium、パフォーマンスパッケージの高いリアウイングと青いブレーキキャリパー付き）。真横・中ほどの高さから撮っている。車は左向き。 | [Edmunds の写真ページ（メーカー提供の公式写真） Ford 2024 Mustang](https://www.edmunds.com/ford/mustang/2024/pictures) | ファイル名 2024_ford_mustang_coupe_gt-premium_s_oem_1 |
 | Ford Mustang（S650） | 米国仕様 Mustang GT ファストバック、6速MT、GTパフォーマンスパッケージ＋アクティブバルブ排気付き、2024年モデル以降 | 真後ろ | **輪郭の基準に使える** | cars.com がスタジオで撮った2024年 Mustang GT の実車写真（パフォーマンスパッケージの高いウイング付き）。真後ろ・中ほどの高さから撮っている。タイヤの下端がわずかに切れる。 | [cars.com「2024 Ford Mustang Up Close」の写真（cars.com の撮影）](https://cars.com/articles/2024-ford-mustang-up-close-if-this-is-the-last-one-its-surely-the-best-one-456933) | ファイル名 ford-mustang-gt-2024-14-exterior-rear-scaled.jpg |
@@ -44,7 +44,7 @@
 | Audi R8 Coupé V10 performance quattro（4S） | 日本仕様 R8 クーペ V10 performance 5.2 FSI quattro、7速Sトロニック、2019年改良後 | 真後ろ | **輪郭の基準に使える** | メーカー公式の静止写真。真後ろから望遠で撮っている。 | [アウディ メディアセンター 静止写真 A192392](https://www.audi.com/en/images/detail/audi-r8-coupe-v10-performance-quattro-until-2024-74451) | A192392 |
 | Nissan GT-R（R35） | 日本仕様 GT-R Premium edition（4BA-R35）、2024年モデル | 正面 | **輪郭の基準に使える** | 米国の販売店（Performance Nissan）のターンテーブル写真（2024年型 GT-R Premium、ベイサイドブルー。出品文ではSkyline Edition、車体は同じ）。背景は差し替えてある。真正面・中ほどの高さから撮っていて、純正のまま。 | [CarGurus の2024 GT-R 検索（マイアミ周辺）の販売店出品](https://www.cargurus.com/Cars/l-Used-2024-Nissan-GT-R-Miami-c32856_L5213) | 出品 459766566（Performance Nissan）写真 2/31 |
 | Nissan GT-R（R35） | 日本仕様 GT-R Premium edition（4BA-R35）、2024年モデル | 真横 | **輪郭の基準に使える** | 日産の公式写真（2024年型 GT-R Skyline Edition、米国。Premium系で車体は同じ、色とホイールが専用）。真横から撮っている。車は右向き。 | [Edmunds の写真ページ（メーカー提供の公式写真） Nissan 2024 GT-R](https://www.edmunds.com/nissan/gt-r/2024/pictures) | ファイル名 2024_nissan_gt-r_coupe_skyline-edition_s_oem_1 |
-| Nissan GT-R（R35） | 日本仕様 GT-R Premium edition（4BA-R35）、2024年モデル | 真後ろ | **細部確認だけ** | 米国の販売店（Performance Nissan）の店頭写真（2024年型 GT-R Premium）。真後ろから撮っていて純正のままだが、近くから撮っているためタイヤが隠れ、少し広角でゆがむ。 | [CarGurus の2024 GT-R 検索（マイアミ周辺）の販売店出品](https://www.cargurus.com/Cars/l-Used-2024-Nissan-GT-R-Miami-c32856_L5213) | 出品 459766566（Performance Nissan）写真 6/31 |
+| Nissan GT-R（R35） | 日本仕様 GT-R Premium edition（4BA-R35）、2024年モデル | 真後ろ | **輪郭の基準に使える** | duPont REGISTRY Live のオークション写真（2024年型 GT-R Skyline Edition、ベイサイドブルー。Premium系で車体は同じ、チタンのマフラー出口が専用）。真後ろ・中ほどの高さから離れて撮っていて、車全体が写っている。 | [duPont REGISTRY Live「2024 Nissan GT-R Skyline Edition」のオークション写真（Lot 2542）](https://live.dupontregistry.com/auction/2024-nissan-gtrskylineedition1of100917miles-2542) | ファイル名 ext-10.jpg（写真 6/45） |
 | Honda Civic Type R（FL5） | 日本仕様 シビック タイプR（6BA-FL5）、6速MT、2022年9月発売型 | 正面 | **輪郭の基準に使える** | Car Watch の実車写真（日本仕様、2022年9月の撮影）。正面から望遠で撮っていて、車全体が写っている。タイヤの下端がわずかに切れる。 | [Car Watch「写真で見る ホンダ『シビック TYPE R』（7代目/FL5型）」の写真ページ](https://car.watch.impress.co.jp/img/car/docs/1436/350/html/004_o.jpg.html) | 写真 10/92（ファイル名 004_o.jpg） |
 | Honda Civic Type R（FL5） | 日本仕様 シビック タイプR（6BA-FL5）、6速MT、2022年9月発売型 | 真横 | **輪郭の基準に使える** | ホンダの公式写真（2025年米国型シビック タイプR。外形は日本のFL5と同じ）。真横・中ほどの高さから撮っている。車は左向き。 | [Edmunds の写真ページ（メーカー提供の公式写真） Honda 2025 Civic](https://www.edmunds.com/honda/civic/2025/pictures) | ファイル名 2025_honda_civic_4dr-hatchback_type-r_s_oem_2 |
 | Honda Civic Type R（FL5） | 日本仕様 シビック タイプR（6BA-FL5）、6速MT、2022年9月発売型 | 真後ろ | **輪郭の基準に使える** | webCG の実車写真（日本仕様、2022年9月の撮影）。真後ろ・中ほどの高さから撮っていて、車全体が写っている。 | [webCG「ホンダ・シビック タイプR」の写真ギャラリー](https://www.webcg.net/articles/gallery/46905) | 写真 6/98（ホンダ・シビック タイプR（リアビュー）） |
@@ -76,8 +76,7 @@
 
 - 特定：米国仕様 Z Performance、6速MT、2023〜2024年モデル
 - 特定の不確かな点：2023年と2024年モデルは数値が同じで区別できない。リポジトリの諸元出典は2025年版。
-- 写真について：Classics on Autotrader に掲載の販売店 Duncan Imports and Classic Cars の 2023 Z Proto Spec（6速MT、走行218マイル）の出品写真3・4・6。Proto SpecはPerformanceがベースの240台限定車で、車体と寸法は同じだが、黄色の塗装・ブロンズのホイール・黄色のブレーキキャリパーが違う。
-- 輪郭の基準に使える写真を探したが見つからなかった場所：日産米国・ASEANニュースルームの2023 Z写真（走行・斜めの写真が中心）、PCARMARKET（2023〜24年のZの出品なし）、Edmunds の2023・2024年 Z の写真ページ（日産公式の正面・真後ろは走行中を高い位置から撮ったもの）、webCG の新型フェアレディZ の写真（真正面・真後ろの写真なし、試乗記の写真は会員限定）、cars.com の2023 Z の写真記事（斜めと真横だけ）、KBB の2023 Z Performance の写真31枚（街中で斜めから撮った写真が中心）、CarGurus の米国2023年 Z と2023年 Z Proto Spec 全国（5台。Spartanburg の1台は社外の前リップとボンネットのラッピングあり）、CarGurus の Discovery Nissan の2024 Z Performance（スタジオの正面は近距離、真後ろは斜めだけ、360度表示は読み込めず）
+- 写真について：前と後ろ：Hagerty Marketplace のオークション「5,100-mile 2023 Nissan Z Proto Spec Six-Speed」に出品者が載せた写真 6/164・10/164。横：Classics on Autotrader に掲載の販売店 Duncan Imports and Classic Cars の 2023 Z Proto Spec の出品写真4。Proto SpecはPerformanceがベースの240台限定車で、車体と寸法は同じだが、黄色の塗装・ブロンズのホイール・黄色のブレーキキャリパーが違う。 前と後ろの出典は https://www.hagerty.com/marketplace/auction/2023-nissan-z-proto-spec/7qDCr8TPilnSaGetSRNHnD 。後ろの写真のナンバーはぼかした。横の出典は https://classics.autotrader.com/classic-cars/2023/nissan/z/102781893 。
 
 ### Ford Mustang（S650）（`assets/vehicles/road_mustang.spec.json`）
 
@@ -107,8 +106,7 @@
 
 - 特定：日本仕様 GT-R Premium edition（4BA-R35）、2024年モデル
 - 特定の不確かな点：2025年モデルとの数値差は確認していない。トレッド1590/1600mmは今回の出典に載っておらず未確認。
-- 写真について：前と後ろ：Classics on Autotrader に掲載の Sotheby's Motorsport の 2024 GT-R Premium（米国仕様、スーパーシルバー）の出品写真2・6。横：Edmunds の写真ページ（メーカー提供の公式写真をまとめたもの）に載った日産の2024年 GT-R Skyline Edition（米国、Premium系）公式写真、ファイル名 s_oem_1（青）。 横の出典は https://www.edmunds.com/nissan/gt-r/2024/pictures 。横の写真は車が右向き。出品文によると前と後ろの車は排気の中間パイプが社外品。
-- 輪郭の基準に使える写真を探したが見つからなかった場所：日産グローバルニュースルーム「GT-R 2025年モデル 日本発売」の32枚（白背景のスタジオ写真もすべて斜め）、webCGの2024年モデル試乗記の写真（細部の写真が中心で読み込めず）、PCARMARKETの2024 GT-R T-spec（エンジンと排気の改造車）、Edmunds の2024年 GT-R の写真ページ（正面・真後ろはT-specとNISMOだけで、T-specの真後ろは高い位置から）、日産USAの2024 GT-R プレスキット、日産グローバルの2024年モデル価格発表、レスポンスの2024年モデル詳細画像（日産提供の37枚、Premium editionは斜め1枚だけ）、webCGの2024年 T-spec 試乗記の写真（会員限定で見られない分がある）、classics.autotrader.com の2024 GT-R Premium の販売店出品（1台は社外ホイールと排気、ほかは斜めの写真しか見えない）、cars.com の2024 GT-R の写真記事（T-specとNISMOだけで、真後ろは高い位置からのショー会場写真）、カーセンサー系の中古車サイト（くるまえらび経由。千葉日産と奈良日産の2024年 Premium edition：斜めと近距離の写真だけ）、car-byebuy（アクセス拒否）、モーターファンの中古車ページ（掲載終了）、CarGurus の米国マイアミ周辺の2024 GT-R（Performance Nissan の真後ろは近距離だけ、Auto Boom は社外マフラー）
+- 写真について：前：CarGurus に掲載の米国の販売店 Performance Nissan の2024年 GT-R Premium（ベイサイドブルー）の出品写真 2/31。後ろ：duPont REGISTRY Live のオークション「2024 Nissan GT-R Skyline Edition」（Lot 2542、ベイサイドブルー）の写真 ext-10.jpg。横：Edmunds の写真ページ（メーカー提供の公式写真をまとめたもの）に載った日産の2024年 GT-R Skyline Edition（米国、Premium系）公式写真、ファイル名 s_oem_1（青）。 前の出典は CarGurus のマイアミ周辺の2024 GT-R 検索（https://www.cargurus.com/Cars/l-Used-2024-Nissan-GT-R-Miami-c32856_L5213 ）から開いた出品 459766566。後ろの出典は https://live.dupontregistry.com/auction/2024-nissan-gtrskylineedition1of100917miles-2542 。Skyline Edition はチタンのマフラー出口が専用だが、車体の形は Premium と同じ。横の出典は https://www.edmunds.com/nissan/gt-r/2024/pictures 。横の写真は車が右向き。
 
 ### Honda Civic Type R（FL5）（`assets/vehicles/road_fl5.spec.json`）
 
@@ -138,7 +136,7 @@
 
 - 特定：DB11 AMR クーペ（V12）、2018年発表〜生産終了。リポジトリは2019年モデル左ハンドル車を指定
 - 特定の不確かな点：トレッド1665/1645mmは今回の出典に載っておらず未確認。AMRの各年式は数値が同じで区別できない。
-- 写真について：前と横：Edmunds の写真ページ（メーカー提供の公式写真をまとめたもの）に載ったアストンマーティンの DB11 AMR 公式写真、ファイル名 f_oem_2・s_oem_1（横はシグネチャーエディションのライム色の差し色付き、形は同じ）。後ろ：PCARMARKET 3k-Mile 2020 Aston Martin DB11 AMR の出品写真4（メテオライトグレー）。 前と横の出典は https://www.edmunds.com/aston-martin/db11/2020/pictures 。横の写真は車が右向き。後ろは条件を満たす写真が見つからず、出品写真で代用している。
+- 写真について：前と横：Edmunds の写真ページ（メーカー提供の公式写真をまとめたもの）に載ったアストンマーティンの DB11 AMR 公式写真、ファイル名 f_oem_2・s_oem_1（横はシグネチャーエディションのライム色の差し色付き、形は同じ）。後ろ：CarGurus UK に掲載の英国の販売店 Phoenix RC limited の2018年 DB11 AMR（黒）の出品写真 3/44（スタジオ撮影）。 前と横の出典は https://www.edmunds.com/aston-martin/db11/2020/pictures 。横の写真は車が右向き。後ろは CarGurus UK のロンドン周辺の DB11 AMR 検索（https://www.cargurus.co.uk/Cars/t-Used-Aston-Martin-DB11-AMR-London-ev719250_L948721 ）から出品 158039996 を開いたもの。
 
 ### Maserati MC20（`assets/vehicles/road_mc20.spec.json`）
 
@@ -150,4 +148,4 @@
 
 次の視点は形の合否判定に使える写真がない。形は諸元（`spec_file` の寸法）だけで合わせ、写真は細部確認にだけ使う。
 
-z:front, z:rear, gtr:rear
+
