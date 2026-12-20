@@ -7,6 +7,12 @@ Tool: `py -I tools/clean_workspaces.py inventory|check|prune-dist|prune-worktree
 (use the `py` launcher: bare `python` may resolve to the WindowsApps stub)
 (deletion commands are dry-run without `--apply`).
 
+## Project-only workspace (2026-12-20)
+
+Do not create Race Spectator files or folders outside the project root. On Windows, the project root is the primary Racing checkout. Put worktrees and evidence under its ignored build/ directory, generated QA under target/, and shipped packages under dist/. This includes temporary files, scratch checkouts, logs, screenshots, bundles, staging paths, and compiler caches associated with the job. Set tool-specific output/cache and temporary paths inside the checkout before launching a job; do not fall back to the user profile, Desktop, another managed checkout, or global temp. Existing installed toolchains may be read. If a task cannot keep its writes in scope, stop that operation instead of opening a new external workspace. An existing shortcut may be read without changing its target.
+
+For previously generated items outside the project, keep only unique source, references, and reproducible evidence, in the project. Delete regenerable output and redundant copies after checking the active shortcut, processes, references and verified rollback. Never remove another session's live work or an unverified original. Count actual free-space change, not the summed apparent size of hardlinked files.
+
 ## Enforcement (2026-12-15)
 
 Budgets alone did not stop regrowth (see Keep-pinned below), so:
