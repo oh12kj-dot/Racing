@@ -1,5 +1,11 @@
 # HANDOFF.md — 現在状態
 
+## 市販車の電子速度リミッター追加（2026-12-20、ブランチ `oh12kj-dot/audit-production-car-specs`）
+- 設計ゲート承認（条件付き、独立サブエージェントによる審査。実Opusはこの環境では利用不可）範囲で実装: `EngineParams.speed_limiter_mps: Option<f64>`（serde default、schema_version据置き）を追加し、パワートレインで前進速度リミッター到達時にトルクカット（解除は -2km/h ヒステリシス）、`sim-line` の `PerformanceEnvelope.v_max` を同値クランプ。値を入れたのは実車に電子リミッターがある5車種のみ: Supra/Z/Mustang 69.29m/s（155mph）、M2 69.44m/s（250km/h、M Driver's Packageなし）、GR86 62.58m/s（140mph）。残り8車種とGT3/Formulaは `None` で従来どおり。
+- 焼き付けライン保護: `spec_hash` が `VehicleParams` の Debug 文字列ハッシュのため、フィールド追加で全車ハッシュが変わる問題を `EngineParams` の手書き `Debug`（新項目を含めない）で回避。`sim-core` は無変更。
+- 検証: 新規テスト3件合格（単体ヒステリシス／後進無作動、平坦路全開で Supra≤249.9・GR86≤225.8 かつリミッターなし対照は大きく超過、プラン上限クランプ）。変更前後で青山単独ピークとプロファイル最大値は5台とも一致し（上限は313/320/316/317/273→249/249/249/250/225km/h）、24台レース seed 3 はピーク・順位・通過イベントまで完全一致（全車ピーク194〜236km/hでリミッター未到達）。`cargo test --release`: 73スイート中、既存失敗の `paired_handover_keeps_a_real_shoulder_open` のみ失敗（変更前同一HEADで再現確認済み）。実装レビューは独立サブエージェントで全基準PASS・必須指摘なし（任意注記3件は未修正：`None` 車のシリアライズに `null` が出る点、ピークの下限assert、境界値の厳密性）。
+- 既知の失敗: `paired_handover_keeps_a_real_shoulder_open`（変更前同一HEADで再現確認済みの既存失敗）。
+
 ## ガレージ（各車の360度ビューア、2026-12-19、ブランチ `oh12kj-dot/capricorn`、未配布）
 - スタートメニューの「GARAGE [V]」（選択中のクラス: GT3 24台／Formula 24台／Road Sport 13車種）。停止したグリッドの1台だけを表示し、軌道カメラで回す。左右キーか A/D で車を切替（循環）、ドラッグで回転、ホイールでズーム、Space で自動回転、R で視点リセット、Esc でメニューへ戻る（確認なし）。HUD・実況・レース進行は無効（`bPaused` 固定）。
 - 実装: `RaceSpectatorGameMode.*` の `bGarage`/`GarageBegin`/`GarageAim`（`AimCamera` 内で上書き）、`BindKeys` はガレージ用キーだけ、`FFormulaGrid::SetSubject`、Road は既存の `SetPhotoSubject`、GT3 は `ApplyPlayback` の部品非表示。表示は `SRaceGarageOverlay`（`RaceStartMenu.*`）。レース本体（Rust・凍結クレート）は未変更。
