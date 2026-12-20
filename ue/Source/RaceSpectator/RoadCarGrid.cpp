@@ -2574,6 +2574,7 @@ namespace RoadArt
         return M;
     }
     constexpr int Masks[]={84,6,91,79,102,109,125,7,127,111};
+#include "RoadEmblems.h"
     // Event identifiers, not government registrations or manufacturer
     // badges. Keep the race number high and sharp in the chase camera;
     // avoid the old pair of floating seven-segment shapes ("- 01 -").
@@ -2815,6 +2816,17 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         // the archival shape adjustments belong only to the original nine.
         if(Id<RoadFamily::Zr1) BodyBuck::Departure[Id].Form(Body.M,CabinStart);
         FinishCabin(Body.M,CabinStart);
+        if(FParse::Param(FCommandLine::Get(),TEXT("SimAppRoadBounds")))
+        {
+            FBox PaintBox(ForceInit),All(ForceInit);
+            for(int32 V=0;V<Body.M.P.Num();++V)
+            {
+                All+=FVector(Body.M.P[V]);
+                if(FMath::Abs(Body.M.C[V].A-74.f/255.f)<.001f) PaintBox+=FVector(Body.M.P[V]);
+            }
+            UE_LOG(LogTemp,Display,TEXT("RoadBounds id=%d paint x=[%.1f,%.1f] y=[%.1f,%.1f] z=[%.1f,%.1f] all x=[%.1f,%.1f] y=[%.1f,%.1f] z=[%.1f,%.1f]"),
+                Id,PaintBox.Min.X,PaintBox.Max.X,PaintBox.Min.Y,PaintBox.Max.Y,PaintBox.Min.Z,PaintBox.Max.Z,All.Min.X,All.Max.X,All.Min.Y,All.Max.Y,All.Min.Z,All.Max.Z);
+        }
         // Use the opaque PBR paint already cooked with the app. A single
         // alpha tag separates exterior body panels from lamps and cabin trim;
         // the latter keep the original readable textured material.
@@ -2887,6 +2899,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             auto& Car=Cars[Index];
             Car.Shell=Panels.Install(Owner,PaintFinish);
             Registration(Trim,Body.PlatePos,Index+1);
+            if(!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoEmblems"))) Emblems::Add(Trim,Body.M,Id);
             if(FrontPlate) Registration(Trim,FrontPlate.GetValue(),Index+1,true);
             Trim.Install(Owner,Surface);
             Trim.P.SetNum(Start,EAllowShrinking::No);
