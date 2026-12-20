@@ -790,7 +790,7 @@ namespace HeroRoad
     inline void TailWingAndFloor(const FCoachSkin& Skin,FMesh& M,FMesh& Stop,FColor Paint)
     {
         const bool R8=Skin.R8();
-        const double X0=R8?-191.:-212.2,Half=R8?68.3:76.3,Z0=R8?93.95:115.5;
+        const double X0=R8?-191.:-212.2,Half=R8?68.3:76.3,Z0=R8?97.5:115.5;
         const double Feet=R8?44.:67.7;
         for(double S:{-1.,1.})
         {
@@ -815,14 +815,15 @@ namespace HeroRoad
             M.Skin(6,24,[&](int J,double C){
                 const double T=J/5.;
                 const FVector P=FMath::Lerp(A-Z*.37,B,T);
-                return P+FVector(3.72*FMath::Cos(C)*(1.-.42*T),1.53*FMath::Sin(C)*(1.-.20*T),0.);
+                // Swan-neck blade: ~11 cm long at the deck, ~4 cm thick (R8 V10 plus).
+                return P+FVector(6.8*FMath::Cos(C)*(1.-.38*T),2.5*FMath::Sin(C)*(1.-.15*T),0.);
             },R8?Carbon:Paint);
         }
         M.Skin(51,38,[&](int J,double A) {
             const double S=-1.+2.*J/50.;
-            const double Chord=(R8?9.8:12.6)*(1.-.15*FMath::Pow(FMath::Abs(S),3.));
+            const double Chord=(R8?13.:12.6)*(1.-.15*FMath::Pow(FMath::Abs(S),3.));
             return FVector(X0+(R8?2.28:-2.95)*S*S+Chord*FMath::Cos(A),Half*S,
-                Z0+(R8?.98-.83*Sq(S):1.90-.39*Sq(S))*FMath::Sin(A)-1.84*FMath::Cos(A)+(R8?1.65:1.55)*Sq(S));
+                Z0+(R8?2.6-1.7*Sq(S):1.90-.39*Sq(S))*FMath::Sin(A)-(R8?2.1:1.84)*FMath::Cos(A)+(R8?2.4:1.55)*Sq(S));
         },R8?Carbon:Paint);
         if(!R8)
         {
