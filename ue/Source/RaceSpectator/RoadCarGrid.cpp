@@ -2285,6 +2285,7 @@ namespace RoadArt
             }
             const double FaceX=Id==2?22.62:19.87;
             for(double Side:{-1.,1.}) {
+                if(Id==0) break; // Supra has one round tach, drawn in Readout
                 for(int K=0;K<=11;++K) {
                     const double A=(.56+.07*K)*UE_DOUBLE_PI;
                     const FVector Vec(0.,Side*FMath::Sin(A),FMath::Cos(A));
@@ -2645,6 +2646,21 @@ namespace RoadArt
         Segment(-1.35,-3.,0.,3.,Bits&16);
         Segment(-1.35,0.,0.,3.,Bits&32);
         Segment(-1.35,0.,2.7,0.,Bits&64);
+        if(Family==0)
+        {
+            // GR Supra: one round tachometer, lit clockwise from the lower
+            // left, red zone at the end, gear numeral inside the ring.
+            const double R=6.6;
+            for(int K=0;K<18;++K)
+            {
+                const double T=(1.25-1.5*K/17.)*UE_DOUBLE_PI;
+                const double C=FMath::Cos(T),S=FMath::Sin(T);
+                const bool Red=K>=15;
+                const FColor On=Red?FColor(215,41,33,19):FColor(190,214,228,19);
+                M.Line(Dial(C*R*.82,S*R*.82),Dial(C*R,S*R),-X,K%2?.34:.5,RPM<=K?(Red?FColor(96,30,28,19):FColor(78,90,100,19)):On);
+            }
+            return M;
+        }
         for(int K=0;K<18;++K)
         {
             const bool Analog=Family==4;
