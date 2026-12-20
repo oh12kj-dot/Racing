@@ -19,7 +19,9 @@ bool LocalFoundation(const FTrackGeometry& Track,const FVenueScene& Scene,FFixtu
     return true;
 }
 
-bool ApproachTerrace(const FTrackGeometry& Track,const FVenueScene& Scene,FBatch* B)
+template <typename FAddSpectator>
+bool ApproachTerrace(const FTrackGeometry& Track,const FVenueScene& Scene,FBatch* B,
+    const FAddSpectator& AddSpectator)
 {
     // The continuous left-hand first bend has an exposed outer bank, unlike
     // the covered main stands. This sits beyond the existing right-hand wall.
@@ -36,6 +38,15 @@ bool ApproachTerrace(const FTrackGeometry& Track,const FVenueScene& Scene,FBatch
             const double X=11.23*Bay;
             F.Box(B[SeatLight],X-5.13,X+5.13,Y-1.09,Y-.43,H,H+.17);
             F.Box(B[SeatLight],X-5.13,X+5.13,Y-1.10,Y-.94,H+.17,H+.49);
+            for (int32 Seat=0; Seat<13; ++Seat)
+            {
+                const uint32 Key=4001u+static_cast<uint32>(Row*39+(Bay+1)*13+Seat);
+                const uint32 Pattern=(Key*1664525u+1013904223u) ^ (Key*84679u<<9u);
+                if ((Pattern>>24u)%7u>=4u) continue;
+                const double SX=X+(Seat-6)*.77+.08*(((Pattern>>8u)&7u)/7.0-.5);
+                const double ShoulderHeight=.55+.15*((Pattern>>12u)&7u)/7.0;
+                AddSpectator(F,SX,Y-.18,H,ShoulderHeight,Pattern,.18,true);
+            }
         }
         for(double X:{-5.62,5.62})
         {

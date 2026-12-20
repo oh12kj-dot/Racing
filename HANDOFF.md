@@ -1,3 +1,9 @@
+## Existing first-corner terrace, 2026-12-20
+- Desktop shortcut points to `C:/AI/App_Dev/Racing/dist/RaceSpectator-f4e954eb/RaceSpectator.exe` with `-SimAppVenueWalls`; deployed source `f4e954ebbf7d7f9c6ae0e452d721c408a9ea73c6`. Previous release at `dist/RaceSpectator` is preserved.
+- After user rejected purposeless landmarks, the invented pedestrian bridge, service lane, two buildings and static video screen were removed. The existing first-corner seating instead has 142 deterministic seated spectators using the existing crowd mechanism. No new structures or roads were added.
+- Editor build and director self-test passed; Shipping preflight/content/package and deployed-target smoke passed. Normal broadcast frame evidence at 11s and 13s: `target/landmark-release-8c497cc8/target/app1/package_Shipping_41f579034b6f43f7b5018817debfddaf/Windows/target/app1/m3_terrace_sweep11.png` and `m3_terrace_sweep13.png`. Baseline empty seats: `C:/AI/App_Dev/Racing/dist/RaceSpectator/target/app1/m3_turnbefore_detail.png`. Seats are not in every broadcast view. FPS impact and all-camera visibility were not measured.
+- Before any future scenery changes, establish actual purpose, connections and normal-broadcast visibility. Do not restore the rejected structures. Recheck live release and shortcut before promotion due to parallel work.
+
 # HANDOFF.md — 現在状態
 
 ## 車両フォトリアル化（2026-12-19、未完了）
