@@ -489,9 +489,12 @@ struct FGmRoadCoach
         {
             // Moving aft, the narrow arrow under the shoulder opens up
             // behind the door and turns into the actual induction duct.
-            const double Q=-49.,V=.735;
+            // C8 side photos: the duct is a tall blade-shaped scoop whose
+            // upper front corner reaches the door's rear top and whose
+            // floor falls toward the rear wheel, not a thin horizontal slot.
+            const double Q=-49.,V=.70,Amp=.16,Slant=.5;
             auto Rim=[&](double U,double H){
-                return FVector(Q+40.*U,S,V+.095*(H*(1.-.56*Ease((U+.30)/1.30))-.38*U));
+                return FVector(Q+40.*U,S,V+Amp*(H*(1.-.56*Ease((U+.30)/1.30))-Slant*U));
             };
             auto At=[&](FVector T){return Skin(T.X,T.Y,T.Z);};
             auto Local=[&](int K) {
@@ -502,7 +505,7 @@ struct FGmRoadCoach
                 const double C=FMath::Cos(T),H=FMath::Sin(T);
                 const double F=FMath::Min(FMath::Abs(C)<1.e-8?1e8:((C>0.?U1:U0)-Q)/(100.*C),
                     FMath::Abs(H)<1.e-8?1e8:((H>0.?V1:V0)-V)/H);
-                const auto P=ApertureRay(100.*C/40.,(H+.38*.095*100.*C/40.)/.095,.62);
+                const auto P=ApertureRay(100.*C/40.,(H+Slant*Amp*100.*C/40.)/Amp,.62);
                 return FVector4(Q+100.*C*F,V+H*F,P.X,P.Y);
             };
             Surface(M,EPressFace::Side,17,80,[&](int J,int K){

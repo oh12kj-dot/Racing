@@ -29,9 +29,18 @@ namespace Emblems
         return Hit;
     }
 
-    inline void Draw(FMesh& M,const EmblemData::FDef& Def,FVector Origin,FVector U,FVector V,FVector N,double WidthCm)
+    // ColX (optional, 9 entries): body-surface X offsets sampled evenly across
+    // the emblem width, so wide lettering follows a curved tail instead of
+    // floating off its ends.
+    inline void Draw(FMesh& M,const EmblemData::FDef& Def,FVector Origin,FVector U,FVector V,FVector N,double WidthCm,const double* ColX=nullptr)
     {
         const double Px=WidthCm/Def.W;
+        auto Bend=[&](double Uc)->FVector
+        {
+            if(!ColX) return FVector::ZeroVector;
+            const double F=FMath::Clamp((Uc/WidthCm+.5)*8.,0.,8.); const int32 I=FMath::Min(7,(int32)F);
+            return FVector(FMath::Lerp(ColX[I],ColX[I+1],F-I),0.,0.);
+        };
         for(int32 R=0;R<Def.NumRuns;++R)
         {
             const EmblemData::FRun& Run=Def.Runs[R];
@@ -39,42 +48,53 @@ namespace Emblems
             const double V0=(.5*Def.H-Run.Row)*Px,V1=V0-Px;
             const FColor Col=Def.Cols[Run.Col];
             const int32 S=M.P.Num();
-            M.Vertex(Origin+U*U0+V*V0,N,Col); M.Vertex(Origin+U*U1+V*V0,N,Col);
-            M.Vertex(Origin+U*U0+V*V1,N,Col); M.Vertex(Origin+U*U1+V*V1,N,Col);
+            const FVector B0=Bend(U0),B1=Bend(U1);
+            M.Vertex(Origin+U*U0+V*V0+B0,N,Col); M.Vertex(Origin+U*U1+V*V0+B1,N,Col);
+            M.Vertex(Origin+U*U0+V*V1+B0,N,Col); M.Vertex(Origin+U*U1+V*V1+B1,N,Col);
             M.Tri(S,S+1,S+2); M.Tri(S+2,S+1,S+3);
         }
     }
 
     struct FSpot { double FrontZ,RearZ,FrontW,RearW; };
-    // Centreline height above the ground (cm) and full emblem width (cm).
+    // Centreline height above the ground (cm) and full emblem width (cm); a
+    // width of 0 means the real car carries no badge on that end. Measured
+    // from reference photos against studio captures of the model (badge
+    // height relative to the grille, lamps and plate; width from the body
+    // width), see docs/art/road_car_photoreal_progress.md.
     constexpr FSpot Spots[]={
-        {58.,82.,8.5,8.5},   // 0 Supra
-        {54.,78.,9.,9.},     // 1 Z
-        {58.,76.,16.,15.},  // 2 Mustang
-        {58.,90.,8.2,8.2},   // 3 M2
-        {50.,68.,6.,6.},     // 4 Cayman
-        {54.,66.,20.,17.},   // 5 R8
-        {55.,80.,10.,10.},  // 6 GT-R
-        {60.,86.,7.5,7.5},   // 7 Civic
-        {52.,82.,8.,8.},     // 8 GR86
-        {52.,72.,10.5,12.},   // 9 ZR1
-        {64.,84.,15.,15.},  // 10 Camaro
-        {56.,64.,22.,14.},   // 11 DB11
-        {48.,66.,6.,6.}      // 12 MC20
+        {58.,82.,12.5,12.},  // 0 Supra
+        {66.,75.5,12.,15.},  // 1 Z: body panel above the grille, not in it
+        {62.,76.,19.5,19.},  // 2 Mustang
+        {73.,96.5,8.2,9.8},  // 3 M2: bonnet leading edge above the kidneys
+        {63.,69.,6.,38.},    // 4 Cayman: crest on the lid, PORSCHE across the tail strip
+        {60.,68.,20.,17.},   // 5 R8
+        {57.8,80.,11.,10.}, // 6 GT-R: GT-R badge on the dark bar at the grille top (profile Z 57-59)
+        {63.,86.,12.,10.},   // 7 Civic: red Type R badges
+        {52.,76.,12.5,10.7}, // 8 GR86
+        {52.,72.,10.5,12.},  // 9 ZR1 (not re-measured: body differs from the C8)
+        {75.,81.5,19.,18.},  // 10 Camaro: bar between the headlamps; lid below the lamp centres
+        {63.,64.,22.,14.},   // 11 DB11: bonnet nose above the grille
+        {48.,0.,6.,0.}       // 12 MC20: tail carries script lettering, no trident
     };
 
     inline void Add(FMesh& Trim,const FMesh& Body,int Family)
     {
         static const EmblemData::FDef* const Brand[]={&EmblemData::Toyota,&EmblemData::Nissan,&EmblemData::Mustang,
-            &EmblemData::Bmw,&EmblemData::Porsche,&EmblemData::Audi,&EmblemData::Nissan,&EmblemData::Honda,
+            &EmblemData::Bmw,&EmblemData::Porsche,&EmblemData::Audi,&EmblemData::Nissan,&EmblemData::HondaR,
             &EmblemData::Toyota,&EmblemData::Corvette,&EmblemData::Chevy,&EmblemData::Aston,&EmblemData::Maserati};
+        auto DefFor=[&](bool Front)->const EmblemData::FDef&
+        {
+            if(Family==6 && Front) return EmblemData::GtrBadge;
+            if(Family==4 && !Front) return EmblemData::PorscheWord;
+            return *Brand[Family];
+        };
         const FSpot& Sp=Spots[Family];
         if(FParse::Param(FCommandLine::Get(),TEXT("SimAppEmblemProfile")))
         {
             for(int Side=0;Side<2;++Side)
             {
                 FString Line;
-                for(int Zi=24;Zi<=140;Zi+=4)
+                for(int Zi=24;Zi<=140;Zi+=2)
                 {
                     FVector P,Nm;
                     if(Surface(Body,0.,Zi,Side==0,P,Nm)) Line+=FString::Printf(TEXT(" %d:%.0f/%.2f"),Zi,P.X,Nm.X);
@@ -85,12 +105,13 @@ namespace Emblems
         for(int Side=0;Side<2;++Side)
         {
             const bool Front=Side==0;
+            if((Front?Sp.FrontW:Sp.RearW)<=0.) continue;
+            const EmblemData::FDef& D=DefFor(Front);
             FVector Pos,Nrm;
             if(!Surface(Body,0.,Front?Sp.FrontZ:Sp.RearZ,Front,Pos,Nrm)) continue;
             {
                 // Grilles and louvres are not one smooth sheet: sit the emblem
                 // on the front-most (rear-most) surface under its whole footprint.
-                const EmblemData::FDef& D=*Brand[Family];
                 const double Wc=Front?Sp.FrontW:Sp.RearW,Hc=Wc*D.H/D.W;
                 for(int Iy=-3;Iy<=3;++Iy) for(int Iz=-2;Iz<=2;++Iz)
                 {
@@ -101,7 +122,15 @@ namespace Emblems
             // Viewer's right: -Y at the nose, +Y at the tail.
             FVector U=Front?-Y:Y; U=(U-Nrm*FVector::DotProduct(U,Nrm)).GetSafeNormal();
             FVector Vv=FVector::CrossProduct(U,Nrm); if(Vv.Z<0.) Vv=-Vv;
-            Draw(Trim,*Brand[Family],Pos+Nrm*.12,U,Vv,Nrm,Front?Sp.FrontW:Sp.RearW);
+            const double Wd=Front?Sp.FrontW:Sp.RearW;
+            double ColX[9]; bool Conform=Wd>=30.;
+            for(int Ci=0;Conform && Ci<9;++Ci)
+            {
+                // Sample along U (viewer's left to right) at the badge centreline.
+                const double Uc=(Ci/8.-.5)*Wd; FVector P2,N2;
+                ColX[Ci]=Surface(Body,Pos.Y+U.Y*Uc,Pos.Z+U.Z*Uc,Front,P2,N2) ? P2.X-Pos.X : 0.;
+            }
+            Draw(Trim,D,Pos+Nrm*.12,U,Vv,Nrm,Wd,Conform?ColX:nullptr);
         }
     }
 }

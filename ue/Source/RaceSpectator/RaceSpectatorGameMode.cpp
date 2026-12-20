@@ -3354,6 +3354,25 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
 	else if (Op == TEXT("live")) { GoLive(); }
 	else if (Op == TEXT("select")) { SelectCar(FCString::Atoi(*Arg) - 1); }
 	else if (Op == TEXT("nextpass")) { NextPass(); }
+	else if (Op == TEXT("garagepose") && bGarage)
+	{
+		// QA-only: "yaw,pitch,distance,focal[,focus]" so one launch can capture
+		// calibrated reference views of a car (exterior view, auto-rotate off).
+		TArray<FString> V;
+		Arg.ParseIntoArray(V, TEXT(","));
+		if (V.Num() >= 4)
+		{
+			GarageYaw = FCString::Atod(*V[0]);
+			GaragePitch = FMath::Clamp(FCString::Atod(*V[1]), -45., 89.);
+			GarageDist = FMath::Max(330., FCString::Atod(*V[2]));
+			GarageQaFocal = FMath::Clamp(FCString::Atod(*V[3]), 10., 1200.);
+			bGarageQaFocal = true;
+			if (V.Num() >= 5) { GarageQaFocus = FCString::Atod(*V[4]); bGarageQaFocus = true; }
+			bGarageAuto = false;
+			GarageView = 0;
+			UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op garagepose %s"), *Arg);
+		}
+	}
 	else if (Op == TEXT("key"))
 	{
 		// Through the player controller's input stack, so the key bindings themselves are exercised.

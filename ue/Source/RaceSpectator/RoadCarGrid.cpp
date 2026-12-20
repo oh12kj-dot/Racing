@@ -1348,8 +1348,11 @@ namespace RoadArt
             // Sectioned faces of the fastback turn in at the trunk and
             // below the lower apron; the Z sill continues into a rounded
             // bumper rather than ending on a vertical extruded square.
+            // S650: the lid face between the lamps is a shallow, painted
+            // panel carrying the pony (rear photos, 2024 EcoBoost/GT). A
+            // 10.8 cm pocket sat in shade and read as a grey insert.
             const double RearValance=Front ? 0. :
-                (Id==2 ? 10.8*Bell((V-.665)/.188)*Bell(T/.65) + 3.1*Low*Sq(T) :
+                (Id==2 ? 3.2*Bell((V-.665)/.188)*Bell(T/.65) + 3.1*Low*Sq(T) :
                  Id==1 ? 2.4*Bell((V-.72)/.15)*Bell(T/.81)+3.8*Low*Sq(T) :
                          3.1*Bell((V-.495)/.26)*Bell(T/.88)+3.9*Low*Sq(T));
             // Former smoothstep moved farther than a section advanced on
