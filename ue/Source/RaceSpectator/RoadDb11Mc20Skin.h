@@ -80,9 +80,7 @@ namespace EuroRoad
             // One die roll for the three body patches. Near a shared seam
             // toroidal tangents keep the light from abruptly changing as
             // the same surface bends around the bonnet or rear shoulder.
-            // MC20 tail: a near-vertical face under a crisp deck edge, not
-            // the large rear roll that read as a rounded bar of soap.
-            const auto Die=Mc?FPress{24.8,10.5,.208,.146,.188}:FPress{25.5,11.5,.244,.142,.173};
+            const auto Die=Mc?FPress{24.8,21.9,.208,.146,.188}:FPress{25.5,20.2,.244,.142,.173};
             // The rocker uses a folded lower seam. A wheel opening is a cut
             // through that seam, not a turn of the exterior skin down inside
             // the wheel. Rounding U *before* ArchLift (|U|^12) can displace
