@@ -5,9 +5,11 @@
 - 2026-12-20（ブランチ `oh12kj-dot/improve-photoreal-car-model-2`、`54d7b442`）: エンブレム位置を実車写真とスタジオ撮影から実測し直した（`RoadEmblems.h` の `Spots`。幅0=その面に無し。GT-R前は GT-R バッジ、718後ろは PORSCHE 文字、Civic は赤地H、MC20後ろは無し。生成は `tools/gen_emblems.py`）。形状: M2 ノッチバック屋根、S650 リヤ灯間を浅い塗装面に、R35 MY17+ の一体大型グリル、R8 後部中央の赤帯を削除、ZR1 側面吸気を大型化。QA 用スクリプト操作 `garagepose:yaw,pitch,dist,focal[,focus]`。
 - 比較画像（未追跡）: `target/final/`（board_A/B=写真とモデル、before_after、emblems_*、in_race）。撮影は `target/tools/studio_capture.ps1 -Name <dir> [-Cars 0,1]`、写真は `refs/`（出典は各 SOURCES.tsv/sources.tsv）。
 - 走行確認: `-SimAppRoad` 24台、エディタ -game 1280x720 offscreen（GPU は他セッションと共用）で frame p50 8.71 / p95 12.74 ms、ピーク WS 8.6 GB。変更前との差は未測定（追加は数百〜千数百 quad 程度）。
-- 2026-12-20 配布: `b3ccc6d6`（エンブレム・形状第1弾）を `reflect_to_desktop.ps1` で `dist/RaceSpectator` へ反映済み（ユーザー承認）。
-- 第2弾 `750894fe`（未配布）: ウイング上端を実車側面写真の屋根高比で再設定（GT-R 115.9、Camaro 117・後退、Civic 127.5、R8 低いステー、ZR1 ZTK は屋根高・幅縮小）、ZR1 尾部を C8 の高さへ約12cm上げ後部エンブレム再測定、Camaro 尾灯を MY24 の横長1灯に、GR86 ダックテール強化。計測は `-SimAppRoadBounds` の `RoadProfileAll`（全材質の10cm刻み最大高）。画像 `target/final2/`。
-- 残る差: ZR1 の前面・面の丸さ、MC20/DB11 の丸い尾部と黒い下部の面積、Mustang/GR86 の尾部面、DB11/MC20 のガラス、M2 の尾部高さ、塗装反射の波打ち。独立レビュー未実施（形状・表示のみ）。
+- 2026-12-20 配布: `b3ccc6d6`（第1弾）、続いて `7cca7eeb`（第2弾＋master）を `reflect_to_desktop.ps1` で `dist/RaceSpectator` へ反映済み（ユーザー承認）。
+- 第2弾 `750894fe`（`7cca7eeb` で配布済み）: ウイング上端を側面写真の屋根高比で再設定、ZR1 尾部を約12cm上げ、Camaro 尾灯を MY24 横長1灯、GR86 ダックテール。
+- 第3弾（未配布、画像共有待ち）: `37647a32` MC20/DB11 尾部を後方3枚・側面写真で実測（MC20 デッキ端~83cm・灯~75・黒下部~55・煙色レンズ、DB11 リップ~92・灯~85）。`0309a808` ZR1 前フェンダー頂点を約89cmへ（低カメラ側面写真で屋根高比.73、高カメラ真横は遠近で95に膨らむ）。計測は `-SimAppRoadBounds` の `RoadProfileAll`（5cm刻み 上端/下端）。画像 `target/final3/`（全車ボード）、`target/zr4/`。
+- 計測の注意: 近距離・高カメラの写真は遠い側の稜線が高く、車端が短く写る。真横に近い写真＋カメラ高の異なる写真の比（屋根高比）で合意を取り、車輪中心合わせの重ね合わせ（`target/tools/overlay.py`）で確認する。
+- 残る差: ZR1 の顔（実車は細長い鋭角ランプと大開口、モデルは丸い）、GT-R の顔（大型ランプ・台形グリル）、Camaro 尾部の角、Mustang/GR86 の尾部面、M2 尾部高さ（`refs/sideview_m2` 未使用）、塗装反射の波打ち。独立レビュー未実施（形状・表示のみ）。
 - 配布の注意（2026-12-20）: `dist/RaceSpectator` は全セッション共有で、自分のブランチから作った版で上書きすると他の作業が消える（フォトリアル版が別セッションに上書きされた）。フォトリアル車体は master `1f7b9a9d` に統合済み。`package_app.ps1` のミラーは、配布中の `SOURCE_COMMIT` を含まないビルドだと拒否する（意図的な上書きは `-ForceOverwrite`）。反映前に必ず master を取り込むこと。
 - 反映の手順（2026-12-20、全セッション共通）: 作業をコミットしたら `powershell -ExecutionPolicy Bypass -File tools/ue_build/reflect_to_desktop.ps1 [-Branch <名前>]` を実行する。自分のブランチを master に統合（競合時は中止して master を自分のブランチに取り込む指示を出す）→ 専用ワークツリー `build/release-trunk`（master）で Shipping ビルド → 起動確認 → 現行 dist をロールバックへ退避 → `dist/RaceSpectator` へ置換 → 再起動確認。ロックで同時実行を防ぐ。`-NoBuild` で master 統合のみ。自分のブランチから直接 `build_dist.ps1` でミラーしない。
 - 既知: 側面ショット撮影で Camaro が一度だけ GPU 側アサートで落ちた（再実行 2/2 で再現せず）。
