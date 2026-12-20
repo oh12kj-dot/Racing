@@ -7,16 +7,14 @@
     "unusable": "使えない：ゆがみが強いなどで、形にも細部にも使わない。"
   },
   "counts": {
-    "outline": 34,
-    "detail": 5,
+    "outline": 36,
+    "detail": 3,
     "unusable": 0
   },
   "views_without_outline_photo": [
     "z:front",
     "z:rear",
-    "gtr:front",
-    "gtr:rear",
-    "db11:rear"
+    "gtr:rear"
   ],
   "blueprints": [],
   "blueprints_note": "対象の年式・グレードに合う三面図は見つからなかった。getoutlines には GT-R の2016年改良型と NISMO の図面、FL5 は作成依頼の受付ページだけがあり、どれも使っていない。",
@@ -96,7 +94,7 @@
           "local_file": "target/car-references/z_rear.jpg"
         }
       },
-      "searched_without_outline_photo": "日産米国・ASEANニュースルームの2023 Z写真（走行・斜めの写真が中心）、PCARMARKET（2023〜24年のZの出品なし）、Edmunds の2023・2024年 Z の写真ページ（日産公式の正面・真後ろは走行中を高い位置から撮ったもの）、webCG の新型フェアレディZ の写真（真正面・真後ろの写真なし、試乗記の写真は会員限定）、cars.com の2023 Z の写真記事（斜めと真横だけ）、KBB の2023 Z Performance の写真31枚（街中で斜めから撮った写真が中心）"
+      "searched_without_outline_photo": "日産米国・ASEANニュースルームの2023 Z写真（走行・斜めの写真が中心）、PCARMARKET（2023〜24年のZの出品なし）、Edmunds の2023・2024年 Z の写真ページ（日産公式の正面・真後ろは走行中を高い位置から撮ったもの）、webCG の新型フェアレディZ の写真（真正面・真後ろの写真なし、試乗記の写真は会員限定）、cars.com の2023 Z の写真記事（斜めと真横だけ）、KBB の2023 Z Performance の写真31枚（街中で斜めから撮った写真が中心）、CarGurus の米国2023年 Z と2023年 Z Proto Spec 全国（5台。Spartanburg の1台は社外の前リップとボンネットのラッピングあり）、CarGurus の Discovery Nissan の2024 Z Performance（スタジオの正面は近距離、真後ろは斜めだけ、360度表示は読み込めず）"
     },
     {
       "id": "mustang",
@@ -255,12 +253,12 @@
       "photo_notes": "前と後ろ：Classics on Autotrader に掲載の Sotheby's Motorsport の 2024 GT-R Premium（米国仕様、スーパーシルバー）の出品写真2・6。横：Edmunds の写真ページ（メーカー提供の公式写真をまとめたもの）に載った日産の2024年 GT-R Skyline Edition（米国、Premium系）公式写真、ファイル名 s_oem_1（青）。 横の出典は https://www.edmunds.com/nissan/gt-r/2024/pictures 。横の写真は車が右向き。出品文によると前と後ろの車は排気の中間パイプが社外品。",
       "views": {
         "front": {
-          "class": "detail",
-          "class_ja": "細部確認だけ",
-          "reason": "近めかつ少し高めから撮っていて、ボンネットが大きく写る。",
-          "source": "Classics on Autotrader 2024 GT-R Premium（Sotheby's Motorsport）",
-          "source_url": "https://classics.autotrader.com/classic-cars/2024/nissan/gt_r/102838544",
-          "photo": "出品写真2",
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "米国の販売店（Performance Nissan）のターンテーブル写真（2024年型 GT-R Premium、ベイサイドブルー。出品文ではSkyline Edition、車体は同じ）。背景は差し替えてある。真正面・中ほどの高さから撮っていて、純正のまま。",
+          "source": "CarGurus の2024 GT-R 検索（マイアミ周辺）の販売店出品",
+          "source_url": "https://www.cargurus.com/Cars/l-Used-2024-Nissan-GT-R-Miami-c32856_L5213",
+          "photo": "出品 459766566（Performance Nissan）写真 2/31",
           "local_file": "target/car-references/gtr_front.jpg"
         },
         "side": {
@@ -275,14 +273,14 @@
         "rear": {
           "class": "detail",
           "class_ja": "細部確認だけ",
-          "reason": "近めから撮っている。出品文によると排気の中間パイプが社外品で、マフラーの形は信用しない。",
-          "source": "Classics on Autotrader 2024 GT-R Premium（Sotheby's Motorsport）",
-          "source_url": "https://classics.autotrader.com/classic-cars/2024/nissan/gt_r/102838544",
-          "photo": "出品写真6",
+          "reason": "米国の販売店（Performance Nissan）の店頭写真（2024年型 GT-R Premium）。真後ろから撮っていて純正のままだが、近くから撮っているためタイヤが隠れ、少し広角でゆがむ。",
+          "source": "CarGurus の2024 GT-R 検索（マイアミ周辺）の販売店出品",
+          "source_url": "https://www.cargurus.com/Cars/l-Used-2024-Nissan-GT-R-Miami-c32856_L5213",
+          "photo": "出品 459766566（Performance Nissan）写真 6/31",
           "local_file": "target/car-references/gtr_rear.jpg"
         }
       },
-      "searched_without_outline_photo": "日産グローバルニュースルーム「GT-R 2025年モデル 日本発売」の32枚（白背景のスタジオ写真もすべて斜め）、webCGの2024年モデル試乗記の写真（細部の写真が中心で読み込めず）、PCARMARKETの2024 GT-R T-spec（エンジンと排気の改造車）、Edmunds の2024年 GT-R の写真ページ（正面・真後ろはT-specとNISMOだけで、T-specの真後ろは高い位置から）、日産USAの2024 GT-R プレスキット、日産グローバルの2024年モデル価格発表、レスポンスの2024年モデル詳細画像（日産提供の37枚、Premium editionは斜め1枚だけ）、webCGの2024年 T-spec 試乗記の写真（会員限定で見られない分がある）、classics.autotrader.com の2024 GT-R Premium の販売店出品（1台は社外ホイールと排気、ほかは斜めの写真しか見えない）、cars.com の2024 GT-R の写真記事（T-specとNISMOだけで、真後ろは高い位置からのショー会場写真）"
+      "searched_without_outline_photo": "日産グローバルニュースルーム「GT-R 2025年モデル 日本発売」の32枚（白背景のスタジオ写真もすべて斜め）、webCGの2024年モデル試乗記の写真（細部の写真が中心で読み込めず）、PCARMARKETの2024 GT-R T-spec（エンジンと排気の改造車）、Edmunds の2024年 GT-R の写真ページ（正面・真後ろはT-specとNISMOだけで、T-specの真後ろは高い位置から）、日産USAの2024 GT-R プレスキット、日産グローバルの2024年モデル価格発表、レスポンスの2024年モデル詳細画像（日産提供の37枚、Premium editionは斜め1枚だけ）、webCGの2024年 T-spec 試乗記の写真（会員限定で見られない分がある）、classics.autotrader.com の2024 GT-R Premium の販売店出品（1台は社外ホイールと排気、ほかは斜めの写真しか見えない）、cars.com の2024 GT-R の写真記事（T-specとNISMOだけで、真後ろは高い位置からのショー会場写真）、カーセンサー系の中古車サイト（くるまえらび経由。千葉日産と奈良日産の2024年 Premium edition：斜めと近距離の写真だけ）、car-byebuy（アクセス拒否）、モーターファンの中古車ページ（掲載終了）、CarGurus の米国マイアミ周辺の2024 GT-R（Performance Nissan の真後ろは近距離だけ、Auto Boom は社外マフラー）"
     },
     {
       "id": "fl5",
@@ -459,16 +457,15 @@
           "local_file": "target/car-references/db11_side.jpg"
         },
         "rear": {
-          "class": "detail",
-          "class_ja": "細部確認だけ",
-          "reason": "スマホの広角で少し高めから撮っていて、ゆがみがある。",
-          "source": "PCARMARKET 3k-Mile 2020 Aston Martin DB11 AMR",
-          "source_url": "https://www.pcarmarket.com/results/2020-aston-martin-db11-amr",
-          "photo": "出品写真4",
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "英国の販売店（Phoenix RC）のスタジオ写真（2018年型 DB11 AMR、黒）。真後ろ・中ほどの高さから撮っていて、車全体が写っている。",
+          "source": "CarGurus UK の DB11 AMR 検索（ロンドン周辺）の販売店出品",
+          "source_url": "https://www.cargurus.co.uk/Cars/t-Used-Aston-Martin-DB11-AMR-London-ev719250_L948721",
+          "photo": "出品 158039996（Phoenix RC limited）写真 3/44",
           "local_file": "target/car-references/db11_rear.jpg"
         }
-      },
-      "searched_without_outline_photo": "PCARMARKETのほかのDB11（V8・V12で、AMRではない）、PistonHeadsの英国正規店の2020 DB11 AMR（斜め・車内の写真だけ）、Edmunds の DB11 の写真ページ（真後ろの公式写真はV8で、近くから撮ったもの）、webCG の DB11 AMR 試乗記の写真（真後ろの説明がある写真なし、後編は会員限定）、Car Watch の DB11 V8 試乗記の写真（正面は近すぎて車の両端が切れる、真後ろなし）、Auto Express の DB11 AMR 試乗記の写真23枚（「rear」とある写真は走行中の斜め後ろ）、evo の DB11 AMR 試乗記の写真（走行中の斜めと車内だけ）"
+      }
     },
     {
       "id": "mc20",

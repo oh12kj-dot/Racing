@@ -25,7 +25,7 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）のロードカー13車�
 
 ## 進め方
 - 一度に1車種の1部位だけを直す。部位の例：側面シルエット全体、屋根とガラスの線、ボンネット先端、前バンパー下端、リアウイング、ディフューザー、ライトの外形。
-- 車種の順番は outline 写真の多いものから。3視点そろっているのは GR Supra、GR86、718 Cayman GTS 4.0、Camaro ZL1 1LE、MC20、BMW M2、Audi R8、シビック タイプR、Mustang、Corvette ZR1。DB11 AMR は正面と真横、Z と GT-R は真横だけ。outline 写真のない視点は寸法の確認だけにする。
+- 車種の順番は outline 写真の多いものから。3視点そろっているのは GR Supra、GR86、718 Cayman GTS 4.0、Camaro ZL1 1LE、MC20、BMW M2、Audi R8、シビック タイプR、Mustang、Corvette ZR1、DB11 AMR。GT-R は正面と真横、Z は真横だけ。outline 写真のない視点は寸法の確認だけにする。
 - 各部位で次を繰り返す。
   1. 直す前の状態を、下の「比べ方」で測る。
   2. 合格の基準を数値で決め、notes.md に書いてから直す。
