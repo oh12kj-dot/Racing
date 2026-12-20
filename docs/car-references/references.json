@@ -7,8 +7,8 @@
     "unusable": "使えない：ゆがみが強いなどで、形にも細部にも使わない。"
   },
   "counts": {
-    "outline": 28,
-    "detail": 11,
+    "outline": 30,
+    "detail": 9,
     "unusable": 0
   },
   "views_without_outline_photo": [
@@ -17,8 +17,6 @@
     "mustang:rear",
     "gtr:front",
     "gtr:rear",
-    "fl5:front",
-    "fl5:rear",
     "zr1:front",
     "zr1:side",
     "zr1:rear",
@@ -102,7 +100,7 @@
           "local_file": "target/car-references/z_rear.jpg"
         }
       },
-      "searched_without_outline_photo": "日産米国・ASEANニュースルームの2023 Z写真（走行・斜めの写真が中心）、PCARMARKET（2023〜24年のZの出品なし）、Edmunds の2023・2024年 Z の写真ページ（日産公式の正面・真後ろは走行中を高い位置から撮ったもの）"
+      "searched_without_outline_photo": "日産米国・ASEANニュースルームの2023 Z写真（走行・斜めの写真が中心）、PCARMARKET（2023〜24年のZの出品なし）、Edmunds の2023・2024年 Z の写真ページ（日産公式の正面・真後ろは走行中を高い位置から撮ったもの）、webCG の新型フェアレディZ の写真（真正面・真後ろの写真なし、試乗記の写真は会員限定）"
     },
     {
       "id": "mustang",
@@ -289,7 +287,7 @@
           "local_file": "target/car-references/gtr_rear.jpg"
         }
       },
-      "searched_without_outline_photo": "日産グローバルニュースルーム「GT-R 2025年モデル 日本発売」の32枚（白背景のスタジオ写真もすべて斜め）、webCGの2024年モデル試乗記の写真（細部の写真が中心で読み込めず）、PCARMARKETの2024 GT-R T-spec（エンジンと排気の改造車）、Edmunds の2024年 GT-R の写真ページ（正面・真後ろはT-specとNISMOだけで、T-specの真後ろは高い位置から）、日産USAの2024 GT-R プレスキット、日産グローバルの2024年モデル価格発表"
+      "searched_without_outline_photo": "日産グローバルニュースルーム「GT-R 2025年モデル 日本発売」の32枚（白背景のスタジオ写真もすべて斜め）、webCGの2024年モデル試乗記の写真（細部の写真が中心で読み込めず）、PCARMARKETの2024 GT-R T-spec（エンジンと排気の改造車）、Edmunds の2024年 GT-R の写真ページ（正面・真後ろはT-specとNISMOだけで、T-specの真後ろは高い位置から）、日産USAの2024 GT-R プレスキット、日産グローバルの2024年モデル価格発表、レスポンスの2024年モデル詳細画像（日産提供の37枚、Premium editionは斜め1枚だけ）、webCGの2024年 T-spec 試乗記の写真（会員限定で見られない分がある）"
     },
     {
       "id": "fl5",
@@ -300,12 +298,12 @@
       "photo_notes": "前と後ろ：PistonHeads に掲載の英国のホンダ認定中古車 2023 Civic Type R（レーシングブルーパール、6速MT）の出品写真1・8。横：Edmunds の写真ページ（メーカー提供の公式写真をまとめたもの）に載ったホンダの2025年米国型シビック タイプR 公式写真、ファイル名 s_oem_2（白）。 横の出典は https://www.edmunds.com/honda/civic/2025/pictures 。米国型と日本のFL5は外形が同じ。",
       "views": {
         "front": {
-          "class": "detail",
-          "class_ja": "細部確認だけ",
-          "reason": "少し高めから撮っていて画像が小さく、前バンパー下端が少し切れる。",
-          "source": "PistonHeads 2023 Civic Type R（英国ホンダ認定中古車）",
-          "source_url": "https://www.pistonheads.com/buy/listing/20574374",
-          "photo": "出品写真1",
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "Car Watch の実車写真（日本仕様、2022年9月の撮影）。正面から望遠で撮っていて、車全体が写っている。タイヤの下端がわずかに切れる。",
+          "source": "Car Watch「写真で見る ホンダ『シビック TYPE R』（7代目/FL5型）」の写真ページ",
+          "source_url": "https://car.watch.impress.co.jp/img/car/docs/1436/350/html/004_o.jpg.html",
+          "photo": "写真 10/92（ファイル名 004_o.jpg）",
           "local_file": "target/car-references/fl5_front.jpg"
         },
         "side": {
@@ -318,16 +316,15 @@
           "local_file": "target/car-references/fl5_side.jpg"
         },
         "rear": {
-          "class": "detail",
-          "class_ja": "細部確認だけ",
-          "reason": "少し高めから撮っていて画像が小さい。",
-          "source": "PistonHeads 2023 Civic Type R（英国ホンダ認定中古車）",
-          "source_url": "https://www.pistonheads.com/buy/listing/20574374",
-          "photo": "出品写真8",
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "webCG の実車写真（日本仕様、2022年9月の撮影）。真後ろ・中ほどの高さから撮っていて、車全体が写っている。",
+          "source": "webCG「ホンダ・シビック タイプR」の写真ギャラリー",
+          "source_url": "https://www.webcg.net/articles/gallery/46905",
+          "photo": "写真 6/98（ホンダ・シビック タイプR（リアビュー））",
           "local_file": "target/car-references/fl5_rear.jpg"
         }
-      },
-      "searched_without_outline_photo": "Car Watch「写真で見る シビック TYPE R（FL5）」（斜め前・斜め後ろの写真）、paultan.org にまとめられたホンダ日本・米国の公式写真75枚（走行と斜めの写真、真正面・真後ろなし）、getoutlines（FL5の三面図は依頼受付中で未作成）、Edmunds の2023〜2025年シビックの写真ページ（タイプRの正面・真後ろの公式写真なし）"
+      }
     },
     {
       "id": "gr86",
@@ -477,7 +474,7 @@
           "local_file": "target/car-references/db11_rear.jpg"
         }
       },
-      "searched_without_outline_photo": "PCARMARKETのほかのDB11（V8・V12で、AMRではない）、PistonHeadsの英国正規店の2020 DB11 AMR（斜め・車内の写真だけ）、Edmunds の DB11 の写真ページ（真後ろの公式写真はV8で、近くから撮ったもの）"
+      "searched_without_outline_photo": "PCARMARKETのほかのDB11（V8・V12で、AMRではない）、PistonHeadsの英国正規店の2020 DB11 AMR（斜め・車内の写真だけ）、Edmunds の DB11 の写真ページ（真後ろの公式写真はV8で、近くから撮ったもの）、webCG の DB11 AMR 試乗記の写真（真後ろの説明がある写真なし、後編は会員限定）、Car Watch の DB11 V8 試乗記の写真（正面は近すぎて車の両端が切れる、真後ろなし）"
     },
     {
       "id": "mc20",

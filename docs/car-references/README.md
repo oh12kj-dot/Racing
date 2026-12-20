@@ -8,7 +8,7 @@
 - **細部確認だけ**（detail）：角度・レンズ・改造などで輪郭の基準にはならない。ライトやグリルの配置、部品の有無などの確認にだけ使う。形の合否判定には使わない。
 - **使えない**（unusable）：ゆがみが強いなどで、形にも細部にも使わない。
 
-集計：輪郭の基準 28／細部確認だけ 11／使えない 0（13車種×3視点＝39）。
+集計：輪郭の基準 30／細部確認だけ 9／使えない 0（13車種×3視点＝39）。
 
 ## 写真の扱い
 
@@ -45,9 +45,9 @@
 | Nissan GT-R（R35） | 日本仕様 GT-R Premium edition（4BA-R35）、2024年モデル | 正面 | **細部確認だけ** | 近めかつ少し高めから撮っていて、ボンネットが大きく写る。 | [Classics on Autotrader 2024 GT-R Premium（Sotheby's Motorsport）](https://classics.autotrader.com/classic-cars/2024/nissan/gt_r/102838544) | 出品写真2 |
 | Nissan GT-R（R35） | 日本仕様 GT-R Premium edition（4BA-R35）、2024年モデル | 真横 | **輪郭の基準に使える** | 日産の公式写真（2024年型 GT-R Skyline Edition、米国。Premium系で車体は同じ、色とホイールが専用）。真横から撮っている。車は右向き。 | [Edmunds の写真ページ（メーカー提供の公式写真） Nissan 2024 GT-R](https://www.edmunds.com/nissan/gt-r/2024/pictures) | ファイル名 2024_nissan_gt-r_coupe_skyline-edition_s_oem_1 |
 | Nissan GT-R（R35） | 日本仕様 GT-R Premium edition（4BA-R35）、2024年モデル | 真後ろ | **細部確認だけ** | 近めから撮っている。出品文によると排気の中間パイプが社外品で、マフラーの形は信用しない。 | [Classics on Autotrader 2024 GT-R Premium（Sotheby's Motorsport）](https://classics.autotrader.com/classic-cars/2024/nissan/gt_r/102838544) | 出品写真6 |
-| Honda Civic Type R（FL5） | 日本仕様 シビック タイプR（6BA-FL5）、6速MT、2022年9月発売型 | 正面 | **細部確認だけ** | 少し高めから撮っていて画像が小さく、前バンパー下端が少し切れる。 | [PistonHeads 2023 Civic Type R（英国ホンダ認定中古車）](https://www.pistonheads.com/buy/listing/20574374) | 出品写真1 |
+| Honda Civic Type R（FL5） | 日本仕様 シビック タイプR（6BA-FL5）、6速MT、2022年9月発売型 | 正面 | **輪郭の基準に使える** | Car Watch の実車写真（日本仕様、2022年9月の撮影）。正面から望遠で撮っていて、車全体が写っている。タイヤの下端がわずかに切れる。 | [Car Watch「写真で見る ホンダ『シビック TYPE R』（7代目/FL5型）」の写真ページ](https://car.watch.impress.co.jp/img/car/docs/1436/350/html/004_o.jpg.html) | 写真 10/92（ファイル名 004_o.jpg） |
 | Honda Civic Type R（FL5） | 日本仕様 シビック タイプR（6BA-FL5）、6速MT、2022年9月発売型 | 真横 | **輪郭の基準に使える** | ホンダの公式写真（2025年米国型シビック タイプR。外形は日本のFL5と同じ）。真横・中ほどの高さから撮っている。車は左向き。 | [Edmunds の写真ページ（メーカー提供の公式写真） Honda 2025 Civic](https://www.edmunds.com/honda/civic/2025/pictures) | ファイル名 2025_honda_civic_4dr-hatchback_type-r_s_oem_2 |
-| Honda Civic Type R（FL5） | 日本仕様 シビック タイプR（6BA-FL5）、6速MT、2022年9月発売型 | 真後ろ | **細部確認だけ** | 少し高めから撮っていて画像が小さい。 | [PistonHeads 2023 Civic Type R（英国ホンダ認定中古車）](https://www.pistonheads.com/buy/listing/20574374) | 出品写真8 |
+| Honda Civic Type R（FL5） | 日本仕様 シビック タイプR（6BA-FL5）、6速MT、2022年9月発売型 | 真後ろ | **輪郭の基準に使える** | webCG の実車写真（日本仕様、2022年9月の撮影）。真後ろ・中ほどの高さから撮っていて、車全体が写っている。 | [webCG「ホンダ・シビック タイプR」の写真ギャラリー](https://www.webcg.net/articles/gallery/46905) | 写真 6/98（ホンダ・シビック タイプR（リアビュー）） |
 | Toyota GR86（ZN8） | 日本仕様 GR86 RZ（3BA-ZN8）、6速MT、2021年10月発売型 | 正面 | **輪郭の基準に使える** | メーカー公式の写真。正対で撮っていてゆがみが少ない。 | [トヨタ グローバルニュースルーム GR86 アルバム（2021年10月28日）](https://global.toyota/en/album/images/36247827) | 画像08 |
 | Toyota GR86（ZN8） | 日本仕様 GR86 RZ（3BA-ZN8）、6速MT、2021年10月発売型 | 真横 | **輪郭の基準に使える** | メーカー公式の写真。真横から撮っている。 | [トヨタ グローバルニュースルーム GR86 アルバム（2021年10月28日）](https://global.toyota/en/album/images/36247827) | 画像10 |
 | Toyota GR86（ZN8） | 日本仕様 GR86 RZ（3BA-ZN8）、6速MT、2021年10月発売型 | 真後ろ | **輪郭の基準に使える** | メーカー公式の写真。真後ろから撮っている。 | [トヨタ グローバルニュースルーム GR86 アルバム（2021年10月28日）](https://global.toyota/en/album/images/36247827) | 画像09 |
@@ -77,7 +77,7 @@
 - 特定：米国仕様 Z Performance、6速MT、2023〜2024年モデル
 - 特定の不確かな点：2023年と2024年モデルは数値が同じで区別できない。リポジトリの諸元出典は2025年版。
 - 写真について：Classics on Autotrader に掲載の販売店 Duncan Imports and Classic Cars の 2023 Z Proto Spec（6速MT、走行218マイル）の出品写真3・4・6。Proto SpecはPerformanceがベースの240台限定車で、車体と寸法は同じだが、黄色の塗装・ブロンズのホイール・黄色のブレーキキャリパーが違う。
-- 輪郭の基準に使える写真を探したが見つからなかった場所：日産米国・ASEANニュースルームの2023 Z写真（走行・斜めの写真が中心）、PCARMARKET（2023〜24年のZの出品なし）、Edmunds の2023・2024年 Z の写真ページ（日産公式の正面・真後ろは走行中を高い位置から撮ったもの）
+- 輪郭の基準に使える写真を探したが見つからなかった場所：日産米国・ASEANニュースルームの2023 Z写真（走行・斜めの写真が中心）、PCARMARKET（2023〜24年のZの出品なし）、Edmunds の2023・2024年 Z の写真ページ（日産公式の正面・真後ろは走行中を高い位置から撮ったもの）、webCG の新型フェアレディZ の写真（真正面・真後ろの写真なし、試乗記の写真は会員限定）
 
 ### Ford Mustang（S650）（`assets/vehicles/road_mustang.spec.json`）
 
@@ -109,14 +109,13 @@
 - 特定：日本仕様 GT-R Premium edition（4BA-R35）、2024年モデル
 - 特定の不確かな点：2025年モデルとの数値差は確認していない。トレッド1590/1600mmは今回の出典に載っておらず未確認。
 - 写真について：前と後ろ：Classics on Autotrader に掲載の Sotheby's Motorsport の 2024 GT-R Premium（米国仕様、スーパーシルバー）の出品写真2・6。横：Edmunds の写真ページ（メーカー提供の公式写真をまとめたもの）に載った日産の2024年 GT-R Skyline Edition（米国、Premium系）公式写真、ファイル名 s_oem_1（青）。 横の出典は https://www.edmunds.com/nissan/gt-r/2024/pictures 。横の写真は車が右向き。出品文によると前と後ろの車は排気の中間パイプが社外品。
-- 輪郭の基準に使える写真を探したが見つからなかった場所：日産グローバルニュースルーム「GT-R 2025年モデル 日本発売」の32枚（白背景のスタジオ写真もすべて斜め）、webCGの2024年モデル試乗記の写真（細部の写真が中心で読み込めず）、PCARMARKETの2024 GT-R T-spec（エンジンと排気の改造車）、Edmunds の2024年 GT-R の写真ページ（正面・真後ろはT-specとNISMOだけで、T-specの真後ろは高い位置から）、日産USAの2024 GT-R プレスキット、日産グローバルの2024年モデル価格発表
+- 輪郭の基準に使える写真を探したが見つからなかった場所：日産グローバルニュースルーム「GT-R 2025年モデル 日本発売」の32枚（白背景のスタジオ写真もすべて斜め）、webCGの2024年モデル試乗記の写真（細部の写真が中心で読み込めず）、PCARMARKETの2024 GT-R T-spec（エンジンと排気の改造車）、Edmunds の2024年 GT-R の写真ページ（正面・真後ろはT-specとNISMOだけで、T-specの真後ろは高い位置から）、日産USAの2024 GT-R プレスキット、日産グローバルの2024年モデル価格発表、レスポンスの2024年モデル詳細画像（日産提供の37枚、Premium editionは斜め1枚だけ）、webCGの2024年 T-spec 試乗記の写真（会員限定で見られない分がある）
 
 ### Honda Civic Type R（FL5）（`assets/vehicles/road_fl5.spec.json`）
 
 - 特定：日本仕様 シビック タイプR（6BA-FL5）、6速MT、2022年9月発売型
 - 特定の不確かな点：年次改良で数値が変わったかは確認していない。
 - 写真について：前と後ろ：PistonHeads に掲載の英国のホンダ認定中古車 2023 Civic Type R（レーシングブルーパール、6速MT）の出品写真1・8。横：Edmunds の写真ページ（メーカー提供の公式写真をまとめたもの）に載ったホンダの2025年米国型シビック タイプR 公式写真、ファイル名 s_oem_2（白）。 横の出典は https://www.edmunds.com/honda/civic/2025/pictures 。米国型と日本のFL5は外形が同じ。
-- 輪郭の基準に使える写真を探したが見つからなかった場所：Car Watch「写真で見る シビック TYPE R（FL5）」（斜め前・斜め後ろの写真）、paultan.org にまとめられたホンダ日本・米国の公式写真75枚（走行と斜めの写真、真正面・真後ろなし）、getoutlines（FL5の三面図は依頼受付中で未作成）、Edmunds の2023〜2025年シビックの写真ページ（タイプRの正面・真後ろの公式写真なし）
 
 ### Toyota GR86（ZN8）（`assets/vehicles/road_gr86.spec.json`）
 
@@ -142,7 +141,7 @@
 - 特定：DB11 AMR クーペ（V12）、2018年発表〜生産終了。リポジトリは2019年モデル左ハンドル車を指定
 - 特定の不確かな点：トレッド1665/1645mmは今回の出典に載っておらず未確認。AMRの各年式は数値が同じで区別できない。
 - 写真について：前と横：Edmunds の写真ページ（メーカー提供の公式写真をまとめたもの）に載ったアストンマーティンの DB11 AMR 公式写真、ファイル名 f_oem_2・s_oem_1（横はシグネチャーエディションのライム色の差し色付き、形は同じ）。後ろ：PCARMARKET 3k-Mile 2020 Aston Martin DB11 AMR の出品写真4（メテオライトグレー）。 前と横の出典は https://www.edmunds.com/aston-martin/db11/2020/pictures 。横の写真は車が右向き。後ろは条件を満たす写真が見つからず、出品写真で代用している。
-- 輪郭の基準に使える写真を探したが見つからなかった場所：PCARMARKETのほかのDB11（V8・V12で、AMRではない）、PistonHeadsの英国正規店の2020 DB11 AMR（斜め・車内の写真だけ）、Edmunds の DB11 の写真ページ（真後ろの公式写真はV8で、近くから撮ったもの）
+- 輪郭の基準に使える写真を探したが見つからなかった場所：PCARMARKETのほかのDB11（V8・V12で、AMRではない）、PistonHeadsの英国正規店の2020 DB11 AMR（斜め・車内の写真だけ）、Edmunds の DB11 の写真ページ（真後ろの公式写真はV8で、近くから撮ったもの）、webCG の DB11 AMR 試乗記の写真（真後ろの説明がある写真なし、後編は会員限定）、Car Watch の DB11 V8 試乗記の写真（正面は近すぎて車の両端が切れる、真後ろなし）
 
 ### Maserati MC20（`assets/vehicles/road_mc20.spec.json`）
 
@@ -154,4 +153,4 @@
 
 次の視点は形の合否判定に使える写真がない。形は諸元（`spec_file` の寸法）だけで合わせ、写真は細部確認にだけ使う。
 
-z:front, z:rear, mustang:rear, gtr:front, gtr:rear, fl5:front, fl5:rear, zr1:front, zr1:side, zr1:rear, db11:rear
+z:front, z:rear, mustang:rear, gtr:front, gtr:rear, zr1:front, zr1:side, zr1:rear, db11:rear
