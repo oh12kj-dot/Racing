@@ -2845,17 +2845,17 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
                 if(Zm>=0.) Prof+=FString::Printf(TEXT(" %d:%.0f/%.0f"),(int32)X0,Zm,Ym);
             }
             UE_LOG(LogTemp,Display,TEXT("RoadProfile id=%d%s"),Id,*Prof);
-            // Same, every material (wings and spoilers are often carbon), 10 cm bins.
+            // Same, every material (wings and spoilers are often carbon), 5 cm bins: top/bottom.
             FString AllProf;
-            for(int32 B=-30;B<30;++B)
+            for(int32 B=-60;B<60;++B)
             {
-                double Zm=-1.;
+                double Zm=-1.,Zl=1.e9;
                 for(int32 V=0;V<Body.M.P.Num();++V)
                 {
                     const FVector P(Body.M.P[V]);
-                    if(P.X>=B*10.&&P.X<B*10.+10.) Zm=FMath::Max(Zm,P.Z);
+                    if(P.X>=B*5.&&P.X<B*5.+5.) { Zm=FMath::Max(Zm,P.Z); Zl=FMath::Min(Zl,(double)P.Z); }
                 }
-                if(Zm>=0.) AllProf+=FString::Printf(TEXT(" %d:%.1f"),B*10,Zm);
+                if(Zm>=0.) AllProf+=FString::Printf(TEXT(" %d:%.1f/%.1f"),B*5,Zm,Zl);
             }
             UE_LOG(LogTemp,Display,TEXT("RoadProfileAll id=%d%s"),Id,*AllProf);
         }

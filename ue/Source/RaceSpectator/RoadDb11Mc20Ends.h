@@ -109,7 +109,7 @@ namespace EuroRoad
                 Well(M,High,Pt,3.6,OffRed,Flip);
                 Strip(O.Garnet,0.,1.,34,8,Flip,[&](double U,double V) {
                     return Sample(High,Pt,U,V,.37-.13*Bell((V-.5)/.3));
-                },Garnet);
+                },Mc?FColor(62,20,26,141):Garnet);  // MC20 lenses are smoked
                 for(int I=0;I<31;++I)
                 {
                     const double U0=I/31., U1=(I+1)/31.;
@@ -124,7 +124,7 @@ namespace EuroRoad
                     Stop.Line(Sample(High,Pt,U0,K0,.25),Sample(High,Pt,U1,K1,.25),-X,.52,LitRed);
                 }
                 const double Pos=Mc?.365:.687;
-                const double V=Mc?.245:.228;
+                const double V=Mc?.31:.228;  // MC20 pipes ~40 cm (rear photos)
                 const auto Pipe=Pt(Pos,V,1.5);
                 Tube(M,Pipe,Mc?4.62:5.18,Mc?4.44:4.13,6.5,Satin);
                 for(int I=0;I<3;++I)
@@ -135,7 +135,7 @@ namespace EuroRoad
                         return FMath::Lerp(A,B,J/7.)+Y*(K/3.-.5)*.75-Z*1.65*FMath::Sin(PI*J/14.);
                     },Carbon);
                 }
-                if(Side>0.) Plate=Pt(0.,Mc?.592:.435,0.)-X*.14;
+                if(Side>0.) Plate=Pt(0.,Mc?.680:.435,0.)-X*.14;
             }
         }
     }
