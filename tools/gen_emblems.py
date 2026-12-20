@@ -9,7 +9,7 @@ from PIL import Image
 MAXPX = 150
 SRC = {
     # name: (file, crop-box fraction (l,t,r,b) or None, palette size, recolour or None)
-    "Toyota":   ("refs/logos/Toyota_carlogo.png",            (0.0, 0.0, 0.265, 1.0), 2, (205,210,216)),
+    "Toyota":   ("refs/logos/Toyota_carlogo.png",            (0.0, 0.0, 0.265, 1.0), 3, None),  # chrome + black backing, like the real badge
     "Nissan":   ("refs/logos/Nissan_2020_logo.png",          None, 2, (205,210,216)),
     "Mustang":  ("refs/web/mustang_carlogos.png",            None, 8, None),
     "Bmw":      ("refs/logos/BMW.png",                       None, 10, None),
@@ -21,6 +21,8 @@ SRC = {
     "Aston":    ("refs/logos/Aston_Martin_Lagonda_brand_logo.png", None, 2, (200,205,210)),
     "Maserati": ("refs/logos/Maserati_logo_2.png",           (0.0, 0.0, 1.0, 0.50), 2, (205,210,216)),
 }
+
+FILLED = {"Toyota"}
 
 def finish(rgb):
     r, g, b = [c / 255. for c in rgb]
@@ -45,9 +47,32 @@ for name, (path, crop, ncol, recol) in SRC.items():
     im = im.resize((max(1, round(im.width * s)), max(1, round(im.height * s))), Image.LANCZOS)
     W, H = im.size
     px = im.load()
+    mask = [[px[x, y][3] > 128 for x in range(W)] for y in range(H)]
+    if name in FILLED:
+        for y in range(H):
+            for x in range(W):
+                if mask[y][x]: px[x, y] = (205, 210, 216, 255)
+        # Everything not reachable from the border becomes a black backing.
+        from collections import deque
+        seen = [[False] * W for _ in range(H)]
+        dq = deque()
+        for x in range(W):
+            for y in (0, H - 1):
+                if not mask[y][x] and not seen[y][x]: seen[y][x] = True; dq.append((x, y))
+        for y in range(H):
+            for x in (0, W - 1):
+                if not mask[y][x] and not seen[y][x]: seen[y][x] = True; dq.append((x, y))
+        while dq:
+            x, y = dq.popleft()
+            for nx, ny in ((x+1,y),(x-1,y),(x,y+1),(x,y-1)):
+                if 0 <= nx < W and 0 <= ny < H and not mask[ny][nx] and not seen[ny][nx]:
+                    seen[ny][nx] = True; dq.append((nx, ny))
+        back = [[(not mask[y][x]) and (not seen[y][x]) for x in range(W)] for y in range(H)]
+        for y in range(H):
+            for x in range(W):
+                if back[y][x]: mask[y][x] = True; px[x, y] = (10, 11, 14, 255)
     solid = Image.new("RGB", im.size)
     sp = solid.load()
-    mask = [[px[x, y][3] > 128 for x in range(W)] for y in range(H)]
     for y in range(H):
         for x in range(W):
             sp[x, y] = px[x, y][:3] if mask[y][x] else (0, 0, 0)
