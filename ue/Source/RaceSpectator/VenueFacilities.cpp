@@ -5,6 +5,7 @@
 
 #include "VenueGlyphs.h"
 #include "VenueTracksideSites.h"
+#include "VenueSpectatorBanks.h"
 #include "VenueCrowdAnimation.h"
 #include "VenuePaddockActivity.h"
 #include "Misc/CommandLine.h"
@@ -291,6 +292,7 @@ namespace
 
 #include "VenueLocalLandmarks.inl"
 #include "VenueFlagPosts.inl"
+#include "VenueSpectatorBanks.inl"
 
     // Foundations which can accommodate the difference between the road grade
     // and visual terrain without changing the existing pit footprint.
@@ -743,6 +745,15 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
         UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP venue landmarks terrace=%d boards=%d covered_approaches=2"),
             int32(bTerrace),Boards);
     }
+    // Grass spectator banks at the hairpin and the sweeper (docs/spectator-banks.md).
+    FBankTurf BankTurf;
+    if (bPolish && FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1
+        && VenueSpectatorBanks::Enabled())
+    {
+        const FBankStats Banks=BuildSpectatorBanks(Track,Scene,Batch,CrowdBatch,CrowdMotions,CrowdPeople,BankTurf);
+        UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP spectator banks banks=%d people=%d standing=%d sitting=%d still=%d tents=%d flags=%d sheets=%d turf_triangles=%d"),
+            Banks.Banks,Banks.People,Banks.Standing,Banks.Sitting,Banks.Still,Banks.Tents,Banks.Flags,Banks.Sheets,Banks.TurfTriangles);
+    }
 
     // Fingerprint the actual fixed geometry, including all source-dependent
     // geometry and normals, before using any offline-generated replacement.
@@ -872,6 +883,20 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
             if (Slot!=INDEX_NONE) StaticPrototype->SetMaterial(Slot,M);
         }
         if (I>=Lit0) { LightMaterials.Add(M); }
+    }
+    if (!BankTurf.V.IsEmpty())
+    {
+        // The banks' own turf, in the terrain's ground material (section index after the finishes).
+        Mesh->CreateMeshSection_LinearColor(Finishes,BankTurf.V,BankTurf.Tri,BankTurf.Normal,BankTurf.UV,BankTurf.Color,{},false);
+        UMaterialInterface* Ground=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_AoyamaGround.M_AoyamaGround"));
+        UMaterialInstanceDynamic* M=UMaterialInstanceDynamic::Create(Ground ? Ground : Master,Mesh);
+        if (Ground) { M->SetScalarParameterValue(TEXT("MownEnabled"),0.0f); }
+        else
+        {
+            M->SetVectorParameterValue(TEXT("BaseColor"),FLinearColor(.058f,.090f,.028f));
+            M->SetScalarParameterValue(TEXT("Roughness"),.98f);
+        }
+        Mesh->SetMaterial(Finishes,M);
     }
     UVenueCrowdAnimation* Crowd=NewObject<UVenueCrowdAnimation>(Actor,TEXT("CrowdAnimation"));
     CrowdAnimation=Crowd;

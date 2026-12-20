@@ -1,4 +1,5 @@
 #include "RaceAudio.h"
+#include "VenueSpectatorBanks.h"
 #include "Misc/ScopeExit.h"
 #include "RoadSportRoster.h"
 #include "RaceRoster.h"
@@ -219,6 +220,11 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
     if(Geometry)
     {
         Stands[0]=Track.ToUe(3937.,-32.,5.0); Stands[1]=Track.ToUe(4020.,-32.,5.0);
+        BankCrowd.Reset();
+        if(VenueSpectatorBanks::Enabled() && FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1)
+            for(const auto& SpectatorBank:VenueSpectatorBanks::Banks)
+                for(double S=SpectatorBank.From+20.;S<SpectatorBank.To;S+=40.)
+                    BankCrowd.Add(Track.ToUe(S,SpectatorBank.bLeft?SpectatorBank.Crest:-SpectatorBank.Crest,3.0));
         for(const auto& Strip:Track.VenueSurfaces)
         for(const auto& Quad:Strip.Quads)
         {
@@ -886,6 +892,18 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
             {
                 CrowdT=C;
                 PAPan=CrowdPan=float(FVector::DotProduct(Dir.GetSafeNormal(),Right));
+            }
+        }
+        // The banks hold fewer people, spread along the corner: a little quieter than a stand.
+        for(const auto& S:BankCrowd)
+        {
+            const FVector Dir=S-Eye;
+            const float D=Dir.Size()*.01f;
+            const float C=.030f*DistGain(D*.64)*(1.f-Ease(60.f,150.f,D))*(Cabin>=0?.20f:1.f);
+            if(C>CrowdT)
+            {
+                CrowdT=C;
+                CrowdPan=float(FVector::DotProduct(Dir.GetSafeNormal(),Right));
             }
         }
     }

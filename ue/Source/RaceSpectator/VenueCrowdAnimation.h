@@ -37,7 +37,8 @@ public:
     UVenueCrowdAnimation();
     // Part: 0 torso or arm (arms are marked by Arm != 0), 1 head, which turns about Neck.
     struct FMotion { FVector Hip, Shoulder, Along, Across; float Phase; int8 Arm; FVector Neck = FVector::ZeroVector; int32 Person = INDEX_NONE; int8 Part = 0; };
-    struct FPerson { FVector Hip, Along, Across; uint8 Delay = 0; float Gain = 1.f, CheerThreshold = 0.7f; bool bCheers = false; };
+    // RiseScale: how far a cheering person rises (1 = up from a seat; 0 = already standing, only the arms go up).
+    struct FPerson { FVector Hip, Along, Across; uint8 Delay = 0; float Gain = 1.f, CheerThreshold = 0.7f; bool bCheers = false; float RiseScale = 1.f; };
     void SetPeople(const TArray<FPerson>& InPeople) { People = InPeople; }
     void SetReactionEnabled(bool bEnabled) { bReaction = bEnabled; bHasPictureTime = false; }
     void AddSection(int32 Section, const TArray<FVector>& Vertices, const TArray<FVector>& Normals, const TArray<FMotion>& Motions);
@@ -50,7 +51,7 @@ private:
     struct FSection { int32 Index; TArray<FVector> Base, Normals; TArray<FMotionRange> Ranges; };
     TArray<FSection> Sections;
     UPROPERTY() TObjectPtr<UVenueCrowdMesh> Mesh;
-    struct FReaction { double TorsoYaw = 0.0, HeadYaw = 0.0, Cheer = 0.0, RaiseSign = 1.0; };
+    struct FReaction { double TorsoYaw = 0.0, HeadYaw = 0.0, Cheer = 0.0, RaiseSign = 1.0, Rise = 1.0; };
     FReaction React(const FPerson& Person, const FVenueCrowdStimulus& Stimulus) const;
     TArray<FPerson> People;
     FVenueCrowdStimulus LastStimulus;

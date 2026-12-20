@@ -520,6 +520,8 @@ private:
     int32 OutputFrameBytes() const { return OutputChannels()*int32(sizeof(int16)); }
     FString CapturePath, Trace;
     FVector Stands[2]={}, LastListener=FVector::ZeroVector;
+    // Points along the crest of the grass spectator banks (VenueSpectatorBanks.h): a thinner crowd than the stands.
+    TArray<FVector> BankCrowd;
     FVoice Voice[MaxCars];
     uint32 Random=0x1c0773bdu;
     bool bSingleSeater=false, bFormulaExterior=false, bRoadSport=false;

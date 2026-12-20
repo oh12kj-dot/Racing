@@ -1,5 +1,10 @@
 # HANDOFF.md — 現在状態
 
+## 観客の土手（ヘアピン・高速スウィーパー、2026-12-20、ブランチ `feat/spectator-banks`、下書き PR、未ビルド）
+- ユーザー指示「コースが寂しい」「実際のコース、およびコース周辺と同等に（実在と全く同じではなく同等に）」。青山リングの形は変えず、中継が最も映すヘアピン（21.6 %）とスウィーパー（31.3 %）の外側に、芝の盛り土・観客 1640 人（動く 440・動かない 1200）・テント・旗・柵・歓声を追加。描画と音だけ。契約・比較・残り案・確認手順は [docs/spectator-banks.md](docs/spectator-banks.md)。
+- A/B は `-SimAppNoSpectatorBanks`。検査 `py -I tools/check_spectator_banks.py`（固定リグの視線を遮らない: 0 件）、略図 `tools/diagnostics/spectator_banks/preview.py`。
+- 未確認: UE ビルド、見た目、フレーム時間（動く観客の頂点が約 7 割増）、音。master 統合と配布はユーザー確認待ち。
+
 ## ガレージ（各車の360度ビューア、2026-12-19、ブランチ `oh12kj-dot/capricorn`、未配布）
 - スタートメニューの「GARAGE [V]」（選択中のクラス: GT3 24台／Formula 24台／Road Sport 13車種）。停止したグリッドの1台だけを表示し、軌道カメラで回す。左右キーか A/D で車を切替（循環）、ドラッグで回転、ホイールでズーム、Space で自動回転、R で視点リセット、Esc でメニューへ戻る（確認なし）。HUD・実況・レース進行は無効（`bPaused` 固定）。
 - 実装: `RaceSpectatorGameMode.*` の `bGarage`/`GarageBegin`/`GarageAim`（`AimCamera` 内で上書き）、`BindKeys` はガレージ用キーだけ、`FFormulaGrid::SetSubject`、Road は既存の `SetPhotoSubject`、GT3 は `ApplyPlayback` の部品非表示。表示は `SRaceGarageOverlay`（`RaceStartMenu.*`）。レース本体（Rust・凍結クレート）は未変更。
