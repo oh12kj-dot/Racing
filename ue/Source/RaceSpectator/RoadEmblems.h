@@ -54,13 +54,13 @@ namespace Emblems
         {58.,90.,8.2,8.2},   // 3 M2
         {50.,68.,6.,6.},     // 4 Cayman
         {54.,66.,20.,17.},   // 5 R8
-        {48.,80.,10.,10.},  // 6 GT-R
+        {55.,80.,10.,10.},  // 6 GT-R
         {60.,86.,7.5,7.5},   // 7 Civic
         {52.,82.,8.,8.},     // 8 GR86
-        {52.,72.,12.,12.},   // 9 ZR1
+        {52.,72.,10.5,12.},   // 9 ZR1
         {64.,84.,15.,15.},  // 10 Camaro
         {56.,64.,22.,14.},   // 11 DB11
-        {48.,56.,6.,6.}      // 12 MC20
+        {48.,66.,6.,6.}      // 12 MC20
     };
 
     inline void Add(FMesh& Trim,const FMesh& Body,int Family)
@@ -87,6 +87,17 @@ namespace Emblems
             const bool Front=Side==0;
             FVector Pos,Nrm;
             if(!Surface(Body,0.,Front?Sp.FrontZ:Sp.RearZ,Front,Pos,Nrm)) continue;
+            {
+                // Grilles and louvres are not one smooth sheet: sit the emblem
+                // on the front-most (rear-most) surface under its whole footprint.
+                const EmblemData::FDef& D=*Brand[Family];
+                const double Wc=Front?Sp.FrontW:Sp.RearW,Hc=Wc*D.H/D.W;
+                for(int Iy=-3;Iy<=3;++Iy) for(int Iz=-2;Iz<=2;++Iz)
+                {
+                    FVector P2,N2;
+                    if(Surface(Body,Iy*Wc/7.,(Front?Sp.FrontZ:Sp.RearZ)+Iz*Hc/5.,Front,P2,N2) && (Front?P2.X>Pos.X:P2.X<Pos.X)) Pos.X=P2.X;
+                }
+            }
             // Viewer's right: -Y at the nose, +Y at the tail.
             FVector U=Front?-Y:Y; U=(U-Nrm*FVector::DotProduct(U,Nrm)).GetSafeNormal();
             FVector Vv=FVector::CrossProduct(U,Nrm); if(Vv.Z<0.) Vv=-Vv;
