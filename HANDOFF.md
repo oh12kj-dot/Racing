@@ -2,8 +2,10 @@
 
 ## 車両フォトリアル化（2026-12-19、未完了）
 
-- 2026-12-20: 全13車にエンブレム追加（`RoadEmblems.h`、`-SimAppNoEmblems` で無効）。R8 ウイングを厚く修正。実車比較ボード `target/board_A.png` / `board_B.png`（生成: `target/board.py`、写真: `refs/`、未追跡）。
-- 残る差: ZR1（C8 のミッドシップ形状・前面）、DB11/MC20（ガラス・面の丸さ）、GT-R/Civic/Camaro の前面、塗装反射。FPS/メモリ・走行中確認・独立レビューは未実施。
+- 2026-12-20（ブランチ `oh12kj-dot/improve-photoreal-car-model-2`、`54d7b442`）: エンブレム位置を実車写真とスタジオ撮影から実測し直した（`RoadEmblems.h` の `Spots`。幅0=その面に無し。GT-R前は GT-R バッジ、718後ろは PORSCHE 文字、Civic は赤地H、MC20後ろは無し。生成は `tools/gen_emblems.py`）。形状: M2 ノッチバック屋根、S650 リヤ灯間を浅い塗装面に、R35 MY17+ の一体大型グリル、R8 後部中央の赤帯を削除、ZR1 側面吸気を大型化。QA 用スクリプト操作 `garagepose:yaw,pitch,dist,focal[,focus]`。
+- 比較画像（未追跡）: `target/final/`（board_A/B=写真とモデル、before_after、emblems_*、in_race）。撮影は `target/tools/studio_capture.ps1 -Name <dir> [-Cars 0,1]`、写真は `refs/`（出典は各 SOURCES.tsv/sources.tsv）。
+- 走行確認: `-SimAppRoad` 24台、エディタ -game 1280x720 offscreen（GPU は他セッションと共用）で frame p50 8.71 / p95 12.74 ms、ピーク WS 8.6 GB。変更前との差は未測定（追加は数百〜千数百 quad 程度）。
+- 残る差: ZR1（C8 の鋭い前面・面構成。`dot/zr1-*` は未統合の前面作業）、DB11/MC20（ガラスが明るく透け、泡状に見える＝共有ガラス材質）、M2 の尾部高さ、塗装反射の波打ち。ユーザー確認待ち（画像共有後に反映判断）。独立レビュー未実施（形状・表示のみで高リスク対象外と判断）。
 - 既知: 側面ショット撮影で Camaro が一度だけ GPU 側アサートで落ちた（再実行 2/2 で再現せず）。
 - 全車種が対象。完成画像を共有するまで配布版に反映しない。候補ツリー `build/photoreal-garage-candidate`、ブランチ `art/photoreal-garage-candidate`、基点 `cf5bc837`。元の `pacu` は開始時 HEAD `dbb214b195f629be80998008bad910f66e18fb90` でクリーン。別セッション `capricorn` の未コミット変更には触れない。
 - ROAD 13車種は `docs/road-class.md`、架空GT3は `docs/gt3-groundup-plan.md`、架空Formulaもガレージに含まれる。実車との対応と資料不足を区別する。
