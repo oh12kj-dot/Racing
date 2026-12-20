@@ -2826,6 +2826,22 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             }
             UE_LOG(LogTemp,Display,TEXT("RoadBounds id=%d paint x=[%.1f,%.1f] y=[%.1f,%.1f] z=[%.1f,%.1f] all x=[%.1f,%.1f] y=[%.1f,%.1f] z=[%.1f,%.1f]"),
                 Id,PaintBox.Min.X,PaintBox.Max.X,PaintBox.Min.Y,PaintBox.Max.Y,PaintBox.Min.Z,PaintBox.Max.Z,All.Min.X,All.Max.X,All.Min.Y,All.Max.Y,All.Min.Z,All.Max.Z);
+            // Silhouette profile: per 20 cm x-bin, highest paint z and widest paint |y|.
+            FString Prof;
+            for(int32 B=-14;B<14;++B)
+            {
+                const double X0=B*20.,X1=X0+20.;
+                double Zm=-1.,Ym=0.;
+                for(int32 V=0;V<Body.M.P.Num();++V)
+                {
+                    const FVector P(Body.M.P[V]);
+                    if(P.X<X0||P.X>=X1||FMath::Abs(Body.M.C[V].A-74.f/255.f)>=.001f) continue;
+                    Zm=FMath::Max(Zm,P.Z);
+                    if(P.Z<100.) Ym=FMath::Max(Ym,(double)FMath::Abs(P.Y));
+                }
+                if(Zm>=0.) Prof+=FString::Printf(TEXT(" %d:%.0f/%.0f"),(int32)X0,Zm,Ym);
+            }
+            UE_LOG(LogTemp,Display,TEXT("RoadProfile id=%d%s"),Id,*Prof);
         }
         // Use the opaque PBR paint already cooked with the app. A single
         // alpha tag separates exterior body panels from lamps and cabin trim;

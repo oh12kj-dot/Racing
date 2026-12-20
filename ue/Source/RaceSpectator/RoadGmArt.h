@@ -904,8 +904,8 @@ struct FGmRoadCoach
         if(Zr)
         {
             Bumper(true,{0.,.11,.91,1.},{-1.,-.568,.568,1.},
-                {{-.780,.518,.173,.263,-.34,.46,0},{0.,.466,.551,.320,0.,.46,0},
-                 {.780,.518,.173,.263,.34,.46,0}});
+                {{-.800,.400,.150,.215,-.34,.46,0},{0.,.372,.550,.240,0.,.46,0},
+                 {.800,.400,.150,.215,.34,.46,0}});
             // The broad C8 rear heat outlets cannot share the light-pair
             // separator: its old 0.61 cut fell through the hole, folding
             // the surrounding face. Partition each row by its own ports.
