@@ -2635,7 +2635,8 @@ namespace RoadArt
             const double H=Family==2?83.9:Family==3?81.9:80.;
             return FVector(X0,-37.+U,H+V);
         };
-        const int Bits=Masks[FMath::Clamp(Gear,0,9)];
+        // GR Supra shows "n" (lower right, lower left, middle) in neutral.
+        const int Bits=(Family==0 && Gear==0) ? 4|16|64 : Masks[FMath::Clamp(Gear,0,9)];
         const auto Segment=[&](double U,double V,double W,double H,bool On){
             M.Line(Dial(U,V),Dial(U+W,V+H),-X,.61,On?Pixel:Screen);
         };
