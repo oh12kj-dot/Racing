@@ -5515,9 +5515,6 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
             {TEXT("flagpostL"), 1538.0,4.0,1.7,1562.0,19.4,32.f},
             {TEXT("fencebanner"), 1668.0,-3.0,2.3,1706.0,-15.8,30.f},
             {TEXT("fenceleft"), 1480.0,3.0,2.0,1520.0,15.8,30.f},
-            {TEXT("midscreen"), 2060.0,-4.0,6.0,2100.0,-46.0,28.f},
-            {TEXT("midbridge"), 2410.0,-4.0,8.0,2450.0,-46.0,25.f},
-            {TEXT("midevent"), 2660.0,-4.0,8.0,2700.0,-42.0,25.f},
             {TEXT("hairpinfence"), 3200.0,-7.0,4.0,3262.0,-15.8,28.f},
         };
         for (const FArtView& View : Views)

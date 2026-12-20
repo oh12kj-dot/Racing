@@ -1,8 +1,7 @@
-## Mid-sector landmarks, 2026-12-20
-- Branch: `oh12kj-dot/improve-track-environment-graphics`. Desktop shortcut points to `C:/AI/App_Dev/Racing/dist/RaceSpectator-12403c9a/RaceSpectator.exe` with `-SimAppVenueWalls`; deployed source commit `12403c9a9b06f433c52ef77886725ed0ea72df32`. Previous releases were preserved.
-- Added a static race display at S=2100, two operations/viewing buildings at S=1750 and 2700, and a pedestrian bridge over an off-track service lane at S=2450. Placement log: `target/app1/landmark_expanded.log` (screen=1, events=2, bridge=1). The bridge does not cross the racing surface.
-- Editor build, director self-test (failed=0), Shipping preflight/content/package checks, packaged screenshots and deployed smoke passed. Screenshots: `target/landmark-release-8c497cc8/target/app1/package_Shipping_8660158cdfe744b8b4d27e6f8b706c33/Windows/target/app1/m3_shipping_bridge.png` and `m3_shipping_event.png`.
-- Approximate sampling across 40,760 fixed-rig sight rays found no bridge crossings; this does not prove all camera paths. Normal broadcast visibility of the video display remains unconfirmed. Recheck live release and shortcut before promotion; concurrent work may update them.
+## Mid-sector landmark rollback, 2026-12-20
+- The user rejected the additions as objects without a credible purpose. Removed the artificial pedestrian bridge, its service lane, both event buildings, the static screen and their dedicated camera views. Do not restore them without a design grounded in actual venue use and circulation.
+- Desktop shortcut is restored to `C:/AI/App_Dev/Racing/dist/RaceSpectator/RaceSpectator.exe` with `-SimAppVenueWalls`; its source is `88db4d2888bc7f6b03e34080cfe7708ab170b69f`, which contains the earlier plan A changes. That executable matched the verified release-trunk package by SHA-256; shortcut-target smoke exited 0.
+- After the removals, the working-tree diff against `88db4d28` contained only this handoff; all executable source matches that deployed release. Keep all other sessions and release data intact. Before new scenery, establish real purpose, access, visual effect in ordinary broadcast shots and acceptance criteria.
 
 # HANDOFF.md — 現在状態
 
