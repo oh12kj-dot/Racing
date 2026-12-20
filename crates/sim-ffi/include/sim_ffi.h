@@ -60,7 +60,7 @@
  * ABI 版。旧ヘッダ（`sim_world_*` のみ）は暗黙の 1。Phase 6D で `sim_race_*` を足して 2。
  * APP1 M2 で `sim_race_create_with_setup` と `sim_race_passes` を足して 3。
  */
-#define SIM_FFI_ABI_VERSION 3
+#define SIM_FFI_ABI_VERSION 4
 
 /**
  * ステータスコード: ピットレーン定義 JSON が不正。
@@ -309,6 +309,36 @@ typedef struct SimWheelBrakeSlip {
      */
     float ratio[4];
 } SimWheelBrakeSlip;
+
+/**
+ * 試乗の生入力（1 tick ぶん。UE が毎フレーム書き、セッションが次の tick から使う）。
+ */
+typedef struct SimPlayerInput {
+    /**
+     * -1 = 左いっぱい .. +1 = 右いっぱい。
+     */
+    double steer;
+    /**
+     * 0..1。
+     */
+    double throttle;
+    /**
+     * 0..1。
+     */
+    double brake;
+    /**
+     * bit0 自動変速、bit1 キーボード舵、bit2 キーボードペダル。
+     */
+    uint32_t flags;
+    /**
+     * シフトアップの単調増加カウンタ（wrapping）。
+     */
+    uint8_t shift_up_count;
+    /**
+     * シフトダウンの単調増加カウンタ（wrapping）。
+     */
+    uint8_t shift_down_count;
+} SimPlayerInput;
 
 /**
  * レースの時計。
@@ -641,6 +671,26 @@ int32_t sim_race_create(const char *track_json,
  * `race` は [`sim_race_create`] が返した、まだ破棄していない有効なポインタ。
  */
  int32_t sim_race_step(struct SimRace *race, uint32_t sim_steps);
+
+/**
+ * 試乗: `car` を人間が操作する車にする。`solo != 0` なら他の車は退かせる（接触・後流なし、
+ * 表示も隠れる）。`sim_race_create*` の直後、最初の step の前に呼ぶ。
+ *
+ * # Safety
+ * `race` は有効なハンドル。
+ */
+
+int32_t sim_race_set_player(struct SimRace *race,
+                            uint32_t car,
+                            uint32_t solo);
+
+/**
+ * 試乗: 次の tick から使う生入力。プレイヤーがいなければ無視する。
+ *
+ * # Safety
+ * `race` は有効なハンドル。`input` は読める `SimPlayerInput` 1 個分。
+ */
+ int32_t sim_race_set_player_input(struct SimRace *race, const struct SimPlayerInput *input);
 
 /**
  * 配置済みの車両数（無効なハンドルには 0）。

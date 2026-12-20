@@ -43,7 +43,16 @@ class SRaceGarageOverlay : public SCompoundWidget
 public:
 	SLATE_BEGIN_ARGS(SRaceGarageOverlay) {}
 	SLATE_END_ARGS()
-	void Construct(const FArguments&, TFunction<FText()> InTitle, TFunction<FText()> InDetail);
+	void Construct(const FArguments&, TFunction<FText()> InTitle, TFunction<FText()> InDetail, FString InHint);
+};
+
+// Opaque full-screen loading card shown while the garage / test drive loads.
+class SRaceLoadingOverlay : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SRaceLoadingOverlay) {}
+	SLATE_END_ARGS()
+	void Construct(const FArguments&, FString InSubtitle);
 };
 
 class SRaceStartMenu : public SCompoundWidget

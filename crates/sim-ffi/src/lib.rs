@@ -725,7 +725,7 @@ pub mod ffi {
 
     /// ABI 版。旧ヘッダ（`sim_world_*` のみ）は暗黙の 1。Phase 6D で `sim_race_*` を足して 2。
     /// APP1 M2 で `sim_race_create_with_setup` と `sim_race_passes` を足して 3。
-    pub const SIM_FFI_ABI_VERSION: u32 = 3;
+    pub const SIM_FFI_ABI_VERSION: u32 = 4;
     /// ステータスコード: ピットレーン定義 JSON が不正。
     pub const SIM_ERR_PIT: i32 = -9;
 
@@ -1228,6 +1228,85 @@ pub mod ffi {
             // SAFETY: 呼び出し側契約により有効なポインタ。
             let r = unsafe { &mut *race };
             r.inner.step(sim_steps);
+        }));
+        match result {
+            Ok(()) => SIM_OK,
+            Err(payload) => {
+                set_last_error(panic_message(payload));
+                SIM_ERR_PANIC
+            }
+        }
+    }
+
+    /// 試乗の生入力（1 tick ぶん。UE が毎フレーム書き、セッションが次の tick から使う）。
+    #[repr(C)]
+    #[derive(Debug, Clone, Copy, Default)]
+    pub struct SimPlayerInput {
+        /// -1 = 左いっぱい .. +1 = 右いっぱい。
+        pub steer: f64,
+        /// 0..1。
+        pub throttle: f64,
+        /// 0..1。
+        pub brake: f64,
+        /// bit0 自動変速、bit1 キーボード舵、bit2 キーボードペダル。
+        pub flags: u32,
+        /// シフトアップの単調増加カウンタ（wrapping）。
+        pub shift_up_count: u8,
+        /// シフトダウンの単調増加カウンタ（wrapping）。
+        pub shift_down_count: u8,
+    }
+
+    /// 試乗: `car` を人間が操作する車にする。`solo != 0` なら他の車は退かせる（接触・後流なし、
+    /// 表示も隠れる）。`sim_race_create*` の直後、最初の step の前に呼ぶ。
+    ///
+    /// # Safety
+    /// `race` は有効なハンドル。
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_set_player(race: *mut SimRace, car: u32, solo: u32) -> i32 {
+        if race.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_HANDLE;
+        }
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            // SAFETY: 呼び出し側契約により有効なポインタ。
+            let r = unsafe { &mut *race };
+            r.inner.set_player(car as usize, solo != 0)
+        }));
+        match result {
+            Ok(true) => SIM_OK,
+            Ok(false) => SIM_ERR_INVALID_ARGUMENT,
+            Err(payload) => {
+                set_last_error(panic_message(payload));
+                SIM_ERR_PANIC
+            }
+        }
+    }
+
+    /// 試乗: 次の tick から使う生入力。プレイヤーがいなければ無視する。
+    ///
+    /// # Safety
+    /// `race` は有効なハンドル。`input` は読める `SimPlayerInput` 1 個分。
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_set_player_input(race: *mut SimRace, input: *const SimPlayerInput) -> i32 {
+        if race.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_HANDLE;
+        }
+        if input.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_OUTPUT;
+        }
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            // SAFETY: 呼び出し側契約により有効なポインタ。
+            let (r, i) = unsafe { (&mut *race, *input) };
+            r.inner.set_player_input(sim_session::PlayerRaw {
+                steer: i.steer,
+                throttle: i.throttle,
+                brake: i.brake,
+                flags: i.flags,
+                shift_up_count: i.shift_up_count,
+                shift_down_count: i.shift_down_count,
+            });
         }));
         match result {
             Ok(()) => SIM_OK,
@@ -1945,7 +2024,29 @@ mod race_tests {
     #[test]
     fn abi_version_matches_constant() {
         assert_eq!(sim_ffi_abi_version(), SIM_FFI_ABI_VERSION);
-        assert_eq!(SIM_FFI_ABI_VERSION, 3);
+        assert_eq!(SIM_FFI_ABI_VERSION, 4);
+    }
+
+    /// Test drive through the C ABI: the human's throttle reaches the pedals, the field is withdrawn
+    /// as run state, a null input is an error, and a bad car index is rejected.
+    #[test]
+    fn player_input_roundtrip() {
+        let (t, s, p) = (CString::new(AOYAMA).unwrap(), CString::new(SPEC).unwrap(), CString::new(PIT).unwrap());
+        let mut race: *mut SimRace = ptr::null_mut();
+        assert_eq!(unsafe { sim_race_create(t.as_ptr(), s.as_ptr(), p.as_ptr(), 77, SIM_ARM_ALL, &mut race) }, SIM_OK);
+        assert_eq!(unsafe { sim_race_set_player(race, 99, 1) }, SIM_ERR_INVALID_ARGUMENT);
+        assert_eq!(unsafe { sim_race_set_player(race, 5, 1) }, SIM_OK);
+        assert_eq!(unsafe { sim_race_set_player_input(race, ptr::null()) }, SIM_ERR_NULL_OUTPUT);
+        let input = SimPlayerInput { throttle: 1.0, flags: 0, ..SimPlayerInput::default() };
+        assert_eq!(unsafe { sim_race_set_player_input(race, &input) }, SIM_OK);
+        // Past the start sequence the human's pedal reaches the recorded pedals.
+        assert_eq!(unsafe { sim_race_step(race, 1200) }, SIM_OK);
+        let blank = SimPedals { throttle: 0.0, brake: 0.0 };
+        let mut pedals = vec![blank; 24];
+        let mut written = 0u32;
+        assert_eq!(unsafe { sim_race_pedals(race, pedals.as_mut_ptr(), 24, &mut written) }, SIM_OK);
+        assert!(pedals[5].throttle > 0.9, "the human's throttle is on the pedals (got {})", pedals[5].throttle);
+        unsafe { sim_race_destroy(race) };
     }
 
     #[test]

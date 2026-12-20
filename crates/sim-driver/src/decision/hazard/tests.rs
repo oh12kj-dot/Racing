@@ -1035,3 +1035,114 @@ fn f_no_passing_round_a_running_car_in_a_yellow_zone() {
     }
     assert!(checked, "no configuration where the unflagged avoidance picks a target");
 }
+
+#[test]
+fn a_real_blocked_pit_approach_keeps_an_emergency_avoidance_target_or_braking() {
+    let f = fx();
+    let model = DriverModel::balanced();
+    let law = GapLaw { h: 0.65 };
+    let ia = Interaction::none(8.0, 0.4);
+    let mut witness = false;
+    for v in [8.0, 12.0, 16.0, 20.0, 25.0] {
+        for ds in [15.0, 25.0, 40.0, 55.0, 75.0, 100.0, 120.0] {
+            let (ego, view) = f.view(S, v, &[stopped(1, ds, f.line(ds))]);
+            for flagged in [false, true] {
+                let flags = [false, flagged];
+                let compare = |pit_queue| {
+                    let mut ctx = f.ctx(&flags);
+                    ctx.pit_queue = pit_queue;
+                    let mut d = Decision::new();
+                    for _ in 0..3 {
+                        d.update(&model, &ego, &view, &ia, &law, &ctx);
+                    }
+                    d.update(&model, &ego, &view, &ia, &law, &ctx)
+                };
+                let normal = compare(false);
+                if normal.mode == DriverMode::Avoiding {
+                    let pit = compare(true);
+                    assert_eq!(pit.mode, DriverMode::Avoiding);
+                    assert_eq!(pit.avoidance, normal.avoidance, "v={v} ds={ds} flag={flagged}");
+                    witness |= pit.avoidance.and_then(|a| a.lateral_target).is_some();
+                }
+            }
+        }
+    }
+    assert!(witness, "exercise a real, reachable escape around a stopped car");
+}
+
+#[test]
+fn a_watch_outside_the_separate_pit_strip_along_with_current_spin_and_existing_escape_is_preserved() {
+    use crate::decision::AvoidLatch;
+
+    let f = fx();
+    let law = GapLaw { h: 0.65 };
+    let model = DriverModel::balanced();
+    let ia = Interaction::none(8.0, 0.4);
+    let (pos, v, ds) = (0.0, 30.0, 120.0);
+    let (ego, _) = f.view(pos, v, &[]);
+    let ss = f.track.wrap_s(pos + ds);
+    let h = f.trajectory.heading_offset_at(ss);
+
+    let run = |pit_queue, yaw_from_line, existing| {
+        let speed = v + 10.0;
+        let car = NeighbourTruth {
+            withdrawn: false,
+            s: ss,
+            t: f.trajectory.t_at(ss),
+            speed,
+            id: 1,
+            s_dot: speed,
+            t_dot: speed * h.dtan(),
+            yaw_rel: h + yaw_from_line,
+            half_length: CAR_HL,
+            half_width: CAR_HW,
+        };
+        let mut buf = SnapshotBuffer::new(0);
+        buf.push(1, 0, 2, &[car]);
+        let view = TrafficNoise::new([0.0; 5]).perceive(
+            &buf.snapshot(1), pos, &f.track, &mut Rng::from_seed(1),
+        );
+        let mut ctx = f.ctx(&[]);
+        ctx.pit_queue = pit_queue;
+        let mut d = Decision::new();
+        d.mode = DriverMode::Avoiding;
+        d.ticks_in_mode = 4; // still inside the minimum dwell after the earlier warning
+        d.latch = Some(AvoidLatch { id: 1, lateral_target: existing });
+        d.update(&model, &ego, &view, &ia, &law, &ctx)
+    };
+    let target = |i: crate::decision::DriverIntent| i.avoidance.and_then(|a| a.lateral_target);
+    let old = target(run(false, 0.0, None)).expect("old decision would commit a new detour");
+    let fresh = run(true, 0.0, None);
+    assert_eq!(fresh.mode, DriverMode::Avoiding, "keep the independent braking watch");
+    assert_eq!(target(fresh), Some(old), "ordinary movements away from the separated entry are preserved");
+    assert!(target(run(true, 0.58, None)).is_some(), "a current spin still warrants escape");
+    assert_eq!(target(run(true, 0.0, Some(old))), Some(old), "do not cancel an active escape");
+}
+
+#[test]
+fn a_new_target_must_abandon_the_whole_separated_pit_entry_not_just_adjust_the_line() {
+    use crate::decision::detour_misses_pit_entry;
+    let mut f = fx();
+    let pit = sim_track::pit::PitLaneDef::from_json_str(include_str!(
+        "../../../../../assets/tracks/aoyama_ring.pit.json"
+    )).unwrap();
+    let len = f.track.length();
+    let formula = VehicleParams::from_json_str(include_str!(
+        "../../../../../assets/vehicles/formula_x.spec.json"
+    )).unwrap();
+    f.track.attach_pit_lane(pit);
+    f.envelope = PerformanceEnvelope::from_params(&formula);
+    f.half_length = 0.5 * formula.dimensions.length;
+    f.half_width = 0.5 * formula.dimensions.width;
+    f.trajectory = Trajectory::derived(&f.trajectory, &f.track, sim_line::TrajectoryKind::PitIn, |s, t| {
+        t + pit.lane_weight(s, len) * (pit.lane_t - t)
+    });
+    let ctx=f.ctx(&[]);
+    let footprint = |s,v,rt,offset| detour_misses_pit_entry(&ctx,s,v,rt,offset);
+    let witness=footprint(3648.164,34.648,0.28,-8.065);
+    assert!(witness,"early offset ends off the separate entry road");
+    assert!(!footprint(3648.164,34.648,0.28,-0.97),"a small inner adjustment stays legal");
+    assert!(!footprint(3541.215,32.404,0.28,0.56),"upstream GT3 intercept is not a missed pit strip");
+    assert!(!footprint(3148.164,34.648,0.28,-8.065),"same large offset far from ingress");
+    assert!(!footprint(3820.0,34.648,0.28,-8.065),"no extrapolation after the entrance");
+}

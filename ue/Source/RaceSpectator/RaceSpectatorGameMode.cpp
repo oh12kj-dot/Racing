@@ -607,6 +607,19 @@ void ARaceSpectatorGameMode::BeginPlay()
 	// The live desktop shortcut only has -SimAppVenueWalls. Explicit playback and headless
 	// tools must still start the race directly without needing interactive input.
 	FString GarageCmdClass;
+	{
+		// Back from a test drive, or into one: the garage and the drive are entered by level reload.
+		const FString GarageOpt = UGameplayStatics::ParseOption(OptionsString, TEXT("SpectatorGarage"));
+		if (!GarageOpt.IsEmpty())
+		{
+			bGarage = true;
+			bRoadRace = GarageOpt.Equals(TEXT("road"), ESearchCase::IgnoreCase);
+			bFormulaRace = GarageOpt.Equals(TEXT("formula"), ESearchCase::IgnoreCase);
+			GarageStartIndex = FCString::Atoi(*UGameplayStatics::ParseOption(OptionsString, TEXT("GarageCar")));
+			bTestDrive = UGameplayStatics::HasOption(OptionsString, TEXT("TestDrive"));
+			PendingMenuLaps = 5;
+		}
+	}
 	uint32 ExplicitLaps = 0;
 	double ExplicitSeconds = CmdSecondsValue;
 	FString ScriptArg;
@@ -797,6 +810,12 @@ void ARaceSpectatorGameMode::TickStartMenu()
 	if (PendingMenuLaps)
 	{
 		const uint32 Laps = PendingMenuLaps;
+		if (bGarage)
+		{
+			// The race build below blocks for seconds: put the loading card on screen first.
+			if (!LoadingOverlay.IsValid()) { ShowLoading(bTestDrive ? TEXT("Test drive") : TEXT("Garage")); LoadingHoldFrames = 3; return; }
+			if (LoadingHoldFrames > 0) { --LoadingHoldFrames; return; }
+		}
 		bWaitingForRaceChoice = false;
 		RemoveStartMenu();
 		if (FSlateApplication::IsInitialized()) FSlateApplication::Get().SetAllUserFocusToGameViewport();
@@ -886,7 +905,7 @@ void ARaceSpectatorGameMode::TickStartMenu()
 	}
 }
 
-void ARaceSpectatorGameMode::GarageBegin()
+void ARaceSpectatorGameMode::BuildGarageSlots()
 {
     GarageSlots.Reset();
     if (bRoadRace)
@@ -900,6 +919,11 @@ void ARaceSpectatorGameMode::GarageBegin()
     {
         for (int32 Slot=0; Slot<SimMaxCars; ++Slot) GarageSlots.Add(Slot);
     }
+}
+
+void ARaceSpectatorGameMode::GarageBegin()
+{
+    BuildGarageSlots();
     GarageIndex = GarageSlots.IsValidIndex(GarageStartIndex) ? GarageStartIndex : 0;
     UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP garage begin class=%s entries=%d"), bRoadRace ? TEXT("road") : bFormulaRace ? TEXT("formula") : TEXT("gt3"), GarageSlots.Num());
     GarageDist = bFormulaRace ? 720. : 820.;
@@ -925,14 +949,24 @@ void ARaceSpectatorGameMode::GarageBegin()
     bGarageQaFocal = QaValue(TEXT("SimAppGarageFocal="), 10., 1200., GarageQaFocal);
     if (bQaPose || bGarageQaFocus || bGarageQaFocal) bGarageAuto = false;
     // Paused at the stationary grid; the viewer never advances the race.
-    bPaused = true;
+    bPaused = !bTestDrive;
     bShowRaceHud = false;
     bShowRaceInfo = false;
+    if (bTestDrive)
+    {
+        GarageIndex = GarageSlots.IndexOfByKey(DriveSlot) != INDEX_NONE ? GarageSlots.IndexOfByKey(DriveSlot) : 0;
+        GarageYaw = 0.; GaragePitch = 12.; GarageDist = bFormulaRace ? 600. : 700.;
+        bGarageAuto = false;
+        if (Director) Director->SetManual(DriveSlot, ECamKind::Chase, 0.);
+    }
     if (auto* World=GetWorld(); World && World->GetGameViewport() && !GarageOverlay)
     {
         SAssignNew(GarageOverlay, SRaceGarageOverlay,
             TFunction<FText()>([this]() { return GarageTitle(); }),
-            TFunction<FText()>([this]() { return GarageDetail(); }));
+            TFunction<FText()>([this]() { return GarageDetail(); }),
+            bTestDrive
+                ? FString(TEXT("W / S  throttle, brake        A / D  steer        E / Q  shift        M  auto / manual        I  view        R  restart        Esc  garage"))
+                : FString(TEXT("Left / Right  or  A / D   car        Drag  rotate        Wheel  zoom        I  seat view        L  studio        Enter  test drive        Space  auto-rotate        Esc  menu")));
         World->GetGameViewport()->AddViewportWidgetContent(GarageOverlay.ToSharedRef(), 30);
     }
     GarageSubject();
@@ -952,6 +986,16 @@ FText ARaceSpectatorGameMode::GarageTitle() const
 
 FText ARaceSpectatorGameMode::GarageDetail() const
 {
+    if (bTestDrive)
+    {
+        const int64 N = Recording ? Recording->NumPublished() : 0;
+        if (N <= 0) return FText::GetEmpty();
+        const FSimFrame& F = Recording->Get(N-1);
+        const bool bGreen = F.SimTick >= F.GreenTick;
+        return FText::FromString(FString::Printf(TEXT("%3.0f km/h     gear %s     %4.0f rpm     %s     %s"),
+            F.Status[DriveSlot].speed_mps*3.6, F.Gear[DriveSlot]<0 ? TEXT("R") : *FString::FromInt(F.Gear[DriveSlot]),
+            F.EngineRpm[DriveSlot], bDriveAuto ? TEXT("auto") : TEXT("manual"), bGreen ? TEXT("GO") : TEXT("wait for the start")));
+    }
     return FText::FromString(FString::Printf(TEXT("%d / %d     %s     %s     %s"), GarageIndex+1, GarageSlots.Num(),
         bRoadRace ? TEXT("Road Sport") : bFormulaRace ? TEXT("Open-wheel single-seater") : TEXT("Purpose-built GT race car"),
         bGarageStudio ? TEXT("studio") : TEXT("track"),
@@ -972,7 +1016,7 @@ void ARaceSpectatorGameMode::GarageSubject()
 
 void ARaceSpectatorGameMode::GarageStep(int32 Delta)
 {
-    if (!bGarage || SettingsPanel || GarageSlots.IsEmpty()) return;
+    if (!bGarage || bTestDrive || SettingsPanel || GarageSlots.IsEmpty()) return;
     const int32 Count = GarageSlots.Num();
     GarageIndex = ((GarageIndex + Delta) % Count + Count) % Count;
     GarageSubject();
@@ -1013,6 +1057,68 @@ void ARaceSpectatorGameMode::GarageZoom(float Notches)
     if (!FMath::IsFinite(Notches) || Notches==0.f) return;
     if (GarageView != 0) return;
     GarageDist = FMath::Clamp(GarageDist * FMath::Pow(1.12, -static_cast<double>(Notches)), 330., bGarageQaDistance ? 10000. : (bGarageStudio ? 1250. : 1500.));
+}
+
+void ARaceSpectatorGameMode::ShowLoading(const TCHAR* Subtitle)
+{
+    if (LoadingOverlay.IsValid()) return;
+    auto* World = GetWorld();
+    if (!World || !World->GetGameViewport()) return;
+    SAssignNew(LoadingOverlay, SRaceLoadingOverlay, FString(Subtitle));
+    World->GetGameViewport()->AddViewportWidgetContent(LoadingOverlay.ToSharedRef(), 100);
+    LoadingShownFrames = 0;
+}
+
+void ARaceSpectatorGameMode::HideLoading()
+{
+    if (!LoadingOverlay.IsValid()) return;
+    if (GEngine && GEngine->GameViewport) GEngine->GameViewport->RemoveViewportWidgetContent(LoadingOverlay.ToSharedRef());
+    LoadingOverlay.Reset();
+}
+
+void ARaceSpectatorGameMode::GarageReload(bool bDrive)
+{
+    if (!bGarage || !GarageSlots.IsValidIndex(GarageIndex) || !GarageReloadOptions.IsEmpty() || SettingsPanel) return;
+    GarageReloadOptions = FString::Printf(TEXT("SpectatorMenuReturned=1?SpectatorGarage=%s?GarageCar=%d%s"),
+        bRoadRace ? TEXT("road") : bFormulaRace ? TEXT("formula") : TEXT("gt3"), GarageIndex, bDrive ? TEXT("?TestDrive=1") : TEXT(""));
+}
+
+void ARaceSpectatorGameMode::TickDrive(float DeltaSeconds)
+{
+    auto* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+    if (!Worker || !PC || !PC->PlayerInput) return;
+    const auto Key = [PC](const FKey& K) { return PC->PlayerInput->GetRawKeyValue(K) > .5f; };
+    const auto Axis = [PC](const FKey& K) { return PC->PlayerInput->GetRawKeyValue(K); };
+    double Steer = (Key(EKeys::D) || Key(EKeys::Right) ? 1. : 0.) - (Key(EKeys::A) || Key(EKeys::Left) ? 1. : 0.);
+    double Throttle = (Key(EKeys::W) || Key(EKeys::Up)) ? 1. : 0.;
+    double Brake = (Key(EKeys::S) || Key(EKeys::Down)) ? 1. : 0.;
+    uint32 Flags = (bDriveAuto ? 1u : 0u);
+    const bool bKeyboardSteer = Steer != 0.;
+    bool bKeyboardPedal = Throttle > 0. || Brake > 0.;
+    const double Stick = Axis(EKeys::Gamepad_LeftX);
+    if (FMath::Abs(Stick) > .08) { Steer = FMath::Clamp((FMath::Abs(Stick)-.08)/.92, 0., 1.) * FMath::Sign(Stick); }
+    else if (bKeyboardSteer) Flags |= 2u;
+    const double Rt = Axis(EKeys::Gamepad_RightTriggerAxis), Lt = Axis(EKeys::Gamepad_LeftTriggerAxis);
+    if (Rt > .03 || Lt > .03) { Throttle = FMath::Max(Throttle, Rt); Brake = FMath::Max(Brake, Lt); bKeyboardPedal = false; }
+    if (bKeyboardPedal) Flags |= 4u;
+    // Verification: -SimAppDriveInput=throttle_brake_steer (for example 1_0_-0.2) overrides the keys.
+    FString Forced;
+    if (FParse::Value(FCommandLine::Get(), TEXT("SimAppDriveInput="), Forced))
+    {
+        TArray<FString> F; Forced.ParseIntoArray(F, TEXT("_"));
+        if (F.Num() == 3) { Throttle = FCString::Atod(*F[0]); Brake = FCString::Atod(*F[1]); Steer = FCString::Atod(*F[2]); Flags = (bDriveAuto ? 1u : 0u) | 4u; }
+    }
+    DriveInput.steer = Steer; DriveInput.throttle = Throttle; DriveInput.brake = Brake; DriveInput.flags = Flags;
+    Worker->SetPlayerInput(DriveInput);
+    static double LastLog = 0.;
+    const double Now = FPlatformTime::Seconds();
+    if (FParse::Param(FCommandLine::Get(), TEXT("SimAppDriveLog")) && Now - LastLog > 1.0 && Recording && Recording->NumPublished() > 0)
+    {
+        LastLog = Now;
+        const FSimFrame& F = Recording->Get(Recording->NumPublished()-1);
+        UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP drive tick=%llu v=%.1f gear=%d rpm=%.0f in=%.2f/%.2f/%.2f published=%lld"),
+            F.SimTick, F.Status[DriveSlot].speed_mps, F.Gear[DriveSlot], F.EngineRpm[DriveSlot], Throttle, Brake, Steer, Recording->NumPublished());
+    }
 }
 
 void ARaceSpectatorGameMode::GarageCycleView()
@@ -1169,6 +1275,21 @@ void ARaceSpectatorGameMode::GarageAim(float DeltaSeconds)
             return;
         }
         GarageView = 0;
+    }
+    if (bTestDrive)
+    {
+        // Chase view: behind the car, following its heading with a lag; drag looks around.
+        const FVector Fwd = Body.GetRotation().GetForwardVector();
+        const FVector Flat = FVector(Fwd.X, Fwd.Y, 0.).GetSafeNormal();
+        if (!bChaseInit) { ChaseFlat = Flat; bChaseInit = true; }
+        ChaseFlat = (ChaseFlat + (Flat - ChaseFlat) * FMath::Min(1., DeltaSeconds * 4.5)).GetSafeNormal();
+        const FVector Back = FRotator(0., GarageYaw, 0.).RotateVector(-ChaseFlat);
+        const FVector Focus = Body.GetLocation() + FVector(0., 0., bFormulaRace ? 55. : 85.);
+        const double Pitch = FMath::DegreesToRadians(GaragePitch);
+        CamLoc = Focus + Back * (GarageDist * FMath::Cos(Pitch)) + FVector(0., 0., GarageDist * FMath::Sin(Pitch));
+        CamRot = (Focus + ChaseFlat * 250. - CamLoc).Rotation();
+        CamFocal = 32.f;
+        return;
     }
     // The body's local frame (+X forward, +Y right, +Z up); yaw 0 looks at the nose.
     const FVector Target(bFormulaRace ? 10. : 0., 0., bGarageQaFocus ? GarageQaFocus : (bFormulaRace ? 48. : 62.));
@@ -1343,6 +1464,7 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
         if(FParse::Value(FCommandLine::Get(),TEXT("SimAppGarage="),GarageClass))
         {
             bGarage=true;
+            bTestDrive=FParse::Param(FCommandLine::Get(),TEXT("SimAppTestDrive"));
             bRoadRace=GarageClass.Equals(TEXT("road"),ESearchCase::IgnoreCase);
             bFormulaRace=GarageClass.Equals(TEXT("formula"),ESearchCase::IgnoreCase);
             FParse::Value(FCommandLine::Get(),TEXT("SimAppGarageCar="),GarageStartIndex);
@@ -1447,6 +1569,16 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 	Inputs.Setup.seed = Seed;
 	Inputs.Setup.arm = bRoadRace ? SIM_ARM_NONE : RaceArm;
     Inputs.Setup.total_laps = Laps;
+    if (bGarage && bTestDrive)
+    {
+        BuildGarageSlots();
+        DriveSlot = GarageSlots.IsValidIndex(GarageStartIndex) ? GarageSlots[GarageStartIndex] : 0;
+        // The production road class insists on its five laps; the others may run without a finish.
+        Inputs.Setup.total_laps = bRoadRace ? 5u : SIM_LAPS_UNLIMITED;
+        Inputs.bPlayerDrive = true;
+        Inputs.PlayerCar = static_cast<uint32>(DriveSlot);
+        PrerollSeconds = 0.0; // the start sequence is part of the drive
+    }
     if (bRaceRain)
     {
         Inputs.CreateWetRace = reinterpret_cast<decltype(Inputs.CreateWetRace)>(
@@ -1937,6 +2069,36 @@ void ARaceSpectatorGameMode::ApplyLiveries()
 void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+    if (bGarage)
+    {
+        if (!LoadingOverlay.IsValid() && LoadingShownFrames == 0 && !GarageOverlay.IsValid()) { ShowLoading(bTestDrive ? TEXT("Test drive") : TEXT("Garage")); LoadingHoldFrames = 3; }
+        if (LoadingOverlay.IsValid() && GarageOverlay.IsValid() && GarageReloadOptions.IsEmpty()
+            && Recording && Recording->NumPublished() > 0 && ++LoadingShownFrames > 20)
+        {
+            HideLoading();
+            LoadingShownFrames = -1; // done: never show again in this world
+        }
+    }
+    if(!GarageReloadOptions.IsEmpty())
+    {
+        // Draw the loading card first: the level load below blocks, and the last drawn frame stays up.
+        if (!LoadingOverlay.IsValid())
+        {
+            ShowLoading(bTestDrive || GarageReloadOptions.Contains(TEXT("TestDrive=1")) ? TEXT("Test drive") : TEXT("Garage"));
+            LoadingHoldFrames = 3;
+            return;
+        }
+        if (LoadingHoldFrames > 0) { --LoadingHoldFrames; return; }
+        const FString Options=MoveTemp(GarageReloadOptions);
+        GarageReloadOptions.Reset();
+        const FString Map=UGameplayStatics::GetCurrentLevelName(this,true);
+        if(!Map.IsEmpty())
+        {
+            RaceAudio.SaveSettings();
+            UGameplayStatics::OpenLevel(this,FName(*Map),true,Options);
+        }
+        return;
+    }
     if(bReturnToStartPending)
     {
         bReturnToStartPending=false;
@@ -2123,6 +2285,13 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 			++StarvedFrames;
 			bWaiting = true;
 		}
+	}
+	if (bTestDrive)
+	{
+		// Real-time drive: show the newest finished tick one tick late, interpolated, never "buffering".
+		PlaySeconds = FMath::Max(0.0, LiveEdge - 1.0 / SimFrameHz);
+		bWaiting = false;
+		TickDrive(DeltaSeconds);
 	}
 	RefreshPasses();
 	ScanFlags();
@@ -2549,6 +2718,22 @@ void ARaceSpectatorGameMode::BindKeys()
 	if (bGarage)
 	{
 		// Only the viewer's own keys: none of the race, camera or replay controls apply here.
+		if (bTestDrive)
+		{
+			InputComponent->BindKey(EKeys::E, IE_Pressed, this, &ARaceSpectatorGameMode::KeyDriveUp);
+			InputComponent->BindKey(EKeys::Q, IE_Pressed, this, &ARaceSpectatorGameMode::KeyDriveDown);
+			InputComponent->BindKey(EKeys::Gamepad_RightShoulder, IE_Pressed, this, &ARaceSpectatorGameMode::KeyDriveUp);
+			InputComponent->BindKey(EKeys::Gamepad_LeftShoulder, IE_Pressed, this, &ARaceSpectatorGameMode::KeyDriveDown);
+			InputComponent->BindKey(EKeys::M, IE_Pressed, this, &ARaceSpectatorGameMode::KeyDriveAuto);
+			InputComponent->BindKey(EKeys::R, IE_Pressed, this, &ARaceSpectatorGameMode::KeyDriveRestart);
+			InputComponent->BindKey(EKeys::I, IE_Pressed, this, &ARaceSpectatorGameMode::KeyGarageView);
+			InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ARaceSpectatorGameMode::HandleEscape);
+			InputComponent->BindAxisKey(EKeys::MouseX, this, &ARaceSpectatorGameMode::CabinMouseX);
+			InputComponent->BindAxisKey(EKeys::MouseY, this, &ARaceSpectatorGameMode::CabinMouseY);
+			InputComponent->BindAxisKey(EKeys::MouseWheelAxis, this, &ARaceSpectatorGameMode::FreeMouseWheel);
+			return;
+		}
+		InputComponent->BindKey(EKeys::Enter, IE_Pressed, this, &ARaceSpectatorGameMode::KeyGarageDrive);
 		InputComponent->BindKey(EKeys::Left, IE_Pressed, this, &ARaceSpectatorGameMode::KeyGaragePrev);
 		InputComponent->BindKey(EKeys::A, IE_Pressed, this, &ARaceSpectatorGameMode::KeyGaragePrev);
 		InputComponent->BindKey(EKeys::Right, IE_Pressed, this, &ARaceSpectatorGameMode::KeyGarageNext);
@@ -3931,6 +4116,13 @@ void ARaceSpectatorGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
     if(SettingsPanel) CloseSettings(false);
     RaceAudio.Stop();
     PitCrew.Stop();
+    if (GEngine && GEngine->GameViewport && GarageOverlay.IsValid())
+    {
+        // Its text lambdas capture this game mode: leaving it up across a level reload crashes in Prepass.
+        GEngine->GameViewport->RemoveViewportWidgetContent(GarageOverlay.ToSharedRef());
+    }
+    GarageOverlay.Reset();
+    HideLoading(); // the next world draws its own card from its first tick
 	WheelPlaybackByGameMode.Remove(this);
 	RemoveStartMenu();
 	RemoveBroadcastIntro();
@@ -5905,6 +6097,7 @@ void ARaceSpectatorGameMode::HandleEscape()
     if(SettingsPanel) { CloseSettings(); return; }
     if(StartMenuPrompt) { ChooseStartMenuReturn(false); return; }
     // The garage holds no race worth confirming: Esc goes straight back to the menu.
+    if(bGarage && bTestDrive) { GarageReload(false); return; }
     if(bGarage) { bReturnToStartPending=true; return; }
     // Free camera holds no mouse capture, so Esc leaves it in one press.
     if(bFreeCam) { ExitFreeCam(); return; }
