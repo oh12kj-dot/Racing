@@ -8,7 +8,7 @@
 - **細部確認だけ**（detail）：角度・レンズ・改造などで輪郭の基準にはならない。ライトやグリルの配置、部品の有無などの確認にだけ使う。形の合否判定には使わない。
 - **使えない**（unusable）：ゆがみが強いなどで、形にも細部にも使わない。
 
-集計：輪郭の基準 30／細部確認だけ 9／使えない 0（13車種×3視点＝39）。
+集計：輪郭の基準 34／細部確認だけ 5／使えない 0（13車種×3視点＝39）。
 
 ## 写真の扱い
 
@@ -32,7 +32,7 @@
 | Nissan Z（RZ34） | 米国仕様 Z Performance、6速MT、2023〜2024年モデル | 真後ろ | **細部確認だけ** | 近くから少し高い位置で撮っていて、屋根とトランクが大きく写る。 | [Classics on Autotrader 2023 Z Proto Spec（Duncan Imports）](https://classics.autotrader.com/classic-cars/2023/nissan/z/102781893) | 出品写真6 |
 | Ford Mustang（S650） | 米国仕様 Mustang GT ファストバック、6速MT、GTパフォーマンスパッケージ＋アクティブバルブ排気付き、2024年モデル以降 | 正面 | **輪郭の基準に使える** | フォードの公式写真（2024年 GT Premium）。正対・望遠で撮っている。逆光で下側が暗く、バンパー下端の線は読み取りにくい。 | [Edmunds の写真ページ（メーカー提供の公式写真） Ford 2024 Mustang](https://www.edmunds.com/ford/mustang/2024/pictures) | ファイル名 2024_ford_mustang_coupe_gt-premium_f_oem_1 |
 | Ford Mustang（S650） | 米国仕様 Mustang GT ファストバック、6速MT、GTパフォーマンスパッケージ＋アクティブバルブ排気付き、2024年モデル以降 | 真横 | **輪郭の基準に使える** | フォードの公式写真（2024年 GT Premium、パフォーマンスパッケージの高いリアウイングと青いブレーキキャリパー付き）。真横・中ほどの高さから撮っている。車は左向き。 | [Edmunds の写真ページ（メーカー提供の公式写真） Ford 2024 Mustang](https://www.edmunds.com/ford/mustang/2024/pictures) | ファイル名 2024_ford_mustang_coupe_gt-premium_s_oem_1 |
-| Ford Mustang（S650） | 米国仕様 Mustang GT ファストバック、6速MT、GTパフォーマンスパッケージ＋アクティブバルブ排気付き、2024年モデル以降 | 真後ろ | **細部確認だけ** | スマホの広角で近くから撮っていて、ナンバー枠は販売店のもの。 | [Classics on Autotrader 2024 Mustang GT Premium（Hoppermotorplex）](https://classics.autotrader.com/classic-cars/2024/ford/mustang/102840698) | 出品写真6 |
+| Ford Mustang（S650） | 米国仕様 Mustang GT ファストバック、6速MT、GTパフォーマンスパッケージ＋アクティブバルブ排気付き、2024年モデル以降 | 真後ろ | **輪郭の基準に使える** | cars.com がスタジオで撮った2024年 Mustang GT の実車写真（パフォーマンスパッケージの高いウイング付き）。真後ろ・中ほどの高さから撮っている。タイヤの下端がわずかに切れる。 | [cars.com「2024 Ford Mustang Up Close」の写真（cars.com の撮影）](https://cars.com/articles/2024-ford-mustang-up-close-if-this-is-the-last-one-its-surely-the-best-one-456933) | ファイル名 ford-mustang-gt-2024-14-exterior-rear-scaled.jpg |
 | BMW M2（G87） | M2 クーペ 6速MT（後輪駆動）、2024年6月改良後（2025年モデル以降） | 正面 | **輪郭の基準に使える** | BMWの公式写真（2023年M2、米国での発表時の撮影）。正対・望遠・低めの位置から撮っている。Edmundsに載った版で画像は小さい（幅500px）。 | [Edmunds の写真ページ（メーカー提供の公式写真） BMW 2023 M2](https://www.edmunds.com/bmw/m2/2023/pictures) | ファイル名 2023_bmw_m2_coupe_base_f_oem_1 |
 | BMW M2（G87） | M2 クーペ 6速MT（後輪駆動）、2024年6月改良後（2025年モデル以降） | 真横 | **輪郭の基準に使える** | BMWの公式写真（2023年M2）。真横・中ほどの高さから撮っていて、車全体が写っている。車は左向き。 | [Edmunds の写真ページ（メーカー提供の公式写真） BMW 2023 M2](https://www.edmunds.com/bmw/m2/2023/pictures) | ファイル名 2023_bmw_m2_coupe_base_s_oem_1 |
 | BMW M2（G87） | M2 クーペ 6速MT（後輪駆動）、2024年6月改良後（2025年モデル以降） | 真後ろ | **輪郭の基準に使える** | BMWの公式写真（2023年M2）。真後ろ・望遠で撮っている。少し高めの位置からで、屋根がわずかに見える。 | [Edmunds の写真ページ（メーカー提供の公式写真） BMW 2023 M2](https://www.edmunds.com/bmw/m2/2023/pictures) | ファイル名 2023_bmw_m2_coupe_base_r_oem_1 |
@@ -51,9 +51,9 @@
 | Toyota GR86（ZN8） | 日本仕様 GR86 RZ（3BA-ZN8）、6速MT、2021年10月発売型 | 正面 | **輪郭の基準に使える** | メーカー公式の写真。正対で撮っていてゆがみが少ない。 | [トヨタ グローバルニュースルーム GR86 アルバム（2021年10月28日）](https://global.toyota/en/album/images/36247827) | 画像08 |
 | Toyota GR86（ZN8） | 日本仕様 GR86 RZ（3BA-ZN8）、6速MT、2021年10月発売型 | 真横 | **輪郭の基準に使える** | メーカー公式の写真。真横から撮っている。 | [トヨタ グローバルニュースルーム GR86 アルバム（2021年10月28日）](https://global.toyota/en/album/images/36247827) | 画像10 |
 | Toyota GR86（ZN8） | 日本仕様 GR86 RZ（3BA-ZN8）、6速MT、2021年10月発売型 | 真後ろ | **輪郭の基準に使える** | メーカー公式の写真。真後ろから撮っている。 | [トヨタ グローバルニュースルーム GR86 アルバム（2021年10月28日）](https://global.toyota/en/album/images/36247827) | 画像09 |
-| Chevrolet Corvette ZR1（C8） | 米国仕様 Corvette ZR1 クーペ ZTKパッケージ、2025年モデル | 正面 | **細部確認だけ** | 販売店の写真で、低めかつ近めから撮っていて、前のスポイラーが大きく写る。 | [Classics on Autotrader 2025 Corvette ZR1 3LZ ZTK（Earth Motorcars）](https://classics.autotrader.com/classic-cars/2025/chevrolet/corvette/102822045) | 出品写真41 |
-| Chevrolet Corvette ZR1（C8） | 米国仕様 Corvette ZR1 クーペ ZTKパッケージ、2025年モデル | 真横 | **細部確認だけ** | 少し斜め前から撮っていて、真横ではない。 | [Classics on Autotrader 2025 Corvette ZR1 3LZ ZTK（Earth Motorcars）](https://classics.autotrader.com/classic-cars/2025/chevrolet/corvette/102822045) | 出品写真12 |
-| Chevrolet Corvette ZR1（C8） | 米国仕様 Corvette ZR1 クーペ ZTKパッケージ、2025年モデル | 真後ろ | **細部確認だけ** | 低めから撮っていて、ウイングと屋根の見え方がずれる。 | [Classics on Autotrader 2025 Corvette ZR1 3LZ ZTK（Earth Motorcars）](https://classics.autotrader.com/classic-cars/2025/chevrolet/corvette/102822045) | 出品写真20 |
+| Chevrolet Corvette ZR1（C8） | 米国仕様 Corvette ZR1 クーペ ZTKパッケージ、2025年モデル | 正面 | **輪郭の基準に使える** | cars.com が2024年7月の発表会で撮った実車写真（ZTKパッケージ付きクーペ、黄）。正面・中ほどの高さから撮っていて、車全体が写っている。 | [cars.com「2025 Chevrolet Corvette ZR1 Up Close」の写真（cars.com の撮影）](https://www.cars.com/articles/2025-chevrolet-corvette-zr1-up-close-if-this-is-the-end-what-a-way-to-go-485995) | ファイル名 Chevrolet-Corvette-ZR1-2025-19-exterior-front.jpg |
+| Chevrolet Corvette ZR1（C8） | 米国仕様 Corvette ZR1 クーペ ZTKパッケージ、2025年モデル | 真横 | **輪郭の基準に使える** | cars.com が発表会で撮った実車写真（同じ車）。真横・中ほどの高さから撮っていて、車全体が写っている。車は左向き。 | [cars.com「2025 Chevrolet Corvette ZR1 Up Close」の写真（cars.com の撮影）](https://www.cars.com/articles/2025-chevrolet-corvette-zr1-up-close-if-this-is-the-end-what-a-way-to-go-485995) | ファイル名 Chevrolet-Corvette-ZR1-2025-34-exterior-profile.jpg |
+| Chevrolet Corvette ZR1（C8） | 米国仕様 Corvette ZR1 クーペ ZTKパッケージ、2025年モデル | 真後ろ | **輪郭の基準に使える** | cars.com が発表会で撮った実車写真（同じ車）。真後ろ・中ほどの高さから撮っていて、ZTKの大きなウイングまで写っている。 | [cars.com「2025 Chevrolet Corvette ZR1 Up Close」の写真（cars.com の撮影）](https://www.cars.com/articles/2025-chevrolet-corvette-zr1-up-close-if-this-is-the-end-what-a-way-to-go-485995) | ファイル名 Chevrolet-Corvette-ZR1-2025-22-exterior-rear.jpg |
 | Chevrolet Camaro ZL1 1LE（6代目） | 米国仕様 Camaro ZL1 1LE クーペ、6速MT、2019年改良後（2019〜2024年モデル） | 正面 | **輪郭の基準に使える** | オークションのプロ撮影。正対・中ほどの高さ・望遠で撮っている。 | [PCARMARKET 2020 Camaro ZL1 1LE Track Package 6-Speed](https://www.pcarmarket.com/results/2020-chevrolet-camaro-zl1) | 出品写真15 |
 | Chevrolet Camaro ZL1 1LE（6代目） | 米国仕様 Camaro ZL1 1LE クーペ、6速MT、2019年改良後（2019〜2024年モデル） | 真横 | **輪郭の基準に使える** | オークションのプロ撮影。真横から撮っている。 | [PCARMARKET 2020 Camaro ZL1 1LE Track Package 6-Speed](https://www.pcarmarket.com/results/2020-chevrolet-camaro-zl1) | 出品写真3 |
 | Chevrolet Camaro ZL1 1LE（6代目） | 米国仕様 Camaro ZL1 1LE クーペ、6速MT、2019年改良後（2019〜2024年モデル） | 真後ろ | **輪郭の基準に使える** | オークションのプロ撮影。真後ろから撮っている。 | [PCARMARKET 2020 Camaro ZL1 1LE Track Package 6-Speed](https://www.pcarmarket.com/results/2020-chevrolet-camaro-zl1) | 出品写真7 |
@@ -77,14 +77,13 @@
 - 特定：米国仕様 Z Performance、6速MT、2023〜2024年モデル
 - 特定の不確かな点：2023年と2024年モデルは数値が同じで区別できない。リポジトリの諸元出典は2025年版。
 - 写真について：Classics on Autotrader に掲載の販売店 Duncan Imports and Classic Cars の 2023 Z Proto Spec（6速MT、走行218マイル）の出品写真3・4・6。Proto SpecはPerformanceがベースの240台限定車で、車体と寸法は同じだが、黄色の塗装・ブロンズのホイール・黄色のブレーキキャリパーが違う。
-- 輪郭の基準に使える写真を探したが見つからなかった場所：日産米国・ASEANニュースルームの2023 Z写真（走行・斜めの写真が中心）、PCARMARKET（2023〜24年のZの出品なし）、Edmunds の2023・2024年 Z の写真ページ（日産公式の正面・真後ろは走行中を高い位置から撮ったもの）、webCG の新型フェアレディZ の写真（真正面・真後ろの写真なし、試乗記の写真は会員限定）
+- 輪郭の基準に使える写真を探したが見つからなかった場所：日産米国・ASEANニュースルームの2023 Z写真（走行・斜めの写真が中心）、PCARMARKET（2023〜24年のZの出品なし）、Edmunds の2023・2024年 Z の写真ページ（日産公式の正面・真後ろは走行中を高い位置から撮ったもの）、webCG の新型フェアレディZ の写真（真正面・真後ろの写真なし、試乗記の写真は会員限定）、cars.com の2023 Z の写真記事（斜めと真横だけ）、KBB の2023 Z Performance の写真31枚（街中で斜めから撮った写真が中心）
 
 ### Ford Mustang（S650）（`assets/vehicles/road_mustang.spec.json`）
 
 - 特定：米国仕様 Mustang GT ファストバック、6速MT、GTパフォーマンスパッケージ＋アクティブバルブ排気付き、2024年モデル以降
 - 特定の不確かな点：GTとGT Premiumは数値で区別できない。トレッド1588/1643mmは2026年版公式値（62.4/64.9in＝1585/1648mm）と数mm違い、リポジトリは2024年版を出典にしている。重量1736kgは公式MT 3,731lb（約1692kg）より重く、装備込みの推定値と思われる。
 - 写真について：前と横：Edmunds の写真ページ（メーカー提供の公式写真をまとめたもの）に載ったフォードの2024年 Mustang GT Premium 公式写真、ファイル名 f_oem_1・s_oem_1。後ろ：Classics on Autotrader に掲載の販売店 Hoppermotorplex の 2024 Mustang GT Premium（6速MT）の出品写真6。別の出品（Cars & Bids の2024 Mustang GT Premium、無改造）の装備表によると、パフォーマンスパッケージには高いリアウイングが含まれる。 前と横の出典は https://www.edmunds.com/ford/mustang/2024/pictures 。後ろの出典は https://classics.autotrader.com/classic-cars/2024/ford/mustang/102840698 。装備の確認に使った出品：https://carsandbids.com/auctions/rN5z7vyE/2024-ford-mustang-gt-coupe-premium
-- 輪郭の基準に使える写真を探したが見つからなかった場所：Cars & Bids の2024 Mustang GT Premium（6速MT・パフォーマンスパッケージ・無改造、2026年5月落札）＝出品者のスマホ写真で近く広角、PCARMARKET（S650の出品なし）、Edmunds の2024〜2026年 Mustang の写真ページ（真後ろは2026年 Dark Horse SC だけで、グレードが違う）
 
 ### BMW M2（G87）（`assets/vehicles/road_m2.spec.json`）
 
@@ -109,13 +108,13 @@
 - 特定：日本仕様 GT-R Premium edition（4BA-R35）、2024年モデル
 - 特定の不確かな点：2025年モデルとの数値差は確認していない。トレッド1590/1600mmは今回の出典に載っておらず未確認。
 - 写真について：前と後ろ：Classics on Autotrader に掲載の Sotheby's Motorsport の 2024 GT-R Premium（米国仕様、スーパーシルバー）の出品写真2・6。横：Edmunds の写真ページ（メーカー提供の公式写真をまとめたもの）に載った日産の2024年 GT-R Skyline Edition（米国、Premium系）公式写真、ファイル名 s_oem_1（青）。 横の出典は https://www.edmunds.com/nissan/gt-r/2024/pictures 。横の写真は車が右向き。出品文によると前と後ろの車は排気の中間パイプが社外品。
-- 輪郭の基準に使える写真を探したが見つからなかった場所：日産グローバルニュースルーム「GT-R 2025年モデル 日本発売」の32枚（白背景のスタジオ写真もすべて斜め）、webCGの2024年モデル試乗記の写真（細部の写真が中心で読み込めず）、PCARMARKETの2024 GT-R T-spec（エンジンと排気の改造車）、Edmunds の2024年 GT-R の写真ページ（正面・真後ろはT-specとNISMOだけで、T-specの真後ろは高い位置から）、日産USAの2024 GT-R プレスキット、日産グローバルの2024年モデル価格発表、レスポンスの2024年モデル詳細画像（日産提供の37枚、Premium editionは斜め1枚だけ）、webCGの2024年 T-spec 試乗記の写真（会員限定で見られない分がある）
+- 輪郭の基準に使える写真を探したが見つからなかった場所：日産グローバルニュースルーム「GT-R 2025年モデル 日本発売」の32枚（白背景のスタジオ写真もすべて斜め）、webCGの2024年モデル試乗記の写真（細部の写真が中心で読み込めず）、PCARMARKETの2024 GT-R T-spec（エンジンと排気の改造車）、Edmunds の2024年 GT-R の写真ページ（正面・真後ろはT-specとNISMOだけで、T-specの真後ろは高い位置から）、日産USAの2024 GT-R プレスキット、日産グローバルの2024年モデル価格発表、レスポンスの2024年モデル詳細画像（日産提供の37枚、Premium editionは斜め1枚だけ）、webCGの2024年 T-spec 試乗記の写真（会員限定で見られない分がある）、classics.autotrader.com の2024 GT-R Premium の販売店出品（1台は社外ホイールと排気、ほかは斜めの写真しか見えない）
 
 ### Honda Civic Type R（FL5）（`assets/vehicles/road_fl5.spec.json`）
 
 - 特定：日本仕様 シビック タイプR（6BA-FL5）、6速MT、2022年9月発売型
 - 特定の不確かな点：年次改良で数値が変わったかは確認していない。
-- 写真について：前と後ろ：PistonHeads に掲載の英国のホンダ認定中古車 2023 Civic Type R（レーシングブルーパール、6速MT）の出品写真1・8。横：Edmunds の写真ページ（メーカー提供の公式写真をまとめたもの）に載ったホンダの2025年米国型シビック タイプR 公式写真、ファイル名 s_oem_2（白）。 横の出典は https://www.edmunds.com/honda/civic/2025/pictures 。米国型と日本のFL5は外形が同じ。
+- 写真について：前：Car Watch「写真で見る ホンダ『シビック TYPE R』（7代目/FL5型）」の写真10/92（日本仕様の白、Car Watch の撮影）。後ろ：webCG「ホンダ・シビック タイプR」写真ギャラリーの6/98「リアビュー」（日本仕様の白、webCG の撮影）。横：Edmunds の写真ページ（メーカー提供の公式写真をまとめたもの）に載ったホンダの2025年米国型シビック タイプR 公式写真、ファイル名 s_oem_2（白）。 前の出典は https://car.watch.impress.co.jp/img/car/docs/1436/350/html/004_o.jpg.html 。後ろの出典は https://www.webcg.net/articles/gallery/46905 。横の出典は https://www.edmunds.com/honda/civic/2025/pictures 。米国型と日本のFL5は外形が同じ。
 
 ### Toyota GR86（ZN8）（`assets/vehicles/road_gr86.spec.json`）
 
@@ -128,7 +127,6 @@
 - 特定：米国仕様 Corvette ZR1 クーペ ZTKパッケージ、2025年モデル
 - 特定の不確かな点：ZTKは主にカップ2Rタイヤと空力・足まわりの違いで、寸法では区別できない。内装グレード1LZ/3LZも区別できない。
 - 写真について：Classics on Autotrader に掲載の販売店 Earth Motorcars の 2025 Corvette ZR1 3LZ クーペ ZTK・カーボンホイール（黒、走行175マイル）の出品写真41・12・20。
-- 輪郭の基準に使える写真を探したが見つからなかった場所：PCARMARKET（2025年ZR1の出品なし、2019年の旧型ZR1のみ）、Edmunds の2025・2026年 Corvette の写真ページ（ZR1は斜めの写真だけ）、Jalopnik の2025 ZR1 写真記事（走行中の斜め）
 
 ### Chevrolet Camaro ZL1 1LE（6代目）（`assets/vehicles/road_camaro_zl1.spec.json`）
 
@@ -153,4 +151,4 @@
 
 次の視点は形の合否判定に使える写真がない。形は諸元（`spec_file` の寸法）だけで合わせ、写真は細部確認にだけ使う。
 
-z:front, z:rear, mustang:rear, gtr:front, gtr:rear, zr1:front, zr1:side, zr1:rear, db11:rear
+z:front, z:rear, gtr:front, gtr:rear, db11:rear

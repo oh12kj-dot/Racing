@@ -7,19 +7,15 @@
     "unusable": "使えない：ゆがみが強いなどで、形にも細部にも使わない。"
   },
   "counts": {
-    "outline": 30,
-    "detail": 9,
+    "outline": 34,
+    "detail": 5,
     "unusable": 0
   },
   "views_without_outline_photo": [
     "z:front",
     "z:rear",
-    "mustang:rear",
     "gtr:front",
     "gtr:rear",
-    "zr1:front",
-    "zr1:side",
-    "zr1:rear",
     "db11:rear"
   ],
   "blueprints": [],
@@ -100,7 +96,7 @@
           "local_file": "target/car-references/z_rear.jpg"
         }
       },
-      "searched_without_outline_photo": "日産米国・ASEANニュースルームの2023 Z写真（走行・斜めの写真が中心）、PCARMARKET（2023〜24年のZの出品なし）、Edmunds の2023・2024年 Z の写真ページ（日産公式の正面・真後ろは走行中を高い位置から撮ったもの）、webCG の新型フェアレディZ の写真（真正面・真後ろの写真なし、試乗記の写真は会員限定）"
+      "searched_without_outline_photo": "日産米国・ASEANニュースルームの2023 Z写真（走行・斜めの写真が中心）、PCARMARKET（2023〜24年のZの出品なし）、Edmunds の2023・2024年 Z の写真ページ（日産公式の正面・真後ろは走行中を高い位置から撮ったもの）、webCG の新型フェアレディZ の写真（真正面・真後ろの写真なし、試乗記の写真は会員限定）、cars.com の2023 Z の写真記事（斜めと真横だけ）、KBB の2023 Z Performance の写真31枚（街中で斜めから撮った写真が中心）"
     },
     {
       "id": "mustang",
@@ -129,16 +125,15 @@
           "local_file": "target/car-references/mustang_side.jpg"
         },
         "rear": {
-          "class": "detail",
-          "class_ja": "細部確認だけ",
-          "reason": "スマホの広角で近くから撮っていて、ナンバー枠は販売店のもの。",
-          "source": "Classics on Autotrader 2024 Mustang GT Premium（Hoppermotorplex）",
-          "source_url": "https://classics.autotrader.com/classic-cars/2024/ford/mustang/102840698",
-          "photo": "出品写真6",
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "cars.com がスタジオで撮った2024年 Mustang GT の実車写真（パフォーマンスパッケージの高いウイング付き）。真後ろ・中ほどの高さから撮っている。タイヤの下端がわずかに切れる。",
+          "source": "cars.com「2024 Ford Mustang Up Close」の写真（cars.com の撮影）",
+          "source_url": "https://cars.com/articles/2024-ford-mustang-up-close-if-this-is-the-last-one-its-surely-the-best-one-456933",
+          "photo": "ファイル名 ford-mustang-gt-2024-14-exterior-rear-scaled.jpg",
           "local_file": "target/car-references/mustang_rear.jpg"
         }
-      },
-      "searched_without_outline_photo": "Cars & Bids の2024 Mustang GT Premium（6速MT・パフォーマンスパッケージ・無改造、2026年5月落札）＝出品者のスマホ写真で近く広角、PCARMARKET（S650の出品なし）、Edmunds の2024〜2026年 Mustang の写真ページ（真後ろは2026年 Dark Horse SC だけで、グレードが違う）"
+      }
     },
     {
       "id": "m2",
@@ -287,7 +282,7 @@
           "local_file": "target/car-references/gtr_rear.jpg"
         }
       },
-      "searched_without_outline_photo": "日産グローバルニュースルーム「GT-R 2025年モデル 日本発売」の32枚（白背景のスタジオ写真もすべて斜め）、webCGの2024年モデル試乗記の写真（細部の写真が中心で読み込めず）、PCARMARKETの2024 GT-R T-spec（エンジンと排気の改造車）、Edmunds の2024年 GT-R の写真ページ（正面・真後ろはT-specとNISMOだけで、T-specの真後ろは高い位置から）、日産USAの2024 GT-R プレスキット、日産グローバルの2024年モデル価格発表、レスポンスの2024年モデル詳細画像（日産提供の37枚、Premium editionは斜め1枚だけ）、webCGの2024年 T-spec 試乗記の写真（会員限定で見られない分がある）"
+      "searched_without_outline_photo": "日産グローバルニュースルーム「GT-R 2025年モデル 日本発売」の32枚（白背景のスタジオ写真もすべて斜め）、webCGの2024年モデル試乗記の写真（細部の写真が中心で読み込めず）、PCARMARKETの2024 GT-R T-spec（エンジンと排気の改造車）、Edmunds の2024年 GT-R の写真ページ（正面・真後ろはT-specとNISMOだけで、T-specの真後ろは高い位置から）、日産USAの2024 GT-R プレスキット、日産グローバルの2024年モデル価格発表、レスポンスの2024年モデル詳細画像（日産提供の37枚、Premium editionは斜め1枚だけ）、webCGの2024年 T-spec 試乗記の写真（会員限定で見られない分がある）、classics.autotrader.com の2024 GT-R Premium の販売店出品（1台は社外ホイールと排気、ほかは斜めの写真しか見えない）"
     },
     {
       "id": "fl5",
@@ -295,7 +290,7 @@
       "spec_file": "assets/vehicles/road_fl5.spec.json",
       "year_grade_market": "日本仕様 シビック タイプR（6BA-FL5）、6速MT、2022年9月発売型",
       "identification_caveats": "年次改良で数値が変わったかは確認していない。",
-      "photo_notes": "前と後ろ：PistonHeads に掲載の英国のホンダ認定中古車 2023 Civic Type R（レーシングブルーパール、6速MT）の出品写真1・8。横：Edmunds の写真ページ（メーカー提供の公式写真をまとめたもの）に載ったホンダの2025年米国型シビック タイプR 公式写真、ファイル名 s_oem_2（白）。 横の出典は https://www.edmunds.com/honda/civic/2025/pictures 。米国型と日本のFL5は外形が同じ。",
+      "photo_notes": "前：Car Watch「写真で見る ホンダ『シビック TYPE R』（7代目/FL5型）」の写真10/92（日本仕様の白、Car Watch の撮影）。後ろ：webCG「ホンダ・シビック タイプR」写真ギャラリーの6/98「リアビュー」（日本仕様の白、webCG の撮影）。横：Edmunds の写真ページ（メーカー提供の公式写真をまとめたもの）に載ったホンダの2025年米国型シビック タイプR 公式写真、ファイル名 s_oem_2（白）。 前の出典は https://car.watch.impress.co.jp/img/car/docs/1436/350/html/004_o.jpg.html 。後ろの出典は https://www.webcg.net/articles/gallery/46905 。横の出典は https://www.edmunds.com/honda/civic/2025/pictures 。米国型と日本のFL5は外形が同じ。",
       "views": {
         "front": {
           "class": "outline",
@@ -372,34 +367,33 @@
       "photo_notes": "Classics on Autotrader に掲載の販売店 Earth Motorcars の 2025 Corvette ZR1 3LZ クーペ ZTK・カーボンホイール（黒、走行175マイル）の出品写真41・12・20。",
       "views": {
         "front": {
-          "class": "detail",
-          "class_ja": "細部確認だけ",
-          "reason": "販売店の写真で、低めかつ近めから撮っていて、前のスポイラーが大きく写る。",
-          "source": "Classics on Autotrader 2025 Corvette ZR1 3LZ ZTK（Earth Motorcars）",
-          "source_url": "https://classics.autotrader.com/classic-cars/2025/chevrolet/corvette/102822045",
-          "photo": "出品写真41",
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "cars.com が2024年7月の発表会で撮った実車写真（ZTKパッケージ付きクーペ、黄）。正面・中ほどの高さから撮っていて、車全体が写っている。",
+          "source": "cars.com「2025 Chevrolet Corvette ZR1 Up Close」の写真（cars.com の撮影）",
+          "source_url": "https://www.cars.com/articles/2025-chevrolet-corvette-zr1-up-close-if-this-is-the-end-what-a-way-to-go-485995",
+          "photo": "ファイル名 Chevrolet-Corvette-ZR1-2025-19-exterior-front.jpg",
           "local_file": "target/car-references/zr1_front.jpg"
         },
         "side": {
-          "class": "detail",
-          "class_ja": "細部確認だけ",
-          "reason": "少し斜め前から撮っていて、真横ではない。",
-          "source": "Classics on Autotrader 2025 Corvette ZR1 3LZ ZTK（Earth Motorcars）",
-          "source_url": "https://classics.autotrader.com/classic-cars/2025/chevrolet/corvette/102822045",
-          "photo": "出品写真12",
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "cars.com が発表会で撮った実車写真（同じ車）。真横・中ほどの高さから撮っていて、車全体が写っている。車は左向き。",
+          "source": "cars.com「2025 Chevrolet Corvette ZR1 Up Close」の写真（cars.com の撮影）",
+          "source_url": "https://www.cars.com/articles/2025-chevrolet-corvette-zr1-up-close-if-this-is-the-end-what-a-way-to-go-485995",
+          "photo": "ファイル名 Chevrolet-Corvette-ZR1-2025-34-exterior-profile.jpg",
           "local_file": "target/car-references/zr1_side.jpg"
         },
         "rear": {
-          "class": "detail",
-          "class_ja": "細部確認だけ",
-          "reason": "低めから撮っていて、ウイングと屋根の見え方がずれる。",
-          "source": "Classics on Autotrader 2025 Corvette ZR1 3LZ ZTK（Earth Motorcars）",
-          "source_url": "https://classics.autotrader.com/classic-cars/2025/chevrolet/corvette/102822045",
-          "photo": "出品写真20",
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "cars.com が発表会で撮った実車写真（同じ車）。真後ろ・中ほどの高さから撮っていて、ZTKの大きなウイングまで写っている。",
+          "source": "cars.com「2025 Chevrolet Corvette ZR1 Up Close」の写真（cars.com の撮影）",
+          "source_url": "https://www.cars.com/articles/2025-chevrolet-corvette-zr1-up-close-if-this-is-the-end-what-a-way-to-go-485995",
+          "photo": "ファイル名 Chevrolet-Corvette-ZR1-2025-22-exterior-rear.jpg",
           "local_file": "target/car-references/zr1_rear.jpg"
         }
-      },
-      "searched_without_outline_photo": "PCARMARKET（2025年ZR1の出品なし、2019年の旧型ZR1のみ）、Edmunds の2025・2026年 Corvette の写真ページ（ZR1は斜めの写真だけ）、Jalopnik の2025 ZR1 写真記事（走行中の斜め）"
+      }
     },
     {
       "id": "camaro",
