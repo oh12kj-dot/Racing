@@ -12,6 +12,7 @@ public:
     int32 Num() const { return Cars.Num(); }
     void Apply(int32 Index,const FTransform& Body,const FSimRecording& Recording,int64 Frame,int64 Next,double Alpha);
     void SetPhotoSubject(int32 Index);
+    void SetGaragePaint(int32 Index, const FLinearColor* Color);
     static bool View(int32 Index,bool bPassenger,FVector& Eye,FVector& Target);
 private:
     struct FCar
@@ -19,6 +20,7 @@ private:
         TWeakObjectPtr<UProceduralMeshComponent> Shell, Helm, Controls, Wheel[4], Caliper[4], Stop, Cluster;
         RaceDriver::FArm Arms[2];
         TWeakObjectPtr<UProceduralMeshComponent> Selector;
+        FLinearColor OriginalPaint;
         int32 LastReadout = -1;
         bool bWithdrawn = false;
     };

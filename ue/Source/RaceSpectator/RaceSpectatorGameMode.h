@@ -471,6 +471,9 @@ private:
     void HideLoading();
     void GarageBegin();
     void GarageStep(int32 Delta);
+    void GarageCyclePaint();
+    TMap<int32, int32> GaragePaintChoices;
+    TMap<TWeakObjectPtr<UMaterialInstanceDynamic>, FLinearColor> GarageOriginalPaint;
     void GarageSubject();
     void GarageResetView();
     void GarageToggleAuto();
