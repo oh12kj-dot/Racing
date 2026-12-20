@@ -18,12 +18,14 @@ public:
     static bool View(FVector& Eye,FVector& Target);
     // Garage: show only this slot (INDEX_NONE = all). Applied at once and kept by Apply.
     void SetSubject(int32 Index);
+    void SetGaragePaint(int32 Index, const FLinearColor* Color);
 
 private:
     struct FCar
     {
         TWeakObjectPtr<UProceduralMeshComponent> Tub, Helm, Controls, Panel, Wheel[4];
         RaceDriver::FArm Arms[2];
+        FColor OriginalPaint;
         int32 LastPanel = -1;
     };
     TArray<FCar> Cars;
