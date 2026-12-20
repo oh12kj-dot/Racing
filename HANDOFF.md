@@ -1,8 +1,8 @@
 ## Mid-sector landmarks, 2026-12-20
-- Branch: `oh12kj-dot/improve-track-environment-graphics`. Deployed `d99789d80d1f4d91e002d30bbcb06735bc9086ae` to `C:/AI/App_Dev/Racing/dist/RaceSpectator-d99789d8`; the desktop shortcut points there with `-SimAppVenueWalls`. The previous release at `dist/RaceSpectator` was preserved.
-- The static race-display board at S=2100, T=-46 is implemented and registered with the sight system. Editor build, packaged rendering, director/sight self-test and deployed smoke passed. Final screenshot: `target/landmark-release-8c497cc8/target/app1/package_Shipping_df2589d5922e4e22bc87062f449ab124/Windows/target/app1/m3_final_midscreen.png`.
-- Current release-trunk content was copied into an isolated worktree; all 1,217 files matched by SHA-256 before packaging, and packaged sim_ffi matched the previous desktop release. The build merged desktop commit `88db4d28` to avoid reverting parallel work. Recheck the live shortcut and deployed commit before any further promotion.
-- Open: ordinary broadcast screenshots have not shown the display. A pedestrian bridge was not built: sampled bridge candidates conflicted with camera sight lines, and terrain, support placement and connections remain unverified. The sight sampling is approximate, not proof for all views.
+- Branch: `oh12kj-dot/improve-track-environment-graphics`. Desktop shortcut points to `C:/AI/App_Dev/Racing/dist/RaceSpectator-12403c9a/RaceSpectator.exe` with `-SimAppVenueWalls`; deployed source commit `12403c9a9b06f433c52ef77886725ed0ea72df32`. Previous releases were preserved.
+- Added a static race display at S=2100, two operations/viewing buildings at S=1750 and 2700, and a pedestrian bridge over an off-track service lane at S=2450. Placement log: `target/app1/landmark_expanded.log` (screen=1, events=2, bridge=1). The bridge does not cross the racing surface.
+- Editor build, director self-test (failed=0), Shipping preflight/content/package checks, packaged screenshots and deployed smoke passed. Screenshots: `target/landmark-release-8c497cc8/target/app1/package_Shipping_8660158cdfe744b8b4d27e6f8b706c33/Windows/target/app1/m3_shipping_bridge.png` and `m3_shipping_event.png`.
+- Approximate sampling across 40,760 fixed-rig sight rays found no bridge crossings; this does not prove all camera paths. Normal broadcast visibility of the video display remains unconfirmed. Recheck live release and shortcut before promotion; concurrent work may update them.
 
 # HANDOFF.md — 現在状態
 
