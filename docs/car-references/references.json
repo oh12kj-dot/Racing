@@ -104,7 +104,7 @@
       "spec_file": "assets/vehicles/road_mustang.spec.json",
       "year_grade_market": "米国仕様 Mustang GT ファストバック、6速MT、GTパフォーマンスパッケージ＋アクティブバルブ排気付き、2024年モデル以降",
       "identification_caveats": "GTとGT Premiumは数値で区別できない。トレッド1588/1643mmは2026年版公式値（62.4/64.9in＝1585/1648mm）と数mm違い、リポジトリは2024年版を出典にしている。重量1736kgは公式MT 3,731lb（約1692kg）より重く、装備込みの推定値と思われる。",
-      "photo_notes": "前と横：Edmunds の写真ページ（メーカー提供の公式写真をまとめたもの）に載ったフォードの2024年 Mustang GT Premium 公式写真、ファイル名 f_oem_1・s_oem_1。後ろ：Classics on Autotrader に掲載の販売店 Hoppermotorplex の 2024 Mustang GT Premium（6速MT）の出品写真6。別の出品（Cars & Bids の2024 Mustang GT Premium、無改造）の装備表によると、パフォーマンスパッケージには高いリアウイングが含まれる。 前と横の出典は https://www.edmunds.com/ford/mustang/2024/pictures 。後ろの出典は https://classics.autotrader.com/classic-cars/2024/ford/mustang/102840698 。装備の確認に使った出品：https://carsandbids.com/auctions/rN5z7vyE/2024-ford-mustang-gt-coupe-premium",
+      "photo_notes": "前と横：Edmunds の写真ページ（メーカー提供の公式写真をまとめたもの）に載ったフォードの2024年 Mustang GT Premium 公式写真、ファイル名 f_oem_1・s_oem_1。後ろ：cars.com「2024 Ford Mustang Up Close」の写真（cars.com がスタジオで撮った2024年 Mustang GT、高いウイング付き）、ファイル名 14-exterior-rear。 前と横の出典は https://www.edmunds.com/ford/mustang/2024/pictures 。後ろの出典は https://cars.com/articles/2024-ford-mustang-up-close-if-this-is-the-last-one-its-surely-the-best-one-456933 。以前の版で載せた販売店のスマホ写真は置き換えた。",
       "views": {
         "front": {
           "class": "outline",
@@ -282,7 +282,7 @@
           "local_file": "target/car-references/gtr_rear.jpg"
         }
       },
-      "searched_without_outline_photo": "日産グローバルニュースルーム「GT-R 2025年モデル 日本発売」の32枚（白背景のスタジオ写真もすべて斜め）、webCGの2024年モデル試乗記の写真（細部の写真が中心で読み込めず）、PCARMARKETの2024 GT-R T-spec（エンジンと排気の改造車）、Edmunds の2024年 GT-R の写真ページ（正面・真後ろはT-specとNISMOだけで、T-specの真後ろは高い位置から）、日産USAの2024 GT-R プレスキット、日産グローバルの2024年モデル価格発表、レスポンスの2024年モデル詳細画像（日産提供の37枚、Premium editionは斜め1枚だけ）、webCGの2024年 T-spec 試乗記の写真（会員限定で見られない分がある）、classics.autotrader.com の2024 GT-R Premium の販売店出品（1台は社外ホイールと排気、ほかは斜めの写真しか見えない）"
+      "searched_without_outline_photo": "日産グローバルニュースルーム「GT-R 2025年モデル 日本発売」の32枚（白背景のスタジオ写真もすべて斜め）、webCGの2024年モデル試乗記の写真（細部の写真が中心で読み込めず）、PCARMARKETの2024 GT-R T-spec（エンジンと排気の改造車）、Edmunds の2024年 GT-R の写真ページ（正面・真後ろはT-specとNISMOだけで、T-specの真後ろは高い位置から）、日産USAの2024 GT-R プレスキット、日産グローバルの2024年モデル価格発表、レスポンスの2024年モデル詳細画像（日産提供の37枚、Premium editionは斜め1枚だけ）、webCGの2024年 T-spec 試乗記の写真（会員限定で見られない分がある）、classics.autotrader.com の2024 GT-R Premium の販売店出品（1台は社外ホイールと排気、ほかは斜めの写真しか見えない）、cars.com の2024 GT-R の写真記事（T-specとNISMOだけで、真後ろは高い位置からのショー会場写真）"
     },
     {
       "id": "fl5",
@@ -364,7 +364,7 @@
       "spec_file": "assets/vehicles/road_zr1.spec.json",
       "year_grade_market": "米国仕様 Corvette ZR1 クーペ ZTKパッケージ、2025年モデル",
       "identification_caveats": "ZTKは主にカップ2Rタイヤと空力・足まわりの違いで、寸法では区別できない。内装グレード1LZ/3LZも区別できない。",
-      "photo_notes": "Classics on Autotrader に掲載の販売店 Earth Motorcars の 2025 Corvette ZR1 3LZ クーペ ZTK・カーボンホイール（黒、走行175マイル）の出品写真41・12・20。",
+      "photo_notes": "cars.com「2025 Chevrolet Corvette ZR1 Up Close」の写真（2024年7月の発表会で cars.com が撮った ZTK パッケージ付きクーペ、黄）、ファイル名 19-exterior-front・34-exterior-profile・22-exterior-rear。 出典は https://www.cars.com/articles/2025-chevrolet-corvette-zr1-up-close-if-this-is-the-end-what-a-way-to-go-485995 。以前の版で載せた Classics on Autotrader の販売店 Earth Motorcars の出品写真は、この3枚に置き換えた。",
       "views": {
         "front": {
           "class": "outline",
@@ -468,7 +468,7 @@
           "local_file": "target/car-references/db11_rear.jpg"
         }
       },
-      "searched_without_outline_photo": "PCARMARKETのほかのDB11（V8・V12で、AMRではない）、PistonHeadsの英国正規店の2020 DB11 AMR（斜め・車内の写真だけ）、Edmunds の DB11 の写真ページ（真後ろの公式写真はV8で、近くから撮ったもの）、webCG の DB11 AMR 試乗記の写真（真後ろの説明がある写真なし、後編は会員限定）、Car Watch の DB11 V8 試乗記の写真（正面は近すぎて車の両端が切れる、真後ろなし）"
+      "searched_without_outline_photo": "PCARMARKETのほかのDB11（V8・V12で、AMRではない）、PistonHeadsの英国正規店の2020 DB11 AMR（斜め・車内の写真だけ）、Edmunds の DB11 の写真ページ（真後ろの公式写真はV8で、近くから撮ったもの）、webCG の DB11 AMR 試乗記の写真（真後ろの説明がある写真なし、後編は会員限定）、Car Watch の DB11 V8 試乗記の写真（正面は近すぎて車の両端が切れる、真後ろなし）、Auto Express の DB11 AMR 試乗記の写真23枚（「rear」とある写真は走行中の斜め後ろ）"
     },
     {
       "id": "mc20",
