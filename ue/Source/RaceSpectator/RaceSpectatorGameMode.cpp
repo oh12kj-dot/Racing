@@ -1160,7 +1160,9 @@ void ARaceSpectatorGameMode::GarageAim(float DeltaSeconds)
         {
             FRotator Look = (SeatTarget - SeatEye).Rotation();
             Look.Yaw = FMath::UnwindDegrees(Look.Yaw + GarageSeatYaw);
-            Look.Pitch = FMath::Clamp(Look.Pitch + GarageSeatPitch, -68., 63.);
+            // QA-only fixed seat-look offset (degrees); mouse drag adds to it.
+            static const double QaSeatPitch=[]{ double V=0.; FParse::Value(FCommandLine::Get(),TEXT("SimAppGarageSeatPitch="),V); return FMath::Clamp(V,-40.,40.); }();
+            Look.Pitch = FMath::Clamp(Look.Pitch + GarageSeatPitch + QaSeatPitch, -68., 63.);
             CamLoc = Body.TransformPosition(SeatEye);
             CamRot = Body.TransformRotation(Look.Quaternion()).Rotator();
             CamFocal = 15.4f;
