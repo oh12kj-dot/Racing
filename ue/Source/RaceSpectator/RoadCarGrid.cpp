@@ -2913,6 +2913,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             PaintFinish->SetScalarParameterValue(TEXT("ClearCoatRoughness"),StockFinish?.109f:.087f);
             PaintFinish->SetScalarParameterValue(TEXT("CoatSkyReturn"),StockFinish?1.f:.83f);
             auto& Car=Cars[Index];
+            Car.OriginalPaint=Tint;
             Car.Shell=Panels.Install(Owner,PaintFinish);
             Registration(Trim,Body.PlatePos,Index+1);
             if(!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoEmblems"))) Emblems::Add(Trim,Body.M,Id);
@@ -3027,6 +3028,13 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
     }
     for(const auto& Car:Cars) if(!Car.Shell.IsValid()) return false;
     return true;
+}
+
+void FRoadCarGrid::SetGaragePaint(int32 Index, const FLinearColor* Color)
+{
+    if (!Cars.IsValidIndex(Index) || !Cars[Index].Shell.IsValid()) return;
+    if (auto* Mat=Cast<UMaterialInstanceDynamic>(Cars[Index].Shell->GetMaterial(0)))
+        Mat->SetVectorParameterValue(TEXT("BaseColor"), Color ? *Color : Cars[Index].OriginalPaint);
 }
 
 void FRoadCarGrid::SetPhotoSubject(int32 Index)
