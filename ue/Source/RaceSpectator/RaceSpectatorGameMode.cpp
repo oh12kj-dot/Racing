@@ -966,7 +966,7 @@ void ARaceSpectatorGameMode::GarageBegin()
             TFunction<FText()>([this]() { return GarageDetail(); }),
             bTestDrive
                 ? FString(TEXT("W / S  throttle, brake        A / D  steer        E / Q  shift        M  auto / manual        I  view        R  restart        Esc  garage"))
-                : FString(TEXT("Left / Right  or  A / D   car        Drag  rotate        Wheel  zoom        I  seat view        L  studio        Enter  test drive        Space  auto-rotate        Esc  menu")));
+                : FString(TEXT("Left / Right  or  A / D   car        C  paint        Drag  rotate        Wheel  zoom        I  seat view        L  studio        Enter  test drive        Space  auto-rotate        Esc  menu")));
         World->GetGameViewport()->AddViewportWidgetContent(GarageOverlay.ToSharedRef(), 30);
     }
     GarageSubject();
@@ -996,7 +996,9 @@ FText ARaceSpectatorGameMode::GarageDetail() const
             F.Status[DriveSlot].speed_mps*3.6, F.Gear[DriveSlot]<0 ? TEXT("R") : *FString::FromInt(F.Gear[DriveSlot]),
             F.EngineRpm[DriveSlot], bDriveAuto ? TEXT("auto") : TEXT("manual"), bGreen ? TEXT("GO") : TEXT("wait for the start")));
     }
-    return FText::FromString(FString::Printf(TEXT("%d / %d     %s     %s     %s"), GarageIndex+1, GarageSlots.Num(),
+    const TCHAR* PaintNames[]={TEXT("original"),TEXT("red"),TEXT("blue"),TEXT("white"),TEXT("black"),TEXT("yellow")};
+    const int32 PaintChoice=GaragePaintChoices.FindRef(GarageSlots.IsValidIndex(GarageIndex) ? GarageSlots[GarageIndex] : -1);
+    return FText::FromString(FString::Printf(TEXT("%d / %d     paint: %s     %s     %s     %s"), GarageIndex+1, GarageSlots.Num(), PaintNames[PaintChoice],
         bRoadRace ? TEXT("Road Sport") : bFormulaRace ? TEXT("Open-wheel single-seater") : TEXT("Purpose-built GT race car"),
         bGarageStudio ? TEXT("studio") : TEXT("track"),
         GarageView==0 ? (bGarageAuto ? TEXT("orbit / auto-rotate on") : TEXT("orbit / auto-rotate off"))
@@ -1012,6 +1014,49 @@ void ARaceSpectatorGameMode::GarageSubject()
     // GT3 parts are hidden by ApplyPlayback; force one more pass over the cached frame.
     if (FWheelPlayback* Playback = WheelPlaybackByGameMode.Find(this)) Playback->LastFrame = -1;
     GaragePlaceStudio();
+}
+
+void ARaceSpectatorGameMode::GarageCyclePaint()
+{
+    if (!bGarage || bTestDrive || SettingsPanel || !GarageSlots.IsValidIndex(GarageIndex)) return;
+    const int32 Slot=GarageSlots[GarageIndex];
+    int32& Choice=GaragePaintChoices.FindOrAdd(Slot);
+    Choice=(Choice+1)%6;
+    const FLinearColor Colors[]={FLinearColor::White, FLinearColor(.75f,.025f,.025f), FLinearColor(.025f,.12f,.75f), FLinearColor(.8f,.8f,.8f), FLinearColor(.015f,.015f,.015f), FLinearColor(.85f,.55f,.015f)};
+    const FLinearColor* Color=Choice ? &Colors[Choice] : nullptr;
+    if (bRoadRace) RoadGrid.SetGaragePaint(Slot,Color);
+    else if (bFormulaRace) FormulaGrid.SetGaragePaint(Slot,Color);
+    else if (CarActors.IsValidIndex(Slot))
+    {
+        for (const TWeakObjectPtr<AActor>& Weak : CarActors[Slot])
+        {
+            const auto* Actor=Cast<AStaticMeshActor>(Weak.Get());
+            auto* Comp=Actor ? Actor->GetStaticMeshComponent() : nullptr;
+            const UStaticMesh* Mesh=Comp ? Comp->GetStaticMesh() : nullptr;
+            if (!Mesh) continue;
+            const auto& Slots=Mesh->GetStaticMaterials();
+            for (int32 I=0; I<Slots.Num(); ++I)
+            {
+                if (Slots[I].MaterialSlotName != TEXT("M_Body")) continue;
+                UMaterialInterface* Base=Comp->GetMaterial(I);
+                if (!Base) continue;
+                auto* Mat=Cast<UMaterialInstanceDynamic>(Base);
+                if (!Mat)
+                {
+                    Mat=UMaterialInstanceDynamic::Create(Base,Comp);
+                    if (!Mat) continue;
+                    Comp->SetMaterial(I,Mat);
+                }
+                if (!GarageOriginalPaint.Contains(Mat))
+                {
+                    FLinearColor Original;
+                    if (!Mat->GetVectorParameterValue(FMaterialParameterInfo(TEXT("BaseColorFactor")),Original)) continue;
+                    GarageOriginalPaint.Add(Mat,Original);
+                }
+                Mat->SetVectorParameterValue(TEXT("BaseColorFactor"), Color ? *Color : GarageOriginalPaint.FindChecked(Mat));
+            }
+        }
+    }
 }
 
 void ARaceSpectatorGameMode::GarageStep(int32 Delta)
@@ -2738,6 +2783,7 @@ void ARaceSpectatorGameMode::BindKeys()
 		InputComponent->BindKey(EKeys::A, IE_Pressed, this, &ARaceSpectatorGameMode::KeyGaragePrev);
 		InputComponent->BindKey(EKeys::Right, IE_Pressed, this, &ARaceSpectatorGameMode::KeyGarageNext);
 		InputComponent->BindKey(EKeys::D, IE_Pressed, this, &ARaceSpectatorGameMode::KeyGarageNext);
+		InputComponent->BindKey(EKeys::C, IE_Pressed, this, &ARaceSpectatorGameMode::GarageCyclePaint);
 		InputComponent->BindKey(EKeys::SpaceBar, IE_Pressed, this, &ARaceSpectatorGameMode::GarageToggleAuto);
 		InputComponent->BindKey(EKeys::R, IE_Pressed, this, &ARaceSpectatorGameMode::GarageResetView);
 		InputComponent->BindKey(EKeys::I, IE_Pressed, this, &ARaceSpectatorGameMode::KeyGarageView);

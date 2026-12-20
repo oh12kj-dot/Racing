@@ -291,6 +291,7 @@ namespace
 
 #include "VenueLocalLandmarks.inl"
 #include "VenueFlagPosts.inl"
+#include "VenueTracksideProps.inl"
 
     // Foundations which can accommodate the difference between the road grade
     // and visual terrain without changing the existing pit footprint.
@@ -735,6 +736,12 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
         && !FParse::Param(FCommandLine::Get(),TEXT("SimAppNoTracksideFurniture")))
     {
         BuildFlagPosts(Track,Scene,Batch);
+        const int32 Platforms=BuildCameraPlatforms(Track,Scene,Batch);
+        const int32 Props=BuildMarshalProps(Track,Scene,Batch);
+        const int32 Vehicles=BuildSafetyVehicles(Track,Scene,Batch);
+        const int32 Tents=BuildTracksideTents(Track,Scene,Batch);
+        UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP venue trackside_props platforms=%d marshal_props=%d safety_vehicles=%d tents=%d"),
+            Platforms,Props,Vehicles,Tents);
     }
     if (bPolish && FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1)
     {

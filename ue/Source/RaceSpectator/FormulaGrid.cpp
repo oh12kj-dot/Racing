@@ -470,6 +470,7 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         Livery.A=74;
         const FColor Trim=J%3==0 ? Flash : J%3==1 ? White : FColor(76,231,208,88);
         auto& Car=Cars.AddDefaulted_GetRef();
+        Car.OriginalPaint=Livery;
         Car.Tub=Chassis(Livery,Trim,J+1).Install(Owner,Material);
         Car.Helm=RaceDriver::ShellHelmet(Livery,Trim,false).Install(Owner,Material);
         Car.Controls=Controls(Trim).Install(Owner,Material);
@@ -489,6 +490,16 @@ UProceduralMeshComponent* FFormulaGrid::CreatePitWheel(AActor* Owner,bool bFront
         TEXT("/Game/Spike/Materials/M_GT3CabinStable.M_GT3CabinStable"));
     // The +Y face is always turned towards the handler by FormulaService.
     return Owner && Material ? FormulaArt::MakeWheel(bFront,1).Install(Owner,Material) : nullptr;
+}
+
+void FFormulaGrid::SetGaragePaint(int32 Index, const FLinearColor* Color)
+{
+    if (!Cars.IsValidIndex(Index) || !Cars[Index].Tub.IsValid()) return;
+    FColor Paint = Color ? Color->ToFColor(true) : Cars[Index].OriginalPaint;
+    Paint.A=74;
+    const FColor Trim=Index%3==0 ? FormulaArt::Flash : Index%3==1 ? FormulaArt::White : FColor(76,231,208,88);
+    const auto Mesh=FormulaArt::Chassis(Paint,Trim,Index+1);
+    Cars[Index].Tub->UpdateMeshSection_LinearColor(0,Mesh.P,Mesh.N,Mesh.UV,Mesh.C,{},false);
 }
 
 void FFormulaGrid::SetSubject(int32 Index)

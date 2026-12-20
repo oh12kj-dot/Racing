@@ -6,6 +6,8 @@
 - 比較画像（未追跡）: `target/final/`（board_A/B=写真とモデル、before_after、emblems_*、in_race）。撮影は `target/tools/studio_capture.ps1 -Name <dir> [-Cars 0,1]`、写真は `refs/`（出典は各 SOURCES.tsv/sources.tsv）。
 - 走行確認: `-SimAppRoad` 24台、エディタ -game 1280x720 offscreen（GPU は他セッションと共用）で frame p50 8.71 / p95 12.74 ms、ピーク WS 8.6 GB。変更前との差は未測定（追加は数百〜千数百 quad 程度）。
 - 残る差: ZR1（C8 の鋭い前面・面構成。`dot/zr1-*` は未統合の前面作業）、DB11/MC20（ガラスが明るく透け、泡状に見える＝共有ガラス材質）、M2 の尾部高さ、塗装反射の波打ち。ユーザー確認待ち（画像共有後に反映判断）。独立レビュー未実施（形状・表示のみで高リスク対象外と判断）。
+- 配布の注意（2026-12-20）: `dist/RaceSpectator` は全セッション共有で、自分のブランチから作った版で上書きすると他の作業が消える（フォトリアル版が別セッションに上書きされた）。フォトリアル車体は master `1f7b9a9d` に統合済み。`package_app.ps1` のミラーは、配布中の `SOURCE_COMMIT` を含まないビルドだと拒否する（意図的な上書きは `-ForceOverwrite`）。反映前に必ず master を取り込むこと。
+- 反映の手順（2026-12-20、全セッション共通）: 作業をコミットしたら `powershell -ExecutionPolicy Bypass -File tools/ue_build/reflect_to_desktop.ps1 [-Branch <名前>]` を実行する。自分のブランチを master に統合（競合時は中止して master を自分のブランチに取り込む指示を出す）→ 専用ワークツリー `build/release-trunk`（master）で Shipping ビルド → 起動確認 → 現行 dist をロールバックへ退避 → `dist/RaceSpectator` へ置換 → 再起動確認。ロックで同時実行を防ぐ。`-NoBuild` で master 統合のみ。自分のブランチから直接 `build_dist.ps1` でミラーしない。
 - 既知: 側面ショット撮影で Camaro が一度だけ GPU 側アサートで落ちた（再実行 2/2 で再現せず）。
 - 全車種が対象。完成画像を共有するまで配布版に反映しない。候補ツリー `build/photoreal-garage-candidate`、ブランチ `art/photoreal-garage-candidate`、基点 `cf5bc837`。元の `pacu` は開始時 HEAD `dbb214b195f629be80998008bad910f66e18fb90` でクリーン。別セッション `capricorn` の未コミット変更には触れない。
 - ROAD 13車種は `docs/road-class.md`、架空GT3は `docs/gt3-groundup-plan.md`、架空Formulaもガレージに含まれる。実車との対応と資料不足を区別する。
