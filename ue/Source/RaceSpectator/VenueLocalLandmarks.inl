@@ -124,3 +124,42 @@ void MainStandConcourse(const FFixture& F,FBatch* B)
         F.Box(B[FrameLight],-29.97,29.97,Y,Y+.012,6.30,6.345);
 }
 
+
+bool MidSectorScreen(const FTrackGeometry& Track,FVenueScene& Scene,FBatch* B)
+{
+    // A free-standing board with a fictional, static race graphic.
+    FFixture F; double Base=0.;
+    if(!LocalFoundation(Track,Scene,F,2100.,-46.,5.4,2.0,Base)) return false;
+    for(double X:{-3.8,3.8})
+    {
+        F.Box(B[Concrete],X-.45,X+.45,-.65,.65,Base,.18);
+        F.Box(B[Steel],X-.13,X+.13,-.12,.12,.15,6.1);
+    }
+    F.Box(B[Steel],-5.2,5.2,-.18,.18,4.0,9.8);
+    F.Box(B[Blue],-5.0,5.0,.181,.20,4.2,9.6);
+    // Header, timing tower and stylised circuit graphic make the face readable
+    // as an event display without copying a real venue or broadcaster.
+    F.Box(B[Steel],-4.85,4.85,.201,.215,8.65,9.43);
+    F.Box(B[Orange],-4.68,-3.65,.216,.23,8.82,9.25);
+    F.Box(B[Stripe],-3.38,1.5,.216,.23,9.03,9.14);
+    F.Box(B[Stripe],2.9,4.62,.216,.23,8.94,9.20);
+    F.Box(B[Steel],-4.85,-1.95,.201,.215,4.48,8.48);
+    for(int32 Row=0;Row<4;++Row)
+    {
+        const double Z=7.85-.82*Row;
+        F.Box(B[Orange],-4.65,-4.24,.216,.23,Z,Z+.34);
+        F.Box(B[Stripe],-4.05,-2.22,.216,.23,Z+.12,Z+.22);
+    }
+    F.Box(B[Stripe],-1.55,3.92,.216,.23,5.15,5.25);
+    F.Box(B[Stripe],3.82,3.92,.216,.23,5.15,7.48);
+    F.Box(B[Stripe],.05,3.92,.216,.23,7.38,7.48);
+    F.Box(B[Stripe],.05,.15,.216,.23,7.38,8.05);
+    F.Box(B[Orange],2.8,3.18,.231,.245,7.27,7.59);
+    F.Box(B[Stripe],-4.8,4.8,.216,.23,4.28,4.35);
+    // Frame braces and a shallow canopy give the display visible depth.
+    F.Box(B[Steel],-5.35,5.35,-.42,.36,9.78,9.96);
+    for(double X:{-4.95,4.95})
+        F.Box(B[FrameLight],X-.045,X+.045,.205,.24,4.1,9.65);
+    Scene.AddSightBarrier(F.Point(-5.35,0.,9.96),F.Point(5.35,0.,9.96));
+    return true;
+}
