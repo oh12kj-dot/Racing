@@ -1071,3 +1071,39 @@ fn t_line_28_speed_profile_sanity() {
 // crates/sim-core/tests/world_ai.rs 側に `t_core_ai_diag_task230_speed_match` として
 // 別途実装する（本ファイルの diag は §2.1/§2.2 のみ）。
 // =================================================================================================
+
+/// 電子速度リミッターを持つ市販車は、プラン上限 `v_max` が設定値で頭打ちになること。
+/// 設定なしのクローンは空力終端速度まで戻ること（設計契約の受け入れ基準 (a) のプラン側）。
+#[test]
+fn road_speed_limiter_caps_envelope_vmax() {
+    for (json, limiter_kmh) in [
+        (
+            include_str!("../../../assets/vehicles/road_supra.spec.json"),
+            249.44,
+        ),
+        (
+            include_str!("../../../assets/vehicles/road_gr86.spec.json"),
+            225.29,
+        ),
+    ] {
+        let p = VehicleParams::from_json_str(json).expect("road spec loads and validates");
+        let limiter = p.engine.speed_limiter_mps.expect("road spec carries a limiter");
+        let e = PerformanceEnvelope::from_params(&p);
+        assert!(
+            (e.v_max - limiter).abs() < 1e-9,
+            "envelope v_max {} should be capped at limiter {}",
+            e.v_max,
+            limiter
+        );
+        assert!((e.v_max * 3.6 - limiter_kmh).abs() < 0.1);
+        let mut open = p.clone();
+        open.engine.speed_limiter_mps = None;
+        let e_open = PerformanceEnvelope::from_params(&open);
+        assert!(
+            e_open.v_max > e.v_max + 10.0,
+            "unlimited envelope {} should far exceed the limiter cap {}",
+            e_open.v_max,
+            e.v_max
+        );
+    }
+}

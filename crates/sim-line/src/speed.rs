@@ -36,7 +36,8 @@ pub struct PerformanceEnvelope {
     pub max_brake_decel: f64,
     /// 駆動輪の最大出力 [W]（トルクカーブのピーク × 伝達効率）。
     pub max_power_w: f64,
-    /// 抗力と駆動力が釣り合う終端速度 [m/s]。
+    /// 抗力と駆動力が釣り合う終端速度 [m/s]。電子速度リミッター
+    /// （`engine.speed_limiter_mps`）を持つ車はその値で頭打ち。
     pub v_max: f64,
     // --- 車軸荷重移動モデルの入力（TASK-2-5）---
     /// フロント軸の静的荷重配分 `0..1`。
@@ -109,6 +110,11 @@ impl PerformanceEnvelope {
             (2.0 * max_power_w / (AIR_DENSITY * cd_a)).dcbrt()
         } else {
             120.0
+        };
+        let v_max = if let Some(limiter_mps) = p.engine.speed_limiter_mps {
+            v_max.min(limiter_mps)
+        } else {
+            v_max
         };
 
         let fz_nominal_n = p.tyre.nominal_load.unwrap_or(mass_kg * GRAVITY * 0.25);

@@ -41,16 +41,16 @@ for name,typ in (("MicroNormal",u.CustomMaterialOutputType.CMOT_FLOAT3),("Surfac
     outputs.append(output)
 shade.set_editor_property("additional_outputs",outputs)
 shade.set_editor_property("code",'''
-// The broad relief and soil colour survive oblique TV views; individual
-// tufts fade with their mip levels. No procedural noise evaluated per hash.
+// Broad vegetation variation survives oblique TV views; individual
+// tufts fade with their mip levels.
 float2 across=float2(.892*UVm.x-.452*UVm.y,.452*UVm.x+.892*UVm.y);
 float3 meadow=Texture2DSample(Grain,GrainSampler,UVm/151.).rgb;
 float3 clumps=Texture2DSample(Grain,GrainSampler,across/24.).rgb;
 float3 thatch=Texture2DSample(Grain,GrainSampler,UVm/3.9).rgb;
 float3 blades=Texture2DSample(Grass,GrassSampler,UVm/4.6).rgb;
-float value=.91+(meadow.r-.47)*1.21+(clumps.r-.47)*.82+(thatch.r-.47)*.69;
-float soil=smoothstep(.51,.65,meadow.r+(clumps.r-.47)*.69+(thatch.r-.47)*.23);
-float3 field=lerp(Tint.rgb*float3(.89,1.,.97),Tint.rgb*float3(1.39,1.03,.78),soil);
+float value=.94+(meadow.r-.47)*.50+(clumps.r-.47)*.57+(thatch.r-.47)*.69;
+float soil=smoothstep(.53,.72,clumps.r+(meadow.r-.47)*.35+(thatch.r-.47)*.23);
+float3 field=lerp(Tint.rgb*float3(.87,1.05,.94),Tint.rgb*float3(1.10,1.02,.89),soil);
 // Three site-local maintenance areas, in metres. Their axes are supplied by
 // the same track frames as the facilities, so the pattern is reproducible.
 float2 p1=UVm-Area1.xy, p2=UVm-Area2.xy, p3=UVm-Area3.xy;

@@ -1,5 +1,17 @@
+## Existing first-corner terrace, 2026-12-20
+- Desktop shortcut points to `C:/AI/App_Dev/Racing/dist/RaceSpectator-f4e954eb/RaceSpectator.exe` with `-SimAppVenueWalls`; deployed source `f4e954ebbf7d7f9c6ae0e452d721c408a9ea73c6`. Previous release at `dist/RaceSpectator` is preserved.
+- After user rejected purposeless landmarks, the invented pedestrian bridge, service lane, two buildings and static video screen were removed. The existing first-corner seating instead has 142 deterministic seated spectators using the existing crowd mechanism. No new structures or roads were added.
+- Editor build and director self-test passed; Shipping preflight/content/package and deployed-target smoke passed. Normal broadcast frame evidence at 11s and 13s: `target/landmark-release-8c497cc8/target/app1/package_Shipping_41f579034b6f43f7b5018817debfddaf/Windows/target/app1/m3_terrace_sweep11.png` and `m3_terrace_sweep13.png`. Baseline empty seats: `C:/AI/App_Dev/Racing/dist/RaceSpectator/target/app1/m3_turnbefore_detail.png`. Seats are not in every broadcast view. FPS impact and all-camera visibility were not measured.
+- Before any future scenery changes, establish actual purpose, connections and normal-broadcast visibility. Do not restore the rejected structures. Recheck live release and shortcut before promotion due to parallel work.
+
 # HANDOFF.md — 現在状態
 
+## 市販車の電子速度リミッター追加（2026-12-20、ブランチ `oh12kj-dot/audit-production-car-specs`）
+- 設計ゲート承認（条件付き、独立サブエージェントによる審査。実Opusはこの環境では利用不可）範囲で実装: `EngineParams.speed_limiter_mps: Option<f64>`（serde default、schema_version据置き）を追加し、パワートレインで前進速度リミッター到達時にトルクカット（解除は -2km/h ヒステリシス）、`sim-line` の `PerformanceEnvelope.v_max` を同値クランプ。値を入れたのは実車に電子リミッターがある5車種のみ: Supra/Z/Mustang 69.29m/s（155mph）、M2 69.44m/s（250km/h、M Driver's Packageなし）、GR86 62.58m/s（140mph）。残り8車種とGT3/Formulaは `None` で従来どおり。
+- 焼き付けライン保護: `spec_hash` が `VehicleParams` の Debug 文字列ハッシュのため、フィールド追加で全車ハッシュが変わる問題を `EngineParams` の手書き `Debug`（新項目を含めない）で回避。`sim-core` は無変更。
+- 検証: 新規テスト3件合格（単体ヒステリシス／後進無作動、平坦路全開で Supra≤249.9・GR86≤225.8 かつリミッターなし対照は大きく超過、プラン上限クランプ）。変更前後で青山単独ピークとプロファイル最大値は5台とも一致し（上限は313/320/316/317/273→249/249/249/250/225km/h）、24台レース seed 3 はピーク・順位・通過イベントまで完全一致（全車ピーク194〜236km/hでリミッター未到達）。`cargo test --release`: 73スイート中、既存失敗の `paired_handover_keeps_a_real_shoulder_open` のみ失敗（変更前同一HEADで再現確認済み）。実装レビューは独立サブエージェントで全基準PASS・必須指摘なし（任意注記3件は未修正：`None` 車のシリアライズに `null` が出る点、ピークの下限assert、境界値の厳密性）。
+- 既知の失敗: `paired_handover_keeps_a_real_shoulder_open`（変更前同一HEADで再現確認済みの既存失敗）。
+- 配布（2026-12-20、ユーザー指示）: ショートカット先ビルド `830ace28`（地形・ランドマーク系）固有の11コミットを先に master へ統合（`724c002b`、競合なし）し、本変更を HANDOFF 競合解決込みで master へ統合（`9a3bfd92`）。`reflect_to_desktop.ps1` で Shipping ビルド・起動確認・ロールバック退避（`RaceSpectator-rollback-7cca7eeb-20261220-220350`）のうえ `dist/RaceSpectator` = `9a3bfd92` へ反映し、デスクトップのショートカットを `dist/RaceSpectator`（引数 `-SimAppVenueWalls` 維持）へ切替済み。旧ショートカット先 `RaceSpectator-1f8dbdfd` はそのまま残置。GitHub push は未実施（ローカル master `9a3bfd92` まで）。
 ## 車両フォトリアル化（2026-12-19、未完了）
 
 - 2026-12-20（ブランチ `oh12kj-dot/improve-photoreal-car-model-2`、`54d7b442`）: エンブレム位置を実車写真とスタジオ撮影から実測し直した（`RoadEmblems.h` の `Spots`。幅0=その面に無し。GT-R前は GT-R バッジ、718後ろは PORSCHE 文字、Civic は赤地H、MC20後ろは無し。生成は `tools/gen_emblems.py`）。形状: M2 ノッチバック屋根、S650 リヤ灯間を浅い塗装面に、R35 MY17+ の一体大型グリル、R8 後部中央の赤帯を削除、ZR1 側面吸気を大型化。QA 用スクリプト操作 `garagepose:yaw,pitch,dist,focal[,focus]`。
@@ -20,7 +32,6 @@
 - 再開時はGPU競合が解消したことを確認してガレージ撮影を再実行し、`SimAppOut` と `abslog` には絶対パスを指定する。車種ごとに年式・仕様と写真を照合し、検証後は必要な独立レビューを受ける。変更は検証後に自分のファイルだけコミットする。
 - 2026-12-20 進捗（HEAD f098b522）: Supra中央吹出口＋ハザード枠、Supra円形タコメーター（目盛り・数字0-7・赤ゾーン）、全13車の中立表示を「0」→「n」。QA引数 `-SimAppGarageSeatPitch`（座席視点の角度）追加。ダッシュ上面の明るさはスタジオ照明が主因（BaseColor 66→通常160、マテリアル側の空光項は約15%）でモデル変更なし。VRAM警告は並行アプリ停止後の再撮影（`target/roster-ext-v1`）で再現せず。全車の運転席・助手席は `target/roster-interior-v1/sheet_*.png`、外観は `target/roster-ext-v1/sheet_ext.png`。
 - 未完了: 他12車の公式資料との照合（資料未収集）、Supra以外のメーター形状（Z/Mustang/M2等は汎用の左右ダイヤルのまま）、走行中・リプレイ・FPS/メモリ計測、速度デジタル表示、Supra後部の波打つ反射（過去の診断では照明起因の疑い、未確定）。
-
 ## ガレージ（各車の360度ビューア、2026-12-19、ブランチ `oh12kj-dot/capricorn`、未配布）
 - スタートメニューの「GARAGE [V]」（選択中のクラス: GT3 24台／Formula 24台／Road Sport 13車種）。停止したグリッドの1台だけを表示し、軌道カメラで回す。左右キーか A/D で車を切替（循環）、ドラッグで回転、ホイールでズーム、Space で自動回転、R で視点リセット、Esc でメニューへ戻る（確認なし）。HUD・実況・レース進行は無効（`bPaused` 固定）。
 - 実装: `RaceSpectatorGameMode.*` の `bGarage`/`GarageBegin`/`GarageAim`（`AimCamera` 内で上書き）、`BindKeys` はガレージ用キーだけ、`FFormulaGrid::SetSubject`、Road は既存の `SetPhotoSubject`、GT3 は `ApplyPlayback` の部品非表示。表示は `SRaceGarageOverlay`（`RaceStartMenu.*`）。レース本体（Rust・凍結クレート）は未変更。
