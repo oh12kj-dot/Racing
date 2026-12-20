@@ -340,7 +340,7 @@ inline FMesh EuroReadout(int32 Gear,int32 RPMBand,bool Mc)
 {
     if(!Mc) return EuroRoad::DbAmrReadout(Gear,RPMBand);
     FMesh M;
-    const int32 Bits[]={63,6,91,79,102,109,125,7,127,111};
+    const int32 Bits[]={84,6,91,79,102,109,125,7,127,111};
     const int32 On=Bits[FMath::Clamp(Gear,0,9)];
     const auto At=[&](double Y0,double Z0){return EuroRoad::Gauge(Mc)+FVector(-.41,Y0,Z0);};
     const auto Glyph=[&](int Mask,double A,double B,double C,double D){

@@ -291,6 +291,7 @@ namespace
 
 #include "VenueLocalLandmarks.inl"
 #include "VenueFlagPosts.inl"
+#include "VenueTracksideProps.inl"
 
     // Foundations which can accommodate the difference between the road grade
     // and visual terrain without changing the existing pit footprint.
@@ -369,6 +370,57 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
     FBatch CrowdBatch[Finishes];
     TArray<UVenueCrowdAnimation::FMotion> CrowdMotions[Finishes];
     TArray<UVenueCrowdAnimation::FPerson> CrowdPeople;
+    auto AddSpectator=[&](const FFixture& F,double SX,double Y,double H,double SZ,
+        uint32 Pattern,double HipHeight,bool bSeatedLegs)
+    {
+        const int32 Shirts[]={CrowdDark,CrowdLight,Orange,Cream,Blue,Trim};
+        const int32 Shirt=Shirts[(Pattern>>16u)%UE_ARRAY_COUNT(Shirts)];
+        const float Phase=static_cast<float>(Pattern%10000u)*0.0006283185f;
+        const FVector Hip=F.Point(SX,Y-0.58,H+HipHeight);
+        // Its own mixed bits, so reactions are unrelated to shirt and position.
+        const uint32 Mood=(Pattern*2654435761u)^(Pattern>>13u);
+        const FVector Neck=F.Point(SX,Y-0.55,H+SZ);
+        const int32 Person=CrowdPeople.Add({Hip,F.Along,F.Across,
+            static_cast<uint8>((Mood>>4u)%FVenueCrowdStimulus::Buckets),
+            0.6f+0.4f*((Mood>>8u)&255u)/255.f, 0.35f+0.45f*((Mood>>16u)&255u)/255.f,
+            !bSeatedLegs && (Mood>>24u)%100u<65u});
+        int8 Part=0;
+        auto PersonPart=[&](int32 Material, int8 Arm, const FVector& Shoulder, auto&& Build)
+        {
+            const int32 Start=CrowdBatch[Material].Vertices.Num();
+            Build(CrowdBatch[Material]);
+            const UVenueCrowdAnimation::FMotion Motion{Hip,Shoulder,F.Along,F.Across,Phase,Arm,Neck,Person,Part};
+            for (int32 V=Start; V<CrowdBatch[Material].Vertices.Num(); ++V) CrowdMotions[Material].Add(Motion);
+        };
+        if (bSeatedLegs)
+        {
+            for (double Side : {-1.,1.})
+            {
+                const double LegX=SX+Side*.083;
+                PersonPart(CrowdDark,0,Hip,[&](FBatch& B){
+                    F.Box(B,LegX-.067,LegX+.067,Y-.62,Y-.18,H+.14,H+.255);
+                    F.Box(B,LegX-.048,LegX+.048,Y-.25,Y-.15,H+.055,H+.17);
+                    F.Box(B,LegX-.052,LegX+.052,Y-.25,Y-.055,H+.006,H+.063); });
+            }
+        }
+        // Torso widens from waist to shoulders; head has a chin and a rounded crown.
+        PersonPart(Shirt,0,Hip,[&](FBatch& B){
+            F.Taper(B,SX,Y-0.58,H+HipHeight,H+SZ,0.13,0.12,0.19,0.11,6); });
+        Part=1;
+        PersonPart(Skin,0,Hip,[&](FBatch& B){
+            F.Taper(B,SX,Y-0.55,H+SZ,H+SZ+0.09,0.055,0.055,0.11,0.11,6,true,false);
+            F.Taper(B,SX,Y-0.55,H+SZ+0.09,H+SZ+0.21,0.11,0.11,0.06,0.06,6,false,true); });
+        Part=0;
+        for (int8 Side : {int8(-1),int8(1)})
+        {
+            const double AX=SX+Side*0.215;
+            const FVector Shoulder=F.Point(AX,Y-0.58,H+SZ-0.07);
+            PersonPart(Shirt,Side,Shoulder,[&](FBatch& B){
+                F.Taper(B,AX,Y-0.585,H+SZ-0.28,H+SZ-0.04,0.038,0.06,0.058,0.085,4); });
+            PersonPart(Skin,Side,Shoulder,[&](FBatch& B){
+                F.Taper(B,AX,Y-0.585,H+SZ-0.35,H+SZ-0.27,0.025,0.04,0.038,0.055,4); });
+        }
+    };
     const double HalfW=FMath::Min(6.35,Spacing*0.45);
     for (int32 I=0; I<static_cast<int32>(Boxes); ++I)
     {
@@ -616,42 +668,7 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
                         if ((Pattern>>24u)%7u>=3u) { continue; }
                         const double SX=X+(Seat-9)*0.86+0.14*((Pattern>>8u)&7u)/7.0;
                         const double SZ=0.55+0.15*((Pattern>>12u)&7u)/7.0;
-                        const int32 Shirts[]={CrowdDark,CrowdLight,Orange,Cream,Blue,Trim};
-                        const int32 Shirt=Shirts[(Pattern>>16u)%UE_ARRAY_COUNT(Shirts)];
-                        const float Phase=static_cast<float>(Pattern%10000u)*0.0006283185f;
-                        const FVector Hip=F.Point(SX,Y-0.58,H+0.22);
-                        // Its own mixed bits, so reactions are unrelated to shirt and position.
-                        const uint32 Mood=(Pattern*2654435761u)^(Pattern>>13u);
-                        const FVector Neck=F.Point(SX,Y-0.55,H+SZ);
-                        const int32 Person=CrowdPeople.Add({Hip,F.Along,F.Across,
-                            static_cast<uint8>((Mood>>4u)%FVenueCrowdStimulus::Buckets),
-                            0.6f+0.4f*((Mood>>8u)&255u)/255.f, 0.35f+0.45f*((Mood>>16u)&255u)/255.f,
-                            (Mood>>24u)%100u<65u});
-                        int8 Part=0;
-                        auto PersonPart=[&](int32 Material, int8 Arm, const FVector& Shoulder, auto&& Build)
-                        {
-                            const int32 Start=CrowdBatch[Material].Vertices.Num();
-                            Build(CrowdBatch[Material]);
-                            const UVenueCrowdAnimation::FMotion Motion{Hip,Shoulder,F.Along,F.Across,Phase,Arm,Neck,Person,Part};
-                            for (int32 V=Start; V<CrowdBatch[Material].Vertices.Num(); ++V) CrowdMotions[Material].Add(Motion);
-                        };
-                        // Torso widens from waist to shoulders; head has a chin and a rounded crown.
-                        PersonPart(Shirt,0,Hip,[&](FBatch& B){
-                            F.Taper(B,SX,Y-0.58,H+0.22,H+SZ,0.13,0.12,0.19,0.11,6); });
-                        Part=1;
-                        PersonPart(Skin,0,Hip,[&](FBatch& B){
-                            F.Taper(B,SX,Y-0.55,H+SZ,H+SZ+0.09,0.055,0.055,0.11,0.11,6,true,false);
-                            F.Taper(B,SX,Y-0.55,H+SZ+0.09,H+SZ+0.21,0.11,0.11,0.06,0.06,6,false,true); });
-                        Part=0;
-                        for (int8 Side : {int8(-1),int8(1)})
-                        {
-                            const double AX=SX+Side*0.215;
-                            const FVector Shoulder=F.Point(AX,Y-0.58,H+SZ-0.07);
-                            PersonPart(Shirt,Side,Shoulder,[&](FBatch& B){
-                                F.Taper(B,AX,Y-0.585,H+SZ-0.28,H+SZ-0.04,0.038,0.06,0.058,0.085,4); });
-                            PersonPart(Skin,Side,Shoulder,[&](FBatch& B){
-                                F.Taper(B,AX,Y-0.585,H+SZ-0.35,H+SZ-0.27,0.025,0.04,0.038,0.055,4); });
-                        }
+                        AddSpectator(F,SX,Y,H,SZ,Pattern,.22,false);
                     }
                 }
             }
@@ -735,10 +752,16 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
         && !FParse::Param(FCommandLine::Get(),TEXT("SimAppNoTracksideFurniture")))
     {
         BuildFlagPosts(Track,Scene,Batch);
+        const int32 Platforms=BuildCameraPlatforms(Track,Scene,Batch);
+        const int32 Props=BuildMarshalProps(Track,Scene,Batch);
+        const int32 Vehicles=BuildSafetyVehicles(Track,Scene,Batch);
+        const int32 Tents=BuildTracksideTents(Track,Scene,Batch);
+        UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP venue trackside_props platforms=%d marshal_props=%d safety_vehicles=%d tents=%d"),
+            Platforms,Props,Vehicles,Tents);
     }
     if (bPolish && FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1)
     {
-        const bool bTerrace=ApproachTerrace(Track,Scene,Batch);
+        const bool bTerrace=ApproachTerrace(Track,Scene,Batch,AddSpectator);
         const int32 Boards=FinalExitBoards(Track,Scene,Batch);
         UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP venue landmarks terrace=%d boards=%d covered_approaches=2"),
             int32(bTerrace),Boards);

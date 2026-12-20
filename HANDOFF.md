@@ -1,3 +1,9 @@
+## Existing first-corner terrace, 2026-12-20
+- Desktop shortcut points to `C:/AI/App_Dev/Racing/dist/RaceSpectator-f4e954eb/RaceSpectator.exe` with `-SimAppVenueWalls`; deployed source `f4e954ebbf7d7f9c6ae0e452d721c408a9ea73c6`. Previous release at `dist/RaceSpectator` is preserved.
+- After user rejected purposeless landmarks, the invented pedestrian bridge, service lane, two buildings and static video screen were removed. The existing first-corner seating instead has 142 deterministic seated spectators using the existing crowd mechanism. No new structures or roads were added.
+- Editor build and director self-test passed; Shipping preflight/content/package and deployed-target smoke passed. Normal broadcast frame evidence at 11s and 13s: `target/landmark-release-8c497cc8/target/app1/package_Shipping_41f579034b6f43f7b5018817debfddaf/Windows/target/app1/m3_terrace_sweep11.png` and `m3_terrace_sweep13.png`. Baseline empty seats: `C:/AI/App_Dev/Racing/dist/RaceSpectator/target/app1/m3_turnbefore_detail.png`. Seats are not in every broadcast view. FPS impact and all-camera visibility were not measured.
+- Before any future scenery changes, establish actual purpose, connections and normal-broadcast visibility. Do not restore the rejected structures. Recheck live release and shortcut before promotion due to parallel work.
+
 # HANDOFF.md — 現在状態
 
 ## 市販車の電子速度リミッター追加（2026-12-20、ブランチ `oh12kj-dot/audit-production-car-specs`）
@@ -5,7 +11,24 @@
 - 焼き付けライン保護: `spec_hash` が `VehicleParams` の Debug 文字列ハッシュのため、フィールド追加で全車ハッシュが変わる問題を `EngineParams` の手書き `Debug`（新項目を含めない）で回避。`sim-core` は無変更。
 - 検証: 新規テスト3件合格（単体ヒステリシス／後進無作動、平坦路全開で Supra≤249.9・GR86≤225.8 かつリミッターなし対照は大きく超過、プラン上限クランプ）。変更前後で青山単独ピークとプロファイル最大値は5台とも一致し（上限は313/320/316/317/273→249/249/249/250/225km/h）、24台レース seed 3 はピーク・順位・通過イベントまで完全一致（全車ピーク194〜236km/hでリミッター未到達）。`cargo test --release`: 73スイート中、既存失敗の `paired_handover_keeps_a_real_shoulder_open` のみ失敗（変更前同一HEADで再現確認済み）。実装レビューは独立サブエージェントで全基準PASS・必須指摘なし（任意注記3件は未修正：`None` 車のシリアライズに `null` が出る点、ピークの下限assert、境界値の厳密性）。
 - 既知の失敗: `paired_handover_keeps_a_real_shoulder_open`（変更前同一HEADで再現確認済みの既存失敗）。
+## 車両フォトリアル化（2026-12-19、未完了）
 
+- 2026-12-20（ブランチ `oh12kj-dot/improve-photoreal-car-model-2`、`54d7b442`）: エンブレム位置を実車写真とスタジオ撮影から実測し直した（`RoadEmblems.h` の `Spots`。幅0=その面に無し。GT-R前は GT-R バッジ、718後ろは PORSCHE 文字、Civic は赤地H、MC20後ろは無し。生成は `tools/gen_emblems.py`）。形状: M2 ノッチバック屋根、S650 リヤ灯間を浅い塗装面に、R35 MY17+ の一体大型グリル、R8 後部中央の赤帯を削除、ZR1 側面吸気を大型化。QA 用スクリプト操作 `garagepose:yaw,pitch,dist,focal[,focus]`。
+- 比較画像（未追跡）: `target/final/`（board_A/B=写真とモデル、before_after、emblems_*、in_race）。撮影は `target/tools/studio_capture.ps1 -Name <dir> [-Cars 0,1]`、写真は `refs/`（出典は各 SOURCES.tsv/sources.tsv）。
+- 走行確認: `-SimAppRoad` 24台、エディタ -game 1280x720 offscreen（GPU は他セッションと共用）で frame p50 8.71 / p95 12.74 ms、ピーク WS 8.6 GB。変更前との差は未測定（追加は数百〜千数百 quad 程度）。
+- 2026-12-20 配布: `b3ccc6d6`（エンブレム・形状第1弾）を `reflect_to_desktop.ps1` で `dist/RaceSpectator` へ反映済み（ユーザー承認）。
+- 第2弾 `750894fe`（未配布）: ウイング上端を実車側面写真の屋根高比で再設定（GT-R 115.9、Camaro 117・後退、Civic 127.5、R8 低いステー、ZR1 ZTK は屋根高・幅縮小）、ZR1 尾部を C8 の高さへ約12cm上げ後部エンブレム再測定、Camaro 尾灯を MY24 の横長1灯に、GR86 ダックテール強化。計測は `-SimAppRoadBounds` の `RoadProfileAll`（全材質の10cm刻み最大高）。画像 `target/final2/`。
+- 残る差: ZR1 の前面・面の丸さ、MC20/DB11 の丸い尾部と黒い下部の面積、Mustang/GR86 の尾部面、DB11/MC20 のガラス、M2 の尾部高さ、塗装反射の波打ち。独立レビュー未実施（形状・表示のみ）。
+- 配布の注意（2026-12-20）: `dist/RaceSpectator` は全セッション共有で、自分のブランチから作った版で上書きすると他の作業が消える（フォトリアル版が別セッションに上書きされた）。フォトリアル車体は master `1f7b9a9d` に統合済み。`package_app.ps1` のミラーは、配布中の `SOURCE_COMMIT` を含まないビルドだと拒否する（意図的な上書きは `-ForceOverwrite`）。反映前に必ず master を取り込むこと。
+- 反映の手順（2026-12-20、全セッション共通）: 作業をコミットしたら `powershell -ExecutionPolicy Bypass -File tools/ue_build/reflect_to_desktop.ps1 [-Branch <名前>]` を実行する。自分のブランチを master に統合（競合時は中止して master を自分のブランチに取り込む指示を出す）→ 専用ワークツリー `build/release-trunk`（master）で Shipping ビルド → 起動確認 → 現行 dist をロールバックへ退避 → `dist/RaceSpectator` へ置換 → 再起動確認。ロックで同時実行を防ぐ。`-NoBuild` で master 統合のみ。自分のブランチから直接 `build_dist.ps1` でミラーしない。
+- 既知: 側面ショット撮影で Camaro が一度だけ GPU 側アサートで落ちた（再実行 2/2 で再現せず）。
+- 全車種が対象。完成画像を共有するまで配布版に反映しない。候補ツリー `build/photoreal-garage-candidate`、ブランチ `art/photoreal-garage-candidate`、基点 `cf5bc837`。元の `pacu` は開始時 HEAD `dbb214b195f629be80998008bad910f66e18fb90` でクリーン。別セッション `capricorn` の未コミット変更には触れない。
+- ROAD 13車種は `docs/road-class.md`、架空GT3は `docs/gt3-groundup-plan.md`、架空Formulaもガレージに含まれる。実車との対応と資料不足を区別する。
+- 候補の `ue/Content` は別作業ツリーからコピー済み（Git管理外）。`cargo build --release -p sim-ffi` と `tools/ue_build/build_app.ps1` は成功。GR Supraの公式カタログを `target/grsupra-2025-toyota.pdf` に保存。写真の多くは3.0 Premiumで、3.0との内装素材の差に注意。
+- 並行セッションのShippingアプリが動作中、候補のガレージにビデオメモリ不足の表示が出た。撮影・性能比較には使用不可。自分の検証プロセスは終了し、他セッションは停止していない。実車画像の全方向収集、車両修正、比較、走行・リプレイ・室内・性能の検証、レビューは未完了。
+- 再開時はGPU競合が解消したことを確認してガレージ撮影を再実行し、`SimAppOut` と `abslog` には絶対パスを指定する。車種ごとに年式・仕様と写真を照合し、検証後は必要な独立レビューを受ける。変更は検証後に自分のファイルだけコミットする。
+- 2026-12-20 進捗（HEAD f098b522）: Supra中央吹出口＋ハザード枠、Supra円形タコメーター（目盛り・数字0-7・赤ゾーン）、全13車の中立表示を「0」→「n」。QA引数 `-SimAppGarageSeatPitch`（座席視点の角度）追加。ダッシュ上面の明るさはスタジオ照明が主因（BaseColor 66→通常160、マテリアル側の空光項は約15%）でモデル変更なし。VRAM警告は並行アプリ停止後の再撮影（`target/roster-ext-v1`）で再現せず。全車の運転席・助手席は `target/roster-interior-v1/sheet_*.png`、外観は `target/roster-ext-v1/sheet_ext.png`。
+- 未完了: 他12車の公式資料との照合（資料未収集）、Supra以外のメーター形状（Z/Mustang/M2等は汎用の左右ダイヤルのまま）、走行中・リプレイ・FPS/メモリ計測、速度デジタル表示、Supra後部の波打つ反射（過去の診断では照明起因の疑い、未確定）。
 ## ガレージ（各車の360度ビューア、2026-12-19、ブランチ `oh12kj-dot/capricorn`、未配布）
 - スタートメニューの「GARAGE [V]」（選択中のクラス: GT3 24台／Formula 24台／Road Sport 13車種）。停止したグリッドの1台だけを表示し、軌道カメラで回す。左右キーか A/D で車を切替（循環）、ドラッグで回転、ホイールでズーム、Space で自動回転、R で視点リセット、Esc でメニューへ戻る（確認なし）。HUD・実況・レース進行は無効（`bPaused` 固定）。
 - 実装: `RaceSpectatorGameMode.*` の `bGarage`/`GarageBegin`/`GarageAim`（`AimCamera` 内で上書き）、`BindKeys` はガレージ用キーだけ、`FFormulaGrid::SetSubject`、Road は既存の `SetPhotoSubject`、GT3 は `ApplyPlayback` の部品非表示。表示は `SRaceGarageOverlay`（`RaceStartMenu.*`）。レース本体（Rust・凍結クレート）は未変更。

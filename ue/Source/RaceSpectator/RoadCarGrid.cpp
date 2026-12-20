@@ -235,7 +235,7 @@ namespace RoadArt
             Target.Patch(N+1,Cols,[&](int J,int K) {
                 const double H=double(J)/N;
                 return At(H,Across(H,Part,K,Cols),bGlass?Depth:0.);
-            },bGlass?Ice:Part==2?Black:Part==0?Return:Header);
+            },bGlass?Ice:(Part==2 || (Id==0 && Part==4))?Black:Part==0?Return:Header);
             for(int Top:{0,1}) {
                 // Painted reveal over the door, sill and short return to the
                 // recessed glass. The gasket has real depth on both sides.
@@ -1348,8 +1348,11 @@ namespace RoadArt
             // Sectioned faces of the fastback turn in at the trunk and
             // below the lower apron; the Z sill continues into a rounded
             // bumper rather than ending on a vertical extruded square.
+            // S650: the lid face between the lamps is a shallow, painted
+            // panel carrying the pony (rear photos, 2024 EcoBoost/GT). A
+            // 10.8 cm pocket sat in shade and read as a grey insert.
             const double RearValance=Front ? 0. :
-                (Id==2 ? 10.8*Bell((V-.665)/.188)*Bell(T/.65) + 3.1*Low*Sq(T) :
+                (Id==2 ? 3.2*Bell((V-.665)/.188)*Bell(T/.65) + 3.1*Low*Sq(T) :
                  Id==1 ? 2.4*Bell((V-.72)/.15)*Bell(T/.81)+3.8*Low*Sq(T) :
                          3.1*Bell((V-.495)/.26)*Bell(T/.88)+3.9*Low*Sq(T));
             // Former smoothstep moved farther than a section advanced on
@@ -1373,11 +1376,10 @@ namespace RoadArt
                 *Over*Ease((T-.363)/.515) : 0.;
             const double DeckFall=Front ? 0. : (Id==2?1.2:Id==1?1.9:3.)*
                 Over*Bell((T-.84)/.20);
-            // The middle of the A90 liftback stands well above the outboard
-            // lamp lenses. Carry this volume through the deck rather than
-            // drawing a broad, straight lip across all the rear shoulders.
+            // Visual fit to the rear photograph: the A90 ducktail crowns
+            // broadly between the lamps, then blends into the quarters.
             const double HatchRise=Id==0 && !Front ? 10.55*Bell((Q+D.Tail-3.8)/25.7)
-                *(1.-Ease((T-.046)/.528)) : 0.;
+                *Sq(1.-Sq(FMath::Min(T/.91,1.))) : 0.;
             // Isolate the three outboard and centre lines in the hood/deck
             // section: double haunch, crowned long nose, sprung fastback.
             const double HoodDeck=Front ? (Id==0 ?
@@ -1560,9 +1562,9 @@ namespace RoadArt
                 },Black);
                 if(Id==0)
                 {
-                    // A90 scallop tapers into the sill along the lower door.
+                    // Narrow A90 scallop boundary; width is a visual trial, not an OEM measurement.
                     M.Patch(4,41,[&](int J,int K){
-                        const double T=K/40.,Width=.12+.94*(1.-T);
+                        const double T=K/40.,Width=.45/3.;
                         const double Q=-74.+14.*T+45.*Sq(T);
                         return Skin(Q+Width*J,S,.767-.629*T)+S*Y*(.231+.206*FMath::Sin(J*UE_DOUBLE_PI/3.));
                     },Black);
@@ -1586,7 +1588,7 @@ namespace RoadArt
                     // the wing, behind the tyre. Give the surround and
                     // the recessed blank the same swept cross section.
                     M.Patch(9,31,[&](int J,int K){
-                        const double T=K/30.,U=-S*(J/4.-1.);
+                        const double T=K/30.,U=-S*.55*(J/4.-1.); // Visual trial, not measured width.
                         const double Width=FMath::Sqrt(Sat(4.*T*(1.-T)+.008));
                         const double Q=95.1-23.16*T+1.81*U*Width;
                         const double R=.837+.313*T+.022*U*Width;
@@ -1737,7 +1739,7 @@ namespace RoadArt
                     M.Patch(20,9,[&](int J,int K){
                         const double T=K/8.;
                         return Wind(J/19.,Side*FMath::Lerp(Trim,1.,T))+Z*(.69*4.*T*(1.-T));
-                    },RoofColour);
+                    },Id==0 && S>0. ? Black : RoofColour);
                     for(int K=0;K<19;++K)
                         M.Rod(Wind(K/19.,Side*Trim),Wind((K+1)/19.,Side*Trim),.83,Black,6);
                 }
@@ -2286,6 +2288,7 @@ namespace RoadArt
             }
             const double FaceX=Id==2?22.62:19.87;
             for(double Side:{-1.,1.}) {
+                if(Id==0) break; // Supra has one round tach, drawn in Readout
                 for(int K=0;K<=11;++K) {
                     const double A=(.56+.07*K)*UE_DOUBLE_PI;
                     const FVector Vec(0.,Side*FMath::Sin(A),FMath::Cos(A));
@@ -2408,13 +2411,24 @@ namespace RoadArt
                 // A90's long recessed vent is above the radio switches.
                 M.Loft({{22.,31.,72.,78.5,16.},{25.36,34.,71.,78.8,16.},
                         {30.,33.,71.,80.1,16.}},Black,.25,20);
-                for(double U:{-7.93,7.93})
-                    AirRegister(M,{21.42,U,75.35},6.93,2.36,0.,Hide);
+                // Dimensions are visual estimates from the 2025 catalogue.
+                M.Line({21.42,-14.8,75.35},{21.42,14.8,75.35},-X,5.1,Black);
+                for(double H:{74.0,75.2,76.4})
+                {
+                    const FColor Slat(76,80,84,193);
+                    M.Line({21.25,-14.5,H},{21.25,-2.3,H},-X,.36,Slat);
+                    M.Line({21.25,2.3,H},{21.25,14.5,H},-X,.36,Slat);
+                }
+                // A shallow, framed hazard switch covers the central slats.
+                M.Line({21.20,-1.9,73.8},{21.20,1.9,73.8},-X,.18,Steel);
+                M.Line({21.20,-1.9,73.8},{21.20,-1.35,76.65},-X,.18,Steel);
+                M.Line({21.20,1.9,73.8},{21.20,1.35,76.65},-X,.18,Steel);
+                M.Line({21.20,-1.35,76.65},{21.20,1.35,76.65},-X,.18,Steel);
                 M.Line({21.33,14.7,75.24},{21.33,47.,75.24},-X,.36,Steel);
                 M.Line({21.37,14.7,77.62},{21.37,47.,77.62},-X,.19,Steel);
-                M.Line({21.21,-.79,74.7},{21.21,0.,76.23},-X,.25,AccentLight);
-                M.Line({21.21,.79,74.7},{21.21,0.,76.23},-X,.25,AccentLight);
-                M.Line({21.21,-.79,74.7},{21.21,.79,74.7},-X,.22,AccentLight);
+                M.Line({21.10,-.55,74.7},{21.10,0.,75.8},-X,.18,Ruby);
+                M.Line({21.10,.55,74.7},{21.10,0.,75.8},-X,.18,Ruby);
+                M.Line({21.10,-.55,74.7},{21.10,.55,74.7},-X,.18,Ruby);
             }
             if(Id==1)
             {
@@ -2562,7 +2576,8 @@ namespace RoadArt
         }
         return M;
     }
-    constexpr int Masks[]={63,6,91,79,102,109,125,7,127,111};
+    constexpr int Masks[]={84,6,91,79,102,109,125,7,127,111};
+#include "RoadEmblems.h"
     // Event identifiers, not government registrations or manufacturer
     // badges. Keep the race number high and sharp in the chase camera;
     // avoid the old pair of floating seven-segment shapes ("- 01 -").
@@ -2635,6 +2650,29 @@ namespace RoadArt
         Segment(-1.35,-3.,0.,3.,Bits&16);
         Segment(-1.35,0.,0.,3.,Bits&32);
         Segment(-1.35,0.,2.7,0.,Bits&64);
+        if(Family==0)
+        {
+            // GR Supra: one round tachometer, lit clockwise from the lower
+            // left, red zone at the end, gear numeral inside the ring.
+            const double R=6.6;
+            // Redline numerals 0-7 (x1000 rpm) inside the ring.
+            const ConsoleArt::FPanel Face{M,{19.8,-37.,80.}};
+            for(int N=0;N<8;++N)
+            {
+                const double T=(1.25-1.5*N/7.)*UE_DOUBLE_PI;
+                const char Digit[2]={char('0'+N),0};
+                Face.Mark(Digit,FMath::Cos(T)*R*.62,FMath::Sin(T)*R*.62,.8,N>=6?FColor(215,41,33,19):FColor(150,170,182,19));
+            }
+            for(int K=0;K<18;++K)
+            {
+                const double T=(1.25-1.5*K/17.)*UE_DOUBLE_PI;
+                const double C=FMath::Cos(T),S=FMath::Sin(T);
+                const bool Red=K>=15;
+                const FColor On=Red?FColor(215,41,33,19):FColor(190,214,228,19);
+                M.Line(Dial(C*R*.82,S*R*.82),Dial(C*R,S*R),-X,K%2?.34:.5,RPM<=K?(Red?FColor(96,30,28,19):FColor(78,90,100,19)):On);
+            }
+            return M;
+        }
         for(int K=0;K<18;++K)
         {
             const bool Analog=Family==4;
@@ -2781,6 +2819,46 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         // the archival shape adjustments belong only to the original nine.
         if(Id<RoadFamily::Zr1) BodyBuck::Departure[Id].Form(Body.M,CabinStart);
         FinishCabin(Body.M,CabinStart);
+        if(FParse::Param(FCommandLine::Get(),TEXT("SimAppRoadBounds")))
+        {
+            FBox PaintBox(ForceInit),All(ForceInit);
+            for(int32 V=0;V<Body.M.P.Num();++V)
+            {
+                All+=FVector(Body.M.P[V]);
+                if(FMath::Abs(Body.M.C[V].A-74.f/255.f)<.001f) PaintBox+=FVector(Body.M.P[V]);
+            }
+            UE_LOG(LogTemp,Display,TEXT("RoadBounds id=%d paint x=[%.1f,%.1f] y=[%.1f,%.1f] z=[%.1f,%.1f] all x=[%.1f,%.1f] y=[%.1f,%.1f] z=[%.1f,%.1f]"),
+                Id,PaintBox.Min.X,PaintBox.Max.X,PaintBox.Min.Y,PaintBox.Max.Y,PaintBox.Min.Z,PaintBox.Max.Z,All.Min.X,All.Max.X,All.Min.Y,All.Max.Y,All.Min.Z,All.Max.Z);
+            // Silhouette profile: per 20 cm x-bin, highest paint z and widest paint |y|.
+            FString Prof;
+            for(int32 B=-14;B<14;++B)
+            {
+                const double X0=B*20.,X1=X0+20.;
+                double Zm=-1.,Ym=0.;
+                for(int32 V=0;V<Body.M.P.Num();++V)
+                {
+                    const FVector P(Body.M.P[V]);
+                    if(P.X<X0||P.X>=X1||FMath::Abs(Body.M.C[V].A-74.f/255.f)>=.001f) continue;
+                    Zm=FMath::Max(Zm,P.Z);
+                    if(P.Z<100.) Ym=FMath::Max(Ym,(double)FMath::Abs(P.Y));
+                }
+                if(Zm>=0.) Prof+=FString::Printf(TEXT(" %d:%.0f/%.0f"),(int32)X0,Zm,Ym);
+            }
+            UE_LOG(LogTemp,Display,TEXT("RoadProfile id=%d%s"),Id,*Prof);
+            // Same, every material (wings and spoilers are often carbon), 10 cm bins.
+            FString AllProf;
+            for(int32 B=-30;B<30;++B)
+            {
+                double Zm=-1.;
+                for(int32 V=0;V<Body.M.P.Num();++V)
+                {
+                    const FVector P(Body.M.P[V]);
+                    if(P.X>=B*10.&&P.X<B*10.+10.) Zm=FMath::Max(Zm,P.Z);
+                }
+                if(Zm>=0.) AllProf+=FString::Printf(TEXT(" %d:%.1f"),B*10,Zm);
+            }
+            UE_LOG(LogTemp,Display,TEXT("RoadProfileAll id=%d%s"),Id,*AllProf);
+        }
         // Use the opaque PBR paint already cooked with the app. A single
         // alpha tag separates exterior body panels from lamps and cabin trim;
         // the latter keep the original readable textured material.
@@ -2851,8 +2929,10 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             PaintFinish->SetScalarParameterValue(TEXT("ClearCoatRoughness"),StockFinish?.109f:.087f);
             PaintFinish->SetScalarParameterValue(TEXT("CoatSkyReturn"),StockFinish?1.f:.83f);
             auto& Car=Cars[Index];
+            Car.OriginalPaint=Tint;
             Car.Shell=Panels.Install(Owner,PaintFinish);
             Registration(Trim,Body.PlatePos,Index+1);
+            if(!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoEmblems"))) Emblems::Add(Trim,Body.M,Id);
             if(FrontPlate) Registration(Trim,FrontPlate.GetValue(),Index+1,true);
             Trim.Install(Owner,Surface);
             Trim.P.SetNum(Start,EAllowShrinking::No);
@@ -2964,6 +3044,13 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
     }
     for(const auto& Car:Cars) if(!Car.Shell.IsValid()) return false;
     return true;
+}
+
+void FRoadCarGrid::SetGaragePaint(int32 Index, const FLinearColor* Color)
+{
+    if (!Cars.IsValidIndex(Index) || !Cars[Index].Shell.IsValid()) return;
+    if (auto* Mat=Cast<UMaterialInstanceDynamic>(Cars[Index].Shell->GetMaterial(0)))
+        Mat->SetVectorParameterValue(TEXT("BaseColor"), Color ? *Color : Cars[Index].OriginalPaint);
 }
 
 void FRoadCarGrid::SetPhotoSubject(int32 Index)

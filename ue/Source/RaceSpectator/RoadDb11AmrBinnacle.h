@@ -71,7 +71,7 @@ namespace EuroRoad
             const auto Fill=I>=23?RedStart:(I*18<=FMath::Clamp(RPMBand,0,18)*27?Light:Faint);
             M.Line(Arc(A,I%3==0?4.19:4.51),Arc(A,4.78),-X,I%3==0?.108:.064,Fill);
         }
-        const int32 Seg[]={63,6,91,79,102,109,125,7,127,111};
+        const int32 Seg[]={84,6,91,79,102,109,125,7,127,111};
         const int32 On=Seg[FMath::Clamp(Gear,0,9)];
         // Keep the same mesh vertex count across all gear/RPM values:
         // UpdateMeshSection refreshes vertices, not the index buffer.
