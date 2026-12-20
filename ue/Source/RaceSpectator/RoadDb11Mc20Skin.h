@@ -80,7 +80,16 @@ namespace EuroRoad
             // One die roll for the three body patches. Near a shared seam
             // toroidal tangents keep the light from abruptly changing as
             // the same surface bends around the bonnet or rear shoulder.
-            const auto Die=Mc?FPress{24.8,21.9,.208,.146,.188}:FPress{25.5,20.2,.244,.142,.173};
+            auto Die=Mc?FPress{24.8,21.9,.208,.146,.188}:FPress{25.5,20.2,.244,.142,.173};
+            if(Q<0.)
+            {
+                // Rear photos (MC20 x3, DB11 x2, 2026-12-20): the deck ends
+                // in a crisp transverse lip over a near-vertical tail face.
+                // Only the upper rear edge is sharpened; the lower return,
+                // the plan-view corner roll and the front end are unchanged.
+                Die.Rear=FMath::Lerp(Die.Rear,Mc?4.5:5.5,Ease((V-.50)/.35));
+                Die.Crown=FMath::Lerp(Die.Crown,Mc?.05:.06,Ease((Rear+45.-Q)/30.));
+            }
             // The rocker uses a folded lower seam. A wheel opening is a cut
             // through that seam, not a turn of the exterior skin down inside
             // the wheel. Rounding U *before* ArchLift (|U|^12) can displace
@@ -109,7 +118,7 @@ namespace EuroRoad
                     Ease((Q-173.)/42.)*Ease(((Mc?232.:245.)-Q)/11.)+
                 (Mc?1.12:1.35)*Bell((A-.886)/.107)*Bell((Q-156.)/30.);
             const double Roller=End*(Nose?14.9:12.0)*FMath::Pow(A,2.8)*(Nose?.73+.27*V:.92);
-            const double EndCrown=End*(Nose?1.09:1.20)*FMath::Sin(PI*V)*(1.-Sq(A));
+            const double EndCrown=End*(Nose?1.09:.45)*FMath::Sin(PI*V)*(1.-Sq(A));
             const double LowerTuck=End*(Nose?2.8:3.8)*(1.-V)*A*A;
             return {Q+(Nose?-1.:1.)*(Roller+LowerTuck-EndCrown),
                     U*(Width-End*2.25*Sq(A)*Sq(1.-V)),
