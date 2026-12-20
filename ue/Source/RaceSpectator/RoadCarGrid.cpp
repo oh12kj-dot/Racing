@@ -2652,6 +2652,14 @@ namespace RoadArt
             // GR Supra: one round tachometer, lit clockwise from the lower
             // left, red zone at the end, gear numeral inside the ring.
             const double R=6.6;
+            // Redline numerals 0-7 (x1000 rpm) inside the ring.
+            const ConsoleArt::FPanel Face{M,{19.8,-37.,80.}};
+            for(int N=0;N<8;++N)
+            {
+                const double T=(1.25-1.5*N/7.)*UE_DOUBLE_PI;
+                const char Digit[2]={char('0'+N),0};
+                Face.Mark(Digit,FMath::Cos(T)*R*.62,FMath::Sin(T)*R*.62,.8,N>=6?FColor(215,41,33,19):FColor(150,170,182,19));
+            }
             for(int K=0;K<18;++K)
             {
                 const double T=(1.25-1.5*K/17.)*UE_DOUBLE_PI;
