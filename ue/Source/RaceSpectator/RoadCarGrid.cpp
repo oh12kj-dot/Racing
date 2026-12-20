@@ -2573,7 +2573,7 @@ namespace RoadArt
         }
         return M;
     }
-    constexpr int Masks[]={63,6,91,79,102,109,125,7,127,111};
+    constexpr int Masks[]={84,6,91,79,102,109,125,7,127,111};
     // Event identifiers, not government registrations or manufacturer
     // badges. Keep the race number high and sharp in the chase camera;
     // avoid the old pair of floating seven-segment shapes ("- 01 -").
@@ -2635,8 +2635,7 @@ namespace RoadArt
             const double H=Family==2?83.9:Family==3?81.9:80.;
             return FVector(X0,-37.+U,H+V);
         };
-        // GR Supra shows "n" (lower right, lower left, middle) in neutral.
-        const int Bits=(Family==0 && Gear==0) ? 4|16|64 : Masks[FMath::Clamp(Gear,0,9)];
+        const int Bits=Masks[FMath::Clamp(Gear,0,9)];
         const auto Segment=[&](double U,double V,double W,double H,bool On){
             M.Line(Dial(U,V),Dial(U+W,V+H),-X,.61,On?Pixel:Screen);
         };

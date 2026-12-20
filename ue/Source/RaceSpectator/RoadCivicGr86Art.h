@@ -1826,7 +1826,7 @@ FMesh CivicGr86Readout(int32 Gear,int32 RPMBand,bool Civic)
 {
     FMesh M;
     const auto At=[&](double U,double H){return FVector(20.40,37.+U,(Civic?82.3:81.57)+H);};
-    static constexpr int BitsByGear[10]={63,6,91,79,102,109,125,7,127,111};
+    static constexpr int BitsByGear[10]={84,6,91,79,102,109,125,7,127,111};
     const int Bits=BitsByGear[FMath::Clamp(Gear,0,9)];
     const auto Bar=[&](double A,double B,double C,double D,int Bit){
         M.Line(At(A,B),At(C,D),-X,.54,(Bits&Bit)?Pixel:Screen);

@@ -1067,7 +1067,7 @@ inline FMesh GmRoadReadout(int Gear,int Band,bool Zr)
             Bar(U,V,U+.65*FMath::Sin(T),V+.63*FMath::Cos(T),.14,Hot);
         }
     }
-    static constexpr int Bits[10]={63,6,91,79,102,109,125,7,127,111};
+    static constexpr int Bits[10]={84,6,91,79,102,109,125,7,127,111};
     const int V=Bits[FMath::Clamp(Gear,0,9)];
     auto Segment=[&](int Bit,double A,double B,double D,double E) {
         Bar(A,B,D,E,.35,V&Bit?Pixel:Screen);

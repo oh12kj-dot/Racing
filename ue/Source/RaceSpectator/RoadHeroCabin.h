@@ -677,7 +677,7 @@ inline FMesh HeroReadout(int32 Gear,int32 RPMBand,HeroRoadModel Model)
     FMesh M;
     const FVector C=GaugeCentre(Model);
     const bool R8=Model==HeroRoadModel::R8;
-    const int32 Bits[]={63,6,91,79,102,109,125,7,127,111};
+    const int32 Bits[]={84,6,91,79,102,109,125,7,127,111};
     const int BitsOn=Bits[FMath::Clamp(Gear,0,9)];
     const auto At=[&](double Y0,double Z0) {return C+FVector(R8?-2.47:-2.92,Y0,Z0);};
     const auto Segment=[&](int Bit,double A,double B,double D,double E){
