@@ -45,7 +45,7 @@ struct FCivicGr86Coach
         // The ZN8 shoulder curls up into the short ducktail, whereas the
         // FL5 starts its long, chamfered hatch fall under the wing feet.
         const double TailRolloff=Front?0.:Civic ? 1.63*Bell((Q+212.)/16.)*(1.-Sq(B)) :
-            (5.91*Bell((Q+215.2)/12.9)+2.42*Bell((Q+194.)/18.))*(1.-.87*Sq(B));
+            (8.2*Bell((Q+215.2)/12.9)+2.42*Bell((Q+194.)/18.))*(1.-.87*Sq(B));
         const double Crease=Civic
             ? 1.28*Bell((V-.844+.033*Ease((Q+98.)/204.))/.056)*Aero
                 +1.16*Bell((V-.171-.070*Ease((-Q-26.)/72.))/.074)*Aero
@@ -1408,7 +1408,7 @@ struct FCivicGr86Coach
                     const double FootU=(55.72+Width*W0)/90.;
                     const FVector Foot=Skin(-193.+C*6.53,Side*FootU);
                     const double U=Side*(55.72+Width*W0);
-                    const FVector Tip(-208.6+C*5.1,U,124.52-.72*C);
+                    const FVector Tip(-208.6+C*5.1,U,120.52-.72*C);
                     return FMath::Lerp(Foot-Z*.88,Tip,T)+X*(1.56*(S0-T));
                 },Black);
             }
@@ -1416,7 +1416,7 @@ struct FCivicGr86Coach
                 const double Dd=FMath::Abs(T),Radius=FMesh::Round(FMath::Cos(A),.59);
                 const double Q=-206.9-6.93*Sq(T)+(15.5-2.42*Sq(T))*Radius;
                 return FVector(Q,T*(78.4-2.65*FMath::Sin(A)),
-                    123.09+2.91*Sq(T)-1.43*Radius+(1.8+.72*Dd)*FMath::Sin(A));
+                    119.09+2.91*Sq(T)-1.43*Radius+(1.8+.72*Dd)*FMath::Sin(A));
             };
             M.Skin(39,24,[&](int J,double A){return Foil(J/19.-1.,A);},Black);
             for(double Side:{-1.,1.})

@@ -2845,6 +2845,19 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
                 if(Zm>=0.) Prof+=FString::Printf(TEXT(" %d:%.0f/%.0f"),(int32)X0,Zm,Ym);
             }
             UE_LOG(LogTemp,Display,TEXT("RoadProfile id=%d%s"),Id,*Prof);
+            // Same, every material (wings and spoilers are often carbon), 10 cm bins.
+            FString AllProf;
+            for(int32 B=-30;B<30;++B)
+            {
+                double Zm=-1.;
+                for(int32 V=0;V<Body.M.P.Num();++V)
+                {
+                    const FVector P(Body.M.P[V]);
+                    if(P.X>=B*10.&&P.X<B*10.+10.) Zm=FMath::Max(Zm,P.Z);
+                }
+                if(Zm>=0.) AllProf+=FString::Printf(TEXT(" %d:%.1f"),B*10,Zm);
+            }
+            UE_LOG(LogTemp,Display,TEXT("RoadProfileAll id=%d%s"),Id,*AllProf);
         }
         // Use the opaque PBR paint already cooked with the app. A single
         // alpha tag separates exterior body panels from lamps and cabin trim;

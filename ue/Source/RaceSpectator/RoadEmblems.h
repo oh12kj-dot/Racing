@@ -71,7 +71,7 @@ namespace Emblems
         {57.8,80.,11.,10.}, // 6 GT-R: GT-R badge on the dark bar at the grille top (profile Z 57-59)
         {63.,86.,12.,10.},   // 7 Civic: red Type R badges
         {52.,76.,12.5,10.7}, // 8 GR86
-        {52.,72.,10.5,12.},  // 9 ZR1 (not re-measured: body differs from the C8)
+        {52.,84.,10.5,13.},  // 9 ZR1 (rear re-measured after the tail raise: flat tail face Z 76-90)
         {75.,81.5,19.,18.},  // 10 Camaro: bar between the headlamps; lid below the lamp centres
         {63.,64.,22.,14.},   // 11 DB11: bonnet nose above the grille
         {48.,0.,6.,0.}       // 12 MC20: tail carries script lettering, no trident

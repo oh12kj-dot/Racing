@@ -785,7 +785,9 @@ namespace HeroRoad
     inline void TailWingAndFloor(const FCoachSkin& Skin,FMesh& M,FMesh& Stop,FColor Paint)
     {
         const bool R8=Skin.R8();
-        const double X0=R8?-191.:-212.2,Half=R8?68.3:76.3,Z0=R8?97.5:115.5;
+        // Measured against side photos (2026-12-20): R35 spoiler top ~0.845 of roof
+        // height; R8 V10 performance fixed wing sits low on short stays.
+        const double X0=R8?-191.:-212.2,Half=R8?68.3:76.3,Z0=R8?93.5:112.0;
         const double Feet=R8?44.:67.7;
         for(double S:{-1.,1.})
         {

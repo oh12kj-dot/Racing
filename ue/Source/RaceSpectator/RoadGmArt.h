@@ -32,8 +32,10 @@ struct FGmRoadCoach
     // Narrower door section, aft swell and low swept front are specific to C8.
     Station Body(double Q) const
     {
-        constexpr Station C8[]={{-240.5,97.8,87.},{-215,98.4,88.},{-175,100.4,89.5},
-            {-136.15,101.25,93.},{-116,101.0,90.},{-79,96.7,83.},{-45,92.7,80.},
+        // Rear deck/tail raised to the C8 side photos (2026-12-20): the
+        // spoiler base sits at ~0.83 of roof height, ~100 cm, not 87.
+        constexpr Station C8[]={{-240.5,97.8,99.},{-215,98.4,100.5},{-175,100.4,101.},
+            {-136.15,101.25,100.5},{-116,101.0,96.5},{-79,96.7,86.},{-45,92.7,80.},
             {3,91.,79.},{45,91.1,78.},{75,92.5,77.},{107,95.0,80.},{136.15,97.0,81.},
             {163,96.1,80.},{186,95.,76.},{210,93.5,72.},{231.7,92.2,67.}};
         constexpr Station ZL[]={{-244,94.0,99.},{-221,95.10,99.},{-176,95.20,99.},
@@ -318,7 +320,7 @@ struct FGmRoadCoach
                     {
                         auto Ink=[&](double A1,double B1,double A2,double B2) {
                             M.Line(Rim(A1,B1)+X*1.52,Rim(A2,B2)+X*1.52,N,Zr?1.05:.86,
-                                Zr?Ruby:FColor(143,147,148,109));
+                                Zr?Ruby:FColor(58,16,20,109));
                             Stop.Line(Rim(A1,B1)+X*1.48,Rim(A2,B2)+X*1.48,N,Zr?1.05:.86,Hot);
                         };
                         if(Zr)
@@ -702,7 +704,8 @@ struct FGmRoadCoach
                 },Carbon);
             }
         }
-        const double WX=Zr?-206.:-208.,WZ=Zr?123.:116.,WY=Zr?96.:81.;
+        // ZTK wing top at roof height; 1LE trailing edge over the tail at ~0.88 roof (photos 2026-12-20).
+        const double WX=Zr?-206.:-228.,WZ=Zr?111.:108.5,WY=Zr?87.:81.;
         const auto Wing=[&](double U,double T,double Upper) {
             const double F=FMath::Abs(U);
             const double Chord=(Zr?25.:19.)*(1.-.18*Sq(F));
@@ -942,9 +945,10 @@ struct FGmRoadCoach
                  {-.780,.8765,.2035,.1008,0.,1.,1},{.780,.8765,.2035,.1008,0.,1.,1}});
             Bumper(false,{0.,.204,.46,.71},{-1.,-.370,.370,1.},
                 {{-.626,.101,.139,.085,0.,.52,3},{.626,.101,.139,.085,0.,.52,3}});
-            Bumper(false,{.71,1.},{-1.,-.648,-.357,.357,.648,1.},
-                {{-.778,.845,.119,.092,-.02,.50,2},{-.504,.842,.133,.098,0.,.50,2},
-                 {.504,.842,.133,.098,0.,.50,2},{.778,.845,.119,.092,.02,.50,2}});
+            // MY24 ZL1: one wide, slim horizontal lamp per side
+            // (rear photos 2026-12-20), not the four square fifth-gen units.
+            Bumper(false,{.71,1.},{-1.,-.42,.42,1.},
+                {{-.690,.848,.255,.072,-.03,.40,2},{.690,.848,.255,.072,.03,.40,2}});
             // The satin bonnet ends behind the painted front header. It is
             // one skin split at the material/tuck station, not an overlay.
             constexpr double Header=219.8;
