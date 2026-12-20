@@ -1,5 +1,7 @@
 # TESTING.md — Test Strategy
 
+> **走行AIの調査を再開するときは、[走行ロジックの原因台帳](docs/race-driving-cause-ledger.md)で既知原因・不採用案・固定対照を確認する。**
+
 > **再開するときは先に [`HANDOFF.md`](HANDOFF.md) を読むこと。** 現在地・実装済み API・環境・手順が 1 本にまとまっている。
 
 
