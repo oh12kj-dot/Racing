@@ -1,0 +1,163 @@
+{
+ "source": "assets/tracks/aoyama_ring.frames.json",
+ "generator": "tools/tracks/make_cameras.py",
+ "spacing_m": 230.0,
+ "clearance_m": 22.0,
+ "height_m": 7.0,
+ "note": "t is lateral (+ = left of travel); height is above the road surface at s",
+ "cameras": [
+  {
+   "id": 0,
+   "s": 60.0,
+   "t": -29.0,
+   "height": 7.0,
+   "focal_mm": 200.0,
+   "side": "right",
+   "mean_curvature": 0.0077
+  },
+  {
+   "id": 1,
+   "s": 290.0,
+   "t": 30.0,
+   "height": 7.0,
+   "focal_mm": 200.0,
+   "side": "left",
+   "mean_curvature": 0.0
+  },
+  {
+   "id": 2,
+   "s": 520.0,
+   "t": 30.0,
+   "height": 7.0,
+   "focal_mm": 200.0,
+   "side": "left",
+   "mean_curvature": -1e-05
+  },
+  {
+   "id": 3,
+   "s": 750.0,
+   "t": 30.0,
+   "height": 7.0,
+   "focal_mm": 200.0,
+   "side": "left",
+   "mean_curvature": -3.8e-05
+  },
+  {
+   "id": 4,
+   "s": 980.0,
+   "t": -30.0,
+   "height": 7.0,
+   "focal_mm": 200.0,
+   "side": "right",
+   "mean_curvature": 0.004684
+  },
+  {
+   "id": 5,
+   "s": 1210.0,
+   "t": 29.5,
+   "height": 7.0,
+   "focal_mm": 200.0,
+   "side": "left",
+   "mean_curvature": -1.8e-05
+  },
+  {
+   "id": 6,
+   "s": 1440.0,
+   "t": -29.5,
+   "height": 7.0,
+   "focal_mm": 200.0,
+   "side": "right",
+   "mean_curvature": 0.007506
+  },
+  {
+   "id": 7,
+   "s": 1670.0,
+   "t": 29.5,
+   "height": 7.0,
+   "focal_mm": 200.0,
+   "side": "left",
+   "mean_curvature": 3.2e-05
+  },
+  {
+   "id": 8,
+   "s": 1900.0,
+   "t": 29.0,
+   "height": 7.0,
+   "focal_mm": 200.0,
+   "side": "left",
+   "mean_curvature": 8.1e-05
+  },
+  {
+   "id": 9,
+   "s": 2130.0,
+   "t": 29.5,
+   "height": 7.0,
+   "focal_mm": 200.0,
+   "side": "left",
+   "mean_curvature": -1.6e-05
+  },
+  {
+   "id": 10,
+   "s": 2360.0,
+   "t": -29.5,
+   "height": 7.0,
+   "focal_mm": 200.0,
+   "side": "right",
+   "mean_curvature": 0.002286
+  },
+  {
+   "id": 11,
+   "s": 2590.0,
+   "t": 29.5,
+   "height": 7.0,
+   "focal_mm": 200.0,
+   "side": "left",
+   "mean_curvature": -1.2e-05
+  },
+  {
+   "id": 12,
+   "s": 2820.0,
+   "t": -29.5,
+   "height": 7.0,
+   "focal_mm": 200.0,
+   "side": "right",
+   "mean_curvature": 0.001425
+  },
+  {
+   "id": 13,
+   "s": 3050.0,
+   "t": 29.5,
+   "height": 7.0,
+   "focal_mm": 200.0,
+   "side": "left",
+   "mean_curvature": 6e-06
+  },
+  {
+   "id": 14,
+   "s": 3280.0,
+   "t": -29.5,
+   "height": 7.0,
+   "focal_mm": 200.0,
+   "side": "right",
+   "mean_curvature": 0.01644
+  },
+  {
+   "id": 15,
+   "s": 3510.0,
+   "t": 28.0,
+   "height": 7.0,
+   "focal_mm": 200.0,
+   "side": "left",
+   "mean_curvature": -0.007324
+  },
+  {
+   "id": 16,
+   "s": 3740.0,
+   "t": 29.5,
+   "height": 7.0,
+   "focal_mm": 200.0,
+   "side": "left",
+   "mean_curvature": 1e-06
+  }
+ ]
+}

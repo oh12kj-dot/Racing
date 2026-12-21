@@ -1,0 +1,12 @@
+cars=24
+frames=18868
+finish_frame=-1
+hud_finish_frame=-1
+play_s=292.433
+compute_s=211.157
+starved_frames=0
+non_finite=0
+frame_ms p50=7.19 p95=8.22 max=184.15 n=28482
+game_ms p50=1.12 p95=1.56 max=63.03 n=28482
+render_ms p50=3.83 p95=4.57 max=39.92 n=28482
+gpu_ms p50=6.59 p95=7.30 max=10.41 n=28482

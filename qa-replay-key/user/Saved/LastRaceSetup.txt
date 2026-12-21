@@ -1,0 +1,7 @@
+seed=5223372036854775807
+laps=5
+preset=2
+mixed=3
+follow_gap=1
+arm=1
+venue_walls=1
