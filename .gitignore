@@ -16,8 +16,8 @@ __pycache__/
 # wasm-pack と npm でソースから再生成できる（view-engineering/README.md 参照）。
 /view-engineering/pkg/
 
-# TASK-05-1: UE5 プロジェクトの生成物。ue/ 以下はすべて Config/*.ini +
-# *.uproject + tools/ue_python/*.py から再構築できる（docs/phase-0.5-tasks.md）。
+# TASK-05-1: UE5 プロジェクトの生成物。追跡するのは ue/Config/*.ini・ue/*.uproject・
+# ue/Source/**・ue/Shaders/** だけで、下の生成物は追跡しない（docs/phase-0.5-tasks.md）。
 /ue/Binaries/
 /ue/Intermediate/
 /ue/Saved/
@@ -26,8 +26,17 @@ __pycache__/
 /ue/*.sln
 # build_scene.py / import_vehicle.py が生成する .umap / .uasset。
 # ADR-0006「100% テキストから再生成可能」— コミットしない。
+# 例外（2026-12-21 監査時点）: /Game/FacilityPrototype/...（ue/Config/DefaultGame.ini の
+# DirectoriesToAlwaysCook、VenueFacilities.cpp が読む）は生成スクリプトが tools/ に無い。
 /ue/Content/
 # BuildCookRun file-open-order logs (APP1 M5 package_app.ps1)
 /ue/Build/
-# APP1 viewer package (package_app.ps1)
-/dist/
+# APP1 viewer package (package_app.ps1) は上の dist/ で無視済み。
+
+# 実車の写真・ロゴなど第三者の参照画像（HANDOFF、tools/gen_emblems.py が読む）。公開リポジトリに入れない。
+/refs/
+# 作業ログ置き場（*.stdout、*_registered.txt など。KJPC にだけある）。追跡済みの gf/sum_rrow.py は除外しない。
+/gf/*
+!/gf/sum_rrow.py
+# Claude Code のローカル設定（.claude/launch.json は追跡する）。
+.claude/settings.local.json
