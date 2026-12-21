@@ -1,0 +1,2 @@
+WAVE_ADMIT 2242 ego=6 peer=7 s=1208.16 reserve=8.228 road=None lane=None fitted=true
+WAVE_ADMIT 2603 ego=18 peer=16 s=1213.06 reserve=10.450 road=None lane=None fitted=true
