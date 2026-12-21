@@ -195,8 +195,8 @@ namespace RaceRoster
 	};
 	static_assert(UE_ARRAY_COUNT(Teams) == 24, "one team per car");
 
-	// Cars whose driver radio voice is female (1-based car numbers 3, 8, 13, 19, 23, matching
-	// WomenDrivers in FRaceAudio::LoadVoiceCast): those cars draw a female given name.
+	// Cars whose driver radio voice is female (1-based car numbers 3, 8, 13, 19, 23; also read by
+	// FRaceAudio::LoadVoiceCast for the radio voice): those cars draw a female given name.
 	inline bool DriverVoiceFemale(int32 Car)
 	{
 		return Car == 2 || Car == 7 || Car == 12 || Car == 18 || Car == 22;
