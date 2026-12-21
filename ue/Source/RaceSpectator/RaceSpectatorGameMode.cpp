@@ -1379,10 +1379,11 @@ bool ARaceSpectatorGameMode::QueueBroadcastIntro(uint32 Laps)
 void ARaceSpectatorGameMode::TraceBroadcastIntro(const TCHAR* Stage, int64 Published, int64 Target)
 {
 	if (BroadcastIntroReportPath.IsEmpty()) return;
+	const FRaceSubtitleText IntroSubtitle = RaceAudio.CurrentSubtitle();
 	FFileHelper::SaveStringToFile(FString::Printf(TEXT("%s frame=%llu painted=%d published=%lld target=%lld live_s=%.3f subtitle=%d\n"),
 		Stage, static_cast<unsigned long long>(GFrameCounter), BroadcastIntro && BroadcastIntro->HasPainted(),
 		static_cast<long long>(Published), static_cast<long long>(Target), PlaySeconds,
-			!RaceAudio.CurrentSubtitle().English.IsEmpty() || !RaceAudio.CurrentSubtitle().Japanese.IsEmpty()),
+			!IntroSubtitle.English.IsEmpty() || !IntroSubtitle.Japanese.IsEmpty()),
 		*BroadcastIntroReportPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
 		&IFileManager::Get(), FILEWRITE_Append);
 }
