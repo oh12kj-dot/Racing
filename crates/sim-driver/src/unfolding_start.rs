@@ -2,7 +2,8 @@
 //! is useful only when it gains on a measured slower car and the two swept
 //! bodies remain clear. The new ribbon itself converges to a usable paired
 //! path after turn one, not a fixed displacement carried round later bends.
-use crate::lateral::{LanePath, LateralPath};
+use crate::lateral::{LaneMerge, LanePath, LateralPath};
+use crate::planner::offset_transition_length;
 use crate::perception::{PerceivedCar, PerceivedSelf};
 use crate::predictive::LeadModel;
 use crate::traffic_gate::projected_half_extents;
@@ -60,20 +61,84 @@ impl Opening<'_> {
             if utility <= score + 1.2 {
                 continue;
             }
-            let enough_road = (0..=13).all(|k| {
-                let at = self.track.wrap_s(s + span * k as f64 / 13.0);
-                let path = LateralPath::Lane(lane);
-                let before_corner = self.profile.v_at(at).min(v + 5.0);
-                let curve = path.kappa_path(self.track, self.trajectory, at);
-                let lat = self.envelope.max_lat_accel(before_corner, 0.0, 1.0, curve.signum());
-                before_corner * before_corner * curve.abs() <= 0.90 * lat
-            });
-            if enough_road {
+            let next_turn = self.track.signed_delta_s(s, 280.0).max(0.0);
+            if self.driveable(lane, s, span.max(next_turn), v) {
                 score = utility;
                 chosen = Some(lane);
             }
         }
         chosen
+    }
+
+    /// A legal change onto the solo line can nevertheless discard a better
+    /// position. Check whether that change, not an assumed common lane,
+    /// would actually put us into worse traffic. Near the next braking entry
+    /// ordinary corner positioning and room checks decide instead.
+    pub(crate) fn prefer_alternate(
+        &self,
+        lane: LanePath,
+        reaction: f64,
+        cars: impl Iterator<Item = PerceivedCar>,
+    ) -> bool {
+        let s = self.track.wrap_s(self.perceived.s);
+        let v = self.perceived.speed.max(0.0);
+        if !lane.race_ready(self.track, s) || lane.merge.is_some() || lane.x(self.track, s) >= 780.0 || v < 18.0 {
+            return false;
+        }
+        if [0.7, 1.4, 2.1].into_iter().any(|dt| {
+            self.profile.v_at(self.track.wrap_s(s + v * dt)) < 0.95 * v
+        }) {
+            return false;
+        }
+        let x = lane.x(self.track, s);
+        let g = lane.g(x).0;
+        if g.abs() < 1.15 {
+            return false;
+        }
+        let mut return_line = lane;
+        return_line.merge = Some(LaneMerge {
+            x_m: x,
+            l_m: offset_transition_length(-g, v, reaction, self.envelope),
+            target: 0.0,
+        });
+        if !self.driveable(lane, s, (3.5 * v).max(78.0), v) {
+            return false;
+        }
+        let traffic: Vec<_> = cars.filter(|c| (-36.0..78.0).contains(&c.ds)).collect();
+        let stay = self.forecast(&lane, &traffic, true).unwrap_or(0.0);
+        let blend = self.forecast(&return_line, &traffic, true).unwrap_or(0.0);
+        stay > blend + 3.0
+    }
+
+    fn path_t(&self, path: LateralPath, s: f64) -> f64 {
+        self.trajectory.t_at(s) + path.dt(self.track, s)
+    }
+
+    /// The full width, including the yawed nose and tail, has to fit at every
+    /// sample through the transition and the first bend; an endpoint is not enough.
+    fn driveable(&self, lane: LanePath, s: f64, span: f64, v: f64) -> bool {
+        let path = LateralPath::Lane(lane);
+        let samples = (span / 4.0).ceil().max(1.0) as usize;
+        (0..=samples).all(|k| {
+            let at = self.track.wrap_s(s + span * k as f64 / samples as f64);
+            let t = self.path_t(path, at);
+            let prev = self.path_t(path, self.track.wrap_s(at - 1.0));
+            let next = self.path_t(path, self.track.wrap_s(at + 1.0));
+            let yaw = ((next - prev) / 2.0).atan();
+            let (length, width) = projected_half_extents(self.half_length, self.half_width, yaw);
+            if [-length, 0.0, length].into_iter().any(|ds| {
+                // The planner corridor already subtracts its vehicle margin.
+                // Add this rotated body once, against actual paint at the axle stations.
+                let f = self.track.frame_at(self.track.wrap_s(at + ds));
+                t - width < -f.width_right + 0.16 || t + width > f.width_left - 0.16
+            }) {
+                return false;
+            }
+            let before_corner = self.profile.v_at(at).min(v + 5.0);
+            let curve = path.kappa_path(self.track, self.trajectory, at);
+            let lat = self.envelope.max_lat_accel(before_corner, 0.0, 1.0, curve.signum());
+            before_corner * before_corner * curve.abs() <= 0.90 * lat
+        })
     }
 
     fn accel(&self, id: u32) -> f64 {
@@ -88,7 +153,8 @@ impl Opening<'_> {
     fn forecast(&self, lane: &LanePath, cars: &[PerceivedCar], keep: bool) -> Option<f64> {
         let s = self.track.wrap_s(self.perceived.s);
         let v = self.perceived.speed.max(0.0);
-        let err = (self.perceived.t - lane.lane_t(lane.x(self.track, s))).clamp(-0.65, 0.65);
+        let path = LateralPath::Lane(*lane);
+        let err = (self.perceived.t - self.path_t(path, s)).clamp(-0.65, 0.65);
         let mut lost = 0.0_f64;
         for k in 1..=14 {
             let dt = k as f64 * 0.25;
@@ -96,7 +162,9 @@ impl Opening<'_> {
             let drive_time = dt.min(1.5);
             let own_ds = v * dt + ego_accel * drive_time * (dt - 0.5 * drive_time);
             let at = self.track.wrap_s(s + own_ds);
-            let t = lane.lane_t(lane.x(self.track, at)) + err * (1.0 - dt).max(0.0);
+            // LanePath::lane_t is the pre-merge table, not the requested path.
+            // Evaluate the actual easing for both choices, or their scores are identical.
+            let t = self.path_t(path, at) + err * (1.0 - dt).max(0.0);
             let (r, l) = self.corridor.white_bounds(at);
             if !keep && !(r + 0.30..=l - 0.30).contains(&t) {
                 return None;
@@ -127,4 +195,3 @@ impl Opening<'_> {
         Some(-lost)
     }
 }
-

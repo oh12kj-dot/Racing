@@ -1054,7 +1054,7 @@ impl Driver {
                     ego_half_length: obs.ego_half_length,
                     ego_half_width: obs.ego_half_width,
                     planned_t: &planned_t,
-                    line_t: &|s: f64| obs.trajectory.t_at(s),
+                    line_t: &hz_line_t,
                     transition_len: &transition_len,
                     release_predicted,
                 },
@@ -1616,7 +1616,19 @@ impl Driver {
                         span,
                         view.relative_cars(obs.track),
                     );
-                    if !clear && self.planner.lane_merge_wanted(obs.track, perceived.s, v) {
+                    let wanted = self.planner.lane_merge_wanted(obs.track, perceived.s, v);
+                    let clear = clear && !(wanted && paired_start && view_fresh && view.is_complete()
+                        && self.planner.lateral_path().is_some_and(|(_, p)| {
+                            let crate::lateral::LateralPath::Lane(lane) = p else { return false };
+                            let routes = crate::unfolding_start::Opening {
+                                track: obs.track, trajectory: obs.trajectory, corridor: obs.corridor,
+                                perceived: &perceived, profile: obs.speed_profile, envelope,
+                                leads: &self.lead_model, observed_lead: None, compressing: false,
+                                half_length: obs.ego_half_length, half_width: obs.ego_half_width,
+                            };
+                            routes.prefer_alternate(lane, self.model.reaction_time, view.relative_cars(obs.track))
+                        }));
+                    if !clear && wanted {
                         self.diag_gate[2] += 1;
                     }
                     clear
