@@ -2310,6 +2310,26 @@ impl Driver {
             gap_s: l.ds,
             relative_speed: l.speed - perceived.speed,
         });
+        // Offline driver-view diagnostic. It reads only, never changes an AI command.
+        if (450..=1500).contains(&obs.sim_tick) && obs.sim_tick % 3 == 0 {
+            for c in view.relative_cars(obs.track) {
+                if c.ds < -35.0 || c.ds > 150.0 { continue; }
+                let s = obs.track.wrap_s(s_p + c.ds);
+                let h = obs.trajectory.heading_offset_at(s);
+                let vh = c.t_dot - c.s_dot * h.dtan();
+                let cc = c.yaw_rel;
+                let vh_body = c.t_dot * cc.dcos() - c.s_dot * cc.dsin();
+                let spin_like = (cc-h).abs()>0.70 || vh.abs()>5.0;
+                let near_coherent = cc.abs()<=0.18 && c.t_dot.abs()<=1.5 && vh_body.abs()<=1.5;
+                let bound = interaction.v_safe_car == Some(c.id);
+                if (spin_like && near_coherent) || (bound && self.lead_model.is_anomalous(c.id)) {
+                    eprintln!("SOL_REF,{},{},{},{:.3},{:.3},{:.3},{:.3},{:.4},{:.4},{:.4},{:.4},{},{},{},{},{:.3},{:.3},{:.3},{:?}",
+                      obs.sim_tick,obs.ego_id,c.id,s,c.ds,c.t,c.s_dot,c.t_dot,cc,h,vh_body,
+                      spin_like,near_coherent,self.lead_model.is_anomalous(c.id),bound,
+                      interaction.v_safe,input.throttle,input.brake,self.last_pedal_restrictions);
+                }
+            }
+        }
         self.last_view = view;
         let mut input = input;
         if let Some(cap) = self.throttle_cap_for_tests {

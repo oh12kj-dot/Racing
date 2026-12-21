@@ -259,6 +259,9 @@ fn seeded_field(race: &Rng, models: Vec<DriverModel>) -> Vec<DriverModel> {
 
 /// `grid_spawn.rs::varied_models(0xB2, 24)`, the abilities of Stage C (values verbatim).
 fn abilities() -> Vec<DriverModel> {
+    let audit_trait = match std::env::var("RACING_SOL_AUDIT_TRAITS").as_deref() {
+        Ok("lo") => Some(0.0), Ok("hi") => Some(1.0), _ => None,
+    };
     let mut rng = Rng::from_seed(ABILITY_SEED).derive("varied_models");
     (0..CARS)
         .map(|_| DriverModel {
@@ -276,6 +279,13 @@ fn abilities() -> Vec<DriverModel> {
             reaction_time: rng.range_f64(0.15, 0.35),
             spatial_awareness: rng.range_f64(0.6, 1.0),
             error_rate: rng.range_f64(0.0, 0.2),
+        })
+        .map(|mut no_rng_change| {
+            if let Some(x) = audit_trait {
+                no_rng_change.defending_skill = x;
+                no_rng_change.wet_skill = x;
+            }
+            no_rng_change
         })
         .collect()
 }
