@@ -5,3 +5,5 @@ supra_a11,front_upper,581,652,308,868,1205,852,0.308545,76.211,diagnostic_only
 supra_a11,front_foot,568,891,308,868,1205,852,0.289306,71.458,diagnostic_only
 model_side,front_upper,532,314,365,447,915,447,0.303636,74.998,diagnostic_only
 model_side,front_foot,523,459,365,447,915,447,0.287273,70.956,diagnostic_only
+supra_a15,front_upper,534,421,354,548,914,548,0.321429,79.393,ratio_only
+supra_a15,front_foot,526,565,354,548,914,548,0.307143,75.864,ratio_only

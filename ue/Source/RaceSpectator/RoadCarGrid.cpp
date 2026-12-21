@@ -1721,6 +1721,11 @@ namespace RoadArt
             };
             M.Patch(20,29,[&](int J,int K){return Roof(1.-J/19.,K/14.-1.);},RoofColour);
             M.Patch(15,23,[&](int J,int K){return Roof(J/14.,K/11.-1.)-Z*.84;},Fabric);
+            // A90 side profiles put the backlight below its header-to-deck
+            // chord. Fade the measured profile change into the C-pillar.
+            const auto BacklightDrop=[&](double V){
+                return Id==0?2.2*4.*V*(1.-V)*(1.-.76*Ease((V-.55)/.32)):0.;
+            };
             for(double S:{-1.,1.})
             {
                 const auto Rail=[&](double T,double Side) {
@@ -1729,10 +1734,11 @@ namespace RoadArt
                 const auto Wind=[&](double V,double U){
                     const FVector Foot=Skin(S>0.? D.Cowl : -D.Hatch,U*Opening);
                     const FVector TopPoint=Roof(S>0.?1.:0.,U);
-                    return FMath::Lerp(Foot,TopPoint,V)+Z*Fit.Rise(V,S>0.?1.:0.);
+                    const double Rise=Fit.Rise(V,S>0.?1.:0.)-(S<0.?BacklightDrop(V):0.);
+                    return FMath::Lerp(Foot,TopPoint,V)+Z*Rise;
                 };
                 const auto Pane=[&](double V,double T) {
-                    const double Bow=Fit.Rise(V,T);
+                    const double Bow=Fit.Rise(V,T)-BacklightDrop(V)*(1.-Ease(T/.28));
                     return FMath::Lerp(Rail(T,S),Roof(T,S),V)+Z*Bow+
                         S*Y*(1.7*4.*V*(1.-V)*4.*T*(1.-T));
                 };
