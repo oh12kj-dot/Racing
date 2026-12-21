@@ -881,7 +881,7 @@ namespace RoadArt
             },Colour);
         }
 
-        void Diamond(FMesh& M,double S,int Port,double Step,double Rise,double Dp) const
+        void Diamond(FMesh& M,double S,int Port,double Step,double Rise,double Dp,double VerticalJoin=0.) const
         {
             const FCut Cut=Outline(Port);
             const double Origin=Cut.First();
@@ -899,14 +899,24 @@ namespace RoadArt
                     if(FMath::Abs(H-.5*(Span.X+Span.Y))>Gap) {Clear=false;break;}
                 }
                 if(!Clear) continue;
+                const int Sides=VerticalJoin>0.?6:4;
                 const auto Cell=[&](int J0,int L) {
                     const double A=S*L*UE_DOUBLE_PI*.5;
                     const double R=J0?.85:1.;
-                    return Form(S*(W+Radius*R*FMath::Cos(A)),H+.51*Rise*R*FMath::Sin(A))-
+                    double DY=Radius*FMath::Cos(A),DZ=.51*Rise*FMath::Sin(A);
+                    if(Sides==6) {
+                        const int Corner=S>0.?L:(6-L)%6;
+                        static constexpr double Lateral[]={.5,.5,0.,-.5,-.5,0.};
+                        const double HalfJoin=.5*VerticalJoin;
+                        const double Vertical[]={-HalfJoin,HalfJoin,.51,HalfJoin,-HalfJoin,-.51};
+                        DY=Step*Lateral[Corner];
+                        DZ=Rise*Vertical[Corner];
+                    }
+                    return Form(S*(W+R*DY),H+R*DZ)-
                            X*(Dp+(J0==0?.13:J0==1?0.:1.28));
                 };
-                M.Patch(2,4,Cell,FColor(69,74,80,137),true);
-                M.Patch(2,4,[&](int J0,int L){return Cell(J0+1,L);},Black,true);
+                M.Patch(2,Sides,Cell,FColor(69,74,80,137),true);
+                M.Patch(2,Sides,[&](int J0,int L){return Cell(J0+1,L);},Black,true);
             }
         }
         void ZedHardware(FMesh& M,FOpticalHardware& Optics,double S) const
@@ -1189,7 +1199,8 @@ namespace RoadArt
             }
             Optics.Projector(M,Form(S*49.1,62.32)-X*3.42,X+S*Y*.54+Z*.34,1.39);
 
-            Diamond(M,S,Centre,9.25,2.24,4.38);
+            // A90 center grille: short vertical joins span 18% of a row pitch.
+            Diamond(M,S,Centre,9.25,2.24,4.38,.18);
             Diamond(M,S,Duct,9.25,2.24,5.04);
             Diamond(M,S,Curtain,2.34,1.06,1.85);
             static constexpr FNode Crossbar[]={
