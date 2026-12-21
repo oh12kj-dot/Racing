@@ -7,3 +7,11 @@ before,front,photo_registered_shape,,,,,,,,not_eligible,Photo projection or inde
 before,side,photo_registered_shape,,,,,,,,not_eligible,Photo projection or independent scale unresolved. Holdout excluded from fitting.
 before,rear,photo_registered_shape,,,,,,,,not_eligible,Photo projection or independent scale unresolved. Holdout excluded from fitting.
 before,holdout,photo_registered_shape,,,,,,,,not_eligible,Photo projection or independent scale unresolved. Holdout excluded from fitting.
+before,rear,rear_center_lamp_row_1_over_top,target/car-references/supra/overlays/rear-before-lamp.png,,,,,,0.0,pass,model=1.0; a06=1.0; a07=1.0; max relative error percent
+before,rear,rear_center_lamp_row_2_over_top,target/car-references/supra/overlays/rear-before-lamp.png,,,,,,7.938,fail,model=0.9017; a06=0.97945; a07=0.96057; max relative error percent
+before,rear,rear_center_lamp_row_3_over_top,target/car-references/supra/overlays/rear-before-lamp.png,,,,,,11.784,fail,model=0.8096; a06=0.91096; a07=0.91775; max relative error percent
+before,rear,rear_center_lamp_row_4_over_top,target/car-references/supra/overlays/rear-before-lamp.png,,,,,,13.971,fail,model=0.7165; a06=0.78767; a07=0.83286; max relative error percent
+after,rear,rear_center_lamp_row_1_over_top,target/car-references/supra/overlays/baseline-probe/rear/m3_rear.png,,,,,,0.0,pass,model=1.0; a06=1.0; a07=1.0; max relative error percent
+after,rear,rear_center_lamp_row_2_over_top,target/car-references/supra/overlays/baseline-probe/rear/m3_rear.png,,,,,,2.928,pass,model=0.9887; a06=0.97945; a07=0.96057; max relative error percent
+after,rear,rear_center_lamp_row_3_over_top,target/car-references/supra/overlays/baseline-probe/rear/m3_rear.png,,,,,,1.226,pass,model=0.9065; a06=0.91096; a07=0.91775; max relative error percent
+after,rear,rear_center_lamp_row_4_over_top,target/car-references/supra/overlays/baseline-probe/rear/m3_rear.png,,,,,,3.051,pass,model=0.8117; a06=0.78767; a07=0.83286; max relative error percent

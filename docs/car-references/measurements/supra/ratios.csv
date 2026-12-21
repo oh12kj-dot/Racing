@@ -1,2 +1,10 @@
 source_id,part,ratio_or_count,value,reference,notes
 supra_a04,exhaust,outlet_count,2,Both tailpipe ends visible,"Presence only; oblique close-up, no depth or ratio inferred"
+supra_a06,rear_center_lamp,row1_span_over_top_row_span,1.00000,left and right optical element centers,Top to bottom; raw downloaded image; includes lens perspective
+supra_a06,rear_center_lamp,row2_span_over_top_row_span,0.97945,left and right optical element centers,Top to bottom; raw downloaded image; includes lens perspective
+supra_a06,rear_center_lamp,row3_span_over_top_row_span,0.91096,left and right optical element centers,Top to bottom; raw downloaded image; includes lens perspective
+supra_a06,rear_center_lamp,row4_span_over_top_row_span,0.78767,left and right optical element centers,Top to bottom; raw downloaded image; includes lens perspective
+supra_a07,rear_center_lamp,row1_span_over_top_row_span,1.00000,left and right optical element centers,Top to bottom; raw downloaded image; includes lens perspective
+supra_a07,rear_center_lamp,row2_span_over_top_row_span,0.96057,left and right optical element centers,Top to bottom; raw downloaded image; includes lens perspective
+supra_a07,rear_center_lamp,row3_span_over_top_row_span,0.91775,left and right optical element centers,Top to bottom; raw downloaded image; includes lens perspective
+supra_a07,rear_center_lamp,row4_span_over_top_row_span,0.83286,left and right optical element centers,Top to bottom; raw downloaded image; includes lens perspective

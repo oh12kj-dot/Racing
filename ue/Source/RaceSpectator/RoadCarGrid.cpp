@@ -2072,9 +2072,12 @@ namespace RoadArt
                     const double U=K/16.-1.,V=J/8.;
                     return At(U*(.064+.047*V),.109+.125*V,-1.61-.25*FMath::Sin(UE_DOUBLE_PI*V));
                 },Black);
+                // Toyota's rear and detail views agree on the row tapers
+                // within the allowed image-ratio error. Start at the bottom.
+                constexpr double RowSpanRatio[]={.810,.915,.970,1.};
                 for(int J=0;J<4;++J) for(int K=-2;K<=2;++K) {
-                    const FVector C=At((.022+.003*J)*K,.132+.026*J,-1.95);
-                    M.Rod(C+.18*X,C-.19*X,.6,J<2?FColor(96,21,26,53):Steel,8,.86);
+                    const FVector C=At(.031*RowSpanRatio[J]*K,.132+.026*J,-1.95);
+                    M.Rod(C+.18*X,C-.19*X,.6,Steel,8,.86);
                 }
             }
             if(Id==2) {
