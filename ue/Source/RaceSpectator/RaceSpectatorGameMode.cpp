@@ -1473,10 +1473,55 @@ namespace
 		Base.GetScalarParameterValue(FMaterialParameterInfo(Name), Default);
 		MID.SetScalarParameterValue(Name, Default);
 	}
+
+	// Roof-number frame per GT3 family, cm in the car frame: plate centre X, crown height,
+	// plate length. Measured on the generated GLBs (top of the cabin shell and the
+	// span of the roof within 3 cm of the crown); the roof is only a little crowned.
+	FLinearColor RoofFrameFor(const FString& MeshPath)
+	{
+		if (MeshPath.Contains(TEXT("gt_grid_flare"))) return FLinearColor(6.f, 117.f, 64.f, 1.f);
+		if (MeshPath.Contains(TEXT("gt_grid_ridge"))) return FLinearColor(-6.f, 117.f, 64.f, 1.f);
+		if (MeshPath.Contains(TEXT("gt_grid_mesa")))  return FLinearColor(-44.f, 124.f, 64.f, 1.f);
+		if (MeshPath.Contains(TEXT("gt_grid_ion")))   return FLinearColor(26.f, 117.f, 64.f, 1.f);
+		return FLinearColor(-40.f, 117.f, 64.f, 1.f); // crest
+	}
 }
 
 void ARaceSpectatorGameMode::ApplyLiveries()
 {
+	if (bRaceRain)
+	{
+		// Beaded water on the exterior of every canopy. The material reads RainWet; a dry race
+		// keeps the shared asset untouched. Cockpit glass drops and wipers are a separate layer.
+		int32 Wetted = 0;
+		for (const TArray<TWeakObjectPtr<AActor>>& Parts : CarActors)
+		{
+			for (const TWeakObjectPtr<AActor>& Weak : Parts)
+			{
+				const AStaticMeshActor* Actor = Cast<AStaticMeshActor>(Weak.Get());
+				UStaticMeshComponent* Comp = Actor ? Actor->GetStaticMeshComponent() : nullptr;
+				const UStaticMesh* Mesh = Comp ? Comp->GetStaticMesh() : nullptr;
+				if (!Mesh || Mesh->GetFName() != TEXT("glass"))
+				{
+					continue;
+				}
+				const TArray<FStaticMaterial>& Slots = Mesh->GetStaticMaterials();
+				for (int32 Slot = 0; Slot < Slots.Num(); ++Slot)
+				{
+					UMaterialInterface* Glass = Slots[Slot].MaterialSlotName == TEXT("M_Glass") ? Comp->GetMaterial(Slot) : nullptr;
+					if (!Glass)
+					{
+						continue;
+					}
+					UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(Glass, Comp);
+					Mid->SetScalarParameterValue(TEXT("RainWet"), 1.f);
+					Comp->SetMaterial(Slot, Mid);
+					++Wetted;
+				}
+			}
+		}
+		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP wet glass slots=%d"), Wetted);
+	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("SimAppNoLivery")))
 	{
 		return;
@@ -1516,6 +1561,14 @@ void ARaceSpectatorGameMode::ApplyLiveries()
 				{
 					return Slot.MaterialSlotName == TEXT("M_GridAccent");
 				});
+			// The roof, pillars and windscreen banner are part of the glass mesh. They take
+			// the same paint response (and the roof number) as the body, without its stripes.
+			const bool bCabinShell = NumberPaint && !bRoadRace && !bFormulaRace && Mesh->GetFName() == TEXT("glass")
+				&& Slots.ContainsByPredicate([](const FStaticMaterial& Slot)
+				{
+					return Slot.MaterialSlotName == TEXT("M_GridAccent");
+				});
+			const bool bPaintShader = bNumberBody || bCabinShell;
 			for (int32 Slot = 0; Slot < Slots.Num(); ++Slot)
 			{
 				const FName Name = Slots[Slot].MaterialSlotName;
@@ -1529,14 +1582,14 @@ void ARaceSpectatorGameMode::ApplyLiveries()
 				{
 					continue;
 				}
-				UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(bNumberBody ? NumberPaint : Base, Comp);
+				UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(bPaintShader ? NumberPaint : Base, Comp);
 				Mid->SetVectorParameterValue(LiveryParam, bBody ? Body : Accent);
 				// Suppress the grazing-angle Fresnel term on paint too: the
 				// long-lens trackside camera blew out to white at distance
 				// (docs/vehicle-visual-upgrade.md 3.1). No-op if the parent
 				// glTF material has no SpecularFactor parameter.
 				Mid->SetScalarParameterValue(TEXT("SpecularFactor"), 0.05f);
-				if (bNumberBody)
+				if (bPaintShader)
 				{
 					CopyPaintScalar(*Base, *Mid, TEXT("MetallicFactor"), bBody ? 0.30f : 0.0f);
 					CopyPaintScalar(*Base, *Mid, TEXT("RoughnessFactor"), bBody ? 0.29f : 0.31f);
@@ -1545,7 +1598,12 @@ void ARaceSpectatorGameMode::ApplyLiveries()
                     Mid->SetScalarParameterValue(TEXT("ClearCoatRoughnessFactor"), 0.18f);
 					Mid->SetScalarParameterValue(TEXT("LiveryNumber"), Car + 1);
 					Mid->SetVectorParameterValue(TEXT("LiveryTrim"), Accent);
-					Numbered += bBody ? 1 : 0;
+					// 0 on the body (no roof frame), the family's roof frame on the cabin shell.
+					Mid->SetVectorParameterValue(TEXT("LiveryRoof"), bCabinShell
+						? RoofFrameFor(Mesh->GetPathName()) : FLinearColor(-40.f, 117.f, 64.f, 0.f));
+					Mid->SetScalarParameterValue(TEXT("LiveryShell"), bCabinShell ? 1.f : 0.f);
+					Mid->SetScalarParameterValue(TEXT("RainWet"), bRaceRain ? 1.f : 0.f);
+					Numbered += (bBody && bNumberBody) ? 1 : 0;
 				}
 				Comp->SetMaterial(Slot, Mid);
 				++Painted;
@@ -4995,6 +5053,10 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
                 if(Tag==TEXT("left") || Tag==TEXT("right")) { From=FVector(0.,(Tag==TEXT("left")?-1.:1.)*705.,115.); Lens=46.f; }
                 else if(Tag==TEXT("front")) { From=FVector(520.,-355.,150.); Focus.X=35.; }
                 else if(Tag==TEXT("rear")) { From=FVector(-560.,C%3==1?-148.:305.,156.); Focus.X=-65.; Lens=40.f; }
+                // Roof and elevated-camera inspection cuts (scripted only): the roof number
+                // seen from the car's right side and from a helicopter-like angle behind.
+                else if(Tag==TEXT("roof")) { From=FVector(-20.,330.,330.); Focus=FVector(-10.,0.,112.); Lens=36.f; }
+                else if(Tag==TEXT("high")) { From=FVector(-780.,260.,520.); Focus=FVector(-20.,0.,95.); Lens=40.f; }
                 else if(Tag==TEXT("aftleft") || Tag==TEXT("aftright"))
                 {
                     // Opposed inspection cuts at equal focal length, not a
