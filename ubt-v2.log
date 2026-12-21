@@ -1,0 +1,71 @@
+Using bundled DotNet SDK version: 10.0 win-x64
+Running UnrealBuildTool: dotnet "..\..\Engine\Binaries\DotNET\UnrealBuildTool\UnrealBuildTool.dll" RaceSpectator Win64 Shipping -Project=C:\AI\App_Dev\Racing\build\mq2\ue\RaceSpectator.uproject -WaitMutex -NoUBA -NoUBALocal -CompilerVersion=14.44.35227 -MaxParallelActions=2
+Log file: C:\Users\oh12k\AppData\Local\UnrealBuildTool\Log.txt
+Executing up to 2 actions based on MaxProcessorCount override
+Using 'git status' to determine working set for adaptive non-unity build (C:\AI\App_Dev\Racing\build\mq2).
+Creating makefile for RaceSpectator (no existing makefile)
+UbaSessionServer - Disable remote execution (remote sessions will finish current processes)
+UHT compiled-in object format Default
+Building RaceSpectator...
+===== Toolchain Information =====
+Using ISPC compiler (C:\Program Files\Epic Games\UE_5.8\Engine\Source\ThirdParty\Intel\ISPC\bin\Windows\ispc.exe)
+  Intel(r) Implicit SPMD Program Compiler (Intel(r) ISPC), 1.24.0 (build commit  @ 20250404, LLVM 18.1.2) 
+Using Visual Studio 14.44.35227 toolchain (C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Tools\MSVC\14.44.35207) and Windows 10.0.22621.0 SDK (C:\Program Files (x86)\Windows Kits\10).
+[Adaptive Build] Excluded from RaceSpectator unity file: RaceSpectatorGameMode.cpp, RoadCarGrid.cpp
+=================================
+Using Unreal Build Accelerator local executor to run 44 action(s)
+  CPU 8 physical cores, 16 logical cores
+  Memory 31.89 GB physical, 21.76 GB/37.6 GB committed
+  UBA Storage capacity 40 GB
+[1/44] Copy RaceSpectator-Win64-Shipping-Default.rc2 [NoUba]
+[2/44] Compile Resource [x64] RaceSpectator-Win64-Shipping-Default.rc2 [NoUba]
+[3/44] Copy D3D12Core.dll [NoUba]
+[4/44] Copy d3d12SDKLayers.dll [NoUba]
+[5/44] Copy DirectML.dll [NoUba]
+[6/44] Copy sim_ffi.dll [NoUba]
+[7/44] Copy tbb12.dll [NoUba]
+[8/44] Copy tbbmalloc.dll [NoUba]
+[9/44] Compile [x64] SharedPCH.Engine.Project.ValApi.ValExpApi.Cpp20.cpp [NoUba]
+[10/44] Compile [x64] BrakeLockSmoke.cpp [NoUba]
+[11/44] Compile [x64] BroadcastReplay.cpp [NoUba]
+[12/44] Compile [x64] DirectorSelfTest.cpp [NoUba]
+[13/44] Compile [x64] FormulaGrid.cpp [NoUba]
+[14/44] Compile [x64] GT3Effects.cpp [NoUba]
+[15/44] Compile [x64] GT3RearView.cpp [NoUba]
+[16/44] Compile [x64] Module.RaceSpectator.gen.cpp [NoUba]
+[17/44] Compile [x64] PitComparison.cpp [NoUba]
+[18/44] Compile [x64] PitCrewMesh.cpp [NoUba]
+[19/44] Compile [x64] PitCrewPlayback.cpp [NoUba]
+[20/44] Compile [x64] RaceAudio.cpp [NoUba]
+[21/44] Compile [x64] RaceBattlePip.cpp [NoUba]
+[22/44] Compile [x64] RaceBroadcastIntro.cpp [NoUba]
+[23/44] Compile [x64] RaceDirector.cpp [NoUba]
+[24/44] Compile [x64] RaceDirectorV1.cpp [NoUba]
+[25/44] Compile [x64] RaceDust.cpp [NoUba]
+[26/44] Compile [x64] GT3Cockpit.cpp [NoUba]
+[27/44] Compile [x64] RaceImpactFx.cpp [NoUba]
+[28/44] Compile [x64] RaceHud.cpp [NoUba]
+[29/44] Compile [x64] RaceSpectator.cpp [NoUba]
+[30/44] Compile [x64] RaceSettings.cpp [NoUba]
+[31/44] Compile [x64] RaceStartMenu.cpp [NoUba]
+[32/44] Compile [x64] RaceSurfaceEffects.cpp [NoUba]
+[33/44] Compile [x64] RaceWetVisuals.cpp [NoUba]
+[34/44] Compile [x64] RaceYellowFlags.cpp [NoUba]
+[35/44] Compile [x64] RaceSpectatorGameMode.cpp [NoUba]
+[36/44] Compile [x64] SimRecording.cpp [NoUba]
+[37/44] Compile [x64] SimWorker.cpp [NoUba]
+[38/44] Compile [x64] TrackMesh.cpp [NoUba]
+[39/44] Compile [x64] VenueFacilities.cpp [NoUba]
+[40/44] Compile [x64] VenueRoadDetail.cpp [NoUba]
+[41/44] Compile [x64] VenueScene.cpp [NoUba]
+[42/44] Compile [x64] RoadCarGrid.cpp [NoUba]
+[43/44] Link [x64] RaceSpectator-Win64-Shipping.exe [NoUba]
+   ﾃﾉﾃCﾃuﾃﾉﾃﾊ C:\AI\App_Dev\Racing\build\mq2\ue\Binaries\Win64\RaceSpectator-Win64-Shipping.lib ﾂ?ﾃIﾃuﾃWﾃFﾃNﾃg C:\AI\App_Dev\Racing\build\mq2\ue\Binaries\Win64\RaceSpectator-Win64-Shipping.exp ﾂ?ﾍ?ﾐ?ﾒﾆ
+[44/44] WriteMetadata RaceSpectator-Win64-Shipping.target [NoUba]
+
+Total time in Unreal Build Accelerator local executor: 123.04 seconds
+Output binary: C:\AI\App_Dev\Racing\build\mq2\ue\Binaries\Win64\RaceSpectator-Win64-Shipping.exe
+
+Result: Succeeded
+Total execution time: 131.82 seconds
+Trace written to file C:\Users\oh12k\AppData\Local\UnrealBuildTool\Trace.uba with size 17.4kb

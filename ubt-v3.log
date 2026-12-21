@@ -1,0 +1,28 @@
+Using bundled DotNet SDK version: 10.0 win-x64
+Running UnrealBuildTool: dotnet "..\..\Engine\Binaries\DotNET\UnrealBuildTool\UnrealBuildTool.dll" RaceSpectator Win64 Shipping -Project=C:\AI\App_Dev\Racing\build\mq2\ue\RaceSpectator.uproject -WaitMutex -NoUBA -NoUBALocal -CompilerVersion=14.44.35227 -MaxParallelActions=2
+Log file: C:\Users\oh12k\AppData\Local\UnrealBuildTool\Log.txt
+Executing up to 2 actions based on MaxProcessorCount override
+Using 'git status' to determine working set for adaptive non-unity build (C:\AI\App_Dev\Racing\build\mq2).
+UbaSessionServer - Disable remote execution (remote sessions will finish current processes)
+Building RaceSpectator...
+===== Toolchain Information =====
+Using ISPC compiler (C:\Program Files\Epic Games\UE_5.8\Engine\Source\ThirdParty\Intel\ISPC\bin\Windows\ispc.exe)
+  Intel(r) Implicit SPMD Program Compiler (Intel(r) ISPC), 1.24.0 (build commit  @ 20250404, LLVM 18.1.2) 
+Using Visual Studio 14.44.35227 toolchain (C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Tools\MSVC\14.44.35207) and Windows 10.0.22621.0 SDK (C:\Program Files (x86)\Windows Kits\10).
+[Adaptive Build] Excluded from RaceSpectator unity file: RaceSpectatorGameMode.cpp, RoadCarGrid.cpp
+=================================
+Using Unreal Build Accelerator local executor to run 3 action(s)
+  CPU 8 physical cores, 16 logical cores
+  Memory 31.89 GB physical, 21.33 GB/37.6 GB committed
+  UBA Storage capacity 40 GB
+[1/3] Compile [x64] RoadCarGrid.cpp [NoUba]
+[2/3] Link [x64] RaceSpectator-Win64-Shipping.exe [NoUba]
+   ﾃﾉﾃCﾃuﾃﾉﾃﾊ C:\AI\App_Dev\Racing\build\mq2\ue\Binaries\Win64\RaceSpectator-Win64-Shipping.lib ﾂ?ﾃIﾃuﾃWﾃFﾃNﾃg C:\AI\App_Dev\Racing\build\mq2\ue\Binaries\Win64\RaceSpectator-Win64-Shipping.exp ﾂ?ﾍ?ﾐ?ﾒﾆ
+[3/3] WriteMetadata RaceSpectator-Win64-Shipping.target [NoUba]
+
+Total time in Unreal Build Accelerator local executor: 36.80 seconds
+Output binary: C:\AI\App_Dev\Racing\build\mq2\ue\Binaries\Win64\RaceSpectator-Win64-Shipping.exe
+
+Result: Succeeded
+Total execution time: 37.88 seconds
+Trace written to file C:\Users\oh12k\AppData\Local\UnrealBuildTool\Trace.uba with size 5.7kb
