@@ -71,6 +71,7 @@ class Distribution(unittest.TestCase):
                 file=game/"SimAssets"/dst
                 file.parent.mkdir(parents=True,exist_ok=True)
                 file.write_bytes((d.ROOT/"assets"/src).read_bytes())
+            stage_speech_bank(game)
             expected=d.cooked_targets(self.m)
 
             def emit(cmd, **kwargs):
@@ -80,8 +81,55 @@ class Distribution(unittest.TestCase):
             with patch.object(d.subprocess,"run",side_effect=emit):
                 d.package(self.m,arc,root/"UnrealPak.exe")
                 expected.remove("Spike/Materials/M_DustPuff.uasset")
-                with self.assertRaisesRegex(RuntimeError,"missing cooked packages:[\s\S]*M_DustPuff"):
+                with self.assertRaisesRegex(RuntimeError,r"missing cooked packages:[\s\S]*M_DustPuff"):
                     d.package(self.m,arc,root/"UnrealPak.exe")
+
+    def test_packaged_speech_bank_is_checked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            arc=root/"Windows"
+            game=arc/"RaceSpectator"
+            for file in (arc/"RaceSpectator.exe", game/"Binaries/Win64/sim_ffi.dll"):
+                file.parent.mkdir(parents=True,exist_ok=True)
+                file.write_bytes(b"x")
+            for src,dst in d.files(self.m):
+                file=game/"SimAssets"/dst
+                file.parent.mkdir(parents=True,exist_ok=True)
+                file.write_bytes((d.ROOT/"assets"/src).read_bytes())
+            unrealpak=root/"UnrealPak.exe"  # absent: the speech checks come first
+            with self.assertRaisesRegex(RuntimeError,"speech bank"):
+                d.package(self.m,arc,unrealpak)
+            stage_speech_bank(game, count=77)
+            with self.assertRaisesRegex(RuntimeError,"has 77 clips"):
+                d.package(self.m,arc,unrealpak)
+            stage_speech_bank(game, drop_ja=True)
+            with self.assertRaisesRegex(RuntimeError,"bilingual captions"):
+                d.package(self.m,arc,unrealpak)
+            stage_speech_bank(game, missing_wav=True)
+            with self.assertRaisesRegex(RuntimeError,"speech bank clips"):
+                d.package(self.m,arc,unrealpak)
+            stage_speech_bank(game)
+            with self.assertRaisesRegex(RuntimeError,"container analyzer"):
+                d.package(self.m,arc,unrealpak)
+
+
+def stage_speech_bank(game, count=None, drop_ja=False, missing_wav=False):
+    """Smallest speech bank package() accepts: one dummy WAV per entry."""
+    audio=game/"SimAssets"/"Audio"
+    audio.mkdir(parents=True,exist_ok=True)
+    for old in audio.glob("voice-*.wav"):
+        old.unlink()
+    count=d.SPEECH_BANK_SIZES[0] if count is None else count
+    entries=[]
+    for i in range(count):
+        name=f"voice-{i}.wav"
+        if not (missing_wav and i==count-1):
+            (audio/name).write_bytes(b"RIFF")
+        line={"text":f"line {i}","ja":f"行 {i}"}
+        if drop_ja and i==0:
+            line.pop("ja")
+        entries.append({"file":name,"lines":[line]})
+    (audio/"speech-manifest.json").write_text(json.dumps(entries,ensure_ascii=False),encoding="utf8")
 
 
 if __name__=="__main__":
