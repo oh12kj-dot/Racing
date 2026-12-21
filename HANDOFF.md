@@ -1,6 +1,7 @@
 ## 実況と無線の変化（2026-12-21、ブランチ `commentary-impl-2026-12-21`、クラウドで作成・未ビルド）
 
 - `docs/commentary/REBUILD-PROMPT-COMMENTARY.md` をクラウドで実行。契約は `docs/commentary/design-contract.md`、記録と KJPC の手順は `docs/commentary/notes.md`。
+- 続きを KJPC で進めるプロンプトは `docs/commentary/REBUILD-PROMPT-COMMENTARY-2.md`（第0段で #76 をビルド・音声作成・計測・試聴し、そのあと残りの項目）。
 - 埋め草は点数で選ぶ（決まった順はやめた）、同じ事実は変化がなければ言わない、前のレースで聞いた文を避ける、新しい cue 146〜160、バンク 3238 本。スイッチ `-SimAppNoTopicScore` ほか。
 - **UE 側は未コンパイル**、音声は未生成、レースのログと耳での確認は未実施。シリーズ（`SeriesStore.h`）は未組み込み、日本語音声は未着手（KJ の判断待ち）。
 
