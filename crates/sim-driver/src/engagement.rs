@@ -1634,7 +1634,17 @@ impl EngagementMachine {
                     } else { nearby };
                     // Audit finding 2: yield only to a car on the return side; with nobody
                     // there the side is held without a speed cap.
-                    if let Some((_, speed)) = nearby {
+                    if let Some((near_ds, speed)) = nearby {
+                        if i.view.snapshot().ego_id()==23 && (6400..=8150).contains(&i.tick) && i.tick%12==0 {
+                            let neighbour = i.view.snapshot().cars().iter().find(|c| {
+                                (i.track.signed_delta_s(i.perceived.s,c.s)-near_ds).abs() < 0.0001
+                                    && (c.s_dot-speed).abs() < 0.0001
+                            });
+                            if let Some(c)=neighbour {
+                                eprintln!("release telemetry tick={} since={} opp={} selected={} ds={:.3} delta_t={:.3} ego_mps={:.3} selected_mps={:.3} side={} held_offset={:.3} t={:.3} profile_mps={:.3} reason={} early={} rear_fix={} owning={} held_clear={}",
+                                    i.tick,since,opponent+1,c.id+1,near_ds,c.t-i.perceived.t,v,speed,side,offset,i.perceived.t,i.speed_profile.v_at(i.perceived.s),self.return_decision,i.early_field,rear_fix,self.ownership,holding_clear);
+                            }
+                        }
                         let yield_cap = (speed - ABORT_DROP_MPS).max(15.0);
                         // G2 amendment 4c (ownership on): no ratchet. Capped at its own speed,
                         // a car below 15 m/s could never speed up again and stopped the field
