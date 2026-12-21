@@ -1,6 +1,6 @@
 # GT3 の写真からの測り方（形・パーツ・材質の分かれ目・継ぎ目）
 
-2026-12-21 作成。観戦用 GT3 クラスの5車種（内部の id は crest・flare・ridge・mesa・ion）の3Dモデルを実車に合わせて作り直すときの、写真から位置と寸法を測る手順。ロードカー用の [../MEASURE-ROAD.md](../MEASURE-ROAD.md) を土台にして、GT3 で違うところを書き足した。写真の一覧は [README-GT3.md](README-GT3.md)（正面・真横・真後ろ）と [EXTRA-VIEWS-GT3.md](EXTRA-VIEWS-GT3.md)（斜め・高い位置・真上・細部）、機械可読版は [references-gt3.json](references-gt3.json)。作り直しの指示は [REBUILD-PROMPT-GT3.md](REBUILD-PROMPT-GT3.md)（Codex 版は [REBUILD-PROMPT-CODEX-GT3.md](REBUILD-PROMPT-CODEX-GT3.md)）。
+2026-12-21 作成。観戦用 GT3 クラスの5車種（内部の id は crest・flare・ridge・mesa・ion）の3Dモデルを実車に合わせて作り直すときの、写真から位置と寸法を測る手順。ロードカー用の [../MEASURE-ROAD.md](../MEASURE-ROAD.md) を土台にして、GT3 で違うところを書き足した。写真の一覧は [README-GT3.md](README-GT3.md)（正面・真横・真後ろ）と [EXTRA-VIEWS-GT3.md](EXTRA-VIEWS-GT3.md)（斜め・高い位置・真上・細部）、機械可読版は [references-gt3.json](references-gt3.json)。作り直しの指示は [REBUILD-PROMPT-GT3.md](REBUILD-PROMPT-GT3.md)（Claude Code・Codex など共通の1本）。
 
 この手順は、ロードカーと同じ測定の仕組みを使う。
 

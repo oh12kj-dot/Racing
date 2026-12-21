@@ -6,8 +6,7 @@
 
 - [EXTRA-VIEWS-GT3.md](EXTRA-VIEWS-GT3.md)：斜め・高い位置・真上・細部の追加写真。形の合否判定には使わない。
 - [MEASURE-GT3.md](MEASURE-GT3.md)：GT3 向けの測り方。ロードカーの [../MEASURE-ROAD.md](../MEASURE-ROAD.md) を土台に、ウイング・ディフューザー・カナード・ワイドフェンダー・リバリーとゼッケンの扱い、BoP で変わる部品、公式寸法が少ないときの縮尺を足したもの。
-- [REBUILD-PROMPT-GT3.md](REBUILD-PROMPT-GT3.md)：KJPC の Claude Code に渡す作り直しのプロンプト。
-- [REBUILD-PROMPT-CODEX-GT3.md](REBUILD-PROMPT-CODEX-GT3.md)：同じプロンプトの Codex 版（Design Contract を Codex が書いて KJ の確認を取る形）。
+- [REBUILD-PROMPT-GT3.md](REBUILD-PROMPT-GT3.md)：KJPC のコーディング用 AI（Claude Code、Codex など、どれでも同じ1本）に渡す作り直しのプロンプト。Design Contract を AI が書いて KJ の確認を取ってからコードを変える形。
 
 ## 前提
 
