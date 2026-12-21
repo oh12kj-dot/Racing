@@ -1,6 +1,6 @@
 # TODO.md — 現在実行するタスク
 
-更新: 2026-12-13（push 状態の訂正）／2026-12-09。まず [HANDOFF](HANDOFF.md) を読む。完了した項目は Git（`git show 7d679ff:TODO.md`）。
+更新: 2026-12-21（監査: 既知の失敗テストを登録）／2026-12-13（push 状態の訂正）／2026-12-09。まず [HANDOFF](HANDOFF.md) を読む。完了した項目は Git（`git show 7d679ff:TODO.md`）。
 現行フェーズは [PLAN.md の APP1](PLAN.md)（UE5 リアルタイム観戦アプリ、Opus 契約 2026-12-08）。順番は G0（済）→ M1（済）→ M2（済）→ M3（済）→ M4（済）→ M5（済）。
 
 # NEXT SONNET TASK — なし（APP1 は M5 まで合格。次のフェーズはユーザーが決める）
@@ -13,6 +13,16 @@ APP1 の G0〜M5 は合格（2026-12-08、[結果](docs/app1-results.md)、ブ�
 - [x] 1 周目の密集（P3 はユーザー決定 2026-12-09 で不合格のまま受け入れ）: Y1（スタートの譲りを、横から近づく車だけに絞る案）は 2 回不合格で、不採用として既定オフ（43a5804a）。Opus の見直しの結論: P3 の悪化分は、スタートレーンの端で止める処理の角（s≈275 の直線で 19 m/s の上限）と、平行なレーンへの譲りの 2 つが重なったもの。直すには、レーンの形を全体として作り直す必要がある（P1〜P6 を全部やり直し）。P3 は不合格のまま受け入れるか、作り直すかをユーザーが判断する。1 周目の接触の約半分はヘアピンの部分重なりで、BP1 の領域。
 次の候補（ユーザーの判断待ち）:
 - 追い抜き拡張フェーズ（下の「後で」、BP1 から）
+
+## 既知の失敗テスト
+
+監査（2026-12-21）で登録。`CLAUDE.md` の「`cargo test --release` — all tests must pass」は合格条件として変えない。下の失敗は**合格扱いにしていない未解決の課題**で、直すか期待値を見直すまでは「この 1 件を除き全合格」と結果に明記する（基準を黙って緩めない、CLAUDE.md §4）。
+
+- [ ] `crates/sim-session/tests/launch_shoulder.rs` の `paired_handover_keeps_a_real_shoulder_open`（`#[cfg_attr(debug_assertions, ignore = ...)]` のため release でだけ走る。テストの追加は 2026-12-16 の `61e1e63c`、最終変更 `1dcc7db8`）。
+  - 失敗の内容（HANDOFF 2026-12-19 の記録）: `hard contact while releasing car 6 at 1245`。
+  - 記録: HANDOFF では 2026-12-16〜18 の作業は `cargo test --release` 全合格、2026-12-19 以降の 3 件の作業はこの 1 件だけ失敗（変更前の同じ HEAD でも再現、と記録）。どのコミットから失敗するかは未特定。
+  - CI（`.github/workflows/ci.yml`）は `tools/test-fast.py`（`cargo test --release --workspace` と同じテスト）を回すので、このテストも含まれる。CI の現在の結果は未確認。
+  - 次: KJPC で `cargo test --release -p sim-session --test launch_shoulder` の現状を確かめ、原因（挙動の退行か、期待値の古さか）を切り分ける。期待値を変えるなら理由を書いて判断を記録する。
 
 ## APP1 の残り（[PLAN](PLAN.md) の表と受け入れ条件）
 
