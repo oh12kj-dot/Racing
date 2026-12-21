@@ -1,0 +1,4 @@
+source_id,anchor,anchor_mm,px_per_mm,apparent_roll_deg,checks,measured_mm,spec_mm,difference_pct,status,notes
+supra_front,body_width_without_mirrors,1854,0.392674,-0.394,height,1199.8,1293,-7.21,fail_unadjusted,Body-datum roll is an apparent tolerance estimate; shadow obscures exact track-contact centers; track untested.
+supra_side,wheelbase,2470,0.234818,0.000,length|height,4058.5|1279.7,4381|1293,-7.36|-1.03,fail_unadjusted,Perspective uncorrected; do not use for acceptance.
+supra_rear,body_width_without_mirrors,1854,0.415324,0.298,height,1215.5,1293,-5.99,fail_unadjusted,Body-datum roll is an apparent tolerance estimate; shadow obscures exact track-contact centers; track untested.

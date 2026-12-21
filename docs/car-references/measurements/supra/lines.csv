@@ -1,0 +1,10 @@
+view,source_id,line_id,kind,ordered_landmarks,notes
+front,supra_front,seam.hood_front,seam,seam.hood_front.0 seam.hood_front.1 seam.hood_front.2 seam.hood_front.3 seam.hood_front.4,Photo-space trace only; scale not accepted
+front,supra_front,lamp.head_left,lamp,lamp.head_left.0 lamp.head_left.1 lamp.head_left.2 lamp.head_left.3 lamp.head_left.4 lamp.head_left.5,Photo-space trace only; scale not accepted
+front,supra_front,opening.grille,opening,opening.grille.0 opening.grille.1 opening.grille.2 opening.grille.3 opening.grille.4 opening.grille.5,Photo-space trace only; scale not accepted
+side,supra_side,seam.door_outline,seam,seam.door_outline.0 seam.door_outline.1 seam.door_outline.2 seam.door_outline.3 seam.door_outline.4 seam.door_outline.5 seam.door_outline.6 seam.door_outline.7,Photo-space trace only; scale not accepted
+side,supra_side,glass.side,glass,glass.side.0 glass.side.1 glass.side.2 glass.side.3 glass.side.4 glass.side.5 glass.side.6,Photo-space trace only; scale not accepted
+side,supra_side,paint.rocker,paint,paint.rocker.0 paint.rocker.1 paint.rocker.2 paint.rocker.3,Photo-space trace only; scale not accepted
+rear,supra_rear,lamp.tail_left,lamp,lamp.tail_left.0 lamp.tail_left.1 lamp.tail_left.2 lamp.tail_left.3 lamp.tail_left.4 lamp.tail_left.5,Photo-space trace only; scale not accepted
+rear,supra_rear,paint.valance,paint,paint.valance.0 paint.valance.1 paint.valance.2 paint.valance.3 paint.valance.4,Photo-space trace only; scale not accepted
+rear,supra_rear,seam.trunk_lid,seam,seam.trunk_lid.0 seam.trunk_lid.1 seam.trunk_lid.2 seam.trunk_lid.3 seam.trunk_lid.4 seam.trunk_lid.5 seam.trunk_lid.6,Photo-space trace only; scale not accepted

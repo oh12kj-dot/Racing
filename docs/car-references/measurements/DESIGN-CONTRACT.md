@@ -1,6 +1,6 @@
 ﻿# Road Sport 外観再構築 Design Contract
 
-状態：KJ の確認待ち。第1段階の対象は GR Supra（supra）1台。車両別の判定条件は各 notes.md に実装前に記録する。スープラの完了報告後、続行指示を受けてから references.json の順に進む。
+状態：2026-12-21 に KJ が承認。第1段階の対象は GR Supra（supra）1台。車両別の判定条件は各 notes.md に実装前に記録する。スープラの完了報告後、続行指示を受けてから references.json の順に進む。
 
 ## 対象と不変条件
 

@@ -2,8 +2,8 @@
 
 ## Road Sport 実車写真による再構築（2026-12-21）
 
-- 作業ブランチ art/road-supra-reference-rebuild は上流 master 214806c0 起点。指定の写真資料を e79cab2a から取り込み、[Design Contract](docs/car-references/measurements/DESIGN-CONTRACT.md) と [Supra の記録](docs/car-references/measurements/supra/notes.md) を用意した。KJ の設計承認待ち。着手は Supra のみで、残り12台は Supra 完了報告への続行指示待ち。
-- 写真取得は指定配信先の HTTP 403 が残る。取得できた同型同仕様の販売車の候補は純正未確認の付加部品のため計測に不採用。許容誤差の緩和なし。撮影・採点・実装・ビルドは未着手。既存の投影式の検算のみ通過。
+- 作業ブランチ art/road-supra-reference-rebuild は上流 master 214806c0 起点。指定の写真資料を e79cab2a から取り込み、[Design Contract](docs/car-references/measurements/DESIGN-CONTRACT.md) と [Supra の記録](docs/car-references/measurements/supra/notes.md) を用意した。KJ は 2026-12-21 に設計承認済み。着手は Supra のみで、残り12台は Supra 完了報告への続行指示待ち。
+- トヨタ・カナダ公式配信から指定3方向の画像を確保し、目印73点を記録した。未補正の縮尺は3方向とも ±1.0% 基準に未達で、斜め校正・留保写真の確定が次の測定作業。許容誤差の緩和なし。撮影・採点・実装・ビルドは未着手。
 - 容量条件が未解消。build 71.2 GB（上限40 GB）、保持対象外 dist 14件。標準の build 整理後も53.68 GBの見込みで、ピン留め、既存成果物、ライブ作業、復元データを確認して整理範囲を決める必要がある。今回は削除していない。
 
 
