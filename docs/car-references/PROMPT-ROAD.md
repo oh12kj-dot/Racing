@@ -1,6 +1,6 @@
 # ロードカー13車種の3Dモデル外形改善プロンプト
 
-> 2026-12-21：このプロンプトは [REBUILD-PROMPT.md](REBUILD-PROMPT.md)（測りながら作り直す版）に置き換えた。新しく渡すときは REBUILD-PROMPT.md を使う。
+> 2026-12-21：このプロンプトは [REBUILD-PROMPT-ROAD.md](REBUILD-PROMPT-ROAD.md)（測りながら作り直す版）に置き換えた。新しく渡すときは REBUILD-PROMPT-ROAD.md を使う。
 
 このファイルの「プロンプト」の節を、KJPC の Claude Code にそのまま渡す。
 
@@ -11,15 +11,15 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）のロードカー13車�
 
 ## 最初に読むもの
 1. CLAUDE.md と HANDOFF.md。リポジトリの規則（凍結範囲、不変条件、テスト、stop rule）はこのプロンプトより優先する。
-2. docs/car-references/README.md と docs/car-references/references.json。実車の参照写真の一覧で、車種ごとの年式・グレード・市場、視点（正面・真横・真後ろ）ごとの写真の分類、出典URL、写真の番号、注意点が書いてある。master にまだなければ、ブランチ car-references-2026-12-20 から取ってくる。
+2. docs/car-references/README-ROAD.md と docs/car-references/references-road.json。実車の参照写真の一覧で、車種ごとの年式・グレード・市場、視点（正面・真横・真後ろ）ごとの写真の分類、出典URL、写真の番号、注意点が書いてある。master にまだなければ、ブランチ car-references-2026-12-20 から取ってくる。
 
 ## 参照写真の使い方（必ず守る）
-- 写真の使い方は references.json の各視点の class で決まる。
+- 写真の使い方は references-road.json の各視点の class で決まる。
   - outline（輪郭の基準に使える）：形（シルエット）を合わせ、合否の数値を出してよいのはこの写真だけ。
   - detail（細部確認だけ）：ライト・グリル・ダクトの配置や、部品の有無・数の確認にだけ使う。形を合わせたり、合否の数値を出したりするのに使わない。
   - unusable（使えない）：使わない。
 - outline の写真がない視点（views_without_outline_photo）は、形を spec_file の寸法（全長・全幅・全高・ホイールベース・トレッド・タイヤ）だけで合わせる。写真に合わせて輪郭を動かさない。
-- references.json にない写真、CG・レンダリング、別の年式・グレードの写真、改造車の写真は形の基準に使わない。代わりの写真を自分で探して形の基準にしない。例外として、references.json で outline になっている GT-R NISMO の正面と真後ろ（日産の公式画像で、写真ではなくCGの可能性がある）は形の基準に使ってよい。
+- references-road.json にない写真、CG・レンダリング、別の年式・グレードの写真、改造車の写真は形の基準に使わない。代わりの写真を自分で探して形の基準にしない。例外として、references-road.json で outline になっている GT-R NISMO の正面と真後ろ（日産の公式画像で、写真ではなくCGの可能性がある）は形の基準に使ってよい。
 - 各車の identification_caveats と photo_notes を読む。社外品の部品（例：718 の透明サイドマーカー）や、限定車の色・ホイールの違い（例：Z Proto Spec）は形の基準にしない。
 - 写真は著作権があるのでリポジトリに入れない。source_url のページを開き、photo の番号の写真を保存して local_file（target/car-references/ 以下、git 管理外）に置く。ページが消えていて取れないときは、その視点を「写真なし」として notes.md に書き、ほかの写真で代用しない。
 - Edmunds の写真ページが出典のものは、ページで同じファイル名の写真を開き、いちばん大きい版を保存する。
@@ -28,7 +28,7 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）のロードカー13車�
 ## カマロと GT-R の対象グレード（2026-12-21 に変更）
 - カマロは Camaro SS 1LE（2024年、6速MT）、GT-R は GT-R NISMO（2024年モデル）に合わせる。以前の ZL1 1LE と Premium edition には合わせない。
 - この2車種の spec_file（road_camaro_zl1.spec.json と road_gtr.spec.json）は、まだ以前のグレードの値のまま。今回は spec_file を変えず、外形だけを新しいグレードの outline 写真に合わせる。写真の大きさはホイールベース（カマロ 2811mm、GT-R 2780mm。どちらも以前のグレードと同じ）で合わせる。
-- 新しいグレードの全長・全高・トレッド・タイヤは references.json の identification_evidence にある。外形は写真に合わせてよいが、spec_file の数値は変えない。新しいグレードと spec_file で違う寸法（例：カマロの全長 4783mm と spec の 4831mm、GT-R の全長 4700mm と spec の 4710mm）は notes.md に書き、spec_file を直すかどうかは別の作業としてユーザーに聞く。
+- 新しいグレードの全長・全高・トレッド・タイヤは references-road.json の identification_evidence にある。外形は写真に合わせてよいが、spec_file の数値は変えない。新しいグレードと spec_file で違う寸法（例：カマロの全長 4783mm と spec の 4831mm、GT-R の全長 4700mm と spec の 4710mm）は notes.md に書き、spec_file を直すかどうかは別の作業としてユーザーに聞く。
 
 ## 進め方
 - 一度に1車種の1部位だけを直す。部位の例：側面シルエット全体、屋根とガラスの線、ボンネット先端、前バンパー下端、リアウイング、ディフューザー、ライトの外形。

@@ -1,13 +1,15 @@
 # 実車の参照写真一覧（ロードカー13車種）
 
-2026-12-20 作成、2026-12-21 更新（カマロを SS 1LE、GT-R を NISMO に差し替え）。3Dモデルの外形を実車に合わせるときの参照写真と、その使い方の分類。機械可読版は [references.json](references.json)。
+GT3 と F1 の資料は別のフォルダ（gt3/、f1/。それぞれ別の下書きPR）に置き、ファイル名の末尾で区別する（ロードカーは -ROAD）。
+
+2026-12-20 作成、2026-12-21 更新（カマロを SS 1LE、GT-R を NISMO に差し替え）。3Dモデルの外形を実車に合わせるときの参照写真と、その使い方の分類。機械可読版は [references-road.json](references-road.json)。
 
 ## ほかのファイル
 
-- [EXTRA-VIEWS.md](EXTRA-VIEWS.md)：斜め・高い位置・真上・細部の追加写真（133枚、2026-12-21）。形の合否判定には使わず、継ぎ目・塗り分けの3D位置、検証、細部の比率に使う。
-- [MEASURE.md](MEASURE.md)：写真から形・パーツ・塗装の分かれ目・継ぎ目を測る手順（縮尺の決め方、記録先、許容誤差、写真と寸法が食い違ったときの扱い）。
-- [REBUILD-PROMPT.md](REBUILD-PROMPT.md)：KJPC の Claude Code に渡す作り直しのプロンプト。
-- [REBUILD-PROMPT-CODEX.md](REBUILD-PROMPT-CODEX.md)：同じ作り直しのプロンプトの Codex 版（Design Contract を Codex が書いてユーザーの確認を取る形）。
+- [EXTRA-VIEWS-ROAD.md](EXTRA-VIEWS-ROAD.md)：斜め・高い位置・真上・細部の追加写真（133枚、2026-12-21）。形の合否判定には使わず、継ぎ目・塗り分けの3D位置、検証、細部の比率に使う。
+- [MEASURE-ROAD.md](MEASURE-ROAD.md)：写真から形・パーツ・塗装の分かれ目・継ぎ目を測る手順（縮尺の決め方、記録先、許容誤差、写真と寸法が食い違ったときの扱い）。
+- [REBUILD-PROMPT-ROAD.md](REBUILD-PROMPT-ROAD.md)：KJPC の Claude Code に渡す作り直しのプロンプト。
+- [REBUILD-PROMPT-CODEX-ROAD.md](REBUILD-PROMPT-CODEX-ROAD.md)：同じ作り直しのプロンプトの Codex 版（Design Contract を Codex が書いてユーザーの確認を取る形）。
 
 ## 分類
 
