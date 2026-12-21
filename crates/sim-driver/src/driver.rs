@@ -1633,15 +1633,10 @@ impl Driver {
                     yield_is_parallel = result.is_some_and(|(_, id)| {
                         let Some(car) = view.relative_cars(obs.track).find(|c| c.id == id)
                         else { return false };
-                        if !parallel_launch_neighbour(
+                        let abreast = parallel_launch_neighbour(
                             perceived.t, ego_t_dot, v,
                             obs.ego_half_length, obs.ego_half_width, &car,
-                        ) {
-                            return false;
-                        }
-                        // Preserve the original isolated-pair release.
-                        // Extend it only to bodies genuinely abreast: a
-                        // neighbouring car already ahead could still cross.
+                        );
                         let ego_yaw = wrap_angle(perceived.heading_error
                             + obs.trajectory.heading_offset_at(s_p));
                         let ego_extent = crate::traffic_gate::projected_half_extents(
@@ -1650,7 +1645,19 @@ impl Driver {
                         let open_ahead = !view.relative_cars(obs.track).any(|c| {
                             c.id != id && c.ds > 0.0 && c.ds <= v + obs.ego_half_length
                         });
-                        let isolated = (280.0..=345.0).contains(&perceived.s) && open_ahead;
+                        // A car clearly ahead can normally cross. The sole
+                        // start exception is an isolated parallel approach
+                        // with no evidence of longitudinal or lateral closure.
+                        let forward_parallel = open_ahead
+                            && (290.0..=335.0).contains(&perceived.s)
+                            && give_way.is_none()
+                            && parallel_forward_launch_neighbour(
+                                perceived.t, ego_yaw, ego_extent, v, &car,
+                            );
+                        if !(abreast || forward_parallel) {
+                            return false;
+                        }
+                        let isolated = abreast && (280.0..=345.0).contains(&perceived.s) && open_ahead;
                         isolated || (
                             view_fresh && view.is_complete()
                             && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
@@ -1665,8 +1672,8 @@ impl Driver {
                                     return false;
                                 }
                                 let err = perceived.t - lane.lane_t(lane.x(obs.track, s_p));
-                                launch_parallel_sweep_clear(
-                                    v, ego_extent, &car, || view.relative_cars(obs.track), |dt| {
+                                let clear_pair = validate_launch_parallel_sweep(
+                                    v, ego_extent, &car, forward_parallel, || view.relative_cars(obs.track), |dt| {
                                         let at = obs.track.wrap_s(s_p + v * dt);
                                         let held = lane.lane_t(lane.x(obs.track, at)) + err;
                                         // A permitted merge might take us further *away* from the
@@ -1682,7 +1689,15 @@ impl Driver {
                                             lo - extra >= right && hi + extra <= left
                                         }).then_some((lo, hi))
                                     },
-                                )
+                                );
+                                if clear_pair && forward_parallel && obs.sim_tick % 3 == 0
+                                    && std::env::var_os("RACING_TRACE_FORWARD_YIELD").is_some()
+                                {
+                                    eprintln!("FORWARDYIELD,{},{},{:.3},{},{:.3},{:.3},{:.3}",
+                                        obs.sim_tick, obs.ego_id, s_p, car.id,
+                                        car.ds, car.t - perceived.t, interaction.v_safe);
+                                }
+                                clear_pair
                             })
                         )
                     });
@@ -3523,7 +3538,21 @@ fn parallel_launch_neighbour(
         && side.abs() - 1.25 * closing > (half_width + car.half_width + 1.55).max(3.70)
 }
 
-/// Check one second of the held launch lane and a possible permitted merge.
+/// A genuinely forward but widely separated car, with negligible closing.
+fn parallel_forward_launch_neighbour(
+    t: f64, yaw: f64, (length, width): (f64, f64), v: f64,
+    c: &crate::perception::PerceivedCar,
+) -> bool {
+    let (l, w) = crate::traffic_gate::projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+    let closing = v - c.s_dot;
+    let gap = c.ds - length - l;
+    gap > 0.55 && gap <= 0.23 * v
+        && closing.abs() <= 1.65 && gap - 0.9 * closing.max(0.0) > 0.30
+        && (yaw - c.yaw_rel).abs() <= 0.10
+        && (c.t - t).abs() > width + w + 2.20
+}
+
+/// Check one second of the original centre-abreast exception.
 /// The selected start-yield car has actually to overlap our longitudinal
 /// footprint. A vehicle ahead, a converging peer, a blocked route or an
 /// infeasible sweep keeps the original early caution.
@@ -3537,18 +3566,36 @@ fn launch_parallel_sweep_clear<I>(
 where
     I: Iterator<Item = crate::perception::PerceivedCar>,
 {
+    validate_launch_parallel_sweep(speed, (ego_l, ego_w), peer, false, cars, sweep)
+}
+
+fn validate_launch_parallel_sweep<I>(
+    speed: f64,
+    (ego_l, ego_w): (f64, f64),
+    peer: &crate::perception::PerceivedCar,
+    forward_parallel: bool,
+    cars: impl Fn() -> I,
+    sweep: impl Fn(f64) -> Option<(f64, f64)>,
+) -> bool
+where
+    I: Iterator<Item = crate::perception::PerceivedCar>,
+{
     let (peer_l, peer_w) = crate::traffic_gate::projected_half_extents(
         peer.half_length, peer.half_width, peer.yaw_rel,
     );
-    // This exception describes comfort when doors are genuinely alongside,
-    // not just a nose meeting the rear quarter of a car that can still cut in.
-    peer.ds.abs() < 0.75 * ego_l.min(peer_l)
-        && [0.0, 0.25, 0.50, 0.75, 1.0].into_iter().all(|dt| {
+    let horizon: &[f64] = if forward_parallel {
+        &[0.0, 0.25, 0.50, 0.75, 1.0, 1.25, 1.50]
+    } else {
+        &[0.0, 0.25, 0.50, 0.75, 1.0]
+    };
+    let extra = if forward_parallel { 1.50 } else { 0.70 };
+    (forward_parallel || peer.ds.abs() < 0.75 * ego_l.min(peer_l))
+        && horizon.iter().copied().all(|dt| {
             let Some((lo, hi)) = sweep(dt) else {
                 return false;
             };
             let separated = |t: f64, reach: f64| t < lo - reach || t > hi + reach;
-            separated(peer.t + peer.t_dot * dt, ego_w + peer_w + 0.70)
+            separated(peer.t + peer.t_dot * dt, ego_w + peer_w + extra)
                 && !cars().filter(|c| c.id != peer.id).any(|c| {
                     let (l, w) = crate::traffic_gate::projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
                     let ds = c.ds + (c.s_dot - speed) * dt;
