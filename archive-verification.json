@@ -1,0 +1,63 @@
+{
+  "candidate": "0e34794df8edce168369078d897af504adf3b604",
+  "archive": "C:\\Users\\oh12k\\racing-weather-damage-8e5a1e0e\\target\\app1\\package_Shipping_c9cd5f215d874a0ea29b77483bc8cb20\\Windows",
+  "installed": "8e5a1e0e295fc92cc935c1fcfdf063ecd519d8a4",
+  "local_master": "8e5a1e0e295fc92cc935c1fcfdf063ecd519d8a4",
+  "remote_master": "307764ad84fbbb3e1355c6bc2e985b831a0ab193",
+  "shortcut_target": "C:\\AI\\App_Dev\\Racing\\dist\\RaceSpectator\\RaceSpectator.exe",
+  "shortcut_arguments": "-SimAppVenueWalls",
+  "menu_cases": 15,
+  "audio_files_exact": 3007,
+  "files": [
+    {
+      "file": "RaceSpectator.exe",
+      "bytes": 171520,
+      "sha256": "8B4B69A0F20B78201A6D8F0C8A5D88DB74B6431729743B18E52FBBF8DFDAB786"
+    },
+    {
+      "file": "RaceSpectator/Binaries/Win64/RaceSpectator-Win64-Shipping.exe",
+      "bytes": 170486272,
+      "sha256": "BFC47C695C53CD13806A4F8B33E7786BFE188E5F6B05932B377A16AA1C0D3826"
+    },
+    {
+      "file": "RaceSpectator/Binaries/Win64/sim_ffi.dll",
+      "bytes": 1741824,
+      "sha256": "6B5CDAA59EAF6FC435CCE2ADCB057CFE153679CBBDE6F24C1B693DB7DE7C1755"
+    },
+    {
+      "file": "RaceSpectator/SimAssets/Audio/speech-manifest.json",
+      "bytes": 1558284,
+      "sha256": "198D109D3A7A6410E0A99E3073F5A6D3E03C1C1B122F373591EC28197873BE5F"
+    },
+    {
+      "file": "SOURCE_COMMIT.txt",
+      "bytes": 42,
+      "sha256": "BC58C005014F038DA319CB9C39BB5423214DE348F00ACD99CB5EB9116C7F553F"
+    },
+    {
+      "file": "RaceSpectator/Content/Paks/global.ucas",
+      "bytes": 3208416,
+      "sha256": "BF98D9DEEFAC823100C892B48E24D59CC59266E7BC66562551EC929B5453F349"
+    },
+    {
+      "file": "RaceSpectator/Content/Paks/global.utoc",
+      "bytes": 782,
+      "sha256": "9E66888392E6D06D749E4E9B9EC7776C2B7FF7ED77E37BFAB662256F3E83427A"
+    },
+    {
+      "file": "RaceSpectator/Content/Paks/RaceSpectator-Windows.pak",
+      "bytes": 11332967,
+      "sha256": "2297EEF65D2D1B76334DEA12286273E5F88E14F8200A23E8158816E286C24695"
+    },
+    {
+      "file": "RaceSpectator/Content/Paks/RaceSpectator-Windows.ucas",
+      "bytes": 282702832,
+      "sha256": "30C2009A26752B77AF262D3E5A0787AC1F785C36C44B65B3C5D4DC7540C44FF1"
+    },
+    {
+      "file": "RaceSpectator/Content/Paks/RaceSpectator-Windows.utoc",
+      "bytes": 310627,
+      "sha256": "B7BA10F67F3550A68A2568398155622CEC000B3958712D27FDA2539D14FC0E26"
+    }
+  ]
+}

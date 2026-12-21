@@ -1,0 +1,45 @@
+**********************
+PowerShell transcript start
+Start time: 20261219103300
+Username: KJPC\oh12k
+RunAs User: KJPC\oh12k
+Configuration Name: 
+Machine: KJPC (Microsoft Windows NT 10.0.26300.0)
+Host Application: C:\Program Files\WindowsApps\OpenAI.CodexPrimaryRuntime.v26-1123-915-0_26.1123.915.0_x64__3k8sg7r9htsxt\dependencies\native\powershell\pwsh.dll -Command & 'C:\Users\oh12k\racing-weather-damage-native-0e34794d\release-atomic-0e34794d.ps1' -CommitRelease
+Process ID: 568
+PSVersion: 7.6.9
+PSEdition: Core
+GitCommitId: 7.6.9
+OS: Microsoft Windows 10.0.26300
+Platform: Win32NT
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1, 6.0, 7.0
+PSRemotingProtocolVersion: 2.4
+SerializationVersion: 1.1.0.1
+WSManStackVersion: 3.0
+**********************
+Transcript started, output file is C:\Users\oh12k\racing-weather-damage-native-0e34794d\install-20261219-103259\release-transcript.txt
+
+menu=pass input=key requested=8 setup_laps=8 hud=LAP 1 / 8 weather=wet matching_tyres=24 damage=on formula=AX-26 grid=24
+Updating 8e5a1e0e..0e34794d
+Fast-forward
+ crates/sim-core/src/consumables.rs                |   3 +-
+ crates/sim-core/src/world.rs                      |  59 ++++
+ crates/sim-ffi/include/sim_ffi.h                  |   3 +-
+ crates/sim-ffi/src/lib.rs                         |  71 ++++-
+ crates/sim-session/src/lib.rs                     |  12 +-
+ docs/spectator-all-class-weather.md               |  82 ++++++
+ tools/ue_build/app_race_check.py                  |  50 +++-
+ tools/ue_build/test_start_menu_layout.ps1         |  22 +-
+ ue/Source/RaceSpectator/RaceBroadcastIntro.cpp    |   4 +-
+ ue/Source/RaceSpectator/RaceSpectatorGameMode.cpp |  26 +-
+ ue/Source/RaceSpectator/RaceStartMenu.cpp         | 316 ++++++++++++----------
+ ue/Source/RaceSpectator/RaceStartMenu.h           |  21 +-
+ ue/Source/RaceSpectator/RaceWetVisuals.cpp        |  17 +-
+ ue/Source/RaceSpectator/RaceWetVisuals.h          |   3 +-
+ 14 files changed, 487 insertions(+), 202 deletions(-)
+ create mode 100644 docs/spectator-all-class-weather.md
+RELEASE_OK 0e34794df8edce168369078d897af504adf3b604 C:\Users\oh12k\racing-weather-damage-native-0e34794d\install-20261219-103259
+**********************
+PowerShell transcript end
+End time: 20261219103340
+**********************

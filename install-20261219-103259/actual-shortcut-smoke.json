@@ -1,0 +1,7 @@
+{
+  "pid": 36712,
+  "image": "C:\\AI\\App_Dev\\Racing\\dist\\RaceSpectator\\RaceSpectator\\Binaries\\Win64\\RaceSpectator-Win64-Shipping.exe",
+  "window_title": "RaceSpectator  ",
+  "responsive": true,
+  "argument": "-SimAppVenueWalls"
+}

@@ -1,0 +1,87 @@
+**********************
+PowerShell transcript start
+Start time: 20261219100909
+Username: KJPC\oh12k
+RunAs User: KJPC\oh12k
+Configuration Name: 
+Machine: KJPC (Microsoft Windows NT 10.0.26300.0)
+Host Application: C:\Program Files\WindowsApps\OpenAI.CodexPrimaryRuntime.v26-1123-915-0_26.1123.915.0_x64__3k8sg7r9htsxt\dependencies\native\powershell\pwsh.dll -Command $ErrorActionPreference='Stop'
+$base='8e5a1e0e295fc92cc935c1fcfdf063ecd519d8a4'
+$head='0e34794df8edce168369078d897af504adf3b604'
+$stamp='C:/AI/App_Dev/Racing/dist/RaceSpectator/SOURCE_COMMIT.txt'
+$out='C:/Users/oh12k/racing-weather-damage-native-0e34794d'
+$engine='C:/Program Files/Epic Games/UE_5.8'
+function Check-Lane {
+  $active=Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^(UnrealEditor.*|RaceSpectator.*|UbaAgent|cl|rustc|cargo|link|MSBuild)\.exe$' -or ($_.Name -eq 'dotnet.exe' -and $_.CommandLine -match 'AutomationTool|UnrealBuildTool') }
+  $sys=Get-CimInstance Win32_OperatingSystem
+  $g=(nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv,noheader,nounits | Select-Object -First 1) -split ','
+  "lane $(Get-Date -Format HH:mm:ss): GPU=$($g -join ',') RAM=$([Math]::Round($sys.FreePhysicalMemory/1MB,2)) commit=$([Math]::Round($sys.FreeVirtualMemory/1MB,2))"
+  if($active){$active|Select-Object Name,ProcessId;throw 'Competing process active; QA halted before starting next phase'}
+  if([int]$g[0] -ge 8 -or [int]$g[1] -ge 2048 -or $sys.FreePhysicalMemory -lt 10MB -or $sys.FreeVirtualMemory -lt 12MB){throw 'Insufficient independent QA headroom'}
+}
+if((git rev-parse HEAD).Trim() -ne $head -or @(git status --porcelain).Count){throw 'Candidate changed or dirty'}
+if((Get-Content $stamp -Raw).Trim() -ne $base){throw 'Installed baseline moved'}
+if(Test-Path $out){throw 'Evidence directory already exists'}
+New-Item -Type Directory -Path $out | Out-Null
+Start-Transcript -Path "$out/native-transcript.txt"
+try {
+  Check-Lane
+  $env:RACE_SPEECH_ASSETS='C:/AI/tools/chatterbox/bank-3000-mxf'
+  if((Get-FileHash "$env:RACE_SPEECH_ASSETS/speech-manifest.json").Hash -ne '198D109D3A7A6410E0A99E3073F5A6D3E03C1C1B122F373591EC28197873BE5F'){throw 'Speech manifest moved'}
+  "Cargo release started $(Get-Date -Format HH:mm:ss)"
+  cargo build --release --locked --offline -j 2 -p sim-ffi
+  if($LASTEXITCODE){throw "cargo failed: $LASTEXITCODE"}
+  Check-Lane
+  "UBT Shipping (2 actions max) started $(Get-Date -Format HH:mm:ss)"
+  powershell -NoProfile -ExecutionPolicy Bypass -File tools/ue_build/build_app.ps1 -Target RaceSpectator -Config Shipping -EngineDir $engine -ExtraArgs '-CompilerVersion=14.44.35227 -MaxParallelActions=2'
+  if($LASTEXITCODE){throw "Shipping UBT failed: $LASTEXITCODE"}
+  Check-Lane
+  if((Get-Content $stamp -Raw).Trim() -ne $base){throw 'Installed baseline moved before cook'}
+  "UAT BuildCookRun -NoMirror started $(Get-Date -Format HH:mm:ss)"
+  powershell -NoProfile -ExecutionPolicy Bypass -File tools/ue_build/package_app.ps1 -Config Shipping -NoMirror -EngineDir $engine
+  if($LASTEXITCODE){throw "Packaging failed: $LASTEXITCODE"}
+  $p=@(Get-ChildItem target/app1 -Directory -Filter package_Shipping_* | Where-Object { $s=Join-Path $_.FullName 'Windows/SOURCE_COMMIT.txt'; (Test-Path $s) -and (Get-Content $s -Raw).Trim() -eq $head })
+  if($p.Count -ne 1){throw "Expected one marked exact package, found $($p.Count)"}
+  $package=Join-Path $p[0].FullName Windows
+  Set-Content "$out/package.txt" $package
+  Check-Lane
+  "Packaged native menu QA started $(Get-Date -Format HH:mm:ss)"
+  powershell -NoProfile -ExecutionPolicy Bypass -File tools/ue_build/test_start_menu_layout.ps1 -Package $package -Out "$out/menu" -ExpectedRoadFamilies 13
+  if($LASTEXITCODE){throw "15 native menu cases did not pass: $LASTEXITCODE"}
+  if(@(Get-ChildItem "$out/menu" -File -Filter '*.txt').Count -ne 15){throw 'Native menu evidence incomplete'}
+  "All 15 native menu cases passed"
+} finally {
+  "Installed shortcut target package marker: $((Get-Content $stamp -Raw).Trim())"
+  Stop-Transcript
+}
+
+Process ID: 27948
+PSVersion: 7.6.9
+PSEdition: Core
+GitCommitId: 7.6.9
+OS: Microsoft Windows 10.0.26300
+Platform: Win32NT
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1, 6.0, 7.0
+PSRemotingProtocolVersion: 2.4
+SerializationVersion: 1.1.0.1
+WSManStackVersion: 3.0
+**********************
+Transcript started, output file is C:/Users/oh12k/racing-weather-damage-native-0e34794d/native-transcript.txt
+lane 10:09:09: GPU=2, 1058 RAM=20.32 commit=18.9
+Cargo release started 10:09:09
+
+lane 10:09:33: GPU=0, 1058 RAM=20.31 commit=18.9
+UBT Shipping (2 actions max) started 10:09:33
+
+lane 10:12:31: GPU=0, 1058 RAM=20.3 commit=18.92
+UAT BuildCookRun -NoMirror started 10:12:31
+
+lane 10:15:18: GPU=2, 1059 RAM=19.68 commit=18.81
+Packaged native menu QA started 10:15:18
+
+All 15 native menu cases passed
+Installed shortcut target package marker: 8e5a1e0e295fc92cc935c1fcfdf063ecd519d8a4
+**********************
+PowerShell transcript end
+End time: 20261219101804
+**********************

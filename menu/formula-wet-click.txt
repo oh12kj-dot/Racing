@@ -1,0 +1,1 @@
+menu=pass input=click requested=5 setup_laps=5 hud=LAP 1 / 5 weather=wet matching_tyres=24 damage=off formula=AX-26 grid=24
