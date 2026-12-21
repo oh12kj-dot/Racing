@@ -7,6 +7,28 @@
 - [MEASURE-F1.md](MEASURE-F1.md)：F1 用の測り方。共通の手順は [../MEASURE-ROAD.md](../MEASURE-ROAD.md) に従い、F1 で違うところ（縮尺の決め方、可動翼、タイヤのたわみ、部位の名前、塗り分けの扱い、許容誤差）だけを書いた。
 - [REBUILD-PROMPT-F1.md](REBUILD-PROMPT-F1.md)：KJPC のコーディング用 AI（Claude Code、Codex など、どれでも同じ1本）に渡す作り直しのプロンプト。Design Contract を AI が書いて KJ の確認を取ってからコードを変える形。
 
+## 実在のチームへの置き換え（2026-12-21 の KJ の指示）
+
+24台を、2026 年の実在の11チームの車に置き換える。0〜21番を11チームに2台ずつ、22・23番は架空の AX-26 のまま残す案（KJ が決める）。全チームとも 2026年イギリスGP の仕様に合わせる。割り当て、イギリスGP で各チームが届け出た更新、写真の集め方、名前・配色・ロゴの決まりは [MEASURE-F1.md](MEASURE-F1.md) の11節、機械可読版は [references-f1.json](references-f1.json) の `teams`。
+
+| 番号 | チーム | 車 |
+|---|---|---|
+| 0・1 | McLaren | MCL40 |
+| 2・3 | Mercedes | F1 W17 |
+| 4・5 | Red Bull Racing | RB22 |
+| 6・7 | Ferrari | SF-26 |
+| 8・9 | Williams | FW48 |
+| 10・11 | Racing Bulls | VCARB 03 |
+| 12・13 | Aston Martin | AMR26 |
+| 14・15 | Haas | VF-26 |
+| 16・17 | Audi | R26 |
+| 18・19 | Alpine | A526 |
+| 20・21 | Cadillac | MAC-26 |
+| 22・23 | AX-26（架空のまま） | — |
+
+- 写真を集めてあるのは Mercedes だけ（下の一覧）。ほかの10チームの写真は、作業する AI が MEASURE-F1.md の11.2 に従って集め、このファイルと references-f1.json に足す。
+- チーム名・車名・チームの基本の配色・チームのロゴを付ける。スポンサーのロゴと文字、実在のドライバー名は付けない。下の「写真の扱い」の「塗装はまねない」は、置き換え前の決まり。置き換え後は MEASURE-F1.md の11.3 に従う。
+
 ## ゲーム内の F1 の車
 
 - Formula クラスは 24 台で、全車が同じ車体（AX-26、架空の単座車）。違うのは塗装の色（`FFormulaGrid::Bind` に渡す Paint）と、ノーズのゼッケンだけ。
@@ -14,7 +36,7 @@
 - 車体は Blender ではなく、`ue/Source/RaceSpectator/FormulaGrid.cpp` の C++ で、手続き的にメッシュを組み立てている（`Chassis`、`Wing`、`Suspension`、`Cockpit`、`MakeWheel`、`Controls`）。
 - 設計の経緯：[docs/formula-sprint.md](../../formula-sprint.md) と [docs/formula-art.md](../../formula-art.md)。FIA の 2026 年規則（全幅 1.90 m、ホイールベース 3.40 m、18 インチ）に合わせた架空車で、形はメルセデス W17 の写真（2026年イギリスGP）を見て作られた。公式車・チーム・ロゴの複製ではない、という方針。
 
-## 形の基準にする実車（提案）
+## Mercedes（F1 W17）の仕様の範囲（置き換え前は、AX-26 全車の形の基準だった）
 
 **Mercedes-AMG F1 W17 E Performance（2026年）、オーストリアGP〜イギリスGP の仕様**に合わせることを提案する。
 

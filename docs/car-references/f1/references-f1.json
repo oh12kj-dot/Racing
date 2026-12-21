@@ -39,7 +39,7 @@
  "cars": [
   {
    "id": "ax26",
-   "name": "Formula AX-26（架空の単座車、24台同じ車体）",
+   "name": "Mercedes-AMG F1 W17 E Performance（チーム mercedes の参照。以前は AX-26 全車の形の基準）",
    "spec_file": "assets/vehicles/formula_x.spec.json",
    "model_code": "ue/Source/RaceSpectator/FormulaGrid.cpp",
    "reference_car": "Mercedes-AMG F1 W17 E Performance（2026年）",
@@ -332,7 +332,158 @@
      "what": "メルセデス公式イギリスGP ギャラリーの人だけの写真（M612773 ほか13枚）",
      "reason": "車が写っていない。"
     }
-   ]
+   ],
+   "team_id": "mercedes"
+  }
+ ],
+ "teams_note": "2026-12-21 KJ の指示で、Formula の24台を実在のチームに置き換える。2026年の11チーム×2台＝22台を0〜21番に入れ、22・23番は架空の AX-26 のまま残す案（KJ が決める）。チームの並びは FIA の British GP Car Presentation Submissions の順。チーム名は短い名前（タイトルスポンサー名を除く）を使う。ドライバー名は架空のまま（KJ が決める）。",
+ "teams_source": {
+  "fia_british_gp_submissions": "https://www.fia.com/system/files/decision-document/2026_british_grand_prix_-_car_presentation_submissions.pdf",
+  "chassis_names": "https://www.planetf1.com/news/f1-2026-cars-chassis-names"
+ },
+ "teams": [
+  {
+   "id": "mclaren",
+   "display_name": "McLaren",
+   "fia_entry_name_british_gp": "McLaren Mastercard F1 Team",
+   "chassis": "MCL40",
+   "default_slots": [
+    0,
+    1
+   ],
+   "british_gp_2026_updates": "前のブレーキダクト（フロントコーナー）、フロアボードとフロアの小物",
+   "spec": "2026年イギリスGP（2026-07-03〜05）の仕様。オーストリアGP（2026-06-26〜28）の写真は、イギリスGP で更新した部位以外に使ってよい。",
+   "references": "to_collect（作業する AI が MEASURE-F1.md の11節に従って集める）"
+  },
+  {
+   "id": "mercedes",
+   "display_name": "Mercedes",
+   "fia_entry_name_british_gp": "Mercedes-AMG PETRONAS F1 Team",
+   "chassis": "F1 W17",
+   "default_slots": [
+    2,
+    3
+   ],
+   "british_gp_2026_updates": "なし",
+   "spec": "2026年イギリスGP（2026-07-03〜05）の仕様。オーストリアGP（2026-06-26〜28）の写真は、イギリスGP で更新した部位以外に使ってよい。",
+   "references": "collected（このファイルの cars[0]。W17）"
+  },
+  {
+   "id": "red_bull",
+   "display_name": "Red Bull Racing",
+   "fia_entry_name_british_gp": "Oracle Red Bull Racing",
+   "chassis": "RB22",
+   "default_slots": [
+    4,
+    5
+   ],
+   "british_gp_2026_updates": "後輪まわりのウイングレット（枚数を変更）",
+   "spec": "2026年イギリスGP（2026-07-03〜05）の仕様。オーストリアGP（2026-06-26〜28）の写真は、イギリスGP で更新した部位以外に使ってよい。",
+   "references": "to_collect（作業する AI が MEASURE-F1.md の11節に従って集める）"
+  },
+  {
+   "id": "ferrari",
+   "display_name": "Ferrari",
+   "fia_entry_name_british_gp": "SCUDERIA FERRARI HP",
+   "chassis": "SF-26",
+   "default_slots": [
+    6,
+    7
+   ],
+   "british_gp_2026_updates": "後ろのコーナー（冷却の吸気・排気を大きく、下のデフレクター、後ろ向きのウイングレット）",
+   "spec": "2026年イギリスGP（2026-07-03〜05）の仕様。オーストリアGP（2026-06-26〜28）の写真は、イギリスGP で更新した部位以外に使ってよい。",
+   "references": "to_collect（作業する AI が MEASURE-F1.md の11節に従って集める）"
+  },
+  {
+   "id": "williams",
+   "display_name": "Williams",
+   "fia_entry_name_british_gp": "Williams",
+   "chassis": "FW48",
+   "default_slots": [
+    8,
+    9
+   ],
+   "british_gp_2026_updates": "フロントウイング（翼の断面とエンドプレートの面）",
+   "spec": "2026年イギリスGP（2026-07-03〜05）の仕様。オーストリアGP（2026-06-26〜28）の写真は、イギリスGP で更新した部位以外に使ってよい。",
+   "references": "to_collect（作業する AI が MEASURE-F1.md の11節に従って集める）"
+  },
+  {
+   "id": "racing_bulls",
+   "display_name": "Racing Bulls",
+   "fia_entry_name_british_gp": "Visa Cash App Racing Bulls",
+   "chassis": "VCARB 03",
+   "default_slots": [
+    10,
+    11
+   ],
+   "british_gp_2026_updates": "フロアの縁とディフューザー、後ろのコーナーの前向きのデフレクター",
+   "spec": "2026年イギリスGP（2026-07-03〜05）の仕様。オーストリアGP（2026-06-26〜28）の写真は、イギリスGP で更新した部位以外に使ってよい。",
+   "references": "to_collect（作業する AI が MEASURE-F1.md の11節に従って集める）"
+  },
+  {
+   "id": "aston_martin",
+   "display_name": "Aston Martin",
+   "fia_entry_name_british_gp": "Aston Martin Aramco F1 Team",
+   "chassis": "AMR26",
+   "default_slots": [
+    12,
+    13
+   ],
+   "british_gp_2026_updates": "なし",
+   "spec": "2026年イギリスGP（2026-07-03〜05）の仕様。オーストリアGP（2026-06-26〜28）の写真は、イギリスGP で更新した部位以外に使ってよい。",
+   "references": "to_collect（作業する AI が MEASURE-F1.md の11節に従って集める）"
+  },
+  {
+   "id": "haas",
+   "display_name": "Haas",
+   "fia_entry_name_british_gp": "TGR HAAS F1 TEAM",
+   "chassis": "VF-26",
+   "default_slots": [
+    14,
+    15
+   ],
+   "british_gp_2026_updates": "リアウイング（翼の断面とフラップ）、リアウイングのエンドプレート（局所的な出っ張り）",
+   "spec": "2026年イギリスGP（2026-07-03〜05）の仕様。オーストリアGP（2026-06-26〜28）の写真は、イギリスGP で更新した部位以外に使ってよい。",
+   "references": "to_collect（作業する AI が MEASURE-F1.md の11節に従って集める）"
+  },
+  {
+   "id": "audi",
+   "display_name": "Audi",
+   "fia_entry_name_british_gp": "Audi Revolut F1 Team",
+   "chassis": "R26",
+   "default_slots": [
+    16,
+    17
+   ],
+   "british_gp_2026_updates": "なし",
+   "spec": "2026年イギリスGP（2026-07-03〜05）の仕様。オーストリアGP（2026-06-26〜28）の写真は、イギリスGP で更新した部位以外に使ってよい。",
+   "references": "to_collect（作業する AI が MEASURE-F1.md の11節に従って集める）"
+  },
+  {
+   "id": "alpine",
+   "display_name": "Alpine",
+   "fia_entry_name_british_gp": "BWT Alpine F1 Team",
+   "chassis": "A526",
+   "default_slots": [
+    18,
+    19
+   ],
+   "british_gp_2026_updates": "なし",
+   "spec": "2026年イギリスGP（2026-07-03〜05）の仕様。オーストリアGP（2026-06-26〜28）の写真は、イギリスGP で更新した部位以外に使ってよい。",
+   "references": "to_collect（作業する AI が MEASURE-F1.md の11節に従って集める）"
+  },
+  {
+   "id": "cadillac",
+   "display_name": "Cadillac",
+   "fia_entry_name_british_gp": "Cadillac",
+   "chassis": "MAC-26",
+   "default_slots": [
+    20,
+    21
+   ],
+   "british_gp_2026_updates": "なし",
+   "spec": "2026年イギリスGP（2026-07-03〜05）の仕様。オーストリアGP（2026-06-26〜28）の写真は、イギリスGP で更新した部位以外に使ってよい。",
+   "references": "to_collect（作業する AI が MEASURE-F1.md の11節に従って集める）"
   }
  ]
 }
