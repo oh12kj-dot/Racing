@@ -97,15 +97,15 @@
       "spec_file": "assets/vehicles/road_mustang.spec.json",
       "year_grade_market": "米国仕様 Mustang GT ファストバック、6速MT、GTパフォーマンスパッケージ＋アクティブバルブ排気付き、2024年モデル以降",
       "identification_caveats": "GTとGT Premiumは数値で区別できない。トレッド1588/1643mmは2026年版公式値（62.4/64.9in＝1585/1648mm）と数mm違い、リポジトリは2024年版を出典にしている。重量1736kgは公式MT 3,731lb（約1692kg）より重く、装備込みの推定値と思われる。",
-      "photo_notes": "前と横：Edmunds の写真ページ（メーカー提供の公式写真をまとめたもの）に載ったフォードの2024年 Mustang GT Premium 公式写真、ファイル名 f_oem_1・s_oem_1。後ろ：cars.com「2024 Ford Mustang Up Close」の写真（cars.com がスタジオで撮った2024年 Mustang GT、高いウイング付き）、ファイル名 14-exterior-rear。 前と横の出典は https://www.edmunds.com/ford/mustang/2024/pictures 。後ろの出典は https://cars.com/articles/2024-ford-mustang-up-close-if-this-is-the-last-one-its-surely-the-best-one-456933 。以前の版で載せた販売店のスマホ写真は置き換えた。",
+      "photo_notes": "前と後ろ：cars.com「2024 Ford Mustang Up Close」の写真（cars.com がスタジオで撮った2024年 Mustang GT、パフォーマンスパッケージ付き）、外装ギャラリーの写真 2/18 とファイル名 14-exterior-rear。横：Edmunds の写真ページ（メーカー提供の公式写真をまとめたもの）に載ったフォードの2024年 Mustang GT Premium 公式写真、ファイル名 s_oem_1。 前と後ろの出典は https://cars.com/articles/2024-ford-mustang-up-close-if-this-is-the-last-one-its-surely-the-best-one-456933 。横の出典は https://www.edmunds.com/ford/mustang/2024/pictures 。以前の版の正面（暗い背景で逆光、ライトが光っている公式写真）は置き換えた。",
       "views": {
         "front": {
           "class": "outline",
           "class_ja": "輪郭の基準に使える",
-          "reason": "フォードの公式写真（2024年 GT Premium）。正対・望遠で撮っている。逆光で下側が暗く、バンパー下端の線は読み取りにくい。",
-          "source": "Edmunds の写真ページ（メーカー提供の公式写真） Ford 2024 Mustang",
-          "source_url": "https://www.edmunds.com/ford/mustang/2024/pictures",
-          "photo": "ファイル名 2024_ford_mustang_coupe_gt-premium_f_oem_1",
+          "reason": "cars.com がスタジオで撮った実車写真（2024年 Mustang GT、パフォーマンスパッケージ付き）。明るい背景で真正面から撮っていて、車全体とバンパー下端まで写っている。少し高めからなのでボンネットが見え、デイライトが点いている。",
+          "source": "cars.com「2024 Ford Mustang Up Close」の写真（cars.com の撮影）",
+          "source_url": "https://cars.com/articles/2024-ford-mustang-up-close-if-this-is-the-last-one-its-surely-the-best-one-456933",
+          "photo": "外装ギャラリーの写真 2/18",
           "local_file": "target/car-references/mustang_front.jpg"
         },
         "side": {
