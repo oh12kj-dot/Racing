@@ -11,8 +11,8 @@ const HEADING_OFFSET_DIFF_M: f64 = 1.0;
 
 /// 走行軌跡の種類。`ARCHITECTURE.md` §4 の列挙に一致させる。
 ///
-/// 本タスク（TASK-2-1）で生成できるのは [`TrajectoryKind::Reference`] のみ。
-/// 残りは形式を後から変えないための予約。
+/// [`TrajectoryKind::Reference`] は [`Trajectory::reference`] が、[`TrajectoryKind::PitIn`] は
+/// [`Trajectory::derived`] が生成する。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrajectoryKind {
     /// 基準走行ライン（フリーエア）。
