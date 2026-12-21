@@ -26,6 +26,7 @@
 #include "Engine/Engine.h"
 #include <limits>
 #include "Engine/GameViewportClient.h"
+#include "Engine/LocalPlayer.h"
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/GameUserSettings.h"
 #include "Engine/StaticMesh.h"
@@ -52,6 +53,7 @@
 #include "GenericPlatform/GenericApplication.h"
 #include "Widgets/SWindow.h"
 #include "SceneViewExtension.h"
+#include "SceneView.h"
 #include "DynamicResolutionState.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
@@ -63,6 +65,7 @@
 #include "Components/PointLightComponent.h"
 #include "Components/LightComponent.h"
 #include "Components/SkyLightComponent.h"
+#include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/SkyLight.h"
@@ -959,7 +962,7 @@ void ARaceSpectatorGameMode::GarageBegin()
         bGarageAuto = false;
         if (Director) Director->SetManual(DriveSlot, ECamKind::Chase, 0.);
     }
-    if (auto* World=GetWorld(); World && World->GetGameViewport() && !GarageOverlay)
+    if (auto* World=GetWorld(); World && World->GetGameViewport() && !GarageOverlay && !GaragePhotoCamera.bEnabled)
     {
         SAssignNew(GarageOverlay, SRaceGarageOverlay,
             TFunction<FText()>([this]() { return GarageTitle(); }),
@@ -1061,7 +1064,7 @@ void ARaceSpectatorGameMode::GarageCyclePaint()
 
 void ARaceSpectatorGameMode::GarageStep(int32 Delta)
 {
-    if (!bGarage || bTestDrive || SettingsPanel || GarageSlots.IsEmpty()) return;
+    if (!bGarage || bTestDrive || SettingsPanel || GarageSlots.IsEmpty() || GaragePhotoCamera.bEnabled) return;
     const int32 Count = GarageSlots.Num();
     GarageIndex = ((GarageIndex + Delta) % Count + Count) % Count;
     GarageSubject();
@@ -1227,7 +1230,11 @@ void ARaceSpectatorGameMode::GarageSetStudio(bool bOn)
             for (const FVector& V : {A, B, C, D}) Shell.Vertex(V, N, Col);
             Shell.Tri(F, F+1, F+2); Shell.Tri(F, F+2, F+3);
         };
-        const FColor Floor(150,152,156,74), Wall(96,99,104,74), Ceil(118,120,124,74), Band(38,40,44,74);
+        const bool bPhoto = GaragePhotoCamera.bEnabled;
+        const FColor Floor = bPhoto ? FColor(184,184,184,74) : FColor(150,152,156,74);
+        const FColor Wall = bPhoto ? Floor : FColor(96,99,104,74);
+        const FColor Ceil = bPhoto ? Floor : FColor(118,120,124,74);
+        const FColor Band = bPhoto ? Floor : FColor(38,40,44,74);
         Quad({-HX,-HY,0},{HX,-HY,0},{HX,HY,0},{-HX,HY,0},FVector::UpVector,Floor);
         Quad({-HX,-HY,H},{-HX,HY,H},{HX,HY,H},{HX,-HY,H},-FVector::UpVector,Ceil);
         Quad({HX,-HY,0},{HX,-HY,H},{HX,HY,H},{HX,HY,0},-FVector::ForwardVector,Wall);
@@ -1239,6 +1246,7 @@ void ARaceSpectatorGameMode::GarageSetStudio(bool bOn)
         Quad({-HX+1,-HY,0},{-HX+1,HY,0},{-HX+1,HY,60},{-HX+1,-HY,60},FVector::ForwardVector,Band);
         Quad({-HX,HY-1,0},{HX,HY-1,0},{HX,HY-1,60},{-HX,HY-1,60},-FVector::RightVector,Band);
         Quad({-HX,-HY+1,0},{-HX,-HY+1,60},{HX,-HY+1,60},{HX,-HY+1,0},FVector::RightVector,Band);
+        if (!bPhoto)
         {
             const int32 C0 = Shell.P.Num();
             Shell.Vertex({0,0,1.2},FVector::UpVector,FColor(60,62,66,74));
@@ -1249,27 +1257,78 @@ void ARaceSpectatorGameMode::GarageSetStudio(bool bOn)
             }
             for (int32 K=0;K<48;++K) Shell.Tri(C0, C0+1+K, C0+1+(K+1)%48);
         }
-        if (auto* Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Spike/Materials/M_GT3CabinStable.M_GT3CabinStable")))
+        if (auto* Material = LoadObject<UMaterialInterface>(nullptr,
+            TEXT("/Game/Spike/Materials/M_GT3CabinStable.M_GT3CabinStable")))
         {
-            if (auto* Mesh = Shell.Install(Room, Material)) Mesh->SetCastShadow(true);
+            if (auto* Mesh = Shell.Install(Room, Material))
+            {
+                Mesh->SetCastShadow(true);
+                if (bPhoto) Mesh->SetVisibleInRayTracing(false);
+            }
         }
-        float StudioCd = 400.f;
+        if (bPhoto)
+        {
+            // Keep a neutral backdrop inside the fixed camera's depth range.
+            const FVector Front = GaragePhotoCamera.Eye.GetSafeNormal2D();
+            const FVector Across = FVector::CrossProduct(FVector::UpVector, Front)*1350.;
+            const FVector Up(0.,0.,1100.);
+            const FVector Center = -470.*Front + FVector(0.,0.,70.);
+            FMesh Backdrop;
+            for (const FVector& V : {Center-Across-Up,Center+Across-Up,Center+Across+Up,Center-Across+Up})
+                Backdrop.Vertex(V,Front,FColor::White);
+            Backdrop.Tri(0,1,2);
+            Backdrop.Tri(0,2,3);
+            if (auto* Material = LoadObject<UMaterialInterface>(nullptr,
+                TEXT("/Engine/EngineMaterials/EmissiveMeshMaterial.EmissiveMeshMaterial")))
+            {
+                auto* Neutral = UMaterialInstanceDynamic::Create(Material, Room);
+                Neutral->SetVectorParameterValue(TEXT("Color"), FLinearColor(.38f,.38f,.38f,1.f));
+                if (auto* Mesh = Backdrop.Install(Room, Neutral))
+                {
+                    Mesh->SetCastShadow(false);
+                    Mesh->SetVisibleInRayTracing(false);
+                    Mesh->SetAffectDistanceFieldLighting(false);
+                }
+            }
+        }
+        float StudioCd = bPhoto ? 5.f : 400.f;
         FParse::Value(FCommandLine::Get(), TEXT("SimAppStudioCd="), StudioCd);
         const FVector Lamps[] = {{-700,-650,H-40},{700,-650,H-40},{-700,650,H-40},{700,650,H-40},{0,0,H-40}};
-        for (const FVector& At : Lamps)
+        const auto AddLamp = [&](const FVector& At, float Intensity, float Radius, bool bShadow)
         {
             auto* L = NewObject<UPointLightComponent>(Room);
             L->SetupAttachment(Root);
             L->SetMobility(EComponentMobility::Movable);
             L->SetRelativeLocation(At);
             L->SetIntensityUnits(ELightUnits::Candelas);
-            L->SetIntensity(StudioCd * (At.X==0. ? 1.5f : 1.f));
+            L->SetIntensity(Intensity);
             L->SetAttenuationRadius(3600.f);
-            L->SetSourceRadius(60.f);
-            L->SetLightColor(FLinearColor(1.f,.97f,.92f));
-            L->SetCastShadows(true);
+            L->SetSourceRadius(Radius);
+            L->SetLightColor(bPhoto ? FLinearColor::White : FLinearColor(1.f,.97f,.92f));
+            L->SetCastShadows(bShadow);
+            if (bPhoto) L->SetSpecularScale(.35f);
             Room->AddInstanceComponent(L);
             L->RegisterComponent();
+        };
+        for (const FVector& At : Lamps)
+            AddLamp(At, StudioCd * (At.X==0. ? 1.5f : 1.f), bPhoto ? 175.f : 60.f, true);
+        if (bPhoto)
+        {
+            // Keep the grille, rocker and diffuser readable from each fixed view.
+            for (double S : {-1., 1.})
+            {
+                AddLamp({S*470.,0.,195.}, StudioCd*2.5f, 155.f, false);
+                AddLamp({0.,S*480.,220.}, StudioCd*2.5f, 170.f, false);
+            }
+            auto* Fill = NewObject<UDirectionalLightComponent>(Room);
+            Fill->SetupAttachment(Root);
+            Fill->SetMobility(EComponentMobility::Movable);
+            Fill->SetRelativeRotation(FRotator(-24.f, (-GaragePhotoCamera.Eye).Rotation().Yaw + 4.f, 0.f));
+            Fill->SetIntensity(2.5f);
+            Fill->SetCastShadows(false);
+            Fill->SetSpecularScale(.35f);
+            Room->AddInstanceComponent(Fill);
+            Fill->RegisterComponent();
         }
         StudioRoom = Room;
         GaragePlaceStudio();
@@ -1298,9 +1357,17 @@ void ARaceSpectatorGameMode::GaragePlaceStudio()
 void ARaceSpectatorGameMode::GarageAim(float DeltaSeconds)
 {
     if (!GarageSlots.IsValidIndex(GarageIndex) || !CarTransforms.IsValidIndex(GarageSlots[GarageIndex])) return;
+    const FTransform& Body = CarTransforms[GarageSlots[GarageIndex]];
+    if (GaragePhotoCamera.bEnabled)
+    {
+        CamLoc = Body.TransformPositionNoScale(GaragePhotoCamera.Eye);
+        CamRot = Body.TransformRotation(GaragePhotoCamera.Rotation.Quaternion()).Rotator();
+        CamFocal = GaragePhotoCamera.bOrtho ? 35.f :
+            36.f * GaragePhotoCamera.FocalPx / GaragePhotoCamera.Width;
+        return;
+    }
     if (bGarageAuto && FPlatformTime::Seconds() >= GarageIdleUntil)
         GarageYaw = FMath::Fmod(GarageYaw + DeltaSeconds*16., 360.);
-    const FTransform& Body = CarTransforms[GarageSlots[GarageIndex]];
     if (GarageView != 0)
     {
         FVector SeatEye, SeatTarget;
@@ -1546,6 +1613,18 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 		ScriptText.ParseIntoArray(Script, TEXT(";"), true);
 		bScripted = Script.Num() > 0;
 	}
+    FString PhotoArgs;
+    GaragePhotoCamera = FGaragePhotoCamera{};
+    if (FParse::Value(FCommandLine::Get(), TEXT("SimAppGaragePhoto="), PhotoArgs, false))
+    {
+        if (!bGarage || !bRoadRace || bTestDrive || GarageStartIndex != 0 || !bScripted
+            || !GaragePhotoCamera.Parse(PhotoArgs))
+        {
+            Fail(TEXT("SimAppGaragePhoto requires a valid scripted Road Sport Supra garage capture"), 3);
+            return;
+        }
+        bNoHud = true;
+    }
 
     FString DisplayProbeReport;
     if(bScripted && FParse::Value(FCommandLine::Get(),TEXT("SimAppResolutionReport="),DisplayProbeReport))
@@ -2114,7 +2193,7 @@ void ARaceSpectatorGameMode::ApplyLiveries()
 void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-    if (bGarage)
+    if (bGarage && !GaragePhotoCamera.bEnabled)
     {
         if (!LoadingOverlay.IsValid() && LoadingShownFrames == 0 && !GarageOverlay.IsValid()) { ShowLoading(bTestDrive ? TEXT("Test drive") : TEXT("Garage")); LoadingHoldFrames = 3; }
         if (LoadingOverlay.IsValid() && GarageOverlay.IsValid() && GarageReloadOptions.IsEmpty()
@@ -2267,6 +2346,8 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 				Published, Size.X, Size.Y, ScreenPct ? ScreenPct->GetFloat() : -1.f);
 			if (bGarage) GarageBegin();
 			ApplyPlayback(0.0);
+            // The subject transform is first populated by the recorded grid pose.
+            if (GaragePhotoCamera.bEnabled) GarageSetStudio(true);
 			if (BroadcastIntro)
 			{
 				// Cut from the graphic to the actual stationary grid at frame zero,
@@ -3629,6 +3710,45 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
 	{
 		const FString Path = FPaths::ConvertRelativePathToFull(
 			FPaths::Combine(SimOutDir(), FString::Printf(TEXT("m3_%s.png"), *Arg)));
+        if (GaragePhotoCamera.bEnabled)
+        {
+            const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+            const ULocalPlayer* Player = PC ? PC->GetLocalPlayer() : nullptr;
+            const UGameViewportClient* ViewportClient = GetWorld()->GetGameViewport();
+            const int32 Slot = GarageSlots.IsValidIndex(GarageIndex) ? GarageSlots[GarageIndex] : INDEX_NONE;
+            FSceneViewProjectionData Projection;
+            if (!Player || !ViewportClient || !ViewportClient->Viewport || !CarTransforms.IsValidIndex(Slot)
+                || !Player->GetProjectionData(ViewportClient->Viewport, Projection))
+            {
+                Fail(TEXT("Supra garage photo projection is not available"), 3);
+                return;
+            }
+            const FIntRect Rect = Projection.GetConstrainedViewRect();
+            const FMatrix Matrix = Projection.ComputeViewProjectionMatrix();
+            // Vehicle-local witness points verify the actual rendered projection without moving the subject.
+            const FVector Witnesses[] = {FVector(0,0,70), FVector(100,-65,40),
+                FVector(-120,70,35), FVector(5,-45,125)};
+            FString Measured = FString::Printf(TEXT("view_rect=%d,%d,%d,%d\n"),
+                Rect.Min.X, Rect.Min.Y, Rect.Max.X, Rect.Max.Y);
+            for (const FVector& Point : Witnesses)
+            {
+                const FVector World = CarTransforms[Slot].TransformPositionNoScale(Point);
+                FVector2D Pixel;
+                if (!FSceneView::ProjectWorldToScreen(World, Rect, Matrix, Pixel, true))
+                {
+                    Fail(TEXT("Supra garage photo witness is behind the camera"), 3);
+                    return;
+                }
+                Measured += FString::Printf(TEXT("%.3f,%.3f,%.3f,%.6f,%.6f\n"),
+                    Point.X, -Point.Y, Point.Z, Pixel.X, Pixel.Y);
+            }
+            if (!FFileHelper::SaveStringToFile(Measured, *(Path + TEXT(".projection.txt")),
+                FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+            {
+                Fail(TEXT("Could not write Supra garage photo projection report"), 3);
+                return;
+            }
+        }
 		FScreenshotRequest::RequestScreenshot(Path, true, false);
 		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op shot=%s play_s=%.3f frame=%lld"), *Path, PlaySeconds, ShownFrame());
 		ScriptWaitUntil = Now + 0.5; // the request is served at the end of a later frame
@@ -4325,6 +4445,32 @@ bool ARaceSpectatorGameMode::SetupTrackAndRigs()
 		Cine->Filmback.SensorHeight = 13.365f;
 		Cine->LensSettings.MinFocalLength = 10.f;
 		Cine->LensSettings.MaxFocalLength = 1200.f;
+        if (GaragePhotoCamera.bEnabled)
+        {
+            const auto& Photo = GaragePhotoCamera;
+            Cine->SetConstraintAspectRatio(true);
+            Cine->Filmback.SensorWidth = 36.f;
+            Cine->Filmback.SensorHeight = 36.f * Photo.Height / Photo.Width;
+            Cine->Filmback.SensorHorizontalOffset = 36.f * (0.5 - Photo.PrincipalPx.X / Photo.Width);
+            Cine->Filmback.SensorVerticalOffset = Cine->Filmback.SensorHeight *
+                (Photo.PrincipalPx.Y / Photo.Height - 0.5);
+            Cine->LensSettings.MinFocalLength = 8.f;
+            Cine->LensSettings.MaxFocalLength = 1800.f;
+            if (Photo.bOrtho)
+            {
+                Cine->SetProjectionMode(ECameraProjectionMode::Orthographic);
+                Cine->SetAutoCalculateOrthoPlanes(false);
+                Cine->SetUpdateOrthoPlanes(false);
+                Cine->SetOrthoWidth(Photo.OrthoWidthCm);
+                Cine->SetOrthoNearClipPlane(1.f);
+                Cine->SetOrthoFarClipPlane(6000.f);
+            }
+            UE_LOG(LogRaceSpectator, Display,
+                TEXT("SIMAPP garage photo %s raster=%dx%d eye=%s rot=%s ortho_cm=%.3f focal_px=%.3f principal=(%.3f,%.3f)"),
+                Photo.bOrtho ? TEXT("ortho") : TEXT("persp"), Photo.Width, Photo.Height,
+                *Photo.Eye.ToString(), *Photo.Rotation.ToString(), Photo.OrthoWidthCm,
+                Photo.FocalPx, Photo.PrincipalPx.X, Photo.PrincipalPx.Y);
+        }
 	}
 	// Sector bounds for the display-only sector scan: the track's splits plus S/F.
 	LapSectorBounds.Reset();
@@ -5808,7 +5954,12 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
         // camera exposure and crush the picture. Bias calibrated against
         // highlight clipping in scripted shots, overridable for calibration runs.
         Grade.bOverride_AutoExposureBias=true;
-        Grade.AutoExposureBias=ExposureBias;
+        Grade.AutoExposureBias=GaragePhotoCamera.bEnabled ? .3f : ExposureBias;
+        if (GaragePhotoCamera.bEnabled)
+        {
+            Grade.bOverride_LumenReflectionsScreenTraces=true;
+            Grade.LumenReflectionsScreenTraces=false;
+        }
         // Broadcast finish: slightly richer contrast and warm highlights, soft
         // highlight bloom, contact occlusion and a fine lens texture. These
         // operate on the rendered image only and never touch the simulation.
@@ -5825,9 +5976,9 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
         Grade.bOverride_FilmShoulder=true;
         Grade.FilmShoulder=.28f;
         Grade.bOverride_BloomIntensity=true;
-        Grade.BloomIntensity=.85f;
+        Grade.BloomIntensity=GaragePhotoCamera.bEnabled ? 0.f : .85f;
         Grade.bOverride_VignetteIntensity=true;
-        Grade.VignetteIntensity=.30f;
+        Grade.VignetteIntensity=GaragePhotoCamera.bEnabled ? 0.f : .30f;
         Grade.bOverride_FilmGrainIntensity=true;
         Grade.FilmGrainIntensity=.08f;
         Grade.bOverride_Sharpen=true;
