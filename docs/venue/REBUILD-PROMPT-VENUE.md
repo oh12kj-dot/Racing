@@ -1,6 +1,11 @@
-# 青山リングを「生きているサーキット」にするプロンプト（Claude Code 版）
+# 青山リングを「生きているサーキット」にするプロンプト
 
-2026-12-21 作成。下の「プロンプト」の節を、KJPC の Claude Code にそのまま渡す。Codex に渡すときは [REBUILD-PROMPT-CODEX-VENUE.md](REBUILD-PROMPT-CODEX-VENUE.md) を使う。
+2026-12-21 作成。Claude Code、Codex、そのほかのコーディング用 AI のどれに貼っても同じように動くように書いた共通版（ツールごとの版は作らない）。
+
+どのツールでも同じに動かすための決めごと:
+- 特定のツールにしかない機能（別のモデルを呼ぶ、サブエージェント、専用のコマンド）には頼らない。手順は「このファイルを読む」「この git コマンドを実行する」「ここで止まって聞く」のように、ふつうの言葉とコマンドで書いた。
+- CLAUDE.md の「Opus の Design Contract」「Opus audit」「Sonnet が実装」は、ツールによっては呼べない。そこで、作業する AI が自分で Design Contract を書き、**KJ の確認を取ってからコードを変える**。実装後の点検は、自己点検と報告にする。別のモデルに点検させられるツールなら、使ってもよい。
+- リポジトリに AGENTS.md はないので、規則は CLAUDE.md をファイルとして読ませて守らせる（CLAUDE.md が参照するグローバル `~/.claude/CLAUDE.md` は読めなくてよい。必要な分はこのプロンプトに書いた）。
 
 KJ の指摘「コースが生きている感じがせず、寂しい」「見た目的にも寂しい」を受けて、コードと 12/19 版の画面キャプチャ（`docs/evidence/trackside-furniture/images/`、`docs/evidence/camera-sightline/`）を調べた結果を、3段の作業にまとめた。実況の言い回しの繰り返しは**この作業に含めない**（別のプロンプトで扱う）。
 
@@ -15,9 +20,9 @@ KJ の指摘「コースが生きている感じがせず、寂しい」「見�
 - 既定でオフになっていて、入れればすぐ賑やかになるスイッチはない（`-SimAppFacilityStaticPrototype` は性能の試作で、中身は増えない）。
 
 ## 渡し方
-1. KJPC で Claude Code を、Racing の作業フォルダで起動する。
-2. 下の「プロンプト」の節の中身（```text から ``` の間）を、そのまま貼る。ブランチの作成は Claude Code が「最初にやること」で自分でする。
-3. 止まって聞いてきたら答える。止まるのは、コミットしていない変更が見つかったとき、架空スポンサーの一覧と場内アナウンスの文の一覧の確認、性能の上限を超えたとき、第1段・第2段・第3段のあと、配布してよいかの確認。
+1. KJPC で、使うコーディング用 AI（Claude Code、Codex など）を Racing の作業フォルダで起動する。描画のビルド（UE）と音声バンクの作成は KJPC でしかできないので、クラウド上で動く版は使わない。
+2. 下の「プロンプト」の節の中身（```text から ``` の間）を、最初のメッセージとしてそのまま貼る。ブランチの作成は AI が「最初にやること」で自分でする。
+3. AI が止まって聞いてきたら答える。止まるのは、コミットしていない変更が見つかったとき、Design Contract を書いたとき（特に架空スポンサーの一覧と場内アナウンスの文の一覧）、性能の上限を超えたとき、第1段・第2段・第3段のあと、配布してよいかの確認。
 
 ## 渡す前に KJ が決めること
 1. **スポンサー看板**: 架空のブランド（名前とロゴを新しく作る）にする前提で書いた。GT3 の車のように実在のブランドにしたいなら、ここを書き換える。
@@ -29,7 +34,7 @@ KJ の指摘「コースが生きている感じがせず、寂しい」「見�
 ```text
 Racing リポジトリ（github.com/oh12kj-dot/Racing）の観戦画面で、青山リングのコースが「生きている感じがせず寂しい」「見た目も寂しい」という指摘を直してください。原因は、人がメインストレートにしかいないこと、看板が無地であること、背景が開けた野原であること、雲・木・旗が止まっていること、地面が均一であること、場内アナウンスが実質聞こえないことです。描画と音だけの変更で、レースの計算・結果・決定性には触れません。
 
-進め方は次の3段です。これはユーザー（KJ）の指示なので、CLAUDE.md の「次の明確な作業へ自動で進む」より優先します。各段を仕上げたら止まって報告し、KJ が続けるよう言ったら次の段に進みます。
+進め方は次の3段です。これはユーザー（KJ）の指示なので、CLAUDE.md の「次の明確な作業へ自動で進む」より優先します。CLAUDE.md の Opus と Sonnet の役割は、下の「役割の読み替え」に従います。各段を仕上げたら止まって報告し、KJ が続けるよう言ったら次の段に進みます。
 - 第1段（手軽で効果が大きいもの）: A. コース脇の観客、B. スポンサー看板。
 - 第2段: C. 背景を埋める、D. 動き（木・旗・のぼり・雲）、E. 地面のむら。
 - 第3段: F. 場内アナウンス。
@@ -42,7 +47,7 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）の観戦画面で、青
 4. `py -I tools/clean_workspaces.py check` を実行し、FAIL があれば CLAUDE.md の規則どおりに扱う。
 
 ## 最初に読むもの
-1. CLAUDE.md と HANDOFF.md。リポジトリの規則（凍結範囲、CRITICAL の不変条件、Opus の設計判断が必要な変更、テスト、stop rule、環境の落とし穴、配布の手順）は、このプロンプトより優先する。
+1. CLAUDE.md と HANDOFF.md。このリポジトリには AGENTS.md がないので、CLAUDE.md をこの作業の規則として読み、守る。凍結範囲、CRITICAL の不変条件（5節）、テスト、stop rule（4節）、環境の落とし穴（py を使う、clean_workspaces の確認など）、配布の手順は、このプロンプトより優先する。ただし CLAUDE.md の Opus と Sonnet の役割分担（2節・3節の Opus の設計判断・Opus audit、Sonnet の実装）は、下の「役割の読み替え」に従う。CLAUDE.md が参照するグローバル規則（~/.claude/CLAUDE.md）は読めなくてよい。
 2. 会場の経緯: docs/trackside-furniture.md（視線の検査と性能 A/B の測り方。必ず読む）、docs/camera-sightline.md、docs/track-venue-facilities.md、docs/track-venue-art.md、docs/track-venue-landscape.md、docs/track-venue-sugo-landscape.md、docs/track-venue-scenery.md、docs/spectator-venue-people.md、docs/spectator-photoreal-grade.md、docs/immersion-ideas-6-7-8-12-15-17.md。
 3. 会場のコード: ue/Source/RaceSpectator/ の VenueScene.*、VenueFacilities.*（観客席と観客の生成は 2棟のループ、`bPolish`）、VenueCrowdMesh.*、VenueCrowdAnimation.*（観客の動きは記録と再生時刻だけで決まる）、VenuePaddockActivity.*、VenueLocalLandmarks.inl（`ApproachTerrace`）、VenueBarrierDress.inl（`DressBanner`、`CatchZonesAdded`）、VenueTracksideSites.h（`NearRig`、`SightClear`）、VenueFlagPosts.inl、VenueLandscape.inl、VenueRoadDetail.*（遠景の集落）、TrackMesh.cpp（壁の銘板、路面、各スイッチ）、ClearSkyAppearance.h（`FreezeCloudWind`）、RaceYellowFlags.*、RaceSpectatorGameMode.cpp（`PictureSeconds` と各 Update の呼び出し）。
 4. 材質と撮影: tools/ue_python/ の build_aoyama_*.py、build_road_surfaces.py、capture.py、README.md。
@@ -50,8 +55,15 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）の観戦画面で、青
 6. 観客の動きの負荷を下げる試みのブランチ `origin/t3/optimize-crowd-animation` と `origin/t3/optimize-crowd-animation-1`（master には入っていない）。A の前に差分を読み、使えるか判断する。
 
 ## 作業の前に決めること
-- 会場の中身を増やす変更で、性能と視線（中継のカメラから車が隠れないこと）にかかわるので、CLAUDE.md の2節・3節に従い、コードを変える前に Opus の Design Contract を確定する。中身: 6項目それぞれの範囲、置く場所（弧長 s と横位置 t の区間）、変えないもの（下の「変えないもの」）、性能の上限、視線の守り方、各項目を無効にするスイッチ名、合格基準、確かめ方、記録の置き場所（docs/venue/ に作業記録 notes.md、画像は target/venue/）。
-- 次の2つはユーザーの好みにかかわるので、Design Contract が決まったら、その一覧だけ KJ に見せて確認を取る。確認を待つ間も、確認に関係しない作業は進めてよい。
+- 会場の中身を増やす変更で、性能と視線（中継のカメラから車が隠れないこと）にかかわるので、コードを変える前に Design Contract を自分で書き、docs/venue/design-contract.md に置いて KJ に見せ、確認を取ってからコードを変える。中身: 6項目それぞれの範囲、置く場所（弧長 s と横位置 t の区間）、変えないもの（下の「変えないもの」）、性能の上限、視線の守り方、各項目を無効にするスイッチ名、合格基準、確かめ方、記録の置き場所（docs/venue/ に作業記録 notes.md、画像は target/venue/）。
+- 次の2つはユーザーの好みにかかわるので、Design Contract の中で特に目立つように書き、KJ の確認を取る。第3段の文の一覧は、第2段が終わってから見せてよい。確認を待つ間も、コードを変えない作業（調べもの、場所の一覧づくり、性能の基準の測定）は進めてよい。
+
+## 役割の読み替え（CLAUDE.md の Opus・Sonnet の役割）
+- 「Opus の Design Contract を先に確定する」→ 上のとおり、自分で書いて KJ の確認を取る。
+- 「Sonnet が実装」→ この作業をしている自分が実装する。
+- 「実装後に1回の bounded Opus audit」→ 各段を仕上げるたびに、差分を Design Contract と「変えないもの」に照らして自分で点検し、結果を notes.md と報告に書く。別のモデルに独立して点検させられる環境なら、それを使ってもよい。独立した点検が要ると KJ が言ったら、そのとき従う。
+- stop rule の「Opus が次の修正を決めて事前登録する」→ 原因の証拠を取り、次の修正を notes.md に先に書いてから直す。同じ基準で2回不合格になったら、次の修正の前に、その項目の作り方全体を見直して notes.md に書く。
+- 「凍結クレートや契約の範囲外に及ぶ修正は Opus ゲートで判断し、ユーザーに戻さない」→ その判断をする別のモデルがいるとは限らないので、凍結範囲（crates/sim-vehicle/**、crates/sim-driver/**）、CRITICAL の不変条件、Design Contract の範囲の外に及ぶ修正は、自分で決めずに止まって KJ に聞く。
   1. B の架空スポンサーの一覧（名前、色、ロゴの形の説明、どこに何枚貼るか）。
   2. F の場内アナウンスの文の一覧（場面ごとの言い回しと、事実を差し込む場所）。
 
@@ -137,5 +149,5 @@ F. 場内アナウンス
 - 雲を流せたかどうかと、その理由。
 - 場内アナウンス（第3段）: 1レースで言った回数、場面ごとの言い回しの使い方、事実の検査の結果。
 - 緩めた基準、不合格のまま残したもの（あれば）。
-- Opus audit の結果。
+- 自己点検の結果（Design Contract と「変えないもの」に照らして）。
 ```
