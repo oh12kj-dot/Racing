@@ -65,6 +65,7 @@
 #include "Components/PointLightComponent.h"
 #include "Components/LightComponent.h"
 #include "Components/SkyLightComponent.h"
+#include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/SkyLight.h"
@@ -1162,7 +1163,11 @@ void ARaceSpectatorGameMode::GarageSetStudio(bool bOn)
             for (const FVector& V : {A, B, C, D}) Shell.Vertex(V, N, Col);
             Shell.Tri(F, F+1, F+2); Shell.Tri(F, F+2, F+3);
         };
-        const FColor Floor(150,152,156,74), Wall(96,99,104,74), Ceil(118,120,124,74), Band(38,40,44,74);
+        const bool bPhoto = GaragePhotoCamera.bEnabled;
+        const FColor Floor = bPhoto ? FColor(184,184,184,74) : FColor(150,152,156,74);
+        const FColor Wall = bPhoto ? Floor : FColor(96,99,104,74);
+        const FColor Ceil = bPhoto ? Floor : FColor(118,120,124,74);
+        const FColor Band = bPhoto ? Floor : FColor(38,40,44,74);
         Quad({-HX,-HY,0},{HX,-HY,0},{HX,HY,0},{-HX,HY,0},FVector::UpVector,Floor);
         Quad({-HX,-HY,H},{-HX,HY,H},{HX,HY,H},{HX,-HY,H},-FVector::UpVector,Ceil);
         Quad({HX,-HY,0},{HX,-HY,H},{HX,HY,H},{HX,HY,0},-FVector::ForwardVector,Wall);
@@ -1174,6 +1179,7 @@ void ARaceSpectatorGameMode::GarageSetStudio(bool bOn)
         Quad({-HX+1,-HY,0},{-HX+1,HY,0},{-HX+1,HY,60},{-HX+1,-HY,60},FVector::ForwardVector,Band);
         Quad({-HX,HY-1,0},{HX,HY-1,0},{HX,HY-1,60},{-HX,HY-1,60},-FVector::RightVector,Band);
         Quad({-HX,-HY+1,0},{-HX,-HY+1,60},{HX,-HY+1,60},{HX,-HY+1,0},FVector::RightVector,Band);
+        if (!bPhoto)
         {
             const int32 C0 = Shell.P.Num();
             Shell.Vertex({0,0,1.2},FVector::UpVector,FColor(60,62,66,74));
@@ -1184,27 +1190,78 @@ void ARaceSpectatorGameMode::GarageSetStudio(bool bOn)
             }
             for (int32 K=0;K<48;++K) Shell.Tri(C0, C0+1+K, C0+1+(K+1)%48);
         }
-        if (auto* Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Spike/Materials/M_GT3CabinStable.M_GT3CabinStable")))
+        if (auto* Material = LoadObject<UMaterialInterface>(nullptr,
+            TEXT("/Game/Spike/Materials/M_GT3CabinStable.M_GT3CabinStable")))
         {
-            if (auto* Mesh = Shell.Install(Room, Material)) Mesh->SetCastShadow(true);
+            if (auto* Mesh = Shell.Install(Room, Material))
+            {
+                Mesh->SetCastShadow(true);
+                if (bPhoto) Mesh->SetVisibleInRayTracing(false);
+            }
         }
-        float StudioCd = 400.f;
+        if (bPhoto)
+        {
+            // Keep a neutral backdrop inside the fixed camera's depth range.
+            const FVector Front = GaragePhotoCamera.Eye.GetSafeNormal2D();
+            const FVector Across = FVector::CrossProduct(FVector::UpVector, Front)*1350.;
+            const FVector Up(0.,0.,1100.);
+            const FVector Center = -470.*Front + FVector(0.,0.,70.);
+            FMesh Backdrop;
+            for (const FVector& V : {Center-Across-Up,Center+Across-Up,Center+Across+Up,Center-Across+Up})
+                Backdrop.Vertex(V,Front,FColor::White);
+            Backdrop.Tri(0,1,2);
+            Backdrop.Tri(0,2,3);
+            if (auto* Material = LoadObject<UMaterialInterface>(nullptr,
+                TEXT("/Engine/EngineMaterials/EmissiveMeshMaterial.EmissiveMeshMaterial")))
+            {
+                auto* Neutral = UMaterialInstanceDynamic::Create(Material, Room);
+                Neutral->SetVectorParameterValue(TEXT("Color"), FLinearColor(.38f,.38f,.38f,1.f));
+                if (auto* Mesh = Backdrop.Install(Room, Neutral))
+                {
+                    Mesh->SetCastShadow(false);
+                    Mesh->SetVisibleInRayTracing(false);
+                    Mesh->SetAffectDistanceFieldLighting(false);
+                }
+            }
+        }
+        float StudioCd = bPhoto ? 5.f : 400.f;
         FParse::Value(FCommandLine::Get(), TEXT("SimAppStudioCd="), StudioCd);
         const FVector Lamps[] = {{-700,-650,H-40},{700,-650,H-40},{-700,650,H-40},{700,650,H-40},{0,0,H-40}};
-        for (const FVector& At : Lamps)
+        const auto AddLamp = [&](const FVector& At, float Intensity, float Radius, bool bShadow)
         {
             auto* L = NewObject<UPointLightComponent>(Room);
             L->SetupAttachment(Root);
             L->SetMobility(EComponentMobility::Movable);
             L->SetRelativeLocation(At);
             L->SetIntensityUnits(ELightUnits::Candelas);
-            L->SetIntensity(StudioCd * (At.X==0. ? 1.5f : 1.f));
+            L->SetIntensity(Intensity);
             L->SetAttenuationRadius(3600.f);
-            L->SetSourceRadius(60.f);
-            L->SetLightColor(FLinearColor(1.f,.97f,.92f));
-            L->SetCastShadows(true);
+            L->SetSourceRadius(Radius);
+            L->SetLightColor(bPhoto ? FLinearColor::White : FLinearColor(1.f,.97f,.92f));
+            L->SetCastShadows(bShadow);
+            if (bPhoto) L->SetSpecularScale(.35f);
             Room->AddInstanceComponent(L);
             L->RegisterComponent();
+        };
+        for (const FVector& At : Lamps)
+            AddLamp(At, StudioCd * (At.X==0. ? 1.5f : 1.f), bPhoto ? 175.f : 60.f, true);
+        if (bPhoto)
+        {
+            // Keep the grille, rocker and diffuser readable from each fixed view.
+            for (double S : {-1., 1.})
+            {
+                AddLamp({S*470.,0.,195.}, StudioCd*2.5f, 155.f, false);
+                AddLamp({0.,S*480.,220.}, StudioCd*2.5f, 170.f, false);
+            }
+            auto* Fill = NewObject<UDirectionalLightComponent>(Room);
+            Fill->SetupAttachment(Root);
+            Fill->SetMobility(EComponentMobility::Movable);
+            Fill->SetRelativeRotation(FRotator(-24.f, (-GaragePhotoCamera.Eye).Rotation().Yaw + 4.f, 0.f));
+            Fill->SetIntensity(2.5f);
+            Fill->SetCastShadows(false);
+            Fill->SetSpecularScale(.35f);
+            Room->AddInstanceComponent(Fill);
+            Fill->RegisterComponent();
         }
         StudioRoom = Room;
         GaragePlaceStudio();
@@ -2220,6 +2277,8 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 				Published, Size.X, Size.Y, ScreenPct ? ScreenPct->GetFloat() : -1.f);
 			if (bGarage) GarageBegin();
 			ApplyPlayback(0.0);
+            // The subject transform is first populated by the recorded grid pose.
+            if (GaragePhotoCamera.bEnabled) GarageSetStudio(true);
 			if (BroadcastIntro)
 			{
 				// Cut from the graphic to the actual stationary grid at frame zero,
@@ -5806,7 +5865,12 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
         // camera exposure and crush the picture. Bias calibrated against
         // highlight clipping in scripted shots, overridable for calibration runs.
         Grade.bOverride_AutoExposureBias=true;
-        Grade.AutoExposureBias=ExposureBias;
+        Grade.AutoExposureBias=GaragePhotoCamera.bEnabled ? .3f : ExposureBias;
+        if (GaragePhotoCamera.bEnabled)
+        {
+            Grade.bOverride_LumenReflectionsScreenTraces=true;
+            Grade.LumenReflectionsScreenTraces=false;
+        }
         // Broadcast finish: slightly richer contrast and warm highlights, soft
         // highlight bloom, contact occlusion and a fine lens texture. These
         // operate on the rendered image only and never touch the simulation.
@@ -5823,9 +5887,9 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
         Grade.bOverride_FilmShoulder=true;
         Grade.FilmShoulder=.28f;
         Grade.bOverride_BloomIntensity=true;
-        Grade.BloomIntensity=.85f;
+        Grade.BloomIntensity=GaragePhotoCamera.bEnabled ? 0.f : .85f;
         Grade.bOverride_VignetteIntensity=true;
-        Grade.VignetteIntensity=.30f;
+        Grade.VignetteIntensity=GaragePhotoCamera.bEnabled ? 0.f : .30f;
         Grade.bOverride_FilmGrainIntensity=true;
         Grade.FilmGrainIntensity=.08f;
         Grade.bOverride_Sharpen=true;
