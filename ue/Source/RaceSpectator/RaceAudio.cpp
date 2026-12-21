@@ -248,6 +248,8 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
     if(Geometry) SetupAcoustics(Track,Assets);
     LoadMono(Assets/TEXT("Audio/green.wav"),PA[0]);
     LoadMono(Assets/TEXT("Audio/finish.wav"),PA[1]);
+    VenuePA.Load(Assets/TEXT("Audio/PA"),[this](const FString& File,TArray<float>& Out) { LoadMono(File,Out); });
+    VenuePA.Configure(RaceSeed,0);
     LoadSettings();
     FParse::Value(FCommandLine::Get(),TEXT("SimAppVoiceCastReport="),VoiceReportPath);
     bReferenceCabinContacts=FParse::Param(FCommandLine::Get(),TEXT("SimAppAudioReferenceCabinContacts"));
@@ -520,6 +522,7 @@ void FRaceAudio::Discontinuity()
     ++SeekCount; LastFrame=-1; bHaveListener=false;
     ResetSpeech();
     Master=0.f; Cheer=0.f; PAKind=-1; PAIndex=0;
+    VenuePA.StopSpeaking();
     RainGlass=RainTargetGlass=RainTick=0.f; RainCountdown=0;
     RainRandom=0xe93481a5u^uint32(VoiceSeed); if(!RainRandom) RainRandom=1u;
     for(auto& V:Voice)
@@ -548,12 +551,15 @@ void FRaceAudio::Dispatch(const FSimRecording& Rec,int64 From,int64 To,int64 Fin
         const auto& B=Rec.Get(I);
         if(B.SimTick>=B.GreenTick && A.SimTick<A.GreenTick)
         {
-            ++StartEvents; Cheer=.75f; PAKind=Speech==ESpeech::Broadcast && HasCue(ECall::RaceGreen,BroadcastMask) ? -1 : 0; PAIndex=0; PAClock=0.f;
+            ++StartEvents; Cheer=.75f; PAKind=VenuePA.IsLoaded() || (Speech==ESpeech::Broadcast && HasCue(ECall::RaceGreen,BroadcastMask)) ? -1 : 0; PAIndex=0; PAClock=0.f;
         }
         if(I==Finish)
         {
-            ++FinishEvents; Cheer=1.f; PAKind=Speech==ESpeech::Broadcast && HasCue(ECall::RaceFinish,BroadcastMask) ? -1 : 1; PAIndex=0; PAClock=0.f;
+            ++FinishEvents; Cheer=1.f; PAKind=VenuePA.IsLoaded() || (Speech==ESpeech::Broadcast && HasCue(ECall::RaceFinish,BroadcastMask)) ? -1 : 1; PAIndex=0; PAClock=0.f;
         }
+        // The venue PA only speaks at 1x and only about the newest second of frames, so a catch-up never
+        // backfills old announcements; it waits while a commentary clip is playing.
+        VenuePA.Dispatch(I,A,B,Finish,bVenuePAOneX && To-I<=SimFrameHz,Clip>=0);
         for(int32 C=0; C<FMath::Min(int32(B.CarCount),MaxCars);++C)
         {
             auto& V=Voice[C];
@@ -599,6 +605,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
             VoiceTrace+=FString::Printf(TEXT("voice_history_reset tick=%lld latest=%lld reason=1\n"),I,LatestSpeechFrame);
         ResetRadioFactHistory();
         ResetBroadcastHistory();
+        VenuePA.ResetHistory();
         LatestSpeechFrame=I;
     }
     else if(!ReplayVoice.bActive) LatestSpeechFrame=FMath::Max(LatestSpeechFrame,I);
@@ -912,7 +919,13 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
             I,Capture.Num()/2./Rate,BestDistance,Used,Cabin+1);
     if(bRunning && !CapturePath.IsEmpty() && I/30!=LastFrame/30)
         Trace+=FString::Printf(TEXT("acoustic tick=%lld room=%.3f barrier=%d cut=%d grid_rev=%d\n"),I,TargetRoom,bBehindWall,bAcousticCut,bGridRev);
+    VenuePA.Configure(VoiceSeed,RaceLaps);
+    bVenuePAOneX=bRunning && FMath::IsNearlyEqual(Speed,1.) && !ReplayVoice.bActive; bVenuePACabin=Cabin>=0;
     if(bRunning && !bMuted && LastFrame>=0 && !ReplayVoice.bActive) Dispatch(Rec,LastFrame,I,Finish,Cabin);
+    {
+        FString PATrace=VenuePA.TakeTrace();
+        if(!PATrace.IsEmpty() && (!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty())) VoiceTrace+=PATrace;
+    }
     LastFrame=bRunning ? I : -1;
     auto* W=Stream.Get();
     if(W && bDidPlay) DeviceSamples+=FMath::Max(0,LastQueued-W->GetAvailableAudioByteCount())/OutputFrameBytes();
@@ -1035,6 +1048,12 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
             else if(PA[PAKind].IsValidIndex(PAIndex)) Sig=PA[PAKind][PAIndex++]*.65f;
             else PAKind=-1;
             Sig*=FMath::Min(.29f,CrowdT*6.4f);
+            L+=Sig*Px; R+=Sig*Py;
+        }
+        if(VenuePA.Speaking())
+        {
+            // Venue loudspeakers: loudest near the stands and banks, still faintly heard elsewhere outside the cabin.
+            const float Sig=.65f*VenuePA.Next(float(Rate))*FMath::Max(bVenuePACabin ? 0.f : .05f,FMath::Min(.29f,CrowdT*6.4f));
             L+=Sig*Px; R+=Sig*Py;
         }
         if(Wetness>0.f)
