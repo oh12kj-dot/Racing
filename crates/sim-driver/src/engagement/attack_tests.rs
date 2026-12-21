@@ -200,7 +200,9 @@ struct Scene {
     lateral: Option<(PathOwner, LateralPath)>,
     fresh: bool,
     suppressed: bool,
+    brake_hazard: Option<u32>,
     scenario_move: bool,
+    on_track: bool,
     snap_age: u64,
     view_missing: bool,
     opponent_laps_down: bool,
@@ -236,7 +238,9 @@ impl Scene {
             lateral: None,
             fresh: true,
             suppressed: false,
+            brake_hazard: None,
             scenario_move: false,
+            on_track: true,
             snap_age: 0,
             view_missing: false,
             opponent_laps_down: false,
@@ -344,6 +348,7 @@ impl<'a> Run<'a> {
             t: ego_t,
             speed: sc.v,
             heading_error: sc.ego_heading_error,
+            within_limits: sc.on_track,
             ..PerceivedSelf::zeroed()
         };
         let pred = PredictCtx {
@@ -352,7 +357,7 @@ impl<'a> Run<'a> {
             envelope: &fx.envelope,
             trajectory: &fx.trajectory,
         };
-        let out = self.m.step(&EngagementInput {
+        let out = self.m.step_with_brake_hazard(sc.brake_hazard, &EngagementInput {
             tick: self.tick,
             early_field,
             mode,
@@ -3688,4 +3693,51 @@ fn road_kerb_pair_keeps_a_real_pass_and_lateral_guards_intact() {
         }
         check(&departing, true, 1, false, DriverMode::FreeAir);
     }
+}
+
+#[test]
+fn real_duel_yields_no_anonymous_offset_to_an_independent_braking_hazard() {
+    let fx = Fx::new();
+    for deny in 0..7 {
+        let (mut r, sc, off) = attacking(&fx);
+        let mut at = after_pullout(&r, &sc, off, JUMP_M);
+        at.ego_dt = Some(4.5);
+        at.cars[0].1 = 2.0 * HL - 0.1;
+        r.step(&at);
+        assert_eq!(r.phase(), Some(EngagementPhase::Alongside));
+        at.suppressed = true;
+        at.brake_hazard = Some(2);
+        match deny {
+            1 => at.brake_hazard = Some(1), // actual peer is the emergency
+            2 => at.scenario_move = true,   // pit/recovery/another authority
+            3 => at.on_track = false,
+            4 => at.fresh = false,
+            5 => at.ego_dt = Some(0.1),    // genuine cut-in
+            6 => at.cars[0].1 = -49.0,     // completed, unrelated pass
+            _ => (),
+        }
+        assert_eq!(r.step_mode(&at, DriverMode::Avoiding), None);
+        if deny == 0 {
+            assert_eq!(r.m.decision, "braking_room_handoff");
+            assert!(!r.m.needs_return() && r.m.conflict().is_none());
+            assert!(r.m.pair_opponent().is_none() && r.m.target_offset().is_none());
+            assert!(r.m.abort_speed_cap().is_none() && r.m.ownership_waiver().is_none());
+            // No dormant memory may reactivate on a subsequent recovery.
+            at.brake_hazard = None; at.scenario_move = true;
+            r.step(&at);
+            assert!(r.m.belief.is_none_or(|b| !b.phase.in_attack()) && r.m.conflict().is_none());
+        } else {
+            assert_ne!(r.m.decision, "braking_room_handoff");
+        }
+    }
+}
+
+#[test]
+fn handoff_rejects_a_cut_in_after_snapshot_age_and_checks_longitudinal_overlap() {
+    assert!(contested_side_open(0.0, 0.0, 3.0, -2.0, 4.5, 2.6, 0.10, 0.19));
+    assert!(!contested_side_open(0.0, 0.0, 3.0, -2.0, 4.5, 2.6, 0.10, 0.22));
+    assert!(!contested_side_open(-49.0, 0.0, -3.0, 0.0, 4.5, 2.6, 0.01, 0.4));
+    assert!(contested_side_open(-4.4, -4.0, -3.0, 7.0, 4.5, 2.6, 0.01, 0.4));
+    // Observed as alongside, but longitudinally cleared by first actuation.
+    assert!(!contested_side_open(3.8, 5.0, 4.0, 0.0, 4.5, 2.6, 0.2, 0.4));
 }

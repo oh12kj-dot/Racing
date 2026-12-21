@@ -531,6 +531,12 @@ impl Decision {
         self.eye_id = id;
     }
 
+    /// The perceived car responsible for an active brake-only avoidance.
+    /// A lateral avoidance request is a different steering authority.
+    pub(crate) fn brake_watch_car(&self) -> Option<u32> {
+        self.latch.filter(|l| l.lateral_target.is_none()).map(|l| l.id)
+    }
+
     /// 現在のモード（読み出し）。
     pub fn mode(&self) -> DriverMode {
         self.mode

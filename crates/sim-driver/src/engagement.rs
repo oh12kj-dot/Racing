@@ -483,6 +483,22 @@ const BRAKE_DROP_EPS_MPS: f64 = 1.0e-6;
 /// Floor of the profile speed used for the corner time [m/s].
 const STRAIGHT_SPEED_FLOOR_MPS: f64 = 1.0;
 
+/// The observed and first actionable poses must both have longitudinal
+/// overlap: a long-cleared opponent cannot renew a racing-line decision on a
+/// delayed picture. Bound side clearance through the next response as well.
+fn contested_side_open(ds: f64, vx: f64, dt: f64, vy: f64, length: f64, width: f64, act_at: f64, horizon: f64) -> bool {
+    if ![ds, vx, dt, vy, length, width, act_at, horizon].iter().all(|a| a.is_finite())
+        || length <= 0.0 || width <= 0.0 || act_at < 0.0 || horizon <= act_at
+        || ds.abs() > length || (ds + vx * act_at).abs() > length {
+        return false;
+    }
+    // At t=0 the bodies overlap longitudinally. If they clear one another
+    // before the horizon, the rival can legitimately cross behind afterwards.
+    let exit = if vx > 1e-9 { (length - ds) / vx }
+        else if vx < -1e-9 { (-length - ds) / vx } else { horizon };
+    dt.abs() >= width && dt.signum() * (dt + vy * exit.clamp(0.0, horizon)) >= width
+}
+
 /// The attack needs the bumper gap within this much of the desired gap (the tow) [m].
 pub const TOW_MARGIN_M: f64 = 5.0;
 /// Measured advantage `A = max(A_str, A_cor)` at or above which an attack may commit [m/s].
@@ -1468,7 +1484,14 @@ impl EngagementMachine {
 
     /// One machine step. Called once per Driver tick. Returns the Pressure request for the
     /// next interaction law, if any; the lateral target is [`Self::target_offset`].
+    #[cfg(test)]
     pub(crate) fn step(&mut self, i: &EngagementInput<'_>) -> Option<Pressure> {
+        self.step_with_brake_hazard(None, i)
+    }
+
+    pub(crate) fn step_with_brake_hazard(
+        &mut self, hazard: Option<u32>, i: &EngagementInput<'_>,
+    ) -> Option<Pressure> {
         self.scenario_handoff = None;
         self.target = None;
         self.abort_cap = None;
@@ -1491,7 +1514,18 @@ impl EngagementMachine {
                     self.belief?.opponent,
                 ))
             });
+        let relinquish = hazard.is_some_and(|id| self.can_hand_duel_to_room(i, id));
         let pressure = self.step_engagement(i);
+        if relinquish {
+            // Losing an attack is not a new command to renew its old target.
+            // The actual side-clearance and braking controllers run below as
+            // usual. Save no duel, pair privilege, cap, offset or future waiver.
+            self.release = None;
+            self.target = None;
+            self.clear_belief();
+            self.decision = "braking_room_handoff";
+            return pressure;
+        }
         if self.counters.attacks_lost != lost
             || (i.suppressed && self.attack.is_none() && held_attack.is_some())
         {
@@ -1504,6 +1538,34 @@ impl EngagementMachine {
             }
         }
         pressure
+    }
+
+    /// Hand back only an *actually occupied* race lane, not a provisional
+    /// attack, a completed pass with the rival far behind, or a real cut-in.
+    fn can_hand_duel_to_room(&self, i: &EngagementInput<'_>, hazard: u32) -> bool {
+        let (Some(b), Some(a), Some(env)) = (self.belief, self.attack, i.attack.as_ref()) else { return false };
+        if !i.suppressed || i.scenario_move || !i.perceived.within_limits
+            || i.mode != DriverMode::Avoiding || !env.view_fresh || !i.view.is_complete()
+            || b.phase != EngagementPhase::Alongside || b.opponent == hazard
+            || a.returned_at.is_some() || (i.opponent_laps_down)(b.opponent) {
+            return false;
+        }
+        let Some((PathOwner::Engagement, path)) = env.lateral else { return false };
+        let delta = path.target() - a.offset;
+        if !delta.is_finite() || delta.abs() > SIDE_CLEARANCE_M / 2.0 { return false; }
+        let (Some(peer), Some(age)) = (i.view.car(b.opponent, i.track), i.view.snapshot().age_ticks()) else { return false };
+        let yaw = i.perceived.heading_error + env.trajectory.heading_offset_at(i.perceived.s);
+        let (el, ew) = projected_half_extents(env.ego_half_length, env.ego_half_width, yaw);
+        let (pl, pw) = projected_half_extents(peer.half_length, peer.half_width, peer.yaw_rel);
+        let groundspeed_yaw = yaw - i.perceived.sideslip;
+        let xrate = peer.s_dot - i.perceived.speed * groundspeed_yaw.cos();
+        let yrate = peer.t_dot - i.perceived.speed * groundspeed_yaw.sin();
+        // The observation is delayed. Check to the actual next command and
+        // one driver's response beyond it, not merely to the nominal age.
+        let act_at = (age as f64 + 1.0) * SIM_DT;
+        let horizon = act_at + env.reaction_time;
+        contested_side_open(peer.ds, xrate, peer.t - i.perceived.t, yrate,
+            el + pl, ew + pw + SIDE_CLEARANCE_M, act_at, horizon)
     }
 
     fn step_engagement(&mut self, i: &EngagementInput<'_>) -> Option<Pressure> {
