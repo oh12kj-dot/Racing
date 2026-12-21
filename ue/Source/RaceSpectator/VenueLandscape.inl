@@ -33,11 +33,13 @@ void PlantStem(FMesh& M,const FVector& Base,const FVector& Upper,double Radius,d
     }
 }
 
-void PlantLobe(FMesh& M,const FVector& Center,const FVector& Radii,double Spin,uint32 Key,bool bNear)
+void PlantLobe(FMesh& M,const FVector& Center,const FVector& Radii,double Spin,uint32 Key,bool bNear,bool bSculptBroadleaf=false)
 {
     // Smooth normals on an irregular ellipsoid give a rounded canopy under
     // the sun; independent lobes break the toy sphere/cone silhouettes.
-    const int32 Sides=bNear?11:7, Rings=bNear?4:3;
+    constexpr int32 NearSides=11, NearRings=4;
+    constexpr int32 MaxLobeVertices=NearSides*(NearRings+1);
+    const int32 Sides=bNear?NearSides:7, Rings=bNear?NearRings:3;
     const int32 First=M.V.Num();
     for(int32 J=0;J<=Rings;++J)
         for(int32 I=0;I<Sides;++I)
@@ -58,6 +60,46 @@ void PlantLobe(FMesh& M,const FVector& Center,const FVector& Radii,double Spin,u
             M.UV.Add(FVector2D(Vert.X+.51*Vert.Z,Vert.Y+.37*Vert.Z)*.01+
                 FVector2D(Unit(Key+131u),Unit(Key+237u))*.65);
         }
+    if(bSculptBroadleaf)
+    {
+        // Keep the exterior support vertices at eight compass bearings. Pull
+        // only the intervening foliage inward, within the original envelope.
+        bool bKeep[MaxLobeVertices]={};
+        for(int32 Direction=0;Direction<8;++Direction)
+        {
+            const double Angle=Direction*UE_PI/4.;
+            const FVector Axis(FMath::Cos(Angle),FMath::Sin(Angle),0.);
+            int32 Support=0;
+            double Best=0.;
+            for(int32 Vertex=Sides;Vertex<Rings*Sides;++Vertex)
+            {
+                const double Projection=FVector::DotProduct(M.V[First+Vertex]-Center,Axis);
+                if(Projection>Best)
+                {
+                    Best=Projection;
+                    Support=Vertex;
+                }
+            }
+            bKeep[Support]=true;
+        }
+        const double PhaseA=2.*UE_PI*Unit(Key+311u);
+        const double PhaseB=2.*UE_PI*Unit(Key+607u);
+        for(int32 Ring=1;Ring<Rings;++Ring)
+            for(int32 Side=0;Side<Sides;++Side)
+            {
+                const int32 Vertex=Ring*Sides+Side;
+                if(bKeep[Vertex]) continue;
+                const double Angle=2.*UE_PI*Side/Sides;
+                const double Fold=.54+.28*FMath::Sin(2.*Angle+PhaseA+.8*Ring)
+                    +.18*FMath::Cos(5.*Angle+PhaseB-.7*Ring);
+                const int32 Index=First+Vertex;
+                M.V[Index]=FMath::Lerp(M.V[Index],Center,.40*Fold);
+                const FVector& V=M.V[Index];
+                M.UV[Index]=FVector2D(V.X+.51*V.Z,V.Y+.37*V.Z)*.01+
+                    FVector2D(Unit(Key+131u),Unit(Key+237u))*.65;
+            }
+    }
+    const int32 FirstTriangleIndex=M.Tri.Num();
     const auto Face=[&](int32 A,int32 B,int32 C){
         const FVector Cross=FVector::CrossProduct(M.V[B]-M.V[A],M.V[C]-M.V[A]);
         if(Cross.SizeSquared()<1.e-5) return;
@@ -72,6 +114,24 @@ void PlantLobe(FMesh& M,const FVector& Center,const FVector& Radii,double Spin,u
             if(J>0) Face(Ring+I,Ring+Next,Other+I);
             if(J+1<Rings) Face(Ring+Next,Other+Next,Other+I);
         }
+    if(bSculptBroadleaf)
+    {
+        FVector SurfaceNormals[MaxLobeVertices];
+        for(FVector& Normal:SurfaceNormals) Normal=FVector::ZeroVector;
+        for(int32 I=FirstTriangleIndex;I<M.Tri.Num();I+=3)
+        {
+            const int32 A=M.Tri[I],B=M.Tri[I+1],C=M.Tri[I+2];
+            const FVector FaceNormal=FVector::CrossProduct(M.V[C]-M.V[A],M.V[B]-M.V[A]);
+            SurfaceNormals[A-First]+=FaceNormal;
+            SurfaceNormals[B-First]+=FaceNormal;
+            SurfaceNormals[C-First]+=FaceNormal;
+        }
+        for(int32 Vertex=Sides;Vertex<Rings*Sides;++Vertex)
+        {
+            FVector& Normal=M.Normal[First+Vertex];
+            Normal=(Normal*.57+SurfaceNormals[Vertex].GetSafeNormal()*.43).GetSafeNormal();
+        }
+    }
 }
 
 void PlantPine(FMesh* M,const FVector& Base,double H,double R,uint32 Key,bool bNear=true)
@@ -109,7 +169,7 @@ void PlantPine(FMesh* M,const FVector& Base,double H,double R,uint32 Key,bool bN
     PlantLobe(M[PineLight],Base+Lean+FVector(0,0,H*.95),FVector(R*.13,R*.13,H*.075),Spin,Key+313u,bNear);
 }
 
-void PlantBroad(FMesh* M,const FVector& Base,double H,double R,uint32 Key,bool bNear=true)
+void PlantBroad(FMesh* M,const FVector& Base,double H,double R,uint32 Key,bool bNear=true,bool bSculptBroadleaf=false)
 {
     // Broadleaf: a short trunk that forks, and a crown made of many small leaf masses on a shell,
     // lighter at the top and darker underneath, instead of three large lobes.
@@ -136,10 +196,11 @@ void PlantBroad(FMesh* M,const FVector& Base,double H,double R,uint32 Key,bool b
         const FVector Origin=Base+Lean*.85+Dir*Out+FVector(0,0,H*Height);
         const double Wide=R*(bNear?.30:.62)*(.78+.44*Unit(Key+30u+24u*I));
         const EPlantMaterial Tone=Height>.80 ? LeafLight : (Height>.64 && I%3==0 ? LeafLight : LeafDark);
-        PlantLobe(M[Tone],Origin,FVector(Wide,Wide*(.80+.28*Unit(Key+55u+7u*I)),H*(.075+.05*Unit(Key+12u*I))*(bNear?1.:1.5)),
-            A,Key+63u*I,bNear);
+        const FVector Radii(Wide,Wide*(.80+.28*Unit(Key+55u+7u*I)),H*(.075+.05*Unit(Key+12u*I))*(bNear?1.:1.5));
+        PlantLobe(M[Tone],Origin,Radii,A,Key+63u*I,bNear,bNear && bSculptBroadleaf);
     }
-    PlantLobe(M[LeafLight],Base+Lean*.80+FVector(0,0,H*.90),FVector(R*.40,R*.40,H*.10),Spin,Key+231u,bNear);
+    const FVector Apex=Base+Lean*.80+FVector(0,0,H*.90);
+    PlantLobe(M[LeafLight],Apex,FVector(R*.40,R*.40,H*.10),Spin,Key+231u,bNear,bNear && bSculptBroadleaf);
 }
 
 void PlantColumn(FMesh* M,const FVector& Base,double H,double R,uint32 Key,bool bNear=true)
@@ -221,6 +282,9 @@ bool AddPlantedLandscape(AActor* Actor,UProceduralMeshComponent* Parent,UMateria
         if (bReport) { FFileHelper::SaveStringToFile(Output,*ReportPath); }
         return true;
     }
+    const TCHAR* CommandLine=FCommandLine::Get();
+    const bool bSculptBroadleaf=!FParse::Param(CommandLine,TEXT("SimAppLegacyBroadleaf"))
+        && !FParse::Param(CommandLine,TEXT("SimAppNoLeafCards"));
     FMesh M[PlantMaterialCount];
     TArray<FVector2D> TallCenters;
     TallCenters.Reserve(240);
@@ -283,7 +347,7 @@ bool AddPlantedLandscape(AActor* Actor,UProceduralMeshComponent* Parent,UMateria
                 const double H=655.0+765.0*Unit(Key+22), R=155.0+193.0*Unit(Key+33);
                 if (Unit(Key+501)<.09) { PlantColumn(M,P,H*.95,R*.62,Key); }
                 else if (Unit(Key+92)<Belt.PineShare) { PlantPine(M,P,H,R,Key); }
-                else { PlantBroad(M,P,H,R,Key); }
+                else { PlantBroad(M,P,H,R,Key,true,bSculptBroadleaf); }
                 if (bReport) { Positions+=FString::Printf(TEXT("tree,%s,%.3f,%.3f,%.3f,%.3f\n"),Belt.Name,P.X,P.Y,P.Z,H); }
                 ++Curr.Trees;
             }
@@ -339,6 +403,7 @@ bool AddPlantedLandscape(AActor* Actor,UProceduralMeshComponent* Parent,UMateria
     {
         Output+=FString::Printf(TEXT("trees=%d\nshrubs=%d\nrocks=%d\ntriangles=%d\ntree_headway_m=%.3f\nlow_headway_m=%.3f\n"),
             TotalTrees,TotalShrubs,TotalRocks,Triangles,TreeClear/100.0,LowClear/100.0);
+        Output+=FString::Printf(TEXT("irregular_broadleaf=%d\n"),bSculptBroadleaf?1:0);
         FFileHelper::SaveStringToFile(Output,*ReportPath);
         FFileHelper::SaveStringToFile(TEXT("kind,zone,x_cm,y_cm,base_cm,height_cm\n")+Positions,*(ReportPath+TEXT(".csv")));
     }
