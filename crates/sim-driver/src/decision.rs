@@ -135,6 +135,7 @@ pub struct HazardContext<'a> {
     /// way to the box. A car on the pit surface is then not an Avoidance candidate: the ego
     /// queues behind it under the interaction law.
     pub pit_queue: bool,
+    pub paired_opening: bool,
 }
 
 /// ラッチ中の回避対象（TASK-4-7b A-4）。
@@ -153,6 +154,7 @@ struct CandidateGeom {
     v_p: f64,
     yaw_line: f64,
     t_dot_line: f64,
+    coherent_grid_heading: bool,
     t_pred: f64,
 }
 
@@ -173,6 +175,13 @@ fn candidate_geom(
     // 横予測は in-path 判定と同じ（クランプ付き）ドリフト（`predicted_drift`）。予測が
     // リミットより外へ外挿されることは禁じるが、既に外にいる車は実位置のまま扱う。
     let t_pred = clamp(c.t + predicted_drift(c, v_self), t_r.min(c.t), t_l.max(c.t));
+    // A vehicle visibly following its grid corridor is not spinning just
+    // because the solo line begins turning. Leave uncertain, laterally moving
+    // or flagged vehicles to the original hazard checks.
+    let coherent_grid_heading = ctx.paired_opening && c.s_dot >= 8.0
+        && c.yaw_rel.abs() <= 0.06 && c.t_dot.abs() <= 0.65
+        && (c.t_dot * c.yaw_rel.dcos() - c.s_dot * c.yaw_rel.dsin()).abs() <= 0.65
+        && !ctx.hazards.get(c.id as usize).copied().unwrap_or(false);
     CandidateGeom {
         s_obj,
         gap,
@@ -180,6 +189,7 @@ fn candidate_geom(
         v_p,
         yaw_line,
         t_dot_line,
+        coherent_grid_heading,
         t_pred,
     }
 }
@@ -198,12 +208,14 @@ fn hazard_4_1_hold(c: &PerceivedCar, g: &CandidateGeom) -> bool {
 }
 
 fn hazard_4_2_entry(g: &CandidateGeom) -> bool {
-    g.yaw_line.abs() > YAW_SPIN_THRESHOLD_RAD || g.t_dot_line.abs() > T_DOT_SPIN_THRESHOLD_MPS
+    !g.coherent_grid_heading
+        && (g.yaw_line.abs() > YAW_SPIN_THRESHOLD_RAD || g.t_dot_line.abs() > T_DOT_SPIN_THRESHOLD_MPS)
 }
 
 fn hazard_4_2_hold(g: &CandidateGeom) -> bool {
-    g.yaw_line.abs() > YAW_SPIN_THRESHOLD_RAD / EXIT_MARGIN
-        || g.t_dot_line.abs() > T_DOT_SPIN_THRESHOLD_MPS / EXIT_MARGIN
+    !g.coherent_grid_heading
+        && (g.yaw_line.abs() > YAW_SPIN_THRESHOLD_RAD / EXIT_MARGIN
+            || g.t_dot_line.abs() > T_DOT_SPIN_THRESHOLD_MPS / EXIT_MARGIN)
 }
 
 /// Whether the stop (4-1) or spin (4-2) entry predicate holds for `c`. One of the anomaly
@@ -761,6 +773,7 @@ mod emergency_tests {
             v_p,
             yaw_line,
             t_dot_line: 0.0,
+            coherent_grid_heading: false,
             t_pred: 0.0,
         }
     }
@@ -1008,6 +1021,7 @@ mod avoidance_path_tests {
                 avoidance_enabled: true,
                 hazards: &[],
                 pit_queue: false,
+                paired_opening: false,
             }
         }
 
