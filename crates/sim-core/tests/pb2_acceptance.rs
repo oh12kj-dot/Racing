@@ -1787,9 +1787,12 @@ fn pb2_6c_pay() {
 }
 
 // ---------------------------------------------------------------------------------------
-// Phase 6D equivalence (docs/phase-6d-viewer-wiring.md 6.2): `sim_session::RaceSession` is a copy of
-// the runner's race orchestration. Same seed, arm and tick count: the same digest, hashed by the
-// runner's non-piped rule (`fold_trace`, then the blue-flag batch and the yield statuses).
+// Phase 6D equivalence (docs/phase-6d-viewer-wiring.md 6.2): `sim_session::RaceSession` started as a
+// copy of the runner's race orchestration. Same seed, arm and tick count: the same digest, hashed by
+// the runner's non-piped rule (`fold_trace`, then the blue-flag batch and the yield statuses).
+// Scope: only the default path (`new_with_overtaking`), not the product presets (`Pb2Config::app*`),
+// and only while no car retires (the session's stall retirement, hazard and recovery handling differ
+// from the runner's; see the crate doc of `sim-session`).
 // ---------------------------------------------------------------------------------------
 
 #[test]

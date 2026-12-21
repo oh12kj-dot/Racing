@@ -2,9 +2,12 @@
 //!
 //! Until now the pit, strategy, DNF, blue-flag and race-control wiring existed only in tests
 //! (`crates/sim-core/tests/phase6b/mod.rs`, `blue_flag_stage_c/wiring.rs`, the tick loop of
-//! `pb2_scratch/runner.rs::run`). This crate copies the accepted orchestration **without any
-//! behaviour change** and exposes it as a [`RaceSession`] with read-only snapshots for the
-//! Engineering View (WASM) and the C ABI.
+//! `pb2_scratch/runner.rs::run`). This crate started as a copy of the accepted orchestration
+//! and exposes it as a [`RaceSession`] with read-only snapshots for the Engineering View (WASM)
+//! and the C ABI. The copy has since grown session-only behaviour that the runner does not have
+//! (retired cars become track hazards and are recovered, hazard cars are not held at rest,
+//! `overturned_at_rest` retires a car, the pit queue wait of `update_with_queue_wait`), and the
+//! product presets (`Pb2Config::app*`) have no runner counterpart at all.
 //!
 //! - It is the only layer that knows both `sim-core` and `sim-race` (they do not know each
 //!   other).
@@ -13,9 +16,13 @@
 //!   Position or Velocity path is added (invariants 1 and 8).
 //! - It knows nothing of rendering, UI or cameras (invariant 4). Observation is read-only.
 //!
-//! The copy is proven equal to the test runner by the ignored test `pb2_session_equivalence`
-//! in `crates/sim-core/tests/pb2_acceptance.rs` (same seed, arm and tick count: same digest).
-//! Whenever either side changes, that test must pass again.
+//! The ignored test `pb2_session_equivalence` in `crates/sim-core/tests/pb2_acceptance.rs`
+//! compares only the default path (`RaceSession::new_with_overtaking`, one seed, one arm) with
+//! the test runner (same seed, arm and tick count: same digest). It agrees only while no car
+//! retires during the compared ticks, because retirement differs: the session still retires a
+//! stalled car after 3600 ticks where the runner now waits 7200 (audit A3-3ab-01, a design
+//! decision that is still open). It is not run by CI. Whenever either side changes, run it
+//! again; it does not cover the product presets.
 
 #![warn(missing_docs)]
 
@@ -205,9 +212,6 @@ pub fn race_rules() -> PitRules {
 /// The runner's race length: no finish within any run (`pb2_scratch/runner.rs::race_config`).
 pub const UNLIMITED_LAPS: u32 = 1_000_000;
 
-/// `pb2_scratch/runner.rs::race_config`, with the race length (`total_laps`; the runner's is
-/// [`UNLIMITED_LAPS`]). When the leader completes `total_laps` the race control goes to
-/// `Finished`: every car keeps running (none is held), blue flags and the pass observation stop.
 /// APP1: a real starting grid's distance between successive positions [m] (formula1.com: each
 /// car 8 m ahead of the next, staggered two-wide).
 pub const REAL_GRID_POSITION_M: f64 = 8.0;
@@ -221,6 +225,12 @@ pub const QUALI_NOISE: f64 = 0.06;
 /// does not include it (a 5-lap race is five full laps after the launch crossing).
 pub const GRID_LINE_CROSSINGS: u32 = 1;
 
+/// `pb2_scratch/runner.rs::race_config`, with the race length (`total_laps`; the runner's is
+/// [`UNLIMITED_LAPS`]). When the leader completes `total_laps` the race control goes to
+/// `Finished`: every car keeps running (none is held), blue flags and the pass observation stop.
+///
+/// Differs from the runner in `retire_stall_ticks`: 3600 here, 7200 in the runner since
+/// 2026-11-21 (audit A3-3ab-01; which value the product keeps is an open design decision).
 fn race_config(total_laps: u32) -> RaceConfig {
     RaceConfig {
         sim_dt: sim_core::SIM_DT,
