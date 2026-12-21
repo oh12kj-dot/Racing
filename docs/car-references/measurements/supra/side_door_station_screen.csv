@@ -9,3 +9,13 @@ supra_a15,front_upper,534,421,354,548,914,548,0.321429,79.393,ratio_only
 supra_a15,front_foot,526,565,354,548,914,548,0.307143,75.864,ratio_only
 model_after_door_jamb,front_upper,540,325,365,447,915,447,0.318182,78.591,ratio_only
 model_after_door_jamb,front_foot,529,461,365,447,915,447,0.298182,73.651,ratio_only
+supra_side,rear_upper,833,278,352,414,932,414,0.82931,204.84,ratio_only
+supra_side,rear_farthest,846,310,352,414,932,414,0.851724,210.376,ratio_only
+supra_a15,rear_upper,810,420,354,548,914,548,0.814286,201.129,ratio_only
+supra_a15,rear_farthest,833,444,354,548,914,548,0.855357,211.273,ratio_only
+supra_a11,rear_upper,1018,636,308,868,1205,852,0.795888,196.584,ratio_only
+supra_a11,rear_farthest,1062,690,308,868,1205,852,0.843851,208.431,ratio_only
+model_before_rear_jamb,rear_upper,800,323,365,447,915,447,0.790909,195.355,ratio_only
+model_before_rear_jamb,rear_farthest,806,354,365,447,915,447,0.801818,198.049,ratio_only
+model_after_rear_jamb,rear_upper,816,322,365,447,915,447,0.82,202.54,ratio_only
+model_after_rear_jamb,rear_farthest,827,348,365,447,915,447,0.84,207.48,ratio_only
