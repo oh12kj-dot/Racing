@@ -69,7 +69,7 @@ fn every_heavy_zone_is_heavy_for_the_setup_with_f1() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "diagnostic: prints only"]
 fn dump_zones() {
     let w = world();
     let (t, p) = (w.track(), w.racing_line().unwrap().speed_profile());

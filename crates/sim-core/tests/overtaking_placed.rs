@@ -2434,7 +2434,7 @@ fn two_car_g1_scripted() {
 /// Diagnostic (amendment 4 check): the racing line and the track limits from 300 m before each braking
 /// point to the apex, every 20 m. Prints only.
 #[test]
-#[ignore]
+#[ignore = "diagnostic: prints only"]
 fn inside_room_at_the_zones() {
     let w = own_world(false);
     let rl = w.racing_line().unwrap();
