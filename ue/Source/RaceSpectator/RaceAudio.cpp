@@ -1,4 +1,5 @@
 #include "RaceAudio.h"
+#include "RaceSpectator.h"
 #include "Misc/ScopeExit.h"
 #include "RoadSportRoster.h"
 #include "RaceRoster.h"
@@ -439,10 +440,20 @@ float FRaceAudio::BarrierWeight(const FVector& Ear,const FVector& Source) const
 void FRaceAudio::LoadMono(const FString& File,TArray<float>& Out)
 {
     TArray<uint8> Bytes;
-    if(!FFileHelper::LoadFileToArray(Bytes,*File) || Bytes.Num()>Rate*10*2+4096) return;
+    if(!FFileHelper::LoadFileToArray(Bytes,*File)) return;
+    // A file that is there but cannot be used is reported (it was dropped without a word before).
+    if(Bytes.Num()>Rate*10*2+4096)
+    {
+        UE_LOG(LogRaceSpectator,Warning,TEXT("SIMAPP audio skipped %s: %d bytes, longer than 10 s of 48 kHz 16-bit mono"),*File,Bytes.Num());
+        return;
+    }
     FWaveModInfo W;
     if(!W.ReadWaveInfo(Bytes.GetData(),Bytes.Num()) || *W.pChannels!=1 ||
-        *W.pBitsPerSample!=16 || *W.pSamplesPerSec!=Rate) return;
+        *W.pBitsPerSample!=16 || *W.pSamplesPerSec!=Rate)
+    {
+        UE_LOG(LogRaceSpectator,Warning,TEXT("SIMAPP audio skipped %s: not a 48 kHz 16-bit mono WAV"),*File);
+        return;
+    }
     const auto* Data=reinterpret_cast<const int16*>(W.SampleDataStart);
     Out.Reserve(W.SampleDataSize/2);
     for(uint32 I=0;I<W.SampleDataSize/2;++I) Out.Add(Data[I]/32768.f);
