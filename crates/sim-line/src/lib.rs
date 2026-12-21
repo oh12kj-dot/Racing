@@ -106,6 +106,26 @@ impl Stations {
 }
 
 #[cfg(test)]
+pub(crate) mod stations_regression_tests {
+    //! Audit A1-1-18: `Corridor::widened` and `Trajectory::derived` keep the stations of their
+    //! source. For this length and step, `Stations::new(L, L / n)` rounds `L / (L / n)` to
+    //! `n + 1`, so a recomputed station table would be one longer than the copied data. The
+    //! regression tests of the two functions are in `corridor.rs` and `trajectory.rs`.
+    use super::Stations;
+
+    pub(crate) const LENGTH_M: f64 = 5189.346442180567;
+    pub(crate) const STEP_M: f64 = 2.8527794963678894;
+
+    #[test]
+    fn the_recomputed_count_is_one_more_for_this_length_and_step() {
+        let st = Stations::new(LENGTH_M, STEP_M);
+        assert_eq!(st.count, 1820);
+        // The case the copy guards against (the old code path).
+        assert_eq!(Stations::new(st.length, st.step).count, 1821);
+    }
+}
+
+#[cfg(test)]
 mod floor_index_tests {
     #[test]
     fn floor_index_is_floor_as_isize() {

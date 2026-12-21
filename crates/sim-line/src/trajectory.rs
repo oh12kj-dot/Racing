@@ -125,7 +125,9 @@ impl Trajectory {
         kind: TrajectoryKind,
         f: impl Fn(f64, f64) -> f64,
     ) -> Trajectory {
-        let stations = Stations::new(base.stations.length, base.stations.step);
+        // The same stations as `base` (audit A1-1-18): recomputing `Stations::new(length, step)`
+        // can round `length / step` just above the count and add a station `lateral` lacks.
+        let stations = base.stations;
         let t: Vec<f64> = base
             .lateral
             .iter()
@@ -770,4 +772,57 @@ fn catmull_rom(p0: f64, p1: f64, p2: f64, p3: f64, x: f64) -> f64 {
         + (-p0 + p2) * x
         + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * x2
         + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * x3)
+}
+
+#[cfg(test)]
+mod derived_tests {
+    use super::{Trajectory, TrajectoryKind};
+    use crate::stations_regression_tests::{LENGTH_M, STEP_M};
+    use crate::Stations;
+    use sim_math::{DetMath, Vec3};
+    use sim_track::{CrossSection, Track, TrackDefinition};
+
+    fn circle_track() -> Track {
+        const N: usize = 32;
+        let radius = 300.0;
+        let centerline: Vec<Vec3> = (0..N)
+            .map(|i| {
+                let a = std::f64::consts::TAU * i as f64 / N as f64;
+                Vec3::new(radius * a.dcos(), 0.0, radius * a.dsin())
+            })
+            .collect();
+        let def = TrackDefinition {
+            name: "stations regression circle".to_string(),
+            centerline,
+            sections: vec![CrossSection::default(); N],
+            closed: true,
+            sector_splits: vec![],
+            start_finish: 0.0,
+        };
+        Track::build(&def).expect("circle builds")
+    }
+
+    /// Audit A1-1-18: `derived` keeps the station table of `base` (a recomputed table has one
+    /// more station for this length and step, and the last interval read index `n`).
+    #[test]
+    fn derived_keeps_the_station_table() {
+        let track = circle_track();
+        let stations = Stations::new(LENGTH_M, STEP_M);
+        let n = stations.count;
+        let lateral: Vec<f64> = (0..n).map(|i| (i % 7) as f64 * 0.1).collect();
+        let base = Trajectory::finish(stations, lateral, &track, TrajectoryKind::Reference);
+        let d = Trajectory::derived(&base, &track, TrajectoryKind::PitIn, |_, t| t);
+        assert_eq!(d.stations.count, n);
+        assert_eq!(d.stations.step.to_bits(), base.stations.step.to_bits());
+        assert_eq!(d.lateral.len(), n);
+        for k in 0..64 {
+            let s = LENGTH_M - STEP_M * k as f64 / 32.0;
+            assert_eq!(d.t_at(s).to_bits(), base.t_at(s).to_bits(), "t at s={s}");
+            assert_eq!(
+                d.curvature_at(s).to_bits(),
+                base.curvature_at(s).to_bits(),
+                "curvature at s={s}"
+            );
+        }
+    }
 }
