@@ -72,3 +72,35 @@ KJ の依頼「コースのプロンプトをあなたが実行してくださ�
 
 ## 残りの作業
 KJPC で #75 を取り込んでビルド・確認し、その上で残りの項目（木の揺れ、雲の流れ、芝のむら、奥の林と建物、場内アナウンスの字幕と残りの場面）を実装するプロンプト: [REBUILD-PROMPT-VENUE-2.md](REBUILD-PROMPT-VENUE-2.md)。
+
+## その2: 第0段（KJPC での取り込みと確認、2026-12-21〜22）
+
+ブランチ `venue-liveliness-2-20261221`。KJ の指示で `origin/master`（`abd3c6a0`）と配布中だった `53c58175`（Supra 修正）を取り込んだ。1 コーナーテラスの観客は、master 版と重なったので新しい方の #75 版を残した（KJ の指示）。
+
+直した点:
+- `VenueBackgroundFill.inl`: `TNumericLimits<double>::QuietNaN` は存在せずコンパイルできなかった。`std::numeric_limits` に変更。
+- `VenueBarrierDress.inl`: タイヤカバーの社名が、曲がった壁で 0.74 m の板の裏に隠れて字画が欠けた（RINKAI が「:INKA=」）。文字を板と同じ面に載せた。
+
+確認:
+- 起動ログ: 立ち見 1,797・テラス 117、車 732・テント 78・`skipped_bank=0`、旗 52、土手 440+1,200（オフラインの数と一致）。master の小物はカメラ台 13・マーシャル小物 16・車両 3・テント 4。
+- 自己テスト: Director / VenueSight / Facility / RoadDetail は終了コード 0。
+- 配置の検査 4 本（`--fill` 含む）: OK。
+- `cargo test --release --no-fail-fast`: 失敗は既知の `paired_handover_keeps_a_real_shoulder_open` だけ。
+- 画像: `target/venue/stage0/`、欠けの修正前後は `target/venue/stage0_hd/m3_wallhp_hd.png` と `m3_wallhp_fix.png`。
+
+性能（2026-12-22、候補パッケージ `ef13de72`、seed 826・200 s・1080p・`-SimAppNoHud -nosound -SimAppVenueWalls`、RenderOffscreen、**各 1 回**、起動 5 s を除く p95 ms、`target/venue/perf/`）: **不合格**。
+
+| 構成 | GPU | game |
+| --- | ---: | ---: |
+| #75・#68 を全部切 | 22.88 | 7.86 |
+| 既定 | 25.24 | 12.06 |
+| 立ち見だけ切 | 24.52 | 10.16 |
+| 土手だけ切 | 22.99 | 10.06 |
+| 旗だけ切 | 24.99 | 11.93 |
+| 配布中 `53c58175` | 22.89 | 8.82 |
+
+上限 +0.5 ms に対して +2.36 / +4.20 ms。土手か立ち見を丸ごと切っても game は +2.2 ms 以上残るので、一つの手では届かない。軽量化の試作はせず KJ の判断待ち。
+
+音（5 周、seed 826、`-SimAppAudioCapture`、`target/venue/race5/voice.txt`）: **不合格**。話したのは首位交代（tick 25130）、1 位（27380）、2 位（27741）、3 位（28054）、お礼（28658）だけ。スタート・残り周回・ファイナルラップが出ない。スタートは実況が 2.0〜8.1 s に鳴っていて 6 s の窓が埋まる。残り周回・ファイナルラップの原因は未特定（次は保留と破棄をトレースに出して調べる）。24 台の FIN と事実の照合は未確認。8 周は未実施。
+
+未実施: 一時停止・シークでの旗の確認、場内アナウンスの音の聞き比べ、`-SimAppSightReport`。**配布版には反映していない。**
