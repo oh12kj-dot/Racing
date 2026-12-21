@@ -34,16 +34,28 @@ fn gt3_pit_timing_matrix() {
     let mut s =
         RaceSession::new_with_config(track, spec, pit, seed, StrategyArm::All, &cfg).unwrap();
     s.configure_venue_walls(venue).unwrap();
+    s.pit.ctl.set_swept_release_forecast(true);
     let mut mark = [(0, 0, 0); CARS]; // on-mark, service-complete, released
     let mut pit_contact_ticks = 0;
+    let mut gate = [(0, 0, 0); CARS]; // speed zone entry, initial motion, speed zone exit
     let mut nan = 0;
-    for _ in 0..65_000 {
+    let cap=std::env::var("PIT_TEST_CAP").ok().and_then(|s| s.parse::<u32>().ok()).unwrap_or(65_000);
+    for _ in 0..cap {
         s.step(1);
         let tick = s.sim_tick();
         let ctl = &s.pit.ctl;
         let mut contact = false;
         for (i, e) in s.world.vehicles().iter().enumerate() {
             let m = &mut mark[i];
+            let g = &mut gate[i];
+            if g.0 == 0 {g.0 = ctl.zone_entered_tick(i).unwrap_or(0);}
+            if g.1 == 0 && m.2 > 0 && e.vehicle.state().forward_speed() > 0.1 {
+                g.1 = tick;
+            }
+            if g.2 == 0 && g.1 > 0 && e.coord.s > 120.0 && e.coord.s < 400.0 {
+                g.2 = tick;
+                println!("TRANSIT car={} entry={} roll={} zoneout={} actual_stop={} zone_time={}", i+1,g.0,g.1,g.2,g.1-m.0,g.2-g.0);
+            }
             if m.0 == 0 && ctl.stationary_s(i) > 0. {
                 m.0 = tick;
             }
@@ -64,7 +76,12 @@ fn gt3_pit_timing_matrix() {
                 );
             }
             if ctl.is_called(i) && s.world.track().surface_at(e.coord) == SurfaceKind::PitLane {
-                contact |= s.world.last_vehicle_contact(VehicleId(i)).is_some();
+                if let Some(other)=s.world.last_vehicle_contact(VehicleId(i)) {
+                    if i < CARS {
+                        println!("PITCONTACT tick={tick} car={} at=({:.2},{:.2}) v={:.2} other={other:?} state={:?} released={:?} snapshot={:?}", i+1,e.coord.s,e.coord.t,e.vehicle.state().forward_speed(),ctl.state(i),ctl.released_tick(i),s.world.vehicles().iter().enumerate().filter_map(|(j,y)| ((y.coord.s-e.coord.s).abs()<11.0 && (y.coord.t-e.coord.t).abs()<5.0).then(|| (j+1,y.coord.s,y.coord.t,y.vehicle.state().forward_speed(),ctl.state(j),ctl.released_tick(j)))).collect::<Vec<_>>());
+                    }
+                    contact=true;
+                }
             }
             nan += u32::from(
                 !(e.coord.s.is_finite()
