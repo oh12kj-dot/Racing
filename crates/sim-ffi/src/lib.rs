@@ -354,8 +354,9 @@ pub mod ffi {
     pub const SIM_ERR_NULL_HANDLE: i32 = -6;
     /// ステータスコード: 出力ポインタが null。
     pub const SIM_ERR_NULL_OUTPUT: i32 = -7;
-    /// ステータスコード: 境界内で Rust panic を捕捉した
-    /// （**release cdylib では到達しない** — クレートドキュメント参照）。
+    /// ステータスコード: 境界内で Rust panic を捕捉した（release cdylib でも捕捉する。
+    /// ワークスペースの release profile は unwind — クレートドキュメント参照）。
+    /// 詳細は `sim_last_error()` に入る。
     pub const SIM_ERR_PANIC: i32 = -8;
 
     thread_local! {
@@ -368,6 +369,12 @@ pub mod ffi {
         let c = CString::new(msg.to_string())
             .unwrap_or_else(|_| CString::new("error message contained NUL").unwrap());
         LAST_ERROR.with(|slot| *slot.borrow_mut() = Some(c));
+    }
+
+    /// テスト専用: 古いメッセージを置いて、次の呼び出しが上書きするかを確かめる。
+    #[cfg(test)]
+    pub(crate) fn set_last_error_for_test(msg: &str) {
+        set_last_error(msg);
     }
 
     fn code_for(e: &FfiError) -> i32 {
@@ -391,17 +398,47 @@ pub mod ffi {
         }
     }
 
+    #[cfg(test)]
+    thread_local! {
+        /// テスト専用: 真なら次の [`guarded`] / [`guarded_or`] の本体の先頭で panic させる
+        /// （各エントリポイントが包まれていることを確かめるため）。
+        pub(crate) static TEST_INJECT_PANIC: std::cell::Cell<bool> =
+            const { std::cell::Cell::new(false) };
+    }
+
+    /// ステータスを返すエントリポイントの本体を `catch_unwind` で包む。panic なら
+    /// `sim_last_error` に内容を入れて [`SIM_ERR_PANIC`] を返す（`sim_race_step` などと同じ扱い）。
+    fn guarded(body: impl FnOnce() -> i32) -> i32 {
+        guarded_or(SIM_ERR_PANIC, body)
+    }
+
+    /// [`guarded`] の一般形: panic なら `sim_last_error` に内容を入れて `on_panic` を返す
+    /// （`u32` を返す非可失敗 API は `0`。`sim_world_vehicle_count` と同じ扱い）。
+    fn guarded_or<T>(on_panic: T, body: impl FnOnce() -> T) -> T {
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            #[cfg(test)]
+            if TEST_INJECT_PANIC.with(|flag| flag.get()) {
+                panic!("injected test panic");
+            }
+            body()
+        }));
+        result.unwrap_or_else(|payload| {
+            set_last_error(panic_message(payload));
+            on_panic
+        })
+    }
+
     /// `*const c_char` を `&str` に変換する。null / 不正 UTF-8 は [`FfiError`]。
     ///
     /// # Safety
     /// `ptr` は呼び出し側が「NUL 終端の有効な C 文字列、またはこの呼び出しの間
     /// 生存する」ことを保証しなければならない。
-    unsafe fn str_from_c(ptr: *const c_char) -> Result<&'static str, FfiError> {
+    /// 戻り値の寿命 `'a` は呼び出し側が選ぶ（[`CStr::from_ptr`] と同じ形）。呼び出し元は
+    /// 渡されたポインタの生存期間（= その `sim_*` 呼び出しの間）を超えて保持しないこと。
+    unsafe fn str_from_c<'a>(ptr: *const c_char) -> Result<&'a str, FfiError> {
         if ptr.is_null() {
             return Err(FfiError::NullPointer);
         }
-        // `'static` は嘘だが、この関数の戻り値は同一呼び出しの中でしか使わない
-        // （呼び出し元が渡したポインタの生存期間を超えて保持しない）。
         let c = CStr::from_ptr(ptr);
         c.to_str().map_err(|_| FfiError::InvalidUtf8)
     }
@@ -692,8 +729,8 @@ pub mod ffi {
         if world.is_null() {
             return;
         }
-        // catch_unwind で包む: Drop 内で panic しても呼び出し元プロセスへ UB を波及させない
-        // (release cdylib では上記ドキュメント同様の限界がある)。
+        // catch_unwind で包む: Drop 内で panic しても呼び出し元プロセスへ巻き戻しを波及させない
+        // （release cdylib でも unwind なので捕捉できる。クレートドキュメント参照）。
         let _ = catch_unwind(AssertUnwindSafe(|| {
             // SAFETY: 呼び出し側契約により有効なポインタ。
             drop(unsafe { Box::from_raw(world) });
@@ -725,6 +762,11 @@ pub mod ffi {
 
     /// ABI 版。旧ヘッダ（`sim_world_*` のみ）は暗黙の 1。Phase 6D で `sim_race_*` を足して 2。
     /// APP1 M2 で `sim_race_create_with_setup` と `sim_race_passes` を足して 3。
+    /// 試乗で `sim_race_set_player` と `sim_race_set_player_input` を足して 4。3 から 4 の間に
+    /// 足した `sim_race_set_venue`・`sim_race_engine_rpm`・`sim_race_gears`・`sim_race_pedals`・
+    /// `sim_race_surfaces`・`sim_race_create_with_weather`・`sim_race_wheel_brake_slip`・
+    /// `sim_race_enable_contact_consequence`・`sim_race_contact_power_loss`・
+    /// `sim_road_family_for_slot` も 4 に含まれる（いずれも既存の関数の形を変えない追加）。
     pub const SIM_FFI_ABI_VERSION: u32 = 4;
     /// ステータスコード: ピットレーン定義 JSON が不正。
     pub const SIM_ERR_PIT: i32 = -9;
@@ -792,18 +834,6 @@ pub mod ffi {
         sim_session::road_family_for_slot(slot as usize).map_or(u32::MAX, |id| id as u32)
     }
 
-    #[test]
-    fn road_family_ffi_handles_grid_boundaries() {
-        for slot in 0..sim_session::CARS {
-            assert_eq!(
-                sim_road_family_for_slot(slot as u32) as usize,
-                sim_session::road_family_for_slot(slot).unwrap()
-            );
-        }
-        assert_eq!(sim_road_family_for_slot(sim_session::CARS as u32), u32::MAX);
-        assert_eq!(sim_road_family_for_slot(u32::MAX), u32::MAX);
-    }
-
     /// `SimRaceSetup::total_laps` の 0: 周回数の上限なし（[`sim_race_create`] と同じ）。
     pub const SIM_LAPS_UNLIMITED: u32 = 0;
 
@@ -852,7 +882,7 @@ pub mod ffi {
     }
 
     /// `SimRaceSetup` を `Pb2Config` と arm に読み替える（不正値は文字列のエラー）。
-    fn config_from_setup(
+    pub(crate) fn config_from_setup(
         setup: &SimRaceSetup,
     ) -> Result<(sim_session::Pb2Config, sim_session::StrategyArm), String> {
         let flag = |name: &str, v: u32| -> Result<bool, String> {
@@ -902,51 +932,6 @@ pub mod ffi {
         let arm = sim_session::StrategyArm::from_code(setup.arm)
             .ok_or_else(|| format!("unknown arm {}", setup.arm))?;
         Ok((config, arm))
-    }
-
-    #[test]
-    fn road_selector_requires_app_and_five_laps() {
-        let mut request = SimRaceSetup {
-            preset: SIM_PRESET_APP,
-            mixed: SIM_APP_FIELD_ROAD,
-            follow_gap_dr: 1,
-            follow_gap_geom: 1,
-            seed: 3,
-            arm: 0,
-            total_laps: 5,
-        };
-        let (config, _) = config_from_setup(&request).unwrap();
-        assert_eq!(config, sim_session::Pb2Config::app_road());
-        assert!(!config.spectator_gt3 && !config.mixed);
-        request.total_laps = 8;
-        assert!(config_from_setup(&request).is_err());
-        request.total_laps = 5;
-        request.preset = SIM_PRESET_PB2_CURRENT;
-        assert!(config_from_setup(&request).is_err());
-    }
-
-    #[test]
-    fn desktop_drive_audit_tracks_the_actual_menu_formats() {
-        use sim_session::{Pb2Config, PitCallPolicy};
-        for (laps, policy) in [
-            (5, PitCallPolicy::Disabled),
-            (8, PitCallPolicy::Laps { first: 3, last: 5 }),
-            (12, PitCallPolicy::Legacy),
-        ] {
-            let request = SimRaceSetup {
-                preset: SIM_PRESET_APP,
-                mixed: 3,
-                follow_gap_dr: 1,
-                follow_gap_geom: 1,
-                seed: 8,
-                arm: SIM_ARM_ALL,
-                total_laps: laps,
-            };
-            let (cfg, arm) = config_from_setup(&request).unwrap();
-            assert_eq!(arm, sim_session::StrategyArm::All);
-            assert_eq!(cfg.pit_call_policy, policy);
-            assert_eq!(cfg, Pb2Config::app_gt3(true, laps).with_desktop_pits());
-        }
     }
 
     /// ABI 版を返す（[`SIM_FFI_ABI_VERSION`]）。
@@ -1003,56 +988,62 @@ pub mod ffi {
             set_last_error(FfiError::NullPointer);
             return SIM_ERR_NULL_HANDLE;
         }
-        let world = unsafe { &*race }.inner.world();
-        let n = world.vehicles().len().min(cap as usize);
-        if out.is_null() || written.is_null() {
-            set_last_error(FfiError::NullPointer);
-            return SIM_ERR_NULL_OUTPUT;
-        }
-        let vec = |p: sim_math::Vec3| [p.x as f32, p.y as f32, p.z as f32];
-        for (i, entry) in world.vehicles().iter().take(n).enumerate() {
-            let v = &entry.vehicle;
-            let mut result = SimRaceSurface::default();
-            for w in sim_vehicle::WheelIndex::ALL {
-                let j = w as usize;
-                let st = &v.state().wheels[j];
-                if !st.grounded || st.load <= 0.0 {
-                    continue;
+        guarded(|| {
+            // SAFETY: 呼び出し側契約により有効なポインタ。
+            let world = unsafe { &*race }.inner.world();
+            let n = world.vehicles().len().min(cap as usize);
+            if out.is_null() || written.is_null() {
+                set_last_error(FfiError::NullPointer);
+                return SIM_ERR_NULL_OUTPUT;
+            }
+            let vec = |p: sim_math::Vec3| [p.x as f32, p.y as f32, p.z as f32];
+            for (i, entry) in world.vehicles().iter().take(n).enumerate() {
+                let v = &entry.vehicle;
+                let mut result = SimRaceSurface::default();
+                for w in sim_vehicle::WheelIndex::ALL {
+                    let j = w as usize;
+                    let st = &v.state().wheels[j];
+                    if !st.grounded || st.load <= 0.0 {
+                        continue;
+                    }
+                    let Some(hit) = v.last_wheel_ground(w) else {
+                        continue;
+                    };
+                    // Match the actual surface coefficients supplied by sim-core's
+                    // probe, including overrides, not the chassis' center station.
+                    let variants = [
+                        sim_track::SurfaceKind::Asphalt,
+                        sim_track::SurfaceKind::Kerb,
+                        sim_track::SurfaceKind::Grass,
+                        sim_track::SurfaceKind::Gravel,
+                        sim_track::SurfaceKind::PitLane,
+                    ];
+                    let surface = variants
+                        .iter()
+                        .position(|kind| {
+                            (kind.properties().rolling_resistance - hit.rolling_resistance).abs()
+                                < 1e-8
+                        })
+                        .map_or(0, |k| 1 + k as u32);
+                    result.wheel[j] = SimWheelSurface {
+                        point: vec(hit.point),
+                        normal: vec(hit.normal),
+                        load: st.load as f32,
+                        slip: st.slip_ratio.abs().max(st.slip_angle.abs()) as f32,
+                        surface,
+                    };
                 }
-                let Some(hit) = v.last_wheel_ground(w) else {
-                    continue;
-                };
-                // Match the actual surface coefficients supplied by sim-core's
-                // probe, including overrides, not the chassis' center station.
-                let variants = [
-                    sim_track::SurfaceKind::Asphalt,
-                    sim_track::SurfaceKind::Kerb,
-                    sim_track::SurfaceKind::Grass,
-                    sim_track::SurfaceKind::Gravel,
-                    sim_track::SurfaceKind::PitLane,
-                ];
-                let surface = variants
-                    .iter()
-                    .position(|kind| {
-                        (kind.properties().rolling_resistance - hit.rolling_resistance).abs() < 1e-8
-                    })
-                    .map_or(0, |k| 1 + k as u32);
-                result.wheel[j] = SimWheelSurface {
-                    point: vec(hit.point),
-                    normal: vec(hit.normal),
-                    load: st.load as f32,
-                    slip: st.slip_ratio.abs().max(st.slip_angle.abs()) as f32,
-                    surface,
-                };
+                if let Some(w) = world.last_vehicle_contact(sim_core::VehicleId(i)) {
+                    result.contact_n = w.force.length() as f32;
+                    result.contact_point = vec(w.point);
+                }
+                // SAFETY: 呼び出し側契約により `out` は `cap` 個分の書き込み可能領域で、`i < n <= cap`。
+                unsafe { std::ptr::write(out.add(i), result) };
             }
-            if let Some(w) = world.last_vehicle_contact(sim_core::VehicleId(i)) {
-                result.contact_n = w.force.length() as f32;
-                result.contact_point = vec(w.point);
-            }
-            unsafe { std::ptr::write(out.add(i), result) };
-        }
-        unsafe { std::ptr::write(written, n as u32) };
-        SIM_OK
+            // SAFETY: `written` は上で非 null を確認済み（呼び出し側契約により書き込み可能）。
+            unsafe { std::ptr::write(written, n as u32) };
+            SIM_OK
+        })
     }
 
     /// Signed longitudinal tyre slip; negative under braking, -1 at a true lock.
@@ -1083,19 +1074,24 @@ pub mod ffi {
             set_last_error(FfiError::NullPointer);
             return SIM_ERR_NULL_OUTPUT;
         }
-        let world = unsafe { &*race }.inner.world();
-        let n = world.vehicles().len().min(cap as usize);
-        for (i, entry) in world.vehicles().iter().take(n).enumerate() {
-            let mut sample = SimWheelBrakeSlip::default();
-            for (j, wheel) in entry.vehicle.state().wheels.iter().enumerate() {
-                if wheel.grounded && wheel.load > 300. && wheel.slip_ratio.is_finite() {
-                    sample.ratio[j] = wheel.slip_ratio.clamp(-1., 1.) as f32;
+        guarded(|| {
+            // SAFETY: 呼び出し側契約により有効なポインタ。
+            let world = unsafe { &*race }.inner.world();
+            let n = world.vehicles().len().min(cap as usize);
+            for (i, entry) in world.vehicles().iter().take(n).enumerate() {
+                let mut sample = SimWheelBrakeSlip::default();
+                for (j, wheel) in entry.vehicle.state().wheels.iter().enumerate() {
+                    if wheel.grounded && wheel.load > 300. && wheel.slip_ratio.is_finite() {
+                        sample.ratio[j] = wheel.slip_ratio.clamp(-1., 1.) as f32;
+                    }
                 }
+                // SAFETY: 呼び出し側契約により `out` は `cap` 個分の書き込み可能領域で、`i < n <= cap`。
+                unsafe { std::ptr::write(out.add(i), sample) };
             }
-            unsafe { std::ptr::write(out.add(i), sample) };
-        }
-        unsafe { std::ptr::write(written, n as u32) };
-        SIM_OK
+            // SAFETY: `written` は上で非 null を確認済み（呼び出し側契約により書き込み可能）。
+            unsafe { std::ptr::write(written, n as u32) };
+            SIM_OK
+        })
     }
 
     #[cfg(test)]
@@ -1368,8 +1364,10 @@ pub mod ffi {
         if race.is_null() {
             return 0;
         }
-        // SAFETY: 呼び出し側契約により有効なポインタ。
-        unsafe { &*race }.inner.world().vehicles().len() as u32
+        guarded_or(0, || {
+            // SAFETY: 呼び出し側契約により有効なポインタ。
+            unsafe { &*race }.inner.world().vehicles().len() as u32
+        })
     }
 
     /// レースの時計を `*out` へ書く。
@@ -1386,18 +1384,20 @@ pub mod ffi {
             set_last_error(FfiError::NullPointer);
             return SIM_ERR_NULL_OUTPUT;
         }
-        // SAFETY: 呼び出し側契約により有効なポインタ。
-        let r = unsafe { &*race };
-        let (open, close) = r.inner.pit_window_s();
-        let clock = SimRaceClock {
-            sim_tick: r.inner.sim_tick(),
-            green_tick: r.inner.green_tick().unwrap_or(u64::MAX),
-            pit_window_open_s: open,
-            pit_window_close_s: close,
-        };
-        // SAFETY: `out` は非 null で書き込み可能（呼び出し側契約）。
-        unsafe { ptr::write(out, clock) };
-        SIM_OK
+        guarded(|| {
+            // SAFETY: 呼び出し側契約により有効なポインタ。
+            let r = unsafe { &*race };
+            let (open, close) = r.inner.pit_window_s();
+            let clock = SimRaceClock {
+                sim_tick: r.inner.sim_tick(),
+                green_tick: r.inner.green_tick().unwrap_or(u64::MAX),
+                pit_window_open_s: open,
+                pit_window_close_s: close,
+            };
+            // SAFETY: `out` は非 null で書き込み可能（呼び出し側契約）。
+            unsafe { ptr::write(out, clock) };
+            SIM_OK
+        })
     }
 
     /// 車体重心のワールド姿勢（[`sim_world_body_poses`] と同じ形）。
@@ -1415,9 +1415,11 @@ pub mod ffi {
             set_last_error(FfiError::NullPointer);
             return SIM_ERR_NULL_HANDLE;
         }
-        // SAFETY: 呼び出し側契約により有効なポインタ。
-        let poses = super::body_poses_of(unsafe { &*race }.inner.world());
-        copy_to_buffer(poses, out, cap, written)
+        guarded(|| {
+            // SAFETY: 呼び出し側契約により有効なポインタ。
+            let poses = super::body_poses_of(unsafe { &*race }.inner.world());
+            copy_to_buffer(poses, out, cap, written)
+        })
     }
 
     /// 車輪のワールド姿勢（[`sim_world_wheel_poses`] と同じ形、1 台 4 輪 FL/FR/RL/RR）。
@@ -1435,9 +1437,11 @@ pub mod ffi {
             set_last_error(FfiError::NullPointer);
             return SIM_ERR_NULL_HANDLE;
         }
-        // SAFETY: 呼び出し側契約により有効なポインタ。
-        let poses = super::wheel_poses_of(unsafe { &*race }.inner.world());
-        copy_to_buffer(poses, out, cap, written)
+        guarded(|| {
+            // SAFETY: 呼び出し側契約により有効なポインタ。
+            let poses = super::wheel_poses_of(unsafe { &*race }.inner.world());
+            copy_to_buffer(poses, out, cap, written)
+        })
     }
 
     /// 全車のレース状態（`VehicleId` 順）。
@@ -1455,9 +1459,11 @@ pub mod ffi {
             set_last_error(FfiError::NullPointer);
             return SIM_ERR_NULL_HANDLE;
         }
-        // SAFETY: 呼び出し側契約により有効なポインタ。
-        let status = unsafe { &*race }.inner.car_status();
-        copy_to_buffer(status, out, cap, written)
+        guarded(|| {
+            // SAFETY: 呼び出し側契約により有効なポインタ。
+            let status = unsafe { &*race }.inner.car_status();
+            copy_to_buffer(status, out, cap, written)
+        })
     }
 
     /// Configure opt-in severe contact consequence before the first race tick; default off.
@@ -1470,16 +1476,25 @@ pub mod ffi {
         enabled: u32,
     ) -> i32 {
         if race.is_null() {
+            set_last_error(FfiError::NullPointer);
             return SIM_ERR_NULL_HANDLE;
         }
-        if enabled > 1
-            || !unsafe { &mut *race }
-                .inner
-                .configure_contact_consequence(enabled != 0)
-        {
+        if enabled > 1 {
+            set_last_error(format!("enabled must be 0 or 1, got {enabled}"));
             return SIM_ERR_INVALID_ARGUMENT;
         }
-        SIM_OK
+        guarded(|| {
+            // SAFETY: 呼び出し側契約により有効で、この呼び出しの間は専有のポインタ。
+            if unsafe { &mut *race }
+                .inner
+                .configure_contact_consequence(enabled != 0)
+            {
+                SIM_OK
+            } else {
+                set_last_error("contact consequence can only be configured before the first tick");
+                SIM_ERR_INVALID_ARGUMENT
+            }
+        })
     }
 
     /// Read the maximum persistent power loss recorded per vehicle, in ID order.
@@ -1494,16 +1509,20 @@ pub mod ffi {
         written: *mut u32,
     ) -> i32 {
         if race.is_null() {
+            set_last_error(FfiError::NullPointer);
             return SIM_ERR_NULL_HANDLE;
         }
-        let losses: Vec<_> = unsafe { &*race }
-            .inner
-            .world()
-            .vehicles()
-            .iter()
-            .map(|e| e.vehicle.contact_power_loss())
-            .collect();
-        copy_to_buffer(losses, out, cap, written)
+        guarded(|| {
+            // SAFETY: 呼び出し側契約により有効なポインタ。
+            let losses: Vec<f64> = unsafe { &*race }
+                .inner
+                .world()
+                .vehicles()
+                .iter()
+                .map(|e| e.vehicle.contact_power_loss())
+                .collect();
+            copy_to_buffer(losses, out, cap, written)
+        })
     }
 
     /// Analogue pedal values applied to the last simulation tick.
@@ -1531,19 +1550,24 @@ pub mod ffi {
             set_last_error(FfiError::NullPointer);
             return SIM_ERR_NULL_HANDLE;
         }
-        let vehicles = unsafe { &*race }.inner.world().vehicles();
-        let n = vehicles.len().min(cap as usize);
-        if n > 0 && out.is_null() {
-            set_last_error(FfiError::NullPointer);
-            return SIM_ERR_NULL_OUTPUT;
-        }
-        for (i, entry) in vehicles.iter().take(n).enumerate() {
-            unsafe { ptr::write(out.add(i), entry.vehicle.state().engine_rpm) };
-        }
-        if !written.is_null() {
-            unsafe { ptr::write(written, n as u32) };
-        }
-        SIM_OK
+        guarded(|| {
+            // SAFETY: 呼び出し側契約により有効なポインタ。
+            let vehicles = unsafe { &*race }.inner.world().vehicles();
+            let n = vehicles.len().min(cap as usize);
+            if n > 0 && out.is_null() {
+                set_last_error(FfiError::NullPointer);
+                return SIM_ERR_NULL_OUTPUT;
+            }
+            for (i, entry) in vehicles.iter().take(n).enumerate() {
+                // SAFETY: 呼び出し側契約により `out` は `cap` 個分の書き込み可能領域で、`i < n <= cap`。
+                unsafe { ptr::write(out.add(i), entry.vehicle.state().engine_rpm) };
+            }
+            if !written.is_null() {
+                // SAFETY: 呼び出し側契約により `written` は書き込み可能な `u32` 1 個分。
+                unsafe { ptr::write(written, n as u32) };
+            }
+            SIM_OK
+        })
     }
 
     /// Test-only snapshot of pit-entry laps (the FFI export was removed as unused;
@@ -1568,19 +1592,24 @@ pub mod ffi {
             set_last_error(FfiError::NullPointer);
             return SIM_ERR_NULL_HANDLE;
         }
-        let vehicles = unsafe { &*race }.inner.world().vehicles();
-        let n = vehicles.len().min(cap as usize);
-        if n > 0 && out.is_null() {
-            set_last_error(FfiError::NullPointer);
-            return SIM_ERR_NULL_OUTPUT;
-        }
-        for (i, entry) in vehicles.iter().take(n).enumerate() {
-            unsafe { ptr::write(out.add(i), entry.vehicle.state().gear as i32) };
-        }
-        if !written.is_null() {
-            unsafe { ptr::write(written, n as u32) };
-        }
-        SIM_OK
+        guarded(|| {
+            // SAFETY: 呼び出し側契約により有効なポインタ。
+            let vehicles = unsafe { &*race }.inner.world().vehicles();
+            let n = vehicles.len().min(cap as usize);
+            if n > 0 && out.is_null() {
+                set_last_error(FfiError::NullPointer);
+                return SIM_ERR_NULL_OUTPUT;
+            }
+            for (i, entry) in vehicles.iter().take(n).enumerate() {
+                // SAFETY: 呼び出し側契約により `out` は `cap` 個分の書き込み可能領域で、`i < n <= cap`。
+                unsafe { ptr::write(out.add(i), entry.vehicle.state().gear as i32) };
+            }
+            if !written.is_null() {
+                // SAFETY: 呼び出し側契約により `written` は書き込み可能な `u32` 1 個分。
+                unsafe { ptr::write(written, n as u32) };
+            }
+            SIM_OK
+        })
     }
 
     /// Last applied pedal values, in vehicle-ID order (zero at initial tick).
@@ -1599,20 +1628,26 @@ pub mod ffi {
             set_last_error(FfiError::NullPointer);
             return SIM_ERR_NULL_HANDLE;
         }
-        let world = unsafe { &*race }.inner.world();
-        let n = world.vehicles().len().min(cap as usize);
-        if n > 0 && out.is_null() {
-            return SIM_ERR_NULL_OUTPUT;
-        }
-        let input = world.last_tick_inputs();
-        for i in 0..n {
-            let (brake, throttle) = input.get(i).map_or((0.0, 0.0), |u| (u.brake, u.throttle));
-            unsafe { ptr::write(out.add(i), SimPedals { brake, throttle }) };
-        }
-        if !written.is_null() {
-            unsafe { ptr::write(written, n as u32) };
-        }
-        SIM_OK
+        guarded(|| {
+            // SAFETY: 呼び出し側契約により有効なポインタ。
+            let world = unsafe { &*race }.inner.world();
+            let n = world.vehicles().len().min(cap as usize);
+            if n > 0 && out.is_null() {
+                set_last_error(FfiError::NullPointer);
+                return SIM_ERR_NULL_OUTPUT;
+            }
+            let input = world.last_tick_inputs();
+            for i in 0..n {
+                let (brake, throttle) = input.get(i).map_or((0.0, 0.0), |u| (u.brake, u.throttle));
+                // SAFETY: 呼び出し側契約により `out` は `cap` 個分の書き込み可能領域で、`i < n <= cap`。
+                unsafe { ptr::write(out.add(i), SimPedals { brake, throttle }) };
+            }
+            if !written.is_null() {
+                // SAFETY: 呼び出し側契約により `written` は書き込み可能な `u32` 1 個分。
+                unsafe { ptr::write(written, n as u32) };
+            }
+            SIM_OK
+        })
     }
 
     /// 表示順（`VehicleId` の列、先頭が首位）。
@@ -1630,14 +1665,16 @@ pub mod ffi {
             set_last_error(FfiError::NullPointer);
             return SIM_ERR_NULL_HANDLE;
         }
-        // SAFETY: 呼び出し側契約により有効なポインタ。
-        let order: Vec<u32> = unsafe { &*race }
-            .inner
-            .classification()
-            .into_iter()
-            .map(|i| i as u32)
-            .collect();
-        copy_to_buffer(order, out, cap, written)
+        guarded(|| {
+            // SAFETY: 呼び出し側契約により有効なポインタ。
+            let order: Vec<u32> = unsafe { &*race }
+                .inner
+                .classification()
+                .into_iter()
+                .map(|i| i as u32)
+                .collect();
+            copy_to_buffer(order, out, cap, written)
+        })
     }
 
     /// 設定付きでレースセッションを構築する（APP1 PLAN §1-8）。`setup` の既定値
@@ -1785,9 +1822,11 @@ pub mod ffi {
             set_last_error(FfiError::NullPointer);
             return SIM_ERR_NULL_HANDLE;
         }
-        // SAFETY: 呼び出し側契約により有効なポインタ。
-        let passes: Vec<sim_session::PassEvent> = unsafe { &*race }.inner.passes().to_vec();
-        copy_to_buffer(passes, out, cap, written)
+        guarded(|| {
+            // SAFETY: 呼び出し側契約により有効なポインタ。
+            let passes: Vec<sim_session::PassEvent> = unsafe { &*race }.inner.passes().to_vec();
+            copy_to_buffer(passes, out, cap, written)
+        })
     }
 
     /// レースセッションを破棄する（null なら何もしない）。
@@ -2122,6 +2161,280 @@ mod race_tests {
             }
             sim_race_destroy(race);
         }
+    }
+
+    #[test]
+    fn road_family_ffi_handles_grid_boundaries() {
+        for slot in 0..sim_session::CARS {
+            assert_eq!(
+                sim_road_family_for_slot(slot as u32) as usize,
+                sim_session::road_family_for_slot(slot).unwrap()
+            );
+        }
+        assert_eq!(sim_road_family_for_slot(sim_session::CARS as u32), u32::MAX);
+        assert_eq!(sim_road_family_for_slot(u32::MAX), u32::MAX);
+    }
+
+    #[test]
+    fn road_selector_requires_app_and_five_laps() {
+        let mut request = SimRaceSetup {
+            preset: SIM_PRESET_APP,
+            mixed: SIM_APP_FIELD_ROAD,
+            follow_gap_dr: 1,
+            follow_gap_geom: 1,
+            seed: 3,
+            arm: 0,
+            total_laps: 5,
+        };
+        let (config, _) = config_from_setup(&request).unwrap();
+        assert_eq!(config, sim_session::Pb2Config::app_road());
+        assert!(!config.spectator_gt3 && !config.mixed);
+        request.total_laps = 8;
+        assert!(config_from_setup(&request).is_err());
+        request.total_laps = 5;
+        request.preset = SIM_PRESET_PB2_CURRENT;
+        assert!(config_from_setup(&request).is_err());
+    }
+
+    #[test]
+    fn desktop_drive_audit_tracks_the_actual_menu_formats() {
+        use sim_session::{Pb2Config, PitCallPolicy};
+        for (laps, policy) in [
+            (5, PitCallPolicy::Disabled),
+            (8, PitCallPolicy::Laps { first: 3, last: 5 }),
+            (12, PitCallPolicy::Legacy),
+        ] {
+            let request = SimRaceSetup {
+                preset: SIM_PRESET_APP,
+                mixed: 3,
+                follow_gap_dr: 1,
+                follow_gap_geom: 1,
+                seed: 8,
+                arm: SIM_ARM_ALL,
+                total_laps: laps,
+            };
+            let (cfg, arm) = config_from_setup(&request).unwrap();
+            assert_eq!(arm, sim_session::StrategyArm::All);
+            assert_eq!(cfg.pit_call_policy, policy);
+            assert_eq!(cfg, Pb2Config::app_gt3(true, laps).with_desktop_pits());
+        }
+    }
+
+    fn last_error() -> String {
+        unsafe { std::ffi::CStr::from_ptr(sim_last_error()) }
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    /// A panic inside any `sim_race_*` reader is caught at the boundary: the status is
+    /// `SIM_ERR_PANIC` (0 for `sim_race_vehicle_count`) and `sim_last_error` carries the message,
+    /// instead of the panic unwinding out of `extern "C"` (which aborts the process).
+    #[test]
+    fn race_readers_catch_panics() {
+        let (t, s, p) = cstrings();
+        let mut race: *mut SimRace = ptr::null_mut();
+        let st = setup(SIM_PRESET_APP, 3, 1, 1, 5, 5);
+        assert_eq!(
+            unsafe {
+                sim_race_create_with_setup(t.as_ptr(), s.as_ptr(), p.as_ptr(), &st, &mut race)
+            },
+            SIM_OK
+        );
+        let pose = SimPose {
+            position: [0.0; 3],
+            orientation: [0.0; 4],
+        };
+        let mut poses = vec![pose; 96];
+        let mut status = [std::mem::MaybeUninit::<SimCarStatus>::uninit(); 24];
+        let mut clock = SimRaceClock {
+            sim_tick: 0,
+            green_tick: 0,
+            pit_window_open_s: 0.0,
+            pit_window_close_s: 0.0,
+        };
+        let mut surfaces = vec![SimRaceSurface::default(); 24];
+        let mut slip = vec![SimWheelBrakeSlip::default(); 24];
+        let mut floats = vec![0.0f64; 24];
+        let mut ints = vec![0i32; 24];
+        let mut order = vec![0u32; 24];
+        let mut pedals = vec![
+            SimPedals {
+                brake: 0.0,
+                throttle: 0.0
+            };
+            24
+        ];
+        let mut passes = vec![
+            SimPassEvent {
+                tick: 0,
+                car: 0,
+                opponent: 0
+            };
+            4
+        ];
+        let mut n = 0u32;
+        // Raw pointers, so that each boxed call can be made twice (with and without the panic).
+        let (n, poses, clock) = (
+            &mut n as *mut u32,
+            poses.as_mut_ptr(),
+            &mut clock as *mut SimRaceClock,
+        );
+        let (surfaces, slip, floats) = (
+            surfaces.as_mut_ptr(),
+            slip.as_mut_ptr(),
+            floats.as_mut_ptr(),
+        );
+        let (ints, order, pedals) = (ints.as_mut_ptr(), order.as_mut_ptr(), pedals.as_mut_ptr());
+        let (status, passes) = (
+            status.as_mut_ptr().cast::<SimCarStatus>(),
+            passes.as_mut_ptr(),
+        );
+        let calls: [(&str, Box<dyn Fn() -> i32>); 13] = unsafe {
+            [
+                (
+                    "surfaces",
+                    Box::new(move || sim_race_surfaces(race, surfaces, 24, n)),
+                ),
+                (
+                    "wheel_brake_slip",
+                    Box::new(move || sim_race_wheel_brake_slip(race, slip, 24, n)),
+                ),
+                ("clock", Box::new(move || sim_race_clock(race, clock))),
+                (
+                    "body_poses",
+                    Box::new(move || sim_race_body_poses(race, poses, 24, n)),
+                ),
+                (
+                    "wheel_poses",
+                    Box::new(move || sim_race_wheel_poses(race, poses, 96, n)),
+                ),
+                (
+                    "car_status",
+                    Box::new(move || sim_race_car_status(race, status, 24, n)),
+                ),
+                (
+                    "enable_contact_consequence",
+                    Box::new(move || sim_race_enable_contact_consequence(race, 1)),
+                ),
+                (
+                    "contact_power_loss",
+                    Box::new(move || sim_race_contact_power_loss(race, floats, 24, n)),
+                ),
+                (
+                    "engine_rpm",
+                    Box::new(move || sim_race_engine_rpm(race, floats, 24, n)),
+                ),
+                ("gears", Box::new(move || sim_race_gears(race, ints, 24, n))),
+                (
+                    "pedals",
+                    Box::new(move || sim_race_pedals(race, pedals, 24, n)),
+                ),
+                (
+                    "classification",
+                    Box::new(move || sim_race_classification(race, order, 24, n)),
+                ),
+                (
+                    "passes",
+                    Box::new(move || sim_race_passes(race, passes, 4, n)),
+                ),
+            ]
+        };
+        for (name, call) in &calls {
+            assert_eq!(call(), SIM_OK, "{name} without a panic");
+            TEST_INJECT_PANIC.with(|flag| flag.set(true));
+            let rc = call();
+            TEST_INJECT_PANIC.with(|flag| flag.set(false));
+            assert_eq!(rc, SIM_ERR_PANIC, "{name} must catch the panic");
+            assert_eq!(last_error(), "injected test panic", "{name}");
+        }
+        assert_eq!(unsafe { sim_race_vehicle_count(race) }, 24);
+        TEST_INJECT_PANIC.with(|flag| flag.set(true));
+        let count = unsafe { sim_race_vehicle_count(race) };
+        TEST_INJECT_PANIC.with(|flag| flag.set(false));
+        assert_eq!(count, 0, "vehicle_count returns 0 on a panic");
+        assert_eq!(last_error(), "injected test panic");
+        // The handle is still usable after a caught panic.
+        assert_eq!(unsafe { sim_race_step(race, 2) }, SIM_OK);
+        unsafe { sim_race_destroy(race) };
+    }
+
+    /// Every error status of these entry points also sets `sim_last_error` (no stale message).
+    #[test]
+    fn contact_and_pedal_errors_set_last_error() {
+        let (t, s, p) = cstrings();
+        let mut race: *mut SimRace = ptr::null_mut();
+        let st = setup(SIM_PRESET_APP, 3, 1, 1, 5, 5);
+        assert_eq!(
+            unsafe {
+                sim_race_create_with_setup(t.as_ptr(), s.as_ptr(), p.as_ptr(), &st, &mut race)
+            },
+            SIM_OK
+        );
+        let mut n = 0u32;
+        let checks: [(&str, i32, i32); 6] = unsafe {
+            [
+                (
+                    "consequence null",
+                    sim_race_enable_contact_consequence(ptr::null_mut(), 1),
+                    SIM_ERR_NULL_HANDLE,
+                ),
+                (
+                    "consequence 2",
+                    sim_race_enable_contact_consequence(race, 2),
+                    SIM_ERR_INVALID_ARGUMENT,
+                ),
+                (
+                    "power loss null",
+                    sim_race_contact_power_loss(ptr::null(), ptr::null_mut(), 0, &mut n),
+                    SIM_ERR_NULL_HANDLE,
+                ),
+                (
+                    "pedals out null",
+                    sim_race_pedals(race, ptr::null_mut(), 24, &mut n),
+                    SIM_ERR_NULL_OUTPUT,
+                ),
+                ("step", sim_race_step(race, 1), SIM_OK),
+                (
+                    "consequence after tick",
+                    sim_race_enable_contact_consequence(race, 1),
+                    SIM_ERR_INVALID_ARGUMENT,
+                ),
+            ]
+        };
+        for (name, rc, want) in checks {
+            assert_eq!(rc, want, "{name}");
+        }
+        // Each failing call above overwrote the message; check them one by one.
+        let message_after = |call: &dyn Fn() -> i32| {
+            crate::ffi::set_last_error_for_test("stale");
+            call();
+            last_error()
+        };
+        assert_eq!(
+            message_after(&|| unsafe { sim_race_enable_contact_consequence(ptr::null_mut(), 1) }),
+            "argument pointer is null"
+        );
+        assert!(
+            message_after(&|| unsafe { sim_race_enable_contact_consequence(race, 2) })
+                .contains("0 or 1")
+        );
+        assert_eq!(
+            message_after(&|| unsafe {
+                sim_race_contact_power_loss(ptr::null(), ptr::null_mut(), 0, ptr::null_mut())
+            }),
+            "argument pointer is null"
+        );
+        assert_eq!(
+            message_after(&|| unsafe {
+                sim_race_pedals(race, ptr::null_mut(), 24, ptr::null_mut())
+            }),
+            "argument pointer is null"
+        );
+        assert!(
+            message_after(&|| unsafe { sim_race_enable_contact_consequence(race, 1) })
+                .contains("before the first tick")
+        );
+        unsafe { sim_race_destroy(race) };
     }
 
     #[test]
