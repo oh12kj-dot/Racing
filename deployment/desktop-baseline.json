@@ -1,0 +1,11 @@
+﻿{
+    "source":  "4d4ebcc3c7cb536b8e85900c5fadd7359a8549cf",
+    "shortcut":  "C:\\Users\\oh12k\\Desktop\\Race Spectator.lnk",
+    "shortcutHash":  "E64A050CC0050A16AEA90381880CCB9217E16FA7F722F5A6C45F62F112D0B50A",
+    "args":  "-SimAppVenueWalls",
+    "cwd":  "C:\\AI\\App_Dev\\Racing\\dist\\RaceSpectator",
+    "ffiHash":  "686357827B3965C2909F507198E6990AEE6A8A043049C408FA50AB72F7C38C7D",
+    "engineHash":  "2730397CAA3715527298418359B84C1502FA62913B5E77F46FA63682B17FB97F",
+    "pdbHash":  "B145435A553109EEBE9E05ADEF52DDA5FD54A85183B9CA2C4599F666AB7DDB1F",
+    "qa":  "C:\\AI\\App_Dev\\Racing\\target\\app1\\supra-desktop-9badf3b6\\Windows"
+}
