@@ -55,7 +55,7 @@ struct Measures {
 
 fn race(mode: &str, seed: u64, assets: &Path) -> Result<RaceSession, Box<dyn std::error::Error>> {
     let (mut config, spec, arm) = match mode {
-        "F5" | "F8" => (
+        "F5" | "F8" | "X5" | "X8" => (
             Pb2Config::app(false, mode[1..].parse()?),
             "formula_x",
             StrategyArm::All,
@@ -65,10 +65,10 @@ fn race(mode: &str, seed: u64, assets: &Path) -> Result<RaceSession, Box<dyn std
             "gt_proto_a",
             StrategyArm::All,
         ),
-        "R5" => (Pb2Config::app_road(), "road_supra", StrategyArm::None),
+        "R5" | "P5" => (Pb2Config::app_road(), "road_supra", StrategyArm::None),
         _ => return Err("Expected F5, F8, G5, G8, W5, W8, or R5".into()),
     };
-    if mode.starts_with('W') {
+    if matches!(mode.as_bytes()[0], b'W' | b'X' | b'P') {
         config.surface_condition = sim_track::surface::SurfaceCondition::LightRainWithWets;
     }
     let read = |path: &str| std::fs::read_to_string(assets.join(path));

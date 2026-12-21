@@ -1681,6 +1681,14 @@ impl World {
             last_crossing: LapCrossing::None,
         });
         self.drivers.push(driver);
+        // The announced grid has public car specifications; only measurements
+        // from Perception describe where or how those cars actually move.
+        // Share one immutable roster. Never leak live grip, pedals or intent.
+        let entries: std::sync::Arc<[PerformanceEnvelope]> = self.vehicles.iter()
+            .map(|e| PerformanceEnvelope::from_params(e.vehicle.params())).collect();
+        for d in self.drivers.iter_mut().flatten() {
+            d.set_public_entry_specs(entries.clone());
+        }
         self.car_line.push(None);
         self.car_family.push(None);
         self.car_pit_line.push(None);

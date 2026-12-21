@@ -451,6 +451,11 @@ pub struct Planner {
     start_prev_s: Option<f64>,
     /// APP1 S8: the start-phase yield speed [m/s] (`v_target <= cap`; `None` is no yield).
     start_yield_cap: Option<f64>,
+    registered_yield: Option<(LanePath,f64,u64,u32)>,
+    joint_action: Option<Box<crate::joint_drive::Record>>,
+    joint_held: Option<(u64,Box<LanePath>)>,
+    progress:Option<crate::joint_drive::Permission>,
+    start_yield_source:Option<u32>,
     start_yield_coast: bool,
     /// 横経路の状態（TASK-4-4・TASK-4-8 B2-1）。`None` は逐語の基準線追従。
     /// `Some(LateralPath::Offset(_))` は従来の `Option<OffsetPath>` と同一に扱う。
@@ -542,6 +547,9 @@ pub(crate) fn pace_scale(model: &DriverModel, confidence: f64) -> f64 {
         * lerp(0.97, 1.00, confidence.clamp(0.0, 1.0))
 }
 
+pub(crate) fn joint_authorized(owner:PathOwner,requested:PathOwner,prior:&LanePath,expected:&LanePath,live:bool)->bool{
+    live && owner==PathOwner::Scenario && requested==PathOwner::Scenario && prior==expected
+}
 impl Planner {
     /// 構築する（平滑化状態は最初の update で初期化される）。
     pub fn new() -> Planner {
@@ -586,6 +594,14 @@ impl Planner {
         self.start_yield_cap = cap;
     }
 
+    pub(crate) fn set_joint_source(&mut self,s:Option<u32>){self.start_yield_source=s;}
+    pub(crate) fn set_joint_progress(&mut self,p:Option<crate::joint_drive::Permission>){self.progress=p;}
+    pub(crate) fn take_joint_held(&mut self)->Option<(u64,Box<LanePath>)>{self.joint_held.take()}
+    pub(crate) fn stage_joint_action(&mut self,frame:crate::joint_drive::Record){self.joint_action=Some(Box::new(frame));}
+    pub(crate) fn clear_registered_yield(&mut self) {self.registered_yield=None;}
+    pub(crate) fn set_registered_yield(&mut self,path:LanePath,cap:f64,tick:u64,ego:u32) {
+         self.registered_yield=Some((path,cap,tick,ego));
+    }
     pub(crate) fn set_start_yield_coast(&mut self, on: bool) {
         self.start_yield_coast = on;
     }
@@ -917,6 +933,10 @@ impl Planner {
         let s = track.wrap_s(perceived.s);
         let t_ref = trajectory.t_at(s);
 
+        // Consume once. Until the owner and actual prior geometry both match,
+        // neither the intent to release nor a continuation lease can be mutated.
+        let mut request=self.joint_action.take();
+        let mut published:Option<(Box<LanePath>,Option<f64>)>=None;
         // --- 0. オフセット状態遷移（TASK-4-4 A-3。横位置ブロックの前）---
         // `Offset` 経路の分岐は従来と逐語で同じ。R5B settling は完了するまで目標変化を
         // 無視し（遷移中と同じ）、完了したら等価な定数オフセットの完了済み経路として
@@ -981,7 +1001,26 @@ impl Planner {
                     let d1 = track.length() - s0;
                     if d1 < 0.5 * track.length() { d1 + track.length() } else { d1 }
                 });
-                if lp.is_complete(track, s) {
+                let authored = if let Some(f)=request.take() {
+                    let matches=joint_authorized(self.owner,self.target_owner,&lp,&f.base,
+                                      !lp.is_complete(track,s) && self.start_travel<lap1_end);
+                    if matches {
+                        let c=f.chosen();
+                        let prefix_hold=c.kind==crate::joint_drive::Move::Keep && lp.merge.is_none();
+                        let path=if prefix_hold{f.base.clone()}else{c.path.clone()};
+                        let cap=if prefix_hold || c.kind==crate::joint_drive::Move::Join{None}else{f.first_speed()};
+                        if prefix_hold {self.joint_held=Some((f.renew_at,path.clone()));}
+                        self.lateral=Some(LateralPath::Lane(*path));
+                        self.owner=PathOwner::Scenario;
+                        published=Some((path,cap));
+                        eprintln!("PUB15\t{}\t{}\ttrue\t{:?}\t{:?}\t{:?}",f.simulation,f.issuer+1,self.owner,c.kind,cap);
+                    }else{
+                        eprintln!("PUB15\t{}\t{}\tfalse\t{:?}",f.simulation,f.issuer+1,self.owner);
+                    }
+                    matches
+                }else{false};
+                if authored { /* no independent release for the same actuation */ }
+                else if lp.is_complete(track, s) {
                     // A nonzero endpoint must not teleport to the solo line.
                     // Pass the completed C² endpoint to the ordinary offset
                     // rules below: return now, or give an adjacent car room.
@@ -1093,6 +1132,13 @@ impl Planner {
         }
 
         // --- 1. 横位置 ---
+        // The steering passed below must be exactly the validated published route.
+        // This phase may only add an independent conservative speed restriction; it
+        // does not waive a finite old safety/yield cap just because a merge was legal.
+        let joint=published.and_then(|(path,cap)| {
+            (self.owner==PathOwner::Scenario &&
+             matches!(&self.lateral,Some(LateralPath::Lane(l)) if l==&*path)).then_some(cap).flatten()
+        });
         if !matches!(self.lateral, Some(LateralPath::Lane(_) | LateralPath::Offset(_)))
             || !matches!(self.owner, PathOwner::Scenario | PathOwner::SideClearance)
         {
@@ -1280,7 +1326,22 @@ impl Planner {
             .min(v_gap)
             .min(interaction.stale_cap.unwrap_or(f64::INFINITY));
         // APP1 S8: the start-phase yield (`None` with the switch off: bitwise).
-        if let Some(cap) = self.start_yield_cap {
+        let checked=self.registered_yield.take().and_then(|(p,cap,tick,ego)| {
+            let equal=self.owner == PathOwner::Scenario && matches!(self.lateral,Some(LateralPath::Lane(l)) if l==p);
+            eprintln!("AUTH5\t{}\t{}\t{}\t{:.3}\t{:.3}",tick,ego+1,equal,s,cap);
+            equal.then_some(cap)
+        });
+        const ACTIVE_REGISTERED_PACE:bool=false;
+        let start_yield_cap=if ACTIVE_REGISTERED_PACE {checked.or(self.start_yield_cap)} else {self.start_yield_cap};
+        let start_yield_cap=self.progress.take().and_then(|p|{
+            let yes=self.owner==PathOwner::Scenario&&self.target_owner==PathOwner::Scenario
+                &&self.start_yield_source==Some(p.source)&&start_yield_cap.is_some()
+                &&matches!(&self.lateral,Some(LateralPath::Lane(l)) if l==&*p.path);
+            eprintln!("PER11\t{}\t{}\t{}\t{}\t{:.3}",p.tick,p.ego+1,p.source+1,yes,p.speed);
+            yes.then_some(p.speed)
+        }).or(start_yield_cap);
+        let start_yield_cap=match (joint,start_yield_cap){(Some(a),Some(b))=>Some(a.min(b)),(a,b)=>a.or(b)};
+        if let Some(cap) = start_yield_cap {
             v_target = v_target.min(cap);
         }
         let safe_brake_decel = (v > interaction.v_safe).then_some(interaction.a_brake);
@@ -1319,7 +1380,7 @@ impl Planner {
                 (R::TrafficSafety, interaction.v_safe),
                 (if applied_avoid_gap.is_some() { R::BrakingAvoidanceGap } else { R::FollowingGap }, v_gap),
                 (R::StaleTraffic, interaction.stale_cap.unwrap_or(f64::INFINITY)),
-                (R::StartYield, self.start_yield_cap.unwrap_or(f64::INFINITY)),
+                (R::StartYield, start_yield_cap.unwrap_or(f64::INFINITY)),
                 (self.speed_cap_source, self.speed_cap.unwrap_or(f64::INFINITY)),
                 (R::CornerMistake, mistake_cap.unwrap_or(f64::INFINITY)),
                 (R::EntryScrub, scrub_cap.unwrap_or(f64::INFINITY)),
@@ -1334,7 +1395,7 @@ impl Planner {
         // gap law brakes as before.
         // A proven parallel neighbour may call for a lift during the lane
         // handoff, not an emergency brake. Never soften another binding cap.
-        let launch_yield_coast = self.start_yield_coast && self.start_yield_cap.is_some_and(|cap| {
+        let launch_yield_coast = self.start_yield_coast && start_yield_cap.is_some_and(|cap| {
             cap < v_gap
                 && cap < interaction.v_safe
                 && cap < v_free

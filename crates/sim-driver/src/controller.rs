@@ -360,6 +360,8 @@ fn formula_alignment_tangent_keeps_rack_headroom() {
 }
 
 impl Controller {
+    /// The driver knows their last pedal commands even while external observations are delayed.
+    pub(crate) fn pedal_state(&self)->(f64,f64,f64){(self.prev_throttle,self.prev_brake,lerp(3.,8.,self.precision))}
     /// Overtaking v3 A1: the tyre-saving level for the next update (0..1).
     /// Overtaking v3 S2 (`docs/overtaking-v3-s2.md`): the car follows its line by the measured
     /// steady handling; `None` is the previous lateral laws, bitwise.

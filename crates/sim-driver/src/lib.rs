@@ -49,6 +49,9 @@ mod r5b;
 mod rejoin;
 mod risk;
 mod room;
+mod route_review;
+mod joint_drive;
+mod merge_pace;
 mod wet_room;
 mod snapshot;
 #[cfg(test)]

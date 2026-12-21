@@ -217,6 +217,7 @@ pub(crate) enum GridLane {
 /// value. The merge then eases onto a constant offset from the line with the quintic ease.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LanePath {
+    continuation:Option<ContinuousContinuation>,
     /// Station of the lane start (wrapped) [m].
     pub s0: f64,
     /// Absolute lateral position of the grid slot [m].
@@ -241,7 +242,37 @@ pub(crate) const LANE_PAIR_HALF_M: f64 = 2.117;
 pub(crate) const LANE_MARGIN_M: f64 = 0.3;
 const AOYAMA_PAIRED_TURN_EXIT_S: f64 = 280.0;
 const AOYAMA_PAIRED_BLEND_M: f64 = 180.0;
+#[derive(Clone,Copy,Debug,PartialEq)]
+struct ContinuousContinuation { prior:LaneMerge, begin:LaneMerge, absolute:f64, side:f64, soft:f64 }
+/// Smooth max/min against a measured side boundary; wherever the ordinary
+/// line is already on the permitted side, the profile tends back to that line.
+fn corridor_goal(reference:Curve,boundary:f64,side:f64,soft:f64)->Curve{
+ let (y,d,e)=reference;let u=side*(boundary-y);let rad=(u*u+soft*soft).sqrt();let w=0.5*(1.+u/rad);
+ (side*0.5*(u+rad),-w*d,side*0.5*soft*soft/rad.powi(3)*d*d-w*e)
+}
+type Curve=(f64,f64,f64);
+fn blend_now(base:Curve,goal:Curve,w:Curve)->Curve{
+    let (y,a,b)=base;let (g,h,k)=goal;let(f,df,ddf)=w;
+    ((1.-f)*y+f*g,(1.-f)*a+f*h+df*(g-y),(1.-f)*b+f*k+2.*df*(h-a)+ddf*(g-y))
+}
+fn blend_zero(base:Curve,goal:f64,w:Curve)->Curve{
+    // Keep the original (bitwise) arithmetic on every untouched lane.
+    let(g,g1,g2)=base;let(f,f1,f2)=w;
+    ((1.-f)*g+f*goal,(1.-f)*g1+f1*(goal-g),(1.-f)*g2-2.*f1*g1+f2*(goal-g))
+}
 impl LanePath {
+    /// Observe the driver's registered path at fixed track stations. No grid
+    /// reserve, ideal-lane merge or paired-start taper is introduced here.
+    /// This finite sampling is an audit of the command, not a path to publish.
+    pub(crate) fn watch_published(track:&Track,trajectory:&Trajectory,s0:f64,
+        published:Option<&LateralPath>,corridor:&Corridor,engaged:Option<f64>)->LanePath {
+        let samples=std::array::from_fn(|i|trajectory.t_at(track.wrap_s(s0+i as f64*LANE_DS_M)));
+        let gs=std::array::from_fn(|i|published.map_or(0.,|p|{
+            let s=track.wrap_s(s0+i as f64*LANE_DS_M);
+            crate::planner::clamp_target(corridor,engaged,s,samples[i]+p.dt(track,s))-samples[i]}));
+        LanePath{continuation:None,s0,t_lane:samples[0]+gs[0],length:track.length(),lapped:false,
+          paired_start:false,extended:false,samples,gs,merge:None}
+    }
     pub(crate) fn new(
         track: &Track,
         trajectory: &Trajectory,
@@ -291,7 +322,7 @@ impl LanePath {
             samples[k] = t_ref;
             gs[k] = lane - t_ref;
         }
-        LanePath { s0, t_lane, length: track.length(), lapped: false, paired_start, extended: false, samples, gs, merge: None }
+        LanePath { continuation:None,s0, t_lane, length: track.length(), lapped: false, paired_start, extended: false, samples, gs, merge: None }
     }
 
     pub(crate) fn paired_hold(&self, track: &Track, s: f64) -> bool {
@@ -412,8 +443,58 @@ impl LanePath {
         self.extended = true;
     }
 
-    fn ease(&self, x: f64) -> (f64, f64, f64) {
-        let Some(m) = self.merge else {
+    /// Stage a side corridor and a complete, smooth geometric return. The
+    /// two-sample Catmull support halo leaves the common past trajectory unchanged.
+    pub(crate) fn make_pass_and_return(&mut self,x:f64,out:f64,lat:f64,back:f64,span:f64){
+        let a=((x/LANE_DS_M).floor()+2.)*LANE_DS_M;
+        for i in 0..LANE_SAMPLES {
+            let dx=i as f64*LANE_DS_M; if dx<=a {continue}
+            let u=((dx-a)/out).clamp(0.,1.);let f=u*u*u*(10.+u*(6.*u-15.));
+            self.gs[i]+=f*(lat-self.samples[i]-self.gs[i]);
+        }
+        self.merge=Some(LaneMerge{x_m:back.max(a+out),l_m:span,target:0.});
+    }
+    /// Continue the exact registered path through the issue epoch, then smoothly
+    /// diverge to an absolute corridor and eventually return to the race line.
+    /// Nested interruptions are not independently certified; retain safety control.
+    pub(crate) fn restart_route(&mut self,at:f64,out:f64,absolute:f64,back:f64,ret:f64)->bool {
+        let Some(prior)=self.merge else{return false};
+        if self.continuation.is_some()||out<=0.||ret<=0.{return false}
+        self.continuation=Some(ContinuousContinuation{prior,begin:LaneMerge{x_m:at,l_m:out,target:0.},absolute,side:0.,soft:1.});
+        self.merge=Some(LaneMerge{x_m:back.max(at+out),l_m:ret,target:0.});true
+    }
+    pub(crate) fn corridor_and_join(&mut self,at:f64,out:f64,wall:f64,side:f64,soft:f64,back:f64,ret:f64)->bool{
+        if self.merge.is_some(){
+          if !self.restart_route(at,out,wall,back,ret){return false}
+          let q=self.continuation.as_mut().unwrap();q.side=side;q.soft=soft;return true
+        }
+        let a=((at/LANE_DS_M).floor()+2.)*LANE_DS_M;
+        for i in 0..LANE_SAMPLES {
+          let x=i as f64*LANE_DS_M;if x<=a{continue}
+          let u=((x-a)/out).clamp(0.,1.);let w=u*u*u*(10.+u*(6.*u-15.));
+          let g=corridor_goal((self.samples[i],0.,0.),wall,side,soft).0;
+          self.gs[i]+=w*(g-self.gs[i]);
+        }
+        self.merge=Some(LaneMerge{x_m:back.max(a+out),l_m:ret,target:0.});true
+    }
+    /// A finite probing move, issued with its own independent C2 withdrawal.
+    /// Preserve both legs' identical travel through the checked decision prefix,
+    /// then return to the original corridor rather than a speculative future slot.
+    pub(crate) fn withdraw_to(&mut self,prior:&LanePath,split:f64,span:f64,rejoin:f64,ret:f64)->bool{
+       if prior.merge.is_some()||self.continuation.is_some(){return false}
+       let edge=((split/LANE_DS_M).floor()+2.)*LANE_DS_M;
+       if self.merge.is_some_and(|m|m.x_m<=edge+LANE_DS_M){return false}
+       for i in 0..LANE_SAMPLES {
+         let x=i as f64*LANE_DS_M;if x<=edge{continue}
+         let u=((x-edge)/span).clamp(0.,1.);
+         self.gs[i]+=(prior.gs[i]-self.gs[i])*u*u*u*(10.+u*(6.*u-15.));
+       }
+       self.merge=Some(LaneMerge{x_m:rejoin.max(edge+span),l_m:ret,target:0.});
+       true
+    }
+    pub(crate) fn is_revised(&self)->bool{self.continuation.is_some()}
+    fn ease(merge:Option<LaneMerge>, x: f64) -> (f64, f64, f64) {
+        let Some(m) = merge else {
             return (0.0, 0.0, 0.0);
         };
         let u = ((x - m.x_m) / m.l_m).clamp(0.0, 1.0);
@@ -428,13 +509,18 @@ impl LanePath {
 
     fn eval(&self, track: &Track, s: f64) -> (f64, f64, f64) {
         let x = self.x(track, s);
-        let (g, g1, g2) = self.g(x);
-        let (f, f1, f2) = self.ease(x);
-        let tgt = self.merge.map_or(0.0, |m| m.target);
-        let dt = (1.0 - f) * g + f * tgt;
-        let dt1 = (1.0 - f) * g1 + f1 * (tgt - g);
-        let dt2 = (1.0 - f) * g2 - 2.0 * f1 * g1 + f2 * (tgt - g);
-        (dt, dt1, dt2)
+        self.local_curve(x)
+    }
+    fn local_curve(&self,x:f64)->Curve{
+        let g=self.g(x);let end=Self::ease(self.merge,x);
+        if let Some(q)=self.continuation{
+            let prev=blend_zero(g,q.prior.target,Self::ease(Some(q.prior),x));
+            if x<=q.begin.x_m{return prev}
+            let r=Self::cr(&self.samples,x);
+            let aim=if q.side==0.{(q.absolute-r.0,-r.1,-r.2)}else{corridor_goal(r,q.absolute,q.side,q.soft)};
+            let diverged=blend_now(prev,aim,Self::ease(Some(q.begin),x));
+            blend_zero(diverged,0.,end)
+        }else{blend_zero(g,self.merge.map_or(0.,|m|m.target),end)}
     }
 
     /// The merge has finished: the offset is the constant `target` from here on.
@@ -2149,6 +2235,29 @@ mod tests {
     /// APP1 S5: a merge eases from the lane onto the target offset, continuous in value and
     /// slope at its start, and ends exactly on the target (then the lane is complete).
     #[test]
+    fn analytically_settled_lane_tail_belongs_to_the_actual_published_reference() {
+        let fx=Fx::new();let s0=100.;let tr=&fx.track;let rat=&fx.trajectory;
+        let mut a=LanePath::new(tr,rat,&fx.corridor,s0,2.,1.,GridLane::Reference);
+        for target in [0.0,0.5,-1.5] {
+            // Both the immediate join and deferred join end before the last sampled knot.
+            // Beyond the physical endpoint the plan, execution and proposed
+            // evaluator read the same path object (not a fabricated zero).
+            for after in [680.,708.]{
+                a.merge=Some(LaneMerge{x_m:after,l_m:180.,target});let path=LateralPath::Lane(a);
+                for x in [after+180.,1900.,2000.,2100.,2700.]{
+                    let s=tr.wrap_s(s0+x);let k=rat.curvature_at(s);
+                    assert!(a.is_complete(tr,s));
+                    assert_eq!(path.dt(tr,s),target);
+                    assert_eq!(path.dt1(tr,s),0.);
+                    assert_eq!(path.dt2(tr,s),0.);
+                    assert_eq!(rat.t_at(s)+path.dt(tr,s),rat.t_at(s)+target);
+                    assert_eq!(rat.heading_offset_at(s)+path.dt1(tr,s).atan(),rat.heading_offset_at(s));
+                    assert_eq!(path.kappa_path(tr,rat,s),k/(1.-k*target).max(0.5));
+                }
+            }
+        }
+    }
+    #[test]
     fn t_lane_merge_is_c1_and_ends_on_target() {
         let fx = Fx::new();
         let s0 = 100.0;
@@ -2193,4 +2302,31 @@ mod tests {
             assert_eq!(old.dt2(&fx.track, end), new.dt2(&fx.track, end));
         }
     }
+}
+
+#[cfg(test)]
+mod continuation_tests{
+ use super::*;
+ fn fixture()->LanePath{
+  let mut r=[0.;LANE_SAMPLES];let mut g=r;
+  for(i,v)in r.iter_mut().enumerate(){*v=0.015*i as f64;g[i]=2.-0.01*i as f64;}
+  LanePath{continuation:None,s0:0.,t_lane:2.,length:4000.,lapped:false,paired_start:true,extended:false,samples:r,gs:g,merge:Some(LaneMerge{x_m:3.,l_m:85.,target:0.})}
+ }
+ #[test]fn splice_preserves_old_prefix_value_slope_curvature_and_smooth_end(){
+   let p=fixture();let mut q=p;let start=37.5;
+   assert!(q.restart_route(start,27.,3.25,100.25,44.));
+   for x in [0.,4.,16.23,start]{assert_eq!(p.local_curve(x),q.local_curve(x));}
+   for x in [start,start+27.,100.25,144.25]{
+     let eps=1e-6;let a=q.local_curve(x-eps);let b=q.local_curve(x+eps);
+     assert!((a.0-b.0).abs()<1e-6 && (a.1-b.1).abs()<1e-6 && (a.2-b.2).abs()<1e-6);
+   }
+   assert_eq!(q.local_curve(155.),(0.,0.,0.));assert!(!q.restart_route(50.,1.,2.,60.,3.));
+ }
+ #[test]fn wrong_route_or_higher_duty_is_not_an_atomic_publication(){
+   let p=fixture();let mut q=p;assert!(q.restart_route(36.5,21.,3.,100.,22.));
+   assert!(!crate::planner::joint_authorized(PathOwner::Scenario,PathOwner::Scenario,&p,&q,true));
+   assert!(!crate::planner::joint_authorized(PathOwner::Avoidance,PathOwner::Scenario,&p,&p,true));
+   assert!(!crate::planner::joint_authorized(PathOwner::Scenario,PathOwner::Scenario,&p,&p,false));
+   assert!(crate::planner::joint_authorized(PathOwner::Scenario,PathOwner::Scenario,&p,&p,true));
+ }
 }
