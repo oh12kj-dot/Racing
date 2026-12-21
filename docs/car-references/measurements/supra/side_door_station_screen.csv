@@ -1,0 +1,7 @@
+source_id,landmark,x_px,y_px,front_hub_x_px,front_hub_y_px,rear_hub_x_px,rear_hub_y_px,wheelbase_fraction,projected_station_cm,status
+supra_side,front_upper,540,277,352,414,932,414,0.324138,80.062,diagnostic_only
+supra_side,front_foot,529,432,352,414,932,414,0.305172,75.378,diagnostic_only
+supra_a11,front_upper,581,652,308,868,1205,852,0.308545,76.211,diagnostic_only
+supra_a11,front_foot,568,891,308,868,1205,852,0.289306,71.458,diagnostic_only
+model_side,front_upper,532,314,365,447,915,447,0.303636,74.998,diagnostic_only
+model_side,front_foot,523,459,365,447,915,447,0.287273,70.956,diagnostic_only

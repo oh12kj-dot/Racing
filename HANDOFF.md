@@ -2,6 +2,7 @@
 
 ## Road Sport 実車写真による再構築（2026-12-21）
 
+- 再調査で同一VINの2023年式3.0 Premium 8ATの前・横・後・斜め写真を確保。公式写真と販売写真の車輪で側面逆算を検証し、全長・全高の独立確認は未達。左右フロント吸気口の格子を六角に変更し、KJPCで撮影。縦辺比0.130が実車との差0.15%で細部合格。
 - スープラのリア中央灯とフロント中央グリルを実装し、KJPCのUE Editorで姿勢固定の前後撮影を確認。リア中央灯は4列×5点、列幅比の実車2枚に対する最大差2.97%。中央グリルは4辺→6辺、縦辺と行ピッチの比0.180が実車0.179との差0.57%。細部は2件合格。車体全体の再構築・校正・Shippingは未完。比較と測定値は Supra の記録を参照。
 
 - 作業ブランチ art/road-supra-reference-rebuild は上流 master 214806c0 起点。指定の写真資料を e79cab2a から取り込み、[Design Contract](docs/car-references/measurements/DESIGN-CONTRACT.md) と [Supra の記録](docs/car-references/measurements/supra/notes.md) を用意した。KJ は 2026-12-21 に設計承認済み。着手は Supra のみで、残り12台は Supra 完了報告への続行指示待ち。

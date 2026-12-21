@@ -1201,7 +1201,8 @@ namespace RoadArt
 
             // A90 center grille: short vertical joins span 18% of a row pitch.
             Diamond(M,S,Centre,9.25,2.24,4.38,.18);
-            Diamond(M,S,Duct,9.25,2.24,5.04);
+            // The side intake mesh has shorter vertical joins than the center grille.
+            Diamond(M,S,Duct,9.25,2.24,5.04,.13);
             Diamond(M,S,Curtain,2.34,1.06,1.85);
             static constexpr FNode Crossbar[]={
                 {0.,34.46,44.44,.86},{8.,37.86,37.54,.87},{10.,39.32,35.81,.87},

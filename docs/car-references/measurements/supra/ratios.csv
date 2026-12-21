@@ -11,3 +11,6 @@ supra_a07,rear_center_lamp,row4_span_over_top_row_span,0.83286,left and right op
 supra_a08,front_center_grille,vertical_join_over_row_pitch,0.179,six bright rail junctions; mean 6.86 px / 38.35 px,Uncropped source coordinate witness in grille_junction_witness.csv
 supra_a08,front_center_grille,cell_edge_count,6,two short vertical edges and four diagonal edges,Central intact cells
 supra_a09,front_center_grille,cell_edge_count,6,short vertical rails visible on angled view,Topology check only
+supra_a08,front_side_intake_grille,vertical_join_over_row_pitch,0.13,two clean joins; mean 4.52 px / 34.74 px,Unoccluded rail under upper insert; pixel witness in side_duct_grille_witness.csv
+supra_a08,front_side_intake_grille,cell_edge_count,6,two short vertical and four diagonal segments,Underside of upper insert
+supra_a10,front_side_intake_grille,cell_edge_count,6,highlight traces the hexagonal mesh,Longitudinal or mounting dimensions not derived from this photo
