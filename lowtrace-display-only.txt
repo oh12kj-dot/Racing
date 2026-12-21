@@ -1,0 +1,49 @@
+diff --git a/crates/sim-driver/src/driver.rs b/crates/sim-driver/src/driver.rs
+index 70ee4d7e..d453db7a 100644
+--- a/crates/sim-driver/src/driver.rs
++++ b/crates/sim-driver/src/driver.rs
+@@ -1614,6 +1614,22 @@ impl Driver {
+         .into_iter()
+         .flatten()
+         .reduce(f64::min);
++        if obs.sim_tick % 12 == 0 && (8.0..=24.0).contains(&v_p) {
++            static LOW_TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++            if *LOW_TRACE.get_or_init(|| std::env::var_os("RACING_LOW_TRACE").is_some()) {
++                let yellow = near_hazard.is_some_and(|x| x.yellow);
++                let hazards: Vec<(u32, f64, f64)> = view.relative_cars(obs.track)
++                    .filter(|c| obs.track_hazards.get(c.id as usize).copied().unwrap_or(false))
++                    .map(|c| (c.id, c.ds, c.t)).collect();
++                eprintln!("LOW {} {} {:.3} {:.3} {:.3} {} {:.3} {:.3} {:.3} {:.3} {} {:?}",
++                    obs.sim_tick, obs.ego_id, s_p, perceived.t, v_p, yellow,
++                    near_hazard.and_then(|h| h.cap).unwrap_or(f64::NAN),
++                    queue_cap.unwrap_or(f64::NAN),
++                    obs.speed_profile.v_at(s_p),
++                    pit_cap.unwrap_or(f64::NAN),
++                    self.engagement.status().decision, hazards);
++            }
++        }
+         self.planner.set_speed_cap(match pit_cap {
+             Some(p) => Some(speed_cap.map_or(p, |c| c.min(p))),
+             None => speed_cap,
+diff --git a/crates/sim-session/src/lib.rs b/crates/sim-session/src/lib.rs
+index 2e1ea65d..4d0908c9 100644
+--- a/crates/sim-session/src/lib.rs
++++ b/crates/sim-session/src/lib.rs
+@@ -1212,6 +1212,17 @@ impl RaceSession {
+         self.last_hazards = hazards;
+         if self.incident_flags {
+             let incidents = self.track_incidents();
++            if tick % 12 == 0 {
++                static LOW_TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++                if *LOW_TRACE.get_or_init(|| std::env::var_os("RACING_LOW_TRACE").is_some()) {
++                    for (i, car) in self.world.vehicles().iter().enumerate() {
++                        if incidents[i] || self.last_hazards[i] {
++                            eprintln!("FLAG {} {} {} {} {:.3} {:.3}",
++                                tick, i, incidents[i], self.last_hazards[i], car.coord.s, car.coord.t);
++                        }
++                    }
++                }
++            }
+             self.world.set_track_incidents(&incidents);
+         }
+         let overrides: Vec<Option<ControlInput>> = (0..CARS)
