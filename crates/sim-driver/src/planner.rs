@@ -429,6 +429,12 @@ pub(crate) struct FamilyCap<'a> {
 /// Planner の状態（平滑化のための前 tick 値）。
 #[derive(Default)]
 pub struct Planner {
+    pub(crate) pace_audit: Option<(u32, u64, f64, f64)>,
+    pub(crate) pace_loaded: Option<f64>,
+    pub(crate) pace_trial: bool,
+    pub(crate) pace_wheel: bool,
+    pub(crate) wheel_brake_plant: Option<crate::brake_wheel_preview::WheelBrakePlant>,
+    pub(crate) wheel_brake_obs: Option<crate::brake_wheel_preview::BrakeObservation>,
     t_target: f64,
     initialised: bool,
     /// APP1 fix S5: the first update starts a grid [`LanePath`] (standing start). Default
@@ -650,6 +656,15 @@ impl Planner {
 
     /// 以後に新規開始する [`OffsetPath`] へ付ける所有者を設定する。タグのみで、
     /// 経路の値・Planner の分岐には影響しない。
+    /// Bench-only isolated native handoff. Normal curvature, speed, offset and
+    /// owner handling remain, including normal completion/retarget of Settling.
+    pub(crate) fn test_accept_road_settling(&mut self,path:crate::lateral::SettlingPath)->bool {
+        if !self.initialised || self.lateral.is_some() {return false;}
+        self.lateral=Some(LateralPath::Settling(path));
+        self.owner=PathOwner::SideClearance;
+        true
+    }
+
     pub fn set_target_owner(&mut self, owner: PathOwner) {
         self.target_owner = owner;
     }
@@ -1157,6 +1172,10 @@ impl Planner {
 
         let mut v_horizon = v_cap_eff;
         let mut a_min = a_ref;
+        let shadow = self.pace_audit.is_some() || self.pace_trial;
+        let mut audit_distance=0.0;
+        let mut audit_a=0.0;
+        let mut audit_a_d=0.0;
         let a_deliv = self.late_braking.map(|_| {
             let kappa_now = match &self.lateral {
                 Some(p) => p.kappa_path(track, trajectory, s),
@@ -1198,6 +1217,7 @@ impl Planner {
             };
             if a_i < a_min {
                 a_min = a_i;
+                audit_a_d=d;
             }
             // Late braking (Amendment R1, capped by G1): the scaled planning decel never exceeds what
             // the car can deliver at its current speed and curvature.
@@ -1211,8 +1231,107 @@ impl Planner {
             let reachable = (v_i * v_i + 2.0 * a_plan * ds_plan).sqrt();
             if reachable < v_horizon {
                 v_horizon = reachable;
+                audit_distance=d;
+                audit_a=a_plan;
             }
             d += HORIZON_STEP_M;
+        }
+
+        if shadow && v > 1.0 && self.late_braking.is_none()
+            && self.mistake_entry_scale.is_none() && self.mistake_brake_scale.is_none()
+            && self.dive_brake_scale.is_none()
+        {
+            // Shadow (or experimental) backward propagation on the owned path.
+            // Integrate v^2, solving for the maximum feasible upstream speed
+            // using same-interval curvature/grade at BOTH end speeds.
+            let geometry = |distance: f64| {
+                let x=track.wrap_s(s+distance);
+                let (t,k)=match &self.lateral {
+                    Some(p)=>(trajectory.t_at(x)+p.dt(track,x), p.kappa_path(track,trajectory,x)),
+                    None=>(trajectory.t_at(x),trajectory.curvature_at(x)),
+                };
+                let p=track.track_to_world(sim_track::TrackCoord{s:x,t});
+                let raw=profile_v_at(x);
+                let local=if k.abs() > trajectory.curvature_at(x).abs() {
+                    raw.min((A_LAT_PATH_UTIL * envelope.max_lat_accel(raw,0.0,1.0,1.0)
+                         / k.abs()).sqrt())
+                } else {raw};
+                (p, k, local)
+            };
+            let step=HORIZON_STEP_M*0.5;
+            let mut j=(horizon/step).floor() as usize;
+            let (mut pos2,mut k2,cap2)=geometry(j as f64 * step);
+            let mut next=cap2;
+            let measured=self.pace_loaded.unwrap_or(0.0);
+            let grip_budget=measured.min(a_ref);
+            let pedal_rate=lerp(3.0,8.0,model.precision());
+            let buildup=if self.pace_wheel { a_ref/envelope.max_brake_decel/pedal_rate } else {0.0};
+            let response=(model.reaction_time+SIM_DT+buildup)*v.max(v_cap_eff);
+            let wheel=self.wheel_brake_plant.as_ref().zip(self.wheel_brake_obs).filter(|_|self.pace_wheel);
+            let mut wheel_min=f64::INFINITY;
+            let mut brake_before_turn=0.0_f64;
+            let mut worst_grade=0.0_f64;
+            let mut worst_force=0.0_f64;
+            while j>0 {
+                let d0=(j-1) as f64 * step;
+                let (pos1,k1,cap1)=geometry(d0);
+                let distance=(pos2-pos1).length().min(step);
+                let grade=(pos2.y-pos1.y).min(0.0)/distance.max(1e-6);
+                worst_grade=worst_grade.min(grade);
+                let curvature=k1.abs().max(k2.abs());
+                // Keep the response portion at coast (no ability to brake) and
+                // include downhill acceleration there as well as after response.
+                let brake_m=(d0+step-response).clamp(0.0,step)*(distance/step);
+                let downstream_energy=(next*next+2.0*9.80665*grade*distance).max(0.0);
+                let mut low=downstream_energy.sqrt().min(cap1);
+                let mut high=if self.pace_wheel { cap1.min((downstream_energy+2.0*grip_budget*brake_m).sqrt()) } else {cap1};
+                for _ in 0..7 {
+                    let speed=(low+high)*0.5;
+                    let a_lo=deliverable_brake_decel(envelope,next,curvature,model.braking_skill,1.0);
+                    let a_hi=deliverable_brake_decel(envelope,speed,curvature,model.braking_skill,1.0);
+                    let mut a=(a_lo.min(a_hi)*skill).min(grip_budget);
+                    if let Some((plant,observation))=wheel {
+                        // Solve the weakest wheel limit at this interval's
+                        // candidate acceleration upper bound and curvature.
+                        // Explicitly retain present torque/grip for the response
+                        // portion, never use future sensed values.
+                        let demand=((speed*speed-downstream_energy)/(2.0*brake_m.max(1e-6))).max(0.0);
+                        let limit=plant.coast_reserve(envelope,demand,speed.max(next),curvature,observation);
+                        a=a.min(limit*crate::controller::A_BRAKE_UTIL);
+                        if d0 <= response+step {
+                            a=a.min(observation.current_force*crate::controller::A_BRAKE_UTIL);
+                        }
+                        wheel_min=wheel_min.min(limit);
+                    }
+                    if speed*speed<=downstream_energy+2.0*a*brake_m {
+                        low=speed;
+                    } else {high=speed;}
+                }
+                worst_force=worst_force.max((low*low-downstream_energy).max(0.0)/(2.0*distance.max(1e-6)));
+                if self.pace_wheel && j==1+((response/step).ceil() as usize) {
+                    brake_before_turn=(low*low-downstream_energy).max(0.0)/(2.0*brake_m.max(1e-6));
+                }
+                next=low;
+                pos2=pos1;
+                k2=k1;
+                j-=1;
+            }
+            // Current proportional speed tracker cannot produce this
+            // projected finite braking effort until it has a speed error.
+            // Compensate only when actual speed is near the projected cap
+            // and the backward solution enters a constrained patch.
+            let requested=if self.pace_wheel {
+                let e=crate::controller::preview_brake_error_ms(
+                    brake_before_turn,envelope.max_brake_decel,model.braking_skill);
+                (next-e).max(0.0)
+            } else {next};
+            let alternative=if audit_distance>response && measured>a_ref {
+                requested.max(v_horizon)
+            } else { v_horizon };
+            if let Some((ego,tick,avail,used))=self.pace_audit {
+                eprintln!("pace ego={ego} tick={tick} s={s:.3} v={v:.4} owner={:?} stock={v_horizon:.4} alternative={alternative:.4} continuous={next:.4} horizon={horizon:.3} argd={audit_distance:.3} decel_at={audit_a_d:.3} decel={audit_a:.4} grade={worst_grade:.5} measured={avail:.4} brake_force={used:.4} maxreq={worst_force:.4} weak={wheel_min:.4} prepare={brake_before_turn:.4} a_ref={a_ref:.4} hard_lead={:?} safe={:.4} gap_lead={:?}",self.owner,interaction.v_safe_car,interaction.v_safe,interaction.lead.as_ref().map(|c|c.id));
+            }
+            if self.pace_trial { v_horizon=alternative; }
         }
 
         // Overtaking v3 F1: nobody lifts on a straight; the driver's margins act where a corner or

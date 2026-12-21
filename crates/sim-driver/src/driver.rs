@@ -342,7 +342,6 @@ pub struct Driver {
     engagement: EngagementMachine,
     green_prep: crate::green_preparation::GreenPreparation,
     centre_grid: bool,
-    passing_release: crate::launch_line::passing_release::History,
     road_grid: bool,
     /// The Pressure request of the previous tick (applied to the next tick's gap law).
     pressure: Option<Pressure>,
@@ -537,6 +536,7 @@ impl Driver {
         let mut planner = Planner::new();
         planner.set_settle_bandwidth(controller.lateral_gains());
         planner.set_ego_half_width(0.5 * params.dimensions.width);
+        planner.wheel_brake_plant=Some(crate::brake_wheel_preview::WheelBrakePlant::new(params));
         let stab_capacity = perception.stabilisation_delay_ticks() + 1;
         let preview_delay = perception.preview_delay_ticks();
         let risk = risk_appetite(model.risk_tolerance, model.aggression);
@@ -551,7 +551,6 @@ impl Driver {
             yielding: YieldMachine::new(),
             green_prep: crate::green_preparation::GreenPreparation::new(),
             centre_grid: false,
-            passing_release: crate::launch_line::passing_release::History::default(),
             road_grid: false,
             engagement: {
                 let mut e = EngagementMachine::new();
@@ -834,6 +833,156 @@ impl Driver {
         // Any extension must be the route used by following, braking and
         // steering on this same observation, before assessing the traffic.
         let mut committed_offset = self.last_plan.offset.map(|o| o.lateral);
+        // Disposable native first-invalid replay; nothing is enabled unless
+        // all exact fixture coordinates, owner and full independent guards pass.
+        let bench = if self.road_grid && obs.ego_id==23
+            && obs.laps_completed.get(23).copied().unwrap_or(9)==2 {
+            std::env::var("ROAD_HANDOFF_BENCH").ok().and_then(|arg| {
+                let mut p=arg.split(':');
+                Some((p.next()?.parse::<u64>().ok()?,p.next()?.parse::<f64>().ok()?,
+                      p.next()?.parse::<f64>().ok()?,p.next()?.parse::<u64>().ok()?))
+            })
+        } else {None};
+        if let Some((begin,shift,len,steps))=bench.filter(|x|obs.sim_tick>=x.0 && obs.sim_tick<=x.0+x.3) {
+            use crate::lateral::{GeometryCtx,KnotTable,LateralPath,SettlingPath,check_geometry_realised};
+            use crate::traffic_gate::{check_traffic,check_traffic_accel,TrafficQuery,TrafficReason};
+            let track=obs.track;
+            assert!(view_fresh && view.is_complete() && pit_cmd.is_none() && retire.is_none()
+                && !self.rejoin.active() && !self.yielding.is_active() && !obs.track_hazards.iter().any(|&h|h));
+            let first=obs.sim_tick==begin;
+            let v=perceived.speed.max(1.0);
+            let table=KnotTable::for_corridor(track,obs.corridor);
+            let c=GeometryCtx::from_table(track,obs.corridor,obs.trajectory,envelope,
+                2.0*obs.ego_half_length,2.0*obs.ego_half_width,&table);
+            let path=if first {
+                assert!(committed_offset.is_none() && ((2418.0..=2425.0).contains(&s_p) || (2855.0..=2951.0).contains(&s_p)));
+                let q=perceived.t-obs.trajectory.t_at(s_p);
+                let psi=wrap_angle(perceived.heading_error+obs.trajectory.heading_offset_at(s_p));
+                let (sin,cos)=(psi-perceived.sideslip).dsin_cos();
+                let dq=sin/cos-obs.trajectory.heading_offset_at(s_p).dtan();
+                let candidate=crate::r5b::R5b::build_handoff(q,dq,0.0,q+shift,len,120.0,0.6).unwrap();
+                LateralPath::Settling(SettlingPath::new_handoff(s_p,candidate).unwrap())
+            } else {
+                committed_offset.unwrap_or_else(||panic!("road bench stop native owner fell off at {} s={s_p}",obs.sim_tick))
+            };
+            let early=begin==12528;
+            let h=48.0_f64.max(v*if early {3.0} else {2.0}).max(if first {len} else {0.0});
+            let age=view.snapshot().age_ticks().unwrap_or(0) as f64*SIM_DT;
+            let g=check_geometry_realised(&c,v,&|s|if early {v} else {obs.speed_profile.v_at(s)},&path,s_p,h,if early {h} else {0.0});
+            let minimum=(0..=(h.ceil() as usize)).map(|j| {
+                let s=track.wrap_s(s_p+j as f64);
+                let t=obs.trajectory.t_at(s)+path.dt(track,s);
+                let yaw=(obs.trajectory.heading_offset_at(s).dtan()+path.dt1(track,s)).datan();
+                let (_,w)=crate::traffic_gate::projected_half_extents(obs.ego_half_length,obs.ego_half_width,yaw);
+                let (lo,hi)=obs.corridor.limit_bounds(s);
+                (hi-t-w).min(t-w-lo)
+            }).reduce(f64::min).unwrap();
+            let q=TrafficQuery{snapshot:view.snapshot(),path:&path,start_s:track.wrap_s(s_p+v*age),
+                length:h,speed:v,reaction_time:self.model.reaction_time,passer:None};
+            let actual=check_traffic(&c,&q);
+            // Retain all peers and test immediate brake/adverse closing before
+            // the very first altered native actuator transition.
+            let stress=check_traffic_accel(&c,&q,&|car|match car{
+                15|17=>(-8.0,0.0),19=>(4.0,0.0),_=>(0.0,0.0)});
+            eprintln!("road-bench tick={} s={s_p:.4} v={v:.4} t={:.4} h={h:.3} first={first} G={} body={minimum:.4} dry={:?}/{:?} stress={:?}/{:?}",obs.sim_tick,perceived.t,g.pass,actual.reason,actual.conflict_time,stress.reason,stress.conflict_time);
+            let actual_psi=obs.state.forward();
+            let station=obs.coord.s;
+            let f=track.frame_at(station);
+            let dir=wrap_angle(actual_psi.z.atan2(actual_psi.x)-f.tangent.z.atan2(f.tangent.x));
+            let (_,body_w)=crate::traffic_gate::projected_half_extents(obs.ego_half_length,obs.ego_half_width,dir);
+            let (lo,hi)=obs.corridor.limit_bounds(station);
+            let world=(hi-obs.coord.t-body_w).min(obs.coord.t-body_w-lo);
+            let measured=check_traffic_accel(&c,&q,&|car|if car==17 {(-8.0,(13198.0-obs.sim_tick as f64).max(0.0)*SIM_DT)} else {(0.0,0.0)});
+            eprintln!("road-bench-truth tick={} actual={station:.4}/{:.4}/{:.4} body={world:.4} measured={:?}/{:?}",obs.sim_tick,obs.coord.t,obs.state.forward_speed(),measured.reason,measured.conflict_time);
+            if early && obs.sim_tick==12539 && std::env::var_os("ROAD_REAR_SAME_STATE").is_some() {
+                use crate::traffic_gate::{check_traffic_coupled,projected_half_extents,LON_MARGIN_M,LAT_MARGIN_M};
+                let y=path.dt(track,s_p);
+                let d=path.dt1(track,s_p);
+                let e=path.dt2(track,s_p);
+                let mut choices=vec![("prepared",0.,path),("old-reference",0.,LateralPath::Offset(
+                    crate::planner::OffsetPath{start_s:s_p,start_offset:0.0,target:0.0,l_trans:48.0}))];
+                for (label,target) in [("hold",y),("retreat-half",y*0.5),("retreat",0.0)] {
+                    for len in [24.0,36.0,48.0,62.0,88.0,120.0] {
+                        let Some(c)=crate::r5b::R5b::build_handoff(y,d,e,target,len,200.0,0.6) else {continue};
+                        let Some(p)=SettlingPath::new_handoff(s_p,c).map(LateralPath::Settling) else {continue};
+                        choices.push((label,len,p));
+                    }
+                }
+                let v_cap=obs.speed_profile.v_at(s_p).max(v);
+                let track_start=track.wrap_s(s_p+v*age);
+                for (tag,len,p) in &choices {
+                    let body=(0..=h.ceil() as usize).map(|d0|{
+                        let s=track.wrap_s(s_p+d0 as f64);
+                        let t=obs.trajectory.t_at(s)+p.dt(track,s);
+                        let yaw=(obs.trajectory.heading_offset_at(s).dtan()+p.dt1(track,s)).datan();
+                        let (_,w)=projected_half_extents(obs.ego_half_length,obs.ego_half_width,yaw);
+                        let (l,r)=obs.corridor.limit_bounds(s);
+                        (r-t-w).min(t-w-l)
+                    }).reduce(f64::min).unwrap();
+                    let sweep:Vec<f64>=if std::env::var_os("ROAD_REAR_SWEEP").is_some() {
+                        (-12..=12).map(|i|0.25*i as f64).chain(std::iter::once(4.3)).collect()
+                    } else {vec![0.0,3.0,4.3]};
+                    for ego_a in sweep {
+                        let motion=format!("{ego_a:.2}");
+                        let brake_delay=if ego_a<0.0 {self.model.reaction_time+SIM_DT} else {0.0};
+                        let tacc=if ego_a>0.0 {(v_cap-v)/ego_a} else if ego_a<0.0 {(v-12.0)/(-ego_a)} else {0.0};
+                        let movement=|x:f64| {
+                            let xp=(x-brake_delay).max(0.0);
+                            let u=xp.min(tacc);
+                            v*x+0.5*ego_a*u*u+ego_a*u*(xp-u)
+                        };
+                        let speed=|x:f64| {
+                            let d0=(track.signed_delta_s(s_p,x)-v*brake_delay).max(0.0);
+                            (v*v+2.0*ego_a*d0).max(144.0).sqrt().min(v_cap)
+                        };
+                        // Same native G equations evaluated at the hypothesised
+                        // speed, not silently clamped to today's lower v.
+                        let gh=check_geometry_realised(&c,v_cap,&speed,p,s_p,h,h);
+                        let mut left=0.0;let mut right=if ego_a<0.0 {h/12.0+brake_delay} else {h/v};
+                        for _ in 0..16 {
+                            let mid=(left+right)*0.5;
+                            if movement(mid)<h { left=mid;}else{right=mid;}
+                        }
+                        let query=TrafficQuery{snapshot:view.snapshot(),path:p,start_s:track_start,length:h,speed:v,
+                            reaction_time:self.model.reaction_time,passer:None};
+                        for (condition,rear,joint) in [
+                            ("hold",0.0,false),("measured",3.5,false),
+                            ("stress",4.0,false),("joint35",3.5,true),("joint40",4.0,true)
+                        ] {
+                            let a=|i|if i==19 { (rear,0.0) } else if joint && [15,17].contains(&i) {(-8.0,0.0)} else{(0.0,0.0)};
+                            let r=check_traffic_coupled(&c,&query,&a,Some((right,&movement)));
+                            let split=crate::traffic_gate::check_traffic_lateral_branch(&c,&query,&a,Some((right,&movement)),true);
+                            let mut metrics=None;
+                            if let (TrafficReason::Conflict{car},Some(time))=(r.reason,r.conflict_time) {
+                                let peer=view.snapshot().cars().iter().find(|x|x.id==car).unwrap();
+                                let (a0,_)=a(car);
+                                let z=if a0<0.0 {time.min((peer.s_dot/(-a0)).max(0.0))} else {time};
+                                let sx=track.wrap_s(peer.s+peer.s_dot*(age+time)+0.5*a0*z*z+a0*z*(time-z));
+                                let se=track.wrap_s(track_start+movement(time));
+                                let tt=peer.t+peer.t_dot*(age+time);
+                                let te=obs.trajectory.t_at(se)+p.dt(track,se);
+                                let yaw=(obs.trajectory.heading_offset_at(se).dtan()+p.dt1(track,se)).datan();
+                                let (a0,b0)=projected_half_extents(obs.ego_half_length,obs.ego_half_width,yaw);
+                                let (a1,b1)=projected_half_extents(peer.half_length,peer.half_width,peer.yaw_rel);
+                                let (ds,dt)=(track.signed_delta_s(se,sx),tt-te);
+                                metrics=Some([ds,dt,a0+a1,b0+b1,LON_MARGIN_M+r.uncertainty_s,
+                                              LAT_MARGIN_M+r.uncertainty_t,tt,te,peer.s_dot,peer.t_dot]);
+                            }
+                            eprintln!("rear-pair tick={} label={tag} len={len:.0} motion={motion} condition={condition} body={body:.4} G={} ratio={:.5} qvel={d:.6} qacc={e:.6} v={v:.5} vcap={v_cap:.5} horizon={:.3} result={:?}/{:?} bounded_result={:?}/{:?} ds_dt_bare_padding={metrics:?}",
+                                obs.sim_tick,gh.pass,gh.max_envelope_ratio,r.tau,r.reason,r.conflict_time,split.reason,split.conflict_time);
+                        }
+                    }
+                }
+            }
+            assert!(g.pass && minimum>=0.0 && world>=0.0 && actual.reason==TrafficReason::Ok && stress.reason==TrafficReason::Ok && measured.reason==TrafficReason::Ok,
+                    "road bench stop before native control");
+            if first {
+                let LateralPath::Settling(sp)=path else{unreachable!()};
+                assert!(self.planner.test_accept_road_settling(sp));
+                committed_offset=Some(path);
+            }
+            if obs.sim_tick==begin+steps { panic!("road bench finished before next actuator; trace complete"); }
+        }
         if self.start_lanes
             && self.green_prep.enabled
             && !self.start_yield_over
@@ -1079,7 +1228,7 @@ impl Driver {
                     && !any_hazard,
             };
             gap_fix_used = gap_fix;
-            assess_with_fix(
+            let assessed = |planned:&dyn Fn(f64)->f64| assess_with_fix(
                 without_waived(view.relative_cars(obs.track), own_waiver).filter(|c| {
                     bypass_id != Some(c.id)
                         && eye_id != Some(c.id)
@@ -1108,7 +1257,7 @@ impl Driver {
                     ego_speed: v_p,
                     ego_half_length: obs.ego_half_length,
                     ego_half_width: obs.ego_half_width,
-                    planned_t: &planned_t,
+                    planned_t: planned,
                     line_t: &|s: f64| obs.trajectory.t_at(s),
                     transition_len: &transition_len,
                     release_predicted,
@@ -1117,7 +1266,236 @@ impl Driver {
                 conflict.as_ref(),
                 pair_req.as_ref(),
                 gap_fix,
-            )
+            ); 
+            let native=assessed(&planned_t);
+            if self.road_grid && std::env::var_os("ROAD_LATERAL_CONTROLS").is_some()
+                && matches!((obs.ego_id,obs.sim_tick),(19,12024|12036|12048)|(23,13524|13536|13548)|(21,13548|13560|13566))
+            {
+                use crate::lateral::{GeometryCtx,KnotTable,LateralPath};
+                use crate::traffic_gate::{check_traffic_lateral_branch,TrafficQuery};
+                let track=obs.track;
+                let table=KnotTable::for_corridor(track,obs.corridor);
+                let ctx=GeometryCtx::from_table(track,obs.corridor,obs.trajectory,envelope,
+                    2.0*obs.ego_half_length,2.0*obs.ego_half_width,&table);
+                let path=committed_offset.unwrap_or(LateralPath::Offset(crate::planner::OffsetPath{
+                    start_s:s_p,start_offset:0.0,target:0.0,l_trans:48.0}));
+                let snap=view.snapshot();
+                let age=snap.age_ticks().unwrap_or(0) as f64*SIM_DT;
+                let query=TrafficQuery{snapshot:snap,path:&path,
+                    start_s:track.wrap_s(s_p+v_p*age),length:32.0_f64.max(v_p*1.5),speed:v_p,
+                    reaction_time:self.model.reaction_time,passer:None};
+                let a=check_traffic_lateral_branch(&ctx,&query,&|_|(0.0,0.0),None,false);
+                let b=check_traffic_lateral_branch(&ctx,&query,&|_|(0.0,0.0),None,true);
+                let id=match obs.ego_id {19=>23,23=>17,_=>19};
+                let peer=snap.cars().iter().find(|car|car.id==id);
+                let peer_road=peer.map(|car|(car.id,car.s,car.t,
+                    track.is_within_limits(sim_track::TrackCoord::new(car.s,car.t)),car.s_dot,car.t_dot));
+                eprintln!("bounded-control tick={} ego={} s={s_p:.4} speed={v_p:.4} expected={peer_road:?} peers={}/{} native={:?}/{:?} bounded={:?}/{:?}",
+                    obs.sim_tick,obs.ego_id,snap.cars().len(),a.cars,a.reason,a.conflict_time,b.reason,b.conflict_time);
+            }
+            if self.road_grid && [15,17,23].contains(&obs.ego_id)
+                && std::env::var_os("ROAD_UPSTREAM_PACE").is_some()
+                && obs.laps_completed.get(obs.ego_id as usize).copied()==Some(2)
+                && obs.sim_tick%18==0 && (2420.0..=2880.0).contains(&s_p)
+            {
+                use crate::lateral::{GeometryCtx,KnotTable,LateralPath,SettlingPath,check_geometry_realised};
+                use crate::traffic_gate::{check_traffic_coupled,TrafficQuery};
+                let track=obs.track; let snap=view.snapshot();
+                let age=snap.age_ticks().unwrap_or(0) as f64*SIM_DT;
+                let table=KnotTable::for_corridor(track,obs.corridor);
+                let ctx=GeometryCtx::from_table(track,obs.corridor,obs.trajectory,envelope,
+                    2.0*obs.ego_half_length,2.0*obs.ego_half_width,&table);
+                let pace=|x:f64|obs.speed_profile.v_at(track.wrap_s(x));
+                let ref_t=obs.trajectory.t_at(s_p);
+                let q=perceived.t-ref_t;
+                let (sin,cos)=(psi_p-perceived.sideslip).dsin_cos();
+                let dq=sin/cos-obs.trajectory.heading_offset_at(s_p).dtan();
+                let dd=committed_offset.map_or(0.0,|p|p.dt2(track,s_p));
+                let start=track.wrap_s(s_p+v_p*age);
+                let native_path=committed_offset.unwrap_or(LateralPath::Offset(crate::planner::OffsetPath{
+                     start_s:s_p,start_offset:0.0,target:0.0,l_trans:130.0
+                }));
+                let response=(self.model.reaction_time+SIM_DT)*v_p;
+                let mut phys=(0.0_f64,0.0,0.0,0.0,0.0,0.0);
+                let mut raw=(0.0_f64,0.0,0.0);
+                let mut actual_energy=0.0;
+                let mut min_force=f64::INFINITY;
+                // Independent upcoming curve: actual chosen-path curvature,
+                // bank and separate local grip, not native horizon's v/a argmin.
+                let safe_speed=|path:&LateralPath,d:f64| {
+                    let s=track.wrap_s(s_p+d);
+                    let k=path.kappa_path(track,obs.trajectory,s);
+                    let bank=track.frame_at(s).banking;
+                    let allowed=|w:f64|0.95*envelope.max_lat_accel(w,bank,1.0,k.signum()).min(envelope.max_lat_accel(w,0.0,1.0,k.signum()));
+                    if v_p*v_p*k.abs()<=allowed(v_p) {return (v_p,k,bank);}
+                    let mut a=0.0_f64;
+                    let mut b=v_p;
+                    for _ in 0..9 {
+                        let m=(a+b)*0.5;
+                        let lim=envelope.max_lat_accel(m,bank,1.0,k.signum())
+                            .min(envelope.max_lat_accel(m,0.0,1.0,k.signum()));
+                        if m*m*k.abs()<=0.95*lim {a=m;} else {b=m;}
+                    }
+                    (a,k,bank)
+                };
+                let road_horizon=140.0_f64.max(v_p*3.0);
+                let decel_need=|path:&LateralPath,length:f64| {
+                    let mut needed=(0.0_f64,0.0,0.0,0.0,0.0);
+                    for i in 1..=(length.ceil() as usize) {
+                       let d=i as f64;
+                       let (lim,k,b)=safe_speed(path,d);
+                       let need=(v_p*v_p-lim*lim).max(0.0)/(2.0*(d-response).max(1e-3));
+                       if need>needed.0 {needed=(need,d,lim,k,b);}
+                    }
+                    needed
+                };
+                let (req,dx,want,k,b)=decel_need(&native_path,road_horizon);
+                for d in 1..=(dx.ceil() as usize) {
+                    let sx=track.wrap_s(s_p+d as f64);
+                    let kap=native_path.kappa_path(track,obs.trajectory,sx);
+                    let px=track.track_to_world(sim_track::TrackCoord::new(sx, obs.trajectory.t_at(sx)+native_path.dt(track,sx)));
+                    let xm=track.wrap_s(sx-1.0);
+                    let pm=track.track_to_world(sim_track::TrackCoord::new(xm,obs.trajectory.t_at(xm)+native_path.dt(track,xm)));
+                    let ds=(px-pm).length().min(1.0);
+                    let vel=(v_p*v_p-2.0*req*(d as f64-response).max(0.0)).max(want*want).sqrt();
+                    let a=crate::braking::deliverable_brake_decel(envelope,vel,kap,self.model.braking_skill,
+                        1.0,obs.own_aero_wake);
+                    let fg=sim_vehicle::GRAVITY*(px.y-pm.y).min(0.0)/ds.max(1.0e-9);
+                    if d as f64>response {actual_energy+=(a+fg).max(0.0)*ds;min_force=min_force.min(a+fg);}
+                }
+                for i in 1..=road_horizon.ceil() as usize {
+                    let d=i as f64;let lp=pace(s_p+d);
+                    let a=(v_p*v_p-lp*lp).max(0.0)/(2.0*(d-response).max(1e-3));
+                    if a>raw.0{raw=(a,d,lp);}
+                }
+                for t in &obs.state.wheels {
+                   if t.grounded {
+                     phys.0+=(t.friction_limit*t.friction_limit-t.force_lat*t.force_lat).max(0.0).sqrt()/envelope.mass_kg;
+                     phys.1-=t.force_long/envelope.mass_kg;
+                     phys.2+=t.load;
+                     phys.3+=t.force_lat.abs()/envelope.mass_kg;
+                   }
+                }
+                eprintln!("up-pace tick={} ego={} s={s_p:.4} v={v_p:.5} true={:.5}/{:.5} hard={:.4}/{:?} gap={:?} p_here={:.4} grade_point={:.5} lat_k={k:.7} needed={req:.4} after_d={dx:.3} corner_v={want:.5} req_profile={:.4}/{:.3}/{:.4} used={:.4} residual={:.4} lateral={:.4} min_available={min_force:.4} distance_energy={actual_energy:.4} need_energy={:.4}",
+                    obs.sim_tick,obs.ego_id,obs.coord.s,obs.state.forward_speed(),native.v_safe,native.v_safe_car,native.lead.map(|l|l.id),pace(s_p),b,raw.0,raw.1,raw.2,phys.1,phys.0,phys.3,(v_p*v_p-want*want)*0.5);
+                if obs.ego_id==23 && v_p>10.0 && snap.is_complete() && native.v_safe.is_infinite()
+                && (2420.0..=2820.0).contains(&s_p) {
+                    for shift in [-3.2,-1.6,1.6,3.2,4.8] {
+                      for span in [120.0,155.0,190.0] {
+                        let Some(r)=crate::r5b::R5b::build_handoff(q,dq,dd,q+shift,span,200.0,0.6) else {continue};
+                        let Some(sp)=SettlingPath::new_handoff(s_p,r).map(LateralPath::Settling) else {continue};
+                        let h=span.max(v_p*3.0);
+                        let (req,d,goal,k,bank)=decel_need(&sp,h);
+                        let capacity=crate::braking::deliverable_brake_decel(envelope,v_p,0.0,self.model.braking_skill,1.0,obs.own_aero_wake);
+                        let used=req.min(capacity);
+                        let response_t=response/v_p;
+                        let duration=(v_p-goal).max(0.0)/used.max(1e-6);
+                        let prog=|x:f64| {
+                            let x1=(x-response_t).clamp(0.0,duration);
+                            let x2=(x-response_t-duration).max(0.0);
+                            v_p*x-0.5*used*x1*x1-used*x1*x2
+                        };
+                        let left=|x:f64|track.signed_delta_s(s_p,x).max(0.0);
+                        let speed=|x:f64|(v_p*v_p-2.0*used*(left(x)-response).max(0.0)).max(goal*goal).sqrt();
+                        let g=check_geometry_realised(&ctx,v_p,&speed,&sp,s_p,h,h);
+                        if !g.pass || req>capacity {continue}
+                        let body=(0..=h.ceil() as usize).map(|d| {
+                          let s=track.wrap_s(s_p+d as f64);
+                          let t=ref_t + sp.dt(track,s)+obs.trajectory.t_at(s)-ref_t;
+                          let yaw=(obs.trajectory.heading_offset_at(s).dtan()+sp.dt1(track,s)).datan();
+                          let (_,w)=crate::traffic_gate::projected_half_extents(obs.ego_half_length,obs.ego_half_width,yaw);
+                          let (l,r)=obs.corridor.limit_bounds(s);
+                          (r-t-w).min(t-w-l)
+                        }).reduce(f64::min).unwrap();
+                        if body<0.0 {continue}
+                        let mut t1=h/v_p;let mut t2=h/goal.max(2.0)+response_t;
+                        for _ in 0..15 {let m=(t1+t2)*0.5;if prog(m)<h {t1=m;} else {t2=m;}}
+                        let tq=TrafficQuery{snapshot:snap,path:&sp,start_s:start,length:h,speed:v_p,reaction_time:self.model.reaction_time,passer:None};
+                        let eval=|acc:&dyn Fn(u32)->(f64,f64)|check_traffic_coupled(&ctx,&tq,acc,Some((t2,&prog)));
+                        let nominal=eval(&|_|(0.0,0.0));
+                        let stress=eval(&|car|match car{15|17=>(-8.0,0.0),19=>(4.0,0.0),_=>(0.0,0.0)});
+                        let picked=assessed(&|s|obs.trajectory.t_at(s)+sp.dt(track,s));
+                        eprintln!("up-coupled tick={} s={s_p:.3} shift={shift:.2} span={span:.1} h={h:.3} g={:.5} body={body:.4} braking={req:.4} capacity={capacity:.4} curve={d:.3}/{goal:.5}/{k:.6}/{bank:.5} coasting={} full_route={:?}/{:?} adverse={:?}/{:?} hard={:.4}/{:?} gap={:?}",
+                            obs.sim_tick,g.max_envelope_ratio,req<=0.0,nominal.reason,nominal.conflict_time,stress.reason,stress.conflict_time,picked.v_safe,picked.v_safe_car,picked.lead.map(|l|l.id));
+                    }
+                  }
+                }
+            }
+            if self.road_grid && [23].contains(&obs.ego_id)
+                && std::env::var_os("DRIVE_V2_LANE_PROBE").is_some() && obs.laps_completed.get(obs.ego_id as usize).copied().unwrap_or(9)==2 && obs.sim_tick % 6 == 0
+                && (2850.0..=3340.0).contains(&s_p) {
+              use crate::lateral::{GeometryCtx,KnotTable,LateralPath,SettlingPath,check_geometry_realised};
+              use crate::traffic_gate::{check_traffic,check_traffic_accel,TrafficQuery};
+              let track=obs.track;
+              let snap=view.snapshot();
+              let age=snap.age_ticks().unwrap_or(0) as f64*SIM_DT;
+              let table=KnotTable::for_corridor(track,obs.corridor);
+              let ctx=GeometryCtx::from_table(track,obs.corridor,obs.trajectory,envelope,
+                      2.0*obs.ego_half_length,2.0*obs.ego_half_width,&table);
+              let ref_t=obs.trajectory.t_at(s_p);
+              let err=perceived.t-planned_t(s_p);
+              let q=perceived.t-ref_t;
+              let (sin,cos)=(psi_p-perceived.sideslip).dsin_cos();
+              let dq=sin/cos-obs.trajectory.heading_offset_at(s_p).dtan();
+              let src=committed_offset.map(|p|(p.dt(track,s_p),p.dt1(track,s_p),p.dt2(track,s_p)));
+              let src_curvature=src.map_or(0.0,|p|p.2);
+              let mut geos=0; let mut body=0; let mut clear=0; let mut ids=Vec::new(); let mut blocks=Vec::new();
+              let horizon=48.0_f64.max(v_p*2.0); let mut onset_held=0;
+              for variant in [0.0,-1.6,1.6,-3.2,3.2,-4.8,4.8] {
+                for span in [18.0,27.0,36.0,48.0,62.0,75.0,88.0] {
+                  let y=q+variant;
+                  let Some(r)=crate::r5b::R5b::build_handoff(q,dq,src_curvature,y,span,120.0,0.6) else {continue};
+                  let Some(p)=SettlingPath::new_handoff(s_p,r).map(LateralPath::Settling) else {continue};
+                  if !check_geometry_realised(&ctx,v_p,&|s|obs.speed_profile.v_at(s),
+                         &p,s_p,horizon.max(span),0.0).pass {continue}
+                  geos+=1;
+                  let m=(0..=(horizon.max(span).ceil() as usize)).map(|z| {
+                    let s=track.wrap_s(s_p+z as f64);
+                    let t=obs.trajectory.t_at(s)+p.dt(track,s);
+                    let yaw=(obs.trajectory.heading_offset_at(s).dtan()+p.dt1(track,s)).datan();
+                    let (_,w)=crate::traffic_gate::projected_half_extents(obs.ego_half_length,obs.ego_half_width,yaw);
+                    let (lo,hi)=obs.corridor.limit_bounds(s);
+                    (hi-t-w).min(t-w-lo)
+                  }).reduce(f64::min).unwrap();
+                  if m<0.0 {continue}
+                  body+=1;
+                  let report=check_traffic(&ctx,&TrafficQuery{
+                    snapshot:snap,path:&p,start_s:track.wrap_s(s_p+v_p*age),length:horizon.max(span),speed:v_p,
+                    reaction_time:self.model.reaction_time,passer:None,
+                  });
+                  if report.reason==crate::traffic_gate::TrafficReason::Ok {
+                    clear+=1;
+                    let x=assessed(&|s|obs.trajectory.t_at(s)+p.dt(track,s));
+                    if x.v_safe>=native.v_safe {onset_held+=1;} ids.push((variant,span,x.v_safe,x.v_safe_car,x.lead.map(|l|l.id),x.v_safe>=native.v_safe));
+                    if variant!=0.0 {
+                        let range=horizon.max(span);
+                        let f=check_geometry_realised(&ctx,v_p,&|s|obs.speed_profile.v_at(s),&p,s_p,range,range);
+                        let held=check_geometry_realised(&ctx,v_p,&|_|v_p,&p,s_p,range,range);
+                        eprintln!("full-G tick={} s={s_p:.4} variant={variant:.2} span={span:.1} range={range:.2} prof_pass={} prof_ratio={:.5} held_pass={} held_ratio={:.5} gap={:?} hard={:.5}",
+                            obs.sim_tick,f.pass,f.max_envelope_ratio,held.pass,held.max_envelope_ratio,x.lead.map(|l|l.id),x.v_safe);
+                    }
+                    if [1.6,3.2].contains(&variant) && [27.0,48.0,62.0,88.0].contains(&span) {
+                        let query=TrafficQuery{snapshot:snap,path:&p,start_s:track.wrap_s(s_p+v_p*age),length:horizon.max(span),speed:v_p,reaction_time:self.model.reaction_time,passer:None};
+                        let check=|f:&dyn Fn(u32)->(f64,f64)| {
+                            let s=check_traffic_accel(&ctx,&query,f);
+                            (s.reason,s.conflict_time)
+                        };
+                        let brake = check(&|car|if car==17 {(-8.0,0.0)} else {(0.0,0.0)});
+                        let delay = check(&|car|if car==17 {(-8.0,0.5)} else {(0.0,0.0)});
+                        let rear = check(&|car|if car==19 { (4.0,0.0) } else {(0.0,0.0)});
+                        let both = check(&|car|match car {15|17=>(-8.0,0.0),19=>(4.0,0.0),_=>(0.0,0.0)});
+                        let true_brake = check(&|car|if car==17 {(-8.0,(13198.0-obs.sim_tick as f64).max(0.0)*SIM_DT)} else {(0.0,0.0)});
+                        eprintln!("stress tick={} s={s_p:.3} v={v_p:.4} variant={variant:.2} span={span:.2} bound={:.4}/{:?} gap={:?} horizon={} hold={:?} brake={brake:?} delay={delay:?} rear={rear:?} both={both:?} measured_brake_timing={true_brake:?} coverage={} age={age:.4}",obs.sim_tick,x.v_safe,x.v_safe_car,x.lead.map(|a|a.id),report.tau,report.reason,report.cars);
+                    }
+                  } else if let crate::traffic_gate::TrafficReason::Conflict{car}=report.reason {
+                    if !blocks.contains(&car){blocks.push(car);}
+                  }
+                }
+              }
+              eprintln!("open-audit tick={} ego={} st={s_p:.3}/{:.3} v={v_p:.3} err={err:.3} q={q:.3} dq={dq:.4} owner={:?} src={src:?} native={:.3}/{:?}/{:?} geos={geos} body={body} clear={clear} onset_held={onset_held} blockers={blocks:?} candidates={ids:?}",
+                obs.sim_tick,obs.ego_id,perceived.t,self.last_plan.offset.map(|o|o.owner),native.v_safe,native.v_safe_car,native.lead.map(|l|l.id));
+            }
+            native
         };
         // Telemetry only (safety bound observation): the expected bound of the hindsight lead
         // again with its true speed, and with its actual trajectory.
@@ -1828,33 +2206,6 @@ impl Driver {
             } else {
                 None
             };
-            // A known pass need not turn into following-distance braking just
-            // because the passing car moved past one vehicle length. Only a
-            // fresh observation of the same rival and a separated reachable
-            // envelope can remove this one anticipatory brake request.
-            if self.centre_grid && !self.start_yield_over && view_fresh && view.is_complete() {
-                let react = self.model.reaction_time;
-                if !yield_is_parallel {
-                    if let Some((_, id)) = yield_cap.filter(|_| !self.yielding.is_active()
-                        && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
-                        && intent.avoidance.is_none() && queue_cap.is_none()
-                        && !near_hazard.is_some_and(|h| h.yellow || h.cap.is_some())
-                        && interaction.v_safe >= v) {
-                        if let Some((owner, path @ crate::lateral::LateralPath::Offset(_))) =
-                            self.planner.lateral_path()
-                        {
-                            if matches!(owner, PathOwner::Scenario | PathOwner::SideClearance) {
-                                yield_is_parallel = self.passing_release
-                                    .certify_pass(obs, &view, &perceived, envelope, react,
-                                        id, path, target_offset, tau);
-                            }
-                        }
-                    }
-                }
-                self.passing_release.observe(obs, &view, &perceived, react);
-            } else {
-                self.passing_release.clear();
-            }
             if let Some((_, id)) = yield_cap {
                 self.diag_yield.0 += 1;
                 self.diag_yield.1 = Some(id);
@@ -2006,6 +2357,31 @@ impl Driver {
         };
         self.planner.set_tyre_save(tyre_save);
         self.controller.set_tyre_save(tyre_save);
+        let envelope_audit = std::env::var_os("PACE_AUDIT").is_some();
+        let envelope_trial = std::env::var_os("PACE_TRIAL").is_some();
+        let audit = envelope_audit && obs.sim_tick % 12 == 0
+            && ((1270.0..=1520.0).contains(&s_p) || (2330.0..=2790.0).contains(&s_p) || (3060.0..=3330.0).contains(&s_p));
+        let mut available=0.0;
+        let mut used=0.0;
+        let mut n_loaded=0;
+        if audit || envelope_trial {
+            for tire in &obs.state.wheels {
+                if tire.grounded && tire.load>0.0 {
+                    available+=(tire.friction_limit.powi(2)-tire.force_lat.powi(2)).max(0.0).sqrt();
+                    used-=tire.force_long;
+                    n_loaded+=1;
+                }
+            }
+        }
+        self.planner.pace_loaded=(n_loaded==4).then_some(available/envelope.mass_kg);
+        self.planner.pace_wheel = std::env::var_os("PACE_WHEEL").is_some();
+        self.planner.wheel_brake_obs = if self.planner.pace_wheel && (audit || envelope_trial) {
+            self.planner.wheel_brake_plant.as_ref().and_then(|p|p.observe(envelope,obs.state))
+        } else {None};
+        self.planner.pace_audit=audit.then_some((obs.ego_id,obs.sim_tick,available/envelope.mass_kg,used/envelope.mass_kg));
+        self.planner.pace_trial=envelope_trial && self.road_grid && n_loaded==4
+            && interaction.v_safe.is_infinite() && interaction.lead.is_none()
+            && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none();
         let mut plan = self.planner.update_with_family(
             &intent,
             &perceived,
@@ -2304,6 +2680,24 @@ impl Driver {
         self.state.advance(clean);
 
         self.last_intent = intent;
+        if bench.is_some_and(|args|obs.sim_tick>=args.0 && obs.sim_tick<args.0+args.3) {
+            assert!(interaction.v_safe.is_infinite() && !obs.track_hazards.iter().any(|&h| h), "new hard constraint, no trial input");
+            assert!(plan.offset.is_some_and(|x| matches!(x.owner,PathOwner::SideClearance|PathOwner::Scenario)),"unsupported native owner transition, no trial input");
+            let prior=committed_offset.unwrap();
+            let proposed=plan.offset.unwrap().lateral;
+            let h=48.0_f64.max(perceived.speed.max(1.0)*if bench.is_some_and(|a|a.0==12528) {3.0} else {2.0});
+            assert!((0..=h.ceil() as u32).all(|j| {
+                let x=obs.track.wrap_s(s_p+j as f64);
+                (prior.dt(obs.track,x)-proposed.dt(obs.track,x)).abs()<=1e-8
+                 && (prior.dt1(obs.track,x)-proposed.dt1(obs.track,x)).abs()<=1e-8
+            }), "planner proposed an uncertified shape; stop before narrowing/return");
+            eprintln!("road-bench-limits tick={} restr={:?} free_parts={:?} native_speed={:.5}",
+                obs.sim_tick,self.planner.target_restriction(),self.planner.free_parts(),v_p);
+            if bench.is_some_and(|a|a.0==12528) { assert!(plan.v_target>=v_p, "released coasting path wants additional braking; stop before submitting"); }
+            eprintln!("road-bench-control tick={} s={s_p:.4} target={:.5} hard={:.5}/{:?} gap={:?} actual={:.4}/{:.4}/{:.4} owner={:?}",
+                obs.sim_tick,plan.v_target,interaction.v_safe,interaction.v_safe_car,
+                interaction.lead.map(|l|l.id),input.throttle,input.brake,input.steer,plan.offset.map(|x|x.owner));
+        }
         self.last_plan = plan;
         self.last_perceived = perceived;
         self.last_gap = interaction.lead.map(|l| PerceivedGap {

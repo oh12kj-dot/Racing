@@ -36,6 +36,7 @@ mod grip_belief;
 mod hot_wide;
 mod interaction;
 mod lateral;
+mod lateral_forecast;
 mod lateral_control;
 mod launch_line;
 mod lock_release;
@@ -105,3 +106,4 @@ fn sim_dt_matches_physics_dt() {
     assert!((composed - SIM_DT).abs() < 1e-15, "{composed} != {SIM_DT}");
 }
 mod braking;
+mod brake_wheel_preview;

@@ -203,6 +203,27 @@ pub(crate) fn within_boxes(ds: f64, dt: f64, limit_s: f64, limit_t: f64) -> bool
 
 /// Gate T over `query`.
 pub(crate) fn check_traffic(ctx: &GeometryCtx<'_>, query: &TrafficQuery<'_>) -> TrafficReport {
+    check_traffic_accel(ctx,query, &|_|(0.0,0.0))
+}
+
+/// Observational forecast with explicit alternate longitudinal acceleration.
+/// Does not remove peers, alter the inflated swept-box margins, or mutate the
+/// driver's real snapshot or planned controls.
+pub(crate) fn check_traffic_accel(ctx: &GeometryCtx<'_>, query: &TrafficQuery<'_>,
+        acceleration: &dyn Fn(u32)->(f64,f64)) -> TrafficReport {
+    check_traffic_coupled(ctx,query,acceleration, None)
+}
+
+/// Diagnostic-only query with a physically specified ego longitudinal history.
+/// A candidate still passes the same all-peer swept-box protocol.
+pub(crate) fn check_traffic_coupled(ctx:&GeometryCtx<'_>,query:&TrafficQuery<'_>,
+    acceleration:&dyn Fn(u32)->(f64,f64),ego:Option<(f64,&dyn Fn(f64)->f64)>)->TrafficReport {
+    check_traffic_lateral_branch(ctx,query,acceleration,ego,false)
+}
+
+pub(crate) fn check_traffic_lateral_branch(ctx:&GeometryCtx<'_>,query:&TrafficQuery<'_>,
+    acceleration:&dyn Fn(u32)->(f64,f64),ego:Option<(f64,&dyn Fn(f64)->f64)>, bounded:bool)->TrafficReport {
+
     let invalid = TrafficReport::new(TrafficReason::Incomplete(TrafficIncomplete::InvalidInput));
     if let Some(issue) = query.snapshot.issue() {
         return TrafficReport::new(TrafficReason::Incomplete(TrafficIncomplete::Snapshot(
@@ -223,7 +244,7 @@ pub(crate) fn check_traffic(ctx: &GeometryCtx<'_>, query: &TrafficQuery<'_>) -> 
     {
         return invalid;
     }
-    let maneuver_time = length / v;
+    let maneuver_time = ego.map_or(length/v,|p|p.0);
     let tau = maneuver_time + reaction;
     let steps = (tau / SIM_DT).ceil();
     if !(tau.is_finite() && steps <= MAX_STEPS) {
@@ -247,7 +268,7 @@ pub(crate) fn check_traffic(ctx: &GeometryCtx<'_>, query: &TrafficQuery<'_>) -> 
         let uncertainty_t = 0.5 * LAT_ACCEL_ALLOWANCE * lead * lead;
         report.uncertainty_s = uncertainty_s;
         report.uncertainty_t = uncertainty_t;
-        let s_ego = track.wrap_s(start + v * x);
+        let s_ego = track.wrap_s(start + ego.map_or(v*x,|p|p.1(x)));
         let q = query.path.dt(track, s_ego);
         let slope = query.path.dt1(track, s_ego);
         let h = ctx.trajectory.heading_offset_at(s_ego);
@@ -282,7 +303,11 @@ pub(crate) fn check_traffic(ctx: &GeometryCtx<'_>, query: &TrafficQuery<'_>) -> 
             }
         }
         for car in query.snapshot.cars() {
-            let s_car = track.wrap_s(car.s + car.s_dot * lead);
+            let (a,delay)=acceleration(car.id);
+            let speeding=(x-delay).max(0.0);
+            let u=if a<0.0 { speeding.min((car.s_dot/(-a)).max(0.0)) } else {speeding};
+            let change=if a<0.0 {0.5*a*u*u+(a*u)*(speeding-u)} else {0.5*a*u*u};
+            let s_car = track.wrap_s(car.s + car.s_dot * lead + change);
             let t_car = car.t + car.t_dot * lead;
             let (car_pl, car_pw) =
                 projected_half_extents(car.half_length, car.half_width, car.yaw_rel);
@@ -297,7 +322,29 @@ pub(crate) fn check_traffic(ctx: &GeometryCtx<'_>, query: &TrafficQuery<'_>) -> 
             if !(ds.is_finite() && dt.is_finite() && limit_s.is_finite() && limit_t.is_finite()) {
                 return invalid;
             }
-            if within_boxes(ds, dt, limit_s, limit_t) {
+            let conflict=if !bounded || ds.abs()>limit_s {
+                within_boxes(ds,dt,limit_s,limit_t)
+            } else {
+                let boundaries=|s: f64| {
+                    let (lo,hi)=ctx.corridor.limit_bounds(s);
+                    (lo+car_pw,hi-car_pw)
+                };
+                let ref_t0=ctx.trajectory.t_at(car.s);
+                let slope=ctx.trajectory.heading_offset_at(car.s).dtan();
+                let at=track.frame_at(s_car);
+                let a=ctx.envelope.max_lat_accel(car.speed,at.banking,1.0,at.curvature.signum());
+                let outside=track.surface_at(sim_track::TrackCoord::new(s_car,t_car))
+                     .properties().grip_multiplier;
+                let f=crate::lateral_forecast::forecast(crate::lateral_forecast::Sample{
+                    t:car.t,t_dot:car.t_dot,speed_s:car.s_dot,ref_t0,
+                    ref_t1:ctx.trajectory.t_at(s_car),ref_t_slope:slope,
+                    current_road:boundaries(car.s),future_road:boundaries(s_car),
+                    lead,reaction:reaction+age,uncertainty:uncertainty_t,
+                    lateral_limit:a,runout_limit:a*outside,
+                });
+                f.overlaps(t_ego,ego_pw+car_pw+LAT_MARGIN_M)
+            };
+            if conflict {
                 report.reason = TrafficReason::Conflict { car: car.id };
                 report.conflict_time = Some(x);
                 return report;

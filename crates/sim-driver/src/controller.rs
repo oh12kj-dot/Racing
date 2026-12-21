@@ -208,6 +208,11 @@ enum LongMode {
 ///
 /// Throttle: `saturate(e / E_FULL_MS)`（速度に依存しない。全開は目標より 2 m/s 以上遅いとき）。
 /// Brake 則・デッドバンド・ヒステリシスは不変（モード遷移は呼び出し側）。
+pub(crate) fn preview_brake_error_ms(decel:f64,a_full:f64,skill:f64)->f64 {
+    let response=trail_brake_factor(0.0,skill);
+    decel*BRAKE_SCALE_MS/(a_full.max(1e-6)*K_BRAKE*response.max(1e-6))
+}
+
 fn longitudinal_demand(mode: LongMode, e: f64) -> (f64, f64) {
     match mode {
         LongMode::Throttle => (saturate(e / E_FULL_MS), 0.0),

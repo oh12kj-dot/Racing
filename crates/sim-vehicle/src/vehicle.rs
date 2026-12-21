@@ -129,6 +129,7 @@ pub struct Vehicle {
     /// Tyre sets fitted by service.
     tyre_fits: u32,
     last_wheel_ground: [Option<crate::ground::GroundHit>;4],
+    brake_audit: [[f64;8];4],
 }
 
 impl Vehicle {
@@ -241,6 +242,7 @@ impl Vehicle {
             services_done: 0,
             tyre_fits: 0,
             last_wheel_ground: [None;4],
+            brake_audit: [[0.0;8];4],
         })
     }
 
@@ -284,6 +286,14 @@ impl Vehicle {
     pub fn state(&self) -> &VehicleState {
         &self.state
     }
+
+    /// Diagnostic-only native wheel observables for the last fixed physics step.
+    /// v_long m/s, v_lat m/s, torque drive Nm, torque service Nm, torque roll Nm,
+    /// tyre radius m, wheel inertia kg*m^2, and pure-longitudinal fitted knee.
+    pub fn brake_audit(&self) -> [[f64;8];4] {
+        self.brake_audit
+    }
+
 
     /// パラメータ。
     pub fn params(&self) -> &VehicleParams {
@@ -710,6 +720,10 @@ impl Vehicle {
                 // **|spin| * I / dt で頭打ちにすることで符号反転による振動を防ぐ。**
                 // ロックアップはこの結果として創発する（専用の判定は存在しない）。
                 let brake = input.brake * self.derived.brake_torque[i];
+                self.brake_audit[i]=[
+                    contact.velocity.dot(contact.forward), contact.velocity.dot(contact.right),
+                    drive.wheel_torque[i], brake, resist, radius, inertia, self.derived.kappa_peak
+                ];
                 let opposing = (brake + resist).min(spin.abs() * inertia / sub_dt);
                 let sign = if spin > 0.0 {
                     1.0
