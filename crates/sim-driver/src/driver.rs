@@ -832,16 +832,37 @@ impl Driver {
         // Any extension must be the route used by following, braking and
         // steering on this same observation, before assessing the traffic.
         let mut committed_offset = self.last_plan.offset.map(|o| o.lateral);
-        if self.start_lanes
+        static MERGE_DIAG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        static STOCK_YIELD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        static CONNECTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let connected_diag = *CONNECTED.get_or_init(|| std::env::var("GT3_CONNECTED_EYE").as_deref() == Ok("1"))
+            && !self.road_grid && !self.centre_grid && obs.sim_tick % 6 == 0
+            && matches!(obs.ego_id, 1 | 15 | 20..=23)
+            && (245.0..300.0).contains(&s_p) && view_fresh && view.is_complete();
+        if connected_diag {
+            if let Some((PathOwner::Scenario, crate::lateral::LateralPath::Lane(lane))) =
+                self.planner.lateral_path()
+            {
+                if lane.merge.is_none() {
+                    crate::launch_line::column::shadow_connected(
+                        obs, &view, &perceived, lane, envelope, self.model.reaction_time, self.model.braking_skill,
+                    );
+                }
+            }
+        }
+        let merge_diag = *MERGE_DIAG.get_or_init(|| std::env::var("GT3_MERGE_EYE").as_deref() == Ok("1"))
+            && !self.road_grid && !self.centre_grid && obs.sim_tick % 3 == 0
+            && matches!(obs.ego_id, 1 | 15 | 20..=23)
+            && (300.0..=635.0).contains(&s_p);
+        let may_extend = self.planner.may_extend_column(obs.track, s_p, perceived.speed);
+        let extend_eligible = self.start_lanes
             && self.green_prep.enabled
             && !self.start_yield_over
             && !self.centre_grid
             && !self.road_grid
             && obs.track.name() == "Aoyama Ring"
             && self.engagement.clear_road_release
-            && self
-                .planner
-                .may_extend_column(obs.track, s_p, perceived.speed)
+            && may_extend
             && view_fresh
             && view.is_complete()
             && pit_cmd.is_none()
@@ -849,8 +870,21 @@ impl Driver {
             && !self.rejoin.active()
             && !self.yielding.is_active()
             && !obs.track_hazards.iter().any(|&h| h)
-            && self.engagement.target_offset().is_none()
-        {
+            && self.engagement.target_offset().is_none();
+        if merge_diag {
+            let form = match committed_offset {
+                Some(crate::lateral::LateralPath::Lane(l)) if l.merge.is_some() => "LaneMerging",
+                Some(crate::lateral::LateralPath::Lane(l)) if l.extended => "LaneExtended",
+                Some(crate::lateral::LateralPath::Lane(_)) => "LaneHeld",
+                Some(crate::lateral::LateralPath::Settling(_)) => "Settling",
+                Some(crate::lateral::LateralPath::Offset(_)) => "Offset",
+                None => "Solo",
+            };
+            eprintln!("merge raw={} ego={} s={s_p:.4} t={:.4} v={:.4} stage=extend eligible={} may={} clear_road={} fresh={view_fresh} form={form} target={:?} tr={:.4}",
+                obs.sim_tick, obs.ego_id + 1, perceived.t, perceived.speed, extend_eligible,
+                may_extend, self.engagement.clear_road_release, self.engagement.target_offset(), obs.trajectory.t_at(s_p));
+        }
+        if extend_eligible {
             if let Some(crate::lateral::LateralPath::Lane(lane)) = committed_offset {
                 if let Some(next) = crate::launch_line::column::extend(
                     obs,
@@ -859,6 +893,12 @@ impl Driver {
                     lane,
                     envelope,
                     self.model.reaction_time,
+                    |reason, id, x, y, z| {
+                        if merge_diag {
+                            eprintln!("merge raw={} ego={} s={s_p:.4} stage=filter reason={reason} peer={id} a={x:.4} b={y:.4} c={z:.4}",
+                                obs.sim_tick, obs.ego_id + 1);
+                        }
+                    },
                 ) {
                     if self.planner.extend_grid_lane(lane, next) {
                         committed_offset = Some(crate::lateral::LateralPath::Lane(next));
@@ -1726,6 +1766,32 @@ impl Driver {
                         obs, &view, &perceived, lane, envelope, self.model.reaction_time,
                     ))
             });
+            if merge_diag {
+                let s_merge = self.planner.lane_merge_wanted(obs.track, s_p, v);
+                let next = shoulder.or_else(|| clear.then_some(0.0));
+                let (m0, m1) = merge_span.unwrap_or((f64::NAN, f64::NAN));
+                static SHADOW: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+                if *SHADOW.get_or_init(|| std::env::var("GT3_MERGE_SHADOW").as_deref() == Ok("1"))
+                    && view_fresh && view.is_complete() && (28.0..40.0).contains(&v)
+                {
+                    if let Some((PathOwner::Scenario, crate::lateral::LateralPath::Lane(lane))) =
+                        self.planner.lateral_path().filter(|(_, path)| matches!(path,
+                            crate::lateral::LateralPath::Lane(l) if l.merge.is_none()))
+                    {
+                        crate::launch_line::column::shadow_return(
+                            obs, &view, &perceived, lane, envelope, self.model.reaction_time,
+                            (a_brake, tau), s_merge, clear,
+                        );
+                    }
+                }
+                let blockers: Vec<_> = view.relative_cars(obs.track).filter(|c| {
+                    let window = 2.0 * obs.ego_half_length + START_T_LAG_S * v;
+                    let b = obs.ego_half_width + c.half_width + START_PAD_M;
+                    c.ds.abs() <= window && c.t >= m0 - b && c.t <= m1 + b
+                }).map(|c| (c.id + 1, c.ds, c.t - perceived.t, c.s_dot - v)).collect();
+                eprintln!("merge raw={} ego={} s={s_p:.4} stage=return wanted={s_merge} clear={clear} eligible_shoulder={handover} release={next:?} target_owner={target_owner:?} side_rule={} room={} spanLo={m0:.4} spanHi={m1:.4} blockers={blockers:?}",
+                    obs.sim_tick, obs.ego_id + 1, intent.avoidance.is_some(), room.active);
+            }
             self.planner.set_lane_release(shoulder.or_else(|| clear.then_some(0.0)));
             // The yield range is latched off once passed (the wrapped distance would restart it
             // after half a lap).
@@ -1751,16 +1817,65 @@ impl Driver {
                     );
                     v * psi.sin()
                 };
-                let crossing: Option<f64> = None;
-                let _ = ego_t_dot;
-                let result = start_yield(
-                    perceived.t,
-                    v,
-                    obs.ego_half_length,
-                    obs.ego_half_width,
-                    view.relative_cars(obs.track),
-                    t_line,
-                    crossing,
+                let held_lane = (paired_start
+                    && target_owner == PathOwner::Scenario && target_offset == 0.0
+                    && view_fresh && view.is_complete() && perceived.within_limits
+                    && shoulder.is_none() && !room.active && interaction.v_safe >= v
+                    && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
+                    && intent.avoidance.is_none() && !self.yielding.is_active()
+                    && !near_hazard.is_some_and(|h| h.yellow))
+                    .then(|| self.planner.lateral_path())
+                    .flatten()
+                    .and_then(|(owner, path)| match (owner, path) {
+                        (PathOwner::Scenario, crate::lateral::LateralPath::Lane(_)) => Some(path),
+                        _ => None,
+                    });
+                let held_yield = |car: &crate::perception::PerceivedCar| {
+                    if *STOCK_YIELD.get_or_init(|| std::env::var("GT3_STOCK_YIELD").as_deref() == Ok("1")) {
+                        return LaunchYield::Legacy;
+                    }
+                    let (Some(path), Some(age)) = (held_lane, view.snapshot().age_ticks()) else {
+                        return LaunchYield::Legacy;
+                    };
+                    let ego_yaw = wrap_angle(perceived.heading_error
+                        + obs.trajectory.heading_offset_at(s_p));
+                    let body = crate::traffic_gate::projected_half_extents(
+                        obs.ego_half_length, obs.ego_half_width, ego_yaw,
+                    );
+                    let path_t = |s| obs.trajectory.t_at(s) + path.dt(obs.track, s);
+                    let error = perceived.t - path_t(s_p);
+                    let blind_s = (age as f64 * SIM_DT).max(self.model.reaction_time);
+                    let evidence = evaluate_held_launch_yield(
+                        v, body, blind_s, (a_brake, tau), car,
+                        || view.relative_cars(obs.track),
+                        |dt| {
+                            // Include the owned guide & any now-permitted return
+                            // in the same road-frame footprint. Check the paint.
+                            let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+                            let reserve = (body.1 - obs.ego_half_width).max(0.0);
+                            for delta in [-2.0 * dt * dt, 0.0, 2.0 * dt * dt] {
+                                let s = obs.track.wrap_s(s_p + v * dt + delta);
+                                let nominal = path_t(s);
+                                let aim = if clear { obs.trajectory.t_at(s) } else { nominal };
+                                let low = nominal.min(aim) + error.min(0.0);
+                                let high = nominal.max(aim) + error.max(0.0);
+                                if ![-body.0, 0.0, body.0].into_iter().all(|ds| {
+                                    let (right, left) = obs.corridor.white_bounds(obs.track.wrap_s(s + ds));
+                                    low >= right + reserve && high <= left - reserve
+                                }) {
+                                    return None;
+                                }
+                                lo = lo.min(low);
+                                hi = hi.max(high);
+                            }
+                            Some((lo, hi))
+                        },
+                    );
+                    evidence.without_duplicate_safety(car.id, interaction.v_safe_car)
+                };
+                let result = start_yield_considering(
+                    perceived.t, v, obs.ego_half_length, obs.ego_half_width,
+                    view.relative_cars(obs.track), t_line, None, held_yield,
                 );
                 // The legacy coasting waiver forecasts a solo-line
                 // return only. A challenge keeps ordinary brake authority.
@@ -2274,6 +2389,21 @@ impl Driver {
         }
         self.state.advance(clean);
 
+        if merge_diag {
+            let (owner, merge_x, merge_len, goal, t_next) = plan.offset.map_or(
+                ("Solo".to_string(), f64::NAN, f64::NAN, 0.0, obs.trajectory.t_at(s_p)),
+                |p| {
+                    let merge = match p.lateral {
+                        crate::lateral::LateralPath::Lane(l) => l.merge,
+                        _ => None,
+                    };
+                    (format!("{:?}", p.owner), merge.map_or(f64::NAN, |m| m.x_m), merge.map_or(f64::NAN, |m| m.l_m),
+                        p.lateral.target(), obs.trajectory.t_at(s_p) + p.lateral.dt(obs.track, s_p))
+                },
+            );
+            eprintln!("merge raw={} ego={} s={s_p:.4} t={:.4} stage=plan owner={owner} merge_x={merge_x:.4} merge_len={merge_len:.4} goal={goal:.4} path_t={t_next:.4} target={:.4} mode={:?} brake={:.5} safe_peer={:?}",
+                obs.sim_tick, obs.ego_id + 1, perceived.t, plan.t_target, intent.mode, input.brake, interaction.v_safe_car.map(|id| id+1));
+        }
         self.last_intent = intent;
         self.last_plan = plan;
         self.last_perceived = perceived;
@@ -3932,11 +4062,97 @@ where
         })
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum LaunchYield {
+    /// No trustworthy path or an unresolved third-car risk.
+    Legacy,
+    /// The actual body envelope overlaps within reaction time.
+    Imminent,
+    /// No near-term competition for this space.
+    Clear,
+    /// Anticipate the speed needed at the projected overlap, not an in-line gap now.
+    Projected(f64),
+}
+
+impl LaunchYield {
+    fn without_duplicate_safety(self, rival: u32, protected: Option<u32>) -> Self {
+        match self {
+            // Once the exact same car already enters normal physical safety,
+            // don't add a virtual solo-line gap demand on top of its real cap.
+            Self::Imminent if protected == Some(rival) => Self::Clear,
+            other => other,
+        }
+    }
+}
+
+/// Assess only the hypothetical start cut-in. Ordinary safety, following and
+/// grip limits still apply independently, and an unproved path keeps stock caution.
+fn evaluate_held_launch_yield<I>(
+    v: f64,
+    body: (f64, f64),
+    blind_s: f64,
+    (brake_a, reaction_s): (f64, f64),
+    peer: &crate::perception::PerceivedCar,
+    cars: impl Fn() -> I,
+    sweep: impl Fn(f64) -> Option<(f64, f64)>,
+) -> LaunchYield
+where
+    I: Iterator<Item = crate::perception::PerceivedCar>,
+{
+    let horizon = blind_s + START_T_ACC_S;
+    if peer.ds <= 0.0 || !(0.0..=1.0).contains(&horizon) {
+        return LaunchYield::Legacy;
+    }
+    let (peer_l, peer_w) = crate::traffic_gate::projected_half_extents(
+        peer.half_length, peer.half_width, peer.yaw_rel,
+    );
+    let mut projected = f64::INFINITY;
+    for step in 0..=8 {
+        let dt = horizon * (step as f64 / 8.0);
+        let Some((lo, hi)) = sweep(dt) else { return LaunchYield::Legacy };
+        // Track the realized body separately from the added uncertainty.
+        let side_clearance = |c: &crate::perception::PerceivedCar, width: f64| {
+            let t = c.t + c.t_dot * dt;
+            (t - hi).max(lo - t) - body.1 - width
+        };
+        let long_uncertainty = 4.0 * dt * dt;
+        let side_uncertainty = 0.70 + 2.0 * dt * dt;
+        let gap = peer.ds + (peer.s_dot - v) * dt - long_uncertainty - body.0 - peer_l;
+        let margin = side_clearance(peer, peer_w);
+        if margin <= side_uncertainty && gap <= START_T_ACC_S * v {
+            if margin <= 0.0 && dt <= blind_s {
+                return LaunchYield::Imminent;
+            }
+            projected = projected.min(crate::interaction::safe_speed(
+                peer.s_dot, gap, v, brake_a, reaction_s,
+            ));
+        }
+        if cars().filter(|c| c.id != peer.id).any(|c| {
+            let (l, w) = crate::traffic_gate::projected_half_extents(
+                c.half_length, c.half_width, c.yaw_rel,
+            );
+            let ds = c.ds + (c.s_dot - v) * dt;
+            // Continue to protect any third car in or entering the held path.
+            c.ds > -body.0 - l
+                && ds + long_uncertainty > -body.0 - l
+                && ds - long_uncertainty <= body.0 + l + START_T_ACC_S * v
+                && side_clearance(&c, w) <= side_uncertainty
+        }) {
+            return LaunchYield::Legacy;
+        }
+    }
+    if projected.is_finite() {
+        LaunchYield::Projected(projected)
+    } else {
+        LaunchYield::Clear
+    }
+}
+
 /// APP1 fix S8/S8a: the start-phase yield of a trailing car (only at `v >= 30 m/s`), `(speed cap, car id)` of the most
 /// restrictive car ahead within `0 < ds <= L + v T_ACC + extra` that is not beside the ego and
 /// must cross the ego's lateral position to reach the line (`t_line(ds)`): it is followed at the
 /// bumper gap `L + v T_ACC` with the gap-law gain.
-pub(crate) fn start_yield(
+fn start_yield_considering(
     ego_t: f64,
     v: f64,
     half_length: f64,
@@ -3944,6 +4160,7 @@ pub(crate) fn start_yield(
     cars: impl Iterator<Item = crate::perception::PerceivedCar>,
     t_line: impl Fn(f64) -> f64,
     crossing: Option<f64>,
+    held: impl Fn(&crate::perception::PerceivedCar) -> LaunchYield,
 ) -> Option<(f64, u32)> {
     // S8a: only once speed has built (the grid launch is never held).
     if v < START_V_YIELD_MPS {
@@ -3980,7 +4197,11 @@ pub(crate) fn start_yield(
                 continue;
             }
         }
-        let cap = (c.s_dot + crate::interaction::GAP_GAIN * (gap - reach)).max(0.0);
+        let cap = match held(&c) {
+            LaunchYield::Clear => continue,
+            LaunchYield::Projected(cap) => cap,
+            LaunchYield::Legacy | LaunchYield::Imminent => (c.s_dot + crate::interaction::GAP_GAIN * (gap - reach)).max(0.0),
+        };
         if out.map_or(true, |(y, _)| cap < y) {
             out = Some((cap, c.id));
         }
@@ -4025,6 +4246,48 @@ impl StartPhase {
 mod start_yield_tests {
     use super::*;
     use crate::perception::PerceivedCar;
+
+    fn start_yield(
+        ego_t: f64, v: f64, half_length: f64, half_width: f64,
+        cars: impl Iterator<Item = PerceivedCar>,
+        t_line: impl Fn(f64) -> f64, crossing: Option<f64>,
+    ) -> Option<(f64, u32)> {
+        start_yield_considering(
+            ego_t, v, half_length, half_width, cars, t_line, crossing, |_| LaunchYield::Legacy,
+        )
+    }
+
+    #[test]
+    fn held_lane_removes_only_departing_phantom() {
+        let opening = car(0, 7.1, 1.7, 42.0);
+        let lane = |_| Some((-5.25, -3.4));
+        let guard = |p: PerceivedCar, third| {
+            evaluate_held_launch_yield(39.0, (2.2, 1.2), 0.35, (8.0, 0.4), &p,
+                || [Some(p), third].into_iter().flatten(), lane)
+        };
+        assert_eq!(guard(opening, None), LaunchYield::Clear);
+        // Uncertainty only: do not brake at a faster rival's current
+        // side-by-side gap. A genuinely imminent cut-in still gets stock caution.
+        let possible = PerceivedCar { t_dot: -2.4, ..opening };
+        assert!(matches!(guard(possible, None), LaunchYield::Projected(v) if v >= 42.0));
+        let cutting = PerceivedCar { t: -0.6, t_dot: -3.2, ..opening };
+        assert_eq!(guard(cutting, None), LaunchYield::Imminent);
+        assert_eq!(LaunchYield::Imminent.without_duplicate_safety(0, Some(0)), LaunchYield::Clear);
+        assert_eq!(LaunchYield::Imminent.without_duplicate_safety(0, Some(1)), LaunchYield::Imminent);
+        assert_eq!(LaunchYield::Legacy.without_duplicate_safety(0, Some(0)), LaunchYield::Legacy);
+        assert_eq!(guard(PerceivedCar { ds: 24.0, ..cutting }, None), LaunchYield::Clear);
+        let closing = PerceivedCar { s_dot: 32.0, ..possible };
+        assert!(matches!(guard(closing, None), LaunchYield::Projected(v) if v < 39.0));
+        assert_eq!(guard(opening, Some(car(1, 13.0, -4.3, 33.0))), LaunchYield::Legacy);
+        assert_eq!(evaluate_held_launch_yield(
+            39.0, (2.2, 1.2), 0.35, (8.0, 0.4), &opening, || [opening].into_iter(), |_| None,
+        ), LaunchYield::Legacy);
+        let selected = start_yield_considering(
+            -3.4, 39.0, 2.2, 1.2, [opening, PerceivedCar { id: 2, ..cutting }].into_iter(),
+            |_| -5.25, None, |p| guard(*p, None),
+        );
+        assert!(selected.is_some_and(|(_, id)| id == 2));
+    }
 
     fn car(id: u32, ds: f64, t: f64, v: f64) -> PerceivedCar {
         PerceivedCar {

@@ -117,6 +117,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         None
     };
 
+    // Read the actual used delayed/noisy driver view without observing twice.
+    let mut witness = if matches!(mode.as_str(), "G5" | "G8" | "W5" | "W8")
+        && std::env::var_os("GT3_YIELD_WITNESS").as_deref() == Some(std::ffi::OsStr::new("1"))
+    {
+        let mut out = BufWriter::new(std::fs::File::create(format!("{base}.gt3-eye.tsv"))?);
+        writeln!(
+            out,
+            "tick\traw_tick\tcar\tpeer\tyield_peer\tsafe_peer\tview_age\tview_complete\tactual_s\tactual_dt\tactual_ds\tactual_kmh\tactual_peer_kmh\tbrake\tthrottle\tpeer_brake\ttarget_kmh\tinteraction_kmh\thard_kmh\tcap_reason\tbrake_reason\tcoast\tseen_s\tseen_ego_t\tseen_ds\tseen_dt\tseen_bumper\tseen_rel_mps\tseen_close_mps\tseen_solo_t\tpath_owner\tpath_form\tpath_t_at_peer"
+        )?;
+        Some(out)
+    } else {
+        None
+    };
+    let mut last_yield = [0u32; CARS];
     let mut m = Measures::default();
     let secs = |ticks: u64| ticks as f64 / HZ as f64;
     loop {
@@ -232,6 +246,66 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 c.stalled = 0;
                 c.yawed = false;
             }
+            if let Some(out) = &mut witness {
+                let d = w.driver(id).unwrap();
+                let (yield_count, yield_id) = d.start_yield_debug();
+                let yield_id = yield_id.filter(|_| yield_count != last_yield[i]);
+                last_yield[i] = yield_count;
+                if (660..=1020).contains(&tick) && matches!(i, 1 | 15) {
+                    // Always keep the historical rival, even if a different cap now binds.
+                    let focus = if i == 1 { 0 } else { 13 };
+                    let (safe, safe_id) = d.safe_bound();
+                    let plan = d.plan();
+                    let eye = d.perceived();
+                    let view = d.traffic();
+                    let tr = line.trajectory();
+                    let yaw = sim_math::wrap_angle(eye.heading_error + tr.heading_offset_at(eye.s));
+                    let eye_t_dot = eye.speed.max(0.0) * yaw.sin();
+                    for peer in view.relative_cars(w.track()).filter(|p| {
+                        p.id == focus || yield_id == Some(p.id) || safe_id == Some(p.id)
+                    }) {
+                        let j = peer.id as usize;
+                        let other = &cars[j];
+                        let ds_true = w.track().signed_delta_s(s, other.coord.s);
+                        let side = peer.t - eye.t;
+                        let close = ((eye_t_dot - peer.t_dot) * side.signum()).max(0.0);
+                        let bumper = peer.ds - car.vehicle.params().dimensions.length * 0.5
+                            - peer.half_length;
+                        let peer_station = w.track().wrap_s(eye.s + peer.ds);
+                        let solo_t = tr.t_at(peer_station);
+                        let (owner, form, path_t) = plan.offset.map_or(
+                            ("None".to_string(), "Solo", solo_t),
+                            |p| {
+                                let form = match p.lateral {
+                                    sim_driver::LateralPath::Lane(_) => "Lane",
+                                    sim_driver::LateralPath::Offset(_) => "Offset",
+                                    sim_driver::LateralPath::Settling(_) => "Settling",
+                                };
+                                (
+                                    format!("{:?}", p.owner),
+                                    form,
+                                    solo_t + p.lateral.dt(w.track(), peer_station),
+                                )
+                            },
+                        );
+                        write!(
+                            out,
+                            "{tick}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{s:.4}\t{:.5}\t{ds_true:.5}\t{speed:.5}\t{:.5}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{:?}\t{:?}\t{}",
+                            r.sim_tick(), i + 1, j + 1, yield_id.map_or(0, |k| k + 1),
+                            safe_id.map_or(0, |k| k + 1), view.snapshot().age_ticks().unwrap_or(u64::MAX),
+                            view.is_complete(), other.coord.t - t, other.vehicle.state().forward_speed() * 3.6,
+                            input.brake, input.throttle, w.last_tick_inputs()[j].brake, plan.v_target * 3.6,
+                            safe * 3.6, d.hard_bound_for_tests() * 3.6, d.target_restriction(),
+                            d.pedal_restrictions().brake, plan.gap_coast
+                        )?;
+                        writeln!(
+                            out,
+                            "\t{:.5}\t{:.5}\t{:.5}\t{side:.5}\t{bumper:.5}\t{:.5}\t{close:.5}\t{solo_t:.5}\t{owner}\t{form}\t{path_t:.5}",
+                            eye.s, eye.t, peer.ds, peer.s_dot - eye.speed
+                        )?;
+                    }
+                }
+            }
             if let Some(out) = &mut csv {
                 if tick % step == 0 {
                     let d = w.driver(id).unwrap();
@@ -286,6 +360,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if done {
             break;
         }
+    }
+    if let Some(out) = &mut witness {
+        out.flush()?;
     }
     if let Some(out) = &mut csv {
         out.flush()?;
