@@ -3,7 +3,7 @@ for RoadEmblemData.h. Run with: py -I -X utf8 tools/gen_emblems.py
 Each emblem is cropped to its visible bounds, scaled to MAXPX, quantised to a
 small palette, and stored as (row, x0, len, colour) runs. The C++ side turns
 each run into one quad on the car body."""
-import sys, colorsys
+import os, sys, colorsys
 from PIL import Image, ImageDraw, ImageFont
 
 MAXPX = 150
@@ -46,7 +46,9 @@ names = []
 CHROME = (205, 210, 216, 255)
 
 def text_image(text, font, track):
-    f = ImageFont.truetype("C:/Windows/Fonts/" + font, 120)
+    # RACING_FONT_DIR overrides the Windows font folder (e.g. on another OS).
+    fonts = os.environ.get("RACING_FONT_DIR", "C:/Windows/Fonts")
+    f = ImageFont.truetype(os.path.join(fonts, font), 120)
     w = sum(f.getbbox(c)[2] for c in text) + track * len(text) + 40
     im = Image.new("RGBA", (int(w), 200), (0, 0, 0, 0))
     d = ImageDraw.Draw(im); x = 10

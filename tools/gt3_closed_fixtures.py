@@ -1,15 +1,18 @@
 """Export replay-informed initial conditions and targets for the live GT3 fixture."""
 import csv
 import json
+import os
 from pathlib import Path
 
 import numpy as np
 from gt3_shadow_paths import Body, TT, assess, wrapped_diff
 from gt3_shadow_replay import BODY_NAMES, read_rails, read_trace, sampled_car
 
-BASE = Path("build/gt3-shadow-20261211")
-EXTRA = Path("build/gt3-shadow-forecast-20261212")
-OUT = Path("build/gt3-closed-20261212")
+# Dated build/ folders from the December 2026 shadow runs; the retention
+# rules may prune them, so each can be pointed elsewhere.
+BASE = Path(os.environ.get("GT3_SHADOW_DIR", "build/gt3-shadow-20261211"))
+EXTRA = Path(os.environ.get("GT3_SHADOW_FORECAST_DIR", "build/gt3-shadow-forecast-20261212"))
+OUT = Path(os.environ.get("GT3_CLOSED_OUT", "build/gt3-closed-20261212"))
 def main():
     OUT.mkdir(exist_ok=True)
     bodies = []
