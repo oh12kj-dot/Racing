@@ -199,3 +199,13 @@ KJPCの同じ側面を撮り、+155、+123.5、+97、+73 cmの断面で写真3�
 ### サイドガラスとAピラー側の境界の変更後
 
 KJPCの同じ側面で前方下端の軸間比率39.27→33.64%（写真3枚の中央値34.83%）、上端57.27→54.18%（中央値53.57%）。後端は91.82%のまま。下端の中央値とのずれ4.44→1.19ポイント、上端3.70→0.61ポイント。窓前方の塗装とガラスの境界を実形状で変更し、ミラー、前ガラスの縁、屋根の接合を固定側面で確認。設計上、屋根と室内・ドライバー・ドアミラー取付は同じ座標。比較は target/car-references/supra/overlays/side-glazing-before-after.jpg。比率による候補の検証で、3D位置の判定は未実施。
+
+## 改修候補の最終撮影・検証
+
+KJPCのUE 5.8 Editorから最新候補17bd2cd7の正面・側面・背面（正射影）と斜め前a01（逆算カメラ候補）を撮影。各1280×720で投影の四点検算の最大差0.000182 px。比較画像は target/car-references/supra/overlays/supra-body-rebuild-four-views.jpg。
+
+形状合わせから外したa05を初めて検証に使用した。カメラは同写真のホイール中心2点とリム外縁候補だけで逆算し、車体の採点点とは分離。中央仮定の車輪カメラの中央値0.542%、p90 1.210%。接地点の独立した差23.49・24.71 pxで、カメラ条件を満たさないため車体の特徴点とIoUは正式に判定しなかった。a05のモデル撮影・比較は target/car-references/supra/overlays/supra-heldout-a05-comparison.jpg、姿勢の値は target/car-references/supra/heldout-a05-wheel-camera.csv。a05を見て形状を調整した箇所はない。
+
+Shippingアーカイブ target/app1/package_Shipping_d799c1f868b7481e9783a5635f84d877/Windows はビルド・パッケージ検査とも成功。KJPCのパッケージから、Supraのガレージ側面撮影と投影検算、Road Sportメニューから5周レース起動、HUDと13車種24台の読み込みを確認。証拠は target/car-references/supra/overlays/verified-shipping/package_Shipping_d799c1f868b7481e9783a5635f84d877/。Shippingで撮り直したのは側面のみで、4方向と留保の画像はEditorで撮影した。既存の配布先とデスクトップには反映していない。
+
+cargo test --locked --release -j 3 は既知の paired_handover_keeps_a_real_shoulder_open で車両6のtick 1245の失敗を再現。ログ target/car-references/supra/cargo-test-release-ratio-rebuild.log。基点214806c0との crates、assets、Cargo.toml、Cargo.lock の差分なし。今回の実装差分は RoadCarGrid.cpp と RoadSectionLines.h に限る。純正と検証した比率以外の確証がない奥行きや部品は保持。自己点検では既存のホイールと室内の位置、材料スロット、他車の分岐を維持していることを確認。前後ドア縦継ぎ目が4 mmの実形状で、ドア下側、ボンネット、ハッチの一部はまだ既存表現。独立カメラの条件と外形・継ぎ目・塗り分けの絶対位置の合否は未達または未判定で、基準の緩和なし。スープラの全体完成とは判定しておらず、他12台は未着手。
