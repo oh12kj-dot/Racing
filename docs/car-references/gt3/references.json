@@ -19,7 +19,7 @@
   "extra_views_unusable": 3
  },
  "pilot_car": "ridge",
- "mesa_decision": "Mesa を EVO（2026年）と初期型（2024〜2025年）のどちらに合わせるかは KJ が写真を見て決める。決まるまで Mesa は作り直さない。",
+ "mesa_decision": "2026-12-21 に KJ が Mustang GT3 EVO（2026年から）に合わせると決めた。",
  "pilot_reason": "正面と真横の輪郭の基準がメーカーのスタジオ写真で、全長・全幅・全高・ホイールベースの公式値がそろっている。高い位置からの斜め後ろもある。",
  "images_in_repo": false,
  "images_note": "写真は著作権があるのでリポジトリに入れない。source_url（または page_url の locator）の写真を、local_file（target/ 以下、git 管理外）に保存して使う。ポルシェの写真は thumbnail.cgi の w と h を大きくしたいちばん大きい版を、motorsport.com の写真は s1100 より大きい版があればそれを選ぶ。",
@@ -648,7 +648,7 @@
   {
    "id": "mesa",
    "name": "Ford Mustang GT3 EVO（旧名 GT Mesa）",
-   "display_name": "Ford Mustang GT3（EVO にするなら Ford Mustang GT3 EVO）",
+   "display_name": "Ford Mustang GT3 EVO",
    "badges": [
     {
      "part": "グリルのランニングホース（ポニー）のエンブレムと「GT3」の文字",
@@ -676,7 +676,7 @@
     "リポジトリの資料（docs/spectator-gt3-grid-expansion.md）が Mesa を「Ford Mustang GT3 EVO に着想」としている。物理の値は IMSA の2026年ラグナ・セカの BoP（1,315 kg／8,250 rpm）。",
     "フォードの記事（2025年12月17日）と RACER・ル・マン24時間の記事：EVO の外から見える違いは2段のダイブプレーン、スプリッターとディフューザーの改良。"
    ],
-   "identification_caveats": "GT3 の公式の寸法は見つけていない。縮尺は spec のホイールベース 2.719 m で決め、全長・全幅・全高の確かめは、2枚以上の写真どうしの一致で代える（notes.md に書く）。以前の資料（docs/gt3-surface.md）は2023年の開発車と HRT #64 の写真を混ぜていたので、それは使わない。KJ の判断待ち：EVO（2026年）に合わせるか、初期型（2024〜2025年）に合わせるか。初期型にするなら、EVO の写真は前バンパー下・スプリッター・ディフューザーに使わない。",
+   "identification_caveats": "GT3 の公式の寸法は見つけていない。縮尺は spec のホイールベース 2.719 m で決め、全長・全幅・全高の確かめは、2枚以上の写真どうしの一致で代える（notes.md に書く）。以前の資料（docs/gt3-surface.md）は2023年の開発車と HRT #64 の写真を混ぜていたので、それは使わない。2026-12-21 に KJ が EVO（2026年）に合わせると決めた。初期型の写真は「ほぼ一致（違いあり）」で、前バンパー下・ダイブプレーン・スプリッター・ディフューザーには使わない。",
    "photo_notes": "EVO の写真は少ない。フォードの記事の風洞の写真（開発中の EVO、白い車）が真横のシルエットと斜め前に使える。2023年6月の発表写真（evo.co.uk）は初期型なので「ほぼ一致（違いあり）」。",
    "variable_parts": "ダイブプレーン（EVO で2段）、ウイングの角度、車高。",
    "views": {

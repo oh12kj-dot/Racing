@@ -11,7 +11,7 @@ Claude Code 版との違い（ロードカーの Codex 版と同じ）：
 ## 渡し方
 1. KJPC の Racing の作業ツリーで、ブランチ car-references-gt3-2026-12-21 を取り込む（`git fetch origin car-references-gt3-2026-12-21` のあと、そのブランチを checkout するか、作業用ブランチを切る）。このブランチにはロードカーの資料（car-references-2026-12-20）も入っている。描画のビルド（UE と Blender）と確かめは KJPC でしかできないので、Codex は KJPC 上（Codex CLI か Codex のデスクトップアプリ）で、この作業ツリーを開いて動かす。写真を足すために web を見られる設定にしておく。
 2. 下の「プロンプト」の節の中身を、Codex の最初のメッセージとしてそのまま貼る。
-3. Codex が Design Contract を書いて止まったら、中身を読んで OK か直してほしい点を返す。Mesa を EVO（2026年）と初期型（2024〜2025年）のどちらに合わせるかが決まっていれば、このとき伝える。Ridge 1台が終わったら、また止まって報告するので、続けるかどうかを返す。
+3. Codex が Design Contract を書いて止まったら、中身を読んで OK か直してほしい点を返す。Ridge 1台が終わったら、また止まって報告するので、続けるかどうかを返す。
 
 ## プロンプト
 
@@ -22,10 +22,10 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）のGT3 クラスの5車�
 - ridge：BMW M4 GT3 EVO（2024年発表、2025年から）。表示名「BMW M4 GT3 EVO」
 - flare：Porsche 911 GT3 R（992）モデルイヤー2026。表示名「Porsche 911 GT3 R」
 - crest：Mercedes-AMG GT3 EVO（2019年発表、2020年からの2代目）。表示名「Mercedes-AMG GT3 EVO」
-- mesa：Ford Mustang GT3。EVO（2026年から）か初期型（2024〜2025年）かはユーザーが決める。表示名「Ford Mustang GT3」（EVO なら「Ford Mustang GT3 EVO」）
+- mesa：Ford Mustang GT3 EVO（2026年から。2026-12-21 にユーザーが決定）。表示名「Ford Mustang GT3 EVO」
 - ion：Lamborghini Huracán GT3 EVO2（2022年発表、2023年から）。表示名「Lamborghini Huracán GT3 EVO2」
 
-まず Ridge（id: ridge）1台だけを、下の「1台ごとの手順」の最後まで仕上げてください。仕上がったら、残り4台に進む前に一度止まって報告してください。これはユーザー（KJ）の指示なので、CLAUDE.md の「次の明確な作業へ自動で進む」より優先します。報告を見たユーザーが続けるよう言ったら、Flare、Crest、Ion、Mesa の順に1台ずつ進めてください。Mesa は、ユーザーが EVO と初期型のどちらにするか決めるまで作り直しません（写真の保存と測定は先に進めてよい）。
+まず Ridge（id: ridge）1台だけを、下の「1台ごとの手順」の最後まで仕上げてください。仕上がったら、残り4台に進む前に一度止まって報告してください。これはユーザー（KJ）の指示なので、CLAUDE.md の「次の明確な作業へ自動で進む」より優先します。報告を見たユーザーが続けるよう言ったら、Flare、Crest、Mesa、Ion の順に1台ずつ進めてください。
 
 ## 最初に読むもの
 1. CLAUDE.md と HANDOFF.md。このリポジトリには AGENTS.md がないので、CLAUDE.md をこの作業の規則として読み、守る。凍結範囲、CRITICAL の不変条件（5節）、テスト、stop rule（4節）、環境の落とし穴（py を使う、clean_workspaces の確認など）は、このプロンプトより優先する。ただし CLAUDE.md の Opus と Sonnet の役割分担（2節・3節の Opus の設計判断・Opus audit、Sonnet の実装）は、Codex には当てはまらないので、下の「Codex での読み替え」に従う。CLAUDE.md が参照するグローバル規則（~/.claude/CLAUDE.md）は読めなくてよい。
@@ -46,7 +46,7 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）のGT3 クラスの5車�
 - 「実装後に1回の bounded Opus audit」→ 1台を仕上げるたびに、差分を Design Contract と「変えないもの」に照らして自分で点検し、結果を notes.md と報告に書く。独立した点検が要るとユーザーが言ったら、そのとき従う。
 - stop rule の「Opus が次の修正を決めて事前登録する」→ 原因の証拠を取り、次の修正を notes.md に先に書いてから直す。同じ基準で2回不合格になったら、次の修正の前に、その車の作り方全体（断面の取り方、目印、縮尺、合わせた空力の状態）を見直して notes.md に書く。
 - 「凍結クレートや契約の範囲外に及ぶ修正は Opus ゲートで判断し、ユーザーに戻さない」→ Opus がいないので、凍結範囲（crates/sim-vehicle/**、crates/sim-driver/**）、CRITICAL の不変条件、Design Contract の範囲の外に及ぶ修正は、自分で決めずに止まってユーザーに聞く。
-- 修正するかどうかは、何回目の不合格でもユーザーに聞かない（CLAUDE.md の stop rule のとおり）。聞くのは、合格基準を緩めるとき、不合格のまま受け入れるとき、上の範囲外の修正、ユーザーの要件を変えるとき（Mesa の仕様の選択を含む）だけ。
+- 修正するかどうかは、何回目の不合格でもユーザーに聞かない（CLAUDE.md の stop rule のとおり）。聞くのは、合格基準を緩めるとき、不合格のまま受け入れるとき、上の範囲外の修正、ユーザーの要件を変えるときだけ。
 - 1台ごとに、合わせる空力の状態（リアウイングの角度・ガーニー、ダイブプレーン、スプリッター、車高）を1つに決めて notes.md に書く。ふつうは輪郭の基準の写真（スタジオ・ピットの静止の写真）の状態にする。
 - 合格基準は、直す前に docs/car-references/gt3/measurements/<車種id>/notes.md に書く。
 
@@ -71,8 +71,8 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）のGT3 クラスの5車�
 - Crest のホイールベース、Mesa と Ion の寸法は、公式値が見つかっていない（README の各車の注意）。手順1で、メーカーの資料・ホモロゲーションの資料・メーカーの技術資料を探し、見つかれば出典つきで notes.md に書いて使う。見つからなければ MEASURE.md 4.1・4.2 のとおり spec のホイールベースと、真横の写真から測った高さで縮尺を決め、そうしたことを scales.csv と notes.md に書く。
 
 ## Mesa の仕様の確認
-- Mesa を Mustang GT3 の EVO（2026年から）と初期型（2024〜2025年）のどちらに合わせるかは、ユーザーが決める。見分け方は前バンパーの角の2段のダイブプレーン（EVO だけ）。決まっていなければ、Mesa の作り直しの前に止まって聞く。
-- EVO なら references.json のとおり。初期型なら、EVO の写真を前バンパー下・スプリッター・ディフューザー・ダイブプレーンに使わず、初期型の写真を一致として使い、表示名を「Ford Mustang GT3」にする。どちらで作ったかを notes.md に書く。
+- Mesa は Mustang GT3 EVO（2026年から）に合わせる（2026-12-21 にユーザーが決定）。見分け方は前バンパーの角の2段のダイブプレーン（EVO だけ）。
+- 初期型（2024〜2025年）の写真は「ほぼ一致（違いあり）」として、EVO と違う部位（前バンパー下・ダイブプレーン・スプリッター・ディフューザー）には使わない。
 
 ## 名称とロゴ
 - 表示名：ロードカーの表示名の表（ue/Source/RaceSpectator/RoadSportRoster.h の DisplayNames）と同じ形で、GT3 の表示名を1か所の表にまとめ、ガレージ表示の題（今は「GT3 / CAR n」）や、車名を出しているところはその表から取る。表示名は references.json の display_name。内部の id は変えない。spec の name を変えるかは、テストと取り込みが name に頼っていないか確かめてから決め、notes.md に書く。
