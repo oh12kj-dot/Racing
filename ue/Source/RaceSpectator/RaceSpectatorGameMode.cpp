@@ -1477,10 +1477,44 @@ namespace
 		Base.GetScalarParameterValue(FMaterialParameterInfo(Name), Default);
 		MID.SetScalarParameterValue(Name, Default);
 	}
+
 }
 
 void ARaceSpectatorGameMode::ApplyLiveries()
 {
+	if (bRaceRain)
+	{
+		// Beaded water on the exterior of every canopy. The material reads RainWet; a dry race
+		// keeps the shared asset untouched. Cockpit glass drops and wipers are a separate layer.
+		int32 Wetted = 0;
+		for (const TArray<TWeakObjectPtr<AActor>>& Parts : CarActors)
+		{
+			for (const TWeakObjectPtr<AActor>& Weak : Parts)
+			{
+				const AStaticMeshActor* Actor = Cast<AStaticMeshActor>(Weak.Get());
+				UStaticMeshComponent* Comp = Actor ? Actor->GetStaticMeshComponent() : nullptr;
+				const UStaticMesh* Mesh = Comp ? Comp->GetStaticMesh() : nullptr;
+				if (!Mesh || Mesh->GetFName() != TEXT("glass"))
+				{
+					continue;
+				}
+				const TArray<FStaticMaterial>& Slots = Mesh->GetStaticMaterials();
+				for (int32 Slot = 0; Slot < Slots.Num(); ++Slot)
+				{
+					UMaterialInterface* Glass = Slots[Slot].MaterialSlotName == TEXT("M_Glass") ? Comp->GetMaterial(Slot) : nullptr;
+					if (!Glass)
+					{
+						continue;
+					}
+					UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(Glass, Comp);
+					Mid->SetScalarParameterValue(TEXT("RainWet"), 1.f);
+					Comp->SetMaterial(Slot, Mid);
+					++Wetted;
+				}
+			}
+		}
+		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP wet glass slots=%d"), Wetted);
+	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("SimAppNoLivery")))
 	{
 		return;
@@ -1549,6 +1583,7 @@ void ARaceSpectatorGameMode::ApplyLiveries()
                     Mid->SetScalarParameterValue(TEXT("ClearCoatRoughnessFactor"), 0.18f);
 					Mid->SetScalarParameterValue(TEXT("LiveryNumber"), Car + 1);
 					Mid->SetVectorParameterValue(TEXT("LiveryTrim"), Accent);
+					Mid->SetScalarParameterValue(TEXT("RainWet"), bRaceRain ? 1.f : 0.f);
 					Numbered += bBody ? 1 : 0;
 				}
 				Comp->SetMaterial(Slot, Mid);

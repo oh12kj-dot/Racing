@@ -47,6 +47,59 @@ def angular(u, mat, code, inputs=None, alpha=False):
     return raw
 
 
+# Exterior glazing. Dry: a slightly deeper tint and a stronger sky return than the first
+# pass (a raked screen reflects roughly 8-12 % toward the horizon, not 5 %). Wet: beaded
+# water in the car frame (windscreen plane = y,z), a faint film haze, and drops that melt
+# into an average sheen once they are smaller than a pixel. Coefficients are scene-linear
+# at the fixed exposure, not measured optics.
+GLASS_CODE = """
+struct Drops
+{
+    float Hash(float2 p) { return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453); }
+    float2 Hash2(float2 p) { return float2(Hash(p),Hash(p+17.3)); }
+    // x: bead coverage, y: specular spot, in a jittered grid cell.
+    float2 Layer(float2 uv, float cell, float seed, float density)
+    {
+        float2 g=uv/cell;
+        float2 id=floor(g);
+        float2 f=frac(g);
+        float on=step(1.-density,Hash(id*1.37+seed+5.));
+        float2 c=.25+.5*Hash2(id+seed*3.1);
+        float r=.12+.15*Hash(id+seed+9.);
+        float2 d=(f-c)/r;
+        float cover=on*(1.-smoothstep(.55,1.,dot(d,d)));
+        float2 h=(f-c-float2(-.35,.35)*r)/(r*.33);
+        float spot=on*cover*(1.-smoothstep(.25,1.,dot(h,h)));
+        return float2(cover,spot);
+    }
+};
+float outside = step(0., Side);
+float wet = Wet*outside;
+float f = .04 + .96*edge;
+float2 uv = float2(Local.y, Local.z*1.22);
+float foot = max(fwidth(uv.x), fwidth(uv.y));
+float cover = 0.;
+float spot = 0.;
+// Dry exteriors (the common case) skip the drop lattice entirely.
+[branch] if (wet > .001)
+{
+    Drops D;
+    float2 fine = D.Layer(uv, 1.9, 1.3, .55);
+    float2 big = D.Layer(uv+7.1, 6.2, 4.7, .42);
+    float fineVis = 1.-smoothstep(.20,.55,foot/1.9);
+    float bigVis = 1.-smoothstep(.20,.55,foot/6.2);
+    // The wipers keep the middle of the screen clearer than its edges.
+    float keep = lerp(.45,1.,smoothstep(.15,.7,abs(Local.y)/58.));
+    cover = saturate(lerp(.045,fine.x,fineVis)+lerp(.09,big.x,bigVis))*keep;
+    spot = (lerp(0.,fine.y,fineVis)*.7+lerp(0.,big.y,bigVis))*keep;
+}
+float alpha = lerp(.095,.34,outside) + f*lerp(.055,.41,outside) + wet*(.045+.40*cover);
+float3 coat = field*f*lerp(.10,1.70,outside)*(1.+.8*wet)
+            + wet*(cover*field*.42 + spot*float3(.95,.98,1.)*.75);
+return float4(min(coat/max(.1,alpha),.9),alpha);
+"""
+
+
 def sidewall(u, mat, base):
     """Mount the moulding and inspection marks around the spinning hub.
 
@@ -136,13 +189,18 @@ def make_finish(u, name, base, metal, rough, reflectance, bounce, glass=False):
         # world, not a second full-strength sky lobe, and the rain mask is
         # still fitted to this original CPU-readable mesh.
         face = mel.create_material_expression(mat, u.MaterialExpressionTwoSidedSign, -930, -300)
-        rgba = angular(u, mat, """
-float outside = step(0., Side);
-float f = .04 + .96*edge;
-float alpha = lerp(.095,.26,outside) + f*lerp(.055,.41,outside);
-float3 coat = field * f * lerp(.10,.86,outside) / max(.1,alpha);
-return float4(min(coat,.72),alpha);
-""", {"Side": face}, alpha=True)
+        # RainWet is 0 in the dry and 1 for a wet race (set per car by the engine). The
+        # exterior face then carries beaded water; the interior side is unchanged.
+        rain = mel.create_material_expression(mat, u.MaterialExpressionScalarParameter, -930, -700)
+        rain.set_editor_property("parameter_name", "RainWet")
+        rain.set_editor_property("default_value", 0.0)
+        world = mel.create_material_expression(mat, u.MaterialExpressionWorldPosition, -1250, -800)
+        local = mel.create_material_expression(mat, u.MaterialExpressionTransformPosition, -1050, -800)
+        space = u.MaterialPositionTransformSource
+        local.set_editor_property("transform_source_type", space.TRANSFORMPOSSOURCE_WORLD)
+        local.set_editor_property("transform_type", space.TRANSFORMPOSSOURCE_LOCAL)
+        assert mel.connect_material_expressions(world, "", local, "")
+        rgba = angular(u, mat, GLASS_CODE, {"Side": face, "Wet": rain, "Local": local}, alpha=True)
         for rgb, channel, y in ((True, prop.MP_EMISSIVE_COLOR, -420), (False, prop.MP_OPACITY, -250)):
             mask = mel.create_material_expression(mat, u.MaterialExpressionComponentMask, -60, y)
             for key in ("r","g","b","a"):
