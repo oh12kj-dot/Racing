@@ -8,8 +8,7 @@ GT3 と F1 の資料は別のフォルダ（gt3/、f1/。それぞれ別の下�
 
 - [EXTRA-VIEWS-ROAD.md](EXTRA-VIEWS-ROAD.md)：斜め・高い位置・真上・細部の追加写真（133枚、2026-12-21）。形の合否判定には使わず、継ぎ目・塗り分けの3D位置、検証、細部の比率に使う。
 - [MEASURE-ROAD.md](MEASURE-ROAD.md)：写真から形・パーツ・塗装の分かれ目・継ぎ目を測る手順（縮尺の決め方、記録先、許容誤差、写真と寸法が食い違ったときの扱い）。
-- [REBUILD-PROMPT-ROAD.md](REBUILD-PROMPT-ROAD.md)：KJPC の Claude Code に渡す作り直しのプロンプト。
-- [REBUILD-PROMPT-CODEX-ROAD.md](REBUILD-PROMPT-CODEX-ROAD.md)：同じ作り直しのプロンプトの Codex 版（Design Contract を Codex が書いてユーザーの確認を取る形）。
+- [REBUILD-PROMPT-ROAD.md](REBUILD-PROMPT-ROAD.md)：KJPC のコーディング用 AI（Claude Code、Codex など、どれでも同じ1本）に渡す作り直しのプロンプト。Design Contract を AI が書いて KJ の確認を取ってからコードを変える形。
 
 ## 分類
 
