@@ -1538,6 +1538,51 @@ namespace RoadArt
         double CornerJoint() const { return Id==0?.231:Id==1?.241:.229; }
         void Shell()
         {
+            // Treat the bonnet and wing as one strip around the clamshell
+            // edge. R=1 is the shared row where the upper skin meets the side.
+            constexpr double InsetStart=.852,InsetEnd=1.156;
+            const auto Garnish=[&](double S,double Start,double End,auto Limits) {
+                constexpr int Rows=19,Cols=34;
+                const bool DeckSide=End<=1.;
+                const auto Profile=[&](double R,double Across) {
+                    const double T=Sat((R-InsetStart)/(InsetEnd-InsetStart));
+                    const double Width=2.20*FMath::Sqrt(Sat(4.*T*(1.-T)));
+                    return 92.7-19.16*T+Across*Width;
+                };
+                const auto Coord=[&](double Q,double R) {
+                    return FVector(Q,S*FMath::Min(R,1.),1.-FMath::Max(0.,R-1.));
+                };
+                for(bool Aft:{false,true})
+                {
+                    PressPanel(*this,DeckSide?EPressFace::Deck:EPressFace::Side,Rows,Cols,
+                        [&](int J,int K) {
+                            const double R=FMath::Lerp(Start,End,J/double(Rows-1));
+                            const FVector2D Span=Limits(R);
+                            const double U=(S>0.?K:Cols-1-K)/double(Cols-1);
+                            return Coord(Aft?FMath::Lerp(Span.X,Profile(R,-1.),U):
+                                FMath::Lerp(Profile(R,1.),Span.Y,U),R);
+                        },Paint);
+                }
+                // The leading roll and the rear edge both descend into the
+                // same closed insert. Taper the floor to zero at both tips.
+                const auto Section=[&](double Left,double Right,double Low,double High,FColor Colour) {
+                    constexpr int Samples=5;
+                    M.Patch(Rows,Samples,[&](int J,int K) {
+                        const double R=FMath::Lerp(Start,End,J/double(Rows-1));
+                        const double U=(S>0.?K:Samples-1-K)/double(Samples-1);
+                        const FVector C=Coord(Profile(R,FMath::Lerp(Left,Right,U)),R);
+                        const double T=Sat((R-InsetStart)/(InsetEnd-InsetStart));
+                        const double Sink=Ease(9.*T)*Ease(9.*(1.-T))*FMath::Lerp(Low,High,U);
+                        const double Angle=1.56*Ease((R-.941)/.101);
+                        const FVector Out=Z*FMath::Cos(Angle)+S*Y*FMath::Sin(Angle);
+                        return Skin(C.X,C.Y,C.Z)-Out*Sink;
+                    },Colour);
+                };
+                Section(-1.,-.67,0.,.45,Paint);
+                Section(-.67,-.43,.45,1.0,Hide);
+                Section(-.43,.57,1.0,1.0,Inlet);
+                Section(.57,1.,1.0,0.,Hide);
+            };
             // Hood, rear deck and shoulder strips terminate on the glazing.
             const auto Deck=[&](double L,double R,double U,double V,int32 Rows,int32 Cols) {
                 PressPanel(*this,EPressFace::Deck,Rows,Cols,[&](int J,int K) {
@@ -1545,7 +1590,13 @@ namespace RoadArt
                 },Paint);
             };
             Deck(-D.Tail,-D.Hatch,-1.,1.,21,49);
-            if(Id!=2) Deck(D.Cowl,D.Nose,-1.,1.,42,49);
+            if(Id==0)
+            {
+                Deck(D.Cowl,D.Nose,-InsetStart,InsetStart,42,49);
+                for(double S:{-1.,1.})
+                    Garnish(S,InsetStart,1.,[&](double){return FVector2D(D.Cowl,D.Nose);});
+            }
+            else if(Id==1) Deck(D.Cowl,D.Nose,-1.,1.,42,49);
             else
             {
                 // The S650 extractor interrupts the hood skin instead of
@@ -1668,9 +1719,11 @@ namespace RoadArt
                         },Paint);
                     };
                     for(int First:{0,2,4}) {
-                        Panel(1.,DoorBottom,32,First,25);
+                        const double Top=First==4?2.-InsetEnd:1.;
+                        Panel(Top,DoorBottom,32,First,25);
                         Panel(DoorBottom,0.,5,First,25);
                     }
+                    Garnish(S,1.,InsetEnd,[&](double R){return FVector2D(Span(2.-R,4),End);});
                     for(int First:{1,3}) {
                         Panel(DoorBottom,0.,5,First,2);
                         // Two cut edges and the recessed dark face between them.
@@ -1761,18 +1814,6 @@ namespace RoadArt
                     Split(D.Nose,144.3,66.33,66.81);
                     const double End=FrontJamb(.74);
                     Split(102.9,End,68.14,Skin(End,S,.74).Z);
-                    // The trim inset starts on top and descends around
-                    // the wing, behind the tyre. Give the surround and
-                    // the recessed blank the same swept cross section.
-                    M.Patch(9,31,[&](int J,int K){
-                        const double T=K/30.,U=-S*(J/4.-1.);
-                        const double Width=FMath::Sqrt(Sat(4.*T*(1.-T)+.008));
-                        const double Q=95.1-23.16*T+1.81*U*Width;
-                        const double R=.837+.313*T+.022*U*Width;
-                        const double A=1.56*Ease((R-.941)/.101);
-                        const FVector N=Z*FMath::Cos(A)+S*Y*FMath::Sin(A);
-                        return Skin(Q,S*FMath::Min(R,1.),1.-FMath::Max(0.,R-1.))+N*(.32+.125*Sq(U));
-                    },Hide);
                 }
                 else if(Id==1)
                 {
