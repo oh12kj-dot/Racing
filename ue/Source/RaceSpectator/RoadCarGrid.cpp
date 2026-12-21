@@ -1416,8 +1416,11 @@ namespace RoadArt
                 -1.18*Bell((V-.49)/.28)*Bell((Q+12.)/83.)+1.02*Bell((V-.22)/.092)
                 +1.22*Arch*Bell((V-.731)/.195);
             const double Corner=(Front?(Id==0?3.98:2.6):(Id==2?3.19:5.04))*Sq(Travel);
-            const double SideBreak=Id==0?1.15*Bell((V-.756)/.053)*Bell((Q+42.)/74.)-
-                .84*Bell((V-(.778-.643*Ease((Q+72.)/61.)))/.09)*Bell((Q+47.)/33.):
+            const double ScallopLine=.743-.561*Ease((Q+78.)/63.);
+            const double ScallopFade=Ease((Q+101.)/18.)*Ease((-12.-Q)/25.);
+            const double SideBreak=Id==0?1.15*Bell((V-.756)/.053)*Bell((Q+42.)/74.)+
+                ( .49*Bell((V-ScallopLine-.016)/.032)
+                 -1.68*Bell((V-ScallopLine+.057)/.114))*ScallopFade:
                 Id==1?1.58*Bell((V-.747)/.104)*Bell(Q/98.)-1.1*Bell((V-.211)/.069)*Bell(Q/84.):
                 1.24*Bell((V-.706-.026*Sweep)/.099)*Bell((Q-15.)/158.)-1.06*Bell((V-.31)/.117)*Bell(Q/74.);
             // Stamped shoulder/slab differences are carried by the base
@@ -1808,12 +1811,6 @@ namespace RoadArt
                 },Black);
                 if(Id==0)
                 {
-                    // A90 scallop tapers into the sill along the lower door.
-                    M.Patch(4,41,[&](int J,int K){
-                        const double T=K/40.,Width=.12+.94*(1.-T);
-                        const double Q=-74.+14.*T+45.*Sq(T);
-                        return Skin(Q+Width*J,S,.767-.629*T)+S*Y*(.231+.206*FMath::Sin(J*UE_DOUBLE_PI/3.));
-                    },Black);
                     // On the clamshell the parting line crosses the wing
                     // *below* its crown. It stops and restarts at the arch.
                     const auto Split=[&](double Q1,double Q2,double H1,double H2) {
