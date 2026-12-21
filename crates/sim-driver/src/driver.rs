@@ -1041,6 +1041,20 @@ impl Driver {
                     && !any_hazard,
             };
             gap_fix_used = gap_fix;
+            if (700.0..=990.0).contains(&perceived.s)
+                && std::env::var_os("RACING_GT3_COMPRESSION_WITNESS").is_some()
+            {
+                let age = view.snapshot().age_ticks();
+                let ego_age = self.perception.preview_delay_ticks();
+                let tactile = self.perception.stabilisation_delay_ticks();
+
+                eprintln!("gtinput tick={} ego={} age={:?} ego_age={} tactile={} stable_v={:.8} fresh={} complete={} a_straight={:.8} pair={:?}",
+                    obs.sim_tick, obs.ego_id+1, age, ego_age, tactile, stabilise.speed, view_fresh,
+                    view.is_complete(), a_brake_straight, pair_req.map(|p|p.opp_id+1));
+                crate::interaction::audit_interaction_tick(obs.sim_tick,obs.ego_id+1);
+            } else {
+                crate::interaction::audit_interaction_tick(0,0);
+            }
             assess_with_fix(
                 without_waived(view.relative_cars(obs.track), own_waiver).filter(|c| {
                     bypass_id != Some(c.id)
@@ -1147,6 +1161,9 @@ impl Driver {
                 }
             }
         }
+        let lift_audit=(700.0..=990.0).contains(&perceived.s)
+            && std::env::var_os("RACING_GT3_COMPRESSION_WITNESS").is_some();
+        let lift_audit_lead=interaction.lead;
         // Overtaking v2 C1 (docs/overtaking-v2.md 6.9): an attacker does not regulate a gap to
         // the car it is passing; the hard bounds (`v_safe`, ruling A) stay.
         if let Some(b) = self.engagement.belief() {
@@ -1225,6 +1242,13 @@ impl Driver {
             law_kind = 0;
         }
         self.last_law = (law.h, law_kind);
+        if lift_audit {
+            let upstream=lift_audit_lead.map(|l| (l.id+1,l.gap,l.speed,law.speed(&l,v_p)));
+            eprintln!("gtlift tick={} ego={} before={:?} after={:?} phase={:?} pair={:?} plannedFree={:.6} v={:.6} a={:.6} safe={:.6} safeCar={:?} law_h={:.6} desired={:.6} planOffset={:?}",
+                obs.sim_tick,obs.ego_id+1,upstream,interaction.lead.map(|l| l.id+1),self.engagement.belief().map(|p|p.phase),
+                pair_req.map(|p| p.opp_id+1),obs.speed_profile.v_at(s_p),v_p,a_brake,interaction.v_safe,
+                interaction.v_safe_car.map(|id|id+1),law.h,law.desired_gap(v_p),self.engagement.target_offset());
+        }
 
         // Decision → Planner → Controller。
         let intent = self.decision.update(
@@ -1235,6 +1259,29 @@ impl Driver {
             &law,
             &hazard_ctx,
         );
+        // Isolated read-only pressure sample; never changes any decision.
+        if obs.sim_tick % 6 == 0
+            && std::env::var_os("RACING_GT3_TOW_FLEET_AUDIT").is_some()
+            && v_p >= 30.0 && (self.pressure.is_some() || law_kind==2)
+        {
+            if let Some(lead) = interaction.lead {
+                if let Some(peer)=view.relative_cars(obs.track).find(|p|p.id==lead.id) {
+                    let nearest_brake=self.lead_model.decel(peer.id);
+                    let peer_sep=peer.t-perceived.t;
+                    let profile_ahead=|k:f64| obs.speed_profile.v_at(obs.track.wrap_s(s_p+k*v_p));
+                    let bias=committed_offset.map_or(0.0,|p| p.dt(obs.track,s_p));
+                    let point=obs.track.wrap_s(s_p+(peer.ds.min(v_p*tau)));
+                    let side_soon=peer.t+peer.t_dot*tau-obs.trajectory.t_at(point)
+                       -committed_offset.map_or(0.0,|p|p.dt(obs.track,point));
+                    eprintln!("gtfleet tick={} ego={} peer={} s={:.5} t={:.5} gap={:.5} ds={:.5} v={:.6} pv={:.6} decel={:.6} sep={:.6} future={:.6} eyaw={:.6} pyaw={:.6} ehw={:.4} phw={:.4} ehl={:.4} phl={:.4} h={:.6} desired={:.6} kind={} mode={:?} safe={:.6} safecar={:?} a={:.6} tau={:.6} age={:?} fresh={} profile={:.6} p1={:.6} p2={:.6} p3={:.6} offset={:.6}",
+                        obs.sim_tick,obs.ego_id+1,lead.id+1,s_p,perceived.t,lead.gap,lead.ds,v_p,lead.speed,nearest_brake,
+                        peer_sep,side_soon,perceived.heading_error,peer.yaw_rel,obs.ego_half_width,peer.half_width,
+                        obs.ego_half_length,peer.half_length,law.h,law.desired_gap(v_p),law_kind,intent.mode,
+                        interaction.v_safe,interaction.v_safe_car.map(|id|id+1),a_brake,tau,view.snapshot().age_ticks(),
+                        view_fresh && view.is_complete(),obs.speed_profile.v_at(s_p),profile_ahead(1.0),profile_ahead(2.0),profile_ahead(3.0),bias);
+                }
+            }
+        }
         // Flagged cars near the ego (docs/stopped-car-on-track.md 4.4, A1.2): the approach cap
         // behind a hazard the ego is not passing by eye, the yellow cap and no racing in the
         // yellow zone. `None` without a flag in the observation.

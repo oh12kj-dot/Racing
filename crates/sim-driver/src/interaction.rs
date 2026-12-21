@@ -314,6 +314,13 @@ pub(crate) fn conflict_speed(
     }
 }
 
+thread_local! {
+    static GT_AUDIT_PAIR_TICK: std::cell::Cell<(u64,u32)> = const { std::cell::Cell::new((0,0)) };
+}
+pub(crate) fn audit_interaction_tick(tick:u64,id:u32) {
+    GT_AUDIT_PAIR_TICK.with(|x|x.set((tick,id)));
+}
+
 /// The ego's frame for the in-path test.
 pub(crate) struct PathCtx<'a> {
     /// Track (wrap and signed arc length).
@@ -812,6 +819,25 @@ fn paired_compression_bound(
     let (nl,nw) = hl_hw(peer);
     let (_, ew) = projected_half_extents(ctx.ego_half_length, ctx.ego_half_width, ego_yaw);
     let padding = SIDE_CLEARANCE_M * 0.5;
+    let audit=GT_AUDIT_PAIR_TICK.with(|k|k.get());
+    let chronology=(2129..=2261).contains(&audit.0) && [21,22].contains(&audit.1);
+    if chronology {
+        eprintln!("gtchainNear tick={} ego={} peer={} gap={:.6} response={:.6} ev={:.6} pv={:.6} sep={:.6} swept={:.6} edge={:.6} released={}",
+            audit.0,audit.1,peer.id+1,gap,response,v,peer.s_dot,peer.t-ctx.ego_t,
+            peer.t+peer.t_dot*response-ctx.predicted_ego_t(v*response),ew+nw-padding,ctx.release_predicted==Some(peer.id));
+        for far in candidates.iter().filter(|c| [18,19].contains(&c.id) && c.id!=peer.id) {
+            let (fl,fw)=hl_hw(far);
+            let s=far.t-peer.t;
+            let swept=s+(far.t_dot-peer.t_dot)*response;
+            let mid=ctx.ego_s+(peer.ds+far.ds)*0.5;
+            let scale=1.0-centreline_curvature(ctx.track,mid)*(peer.t+far.t)*0.5;
+            let gap2=(far.ds-peer.ds)*scale-nl-fl;
+            let decel=pred.model.decel(far.id).clamp(0.0,a_brake);
+            let end=gap2-(peer.s_dot-far.s_dot)*response-0.5*decel*response*response;
+            eprintln!("gtchainFar tick={} ego={} peer={} far={} gap={:.6} end={:.6} sep={:.6} swept={:.6} edge={:.6} fv={:.6} decel={:.6} anomaly={}",
+              audit.0,audit.1,peer.id+1,far.id+1,gap2,end,s,swept,nw+fw-padding,far.s_dot,decel,pred.model.is_anomalous(far.id));
+        }
+    }
     if peer.s_dot <= 0.0 || v <= peer.s_dot || !(gap > 0.0 && gap < v * response)
         || ctx.release_predicted == Some(peer.id)
         || (peer.t - ctx.ego_t).abs() >= ew + nw - padding
@@ -857,7 +883,9 @@ fn paired_compression_bound(
             constrained[k] + (stock[k+1] - stock[k]).max(0.0)
         };
     }
-    Some(expected_bound_xc(pred,ctx.track,ctx.ego_s,&constrained,gap,a_brake,tau,pair.d_pair))
+    let bound=expected_bound_xc(pred,ctx.track,ctx.ego_s,&constrained,gap,a_brake,tau,pair.d_pair);
+    if chronology { eprintln!("gtchainActive tick={} ego={} peer={} cap={:.6}",audit.0,audit.1,peer.id+1,bound); }
+    Some(bound)
 }
 
 /// [`assess_with`] with the following-gap corrections `fix` of the safety bound ([`GapFix`]).
@@ -921,6 +949,8 @@ pub(crate) fn assess_with_fix(
         // clear lane, although the two occupied envelopes are about to meet
         // while a slower car is still braking. Retain a short safety-only
         // bound; do not turn a genuinely parallel pass into a following lead.
+        let key = GT_AUDIT_PAIR_TICK.with(|x|x.get());
+        let witness = key.0 != 0;
         let road_closure = fix.road_grid && fix.geom_ego_yaw.is_some_and(|ego_yaw| {
             let closing = v - c.s_dot;
             let (_, ew) = projected_half_extents(ctx.ego_half_length, ctx.ego_half_width, ego_yaw);
@@ -933,6 +963,10 @@ pub(crate) fn assess_with_fix(
                 && near.abs() < reach && moved.abs() < reach + 0.08
         });
         if !(in_path || overlapping || braking_on_route || road_closure) {
+            if witness && (pair.is_some_and(|p| p.opp_id==c.id) || ([21,22].contains(&key.1) && [18,19,20].contains(&c.id))) {
+                eprintln!("gtreject tick={} ego={} peer={} s={:.6} ds={:.6} gd={:.6} now={:.6} t={:.6} tdot={:.6} peer_v={:.6} paired={:?}",
+                    key.0,key.1,c.id+1,ctx.ego_s,c.ds,gap_b,c.t-ctx.ego_t,c.t,c.t_dot,c.s_dot,pair.map(|p|p.opp_id+1));
+            }
             continue;
         }
         let bound = match pred {
@@ -970,6 +1004,22 @@ pub(crate) fn assess_with_fix(
         } else {
             bound
         };
+        if witness && (pair.is_some_and(|p| p.opp_id==c.id) || ([21,22].contains(&key.1) && [18,19,20].contains(&c.id))) {
+            let decel = pred.map_or(0.,|p|p.model.decel(c.id));
+            let ordinary = safe_speed(c.s_dot, gap_b, v, a_brake, tau);
+            let delayed_v = (c.s_dot-decel*tau).max(0.0);
+            let delayed = safe_speed(delayed_v,gap_b,v,a_brake,tau);
+            let near = c.t-ctx.ego_t;
+            let exp = c.t+c.t_dot*tau-ctx.predicted_ego_t(c.ds.min(v*tau));
+            let (_, ew) = projected_half_extents(ctx.ego_half_length, ctx.ego_half_width, fix.geom_ego_yaw.unwrap_or(0.0));
+            let (_, cw) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+            let geom = ew+cw;
+            let shrink = centreline_curvature(ctx.track,ctx.ego_s+0.5*c.ds) * (ctx.ego_t+c.t)*0.5;
+            eprintln!("gtcomp tick={} ego={} s={:.6} t={:.6} v={:.5} peer={} ds={:.6} g={:.6} adj={:.6} peer_v={:.6} decel={:.6} near={:.6} swept={:.6} brake={:.6} tau={:.6} in_path={} overlap={} road={} paired={:?} release={:?} cap={:.6} safe={:.6} delayed={:.6} reach={:.6} shrink={:.6} matched={} fix_delay={:?}",
+                key.0,key.1,ctx.ego_s,ctx.ego_t,v,c.id+1,c.ds,gap,gap_b,c.s_dot,decel,near,exp,a_brake,tau,
+                in_path,overlapping,braking_on_route,pair.map(|p|p.opp_id+1),ctx.release_predicted,
+                bound,ordinary,delayed,geom,shrink,pred.is_some_and(|p| !p.model.is_anomalous(c.id)),fix.delay_s);
+        }
         if bound < out.v_safe {
             out.v_safe_car = Some(c.id);
         }
