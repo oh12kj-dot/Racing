@@ -1,0 +1,3 @@
+first divergence {'tick': 468.0, 'sec': 5.8, 'car': 0.0, 'position': 1.0, 'lap': 1.0, 's': 69.974, 't': 6.92446, 'v': 29.17779, 'kappa': 0.007733803, 'heading': 0.07864, 'brake': 0.0, 'throttle': 0.9298, 'edge': 0.0755, 'leadgap': 1000.0, 'leadrel': 0.0, 'lap_time': nan, 'run': 0.0, 'pit': 0.0, 'dnf': 0.0} {'tick': 468.0, 'sec': 5.8, 'car': 0.0, 'position': 1.0, 'lap': 1.0, 's': 69.974, 't': 6.92447, 'v': 29.17625, 'kappa': 0.007733803, 'heading': 0.07863, 'brake': 0.0, 'throttle': 0.8813, 'edge': 0.0755, 'leadgap': 1000.0, 'leadrel': 0.0, 'lap_time': nan, 'run': 0.0, 'pit': 0.0, 'dnf': 0.0}
+stock seconds= 117.5 events= 4 outside near exit= 1
+trial seconds= 117.5 events= 16 outside near exit= 7

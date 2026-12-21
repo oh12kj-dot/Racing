@@ -1,0 +1,2 @@
+stock seconds= 130.4 events= 4 outside near exit= 1
+trial seconds= 130.4 events= 4 outside near exit= 1
