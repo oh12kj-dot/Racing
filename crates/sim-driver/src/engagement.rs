@@ -1516,6 +1516,36 @@ impl EngagementMachine {
                     self.return_decision = "-";
                 } else if i.tick.saturating_sub(since) >= ABORT_DWELL_TICKS {
                     self.apply_release_pace(i, env, offset, since, opponent);
+                    // A stale release offset is not a reason to start a new
+                    // move after the old move has settled. Side-room and
+                    // avoidance can still request their own real movement.
+                    if self.return_decision == "traffic"
+                        && i.early_field && i.mode == DriverMode::FreeAir && env.view_fresh
+                        && self.abort_cap.is_some_and(|cap| cap <= 15.0)
+                    {
+                        if let Some((PathOwner::Engagement, LateralPath::Offset(path))) = env.lateral {
+                            if path.is_complete(i.track, i.perceived.s)
+                                && (path.target - offset).abs() < env.ego_half_width
+                                && (path.target - env.scenario_offset) * (offset - env.scenario_offset) > 0.0
+                            {
+                                self.target = Some(path.target);
+                            }
+                        }
+                    }
+                    let id=i.view.snapshot().ego_id();
+                    if [9,22].contains(&id) && i.tick%6==0 && (3300.0..3800.0).contains(&i.perceived.s) {
+                        let p=i.perceived;
+                        let sample=env.lateral.map(|(owner,path)|{
+                            let m=i.track.signed_delta_s(path.start_s(),p.s);
+                            (owner, path.start_s(),m,path.span(),path.target(),
+                                [0.0,5.0,15.0,30.0,60.0].map(|ds|{
+                                     let at=i.track.wrap_s(p.s+ds);
+                                     let f=i.track.frame_at(at);
+                                     (at,env.trajectory.t_at(at),path.dt(i.track,at),path.dt1(i.track,at),path.dt2(i.track,at),f.width_left,f.width_right,f.curvature)
+                                }))
+                        });
+                        eprintln!("MOVING {} {} {:?} {:?} since={} offset={} opp={} s={} t={} v={} yaw={} slip={} {:?}",i.tick,id,self.return_decision,self.abort_cap,since,offset,opponent,p.s,p.t,p.speed,p.heading_error,p.sideslip,sample);
+                    }
                 }
             }
             return None;
