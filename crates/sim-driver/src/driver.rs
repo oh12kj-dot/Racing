@@ -880,6 +880,7 @@ impl Driver {
             hazards: obs.track_hazards,
             pit_queue: obs.pit.is_some()
                 && self.pit.phase() == Some(crate::pit::PitPhase::Approach),
+            paired_opening: view_fresh && view.is_complete() && self.planner.paired_hold(obs.track,s_p),
         };
         // Flagged cars (docs/stopped-car-on-track.md, Amendment 1): the path of the ego for the
         // approach cap and the pass by eye. Nothing below runs, and nothing is read, without a flag
@@ -1213,6 +1214,14 @@ impl Driver {
             &law,
             &hazard_ctx,
         );
+        if self.centre_grid && obs.sim_tick <= 960 {
+            static TRACING: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            if *TRACING.get_or_init(|| std::env::var_os("RACING_TRACE_GRID_HAZARD").is_some()) {
+                self.decision.diagnose_grid_hazard(
+                    obs.sim_tick, obs.ego_id, &self.model, &perceived, &view, &interaction, &hazard_ctx,
+                );
+            }
+        }
         // Flagged cars near the ego (docs/stopped-car-on-track.md 4.4, A1.2): the approach cap
         // behind a hazard the ego is not passing by eye, the yellow cap and no racing in the
         // yellow zone. `None` without a flag in the observation.

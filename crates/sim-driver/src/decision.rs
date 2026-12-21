@@ -135,6 +135,7 @@ pub struct HazardContext<'a> {
     /// way to the box. A car on the pit surface is then not an Avoidance candidate: the ego
     /// queues behind it under the interaction law.
     pub pit_queue: bool,
+    pub paired_opening: bool,
 }
 
 /// ラッチ中の回避対象（TASK-4-7b A-4）。
@@ -297,6 +298,45 @@ fn entry_qualifies(
         && (flagged(ctx.hazards, c.id) || emergency_entry(c, g, v_self, ctx.ego_half_length, ia))
 }
 
+/// In a green grid lane, distinguish a correctly rolling neighbour from a
+/// parked car. The solo-line pace is not evidence for an emergency in a pack.
+/// Other safety bounds, sideways anomalies and physically losing braking room
+/// remain authoritative; the estimate only releases a stale stop-only latch.
+fn grid_latch_has_normal_progress(
+    c: &PerceivedCar, g: &CandidateGeom, v: f64, return_path: &PathCtx<'_>,
+    ia: &Interaction, ctx: &HazardContext<'_>,
+) -> bool {
+    if !ctx.paired_opening || !hazard_4_1_hold(c,g) || hazard_4_2_hold(g)
+        || v < 6.0 || c.s_dot < 6.0 || (v - c.s_dot).abs() > 1.5
+        || c.t_dot.abs() > 0.5 || c.yaw_rel.abs() > 0.08
+    {
+        return false;
+    }
+    let Some(path) = ctx.committed_offset else { return false; };
+    let gap = bumper_gap(c, ctx.ego_half_length);
+    let decel = required_decel(c.s_dot, gap, v, ia.tau);
+    if gap <= 0.0 || decel > 0.65
+        || (ia.worst_case.contains(c.id) && decel > (CLOSING_SAFETY_FACTOR / EXIT_MARGIN) * ia.a_brake)
+    {
+        return false;
+    }
+    let lane_t = |s| ctx.trajectory.t_at(s) + path.dt(ctx.track, s);
+    let e = return_path.ego_t - lane_t(return_path.ego_s);
+    let (lead_l, lead_w) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+    let h = ia.tau + 0.25;
+    [0.0, 0.50, 1.0].into_iter().all(|u| {
+        let dt = u * h;
+        let lead_s = ctx.track.wrap_s(return_path.ego_s + c.ds + c.s_dot * dt);
+        let projected_peer_t = c.t + c.t_dot * dt;
+        let in_my_lane = (projected_peer_t - lane_t(lead_s) - e).abs()
+            <= (ctx.ego_half_width + lead_w + 0.50);
+        // Even if the forward car loses 2m/s² over our response, ample
+        // bumper room must remain wherever the two swept lanes overlap.
+        let room = c.ds + (c.s_dot - v) * dt - dt * dt - ctx.ego_half_length - lead_l;
+        !in_my_lane || room > 1.0
+    })
+}
+
 /// 保持: 全車の後方に抜け切っておらず、戻り線（回避しない経路）に対する `relation`
 /// （マージン 0.3 + 0.2 m のヒステリシス）で in-path または重なりで、並走中か緊急が続く。
 fn hold_qualifies(
@@ -311,6 +351,9 @@ fn hold_qualifies(
         return hazard::hold_qualifies(c, return_path, ctx.ego_half_length);
     }
     let alongside = bumper_gap(c, ctx.ego_half_length) <= 0.0;
+    if !alongside && grid_latch_has_normal_progress(c, g, v_self, return_path, ia, ctx) {
+        return false;
+    }
     let (in_path, overlapping) =
         return_path.relation_with_margin(c, IN_PATH_MARGIN_M + HOLD_EXTRA_MARGIN_M);
     (in_path || overlapping) && (alongside || emergency_hold(c, g, v_self, ctx.ego_half_length, ia))
@@ -496,6 +539,43 @@ impl Decision {
     /// 現在のモード（読み出し）。
     pub fn mode(&self) -> DriverMode {
         self.mode
+    }
+
+    /// Read-only explanation for a research trace. It never modifies latch state.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn diagnose_grid_hazard(
+        &self, tick: u64, ego: u32, model: &DriverModel, perceived: &PerceivedSelf,
+        view: &TrafficView, ia: &Interaction, ctx: &HazardContext<'_>,
+    ) {
+        let Some(lock) = self.latch else { return; };
+        if self.mode != DriverMode::Avoiding { return; }
+        let Some(c) = view.car(lock.id, ctx.track) else { return; };
+        let v = perceived.speed.max(0.0);
+        let g = candidate_geom(&c, perceived.s, v, ctx);
+        let current = |s| ctx.trajectory.t_at(s) + ctx.committed_offset.map_or(0.0, |p|p.dt(ctx.track,s));
+        let return_t = |s| ctx.trajectory.t_at(s) + ctx.scenario_offset;
+        let line = |s| ctx.trajectory.t_at(s);
+        let transition = |delta| offset_transition_length(delta, v, model.reaction_time, ctx.envelope);
+        let actual_path = PathCtx {
+            track: ctx.track, ego_s: perceived.s, ego_t: perceived.t, ego_speed: v,
+            ego_half_length: ctx.ego_half_length, ego_half_width: ctx.ego_half_width,
+            planned_t: &current, line_t: &line, transition_len: &transition, release_predicted: None,
+        };
+        let return_path = PathCtx { planned_t: &return_t, ..actual_path };
+        let (cur_path, cur_overlap) = actual_path.relation_with_margin(&c, IN_PATH_MARGIN_M + HOLD_EXTRA_MARGIN_M);
+        let (ret_path, ret_overlap) = return_path.relation_with_margin(&c, IN_PATH_MARGIN_M + HOLD_EXTRA_MARGIN_M);
+        let gap = bumper_gap(&c, ctx.ego_half_length);
+        let closing = required_decel(c.s_dot,gap,v,ia.tau);
+        eprintln!(
+            "GRIDHZ,{},{},{},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{},{},{},{},{},{},{},{},{},{},{},{:.5},{:.5},{}",
+            tick, ego+1, c.id+1, perceived.s, v, perceived.t, c.ds, gap,
+            c.t, c.s_dot, c.t_dot, c.yaw_rel, g.v_p, g.yaw_line, g.t_dot_line, g.t_pred,
+            u8::from(cur_path), u8::from(cur_overlap),u8::from(ret_path),u8::from(ret_overlap),
+            u8::from(flagged(ctx.hazards,c.id)),u8::from(hazard_4_1_entry(&c,&g,v)),
+            u8::from(hazard_4_1_hold(&c,&g)),u8::from(hazard_4_2_entry(&g)),u8::from(hazard_4_2_hold(&g)),
+            u8::from(ia.worst_case.contains(c.id)),u8::from(emergency_hold(&c,&g,v,ctx.ego_half_length,ia)),
+            closing, look_ahead(v),u8::from(lock.lateral_target.is_some()),
+        );
     }
 
     /// 1 tick 進めて [`DriverIntent`] を返す。
@@ -1008,6 +1088,7 @@ mod avoidance_path_tests {
                 avoidance_enabled: true,
                 hazards: &[],
                 pit_queue: false,
+                paired_opening: false,
             }
         }
 
