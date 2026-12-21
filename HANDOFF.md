@@ -341,7 +341,7 @@ S5 の調整値、S6、G1〜G3 は未完。短縮レースの結果は診断用�
 - 探索: ビルド済み `pb2_acceptance` の exe をコピーして `PB2_6C_OUT=<dir> PB2_FLATOUT=1 PB2_ATTACK=0/1 PB2_TICKS=93600 SIM_THREADS=2 PB2_6C_RUN=n,all <exe> pb2_6c_run --ignored --exact --nocapture`（4〜8 本並列で 4〜7 分）。計測は `PB2_FIELD_TRACE`、`PB2_BIND_TRACE`、`PB2_LEDGER`、`PB2_REFUSE_MAP`。
 - 測定テスト: `crates/sim-core/tests/overtaking_placed.rs`（`ceiling_on_the_straight`、`braking_use`、`dive_gain`、`weave`、`two_car_dive`、`line_deviation`）。
 - 集計: `tools/overtaking_{linepasses,encounters,consistency,opportunity,strategy}.py`。実データは IMSA のタイムカードをブラウザ内で読むだけ（保存しない）。
-- 結果を変える環境変数（`RACING_EXPERIMENTAL_GREEN_PREP`・`RACING_BRISK_PIT`・`RACING_TEAM_PITS`・`SIM_POOL_SPIN`）: [docs/environment-switches.md](docs/environment-switches.md)（監査 2026-12-21 で記録。計測・不具合報告の前に未設定を確かめる）。
+- 結果を変える環境変数（`RACING_EXPERIMENTAL_GREEN_PREP`・`RACING_BRISK_PIT`・`RACING_TEAM_PITS`。`SIM_POOL_SPIN` は計測用 example だけ）: [docs/environment-switches.md](docs/environment-switches.md)（監査 2026-12-21 で記録。計測・不具合報告の前に未設定を確かめる）。
 - 画面: `.claude/launch.json` の `engineering-view`（<http://localhost:8080/view-engineering/>、`tools/serve_view.py`）〔監査 2026-12-21 注記: `launch.json` は `runtimeExecutable` に素の `python` を使う。KJPC で `python` が WindowsApps のスタブになっている場合は起動に失敗するので、そのときは `py -I tools/serve_view.py 8080` を手で実行する。`launch.json` を `py` に変えるかは KJPC で確かめてから〕。
 
 ## 受け入れ済みの範囲（契約）
