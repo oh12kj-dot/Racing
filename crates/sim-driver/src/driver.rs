@@ -1059,6 +1059,35 @@ impl Driver {
                 gap_fix,
             )
         };
+        // Witness-only counterfactual, never a ruleset. Touch one ordinary safety
+        // target from measured body overlap/closing. The controller and its pedal
+        // and grip limits, steering, line, launch setup and all other cars are unchanged.
+        static WITNESS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let probe = *WITNESS.get_or_init(|| std::env::var_os("RACING_HAIRPIN_ADVANCE_PROBE").is_some());
+        if probe && obs.ego_id == 16 && (3050.0..3285.0).contains(&s_p) {
+            if let Some(car) = view.car(13, obs.track) {
+                let yaw = wrap_angle(perceived.heading_error + obs.trajectory.heading_offset_at(s_p));
+                let (l0,w0) = crate::traffic_gate::projected_half_extents(obs.ego_half_length, obs.ego_half_width, yaw);
+                let (l1,w1) = crate::traffic_gate::projected_half_extents(car.half_length, car.half_width, car.yaw_rel);
+                let side = car.t - perceived.t;
+                let side_soon = side + 0.32 * (car.t_dot - v_p * yaw.sin());
+                let gap = car.ds - l0 - l1;
+                let seen = crate::interaction::Lead { id: car.id, gap, ds: car.ds, speed: car.s_dot.max(0.0) };
+                let decel = self.lead_model.decel(car.id);
+                if side.abs() < w0+w1 && side_soon.abs() < w0+w1
+                    && interaction.coast_exhausts_gap(seen, v_p, decel)
+                {
+                    let v_after = (car.s_dot - 0.32 * decel).max(0.0);
+                    let target = crate::interaction::safe_speed(v_after, gap, v_p, a_brake, tau);
+                    if target < interaction.v_safe {
+                        eprintln!("witness tick={} s={s_p:.2} gap={gap:.2} delta_t={side:.2} old={:.2} new={:.2} speed={:.2} other={:.2} a_b={a_brake:.2} near_braking={decel:.2} tau={tau:.3}",
+                            obs.sim_tick, interaction.v_safe * 3.6, target * 3.6, v_p * 3.6, car.s_dot * 3.6);
+                        interaction.v_safe = target;
+                        interaction.v_safe_car = Some(car.id);
+                    }
+                }
+            }
+        }
         // Telemetry only (safety bound observation): the expected bound of the hindsight lead
         // again with its true speed, and with its actual trajectory.
         if let Some((lid, hs)) = &self.safe_hs {
@@ -2382,6 +2411,11 @@ impl Driver {
     /// Last writers of returned throttle and brake, from feedback through the final overrides.
     pub fn pedal_restrictions(&self) -> PedalRestrictions {
         self.last_pedal_restrictions
+    }
+
+    /// Audit-only snapshot of the actual longitudinal demand pipeline.
+    pub fn hairpin_brake_witness(&self) -> [f64; 12] {
+        self.controller.hairpin_brake_witness()
     }
 
     /// Read-only telemetry: the braking-only avoidance gap speed of the latest update, computed

@@ -279,6 +279,7 @@ pub struct Controller {
     prev_throttle: f64,
     prev_brake: f64,
     pedal_restrictions: crate::PedalRestrictions,
+    hairpin_brake_witness: [f64; 12],
     long_mode: LongMode,
     current_gear: i8,
     gear_dwell: u32,
@@ -404,6 +405,7 @@ impl Controller {
             prev_throttle: 0.0,
             prev_brake: 0.0,
             pedal_restrictions: crate::PedalRestrictions::default(),
+            hairpin_brake_witness: [0.0; 12],
             long_mode: LongMode::Coast,
             current_gear: 1,
             gear_dwell: u32::MAX / 2,
@@ -708,6 +710,7 @@ impl Controller {
             other => other,
         };
         let (mut throttle_raw, mut brake_raw) = longitudinal_demand(self.long_mode, e);
+        let audit_feedback = brake_raw;
         use crate::PedalRestriction as P;
         let mut pedal_sources = crate::PedalRestrictions::default();
         // Compare the exact intermediate demand; never influence the controller input.
@@ -732,6 +735,7 @@ impl Controller {
         } else {
             kappa_path
         };
+        let audit_after_coast = brake_raw;
         let brake_cap = self.tyre_brake_pedal_cap(stabilise.speed, brake_curvature, 1.0, own_aero_wake);
         let before = brake_raw;
         brake_raw = brake_raw.min(brake_cap);
@@ -748,6 +752,7 @@ impl Controller {
         // 安全距離の保証（`a_b` で止まれる）が成り立たない。`a_b` を出すペダル開度
         // （ペダルは制動トルクに線形）を下限とする。上限は従来どおりタイヤ限界キャップ。
         // `None`（`v <= v_S`、単独走行は常にこちら）では何も変えない。
+        let audit_before_feed_forward = brake_raw;
         let safe_ff = plan.safe_brake_decel.filter(|_| !plan.fast_speed || stabilise.speed > plan.safe_v);
         if let Some(a_b) = safe_ff {
             let a_full = self.envelope.max_brake_decel;
@@ -792,6 +797,11 @@ impl Controller {
         if (brake - brake_raw).abs() > f64::EPSILON {
             pedal_sources.brake = P::PedalRateLimit;
         }
+        self.hairpin_brake_witness = [
+            v_fb, stabilise.speed, kappa_path, brake_curvature, audit_feedback, audit_after_coast,
+            brake_cap, audit_before_feed_forward, safe_ff.unwrap_or(f64::NAN),
+            brake_raw, brake, steer,
+        ];
         self.pedal_restrictions = pedal_sources;
         self.prev_throttle = throttle;
         self.prev_brake = brake;
@@ -1000,6 +1010,10 @@ impl Controller {
         } else {
             1.0
         }
+    }
+
+    pub(crate) fn hairpin_brake_witness(&self) -> [f64; 12] {
+        self.hairpin_brake_witness
     }
 
     /// 現在速度から推定エンジン回転数 [rpm]。`gear` は前進ギア番号（1..=n）。
