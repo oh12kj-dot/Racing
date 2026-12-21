@@ -125,15 +125,15 @@ pub(crate) const STABILISATION_DELAY_S: f64 = 0.08;
 /// T-AI-02 に落ちるため、必ずこの時定数で低域に落としてから使う。
 pub(crate) const PERCEPTION_NOISE_TAU: f64 = 0.5;
 /// `spatial_awareness = 0` のときの `t` の認知誤差の標準偏差 [m]。
-const SIGMA_T_MAX: f64 = 0.25;
+pub(crate) const SIGMA_T_MAX: f64 = 0.25;
 /// `spatial_awareness = 0` のときの `speed` の認知誤差の標準偏差 [m/s]。
-const SIGMA_V_MAX: f64 = 1.0;
+pub(crate) const SIGMA_V_MAX: f64 = 1.0;
 /// `spatial_awareness = 0` のときの他車の弧長差の認知誤差の標準偏差 [m]。
-const SIGMA_DS_MAX: f64 = 2.0;
+pub(crate) const SIGMA_DS_MAX: f64 = 2.0;
 /// `spatial_awareness = 0` のときの他車の `t_dot` の認知誤差の標準偏差 [m/s]。
-const SIGMA_T_DOT_MAX: f64 = 0.2 * SIGMA_V_MAX;
+pub(crate) const SIGMA_T_DOT_MAX: f64 = 0.2 * SIGMA_V_MAX;
 /// `spatial_awareness = 0` のときの他車の `yaw_rel` の認知誤差の標準偏差 [rad]。
-const SIGMA_YAW_REL_MAX: f64 = 0.05;
+pub(crate) const SIGMA_YAW_REL_MAX: f64 = 0.05;
 
 /// 他車 1 台ぶんの認知値（自車からの相対形）。**真値ではない**
 /// （[`crate::TrafficView`] が遅延 + 認知誤差を入れる）。

@@ -1019,7 +1019,7 @@ impl Driver {
                 road_grid: self.road_grid,
             };
             gap_fix_used = gap_fix;
-            assess_with_fix(
+            let stock = assess_with_fix(
                 without_waived(view.relative_cars(obs.track), own_waiver).filter(|c| {
                     bypass_id != Some(c.id)
                         && eye_id != Some(c.id)
@@ -1057,7 +1057,81 @@ impl Driver {
                 conflict.as_ref(),
                 pair_req.as_ref(),
                 gap_fix,
-            )
+            );
+            if obs.track.name() == "Aoyama Ring" && view_fresh && view.is_complete()
+                && pit_cmd.is_none() && retire.is_none() && !any_hazard
+                && obs.sim_tick % 3 == 0
+                && (290.0..=445.0).contains(&s_p)
+                && matches!(committed_offset, Some(crate::lateral::LateralPath::Lane(lane)) if lane.is_paired() && lane.merge.is_none())
+                && v_p > 13.0 && stock.v_safe + 1.5 < v_p
+            {
+                let frame = obs.track.frame_at(s_p);
+                if let Some(alt) = crate::stable_ribbon_shadow::StableRibbon::new(&perceived, psi_p, frame.curvature) {
+                    let alt_t = |s: f64| alt.sample(obs.track.signed_delta_s(s_p, s)).0;
+                    let normal_alt = assess_with_fix(
+                without_waived(view.relative_cars(obs.track), own_waiver).filter(|c| {
+                    bypass_id != Some(c.id)
+                        && eye_id != Some(c.id)
+                        && !parked_box_t.is_some_and(|box_t| {
+                            let size = (obs.ego_half_length, obs.ego_half_width);
+                            self.pit
+                                .path_clears(c, perceived.t, size)
+                                .unwrap_or_else(|| {
+                                    crate::pit::parked_clear(
+                                        box_t,
+                                        c,
+                                        (perceived.t, v_p, psi_p),
+                                        size,
+                                    )
+                                })
+                        })
+                }),
+                v_p,
+                a_brake,
+                a_brake_straight,
+                tau,
+                &PathCtx {
+                    track: obs.track,
+                    ego_s: perceived.s,
+                    ego_t: perceived.t,
+                    ego_speed: v_p,
+                    ego_half_length: obs.ego_half_length,
+                    ego_half_width: obs.ego_half_width,
+                    planned_t: &alt_t,
+                    line_t: &|s: f64| obs.trajectory.t_at(s),
+                    transition_len: &transition_len,
+                    release_predicted,
+                },
+                Some(&pred_ctx),
+                conflict.as_ref(),
+                pair_req.as_ref(),
+                gap_fix,
+            );
+                    if normal_alt.v_safe > stock.v_safe + 0.50 {
+                        let cars: Vec<_> = view.relative_cars(obs.track).collect();
+                        let (paint, local_grip, speed_room, sep, closest) = alt.audits(obs, &cars, v_p, a_brake_straight, envelope);
+                        let stock_peer = stock.v_safe_car.and_then(|id| view.car(id, obs.track));
+                        let (robust_margin, robust_at, robust_peer) = alt.live_motion_reserve(
+                            obs, &cars, v_p, tau, self.model.spatial_awareness, a_brake_straight,
+                        );
+                        eprintln!("GRIDRISK,{},{},{:.4},{:.4},{:.4},{:.4},{},{:.4},{},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{},{:.4},{:.4}",
+                            obs.sim_tick, obs.ego_id, s_p, v_p, perceived.t,
+                            stock.v_safe, stock.v_safe_car.unwrap_or(0),
+                            normal_alt.v_safe, normal_alt.v_safe_car.unwrap_or(0),
+                            planned_t(s_p), planned_t(obs.track.wrap_s(s_p + v_p)),
+                            alt_t(obs.track.wrap_s(s_p + v_p)),
+                            paint, local_grip, speed_room, sep, closest.unwrap_or(0),
+                            stock_peer.map_or(0.0,|p|p.ds),
+                            stock_peer.map_or(0.0,|p|p.t),
+                            stock_peer.map_or(0.0,|p|p.t_dot),
+                            alt.d1, alt.d2, alt.span,
+                            robust_margin, robust_at, robust_peer.unwrap_or(0),
+                            tau, self.model.spatial_awareness,
+                        );
+                    }
+                }
+            }
+            stock
         };
         // Telemetry only (safety bound observation): the expected bound of the hindsight lead
         // again with its true speed, and with its actual trajectory.

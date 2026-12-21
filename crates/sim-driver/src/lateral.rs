@@ -286,6 +286,10 @@ impl LanePath {
         LanePath { s0, t_lane, length: track.length(), lapped: false, paired_start, samples, gs, merge: None }
     }
 
+    pub(crate) fn is_paired(&self) -> bool {
+        self.paired_start
+    }
+
     pub(crate) fn paired_hold(&self, track: &Track, s: f64) -> bool {
         self.paired_start
             && self.merge.is_none()
