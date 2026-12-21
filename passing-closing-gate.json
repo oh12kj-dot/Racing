@@ -1,0 +1,290 @@
+{
+  "early": {
+    "baseline": {
+      "finish": 70,
+      "dnf": 1,
+      "hits": 86,
+      "deep": 173,
+      "off": 233,
+      "spin": 63,
+      "passes_clean": 31,
+      "passes_top12": 11,
+      "passes_genuine": 99,
+      "follow_pair_s": 5510.8,
+      "side_pair_s": 392.55,
+      "offset_pair_s": 4278.0,
+      "mean_active_kmh": 152.044,
+      "median_finish_s": 485.35
+    },
+    "candidate": {
+      "finish": 71,
+      "dnf": 0,
+      "hits": 71,
+      "deep": 166,
+      "off": 222,
+      "spin": 66,
+      "passes_clean": 31,
+      "passes_top12": 11,
+      "passes_genuine": 82,
+      "follow_pair_s": 4993.15,
+      "side_pair_s": 335.65,
+      "offset_pair_s": 4010.5,
+      "mean_active_kmh": 153.725,
+      "median_finish_s": 480.12
+    },
+    "paired_median_finish_delta": {
+      "1": 0.0,
+      "4": -23.85,
+      "1812594824": 0.0
+    },
+    "checks": {
+      "no loss of finishers in any tested seed": true,
+      "no net contact increase, seed increase at most two": true,
+      "no net deep departure increase, seed increase at most three": true,
+      "no average active speed loss over 1 km/h, matched pace stable per seed": true,
+      "clean and top 12 passes preserved": true,
+      "material and visible: more clean passes or sustained nearby lateral battles without more following": false
+    },
+    "passes_all": false
+  },
+  "measured": {
+    "baseline": {
+      "finish": 70,
+      "dnf": 1,
+      "hits": 86,
+      "deep": 173,
+      "off": 233,
+      "spin": 63,
+      "passes_clean": 31,
+      "passes_top12": 11,
+      "passes_genuine": 99,
+      "follow_pair_s": 5510.8,
+      "side_pair_s": 392.55,
+      "offset_pair_s": 4278.0,
+      "mean_active_kmh": 152.044,
+      "median_finish_s": 485.35
+    },
+    "candidate": {
+      "finish": 70,
+      "dnf": 1,
+      "hits": 68,
+      "deep": 171,
+      "off": 231,
+      "spin": 71,
+      "passes_clean": 31,
+      "passes_top12": 10,
+      "passes_genuine": 81,
+      "follow_pair_s": 5052.6,
+      "side_pair_s": 336.85,
+      "offset_pair_s": 4043.9,
+      "mean_active_kmh": 149.471,
+      "median_finish_s": 485.35
+    },
+    "paired_median_finish_delta": {
+      "1": 0.0,
+      "4": 50.725,
+      "1812594824": 0.0
+    },
+    "checks": {
+      "no loss of finishers in any tested seed": true,
+      "no net contact increase, seed increase at most two": true,
+      "no net deep departure increase, seed increase at most three": true,
+      "no average active speed loss over 1 km/h, matched pace stable per seed": false,
+      "clean and top 12 passes preserved": false,
+      "material and visible: more clean passes or sustained nearby lateral battles without more following": false
+    },
+    "passes_all": false
+  },
+  "longrun": {
+    "baseline": {
+      "finish": 70,
+      "dnf": 1,
+      "hits": 86,
+      "deep": 173,
+      "off": 233,
+      "spin": 63,
+      "passes_clean": 31,
+      "passes_top12": 11,
+      "passes_genuine": 99,
+      "follow_pair_s": 5510.8,
+      "side_pair_s": 392.55,
+      "offset_pair_s": 4278.0,
+      "mean_active_kmh": 152.044,
+      "median_finish_s": 485.35
+    },
+    "candidate": {
+      "finish": 68,
+      "dnf": 3,
+      "hits": 72,
+      "deep": 162,
+      "off": 220,
+      "spin": 69,
+      "passes_clean": 34,
+      "passes_top12": 10,
+      "passes_genuine": 94,
+      "follow_pair_s": 4845.95,
+      "side_pair_s": 343.85,
+      "offset_pair_s": 3910.75,
+      "mean_active_kmh": 151.141,
+      "median_finish_s": 485.35
+    },
+    "paired_median_finish_delta": {
+      "1": 0.0,
+      "4": 14.15,
+      "1812594824": 0.0
+    },
+    "checks": {
+      "no loss of finishers in any tested seed": false,
+      "no net contact increase, seed increase at most two": true,
+      "no net deep departure increase, seed increase at most three": true,
+      "no average active speed loss over 1 km/h, matched pace stable per seed": false,
+      "clean and top 12 passes preserved": false,
+      "material and visible: more clean passes or sustained nearby lateral battles without more following": true
+    },
+    "passes_all": false
+  },
+  "assess": {
+    "baseline": {
+      "finish": 70,
+      "dnf": 1,
+      "hits": 86,
+      "deep": 173,
+      "off": 233,
+      "spin": 63,
+      "passes_clean": 31,
+      "passes_top12": 11,
+      "passes_genuine": 99,
+      "follow_pair_s": 5510.8,
+      "side_pair_s": 392.55,
+      "offset_pair_s": 4278.0,
+      "mean_active_kmh": 152.044,
+      "median_finish_s": 485.35
+    },
+    "candidate": {
+      "finish": 68,
+      "dnf": 3,
+      "hits": 72,
+      "deep": 162,
+      "off": 220,
+      "spin": 69,
+      "passes_clean": 34,
+      "passes_top12": 10,
+      "passes_genuine": 94,
+      "follow_pair_s": 4845.95,
+      "side_pair_s": 343.85,
+      "offset_pair_s": 3910.75,
+      "mean_active_kmh": 151.141,
+      "median_finish_s": 485.35
+    },
+    "paired_median_finish_delta": {
+      "1": 0.0,
+      "4": 14.15,
+      "1812594824": 0.0
+    },
+    "checks": {
+      "no loss of finishers in any tested seed": false,
+      "no net contact increase, seed increase at most two": true,
+      "no net deep departure increase, seed increase at most three": true,
+      "no average active speed loss over 1 km/h, matched pace stable per seed": false,
+      "clean and top 12 passes preserved": false,
+      "material and visible: more clean passes or sustained nearby lateral battles without more following": true
+    },
+    "passes_all": false
+  },
+  "setupref": {
+    "baseline": {
+      "finish": 70,
+      "dnf": 1,
+      "hits": 86,
+      "deep": 173,
+      "off": 233,
+      "spin": 63,
+      "passes_clean": 31,
+      "passes_top12": 11,
+      "passes_genuine": 99,
+      "follow_pair_s": 5510.8,
+      "side_pair_s": 392.55,
+      "offset_pair_s": 4278.0,
+      "mean_active_kmh": 152.044,
+      "median_finish_s": 485.35
+    },
+    "candidate": {
+      "finish": 67,
+      "dnf": 2,
+      "hits": 74,
+      "deep": 180,
+      "off": 257,
+      "spin": 81,
+      "passes_clean": 29,
+      "passes_top12": 11,
+      "passes_genuine": 95,
+      "follow_pair_s": 3923.65,
+      "side_pair_s": 348.35,
+      "offset_pair_s": 3795.6,
+      "mean_active_kmh": 147.372,
+      "median_finish_s": 481.45
+    },
+    "paired_median_finish_delta": {
+      "1": -12.45,
+      "4": -19.125,
+      "1812594824": 117.0
+    },
+    "checks": {
+      "no loss of finishers in any tested seed": false,
+      "no net contact increase, seed increase at most two": true,
+      "no net deep departure increase, seed increase at most three": false,
+      "no average active speed loss over 1 km/h, matched pace stable per seed": false,
+      "clean and top 12 passes preserved": false,
+      "material and visible: more clean passes or sustained nearby lateral battles without more following": false
+    },
+    "passes_all": false
+  },
+  "pursuitclosing": {
+    "baseline": {
+      "finish": 70,
+      "dnf": 1,
+      "hits": 86,
+      "deep": 173,
+      "off": 233,
+      "spin": 63,
+      "passes_clean": 31,
+      "passes_top12": 11,
+      "passes_genuine": 99,
+      "follow_pair_s": 5510.8,
+      "side_pair_s": 392.55,
+      "offset_pair_s": 4278.0,
+      "mean_active_kmh": 152.044,
+      "median_finish_s": 485.35
+    },
+    "candidate": {
+      "finish": 69,
+      "dnf": 2,
+      "hits": 91,
+      "deep": 169,
+      "off": 238,
+      "spin": 53,
+      "passes_clean": 32,
+      "passes_top12": 13,
+      "passes_genuine": 104,
+      "follow_pair_s": 5492.35,
+      "side_pair_s": 399.95,
+      "offset_pair_s": 4396.05,
+      "mean_active_kmh": 145.621,
+      "median_finish_s": 499.45
+    },
+    "paired_median_finish_delta": {
+      "1": -0.75,
+      "4": 0.0,
+      "1812594824": 72.0
+    },
+    "checks": {
+      "no loss of finishers in any tested seed": false,
+      "no net contact increase, seed increase at most two": false,
+      "no net deep departure increase, seed increase at most three": true,
+      "no average active speed loss over 1 km/h, matched pace stable per seed": false,
+      "clean and top 12 passes preserved": true,
+      "material and visible: more clean passes or sustained nearby lateral battles without more following": false
+    },
+    "passes_all": false
+  }
+}

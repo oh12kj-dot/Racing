@@ -1,0 +1,24 @@
+diff --git a/crates/sim-driver/src/engagement.rs b/crates/sim-driver/src/engagement.rs
+index 006c2266..7579fa1f 100644
+--- a/crates/sim-driver/src/engagement.rs
++++ b/crates/sim-driver/src/engagement.rs
+@@ -1998,9 +1998,19 @@ impl EngagementMachine {
+         }
+         // Overtaking v2 6.21 P: with the live switch a straight commit pulls out late, only with
+         // the next braking point within `T_PULL_S`.
++        // Earlier pull-out is only warranted on a true run with time to get entirely
++        // past before braking. Keep the existing geometry, traffic and bailout gates.
++        let early_straight = straight_ok && !ahead.in_zone && ahead.start.is_some_and(|d| {
++            let t = d / v.max(1.0);
++            let run = closing_05.unwrap_or(0.0);
++            t <= 6.0
++                && run >= 2.5
++                && gap + 2.0 * (opp.half_length + env.ego_half_length) + 2.0 <= run * (t - 0.4)
++        });
+         if self.live_abort
+             && dive.is_none()
+             && !loss
++            && !early_straight
+             && ahead.start.is_none_or(|d| d > v * T_PULL_S)
+         {
+             self.decision = "commit_window";

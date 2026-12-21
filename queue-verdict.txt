@@ -1,0 +1,28 @@
+installed gate {"finish": 23, "dnf": 0, "deep": 44, "off": 68, "spin": 23, "hits": 32, "median": 563.85, "passes": 6, "passes_genuine": 37, "passes_clean": 14, "passes_top12": 4, "mean_active_kmh": 132.768, "follow_events": 384.0, "follow_pair_s": 1601.4000000000005, "side_events": 59.0, "side_pair_s": 115.85, "offset_events": 792.0, "offset_pair_s": 1392.3000000000004}
+installed 501.65 active 21 stops 0 blocker 1876.592 26.573 0.0 0.0
+installed 517 active 21 stops 0 blocker 2282.856 46.667 0.0 0.0
+installed 525 active 21 stops 0 blocker 2692.702 61.555 0.0 0.0
+installed 545 active 20 stops 0 blocker 3394.404 26.462 0.0 0.0
+installed 575 active 10 stops 1 blocker 234.762 11.639 0.0 0.0
+installed 600 active 1 stops 1 blocker 1517.142 34.997 0.0 0.0
+installed 630 active 1 stops 1 blocker 3017.364 69.024 0.0 0.0
+installed 660 active 1 stops 1 blocker 72.286 43.084 0.0 0.0
+settled gate {"finish": 1, "dnf": 0, "deep": 40, "off": 67, "spin": 65, "hits": 30, "median": 501.65, "passes": 5, "passes_genuine": 22, "passes_clean": 9, "passes_top12": 4, "mean_active_kmh": 94.503, "follow_events": 312.0, "follow_pair_s": 1247.6499999999999, "side_events": 39.0, "side_pair_s": 81.95, "offset_events": 617.0, "offset_pair_s": 1093.8500000000001}
+settled 501.65 active 23 stops 12 blocker 2562.748 -0.0 0.0 0.0
+settled 517 active 23 stops 12 blocker 2562.748 -0.0 0.0 0.0
+settled 525 active 23 stops 12 blocker 2562.748 0.0 0.0 0.0
+settled 545 active 23 stops 16 blocker 2562.748 0.0 0.0 0.0
+settled 575 active 23 stops 16 blocker 2562.748 0.0 0.0 0.0
+settled 600 active 23 stops 21 blocker 2562.748 -0.0 0.0 0.0
+settled 630 active 23 stops 21 blocker 2562.748 0.0 0.0 0.0
+settled 660 active 23 stops 22 blocker 2562.748 0.0 0.0 0.0
+queuesettled gate {"finish": 1, "dnf": 1, "deep": 41, "off": 68, "spin": 65, "hits": 49, "median": 501.65, "passes": 5, "passes_genuine": 29, "passes_clean": 9, "passes_top12": 4, "mean_active_kmh": 97.883, "follow_events": 322.0, "follow_pair_s": 1297.8499999999997, "side_events": 42.0, "side_pair_s": 85.05000000000001, "offset_events": 631.0, "offset_pair_s": 1112.2500000000005}
+queuesettled 501.65 active 23 stops 12 blocker 2562.748 -0.0 0.0 0.0
+queuesettled 517 active 23 stops 12 blocker 2562.748 -0.0 0.0 0.0
+queuesettled 525 active 22 stops 11 blocker 2562.747 0.0 1.0 3.0
+queuesettled 545 active 22 stops 15 blocker 2562.747 0.0 1.0 3.0
+queuesettled 575 active 22 stops 15 blocker 2562.747 0.0 1.0 3.0
+queuesettled 600 active 22 stops 20 blocker 2562.747 -0.0 1.0 3.0
+queuesettled 630 active 22 stops 20 blocker 2562.747 0.0 1.0 3.0
+queuesettled 660 active 22 stops 0 blocker 2562.742 0.0 2.0 3.0
+queuesettled first retirement of 12 517.05 2562.7477 -0.19657 3.0
