@@ -59,7 +59,7 @@ APP1 の G0〜M5 は合格（2026-12-08、[結果](docs/app1-results.md)、ブ�
 
 直線ノット固定（dc5ac41e）で T3 の仕掛けが 211→0、T2 の接触が 26→57 になった（[記録](docs/overtaking-v3-realistic.md#t3-set-up-recovery-d1-f1-setup_apex_end-d3-2026-12-10)）。BP1 は前提が消えたため保留。
 - [x] D1: T3 の原因（制動区間の途中のこぶで落差が 22.8 < 25）。F1（`SETUP_APEX_END`、既定オフ）は T3 の setups 0→76。行 1（≥158）は不合格 1 回目。
-- [ ] 次（Opus 登録済みの計画、`gf/t3t2_registered.txt`）: T2/T3 共通の「後車が前車に近づきすぎる」（窓で車間 4.7 m、旧 14.2 m）の帰属（D2/D4）、`heavy_drop` 14 % の判別、`offset_insufficient`（101/148）の直接計測。行 1 は緩めない。
+- [ ] 次（Opus 登録済みの計画、`gf/t3t2_registered.txt`。このファイルは git に無く、KJPC の作業フォルダにだけある可能性がある（監査 2026-12-21））: T2/T3 共通の「後車が前車に近づきすぎる」（窓で車間 4.7 m、旧 14.2 m）の帰属（D2/D4）、`heavy_drop` 14 % の判別、`offset_insufficient`（101/148）の直接計測。行 1 は緩めない。
 
 ## 後で
 
