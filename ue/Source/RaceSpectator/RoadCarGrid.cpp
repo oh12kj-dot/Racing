@@ -38,6 +38,55 @@ namespace RoadArt
         Oval(.22*HalfW,.83*HalfH,0.,.39,.41,Bright);
     }
 
+    template<class Seat>
+    static void SupraRearLettering(FMesh& M, Seat Surface)
+    {
+        const auto Stroke=[&](double W,double H,double Depth,double Radius,FColor Colour,
+                              std::initializer_list<FVector2D> Points)
+        {
+            auto P=Points.begin();
+            for(auto Next=P+1;Next!=Points.end();++P,++Next)
+                M.Rod(Surface(W+P->X,H+P->Y)-Depth*X,
+                      Surface(W+Next->X,H+Next->Y)-Depth*X,Radius,Colour,6);
+        };
+        // The factory wordmark is one italic script, with a long leading S
+        // and connected lowercase letters. Trace the centres of the strokes.
+        for(bool Edge:{true,false})
+        {
+            const auto Script=[&](std::initializer_list<FVector2D> Points)
+            {
+                Stroke(0.,-5.4,Edge?.30:.53,Edge?.39:.24,Edge?Black:Bright,Points);
+            };
+            Script({{-5.7,1.42},{-7.6,1.78},{-9.3,1.82},{-9.2,1.47},{-7.1,.82},
+                    {-5.7,.12},{-5.6,-.40},{-6.6,-.73},{-8.9,-.76},{-11.35,-.58}});
+            Script({{-4.5,.60},{-5.0,-.20},{-4.77,-.53},{-4.14,-.65},{-3.37,-.41},
+                    {-2.49,.62},{-2.75,-.23},{-2.53,-.60},{-1.95,-.64},{-.98,.03}});
+            Script({{-.37,.67},{-.92,-.22},{-1.02,-1.24},{-.72,-2.0}});
+            Script({{-.86,-.26},{.44,.54},{1.54,.72},{2.25,.59},{2.0,.17},
+                    {1.13,-.36},{.24,-.61},{-.53,-.46},{-.86,-.26}});
+            Script({{2.51,-.57},{2.99,.14},{3.77,.72},{3.25,.04},{4.21,.52},
+                    {5.03,.60},{5.49,.83}});
+            Script({{7.51,.68},{6.85,.80},{5.84,.36},{5.12,-.22},{5.20,-.49},
+                    {6.07,-.57},{7.32,-.21},{8.02,.45},{7.51,.68}});
+            Script({{8.16,.63},{7.94,.05},{7.87,-.43},{8.75,-.62},{10.0,-.59},{11.36,-.48}});
+        }
+
+        constexpr double W=42.,H=-25.;
+        const auto Field=[&](double Left,double Right,double Height,double Lean,double Depth,FColor Colour)
+        {
+            M.Patch(2,2,[&](int J,int K){
+                return Surface(W+(K?Right:Left)+Lean*(J-.5),H+(J-.5)*Height)-Depth*X;
+            },Colour,true);
+        };
+        Field(-3.6,3.6,3.8,1.28,.24,Steel);
+        Field(-3.36,0.,3.34,1.14,.39,Black);
+        Field(0.,3.36,3.34,1.14,.39,FColor(186,18,21,118));
+        Stroke(W,H,.57,.18,Bright,{{-.54,.92},{-2.17,.92},{-2.63,-.83},
+            {-1.18,-.83},{-.96,-.04},{-1.79,-.04}});
+        Stroke(W,H,.57,.18,Bright,{{.24,-.91},{.75,.92},{2.47,.92},
+            {2.35,.14},{.58,.14},{1.97,-.91}});
+    }
+
     #include "RoadSectionLines.h"
     struct FShape
     {
@@ -2162,17 +2211,29 @@ namespace RoadArt
                     const double Cut=.75+.056*Ease((U-.067)/.278);
                     return At(U*S,Cut+.0051*J,-.28);
                 },Hide);
-                const double BadgeHeight=At(0.,.75,0.).Z+8.5;
-                SupraToyotaBadge(M,[&](double W,double H){
-                    double Low=.70,High=.98;
-                    for(int I=0;I<12;++I)
+                const double HatchLine=At(0.,.75,0.).Z;
+                const auto BadgeSurface=[&](double W,double H){
+                    double Bottom=.15,Top=.98;
+                    FVector Seat;
+                    for(int I=0;I<14;++I)
                     {
-                        const double V=(Low+High)*.5;
-                        if(At(W/86.,V,0.).Z<BadgeHeight+H) Low=V;
-                        else High=V;
+                        const double V=(Bottom+Top)*.5;
+                        double Left=-.8,Right=.8;
+                        for(int J=0;J<14;++J)
+                        {
+                            const double U=(Left+Right)*.5;
+                            Seat=At(U,V,0.);
+                            if(Seat.Y<W) Left=U;
+                            else Right=U;
+                        }
+                        if(Seat.Z<HatchLine+H) Bottom=V;
+                        else Top=V;
                     }
-                    return At(W/86.,(Low+High)*.5,0.);
-                },-1.,12.4,7.0);
+                    return Seat;
+                };
+                SupraToyotaBadge(M,[&](double W,double H){return BadgeSurface(W,H+8.5);},
+                    -1.,12.4,7.0);
+                SupraRearLettering(M,BadgeSurface);
             }
             if(Id==1) {
                 // RZ34: horizontal lower hatch seal turns up at the
