@@ -792,6 +792,10 @@ pub(crate) fn assess_with_fix(
         out.worst_case = WorstCase::ALL;
     }
     let mut lead_ds = f64::INFINITY;
+    // A compressed line can have two measured braking events while the
+    // ordinary expected trajectories still permit pace. Record only the
+    // two nearest visibly aligned braking bodies after ordinary admission.
+    let mut chain = [None::<(f64, f64, f64, f64, u32)>; 2];
     for c in cars {
         if let (Some(req), Some(p)) = (conflict, pred) {
             // The latched opponent of an armed committed pass, in path or not. A car that is
@@ -843,6 +847,27 @@ pub(crate) fn assess_with_fix(
         if !(in_path || overlapping || braking_on_route || road_closure) {
             continue;
         }
+        if pair.is_none() && conflict.is_none() && fix.delay_s.is_some()
+            && in_path && overlapping && c.s_dot > 0.0 && gap_b > 0.0
+            && c.ds > 0.0 && c.yaw_rel.abs() < 0.18
+            && fix.geom_ego_yaw.is_some_and(|yaw| yaw.abs() < 0.18)
+            && (c.t - ctx.ego_t).abs() < 0.5 * (ctx.ego_half_width + c.half_width)
+            && (c.t - ctx.predicted_ego_t(c.ds)).abs() < 0.5 * (ctx.ego_half_width + c.half_width)
+            && v - c.s_dot > 3.0
+        {
+            if let Some(p) = pred.filter(|p| !p.model.is_anomalous(c.id)) {
+                let d = p.model.decel(c.id);
+                if d > LOOK_REF_DECEL_MPS2.max(a_brake * 0.65) {
+                    let obs = Some((c.ds, c.s_dot, gap_b, d, c.id));
+                    if chain[0].is_none_or(|other| c.ds < other.0) {
+                        chain[1] = chain[0];
+                        chain[0] = obs;
+                    } else if chain[1].is_none_or(|other| c.ds < other.0) {
+                        chain[1] = obs;
+                    }
+                }
+            }
+        }
         let bound = match pred {
             Some(p) if !p.model.is_anomalous(c.id) => {
                 let paired = pair.filter(|q| q.opp_id == c.id).map(|q| q.expect);
@@ -884,6 +909,20 @@ pub(crate) fn assess_with_fix(
                 ds: c.ds,
                 speed: c.s_dot.max(0.0),
             });
+        }
+    }
+    if let [Some((_, vc, gap, decel, id)), Some((_, front_v, _, _, _))] = chain {
+        // Use the observed nearer braking only when both cars are slowing
+        // in the same path and a response would compress its actual gap.
+        let dt = tau.min(vc / decel);
+        let compressed_gap = gap - (v - vc) * dt - 0.5 * decel * dt * dt;
+        if out.v_safe >= v && front_v < vc && decel * dt >= v - vc
+            && compressed_gap <= D0_M + v * tau {
+            let bound = safe_speed((vc - decel * dt).max(0.0), compressed_gap, v, a_brake, tau);
+            if bound < out.v_safe {
+                out.v_safe = bound;
+                out.v_safe_car = Some(id);
+            }
         }
     }
     out
