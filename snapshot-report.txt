@@ -1,0 +1,76 @@
+snapshot
+PENDING formula-dry-1812594824.log
+ SLOW {'car': '9', 'lap': '4', 'service': '210', 'wait': '792', 'total': '1002', 'forced': 'false', 'outcome': 'Some(Served)', 'file': 'formula-dry-1812594824', 'entry': '17727', 'roll': '19923', 'zoneout': '20867', 'actual_stop': '1007', 'zone_time': '3140'} holdticks: 791 0 sole {'gates': 791, 'all_over40': 86}
+  by ('12', 'Released') ticks 119 t 19126 19244 ds -22.97 4.90 lateral 15.09 15.02 target -45.00 v 9.87 15.86
+  by ('15', 'Released') ticks 263 t 19126 19388 ds -61.11 4.95 lateral 15.05 15.00 target -90.00 v 13.83 15.85
+  by ('18', 'Released') ticks 302 t 19184 19485 ds -70.91 4.82 lateral 15.03 15.00 target -135.00 v 15.86 15.85
+  by ('24', 'Released') ticks 303 t 19410 19712 ds -70.83 5.00 lateral 15.02 15.01 target -225.00 v 15.86 15.82
+  by ('21', 'Released') ticks 302 t 19615 19916 ds -70.84 4.89 lateral 15.03 15.00 target -180.00 v 15.86 15.85
+ GLOBAL upstream {'all': 1354, 'sole': 0}
+ GLOBAL over40 {'all': 1354, 'sole': 180}
+PENDING formula-dry-42.log
+ SLOW {'car': '19', 'lap': '3', 'service': '209', 'wait': '329', 'total': '538', 'forced': 'false', 'outcome': 'Some(Served)', 'file': 'formula-dry-42', 'entry': '14707', 'roll': '15875', 'zoneout': '17401', 'actual_stop': '543', 'zone_time': '2694'} holdticks: 328 0 sole {'gates': 328, 'all_over40': 84}
+  by ('22', 'Released') ticks 73 t 15541 15613 ds -13.76 4.99 lateral 15.07 15.00 target -45.00 v 13.93 15.86
+  by ('16', 'Called') ticks 288 t 15581 15868 ds -70.89 4.90 lateral 14.99 15.00 target 45.00 v 15.86 15.17
+ GLOBAL upstream {'all': 660, 'sole': 0}
+ GLOBAL over40 {'all': 660, 'sole': 84}
+PENDING gt3-dry-1812594824.log
+ SLOW {'car': '17', 'lap': '3', 'service': '610', 'wait': '565', 'total': '1175', 'forced': 'false', 'outcome': 'Some(Served)', 'file': 'gt3-dry-1812594824', 'entry': '16533', 'roll': '18962', 'zoneout': '19832', 'actual_stop': '1182', 'zone_time': '3299'} holdticks: 564 0 sole {'gates': 564, 'all_over40': 29}
+  by ('7', 'Released') ticks 13 t 18390 18402 ds 1.77 4.94 lateral 14.97 14.97 target -150.00 v 15.85 15.85
+  by ('8', 'Released') ticks 183 t 18390 18572 ds -43.28 4.81 lateral 15.02 15.00 target -135.00 v 15.83 15.83
+  by ('11', 'Released') ticks 264 t 18509 18772 ds -62.82 4.87 lateral 15.17 15.00 target -90.00 v 14.02 15.83
+  by ('14', 'Released') ticks 236 t 18718 18953 ds -39.90 4.80 lateral 18.99 14.99 target -45.00 v 7.35 15.83
+ GLOBAL upstream {'all': 6390, 'sole': 0}
+ GLOBAL over40 {'all': 6390, 'sole': 170}
+PENDING gt3-dry-3.log
+ SLOW {'car': '4', 'lap': '3', 'service': '632', 'wait': '946', 'total': '1578', 'forced': 'false', 'outcome': 'Some(Served)', 'file': 'gt3-dry-3', 'entry': '15591', 'roll': '17641', 'zoneout': '19275', 'actual_stop': '1584', 'zone_time': '3684'} holdticks: 945 0 sole {'gates': 945, 'all_over40': 138}
+  by ('10', 'Called') ticks 84 t 16689 16772 ds -17.08 4.84 lateral 15.00 15.00 target 90.00 v 15.85 15.85
+  by ('13', 'Called') ticks 145 t 16689 16833 ds -32.71 4.99 lateral 15.00 15.00 target 135.00 v 15.70 15.71
+  by ('16', 'Called') ticks 288 t 16799 17086 ds -70.96 4.84 lateral 15.00 15.01 target 180.00 v 15.85 15.85
+  by ('19', 'Called') ticks 288 t 16930 17217 ds -70.90 4.94 lateral 14.99 14.98 target 225.00 v 15.86 15.86
+  by ('1', 'Released') ticks 239 t 17170 17408 ds -39.91 4.99 lateral 18.93 15.00 target -45.00 v 7.03 15.86
+  by ('22', 'Called') ticks 288 t 17346 17633 ds -70.91 4.89 lateral 15.00 15.00 target 270.00 v 15.85 15.85
+ GLOBAL upstream {'all': 11374, 'sole': 0}
+ GLOBAL over40 {'all': 11374, 'sole': 915}
+PENDING gt3-dry-42.log
+ SLOW {'car': '13', 'lap': '3', 'service': '627', 'wait': '798', 'total': '1425', 'forced': 'false', 'outcome': 'Some(Served)', 'file': 'gt3-dry-42', 'entry': '16336', 'roll': '18771', 'zoneout': '19873', 'actual_stop': '1430', 'zone_time': '3537'} holdticks: 797 0 sole {'gates': 797, 'all_over40': 24}
+  by ('3', 'Released') ticks 220 t 17968 18187 ds -49.36 4.97 lateral 15.01 15.10 target -150.00 v 15.86 15.85
+  by ('22', 'Called') ticks 20 t 17968 17987 ds 0.43 4.87 lateral 15.10 15.11 target 135.00 v 15.81 15.82
+  by ('4', 'Released') ticks 301 t 18073 18373 ds -70.74 4.94 lateral 15.01 15.09 target -135.00 v 15.85 15.84
+  by ('7', 'Released') ticks 266 t 18298 18563 ds -61.01 4.89 lateral 15.10 15.08 target -90.00 v 13.44 15.85
+  by ('10', 'Released') ticks 252 t 18513 18764 ds -39.94 4.92 lateral 18.91 15.09 target -45.00 v 6.40 15.84
+ SLOW {'car': '9', 'lap': '4', 'service': '607', 'wait': '813', 'total': '1420', 'forced': 'false', 'outcome': 'Some(Served)', 'file': 'gt3-dry-42', 'entry': '21182', 'roll': '23362', 'zoneout': '24714', 'actual_stop': '1426', 'zone_time': '3532'} holdticks: 812 0 sole {'gates': 812, 'all_over40': 42, 'all_in_working_side': 72}
+  by ('20', 'Called') ticks 188 t 22543 22730 ds -44.49 4.79 lateral 15.00 14.99 target 165.00 v 15.79 15.83
+  by ('23', 'Called') ticks 263 t 22543 22805 ds -64.27 4.88 lateral 15.00 15.00 target 210.00 v 15.83 15.83
+  by ('2', 'Released') ticks 290 t 22702 22991 ds -71.39 4.90 lateral 15.15 15.00 target -105.00 v 15.95 15.83
+  by ('5', 'Released') ticks 206 t 22980 23185 ds -43.24 4.94 lateral 15.35 15.01 target -60.00 v 9.10 15.83
+  by ('8', 'Released') ticks 226 t 23129 23354 ds -15.14 4.99 lateral 19.89 15.02 target -15.00 v 0.00 9.88
+ GLOBAL upstream {'all': 12229, 'sole': 0}
+ GLOBAL over40 {'all': 12229, 'sole': 912}
+PENDING gt3-wet-42.log
+ SLOW {'car': '19', 'lap': '3', 'service': '647', 'wait': '905', 'total': '1552', 'forced': 'false', 'outcome': 'Some(Served)', 'file': 'gt3-wet-42', 'entry': '18375', 'roll': '21268', 'zoneout': '22044', 'actual_stop': '1558', 'zone_time': '3669'} holdticks: 904 0 sole {'gates': 904, 'all_over40': 112, 'all_in_working_side': 17}
+  by ('3', 'Released') ticks 29 t 20357 20385 ds -2.36 4.95 lateral 15.00 15.00 target -240.00 v 15.70 15.64
+  by ('4', 'Released') ticks 202 t 20357 20558 ds -48.16 4.91 lateral 14.99 15.00 target -225.00 v 15.84 15.84
+  by ('10', 'Released') ticks 288 t 20503 20790 ds -70.93 4.90 lateral 15.04 15.00 target -135.00 v 15.84 15.84
+  by ('13', 'Released') ticks 250 t 20760 21009 ds -60.37 4.84 lateral 15.06 15.00 target -90.00 v 13.40 15.85
+  by ('16', 'Released') ticks 251 t 21010 21260 ds -39.98 4.77 lateral 18.94 15.02 target -45.00 v 5.05 15.83
+ GLOBAL upstream {'all': 9996, 'sole': 0}
+ GLOBAL over40 {'all': 9996, 'sole': 683}
+formula-dry 48
+service 48 3.183 3.4 3.617 3.7 under1 0 over5 0 over10 0 over15 0
+wait 48 0.017 0.017 4.417 13.2 under1 41 over5 2 over10 1 over15 0
+total 48 3.2 3.433 8.017 16.7 under1 0 over5 6 over10 1 over15 1
+actual_stop 45 3.283 3.517 8.1 16.783 under1 0 over5 5 over10 1 over15 1
+zone_time 45 38.217 38.917 43.367 52.333 under1 0 over5 45 over10 45 over15 45
+gt3-dry 72
+service 72 9.55 10.458 11.367 11.5 under1 0 over5 72 over10 57 over15 0
+wait 72 0.017 7.008 13.55 15.767 under1 9 over5 49 over10 17 over15 1
+total 72 10.167 18.017 23.75 26.3 under1 0 over5 72 over10 72 over15 53
+actual_stop 72 10.267 18.117 23.833 26.4 under1 0 over5 72 over10 72 over15 54
+zone_time 72 45.3 53.1 59.017 61.4 under1 0 over5 72 over10 72 over15 72
+gt3-wet 24
+service 24 9.633 10.425 11.317 11.433 under1 0 over5 24 over10 17 over15 0
+wait 24 0.5 6.258 13.55 15.083 under1 2 over5 17 over10 8 over15 1
+total 24 11.05 17.05 23.933 25.867 under1 0 over5 24 over10 24 over15 17
+actual_stop 24 11.167 17.158 24.017 25.967 under1 0 over5 24 over10 24 over15 17
+zone_time 24 46.45 53.3 59.533 61.15 under1 0 over5 24 over10 24 over15 24

@@ -36,6 +36,7 @@ fn gt3_pit_timing_matrix() {
     s.configure_venue_walls(venue).unwrap();
     let mut mark = [(0, 0, 0); CARS]; // on-mark, service-complete, released
     let mut pit_contact_ticks = 0;
+    let mut gate = [(0, 0, 0); CARS]; // speed zone entry, initial motion, speed zone exit
     let mut nan = 0;
     for _ in 0..65_000 {
         s.step(1);
@@ -44,6 +45,15 @@ fn gt3_pit_timing_matrix() {
         let mut contact = false;
         for (i, e) in s.world.vehicles().iter().enumerate() {
             let m = &mut mark[i];
+            let g = &mut gate[i];
+            if g.0 == 0 {g.0 = ctl.zone_entered_tick(i).unwrap_or(0);}
+            if g.1 == 0 && m.2 > 0 && e.vehicle.state().forward_speed() > 0.1 {
+                g.1 = tick;
+            }
+            if g.2 == 0 && g.1 > 0 && e.coord.s > 120.0 && e.coord.s < 400.0 {
+                g.2 = tick;
+                println!("TRANSIT car={} entry={} roll={} zoneout={} actual_stop={} zone_time={}", i+1,g.0,g.1,g.2,g.1-m.0,g.2-g.0);
+            }
             if m.0 == 0 && ctl.stationary_s(i) > 0. {
                 m.0 = tick;
             }

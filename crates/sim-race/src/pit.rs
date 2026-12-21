@@ -453,6 +453,27 @@ impl PitControl {
                     let deadline = car.zone_entered.is_some_and(|z| {
                         (tick - z).saturating_sub(held_since_zone) as f64 >= STOP_DEADLINE_S * per_s
                     });
+                    if stopped && in_box && service_done && std::env::var_os("PIT_AUDIT").is_some() {
+                        if !waited {
+                            println!("MINHOLD tick={tick} car={}", i + 1);
+                        } else if !self.lane_clear(i, tick, cars) {
+                            let (box_s, _) = self.box_of(i);
+                            for (j, o) in cars.iter().enumerate() {
+                                if j == i || o.retired { continue; }
+                                let d = (o.s - box_s + 0.5*self.length).rem_euclid(self.length) - 0.5*self.length;
+                                let band = o.t >= self.def.lane_t - RELEASE_LANE_HALF_M && o.t <= self.def.box_t + self.def.bay_half_width;
+                                let reserved = self.cars[j].state == PitState::Released && self.cars[j].released_tick.is_some_and(|r| tick-r<=RELEASED_ROLLING_TICKS);
+                                let moving = o.speed > STOPPED_MPS;
+                                let rear = if self.anticipate_fast_lane { RELEASE_BEHIND_M.max(o.speed.min(self.def.limit_mps)*4.1+6.0) } else { RELEASE_BEHIND_M };
+                                if band && (moving || reserved) && d >= -rear && d <= RELEASE_AHEAD_M {
+                                    let (other_s, _) = self.box_of(j);
+                                    let box_rel = (other_s - box_s + 0.5*self.length).rem_euclid(self.length) - 0.5*self.length;
+                                    let until_own = box_rel - d;
+                                    println!("BLOCK tick={tick} car={} by={} phase={:?} ds={d:.2} t={:.2} v={:.2} rear={rear:.2} target={box_rel:.2} until_own={until_own:.2} reserveonly={}", i+1,j+1,self.cars[j].state,o.t,o.speed,!moving);
+                                }
+                            }
+                        }
+                    }
                     if stopped && in_box && service_done && waited && self.lane_clear(i, tick, cars)
                     {
                         self.release(i, tick, c.s, served(class));
@@ -821,6 +842,32 @@ mod tests {
         c
     }
 
+    #[test]
+    fn pit_audit_working_side_approach_and_fast_lane_are_equally_held() {
+        let mut p = called(5);
+        p.set_fast_lane_release_forecast(true);
+        let (s, _) = p.box_of(4);
+        let (other_s, _) = p.box_of(2);
+        assert!((s - other_s - 30.0).abs() < 0.001);
+        let ego=car(3,s,20.0,0.0,1);
+        let fast_lane=car(3,other_s-14.0,15.0,2.0,0);
+        let turning_into_own=car(3,other_s-2.0,19.6,2.0,0);
+        let mut rows=vec![ego;5];
+        rows[0].retired=true;
+        rows[1].retired=true;
+        rows[3].retired=true;
+        rows[2]=fast_lane;
+        // Just beyond the fixed rear gap, both examples are clear at 2 m/s.
+        assert!(p.lane_clear(4, 0, &rows));
+        rows[2].s=s-32.0;
+        assert!(!p.lane_clear(4,0,&rows));
+        rows[2]=turning_into_own;
+        rows[2].s=s-32.0;
+        // Same hold at the working-side edge even though the other box is upstream.
+        assert!(!p.lane_clear(4,0,&rows));
+        rows[2].speed=0.0;
+        assert!(p.lane_clear(4,0,&rows));
+    }
     #[test]
     fn fast_lane_release_considers_the_trailing_cars_arrival_time() {
         let mut p = ctl(2, 3);
