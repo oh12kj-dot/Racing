@@ -341,3 +341,9 @@ Design Contractと今回の差分を照合。形状の変更はSupraの描画分
 自己点検で、今回の車体変更はSupraの分岐、点灯確認はRoad Sport固定撮影の選択車に限定されていることを確認した。既存の灯火メッシュと材質スロット、ブレーキ判定、Rust、諸元、ホイール・サスペンション・室内の位置に変更なし。未解決の前外装と後窓の透過、正式な校正・外形採点が残るため、完成判定は保留。既知の `paired_handover_keeps_a_real_shoulder_open` を単独で再実行し、車両6のtick 1245で同じ接触を再現した。検証用Shippingは配布先に反映していない。
 
 Unrealの実行・撮影を終えてから `cargo test --locked --release -j 3` を実行。前回の全体実行で失敗した性能テストは通過。終了コード101は既知の `paired_handover_keeps_a_real_shoulder_open`（車両6、tick 1245）による。ログは `target/car-references/supra/cargo-test-release-exterior-finish.log`。失敗の受け入れやテスト変更は行っていない。
+
+### KJによる外装の受け入れとデスクトップ反映
+
+KJの指示で、記録した形状の残差を残したままSupraの今回の外装作業を完了扱いとした。許容誤差は維持し、形状の正式な合格を意味しない。デスクトップに入っていた `4d4ebcc3` を起点に、別作業ツリーで、受け入れた外装と撮影に関わるUnrealの5ファイルを統合した。競合した外装は受け入れ済みの溝、くぼみ、ダックテールを採用し、現行版のフロントガラス周囲の黒い縁を維持した。
+
+Shippingの描画実行ファイルを再ビルドし、現行版の調理済みデータとレース計算DLLを使用。前・側・点灯した背面、Road Sportメニューからの5周・13車種24台を隔離したパッケージで確認した。既存のショートカットから `dist/RaceSpectator` の更新後の実行ファイルが開き、ウィンドウが応答した。配布元 `9badf3b6`、既存のDLLとリンクのハッシュは保持。ビルド・実行ログは `target/supra-build-tmp/supra-desktop-native-build.log`、`supra-desktop-qa.log`、`supra-desktop-install.log`。この統合に対するRustの全体テストは未実施。

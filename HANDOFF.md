@@ -2,6 +2,7 @@
 
 ## Road Sport 実車写真による再構築（2026-12-21）
 
+- KJ が残差のあるSupra外装をいったん完了として受け入れ、デスクトップ反映を指示。現行デスクトップ版 `4d4ebcc3` を土台に描画の5ファイルを統合し、`9badf3b6` を `dist/RaceSpectator` に反映した。既存ショートカットのリンク先・引数、既存 `sim_ffi.dll`、調理済みコンテンツを保持。KJPCのShippingでSupraの前・側・点灯した背面、Road Sportの5周・13車種24台を確認し、差し替え後に実デスクトップショートカットから起動と応答を確認した。復旧用ファイルと検証受領書は `build/supra-desktop-4d4ebcc3/deployment/`。順番上の次の対象は日産 Z（RZ34、米国仕様 Z Performance、2023〜2024年型・6速MT）。次車種への変更は未着手。
 - 現行Supra外装候補は `765fe915`（今回の開始 `4e584b3d`、作業開始時の未コミット変更なし）。実車のように外下側へ広がるテールランプと太い導光帯、内側線の分離、ドア下端の4 mm溝と後部の曲面、中央灯上の透明部品、ディフューザー中央の絞り、Cピラーと後窓の境界を変更した。Shipping `target/app1/package_Shipping_f33f682a3c984b8994e20ed92dc84492/Windows` を起動して、正面・側面・背面の消灯／点灯・斜め前・斜め後と、Road Sportの5周、13車種24台を確認。比較は `target/car-references/supra/overlays/supra-exterior-finish-four-views.jpg`、`supra-tail-and-backlight-review.jpg`。配布・push・マージなし。
 - 留保a05は前輪の舵角も含めてリム・ハブから逆算し、中央候補のリム側p90を0.489%まで改善。車体の5点は中央値1.06%、p90 1.61%で基準0.6%、1.2%を超過。写真の縮尺・留保の正式合格、後窓の光学的な外観、前外装の残差は未解決で、外装全体は未完。再開時はa05を形状合わせに使わず、まず指定正面と同年式8ATの写真で前バンパー・吸気口・前照灯外周の差を特定する。凍結範囲の変更なし。release全体と単独の接触テストで、既知の車両6・tick 1245の失敗を再現。前回の性能テスト失敗は今回のrelease全体では通過。
 - ひとつ前のモデル候補6adfe804（作業開始9dbbfeae）では、撮影の位置適用順を直し、固定露出と中立背景の専用スタジオでKJPC Editorの正面・側面・背面・斜め前を撮影。前後のトヨタ、背面のSupraとGRのバッジ、左右吸気口上段の格子、側面ロッカーの黒い外装、なだらかなダックテール、前フェンダーの化粧インサートのくぼみを実装。比較は `target/car-references/supra/overlays/supra-studio-all-views.jpg` と `supra-ducktail-and-fender-before-after.jpg`。部品別の照合、撮影条件、ロゴ、曲率、くぼみの確認を作業用プロンプトにも反映。
