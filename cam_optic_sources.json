@@ -1,0 +1,11 @@
+{
+  "stock": {
+    "qa": "d42fd64992b7bdd622f175ae6fec656a4ca5e0ea",
+    "production": "51b86df1c20ba815dfc16c53beb19e473e8f8970"
+  },
+  "candidate": {
+    "qa": "f6b0714c27da1835a298a692435ecbce1c84eeec",
+    "production": "8974ac8687786e134f57de96fcf5202ab2b722e1"
+  },
+  "game_mode_camera_blob": "7c27a0edb5d766cb92f2a2f785ea00490e9336a6"
+}

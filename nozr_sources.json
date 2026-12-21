@@ -1,0 +1,13 @@
+{
+  "stock": {
+    "production": "8e5a1e0e295fc92cc935c1fcfdf063ecd519d8a4",
+    "qa": "115dd006594e790d8175471792bc04cc44b5f5f7",
+    "ref": "refs/heads/dot/astra62-nonzr-qa-stock-8e5a"
+  },
+  "candidate": {
+    "production": "523bdff3b383096ecb73b93560b976e7175d06c9",
+    "qa": "532b1082182a346f2c76b78421ef1f60f7255f40",
+    "ref": "refs/heads/dot/astra62-nonzr-qa-candidate-8e5a"
+  },
+  "game_mode_camera_blob": "7c27a0edb5d766cb92f2a2f785ea00490e9336a6"
+}

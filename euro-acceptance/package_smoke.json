@@ -1,0 +1,32 @@
+{
+  "db_actual_seated": [
+    15,
+    1030,
+    "actual_passenger"
+  ],
+  "db_seated_two": [
+    15,
+    1470,
+    "actual_passenger"
+  ],
+  "db_tail_production": [
+    15,
+    60,
+    "roadphotorear,820,96,-20,59,41"
+  ],
+  "mc_front_production": [
+    18,
+    1030,
+    "roadphoto,820,96,-22,59,41"
+  ],
+  "mc_rear_production": [
+    18,
+    1030,
+    "roadphotorear,820,96,-22,59,41"
+  ],
+  "cam_untouched": [
+    22,
+    60,
+    "roadphoto,820,96,0,59,41"
+  ]
+}
