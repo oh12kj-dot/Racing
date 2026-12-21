@@ -1,0 +1,45 @@
+﻿{
+    "schema":  1,
+    "release_commit":  "307764ad84fbbb3e1355c6bc2e985b831a0ab193",
+    "extracted_utc":  "2026-12-18T16:12:03.3843164Z",
+    "runtime_reads":  [
+                          "tracks\\aoyama_ring.track.json",
+                          "tracks\\aoyama_ring.pit.json",
+                          "tracks\\aoyama_ring.venue.json",
+                          "vehicles\\gt_proto_a.spec.json"
+                      ],
+    "embedded_specs":  [
+                           "vehicles\\road_supra.spec.json",
+                           "vehicles\\road_z.spec.json",
+                           "vehicles\\road_mustang.spec.json",
+                           "vehicles\\road_m2.spec.json",
+                           "vehicles\\road_718.spec.json",
+                           "vehicles\\road_r8.spec.json",
+                           "vehicles\\road_gtr.spec.json",
+                           "vehicles\\road_fl5.spec.json",
+                           "vehicles\\road_gr86.spec.json",
+                           "vehicles\\road_zr1.spec.json",
+                           "vehicles\\road_camaro_zl1.spec.json",
+                           "vehicles\\road_db11.spec.json",
+                           "vehicles\\road_mc20.spec.json"
+                       ],
+    "sha256":  {
+                   "tracks\\aoyama_ring.track.json":  "8A80432F21DB521CCF3C75048650567D34D69B91FD1C7A009339829737AFBDCE",
+                   "tracks\\aoyama_ring.pit.json":  "0A5F67D95F641202CC464C11311837FCD67EEF10C6D159F39035FC925FA0DBB1",
+                   "tracks\\aoyama_ring.venue.json":  "FD7E1BACC691D5AC1CA723C6FA8D019CA80E240FDB496FA42BB40D057BE29D63",
+                   "vehicles\\gt_proto_a.spec.json":  "EFE2A92C73D5F22DBC955BBF89170C8B9107D435EC4E41CAC3343145A62FD229",
+                   "vehicles\\road_supra.spec.json":  "21F20DFA1F4B9B96E67C41CCCC94AE1D11B61B5BA8F0A51BE08EE4C81F715FE3",
+                   "vehicles\\road_z.spec.json":  "9140D6494DA871AF2B0DB35689D09AFACA05ED0276529AC0DC7C4700E053C84C",
+                   "vehicles\\road_mustang.spec.json":  "9355BD44E7D2353F48C054186CFEA8C1BF64A98E726B542F5DA1A64D0803A361",
+                   "vehicles\\road_m2.spec.json":  "B4F6D726F07A1E716928CC33CA959A910C4D97CC83CCED69D84BED9252A97F16",
+                   "vehicles\\road_718.spec.json":  "4D2CB74037A1A62C32BBCE96A68FE6A9FD94C97097BBBEC536E3A0E6EA0E4015",
+                   "vehicles\\road_r8.spec.json":  "41C453F76C710D246FEB0EEF4B8E6AC687488A714A7FC9A67B9936F537C60B2F",
+                   "vehicles\\road_gtr.spec.json":  "10E44C084A831B7274F4615AFBC3029FD974B370BBA4E9408E73DB20A61F05DB",
+                   "vehicles\\road_fl5.spec.json":  "AD210EFDF7E4FF386FD80A36C559D33BC124244F4A0E169591D74E7810AF1C34",
+                   "vehicles\\road_gr86.spec.json":  "F56682FC4AE4334E54403186251344CF51B57A1769B93C472E2BC044BD909C1A",
+                   "vehicles\\road_zr1.spec.json":  "B2F575AF14B2829D65EF1D24A6ABFB672CE6C26F63E6CAA77C02958C95E5FFDE",
+                   "vehicles\\road_camaro_zl1.spec.json":  "669ECB7B607DEC89544EE82156A86299F98F80900E47EC8DF5E656A57E78E2F0",
+                   "vehicles\\road_db11.spec.json":  "2130293810E6566BFF0D1B0C36743E266E94F550B7B66FC8F59CA7523A7A2450",
+                   "vehicles\\road_mc20.spec.json":  "D6444968CB956975472C534FC167244265E06FD5C30E71659ECD171FE455516B"
+               }
+}

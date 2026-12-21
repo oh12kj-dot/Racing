@@ -16,3 +16,7 @@ sim-line = { path = "../sim-line", default-features = false }
 sim-driver = { path = "../sim-driver", default-features = false }
 sim-core = { path = "../sim-core" }
 sim-race = { path = "../sim-race" }
+
+[features]
+# Local example only. Normal playback compiles out every diagnostic hook.
+road-native-diag = ["sim-driver/road-native-diag", "sim-vehicle/road-native-diag"]

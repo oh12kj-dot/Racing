@@ -129,6 +129,8 @@ pub struct Vehicle {
     /// Tyre sets fitted by service.
     tyre_fits: u32,
     last_wheel_ground: [Option<crate::ground::GroundHit>;4],
+    #[cfg(feature = "road-native-diag")]
+    road_torques: ([f64; 4], [f64; 4], [f64; 4]),
 }
 
 impl Vehicle {
@@ -241,6 +243,8 @@ impl Vehicle {
             services_done: 0,
             tyre_fits: 0,
             last_wheel_ground: [None;4],
+            #[cfg(feature = "road-native-diag")]
+            road_torques: ([0.0; 4], [0.0; 4], [0.0; 4]),
         })
     }
 
@@ -279,6 +283,11 @@ impl Vehicle {
     pub fn last_wheel_ground(&self, wheel: WheelIndex) -> Option<crate::ground::GroundHit> {
         self.last_wheel_ground[wheel as usize]
     }
+
+    #[cfg(feature = "road-native-diag")]
+    /// Last physics tick per wheel: drivetrain torque, requested service brake torque,
+    /// actual opposing torque (brake plus rolling resistance) averaged over wheel substeps.
+    pub fn road_actuator_torques(&self) -> ([f64; 4], [f64; 4], [f64; 4]) { self.road_torques }
 
     /// 現在の状態。
     pub fn state(&self) -> &VehicleState {
@@ -626,6 +635,8 @@ impl Vehicle {
             drive_scale,
         );
         self.state.engine_rpm = drive.engine_rpm;
+        #[cfg(feature = "road-native-diag")]
+        { self.road_torques = (drive.wheel_torque, self.derived.brake_torque.map(|x| input.brake * x), [0.0; 4]); }
 
         // タイヤモデル有効時だけ、前ステップ末尾のグリップ係数を grip 入力に掛ける。
         let grip_scale: Option<[f64; 4]> = match (&self.compound, &self.state.consumables) {
@@ -711,6 +722,8 @@ impl Vehicle {
                 // ロックアップはこの結果として創発する（専用の判定は存在しない）。
                 let brake = input.brake * self.derived.brake_torque[i];
                 let opposing = (brake + resist).min(spin.abs() * inertia / sub_dt);
+                #[cfg(feature = "road-native-diag")]
+                { self.road_torques.2[i] += opposing / substeps; }
                 let sign = if spin > 0.0 {
                     1.0
                 } else if spin < 0.0 {

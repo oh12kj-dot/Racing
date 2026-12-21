@@ -429,6 +429,8 @@ pub(crate) struct FamilyCap<'a> {
 /// Planner の状態（平滑化のための前 tick 値）。
 #[derive(Default)]
 pub struct Planner {
+    #[cfg(feature = "road-native-diag")]
+    pub(crate) road_preview: Option<(f64, f64, f64, f64, f64, f64)>,
     t_target: f64,
     initialised: bool,
     /// APP1 fix S5: the first update starts a grid [`LanePath`] (standing start). Default
@@ -1155,6 +1157,8 @@ impl Planner {
             H_MAX,
         );
 
+        #[cfg(feature = "road-native-diag")]
+        { self.road_preview = None; }
         let mut v_horizon = v_cap_eff;
         let mut a_min = a_ref;
         let a_deliv = self.late_braking.map(|_| {
@@ -1210,6 +1214,8 @@ impl Planner {
             let ds_plan = self.mistake_entry_scale.map_or(ds_i, |late_m| ds_i + late_m);
             let reachable = (v_i * v_i + 2.0 * a_plan * ds_plan).sqrt();
             if reachable < v_horizon {
+                #[cfg(feature = "road-native-diag")]
+                { self.road_preview = Some((s_i, kappa_i, v_i, a_plan, ds_plan, reachable)); }
                 v_horizon = reachable;
             }
             d += HORIZON_STEP_M;

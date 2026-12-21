@@ -247,6 +247,8 @@ impl StandingStart {
 
 /// Controller 層の状態。
 pub struct Controller {
+    #[cfg(feature = "road-native-diag")]
+    pub(crate) road_tracking: (f64, f64, f64, f64),
     /// Overtaking v3 A1 (`docs/overtaking-v3-step4.md`): the tyre-saving level 0..1 of this tick
     /// (tyre management times how hot the tyres run). 0 is bitwise the previous controller.
     tyre_save: f64,
@@ -393,6 +395,8 @@ impl Controller {
     pub fn new(model: &DriverModel, params: &VehicleParams) -> Controller {
         let precision = model.precision().clamp(0.0, 1.0);
         Controller {
+            #[cfg(feature = "road-native-diag")]
+            road_tracking: (f64::NAN, f64::NAN, f64::NAN, 0.0),
             tyre_save: 0.0,
             yaw_brake_reserve: false,
             start: None,
@@ -639,6 +643,8 @@ impl Controller {
             };
             smoothstep(lo, hi, stabilise.speed)
         };
+        #[cfg(feature = "road-native-diag")]
+        { self.road_tracking = (stabilise.s, kappa_path, f64::NAN, w); }
         let delta_target = if w == 0.0 {
             // 旧則そのもの。加算順も redesign 前と同じ（`pp + ff + cs + hd + bias`）。
             let (delta_pp_ff, delta_hd) = self.legacy_terms(
@@ -658,6 +664,8 @@ impl Controller {
                 let shift = po.aim_t - (trajectory.t_at(aim_s) + po.lateral.dt(track, aim_s));
                 t_path = bounded_tracking_target(t_path, shift, tracking_bounds);
             }
+            #[cfg(feature = "road-native-diag")]
+            { self.road_tracking.2 = t_path; }
             let e_y = clamp(stabilise.t - t_path, -STATE_CLAMP_EY_M, STATE_CLAMP_EY_M);
             // S2: in a steady turn the nose points inside the path by the sideslip the turn needs.
             let beta_ss = match &self.handling {
