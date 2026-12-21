@@ -36,6 +36,7 @@ mod grip_belief;
 mod hot_wide;
 mod interaction;
 mod lateral;
+mod launch_lanes;
 mod lateral_control;
 mod lock_release;
 mod model;

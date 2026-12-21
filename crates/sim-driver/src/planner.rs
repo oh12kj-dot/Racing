@@ -350,6 +350,13 @@ fn compute_l_trans_n(
     l
 }
 
+fn launch_merge_at(
+    x: f64, g: f64, speed: f64, reaction_time: f64, envelope: &PerformanceEnvelope,
+) -> LaneMerge {
+    let l = compute_l_trans_n(0.0 - g, speed, reaction_time, envelope, N_PREVIEW);
+    LaneMerge { x_m: x, l_m: l.max(L_TRANS_MIN_M), target: 0.0 }
+}
+
 /// 新しい遷移を開始する（TASK-4-4 A-3）。
 fn start_offset_path(
     s: f64,
@@ -562,6 +569,20 @@ impl Planner {
 
     pub(crate) fn paired_hold(&self, track: &Track, s: f64) -> bool {
         matches!(self.lateral, Some(LateralPath::Lane(l)) if l.paired_hold(track, s))
+    }
+
+    /// The exact current and nominal next Lane shapes at the green handoff.
+    /// This preview shares the merge length with the real transition below.
+    pub(crate) fn launch_lane_choices(
+        &self, track: &Track, s: f64, v: f64, reaction_time: f64, envelope: &PerformanceEnvelope,
+    ) -> Option<(LateralPath, LateralPath)> {
+        if !self.lane_merge_wanted(track, s, v) {
+            return None;
+        }
+        let current @ LateralPath::Lane(mut lane) = self.lateral? else { return None };
+        let x = lane.x(track, track.wrap_s(s));
+        lane.merge = Some(launch_merge_at(x, lane.g(x).0, v, reaction_time, envelope));
+        Some((current, LateralPath::Lane(lane)))
     }
 
     /// APP1 S8: whether a lane merge starting now has its corridor clear of cars ahead.
@@ -950,18 +971,7 @@ impl Planner {
                         self.owner = PathOwner::SideClearance;
                         self.lane_merge_debug = Some((x, v0, 3));
                     } else if wanted && self.lane_gap_clear {
-                        let l = compute_l_trans_n(
-                            0.0 - g,
-                            v0,
-                            model.reaction_time,
-                            envelope,
-                            N_PREVIEW,
-                        );
-                        lp.merge = Some(LaneMerge {
-                            x_m: x,
-                            l_m: l.max(L_TRANS_MIN_M),
-                            target: 0.0,
-                        });
+                        lp.merge = Some(launch_merge_at(x, g, v0, model.reaction_time, envelope));
                         self.lateral = Some(LateralPath::Lane(lp));
                         let reason = if v0 >= V_LANE_REL_MPS { 1 } else { 2 };
                         self.lane_merge_debug = Some((x, v0, reason));

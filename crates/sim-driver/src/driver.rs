@@ -1593,7 +1593,31 @@ impl Driver {
                     clear
                 }
             };
-            self.planner.set_lane_gap_clear(clear);
+            // If the real choice at the end of the grid blend is still
+            // between an open lane and tucking in behind visible slower
+            // traffic, do not make every car choose the same reference path.
+            // Preserve the raw merge-clear check for the ordinary yield logic.
+            let keep_lane = if paired_start && clear && view_fresh && view.is_complete()
+                && obs.track.name() == "Aoyama Ring"
+                && obs.track.signed_delta_s(0.0, s_p) <= 460.0
+                && !any_hazard && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
+                && !self.yielding.is_active() && intent.avoidance.is_none() && interaction.v_safe >= v
+            {
+                self.planner.launch_lane_choices(obs.track, s_p, v, self.model.reaction_time, envelope)
+                    .and_then(|(held, merged)| crate::launch_lanes::compare_launch_lanes(
+                        obs, &view, &perceived, held, merged,
+                    ))
+            } else {
+                None
+            };
+            if let Some((held_cost, merge_cost)) = keep_lane {
+                static TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+                if *TRACE.get_or_init(|| std::env::var_os("RACING_TRACE_LANE_CHOICE").is_some()) {
+                    eprintln!("GRIDKEEP,{},{},{:.4},{:.4},{:.4},{:.4},{:.4}", obs.sim_tick,
+                        obs.ego_id + 1, s_p, v, perceived.t, held_cost, merge_cost);
+                }
+            }
+            self.planner.set_lane_gap_clear(clear && keep_lane.is_none());
             // The yield range is latched off once passed (the wrapped distance would restart it
             // after half a lap).
             if self
