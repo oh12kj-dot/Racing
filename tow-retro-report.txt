@@ -1,0 +1,47 @@
+..\tow-retro-proof-20261212\retro-tow-shadow.txt (10152, 10152)
+rows by live law Counter({'2': 2348, '1': 428, '3': 409}) proposed change 932 actors [3, 4, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23, 24]
+first, min/max headway deltas 629.0 0.010299999999999997 0.7283999999999999
+{'kind': '2', 'old': 0.05, 'proposed': 0.05, 'gap': 35.75, 'deficit': -7.508, 'rear': 31.893, 'brake': 'true', 'complete': 'true', 'cap': inf, 't': 629.0, 'e': 18, 'f': 9}
+{'kind': '2', 'old': 0.05, 'proposed': 0.1071, 'gap': 36.215, 'deficit': 1.684, 'rear': 33.752, 'brake': 'true', 'complete': 'true', 'cap': inf, 't': 629.5, 'e': 18, 'f': 9}
+{'kind': '3', 'old': 0.5512, 'proposed': 0.6383, 'gap': 34.4, 'deficit': 33.931, 'rear': 35.517, 'brake': 'true', 'complete': 'true', 'cap': inf, 't': 630.0, 'e': 18, 'f': 9}
+{'kind': '3', 'old': 0.5512, 'proposed': 0.7108, 'gap': 28.321, 'deficit': 42.436, 'rear': 37.0, 'brake': 'true', 'complete': 'true', 'cap': 55.474, 't': 630.5, 'e': 18, 'f': 9}
+{'kind': '3', 'old': 0.5512, 'proposed': 0.7219, 'gap': 24.523, 'deficit': 20.683, 'rear': 1.629, 'brake': 'true', 'complete': 'true', 'cap': 50.5, 't': 631.0, 'e': 18, 'f': 9}
+{'kind': '3', 'old': 0.5512, 'proposed': 0.7219, 'gap': 22.226, 'deficit': 17.804, 'rear': -8.42, 'brake': 'true', 'complete': 'true', 'cap': inf, 't': 631.5, 'e': 18, 'f': 9}
+{'kind': '3', 'old': 0.5512, 'proposed': 0.7219, 'gap': 19.784, 'deficit': 25.47, 'rear': 7.623, 'brake': 'true', 'complete': 'true', 'cap': 39.922, 't': 632.0, 'e': 18, 'f': 9}
+{'kind': '3', 'old': 0.5512, 'proposed': 0.7219, 'gap': 17.212, 'deficit': 29.595, 'rear': 254.064, 'brake': 'true', 'complete': 'true', 'cap': inf, 't': 632.5, 'e': 18, 'f': 9}
+{'kind': '1', 'old': 0.1524, 'proposed': 0.6018, 'gap': 17.309, 'deficit': 10.467, 'rear': inf, 'brake': 'false', 'complete': 'true', 'cap': inf, 't': 633.0, 'e': 18, 'f': 9}
+{'kind': '1', 'old': 0.1524, 'proposed': 0.4452, 'gap': 16.325, 'deficit': 36.424, 'rear': 10.984, 'brake': 'false', 'complete': 'true', 'cap': inf, 't': 633.5, 'e': 18, 'f': 9}
+{'kind': '1', 'old': 0.1524, 'proposed': 0.2886, 'gap': 14.403, 'deficit': 36.689, 'rear': 9.837, 'brake': 'false', 'complete': 'true', 'cap': inf, 't': 634.0, 'e': 18, 'f': 9}
+{'kind': '2', 'old': 0.05, 'proposed': 0.05, 'gap': 12.746, 'deficit': 24.874, 'rear': 7.366, 'brake': 'false', 'complete': 'true', 'cap': inf, 't': 634.5, 'e': 18, 'f': 9}
+{'kind': '2', 'old': 0.05, 'proposed': 0.05, 'gap': 10.728, 'deficit': 20.879, 'rear': 11.983, 'brake': 'false', 'complete': 'true', 'cap': inf, 't': 635.0, 'e': 18, 'f': 9}
+{'kind': '2', 'old': 0.05, 'proposed': 0.05, 'gap': 8.504, 'deficit': 23.357, 'rear': 14.469, 'brake': 'false', 'complete': 'true', 'cap': inf, 't': 635.5, 'e': 18, 'f': 9}
+{'kind': '2', 'old': 0.05, 'proposed': 0.05, 'gap': 6.605, 'deficit': 27.135, 'rear': 15.056, 'brake': 'false', 'complete': 'true', 'cap': inf, 't': 636.0, 'e': 18, 'f': 9}
+{'kind': '2', 'old': 0.05, 'proposed': 0.05, 'gap': 4.68, 'deficit': 33.679, 'rear': 17.283, 'brake': 'false', 'complete': 'true', 'cap': 37.901, 't': 636.5, 'e': 18, 'f': 9}
+{'kind': '2', 'old': 0.05, 'proposed': 0.05, 'gap': 3.382, 'deficit': 45.407, 'rear': 135.059, 'brake': 'false', 'complete': 'true', 'cap': 38.038, 't': 637.0, 'e': 18, 'f': 9}
+{'kind': '2', 'old': 0.05, 'proposed': 0.05, 'gap': 3.626, 'deficit': 21.131, 'rear': 164.925, 'brake': 'false', 'complete': 'true', 'cap': 40.737, 't': 637.5, 'e': 18, 'f': 9}
+{'kind': '2', 'old': 0.05, 'proposed': 0.05, 'gap': 3.393, 'deficit': 19.984, 'rear': 21.297, 'brake': 'false', 'complete': 'true', 'cap': 41.717, 't': 638.0, 'e': 18, 'f': 9}
+{'kind': '2', 'old': 0.05, 'proposed': 0.05, 'gap': 4.907, 'deficit': 13.022, 'rear': 57.989, 'brake': 'false', 'complete': 'true', 'cap': inf, 't': 638.5, 'e': 18, 'f': 9}
+{'kind': '2', 'old': 0.05, 'proposed': 0.05, 'gap': 6.759, 'deficit': 12.259, 'rear': 98.227, 'brake': 'false', 'complete': 'true', 'cap': inf, 't': 639.0, 'e': 18, 'f': 9}
+{'kind': '2', 'old': 0.05, 'proposed': 0.05, 'gap': 8.272, 'deficit': 12.44, 'rear': 20.189, 'brake': 'false', 'complete': 'true', 'cap': inf, 't': 639.5, 'e': 18, 'f': 9}
+{'kind': '2', 'old': 0.05, 'proposed': 0.05, 'gap': 9.704, 'deficit': 12.675, 'rear': 20.937, 'brake': 'false', 'complete': 'true', 'cap': inf, 't': 640.0, 'e': 18, 'f': 9}
+{'kind': '2', 'old': 0.05, 'proposed': 0.05, 'gap': 11.106, 'deficit': 13.242, 'rear': 21.765, 'brake': 'false', 'complete': 'true', 'cap': inf, 't': 640.5, 'e': 18, 'f': 9}
+{'kind': '2', 'old': 0.05, 'proposed': 0.05, 'gap': 12.43, 'deficit': 13.858, 'rear': 22.8, 'brake': 'false', 'complete': 'true', 'cap': inf, 't': 641.0, 'e': 18, 'f': 9}
+{'kind': '2', 'old': 0.05, 'proposed': 0.05, 'gap': 13.539, 'deficit': 16.139, 'rear': 23.724, 'brake': 'false', 'complete': 'true', 'cap': inf, 't': 641.5, 'e': 18, 'f': 9}
+{'kind': '2', 'old': 0.05, 'proposed': 0.05, 'gap': 14.455, 'deficit': 15.861, 'rear': 24.842, 'brake': 'false', 'complete': 'true', 'cap': inf, 't': 642.0, 'e': 18, 'f': 9}
+{'kind': '2', 'old': 0.05, 'proposed': 0.05, 'gap': 15.495, 'deficit': 15.85, 'rear': 25.714, 'brake': 'false', 'complete': 'true', 'cap': inf, 't': 642.5, 'e': 18, 'f': 9}
+{'kind': '2', 'old': 0.05, 'proposed': 0.05, 'gap': 16.462, 'deficit': 15.955, 'rear': 26.862, 'brake': 'false', 'complete': 'true', 'cap': inf, 't': 643.0, 'e': 18, 'f': 9}
+{'kind': '2', 'old': 0.05, 'proposed': 0.05, 'gap': 17.467, 'deficit': 15.549, 'rear': 27.838, 'brake': 'false', 'complete': 'true', 'cap': inf, 't': 643.5, 'e': 18, 'f': 9}
+{'kind': '2', 'old': 0.05, 'proposed': 0.05, 'gap': 18.34, 'deficit': 16.069, 'rear': 28.925, 'brake': 'false', 'complete': 'true', 'cap': inf, 't': 644.0, 'e': 18, 'f': 9}
+{'kind': '2', 'old': 0.05, 'proposed': 0.05, 'gap': 19.243, 'deficit': 16.995, 'rear': 29.981, 'brake': 'false', 'complete': 'true', 'cap': inf, 't': 644.5, 'e': 18, 'f': 9}
+{'kind': '2', 'old': 0.05, 'proposed': 0.05, 'gap': 20.107, 'deficit': 19.062, 'rear': 30.958, 'brake': 'false', 'complete': 'true', 'cap': inf, 't': 645.0, 'e': 18, 'f': 9}
+{'kind': '2', 'old': 0.05, 'proposed': 0.05, 'gap': 20.996, 'deficit': 24.878, 'rear': 183.663, 'brake': 'false', 'complete': 'true', 'cap': inf, 't': 645.5, 'e': 18, 'f': 9}
+{'kind': '2', 'old': 0.05, 'proposed': 0.05, 'gap': 19.833, 'deficit': 36.303, 'rear': 33.754, 'brake': 'false', 'complete': 'true', 'cap': inf, 't': 646.0, 'e': 18, 'f': 9}
+{'kind': '2', 'old': 0.05, 'proposed': 0.05, 'gap': 17.796, 'deficit': 44.719, 'rear': 85.198, 'brake': 'false', 'complete': 'true', 'cap': inf, 't': 646.5, 'e': 18, 'f': 9}
+{'kind': '2', 'old': 0.05, 'proposed': 0.05, 'gap': 15.518, 'deficit': 50.032, 'rear': 115.149, 'brake': 'false', 'complete': 'true', 'cap': inf, 't': 647.0, 'e': 18, 'f': 9}
+{'kind': '2', 'old': 0.05, 'proposed': 0.05, 'gap': 13.146, 'deficit': 51.293, 'rear': 36.412, 'brake': 'false', 'complete': 'true', 'cap': inf, 't': 647.5, 'e': 18, 'f': 9}
+{'kind': '2', 'old': 0.05, 'proposed': 0.05, 'gap': 10.99, 'deficit': 52.135, 'rear': 37.712, 'brake': 'false', 'complete': 'true', 'cap': inf, 't': 648.0, 'e': 18, 'f': 9}
+{'kind': '2', 'old': 0.05, 'proposed': 0.05, 'gap': 9.016, 'deficit': 53.428, 'rear': 38.927, 'brake': 'false', 'complete': 'true', 'cap': inf, 't': 648.5, 'e': 18, 'f': 9}
+{'kind': '2', 'old': 0.05, 'proposed': 0.05, 'gap': 7.204, 'deficit': 54.751, 'rear': 40.24, 'brake': 'false', 'complete': 'true', 'cap': inf, 't': 649.0, 'e': 18, 'f': 9}
+{'kind': '2', 'old': 0.05, 'proposed': 0.05, 'gap': 5.579, 'deficit': 56.294, 'rear': 41.433, 'brake': 'false', 'complete': 'true', 'cap': 69.079, 't': 649.5, 'e': 18, 'f': 9}
+{'kind': '2', 'old': 0.05, 'proposed': 0.05, 'gap': 4.044, 'deficit': 56.851, 'rear': 42.733, 'brake': 'false', 'complete': 'true', 'cap': 67.847, 't': 650.0, 'e': 18, 'f': 9}
+{'kind': '2', 'old': 0.05, 'proposed': 0.05, 'gap': 3.124, 'deficit': 49.269, 'rear': 43.309, 'brake': 'false', 'complete': 'true', 'cap': 67.962, 't': 650.5, 'e': 18, 'f': 9}
