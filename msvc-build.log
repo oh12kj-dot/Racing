@@ -1,0 +1,59 @@
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.24
+   Compiling serde_core v1.0.229
+   Compiling libm v0.2.16
+   Compiling zmij v1.0.23
+   Compiling serde_json v1.0.151
+   Compiling syn v3.0.5
+   Compiling serde v1.0.229
+   Compiling memchr v2.8.3
+   Compiling serde_derive v1.0.229
+   Compiling itoa v1.0.18
+   Compiling sim-math v0.1.0 (C:\Users\oh12k\racing-formula-pit-ingress-dbb214b\crates\sim-math)
+   Compiling sim-track v0.1.0 (C:\Users\oh12k\racing-formula-pit-ingress-dbb214b\crates\sim-track)
+   Compiling sim-vehicle v0.1.0 (C:\Users\oh12k\racing-formula-pit-ingress-dbb214b\crates\sim-vehicle)
+   Compiling sim-race v0.1.0 (C:\Users\oh12k\racing-formula-pit-ingress-dbb214b\crates\sim-race)
+   Compiling sim-line v0.1.0 (C:\Users\oh12k\racing-formula-pit-ingress-dbb214b\crates\sim-line)
+   Compiling sim-driver v0.1.0 (C:\Users\oh12k\racing-formula-pit-ingress-dbb214b\crates\sim-driver)
+warning: field `law_h` is never read
+   --> crates\sim-driver\src\engagement.rs:796:9
+    |
+767 | pub(crate) struct EngagementInput<'a> {
+    |                   --------------- field in this struct
+...
+796 |     pub law_h: f64,
+    |         ^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: constant `OWN_STEPS_PUB` is never used
+  --> crates\sim-driver\src\ownership.rs:47:18
+   |
+47 | pub(crate) const OWN_STEPS_PUB: usize = OWN_STEPS;
+   |                  ^^^^^^^^^^^^^
+
+   Compiling sim-core v0.1.0 (C:\Users\oh12k\racing-formula-pit-ingress-dbb214b\crates\sim-core)
+warning: missing documentation for a function
+  --> crates\sim-core\src\variants.rs:44:1
+   |
+44 | pub fn spectator_gt3_params(style: usize) -> VehicleParams {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+note: the lint level is defined here
+  --> crates\sim-core\src\lib.rs:23:9
+   |
+23 | #![warn(missing_docs)]
+   |         ^^^^^^^^^^^^
+
+warning: missing documentation for a function
+  --> crates\sim-core\src\variants.rs:47:1
+   |
+47 | pub fn spectator_gt3_style(car_index: usize) -> usize {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+   Compiling sim-session v0.1.0 (C:\Users\oh12k\racing-formula-pit-ingress-dbb214b\crates\sim-session)
+warning: `sim-core` (lib) generated 2 warnings
+warning: `sim-driver` (lib) generated 2 warnings
+   Compiling sim-ffi v0.1.0 (C:\Users\oh12k\racing-formula-pit-ingress-dbb214b\crates\sim-ffi)
+    Finished `release` profile [optimized] target(s) in 24.97s

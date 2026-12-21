@@ -1,0 +1,40 @@
+{
+  "abi": 3,
+  "library_sha256": "b08bf3619dd368694cc133e84527087dd49d251ffb1f3e33f1355378f2b26276",
+  "assets": {
+    "track": "1643d994e39f5318d2e2bf4248c4c0767fca2b87a1e077ea01c8eeec14eb60f2",
+    "car": "bd840bd6555ac557e1942721ee062f1ac5cc59629ee7a18ecf0d3694dfa065c7",
+    "pit": "44e6d809757da882f5a51ab9bdb26dd490bc9efe66b4a1ba4d52b01c13cf9d75",
+    "venue": "35101b099b9dac5ed4ed449904506f617f53c19d2489ce9f205fe623e7b9378a"
+  },
+  "seed": 20261219,
+  "elapsed": 260.0,
+  "car23_at_checkpoint": [
+    3,
+    1,
+    0,
+    3837.13,
+    8.502,
+    1.73
+  ],
+  "car23_phase_changes": [
+    [
+      216.0,
+      3,
+      0,
+      0,
+      3244.89,
+      -5.879,
+      165.61
+    ],
+    [
+      218.0,
+      3,
+      1,
+      0,
+      3301.0,
+      -0.28,
+      67.42
+    ]
+  ]
+}
