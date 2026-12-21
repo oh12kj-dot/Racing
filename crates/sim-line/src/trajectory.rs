@@ -201,6 +201,23 @@ impl Trajectory {
         catmull_rom(p0, p1, p2, p3, f)
     }
 
+    /// Analytic first and second lateral derivatives within the active Catmull–Rom segment.
+    pub fn lateral_derivatives_at(&self, s: f64) -> (f64, f64) {
+        let st = &self.stations;
+        let s = st.wrap_s(s);
+        let x = s / st.step;
+        let i0 = crate::floor_index(x);
+        let f = x - i0 as f64;
+        let p0 = self.lateral[st.wrap_index(i0 - 1)];
+        let p1 = self.lateral[st.wrap_index(i0)];
+        let p2 = self.lateral[st.wrap_index(i0 + 1)];
+        let p3 = self.lateral[st.wrap_index(i0 + 2)];
+        let a = -p0 + p2;
+        let b = 2.0*p0 - 5.0*p1 + 4.0*p2 - p3;
+        let c = -p0 + 3.0*p1 - 3.0*p2 + p3;
+        (0.5*(a+2.0*b*f+3.0*c*f*f)/st.step, (b+3.0*c*f)/(st.step*st.step))
+    }
+
     /// トラジェクトリの符号付き曲率 [1/m]（左カーブが正）。
     ///
     /// キャッシュした解析値の周期線形補間。

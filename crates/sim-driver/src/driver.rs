@@ -1019,7 +1019,7 @@ impl Driver {
                 road_grid: self.road_grid,
             };
             gap_fix_used = gap_fix;
-            assess_with_fix(
+            let assess = |plan: &dyn Fn(f64)->f64| assess_with_fix(
                 without_waived(view.relative_cars(obs.track), own_waiver).filter(|c| {
                     bypass_id != Some(c.id)
                         && eye_id != Some(c.id)
@@ -1048,7 +1048,7 @@ impl Driver {
                     ego_speed: v_p,
                     ego_half_length: obs.ego_half_length,
                     ego_half_width: obs.ego_half_width,
-                    planned_t: &planned_t,
+                    planned_t: plan,
                     line_t: &|s: f64| obs.trajectory.t_at(s),
                     transition_len: &transition_len,
                     release_predicted,
@@ -1057,7 +1057,25 @@ impl Driver {
                 conflict.as_ref(),
                 pair_req.as_ref(),
                 gap_fix,
-            )
+            );
+            let stock = assess(&planned_t);
+            if std::env::var_os("RACING_OWNERSHIP_SHADOW").is_some() && view_fresh && view.is_complete() && !any_hazard && pit_cmd.is_none()
+                && rejoin_cmd.is_none() && retire.is_none() && obs.sim_tick % 6 == 0
+                && self.centre_grid && (270.0..460.0).contains(&s_p) && v_p > 15.0
+                && matches!(committed_offset, Some(crate::lateral::LateralPath::Lane(x)) if x.merge.is_none())
+            {
+                let horizon = 2.4;
+                let cfg = crate::start_ownership_witness::Shadow::new(obs.trajectory, committed_offset.unwrap(), obs.track, s_p, v_p, horizon);
+                let candidate = |s| { let d=obs.track.signed_delta_s(s_p,s); if (0.0..=horizon*v_p).contains(&d) { cfg.value(d) } else { planned_t(s) } };
+                let alt = assess(&candidate);
+                if matches!((obs.sim_tick,obs.ego_id+1),(882,7)|(918,11)) {
+                    cfg.adversarial(obs, view.relative_cars(obs.track).collect(), obs.ego_id+1, &|d| planned_t(obs.track.wrap_s(s_p+d)));
+                }
+                let (paint, room) = cfg.clearance(obs, view.relative_cars(obs.track).collect());
+                eprintln!("OWNER_SHADOW,{},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3}",
+                    obs.sim_tick, obs.ego_id+1, s_p, v_p, stock.v_safe, alt.v_safe, paint, room);
+            }
+            stock
         };
         // Telemetry only (safety bound observation): the expected bound of the hindsight lead
         // again with its true speed, and with its actual trajectory.
