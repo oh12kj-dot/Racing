@@ -120,6 +120,7 @@ pub(crate) struct EyePass {
     back_ticks: u32,
     escape: Option<CrawlEscape>,
     attempted: Option<u32>,
+    peel_origin: Option<f64>,
     standing_ticks: u8,
     standing_sample:Option<u64>,
     next_escape_probe:u64,
@@ -330,6 +331,7 @@ impl EyePass {
                 self.latch = None;
                 self.escape = None;
                 self.attempted = None;
+                self.peel_origin = None;
                 self.standing_ticks = 0;
                 self.standing_sample=None;
                 self.next_escape_probe=0;
@@ -395,22 +397,62 @@ impl EyePass {
             // At most one full scan per 30 frames per eligible car. The
             // active fallback below is reconsidered every frame; it owns
             // only its short stopping tube, never the controller's safety cap.
+            let new_obstacle = self.attempted != Some(l.id);
+            let advanced_peel = self.peel_origin.is_some_and(|start| {
+                ctx.track.signed_delta_s(start,s) >= 0.30
+            });
             if self.escape.is_none() && self.standing_ticks>=24 && steady.speed.abs()<=0.18
-                && cap<=0.10 && l.id!=self.attempted.unwrap_or(u32::MAX) && now>=self.next_escape_probe {
+                && cap<=0.10 && (new_obstacle || advanced_peel) && now>=self.next_escape_probe {
                 self.next_escape_probe=now.saturating_add(30);
                 let end=l.target+(l.target-c.t).signum()*0.45;
                 let plan=CrawlEscape::from(ctx,steady,s,psi,end);
-                if plan.reserve(ctx,view,0.,8.,steering)>0. {
+                let confirmed = if new_obstacle && plan.reserve(ctx,view,0.,8.,steering)>0. {
+                    Some((plan,false))
+                } else if c.ds < -ctx.ego_half_length {
+                    // An obstacle that stopped beside/behind the ego is still tracked.
+                    // The original approach target can now demand an unreachable turn.
+                    // Try an aligned continuation based on the delivered heading; give
+                    // it no authority unless the *same* full eight-metre check succeeds.
+                    let tangent=(1.-ctx.track.frame_at(s).curvature*steady.t)*psi.tan();
+                    let peel=CrawlEscape::from(ctx,steady,s,psi,steady.t+2.65*tangent);
+                    (peel.reserve(ctx,view,0.,8.,steering)>0.).then_some((peel,true))
+                } else {
+                    None
+                };
+                if let Some((plan,peel))=confirmed {
+                    self.peel_origin=peel.then_some(s);
+                    if (17_000..=20_000).contains(&now) && (230.0..260.0).contains(&s) {
+                        eprintln!("CANDIDATE acquired at now={now} s={s:.4} t={:.4} psi={psi:.4}",steady.t);
+                    }
                     self.escape=Some(plan);
                     self.attempted=Some(l.id);
+                }
+            }
+            if now % 60 == 0 && (17_000..=20_000).contains(&now) && (230.0..260.0).contains(&s) && steady.speed.abs() < 1.0 {
+                let end=l.target+(l.target-c.t).signum()*0.45;
+                let plan=CrawlEscape::from(ctx,steady,s,psi,end);
+                eprintln!("EYEPROBE now={now} s={s:.4} t={:.4} psi={psi:.5} id={} obs={:.4},{:.4},{:.3},{:.3},{:.4} beside={beside} cap={cap:.4} aim={aim_t:.4} latched={:.4} end={end:.4} standing={standing} samples={} pit={pit_allows} fresh={fresh} tried={:?} margin={:.4}",
+                    steady.t,l.id,c.ds,c.t,c.s_dot,c.t_dot,c.yaw_rel,l.target,self.standing_ticks,self.attempted,plan.reserve(ctx,view,0.,8.,steering));
+                for (label, end) in [("right",steady.t-0.50),("same",steady.t),("peel",steady.t+2.65*(1.-ctx.track.frame_at(s).curvature*steady.t)*psi.tan()),("left",steady.t+0.50),("ref",ctx.trajectory.t_at(ctx.track.wrap_s(s+5.0)))] {
+                    let q=CrawlEscape::from(ctx,steady,s,psi,end);
+                    eprintln!("EYETUBE alt={label} end={end:.3} full={:.4} prefix={:.4}",q.reserve(ctx,view,0.,8.,steering),q.reserve(ctx,view,0.,3.,steering));
                 }
             }
             if let Some(plan)=self.escape {
                 let x=ctx.track.signed_delta_s(plan.s,s);
                 let (pt,phead,ck)=plan.reference(ctx.track,x);
                 let tracking=(pt-steady.t).abs()<=0.25 && (phead-psi).abs()<=0.20;
-                let local_safe=standing && tracking &&
-                    plan.reserve(ctx,view,x,(x+2.0).min(8.0),steering)>0.;
+                let moving_margin=plan.reserve(ctx,view,x,(x+2.0).min(8.0),steering);
+                // Admission still requires the original consecutive stationary samples.
+                // During a behind-obstacle peel, a small measured creep does not by
+                // itself invalidate the path: the same swept check expands the observed
+                // obstacle by its current velocity and every nearby car must clear.
+                let slow_peel=self.peel_origin.is_some() && pit_allows && fresh
+                    && stamp.is_some() && c.ds < 0.0 && c.s_dot.abs()<=0.50 && c.t_dot.abs()<=0.50;
+                let local_safe=(standing || slow_peel) && tracking && moving_margin>0.;
+                if !local_safe && (17_000..=20_000).contains(&now) && (230.0..260.0).contains(&s) {
+                    eprintln!("EYEABORT now={now} s={s:.5} station_from_begin={x:.4} track={tracking} margin={moving_margin:.3} standing={standing} creep={slow_peel} cvel={:.4},{:.4} ds={:.4} lateral_error={:.4} angle_error={:.4}",c.s_dot,c.t_dot,c.ds,pt-steady.t,phead-psi);
+                }
                 if local_safe && x>=5.0 && beside {
                     // The old Eye state has the measured, aligned beside
                     // clearance now; retain its ordinary rear/return gates.

@@ -1801,6 +1801,10 @@ impl RaceSession {
         }
     }
 
+    pub fn checker_crossing(&self, car: usize) -> Option<(u32, u64)> {
+        self.results.order.get(car)?.map(|f| (f.laps, f.tick))
+    }
+
     /// Display order: checker results by completed laps and crossing time, then unfinished
     /// live and retired cars in existing track order. Cooldown never changes a checker result.
     pub fn classification(&self) -> Vec<usize> {
