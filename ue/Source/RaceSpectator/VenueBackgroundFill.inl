@@ -42,10 +42,10 @@ double FillGround(const FVenueScene& Scene,const FFixture& F,double HalfX,double
         {
             const FVector P=F.Point(X,Y,0.0);
             const double Z=Scene.Height(P.X,P.Y);
-            if (!FMath::IsFinite(Z) || Z<-1.0e8) { return TNumericLimits<double>::QuietNaN(); }
+            if (!FMath::IsFinite(Z) || Z<-1.0e8) { return std::numeric_limits<double>::quiet_NaN(); }
             Low=FMath::Min(Low,Z); High=FMath::Max(High,Z);
         }
-    return High-Low>MaxStepM*100.0 ? TNumericLimits<double>::QuietNaN() : Low;
+    return High-Low>MaxStepM*100.0 ? std::numeric_limits<double>::quiet_NaN() : Low;
 }
 
 bool FillBlocked(double S,bool bLeft)
