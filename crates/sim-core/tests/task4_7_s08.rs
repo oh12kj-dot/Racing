@@ -625,7 +625,6 @@ fn run_episode(
 
     let mut onset_tick: Option<u64> = None;
     let mut hazard_confirmed = true; // スピン以外は常に true。
-    let mut spin_started_at: Option<u64> = None;
     let mut frozen_steer = 0.0_f64;
 
     let dims = params().dimensions;
@@ -756,7 +755,6 @@ fn run_episode(
     let mut first_spin_onset_rel: Option<u64> = None;
 
     let mut first_avoiding_tick: Option<u64> = None;
-    let first_avoiding_v_minus_vcap: Option<f64> = None;
     let mut first_following_tick_rel: Option<u64> = None;
     let mut first_following_gap_m: Option<f64> = None;
     let mut min_gap_m: f64 = f64::INFINITY;
@@ -781,10 +779,10 @@ fn run_episode(
         if w_tick >= window_end {
             // 追い越し判定で早期終了していなければ、窓の上限で打ち切る
             // （スピン確認猶予のぶんだけ余裕を見ているだけで、二次事故判定は
-            // window_end までで確定させる）。
-            if w_tick >= window_end {
-                break;
-            }
+            // window_end までで確定させる）。注意: ここで必ず打ち切るので、ループ条件の
+            // スピン確認猶予と下の `w_tick > window_end` の continue には到達しない
+            // （猶予は使われていない。意図どおりにするかは未決: 監査 A3-3c-21）。
+            break;
         }
 
         let ticks_since_onset = w_tick - onset;
@@ -871,10 +869,8 @@ fn run_episode(
             let beta = beta_of(hz.vehicle.state());
             if beta.abs() > 0.5 {
                 hazard_confirmed = true;
-                spin_started_at = Some(w_tick);
             }
         }
-        let _ = spin_started_at;
 
         if w_tick > window_end {
             // スピン確認猶予のみを使っている領域: 二次事故判定はしない。
@@ -1041,7 +1037,8 @@ fn run_episode(
         secondary_spin,
         secondary_off_limits,
         blocked,
-        first_avoiding_v_minus_vcap,
+        // Never measured in this run (the column stays `None`; see the note at the Avoiding tick).
+        first_avoiding_v_minus_vcap: None,
         max_brake_30,
         avg_decel_30,
         v_approach_onset: approach_speed0,
