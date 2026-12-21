@@ -564,6 +564,14 @@ impl Planner {
         matches!(self.lateral, Some(LateralPath::Lane(l)) if l.paired_hold(track, s))
     }
 
+    /// Only called after the current grid lane has been compared against a
+    /// steering-continuous ribbon with a valid swept route.
+    pub(crate) fn adopt_start_ribbon(&mut self, lane: LanePath) {
+        if matches!(self.lateral, Some(LateralPath::Lane(_))) {
+            self.lateral = Some(LateralPath::Lane(lane));
+        }
+    }
+
     /// APP1 S8: whether a lane merge starting now has its corridor clear of cars ahead.
     pub(crate) fn set_lane_gap_clear(&mut self, clear: bool) {
         self.lane_gap_clear = clear;
