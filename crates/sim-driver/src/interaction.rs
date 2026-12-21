@@ -778,6 +778,10 @@ pub(crate) fn assess_with_fix(
         out.worst_case = WorstCase::ALL;
     }
     let mut lead_ds = f64::INFINITY;
+    let mut restriction_ds = f64::INFINITY;
+    let mut restrictive_car = None;
+    let mut nearest_body = None::<PerceivedCar>;
+    let mut imminent: Option<(f64, f64, u32)> = None;
     for c in cars {
         if let (Some(req), Some(p)) = (conflict, pred) {
             // The latched opponent of an armed committed pass, in path or not. A car that is
@@ -799,6 +803,8 @@ pub(crate) fn assess_with_fix(
                 out.v_x = out.v_x.min(v_x);
                 if v_x < out.v_safe {
                     out.v_safe_car = Some(c.id);
+                    restriction_ds = c.ds;
+                    restrictive_car = Some(c);
                 }
                 out.v_safe = out.v_safe.min(v_x);
             }
@@ -826,13 +832,25 @@ pub(crate) fn assess_with_fix(
             closing > 3.0 && gap_b < closing * 0.73
                 && near.abs() < reach && moved.abs() < reach + 0.08
         });
+        if let Some(yaw) = fix.visible_braking_yaw {
+            if near_body_for_braking(ctx, &c, v, yaw)
+                && nearest_body.is_none_or(|near| c.ds < near.ds)
+            {
+                nearest_body = Some(c);
+            }
+        }
         let visible_braking = fix.visible_braking_yaw.zip(pred).and_then(|(yaw, p)| {
             let mut effective = fix;
             effective.geom_ego_yaw = Some(yaw);
             let (_, gap) = effective.apply(ctx, &c, v, gap);
             visible_braking_bound(ctx, &c, gap, v, yaw, p.model.decel(c.id), &out)
         });
-        if !(in_path || overlapping || braking_on_route || road_closure || visible_braking.is_some()) {
+        if let Some(cap) = visible_braking {
+            if imminent.is_none_or(|(best, _, _)| cap < best) {
+                imminent = Some((cap, c.ds, c.id));
+            }
+        }
+        if !(in_path || overlapping || braking_on_route || road_closure) {
             continue;
         }
         let bound = match pred {
@@ -863,12 +881,10 @@ pub(crate) fn assess_with_fix(
         } else {
             bound
         };
-        // Only a presently occupied, still-closing overlap can add this cap.
-        // Evaluate it per car, rather than assuming the more distant bottleneck
-        // also covers an intervening driver braking sooner.
-        let bound = visible_braking.map_or(bound, |limit| bound.min(limit));
         if bound < out.v_safe {
             out.v_safe_car = Some(c.id);
+            restriction_ds = c.ds;
+            restrictive_car = Some(c);
         }
         out.v_safe = out.v_safe.min(bound);
         if in_path && (c.ds < lead_ds || (c.ds == lead_ds && out.lead.is_some_and(|l| c.id < l.id)))
@@ -882,7 +898,74 @@ pub(crate) fn assess_with_fix(
             });
         }
     }
+    // Two occupied gaps can collapse in sequence. The closest moving car
+    // has not yet braked, but it may be too near an observed brake event to
+    // wait. Predict that measured, local conflict instead of a line-wide cap.
+    if let (Some(near), Some(far), Some(yaw), Some(p)) =
+        (nearest_body, restrictive_car, fix.visible_braking_yaw, pred)
+    {
+        let mut effective = fix;
+        effective.geom_ego_yaw = Some(yaw);
+        let (_, own_gap) = effective.apply(ctx, &near, v, ctx.bumper_gap(&near));
+        if let Some(cap) = stacked_braking_bound(&near, &far, v, own_gap, p.model.decel(far.id), &out) {
+            if imminent.is_none_or(|(best, _, _)| cap < best) {
+                imminent = Some((cap, near.ds, near.id));
+            }
+        }
+    }
+    // A tighter cap for the same car is not a missing look-through. Keep
+    // ordinary caps in that case. Only recover an actual, closer confrontation
+    // when the existing minimum is occupied by a receiver farther down the line.
+    if let Some((cap, ds, id)) = imminent {
+        if out.v_safe_car.is_some() && ds < restriction_ds && cap < out.v_safe {
+            out.v_safe = cap;
+            out.v_safe_car = Some(id);
+        }
+    }
     out
+}
+
+fn near_body_for_braking(ctx: &PathCtx<'_>, car: &PerceivedCar, v: f64, yaw: f64) -> bool {
+    let (_, own) = projected_half_extents(ctx.ego_half_length, ctx.ego_half_width, yaw);
+    let (_, other) = projected_half_extents(car.half_length, car.half_width, car.yaw_rel);
+    let side = car.t - ctx.ego_t;
+    let future = side + (car.t_dot - v * yaw.sin()) * 0.32;
+    side.abs() < own + other && future.abs() < own + other
+}
+
+fn stacked_braking_bound(
+    near: &PerceivedCar, far: &PerceivedCar, v: f64, own_gap: f64, far_decel: f64,
+    interaction: &Interaction,
+) -> Option<f64> {
+    if far.ds <= near.ds || own_gap <= 0.0 || far_decel <= crate::predictive::OWN_BRAKING_DECEL_MPS2 {
+        return None;
+    }
+    let (ln, wn) = projected_half_extents(near.half_length, near.half_width, near.yaw_rel);
+    let (lf, wf) = projected_half_extents(far.half_length, far.half_width, far.yaw_rel);
+    let side = far.t - near.t;
+    if side.abs() >= wn + wf || (side + (far.t_dot - near.t_dot) * 0.32).abs() >= wn + wf {
+        return None;
+    }
+    let gap = far.ds - near.ds - ln - lf;
+    let hazard = Lead { id: far.id, ds: far.ds - near.ds, gap, speed: far.s_dot.max(0.0) };
+    if !interaction.coast_exhausts_gap(hazard, near.s_dot, far_decel) {
+        return None;
+    }
+    // Use the ordinary available brake and the visible drop of the far car
+    // during the same short horizon as the current-body safety projection.
+    let look = 0.32;
+    let projected_far_speed = (hazard.speed - far_decel * look).max(0.0);
+    let room = (gap - near.s_dot * interaction.tau).max(1.0);
+    let predicted = ((near.s_dot * near.s_dot - projected_far_speed * projected_far_speed) / (2.0 * room))
+        .clamp(0.0, interaction.a_brake.max(1.0));
+    let projected_near = (near.s_dot - predicted * look).max(0.0);
+    // This is a risk forecast, not a license to reduce every following pace:
+    // the gap must also be insufficient against the near car's potential brake.
+    let own_lead = Lead { id: near.id, ds: near.ds, gap: own_gap, speed: projected_near };
+    if !interaction.coast_exhausts_gap(own_lead, v, predicted) {
+        return None;
+    }
+    Some(safe_speed(projected_near, own_gap, v, interaction.a_brake, interaction.tau))
 }
 
 /// An occupied, decelerating car between us and the main bottleneck can be

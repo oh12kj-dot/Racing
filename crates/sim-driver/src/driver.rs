@@ -1018,6 +1018,13 @@ impl Driver {
                 geom_ego_yaw: self.follow_gap_fix.1.then_some(psi_p),
                 road_grid: self.road_grid,
                 visible_braking_yaw: (self.start_lanes && !self.road_grid
+                    && self.start_phase.as_ref().is_some_and(|phase| {
+                        // Diagnostic-only temporal counterfactual, not a release rule.
+                        static GATE: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+                        let threshold = GATE.get_or_init(|| std::env::var("RACING_WITNESS_GATE_TICK")
+                            .ok().and_then(|s| s.parse().ok()).unwrap_or(0));
+                        obs.sim_tick.saturating_sub(phase.t0) >= *threshold
+                    })
                     && (self.centre_grid || self.green_prep.enabled)
                     && obs.track.name() == "Aoyama Ring"
                     && pit_cmd.is_none())
