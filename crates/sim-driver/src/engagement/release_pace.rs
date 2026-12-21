@@ -14,6 +14,7 @@ use sim_math::DetMath;
 use sim_track::Track;
 
 const FRESH_VIEW_S: f64 = 0.45;
+const YIELD_FLOOR_MPS: f64 = 15.0;
 // Start only in the slow regime in which a following car can otherwise
 // remain latched in brake-only avoidance (see decision::hazard_4_1_hold).
 // This is a recognition threshold, never a minimum speed command.
@@ -92,13 +93,6 @@ fn separated_follower(
     let (hl, hw) = projected_half_extents(env.ego_half_length, env.ego_half_width, yaw);
     let (lat, lon) = (yaw - p.sideslip).dsin_cos();
     let (lat, lon) = (p.speed * lat, p.speed * lon);
-    // A projected offset can be on a legal kerb while the actual car is
-    // still moving off the racing surface. Do not restore throttle in that
-    // situation: wait for the driver to settle or move back towards the road.
-    let frame = i.track.frame_at(p.s);
-    if (p.t + hw > frame.width_left && lat > 0.0) || (p.t - hw < -frame.width_right && lat < 0.0) {
-        return false;
-    }
     let closing = c.s_dot - lon;
     if ds >= -hl || c.yaw_rel.abs() > 0.25 {
         return false;
@@ -189,7 +183,7 @@ impl EngagementMachine {
                 return None;
             }
             let ds = ahead(c);
-            if ds.abs() > v.max(15.0) || in_pit(c) {
+            if ds.abs() > v.max(YIELD_FLOOR_MPS) || in_pit(c) {
                 return None;
             }
             if holding_clear
@@ -214,21 +208,32 @@ impl EngagementMachine {
         // On a corner exit the profile is already rising ahead. Recognise
         // the emerging low-speed obstruction before the chasing car reaches
         // the quarter panel, while it is still safe to hold the current line.
+        let yaw = p.heading_error + env.trajectory.heading_offset_at(i.track.wrap_s(p.s));
+        let (_, width) = projected_half_extents(env.ego_half_length, env.ego_half_width, yaw);
+        let (lat, _) = (yaw - p.sideslip).dsin_cos();
+        let drifting_out = (p.t + width > frame.width_left && lat > 0.0)
+            || (p.t - width < -frame.width_right && lat < 0.0);
         let current = i.speed_profile.v_at(p.s);
         let preview = i.speed_profile.v_at(i.track.wrap_s(p.s + look_ahead(v)));
-        let backing_up = v < current * PACE_MIN && v < current.max(preview) * QUEUE_PACE_RATIO;
+        // A low fraction of a fast straight's reference is not, by itself,
+        // a queue. Only acquire proof if continued braking could reach the
+        // yield floor within one observation/response interval. Use this
+        // driver's available deceleration (including corner and wet grip).
+        let near_floor = v <= YIELD_FLOOR_MPS + env.a_brake * (age + env.tau);
+        let backing_up =
+            near_floor && v < current * PACE_MIN && v < current.max(preview) * QUEUE_PACE_RATIO;
         if self.ownership
             && fresh
             && i.mode == DriverMode::FreeAir
             && (self.return_decision == "traffic"
                 || (self.return_decision == "path_in_motion" && !i.early_field))
             && p.heading_error.abs() < 0.2
-            && (prior.is_some_and(RearProof::ready) || backing_up)
+            && (prior.is_some_and(RearProof::ready) || (backing_up && !drifting_out))
             && !i
                 .view
                 .cars()
                 .iter()
-                .any(|c| (0.0..=v.max(15.0)).contains(&ahead(c)) && !in_pit(c))
+                .any(|c| (0.0..=v.max(YIELD_FLOOR_MPS)).contains(&ahead(c)) && !in_pit(c))
             && peers
                 .into_iter()
                 .all(|(ds, c)| c.id != opponent && separated_follower(i, env, side, age, ds, c))
@@ -241,13 +246,20 @@ impl EngagementMachine {
             };
             self.rear_proof = Some(proof);
             if proof.ready() {
+                // A small outward movement on a legal kerb means pause the
+                // acceleration, not brake in response to a separated follower.
+                // A new proof cannot begin here. Lost physical clearance still
+                // revokes an established proof and applies the normal yield.
+                if drifting_out {
+                    self.abort_cap = Some(v);
+                }
                 self.decision = "release_rear_progress";
                 return;
             }
         }
         // G2 amendment 4c: ownership-on does not ratchet the cap down below
         // 15 m/s when we have already slowed further.
-        let cap = (peer.s_dot - ABORT_DROP_MPS).max(15.0);
+        let cap = (peer.s_dot - ABORT_DROP_MPS).max(YIELD_FLOOR_MPS);
         self.abort_cap = Some(if self.ownership { cap } else { v.min(cap) });
         self.decision = "release_yield";
     }
