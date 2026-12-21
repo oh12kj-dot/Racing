@@ -1,0 +1,5 @@
+landmark,x_cm,y_cm,z_cm,se_cm,photo_count,source_ids,confidence,ray_angle_deg,max_camera_sensitivity_cm,max_reprojection_px,notes
+lamp.tail_pos_y.inner_tip,-181.7,30.649,81.26,,2,supra_rear|supra_a02,low,35.62,56.09,15.85,Unvalidated camera solves and wheel/section assumptions; sensitivity is not SE. Not for mesh or acceptance.
+lamp.tail_neg_y.inner_tip,-191.408,-30.287,83.53,,2,supra_rear|supra_a03,low,50.61,46.12,14.43,Unvalidated camera solves and wheel/section assumptions; sensitivity is not SE. Not for mesh or acceptance.
+seam.door_front_bottom_pos_y,48.782,88.863,26.221,,2,supra_side|supra_a02,low,70.92,3.11,1.52,Unvalidated camera solves and wheel/section assumptions; sensitivity is not SE. Not for mesh or acceptance.
+seam.door_front_bottom_neg_y,54.014,-92.154,24.754,,2,supra_a01|supra_a03,low,94.4,3.57,1.13,Unvalidated camera solves and wheel/section assumptions; sensitivity is not SE. Not for mesh or acceptance.
