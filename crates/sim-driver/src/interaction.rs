@@ -410,7 +410,45 @@ impl PathCtx<'_> {
         (c.t - self.predicted_ego_t(c.ds)).abs() < self.ego_half_width + hw
     }
 
-    /// Bumper gap to `c` [m]: the arc-length difference less both half lengths (the
+    /// Same-time occupancy in the opening field, even when the single
+    /// steady-world meeting point predicts moving past the conflict.
+    fn opening_overlap(
+        &self, c: &PerceivedCar, ego_motion: (f64, f64, f64), decel: f64,
+    ) -> bool {
+        let (s_dot, t_dot, yaw) = ego_motion;
+        let (e_hl, e_hw) = projected_half_extents(self.ego_half_length, self.ego_half_width, yaw);
+        let (c_hl, c_hw) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+        let reach = e_hw + c_hw + 0.35;
+        // Only a car still ahead measured at its nose-to-tail projected gap
+        // can demand braking. A genuinely parallel, quicker rear neighbour
+        // never triggers this safety path.
+        if c.ds <= 0.0 || c.ds > 44.0 || s_dot < 3.0 {
+            return false;
+        }
+        let lead_v = c.s_dot.max(0.0);
+        let lead_b = decel.clamp(0.0, 7.0);
+        let mate = (lead_v - lead_b * 0.40).max(0.0);
+        if s_dot - mate < 2.2 {
+            return false;
+        }
+        [0.14_f64, 0.28, 0.42, 0.56, 0.70, 0.84, 0.98].into_iter().any(|dt| {
+            let moving_time = if lead_b > 0.0 { dt.min(lead_v / lead_b) } else { dt };
+            let ego_distance = s_dot * dt;
+            let sep = c.ds + (lead_v - 0.5 * lead_b * moving_time) * moving_time - ego_distance;
+            if sep > e_hl + c_hl + 1.25 || sep < -(e_hl + c_hl) {
+                return false;
+            }
+            let c_t = c.t + c.t_dot * dt;
+            let ego_observed = self.ego_t + t_dot * dt;
+            let ego_planned = self.predicted_ego_t(ego_distance);
+            // Give the actual and the driven projection a common short
+            // envelope; a free neighbouring lane falls outside both.
+            let (lo, hi) = (ego_observed.min(ego_planned), ego_observed.max(ego_planned));
+            c_t >= lo - reach && c_t <= hi + reach
+        })
+    }
+
+    /// Bumper gap to c [m]: the arc-length difference less both half lengths (the
     /// car's projected on the track axis).
     pub(crate) fn bumper_gap(&self, c: &PerceivedCar) -> f64 {
         bumper_gap(c, self.ego_half_length)
@@ -452,6 +490,9 @@ pub(crate) struct GapFix {
     pub(crate) geom_ego_yaw: Option<f64>,
     /// A long-braking-road-car field has less reserve against rapid compression.
     pub(crate) road_grid: bool,
+    /// Delayed projected longitudinal/lateral motion and nose yaw on the
+    /// opening lanes. The traffic bound still owns the actual speed.
+    pub(crate) opening_motion: Option<(f64, f64, f64)>,
 }
 
 impl GapFix {
@@ -461,6 +502,7 @@ impl GapFix {
         delay_s: None,
         geom_ego_yaw: None,
         road_grid: false,
+        opening_motion: None,
     };
 
     /// `(c with the corrected ds, corrected bumper gap)` for the safety bound; `(c, gap)`
@@ -823,7 +865,10 @@ pub(crate) fn assess_with_fix(
             closing > 3.0 && gap_b < closing * 0.73
                 && near.abs() < reach && moved.abs() < reach + 0.08
         });
-        if !(in_path || overlapping || braking_on_route || road_closure) {
+        let opening_overlap = fix.opening_motion.is_some_and(|m| {
+            ctx.opening_overlap(&c, m, pred.map_or(0.0, |p| p.model.decel(c.id)))
+        });
+        if !(in_path || overlapping || braking_on_route || road_closure || opening_overlap) {
             continue;
         }
         let bound = match pred {
@@ -846,7 +891,7 @@ pub(crate) fn assess_with_fix(
             && gap_b < v * crate::predictive::T_KEEP_BRAKING_S
             && (ctx.predicted_ego_t(c.ds) - c.t).abs() < ctx.ego_half_width + c.half_width
             && pred.is_some_and(|p| p.model.decel(c.id) > crate::predictive::OWN_BRAKING_DECEL_MPS2);
-        let bound = if road_closure {
+        let bound = if road_closure || opening_overlap {
             let decel = pred.map_or(0., |p| p.model.decel(c.id)).clamp(0.0, 7.0);
             bound.min(safe_speed((c.s_dot - decel * 0.32).max(0.), gap_b, v, a_brake, tau))
         } else if braking_on_route || compression {
@@ -893,6 +938,24 @@ mod tests {
             assert!(!reversed_by_limit(5.0 * side, 4.0 * side, 4.0 * side));
             assert!(!reversed_by_limit(5.0 * side, 5.0 * side, 4.0 * side));
         }
+    }
+
+    #[test]
+    fn opening_guard_needs_real_projected_overlap_and_closing() {
+        let track = track();
+        let ctx = PathCtx {
+            track: &track, ego_s: 350.0, ego_t: 0.0, ego_speed: 36.0,
+            ego_half_length: EGO_HL, ego_half_width: EGO_HW,
+            planned_t: &|_| 0.0, line_t: &|_| 0.0, transition_len: &|_| 5.0,
+            release_predicted: None,
+        };
+        let ahead = car(2, 11.0, 4.1, 24.0);
+        assert!(!ctx.opening_overlap(&ahead, (36.0, 0.0, 0.0), 0.0),
+            "parked on a line in theory does not make a parallel car a threat");
+        let crossing = PerceivedCar { t_dot: -2.7, ..ahead };
+        assert!(ctx.opening_overlap(&crossing, (36.0, 0.0, 0.0), 0.0));
+        let behind = PerceivedCar { ds: -2.0, s_dot: 40.0, ..crossing };
+        assert!(!ctx.opening_overlap(&behind, (36.0, 0.0, 0.0), 0.0));
     }
 
     #[test]
@@ -1256,17 +1319,17 @@ mod tests {
         let (c0, g0) = GapFix::OFF.apply(&ctx, &c, 40.0, gap);
         assert_eq!((c0.ds.to_bits(), g0.to_bits()), (c.ds.to_bits(), gap.to_bits()));
         // Closing at 10 m/s over 0.2 s: 2 m nearer.
-        let dr = GapFix { road_grid: false, delay_s: Some(0.2), geom_ego_yaw: None };
+        let dr = GapFix { road_grid: false, opening_motion: None, delay_s: Some(0.2), geom_ego_yaw: None };
         let (c1, g1) = dr.apply(&ctx, &c, 40.0, gap);
         assert!((c1.ds - 18.0).abs() < 1e-12 && (g1 - (gap - 2.0)).abs() < 1e-12, "{c1:?} {g1}");
         // Geometry: the formula, and a yawed ego takes more of the gap.
-        let geom = |psi: f64| GapFix { road_grid: false, delay_s: None, geom_ego_yaw: Some(psi) }.apply(&ctx, &c, 40.0, gap).1;
+        let geom = |psi: f64| GapFix { road_grid: false, opening_motion: None, delay_s: None, geom_ego_yaw: Some(psi) }.apply(&ctx, &c, 40.0, gap).1;
         let kappa = centreline_curvature(&track, 1000.0 + 10.0);
         let want = 20.0 * (1.0 - kappa * 0.75) - EGO_HL - 2.4;
         assert!((geom(0.0) - want).abs() < 1e-9, "{} {want}", geom(0.0));
         assert!(geom(0.1) < geom(0.0));
         // Both: the delay-corrected ds goes into the geometry.
-        let both = GapFix { road_grid: false, delay_s: Some(0.2), geom_ego_yaw: Some(0.0) };
+        let both = GapFix { road_grid: false, opening_motion: None, delay_s: Some(0.2), geom_ego_yaw: Some(0.0) };
         let (c2, g2) = both.apply(&ctx, &c, 40.0, gap);
         let kappa2 = centreline_curvature(&track, 1000.0 + 9.0);
         assert!((c2.ds - 18.0).abs() < 1e-12);

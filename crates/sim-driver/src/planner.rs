@@ -560,8 +560,17 @@ impl Planner {
         self.grid_lane = grid;
     }
 
-    pub(crate) fn paired_hold(&self, track: &Track, s: f64) -> bool {
-        matches!(self.lateral, Some(LateralPath::Lane(l)) if l.paired_hold(track, s))
+    pub(crate) fn opening_traffic(&self) -> bool {
+        // One-way accumulated distance; unlike wrapped station this never
+        // re-enables launch assumptions on subsequent laps.
+        self.start_travel < 1000.0
+    }
+
+    pub(crate) fn set_opening_path(&mut self, lane: LanePath, track: &Track, s: f64, v: f64) {
+        if lane.merge.is_some() {
+            self.lane_merge_debug = Some((lane.x(track, s), v, 4));
+        }
+        self.lateral = Some(LateralPath::Lane(lane));
     }
 
     /// APP1 S8: whether a lane merge starting now has its corridor clear of cars ahead.
@@ -938,8 +947,8 @@ impl Planner {
                     self.owner = PathOwner::Scenario;
                 } else if lp.merge.is_none() {
                     let v0 = perceived.speed.max(0.0);
-                    let g = lp.g(x).0;
-                    let wanted = !lp.paired_hold(track, s) && lane_trigger(v0, x);
+                    let g = LateralPath::Lane(lp).dt(track, s);
+                    let wanted = !lp.is_paired() && lane_trigger(v0, x);
                     if self.start_travel >= lap1_end {
                         self.lateral = Some(LateralPath::Offset(OffsetPath {
                             start_s: s,

@@ -194,6 +194,15 @@ pub struct LaneMerge {
     pub target: f64,
 }
 
+/// A tactical lateral change between two lines within the grid corridor.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct LaneShift {
+    x_m: f64,
+    l_m: f64,
+    from: f64,
+    to: f64,
+}
+
 /// Origin of the two columns must agree with how the grid was built.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum GridLane {
@@ -221,6 +230,10 @@ pub struct LanePath {
     /// The car has run more than three quarters of a lap from `s0` (set by the planner).
     pub(crate) lapped: bool,
     paired_start: bool,
+    opening_shift: Option<LaneShift>,
+    /// Safe ribbon (already inset for the car) sampled across the opening.
+    /// f32 suffices for the geometric limits; the driven path remains f64.
+    white_road: [[f32; LANE_SAMPLES]; 2],
     samples: [f64; LANE_SAMPLES],
     gs: [f64; LANE_SAMPLES],
     /// The merge, once triggered.
@@ -261,6 +274,7 @@ impl LanePath {
         };
         let mut samples = [0.0; LANE_SAMPLES];
         let mut gs = [0.0; LANE_SAMPLES];
+        let mut white_road = [[0.0; LANE_SAMPLES]; 2];
         for k in 0..LANE_SAMPLES {
             let s = track.wrap_s(s0 + k as f64 * LANE_DS_M);
             let t_ref = trajectory.t_at(s);
@@ -282,8 +296,18 @@ impl LanePath {
             let lane = if lo <= hi { lane.clamp(lo, hi) } else { 0.5 * (lo + hi) };
             samples[k] = t_ref;
             gs[k] = lane - t_ref;
+            if paired_start {
+                // Corridor white bounds include the static half width. Leave
+                // further space for yaw and steering tracking errors.
+                let (r, l) = corridor.white_bounds(s);
+                white_road[0][k] = (r + 0.52) as f32;
+                white_road[1][k] = (l - 0.52) as f32;
+            }
         }
-        LanePath { s0, t_lane, length: track.length(), lapped: false, paired_start, samples, gs, merge: None }
+        LanePath {
+            s0, t_lane, length: track.length(), lapped: false, paired_start,
+            opening_shift: None, white_road, samples, gs, merge: None,
+        }
     }
 
     pub(crate) fn paired_hold(&self, track: &Track, s: f64) -> bool {
@@ -309,18 +333,22 @@ impl LanePath {
 
     /// Catmull-Rom value and first two derivatives of `table` at `x`; constant beyond the window.
     fn cr(table: &[f64; LANE_SAMPLES], x: f64) -> (f64, f64, f64) {
+        Self::cr_values(x, |k| table[k])
+    }
+
+    fn cr_values(x: f64, cell: impl Fn(usize) -> f64) -> (f64, f64, f64) {
         let h = LANE_DS_M;
         let n = LANE_SAMPLES;
         if x >= LANE_WINDOW_M {
-            return (table[n - 1], 0.0, 0.0);
+            return (cell(n - 1), 0.0, 0.0);
         }
         let xc = x.max(0.0);
         let i = ((xc / h).floor() as usize).min(n - 2);
         let tau = xc / h - i as f64;
-        let p1 = table[i];
-        let p2 = table[i + 1];
-        let p0 = if i == 0 { 2.0 * p1 - p2 } else { table[i - 1] };
-        let p3 = if i + 2 < n { table[i + 2] } else { 2.0 * p2 - p1 };
+        let p1 = cell(i);
+        let p2 = cell(i + 1);
+        let p0 = if i == 0 { 2.0 * p1 - p2 } else { cell(i - 1) };
+        let p3 = if i + 2 < n { cell(i + 2) } else { 2.0 * p2 - p1 };
         let c1 = -p0 + p2;
         let c2 = 2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3;
         let c3 = -p0 + 3.0 * p1 - 3.0 * p2 + p3;
@@ -330,32 +358,102 @@ impl LanePath {
         (v, d1, d2)
     }
 
-    /// The lane relative to the line, `g = lane - t_ref`, and its derivatives.
+    pub(crate) fn is_paired(&self) -> bool {
+        self.paired_start
+    }
+
+    pub(crate) fn shift_ready(&self, track: &Track, s: f64) -> bool {
+        self.opening_shift
+            .is_none_or(|m| self.x(track, s) >= m.x_m + m.l_m)
+    }
+
+    pub(crate) fn opening_offset(&self) -> f64 {
+        self.opening_shift.map_or(0.0, |m| m.to)
+    }
+
+    pub(crate) fn with_shift(mut self, track: &Track, s: f64, to: f64, span: f64) -> Self {
+        debug_assert!(self.shift_ready(track, s) && self.merge.is_none());
+        self.opening_shift = Some(LaneShift {
+            x_m: self.x(track, s),
+            l_m: span,
+            from: self.opening_offset(),
+            to,
+        });
+        self
+    }
+
+    pub(crate) fn with_release(mut self, track: &Track, s: f64, span: f64) -> Self {
+        debug_assert!(self.shift_ready(track, s) && self.merge.is_none());
+        self.merge = Some(LaneMerge { x_m: self.x(track, s), l_m: span, target: 0.0 });
+        self
+    }
+
+    fn shift(&self, x: f64) -> (f64, f64, f64) {
+        let Some(m) = self.opening_shift else { return (0.0, 0.0, 0.0) };
+        let (f, d, d2) = lane_ease((x - m.x_m) / m.l_m, m.l_m);
+        let a = m.to - m.from;
+        (m.from + f * a, d * a, d2 * a)
+    }
+
+    /// The lane relative to the line, g = lane - t_ref, and its derivatives.
     pub fn g(&self, x: f64) -> (f64, f64, f64) {
-        Self::cr(&self.gs, x)
+        let (g, d, d2) = Self::cr(&self.gs, x);
+        let (e, e1, e2) = self.shift(x);
+        (g + e, d + e1, d2 + e2)
     }
 
     /// The planned absolute lane `t` at `x` (inside the window; telemetry and tests).
     pub fn lane_t(&self, x: f64) -> f64 {
-        Self::cr(&self.gs, x).0 + Self::cr(&self.samples, x).0
+        self.eval_at(x).0 + Self::cr(&self.samples, x).0
     }
 
     fn ease(&self, x: f64) -> (f64, f64, f64) {
         let Some(m) = self.merge else {
             return (0.0, 0.0, 0.0);
         };
-        let u = ((x - m.x_m) / m.l_m).clamp(0.0, 1.0);
-        let f = 10.0 * u.powi(3) - 15.0 * u.powi(4) + 6.0 * u.powi(5);
-        if u <= 0.0 || u >= 1.0 {
-            return (f, 0.0, 0.0);
-        }
-        let f1 = 30.0 * u * u * (1.0 - u) * (1.0 - u) / m.l_m;
-        let f2 = 60.0 * u * (1.0 - u) * (1.0 - 2.0 * u) / (m.l_m * m.l_m);
-        (f, f1, f2)
+        lane_ease((x - m.x_m) / m.l_m, m.l_m)
     }
 
-    fn eval(&self, track: &Track, s: f64) -> (f64, f64, f64) {
-        let x = self.x(track, s);
+    pub(crate) fn eval(&self, track: &Track, s: f64) -> (f64, f64, f64) {
+        self.eval_at(self.x(track, s))
+    }
+
+    fn eval_at(&self, x: f64) -> (f64, f64, f64) {
+        let q = self.unbounded(x);
+        if !self.paired_start {
+            return q;
+        }
+        // With narrowing pavement the extra line loses usable width instead
+        // of retaining a constant translation into the grass. The transition
+        // into the width constraint is C2 in the desired lateral position.
+        let r = Self::cr(&self.samples, x);
+        let desired = (q.0 + r.0, q.1 + r.1, q.2 + r.2);
+        let bound = |i: usize| {
+            let cell = |k: usize| f64::from(self.white_road[i][k]);
+            Self::cr_values(x, cell)
+        };
+        let limited = ribbon_cap(ribbon_cap(desired, bound(1), 1.0), bound(0), -1.0);
+        (limited.0 - r.0, limited.1 - r.1, limited.2 - r.2)
+    }
+
+    pub(crate) fn absolute_curvature(&self, track: &Track, s: f64) -> f64 {
+        // For a grid ribbon the car need not follow the solo trajectory.
+        // Prematurely adding reference-line curvature to a clamp derivative
+        // creates false braking horizons. Compute the planar curvature of
+        // the actual lane, across a short, fixed distance on both sides.
+        let point = |q| {
+            let x = track.wrap_s(s + q);
+            let p = track.track_to_world(sim_track::TrackCoord::new(x, self.lane_t(self.x(track, x))));
+            sim_math::Vec3::new(p.x, 0.0, p.z)
+        };
+        let p0 = point(0.0);
+        let u = p0 - point(-4.0);
+        let v = point(4.0) - p0;
+        let denom = u.length() * v.length() * (u + v).length();
+        if denom > 1e-6 { 2.0 * u.cross(v).y / denom } else { 0.0 }
+    }
+
+    fn unbounded(&self, x: f64) -> (f64, f64, f64) {
         let (g, g1, g2) = self.g(x);
         let (f, f1, f2) = self.ease(x);
         let tgt = self.merge.map_or(0.0, |m| m.target);
@@ -379,6 +477,38 @@ impl LanePath {
     pub fn span(&self) -> f64 {
         self.merge.map_or(LANE_WINDOW_M, |m| m.x_m + m.l_m)
     }
+}
+
+fn ribbon_cap(t: (f64, f64, f64), bound: (f64, f64, f64), side: f64) -> (f64, f64, f64) {
+    const SHOULDER: f64 = 0.65;
+    let gap = side * (t.0 - bound.0);
+    if gap <= -SHOULDER {
+        return t;
+    }
+    if gap >= SHOULDER {
+        return bound;
+    }
+    let u = (gap + SHOULDER) / (2.0 * SHOULDER);
+    let mix = u - u * u * u * (1.0 - 0.5 * u);
+    let first = 1.0 - 3.0 * u * u + 2.0 * u * u * u;
+    let second = 3.0 * (u * u - u) / SHOULDER;
+    let d1 = t.1 - bound.1;
+    (
+        bound.0 + side * SHOULDER * (2.0 * mix - 1.0),
+        bound.1 + first * d1,
+        bound.2 + first * (t.2 - bound.2) + side * second * d1 * d1,
+    )
+}
+
+fn lane_ease(u: f64, span: f64) -> (f64, f64, f64) {
+    let u = u.clamp(0.0, 1.0);
+    let f = 10.0 * u.powi(3) - 15.0 * u.powi(4) + 6.0 * u.powi(5);
+    if u == 0.0 || u == 1.0 {
+        return (f, 0.0, 0.0);
+    }
+    let f1 = 30.0 * u * u * (1.0 - u) * (1.0 - u) / span;
+    let f2 = 60.0 * u * (1.0 - u) * (1.0 - 2.0 * u) / (span * span);
+    (f, f1, f2)
 }
 
 /// The active lateral path of a Planner: the production [`OffsetPath`] or an R5B
@@ -442,11 +572,8 @@ impl LateralPath {
                 kappa / (1.0 - kappa * dt).max(0.5) + p.dt2(track, s)
             }
             LateralPath::Lane(p) => {
-                if p.paired_hold(track, s) {
-                    // Exact constant Frenet offset curvature, not a noisy
-                    // second derivative of the difference to the eager line.
-                    let frame = track.frame_at(s);
-                    return frame.curvature / (1.0 - frame.curvature * p.t_lane).max(0.5);
+                if p.is_paired() {
+                    return p.absolute_curvature(track, s);
                 }
                 let kappa = trajectory.curvature_at(s);
                 let (dt, _, dt2) = p.eval(track, s);
@@ -2048,5 +2175,32 @@ mod tests {
         assert!(!merged.is_complete(&fx.track, sm + 119.0));
         assert!(merged.is_complete(&fx.track, sm + 120.0));
         assert!((merged.dt(&fx.track, sm + 120.0) - 0.5).abs() < 1e-12);
+    }
+}
+
+#[cfg(test)]
+mod ribbon_tests {
+    use super::*;
+
+    #[test]
+    fn opening_ribbon_keeps_the_bend_continuous_and_does_not_steer_towards_the_opposite_edge() {
+        for side in [-1.0, 1.0] {
+            let bound = (5.0 * side, 0.04 * side, -0.002 * side);
+            for at in [-0.65, 0.65] {
+                let reference = |d: f64| ribbon_cap(
+                    (bound.0 + (at + d) * side, 0.15 * side, 0.004 * side), bound, side,
+                );
+                let above = reference(1e-8);
+                let below = reference(-1e-8);
+                for e in [above.0 - below.0, above.1 - below.1, above.2 - below.2] {
+                    assert!(e.abs() < 1e-7);
+                }
+            }
+            for q in -100..=100 {
+                let aim = 5.0 + f64::from(q) * 0.025;
+                let result = ribbon_cap((aim * side, 0.0, 0.0), bound, side).0 * side;
+                assert!(result <= aim.min(5.0) + 1e-12 && result >= aim.min(5.0) - 0.2);
+            }
+        }
     }
 }
