@@ -2,7 +2,9 @@
 
 ## Road Sport 実車写真による再構築（2026-12-21）
 
-- 最新のモデル候補は6adfe804（作業開始9dbbfeae、既存作業ツリーを保持）。撮影の位置適用順を直し、固定露出と中立背景の専用スタジオでKJPC Editorの正面・側面・背面・斜め前を撮影。前後のトヨタ、背面のSupraとGRのバッジ、左右吸気口上段の格子、側面ロッカーの黒い外装、なだらかなダックテール、前フェンダーの化粧インサートのくぼみを実装。比較は `target/car-references/supra/overlays/supra-studio-all-views.jpg` と `supra-ducktail-and-fender-before-after.jpg`。部品別の照合、撮影条件、ロゴ、曲率、くぼみの確認を作業用プロンプトにも反映。
+- 現行Supra外装候補は `765fe915`（今回の開始 `4e584b3d`、作業開始時の未コミット変更なし）。実車のように外下側へ広がるテールランプと太い導光帯、内側線の分離、ドア下端の4 mm溝と後部の曲面、中央灯上の透明部品、ディフューザー中央の絞り、Cピラーと後窓の境界を変更した。Shipping `target/app1/package_Shipping_f33f682a3c984b8994e20ed92dc84492/Windows` を起動して、正面・側面・背面の消灯／点灯・斜め前・斜め後と、Road Sportの5周、13車種24台を確認。比較は `target/car-references/supra/overlays/supra-exterior-finish-four-views.jpg`、`supra-tail-and-backlight-review.jpg`。配布・push・マージなし。
+- 留保a05は前輪の舵角も含めてリム・ハブから逆算し、中央候補のリム側p90を0.489%まで改善。車体の5点は中央値1.06%、p90 1.61%で基準0.6%、1.2%を超過。写真の縮尺・留保の正式合格、後窓の光学的な外観、前外装の残差は未解決で、外装全体は未完。再開時はa05を形状合わせに使わず、まず指定正面と同年式8ATの写真で前バンパー・吸気口・前照灯外周の差を特定する。凍結範囲の変更なし。release全体と単独の接触テストで、既知の車両6・tick 1245の失敗を再現。前回の性能テスト失敗は今回のrelease全体では通過。
+- ひとつ前のモデル候補6adfe804（作業開始9dbbfeae）では、撮影の位置適用順を直し、固定露出と中立背景の専用スタジオでKJPC Editorの正面・側面・背面・斜め前を撮影。前後のトヨタ、背面のSupraとGRのバッジ、左右吸気口上段の格子、側面ロッカーの黒い外装、なだらかなダックテール、前フェンダーの化粧インサートのくぼみを実装。比較は `target/car-references/supra/overlays/supra-studio-all-views.jpg` と `supra-ducktail-and-fender-before-after.jpg`。部品別の照合、撮影条件、ロゴ、曲率、くぼみの確認を作業用プロンプトにも反映。
 - 17bd2cd7ではスープラの前後ドア縦継ぎ目を4 mmの溝とし、前フェンダー・ボンネット断面、左右窓、リアガラスとCピラー、前照灯、リア下部リフレクターと黒外板境界を実装。KJPC Editorの4方向、留保 a05、ShippingのスープラガレージとRoad Sportメニュー（13車種24台）を撮影・確認した。
 - 正面・側面・背面と留保の正式な3D採点は校正基準未達。ドア後部のえぐれと下端の継ぎ目、Cピラー側の面、ランプ外周、リアバンパーの黒い面のつながりに差が残る。再開時は [Supra の記録](docs/car-references/measurements/supra/notes.md) の各部位と採点に使っていない留保写真の記録を参照。
 - 今回のShippingパッケージ `target/app1/package_Shipping_3b276f7f10cf4a81ad64f1063537ab65/Windows` はKJPCでビルド、側面撮影、Road Sportメニューの5周起動と13車種24台を確認済み。全体の release テストでは性能テストが失敗したが、単独再試験は通過。既知の接触テストを別に実行し、車両6のtick 1245で再現した。詳細は測定記録末尾。配布・push・マージなし。
