@@ -7,13 +7,13 @@ import hashlib, json, os, re, subprocess, sys, time
 from PIL import Image
 ROOT=Path(__file__).resolve().parent
 MAT='1c241ea2'; files=['RoadDb11AmrBinnacle.h','RoadDb11AmrSteering.h','RoadDb11Door.h','RoadDb11Glasshouse.h','RoadDb11Mc20Assembly.h','RoadDb11Mc20Cabin.h','RoadDb11Mc20Skin.h']
-a=ArgumentParser(description=__doc__);a.add_argument('--source',type=Path);a.add_argument('--package',type=Path);a.add_argument('--expected');a.add_argument('--out',type=Path);a.add_argument('--run-isolated-package',action='store_true');a.add_argument('--lane-granted',action='store_true');v=a.parse_args()
-poses=json.loads((ROOT/'package_smoke.json').read_text())
-held=json.loads((ROOT/'frozen_metric.json').read_text())
+a=ArgumentParser(description=__doc__);a.add_argument('--source',type=Path);a.add_argument('--package',type=Path);a.add_argument('--expected');a.add_argument('--out',type=Path);a.add_argument('--run-isolated-package',action='store_true');a.add_argument('--lane-granted',action='store_true');a.add_argument('--installed',type=Path,default=Path('C:/AI/App_Dev/Racing/dist/RaceSpectator'),help='installed package that must never be run or written');a.add_argument('--lease',type=Path,default=Path.home()/'racing-sol-road-metrology/whole-r8/native-model-resource.lease',help='shared heavy-lane lease file');v=a.parse_args()
+poses=json.loads((ROOT/'package_smoke.json').read_text(encoding="utf-8"))
+held=json.loads((ROOT/'frozen_metric.json').read_text(encoding="utf-8"))
 def need(b,msg):
  if not b:raise SystemExit(msg)
 print('Isolated exact-camera fixture:',','.join(held));print('Actual Shipping smoke fixture:',','.join(poses))
-assert len(held)==10 and len(poses)==6 and len(json.loads((ROOT/'heldout_new_views.json').read_text()))==2
+assert len(held)==10 and len(poses)==6 and len(json.loads((ROOT/'heldout_new_views.json').read_text(encoding="utf-8")))==2
 if not v.run_isolated_package: print('PREPARED ONLY: no build or application launched.');sys.exit(0)
 need(v.lane_granted and v.package and v.source and v.expected and v.out,'Need lane grant, explicit candidate archive, source, commit and fresh output.')
 def git(*cmd):return subprocess.check_output(['git','-C',str(v.source),*cmd],text=True).strip()
@@ -23,12 +23,12 @@ for n in files:
 need((v.package/'SOURCE_COMMIT.txt').read_text(encoding='utf-8-sig').strip()==rev,'Shipping source receipt mismatch')
 exe=(v.package/'RaceSpectator/Binaries/Win64/RaceSpectator-Win64-Shipping.exe').resolve();ffi=exe.with_name('sim_ffi.dll')
 need(exe.is_file() and ffi.is_file(),'Missing isolated Shipping exe/FFI')
-install=(Path('C:/AI/App_Dev/Racing/dist/RaceSpectator')).resolve()
+install=v.installed.resolve()
 need(not exe.is_relative_to(install) and not v.out.resolve().is_relative_to(install),'Isolated archive only; never run against or write installed package here.')
 need(not v.out.exists(),'Output exists. Never overwrite archived evidence.')
 # All Windows heavy users must respect the same lease; reject any pre-existing heavy process too.
 import msvcrt
-lease=Path.home()/'racing-sol-road-metrology/whole-r8/native-model-resource.lease'
+lease=v.lease
 with lease.open('r+b') as lock:
  msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
  def procs():

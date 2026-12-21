@@ -16,7 +16,7 @@ def crosses(samples,y):
     return min(crossing),max(crossing)
 def rms(errors):return sqrt(sum(x*x for x in errors)/len(errors))
 def audit():
-    header=(Path(__file__).resolve().parents[1]/'ue/Source/RaceSpectator/RoadGmArt.h').read_text()
+    header=(Path(__file__).resolve().parents[1]/'ue/Source/RaceSpectator/RoadGmArt.h').read_text(encoding="utf-8")
     assert 'MouthRail=2.5*Ease((A-.38)/.19)*Ease((.714-A)/.082)' in header
     assert 'U*=.924+.076*V+.055*Bell((V+.35)/.75)' in header
     results=[]
