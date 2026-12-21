@@ -1,0 +1,9 @@
+source_id,image_side,body_left_px,body_right_px,outer_end_px,inner_end_px,span_per_body_width,center_offset_per_body_width,stage
+supra_rear,left,244,1014,368,465,0.125974,0.275974,reference
+supra_rear,right,244,1014,911,815,0.124675,0.303896,reference
+supra_a12,left,344,1240,466,578,0.125,0.301339,reference
+supra_a12,right,344,1240,1107,995,0.125,0.289062,reference
+model_before,left,431,848,511,546,0.083933,0.266187,before
+model_before,right,431,848,768,732,0.086331,0.264988,before
+model_after,left,431,848,491,543,0.1247,0.293765,after
+model_after,right,431,848,788,737,0.122302,0.294964,after

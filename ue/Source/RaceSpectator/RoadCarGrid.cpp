@@ -1847,7 +1847,7 @@ namespace RoadArt
                 const double Base=Id==0?.3:Id==1?.305:.311;
                 const double Joint=Id==0 ? .416-.021*Ease((T-.524)/.172) :
                     Id==1 ? .509-.087*Ease((T-.258)/.105) : .267+.086*Ease((T-.373)/.129);
-                const double Turn=Id==0 ? Ease((T-.702)/.161) :
+                const double Turn=Id==0 ? Ease((T-.854)/.120) :
                     Id==1 ? Ease((T-.676)/.261) : Ease((T-.79)/.122);
                 const double Cover=FMath::Lerp(Joint,CornerJoint(),Turn)-Base;
                 // The upper ramp must be long enough that its largest
@@ -2166,7 +2166,8 @@ namespace RoadArt
                     M.Patch(5,23,[&](int J,int K) {
                         const double U=K/22.,V=J/4.;
                         const double W=(L?.012:.0225)*(.64+.36*FMath::Sin(U*UE_DOUBLE_PI));
-                        return At(S*((Id==2?.556:.516)+(L?.019:.0)+(Id==2?(L?.234:.272):(L?.169:.207))*U),
+                        const double Span=Id==2?(L?.234:.272):(L?.305:.343);
+                        return At(S*((Id==2?.556:.516)+(L?.019:.0)+Span*U),
                             (Id==2?.274-.028*Sq(U):.255-.006*Sq(U))+(V*2.-1.)*W,
                             (L?-1.2:-.59)-.27*FMath::Sin(V*UE_DOUBLE_PI));
                     },L?Ruby:Black);
