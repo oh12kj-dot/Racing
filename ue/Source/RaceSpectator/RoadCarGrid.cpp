@@ -1694,7 +1694,7 @@ namespace RoadArt
                     },Inlet);
                 };
                 double Last=-D.Tail;
-                constexpr double FrontDoorBottom=.142, RearDoorBottom=.185;
+                constexpr double FrontDoorBottom=.142, RearDoorBottom=.252;
                 const auto FrontJamb=[](double V) {
                     const double T=Sat((V-.105)/.895);
                     return 49.5-5.*T+2.2*FMath::Sin(T*UE_DOUBLE_PI);
