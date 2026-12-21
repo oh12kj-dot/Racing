@@ -1,10 +1,10 @@
 # F1（Formula AX-26）の参照写真一覧
 
-2026-12-21 作成。ロードカー13車種の [docs/car-references/](../README.md) と同じやり方で、Formula クラスの車（AX-26）の3Dモデルを実車の写真に合わせて作り直すための参照写真と、その使い方の分類。機械可読版は [references-f1.json](references-f1.json)。
+2026-12-21 作成。ロードカー13車種の [docs/car-references/](../README-ROAD.md) と同じやり方で、Formula クラスの車（AX-26）の3Dモデルを実車の写真に合わせて作り直すための参照写真と、その使い方の分類。機械可読版は [references-f1.json](references-f1.json)。
 
 ## ほかのファイル
 
-- [MEASURE-F1.md](MEASURE-F1.md)：F1 用の測り方。共通の手順は [../MEASURE.md](../MEASURE.md) に従い、F1 で違うところ（縮尺の決め方、可動翼、タイヤのたわみ、部位の名前、塗り分けの扱い、許容誤差）だけを書いた。
+- [MEASURE-F1.md](MEASURE-F1.md)：F1 用の測り方。共通の手順は [../MEASURE-ROAD.md](../MEASURE-ROAD.md) に従い、F1 で違うところ（縮尺の決め方、可動翼、タイヤのたわみ、部位の名前、塗り分けの扱い、許容誤差）だけを書いた。
 - [REBUILD-PROMPT-F1.md](REBUILD-PROMPT-F1.md)：KJPC のコーディング用 AI（Claude Code、Codex など、どれでも同じ1本）に渡す作り直しのプロンプト。Design Contract を AI が書いて KJ の確認を取ってからコードを変える形。
 
 ## ゲーム内の F1 の車
@@ -69,7 +69,7 @@
 
 ## 追加の写真（斜め・真横の確かめ用・細部）
 
-形の合否判定には使わない。使い方は `use` に書いた範囲だけ（意味は [../MEASURE.md](../MEASURE.md) と references.json の `extra_view_uses`）。
+形の合否判定には使わない。使い方は `use` に書いた範囲だけ（意味は [../MEASURE-ROAD.md](../MEASURE-ROAD.md) と references-f1.json の `extra_view_uses`）。
 
 | id | 種類 | 写真 | 撮影・車 | 使い方 | 確かめた範囲 | 注意 |
 |---|---|---|---|---|---|---|
