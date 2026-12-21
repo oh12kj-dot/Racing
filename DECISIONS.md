@@ -1,6 +1,6 @@
 # DECISIONS.md — Architecture Decision Record
 
-> 2026-11-25: 終わった結果文書・生ログ・一回きりのツールは削除した。本文やコードの注釈が指す文書で `docs/` に無いものは、タグ `pre-cleanup-2026-11-25` にある（`git show pre-cleanup-2026-11-25:docs/<名前>`）。
+> 2026-11-25: 終わった結果文書・生ログ・一回きりのツールは削除した。本文やコードの注釈が指す文書で `docs/` に無いものは、タグ `pre-cleanup-2026-11-25` にある（`git show pre-cleanup-2026-11-25:docs/<名前>`）。（監査 2026-12-21: このタグは GitHub に push されておらず、クローンには無い。タグが無いときは削除コミット `40150f77` の親（`14aeedad`）から `git show 40150f77^:<パス>` で取り出す。例 `git show 40150f77^:docs/interaction-model.md`。一覧は `git show --stat --diff-filter=D 40150f77`）
 
 > **再開するときは先に [`HANDOFF.md`](HANDOFF.md) を読むこと。** 現在地・実装済み API・環境・手順が 1 本にまとまっている。
 

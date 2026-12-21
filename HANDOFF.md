@@ -218,7 +218,7 @@ The canonical desktop package at 8d6f187b did not include the broadcast intro or
 - 監査対応の残件（次にやること）: ① sim-driver凍結領域の失敗実験のうち D1 `defence_cover`・A2 `a2_*`・Y1 `start_yield_crossing` は、2026-12-13 の整理で作業ブランチ `claude/cleanup-20261213` から削除（未 push。master に入るまでは未確定）〔監査 2026-12-21 注記: `claude/cleanup-20261213` は GitHub の master に取り込み済みで、削除は確定している〕。OK系など残りは未実施（`tow_look` は製品採用として正規化済み）② phase6b配線コピーの `sim-session` への寄せ（セッション側配線がprivateで受理ハーネスの書き直しになる）③ UE `AimCamera`/エフェクト共通化・レポート集約（視覚ゴールデン比較つきで別タスク化）④ `docs/` シリーズ文書のアーカイブ化。いずれも現行の基準テストを壊さない順序で着手すること。
 
 更新: 2026-12-13（監査対応・現行ショートカット実測）／2026-12-11（攻守の判定を追記）／2026-12-09（APP1 の周回数・見た目・ディレクター v1・1 周目の密集）。作業場所: C:\AI\App_Dev\Racing。過去の全文は Git（`git show 7d679ff:HANDOFF.md`）。
-整理前の状態はタグ `pre-cleanup-2026-11-25`。
+整理前の状態はタグ `pre-cleanup-2026-11-25`。（監査 2026-12-21: このタグは GitHub に push されておらず、クローンには無い。タグが無いときは削除コミット `40150f77` の親（`14aeedad`）から `git show 40150f77^:<パス>` で取り出す。例 `git show 40150f77^:docs/interaction-model.md`。一覧は `git show --stat --diff-filter=D 40150f77`）
 
 ## 未完了 — GT3 の接触とグラベルでのリタイア（2026-12-11）
 
@@ -333,7 +333,7 @@ S5 の調整値、S6、G1〜G3 は未完。短縮レースの結果は診断用�
 ## コードの整理（2026-11-25、ac1aa7b）
 
 - 約 17,900 行を削除: 使わない診断テスト、置き換え済みの harness（TASK-4-9、Stage C、stage 0、skill probe）、死んだコード（圧力ミスの旧スイッチ、決定に使われない V 予測とブレーキ観測、棄却済みの速度重み付きラインとそのテスト、使われない列挙子）。レースはビット一致（3 本）、test-fast 888 合格。
-- 削除済み（ユーザー承認 2026-11-25）: 終わった結果文書、生ログ、一回きりのツール、`target/` の古い記録（19 → 6 GB）、作業コピー 3 つ。文書とツールはタグ `pre-cleanup-2026-11-25` から戻せる。`target/` の記録は戻せない。比較用に `pb2-accept-a2d`、`pb2-accept-f1`、`cleanup-ref` は残した。
+- 削除済み（ユーザー承認 2026-11-25）: 終わった結果文書、生ログ、一回きりのツール、`target/` の古い記録（19 → 6 GB）、作業コピー 3 つ。文書とツールはタグ `pre-cleanup-2026-11-25` から戻せる。（監査 2026-12-21: このタグは GitHub に push されておらず、クローンには無い。タグが無いときは削除コミット `40150f77` の親（`14aeedad`）から `git show 40150f77^:<パス>` で取り出す。例 `git show 40150f77^:docs/interaction-model.md`。一覧は `git show --stat --diff-filter=D 40150f77`）`target/` の記録は戻せない。比較用に `pb2-accept-a2d`、`pb2-accept-f1`、`cleanup-ref` は残した。
 
 ## 手順と道具
 
