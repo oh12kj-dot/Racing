@@ -7,3 +7,5 @@ model_side,front_upper,532,314,365,447,915,447,0.303636,74.998,diagnostic_only
 model_side,front_foot,523,459,365,447,915,447,0.287273,70.956,diagnostic_only
 supra_a15,front_upper,534,421,354,548,914,548,0.321429,79.393,ratio_only
 supra_a15,front_foot,526,565,354,548,914,548,0.307143,75.864,ratio_only
+model_after_door_jamb,front_upper,540,325,365,447,915,447,0.318182,78.591,ratio_only
+model_after_door_jamb,front_foot,529,461,365,447,915,447,0.298182,73.651,ratio_only

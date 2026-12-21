@@ -1522,8 +1522,42 @@ namespace RoadArt
                     },Inlet);
                 };
                 double Last=-D.Tail;
+                constexpr double DoorBottom=.105;
+                const auto DoorJamb=[](double V) {
+                    const double T=Sat((V-DoorBottom)/(1.-DoorBottom));
+                    return 49.5-5.*T+2.2*FMath::Sin(T*UE_DOUBLE_PI);
+                };
+                const auto SupraDoorFront=[&](double End) {
+                    constexpr double HalfGap=.2;
+                    const auto Panel=[&](double Top,double Base,int Rows,bool Ahead) {
+                        PressPanel(*this,EPressFace::Side,Rows,25,[&](int J,int K){
+                            const double V=FMath::Lerp(Top,Base,J/double(Rows-1));
+                            const double U=(S>0.?K:24-K)/24.;
+                            const double Q=FMath::Lerp(Ahead?DoorJamb(V)+HalfGap:Last,
+                                Ahead?End:DoorJamb(V)-HalfGap,U);
+                            return FVector(Q,S,V);
+                        },Paint);
+                    };
+                    for(bool Ahead:{false,true}) {
+                        Panel(1.,DoorBottom,32,Ahead);
+                        Panel(DoorBottom,0.,5,Ahead);
+                    }
+                    PressPanel(*this,EPressFace::Side,5,2,[&](int J,int K) {
+                        const double Q=DoorJamb(DoorBottom)+((S>0.?K:1-K)?HalfGap:-HalfGap);
+                        return FVector(Q,S,DoorBottom*(1.-J/4.));
+                    },Paint);
+                    // Two cut edges and the recessed dark face between them.
+                    M.Patch(32,4,[&](int J,int K) {
+                        const double V=FMath::Lerp(1.,DoorBottom,J/31.);
+                        const int Col=S>0.?K:3-K;
+                        const double Q=DoorJamb(V)+(Col<2?-HalfGap:HalfGap);
+                        const double Depth=(Col==1 || Col==2)?.26*Ease((V-DoorBottom)/.045):0.;
+                        return Skin(Q,S,V)-S*Depth*Y;
+                    },Hide);
+                };
                 const auto Straight=[&](double End) {
-                    SidePanel([&](int K){return FVector2D(FMath::Lerp(Last,End,K/39.),14.);},
+                    if(Id==0 && Last<0. && End>0.) SupraDoorFront(End);
+                    else SidePanel([&](int K){return FVector2D(FMath::Lerp(Last,End,K/39.),14.);},
                         40,false,Last==-D.Tail);
                     Last=End;
                 };
@@ -1561,14 +1595,18 @@ namespace RoadArt
                     M.Oval(Latch+S*Y,{7.2,1.3,1.35},Paint,12);
                 }
                 for(double End:{-1.,1.})
+                {
+                    if(Id==0 && End>0.) continue;
                     M.Patch(2,36,[&](int J,int K){
                         const double U=K/35.;
                         const double Q=End<0.? Windows[Id].Post-3.-6.*FMath::Sin(U*UE_DOUBLE_PI)
                             +(Id==1?25.:Id==2?16.:20.)*Sq(1.-U):D.Cowl-4.*U;
                         return Skin(Q+.38*J,S,.105+.895*U)+S*Y*.24;
                     },Black);
+                }
                 M.Patch(2,46,[&](int J,int K){
-                    return Skin(FMath::Lerp(Windows[Id].Post-3.+(Id==1?25.:Id==2?16.:20.),D.Cowl,K/45.),S,.105+.0055*J)+S*Y*.25;
+                    const double End=Id==0?DoorJamb(DoorBottom):D.Cowl;
+                    return Skin(FMath::Lerp(Windows[Id].Post-3.+(Id==1?25.:Id==2?16.:20.),End,K/45.),S,.105+.0055*J)+S*Y*.25;
                 },Black);
                 if(Id==0)
                 {
@@ -1593,7 +1631,8 @@ namespace RoadArt
                         },Black);
                     };
                     Split(D.Nose,144.3,66.33,66.81);
-                    Split(102.9,48.48,68.14,72.45);
+                    const double End=DoorJamb(.74);
+                    Split(102.9,End,68.14,Skin(End,S,.74).Z);
                     // The trim inset starts on top and descends around
                     // the wing, behind the tyre. Give the surround and
                     // the recessed blank the same swept cross section.
