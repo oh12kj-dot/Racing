@@ -2192,10 +2192,11 @@ impl World {
             let ea = &self.vehicles[a];
             let eb = &self.vehicles[b];
             eb.laps_completed.cmp(&ea.laps_completed).then_with(|| {
-                eb.coord
-                    .s
-                    .partial_cmp(&ea.coord.s)
-                    .unwrap_or(core::cmp::Ordering::Equal)
+                // A car whose `s` is NaN goes behind the others of its lap count (`nan_last`).
+                let (sa, sb) = (ea.coord.s, eb.coord.s);
+                crate::contact::nan_last(sa, sb, || {
+                    sb.partial_cmp(&sa).unwrap_or(core::cmp::Ordering::Equal)
+                })
             })
         });
         ids
