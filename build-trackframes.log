@@ -1,0 +1,7 @@
+   Compiling autocfg v1.5.1
+   Compiling num-traits v0.2.19
+   Compiling approx v0.5.1
+   Compiling sim-track v0.1.0 (C:\AI\App_Dev\Racing\build\pit-formula-seed3-trace-1214\crates\sim-track)
+    Finished `release` profile [optimized] target(s) in 7.25s
+     Running `C:\AI\App_Dev\Racing\build\pit-team-v2-target-1214\release\examples\track_frames.exe assets/tracks/aoyama_ring.track.json ax-trackframes.json assets/tracks/aoyama_ring.venue.json`
+8615 frames, length 4139.087 m -> ax-trackframes.json

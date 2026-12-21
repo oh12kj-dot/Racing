@@ -41,7 +41,38 @@ fn gt3_pit_timing_matrix() {
     for _ in 0..65_000 {
         s.step(1);
         let tick = s.sim_tick();
+        if tick > 23000 && std::env::var("AX_REJOIN_PROBE").as_deref() == Ok("1") {
+            return;
+        }
         let ctl = &s.pit.ctl;
+        if tick % 30 == 0 && tick >= 9300 {
+            let i=13;
+            let e=&s.world.vehicles()[i];
+            let status=s.car_status()[i];
+            if !s.rc.is_retired(i) || tick % 300 == 0 {
+                let d=s.world.driver(VehicleId(i)).unwrap();
+                let c=d.last_input();
+                let st=e.vehicle.state();
+                use sim_track::coord::TrackCoord;
+                let track=s.world.track();
+                let f=track.frame_at(e.coord.s);
+                let yaw=st.forward().dot(f.lateral).atan2(st.forward().dot(f.tangent));
+                let p=&e.vehicle.params().dimensions;
+                let half_len=(p.wheelbase+p.front_overhang+p.rear_overhang)*0.5;
+                let half_w=p.width*0.5;
+                let ext=half_len*yaw.sin().abs()+half_w*yaw.cos().abs();
+                println!("AX14DETAIL tick={tick} yaw={yaw:.3} yaw_rate={:.3} min-max=({:.3},{:.3}) vl={:.3} widths=({:.3},{:.3}) gear={} applied=(th={:.3},br={:.3},cl={:.3},g={}) rpm={:.0} surface={:?} grip={:?} rearSlip={:.3}",
+                    st.angular_velocity.y, e.coord.t-ext, e.coord.t+ext, st.velocity.dot(f.lateral),
+                    f.width_right, f.width_left, st.gear, st.last_input.throttle,st.last_input.brake,st.last_input.clutch,st.last_input.gear,st.engine_rpm,
+                    track.surface_at(TrackCoord::new(e.coord.s,e.coord.t)), d.rejoin_telemetry(),st.wheels[2].slip_ratio.abs().max(st.wheels[3].slip_ratio.abs()));
+
+                println!("AX14 tick={tick} lap={} s={:.3} t={:.3} v={:.3} ctrl=({:.3},{:.3},{:.3}) ctl={:?}, driver={:?}, plan={:?}, z_enter={:?}, entry={:?}, released={:?}, beached={:?}, run={}, dnf={}, contact={:?}, neighbours={:?}",
+                    e.laps_completed,e.coord.s,e.coord.t,st.forward_speed(),c.throttle,c.brake,c.steer,
+                    ctl.state(i),d.pit_phase(),d.intent().mode,ctl.zone_entered_tick(i),ctl.entry_lap(i),ctl.released_tick(i),
+                    d.beached(),status.run_state,status.dnf_reason,s.world.last_vehicle_contact(VehicleId(i)),
+                    s.world.vehicles().iter().enumerate().filter_map(|(j,y)| (i!=j && s.world.track().signed_delta_s(e.coord.s,y.coord.s).abs()<18.0 && (y.coord.t-e.coord.t).abs()<6.0).then(|| (j+1,y.coord.s,y.coord.t,y.vehicle.state().forward_speed(),ctl.state(j)))).collect::<Vec<_>>());
+            }
+        }
         let mut contact = false;
         for (i, e) in s.world.vehicles().iter().enumerate() {
             if let Some(decision) = s.pit.team_strategy.as_ref().and_then(|a| a.decisions[i]) {
