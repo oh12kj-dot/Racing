@@ -1,0 +1,14 @@
+outside_visible	frame=300	board=1	controls=1	paused=0	reds=0	phase=	story=SIDE BY SIDE	pair=P19  #19   /   P18  #18	metric=3 m ALONG TRACK	capture=0	cursor=1	settings=0
+outside_hidden	frame=318	board=1	controls=0	paused=0	reds=0	phase=	story=SIDE BY SIDE	pair=P19  #19   /   P18  #18	metric=2 m ALONG TRACK	capture=0	cursor=1	settings=0
+outside_hidden_pause_help	frame=318	board=1	controls=0	paused=1	reds=0	phase=	story=SIDE BY SIDE	pair=P19  #19   /   P18  #18	metric=2 m ALONG TRACK	capture=0	cursor=1	settings=0
+outside_no_hidden_button	frame=318	board=1	controls=0	paused=1	reds=0	phase=	story=SIDE BY SIDE	pair=P19  #19   /   P18  #18	metric=2 m ALONG TRACK	capture=0	cursor=1	settings=0
+outside_settings	frame=318	board=1	controls=1	paused=1	reds=0	phase=	story=SIDE BY SIDE	pair=P19  #19   /   P18  #18	metric=2 m ALONG TRACK	capture=0	cursor=1	settings=1
+outside_restored_pause	frame=318	board=1	controls=1	paused=1	reds=0	phase=	story=SIDE BY SIDE	pair=P19  #19   /   P18  #18	metric=2 m ALONG TRACK	capture=0	cursor=1	settings=0
+cabin_hidden	frame=336	board=0	controls=0	paused=0	reds=0	phase=	story=	pair=	metric=	capture=1	cursor=0	settings=0
+cabin_revealed	frame=355	board=0	controls=1	paused=0	reds=0	phase=	story=	pair=	metric=	capture=0	cursor=1	settings=0
+cabin_settings	frame=355	board=0	controls=1	paused=1	reds=0	phase=	story=	pair=	metric=	capture=0	cursor=1	settings=1
+cabin_after_settings	frame=355	board=0	controls=1	paused=0	reds=0	phase=	story=	pair=	metric=	capture=0	cursor=1	settings=0
+cabin_recaptured	frame=374	board=0	controls=0	paused=0	reds=0	phase=	story=	pair=	metric=	capture=1	cursor=0	settings=0
+cabin_hidden_pause_help	frame=374	board=0	controls=0	paused=1	reds=0	phase=	story=	pair=	metric=	capture=0	cursor=1	settings=0
+cabin_resume_capture	frame=374	board=0	controls=0	paused=1	reds=0	phase=	story=	pair=	metric=	capture=1	cursor=0	settings=0
+outside_preference	frame=374	board=1	controls=1	paused=1	reds=0	phase=	story=	pair=	metric=	capture=0	cursor=1	settings=0

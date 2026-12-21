@@ -1,0 +1,24 @@
+auto-3	frame=180	board=1	controls=1	paused=1	reds=0	phase=GREEN FLAG	story=	pair=	metric=	capture=0	cursor=1	settings=0
+auto-4	frame=240	board=1	controls=1	paused=1	reds=0	phase=	story=	pair=	metric=	capture=0	cursor=1	settings=0
+auto-5	frame=300	board=1	controls=1	paused=1	reds=0	phase=	story=ON-TRACK BATTLE	pair=P2  #2   /   P1  #1	metric=0.8 s TIMING GAP  |  7 m ALONG TRACK	capture=0	cursor=1	settings=0
+auto-6	frame=360	board=1	controls=1	paused=1	reds=0	phase=	story=SIDE BY SIDE	pair=P7  #7   /   P6  #6	metric=3 m ALONG TRACK	capture=0	cursor=1	settings=0
+auto-7	frame=420	board=1	controls=1	paused=1	reds=0	phase=	story=SIDE BY SIDE	pair=P5  #5   /   P4  #4	metric=1 m ALONG TRACK	capture=0	cursor=1	settings=0
+auto-8	frame=480	board=1	controls=1	paused=1	reds=0	phase=	story=SIDE BY SIDE	pair=P2  #2   /   P1  #1	metric=4 m ALONG TRACK	capture=0	cursor=1	settings=0
+auto-9	frame=540	board=1	controls=1	paused=1	reds=0	phase=	story=SIDE BY SIDE	pair=P2  #2   /   P1  #1	metric=2 m ALONG TRACK	capture=0	cursor=1	settings=0
+auto-10	frame=600	board=1	controls=1	paused=1	reds=0	phase=	story=SIDE BY SIDE	pair=P2  #2   /   P1  #1	metric=1 m ALONG TRACK	capture=0	cursor=1	settings=0
+auto-11	frame=660	board=1	controls=1	paused=1	reds=0	phase=	story=SIDE BY SIDE	pair=P2  #2   /   P1  #1	metric=2 m ALONG TRACK	capture=0	cursor=1	settings=0
+auto-12	frame=720	board=1	controls=1	paused=1	reds=0	phase=	story=SIDE BY SIDE	pair=P2  #2   /   P1  #1	metric=5 m ALONG TRACK	capture=0	cursor=1	settings=0
+auto-13	frame=780	board=1	controls=1	paused=1	reds=0	phase=	story=SIDE BY SIDE	pair=P9  #8   /   P8  #9	metric=1 m ALONG TRACK	capture=0	cursor=1	settings=0
+auto-14	frame=840	board=1	controls=1	paused=1	reds=0	phase=	story=SIDE BY SIDE	pair=P2  #2   /   P1  #1	metric=4 m ALONG TRACK	capture=0	cursor=1	settings=0
+auto-15	frame=900	board=1	controls=1	paused=1	reds=0	phase=	story=SIDE BY SIDE	pair=P19  #19   /   P18  #18	metric=0 m ALONG TRACK	capture=0	cursor=1	settings=0
+auto-16	frame=960	board=1	controls=1	paused=1	reds=0	phase=	story=SIDE BY SIDE	pair=P9  #9   /   P8  #8	metric=1 m ALONG TRACK	capture=0	cursor=1	settings=0
+auto-17	frame=1020	board=1	controls=1	paused=1	reds=0	phase=	story=SIDE BY SIDE	pair=P19  #19   /   P18  #18	metric=0 m ALONG TRACK	capture=0	cursor=1	settings=0
+auto-18	frame=1080	board=1	controls=1	paused=1	reds=0	phase=	story=SIDE BY SIDE	pair=P6  #4   /   P5  #7	metric=2 m ALONG TRACK	capture=0	cursor=1	settings=0
+auto-19	frame=1140	board=1	controls=1	paused=1	reds=0	phase=	story=SIDE BY SIDE	pair=P8  #9   /   P7  #6	metric=4 m ALONG TRACK	capture=0	cursor=1	settings=0
+auto-20	frame=1200	board=1	controls=1	paused=1	reds=0	phase=	story=SIDE BY SIDE	pair=P19  #19   /   P18  #18	metric=3 m ALONG TRACK	capture=0	cursor=1	settings=0
+natural-6	frame=375	board=1	controls=1	paused=0	reds=0	phase=	story=ON-TRACK BATTLE	pair=P2  #2   /   P1  #1	metric=0.3 s TIMING GAP  |  6 m ALONG TRACK	capture=0	cursor=1	settings=0
+natural-8	frame=508	board=1	controls=1	paused=0	reds=0	phase=	story=SIDE BY SIDE	pair=P2  #2   /   P1  #1	metric=3 m ALONG TRACK	capture=0	cursor=1	settings=0
+natural-9	frame=574	board=1	controls=1	paused=0	reds=0	phase=	story=SIDE BY SIDE	pair=P2  #2   /   P1  #1	metric=1 m ALONG TRACK	capture=0	cursor=1	settings=0
+natural-11	frame=694	board=1	controls=1	paused=0	reds=0	phase=	story=SIDE BY SIDE	pair=P2  #2   /   P1  #1	metric=3 m ALONG TRACK	capture=0	cursor=1	settings=0
+cockpit_no_card	frame=695	board=0	controls=0	paused=1	reds=0	phase=	story=	pair=	metric=	capture=1	cursor=0	settings=0
+manual_no_card	frame=695	board=1	controls=1	paused=1	reds=0	phase=	story=	pair=	metric=	capture=0	cursor=1	settings=0

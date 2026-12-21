@@ -1,0 +1,8 @@
+Race Spectator engine texture recordings
+
+Original field recording: “Moscow Raceway GT Race sounds” by Walking.With.Microphones.
+https://freesound.org/people/Walking.With.Microphones/sounds/556039/
+License: Creative Commons Zero 1.0 Universal (CC0 1.0).
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Changes: selected short excerpts from the uploader's public preview, attenuated narrow pitch tracks, filtered and crossfaded into three mono exhaust texture loops. The source recording also contains multiple GT cars, not isolated stems. No other recordings are included. The three fictional vehicle engines, pitch, shifts, position, and load are simulated live.

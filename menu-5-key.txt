@@ -1,0 +1,1 @@
+menu=pass input=key requested=5 setup_laps=5 hud=LAP 1 / 5
