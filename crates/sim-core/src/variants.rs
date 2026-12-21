@@ -41,9 +41,14 @@ const SPECTATOR_GT3_JSON: [&str; SPECTATOR_GT3_COUNT] = [
     include_str!("../../../assets/vehicles/gt3_flare.spec.json"),
     include_str!("../../../assets/vehicles/gt3_ridge.spec.json"),
 ];
+/// The [`VehicleParams`] of spectator GT3 style `style` (0 = Crest, 1 = Flare, 2 = Ridge).
+///
+/// # Panics
+/// `style >= SPECTATOR_GT3_COUNT`, or a bundled spec is invalid (checked by a test).
 pub fn spectator_gt3_params(style: usize) -> VehicleParams {
     VehicleParams::from_json_str(SPECTATOR_GT3_JSON[style]).expect("validated GT3 profile")
 }
+/// The spectator GT3 style of car `car_index` in the three-style field (`car_index mod 3`).
 pub fn spectator_gt3_style(car_index: usize) -> usize {
     car_index % SPECTATOR_GT3_COUNT
 }
@@ -62,9 +67,13 @@ pub fn expanded_spectator_gt3_params(style: usize) -> VehicleParams {
     VehicleParams::from_json_str(json).expect("validated expanded GT3 profile")
 }
 
+/// The expanded field's repeating style pattern by car index (six cars: Crest, Flare, Ridge,
+/// Mesa, Ion, Ridge), so a 24-car grid has eight Ridges and four of each other style.
+const EXPANDED_GRID_STYLES: [usize; 6] = [0, 1, 2, 3, 4, 2];
+
 /// Car index to GT3 style, preserving every part of the old three-style order when disabled.
 pub fn spectator_gt3_grid_style(index: usize, expanded: bool) -> usize {
-    if expanded { [0,1,2,3,4,2][index%6] } else { spectator_gt3_style(index) }
+    if expanded { EXPANDED_GRID_STYLES[index % EXPANDED_GRID_STYLES.len()] } else { spectator_gt3_style(index) }
 }
 
 #[test]

@@ -4,9 +4,10 @@
 //! run. It fixes the chosen base test, the seed, the abilities, the field, the duration,
 //! the authority values, the wiring decisions, the in-window definitions and the hashes
 //! of the assets and of the source that the run uses. Nothing here is changed after the
-//! run. The runner (`blue_flag_stage_c.rs`, added in a later commit, `#[ignore]`d) checks
-//! these hashes before it starts, so the run is demonstrably made on the registered
-//! sources.
+//! run. The Stage C runner (`blue_flag_stage_c.rs`, since deleted) checked these hashes
+//! before it started. Nothing checks them now: several registered files no longer exist and
+//! the sources have changed since, so the hashes below are kept only as the record of what
+//! was registered (the hash functions were removed with the last caller; audit A3-3c-04).
 //!
 //! Hashes are SHA-256 over the file bytes with every `\r` removed (so that a CRLF working
 //! copy and the LF blob in Git agree). A crate's source hash is the SHA-256 of the lines
@@ -15,7 +16,6 @@
 
 use sim_core::DriverModel;
 use sim_math::Rng;
-use std::path::{Path, PathBuf};
 
 // ---------------------------------------------------------------------------------------
 // The base test and the field
@@ -292,95 +292,4 @@ pub fn sha256_hex(data: &[u8]) -> String {
         }
     }
     h.iter().map(|x| format!("{x:08x}")).collect()
-}
-
-fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
-
-/// Hash of the file at `rel` (relative to the repository root), `\r` removed.
-pub fn file_hash(rel: &str) -> String {
-    let mut bytes =
-        std::fs::read(repo_root().join(rel)).unwrap_or_else(|e| panic!("cannot read {rel}: {e}"));
-    bytes.retain(|b| *b != b'\r');
-    sha256_hex(&bytes)
-}
-
-fn rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    let mut entries: Vec<_> = std::fs::read_dir(dir)
-        .unwrap_or_else(|e| panic!("cannot list {}: {e}", dir.display()))
-        .map(|e| e.expect("directory entry").path())
-        .collect();
-    entries.sort();
-    for p in entries {
-        if p.is_dir() {
-            rs_files(&p, out);
-        } else if p.extension().is_some_and(|x| x == "rs") {
-            out.push(p);
-        }
-    }
-}
-
-/// Source hash of `crates/<name>/src` as defined in the module documentation.
-pub fn crate_source_hash(name: &str) -> String {
-    let root = repo_root().canonicalize().expect("repository root exists");
-    let mut files = Vec::new();
-    rs_files(&root.join("crates").join(name).join("src"), &mut files);
-    let mut lines: Vec<(String, String)> = files
-        .iter()
-        .map(|p| {
-            let rel = p
-                .strip_prefix(&root)
-                .expect("below the root")
-                .to_string_lossy()
-                .replace('\\', "/");
-            let hash = file_hash(&rel);
-            (rel, hash)
-        })
-        .collect();
-    lines.sort();
-    let mut manifest = String::new();
-    for (path, hash) in lines {
-        manifest.push_str(&path);
-        manifest.push('\n');
-        manifest.push_str(&hash);
-        manifest.push('\n');
-    }
-    sha256_hex(manifest.as_bytes())
-}
-
-/// Every current hash that differs from the registered one (empty when the run is made on
-/// the registered sources and assets).
-pub fn registered_hash_mismatches() -> Vec<String> {
-    let mut bad = Vec::new();
-    let mut check = |what: String, now: String, registered: &str| {
-        if now != registered {
-            bad.push(format!("{what}: now {now}, registered {registered}"));
-        }
-    };
-    check(
-        "abilities".to_string(),
-        abilities_sha256(),
-        ABILITIES_SHA256,
-    );
-    for (path, hash) in ASSET_HASHES.iter().chain(FILE_HASHES.iter()) {
-        check((*path).to_string(), file_hash(path), hash);
-    }
-    for (name, hash) in CRATE_SOURCE_HASHES {
-        check(format!("crates/{name}/src"), crate_source_hash(name), hash);
-    }
-    bad
-}
-
-/// A readable listing of the current hashes (the values pasted above).
-pub fn current_hash_listing() -> String {
-    let mut out = String::new();
-    out.push_str(&format!("abilities {}\n", abilities_sha256()));
-    for (path, _) in ASSET_HASHES.iter().chain(FILE_HASHES.iter()) {
-        out.push_str(&format!("{path} {}\n", file_hash(path)));
-    }
-    for (name, _) in CRATE_SOURCE_HASHES {
-        out.push_str(&format!("crates/{name}/src {}\n", crate_source_hash(name)));
-    }
-    out
 }
