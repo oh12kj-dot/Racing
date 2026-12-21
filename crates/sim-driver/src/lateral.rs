@@ -293,6 +293,21 @@ impl LanePath {
             && track.signed_delta_s(0.0, track.wrap_s(s)) < AOYAMA_PAIRED_TURN_EXIT_S
     }
 
+    /// A grid path may become an ordinary racecraft path without dragging
+    /// the car through the common line first. Do not hand over while it has a
+    /// steering transient or a merge already underway.
+    pub(crate) fn settled_launch_offset(&self, track: &Track, s: f64, v: f64, actual: f64) -> Option<f64> {
+        let x = self.x(track, s);
+        if !self.paired_start || self.merge.is_some() || self.paired_hold(track, s)
+            || x >= 600.0 || v < 20.0
+        {
+            return None;
+        }
+        let (g, g1, g2) = self.g(x);
+        ((actual - g).abs() <= 0.30 && (g1 * v).abs() <= 0.60
+            && (g2 * v * v).abs() <= 1.25).then_some(actual)
+    }
+
     /// Distance from the lane start [m]: unwrapped over a lap with `lapped`, never negative (before
     /// `lapped`, raw x > 0.9 lap reads as behind the slot; the planner sets `lapped` at 0.75 lap of
     /// travel, so a look-ahead point never wraps to 0 — audit F1).

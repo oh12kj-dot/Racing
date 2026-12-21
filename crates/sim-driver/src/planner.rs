@@ -564,6 +564,13 @@ impl Planner {
         matches!(self.lateral, Some(LateralPath::Lane(l)) if l.paired_hold(track, s))
     }
 
+    pub(crate) fn settled_launch_offset(&self, track: &Track, s: f64, v: f64, actual: f64) -> Option<f64> {
+        match self.lateral {
+            Some(LateralPath::Lane(lane)) => lane.settled_launch_offset(track, s, v, actual),
+            _ => None,
+        }
+    }
+
     /// APP1 S8: whether a lane merge starting now has its corridor clear of cars ahead.
     pub(crate) fn set_lane_gap_clear(&mut self, clear: bool) {
         self.lane_gap_clear = clear;
@@ -940,7 +947,15 @@ impl Planner {
                     let v0 = perceived.speed.max(0.0);
                     let g = lp.g(x).0;
                     let wanted = !lp.paired_hold(track, s) && lane_trigger(v0, x);
-                    if self.start_travel >= lap1_end {
+                    if let Some(q) = (self.target_owner == PathOwner::Engagement)
+                        .then(|| lp.settled_launch_offset(track, s, v0, perceived.t - t_ref))
+                        .flatten()
+                    {
+                        self.lateral = Some(LateralPath::Offset(start_offset_path(
+                            s, q, target_offset, v0, model.reaction_time, envelope, N_PREVIEW,
+                        )));
+                        self.owner = self.target_owner;
+                    } else if self.start_travel >= lap1_end {
                         self.lateral = Some(LateralPath::Offset(OffsetPath {
                             start_s: s,
                             start_offset: g,

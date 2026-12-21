@@ -360,6 +360,7 @@ impl<'a> Run<'a> {
                 ego_half_width: sc.ego_hw,
                 scenario_offset: 0.0,
                 lateral: sc.lateral,
+                settled_launch_offset: None,
                 view_fresh: sc.fresh,
                 pred: &pred,
                 a_brake: sc.a_brake,

@@ -744,6 +744,7 @@ pub(crate) struct AttackEnv<'a> {
     pub scenario_offset: f64,
     /// The Planner's current lateral path and owner (after the blue-flag step).
     pub lateral: Option<(PathOwner, LateralPath)>,
+    pub settled_launch_offset: Option<f64>,
     /// The view of this tick is the fresh complete one, not a held, dead-reckoned one.
     pub view_fresh: bool,
     /// The lead model of the predictive safety layer (pace, anomaly flags) and the profile,
@@ -2038,8 +2039,11 @@ impl EngagementMachine {
             None => 0.0,
             Some((_, p)) if p.is_complete(track, s) => p.target(),
             Some(_) => {
-                self.decision = "path_in_motion";
-                return;
+                let Some(q) = env.settled_launch_offset else {
+                    self.decision = "path_in_motion";
+                    return;
+                };
+                q
             }
         };
         // Two commit intervals (GT Amendment 1). The dive window,
@@ -2057,7 +2061,13 @@ impl EngagementMachine {
         // Contract M3b: while the opponent is losing time the straight and wake condition and the
         // late pull-out window are waived; every other check holds.
         let loss = self.loss_mode == 2 && self.loss_now;
-        if dive.is_none() && !straight_ok && !loss {
+        // A standing start can yield a real run before a conventional tow has
+        // built up. This admits evaluation only; the ordinary measured run to
+        // overlap, narrow brake window, swept road/traffic fit and bailout all
+        // continue to apply. No pre-assigned lane or guaranteed overtake.
+        let launch_run = env.settled_launch_offset.is_some()
+            && self.closing_05().is_some_and(|closing| closing >= A_MIN_MPS);
+        if dive.is_none() && !straight_ok && !loss && !launch_run {
             self.decision = "no_dive_or_tow_straight";
             return;
         }

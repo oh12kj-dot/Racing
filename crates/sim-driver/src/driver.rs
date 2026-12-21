@@ -1284,6 +1284,12 @@ impl Driver {
                     ego_half_width: obs.ego_half_width,
                     scenario_offset,
                     lateral: self.planner.lateral_path(),
+                    settled_launch_offset: (view_fresh && view.is_complete()
+                        && !any_hazard && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
+                        && !self.yielding.is_active() && intent.avoidance.is_none()
+                    ).then(|| self.planner.settled_launch_offset(
+                        obs.track, s_p, v_p, perceived.t - obs.trajectory.t_at(s_p),
+                    )).flatten(),
                     view_fresh,
                     pred: &pred_ctx,
                     a_brake,
