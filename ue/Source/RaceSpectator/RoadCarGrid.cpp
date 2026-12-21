@@ -1966,27 +1966,33 @@ namespace RoadArt
                 };
                 SideLight(M,Glass,Id,S,Paint,Pane);
                 if(S>0.) CabinMirror(M,Wind(.959,0.),Id);
-                // Let sheet metal frame the rear glazing. Without the return
-                // the entire hatch reads as one glass bubble from the rear.
-                const double Trim=S>0.?.963:Id==0?.789:Id==1?.852:.766;
-                BodyBuck::LaminatedPane(Glass,20,43,[&](double V,double U){return Wind(V,S*Trim*U);});
-                BondedGlassMask(M,[&](double V,double U){return Wind(V,U*Trim);},S,
+                const auto Trim=[&](double V) {
+                    if(S>0.) return .963;
+                    if(Id!=0) return Id==1?.852:.766;
+                    // The lower corners turn in as the painted C-pillars
+                    // broaden. The glass is widest beneath the roof header.
+                    return .552+.064*FMath::Sqrt(Sat(V/.17))+.324*Ease(V/.74)
+                        -.035*Ease((V-.85)/.15);
+                };
+                BodyBuck::LaminatedPane(Glass,20,43,[&](double V,double U){return Wind(V,S*Trim(V)*U);});
+                BondedGlassMask(M,[&](double V,double U){return Wind(V,U*Trim(V));},S,
                     S<0.?.087:.047,S<0.?.084:.071);
                 for(double Side:{-1.,1.})
                 {
                     M.Patch(20,9,[&](int J,int K){
-                        const double T=K/8.;
-                        return Wind(J/19.,Side*FMath::Lerp(Trim,1.,T))+Z*(.69*4.*T*(1.-T));
+                        const double T=K/8., V=J/19.;
+                        return Wind(V,Side*FMath::Lerp(Trim(V),1.,T))+Z*(.69*4.*T*(1.-T));
                     },RoofColour);
                     for(int K=0;K<19;++K)
-                        M.Rod(Wind(K/19.,Side*Trim),Wind((K+1)/19.,Side*Trim),.83,Black,6);
+                        M.Rod(Wind(K/19.,Side*Trim(K/19.)),
+                            Wind((K+1)/19.,Side*Trim((K+1)/19.)),.83,Black,6);
                 }
                 if(S<0.) RearStop(M,Stop,Wind,Id==1?.882:.864,Id==2?.343:.276);
                 if(S<0.) for(int J=1;J<=9;++J)
                 {
                     const double V=.024+J*.09;
                     M.Patch(2,27,[&](int R,int K){
-                        return Wind(V+.0024*R,.94*Trim*(K/13.-1.))-Z*.17;
+                        return Wind(V+.0024*R,.94*Trim(V)*(K/13.-1.))-Z*.17;
                     },FColor(94,70,54,175));
                 }
                 if(S>0.) BodyBuck::ParkedWipers(M,Wind,false);
@@ -1994,7 +2000,8 @@ namespace RoadArt
                 {
                     for(int K=0;K<28;++K)
                     {
-                        M.Rod(Wind(V,Trim*(K/14.-1.)),Wind(V,Trim*((K+1)/14.-1.)),V>0.?.53:.83,Black,6);
+                        M.Rod(Wind(V,Trim(V)*(K/14.-1.)),Wind(V,Trim(V)*((K+1)/14.-1.)),
+                            V>0.?.53:.83,Black,6);
                     }
                 }
                 for(int J=0;J<13;++J)
