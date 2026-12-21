@@ -2,7 +2,14 @@
 // inherit the exact authored wall path. No geometry is sent to the simulator.
 enum class EBarrierFinish : uint8 { Legacy, Grandstand, PitOuter, Hairpin, FastRail, Perimeter, Divider };
 enum EBarrierPart { Concrete, ConcreteAlt, Joint, Steel, Wire, Rubber, Sidewall, Mount, Paint, RailFace, RailShade, RailReflect,
-                    BannerBlue, BannerRed, BannerAmber, BannerLight, BarrierPartCount };
+                    BannerBlue, BannerRed, BannerAmber, BannerLight,
+                    SponsorWhite, SponsorBlack, SponsorYellow, SponsorGreen, SponsorOrange, SponsorPurple, SponsorTeal,
+                    BarrierPartCount };
+
+// Barrier part for each sponsor colour slot (VenueSponsors.h).
+constexpr EBarrierPart SponsorPart[VenueSponsors::SlotCount] = {
+    BannerBlue, BannerRed, BannerAmber, SponsorWhite, SponsorBlack, SponsorYellow, SponsorGreen, SponsorOrange,
+    SponsorPurple, SponsorTeal };
 
 EBarrierFinish BarrierFinish(const FVenueWall& Wall,bool bEnabled)
 {
@@ -121,7 +128,8 @@ struct FBarrierDressStats
     int32 Main=0, Pit=0, Hairpin=0, Posts=0, Tyres=0, Signs=0;
     int32 FastRail=0, RailPosts=0, RailJoints=0, RailMarkers=0, RailEnds=0;
     int32 Perimeter=0, Dividers=0, MountedPanels=0, CatchFence=0, TyreRuns=0, Banners=0;
-    double FenceMetres=0.0;
+    int32 SponsorBanners=0, SponsorPlaques=0, SponsorRects=0;
+    double FenceMetres=0.0, TyreBeltMetres=0.0;
 };
 
 // The fence, banners and tyres added by the trackside-furniture pass live outside the lap-long barrier
@@ -169,6 +177,9 @@ bool TracksideFurnitureEnabled()
 
 
 // A 0.85 m banner between two fence posts: a coloured field with a pale band, two sides, hung at 2.3 m.
+// Viewer's right for someone on the track facing the wall (looking along -In).
+FVector WallReadRight(const FVector& In) { return -FVector::CrossProduct(FVector::UpVector,In).GetSafeNormal(); }
+
 void DressBanner(const FVenueWall& Wall,double S0,double S1,int32 Index,FStrip* Parts,FBarrierDressStats& Stats)
 {
     constexpr double Z0=230.0, Z1=315.0, Depth=0.30;
@@ -177,6 +188,28 @@ void DressBanner(const FVenueWall& Wall,double S0,double S1,int32 Index,FStrip* 
     const FVector LA=WallPt(A,1.0,Depth)+FVector(0,0,Z0), LB=WallPt(B,1.0,Depth)+FVector(0,0,Z0);
     const FVector UA=LA+FVector(0,0,Z1-Z0), UB=LB+FVector(0,0,Z1-Z0);
     const FVector In0=WallIn(A), In1=WallIn(B);
+    if (VenueSponsors::Enabled())
+    {
+        // A fictional sponsor's field with its emblem and wordmark on the track side. Consecutive banners
+        // (14 m apart on a zone) carry consecutive sponsors.
+        const VenueSponsors::FSponsor& Sponsor=VenueSponsors::Pick(FMath::FloorToInt(S0/14.0)+(Wall.bLeft ? 4 : 0));
+        Parts[SponsorPart[Sponsor.Field]].AddQuad(LA,UA,LB,UB,In0,In1);
+        const FVector In=(In0+In1).GetSafeNormal2D();
+        const bool bForward=FVector::DotProduct(LB-LA,WallReadRight(In))>=0.0;
+        const FVector From=bForward ? LA : LB, To=bForward ? LB : LA;
+        const double Width=FVector::Dist(LA,LB)/100.0;
+        const FVector Over=In*0.8;
+        const auto Map=[&](double X,double Z) { return FMath::Lerp(From,To,X/Width)+FVector(0,0,100.0*Z)+Over; };
+        const bool bDrawn=VenueSponsors::Layout(Sponsor,Width,(Z1-Z0)/100.0,0.55,
+            [&](VenueSponsors::ESlot Slot,double X0,double X1,double R0,double R1)
+            {
+                Parts[SponsorPart[Slot]].AddQuad(Map(X0,R0),Map(X0,R1),Map(X1,R0),Map(X1,R1),In,In);
+                ++Stats.SponsorRects;
+            });
+        Stats.SponsorBanners+=bDrawn ? 1 : 0;
+        ++Stats.Banners;
+        return;
+    }
     Parts[Field[Index%3]].AddQuad(LA,UA,LB,UB,In0,In1);
     const FVector Over=In0*0.6;
     Parts[BannerLight].AddQuad(LA+FVector(0,0,Z1-Z0-17.0)+Over,UA+Over,LB+FVector(0,0,Z1-Z0-17.0)+Over,UB+Over,In0,In1);
@@ -242,6 +275,42 @@ constexpr FCatchZone TyreZonesAdded[] = {
     {TEXT("central_sector_outer"),3235.0,3300.0}, {TEXT("final_approach_outer"),3355.0,3395.0},
 };
 
+// A conveyor-belt cover in front of a tyre wall, as at real circuits: sponsor fields 6 m long, the wordmark
+// on every other one. Depth is the belt plane (m, negative = towards the track), Height its top (m).
+// Parts picks the strip set for a station (the lap-long barrier or a furniture cell).
+template<class PartsAt>
+void DressTyreBelt(const FVenueWall& Wall,double Z0,double Z1,double Depth,double Height,PartsAt&& At,FBarrierDressStats& Stats)
+{
+    if (!VenueSponsors::Enabled() || Z1-Z0<1.0) { return; }
+    constexpr double Step=0.74, Segment=6.0;
+    const auto Pt=[&](double S,double Z) { return WallPt(WallSample(Wall,S),0.0,Depth)+FVector(0,0,2.0+100.0*Z); };
+    for (double S=Z0; S<Z1-0.01; S+=Step)
+    {
+        const double E=FMath::Min(S+Step,Z1);
+        const VenueSponsors::FSponsor& Sponsor=VenueSponsors::Pick(FMath::FloorToInt(S/Segment)*3+(Wall.bLeft ? 1 : 2));
+        const FVector InA=WallIn(WallSample(Wall,S)), InB=WallIn(WallSample(Wall,E));
+        At(S)[SponsorPart[Sponsor.Field]].AddQuad(Pt(S,0.0),Pt(S,Height),Pt(E,0.0),Pt(E,Height),InA,InB);
+        Stats.TyreBeltMetres+=E-S;
+    }
+    // Wordmarks: one per even segment that lies wholly inside the run.
+    for (int32 K=FMath::CeilToInt(Z0/Segment); (K+1)*Segment<=Z1; ++K)
+    {
+        if (K%2!=0) { continue; }
+        const double S0=K*Segment, S1=S0+Segment;
+        const VenueSponsors::FSponsor& Sponsor=VenueSponsors::Pick(K*3+(Wall.bLeft ? 1 : 2));
+        const FVector In=WallIn(WallSample(Wall,0.5*(S0+S1)));
+        const bool bForward=FVector::DotProduct(Pt(S1,0.0)-Pt(S0,0.0),WallReadRight(In))>=0.0;
+        const FVector Over=In*0.7;
+        VenueSponsors::Layout(Sponsor,Segment,Height-0.04,0.34,
+            [&](VenueSponsors::ESlot Slot,double X0,double X1,double R0,double R1)
+            {
+                const double A=bForward ? S0+X0 : S1-X1, B=bForward ? S0+X1 : S1-X0;
+                At(A)[SponsorPart[Slot]].AddQuad(Pt(A,R0)+Over,Pt(A,R1)+Over,Pt(B,R0)+Over,Pt(B,R1)+Over,In,In);
+                ++Stats.SponsorRects;
+            });
+    }
+}
+
 void DressTyreRuns(const FVenueWall& Wall,FStrip (&Base)[BarrierPartCount],FFurniture& Furniture,FBarrierDressStats& Stats)
 {
     const double Start=Wall.Points[0].S, End=Wall.Points.Last().S;
@@ -261,6 +330,8 @@ void DressTyreRuns(const FVenueWall& Wall,FStrip (&Base)[BarrierPartCount],FFurn
             }
         }
         if (Z1>Z0) { ++Stats.TyreRuns; }
+        // Three rows of 35 cm tyres centred 0.42 m out: the belt stands just in front of the treads.
+        DressTyreBelt(Wall,Z0,Z1,-0.79,0.80,[&](double S) { return bAdded ? Furniture.At(S) : Base; },Stats);
     };
     for (const FCatchZone& Zone : TyreZones) { Run(Zone,false); }
     if (TracksideFurnitureEnabled()) { for (const FCatchZone& Zone : TyreZonesAdded) { Run(Zone,true); } }
@@ -339,6 +410,8 @@ void DressBarrier(const FVenueWall& Wall,EBarrierFinish Kind,FStrip (&Parts)[Bar
             }
             Carry-=Len;
         }
+        // Four rows centred 0.45 m behind the original face (the hairpin wall is recessed).
+        DressTyreBelt(Wall,Start+2.0,End-2.0,0.08,1.06,[&](double) { return Parts; },Stats);
         return;
     }
 
@@ -391,10 +464,31 @@ void DressBarrier(const FVenueWall& Wall,EBarrierFinish Kind,FStrip (&Parts)[Bar
             }
         };
         Decal(Parts[Mount],-2.10,2.10,0.30,0.77,-0.010);
-        Decal(Parts[Paint],-1.98,1.98,0.36,0.71,-0.016);
-        Decal(Parts[Concrete],-1.73,-1.46,0.42,0.65,-0.022);
-        Decal(Parts[Concrete],-1.29,-1.02,0.42,0.65,-0.022);
-        Decal(Parts[Concrete],-0.64,1.65,0.49,0.57,-0.022);
+        if (VenueSponsors::Enabled())
+        {
+            // The plaque carries a fictional sponsor: field, emblem and wordmark, read from the track.
+            const VenueSponsors::FSponsor& Sponsor=VenueSponsors::Pick(FMath::FloorToInt(S/28.0)+(Wall.bLeft ? 7 : 0));
+            Decal(Parts[SponsorPart[Sponsor.Field]],-1.98,1.98,0.36,0.71,-0.016);
+            const FVenueWallPoint P=WallSample(Wall,S);
+            const double WallM=FMath::Max(0.5,FVector3d::Dist(P.Top,P.Bottom));
+            const bool bForward=FVector::DotProduct(WallPt(WallSample(Wall,S+1.0),0.5,0.0)-WallPt(WallSample(Wall,S-1.0),0.5,0.0),
+                WallReadRight(WallIn(P)))>=0.0;
+            const bool bDrawn=VenueSponsors::Layout(Sponsor,3.96,(0.71-0.36)*WallM,0.26,
+                [&](VenueSponsors::ESlot Slot,double X0,double X1,double R0,double R1)
+                {
+                    const double A=bForward ? -1.98+X0 : 1.98-X1, B=bForward ? -1.98+X1 : 1.98-X0;
+                    Decal(Parts[SponsorPart[Slot]],A,B,0.36+R0/WallM,0.36+R1/WallM,-0.022);
+                    ++Stats.SponsorRects;
+                });
+            Stats.SponsorPlaques+=bDrawn ? 1 : 0;
+        }
+        else
+        {
+            Decal(Parts[Paint],-1.98,1.98,0.36,0.71,-0.016);
+            Decal(Parts[Concrete],-1.73,-1.46,0.42,0.65,-0.022);
+            Decal(Parts[Concrete],-1.29,-1.02,0.42,0.65,-0.022);
+            Decal(Parts[Concrete],-0.64,1.65,0.49,0.57,-0.022);
+        }
         ++Stats.Signs;
         if(bPerimeter && Wall.bKeepLegacyBoards) { ++Stats.MountedPanels; }
     }
