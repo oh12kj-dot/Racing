@@ -1504,11 +1504,10 @@ namespace RoadArt
                 *Over*Ease((T-.363)/.515) : 0.;
             const double DeckFall=Front ? 0. : (Id==2?1.2:Id==1?1.9:3.)*
                 Over*Bell((T-.84)/.20);
-            // The middle of the A90 liftback stands well above the outboard
-            // lamp lenses. Carry this volume through the deck rather than
-            // drawing a broad, straight lip across all the rear shoulders.
-            const double HatchRise=Id==0 && !Front ? 10.55*Bell((Q+D.Tail-3.8)/25.7)
-                *(1.-Ease((T-.046)/.528)) : 0.;
+            // The integrated A90 ducktail is a broad, shallow lift that
+            // blends into both shoulders before it reaches the tail lamps.
+            const double HatchRise=Id==0 && !Front ? 6.15*Bell((Q+D.Tail-3.8)/25.7)
+                *Sq(1.-Sq(Sat(T/.68))) : 0.;
             // Isolate the three outboard and centre lines in the hood/deck
             // section: double haunch, crowned long nose, sprung fastback.
             const double HoodDeck=Front ? (Id==0 ?
@@ -2201,7 +2200,7 @@ namespace RoadArt
             // dead-straight extruded blade over the entire upper panel.
             M.Patch(7,55,[&](int J,int K){
                 const double U=.928*(K/27.-1.), V=J/6., Wrap=1.-.947*Sq(Sq(U/.928));
-                const double Rise=Id==0?1.15:Id==1?2.63:2.08;
+                const double Rise=Id==0?.68:Id==1?2.63:2.08;
                 return Skin(Q+(11.55-11.72*V)*Wrap,U)+Z*((.091+Rise*FMath::Sin(V*UE_DOUBLE_PI))*Wrap);
             },Paint);
             if(Id==0) {
