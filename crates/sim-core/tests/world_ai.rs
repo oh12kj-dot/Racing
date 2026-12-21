@@ -150,8 +150,11 @@ fn t_core_ai_02_step_backward_compat() {
     );
 }
 
+/// T-CORE-AI-06。名前は計画時の「ラインは 1 回だけ生成される」のままだが、確かめているのは
+/// 「ラインを attach する前の spawn_with_driver は NoRacingLine」だけ（1 回生成は perf_budget の
+/// T-PERF-9-2 がアドレス不変性で見る）。
 #[test]
-fn t_core_ai_06_racing_line_generated_once() {
+fn t_core_ai_06_spawn_without_racing_line_is_an_error() {
     // attach 前の spawn_with_driver は NoRacingLine。
     let mut w = World::new(track());
     let rng = sim_core::rng::driver_rng(&Rng::from_seed(0), VehicleId(0));
@@ -357,7 +360,9 @@ fn t_core_ai_08_determinism_and_spawn_order_independence() {
     assert_eq!(a.4.to_bits(), b.4.to_bits(), "coord.s not deterministic");
 
     // (b) driver_rng(race, VehicleId(0)) は VehicleId(1) の派生有無で不変
-    //     （`Rng::derive` はラベル固定・親状態を変えない）。
+    //     （`Rng::derive` はラベル固定・親状態を変えない）。`driver_rng` は `&Rng` しか取らない
+    //     ので今は型の上で必ず成り立つ。親を内部可変にする将来の変更への見張りとして残す
+    //     （監査 A3-3c-23）。
     let race = Rng::from_seed(42);
     let r0_alone = sim_core::rng::driver_rng(&race, VehicleId(0));
     let _r1 = sim_core::rng::driver_rng(&race, VehicleId(1));
