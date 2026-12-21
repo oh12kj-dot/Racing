@@ -223,7 +223,7 @@ The canonical desktop package at 8d6f187b did not include the broadcast intro or
 ## 未完了 — GT3 の接触とグラベルでのリタイア（2026-12-11）
 
 - この調査をした 2026-12-11 当時のショートカット先は `dist/RaceSpectator-gt3-sunwork-20261211`（GT3／venue）。現行の起動先は冒頭「現在状態」のとおり `dist/RaceSpectator`。〔監査 2026-12-21 注記: 現在の起動先は KJPC で要確認〕
-- `docs/evidence/gt3-contact/comparison-120s.json` と同ディレクトリの `compare.py` に、seed 1812594824、42、20261211 のグリーン後120秒間の比較を保存。geom off/on の順に、重なり開始47/38回、5 cm超9/11回、最大13.73/20.58 cm、累積12.65/7.25車両ペア秒、追い抜き4/3回。計測は車体矩形の重なりで、物理的な衝撃と複数レースの完走は未確認。
+- `docs/evidence/gt3-contact/comparison-120s.json` と同ディレクトリの `compare.py`〔監査 2026-12-21 注記: `compare.py` は `tools/diagnostics/gt3-contact/compare.py`（2026-12-13 の `596c0cd7` で重複を解消）。JSON は docs/evidence/gt3-contact/ のまま〕に、seed 1812594824、42、20261211 のグリーン後120秒間の比較を保存。geom off/on の順に、重なり開始47/38回、5 cm超9/11回、最大13.73/20.58 cm、累積12.65/7.25車両ペア秒、追い抜き4/3回。計測は車体矩形の重なりで、物理的な衝撃と複数レースの完走は未確認。
 - seed 42 の geom on では、車11が28.62秒に車13と最大21.3 cm重なった後にコースを逸脱し、36.1秒に停止、76秒にグラベルで `beached` DNF。原因は未確定。記録は `docs/evidence/gt3-contact/beach_trace1.csv`。補正 off ではこの DNF を回避したが、全体では重なりの回数・大きさ・継続時間にトレードオフがあり、採用不可。
 - 再開時は逸脱直前の両車の姿勢・相対速度・衝突インパルスを確認し、原因に応じた対策を作って再現条件と複数レースの完走で検証する。
 
@@ -234,14 +234,14 @@ The canonical desktop package at 8d6f187b did not include the broadcast intro or
 - A1（`tow_look`）: ルック 1 レース中央値 2（基準 4）、並走 1.02 倍（基準 1.3）。A1-4 は、ユーザー承認で「動きの対応 80 %」だけに緩和。漏斗（not_in_tow・no_advantage）を動かさない設計。
 - A2（`a2_gap_law`・`a2_dive_run`）: 量の確認で並走が増えず不採用。止まる段は `insufficient_run`（残り時間が短い）。
 - ユーザー決定（2026-12-11）: ここで終了。残る道（planner の遷移長の見直し、ブレーキ区間のライン選びとしての守り、複数コーナーの組み立て）は、どれも新しい Opus の契約が必要。
-- 計測の道具: `crates/sim-session/examples/battle_attr.rs`（`battle_attr from to [end_s]`、環境変数 `DEFENCE`・`TOWLOOK`・`A2_GAP_LAW`・`A2_DIVE_RUN`・`EVENTS`・`REFUSALS`・`TRACE`）。結果は `target/attack-defence/`（未コミット）。コミット: 42353500、a3849294、e8bac2e6、21e24af1。
+- 計測の道具: `crates/sim-session/examples/battle_attr.rs`〔監査 2026-12-21 注記: 今は `crates/sim-session/examples/archive/battle_attr.rs`。2026-12-13 の `41db172c` で D1/A2 のスイッチを消したためビルドできない（cargo は archive/ をビルドしない）。当時の版は `git show 41db172c^:crates/sim-session/examples/battle_attr.rs`〕（`battle_attr from to [end_s]`、環境変数 `DEFENCE`・`TOWLOOK`・`A2_GAP_LAW`・`A2_DIVE_RUN`・`EVENTS`・`REFUSALS`・`TRACE`）。結果は `target/attack-defence/`（未コミット）。コミット: 42353500、a3849294、e8bac2e6、21e24af1。
 
 **ユーザー依頼「1〜4」（2026-12-09）:**
 - 周回数の修正（1535f293）: スタート直後のライン通過は周回に数えない。`GRID_LINE_CROSSINGS`、UE の `RacingLaps()`。
 - 見た目（850c208e）: 24 色の塗装（`-SimAppNoLivery` で無効）、タワーの色見本、コーナーの赤白の縁石、白線、広告板。
 - ディレクター v1（080b340f）: v1 のみ（旧版 v0 の切り替えは 2026-12-13 に削除）。
   - 自己テストは `-SimAppDirectorTest`（6/6）。
-  - 評価は `run_m4.ps1 -Director v0|v1` で行い、根拠は `director_air` の行に出る。
+  - 評価は `run_m4.ps1 -Director v0|v1` で行い、根拠は `director_air` の行に出る。〔監査 2026-12-21 注記: v0 は 2026-12-13 の `a6bfe87e` で削除され、`-SimAppDirector=` を読むコードも無い。今は `run_m4.ps1` を `-Director` なしで実行する（渡しても無視される）〕
   - 合格基準と結果は [docs/director-v1.md](docs/director-v1.md)。A5 の v0 比較の条項はユーザー承認で削除し、全行合格。
 - Y1（43a5804a）: 不採用で既定オフ。Opus 監査 C1〜C4 は合格。1 周目の P3 は、ユーザー決定（2026-12-09）で不合格のまま受け入れた。改善するにはスタートレーンの作り直しが必要。
 - 配布版: 分離プロジェクトから Shipping を作り直す（`build/startfix-20261209/out3`）。
@@ -337,7 +337,7 @@ S5 の調整値、S6、G1〜G3 は未完。短縮レースの結果は診断用�
 
 ## 手順と道具
 
-- テスト: `python -I tools/test-fast.py`（約 3 分）。受け入れ: `WORKSPACE=1 PERF=none FAILFAST=0 sh tools/accept-run.sh target/<dir> 16`（約 45 分、F1 は `PB2_FLATOUT=1`）。形は [acceptance-option-2](docs/acceptance-option-2.md)（26 本）。
+- テスト: `python -I tools/test-fast.py`（約 3 分）〔監査 2026-12-21 注記: KJPC（Windows）では `py -I tools/test-fast.py`。素の `python` は WindowsApps のスタブ（exit 9009）になる場合がある（CLAUDE.md・2026-12-15 の記録）〕。受け入れ: `WORKSPACE=1 PERF=none FAILFAST=0 sh tools/accept-run.sh target/<dir> 16`（約 45 分、F1 は `PB2_FLATOUT=1`）。形は [acceptance-option-2](docs/acceptance-option-2.md)（26 本）。
 - 探索: ビルド済み `pb2_acceptance` の exe をコピーして `PB2_6C_OUT=<dir> PB2_FLATOUT=1 PB2_ATTACK=0/1 PB2_TICKS=93600 SIM_THREADS=2 PB2_6C_RUN=n,all <exe> pb2_6c_run --ignored --exact --nocapture`（4〜8 本並列で 4〜7 分）。計測は `PB2_FIELD_TRACE`、`PB2_BIND_TRACE`、`PB2_LEDGER`、`PB2_REFUSE_MAP`。
 - 測定テスト: `crates/sim-core/tests/overtaking_placed.rs`（`ceiling_on_the_straight`、`braking_use`、`dive_gain`、`weave`、`two_car_dive`、`line_deviation`）。
 - 集計: `tools/overtaking_{linepasses,encounters,consistency,opportunity,strategy}.py`。実データは IMSA のタイムカードをブラウザ内で読むだけ（保存しない）。

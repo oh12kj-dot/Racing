@@ -569,7 +569,7 @@ core ではない、という TASK-3-4 の構造をそのまま踏襲）。**非
 `crates/sim-ffi/include/sim_ffi.h` に生成・commit し、再生成 + 差分ゼロを検証する
 `cargo test` を用意する（手動ヘッダ改変を防ぐ）。`cargo build --release -p sim-ffi`
 が `sim_ffi.dll` + インポートライブラリを生成。UE 側は新設の薄い C++ ランタイム
-モジュール `ue/Source/RaceSpectatorRuntime/`（`Build.cs` がインクルードパス・
+モジュール `ue/Source/RaceSpectatorRuntime/`（監査 2026-12-21 注記: 実装はこの名前の別モジュールではなく `ue/Source/RaceSpectator/` にある）（`Build.cs` がインクルードパス・
 インポートライブラリ・`RuntimeDependencies` での DLL 同梱を設定）で、`BeginPlay`
 で world を作り `Tick` で `sim_world_step` を呼び、取得した Transform を
 既存の 24 台 ×24 パーツ `StaticMeshActor` へ書き込む 1 Actor（または
