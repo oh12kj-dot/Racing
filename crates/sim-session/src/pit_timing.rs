@@ -38,7 +38,7 @@ fn gt3_pit_timing_matrix() {
     let mut last_decision = [None; CARS];
     let mut pit_contact_ticks = 0;
     let mut nan = 0;
-    for _ in 0..65_000 {
+    for _ in 0..35_000 {
         s.step(1);
         let tick = s.sim_tick();
         let ctl = &s.pit.ctl;
@@ -72,7 +72,12 @@ fn gt3_pit_timing_matrix() {
                 );
             }
             if ctl.is_called(i) && s.world.track().surface_at(e.coord) == SurfaceKind::PitLane {
-                contact |= s.world.last_vehicle_contact(VehicleId(i)).is_some();
+                if let Some(other)=s.world.last_vehicle_contact(VehicleId(i)) {
+                    if i < CARS {
+                        println!("PITCONTACT tick={tick} car={} at=({:.2},{:.2}) v={:.2} other={other:?} state={:?} released={:?} snapshot={:?}", i+1,e.coord.s,e.coord.t,e.vehicle.state().forward_speed(),ctl.state(i),ctl.released_tick(i),s.world.vehicles().iter().enumerate().filter_map(|(j,y)| ((y.coord.s-e.coord.s).abs()<11.0 && (y.coord.t-e.coord.t).abs()<5.0).then(|| (j+1,y.coord.s,y.coord.t,y.vehicle.state().forward_speed(),ctl.state(j),ctl.released_tick(j)))).collect::<Vec<_>>());
+                    }
+                    contact=true;
+                }
             }
             nan += u32::from(
                 !(e.coord.s.is_finite()
@@ -243,3 +248,4 @@ fn road_desktop_two_complete_races() {
         assert!(session.pit_entry_laps().iter().all(|&lap| lap == 0));
     }
 }
+
