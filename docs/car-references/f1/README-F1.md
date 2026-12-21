@@ -1,12 +1,12 @@
 # F1（Formula AX-26）の参照写真一覧
 
-2026-12-21 作成。ロードカー13車種の [docs/car-references/](../README.md) と同じやり方で、Formula クラスの車（AX-26）の3Dモデルを実車の写真に合わせて作り直すための参照写真と、その使い方の分類。機械可読版は [references.json](references.json)。
+2026-12-21 作成。ロードカー13車種の [docs/car-references/](../README.md) と同じやり方で、Formula クラスの車（AX-26）の3Dモデルを実車の写真に合わせて作り直すための参照写真と、その使い方の分類。機械可読版は [references-f1.json](references-f1.json)。
 
 ## ほかのファイル
 
-- [MEASURE.md](MEASURE.md)：F1 用の測り方。共通の手順は [../MEASURE.md](../MEASURE.md) に従い、F1 で違うところ（縮尺の決め方、可動翼、タイヤのたわみ、部位の名前、塗り分けの扱い、許容誤差）だけを書いた。
-- [REBUILD-PROMPT.md](REBUILD-PROMPT.md)：KJPC の Claude Code に渡す作り直しのプロンプト。
-- [REBUILD-PROMPT-CODEX.md](REBUILD-PROMPT-CODEX.md)：同じプロンプトの Codex 版（Design Contract を Codex が書いて KJ の確認を取る形）。
+- [MEASURE-F1.md](MEASURE-F1.md)：F1 用の測り方。共通の手順は [../MEASURE.md](../MEASURE.md) に従い、F1 で違うところ（縮尺の決め方、可動翼、タイヤのたわみ、部位の名前、塗り分けの扱い、許容誤差）だけを書いた。
+- [REBUILD-PROMPT-F1.md](REBUILD-PROMPT-F1.md)：KJPC の Claude Code に渡す作り直しのプロンプト。
+- [REBUILD-PROMPT-CODEX-F1.md](REBUILD-PROMPT-CODEX-F1.md)：同じプロンプトの Codex 版（Design Contract を Codex が書いて KJ の確認を取る形）。
 
 ## ゲーム内の F1 の車
 
@@ -36,7 +36,7 @@
 
 - 出典：FIA の [2026 Canadian GP](https://www.fia.com/system/files/decision-document/2026_canadian_grand_prix_-_car_presentation_submissions.pdf)、[2026 Austrian GP](https://www.fia.com/system/files/decision-document/2026_austrian_grand_prix_-_car_presentation_submissions.pdf)、[2026 British GP](https://www.fia.com/system/files/decision-document/2026_british_grand_prix_-_car_presentation_submissions.pdf)、[2026 Belgian GP](https://www.fia.com/system/files/decision-document/2026_belgian_grand_prix_-_car_presentation_submissions.pdf) の Car Presentation Submissions（メルセデスの節）。モナコGP・バルセロナGP の届け出は確かめていない（その2戦の写真は使わないので）。
 - 注意：リアウイングとビームウイングは、サーキットごとに違う段階のものを付けることがある。オーストリアとイギリスの写真で翼の形が違って見えたら、リアウイングはイギリスGP の写真だけで測る。
-- 注意：2026 年の車は前後の翼が動く（直線では翼のフラップが開く）。写真ごとに翼が開いているか閉じているかを確かめ、MEASURE.md の決まりに従う。
+- 注意：2026 年の車は前後の翼が動く（直線では翼のフラップが開く）。写真ごとに翼が開いているか閉じているかを確かめ、MEASURE-F1.md の決まりに従う。
 
 ほかの選択肢（KJ が選ぶこと）：
 
@@ -47,7 +47,7 @@
 ## 写真の扱い
 
 - 写真は著作権があるのでリポジトリに入れない。手元では `local_file`（`target/car-references/f1/` 以下、git 管理外）に保存して使う。Wikimedia Commons の写真は CC BY-SA 4.0 だが、扱いはほかの写真と同じにする（コミットしない、テクスチャに使わない）。
-- 塗装（リバリー）とスポンサーの文字は写さない。AX-26 は24台それぞれの架空の配色のまま。写真から測る「塗装の分かれ目」は、塗装した面と、塗っていない黒いカーボンの部品の境目、部品の継ぎ目に沿った色の切れ目だけ（MEASURE.md の6節）。メルセデスの模様（ターコイズの線、星の柄、銀のノーズ）はまねない。
+- 塗装（リバリー）とスポンサーの文字は写さない。AX-26 は24台それぞれの架空の配色のまま。写真から測る「塗装の分かれ目」は、塗装した面と、塗っていない黒いカーボンの部品の境目、部品の継ぎ目に沿った色の切れ目だけ（MEASURE-F1.md の6節）。メルセデスの模様（ターコイズの線、星の柄、銀のノーズ）はまねない。
 - 視点の定義はロードカーと同じ（正面・真横・真後ろ）。横の写真は左右どちらの側面かを確かめ、必要なら左右反転して使う（車体は左右対称とみなす。ミラーの支柱やアンテナなど左右で違う部品は反転しない）。
 
 ## 分類
@@ -66,7 +66,7 @@
 | 正面 | 見つからなかった | — | — | オーストリア・イギリスGP の W17 を正面から撮った写真は見つからなかった。いちばん近いのは斜め前の f1_x06（正面から30度ほど）。 |
 | 真後ろ | 見つからなかった | — | — | 同じく見つからなかった。 |
 
-正面と真後ろがないので、全幅（1900 mm）・全高（970 mm）と、前後の幅の比率は、諸元と、斜めの写真でカメラを解いた3D の点で決める（MEASURE.md の4節）。作業する側が条件に合う正面・真後ろの写真を web 上で見つけたら、MEASURE.md の「写真を足すとき」に従って足してよい。
+正面と真後ろがないので、全幅（1900 mm）・全高（970 mm）と、前後の幅の比率は、諸元と、斜めの写真でカメラを解いた3D の点で決める（MEASURE-F1.md の4節）。作業する側が条件に合う正面・真後ろの写真を web 上で見つけたら、MEASURE-F1.md の「写真を足すとき」に従って足してよい。
 
 ## 追加の写真（斜め・真横の確かめ用・細部）
 
