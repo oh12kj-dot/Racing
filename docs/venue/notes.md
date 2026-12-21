@@ -69,3 +69,6 @@ KJ の依頼「コースのプロンプトをあなたが実行してくださ�
 6. 性能: 同じシード・1 倍速で、スイッチ（`-SimAppNoTracksideCrowd -SimAppNoBackgroundFill -SimAppNoVenueFlags -SimAppNoSponsorArt -SimAppNoRunoffWear`）の有無を比べ、GPU と game thread の p95（docs/trackside-furniture.md 3.3 の方法）。上限は各 0.5 ms 増まで。重ければ、立ち見の区間か列を減らす。
 7. 自己テスト: `-SimAppDirectorTest`、`-SimAppVenueSightTest`、`-SimAppFacilityTest`、`-SimAppRoadDetailTest`（`-nullrhi`）、`-SimAppVenuePATest` が終了コード 0／`ok=1`。
 8. 配布版への反映は、KJ が「反映して」と言ってから。
+
+## 残りの作業
+KJPC で #75 を取り込んでビルド・確認し、その上で残りの項目（木の揺れ、雲の流れ、芝のむら、奥の林と建物、場内アナウンスの字幕と残りの場面）を実装するプロンプト: [REBUILD-PROMPT-VENUE-2.md](REBUILD-PROMPT-VENUE-2.md)。
