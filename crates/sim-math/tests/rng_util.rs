@@ -205,7 +205,10 @@ fn rng_state_hash_does_not_consume() {
     assert_eq!(r2.next_u64(), v);
 }
 
+// Wall-clock budget (audit A1-1-04): kept out of the default run, where parallel load and slow
+// machines make it flaky. Run with `cargo test --release -- --ignored`.
 #[test]
+#[ignore = "wall-clock budget; run alone with --ignored"]
 fn rng_next_f64_speed() {
     let mut r = Rng::from_seed(1);
     const N: usize = 2_000_000;

@@ -729,7 +729,10 @@ fn t_line_14_reference_keeps_white_margin() {
 // ------------------------------------------------------------------------------------
 // 性能（参考値・環境依存なので緩め）
 // ------------------------------------------------------------------------------------
+// Wall-clock budget (audit A1-1-04): kept out of the default run, where parallel load and slow
+// machines make it flaky. Run with `cargo test --release -- --ignored`.
 #[test]
+#[ignore = "wall-clock budget; run alone with --ignored"]
 fn perf_build_and_accessors() {
     let tr = track();
     let p = params();

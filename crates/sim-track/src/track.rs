@@ -274,6 +274,30 @@ impl Track {
         self.length
     }
 
+    /// Number of samples in the frame table ([`Track::FRAME_SPACING_M`] apart). Read-only.
+    #[inline]
+    pub fn frame_count(&self) -> usize {
+        self.frame_s.len()
+    }
+
+    /// Bytes held by the frame table's element buffers (length times element size of every
+    /// per-frame column, capacity slack excluded). Read-only; for memory budgets and tests.
+    pub fn frame_table_bytes(&self) -> usize {
+        use core::mem::size_of;
+        let f64s = [
+            &self.frame_s,
+            &self.frame_curvature,
+            &self.frame_banking,
+            &self.frame_bank_delta,
+            &self.frame_camber,
+            &self.frame_width_left,
+            &self.frame_width_right,
+        ];
+        let vec3s = [&self.frame_pos, &self.frame_tangent, &self.frame_lateral];
+        f64s.iter().map(|v| v.len() * size_of::<f64>()).sum::<usize>()
+            + vec3s.iter().map(|v| v.len() * size_of::<Vec3>()).sum::<usize>()
+    }
+
     /// Sorted, deduplicated stations of the cached road-geometry partitions: every
     /// frame-table sample, every section control point, `0` and the lap length.
     /// Read-only; sampling these stations captures every point where the
