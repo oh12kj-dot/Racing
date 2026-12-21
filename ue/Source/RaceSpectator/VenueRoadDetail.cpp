@@ -100,9 +100,9 @@ static void SpawnDistantRidges(UWorld* World,const FTrackGeometry& Track,UMateri
     for (int32 I=0; I<Samples; ++I) { Centre+=Track.ToUe(Track.Length*I/Samples,0.0)/Samples; }
     struct FRidge { double Radius,Height; FLinearColor Color; double Phase; };
     const FRidge Ridges[]={
-        {1.10e6,0.62e5,FLinearColor(0.150f,0.205f,0.200f),0.7},
-        {1.75e6,1.15e5,FLinearColor(0.225f,0.295f,0.335f),2.9},
-        {2.50e6,1.55e5,FLinearColor(0.300f,0.375f,0.425f),4.6}};
+        {1.10e6,0.62e5,FLinearColor(0.185f,0.215f,0.210f),0.7},
+        {1.75e6,1.15e5,FLinearColor(0.255f,0.300f,0.320f),2.9},
+        {2.50e6,1.55e5,FLinearColor(0.330f,0.375f,0.400f),4.6}};
     FActorSpawnParameters Params;
     Params.Name=TEXT("AoyamaDistantRidges");
     AActor* Actor=World->SpawnActor<AActor>(AActor::StaticClass(),FTransform::Identity,Params);

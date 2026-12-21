@@ -153,8 +153,6 @@ namespace RaceClearSky
                 Fog->SetFogHeightFalloff(.22f);
                 Fog->SetFogMaxOpacity(.80f);
                 Fog->SetStartDistance(1200.f);
-                // Experiment (sky-diag H1): stop height fog past 40 km so the sky dome is not painted.
-                Fog->SetFogCutoffDistance(4000000.f);
                 Fog->SetDirectionalInscatteringExponent(6.f);
                 Fog->SetDirectionalInscatteringStartDistance(8000.f);
                 Fog->SetDirectionalInscatteringColor(FLinearColor(.55f, .42f, .27f));
