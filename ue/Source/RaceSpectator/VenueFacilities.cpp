@@ -1,6 +1,7 @@
 #include "VenueFacilities.h"
 #include "TrackMesh.h"
 #include "VenueScene.h"
+#include "SimRecording.h"
 #include "RaceSpectator.h"
 
 #include "VenueGlyphs.h"
@@ -15,7 +16,8 @@
 namespace
 {
     enum EFinish { Pad, Concrete, Steel, Glass, Trim, Shutter, SeatLight, SeatBlue, Stripe,
-                   Orange, Blue, Cream, CrowdDark, CrowdLight, Skin, WhiteClad, RoofMetal, FrameLight, DeepGlass, Interior, Lit0, Lit1, Lit2, Lit3, Lit4, Finishes };
+                   Orange, Blue, Cream, CrowdDark, CrowdLight, Skin, WhiteClad, RoofMetal, FrameLight, DeepGlass, Interior,
+                   CanopyInk, BayFloor, TubeLight, ServiceRed, ServiceAlloy, Lit0, Lit1, Lit2, Lit3, Lit4, Finishes };
     const FLinearColor Colors[Finishes] = {
         {0.18f,0.19f,0.19f}, {0.44f,0.45f,0.43f}, {0.048f,0.061f,0.073f}, {0.075f,0.143f,0.19f},
         {0.014f,0.21f,0.25f}, {0.105f,0.13f,0.15f}, {0.28f,0.33f,0.35f}, {0.031f,0.071f,0.111f},
@@ -23,6 +25,7 @@ namespace
         {0.57f,0.115f,0.024f}, {0.016f,0.074f,0.235f}, {0.62f,0.53f,0.31f},
         {0.072f,0.077f,0.10f}, {0.37f,0.41f,0.42f}, {0.39f,0.24f,0.16f},
         {0.60f,0.59f,0.55f}, {0.27f,0.29f,0.31f}, {0.23f,0.24f,0.24f}, {0.035f,0.057f,0.071f}, {0.085f,0.079f,0.067f},
+        {0.008f,.027f,.05f}, {.233f,.235f,.224f}, {.96f,.963f,.90f}, {.48f,.019f,.012f}, {.35f,.38f,.394f},
         {0.16f,0.008f,0.008f}, {0.16f,0.008f,0.008f},
         {0.16f,0.008f,0.008f}, {0.16f,0.008f,0.008f}, {0.16f,0.008f,0.008f},
     };
@@ -44,7 +47,24 @@ namespace
     struct FFixture
     {
         FVector Origin, Along, Across;
-        FVector Point(double X,double Y,double Z) const {
+        double HalfSpan=0.;
+        FVector LeftBase=FVector::ZeroVector,RightBase=FVector::ZeroVector;
+        FVector LeftRail=FVector::ZeroVector,RightRail=FVector::ZeroVector;
+        // The apron turns at the middle and across the lap boundary. Use
+        // identical cross-sections at neighbouring bay ends; the upper
+        // gallery now closes at the shared joint instead of intersecting a
+        // rectangular neighbour or floating above a large triangular gap.
+        void FitApron(const FTrackGeometry& Track,double S,double T,double Half)
+        {
+            HalfSpan=Half;
+            LeftBase=Track.ToUe(S-Half,T,.003); RightBase=Track.ToUe(S+Half,T,.003);
+            LeftRail=Track.ToUe(S-Half,T+1.,.003)-LeftBase;
+            RightRail=Track.ToUe(S+Half,T+1.,.003)-RightBase;
+        }
+        FVector Point(double X,double Y,double Z) const
+        {
+            if(HalfSpan>0.)
+                return FMath::Lerp(LeftBase+LeftRail*Y,RightBase+RightRail*Y,.5+.5*X/HalfSpan)+FVector(0,0,Z*100.);
             return Origin + (Along*X + Across*Y + FVector(0,0,Z))*100.0;
         }
         void Box(FBatch& B, double X0,double X1,double Y0,double Y1,double Z0,double Z1) const
@@ -82,46 +102,7 @@ namespace
         return {Track.ToUe(S,T,Up),Along,Across};
     }
 
-    // Compact bespoke pixel lettering, merged into the existing opaque geometry batches.
-    constexpr uint8 Wordmark[][7] = {
-        {14,17,17,31,17,17,17}, // A
-        {14,17,17,17,17,17,14}, // O
-        {17,17,10,4,4,4,4},    // Y
-        {14,17,17,31,17,17,17}, // A
-        {17,27,21,21,17,17,17},// M
-        {14,17,17,31,17,17,17}, // A
-        {0,0,0,0,0,0,0},
-        {30,17,17,30,20,18,17}, // R
-        {31,4,4,4,4,4,31},     // I
-        {17,25,25,21,19,19,17},// N
-        {14,17,16,23,17,17,14}, // G
-    };
-    void GantryBrand(const FFixture& Gate,FBatch* Batch)
-    {
-        Gate.Box(Batch[Steel],-0.63,0.63,-7.3,7.3,6.60,8.22);
-        for (const double Approach : {-1.0,1.0})
-        {
-            const double Face=Approach*0.70;
-            const double A=Face-0.08, B=Face+0.08;
-            Gate.Box(Batch[Trim],A,B,-7.1,7.1,6.69,8.15);
-            Gate.Box(Batch[Orange],A-0.01,B+0.01,-7.14,7.14,6.71,6.85);
-            const double Ink=Approach*0.802;
-            constexpr double Pixel=0.171, Width=(UE_ARRAY_COUNT(Wordmark)*6-1)*Pixel;
-            for (int32 C=0; C<UE_ARRAY_COUNT(Wordmark); ++C)
-                for (int32 R=0; R<7; ++R)
-                    for (int32 I=0; I<5;)
-                    {
-                        if (!(Wordmark[C][R] & (16u>>I))) { ++I; continue; }
-                        const double X0=(C*6+I)*Pixel-Width/2.0;
-                        do { ++I; } while (I<5 && (Wordmark[C][R] & (16u>>I)));
-                        const double X1=(C*6+I)*Pixel-Width/2.0;
-                        const double Z=8.05-(R+1)*Pixel;
-                        const double Y0=Approach*X0,Y1=Approach*X1;
-                        Batch[Stripe].Quad(Gate.Point(Ink,Y0,Z),Gate.Point(Ink,Y1,Z),
-                                            Gate.Point(Ink,Y1,Z+Pixel),Gate.Point(Ink,Y0,Z+Pixel));
-                    }
-        }
-    }
+#include "VenueStructures.inl"
 
     struct FVignette { double Station; double Lateral; int32 Accent; };
     constexpr FVignette Posts[] = {{1105.0,-35.0,Orange},{2565.0,-38.0,Trim},{3337.0,-34.0,Blue}};
@@ -286,7 +267,9 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
         const double S=First+I*Spacing;
         // The new perimeter runs behind the entire garage compound, not in front
         // of the shutters. Match the baked apron to the foot of each garage pad.
-        const FFixture F=At(Track,S,Front,0.003);
+        const FFixture Sight=At(Track,S,Front,0.003);
+        FFixture F=Sight;
+        if(bPolish) F.FitApron(Track,S,Front,Spacing*.5);
         F.Box(Batch[Pad],-HalfW-0.26,HalfW+0.26,0.0,11.6,Foundation(Scene,F,HalfW,11.6),0.026);
         Batch[Pad].Quad(F.Point(-HalfW-.26,-1.1,.001),F.Point(HalfW+.26,-1.1,.001),
                         F.Point(HalfW+.26,.02,.026),F.Point(-HalfW-.26,.02,.026));
@@ -307,15 +290,15 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
             // Raceway pit building: structural bays below a glazed gallery,
             // a continuous white canopy and fully rolled-up race-day shutters.
             // Layout is Aoyama, not a copy of Suzuka.
-            const double Gallery=Spacing*.492;
-            const double Jamb=4.72;
+            const double Gallery=Spacing*.5;
+            const double Jamb=FMath::Min(HalfW-.70,5.20);
             F.Box(Batch[WhiteClad],-HalfW,-Jamb,0.00,10.94,.08,3.88);
             F.Box(Batch[WhiteClad],Jamb,HalfW,0.00,10.94,.08,3.88);
             F.Box(Batch[Interior],-Jamb,Jamb,9.64,10.93,.08,3.42);
             F.Box(Batch[Concrete],-Jamb,Jamb,0.0,10.65,3.14,3.88);
             F.Box(Batch[RoofMetal],-Gallery,Gallery,-.79,10.99,3.85,4.09);
             F.Box(Batch[WhiteClad],-Gallery,Gallery,-.82,-.70,3.96,4.14);
-            F.Box(Batch[Pad],-Jamb,Jamb,.02,9.65,.0261,.031);
+            F.Box(Batch[BayFloor],-Jamb,Jamb,.02,9.65,.0261,.031);
             F.Box(Batch[Steel],-Jamb-.065,-Jamb+.037,-.16,.03,.11,3.12);
             F.Box(Batch[Steel],Jamb-.037,Jamb+.065,-.16,.03,.11,3.12);
             F.Box(Batch[FrameLight],-Jamb-.03,Jamb+.03,-.14,-.029,2.99,3.17);
@@ -337,7 +320,7 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
             F.Box(Batch[TeamTrim],-Gallery+.12,Gallery-.12,-.83,-.8,3.97,4.10);
             for (double Side:{-1.,1.})
             {
-                const double X=Side*(Jamb+.27);
+                const double X=Side*(Jamb+.31);
                 F.Box(Batch[TeamTrim],X-.15,X+.15,-.085,.01,.15,3.20);
                 F.Box(Batch[RoofMetal],X-.21,X+.21,-.14,-.06,.045,.59);
                 Beam(Batch[FrameLight],F.Point(X,-.73,4.1),F.Point(X,1.14,4.67),3.3);
@@ -346,26 +329,13 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
                     F.Box(Batch[FrameLight],X-.081,X+.081,-.19,-.12,Z,Z+.055);
                 for (double Y:{1.45,5.31,8.03})
                 {
-                    F.Box(Batch[FrameLight],X*.96-.042,X*.96+.042,Y,Y+.08,.12,3.1);
-                    F.Box(Batch[TeamTrim],X*.95-.046,X*.95+.046,Y,Y+1.38,1.01,1.26);
+                    F.Box(Batch[FrameLight],X*.94-.042,X*.94+.042,Y,Y+.08,.12,3.1);
+                    F.Box(Batch[TeamTrim],X*.936-.046,X*.936+.046,Y,Y+1.38,1.01,1.26);
                 }
             }
             F.Box(Batch[WhiteClad],-Jamb+.10,Jamb-.10,9.54,9.63,.33,2.83);
             F.Box(Batch[TeamTrim],-Jamb+.10,Jamb-.10,9.49,9.55,1.94,2.52);
-            // Ground-level stacks and upright cabinets inside the open bays;
-            // a handful of low-poly silhouettes, not equipment simulators.
-            {
-                F.Box(Batch[FrameLight],-4.42,-3.00,2.42,3.13,.11,1.06);
-                F.Box(Batch[TeamTrim],-4.43,-2.96,2.38,2.44,.33,.96);
-                F.Box(Batch[Steel],2.95,4.4,3.82,4.85,.11,1.02);
-                F.Box(Batch[Steel],2.95,4.4,5.00,6.03,.11,.84);
-                F.Box(Batch[Steel],-3.5,3.5,3.66,3.78,2.97,3.10);
-                F.Box(Batch[Stripe],-3.46,3.46,3.67,3.77,2.945,2.971);
-                for (double X : {-3.75,3.75})
-                    F.Box(Batch[Stripe],X-.055,X+.055,.68,2.2,.0315,.033);
-                F.Box(Batch[FrameLight],-2.65,2.65,1.1,1.18,3.04,3.055);
-                F.Box(Batch[FrameLight],-2.65,2.65,5.7,5.78,3.04,3.055);
-            }
+            BayWorkstation(F,Batch,Jamb,TeamTrim,I);
 
             // Upper commercial glazing: glazing is an opaque reflective
             // facade at broadcast distance, so it does not spawn interior
@@ -424,7 +394,7 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
             }
             if(I%4==1 || I%4==2)
             {
-                const double Z=Foundation(Scene,F,5.40,24.0);
+                const double Z=Foundation(Scene,Sight,5.40,24.0);
                 F.Box(Batch[Pad],-5.40,5.40,18.45,24.28,Z,0.10);
                 F.Box(Batch[WhiteClad],-5.17,5.17,19.40,24.20,.10,3.01);
                 F.Box(Batch[RoofMetal],-5.37,5.37,19.28,24.40,2.99,3.13);
@@ -435,14 +405,14 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
                 }
                 F.Box(Batch[Trim],-5.29,5.29,19.29,19.42,2.78,2.92);
             }
-            Scene.AddSightBarrier(F.Point(-Gallery,.37,6.90),F.Point(Gallery,.37,6.90));
-            Scene.AddSightBarrier(F.Point(-Gallery,11.20,6.90),F.Point(Gallery,11.20,6.90));
+            Scene.AddSightBarrier(Sight.Point(-Spacing*.492,.37,6.90),Sight.Point(Spacing*.492,.37,6.90));
+            Scene.AddSightBarrier(Sight.Point(-Spacing*.492,11.20,6.90),Sight.Point(Spacing*.492,11.20,6.90));
         }
         VenueDigits(I+1,2,0.38,[&](double X0,double X1,double Z0,double Z1) {
             F.Box(Batch[Stripe],X0,X1,-0.352,-0.335,3.57+Z0,3.57+Z1);
         });
-        Scene.AddSightBarrier(F.Point(-HalfW,-0.26,4.26),F.Point(HalfW,-0.26,4.26));
-        Scene.AddSightBarrier(F.Point(-HalfW,11.2,4.26),F.Point(HalfW,11.2,4.26));
+        Scene.AddSightBarrier(Sight.Point(-HalfW,-0.26,4.26),Sight.Point(HalfW,-0.26,4.26));
+        Scene.AddSightBarrier(Sight.Point(-HalfW,11.2,4.26),Sight.Point(HalfW,11.2,4.26));
     }
 
     for (int32 Stand=0; Stand<2; ++Stand)
@@ -487,8 +457,8 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
             // The cantilevered canopy actually has depth when seen below.
             for(double X:{-28.,-14.,0.,14.,28.})
             {
-                Beam(Batch[FrameLight],F.Point(X,-11.72,6.31),F.Point(X,-3.42,6.48),.042);
-                Beam(Batch[FrameLight],F.Point(X,-11.72,5.41),F.Point(X,-3.44,6.44),.038);
+                Beam(Batch[FrameLight],F.Point(X,-11.72,6.31),F.Point(X,-3.42,6.48),4.2);
+                Beam(Batch[FrameLight],F.Point(X,-11.72,5.41),F.Point(X,-3.44,6.44),3.8);
             }
             for(double Y:{-11.9,-9.53,-7.24,-4.94,-3.50})
                 F.Box(Batch[FrameLight],-30.,30.,Y-.055,Y+.055,6.42,6.58);
@@ -530,7 +500,8 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
         Gate.Box(Batch[Steel],-0.33,0.33,Y-0.26,Y+0.26,-0.35,6.8);
         Gate.Box(Batch[Trim],-0.35,0.35,Y-0.28,Y+0.28,0.18,0.68);
     }
-    Gate.Box(Batch[Steel],-0.56,0.56,R-0.29,L+0.29,5.65,6.95);
+    if(bPolish) TimingTruss(Gate,Batch,R,L);
+    else Gate.Box(Batch[Steel],-0.56,0.56,R-0.29,L+0.29,5.65,6.95);
     Gate.Box(Batch[Trim],-0.61,0.61,R-0.18,L+0.18,6.44,6.88);
     for (int32 I=0; I<5; ++I)
     {
@@ -548,15 +519,14 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
         const double T=-Station.WidthRight+I*Tile;
         const double End=FMath::Min(T+Tile,Station.WidthLeft);
         const double X=I%2==0 ? -0.54 : 0.0;
-        Batch[Stripe].Quad(Track.ToUe(S+X,T,0.013),Track.ToUe(S+X+0.54,T,0.013),
-            Track.ToUe(S+X+0.54,End,0.013),Track.ToUe(S+X,End,0.013));
+        PaintGround(Batch[Stripe],Track,S+X,S+X+.54,T,End);
     }
 
     if (bPolish && !BuildMarshalPosts(Track,Scene,Batch)) { return false; }
     if (bPolish && FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1)
     {
         const bool bTerrace=ApproachTerrace(Track,Scene,Batch);
-        const int32 Boards=FinalExitBoards(Track,Scene,Batch);
+        const int32 Boards=TracksideBoards(Track,Scene,Batch);
         UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP venue landmarks terrace=%d boards=%d covered_approaches=2"),
             int32(bTerrace),Boards);
     }
@@ -569,12 +539,16 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
     Actor->SetRootComponent(Mesh);
     Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Mesh->RegisterComponent();
+    GridSurface=bPolish ? Mesh : nullptr;
     LightMaterials.Reset();
     LastRedCount=INDEX_NONE;
+    UMaterialInterface* ReturnLight=bPolish ? LoadObject<UMaterialInterface>(nullptr,
+        TEXT("/Game/Spike/Materials/M_GT3CabinStable.M_GT3CabinStable"),nullptr,LOAD_NoWarn) : nullptr;
     for (int32 I=0; I<Finishes; ++I)
     {
         const FBatch& B=Batch[I];
         if (B.Vertices.IsEmpty()) { continue; }
+        if(ReturnLight && AddRecessFinish(Mesh,B,I,ReturnLight)) continue;
         Mesh->CreateMeshSection_LinearColor(I,B.Vertices,B.Indices,B.Normals,{}, {},{},false);
         UMaterialInstanceDynamic* M=UMaterialInstanceDynamic::Create(Master,Mesh);
         M->SetVectorParameterValue(TEXT("BaseColor"),Colors[I]);
@@ -586,4 +560,27 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
     UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP venue facilities boxes=%d grandstands=2 gantry_s=%.3f"),
         static_cast<int32>(Boxes),S);
     return true;
+}
+
+void FVenueFacilities::PaintGrid(const FTrackGeometry& Track,const FSimFrame& Initial)
+{
+    UProceduralMeshComponent* Mesh=GridSurface.Get();
+    if(!Mesh || Track.Stations.IsEmpty()) return;
+    GridSurface.Reset();
+    FBatch Marks[Finishes];
+    PaintStartingGrid(Marks,Track,Initial);
+    int32 Section=Finishes;
+    for(int32 Slot:{Stripe,Cream})
+    {
+        const FBatch& B=Marks[Slot];
+        if(B.Vertices.IsEmpty()) continue;
+        FColor Color=Colors[Slot].ToFColor(false);
+        Color.A=206;
+        TArray<FColor> Ink; Ink.Init(Color,B.Vertices.Num());
+        TArray<int32> Faces;
+        for(int32 K=0;K<B.Vertices.Num();K+=4) Faces.Append({K,K+2,K+1,K,K+3,K+2});
+        Mesh->CreateMeshSection(Section,B.Vertices,Faces,B.Normals,{},Ink,{},false);
+        Mesh->SetMaterial(Section,Mesh->GetMaterial(Slot));
+        ++Section;
+    }
 }

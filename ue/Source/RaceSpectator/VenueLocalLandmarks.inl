@@ -35,7 +35,15 @@ bool ApproachTerrace(const FTrackGeometry& Track,const FVenueScene& Scene,FBatch
         {
             const double X=11.23*Bay;
             F.Box(B[SeatLight],X-5.13,X+5.13,Y-1.09,Y-.43,H,H+.17);
-            F.Box(B[SeatLight],X-5.13,X+5.13,Y-1.10,Y-.94,H+.17,H+.49);
+            F.Box(B[(Row+Bay)%3==0?Blue:SeatBlue],X-5.13,X+5.13,Y-1.10,Y-.94,H+.17,H+.49);
+            // Interrupt the long cast riser with a run of individual
+            // moulded seat backs and folded ends. Keep the aisle open.
+            for(int32 Chair=0;Chair<17;++Chair)
+            {
+                const double Mid=X+(Chair-8)*.59;
+                F.Box(B[(Chair+Row*11+Bay)%7==0 ? SeatLight : SeatBlue],Mid-.26,Mid+.26,
+                      Y-1.13,Y-.93,H+.39,H+.56);
+            }
         }
         for(double X:{-5.62,5.62})
         {
@@ -55,45 +63,53 @@ bool ApproachTerrace(const FTrackGeometry& Track,const FVenueScene& Scene,FBatch
     return true;
 }
 
-int32 FinalExitBoards(const FTrackGeometry& Track,const FVenueScene& Scene,FBatch* B)
+int32 TracksideBoards(const FTrackGeometry& Track,const FVenueScene& Scene,FBatch* B)
 {
-    // Paired face sizes and setbacks on the final exit, with no copied logo.
-    // On this track the proper site is between wall and existing main stands.
+    // Swept billboard sites on the outside bank. Even the tilted corners
+    // are behind the surveyed wall. Keep all supports on grounded plinths.
+    struct FSite { double S,T,W,H,Z; int32 Tint; bool Mast; };
+    constexpr FSite Sites[]={
+        {3950.,-26.85,4.35,2.04,2.,Blue,false},{4009.,-27.2,3.45,1.66,1.81,CanopyInk,false},
+        {1145.,-37.,7.2,2.76,3.12,CanopyInk,true},{1520.,-37.,6.2,2.38,3.27,Blue,false},
+        {2598.,-37.,6.8,2.52,2.39,CanopyInk,true},{3321.,-37.,5.6,2.32,1.77,ServiceRed,false}
+    };
     int32 Built=0;
-    for(int32 I=0;I<2;++I)
+    for(const auto& Site:Sites)
     {
         FFixture F;
-        const double W=I==0?4.35:3.45, H=I==0?2.04:1.66, Z=I==0?2.00:1.81;
+        const double W=Site.W,H=Site.H,Z=Site.Z;
         double Base=0.;
-        if(!LocalFoundation(Track,Scene,F,I==0?3950.:4009.,I==0?-26.85:-27.2,W+.1,1.6,Base)) continue;
-        // Tilt toward the oncoming track, in plan. The support footprint and
-        // the panel tip remain outside the baked right-side wall.
+        if(!LocalFoundation(Track,Scene,F,Site.S,Site.T,W+.25,1.7,Base)) continue;
         constexpr double C=.95882, S=.28402;
         const FVector A=F.Along, T=F.Across;
         F.Along=C*A+S*T; F.Across=C*T-S*A;
         for(double X:{-.67*W,.67*W})
         {
-            F.Box(B[Concrete],X-.24,X+.24,-.38,.38,Base,.16);
-            F.Box(B[Steel],X-.07,X+.07,-.06,.08,.14,Z+.42);
-            Beam(B[Steel],F.Point(X,-1.21,.18),F.Point(X,.006,Z+.1),.028);
+            const double Foot=FMath::Min(Base,Grade(Scene,F,X,-.74)-.46);
+            F.Box(B[Concrete],X-.24,X+.24,-1.53,.33,Foot,.16);
+            F.Box(B[Steel],X-.078,X+.078,-.20,-.036,.14,Z+H*.944);
+            Beam(B[Steel],F.Point(X,-1.21,.123),F.Point(X,-.12,Z+.25),4.6);
+            Beam(B[RoofMetal],F.Point(X,-.12,Z+.14),F.Point(-X,-.12,Z+H*.88),3.1);
         }
         F.Box(B[Steel],-W,W,-.10,.10,Z,Z+H);
-        F.Box(B[Blue],-W+.07,W-.07,.103,.125,Z+.07,Z+H-.07);
-        F.Box(B[WhiteClad],-W+.07,W-.07,.126,.132,Z+.10,Z+.24);
-        constexpr int32 Chars=6; // First six Wordmark glyphs are AOYAMA.
-        const double P=I==0?.157:.122;
-        for(int32 Ch=0;Ch<Chars;++Ch)
-            for(int32 Row=0;Row<7;++Row)
-                for(int32 Col=0;Col<5;)
-                {
-                    if(!(Wordmark[Ch][Row]&(16u>>Col))) { ++Col; continue; }
-                    const double X1=((Chars*6-1)*.5-Ch*6-Col)*P;
-                    do { ++Col; } while(Col<5 && (Wordmark[Ch][Row]&(16u>>Col)));
-                    const double X0=((Chars*6-1)*.5-Ch*6-Col)*P;
-                    const double Z0=Z+H*.55+(2.5-Row)*P;
-                    B[Stripe].Quad(F.Point(X1,.135,Z0),F.Point(X0,.135,Z0),
-                                   F.Point(X0,.135,Z0+P),F.Point(X1,.135,Z0+P));
-                }
+        F.Box(B[Site.Tint],-W+.07,W-.07,.098,.125,Z+.07,Z+H-.07);
+        F.Box(B[WhiteClad],-W+.07,W-.07,.124,.134,Z+.10,Z+.203);
+        const double Scale=(2.*W-.8)/14.;
+        AoyamaGraphic(B,[&](double X,double Y){return F.Point(-X*Scale,.143,Z+H*.55+(Y-.47)*Scale);});
+        if(Site.Mast)
+        {
+            // Small fixed observation mast and a cluster of unlit
+            // luminaires. No light actor or draw outside existing batches.
+            const double X=.67*W, Y=-.73;
+            F.Box(B[FrameLight],X-.124,X+.124,Y-.118,Y+.118,.12,8.81);
+            F.Box(B[Steel],X-.54,X+.54,Y-.12,Y+.14,8.14,8.78);
+            for(double Offset:{-.29,.29})
+            {
+                F.Box(B[ServiceAlloy],X+Offset-.23,X+Offset+.23,Y+.115,Y+.38,8.2,8.69);
+                F.Box(B[DeepGlass],X+Offset-.19,X+Offset+.19,Y+.36,Y+.41,8.245,8.65);
+                F.Box(B[RoofMetal],X+Offset-.24,X+Offset+.24,Y+.21,Y+.54,8.68,8.72);
+            }
+        }
         ++Built;
     }
     return Built;

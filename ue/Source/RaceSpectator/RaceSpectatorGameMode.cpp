@@ -1595,6 +1595,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 		}
 		if (Published >= Target || (Worker->IsFinished() && Published > 0))
 		{
+			if (bCmdVenueWalls && Published > 0) VenueFacilities.PaintGrid(Track,Recording->Get(0));
 			Phase = EPhase::Playing;
 			PlaySeconds = 0.0;
 			PlayWallStart = LastFrameWall = FPlatformTime::Seconds();

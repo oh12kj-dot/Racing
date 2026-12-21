@@ -347,30 +347,76 @@ bool SpawnVenueRoadDetail(UWorld* World,const FTrackGeometry& Track)
                 }
                 for(double X:{-44.,44.}) for(double Y:{-23.,23.})
                     Box(PHair,Cart+Along*X+Inward*Y,Along,Inward,5.,5.,0.,9.);
-                // Inset team marks and uninterrupted safety stripe trace the apron,
-                // sampled in track coordinates through the lap seam.
-                auto Paint=[&](FStrip& M,double Start,double End,double T0,double T1)
+                // The position line, box corners and service drain follow the
+                // baked lane in short spans, including the end-of-lap bend.
+                // No part projects into the through lane or the crew path.
+                auto Paint=[&](FStrip& M,double Start,double End,double T0,double T1,double Lift=.022)
                 {
-                    auto At=[&](double X,double T){return Track.ToUe(S+X,BoxT+T,.022);};
-                    M.Quad(At(Start,T0),At(End,T0),At(End,T1),At(Start,T1),FVector::UpVector);
+                    auto At=[&](double X,double T){return Track.ToUe(S+X,BoxT+T,Lift);};
+                    const int32 Pieces=FMath::Max(1,FMath::CeilToInt((End-Start)/1.5));
+                    for(int32 K=0; K<Pieces; ++K)
+                    {
+                        const double A=FMath::Lerp(Start,End,double(K)/Pieces);
+                        const double B=FMath::Lerp(Start,End,double(K+1)/Pieces);
+                        M.Quad(At(A,T0),At(B,T0),At(B,T1),At(A,T1),FVector::UpVector);
+                    }
                 };
-                for(int32 Panel=-3;Panel<3;++Panel)
-                {
-                    Paint(PShirt[3],Panel*2.5,(Panel+1)*2.5,3.68,3.78);
-                    Paint(Signs[2],Panel*2.5,(Panel+1)*2.5,3.78,4.08);
-                }
-                Paint(Team,-2.65,2.65,3.31,3.59);
-                const FTrackStation F=Track.At(S);
-                const double T=F.WidthLeft+2.25+1.1;
+                Paint(PShirt[3],-7.5,7.5,3.68,3.78);
+                Paint(PShirt[2],-7.5,7.5,3.78,4.02);
+                Paint(PShirt[4],-7.5,7.5,-1.49,-1.21);
+                Paint(Team,-2.65,2.65,3.34,3.58);
+                // Expansion joints and slotted, cast-iron gully across the bay.
+                for(double X:{-5.08,-.63,4.52})
+                    for(double T:{-.91,2.58})
+                        Paint(FlagPole,X,X+.033,T,T+3.19,.009);
+                Paint(PLegs,-7.5,7.5,6.55,6.78,.013);
+                Paint(FlagPole,-7.5,7.5,6.59,6.74,.017);
+                for(int32 I=0; I<18; ++I)
+                    Paint(PLegs,-7.47+.83*I,-7.42+.83*I,6.58,6.75,.020);
+                // Single cross and two short angles identify the wheel
+                // workstation, not an outline around a parked vehicle.
+                Paint(PShirt[5],1.42,1.54,-1.13,1.72);
+                Paint(PShirt[5],1.02,1.88,1.44,1.55);
+                Paint(PShirt[3],-2.87,-2.76,.85,1.66);
+                Paint(PShirt[3],-2.76,-1.95,1.55,1.66);
+                Paint(PShirt[3],2.72,2.84,.85,1.66);
+                Paint(PShirt[3],1.91,2.72,1.55,1.66);
+
+                // A steel saddle straddles the pit-side wall crown. The
+                // former thin black rectangular base disappeared into the
+                // divider in low views and read like an unsupported decal.
+                const FTrackStation F=Track.At(S-3.0);
+                const double T=F.WidthLeft+2.25+.68;
                 const FVector Wall=Track.ToUe(S-3.0,T,0.0);
                 const FVector WAlong=(Track.ToUe(S-2,T)-Track.ToUe(S-4,T)).GetSafeNormal2D();
                 const FVector WCross=FVector::CrossProduct(FVector::UpVector,WAlong);
-                Box(PLegs,Wall+WCross*0.0,WAlong,WCross,3.0,60.0,0.0,165.0);
-                Box(PShirt[3],Wall,WAlong,WCross,3.6,52.0,115.0,215.0);
-                Box(PHair,Wall-WAlong*3.9,WAlong,WCross,0.6,36.0,128.0,200.0);
-                VenueDigits(Bay+1,1,0.62,[&](double X0,double X1,double Z0,double Z1) {
+                Box(FlagPole,Wall+WCross*60.,WAlong,WCross,17.,7.5,88.,100.);
+                Box(PLegs,Wall+WCross*60.,WAlong,WCross,6.,5.,94.,216.);
+                Box(FlagPole,Wall+WCross*12.,WAlong,WCross,6.,47.,113.,120.);
+                Box(FlagPole,Wall+WCross*12.,WAlong,WCross,6.,47.,208.,214.);
+                Box(PLegs,Wall,WAlong,WCross,5.5,55.,119.,209.);
+                Box(PShirt[3],Wall-WAlong*5.7,WAlong,WCross,.4,52.5,122.,206.);
+                Box(PHair,Wall-WAlong*6.4,WAlong,WCross,.4,46.,126.,202.);
+                Box(Team,Wall,WAlong,WCross,6.,55.,210.,221.);
+                // Low pit-wall timing console, small weather hood and two
+                // monitor mullions. Gaps between consoles preserve sight.
+                if(Bay%2==0 && Bay!=22)
+                {
+                    const FVector Desk=Wall+WAlong*419.;
+                    for(double X:{-156.,0.,156.})
+                        Box(FlagPole,Desk+WAlong*X+WCross*8.,WAlong,WCross,4.,4.,-4.,201.);
+                    Box(PLegs,Desk,WAlong,WCross,160.,45.,104.,113.);
+                    Box(FlagPole,Desk+WCross*22.,WAlong,WCross,159.,4.,113.,136.);
+                    Box(PLegs,Desk+WCross*11.,WAlong,WCross,157.,7.,134.,185.);
+                    for(double X:{-117.,-39.,39.,117.})
+                        Box(Signs[0],Desk+WAlong*X+WCross*3.,WAlong,WCross,36.,1.,139.,179.);
+                    Box(PLegs,Desk,WAlong,WCross,171.,51.,199.,205.);
+                    Box(Team,Desk,WAlong,WCross,172.,52.,205.,217.);
+                    Box(PShirt[3],Desk,WAlong,WCross,172.,52.,217.,221.);
+                }
+                VenueDigits(Bay+1,1,0.565,[&](double X0,double X1,double Z0,double Z1) {
                     // Number on the upstream face, readable by cars approaching the box.
-                    const FVector Base=Wall-WAlong*4.7;
+                    const FVector Base=Wall-WAlong*7.3;
                     PShirt[3].Quad(Base+WCross*X0*100.0+FVector(0,0,164.0+Z0*100.0),Base+WCross*X1*100.0+FVector(0,0,164.0+Z0*100.0),
                         Base+WCross*X1*100.0+FVector(0,0,164.0+Z1*100.0),Base+WCross*X0*100.0+FVector(0,0,164.0+Z1*100.0),-WAlong);
                 });

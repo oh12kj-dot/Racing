@@ -15,6 +15,53 @@ const FWoodlandBelt WoodlandBelts[] = {
 
 enum EPlantMaterial { Timber, PineDark, PineLight, LeafDark, LeafLight, Scrub, YoungScrub, Stone, PlantMaterialCount };
 
+// Mid/distant woodland uses closed, clustered crown volumes, not alpha
+// cards. The lower ring intersects the terrain; the wider upper shoulder
+// occludes its neighbour, preserving a broken skyline on camera cuts.
+// Lower skyline clusters use a wider skirt and interlocking shoulders.
+// The smaller distal crowns remain twenty triangles each.
+double GroveDensity(const FVector& P)
+{
+    const double Block=LandNoise(P.X,P.Y,15500.,3129u);
+    const double Fringe=LandNoise(P.X,P.Y,4070.,7503u);
+    return LandBlend((.74*Block+.26*Fringe-.32)/.33);
+}
+void PlantFarCrown(FMesh& Out,const FVector& Base,double H,double R,uint32 Seed,bool Pine,bool Close)
+{
+    const int32 Sides=Close?7:5, Stride=Sides+1;
+    const int32 First=Out.V.Num();
+    const double Spin=Unit(Seed+17u)*2.*UE_PI;
+    const FVector Lean=FVector(FMath::Cos(Spin),FMath::Sin(Spin),0.)*(R*.25);
+    // Cylindrical UV in metres avoids the pronounced oblique stripes from
+    // projecting leaf noise along an edge-on wall of the canopy.
+    const double Du=2.*UE_PI*R*.86/Sides;
+    const FVector2D Phase(Unit(Seed+3u),Unit(Seed+97u));
+    const auto Add=[&](const FVector& P,const FVector& N,double I,double Z)
+    {
+        Out.V.Add(P);
+        Out.Normal.Add(N.GetSafeNormal());
+        Out.UV.Add(Phase+FVector2D(I*Du,H*Z)*.012);
+    };
+    for(int32 Row=0;Row<2;++Row)
+        for(int32 I=0;I<=Sides;++I)
+        {
+            const uint32 K=Seed+1291u*(I%Sides)+577u*Row;
+            const double A=Spin+(I%Sides)*2.*UE_PI/Sides+Row*.36;
+            const FVector N(FMath::Cos(A),FMath::Sin(A),0.);
+            const double Width=R*(.81+.36*Unit(K+11u))*(Row?(Pine?.49:.81):(Pine?.91:.99));
+            const double Z=Row ? (Pine?.54:.62)+.19*Unit(K+107u) : .16+.21*Unit(K+5u);
+            Add(Base+N*Width+Lean*Z+FVector(0,0,H*Z),N+FVector(0,0,Row?.58:-.28),I,Z);
+        }
+    for(int32 I=0;I<Sides;++I)
+    {
+        const int32 L=First+I, M=L+1;
+        const int32 A=L+Stride, B=M+Stride, Top=Out.V.Num();
+        Add(Base+Lean+FVector(0,0,H),FVector::UpVector,I+.5,1.);
+        Add(Base-FVector(0.,0.,R*.46),-FVector::UpVector,I+.5,-.18);
+        Out.Tri.Append({Top+1,L,M,L,A,M,A,B,M,A,Top,B});
+    }
+}
+
 void PlantStem(FMesh& M,const FVector& Base,const FVector& Upper,double Radius,double TipRadius)
 {
     constexpr int32 Sides=5;
@@ -39,24 +86,23 @@ void PlantLobe(FMesh& M,const FVector& Center,const FVector& Radii,double Spin,u
     // the sun; independent lobes break the toy sphere/cone silhouettes.
     const int32 Sides=bNear?11:7, Rings=bNear?4:3;
     const int32 First=M.V.Num();
+    const double Du=UE_PI*(Radii.X+Radii.Y)*.78/Sides;
+    const double Dv=UE_PI*(Radii.Z+(Radii.X+Radii.Y)*.5)*.5/Rings;
     for(int32 J=0;J<=Rings;++J)
-        for(int32 I=0;I<Sides;++I)
+        for(int32 I=0;I<=Sides;++I)
         {
-            const double T=UE_PI*J/Rings,A=2.*UE_PI*I/Sides;
+            const double T=UE_PI*J/Rings,A=2.*UE_PI*(I%Sides)/Sides;
             const FVector UnitVector(FMath::Sin(T)*FMath::Cos(A),FMath::Sin(T)*FMath::Sin(A),FMath::Cos(T));
             const double Ripple=1.+FMath::Sin(3.*A+Spin+1.2*T)*(bNear?.198:.143)*FMath::Sin(T);
-            const double Random=1.+(Unit(Key+23u*I+97u*J)-.5)*.15*FMath::Sin(T);
+            const double Random=1.+(Unit(Key+23u*(I%Sides)+97u*J)-.5)*.15*FMath::Sin(T);
             const auto Rotate=[&](const FVector& V){
                 return FVector(FMath::Cos(Spin)*V.X-FMath::Sin(Spin)*V.Y,
                     FMath::Sin(Spin)*V.X+FMath::Cos(Spin)*V.Y,V.Z);
             };
             M.V.Add(Center+Rotate(UnitVector*Radii)*(Ripple*Random));
             M.Normal.Add(Rotate(UnitVector/Radii).GetSafeNormal());
-            const FVector Vert=M.V.Last();
-            // Stable leaf UV phase in metres. Mix in Z so steep sides are not
-            // flattened to one line. All solid wood/stone remain a separate pass.
-            M.UV.Add(FVector2D(Vert.X+.51*Vert.Z,Vert.Y+.37*Vert.Z)*.01+
-                FVector2D(Unit(Key+131u),Unit(Key+237u))*.65);
+            const double U=I+(J==0?-.5:J==Rings?.5:0.);
+            M.UV.Add(FVector2D(U*Du,J*Dv)*.01+FVector2D(Unit(Key+131u),Unit(Key+237u)));
         }
     const auto Face=[&](int32 A,int32 B,int32 C){
         const FVector Cross=FVector::CrossProduct(M.V[B]-M.V[A],M.V[C]-M.V[A]);
@@ -67,8 +113,8 @@ void PlantLobe(FMesh& M,const FVector& Center,const FVector& Radii,double Spin,u
     for(int32 J=0;J<Rings;++J)
         for(int32 I=0;I<Sides;++I)
         {
-            const int32 Next=(I+1)%Sides;
-            const int32 Ring=First+J*Sides, Other=Ring+Sides;
+            const int32 Next=I+1;
+            const int32 Ring=First+J*(Sides+1), Other=Ring+Sides+1;
             if(J>0) Face(Ring+I,Ring+Next,Other+I);
             if(J+1<Rings) Face(Ring+Next,Other+Next,Other+I);
         }

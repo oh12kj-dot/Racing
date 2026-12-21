@@ -196,6 +196,51 @@ void DressTyreRuns(const FVenueWall& Wall,FStrip (&Parts)[BarrierPartCount],FBar
     }
 }
 
+// Openings align with the timing boards between four-post stretches.
+// Use the existing wall survey and its inward normal, including the pitch
+// of each half-station. The leaning windback never enters the road.
+void TimingScreen(const FVenueWall& Wall,FStrip (&Parts)[BarrierPartCount])
+{
+    const double Start=Wall.Points[0].S, End=Wall.Points.Last().S;
+    const FVector Vert=FVector::UpVector;
+    for(int32 Bay=0;Bay<24;++Bay)
+    {
+        const double At=3820.+Bay*15.;
+        const double Box=Start<1. ? At-VenueRubber::LineLengthM : At;
+        const double A=FMath::Max(Start+1.40,Box-1.65), B=FMath::Min(End-1.40,Box+10.10);
+        if(B-A<2.) continue;
+        const int32 Count=FMath::CeilToInt((B-A)/4.05);
+        for(int32 I=0;I<=Count;++I)
+        {
+            const double S=FMath::Lerp(A,B,double(I)/Count);
+            const FVenueWallPoint P=WallSample(Wall,S);
+            const FVector In=WallIn(P), Along=FVector::CrossProduct(Vert,In);
+            const FVector Base=WallPt(P,1.,.074), Head=Base+Vert*139.;
+            const FVector Hook=Head-In*24.+Vert*19.;
+            DressBeam(Parts[Mount],Base-Vert*2.,Base+Vert*10.,Along,8.,6.);
+            DressBeam(Parts[Steel],Base,Head,Along,2.85,2.45);
+            DressBeam(Parts[Steel],Head,Hook,Along,2.85,2.45);
+            if(I==Count) continue;
+            const double J=FMath::Lerp(A,B,double(I+1)/Count);
+            const FVenueWallPoint Q=WallSample(Wall,J);
+            const FVector Next=WallPt(Q,1.,.074);
+            DressBeam(Parts[Steel],Hook,Next-WallIn(Q)*24.+Vert*158.,In,2.2,2.2);
+            DressBeam(Parts[Steel],Head,Next+Vert*139.,In,1.70,1.70);
+            // Broad spaced cables read at TV distance. A supersampled
+            // chain-link texture would cost more and shimmer on pans.
+            for(double H:{24.,69.,111.})
+                DressQuad(Parts[Wire],Base+Vert*(H-.69),Base+Vert*(H+.69),
+                          Next+Vert*(H-.69),Next+Vert*(H+.69),In);
+            for(int32 N=1;N<9;++N)
+            {
+                const FVector W=FMath::Lerp(Base,Next,double(N)/9.);
+                const FVector Offset=Along*.72;
+                DressQuad(Parts[Wire],W-Offset,W+Offset,W+Vert*139.-Offset,W+Vert*139.+Offset,In);
+            }
+        }
+    }
+}
+
 void DressBarrier(const FVenueWall& Wall,EBarrierFinish Kind,FStrip (&Parts)[BarrierPartCount],
                   FBarrierDressStats& Stats)
 {
@@ -274,7 +319,7 @@ void DressBarrier(const FVenueWall& Wall,EBarrierFinish Kind,FStrip (&Parts)[Bar
 
     if (bFence) { ++Stats.Main; }
     else if (bPerimeter) { ++Stats.Perimeter; }
-    else if (bDivider) { ++Stats.Dividers; }
+    else if (bDivider) { TimingScreen(Wall,Parts); ++Stats.Dividers; }
     else { ++Stats.Pit; }
     for (double S=Start+0.95; S<End-0.50; S+=bFence ? 4.0 : 6.0)
     {

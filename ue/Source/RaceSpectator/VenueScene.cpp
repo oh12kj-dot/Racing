@@ -260,7 +260,10 @@ bool FVenueScene::Build(UWorld* World, const FTrackGeometry& Track,bool bPolish)
         const float Ridge=float(LandBlend((D-21100.)/17400.)*
             (.47+.47*LandNoise(P.X,P.Y,9700.,1970u)));
         if(bPolish)
-            Base=FMath::Lerp(Base,FLinearColor(.024f,.054f,.034f),Ridge);
+        {
+            const float Shade=float(GroveDensity(P)*LandBlend((D-8400.)/5350.));
+            Base=FMath::Lerp(Base,FLinearColor(.020f,.040f,.023f),FMath::Max(Ridge,.83f*Shade));
+        }
         return FMath::Lerp(Base,FLinearColor(.029f,.052f,.023f),
             bPolish ? float(GroveFloor(P)*LandBlend((D-7600.)/3300.)*.81) : 0.f);
     };
@@ -314,7 +317,7 @@ bool FVenueScene::Build(UWorld* World, const FTrackGeometry& Track,bool bPolish)
         for (int32 I=2; I<NX-2 && Trees<ForestStemBudget; I+=2)
         {
             const float D=Distance[J*NX+I];
-            if(D<8250.f || D>54500.f) continue;
+            if(D<8250.f || D>(bPolish ? 18750.f : 54500.f)) continue;
             const uint32 Seed=uint32(I)+uint32(J)*257u+1231u;
             FVector P=Xyz(I,J);
             P.X+=(Unit(Seed+73)-.5)*1580.;
@@ -341,6 +344,53 @@ bool FVenueScene::Build(UWorld* World, const FTrackGeometry& Track,bool bPolish)
                 ++Trees;
             }
         }
+    if(bPolish)
+    {
+        // Sample all sectors before any budget cutoff. The former
+        // row-major stem budget could stop partway across the venue.
+        TArray<int32> Cells;
+        for(int32 J=2;J<NY-2;++J) for(int32 I=2;I<NX-2;++I)
+        {
+            const int32 K=J*NX+I;
+            if(Distance[K]<14000.f || Distance[K]>55700.f) continue;
+            const double Weight=GroveDensity(Xyz(I,J))*LandBlend((Distance[K]-13200.)/5800.);
+            if(Unit(uint32(K)*8347u+337u)<Weight*.89) Cells.Add(K);
+        }
+        Cells.Sort([](int32 A,int32 B){return Mix(uint32(A))<Mix(uint32(B));});
+        constexpr int32 CrownBudget=12400;
+        int32 CrownCount=0;
+        for(int32 K:Cells)
+        {
+            if(CrownCount>=CrownBudget) break;
+            const uint32 Seed=uint32(K)*12983u+22273u;
+            FVector Root=Xyz(K%NX,K/NX);
+            Root.X+=(Unit(Seed+290u)-.5)*TerrainStep*.94;
+            Root.Y+=(Unit(Seed+733u)-.5)*TerrainStep*.94;
+            // References are sampled every eighth station; even at the
+            // nearest cell, jitter + grid diagonal + crown < 30 metres.
+            if(GroveFloor(Root)>.42) continue;
+            Root.Z=Height(Root.X,Root.Y)-25.;
+            if (!FMath::IsFinite(Root.Z) || Root.Z<-1.e8) continue;
+            const double Ridge=LandNoise(Root.X,Root.Y,6100.,741u);
+            const bool bPine=Unit(Seed+21)<.12+.48*Ridge;
+            const bool bSun=Unit(Seed+19)>.52+.23*Ridge;
+            const bool bNear=Distance[K]<22800.f;
+            const double H=620.+630.*Ridge+505.*Unit(Seed+3u);
+            const double W=(442.+257.*Unit(Seed+15u))*(bPine?.79:1.);
+            const int32 Finish=bPine ? (bSun?PineLight:PineDark) : (bSun?LeafLight:LeafDark);
+            PlantFarCrown(Woods[Finish],Root,H,W,Seed,bPine,bNear);
+            ++CrownCount;
+            if(CrownCount<CrownBudget && (bNear || Unit(Seed+99u)<.47))
+            {
+                const double Angle=2.*UE_PI*Unit(Seed+9);
+                Root+=FVector(FMath::Cos(Angle),FMath::Sin(Angle),0.)*W*.89;
+                Root.Z=Height(Root.X,Root.Y)-27.;
+                PlantFarCrown(Woods[bSun?LeafDark:LeafLight],Root,H*(.49+.42*Unit(Seed+69u)),W*.78,Seed+71u,false,bNear);
+                ++CrownCount;
+            }
+        }
+        Trees+=CrownCount;
+    }
     FActorSpawnParameters Params;
     Params.Name=TEXT("AoyamaVenueScenery");
     AActor* Actor=World->SpawnActor<AActor>(AActor::StaticClass(),FTransform::Identity,Params);
