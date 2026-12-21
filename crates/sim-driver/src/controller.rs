@@ -279,6 +279,12 @@ pub struct Controller {
     prev_throttle: f64,
     prev_brake: f64,
     pedal_restrictions: crate::PedalRestrictions,
+    pub(crate) diagnostic_before_traction: f64,
+    diagnostic_road_params: Option<VehicleParams>,
+    diagnostic_loaded_cap: Option<f64>,
+    pub(crate) diagnostic_stock_pedal: f64,
+    pub(crate) diagnostic_loaded_delta: f64,
+    diagnostic_last_wheel_slip: Option<[(f64,f64);4]>,
     long_mode: LongMode,
     current_gear: i8,
     gear_dwell: u32,
@@ -386,6 +392,65 @@ impl Controller {
         }
     }
 
+    pub(crate) fn diagnostic_enable_road_launch_traction(&mut self, params: &VehicleParams) {
+        self.diagnostic_road_params=Some(params.clone());
+    }
+
+    pub(crate) fn diagnostic_observe_road_launch_traction(
+        &mut self, state: &sim_vehicle::VehicleState, clear: bool
+    ) {
+        self.diagnostic_loaded_cap=None;
+        let Some(p) = &self.diagnostic_road_params else { return; };
+        if state.forward_speed()>=100.0/3.6 { self.diagnostic_road_params=None; return; }
+        use sim_vehicle::{DrivetrainLayout as L, WheelIndex};
+        use crate::traction_predict::{Wheel,Window,extra_pedal};
+        let measured=WheelIndex::ALL.map(|w|{
+            let q=&state.wheels[w as usize];
+            let r=p.tyre_radius(w);
+            let m=p.wheel_mount_local(w);
+            let pos=state.orientation * (m - sim_math::Vec3::Y * (r+p.rest_length()-q.compression));
+            let v=state.velocity+state.angular_velocity.cross(pos);
+            let (si,co)=q.steer_angle.sin_cos();
+            let axis=state.forward()*co+state.right()*si;
+            let v_long=v.dot(axis);
+            let raw=(q.spin*r-v_long)/v_long.abs().max(sim_vehicle::tyre::LOW_SPEED_BLEND);
+            (raw.max(q.slip_ratio),q.slip_angle,v_long)
+        });
+        let prev=self.diagnostic_last_wheel_slip.replace(measured.map(|x|(x.0,x.1)));
+        let Some(prev)=prev else { return; };
+        let u=state.last_input;
+        if !clear || u.gear!=self.current_gear || u.gear<1 || u.brake>0.0 || u.clutch>0.0 || u.throttle<=0.0 {
+            return;
+        }
+        let axle=match p.drivetrain.layout {
+            L::Fwd => [WheelIndex::FrontLeft,WheelIndex::FrontRight],
+            L::Rwd => [WheelIndex::RearLeft,WheelIndex::RearRight],
+            _=>return, // AWD actuator split has not been qualified.
+        };
+        let window=Window{
+            sample_dt:SIM_DT, delay_s:(SENSE_DELAY_TICKS as f64+1.0)*SIM_DT,
+            pedal_per_s:lerp(3.,8.,self.precision),
+            kappa_peak:(std::f64::consts::FRAC_PI_2/p.tyre.cx).dtan()/p.tyre.bx,
+            alpha_peak:(std::f64::consts::FRAC_PI_2/p.tyre.cy).dtan()/p.tyre.by,
+        };
+        let mut extra=1.0_f64;
+        let idx=(u.gear as usize-1).min(self.gear_ratios.len()-1);
+        let full_torque=self.peak_drive_torque*self.gear_ratios[idx]*self.final_drive*self.driveline_eff;
+        let max_sharing=0.5+p.drivetrain.lsd_power_ratio;
+        for w in axle {
+            let i=w as usize; let q=&state.wheels[i]; if !q.grounded || q.grip_usage>=1.0 {return;}
+            let r=p.tyre_radius(w);
+            let inertia=(p.tyre.wheel_inertia_factor*p.mass.unsprung_kg_per_wheel*r*r).max(1e-3);
+            let data=Wheel{slip:measured[i].0, old_slip:prev[i].0,
+                angle:measured[i].1,old_angle:prev[i].1, forward_mps:measured[i].2,
+                load:q.load,fx:q.force_long,fy:q.force_lat,friction_n:q.friction_limit,
+                radius:r,inertia,at_full_pedal_nm:full_torque*max_sharing};
+            let Some(delta)=extra_pedal(data,window) else{return;};
+            extra=extra.min(delta);
+        }
+        self.diagnostic_loaded_cap=Some((u.throttle+extra).clamp(0.0,1.0));
+    }
+
     pub(crate) fn set_tyre_save(&mut self, level: f64) {
         self.tyre_save = level.clamp(0.0, 1.0);
     }
@@ -426,6 +491,12 @@ impl Controller {
             prev_throttle: 0.0,
             prev_brake: 0.0,
             pedal_restrictions: crate::PedalRestrictions::default(),
+            diagnostic_before_traction: 0.0,
+            diagnostic_road_params: None,
+            diagnostic_loaded_cap: None,
+            diagnostic_stock_pedal: 0.0,
+            diagnostic_loaded_delta: 0.0,
+            diagnostic_last_wheel_slip: None,
             long_mode: LongMode::Coast,
             current_gear: 1,
             gear_dwell: u32::MAX / 2,
@@ -813,17 +884,25 @@ impl Controller {
         // Overtaking v3 A1: a tyre-saving driver uses less of the rear grip on the throttle
         // (less wheelspin). At `tyre_save` 0 the factor is 1.0, bitwise.
         let before = throttle_raw;
-        throttle_raw = throttle_raw.min(self.traction_throttle_cap(
+        self.diagnostic_before_traction = throttle_raw;
+        let stock_traction=self.traction_throttle_cap(
             stabilise.speed,
             kappa_path,
             stabilise.yaw_rate,
             1.0 - TRACTION_SAVE * self.tyre_save,
-        ));
+        );
+        let traction=self.diagnostic_loaded_cap
+            .filter(|_| brake_raw == 0.0 && self.tyre_save == 0.0)
+            .map_or(stock_traction, |cap| stock_traction.max(cap));
+        let raw_original=throttle_raw;
+        throttle_raw = throttle_raw.min(traction);
         record(P::TractionLimit, before, throttle_raw, &mut pedal_sources.throttle);
 
         // ★構造的保証: ペダルもレート制限を通す。
         let pedal_rate = lerp(3.0, 8.0, self.precision); // [1/s]
         let throttle = move_towards(self.prev_throttle, throttle_raw, pedal_rate * SIM_DT);
+        self.diagnostic_stock_pedal=move_towards(self.prev_throttle,raw_original.min(stock_traction),pedal_rate*SIM_DT);
+        self.diagnostic_loaded_delta=throttle-self.diagnostic_stock_pedal;
         let brake = move_towards(self.prev_brake, brake_raw, pedal_rate * SIM_DT);
         if (throttle - throttle_raw).abs() > f64::EPSILON {
             pedal_sources.throttle = P::PedalRateLimit;
