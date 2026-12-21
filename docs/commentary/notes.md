@@ -67,3 +67,15 @@ UE が動かないため、実況の実際の発話ログ（`voice_cast`）は�
 - `RaceAudio.cpp`・`RaceAudio.h` の変更は**コンパイルしていない**（UE がない）。KJPC のビルドで最初に確かめる。
 - 音声（Kokoro・Chatterbox・マスタリング）は作っていない。
 - レースを走らせた実況のログ、耳での確認。
+
+## KJPC でやること（この順に）
+1. ブランチに移る: `git fetch origin` のあと `git switch commentary-impl-2026-12-21`。
+2. UE のビルド（いつもの手順、HANDOFF.md）: `tools/ue_build/build_app.ps1`。**この変更はクラウドでコンパイルしていない**ので、エラーが出たらそのまま貼ってもらえれば直す。合わせて部品のテスト（g++ がなければ Developer PowerShell の `cl /std:c++17 /EHsc /W4 /WX /I ue\Source\RaceSpectator tools\commentary_tests\test_commentary_memory.cpp` と `test_series_store.cpp`）。
+3. 音声（約30分の見込み。前回の実績 Chatterbox 1本約1.6 秒からの計算。新しい放送の音声は約140本、無線は約100本）:
+   - Kokoro: `py tools/ue_build/render_race_speech.py --model-dir <Kokoro のモデルのフォルダ> --reuse C:\AI\tools\kokoro\bank-3000 --out C:\AI\tools\kokoro\bank-3238`（最後に 3238 本と出ること）
+   - `C:\AI\tools\chatterbox\bank-3000-cb\_takes` を `C:\AI\tools\chatterbox\bank-3238-cb\_takes` へ写す
+   - Chatterbox（`C:\AI\tools\chatterbox\venv`）: `python tools/ue_build/render_broadcast_intonation.py --bank C:\AI\tools\kokoro\bank-3238 --out C:\AI\tools\chatterbox\bank-3238-cb`
+   - 仕上げ: `python tools/ue_build/master_broadcast.py --bank C:\AI\tools\chatterbox\bank-3238-cb --out C:\AI\tools\chatterbox\bank-3238-mx`
+4. パッケージ: `RACE_SPEECH_ASSETS=C:\AI\tools\chatterbox\bank-3238-mx` で `tools/ue_build/package_app.ps1 -Config Shipping`（デスクトップのショートカットへの反映は、確かめてから）。
+5. 計測: docs/commentary-phase456.md §11.1 と同じ8本（seed 1812594824・1・2・3 × 5周・8周、`-SimAppVoiceCastReport`）を、変更後と `-SimAppNoTopicScore -SimAppNoFactMemory -SimAppNoHeardMemory`（変更前と同じ選び方）で走らせ、各トレースに `py -I tools/ue_build/check_voice_semantics.py --broadcast <trace>` と `py -I tools/ue_build/voice_repeat_report.py <trace>` をかける。続けて2レースの比較は `voice_repeat_report.py <2本目> --previous <1本目>`。
+6. 聞いて確かめる: 8周のレースを1本、1倍速で放送と車載の両方。同じ言い回しが戻ってこないか、黙る時間が長すぎないか、新しい文（予想、見通し、ドライバー・オブ・ザ・デイ、ピットインの無線）のつながりが自然か。
