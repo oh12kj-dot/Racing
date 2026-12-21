@@ -1,0 +1,282 @@
+{
+  "new": "C:\\AI\\App_Dev\\Racing\\dist\\RaceSpectator-instant-20261212",
+  "files": [
+    {
+      "file": "Manifest_DebugFiles_Win64.txt",
+      "sha": "0CDCC886E18315BD405DDC52940E70E91EDE58FFC4156E45B60D9DD3505AFF23"
+    },
+    {
+      "file": "Manifest_NonUFSFiles_Win64.txt",
+      "sha": "8F05DB26B8820D65E35CF0D77C168C2EFE769788114EA28111BF1BC3D03636AB"
+    },
+    {
+      "file": "Manifest_UFSFiles_Win64.txt",
+      "sha": "D73684283EA347F870E9260520737F11B7C85E8607E817C8C155E00BD60BB5F6"
+    },
+    {
+      "file": "NOTICES.txt",
+      "sha": "BA49AE5586F817B36A2772269F71F899CB1F54B5F2720FAD951319EDD5E140B8"
+    },
+    {
+      "file": "RaceSpectator.exe",
+      "sha": "8B4B69A0F20B78201A6D8F0C8A5D88DB74B6431729743B18E52FBBF8DFDAB786"
+    },
+    {
+      "file": "README.txt",
+      "sha": "A56578198AF9E02052BD41303FA1DAA50CFD566D5FA6751A7F7D62EB4B1989F9"
+    },
+    {
+      "file": "Engine/Binaries/ThirdParty/DbgHelp/dbghelp.dll",
+      "sha": "36795E47D9724EE68349EFBBE64ABA94DB108B9CAD1E3DFE8BC510F359136F53"
+    },
+    {
+      "file": "Engine/Binaries/ThirdParty/MsQuic/v220/win64/msquic.dll",
+      "sha": "5C6B07BF263DD8B85CB146B59468A22EB1FBD8635D4A6C56A8E41B67CE5ECA2B"
+    },
+    {
+      "file": "Engine/Binaries/ThirdParty/NVIDIA/NVaftermath/Win64/GFSDK_Aftermath_Lib.x64.dll",
+      "sha": "82D7A3E50710D660927DB2F318CBED471049C962B7C05DE12C2B2B3E40A35AF9"
+    },
+    {
+      "file": "Engine/Binaries/ThirdParty/Ogg/Win64/VS2015/libogg_64.dll",
+      "sha": "F23DF1213C4BF23B5C666BAFA7EC18743847A2E18192AE8E0D096A2FB7C28BF9"
+    },
+    {
+      "file": "Engine/Binaries/ThirdParty/Vorbis/Win64/VS2015/libvorbis_64.dll",
+      "sha": "A56D43A98E197F5E73A1DADF5C1DC7A07AD40327B199FAA4FF1247ABD6ECCD5B"
+    },
+    {
+      "file": "Engine/Binaries/ThirdParty/Vorbis/Win64/VS2015/libvorbisfile_64.dll",
+      "sha": "D64E67CA918716BE8B6056A6F7A1F6256E910754425DB8369D952943264B40EB"
+    },
+    {
+      "file": "Engine/Binaries/ThirdParty/Windows/XAudio2_9/x64/xaudio2_9redist.dll",
+      "sha": "0CA010ABCABE52493FDB744D79C4C8132AE6756046B68AA7C88BDC03EC1EFFCD"
+    },
+    {
+      "file": "Engine/Config/StagedBuild_RaceSpectator.ini",
+      "sha": "F1945CD6C19E56B3C1C78943EF5EC18116907A4CA1EFC40A57D48AB1DB7ADFC5"
+    },
+    {
+      "file": "Engine/Content/Renderer/TessellationTable.bin",
+      "sha": "EDC4F3B628A139C5E185BBAECA661C95C1F427368D3B92892C5CFF36C56DD941"
+    },
+    {
+      "file": "Engine/Content/Slate/Cursor/invisible.cur",
+      "sha": "FEF3980FA567E9C45D5D8DCAA432A2C1A3F3BB17FE67D7AB198164F56C142AA1"
+    },
+    {
+      "file": "Engine/Content/SlateDebug/Fonts/LastResort.tps",
+      "sha": "0F775FA99D05E21D43D2D06D55982B23DCDCCDB512A9A5A07AFF674F212C41B8"
+    },
+    {
+      "file": "Engine/Content/SlateDebug/Fonts/LastResort.ttf",
+      "sha": "FFF0F8DE0B868B964950FE97C9B60F893E9BC85A4F90B3629C5693DB058B97B9"
+    },
+    {
+      "file": "Engine/Plugins/NNE/NNERuntimeORT/Binaries/ThirdParty/Onnxruntime/Win64/onnxruntime.dll",
+      "sha": "5DF3D744B5CC4421181E9E2C97CADFF4E9B1B2B25E80202160E80FC94FF948F2"
+    },
+    {
+      "file": "RaceSpectator/Binaries/Win64/RaceSpectator-Win64-Shipping.exe",
+      "sha": "817AB850D27310A1F687B549878A4CF324ABF6A522BDECD758C7577907FC2010"
+    },
+    {
+      "file": "RaceSpectator/Binaries/Win64/RaceSpectator-Win64-Shipping.pdb",
+      "sha": "6F76183E7092CCE54D8093547CDA5695E13123DE1E9159CE3D80F901B5355EF6"
+    },
+    {
+      "file": "RaceSpectator/Binaries/Win64/sim_ffi.dll",
+      "sha": "CA9884758F429CF146EC89AD96730368208F1A17ACCEA454B031F8381A252B72"
+    },
+    {
+      "file": "RaceSpectator/Binaries/Win64/tbb12.dll",
+      "sha": "DE15A5F93BFD334D4FE32343A81D76F9DE0824AF8E31B2189637D12545AF2673"
+    },
+    {
+      "file": "RaceSpectator/Binaries/Win64/tbbmalloc.dll",
+      "sha": "74EDC04A8F5BC2593A5A555B675C1251D6D90E693EE6A67CFA11DD3B2D17A856"
+    },
+    {
+      "file": "RaceSpectator/Binaries/Win64/$out/landscape.txt",
+      "sha": "6F58D05CFB9BCB82C4280E540F60C44B2628F76AB75498A3762071581F1C0E64"
+    },
+    {
+      "file": "RaceSpectator/Binaries/Win64/$out/landscape.txt.csv",
+      "sha": "9785BAF43A708E0479D295CCE1D67795D3CF93704BB67C1FAC5E3ABA7588DDD4"
+    },
+    {
+      "file": "RaceSpectator/Binaries/Win64/D3D12/x64/D3D12Core.dll",
+      "sha": "C41711499E13244FD07CA28A9B32ECE29E4454ECC38FB50681F74254B333A9B3"
+    },
+    {
+      "file": "RaceSpectator/Binaries/Win64/D3D12/x64/d3d12SDKLayers.dll",
+      "sha": "E36F1EE4371798892529762368907D19B997493AD6F30AA8ACBFD0132881804F"
+    },
+    {
+      "file": "RaceSpectator/Binaries/Win64/DML/x64/DirectML.dll",
+      "sha": "F97B69379ECBDBAB7E1DCD2B6170E7F285D367C86EE6718BC401C4D7CEF1275C"
+    },
+    {
+      "file": "RaceSpectator/Content/Paks/global.ucas",
+      "sha": "929BFFAB4B38562DF3FACA2AA5F3F3785FDD4936B9E7406676E8117E37179B0B"
+    },
+    {
+      "file": "RaceSpectator/Content/Paks/global.utoc",
+      "sha": "1376AFA984F2D1EEAD43795967FC165CD2284DE26CCDE81B502A8B5F553D8B79"
+    },
+    {
+      "file": "RaceSpectator/Content/Paks/RaceSpectator-GT3Afterfire-Windows.pak",
+      "sha": "7D701D7BB64F010883410EF9CAC39FF4133AB0FCC6FDC2A30053C982F159411A"
+    },
+    {
+      "file": "RaceSpectator/Content/Paks/RaceSpectator-GT3Afterfire-Windows.ucas",
+      "sha": "7329AAA573572346AE0B71F3CF03C1ADBC4B8F4250644BAA3FAD64CF2659F9ED"
+    },
+    {
+      "file": "RaceSpectator/Content/Paks/RaceSpectator-GT3Afterfire-Windows.utoc",
+      "sha": "E65B0F5E6FC8A4E13579122359D068240815F0CEC57D5DB952B4428454FA3E3A"
+    },
+    {
+      "file": "RaceSpectator/Content/Paks/RaceSpectator-GT3CabinSurfaces-Windows.pak",
+      "sha": "BA7D19B9D48B8E1C9140D77F6AE5CA8064F82895E0BA5FE4BF33CB40FCD48847"
+    },
+    {
+      "file": "RaceSpectator/Content/Paks/RaceSpectator-GT3CabinSurfaces-Windows.ucas",
+      "sha": "6216BCF26393080575E0AACA2B34031078CB94CD927457A0DAA3497CA0B4F1C3"
+    },
+    {
+      "file": "RaceSpectator/Content/Paks/RaceSpectator-GT3CabinSurfaces-Windows.utoc",
+      "sha": "2C558E2E0F1E96128D7C37B6E48FB35CD45D184C2E1465124545956859AB7115"
+    },
+    {
+      "file": "RaceSpectator/Content/Paks/RaceSpectator-GT3Cockpit-Windows.pak",
+      "sha": "C00A7F7FA9DF400D2F02662B57F730307D7750E94C2C3B86D17550891F3B5887"
+    },
+    {
+      "file": "RaceSpectator/Content/Paks/RaceSpectator-GT3Cockpit-Windows.ucas",
+      "sha": "F617C4AAC4DB3311110CA9B0D48FB9D3C1713695AA04BD36A3E393691F154EC6"
+    },
+    {
+      "file": "RaceSpectator/Content/Paks/RaceSpectator-GT3Cockpit-Windows.utoc",
+      "sha": "4EAB5D101CD3137769EF785D7DB776B8C2FC9051EFFA31A173E3E008ADB58479"
+    },
+    {
+      "file": "RaceSpectator/Content/Paks/RaceSpectator-GT3FX-Windows.pak",
+      "sha": "5410C3A105E9E938328DBAA10C83BE03E97C0C03E4AF72D7C416BA2617FBFCFE"
+    },
+    {
+      "file": "RaceSpectator/Content/Paks/RaceSpectator-GT3FX-Windows.ucas",
+      "sha": "6BC9483120D20A0133120E1323C04AF4590775BC0E9395C79CA7D1FDA988B446"
+    },
+    {
+      "file": "RaceSpectator/Content/Paks/RaceSpectator-GT3FX-Windows.utoc",
+      "sha": "9593D2950024A774EB3B23F40100D107DCBDB0EF58F7B94E0EABE5F7FF6334F7"
+    },
+    {
+      "file": "RaceSpectator/Content/Paks/RaceSpectator-GT3Instruments-Windows.pak",
+      "sha": "C3B88F04482252D04BA10A481D954F45EC130E29CF053E7B55C2621AEC06B90F"
+    },
+    {
+      "file": "RaceSpectator/Content/Paks/RaceSpectator-GT3Instruments-Windows.ucas",
+      "sha": "5BE5064F369D955C57CB96A196994D1697229E3A2280790352519B3C8083295E"
+    },
+    {
+      "file": "RaceSpectator/Content/Paks/RaceSpectator-GT3Instruments-Windows.utoc",
+      "sha": "A8009A528485CA78453D7AF3B64F84DCA0E032F1288CF132313A53414D3C434B"
+    },
+    {
+      "file": "RaceSpectator/Content/Paks/RaceSpectator-GT3RaceDisplay-Windows.pak",
+      "sha": "39281F533E61A95068943F9CFCA2EA693F0038C30775CF6302C6728677E4725A"
+    },
+    {
+      "file": "RaceSpectator/Content/Paks/RaceSpectator-GT3RaceDisplay-Windows.ucas",
+      "sha": "73D1B96C4910070381A35309F14EF11074C6676F084D4A2052F4B847F1490E87"
+    },
+    {
+      "file": "RaceSpectator/Content/Paks/RaceSpectator-GT3RaceDisplay-Windows.utoc",
+      "sha": "B875FB877B8349D83867D08C443DBA6EF67AFF8BB0DEF04D427032BA9972EAE0"
+    },
+    {
+      "file": "RaceSpectator/Content/Paks/RaceSpectator-Windows.pak",
+      "sha": "28E75D6B4501B827A693B96EA8CC9543A7568E2F4ECA1B807F22F0D6DB2CBE36"
+    },
+    {
+      "file": "RaceSpectator/Content/Paks/RaceSpectator-Windows.ucas",
+      "sha": "EDC8308050530210EBC93C59427F0170D0F5CED00A492700F2FE35B9B979CDD7"
+    },
+    {
+      "file": "RaceSpectator/Content/Paks/RaceSpectator-Windows.utoc",
+      "sha": "5CFDE071F37C810DC7A8FC73C8C7C229C9B83D7BFBE15DA8B588304F6310F862"
+    },
+    {
+      "file": "RaceSpectator/SimAssets/Audio/engine-texture-0.wav",
+      "sha": "FF1AF024F666F6879A0CBB9393FA7B88BF9BDECBF6DC2303625556076E0F1441"
+    },
+    {
+      "file": "RaceSpectator/SimAssets/Audio/engine-texture-1.wav",
+      "sha": "8DCDEC2D80253C95F11C8E8F4BB73E85C0836E36FC0CC0A5E8C0F6BA70F7F79E"
+    },
+    {
+      "file": "RaceSpectator/SimAssets/Audio/engine-texture-2.wav",
+      "sha": "3944861CA84D735580201AA8FB01703495ACA200A4A64283ACB137C92B66D8BF"
+    },
+    {
+      "file": "RaceSpectator/SimAssets/Audio/engine-texture-credits.txt",
+      "sha": "84C02C56A24A130257B15BF54590504B1C4F23CFB696116892BB6FE1AE39009D"
+    },
+    {
+      "file": "RaceSpectator/SimAssets/Audio/finish.wav",
+      "sha": "5437AAFF3FF376511CBBCAB48B760827586F60C9648A56806F99F5BCD8258EE8"
+    },
+    {
+      "file": "RaceSpectator/SimAssets/Audio/green.wav",
+      "sha": "9675644A0C2B8747AA094F9A71071C182D27ABD2B55CD8312F7C294080CA97F4"
+    },
+    {
+      "file": "RaceSpectator/SimAssets/tracks/aoyama_ring.cameras.json",
+      "sha": "9D3D7B4E759A77669EC44412985E71A78FF7A543E4A82E66969A3C6752CEF445"
+    },
+    {
+      "file": "RaceSpectator/SimAssets/tracks/aoyama_ring.frames.json",
+      "sha": "01EABBD1A4B007DE4DEEAD15ADD9F01F84D95147EE57C84F89D60BDC4D7D0CFC"
+    },
+    {
+      "file": "RaceSpectator/SimAssets/tracks/aoyama_ring.pit.json",
+      "sha": "44E6D809757DA882F5A51AB9BDB26DD490BC9EFE66B4A1BA4D52B01C13CF9D75"
+    },
+    {
+      "file": "RaceSpectator/SimAssets/tracks/aoyama_ring.track.json",
+      "sha": "A88A8F301E81415E7961421C0FA34275EA74C581757B0DB96D7E573F3905990E"
+    },
+    {
+      "file": "RaceSpectator/SimAssets/tracks/aoyama_ring.venue.json",
+      "sha": "35101B099B9DAC5ED4ED449904506F617F53C19D2489CE9F205FE623E7B9378A"
+    },
+    {
+      "file": "RaceSpectator/SimAssets/vehicles/gt_proto_a.spec.json",
+      "sha": "78FAED0ABA2D9B48800B69842EAA712060BD9D4BDDFE17D4CCFF1F56ACC06A06"
+    },
+    {
+      "file": "RaceSpectator/SimAssets/vehicles/gt3_crest.spec.json",
+      "sha": "73D67900B5DE16409C462035A3E321043C40B64794ADA01DB4679E583096C61D"
+    },
+    {
+      "file": "RaceSpectator/SimAssets/vehicles/gt3_flare.spec.json",
+      "sha": "A32B98FC66F6D9DE615F96099223E89998BCF123E116872D64C3B0B9B210E5DC"
+    },
+    {
+      "file": "RaceSpectator/SimAssets/vehicles/gt3_ion.spec.json",
+      "sha": "5B5CEFB62BAE23346DC8704B0C638D860B4AAEC7A53836A2204D5B5E7957D5CE"
+    },
+    {
+      "file": "RaceSpectator/SimAssets/vehicles/gt3_mesa.spec.json",
+      "sha": "690ABBC0EAB8FBAE51430C8A57DA006542DEA8961346093E55F4877B1CA43C4E"
+    },
+    {
+      "file": "RaceSpectator/SimAssets/vehicles/gt3_ridge.spec.json",
+      "sha": "D7F1CC623FEB44F4A450F0120BBA6EEF0F11B2AEE788C11FB3FC7C78FB7AB29A"
+    }
+  ],
+  "old": "C:\\AI\\App_Dev\\Racing\\dist\\RaceSpectator-progress-20261212"
+}

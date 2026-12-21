@@ -1,0 +1,26 @@
+{
+  "native_8_stop_count": 24,
+  "tests": 72,
+  "source": "3e138c83",
+  "ok": true,
+  "shipping_replay_sha": "8A547CF96C93822C317A13A3F94BED58BA8A0DD027211B30EBE0364C4623F6A2",
+  "actual_contact_counts": [
+    52,
+    47
+  ],
+  "reproduced_seed": 4,
+  "finish": [
+    23,
+    24
+  ],
+  "queue_s": [
+    7.55,
+    6.9
+  ],
+  "seeds": [
+    1,
+    4,
+    37,
+    1812594824
+  ]
+}
