@@ -1315,7 +1315,16 @@ impl Driver {
         // Suppressed whenever a higher-priority lateral owner is active or could become so
         // (Avoidance, any non-Idle blue-flag state). Its Pressure request applies to the next
         // tick's gap law; its lateral target is arbitrated below.
-        self.pressure = self.engagement.step(&EngagementInput {
+        // Only a real, independent GT3 braking hazard can hand a physically
+        // occupied side-by-side lane to ordinary room arbitration. Recovery
+        // and the pit/flag authorities never consent to that handoff.
+        let brake_hazard = ((self.engagement.clear_road_release || self.green_prep.wet_return_room)
+            && intent.avoidance.is_some_and(|a| a.lateral_target.is_none())
+            && rejoin_cmd.is_none() && perceived.within_limits
+            && !self.yielding.is_active() && pit_cmd.is_none() && retire.is_none()
+            && !near_hazard.is_some_and(|h| h.yellow))
+            .then(|| self.decision.brake_watch_car()).flatten();
+        self.pressure = self.engagement.step_with_brake_hazard(brake_hazard, &EngagementInput {
             tick: obs.sim_tick,
             early_field: obs.laps_completed.get(obs.ego_id as usize).copied().unwrap_or(0) < 2,
             mode: intent.mode,
