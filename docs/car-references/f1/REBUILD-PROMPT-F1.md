@@ -1,16 +1,21 @@
-# F1（AX-26）の3Dモデル作り直しプロンプト（Claude Code 版、測りながら作る）
+# F1（AX-26）の3Dモデル作り直しプロンプト（測りながら作る）
 
-2026-12-21 作成。下の「プロンプト」の節を、KJPC の Claude Code にそのまま渡す。Codex に渡すときは [REBUILD-PROMPT-CODEX-F1.md](REBUILD-PROMPT-CODEX-F1.md) を使う。写真の一覧は [README-F1.md](README-F1.md)、測り方は [MEASURE-F1.md](MEASURE-F1.md)。
+2026-12-21 作成。Claude Code、Codex、そのほかのコーディング用 AI のどれに貼っても同じように動くように書いた共通版（ツールごとの版は作らない）。写真の一覧は [README-F1.md](README-F1.md)、測り方は [MEASURE-F1.md](MEASURE-F1.md)。
 
 Formula クラスの24台は同じ車体（AX-26）なので、作り直すのは1つの形。ロードカーの「まず1台」の代わりに、**ガレージの0番の車で第1段（真横の写真で測れる部位）を仕上げて止まって報告し、KJ が続けるよう言ったら第2段（残りの部位）へ進み、最後に24台全部で確かめる**流れにした。
 
+どのツールでも同じに動かすための決めごと（ロードカーの [../REBUILD-PROMPT-ROAD.md](../REBUILD-PROMPT-ROAD.md) と同じ）:
+- 特定のツールにしかない機能（別のモデルを呼ぶ、サブエージェント、専用のコマンド）には頼らない。手順は「このファイルを読む」「この git コマンドを実行する」「ここで止まって聞く」のように、ふつうの言葉とコマンドで書いた。
+- CLAUDE.md の「Opus の Design Contract」「Opus audit」「Sonnet が実装」は、ツールによっては呼べない。そこで、作業する AI が自分で Design Contract を書き、**KJ の確認を取ってからコードを変える**。実装後の点検は、自己点検と報告にする。別のモデルに点検させられるツールなら、使ってもよい。
+- stop rule で「Opus が次の修正を決める」ところは、作業する AI が原因と次の修正を notes.md に先に書いてから直す形にした。凍結範囲や Design Contract の外に及ぶ修正は、自分で判断せず KJ に聞く。
+- リポジトリに AGENTS.md はないので、規則は CLAUDE.md をファイルとして読ませて守らせる（CLAUDE.md が参照するグローバル `~/.claude/CLAUDE.md` は読めなくてよい。必要な分はこのプロンプトに書いた）。
+
 ## 渡し方
-1. KJPC で Claude Code を、Racing の作業フォルダで起動する。
-2. 下の「プロンプト」の節の中身（```text から ``` の間）を、そのまま貼る。ブランチの取り込み（git fetch・checkout）は Claude Code がプロンプトの「最初にやること」で自分でする。KJ が先に git を操作する必要はない。
-3. 止まって聞いてきたら答える。止まるのは、コミットしていない変更が見つかったとき、塗装の分かれ目の一覧の確認、第1段・第2段・第3段のあと。
+1. KJPC で、使うコーディング用 AI（Claude Code、Codex など）を Racing の作業フォルダで起動する。描画のビルド（UE）と確かめは KJPC でしかできないので、クラウド上で動く版は使わない。
+2. 下の「プロンプト」の節の中身（```text から ``` の間）を、最初のメッセージとしてそのまま貼る。ブランチの取り込み（git fetch・checkout）は AI がプロンプトの「最初にやること」で自分でする。KJ が先に git を操作する必要はない。
+3. AI が止まって聞いてきたら答える。止まるのは、コミットしていない変更が見つかったとき、Design Contract を書いたとき（特に、どの部品を車体の色にし、どれをカーボンにするかの一覧）、第1段・第2段・第3段のあと。
 
 ## 渡す前に KJ が決めること
-
 1. 形の基準にする実車：この一覧は **Mercedes-AMG F1 W17 の 2026年オーストリアGP〜イギリスGP の仕様**で作った。別のチームや別のレースにするなら、写真を集め直す。
 2. 塗装の分かれ目の扱い：AX-26 の架空の配色は残し、写真からは「塗った面と、塗っていないカーボンの部品の境目」と「部品の継ぎ目」だけを測る（MEASURE-F1.md の7節）。メルセデスの模様はまねない。この方針でよいか。
 
@@ -32,16 +37,24 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）の Formula クラスの
 4. docs/car-references/f1/README-F1.md があることを確かめてから、下の「最初に読むもの」に進む。
 
 ## 最初に読むもの
-1. CLAUDE.md と HANDOFF.md。リポジトリの規則（凍結範囲、不変条件、Opus の設計判断が必要な変更、テスト、stop rule、環境の落とし穴）は、このプロンプトより優先する。
+1. CLAUDE.md と HANDOFF.md。このリポジトリには AGENTS.md がないので、CLAUDE.md をこの作業の規則として読み、守る。凍結範囲、CRITICAL の不変条件（5節）、テスト、stop rule（4節）、環境の落とし穴（py を使う、clean_workspaces の確認など）は、このプロンプトより優先する。ただし CLAUDE.md の Opus と Sonnet の役割分担（2節・3節の Opus の設計判断・Opus audit、Sonnet の実装）は、使うツールによっては呼べないので、下の「役割の読み替え」に従う。CLAUDE.md が参照するグローバル規則（~/.claude/CLAUDE.md）は読めなくてよい。
 2. docs/car-references/f1/ の README-F1.md（写真の一覧と、仕様の範囲を決めた根拠）、MEASURE-F1.md（F1 用の測り方）、references-f1.json（機械可読版）。共通の手順として docs/car-references/MEASURE.md も読む。（上の準備で切ったブランチにある。）
 3. docs/road-metrology/README.md、docs/road-metrology/calibrated-views/README.md と check_numbers.py、tools/road_metrology.py。測定の原則と、カメラの投影式、目印の付け方はこれに従う。
 4. F1 の車体を作っているコード：ue/Source/RaceSpectator/FormulaGrid.cpp と FormulaGrid.h、SpectatorBodyMesh.h（メッシュの部品）、DriverPlayback.h（ドライバーの腕）、PitCrewPlayback.*（ピット作業員とタイヤの位置）。設計の経緯は docs/formula-sprint.md、docs/formula-art.md（実写比較の撮り方と、body-local のカメラ位置の表）、docs/pit-crew-playback.md。
 5. assets/vehicles/formula_x.spec.json（諸元）。
 
 ## 作業の前に決めること
-- この作り直しは描画側の大きな変更なので、CLAUDE.md の2節・3節に従い、コードを変える前に Opus の Design Contract を確定する。中身：作り直す範囲（車体の面、部品、継ぎ目、塗装の分かれ目）、変えないもの（下の「変えないもの」）、W17 の形を AX-26 の諸元に移す決まり（MEASURE-F1.md の5節）、どの部品を車体の色（Paint）にし、どれをカーボン（Trim・Carbon）にするかの一覧（MEASURE-F1.md の7節）、合格基準（MEASURE-F1.md の9節）、確かめ方（下の「確かめ方」）、記録の置き場所（MEASURE-F1.md の8節）、モデルを撮る仕組みを新しく作るならその形（描画側だけに作ること）。
-- 塗装の分かれ目の一覧は、ユーザーの見た目の好みにかかわるので、Design Contract が決まったら、その一覧だけ KJ に見せて確認を取る。確認を待つ間も、写真の保存と測定（手順1・2）は進めてよい。
+- この作り直しは描画側の大きな変更なので、コードを変える前に Design Contract を自分で書き、docs/car-references/f1/measurements/DESIGN-CONTRACT.md に置く。中身：作り直す範囲（車体の面、部品、継ぎ目、塗装の分かれ目）、変えないもの（下の「変えないもの」）、W17 の形を AX-26 の諸元に移す決まり（MEASURE-F1.md の5節）、どの部品を車体の色（Paint）にし、どれをカーボン（Trim・Carbon）にするかの一覧（MEASURE-F1.md の7節）、合格基準（MEASURE-F1.md の9節）、確かめ方（下の「確かめ方」）、記録の置き場所（MEASURE-F1.md の8節）、モデルを撮る仕組みを新しく作るならその形（描画側だけに作ること）。
+- 書いたら、コードを変える前に一度止まり、Design Contract の要点（特に、どの部品を車体の色にし、どれをカーボンにするかの一覧）をユーザーに示して確認を取る。ユーザーが OK と言うまで、コード（ue/ 以下、crates/ 以下、assets/ 以下）は変えない。写真の保存と測定（手順1・2）は確認を待たずに進めてよい。ユーザーが直すよう言ったら、直した版をもう一度示す。
 - 合格基準は、直す前に docs/car-references/f1/measurements/ax26/notes.md にも書く。
+
+## 役割の読み替え（CLAUDE.md の Opus・Sonnet の役割）
+- 「Opus の Design Contract を先に確定する」→ 上のとおり、自分で書いてユーザーの確認を取る。
+- 「Sonnet が実装する」→ この作業をしている自分が実装する。
+- 「実装後に1回の bounded Opus audit」→ 各段を仕上げるたびに、差分を Design Contract と「変えないもの」に照らして自分で点検し、結果を notes.md と報告に書く。別のモデルに独立して点検させられる環境なら、それを使ってもよい。独立した点検が要るとユーザーが言ったら、そのとき従う。
+- stop rule の「Opus が次の修正を決めて事前登録する」→ 原因の証拠を取り、次の修正を notes.md に先に書いてから直す。同じ基準で2回不合格になったら、次の修正の前に、その部位の作り方全体（断面の取り方、目印、縮尺、W17 から AX-26 への移し方）を見直して notes.md に書く。
+- 「凍結クレートや契約の範囲外に及ぶ修正は Opus ゲートで判断し、ユーザーに戻さない」→ その判断をする別のモデルがいるとは限らないので、凍結範囲（crates/sim-vehicle/**、crates/sim-driver/**）、CRITICAL の不変条件、Design Contract の範囲の外に及ぶ修正は、自分で決めずに止まってユーザーに聞く。
+- 修正するかどうかは、何回目の不合格でもユーザーに聞かない（CLAUDE.md の stop rule のとおり）。聞くのは、合格基準を緩めるとき、不合格のまま受け入れるとき、上の範囲外の修正、ユーザーの要件を変えるときだけ。
 
 ## 変えないもの
 - crates/sim-vehicle/** と crates/sim-driver/** を含むレースの計算（Rust）。CLAUDE.md の5節の不変条件。
@@ -76,7 +89,7 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）の Formula クラスの
    - 翼は閉じた形で作る。翼の枚数、エンドプレートの形、フラップの後縁の線は、閉じた写真で測った値に合わせる。
    - 開口（サイドポッドの吸気口、エアボックス、エンジンカバーの出口、ルーバー）は、測った外形の位置に作る。奥行きは、2枚以上の写真で決まったものだけを変え、決まらないものは今の形を残す。
    - 一度に1つの部位だけを直す。
-5. 測り直す（直した後）。手順3と同じ方法で撮って測り、MEASURE-F1.md の9節の基準で合否を出し、model_vs_photo.csv に「後」として書く。最後に、検証用に残した f1_x03 でも確かめる。不合格なら CLAUDE.md の stop rule に従う（修正するかどうかはユーザーに聞かない。基準を緩めるとき、不合格のまま受け入れるときは、ユーザーに確認する）。
+5. 測り直す（直した後）。手順3と同じ方法で撮って測り、MEASURE-F1.md の9節の基準で合否を出し、model_vs_photo.csv に「後」として書く。最後に、検証用に残した f1_x03 でも確かめる。不合格なら、上の「役割の読み替え」の stop rule に従って原因を調べ、次の修正を notes.md に書いてからやり直す。修正するかどうかはユーザーに聞かない。基準を緩めるとき、不合格のまま受け入れるときは、ユーザーに確認する。
 6. 記録する。部位ごとにコミットし、CLAUDE.md と TESTING.md が指定するテスト（cargo test --release ほか）を通す。コミットは準備で切った作業用のブランチに積み、master への push やマージはしない。重ねた画像は target/car-references/f1/ax26/overlays/ に置き、コミットしない。
 
 ## 確かめ方
@@ -92,5 +105,5 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）の Formula クラスの
 - 低信頼のまま残した点、使えなかった写真、web 上から足した写真（撮影日とレースの根拠つき）、翼が開いていて使えなかった写真。
 - 諸元と写真の食い違い（spec_file を直すかどうかはユーザーが決める）。
 - 緩めた基準や不合格のまま残したもの（あれば）。
-- Opus audit の結果。
+- 自己点検の結果（Design Contract と「変えないもの」に照らして外れたところがないか）。
 ```

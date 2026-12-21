@@ -5,8 +5,7 @@
 ## ほかのファイル
 
 - [MEASURE-F1.md](MEASURE-F1.md)：F1 用の測り方。共通の手順は [../MEASURE.md](../MEASURE.md) に従い、F1 で違うところ（縮尺の決め方、可動翼、タイヤのたわみ、部位の名前、塗り分けの扱い、許容誤差）だけを書いた。
-- [REBUILD-PROMPT-F1.md](REBUILD-PROMPT-F1.md)：KJPC の Claude Code に渡す作り直しのプロンプト。
-- [REBUILD-PROMPT-CODEX-F1.md](REBUILD-PROMPT-CODEX-F1.md)：同じプロンプトの Codex 版（Design Contract を Codex が書いて KJ の確認を取る形）。
+- [REBUILD-PROMPT-F1.md](REBUILD-PROMPT-F1.md)：KJPC のコーディング用 AI（Claude Code、Codex など、どれでも同じ1本）に渡す作り直しのプロンプト。Design Contract を AI が書いて KJ の確認を取ってからコードを変える形。
 
 ## ゲーム内の F1 の車
 

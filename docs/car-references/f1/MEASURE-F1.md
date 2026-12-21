@@ -1,6 +1,6 @@
 # F1（AX-26）の写真からの測り方
 
-2026-12-21 作成。Formula クラスの車（AX-26）の3Dモデルを、Mercedes-AMG F1 W17（2026年オーストリアGP〜イギリスGP の仕様）の写真に合わせて作り直すときの測り方。写真の一覧は [README-F1.md](README-F1.md)、機械可読版は [references-f1.json](references-f1.json)、作り直しの指示は [REBUILD-PROMPT-F1.md](REBUILD-PROMPT-F1.md)（Codex 版は [REBUILD-PROMPT-CODEX-F1.md](REBUILD-PROMPT-CODEX-F1.md)）。
+2026-12-21 作成。Formula クラスの車（AX-26）の3Dモデルを、Mercedes-AMG F1 W17（2026年オーストリアGP〜イギリスGP の仕様）の写真に合わせて作り直すときの測り方。写真の一覧は [README-F1.md](README-F1.md)、機械可読版は [references-f1.json](references-f1.json)、作り直しの指示は [REBUILD-PROMPT-F1.md](REBUILD-PROMPT-F1.md)（Claude Code・Codex など共通の1本）。
 
 共通の手順はロードカーの [../MEASURE.md](../MEASURE.md) に従う（写真の準備、目印の付け方、カメラの解き方、三角測量、記録の置き場所、許容誤差、食い違ったときの扱い）。この文書には、F1 で違うところと足すところだけを書く。この文書と ../MEASURE.md が食い違うときは、この文書に従う。どちらとも `docs/road-metrology/README.md` の原則が食い違うときは、厳しいほうに従う。
 
