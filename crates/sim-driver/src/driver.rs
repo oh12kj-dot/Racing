@@ -377,6 +377,8 @@ pub struct Driver {
     diag_gate: [u32; 4],
     /// APP1 S9: the start-yield range has been passed (latched).
     start_yield_over: bool,
+    grid_attempt: Option<crate::launch_line::contest::Attempt>,
+    next_grid_scan: u64,
     /// Contract AF1 (switch): the abort-feasible closing cap. Default off (bitwise).
     abort_feasible: bool,
     /// Contract AF1: the target car's perceived speed over the last ticks `(id, s_dot)`
@@ -571,6 +573,8 @@ impl Driver {
             diag_yield: (0, None),
             diag_gate: [0; 4],
             start_yield_over: false,
+            grid_attempt: None,
+            next_grid_scan: 0,
             abort_feasible: false,
             af_hist: std::collections::VecDeque::new(),
             last_af_cap: f64::INFINITY,
@@ -865,6 +869,21 @@ impl Driver {
                     if self.planner.extend_grid_lane(lane, next) {
                         committed_offset = Some(crate::lateral::LateralPath::Lane(next));
                     }
+                }
+            }
+        }
+        if self.start_lanes && self.green_prep.enabled && !self.start_yield_over && !self.centre_grid && !self.road_grid
+            && obs.track.name()=="Aoyama Ring" && self.engagement.clear_road_release && view_fresh && view.is_complete()
+            && pit_cmd.is_none() && retire.is_none() && !self.rejoin.active() && !self.yielding.is_active()
+            && !obs.track_hazards.iter().any(|&h|h) && self.engagement.target_offset().is_none()
+            && self.grid_attempt.is_none() && obs.sim_tick>=self.next_grid_scan
+        {
+            // A new full path assessment is limited by the time a driver can
+            // distinguish a new configuration, not by car number or grid row.
+            self.next_grid_scan=obs.sim_tick+(self.model.reaction_time/(2.*crate::SIM_DT)).ceil().max(1.) as u64;
+            if let Some(crate::lateral::LateralPath::Lane(lane))=committed_offset {
+                if let Some((next,attempt))=crate::launch_line::contest::propose(obs,&view,&perceived,lane,envelope,self.model.reaction_time){
+                    if self.planner.extend_grid_lane(lane,next){self.grid_attempt=Some(attempt);committed_offset=Some(crate::lateral::LateralPath::Lane(next));}
                 }
             }
         }
@@ -1728,6 +1747,17 @@ impl Driver {
                         obs, &view, &perceived, lane, envelope, self.model.reaction_time,
                     ))
             });
+            // Continue a *specific measured contest*, not a global two-by-two
+            // holding pattern. Return through the ordinary re-entry sweep.
+            let mut clear=clear;
+            if let Some(a)=self.grid_attempt {
+                if view_fresh && view.is_complete() && target_owner==PathOwner::Scenario && target_offset==0.
+                    && pit_cmd.is_none()&&rejoin_cmd.is_none()&&retire.is_none()&&intent.avoidance.is_none()
+                    && !near_hazard.is_some_and(|h|h.yellow||h.cap.is_some())
+                    && self.planner.lateral_path().is_some_and(|(owner,path)|matches!(path, crate::lateral::LateralPath::Lane(lane) if owner==PathOwner::Scenario && lane.merge.is_none() && crate::launch_line::contest::racing(a,obs,&view,&perceived,&lane))) {
+                    clear=false;
+                }else{ self.grid_attempt=None; }
+            }
             self.planner.set_lane_release(shoulder.or_else(|| clear.then_some(0.0)));
             // The yield range is latched off once passed (the wrapped distance would restart it
             // after half a lap).
