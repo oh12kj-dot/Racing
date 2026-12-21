@@ -1,6 +1,6 @@
 # GT3 の3Dモデル作り直しプロンプト（測りながら作る）
 
-2026-12-21 作成。**KJPC で Claude Code を開き、下の「プロンプト」の節を貼るだけで始まる。** ブランチの取り込みと資料の読み込みはプロンプトの中でエージェントが自分で行う。Codex に渡すときは [REBUILD-PROMPT-CODEX-GT3.md](REBUILD-PROMPT-CODEX-GT3.md) を使う。ロードカー13車種の作り直しは [../REBUILD-PROMPT.md](../REBUILD-PROMPT.md)。
+2026-12-21 作成。**KJPC で Claude Code を開き、下の「プロンプト」の節を貼るだけで始まる。** ブランチの取り込みと資料の読み込みはプロンプトの中でエージェントが自分で行う。Codex に渡すときは [REBUILD-PROMPT-CODEX-GT3.md](REBUILD-PROMPT-CODEX-GT3.md) を使う。ロードカー13車種の作り直しは [../REBUILD-PROMPT-ROAD.md](../REBUILD-PROMPT-ROAD.md)。
 
 勧める進め方は、まず Ridge（BMW M4 GT3 EVO）1台で最初から最後まで通し、結果を見てから残り4台に進むこと。Ridge は、正面と真横がメーカーのスタジオ写真で、全長・全幅・全高・ホイールベースの公式値がそろい、高い位置からの斜め後ろもあるので、手順の確かめに向いている（真後ろは未確保なので、手順1で足す）。
 
@@ -30,7 +30,7 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）のGT3 クラスの5車�
 ## 最初に読むもの
 1. CLAUDE.md と HANDOFF.md。リポジトリの規則（凍結範囲、不変条件、Opus の設計判断が必要な変更、テスト、stop rule、環境の落とし穴）は、このプロンプトより優先する。
 2. DECISIONS.md の IP Policy（実在チーム名・スポンサーロゴ・特定チームのリバリー配色を製品に入れない）。GT3 の車名とメーカーのロゴについては、下の「名称とロゴ」のとおりユーザーが 2026-12-21 に方針を変えた。
-3. docs/car-references/gt3/ の README-GT3.md（正面・真横・真後ろの写真と、各車の目標の仕様・公式の寸法）、EXTRA-VIEWS-GT3.md（斜め・高い位置・真上・細部の写真）、MEASURE-GT3.md（GT3 の測り方、記録の置き場所、許容誤差、食い違ったときの扱い、部位ごとの注意）、references-gt3.json（機械可読版）。どれも「最初にすること」で取り込んだブランチにある。ロードカーの docs/car-references/MEASURE.md も土台として読む。
+3. docs/car-references/gt3/ の README-GT3.md（正面・真横・真後ろの写真と、各車の目標の仕様・公式の寸法）、EXTRA-VIEWS-GT3.md（斜め・高い位置・真上・細部の写真）、MEASURE-GT3.md（GT3 の測り方、記録の置き場所、許容誤差、食い違ったときの扱い、部位ごとの注意）、references-gt3.json（機械可読版）。どれも「最初にすること」で取り込んだブランチにある。ロードカーの docs/car-references/MEASURE-ROAD.md も土台として読む。
 4. docs/road-metrology/README.md、docs/road-metrology/calibrated-views/README.md と check_numbers.py、tools/road_metrology.py。測定の原則、カメラの投影式、目印の付け方はこれに従う。
 5. GT3 の車体を作っているコード：tools/blender/README.md、generate.py（--variant）、build_vehicle.py、gt3_body.py・gt3_coachwork.py・gt3_surface.py・gt3_greenhouse.py・gt3_optics.py・gt3_wheelhouse.py・gt3_fidelity.py、expansion_presentation_specs.py（Mesa と Ion の表示用 GLB をホイールベース 2.75 m にそろえる処理）、検査の check_gt3_*.py。取り込みは tools/ue_python/README.md、配布は tools/ue_build/README-distribution.md。
 6. これまでの GT3 の外装の記録：docs/gt3-groundup-plan.md、docs/gt3-groundup-verification.md、docs/gt3-surface.md、docs/gt3-fidelity.md、docs/gt3-optics.md、docs/spectator-gt3-exterior-reference.md、docs/spectator-gt3-grid-expansion.md。経緯として読み、そこに出てくる写真や数値を測定値として再利用しない（MEASURE-GT3.md 6節）。

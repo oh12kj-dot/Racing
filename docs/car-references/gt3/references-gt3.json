@@ -1,7 +1,7 @@
 {
  "schema": "car-references-gt3/v1",
  "updated": "2026-12-21",
- "scope": "Racing の観戦用 GT3 クラスの5車種（内部の id は crest・flare・ridge・mesa・ion）。ロードカー（docs/car-references/references.json）とは別。",
+ "scope": "Racing の観戦用 GT3 クラスの5車種（内部の id は crest・flare・ridge・mesa・ion）。ロードカー（docs/car-references/references-road.json）とは別。",
  "naming_note": "2026-12-21 の KJ の指示で、5車種の名前を実車名（display_name）にし、メーカーのロゴ・エンブレムがある車はモデルに付ける（badges が写真で確かめた位置）。リバリーとゼッケンは今のゲームのまま。実在チームの名前・リバリー配色・スポンサーロゴは入れない。実車の名称やロゴは、配布するときにメーカーの許諾が要る場合がある。内部の id（crest・flare・ridge・mesa・ion）はコードと検査が使っているので変えない。",
  "classes": {
   "outline": "輪郭の基準に使える：正対・真横・真後ろでゆがみが少なく、車の端が切れておらず、望遠〜標準レンズ相当、目標の仕様（世代・Evo・年）と同じ実写。形（シルエット）合わせに使ってよい。",
@@ -663,7 +663,7 @@
     "width_mm": null,
     "height_mm": null,
     "wheelbase_mm": null,
-    "wheelbase_note": "フォード・マルチマティックの公開資料に寸法がない。spec の 2.719 m は市販 Mustang（S650）と同じ値（docs/car-references/references.json の road の Mustang の根拠を参照）",
+    "wheelbase_note": "フォード・マルチマティックの公開資料に寸法がない。spec の 2.719 m は市販 Mustang（S650）と同じ値（docs/car-references/references-road.json の road の Mustang の根拠を参照）",
     "track_mm": null,
     "wheels": "18インチ",
     "sources": [

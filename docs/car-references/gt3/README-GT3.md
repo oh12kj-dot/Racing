@@ -1,11 +1,11 @@
 # GT3 の参照写真一覧（5車種と、形・名前・ロゴを合わせる実車）
 
-2026-12-21 作成。Racing の観戦用 GT3 クラスの3Dモデルを実車に合わせて作り直すときの参照写真と、その使い方の分類。機械可読版は [references-gt3.json](references-gt3.json)。ロードカー13車種の一覧は [../README.md](../README.md)。
+2026-12-21 作成。Racing の観戦用 GT3 クラスの3Dモデルを実車に合わせて作り直すときの参照写真と、その使い方の分類。機械可読版は [references-gt3.json](references-gt3.json)。ロードカー13車種の一覧は [../README-ROAD.md](../README-ROAD.md)。
 
 ## ほかのファイル
 
 - [EXTRA-VIEWS-GT3.md](EXTRA-VIEWS-GT3.md)：斜め・高い位置・真上・細部の追加写真。形の合否判定には使わない。
-- [MEASURE-GT3.md](MEASURE-GT3.md)：GT3 向けの測り方。ロードカーの [../MEASURE.md](../MEASURE.md) を土台に、ウイング・ディフューザー・カナード・ワイドフェンダー・リバリーとゼッケンの扱い、BoP で変わる部品、公式寸法が少ないときの縮尺を足したもの。
+- [MEASURE-GT3.md](MEASURE-GT3.md)：GT3 向けの測り方。ロードカーの [../MEASURE-ROAD.md](../MEASURE-ROAD.md) を土台に、ウイング・ディフューザー・カナード・ワイドフェンダー・リバリーとゼッケンの扱い、BoP で変わる部品、公式寸法が少ないときの縮尺を足したもの。
 - [REBUILD-PROMPT-GT3.md](REBUILD-PROMPT-GT3.md)：KJPC の Claude Code に渡す作り直しのプロンプト。
 - [REBUILD-PROMPT-CODEX-GT3.md](REBUILD-PROMPT-CODEX-GT3.md)：同じプロンプトの Codex 版（Design Contract を Codex が書いて KJ の確認を取る形）。
 
@@ -101,7 +101,7 @@ GT3 の実車は、正対・真横・真後ろから撮った実写が少ない�
 - 表示名（案）：Ford Mustang GT3 EVO
 - 目標の仕様：Ford Mustang GT3 EVO（S650 ベース。2025年11月のデイトナの IMSA 公式テストで初登場、2026年1月のデイトナ24時間でレースデビュー）。2024〜2025年の初期型とは、前バンパーの2段のダイブプレーン、スプリッター、ディフューザーが違う。
 - ロゴ・エンブレム（モデルに付けるもの。位置と大きさは写真から測る）：グリルのランニングホース（ポニー）のエンブレムと「GT3」の文字（確認：2023年の発表車の写真（evo の June 23-2））
-- 公式の寸法：全長 未確認、全幅 未確認、全高 未確認、ホイールベース 未確認（フォード・マルチマティックの公開資料に寸法がない。spec の 2.719 m は市販 Mustang（S650）と同じ値（docs/car-references/references.json の road の Mustang の根拠を参照））。ホイール：18インチ。
+- 公式の寸法：全長 未確認、全幅 未確認、全高 未確認、ホイールベース 未確認（フォード・マルチマティックの公開資料に寸法がない。spec の 2.719 m は市販 Mustang（S650）と同じ値（docs/car-references/references-road.json の road の Mustang の根拠を参照））。ホイール：18インチ。
   - 出典：<https://www.fromtheroad.ford.com/us/en/articles/2025/an-evolutionary-step-for-the-mustang-gt3>、<https://racer.com/2025/12/17/ford-reveals-more-details-of-ford-mustang-gt3-evo>、<https://www.24h-lemans.com/en/news/ford-mustang-gt3-a-major-evolution-introduced-for-2026-60189>
 - 特定の根拠：
   - リポジトリの資料（docs/spectator-gt3-grid-expansion.md）が Mesa を「Ford Mustang GT3 EVO に着想」としている。物理の値は IMSA の2026年ラグナ・セカの BoP（1,315 kg／8,250 rpm）。
