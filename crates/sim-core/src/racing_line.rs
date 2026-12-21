@@ -5,7 +5,7 @@
 //! （`HANDOFF.md` §5 sim-line「`reference` の生成は起動時 1 回」）。
 //! `RacingLine::generate` は `World::step_sim_tick` の経路からは呼ばれない。
 
-use sim_line::{Corridor, PerformanceEnvelope, SpeedProfile, Trajectory};
+use sim_line::{Corridor, PerformanceEnvelope, SpeedProfile, Trajectory, TrajectoryKind};
 use sim_track::Track;
 use sim_vehicle::VehicleParams;
 
@@ -16,6 +16,9 @@ pub struct RacingLine {
     corridor: Corridor,
     trajectory: Trajectory,
     speed: SpeedProfile,
+    /// 生成に使った（正規化後の）サンプル間隔 [m]。`ProfileFamily` が基準プロファイルと
+    /// ビット一致の格子点を作るために同じ値を再利用する（Phase 6A-3）。
+    step_m: f64,
 }
 
 impl RacingLine {
@@ -36,9 +39,7 @@ impl RacingLine {
     /// 棄却された**（`w ∝ 1/κ_track²` へ退化し、全コーナーの頂点で曲率ペナルティが
     /// 桁落ちして帯行列解が破綻——K-7 だけでなく全周でスイープが 51/51 breach + spin へ
     /// 悪化した。`HANDOFF.md`「TASK-2-6 / 2-6′ 総括」節参照）。`sim-line::Trajectory` は
-    /// 純 ∫κ² の [`Trajectory::reference`] へ戻す。`reference_speed_weighted` /
-    /// `geometric_weights` は棄却の証拠として `trajectory.rs` に残置されているが
-    /// **本番経路からは呼ばない**。
+    /// 純 ∫κ² の [`Trajectory::reference`] だけを使う（棄却した実装は Git 履歴にある）。
     ///
     /// Phase 2 は全車が同一スペック（`gt_proto_a`）なので `SpeedProfile` は 1 本を
     /// 共有してよい。**車種別プロファイルは Phase 3 以降の課題**であり、ここでは作らない。
@@ -63,7 +64,110 @@ impl RacingLine {
             corridor,
             trajectory,
             speed,
+            step_m,
         }
+    }
+
+    /// The reference line moved by a cubic B-spline of `offsets` (evenly spaced knots around the lap),
+    /// kept 0.3 m inside the white-line bounds of the car's centre, with its speed profile
+    /// (`docs/overtaking-v3-s3.md`). Deterministic; the bake tool uses it too.
+    pub fn with_offsets(
+        track: &Track,
+        params: &VehicleParams,
+        step_m: f64,
+        offsets: &[f64],
+        local: &[LocalOffsets<'_>],
+    ) -> RacingLine {
+        let base = Self::generate(track, params, step_m);
+        let l = track.length();
+        let n = offsets.len() as isize;
+        let trajectory = Trajectory::derived(
+            &base.trajectory,
+            track,
+            TrajectoryKind::Reference,
+            |s, t0| {
+                let u = s / l * n as f64;
+                let i = u.floor() as isize;
+                let f = u - i as f64;
+                let o = |j: isize| offsets[j.rem_euclid(n) as usize];
+                let d = (1.0 - f).powi(3) / 6.0 * o(i - 1)
+                    + (3.0 * f.powi(3) - 6.0 * f * f + 4.0) / 6.0 * o(i)
+                    + (-3.0 * f.powi(3) + 3.0 * f * f + 3.0 * f + 1.0) / 6.0 * o(i + 1)
+                    + f.powi(3) / 6.0 * o(i + 2)
+                    + local.iter().map(|z| z.at(s)).sum::<f64>();
+                let (lo, hi) = base.corridor.white_bounds(s);
+                (t0 + d).clamp(lo + 0.3, hi - 0.3)
+            },
+        );
+        let envelope = PerformanceEnvelope::from_params(params);
+        let speed = SpeedProfile::generate(&trajectory, track, &envelope, base.step_m);
+        RacingLine {
+            corridor: base.corridor,
+            trajectory,
+            speed,
+            step_m: base.step_m,
+        }
+    }
+
+    /// Isolated route feasibility bench. Never used by RaceSession or shipped.
+    #[doc(hidden)]
+    pub fn sol_qa_curve(
+        track: &Track, params: &VehicleParams, f: impl Fn(f64, f64) -> f64,
+    ) -> RacingLine {
+        let base = RacingLine::generate(track, params, Self::DEFAULT_STEP_M);
+        let trajectory=Trajectory::derived(&base.trajectory,track,TrajectoryKind::Reference,f);
+        let speed=SpeedProfile::generate(&trajectory,track,&PerformanceEnvelope::from_params(params),base.step_m);
+        RacingLine { corridor:base.corridor,trajectory,speed,step_m:base.step_m }
+    }
+
+    /// The baked time-optimal line of this track and spec. An error when there is none (the data is
+    /// keyed by the hash of both; there is no fallback).
+    pub fn generate_optimal(
+        track: &Track,
+        params: &VehicleParams,
+        step_m: f64,
+    ) -> Result<RacingLine, String> {
+        Self::from_baked_geometry(track, params, params, step_m)
+    }
+
+    /// Keep the accepted route while recomputing the speed/braking envelope for the actual car.
+    pub fn from_baked_geometry(
+        track: &Track,
+        geometry_spec: &VehicleParams,
+        params: &VehicleParams,
+        step_m: f64,
+    ) -> Result<RacingLine, String> {
+        let (t, p) = (track_hash(track), spec_hash(geometry_spec));
+        let entry = crate::baked_lines::LINES
+            .iter()
+            .find(|l| l.track == t && l.spec == p)
+            .ok_or_else(|| {
+                format!("no baked line for track {t:#018x} spec {p:#018x} ({})", params.name)
+            })?;
+        let local: Vec<LocalOffsets<'_>> = entry
+            .local
+            .iter()
+            .map(|&(start, step, knots)| LocalOffsets { start, step, knots })
+            .collect();
+        Ok(Self::with_offsets(track, params, step_m, entry.offsets, &local))
+    }
+
+    pub(crate) fn with_surface_condition(
+        mut self, track: &Track, params: &VehicleParams,
+        condition: sim_track::surface::SurfaceCondition,
+    ) -> Self {
+        if condition != sim_track::surface::SurfaceCondition::Dry {
+            self.speed = SpeedProfile::generate_with_condition(
+                &self.trajectory, track, &PerformanceEnvelope::from_params(params), self.step_m(), condition,
+            );
+        }
+        self
+    }
+
+    /// Nominal sampling interval in metres.
+    #[inline]
+    pub fn step_m(&self) -> f64 {
+        self.step_m
     }
 
     /// 走行可能域。
@@ -82,5 +186,77 @@ impl RacingLine {
     #[inline]
     pub fn speed_profile(&self) -> &SpeedProfile {
         &self.speed
+    }
+}
+
+/// FNV-1a over the bits of `x` (stable across platforms).
+fn fnv(h: u64, x: u64) -> u64 {
+    (h ^ x).wrapping_mul(0x0000_0100_0000_01B3)
+}
+
+/// The hash of a track's geometry and limits, sampled every metre (`docs/overtaking-v3-s3.md`).
+pub fn track_hash(track: &Track) -> u64 {
+    let mut h = 0xCBF2_9CE4_8422_2325;
+    let n = track.length().ceil() as usize;
+    for i in 0..n {
+        let s = i as f64;
+        let f = track.frame_at(s);
+        for v in [f.position.x, f.position.y, f.position.z, f.curvature] {
+            h = fnv(h, v.to_bits());
+        }
+    }
+    h
+}
+
+/// The hash of a spec's parameters. The tyre's combined-slip mode is not part of it (the line is baked
+/// with the S1 tyre).
+pub fn spec_hash(params: &VehicleParams) -> u64 {
+    let mut p = params.clone();
+    p.tyre.combined_slip = sim_vehicle::CombinedSlip::Similarity;
+    format!("{p:?}").bytes().fold(0xCBF2_9CE4_8422_2325, |h, b| fnv(h, u64::from(b)))
+}
+
+/// The hash of a tyre's combined-slip mode (the baked dive limits are measured with one).
+pub fn tyre_hash(mode: sim_vehicle::CombinedSlip) -> u64 {
+    format!("{mode:?}").bytes().fold(0xCBF2_9CE4_8422_2325, |h, b| fnv(h, u64::from(b)))
+}
+
+/// The hash of a racing line as the cars drive it: its lateral position and reference speed every metre
+/// (the baked dive limits are measured on one line).
+pub fn line_hash(line: &RacingLine, track: &Track) -> u64 {
+    let mut h = 0xCBF2_9CE4_8422_2325;
+    let n = track.length().ceil() as usize;
+    for i in 0..n {
+        let s = i as f64;
+        h = fnv(h, line.trajectory().t_at(s).to_bits());
+        h = fnv(h, line.speed_profile().v_at(s).to_bits());
+    }
+    h
+}
+
+/// A cubic B-spline of lateral offsets [m] over one stretch of the lap (the S3 polish of a braking zone):
+/// knot `j` at `start + j step`, zero beyond both ends (`docs/overtaking-v3-s3.md`).
+#[derive(Clone, Copy, Debug)]
+pub struct LocalOffsets<'a> {
+    /// Station of the first knot [m] (not wrapped across the line).
+    pub start: f64,
+    /// Knot spacing [m].
+    pub step: f64,
+    /// Knot values [m].
+    pub knots: &'a [f64],
+}
+
+impl LocalOffsets<'_> {
+    /// The offset at station `s` [m].
+    pub fn at(&self, s: f64) -> f64 {
+        let u = (s - self.start) / self.step;
+        let i = u.floor() as isize;
+        let f = u - i as f64;
+        let n = self.knots.len() as isize;
+        let o = |j: isize| if (0..n).contains(&j) { self.knots[j as usize] } else { 0.0 };
+        (1.0 - f).powi(3) / 6.0 * o(i - 1)
+            + (3.0 * f.powi(3) - 6.0 * f * f + 4.0) / 6.0 * o(i)
+            + (-3.0 * f.powi(3) + 3.0 * f * f + 3.0 * f + 1.0) / 6.0 * o(i + 1)
+            + f.powi(3) / 6.0 * o(i + 2)
     }
 }
