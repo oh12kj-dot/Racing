@@ -351,6 +351,8 @@ pub struct Driver {
     opp_bound: bool,
     /// `(v_safe, its car)` of the latest update (telemetry only).
     last_v_safe: (f64, Option<u32>),
+    /// Upper power/mass estimate for a rival on the same Formula specification.
+    grid_peer_power: f64,
     /// Telemetry only (safety bound observation): `(lead id, its actual (progress, speed) per
     /// tick)`; diagnosis only, the true future.
     safe_hs: Option<(u32, std::sync::Arc<Vec<(f64, f64)>>)>,
@@ -560,6 +562,7 @@ impl Driver {
             },
             pressure: None,
             opp_bound: false,
+            grid_peer_power: crate::launch_line::merge_choice::peer_power_per_kg(params),
             last_v_safe: (f64::INFINITY, None),
             safe_hs: None,
             safe_diag: None,
@@ -1728,7 +1731,23 @@ impl Driver {
                         obs, &view, &perceived, lane, envelope, self.model.reaction_time,
                     ))
             });
-            self.planner.set_lane_release(shoulder.or_else(|| clear.then_some(0.0)));
+            // An available merge need not be a good choice. A Formula car may continue its
+            // occupied ribbon only after all ordinary room, yellow and path ownership checks.
+            let prefer_ribbon = clear && handover && shoulder.is_none() && self.centre_grid && !self.road_grid
+                && !room.active && !any_hazard && !near_hazard.is_some_and(|h| h.yellow)
+                && pit_cmd.is_none() && retire.is_none() && rejoin_cmd.is_none() && !self.yielding.is_active()
+                && intent.avoidance.and_then(|a| a.lateral_target).is_none()
+                && self.engagement.belief().is_none_or(|b| !b.phase.in_attack())
+                && target_owner == PathOwner::Scenario && target_offset == 0.0
+                && self.planner.lateral_path().is_some_and(|(_, path)| {
+                    let crate::lateral::LateralPath::Lane(lane) = path else { return false; };
+                    crate::launch_line::merge_choice::prefer_ribbon(
+                        obs, &view, &perceived, lane, envelope, self.model.reaction_time,
+                        self.model.braking_skill, a_brake, a_brake_straight, tau, &pred_ctx,
+                        gap_fix_used, self.grid_peer_power,
+                    )
+                });
+            self.planner.set_lane_release(shoulder.or_else(|| (clear && !prefer_ribbon).then_some(0.0)));
             // The yield range is latched off once passed (the wrapped distance would restart it
             // after half a lap).
             if self
