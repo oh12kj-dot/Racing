@@ -3,7 +3,8 @@
 //! follower's target speed (its own pace, the gap law, the safety bound).
 //!
 //! `cargo test --release -p sim-core --test overtaking_follow -- --ignored --nocapture`
-//! Switches of the world under test: FOLLOW_WAKE=0, FOLLOW_TOW=x, FOLLOW_FLAT=0; FOLLOW_SEEDS.
+//! Switches of the world under test: FOLLOW_TOW=x, FOLLOW_FLAT=0; FOLLOW_SEEDS, FOLLOW_FULL.
+//! (There is no FOLLOW_WAKE switch: the wake is always on here.)
 
 use sim_core::{DriverModel, RacingLine, VehicleId, World};
 use sim_math::Rng;

@@ -58,8 +58,9 @@ fn heavy_zone_drop_to_apex_is_never_smaller_and_never_passes_the_apex() {
 #[test]
 fn every_heavy_zone_is_heavy_for_the_setup_with_f1() {
     // The apex-based definition (dive limits) and the set-up's measured drop with F1 agree on every
-    // zone. The T3 rise that cut the run in the placed-race harness (22.8 < 25, `gf/dbg_head.txt`)
-    // depends on the harness's own line and is pinned by the F1 rows (`gf/f1_T3.stdout`), not here.
+    // zone. The T3 rise that cut the run in the placed-race harness (22.8 < 25; recorded at the time
+    // in `gf/dbg_head.txt`, a local output never committed) depends on the harness's own line and is
+    // pinned by the F1 rows (then `gf/f1_T3.stdout`, also never committed), not here.
     let w = world();
     let (t, p) = (w.track(), w.racing_line().unwrap().speed_profile());
     for z in heavy_braking_zones(t, p) {

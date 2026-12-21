@@ -3,7 +3,8 @@
 //!
 //! 地点の `s` は実行前に、結果を見ずに track の静的幾何（`SpeedProfile`/`Trajectory`/
 //! `Corridor`）だけから宣言する（`crates/sim-core/tests/task4_7_s08_geometry_scan.rs`
-//! の走査結果に基づく・TASK-4-4 P4 と同じ規律）。ハザード車の生成は `spawn` の初期条件と
+//! の走査結果に基づく・TASK-4-4 P4 と同じ規律。その走査ファイルは 1d880a30 で削除済みで、
+//! 中身は git 履歴にある）。ハザード車の生成は `spawn` の初期条件と
 //! `step_sim_tick_with_overrides` の `ControlInput` 上書きだけで作る（原則 1）。
 
 use sim_math::DetMath;
@@ -62,7 +63,7 @@ fn varied_models(seed: u64, n: usize) -> Vec<DriverModel> {
 
 // ================================================================ §12 宣言（幾何のみ）
 //
-// `task4_7_s08_geometry_scan.rs` の静的幾何走査（結果に依存しない）から宣言する。
+// `task4_7_s08_geometry_scan.rs`（1d880a30 で削除済み）の静的幾何走査（結果に依存しない）から宣言する。
 // | 地点 | s [m] | t_ref | v_p [m/s] | limit_bounds |
 // |---|---|---|---|---|
 // | 直線 (Straight)     | 610.0  | -6.525 | 66.69 | (-9.00, 9.00) |
@@ -1794,7 +1795,7 @@ fn t_core_task4_7_s08_matrix() {
 
 // ============================================================= TASK-4-7c Step 0 (d)
 // Q2 の M-B 件（低速 braking/corner の遅延侵入プール・回避有効でスピンに至った件）に、
-// `task4_7_q3_diag_b2_trace.rs` の (b) と同じ T-12/T-other 分類を適用する。
+// `task4_7_q3_diag_b2_trace.rs`（1d880a30 で削除済み）の (b) と同じ T-12/T-other 分類を適用する。
 // 判断・修正はしない。既存の `run_episode`/`EpisodeSpec` は変えない
 // （`approach_hist`/`first_spin_onset_rel` の追加のみ・上記参照）。
 
