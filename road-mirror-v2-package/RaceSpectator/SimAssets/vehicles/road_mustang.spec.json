@@ -1,0 +1,115 @@
+{
+  "schema_version": 1,
+  "name": "Road Mustang",
+  "class": "road",
+  "dimensions": {
+    "length": 4.811,
+    "width": 1.915,
+    "height": 1.397,
+    "wheelbase": 2.719,
+    "track_front": 1.588,
+    "track_rear": 1.643,
+    "front_overhang": 0.966,
+    "rear_overhang": 1.126,
+    "ride_height_front": 0.125,
+    "ride_height_rear": 0.135
+  },
+  "mass": {
+    "total_kg": 1736,
+    "distribution_front": 0.54,
+    "cg_height": 0.55,
+    "unsprung_kg_per_wheel": 46
+  },
+  "tyre": {
+    "front": {
+      "radius": 0.3433,
+      "width": 0.255,
+      "rim_diameter_in": 19
+    },
+    "rear": {
+      "radius": 0.3513,
+      "width": 0.275,
+      "rim_diameter_in": 19
+    },
+    "mu0": 1.115,
+    "load_sensitivity": 0.106
+  },
+  "engine": {
+    "idle_rpm": 750,
+    "max_rpm": 7250,
+    "limiter_rpm": 7500,
+    "torque_curve": [
+      [
+        800,
+        123
+      ],
+      [
+        2000,
+        370
+      ],
+      [
+        3500,
+        505
+      ],
+      [
+        4900,
+        567
+      ],
+      [
+        6100,
+        532
+      ],
+      [
+        7250,
+        477
+      ],
+      [
+        7500,
+        445
+      ]
+    ]
+  },
+  "drivetrain": {
+    "layout": "rwd",
+    "gear_ratios": [
+      3.24,
+      2.1,
+      1.42,
+      1,
+      0.81,
+      0.62
+    ],
+    "final_drive": 3.73,
+    "reverse_ratio": 3.5,
+    "shift_time_s": 0.225,
+    "lsd_power_ratio": 0.28,
+    "lsd_coast_ratio": 0.14
+  },
+  "aero": {
+    "frontal_area": 2.24,
+    "cd": 0.36,
+    "cl_front": 0.0,
+    "cl_rear": 0.0,
+    "cop_front_x": 1.1,
+    "cop_rear_x": -1.1
+  },
+  "brakes": {
+    "max_torque_front": 2500,
+    "max_torque_rear": 1550,
+    "bias_front": 0.635,
+    "disc_radius_front": 0.195,
+    "disc_radius_rear": 0.165
+  },
+  "suspension": {
+    "spring_rate_front": 58700,
+    "spring_rate_rear": 63500,
+    "damper_bump_front": 2500,
+    "damper_rebound_front": 4000,
+    "damper_bump_rear": 2560,
+    "damper_rebound_rear": 4110,
+    "arb_front": 16000,
+    "arb_rear": 11500,
+    "travel_up": 0.075,
+    "travel_down": 0.085
+  }
+}

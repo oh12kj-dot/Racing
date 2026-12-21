@@ -1,0 +1,119 @@
+{
+  "schema_version": 1,
+  "name": "Road 718",
+  "class": "road",
+  "dimensions": {
+    "length": 4.405,
+    "width": 1.801,
+    "height": 1.276,
+    "wheelbase": 2.475,
+    "track_front": 1.527,
+    "track_rear": 1.535,
+    "front_overhang": 0.901,
+    "rear_overhang": 1.029,
+    "ride_height_front": 0.113,
+    "ride_height_rear": 0.12
+  },
+  "mass": {
+    "total_kg": 1436,
+    "distribution_front": 0.45,
+    "cg_height": 0.46,
+    "unsprung_kg_per_wheel": 42
+  },
+  "tyre": {
+    "front": {
+      "radius": 0.33625,
+      "width": 0.235,
+      "rim_diameter_in": 20
+    },
+    "rear": {
+      "radius": 0.34675,
+      "width": 0.265,
+      "rim_diameter_in": 20
+    },
+    "mu0": 1.115,
+    "load_sensitivity": 0.106
+  },
+  "engine": {
+    "idle_rpm": 790,
+    "max_rpm": 7650,
+    "limiter_rpm": 7800,
+    "torque_curve": [
+      [
+        800,
+        115
+      ],
+      [
+        1900,
+        288
+      ],
+      [
+        3500,
+        379
+      ],
+      [
+        5000,
+        420
+      ],
+      [
+        6500,
+        420
+      ],
+      [
+        7000,
+        401
+      ],
+      [
+        7700,
+        350
+      ],
+      [
+        7800,
+        328
+      ]
+    ]
+  },
+  "drivetrain": {
+    "layout": "rwd",
+    "gear_ratios": [
+      3.308,
+      1.95,
+      1.407,
+      1.133,
+      0.95,
+      0.814
+    ],
+    "final_drive": 3.89,
+    "reverse_ratio": 3,
+    "shift_time_s": 0.209,
+    "lsd_power_ratio": 0.29,
+    "lsd_coast_ratio": 0.17
+  },
+  "aero": {
+    "frontal_area": 1.99,
+    "cd": 0.31,
+    "cl_front": 0,
+    "cl_rear": 0.028,
+    "cop_front_x": 1.14,
+    "cop_rear_x": -1
+  },
+  "brakes": {
+    "max_torque_front": 2440,
+    "max_torque_rear": 1850,
+    "bias_front": 0.579,
+    "disc_radius_front": 0.175,
+    "disc_radius_rear": 0.165
+  },
+  "suspension": {
+    "spring_rate_front": 46800,
+    "spring_rate_rear": 64200,
+    "damper_bump_front": 2390,
+    "damper_rebound_front": 3650,
+    "damper_bump_rear": 2920,
+    "damper_rebound_rear": 4450,
+    "arb_front": 13500,
+    "arb_rear": 13200,
+    "travel_up": 0.068,
+    "travel_down": 0.079
+  }
+}
