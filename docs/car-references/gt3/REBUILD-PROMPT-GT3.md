@@ -1,6 +1,6 @@
 # GT3 の3Dモデル作り直しプロンプト（測りながら作る）
 
-2026-12-21 作成。下の「プロンプト」の節を、KJPC の Claude Code にそのまま渡す。Codex に渡すときは [REBUILD-PROMPT-CODEX-GT3.md](REBUILD-PROMPT-CODEX-GT3.md) を使う。ロードカー13車種の作り直しは [../REBUILD-PROMPT.md](../REBUILD-PROMPT.md)。
+2026-12-21 作成。**KJPC で Claude Code を開き、下の「プロンプト」の節を貼るだけで始まる。** ブランチの取り込みと資料の読み込みはプロンプトの中でエージェントが自分で行う。Codex に渡すときは [REBUILD-PROMPT-CODEX-GT3.md](REBUILD-PROMPT-CODEX-GT3.md) を使う。ロードカー13車種の作り直しは [../REBUILD-PROMPT.md](../REBUILD-PROMPT.md)。
 
 勧める進め方は、まず Ridge（BMW M4 GT3 EVO）1台で最初から最後まで通し、結果を見てから残り4台に進むこと。Ridge は、正面と真横がメーカーのスタジオ写真で、全長・全幅・全高・ホイールベースの公式値がそろい、高い位置からの斜め後ろもあるので、手順の確かめに向いている（真後ろは未確保なので、手順1で足す）。
 
@@ -22,10 +22,15 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）のGT3 クラスの5車�
 
 まず Ridge（id: ridge）1台だけを、下の「1台ごとの手順」の最後まで仕上げてください。仕上がったら、残り4台に進む前に一度止まって報告してください。これはユーザーの指示なので、CLAUDE.md の「次の明確な作業へ自動で進む」より優先します。報告を見たユーザーが続けるよう言ったら、Flare、Crest、Mesa、Ion の順に1台ずつ進めてください。
 
+## 最初にすること（準備は自分で行う。ユーザーはこのプロンプトを貼るだけ）
+1. 今開いているフォルダが Racing の作業ツリーか確かめる（`git remote -v` に github.com/oh12kj-dot/Racing があること）。違えば、KJPC の中で Racing の作業ツリーを探して、そこで作業する。見つからなければ、ここで止まって、どのフォルダかユーザーに聞く。
+2. `git status` で、コミットしていない変更や途中のマージ・リベースがないか確かめる。あれば何も変えずに止まり、変更のあるファイルの一覧をユーザーに報告する（消したり退避したりしない）。
+3. `git fetch origin car-references-gt3-2026-12-21` のあと、`git checkout -b gt3-rebuild origin/car-references-gt3-2026-12-21` で作業用のブランチを作る（同じ名前があれば日付を付けた名前にする）。資料は docs/car-references/gt3/ にある。
+4. 作業中にユーザーに用意してもらうもの（ロゴの画像など）が出ても、それを待たずに進める。用意が要るものは、その車の報告にまとめて書いて聞く。
 ## 最初に読むもの
 1. CLAUDE.md と HANDOFF.md。リポジトリの規則（凍結範囲、不変条件、Opus の設計判断が必要な変更、テスト、stop rule、環境の落とし穴）は、このプロンプトより優先する。
 2. DECISIONS.md の IP Policy（実在チーム名・スポンサーロゴ・特定チームのリバリー配色を製品に入れない）。GT3 の車名とメーカーのロゴについては、下の「名称とロゴ」のとおりユーザーが 2026-12-21 に方針を変えた。
-3. docs/car-references/gt3/ の README-GT3.md（正面・真横・真後ろの写真と、各車の目標の仕様・公式の寸法）、EXTRA-VIEWS-GT3.md（斜め・高い位置・真上・細部の写真）、MEASURE-GT3.md（GT3 の測り方、記録の置き場所、許容誤差、食い違ったときの扱い、部位ごとの注意）、references-gt3.json（機械可読版）。master になければ、ブランチ car-references-gt3-2026-12-21 から取ってくる。ロードカーの docs/car-references/MEASURE.md も土台として読む。
+3. docs/car-references/gt3/ の README-GT3.md（正面・真横・真後ろの写真と、各車の目標の仕様・公式の寸法）、EXTRA-VIEWS-GT3.md（斜め・高い位置・真上・細部の写真）、MEASURE-GT3.md（GT3 の測り方、記録の置き場所、許容誤差、食い違ったときの扱い、部位ごとの注意）、references-gt3.json（機械可読版）。どれも「最初にすること」で取り込んだブランチにある。ロードカーの docs/car-references/MEASURE.md も土台として読む。
 4. docs/road-metrology/README.md、docs/road-metrology/calibrated-views/README.md と check_numbers.py、tools/road_metrology.py。測定の原則、カメラの投影式、目印の付け方はこれに従う。
 5. GT3 の車体を作っているコード：tools/blender/README.md、generate.py（--variant）、build_vehicle.py、gt3_body.py・gt3_coachwork.py・gt3_surface.py・gt3_greenhouse.py・gt3_optics.py・gt3_wheelhouse.py・gt3_fidelity.py、expansion_presentation_specs.py（Mesa と Ion の表示用 GLB をホイールベース 2.75 m にそろえる処理）、検査の check_gt3_*.py。取り込みは tools/ue_python/README.md、配布は tools/ue_build/README-distribution.md。
 6. これまでの GT3 の外装の記録：docs/gt3-groundup-plan.md、docs/gt3-groundup-verification.md、docs/gt3-surface.md、docs/gt3-fidelity.md、docs/gt3-optics.md、docs/spectator-gt3-exterior-reference.md、docs/spectator-gt3-grid-expansion.md。経緯として読み、そこに出てくる写真や数値を測定値として再利用しない（MEASURE-GT3.md 6節）。
@@ -62,7 +67,7 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）のGT3 クラスの5車�
 
 ## 名称とロゴ
 - 表示名：ロードカーの表示名の表（ue/Source/RaceSpectator/RoadSportRoster.h の DisplayNames）と同じ形で、GT3 の表示名を1か所の表にまとめ、ガレージ表示の題（今は「GT3 / CAR n」）や、車名を出しているところはその表から取る。表示名は references-gt3.json の display_name。内部の id は変えない。spec の name を変えるかは、テストと取り込みが name に頼っていないか確かめてから決め、notes.md に書く。
-- ロゴ・エンブレム・車名の文字：references-gt3.json の各車の badges にあるものを、実車と同じ場所に付ける。位置と大きさは写真から測る（MEASURE-GT3.md 3節の badge、7節の基準）。形を写真からなぞって作らない。メーカーが報道用に配っているロゴの画像か、ユーザーが用意した画像を使う。どちらもないときは、その場所を空けたまま位置と大きさだけを記録し、報告に書く。
+- ロゴ・エンブレム・車名の文字：references-gt3.json の各車の badges にあるものを、実車と同じ場所に付ける。位置と大きさは写真から測る（MEASURE-GT3.md 3節の badge、7節の基準）。形を写真からなぞって作らない。メーカーが報道用に配っているロゴの画像か、ユーザーが用意した画像を使う。どちらもないときは、その場所を空けたまま位置と大きさだけを記録して先に進み、報告でユーザーに画像を用意するか聞く。
 - ロゴはアセットとして差し替えられる形にする：ロゴの画像は車ごとに別ファイル（例：assets/vehicles/gt3_badges/<id>/ の下）に置き、どの車のどこに何を付けるかは1つの表（1つのファイル）にまとめる。全部のロゴを1か所の設定で外せるようにする。
 - 実車の名称やロゴは、配布するときにメーカーの許諾が要る場合がある。
 - DECISIONS.md の IP Policy に、2026-12-21 のユーザーの決定（GT3 は実車名とメーカーのロゴを使う。実在チームの名前・リバリー配色・スポンサーロゴは引き続き入れない）を追記する。
