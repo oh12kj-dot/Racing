@@ -1,129 +1,5 @@
 # HANDOFF.md — 現在状態
 
-## ガレージ（各車の360度ビューア、2026-12-19、ブランチ `oh12kj-dot/capricorn`、未配布）
-- スタートメニューの「GARAGE [V]」（選択中のクラス: GT3 24台／Formula 24台／Road Sport 13車種）。停止したグリッドの1台だけを表示し、軌道カメラで回す。左右キーか A/D で車を切替（循環）、ドラッグで回転、ホイールでズーム、Space で自動回転、R で視点リセット、Esc でメニューへ戻る（確認なし）。HUD・実況・レース進行は無効（`bPaused` 固定）。
-- 実装: `RaceSpectatorGameMode.*` の `bGarage`/`GarageBegin`/`GarageAim`（`AimCamera` 内で上書き）、`BindKeys` はガレージ用キーだけ、`FFormulaGrid::SetSubject`、Road は既存の `SetPhotoSubject`、GT3 は `ApplyPlayback` の部品非表示。表示は `SRaceGarageOverlay`（`RaceStartMenu.*`）。レース本体（Rust・凍結クレート）は未変更。
-- 検証: Development エディタビルド成功。実起動（`-SimAppGarage=gt3|formula|road [-SimAppGarageCar=n]`、メニュー経由は `-SimAppGarageMenuTest`）で3クラスとも他車が写らないこと・車の切替と循環・メニューの V キーから入ることを確認。画像は `target/garage-check/`。未確認: マウスドラッグ／ホイールの実入力、Shipping パッケージ、配布版への反映、`cargo test`（Rust 無変更）。
-
-## ライブ映像比較 1〜7（2026-12-19、作業中）
-- 配布（2026-12-19、ユーザー指示「他セッションの未反映も含めて…配布版まで」）: `dist/RaceSpectator` = `3c048e1f`、master 統合・push 済み。内容: 放送改善 1〜7（`fix/broadcast-improvements-d3`）＋既存ゼッケン見直し（`4b21ccbd`、屋根番号・追加縞・キャビン外殻塗装は削除）＋雨天ガラス水滴・濡れ塗装＋遠景の集落（22棟、地形高と見通し判定、`-SimAppNoRidges` で無効）＋会場静的化の試作（`-SimAppFacilityStaticPrototype` 指定時のみ、既定は従来表示。アセットは ue/Content 内で git 管理外）。`cargo test --release`: 72 スイート合格、`paired_handover_keeps_a_real_shoulder_open` のみ失敗（既存、Rust は master と同一）。起動確認 exit 0、遠景・ゼッケンは画像で確認（`build/number-panel-1219/target/far_check/`、`final_check/`）。ロールバック `dist/RaceSpectator-rollback-dc6ba177-20261219`。未反映で残したもの: 12/18 の sim-driver 研究用作業ツリー（`r-*`、`racing-sol-*` 等、凍結クレートへの未検証変更。master へは入れない）、`dot/astra62-*`・`dot/zr1-*` の車体 QA 候補ブランチ、`t3/optimize-crowd-animation*`。遠景・雨天の GPU 時間差は競合で未確定。
-- 項目1〜7は作業ブランチ `fix/broadcast-improvements-d3` にコミット済み（項目6 `6e287bc9`、項目7 `3e8f24ed`）。master 統合と配布版（`dist/RaceSpectator`）への反映は未実施。
-- 項目6の車内カメラは晴雨・5車種を撮影し、確認範囲で屋根番号の裏写りや追加の室内側水滴なし。証拠 `target/car-livery-1219/cabin-review/`。独立レビューの残件は車内と雨天性能を確認した。
-- 雨天性能はGPU競合を記録して除外した後、各2本の有効な比較で GPU p95 は基準 17.60/17.17 ms、変更後 18.11/17.68 ms。平均差約0.5 msの有意性は未確定。記録は `docs/evidence/car-livery/rain-perf/`。実写との新たな照合も未実施。
-- 項目7（操作バーの4秒自動非表示・設定ON/OFF）は実装・Shipping実入力検証済み、コミット済み。契約・結果・未確認は [docs/hud-auto-hide.md](docs/hud-auto-hide.md)。変更は `RaceHud.*`、`RaceHudAutoHide.h`（新規）、`RaceSettings.*`、`RaceSpectatorGameMode.*`、`tools/ue_build/package_readme.txt`。確認用パッケージ `target/app1/package_Shipping_90f9cb57d1ad4a0c98eca2c5ae25f081`（配布はしていない）。
-
-## 中継カメラの視線確保（2026-12-19、ブランチ `fix/broadcast-improvements-d3`、未コミット）
-- trackside の固定リグ（LongLens/LowFixed）で手前の壁に車が隠れる問題を修正。詳細・結果・証拠は [docs/camera-sightline.md](docs/camera-sightline.md)。レビュー必須指摘（F1: 三脚がショット途中で 301→1304 cm に急上昇、D1〜D3: 文書の事実誤り）を反映済み。F1 の原因は、予測が「車の今の横位置 ±3 m」だけを持ち上げに使い、道路全幅は判定専用だったこと。切り替え時の持ち上げを「道路の全幅と縁の外 1 m（10 m 刻みの包絡、保持）」と「車の線」の最大にし、インナー視点の 2 台入りも 2 台目を判定に入れた。
-- 同一ビルド `package_Shipping_2367923300af44bdb01d2e25518966de` の 4 seed（1812594824/826/828/830）で、隠れ 31.9〜44.3 s → 0 s、1 秒以上の隠れ 11〜18 件 → 0、三脚の途中上昇（100 cm 超）0 件（旧最終ビルドは 5〜6 件、最大 1003 cm）、カット数・3 秒未満カット 0 は不変、`-SimAppDirectorTest` 29 件合格、seed 826 は 3 回でカットのログ一致。A/B は `-SimAppNoRigSight`、レポートは `-SimAppSightReport=<csv>` と `tools/camera_sight_report.py`。
-- 代償: Traditional（内側視点）が trackside の 9.5〜22.6 %、切り替え時の三脚が最初から高い（500 cm 超 26 %、1000 cm 超 9 %、最大 1395 cm）。`RigLiftCapCm`（1400）を下げると高い三脚が減る代わりに Traditional が増える（好みの判断）。seed 1812594824 は負荷で再生が 1 倍速より速くなり結果が揺れる（この変更とは無関係、変更前でも同様）。
-- 未コミットの変更: `RaceDirector.h/.cpp`、`RaceDirectorV1.h/.cpp`、`RaceCameraStabilizer.h`、`RaceSpectatorGameMode.h/.cpp`、`DirectorSelfTest.cpp`、`docs/camera-sightline.md`、`docs/evidence/camera-sightline/`（画像 10 対は `images/`、集計は `runs/final/`）、`tools/camera_sight_report.py`。手動カメラの操作は実機未確認。独立レビュー（別の Opus）は未実施。
-## 実況 Phase 4〜6（コーナー表・追い抜きの理由・話す量・リプレイ実況、2026-12-19、master 統合・配布版反映）
-
-- 契約と結果: `docs/commentary-phase456.md`（§11 が結果、§11.3 が不合格・緩めた項目、§11.4 が Opus 監査の判断台帳）。配布: `dist/RaceSpectator`（SOURCE_COMMIT `8ffab5f6`、master `b5c957d7`）。
-- 内容: コーナー表（`CornerTable.h`、Aoyama は T1〜T7）、追い抜きの証拠（`voice_where`）と「どこで・どちら側で・なぜ」（CastPassWhere、CastWhyBrake/Exit/Tow）、
-  埋め草の話題（GapDown/Up、RecallPass、PassTally、コーナー解説、一般論）と譲る規則、リプレイ実況（`SetReplay`/`DispatchReplay`、cue 140〜145）。
-  バンクは 3000 本（`C:\AI\tools\chatterbox\bank-3000-mx`、マスタリング済み。`build/race-speech-generated` にも反映）。
-- 不合格（ユーザー判断待ち）: 最長無音 ≤10 s は 8 本中 7 本が不合格（8.1〜23 s、原因は話題の在庫切れ）、発話率の平均 0.496（目標 0.50）。
-  直すには話題の文を増やす（バンク作り直し）か基準を緩める。耳での確認は未実施。
-- 既知: `cargo test --release` で `sim-session` の `paired_handover_keeps_a_real_shoulder_open` が失敗（`hard contact while releasing car 6 at 1245`）。crate は変更しておらず
-  master と同一コードなので、この作業とは無関係の既存の失敗。
-- 注意: 並列に走らせるレースが多いと放送モードが 1 フレームごとに切り替わりトレースが無効になる（`mix.wav.txt` の `speech_mode` が 1 行でないものは捨てる）。
-- ワークツリー `build/p456` は作業後に除去。レース用スクリプト生成器は `target/p456-gen.py`（コミット外）。
-
-## フォトリアル化 A〜H（進行中、2026-12-18）
-- ユーザー指示「A-Hを順に進めてください」。A（構造物テクスチャマテリアル `M_AoyamaStructure`）実装・検証済み（コミット対象、master 上）。詳細は [docs/spectator-photoreal-grade.md](docs/spectator-photoreal-grade.md) の末尾。
-- A の変更: `tools/ue_python/build_aoyama_structure.py`（新規）、`tools/ue_build/distribution.json`、`tools/ue_python/build_distribution_assets.py`、`ue/Source/RaceSpectator/VenueFacilities.cpp`、`ue/Source/RaceSpectator/TrackMesh.cpp`。検証: Shipping QA `target/app1/package_Shipping_4b820ceef99c4ca7b0db16e6243abc53`、画像 `target/photo-test/structure/{views2,close2,rain}`、性能 `target/photo-test/structure/perf2`（GPU p95 8.40 ms）、`cargo test --release` exit 0。Opus 独立レビューは Opus サブエージェント利用不可のため未実施。
-- 次: C（望遠 DOF・色収差、`AimCamera` の `UCineCameraComponent` / PostProcess、`RaceSpectatorGameMode.cpp` の `Cine->FocusSettings.FocusMethod=Disable` 箇所と 4917 行付近の Grade 設定を参照）→ D → E → F → G → H。dist 正規版への反映は未実施。
-
-## ドライバーの架空の経歴（2026-12-18、master 統合・配布版反映（`dist/RaceSpectator`、SOURCE_COMMIT `34314a50`）、Opus 監査済み）
-
-- 中継が、画面に映る選手の架空の経歴（出身と競技歴／戦績／人柄の3種から1つ）を語り、解説が一言添える。選手（プール番号）ごとに固定の文で、実在の名前・地名・年は含まない。契約は `docs/driver-backstories.md`、データは `tools/ue_build/driver_bios.py` と `ue/Source/RaceSpectator/DriverBios.h`（検査値で一致）。
-- 音声バンクは 2780 本（`C:\AI\tools\kokoro\bank-2780`、Chatterbox 版 `C:\AI\tools\chatterbox\bank-2780-cb`。フォールバック2行: 女声 Ireland とリード「Now, some background.」）。
-- 発話は quiet fill の枠で、1レース最大3〜4回・1選手1回・中盤のみ。背景情報（出身国／チーム／スタート位置）と交代で、先頭は経歴。8レースで計11回、不変条件OK、同一seedで一致、画面一致96.6%。
-- ゲーム内（実行時）音声合成は検証の結果、採用しない: `docs/runtime-tts-verification.md`（フレーム時間 p95 が +9〜+30 ms、espeak-ng は GPL-3）。
-- 他セッションのコミット `3258bfa1` の `ClearSkyAppearance.h` が `LogRaceSpectator` の宣言不足でビルド失敗する（C2065）。配布版は `RaceSpectator.h` を include する修正（ブランチ `feat/driver-bios` の `34314a50`、未統合）で作った。本体には他セッションの未コミット修正（`LogTemp` への置換）があるため、そちらをコミットする際は `34314a50` を捨ててよい。未確認: 耳での確認。ワークツリーには `build/distribution` と `ue/Content` をメインからコピーしてある（生成物）。
-
-## 実況の抑揚（Chatterbox 化、2026-12-18、master 統合・配布版反映）
-
-- ユーザーは聞き比べの4番（Chatterbox 標準の声・抑揚強め）を選択。実況・解説・ピットリポーターの1008本中1007本を差し替え、無線は Kokoro のまま。作り方は `tools/ue_build/README-speech.md`、道具は `render_broadcast_intonation.py`。
-- 音声バンク: `C:\AI\tools\chatterbox\bank-2292-cb`（`build/race-speech-generated` にも反映）。元の Kokoro 版は `C:\AI\tools\kokoro\bank-2292`。
-- 配布: `dist/RaceSpectator`（`SOURCE_COMMIT.txt` = `db9e139e`）。起動確認と5周1レースの音声選択は正常。試聴用抜粋は `target/intonation-1218/sample-*.wav`。
-- 未確認・残り: 耳での確認は未実施。女性の実況（レースの約半分）は抑揚の幅が男性より小さい。改善計画の番号呼びかけ削減・ミックス調整は未着手（`target/commentary-sample/broadcast-parity-plan.md`）。
-
-## ピット誤実況と国旗の修正、配布版反映（2026-12-18、master）
-
-- 修正: ピット中の車をコース外・スピンと判定しない。韓国の国旗を太極旗に、アメリカの国旗を縞とカントンに変更。
-- 検証: 8周×4レースでコース外判定 30〜35回→6〜11回、コース外の実況 計8回→2回（残る2回はピットと無関係の短いはみ出し）。記録は `target/pit-flags-1218/`。
-- 配布: `dist/RaceSpectator`（`SOURCE_COMMIT.txt` = `cf6fa4a1`、空・色味の変更 `461bc6fb` を含む）。起動確認は正常終了。デスクトップのショートカットをここへ切替。直前の版は `dist/RaceSpectator-racecraft-74f3d066`。
-
-## フォトリアル調の空・大気・グレード（2026-12-18、master 統合・配布版反映）
-- 変更: `ue/Source/RaceSpectator/ClearSkyAppearance.h` — SkyLight 1.24、ExponentialHeightFog（density .016 / height falloff .22 / max opacity .80 / start 1200 cm / directional inscattering 暖色・exponent 6・start 8000 / sky-atmosphere 寄与を僅かに青へ）、VolumetricCloud の MID に coverage -.22 / density .008。`ue/Source/RaceSpectator/RaceSpectatorGameMode.cpp` の `AimCamera` カメラ PostProcess — Saturation 1.05、Contrast 1.05、Gain (1.01,1.0,.98)、FilmSlope .92 / Toe .56 / Shoulder .28、Bloom .85、Vignette .30、FilmGrain .08、Sharpen .25、AO .65 / radius 80。露出 -0.5 EV（`-SimAppExposureBias=` 可）とカクピット時の上書きは不変。雨天は `RaceRain::Configure` の上書きを維持。`-SimAppLegacyClearSky` は従来どおり適用しない。詳細は [docs/spectator-photoreal-grade.md](docs/spectator-photoreal-grade.md)。
-- 検証: Shipping ビルド成功。`cargo test --release` 全合格（初回は別セッションの NullRHI ベンチ 4 本同時実行の負荷で `t_drv_05_performance` が 30.6 us/call と一時超過、再実行 9.3 us/call・全体再実行 exit 0）。固定 12 視点の Before/After は `target/photo-test/before_after.png`（全 12 枚は `target/photo-test/iter2/`、基準は `target/photo-baseline-views/`）、雨天は `target/photo-test/rain/`。画面中央帯の平均輝度 +3.0〜+7.5、標準偏差 +2.4〜+5.4（0-255）、p1 は概ね ±4 以内。性能 `-SimAppTimingReport` は GPU p95 11.99 ms（基準 12.5〜13.2 ms 内、追加パスなし。同時実行中のため wall p95 は参考外、空いた環境での再計測は未実施）。
-- 正規パッケージ: `tools/ue_build/build_dist.ps1 -SkipBlender -NoMirror` 成功。`target/app1/package_Shipping_b1c3a90a955f4d3d85286b5a060dafed/Windows`（SOURCE_COMMIT `461bc6fb`）、同梱 exe 起動スモーク exit 0・`target/photo-test/pkg-verify/`。
-- 既知: `py -I tools/clean_workspaces.py check` は別セッションが書いた `build/.keep-workspaces.json` の `"dist/RaceSpectator"` が 5 個の dist ディレクトリに一致して FAIL（当該ファイルと dist は未編集）。残るリアリズム改善の主対象は草・コンクリート・観客席などのマテリアル質感（UE コンテンツ生成側の変更が必要）。
-
-## 実況の共通差異11項目（2026-12-17、master 統合・配布版反映）
-
-- クラウド作成の `claude/commentary-common-gaps-20261217` を KJPC でビルド・検証して統合した。契約と結果は `docs/commentary-common-gaps.md`。音声バンクは2292本（`C:\AI\tools\kokoro\bank-2292`、パッケージ時に `RACE_SPEECH_ASSETS` で指定）。
-- 配布: `dist/RaceSpectator`（`SOURCE_COMMIT.txt` = `c12fe7d2`）。デスクトップのショートカットをここへ切替（引数 `-SimAppVenueWalls`）。ロールバックは `dist/RaceSpectator-racecraft-31967c7c`。`build/race-speech-generated` も2292本に更新。起動確認で描画・音声・正常終了。GitHub への push は未実施。
-- 未達・未確認: 最長の沈黙は8レースで15.3〜22.8秒（目安約15秒、従来は20.2〜69.5秒）。8レースで一度も出なかった台詞は「勝負は決まったか」と無線の PUSH/SAVE 後の解説。新しい声と台詞の耳での確認は未実施。
-- 接触は車ごとに最も強い接触だけを物理が残すため、後からの弱い接触は検出しない。ペナルティと SC はシミュレーター側の対応が先。
-
-## 画面と実況の一致（2026-12-17、master 統合・配布版反映）
-
-- 実況が車を名指しするのは、その車が画面に映っている間だけ。ディレクターは実況の要求に従い、文の間は対象を外さない。車名指しの実況と画面の一致は 13% → 96.2%（4 seed、映せなかった実況 0）。監督の受け入れ基準と決定性も合格。契約・結果・判断台帳は `docs/screen-match.md`。音声バンクは1936本（`C:\AI\tools\kokoro\bank-1936`）。
-- 未修正（記録のみ）: ピット比較画面の状態は描画tickごとに1回読むため、ピットの画は1フレームずれ得る（監査 M-2）。描画時間の比較は `-nosound`。
-
-## HDR 出力サポート（2026-12-17、feat/hdr-output、master に統合・配布版反映済み）
-- 設定パネルの「画面」欄に「HDR出力 OFF/ON」トグルと「HDR 白点」（150/203/260 nit、既定 203 = BT.2408）を追加。HDR は既定 OFF。パネル既存部分は変更なし（HDR 行のみ増設）。
-- 実装: 新設 `ue/Source/RaceSpectator/RaceHdrOutput.h`（ピーク nits 選択＝OS 報告の最大輝度が 1400 nit 以上なら 2000、それ以外・不明は 1000／白点クランプ／自己テスト）、`DefaultEngine.ini` に `r.AllowHDR=1`（ECVF_ReadOnly）を追加。トグルは `UGameUserSettings::EnableHDRDisplayOutput` → `ApplyNonResolutionSettings()`（HDR cvar・ACES トーンマップへ反映）→ `SaveSettings()`。スワップチェーンの色空間切替はエンジンの paint 時 `bHDRStale` 検出（`FSceneViewport::UpdateViewportRHI` → `FD3D12Viewport::Resize` → `EnableHDR`）に任せ、手動リサイズは行わない。UI の ON/OFF・ピーク nits・白点は GameUserSettings に永続化。起動時はエンジンが保存値を viewport 作成前に復元する（BeginPlay ではログ出力のみ）。
-- 利用可否は `IsHDRAllowed() && GRHISupportsHDROutput`（`r.AllowHDR=0` や `-nohdr`、HDR 非対応環境ではボタン無効化＋理由表示。クラッシュしない）。HDR ON は `-SimAppHdrTest`（自己テスト、exit 0/4）で確認可能。`SettingsReport()` に `hdr_available/hdr/nits/paper_white` を追加。
-- 検証: `cargo test --release` 全合格。UE Editor Development/Shipping ビルド成功。`-SimAppHdrTest`=pass、`-SimAppDisplayPresetTest`=pass、設定書き込みテスト（`-SimAppSettingsTest=write`）=pass（`settings_report.txt` に `hdr_available=1 hdr=0` 等を確認）。HDR トグル ON の実機 HDR 表示切替はこの環境では未検証（HDR ディスプレイへの切替はユーザーの画面状態を変えるため自動検証していない）。実機での HDR ON/OFF・白点切替の目視確認が必要。
-- 配布（2026-12-17、ユーザー指示「masterへマージして反映して」「別セッションの反映も含めてほしい」）: `feat/hdr-output` を master へマージ（`4b57d6b6`、HANDOFF のみ競合を解消して両記述を保持）。`tools/ue_build/build_dist.ps1 -SkipBlender` で Shipping を再ビルドし、`dist/RaceSpectator` を `SOURCE_COMMIT=4eeaace9…` のビルドに置換（このコミットは配布版をマージ＋配布した記録であり、`82ca01a7`・`34066cd9` の sim-driver 変更を含む）。アーカイブ `target/app1/package_Shipping_55b7f732442b4bf6b75cc1e73ffd0790/` と `dist/` は全ファイル一致を確認（差分は mirror が置く README.txt のみ）。ショートカット（`dist/RaceSpectator\RaceSpectator.exe -SimAppVenueWalls`）は変更不要。Shipping 起動スモーク（`-RenderOffscreen -SimAppSeconds=8`、新規 UserDir）は exit 0、`LastRaceSetup.txt`（seed 1812594824 laps=1）と `GameUserSettings.ini`（HDR OFF 既定）を確認。1回目の配布（`4b57d6b6`）では別セッションの2コミットを含まず、ユーザー指摘を受けて2回目を実施した点に注意。`prune-dist --apply --grace-hours 6` により未ピンの `dist/RaceSpectator-roadbody-419f5040`（約0.9 GB）が規定どおり削除された。配布後の HDR ON/OFF 実機目視は未実施（ユーザーの画面状態を変えるため）。- 補足: 設定パネルは 720p では従来から下部（字幕以降・閉じるボタン）が窓外に切れる（`SScaleBox` が overlay から無制限の高さを受け取るため実質スケールしない設計）。今回 +2 行を足したので 720p ではさらに数px多く切れる。1080p 以上では問題ない。根本修正（スクロール化または ScaleBox の高さ制限）は別タスク。
-- 証拠: `target/app1/settings_capture2/settings.png`（HDR 行の表示）、`target/app1/settings_capture2/settings_report.txt`（settings=pass + HDR フィールド）、`target/app1/hdr_test5/hdr_report.txt`（pass）。
-
-
-## フリーカメラの右ドラッグ視点（2026-12-16、master 統合・配布版反映済み）
-
-- 既存の自由カメラ（X、WASD/QE移動）はそのままで、マウスキャプチャ視点を右ボタン長押しドラッグに置き換えた。キャプチャ関連（`SetFreeMouseCapture`、`bFreeLookCaptured`、設定・戻る確認の復元、Tick監視）は全廃し、Esc は1回で退出。視点は MouseX/MouseY 軸イベントを右ボタン保持中だけ適用する（`CabinMouseX/Y` の自由カメラ分岐）。座標取得（`GetMousePosition`）はこのHUD構成で常に失敗したため不採用（診断ログで確認、除去済み）。
-- 検証: Editor/Shipping ビルド成功。Shipping 実機（実入力＋`-SimAppLiveCameraReport`）で、W 2秒移動=約50m（25 m/s）、ボタンなし移動では視点不変、右ドラッグ600px右/120px下で yaw +131.6°/pitch -24.3°（約0.22°/px、係数は `.065/.06`）を確認。証拠は `target/freecam-right-drag/`（スクリプトとCSV）。`cargo test --release` 全合格。
-- ホイールズームも追加済み: 自由カメラ中のホイールで焦点距離を 8〜300mm に変更（1ノッチ≈×1.18）。Shipping実機で 35→80.07mm（5ノッチ上）と逆方向を確認。
-- 統合と配布（2026-12-16、ユーザー指示「変更済みのものは全て反映」）: master を `feat/freecam-right-drag` へマージ（競合なし、結合 `7f062eb1`）して master へ fast-forward 統合。`cargo test --release` 全合格。正規版 `dist/RaceSpectator`（`SOURCE_COMMIT.txt` = `7f062eb1`、QAアーカイブ `target/app1/package_Shipping_a7f32be4db744ebe88e88a7cd91f39c5`）へ反映し、デスクトップショートカットを正規版（`-SimAppVenueWalls`）へ切替。直前の版 `dist/RaceSpectator-racecraft-526a9c77` は6時間猶予で保持。配布版60秒走行で待機0・一時停止0・正常終了（`target/freecam-reflect1216/live_camera.csv`）。結合後の自由カメラ実入力の再検証はこのセッションでウィンドウのフォアグラウンド・画面取得が得られず未実施（統合前の実機検証は `target/freecam-right-drag/`、結合差分でも自由カメラ関連の関数は無変更）。感度は150% DPI環境での実測合わせ（軸デルタは画面pxの約3.4倍で届く）。
-
-## 放送実況の改善（2026-12-16、master 統合・配布版反映）
-
-- 事故（コースオフ・スピン・低速・リタイア・復帰）、カメラの2台の並走、部品を組み立てる文（差・順位）、熱い言い方、静かな時間帯の話題、レース後の振り返りを追加。音声バンクは1928本。契約と検証結果: `docs/broadcast-liveliness.md`。確認は `check_voice_semantics.py --broadcast cast.txt`。
-- 未達の目安: 画面に出た事故の読み上げは標準 seed で約4割（目標5割以上）。画面との一致は下の「画面と実況の一致」で解消。
-- 既存の課題（今回の変更とは無関係）: `run_m4.ps1 -Seed 1812594824` の A2/A3（追い抜きの映り）は変更前の master でも不合格（7/8、6/8）。
-- 無線は変更前と同じ結果。日本語音声は未着手（対象外の指示）。
-
-## 無線のバリエーション（2026-12-16、master 統合・配布版反映済み）
-
-- 差の読み上げを35秒以上の間隔にし、増減を言い分ける。周回・タイヤ・ラップ比較の一言と、ドライバーの返事を追加。音声バンクは1676本（生成環境は `C:\AI\tools\kokoro` の `venv`/`models`）。確認は `check_voice_semantics.py --radio cast.txt`。
-- 旧バンクの回数目標と放送実況の完全一致（1〜3 tick の揺れ）は、ユーザーが受け入れ済み（2026-12-16）。
-
-## 氏名プールの国別均等化（2026-12-16、本コミットでmasterへ統合・配布版反映済み）
-
-- 抽選方式は現行のまま、国ごとの姓数を16か国×4姓=64姓へ均等化（従来53姓では米独仏伊西が4姓で期待値1.81名、他11か国は3姓で1.36名と偏っていた。ユーザー指示「現行のままでよい、国ごとの偏りは慣らしてください」）。新規11姓（Sato/Johansen/Larsson/Christensen/Jarvinen/Smit/Wozniak/Costa/Choi/Sharma/Sullivan）はプール末尾に追加し、既存のプール索引と姓ピース音声は不変。`RaceRoster.h` に `PoolCount == 64` のstatic_assert、バンクは1328本（`render_race_speech.py --reuse` で旧1306本バンクから再利用、受付ゲートに1328追加）。
-- 検証: プール同期（C++==Python、16か国×4）、`--count` = 1328、新姓ピース22本の長さ0.43〜0.85秒、再利用クリップのハッシュ一致、`cargo test --release` 全合格、Editor/Shippingビルド成功（初回の `build_dist` はGT3 daylightマテリアル保存アサーションで失敗し再実行で成功＝一過性、氏名変更と無関係）。配布版の起動確認で `callouts=88`（番号24＋姓64）、seed 42のタワー表示24名が抽選ミラー予測と一致。
-
-## 放送実況の追い抜き遅延再生（2026-12-16、master `b397fbd2` へ統合・配布版反映済み）
-
-- クールダウン等で断られた追い抜きコールを深さ1の待機枠で再生（`RaceAudio.cpp`）。標準レース（seed 1812594824、5周）で追い抜き実況 約4→9回。取りこぼし理由は `voice_drop` ログ。
-- 未実証: 無線モードの変更前後一致、巻き戻し/一時停止・レース終了での待機枠リセット、他の seed/天候/Formula（ユーザー指示で他条件の計測は省略）。
-
-## 観客専用描画の統合と配布（2026-12-16）
-
-- `t3/isolate-spectator-render-load` を master へ統合（`aa45073a`）。`cargo test --release` 1119 passed / 0 failed。正規ビルド `dist/RaceSpectator`（`SOURCE_COMMIT.txt` = `aa45073a`、ビルドは並行セッションが実行）。Shipping 起動で観客の描画と動き、待機0・非有限値0を確認（`target/app1/crowd-release-smoke/`）。
-- 観客の胴・腕・頭を先細りの多面体に変更（`fed61209`、観客席視点で約+0.4 msをユーザーが許容）。
-- 正規版 `dist/RaceSpectator` は `7836f9c9`（音声1328本）。起動確認で待機0・非有限値0（`target/shapes-release-smoke/`）。現行ショートカットは正規版（引数 `-SimAppVenueWalls`）、直前の版は `dist/RaceSpectator-racecraft-e428f935`。GitHub への push は未実施。
-- 正規版への反映は1セッションずつ行う（2026-12-16に隔離ビルドのミラーが他セッションの版を一時上書きした）。反映直前に `dist/RaceSpectator/SOURCE_COMMIT.txt` と実行中の `build_dist` を確認する。
-- 停止中の遠景は約+0.2〜0.4 msの悪化をユーザーが許容。RT経路の材質は未実証。観客に脚と顔はない。
-- ライブ感改善10項目（T3 スレッド `a613a729`、ユーザー指示「未着手項目を順に全て反映」＝項目ごとにmaster統合と配布）: 1 観客の反応（拡大版）、2 パドックの係員と台車、3 土煙・タイヤスモーク は配布済み（`6ec55b09`）。3 の煙の量は約3割減。
-- 4（車の汚れを300 mまで表示し不規則なむらに、スキッド痕を線状、タイヤかすをコーナー外側）、7（順位表は上位10台＋注目車の前後、`T` で全24台。順位変動▲▼・接近INT橙・PIT/DNF/FIN表示）、8（20号車を緑に。8号車と同形状で色が近かった）、10（停止中の雲の風を0）は配布済み。タイヤかすは画面で判別しにくい（未解決）。
-- 5（荷重移動・接地）は変更なし: 物理の姿勢がそのまま表示され、誇張はタイヤのめり込みか浮きになる。9（背景の観客）は変更なし: 第1コーナーのテラス席は5周のレースで画面に約2.5秒（基準10秒未満）。
-- 6（放送カメラの見せ方）だけが未着手。実況と画面の一致（`UpdateDirector` / `RaceDirector*` を変更）は master 統合済みなので、`docs/screen-match.md` を前提に Opus 契約から着手できる。
-
 ## 音声バンク消失の復旧と自動空撮の発火（2026-12-16、ブランチ `fix/voice-and-heli-20261215`）
 
 - 実況・字幕・無線が全て出ない原因: 2026-12-15 のディスク整理で生成バンク置き場 `build/race-speech-generated` が削除され、`package_app.ps1` は警告のみで続行していたため、その後の正規ビルド（現行ショートカット先を含む）は音声バンクなしで出荷されていた（ランタイムは黙って0クリップ。設定は正常で字幕True・音量2.0だった）。ロールバック版 `dist/RaceSpectator-people-motion-59fa50df` に残っていた1200本バンクをステージングへ戻し、ピン留め（`KEEP_BUILD_TOPS`）と再発防止ゲート（`package_app.ps1` はShippingでバンク欠落をFAIL、`distribution.py package` は同梱バンクの完全性・英日字幕行を必須化）を追加。正規 `dist/RaceSpectator` とロールバック `dist/RaceSpectator-formula-pit-stance-1215` へも復旧投入。
@@ -325,11 +201,9 @@ S5 の調整値、S6、G1〜G3 は未完。短縮レースの結果は診断用�
 
 作業ブランチ `claude/app1-g0`（`codex/racing-mj1-eight-race-validation` の 84142e89 から分岐、既定は master）。push しない。reset/rebase しない。
 
-## 観客専用描画経路（2026-12-16、受け入れ済み・master 未統合）
+## Crowd render-update investigation (2026-12-16, incomplete)
 
-- ブランチ `t3/isolate-spectator-render-load`。`UVenueCrowdMesh` / `FCrowdSceneProxy`（VenueCrowdMesh.cpp/.h、ue/Shaders/VenueCrowdRayQuery.usf）が PMC を置き換え、全材質セクションを同一スナップショットで位置・タンジェントのみ更新し、RT は BLAS を refit する。
-- 検証: Editor 自動試験 RaceSpectator.Crowd.{Cost,PictureTime,RenderLifecycle,HWRTGeometry} 成功（DX12 HWRT。HWRTGeometry は実 BLAS の旧位置 miss／新位置 hit／再登録／逆シークを GPU 読み戻しで確認）。独立レビューは境界表示の指摘を修正後に再レビュー通過。
-- Shipping 性能（隔離環境、5組交互）: 通常再生の frame p95 中央値 近景 13.85→11.97 ms、遠景 13.76→12.34 ms。停止中の遠景は候補が約 +0.2〜0.4 ms 遅い。原因は未特定（RT 経路に局在、bAllowUpdate 仮説は否定）。ユーザーが許容して受け入れ（2026-12-16）。
-- 未実証: RT 経路の材質バインディング。HWRTMaterial 試験は枠組みが黒を返す（標準 PMC でも同じ）ため Disabled。コード上は描画と同じ MaterialRenderProxy を使用。
-- 詳細: target/crowd-isolated-2d2d2ff2882b45188fc86948002ca397/verification-resume-20261216.md
-- 次: master への統合（ユーザー指示待ち）。
+- Worktree branch `t3/optimize-crowd-animation-1`, HEAD `6454354ee9157ee9d2c91ea18c412602f4eb64e4`; no commit. `VenueCrowdAnimation.cpp` has an uncommitted diagnostic option `-SimAppCrowdComputeOnly`, which calculates poses but skips mesh updates. It is not a performance fix.
+- Editor Development build passed (`target/app1/g0_build.log`); `RaceSpectator.Crowd.PictureTime` passed. The automation log was inadvertently written under the engine executable directory at `C:/Program Files/Epic Games/UE_5.8/Engine/Binaries/Win64/target/app1/crowd-picture.log`.
+- Editor real rendering, 1920x1080, crowdclose, fixed seed, warmup 5 s and 10 s sample: normal 21.560 ms/frame (465 frames), compute-only 16.378 (612), frozen 16.067 (624). Game/render averages respectively: normal 16.941/21.559, compute-only 15.960/16.158, frozen 14.065/16.065 ms. Evidence in `target/crowd-profile-{normal,compute,freeze}/timing.csv` and `run.log`. These are sequential short samples; frozen and compute-only render a different pose, so differences are indicative rather than exact attribution.
+- UE 5.8 ProceduralMeshComponent implementation copies whole vertex sections and updates position, color, tangent and UV GPU buffers per mesh update. Collision is disabled. Render-update work is strongly implicated, but no render-thread trace or optimized replacement has been validated. Next: implement a specialized position/normal update path or GPU deformation retaining picture-time pose, then compare same-scene rendering and verify seek/pause/speed/replay. The requested optimization remains incomplete; independent review is required for changes to render-thread concurrency, but the task prohibited subagents.
