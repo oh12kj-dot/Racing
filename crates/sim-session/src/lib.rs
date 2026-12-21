@@ -109,8 +109,9 @@ fn waits_for_stopped_body(w:&World,i:usize,pit_held:impl Fn(usize)->bool)->bool 
 }
 
 
-/// Sim ticks per second.
+/// Sim ticks per second (`1 / sim_core::SIM_DT`; a compile-time check below keeps the two equal).
 pub const TICKS_PER_S: f64 = 60.0;
+const _: () = assert!(TICKS_PER_S * sim_core::SIM_DT == 1.0);
 
 /// `CarStatus::pit_phase`: racing.
 pub const PIT_RACING: u32 = 0;
@@ -2517,5 +2518,6 @@ mod tests {
     }
 }
 
+/// Test-only: the ignored desktop pit-timing fixtures (`docs/gt3-pit-timing.md`).
 #[cfg(test)]
-mod pit_timing;
+mod pit_timing_tests;

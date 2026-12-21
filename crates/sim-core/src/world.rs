@@ -1881,7 +1881,12 @@ impl World {
         self.step_sim_tick_overrides_observed(commands, true, &mut |_, _, _, _| {});
     }
 
+    /// Test fixtures only (`test-hooks` feature): steps like
+    /// [`World::step_sim_tick_with_commands`] and counts the physics ticks with more than 1 N of
+    /// car-to-car contact force on `ego`. The count recomputes the contact without the withdrawn
+    /// mask (every car counts), unlike the step itself.
     #[doc(hidden)]
+    #[cfg(feature = "test-hooks")]
     pub fn fixture_commands_contacts<F>(&mut self, commands: &[Option<ControlInput>], ego: VehicleId, mut observe:F) -> (u32, f64) where F:FnMut(&Track,&[VehicleEntry]) {
         let (mut n, mut impulse) = (0, 0.);
         self.step_sim_tick_overrides_observed(commands, true, &mut |_, track, vehicles, _| {
