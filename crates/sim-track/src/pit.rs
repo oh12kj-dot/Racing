@@ -75,10 +75,10 @@ fn smootherstep(u: f64) -> f64 {
 }
 
 impl PitLaneDef {
-    /// Forward distance from `s` to `to`, in `[0, length)`.
+    /// Forward distance from `s` to `to`, in `[0, length)` ([`sim_math::wrap_periodic`]).
     #[inline]
     fn ahead(s: f64, to: f64, length: f64) -> f64 {
-        (to - s).rem_euclid(length)
+        sim_math::wrap_periodic(to - s, length)
     }
 
     /// Length of the whole road, entry start to exit end [m].
@@ -99,14 +99,13 @@ impl PitLaneDef {
 
     /// Whether `s` is under the pit profile's cap (the zone and `cap_lead_m` before it).
     pub fn in_cap_zone(&self, s: f64, length: f64) -> bool {
-        let start = (self.limit_start_s - self.cap_lead_m).rem_euclid(length);
+        let start = sim_math::wrap_periodic(self.limit_start_s - self.cap_lead_m, length);
         Self::ahead(start, s, length) <= Self::ahead(start, self.limit_end_s, length)
     }
 
     /// Where a car at `(s, t)` is against the box at `box_s`.
     pub fn box_class(&self, s: f64, t: f64, box_s: f64, length: f64) -> BoxClass {
-        let ds = (s - box_s).rem_euclid(length);
-        let ds = if ds > 0.5 * length { ds - length } else { ds };
+        let ds = sim_math::signed_delta_periodic(box_s, s, length);
         let dt = t - self.box_t;
         if ds.abs() <= 1.0 && dt.abs() <= 0.75 {
             BoxClass::OnMark
@@ -124,7 +123,7 @@ impl PitLaneDef {
         if self.in_cap_zone(s, length) {
             return Some(self.cap_mps);
         }
-        let start = (self.limit_start_s - self.cap_lead_m).rem_euclid(length);
+        let start = sim_math::wrap_periodic(self.limit_start_s - self.cap_lead_m, length);
         let d = Self::ahead(s, start, length);
         (d <= ENTRY_RAMP_M)
             .then(|| (self.cap_mps * self.cap_mps + 2.0 * self.entry_decel_mps2 * d).sqrt())
@@ -165,11 +164,11 @@ impl PitLaneDef {
 
     /// `s` of box `k`.
     pub fn box_s(&self, k: u32, length: f64) -> f64 {
-        (self.box_first_s + self.box_spacing_m * f64::from(k)).rem_euclid(length)
+        sim_math::wrap_periodic(self.box_first_s + self.box_spacing_m * f64::from(k), length)
     }
 
     fn in_bay_span(&self, s: f64, length: f64) -> bool {
-        let start = (self.box_first_s - self.bay_lead_m).rem_euclid(length);
+        let start = sim_math::wrap_periodic(self.box_first_s - self.bay_lead_m, length);
         let span = self.box_spacing_m * f64::from(self.box_count.saturating_sub(1))
             + 2.0 * self.bay_lead_m;
         Self::ahead(start, s, length) <= span

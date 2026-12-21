@@ -88,9 +88,10 @@ impl Stations {
     /// 弧長 `s`（任意の実数）を `[0, length)` へ正規化する。
     #[inline]
     fn wrap_s(&self, s: f64) -> f64 {
-        // `r = s % L; if r < 0 { r += L }` is `s.rem_euclid(L)` bit for bit; the fast path
-        // avoids the CRT `fmod` on the common sub-domains (docs/sim-speedup.md O1).
-        sim_math::util::rem_euclid_fast(s, self.length)
+        // `r = s % L; if r < 0 { r += L }` is `s.rem_euclid(L)` bit for bit; the shared lap wrap
+        // (audit A1-1-24) is `rem_euclid_fast`, which avoids the CRT `fmod` on the common
+        // sub-domains (docs/sim-speedup.md O1).
+        sim_math::wrap_periodic(s, self.length)
     }
 
     /// 値列 `values`（`count` 個、周期的）を弧長 `s` で線形補間する。

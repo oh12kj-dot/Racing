@@ -117,6 +117,37 @@ pub fn rem_euclid_fast(x: f64, m: f64) -> f64 {
     x.rem_euclid(m)
 }
 
+/// Wraps `x` into one period `[0, period)` of a closed lap of length `period` (audit A1-1-24:
+/// the one formula of the lap wrap). The closed branch of [`crate::ArcLengthSpline::wrap_s`]
+/// (and so `Track::wrap_s`) is this function; code that only holds a lap length calls it instead
+/// of writing the wrap by hand.
+///
+/// It is `x.rem_euclid(period)` bit for bit on every input ([`rem_euclid_fast`]), so it inherits
+/// that one edge: a tiny negative `x` above `-ulp(period) / 2` rounds to `period` itself. It has
+/// no open-track or zero-length branch: the caller passes a positive length of a closed lap.
+#[inline]
+pub fn wrap_periodic(x: f64, period: f64) -> f64 {
+    rem_euclid_fast(x, period)
+}
+
+/// Signed shortest distance from `from` to `to` on a closed lap of length `period`, in
+/// `(-period / 2, period / 2]` (audit A1-1-24: the one formula of the lap delta). The closed
+/// branch of [`crate::ArcLengthSpline::signed_delta_s`] (and so `Track::signed_delta_s`) is this
+/// function; code that only holds a lap length calls it instead of writing the delta by hand.
+///
+/// `d = wrap_periodic(to - from, period)`, then `d - period` where `d > period * 0.5`, so it is
+/// bit for bit the hand-written `(to - from).rem_euclid(L)` / `if d > L / 2.0 { d - L }` (halving is
+/// exact, `L / 2.0 == L * 0.5` on every input). No open-track or zero-length branch.
+#[inline]
+pub fn signed_delta_periodic(from: f64, to: f64, period: f64) -> f64 {
+    let d = wrap_periodic(to - from, period);
+    if d > period * 0.5 {
+        d - period
+    } else {
+        d
+    }
+}
+
 /// `i.rem_euclid(n)` for `n > 0` with a fast path for `i` in `[0, n)` (same value).
 #[inline]
 pub fn rem_euclid_index(i: isize, n: isize) -> isize {

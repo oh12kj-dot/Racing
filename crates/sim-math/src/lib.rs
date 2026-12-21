@@ -37,6 +37,7 @@ pub use rng::Rng;
 pub use spline::{ArcLengthSpline, CubicSpline, SplineError};
 pub use util::{
     approach_exponential, clamp, inverse_lerp, is_finite_within, lerp, move_towards, remap,
-    saturate, signed_angle_delta, smootherstep, smoothstep, wrap_angle, EPSILON,
+    saturate, signed_angle_delta, signed_delta_periodic, smootherstep, smoothstep, wrap_angle,
+    wrap_periodic, EPSILON,
 };
 pub use vec::{Vec2, Vec3};

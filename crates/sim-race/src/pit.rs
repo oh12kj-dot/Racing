@@ -293,7 +293,7 @@ impl PitControl {
 
     /// Is a car within the normal pit call gate before the entry ramp?
     pub fn at_call_gate(&self, s: f64) -> bool {
-        (s - self.rules.call_s).rem_euclid(self.length) <= CALL_GATE_M
+        sim_math::wrap_periodic(s - self.rules.call_s, self.length) <= CALL_GATE_M
     }
 
     /// Offer one extra early strategic call per lap while the normal groups
@@ -375,15 +375,10 @@ impl PitControl {
 
         for i in 0..self.cars.len() {
             let c = cars[i];
-            let d_call = (c.s - self.rules.call_s).rem_euclid(self.length);
+            let d_call = sim_math::wrap_periodic(c.s - self.rules.call_s, self.length);
             let d_box = {
                 let (box_s, _) = self.box_of(i);
-                let d = (box_s - c.s).rem_euclid(self.length);
-                if d > 0.5 * self.length {
-                    d - self.length
-                } else {
-                    d
-                }
+                sim_math::signed_delta_periodic(c.s, box_s, self.length)
             };
             let state = self.cars[i].state;
             if c.retired && state != PitState::Done {
@@ -551,7 +546,7 @@ impl PitControl {
                     {
                         car.wants_retire = true;
                     }
-                    let past_road = (c.s - self.def.exit_end_s).rem_euclid(self.length);
+                    let past_road = sim_math::wrap_periodic(c.s - self.def.exit_end_s, self.length);
                     if !self.def.on_road(c.s, self.length)
                         && d_call > CALL_GATE_M
                         && past_road >= DONE_AFTER_ROAD_M
@@ -589,14 +584,7 @@ impl PitControl {
             if j == i || o.retired {
                 return true;
             }
-            let d = {
-                let d = (o.s - box_s).rem_euclid(self.length);
-                if d > 0.5 * self.length {
-                    d - self.length
-                } else {
-                    d
-                }
-            };
+            let d = sim_math::signed_delta_periodic(box_s, o.s, self.length);
             // Only a moving car can be released into; a car standing is waiting and holding for
             // it could deadlock (Amendment 1). The band covers the lane and the bays, and a car
             // already released counts as moving before it rolls (Amendment 2).
@@ -702,7 +690,7 @@ impl PitControl {
             if j == i || o.retired {
                 return false;
             }
-            let d = (o.s - me.s).rem_euclid(self.length);
+            let d = sim_math::wrap_periodic(o.s - me.s, self.length);
             let d = d.min(self.length - d);
             d <= UNSAFE_DS_M && (o.t - me.t).abs() <= UNSAFE_DT_M && o.speed > STOPPED_MPS
         })
