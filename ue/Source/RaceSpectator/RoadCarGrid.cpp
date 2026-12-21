@@ -2279,9 +2279,11 @@ namespace RoadArt
             // shaped lower valance. Keep the two exhaust bores uncapped.
             // Curl the painted deck into the tail instead of putting a
             // dead-straight extruded blade over the entire upper panel.
-            M.Patch(7,55,[&](int J,int K){
+            // The Supra's roll is part of Skin already. A second painted
+            // sheet crosses that skin where the deflection changes sign.
+            if(Id!=0) M.Patch(7,55,[&](int J,int K){
                 const double U=.928*(K/27.-1.), V=J/6., Wrap=1.-.947*Sq(Sq(U/.928));
-                const double Rise=Id==0?.68:Id==1?2.63:2.08;
+                const double Rise=Id==1?2.63:2.08;
                 return Skin(Q+(11.55-11.72*V)*Wrap,U)+Z*((.091+Rise*FMath::Sin(V*UE_DOUBLE_PI))*Wrap);
             },Paint);
             if(Id==0) {
