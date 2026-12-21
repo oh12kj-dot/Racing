@@ -9,9 +9,9 @@ Claude Code 版との違い（ロードカーの [../REBUILD-PROMPT-CODEX.md](..
 - サブエージェントなど Claude 専用の機能には頼らない。
 
 ## 渡し方
-1. KJPC の Racing の作業ツリーで、ブランチ f1-car-references-2026-12-21 を取り込む（`git fetch origin f1-car-references-2026-12-21` のあと、そのブランチを checkout するか、作業用ブランチを切る）。描画のビルド（UE）と確かめは KJPC でしかできないので、Codex は KJPC 上（Codex CLI か Codex のデスクトップアプリ）で、この作業ツリーを開いて動かす。クラウドの Codex では UE のビルドができない。
-2. 下の「プロンプト」の節の中身を、Codex の最初のメッセージとしてそのまま貼る。
-3. Codex が Design Contract を書いて止まったら、中身（特に、どの部品を車体の色にし、どれをカーボンにするかの一覧）を読んで、OK か直してほしい点を返す。第1段・第2段・第3段のあとにも止まって報告するので、続けるかどうかを返す。
+1. KJPC で Codex（Codex CLI か Codex のデスクトップアプリ）を、Racing の作業フォルダを開いて起動する。描画のビルド（UE）と確かめは KJPC でしかできないので、クラウドの Codex は使わない。
+2. 下の「プロンプト」の節の中身（```text から ``` の間）を、Codex の最初のメッセージとしてそのまま貼る。ブランチの取り込み（git fetch・checkout）は Codex がプロンプトの「最初にやること」で自分でする。KJ が先に git を操作する必要はない。
+3. Codex が止まって聞いてきたら答える。止まるのは、コミットしていない変更が見つかったとき、Design Contract を書いたとき（特に、どの部品を車体の色にし、どれをカーボンにするかの一覧）、第1段・第2段・第3段のあと。
 
 ## 渡す前に KJ が決めること
 1. 形の基準にする実車：この一覧は **Mercedes-AMG F1 W17 の 2026年オーストリアGP〜イギリスGP の仕様**で作った。別のチームや別のレースにするなら、写真を集め直す。
@@ -27,9 +27,16 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）の Formula クラスの
 - 第2段：KJ が続けるよう言ったら、残りの部位（フロントウイング、前のコーナー、ハロー、ミラー、コクピットの縁、サイドポッドの吸気口、エンジンカバーのルーバーと出口、フロアの細部、ディフューザー、リアウイングとビームウイング、後ろのコーナー、塗装の分かれ目）を1つずつ直す。
 - 第3段：24台全部をガレージで回して、配色とゼッケンが正しく出ること、形がどの車でも同じことを確かめて報告する。
 
+## 最初にやること（準備。KJ は何もしなくてよい）
+このプロンプトは、KJ が KJPC で貼るだけで始められるように書いてある。git の操作とファイルの取り込みは自分でする。
+1. 今いるフォルダが Racing の作業ツリーか確かめる（`git rev-parse --show-toplevel` が通り、`git remote -v` に github.com/oh12kj-dot/Racing がある）。違ったら、KJPC の中で Racing の作業ツリーを探す（`.git` があり、上の remote を持つフォルダ。見つかったものが1つならそこへ移る）。見つからない、または2つ以上あってどれか決められないときは、止まって KJ に場所を聞く。
+2. `git status --porcelain` で、コミットしていない変更がないか確かめる。あれば何も変えずに止まり、変更のあるファイルの一覧を KJ に報告して、どうするか聞く（stash・コミット・破棄を自分で決めない）。今のブランチ名も報告に書く。
+3. `git fetch origin f1-car-references-2026-12-21` のあと、作業用のブランチ `f1-rebuild-<今日の日付>` を `origin/f1-car-references-2026-12-21` から切って移る（`git switch -c f1-rebuild-YYYYMMDD origin/f1-car-references-2026-12-21`）。master には触らない。fetch が失敗したら、そのエラーをそのまま KJ に報告して止まる。
+4. docs/car-references/f1/README-F1.md があることを確かめてから、下の「最初に読むもの」に進む。
+
 ## 最初に読むもの
 1. CLAUDE.md と HANDOFF.md。このリポジトリには AGENTS.md がないので、CLAUDE.md をこの作業の規則として読み、守る。凍結範囲、CRITICAL の不変条件（5節）、テスト、stop rule（4節）、環境の落とし穴（py を使う、clean_workspaces の確認など）は、このプロンプトより優先する。ただし CLAUDE.md の Opus と Sonnet の役割分担（2節・3節の Opus の設計判断・Opus audit、Sonnet の実装）は、Codex には当てはまらないので、下の「Codex での読み替え」に従う。CLAUDE.md が参照するグローバル規則（~/.claude/CLAUDE.md）は読めなくてよい。
-2. docs/car-references/f1/ の README-F1.md（写真の一覧と、仕様の範囲を決めた根拠）、MEASURE-F1.md（F1 用の測り方）、references-f1.json（機械可読版）。共通の手順として docs/car-references/MEASURE.md も読む。master になければ、ブランチ f1-car-references-2026-12-21 から取ってくる。
+2. docs/car-references/f1/ の README-F1.md（写真の一覧と、仕様の範囲を決めた根拠）、MEASURE-F1.md（F1 用の測り方）、references-f1.json（機械可読版）。共通の手順として docs/car-references/MEASURE.md も読む。（上の準備で切ったブランチにある。）
 3. docs/road-metrology/README.md、docs/road-metrology/calibrated-views/README.md と check_numbers.py、tools/road_metrology.py。測定の原則と、カメラの投影式、目印の付け方はこれに従う。
 4. F1 の車体を作っているコード：ue/Source/RaceSpectator/FormulaGrid.cpp と FormulaGrid.h、SpectatorBodyMesh.h（メッシュの部品）、DriverPlayback.h（ドライバーの腕）、PitCrewPlayback.*（ピット作業員とタイヤの位置）。設計の経緯は docs/formula-sprint.md、docs/formula-art.md（実写比較の撮り方と、body-local のカメラ位置の表）、docs/pit-crew-playback.md。
 5. assets/vehicles/formula_x.spec.json（諸元）。
@@ -81,7 +88,7 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）の Formula クラスの
    - 開口（サイドポッドの吸気口、エアボックス、エンジンカバーの出口、ルーバー）は、測った外形の位置に作る。奥行きは、2枚以上の写真で決まったものだけを変え、決まらないものは今の形を残す。
    - 一度に1つの部位だけを直す。
 5. 測り直す（直した後）。手順3と同じ方法で撮って測り、MEASURE-F1.md の9節の基準で合否を出し、model_vs_photo.csv に「後」として書く。最後に、検証用に残した f1_x03 でも確かめる。不合格なら、下の「Codex での読み替え」の stop rule に従って原因を調べ、次の修正を notes.md に書いてからやり直す。修正するかどうかはユーザーに聞かない。基準を緩めるとき、不合格のまま受け入れるときは、ユーザーに確認する。
-6. 記録する。部位ごとにコミットし、CLAUDE.md と TESTING.md が指定するテスト（cargo test --release ほか）を通す。コミットは作業用のブランチに積み、master への push やマージはしない。重ねた画像は target/car-references/f1/ax26/overlays/ に置き、コミットしない。
+6. 記録する。部位ごとにコミットし、CLAUDE.md と TESTING.md が指定するテスト（cargo test --release ほか）を通す。コミットは準備で切った作業用のブランチに積み、master への push やマージはしない。重ねた画像は target/car-references/f1/ax26/overlays/ に置き、コミットしない。
 
 ## 確かめ方
 - 描画は KJPC でビルドして確かめる（tools/ue_build/ の手順、HANDOFF.md の注意に従う）。

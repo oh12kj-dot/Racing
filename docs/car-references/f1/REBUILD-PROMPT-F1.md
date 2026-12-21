@@ -4,6 +4,11 @@
 
 Formula クラスの24台は同じ車体（AX-26）なので、作り直すのは1つの形。ロードカーの「まず1台」の代わりに、**ガレージの0番の車で第1段（真横の写真で測れる部位）を仕上げて止まって報告し、KJ が続けるよう言ったら第2段（残りの部位）へ進み、最後に24台全部で確かめる**流れにした。
 
+## 渡し方
+1. KJPC で Claude Code を、Racing の作業フォルダで起動する。
+2. 下の「プロンプト」の節の中身（```text から ``` の間）を、そのまま貼る。ブランチの取り込み（git fetch・checkout）は Claude Code がプロンプトの「最初にやること」で自分でする。KJ が先に git を操作する必要はない。
+3. 止まって聞いてきたら答える。止まるのは、コミットしていない変更が見つかったとき、塗装の分かれ目の一覧の確認、第1段・第2段・第3段のあと。
+
 ## 渡す前に KJ が決めること
 
 1. 形の基準にする実車：この一覧は **Mercedes-AMG F1 W17 の 2026年オーストリアGP〜イギリスGP の仕様**で作った。別のチームや別のレースにするなら、写真を集め直す。
@@ -19,9 +24,16 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）の Formula クラスの
 - 第2段：KJ が続けるよう言ったら、残りの部位（フロントウイング、前のコーナー、ハロー、ミラー、コクピットの縁、サイドポッドの吸気口、エンジンカバーのルーバーと出口、フロアの細部、ディフューザー、リアウイングとビームウイング、後ろのコーナー、塗装の分かれ目）を1つずつ直す。
 - 第3段：24台全部をガレージで回して、配色とゼッケンが正しく出ること、形がどの車でも同じことを確かめて報告する。
 
+## 最初にやること（準備。KJ は何もしなくてよい）
+このプロンプトは、KJ が KJPC で貼るだけで始められるように書いてある。git の操作とファイルの取り込みは自分でする。
+1. 今いるフォルダが Racing の作業ツリーか確かめる（`git rev-parse --show-toplevel` が通り、`git remote -v` に github.com/oh12kj-dot/Racing がある）。違ったら、KJPC の中で Racing の作業ツリーを探す（`.git` があり、上の remote を持つフォルダ。見つかったものが1つならそこへ移る）。見つからない、または2つ以上あってどれか決められないときは、止まって KJ に場所を聞く。
+2. `git status --porcelain` で、コミットしていない変更がないか確かめる。あれば何も変えずに止まり、変更のあるファイルの一覧を KJ に報告して、どうするか聞く（stash・コミット・破棄を自分で決めない）。今のブランチ名も報告に書く。
+3. `git fetch origin f1-car-references-2026-12-21` のあと、作業用のブランチ `f1-rebuild-<今日の日付>` を `origin/f1-car-references-2026-12-21` から切って移る（`git switch -c f1-rebuild-YYYYMMDD origin/f1-car-references-2026-12-21`）。master には触らない。fetch が失敗したら、そのエラーをそのまま KJ に報告して止まる。
+4. docs/car-references/f1/README-F1.md があることを確かめてから、下の「最初に読むもの」に進む。
+
 ## 最初に読むもの
 1. CLAUDE.md と HANDOFF.md。リポジトリの規則（凍結範囲、不変条件、Opus の設計判断が必要な変更、テスト、stop rule、環境の落とし穴）は、このプロンプトより優先する。
-2. docs/car-references/f1/ の README-F1.md（写真の一覧と、仕様の範囲を決めた根拠）、MEASURE-F1.md（F1 用の測り方）、references-f1.json（機械可読版）。共通の手順として docs/car-references/MEASURE.md も読む。master になければ、ブランチ f1-car-references-2026-12-21 から取ってくる。
+2. docs/car-references/f1/ の README-F1.md（写真の一覧と、仕様の範囲を決めた根拠）、MEASURE-F1.md（F1 用の測り方）、references-f1.json（機械可読版）。共通の手順として docs/car-references/MEASURE.md も読む。（上の準備で切ったブランチにある。）
 3. docs/road-metrology/README.md、docs/road-metrology/calibrated-views/README.md と check_numbers.py、tools/road_metrology.py。測定の原則と、カメラの投影式、目印の付け方はこれに従う。
 4. F1 の車体を作っているコード：ue/Source/RaceSpectator/FormulaGrid.cpp と FormulaGrid.h、SpectatorBodyMesh.h（メッシュの部品）、DriverPlayback.h（ドライバーの腕）、PitCrewPlayback.*（ピット作業員とタイヤの位置）。設計の経緯は docs/formula-sprint.md、docs/formula-art.md（実写比較の撮り方と、body-local のカメラ位置の表）、docs/pit-crew-playback.md。
 5. assets/vehicles/formula_x.spec.json（諸元）。
@@ -65,7 +77,7 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）の Formula クラスの
    - 開口（サイドポッドの吸気口、エアボックス、エンジンカバーの出口、ルーバー）は、測った外形の位置に作る。奥行きは、2枚以上の写真で決まったものだけを変え、決まらないものは今の形を残す。
    - 一度に1つの部位だけを直す。
 5. 測り直す（直した後）。手順3と同じ方法で撮って測り、MEASURE-F1.md の9節の基準で合否を出し、model_vs_photo.csv に「後」として書く。最後に、検証用に残した f1_x03 でも確かめる。不合格なら CLAUDE.md の stop rule に従う（修正するかどうかはユーザーに聞かない。基準を緩めるとき、不合格のまま受け入れるときは、ユーザーに確認する）。
-6. 記録する。部位ごとにコミットし、CLAUDE.md と TESTING.md が指定するテスト（cargo test --release ほか）を通す。コミットは作業用のブランチに積み、master への push やマージはしない。重ねた画像は target/car-references/f1/ax26/overlays/ に置き、コミットしない。
+6. 記録する。部位ごとにコミットし、CLAUDE.md と TESTING.md が指定するテスト（cargo test --release ほか）を通す。コミットは準備で切った作業用のブランチに積み、master への push やマージはしない。重ねた画像は target/car-references/f1/ax26/overlays/ に置き、コミットしない。
 
 ## 確かめ方
 - 描画は KJPC でビルドして確かめる（tools/ue_build/ の手順、HANDOFF.md の注意に従う）。
