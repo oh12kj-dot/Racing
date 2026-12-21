@@ -17,9 +17,9 @@ def main():
     OUT.mkdir(exist_ok=True)
     bodies = []
     for name in BODY_NAMES:
-        dims = json.loads(Path(f"assets/vehicles/gt3_{name}.spec.json").read_text())["dimensions"]
+        dims = json.loads(Path(f"assets/vehicles/gt3_{name}.spec.json").read_text(encoding="utf-8"))["dimensions"]
         bodies.append(Body(dims["length"], dims["width"]))
-    report = json.loads((EXTRA/"guarded-witness.json").read_text())
+    report = json.loads((EXTRA/"guarded-witness.json").read_text(encoding="utf-8"))
     rows = next(a for a in report.values() if isinstance(a,list))
     cases = [r for r in rows if r["prefix_witness"]]
     def make_case(r, frames, rails, output):

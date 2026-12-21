@@ -39,7 +39,7 @@ def bvh(vertices, faces):
     return BVHTree.FromPolygons(vertices, faces, all_triangles=True)
 
 for family in args.models:
-    spec = json.loads((args.specs / f'gt3_{family}.spec.json').read_text())
+    spec = json.loads((args.specs / f'gt3_{family}.spec.json').read_text(encoding="utf-8"))
     wf, wr = wheelhouses(spec)
     wb = spec['dimensions']['wheelbase']
     bpy.ops.wm.read_factory_settings(use_empty=True)

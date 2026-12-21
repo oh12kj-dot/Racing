@@ -42,7 +42,7 @@ def read_trace(path):
 def read_passes(path):
     return [tuple(map(int,(t,c,o))) for t,c,o in re.findall(
         r"^pass tick=(\d+) car=(\d+) opponent=(-?\d+)\s*$",
-        path.read_text(), re.M)]
+        path.read_text(encoding="utf-8"), re.M)]
 
 def new_attack(now,old):
     return now["attack_phase"]=="Attack" and old["attack_phase"] not in ACTIVE
@@ -101,7 +101,7 @@ def score(path,static,assets,other_delay_ms=0,model="baseline",witness=False):
     frames=read_trace(path)
     bodies=[]
     for n in BODY_NAMES:
-        d=json.loads((assets/f"vehicles/gt3_{n}.spec.json").read_text())["dimensions"]
+        d=json.loads((assets/f"vehicles/gt3_{n}.spec.json").read_text(encoding="utf-8"))["dimensions"]
         bodies.append(Body(d["length"],d["width"]))
     actual=read_passes(path.with_suffix(".log"))
     rows=[]

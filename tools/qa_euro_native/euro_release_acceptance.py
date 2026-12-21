@@ -8,12 +8,12 @@ from PIL import Image
 ROOT=Path(__file__).resolve().parent
 MAT='1c241ea2'; files=['RoadDb11AmrBinnacle.h','RoadDb11AmrSteering.h','RoadDb11Door.h','RoadDb11Glasshouse.h','RoadDb11Mc20Assembly.h','RoadDb11Mc20Cabin.h','RoadDb11Mc20Skin.h']
 a=ArgumentParser(description=__doc__);a.add_argument('--source',type=Path);a.add_argument('--package',type=Path);a.add_argument('--expected');a.add_argument('--out',type=Path);a.add_argument('--run-isolated-package',action='store_true');a.add_argument('--lane-granted',action='store_true');a.add_argument('--installed',type=Path,default=Path('C:/AI/App_Dev/Racing/dist/RaceSpectator'),help='installed package that must never be run or written');a.add_argument('--lease',type=Path,default=Path.home()/'racing-sol-road-metrology/whole-r8/native-model-resource.lease',help='shared heavy-lane lease file');v=a.parse_args()
-poses=json.loads((ROOT/'package_smoke.json').read_text())
-held=json.loads((ROOT/'frozen_metric.json').read_text())
+poses=json.loads((ROOT/'package_smoke.json').read_text(encoding="utf-8"))
+held=json.loads((ROOT/'frozen_metric.json').read_text(encoding="utf-8"))
 def need(b,msg):
  if not b:raise SystemExit(msg)
 print('Isolated exact-camera fixture:',','.join(held));print('Actual Shipping smoke fixture:',','.join(poses))
-assert len(held)==10 and len(poses)==6 and len(json.loads((ROOT/'heldout_new_views.json').read_text()))==2
+assert len(held)==10 and len(poses)==6 and len(json.loads((ROOT/'heldout_new_views.json').read_text(encoding="utf-8")))==2
 if not v.run_isolated_package: print('PREPARED ONLY: no build or application launched.');sys.exit(0)
 need(v.lane_granted and v.package and v.source and v.expected and v.out,'Need lane grant, explicit candidate archive, source, commit and fresh output.')
 def git(*cmd):return subprocess.check_output(['git','-C',str(v.source),*cmd],text=True).strip()

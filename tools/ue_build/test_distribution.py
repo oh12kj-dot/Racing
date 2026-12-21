@@ -52,7 +52,7 @@ class Distribution(unittest.TestCase):
                 stem.with_suffix(".glb").write_bytes(struct.pack("<4sIII4s", b"glTF",2,20+len(payload),len(payload),b"JSON")+payload)
             d.validate_glb(self.m,out)
             path=(out/"gt_grid_mesa.summary.json")
-            data=json.loads(path.read_text())
+            data=json.loads(path.read_text(encoding="utf-8"))
             data["dimensions_m"]["wheelbase"]=0
             path.write_text(json.dumps(data))
             with self.assertRaisesRegex(RuntimeError, "mesa invalid Blender output"):
