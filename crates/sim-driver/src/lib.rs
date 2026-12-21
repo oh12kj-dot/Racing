@@ -51,7 +51,7 @@ mod risk;
 mod room;
 mod wet_room;
 mod snapshot;
-#[cfg(test)]
+#[allow(dead_code)]
 mod launch_sweep;
 mod traffic_gate;
 mod traffic_view;

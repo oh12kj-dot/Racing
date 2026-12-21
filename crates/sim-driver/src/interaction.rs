@@ -385,6 +385,54 @@ impl PathCtx<'_> {
         c.t + drift
     }
 
+    // Observed Corridor counterfactual, not an admitted production classifier:
+    // two lateral hypotheses, no borrowing the solo trajectory for the peer.
+    // Coordinates are transported in the actual track's moving Frenet frame.
+    pub(crate) fn qa_observed_interference(&self,c:&PerceivedCar,prior:&PerceivedCar,ego_yaw:f64)->(bool,f64) {
+        let station=|ds|self.track.wrap_s(self.ego_s+ds);
+        let tangent=|s|((self.planned_t)(self.track.wrap_s(s+0.25))-(self.planned_t)(self.track.wrap_s(s-0.25)))/0.50;
+        let metric=|s,t:f64|(1.-self.track.frame_at(s).curvature*t).max(0.1);
+        let at=station(c.ds);
+        let path_at=(self.planned_t)(at);
+        let observed=c.t_dot;
+        let cross0=(observed/(c.s_dot.max(1.)*metric(at,c.t))).atan();
+        let beta_body=c.yaw_rel-cross0;
+        let ego_s=station(0.);
+        let ego_body_residual=ego_yaw-(tangent(ego_s)/metric(ego_s,self.ego_t)).atan();
+        let mut clearance=f64::INFINITY;
+        for i in 0..=20 {
+            let dt=i as f64*0.1;
+            let ds=c.ds+c.s_dot.max(0.)*dt;
+            let s=station(ds);
+            let own=self.predicted_ego_t(ds.max(0.));
+            let own_yaw=(tangent(s)/metric(s,own)).atan()+ego_body_residual;
+            let own_w=projected_half_extents(self.ego_half_length,self.ego_half_width,own_yaw).1;
+            for drift in [observed,prior.t_dot] {
+                let sibling=(self.planned_t)(s)-path_at;
+                for (t,td) in [(c.t+drift*dt,drift),
+                   (c.t+sibling+(drift-tangent(at)*c.s_dot)*dt,drift+c.s_dot*(tangent(s)-tangent(at)))] {
+                    let peer_yaw=(td/(c.s_dot.max(1.)*metric(s,t))).atan()+beta_body;
+                    let w=projected_half_extents(c.half_length,c.half_width,peer_yaw).1;
+                    // Original prediction's allowance is kept as a lateral
+                    // uncertainty radius, excluding the existing current-body test.
+                    let margin=(t-own).abs()-(own_w+w+IN_PATH_MARGIN_M+PREDICT_DRIFT_MAX_M);
+                    clearance=clearance.min(margin);
+                }
+            }
+        }
+        (!clearance.is_finite() || clearance<=0.,clearance)
+    }
+
+    pub(crate) fn qa_relation_columns(&self, c:&PerceivedCar) -> (f64,f64,f64,f64,f64,f64,(bool,bool)) {
+        let dt=closing_time(c,self.ego_speed);
+        let dm=c.ds+c.s_dot.max(0.0)*dt;
+        let ts=self.track.wrap_s(self.ego_s+c.ds);
+        let tm=self.track.wrap_s(self.ego_s+dm);
+        let solo_move=(self.line_t)(tm)-(self.line_t)(ts);
+        let reach=self.ego_half_width+projected_half_extents(c.half_length,c.half_width,c.yaw_rel).1+IN_PATH_MARGIN_M;
+        (dt,dm,self.predicted_ego_t(dm),self.predicted_car_t(c,dt,dm),solo_move,reach,self.relation(c))
+    }
+
     /// `(in_path, overlapping_now)` for `c` (see the module documentation). The ahead
     /// condition is the caller's.
     pub(crate) fn relation(&self, c: &PerceivedCar) -> (bool, bool) {
@@ -874,6 +922,14 @@ pub(crate) fn assess_with_fix(
     pair: Option<&PairReq>,
     fix: GapFix,
 ) -> Interaction {
+    assess_with_peer_geometry(cars,v,a_brake,a_brake_straight,tau,ctx,pred,conflict,pair,fix,None)
+}
+
+pub(crate) fn assess_with_peer_geometry(
+    cars: impl Iterator<Item = PerceivedCar>, v:f64, a_brake:f64, a_brake_straight:f64,tau:f64,
+    ctx:&PathCtx<'_>,pred:Option<&PredictCtx<'_>>,conflict:Option<&ConflictReq>,pair:Option<&PairReq>,fix:GapFix,
+    peer_future:Option<&dyn Fn(&PathCtx<'_>,&PerceivedCar)->bool>,
+)->Interaction {
     let horizon = assess_horizon(v, tau, a_brake_straight);
     let mut out = Interaction::none(a_brake, tau);
     if pred.is_none() {
@@ -913,6 +969,7 @@ pub(crate) fn assess_with_fix(
             continue;
         }
         let (in_path, overlapping) = ctx.relation(&c);
+        let in_path=in_path && (overlapping || peer_future.is_none_or(|f|f(ctx,&c)));
         let braking_on_route = !in_path && !overlapping && fix.geom_ego_yaw.is_some()
             && pred.is_some_and(|p| ctx.braking_on_route(&c, p.model.decel(c.id), tau));
         let gap = ctx.bumper_gap(&c);

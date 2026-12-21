@@ -36,6 +36,10 @@ pub enum PathOwner {
     /// D1 (`docs/attack-defence-contract.md`): the defender's cover to the inside before a heavy braking
     /// zone. Below Avoidance, BlueFlag and Engagement, above Scenario.
     Defence,
+    /// Optional launch route approved by a validated same-tick transaction.
+    LaunchCapacity,
+    /// Diagnostic route shape awaiting a new safe continuation; never publishes a plan.
+    LaunchFallbackPending,
 }
 
 /// R5B forward settling: a certified quintic Bernstein continuation from the
@@ -252,6 +256,10 @@ impl LanePath {
         grid: GridLane,
     ) -> LanePath {
         let paired_start = grid != GridLane::Reference;
+        // QA variant: keep both grids in a shared physical corridor frame
+        // instead of forcing either grid to chase a one-car optimum before release.
+        let paired_corridor_frame = paired_start
+            && std::env::var_os("SIM_QA_PAIRED_PHYSICAL_FRAME").is_some();
         let centre = |s: f64| {
             let (r, l) = corridor.limit_bounds(s);
             let (lo, hi) = (
@@ -259,7 +267,7 @@ impl LanePath {
                 l - LANE_PAIR_HALF_M - half_width - LANE_MARGIN_M,
             );
             let t = trajectory.t_at(s);
-            if lo <= hi { t.clamp(lo, hi) } else { 0.5 * (lo + hi) }
+            if paired_corridor_frame || lo > hi { 0.5 * (lo + hi) } else { t.clamp(lo, hi) }
         };
         // A centreline grid is already in the column frame. Subtracting
         // t_ref(s0) again would introduce a row-dependent lateral error.
@@ -639,6 +647,7 @@ pub(crate) struct GeometryCtx<'a> {
 
 /// The partition points of a [`GeometryCtx`], built once and shared so that the
 /// per-tick state machine does not rebuild and sort them (B2-3).
+#[derive(Clone)]
 pub(crate) struct KnotTable {
     station_step: f64,
     knots: Vec<f64>,
@@ -819,7 +828,6 @@ pub(crate) struct PointGates {
 }
 
 impl PointGates {
-    #[cfg(test)]
     pub(crate) fn passes(&self) -> bool {
         self.denominator >= DENOMINATOR_LIMIT
             && self.heading_add <= HEADING_ADD_LIMIT_RAD

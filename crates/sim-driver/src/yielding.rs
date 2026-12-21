@@ -585,6 +585,7 @@ struct Latch {
 }
 
 /// The state machine. One per Driver.
+#[derive(Clone)]
 pub(crate) struct YieldMachine {
     state: YieldState,
     note: Option<YieldReason>,

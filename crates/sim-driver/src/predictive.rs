@@ -167,7 +167,7 @@ pub(crate) fn window_stats(profile: &SpeedProfile, track: &Track, s: f64, v: f64
 }
 
 /// Per-car state of one observer.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct CarState {
     /// Pace estimate `p_c`.
     pace: f64,
@@ -226,6 +226,7 @@ pub(crate) struct UpdateCtx<'a> {
 }
 
 /// Pace estimates and anomaly flags of the observed cars (keyed by car id).
+#[derive(Clone, PartialEq)]
 pub(crate) struct LeadModel {
     cars: Vec<Option<CarState>>,
     onsets: u32,
@@ -243,6 +244,27 @@ pub(crate) struct LeadModel {
     /// Contract M2: a latched car that is only slow and still moving counts as a slow normal
     /// car. `false` keeps the detector's consumers bitwise.
     mistake_not_breakdown: bool,
+}
+
+/// Route-independent state and raw evidence for one noisy peer in one tick.
+struct LeadObservationSeed {
+    state: CarState,
+    hard_brake: bool,
+    too_slow: bool,
+    station: f64,
+}
+
+#[derive(Clone, Copy)]
+struct LeadRouteVerdict { stop_spin: bool, outside: bool }
+
+/// Does not touch lead history, noise, latches or telemetry. Both facts are
+/// evaluated in stock order even if a stronger anomaly already applies.
+fn adjudicate_lead_route(
+    c: &PerceivedCar, seed: &LeadObservationSeed, ctx:&UpdateCtx<'_>,
+) -> LeadRouteVerdict {
+    let stop_spin = stop_or_spin(c, ctx.ego_s, ctx.ego_speed, ctx.hazard);
+    let outside = !ctx.track.is_within_limits(TrackCoord::new(seed.station, c.t));
+    LeadRouteVerdict { stop_spin, outside }
 }
 
 impl LeadModel {
@@ -382,6 +404,58 @@ impl LeadModel {
         self.cars.get(id as usize).and_then(|s| s.as_ref())
     }
 
+    /// Seed history exactly once per unique perceived peer. No route/latch
+    /// judgement runs here; consume the result to publish the stock latch.
+    fn observe_lead_seed(
+        &self, previous: Option<CarState>, c:&PerceivedCar, ctx:&UpdateCtx<'_>,
+    ) -> LeadObservationSeed {
+        let mut st = previous.unwrap_or(CarState {
+            pace: 1.0,
+            prev_speed: None,
+            decel_ticks: 0,
+            anomalous: false,
+            clear_ticks: 0,
+            onset_reason: 0,
+            decel: 0.0,
+            speed_only: false,
+            breakdown: false,
+            ratio: 1.0,
+        });
+        let s_abs = ctx.track.wrap_s(ctx.ego_s + c.ds);
+        let v_ref = ctx.profile.v_at(s_abs).max(V_REF_FLOOR_MPS);
+        let v_c = c.s_dot.max(0.0);
+        st.ratio = v_c / v_ref;
+
+        // Pace estimate: updated only where the profile does not fall over the window,
+        // so a braking lead does not drag it down.
+        let w = window_stats(ctx.profile, ctx.track, s_abs, v_c);
+        if w.non_decreasing {
+            let alpha = 1.0 - (-SIM_DT / PACE_TAU_S).dexp();
+            st.pace = (st.pace + alpha * (v_c / v_ref - st.pace)).clamp(PACE_MIN, PACE_MAX);
+        }
+
+        // Deceleration beyond what the profile requires anywhere in the window.
+        let a_obs = st.prev_speed.map_or(0.0, |p| (p - c.s_dot) / SIM_DT);
+        st.prev_speed = Some(c.s_dot);
+        st.decel += (1.0 - (-SIM_DT / DECEL_TAU_S).dexp()) * (a_obs - st.decel);
+        let allowed = if self.slow_allowance {
+            w.max_decel
+                .max(slow_driver_allowance(ctx.profile, ctx.track, s_abs, v_c, st.pace))
+        } else {
+            w.max_decel
+        };
+        if a_obs - allowed > ANOMALY_DECEL_EXCESS_MPS2 {
+            st.decel_ticks = st.decel_ticks.saturating_add(1);
+        } else {
+            st.decel_ticks = 0;
+        }
+
+        let hard_brake = st.decel_ticks >= ANOMALY_DECEL_TICKS;
+        let too_slow = v_c < ANOMALY_SLOW_RATIO * st.pace * w.min_v
+            && !(self.slow_accel_waiver && -st.decel >= SLOW_ACCEL_WAIVER_MPS2);
+        LeadObservationSeed { state: st, hard_brake, too_slow, station: s_abs }
+    }
+
     /// One update from a complete view: `cars` in any order (the state is per id). A car that
     /// is absent from the view is forgotten, so it starts again at pace 1.0 when it returns.
     pub(crate) fn update(&mut self, cars: impl Iterator<Item = PerceivedCar>, ctx: &UpdateCtx<'_>) {
@@ -392,52 +466,9 @@ impl LeadModel {
             if self.cars.len() <= id {
                 self.cars.resize(id + 1, None);
             }
-            let mut st = self.cars[id].unwrap_or(CarState {
-                pace: 1.0,
-                prev_speed: None,
-                decel_ticks: 0,
-                anomalous: false,
-                clear_ticks: 0,
-                onset_reason: 0,
-                decel: 0.0,
-                speed_only: false,
-                breakdown: false,
-                ratio: 1.0,
-            });
-            let s_abs = ctx.track.wrap_s(ctx.ego_s + c.ds);
-            let v_ref = ctx.profile.v_at(s_abs).max(V_REF_FLOOR_MPS);
-            let v_c = c.s_dot.max(0.0);
-            st.ratio = v_c / v_ref;
-
-            // Pace estimate: updated only where the profile does not fall over the window,
-            // so a braking lead does not drag it down.
-            let w = window_stats(ctx.profile, ctx.track, s_abs, v_c);
-            if w.non_decreasing {
-                let alpha = 1.0 - (-SIM_DT / PACE_TAU_S).dexp();
-                st.pace = (st.pace + alpha * (v_c / v_ref - st.pace)).clamp(PACE_MIN, PACE_MAX);
-            }
-
-            // Deceleration beyond what the profile requires anywhere in the window.
-            let a_obs = st.prev_speed.map_or(0.0, |p| (p - c.s_dot) / SIM_DT);
-            st.prev_speed = Some(c.s_dot);
-            st.decel += (1.0 - (-SIM_DT / DECEL_TAU_S).dexp()) * (a_obs - st.decel);
-            let allowed = if self.slow_allowance {
-                w.max_decel
-                    .max(slow_driver_allowance(ctx.profile, ctx.track, s_abs, v_c, st.pace))
-            } else {
-                w.max_decel
-            };
-            if a_obs - allowed > ANOMALY_DECEL_EXCESS_MPS2 {
-                st.decel_ticks = st.decel_ticks.saturating_add(1);
-            } else {
-                st.decel_ticks = 0;
-            }
-
-            let hard_brake = st.decel_ticks >= ANOMALY_DECEL_TICKS;
-            let too_slow = v_c < ANOMALY_SLOW_RATIO * st.pace * w.min_v
-                && !(self.slow_accel_waiver && -st.decel >= SLOW_ACCEL_WAIVER_MPS2);
-            let stop_spin = stop_or_spin(&c, ctx.ego_s, ctx.ego_speed, ctx.hazard);
-            let outside = !ctx.track.is_within_limits(TrackCoord::new(s_abs, c.t));
+            let seed = self.observe_lead_seed(self.cars[id], &c, ctx);
+            let LeadRouteVerdict {stop_spin, outside}=adjudicate_lead_route(&c,&seed,ctx);
+            let LeadObservationSeed { state: mut st, hard_brake, too_slow, .. }=seed;
             if self.suspended {
                 st.anomalous = false;
                 st.clear_ticks = 0;

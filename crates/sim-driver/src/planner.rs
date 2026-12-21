@@ -427,7 +427,7 @@ pub(crate) struct FamilyCap<'a> {
 }
 
 /// Planner の状態（平滑化のための前 tick 値）。
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Planner {
     t_target: f64,
     initialised: bool,
@@ -459,6 +459,7 @@ pub struct Planner {
     owner: PathOwner,
     /// 次に新規開始する [`OffsetPath`] へ付ける所有者（既定は Scenario）。
     target_owner: PathOwner,
+    launch_lease: Option<LaunchCapacityLease>,
     /// BlueFlag absolute speed cap [m/s] (`v_target <= speed_cap`). `None` is no cap
     /// (the default, bitwise unchanged). Only the B2-3 state machine sets it.
     speed_cap: Option<f64>,
@@ -540,6 +541,76 @@ pub(crate) fn corner_margin(model: &DriverModel) -> f64 {
 pub(crate) fn pace_scale(model: &DriverModel, confidence: f64) -> f64 {
     lerp(PACE_SCALE_MIN, PACE_SCALE_MAX, model.pace.clamp(0.0, 1.0))
         * lerp(0.97, 1.00, confidence.clamp(0.0, 1.0))
+}
+
+/// Frozen hard authority for the optional launch-capacity path. Explicit
+/// old authorities cannot be replaced by an optimistic new geometry test.
+#[allow(dead_code)]
+#[derive(Clone, Copy)]
+pub(crate) struct LaunchHardVeto {
+    pub(crate) start_yield: Option<(f64,u32)>,
+    pub(crate) traffic: f64,
+    pub(crate) mandatory_override: bool,
+}
+#[allow(dead_code)]
+impl LaunchHardVeto {
+    fn clear(self) -> bool {
+        self.start_yield.is_none() && self.traffic == f64::INFINITY && !self.mandatory_override
+    }
+}
+
+/// One live optional lease may authorize at most one plan, then requires
+/// another independently checked tick. Comfort lead/target is not hard safety.
+#[derive(Clone, Copy)]
+struct LaunchCapacityLease {
+    last_epoch:u64,
+    through:u64,
+    key:LaunchComfortKey,
+    covered_pace:(f64,f64),
+    permit:bool,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct LaunchComfortKey {
+    pub(crate) lead:Option<u32>,
+    pub(crate) target:f64,
+}
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LaunchRevalidation {
+    NotOptional,
+    Continue,
+    ReleasedC2,
+    /// No elective route or pedal publication is authorized. Higher-level
+    /// arbitration must resolve a fresh independently certified continuation.
+    NoCertifiedFallback,
+}
+
+/// Non-Copy, private fields: can be consumed only once, and only while
+/// the original route/generation and both hard authority snapshots agree.
+#[allow(dead_code)]
+pub(crate) struct LaunchCapacityCommit {
+    epoch:u64,
+    origin:LateralPath,
+    goal:LateralPath,
+    lease:LaunchCapacityLease,
+}
+#[allow(dead_code)]
+impl LaunchCapacityCommit {
+    pub(crate) fn validate(
+        epoch:u64, source:(PathOwner,LateralPath), goal:LateralPath,
+        old:LaunchHardVeto, new:LaunchHardVeto, observed_pace:f64,
+        covered_pace:(f64,f64), sweep_valid:bool, aligned_c2:bool,
+        key:LaunchComfortKey, through:u64,
+    ) -> Option<Self> {
+        (source.0==PathOwner::Scenario && source.1!=goal && matches!(goal,LateralPath::Settling(_))
+            && old.clear() && new.clear() && observed_pace.is_finite()
+            && covered_pace.0.is_finite() && covered_pace.1.is_finite()
+            && covered_pace.0<=observed_pace && observed_pace<=covered_pace.1
+            && sweep_valid && aligned_c2 && through>=epoch
+            && key.target.is_finite())
+            .then_some(Self {epoch,origin:source.1,goal,lease:LaunchCapacityLease{
+                last_epoch:epoch,through,key,covered_pace,permit:true}})
+    }
 }
 
 impl Planner {
@@ -805,6 +876,121 @@ impl Planner {
         true
     }
 
+    /// Apply only a current, already-certified route from the lowest-priority
+    /// active Scenario owner. No enabled callers: lab unit proof of transition
+    /// only, before any shared Decision/Yield/Engagement commit integration.
+    #[allow(dead_code)]
+    pub(crate) fn commit_launch_capacity(
+        &mut self, token:LaunchCapacityCommit, epoch:u64,
+        current_old:LaunchHardVeto, current_new:LaunchHardVeto,
+    ) -> bool {
+        if token.epoch!=epoch || !current_old.clear() || !current_new.clear()
+            || self.target_owner!=PathOwner::Scenario
+            || self.lateral_path()!=Some((PathOwner::Scenario,token.origin))
+        {
+            return false;
+        }
+        self.lateral=Some(token.goal);
+        self.owner=PathOwner::LaunchCapacity;
+        self.launch_lease=Some(token.lease);
+        true
+    }
+
+    /// Check lease identity/timing, actual authority and swept occupancy again
+    /// on every consumed tick. A stock C2 settling is proposed read-only and
+    /// must separately pass the caller's measured peer/authority check.
+    #[allow(dead_code, clippy::too_many_arguments)]
+    pub(crate) fn revalidate_launch_capacity(
+        &mut self, epoch:u64, key:LaunchComfortKey, available:f64,
+        prior:LaunchHardVeto, candidate:LaunchHardVeto, swept_clear:bool,
+        geometry:&GeometryCtx<'_>, s:f64, v:f64,
+        checked_peer_exit: impl FnOnce(LateralPath)->bool,
+    ) -> LaunchRevalidation {
+        self.revalidate_launch_capacity_with(epoch,key,available,prior,candidate,swept_clear,
+            |p, active| {
+                let route=match plan_settling(geometry,&active,s,v,p.settle_bandwidth.as_deref()) {
+                    SettlingOutcome::Settling(choice)=>LateralPath::Settling(choice.path),
+                    SettlingOutcome::Constant{offset}=>LateralPath::Offset(OffsetPath {
+                        start_s:geometry.track.wrap_s(s),start_offset:offset,target:offset,l_trans:CONSTANT_HOLD_SPAN_M,
+                    }),
+                    SettlingOutcome::NotNeeded|SettlingOutcome::SettlingUnavailable=>return None,
+                };
+                checked_peer_exit(route).then_some(route)
+            })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn revalidate_launch_capacity_with(
+        &mut self, epoch:u64, key:LaunchComfortKey, available:f64,
+        prior:LaunchHardVeto, candidate:LaunchHardVeto, swept_clear:bool,
+        fallback:impl FnOnce(&Self,LateralPath)->Option<LateralPath>,
+    ) -> LaunchRevalidation {
+        if !matches!(self.owner,PathOwner::LaunchCapacity|PathOwner::LaunchFallbackPending) {return LaunchRevalidation::NotOptional;}
+        if let Some(l)=self.launch_lease.as_mut() {
+            if epoch==l.last_epoch.saturating_add(1) && epoch<=l.through
+                && !l.permit && prior.clear() && candidate.clear()
+                && self.target_owner==PathOwner::Scenario && swept_clear
+                && l.key==key && available.is_finite()
+                && available>=l.covered_pace.0 && available<=l.covered_pace.1
+            {
+                l.last_epoch=epoch;
+                l.permit=true;
+                return LaunchRevalidation::Continue;
+            }
+        }
+        // Expire before considering a fallback, so acting on a missing exit
+        // cannot accidentally issue another plan from the old optional route.
+        self.launch_lease=None;
+        if let Some(route)=self.lateral.and_then(|active|fallback(self,active).filter(|&route|route!=active)) {
+            self.lateral=Some(route);
+            self.owner=if self.target_owner==PathOwner::Scenario {
+                PathOwner::SideClearance
+            } else {self.target_owner};
+            LaunchRevalidation::ReleasedC2
+        } else {
+            // Preserve old geometry for emergency continuity search only.
+            // update_with_family must not use it without a live permit.
+            self.owner=PathOwner::LaunchFallbackPending;
+            LaunchRevalidation::NoCertifiedFallback
+        }
+    }
+
+    pub(crate) fn lab_preview_capacity_tick(&self)->Option<Self> {
+        let mut copy=self.clone();
+        copy.launch_lease.as_mut()?.permit=true;
+        Some(copy)
+    }
+
+    pub(crate) fn lab_renew_capacity_or_stop(
+        &mut self, epoch:u64, key:LaunchComfortKey, measured:f64, covered:(f64,f64),
+        old:LaunchHardVeto,new:LaunchHardVeto,swept_clear:bool,
+    )->bool {
+        let mut fresh=false;
+        if let Some(l)=self.launch_lease.as_mut(){
+            if l.key.lead==key.lead && key.target.is_finite() && old.clear() && new.clear()
+                && covered.0.is_finite() && covered.1.is_finite() && covered.0<=measured
+                && measured<=covered.1 && measured>=l.covered_pace.0 && measured<=l.covered_pace.1 && swept_clear
+                && self.owner==PathOwner::LaunchCapacity && self.target_owner==PathOwner::Scenario
+                && epoch==l.last_epoch.saturating_add(1) && epoch<=l.through && !l.permit
+            {
+                // Reissue from the freshly executed native actuator preview
+                // and physical speed interval, NOT by tolerating raw target drift.
+                l.key=key;
+                l.covered_pace=covered;
+                fresh=true;
+            }
+        }
+        self.revalidate_launch_capacity_with(epoch,key,measured,old,new,fresh,|_,_|None)
+            == LaunchRevalidation::Continue
+    }
+
+    pub(crate) fn qa_replace_return(&mut self, original: LateralPath, continuation: LateralPath) {
+        if self.lateral_path() == Some((PathOwner::Scenario, original)) {
+            self.lateral = Some(continuation);
+            self.owner = PathOwner::SideClearance;
+        }
+    }
+
     /// A genuine box hold breaks path continuity: steering is now owned by
     /// the pit tracker, not the overtaking manoeuvre from the racing line.
     /// Retain safety paths and allow all new requests through normal arbitration.
@@ -909,6 +1095,11 @@ impl Planner {
         law: &GapLaw,
         target_offset: f64,
     ) -> Plan {
+        assert_ne!(self.owner,PathOwner::LaunchFallbackPending,"no certified fallback for expired optional launch route");
+        if self.owner==PathOwner::LaunchCapacity {
+            let permit=self.launch_lease.as_mut().is_some_and(|l|std::mem::take(&mut l.permit));
+            assert!(permit,"optional launch path lacks a fresh per-tick authority permit");
+        }
         // The station speed limit: the reference profile, or the family at the belief.
         let profile_v_at = |x: f64| match family {
             Some(f) => f.family.v_at(x, f.g, f.m),
@@ -2292,6 +2483,74 @@ mod scenario_handoff_tests {
     use super::*;
     use crate::lateral::SettlingPath;
     use crate::r5b::R5b;
+
+    /// Synthetic native ownership transaction only, not live-traffic evidence.
+    #[test]
+    fn launch_capacity_token_consume_one_checked_owner_and_reject_changes() {
+        let mut planner=Planner::new();
+        let origin=LateralPath::Offset(OffsetPath{
+            start_s:100.,start_offset:0.2,target:0.,l_trans:150.,
+        });
+        let c2=R5b::build_handoff(0.2,0.,0.,1.8,145.,300.,0.16).unwrap();
+        let goal=LateralPath::Settling(SettlingPath::new_handoff(100.,c2).unwrap());
+        let stop=R5b::build_handoff(0.2,0.,0.,0.95,120.,240.,0.16).unwrap();
+        let exit=LateralPath::Settling(SettlingPath::new_handoff(100.,stop).unwrap());
+        planner.lateral=Some(origin);
+        planner.owner=PathOwner::Scenario;
+        let nil=LaunchHardVeto{start_yield:None,traffic:f64::INFINITY,mandatory_override:false};
+        let hard=LaunchHardVeto{start_yield:Some((35.,6)),..nil};
+        let traffic=LaunchHardVeto{traffic:44.48,..nil};
+        let key=LaunchComfortKey{lead:None,target:79.29};
+        let request=||LaunchCapacityCommit::validate(1199,(PathOwner::Scenario,origin),goal,
+            nil,nil,79.29,(65.,82.),true,true,key,1200).unwrap();
+        for (old,new) in [(hard,nil),(traffic,nil),(nil,traffic)] {
+            assert!(LaunchCapacityCommit::validate(1199,(PathOwner::Scenario,origin),goal,
+                old,new,79.29,(65.,82.),true,true,key,1200).is_none());
+        }
+        assert!(LaunchCapacityCommit::validate(1199,(PathOwner::Scenario,origin),goal,
+            nil,nil,79.29,(60.,68.),true,true,key,1200).is_none());
+        assert!(!planner.commit_launch_capacity(request(),1200,nil,nil));
+        assert!(!planner.commit_launch_capacity(request(),1199,nil,traffic));
+        planner.set_target_owner(PathOwner::Avoidance);
+        assert!(!planner.commit_launch_capacity(request(),1199,nil,nil));
+        assert_eq!(planner.lateral_path(),Some((PathOwner::Scenario,origin)));
+        planner.set_target_owner(PathOwner::Scenario);
+        assert!(planner.commit_launch_capacity(request(),1199,nil,nil));
+        assert_eq!(planner.lateral_path(),Some((PathOwner::LaunchCapacity,goal)));
+        // The planner's next dispatch exists in the isolated guard, not on
+        // stock; model consumption explicitly here to test one renew per epoch.
+        planner.launch_lease.as_mut().unwrap().permit=false;
+        assert_eq!(planner.revalidate_launch_capacity_with(1200,key,79.29,nil,nil,true,
+            |_,_|panic!("clear valid renewal must not search an exit")),LaunchRevalidation::Continue);
+        assert_eq!(planner.lateral_path(),Some((PathOwner::LaunchCapacity,goal)));
+        // Expiry without a certified exit: no permit, no solo-line teleport.
+        planner.launch_lease.as_mut().unwrap().permit=false;
+        assert_eq!(planner.revalidate_launch_capacity_with(1201,key,79.29,nil,nil,true,
+            |_,_|None),LaunchRevalidation::NoCertifiedFallback);
+        assert!(planner.launch_lease.is_none());
+        assert_eq!(planner.lateral_path(),Some((PathOwner::LaunchFallbackPending,goal)));
+        for (next_key, new_cap, owner) in [
+            (LaunchComfortKey{lead:Some(5),..key},nil,PathOwner::Scenario),
+            (LaunchComfortKey{target:74.,..key},nil,PathOwner::Scenario),
+            (key,traffic,PathOwner::Scenario),
+            (key,nil,PathOwner::Avoidance),
+        ] {
+            let mut p=Planner::new();
+            p.lateral=Some(origin);
+            p.owner=PathOwner::Scenario;
+            assert!(p.commit_launch_capacity(request(),1199,nil,nil));
+            p.set_target_owner(owner);
+            p.launch_lease.as_mut().unwrap().permit=false;
+            // Synthetic supplied C2 continuation, using native certified
+            // polynomial from the exact same start offset/slope/curvature.
+            assert_eq!(p.revalidate_launch_capacity_with(1200,next_key,79.29,nil,new_cap,true,
+                |_,current|{assert_eq!(current,goal);Some(exit)}),LaunchRevalidation::ReleasedC2);
+            assert_eq!(p.lateral_path(),Some((if owner==PathOwner::Scenario {PathOwner::SideClearance}else{owner},exit)));
+            assert!(p.launch_lease.is_none());
+        }
+        // Even newly reconstructed evidence of the previous path is stale.
+        assert!(!planner.commit_launch_capacity(request(),1199,nil,nil));
+    }
 
     #[test]
     fn handoff_needs_exact_active_scenario_authority() {

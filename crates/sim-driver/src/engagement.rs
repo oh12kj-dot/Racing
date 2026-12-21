@@ -886,6 +886,7 @@ pub(crate) struct ScenarioSetupHandoff {
 }
 
 /// The per-driver engagement state machine (attacker Assess, Pressure and attack).
+#[derive(Clone)]
 pub(crate) struct EngagementMachine {
     /// A2-1 (`docs/attack-defence-contract.md`): the commit gap limit follows the law in force. Default off.
     /// A2-2: a dive-window commit does not need the run to reach the overlap before the braking point (G2 decides).
@@ -1059,6 +1060,14 @@ const LOSS_WINDOW_TICKS: usize = LOSS_RECENT_TICKS + LOSS_TREND_TICKS + 1;
 const LOSS_HOLD_TICKS: u64 = 60;
 
 impl EngagementMachine {
+    /// Lab comparison of the state the pace/room proposal would change.
+    pub(crate) fn authority_compare_markers(
+        &self
+    )->(Option<(u32,u64)>,Option<u64>,Option<(u32,EngagementPhase)>,Option<u32>,&'static str,u64,Option<f64>) {
+        (self.follow,self.lost_since,self.belief.map(|b|(b.opponent,b.phase)),
+         self.decision_opponent,self.decision,self.calm_ticks,self.target)
+    }
+
     pub(crate) fn new() -> Self {
         Self {
             refusals: Vec::new(),

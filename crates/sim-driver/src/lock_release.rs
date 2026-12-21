@@ -33,6 +33,7 @@ pub(crate) fn release_brake(perceived_slip: f64, perceived_speed: f64, brake: f6
 }
 
 /// Delay line (ring buffer) + release rule. Deterministic, no RNG.
+#[derive(Clone)]
 pub(crate) struct LockRelease {
     /// `ring[head]` is the newest sample, `ring[(head + N - k) % N]` the one pushed `k`
     /// ticks ago; zero-initialised so no release fires before history exists.

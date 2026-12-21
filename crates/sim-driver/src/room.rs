@@ -52,7 +52,7 @@ pub(crate) const G1_EVAL_UPDATES: u64 = 6;
 pub(crate) const ROOM_MIRROR_HYST_M: f64 = 0.5;
 const MAX_ENTRIES: usize = 4;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Entry {
     id: u32,
     /// Side of X (`+1` left).
@@ -111,7 +111,7 @@ pub(crate) struct G1Counts {
 }
 
 /// The obligations a driver holds as a defender.
-#[derive(Default)]
+#[derive(Clone, Default, PartialEq)]
 pub(crate) struct RoomTracker {
     entries: Vec<Entry>,
     /// Overtaking v2 6.21 M: room only while the attacker's front axle is at the defender's mirror.

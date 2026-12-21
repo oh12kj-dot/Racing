@@ -90,6 +90,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("drive_review TAG MODE SEED [GREEN_SECONDS [CSV_STEP [ASSETS]]]".into());
     }
     let tag = &args[1];
+    let qa_prior = std::env::var_os("SIM_QA_PRIOR_CAPACITY").is_some();
+
+    let qa_route = std::env::var_os("SIM_QA_TRACE_MERGE").is_some();
     if tag.is_empty()
         || !tag
             .chars()
@@ -105,6 +108,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let deadline = seconds
         .checked_mul(HZ)
         .ok_or("Invalid simulation duration")?;
+    let qa_window=std::env::var_os("SIM_QA_NATIVE_WINDOW").is_some();
+    let qa_long_window=qa_window && std::env::var_os("SIM_QA_NATIVE_LONG_WINDOW").is_some();
+    let qa_stop_world=if qa_long_window {1274}else{1218};
+    let qa_deadline=if qa_long_window {1200}else{1140};
+    if std::env::var_os("SIM_QA_SINGLE_NATIVE_ADMIT").is_some() && (mode!="F8" || seed!=88579
+        || (!qa_window && deadline!=1080) || (qa_window && deadline!=qa_deadline)) {
+        return Err("disposable native admission lab must stop at green tick1080".into());
+    }
     let mut r = race(mode, seed, assets)?;
     std::fs::create_dir_all("target/exp")?;
     let base = format!("target/exp/{tag}-{mode}-{seed}");
@@ -118,9 +129,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     let mut m = Measures::default();
+    let mut qa_prev: Option<sim_driver::PlanOffset> = None;
     let secs = |ticks: u64| ticks as f64 / HZ as f64;
     loop {
+        let phys_before=r.world().sim_tick();
         r.step(1);
+        if qa_window && r.world().qa17_window_stop() {
+            if r.world().qa17_window_stop(){assert_eq!(r.world().sim_tick(),phys_before,"blocked step must not publish physics");}
+            eprintln!("native-window stopped before next physics; world={}, green={:?}, accepted_until_world={}",r.world().sim_tick(),r.green_tick(),r.world().sim_tick());
+            break;
+        }
         let Some(green) = r.green_tick() else {
             continue;
         };
@@ -143,6 +161,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             let id = VehicleId(i);
             let state = car.vehicle.state();
+            if i == 16 && (1078..=1082).contains(&tick) && std::env::var_os("SIM_QA_17_EXACT").is_some() {
+                eprintln!("qa17truth tick={} green={} world={} s={:.12} t={:.12} speed={:.12}",tick,green,r.sim_tick(),car.coord.s,car.coord.t,state.forward_speed());
+            }
             let speed = state.forward_speed() * 3.6;
             let (s, t) = (car.coord.s, car.coord.t);
             let forward = state.forward();
@@ -232,6 +253,83 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 c.stalled = 0;
                 c.yawed = false;
             }
+            if qa_prior && ((mode=="F5" && ((i==22 && [970,1020,1080,1130].contains(&tick)) || (i==7 && [660,690,710].contains(&tick))))
+                || (mode=="F8" && ((i==16 && [930,980,1030,1080].contains(&tick)) || (i==5 && [650,680,695].contains(&tick))))) {
+                let d=w.driver(id).unwrap();
+                let r=d.perceived();
+                if let Some(p)=d.plan().offset {
+                    let all: Vec<_>=d.traffic().relative_cars(w.track()).map(|o|(o.id+1,o.ds,o.t,o.s_dot,o.t_dot,o.yaw_rel,o.half_length,o.half_width)).collect();
+                    let tr=line.trajectory();
+                    let env=sim_line::PerformanceEnvelope::from_params(car.vehicle.params());
+                    writeln!(log,"priorobs {tick} own={} {:.6} {:.6} {:.6} {:?} {all:?}",i+1,r.s,r.t,r.speed,d.lane_debug().0.map(|o|o.2))?;
+                    for ix in 0..=320 {
+                        let at=w.track().wrap_s(r.s+ix as f64);
+                        let (lo,hi)=line.corridor().white_bounds(at);
+                        let bank=w.track().frame_at(at).banking;
+                        let lat=[30.,40.,50.,60.,70.].map(|v| env.max_lat_accel(v,bank,1.,1.).min(env.max_lat_accel(v,bank,1.,-1.)));
+                        writeln!(log,"priorline {tick} own={} {ix} {at:.6} {lo:.6} {hi:.6} {:.8} {:.8} {:.8} {:.10} {:.10} {:.10} {lat:?}",
+                            i+1,tr.t_at(at),tr.heading_offset_at(at),tr.curvature_at(at),p.lateral.dt(w.track(),at),p.lateral.dt1(w.track(),at),p.lateral.dt2(w.track(),at))?;
+                    }
+                }
+            }
+            if qa_route && i==11 && (1490..=1575).contains(&tick) {
+                let d=w.driver(id).unwrap();
+                let r=d.perceived();
+                if let Some(current)=d.plan().offset {
+                    let allies: Vec<_> = d.traffic().relative_cars(w.track())
+                        .map(|o| (o.id+1,o.ds,o.t,o.s_dot,o.t_dot,o.yaw_rel,o.half_length,o.half_width)).collect();
+                    let vp = car.vehicle.params();
+                    let env = sim_line::PerformanceEnvelope::from_params(vp);
+                    writeln!(log, "scanobs {tick} {:.6} {:.6} {:.6} {:.6} {allies:?}", r.s,r.t,r.speed,r.heading_error)?;
+                    let tr=line.trajectory();
+                    for ix in 0..=180 {
+                        let ds=ix as f64;
+                        let at=w.track().wrap_s(r.s+ds);
+                        let (lo,hi)=line.corridor().white_bounds(at);
+                        let bank=w.track().frame_at(at).banking;
+                        let va = [25.,35.,45.,55.,65.].map(|v| env.max_lat_accel(v,bank,1.0,1.0).min(env.max_lat_accel(v,bank,1.0,-1.0)));
+                        let older=qa_prev.unwrap_or(current).lateral;
+                        writeln!(log, "scanline {tick} {ix} {at:.6} {lo:.6} {hi:.6} {:.8} {:.8} {:.8} {:.10} {:.10} {:.10} {va:?}",
+                            tr.t_at(at),tr.heading_offset_at(at),tr.curvature_at(at),
+                            older.dt(w.track(),at),older.dt1(w.track(),at),older.dt2(w.track(),at))?;
+                    }
+                    let branches = [qa_prev.unwrap_or(current),current];
+                    for (k, route) in branches.into_iter().enumerate() {
+                        let tr=line.trajectory();
+                        let (lo_self,hi_self)=line.corridor().white_bounds(r.s);
+                        for ds in [0.0,10.0,20.0,30.0,40.0,50.0,60.0,75.0,90.0,105.0,115.0,125.0,135.0,150.0] {
+                            let at=w.track().wrap_s(r.s+ds);
+                            let y=tr.t_at(at)+route.lateral.dt(w.track(),at);
+                            let (lo,hi)=line.corridor().white_bounds(at);
+                            let curvature=route.lateral.kappa_path(w.track(),tr,at);
+                            let v=r.speed;
+                            let solo=line.speed_profile().v_at(at);
+                            writeln!(log, "probe {tick} {k} {ds:.3} {at:.3} {y:.3} {lo:.3} {hi:.3} {curvature:.6} {v:.3} {solo:.3} {lo_self:.3} {hi_self:.3}")?;
+                        }
+                    }
+                    qa_prev=Some(current);
+                }
+            }
+            if qa_route && (540..=1710).contains(&tick) && [9, 11, 22].contains(&i) {
+                let d = w.driver(id).unwrap();
+                let p = d.plan();
+                let r = d.perceived();
+                let a = p.offset.map(|z| {
+                    let tr = line.trajectory();
+                    let route = [0.0, 15.0, 30.0, 60.0].map(|ds| {
+                        let at = w.track().wrap_s(r.s + ds);
+                        tr.t_at(at) + z.lateral.dt(w.track(), at)
+                    });
+                    (z.owner, z.path, route)
+                });
+                let car_view: Vec<_> = d.traffic().relative_cars(w.track())
+                    .filter(|j| [9,11,22].contains(&(j.id as usize)))
+                    .map(|j| (j.id+1,j.ds,j.t,j.s_dot,j.t_dot,j.yaw_rel)).collect();
+                let (merge, held) = d.lane_debug();
+                let n = d.traffic_snapshot();
+                writeln!(log, "qa {tick} {} pos={} s={s:.3} y={t:.3} v={speed:.2} steer={:.4} th={:.3} br={:.3} p=({:.3},{:.3},{:.2}) sample={:?} route={a:?} merge={merge:?} held={held} aim={:.3} bound={:.2} target={:.2} lead={:?} gap={:?} mode={:?} avoid={:?} res={:?} view={car_view:?}",
+                    i+1, st.position,input.steer,input.throttle,input.brake,r.s,r.t,r.speed*3.6,n.sample_tick(),p.t_target,p.safe_v*3.6,p.v_target*3.6,d.safe_bound().1.map(|x|x+1),d.gap(),d.intent().mode,d.intent().avoidance,d.target_restriction())?;
+            }
             if let Some(out) = &mut csv {
                 if tick % step == 0 {
                     let d = w.driver(id).unwrap();
@@ -253,7 +351,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         m.contact_ticks += u64::from(contact);
-        let done = tick >= deadline || crossed + retired == CARS;
+        let done = tick >= deadline || crossed + retired == CARS || (qa_window && r.world().sim_tick()>=qa_stop_world);
         if done || tick == 45 * HZ || tick % (60 * HZ) == 0 {
             writeln!(log, concat!(
                 "m={} seed={} t={:.2} win={:.2} chk={} dnf={} bad={} passes={} stops={} br={:.2} off={:.2}",

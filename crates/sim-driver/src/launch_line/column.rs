@@ -260,6 +260,264 @@ pub(crate) fn return_clear(
     })
 }
 
+
+/// QA: only check an independent slot at the proposed solo-line join.
+/// No pack coordination, throttle/brake override, or guesses about private intent.
+pub(crate) fn recoverable_slot(
+    obs: &DriverObservation<'_>,
+    view: &TrafficView,
+    own: &PerceivedSelf,
+    lane: &LanePath,
+    envelope: &PerformanceEnvelope,
+    reaction: f64,
+) -> bool {
+    let track = obs.track;
+    let s = track.wrap_s(own.s);
+    let v = own.speed;
+    let x = lane.x(track, s);
+    let (el, ew, _) = ego_body(obs, own);
+    let length = offset_transition_length(lane.g(x).0.abs(), v, reaction, envelope);
+    let horizon = length / v.max(1.0);
+    if v < 20.0 || horizon > 3.0 || track.signed_delta_s(0.0, s) > 650.0 {
+        return true;
+    }
+    let keep_legal = [0., 0.25, 0.5, 0.75, 1.].into_iter().all(|u| {
+        let ds = length * u;
+        let at = track.wrap_s(s + ds);
+        let (lo, hi) = obs.corridor.white_bounds(at);
+        let y = lane.lane_t(x + ds);
+        let heading = obs.trajectory.heading_offset_at(at) + lane.g(x + ds).1.datan();
+        let pad = el * heading.dsin().abs() + (own.t - lane.lane_t(x)).abs();
+        y >= lo + pad && y <= hi - pad
+    });
+    // No "hold forever": if this locally known continuation cannot recover,
+    // leave existing merge/traffic law in command.
+    if !keep_legal {
+        return true;
+    }
+    // Analysis only: emit both full candidate routes and the observed traffic
+    // for the requested exact closure witness; no new driving behavior.
+    if std::env::var_os("SIM_QA_GATE_CAPTURE").is_some()
+        && ((obs.ego_id==22 && (1280..=1300).contains(&obs.sim_tick))
+            || (obs.ego_id==16 && (1230..=1245).contains(&obs.sim_tick))) {
+        let peers: Vec<_> = view.relative_cars(track)
+            .map(|p|(p.id+1,p.ds,p.t,p.s_dot,p.t_dot,p.yaw_rel,p.half_length,p.half_width)).collect();
+        eprintln!("gateobs {} own={} {s:.6} {:.6} {:.6} {length:.6} {peers:?}",obs.sim_tick,obs.ego_id+1,own.t,own.speed);
+        let mut entered = *lane;
+        entered.merge=Some(LaneMerge {x_m:x,l_m:length,target:0.0});
+        let hold=LateralPath::Lane(*lane);
+        let merge=LateralPath::Lane(entered);
+        for ds in 0..=320 {
+            let station=track.wrap_s(s+ds as f64);
+            let (lo,hi)=obs.corridor.white_bounds(station);
+            let tr=obs.trajectory;
+            let bank=track.frame_at(station).banking;
+            let lat=[35.,45.,55.,65.,75.].map(|z| envelope.max_lat_accel(z,bank,1.0,1.0).min(envelope.max_lat_accel(z,bank,1.0,-1.0)));
+            eprintln!("gateline {} own={} {ds} {station:.6} {lo:.6} {hi:.6} {:.8} {:.8} {:.8} {:.8} {:.8} {:.8} {:.8} {lat:?}",
+                obs.sim_tick,obs.ego_id+1,tr.t_at(station),tr.heading_offset_at(station),tr.curvature_at(station),
+                hold.dt(track,station),hold.dt2(track,station),merge.dt(track,station),merge.dt2(track,station));
+        }
+    }
+    // Require forward and rear reaction space at the transition end,
+    // not a global fixed distance or the assumption a parallel peer will merge.
+    view.relative_cars(track).all(|car| {
+        let (cl, cw) = body(&car);
+        let peer_v = car.s_dot.max(0.0);
+        let peer_ds = car.ds + peer_v * horizon;
+        let relative = peer_ds - length;
+        let along = obs.trajectory.t_at(track.wrap_s(s + peer_ds));
+        let room = el + cl + v.max(peer_v) * reaction;
+        let side = (along - lateral_at(&car, horizon)).abs();
+        let pass = relative.abs() > room || side > ew + cw + SIDE_CLEARANCE_M;
+        if !pass && std::env::var_os("SIM_QA_UPSTREAM_TRACE").is_some() {
+            eprintln!("veto {} own={} peer={} s={s:.4} ego_y={:.4} ego_v={v:.4} ds={:.4} peer_y={:.4} peer_v={peer_v:.4} peer_dy={:.4} h={horizon:.4} len={length:.4} relative={relative:.4} room={room:.4} side={side:.4} side_min={:.4}",
+                obs.sim_tick,obs.ego_id+1,car.id+1,own.t,car.ds,car.t,car.t_dot,ew+cw+SIDE_CLEARANCE_M);
+        }
+        pass
+    })
+}
+
+
+/// QA transaction: replace a crossing already in progress only with a full,
+/// C2-capable legal continuation on the approach side of the conflicting peer.
+/// Track occupants come solely from the delayed view, never another driver plan.
+pub(crate) fn guarded_scenario_return(
+    obs: &DriverObservation<'_>,
+    view: &TrafficView,
+    own: &PerceivedSelf,
+    active: LateralPath,
+    envelope: &PerformanceEnvelope,
+    reaction: f64,
+) -> Option<LateralPath> {
+    use crate::lateral::{check_geometry, GeometryCtx, KnotTable, SettlingPath};
+    let LateralPath::Offset(offset) = active else { return None; };
+    let track = obs.track;
+    let s = track.wrap_s(own.s);
+    if offset.target != 0.0 || offset.start_offset == 0.0 || offset.is_complete(track, s) || own.speed < 12.0 {
+        return None;
+    }
+    let (el, ew, _) = ego_body(obs, own);
+    let v = own.speed;
+    let phase = Sweep::Return(own.t - (obs.trajectory.t_at(s) + active.dt(track, s)));
+    let actual_y = |path: &LateralPath, ds: f64| {
+        let at = track.wrap_s(s + ds);
+        obs.trajectory.t_at(at) + path.dt(track, at)
+    };
+    // Longitudinal padding in sweep_clear includes a reaction horizon; use
+    // planned time-to-complete to avoid summing distances from different ticks.
+    let horizon = (offset.l_trans / v).min(MAX_LOOK_S);
+    let side_peer = view.relative_cars(track).find(|peer| {
+        peer.ds <= el + peer.half_length
+            && (peer.t-own.t).abs() > ew + peer.half_width
+            && !sweep_clear(peer, (el,ew), v, horizon, phase, |ds| actual_y(&active, ds))
+    })?;
+    let table = KnotTable::for_corridor(track, obs.corridor);
+    let geo = GeometryCtx::from_table(track, obs.corridor, obs.trajectory, envelope,
+        2.0*obs.ego_half_length, 2.0*obs.ego_half_width, &table);
+    let approach = (side_peer.t - own.t).signum();
+    let (_, cw)=body(&side_peer);
+    let y = active.dt(track, s);
+    let d = active.dt1(track, s);
+    let e = active.dt2(track, s);
+    let mut count=[0,0,0,0];
+    for duration in [horizon, (horizon+reaction)*0.75, (horizon+reaction)*0.50] {
+        let h = duration * v;
+        let at = track.wrap_s(s+h);
+        // Endpoint in absolute track coordinates; the reference moves toward
+        // the peer here, so retaining the old numeric offset is not a hold.
+        let target_abs = lateral_at(&side_peer, duration) - approach*(ew+cw+2.0*SIDE_CLEARANCE_M);
+        let target = target_abs - obs.trajectory.t_at(at);
+        let Some(r5b) = crate::r5b::R5b::build_handoff(y,d,e,target,h,horizon*v+reaction*v,SIDE_CLEARANCE_M) else { count[0]+=1; continue; };
+        let Some(settle) = SettlingPath::new_handoff(s,r5b) else { continue; };
+        let new = LateralPath::Settling(settle);
+        if !check_geometry(&geo, v, &new, s, horizon*v).pass { count[1]+=1; continue; }
+        if !view.relative_cars(track).all(|peer|
+            sweep_clear(&peer, (el,ew), v, horizon, phase, |ds| actual_y(&new, ds))) {
+            count[2]+=1;
+            continue;
+        }
+        if std::env::var_os("SIM_QA_TRACE_MERGE").is_some() {
+            eprintln!("return-hold {} {} s={s} peer={} span={h} target={target}",obs.sim_tick,obs.ego_id+1,side_peer.id+1);
+        }
+        return Some(new);
+    }
+    if std::env::var_os("SIM_QA_TRACE_MERGE").is_some() {
+        eprintln!("return-veto {} {} s={s} peer={} fail={count:?}",obs.sim_tick,obs.ego_id+1,side_peer.id+1);
+    }
+    None
+}
+
+
+/// Narrow QA branch: certify a coasting max speed jointly with a C2 path.
+/// Initial chooser sees only delayed driver perception and admissible bounds.
+pub(crate) fn early_capacity_coast(
+    obs: &DriverObservation<'_>, view: &TrafficView, own: &PerceivedSelf,
+    lane: LanePath, env: &PerformanceEnvelope, reaction: f64,
+) -> Option<(LateralPath, f64)> {
+    use crate::lateral::{point_gates, GeometryCtx, KnotTable, SettlingPath};
+    let speed = own.speed;
+    if speed <= 25.0 || lane.merge.is_some() { return None; }
+    let track=obs.track;
+    let s=track.wrap_s(own.s);
+    let old=LateralPath::Lane(lane);
+    let peers: Vec<_>=view.relative_cars(track).filter(|p|
+        p.ds >= -2.0*speed && p.ds <= 5.0*speed).collect();
+    if peers.is_empty() { return None; }
+    let (el,ew,_)=ego_body(obs,own);
+    let needs_brake: std::collections::HashSet<_> = peers.iter().filter(|c|
+        peers.iter().any(|p| 0.0<p.ds-c.ds && p.ds-c.ds < (0.8*c.s_dot).max(18.0)
+            && (p.t-c.t).abs()<2.5 && p.s_dot<c.s_dot-2.0)
+    ).map(|c|c.id).collect();
+    let peer_paths = |c: &PerceivedCar, t: f64| {
+        let slow=needs_brake.contains(&c.id);
+        let z=(t-0.2).max(0.0);
+        let rz=z.min(3.0/11.0);
+        let after=(z-rz).max(0.0);
+        let loss=(11.0/6.0)*rz*rz*rz + (5.5*rz*rz)*after + 1.5*after*after;
+        [
+            (c.ds+c.s_dot*t, c.t+(c.t_dot*0.55*(1.0-(-t/0.55).exp())).clamp(-2.5,2.5)),
+            (c.ds+c.s_dot*t-if slow {loss} else {0.0}, c.t+(c.t_dot*0.85*(1.0-(-t/0.85).exp())).clamp(-2.5,2.5)),
+        ]
+    };
+    let eval = |p:&LateralPath, decel: f64, geo: Option<&GeometryCtx<'_>>| {
+        for n in 0..=72 {
+            let t=4.8*n as f64/72.0;
+            let z=(t-reaction).max(0.0);
+            let r=z.min(decel/9.0);
+            let a=(z-r).max(0.0);
+            let dv=4.5*r*r+decel*a;
+            let ds=(speed*t - (1.5*r.powi(3)+4.5*r*r*a+0.5*decel*a*a)).max(0.0);
+            let v=(speed-dv).max(0.0);
+            let at=track.wrap_s(s+ds);
+            let y=obs.trajectory.t_at(at)+p.dt(track,at);
+            let angle=obs.trajectory.heading_offset_at(at)+p.dt1(track,at).datan();
+            let (body_l,body_w)=projected_half_extents(obs.ego_half_length,obs.ego_half_width,angle);
+            // Same longitudinal and lateral pads as the offline gate; no hard pedal overrides.
+            if peers.iter().any(|c| {
+                let (cl,cw)=body(c);
+                peer_paths(c,t).into_iter().any(|(x,yc)| {
+                    (x-ds).abs() < body_l+cl+0.20*v && (yc-y).abs()<body_w+cw+SIDE_CLEARANCE_M
+                })
+            }) { return false; }
+            if geo.is_some_and(|g| !point_gates(g,v,at,p.dt(track,at),p.dt1(track,at),p.dt2(track,at)).passes()) {
+                return false;
+            }
+        }
+        true
+    };
+    // A compatible hold already exists; don't change lane or pace just
+    // because a second plausible path can be manufactured.
+    if [0.0,3.0,6.0].iter().any(|&a| eval(&old,a,None)) { return None; }
+    let table=KnotTable::for_corridor(track,obs.corridor);
+    let geo=GeometryCtx::from_table(track,obs.corridor,obs.trajectory,env,2.0*obs.ego_half_length,
+        2.0*obs.ego_half_width,&table);
+    let (q,d,e)=(old.dt(track,s),old.dt1(track,s),old.dt2(track,s));
+    for t in [1.4,1.8,2.2,2.6,3.0,3.4] {
+        let h=t*speed;
+        let at=track.wrap_s(s+h);
+        let (lo,hi)=obs.corridor.white_bounds(at);
+        let mut left=lo+0.35;
+        let mut right=hi-0.35;
+        // Keep on the physically approached side of a peer strip by using
+        // the measured route before the proposed transfer as tie-breaker.
+        let mut cuts=Vec::new();
+        for c in &peers {
+            let (cl,cw)=body(c);
+            for (x,y) in peer_paths(c,t) {
+                if (x-h).abs() < el+cl+0.2*speed {
+                    let z=ew+cw+SIDE_CLEARANCE_M;
+                    cuts.push((y-z,y+z));
+                }
+            }
+        }
+        cuts.sort_by(|a,b|a.0.total_cmp(&b.0));
+        let mut strips=Vec::new();
+        for (a,b) in cuts {
+            if a>left { strips.push((left,a.min(right))); }
+            left=left.max(b);
+            if left>=right { break; }
+        }
+        if left<right { strips.push((left,right)); }
+        for (a,b) in strips {
+            if b-a<0.26 { continue; }
+            let physical_hold=obs.trajectory.t_at(at)+old.dt(track,at);
+            for y in [own.t.clamp(a+0.13,b-0.13), physical_hold.clamp(a+0.13,b-0.13),0.5*(a+b)] {
+                let target=y-obs.trajectory.t_at(at);
+                if (target-old.dt(track,at)).abs()<SIDE_CLEARANCE_M { continue; }
+                let Some(coeff)=crate::r5b::R5b::build_handoff(q,d,e,target,h,h,SIDE_CLEARANCE_M) else { continue; };
+                let Some(settle)=SettlingPath::new_handoff(s,coeff) else { continue; };
+                let candidate=LateralPath::Settling(settle);
+                // More braking remains available; candidate must remain viable
+                // in separately checked coast and conservative decel profiles.
+                if [0.0,3.0,6.0].iter().all(|&a| eval(&candidate,a,Some(&geo))) {
+                    return Some((candidate,speed));
+                }
+            }
+        }
+    }
+    None
+}
+
 /// On a supported lane, a car physically in front and on that path
 /// still gets normal stopping room even if the expected pace is higher.
 pub(crate) fn closing_cap(

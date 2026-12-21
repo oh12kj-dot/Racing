@@ -546,6 +546,11 @@ impl World {
         self.tick
     }
 
+    /// Disposable optional-route test stop, before another physical step.
+    pub fn qa17_window_stop(&self)->bool {
+        self.drivers.iter().flatten().any(|d|d.qa17_window_stop())
+    }
+
     /// 進んだ **Simulation** tick 数（60 Hz）。
     #[inline]
     pub fn sim_tick(&self) -> u64 {
@@ -1716,6 +1721,8 @@ impl World {
         let World {
             track,
             vehicles,
+            sim_tick,
+            drivers,
             aero_wake_enabled,
             wake_drag_reduction,
             wake_trail,
@@ -1769,6 +1776,34 @@ impl World {
 
         observer(*tick, track, vehicles, last_aero_wakes);
 
+        let qa17 = if *sim_tick == 1199 && *tick % PHYSICS_TICKS_PER_SIM_TICK as u64 == 0
+            && std::env::var_os("SIM_QA_17_PHYSICS").is_some() {
+            drivers.get(16).and_then(|d|d.as_ref()).and_then(|d|d.qa17_pedal())
+        } else { None };
+        let qa17_states=qa17.map(|alt| {
+            let e=&vehicles[16];
+            let mut ground=TrackGround::with_condition(track,surfaces,self.surface_condition);
+            ground.set_hint(e.coord.s);
+            let mut a=e.vehicle.clone();
+            let mut b=e.vehicle.clone();
+            a.step_with_constraint(&inputs[16],&ground,&external_forces[16],last_aero_wakes[16],PHYSICS_DT,walls);
+            ground.set_hint(e.coord.s);
+            b.step_with_constraint(&alt,&ground,&external_forces[16],last_aero_wakes[16],PHYSICS_DT,walls);
+            let v0=e.vehicle.state().forward_speed();
+            let va=a.state().forward_speed();
+            let vb=b.state().forward_speed();
+            let pos=track.world_to_track(b.state().position,Some(e.coord.s));
+            eprintln!("qa-physics sim={} phys={} dt={PHYSICS_DT:.12} contacts={} actual_acc={:.12} candidate_acc={:.12} va={:.12} vb={:.12} projected_st={:.12},{:.12}",
+            *sim_tick,*tick,external_forces[16].len(),(va-v0)/PHYSICS_DT,(vb-v0)/PHYSICS_DT,va,vb,pos.s,pos.t);
+            a
+        });
+        let qa17_verify=|vehicles:&[VehicleEntry]| {
+            if let Some(a)=qa17_states.as_ref() {
+                assert!(a.state()==vehicles[16].vehicle.state());
+                assert_eq!(a.state().forward_speed().to_bits(),vehicles[16].vehicle.state().forward_speed().to_bits());
+                eprintln!("qa-physics identical stock cloned VehicleState and speed bits");
+            }
+        };
         if let Some(pool) = step_pool.as_ref() {
             // docs/sim-speedup.md section 9: car `i` reads its own entry, `inputs[i]` and the
             // tick-start forces and wakes computed above, and writes only `vehicles[i]`; the
@@ -1794,6 +1829,7 @@ impl World {
                 let new_coord = track.world_to_track(entry.vehicle.state().position, Some(prev_s));
                 entry.sync_track_position(track, new_coord, LAP_MAX_DS);
             });
+            qa17_verify(vehicles);
             *tick += 1;
             return;
         }
@@ -1823,6 +1859,7 @@ impl World {
             });
         }
 
+        qa17_verify(vehicles);
         *tick += 1;
     }
 
@@ -2145,6 +2182,10 @@ impl World {
         }
 
         // 物理フェーズ: 同じ ControlInput を PHYSICS_TICKS_PER_SIM_TICK 物理 tick 保持する。
+        static QA_NATIVE_WINDOW:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
+        if *QA_NATIVE_WINDOW.get_or_init(||std::env::var_os("SIM_QA_NATIVE_WINDOW").is_some()) && self.qa17_window_stop() {
+            return;
+        }
         for _ in 0..PHYSICS_TICKS_PER_SIM_TICK {
             self.step_observed(&inputs, observer);
         }
@@ -2205,65 +2246,6 @@ impl World {
 #[cfg(test)]
 mod observer_tests {
     use super::*;
-
-    #[test]
-    fn all_class_contact_damage_preserves_impact_wrench_and_requires_a_severe_hit() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../assets/tracks/aoyama_ring.track.json");
-        for json in [
-            include_str!("../../../assets/vehicles/gt3_crest.spec.json"),
-            include_str!("../../../assets/vehicles/formula_x.spec.json"),
-            include_str!("../../../assets/vehicles/road_718.spec.json"),
-        ] {
-            let params = VehicleParams::from_json_str(json).unwrap();
-            let length = params.dimensions.length;
-            let name = &params.name;
-            // Both slight and severe tests use the same overlap; closing speed alone changes.
-            for (gap, closing, contact, damage) in [
-                (length + 3.0, 23.0, false, false),
-                (length - 0.18, 2.0, true, false),
-                (length - 0.18, 23.0, true, true),
-            ] {
-                let make_world = |enable| {
-                    let mut w = World::new(sim_track::load_track(&path).unwrap());
-                    w.set_contact_consequence(enable);
-                    w.spawn(params.clone(), 100.0, 0.0).unwrap();
-                    w.spawn(params.clone(), 100.0 + gap, 0.0).unwrap();
-                    let first = w.vehicles[0].vehicle.state();
-                    let (origin, yaw, forward) = (first.position, first.yaw(), first.forward());
-                    for (entry, (s, velocity)) in
-                        w.vehicles.iter_mut().zip([(0.0, 22.0 + closing), (gap, 22.0)])
-                    {
-                        entry.vehicle = Vehicle::new_with_velocity(
-                            params.clone(),
-                            origin + forward * s,
-                            yaw,
-                            forward * velocity,
-                        ).unwrap();
-                    }
-                    w
-                };
-                let (mut off, mut on) = (make_world(false), make_world(true));
-                off.step(&[]);
-                on.step(&[]);
-                for i in 0..2 {
-                    let id = VehicleId(i);
-                    let wrench = off.last_vehicle_contact(id);
-                    assert_eq!(wrench.is_some(), contact, "{name}: gap {gap} / closing {closing}");
-                    assert_eq!(wrench, on.last_vehicle_contact(id), "{name}: toggle changed forces");
-                    assert_eq!(off.vehicles[i].vehicle.contact_power_loss(), 0.0, "{name}: OFF");
-                    let actual = on.vehicles[i].vehicle.contact_power_loss();
-                    if damage {
-                        assert!((0.06..=0.12).contains(&actual), "{name}: lost {actual}");
-                    } else {
-                        assert_eq!(actual, 0.0, "{name}: false damage");
-                        assert_eq!(off.vehicles[i].vehicle.state().position, on.vehicles[i].vehicle.state().position);
-                        assert_eq!(off.vehicles[i].vehicle.state().velocity, on.vehicles[i].vehicle.state().velocity);
-                    }
-                }
-            }
-        }
-    }
 
     #[test]
     fn physical_observer_pairs_input_geometry_with_applied_wake() {

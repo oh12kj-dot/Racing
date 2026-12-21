@@ -156,44 +156,6 @@ struct CandidateGeom {
     t_pred: f64,
 }
 
-/// Would this *new* offset finish with the car wholly back on the main side of an
-/// already separated pit-entry strip, although its planned pit line fits? Do not
-/// extrapolate past the end of the proposed transition or across the pit speed line.
-fn detour_misses_pit_entry(
-    ctx: &HazardContext<'_>,
-    s: f64,
-    speed: f64,
-    reaction: f64,
-    target: f64,
-) -> bool {
-    if ctx.trajectory.kind() != sim_line::TrajectoryKind::PitIn {
-        return false;
-    }
-    let Some(pit) = ctx.track.pit_lane() else { return false };
-    let current = ctx.committed_offset.map_or(0.0, |p| p.target());
-    let span = offset_transition_length(target - current, speed, reaction, ctx.envelope);
-    let end = ctx.track.wrap_s(s + span);
-    if ctx.track.signed_delta_s(pit.entry_start_s, end) < 0.0
-        || ctx.track.signed_delta_s(end, pit.limit_start_s) < 0.0
-    {
-        return false;
-    }
-    let Some(centre) = pit.road_center_t(end, ctx.track.length()) else { return false };
-    let side = centre.signum();
-    let road = ctx.track.frame_at(end);
-    let track_edge = if side > 0.0 { road.width_left } else { road.width_right };
-    let inner = centre.abs() - pit.lane_half_width;
-    let (_, half_width) = projected_half_extents(
-        ctx.ego_half_length, ctx.ego_half_width, ctx.trajectory.heading_offset_at(end),
-    );
-    let nominal = ctx.trajectory.t_at(end);
-    // The strip and racing surface must be distinct here. If the default line itself
-    // fails the full-body test, leave this ambiguous situation to the existing planner.
-    inner > track_edge
-        && (nominal + ctx.scenario_offset - centre).abs() + half_width <= pit.lane_half_width
-        && side * (nominal + target) + half_width < inner
-}
-
 fn candidate_geom(
     c: &PerceivedCar,
     perceived_s: f64,
@@ -499,6 +461,7 @@ pub(crate) fn time_gap(model: &DriverModel) -> f64 {
 }
 
 /// Decision 層の状態機械。
+#[derive(Clone, Debug, PartialEq)]
 pub struct Decision {
     mode: DriverMode,
     ticks_in_mode: u64,
@@ -706,30 +669,6 @@ impl Decision {
                                     view,
                                 )
                             };
-                            // Holding an earlier emergency watch does not itself authorize a
-                            // new detour off the pit road around a separated car pulling away. Only
-                            // recheck first acquisition; keep existing escape paths, flags,
-                            // and longitudinal safety decisions unchanged.
-                            let lt = lt.filter(|target| {
-                                if !ctx.pit_queue
-                                    || flagged(ctx.hazards, c.id)
-                                    || bumper_gap(&c, ctx.ego_half_length) <= 0.0
-                                    || c.s_dot <= v_self
-                                    || !detour_misses_pit_entry(
-                                        ctx, perceived.s, v_self, model.reaction_time, *target,
-                                    )
-                                {
-                                    return true;
-                                }
-                                let g = candidate_geom(&c, perceived.s, v_self, ctx);
-                                // Entry and continued danger use different evidence. A live
-                                // hold, or another independently qualified hazard, is not stale.
-                                entry_qualifies(&c, &g, v_self, &entry_path, interaction, ctx)
-                                    || hold_qualifies(&c, &g, v_self, &return_path, interaction, ctx)
-                                    || find_best_entry_candidate(
-                                        view, perceived.s, v_self, &entry_path, interaction, ctx,
-                                    ).is_some()
-                            });
                             if let Some(l) = &mut self.latch {
                                 l.lateral_target = lt;
                             }

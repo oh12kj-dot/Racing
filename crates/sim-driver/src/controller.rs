@@ -218,6 +218,7 @@ fn longitudinal_demand(mode: LongMode, e: f64) -> (f64, f64) {
 
 /// Live only through the first upshift. A stalled rejoin, pit release or
 /// later first-gear hairpin must not re-arm a grid launch.
+#[derive(Clone)]
 struct StandingStart {
     torque_curve: Vec<[f64; 2]>,
     idle_rpm: f64,
@@ -246,7 +247,9 @@ impl StandingStart {
 }
 
 /// Controller 層の状態。
+#[derive(Clone)]
 pub struct Controller {
+    pub(crate) qa_trace_lateral: Option<u64>,
     /// Overtaking v3 A1 (`docs/overtaking-v3-step4.md`): the tyre-saving level 0..1 of this tick
     /// (tyre management times how hot the tyres run). 0 is bitwise the previous controller.
     tyre_save: f64,
@@ -360,6 +363,12 @@ fn formula_alignment_tangent_keeps_rack_headroom() {
 }
 
 impl Controller {
+    /// Native control memory for the disabled fallback QA adapter, not a
+    /// physical brake-pressure measurement.
+    pub(crate) fn fallback_test_actuator_state(&self)->(f64,f64,f64) {
+        (self.prev_throttle,self.prev_brake,lerp(3.0,8.0,self.precision))
+    }
+
     /// Overtaking v3 A1: the tyre-saving level for the next update (0..1).
     /// Overtaking v3 S2 (`docs/overtaking-v3-s2.md`): the car follows its line by the measured
     /// steady handling; `None` is the previous lateral laws, bitwise.
@@ -420,6 +429,7 @@ impl Controller {
             cornering_skill: model.cornering_skill.clamp(0.0, 1.0),
             braking_skill: model.braking_skill.clamp(0.0, 1.0),
             consistency: model.consistency.clamp(0.0, 1.0),
+            qa_trace_lateral: None,
             prev_steer: 0.0,
             steer_filt: 0.0,
             steer_noise: 0.0,
@@ -718,6 +728,9 @@ impl Controller {
         let max_steer_rate = max_steer_rate_per_s(self.precision); // [1/s]
         let steer_tau = steer_tau_s(self.precision); // [s]
         let rate_limited = move_towards(self.prev_steer, steer_raw, max_steer_rate * SIM_DT);
+        if let Some(epoch)=self.qa_trace_lateral {
+            eprintln!("track-native tick={epoch} s_stab={:.6} s_ff={s_ff:.6} k_ff={kappa_ff:.9} ff={delta_ff:.9} target={delta_target:.9} he={he_stab:.9} yaw_want={desired_yaw_rate:.9} yaw_err={r_err:.9} beta_gate={cs_gate:.6} cs={delta_cs:.9} steer_prev={:.9} steer_raw={steer_raw:.9} steer_rate={rate_limited:.9} max_rate={max_steer_rate:.9} steer_tau={steer_tau:.9}",stabilise.s,self.prev_steer);
+        }
         self.steer_filt = approach_exponential(self.steer_filt, rate_limited, steer_tau, SIM_DT);
         let steer = self.steer_filt;
         // Cβ（TASK-4-7c 裁定2・裁定6）: レート制限器自身の出力をその状態へ戻す。

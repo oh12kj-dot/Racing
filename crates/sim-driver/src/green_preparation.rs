@@ -36,7 +36,7 @@ struct Matching {
     last: u64,
     entry: f64,
 }
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct GreenPreparation {
     pub enabled: bool,
     pub wet_return_room: bool,
