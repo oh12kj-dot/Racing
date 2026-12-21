@@ -452,6 +452,10 @@ pub struct Planner {
     /// APP1 S8: the start-phase yield speed [m/s] (`v_target <= cap`; `None` is no yield).
     start_yield_cap: Option<f64>,
     start_yield_coast: bool,
+    qa_joint_pace: Option<crate::joint_qa::JointPace>,
+    qa_joint_cap: Option<f64>,
+    qa_hold: Option<crate::joint_qa::JointPace>,
+    qa_hold_cap: Option<f64>,
     /// 横経路の状態（TASK-4-4・TASK-4-8 B2-1）。`None` は逐語の基準線追従。
     /// `Some(LateralPath::Offset(_))` は従来の `Option<OffsetPath>` と同一に扱う。
     lateral: Option<LateralPath>,
@@ -568,6 +572,22 @@ impl Planner {
     }
 
     /// Stage the observed clearance and destination as a single decision.
+    pub(crate) fn has_qa_joint(&self)->bool { self.qa_joint_pace.is_some() }
+    pub(crate) fn use_qa_joint(&mut self,p:LanePath,pace:crate::joint_qa::JointPace) {
+        self.lateral=Some(LateralPath::Lane(p));
+        self.qa_joint_pace=Some(pace);
+    }
+    pub(crate) fn refresh_qa_joint(&mut self,track:&Track,s:f64,tick:u64) {
+        self.qa_joint_cap=if matches!(&self.lateral,Some(LateralPath::Lane(l)) if l.merge.is_none()) {self.qa_joint_pace.and_then(|q|q.cap(track,s,tick))} else {None};
+    }
+
+    pub(crate) fn qa_hold(&self)->Option<crate::joint_qa::JointPace> {self.qa_hold}
+    pub(crate) fn use_qa_hold(&mut self,path:LanePath,pace:crate::joint_qa::JointPace) {
+        self.lateral=Some(LateralPath::Lane(path));
+        self.qa_hold=Some(pace);
+    }
+    pub(crate) fn set_qa_hold_cap(&mut self,cap:Option<f64>) {self.qa_hold_cap=cap;}
+
     pub(crate) fn set_lane_release(&mut self, target: Option<f64>) {
         self.lane_release = target;
     }
@@ -1283,6 +1303,8 @@ impl Planner {
         if let Some(cap) = self.start_yield_cap {
             v_target = v_target.min(cap);
         }
+        if let Some(cap)=self.qa_joint_cap {v_target=v_target.min(cap);}
+        if let Some(cap)=self.qa_hold_cap {v_target=v_target.min(cap);}
         let safe_brake_decel = (v > interaction.v_safe).then_some(interaction.a_brake);
 
         // BlueFlag speed cap (B2 Amendment 4): an absolute speed. `None` does nothing

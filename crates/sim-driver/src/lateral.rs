@@ -294,6 +294,51 @@ impl LanePath {
         LanePath { s0, t_lane, length: track.length(), lapped: false, paired_start, extended: false, samples, gs, merge: None }
     }
 
+    pub(crate) fn joint_qapath(mut self,track:&Track,entry:f64,span:f64)->Self {
+        for k in 0..LANE_SAMPLES {
+            let s=track.wrap_s(self.s0+k as f64*LANE_DS_M);
+            if let Some(ideal)=crate::joint_qa::design(s,self.t_lane>0.0) {
+                let prev=self.gs[k]+self.samples[k];
+                let head=crate::joint_qa::blend((s-entry)/span);
+                // Restore the stock fallback guide before the second braking sequence.
+                let tail=1.0-crate::joint_qa::blend((s-645.0)/100.0);
+                self.gs[k]+=(ideal-prev)*head*tail;
+            }
+        }
+        self
+    }
+
+    /// Isolated QA overlay: carry a fixed inside reserve, not a moving side target.
+    /// Geometry in the reaction prefix is left bit-identical.
+    pub(crate) fn qa_safe_hold(mut self, track:&Track, first:f64, s:f64, span:f64,
+        shift:f64, width:f64)->Self {
+        let x=self.x(track,s);
+        let begin=(( (x+first) / LANE_DS_M).ceil()+2.0)*LANE_DS_M;
+        let mut delta=[0.0; LANE_SAMPLES];
+        let mut desired=[0.0; LANE_SAMPLES];
+        for i in 0..LANE_SAMPLES {
+            let at=i as f64*LANE_DS_M;
+            let weight=crate::joint_qa::blend((at-begin)/span);
+            let raw=self.gs[i]+self.samples[i]+weight*shift;
+            let fr=track.frame_at(track.wrap_s(self.s0+at));
+            let reserve=width+0.62;
+            let lo=reserve-fr.width_right;
+            let hi=fr.width_left-reserve;
+            let y=if lo<=hi {raw.clamp(lo,hi)} else {(lo+hi)*0.5};
+            desired[i]=weight*shift;
+            delta[i]=weight*(y-raw);
+        }
+        for i in 2..LANE_SAMPLES-2 {
+            let smooth=(delta[i-2]+2.0*delta[i-1]+3.0*delta[i]
+                +2.0*delta[i+1]+delta[i+2])/9.0;
+            let u=(i as f64*LANE_DS_M-begin)/span;
+            self.gs[i]+=desired[i]+crate::joint_qa::blend(u)*smooth;
+        }
+        // Even if the stock window later opens, independently sweep the return.
+        self.extended=true;
+        self
+    }
+
     pub(crate) fn paired_hold(&self, track: &Track, s: f64) -> bool {
         self.paired_start
             && self.merge.is_none()

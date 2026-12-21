@@ -2735,6 +2735,14 @@ impl EngagementMachine {
     /// attack line. `true` when the engagement may release its target now.
     fn checked_return(&mut self, i: &EngagementInput<'_>, env: &AttackEnv<'_>) -> bool {
         self.return_decision = "-";
+        static QA_RETURN: std::sync::OnceLock<Vec<(u32,u64,u64)>> = std::sync::OnceLock::new();
+        let qa_id=i.view.snapshot().ego_id()+1;
+        let qa=QA_RETURN.get_or_init(||std::env::var("ROAD_QA_RETURN").unwrap_or_default()
+            .split(';').filter_map(|q|{
+                let mut p=q.split(':');
+                Some((p.next()?.parse().ok()?,p.next()?.parse().ok()?,p.next()?.parse().ok()?))
+            }).collect()).iter().any(|(id,lo,hi)| qa_id==*id && (*lo..=*hi).contains(&i.tick))
+            && i.tick%3==0;
         let track = i.track;
         let s = track.wrap_s(i.perceived.s);
         let v = i.perceived.speed.max(0.0);
@@ -2743,7 +2751,37 @@ impl EngagementMachine {
             None => return true,
             Some((_, p)) if p.is_complete(track, s) => p.target(),
             // A path is still moving: the Planner would ignore a new target.
-            Some(_) => {
+            Some((owner,p)) => {
+                if qa {
+                    let path_y=|s:f64| env.trajectory.t_at(s)+p.dt(track,s);
+                    let err=i.perceived.t-path_y(s);
+                    let mut paint=f64::INFINITY;
+                    let mut kerb=f64::INFINITY;
+                    let mut lat_load=0.0_f64;
+                    let mut first_bad=f64::INFINITY;
+                    for j in 0..=30 {
+                        let ds=j as f64*1.6;
+                        let at=track.wrap_s(s+ds);
+                        let y=path_y(at)+err.max(-1.0).min(1.0)*(1.0-ds/40.0).max(0.0);
+                        let frame=track.frame_at(at);
+                        let yaw=(env.trajectory.heading_offset_at(at).dtan()+p.dt1(track,at)).datan();
+                        let (length,width)=projected_half_extents(env.ego_half_length,env.ego_half_width,yaw);
+                        for x in [-length,0.0,length] {
+                            let z=track.wrap_s(at+x);
+                            let fr=track.frame_at(z);
+                            let (right,left)=env.corridor.limit_bounds(z);
+                            let pp=(fr.width_left-y).min(fr.width_right+y)-width;
+                            let kp=(left-y).min(y-right)-width;
+                            paint=paint.min(pp);kerb=kerb.min(kp);
+                            if pp<0.0 {first_bad=first_bad.min(ds);}
+                        }
+                        let k=p.kappa_path(track,env.trajectory,at);
+                        let a=env.envelope.max_lat_accel(v,frame.banking,1.0,k.signum()).max(1.0);
+                        lat_load=lat_load.max(v*v*k.abs()/a);
+                    }
+                    eprintln!("ROADRET,motion,{},{qa_id},{s:.4},{v:.4},{:?},{:.4},{:.4},{:.5},{paint:.5},{kerb:.5},{lat_load:.5},{first_bad:.3}",
+                        i.tick,owner,p.start_s(),p.span(),p.target());
+                }
                 self.return_decision = "path_in_motion";
                 return false;
             }
@@ -2790,12 +2828,37 @@ impl EngagementMachine {
             ) {
                 "geometry"
             } else if !traffic_ok(ctx, &snapshot, &path, s, v, length, env.reaction_time) {
+                if qa {
+                    use crate::traffic_gate::{check_traffic,TrafficQuery,TrafficReason};
+                    let start=track.wrap_s(s+v*age);
+                    let lateral=crate::lateral::LateralPath::Offset(path);
+                    let q=TrafficQuery {snapshot:&snapshot,path:&lateral,start_s:start,length,
+                        speed:v,reaction_time:env.reaction_time,passer:None};
+                    let result=check_traffic(ctx,&q);
+                    if let (TrafficReason::Conflict {car},Some(t))=(result.reason,result.conflict_time) {
+                        if let Some(peer)=snapshot.cars().iter().find(|p|p.id==car) {
+                            let ego_s=track.wrap_s(start+v*t);
+                            let ego_y=env.trajectory.t_at(ego_s)+lateral.dt(track,ego_s);
+                            let peer_s=track.wrap_s(peer.s+peer.s_dot*(age+t));
+                            let peer_y=peer.t+peer.t_dot*(age+t);
+                            let ego_yaw=(env.trajectory.heading_offset_at(ego_s).dtan()+lateral.dt1(track,ego_s)).datan();
+                            let (el,ew)=projected_half_extents(env.ego_half_length,env.ego_half_width,ego_yaw);
+                            let (pl,pw)=projected_half_extents(peer.half_length,peer.half_width,peer.yaw_rel);
+                            eprintln!("ROADRET,T,{},{qa_id},{s:.4},{v:.4},{q_hold:.5},{:.4},{t:.4},{:.4},{},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4}",
+                                i.tick,result.tau,l_ret,car+1,track.signed_delta_s(ego_s,peer_s),peer_y-ego_y,
+                                el+pl,ew+pw,result.uncertainty_s,result.uncertainty_t);
+                        }
+                    } else {eprintln!("ROADRET,TOTHER,{},{qa_id},{s:.4},{v:.4},{result:?}",i.tick);}
+                }
                 "traffic"
             } else {
                 "-"
             }
         });
         self.return_decision = reason;
+        if qa {
+            eprintln!("ROADRET,base,{},{qa_id},{s:.4},{v:.4},{q_hold:.5},{l_ret:.4},{reason},{}",i.tick,snapshot.cars().len());
+        }
         reason == "-"
     }
 

@@ -349,6 +349,24 @@ impl EngagementMachine {
         else {
             return;
         };
+        static QA_RELPACE: std::sync::OnceLock<Vec<(u32,u64,u64)>>=std::sync::OnceLock::new();
+        let qa_id=i.view.snapshot().ego_id()+1;
+        let qa=QA_RELPACE.get_or_init(||std::env::var("ROAD_QA_RELEASE").unwrap_or_default()
+            .split(';').filter_map(|q|{
+                let mut p=q.split(':');
+                Some((p.next()?.parse().ok()?,p.next()?.parse().ok()?,p.next()?.parse().ok()?))
+            }).collect()).iter().any(|(id,lo,hi)|qa_id==*id && (*lo..=*hi).contains(&i.tick))
+            && i.tick%3==0;
+        if qa {
+            let (pl,pw)=projected_half_extents(peer.half_length,peer.half_width,peer.yaw_rel);
+            let yaw=p.heading_error+env.trajectory.heading_offset_at(p.s);
+            let (el,ew)=projected_half_extents(env.ego_half_length,env.ego_half_width,yaw);
+            let free=(frame.width_left-p.t).min(frame.width_right+p.t)-ew;
+            let ds=peer_ds.abs()-el-pl;
+            let dy=(peer.t-p.t).abs()-ew-pw;
+            eprintln!("ROADREL,{},{qa_id},{since},{},{},{:.4},{v:.4},{offset:.5},{peer_ds:.4},{:.4},{:.4},{:.4},{ds:.4},{dy:.4},{free:.4},{:.4},{fresh},{:?},{}",
+                i.tick,opponent+1,peer.id+1,p.s,peer.t-p.t,peer.s_dot,peer.t_dot,env.tau,i.mode,self.return_decision);
+        }
         let prior = self.rear_proof.take().filter(|proof| {
             proof.last + 1 == i.tick && proof.since == since && proof.peer == peer.id
         });

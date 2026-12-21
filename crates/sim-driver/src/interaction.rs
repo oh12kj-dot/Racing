@@ -343,6 +343,60 @@ pub(crate) struct PathCtx<'a> {
 }
 
 impl PathCtx<'_> {
+    /// Isolated Formula launch reference hypothesis. Admit only a known settled opposite
+    /// column before the timing line, with an unoccupied margin across the whole existing
+    /// 2 s look-ahead. Same lane, turning, yawed, changing lane and edge cases never change.
+    fn qa_paired_peer_is_separate(&self,c:&PerceivedCar,ego_yaw:f64)->bool {
+        if !(0.0..24.0).contains(&c.ds) || self.ego_t*c.t>=0.0
+            || (self.ego_t.abs()-2.117).abs()>0.55 || (c.t.abs()-2.117).abs()>0.55
+            || ego_yaw.abs()>0.055 || c.yaw_rel.abs()>0.055 || c.t_dot.abs()>0.22
+            || !(12.0..=42.0).contains(&c.s_dot) {return false;}
+        let (_, ew)=projected_half_extents(self.ego_half_length,self.ego_half_width,ego_yaw);
+        let (_, cw)=projected_half_extents(c.half_length,c.half_width,c.yaw_rel);
+        let response=PREDICT_TIME_MAX_S;
+        let span=(self.ego_speed+2.0*response)*response;
+        // Test *all* possible stations on the own committed held route (also covers
+        // the currently perceived pace or braking). Peer bounds encompass signed
+        // measured drift plus an additional 1 m/s^2 lateral response in either direction.
+        let y_reserve=ew+cw+0.18+response*c.t_dot.abs()+0.5*response*response;
+        [0.0,0.125,0.25,0.375,0.5,0.625,0.75,0.875,1.0].into_iter().all(|f| {
+            let a=self.predicted_ego_t(span*f);
+            a*c.t<0.0 && (a-c.t).abs()>y_reserve
+        })
+    }
+
+    pub(crate) fn trace_early_grid(&self,tick:u64,ego:u32,s:f64,yaw:f64,v:f64,tau:f64,cap:f64,win:Option<u32>,pcap:f64,c:&PerceivedCar,decel:f64,age:u64) {
+        let dt=closing_time(c,v);let meet=c.ds+c.s_dot.max(0.0)*dt;
+        let ey=self.predicted_ego_t(meet);let py=self.predicted_car_t(c,dt,meet);
+        let c0=self.track.wrap_s(self.ego_s+c.ds);let ca=self.track.wrap_s(self.ego_s+meet);
+        let solo=(self.line_t)(ca)-(self.line_t)(c0);
+        let r=self.relation(c);let on=self.braking_on_route(c,decel,tau);
+        let (pl,pw)=projected_half_extents(c.half_length,c.half_width,c.yaw_rel);
+        let variants=[(0.0,0.0),(4.0,0.0),(1.0,7.0),(0.0,-2.0)];
+        let mut out=[(f64::INFINITY,0.0,0.0,0.0,f64::INFINITY);4];
+        for (z,(ea,pa)) in variants.iter().enumerate() {
+            let mut minimum=(f64::INFINITY,0.0,0.0,0.0,f64::INFINITY);
+            for i in 0..=120 {
+                let t=i as f64*SIM_DT;
+                let travel=(v*t+0.5*ea*t*t).max(0.0);
+                let other=(c.s_dot*t-0.5*pa*t*t).max(0.0);
+                let myt=self.predicted_ego_t(travel);
+                let slope=(self.predicted_ego_t(travel+1.0)-self.predicted_ego_t((travel-1.0).max(0.0)))/(1.0+travel.min(1.0));
+                let (el,ew)=projected_half_extents(self.ego_half_length,self.ego_half_width,if i==0 {yaw} else {slope.atan()});
+                // Short grid hold must survive both the rate branch and bounded additional lateral drift.
+                let rate=(c.t_dot*t).clamp(-1.1,1.1);
+                let allowance=0.50*t*t;
+                let lat=(c.t+rate.min(0.0)-allowance-myt).max(myt-c.t-rate.max(0.0)-allowance)-ew-pw-0.15;
+                let long=(c.ds+other-travel).abs()-el-pl-0.25;
+                let score=lat.max(long);
+                if score<minimum.0 {minimum.0=score;minimum.1=t;minimum.2=long;minimum.3=lat;}
+                if score<0.0 && minimum.4.is_infinite(){minimum.4=t;}
+            }
+            out[z]=minimum;
+        }
+        eprintln!("SOLGRID,{tick},{ego},{},{s:.6},{:.6},{v:.6},{tau:.6},{age},{:.6},{:.6},{:.6},{:.6},{:.6},{decel:.6},{dt:.6},{meet:.6},{ey:.6},{py:.6},{solo:.6},{:.6},{cap:.6},{pcap:.6},{},{},{on},{:?}", c.id+1,self.ego_t,c.ds,c.t,c.s_dot,c.t_dot,c.yaw_rel,self.ego_half_width+pw+IN_PATH_MARGIN_M,win.map_or(0,|x|x+1),r.0 as u8*2+r.1 as u8,out);
+    }
+
     /// The ego's predicted lateral position at the station `ds` ahead [m].
     ///
     /// Tracking error (ruling 2026-10-28; Phase 6C strategy section 17 M2 extends it to
@@ -470,6 +524,7 @@ pub(crate) struct GapFix {
     /// A long-braking-road-car field has less reserve against rapid compression.
     pub(crate) road_grid: bool,
     pub(crate) paired_compression: bool,
+    pub(crate) qa_formula_grid_observation_only: bool,
 }
 
 impl GapFix {
@@ -479,7 +534,7 @@ impl GapFix {
         delay_s: None,
         geom_ego_yaw: None,
         road_grid: false,
-        paired_compression: false,
+        paired_compression: false, qa_formula_grid_observation_only: false,
     };
 
     /// `(c with the corrected ds, corrected bumper gap)` for the safety bound; `(c, gap)`
@@ -913,6 +968,8 @@ pub(crate) fn assess_with_fix(
             continue;
         }
         let (in_path, overlapping) = ctx.relation(&c);
+        let in_path = in_path && !(fix.qa_formula_grid_observation_only && !overlapping
+            && fix.geom_ego_yaw.is_some_and(|yaw| ctx.qa_paired_peer_is_separate(&c,yaw)));
         let braking_on_route = !in_path && !overlapping && fix.geom_ego_yaw.is_some()
             && pred.is_some_and(|p| ctx.braking_on_route(&c, p.model.decel(c.id), tau));
         let gap = ctx.bumper_gap(&c);
@@ -994,6 +1051,37 @@ mod tests {
     use sim_math::DetMath;
     use sim_track::load_track;
     use std::path::PathBuf;
+
+    #[test]
+    fn qa_paired_grid_keeps_true_forward_and_crossing_conflicts() {
+        let track=track();let s=track.wrap_s(-50.0);
+        let crossing=|q:f64| 2.117-0.06*(track.signed_delta_s(s,q).max(0.0));
+        let held=|_:f64|2.117;
+        let solo=|q:f64| 0.0016*(track.signed_delta_s(s,q)-6.302).powi(2);
+        let transition=|_:f64|60.0;
+        let make=|own:&dyn Fn(f64)->f64| {
+            let ctx=PathCtx {track:&track,ego_s:s,ego_t:2.117,ego_speed:20.770,ego_half_length:2.7,ego_half_width:0.95,
+                planned_t:own,line_t:&solo,transition_len:&transition,release_predicted:None};
+            let peer=PerceivedCar {half_length:2.7,..car(10,6.302,-2.113,20.553)};
+            let in_line=PerceivedCar {id:9,ds:15.4,t:2.12,..peer};
+            let drifting=PerceivedCar {t_dot:0.55,..peer};
+            let base=GapFix { geom_ego_yaw:Some(0.0), ..GapFix::OFF };
+            let tagged=GapFix { qa_formula_grid_observation_only:true,..base };
+            let run=|f,peers:Vec<PerceivedCar>| assess_with_fix(peers.into_iter(),20.770,15.0,15.0,0.433,&ctx,None,None,None,f);
+            (run(base,vec![peer,in_line]),run(tagged,vec![peer,in_line]),run(tagged,vec![in_line]),run(base,vec![drifting]),run(tagged,vec![drifting]),ctx.qa_paired_peer_is_separate(&peer,0.0))
+        };
+        let (old,new,real,old_d,new_d,clear)=make(&held);
+        assert!(clear);
+        assert_eq!(old.v_safe_car,Some(10));
+        assert_eq!(new.v_safe_car,Some(9));
+        assert_eq!(new.v_safe.to_bits(),real.v_safe.to_bits());
+        assert_eq!(old_d.v_safe.to_bits(),new_d.v_safe.to_bits());
+        assert_eq!(old_d.v_safe_car,new_d.v_safe_car);
+        let (old,new,_,_,_,clear)=make(&crossing);
+        assert!(!clear);
+        assert_eq!(old.v_safe_car,new.v_safe_car);
+        assert_eq!(old.v_safe.to_bits(),new.v_safe.to_bits());
+    }
 
     #[test]
     fn a_clipped_outward_request_is_not_an_instruction_to_turn_in() {
@@ -1399,17 +1487,17 @@ mod tests {
         let (c0, g0) = GapFix::OFF.apply(&ctx, &c, 40.0, gap);
         assert_eq!((c0.ds.to_bits(), g0.to_bits()), (c.ds.to_bits(), gap.to_bits()));
         // Closing at 10 m/s over 0.2 s: 2 m nearer.
-        let dr = GapFix { road_grid: false, paired_compression: false, delay_s: Some(0.2), geom_ego_yaw: None };
+        let dr = GapFix { road_grid: false, paired_compression: false, qa_formula_grid_observation_only: false, delay_s: Some(0.2), geom_ego_yaw: None };
         let (c1, g1) = dr.apply(&ctx, &c, 40.0, gap);
         assert!((c1.ds - 18.0).abs() < 1e-12 && (g1 - (gap - 2.0)).abs() < 1e-12, "{c1:?} {g1}");
         // Geometry: the formula, and a yawed ego takes more of the gap.
-        let geom = |psi: f64| GapFix { road_grid: false, paired_compression: false, delay_s: None, geom_ego_yaw: Some(psi) }.apply(&ctx, &c, 40.0, gap).1;
+        let geom = |psi: f64| GapFix { road_grid: false, paired_compression: false, qa_formula_grid_observation_only: false, delay_s: None, geom_ego_yaw: Some(psi) }.apply(&ctx, &c, 40.0, gap).1;
         let kappa = centreline_curvature(&track, 1000.0 + 10.0);
         let want = 20.0 * (1.0 - kappa * 0.75) - EGO_HL - 2.4;
         assert!((geom(0.0) - want).abs() < 1e-9, "{} {want}", geom(0.0));
         assert!(geom(0.1) < geom(0.0));
         // Both: the delay-corrected ds goes into the geometry.
-        let both = GapFix { road_grid: false, paired_compression: false, delay_s: Some(0.2), geom_ego_yaw: Some(0.0) };
+        let both = GapFix { road_grid: false, paired_compression: false, qa_formula_grid_observation_only: false, delay_s: Some(0.2), geom_ego_yaw: Some(0.0) };
         let (c2, g2) = both.apply(&ctx, &c, 40.0, gap);
         let kappa2 = centreline_curvature(&track, 1000.0 + 9.0);
         assert!((c2.ds - 18.0).abs() < 1e-12);

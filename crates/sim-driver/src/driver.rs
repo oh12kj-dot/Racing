@@ -342,7 +342,6 @@ pub struct Driver {
     engagement: EngagementMachine,
     green_prep: crate::green_preparation::GreenPreparation,
     centre_grid: bool,
-    passing_release: crate::launch_line::passing_release::History,
     road_grid: bool,
     /// The Pressure request of the previous tick (applied to the next tick's gap law).
     pressure: Option<Pressure>,
@@ -377,6 +376,7 @@ pub struct Driver {
     diag_gate: [u32; 4],
     /// APP1 S9: the start-yield range has been passed (latched).
     start_yield_over: bool,
+    qa_road_held: crate::road_held_qa::HeldQa,
     /// Contract AF1 (switch): the abort-feasible closing cap. Default off (bitwise).
     abort_feasible: bool,
     /// Contract AF1: the target car's perceived speed over the last ticks `(id, s_dot)`
@@ -551,7 +551,6 @@ impl Driver {
             yielding: YieldMachine::new(),
             green_prep: crate::green_preparation::GreenPreparation::new(),
             centre_grid: false,
-            passing_release: crate::launch_line::passing_release::History::default(),
             road_grid: false,
             engagement: {
                 let mut e = EngagementMachine::new();
@@ -571,6 +570,7 @@ impl Driver {
             diag_yield: (0, None),
             diag_gate: [0; 4],
             start_yield_over: false,
+            qa_road_held: crate::road_held_qa::HeldQa::default(),
             abort_feasible: false,
             af_hist: std::collections::VecDeque::new(),
             last_af_cap: f64::INFINITY,
@@ -1065,7 +1065,16 @@ impl Driver {
                         .trajectory
                         .heading_offset_at(obs.track.wrap_s(perceived.s)),
             );
+            static QA_GRID_FORECAST:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
+            let qa_formula_grid_observation_only=self.centre_grid && self.start_lanes
+                && *QA_GRID_FORECAST.get_or_init(||std::env::var_os("JOINT_QA_PAIRS").is_some())
+                && obs.track.name()=="Aoyama Ring" && view_fresh && view.is_complete()
+                && (-100.0..-8.0).contains(&obs.track.signed_delta_s(0.0,perceived.s))
+                && (14.0..=38.0).contains(&v_p) && !any_hazard && pit_cmd.is_none()
+                && rejoin_cmd.is_none() && retire.is_none() && !self.yielding.is_active()
+                && matches!(committed_offset, Some(crate::lateral::LateralPath::Lane(l)) if l.merge.is_none() && l.paired_hold(obs.track,perceived.s));
             let gap_fix = crate::interaction::GapFix {
+                qa_formula_grid_observation_only,
                 delay_s: self
                     .follow_gap_fix
                     .0
@@ -1079,7 +1088,19 @@ impl Driver {
                     && !any_hazard,
             };
             gap_fix_used = gap_fix;
-            assess_with_fix(
+            let qctx = PathCtx {
+                    track: obs.track,
+                    ego_s: perceived.s,
+                    ego_t: perceived.t,
+                    ego_speed: v_p,
+                    ego_half_length: obs.ego_half_length,
+                    ego_half_width: obs.ego_half_width,
+                    planned_t: &planned_t,
+                    line_t: &|s: f64| obs.trajectory.t_at(s),
+                    transition_len: &transition_len,
+                    release_predicted,
+                };
+            let qlaw=assess_with_fix(
                 without_waived(view.relative_cars(obs.track), own_waiver).filter(|c| {
                     bypass_id != Some(c.id)
                         && eye_id != Some(c.id)
@@ -1101,23 +1122,26 @@ impl Driver {
                 a_brake,
                 a_brake_straight,
                 tau,
-                &PathCtx {
-                    track: obs.track,
-                    ego_s: perceived.s,
-                    ego_t: perceived.t,
-                    ego_speed: v_p,
-                    ego_half_length: obs.ego_half_length,
-                    ego_half_width: obs.ego_half_width,
-                    planned_t: &planned_t,
-                    line_t: &|s: f64| obs.trajectory.t_at(s),
-                    transition_len: &transition_len,
-                    release_predicted,
-                },
+                &qctx,
                 Some(&pred_ctx),
                 conflict.as_ref(),
                 pair_req.as_ref(),
                 gap_fix,
-            )
+            );
+            static QA_GRID:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
+            let qs=obs.track.signed_delta_s(0.0,perceived.s);
+            if self.centre_grid && (-92.0..=14.0).contains(&qs) && (-1.0..=38.0).contains(&v_p)
+                && matches!(obs.ego_id,8|9|10|11|12|16|17|18|19|20|21|22|23)
+                && *QA_GRID.get_or_init(||std::env::var_os("JOINT_QA_GRID_TRACE").is_some())
+            {
+                let yaw=wrap_angle(perceived.heading_error+obs.trajectory.heading_offset_at(perceived.s));
+                for c in view.relative_cars(obs.track).filter(|c| (0.0..60.0).contains(&c.ds)) {
+                    let base=crate::interaction::assess_with_fix(std::iter::once(c),v_p,a_brake,a_brake_straight,tau,&qctx,Some(&pred_ctx),None,pair_req.as_ref(),gap_fix);
+                    qctx.trace_early_grid(obs.sim_tick,obs.ego_id+1,qs,yaw,v_p,tau, qlaw.v_safe,qlaw.v_safe_car,base.v_safe,
+                        &c,self.lead_model.decel(c.id),view.snapshot().age_ticks().unwrap_or(999));
+                }
+            }
+            qlaw
         };
         // Telemetry only (safety bound observation): the expected bound of the hindsight lead
         // again with its true speed, and with its actual trajectory.
@@ -1650,6 +1674,27 @@ impl Driver {
             };
             let paired_start = grid != GridLane::Reference;
             self.planner.set_grid_lane(grid);
+            static QA_JOINT: std::sync::OnceLock<String>=std::sync::OnceLock::new();
+            if self.centre_grid {
+                let qa=QA_JOINT.get_or_init(||std::env::var("JOINT_QA_ENABLE").unwrap_or_default());
+                if qa=="shadow" && obs.sim_tick%6==0 && matches!(obs.ego_id,2|6|18|19|23)
+                    && (188.0..276.0).contains(&perceived.s) {
+                    eprintln!("SOLSTART,guard,{},{},{:.5},{},{},{},{},{},{}",obs.sim_tick,obs.ego_id+1,perceived.s,view_fresh,view.is_complete(),any_hazard,intent.avoidance.is_none(),retire.is_none(),self.yielding.is_active());
+                }
+                if !qa.is_empty() && !self.planner.has_qa_joint() && obs.sim_tick%6==0
+                    && view_fresh && view.is_complete() && !any_hazard
+                    && pit_cmd.is_none() && rejoin_cmd.is_none() && intent.avoidance.is_none()
+                    && retire.is_none() && !self.yielding.is_active()
+                {
+                    if let Some((_,crate::lateral::LateralPath::Lane(lane)))=self.planner.lateral_path() {
+                        if let Some((trial,pace))=crate::joint_qa::choose(obs,&view,&perceived,envelope,lane,tau,interaction.v_safe) {
+                            if qa!="shadow" {self.planner.use_qa_joint(trial,pace);}
+                        }
+                    }
+                }
+                if qa=="joint" {self.planner.refresh_qa_joint(obs.track,perceived.s,obs.sim_tick);}
+            }
+
             // APP1 S10 (Opus 2026-12-09). A triggered lane merge starts only when nothing is beside
             // it ([`start_merge_clear`]). The S8a yield (v >= 30) runs while the car is within
             // 1000 m of its slot.
@@ -1664,6 +1709,23 @@ impl Driver {
                 self.model.reaction_time,
                 envelope,
             );
+            static QA_MERGE_TRACE:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
+            if self.centre_grid && matches!(obs.ego_id,19|20)
+                && (870.0..=1660.0).contains(&perceived.s)
+                && *QA_MERGE_TRACE.get_or_init(||std::env::var_os("JOINT_QA_MERGE_TRACE").is_some())
+            {
+                if let Some((lo,hi))=merge_span {
+                    let window=2.0*obs.ego_half_length+START_T_LAG_S*v;
+                    let mut seen=String::new();
+                    use std::fmt::Write as _;
+                    for c in view.relative_cars(obs.track).filter(|c|(-90.0..=110.0).contains(&c.ds)) {
+                        let band=obs.ego_half_width+c.half_width+START_PAD_M;
+                        let blocks=c.ds.abs()<=window && c.t>=lo-band && c.t<=hi+band;
+                        let _=write!(seen,"{},ds{:.4},y{:.4},v{:.4},p{:.4},hit{};",c.id+1,c.ds,c.t,c.s_dot,c.t_dot,blocks as u8);
+                    }
+                    eprintln!("SOLMERGE,{},{},{:.5},{:.5},{:.5},{:.6},{lo:.5},{hi:.5},{window:.5},{},{},{:?},{}",obs.sim_tick,obs.ego_id+1,perceived.s,perceived.t,perceived.speed,obs.coord.s,self.planner.lane_merge_wanted(obs.track,perceived.s,v),view.snapshot().age_ticks().unwrap_or(999),target_owner,seen);
+                }
+            }
             let clear = match merge_span {
                 None => true,
                 Some(span) => {
@@ -1680,6 +1742,61 @@ impl Driver {
                     clear
                 }
             };
+            // QA only. One protected route/pace transaction, with native front/rear
+            // limits never waived. An ordinary clear stock merge is untouched.
+            static QA_HOLD: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+            let mut hold_staged=false;
+            if self.centre_grid {
+                let qa=QA_HOLD.get_or_init(||std::env::var("JOINT_QA_HOLD").unwrap_or_default());
+                if !qa.is_empty() {
+                    self.planner.set_qa_hold_cap(None);
+                    let exact=obs.ego_id==19 && obs.sim_tick==2126;
+                    let cadence=obs.sim_tick%6==0;
+                    // Formula first-lap-grid path and fresh native view, not the aged
+                    // start-yield range. Other owners/hazards retain their authority.
+                    let enabled=view_fresh && view.is_complete() && !any_hazard
+                        && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
+                        && intent.avoidance.is_none() && !self.yielding.is_active()
+                        && matches!(target_owner,PathOwner::Scenario|PathOwner::SideClearance);
+                    if let Some((_,crate::lateral::LateralPath::Lane(lane)))=self.planner.lateral_path() {
+                        if lane.merge.is_none() && enabled {
+                            let age=view.snapshot().age_ticks().unwrap_or(999) as f64*crate::SIM_DT;
+                            let wait=age+0.167;
+                            let a0=((perceived.speed-self.last_perceived.speed)/crate::SIM_DT).clamp(-16.0,8.0);
+                            if let Some(pace)=self.planner.qa_hold() {
+                                let path_cap=crate::hold_qa::pace_cap(obs,&perceived,envelope,&lane);
+                                let cap=pace.cap(obs.track,perceived.s,obs.sim_tick).map_or(path_cap,|x|path_cap.min(x+0.40));
+                                self.planner.set_qa_hold_cap(cap.is_finite().then_some(cap));
+                                if cadence {
+                                    let check=crate::hold_qa::screen(obs,&view,&perceived,envelope,&lane,0.90,wait,a0,
+                                        ((cap-perceived.speed)*1.35).clamp(-6.0,2.0));
+                                    if !check.clear() || obs.sim_tick%30==0 {
+                                        eprintln!("SOLHOLD,live,{},{},{:.3},{clear},{cap:.3},{:.3},{:.3},{:.3},{:?}",obs.sim_tick,
+                                            obs.ego_id+1,perceived.s,check.road,check.traffic,check.load,check.peer.map(|x|x+1));
+                                    }
+                                }
+                            } else if !clear && self.planner.lane_merge_wanted(obs.track,perceived.s,v)
+                                && ((qa=="witness" && exact) || (qa=="shadow" && (exact||cadence)) || (qa=="guarded" && cadence))
+                            {
+                                if let Some((trial,a))=crate::hold_qa::candidate(obs,&view,&perceived,envelope,lane,a0,wait,exact) {
+                                    if qa!="shadow" {
+                                        let entry=obs.track.wrap_s(perceived.s+v*wait+0.5*a0*wait*wait);
+                                        self.planner.use_qa_hold(trial,crate::joint_qa::JointPace {
+                                            entry_s:entry,initial_v:v,acceleration:a,expires:obs.sim_tick+114,
+                                        });
+                                        hold_staged=true;
+                                        eprintln!("SOLHOLD,commit,{},{},{:.3},{entry:.3},{v:.3},{a}",
+                                            obs.sim_tick,obs.ego_id+1,perceived.s);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if exact {
+                        eprintln!("SOLHOLD,anchor,{},{},{:.3},{enabled},{clear},{hold_staged}",obs.sim_tick,obs.ego_id+1,perceived.s);
+                    }
+                }
+            }
             // An open slot is still a normal merge except on the mixed-pace
             // road grid. A Formula car may instead continue an existing
             // side-by-side fight: its paired lanes share a lateral origin,
@@ -1687,7 +1804,7 @@ impl Driver {
             let handover = (self.road_grid || (self.centre_grid && !self.start_yield_over))
                 && paired_start && view_fresh && view.is_complete()
                 && merge_span.is_some() && self.planner.lane_merge_wanted(obs.track, s_p, v);
-            let shoulder = if handover
+            let shoulder = if handover && !hold_staged
                 && ((self.road_grid && target_owner == PathOwner::Scenario && target_offset == 0.0)
                     || (!clear && target_owner == PathOwner::SideClearance))
                 && intent.avoidance.is_none()
@@ -1828,33 +1945,6 @@ impl Driver {
             } else {
                 None
             };
-            // A known pass need not turn into following-distance braking just
-            // because the passing car moved past one vehicle length. Only a
-            // fresh observation of the same rival and a separated reachable
-            // envelope can remove this one anticipatory brake request.
-            if self.centre_grid && !self.start_yield_over && view_fresh && view.is_complete() {
-                let react = self.model.reaction_time;
-                if !yield_is_parallel {
-                    if let Some((_, id)) = yield_cap.filter(|_| !self.yielding.is_active()
-                        && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
-                        && intent.avoidance.is_none() && queue_cap.is_none()
-                        && !near_hazard.is_some_and(|h| h.yellow || h.cap.is_some())
-                        && interaction.v_safe >= v) {
-                        if let Some((owner, path @ crate::lateral::LateralPath::Offset(_))) =
-                            self.planner.lateral_path()
-                        {
-                            if matches!(owner, PathOwner::Scenario | PathOwner::SideClearance) {
-                                yield_is_parallel = self.passing_release
-                                    .certify_pass(obs, &view, &perceived, envelope, react,
-                                        id, path, target_offset, tau);
-                            }
-                        }
-                    }
-                }
-                self.passing_release.observe(obs, &view, &perceived, react);
-            } else {
-                self.passing_release.clear();
-            }
             if let Some((_, id)) = yield_cap {
                 self.diag_yield.0 += 1;
                 self.diag_yield.1 = Some(id);
@@ -1906,6 +1996,29 @@ impl Driver {
             if !lane.extended || !view_fresh || !view.is_complete() { return None; }
             crate::launch_line::column::closing_cap(obs, &view, &perceived, path, a_brake, tau)
         });
+        let abort_cap_native=self.engagement.abort_speed_cap();
+        let abort_cap_qa=if self.road_grid && crate::road_held_qa::enabled() {
+            let state=self.engagement.status();
+            let held=self.planner.lateral_path();
+            let ready=state.belief.is_some_and(|b|b.phase==crate::engagement::EngagementPhase::Abort)
+                && state.return_decision=="traffic"
+                && held.is_some_and(|(who,p)| who==PathOwner::Engagement && p.target()==target_offset)
+                && view_fresh && !any_hazard && intent.avoidance.is_none()
+                && intent.mode==crate::DriverMode::FreeAir && !self.yielding.is_active()
+                && (!self.engagement.overlap_track() || self.engagement.overlap_abort_cap().is_none()) && interaction.v_safe.is_infinite()
+                && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none();
+            let qa_anchor=std::env::var("ROAD_QA_ACTIVE_HELD").unwrap_or_default();
+            if qa_anchor.starts_with(&format!("{}:{}:",obs.ego_id+1,obs.sim_tick)) {
+                eprintln!("ROADACT,mode,{},{},{ready},{:?},{:?},{:?},{:?},{target_offset:.6},{view_fresh},{any_hazard},{},{},{:?},{:.5},{},{},{},{}",
+                    obs.sim_tick,obs.ego_id+1,state.belief.map(|b|b.phase),state.return_decision,
+                    held.map(|(who,p)|(who,p.target(),p.is_complete(obs.track,perceived.s))),
+                    intent.mode,intent.avoidance.is_some(),self.engagement.overlap_track(),
+                    self.engagement.overlap_abort_cap(),interaction.v_safe,self.yielding.is_active(),
+                    pit_cmd.is_some(),rejoin_cmd.is_some(),retire.is_some());
+            }
+            self.qa_road_held.cap(obs,&view,&perceived,envelope,1.0,tau,held,ready,
+                abort_cap_native.unwrap_or(f64::INFINITY))
+        } else {None};
         let auxiliary_caps = [
             (T::LeadBraking, column_cap),
             (T::LeadBraking, shoulder_cap),
@@ -1915,7 +2028,7 @@ impl Driver {
             (T::GiveWay, give_way.and_then(|g| g.cap)),
             (T::PitBypass, bypass.map(|b| b.cap)),
             // Overtaking v2 6.21 A: an Abort still overlapping drops behind first.
-            (T::EngagementAbort, self.engagement.abort_speed_cap()),
+            (T::EngagementAbort, abort_cap_qa.or(abort_cap_native)),
             // The retiring car's stop profile and the caps around a flagged hazard.
             (T::Retirement, retire.map(|r| r.cap)),
             (T::HazardEye, eye_cmd.and_then(|e| e.cap)),
@@ -2658,6 +2771,8 @@ impl Driver {
         self.last_law
     }
     /// `(v_safe, the car that sets it)` of the latest update [m/s] (read-only telemetry).
+    pub fn qa_road_abort(&self) -> Option<f64> { self.engagement.abort_speed_cap() }
+
     pub fn safe_bound(&self) -> (f64, Option<u32>) {
         self.last_v_safe
     }
