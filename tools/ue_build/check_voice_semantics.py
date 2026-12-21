@@ -32,7 +32,10 @@ def read(path, end):
         token = line.split(maxsplit=1)
         if not token or token[0] not in {"voice_cast", "voice_story", "voice_fact", "voice_filler", "voice_note", "voice_compose", "voice_vis",
                                          "voice_insert", "voice_bio", "voice_where", "voice_corner", "voice_yield", "voice_topic",
-                                         "voice_replay", "voice_replay_end", "voice_history_reset"}:
+                                         "voice_replay", "voice_replay_end", "voice_history_reset",
+                                         # docs/commentary/design-contract.md
+                                         "voice_topic_score", "voice_predict", "voice_storyline", "voice_project",
+                                         "voice_strategy", "voice_driver_of_day", "voice_heard_saved", "voice_silence"}:
             continue
         event = {k: float(v) if "." in v else int(v) for k, v in FIELDS.findall(line)}
         if token[0] == "voice_cast" and event.get("replay", 0):
@@ -81,7 +84,8 @@ def slot_seconds(slot):
 
 
 NUMBER_CUES = ("RadioNumPosition", "RadioNumGapAhead", "RadioNumGapBehind", "RadioNumGapAheadDown",
-               "RadioNumGapAheadUp", "RadioNumGapBehindDown", "RadioNumGapBehindUp")
+               "RadioNumGapAheadUp", "RadioNumGapBehindDown", "RadioNumGapBehindUp",
+               "RadioAskGapAhead")   # docs/commentary/design-contract.md: the driver asks, the number follows
 NO_REPLY = ("Box", "ServiceDone", "StoppedAhead", "Retired", "RadioAlongside", "RadioClear", "RadioLane",
             "RadioRejoin", "RadioDefend") + NUMBER_CUES
 SAFETY = ("StoppedAhead", "RadioAlongside", "RadioClear")
@@ -262,15 +266,15 @@ def match_metrics(clips):
 # Incident cue -> (note kind it must follow, seconds the note stays good for).
 INCIDENT_CUES = {"CastSpin": (1, 5), "CastMoment": (1, 5), "CastOffTrack": (0, 5), "CastOffTrackMinor": (0, 3),
                  "CastSlowCar": (2, 8), "CastRetired": (3, 15), "CastRetiredGravel": (3, 15)}
-HOT_GATED = ("LeadChangeHot", "CastPassFrontHot", "RaceFinishHot", "CastFinalLapHot")
+HOT_GATED = ("LeadChangeHot", "CastPassFrontHot", "RaceFinishHot", "CastFinalLapHot", "CastGapDownHot")
 QUIET_FILLS = ("CastGapChasing", "CastLeadingBy", "CastFastestRecap", "CastBigMover", "CastQuiet", "CastQuietWet",
                "CastQuietLate", "CastAskBattle", "CastAskLate", "CastRecapTime", "CastFromNation", "CastTeam",
                "CastStartedFrom", "CastAskTyres", "CastBio")
 # docs/commentary-common-gaps.md: fill spacing by race phase (0 early, 1 middle, 2 closing); traces without a
 # phase keep the old 40 s. Hot calls are 12 s apart in the closing phase, 20 s otherwise.
 FILL_SPACING = {0: 28, 1: 24, 2: 16}
-INSERT_RADIO = ("RadioPush", "RadioSave", "RadioTwoToGo", "RadioLastLap", "RadioPersonalBest")
-INSERT_FOLLOW = ("CastRadioPush", "CastRadioSave", "CastRadioLaps", "CastRadioBest")
+INSERT_RADIO = ("RadioPush", "RadioSave", "RadioTwoToGo", "RadioLastLap", "RadioPersonalBest", "Box")
+INSERT_FOLLOW = ("CastRadioPush", "CastRadioSave", "CastRadioLaps", "CastRadioBest", "CastRadioBox")
 CONTACT, YELLOW = 6, 7
 
 
@@ -356,8 +360,13 @@ def validate_broadcast(data, indices):
         if cue in HOT_GATED or cue == "CastSpin":
             last_hot = tick
         if cue in QUIET_FILLS and (cue != "CastLeadingBy" or e["slot"] >= 0):
-            spacing = FILL_SPACING.get(e.get("phase"), 40)
-            assert last_fill is None or tick - last_fill >= spacing * 60, ("quiet fills too close", e)
+            if e.get("scored", 0):
+                # docs/commentary/design-contract.md: scored topics have no fixed fill spacing; each starts at least
+                # 2 s after the line before it ended (the breath is 2.0-6.5 s).
+                assert previous is None or tick - clip_end(previous) >= 2 * 60 - 1, ("scored fill without a breath", e)
+            else:
+                spacing = FILL_SPACING.get(e.get("phase"), 40)
+                assert last_fill is None or tick - last_fill >= spacing * 60, ("quiet fills too close", e)
             last_fill = tick
         if 0 <= e.get("slot", -1) < 210:   # 210+ are place labels, checked by validate_where
             facts = [f for f in data["voice_compose"] if f["tick"] == tick]
@@ -448,6 +457,96 @@ def validate_topics(data, indices):
             # A wording may return only after the whole set has been heard and a long rest (240 s or more).
             assert key not in seen or e["tick"] - prev >= 240 * 60, ("topic wording repeated", e)
             seen.add(key)
+
+
+# docs/commentary/design-contract.md: the calls about one pair of cars, and the facts the memory must not repeat.
+PAIR_TALK = ("CastOnAirBattle", "CastGapChasing", "CastAskBattle", "CastGapDown", "CastGapUp", "CastProjectCatch",
+             "CastGapDownHot")
+
+
+def laps_to_catch(gap_now, gap_lap_ago, laps_left):
+    """Mirror of RaceCommentary::LapsToCatch (CommentaryMemory.h)."""
+    rate = gap_lap_ago - gap_now
+    if gap_now <= 0 or rate < .15:
+        return -1
+    whole = int(gap_now / rate + .999)
+    return whole if 2 <= whole <= 7 and whole <= laps_left else -1
+
+
+def gap_band(seconds):
+    return 0 if seconds < .5 else 1 if seconds < 1 else 2 if seconds < 2 else 3
+
+
+def validate_variety(data, indices):
+    """Stage 1 and 2 of the commentary variety contract, for traces whose calls carry scored=1."""
+    name = {v: k for k, v in indices.items()}
+    events = [e for e in data["voice_cast"] if e["mode"] == 2 and not e.get("replay", 0)]
+    if not any(e.get("scored", 0) for e in events):
+        return {}
+    facts = {}
+    for f in data["voice_compose"]:
+        facts.setdefault(f["tick"], f)
+    pair_said, gap_said = {}, {}
+    for e in events:
+        cue, tick = name[e["cue"]], e["tick"]
+        pair = frozenset((e.get("air_car", 0), e.get("air_car2", 0)))
+        if cue in PAIR_TALK and 0 not in pair and len(pair) == 2:
+            last = pair_said.get(pair)
+            assert last is None or tick - last >= 60 * 60, ("same pair talked about within 60 s", e)
+            pair_said[pair] = tick
+        if cue == "CastGapChasing" and tick in facts and 0 not in pair:
+            value = facts[tick]["value"]
+            before = gap_said.get(pair)
+            if before:
+                then, old = before
+                changed = abs(value - old) >= .3 - 1e-6 or gap_band(value) != gap_band(old) or tick - then >= 180 * 60
+                assert changed, ("the same gap said again unchanged", e)
+            gap_said[pair] = (tick, value)
+        if cue in ("CastGapChasing", "CastAskBattle", "CastGapDown", "CastGapUp", "CastProjectCatch", "CastGapDownHot") and 0 not in pair:
+            gap_said.setdefault(pair, (tick, facts[tick]["value"] if tick in facts else -1))
+    # Predictions: made once, judged later; the "right" and "wrong" lines follow their own judgement within 20 s.
+    made = [p for p in data["voice_predict"] if p["result"] == 2]
+    judged = [p for p in data["voice_predict"] if p["result"] in (1, -1)]
+    assert len(made) <= 2, ("more than two predictions", made)
+    for j in judged:
+        assert any(m["chaser"] == j["chaser"] and m["front"] == j["front"] and m["tick"] < j["tick"] for m in made), ("judged without a prediction", j)
+        if j["result"] == 1:
+            assert j["chaser_pos"] < j["front_pos"], ("right without the pass", j)
+        else:
+            assert j["tick"] >= j["due"] and j["chaser_pos"] == j["front_pos"] + 1, ("wrong too early or after they split", j)
+    for e in events:
+        cue = name[e["cue"]]
+        if cue in ("CastPredictRight", "CastPredictWrong"):
+            want = 1 if cue == "CastPredictRight" else -1
+            assert any(j["result"] == want and 0 <= e["tick"] - j["tick"] <= 20 * 60 for j in judged), ("prediction line without its outcome", e)
+        if cue == "CastPredictMove":
+            assert any(m["tick"] == e["tick"] for m in made), ("prediction line without its trace", e)
+    # Storylines: a payoff needs its setup, 120 s before, and a better position.
+    setups = {s["car"]: s for s in data["voice_storyline"] if s["step"] == 1}
+    for s in data["voice_storyline"]:
+        if s["step"] == 2:
+            setup = setups.get(s["car"])
+            assert setup and s["tick"] - setup["tick"] >= 120 * 60 and s["position"] < setup["position"], ("payoff without a setup", s)
+            assert s["position"] <= 3 or s["position"] <= setup["position"] - 2, ("payoff for too small a climb", s)
+    for e in events:
+        if name[e["cue"]] == "CastStoryPayoff":
+            assert any(s["step"] == 2 and s["tick"] == e["tick"] for s in data["voice_storyline"]), ("payoff line without its trace", e)
+    # Projections: the laps said are the laps the gaps give.
+    for pj in data["voice_project"]:
+        assert laps_to_catch(pj["gap"], pj["gap_lap_ago"], pj["to_go"]) == pj["laps"], ("projection disagrees with the gaps", pj)
+    # Driver of the day: four places or more from the grid.
+    for d in data["voice_driver_of_day"]:
+        assert d["gain"] >= 4 and d["grid"] - d["position"] == d["gain"], ("driver of the day without the climb", d)
+    # Asides: three at most, never within 60 s after an incident call.
+    asides = [e for e in events if name[e["cue"]] == "CastAside"]
+    assert len(asides) <= 3, ("too many asides", len(asides))
+    incident_ticks = [e["tick"] for e in events if name[e["cue"]] in INCIDENT_CUES or name[e["cue"]] == "CastContact"]
+    for a in asides:
+        assert not any(0 <= a["tick"] - t < 60 * 60 for t in incident_ticks), ("aside right after an incident", a)
+    named = [e for e in events if e.get("named", 0) or e.get("callout", 0)]
+    return dict(scored_picks=len(data["voice_topic_score"]), predictions=len(made), judged=len(judged),
+                payoffs=sum(s["step"] == 2 for s in data["voice_storyline"]), projections=len(data["voice_project"]),
+                asides=len(asides), name_first_share=round(len(named) / max(1, len(events)), 3))
 
 
 def validate_bios(data, events, name, indices):
@@ -564,6 +663,35 @@ def self_test(indices):
     half = screen_match(collections.defaultdict(list, voice_vis=[vis(t, 1, int(t < 150)) for t in range(100, 200)]),
                         indices)
     assert seen[0]["matched"] and not half[0]["matched"] and half[0]["coverage"] == 0.5, "screen match arithmetic"
+    def variety_accepted(**tables):
+        try:
+            validate_variety(collections.defaultdict(list, **tables), indices)
+        except AssertionError:
+            return False
+        return True
+    scored = lambda tick, name, **kw: cast(tick, name, **dict(dict(scored=1), **kw))
+    gap = lambda tick, value: dict(tick=tick, cue=indices["CastGapChasing"], car=5, slot=30, value=value)
+    assert variety_accepted(voice_cast=[scored(0, "CastGapChasing"), scored(3700, "CastGapChasing")],
+                            voice_compose=[gap(0, .8), gap(3700, .4)]), "a changed gap rejected"
+    assert not variety_accepted(voice_cast=[scored(0, "CastGapChasing"), scored(3700, "CastGapChasing")],
+                                voice_compose=[gap(0, .8), gap(3700, .7)]), "the same gap twice accepted"
+    assert not variety_accepted(voice_cast=[scored(0, "CastOnAirBattle"), scored(3000, "CastAskBattle")]), "same pair within 60 s accepted"
+    made = dict(tick=100, chaser=5, front=3, made=100, due=4600, result=2, chaser_pos=4, front_pos=3)
+    right = dict(made, tick=900, result=1, chaser_pos=3, front_pos=4)
+    assert variety_accepted(voice_cast=[scored(100, "CastPredictMove"), scored(1000, "CastPredictRight")], voice_predict=[made, right]), \
+        "a settled prediction rejected"
+    assert not variety_accepted(voice_cast=[scored(100, "CastPredictMove"), scored(1000, "CastPredictRight")],
+                                voice_predict=[made, dict(right, chaser_pos=4, front_pos=3)]), "right without the pass accepted"
+    assert not variety_accepted(voice_cast=[scored(1000, "CastPredictWrong")], voice_predict=[made]), "wrong without a judgement accepted"
+    setup = dict(tick=0, car=5, kind=1, step=1, position=9, grid=12)
+    payoff = dict(tick=8000, car=5, kind=1, step=2, position=3, setup_position=9, setup_tick=0)
+    assert variety_accepted(voice_cast=[scored(8000, "CastStoryPayoff")], voice_storyline=[setup, payoff]), "payoff rejected"
+    assert not variety_accepted(voice_cast=[scored(8000, "CastStoryPayoff")], voice_storyline=[payoff]), "payoff without setup accepted"
+    assert variety_accepted(voice_cast=[scored(0, "CastQuiet")], voice_project=[dict(tick=0, car=5, front=3, gap=1.2, gap_lap_ago=1.8, laps=2, to_go=5)])
+    assert not variety_accepted(voice_cast=[scored(0, "CastQuiet")], voice_project=[dict(tick=0, car=5, front=3, gap=1.2, gap_lap_ago=1.3, laps=2, to_go=5)]), \
+        "projection from a slow closing rate accepted"
+    assert not variety_accepted(voice_cast=[scored(0, "CastSpin"), scored(1200, "CastAside")]), "aside after a spin accepted"
+    assert laps_to_catch(1.5, 1.8, 6) == 5 and laps_to_catch(.2, 1.0, 5) == -1
     try:
         validate(data, 1, indices)
     except AssertionError:
@@ -630,6 +758,7 @@ def main():
         validate_broadcast(data, indices)
         print("where:", validate_where(data, indices))
         validate_topics(data, indices)
+        print("variety:", validate_variety(data, indices))
         print("invariants: OK")
         print(broadcast_metrics(data, indices))
         if data["voice_vis"]:

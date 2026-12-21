@@ -4,6 +4,7 @@
 #include "RoadSportRoster.h"
 #include "RaceDirector.h"
 #include "BroadcastReplay.h"
+#include "CommentaryMemory.h"
 
 class AActor;
 class UAudioComponent;
@@ -163,6 +164,12 @@ private:
         CastCornerHairpin, CastCornerEsses, CastCornerFast, CastCornerMedium, CastCornerStraight,
         CastPassTally, CastRecallPass, CastGapDown, CastGapUp, CastTalkCraft, CastTalkTyres, CastTalkTrack,
         CastReplayBrake, CastReplayExit, CastReplayTow, CastReplayInside, CastReplayOutside, CastReplayPlain,
+        // 146-160 (docs/commentary/design-contract.md): the analyst on a gap's trend, storyline payoff, projection,
+        // predictions, asides, driver of the day, the pit reporter after a box call, strategy, a hot closing gap,
+        // and the driver asking for the gap ahead.
+        CastGapTrendCloser, CastGapTrendSteady, CastGapTrendWider, CastStoryPayoff, CastProjectCatch,
+        CastPredictMove, CastPredictRight, CastPredictWrong, CastAside, CastDriverOfDay, CastDriverOfDayWhy,
+        CastRadioBox, CastStillToStop, CastGapDownHot, RadioAskGapAhead,
         Count
     };
     enum class ESpeech : uint8 { Off, Radio, Broadcast };
@@ -256,11 +263,13 @@ private:
     // Cast slots, in the order of cast_pieces() in render_race_speech.py: 0-23 P1-P24, 24-52 0.1-2.9 s, 53-59
     // 3-9 s, 60-65 2-7 laps to go, then (common gaps) 66-96 10-40 s, 97-99 lap minutes, 100-159 lap seconds,
     // 160-169 lap tenths, 170-185 nations, 186-209 teams.
-    static constexpr int32 CastSlotCount=233, CastFirstTurnIn=210, CastFirstTurnOut=220, CastSideInside=230, CastSideOutside=231, CastDownStraight=232, CastFirstLapMinute=97, CastFirstLapSecond=100, CastFirstLapTenth=160,
+    // 233-238 (docs/commentary/design-contract.md): "about two laps." ... "about seven laps." (castnum-lc2 ... lc7).
+    static constexpr int32 CastSlotCount=239, CastFirstCatchLaps=233, CastFirstTurnIn=210, CastFirstTurnOut=220, CastSideInside=230, CastSideOutside=231, CastDownStraight=232, CastFirstLapMinute=97, CastFirstLapSecond=100, CastFirstLapTenth=160,
         CastFirstNation=170, CastFirstTeam=186;
     static int32 CastPositionSlot(uint32 Position) { return Position>=1 && Position<=24 ? int32(Position)-1 : INDEX_NONE; }
     static int32 CastGapSlot(double Seconds);
     static int32 CastLapsSlot(int32 Laps) { return Laps>=2 && Laps<=7 ? 60+Laps-2 : INDEX_NONE; }
+    static int32 CastCatchLapsSlot(int32 Laps) { return Laps>=2 && Laps<=7 ? CastFirstCatchLaps+Laps-2 : INDEX_NONE; }
     static int32 CastSecondsSlot(int32 Seconds) { return Seconds>=3 && Seconds<=9 ? 53+Seconds-3 : Seconds>=10 && Seconds<=40 ? 66+Seconds-10 : INDEX_NONE; }
     static bool CastLapTimeSlots(double Seconds,int32& Minute,int32& Second,int32& Tenth);
     static int32 CastNationSlot(int32 Car);
@@ -304,7 +313,7 @@ private:
     bool PlayComposed(ECall Kind,int32 Priority,int64 Frame,int32 Car,const FParts& Parts,int32 RepeatSec=0);
     bool CalloutClips(int32 Car,const FCastClip*& Number,const FCastClip*& Surname) const;
     static bool IsUrgentClass(ECall Kind);
-    static bool IsHot(ECall Kind) { return Kind==ECall::CastSpin || (Kind>=ECall::LeadChangeHot && Kind<=ECall::CastFinalLapHot); }
+    static bool IsHot(ECall Kind) { return Kind==ECall::CastSpin || (Kind>=ECall::LeadChangeHot && Kind<=ECall::CastFinalLapHot) || Kind==ECall::CastGapDownHot; }
     float ClipGain=1.f;
     TArray<int16> FadeOut; int32 FadeIndex=0; float FadeBase=1.f; // the tail of a clip that a new call replaced
     static int32 ReplyAt(int32 Crew,int32 Cue,int32 K,int32 Female) { return ((Crew*CallCount+Cue)*MaxReplies+K)*2+Female; }
@@ -431,6 +440,30 @@ private:
     TArray<int64> WhoSaidAt;                       // per car: when a background fact or a backstory was last said
     uint32 BioSaid=0;
     int32 BioCount=0;
+    // Commentary variety (docs/commentary/design-contract.md). Switches: each defaults on, -SimAppNo... turns it off.
+    bool bTopicScore=true, bFactMemory=true, bHeardMemory=true, bStorylines=true, bPredictions=true, bRadioStrategy=true,
+        bAsides=true, bPostRace=true;
+    // Stage 1 A: the quiet-time topics are scored and drawn, not taken in a fixed order (DispatchScored).
+    enum ECandidate : int32 { CandAskBattle, CandGapChasing, CandGapTrend, CandProject, CandPredict, CandPredictSaid, CandAskLate,
+        CandLeadingBy, CandLapsToGo, CandRecap, CandBigMover, CandStoryPayoff, CandStillToStop, CandWho, CandAskTyres, CandQuiet,
+        CandRecall, CandTally, CandCorner, CandTalk, CandAside, CandCount };
+    int64 CandidateAt[CandCount]={};               // when each kind of topic was last spoken
+    int64 LastScoredAt=-36000, HushFrames=0;
+    bool DispatchScored(int64 Frame,const FSimFrame& B,int32 Lead,int32 Second,uint32 LapNow,uint32 RaceLaps,bool bWet,bool bNoNameOnly);
+    // Stage 1 B: what was said about which facts (gaps by pair, the lead, who talked about which pair).
+    RaceCommentary::FFactMemory Facts;
+    // Stage 1 C: lines heard in earlier races (loaded per race, saved once after the flag), and the ones heard in this race.
+    RaceCommentary::FHeardMemory HeardBefore, HeardThisRace;
+    bool bHeardSaved=false;
+    void LoadHeardMemory();
+    void SaveHeardMemory();
+    // Stage 2 G and J: storylines set up and paid off, the analyst's open prediction and its outcome waiting to be said.
+    RaceCommentary::FStoryLedger Stories;
+    RaceCommentary::FPrediction Prediction;
+    int32 PredictionCount=0, PredictionSaid=0, AsideCount=0;     // PredictionSaid: 1 right, -1 wrong, waiting to be said
+    int64 PredictionSaidUntil=-1;
+    void JudgePrediction(int64 Frame,const FSimFrame& B);
+    bool bDriverOfDaySaid=false;
     int64 LastBioAt=-36000, LastWhoAt=-36000;
     uint64 BioNoteUsed=0;
     bool bLastWhoBio=false, bBioReady=false, bLastBioLead=false;

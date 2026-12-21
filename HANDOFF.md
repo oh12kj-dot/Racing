@@ -1,3 +1,9 @@
+## 実況と無線の変化（2026-12-21、ブランチ `commentary-impl-2026-12-21`、クラウドで作成・未ビルド）
+
+- `docs/commentary/REBUILD-PROMPT-COMMENTARY.md` をクラウドで実行。契約は `docs/commentary/design-contract.md`、記録と KJPC の手順は `docs/commentary/notes.md`。
+- 埋め草は点数で選ぶ（決まった順はやめた）、同じ事実は変化がなければ言わない、前のレースで聞いた文を避ける、新しい cue 146〜160、バンク 3238 本。スイッチ `-SimAppNoTopicScore` ほか。
+- **UE 側は未コンパイル**、音声は未生成、レースのログと耳での確認は未実施。シリーズ（`SeriesStore.h`）は未組み込み、日本語音声は未着手（KJ の判断待ち）。
+
 ## Existing first-corner terrace, 2026-12-20
 - Desktop shortcut points to `C:/AI/App_Dev/Racing/dist/RaceSpectator-f4e954eb/RaceSpectator.exe` with `-SimAppVenueWalls`; deployed source `f4e954ebbf7d7f9c6ae0e452d721c408a9ea73c6`. Previous release at `dist/RaceSpectator` is preserved.
 - After user rejected purposeless landmarks, the invented pedestrian bridge, service lane, two buildings and static video screen were removed. The existing first-corner seating instead has 142 deterministic seated spectators using the existing crowd mechanism. No new structures or roads were added.
