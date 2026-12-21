@@ -22,8 +22,9 @@ pub struct PitRules {
     pub ticks_per_s: f64,
 }
 
-/// Near the end of the window a car is called even if its planned lap has not come [s].
-const WINDOW_LAST_CALL_MARGIN_S: f64 = 150.0;
+/// Near the end of the window a car is called even if its planned lap has not come [s]. The
+/// strategist (`strategy.rs`) plans against the same margin.
+pub(crate) const WINDOW_LAST_CALL_MARGIN_S: f64 = 150.0;
 /// The call gate's length after `call_s` [m].
 const CALL_GATE_M: f64 = 200.0;
 /// The crew's release: the lane must be clear this far behind the box [m] ...
@@ -352,6 +353,11 @@ impl PitControl {
         let Some(green) = green_tick else {
             return;
         };
+        assert_eq!(
+            cars.len(),
+            self.cars.len(),
+            "PitControl::update_running: car count mismatch with PitControl::new"
+        );
         if !running {
             self.paused += tick.saturating_sub(self.last_tick.unwrap_or(tick));
         }
@@ -494,12 +500,13 @@ impl PitControl {
                     };
                     let held_since_zone = paused - car.paused_at_zone;
                     let deadline = car.zone_entered.is_some_and(|z| {
-                        (tick - z).saturating_sub(held_since_zone) as f64 >= STOP_DEADLINE_S * per_s
+                        tick.saturating_sub(z).saturating_sub(held_since_zone) as f64
+                            >= STOP_DEADLINE_S * per_s
                     });
                     if stopped && in_box && service_done && waited && self.lane_clear(i, tick, cars)
                     {
                         self.release(i, tick, c.s, served(class));
-                    } else if car.stopped_outside_ticks as f64 == STOPPED_OUTSIDE_S * per_s {
+                    } else if car.stopped_outside_ticks as f64 >= STOPPED_OUTSIDE_S * per_s {
                         self.violations
                             .push((tick, i, PitViolation::StoppedOutsideBox));
                         self.violations.push((tick, i, PitViolation::StopUnserved));
@@ -524,7 +531,7 @@ impl PitControl {
                         // At most one report per release; `released_tick` stays the release's
                         // own tick (6B Open 2).
                         if !self.cars[i].unsafe_reported
-                            && tick - released <= watch
+                            && tick.saturating_sub(released) <= watch
                             && self.car_alongside(i, cars)
                         {
                             self.cars[i].unsafe_reported = true;
@@ -536,7 +543,9 @@ impl PitControl {
                         car.progress_s = c.s;
                         car.progress_tick = tick;
                         car.paused_at_progress = paused;
-                    } else if (tick - car.progress_tick).saturating_sub(paused - car.paused_at_progress)
+                    } else if tick
+                        .saturating_sub(car.progress_tick)
+                        .saturating_sub(paused - car.paused_at_progress)
                         as f64
                         >= STUCK_S * self.rules.ticks_per_s
                     {
