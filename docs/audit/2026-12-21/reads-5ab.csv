@@ -1,0 +1,25 @@
+path,status,read_ranges,note
+ue/Source/RaceSpectator/RaceSpectatorGameMode.h,読了,1-590,5a
+ue/Source/RaceSpectator/RaceAudio.h,読了,1-544,5b
+ue/Source/RaceSpectator/RaceSpectatorGameMode.cpp,読了,1-74(include群をgrepで確認);75-499;499-908;908-1487;1487-1966;1966-2505;2505-3144;3144-3663;3663-4221;4221-4790;4790-5219;5219-5548;5548-5877;5877-6296;6296-6694,5a
+ue/Source/RaceSpectator/SimRecording.h,読了,1-101,5a の FFI バッファ寿命の確認（5cde と重複可）
+ue/Source/RaceSpectator/SimRecording.cpp,読了,1-47,同上（5cde と重複可）
+ue/Source/RaceSpectator/SimCoords.h,読了,1-30,座標変換（5cde と重複可）
+ue/Source/RaceSpectator/SimWorker.h,読了,1-104,ワーカースレッド・FFI 境界（5cde と重複可）
+ue/Source/RaceSpectator/SimWorker.cpp,読了,1-352,同上（5cde と重複可）
+ue/Source/RaceSpectator/RaceAudio.cpp,読了,1-420;420-839;839-1218;1218-1617;1617-2036;2036-2535;2535-2984;2984-3403;3403-3832;3832-4242,5b
+ue/Source/RaceSpectator/CornerTable.h,読了,1-91,5b
+ue/Source/RaceSpectator/DriverBios.h,読了,1-88,5b
+ue/Source/RaceSpectator/RaceOutputWave.h,読了,1-33,5b（音声出力 UObject）
+ue/Source/RaceSpectator/RaceSubtitleWidget.h,読了,1-50,5b（字幕。HUD 側は 5cde と重複可）
+ue/Source/RaceSpectator/RaceRoster.h,読了,1-335,5b（実況の名前・無線クルー・字幕タグ。HUD とも共有、5cde と重複可）
+ue/Source/RaceSpectator/FieldFinish.h,読了,1-72,5b（RaceAudio とワーカーが使う。5cde と重複可）
+ue/Source/RaceSpectator/RoadSportRoster.h,読了,1-30,5b（RaceAudio のエンジン音の型。5cde と重複可）
+ue/Source/RaceSpectator/BroadcastReplay.h,読了,1-46,5b（リプレイ中の実況が使う。カメラ側は 5cde と重複可）
+ue/Source/RaceSpectator/BroadcastReplay.cpp,読了,1-158,同上（5cde と重複可）
+ue/Source/RaceSpectator/RaceSpectator.cpp,読了,1-19,モジュール本体（5cde と重複可）
+ue/Source/RaceSpectator/RaceSpectator.h,読了,1-5,同上（5cde と重複可）
+ue/Source/RaceSpectator/RaceHud.cpp,参照のみ確認,378-392,字幕ウィジェットへの渡し方だけ確認（本体は 5cde）
+ue/Source/RaceSpectator/RaceDirector.h,参照のみ確認,FDirectorInput の配列メンバーのみ grep,本体は 5cde
+ue/Source/RaceSpectator/TrackMesh.h,参照のみ確認,81 行（Delta の宣言）のみ grep,本体は 5cde
+crates/sim-ffi/include/sim_ffi.h,参照のみ確認,853-861（sim_race_passes の契約）;236-239;410-413,段階 4 の担当。契約の確認のみ

@@ -132,3 +132,10 @@ jobs:
         run: >
           cargo test --release -p sim-core --test world_ai -- --ignored --nocapture --exact
           t_core_ai_12_endurance_20_laps
+      # 壁時計の予算テスト（監査 A1-1-04 で既定の並列実行から外したもの）。並列負荷の
+      # 無い単独実行で、基準は変えずに回す。この 3 クレートの #[ignore] は予算テスト 7 本と
+      # sim-line の S0 測定 2 本（s0_*）だけなので、S0 を外して回す。
+      - name: Wall-clock budgets (foundation crates, run alone)
+        run: >
+          cargo test --release -p sim-math -p sim-track -p sim-line -- --ignored --test-threads 1
+          --skip s0_
