@@ -3240,7 +3240,9 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             Car.OriginalPaint=Tint;
             Car.Shell=Panels.Install(Owner,PaintFinish);
             Registration(Trim,Body.PlatePos,Index+1);
-            if(!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoEmblems"))) Emblems::Add(Trim,Body.M,Id);
+            // The Supra's nose and hatch already carry dedicated emblems.
+            if(Id!=RoadFamily::Supra && !FParse::Param(FCommandLine::Get(),TEXT("SimAppNoEmblems")))
+                Emblems::Add(Trim,Body.M,Id);
             if(FrontPlate) Registration(Trim,FrontPlate.GetValue(),Index+1,true);
             Trim.Install(Owner,Surface);
             Trim.P.SetNum(Start,EAllowShrinking::No);
