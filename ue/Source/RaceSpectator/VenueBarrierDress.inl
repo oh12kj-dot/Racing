@@ -305,7 +305,17 @@ void DressTyreBelt(const FVenueWall& Wall,double Z0,double Z1,double Depth,doubl
             [&](VenueSponsors::ESlot Slot,double X0,double X1,double R0,double R1)
             {
                 const double A=bForward ? S0+X0 : S1-X1, B=bForward ? S0+X1 : S1-X0;
-                At(A)[SponsorPart[Slot]].AddQuad(Pt(A,R0)+Over,Pt(A,R1)+Over,Pt(B,R0)+Over,Pt(B,R1)+Over,In,In);
+                // The cover is flat chords of Step metres, so on a bend it stands proud of the wall curve.
+                // Cut each letter rectangle at the chord joints and lay it on those same chords.
+                for (double P=A; P<B-1e-6;)
+                {
+                    const double C0=Z0+FMath::FloorToDouble((P-Z0)/Step+1e-6)*Step;
+                    const double C1=FMath::Min(C0+Step,Z1);
+                    const double Q=FMath::Min(B,C0+Step);
+                    const auto OnCover=[&](double S,double Z) { return FMath::Lerp(Pt(C0,Z),Pt(C1,Z),(S-C0)/(C1-C0))+Over; };
+                    At(C0)[SponsorPart[Slot]].AddQuad(OnCover(P,R0),OnCover(P,R1),OnCover(Q,R0),OnCover(Q,R1),In,In);
+                    P=Q;
+                }
                 ++Stats.SponsorRects;
             });
     }
