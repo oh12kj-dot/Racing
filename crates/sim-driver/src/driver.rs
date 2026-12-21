@@ -2082,6 +2082,21 @@ impl Driver {
         self.state.advance(clean);
 
         self.last_intent = intent;
+        if self.centre_grid && obs.sim_tick % 6 == 0
+            && (245.0..460.0).contains(&s_p)
+        {
+            if let Some(po) = plan.offset {
+                if let crate::LateralPath::Lane(lp)=po.lateral {
+                    if lp.merge.is_none() {
+                        let aim=plan.aim_s;
+                        let raw=obs.trajectory.t_at(aim)+po.lateral.dt(obs.track,aim);
+                        let own=obs.trajectory.t_at(s_p)+po.lateral.dt(obs.track,s_p);
+                        eprintln!("PUBGUIDE,{},{},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4}",
+                            obs.sim_tick,obs.ego_id+1,s_p,aim,raw,po.aim_t,own,lp.t_lane);
+                    }
+                }
+            }
+        }
         self.last_plan = plan;
         self.last_perceived = perceived;
         self.last_gap = interaction.lead.map(|l| PerceivedGap {
