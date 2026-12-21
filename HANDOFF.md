@@ -1,5 +1,12 @@
 # HANDOFF.md — 現在状態
 
+## Road Sport 実車写真による再構築（2026-12-21）
+
+- 作業ブランチ art/road-supra-reference-rebuild は上流 master 214806c0 起点。指定の写真資料を e79cab2a から取り込み、[Design Contract](docs/car-references/measurements/DESIGN-CONTRACT.md) と [Supra の記録](docs/car-references/measurements/supra/notes.md) を用意した。KJ の設計承認待ち。着手は Supra のみで、残り12台は Supra 完了報告への続行指示待ち。
+- 写真取得は指定配信先の HTTP 403 が残る。取得できた同型同仕様の販売車の候補は純正未確認の付加部品のため計測に不採用。許容誤差の緩和なし。撮影・採点・実装・ビルドは未着手。既存の投影式の検算のみ通過。
+- 容量条件が未解消。build 71.2 GB（上限40 GB）、保持対象外 dist 14件。標準の build 整理後も53.68 GBの見込みで、ピン留め、既存成果物、ライブ作業、復元データを確認して整理範囲を決める必要がある。今回は削除していない。
+
+
 ## ガレージ（各車の360度ビューア、2026-12-19、ブランチ `oh12kj-dot/capricorn`、未配布）
 - スタートメニューの「GARAGE [V]」（選択中のクラス: GT3 24台／Formula 24台／Road Sport 13車種）。停止したグリッドの1台だけを表示し、軌道カメラで回す。左右キーか A/D で車を切替（循環）、ドラッグで回転、ホイールでズーム、Space で自動回転、R で視点リセット、Esc でメニューへ戻る（確認なし）。HUD・実況・レース進行は無効（`bPaused` 固定）。
 - 実装: `RaceSpectatorGameMode.*` の `bGarage`/`GarageBegin`/`GarageAim`（`AimCamera` 内で上書き）、`BindKeys` はガレージ用キーだけ、`FFormulaGrid::SetSubject`、Road は既存の `SetPhotoSubject`、GT3 は `ApplyPlayback` の部品非表示。表示は `SRaceGarageOverlay`（`RaceStartMenu.*`）。レース本体（Rust・凍結クレート）は未変更。
