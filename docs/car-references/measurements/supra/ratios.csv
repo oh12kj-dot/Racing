@@ -26,3 +26,11 @@ supra_front,front_toyota_badge,outer_width_over_body_width,0.07005,51px / 728px,
 supra_a10,front_toyota_badge,outer_width_over_body_width,0.0744,68px / 914px,Approximate from production photo; appearance ratio.
 supra_rear,rear_toyota_badge,outer_width_over_body_width,0.06623,51px / 770px,Approximate from production photo; appearance ratio.
 supra_a12,rear_toyota_badge,outer_width_over_body_width,0.06808,61px / 896px,Approximate from production photo; appearance ratio.
+supra_a08,front_side_intake_upper_insert,cell_pitch_over_insert_width,0.29474,112px / 380px,Molded hexagonal relief appears on both sources.
+supra_a10,front_side_intake_upper_insert,cell_pitch_over_insert_width,0.2973,33px / 111px,Molded hexagonal relief appears on both sources.
+supra_side,side_rocker,black_band_height_over_wheelbase,0.02069,12px / 580px,Approximate profile at the center of the door.
+supra_a15,side_rocker,black_band_height_over_wheelbase,0.02321,13px / 560px,Approximate profile at the center of the door.
+supra_side,front_fender_garnish,width_over_wheelbase,0.07586,44px / 580px,Approximate side projection; excludes glare outside the inset.
+supra_side,front_fender_garnish,height_over_wheelbase,0.04828,28px / 580px,Approximate side projection; excludes glare outside the inset.
+studio_side_after,front_fender_garnish,width_over_wheelbase,0.07818,43px / 550px,Visual comparison only; CAD depth not inferred.
+studio_side_after,front_fender_garnish,height_over_wheelbase,0.05273,29px / 550px,Visual comparison only; CAD depth not inferred.
