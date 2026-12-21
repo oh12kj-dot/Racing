@@ -2164,6 +2164,7 @@ void FGT3Cockpit::Apply(int32 Car,const FSimRecording& Recording,int64 Frame,int
     A.LastFrame=int32(Frame); A.LastAlpha=Alpha;
     const auto& Now=Recording.Get(Frame);
     const auto& Then=Recording.Get(Next);
+    if(Car>=int32(Now.CarCount) || Car>=int32(Then.CarCount)) {return;} // per-car arrays hold CarCount entries
     if(auto* Dash=A.Dash.Get())
     {
         // A discrete value: the selected frame, not an interpolation or speed estimate.
