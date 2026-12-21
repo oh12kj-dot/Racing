@@ -94,7 +94,7 @@ impl Opening<'_> {
             .collect();
         let now = lane.lane_t(lane.x(self.track, s));
         let error = (self.perceived.t - now).clamp(-0.6, 0.6);
-        let mut best = self.score(lane, &traffic, error, true).unwrap_or(-120.0);
+        let mut best = self.score(&lane, &traffic, error, true).unwrap_or(-120.0);
         let mut choice = Route::Stay;
         let old_shift = lane.opening_offset();
         let span_for = |delta: f64| {
@@ -111,9 +111,9 @@ impl Opening<'_> {
                 }
                 let span = span_for(delta);
                 let candidate = lane.with_shift(self.track, s, to, span);
-                if let Some(score) = self.score(candidate, &traffic, error, false) {
+                if let Some(score) = self.score(&candidate, &traffic, error, false) {
                     let utility = score - 0.95 * delta.abs();
-                    if utility > best + 1.8 && self.swept_clear(candidate, s, span + 135.0) {
+                    if utility > best + 1.8 && self.swept_clear(&candidate, s, (span + 260.0).max(440.0)) {
                         best = utility;
                         choice = Route::Shift { to, span };
                     }
@@ -128,19 +128,25 @@ impl Opening<'_> {
             let near = self.track.wrap_s(s + 2.2 * v);
             let stay_offset = lane.lane_t(lane.x(self.track, near)) - self.trajectory.t_at(near);
             let current = lane.lane_t(lane.x(self.track, s)) - self.trajectory.t_at(s);
-            for target in [0.0, stay_offset.clamp(-4.6, 4.6), -2.6, 2.6] {
+            let slot = 2.0 * self.half_width + 0.45;
+            for target in [0.0, stay_offset.clamp(-slot, slot), -slot, slot] {
                 let span = span_for(target - current);
                 let candidate = lane.with_release(self.track, s, span, target);
-                if let Some(score) = self.score(candidate, &traffic, error, false) {
-                    let continuity =
-                        (candidate.lane_t(candidate.x(self.track, self.track.wrap_s(s + span))) -
-                        self.trajectory.t_at(self.track.wrap_s(s+span)) - target).abs();
+                if let Some(score) = self.score(&candidate, &traffic, error, false) {
+                    let pre = self.track.wrap_s(s + (span - 0.25).max(0.0));
+                    let (end, slope, _) = candidate.eval(self.track, pre);
+                    let continuous = (end - target).abs() < 0.12 && slope.abs() < 0.055;
                     // A modest benefit to handing over now when
                     // clearance is comparable. A shorter movement is preferred.
                     let credit = 1.4 - 0.14 * (target - current).abs();
-                    if score + credit > best && continuity < 0.12
-                        && self.swept_clear(candidate, s, span + 110.0)
-                    {
+                    if score + credit > best && continuous {
+                        let after = self.track.wrap_s(s + span);
+                        let distance = crate::attack::next_corner_exit(
+                            self.track, self.trajectory, self.profile, after,
+                        ).unwrap_or(140.0).clamp(110.0, 790.0);
+                        if !self.swept_clear(&candidate, s, span + distance) {
+                            continue;
+                        }
                         best = score + credit;
                         choice = Route::Release { span, target };
                     }
@@ -154,9 +160,9 @@ impl Opening<'_> {
         }
     }
 
-    fn legal(&self, lane: LanePath, s: f64, error: f64) -> bool {
+    fn legal(&self, lane: &LanePath, s: f64, error: f64) -> bool {
         let t = lane.lane_t(lane.x(self.track, s)) + error;
-        let yaw = self.path_yaw(&lane, s);
+        let yaw = self.path_yaw(lane, s);
         let (length, width) = projected_half_extents(self.half_length, self.half_width, yaw);
         let r = width + 0.40;
         [-length, 0.0, length].into_iter().all(|ds| {
@@ -166,25 +172,39 @@ impl Opening<'_> {
     }
 
     fn path_yaw(&self, lane: &LanePath, s: f64) -> f64 {
-        let q1 = LateralPath::Lane(*lane).dt1(self.track, s);
+        let q1 = lane.eval(self.track, s).1;
         (self.trajectory.heading_offset_at(s).dtan() + q1).datan()
     }
 
-    fn swept_clear(&self, lane: LanePath, start: f64, length: f64) -> bool {
+    fn swept_clear(&self, lane: &LanePath, start: f64, length: f64) -> bool {
         // Cover the whole transition and the following entry/bend, not just
         // the last time sample of traffic prediction. Check the full yawed
         // footprint at each station, including the two ends of the car.
-        let samples = (length / 4.0).ceil() as usize;
+        let samples = (length / 5.0).ceil() as usize;
+        let path = LateralPath::Lane(*lane);
         (0..=samples).all(|i| {
             let at = self.track.wrap_s(start + i as f64 * length / samples as f64);
-            self.legal(lane, at, 0.0)
+            if !self.legal(lane, at, 0.0) {
+                return false;
+            }
+            // Keeping the body inside is necessary but insufficient: the
+            // line cannot buy space by inducing a large artificial hairpin
+            // through the next corner. Use the same curvature the planner
+            // brakes for, scaled by the vehicle's own available lateral grip.
+            let kappa = path.kappa_path(self.track, self.trajectory, at);
+            let reference_speed = self.profile.v_at(at);
+            let test_v = 0.81 * reference_speed;
+            let available = self.envelope.max_lat_accel(
+                test_v, self.track.frame_at(at).banking, 1.0, kappa.signum(),
+            );
+            test_v * test_v * kappa.abs() <= 0.95 * available
         })
     }
 
     /// Estimate foregone progress over the immediate horizon (metres).
     /// In a candidate change, physical overlap with any car is a veto;
     /// in the incumbent path it is a reason to seek another line.
-    fn score(&self, lane: LanePath, traffic: &[Traffic], error: f64, incumbent: bool) -> Option<f64> {
+    fn score(&self, lane: &LanePath, traffic: &[Traffic], error: f64, incumbent: bool) -> Option<f64> {
         let s = self.track.wrap_s(self.perceived.s);
         let mut speed = self.perceived.speed.max(0.0);
         let mut ds = 0.0;
@@ -202,7 +222,7 @@ impl Opening<'_> {
                 return None;
             }
             let t = lane.lane_t(lane.x(self.track, at)) + tracking_error;
-            let path_yaw = self.path_yaw(&lane, at);
+            let path_yaw = self.path_yaw(lane, at);
             let (lh, lw) = projected_half_extents(self.half_length, self.half_width, path_yaw);
             for c in traffic {
                 let (cs, ct) = c.future(dt);

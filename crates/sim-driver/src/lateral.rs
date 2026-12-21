@@ -231,6 +231,9 @@ pub struct LanePath {
     pub(crate) lapped: bool,
     paired_start: bool,
     opening_shift: Option<LaneShift>,
+    /// A completed racing offset can select a new offset through the usual
+    /// arbitration, without losing containment where the track narrows.
+    follow_from: Option<f64>,
     /// Safe ribbon (already inset for the car) sampled across the opening.
     /// f32 suffices for the geometric limits; the driven path remains f64.
     white_road: [[f32; LANE_SAMPLES]; 2],
@@ -304,9 +307,34 @@ impl LanePath {
                 white_road[1][k] = (l - 0.52) as f32;
             }
         }
+        if paired_start {
+            // Use the available road through the opening bend, not the width
+            // at one station. Chasing every newly exposed strip at the edge
+            // can put a false kink into an otherwise parallel opening line.
+            let mut right = f32::NEG_INFINITY;
+            let mut left = f32::INFINITY;
+            for k in 0..LANE_SAMPLES {
+                let s = track.wrap_s(s0 + k as f64 * LANE_DS_M);
+                if track.signed_delta_s(0.0, s) < AOYAMA_PAIRED_TURN_EXIT_S {
+                    right = right.max(white_road[0][k]);
+                    left = left.min(white_road[1][k]);
+                }
+            }
+            for k in 0..LANE_SAMPLES {
+                let s = track.wrap_s(s0 + k as f64 * LANE_DS_M);
+                let x = track.signed_delta_s(0.0, s);
+                let (blend, _, _) = lane_ease((x - AOYAMA_PAIRED_TURN_EXIT_S) / 145.0, 145.0);
+                if blend < 1.0 && right < left {
+                    white_road[0][k] = (f64::from(right) * (1.0 - blend)
+                        + f64::from(white_road[0][k]) * blend) as f32;
+                    white_road[1][k] = (f64::from(left) * (1.0 - blend)
+                        + f64::from(white_road[1][k]) * blend) as f32;
+                }
+            }
+        }
         LanePath {
             s0, t_lane, length: track.length(), lapped: false, paired_start,
-            opening_shift: None, white_road, samples, gs, merge: None,
+            opening_shift: None, follow_from: None, white_road, samples, gs, merge: None,
         }
     }
 
@@ -367,6 +395,12 @@ impl LanePath {
             .is_none_or(|m| self.x(track, s) >= m.x_m + m.l_m)
     }
 
+    pub(crate) fn race_ready(&self, track: &Track, s: f64) -> bool {
+        self.is_complete(track, s)
+            || (self.paired_start && self.merge.is_none()
+                && !self.paired_hold(track, s) && self.shift_ready(track, s))
+    }
+
     pub(crate) fn opening_offset(&self) -> f64 {
         self.opening_shift.map_or(0.0, |m| m.to)
     }
@@ -384,6 +418,13 @@ impl LanePath {
 
     pub(crate) fn with_release(mut self, track: &Track, s: f64, span: f64, target: f64) -> Self {
         debug_assert!(self.shift_ready(track, s) && self.merge.is_none());
+        self.merge = Some(LaneMerge { x_m: self.x(track, s), l_m: span, target });
+        self
+    }
+
+    pub(crate) fn follow_on(mut self, track: &Track, s: f64, span: f64, target: f64) -> Self {
+        debug_assert!(self.is_complete(track, s));
+        self.follow_from = Some(self.target());
         self.merge = Some(LaneMerge { x_m: self.x(track, s), l_m: span, target });
         self
     }
@@ -414,13 +455,18 @@ impl LanePath {
         lane_ease((x - m.x_m) / m.l_m, m.l_m)
     }
 
-    fn eval(&self, track: &Track, s: f64) -> (f64, f64, f64) {
+    pub(crate) fn eval(&self, track: &Track, s: f64) -> (f64, f64, f64) {
         self.eval_at(self.x(track, s))
     }
 
     fn eval_at(&self, x: f64) -> (f64, f64, f64) {
         let q = self.unbounded(x);
-        if !self.paired_start {
+        if !self.paired_start
+            || self.merge.is_some_and(|m| m.target == 0.0 && x >= m.x_m + m.l_m)
+        {
+            // In a complete solo-line handoff the ordinary trajectory is
+            // the next path. Do not preflight a fictional clipped grid lane
+            // down the rest of the lap.
             return q;
         }
         // With narrowing pavement the extra line loses usable width instead
@@ -437,7 +483,10 @@ impl LanePath {
     }
 
     fn unbounded(&self, x: f64) -> (f64, f64, f64) {
-        let (g, g1, g2) = self.g(x);
+        let (g, g1, g2) = match self.follow_from {
+            Some(t) => (t, 0.0, 0.0),
+            None => self.g(x),
+        };
         let (f, f1, f2) = self.ease(x);
         let tgt = self.merge.map_or(0.0, |m| m.target);
         let dt = (1.0 - f) * g + f * tgt;
@@ -541,6 +590,15 @@ impl LateralPath {
             LateralPath::Offset(p) => p.is_complete(track, s),
             LateralPath::Settling(p) => p.is_complete(track, s),
             LateralPath::Lane(p) => p.is_complete(track, s),
+        }
+    }
+
+    /// A steady alternative opening lane is eligible for ordinary racecraft
+    /// even though the driver has not yet rejoined the solo line.
+    pub(crate) fn race_ready(&self, track: &Track, s: f64) -> bool {
+        match self {
+            LateralPath::Lane(p) => p.race_ready(track, s),
+            _ => self.is_complete(track, s),
         }
     }
 

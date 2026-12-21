@@ -752,7 +752,7 @@ impl Driver {
                 let s = obs.track.wrap_s(perceived.s);
                 let settled = matches!(
                     self.planner.lateral_path(),
-                    Some((PathOwner::Scenario, LateralPath::Offset(p))) if p.is_complete(obs.track, s)
+                    Some((PathOwner::Scenario, p)) if p.is_complete(obs.track, s)
                 );
                 if settled && view_fresh && view.is_complete() && self.engagement.belief().is_none()
                     && !self.yielding.is_active() && v_p > 10.0
@@ -1625,7 +1625,7 @@ impl Driver {
                     }
                 };
                 self.planner.set_lane_gap_clear(clear);
-            } else if view_fresh && view.is_complete()
+            } else if target_owner == PathOwner::Scenario && view_fresh && view.is_complete()
                 && obs.sim_tick % 9 == self.perception.preview_delay_ticks() as u64 % 9
                 && !near_hazard.is_some_and(|h| h.yellow) && !self.yielding.is_active()
                 && pit_cmd.is_none() && retire.is_none() && rejoin_cmd.is_none()

@@ -951,18 +951,48 @@ impl Planner {
                     if d1 < 0.5 * track.length() { d1 + track.length() } else { d1 }
                 });
                 if lp.is_complete(track, s) {
-                    self.lateral = self.opening_hold.map(|target| LateralPath::Offset(OffsetPath {
-                        start_s: s,
-                        start_offset: target,
-                        target,
-                        l_trans: CONSTANT_HOLD_SPAN_M,
-                    }));
-                    self.owner = PathOwner::Scenario;
+                    if !lp.is_paired() || (lp.target() == 0.0 && self.opening_hold.is_none()) {
+                        self.lateral = None;
+                        self.owner = PathOwner::Scenario;
+                    } else if x > crate::lateral::LANE_WINDOW_M - 380.0 {
+                        // The opening table is finite. The ordinary bounded
+                        // side-clearance owner takes the current offset.
+                        let held = lp.eval(track, s).0;
+                        self.opening_hold = None;
+                        self.lateral = Some(LateralPath::Offset(OffsetPath {
+                            start_s: s, start_offset: held, target: held, l_trans: CONSTANT_HOLD_SPAN_M,
+                        }));
+                        self.owner = PathOwner::SideClearance;
+                    } else if target_offset != lp.target()
+                        && ((target_offset - lp.target()).abs() > SIDE_RETARGET_EPS_M
+                            || self.target_owner == PathOwner::Scenario)
+                    {
+                        let l = compute_l_trans_n(
+                            target_offset - lp.target(), perceived.speed.max(0.0),
+                            model.reaction_time, envelope, N_PREVIEW,
+                        );
+                        self.lateral = Some(LateralPath::Lane(lp.follow_on(track, s, l, target_offset)));
+                        self.owner = self.target_owner;
+                    }
+                    // An alternate line is now a regular, settled route, not a
+                    // blocking grid phase. Keep the same geometrical ribbon and
+                    // execute subsequent standard side/attack/return requests
+                    // as continuous transitions rather than switching curvature.
                 } else if lp.merge.is_none() {
                     let v0 = perceived.speed.max(0.0);
                     let g = LateralPath::Lane(lp).dt(track, s);
-                    let wanted = !lp.is_paired() && lane_trigger(v0, x);
-                    if self.start_travel >= lap1_end {
+                    // A qualified ordinary move may enter from a settled
+                    // opening ribbon; no need to move to q=0 first.
+                    let racing_request = matches!(
+                        self.target_owner, PathOwner::Engagement | PathOwner::Avoidance | PathOwner::BlueFlag
+                    );
+                    if racing_request && lp.race_ready(track, s) {
+                        let l = compute_l_trans_n(
+                            target_offset - g, v0, model.reaction_time, envelope, N_PREVIEW,
+                        );
+                        self.lateral = Some(LateralPath::Lane(lp.with_release(track, s, l, target_offset)));
+                        self.owner = self.target_owner;
+                    } else if self.start_travel >= lap1_end {
                         self.lateral = Some(LateralPath::Offset(OffsetPath {
                             start_s: s,
                             start_offset: g,
@@ -971,7 +1001,7 @@ impl Planner {
                         }));
                         self.owner = PathOwner::SideClearance;
                         self.lane_merge_debug = Some((x, v0, 3));
-                    } else if wanted && self.lane_gap_clear {
+                    } else if !lp.is_paired() && lane_trigger(v0, x) && self.lane_gap_clear {
                         let l = compute_l_trans_n(
                             0.0 - g,
                             v0,
@@ -987,7 +1017,7 @@ impl Planner {
                         self.lateral = Some(LateralPath::Lane(lp));
                         let reason = if v0 >= V_LANE_REL_MPS { 1 } else { 2 };
                         self.lane_merge_debug = Some((x, v0, reason));
-                    } else if wanted {
+                    } else if !lp.is_paired() && lane_trigger(v0, x) {
                         self.lane_hold_ticks += 1;
                     }
                 }
