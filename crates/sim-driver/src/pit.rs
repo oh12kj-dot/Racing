@@ -204,15 +204,73 @@ fn approach_cap(d: f64) -> Option<f64> {
     })
 }
 
-/// A tyre-only sprint service enters the same bay path slightly faster, still
-/// braking to the same crawl and never bypassing the pit limiter.
-fn brisk_approach_cap(d: f64) -> Option<f64> {
+/// Existing sprint-service cap, including the run up to the pit lane.
+fn sprint_service_cap(d: f64) -> Option<f64> {
     const TURN_MPS: f64 = 7.0;
     const DECEL: f64 = 3.0;
     if d <= BAY_LENGTH_M {
         Some((2.0 * DECEL * d).sqrt().min(TURN_MPS).max(BOX_CREEP_MPS))
     } else {
         (d < BOX_CAP_RANGE_M).then(|| (TURN_MPS.powi(2) + 2.0 * DECEL * (d-BAY_LENGTH_M)).sqrt())
+    }
+}
+
+/// Admit the faster parking line only from the legal limiter lane, not from the
+/// high-speed entry road or on-track approach. Fade in with position after the
+/// limiter line and as the car moves from the inside edge into the lane.
+fn bay_approach_weight(p: &sim_track::PitLaneDef, s: f64, t: f64, d: f64, length: f64) -> f64 {
+    if d >= 60.0 || !p.in_limit_zone(s, length) {
+        return 0.0;
+    }
+    let from_limit = (s - p.limit_start_s).rem_euclid(length);
+    let toward_box = (t - p.lane_t) * (p.box_t - p.lane_t).signum();
+    let across = (toward_box + p.lane_half_width) / (0.65 * p.lane_half_width).max(0.1);
+    smoothstep(from_limit / 10.0) * smoothstep(across) * smoothstep((60.0 - d) / 8.0)
+}
+
+/// Upper bound on planar curvature of the existing smoothstep bay offset:
+/// |t''| <= 6|offset|/L², with planar curvature <= |t''|. Limit lateral
+/// acceleration on both dry and wet, leaving room for braking or acceleration.
+fn bay_turn_speed_limit(offset_m: f64) -> f64 {
+    const TURN_MAX_MPS: f64 = 8.8;
+    const TURN_LAT_MPS2: f64 = 5.5;
+    let kappa_bound = 6.0 * offset_m.abs() / BAY_LENGTH_M.powi(2);
+    if kappa_bound > 0.0 {
+        (TURN_LAT_MPS2 / kappa_bound).sqrt().min(TURN_MAX_MPS)
+    } else {
+        TURN_MAX_MPS
+    }
+}
+
+/// Remove the below-30 km/h plateau only once the released car is moving out
+/// along its bay path. The initial launch, wrong-way/poorly tracked motions, old
+/// acceleration closer to the lane, and all external limits remain unchanged.
+fn brisk_bay_departure_cap(old: f64, aim: BayAim, t: f64, psi: f64) -> f64 {
+    let advanced = smoothstep((-aim.d - 4.0) / 6.0);
+    let path_error = (t - (aim.lane_t + aim.path_offset(aim.d))).abs();
+    let on_path = smoothstep((0.9 - path_error) / 0.5);
+    let aligned = smoothstep((0.55 - psi.abs()) / 0.22);
+    let shaped = LEAVE_CAP_MPS
+        + (bay_turn_speed_limit(aim.offset) - LEAVE_CAP_MPS).max(0.0) * advanced * on_path * aligned;
+    old.max(shaped)
+}
+
+/// Approach preview for the tyre-only sprint service. Hold more lane speed until
+/// the actual bay turn, make the one braking move through the turn, and keep the
+/// original final three metres of stopping control (including crawl and box hold).
+fn brisk_approach_cap(d: f64, offset_m: f64) -> Option<f64> {
+    const FINAL_M: f64 = 3.0;
+    const FINAL_DECEL: f64 = 3.0;
+    const APPROACH_DECEL: f64 = 3.8;
+    if d >= BOX_CAP_RANGE_M {
+        return None;
+    }
+    let turn_mps = bay_turn_speed_limit(offset_m);
+    if d <= BAY_LENGTH_M {
+        let v2 = 2.0 * (FINAL_DECEL * d.min(FINAL_M) + APPROACH_DECEL * (d - FINAL_M).max(0.0));
+        Some(v2.sqrt().min(turn_mps).max(BOX_CREEP_MPS))
+    } else {
+        Some((turn_mps.powi(2) + 2.0 * APPROACH_DECEL * (d - BAY_LENGTH_M)).sqrt())
     }
 }
 
@@ -536,7 +594,14 @@ impl PitMachine {
                 let in_area = (-PAST_LINE_M..=BAY_LENGTH_M).contains(&d);
                 PitCommand {
                     speed_cap: capped(if self.brisk_service && d >= 0.0 {
-                        brisk_approach_cap(d)
+                        let old = sprint_service_cap(d);
+                        let w = def.map_or(0.0, |p| bay_approach_weight(p, s, t, d, track.length()));
+                        if w > 0.0 {
+                            old.zip(brisk_approach_cap(d, i.box_offset_m))
+                                .map(|(a, b)| a + w * (b - a))
+                        } else {
+                            old
+                        }
                     } else { approach_cap(d) }),
                     bay_t: in_area.then_some(aim),
                     hold: false,
@@ -563,13 +628,22 @@ impl PitMachine {
                     }
                 }
                 let area = !self.handed_back;
+                let cap = area.then(|| {
+                    let old = if self.brisk_service && d < -10.0
+                        && psi.abs() < 0.24 && (t - lane_t).abs() < 2.0
+                    {
+                        LEAVE_CAP_MPS + 2.0 * smoothstep((2.0 - (t - lane_t).abs()) / 1.6)
+                    } else {
+                        LEAVE_CAP_MPS
+                    };
+                    if self.brisk_service {
+                        brisk_bay_departure_cap(old, aim, t, psi)
+                    } else {
+                        old
+                    }
+                });
                 PitCommand {
-                    // Keep the pull-out gentle alongside neighboring bays.
-                    // Smoothly return speed as the car approaches the fast lane.
-                    speed_cap: capped(area.then_some(if self.brisk_service && d < -10.
-                        && psi.abs() < 0.24 && (t-lane_t).abs() < 2.0 {
-                        LEAVE_CAP_MPS + 2.0 * smoothstep((2.0-(t-lane_t).abs())/1.6)
-                    } else { LEAVE_CAP_MPS })),
+                    speed_cap: capped(cap),
                     bay_t: area.then_some(aim),
                     hold: false,
                     limiter,
@@ -994,18 +1068,56 @@ mod tests {
 
     #[test]
     fn brisk_bay_keeps_crawl_and_builds_pace_only_with_distance() {
-        let mut last = 0.0;
-        for i in 0..200 {
-            let d = f64::from(i);
-            let v = brisk_approach_cap(d).unwrap();
-            assert!(v >= last);
-            assert!(v >= approach_cap(d).unwrap());
-            last = v;
+        const OFFSET_M: f64 = 5.0;
+        let mut previous = 0.0;
+        for i in 0..400 {
+            let d = i as f64 * 0.5;
+            let v = brisk_approach_cap(d, OFFSET_M).unwrap();
+            assert!(v >= BOX_CREEP_MPS && v >= previous, "d={d} v={v}");
+            previous = v;
         }
-        assert_eq!(brisk_approach_cap(0.0), Some(BOX_CREEP_MPS));
-        assert_eq!(brisk_approach_cap(BAY_LENGTH_M), Some(7.0));
-        assert_eq!(brisk_approach_cap(BOX_CAP_RANGE_M), None);
-        assert_eq!(limited_throttle(0.8, 16.0, Some(16.0)), 0.0);
+        for d in [0.0, 0.3, 1.0, 2.0, 3.0] {
+            assert_eq!(brisk_approach_cap(d, OFFSET_M),
+                Some((2.0_f64 * 3.0 * d).sqrt().max(BOX_CREEP_MPS)));
+        }
+        let at_turn = brisk_approach_cap(BAY_LENGTH_M, OFFSET_M).unwrap();
+        assert!(at_turn > 8.5 && at_turn <= 8.8);
+        let wider = brisk_approach_cap(BAY_LENGTH_M, 6.0).unwrap();
+        assert!(wider < at_turn, "wider move gives up turn speed");
+        let next = brisk_approach_cap(BAY_LENGTH_M + 1.0e-6, OFFSET_M).unwrap();
+        assert!((next - at_turn).abs() < 1.0e-5);
+        assert_eq!(brisk_approach_cap(BOX_CAP_RANGE_M, OFFSET_M), None);
+    }
+
+    #[test]
+    fn faster_parking_is_inert_on_track_and_blends_inside_the_limiter_lane() {
+        let track = pit_track();
+        let p = track.pit_lane().unwrap();
+        let len = track.length();
+        let line = p.limit_start_s;
+        let w = |s, t, d| bay_approach_weight(p, s, t, d, len);
+        assert_eq!(w(line - 1.0, p.lane_t, 45.0), 0.0);
+        assert_eq!(w(line + 15.0, 0.0, 45.0), 0.0);
+        assert_eq!(w(line + 15.0, p.lane_t, 60.0), 0.0);
+        assert_eq!(w(line, p.lane_t, 45.0), 0.0);
+        assert_eq!(w(line + 5.0, p.lane_t, 45.0), 0.5);
+        assert_eq!(w(line + 10.0, p.lane_t, 45.0), 1.0);
+        assert_eq!(w(line + 10.0, p.box_t, 2.0), 1.0);
+        assert_eq!(w(line + 10.0, p.lane_t, 56.0), 0.5);
+        for d in [0.0, 0.3, 1.0, 2.0, 3.0] {
+            assert_eq!(brisk_approach_cap(d, p.box_t - p.lane_t), sprint_service_cap(d));
+        }
+    }
+
+    #[test]
+    fn brisk_departure_only_lifts_the_local_plateau_after_release_motion() {
+        let a = BayAim { lane_t: 15.0, offset: 5.0, d: -2.0, leaving: true };
+        assert_eq!(brisk_bay_departure_cap(8.0, a, 20.0, 0.0), 8.0);
+        let a = BayAim { d: -10.0, ..a };
+        assert!(brisk_bay_departure_cap(8.0, a, 17.5, 0.0) > 30.0 / 3.6);
+        assert_eq!(brisk_bay_departure_cap(8.0, a, 19.0, 0.0), 8.0);
+        assert_eq!(brisk_bay_departure_cap(8.0, a, 17.5, 0.65), 8.0);
+        assert_eq!(brisk_bay_departure_cap(9.7, a, 17.5, 0.0), 9.7);
     }
 
     #[test]
