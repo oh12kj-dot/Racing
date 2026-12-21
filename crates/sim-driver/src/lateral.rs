@@ -294,8 +294,11 @@ impl LanePath {
     }
 
     pub(crate) fn race_ready(&self, track: &Track, s: f64) -> bool {
-        self.is_complete(track, s)
-            || (self.paired_start && self.merge.is_none() && self.x(track, s) >= 38.0)
+        self.is_complete(track, s) || self.opening_parallel(track, s)
+    }
+
+    pub(crate) fn opening_parallel(&self, track: &Track, s: f64) -> bool {
+        self.paired_start && self.merge.is_none() && self.x(track, s) >= 38.0
     }
 
     /// Distance from the lane start [m]: unwrapped over a lap with `lapped`, never negative (before

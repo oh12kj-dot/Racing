@@ -2048,8 +2048,17 @@ impl EngagementMachine {
         // as before: a power-limited straight with a felt wake (the slipstream is its source).
         let ahead = braking_ahead(track, i.speed_profile, s);
         let dive = dive_window(track, i.speed_profile, s, v);
-        let straight_ok =
-            i.cd_mult <= COMMIT_CD_MAX && power_limited(track, env.trajectory, i.speed_profile, s);
+        let opening_run = matches!(env.lateral, Some((_, LateralPath::Lane(lp)))
+                                    if lp.opening_parallel(track, s) && lp.x(track, s) < 620.0)
+            && !ahead.in_zone && v >= 14.0
+            && v - opp.s_dot >= 0.75
+            && self.closing_05().is_some_and(|dv| dv >= 0.65)
+            && i.speed_profile.v_at(s) >= v + 3.0;
+        // Green-light runs come from actual launch/acceleration differences,
+        // not a power-limited slipstream. Only the entry reason differs;
+        // geometry, swept traffic, progress, gap and abort gates stay in force.
+        let straight_ok = opening_run
+            || (i.cd_mult <= COMMIT_CD_MAX && power_limited(track, env.trajectory, i.speed_profile, s));
         // Overtaking v2 6.42 SU: with the live switch, the set-up commit is tried first.
         if self.live_abort && straight_ok && self.try_setup(i, env, opp, v, q_hold, ahead) {
             return;
@@ -2118,6 +2127,7 @@ impl EngagementMachine {
         if self.live_abort
             && dive.is_none()
             && !loss
+            && !opening_run
             && ahead.start.is_none_or(|d| d > v * T_PULL_S)
         {
             self.decision = "commit_window";
