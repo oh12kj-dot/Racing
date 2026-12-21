@@ -1,15 +1,16 @@
-//! TASK-4-4 P0/P1 — オフセット経路（TASK-4-4）のオンライン不活性の証明。
+//! TASK-4-4 P0/P1 — オフセット経路（TASK-4-4）の `Δt ≡ 0` 走行の回帰ダイジェスト。
 //!
 //! `Δt ≡ 0`（オフセット経路が一度も有効にならない）の走行で、全車の
-//! `ControlInput` と `VehicleState`（position/velocity）が変更前の src と
-//! ビット単位で一致することを FNV-1a ハッシュで確認する。TASK-4-2 Architect
-//! ゲート裁定 是正 6（構造的な `Option` 分岐に置き換え、`P1` をハッシュ一致へ
-//! 強化する）に対応する。
+//! `ControlInput` と `VehicleState`（position/velocity）の FNV-1a ハッシュを凍結値と比べる。
+//! TASK-4-2 Architect ゲート裁定 是正 6（構造的な `Option` 分岐に置き換え、`P1` をハッシュ
+//! 一致へ強化する）に対応する。
 //!
-//! ハッシュ定数は `commit f5d8673`〜`4f60079`（TASK-4-4 着手直前の pristine src）
-//! に対して記録した（`git stash` で一時的に本タスクの src 変更を退避し、
-//! 本ファイルだけを残して実測した。手順は `docs/phase-4-lateral-authority.md`
-//! §10「TASK-4-4 実装結果」に記録する）。
+//! 作成時のハッシュ定数は `commit f5d8673`〜`4f60079`（TASK-4-4 着手直前の pristine src）に
+//! 対して記録した（手順は `docs/phase-4-lateral-authority.md` §10「TASK-4-4 実装結果」）。
+//! **その後、挙動を変える意図した変更のたびに再凍結しているので、今の凍結値は pristine src
+//! ではなく直前の再凍結時点の値**であり、この試験はオフセット経路の不活性の証明ではなく
+//! 回帰ダイジェストとして働く（監査 A3-3c-19）。不一致は「意図した変更か」を確かめてから
+//! 再凍結する。
 
 use std::path::PathBuf;
 
@@ -188,65 +189,20 @@ fn scenario_c_hash() -> u64 {
     h
 }
 
-/// P0/P1（TASK-4-4）。`docs/phase-4-lateral-authority.md` §10 に記録した
-/// pristine src（TASK-4-4 着手直前）の実測値と一致すること。**崩れたら commit
-/// せず Architect へ返す**（TASK-4-2 ゲート裁定 是正 6）。
+/// P0/P1（TASK-4-4）。凍結した回帰ダイジェストと一致すること（作成時は
+/// `docs/phase-4-lateral-authority.md` §10 の pristine src の実測値、今は直前の再凍結の値）。
+/// **崩れたら、意図した挙動の変更でない限り commit せず Architect へ返す**（TASK-4-2 ゲート
+/// 裁定 是正 6）。
 #[test]
 fn t_core_task4_4_p1_offline_inactivity_matches_pristine_hash() {
-    // TASK-4-7c 着地（Cβ + F-1）で再基準化した値。`controller.rs` の Cβ（操舵レート
-    // 制限器の状態フィードバック修正）が全車の操舵計算に効くため、単独走行の (a)(c)
-    // も含め 3 つとも旧 pristine 値（`docs/phase-4-lateral-authority.md` §10・
-    // commit 4f60079）から乖離した。全文は `TODO.md`「## TASK-4-7c Step 2 完了報告」・
-    // 「## TASK-4-7c 着地」参照。旧値は git 履歴（本 commit の直前）で確認できる。
-    //
-    // 前輪 lock release（`docs/phase-4-lock-release.md`）で再々基準化。単独走行でも
-    // ブレーキ中の前輪スリップが 0.15 を超える区間があり 3 つとも変化した。旧値:
-    // (a) 0x459a_5faa_115b_f64b, (b) 0xe9d3_4454_6a0a_d982, (c) 0x9c9c_44cb_a26c_d220。
-    // Phase 5 Amendment 7 item 3 (world_to_track Newton fallback, docs/phase-5-amendment-7-results.md):
-    // wheel contact points of the lone cars in the hairpin that the fixed-point loop left unconverged
-    // are now refined, so (a), (b) and (c) all changed. Previous values: (a) 0xd408_984b_7cde_2fdd,
-    // (b) 0x02ad_8ad8_e3a7_dab0 (item 2), (c) 0xd79f_cabe_4fed_3c1c.
-    const EXPECTED_A: u64 = 0xd59d_9b90_e232_1ca2; // re-frozen 2026-12-13: 30d5fb3a sideslip catch (bisect: 777d603a ok -> 30d5fb3a fails with this value -> HEAD same); was 0x0a03_3ecd_3426_9a4c; re-frozen 2026-12-09: the ground bank is smoothed (Track::ground_frame_at; the step in the bank at s 2370 and 2437 launched the cars; with the smoothing off the previous value returns bitwise); was 0xe5ce_a8a0_af9b_1587; re-frozen 2026-11-22: overtaking v3 A2 corner mistakes on by default (docs/overtaking-v3-step5.md section 9; with them off the previous value returns); was 0x747a_103b_4beb_5334; // lateral redesign Amendment 2; previous 0x95f2_3024_7865_c568 // re-frozen 2026-11-13: plan B libm (+B4); was 0x2bbc_031c_4c3b_08aa
-                                                   //
-                                                   // Phase 5 Amendment 1 (docs/phase-5-p5-1b-results.md): (b) is a 24-car grid whose
-                                                   // followers now reach Setup and close up; (a) and (c) are single cars and did not
-                                                   // change. The previous (b) was 0x50b1_c5b9_37b3_dc83. Re-frozen for Phase 5
-                                                   // Amendment 2 (docs/phase-5-p5-1c-results.md); the P5-1b value was 0x46b5_9889_4750_55ed.
-                                                   // Re-frozen for Phase 5 Amendment 3 (docs/phase-5-p5-1d-results.md); the P5-1c value was
-                                                   // 0x68af_0b5a_1dd0_1ccf. Re-frozen for Phase 5 Amendment 4
-                                                   // (docs/phase-5-p5-1e-results.md); the P5-1d value was 0x535e_e14f_69de_ef7b.
-                                                   // Re-frozen for Phase 5 Amendment 5 (docs/phase-5-p5-1f-results.md); the P5-1e value was
-                                                   // 0xee04_ed74_250d_4ee4. Re-frozen for Phase 5 Amendment 6
-                                                   // (docs/phase-5-p5-1g-results.md); the P5-1f value was 0x7077_a7d7_44c6_411d.
-                                                   // Re-frozen for Phase 5 Amendment 7 (docs/phase-5-amendment-7-results.md); the P5-1g value
-                                                   // was 0xe454_5237_898e_5bf5. Re-frozen for Phase 5 P5-2 (docs/phase-5-p5-2a-results.md);
-                                                   // the Amendment 7 value was 0x8607_2814_de76_7b47. Re-frozen for Phase 5 P5-2 Amendment 1
-                                                   // (docs/phase-5-p5-2b-results.md); the P5-2 value was 0xc03b_b4d3_7507_8d5c.
-                                                   // Re-frozen for ADR-0012 PB-1 (predictive safety bound; (a) and (c) are single cars and did
-                                                   // not change); the previous (b) was 0x3c46_d9c4_98c4_547e.
-                                                   // Re-frozen for ADR-0012 Amendment 1 (anticipation window); the previous (b) was 0xdf72_906a_8747_4b67.
-                                                   // Re-frozen for Phase 5 Amendment 5 (admission, side clearance look-ahead, limit bound and
-                                                   // re-target); the previous (b) was 0xed8c_1b6f_fa7f_66aa.
-                                                   // Re-frozen for Phase 5 A+B (docs/phase-5-overtaking-ab.md, B2: the defender's room obligation
-                                                   // acts in the 24-car grid; isolated by disabling B2: the old value returns; A1 and the tow run
-                                                   // do not change this run); the previous (b) was 0xe011_8805_ca6b_d53a.
-                                                   // Re-frozen for Phase 5 A+B Amendment R1 (risk appetite: the engagement-pair margins scale with
-                                                   // r = 0.6 risk_tolerance + 0.4 aggression; isolated by forcing r = 0: the A+B value
-                                                   // 0xffc5_56e1_ad3f_7bed returns bitwise); the previous (b) was 0xffc5_56e1_ad3f_7bed.
-                                                   // Re-frozen for the Phase 5 GT-style design (docs/phase-5-overtaking-gt.md, G2: the risk-scaled pair
-                                                   // gap law h_pair behind the engagement opponent; isolated by disabling G2: the previous value
-                                                   // returns bitwise, and disabling G1 (the mirror braking model) alone changes nothing in this run);
-                                                   // the previous (b) was 0x06bb_792b_7188_4e2c.
-                                                   // Re-frozen for Phase 6C strategy section 17 (the in-path predictor compares
-                                                   // both cars at the meeting station; (a) and (c) are single cars and did not
-                                                   // change); the previous (b) was 0xde6b_ff3a_5d18_662b.
-                                                   // Re-frozen for section 17.1 (the current overlap counts only for a car
-                                                   // about to be reached); the previous (b) was 0x66be_1f5a_316f_12de.
-                                                   // Re-frozen for section 18 (a lead seen braking is
-                                                   // expected to keep braking for 1 s); the previous (b)
-                                                   // was 0xc6ef_99e0_8761_2a21.
-    const EXPECTED_B: u64 = 0x330c_e783_938a_f5db; // re-frozen 2026-12-13: (b) flipped twice since 2026-12-09 — at 30d5fb3a sideslip catch (0x22e45f9e08765434 -> 0xf55925758e015ed4; bisect 777d603a ok -> 30d5fb3a) and at 6d490fb2 side-clearance retarget (-> this value; bisect 2c56da7b still 0xf559... -> 6d490fb2); was 0x22e4_5f9e_0876_5434; re-frozen 2026-12-09: ground bank smoothing (Track::ground_frame_at); was 0xabba_6a6c_270f_5bed; re-frozen 2026-11-22: overtaking v3 A2 corner mistakes on by default (docs/overtaking-v3-step5.md section 9; with them off the previous value returns); was 0xeee9_7e5b_4fdb_7716; // re-frozen 2026-11-19: overtaking v3 step 1 Pressure hold on by default (docs/overtaking-v3-step1.md 5.8; with the hold off (b) was still 0x6e78_0c10_41b7_40cd); was 0x6e78_0c10_41b7_40cd, re-frozen 2026-11-13: overtaking v2 ruling A (physical overlap always bounds, docs/overtaking-v2.md section 2); was 0xc808_380d_a419_7d9f (plan B libm (+B4)); was 0xfcb6_734f_1c37_b17f
-    const EXPECTED_C: u64 = 0x1ddf_afee_1011_8483; // re-frozen 2026-12-13: 30d5fb3a sideslip catch (bisect 777d603a ok -> 30d5fb3a fails with this value -> HEAD same); was 0x7453_e8cd_1714_eafd; re-frozen 2026-12-09: ground bank smoothing (Track::ground_frame_at); was 0x67c5_956f_53a2_fe40; re-frozen 2026-11-22: overtaking v3 A2 corner mistakes on by default (docs/overtaking-v3-step5.md section 9; with them off the previous value returns); was 0x1d4d_a78c_8fc4_3459; // lateral redesign Amendment 2; previous 0x584b_9010_c234_f1be // re-frozen 2026-11-13: plan B libm (+B4); was 0xeabd_f31e_7fc4_6e82
+    // Regression digests, re-frozen on every intended behaviour change since TASK-4-4 (about 30
+    // times for (b), the 24-car grid). Each re-freeze's previous value, reason and bisect is in
+    // the git history of these lines (`git log -L` on them; up to commit abd3c6a0 the history
+    // was kept here as comments). Latest: 2026-12-13, the 30d5fb3a sideslip catch for all three
+    // and the 6d490fb2 side-clearance retarget for (b).
+    const EXPECTED_A: u64 = 0xd59d_9b90_e232_1ca2;
+    const EXPECTED_B: u64 = 0x330c_e783_938a_f5db;
+    const EXPECTED_C: u64 = 0x1ddf_afee_1011_8483;
 
     let a = scenario_a_hash();
     let b = scenario_b_hash();
@@ -254,7 +210,7 @@ fn t_core_task4_4_p1_offline_inactivity_matches_pristine_hash() {
 
     eprintln!("\n=== TASK-4-4 P1 hash: (a)={a:#018x} (b)={b:#018x} (c)={c:#018x} ===");
 
-    assert_eq!(a, EXPECTED_A, "scenario (a) diverged from pristine src");
-    assert_eq!(b, EXPECTED_B, "scenario (b) diverged from pristine src");
-    assert_eq!(c, EXPECTED_C, "scenario (c) diverged from pristine src");
+    assert_eq!(a, EXPECTED_A, "scenario (a) differs from the frozen regression digest (re-freeze only for an intended behaviour change)");
+    assert_eq!(b, EXPECTED_B, "scenario (b) differs from the frozen regression digest (re-freeze only for an intended behaviour change)");
+    assert_eq!(c, EXPECTED_C, "scenario (c) differs from the frozen regression digest (re-freeze only for an intended behaviour change)");
 }
