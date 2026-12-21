@@ -1691,47 +1691,64 @@ namespace RoadArt
                     },Inlet);
                 };
                 double Last=-D.Tail;
-                constexpr double DoorBottom=.105;
+                constexpr double FrontDoorBottom=.142, RearDoorBottom=.185;
                 const auto FrontJamb=[](double V) {
-                    const double T=Sat((V-DoorBottom)/(1.-DoorBottom));
+                    const double T=Sat((V-.105)/.895);
                     return 49.5-5.*T+2.2*FMath::Sin(T*UE_DOUBLE_PI);
                 };
                 const auto RearJamb=[](double V) {
                     struct FPick { double X,Q; };
                     static constexpr FPick Picks[]={
-                        {DoorBottom,-49.5},{.27,-57.},{.55,-76.},{.81,-84.},{1.,-79.}
+                        {.105,-49.5},{.27,-57.},{.55,-76.},{.81,-84.},{1.,-79.}
                     };
                     return BodyBuck::TStation<FPick>(Picks,UE_ARRAY_COUNT(Picks),V).Read(&FPick::Q);
                 };
                 const auto SupraDoorSide=[&](double End) {
                     constexpr double HalfGap=.2;
+                    constexpr double BottomGap=.00525;
                     const auto Span=[&](double V,int K) {
                         const double Edges[]={Last,RearJamb(V)-HalfGap,RearJamb(V)+HalfGap,
                             FrontJamb(V)-HalfGap,FrontJamb(V)+HalfGap,End};
                         return Edges[K];
                     };
-                    const auto Panel=[&](double Top,double Base,int Rows,int First,int Cols) {
+                    const auto Bottom=[&](int First,double U) {
+                        if(First==2) return FMath::Lerp(RearDoorBottom,FrontDoorBottom,U);
+                        return First<2?RearDoorBottom:FrontDoorBottom;
+                    };
+                    const auto Panel=[&](double Top,int Rows,int First,int Cols,bool bAbove) {
                         PressPanel(*this,EPressFace::Side,Rows,Cols,[&](int J,int K){
-                            const double V=FMath::Lerp(Top,Base,J/double(Rows-1));
                             const double U=(S>0.?K:Cols-1-K)/double(Cols-1);
+                            const double Line=Bottom(First,U);
+                            const double V=bAbove
+                                ? FMath::Lerp(Top,Line+(First==2?BottomGap:0.),J/double(Rows-1))
+                                : FMath::Lerp(Line,0.,J/double(Rows-1));
                             const double Q=FMath::Lerp(Span(V,First),Span(V,First+1),U);
                             return FVector(Q,S,V);
                         },Paint);
                     };
                     for(int First:{0,2,4}) {
                         const double Top=First==4?2.-InsetEnd:1.;
-                        Panel(Top,DoorBottom,32,First,25);
-                        Panel(DoorBottom,0.,5,First,25);
+                        Panel(Top,32,First,25,true);
+                        Panel(0.,6,First,25,false);
                     }
+                    M.Patch(4,25,[&](int J,int K) {
+                        const double U=(S>0.?K:24-K)/24.;
+                        const double Fraction[]={1.,.78,.22,0.};
+                        const double V=Bottom(2,U)+BottomGap*Fraction[J];
+                        const double Q=FMath::Lerp(Span(V,2),Span(V,3),U);
+                        const double Depth=(J==1 || J==2)?.26:0.;
+                        return Skin(Q,S,V)-S*Depth*Y;
+                    },Hide);
                     Garnish(S,1.,InsetEnd,[&](double R){return FVector2D(Span(2.-R,4),End);});
                     for(int First:{1,3}) {
-                        Panel(DoorBottom,0.,5,First,2);
+                        Panel(0.,6,First,2,false);
                         // Two cut edges and the recessed dark face between them.
                         M.Patch(32,4,[&](int J,int K) {
-                            const double V=FMath::Lerp(1.,DoorBottom,J/31.);
+                            const double Line=Bottom(First,0.);
+                            const double V=FMath::Lerp(1.,Line,J/31.);
                             const int Col=S>0.?K:3-K;
                             const double Q=Span(V,First+(Col>=2?1:0));
-                            const double Depth=(Col==1 || Col==2)?.26*Ease((V-DoorBottom)/.045):0.;
+                            const double Depth=(Col==1 || Col==2)?.26*Ease((V-Line)/BottomGap):0.;
                             return Skin(Q,S,V)-S*Depth*Y;
                         },Hide);
                     }
@@ -1784,9 +1801,9 @@ namespace RoadArt
                         return Skin(Q+.38*J,S,.105+.895*U)+S*Y*.24;
                     },Black);
                 }
-                M.Patch(2,46,[&](int J,int K){
-                    const double Start=Id==0?RearJamb(DoorBottom):Windows[Id].Post-3.+(Id==1?25.:16.);
-                    const double End=Id==0?FrontJamb(DoorBottom):D.Cowl;
+                if(Id!=0) M.Patch(2,46,[&](int J,int K){
+                    const double Start=Windows[Id].Post-3.+(Id==1?25.:16.);
+                    const double End=D.Cowl;
                     return Skin(FMath::Lerp(Start,End,K/45.),S,.105+.0055*J)+S*Y*.25;
                 },Black);
                 if(Id==0)
