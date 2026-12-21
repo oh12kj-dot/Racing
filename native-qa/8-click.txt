@@ -1,0 +1,1 @@
+menu=pass input=click requested=8 setup_laps=8 hud=LAP 1 / 8 weather=wet matching_tyres=24 damage=on
