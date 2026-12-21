@@ -96,15 +96,21 @@ impl Opening<'_> {
             let drive_time = dt.min(1.5);
             let own_ds = v * dt + ego_accel * drive_time * (dt - 0.5 * drive_time);
             let at = self.track.wrap_s(s + own_ds);
-            let t = lane.lane_t(lane.x(self.track, at)) + err * (1.0 - dt).max(0.0);
-            let (r, l) = self.corridor.white_bounds(at);
-            if !keep && !(r + 0.30..=l - 0.30).contains(&t) {
+            let actual_t = |at: f64| lane.lane_t(lane.x(self.track, self.track.wrap_s(at)));
+            let t = actual_t(at) + err * (1.0 - dt).max(0.0);
+            let track_a = (1.0 - self.track.frame_at(at).curvature * t).max(0.5);
+            let yaw = ((actual_t(at + 1.0) - actual_t(at - 1.0)) / (2.0 * track_a)).atan();
+            let (own_l, own_w) = projected_half_extents(self.half_length, self.half_width, yaw);
+            if !keep && [-own_l, 0.0, own_l].into_iter().any(|x| {
+                let edge = self.track.frame_at(self.track.wrap_s(at + x));
+                t - own_w < -edge.width_right + 0.30 || t + own_w > edge.width_left - 0.30
+            }) {
                 return None;
             }
             for c in cars {
                 let (cl, cw) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
-                let width = self.half_width + cw + 0.55;
-                let length = self.half_length + cl + 1.4;
+                let width = own_w + cw + 0.55;
+                let length = own_l + cl + 1.4;
                 let c_v = c.s_dot.max(0.0);
                 let c_a = self.accel(c.id);
                 let mut t_a = dt.min(1.1);
@@ -127,4 +133,3 @@ impl Opening<'_> {
         Some(-lost)
     }
 }
-
