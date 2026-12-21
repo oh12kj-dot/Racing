@@ -352,11 +352,26 @@ namespace RoadArt
                 Family==2?.041*(1.-T):Family==3?.079*Sq(1.-T):.104*Bell(T/.31);
             return Car.Skin(Q,S,H*(.098+Lift))+S*Y*(.08+Edge*Bulge);
         };
-        Car.M.Patch(6,49,[&](int J,int K){
-            const double H[]={1.,.76,.38,.21,.095,0.};
-            const double Out[]={-.07,.58,1.84,2.65,2.88,2.72};
-            return Ledge(K/48.,H[J],Out[J]);
-        },Family==2?Hide:Car.Paint);
+        if (Family==0)
+        {
+            // Split the visible rolled lip at the paint-to-black boundary.
+            Car.M.Patch(3,49,[&](int J,int K){
+                const double H[]={1.,.76,.60},Out[]={-.07,.58,1.11};
+                return Ledge(K/48.,H[J],Out[J]);
+            },Car.Paint);
+            Car.M.Patch(5,49,[&](int J,int K){
+                const double H[]={.60,.38,.21,.095,0.},Out[]={1.11,1.84,2.65,2.88,2.72};
+                return Ledge(K/48.,H[J],Out[J]);
+            },Carbon);
+        }
+        else
+        {
+            Car.M.Patch(6,49,[&](int J,int K){
+                const double H[]={1.,.76,.38,.21,.095,0.};
+                const double Out[]={-.07,.58,1.84,2.65,2.88,2.72};
+                return Ledge(K/48.,H[J],Out[J]);
+            },Family==2?Hide:Car.Paint);
+        }
         Car.M.Patch(5,49,[&](int J,int K){
             const double Out[]={2.72,3.41,3.37,1.6,-3.6};
             const double Down[]={0.,.39,1.02,1.79,1.83};
