@@ -1,19 +1,19 @@
 # GT3 の3Dモデル作り直しプロンプト（測りながら作る）
 
-2026-12-21 作成。下の「プロンプト」の節を、KJPC の Claude Code にそのまま渡す。Codex に渡すときは [REBUILD-PROMPT-CODEX.md](REBUILD-PROMPT-CODEX.md) を使う。ロードカー13車種の作り直しは [../REBUILD-PROMPT.md](../REBUILD-PROMPT.md)。
+2026-12-21 作成。下の「プロンプト」の節を、KJPC の Claude Code にそのまま渡す。Codex に渡すときは [REBUILD-PROMPT-CODEX-GT3.md](REBUILD-PROMPT-CODEX-GT3.md) を使う。ロードカー13車種の作り直しは [../REBUILD-PROMPT.md](../REBUILD-PROMPT.md)。
 
 勧める進め方は、まず Ridge（BMW M4 GT3 EVO）1台で最初から最後まで通し、結果を見てから残り4台に進むこと。Ridge は、正面と真横がメーカーのスタジオ写真で、全長・全幅・全高・ホイールベースの公式値がそろい、高い位置からの斜め後ろもあるので、手順の確かめに向いている（真後ろは未確保なので、手順1で足す）。
 
 名前は実車名にし、メーカーのロゴ・エンブレムがある車は付ける（2026-12-21 のユーザーの指示）。Mesa は Mustang GT3 EVO に合わせる。
 
-GT3 は、真正面・真横・真後ろから撮った実写が少なく、15視点のうち9視点が未確保。作り直しの各車の最初に、[MEASURE.md](MEASURE.md) の2節で写真を足す手順を入れてある。とくに Crest（AMG GT3 EVO）は、メーカーの画像がCGで、使える実写がまだ1枚もない。
+GT3 は、真正面・真横・真後ろから撮った実写が少なく、15視点のうち9視点が未確保。作り直しの各車の最初に、[MEASURE-GT3.md](MEASURE-GT3.md) の2節で写真を足す手順を入れてある。とくに Crest（AMG GT3 EVO）は、メーカーの画像がCGで、使える実写がまだ1枚もない。
 
 ## プロンプト
 
 ```text
 Racing リポジトリ（github.com/oh12kj-dot/Racing）のGT3 クラスの5車種（内部の id は crest・flare・ridge・mesa・ion。いまは GT Crest などの架空の名前）の3Dモデルを、実車の参照写真から測った値に合わせて作り直してください。名前は実車名に変え、メーカーのロゴ・エンブレム・車名の文字が実車にある車は、その位置に付けます。リバリーとゼッケンは今のゲームのままです。外形（シルエット）だけでなく、パネルの継ぎ目、材質の分かれ目（カーボンの地と塗装面など）、ライト・グリル・吸気口・排気口、リアウイング・ディフューザー・カナード・ワイドフェンダーなどの空力部品の位置と形も、写真から測りながら合わせます。
 
-各車の実車の基準（docs/car-references/gt3/references.json の target_spec）と表示名（display_name）：
+各車の実車の基準（docs/car-references/gt3/references-gt3.json の target_spec）と表示名（display_name）：
 - ridge：BMW M4 GT3 EVO（2024年発表、2025年から）。表示名「BMW M4 GT3 EVO」
 - flare：Porsche 911 GT3 R（992）モデルイヤー2026。表示名「Porsche 911 GT3 R」
 - crest：Mercedes-AMG GT3 EVO（2019年発表、2020年からの2代目）。表示名「Mercedes-AMG GT3 EVO」
@@ -25,14 +25,14 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）のGT3 クラスの5車�
 ## 最初に読むもの
 1. CLAUDE.md と HANDOFF.md。リポジトリの規則（凍結範囲、不変条件、Opus の設計判断が必要な変更、テスト、stop rule、環境の落とし穴）は、このプロンプトより優先する。
 2. DECISIONS.md の IP Policy（実在チーム名・スポンサーロゴ・特定チームのリバリー配色を製品に入れない）。GT3 の車名とメーカーのロゴについては、下の「名称とロゴ」のとおりユーザーが 2026-12-21 に方針を変えた。
-3. docs/car-references/gt3/ の README.md（正面・真横・真後ろの写真と、各車の目標の仕様・公式の寸法）、EXTRA-VIEWS.md（斜め・高い位置・真上・細部の写真）、MEASURE.md（GT3 の測り方、記録の置き場所、許容誤差、食い違ったときの扱い、部位ごとの注意）、references.json（機械可読版）。master になければ、ブランチ car-references-gt3-2026-12-21 から取ってくる。ロードカーの docs/car-references/MEASURE.md も土台として読む。
+3. docs/car-references/gt3/ の README-GT3.md（正面・真横・真後ろの写真と、各車の目標の仕様・公式の寸法）、EXTRA-VIEWS-GT3.md（斜め・高い位置・真上・細部の写真）、MEASURE-GT3.md（GT3 の測り方、記録の置き場所、許容誤差、食い違ったときの扱い、部位ごとの注意）、references-gt3.json（機械可読版）。master になければ、ブランチ car-references-gt3-2026-12-21 から取ってくる。ロードカーの docs/car-references/MEASURE.md も土台として読む。
 4. docs/road-metrology/README.md、docs/road-metrology/calibrated-views/README.md と check_numbers.py、tools/road_metrology.py。測定の原則、カメラの投影式、目印の付け方はこれに従う。
 5. GT3 の車体を作っているコード：tools/blender/README.md、generate.py（--variant）、build_vehicle.py、gt3_body.py・gt3_coachwork.py・gt3_surface.py・gt3_greenhouse.py・gt3_optics.py・gt3_wheelhouse.py・gt3_fidelity.py、expansion_presentation_specs.py（Mesa と Ion の表示用 GLB をホイールベース 2.75 m にそろえる処理）、検査の check_gt3_*.py。取り込みは tools/ue_python/README.md、配布は tools/ue_build/README-distribution.md。
-6. これまでの GT3 の外装の記録：docs/gt3-groundup-plan.md、docs/gt3-groundup-verification.md、docs/gt3-surface.md、docs/gt3-fidelity.md、docs/gt3-optics.md、docs/spectator-gt3-exterior-reference.md、docs/spectator-gt3-grid-expansion.md。経緯として読み、そこに出てくる写真や数値を測定値として再利用しない（MEASURE.md 6節）。
+6. これまでの GT3 の外装の記録：docs/gt3-groundup-plan.md、docs/gt3-groundup-verification.md、docs/gt3-surface.md、docs/gt3-fidelity.md、docs/gt3-optics.md、docs/spectator-gt3-exterior-reference.md、docs/spectator-gt3-grid-expansion.md。経緯として読み、そこに出てくる写真や数値を測定値として再利用しない（MEASURE-GT3.md 6節）。
 7. assets/vehicles/gt3_*.spec.json と crates/sim-core/src/variants.rs（車種の並びと、ガレージ表示の番号と車種の対応）。
 
 ## 作業の前に決めること
-- この作り直しは描画側の大きな変更なので、CLAUDE.md の2節・3節に従い、コードを変える前に Opus の Design Contract を確定する。中身：作り直す範囲（車体の面、継ぎ目、材質の分かれ目、空力部品、部品）、変えないもの（下の「変えないもの」）、合格基準（MEASURE.md の7節）、確かめ方（下の「確かめ方」）、記録の置き場所（MEASURE.md の6節）、モデルを撮る仕組みを新しく作るならその形。
+- この作り直しは描画側の大きな変更なので、CLAUDE.md の2節・3節に従い、コードを変える前に Opus の Design Contract を確定する。中身：作り直す範囲（車体の面、継ぎ目、材質の分かれ目、空力部品、部品）、変えないもの（下の「変えないもの」）、合格基準（MEASURE-GT3.md の7節）、確かめ方（下の「確かめ方」）、記録の置き場所（MEASURE-GT3.md の6節）、モデルを撮る仕組みを新しく作るならその形。
 - 1台ごとに、合わせる空力の状態（リアウイングの角度・ガーニー、ダイブプレーン、スプリッター、車高）を1つに決めて notes.md に書く。ふつうは輪郭の基準の写真（スタジオ・ピットの静止の写真）の状態にする。
 - 合格基準は、直す前に docs/car-references/gt3/measurements/<車種id>/notes.md に書く。
 
@@ -45,49 +45,49 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）のGT3 クラスの5車�
 - 写真はリポジトリに入れない。target/ 以下に置く。
 
 ## 写真の使い方（必ず守る）
-- 形の合否判定に使うのは、references.json の views で class が outline の写真（正面・真横・真後ろ）と、公式の寸法だけ。class が missing（未確保）の視点は、手順1で写真を足してから測る。足せなければ、その視点のシルエットは今の形を残す。
-- extra_views は、各写真の use に書いた用途だけに使う。unusable が true のもの（CG・合成と判断した記録）はどの用途にも使わない。checked が「ファイル名と説明のみ」と、match が「未確認」の写真は、使う前に開いて、車種・目標の仕様・角度を確かめる（見分け方は README の「特定の根拠」）。
+- 形の合否判定に使うのは、references-gt3.json の views で class が outline の写真（正面・真横・真後ろ）と、公式の寸法だけ。class が missing（未確保）の視点は、手順1で写真を足してから測る。足せなければ、その視点のシルエットは今の形を残す。
+- extra_views は、各写真の use に書いた用途だけに使う。unusable が true のもの（CG・合成と判断した記録）はどの用途にも使わない。checked が「ファイル名と説明のみ」と、match が「未確認」の写真は、使う前に開いて、車種・目標の仕様・角度を確かめる（見分け方は README-GT3.md の「特定の根拠」）。
 - match が「ほぼ一致（違いあり）」の写真は、differences に書いた違いを形に入れない。
 - CG・レンダリング・合成、レースゲームの画面、模型、別の仕様（前の Evo・後継車）の写真は使わない。メーカーの発表用画像は CG のことが多いので、実写と確かめられたものだけを使う。
-- 写真が足りないとき（未確保の視点、ページが消えた、測りたい部位がどの写真にも写っていない、斜め・高い位置・真上の角度が足りない）は、web 上から写真を探して足してよい。そのときは docs/car-references/gt3/MEASURE.md の2節「写真を足すとき」に従い、目標の仕様（世代・Evo・年）が同じ車の実写だけを使い、根拠と出典を added_views.csv と notes.md に書く。条件に合う写真が見つからなければ、その部位は写真から測らず今の形を残す。
-- リバリー・デカール・ゼッケン・スポンサーロゴの色の境目は測らない。材質が変わる線（カーボンの地、塗装・電着の面、ガラス、メッシュ、ゴム）だけを material の線として測る。メーカーのロゴ・エンブレム・車名の文字は badge として位置と大きさを測る（MEASURE.md 3節）。
-- 走行中の写真は車高と姿勢が静止時と違う。高さの基準にせず、カメラを解くときはタイヤの点を使わない（MEASURE.md 4.3）。
+- 写真が足りないとき（未確保の視点、ページが消えた、測りたい部位がどの写真にも写っていない、斜め・高い位置・真上の角度が足りない）は、web 上から写真を探して足してよい。そのときは docs/car-references/gt3/MEASURE-GT3.md の2節「写真を足すとき」に従い、目標の仕様（世代・Evo・年）が同じ車の実写だけを使い、根拠と出典を added_views.csv と notes.md に書く。条件に合う写真が見つからなければ、その部位は写真から測らず今の形を残す。
+- リバリー・デカール・ゼッケン・スポンサーロゴの色の境目は測らない。材質が変わる線（カーボンの地、塗装・電着の面、ガラス、メッシュ、ゴム）だけを material の線として測る。メーカーのロゴ・エンブレム・車名の文字は badge として位置と大きさを測る（MEASURE-GT3.md 3節）。
+- 走行中の写真は車高と姿勢が静止時と違う。高さの基準にせず、カメラを解くときはタイヤの点を使わない（MEASURE-GT3.md 4.3）。
 
 ## 公式の寸法がない車
-- Crest のホイールベース、Mesa と Ion の寸法は、公式値が見つかっていない（README の各車の注意）。手順1で、メーカーの資料・ホモロゲーションの資料・メーカーの技術資料を探し、見つかれば出典つきで notes.md に書いて使う。見つからなければ MEASURE.md 4.1・4.2 のとおり spec のホイールベースと、真横の写真から測った高さで縮尺を決め、そうしたことを scales.csv と notes.md に書く。
+- Crest のホイールベース、Mesa と Ion の寸法は、公式値が見つかっていない（README-GT3.md の各車の注意）。手順1で、メーカーの資料・ホモロゲーションの資料・メーカーの技術資料を探し、見つかれば出典つきで notes.md に書いて使う。見つからなければ MEASURE-GT3.md 4.1・4.2 のとおり spec のホイールベースと、真横の写真から測った高さで縮尺を決め、そうしたことを scales.csv と notes.md に書く。
 
 ## Mesa の仕様の確認
 - Mesa は Mustang GT3 EVO（2026年から）に合わせる（2026-12-21 にユーザーが決定）。見分け方は前バンパーの角の2段のダイブプレーン（EVO だけ）。
 - 初期型（2024〜2025年）の写真は「ほぼ一致（違いあり）」として、EVO と違う部位（前バンパー下・ダイブプレーン・スプリッター・ディフューザー）には使わない。
 
 ## 名称とロゴ
-- 表示名：ロードカーの表示名の表（ue/Source/RaceSpectator/RoadSportRoster.h の DisplayNames）と同じ形で、GT3 の表示名を1か所の表にまとめ、ガレージ表示の題（今は「GT3 / CAR n」）や、車名を出しているところはその表から取る。表示名は references.json の display_name。内部の id は変えない。spec の name を変えるかは、テストと取り込みが name に頼っていないか確かめてから決め、notes.md に書く。
-- ロゴ・エンブレム・車名の文字：references.json の各車の badges にあるものを、実車と同じ場所に付ける。位置と大きさは写真から測る（MEASURE.md 3節の badge、7節の基準）。形を写真からなぞって作らない。メーカーが報道用に配っているロゴの画像か、ユーザーが用意した画像を使う。どちらもないときは、その場所を空けたまま位置と大きさだけを記録し、報告に書く。
+- 表示名：ロードカーの表示名の表（ue/Source/RaceSpectator/RoadSportRoster.h の DisplayNames）と同じ形で、GT3 の表示名を1か所の表にまとめ、ガレージ表示の題（今は「GT3 / CAR n」）や、車名を出しているところはその表から取る。表示名は references-gt3.json の display_name。内部の id は変えない。spec の name を変えるかは、テストと取り込みが name に頼っていないか確かめてから決め、notes.md に書く。
+- ロゴ・エンブレム・車名の文字：references-gt3.json の各車の badges にあるものを、実車と同じ場所に付ける。位置と大きさは写真から測る（MEASURE-GT3.md 3節の badge、7節の基準）。形を写真からなぞって作らない。メーカーが報道用に配っているロゴの画像か、ユーザーが用意した画像を使う。どちらもないときは、その場所を空けたまま位置と大きさだけを記録し、報告に書く。
 - ロゴはアセットとして差し替えられる形にする：ロゴの画像は車ごとに別ファイル（例：assets/vehicles/gt3_badges/<id>/ の下）に置き、どの車のどこに何を付けるかは1つの表（1つのファイル）にまとめる。全部のロゴを1か所の設定で外せるようにする。
 - 実車の名称やロゴは、配布するときにメーカーの許諾が要る場合がある。
 - DECISIONS.md の IP Policy に、2026-12-21 のユーザーの決定（GT3 は実車名とメーカーのロゴを使う。実在チームの名前・リバリー配色・スポンサーロゴは引き続き入れない）を追記する。
 
 ## 1台ごとの手順
-1. 写真をそろえる（MEASURE.md の2節）。views と extra_views の写真を local_file の場所に保存し、sources.csv に出典URL・ファイル名・SHA-256・幅と高さを書く。「ファイル名と説明のみ」の写真を開いて確かめる。未確保の視点の写真を「写真を足すとき」に従って探して足す（added_views.csv）。公式の寸法がない車は、ここで資料も探す。
-2. 写真を測る（MEASURE.md の3〜5節）。
+1. 写真をそろえる（MEASURE-GT3.md の2節）。views と extra_views の写真を local_file の場所に保存し、sources.csv に出典URL・ファイル名・SHA-256・幅と高さを書く。「ファイル名と説明のみ」の写真を開いて確かめる。未確保の視点の写真を「写真を足すとき」に従って探して足す（added_views.csv）。公式の寸法がない車は、ここで資料も探す。
+2. 写真を測る（MEASURE-GT3.md の3〜5節）。
    - 正面・真横・真後ろで縮尺を決め、確かめの寸法が公式値と許容誤差以内か調べる（scales.csv）。
    - 外形、継ぎ目、材質の分かれ目、灯火、開口、窓、アーチ、空力部品、留め具に目印を付ける（landmarks.csv、lines.csv）。
    - 斜め・高い位置・真上の写真でカメラの位置を解き（cameras.csv）、点の3D位置を三角測量する（points_cm.csv、高信頼・低信頼を付ける）。
    - 細部の写真から部品の中の比率と数を測る（ratios.csv）。
-   - 斜めの写真のうち1枚（use に pose_holdout があるもの。README・EXTRA-VIEWS に「検証用の第一候補」とあればそれ）を検証用に残し、測定にもモデル合わせにも使わない。
+   - 斜めの写真のうち1枚（use に pose_holdout があるもの。README-GT3.md・EXTRA-VIEWS-GT3.md に「検証用の第一候補」とあればそれ）を検証用に残し、測定にもモデル合わせにも使わない。
 3. 今のモデルを同じ方法で測る（直す前）。generate.py でその車の GLB を作り、どの spec からどの縮尺で作られたかを確かめて notes.md に書く（Mesa と Ion はホイールベース 2.75 m にそろえた GLB なので、実際のホイールベースに直して比べる）。モデルを、正面・真横・真後ろは正射影で、斜め・高い位置・真上は手順2で解いたカメラと同じ位置・向き・画角で撮り、同じ目印を付けて model_vs_photo.csv に「前」として書く。tools/blender/render_views.py は透視投影なので、正射影と任意のカメラで撮る仕組みがなければ、描画側（tools/blender/ の新しいスクリプト）にだけ作る。最終の確かめは UE のガレージ表示（-SimAppGarage=gt3 -SimAppGarageCar=n。番号と車種の対応は variants.rs で確かめる）で行う。
 4. 作り直す。
    - 車体の面は、測った外形と、高信頼の3D点から作った断面（前車軸、Aピラーの根元、Bピラー、後ろ車軸、ウイングの取付位置など、少なくとも6か所）を通るように作る。屋根・ボンネット・デッキの面は、高い位置・真上の写真がある車種ではそれも使う。
    - 継ぎ目は、測った位置に本物の溝（すき間と奥の面）として作る。すき間の幅は写真で測れればその値、測れなければ 4 mm とし、どちらにしたか notes.md に書く。テープやリバリーで隠れて測れない継ぎ目は、今の形を残す。
    - 材質の分かれ目は、測った線の位置でマテリアルのスロット（既存のカーボン・塗装・樹脂などのスロット）を分ける。テクスチャの絵で描かない。
-   - リアウイング・ディフューザー・カナード（ダイブプレーン）・スプリッター・ワイドフェンダーとその排気口・ルーバーは、手順の前に決めた空力の状態で、測った位置・枚数に作る（MEASURE.md 9節）。
+   - リアウイング・ディフューザー・カナード（ダイブプレーン）・スプリッター・ワイドフェンダーとその排気口・ルーバーは、手順の前に決めた空力の状態で、測った位置・枚数に作る（MEASURE-GT3.md 9節）。
    - ライト・グリル・吸気口・排気口・窓は、測った外形の位置に作る。奥行きは、2枚以上の写真で決まったものだけを変え、決まらないものは今の形を残す。
    - 1台の中では、一度に1つの部位だけを直す（例：側面シルエット、屋根とガラスの線、ボンネットと排気口、前バンパーと開口・スプリッター・カナード、フェンダーのアーチとルーバー、ドアの継ぎ目、リアウイング、後部とディフューザー、ライト）。
-5. 測り直す（直した後）。手順3と同じ方法で撮って測り、MEASURE.md の7節の基準で合否を出し、model_vs_photo.csv に「後」として書く。既存の GT3 の検査（check_gt3_*.py、Blender 内の check_gt3_mounts.py と audit_wheel_clearance.py。docs/gt3-surface.md の「再現」）も通す。最後に、検証用に残した斜めの写真でも確かめる。不合格なら、CLAUDE.md の stop rule に従って原因を調べ、次の修正を notes.md に書いてからやり直す。修正するかどうかはユーザーに聞かない。基準を緩めるとき、不合格のまま受け入れるときは、CLAUDE.md の規則どおりユーザーに確認する。
+5. 測り直す（直した後）。手順3と同じ方法で撮って測り、MEASURE-GT3.md の7節の基準で合否を出し、model_vs_photo.csv に「後」として書く。既存の GT3 の検査（check_gt3_*.py、Blender 内の check_gt3_mounts.py と audit_wheel_clearance.py。docs/gt3-surface.md の「再現」）も通す。最後に、検証用に残した斜めの写真でも確かめる。不合格なら、CLAUDE.md の stop rule に従って原因を調べ、次の修正を notes.md に書いてからやり直す。修正するかどうかはユーザーに聞かない。基準を緩めるとき、不合格のまま受け入れるときは、CLAUDE.md の規則どおりユーザーに確認する。
 6. 記録する。部位ごとにコミットし、CLAUDE.md が指定するテスト（cargo test --release ほか）を通す。重ねた画像は target/car-references/gt3/<車種id>/overlays/ に置き、コミットしない。
 
 ## 写真と寸法が食い違ったとき
-- MEASURE.md の8節に従う。信頼する順番は、メーカーの公式の寸法、輪郭の基準の写真、斜め・高い位置・真上の写真の三角測量（高信頼の点）、細部の写真の比率、今のモデルの順。spec の寸法は物理用で、この順番に入れない。
+- MEASURE-GT3.md の8節に従う。信頼する順番は、メーカーの公式の寸法、輪郭の基準の写真、斜め・高い位置・真上の写真の三角測量（高信頼の点）、細部の写真の比率、今のモデルの順。spec の寸法は物理用で、この順番に入れない。
 - 2枚以上の別々の写真が同じ向きに公式値と違っていたら、notes.md に書いて最後の報告でユーザーに伝える。
 
 ## 確かめ方
