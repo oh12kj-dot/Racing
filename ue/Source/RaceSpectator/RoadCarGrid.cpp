@@ -2351,6 +2351,21 @@ namespace RoadArt
                     const double U=K/16.-1.,V=J/8.;
                     return At(U*(.064+.047*V),.109+.125*V,-1.61-.25*FMath::Sin(UE_DOUBLE_PI*V));
                 },Black);
+                // A separate clear blade sits above the dot array, inside
+                // the upper edge of the central diffuser pocket.
+                const auto CentreBlade=[&](double U,double V,bool bLens) {
+                    const double Taper=1.-.72*Sq(Sq(Sq(U)));
+                    const double W=bLens?.150:.171;
+                    const double H=bLens?.011:.018;
+                    return At(W*U,.277-.005*Sq(U)+V*H*Taper,
+                        bLens?-1.70-.08*(1.-Sq(V)):-1.44-.16*(1.-Sq(V)));
+                };
+                M.Patch(7,39,[&](int J,int K){
+                    return CentreBlade(K/19.-1.,J/3.-1.,false);
+                },Black);
+                M.Patch(7,39,[&](int J,int K){
+                    return CentreBlade(K/19.-1.,J/3.-1.,true);
+                },FColor(183,193,204,132));
                 // Toyota's rear and detail views agree on the row tapers
                 // within the allowed image-ratio error. Start at the bottom.
                 constexpr double RowSpanRatio[]={.810,.915,.970,1.};
