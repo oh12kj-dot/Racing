@@ -916,6 +916,9 @@ namespace RoadArt
                         return Edge(J,K);
                     },Paint);
                     M.Patch(2,N+1,[&](int J,int K){return Edge(J+3,K);},Hide);
+                } else if(CurtainLip) {
+                    M.Patch(3,N+1,Edge,Paint);
+                    M.Patch(3,N+1,[&](int J,int K){return Edge(J+2,K);},Hide);
                 } else {
                     M.Patch(3,N+1,Edge,Lamp?Black:FColor(49,52,56,132));
                     M.Patch(3,N+1,[&](int J,int K){return Edge(J+2,K);},
