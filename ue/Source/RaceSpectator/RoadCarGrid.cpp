@@ -632,7 +632,11 @@ namespace RoadArt
             const double T=W-79.19-.245*(H-50.)-.019*Sq(H-50.);
             const double Span=Ease((10.47+T)/7.5)*Ease((7.3-T)/5.1);
             const double Depth=Ease((H-32.)/10.)*Ease((59.04+.39*(W-80.)-H)/5.44);
-            return FMath::Lerp(Surface,Slit,Span*Depth);
+            // Keep the painted bumper face continuous outside the cut.
+            // The throat behind it is formed separately in Well().
+            const double Relief=Slit-Surface;
+            const double PressedReturn=Relief/FMath::Sqrt(1.+Sq(Relief/2.3));
+            return Surface+PressedReturn*Span*Depth;
         }
 
         FVector Form(double Sy,double H) const
@@ -902,6 +906,7 @@ namespace RoadArt
                     return At(C,Sign*Scale[J],Dp[J]);
                 };
                 const bool Sill=Id==0 && Port==Duct && Sign<0.;
+                const bool CurtainLip=Id==0 && Port==Curtain;
                 if(Sill) {
                     M.Patch(2,N+1,[&](int J,int K){
                         return FMath::Lerp(Edge(0,K),Edge(1,K),.095*J);
