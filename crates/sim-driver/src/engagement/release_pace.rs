@@ -661,6 +661,27 @@ impl EngagementMachine {
                 return;
             }
         }
+        // A blocked merge does not own the pace of an independently clear held path.
+        // Only the short acceleration allowance is affected. The steering request,
+        // return decision, ordinary gap, and independent hard bounds remain unchanged.
+        if self.production_release
+            && self.ownership
+            && fresh
+            && i.view.is_complete()
+            && i.mode == DriverMode::FreeAir
+            && !i.early_field
+            && !drifting_out
+            && self.return_decision == "path_in_motion"
+            && peer_ds < 0.0
+            && i.lead.is_none()
+            && peer.id != opponent
+            && (peer.s_dot - ABORT_DROP_MPS).max(YIELD_FLOOR_MPS) < v
+            && held_corridor_proof(i, env, offset, age).0
+        {
+            self.abort_cap = Some(v + LON_ACCEL_ALLOWANCE * (age + env.tau));
+            self.decision = "release_held_body_clear";
+            return;
+        }
         // G2 amendment 4c: ownership-on does not ratchet the cap down below
         // 15 m/s when we have already slowed further.
         let cap = (peer.s_dot - ABORT_DROP_MPS).max(YIELD_FLOOR_MPS);
@@ -675,4 +696,55 @@ impl EngagementMachine {
         });
         self.decision = "release_yield";
     }
+}
+
+/// Lab proof on a reaction window along the already committed route. Both
+/// samples start in the same delayed observation; check near/fast traffic
+/// with simultaneous longitudinal and lateral overlap, not an absolute cone.
+fn held_corridor_proof(
+    i: &EngagementInput<'_>, env: &AttackEnv<'_>, held: f64, age:f64
+) -> (bool, &'static str, u32, f64) {
+    use crate::lateral::PathOwner;
+    let Some((PathOwner::Engagement,path))=env.lateral else {return (false,"owner",0,0.0)};
+    let p=i.perceived;
+    let track=i.track;
+    let start=track.wrap_s(p.s);
+    let (el,ew)=(env.ego_half_length,env.ego_half_width);
+    // Do not rely on a route that could be replaced with the old offset at
+    // the end of the current interpolation.
+    if (path.target()-held).abs()>BODY_RESERVE_M {return (false,"endpoint",0,0.0);}
+    let route=|s| clamp_target(env.corridor,Some(ew),s,env.trajectory.t_at(s)+path.dt(track,s));
+    let actual_yaw=p.heading_error+env.trajectory.heading_offset_at(start);
+    let (el0,ew0)=projected_half_extents(el,ew,actual_yaw);
+    let lon=(p.speed*(actual_yaw-p.sideslip).dcos()).max(0.0);
+    let error=p.t-route(start);
+    let response=age+env.tau;
+    let reserve=0.30;
+    if !(response>0.0 && response<=1.1) {return (false,"delay",0,response)}
+    for k in 0..=12 {
+        let t=response*k as f64/12.0;
+        let shift=lon*t;
+        let w_s=0.5*LON_ACCEL_ALLOWANCE*t*t;
+        for a in [-w_s,0.0,w_s] {
+            let s=track.wrap_s(start+shift+a);
+            let r=route(s)+error;
+            let slope=route(track.wrap_s(s+0.25))-route(track.wrap_s(s-0.25));
+            let (l,w)=projected_half_extents(el,ew,(slope*2.0).datan());
+            let (l,w)=(l.max(el0),w.max(ew0));
+            let (right,left)=env.corridor.limit_bounds(s);
+            if r-w-reserve<right || r+w+reserve>left {return (false,"road",0,t);}
+            for c in i.view.cars() {
+                let ds=track.signed_delta_s(s,track.wrap_s(c.s+c.s_dot*t));
+                let dl=0.5*(LON_ACCEL_ALLOWANCE*2.0)*t*t;
+                let (cl,cw)=projected_half_extents(c.half_length,c.half_width,c.yaw_rel);
+                if ds.abs() > l+cl+reserve+dl {continue;}
+                let dy=c.t+c.t_dot*t-r;
+                let dw=0.5*(LAT_ACCEL_ALLOWANCE*2.0)*t*t;
+                if dy.abs() <= w+cw+reserve+dw {
+                    return (false,if ds < 0.0 {"rear"} else {"front"},c.id+1,t);
+                }
+            }
+        }
+    }
+    (true,"clear",0,response)
 }

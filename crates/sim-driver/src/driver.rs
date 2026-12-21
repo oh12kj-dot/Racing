@@ -342,7 +342,6 @@ pub struct Driver {
     engagement: EngagementMachine,
     green_prep: crate::green_preparation::GreenPreparation,
     centre_grid: bool,
-    passing_release: crate::launch_line::passing_release::History,
     road_grid: bool,
     /// The Pressure request of the previous tick (applied to the next tick's gap law).
     pressure: Option<Pressure>,
@@ -551,7 +550,6 @@ impl Driver {
             yielding: YieldMachine::new(),
             green_prep: crate::green_preparation::GreenPreparation::new(),
             centre_grid: false,
-            passing_release: crate::launch_line::passing_release::History::default(),
             road_grid: false,
             engagement: {
                 let mut e = EngagementMachine::new();
@@ -1828,33 +1826,6 @@ impl Driver {
             } else {
                 None
             };
-            // A known pass need not turn into following-distance braking just
-            // because the passing car moved past one vehicle length. Only a
-            // fresh observation of the same rival and a separated reachable
-            // envelope can remove this one anticipatory brake request.
-            if self.centre_grid && !self.start_yield_over && view_fresh && view.is_complete() {
-                let react = self.model.reaction_time;
-                if !yield_is_parallel {
-                    if let Some((_, id)) = yield_cap.filter(|_| !self.yielding.is_active()
-                        && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
-                        && intent.avoidance.is_none() && queue_cap.is_none()
-                        && !near_hazard.is_some_and(|h| h.yellow || h.cap.is_some())
-                        && interaction.v_safe >= v) {
-                        if let Some((owner, path @ crate::lateral::LateralPath::Offset(_))) =
-                            self.planner.lateral_path()
-                        {
-                            if matches!(owner, PathOwner::Scenario | PathOwner::SideClearance) {
-                                yield_is_parallel = self.passing_release
-                                    .certify_pass(obs, &view, &perceived, envelope, react,
-                                        id, path, target_offset, tau);
-                            }
-                        }
-                    }
-                }
-                self.passing_release.observe(obs, &view, &perceived, react);
-            } else {
-                self.passing_release.clear();
-            }
             if let Some((_, id)) = yield_cap {
                 self.diag_yield.0 += 1;
                 self.diag_yield.1 = Some(id);
