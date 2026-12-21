@@ -1197,8 +1197,6 @@ namespace RoadArt
                     return Module(-.43-.15*Sq(V)+.058*J,.57*V,2.38+.14*Sq(V));
                 },FColor(145,156,163,104));
             }
-            Optics.Projector(M,Form(S*49.1,62.32)-X*3.42,X+S*Y*.54+Z*.34,1.39);
-
             // A90 center grille: short vertical joins span 18% of a row pitch.
             Diamond(M,S,Centre,9.25,2.24,4.38,.18);
             // The side intake mesh has shorter vertical joins than the center grille.

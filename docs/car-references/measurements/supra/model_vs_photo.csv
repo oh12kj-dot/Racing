@@ -23,3 +23,5 @@ before,front,side_intake_grille_vertical_join_over_pitch,target/car-references/s
 before,front,side_intake_grille_edge_count,target/car-references/supra/overlays/side-intake-front-before.png,,,,,,2,fail,Mesh edges 4; a08 and exact-trim a10 show 6.
 after,front,side_intake_grille_vertical_join_over_pitch,target/car-references/supra/overlays/side-intake-probe/front/m3_front.png,,,,,,0.15,pass,Mesh ratio 0.130; a08 0.130195; relative error percent; not a pixel measurement of the render.
 after,front,side_intake_grille_edge_count,target/car-references/supra/overlays/side-intake-probe/front/m3_front.png,,,,,,0,pass,Mesh edges 6; a08 and exact-trim a10 show 6.
+before,front,headlamp_projector_module_count_per_side,target/car-references/supra/overlays/front-before-six-optics.png,,,,,,1,fail,Visible optics 7; exact-trim a10 and Toyota a08 show six.
+after,front,headlamp_projector_module_count_per_side,target/car-references/supra/overlays/baseline-probe/front/m3_front.png,,,,,,0,pass,Visible optics 6; exact-trim a10 and Toyota a08 show six.

@@ -14,3 +14,11 @@ supra_a09,front_center_grille,cell_edge_count,6,short vertical rails visible on 
 supra_a08,front_side_intake_grille,vertical_join_over_row_pitch,0.13,two clean joins; mean 4.52 px / 34.74 px,Unoccluded rail under upper insert; pixel witness in side_duct_grille_witness.csv
 supra_a08,front_side_intake_grille,cell_edge_count,6,two short vertical and four diagonal segments,Underside of upper insert
 supra_a10,front_side_intake_grille,cell_edge_count,6,highlight traces the hexagonal mesh,Longitudinal or mounting dimensions not derived from this photo
+supra_a08,front_headlamp,projector_module_count,6,Two rows of three optics,No separate round module in the inner taper.
+supra_a08,front_headlamp,top_module_1_x_over_housing_span,0.1836,"1066px in [936,1644]px","Center estimates, outer to inner on the image-left lamp."
+supra_a08,front_headlamp,top_module_2_x_over_housing_span,0.3051,"1152px in [936,1644]px","Center estimates, outer to inner on the image-left lamp."
+supra_a08,front_headlamp,top_module_3_x_over_housing_span,0.4322,"1242px in [936,1644]px","Center estimates, outer to inner on the image-left lamp."
+supra_a10,front_headlamp,projector_module_count,6,Two rows of three optics,No separate round module in the inner taper.
+supra_a10,front_headlamp,top_module_1_x_over_housing_span,0.1875,"424px in [373,645]px","Center estimates, outer to inner on the image-left lamp."
+supra_a10,front_headlamp,top_module_2_x_over_housing_span,0.3088,"457px in [373,645]px","Center estimates, outer to inner on the image-left lamp."
+supra_a10,front_headlamp,top_module_3_x_over_housing_span,0.4375,"492px in [373,645]px","Center estimates, outer to inner on the image-left lamp."
