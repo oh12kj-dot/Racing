@@ -994,6 +994,7 @@ impl Driver {
             own_waiver,
         );
         let gap_fix_used;
+        crate::interaction::PAINT_TRACE.set(if obs.ego_id == 16 && (3950..=4160).contains(&obs.sim_tick) && std::env::var_os("PAINT_TRACE_ENABLED").is_some() { obs.sim_tick } else { 0 });
         let mut interaction = {
             let planned_t = |s: f64| {
                 obs.trajectory.t_at(s) + committed_offset.map_or(0.0, |p| p.dt(obs.track, s))
@@ -1059,6 +1060,7 @@ impl Driver {
                 gap_fix,
             )
         };
+        crate::interaction::PAINT_TRACE.set(0);
         // Telemetry only (safety bound observation): the expected bound of the hindsight lead
         // again with its true speed, and with its actual trajectory.
         if let Some((lid, hs)) = &self.safe_hs {

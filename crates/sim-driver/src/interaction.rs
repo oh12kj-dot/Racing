@@ -773,6 +773,8 @@ pub(crate) fn assess_with(
 }
 
 /// [`assess_with`] with the following-gap corrections `fix` of the safety bound ([`GapFix`]).
+thread_local! { pub(crate) static PAINT_TRACE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) }; }
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn assess_with_fix(
     cars: impl Iterator<Item = PerceivedCar>,
@@ -840,6 +842,10 @@ pub(crate) fn assess_with_fix(
             closing > 3.0 && gap_b < closing * 0.73
                 && near.abs() < reach && moved.abs() < reach + 0.08
         });
+        let di = PAINT_TRACE.get();
+        if di != 0 && [13,14].contains(&c.id) {
+            eprintln!("PEER {} {} s={} v={} own_t={} ds={} t={} peer_v={} yaw={} near={} geo={} brake={} actual={} gap={} gb={} pred_decel={} tau={} abr={}",di,c.id,ctx.ego_s,v,ctx.ego_t,c.ds,c.t,c.s_dot,c.yaw_rel,in_path,overlapping,braking_on_route,road_closure,gap,gap_b,pred.map_or(0.,|p|p.model.decel(c.id)),tau,a_brake);
+        }
         if !(in_path || overlapping || braking_on_route || road_closure) {
             continue;
         }
@@ -871,6 +877,15 @@ pub(crate) fn assess_with_fix(
         } else {
             bound
         };
+        let bound = if di != 0 && c.id == 14 && in_path && overlapping
+            && v > c.s_dot && std::env::var_os("PAINT_PEER_ABLATION").is_some()
+        {
+            let decel = pred.map_or(0., |p| p.model.decel(c.id));
+            let dt = tau.min(c.s_dot / decel.max(1.0e-6));
+            let gap = gap_b - (v - c.s_dot) * dt - 0.5 * decel * dt * dt;
+            bound.min(safe_speed((c.s_dot - decel * dt).max(0.), gap, v, a_brake, tau))
+        } else { bound };
+        if di != 0 && [13,14].contains(&c.id) { eprintln!("BOUND {} {} v={} old={} oldid={:?}",di,c.id,bound,out.v_safe,out.v_safe_car); }
         if bound < out.v_safe {
             out.v_safe_car = Some(c.id);
         }

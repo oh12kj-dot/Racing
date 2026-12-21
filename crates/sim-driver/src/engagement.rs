@@ -2086,6 +2086,37 @@ impl EngagementMachine {
                 worst = worst.max(Refusal::Geometry);
                 continue;
             }
+            // This shadow temporarily compares the existing unclipped
+            // attack geometry to the actual body envelope in the paint.
+            if self.ownership && i.early_field {
+                use sim_math::DetMath;
+                let mut min_m = f64::INFINITY;
+                let mut min_s = s;
+                let mut first = None;
+                let steps = (length / 2.0).ceil() as u32;
+                for k in 0..=steps {
+                    let at = track.wrap_s(s + f64::from(k) * length / f64::from(steps.max(1)));
+                    let y = env.trajectory.t_at(at) + path.dt(track, at);
+                    let yaw = (env.trajectory.heading_offset_at(at).dtan() + path.dt1(track, at)).datan();
+                    let (l,w) = projected_half_extents(env.ego_half_length,env.ego_half_width,yaw);
+                    let margin = [-l, 0.0, l].into_iter().map(|ds| {
+                        let f=track.frame_at(track.wrap_s(at+ds));
+                        (f.width_left-y-w).min(y+f.width_right-w)
+                    }).fold(f64::INFINITY, f64::min);
+                    if margin < min_m {
+                        min_m=margin;
+                        min_s=at;
+                    }
+                    if margin < 0.0 { first.get_or_insert(at); }
+                }
+                if [9,22].contains(&i.view.snapshot().ego_id()) && (2820.0..3150.0).contains(&s) {
+                    eprintln!("PAINT {} {} opp={} s={} sign={} q0={} q1={} trans={} whole={} min={} at={} first={:?}", i.tick,i.view.snapshot().ego_id(),opp.id,s,sign,q_hold,offset,l_trans,length,min_m,min_s,first);
+                }
+                if min_m < 0.0 && std::env::var_os("ATTACK_PAINT_ACTIVE").is_some() && (std::env::var_os("PAINT_ONSET_ONLY").is_none() || (2890.0..=2940.0).contains(&s)) {
+                    worst=worst.max(Refusal::Geometry);
+                    continue;
+                }
+            }
             let traffic = self.with_ctx(i, env, |ctx| {
                 traffic_ok(
                     ctx,
@@ -2406,6 +2437,37 @@ impl EngagementMachine {
             self.counters.setup_refusals[4] += 1;
             return false;
         }
+            // This shadow temporarily compares the existing unclipped
+            // attack geometry to the actual body envelope in the paint.
+            if self.ownership && i.early_field {
+                use sim_math::DetMath;
+                let sign=offset.signum(); let l_trans=l_att; let mut min_m = f64::INFINITY;
+                let mut min_s = s;
+                let mut first = None;
+                let steps = (length / 2.0).ceil() as u32;
+                for k in 0..=steps {
+                    let at = track.wrap_s(s + f64::from(k) * length / f64::from(steps.max(1)));
+                    let y = env.trajectory.t_at(at) + path.dt(track, at);
+                    let yaw = (env.trajectory.heading_offset_at(at).dtan() + path.dt1(track, at)).datan();
+                    let (l,w) = projected_half_extents(env.ego_half_length,env.ego_half_width,yaw);
+                    let margin = [-l, 0.0, l].into_iter().map(|ds| {
+                        let f=track.frame_at(track.wrap_s(at+ds));
+                        (f.width_left-y-w).min(y+f.width_right-w)
+                    }).fold(f64::INFINITY, f64::min);
+                    if margin < min_m {
+                        min_m=margin;
+                        min_s=at;
+                    }
+                    if margin < 0.0 { first.get_or_insert(at); }
+                }
+                if [9,22].contains(&i.view.snapshot().ego_id()) && (2820.0..3150.0).contains(&s) {
+                    eprintln!("SETUP_PAINT {} {} opp={} s={} sign={} q0={} q1={} trans={} whole={} min={} at={} first={:?}", i.tick,i.view.snapshot().ego_id(),opp.id,s,sign,q_hold,offset,l_trans,length,min_m,min_s,first);
+                }
+                if min_m < 0.0 && std::env::var_os("ATTACK_PAINT_ACTIVE").is_some() && (std::env::var_os("PAINT_ONSET_ONLY").is_none() || (2890.0..=2940.0).contains(&s)) {
+                    self.setup_decision="paint_geometry";
+                    return false;
+                }
+            }
         let traffic = self.with_ctx(i, env, |ctx| {
             traffic_ok(ctx, &snapshot, &path, s, v, l_att + HOLD_PROBE_M, env.reaction_time)
         });
