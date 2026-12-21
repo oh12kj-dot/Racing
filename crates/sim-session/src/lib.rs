@@ -1577,7 +1577,7 @@ impl RaceSession {
             Err(_) => self.last_blue = vec![None; batch.len()],
         }
 
-        // A car race control retired on the track (reason other, centre inside the limits) is a
+        // A qualifying retirement on the racing surface is a
         // track hazard: the others know it (yellow zone, go around). It brakes and pulls to the
         // track edge on its own Driver until it stops, is held from then on and is recovered
         // after RECOVERY_TICKS (docs/stopped-car-on-track.md 4.1, 4.2). Without such a car
@@ -1700,7 +1700,15 @@ impl RaceSession {
             if !self.hazard_decided[i] {
                 self.hazard_decided[i] = true;
                 self.retire_tick[i] = Some(tick);
-                self.hazard_latched[i] = self.physical_dnf_reason(i) == DNF_OTHER && self.on_track(i);
+                let reason = self.physical_dnf_reason(i);
+                // Failed stops can be adjudicated after the car has rejoined.
+                // Keep the result, but release the racing lane through normal
+                // hazard recovery; pit-surface retirements stay with pit control.
+                self.hazard_latched[i] = self.on_track(i)
+                    && (reason == DNF_OTHER
+                        || (reason == DNF_PIT
+                            && self.world.track().surface_at(self.world.vehicles()[i].coord)
+                                != SurfaceKind::PitLane));
             }
             if !self.hazard_latched[i] || self.world.is_withdrawn(id) {
                 continue;
@@ -1775,7 +1783,7 @@ impl RaceSession {
     }
 
     /// The track hazard flags delivered on the last tick (one per car): a car retired on the
-    /// track (reason other, centre inside the limits) until it is recovered.
+    /// track (including a failed stop adjudicated after rejoining) until recovery.
     pub fn track_hazards(&self) -> &[bool] {
         &self.last_hazards
     }
@@ -2159,6 +2167,29 @@ mod tests {
         // Held where it is: it comes to a stop.
         s.step(1200);
         assert!(s.car_status()[5].speed_mps < 0.5);
+    }
+
+    #[test]
+    fn pit_penalty_on_the_racing_surface_preserves_retirement_and_flags_hazard() {
+        let mut s = session(StrategyArm::All);
+        let car = (0..CARS).find(|&i| s.on_track(i)
+            && s.world.track().surface_at(s.world.vehicles()[i].coord) != SurfaceKind::PitLane)
+            .expect("a car on the racing surface");
+        let snapshots: Vec<_> = s.world.vehicles().iter().enumerate().map(|(i, e)| PitCarInput {
+            laps: if i == car { 6 } else { 1 },
+            s: e.coord.s, t: e.coord.t, speed: 0.0, services_done: 0, retired: false,
+        }).collect();
+        s.pit.ctl.set_call_policy(PitCallPolicy::Laps { first: 3, last: 5 });
+        s.pit.ctl.update_running(1200, Some(0), true, &snapshots);
+        assert!(s.pit.ctl.wants_retire(car));
+        s.pit.race_control(&mut s.world, &mut s.rc, 1200);
+        assert_eq!(s.physical_dnf_reason(car), DNF_PIT);
+        assert!(s.update_track_hazards(1200)[car]);
+        assert!(!s.world.is_withdrawn(VehicleId(car)));
+        assert!(s.update_track_hazards(1200 + RECOVERY_TICKS - 1)[car]);
+        assert!(!s.update_track_hazards(1200 + RECOVERY_TICKS)[car]);
+        assert!(s.world.is_withdrawn(VehicleId(car)));
+        assert_eq!(s.physical_dnf_reason(car), DNF_PIT);
     }
 
     #[test]
