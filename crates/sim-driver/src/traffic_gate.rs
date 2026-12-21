@@ -203,6 +203,17 @@ pub(crate) fn within_boxes(ds: f64, dt: f64, limit_s: f64, limit_t: f64) -> bool
 
 /// Gate T over `query`.
 pub(crate) fn check_traffic(ctx: &GeometryCtx<'_>, query: &TrafficQuery<'_>) -> TrafficReport {
+    check_traffic_hold_history(ctx,query,None)
+}
+
+pub(crate) fn check_traffic_hold_history(ctx: &GeometryCtx<'_>, query: &TrafficQuery<'_>,
+    history:Option<(&dyn Fn(f64)->f64, f64, &dyn Fn(u32,f64)->f64)>) -> TrafficReport {
+    check_traffic_hold_joint(ctx,query,history,&|_,_|0.)
+}
+
+pub(crate) fn check_traffic_hold_joint(ctx: &GeometryCtx<'_>, query: &TrafficQuery<'_>,
+    history:Option<(&dyn Fn(f64)->f64, f64, &dyn Fn(u32,f64)->f64)>,
+    lateral:&dyn Fn(u32,f64)->f64) -> TrafficReport {
     let invalid = TrafficReport::new(TrafficReason::Incomplete(TrafficIncomplete::InvalidInput));
     if let Some(issue) = query.snapshot.issue() {
         return TrafficReport::new(TrafficReason::Incomplete(TrafficIncomplete::Snapshot(
@@ -247,11 +258,11 @@ pub(crate) fn check_traffic(ctx: &GeometryCtx<'_>, query: &TrafficQuery<'_>) -> 
         let uncertainty_t = 0.5 * LAT_ACCEL_ALLOWANCE * lead * lead;
         report.uncertainty_s = uncertainty_s;
         report.uncertainty_t = uncertainty_t;
-        let s_ego = track.wrap_s(start + v * x);
+        let s_ego = track.wrap_s(start + history.map_or(v*x, |h|h.0(x)));
         let q = query.path.dt(track, s_ego);
         let slope = query.path.dt1(track, s_ego);
         let h = ctx.trajectory.heading_offset_at(s_ego);
-        let t_ego = ctx.trajectory.t_at(s_ego) + q;
+        let t_ego = ctx.trajectory.t_at(s_ego) + q + history.map_or(0.,|h|h.1);
         let yaw = (h.dtan() + slope).datan();
         if !(t_ego.is_finite() && yaw.is_finite()) {
             return invalid;
@@ -282,8 +293,8 @@ pub(crate) fn check_traffic(ctx: &GeometryCtx<'_>, query: &TrafficQuery<'_>) -> 
             }
         }
         for car in query.snapshot.cars() {
-            let s_car = track.wrap_s(car.s + car.s_dot * lead);
-            let t_car = car.t + car.t_dot * lead;
+            let s_car = track.wrap_s(car.s + car.s_dot * lead + history.map_or(0.,|h|h.2(car.id,x)));
+            let t_car = car.t + car.t_dot * lead + lateral(car.id,x);
             let (car_pl, car_pw) =
                 projected_half_extents(car.half_length, car.half_width, car.yaw_rel);
             if exemption(car) {

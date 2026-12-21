@@ -772,6 +772,8 @@ pub(crate) struct EngagementInput<'a> {
     pub mode: DriverMode,
     /// The interaction lead's car id (the in-path car the gap regulation follows).
     pub lead: Option<u32>,
+    /// QA witness guard: independently computed native `Interaction::v_safe`.
+    pub qa_native_hard: f64,
     /// Avoidance or the blue-flag maneuver is active (higher lateral priority).
     pub suppressed: bool,
     /// A race-control retire or a pit call owns the scenario offset this tick: a release hold
@@ -3327,6 +3329,17 @@ impl EngagementMachine {
             let g = ds - sum_hl;
             let m = &mut self.counters.abort_min_gap_m;
             *m = Some(m.map_or(g, |x| x.min(g)));
+        }
+        if self.production_release && phase == EngagementPhase::Abort && i.tick % 12 == 0 && self.abort_cap.is_some() {
+            let v=i.perceived.speed;
+            let age=i.view.snapshot().age_ticks().unwrap_or(0) as f64 * SIM_DT;
+            let age_ticks=i.tick.saturating_sub(self.belief.map_or(i.tick, |b| b.phase_entered_at));
+            let forward:Vec<_>=i.view.cars().iter().filter_map(|c| {
+                let rel=track.signed_delta_s(s+v*age,c.s+c.s_dot*age);
+                (rel.abs()<35.0 || c.id==opp.id || (0.0..=130.0).contains(&rel) && (c.t-i.perceived.t).abs()<3.0).then_some((c.id,rel,c.t,c.s_dot,c.t_dot,c.yaw_rel))
+            }).collect();
+            eprintln!("abort-age tick={} ego={:?} s={s:.4} y={:.4} v={v:.4} phase_age={age_ticks} sample_age={age:.4} opp={} ds={ds:.4} overlap={} opponent_y={:.4} opponent_v={:.4} cap={:?} ov={:?} reason={} owner={:?} mode={:?} peers={forward:?}",
+                i.tick, i.view.snapshot().ego_id(), i.perceived.t, opp.id, lateral_overlap, opp.t, opp.s_dot, self.abort_cap, self.ov_cap, self.return_decision, env.lateral, i.mode);
         }
         self.attack = Some(st);
         self.pressure_request(phase != EngagementPhase::Complete, opp.id)

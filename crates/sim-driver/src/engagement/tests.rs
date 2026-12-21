@@ -118,6 +118,7 @@ impl<'a> Run<'a> {
             early_field: false,
             mode,
             lead: t.lead,
+            qa_native_hard: f64::INFINITY,
             suppressed: t.suppressed,
             scenario_move: false,
             view: &view,

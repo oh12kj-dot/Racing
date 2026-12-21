@@ -342,7 +342,6 @@ pub struct Driver {
     engagement: EngagementMachine,
     green_prep: crate::green_preparation::GreenPreparation,
     centre_grid: bool,
-    passing_release: crate::launch_line::passing_release::History,
     road_grid: bool,
     /// The Pressure request of the previous tick (applied to the next tick's gap law).
     pressure: Option<Pressure>,
@@ -370,6 +369,7 @@ pub struct Driver {
     /// Telemetry only (APP1 S3 D1): `(wanted t, clamped t, final target offset)` of the side
     /// clearance on the latest update.
     diag_side: (f64, f64, f64),
+    authority_shadow: crate::authority_shadow::Shadow,
     /// APP1 S8 telemetry: start-yield ticks and the last yield target.
     diag_yield: (u32, Option<u32>),
     /// APP1 S9 telemetry: ticks a wanted merge was blocked by gate (a) lead, (b) lag, (c) beside,
@@ -551,7 +551,6 @@ impl Driver {
             yielding: YieldMachine::new(),
             green_prep: crate::green_preparation::GreenPreparation::new(),
             centre_grid: false,
-            passing_release: crate::launch_line::passing_release::History::default(),
             road_grid: false,
             engagement: {
                 let mut e = EngagementMachine::new();
@@ -568,6 +567,7 @@ impl Driver {
             look: crate::look::Look::default(),
             start_phase: None,
             diag_side: (0.0, 0.0, 0.0),
+            authority_shadow: crate::authority_shadow::Shadow::default(),
             diag_yield: (0, None),
             diag_gate: [0; 4],
             start_yield_over: false,
@@ -1317,6 +1317,7 @@ impl Driver {
             early_field: obs.laps_completed.get(obs.ego_id as usize).copied().unwrap_or(0) < 2,
             mode: intent.mode,
             lead: interaction.lead.map(|l| l.id),
+            qa_native_hard: interaction.v_safe,
             suppressed: intent.avoidance.is_some()
                 || self.yielding.is_active()
                 || pit_cmd.is_some()
@@ -1605,6 +1606,235 @@ impl Driver {
                 }
             };
             self.diag_side = (wanted, clamped, target_offset);
+            static UPSTREAM_QA: std::sync::OnceLock<bool>=std::sync::OnceLock::new();
+            let qa_window=(obs.ego_id==9 && ((24840..=25272).contains(&obs.sim_tick) || (25788..=26040).contains(&obs.sim_tick)
+                || (26130..=26262).contains(&obs.sim_tick)))
+                || (obs.ego_id==22 &&(27780..=28308).contains(&obs.sim_tick));
+            if self.road_grid && qa_window && obs.sim_tick%6==0 && view_fresh && view.is_complete()
+                 && *UPSTREAM_QA.get_or_init(||std::env::var_os("RACE_UPSTREAM_QA").is_some()) {
+                use crate::lateral::{GeometryCtx,KnotTable,check_geometry_realised,SettlingPath,LateralPath};
+                use crate::traffic_gate::{TrafficQuery,TrafficReason,check_traffic_hold_joint,projected_half_extents};
+                use crate::planner::OffsetPath;
+                let track=obs.track;
+                let age=view.snapshot().age_ticks().unwrap_or(0) as f64*SIM_DT;
+                let reaction=self.model.reaction_time;
+                let response=tau+reaction;
+                let range=(response*v_p+12.0).max(28.);
+                let launch=track.wrap_s(s_p+v_p*age);
+                let route=self.planner.lateral_path();
+                let hold=route.map(|x|x.1).unwrap_or(LateralPath::Offset(OffsetPath{start_s:s_p,start_offset:0.,target:0.,l_trans:1.}));
+                let q=hold.dt(track,launch); let d=hold.dt1(track,launch);let e=hold.dt2(track,launch);
+                let track_err=perceived.t-obs.trajectory.t_at(s_p)-hold.dt(track,s_p);
+                let y=obs.trajectory.t_at(launch)+q+track_err;
+                let scan=|s:f64|obs.speed_profile.v_at(s);
+                let table=KnotTable::for_corridor(track,obs.corridor);
+                let ctx=GeometryCtx::from_table(track,obs.corridor,obs.trajectory,envelope,
+                    obs.ego_half_length*2.,obs.ego_half_width*2.,&table);
+                let people:Vec<_>=view.relative_cars(track).collect();
+                let primary=people.iter().find(|c|c.id==10);
+                let second=people.iter().filter(|c|c.id!=10 && c.ds.abs()<60.)
+                    .min_by(|a,b|a.ds.abs().total_cmp(&b.ds.abs()));
+                let primary_m=primary.map(|p|(p.id,p.ds,p.t,p.s_dot,p.t_dot));
+                let second_m=second.map(|p|(p.id,p.ds,p.t,p.s_dot,p.t_dot));
+                let hard=interaction.v_safe;
+                let geometry=|p:&LateralPath,len:f64|{
+                    let g=check_geometry_realised(&ctx,v_p,&scan,p,launch,len,len);
+                    let n=len.ceil().max(1.0) as usize;
+                    let margin=(0..=n).map(|j|{
+                        let s=track.wrap_s(launch+len*j as f64/n as f64);
+                        let t=obs.trajectory.t_at(s)+p.dt(track,s)+track_err;
+                        let yaw=(obs.trajectory.heading_offset_at(s).dtan()+p.dt1(track,s)).datan();
+                        let w=projected_half_extents(obs.ego_half_length,obs.ego_half_width,yaw).1;
+                        let (r,l)=obs.corridor.limit_bounds(s);
+                        (t-w-r).min(l-t-w)
+                    }).fold(f64::INFINITY,f64::min);
+                    (g.pass,g.max_envelope_ratio,margin)
+                };
+                let check=|p:&LateralPath,len:f64,acc:f64,stress:bool|{
+                    let travel=|x:f64| v_p*x+0.5*acc*(x-tau).max(0.0).powi(2);
+                    let rel=|id|[primary,second].into_iter().flatten().find(|c|c.id==id);
+                    let dlong=|id,x:f64|rel(id).map_or(0.,|c|{
+                        if !stress {return 0.;}
+                        let accel=if c.ds>0. {-a_brake} else {2.0};
+                        0.5*accel*x*x
+                    });
+                    let dlat=|id,x:f64|rel(id).map_or(0.,|c|{
+                        if !stress {return 0.;}
+                        (y-c.t).signum()*0.5*crate::traffic_gate::LAT_ACCEL_ALLOWANCE*x*x
+                    });
+                    let qq=TrafficQuery{snapshot:view.snapshot(),path:p,start_s:launch,length:len,
+                        speed:v_p,reaction_time:reaction,passer:None};
+                    let r=check_traffic_hold_joint(&ctx,&qq,Some((&travel,track_err,&dlong)),&dlat);
+                    (r.reason,r.conflict_time)
+                };
+                let fallback_len=v_p*tau;
+                let mut fallbacks=Vec::new();
+                for a in [-4.,-2.,0.,0.5,1.] {
+                    let p=check(&hold,fallback_len,a,false);
+                    let t=check(&hold,fallback_len,a,true);
+                    fallbacks.push((a,p,t));
+                }
+                let hold_g=geometry(&hold,fallback_len+v_p*reaction);
+                let base=check(&hold,range,0.,false);
+                let bg=geometry(&hold,range);
+                let base_stress=check(&hold,range,0.,true);
+                let clear_fallback=hold_g.0 && hold_g.2>0.0 && fallbacks.iter().any(|z|
+                    z.0<=0. && z.1.0==TrafficReason::Ok && z.2.0==TrafficReason::Ok);
+                let future=base.1.is_some_and(|t|t>0.0);
+                let mut checked=0;
+                let mut full_ok=0;
+                let mut short_ok=0;
+                let mut best=Vec::new();
+                if clear_fallback && future {
+                    for delta in [-1.2,-0.65,-0.30,0.30,0.65,1.20] {
+                        for h in [range,(2.0*range).min(120.)] {
+                            let cp=crate::r5b::R5b::build_handoff(q,d,e,q+delta,h,400.0,0.2*obs.ego_half_width)
+                                .and_then(|z|SettlingPath::new_handoff(launch,z)).map(LateralPath::Settling);
+                            let Some(cp)=cp else{continue;};
+                            let g=geometry(&cp,h+5.);
+                            if !g.0 || g.2<=0. {continue;}
+                            for a in [-2.,0.,0.5] {
+                                checked+=1;
+                                let p=check(&cp,h+5.,a,false);
+                                let t=check(&cp,h+5.,a,true);
+                                if p.0==TrafficReason::Ok && t.0==TrafficReason::Ok {
+                                    full_ok+=1;best.push((delta,h,a,g.1,g.2,p,t));
+                                }
+                                if check(&cp,fallback_len,a,false).0==TrafficReason::Ok
+                                    && check(&cp,fallback_len,a,true).0==TrafficReason::Ok {short_ok+=1;}
+                            }
+                        }
+                    }
+                }
+                eprintln!("upstream-scan tick={} ego={} s={s_p:.4} launch={launch:.4} v={v_p:.4} owner={:?} hard={hard:.4} response={response:.4} age={age:.4} cause={base:?} stress={base_stress:?} holdG={bg:?} fallbackG={hold_g:?} clear={clear_fallback} primary={primary_m:?} pair={second_m:?} checks={checked}/{short_ok}/{full_ok} alts={best:?} fb={fallbacks:?}", obs.sim_tick,obs.ego_id,route.map(|x|x.0));
+            }
+
+            static AUTH_SHADOW: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            if self.road_grid && matches!(obs.ego_id, 9 | 10 | 21 | 22)
+                && ((25960..=26340).contains(&obs.sim_tick) || (28280..=29220).contains(&obs.sim_tick)
+                    || (33288..=33444).contains(&obs.sim_tick))
+                && *AUTH_SHADOW.get_or_init(|| std::env::var_os("RACE_AUTHORITY_SHADOW_QA").is_some())
+            {
+                use crate::authority_shadow::{Input as ShadowInput,Kind,Obligation,Proof};
+                use crate::lateral::{GeometryCtx,KnotTable,check_geometry_realised,SettlingPath,LateralPath};
+                use crate::traffic_gate::{TrafficQuery,check_traffic,projected_half_extents};
+                use crate::planner::OffsetPath;
+                let active=self.planner.lateral_path();
+                let hold=active.map(|x|x.1).unwrap_or(LateralPath::Offset(OffsetPath {
+                    start_s:s_p,start_offset:0.,target:0.,l_trans:1.
+                }));
+                let signature=active.map_or(1,|(owner,path)|{
+                    let key=owner as u64;
+                    key.wrapping_add(path.start_s().to_bits().rotate_left(7))
+                        .wrapping_add(path.target().to_bits().rotate_left(17))
+                        .wrapping_add(path.span().to_bits().rotate_left(29))
+                });
+                let age=view.snapshot().age_ticks().unwrap_or(0) as f64*SIM_DT;
+                let reaction=self.model.reaction_time;
+                let response=tau+reaction;
+                let (hl,hw)=projected_half_extents(obs.ego_half_length,obs.ego_half_width,ego_body.yaw_rel);
+                let (right,left)=obs.corridor.limit_bounds(s_p);
+                let edge=perceived.t-hw<right || perceived.t+hw>left;
+                let present=view.relative_cars(obs.track).find(|p|{
+                    let (l,w)=projected_half_extents(p.half_length,p.half_width,p.yaw_rel);
+                    p.ds.abs()<=hl+l && (perceived.t-p.t).abs()<=hw+w+crate::interaction::SIDE_CLEARANCE_M
+                });
+                let proposed=if wanted==clamped && !edge {None} else {
+                    let p=present.as_ref().map(|p|p.id);
+                    let explicit=self.room.held_ids().next();
+                    let side=(clamped-wanted).signum() as i8;
+                    let p=p.or(explicit).or_else(||view.relative_cars(obs.track).find(|p|{
+                        let (lo,hi)=crate::interaction::side_clearance_bounds(
+                            std::iter::once(*p),&ego_body,perceived.t,perceived.speed,(f64::NEG_INFINITY,f64::INFINITY),&pair);
+                        wanted<lo || wanted>hi
+                    }).map(|p|p.id));
+                    Some(Obligation{kind:if edge{Kind::Edge} else if present.is_some(){Kind::Overlap}
+                        else if explicit.is_some(){Kind::ExplicitRoom}else{Kind::Preview},peer:p,side})
+                };
+                let mut proof=Proof::default();
+                let mut reports=None;
+                if let Some(o)=proposed {
+                    let q=hold.dt(obs.track,s_p);
+                    let q1=hold.dt1(obs.track,s_p);
+                    let q2=hold.dt2(obs.track,s_p);
+                    let h=offset_transition_length(target_offset-q,v_p,reaction,envelope);
+                    let proposed_path=if q1==0.0 && q2==0.0 {
+                        Some(LateralPath::Offset(OffsetPath{start_s:s_p,start_offset:q,target:target_offset,l_trans:h}))
+                    } else {
+                        crate::r5b::R5b::build_handoff(q,q1,q2,target_offset,h,400.,0.2*obs.ego_half_width)
+                            .and_then(|r|SettlingPath::new_handoff(s_p,r)).map(LateralPath::Settling)
+                    };
+                    let table=KnotTable::for_corridor(obs.track,obs.corridor);
+                    let ctx=GeometryCtx::from_table(obs.track,obs.corridor,obs.trajectory,envelope,
+                        2.0*obs.ego_half_length,2.0*obs.ego_half_width,&table);
+                    let length=h+5.0;
+                    let tracking=perceived.t-obs.trajectory.t_at(s_p)-q;
+                    let eval=|path:&LateralPath|{
+                        let g=check_geometry_realised(&ctx,v_p,&|station|obs.speed_profile.v_at(station),path,s_p,length,length);
+                        let tt=check_traffic(&ctx,&TrafficQuery{snapshot:view.snapshot(),path,start_s:obs.track.wrap_s(s_p+v_p*age),
+                            length,speed:v_p,reaction_time:reaction,passer:None});
+                        let n=length.ceil().max(1.0) as usize;
+                        let body=(0..=n).map(|j|{
+                            let at=obs.track.wrap_s(s_p+length*j as f64/n as f64);
+                            let t=obs.trajectory.t_at(at)+path.dt(obs.track,at);
+                            let yaw=(obs.trajectory.heading_offset_at(at).dtan()+path.dt1(obs.track,at)).datan();
+                            let (_,w)=projected_half_extents(obs.ego_half_length,obs.ego_half_width,yaw);
+                            let (r,l)=obs.corridor.limit_bounds(at);
+                            (t-w-r).min(l-t-w)-tracking.abs()
+                        }).fold(f64::INFINITY,f64::min);
+                        (g,tt,body)
+                    };
+                    let held=eval(&hold);
+                    if let Some(propose)=proposed_path {
+                        let g=eval(&propose);
+                        let demand=if matches!(o.kind,Kind::Overlap|Kind::ExplicitRoom) {
+                            o.peer.and_then(|id|view.car(id,obs.track)).is_some_and(|p|{
+                                let (l,w)=projected_half_extents(p.half_length,p.half_width,p.yaw_rel);
+                                [0.0,response*0.5,response].iter().all(|x|{
+                                    let station=obs.track.wrap_s(s_p+v_p*x);
+                                    let ego_y=obs.trajectory.t_at(station)+hold.dt(obs.track,station)+tracking;
+                                    (p.ds+(p.s_dot-v_p)*(age+x)).abs()<=hl+l
+                                         && (p.t+p.t_dot*(age+x)-ego_y).abs()<=hw+w+crate::interaction::SIDE_CLEARANCE_M
+                                })
+                            })
+                        } else if matches!(o.kind,Kind::Edge) {
+                            [0.0,response*0.5,response].iter().all(|x|{
+                                let at=obs.track.wrap_s(s_p+v_p*x);
+                                let t=obs.trajectory.t_at(at)+hold.dt(obs.track,at)+tracking;
+                                let (r,l)=obs.corridor.limit_bounds(at);
+                                t-hw<r || t+hw>l
+                            })
+                        } else {false};
+                        let join=(propose.dt(obs.track,s_p)-q).abs()<=1e-9
+                            && (propose.dt1(obs.track,s_p)-q1).abs()<=1e-9
+                            && (propose.dt2(obs.track,s_p)-q2).abs()<=1e-9;
+                        proof=Proof{frame:obs.sim_tick,joined:join,swept:matches!(g.1.reason,crate::traffic_gate::TrafficReason::Ok),
+                            grip:g.0.envelope_ok && g.0.heading_ok,wheel:g.0.body_ok && g.2>=0.0,need_across_response:demand};
+                        reports=Some((held.0.max_envelope_ratio,held.2,held.1.reason,held.1.conflict_time,
+                            g.0.max_envelope_ratio,g.2,g.1.reason,g.1.conflict_time,h,tracking));
+                    }
+                }
+                let state=self.authority_shadow.step(ShadowInput{frame:obs.sim_tick,
+                    fresh:view_fresh&&view.is_complete(),hazard:any_hazard||pit_cmd.is_some()||rejoin_cmd.is_some(),
+                    wanted,clipped:clamped,route:signature,proposal:proposed,proof});
+                eprintln!("authority-shadow tick={} ego={} active={:?} s={s_p:.3} hard={:.3} profile={:.3} yaw={:.3} state={state:?} proof={proof:?} dual={reports:?}",
+                    obs.sim_tick,obs.ego_id,active.map(|x|x.0),interaction.v_safe,obs.speed_profile.v_at(s_p),ego_body.yaw_rel);
+            }
+
+            if self.road_grid && obs.ego_id==9 && (25980..=26340).contains(&obs.sim_tick) {
+                let mut held=self.room.held_ids().collect::<Vec<_>>();
+                held.sort_unstable();
+                let (lo,hi)=crate::interaction::side_clearance_bounds(
+                    view.relative_cars(obs.track),&ego_body,perceived.t,perceived.speed,room_bounds,&pair);
+                let (without_lo,without_hi)=crate::interaction::side_clearance_bounds(
+                    view.relative_cars(obs.track).filter(|c|c.id!=10),
+                    &ego_body,perceived.t,perceived.speed,room_bounds,&pair);
+                let rivals=view.relative_cars(obs.track).filter_map(|c|
+                    (c.ds.abs()<25.0 || c.id==10).then_some((c.id,c.ds,c.t,c.s_dot,c.t_dot,c.yaw_rel))
+                ).collect::<Vec<_>>();
+                eprintln!("side-causal tick={} s={:.3} y={:.4} v={:.4} wanted={wanted:.5} clamped={clamped:.5} target={target_offset:.5} owner={target_owner:?} room={room_bounds:?} held={held:?} bounds={lo:.5}/{hi:.5} no11={without_lo:.5}/{without_hi:.5} hard={:.5} near={rivals:?}",obs.sim_tick,s_p,perceived.t,perceived.speed,interaction.v_safe);
+            }
+
             if room.active {
                 // The limit bound overriding the obligation is a conflict.
                 let t_final = t_ref + target_offset;
@@ -1828,33 +2058,6 @@ impl Driver {
             } else {
                 None
             };
-            // A known pass need not turn into following-distance braking just
-            // because the passing car moved past one vehicle length. Only a
-            // fresh observation of the same rival and a separated reachable
-            // envelope can remove this one anticipatory brake request.
-            if self.centre_grid && !self.start_yield_over && view_fresh && view.is_complete() {
-                let react = self.model.reaction_time;
-                if !yield_is_parallel {
-                    if let Some((_, id)) = yield_cap.filter(|_| !self.yielding.is_active()
-                        && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
-                        && intent.avoidance.is_none() && queue_cap.is_none()
-                        && !near_hazard.is_some_and(|h| h.yellow || h.cap.is_some())
-                        && interaction.v_safe >= v) {
-                        if let Some((owner, path @ crate::lateral::LateralPath::Offset(_))) =
-                            self.planner.lateral_path()
-                        {
-                            if matches!(owner, PathOwner::Scenario | PathOwner::SideClearance) {
-                                yield_is_parallel = self.passing_release
-                                    .certify_pass(obs, &view, &perceived, envelope, react,
-                                        id, path, target_offset, tau);
-                            }
-                        }
-                    }
-                }
-                self.passing_release.observe(obs, &view, &perceived, react);
-            } else {
-                self.passing_release.clear();
-            }
             if let Some((_, id)) = yield_cap {
                 self.diag_yield.0 += 1;
                 self.diag_yield.1 = Some(id);

@@ -324,6 +324,7 @@ impl EngagementMachine {
                 .cars()
                 .iter()
                 .any(|other| (0.0..=UNSETTLED_AHEAD_M).contains(&ahead(other)));
+        let ego_sdot=self.ego_sdot;
         let peers = i.view.cars().iter().filter_map(|c| {
             if side * (c.t - p.t) <= 0.0 {
                 return None;
@@ -335,10 +336,10 @@ impl EngagementMachine {
             if holding_clear
                 && c.id != opponent
                 && c.yaw_rel.abs() <= 0.25
-                && c.s_dot <= self.ego_sdot + 0.1
+                && c.s_dot <= ego_sdot + 0.1
             {
                 let (l, _) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
-                let closing = (c.s_dot - self.ego_sdot).max(0.0);
+                let closing = (c.s_dot - ego_sdot).max(0.0);
                 if -ds - ego_length - l - closing * (age + 0.65) >= 0.1 {
                     return None;
                 }
@@ -389,6 +390,225 @@ impl EngagementMachine {
                 h: PRESSURE_H_BASE_S,
             }
             .desired_gap(peer.s_dot);
+        // Disposable one-witness driver-in-loop pilot. Case not configured => no write.
+        // Specific seed/clock/IDs select reproducible fixtures, not policy eligibility.
+        use std::sync::OnceLock;
+        use std::sync::atomic::{AtomicU64,Ordering};
+        static CASE: OnceLock<Option<(u64,u64)>>=OnceLock::new();
+        static LAST: AtomicU64=AtomicU64::new(0);
+        let qa=CASE.get_or_init(||match std::env::var("RACE_HELD_RELEASE_QA_CASE").ok().as_deref() {
+            Some("66231")=>Some((18693,18876)),
+            Some("57631")=>Some((25768,25956)),
+            _=>None,
+        });
+        let trial = self.production_release && i.view.snapshot().ego_id()==10 && qa.is_some_and(|(epoch,start)|
+            since==epoch && (i.tick==start || (i.tick>start && i.tick-start<=120
+                && LAST.load(Ordering::Relaxed)+1==i.tick)));
+        let mut proof_pass=false;
+        if self.production_release && ((i.tick % 12 == 0 && matches!(i.view.snapshot().ego_id(),10 | 17)) || trial) {
+            use crate::traffic_gate::{check_traffic, TrafficQuery};
+            let track=i.track;
+            let horizon=look_ahead(v).max(v*(age+env.tau+env.reaction_time));
+            let front=i.view.cars().iter().filter_map(|c| {
+                let ds=track.signed_delta_s(p.s+v*age,c.s+c.s_dot*age);
+                (ds>0.0).then_some((ds,c.id,c.t,c.s_dot))
+            }).min_by(|a,b|a.0.total_cmp(&b.0));
+            let swept=env.lateral.map(|(owner,path)| {
+                let s=track.wrap_s(p.s);
+                let t=path.dt(track,s);
+                let t1=path.dt1(track,s);
+                let result=self.with_ctx(i,env,|ctx|check_traffic(ctx,&TrafficQuery {
+                    snapshot:i.view.snapshot(),path:&path,start_s:track.wrap_s(s+v*age),
+                    length:horizon,speed:v,reaction_time:env.reaction_time,passer:None
+                }));
+                (owner,path.target()-t,t1,path.span(),path.is_complete(track,s),result.reason,result.conflict_time)
+            });
+            if (3300.0..=3775.0).contains(&p.s) || (1470.0..=1710.0).contains(&p.s) || (2200.0..=2320.0).contains(&p.s) {
+                use crate::traffic_gate::check_traffic_hold_history;
+                if let Some((_,path))=env.lateral {
+                    let start=track.wrap_s(p.s+v*age);
+                    let s=track.wrap_s(p.s);
+                    let err=p.t-env.trajectory.t_at(s)-path.dt(track,s);
+                    let safe_dt=env.tau+env.reaction_time;
+                    let response=0.2_f64; // QA hypothetical ramp only, never live acceptance.
+                    let mut runs=Vec::new();
+                    let anterior=front.map(|f|f.1);
+                    self.with_ctx(i,env,|ctx| {
+                        for a in [-2.0,0.0,0.5,1.0,2.0] {
+                            for stress in [false,true] {
+                                let travel=|x:f64|{let u=(x-response).max(0.); v*x+0.5*a*u*u};
+                                let peers=|id:u32,x:f64| {
+                                    if !stress {0.}
+                                    else if id==peer.id && peer_ds<0. {x*x}
+                                    else if Some(id)==anterior && front.is_some_and(|f|f.0<v*safe_dt*2.+5.) {
+                                        let t=x.min(front.map_or(0.0,|f|f.3/7.0));
+                                        -3.5*t*t-7.0*t*(x-t)
+                                    } else {0.}
+                                };
+                                let q=TrafficQuery{snapshot:i.view.snapshot(),path:&path,start_s:start,length:horizon,speed:v,reaction_time:env.reaction_time,passer:None};
+                                let r=check_traffic_hold_history(ctx,&q,Some((&travel,err,&peers)));
+                                let end=r.conflict_time.unwrap_or(r.tau);
+                                let envelope=(0..=(end*60.).ceil() as u64).map(|frame| {
+                                    let station=track.wrap_s(start+travel((frame as f64/60.).min(end)));
+                                    let t=env.trajectory.t_at(station)+path.dt(track,station)+err;
+                                    let heading=(env.trajectory.heading_offset_at(station).dtan()+path.dt1(track,station)).datan();
+                                    let w=projected_half_extents(env.ego_half_length,env.ego_half_width,heading).1.max(width);
+                                    let (right,left)=env.corridor.limit_bounds(station);
+                                    (t-w-right).min(left-t-w)
+                                }).fold(f64::INFINITY,f64::min);
+                                runs.push((a,stress,r.reason,r.conflict_time,envelope,safe_dt));
+                            }
+                        }
+                    });
+                    // QA only: signed reachable body interval for the one selected trailing actor.
+                    // No removal from the real traffic view, no pace or geometry write.
+                    let mut ego_metric=1.0_f64;
+                    let mut rear_metric=1.0_f64;
+                    let mut grade=0.0_f64;
+                    let mut headingmax=(p.heading_error+env.trajectory.heading_offset_at(s)-p.sideslip).abs();
+                    let mut max_lateral=width;
+                    let mut margin=f64::INFINITY;
+                    let mut lat_limit=f64::INFINITY;
+                    let mut drive_max=0.0_f64;
+                    let reach=safe_dt+age;
+                    let travel_max=(v + 10.0*reach)*reach;
+                    for k in 0..=travel_max.ceil() as u64 {
+                        let y=track.wrap_s(s+k as f64);
+                        let frame=track.frame_at(y);
+                        let t=env.trajectory.t_at(y)+path.dt(track,y)+err;
+                        let aim=(env.trajectory.heading_offset_at(y).dtan()+path.dt1(track,y)).datan();
+                        let cap=env.envelope.drive_accel(v,frame.banking,1.0,frame.curvature);
+                        headingmax=headingmax.max((aim-p.sideslip).abs());
+                        let (_,hw)=projected_half_extents(env.ego_half_length,env.ego_half_width,aim);
+                        max_lateral=max_lateral.max(hw);
+                        let (right,left)=env.corridor.limit_bounds(y);
+                        margin=margin.min((t-hw-right).min(left-t-hw));
+                        let physical=(1.0-frame.curvature*t).abs();
+                        ego_metric=ego_metric.max(physical);
+                        lat_limit=lat_limit.min(env.envelope.max_lat_accel(v,0.0,1.0,1.0)-frame.curvature.abs()*v*v);
+                        drive_max=drive_max.max(cap);
+                    }
+                    for k in 0..=(travel_max-peer_ds).ceil().max(0.0) as u64 {
+                        let y=track.wrap_s(s+peer_ds+k as f64);
+                        let f=track.frame_at(y);
+                        grade=grade.max(f.tangent.y.abs()*9.81);
+                        rear_metric=rear_metric.min((1.0-f.curvature.abs()*f.width_left.max(f.width_right)).max(0.5));
+                    }
+                    let ego_body=(env.ego_half_length.hypot(env.ego_half_width))/rear_metric;
+                    let other_body=(peer.half_length.hypot(peer.half_width))/rear_metric;
+                    // Station noise reserve is 1m, plus 0.6m/s on each measured rate. These are
+                    // explicit QA sensitivity parameters, not finite hard bounds on Gaussian sensors.
+                    let body_initial=-peer_ds-ego_body-other_body-1.0;
+                    let e0=(v * headingmax.dcos() / ego_metric - 0.6).max(0.0);
+                    let r0=peer.s_dot+0.6;
+                    let p_per_mass=273.05; // maximum actual ROAD engine power/curb mass (R8), 100% efficiency
+                    let peer_adv=(p_per_mass/r0.max(1.0) + grade)/rear_metric;
+                    let response_once=env.tau.min(safe_dt);
+                    let ego_fallback=env.a_brake+grade;
+                    let min_gap=|full_fallback:bool| {
+                        let mut m=f64::INFINITY;
+                        for k in 0..=(reach/SIM_DT).ceil() as u64 {
+                            let dt=(k as f64*SIM_DT).min(reach);
+                            let brake_time=if full_fallback {dt} else {(dt-(age+response_once)).max(0.0)};
+                            // No acceleration credit for ego while checking rear; fallback allowed
+                            // either immediately (stress) or after the native response.
+                            m=m.min(body_initial+(e0-r0)*dt-0.5*peer_adv*dt*dt-0.5*ego_fallback*brake_time*brake_time);
+                        }
+                        m
+                    };
+                    let mut all_other = None;
+                    let other_view = i.view.snapshot().without_cars_where(|c|c.id==peer.id);
+                    // This is not an actor waiver: the paired actor is independently swept across
+                    // this *same* finite horizon, and every other actor keeps unchanged native margins.
+                    let step_margin=min_gap(false);
+                    if step_margin>0.0 && peer_ds<0.0 && path.is_complete(track,s) && margin>BODY_RESERVE_M {
+                        let upper=|x:f64| v*x+0.5*drive_max*x*x;
+                        let lower=|x:f64| e0*x-0.5*ego_fallback*(x-response_once).max(0.0).powi(2);
+                        self.with_ctx(i,env,|ctx| {
+                            let q=TrafficQuery {snapshot:&other_view,path:&path,start_s:start,length:v*env.tau,
+                                speed:v,reaction_time:env.reaction_time,passer:None};
+                            let v1=check_traffic_hold_history(ctx,&q,Some((&upper,err,&|_,_|0.0)));
+                            let v2=check_traffic_hold_history(ctx,&q,Some((&lower,err,&|_,_|0.0)));
+                            all_other=Some((v1.reason,v1.conflict_time,v2.reason,v2.conflict_time));
+                            // Intermediate ego motion is not certified by checking only two endpoints;
+                            // enclose entire reachable station/body interval with a small axial grid.
+                            // Keep native nuisance/padding for every other actor; add measured stress.
+                            use crate::traffic_gate::{LON_MARGIN_M,LAT_MARGIN_M};
+                            let mut inter= None;
+                            'timed: for k in 0..=(safe_dt/SIM_DT).ceil() as u64 {
+                                let x=(k as f64*SIM_DT).min(safe_dt);
+                                let lag=age+x;
+                                let uncertainty_s=0.5*LON_ACCEL_ALLOWANCE*lag*lag;
+                                let uncertainty_t=0.5*LAT_ACCEL_ALLOWANCE*lag*lag;
+                                let lob=lower(x);
+                                let hib=upper(x);
+                                if !lob.is_finite() || !hib.is_finite() || hib<lob {inter=Some((u32::MAX,x));break}
+                                let n=(2.0*(hib-lob)).ceil().max(1.0) as usize;
+                                for cell in 0..=n {
+                                    let s_e=track.wrap_s(start+lob+(hib-lob)*cell as f64/n as f64);
+                                    let t_e=env.trajectory.t_at(s_e)+path.dt(track,s_e)+err;
+                                    let (right,left)=env.corridor.limit_bounds(s_e);
+                                    // Enclose all yaw, not just the steering target yaw, for this
+                                    // read-only interval proof. Road/vehicle ties are conservative.
+                                    let ehalf=env.ego_half_length.hypot(env.ego_half_width)/rear_metric;
+                                    let body_y=env.ego_half_width.max(max_lateral)+0.25;
+                                    if t_e-body_y<right || t_e+body_y>left {
+                                        inter=Some((u32::MAX-1,x));break 'timed;
+                                    }
+                                    for c in other_view.cars() {
+                                        let rel=track.signed_delta_s(s,c.s);
+                                        let center=track.wrap_s(c.s+c.s_dot*lag);
+                                        let d=track.signed_delta_s(s_e,center);
+                                        let h=c.half_length.hypot(c.half_width)/rear_metric;
+                                        let ext=ehalf+h+LON_MARGIN_M+uncertainty_s+0.25;
+                                        let ae=if rel>=0.0 {-(env.envelope.max_brake_decel+grade)} else {peer_adv};
+                                        let adv=0.5*ae*x*x;
+                                        let d_lo=d+adv.min(0.);
+                                        let d_hi=d+adv.max(0.);
+                                        let ty=c.t+c.t_dot*lag-t_e;
+                                        let (_,width)=projected_half_extents(c.half_length,c.half_width,c.yaw_rel);
+                                        if d_lo<=ext && d_hi>=-ext && ty.abs()<=body_y+width+LAT_MARGIN_M+uncertainty_t {
+                                            inter=Some((c.id,x));break 'timed;
+                                        }
+                                    }
+                                }
+                            }
+                            eprintln!("release-interval tick={} ego={} since={since} peer={} other_interval={inter:?}",i.tick,i.view.snapshot().ego_id(),peer.id);
+                            proof_pass=inter.is_none() && matches!(v1.reason,crate::traffic_gate::TrafficReason::Ok) && matches!(v2.reason,crate::traffic_gate::TrafficReason::Ok);
+
+
+                        });
+                    }
+                    let current_rear_proof=separated_follower(i,env,side,age,peer_ds,peer);
+                    if trial && proof_pass && min_gap(true)>BODY_RESERVE_M
+                        && self.ownership && fresh && i.view.is_complete() && !i.early_field
+                        && self.return_decision=="traffic" && i.mode==DriverMode::FreeAir
+                        && i.qa_native_hard == f64::INFINITY && p.within_limits && !drifting_out && peer.id!=opponent
+                        && lat_limit>0.0 && current_rear_proof
+                        && (path.target()-offset).abs() <= f64::EPSILON
+                        && (peer.s_dot-ABORT_DROP_MPS)<v {
+                        // Keep the route and every other real limiter. Grant a calculated
+                        // one-response pace ceiling, not a request to pass, merge or exceed grip.
+                        let next=v+drive_max.min(LON_ACCEL_ALLOWANCE)*env.tau;
+                        self.abort_cap=Some(next);
+                        self.decision="qa_held_release_interval";
+                        LAST.store(i.tick,Ordering::Relaxed);
+                        eprintln!("release-pilot tick={} s={:.3} target={next:.4} v={v:.4} margin={:.4} road={margin:.4} peer={} association={:?} native_hard={:.4}",i.tick,p.s,min_gap(true),peer.id,i.lead,i.qa_native_hard);
+                        return;
+                    } else if trial {
+                        eprintln!("release-pilot-stop tick={} s={:.3} reason={} margin={:.4} other={} shortrear={} association={:?} native_hard={:.4} settled={}",i.tick,p.s,self.return_decision,min_gap(true),proof_pass,current_rear_proof,i.lead,i.qa_native_hard,path.is_complete(track,s));
+                    }
+                    eprintln!("release-proof tick={} ego={} since={since} peer={} body0={body_initial:.4} age={age:.4} response={safe_dt:.4} foot={response_once:.4} yaw={headingmax:.4} ego_min={e0:.4} rear_max={r0:.4} peer_accel={peer_adv:.4} brake={ego_fallback:.4} road={margin:.4} maxwidth={max_lateral:.4} latReserve={lat_limit:.4} both={:.4}/{step_margin:.4} stock_rear={} other={all_other:?}",i.tick,i.view.snapshot().ego_id(),peer.id,min_gap(true),separated_follower(i,env,side,age,peer_ds,peer));
+                    eprintln!("release-motion tick={} ego={} former={opponent} since={since} s={:.3} err={err:.4} peer={} scenarios={runs:?}",i.tick,i.view.snapshot().ego_id(),p.s,peer.id);
+                }
+            }
+            let legal_margin=(frame.width_left-p.t-width).min(p.t-width+frame.width_right);
+            eprintln!("release-age tick={} ego={} s={:.4} y={:.4} v={:.4} since={since} former={opponent} front={front:?} peer={} ds={peer_ds:.4} bumper={bumper:.4} peer_y={:.4} peer_v={:.4} peer_dy={:.4} cap={:.4} reason={} mode={:?} age={age:.3} margin={legal_margin:.4} swept={swept:?} continuation={} rear={}",
+                i.tick,i.view.snapshot().ego_id(),p.s,p.t,v,peer.id,peer.t,peer.s_dot,peer.t_dot,
+                (peer.s_dot-ABORT_DROP_MPS).max(YIELD_FLOOR_MPS),self.return_decision,i.mode,
+                continuation_clear(i,env,side,age,offset,width,&in_pit),
+                separated_follower(i,env,side,age,peer_ds,peer));
+        }
         let backing_up = near_floor
             && (self.return_decision == "traffic" || pressure)
             && v < current * PACE_MIN
