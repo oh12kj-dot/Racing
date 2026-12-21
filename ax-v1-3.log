@@ -1,0 +1,84 @@
+
+running 1 test
+test pit_timing::gt3_pit_timing_matrix has been running for over 60 seconds
+GT3PROGRESS tick=6000
+TEAMDECISION car=1 lap=3 reason=Wait now=1.502 wait=1.494
+TEAMDECISION car=2 lap=3 reason=TyreBenefit now=1.140 wait=1.757
+TEAMDECISION car=4 lap=3 reason=TyreBenefit now=1.140 wait=2.148
+TEAMDECISION car=3 lap=3 reason=TyreBenefit now=1.140 wait=3.012
+TEAMDECISION car=6 lap=3 reason=TyreBenefit now=1.140 wait=2.189
+TEAMDECISION car=5 lap=3 reason=TyreBenefit now=1.140 wait=2.240
+TEAMDECISION car=7 lap=3 reason=TyreBenefit now=1.140 wait=1.446
+TEAMDECISION car=9 lap=3 reason=Wait now=1.140 wait=1.354
+GT3PROGRESS tick=12000
+TEAMDECISION car=8 lap=3 reason=TyreBenefit now=1.140 wait=1.435
+TEAMDECISION car=10 lap=3 reason=TyreBenefit now=1.140 wait=1.514
+TEAMDECISION car=11 lap=3 reason=Wait now=1.140 wait=1.346
+TEAMDECISION car=12 lap=3 reason=Wait now=1.140 wait=1.205
+TEAMDECISION car=14 lap=3 reason=Wait now=1.140 wait=1.228
+TEAMDECISION car=16 lap=3 reason=Wait now=1.140 wait=1.351
+TEAMDECISION car=13 lap=3 reason=TyreBenefit now=1.140 wait=1.496
+TEAMDECISION car=18 lap=3 reason=TyreBenefit now=1.140 wait=1.501
+TEAMDECISION car=15 lap=3 reason=Wait now=1.460 wait=1.487
+TEAMDECISION car=17 lap=3 reason=Wait now=1.780 wait=1.360
+TEAMDECISION car=24 lap=3 reason=Wait now=1.780 wait=1.491
+TEAMDECISION car=20 lap=3 reason=CleanRejoin now=2.420 wait=6.003
+TEAMDECISION car=19 lap=3 reason=Wait now=2.740 wait=1.219
+TEAMDECISION car=21 lap=3 reason=Wait now=4.137 wait=1.424
+TEAMDECISION car=23 lap=3 reason=Wait now=5.386 wait=3.520
+TEAMDECISION car=22 lap=3 reason=Wait now=1.981 wait=2.214
+GT3STOP car=18 lap=3 service=217 wait=1 total=218 forced=false outcome=Some(Served)
+GT3STOP car=20 lap=3 service=191 wait=1 total=192 forced=false outcome=Some(Served)
+GT3STOP car=6 lap=3 service=197 wait=1 total=198 forced=false outcome=Some(Served)
+GT3STOP car=2 lap=3 service=205 wait=1 total=206 forced=false outcome=Some(Served)
+GT3STOP car=10 lap=3 service=207 wait=1 total=208 forced=false outcome=Some(Served)
+GT3STOP car=13 lap=3 service=191 wait=1 total=192 forced=false outcome=Some(Served)
+GT3STOP car=7 lap=3 service=199 wait=107 total=306 forced=false outcome=Some(Served)
+GT3STOP car=3 lap=3 service=212 wait=1 total=213 forced=false outcome=Some(Served)
+GT3STOP car=4 lap=3 service=204 wait=329 total=533 forced=false outcome=Some(Served)
+GT3STOP car=8 lap=3 service=194 wait=273 total=467 forced=false outcome=Some(Served)
+GT3STOP car=5 lap=3 service=200 wait=400 total=600 forced=false outcome=Some(Served)
+TEAMDECISION car=1 lap=4 reason=TyreBenefit now=0.660 wait=3.017
+TEAMDECISION car=9 lap=4 reason=TyreBenefit now=0.885 wait=3.053
+TEAMDECISION car=11 lap=4 reason=TyreBenefit now=0.660 wait=2.627
+TEAMDECISION car=12 lap=4 reason=TyreBenefit now=0.660 wait=2.411
+TEAMDECISION car=14 lap=4 reason=TyreBenefit now=0.660 wait=2.672
+TEAMDECISION car=16 lap=4 reason=TyreBenefit now=0.660 wait=2.546
+TEAMDECISION car=15 lap=4 reason=TyreBenefit now=1.254 wait=3.041
+TEAMDECISION car=17 lap=4 reason=TyreBenefit now=2.088 wait=2.945
+TEAMDECISION car=19 lap=4 reason=TyreBenefit now=1.300 wait=2.620
+TEAMDECISION car=21 lap=4 reason=TyreBenefit now=1.300 wait=2.355
+TEAMDECISION car=24 lap=4 reason=TyreBenefit now=1.940 wait=4.560
+TEAMDECISION car=23 lap=4 reason=Wait now=2.660 wait=2.330
+GT3PROGRESS tick=18000
+TEAMDECISION car=22 lap=4 reason=TyreBenefit now=2.622 wait=3.178
+GT3STOP car=1 lap=4 service=192 wait=1 total=193 forced=false outcome=Some(Served)
+GT3STOP car=16 lap=4 service=199 wait=1 total=200 forced=false outcome=Some(Served)
+GT3STOP car=9 lap=4 service=212 wait=1 total=213 forced=false outcome=Some(Served)
+GT3STOP car=11 lap=4 service=191 wait=1 total=192 forced=false outcome=Some(Served)
+GT3STOP car=12 lap=4 service=201 wait=122 total=323 forced=false outcome=Some(Served)
+GT3STOP car=17 lap=4 service=197 wait=1 total=198 forced=false outcome=Some(Served)
+GT3STOP car=21 lap=4 service=210 wait=1 total=211 forced=false outcome=Some(Served)
+GT3STOP car=15 lap=4 service=202 wait=279 total=481 forced=false outcome=Some(Served)
+GT3STOP car=19 lap=4 service=192 wait=282 total=474 forced=false outcome=Some(Served)
+GT3STOP car=24 lap=4 service=208 wait=307 total=515 forced=false outcome=Some(Served)
+GT3STOP car=22 lap=4 service=207 wait=1 total=208 forced=false outcome=Some(Served)
+TEAMDECISION car=23 lap=5 reason=Deadline now=0.660 wait=3.706
+GT3STOP car=23 lap=5 service=191 wait=1 total=192 forced=false outcome=Some(Served)
+GT3PROGRESS tick=24000
+GT3PROGRESS tick=30000
+GT3PROGRESS tick=36000
+GT3PROGRESS tick=42000
+GT3PROGRESS tick=48000
+GT3PROGRESS tick=54000
+GT3PROGRESS tick=60000
+GT3RESULT seed=3 rain=false formula=true laps=8 tick=60274 stopped=23 finished=23 retired=3 unsafe=0 bad=0 contacts=0 nan=0 order=[0, 1, 2, 5, 8, 9, 6, 4, 10, 11, 12, 3, 16, 19, 20, 14, 18, 15, 23, 7, 22, 21, 17, 13]
+test pit_timing::gt3_pit_timing_matrix ... FAILED
+
+failures:
+
+failures:
+    pit_timing::gt3_pit_timing_matrix
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 16 filtered out; finished in 505.34s
+

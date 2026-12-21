@@ -1,0 +1,6 @@
+
+thread 'pit_timing::gt3_pit_timing_matrix' (20120) panicked at crates\sim-session\src\pit_timing.rs:119:5:
+assertion `left == right` failed
+  left: 23
+ right: 24
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
