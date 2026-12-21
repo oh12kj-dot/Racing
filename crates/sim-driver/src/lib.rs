@@ -67,7 +67,7 @@ pub use dive_limits::{heavy_braking_zones, DiveLimits, HeavyZone, DIVE_FACTOR_DE
 pub use driver::{Driver, DriverObservation, PedalRestriction, PedalRestrictions};
 pub use engagement::{
     attack_dwell_ticks, AttackKind, AttackOptions, EngagementBelief, EngagementCounters,
-    CommitRefusal, EngagementPhase, EngagementRole, EngagementStatus, HeldUpWindow, OwnPhase, ASSESS_MIN_DWELL_TICKS,
+    CommitRefusal, EngagementPhase, EngagementRole, EngagementStatus, ReturnTraffic, HeldUpWindow, OwnPhase, ASSESS_MIN_DWELL_TICKS,
     ASSESS_PERSIST_TICKS, CLOSING_WINDOW_TICKS, CORNER_WINDOW_TICKS, FOLLOW_MIN_TICKS,
     OPPONENT_RANGE_M, PRESSURE_CALM_TICKS, PRESSURE_ENTER_FRACTION, PRESSURE_EXIT_FRACTION,
 };

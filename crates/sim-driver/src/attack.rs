@@ -359,8 +359,22 @@ pub(crate) fn traffic_ok_lateral(
     length: f64,
     reaction_time: f64,
 ) -> bool {
+    traffic_report_lateral(ctx, snapshot, path, s, v, length, reaction_time).reason == TrafficReason::Ok
+}
+
+/// The same single collision query as the yes/no gate. Retain its first witness
+/// when the caller needs to explain a rejected merge; do not advance or exempt a car.
+pub(crate) fn traffic_report_lateral(
+    ctx: &GeometryCtx<'_>,
+    snapshot: &TrafficSnapshot,
+    path: &LateralPath,
+    s: f64,
+    v: f64,
+    length: f64,
+    reaction_time: f64,
+) -> crate::traffic_gate::TrafficReport {
     let age = snapshot.age_ticks().unwrap_or(0) as f64 * SIM_DT;
-    let report = check_traffic(
+    check_traffic(
         ctx,
         &TrafficQuery {
             snapshot,
@@ -371,8 +385,7 @@ pub(crate) fn traffic_ok_lateral(
             reaction_time,
             passer: None,
         },
-    );
-    report.reason == TrafficReason::Ok
+    )
 }
 
 /// Extra width over the two car bodies and the side clearance that a corner needs for two cars

@@ -362,6 +362,38 @@ impl AttackOptions {
     }
 }
 
+/// Result of the existing check of a *return* to the racing line. The car
+/// blocking that crossing is not necessarily the rival whose speed caps an
+/// aborted pass. This is an observation, never a new limit or permission.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum ReturnTraffic {
+    /// No crossing was checked on this tick (e.g. changing path or blocked geometry).
+    #[default]
+    NotChecked,
+    /// All currently observed traffic passed the return test.
+    Clear,
+    /// Missing coverage or invalid input; still fail closed, without inventing a car.
+    Incomplete,
+    /// First predicted conflict in the checked crossing. IDs are zero-based.
+    Conflict {
+        /// Zero-based ID of the car in the crossing (not the engagement ID).
+        car: u32,
+        /// Predicted time from now until their envelopes first intersect [s].
+        after_s: f64,
+    },
+}
+
+impl ReturnTraffic {
+    fn observed(report: &crate::traffic_gate::TrafficReport) -> Self {
+        use crate::traffic_gate::TrafficReason;
+        match (report.reason, report.conflict_time) {
+            (TrafficReason::Ok, _) => Self::Clear,
+            (TrafficReason::Conflict { car }, Some(after_s)) => Self::Conflict { car, after_s },
+            _ => Self::Incomplete,
+        }
+    }
+}
+
 /// Read-only telemetry of the engagement machine.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EngagementStatus {
@@ -375,6 +407,10 @@ pub struct EngagementStatus {
     pub setup_decision: &'static str,
     /// The check that blocked a return to the line, if any.
     pub return_decision: &'static str,
+    /// Which observation stopped a merge, separately from the engagement opponent.
+    pub return_traffic: ReturnTraffic,
+    /// Abort speed request before the planner, independently of its final owner [m/s].
+    pub abort_request_mps: Option<f64>,
     /// The car evaluated this tick, retained through completion or loss of the belief.
     pub decision_opponent: Option<u32>,
     /// Fraction of the last 5 s on which the gap regulation bound (`None` until the window
@@ -932,6 +968,7 @@ pub(crate) struct EngagementMachine {
     decision: &'static str,
     setup_decision: &'static str,
     return_decision: &'static str,
+    return_traffic: ReturnTraffic,
     decision_opponent: Option<u32>,
     /// `v - v_opponent` of the last [`T_CLOSE_TICKS`] ticks of Assess/Pressure (`closing_05`).
     closing: VecDeque<f64>,
@@ -1083,6 +1120,7 @@ impl EngagementMachine {
             decision: "no_lead",
             setup_decision: "-",
             return_decision: "-",
+            return_traffic: ReturnTraffic::NotChecked,
             decision_opponent: None,
             closing: VecDeque::with_capacity(T_CLOSE_TICKS),
             target: None,
@@ -1415,6 +1453,8 @@ impl EngagementMachine {
             decision: self.decision,
             setup_decision: self.setup_decision,
             return_decision: self.return_decision,
+            return_traffic: self.return_traffic,
+            abort_request_mps: self.abort_cap,
             decision_opponent: self.decision_opponent,
             held_up_fraction: self.held_up.bound_fraction(),
             calm_ticks: self.calm_ticks,
@@ -1478,6 +1518,7 @@ impl EngagementMachine {
         self.decision = "no_lead";
         self.setup_decision = "-";
         self.return_decision = "-";
+        self.return_traffic = ReturnTraffic::NotChecked;
         self.decision_opponent = self.belief.map(|b| b.opponent).or(i.lead);
         let lost = self.counters.attacks_lost;
         let held_attack = self
@@ -2778,7 +2819,7 @@ impl EngagementMachine {
             ds - closing * sweep_time - uncertainty
                 >= env.ego_half_length + hl + RETURN_AHEAD_MARGIN_M
         });
-        let reason = self.with_ctx(i, env, |ctx| {
+        let (reason, witness) = self.with_ctx(i, env, |ctx| {
             if !attack_geometry_ok(
                 ctx,
                 v,
@@ -2788,13 +2829,16 @@ impl EngagementMachine {
                 length,
                 0.0,
             ) {
-                "geometry"
-            } else if !traffic_ok(ctx, &snapshot, &path, s, v, length, env.reaction_time) {
-                "traffic"
+                ("geometry", ReturnTraffic::NotChecked)
             } else {
-                "-"
+                let report = crate::attack::traffic_report_lateral(
+                    ctx, &snapshot, &LateralPath::Offset(path), s, v, length, env.reaction_time,
+                );
+                let reason = if report.reason == crate::traffic_gate::TrafficReason::Ok { "-" } else { "traffic" };
+                (reason, ReturnTraffic::observed(&report))
             }
         });
+        self.return_traffic = witness;
         self.return_decision = reason;
         reason == "-"
     }

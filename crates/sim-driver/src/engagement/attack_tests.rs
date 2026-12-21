@@ -957,6 +957,12 @@ fn delayed_return_cannot_ignore_a_car_alongside_or_behind() {
             at.cars.push((2, ds, 0.0, V));
             r.step(&at);
             assert_eq!(r.m.target_offset(), Some(offset), "age {age}, gap {ds}");
+            let witness = r.m.status();
+            assert_eq!(witness.decision_opponent, Some(1));
+            assert!(
+                matches!(witness.return_traffic, ReturnTraffic::Conflict { car: 2, after_s } if after_s.is_finite() && after_s >= 0.0),
+                "the separate lateral blocker, not the already passed rival, caused this refusal"
+            );
         }
     }
 }
@@ -1005,6 +1011,7 @@ fn lost_opponent_does_not_force_a_return_into_a_third_car_after_the_timeout() {
         "incomplete view cannot clear the return"
     );
     assert_eq!(r.m.status().return_decision, "view_incomplete");
+    assert_eq!(r.m.status().return_traffic, ReturnTraffic::NotChecked, "previous peer must not leak");
     at.view_missing = false;
     r.step(&at);
     assert_eq!(r.m.target_offset(), None);

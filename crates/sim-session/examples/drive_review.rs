@@ -111,7 +111,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut log = std::fs::File::create(format!("{base}.log"))?;
     let mut csv = if step != 0 {
         let mut out = BufWriter::new(std::fs::File::create(format!("{base}.csv"))?);
-        writeln!(out, "tick,car,lap,pos,s,t,v,heading,th,br,steer,clutch,gear,rpm,frontSlip,rearSlip,safe,lead,target,restriction,thSource,brSource,mode,profile,edge,hit,attack,setup,return,opp,pit,paint")?;
+        writeln!(out, "tick,car,lap,pos,s,t,v,heading,th,br,steer,clutch,gear,rpm,frontSlip,rearSlip,safe,lead,target,restriction,thSource,brSource,mode,profile,edge,hit,attack,setup,return,opp,pit,paint,returnTraffic,returnPeer,returnInS,abortReqKmh,ownMeetM,ownApexM")?;
         Some(out)
     } else {
         None
@@ -245,7 +245,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     };
                     write!(out, "{tick},{},{},{},{s:.3},{t:.3},{speed:.3},{heading:.4},{:.4},{:.4},{:.4},{:.4},{},{:.1},",
                         i+1,car.laps_completed,st.position,input.throttle,input.brake,input.steer,input.clutch,input.gear,state.engine_rpm)?;
-                    writeln!(out, "{:.5},{:.5},{:.3},{},{:.3},{:?},{:?},{:?},{:?},{profile:.3},{edge:.3},{force:.1},{},{},{},{},{},{paint:.3}",
+                    use sim_driver::ReturnTraffic as Rt;
+                    let (return_traffic, peer, after) = match engagement.return_traffic {
+                        Rt::NotChecked => ("not_checked", 0, f64::NAN),
+                        Rt::Clear => ("clear", 0, f64::NAN),
+                        Rt::Incomplete => ("incomplete", 0, f64::NAN),
+                        Rt::Conflict { car, after_s } => ("conflict", car + 1, after_s),
+                    };
+                    let (meet, apex) = engagement.own_position.unwrap_or((f64::NAN, f64::NAN));
+                    let abort_kmh = engagement.abort_request_mps.map_or(f64::NAN, |v| 3.6 * v);
+                    writeln!(out, "{:.5},{:.5},{:.3},{},{:.3},{:?},{:?},{:?},{:?},{profile:.3},{edge:.3},{force:.1},{},{},{},{},{},{paint:.3},{return_traffic},{peer},{after:.3},{abort_kmh:.3},{meet:.3},{apex:.3}",
                         axle(0),axle(2),plan.safe_v*3.6,d.safe_bound().1.map_or(0,|id|id+1),plan.v_target*3.6,
                         d.target_restriction(),pedals.throttle,pedals.brake,d.intent().mode,engagement.decision,engagement.setup_decision,
                         engagement.return_decision,engagement.decision_opponent.map_or(0,|id|id+1),st.pit_phase)?;
