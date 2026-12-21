@@ -363,6 +363,9 @@ pub struct Driver {
     /// APP1 fix S (switch, `Driver::set_start_lanes`): hold the grid lane and follow at the
     /// minimum gap from the start until near the first corner. Default off (bitwise).
     start_lanes: bool,
+    // Candidate peer, first and last sampled ticks. A single noisy frame
+    // cannot commit the car to a different guide.
+    start_ribbon_evidence: Option<(u32, u64, u64)>,
     look: crate::look::Look,
     /// APP1 fix S4: the start, from the first update with the switch on.
     start_phase: Option<StartPhase>,
@@ -563,6 +566,7 @@ impl Driver {
             safe_diag: None,
             follow_gap_fix: (false, false),
             start_lanes: false,
+            start_ribbon_evidence: None,
             look: crate::look::Look::default(),
             start_phase: None,
             diag_side: (0.0, 0.0, 0.0),
@@ -994,6 +998,7 @@ impl Driver {
             own_waiver,
         );
         let gap_fix_used;
+        let mut adopted_ribbon = None;
         let mut interaction = {
             let planned_t = |s: f64| {
                 obs.trajectory.t_at(s) + committed_offset.map_or(0.0, |p| p.dt(obs.track, s))
@@ -1019,7 +1024,7 @@ impl Driver {
                 road_grid: self.road_grid,
             };
             gap_fix_used = gap_fix;
-            assess_with_fix(
+            let assess_path = |lane_t: &dyn Fn(f64) -> f64| assess_with_fix(
                 without_waived(view.relative_cars(obs.track), own_waiver).filter(|c| {
                     bypass_id != Some(c.id)
                         && eye_id != Some(c.id)
@@ -1048,7 +1053,7 @@ impl Driver {
                     ego_speed: v_p,
                     ego_half_length: obs.ego_half_length,
                     ego_half_width: obs.ego_half_width,
-                    planned_t: &planned_t,
+                    planned_t: lane_t,
                     line_t: &|s: f64| obs.trajectory.t_at(s),
                     transition_len: &transition_len,
                     release_predicted,
@@ -1057,8 +1062,114 @@ impl Driver {
                 conflict.as_ref(),
                 pair_req.as_ref(),
                 gap_fix,
-            )
+            );
+            let stock = assess_path(&planned_t);
+            let mut assessed_ribbon = None;
+            if obs.sim_tick % 3 == 0 {
+                let ready = || {
+                    if obs.track.name() != "Aoyama Ring" || !view_fresh || !view.is_complete()
+                        || pit_cmd.is_some() || retire.is_some() || any_hazard || give_way.is_some()
+                        || rejoin_cmd.is_some() || eye_id.is_some() || conflict.is_some()
+                        || !(290.0..=445.0).contains(&s_p)
+                        || v_p <= 13.0 || stock.v_safe + 1.5 >= v_p
+                    {
+                        return None;
+                    }
+                    let Some(crate::lateral::LateralPath::Lane(lane)) = committed_offset else {
+                        return None;
+                    };
+                    if !lane.can_adopt_ribbon(obs.track, s_p) {
+                        return None;
+                    }
+                    let id = stock.v_safe_car?;
+                    let peer = view.car(id, obs.track)?;
+                    let (_, ow) = crate::traffic_gate::projected_half_extents(
+                        obs.ego_half_length, obs.ego_half_width, psi_p);
+                    let (_, pw) = crate::traffic_gate::projected_half_extents(
+                        peer.half_length, peer.half_width, peer.yaw_rel);
+                    // No new authority over a car already genuinely on our path.
+                    if (peer.t - perceived.t).abs() < ow + pw + 0.80
+                        || (planned_t(s_p) - perceived.t).abs() > 0.35 || peer.ds < 0.0
+                    {
+                        return None;
+                    }
+                    // If the old merge is already available, leave that choice
+                    // alone. This addresses the hidden drift of the held lane.
+                    let span = self.planner.lane_merge_span(
+                        obs.track, obs.trajectory, s_p, perceived.t, v_p,
+                        self.model.reaction_time, envelope)?;
+                    if start_merge_clear(
+                        v_p, obs.ego_half_length, obs.ego_half_width, span,
+                        view.relative_cars(obs.track),
+                    ) {
+                        return None;
+                    }
+                    let frame = obs.track.frame_at(s_p);
+                    let ribbon = crate::start_ribbon::StableRibbon::new(&perceived, psi_p, frame.curvature)?;
+                    let lane = lane.with_ribbon(obs.track, ribbon);
+                    let alt_path = crate::lateral::LateralPath::Lane(lane);
+                    let alternate_t = |s: f64| obs.trajectory.t_at(s) + alt_path.dt(obs.track, s);
+                    let aim = obs.track.wrap_s(s_p + v_p);
+                    if (alternate_t(aim) - planned_t(aim)).abs() < 0.50 {
+                        return None;
+                    }
+                    let alt_interaction = assess_path(&alternate_t);
+                    // Score only genuine extra progress at locally attainable
+                    // pace. Bound the hypothetical speed without changing it.
+                    let relief = alt_interaction.v_safe - stock.v_safe;
+                    if !(2.0..=5.5).contains(&relief) || alt_interaction.v_safe > v_p + 0.35 {
+                        return None;
+                    }
+                    // Preserve a restrained approach when there is still a
+                    // genuine visible car ahead of the new guide. Opening to
+                    // free air is not just a minor correction to this blend.
+                    let next = view.car(alt_interaction.v_safe_car?, obs.track)?;
+                    let (_, width) = crate::traffic_gate::projected_half_extents(
+                        next.half_length, next.half_width, next.yaw_rel);
+                    if next.id == id || next.ds <= 0.0
+                        || (next.t - perceived.t).abs() > ow + width + 0.35
+                    {
+                        return None;
+                    }
+                    let cars: Vec<_> = view.relative_cars(obs.track).collect();
+                    let (paint, local_grip, speed_room, sep, _) =
+                        ribbon.audits(obs, &cars, v_p, a_brake_straight, envelope);
+                    // A real opening must fit more than just the two
+                    // projected body envelopes. Reserve additional sweep
+                    // space on the scale of the bodies' combined width.
+                    let body_room = (0.85 * (ow + pw)).max(0.65);
+                    if paint < 1.0 || local_grip < 0.20 || speed_room < -0.20
+                        || sep < body_room
+                    {
+                        return None;
+                    }
+                    Some((id, lane, alt_interaction, paint, sep))
+                };
+                match ready() {
+                    Some((id, lane, alt, paint, sep)) => {
+                        let now = obs.sim_tick;
+                        let begin = self.start_ribbon_evidence.filter(|(previous, _, last)| {
+                            *previous == id && now.saturating_sub(*last) <= 3
+                        }).map_or(now, |(_, first, _)| first);
+                        self.start_ribbon_evidence = Some((id, begin, now));
+                        if now.saturating_sub(begin) >= 12 {
+                            if std::env::var_os("RACING_TRACE_RIBBON_SELECTION").is_some() {
+                                eprintln!("RIBBONSELECT,{},{},{:.4},{},{:.4},{:.4},{:.4},{:.4}",
+                                    now, obs.ego_id, s_p, id, stock.v_safe, alt.v_safe, paint, sep);
+                            }
+                            adopted_ribbon = Some(lane);
+                            assessed_ribbon = Some(alt);
+                            self.start_ribbon_evidence = None;
+                        }
+                    }
+                    None => self.start_ribbon_evidence = None,
+                }
+            }
+            assessed_ribbon.unwrap_or(stock)
         };
+        if let Some(lane) = adopted_ribbon {
+            self.planner.adopt_start_ribbon(lane);
+        }
         // Telemetry only (safety bound observation): the expected bound of the hindsight lead
         // again with its true speed, and with its actual trajectory.
         if let Some((lid, hs)) = &self.safe_hs {

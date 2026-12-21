@@ -223,6 +223,9 @@ pub struct LanePath {
     paired_start: bool,
     samples: [f64; LANE_SAMPLES],
     gs: [f64; LANE_SAMPLES],
+    /// Optional steering-continuous guide at the actual occupied offset;
+    /// never disables the normal merge once its live corridor is clear.
+    ribbon: Option<(f64, crate::start_ribbon::StableRibbon)>,
     /// The merge, once triggered.
     pub merge: Option<LaneMerge>,
 }
@@ -283,7 +286,19 @@ impl LanePath {
             samples[k] = t_ref;
             gs[k] = lane - t_ref;
         }
-        LanePath { s0, t_lane, length: track.length(), lapped: false, paired_start, samples, gs, merge: None }
+        LanePath { s0, t_lane, length: track.length(), lapped: false, paired_start, samples, gs, ribbon: None, merge: None }
+    }
+
+    pub(crate) fn can_adopt_ribbon(&self, track: &Track, s: f64) -> bool {
+        self.paired_start && self.merge.is_none() && !self.lapped
+            && self.ribbon.is_none() && self.x(track, s) < 620.0
+    }
+
+    pub(crate) fn with_ribbon(
+        mut self, track: &Track, ribbon: crate::start_ribbon::StableRibbon,
+    ) -> Self {
+        self.ribbon = Some((self.x(track, ribbon.s0), ribbon));
+        self
     }
 
     pub(crate) fn paired_hold(&self, track: &Track, s: f64) -> bool {
@@ -332,12 +347,18 @@ impl LanePath {
 
     /// The lane relative to the line, `g = lane - t_ref`, and its derivatives.
     pub fn g(&self, x: f64) -> (f64, f64, f64) {
-        Self::cr(&self.gs, x)
+        if let Some((start, ribbon)) = self.ribbon.filter(|(start, _)| x >= *start) {
+            let (t, t1, t2) = ribbon.sample(x - start);
+            let (r, r1, r2) = Self::cr(&self.samples, x);
+            (t - r, t1 - r1, t2 - r2)
+        } else {
+            Self::cr(&self.gs, x)
+        }
     }
 
     /// The planned absolute lane `t` at `x` (inside the window; telemetry and tests).
     pub fn lane_t(&self, x: f64) -> f64 {
-        Self::cr(&self.gs, x).0 + Self::cr(&self.samples, x).0
+        self.g(x).0 + Self::cr(&self.samples, x).0
     }
 
     fn ease(&self, x: f64) -> (f64, f64, f64) {
@@ -442,6 +463,13 @@ impl LateralPath {
                 kappa / (1.0 - kappa * dt).max(0.5) + p.dt2(track, s)
             }
             LateralPath::Lane(p) => {
+                if let Some((start, ribbon)) = p.ribbon.filter(|(start, _)| {
+                    p.merge.is_none() && p.x(track, s) >= *start
+                }) {
+                    let (t, _, d2) = ribbon.sample(p.x(track, s) - start);
+                    let k = track.frame_at(s).curvature;
+                    return k / (1.0 - k * t).max(0.5) + d2;
+                }
                 if p.paired_hold(track, s) {
                     // Exact constant Frenet offset curvature, not a noisy
                     // second derivative of the difference to the eager line.
