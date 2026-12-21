@@ -1,0 +1,9 @@
+stage,view,metric,model_image,model_left_x_px,model_right_x_px,model_point_sigma_px,model_value_mm,official_spec_mm,photo_registered_delta,status,notes
+before,front,painted_body_width,target/car-references/supra/overlays/baseline-probe/front/m3_front.png,431,848,3,1873.2,1854,,diagnostic_only,"Approximate manual screen landmarks. Photo scale not validated; no registered residual, IoU or acceptance decision."
+before,side,visible_bumper_to_bumper_span,target/car-references/supra/overlays/baseline-probe/side/m3_side.png,154,1130,3,4384.4,4381,,diagnostic_only,"Approximate manual screen landmarks. Photo scale not validated; no registered residual, IoU or acceptance decision."
+before,side,wheel_hub_span,target/car-references/supra/overlays/baseline-probe/side/m3_side.png,365,915,3,2470.7,2470,,diagnostic_only,"Approximate manual screen landmarks. Photo scale not validated; no registered residual, IoU or acceptance decision."
+before,rear,painted_body_width,target/car-references/supra/overlays/baseline-probe/rear/m3_rear.png,431,848,3,1873.2,1854,,diagnostic_only,"Approximate manual screen landmarks. Photo scale not validated; no registered residual, IoU or acceptance decision."
+before,front,photo_registered_shape,,,,,,,,not_eligible,Photo projection or independent scale unresolved. Holdout excluded from fitting.
+before,side,photo_registered_shape,,,,,,,,not_eligible,Photo projection or independent scale unresolved. Holdout excluded from fitting.
+before,rear,photo_registered_shape,,,,,,,,not_eligible,Photo projection or independent scale unresolved. Holdout excluded from fitting.
+before,holdout,photo_registered_shape,,,,,,,,not_eligible,Photo projection or independent scale unresolved. Holdout excluded from fitting.

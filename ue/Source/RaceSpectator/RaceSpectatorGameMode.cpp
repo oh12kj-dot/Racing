@@ -26,6 +26,7 @@
 #include "Engine/Engine.h"
 #include <limits>
 #include "Engine/GameViewportClient.h"
+#include "Engine/LocalPlayer.h"
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/GameUserSettings.h"
 #include "Engine/StaticMesh.h"
@@ -52,6 +53,7 @@
 #include "GenericPlatform/GenericApplication.h"
 #include "Widgets/SWindow.h"
 #include "SceneViewExtension.h"
+#include "SceneView.h"
 #include "DynamicResolutionState.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
@@ -938,7 +940,7 @@ void ARaceSpectatorGameMode::GarageBegin()
         bGarageAuto = false;
         if (Director) Director->SetManual(DriveSlot, ECamKind::Chase, 0.);
     }
-    if (auto* World=GetWorld(); World && World->GetGameViewport() && !GarageOverlay)
+    if (auto* World=GetWorld(); World && World->GetGameViewport() && !GarageOverlay && !GaragePhotoCamera.bEnabled)
     {
         SAssignNew(GarageOverlay, SRaceGarageOverlay,
             TFunction<FText()>([this]() { return GarageTitle(); }),
@@ -995,7 +997,7 @@ void ARaceSpectatorGameMode::GarageSubject()
 
 void ARaceSpectatorGameMode::GarageStep(int32 Delta)
 {
-    if (!bGarage || bTestDrive || SettingsPanel || GarageSlots.IsEmpty()) return;
+    if (!bGarage || bTestDrive || SettingsPanel || GarageSlots.IsEmpty() || GaragePhotoCamera.bEnabled) return;
     const int32 Count = GarageSlots.Num();
     GarageIndex = ((GarageIndex + Delta) % Count + Count) % Count;
     GarageSubject();
@@ -1231,9 +1233,17 @@ void ARaceSpectatorGameMode::GaragePlaceStudio()
 void ARaceSpectatorGameMode::GarageAim(float DeltaSeconds)
 {
     if (!GarageSlots.IsValidIndex(GarageIndex) || !CarTransforms.IsValidIndex(GarageSlots[GarageIndex])) return;
+    const FTransform& Body = CarTransforms[GarageSlots[GarageIndex]];
+    if (GaragePhotoCamera.bEnabled)
+    {
+        CamLoc = Body.TransformPositionNoScale(GaragePhotoCamera.Eye);
+        CamRot = Body.TransformRotation(GaragePhotoCamera.Rotation.Quaternion()).Rotator();
+        CamFocal = GaragePhotoCamera.bOrtho ? 35.f :
+            36.f * GaragePhotoCamera.FocalPx / GaragePhotoCamera.Width;
+        return;
+    }
     if (bGarageAuto && FPlatformTime::Seconds() >= GarageIdleUntil)
         GarageYaw = FMath::Fmod(GarageYaw + DeltaSeconds*16., 360.);
-    const FTransform& Body = CarTransforms[GarageSlots[GarageIndex]];
     if (GarageView != 0)
     {
         FVector SeatEye, SeatTarget;
@@ -1477,6 +1487,18 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 		ScriptText.ParseIntoArray(Script, TEXT(";"), true);
 		bScripted = Script.Num() > 0;
 	}
+    FString PhotoArgs;
+    GaragePhotoCamera = FGaragePhotoCamera{};
+    if (FParse::Value(FCommandLine::Get(), TEXT("SimAppGaragePhoto="), PhotoArgs, false))
+    {
+        if (!bGarage || !bRoadRace || bTestDrive || GarageStartIndex != 0 || !bScripted
+            || !GaragePhotoCamera.Parse(PhotoArgs))
+        {
+            Fail(TEXT("SimAppGaragePhoto requires a valid scripted Road Sport Supra garage capture"), 3);
+            return;
+        }
+        bNoHud = true;
+    }
 
     FString DisplayProbeReport;
     if(bScripted && FParse::Value(FCommandLine::Get(),TEXT("SimAppResolutionReport="),DisplayProbeReport))
@@ -2045,7 +2067,7 @@ void ARaceSpectatorGameMode::ApplyLiveries()
 void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-    if (bGarage)
+    if (bGarage && !GaragePhotoCamera.bEnabled)
     {
         if (!LoadingOverlay.IsValid() && LoadingShownFrames == 0 && !GarageOverlay.IsValid()) { ShowLoading(bTestDrive ? TEXT("Test drive") : TEXT("Garage")); LoadingHoldFrames = 3; }
         if (LoadingOverlay.IsValid() && GarageOverlay.IsValid() && GarageReloadOptions.IsEmpty()
@@ -3540,6 +3562,45 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
 	{
 		const FString Path = FPaths::ConvertRelativePathToFull(
 			FPaths::Combine(SimOutDir(), FString::Printf(TEXT("m3_%s.png"), *Arg)));
+        if (GaragePhotoCamera.bEnabled)
+        {
+            const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+            const ULocalPlayer* Player = PC ? PC->GetLocalPlayer() : nullptr;
+            const UGameViewportClient* ViewportClient = GetWorld()->GetGameViewport();
+            const int32 Slot = GarageSlots.IsValidIndex(GarageIndex) ? GarageSlots[GarageIndex] : INDEX_NONE;
+            FSceneViewProjectionData Projection;
+            if (!Player || !ViewportClient || !ViewportClient->Viewport || !CarTransforms.IsValidIndex(Slot)
+                || !Player->GetProjectionData(ViewportClient->Viewport, Projection))
+            {
+                Fail(TEXT("Supra garage photo projection is not available"), 3);
+                return;
+            }
+            const FIntRect Rect = Projection.GetConstrainedViewRect();
+            const FMatrix Matrix = Projection.ComputeViewProjectionMatrix();
+            // Vehicle-local witness points verify the actual rendered projection without moving the subject.
+            const FVector Witnesses[] = {FVector(0,0,70), FVector(100,-65,40),
+                FVector(-120,70,35), FVector(5,-45,125)};
+            FString Measured = FString::Printf(TEXT("view_rect=%d,%d,%d,%d\n"),
+                Rect.Min.X, Rect.Min.Y, Rect.Max.X, Rect.Max.Y);
+            for (const FVector& Point : Witnesses)
+            {
+                const FVector World = CarTransforms[Slot].TransformPositionNoScale(Point);
+                FVector2D Pixel;
+                if (!FSceneView::ProjectWorldToScreen(World, Rect, Matrix, Pixel, true))
+                {
+                    Fail(TEXT("Supra garage photo witness is behind the camera"), 3);
+                    return;
+                }
+                Measured += FString::Printf(TEXT("%.3f,%.3f,%.3f,%.6f,%.6f\n"),
+                    Point.X, -Point.Y, Point.Z, Pixel.X, Pixel.Y);
+            }
+            if (!FFileHelper::SaveStringToFile(Measured, *(Path + TEXT(".projection.txt")),
+                FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+            {
+                Fail(TEXT("Could not write Supra garage photo projection report"), 3);
+                return;
+            }
+        }
 		FScreenshotRequest::RequestScreenshot(Path, true, false);
 		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op shot=%s play_s=%.3f frame=%lld"), *Path, PlaySeconds, ShownFrame());
 		ScriptWaitUntil = Now + 0.5; // the request is served at the end of a later frame
@@ -4236,6 +4297,32 @@ bool ARaceSpectatorGameMode::SetupTrackAndRigs()
 		Cine->Filmback.SensorHeight = 13.365f;
 		Cine->LensSettings.MinFocalLength = 10.f;
 		Cine->LensSettings.MaxFocalLength = 1200.f;
+        if (GaragePhotoCamera.bEnabled)
+        {
+            const auto& Photo = GaragePhotoCamera;
+            Cine->SetConstraintAspectRatio(true);
+            Cine->Filmback.SensorWidth = 36.f;
+            Cine->Filmback.SensorHeight = 36.f * Photo.Height / Photo.Width;
+            Cine->Filmback.SensorHorizontalOffset = 36.f * (0.5 - Photo.PrincipalPx.X / Photo.Width);
+            Cine->Filmback.SensorVerticalOffset = Cine->Filmback.SensorHeight *
+                (Photo.PrincipalPx.Y / Photo.Height - 0.5);
+            Cine->LensSettings.MinFocalLength = 8.f;
+            Cine->LensSettings.MaxFocalLength = 1800.f;
+            if (Photo.bOrtho)
+            {
+                Cine->SetProjectionMode(ECameraProjectionMode::Orthographic);
+                Cine->SetAutoCalculateOrthoPlanes(false);
+                Cine->SetUpdateOrthoPlanes(false);
+                Cine->SetOrthoWidth(Photo.OrthoWidthCm);
+                Cine->SetOrthoNearClipPlane(1.f);
+                Cine->SetOrthoFarClipPlane(6000.f);
+            }
+            UE_LOG(LogRaceSpectator, Display,
+                TEXT("SIMAPP garage photo %s raster=%dx%d eye=%s rot=%s ortho_cm=%.3f focal_px=%.3f principal=(%.3f,%.3f)"),
+                Photo.bOrtho ? TEXT("ortho") : TEXT("persp"), Photo.Width, Photo.Height,
+                *Photo.Eye.ToString(), *Photo.Rotation.ToString(), Photo.OrthoWidthCm,
+                Photo.FocalPx, Photo.PrincipalPx.X, Photo.PrincipalPx.Y);
+        }
 	}
 	// Sector bounds for the display-only sector scan: the track's splits plus S/F.
 	LapSectorBounds.Reset();

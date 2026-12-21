@@ -24,6 +24,7 @@
 #include "GT3Cockpit.h"
 #include "FormulaGrid.h"
 #include "RoadCarGrid.h"
+#include "GaragePhotoCamera.h"
 #include "GT3RearView.h"
 #include "PitCrewPlayback.h"
 #include "RaceAudio.h"
@@ -460,6 +461,7 @@ private:
     TArray<int32> GarageSlots;       // one slot per entry (road: first slot of each model)
     int32 GarageIndex = 0;
     int32 GarageStartIndex = 0;      // -SimAppGarageCar=
+    FGaragePhotoCamera GaragePhotoCamera;
     double GarageYaw = 35., GaragePitch = 12., GarageDist = 820.;
     double GarageIdleUntil = 0.;     // wall time until which auto-rotate stays off after a drag
     bool bGarageAuto = true;
