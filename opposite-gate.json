@@ -1,0 +1,275 @@
+{
+  "1": {
+    "baseline": {
+      "off": 67,
+      "deep": 52,
+      "spin": 26,
+      "hairpin": 8,
+      "hits": 26,
+      "passes": 2,
+      "finish": 22,
+      "dnf": 1,
+      "median": 484.12,
+      "timeout": 1,
+      "net_passes": 22,
+      "first_retire": [
+        {
+          "car": 12,
+          "time": 339.35,
+          "s": 277.6716,
+          "reason": 1
+        }
+      ]
+    },
+    "stock": {
+      "off": 67,
+      "deep": 52,
+      "spin": 26,
+      "hairpin": 8,
+      "hits": 26,
+      "passes": 2,
+      "finish": 22,
+      "dnf": 1,
+      "median": 484.12,
+      "timeout": 1,
+      "net_passes": 22,
+      "first_retire": [
+        {
+          "car": 12,
+          "time": 339.35,
+          "s": 277.6716,
+          "reason": 1
+        }
+      ]
+    },
+    "opposite": {
+      "off": 67,
+      "deep": 52,
+      "spin": 26,
+      "hairpin": 8,
+      "hits": 26,
+      "passes": 2,
+      "finish": 22,
+      "dnf": 1,
+      "median": 484.12,
+      "timeout": 1,
+      "net_passes": 22,
+      "first_retire": [
+        {
+          "car": 12,
+          "time": 339.35,
+          "s": 277.6716,
+          "reason": 1
+        }
+      ]
+    },
+    "first_trial_difference": null,
+    "first_source_difference": null
+  },
+  "4": {
+    "baseline": {
+      "off": 81,
+      "deep": 57,
+      "spin": 19,
+      "hairpin": 11,
+      "hits": 37,
+      "passes": 2,
+      "finish": 23,
+      "dnf": 1,
+      "median": 499.45,
+      "timeout": 0,
+      "net_passes": 36,
+      "first_retire": [
+        {
+          "car": 2,
+          "time": 451.35,
+          "s": 406.1375,
+          "reason": 1
+        }
+      ]
+    },
+    "stock": {
+      "off": 81,
+      "deep": 57,
+      "spin": 19,
+      "hairpin": 11,
+      "hits": 37,
+      "passes": 2,
+      "finish": 23,
+      "dnf": 1,
+      "median": 499.45,
+      "timeout": 0,
+      "net_passes": 36,
+      "first_retire": [
+        {
+          "car": 2,
+          "time": 451.35,
+          "s": 406.1375,
+          "reason": 1
+        }
+      ]
+    },
+    "opposite": {
+      "off": 78,
+      "deep": 53,
+      "spin": 20,
+      "hairpin": 7,
+      "hits": 25,
+      "passes": 2,
+      "finish": 24,
+      "dnf": 0,
+      "median": 472.23,
+      "timeout": 0,
+      "net_passes": 27,
+      "first_retire": []
+    },
+    "first_trial_difference": {
+      "row": 120326,
+      "base": [
+        "15162",
+        "250.7",
+        "13",
+        "24",
+        "3",
+        "2006.2067",
+        "11.24536",
+        "6.33025",
+        "-0.015248047"
+      ],
+      "test": [
+        "15162",
+        "250.7",
+        "13",
+        "24",
+        "3",
+        "2006.2067",
+        "11.24536",
+        "6.33025",
+        "-0.015248047"
+      ]
+    },
+    "first_source_difference": null
+  },
+  "1812594824": {
+    "baseline": {
+      "off": 86,
+      "deep": 64,
+      "spin": 18,
+      "hairpin": 9,
+      "hits": 23,
+      "passes": 5,
+      "finish": 24,
+      "dnf": 0,
+      "median": 480.12,
+      "timeout": 0,
+      "net_passes": 41,
+      "first_retire": []
+    },
+    "stock": {
+      "off": 86,
+      "deep": 64,
+      "spin": 18,
+      "hairpin": 9,
+      "hits": 23,
+      "passes": 5,
+      "finish": 24,
+      "dnf": 0,
+      "median": 480.12,
+      "timeout": 0,
+      "net_passes": 41,
+      "first_retire": []
+    },
+    "opposite": {
+      "off": 79,
+      "deep": 57,
+      "spin": 20,
+      "hairpin": 9,
+      "hits": 23,
+      "passes": 5,
+      "finish": 24,
+      "dnf": 0,
+      "median": 480.1,
+      "timeout": 0,
+      "net_passes": 41,
+      "first_retire": []
+    },
+    "first_trial_difference": {
+      "row": 165085,
+      "base": [
+        "20757",
+        "343.95",
+        "12",
+        "22",
+        "4",
+        "1992.5529",
+        "9.68608",
+        "5.75183",
+        "0.004311996"
+      ],
+      "test": [
+        "20757",
+        "343.95",
+        "12",
+        "22",
+        "4",
+        "1992.5529",
+        "9.68607",
+        "5.75179",
+        "0.004311996"
+      ]
+    },
+    "first_source_difference": null
+  },
+  "totals": {
+    "baseline": {
+      "off": 234,
+      "deep": 173,
+      "spin": 63,
+      "hairpin": 28,
+      "hits": 86,
+      "passes": 9,
+      "net_passes": 99,
+      "finish": 69,
+      "timeout": 1,
+      "dnf": 2,
+      "median": 484.12
+    },
+    "stock": {
+      "off": 234,
+      "deep": 173,
+      "spin": 63,
+      "hairpin": 28,
+      "hits": 86,
+      "passes": 9,
+      "net_passes": 99,
+      "finish": 69,
+      "timeout": 1,
+      "dnf": 2,
+      "median": 484.12
+    },
+    "opposite": {
+      "off": 224,
+      "deep": 162,
+      "spin": 66,
+      "hairpin": 24,
+      "hits": 74,
+      "passes": 9,
+      "net_passes": 90,
+      "finish": 70,
+      "timeout": 1,
+      "dnf": 1,
+      "median": 480.1
+    }
+  },
+  "checks": {
+    "fewer deep offs or heading losses": true,
+    "not more deep offs": true,
+    "no marked off-center increase": true,
+    "not more contact proxies": true,
+    "not fewer genuine or timing passes": false,
+    "not fewer finishes": true,
+    "pace within one second per lap": true,
+    "seed contact guard": true
+  },
+  "passed": false
+}

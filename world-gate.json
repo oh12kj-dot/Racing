@@ -1,0 +1,432 @@
+{
+  "1": {
+    "baseline": {
+      "off": 67,
+      "deep": 52,
+      "spin": 26,
+      "hairpin": 8,
+      "hits": 26,
+      "passes": 2,
+      "finish": 22,
+      "dnf": 1,
+      "median": 484.12,
+      "timeout": 1,
+      "net_passes": 22,
+      "first_retire": [
+        {
+          "car": 12,
+          "time": 339.35,
+          "s": 277.6716,
+          "reason": 1
+        }
+      ]
+    },
+    "stock": {
+      "off": 67,
+      "deep": 52,
+      "spin": 26,
+      "hairpin": 8,
+      "hits": 26,
+      "passes": 2,
+      "finish": 22,
+      "dnf": 1,
+      "median": 484.12,
+      "timeout": 1,
+      "net_passes": 22,
+      "first_retire": [
+        {
+          "car": 12,
+          "time": 339.35,
+          "s": 277.6716,
+          "reason": 1
+        }
+      ]
+    },
+    "world": {
+      "off": 48,
+      "deep": 33,
+      "spin": 11,
+      "hairpin": 7,
+      "hits": 45,
+      "passes": 2,
+      "finish": 1,
+      "dnf": 22,
+      "median": 586.2,
+      "timeout": 1,
+      "net_passes": 25,
+      "first_retire": [
+        {
+          "car": 1,
+          "time": 426.65,
+          "s": 104.0166,
+          "reason": 3
+        },
+        {
+          "car": 2,
+          "time": 414.8,
+          "s": 110.6553,
+          "reason": 3
+        },
+        {
+          "car": 3,
+          "time": 427.1,
+          "s": 96.8254,
+          "reason": 3
+        },
+        {
+          "car": 4,
+          "time": 434.7,
+          "s": 78.3081,
+          "reason": 3
+        },
+        {
+          "car": 5,
+          "time": 432.8,
+          "s": 89.8816,
+          "reason": 3
+        },
+        {
+          "car": 6,
+          "time": 433.8,
+          "s": 84.9347,
+          "reason": 3
+        },
+        {
+          "car": 7,
+          "time": 436.0,
+          "s": 71.645,
+          "reason": 3
+        },
+        {
+          "car": 9,
+          "time": 500.45,
+          "s": 75.2665,
+          "reason": 3
+        },
+        {
+          "car": 10,
+          "time": 520.25,
+          "s": 68.0086,
+          "reason": 3
+        },
+        {
+          "car": 11,
+          "time": 503.25,
+          "s": 60.9592,
+          "reason": 3
+        },
+        {
+          "car": 12,
+          "time": 505.9,
+          "s": 53.4967,
+          "reason": 3
+        },
+        {
+          "car": 13,
+          "time": 511.95,
+          "s": 33.1491,
+          "reason": 3
+        },
+        {
+          "car": 14,
+          "time": 506.3,
+          "s": 46.6805,
+          "reason": 3
+        },
+        {
+          "car": 15,
+          "time": 512.3,
+          "s": 26.1146,
+          "reason": 3
+        },
+        {
+          "car": 16,
+          "time": 508.1,
+          "s": 40.0371,
+          "reason": 3
+        },
+        {
+          "car": 17,
+          "time": 368.4,
+          "s": 117.1441,
+          "reason": 3
+        },
+        {
+          "car": 18,
+          "time": 511.9,
+          "s": 12.1271,
+          "reason": 3
+        },
+        {
+          "car": 19,
+          "time": 511.95,
+          "s": 19.1003,
+          "reason": 3
+        },
+        {
+          "car": 20,
+          "time": 359.85,
+          "s": 139.3999,
+          "reason": 3
+        },
+        {
+          "car": 22,
+          "time": 363.45,
+          "s": 127.4776,
+          "reason": 3
+        },
+        {
+          "car": 23,
+          "time": 360.8,
+          "s": 135.494,
+          "reason": 3
+        },
+        {
+          "car": 24,
+          "time": 371.6,
+          "s": 123.6705,
+          "reason": 3
+        }
+      ]
+    },
+    "first_trial_difference": {
+      "row": 98162,
+      "base": [
+        "12393",
+        "204.55",
+        "1",
+        "13",
+        "3",
+        "327.1053",
+        "-12.74896",
+        "0.56849",
+        "0.0"
+      ],
+      "test": [
+        "12393",
+        "204.55",
+        "1",
+        "13",
+        "3",
+        "327.1053",
+        "-12.74895",
+        "0.56849",
+        "0.0"
+      ]
+    },
+    "first_source_difference": null
+  },
+  "4": {
+    "baseline": {
+      "off": 81,
+      "deep": 57,
+      "spin": 19,
+      "hairpin": 11,
+      "hits": 37,
+      "passes": 2,
+      "finish": 23,
+      "dnf": 1,
+      "median": 499.45,
+      "timeout": 0,
+      "net_passes": 36,
+      "first_retire": [
+        {
+          "car": 2,
+          "time": 451.35,
+          "s": 406.1375,
+          "reason": 1
+        }
+      ]
+    },
+    "stock": {
+      "off": 81,
+      "deep": 57,
+      "spin": 19,
+      "hairpin": 11,
+      "hits": 37,
+      "passes": 2,
+      "finish": 23,
+      "dnf": 1,
+      "median": 499.45,
+      "timeout": 0,
+      "net_passes": 36,
+      "first_retire": [
+        {
+          "car": 2,
+          "time": 451.35,
+          "s": 406.1375,
+          "reason": 1
+        }
+      ]
+    },
+    "world": {
+      "off": 66,
+      "deep": 49,
+      "spin": 19,
+      "hairpin": 6,
+      "hits": 21,
+      "passes": 2,
+      "finish": 24,
+      "dnf": 0,
+      "median": 473.75,
+      "timeout": 0,
+      "net_passes": 23,
+      "first_retire": []
+    },
+    "first_trial_difference": {
+      "row": 114136,
+      "base": [
+        "14388",
+        "237.8",
+        "15",
+        "18",
+        "3",
+        "1943.5613",
+        "21.58113",
+        "2.2617",
+        "0.005195899"
+      ],
+      "test": [
+        "14388",
+        "237.8",
+        "15",
+        "18",
+        "3",
+        "1943.5607",
+        "21.58123",
+        "2.28305",
+        "0.005195899"
+      ]
+    },
+    "first_source_difference": null
+  },
+  "1812594824": {
+    "baseline": {
+      "off": 86,
+      "deep": 64,
+      "spin": 18,
+      "hairpin": 9,
+      "hits": 23,
+      "passes": 5,
+      "finish": 24,
+      "dnf": 0,
+      "median": 480.12,
+      "timeout": 0,
+      "net_passes": 41,
+      "first_retire": []
+    },
+    "stock": {
+      "off": 86,
+      "deep": 64,
+      "spin": 18,
+      "hairpin": 9,
+      "hits": 23,
+      "passes": 5,
+      "finish": 24,
+      "dnf": 0,
+      "median": 480.12,
+      "timeout": 0,
+      "net_passes": 41,
+      "first_retire": []
+    },
+    "world": {
+      "off": 78,
+      "deep": 53,
+      "spin": 17,
+      "hairpin": 10,
+      "hits": 23,
+      "passes": 6,
+      "finish": 23,
+      "dnf": 1,
+      "median": 502.2,
+      "timeout": 0,
+      "net_passes": 40,
+      "first_retire": [
+        {
+          "car": 2,
+          "time": 344.8,
+          "s": 326.0702,
+          "reason": 1
+        }
+      ]
+    },
+    "first_trial_difference": {
+      "row": 96502,
+      "base": [
+        "12183",
+        "201.05",
+        "21",
+        "23",
+        "2",
+        "3608.7009",
+        "7.72402",
+        "-2.99194",
+        "-0.015756216"
+      ],
+      "test": [
+        "12183",
+        "201.05",
+        "21",
+        "23",
+        "2",
+        "3608.7011",
+        "7.72389",
+        "-3.00743",
+        "-0.015756216"
+      ]
+    },
+    "first_source_difference": null
+  },
+  "totals": {
+    "baseline": {
+      "off": 234,
+      "deep": 173,
+      "spin": 63,
+      "hairpin": 28,
+      "hits": 86,
+      "passes": 9,
+      "net_passes": 99,
+      "finish": 69,
+      "timeout": 1,
+      "dnf": 2,
+      "median": 484.12
+    },
+    "stock": {
+      "off": 234,
+      "deep": 173,
+      "spin": 63,
+      "hairpin": 28,
+      "hits": 86,
+      "passes": 9,
+      "net_passes": 99,
+      "finish": 69,
+      "timeout": 1,
+      "dnf": 2,
+      "median": 484.12
+    },
+    "world": {
+      "off": 192,
+      "deep": 135,
+      "spin": 47,
+      "hairpin": 23,
+      "hits": 89,
+      "passes": 10,
+      "net_passes": 88,
+      "finish": 48,
+      "timeout": 1,
+      "dnf": 23,
+      "median": 502.2
+    }
+  },
+  "checks": {
+    "fewer deep offs or heading losses": true,
+    "not more deep offs": true,
+    "no marked off-center increase": true,
+    "not more contact proxies": false,
+    "not fewer genuine or timing passes": false,
+    "not fewer finishes": false,
+    "pace within one second per lap": false,
+    "seed contact guard": false
+  },
+  "passed": false
+}
