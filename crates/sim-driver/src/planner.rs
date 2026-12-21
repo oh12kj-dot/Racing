@@ -564,6 +564,27 @@ impl Planner {
         matches!(self.lateral, Some(LateralPath::Lane(l)) if l.paired_hold(track, s))
     }
 
+    /// This preview shares the merge length with the real transition below.
+    pub(crate) fn launch_lane_choices(
+        &self, track: &Track, s: f64, v: f64, reaction_time: f64, envelope: &PerformanceEnvelope,
+    ) -> Option<(LateralPath, LateralPath)> {
+        if !self.lane_merge_wanted(track, s, v) {
+            return None;
+        }
+        let current @ LateralPath::Lane(mut lane) = self.lateral? else { return None };
+        let x = lane.x(track, track.wrap_s(s));
+        // The existing grid blend ends before some cars can even attempt
+        // their first merge. Assess that choice while its authored lane
+        // forecast is still supported, never into another lap or recovery.
+        if lane.lapped || self.start_travel >= lane.span() || x >= lane.span() {
+            return None;
+        }
+        let g = lane.g(x).0;
+        let l_m = compute_l_trans_n(-g, v.max(0.0), reaction_time, envelope, N_PREVIEW);
+        lane.merge = Some(LaneMerge { x_m: x, l_m, target: 0.0 });
+        Some((current, LateralPath::Lane(lane)))
+    }
+
     /// APP1 S8: whether a lane merge starting now has its corridor clear of cars ahead.
     pub(crate) fn set_lane_gap_clear(&mut self, clear: bool) {
         self.lane_gap_clear = clear;

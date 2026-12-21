@@ -342,6 +342,7 @@ pub struct Driver {
     engagement: EngagementMachine,
     green_prep: crate::green_preparation::GreenPreparation,
     centre_grid: bool,
+    first_merge_defer: Option<u64>,
     road_grid: bool,
     /// The Pressure request of the previous tick (applied to the next tick's gap law).
     pressure: Option<Pressure>,
@@ -550,6 +551,7 @@ impl Driver {
             yielding: YieldMachine::new(),
             green_prep: crate::green_preparation::GreenPreparation::new(),
             centre_grid: false,
+            first_merge_defer: None,
             road_grid: false,
             engagement: {
                 let mut e = EngagementMachine::new();
@@ -1593,7 +1595,57 @@ impl Driver {
                     clear
                 }
             };
-            self.planner.set_lane_gap_clear(clear);
+            // Yield no new throttle or brake authority. A short, single deferral
+            // only prevents an optional crossing toward a visible rear rival.
+            if self.centre_grid && clear && self.first_merge_defer.is_none()
+                && (290.0..620.0).contains(&s_p) && view_fresh && view.is_complete()
+                && !any_hazard && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
+                && intent.avoidance.is_none() && v > 20.0 && interaction.v_safe >= v
+            {
+                if let Some((held, merge))=self.planner.launch_lane_choices(
+                    obs.track,s_p,v,self.model.reaction_time,envelope,
+                ) {
+                    let origin=obs.trajectory.t_at(s_p)+held.dt(obs.track,s_p);
+                    let err=perceived.t-origin;
+                    if err.abs()<0.30 {
+                        let peers: Vec<_>=view.relative_cars(obs.track).collect();
+                        let mut hold_clear=true;
+                        let mut merge_compresses=false;
+                        for i in 0..=12 {
+                            let t=i as f64*0.10;
+                            let s=obs.track.wrap_s(s_p+v*t);
+                            let ht=obs.trajectory.t_at(s)+held.dt(obs.track,s)+err;
+                            let mt=obs.trajectory.t_at(s)+merge.dt(obs.track,s)+err;
+                            let r=obs.ego_half_length.hypot(obs.ego_half_width);
+                            for ds in [-r,0.0,r] {
+                                let (lo,hi)=obs.corridor.white_bounds(obs.track.wrap_s(s+ds));
+                                hold_clear &= ht>lo+0.65 && ht<hi-0.65;
+                            }
+                            for p in &peers {
+                                let (pl,pw)=crate::projected_half_extents(p.half_length,p.half_width,p.yaw_rel);
+                                let station=p.ds+(p.s_dot-v)*t;
+                                let q=p.t+p.t_dot*t;
+                                let reach=obs.ego_half_width+pw+0.50+0.35*t;
+                                let along=r+pl+0.90+0.65*t;
+                                hold_clear &= station.abs()>along || (q-ht).abs()>reach+0.55;
+                                merge_compresses |= p.ds<0.0 && p.s_dot>v+1.0
+                                    && station.abs()<along && (q-mt).abs()<reach;
+                            }
+                        }
+                        if hold_clear && merge_compresses {
+                            self.first_merge_defer=Some(obs.sim_tick+21);
+                            if std::env::var_os("RACING_TRACE_FIRST_DEFER").is_some(){
+                                eprintln!("FIRST_DEFER,{},{},{:.3}",obs.sim_tick,obs.ego_id+1,s_p);
+                            }
+                        }
+                    }
+                }
+            }
+            let defer = self.first_merge_defer.is_some_and(|until|obs.sim_tick<until)
+                && view_fresh && view.is_complete() && !any_hazard
+                && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
+                && intent.avoidance.is_none() && interaction.v_safe>=v;
+            self.planner.set_lane_gap_clear(clear && !defer);
             // The yield range is latched off once passed (the wrapped distance would restart it
             // after half a lap).
             if self
