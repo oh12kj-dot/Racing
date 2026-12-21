@@ -1,0 +1,71 @@
+# コースを賑やかにする改修（第1〜3段）の記録 — 2026-12-21
+
+KJ の依頼「コースのプロンプトをあなたが実行してください」（2026-12-21）により、[REBUILD-PROMPT-VENUE.md](REBUILD-PROMPT-VENUE.md) をクラウド上の Claude が実行した記録。UE のビルドと画面の確認はクラウドではできないので、**どれも未ビルド・未確認**。KJPC での確認手順は最後の節。
+
+ブランチ `venue-liveliness-impl-2026-12-21` は、下書き PR #68（観客の土手、`feat/spectator-banks`）の上に積んだ。#68 と同じ「寂しい」への対策で同じファイルを触るため、別々に出すと片方のマージでもう片方が崩れる。このブランチをマージすると #68 も入る（#68 を先にマージしてもよい）。
+
+## 変えないもの
+シミュレーター（`crates/**`）、コースデータ、衝突、グリップ、走行、配布版。描画と音だけ。
+
+## Design Contract（プロンプトとの差）
+- スポンサーの絵は、テクスチャ（アトラス）を cook する代わりに、色付きの四角形を並べた形（5×7 のドット文字と記号）で描いた。cook はエディタが要り、クラウドではできないため。遠くのちらつきが出たら、KJPC でアトラス化を検討する。
+- 木の揺れと雲の流れはやっていない。材質（WPO、パラメータコレクション）の編集と cook が要るため。雲は今のまま止めてある。
+- 芝のむら（E3）、場内アナウンスの字幕、レース前・レース後の案内、ファステストラップのタイムの読み上げ、`check_voice_semantics.py` への検査の追加は、今回やっていない。
+- 場内アナウンスの声は Kokoro だけで作る前提（Chatterbox の仕上げは任意）。
+
+## 項目ごと
+
+### B. 架空スポンサー（`VenueSponsors.h`、`VenueBarrierDress.inl`、`TrackMesh.cpp`）
+- 10 社: VELKARO、MIZUHANE、TORVEX、OKAZURA、RINKAI、SUNVARA、QUARRIX、HELIODA、KESSARO、NOVAREI。実在の会社名や似せた名前にしない方針で作った。**KJ の確認待ち**（見本: `docs/evidence/venue-liveliness/sponsors_preview.png`）。
+- 横断幕（`DressBanner`）と壁の銘板に、地色・記号・社名を描く。タイヤ壁の手前とヘアピンに、スポンサー色のカバー（0.74 m ごとの帯、6 m ごとに社名）。
+- 色は `BarrierColors` に 7 色を足した。新しい材質や cook はない。
+- `-SimAppWallArtReport` に `sponsor_art`、`sponsor_banners`、`sponsor_plaques`、`sponsor_rects`、`tyre_belt_metres` を足した。
+- 無効化: `-SimAppNoSponsorArt`（従来の無地に戻る）。
+
+### A. コース脇の観客（`VenueTracksideSites.h` の `CrowdZones`、`VenueTracksideCrowd.inl`、`VenueLocalLandmarks.inl`）
+- 壁の外 1.8〜4.2 m に、立ち見の人を最大 3 列、塊のむらを付けて並べる。14 区間（メインストレート外、東ストレート外、高速左コーナー外、中央区間外 4 か所、最終コーナー手前、インフィールド 6 か所）。中継リグの前後 60 m、フラッグポストの前後 14 m、`SightClear` の区間は空ける。
+- 1 コーナー外の観戦テラスの座席に約 110 人。
+- オフラインの数（`tools/diagnostics/venue_liveliness/preview.py`）: 立ち見 1,797 人、地形の段差で置かなかった所 29、動く頂点 71,880（メインスタンド約 9.1 万、#68 の土手の 6.6 万に加わる）。
+- 動きは既存の観客アニメーション。区間ごとに別の部品にし、画面に映っている区間だけ姿勢を更新する（`WasRecentlyRendered`）。手前の人も奥の人も、車に顔を向ける反応はなし（`bCheers=false`）、上半身と頭だけ動く。
+- #68 の土手とは場所が重ならない（土手は中心線から 38〜57 m、こちらは壁際の 23〜30 m）。スウィーパーとヘアピンでは、壁際の立ち見の奥に #68 の土手が続く形になる。
+- 無効化: `-SimAppNoTracksideCrowd`。
+
+### C. 背景（`VenueBackgroundFill.inl`）
+- 壁の外 14〜34 m に来場者の駐車場と、テント村。7 か所。オフラインの数: 車 732 台、テント 78 張。
+- スウィーパー（s 1520〜1960）に予定していた駐車場とテントは、#68 の土手と重なるので外した。念のため、土手の上と周り 6 m には置かない判定も入れた（`skipped_bank`、今は 0）。
+- 無効化: `-SimAppNoBackgroundFill`。
+
+### D. 旗（`VenueFlagCloth.h`、`VenueBackgroundFill.inl` の `BuildVenueFlags`）
+- 52 本: テントの脇、メインスタンドの裏、1 コーナーのテラス。6×3 の布の格子を、再生時刻（`PictureSeconds`）だけで決まる波で動かす。一時停止で止まり、シークで同じ形になる（オフラインで、同じ時刻の姿勢が一致すること、0.5 秒で最大 52 cm 動くことを確認）。風向きは全体で一つ（固定）。
+- 無効化: `-SimAppNoVenueFlags`。
+
+### E. ランオフの走行跡（`VenueRoadEdge.inl`）
+- 長さ 40 m 以上の砂利のランオフに、はみ出したタイヤの溝 2 本と散った砂利を最大 2 か所。位置は決まった計算で、レースの記録とは連動しない。
+- `-SimAppRoadEdgeReport` に `excursions` を足した。無効化: `-SimAppNoRunoffWear`。
+
+### F. 場内アナウンス（`RaceVenuePA.h/.cpp`、`RaceAudio.*`、`tools/ue_build/render_venue_pa.py`）
+- 実況とは別の声（Kokoro の `bm_lewis`、英国英語）。スピーカー風のフィルタと短い反響。
+- 場面: スタート、残り周回（先頭がラインを通るときの、半分・残り3・残り2 など）、ファイナルラップ、首位交代（3 秒保持してから、スタート 15 秒後以降）、ファステストラップ（3 周目以降の更新）、上位 3 台のピットイン、リタイア（原因は言わない）、優勝・2 位・3 位、チェッカー 40 秒後のお礼。
+- 言い回し: 場面ごとに 4〜5 通り、名前は「車番＋姓」の部品。同じ言い回しは使い切るまで繰り返さない。選び方はフレームとシードのハッシュだけ（オフラインで、使い切るまで重複しないこと・同じ入力で同じ結果・偏りがないことを確認）。同じ場面は 60 秒（首位交代とリタイアは 20 秒）空ける。
+- 1 倍速だけで話し、シーク後に遡らない（最新 1 秒のフレームだけ）。実況が鳴っている間は始めない。巻き戻しで履歴を忘れる（実況の履歴リセットと同じ所）。
+- 音量: 観客席と #68 の土手からの距離で決める既存の観客の声の強さに合わせ、外の視点では最低でもかすかに聞こえ、車載の視点ではほとんど聞こえない。実況が始まると、既存の仕組みで周囲の音と一緒に下がる。
+- バンクがなければ黙り、今の 2 文の場内アナウンスに戻る。無効化: `-SimAppNoVenuePA`。自己テスト: `-SimAppVenuePATest`（ログ `SIMAPP venue PA selftest ok=1`）。
+- 音声: `python tools/ue_build/render_venue_pa.py --model-dir <Kokoroのモデル> --out build/venue-pa`（167 本）。`package_app.ps1` は `build/venue-pa`（または `RACE_PA_ASSETS`）を `Audio/PA` に入れる。`--check` で文の表と禁止語を検査できる（クラウドで OK）。
+
+## クラウドで確かめたこと
+- `tools/check_trackside_sight.py`、`tools/check_trackside_sites.py`、`tools/check_spectator_banks.py`: OK。
+- `tools/check_trackside_crowd.py`（立ち見 14 区間）、`--fill`（駐車場・テント 7 か所）: 17 基のリグから車への視線を遮らない。
+- `tools/diagnostics/venue_liveliness/preview.py`: 立ち見・駐車場・テント・旗の配置コードを、エンジンの代用品で g++ (`-Wall -Wshadow`) でコンパイルし、実行して数え、上から見た略図を描く（`docs/evidence/venue-liveliness/venue_*.png`。光・地形・壁の飾り・木なしの略図で、ゲーム画面ではない）。
+- `VenueSponsors.h` は代用品でコンパイルし、見本を描いた。場内アナウンスの選び方は代用品でテスト。
+- `render_venue_pa.py --check`: 167 本、表と禁止語 OK。
+- コンパイルできていないもの: `VenueBarrierDress.inl`、`VenueRoadEdge.inl`、`VenueFacilities.cpp`、`TrackMesh.cpp`、`RaceAudio.*`、`RaceVenuePA.cpp`（UE が要る）。
+
+## KJPC で確かめること
+1. ブランチを取ってきて Development でビルド（`tools/ue_build/` の手順）。エラーが出たら、その出力をそのまま Claude に渡す。
+2. 場内アナウンスの音声を作る: `python tools/ue_build/render_venue_pa.py --model-dir <実況と同じ Kokoro のフォルダ> --out build/venue-pa`。
+3. 起動ログで数を見る: `SIMAPP venue trackside crowd enabled=1 ...`、`SIMAPP venue background fill cars=... tents=...`、`SIMAPP venue flags=52`、`SIMAPP venue PA loaded=1 ...`、`SIMAPP spectator banks ...`（#68 分）。
+4. 中継で見る: 看板の社名が読めて鏡文字になっていないこと、観客が壁や地面に埋まったり浮いたりしていないこと、旗が動き一時停止で止まること、砂利の跡が見えること。気になる所はスクリーンショットを Claude に渡す。
+5. 音: 5 周レースを 1 倍速で最後まで。スタート・残り周回・ファイナルラップ・1〜3 位の場内アナウンスが、記録と合っていること、実況と重ならないこと。
+6. 性能: 同じシード・1 倍速で、スイッチ（`-SimAppNoTracksideCrowd -SimAppNoBackgroundFill -SimAppNoVenueFlags -SimAppNoSponsorArt -SimAppNoRunoffWear`）の有無を比べ、GPU と game thread の p95（docs/trackside-furniture.md 3.3 の方法）。上限は各 0.5 ms 増まで。重ければ、立ち見の区間か列を減らす。
+7. 自己テスト: `-SimAppDirectorTest`、`-SimAppVenueSightTest`、`-SimAppFacilityTest`、`-SimAppRoadDetailTest`（`-nullrhi`）、`-SimAppVenuePATest` が終了コード 0／`ok=1`。
+8. 配布版への反映は、KJ が「反映して」と言ってから。

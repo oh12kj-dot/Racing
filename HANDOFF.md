@@ -1,5 +1,10 @@
 # HANDOFF.md — 現在状態
 
+## コースを賑やかにする改修（第1〜3段、2026-12-21、ブランチ `venue-liveliness-impl-2026-12-21`、下書き PR、未ビルド）
+- KJ の依頼でクラウドの Claude が [docs/venue/REBUILD-PROMPT-VENUE.md](docs/venue/REBUILD-PROMPT-VENUE.md) を実行。上の観客の土手（#68）の上に積んだ。架空スポンサー 10 社の看板とタイヤカバー、壁際の立ち見約 1,800 人と 1 コーナーテラスの着席、駐車場・テント、はためく旗 52 本、ランオフの走行跡、場内アナウンスの作り直し（別の声、場面ごとに 4〜5 通りの言い回し）。描画と音だけ。
+- 記録・スイッチ・KJPC での確認手順は [docs/venue/notes.md](docs/venue/notes.md)。配置の検査 `python -I tools/check_trackside_crowd.py`（`--fill`）、略図 `tools/diagnostics/venue_liveliness/preview.py`。
+- 未確認: UE ビルド、見た目、フレーム時間、場内アナウンスの音（バンクは `render_venue_pa.py` で KJPC で作る）。スポンサー名は KJ の確認待ち。配布はしていない。
+
 ## 観客の土手（ヘアピン・高速スウィーパー、2026-12-20、ブランチ `feat/spectator-banks`、下書き PR、未ビルド）
 - ユーザー指示「コースが寂しい」「実際のコース、およびコース周辺と同等に（実在と全く同じではなく同等に）」。青山リングの形は変えず、中継が最も映すヘアピン（21.6 %）とスウィーパー（31.3 %）の外側に、芝の盛り土・観客 1640 人（動く 440・動かない 1200）・テント・旗・柵・歓声を追加。描画と音だけ。契約・比較・残り案・確認手順は [docs/spectator-banks.md](docs/spectator-banks.md)。
 - A/B は `-SimAppNoSpectatorBanks`。検査 `py -I tools/check_spectator_banks.py`（固定リグの視線を遮らない: 0 件）、略図 `tools/diagnostics/spectator_banks/preview.py`。
