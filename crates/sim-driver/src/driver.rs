@@ -1593,6 +1593,34 @@ impl Driver {
                     clear
                 }
             };
+            if paired_start && clear && view_fresh && view.is_complete()
+                && (430.0..=830.0).contains(&s_p) && obs.track.name() == "Aoyama Ring"
+            {
+                if let Some((held, merged)) = self.planner.launch_lane_choices(obs.track, s_p, v, self.model.reaction_time, envelope) {
+                    let reason = if any_hazard || pit_cmd.is_some() || rejoin_cmd.is_some() || retire.is_some() {
+                        "active_hazard"
+                    } else if intent.avoidance.is_some() || interaction.v_safe < v { "active_caution" } else { "clear" };
+                    let report = |a: &str, b: &str| {
+                        eprintln!("GRIDNEUTRALREJECT,{},{},{:.3},{a},{b}",obs.sim_tick,obs.ego_id+1,s_p);
+                    };
+                    if reason != "clear" {
+                        report(reason,reason);
+                    } else {
+                        let cars: Vec<_> = view.relative_cars(obs.track).collect();
+                        match crate::neutral_merge::inspect(
+                            obs, &perceived, envelope, &cars, tau, law.desired_gap(v), a_brake_straight,
+                            held, merged,
+                        ) {
+                            Ok((Ok(x), Ok(y))) => eprintln!("GRIDNEUTRAL,{},{},{:.3},{:.3},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{},{}",
+                                obs.sim_tick, obs.ego_id+1, s_p, v, x.time, y.time, x.room, y.room,
+                                x.headway, y.headway, x.racing_time, y.racing_time,
+                                x.car.map_or(0,|id|id+1), y.car.map_or(0,|id|id+1)),
+                            Ok((x,y)) => report(x.err().unwrap_or("clean"),y.err().unwrap_or("clean")),
+                            Err(r) => report(r,r),
+                        }
+                    }
+                }
+            }
             self.planner.set_lane_gap_clear(clear);
             // The yield range is latched off once passed (the wrapped distance would restart it
             // after half a lap).

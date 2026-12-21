@@ -39,6 +39,7 @@ mod lateral;
 mod lateral_control;
 mod lock_release;
 mod model;
+mod neutral_merge;
 mod ownership;
 mod perception;
 mod pit;
