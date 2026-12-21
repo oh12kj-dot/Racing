@@ -135,6 +135,7 @@ pub struct HazardContext<'a> {
     /// way to the box. A car on the pit surface is then not an Avoidance candidate: the ego
     /// queues behind it under the interaction law.
     pub pit_queue: bool,
+    pub grid_take_up: bool,
 }
 
 /// ラッチ中の回避対象（TASK-4-7b A-4）。
@@ -153,6 +154,7 @@ struct CandidateGeom {
     v_p: f64,
     yaw_line: f64,
     t_dot_line: f64,
+    coherent_take_up: bool,
     t_pred: f64,
 }
 
@@ -173,6 +175,13 @@ fn candidate_geom(
     // 横予測は in-path 判定と同じ（クランプ付き）ドリフト（`predicted_drift`）。予測が
     // リミットより外へ外挿されることは禁じるが、既に外にいる車は実位置のまま扱う。
     let t_pred = clamp(c.t + predicted_drift(c, v_self), t_r.min(c.t), t_l.max(c.t));
+    // Two aligned cars just taking up their clutches are not a stopped-car
+    // emergency if even the closing motion cannot consume the observable gap
+    // within a driver response; all ordinary following and safety still run.
+    let coherent_take_up = ctx.grid_take_up && v_self < 6.0 && (-0.5..6.0).contains(&c.s_dot)
+        && c.t_dot.abs() < 0.6 && c.yaw_rel.abs() < 0.20
+        && !ctx.hazards.get(c.id as usize).copied().unwrap_or(false)
+        && gap - hl_sum > (v_self - c.s_dot).max(0.0) * (ctx.preview_delay_s + 0.35) + 0.30;
     CandidateGeom {
         s_obj,
         gap,
@@ -180,6 +189,7 @@ fn candidate_geom(
         v_p,
         yaw_line,
         t_dot_line,
+        coherent_take_up,
         t_pred,
     }
 }
@@ -189,6 +199,7 @@ fn candidate_geom(
 /// 減速しても横の接触を防げず、ego をその車の速度へ貼り付けるだけになる。
 fn hazard_4_1_entry(c: &PerceivedCar, g: &CandidateGeom, v_self: f64) -> bool {
     g.gap > g.hl_sum
+        && !g.coherent_take_up
         && c.s_dot < STOP_RATIO_THRESHOLD * g.v_p
         && c.s_dot < STOP_RATIO_THRESHOLD * v_self
 }
@@ -761,6 +772,7 @@ mod emergency_tests {
             v_p,
             yaw_line,
             t_dot_line: 0.0,
+            coherent_take_up: false,
             t_pred: 0.0,
         }
     }
@@ -1008,6 +1020,7 @@ mod avoidance_path_tests {
                 avoidance_enabled: true,
                 hazards: &[],
                 pit_queue: false,
+                grid_take_up: false,
             }
         }
 

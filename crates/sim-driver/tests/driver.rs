@@ -618,6 +618,7 @@ fn t_drv_n5_1_target_gap_varies_with_driver_model() {
         avoidance_enabled: true,
         hazards: &[],
         pit_queue: false,
+        grid_take_up: false,
     };
     let perceived = PerceivedSelf {
         speed: 30.0,

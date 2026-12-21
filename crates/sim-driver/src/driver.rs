@@ -880,6 +880,9 @@ impl Driver {
             hazards: obs.track_hazards,
             pit_queue: obs.pit.is_some()
                 && self.pit.phase() == Some(crate::pit::PitPhase::Approach),
+            grid_take_up: self.start_lanes
+                && obs.track.name() == "Aoyama Ring"
+                && self.start_phase.as_ref().is_some_and(|p| obs.sim_tick.saturating_sub(p.t0) < 72),
         };
         // Flagged cars (docs/stopped-car-on-track.md, Amendment 1): the path of the ego for the
         // approach cap and the pass by eye. Nothing below runs, and nothing is read, without a flag
