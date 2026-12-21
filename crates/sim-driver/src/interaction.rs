@@ -806,11 +806,26 @@ pub(crate) fn assess_with_fix(
         let (in_path, overlapping) = ctx.relation(&c);
         let braking_on_route = !in_path && !overlapping && fix.geom_ego_yaw.is_some()
             && pred.is_some_and(|p| ctx.braking_on_route(&c, p.model.decel(c.id), tau));
-        if !(in_path || overlapping || braking_on_route) {
-            continue;
-        }
         let gap = ctx.bumper_gap(&c);
         let (c_b, gap_b) = fix.apply(ctx, &c, v, gap);
+        // At a large closing speed the notional meeting point may predict a
+        // clear lane, although the two occupied envelopes are about to meet
+        // while a slower car is still braking. Retain a short safety-only
+        // bound; do not turn a genuinely parallel pass into a following lead.
+        let road_closure = fix.road_grid && fix.geom_ego_yaw.is_some_and(|ego_yaw| {
+            let closing = v - c.s_dot;
+            let (_, ew) = projected_half_extents(ctx.ego_half_length, ctx.ego_half_width, ego_yaw);
+            let (_, cw) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+            let reach = ew + cw + IN_PATH_MARGIN_M;
+            let dt = (gap_b.max(0.) / closing.max(1.)).min(0.35);
+            let near = c.t - ctx.ego_t;
+            let moved = c.t + c.t_dot * dt - ctx.predicted_ego_t(c.ds.min(v * dt));
+            closing > 3.0 && gap_b < closing * 0.73
+                && near.abs() < reach && moved.abs() < reach + 0.08
+        });
+        if !(in_path || overlapping || braking_on_route || road_closure) {
+            continue;
+        }
         let bound = match pred {
             Some(p) if !p.model.is_anomalous(c.id) => {
                 let paired = pair.filter(|q| q.opp_id == c.id).map(|q| q.expect);
@@ -831,7 +846,10 @@ pub(crate) fn assess_with_fix(
             && gap_b < v * crate::predictive::T_KEEP_BRAKING_S
             && (ctx.predicted_ego_t(c.ds) - c.t).abs() < ctx.ego_half_width + c.half_width
             && pred.is_some_and(|p| p.model.decel(c.id) > crate::predictive::OWN_BRAKING_DECEL_MPS2);
-        let bound = if braking_on_route || compression {
+        let bound = if road_closure {
+            let decel = pred.map_or(0., |p| p.model.decel(c.id)).clamp(0.0, 7.0);
+            bound.min(safe_speed((c.s_dot - decel * 0.32).max(0.), gap_b, v, a_brake, tau))
+        } else if braking_on_route || compression {
             bound.min(safe_speed(c.s_dot, gap_b, v, a_brake, tau))
         } else {
             bound
