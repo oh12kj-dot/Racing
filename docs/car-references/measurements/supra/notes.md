@@ -44,3 +44,11 @@ KJPC の UE 5.8 Editor ビルドと追ビルドを通し、1280×720 の正面�
 写真の校正は、ホイール中心とリム外縁の画像上の位置を使い、リム外縁の物理半径と面位置を振って推定の感度を調べた。指定の側面は距離が14〜41 mまで変わり、斜め前 a01 と斜め後 a02 は座標成分の p90 だけでも0.9%を超える。a03も外縁仮定で p90 が0.62〜0.94%に変わる。この診断は物理位置が独立に既知な8基準点を満たさない。試算結果は target/car-references/supra/camera_sensitivity.csv。代替の公式青車写真もパース補正なしでは側面全長 −4.66%、側面全高 −1.42%、背面全高 −5.65% で、輪郭基準に昇格させていない。寸法差は投影未解決のため spec の誤りと判断しない。
 
 変更したのは撮影オプション、撮影時の表示・検証出力、記録のみ。ガレージ通常表示の分岐、RoadCarGrid、物理諸元、Rust、ホイール・ドライバー・室内と他車の処理は差分なし。撮影時だけ既存ガレージのロード表示・操作表示を外す。初回の標準 UBT はツール既定の外部ログ・トレースを出したが、追ビルドはプロジェクト内へログを指定し、UBT の生成したコンパイル・リンク処理を検査して実行した。測定で使える校正済み輪郭または高信頼の三角測量点は未確立。車体の改造、完成後比較、Shipping 検証は未着手。
+
+## 再開後に確認した検証結果
+
+Toyota USA の2023年カタログ（https://www.toyota.com/content/dam/toyota/brochures/pdf/2023/grsupra_ebrochure.pdf#page=16）は、3.0 Premium と指定輪郭写真のA91-MTで、全長172.5 in・全幅73.0 in・全高50.9 in・前後トレッド62.8/62.6 inを共通記載。現行 spec の値と表示桁の丸め範囲で整合する。指定写真の3方向の縮尺不合格をグレード違いによる諸元の差とする根拠は見つからなかった。公式配信画像にEXIFはなく、配信元の imageprops からもレンズ値は得られなかった。
+
+cargo test --locked --release -j 3 は sim-session の launch_shoulder テストで失敗した。単独の再実行（cargo test --locked --release -p sim-session --test launch_shoulder paired_handover_keeps_a_real_shoulder_open -- --exact）でも同じ失敗で、Road Sport の seed 40493、車両6、グリーン後 tick 1245 で既存の接触力上限を超えた。テストは Unreal を起動しない。基点 214806c0 と現在の crates、assets、Cargo 設定・ロックは差分なし。crates と assets の Git tree ID もそれぞれ一致。描画側の撮影追加による失敗とする根拠はない。凍結範囲に関わる診断・修正と、受け入れ基準の変更はこの作業では行っていない。
+
+ログは target/car-references/supra/cargo-test-release.log と cargo-launch-shoulder-rerun.log。再開時は、この赤い試験を追跡しつつ、校正の基準を満たす正対・側面資料、または撮影位置・測定基準を確認できる複数方向の原画を得る。現状の低信頼点を使った車体調整や、未判定を合格として扱うことはしない。
