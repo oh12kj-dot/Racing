@@ -232,6 +232,8 @@ pub struct LanePath {
 pub(crate) const LANE_PAIR_HALF_M: f64 = 2.117;
 pub(crate) const LANE_MARGIN_M: f64 = 0.3;
 const AOYAMA_PAIRED_TURN_EXIT_S: f64 = 280.0;
+// Research ablation only: do not alter the independent normal merge predicate.
+const AOYAMA_PAIRED_BLEND_START_S: f64 = 650.0;
 const AOYAMA_PAIRED_BLEND_M: f64 = 180.0;
 impl LanePath {
     pub(crate) fn new(
@@ -271,7 +273,7 @@ impl LanePath {
                 // grid row's own parallel lane instead of chasing an apex
                 // line shared with other cars and abruptly clamped at edges.
                 let from_start = track.signed_delta_s(0.0, s);
-                let u = ((from_start - AOYAMA_PAIRED_TURN_EXIT_S) / AOYAMA_PAIRED_BLEND_M)
+                let u = ((from_start - AOYAMA_PAIRED_BLEND_START_S) / AOYAMA_PAIRED_BLEND_M)
                     .clamp(0.0, 1.0);
                 let ease = u * u * u * (10.0 - 15.0 * u + 6.0 * u * u);
                 t_lane * (1.0 - ease) + (centre(s) + d_i) * ease
@@ -291,6 +293,13 @@ impl LanePath {
             && self.merge.is_none()
             && self.x(track, s) < 600.0
             && track.signed_delta_s(0.0, track.wrap_s(s)) < AOYAMA_PAIRED_TURN_EXIT_S
+    }
+
+    /// The authored guide is still physically parallel: this is NOT a mandatory merge hold.
+    fn parallel_shape(&self, track: &Track, s: f64) -> bool {
+        self.paired_start && self.merge.is_none() && !self.lapped
+            && self.x(track, s) < 850.0
+            && track.signed_delta_s(0.0, track.wrap_s(s)) < AOYAMA_PAIRED_BLEND_START_S - LANE_DS_M
     }
 
     /// Distance from the lane start [m]: unwrapped over a lap with `lapped`, never negative (before
@@ -442,7 +451,7 @@ impl LateralPath {
                 kappa / (1.0 - kappa * dt).max(0.5) + p.dt2(track, s)
             }
             LateralPath::Lane(p) => {
-                if p.paired_hold(track, s) {
+                if p.parallel_shape(track, s) {
                     // Exact constant Frenet offset curvature, not a noisy
                     // second derivative of the difference to the eager line.
                     let frame = track.frame_at(s);
