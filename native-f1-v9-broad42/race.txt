@@ -1,0 +1,13 @@
+cars=24
+frames=18418
+finish_frame=-1
+hud_finish_frame=-1
+play_s=280.850
+compute_s=91.617
+starved_frames=0
+non_finite=0
+frame_ms p50=0.22 p95=0.30 max=26.80 n=389527
+game_ms p50=0.00 p95=0.00 max=0.00 n=389527
+render_ms p50=0.00 p95=0.00 max=0.00 n=389527
+gpu_ms p50=0.00 p95=0.00 max=0.00 n=389527
+run_dust bound=1 dust_puffs=198 smoke_puffs=24554 peak_puffs=184 first_dust_frame=2910 first_smoke_frame=14196 dust_st=2075.1,7.9 smoke_st=1520.5,5.2
