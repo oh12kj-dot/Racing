@@ -10,7 +10,7 @@ use std::f64::consts::{PI, TAU};
 /// 数値比較・ゼロ長判定の閾値。
 pub const EPSILON: f64 = 1e-9;
 
-/// `x` を `[lo, hi]` に丸める。`lo > hi` の場合は `lo` を返す。
+/// `x` を `[lo, hi]` に丸める。`lo > hi` の場合は、`x < lo` なら `lo`、それ以外は `hi` を返す。
 #[inline]
 pub fn clamp(x: f64, lo: f64, hi: f64) -> f64 {
     if x < lo {
