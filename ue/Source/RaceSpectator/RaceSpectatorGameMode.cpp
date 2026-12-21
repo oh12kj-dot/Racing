@@ -4455,6 +4455,8 @@ void ARaceSpectatorGameMode::BuildDirectorInput(int64 FrameIdx, FDirectorInput& 
 	for (uint32 I = 0; I < F.ClassCount; ++I)
 	{
 		const uint32 Car = F.Classification[I];
+		// Order indexes Traffic and CarS (SimMaxCars long) in the director: skip ids outside, as the status loop does.
+		if (Car >= static_cast<uint32>(SimMaxCars)) continue;
 		const SimCarStatus* S = FindStatus(F, Car);
 		Out.Order.Add(static_cast<int32>(Car));
 		Out.RunningByPos.Add(S && S->run_state == SIM_RUN_RUNNING);
