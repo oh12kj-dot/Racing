@@ -32,10 +32,14 @@ struct FGmRoadCoach
     // Narrower door section, aft swell and low swept front are specific to C8.
     Station Body(double Q) const
     {
-        constexpr Station C8[]={{-240.5,97.8,87.},{-215,98.4,88.},{-175,100.4,89.5},
-            {-136.15,101.25,93.},{-116,101.0,90.},{-79,96.7,83.},{-45,92.7,80.},
-            {3,91.,79.},{45,91.1,78.},{75,92.5,77.},{107,95.0,80.},{136.15,97.0,81.},
-            {163,96.1,80.},{186,95.,76.},{210,93.5,72.},{231.7,92.2,67.}};
+        // Rear deck/tail raised to the C8 side photos (2026-12-20): the
+        // spoiler base sits at ~0.83 of roof height, ~100 cm, not 87.
+        // Front fender crest ~0.73 of roof (~89 cm) from a low-camera side
+        // photo; a high-camera true side read 95, so 87 is the station value.
+        constexpr Station C8[]={{-240.5,97.8,99.},{-215,98.4,100.5},{-175,100.4,101.},
+            {-136.15,101.25,100.5},{-116,101.0,96.5},{-79,96.7,86.},{-45,92.7,80.},
+            {3,91.,79.},{45,91.1,78.},{75,92.5,77.},{107,95.0,83.},{136.15,97.0,87.},
+            {163,96.1,85.},{186,95.,80.},{210,93.5,73.},{231.7,92.2,67.}};
         constexpr Station ZL[]={{-244,94.0,99.},{-221,95.10,99.},{-176,95.20,99.},
             {-140.55,95.25,101.},{-102,95.21,99.},{-64,93.,93.},{-22,91.6,92.},
             {32,91.6,93.},{70,92.9,94.},{102,94.8,94.5},{140.55,95.20,95.},
@@ -318,7 +322,7 @@ struct FGmRoadCoach
                     {
                         auto Ink=[&](double A1,double B1,double A2,double B2) {
                             M.Line(Rim(A1,B1)+X*1.52,Rim(A2,B2)+X*1.52,N,Zr?1.05:.86,
-                                Zr?Ruby:FColor(143,147,148,109));
+                                Zr?Ruby:FColor(58,16,20,109));
                             Stop.Line(Rim(A1,B1)+X*1.48,Rim(A2,B2)+X*1.48,N,Zr?1.05:.86,Hot);
                         };
                         if(Zr)
@@ -489,9 +493,12 @@ struct FGmRoadCoach
         {
             // Moving aft, the narrow arrow under the shoulder opens up
             // behind the door and turns into the actual induction duct.
-            const double Q=-49.,V=.735;
+            // C8 side photos: the duct is a tall blade-shaped scoop whose
+            // upper front corner reaches the door's rear top and whose
+            // floor falls toward the rear wheel, not a thin horizontal slot.
+            const double Q=-49.,V=.70,Amp=.16,Slant=.5;
             auto Rim=[&](double U,double H){
-                return FVector(Q+40.*U,S,V+.095*(H*(1.-.56*Ease((U+.30)/1.30))-.38*U));
+                return FVector(Q+40.*U,S,V+Amp*(H*(1.-.56*Ease((U+.30)/1.30))-Slant*U));
             };
             auto At=[&](FVector T){return Skin(T.X,T.Y,T.Z);};
             auto Local=[&](int K) {
@@ -502,7 +509,7 @@ struct FGmRoadCoach
                 const double C=FMath::Cos(T),H=FMath::Sin(T);
                 const double F=FMath::Min(FMath::Abs(C)<1.e-8?1e8:((C>0.?U1:U0)-Q)/(100.*C),
                     FMath::Abs(H)<1.e-8?1e8:((H>0.?V1:V0)-V)/H);
-                const auto P=ApertureRay(100.*C/40.,(H+.38*.095*100.*C/40.)/.095,.62);
+                const auto P=ApertureRay(100.*C/40.,(H+Slant*Amp*100.*C/40.)/Amp,.62);
                 return FVector4(Q+100.*C*F,V+H*F,P.X,P.Y);
             };
             Surface(M,EPressFace::Side,17,80,[&](int J,int K){
@@ -699,7 +706,8 @@ struct FGmRoadCoach
                 },Carbon);
             }
         }
-        const double WX=Zr?-206.:-208.,WZ=Zr?123.:116.,WY=Zr?96.:81.;
+        // ZTK wing top at roof height; 1LE trailing edge over the tail at ~0.88 roof (photos 2026-12-20).
+        const double WX=Zr?-206.:-228.,WZ=Zr?111.:108.5,WY=Zr?87.:81.;
         const auto Wing=[&](double U,double T,double Upper) {
             const double F=FMath::Abs(U);
             const double Chord=(Zr?25.:19.)*(1.-.18*Sq(F));
@@ -904,8 +912,8 @@ struct FGmRoadCoach
         if(Zr)
         {
             Bumper(true,{0.,.11,.91,1.},{-1.,-.568,.568,1.},
-                {{-.780,.518,.173,.263,-.34,.46,0},{0.,.466,.551,.320,0.,.46,0},
-                 {.780,.518,.173,.263,.34,.46,0}});
+                {{-.800,.400,.150,.215,-.34,.46,0},{0.,.372,.550,.240,0.,.46,0},
+                 {.800,.400,.150,.215,.34,.46,0}});
             // The broad C8 rear heat outlets cannot share the light-pair
             // separator: its old 0.61 cut fell through the hole, folding
             // the surrounding face. Partition each row by its own ports.
@@ -939,9 +947,10 @@ struct FGmRoadCoach
                  {-.780,.8765,.2035,.1008,0.,1.,1},{.780,.8765,.2035,.1008,0.,1.,1}});
             Bumper(false,{0.,.204,.46,.71},{-1.,-.370,.370,1.},
                 {{-.626,.101,.139,.085,0.,.52,3},{.626,.101,.139,.085,0.,.52,3}});
-            Bumper(false,{.71,1.},{-1.,-.648,-.357,.357,.648,1.},
-                {{-.778,.845,.119,.092,-.02,.50,2},{-.504,.842,.133,.098,0.,.50,2},
-                 {.504,.842,.133,.098,0.,.50,2},{.778,.845,.119,.092,.02,.50,2}});
+            // MY24 ZL1: one wide, slim horizontal lamp per side
+            // (rear photos 2026-12-20), not the four square fifth-gen units.
+            Bumper(false,{.71,1.},{-1.,-.42,.42,1.},
+                {{-.690,.848,.255,.072,-.03,.40,2},{.690,.848,.255,.072,.03,.40,2}});
             // The satin bonnet ends behind the painted front header. It is
             // one skin split at the material/tuck station, not an overlay.
             constexpr double Header=219.8;
@@ -1067,7 +1076,7 @@ inline FMesh GmRoadReadout(int Gear,int Band,bool Zr)
             Bar(U,V,U+.65*FMath::Sin(T),V+.63*FMath::Cos(T),.14,Hot);
         }
     }
-    static constexpr int Bits[10]={63,6,91,79,102,109,125,7,127,111};
+    static constexpr int Bits[10]={84,6,91,79,102,109,125,7,127,111};
     const int V=Bits[FMath::Clamp(Gear,0,9)];
     auto Segment=[&](int Bit,double A,double B,double D,double E) {
         Bar(A,B,D,E,.35,V&Bit?Pixel:Screen);

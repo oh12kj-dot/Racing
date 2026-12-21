@@ -16,6 +16,9 @@ pub const RAD_PER_S_TO_RPM: f64 = 60.0 / std::f64::consts::TAU;
 /// レブリミッター解除のヒステリシス [rpm]。
 pub const LIMITER_HYSTERESIS_RPM: f64 = 200.0;
 
+/// 電子速度リミッター解除のヒステリシス [m/s]（2 km/h）。
+pub const SPEED_LIMITER_HYSTERESIS_MPS: f64 = 2.0 / 3.6;
+
 /// トルクカーブを線形補間する。範囲外は端の値で頭打ち。
 pub fn torque_at_rpm(curve: &[[f64; 2]], rpm: f64) -> f64 {
     if curve.is_empty() {
@@ -50,6 +53,8 @@ pub(crate) struct Powertrain {
     pub shift_timer: f64,
     /// レブリミッター作動中か。
     pub limiter_active: bool,
+    /// 電子速度リミッター作動中か（`speed_limiter_mps` が `None` の車では常に `false`）。
+    pub speed_limiter_active: bool,
     /// 直近ステップのエンジン機械出力 [W]（燃料モデル有効時のみ更新。無効なら常に `0`）。
     pub engine_power_w: f64,
     /// One-shot coupling on the spectator grid, never a later hairpin.
@@ -70,6 +75,7 @@ impl Powertrain {
             gear: 0,
             shift_timer: 0.0,
             limiter_active: false,
+            speed_limiter_active: false,
             engine_power_w: 0.0,
             launch: Launch::Off,
         }
@@ -123,12 +129,15 @@ pub(crate) struct DriveTorques {
 /// エンジントルク出力を 0 にする（燃料切れ）。`Some` のときだけ機械出力
 /// `P = max(0, T_engine * omega_engine)` を `pt.engine_power_w` に書く
 /// （`omega` はこのステップ開始時のエンジン角速度）。
+/// `forward_speed_mps` は電子速度リミッター判定用の符号付き前進速度 [m/s]（駆動輪スピンからの
+/// 推定は滑りで偏るため、呼び出し側が `VehicleState::forward_speed()` を渡す）。
 pub(crate) fn step_powertrain(
     p: &VehicleParams,
     d: &Derived,
     pt: &mut Powertrain,
     input: &ControlInput,
     wheel_spin: &[f64; 4],
+    forward_speed_mps: f64,
     fuel_kg: Option<f64>,
     dt: f64,
     drive_scale: f64,
@@ -179,7 +188,15 @@ pub(crate) fn step_powertrain(
         pt.limiter_active = false;
     }
 
-    let cut = pt.limiter_active || shifting;
+    if let Some(limiter_mps) = p.engine.speed_limiter_mps {
+        if forward_speed_mps >= limiter_mps {
+            pt.speed_limiter_active = true;
+        } else if forward_speed_mps < limiter_mps - SPEED_LIMITER_HYSTERESIS_MPS {
+            pt.speed_limiter_active = false;
+        }
+    }
+
+    let cut = pt.limiter_active || pt.speed_limiter_active || shifting;
     let drive_torque = if cut {
         0.0
     } else {
@@ -378,14 +395,14 @@ mod tests {
             let dt = 1.0 / 60.0;
             let held = ControlInput { gear: 1, throttle: 0.50, clutch: 1.0, brake: 1.0,
                                       ..ControlInput::default() };
-            let rev = step_powertrain(&p, &d, &mut pt, &held, &[0.0; 4], None, dt, 1.0);
+            let rev = step_powertrain(&p, &d, &mut pt, &held, &[0.0; 4], 0.0, None, dt, 1.0);
             assert_eq!(rev.wheel_torque, [0.0; 4]);
             assert!(rev.engine_rpm > p.engine.idle_rpm);
             let bite = ControlInput { gear: 1, throttle: 1.0, clutch: 0.23,
                                       ..ControlInput::default() };
             let available = torque_at_rpm(&p.engine.torque_curve, rev.engine_rpm);
             let rpm_free = pt.engine_omega;
-            let pull = step_powertrain(&p, &d, &mut pt, &bite, &[0.0; 4], None, dt, 1.0);
+            let pull = step_powertrain(&p, &d, &mut pt, &bite, &[0.0; 4], 0.0, None, dt, 1.0);
             let engine = (pt.engine_omega - rpm_free) * p.engine.inertia / dt;
             let wheels = pull.wheel_torque.iter().sum::<f64>()
                 / (pt.total_ratio(&p) * p.drivetrain.driveline_efficiency);
@@ -393,9 +410,9 @@ mod tests {
             assert!((available - engine - wheels).abs() < 1e-8);
             assert_eq!(pt.launch_inertia(&p, d.driven_count, 0.0), 0.0);
             let spin = 1.1 * pt.engine_omega / pt.total_ratio(&p);
-            step_powertrain(&p, &d, &mut pt, &bite, &[spin; 4], None, dt, 1.0);
+            step_powertrain(&p, &d, &mut pt, &bite, &[spin; 4], 0.0, None, dt, 1.0);
             assert_eq!(pt.launch, Launch::Coupled);
-            step_powertrain(&p, &d, &mut pt, &bite, &[0.0; 4], None, dt, 1.0);
+            step_powertrain(&p, &d, &mut pt, &bite, &[0.0; 4], 0.0, None, dt, 1.0);
             assert_eq!(pt.launch, Launch::Coupled);
         }
     }
@@ -417,9 +434,46 @@ mod tests {
         assert_eq!(load(&pt, 0.5), load(&pt, 0.0) * 0.5);
         for gear in [2, 1] {
             let input = ControlInput { gear, ..ControlInput::default() };
-            step_powertrain(&p, &d, &mut pt, &input, &[0.0; 4], None, 0.01, 1.0);
+            step_powertrain(&p, &d, &mut pt, &input, &[0.0; 4], 0.0, None, 0.01, 1.0);
             assert_eq!(load(&pt, 0.0), 0.0);
         }
+    }
+
+    #[test]
+    #[cfg(feature = "serde")]
+    fn speed_limiter_hysteresis_and_reverse() {
+        let base = VehicleParams::from_json_str(include_str!(
+            "../../../assets/vehicles/gt_proto_a.spec.json"
+        )).unwrap();
+        let input = ControlInput { gear: 1, throttle: 1.0, clutch: 0.0, ..ControlInput::default() };
+        let torque_sum = |p: &VehicleParams, pt: &mut Powertrain, speed: f64| {
+            let d = Derived::new(p);
+            step_powertrain(p, &d, pt, &input, &[0.0; 4], speed, None, 0.01, 1.0)
+                .wheel_torque.iter().sum::<f64>()
+        };
+
+        // No limiter fitted: high forward speed never activates the cut.
+        let mut pt = Powertrain::new(base.engine.idle_rpm);
+        pt.gear = 1;
+        assert!(!pt.speed_limiter_active);
+        assert!(torque_sum(&base, &mut pt, 200.0) > 0.0);
+        assert!(!pt.speed_limiter_active);
+
+        // Fitted limiter (155 mph): cuts at the limit, holds through the
+        // 2 km/h hysteresis band, releases below it. Reverse never cuts.
+        let limiter = 155.0 * 1609.344 / 3600.0;
+        let mut p = base.clone();
+        p.engine.speed_limiter_mps = Some(limiter);
+        let mut pt = Powertrain::new(p.engine.idle_rpm);
+        pt.gear = 1;
+        assert_eq!(torque_sum(&p, &mut pt, -10.0) > 0.0, true);
+        assert!(!pt.speed_limiter_active);
+        assert_eq!(torque_sum(&p, &mut pt, limiter), 0.0);
+        assert!(pt.speed_limiter_active);
+        assert_eq!(torque_sum(&p, &mut pt, limiter - 0.3), 0.0);
+        assert!(pt.speed_limiter_active);
+        assert!(torque_sum(&p, &mut pt, limiter - 1.0) > 0.0);
+        assert!(!pt.speed_limiter_active);
     }
 
     #[test]

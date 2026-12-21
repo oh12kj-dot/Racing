@@ -12,6 +12,7 @@ param(
     [string]$Config = "Development",
     [switch]$Shortcut,
     [switch]$NoMirror,
+    [switch]$ForceOverwrite,
     [string]$CompilerVersion = "14.44.35227"
 )
 
@@ -203,6 +204,22 @@ if ($Config -ne "Shipping" -or $NoMirror) {
     exit 0
 }
 $Dist = Join-Path $Repo "dist\RaceSpectator"
+# Overwrite guard (2026-12-20): dist/RaceSpectator is shared by every session. A build whose
+# commit does not contain the commit now deployed would silently remove that work (this
+# happened to the photoreal garage build). Refuse unless -ForceOverwrite is given.
+$Deployed = Join-Path $Dist "SOURCE_COMMIT.txt"
+if ((Test-Path -LiteralPath $Deployed) -and -not $ForceOverwrite) {
+    $Old = ((Get-Content -LiteralPath $Deployed -TotalCount 1) -replace "-dirty$","").Trim()
+    if ($Old -match "^[0-9a-f]{40}$" -and $Commit -ne "unknown") {
+        & git -C $Repo cat-file -e "$Old^{commit}" 2>$null
+        $Known = ($LASTEXITCODE -eq 0)
+        if ($Known) { & git -C $Repo merge-base --is-ancestor $Old $Commit 2>$null }
+        if (-not $Known -or $LASTEXITCODE -ne 0) {
+            Write-Error "Refusing to overwrite dist (deployed $Old is not contained in this build $Commit). Merge master/the deployed commit first, or pass -ForceOverwrite."
+            exit 5
+        }
+    }
+}
 New-Item -ItemType Directory -Force $Dist | Out-Null
 & robocopy (Join-Path $Archive "Windows") $Dist /MIR /XD Saved /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) {

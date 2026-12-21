@@ -41,7 +41,7 @@ namespace HeroRoad
             if(P.Type==EPort::Cooler) return R8Measured::Span(R8Measured::Cooler,P.Tilt>0.?S:1.-S);
             if(P.Type==EPort::Curtain) return R8Measured::Span(R8Measured::Curtain,P.Tilt>0.?S:1.-S);
             if(P.Type==EPort::UpperCore) return R35Measured::Span(R35Measured::Upper,FMath::Abs(U));
-            if(P.Type==EPort::LowerCore) return R35Measured::Span(R35Measured::Lower,FMath::Abs(U));
+            if(P.Type==EPort::LowerCore) return R35Measured::LowerMerged(FMath::Abs(U));
             if(P.Type==EPort::RunningCells) return R35Measured::Span(R35Measured::Running,P.Tilt>0.?S:1.-S);
             if(P.Type==EPort::MainLamp) return R35Measured::Span(R35Measured::Lamp,P.Tilt>0.?S:1.-S);
             if(P.Type==EPort::HoodVent) return R35Measured::Span(R35Measured::HoodVent,P.Tilt>0.?S:1.-S);
@@ -613,7 +613,7 @@ namespace HeroRoad
         {
             TArray<FMouth> Openings;
             using namespace R35Measured;
-            Openings.Add({-LowerTo,LowerTo,{EPort::LowerCore,.135,.515,0.,2.}});
+            Openings.Add({-LowerTo,LowerTo,{EPort::LowerCore,.135,.79,0.,2.}});
             Openings.Add({-UpperTo,UpperTo,{EPort::UpperCore,.785,1.06,0.,2.}});
             for(int S:{-1,1})
             {
@@ -627,15 +627,8 @@ namespace HeroRoad
                 // Upper and lower inlet supports meet on a continuous
                 // painted bumper bridge. Slim horizontal slots sit outside
                 // the lower stays; the production model has no third grille.
-                // Two structural supports behind the main cooler. Both
-                // resolve inside measured aperture land, never on the skin.
-                for(int K=0;K<2;++K)
-                {
-                    const double U=S*(K?.511:.494);
-                    const FVector2D Bounds0=Span(R35Measured::Lower,FMath::Abs(U)/(LowerTo*.01));
-                    M.Rod(Skin.NoseBand(U,Bounds0.X+.013,2.7),
-                        Skin.NoseBand(U,Bounds0.Y-.013,2.4),.64,K?HeroRoad::Lower:Satin,8);
-                }
+                // No vertical stays: in the merged MY2017+ opening the old
+                // cooler supports became full-height posts the car lacks.
                 // Reflector at the outer fender return.
                 M.Patch(4,18,[&](int J,int K){
                     const double T=(S<0.?K:17-K)/17.;
@@ -653,6 +646,14 @@ namespace HeroRoad
                 };
                 for(int I=1;I<UE_ARRAY_COUNT(Shut);++I) Trace(Shut[I-1],Shut[I],Seal,.201,-.118);
             }
+            // Dark V-motion bar between the merged lower opening and the
+            // upper core, standing just proud of the painted web it covers.
+            M.Patch(4,121,[&](int J,int K){
+                const double U=(K/60.-1.)*.59;
+                const double Lo=R35Measured::LowerMerged(FMath::Abs(U)/(R35Measured::LowerTo*.01)).Y;
+                const double Hi=R35Measured::Span(R35Measured::Upper,FMath::Min(FMath::Abs(U)/(R35Measured::UpperTo*.01),1.)).X;
+                return Skin.NoseBand(U,FMath::Lerp(Lo,Hi,J/3.),-.15);
+            },Black);
             // One uninterrupted inboard lip instead of six adjacent
             // trims. Outer end below side lamp is partly occluded in the
             // studio photo, so join its measured return to the lower
@@ -674,14 +675,8 @@ namespace HeroRoad
             M.Loft({{C.X-.69,15.9,C.Z-6.41,C.Z+6.41,0.},{C.X-.21,17.25,C.Z-7.05,C.Z+7.05,0.},
                 {C.X+.54,17.29,C.Z-7.12,C.Z+7.12,0.}},Bright,.39,32);
             Plate=C-X*.745;
-            const auto Strip=[&](FMesh& Out,double Width,double Half,double Depth,FColor Tone){
-                Out.Patch(3,31,[&](int J,int K) {
-                    return Skin.Face(false,Width*(K/15.-1.),.932+Half*(J-1),-Depth);
-                },Tone);
-            };
-            Strip(M,.223,.022,.156,Seal);
-            Strip(M,.206,.014,.204,RedOff);
-            Strip(Stop,.202,.012,.236,BrightRed);
+            // No centre red strip: rear photos of the 2019+ car show the
+            // rings on bare paint between the two lamp clusters.
             Zone(false,-.291,.291,{{EPort::Diffuser,.034,.311,0.,7.1}},Carbon,0.,LowerEdge);
             Zone(false,-.274,.274,{},Paint,Upper,1.);
             for(double S:{-1.,1.}) {
@@ -790,7 +785,9 @@ namespace HeroRoad
     inline void TailWingAndFloor(const FCoachSkin& Skin,FMesh& M,FMesh& Stop,FColor Paint)
     {
         const bool R8=Skin.R8();
-        const double X0=R8?-191.:-212.2,Half=R8?68.3:76.3,Z0=R8?93.95:115.5;
+        // Measured against side photos (2026-12-20): R35 spoiler top ~0.845 of roof
+        // height; R8 V10 performance fixed wing sits low on short stays.
+        const double X0=R8?-191.:-212.2,Half=R8?68.3:76.3,Z0=R8?93.5:112.0;
         const double Feet=R8?44.:67.7;
         for(double S:{-1.,1.})
         {
@@ -815,14 +812,15 @@ namespace HeroRoad
             M.Skin(6,24,[&](int J,double C){
                 const double T=J/5.;
                 const FVector P=FMath::Lerp(A-Z*.37,B,T);
-                return P+FVector(3.72*FMath::Cos(C)*(1.-.42*T),1.53*FMath::Sin(C)*(1.-.20*T),0.);
+                // Swan-neck blade: ~11 cm long at the deck, ~4 cm thick (R8 V10 plus).
+                return P+FVector(6.8*FMath::Cos(C)*(1.-.38*T),2.5*FMath::Sin(C)*(1.-.15*T),0.);
             },R8?Carbon:Paint);
         }
         M.Skin(51,38,[&](int J,double A) {
             const double S=-1.+2.*J/50.;
-            const double Chord=(R8?9.8:12.6)*(1.-.15*FMath::Pow(FMath::Abs(S),3.));
+            const double Chord=(R8?13.:12.6)*(1.-.15*FMath::Pow(FMath::Abs(S),3.));
             return FVector(X0+(R8?2.28:-2.95)*S*S+Chord*FMath::Cos(A),Half*S,
-                Z0+(R8?.98-.83*Sq(S):1.90-.39*Sq(S))*FMath::Sin(A)-1.84*FMath::Cos(A)+(R8?1.65:1.55)*Sq(S));
+                Z0+(R8?2.6-1.7*Sq(S):1.90-.39*Sq(S))*FMath::Sin(A)-(R8?2.1:1.84)*FMath::Cos(A)+(R8?2.4:1.55)*Sq(S));
         },R8?Carbon:Paint);
         if(!R8)
         {

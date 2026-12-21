@@ -4,7 +4,9 @@
 #pragma once
 
 constexpr FShape NewDimensions[]={
-    {137.35,222.25,236.32,94.35,140.3,33.755,33.95, 74.,184.,7.,105.,56.5,BodyBuck::Two},
+    // G87 notchback: the roof runs back to about the rear axle and a steep
+    // backlight lands on a short (~48 cm) boot lid (rear 3/4 photo, 2023 car).
+    {137.35,222.25,236.32,94.35,140.3,33.755,33.95, 74.,188.,7.,140.,56.5,BodyBuck::Two},
     {123.75,223.75,217.21,90.05,127.6,33.625,34.675, 84.,154.,18.,69.,50.,BodyBuck::Cayman}
 };
 
@@ -1055,7 +1057,9 @@ struct FNewCoach
             // The 982 ridge sits forward of the rear side glass. The G87
             // has a much longer flat centre and a distinct backlight break.
             const double Peak=Mid?.56:.586;
-            const double H=T<Peak ? (Mid?6.64:4.09)*Sq(1.-T/Peak)
+            // G87: the longer roof falls ~13 cm from its crest to the
+            // backlight break, so the cant rail descends into the C-pillar.
+            const double H=T<Peak ? (Mid?6.64:13.)*Sq(1.-T/Peak)
                 : (Mid?5.39:5.22)*Sq((T-Peak)/(1.-Peak));
             const double Cross=Sq(U);
             const double Q=FMath::Lerp(-D.Crown,D.Brow,T)+Fit.Header(T,U);

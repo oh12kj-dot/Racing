@@ -621,6 +621,7 @@ impl Vehicle {
             &mut self.powertrain,
             input,
             &spins,
+            self.state.forward_speed(),
             self.state.consumables.and_then(|c| c.fuel_kg),
             dt,
             drive_scale,
@@ -1096,6 +1097,7 @@ pub(crate) mod tests_support {
                 idle_rpm: 1200.0,
                 max_rpm: 7500.0,
                 limiter_rpm: 7600.0,
+                speed_limiter_mps: None,
                 torque_curve: vec![
                     [1000.0, 380.0],
                     [3000.0, 520.0],
