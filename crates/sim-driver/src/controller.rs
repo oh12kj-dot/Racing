@@ -475,6 +475,12 @@ impl Controller {
     }
 
     /// 現在ギア（読み出し）。
+    /// Read-only requested gear and road-estimated RPM.
+    pub(crate) fn first_shift_probe(&self, speed:f64) -> (i8,f64,f64,u32,u32) {
+        (self.current_gear,self.est_rpm(self.current_gear,speed),
+            self.limiter_rpm*UPSHIFT_FRACTION,self.gear_dwell,self.min_gear_dwell)
+    }
+
     pub fn gear(&self) -> i8 {
         self.current_gear
     }

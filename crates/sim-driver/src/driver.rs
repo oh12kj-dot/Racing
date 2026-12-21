@@ -342,7 +342,6 @@ pub struct Driver {
     engagement: EngagementMachine,
     green_prep: crate::green_preparation::GreenPreparation,
     centre_grid: bool,
-    passing_release: crate::launch_line::passing_release::History,
     road_grid: bool,
     /// The Pressure request of the previous tick (applied to the next tick's gap law).
     pressure: Option<Pressure>,
@@ -551,7 +550,6 @@ impl Driver {
             yielding: YieldMachine::new(),
             green_prep: crate::green_preparation::GreenPreparation::new(),
             centre_grid: false,
-            passing_release: crate::launch_line::passing_release::History::default(),
             road_grid: false,
             engagement: {
                 let mut e = EngagementMachine::new();
@@ -831,43 +829,7 @@ impl Driver {
         // 他車との相互作用（ADR-0011 §2, §3）: 計画経路上（in-path）の先行車と安全上限
         // `v_S`、車間調整則（Pressure なら時間車間と追加車間が変わる）。
         let s_p = obs.track.wrap_s(perceived.s);
-        // Any extension must be the route used by following, braking and
-        // steering on this same observation, before assessing the traffic.
-        let mut committed_offset = self.last_plan.offset.map(|o| o.lateral);
-        if self.start_lanes
-            && self.green_prep.enabled
-            && !self.start_yield_over
-            && !self.centre_grid
-            && !self.road_grid
-            && obs.track.name() == "Aoyama Ring"
-            && self.engagement.clear_road_release
-            && self
-                .planner
-                .may_extend_column(obs.track, s_p, perceived.speed)
-            && view_fresh
-            && view.is_complete()
-            && pit_cmd.is_none()
-            && retire.is_none()
-            && !self.rejoin.active()
-            && !self.yielding.is_active()
-            && !obs.track_hazards.iter().any(|&h| h)
-            && self.engagement.target_offset().is_none()
-        {
-            if let Some(crate::lateral::LateralPath::Lane(lane)) = committed_offset {
-                if let Some(next) = crate::launch_line::column::extend(
-                    obs,
-                    &view,
-                    &perceived,
-                    lane,
-                    envelope,
-                    self.model.reaction_time,
-                ) {
-                    if self.planner.extend_grid_lane(lane, next) {
-                        committed_offset = Some(crate::lateral::LateralPath::Lane(next));
-                    }
-                }
-            }
-        }
+        let committed_offset = self.last_plan.offset.map(|o| o.lateral);
         // Overtaking v2 6.36 P: while the ego holds a set-up offset on the latched opponent and
         // that opponent has not turned in yet (its station's reference curvature below
         // `TURN_IN_KAPPA`), the opponent's predicted overlap does not put it in path; its current
@@ -1590,10 +1552,7 @@ impl Driver {
                 // while a car alongside requires more room outwards. Keep
                 // clipping the aim, but never convert that temporary edge
                 // into an opposite sustained steering request on return.
-                let formula_hold = !room.active
-                    && self.engagement.protects_formula_release(clamped - wanted, perceived.t - t);
-                let protect_return = wet_pair
-                    || ((self.road_grid || formula_hold) && view_fresh && view.is_complete());
+                let protect_return = wet_pair || (self.road_grid && view_fresh && view.is_complete());
                 if protect_return && owner == PathOwner::Engagement
                     && self.engagement.status().return_decision != "-"
                     && crate::interaction::reversed_by_limit(wanted, clamped, t)
@@ -1719,15 +1678,6 @@ impl Driver {
                         obs, &view, &perceived, &lane, envelope, self.model.reaction_time,
                     )
                 }));
-            // The original span check remains necessary. A closing rear
-            // neighbour can also reach a previously extended return.
-            let clear = clear && !self.planner.lateral_path().is_some_and(|(_, path)| {
-                let crate::lateral::LateralPath::Lane(lane) = path else { return false };
-                lane.extended && lane.merge.is_none() && (!view_fresh || !view.is_complete()
-                    || !crate::launch_line::column::return_clear(
-                        obs, &view, &perceived, lane, envelope, self.model.reaction_time,
-                    ))
-            });
             self.planner.set_lane_release(shoulder.or_else(|| clear.then_some(0.0)));
             // The yield range is latched off once passed (the wrapped distance would restart it
             // after half a lap).
@@ -1828,33 +1778,6 @@ impl Driver {
             } else {
                 None
             };
-            // A known pass need not turn into following-distance braking just
-            // because the passing car moved past one vehicle length. Only a
-            // fresh observation of the same rival and a separated reachable
-            // envelope can remove this one anticipatory brake request.
-            if self.centre_grid && !self.start_yield_over && view_fresh && view.is_complete() {
-                let react = self.model.reaction_time;
-                if !yield_is_parallel {
-                    if let Some((_, id)) = yield_cap.filter(|_| !self.yielding.is_active()
-                        && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
-                        && intent.avoidance.is_none() && queue_cap.is_none()
-                        && !near_hazard.is_some_and(|h| h.yellow || h.cap.is_some())
-                        && interaction.v_safe >= v) {
-                        if let Some((owner, path @ crate::lateral::LateralPath::Offset(_))) =
-                            self.planner.lateral_path()
-                        {
-                            if matches!(owner, PathOwner::Scenario | PathOwner::SideClearance) {
-                                yield_is_parallel = self.passing_release
-                                    .certify_pass(obs, &view, &perceived, envelope, react,
-                                        id, path, target_offset, tau);
-                            }
-                        }
-                    }
-                }
-                self.passing_release.observe(obs, &view, &perceived, react);
-            } else {
-                self.passing_release.clear();
-            }
             if let Some((_, id)) = yield_cap {
                 self.diag_yield.0 += 1;
                 self.diag_yield.1 = Some(id);
@@ -1901,13 +1824,7 @@ impl Driver {
             }
             crate::launch_line::closing_cap(obs, &view, &perceived, q, a_brake, tau)
         });
-        let column_cap = committed_offset.and_then(|path| {
-            let crate::lateral::LateralPath::Lane(lane) = path else { return None };
-            if !lane.extended || !view_fresh || !view.is_complete() { return None; }
-            crate::launch_line::column::closing_cap(obs, &view, &perceived, path, a_brake, tau)
-        });
         let auxiliary_caps = [
-            (T::LeadBraking, column_cap),
             (T::LeadBraking, shoulder_cap),
             (T::PitSpeed, pit_cmd.and_then(|c| c.speed_cap)),
             (T::AbortFeasibility, af),
@@ -2108,6 +2025,9 @@ impl Driver {
         } else {
             tracking_bounds
         };
+        let tach_observe=obs.sim_tick<941 && obs.state.gear<=3
+            && std::env::var_os("RACING_GT3_SHIFT_BENCH_TRACE").is_some();
+        let tach_before = tach_observe.then(||self.controller.first_shift_probe(perceived.speed));
         let mut input = self.controller.update_with_bounds(
             &plan,
             &perceived,
@@ -2120,6 +2040,13 @@ impl Driver {
             tracking_bounds,
             retained,
         );
+        if let Some((gear,estimate,threshold,dwell,min_dwell))=tach_before {
+            eprintln!("gtshift tick={} ego={} speed={:.7} slow={:.7} fast={:.7} rpm={:.6} estimate={:.6} threshold={:.6} gear={} state={} req={} dwell={} min={} delay={} age={:?} raw_l={:.7} raw_r={:.7} th={:.6} br={:.6} clutch={:.6} steer={:.6} path={:?}",
+                obs.sim_tick,obs.ego_id+1,obs.state.forward_speed(),perceived.speed,stabilise.speed,obs.state.engine_rpm,
+                estimate,threshold,gear,obs.state.gear,input.gear,dwell,min_dwell,self.perception.preview_delay_ticks(),
+                view.snapshot().age_ticks(),obs.state.wheels[2].slip_ratio,obs.state.wheels[3].slip_ratio,
+                input.throttle,input.brake,input.clutch,input.steer,plan.offset.map(|p|p.owner));
+        }
         use PedalRestriction as P;
         let mut pedal_source = self.controller.pedal_restrictions();
         // Flagged caps at the pedals (docs/stopped-car-on-track.md A3.6): the eye, approach/yellow
@@ -2834,7 +2761,6 @@ impl Driver {
     /// Mixed production-car field, only armed when gridded by the session.
     pub fn prepare_road_grid(&mut self, car: &sim_vehicle::VehicleParams) {
         self.road_grid = true;
-        self.engagement.production_release = true;
         self.controller.prepare_grid(car, true);
     }
 

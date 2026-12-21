@@ -285,6 +285,14 @@ impl Vehicle {
         &self.state
     }
 
+    /// Read-only timer and shaft diagnostics used by the first-shift replay bench.
+    pub fn gear_bench_data(&self) -> (f64,bool,f64) {
+        let ratio=self.powertrain.total_ratio(&self.params);
+        let rpm=(self.state.wheels[2].spin+self.state.wheels[3].spin)*0.5*ratio*60.0/std::f64::consts::TAU;
+        (self.powertrain.shift_timer,self.powertrain.limiter_active,rpm)
+    }
+
+
     /// パラメータ。
     pub fn params(&self) -> &VehicleParams {
         &self.params
