@@ -1233,11 +1233,43 @@ namespace RoadArt
             Rib(M,S,Crossbar,3.71,FColor(74,78,82,145));
             // Blank behind the parking equipment on the shallow outer
             // shelf, inset ahead of the lattice rather than painted on it.
-            M.Patch(9,22,[&](int J,int K) {
-                const double U=S*(K/10.5-1.),V=J/4.-1.;
+            const auto Insert=[&](double U,double V) {
                 const double W=49.21+11.6*U-.53*V-.94*Sq(V)*U;
                 return Form(S*W,39.57+4.4*V-.76*Sq(U)*V+.39*U)-X*(4.02+.21*Sq(U));
+            };
+            M.Patch(9,22,[&](int J,int K) {
+                return Insert(S*(K/10.5-1.),J/4.-1.);
             },FColor(45,48,53,170));
+            // The upper blank has its own molded hexagonal relief. Clip the
+            // rails in the insert's coordinates before following its curvature.
+            const auto Rail=[&](FVector2D A,FVector2D B) {
+                const FVector2D D=B-A;
+                double Low=0.,High=1.;
+                const auto Clip=[&](double P,double Step) {
+                    constexpr double Extent=.965;
+                    if(FMath::Abs(Step)<1.e-6) return FMath::Abs(P)<=Extent;
+                    const double T0=(-Extent-P)/Step,T1=(Extent-P)/Step;
+                    Low=FMath::Max(Low,FMath::Min(T0,T1));
+                    High=FMath::Min(High,FMath::Max(T0,T1));
+                    return High>Low;
+                };
+                if(!Clip(A.X,D.X) || !Clip(A.Y,D.Y)) return;
+                const FVector2D Across=FVector2D(-D.Y,D.X).GetSafeNormal()*.025;
+                M.Patch(5,3,[&](int J,int K) {
+                    const FVector2D P=A+D*FMath::Lerp(Low,High,J/4.)+Across*(S*(K-1.));
+                    return Insert(P.X,P.Y)+X*(K==1?.22:.12);
+                },FColor(25,28,31,146));
+            };
+            constexpr double PitchU=.60,PitchV=.66,Join=.044;
+            for(int J=-4;J<=4;++J) for(int K=-3;K<=3;++K) {
+                const FVector2D C(PitchU*(K+.5*(J&1)),PitchV*.5*J);
+                const FVector2D L=C+FVector2D(-.5*PitchU,Join);
+                const FVector2D R=C+FVector2D(.5*PitchU,Join);
+                const FVector2D Tip=C+FVector2D(0.,.5*PitchV-Join);
+                Rail(L,Tip);
+                Rail(Tip,R);
+                Rail(R,R-FVector2D(0.,2.*Join));
+            }
             // Recessed parking transducers on the bumper cheeks.
             const FVector2D Pick[]={{22.82,38.37},{70.24,39.86},{86.92,45.13}};
             for(const auto& C:Pick){
