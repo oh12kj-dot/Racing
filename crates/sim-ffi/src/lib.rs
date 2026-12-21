@@ -2971,6 +2971,18 @@ mod race_tests {
         config: sim_session::Pb2Config,
         ticks: u32,
     ) -> Vec<SimPassEvent> {
+        ffi_race_matches_session(st, config, None, ticks)
+    }
+
+    /// [`ffi_passes_match_session`] with an optional venue installed on both sides (as the UE
+    /// app does through `sim_race_set_venue`). Also checks that the body poses after `ticks`
+    /// are bit-identical between the FFI handle and the directly driven session.
+    fn ffi_race_matches_session(
+        st: SimRaceSetup,
+        config: sim_session::Pb2Config,
+        venue: Option<&str>,
+        ticks: u32,
+    ) -> Vec<SimPassEvent> {
         let (t, s, p) = cstrings();
         let mut race: *mut SimRace = ptr::null_mut();
         assert_eq!(
@@ -2988,8 +3000,27 @@ mod race_tests {
             &config,
         )
         .unwrap();
+        if let Some(json) = venue {
+            let c = CString::new(json).unwrap();
+            assert_eq!(unsafe { sim_race_set_venue(race, c.as_ptr()) }, SIM_OK);
+            session.configure_venue_walls(json).unwrap();
+        }
         assert_eq!(unsafe { sim_race_step(race, ticks) }, SIM_OK);
         session.step(ticks);
+        let session_bodies: Vec<u8> = super::body_poses_of(session.world())
+            .iter()
+            .flat_map(|p| {
+                p.position
+                    .iter()
+                    .chain(p.orientation.iter())
+                    .flat_map(|x| x.to_le_bytes())
+            })
+            .collect();
+        assert_eq!(
+            body_bytes(race),
+            session_bodies,
+            "FFI and session body poses must be bit-identical"
+        );
         let want: Vec<SimPassEvent> = session.passes().iter().map(|&e| e.into()).collect();
         assert_eq!(read_passes(race), want);
         if !want.is_empty() {
@@ -3018,6 +3049,23 @@ mod race_tests {
             sim_session::Pb2Config::app(true, 5),
             6000,
         );
+    }
+
+    /// The shipped UE app's own setup: `SIM_PRESET_APP`, the GT3 field (`mixed` 2, or 3 on the
+    /// expanded grid), 5 laps, desktop pit rules and the Aoyama venue. The FFI and the session
+    /// built from the same `Pb2Config` must give the same race (bits compared between the two
+    /// paths on this machine, not against a recorded digest). 2400 ticks per field (the start and
+    /// the first 40 s of racing) keep both fields within about a minute in the default run.
+    #[test]
+    fn app_gt3_product_setup_matches_session_short() {
+        let seed = sim_session::Pb2Config::race_6c(12).0;
+        let venue = include_str!("../../../assets/tracks/aoyama_ring.venue.json");
+        for mixed in [2, 3] {
+            let st = setup(SIM_PRESET_APP, mixed, 1, 1, seed, 5);
+            let config = sim_session::Pb2Config::app_gt3(mixed == 3, 5).with_desktop_pits();
+            assert_eq!(config_from_setup(&st).unwrap().0, config, "mixed={mixed}");
+            ffi_race_matches_session(st, config, Some(venue), 2400);
+        }
     }
 
     /// Race 12 with `pb2_current` to the runner's 93600 ticks: the rows of the demo evidence
