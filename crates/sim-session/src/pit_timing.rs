@@ -201,12 +201,12 @@ fn road_seats_repeat_without_pace_handicaps() {
 fn road_field_slowest_first_on_road_tyres() {
     let mut session = road_session(7);
     let names = ["Road Supra", "Road Z", "Road Mustang", "Road M2", "Road 718",
-                 "Road R8", "Road GT-R", "Road FL5", "Road GR86",
-                 "Road Corvette ZR1 ZTK", "Road Camaro ZL1 1LE", "Road Aston Martin DB11 AMR",
+                 "Road R8", "Road GT-R NISMO", "Road FL5", "Road GR86",
+                 "Road Corvette ZR1 ZTK", "Road Camaro SS 1LE", "Road Aston Martin DB11 AMR",
                  "Road Maserati MC20"];
     let wheelbases = [2.470, 2.550, 2.719, 2.747, 2.475, 2.650, 2.780, 2.735, 2.575,
                       2.723, 2.811, 2.805, 2.700];
-    let expected = [8,8,7,7,2,2,1,1,0,0,3,3,4,4,11,6,6,12,12,5,5,10,10,9];
+    let expected = [8,8,7,7,2,2,1,1,0,0,3,3,10,10,4,4,11,6,6,12,12,5,5,9];
     let mut counts = [0; ROAD_FAMILY_COUNT];
     let field = session.world.vehicles();
     assert_eq!(field.len(), 24);

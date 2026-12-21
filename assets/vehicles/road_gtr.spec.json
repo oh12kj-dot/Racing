@@ -1,13 +1,13 @@
 {
   "schema_version": 1,
-  "name": "Road GT-R",
+  "name": "Road GT-R NISMO",
   "class": "road",
   "dimensions": {
-    "length": 4.71,
+    "length": 4.7,
     "width": 1.895,
     "height": 1.37,
     "wheelbase": 2.78,
-    "track_front": 1.59,
+    "track_front": 1.6,
     "track_rear": 1.6,
     "front_overhang": 0.953,
     "rear_overhang": 0.977,
@@ -15,8 +15,8 @@
     "ride_height_rear": 0.116
   },
   "mass": {
-    "total_kg": 1770,
-    "distribution_front": 0.55,
+    "total_kg": 1720,
+    "distribution_front": 0.54,
     "cg_height": 0.51,
     "unsprung_kg_per_wheel": 46
   },
@@ -52,20 +52,20 @@
         495
       ],
       [
-        3300,
-        637
+        3600,
+        652
       ],
       [
-        5800,
-        637
+        5600,
+        652
       ],
       [
         6800,
-        588.4
+        619.3
       ],
       [
         7100,
-        530
+        557.8
       ]
     ]
   },
@@ -102,8 +102,8 @@
     "max_torque_front": 2500,
     "max_torque_rear": 1660,
     "bias_front": 0.635,
-    "disc_radius_front": 0.195,
-    "disc_radius_rear": 0.1905
+    "disc_radius_front": 0.205,
+    "disc_radius_rear": 0.195
   },
   "suspension": {
     "spring_rate_front": 61800,

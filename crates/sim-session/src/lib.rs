@@ -56,12 +56,12 @@ const ROAD_GRID: [usize; CARS] = [
     1, 1, // Z
     0, 0, // Supra
     3, 3, // M2
+    10, 10, // Camaro SS 1LE
     4, 4, // 718
     11,   // DB11 AMR
-    6, 6, // GT-R
+    6, 6, // GT-R NISMO
     12, 12, // MC20
     5, 5, // R8
-    10, 10, // Camaro ZL1 1LE
     9, // one Corvette ZR1 ZTK, from the last spot
 ];
 
