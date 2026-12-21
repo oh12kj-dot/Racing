@@ -7,7 +7,8 @@ work exists (DECISIONS.md ADR-0007 §4: "(b) ホスト側 Python の `ctypes`
 
 What it does:
   1. Loads the `sim_ffi` cdylib built by `cargo build --release -p sim-ffi`
-     (default: target/release/sim_ffi.dll, override with --dll).
+     (default: target/release/sim_ffi.dll on Windows, libsim_ffi.so on Linux,
+     libsim_ffi.dylib on macOS; override with --dll).
   2. Declares ctypes structs/signatures matching crates/sim-ffi/include/sim_ffi.h
      (the committed, cbindgen-generated header is the source of truth for the
      shapes below; keep this file in sync with it by hand, the same way any
@@ -21,6 +22,15 @@ What it does:
      way over the whole run (accounting for a possible lap wraparound).
   6. Destroys the world (and confirms a second create/destroy cycle doesn't
      crash the process).
+  6b. Round-trips the `sim_race_*` session API that the UE app actually uses,
+     through the same shared library: checks `sim_ffi_abi_version()` against
+     the header's SIM_FFI_ABI_VERSION, builds the app's GT3 race with
+     `sim_race_create_with_setup` (SIM_PRESET_APP, mixed 3, 5 laps, all arms)
+     plus `sim_race_set_venue`, steps it, and reads `sim_race_clock`,
+     `sim_race_car_status`, `sim_race_classification` and
+     `sim_race_body_poses` back before `sim_race_destroy`. This exercises the
+     exported symbol names and the C calling convention of those entry points,
+     which `cargo test -p sim-ffi` (an rlib test) does not.
   7. Writes a JSON summary, following this project's existing host-tool
      convention (tools/ue_python/*.py + tools/ue_python/README.md's
      "success/failure regardless" summary contract): `ok: true/false` plus
@@ -31,6 +41,7 @@ Usage:
     python tools/sim_ffi_smoke/smoke_test.py
     python tools/sim_ffi_smoke/smoke_test.py --dll target/release/sim_ffi.dll \
         --car-count 24 --seed 1 --sim-ticks 300 --summary build/sim_ffi_smoke/smoke_test.summary.json
+    python3 tools/sim_ffi_smoke/smoke_test.py --dll target/release/libsim_ffi.so   # Linux
 """
 from __future__ import annotations
 
@@ -51,12 +62,14 @@ from ctypes import (
     Structure,
     byref,
 )
+import platform
 from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-# Aoyama Ring's length, from crates/sim-core/tests/grid_spawn.rs
+# Aoyama Ring's length, from the sim-wasm test `t_ev_a1_worldview_builds_and_spawns`
+# in crates/sim-wasm/src/lib.rs
 # (`assert!((wv.track_length() - 4139.0).abs() < 2.0)`) — used only to detect
 # a lap-crossing wraparound in `s` when checking monotonicity below. This is
 # specific to the bundled track asset this smoke test always loads; it is not
@@ -64,9 +77,14 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 # matching ADR-0007's minimal scope).
 AOYAMA_RING_LENGTH_M = 4139.0
 
-DEFAULT_DLL = REPO_ROOT / "target" / "release" / "sim_ffi.dll"
+_DLL_NAME = {"Windows": "sim_ffi.dll", "Darwin": "libsim_ffi.dylib"}.get(
+    platform.system(), "libsim_ffi.so"
+)
+DEFAULT_DLL = REPO_ROOT / "target" / "release" / _DLL_NAME
 DEFAULT_TRACK = REPO_ROOT / "assets" / "tracks" / "aoyama_ring.track.json"
 DEFAULT_SPEC = REPO_ROOT / "assets" / "vehicles" / "gt_proto_a.spec.json"
+DEFAULT_PIT = REPO_ROOT / "assets" / "tracks" / "aoyama_ring.pit.json"
+DEFAULT_VENUE = REPO_ROOT / "assets" / "tracks" / "aoyama_ring.venue.json"
 DEFAULT_SUMMARY = REPO_ROOT / "build" / "sim_ffi_smoke" / "smoke_test.summary.json"
 
 
@@ -92,7 +110,60 @@ class SimCarTelemetry(Structure):
     ]
 
 
+class SimRaceSetup(Structure):
+    _fields_ = [
+        ("preset", c_uint32),
+        ("mixed", c_uint32),
+        ("follow_gap_dr", c_uint32),
+        ("follow_gap_geom", c_uint32),
+        ("seed", c_uint64),
+        ("arm", c_uint32),
+        ("total_laps", c_uint32),
+    ]
+
+
+class SimRaceClock(Structure):
+    _fields_ = [
+        ("sim_tick", c_uint64),
+        ("green_tick", c_uint64),
+        ("pit_window_open_s", c_double),
+        ("pit_window_close_s", c_double),
+    ]
+
+
+class SimCarStatus(Structure):
+    _fields_ = [
+        ("car", c_uint32),
+        ("position", c_uint32),
+        ("laps", c_uint32),
+        ("pit_phase", c_uint32),
+        ("stops", c_uint32),
+        ("compound_id", c_uint32),
+        ("stint_laps", c_uint32),
+        ("pace_mode", c_uint32),
+        ("run_state", c_uint32),
+        ("dnf_reason", c_uint32),
+        ("s", c_double),
+        ("t", c_double),
+        ("speed_mps", c_double),
+        ("fuel_kg", c_double),
+        ("tyre_temp_c", c_double * 2),
+        ("gap_to_leader_s", c_double),
+        ("interval_s", c_double),
+        ("last_lap_s", c_double),
+    ]
+
+
 SIM_OK = 0
+SIM_ERR_NULL_HANDLE = -6
+# From crates/sim-ffi/include/sim_ffi.h.
+SIM_FFI_ABI_VERSION = 4
+SIM_PRESET_APP = 2
+SIM_ARM_ALL = 1
+# The UE app's GT3 field on the expanded grid (RaceSpectatorGameMode.cpp: Mixed = 3).
+APP_GT3_EXPANDED = 3
+RACE_CARS = 24
+U64_MAX = (1 << 64) - 1
 
 
 def load_lib(dll_path: Path) -> ctypes.CDLL:
@@ -142,6 +213,58 @@ def load_lib(dll_path: Path) -> ctypes.CDLL:
 
     lib.sim_last_error.argtypes = []
     lib.sim_last_error.restype = c_char_p
+
+    # --- sim_race_* (the session API the UE app uses) ----------------------
+    lib.sim_ffi_abi_version.argtypes = []
+    lib.sim_ffi_abi_version.restype = c_uint32
+
+    lib.sim_race_create_with_setup.argtypes = [
+        c_char_p,
+        c_char_p,
+        c_char_p,
+        POINTER(SimRaceSetup),
+        POINTER(c_void_p),
+    ]
+    lib.sim_race_create_with_setup.restype = c_int32
+
+    lib.sim_race_set_venue.argtypes = [c_void_p, c_char_p]
+    lib.sim_race_set_venue.restype = c_int32
+
+    lib.sim_race_step.argtypes = [c_void_p, c_uint32]
+    lib.sim_race_step.restype = c_int32
+
+    lib.sim_race_vehicle_count.argtypes = [c_void_p]
+    lib.sim_race_vehicle_count.restype = c_uint32
+
+    lib.sim_race_clock.argtypes = [c_void_p, POINTER(SimRaceClock)]
+    lib.sim_race_clock.restype = c_int32
+
+    lib.sim_race_car_status.argtypes = [
+        c_void_p,
+        POINTER(SimCarStatus),
+        c_uint32,
+        POINTER(c_uint32),
+    ]
+    lib.sim_race_car_status.restype = c_int32
+
+    lib.sim_race_classification.argtypes = [
+        c_void_p,
+        POINTER(c_uint32),
+        c_uint32,
+        POINTER(c_uint32),
+    ]
+    lib.sim_race_classification.restype = c_int32
+
+    lib.sim_race_body_poses.argtypes = [
+        c_void_p,
+        POINTER(SimPose),
+        c_uint32,
+        POINTER(c_uint32),
+    ]
+    lib.sim_race_body_poses.restype = c_int32
+
+    lib.sim_race_destroy.argtypes = [c_void_p]
+    lib.sim_race_destroy.restype = None
 
     return lib
 
@@ -334,7 +457,130 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     lib.sim_world_destroy(c_void_p())  # null destroy must be a no-op, not a crash
     measured["second_lifecycle_ok"] = rc == SIM_OK
 
+    race_result = run_race(args, lib)
+    errors.extend(race_result["errors"])
+    measured.update(race_result["measured"])
+
     return {"ok": len(errors) == 0, "errors": errors, "warnings": warnings, "measured": measured}
+
+
+def run_race(args: argparse.Namespace, lib: ctypes.CDLL) -> dict[str, Any]:
+    """One `sim_race_*` round trip with the UE app's GT3 setup (see the module docstring)."""
+    errors: list[str] = []
+    measured: dict[str, Any] = {}
+
+    abi = int(lib.sim_ffi_abi_version())
+    measured["abi_version"] = abi
+    if abi != SIM_FFI_ABI_VERSION:
+        errors.append(
+            f"sim_ffi_abi_version()={abi} does not match the header's SIM_FFI_ABI_VERSION="
+            f"{SIM_FFI_ABI_VERSION} (stale library?)"
+        )
+
+    # The null-handle path must report through the status and sim_last_error.
+    rc = lib.sim_race_step(None, 1)
+    if rc != SIM_ERR_NULL_HANDLE or not last_error(lib):
+        errors.append(f"sim_race_step(NULL) returned rc={rc} last_error={last_error(lib)!r}")
+
+    setup = SimRaceSetup(
+        preset=SIM_PRESET_APP,
+        mixed=APP_GT3_EXPANDED,
+        follow_gap_dr=1,
+        follow_gap_geom=1,
+        seed=args.seed,
+        arm=SIM_ARM_ALL,
+        total_laps=5,
+    )
+    track_c = args.track.read_text(encoding="utf-8").encode("utf-8")
+    spec_c = args.spec.read_text(encoding="utf-8").encode("utf-8")
+    pit_c = args.pit.read_text(encoding="utf-8").encode("utf-8")
+    venue_c = args.venue.read_text(encoding="utf-8").encode("utf-8")
+
+    race = c_void_p()
+    rc = lib.sim_race_create_with_setup(track_c, spec_c, pit_c, byref(setup), byref(race))
+    if rc != SIM_OK or not race.value:
+        errors.append(f"sim_race_create_with_setup failed: rc={rc} last_error={last_error(lib)!r}")
+        return {"errors": errors, "measured": measured}
+
+    try:
+        rc = lib.sim_race_set_venue(race, venue_c)
+        if rc != SIM_OK:
+            errors.append(f"sim_race_set_venue failed: rc={rc} last_error={last_error(lib)!r}")
+
+        n = int(lib.sim_race_vehicle_count(race))
+        measured["race_vehicle_count"] = n
+        if n != RACE_CARS:
+            errors.append(f"sim_race_vehicle_count={n}, expected {RACE_CARS}")
+            return {"errors": errors, "measured": measured}
+
+        def body_positions() -> list[list[float]]:
+            buf = (SimPose * n)()
+            written = c_uint32()
+            rc = lib.sim_race_body_poses(race, buf, n, byref(written))
+            if rc != SIM_OK or written.value != n:
+                errors.append(
+                    f"sim_race_body_poses rc={rc} wrote {written.value}, expected {n} "
+                    f"(last_error={last_error(lib)!r})"
+                )
+                return []
+            flat = [x for i in range(n) for x in list(buf[i].position) + list(buf[i].orientation)]
+            if not all_finite(flat):
+                errors.append("sim_race_body_poses contains NaN/Inf")
+            return [list(buf[i].position) for i in range(n)]
+
+        start = body_positions()
+        ticks = 0
+        clock = SimRaceClock(green_tick=U64_MAX)
+        increments = max(1, args.race_ticks // args.chunk)
+        for _ in range(increments):
+            rc = lib.sim_race_step(race, args.chunk)
+            if rc != SIM_OK:
+                errors.append(f"sim_race_step failed: rc={rc} last_error={last_error(lib)!r}")
+                break
+            ticks += args.chunk
+            rc = lib.sim_race_clock(race, byref(clock))
+            if rc != SIM_OK or clock.sim_tick != ticks:
+                errors.append(f"sim_race_clock rc={rc} sim_tick={clock.sim_tick}, expected {ticks}")
+                break
+        measured["race_ticks_run"] = ticks
+        measured["race_green_tick"] = None if clock.green_tick == U64_MAX else int(clock.green_tick)
+        if clock.green_tick == U64_MAX:
+            errors.append(f"no green flag within {ticks} ticks")
+
+        status = (SimCarStatus * n)()
+        written = c_uint32()
+        rc = lib.sim_race_car_status(race, status, n, byref(written))
+        if rc != SIM_OK or written.value != n:
+            errors.append(f"sim_race_car_status rc={rc} wrote {written.value}, expected {n}")
+        else:
+            for i in range(n):
+                c = status[i]
+                if c.car != i or not all_finite([c.s, c.t, c.speed_mps]):
+                    errors.append(f"sim_race_car_status row {i} is malformed (car={c.car})")
+                    break
+
+        order = (c_uint32 * n)()
+        rc = lib.sim_race_classification(race, order, n, byref(written))
+        if rc != SIM_OK or written.value != n:
+            errors.append(f"sim_race_classification rc={rc} wrote {written.value}, expected {n}")
+        elif sorted(order) != list(range(n)):
+            errors.append("sim_race_classification is not a permutation of the cars")
+        elif any(status[order[rank]].position != rank + 1 for rank in range(n)):
+            errors.append("sim_race_classification disagrees with SimCarStatus.position")
+        measured["race_leader_car"] = int(order[0]) if written.value else None
+
+        end = body_positions()
+        moved = any(
+            math.hypot(a[0] - b[0], a[2] - b[2]) > 1.0 for a, b in zip(start, end)
+        )
+        measured["race_cars_moved"] = moved
+        if not moved:
+            errors.append("no race car moved more than 1m (frozen session?)")
+    finally:
+        lib.sim_race_destroy(race)
+    lib.sim_race_destroy(None)  # null destroy must be a no-op, not a crash
+
+    return {"errors": errors, "measured": measured}
 
 
 def main() -> int:
@@ -342,10 +588,15 @@ def main() -> int:
     parser.add_argument("--dll", type=Path, default=DEFAULT_DLL)
     parser.add_argument("--track", type=Path, default=DEFAULT_TRACK)
     parser.add_argument("--spec", type=Path, default=DEFAULT_SPEC)
+    parser.add_argument("--pit", type=Path, default=DEFAULT_PIT)
+    parser.add_argument("--venue", type=Path, default=DEFAULT_VENUE)
     parser.add_argument("--car-count", type=int, default=24)
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--sim-ticks", type=int, default=300, help="total sim ticks to run")
-    parser.add_argument("--chunk", type=int, default=60, help="sim ticks per sim_world_step call")
+    parser.add_argument("--chunk", type=int, default=60, help="sim ticks per step call")
+    parser.add_argument(
+        "--race-ticks", type=int, default=600, help="sim ticks for the sim_race_* round trip"
+    )
     parser.add_argument("--summary", type=Path, default=DEFAULT_SUMMARY)
     args = parser.parse_args()
 
