@@ -203,6 +203,7 @@ pub struct PitControl {
     policy: PitCallPolicy,
     anticipate_fast_lane: bool,
     swept_release_forecast: bool,
+    accelerating_pit_traffic: bool,
     motion_sample: Option<(u64, Vec<PitCarInput>)>,
     prior_motion: Option<(u64, Vec<PitCarInput>)>,
     advanced_laps: std::collections::BTreeSet<u32>,
@@ -225,6 +226,7 @@ impl PitControl {
             policy: PitCallPolicy::Legacy,
             anticipate_fast_lane: false,
             swept_release_forecast: false,
+            accelerating_pit_traffic: false,
             motion_sample: None,
             prior_motion: None,
             advanced_laps: std::collections::BTreeSet::new(),
@@ -276,6 +278,11 @@ impl PitControl {
         self.swept_release_forecast = enabled;
         self.motion_sample = None;
         self.prior_motion = None;
+    }
+
+    /// Use a speed-limited acceleration sweep for Formula fast-lane traffic.
+    pub fn set_accelerating_pit_traffic(&mut self, enabled: bool) {
+        self.accelerating_pit_traffic = enabled;
     }
 
     /// Active racing lap when the car first reached the actual pit lane.
@@ -629,6 +636,12 @@ impl PitControl {
                 return true;
             }
             let speed = o.speed.max(0.0);
+            let acceleration = self.prior_motion.as_ref().and_then(|(stamp, frame)| {
+                let dt = tick.saturating_sub(*stamp) as f64 / self.rules.ticks_per_s;
+                let previous = frame.get(j)?;
+                (dt >= 0.2 && dt <= 0.8 && previous.speed.is_finite())
+                    .then_some((speed - previous.speed) / dt)
+            }).unwrap_or(0.0);
             // Swept envelopes over each 0.15 s interval, expanded for body
             // length/width, acceleration error and launch/steering variation.
             // Preserve a tail gap while ego accelerates after reaching the lane.
@@ -638,7 +651,26 @@ impl PitControl {
                 let ego_lo = (0.5 * 1.65 * (t-0.35).max(0.0).powi(2)).min(t*8.5);
                 let ego_hi = (0.5 * 3.1 * end*end).min(end*12.0);
                 let other_lo = d + (speed*t - 0.50*t*t).max(0.0);
-                let other_hi = d + speed*end + (0.55*end*end).min(7.0);
+                let other_hi = d + if self.accelerating_pit_traffic
+                    && self.cars[j].state == PitState::Released
+                    && d < 0.0
+                    && acceleration > 1.0
+                    && o.t >= self.def.lane_t - RELEASE_LANE_HALF_M
+                    && o.t <= self.def.lane_t + RELEASE_LANE_HALF_M
+                {
+                    // The fast-lane limiter caps speed, not displacement above
+                    // coasting. Integrate the same launch acceleration envelope
+                    // as the exiting car, then coast at the pit limit.
+                    let a = (acceleration + 2.0).clamp(3.1, 6.0);
+                    let limit = self.def.limit_mps.max(speed);
+                    let accelerating = end.min((limit - speed) / a);
+                    let limited = speed * accelerating + 0.5 * a * accelerating * accelerating
+                        + limit * (end - accelerating);
+                    // Preserve every potential overlap already seen by the original sweep.
+                    limited.max(speed * end + (0.55 * end * end).min(7.0))
+                } else {
+                    speed * end + (0.55 * end * end).min(7.0)
+                };
                 let longitudinal = other_hi + 5.8 >= ego_lo && other_lo - 5.8 <= ego_hi;
                 let lane = self.def.lane_t;
                 let bay = cars[i].t;
@@ -939,6 +971,28 @@ mod tests {
         p.cars[1].state = PitState::Released;
         p.cars[1].released_tick = Some(0);
         assert!(!p.lane_clear(0, 0, &rows));
+    }
+
+    #[test]
+    fn formula_release_predicts_a_fast_lane_car_accelerating_from_a_queue() {
+        let mut p = ctl(2, 3);
+        p.set_swept_release_forecast(true);
+        let (s, _) = p.box_of(0);
+        let mut rows = [car(3, s, 20.0, 0.0, 0), car(3, s - 49.5, 15.3, 9.328, 0)];
+        assert!(p.lane_clear(0, 24, &rows));
+        p.set_accelerating_pit_traffic(true);
+        assert!(p.lane_clear(0, 24, &rows));
+        p.cars[1].state = PitState::Released;
+        p.cars[1].released_tick = Some(0);
+        let mut previous = rows;
+        previous[1].speed = 7.4;
+        p.prior_motion = Some((0, previous.to_vec()));
+        assert!(!p.lane_clear(0, 24, &rows));
+        rows[1].s = s - 95.0;
+        assert!(p.lane_clear(0, 24, &rows));
+        rows[1].s = s - 49.5;
+        rows[1].t = 5.0;
+        assert!(p.lane_clear(0, 24, &rows));
     }
 
     #[test]
