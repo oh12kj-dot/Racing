@@ -2051,9 +2051,11 @@ namespace RoadArt
                     {
                         // Taper the inboard point and drop the outboard heel.
                         // Its lower tangent flows into the vertical corner vent.
-                        const double Warp=.921*Out-(.141-.061*Sq(Out))*V;
-                        const double Level=.079+.187*Out-.038*Sq(Out);
-                        const double Span=.832+.252*Out+.128*Bell((Out-.36)/.481);
+                        const double Warp=.921*Out-(.168-.058*Sq(Out))*V;
+                        const double OuterShoulder=.37*Bell((Out-.54)/.47)*Ease((V+.24)/1.12);
+                        const double Level=.082-.153*Out-.051*Sq(Out)+OuterShoulder
+                            -.065*Ease((-Out-.44)/.48);
+                        const double Span=.833+.402*Out+.153*Bell((Out-.36)/.481);
                         return Tile(S*Warp,Level+V*Height*Span);
                     }
                     if(Type==Tail && Id==2)
@@ -2118,18 +2120,6 @@ namespace RoadArt
                         return Inside(FMesh::Round(FMath::Cos(A),LensPower)*R,
                             FMesh::Round(FMath::Sin(A),LensPower)*R,4.11+.36*Sq(R));
                     },Id==2?FColor(66,17,24,58):FColor(87,11,22,66),true);
-                    const auto Strip=[&](double U0,double V0,double U1,double V1,double R) {
-                        // The running light is a separate insert; brake only
-                        // brightens the rear channels, not the whole housing.
-                        for(int K=0;K<5;++K)
-                        {
-                            const auto Pt=[&](double T,double Depth) {
-                                return Inside(S*FMath::Lerp(U0,U1,T),FMath::Lerp(V0,V1,T),Depth);
-                            };
-                            M.Rod(Pt(K/5.,2.93),Pt((K+1)/5.,2.93),R,Ruby,8);
-                            Stop.Rod(Pt(K/5.,2.37),Pt((K+1)/5.,2.37),R*.89,Hot,8);
-                        }
-                    };
                     if(Id==2) for(double U:{-.58,0.,.58}) {
                         // Three moulded chevrons, one broad bevelled face
                         // each. Twin glowing tubes used to read as six lines.
@@ -2174,21 +2164,47 @@ namespace RoadArt
                         }
                     }
                     else {
-                        // A90: the long needle points in, not out. A separate
-                        // swept loop lives at the outer tip of the same lens.
-                        Strip(-.819,.09,-.199,.132,.64);
-                        const auto LightGuide=[&](int K,double H,double Depth) {
-                            const double T=2.*UE_DOUBLE_PI*K/44.;
-                            const double U=FMesh::Round(FMath::Cos(T),.623);
-                            const double V=FMesh::Round(FMath::Sin(T),.761);
-                            return Inside(S*(.292+H*(.511*U+.106*V)),
-                                -.035+H*(.416*V-.115*U),Depth);
+                        // The inner blade narrows toward the hatch. Leave a
+                        // visible gap between the blade and the outer guide.
+                        const auto Blade=[&](int J,int K,double Depth) {
+                            const double T=K/22.,Across=J/2.-1.;
+                            const double Edge=.022+.116*Ease(T/.24)*Ease((1.-T)/.14);
+                            return Inside(S*FMath::Lerp(-.875,-.212,T),
+                                FMath::Lerp(.041,.158,T)+Across*Edge,Depth);
                         };
-                        M.Patch(4,44,[&](int J,int K){
-                            const double R[]={1.,.97,.689,.661},Dp[]={3.44,2.64,2.64,3.47};
+                        M.Patch(5,23,[&](int J,int K){return Blade(J,K,2.93);},Ruby);
+                        Stop.Patch(5,23,[&](int J,int K){return Blade(J,K,2.37);},Hot);
+
+                        // Broad top, rounded outside heel and a swept lower
+                        // edge rising to the narrow end nearest the hatch.
+                        static const FVector2D Guide[]={
+                            {-.142,.575},{.124,.639},{.470,.628},{.664,.530},
+                            {.800,.205},{.876,-.370},{.819,-.608},
+                            {.569,-.610},{.305,-.427},{.072,-.173},{-.089,.155}
+                        };
+                        constexpr int SamplesPerSpan=6;
+                        constexpr int GuideCount=UE_ARRAY_COUNT(Guide);
+                        constexpr int Samples=GuideCount*SamplesPerSpan;
+                        const FVector2D Centre(.405,.051);
+                        const auto LightGuide=[&](int K,double Radius,double Depth) {
+                            if(S<0.) K=(Samples-K)%Samples;
+                            const int I=K/SamplesPerSpan;
+                            const FVector2D& P=Guide[I];
+                            const FVector2D& Q=Guide[(I+1)%GuideCount];
+                            const FVector2D Before=Guide[(I+GuideCount-1)%GuideCount];
+                            const FVector2D After=Guide[(I+2)%GuideCount];
+                            const FVector2D Rim=FMath::CubicInterp(P,.38*(Q-Before),Q,.38*(After-P),
+                                (K%SamplesPerSpan)/double(SamplesPerSpan));
+                            const FVector2D UV=FMath::Lerp(Centre,Rim,Radius);
+                            return Inside(S*UV.X,UV.Y,Depth);
+                        };
+                        M.Patch(4,Samples,[&](int J,int K){
+                            const double R[]={1.,.974,.557,.531},Dp[]={3.44,2.64,2.64,3.47};
                             return LightGuide(K,R[J],Dp[J]);
                         },Ruby,true);
-                        Stop.Patch(2,44,[&](int J,int K){return LightGuide(K,J?.93:.712,2.26);},Hot,true);
+                        Stop.Patch(2,Samples,[&](int J,int K){
+                            return LightGuide(K,J?.953:.574,2.26);
+                        },Hot,true);
                         const FVector Join=Aperture(.927*S,-.452);
                         M.Patch(7,35,[&](int J,int K){
                             const double T=K/34.,V=J/3.-1.;
@@ -3270,7 +3286,16 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
     }
     if(auto* Stop=Car.Stop.Get())
     {
-        const bool Lit=FMath::Lerp(A.Pedals[Index].brake,B.Pedals[Index].brake,Alpha)>.02;
+        static const bool bPhotoBrake=[]{
+            FString Garage;
+            FString Camera;
+            return FParse::Value(FCommandLine::Get(),TEXT("SimAppGarage="),Garage) &&
+                Garage.Equals(TEXT("road"),ESearchCase::IgnoreCase) &&
+                FParse::Value(FCommandLine::Get(),TEXT("SimAppGaragePhoto="),Camera) &&
+                FParse::Param(FCommandLine::Get(),TEXT("SimAppGaragePhotoBrake"));
+        }();
+        const bool Lit=(bPhotoBrake && Index==PhotoSubject) ||
+            FMath::Lerp(A.Pedals[Index].brake,B.Pedals[Index].brake,Alpha)>.02;
         if(Stop->IsVisible()!=Lit) Stop->SetVisibility(Lit);
     }
     const int32 Family=RoadSportRoster::FamilyBySlot(Index);
