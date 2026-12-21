@@ -301,7 +301,9 @@ pub struct World {
     /// Overtaking v3 S3 (`docs/overtaking-v3-s3.md`): the attach functions use the baked time-optimal
     /// lines. Default `false`.
     optimal_lines_enabled: bool,
-    conservative_gt3_dives: bool,
+    /// Set by every attach of the baked Aoyama route (GT3, ROAD and Formula fields alike):
+    /// the cars dive with the default limits, not the bonus baked for the legacy GT Proto A.
+    baked_dive_bonus_disabled: bool,
     // A planning margin only; tyre forces continue to use each actual spec.
     spectator_planning_grip: Option<f64>,
     pressure_hold_enabled: bool,
@@ -469,7 +471,7 @@ impl World {
             combined_slip: CombinedSlip::Scaled,
             line_tracking_enabled: false,
             optimal_lines_enabled: false,
-            conservative_gt3_dives: false,
+            baked_dive_bonus_disabled: false,
             spectator_planning_grip: None,
             pressure_hold_enabled: true,
             tyre_skill_enabled: true,
@@ -620,6 +622,13 @@ impl World {
     /// Attach the accepted Aoyama route, with separately calculated speed profiles and
     /// conservative measured-limit policy (1.0) for the new spectator field.
     pub fn attach_spectator_gt3_lines(&mut self, specs: &[VehicleParams], step_m: f64) -> Result<(), String> {
+        self.attach_baked_route_lines(specs, step_m)
+    }
+
+    /// The baked Aoyama route geometry (GT Proto A's baked line, `variant_params(0)`) with each
+    /// spec's own speed profile, for every spectator class (GT3, and through
+    /// [`World::attach_reserved_lines`] ROAD and Formula). Disables the legacy baked dive bonus.
+    fn attach_baked_route_lines(&mut self, specs: &[VehicleParams], step_m: f64) -> Result<(), String> {
         let reference = crate::variants::variant_params(0);
         let mut lines = specs.iter().map(|p| RacingLine::from_baked_geometry(&self.track, &reference, p, step_m)
             .map(|line| line.with_surface_condition(&self.track, p, self.surface_condition)))
@@ -629,7 +638,7 @@ impl World {
         for (p, line) in specs.iter().skip(1).zip(lines) {
             self.attach_spec_racing_line(&p.name, line);
         }
-        self.conservative_gt3_dives = true;
+        self.baked_dive_bonus_disabled = true;
         Ok(())
     }
 
@@ -656,7 +665,7 @@ impl World {
         // consistent. Do not change the cars' real grip or engine maps.
         let mut cautious = specs.to_vec();
         for spec in &mut cautious { spec.tyre.mu0 *= grip; }
-        self.attach_spectator_gt3_lines(&cautious, step_m)?;
+        self.attach_baked_route_lines(&cautious, step_m)?;
         self.spectator_planning_grip = Some(grip);
         Ok(())
     }
@@ -1045,7 +1054,7 @@ impl World {
     /// A car without an entry (a hash mismatch) is recorded in [`World::dive_limit_errors`] and dives with
     /// 1.00 in every zone.
     fn install_dive_limits(&mut self, i: usize) {
-        if self.conservative_gt3_dives {
+        if self.baked_dive_bonus_disabled {
             // Do not use the legacy model's baked bonus on a car with different brakes.
             if let Some(Some(driver)) = self.drivers.get_mut(i) {
                 driver.set_dive_limits(sim_driver::DiveLimits::default());
