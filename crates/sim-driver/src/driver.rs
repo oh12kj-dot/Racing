@@ -1593,6 +1593,24 @@ impl Driver {
                     clear
                 }
             };
+            // Read-only research sampling; never applies the preferred route.
+            if paired_start && self.centre_grid && view_fresh && view.is_complete()
+                && (clear || obs.sim_tick % 3 == 0)
+                && obs.track.signed_delta_s(0.0, s_p) >= 280.0
+            {
+                let hypothetical = self.planner.launch_lane_choices(obs.track, s_p, v, self.model.reaction_time, envelope);
+                if let Some((held, merged)) = hypothetical {
+                    let score = crate::launch_lanes::compare_launch_lanes(
+                        obs, &view, &perceived, held, merged, law.desired_gap(v),
+                    );
+                    eprintln!("GRIDSHADOW,{},{},{:.5},{:.5},{},{},{},{},{:.5},{:.5}",
+                        obs.sim_tick, obs.ego_id + 1, s_p, v, u8::from(clear),
+                        u8::from(intent.avoidance.is_some()), u8::from(any_hazard),
+                        u8::from(interaction.v_safe < v),
+                        score.map_or(-1.0, |x| x.0), score.map_or(-1.0, |x| x.1),
+                    );
+                }
+            }
             self.planner.set_lane_gap_clear(clear);
             // The yield range is latched off once passed (the wrapped distance would restart it
             // after half a lap).
