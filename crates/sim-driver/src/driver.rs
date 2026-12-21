@@ -1213,6 +1213,14 @@ impl Driver {
             &law,
             &hazard_ctx,
         );
+        if self.centre_grid && obs.sim_tick % 3 == 0 && (250.0..=430.0).contains(&s_p) {
+            static TRACING: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            if *TRACING.get_or_init(|| std::env::var_os("RACING_TRACE_GRID_HAZARD").is_some()) {
+                self.decision.diagnose_grid_hazard(
+                    obs.sim_tick, obs.ego_id, &self.model, &perceived, &view, &interaction, &hazard_ctx,
+                );
+            }
+        }
         // Flagged cars near the ego (docs/stopped-car-on-track.md 4.4, A1.2): the approach cap
         // behind a hazard the ego is not passing by eye, the yellow cap and no racing in the
         // yellow zone. `None` without a flag in the observation.
