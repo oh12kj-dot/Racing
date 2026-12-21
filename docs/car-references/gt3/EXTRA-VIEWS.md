@@ -16,15 +16,15 @@
 
 ## 集計
 
-| 車種 | 斜め前 | 斜め後ろ | 高い位置から | 真上 | 細部 | 角度未確認 | 使わない |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| GT Ridge（実車の基準：BMW M4 GT3 EVO） | 0 | 1 | 1 | 0 | 3 | 3 | 0 |
-| GT Flare（実車の基準：Porsche 911 GT3 R（992）2026年モデル） | 1 | 2 | 0 | 0 | 1 | 2 | 0 |
-| GT Crest（実車の基準：Mercedes-AMG GT3 EVO） | 0 | 0 | 0 | 0 | 1 | 3 | 2 |
-| GT Mesa（実車の基準：Ford Mustang GT3 EVO） | 2 | 0 | 0 | 0 | 0 | 3 | 0 |
-| GT Ion（実車の基準：Lamborghini Huracán GT3 EVO2） | 1 | 2 | 1 | 1 | 1 | 0 | 1 |
+| 車種 | 斜め前 | 斜め後ろ | 高い位置から | 真上 | 真横（追加） | 細部 | 角度未確認 | 使わない |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| BMW M4 GT3 EVO（旧名 GT Ridge） | 0 | 1 | 1 | 0 | 0 | 3 | 3 | 0 |
+| Porsche 911 GT3 R（992、2026年モデル。旧名 GT Flare） | 1 | 2 | 0 | 0 | 0 | 1 | 2 | 0 |
+| Mercedes-AMG GT3 EVO（旧名 GT Crest） | 0 | 0 | 0 | 0 | 0 | 1 | 3 | 2 |
+| Ford Mustang GT3 EVO（旧名 GT Mesa） | 3 | 2 | 0 | 0 | 1 | 0 | 2 | 0 |
+| Lamborghini Huracán GT3 EVO2（旧名 GT Ion） | 1 | 2 | 1 | 1 | 0 | 1 | 0 | 1 |
 
-## GT Ridge（実車の基準：BMW M4 GT3 EVO）
+## BMW M4 GT3 EVO（旧名 GT Ridge）
 
 | id | 種類 | 用途 | 車・撮影 | 一致 | 違い | 確認 | 出典 | ファイル | 注意 |
 |---|---|---|---|---|---|---|---|---|---|
@@ -37,7 +37,7 @@
 | ridge_x07 | 角度未確認 | presence | M4 GT3 EVO | 未確認 | — | ファイル名と説明のみ | [BMW M 公式サイト](https://www.bmw-m.com/en/fastlane/motorsport/race-cars/bmw-m4-gt3-evo.html) | 2025/bmw-m4-gt3-evo-hd-14-2.jpg / 2025/bmw-m4-gt3-evo-hd-15-2.jpg / bmw-m4-gt3-evo-hd-09.jpg | 3枚。角度と中身は開いて確かめる。 |
 | ridge_x08 | 角度未確認 | pose_holdout、seam_paint_3d | #96 Turner Motorsport BMW M4 GT3 EVO（2026年1月、デイトナのテスト） | 未確認 | — | ファイル名と説明のみ | [motorsport.com「2026 The Roar Before the 24 – Friday」写真ギャラリー（IMSA、2026年1月）](https://www.motorsport.com/imsa/galleries/2026-the-roar-before-the-24-friday/11218/) | 96-turner-motorsport-bmw-m4-gt.webp | ギャラリーの写真 13/41。走行中の写真なので車高・姿勢が静止時と違う。チームのリバリーはモデルに入れない。 |
 
-## GT Flare（実車の基準：Porsche 911 GT3 R（992）2026年モデル）
+## Porsche 911 GT3 R（992、2026年モデル。旧名 GT Flare）
 
 | id | 種類 | 用途 | 車・撮影 | 一致 | 違い | 確認 | 出典 | ファイル | 注意 |
 |---|---|---|---|---|---|---|---|---|---|
@@ -48,7 +48,7 @@
 | flare_x05 | 角度未確認 | presence | 911 GT3 R MY26 の開発車（2025年、走行中） | ほぼ一致（違いあり） | 開発車。量産の MY26 と違う部品があるかもしれない。違いが確かめられない部位には使わない。 | ファイル名と説明のみ | [ポルシェ ニュースルーム（MY26 発表記事）](https://newsroom.porsche.com/en_PME/2025/motorsports/porsche-the-new-911-gt3-r-model-year-2026-customer-race-car-40262.html) | id 322139 / id 322140 | 2枚。 |
 | flare_x06 | 角度未確認 | pose_holdout、seam_paint_3d | #77 AO Racing・#912 Manthey 1st Phorm の 911 GT3 R（2026年1月、デイトナのテスト） | 未確認 | — | ファイル名と説明のみ | [motorsport.com「2026 The Roar Before the 24 – Friday」写真ギャラリー（IMSA、2026年1月）](https://www.motorsport.com/imsa/galleries/2026-the-roar-before-the-24-friday/11218/) | 77-ao-racing-porsche-911-nick-.webp / 912-manthey-1st-phorm-porsche-.webp | 写真 1/41・7/41。前フェンダーのルーバーがあれば MY26 仕様。走行中なので姿勢が静止時と違う。チームのリバリーはモデルに入れない。 |
 
-## GT Crest（実車の基準：Mercedes-AMG GT3 EVO）
+## Mercedes-AMG GT3 EVO（旧名 GT Crest）
 
 | id | 種類 | 用途 | 車・撮影 | 一致 | 違い | 確認 | 出典 | ファイル | 注意 |
 |---|---|---|---|---|---|---|---|---|---|
@@ -59,17 +59,20 @@
 | crest_x05 | 角度未確認 | pose_holdout、seam_paint_3d | Korthoff Preston の AMG GT3 EVO（2023年プチ・ル・マン） | 未確認 | — | ファイル名と説明のみ | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Korthoff_Preston_Motorsports's_Mercedes-AMG_GT3_Evo_during_the_2023_Petit_Le_Mans.jpg) | Korthoff Preston Motorsports's Mercedes-AMG GT3 Evo during the 2023 Petit Le Mans.jpg | 検索結果のファイル名だけ。角度は開いて確かめる。 |
 | crest_x06 | 角度未確認 | pose_holdout、seam_paint_3d | AKKodis ASP #88 AMG GT3 EVO（2022年スパ） | 未確認 | — | ファイル名と説明のみ | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:AKKodisAMG88Spa2022.jpg) | AKKodisAMG88Spa2022.jpg | 検索結果のファイル名だけ。 |
 
-## GT Mesa（実車の基準：Ford Mustang GT3 EVO）
+## Ford Mustang GT3 EVO（旧名 GT Mesa）
 
 | id | 種類 | 用途 | 車・撮影 | 一致 | 違い | 確認 | 出典 | ファイル | 注意 |
 |---|---|---|---|---|---|---|---|---|---|
 | mesa_x01 | 斜め前 | pose_holdout、seam_paint_3d | Mustang GT3 EVO の開発車（風洞、白い無塗装の車、5000×2816） | ほぼ一致（違いあり） | 開発中の車。量産の EVO とダイブプレーンの形が違う可能性がある。 | 目視確認 | [Ford「An Evolutionary Step for the Mustang GT3」](https://www.fromtheroad.ford.com/us/en/articles/2025/an-evolutionary-step-for-the-mustang-gt3) | mustang_gt3_evolution_4.jpg | 前バンパー、ボンネットの排気口、ドアの継ぎ目が無地で見える。車高は風洞の設定。 |
 | mesa_x02 | 角度未確認 | presence | Mustang GT3 EVO（記事のブレーキの節の写真） | 未確認 | — | ファイル名と説明のみ | [Ford「An Evolutionary Step for the Mustang GT3」](https://www.fromtheroad.ford.com/us/en/articles/2025/an-evolutionary-step-for-the-mustang-gt3) | mustang_gt3_evolution_1.jpg | — |
 | mesa_x03 | 斜め前 | pose_holdout、seam_paint_3d | Mustang GT3 の発表車（2023年6月、FP リバリー、3200×1800） | ほぼ一致（違いあり） | 初期型（EVO ではない）。前バンパー下のダイブプレーン、スプリッター、ディフューザーには使わない。2023年の発表車は2024年のレース車と細部が違う可能性もある。 | 目視確認 | [evo「Ford Mustang GT3 revealed – pictures」（2023年6月10日）](https://www.evo.co.uk/ford/mustang/205949/ford-mustang-gt3-revealed-pictures) | Ford Mustang GT3 June 23-2.jpg | 車体の継ぎ目、ライト、ボンネットの排気口、サイドシルの比率に使える。 |
-| mesa_x04 | 角度未確認 | presence | Mustang GT3 の発表車（2023年6月） | ほぼ一致（違いあり） | 初期型。上と同じ。 | ファイル名と説明のみ | [evo「Ford Mustang GT3 revealed – pictures」](https://www.evo.co.uk/ford/mustang/205949/ford-mustang-gt3-revealed-pictures) | Ford Mustang GT3 June 23-3〜23-11.jpg、live〜live-8.jpg（計17枚） | 角度は開いて確かめる。真横・真後ろに近いものがあれば、初期型と違わない部位の追加写真にする。 |
-| mesa_x05 | 角度未確認 | pose_holdout、seam_paint_3d | #65 Ford Multimatic・#66 Gradient Racing の Mustang GT3（2026年1月、デイトナのテスト） | 未確認 | — | ファイル名と説明のみ | [motorsport.com「2026 The Roar Before the 24 – Friday」写真ギャラリー（IMSA、2026年1月）](https://www.motorsport.com/imsa/galleries/2026-the-roar-before-the-24-friday/11218/) | 65-ford-multimatic-motorsports.webp / 66-gradient-racing-ford-mustan.webp | 写真 2/41・20/41。2段のダイブプレーンがあれば EVO。 |
+| mesa_x04 | 角度未確認 | presence | Mustang GT3 の発表車（2023年6月） | ほぼ一致（違いあり） | 初期型。上と同じ。 | ファイル名と説明のみ | [evo「Ford Mustang GT3 revealed – pictures」](https://www.evo.co.uk/ford/mustang/205949/ford-mustang-gt3-revealed-pictures) | Ford Mustang GT3 June 23-3〜23-11.jpg（23-6 を除く）、live〜live-8.jpg（計16枚） | 角度は開いて確かめる。真横・真後ろに近いものがあれば、初期型と違わない部位の追加写真にする。 |
+| mesa_x05 | 真横（追加） | seam_paint_3d、presence | #66 Gradient Racing の Mustang GT3 EVO（2026年1月、デイトナのテスト、走行中） | 一致 | — | 目視確認 | [motorsport.com「2026 The Roar Before the 24 – Friday」写真ギャラリー（IMSA、2026年1月）](https://www.motorsport.com/imsa/galleries/2026-the-roar-before-the-24-friday/11218/) | 66-gradient-racing-ford-mustan.webp | 写真 20/41。ほぼ真横の流し撮り（右向き）。走行中で車高が静止時と違うので、輪郭の基準にはしない。チームのリバリーはモデルに入れない。 |
+| mesa_x06 | 斜め後ろ | pose_holdout、seam_paint_3d | #65 Ford Multimatic の Mustang GT3 EVO（2026年1月、デイトナのテスト、走行中、夕方の逆光） | 一致 | — | 目視確認 | [motorsport.com「2026 The Roar Before the 24 – Friday」写真ギャラリー（IMSA、2026年1月）](https://www.motorsport.com/imsa/galleries/2026-the-roar-before-the-24-friday/11218/) | 65-ford-multimatic-motorsports.webp | 写真 2/41。斜め後ろ（左側）。テールランプ、ウイング、ディフューザー。 |
+| mesa_x07 | 斜め前 | seam_paint_3d、presence | 初期型 Mustang GT3 #55（2024年1月、デイトナ、静止、3200×1800） | ほぼ一致（違いあり） | 初期型。前バンパーのダイブプレーンがない。スプリッター・ディフューザーにも使わない。 | 目視確認 | [evo「Ford Mustang GT3 at Daytona – pictures」（2024年1月23日）](https://www.evo.co.uk/ford/mustang/206462/ford-mustang-gt3-at-daytona-pictures) | Ford Mustang GT3 at Daytona-3.jpg | 低い位置からの斜め前。濡れた路面の映り込みに注意。 |
+| mesa_x08 | 斜め後ろ | seam_paint_3d、presence | Mustang GT3 の発表車（2023年6月、FP リバリー、走行中） | ほぼ一致（違いあり） | 初期型。ディフューザーには使わない。 | 目視確認 | [evo「Ford Mustang GT3 revealed – pictures」（2023年6月10日）](https://www.evo.co.uk/ford/mustang/205949/ford-mustang-gt3-revealed-pictures) | Ford Mustang GT3 June 23-6.jpg | 斜め後ろ（左側）。テールランプ、ウイングの支柱、サイドの排気。 |
 
-## GT Ion（実車の基準：Lamborghini Huracán GT3 EVO2）
+## Lamborghini Huracán GT3 EVO2（旧名 GT Ion）
 
 | id | 種類 | 用途 | 車・撮影 | 一致 | 違い | 確認 | 出典 | ファイル | 注意 |
 |---|---|---|---|---|---|---|---|---|---|

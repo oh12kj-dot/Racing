@@ -1,8 +1,8 @@
 {
  "schema": "car-references-gt3/v1",
  "updated": "2026-12-21",
- "scope": "Racing の観戦用 GT3 クラスの架空5車種（Crest・Flare・Ridge・Mesa・Ion）。ロードカー（docs/car-references/references.json）とは別。",
- "fictional_note": "5車種は架空の車名・リバリーで、形だけを実車に合わせる（DECISIONS.md の IP Policy）。実在チームのリバリー配色・スポンサーロゴ・車名の文字・ゼッケンはモデルに入れない。",
+ "scope": "Racing の観戦用 GT3 クラスの5車種（内部の id は crest・flare・ridge・mesa・ion）。ロードカー（docs/car-references/references.json）とは別。",
+ "naming_note": "2026-12-21 の KJ の指示で、5車種の名前を実車名（display_name）にし、メーカーのロゴ・エンブレムがある車はモデルに付ける（badges が写真で確かめた位置）。リバリーとゼッケンは今のゲームのまま。実在チームの名前・リバリー配色・スポンサーロゴは入れない。実車の名称やロゴは、配布するときにメーカーの許諾が要る場合がある。内部の id（crest・flare・ridge・mesa・ion）はコードと検査が使っているので変えない。",
  "classes": {
   "outline": "輪郭の基準に使える：正対・真横・真後ろでゆがみが少なく、車の端が切れておらず、望遠〜標準レンズ相当、目標の仕様（世代・Evo・年）と同じ実写。形（シルエット）合わせに使ってよい。",
   "detail": "細部確認だけ：角度・レンズ・仕様の違いなどで輪郭の基準にはならない。部品の有無・配置の確認にだけ使う。形の合否判定には使わない。",
@@ -14,11 +14,12 @@
   "detail": 0,
   "unusable": 0,
   "missing": 9,
-  "extra_views": 32,
-  "extra_views_checked_by_eye": 10,
+  "extra_views": 35,
+  "extra_views_checked_by_eye": 14,
   "extra_views_unusable": 3
  },
  "pilot_car": "ridge",
+ "mesa_decision": "Mesa を EVO（2026年）と初期型（2024〜2025年）のどちらに合わせるかは KJ が写真を見て決める。決まるまで Mesa は作り直さない。",
  "pilot_reason": "正面と真横の輪郭の基準がメーカーのスタジオ写真で、全長・全幅・全高・ホイールベースの公式値がそろっている。高い位置からの斜め後ろもある。",
  "images_in_repo": false,
  "images_note": "写真は著作権があるのでリポジトリに入れない。source_url（または page_url の locator）の写真を、local_file（target/ 以下、git 管理外）に保存して使う。ポルシェの写真は thumbnail.cgi の w と h を大きくしたいちばん大きい版を、motorsport.com の写真は s1100 より大きい版があればそれを選ぶ。",
@@ -51,7 +52,18 @@
  "cars": [
   {
    "id": "ridge",
-   "name": "GT Ridge（実車の基準：BMW M4 GT3 EVO）",
+   "name": "BMW M4 GT3 EVO（旧名 GT Ridge）",
+   "display_name": "BMW M4 GT3 EVO",
+   "badges": [
+    {
+     "part": "前のBMWの丸いエンブレム（ボンネット先端）",
+     "seen": "公式の正面写真 hd-03-2"
+    },
+    {
+     "part": "後ろのBMWのエンブレムと「M4 GT3」の文字（トランク）",
+     "seen": "公式のテールランプの写真 hd-04-2"
+    }
+   ],
    "game_name": "GT Ridge",
    "spec_file": "assets/vehicles/gt3_ridge.spec.json",
    "target_spec": "BMW M4 GT3 EVO（G82 ベース。2024年5月29日発表、2025年シーズンからの仕様）。旧 M4 GT3（2021年発表）と混ぜない。",
@@ -270,7 +282,18 @@
   },
   {
    "id": "flare",
-   "name": "GT Flare（実車の基準：Porsche 911 GT3 R（992）2026年モデル）",
+   "name": "Porsche 911 GT3 R（992、2026年モデル。旧名 GT Flare）",
+   "display_name": "Porsche 911 GT3 R",
+   "badges": [
+    {
+     "part": "前のポルシェのクレスト（ボンネット先端の中央）",
+     "seen": "公式の正面写真 id 322133"
+    },
+    {
+     "part": "後ろの「GT3 R」の文字（後ろのパネル）",
+     "seen": "公式の斜め後ろの写真 id 322130"
+    }
+   ],
    "game_name": "GT Flare",
    "spec_file": "assets/vehicles/gt3_flare.spec.json",
    "target_spec": "Porsche 911 GT3 R（992 世代）モデルイヤー 2026（2025年8月8日発表、2026年シーズンから）。2023〜2025年の 992 GT3 R とは前フェンダー上のルーバーなどが違う。",
@@ -446,7 +469,18 @@
   },
   {
    "id": "crest",
-   "name": "GT Crest（実車の基準：Mercedes-AMG GT3 EVO）",
+   "name": "Mercedes-AMG GT3 EVO（旧名 GT Crest）",
+   "display_name": "Mercedes-AMG GT3 EVO",
+   "badges": [
+    {
+     "part": "グリル中央のメルセデスのスリーポインテッドスター",
+     "seen": "未確認（実写がまだない。位置は実写で確かめる）"
+    },
+    {
+     "part": "後ろの「AMG」の文字",
+     "seen": "未確認"
+    }
+   ],
    "game_name": "GT Crest",
    "spec_file": "assets/vehicles/gt3_crest.spec.json",
    "target_spec": "Mercedes-AMG GT3（2019年6月発表・2020年シーズンからの2代目、通称 GT3 EVO。シャシー番号 190 19 xxx 以降）。2016年の初代 GT3 と、2026年3月に発表された次の GT3（GT Black Series ベース、2027年はまだホモロゲーションされない）とは混ぜない。",
@@ -613,7 +647,14 @@
   },
   {
    "id": "mesa",
-   "name": "GT Mesa（実車の基準：Ford Mustang GT3 EVO）",
+   "name": "Ford Mustang GT3 EVO（旧名 GT Mesa）",
+   "display_name": "Ford Mustang GT3（EVO にするなら Ford Mustang GT3 EVO）",
+   "badges": [
+    {
+     "part": "グリルのランニングホース（ポニー）のエンブレムと「GT3」の文字",
+     "seen": "2023年の発表車の写真（evo の June 23-2）"
+    }
+   ],
    "game_name": "GT Mesa",
    "spec_file": "assets/vehicles/gt3_mesa.spec.json",
    "target_spec": "Ford Mustang GT3 EVO（S650 ベース。2025年11月のデイトナの IMSA 公式テストで初登場、2026年1月のデイトナ24時間でレースデビュー）。2024〜2025年の初期型とは、前バンパーの2段のダイブプレーン、スプリッター、ディフューザーが違う。",
@@ -729,7 +770,7 @@
      ],
      "source": "evo「Ford Mustang GT3 revealed – pictures」",
      "page_url": "https://www.evo.co.uk/ford/mustang/205949/ford-mustang-gt3-revealed-pictures",
-     "file": "Ford Mustang GT3 June 23-3〜23-11.jpg、live〜live-8.jpg（計17枚）",
+     "file": "Ford Mustang GT3 June 23-3〜23-11.jpg（23-6 を除く）、live〜live-8.jpg（計16枚）",
      "url": "https://images.evo.co.uk/evo/2023/06/Ford%20Mustang%20GT3%20June%2023-3.jpg",
      "vehicle": "Mustang GT3 の発表車（2023年6月）",
      "match": "ほぼ一致（違いあり）",
@@ -741,30 +782,98 @@
      "local_file": "target/car-references/gt3/mesa/extra/mesa_x04.jpg"
     },
     {
-     "kind": "unknown",
+     "kind": "side_extra",
+     "use": [
+      "seam_paint_3d",
+      "presence"
+     ],
+     "source": "motorsport.com「2026 The Roar Before the 24 – Friday」写真ギャラリー（IMSA、2026年1月）",
+     "page_url": "https://www.motorsport.com/imsa/galleries/2026-the-roar-before-the-24-friday/11218/",
+     "file": "66-gradient-racing-ford-mustan.webp",
+     "url": "https://cdn-1.motorsport.com/images/mgl/6b8jmWE2/s1100/66-gradient-racing-ford-mustan.webp",
+     "vehicle": "#66 Gradient Racing の Mustang GT3 EVO（2026年1月、デイトナのテスト、走行中）",
+     "match": "一致",
+     "differences": "",
+     "checked": "目視確認",
+     "note": "写真 20/41。ほぼ真横の流し撮り（右向き）。走行中で車高が静止時と違うので、輪郭の基準にはしない。チームのリバリーはモデルに入れない。",
+     "id": "mesa_x05",
+     "kind_ja": "真横（追加）",
+     "local_file": "target/car-references/gt3/mesa/extra/mesa_x05.jpg"
+    },
+    {
+     "kind": "rear_three_quarter",
      "use": [
       "pose_holdout",
       "seam_paint_3d"
      ],
      "source": "motorsport.com「2026 The Roar Before the 24 – Friday」写真ギャラリー（IMSA、2026年1月）",
      "page_url": "https://www.motorsport.com/imsa/galleries/2026-the-roar-before-the-24-friday/11218/",
-     "file": "65-ford-multimatic-motorsports.webp / 66-gradient-racing-ford-mustan.webp",
+     "file": "65-ford-multimatic-motorsports.webp",
      "url": "https://cdn-1.motorsport.com/images/mgl/YXyp8o56/s1100/65-ford-multimatic-motorsports.webp",
-     "vehicle": "#65 Ford Multimatic・#66 Gradient Racing の Mustang GT3（2026年1月、デイトナのテスト）",
-     "match": "未確認",
+     "vehicle": "#65 Ford Multimatic の Mustang GT3 EVO（2026年1月、デイトナのテスト、走行中、夕方の逆光）",
+     "match": "一致",
      "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "写真 2/41・20/41。2段のダイブプレーンがあれば EVO。",
-     "id": "mesa_x05",
-     "kind_ja": "角度未確認",
-     "local_file": "target/car-references/gt3/mesa/extra/mesa_x05.jpg"
+     "checked": "目視確認",
+     "note": "写真 2/41。斜め後ろ（左側）。テールランプ、ウイング、ディフューザー。",
+     "id": "mesa_x06",
+     "kind_ja": "斜め後ろ",
+     "local_file": "target/car-references/gt3/mesa/extra/mesa_x06.jpg"
+    },
+    {
+     "kind": "front_three_quarter",
+     "use": [
+      "seam_paint_3d",
+      "presence"
+     ],
+     "source": "evo「Ford Mustang GT3 at Daytona – pictures」（2024年1月23日）",
+     "page_url": "https://www.evo.co.uk/ford/mustang/206462/ford-mustang-gt3-at-daytona-pictures",
+     "file": "Ford Mustang GT3 at Daytona-3.jpg",
+     "url": "https://images.evo.co.uk/evo/2024/1/Ford%20Mustang%20GT3%20at%20Daytona-3.jpg",
+     "vehicle": "初期型 Mustang GT3 #55（2024年1月、デイトナ、静止、3200×1800）",
+     "match": "ほぼ一致（違いあり）",
+     "differences": "初期型。前バンパーのダイブプレーンがない。スプリッター・ディフューザーにも使わない。",
+     "checked": "目視確認",
+     "note": "低い位置からの斜め前。濡れた路面の映り込みに注意。",
+     "id": "mesa_x07",
+     "kind_ja": "斜め前",
+     "local_file": "target/car-references/gt3/mesa/extra/mesa_x07.jpg"
+    },
+    {
+     "kind": "rear_three_quarter",
+     "use": [
+      "seam_paint_3d",
+      "presence"
+     ],
+     "source": "evo「Ford Mustang GT3 revealed – pictures」（2023年6月10日）",
+     "page_url": "https://www.evo.co.uk/ford/mustang/205949/ford-mustang-gt3-revealed-pictures",
+     "file": "Ford Mustang GT3 June 23-6.jpg",
+     "url": "https://images.evo.co.uk/evo/2023/06/Ford%20Mustang%20GT3%20June%2023-6.jpg",
+     "vehicle": "Mustang GT3 の発表車（2023年6月、FP リバリー、走行中）",
+     "match": "ほぼ一致（違いあり）",
+     "differences": "初期型。ディフューザーには使わない。",
+     "checked": "目視確認",
+     "note": "斜め後ろ（左側）。テールランプ、ウイングの支柱、サイドの排気。",
+     "id": "mesa_x08",
+     "kind_ja": "斜め後ろ",
+     "local_file": "target/car-references/gt3/mesa/extra/mesa_x08.jpg"
     }
    ],
    "target_short": "Ford Mustang GT3 EVO（2026年から）"
   },
   {
    "id": "ion",
-   "name": "GT Ion（実車の基準：Lamborghini Huracán GT3 EVO2）",
+   "name": "Lamborghini Huracán GT3 EVO2（旧名 GT Ion）",
+   "display_name": "Lamborghini Huracán GT3 EVO2",
+   "badges": [
+    {
+     "part": "前のランボルギーニの盾形エンブレム（ボンネット先端）",
+     "seen": "高い位置からの斜め前の写真 Studio (11)"
+    },
+    {
+     "part": "後ろの「Lamborghini」の文字",
+     "seen": "斜め後ろの写真 Studio (10)"
+    }
+   ],
    "game_name": "GT Ion",
    "spec_file": "assets/vehicles/gt3_ion.spec.json",
    "target_spec": "Lamborghini Huracán GT3 EVO2（2022年4月発表、2023年シーズンから。市販の Huracán STO 由来の外形）。Huracán GT3 EVO（2019年）と、後継の Temerario GT3 とは混ぜない。",

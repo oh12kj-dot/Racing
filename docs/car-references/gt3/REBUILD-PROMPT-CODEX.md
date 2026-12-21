@@ -11,25 +11,25 @@ Claude Code 版との違い（ロードカーの Codex 版と同じ）：
 ## 渡し方
 1. KJPC の Racing の作業ツリーで、ブランチ car-references-gt3-2026-12-21 を取り込む（`git fetch origin car-references-gt3-2026-12-21` のあと、そのブランチを checkout するか、作業用ブランチを切る）。このブランチにはロードカーの資料（car-references-2026-12-20）も入っている。描画のビルド（UE と Blender）と確かめは KJPC でしかできないので、Codex は KJPC 上（Codex CLI か Codex のデスクトップアプリ）で、この作業ツリーを開いて動かす。写真を足すために web を見られる設定にしておく。
 2. 下の「プロンプト」の節の中身を、Codex の最初のメッセージとしてそのまま貼る。
-3. Codex が Design Contract を書いて止まったら、中身を読んで OK か直してほしい点を返す。Mesa を EVO（2026年）と初期型（2024〜2025年）のどちらに合わせるかも、このとき返す。Ridge 1台が終わったら、また止まって報告するので、続けるかどうかを返す。
+3. Codex が Design Contract を書いて止まったら、中身を読んで OK か直してほしい点を返す。Mesa を EVO（2026年）と初期型（2024〜2025年）のどちらに合わせるかが決まっていれば、このとき伝える。Ridge 1台が終わったら、また止まって報告するので、続けるかどうかを返す。
 
 ## プロンプト
 
 ```text
-Racing リポジトリ（github.com/oh12kj-dot/Racing）のGT3 クラスの架空5車種（Crest・Flare・Ridge・Mesa・Ion）の3Dモデルを、実車の参照写真から測った値に合わせて作り直してください。車名・リバリー・ゼッケンは架空のまま、形だけを実車に合わせます。外形（シルエット）だけでなく、パネルの継ぎ目、材質の分かれ目（カーボンの地と塗装面など）、ライト・グリル・吸気口・排気口、リアウイング・ディフューザー・カナード・ワイドフェンダーなどの空力部品の位置と形も、写真から測りながら合わせます。
+Racing リポジトリ（github.com/oh12kj-dot/Racing）のGT3 クラスの5車種（内部の id は crest・flare・ridge・mesa・ion。いまは GT Crest などの架空の名前）の3Dモデルを、実車の参照写真から測った値に合わせて作り直してください。名前は実車名に変え、メーカーのロゴ・エンブレム・車名の文字が実車にある車は、その位置に付けます。リバリーとゼッケンは今のゲームのままです。外形（シルエット）だけでなく、パネルの継ぎ目、材質の分かれ目（カーボンの地と塗装面など）、ライト・グリル・吸気口・排気口、リアウイング・ディフューザー・カナード・ワイドフェンダーなどの空力部品の位置と形も、写真から測りながら合わせます。
 
-各車の実車の基準（docs/car-references/gt3/references.json の target_spec）：
-- Ridge：BMW M4 GT3 EVO（2024年発表、2025年から）
-- Flare：Porsche 911 GT3 R（992）モデルイヤー2026
-- Crest：Mercedes-AMG GT3 EVO（2019年発表、2020年からの2代目）
-- Mesa：Ford Mustang GT3 EVO（2026年から）
-- Ion：Lamborghini Huracán GT3 EVO2（2022年発表、2023年から）
+各車の実車の基準（docs/car-references/gt3/references.json の target_spec）と表示名（display_name）：
+- ridge：BMW M4 GT3 EVO（2024年発表、2025年から）。表示名「BMW M4 GT3 EVO」
+- flare：Porsche 911 GT3 R（992）モデルイヤー2026。表示名「Porsche 911 GT3 R」
+- crest：Mercedes-AMG GT3 EVO（2019年発表、2020年からの2代目）。表示名「Mercedes-AMG GT3 EVO」
+- mesa：Ford Mustang GT3。EVO（2026年から）か初期型（2024〜2025年）かはユーザーが決める。表示名「Ford Mustang GT3」（EVO なら「Ford Mustang GT3 EVO」）
+- ion：Lamborghini Huracán GT3 EVO2（2022年発表、2023年から）。表示名「Lamborghini Huracán GT3 EVO2」
 
-まず Ridge（id: ridge）1台だけを、下の「1台ごとの手順」の最後まで仕上げてください。仕上がったら、残り4台に進む前に一度止まって報告してください。これはユーザー（KJ）の指示なので、CLAUDE.md の「次の明確な作業へ自動で進む」より優先します。報告を見たユーザーが続けるよう言ったら、Flare、Crest、Mesa、Ion の順に1台ずつ進めてください。
+まず Ridge（id: ridge）1台だけを、下の「1台ごとの手順」の最後まで仕上げてください。仕上がったら、残り4台に進む前に一度止まって報告してください。これはユーザー（KJ）の指示なので、CLAUDE.md の「次の明確な作業へ自動で進む」より優先します。報告を見たユーザーが続けるよう言ったら、Flare、Crest、Ion、Mesa の順に1台ずつ進めてください。Mesa は、ユーザーが EVO と初期型のどちらにするか決めるまで作り直しません（写真の保存と測定は先に進めてよい）。
 
 ## 最初に読むもの
 1. CLAUDE.md と HANDOFF.md。このリポジトリには AGENTS.md がないので、CLAUDE.md をこの作業の規則として読み、守る。凍結範囲、CRITICAL の不変条件（5節）、テスト、stop rule（4節）、環境の落とし穴（py を使う、clean_workspaces の確認など）は、このプロンプトより優先する。ただし CLAUDE.md の Opus と Sonnet の役割分担（2節・3節の Opus の設計判断・Opus audit、Sonnet の実装）は、Codex には当てはまらないので、下の「Codex での読み替え」に従う。CLAUDE.md が参照するグローバル規則（~/.claude/CLAUDE.md）は読めなくてよい。
-2. DECISIONS.md の IP Policy（実在チーム名・スポンサーロゴ・特定チームのリバリー配色を製品に入れない）。
+2. DECISIONS.md の IP Policy（実在チーム名・スポンサーロゴ・特定チームのリバリー配色を製品に入れない）。GT3 の車名とメーカーのロゴについては、下の「名称とロゴ」のとおりユーザーが 2026-12-21 に方針を変えた。
 3. docs/car-references/gt3/ の README.md（正面・真横・真後ろの写真と、各車の目標の仕様・公式の寸法）、EXTRA-VIEWS.md（斜め・高い位置・真上・細部の写真）、MEASURE.md（GT3 の測り方、記録の置き場所、許容誤差、食い違ったときの扱い、部位ごとの注意）、references.json（機械可読版）。master になければ、ブランチ car-references-gt3-2026-12-21 から取ってくる。ロードカーの docs/car-references/MEASURE.md も土台として読む。
 4. docs/road-metrology/README.md、docs/road-metrology/calibrated-views/README.md と check_numbers.py、tools/road_metrology.py。測定の原則、カメラの投影式、目印の付け方はこれに従う。
 5. GT3 の車体を作っているコード：tools/blender/README.md、generate.py（--variant）、build_vehicle.py、gt3_body.py・gt3_coachwork.py・gt3_surface.py・gt3_greenhouse.py・gt3_optics.py・gt3_wheelhouse.py・gt3_fidelity.py、expansion_presentation_specs.py（Mesa と Ion の表示用 GLB をホイールベース 2.75 m にそろえる処理）、検査の check_gt3_*.py。取り込みは tools/ue_python/README.md、配布は tools/ue_build/README-distribution.md。
@@ -53,9 +53,9 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）のGT3 クラスの架�
 ## 変えないもの
 - crates/sim-vehicle/** と crates/sim-driver/** を含むレースの計算（Rust）。CLAUDE.md の5節の不変条件。
 - assets/vehicles/gt3_*.spec.json の値（物理の値）。形を公式値と写真に合わせた結果 spec の全長・全幅・全高と違っても、spec は変えず、差を notes.md と報告に書く。
-- 車輪の位置とホイールベース、Mesa と Ion の表示用 GLB のホイールベース 2.75 m への正規化と表示時の縮め方、当たり判定、ランプの点灯の仕組み、ドライバー・室内・ケージの位置関係、レースの挙動。
+- 内部の id（crest・flare・ridge・mesa・ion）、spec の id、テストと検査が使う名前。車輪の位置とホイールベース、Mesa と Ion の表示用 GLB のホイールベース 2.75 m への正規化と表示時の縮め方、当たり判定、ランプの点灯の仕組み、ドライバー・室内・ケージの位置関係、レースの挙動。
 - テストと検査（check_gt3_*.py、UE の取り込み）が頼っている部品の名前・スロット・プレフィックス（たとえば rear_lamp_）とその数。
-- ゲームのリバリー（24色の塗装と柄）とゼッケンのマスク。実車のリバリー、スポンサーロゴ、メーカーの文字・エンブレムはモデルにもテクスチャにも入れない。
+- ゲームのリバリー（24色の塗装と柄）とゼッケンのマスク。実在チームの名前・リバリー配色・スポンサーロゴはモデルにもテクスチャにも入れない。メーカーのロゴ・エンブレム・車名の文字だけは、下の「名称とロゴ」のとおり付ける。
 - 写真はリポジトリに入れない。target/ 以下に置く。
 
 ## 写真の使い方（必ず守る）
@@ -64,14 +64,22 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）のGT3 クラスの架�
 - match が「ほぼ一致（違いあり）」の写真は、differences に書いた違いを形に入れない。
 - CG・レンダリング・合成、レースゲームの画面、模型、別の仕様（前の Evo・後継車）の写真は使わない。メーカーの発表用画像は CG のことが多いので、実写と確かめられたものだけを使う。
 - 写真が足りないとき（未確保の視点、ページが消えた、測りたい部位がどの写真にも写っていない、斜め・高い位置・真上の角度が足りない）は、web 上から写真を探して足してよい。そのときは docs/car-references/gt3/MEASURE.md の2節「写真を足すとき」に従い、目標の仕様（世代・Evo・年）が同じ車の実写だけを使い、根拠と出典を added_views.csv と notes.md に書く。条件に合う写真が見つからなければ、その部位は写真から測らず今の形を残す。
-- リバリー・デカール・ゼッケン・ロゴの色の境目は測らない。材質が変わる線（カーボンの地、塗装・電着の面、ガラス、メッシュ、ゴム）だけを material の線として測る（MEASURE.md 3節）。
+- リバリー・デカール・ゼッケン・スポンサーロゴの色の境目は測らない。材質が変わる線（カーボンの地、塗装・電着の面、ガラス、メッシュ、ゴム）だけを material の線として測る。メーカーのロゴ・エンブレム・車名の文字は badge として位置と大きさを測る（MEASURE.md 3節）。
 - 走行中の写真は車高と姿勢が静止時と違う。高さの基準にせず、カメラを解くときはタイヤの点を使わない（MEASURE.md 4.3）。
 
 ## 公式の寸法がない車
 - Crest のホイールベース、Mesa と Ion の寸法は、公式値が見つかっていない（README の各車の注意）。手順1で、メーカーの資料・ホモロゲーションの資料・メーカーの技術資料を探し、見つかれば出典つきで notes.md に書いて使う。見つからなければ MEASURE.md 4.1・4.2 のとおり spec のホイールベースと、真横の写真から測った高さで縮尺を決め、そうしたことを scales.csv と notes.md に書く。
 
 ## Mesa の仕様の確認
-- Mesa は Mustang GT3 EVO（2026年から）に合わせる前提にしてある。ユーザーが初期型（2024〜2025年）を選んだときは、EVO の写真を前バンパー下・スプリッター・ディフューザー・ダイブプレーンに使わず、初期型の写真を一致として使う。どちらで作ったかを notes.md に書く。
+- Mesa を Mustang GT3 の EVO（2026年から）と初期型（2024〜2025年）のどちらに合わせるかは、ユーザーが決める。見分け方は前バンパーの角の2段のダイブプレーン（EVO だけ）。決まっていなければ、Mesa の作り直しの前に止まって聞く。
+- EVO なら references.json のとおり。初期型なら、EVO の写真を前バンパー下・スプリッター・ディフューザー・ダイブプレーンに使わず、初期型の写真を一致として使い、表示名を「Ford Mustang GT3」にする。どちらで作ったかを notes.md に書く。
+
+## 名称とロゴ
+- 表示名：ロードカーの表示名の表（ue/Source/RaceSpectator/RoadSportRoster.h の DisplayNames）と同じ形で、GT3 の表示名を1か所の表にまとめ、ガレージ表示の題（今は「GT3 / CAR n」）や、車名を出しているところはその表から取る。表示名は references.json の display_name。内部の id は変えない。spec の name を変えるかは、テストと取り込みが name に頼っていないか確かめてから決め、notes.md に書く。
+- ロゴ・エンブレム・車名の文字：references.json の各車の badges にあるものを、実車と同じ場所に付ける。位置と大きさは写真から測る（MEASURE.md 3節の badge、7節の基準）。形を写真からなぞって作らない。メーカーが報道用に配っているロゴの画像か、ユーザーが用意した画像を使う。どちらもないときは、その場所を空けたまま位置と大きさだけを記録し、報告に書く。
+- ロゴはアセットとして差し替えられる形にする：ロゴの画像は車ごとに別ファイル（例：assets/vehicles/gt3_badges/<id>/ の下）に置き、どの車のどこに何を付けるかは1つの表（1つのファイル）にまとめる。全部のロゴを1か所の設定で外せるようにする。
+- 実車の名称やロゴは、配布するときにメーカーの許諾が要る場合がある。
+- DECISIONS.md の IP Policy に、2026-12-21 のユーザーの決定（GT3 は実車名とメーカーのロゴを使う。実在チームの名前・リバリー配色・スポンサーロゴは引き続き入れない）を追記する。
 
 ## 1台ごとの手順
 1. 写真をそろえる（MEASURE.md の2節）。views と extra_views の写真を local_file の場所に保存し、sources.csv に出典URL・ファイル名・SHA-256・幅と高さを書く。「ファイル名と説明のみ」の写真を開いて確かめる。未確保の視点の写真を「写真を足すとき」に従って探して足す（added_views.csv）。公式の寸法がない車は、ここで資料も探す。
@@ -105,6 +113,7 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）のGT3 クラスの架�
 1台目（Ridge）のあとと、全車の最後に、次を報告する。報告のあとは止まって、ユーザーの返事を待つ。
 - 車種ごとに作り直した部位と、外形・空力部品・継ぎ目と材質の分かれ目・検証用の写真の数値（前→後）、合否。
 - 合わせた空力の状態と、使ったホイールベース・全幅の出典（公式か、spec か）。
+- 表示名を変えた場所と、付けたロゴ・エンブレム（使った画像の出典、測った位置と大きさ、合否）。画像がなくて空けた場所。
 - 低信頼のまま残した点と、使えなかった写真、web 上から足した写真（仕様の根拠つき）、見つからなかった視点。
 - 公式値と spec の食い違い（spec_file を直すかどうかはユーザーが決める）。
 - 緩めた基準や不合格のまま残したもの（あれば）。
