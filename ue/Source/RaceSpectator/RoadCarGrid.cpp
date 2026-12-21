@@ -8,7 +8,7 @@
 #include "DriverPlayback.h"
 #include "SpectatorBodyMesh.h"
 
-// Original, badge-free road coupes. All dimensions are centimetres about
+// Original road coupes. All dimensions are centimetres about
 // the axle midpoint. The recorded poses, not this mesh, locate the wheels.
 namespace RoadArt
 {
@@ -17,6 +17,27 @@ namespace RoadArt
     const FColor Steel(148,157,166,122), Bright(231,236,239,116), Rubber(36,36,38,228);
     const FColor Ice(181,210,228,62), Ruby(153,9,24,52), Hot(255,29,19,19);
     const FColor Pixel(149,224,251,19), Gold(244,161,53,19), Screen(11,24,33,51);
+
+    template<class Seat>
+    static void SupraToyotaBadge(FMesh& M, Seat Surface, double Facing, double Width, double Height)
+    {
+        const auto Oval=[&](double HalfW,double HalfH,double Rise,double Inset,
+                             double Profile,FColor Colour)
+        {
+            M.Patch(2,48,[&](int J,int K){
+                const double A=Facing*2.*UE_DOUBLE_PI*K/48.;
+                const double W=HalfW-J*Inset, H=HalfH-J*Profile;
+                return Surface(W*FMath::Cos(A),Rise+H*FMath::Sin(A))+
+                    Facing*X*(Colour==Black?.16:.29);
+            },Colour,true);
+        };
+        const double HalfW=Width*.5,HalfH=Height*.5;
+        Oval(HalfW,HalfH,0.,HalfW,HalfH,Black);
+        Oval(HalfW,HalfH,0.,.49,.46,Bright);
+        Oval(.83*HalfW,.39*HalfH,.36*HalfH,.41,.40,Bright);
+        Oval(.22*HalfW,.83*HalfH,0.,.39,.41,Bright);
+    }
+
     #include "RoadSectionLines.h"
     struct FShape
     {
@@ -1246,6 +1267,7 @@ namespace RoadArt
                 else SupraHardware(M,Optics,S);
             }
             if(Id!=0) return;
+            SupraToyotaBadge(M,[&](double W,double H){return Form(W,64.4+H);},1.,13.3,6.5);
             // The centre lip and two winglets are one continuous folded
             // return. Its outer ends rise towards the exposed wheel.
             M.Patch(7,Steps*2+1,[&](int J,int K){
@@ -2093,6 +2115,17 @@ namespace RoadArt
                     const double Cut=.75+.056*Ease((U-.067)/.278);
                     return At(U*S,Cut+.0051*J,-.28);
                 },Hide);
+                const double BadgeHeight=At(0.,.75,0.).Z+8.5;
+                SupraToyotaBadge(M,[&](double W,double H){
+                    double Low=.70,High=.98;
+                    for(int I=0;I<12;++I)
+                    {
+                        const double V=(Low+High)*.5;
+                        if(At(W/86.,V,0.).Z<BadgeHeight+H) Low=V;
+                        else High=V;
+                    }
+                    return At(W/86.,(Low+High)*.5,0.);
+                },-1.,12.4,7.0);
             }
             if(Id==1) {
                 // RZ34: horizontal lower hatch seal turns up at the
