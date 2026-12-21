@@ -363,3 +363,9 @@ Shippingの描画実行ファイルを再ビルドし、現行版の調理済み
 KJPCのShippingで前・横・点灯した後ろ・斜め前・斜め後ろ、Road Sportの5周・13車種24台を確認。正面の2つ目のロゴがあった領域の明るい中立色画素は167→5で、承認時の画像も5。背面のトヨタマーク、車名・GR、テールランプ、縦開口の喉と格子を画像で確認。ハッチの重複面は解消したが、フェンダーなど外板全体の曲率の正式判定は未実施。今回の変更はSupraの描画内に限定し、既存パッケージのデータとRust DLLを使った。配布先への反映なし。
 
 比較は `target/car-references/supra/overlays/supra-desktop-overlap-before-after.jpg`。生画像は `target/car-references/supra/overlays/verified-shipping/supra-overlap-qa/`、Shipping候補は `target/app1/supra-overlap-qa/Windows`、ビルド・確認ログは `target/supra-build-tmp/supra-overlap-build.log` と `supra-overlap-qa.log`。
+
+### デスクトップ版への反映
+
+KJの指示により、検証済み候補 `53c58175` のShipping実行ファイル・PDB・`SOURCE_COMMIT.txt` を `dist/RaceSpectator` へ原子的に反映し、直前の `9badf3b6` からの退避を `target/supra-overlap-desktop-53c58175/rollback-0a5cffe4d6e84005b2586be59e84e8d8` に保存した。既存ショートカット（`C:\Users\oh12k\Desktop\Race Spectator.lnk`、引数 `-SimAppVenueWalls`）、既存 `sim_ffi.dll`、調理済みコンテンツはそのまま保持した。
+
+反映後にショートカットから起動してウィンドウ応答を確認し（受領書 `target/supra-overlap-desktop-53c58175/installed.json`、`target/supra-build-tmp/supra-overlap-desktop-install.log`）、配布版 `dist/RaceSpectator/RaceSpectator.exe` で正面と点灯背面を撮影して検証済み候補との一致を確認した（平均画素差 front 0.809、rear_lit 0.641、正面の重複エンブレム領域の明るい中立画素 5。ログ `target/supra-overlap-desktop-53c58175/display-check.log`、画像 `target/car-references/supra/overlays/verified-shipping/supra-desktop-53c58175/`）。
