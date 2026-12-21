@@ -1,5 +1,7 @@
 # ロードカー13車種の3Dモデル外形改善プロンプト
 
+> 2026-12-21：このプロンプトは [REBUILD-PROMPT.md](REBUILD-PROMPT.md)（測りながら作り直す版）に置き換えた。新しく渡すときは REBUILD-PROMPT.md を使う。
+
 このファイルの「プロンプト」の節を、KJPC の Claude Code にそのまま渡す。
 
 ## プロンプト
