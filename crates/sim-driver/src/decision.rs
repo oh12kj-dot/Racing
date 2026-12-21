@@ -498,6 +498,43 @@ impl Decision {
         self.mode
     }
 
+    /// Read-only explanation for a research trace. It never modifies latch state.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn diagnose_grid_hazard(
+        &self, tick: u64, ego: u32, model: &DriverModel, perceived: &PerceivedSelf,
+        view: &TrafficView, ia: &Interaction, ctx: &HazardContext<'_>,
+    ) {
+        let Some(lock) = self.latch else { return; };
+        if self.mode != DriverMode::Avoiding { return; }
+        let Some(c) = view.car(lock.id, ctx.track) else { return; };
+        let v = perceived.speed.max(0.0);
+        let g = candidate_geom(&c, perceived.s, v, ctx);
+        let current = |s| ctx.trajectory.t_at(s) + ctx.committed_offset.map_or(0.0, |p|p.dt(ctx.track,s));
+        let return_t = |s| ctx.trajectory.t_at(s) + ctx.scenario_offset;
+        let line = |s| ctx.trajectory.t_at(s);
+        let transition = |delta| offset_transition_length(delta, v, model.reaction_time, ctx.envelope);
+        let actual_path = PathCtx {
+            track: ctx.track, ego_s: perceived.s, ego_t: perceived.t, ego_speed: v,
+            ego_half_length: ctx.ego_half_length, ego_half_width: ctx.ego_half_width,
+            planned_t: &current, line_t: &line, transition_len: &transition, release_predicted: None,
+        };
+        let return_path = PathCtx { planned_t: &return_t, ..actual_path };
+        let (cur_path, cur_overlap) = actual_path.relation_with_margin(&c, IN_PATH_MARGIN_M + HOLD_EXTRA_MARGIN_M);
+        let (ret_path, ret_overlap) = return_path.relation_with_margin(&c, IN_PATH_MARGIN_M + HOLD_EXTRA_MARGIN_M);
+        let gap = bumper_gap(&c, ctx.ego_half_length);
+        let closing = required_decel(c.s_dot,gap,v,ia.tau);
+        eprintln!(
+            "GRIDHZ,{},{},{},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{},{},{},{},{},{},{},{},{},{},{},{:.5},{:.5},{}",
+            tick, ego+1, c.id+1, perceived.s, v, perceived.t, c.ds, gap,
+            c.t, c.s_dot, c.t_dot, c.yaw_rel, g.v_p, g.yaw_line, g.t_dot_line, g.t_pred,
+            u8::from(cur_path), u8::from(cur_overlap),u8::from(ret_path),u8::from(ret_overlap),
+            u8::from(flagged(ctx.hazards,c.id)),u8::from(hazard_4_1_entry(&c,&g,v)),
+            u8::from(hazard_4_1_hold(&c,&g)),u8::from(hazard_4_2_entry(&g)),u8::from(hazard_4_2_hold(&g)),
+            u8::from(ia.worst_case.contains(c.id)),u8::from(emergency_hold(&c,&g,v,ctx.ego_half_length,ia)),
+            closing, look_ahead(v),u8::from(lock.lateral_target.is_some()),
+        );
+    }
+
     /// 1 tick 進めて [`DriverIntent`] を返す。
     ///
     /// `interaction` は他車との関係（先行車と `v_S`。[`crate::interaction::assess`]）、
