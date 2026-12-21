@@ -16,6 +16,8 @@
 //! - 逆操舵は滑りと逆符号（`beta` + すなわちオーバーステア気味 → road angle は右=負）。
 //! - 出力 [`ControlInput::steer`] は **+ が右** なので `steer = -delta_road / max_steer_angle`。
 
+mod standing_start;
+use standing_start::StandingStart;
 use sim_math::DetMath;
 use crate::lateral_control::{LateralGains, SingleTrack, SENSE_DELAY_TICKS};
 use crate::model::{DriverModel, DriverState};
@@ -234,6 +236,7 @@ pub struct Controller {
     envelope: PerformanceEnvelope,
     /// トルクカーブのピーク値 [Nm]（フルスロットル駆動力の保守的な見積もりに使う）。
     peak_drive_torque: f64,
+    standing_start: Option<StandingStart>,
     /// 駆動系伝達効率 `0..1`。
     driveline_eff: f64,
     // --- ドライバー由来のゲイン ---
@@ -300,6 +303,7 @@ impl Controller {
             limiter_rpm: params.engine.limiter_rpm,
             tyre_radius: 0.5 * (params.tyre.front.radius + params.tyre.rear.radius),
             envelope: PerformanceEnvelope::from_params(params),
+            standing_start: StandingStart::new(params),
             peak_drive_torque: params
                 .engine
                 .torque_curve
@@ -368,6 +372,24 @@ impl Controller {
     /// 現在ギア（読み出し）。
     pub fn gear(&self) -> i8 {
         self.current_gear
+    }
+
+    pub(crate) fn standing_grid(&self, state: &sim_vehicle::VehicleState) -> bool {
+        self.standing_start.is_some() && state.forward_speed().abs() <= 0.2
+    }
+
+    pub(crate) fn sample_release(
+        &mut self,
+        state: &sim_vehicle::VehicleState,
+        age: Option<u64>,
+        demand: f64,
+    ) {
+        if let Some(bite) = &mut self.standing_start {
+            if self.current_gear != 1
+                || !age.is_some_and(|ticks| bite.sample(state, ticks, demand, self.peak_drive_torque)) {
+                self.standing_start = None;
+            }
+        }
     }
 
     /// 1 Simulation Tick 分の操作を生成する。**`dt` を引数に取らない**（[`SIM_DT`] 固定）。
@@ -653,12 +675,13 @@ impl Controller {
         // Overtaking v3 A1: a tyre-saving driver uses less of the rear grip on the throttle
         // (less wheelspin). At `tyre_save` 0 the factor is 1.0, bitwise.
         let before = throttle_raw;
-        throttle_raw = throttle_raw.min(self.traction_throttle_cap(
+        let grip = self.traction_throttle_cap(
             stabilise.speed,
             kappa_path,
             stabilise.yaw_rate,
             1.0 - TRACTION_SAVE * self.tyre_save,
-        ));
+        );
+        throttle_raw = throttle_raw.min(self.standing_start.as_ref().map_or(grip, |b| b.cap(grip)));
         record(P::TractionLimit, before, throttle_raw, &mut pedal_sources.throttle);
 
         // ★構造的保証: ペダルもレート制限を通す。

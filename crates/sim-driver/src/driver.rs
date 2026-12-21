@@ -816,7 +816,10 @@ impl Driver {
         // overlap still does. Behind the overtaking switch.
         // APP1 fix S4: the start (the first update's tick) for the time-gap ramp.
         if self.start_lanes && self.start_phase.is_none() {
-            self.start_phase = Some(StartPhase { t0: obs.sim_tick });
+            self.start_phase = Some(StartPhase {
+                t0: obs.sim_tick,
+                formula_grid: self.controller.standing_grid(obs.state),
+            });
         }
         let release_predicted = if self.tow_close {
             self.engagement.belief().and_then(|b| {
@@ -1041,6 +1044,12 @@ impl Driver {
                 conflict.as_ref(),
                 pair_req.as_ref(),
                 gap_fix,
+                self.start_lanes
+                    && self.start_phase.as_ref().is_some_and(|p| p.formula_grid)
+                    && self.planner.paired_hold(obs.track, perceived.s)
+                    && pit_cmd.is_none()
+                    && !any_hazard
+                    && truth.within_limits,
             )
         };
         // Telemetry only (safety bound observation): the expected bound of the hindsight lead
@@ -1527,7 +1536,9 @@ impl Driver {
         if self.start_lanes {
             // The paired corridor is authored for Aoyama's start; do not
             // substitute its geometry on other circuits or legacy presets.
-            let paired_start = self.green_prep.enabled && obs.track.name() == "Aoyama Ring";
+            let paired_start = (self.green_prep.enabled
+                || self.start_phase.as_ref().is_some_and(|sp| sp.formula_grid))
+                && obs.track.name() == "Aoyama Ring";
             self.planner.set_paired_start(paired_start);
             // APP1 S10 (Opus 2026-12-09). A triggered lane merge starts only when nothing is beside
             // it ([`start_merge_clear`]). The S8a yield (v >= 30) runs while the car is within
@@ -1791,6 +1802,12 @@ impl Driver {
                 self.last_limiter = (0, v_free, v_free);
             }
         }
+        let release = self.start_phase.as_ref()
+            .filter(|p| p.formula_grid && self.start_lanes && rejoin_cmd.is_none()
+                && pit_cmd.is_none() && retire.is_none() && hz_pedal_cap.is_none()
+                && truth.within_limits)
+            .map(|s| obs.sim_tick.saturating_sub(s.t0));
+        self.controller.sample_release(obs.state, release, plan.v_target);
         let mut input = self.controller.update(
             &plan,
             &perceived,
@@ -3461,6 +3478,8 @@ const START_H_RAMP_S: f64 = 7.0;
 struct StartPhase {
     /// The first update's tick.
     t0: u64,
+    /// Remember the original stationary AX grid only; never arm after a rolling start.
+    formula_grid: bool,
 }
 
 impl StartPhase {

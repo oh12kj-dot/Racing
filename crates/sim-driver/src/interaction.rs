@@ -306,6 +306,39 @@ pub(crate) struct PathCtx<'a> {
 }
 
 impl PathCtx<'_> {
+    // A racer that actually holds the same lane must not disappear simply
+    // because the fastest race line curves away from our independent route.
+    fn closing_release_lane(&self, c:&PerceivedCar) -> bool {
+        let (_,hw) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+        let reach = self.ego_half_width + hw + IN_PATH_MARGIN_M;
+        let sep = c.t-self.ego_t;
+        if sep.abs() >= reach || self.ego_speed <= c.s_dot { return false; }
+        let dt = closing_time(c,self.ego_speed);
+        let s = c.ds + c.s_dot.max(0.)*dt;
+        let future = c.t + c.t_dot*dt - self.predicted_ego_t(s);
+        future.abs()<reach || sep*future<=0.0
+    }
+
+    // A held-start lane has no reason to mimic the unoccupied optimal line.
+    // Require clearance now and over the entire short projected interval,
+    // including the measured drift of the rival. Never waive an overlap,
+    // a braking car across our route or any existing conflict-speed cap.
+    fn independent_release_lane(&self, c: &PerceivedCar) -> bool {
+        let (_, hw) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+        let clear = self.ego_half_width + hw + IN_PATH_MARGIN_M;
+        let dt = closing_time(c, self.ego_speed);
+        let ds_m = c.ds + c.s_dot.max(0.) * dt;
+        let side = (c.t - self.ego_t).signum();
+        let margin = (c.t-self.ego_t).abs() - clear;
+        // Budget a full unseen move plus any observed motion toward the lane.
+        if margin <= PREDICT_DRIFT_MAX_M + (-side*c.t_dot*dt).max(0.) {return false;}
+        let t_min = side*c.t + (side*c.t_dot*dt).min(0.);
+        (0..=4).all(|i| {
+            let t = self.predicted_ego_t(ds_m*f64::from(i)*0.25);
+            t_min-side*t > clear+PREDICT_DRIFT_MAX_M
+        })
+    }
+
     /// The ego's predicted lateral position at the station `ds` ahead [m].
     ///
     /// Tracking error (ruling 2026-10-28; Phase 6C strategy section 17 M2 extends it to
@@ -722,6 +755,7 @@ pub(crate) fn assess_with(
         conflict,
         pair,
         GapFix::OFF,
+        false,
     )
 }
 
@@ -738,6 +772,7 @@ pub(crate) fn assess_with_fix(
     conflict: Option<&ConflictReq>,
     pair: Option<&PairReq>,
     fix: GapFix,
+    paired_release: bool,
 ) -> Interaction {
     let horizon = assess_horizon(v, tau, a_brake_straight);
     let mut out = Interaction::none(a_brake, tau);
@@ -773,7 +808,8 @@ pub(crate) fn assess_with_fix(
         if !(c.ds > 0.0 && c.ds <= horizon) {
             continue;
         }
-        let (in_path, overlapping) = ctx.relation(&c);
+        let (mut in_path, overlapping) = ctx.relation(&c);
+        in_path |= paired_release && ctx.closing_release_lane(&c);
         let braking_on_route = !in_path && !overlapping && fix.geom_ego_yaw.is_some()
             && pred.is_some_and(|p| ctx.braking_on_route(&c, p.model.decel(c.id), tau));
         if !(in_path || overlapping || braking_on_route) {
@@ -801,7 +837,10 @@ pub(crate) fn assess_with_fix(
             out.v_safe_car = Some(c.id);
         }
         out.v_safe = out.v_safe.min(bound);
-        if in_path && (c.ds < lead_ds || (c.ds == lead_ds && out.lead.is_some_and(|l| c.id < l.id)))
+        // All hard bounds above are unchanged. Only gate the voluntary headway target.
+        if in_path
+            && (c.ds < lead_ds || (c.ds == lead_ds && out.lead.is_some_and(|l| c.id < l.id)))
+            && !(paired_release && !overlapping && ctx.independent_release_lane(&c))
         {
             lead_ds = c.ds;
             out.lead = Some(Lead {
@@ -1040,6 +1079,44 @@ mod tests {
         let planned = |t: f64| run(&[car(1, 20.0, t, 0.0)], &|_| 3.0, 30.0).lead.is_some();
         assert!(planned(3.0));
         assert!(!planned(0.0));
+    }
+
+    #[test]
+    fn stationary_pair_keeps_hard_bound_but_gap_tracks_the_real_lane() {
+        let track = track();
+        for side in [-1.0, 1.0] {
+            // Reference bends two metres into a neighbouring lane while the
+            // paired launch holds t. Mirror both grid columns.
+            let line = |s: f64| -side * ((s - 1010.0) / 10.0).clamp(0.0, 2.3);
+            let ctx = PathCtx {
+                track: &track,
+                ego_s: 1000.0,
+                ego_t: 0.0,
+                ego_speed: 20.0,
+                ego_half_length: EGO_HL,
+                ego_half_width: EGO_HW,
+                planned_t: &|_| 0.0,
+                line_t: &line,
+                transition_len: &|_| 5.0,
+                release_predicted: None,
+            };
+            let probe = |other, release| assess_with_fix(
+                [other, car(12, 15.0, 0.0, 20.0)].into_iter(),
+                20.0, 8.0, 8.0, 0.4, &ctx, None, None, None, GapFix::OFF, release,
+            );
+            let lane = car(5, 7.0, 4.3 * side, 19.7);
+            assert!(ctx.relation(&lane).0);
+            let old = probe(lane, false);
+            let paired = probe(lane, true);
+            assert_eq!(old.lead.unwrap().id, 5);
+            assert_eq!(paired.lead.unwrap().id, 12);
+            assert_eq!(paired.v_safe.to_bits(), old.v_safe.to_bits());
+            assert_eq!(paired.v_safe_car, old.v_safe_car);
+            let mut crossing = lane;
+            crossing.t_dot = -side * 1.5;
+            assert_eq!(probe(crossing, true).lead.unwrap().id, 5);
+            assert!(!ctx.independent_release_lane(&car(5, 7.0, side * 0.5, 0.0)));
+        }
     }
 
     #[test]
