@@ -1,5 +1,5 @@
 //! The path-relative car relation and the one longitudinal interaction law
-//! (ADR-0011 §2 and §3).
+//! (ADR-0011 ﾂｧ2 and ﾂｧ3).
 //!
 //! A car `c` ahead (`0 < ds <= horizon`) is **in path** when the two cars' *predicted*
 //! lateral positions where the ego reaches the car come within the half-width sum plus
@@ -64,7 +64,7 @@ const LINE_SLOPE_HALF_SPAN_M: f64 = 1.0;
 /// The smallest closing speed used to turn a gap into a time [m/s].
 const PREDICT_CLOSURE_MIN_MPS: f64 = 1.0;
 /// Pressure time gap `h = 0.20 s + 0.20 s (1 - aggression)`. The floor `tau + 0.1 s` of the
-/// worst-case design is removed (ADR-0012 §4): it existed only for `v_S`.
+/// worst-case design is removed (ADR-0012 ﾂｧ4): it existed only for `v_S`.
 pub(crate) const PRESSURE_H_BASE_S: f64 = 0.20;
 /// Aggression span of the Pressure time gap [s].
 pub(crate) const PRESSURE_H_SPAN_S: f64 = 0.20;
@@ -151,11 +151,11 @@ pub struct Interaction {
     /// Fail-open cap [m/s]: set while the TrafficView has been incomplete for longer than
     /// the hold time (ADR-0011 audit N3). The speed target then stays at or below it.
     pub stale_cap: Option<f64>,
-    /// The cars whose worst-case bound `v_S` covers this tick (anomalous cars, ADR-0012 §3).
+    /// The cars whose worst-case bound `v_S` covers this tick (anomalous cars, ADR-0012 ﾂｧ3).
     /// The Avoidance emergency trigger evaluates the worst-case closing test for them only.
     pub(crate) worst_case: WorstCase,
     /// The conflict bound `v_X` of the committed pass in force this tick (`+inf` without one;
-    /// Phase 5 redesign §2.3). Already part of `v_safe`.
+    /// Phase 5 redesign ﾂｧ2.3). Already part of `v_safe`.
     pub(crate) v_x: f64,
     /// The car whose bound is the minimum of `v_safe` (`None` without a bound).
     pub(crate) v_safe_car: Option<u32>,
@@ -262,7 +262,7 @@ impl Interaction {
 }
 
 /// The conflict bound requested by the engagement machine while the committed pass is armed
-/// (Phase 5 redesign §2.3): the latched opponent and the conflict station `s_x` (wrapped
+/// (Phase 5 redesign ﾂｧ2.3): the latched opponent and the conflict station `s_x` (wrapped
 /// station [m]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ConflictReq {
@@ -460,6 +460,7 @@ pub(crate) fn bumper_gap(c: &PerceivedCar, ego_half_length: f64) -> f64 {
 /// consumer keep the perceived gap.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct GapFix {
+    pub(crate) source: (u64,u32),
     /// C-d1: the perception delay `d` [s]. `ds' = ds + (v_c - v_ego) d` with the perceived
     /// (equally delayed) speeds: the relative motion over the delay.
     pub(crate) delay_s: Option<f64>,
@@ -475,7 +476,7 @@ pub(crate) struct GapFix {
 impl GapFix {
     /// Both corrections off.
     #[cfg(test)]
-    pub(crate) const OFF: GapFix = GapFix {
+    pub(crate) const OFF: GapFix = GapFix { source:(0,0),
         delay_s: None,
         geom_ego_yaw: None,
         road_grid: false,
@@ -564,7 +565,7 @@ impl GapLaw {
     }
 }
 
-/// The Pressure time gap `0.20 + 0.20 (1 - aggression)` [s] (ADR-0012 §4: no floor).
+/// The Pressure time gap `0.20 + 0.20 (1 - aggression)` [s] (ADR-0012 ﾂｧ4: no floor).
 pub(crate) fn pressure_time_gap(aggression: f64) -> f64 {
     PRESSURE_H_BASE_S + PRESSURE_H_SPAN_S * (1.0 - aggression.clamp(0.0, 1.0))
 }
@@ -579,7 +580,7 @@ pub(crate) const SIDE_CLEARANCE_M: f64 = 0.6;
 /// keep-out [m].
 pub(crate) const SIDE_KEEP_OUT_LONG_MARGIN_M: f64 = 2.0;
 /// Look-ahead time of the side clearance to a car ahead that the ego closes on (Phase 5
-/// Amendment 5 §2(i)) [s].
+/// Amendment 5 ﾂｧ2(i)) [s].
 pub(crate) const T_SIDE_LOOK_S: f64 = 2.0;
 /// Closing speed above which a car ahead enters the side clearance look-ahead [m/s].
 pub(crate) const SIDE_LOOK_CLOSING_MPS: f64 = 0.5;
@@ -597,18 +598,18 @@ pub(crate) struct EgoBody {
 }
 
 /// Side clearance (N6, the space obligation D4): clamps the ego's lateral target `t_target`
-/// (track-local, [m]) so that it keeps `|t - t_other| >= Σ yaw-projected half widths +
+/// (track-local, [m]) so that it keeps `|t - t_other| >= ﾎ｣ yaw-projected half widths +
 /// SIDE_CLEARANCE_M` to every car in longitudinal overlap
-/// (`|ds| < Σ half lengths + SIDE_KEEP_OUT_LONG_MARGIN_M`), always on the side the ego is
+/// (`|ds| < ﾎ｣ half lengths + SIDE_KEEP_OUT_LONG_MARGIN_M`), always on the side the ego is
 /// currently on (`ego_t >= t_other` is left). Left-side cars give a lower bound, right-side
 /// cars an upper bound; if the two cross (squeezed between cars) the target is the
 /// midpoint. A target that already satisfies every bound is returned unchanged
 /// (bitwise), so it has no effect without overlapping cars.
 ///
-/// The follower carries the obligation (Phase 5 Amendment 5 §2(i)): a car ahead
+/// The follower carries the obligation (Phase 5 Amendment 5 ﾂｧ2(i)): a car ahead
 /// (`ds > 0`) that the ego closes on by more than [`SIDE_LOOK_CLOSING_MPS`] is also a keep-out
-/// while `ds < Σ half lengths + SIDE_KEEP_OUT_LONG_MARGIN_M + closing * T_SIDE_LOOK_S`, but
-/// only once the ego is laterally clear of it (`|ego_t - t_c| >= Σ projected half widths`);
+/// while `ds < ﾎ｣ half lengths + SIDE_KEEP_OUT_LONG_MARGIN_M + closing * T_SIDE_LOOK_S`, but
+/// only once the ego is laterally clear of it (`|ego_t - t_c| >= ﾎ｣ projected half widths`);
 /// a car directly in path is left to the longitudinal law. `ego_v` is the ego's speed along
 /// the track [m/s].
 ///
@@ -940,6 +941,60 @@ pub(crate) fn assess_with_fix(
                 let paired = pair.filter(|q| q.opp_id == c.id).map(|q| q.expect);
                 out.mirror_pair |= paired.is_some();
                 let bound = expected_bound(p, ctx.track, ctx.ego_s, &c_b, gap_b, a_brake, tau, paired);
+                let bound = if fix.road_grid && in_path && !overlapping && paired.is_none() && c.s_dot>v && bound<v
+                    && gap_b<crate::predictive::D_PRED_M && p.model.decel(c.id)<=0.0
+                    && fix.geom_ego_yaw.is_some_and(|yaw|{
+                        let side=(ctx.ego_t-c.t).signum();
+                        let (_,ew)=projected_half_extents(ctx.ego_half_length,ctx.ego_half_width,yaw);
+                        let (_,cw)=projected_half_extents(c.half_length,c.half_width,c.yaw_rel);
+                        let room=(ctx.ego_t-c.t).abs()-ew-cw;
+                        let dt=tau+fix.delay_s.unwrap_or(0.);
+                        let f=ctx.track.frame_at(ctx.track.wrap_s(ctx.ego_s+v*dt));
+                        let white=if side>0.0{f.width_left}else{f.width_right};
+                        room>0.0 && room<IN_PATH_MARGIN_M && yaw*side>0.0 && c.yaw_rel*side>0.0
+                            && c.t*side>0.0 && ctx.predicted_ego_t(v*dt)*side>white
+                    })
+                {
+                    use crate::predictive::*;
+                    let (tick,ego)=fix.source;
+                    use std::sync::OnceLock;
+                    static VARIANT: OnceLock<String> = OnceLock::new();
+                    let pilot=VARIANT.get_or_init(||std::env::args().nth(1).unwrap_or_default());
+                    let station=ctx.track.wrap_s(ctx.ego_s+c_b.ds);
+                    let pace=p.model.pace(c.id);
+                    let decel=p.model.decel(c.id);
+                    let profile=p.profile.v_at(station);
+                    let xc=lead_trajectory_braking(p,ctx.track,station,c.s_dot,pace,LeadMode::Normal,decel);
+                    let mut attainable=xc;
+                    let mut vp=c.s_dot;
+                    for k in 0..PREDICT_STEPS {
+                        let req=(xc[k+1]-xc[k])/PREDICT_STEP_S;
+                        let at=ctx.track.wrap_s(station+attainable[k]);
+                        let curvature=if pilot.starts_with("curve"){p.trajectory.curvature_at(at)}else{0.0};
+                        let full=crate::controller::deliverable_brake_decel(p.envelope,vp,curvature,1.0,1.0)
+                            +if pilot.starts_with("guard"){ANOMALY_DECEL_EXCESS_MPS2}else{0.0};
+                        vp=req.max((vp-full*PREDICT_STEP_S).max(0.0));
+                        attainable[k+1]=attainable[k]+vp*PREDICT_STEP_S;
+                    }
+                    let phys=expected_bound_xc(p,ctx.track,ctx.ego_s,&attainable,gap_b,a_brake,tau,D_PRED_M);
+                    let first=xc[1]/PREDICT_STEP_S;
+                    let accel=(c.s_dot-first)/PREDICT_STEP_S;
+                    let first_adjusted=attainable[1]/PREDICT_STEP_S;
+                    let lateral=(c.t-ctx.ego_t).abs();
+                    let (_,ew)=projected_half_extents(ctx.ego_half_length,ctx.ego_half_width,fix.geom_ego_yaw.unwrap_or(0.));
+                    let (_,cw)=projected_half_extents(c.half_length,c.half_width,c.yaw_rel);
+                    let available=lateral-ew-cw;
+                    let pt=ctx.predicted_ego_t(c.ds);
+                    let yaw=fix.geom_ego_yaw.unwrap_or(0.);
+                    let mut msg=format!("{} {} {}",tick,ego,c.id+1);
+                    use std::fmt::Write;
+                    for value in [ctx.ego_s,ctx.ego_t,c.t,v*3.6,c.s_dot*3.6,profile*3.6,pace,c.ds,gap_b,lateral,available,yaw,c.yaw_rel,decel,accel,first*3.6,first_adjusted*3.6,bound*3.6,phys*3.6,pt,xc[5],attainable[5],xc[10],attainable[10]] {
+                        let _=write!(msg," {:.5}",value);
+                    }
+                    eprintln!("{}",msg);
+                    if !pilot.starts_with("direct") {bound} else if pilot.ends_with("hold") {phys.min(v).max(bound)} else {phys.max(bound)}
+                } else {bound};
+
                 if fix.paired_compression && in_path && overlapping {
                     if let (Some(pair),Some(yaw))=(paired,fix.geom_ego_yaw) {
                         if let Some(cap)=paired_compression_bound(
@@ -1170,7 +1225,7 @@ mod tests {
 
     #[test]
     fn side_clearance_has_no_effect_without_longitudinal_overlap() {
-        // Σ half lengths + 2 m = 6.8 m: a car 6.8 m or more away is no keep-out.
+        // ﾎ｣ half lengths + 2 m = 6.8 m: a car 6.8 m or more away is no keep-out.
         for ds in [6.8, 30.0, -6.8, -30.0] {
             let other = car(1, ds, -0.5, 50.0);
             for target in [-0.7, 0.0, 1.3] {
@@ -1189,7 +1244,7 @@ mod tests {
 
     #[test]
     fn side_clearance_looks_ahead_at_a_car_the_ego_closes_on_once_laterally_clear() {
-        // Amendment 5 §2(i). A car 12 m ahead at t = -3, the ego at t = 0 closing at 5 m/s:
+        // Amendment 5 ﾂｧ2(i). A car 12 m ahead at t = -3, the ego at t = 0 closing at 5 m/s:
         // 12 < 6.8 + 5 * 2 = 16.8 and |0 - (-3)| >= 1.9, so the ego may not move onto it.
         let ahead = car(1, 12.0, -3.0, 45.0);
         let t = side_clearance_target([ahead].into_iter(), &ego_body(), 0.0, 50.0, -2.0);
@@ -1210,7 +1265,7 @@ mod tests {
 
     #[test]
     fn a_follower_directly_in_path_is_not_pushed_sideways() {
-        // Negative case of Amendment 5 §2(i): the lead 10 m ahead overlaps the ego laterally
+        // Negative case of Amendment 5 ﾂｧ2(i): the lead 10 m ahead overlaps the ego laterally
         // (|0.5 - 0| < 1.9), closing 5 m/s. It is left to the longitudinal law.
         let lead = car(1, 10.0, 0.5, 45.0);
         for target in [-1.0, 0.0, 0.5, 1.0] {
@@ -1399,17 +1454,17 @@ mod tests {
         let (c0, g0) = GapFix::OFF.apply(&ctx, &c, 40.0, gap);
         assert_eq!((c0.ds.to_bits(), g0.to_bits()), (c.ds.to_bits(), gap.to_bits()));
         // Closing at 10 m/s over 0.2 s: 2 m nearer.
-        let dr = GapFix { road_grid: false, paired_compression: false, delay_s: Some(0.2), geom_ego_yaw: None };
+        let dr = GapFix { source:(0,0), road_grid: false, paired_compression: false, delay_s: Some(0.2), geom_ego_yaw: None };
         let (c1, g1) = dr.apply(&ctx, &c, 40.0, gap);
         assert!((c1.ds - 18.0).abs() < 1e-12 && (g1 - (gap - 2.0)).abs() < 1e-12, "{c1:?} {g1}");
         // Geometry: the formula, and a yawed ego takes more of the gap.
-        let geom = |psi: f64| GapFix { road_grid: false, paired_compression: false, delay_s: None, geom_ego_yaw: Some(psi) }.apply(&ctx, &c, 40.0, gap).1;
+        let geom = |psi: f64| GapFix { source:(0,0), road_grid: false, paired_compression: false, delay_s: None, geom_ego_yaw: Some(psi) }.apply(&ctx, &c, 40.0, gap).1;
         let kappa = centreline_curvature(&track, 1000.0 + 10.0);
         let want = 20.0 * (1.0 - kappa * 0.75) - EGO_HL - 2.4;
         assert!((geom(0.0) - want).abs() < 1e-9, "{} {want}", geom(0.0));
         assert!(geom(0.1) < geom(0.0));
         // Both: the delay-corrected ds goes into the geometry.
-        let both = GapFix { road_grid: false, paired_compression: false, delay_s: Some(0.2), geom_ego_yaw: Some(0.0) };
+        let both = GapFix { source:(0,0), road_grid: false, paired_compression: false, delay_s: Some(0.2), geom_ego_yaw: Some(0.0) };
         let (c2, g2) = both.apply(&ctx, &c, 40.0, gap);
         let kappa2 = centreline_curvature(&track, 1000.0 + 9.0);
         assert!((c2.ds - 18.0).abs() < 1e-12);

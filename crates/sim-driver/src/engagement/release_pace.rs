@@ -634,6 +634,39 @@ impl EngagementMachine {
             // their clearance before the next observation. Keep checking
             // the bodies, front, traffic and route every tick until clear.
             let separation = (peer.t - p.t).abs();
+            let gap_hold=bumper+(self.ego_sdot-peer.s_dot)*response;
+            let desired=crate::interaction::D0_M;
+            let can_yield=(bumper-desired).max(0.0)/response.max(SIM_DT);
+            let raw=env.trajectory.t_at(p.s)+path.dt(i.track,p.s);
+            let clipped=raw+width>frame.width_left || raw-width< -frame.width_right;
+            if (path.target - offset).abs() <= BODY_RESERVE_M
+                && (path.dt(i.track,p.s)-path.target).abs() <= BODY_RESERVE_M
+                && bumper>=0.0 && can_yield<ABORT_DROP_MPS
+                && peer.s_dot<=self.ego_sdot && peer.yaw_rel.abs() <= 0.25
+                && clipped && separation < width + peer_width
+                && p.t>=-frame.width_right && p.t<=frame.width_left
+                && i.view.cars().iter().all(|c| {
+                    let ds = ahead(c);
+                    if ds < 0.0 { return ds < -length; }
+                    let (l, _) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+                    ds > length + l + v * env.tau
+                        && (ds > ahead_limit || c.s_dot > v + NEAR_CLOSING_MPS)
+                })
+            {
+                use std::sync::OnceLock;
+                static TRIAL: OnceLock<String> = OnceLock::new();
+                let pilot=TRIAL.get_or_init(||std::env::args().nth(1).unwrap_or_default());
+                let cap=if pilot.ends_with("pause"){ v }
+                    else if pilot.ends_with("brake") && gap_hold<desired { v }
+                    else { (peer.s_dot-can_yield).clamp(YIELD_FLOOR_MPS,v) };
+                eprintln!("spill {} {} {} {:.3} {:.2} {:.2} {:.2} {:.3} {:.2} {:.2} {:.2} {:.2} {:.2} {:.2} {:.2}",
+                    i.tick,since,peer.id+1,p.s,p.t,peer.t,raw,bumper,can_yield,gap_hold,separation,v*3.6,peer.s_dot*3.6,cap*3.6,response);
+                if !pilot.ends_with("ref") && (!pilot.ends_with("brake") || gap_hold<desired) {
+                    self.abort_cap = Some(cap);
+                    self.decision = "release_yield";
+                    return;
+                }
+            }
             if !on_paint
                 && (path.target - offset).abs() <= BODY_RESERVE_M
                 && (path.dt(i.track, p.s) - path.target).abs() <= BODY_RESERVE_M
