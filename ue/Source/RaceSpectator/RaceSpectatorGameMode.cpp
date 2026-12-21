@@ -4578,7 +4578,7 @@ void ARaceSpectatorGameMode::ScanIncidents()
 			const bool bOff = OffRun[Car] >= SimFrameHz / 2;
 			// Heading against the track direction (sim frame: body +X is forward).
 			const FVector3d Tan = (Track.At(S.s + 0.5).Pos - Track.At(S.s - 0.5).Pos).GetSafeNormal();
-			const SimPose& P = F.Body[Car];
+			const SimPose& P = F.Body[C]; // same array index as F.Status[C] (spawn order)
 			const FQuat4d Q(P.orientation[0], P.orientation[1], P.orientation[2], P.orientation[3]);
 			const FVector3d Fwd = Q.RotateVector(FVector3d(1.0, 0.0, 0.0));
 			const double Yaw = FMath::Atan2(FVector3d::DotProduct(Fwd, St.Lateral), FVector3d::DotProduct(Fwd, Tan));
