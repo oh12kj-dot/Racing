@@ -15,15 +15,15 @@ family ID to the renderer; no UI selection is implied by the first release.
 | 3 | BMW M2 G87 RWD 6MT | 2.747m | 1.617/1.605m | 275/35ZR19, 285/30ZR20 |
 | 4 | Porsche 718 Cayman GTS 4.0 6MT | 2.475m | 1.527/1.535m | 235/35ZR20, 265/35ZR20 |
 | 5 | Audi R8 Coupé V10 performance quattro JDM 7DCT | 2.650m | 1.645/1.605m | 245/30ZR20, 305/30ZR20 |
-| 6 | Nissan GT-R R35 MY2024 Premium edition JDM 6DCT | 2.780m | 1.590/1.600m | 255/40ZRF20, 285/35ZRF20 |
+| 6 | Nissan GT-R R35 MY2024 NISMO JDM 6DCT | 2.780m | 1.600/1.600m | 255/40ZRF20, 285/35ZRF20 |
 | 7 | Honda Civic Type R 6BA-FL5 JDM 6MT | 2.735m | 1.625/1.615m | 265/30ZR19 square |
 | 8 | Toyota GR86 RZ ZN8 JDM 6MT | 2.575m | 1.520/1.550m | 215/40R18 square |
 | 9 | Chevrolet Corvette C8 ZR1 ZTK Coupe (MY2025) | 2.723m | 1.685/1.678m | 275/30ZR20, 345/25ZR21 |
-| 10 | Chevrolet Camaro ZL1 1LE Coupe 6MT (MY2024) | 2.811m | 1.625/1.618m* | 305/30ZR19, 325/30ZR19 |
+| 10 | Chevrolet Camaro SS Coupe with 1LE Package 6MT (MY2024) | 2.811m | 1.588/1.618m* | 285/30ZR20, 305/30ZR20 |
 | 11 | Aston Martin DB11 AMR V12 Coupe | 2.805m | 1.665/1.645m | 255/40ZR20, 295/35ZR20 |
 | 12 | Maserati MC20 Coupe | 2.700m | 1.681/1.649m | 245/35ZR20, 305/30ZR20 |
 
-*Camaro hub track is an estimate, not a measurement of ZL1 1LE offsets.
+*Camaro track is GM's SS coupe figure; a dealer data sheet lists different values and a 1LE-specific track was not found.
 
 ### Slowest first, ROAD SPORT only
 
@@ -42,12 +42,12 @@ example fails if the measured order and the solver roster drift apart.
 | 7–8 | Z | 119.400 |
 | 9–10 | Supra | 118.861 |
 | 11–12 | M2 | 118.233 |
-| 13–14 | 718 | 117.222 |
-| 15 | DB11 AMR | 116.967 |
-| 16–17 | GT-R Premium | 113.867 |
-| 18–19 | MC20 | 113.011 |
-| 20–21 | R8 performance quattro | 112.794 |
-| 22–23 | Camaro ZL1 1LE | 109.322 |
+| 13–14 | Camaro SS 1LE | 117.450 |
+| 15–16 | 718 | 117.222 |
+| 17 | DB11 AMR | 116.967 |
+| 18–19 | GT-R NISMO | 113.217 |
+| 20–21 | MC20 | 113.011 |
+| 22–23 | R8 performance quattro | 112.794 |
 | 24 | Corvette ZR1 ZTK | 104.667 |
 
 These are simulated clear-air reference times, not real-world measurements
@@ -79,11 +79,15 @@ R8, GT-R, FL5 and GR86 use the [Audi Japan R8 technical brochure](https://www.au
 [Japan MY2024 Nissan reference](https://global.nissannews.com/ja-JP/releases/230113-01-j),
 [Honda FL5 technical sheet](https://www.honda.co.jp/factbook/auto/CIVIC_TYPE_R/202209/P46.pdf), and
 [Toyota GR86 technical sheet](https://toyota.jp/pages/contents/carlineup/archive/gr86/2024-07/pdf/gr86_main_s_202407_202504.pdf#page=9).
-The regular GT-R Premium uses the JDM 419 kW/637 Nm mapping and conventional brakes,
-not T-spec ceramic brakes, nor NISMO/LMS hardware. The [Nissan US MY2024 table](https://usa.nissannews.com/en-US/releases/2024-nissan-gt-r-press-kit)
-provides the GR6 gear/final drive and tire sizes as an additional drivetrain reference.
+The GT-R is the MY2024 NISMO (changed from the Premium edition on 2026-12-21): the
+[JDM NISMO catalogue entry for March 2023 to June 2024](https://221616.com/catalog/nissan/gtr/200712_202509/10148106/)
+gives 4,700 mm length, 1,720 kg, 441 kW at 6,800 rpm and 652 Nm at 3,600–5,600 rpm.
+The [Nissan US MY2024 table](https://usa.nissannews.com/en-US/releases/2024-nissan-gt-r-press-kit)
+gives the NISMO's 63.0/63.0 in track, 54/46 weight distribution, 7,100 rpm redline,
+410/390 mm carbon-ceramic discs and the same GR6 gear set, 3.700 rear final drive and tire sizes as the Premium.
+The NISMO front limited-slip differential is not modeled: the coupled-AWD code keeps the front axle open.
 Reference masses before the common 20 kg of modeled race fuel are 1,670 kg R8,
-1,770 kg GT-R, 1,430 kg FL5, 1,270 kg GR86. The 8,700/7,100/7,000/7,500 rpm
+1,720 kg GT-R NISMO, 1,430 kg FL5, 1,270 kg GR86. The 8,700/7,100/7,000/7,500 rpm
 cutpoints are model inputs (Audi, Honda and GR86 limiter behavior estimated).
 The R8 uses the Japanese brochure's rear-side overall ratios including its two
 gear-set finals; GT-R uses its rear 3.700 ratio. The physical model has one shaft
@@ -125,10 +129,15 @@ for two complete fixed-seed races or set `ROAD_SEED` for a single reproduction.
   The 1735 kg pre-fuel running-mass reference, interpolated dyno shape, individual gear set and axle aero split are modeled estimates.
   The combined lift coefficient (~0.46 in downforce convention) gives roughly 5.4 kN at 215 mph, near the order of magnitude of GM's
   stated 1200 lb figure at top speed; there is no claim of matching GM's detailed aero map or test protocol.
-- **Camaro ZL1 1LE, LT4 V8:** [Chevrolet MY2024 ZL1 sheet](https://media.gm.com/content/dam/Media/images/US/Vehicles/Chevrolet/Cars/Camaro_ZL1/2024/2024-Chevrolet-Camaro-ZL1-110123.pdf)
-  confirms 650 SAE hp / 650 lb-ft and 1LE/manual availability. The [GM MH3 technical bulletin](https://static.nhtsa.gov/odi/tsbs/2017/MC-10126120-9999.pdf#page=4)
-  supplies the 1LE-generation 2.29/1.61/1.21/1.00/0.82/0.68 manual set and 3.73 final drive, not the A10 or standard ZL1's sixth gear.
-  The 1734 kg pre-fuel reference and exact 1LE aero/suspension behavior are estimates; the model is not a Collector Edition or a Garage 56 Edition.
+- **Camaro SS 1LE, LT1 V8 (changed from ZL1 1LE on 2026-12-21):** the [2024 Camaro specifications on GM Authority](https://gmauthority.com/blog/gm/chevrolet/camaro/2024-chevrolet-camaro/2024-chevrolet-camaro-specifications)
+  give the SS coupe's 4,783 × 1,897 × 1,349 mm body, 2,811 mm wheelbase, 1,588/1,618 mm track, 1,703 kg with 1LE and manual,
+  455 hp (339 kW) at 6,000 rpm, 455 lb-ft (614 Nm) at 4,400 rpm, and the 2.66/1.78/1.30/1.00/0.74/0.50 manual set with 3.73 final drive.
+  The [Goodyear fitment for the 2024 SS with 1LE Package](https://www.goodyear.com/en-us/vehicles/Chevrolet/Camaro/2024/SS%20with%201LE%20Package)
+  gives 285/30R20 and 305/30R20, and Chevrolet's [LT1 crate engine page](https://www.chevrolet.com/performance-parts/crate-engines/lt-engines/lt1-engine) gives a 6,600 rpm maximum.
+  The 1LE's summer tyres use the common road-tyre grip, not the ZL1 1LE's track-tyre value. The torque curve between the two published
+  points, the CG, weight distribution, brakes, aero, suspension, reverse ratio and differential values are still estimates; aero, brakes and
+  suspension are the earlier ZL1 1LE estimates because no SS 1LE figures were found. Whether the splitter and spoiler change the length and
+  height is not published. The model is not a Collector Edition.
 - **DB11 AMR, AE31 V12:** [Aston Martin's AMR technical sheet](https://media.astonmartin.com/db11-amr-new-performance-flagship-of-the-db11-range/?lang=eng)
   gives 470 kW at 6500 rpm, 700 Nm from 1500 rpm, 7200 rpm maximum engine speed, 1870 kg EU kerb,
   51% front distribution, 2.703 final drive and 400/360 mm discs. Eight-speed individual ratios use a representative automatic
@@ -150,7 +159,7 @@ or reaction delay (seconds). These are **vehicle simulation checks**, not target
 | Car | 0–60 mph | 0–100 km/h | 0–200 km/h |
 |---|---:|---:|---:|
 | Corvette ZR1 ZTK | 4.492 | 4.617 | 8.625 |
-| Camaro ZL1 1LE | 4.346 | 4.475 | 11.017 |
+| Camaro SS 1LE | 5.021 | 5.196 | 14.550 |
 | DB11 AMR | 5.104 | 5.254 | 12.471 |
 | MC20 | 4.362 | 4.487 | 10.304 |
 
