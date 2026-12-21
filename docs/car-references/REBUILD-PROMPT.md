@@ -1,6 +1,6 @@
 # ロードカー13車種の3Dモデル作り直しプロンプト（測りながら作る）
 
-2026-12-21 作成。下の「プロンプト」の節を、KJPC の Claude Code にそのまま渡す。以前の [PROMPT.md](PROMPT.md)（外形だけの修正）は、このプロンプトに置き換えた。
+2026-12-21 作成。下の「プロンプト」の節を、KJPC の Claude Code にそのまま渡す。以前の [PROMPT.md](PROMPT.md)（外形だけの修正）は、このプロンプトに置き換えた。Codex に渡すときは [REBUILD-PROMPT-CODEX.md](REBUILD-PROMPT-CODEX.md) を使う。
 
 勧める進め方は、まず GR Supra 1台で最初から最後まで通し、結果を見てから残り12台に進むこと。スープラは、正面・真横・真後ろがメーカーのスタジオ写真で、斜め前・斜め後ろもスタジオ写真があり、`docs/road-metrology/calibrated-views/` に以前の測定（a90）もあるので、手順の確かめに向いている。
 
