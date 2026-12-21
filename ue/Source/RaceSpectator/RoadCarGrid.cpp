@@ -212,7 +212,10 @@ namespace RoadArt
             const double Tail=FMath::Lerp(H<Corner?W.RearFoot:W.RearTop,W.RearTip,
                 1.-FMath::Pow(1.-T,Id==3?2.4:Id==4?1.97:1.43));
             const double Post=W.Post+W.Lean*H;
-            const double Front=FMath::Lerp(W.Foot,W.Header,H)+3.78*H*(1.-H);
+            // A90 front side glazing reaches farther into the painted pillar.
+            // Keep the separate mirror mount on the existing door station.
+            const double Advance=Id==0?FMath::Lerp(14.,9.,H):0.;
+            const double Front=FMath::Lerp(W.Foot,W.Header,H)+3.78*H*(1.-H)+Advance;
             switch(Index) {
                 case 0: return 0.;
                 case 1: return U(FMath::Max(A+3.9,Tail));

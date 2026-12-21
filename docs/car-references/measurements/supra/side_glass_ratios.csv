@@ -1,0 +1,16 @@
+source_id,front_hub_x_px,rear_hub_x_px,landmark,x_px,y_px,station_over_wheelbase,confidence
+supra_side,352,932,front_low,554,271,0.348276,ratio_only
+supra_side,352,932,front_high,663,213,0.536207,ratio_only
+supra_side,352,932,rear_tip,888,241,0.924138,ratio_only
+supra_a15,354,914,front_low,535,416,0.323214,ratio_only
+supra_a15,354,914,front_high,654,355,0.535714,ratio_only
+supra_a15,354,914,rear_tip,874,382,0.928571,ratio_only
+supra_a11,308,1205,front_low,625,654,0.3534,approximate
+supra_a11,308,1205,front_high,783,520,0.529543,approximate
+supra_a11,308,1205,rear_tip,1138,554,0.925307,approximate
+model_before,365,915,front_low,581,300,0.392727,ratio_only
+model_before,365,915,front_high,680,248,0.572727,ratio_only
+model_before,365,915,rear_tip,870,266,0.918182,ratio_only
+model_after,365,915,front_low,550,301,0.336364,ratio_only
+model_after,365,915,front_high,663,249,0.541818,ratio_only
+model_after,365,915,rear_tip,870,266,0.918182,ratio_only

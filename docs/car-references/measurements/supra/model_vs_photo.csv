@@ -25,5 +25,5 @@ after,front,side_intake_grille_vertical_join_over_pitch,target/car-references/su
 after,front,side_intake_grille_edge_count,target/car-references/supra/overlays/side-intake-probe/front/m3_front.png,,,,,,0,pass,Mesh edges 6; a08 and exact-trim a10 show 6.
 before,front,headlamp_projector_module_count_per_side,target/car-references/supra/overlays/front-before-six-optics.png,,,,,,1,fail,Visible optics 7; exact-trim a10 and Toyota a08 show six.
 after,front,headlamp_projector_module_count_per_side,target/car-references/supra/overlays/baseline-probe/front/m3_front.png,,,,,,0,pass,Visible optics 6; exact-trim a10 and Toyota a08 show six.
-before,rear,reflector_width_over_body_width,target/car-references/supra/overlays/rear-before-reflectors.png,,,,,,31.2,fail,Maximum relative percent over both sides and two photos; apparent width ratio only.
-after,rear,reflector_width_over_body_width,target/car-references/supra/overlays/baseline-probe/rear/m3_rear.png,,,,,,2.9,pass,Maximum relative percent over both sides and two photos; apparent width ratio only.
+before,rear,reflector_width_over_body_width,target/car-references/supra/overlays/rear-before-reflectors.png,,,,,,33.37,fail,Maximum relative percent over both sides and two photos; apparent width ratio only.
+after,rear,reflector_width_over_body_width,target/car-references/supra/overlays/baseline-probe/rear/m3_rear.png,,,,,,2.16,pass,Maximum relative percent over both sides and two photos; apparent width ratio only.
