@@ -2336,13 +2336,15 @@ namespace RoadArt
             // Undertrays are not interchangeable: the A90 has a short
             // central light in a tall cut-out, the Z a continuous low
             // bridge and the S650 a splayed return round a long clear lens.
-            const double Bed=Id==0?.405:Id==1?.352:.457;
+            const double Bed=Id==0?.224:Id==1?.352:.457;
             M.Patch(14,51,[&](int J,int K) {
                 const double T=K/25.-1.,V=J/13.;
                 const double High=Id==0?.236-.114*Ease((FMath::Abs(T)-.66)/.32):
                     Id==1?.104-.043*Sq(Sq(T)):.182-.128*Ease((FMath::Abs(T)-.757)/.239);
                 const double Roll=1.-Ease((FMath::Abs(T)-.706)/.294);
-                return At(T*Bed,High*V,-.38-1.06*Sq(1.-V)*Roll)-Z*((Id==1?1.4:2.63)*Sq(1.-V)*Roll);
+                const double Width=Id==0?Bed*FMath::Lerp(.68,1.,Ease(V)):Bed;
+                return At(T*Width,High*V,-.38-1.06*Sq(1.-V)*Roll)
+                    -Z*((Id==1?1.4:2.63)*Sq(1.-V)*Roll);
             },Inlet);
             if(Id==0) {
                 // Unlit reverse/fog pod: individual elements behind the
@@ -2402,12 +2404,12 @@ namespace RoadArt
                     },L?Ruby:Black);
                 }
                 if(Id==0) {
-                    // The pronounced diagonal kick terminates inside the
-                    // tailpipe, never across the circular opening.
+                    // The small centre pocket tapers down around the lamp;
+                    // keep the side walls well inboard of the tailpipes.
                     M.Patch(13,7,[&](int J,int K){
                         const double T=J/12.,V=K/6.;
-                        return At(S*(.263+.126*T+.043*V),.025+.226*T,
-                            -.71-2.44*FMath::Sin(V*UE_DOUBLE_PI)*(1.-Sq(T)))-3.*Z*Sq(1.-T);
+                        return At(S*(.143+.069*Ease(T)+.026*V),.025+.226*T,
+                            -.66-1.23*FMath::Sin(V*UE_DOUBLE_PI)*(1.-Sq(T)))-2.6*Z*Sq(1.-T);
                     },Hide);
                 }
                 if(Id==1) M.Patch(6,53,[&](int J,int K){
