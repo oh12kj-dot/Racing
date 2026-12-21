@@ -1041,6 +1041,13 @@ impl Driver {
                     && !any_hazard,
             };
             gap_fix_used = gap_fix;
+            if [8,20].contains(&obs.ego_id) && (700.0..=990.0).contains(&perceived.s)
+                && std::env::var_os("RACING_GT3_COMPRESSION_WITNESS").is_some()
+            {
+                crate::interaction::audit_interaction_tick(obs.sim_tick,obs.ego_id+1);
+            } else {
+                crate::interaction::audit_interaction_tick(0,0);
+            }
             assess_with_fix(
                 without_waived(view.relative_cars(obs.track), own_waiver).filter(|c| {
                     bypass_id != Some(c.id)
@@ -1714,6 +1721,78 @@ impl Driver {
                     t_line,
                     crossing,
                 );
+                // Evaluation arm: classify the selected hypothetical
+                // crossing on the committed paired route. No new steering
+                // route is installed; an unresolved body keeps the old law.
+                static OCCUPIED_START: std::sync::OnceLock<(bool, bool)> = std::sync::OnceLock::new();
+                let (test_occupied, trace_occupied) = *OCCUPIED_START.get_or_init(|| (
+                    std::env::var_os("RACING_TRY_PAIRED_OCCUPIED").is_some(),
+                    std::env::var_os("RACING_TRACE_PAIRED_OCCUPIED").is_some(),
+                ));
+                let mut screened = result;
+                if (test_occupied || trace_occupied)
+                    && grid == GridLane::Paired && self.green_prep.enabled
+                    && !self.road_grid && !self.centre_grid && !self.green_prep.wet_return_room
+                    && view_fresh && view.is_complete() && interaction.v_safe >= v
+                    && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
+                    && intent.avoidance.is_none() && !self.yielding.is_active()
+                    && !near_hazard.is_some_and(|h| h.yellow)
+                {
+                    if let (Some((cap, id)), Some((PathOwner::Scenario, path @ crate::lateral::LateralPath::Lane(lane)))) =
+                        (result, self.planner.lateral_path())
+                    {
+                        if let (Some(merge), Some(peer), Some(age_tick)) =
+                            (lane.merge, view.car(id, obs.track), view.snapshot().age_ticks())
+                        {
+                            if merge.target == 0.0 && cap < v && !path.is_complete(obs.track,s_p) {
+                                let clock=age_tick as f64*crate::SIM_DT;
+                                let response=clock+self.model.reaction_time;
+                                let (hl,hw)=crate::traffic_gate::projected_half_extents(
+                                    obs.ego_half_length,obs.ego_half_width,
+                                    perceived.heading_error+obs.trajectory.heading_offset_at(s_p));
+                                let side=-(peer.t-perceived.t).signum();
+                                let mag=lane.g(merge.x_m).0.abs();
+                                let phase=|at:f64| {
+                                    let u=((lane.x(obs.track,at)-merge.x_m)/merge.l_m).clamp(0.,1.);
+                                    let f=u*u*u*(10.+u*(-15.+6.*u));
+                                    side*mag*f*(1.-f)
+                                };
+                                let current=obs.trajectory.t_at(s_p)+path.dt(obs.track,s_p);
+                                let k=(response/0.025).ceil() as usize;
+                                let clear=response<=0.9 && (0..=k).all(|j| {
+                                    let t=clock+0.025*j as f64;
+                                    let at=obs.track.wrap_s(s_p+v*t);
+                                    let a=obs.trajectory.t_at(at)+path.dt(obs.track,at)+perceived.t-current;
+                                    let b=a+phase(at)-phase(s_p);
+                                    let c=perceived.t+ego_t_dot*t;
+                                    let lo=a.min(b).min(c);
+                                    let hi=a.max(b).max(c);
+                                    let extra=(hw-obs.ego_half_width).max(0.);
+                                    let u=t*t;
+                                    [-hl,0.,hl].iter().all(|&dx| {
+                                        let (right,left)=obs.corridor.white_bounds(obs.track.wrap_s(at+dx));
+                                        lo-extra>=right && hi+extra<=left
+                                    }) && view.relative_cars(obs.track).all(|other| {
+                                        let (pl,pw)=crate::traffic_gate::projected_half_extents(
+                                            other.half_length,other.half_width,other.yaw_rel);
+                                        let ds=other.ds+(other.s_dot-v)*t;
+                                        let y=other.t+other.t_dot*t;
+                                        ds.abs()>hl+pl+u || y+pw+hw+u<lo || y-pw-hw-u>hi
+                                    })
+                                });
+                                if clear {
+                                    screened=start_yield(perceived.t,v,obs.ego_half_length,obs.ego_half_width,
+                                        view.relative_cars(obs.track).filter(|c|c.id!=id),t_line,crossing);
+                                }
+                                if trace_occupied && obs.sim_tick%3==0 && obs.ego_id==1 {
+                                    eprintln!("paired_active,{},{:.6},{:.6},{},{},{:?},{:?}",obs.sim_tick,
+                                        s_p,v,id+1,clear,result,screened);
+                                }
+                            }
+                        }
+                    }
+                }
+                let result=if test_occupied { screened } else { result };
                 // The legacy coasting waiver forecasts a solo-line
                 // return only. A challenge keeps ordinary brake authority.
                 if paired_start && shoulder.is_none() {
