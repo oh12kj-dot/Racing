@@ -1712,6 +1712,14 @@ impl Driver {
             } else {
                 None
             };
+            let shoulder=shoulder.or_else(|| {
+                if !self.centre_grid || !handover || !clear || !view_fresh || target_owner!=PathOwner::Scenario || target_offset!=0.
+                    || intent.avoidance.and_then(|a|a.lateral_target).is_some() || !view.is_complete()
+                    || pit_cmd.is_some() || rejoin_cmd.is_some() || retire.is_some() || self.yielding.is_active()
+                    || near_hazard.is_some_and(|h|h.yellow) {return None}
+                let (_,crate::lateral::LateralPath::Lane(lane))=self.planner.lateral_path()? else{return None};
+                crate::launch_line::race_choice::compete(obs,&view,&perceived,&lane,envelope,self.model.reaction_time)
+            });
             let clear = clear && !(self.road_grid && handover && shoulder.is_none()
                 && self.planner.lateral_path().is_some_and(|(_, path)| {
                     let crate::lateral::LateralPath::Lane(lane) = path else { return false };
