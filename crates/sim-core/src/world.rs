@@ -123,7 +123,9 @@ impl VehicleEntry {
             // 飽和するため「ライン後方発進 → 逆走 → 前進」で幻の 1 周を生む。
             // どちらも単独では正しくない。周回数の確定は Phase 3 のレース状態機械で
             // 「正規のセクター通過順」と併せて設計する（TASK-1B-2 は Forward のみ +1 で
-            // 確定。振動を踏む経路は Driver AI / レース状態機械が未実装のため現状ゼロ）。
+            // 確定）。今は Driver に後退（ランオフからの戻りなど）があり、レース状態機械
+            // （sim-race の RaceControl）もあるので、S/F 線の上で後退→前進すると
+            // laps_completed が 1 増える非対称は残ったまま（要確認事項。監査 A3-3ab-14）。
             LapCrossing::Backward | LapCrossing::None | LapCrossing::Suspect => {}
         }
         self.last_crossing = crossing;
