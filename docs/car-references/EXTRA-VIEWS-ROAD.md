@@ -1,6 +1,6 @@
 # 追加の参考写真（斜め・高い位置・真上・細部）
 
-2026-12-21 作成。[references.json](references.json) の各車種の `extra_views` を表にしたもの。正面・真横・真後ろの輪郭の基準は [README.md](README.md)、測り方は [MEASURE.md](MEASURE.md)。
+2026-12-21 作成。[references-road.json](references-road.json) の各車種の `extra_views` を表にしたもの。正面・真横・真後ろの輪郭の基準は [README-ROAD.md](README-ROAD.md)、測り方は [MEASURE-ROAD.md](MEASURE-ROAD.md)。
 
 ## 使い方の約束
 

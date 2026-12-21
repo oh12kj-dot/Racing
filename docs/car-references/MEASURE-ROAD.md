@@ -1,6 +1,6 @@
 # 写真からの測り方（形・パーツ・塗装の分かれ目・継ぎ目）
 
-2026-12-21 作成。ロードカー13車種の3Dモデルを作り直すときに、参照写真から位置と寸法を測る手順。写真の一覧は [README.md](README.md)（正面・真横・真後ろの輪郭の基準）と [EXTRA-VIEWS.md](EXTRA-VIEWS.md)（斜め・高い位置・真上・細部）、機械可読版は [references.json](references.json)。作り直しの指示は [REBUILD-PROMPT.md](REBUILD-PROMPT.md)。
+2026-12-21 作成。ロードカー13車種の3Dモデルを作り直すときに、参照写真から位置と寸法を測る手順。写真の一覧は [README-ROAD.md](README-ROAD.md)（正面・真横・真後ろの輪郭の基準）と [EXTRA-VIEWS-ROAD.md](EXTRA-VIEWS-ROAD.md)（斜め・高い位置・真上・細部）、機械可読版は [references-road.json](references-road.json)。作り直しの指示は [REBUILD-PROMPT-ROAD.md](REBUILD-PROMPT-ROAD.md)。
 
 この手順は、リポジトリにすでにある測定の仕組みを使う。
 
@@ -17,21 +17,21 @@
 
 ## 2. 写真の準備
 
-1. references.json の `views`（正面・真横・真後ろ）と `extra_views` の写真を、`local_file` の場所（`target/car-references/` 以下、git 管理外）に保存する。
-2. 写真ごとに、出典URL、ファイル名、SHA-256、幅と高さ（px）を `docs/car-references/measurements/<車種id>/sources.csv` に書く。写真そのものはコミットしない。
-3. ページが消えている、写真が違う車に替わっている、説明と中身が違う（EXTRA-VIEWS.md で「ファイル名と説明のみ」のもの）ときは、その写真を使わず、notes.md に書く。代わりが要るときは、下の「写真を足すとき」に従って web 上から探して足す。
+1. references-road.json の `views`（正面・真横・真後ろ）と `extra_views` の写真を、`local_file` の場所（`target/car-references/` 以下、git 管理外）に保存する。
+2. 写真ごとに、出典URL、ファイル名、SHA-256、幅と高さ（px）を `docs/car-references/measurements-road/<車種id>/sources.csv` に書く。写真そのものはコミットしない。
+3. ページが消えている、写真が違う車に替わっている、説明と中身が違う（EXTRA-VIEWS-ROAD.md で「ファイル名と説明のみ」のもの）ときは、その写真を使わず、notes.md に書く。代わりが要るときは、下の「写真を足すとき」に従って web 上から探して足す。
 4. 縮小・トリミング・ゆがみ補正をしない元の画素で目印を付ける。左右反転が必要なときは、反転した座標で記録したことを明記する（calibrated-views の `solve_mirror` と同じ扱い）。
 
 ### 写真を足すとき
 
 一覧の写真だけでは足りないとき、作業する側が web 上から写真を探して足してよい。足りないときとは、写真のページが消えた・替わった、測りたい部位が一覧のどの写真にも写っていない、三角測量に必要な角度（斜め・高い位置・真上）が足りない、のどれか。
 
-1. **年式とグレード（型式）を合わせる。** 足す写真の車は、references.json の `vehicle` と同じ年式・同じグレード・同じ型式（日本仕様なら型式の記号、海外仕様ならトリム名）であること。市場（日本・北米・欧州）が違うときは、`identification_caveats` に書いた違い（バンパー、灯火、ナンバー台座など）がその写真で問題にならない部位だけに使う。
+1. **年式とグレード（型式）を合わせる。** 足す写真の車は、references-road.json の `vehicle` と同じ年式・同じグレード・同じ型式（日本仕様なら型式の記号、海外仕様ならトリム名）であること。市場（日本・北米・欧州）が違うときは、`identification_caveats` に書いた違い（バンパー、灯火、ナンバー台座など）がその写真で問題にならない部位だけに使う。
 2. **根拠を確かめる。** 年式とグレードは、ページの本文や出品情報に書いてあること、またはメーカーのその年式の発表資料であることで確かめる。写真の見た目（エンブレム、ホイール、バンパーの形）が `identification_evidence` と合うことも見る。どちらかが確かめられない写真は使わない。
 3. **使わない写真。** 改造車、社外品の付いた車、CG・レンダリング・コンフィギュレーター、別の年式・グレード、出典や車の素性が分からない写真（まとめサイト、掲示板の転載など）、サインインや有料の壁の向こうにある写真。
 4. **探す順番。** メーカーの報道用の写真（CG でないもの）、自動車メディアの試乗・撮影記事（Edmunds、cars.com、Car Watch、webCG など）、年式とグレードが書いてある販売店・オークションの出品写真の順。
 5. **見つからないとき。** 条件に合う写真が見つからなければ、その部位は写真から測らず、今の形を残して notes.md に書く。違う年式・グレードの写真で代わりにしない。
-6. **記録する。** 足した写真は `docs/car-references/measurements/<車種id>/added_views.csv` に1行ずつ書く。列は `id,kind,part,page_url,locator,file,vehicle,grade_evidence,match,differences,use,checked,sha256,retrieved_at`（`id` は `<車種id>_a01` から。ほかの列の意味は references.json の `extra_views` と同じ。`grade_evidence` は年式・グレードを確かめた根拠）。写真は sources.csv にも載せ、notes.md に足した理由を書く。references.json は書き換えない。写真そのものはコミットしない。
+6. **記録する。** 足した写真は `docs/car-references/measurements-road/<車種id>/added_views.csv` に1行ずつ書く。列は `id,kind,part,page_url,locator,file,vehicle,grade_evidence,match,differences,use,checked,sha256,retrieved_at`（`id` は `<車種id>_a01` から。ほかの列の意味は references-road.json の `extra_views` と同じ。`grade_evidence` は年式・グレードを確かめた根拠）。写真は sources.csv にも載せ、notes.md に足した理由を書く。references-road.json は書き換えない。写真そのものはコミットしない。
 7. **使い方。** 足した写真の用途は `extra_views` と同じ決まりに従う（斜め・高い位置・真上はカメラの位置を解いて3D位置と検証に、細部は比率と有無・数に）。輪郭の基準の写真（正面・真横・真後ろ）が使えなくなって代わりに足すときは、ほぼ真正面・真横・真後ろから撮った写真で、4節の縮尺の確かめ（±1.0%）に通るものだけを使い、報告に書く。
 
 ## 3. 目印の付け方
@@ -95,7 +95,7 @@
 
 ## 6. 記録の置き場所
 
-車種ごとに `docs/car-references/measurements/<車種id>/` を作り、文字のファイルだけをコミットする。重ねた画像（写真・モデル・差分）は `target/car-references/<車種id>/overlays/` に置き、コミットしない。
+車種ごとに `docs/car-references/measurements-road/<車種id>/` を作り、文字のファイルだけをコミットする。重ねた画像（写真・モデル・差分）は `target/car-references/<車種id>/overlays/` に置き、コミットしない。
 
 | ファイル | 中身 |
 |---|---|
