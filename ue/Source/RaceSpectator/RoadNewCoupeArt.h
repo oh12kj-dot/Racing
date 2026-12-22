@@ -1041,10 +1041,20 @@ struct FNewCoach
                     const double T=K/44.;
                     const double W=1.-T;
                     // G87 door cuts measured against the hubs: 132 cm wide.
-                    const double Q=Mid ? (End>0.?D.Cowl-7.-7.*Sq(T):-44.+12.*Sq(W)) :
+                    const double Q=Mid ? (End>0.?D.Cowl-7.-7.*Sq(T):-55.+13.*Sq(W)) :
                         End>0.?65.5+3.*T+7.*T*W:-65.5+9.5*W*W*W+3.5*T*T*T;
                     return Skin(Q+J*.36,S,.105+.895*T)+.25*S*Y;
                 },Black);
+            if(Mid)
+            {
+                // The lower door cut joins the two upright seams without
+                // passing through the separate rear-quarter air intake.
+                M.Patch(2,61,[&](int J,int K){
+                    const double U=K/60.;
+                    const double Q0=FMath::Lerp(-42.,D.Cowl-7.,U);
+                    return Skin(Q0,S,.105+.007*J-.022*Bell((U-.5)/.47))+.25*S*Y;
+                },Black);
+            }
             M.Patch(3,45,[&](int J,int K){
                 const double U=K/44., Q0=FMath::Lerp(-D.Axle+RearArc,D.Axle-FrontArc,U);
                 return Skin(Q0,S,.124+.027*J+.07*Sq(2.*U-1.))+.38*S*Y;
@@ -1231,7 +1241,7 @@ struct FNewCoach
                         const double Off=.35+.65*(.5+.5*T);
                         const double Sweep=.938*T+.047*V+.041*V*Sq(T);
                         return P(S*FMath::Clamp(Sweep,-.981,.981),
-                            (.475+.069*T)*V+.094*T-.057-.242*Bell((Off-.775)/.22)
+                            (.565+.090*T)*V+.103*T-.042-.203*Bell((Off-.775)/.22)
                             +.197*Sq(Sq(Sq(Off))));
                     }
                     const double R=FMath::Sqrt(U*U+V*V);
@@ -1279,15 +1289,15 @@ struct FNewCoach
                         M.Patch(4,6,[&](int J,int K) {
                             const double V=J/3.;
                             return Rim(S*(U+.182*K/5.+.034*V),-.116-.288*V)-Out*(2.84+.33*V);
-                        },FColor(92,30,36,96));
+                        },FColor(80,88,98,95));
                     }
                     M.Patch(5,43,[&](int J,int K) {
                         const double U=K/21.-1.;
-                        return Rim(S*.86*U,.086+.062*(J-2)+.117*Sq(U))-Out*(2.47+.14*Sq(J-2));
-                    },Ruby);
+                        return Rim(S*.86*U,.252+.054*(J-2)+.077*Sq(U))-Out*(2.47+.14*Sq(J-2));
+                    },FColor(125,20,34,77));
                     Stop.Patch(3,43,[&](int J,int K) {
                         const double U=K/21.-1.;
-                        return Rim(S*.847*U,.086+.085*(J-1)+.117*Sq(U))-Out*2.16;
+                        return Rim(S*.847*U,.252+.085*(J-1)+.077*Sq(U))-Out*2.16;
                     },Hot);
                 }
                 else
@@ -1378,7 +1388,7 @@ struct FNewCoach
                 // carry individual collars, not four vertical strakes.
                 M.Patch(3,41,[&](int J,int K){
                     const double U=K/40.;
-                    return At(S*(.211+.422*U),.248+.011*J-.102*Ease((U-.81)/.19),-.7);
+                    return At(S*(.002+.631*U),.257+.012*J-.113*Ease((U-.83)/.17),-.7);
                 },Hide);
             } else {
                 // Upright housing at the outer wall of each corner recess:

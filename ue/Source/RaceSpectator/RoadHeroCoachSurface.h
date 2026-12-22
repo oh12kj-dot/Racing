@@ -601,7 +601,25 @@ namespace HeroRoad
                 };
                 M.Patch(6,51,[&](int J,int K) {
                     return Sill((Sign>0.?50-K:K)/50.,J/5.);
-                },R8()?Satin:Carbon);
+                },Carbon);
+                if(R8())
+                {
+                    // Satin insert begins under the door's trailing edge
+                    // and follows the short rocker ahead of the rear tyre.
+                    M.Patch(4,31,[&](int J,int K){
+                        const double U=(Sign>0.?30-K:K)/30.;
+                        const double T=FMath::Lerp(.02,.39,U);
+                        const double V=.23+J*(.016+.022*Ease(U/.09)*Ease((1.-U)/.16));
+                        return Sill(T,V)+Y*(.093*Sign);
+                    },Satin);
+                }
+                else
+                {
+                    M.Patch(3,81,[&](int J,int K){
+                        const double T=(Sign>0.?80-K:K)/80.;
+                        return Sill(T,.176+.040*J)+Y*(.086*Sign);
+                    },FColor(174,20,34,87));
+                }
                 // Lay the shut over the *same* contoured door; a series of
                 // straight chords with the leading end buried broke into dots.
                 const auto Door=[&](double Q0,double Q1,double V0,double V1){
