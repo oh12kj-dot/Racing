@@ -27,6 +27,13 @@ struct FVenueCrowdStimulus
     }
     // Pure function of the recording and the picture time: pause, seek and replay agree.
     static FVenueCrowdStimulus FromRecording(const FSimRecording& Recording, double PictureSeconds);
+    // The crowd is posed on a 20 Hz grid of picture time (-SimAppNoCrowdThrottle: every frame). The grid is
+    // part of the pose's definition, so pause, seek and replay at the same picture time still agree.
+    static double PoseSeconds(double PictureSeconds)
+    {
+        static const bool bEvery = FParse::Param(FCommandLine::Get(), TEXT("SimAppNoCrowdThrottle"));
+        return bEvery || !FMath::IsFinite(PictureSeconds) ? PictureSeconds : FMath::FloorToDouble(PictureSeconds * 20.0) / 20.0;
+    }
 };
 
 UCLASS()

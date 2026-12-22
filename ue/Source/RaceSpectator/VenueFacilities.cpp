@@ -345,7 +345,8 @@ bool FVenueFacilities::RunSelfTest()
 
 void FVenueFacilities::UpdateCrowd(double PictureSeconds,const FVenueCrowdStimulus& Stimulus)
 {
-    if (UVenueCrowdAnimation* Crowd = CrowdAnimation.Get()) Crowd->ApplyPictureTime(PictureSeconds,Stimulus);
+    const double PoseSeconds=FVenueCrowdStimulus::PoseSeconds(PictureSeconds);
+    if (UVenueCrowdAnimation* Crowd = CrowdAnimation.Get()) Crowd->ApplyPictureTime(PoseSeconds,Stimulus);
     // Trackside zones are posed only while on screen (and once after building): the pose is a pure function
     // of the picture time and the recording, so a zone that comes back into view is posed for that time.
     for (FTracksideCrowd& Zone : TracksideCrowds)
@@ -354,7 +355,7 @@ void FVenueFacilities::UpdateCrowd(double PictureSeconds,const FVenueCrowdStimul
         UVenueCrowdMesh* ZoneMesh=Zone.Mesh.Get();
         if (!Animation || !ZoneMesh) { continue; }
         if (Zone.bPosed && !ZoneMesh->WasRecentlyRendered(0.25f)) { continue; }
-        Animation->ApplyPictureTime(PictureSeconds,Stimulus);
+        Animation->ApplyPictureTime(PoseSeconds,Stimulus);
         Zone.bPosed=true;
     }
     UVenueCrowdMesh* Flags=FlagMesh.Get();
