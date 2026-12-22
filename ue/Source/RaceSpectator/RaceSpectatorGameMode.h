@@ -475,6 +475,7 @@ private:
     void ShowLoading(const TCHAR* Subtitle);
     void HideLoading();
     void GarageBegin();
+    double GarageRestSeconds(int64 Published) const;
     void GarageStep(int32 Delta);
     void GarageCyclePaint();
     TMap<int32, int32> GaragePaintChoices;

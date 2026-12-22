@@ -255,9 +255,9 @@ namespace RoadArt
     };
     constexpr FSideForm Windows[]={
         {26.,-13.,-69.,-5.8,3.9, -83.,-104.,-77.,.054,.803},
-        {37., -9.,-58.,-6.2,6.7, -68.,-99.,-77.,.079,.852},
-        {44., -9.,-56.,-7.2,4.6, -71.,-122.,-82.,.043,.870},
-        {60.,  7.,-45.,-5.9,8.4,-109.,-131.,-94.,.037,.895},
+        {37., -9.,-67.,-3.5,12.5,-82.,-106.,-94.,.079,.852},
+        {44., -9.,-66.,-7.0,4.6, -93.,-121.,-94.,.043,.870},
+        {60.,  7.,-60.,-6.0,4.0,-116.,-126.,-98.,.037,.880},
         {56.,  9.,-47.,-5.8,3.7, -74., -94.,-70.,.039,.872}
     };
 
@@ -277,10 +277,10 @@ namespace RoadArt
             const double V=Row(H);
             const double A=Pane(V,0.).X,B=Pane(V,1.).X;
             const auto U=[&](double Q){return Sat((Q-A)/(B-A));};
-            const double Corner=Id==3?.35:Id==1?.42:Id==2?.38:.461;
+            const double Corner=Id==3?.35:Id==1?.62:Id==2?.5:.461;
             const double T=H<Corner?H/Corner:(1.-H)/(1.-Corner);
             const double Tail=FMath::Lerp(H<Corner?W.RearFoot:W.RearTop,W.RearTip,
-                1.-FMath::Pow(1.-T,Id==3?2.4:Id==4?1.97:1.43));
+                1.-FMath::Pow(1.-T,Id==3?1.7:Id==4?1.97:1.43));
             const double Post=W.Post+W.Lean*H;
             // A90 front side glazing reaches farther into the painted pillar.
             // Keep the separate mirror mount on the existing door station.
@@ -451,7 +451,7 @@ namespace RoadArt
         {57.9,13.8,27.1, 9.3, -.022,7.3}, // A90: below the deck ducktail
         {44.6,11.7,22.4, 9.2,  .12,4.4}, // RZ34: trapezoid in lower black insert
         {46.9,14.3,37.2, 9.7, -.095,5.1}, // S650: lower painted load shelf
-        {67.2,13.8,35.8,10.1,  .141,5.1}, // G87: high trunk lid between lights
+        {72.0,13.8,37.5, 9.6,  .141,5.1}, // G87: high trunk lid between lights
         {47.6,11.6,21.2,10.3, -.097,4.9}, // 982: narrow central recess
         {59.0,10.4,30.2,10.6,  .123,6.1}, // FL5: hatch pressing below full-width upper blade
         {49.6,11.8,26.8,10.2,  .122,5.5}  // ZN8: licence pocket formed into bumper skin
@@ -1828,26 +1828,28 @@ namespace RoadArt
                 // two-piece mirror shell and recessed reflective insert.
                 SillLip(*this,Id,S);
                 MirrorAssembly(M,Id,Skin(Windows[Id].Foot-1.,S,.961),S,Paint);
-                const FVector Latch=Skin(Windows[Id].Post+7.,S,Id==1?.836:.829);
+                const FVector Latch=Skin(Windows[Id].Post+(Id==1?1.5:Id==2?13.:7.),S,Id==1?.815:.829);
                 if(Id==1) {
                     M.Oval(Latch,{3.8,1.25,7.9},Hide,14);
                     M.Rod(Latch+Y*S-Z*5.7+X*1.44,Latch+Y*S+Z*6.34-X*.97,1.65,Steel,12,.84);
                 } else {
-                    M.Oval(Latch,{8.5,1.2,2.},Black,12);
-                    M.Oval(Latch+S*Y,{7.2,1.3,1.35},Paint,12);
+                    const double Grow=Id==2?1.42:1.;
+                    M.Oval(Latch,{8.5*Grow,1.2,2.},Black,12);
+                    M.Oval(Latch+S*Y,{7.2*Grow,1.3,1.35},Paint,12);
                 }
                 if(Id!=0) for(double End:{-1.,1.})
                 {
                     M.Patch(2,36,[&](int J,int K){
                         const double U=K/35.;
                         const double Q=End<0.? Windows[Id].Post-3.-6.*FMath::Sin(U*UE_DOUBLE_PI)
-                            +(Id==1?25.:Id==2?16.:20.)*Sq(1.-U):D.Cowl-4.*U;
+                            +(Id==1?25.:Id==2?16.:20.)*Sq(1.-U):
+                            Id==1?57.+3.5*FMath::Sin(U*UE_DOUBLE_PI)-5.5*Sq(U):D.Cowl-4.*U;
                         return Skin(Q+.38*J,S,.105+.895*U)+S*Y*.24;
                     },Black);
                 }
                 if(Id!=0) M.Patch(2,46,[&](int J,int K){
                     const double Start=Windows[Id].Post-3.+(Id==1?25.:16.);
-                    const double End=D.Cowl;
+                    const double End=Id==1?57.:D.Cowl;
                     return Skin(FMath::Lerp(Start,End,K/45.),S,.105+.0055*J)+S*Y*.25;
                 },Black);
                 if(Id==0)
@@ -1888,6 +1890,18 @@ namespace RoadArt
                         const double T=J/16.;
                         return Skin(-D.Axle-45.6+4.1*T-.6*K,S,.271+.155*T)+Y*S*.32;
                     },Ruby);
+                    // 5.0 lettering behind the front wheel, read from outside.
+                    const auto Flank=[&](double A,double H) {
+                        const double Q=81.+S*A;
+                        return Skin(Q,S,(69.+H-14.)/(Section(Q,S).Z-14.))+S*Y*.32;
+                    };
+                    const auto Text=[&](std::initializer_list<FVector2D> Path) {
+                        for(auto P=Path.begin();P+1!=Path.end();++P)
+                            M.Line(Flank(P->X,P->Y),Flank((P+1)->X,(P+1)->Y),S*Y,.92,Black);
+                    };
+                    Text({{-2.2,1.7},{-5.4,1.7},{-5.4,.1},{-2.2,.1},{-2.2,-1.7},{-5.6,-1.7}});
+                    Text({{-.9,-1.6},{.2,-1.6}});
+                    Text({{1.6,1.7},{5.2,1.7},{5.2,-1.7},{1.6,-1.7},{1.6,1.9}});
                     if(S<0.) M.Patch(2,44,[&](int J,int K){
                         const double Theta=K*UE_DOUBLE_PI/22.;
                         const double Radius=7.98+.39*J;
@@ -2006,6 +2020,36 @@ namespace RoadArt
                         S*Y*(1.7*4.*V*(1.-V)*4.*T*(1.-T));
                 };
                 SideLight(M,Glass,Id,S,Paint,Pane);
+                if(Id==1)
+                {
+                    // Bright blade over the side glass, carried down the
+                    // edge of the black hatch surround to the deck.
+                    const auto Blade=[&](double T) {
+                        const double A=Sat(T/.52),B=Sat((T-.52)/.48);
+                        return Pane(FMath::Lerp(.945,.03,B),FMath::Lerp(.86,.035,A))+S*Y*.35;
+                    };
+                    for(int K=0;K<60;++K)
+                        M.Rod(Blade(K/60.),Blade((K+1)/60.),1.15,FColor(206,211,215,116),8);
+                    // Round Z medallion on the painted quarter.
+                    double V=.2,T=.32;
+                    for(int I=0;I<16;++I) {
+                        const FVector P=Pane(V,T);
+                        T=FMath::Clamp(T+.7*(-114.-P.X)/215.,.05,.6);
+                        V=FMath::Clamp(V+.7*(102.5-P.Z)/38.,.02,.9);
+                    }
+                    const FVector Seat=Pane(V,T);
+                    FVector N=FVector::CrossProduct(Pane(V+.01,T)-Pane(V-.01,T),Pane(V,T+.01)-Pane(V,T-.01)).GetSafeNormal();
+                    if(N.Y*S<0.) N=-N;
+                    FVector R=(S*X-N*(S*N.X)).GetSafeNormal();
+                    FVector Up=FVector::CrossProduct(R,N); if(Up.Z<0.) Up=-Up;
+                    M.Rod(Seat-N*.5,Seat+N*.42,3.1,Steel,32);
+                    M.Rod(Seat,Seat+N*.55,2.65,Black,32);
+                    const auto Letter=[&](double A,double B,double C,double E,double W) {
+                        const FVector O=Seat+N*.66;
+                        M.Line(O+R*A+Up*B,O+R*C+Up*E,N,W,Bright);
+                    };
+                    Letter(-1.3,.95,1.7,.95,.45); Letter(1.3,.85,-1.3,-.85,.6); Letter(-1.7,-.95,1.3,-.95,.45);
+                }
                 if(S>0.) CabinMirror(M,Wind(.959,0.),Id);
                 const auto Trim=[&](double V) {
                     if(S>0.) return .963;
@@ -2098,8 +2142,10 @@ namespace RoadArt
                 const auto Form=[&](const FVector& C){return Station(C.Y,C.Z);};
                 if(Type==Solid) {
                     const bool Tooling=Bottom>0. && (Bottom<.55 || (Id==0 && Left*Right<0.));
-                    const int Cols=Tooling?(Right-Left>1.1?113:43):Right-Left>1.1?57:25;
-                    const int Rows=Tooling?33:15;
+                    // The S650 plate shelf has slanted, tightly rolled ends.
+                    const int Fine=Id==2 && Tooling && Right-Left>1.1?2:1;
+                    const int Cols=Tooling?(Right-Left>1.1?112*Fine+1:43):Right-Left>1.1?57:25;
+                    const int Rows=Tooling?32*Fine+1:15;
                     PressPanel(*this,EPressFace::End,Rows,Cols,[&](int J,int K){
                         return Form(Tile(Sign*(2.*K/(Cols-1)-1.),2.*J/(Rows-1)-1.));
                     },Base);
@@ -2197,6 +2243,11 @@ namespace RoadArt
                             const double W=.787*(K/3.-1.);
                             return Blade(.938*(J/9.-1.),W,1.88+.77*Sq(W));
                         },Hot);
+                        // Clear reversing element in the dark gap outboard of each bar.
+                        Optics.Reflectors.Patch(9,5,[&](int J,int K){
+                            const double T=FMath::Lerp(-.80,-.02,J/8.),W=K/2.-1.;
+                            return Inside(S*(U+.291-.057*T+.072*W),T*.862,3.3+.35*Sq(W));
+                        },FColor(188,194,200,119));
                         for(double Edge:{-1.,1.}) M.Patch(19,3,[&](int J,int K){
                             return Blade(J/9.-1.,Edge*(1.+.044*K),3.03+.58*K);
                         },FColor(76,8,17,83));
@@ -2328,9 +2379,17 @@ namespace RoadArt
             // dead-straight extruded blade over the entire upper panel.
             // The Supra's roll is part of Skin already. A second painted
             // sheet crosses that skin where the deflection changes sign.
-            if(Id!=0) M.Patch(7,55,[&](int J,int K){
+            if(Id==1) M.Patch(8,61,[&](int J,int K){
+                // RZ34 ducktail: a flat blade that kicks up over the lamp
+                // band, with a square trailing edge and chamfered ends.
+                const double T=K/30.-1.,Wrap=1.-Ease((FMath::Abs(T)-.84)/.16);
+                const double Dist[]={27.,19.,11.,4.,-1.2,-1.6,-1.,1.6};
+                const double Rise[]={.05,.9,2.5,4.5,6.2,5.9,3.4,.05};
+                return Skin(Q+Dist[J],.87*T)+Z*(.05+Rise[J]*Wrap);
+            },Paint);
+            if(Id==2) M.Patch(7,55,[&](int J,int K){
                 const double U=.928*(K/27.-1.), V=J/6., Wrap=1.-.947*Sq(Sq(U/.928));
-                const double Rise=Id==1?2.63:2.08;
+                const double Rise=2.08;
                 return Skin(Q+(11.55-11.72*V)*Wrap,U)+Z*((.091+Rise*FMath::Sin(V*UE_DOUBLE_PI))*Wrap);
             },Paint);
             if(Id==0) {
@@ -2525,7 +2584,7 @@ namespace RoadArt
             const FColor Seat=Id==1 ? FColor(45,79,123,190) : Id==2 ? FColor(104,42,47,183) : Hide;
             const FColor Upholstery=Id==0?FColor(57,59,63,222):Id==1?FColor(33,44,65,218):FColor(76,40,46,214);
             // Open footwells, parcel shelf behind the seats, padded door liners.
-            M.Loft({{-106.,53.,15.,78.},{-91.,58.,15.,77.},{-83.,63.,17.,69.}},Fabric,.24,16);
+            M.Loft({{-106.,52.,15.,78.},{-86.,52.,15.,76.},{-82.,63.,17.,69.}},Fabric,.24,16);
             M.Loft({{-90.,56.,15.,20.},{0.,79.,15.,20.},{84.,57.,15.,20.}},Fabric,.25,12);
             for(double S:{-1.,1.})
             {
@@ -3488,7 +3547,7 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
                 FParse::Value(FCommandLine::Get(),TEXT("SimAppGaragePhoto="),Camera) &&
                 FParse::Param(FCommandLine::Get(),TEXT("SimAppGaragePhotoBrake"));
         }();
-        const bool Lit=(bPhotoBrake && Index==PhotoSubject) ||
+        const bool Lit=PhotoSubject!=INDEX_NONE ? bPhotoBrake && Index==PhotoSubject :
             FMath::Lerp(A.Pedals[Index].brake,B.Pedals[Index].brake,Alpha)>.02;
         if(Stop->IsVisible()!=Lit) Stop->SetVisibility(Lit);
     }

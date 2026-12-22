@@ -924,6 +924,24 @@ void ARaceSpectatorGameMode::BuildGarageSlots()
     }
 }
 
+// Frame zero is recorded before the first physics step: every spring is still
+// unloaded and the wheels hang about 5 cm too low. Show the last frame within
+// the first 1.2 s in which the whole grid is still standing.
+double ARaceSpectatorGameMode::GarageRestSeconds(int64 Published) const
+{
+    if (!Recording) return 0.;
+    const int64 Last = FMath::Min<int64>(Published - 1, static_cast<int64>(1.2 * SimFrameHz));
+    int64 Rest = 0;
+    for (int64 F = 1; F <= Last; ++F)
+    {
+        const FSimFrame& Frame = Recording->Get(F);
+        for (uint32 C = 0; C < Frame.CarCount; ++C)
+            if (FMath::Abs(Frame.Status[C].speed_mps) > .05) return Rest / static_cast<double>(SimFrameHz);
+        Rest = F;
+    }
+    return Rest / static_cast<double>(SimFrameHz);
+}
+
 void ARaceSpectatorGameMode::GarageBegin()
 {
     BuildGarageSlots();
@@ -1606,6 +1624,8 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 	else FParse::Value(FCommandLine::Get(), TEXT("SimAppLaps="), Laps);
     if (bRoadRace || (bFormulaRace && Laps != 8)) Laps = 5;
 	PrerollSeconds = FMath::Max(0.0, PrerollSeconds);
+    // The display car needs recorded frames in which its springs carry it.
+    if (bGarage && !bTestDrive) PrerollSeconds = FMath::Max(PrerollSeconds, 1.5);
 	bNoHud = FParse::Param(FCommandLine::Get(), TEXT("SimAppNoHud"));
 	FString ScriptText;
 	if (FParse::Value(FCommandLine::Get(), TEXT("SimAppScript="), ScriptText, false))
@@ -2345,6 +2365,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 			UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP playback start recorded_frames=%lld viewport=%dx%d screen_pct=%.1f"),
 				Published, Size.X, Size.Y, ScreenPct ? ScreenPct->GetFloat() : -1.f);
 			if (bGarage) GarageBegin();
+            if (bGarage && !bTestDrive) PlaySeconds = GarageRestSeconds(Published);
 			ApplyPlayback(0.0);
             // The subject transform is first populated by the recorded grid pose.
             if (GaragePhotoCamera.bEnabled) GarageSetStudio(true);
