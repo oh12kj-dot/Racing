@@ -1887,7 +1887,7 @@ impl Driver {
                 self.diag_yield.0 += 1;
                 self.diag_yield.1 = Some(id);
             }
-            self.planner.set_start_yield_cap(yield_cap.map(|(y, _)| y));
+            self.planner.set_start_yield_cap(yield_cap);
             self.planner.set_start_yield_coast(yield_is_parallel);
         }
         use crate::TargetRestriction as T;
@@ -2668,6 +2668,11 @@ impl Driver {
     /// The actual final Planner target restriction, independent of engagement's held-up signal.
     pub fn target_restriction(&self) -> crate::TargetRestriction {
         self.planner.target_restriction()
+    }
+    /// Peer responsible for the actual final Planner restriction, when directly known.
+    /// Does not infer that the nearest or last-reported car caused a road or rules cap.
+    pub fn target_restriction_peer(&self) -> Option<u32> {
+        self.planner.target_restriction_peer()
     }
 
     /// Last writers of returned throttle and brake, from feedback through the final overrides.
