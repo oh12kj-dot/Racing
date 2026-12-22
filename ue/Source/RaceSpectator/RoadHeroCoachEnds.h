@@ -47,13 +47,17 @@ namespace HeroRoad
             if(P.Type==EPort::BladeLamp) return R8Measured::Span(R8Measured::Lamp,P.Tilt>0.?S:1.-S);
             if(P.Type==EPort::Cooler) return R8Measured::Span(R8Measured::Cooler,P.Tilt>0.?S:1.-S);
             if(P.Type==EPort::Curtain) return R8Measured::Span(R8Measured::Curtain,P.Tilt>0.?S:1.-S);
-            if(P.Type==EPort::UpperCore||P.Type==EPort::LowerCore)
+            if(P.Type==EPort::UpperCore)
             {
-                // MY24 NISMO has two separate cooling openings. A painted
-                // crossbar spans the lower opening, with no Premium V-motion bar.
-                const double Corner=Ease((FMath::Abs(U)-.85)/.15);
-                return {P.Low+(P.High-P.Low)*.28*Corner,
-                        P.High-(P.High-P.Low)*.30*Corner};
+                const double Bevel=Ease((FMath::Abs(U)-.70)/.30);
+                return {P.Low+.118*Bevel,P.High-.106*Bevel};
+            }
+            if(P.Type==EPort::LowerCore)
+            {
+                const double Side=FMath::Abs(U);
+                const double Corner=Ease((Side-.86)/.14);
+                return {P.Low-.082*Ease((Side-.38)/.34)+.09*Corner,
+                        P.High+.036*Ease((Side-.42)/.45)-.055*Corner};
             }
             if(P.Type==EPort::RunningCells) return R35Measured::Span(R35Measured::Running,P.Tilt>0.?S:1.-S);
             if(P.Type==EPort::MainLamp) return R35Measured::Span(R35Measured::Lamp,P.Tilt>0.?S:1.-S);
@@ -491,6 +495,13 @@ namespace HeroRoad
                 return;
             }
 
+            if(P.Type==EPort::UpperCore)
+            {
+                M.Patch(5,43,[&](int J,int K){
+                    return Pnt(K/42.,.10+.053*J,4.8-.21*J,.925);
+                },Carbon);
+                return;
+            }
             if(Honey || (!Skin.R8()&&P.Type==EPort::Diffuser))
             {
                 // Project a constant-pitch hex core into each mouth, clipping
@@ -511,6 +522,7 @@ namespace HeroRoad
                         return FVector(U+2.*Rx*.57735*FMath::Cos(A),V+Ry*FMath::Sin(A),0.);
                     };
                     const auto Inside=[&](FVector Point){
+                        if(P.Type==EPort::LowerCore && FMath::Abs(Point.X)>.464) return false;
                         const double T=.5+(Point.X-Mid)/((Right-Left)*Inset);
                         if(T<0.||T>1.) return false;
                         const auto B=Bounds(P,T);
@@ -628,18 +640,37 @@ namespace HeroRoad
         {
             TArray<FMouth> Openings;
             using namespace R35Measured;
-            Openings.Add({-47,47,{EPort::LowerCore,.135,.635,0.,2.}});
-            Openings.Add({-58,58,{EPort::UpperCore,.847,1.095,0.,2.}});
+            Openings.Add({-99,99,{EPort::LowerCore,.142,.591,0.,2.}});
+            Openings.Add({-64,64,{EPort::UpperCore,.830,1.115,0.,2.}});
             for(int S:{-1,1})
             {
-                Openings.Add({S<0?-83:49,S<0?-49:83,{EPort::LowerCore,.133,.615,0.,2.}});
-                Openings.Add({S<0?-RunningTo:RunningFrom,S<0?-RunningFrom:RunningTo,{EPort::RunningCells,.39,.485,S*.01,2.}});
                 Openings.Add({S<0?-LampTo:LampFrom,S<0?-LampFrom:LampTo,{EPort::MainLamp,.8,1.685,S*.01,2.}});
                 Openings.Add({S<0?-HoodVentTo:HoodVentFrom,S<0?-HoodVentFrom:HoodVentTo,{EPort::HoodVent,1.605,1.93,S*.01,2.}});
             }
             PressNose(Openings,Paint);
             for(double S:{-1.,1.})
             {
+                // The running lamps sit inside the black corner ducts.
+                Cut(true,S<0.?-.968:.765,S<0.?-.765:.968,
+                    {EPort::RunningCells,.39,.485,S*.01,2.},25);
+                for(int Row=0;Row<2;++Row)
+                {
+                    M.Patch(4,35,[&](int J,int K){
+                        const double T=(S>0.?K:34-K)/34.;
+                        return Skin.NoseBand(S*(.53+.441*T),
+                            .233+.257*Row+.026*J+.041*T,2.05+.58*J);
+                    },Carbon);
+                }
+                M.Patch(6,34,[&](int J,int K){
+                    const double T=(S>0.?K:33-K)/33.;
+                    return Skin.NoseBand(S*(.49+.249*T),
+                        .225+.008*J+.043*T,2.7+.22*Sq(J-2));
+                },FColor(125,18,30,96));
+                M.Patch(5,19,[&](int J,int K){
+                    const double T=K/18.;
+                    return Skin.NoseBand(S*(.513+.008*J),
+                        .242+.193*T,3.31+.27*T);
+                },FColor(125,18,30,96));
                 // Reflector at the outer fender return.
                 M.Patch(4,18,[&](int J,int K){
                     const double T=(S<0.?K:17-K)/17.;
@@ -703,10 +734,10 @@ namespace HeroRoad
             constexpr double Belt=.619;
             M.Patch(3,141,[&](int J,int K){
                 const double U=(K/70.-1.)*.966;
-                const double V=.356+.037*Ease((.34-FMath::Abs(U))/.094);
-                return Skin.Face(false,U,V+.009*J,-.46);
+                return Skin.Face(false,U,.362+.009*J+.018*Sq(U),-.53);
             },FColor(174,20,34,87));
-            Zone(false,-.247,.247,{{EPort::Plate,.376,.602,0.,5.1}},Paint,.363,Belt);
+            Zone(false,-.247,.247,{{EPort::Plate,.376,.585,0.,5.1}},Carbon,.363,.595);
+            Zone(false,-.247,.247,{},Paint,.595,Belt);
             Zone(false,-.247,.247,{},Paint,Belt,1.);
             for(double S:{-1.,1.}) {
                 const auto R=[&](double L,double R0,Ports P,double A,double B){Zone(false,S>0.?L:-R0,S>0.?R0:-L,P,Paint,A,B);};
@@ -714,6 +745,14 @@ namespace HeroRoad
                 // lower valance without filling over the four tailpipes.
                 Zone(false,S>0.?.501:-.546,S>0.?.546:-.501,{},Carbon,0.,.363);
                 R(.247,.546,{},.363,Belt);
+                M.Patch(9,61,[&](int J,int K){
+                    const double T=(S>0.?K:60-K)/60.;
+                    const double U=.246+.728*T;
+                    const double Shoulder=1.-Ease((U-.25)/.257);
+                    const double Lo=.366+.017*Sq(U),Hi=.436+.17*Shoulder+.05*Sq(U);
+                    const double V=J/8.;
+                    return Skin.Face(false,S*U,FMath::Lerp(Lo,Hi,V),-.31-.51*FMath::Sin(PI*V));
+                },Carbon);
                 Zone(false,S>0.?.546:-.973,S>0.?.973:-.546,{{EPort::GtrTailpipes,.032,.327,S*.021,5.8}},Carbon,0.,.363);
                 R(.546,.973,{},.363,Belt);
                 R(.973,1.,{},0.,Belt);

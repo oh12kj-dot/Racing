@@ -93,8 +93,8 @@ struct FNewCoach
         // A long, draped 982 lens on a rounded quarter, or a short and
         // tightly turned G87 under a proud boot lip with a faceted cheek.
         const double RearPress=Front?0.:Mid?
-            1.73*Bell((V-.852)/.072)*Ease((T-.312)/.255)
-            -1.26*Bell((V-.644)/.127)*Bell((T-.742)/.232):
+            2.4*Bell((V-.855)/.115)*Ease((T-.315)/.31)
+            -2.4*Bell((V-.533)/.225)*Bell((T-.66)/.34):
             3.28*Bell((V-.690+.073*Ease((T-.414)/.199))/.083)*Ease((.932-T)/.286)
             // Corner recess: shallow beside the plate panel, deepest against
             // the upright wall that carries the reflector.
@@ -1180,9 +1180,17 @@ struct FNewCoach
             return T<.55?FMath::Lerp(.6,W-.035,(T-.25)/.3):
                 T<.8?FMath::Lerp(W-.035,W+.035,(T-.55)/.25):FMath::Lerp(W+.035,1.,(T-.8)/.2);
         };
-        const FVector2D LampCentre(66.,79.6);
+        const FVector2D LampCentre=Mid?FVector2D(59.,68.6):FVector2D(66.,79.6);
         TArray<FVector2D> LampRim;
-        if(!Mid)
+        if(Mid)
+        {
+            // Inner edge keys into the black crossbar; the lens rises and
+            // thickens at the shoulder before wrapping around the quarter.
+            LampRim={{34.8,66.7},{36.7,69.1},{46.3,70.8},{56.3,72.2},
+                {66.2,75.1},{75.4,76.2},{80.6,73.8},{82.0,70.3},
+                {81.2,65.3},{77.0,63.7},{67.0,63.8},{51.7,65.0},{40.,65.5}};
+        }
+        else
         {
             LampRim={{48.2,82.2},{50.,84.6},{58.6,86.8},{68.5,88.3},{72.5,87.9},{78.6,85.2},{80.6,82.9},
                 {81.6,76.8},{81.4,72.6},{79.8,71.6},{64.4,71.7},{54.8,72.9},{50.,76.6}};
@@ -1236,14 +1244,6 @@ struct FNewCoach
                 const double T=U*S;
                 if(Pipes) return P(.878*U,.796*V);
                 {
-                    if(Mid)
-                    {
-                        const double Off=.35+.65*(.5+.5*T);
-                        const double Sweep=.938*T+.047*V+.041*V*Sq(T);
-                        return P(S*FMath::Clamp(Sweep,-.981,.981),
-                            (.565+.090*T)*V+.103*T-.042-.203*Bell((Off-.775)/.22)
-                            +.197*Sq(Sq(Sq(Off))));
-                    }
                     const double R=FMath::Sqrt(U*U+V*V);
                     if(R<1.e-6) return Station(S*LampCentre.X,LampCentre.Y);
                     const FVector2D E=LampEdge(FVector2D(T,V)/R)*R;
@@ -1293,11 +1293,11 @@ struct FNewCoach
                     }
                     M.Patch(5,43,[&](int J,int K) {
                         const double U=K/21.-1.;
-                        return Rim(S*.86*U,.252+.054*(J-2)+.077*Sq(U))-Out*(2.47+.14*Sq(J-2));
+                        return Rim(S*.88*U,.34+.048*(J-2)+.11*Ease(U))-Out*(2.42+.13*Sq(J-2));
                     },FColor(125,20,34,77));
                     Stop.Patch(3,43,[&](int J,int K) {
                         const double U=K/21.-1.;
-                        return Rim(S*.847*U,.252+.085*(J-1)+.077*Sq(U))-Out*2.16;
+                        return Rim(S*.86*U,.34+.079*(J-1)+.11*Ease(U))-Out*2.11;
                     },Hot);
                 }
                 else
@@ -1350,19 +1350,19 @@ struct FNewCoach
                 return;
             }
         };
-        const double Top=Mid?.664:.623;
+        const double Top=Mid?.620:.623;
         const double Split=Mid?.35:.529;
         if(Mid)
         {
-            Tile(-Split,Split,Top,.754,ETile::Paintwork);
-            Tile(-Split,Split,.754,.858,ETile::Strip);
-            Tile(-Split,Split,.858,1.,ETile::Paintwork);
-            M.Patch(6,47,[&](int J,int K){
-                const double U=(K/23.-1.)*.39;
-                return At(U,.753+.021*J,-.54);
+            Tile(-Split,Split,Top,.771,ETile::Paintwork);
+            Tile(-Split,Split,.771,.834,ETile::Strip);
+            Tile(-Split,Split,.834,1.,ETile::Paintwork);
+            M.Patch(7,73,[&](int J,int K){
+                const double U=(K/36.-1.)*.446;
+                const double T=J/6.;
+                const double Rise=.013*Ease((FMath::Abs(U)-.32)/.126);
+                return At(U,.767+.071*T+Rise,-.38-.27*FMath::Sin(PI*T));
             },Black);
-            M.Patch(3,49,[&](int J,int K){return At((K/24.-1.)*.405,.854+.008*J,-.88);},Hide);
-            M.Patch(2,45,[&](int J,int K){return At((K/22.-1.)*.39,.742+.006*J,-.63);},Steel);
         }
         else {
             Tile(-Split,Split,Top,1.,ETile::Paintwork);
@@ -1382,14 +1382,16 @@ struct FNewCoach
             if(Mid) {
                 M.Patch(5,27,[&](int J,int K){
                     const double U=K/26.,V=J/4.;
-                    return At(S*(.575+.37*U),.329+.027*Sq(U)+(.02+.013*U)*V,-.54-.32*FMath::Sin(V*UE_DOUBLE_PI));
+                    return At(S*(.673+.272*U),.344+.012*U+(.030-.012*U)*V,-.48-.28*FMath::Sin(V*PI));
                 },Ruby);
                 // One shallow moulded lower apron in the 982. The pipes
                 // carry individual collars, not four vertical strakes.
-                M.Patch(3,41,[&](int J,int K){
-                    const double U=K/40.;
-                    return At(S*(.002+.631*U),.257+.012*J-.113*Ease((U-.83)/.17),-.7);
-                },Hide);
+                M.Patch(9,55,[&](int J,int K){
+                    const double U=(S>0.?K:54-K)/54.,V=J/8.;
+                    const double Turn=Ease((U-.68)/.32);
+                    const double H=.316-.204*Turn;
+                    return At(S*.821*U,FMath::Lerp(.265-.184*Turn,H,V),-.43-.28*FMath::Sin(PI*V));
+                },Carbon);
             } else {
                 // Upright housing at the outer wall of each corner recess:
                 // a red reflector above a round parking sensor.

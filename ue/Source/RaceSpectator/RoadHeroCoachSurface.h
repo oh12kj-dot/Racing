@@ -332,6 +332,21 @@ namespace HeroRoad
                 Formed.X+=FrameDraw;
                 Formed.Z-=R8Measured::CowlDrop(Formed.X)*Ease((V-.56)/.40);
             }
+            // Roll the visible corners inward behind the full-width arches.
+            // Face, side, seams and recessed optics all use this same surface.
+            if(R8()||!FrontEnd)
+            {
+                const double EndBlend=Ease((FMath::Abs(Q)-F.Axle-42.)/(FrontEnd?45.:47.));
+                const double ReturnBlend=Sq(Sq(A))*EndBlend;
+                const double Crown=Ease((V-.52)/.48);
+                const double FloorBlend=1.-Ease(V/.46);
+                // A width scale preserves the ordering of the cross-section
+                // samples. Subtracting width at the outer columns bunched
+                // the front wing and produced a second reflection ridge.
+                Formed.Y*=1.-EndBlend*(.021+.031*Crown+.026*FloorBlend);
+                Formed.X+=(FrontEnd?-1.:1.)*ReturnBlend*(R8()?3.8:5.1);
+                Formed.Z-=ReturnBlend*(R8()?3.7:3.3)*Crown;
+            }
             return Formed;
         }
         FVector Side(double Q,double V,double Sign,double Inset=0.) const
