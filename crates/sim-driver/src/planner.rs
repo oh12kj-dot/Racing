@@ -450,7 +450,7 @@ pub struct Planner {
     start_travel: f64,
     start_prev_s: Option<f64>,
     /// APP1 S8: the start-phase yield speed [m/s] (`v_target <= cap`; `None` is no yield).
-    start_yield_cap: Option<f64>,
+    start_yield_cap: Option<(f64, u32)>,
     start_yield_coast: bool,
     /// 横経路の状態（TASK-4-4・TASK-4-8 B2-1）。`None` は逐語の基準線追従。
     /// `Some(LateralPath::Offset(_))` は従来の `Option<OffsetPath>` と同一に扱う。
@@ -511,7 +511,7 @@ pub struct Planner {
     /// The parts of the free target of the latest update (read-only telemetry, overtaking v2):
     /// `[v_cap_eff, corner margin, v_horizon, v_pace, offset-path cap]` [m/s].
     last_free_parts: [f64; 5],
-    last_target_restriction: TargetRestriction,
+    last_target_cause: crate::pace_decision::Cause,
     /// Overtaking v2 S4: the gap law's speed is floored at the lead's speed.
     gap_floor_at_lead: bool,
     /// Overtaking realistic R1 (ownership on).
@@ -582,7 +582,7 @@ impl Planner {
     }
 
     /// APP1 S8: the start-phase yield speed (`None`: no yield).
-    pub(crate) fn set_start_yield_cap(&mut self, cap: Option<f64>) {
+    pub(crate) fn set_start_yield_cap(&mut self, cap: Option<(f64, u32)>) {
         self.start_yield_cap = cap;
     }
 
@@ -770,7 +770,13 @@ impl Planner {
 
     /// Read-only provenance for the actual final target (not the engagement feedback signal).
     pub fn target_restriction(&self) -> TargetRestriction {
-        self.last_target_restriction
+        self.last_target_cause.restriction
+    }
+
+    /// Observed peer actually responsible for the final target, where the
+    /// submitting interaction supplies one. A nearby car is not necessarily it.
+    pub fn target_restriction_peer(&self) -> Option<u32> {
+        self.last_target_cause.peer
     }
 
     /// 現在の横経路とその所有者（なければ `None`）。
@@ -1224,10 +1230,11 @@ impl Planner {
         };
         let v_pace = v_cap_eff * pace_scale;
 
-        let mut v_target = v_cap_eff
-            .min(v_cap_eff * corner_margin)
-            .min(v_horizon)
-            .min(v_pace);
+        use TargetRestriction as R;
+        let mut pace = crate::pace_decision::PaceDecision::new(v_cap_eff);
+        pace.shared(R::CornerMargin, v_cap_eff * corner_margin);
+        pace.shared(R::BrakingHorizon, v_horizon);
+        pace.shared(R::Pace, v_pace);
         let mut v_path_cap = f64::INFINITY;
 
         // TASK-4-4 A-4（是正 5）: オフセット経路の曲率が基準線より大きいときだけ、
@@ -1240,7 +1247,7 @@ impl Planner {
                 let v_path_lat = (A_LAT_PATH_UTIL * envelope.max_lat_accel(v, 0.0, 1.0, 1.0)
                     / kappa_path.abs())
                 .sqrt();
-                v_target = v_target.min(v_path_lat);
+                pace.shared(R::PathCurvature, v_path_lat);
                 v_path_cap = v_path_lat;
             }
         }
@@ -1254,7 +1261,6 @@ impl Planner {
         // どちらも `+inf` で、`v_target` は単独走行の値とビット一致する。
         // `v_G` は `Following` のときだけ（監査 N5。回避中は安全上限だけが速度を制限する）。
         // 不完全な TrafficView が保持時間を超えたときは `stale_cap`（知覚速度）で頭打ち（監査 N3）。
-        let v_free_base = v_target;
         // Same braking-only restriction for telemetry and control, including when disabled.
         self.last_avoid_gap = interaction.lead
             .filter(|lead| intent.mode == DriverMode::Avoiding
@@ -1275,58 +1281,35 @@ impl Planner {
             _ => f64::INFINITY,
         };
         let v_gap = applied_avoid_gap.unwrap_or(v_gap);
-        v_target = v_target
-            .min(interaction.v_safe)
-            .min(v_gap)
-            .min(interaction.stale_cap.unwrap_or(f64::INFINITY));
+        pace.commanded(R::TrafficSafety, interaction.v_safe, interaction.v_safe_car);
+        let restriction = if applied_avoid_gap.is_some() { R::BrakingAvoidanceGap } else { R::FollowingGap };
+        pace.commanded(restriction, v_gap, interaction.lead.map(|lead| lead.id));
+        pace.commanded(R::StaleTraffic, interaction.stale_cap.unwrap_or(f64::INFINITY), None);
         // APP1 S8: the start-phase yield (`None` with the switch off: bitwise).
-        if let Some(cap) = self.start_yield_cap {
-            v_target = v_target.min(cap);
+        if let Some((cap, car)) = self.start_yield_cap {
+            pace.commanded(R::StartYield, cap, Some(car));
         }
         let safe_brake_decel = (v > interaction.v_safe).then_some(interaction.a_brake);
 
         // BlueFlag speed cap (B2 Amendment 4): an absolute speed. `None` does nothing
         // (no-signal stays bitwise).
-        let mut v_free = v_free_base;
         if let Some(cap) = self.speed_cap {
-            v_target = v_target.min(cap);
-            v_free = v_free.min(cap);
+            pace.shared(self.speed_cap_source, cap);
         }
 
         // Preserve the original clamp order. Attribute the finished target using the actual
         // operands rather than the engagement-only approximation (which excludes several caps).
         let mistake_cap = self.mistake_speed_scale.map(|f| v_cap_eff * f);
         if let Some(cap) = mistake_cap {
-            v_target = v_target.min(cap);
+            pace.commanded(R::CornerMistake, cap, None);
         }
         let scrub_cap = self.mistake_scrub
             .map(|f| v_cap_eff.min(v_cap_eff * corner_margin).min(v_pace) * f);
         if let Some(cap) = scrub_cap {
-            v_target = v_target.min(cap);
+            pace.commanded(R::EntryScrub, cap, None);
         }
-        let before_floor = v_target;
-        v_target = clamp(v_target, 0.0, v_cap_eff);
-        use TargetRestriction as R;
-        self.last_target_restriction = if before_floor < 0.0 {
-            R::ZeroFloor
-        } else {
-            [
-                (R::Profile, v_cap_eff),
-                (R::CornerMargin, v_cap_eff * corner_margin),
-                (R::BrakingHorizon, v_horizon),
-                (R::Pace, v_pace),
-                (R::PathCurvature, v_path_cap),
-                (R::TrafficSafety, interaction.v_safe),
-                (if applied_avoid_gap.is_some() { R::BrakingAvoidanceGap } else { R::FollowingGap }, v_gap),
-                (R::StaleTraffic, interaction.stale_cap.unwrap_or(f64::INFINITY)),
-                (R::StartYield, self.start_yield_cap.unwrap_or(f64::INFINITY)),
-                (self.speed_cap_source, self.speed_cap.unwrap_or(f64::INFINITY)),
-                (R::CornerMistake, mistake_cap.unwrap_or(f64::INFINITY)),
-                (R::EntryScrub, scrub_cap.unwrap_or(f64::INFINITY)),
-            ].into_iter().find(|(_, speed)| *speed == v_target && speed.is_finite())
-                .map_or(R::Unavailable, |(restriction, _)| restriction)
-        };
-        v_free = clamp(v_free, 0.0, v_cap_eff);
+        let (v_target, v_free, cause) = pace.finish();
+        self.last_target_cause = cause;
         self.last_gap_speeds = (v_free, v_gap);
         // Overtaking realistic R3: the gap law is the binding limit (not the free target, not a
         // safety bound); the Controller coasts instead of braking for it.
@@ -1334,7 +1317,7 @@ impl Planner {
         // gap law brakes as before.
         // A proven parallel neighbour may call for a lift during the lane
         // handoff, not an emergency brake. Never soften another binding cap.
-        let launch_yield_coast = self.start_yield_coast && self.start_yield_cap.is_some_and(|cap| {
+        let launch_yield_coast = self.start_yield_coast && self.start_yield_cap.is_some_and(|(cap, _)| {
             cap < v_gap
                 && cap < interaction.v_safe
                 && cap < v_free
@@ -2007,7 +1990,7 @@ mod interaction_law_tests {
         let perceived = PerceivedSelf { s: S, t: fx.trajectory.t_at(S), speed: V,
             within_limits: true, ..PerceivedSelf::zeroed() };
         let mut p = Planner::new();
-        p.set_start_yield_cap(Some(17.0));
+        p.set_start_yield_cap(Some((17.0, 6)));
         p.set_speed_cap_with_source(Some(18.0), TargetRestriction::PitSpeed);
         let run = |p: &mut Planner, interaction| {
             let plan = p.update(&intent, &perceived, &fx.trajectory, &fx.corridor,
@@ -2016,6 +1999,7 @@ mod interaction_law_tests {
             (plan.v_target, p.target_restriction())
         };
         assert_eq!(run(&mut p, Interaction::none(8.0, 0.4)), (17.0, TargetRestriction::StartYield));
+        assert_eq!(p.target_restriction_peer(), Some(6));
         p.set_start_yield_cap(None);
         assert_eq!(run(&mut p, Interaction::none(8.0, 0.4)), (18.0, TargetRestriction::PitSpeed));
         assert_eq!(run(&mut p, Interaction { stale_cap: Some(14.0), ..Interaction::none(8.0, 0.4) }),

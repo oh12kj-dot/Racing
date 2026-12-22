@@ -41,6 +41,7 @@ mod launch_line;
 mod lock_release;
 mod model;
 mod ownership;
+mod pace_decision;
 mod perception;
 mod pit;
 mod planner;
