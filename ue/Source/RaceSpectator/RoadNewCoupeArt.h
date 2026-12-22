@@ -35,11 +35,12 @@ struct FNewCoach
         // wheelhouse front tangent. Repartition the upper wing instead
         // of pinning the tip to the bumper. The opening itself and the
         // bonnet seam are fixed points of this relief.
-        if(!Mid && Q>150. && Q<180. && FMath::Abs(U)>.9)
+        if(!Mid && Q>150. && Q<180. && FMath::Abs(U)>.875)
         {
             const double StopAt=FMath::Lerp(D.Axle+D.FrontR+3.9,150.,Ease((P.Z-54.)/24.));
             const double Runout=FMath::Max(0.,Q-StopAt);
-            P.X-=.608*(Runout-3.*(1.-FMath::Pow(.36787944117,Runout/3.)));
+            const double Blend=Ease((180.-Q)/12.)*Ease((FMath::Abs(U)-.875)/.125);
+            P.X-=.608*Blend*(Runout-3.*(1.-FMath::Exp(-Runout/3.)));
         }
         return P;
     }
@@ -57,7 +58,7 @@ struct FNewCoach
         const double Roll=(Mid?7.4:4.4)*Tuck*Sq(1.-V);
         const double Bulge=Loft.Ridge*Bell((T-(Mid?.80:.79))/(Front?(Mid?.25:.203):(Mid?.22:.14)))
             +(Mid?4.3*Tuck*Bell((T-.78)/(Front?.285:.24)):0.);
-        const double Fold=Mid ? 3.65*Bell((V-.56)/.28) : 2.2*Bell((V-.58)/.14)-1.6*Bell((V-.74)/.08);
+        const double Fold=Mid ? 3.65*Bell((V-.56)/.28) : 1.83*Bell((V-.58)/.18)-.89*Bell((V-.74)/.13);
         const double Edge=Mid ? 5.1 : 3.6;
         // A shallow concavity travels from the front door edge to the
         // side intake on the 982. The fold is in the actual door surface,
@@ -66,7 +67,7 @@ struct FNewCoach
         const double RollLine=.221+.145*Ease((9.-Q)/74.);
         const double ShoulderReturn=Door*(2.03*Bell((V-RollLine)/.07)
             -2.64*Bell((V-.483)/.172)+1.36*Bell((V-.784)/.054))+
-            (Mid?0.:2.16*Bell((V-.756)/.062)*Hip-1.62*Bell((V-.335)/.166)*Bell(Q/68.));
+            (Mid?0.:1.57*Bell((V-.756)/.103)*Hip-1.62*Bell((V-.335)/.166)*Bell(Q/68.));
         const double Outer=Loft.Span-(1.-Hip)*Fold-5.5*Sq(1.-V)+ShoulderReturn
              -Edge*Sq(Sq(Sq(V)))+1.08*Hip*Bell((V-.62)/.24)-Roll
              +(Mid?1.35*Bell((V-.672)/.113):1.38*Bell((V-.772)/.072))*Bell(Q/81.)
@@ -75,8 +76,8 @@ struct FNewCoach
         // the G87 has a much flatter front rail between the two wings.
         // Die out the blade lines above it, not through the whole bumper.
         const double Crease=Front ? (Mid ? -.64*Bell((T-.531)/.117) :
-            .56*Bell((T-.376)/.082)+.82*Bell((T-.69)/.085)
-            -.41*Bell((T-.551)/.102))*Ease(Q/80.)*Ease((End-Q)/(Mid?49.:38.)) : 0.;
+            .51*Bell((T-.376)/.13)+.73*Bell((T-.69)/.13)
+            -.25*Bell((T-.551)/.14))*Ease(Q/80.)*Ease((End-Q)/(Mid?49.:38.)) : 0.;
         const double Height=Loft.Z+Bulge+Crease-(Mid?4.98:2.91)*Sq(Sq(Sq(T)))
             -(Front?(Mid?5.14:1.07):(Mid?6.6:3.7))*Tuck*Sq(Sq(T));
         const double Rebate=Mid ? 2.2*Bell((V-.735)/.063)*Ease((.60-T)/.19) :
@@ -499,12 +500,13 @@ struct FNewCoach
                 Part.Vertex(Sample(0,0.,D0-Bow),Out,Colour);
                 for(int K=0;K<Count;++K) Part.Tri(Centre,Last+K,Last+(K+1)%Count);
             };
-            const double Bead=Bevel?.965:Running?.943:.987;
+            const bool PaintedLens=Lens && !Car.Mid;
+            const double Bead=Bevel?.965:Running?.943:PaintedLens?.976:.987;
             const double Seat=Bevel?.886:Running?.83:Lens?.953:.973;
             const double Rear=Bevel?.773:Running?.72:Lens?.894:.91;
-            const double Step=Bevel?.42:.11;
+            const double Step=Bevel?.42:PaintedLens?.19:.11;
             const double Groove=Bevel?2.21:Running?.81:Lens?.684:.92;
-            Border(M,1.,0.,Bead,Step,Bevel?Car.Paint:Black);
+            Border(M,1.,0.,Bead,Step,Bevel || PaintedLens?Car.Paint:Black);
             Border(M,Bead,Step,Seat,Groove,Bevel?Car.Paint:FColor(28,32,38,103));
             Border(M,Seat,Groove,Rear,Depth,Lens?FColor(23,27,34,87):Carbon);
             Floor(M,Rear,Depth,0.,Inlet,5);
@@ -512,7 +514,7 @@ struct FNewCoach
             {
                 Border(Optics.Reflectors,Seat,Groove,Seat-.017,Groove+.066,
                     FColor(114,124,133,119));
-                Floor(Optics.Polycarbonate,Bead,Step,Running?.12:Car.Mid?.74:.43,Ice,8);
+                Floor(Optics.Polycarbonate,Bead,Step,Running?.12:Car.Mid?.74:.63,Ice,Car.Mid?8:10);
             }
             else if(Type==EPort::Kidney)
             {

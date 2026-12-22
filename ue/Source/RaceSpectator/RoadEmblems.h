@@ -63,7 +63,7 @@ namespace Emblems
     // width), see docs/art/road_car_photoreal_progress.md.
     constexpr FSpot Spots[]={
         {58.,82.,12.5,12.},  // 0 Supra
-        {66.,75.5,12.,15.},  // 1 Z: body panel above the grille, not in it
+        {62.5,75.5,12.,15.},  // 1 Z: body panel above the grille, not in it
         {62.,76.,19.5,19.},  // 2 Mustang
         {73.,96.5,8.2,9.8},  // 3 M2: bonnet leading edge above the kidneys
         {63.,69.,6.,38.},    // 4 Cayman: crest on the lid, PORSCHE across the tail strip
@@ -106,6 +106,45 @@ namespace Emblems
         {
             const bool Front=Side==0;
             if((Front?Sp.FrontW:Sp.RearW)<=0.) continue;
+            // Model lettering follows the pressed deck face.
+            const auto Letter=[&](FVector2D At,FVector2D A,FVector2D B,double Width,FColor Tint) {
+                FVector P,Q,N;
+                if(Surface(Body,At.X+A.X,At.Y+A.Y,false,P,N) &&
+                   Surface(Body,At.X+B.X,At.Y+B.Y,false,Q,N))
+                    Trim.Line(P-.24*X,Q-.24*X,-X,Width,Tint);
+            };
+            if(Family==RoadSportRoster::Z && !Front)
+            {
+                const FVector2D At(36.,Sp.RearZ);
+                Letter(At,{-2.5,1.45},{3.4,1.45},.75,Bright);
+                Letter(At,{2.7,1.3},{-2.7,-1.3},1.05,Bright);
+                Letter(At,{-3.4,-1.45},{2.6,-1.45},.75,Bright);
+            }
+            if(Family==RoadSportRoster::M2 && !Front)
+            {
+                const FVector2D At(36.,Sp.RearZ-5.);
+                const FColor Stripe[]={{58,140,201,116},{29,52,110,116},{196,33,41,116}};
+                for(int K=0;K<3;++K)
+                    Letter(At,{-4.4+.85*K,-1.1},{-3.7+.85*K,1.1},.62,Stripe[K]);
+                const FVector2D Word[]={{-1.7,-1.1},{-1.2,1.1},{-.2,-.6},{1.2,1.1},{1.4,-1.1}};
+                for(int K=0;K<4;++K) Letter(At,Word[K],Word[K+1],.48,Bright);
+                const FVector2D Two[]={{2.4,.95},{4.2,.95},{4.1,.1},{2.4,-.1},{2.3,-.95},{4.2,-.95}};
+                for(int K=0;K<5;++K) Letter(At,Two[K],Two[K+1],.44,Bright);
+            }
+            if(Family==RoadSportRoster::Mustang && !Front)
+            {
+                const auto Stroke=[&](FVector2D A,FVector2D B) {
+                    Letter({0.,Sp.RearZ},A,B,.89,Black);
+                };
+                Stroke({-8.2,1.5},{-.7,1.5});
+                Stroke({-8.2,1.5},{-8.2,-1.5});
+                Stroke({-8.2,-1.5},{-.4,-1.5});
+                Stroke({-.4,-1.5},{-.4,.0});
+                Stroke({-.4,.0},{-4.3,.0});
+                Stroke({1.4,1.5},{8.6,1.5});
+                Stroke({4.98,1.5},{4.98,-1.66});
+                continue;
+            }
             const EmblemData::FDef& D=DefFor(Front);
             FVector Pos,Nrm;
             if(!Surface(Body,0.,Front?Sp.FrontZ:Sp.RearZ,Front,Pos,Nrm)) continue;

@@ -1,0 +1,2 @@
+photo,measurement_raster_width_px,nose_to_tail_px,visible_hub_spacing_px,nominal_length_m,nominal_wheelbase_m,uncalibrated_wb_from_length_m,relative_delta_pct,result
+mustang_side,1100,1044,630,4.811,2.719,2.9032,6.77,perspective_correction_required

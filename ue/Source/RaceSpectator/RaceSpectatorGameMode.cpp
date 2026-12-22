@@ -1617,10 +1617,10 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
     GaragePhotoCamera = FGaragePhotoCamera{};
     if (FParse::Value(FCommandLine::Get(), TEXT("SimAppGaragePhoto="), PhotoArgs, false))
     {
-        if (!bGarage || !bRoadRace || bTestDrive || GarageStartIndex != 0 || !bScripted
+        if (!bGarage || !bRoadRace || bTestDrive || !RoadSportRoster::IsFamily(GarageStartIndex) || !bScripted
             || !GaragePhotoCamera.Parse(PhotoArgs))
         {
-            Fail(TEXT("SimAppGaragePhoto requires a valid scripted Road Sport Supra garage capture"), 3);
+            Fail(TEXT("SimAppGaragePhoto requires a valid scripted Road Sport garage capture"), 3);
             return;
         }
         bNoHud = true;
@@ -3393,6 +3393,27 @@ uint64 ARaceSpectatorGameMode::PoseHash() const
 	return H;
 }
 
+static void ConfigureGaragePhotoLens(UCineCameraComponent& Cine, const FGaragePhotoCamera& Photo)
+{
+    Cine.SetConstraintAspectRatio(true);
+    Cine.Filmback.SensorWidth = 36.f;
+    Cine.Filmback.SensorHeight = 36.f * Photo.Height / Photo.Width;
+    Cine.Filmback.SensorHorizontalOffset = 36.f * (0.5 - Photo.PrincipalPx.X / Photo.Width);
+    Cine.Filmback.SensorVerticalOffset = Cine.Filmback.SensorHeight *
+        (Photo.PrincipalPx.Y / Photo.Height - 0.5);
+    Cine.LensSettings.MinFocalLength = 8.f;
+    Cine.LensSettings.MaxFocalLength = 1800.f;
+    Cine.SetProjectionMode(Photo.bOrtho ? ECameraProjectionMode::Orthographic : ECameraProjectionMode::Perspective);
+    if (Photo.bOrtho)
+    {
+        Cine.SetAutoCalculateOrthoPlanes(false);
+        Cine.SetUpdateOrthoPlanes(false);
+        Cine.SetOrthoWidth(Photo.OrthoWidthCm);
+        Cine.SetOrthoNearClipPlane(1.f);
+        Cine.SetOrthoFarClipPlane(6000.f);
+    }
+}
+
 void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
 {
 	// Operations, one per frame, separated by ';':
@@ -3481,6 +3502,25 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
 	else if (Op == TEXT("live")) { GoLive(); }
 	else if (Op == TEXT("select")) { SelectCar(FCString::Atoi(*Arg) - 1); }
 	else if (Op == TEXT("nextpass")) { NextPass(); }
+    else if (Op == TEXT("garagephoto") && GaragePhotoCamera.bEnabled)
+    {
+        FGaragePhotoCamera Next;
+        if (!Next.Parse(Arg) || Next.Width != GaragePhotoCamera.Width || Next.Height != GaragePhotoCamera.Height)
+        {
+            Fail(TEXT("Garage photo script requires a valid camera with the same viewport size"), 3);
+            return;
+        }
+        UCineCameraComponent* Cine = AppCam ? AppCam->GetCineCameraComponent() : nullptr;
+        if (!Cine)
+        {
+            Fail(TEXT("Garage photo script camera is unavailable"), 3);
+            return;
+        }
+        GarageSetStudio(false);
+        GaragePhotoCamera = Next;
+        ConfigureGaragePhotoLens(*Cine, GaragePhotoCamera);
+        GarageSetStudio(true);
+    }
 	else if (Op == TEXT("garagepose") && bGarage)
 	{
 		// QA-only: "yaw,pitch,distance,focal[,focus]" so one launch can capture
@@ -3720,7 +3760,7 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
             if (!Player || !ViewportClient || !ViewportClient->Viewport || !CarTransforms.IsValidIndex(Slot)
                 || !Player->GetProjectionData(ViewportClient->Viewport, Projection))
             {
-                Fail(TEXT("Supra garage photo projection is not available"), 3);
+                Fail(TEXT("Road Sport garage photo projection is not available"), 3);
                 return;
             }
             const FIntRect Rect = Projection.GetConstrainedViewRect();
@@ -3736,7 +3776,7 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
                 FVector2D Pixel;
                 if (!FSceneView::ProjectWorldToScreen(World, Rect, Matrix, Pixel, true))
                 {
-                    Fail(TEXT("Supra garage photo witness is behind the camera"), 3);
+                    Fail(TEXT("Road Sport garage photo witness is behind the camera"), 3);
                     return;
                 }
                 Measured += FString::Printf(TEXT("%.3f,%.3f,%.3f,%.6f,%.6f\n"),
@@ -3745,7 +3785,7 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
             if (!FFileHelper::SaveStringToFile(Measured, *(Path + TEXT(".projection.txt")),
                 FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
             {
-                Fail(TEXT("Could not write Supra garage photo projection report"), 3);
+                Fail(TEXT("Could not write Road Sport garage photo projection report"), 3);
                 return;
             }
         }
@@ -4448,23 +4488,7 @@ bool ARaceSpectatorGameMode::SetupTrackAndRigs()
         if (GaragePhotoCamera.bEnabled)
         {
             const auto& Photo = GaragePhotoCamera;
-            Cine->SetConstraintAspectRatio(true);
-            Cine->Filmback.SensorWidth = 36.f;
-            Cine->Filmback.SensorHeight = 36.f * Photo.Height / Photo.Width;
-            Cine->Filmback.SensorHorizontalOffset = 36.f * (0.5 - Photo.PrincipalPx.X / Photo.Width);
-            Cine->Filmback.SensorVerticalOffset = Cine->Filmback.SensorHeight *
-                (Photo.PrincipalPx.Y / Photo.Height - 0.5);
-            Cine->LensSettings.MinFocalLength = 8.f;
-            Cine->LensSettings.MaxFocalLength = 1800.f;
-            if (Photo.bOrtho)
-            {
-                Cine->SetProjectionMode(ECameraProjectionMode::Orthographic);
-                Cine->SetAutoCalculateOrthoPlanes(false);
-                Cine->SetUpdateOrthoPlanes(false);
-                Cine->SetOrthoWidth(Photo.OrthoWidthCm);
-                Cine->SetOrthoNearClipPlane(1.f);
-                Cine->SetOrthoFarClipPlane(6000.f);
-            }
+            ConfigureGaragePhotoLens(*Cine, Photo);
             UE_LOG(LogRaceSpectator, Display,
                 TEXT("SIMAPP garage photo %s raster=%dx%d eye=%s rot=%s ortho_cm=%.3f focal_px=%.3f principal=(%.3f,%.3f)"),
                 Photo.bOrtho ? TEXT("ortho") : TEXT("persp"), Photo.Width, Photo.Height,

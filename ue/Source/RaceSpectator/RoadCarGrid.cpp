@@ -548,11 +548,11 @@ namespace RoadArt
                 // and the exposed lower edge of the US parking lamp.
                 const double Eye=55.94-3.63*Bell((W-67.)/9.);
                 const double Return=Ease((W-49.)/4.)*Ease((84.-W)/9.);
-                const double Rise=Bell((H-Eye)/1.96)*Return;
-                const double Corner=Bell((W-81.1-.04*(H-39.))/1.71)
+                const double Rise=Bell((H-Eye)/3.5)*Return;
+                const double Corner=Bell((W-81.1-.04*(H-39.))/3.6)
                     *Ease((H-17.)/5.)*Ease((56.-H)/6.);
-                const double Shoulder=Bell((W-53.)/1.67)*Bell((H-39.)/13.);
-                const double Sidewall=Base+.86*Rise+1.34*Corner-.89*Shoulder;
+                const double Shoulder=Bell((W-53.)/3.1)*Bell((H-39.)/13.);
+                const double Sidewall=Base+.54*Rise+.72*Corner-.48*Shoulder;
                 // The C-section at the vertical ends of the cut is a
                 // ruled surface; otherwise the chord of the rising side
                 // wall would slice the entire painted edge diagonally.
@@ -586,13 +586,11 @@ namespace RoadArt
                 const double Base=Press(GT,Heights,W,H);
                 const double Knife=53.01+2.11*Ease((W-61.)/21.);
                 const double Lip=Ease((W-56.)/5.)*Ease((90.-W)/8.);
-                const double Shelf=(1.15*Bell((H-Knife)/1.32)-1.54*Bell((H-Knife+2.76)/2.6))*Lip;
+                const double Shelf=(.77*Bell((H-Knife)/2.42)-1.04*Bell((H-Knife+3.4)/3.92))*Lip;
                 const double Flute=Bell((W-56.37+.64*(H-30.))/3.3)*Bell((H-30.)/6.4);
-                const double Cut=Bell((W-56.9-.55*(65.-H))/1.08)*Bell((H-60.)/4.8);
-                const double Crease=Bell((H-69.05-.12*(W-52.))/.91)*Bell((W-55.)/5.7);
                 const double Sweep=Sq(Ease((65.-W)/20.))*Sq(Sat((H-70.)/8.));
                 const double Fold=7.30*Sweep*(1.-Sq(Sat((H-70.)/8.)));
-                return Base+Shelf-1.84*Flute-1.15*Cut+.66*Crease+Fold;
+                return Base+Shelf-1.14*Flute+Fold;
             }
             // A90: two deep chamfers either side of a forward central
             // beak. Note the extra 20 cm of wrap at the lamp corners.
@@ -678,7 +676,7 @@ namespace RoadArt
             const double CrownDelta=Id==2 ?
                 (1.72*Ease((.59-Width)/.27)*Ease((T-.16)/.26)*Ease((.84-T)/.31)
                 -2.66*Ease((Width-.382)/.258)*Ease((1.-Width)/.225)) :
-                Id==1?-1.14*Ease((1.-Width)/.372):.38*Sq(1.-Sq(Width));
+                Id==1?-.61*Sq(1.-Sq(Width)):.38*Sq(1.-Sq(Width));
             const double CrownBlend=Ease((V-(Id==0?.60:.78))/(Id==0?.40:.22));
             const double Relief=CrownDelta*16.*Sq(T*(1.-T))*CrownBlend;
             return {FMath::Lerp(A.X,B.X,T),
@@ -881,13 +879,14 @@ namespace RoadArt
             const bool Lamp=Port==Light;
             const int N=FMath::RoundToInt((Cut.Last()-Cut.First())/Pitch);
             const bool SupraLamp=Id==0 && Lamp;
+            const double CoverSeat=SupraLamp?.43:.29;
             const double Depth=Lamp?(SupraLamp?8.2:6.4):Port==Curtain && Id==0?5.15:10.6;
             const auto CoverPoint=[&](double W,double V) {
                 const auto Span=Cut.Range(W);
                 const double H=FMath::Lerp(Span.X,Span.Y,.5+.5*V*.953);
                 const double TipBlend=Ease((Span.Y-Span.X)/6.);
-                const double Bow=1.14*(1.-Sq(V));
-                return Form(S*W,H)-X*((.43-Bow)*TipBlend);
+                const double Bow=(SupraLamp?1.14:.78)*(1.-Sq(V));
+                return Form(S*W,H)-X*((CoverSeat-Bow)*TipBlend);
             };
             const auto At=[&](int K,double V,double Dp){
                 const double W=Cut.First()+Pitch*K;
@@ -901,9 +900,9 @@ namespace RoadArt
                     const double Dp[]={0.,.18,.91,1.24,Depth};
                     const double Scale[]={1.,.979,.933,.905,.897};
                     const int C=Sign*S<0.?K:N-K;
-                    if(SupraLamp) {
+                    if(Lamp) {
                         // Shared edges between the pressing, gasket, cover and housing.
-                        constexpr double RollDepth[]={0.,.024,.15,.43,1.06,0.};
+                        const double RollDepth[]={0.,.024,.15,CoverSeat,1.06,0.};
                         constexpr double RollSpan[]={1.,.982,.961,.953,.914,.897};
                         const auto Span=Cut.Range(Cut.First()+Pitch*C);
                         const double TipBlend=Ease((Span.Y-Span.X)/6.);
@@ -922,7 +921,7 @@ namespace RoadArt
                 };
                 const bool Sill=Id==0 && Port==Duct && Sign<0.;
                 const bool CurtainLip=Id==0 && Port==Curtain;
-                if(SupraLamp) {
+                if(Lamp) {
                     M.Patch(3,N+1,Edge,Paint);
                     M.Patch(2,N+1,[&](int J,int K){return Edge(J+2,K);},Black);
                     M.Patch(3,N+1,[&](int J,int K){return Edge(J+3,K);},Hide);
@@ -954,10 +953,9 @@ namespace RoadArt
                     const int Segments=Tip?0:Rows;
                     for(int J=0;J<=Segments;++J) {
                         const double T=Tip?0.:2.*J/Rows-1.;
-                        const double V=T*(Glass?1.:.897);
-                        const double Bow=.72*(1.-Sq(T))*Ease((Span.Y-Span.X)/5.);
+                        const double V=T*(Glass?.953:.897);
                         const double H=FMath::Lerp(Span.X,Span.Y,.5+.5*V);
-                        if(Glass && SupraLamp) {
+                        if(Glass) {
                             const double L=FMath::Max(Cut.First(),W-.08);
                             const double R=FMath::Min(Cut.Last(),W+.08);
                             const FVector Across=CoverPoint(R,T)-CoverPoint(L,T);
@@ -966,7 +964,7 @@ namespace RoadArt
                             const FVector Nrm=S*FVector::CrossProduct(Across,Up);
                             Part.Vertex(CoverPoint(W,T),Tip?Normal(S*W,H):Nrm.GetSafeNormal(),Tint);
                         } else {
-                            Part.Vertex(At(K,V,Glass?.081-Bow:Depth),Normal(S*W,H),Tint);
+                            Part.Vertex(At(K,V,Depth),Normal(S*W,H),Tint);
                         }
                     }
                     if(K) {
@@ -981,7 +979,7 @@ namespace RoadArt
                 }
             };
             Sheet(M,Lamp?5:4,false,Lamp?FColor(27,33,40,110):Inlet);
-            if(Lamp) Sheet(Optics.Polycarbonate,SupraLamp?14:7,true,Ice);
+            if(Lamp) Sheet(Optics.Polycarbonate,14,true,Ice);
         }
 
         // A moulded rib or a light pipe swept in the same coordinates as
@@ -1535,8 +1533,8 @@ namespace RoadArt
             // dies away BEFORE the lamps. Carrying it and a second wing
             // peak over the whole vertical fascia bent the optics and grille.
             const double Dome=Id==2 ?
-                1.46*Ease((.531-T)/.185)-.28*Bell((T-.58)/.105)+.22*Bell((T-.362)/.072):
-                Id==1 ? 2.67*Bell(T/.329)-.48*Bell((T-.526)/.123):
+                1.46*Ease((.58-T)/.29):
+                Id==1 ? 1.86*Bell(T/.42):
                     1.38*Bell(T/.415);
             const double PowerBulge=Dome*Ease(Q/82.)*Ease((D.Nose-Q)/(Id==2?45.:58.));
             const double Wing=Front ? Bell((T-.79)/(Id==0?.285:Id==2?.236:.226)) : Bell((T-.81)/.184);
@@ -2108,7 +2106,7 @@ namespace RoadArt
                     return;
                 }
                 const double Width=Type==Exhaust?(Id==2?.66:.34):(Id==2?.921:Id==0?.957:.931);
-                const double Height=Type==Exhaust?.58:(Id==0?.397:Id==1?.748:.694);
+                const double Height=Type==Exhaust?.58:(Id==0?.397:Id==1?.748:.48);
                 const auto Aperture=[&](double U,double V) {
                     const double Out=U*S;
                     if(Type==Tail && Id==0)
@@ -2124,9 +2122,10 @@ namespace RoadArt
                     }
                     if(Type==Tail && Id==2)
                     {
-                        // Both edges turn with the three arrow-shaped blades.
-                        const double Rake=.152-.263*FMath::Abs(V);
-                        return Tile(S*(.834*Out+Rake),.061+.025*Out+V*Height*(1.-.104*Out));
+                        // Square lamp with a rounded outer end; only the
+                        // edge beside the deck lid comes to a shallow point.
+                        const double Point=.055*(1.-FMath::Abs(V))*Ease((-Out-.72)/.28);
+                        return Tile(S*(.875*Out-.015-Point),.025*Out+V*Height*(1.-.104*Out));
                     }
                     const double A=U*Width,B=V*Height+(Type==Tail?.039*Out+.009:-.135);
                     // Keep the outer gasket in the same station as its optics.
@@ -2175,7 +2174,7 @@ namespace RoadArt
                 Cap(M,4,Loop(0,5),Inlet);
                 if(IsLight)
                 {
-                    Optics.Lens(true,Sign*X,[&](double U,double V){return Inside(U,V,0.);},
+                    Optics.Lens(Id==0,Sign*X,[&](double U,double V){return Inside(U,V,0.);},
                         LensPower,.26,Id==0?1.12:.74,Slats);
                     // A deep backplate with dark red return facets surrounds
                     // the narrower running/brake channels. No daylight emitters.
@@ -2183,13 +2182,12 @@ namespace RoadArt
                         const double A=Sign*2.*UE_DOUBLE_PI*K/64., R=.931-.136*J;
                         return Inside(FMesh::Round(FMath::Cos(A),LensPower)*R,
                             FMesh::Round(FMath::Sin(A),LensPower)*R,(Id==0?5.63:4.11)+.36*Sq(R));
-                    },Id==2?FColor(66,17,24,58):FColor(87,11,22,66),true);
-                    if(Id==2) for(double U:{-.58,0.,.58}) {
-                        // Three moulded chevrons, one broad bevelled face
-                        // each. Twin glowing tubes used to read as six lines.
+                    },Id==2?FColor(17,15,17,66):Id==1?FColor(24,19,21,66):FColor(87,11,22,66),true);
+                    if(Id==2) for(double U:{-.604,-.022,.557}) {
+                        // Three upright bars, one broad bevelled face each,
+                        // with the tops leaning towards the deck lid.
                         const auto Blade=[&](double T,double W,double Depth) {
-                            const double H=.032-.038*FMath::Abs(T);
-                            return Inside(S*(U+H+W*(.189-.012*Sq(T))),T*.862,Depth);
+                            return Inside(S*(U-.057*T+W*.17),T*.862,Depth);
                         };
                         M.Patch(19,7,[&](int J,int K){
                             const double W=K/3.-1.;
@@ -2204,28 +2202,37 @@ namespace RoadArt
                         },FColor(76,8,17,83));
                     }
                     else if(Id==1) {
-                        // Two parallel rounded rectangles are hollow around a
-                        // dark centre. The narrower inboard sections recede
-                        // under the continuous black hatch moulding.
-                        for(double V:{-.341,.341})
+                        // Behind the smoked cover: two short red blocks beside
+                        // the hatch, two long hollow outlines outboard and a
+                        // clear row along the bottom edge.
+                        const auto Bar=[&](double A,double B,double V,double H,double Inset,double Depth,int K) {
+                            // Inset is in cm on both axes, so the outline
+                            // keeps one thickness round the narrow ends.
+                            const double T=2.*UE_DOUBLE_PI*K/40.;
+                            const double W=FMath::Max(.004,B-Inset/23.), L=FMath::Max(.004,H-Inset/8.);
+                            return Inside(S*(A+W*FMesh::Round(FMath::Cos(T),.37)),
+                                V+L*FMesh::Round(FMath::Sin(T),.53),Depth);
+                        };
+                        const auto Block=[&](double A,double B,double V,double H,FColor Tint) {
+                            M.Patch(4,40,[&](int J,int K){
+                                const double In[]={0.,.13,.26,1.2},Dp[]={3.5,2.62,2.5,2.46};
+                                return Bar(A,B,V,H,In[J],Dp[J],K);
+                            },Tint,true);
+                        };
+                        for(double V:{.32,-.24})
                         {
-                            const auto Capsule=[&](double A,double B,double H,bool Inner) {
-                                const auto Corners=[&](int K,double Size,double Depth) {
-                                    const double T=2.*UE_DOUBLE_PI*K/40.;
-                                    return Inside(S*(A+B*Size*FMesh::Round(FMath::Cos(T),.37)),
-                                        V+H*Size*FMesh::Round(FMath::Sin(T),.53),Depth);
-                                };
-                                M.Patch(4,40,[&](int J,int K){
-                                    const double R[]={1.,.968,.783,.754},Dp[]={3.51,2.64,2.64,3.3};
-                                    return Corners(K,R[J],Dp[J]);
-                                },Inner?FColor(117,16,31,57):Ruby,true);
-                                if(!Inner) Stop.Patch(2,40,[&](int J,int K){
-                                    return Corners(K,J?.928:.782,2.24);
-                                },Hot,true);
-                            };
-                            Capsule(.224,.557,.216,false);
-                            Capsule(-.593,.171,.157,true);
+                            Block(-.60,.33,V,.15,FColor(196,30,28,52));
+                            M.Patch(4,40,[&](int J,int K){
+                                const double In[]={0.,.13,.48,.62},Dp[]={3.5,2.64,2.64,3.4};
+                                return Bar(.315,.515,V,.15,In[J],Dp[J],K);
+                            },FColor(112,22,30,57),true);
+                            Stop.Patch(2,40,[&](int J,int K){
+                                return Bar(.315,.515,V,.15,J?.13:.48,2.24,K);
+                            },Hot,true);
                         }
+                        const FColor Reverse(112,117,120,70);
+                        Block(-.60,.33,-.70,.088,Reverse);
+                        Block(.315,.515,-.70,.088,Reverse);
                     }
                     else {
                         // The inner blade narrows toward the hatch. Leave a
@@ -2304,7 +2311,7 @@ namespace RoadArt
             const double Band=Id==2?.542:Id==1?.65:.608;
             const double TopBand=Id==1?.9:1.;
             const double Split=Id==0?.408:Id==1?.36:.47;
-            const double Centre=Id==0?.258:Id==1?.306:.467;
+            const double Centre=Id==0?.258:Id==1?.452:.467;
             const double Lower=Id==0?.300:Id==1?.305:.311;
             Cell(-Split,Split,0.,Lower,Solid);
             Cell(-1.,1.,Lower,Band,Solid);
@@ -2371,18 +2378,35 @@ namespace RoadArt
             }
             if(Id==2) {
                 M.Patch(4,79,[&](int J,int K){
-                    const double U=.536*(K/39.-1.);
-                    const double Level=.551+.062*Ease((FMath::Abs(U)-.352)/.184);
+                    const double U=.5*(K/39.-1.);
+                    const double Level=.551+.108*Ease((FMath::Abs(U)-.352)/.148);
                     return At(U,Level+J*.0036,-.33);
                 },Hide);
-                // The upper brow casts shade over the V-shaped boot face.
-                // Let it end at the outer lamp, not across the rear quarter.
-                M.Patch(7,81,[&](int J,int K){
-                    const double U=.934*(K/40.-1.);
-                    const double R[]={.925,.945,.953,.962,.965,.973,.985};
-                    const double Dp[]={-.12,-.92,-1.81,-2.27,-2.33,-1.88,-.13};
-                    return At(U,R[J]-.022*Sq(U),Dp[J]*(1.-.94*Sq(Sq(U/.934))));
+                // Raised blade over the deck with an open centre and
+                // separate supports on the GT Performance Package.
+                const auto Wing=[&](double U,double T,double Lift) {
+                    const double End=Ease((FMath::Abs(U)-.69)/.18);
+                    const double Station=Q+FMath::Lerp(40.-9.*End,7.-3.*End,T);
+                    return Skin(Station,U)+Z*(Lift+7.8-5.9*End-1.3*T);
+                };
+                for(double Side:{-1.,1.}) M.Patch(11,55,[&](int J,int K) {
+                    const double T=J/10.,U=Side*.872*(K/27.-1.);
+                    return Wing(U,T,Side*.8*FMath::Sin(T*UE_DOUBLE_PI*.5));
                 },Black);
+                for(double Side:{-1.,1.}) M.Patch(11,3,[&](int J,int K) {
+                    const double T=J/10.,Lift=Side*(1-K)*.8*FMath::Sin(T*UE_DOUBLE_PI*.5);
+                    return Wing(Side*.872,T,Lift);
+                },Black);
+                for(double U:{-.832,-.166,.166,.832}) {
+                    M.Patch(7,12,[&](int J,int K) {
+                        const double V=J/6., A=K*UE_DOUBLE_PI/6.;
+                        const double T=.63+.19*FMath::Sin(A);
+                        const double W=U+(FMath::Abs(U)>.5?.034:.017)*FMath::Cos(A);
+                        const FVector Seat=Skin(Q+FMath::Lerp(40.,7.,T),W)-Z*.28;
+                        const double Lower=-.8*FMath::Sin(T*UE_DOUBLE_PI*.5);
+                        return FMath::Lerp(Seat,Wing(W,T,Lower+.06),V);
+                    },Black,true);
+                }
             }
             PlatePos=PlateSeat(M,D,Id);
             // Undertrays are not interchangeable: the A90 has a short
