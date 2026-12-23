@@ -6,7 +6,8 @@
 - 表示外形（cm、車軸中点が原点、+X 前。当たり判定の位置合わせに使う値）: Civic x −228.7〜230.9・半幅 93.7・高さ 139.7、DB11 x −233.1〜242.3・半幅 96.2・高さ 128.4、MC20 x −227.1〜243.3・半幅 97.8・高さ 122.3。正式な寸法判定は未実施。
 - Shipping ビルド成功。ガレージ（全周・近接）、制動灯（左右同じ）、運転席、レース画面、他の10台の見回しを撮影で確認。撮影は `target/c3*`、比較画像は `target/final_{civic,db11,mc20}.jpg`、実行環境は `target/qa-package`（いずれも Git 管理外）。
 - 残る粗さ: 運転席から見た窓柱の縁の小さな波打ち（Civic・DB11。内張りの法線をならしても変わらず、原因未特定）、3台とも正面・真後ろでタイヤが車体の外に少し見える、Civic の前ランプと前開口部は実車より単純、DB11 のボンネットの折れ目は実車より弱い、MC20 のエンジンは簡略な形。Civic の運転席からハンドルが見えないのは以前の配布版 `2f278404` から同じ。未確認: 起動時間、レース画面での Civic の近接。
-- 2026-12-24 08:30 にユーザーの指示で、監査 §6 の修正・会場その2 と一緒に master と `dist/RaceSpectator`（`2497b5d9-dirty`。dirty はビルドが `DefaultEngine.ini` に書き足す `SecurityToken` の行だけ）へ反映。配布版でガレージ3台とレース起動を確認（`target/dist4.jpg`）、場内アナウンスの音声は 225 個。直前の版は `dist/RaceSpectator-rollback-2f278404-20261224-083050`。push は未実施。
+- 2026-12-24 08:30 にユーザーの指示で、監査 §6 の修正・会場その2 と一緒に master と `dist/RaceSpectator`（`2497b5d9-dirty`。dirty はビルドが `DefaultEngine.ini` に書き足す `SecurityToken` の行だけ）へ反映。配布版でガレージ3台とレース起動を確認（`target/dist4.jpg`）、場内アナウンスの音声は 225 個。直前の版は `dist/RaceSpectator-rollback-2f278404-20261224-083050`。
+- GitHub の master は 2026-12-24 に `0f4627b3` へ push 済み。CI は削除した `audit_db11_glasshouse.py` を呼んで停止した（run 51466168260）。代わりに、展開後の件数・添字・外形寸法を見る `tools/check_road_sculpt.py` を CI に入れた。`audit_mc20_near_arch.py` は旧外装の表 `McSide` を見ているので、合格しても新しい外装の確認にはならない。
 - ZR1・Camaro・GR86 の写真は bringatrailer.com から取得したが、同サイトは自動取得を拒否している。今後は使わない。
 
 ## 監査 §6 の修正（2026-12-24、下書き PR、master・デスクトップ版（`2497b5d9`）へ反映済み、GitHub の master は未反映）

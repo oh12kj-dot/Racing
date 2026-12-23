@@ -51,12 +51,12 @@ jobs:
       # vehicle specs) and exit non-zero when they disagree. No UE, no
       # executable. audit_mc20_near_arch imports a sibling module, which
       # python -I (implies -P) does not allow, so it runs without -I.
-      - name: Repo-only drift checks (trackside sites/sight, road pair, DB11/MC20 audits)
+      - name: Repo-only drift checks (trackside sites/sight, road pair, sculpted bodies, MC20 audits)
         run: |
           python3 -I -B tools/check_trackside_sites.py
           python3 -I -B tools/check_trackside_sight.py
           python3 -I -B tools/verify_road_pair.py
-          python3 -I -B tools/audit_db11_glasshouse.py
+          python3 -I -B tools/check_road_sculpt.py
           python3 -I -B tools/audit_mc20_wheelhouse.py
           python3 -B tools/audit_mc20_near_arch.py
       - name: C++ unit tests of the UE motion headers (docs/spectator-athlete-motion.md)
