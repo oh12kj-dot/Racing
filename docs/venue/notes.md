@@ -114,3 +114,34 @@ KJPC で #75 を取り込んでビルド・確認し、その上で残りの項�
 
 ### 配布版への反映（2026-12-23）
 - KJ の指示で、性能と PA の不合格を残したまま反映する。性能改善は別セッションで行う。分割（`b0f7cfa0`）の効果は、PC が空かず未測定。
+
+## その2: 第1段（2026-12-23、ブランチ `venue-liveliness-3-20261223`、契約 [design-contract-2.md](design-contract-2.md)）
+
+### 前の確認の残り
+- 起動ログ（seed 826）: 立ち見 1,797・テラス 117、車 732・テント 78、旗 52。予定どおり。
+- 旗: 同じ時刻で一時停止した 2 枚と、シークで戻った 1 枚の差は、旗の部分で 1 画素あたり 0.6〜1.0（描画の揺らぎと同じ）。2 秒後との差は 2〜17。止まり、戻り、動く。
+- 視線（`-SimAppSightReport`、会場改修の全スイッチ有無、200 s、640×360）: seed 826 は両方とも隠れ 0.0 s（PC が混んでいて 1 秒に 3〜6 コマの記録）。seed 828・830 は未実施。`-nullrhi` では記録が空になる（描画が要る）。このレポートは壁と丘だけを見る。フェンス・観客・木は配置の検査で見る。
+- 性能の基準（配布版 `003f8227`、seed 826・200 s・1080p・`-SimAppNoHud -nosound -SimAppVenueWalls`、RenderOffscreen、交互に各 2 回、起動 5 s を除く p95 ms、`target/venue/stage1/base/`）:
+
+| 構成 | GPU | game | render |
+| --- | ---: | ---: | ---: |
+| 既定 | 24.46 / 24.66 | 7.65 / 7.48 | 17.67 / 17.54 |
+| `-SimAppNoCrowdSplit` | 25.08 / 24.56 | 9.99 / 10.01 | 20.99 / 21.13 |
+
+  観客の分割（`b0f7cfa0`）は game を約 2.4 ms、render を約 3.4 ms 下げている。
+
+### G. 木の揺れ、H. 雲の流れ（`VenueMotion.h`、契約での仮の名前は `VenueWind.h`）
+- 風向きはシードのハッシュで 1 つ（seed 826 は −135°）。旗・木・雲が共有する。旗の以前の固定の風向きはなくなった。
+- 木: 材質 `M_AoyamaCanopySway` と `MPC_VenueMotion`（`build_aoyama_canopy.py`）。12 m の高さで約 15 cm。影の描画ではずらさない。`-SimAppNoTreeSway` で元の材質 `M_AoyamaCanopy`。
+- 雲: 第一案（配置の位置を動かす）で、形を保ったまま流れて見えた。第二案は不要。
+  - 最初の試作は風と逆向きで、速さは秒速約 65 m だった。符号を直し、速さを 0.3 倍にした。直したあとの測定: 向き −130〜−140°、秒速 17〜24 m（雲底 2.6 km として、2 視点の画像の照合）。
+  - 雨でも流れる。`-SimAppLegacyClearSky` では止まったまま。`-SimAppNoCloudDrift` で止まる。
+- 決定性: 一時停止の前後とシークで戻った絵の差は、画面全体で 0.7〜0.9。揺れも雲もない同じ時刻どうしの 2 枚（`-SimAppNoTreeSway -SimAppNoCloudDrift`）との比較は未実施。
+- 画面の「VSM Non-Nanite Marking Job Queue overflow」の警告は、両方のスイッチを切っても出る。この変更が原因ではない。
+- 性能の A/B（各スイッチ有無）: 未実施。
+- 画像: `target/venue/stage1/`（`shots1` 最初の試作、`shots2` 直したあと、`shots_off` 両方切、`rain`、`legacy`）。
+
+### 自己テスト
+- Director / VenueSight / Facility / RoadDetail（`-nullrhi`）: 終了コード 0。配置の検査 4 本（`--fill` 含む）: OK。
+- PA: `selftest ok=1`、文 45・音声 167。**`-nosound` だけではこのテストは走らず、終了コード 0 になる。** `-SimAppAudioCapture=<wav>` を付け、音声が `Audio/PA` にある状態で、ログの `ok=1` を見る。
+- `cargo test --release`: 未実施（Rust は無変更）。
