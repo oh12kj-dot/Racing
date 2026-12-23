@@ -90,6 +90,8 @@ sim-ffi と実行時:
 
 未実施（KJ の返事待ち）。比較画像4組は `target/kjpc-check-audit-20261222/stage4/compare-01-seek60.png`、`compare-02-seek120.png`、`compare-03-seek200.png`、`compare-04-cockpit.png`（左=現在の配布版 `d55f487d`、右=修正後 Shipping アーカイブ、同一シード・同一再生時刻。画素差の小さい順に 120/200/コックピット≒0.7、60 は 4.3/255）。起動コマンドは最終報告に記載。
 
+一般車（Road）でも確認できる。Road の比較2組（`compare-road60.png`、`compare-road150.png`、画素差はいずれも約0.3/255）も同じフォルダにある。Road で見る場合は起動引数に `-SimAppRoad` を足す（例: 修正後 exe に `-SimAppVenueWalls -SimAppRoad`）。
+
 KJ の返事: （未記入）
 
 ## 第5段: 現在の origin/master への試し重ね
