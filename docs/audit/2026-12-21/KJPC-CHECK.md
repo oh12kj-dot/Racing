@@ -92,11 +92,15 @@ sim-ffi と実行時:
 
 一般車（Road）でも確認できる。Road の比較2組（`compare-road60.png`、`compare-road150.png`、画素差はいずれも約0.3/255）も同じフォルダにある。Road で見る場合は起動引数に `-SimAppRoad` を足す（例: 修正後 exe に `-SimAppVenueWalls -SimAppRoad`）。
 
-KJ の返事: （未記入）
+KJ の返事: 2026-12-23「問題ないです。進めてください」（GT3 の比較画像と Road の比較画像の両方を確認。起動コマンドも上の PowerShell 形で渡し済み）。
 
-## 第5段: 現在の origin/master への試し重ね
+## 第5段: 現在の origin/master への試し重ね（ローカルのみ）
 
-未実施（KJ の「続けて」待ち）。
+- `origin/master` (`2df8791a`) から `kjpc-check-audit-on-master-20261223` を作り、`kjpc-check-audit-20261222` をマージ: **競合なし**（ローカルマージコミット `28df54d2`、push していない）。
+- 重ねた結果の `py -I tools/test-fast.py`: 1182 合格 / 1 失敗 / 156 ignore（86 バイナリ）。失敗は既知の `paired_handover_keeps_a_real_shoulder_open` のみで文面も同じ（`hard contact while releasing car 6 at 1245`）。
+- `origin/master` 単独（別ワークツリー `build\kjpc-check-master`、比較後に除去）: 1174 合格 / 1 失敗 / 149 ignore（84 バイナリ）、失敗は同じ1件。
+- → 重ねたことで増えた失敗はない。合格+8・ignore+7・バイナリ+2 は監査側で足したテスト等による差。ダイジェストは sim-driver 側の変更（`73e53521` 等）があるため第1段の値とは違ってよいため、ここでは比べていない。
+- このマージを本物にするかどうか（PR #78 のマージ、reflect 本番手順の使用）は KJ の決定待ち。
 
 ## 私のコミット
 
