@@ -97,27 +97,27 @@ DESIGNS = {
     # Front-engine M4 GT3 EVO: high cowl and broad, nearly level shoulder,
     # crisp belt and a long squared deck dropping behind the rear glass.
     "ridge": Design(
-        (1300,447,-681,1220,-1978,831,-2285,398),
-        (-945,-843,832,762),(145,59,132,92),
-        ((-2496,958,142,944,941,886, 0, 0),
-         (-2400,983,137,966,954,924, 0, 0),
-         (-2210,992,115,946,945,945, 0, 0),
-         (-1930,1003,115,913,918,946, 0, 0),
-         (-1650,1017,103,887,893,955, 0, 0),
-         (-1385,1021,99,863,869,951, 4, 0),
-         (-1104,1005,95,844,845,911, 6, 3),
-         ( -896,973,91,824,828,878,12, 9),
-         ( -539,935,96,817,818,850,28,16),
-         (   44,916,92,818,812,845,35,21),
-         (  557,921,92,825,813,841,30,17),
-         (  859,948,89,827,810,847,16,13),
-         ( 1021,983,92,844,824,867, 5, 6),
-         ( 1420,1017,98,859,814,890, 0, 0),
-         ( 1674,1015,99,847,795,871, 0, 0),
-         ( 2027,992,96,816,766,827, 0, 0),
-         ( 2350,968,99,770,721,784, 0, 0),
-         ( 2524,947,99,735,679,742, 0, 0)),
-        (.896,.994,.965,.968,.991,.903,1.,.855,.990,.484,.996,.221,.995,.147), 1.272),
+        (1302,-4,-970,935,-2090,845,-2285,398),
+        (-665,-560,738,712),(145,59,132,92),
+        ((-2680,962,142,908,902,848, 0, 0),
+         (-2480,990,137,922,914,850, 0, 0),
+         (-2290,1006,115,930,918,841, 0, 0),
+         (-1990,1014,103,930,916,823, 0, 0),
+         (-1650,1004,103,900,896,815, 0, 0),
+         (-1385,994,99,880,878,822, 4, 0),
+         (-1104,1000,95,868,868,858, 6, 3),
+         ( -896,973,91,862,864,880,12, 9),
+         ( -539,935,96,850,852,866,28,16),
+         (   44,916,92,842,838,840,35,21),
+         (  557,921,92,850,838,814,30,17),
+         (  859,948,89,868,848,797,16,13),
+         ( 1021,983,92,878,856,784, 5, 6),
+         ( 1390,1017,98,865,838,776, 0, 0),
+         ( 1650,1016,99,833,802,757, 0, 0),
+         ( 1910,1016,96,762,735,694, 0, 0),
+         ( 2090,1000,99,697,674,630, 0, 0),
+         ( 2320,965,99,597,580,560, 0, 0)),
+        (.896,.958,.965,.931,.991,.912,1.,.840,.990,.484,.996,.221,.995,.147), 1.272),
 
     # Mustang GT3: long rising hood, deep-set horizontal brow, notchback
     # quarters and a pronounced flare before the rear wheel opening.
@@ -234,6 +234,12 @@ class Coachwork:
             (.982,.864),(.998,.767),(1.,.662),(.996,.496),(.990,.271),
             (.984,.139),(.974,0.)]
 
+        if self.name == "GT Ridge":
+            # The bonnet shut line runs just inboard of the lamps, well
+            # outside the crease that shapes the bonnet itself.
+            self.upper[1:9] = [(.16,1.),(.32,1.),(.47,1.),(.61,1.),(.735,1.),
+                               (.768,1.),(.808,1.),(.852,.990)]
+
         # Each break belongs to the corresponding hand-drawn cross section.
         self.upper[9:13] = list(zip(design.shoulder[:8:2],design.shoulder[1:8:2]))
         self.upper[14:17] = list(zip(design.shoulder[8::2],design.shoulder[9::2]))
@@ -291,6 +297,9 @@ class Coachwork:
             lower = inner + (outer-inner)*smooth((t-.794)/.118)
             h = max(h,lower+.024)
         y = lower + (h-lower)*v
+        if self.name=="GT Ridge" and x < -.9 and t > .5:
+            # The rear haunch leans in above the tyre up to the shoulder crease.
+            z *= 1.-.050*smooth((v-.42)/.50)*smooth((-x-.9)/.25)*smooth((t-.5)/.4)
         # Each end returns to the tyre with a tangent along the outer flank.
         # Surface position stays defined at any radial (u,v) on the end face;
         # ducts, LED buckets and bezel lips can therefore query the same skin.
@@ -298,6 +307,9 @@ class Coachwork:
         r = smooth((-x-self.axle-.445)/(-self.tail-self.axle-.445))
         xf = (.048 + self.sweep*t**3 + self.hem*smooth((v-.54)/.48)
               + .016*smooth((.24-v)/.24))
+        if self.name=="GT Ridge":
+            # Short nose: bound the wrap or the corner folds behind itself.
+            f = quarter_ramp((x-self.axle-.405)/(self.nose-self.axle-.405), .20)
         if f:
             # Local apron reveals in the *same* skin as the front wings.
             # Lateral and vertical aperture dimensions stay single-valued.
@@ -342,9 +354,14 @@ class Coachwork:
             elif self.name=="GT Ridge":
                 # M4: double break on the painted bumper. A tucked middle
                 # section catches a separate highlight above the carbon tray.
-                xr = (.035 + .163*t**3.8 + .061*below + .086*toe
-                      + .060*math.exp(-((v-.57)/.093)**2)
-                      + .074*smooth((v-.84)/.16))
+                # Upright lamp and boot-lid face, then a carbon bumper that
+                # stands proud low down. In plan the corners sweep forward
+                # hard, which needs the bounded ramp to avoid a fold.
+                sweep = .82*t**3
+                sweep /= (1.+(sweep/.46)**4)**.25
+                xr = (.175 + .025*math.exp(-((v-.80)/.09)**2) - .150*smooth((.58-v)/.24) + .075*smooth((.30-v)/.26)
+                      + sweep*(1.-.22*below))
+                r = quarter_ramp((-x-self.axle-.445)/(-self.tail-self.axle-.445), .15)
                 z *= 1.-r*(.019*below+.053*toe)
                 y += r*(.056*toe+.061*side*smooth((.44-v)/.44))
             elif self.name=="GT Mesa":
@@ -378,6 +395,30 @@ class Coachwork:
                 xr -= (.032 if self.name=="GT Ion" else .018)*wrap*smooth((.37-v)/.37)
                 r += wrap*(ramp-r)
         return x - f*xf + r*xr, y, z
+
+    def locate(self, station, lateral, height):
+        """Design coordinates (u, v) of a photographed point on an end face, mm."""
+        z, y = lateral*.001, height*.001
+        beam, sill, centre = self.curves(station)[:3]
+        u, v = z/beam, (y-sill)/(centre-sill)
+        for _ in range(40):
+            _, y0, z0 = self.point(station,u,v)
+            _, yu, zu = self.point(station,u+1.e-4,v)
+            _, yv, zv = self.point(station,u,v+1.e-4)
+            a, b, c, d = zu-z0, zv-z0, yu-y0, yv-y0
+            det = a*d-b*c
+            if abs(det) < 1.e-14:
+                break
+            du = 1.e-4*((z-z0)*d-(y-y0)*b)/det
+            dv = 1.e-4*((y-y0)*a-(z-z0)*c)/det
+            u += max(-.05,min(.05,du))
+            v += max(-.05,min(.05,dv))
+            if abs(du)+abs(dv) < 1.e-7:
+                break
+        _, y0, z0 = self.point(station,u,v)
+        if abs(y-y0)+abs(z-z0) > .001:
+            raise ValueError((self.name,"cannot seat photographed point",lateral,height,u,v))
+        return u, v
 
     def door(self, s, front):
         lo, hi = self.design.doors[2:4] if front else self.design.doors[0:2]

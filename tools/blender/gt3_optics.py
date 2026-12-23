@@ -12,8 +12,9 @@ import math
 FRONTS = {
     "crest": [(464,509),(476,544),(542,589),(674,619),(793,627),
               (844,606),(826,568),(773,526),(664,494),(531,480),(482,491)],
-    "ridge": [(480,589),(508,617),(643,649),(799,681),(880,697),(914,683),
-              (912,635),(897,600),(839,572),(692,550),(569,550),(501,566)],
+    "ridge": [(402,540),(431,564),(490,582),(593,604),(709,627),(851,646),(928,655),
+              (930,622),(905,602),(884,560),(829,520),(734,507),(640,494),(548,492),
+              (491,499),(434,518)],
     "mesa":  [(551,559),(571,587),(663,606),(831,631),(893,626),
               (877,556),(802,523),(643,508),(568,524)],
     "ion":   [(457,391),(498,421),(636,478),(768,513),(863,518),
@@ -168,10 +169,11 @@ def front(name,side,nose,tree,add,parts):
         add("front_lamp_recesses","M_GridLens",optic[2],wrap([(.856,-24.),(.848,-8.)]))
         add("front_lamp_recesses_bezels","M_Carbon",mask[2],wrap([(.920,-13.),(.847,-8.)]))
     elif name=="ridge":
-        for x,y in ((583,592),(752,612)):
-            module(x,y,27.,20.)
-            blade([(x+40,y-23),(x+53,y+18),(x+37,y+32)],12.)
-            blade([(x+60,y-20),(x+75,y+22)],7.)
+        # Two boomerang running lights, each hooked over its own projector.
+        for x,y in ((505,541),(711,549)):
+            module(x,y,22.,18.)
+        blade([(666,576),(638,574),(622,510)],13.)
+        blade([(836,588),(808,586),(793,522)],13.)
     elif name=="mesa":
         for x,y in ((611,554),(670,560),(728,568),(784,574),(839,584)):
             for offset in (-14.,14.):
@@ -192,8 +194,8 @@ TAIL_RAILS={
               (850,717,729)],
     "flare": [(-853,743,757),(-810,711,777),(-693,710,771),(-494,718,769),
               (0,718,767),(494,718,769),(693,710,771),(810,711,777),(853,743,757)],
-    "ridge": [(334,786,797),(411,759,802),(532,736,808),(658,732,812),
-              (759,737,827),(817,738,853),(862,723,856),(894,739,838),(900,776,816)],
+    "ridge": [(266,777,783),(323,747,786),(375,733,794),(453,728,805),(519,726,813),
+              (613,721,820),(668,707,823),(724,686,825),(782,682,820),(804,687,796),(814,712,756)],
     "mesa":  [(437,737,790),(453,703,818),(496,692,825),(752,699,830),
               (842,708,829),(877,730,809),(888,751,791)],
     "ion":   [(434,694,710),(490,679,723),(648,661,729),(733,636,736),
@@ -206,6 +208,13 @@ def rear(name,side,tail,tree,add,parts):
         return  # one continuous, unsplit light pipe across the whole vehicle
     mask,shell,light,glass=parts
     p=project_on(tree,tail,side,-1)
+    if name=="ridge":
+        # The lamp wraps far round the corner, where a rearward offset gives
+        # little clearance normal to the skin. Lift visible layers clear of it.
+        seat=p
+        def p(x,y,d):
+            lift=(1.+5.*(x/814.)**3)*max(0.,1.-d/10.4) if d>0. else 0.
+            return seat(x,y,d+lift)
     stations=TAIL_RAILS[name]
     # All rails touch the scanned triangulated surface, including the
     # inner seal below the paint. The lens ends at the upper return.
@@ -239,15 +248,17 @@ def rear(name,side,tail,tree,add,parts):
     add(*shell,strip([(i/8.,0.,1.15) for i in range(9)]))
     for t in (.14,.86):
         add(*mask,strip([(t,-1.,1.),(t,0.,3.1),(t,1.,1.)]))
-    add(*glass,strip([(0.,0.,3.3),(.025,0.,6.),(.095,0.,7.9),
-                      (.25,0.,9.8),(.5,0.,10.4),(.75,0.,9.8),
-                      (.905,0.,7.9),(.975,0.,6.),(1.,0.,3.3)]))
+    # The ridge lens turns up over the corner, so its shoulders stay fuller.
+    shoulder,haunch,led=(10.,10.4,4.7) if name=="ridge" else (7.9,9.8,5.55)
+    add(*glass,strip([(0.,0.,3.3),(.025,0.,6.),(.095,0.,shoulder),
+                      (.25,0.,haunch),(.5,0.,10.4),(.75,0.,haunch),
+                      (.905,0.,shoulder),(.975,0.,6.),(1.,0.,3.3)]))
 
     def pipe(path,width):
         # Diffusing edge outside the light core catches reflections even at
         # zero pedal. Keep a real air gap below the transmissive outer lens.
         add(*shell,guide(path,p,width+5.,1.,2.9,7.))
-        add(*light,guide(path,p,width,2.7,5.55,7.))
+        add(*light,guide(path,p,width,2.7,led,7.))
 
     if name=="crest":
         pipe([(328,683),(404,675),(545,672),(645,675),(735,684),(795,699),(828,716)],6.)
@@ -258,9 +269,11 @@ def rear(name,side,tail,tree,add,parts):
     elif name=="flare":
         pipe([(-810,746),(-746,742),(-514,744),(514,744),(746,742),(810,746)],10.)
     elif name=="ridge":
-        pipe([(390,787),(635,791),(750,803),(818,834),(850,835),(872,786),(872,759)],5.5)
-        pipe([(430,777),(616,779),(762,789),(817,816),(840,816),(854,773),(854,756)],4.8)
-        pipe([(516,763),(678,764),(789,772),(823,785)],4.2)
+        # Three thin tail lines wrapping down the outer lobe, fog block below.
+        pipe([(310,772),(453,780),(606,786),(689,791),(724,802),(780,800),(802,746),(793,709)],4.8)
+        pipe([(323,767),(606,777),(696,779),(724,784),(738,801)],4.2)
+        pipe([(336,762),(606,767),(745,769),(761,796)],4.2)
+        pipe([(692,713),(778,712)],17.)
     elif name=="mesa":
         for x in (517.,656.,794.):
             pipe([(x+18,801),(x-7.,763),(x+16.,721)],23.)

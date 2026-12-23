@@ -122,7 +122,8 @@ def _lines(breaks, length, cell):
 
 
 def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accent=None,
-                closed=False, arch=(), seam_depth=SEAM_DEPTH, lip_depth=0.026, material=SLOT_BODY, cap_pockets=(), cap_steps=24):
+                closed=False, arch=(), seam_depth=SEAM_DEPTH, lip_depth=0.026, material=SLOT_BODY, cap_pockets=(), cap_steps=24,
+                xref=None):
     """Add one panel island to ``mesh``.
 
     x0, x1: callables (or floats) giving the panel's rear and front x as a function of s.
@@ -131,6 +132,8 @@ def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accen
     holes: iterable of dicts {a: (lo, hi), b: (lo, hi), depth: metres} in normalised panel coordinates.
     accent: optional callable(x, u, v, normal_up) -> bool choosing the accent slot for a face.
     closed: the s range is the full loop; the first/last columns are welded.
+    xref: station that spaces the rows. Panels that meet along a shut line need the same one,
+        or their edges are cut at different heights and the seam opens into slivers.
     material: slot for the panel's outer faces (SLOT_DUCT makes an all-dark island such as the underbody).
     """
     fx0 = x0 if callable(x0) else (lambda s, c=x0: c)
@@ -139,7 +142,7 @@ def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accen
     half_gap = GAP / 2.0
     s_mid = (s0 + s1) / 2.0
     # Metres per unit s at the panel's mid height, used to convert the shut-line pull-back.
-    xm = (fx0(s_mid) + fx1(s_mid)) / 2.0
+    xm = (fx0(s_mid) + fx1(s_mid)) / 2.0 if xref is None else xref
     ds_metre = math.sqrt(_dot(_sub(skin.point(xm, s_mid + 1e-4), skin.point(xm, s_mid)),
                               _sub(skin.point(xm, s_mid + 1e-4), skin.point(xm, s_mid)))) / 1e-4 or 1.0
     s_lo = s0 + (half_gap / ds_metre if edges.get("s0") == "seam" else 0.0)
