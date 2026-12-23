@@ -19,7 +19,7 @@
 
 - 作業ブランチ `art/road-cayman-r8-gtr` はデスクトップ版 `d55f487d` から分離。対象は参照台帳の4〜6番（0始まり）。GT-R は2024年型 NISMO 外装に合わせる。Rust、物理諸元、車軸、室内の位置には変更なし。
 - 実車・公式画像の出典と画像ハッシュは `docs/car-references/measurements/{718,r8,gtr}/sources.csv`。実車資料は `target/references/`、現行版・候補の固定カメラの撮影は `target/baseline/` と `target/final/`。側面の一様縮尺は諸元に対して 718 −6.6%、R8 −4.1%、GT-R +1.3% で全車が許容の±1%外。実車画像の再校正と正式な寸法判定は未完了。
-- Shipping の最終ビルドは `target/build-shipping-plate.log`（成功）。15方向分の撮影で現行版と候補のカメラ投影値が一致。Road Sport の起動と走行開始を `target/race-smoke-final/` で確認し、3台のブレーキ点灯を `target/brake-verification.txt` で確認。現行と同じクック済みアセットと sim_ffi.dll で隔離した実行環境は `target/qa-package/`。撮影は `target/photograph-candidate.ps1 -Label final`、比較画像は `py target/comparisons.py` で `target/comparisons/` に保存。デスクトップ版への反映は未実施。
+- Shipping の最終ビルドは `target/build-shipping-plate.log`（成功）。15方向分の撮影で現行版と候補のカメラ投影値が一致。Road Sport の起動と走行開始を `target/race-smoke-final/` で確認し、3台のブレーキ点灯を `target/brake-verification.txt` で確認。現行と同じクック済みアセットと sim_ffi.dll で隔離した実行環境は `target/qa-package/`。撮影は `target/photograph-candidate.ps1 -Label final`、比較画像は `py target/comparisons.py` で `target/comparisons/` に保存。2026-12-23 に master（`a0b7c3ab`）へ統合し、`dist/RaceSpectator` へ反映（起動確認済み、引数 `-SimAppVenueWalls` 維持）。直前の版は `dist/RaceSpectator-rollback-d55f487d-20261223-103525`。push は未実施。
 
 ## Existing first-corner terrace, 2026-12-20
 - Desktop shortcut points to `C:/AI/App_Dev/Racing/dist/RaceSpectator-f4e954eb/RaceSpectator.exe` with `-SimAppVenueWalls`; deployed source `f4e954ebbf7d7f9c6ae0e452d721c408a9ea73c6`. Previous release at `dist/RaceSpectator` is preserved.
