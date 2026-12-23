@@ -12,7 +12,7 @@
 
 - ブランチ `audit-section6-fixes-20261223`。項目・証拠・判断台帳は [SECTION6-RESULTS.md](docs/audit/2026-12-21/SECTION6-RESULTS.md)、取り直した基準ダイジェストは `docs/audit/2026-12-21/section6-digests.csv`。
 - 56 レースで変わったのは gt3_8 の種 1 だけ（sim-driver の DetMath 化。完走・追い抜き・ゴール時刻は同じ）。見た目が変わるのは `-SimAppSunPath` を付けたときだけ。
-- 次: KJ の了承後に master 統合とデスクトップ反映を 1 回で行う。GameMode の分割は PR #76 が master に入った後。
+- KJ の了承（2026-12-24、会場その2も含む）で、会場その2の入った master（`e68ec506`）と統合。統合した版は全体テスト 1188 合格・1 失敗（既知）、Shipping ビルドと自己テスト 4 本が合格、会場の新要素を切った画像の差は前の版と 0.8/255。デスクトップ反映は市販車 3 台（`art/road-cayman-r8-gtr`）とまとめて 1 回で行う。GitHub の master へは未 push（市販車を公開してよいか KJ の返事待ち）。GameMode の分割は PR #76 が master に入った後。
 - パッケージの素材は `build/release-trunk/ue/Content` を使う（本体の `ue/Content` は GT3 車体など 839 個が古い）。パッケージ作成は `DefaultEngine.ini` に `SecurityToken` を書き足すので、コミットしない。
 
 ## Corvette ZR1・Camaro ZL1 1LE・GR86 外装再構築（2026-12-23、`2f278404`、デスクトップ版へ反映済み）
