@@ -4,14 +4,13 @@
 //! （`sim-vehicle` の `Vehicle::step` と同じ規律）。[`sim_vehicle::VehicleState`] は
 //! `&` で受け取るのみで、書き換える経路を作らない。
 
-use sim_math::DetMath;
 use crate::attack::{next_corner_exit, power_limited};
 use crate::blue_flag::{BlueFlagSignal, BlueFlagStatus, BlueFlagTransport};
 use crate::controller::Controller;
 use crate::dash::{DashDelay, DashReading};
 use crate::decision::{
-    bound_pedal, centreline_curvature, flagged, near_hazard, pedal_cut, queue_cap, time_gap, Decision,
-    DriverIntent, EyePass, EyeSteer, HazardContext, RetireStop,
+    bound_pedal, centreline_curvature, flagged, near_hazard, pedal_cut, queue_cap, time_gap,
+    Decision, DriverIntent, EyePass, EyeSteer, HazardContext, RetireStop,
 };
 use crate::engagement::{
     AttackEnv, AttackOptions, EngagementBelief, EngagementInput, EngagementMachine,
@@ -25,9 +24,9 @@ use crate::interaction::{
 use crate::lateral::{engagement_bounds, GridLane, PathOwner};
 use crate::lock_release::LockRelease;
 use crate::model::{DriverModel, DriverModelError, DriverState};
+use crate::ownership::{OwnEgo, OwnTelemetry};
 use crate::perception::{NeighbourTruth, PerceivedGap, PerceivedSelf, Perception};
 use crate::pit::{PitInstruction, PitMachine};
-use crate::ownership::{OwnEgo, OwnTelemetry};
 use crate::planner::{
     corner_margin, offset_transition_length, pace_scale, tow_factor, FamilyCap, Plan, Planner,
 };
@@ -44,6 +43,7 @@ use crate::traffic_view::TrafficView;
 use crate::yielding::{YieldInput, YieldMachine};
 use crate::SIM_DT;
 use sim_line::{Corridor, PerformanceEnvelope, ProfileFamily, SpeedProfile, Trajectory};
+use sim_math::DetMath;
 use sim_math::{lerp, wrap_angle, Rng, Vec3};
 use sim_track::{Track, TrackCoord};
 use sim_vehicle::AeroWake;
@@ -121,10 +121,11 @@ const CM_HOT_K: f64 = 0.5;
 fn early_brake_scale(draw: f64, size: f64, entry_mps: f64, decel: f64) -> f64 {
     let (lo, hi) = CM_HOT_LATE_M;
     let early_m = (lo + (draw - 0.08) / 0.12 * (hi - lo)) * size;
-    let work_limit = (1.0 - 2.0 * decel * early_m / entry_mps.max(1.0).powi(2)).max(0.0).sqrt();
+    let work_limit = (1.0 - 2.0 * decel * early_m / entry_mps.max(1.0).powi(2))
+        .max(0.0)
+        .sqrt();
     (1.0 - draw * size).max(CM_OVERSLOW_MIN).max(work_limit)
 }
-
 
 /// How long the last complete [`TrafficView`] is kept, dead reckoned, while the delayed
 /// snapshot is incomplete [ticks] (1.0 s; ADR-0011 audit N3). After that the speed target
@@ -705,7 +706,8 @@ impl Driver {
                 obs.track,
                 obs.trajectory,
                 &perceived,
-                self.pit_return_check_enabled.then_some((obs.ego_half_length, obs.ego_half_width)),
+                self.pit_return_check_enabled
+                    .then_some((obs.ego_half_length, obs.ego_half_width)),
             )
         } else {
             None
@@ -803,7 +805,9 @@ impl Driver {
                         s_w,
                         look,
                     );
-                    if w.after_apex(obs.track, s_w) && self.hot_wide_offset.abs() < crate::hot_wide::END_OFFSET_M {
+                    if w.after_apex(obs.track, s_w)
+                        && self.hot_wide_offset.abs() < crate::hot_wide::END_OFFSET_M
+                    {
                         self.hot_wide_offset = 0.0;
                         self.hot_wide_cur = None;
                     }
@@ -881,14 +885,20 @@ impl Driver {
         }
         let release_predicted = if self.tow_close {
             self.engagement.belief().and_then(|b| {
-                let target = self.engagement.target_offset().unwrap_or(obs.target_offset_m);
+                let target = self
+                    .engagement
+                    .target_offset()
+                    .unwrap_or(obs.target_offset_m);
                 if target.abs() < P_SETUP_OFFSET_MIN_M {
                     return None;
                 }
                 let opp = view.relative_cars(obs.track).find(|c| c.id == b.opponent)?;
                 let s_c = obs.track.wrap_s(perceived.s + opp.ds);
                 (opp.ds > 0.0
-                    && obs.trajectory.curvature_at(obs.track.wrap_s(s_c + S_D_LEAD_M)).abs()
+                    && obs
+                        .trajectory
+                        .curvature_at(obs.track.wrap_s(s_c + S_D_LEAD_M))
+                        .abs()
                         < TURN_IN_KAPPA)
                     .then_some(b.opponent)
             })
@@ -931,13 +941,11 @@ impl Driver {
         // approach cap and the pass by eye. Nothing below runs, and nothing is read, without a flag
         // in the observation.
         let any_hazard = obs.track_hazards.iter().any(|&h| h);
-        let hz_planned_t = |s: f64| {
-            obs.trajectory.t_at(s) + committed_offset.map_or(0.0, |p| p.dt(obs.track, s))
-        };
+        let hz_planned_t =
+            |s: f64| obs.trajectory.t_at(s) + committed_offset.map_or(0.0, |p| p.dt(obs.track, s));
         let hz_line_t = |s: f64| obs.trajectory.t_at(s);
-        let hz_transition_len = |delta: f64| {
-            offset_transition_length(delta, v_p, self.model.reaction_time, envelope)
-        };
+        let hz_transition_len =
+            |delta: f64| offset_transition_length(delta, v_p, self.model.reaction_time, envelope);
         let hz_entry_path = PathCtx {
             track: obs.track,
             ego_s: perceived.s,
@@ -959,52 +967,68 @@ impl Driver {
         }
         // Recovery uses short proprioceptive attitude only once it is
         // already active. Decisions and traffic still use the delayed view.
-        let short_attitude=(self.rejoin.active() && view_fresh
-            && pit_cmd.is_none() && retire.is_none()).then_some(&stabilise);
+        let short_attitude =
+            (self.rejoin.active() && view_fresh && pit_cmd.is_none() && retire.is_none())
+                .then_some(&stabilise);
         // The driver feels a settled rollover directly, rather than deriving
         // it from what a wheel's downward suspension probe calls "grounded".
         // Outside the track only; do not take control from a pit or flagged stop.
         let overturn = if self.rejoin.watches_overturn() && pit_cmd.is_none() && retire.is_none() {
             Self::runoff_overturn_sample(
-                obs.track, obs.corridor, obs.state, obs.coord,
-                obs.ego_half_length, obs.ego_half_width,
+                obs.track,
+                obs.corridor,
+                obs.state,
+                obs.coord,
+                obs.ego_half_length,
+                obs.ego_half_width,
             )
         } else {
             None
         };
-        let gravel = overturn.is_some()
-            && obs.track.surface_at(obs.coord) == sim_track::SurfaceKind::Gravel;
-        let rejoin_cmd = self.rejoin.park_overturned(overturn, gravel).or_else(||
-            (!pit_box_area).then(|| {
-                self.rejoin.update_attitude(
-                    &RejoinInput {
-                        tick: obs.sim_tick,
-                        grip: self.last_grip.map(|g| g.g_plan),
-                        perceived: &perceived,
-                        track: obs.track,
-                        corridor: obs.corridor,
-                        trajectory: obs.trajectory,
-                        half_length: obs.ego_half_length,
-                        half_width: obs.ego_half_width,
-                        rear_slip: obs.state.wheels[WheelIndex::RearLeft as usize]
-                            .slip_ratio
-                            .abs()
-                            .max(
-                                obs.state.wheels[WheelIndex::RearRight as usize]
-                                    .slip_ratio
-                                    .abs(),
-                            ),
-                    },
-                    view.relative_cars(obs.track),
-                    short_attitude,
-                )
-            }).flatten());
+        let gravel =
+            overturn.is_some() && obs.track.surface_at(obs.coord) == sim_track::SurfaceKind::Gravel;
+        let rejoin_cmd = self.rejoin.park_overturned(overturn, gravel).or_else(|| {
+            (!pit_box_area)
+                .then(|| {
+                    self.rejoin.update_attitude(
+                        &RejoinInput {
+                            tick: obs.sim_tick,
+                            grip: self.last_grip.map(|g| g.g_plan),
+                            perceived: &perceived,
+                            track: obs.track,
+                            corridor: obs.corridor,
+                            trajectory: obs.trajectory,
+                            half_length: obs.ego_half_length,
+                            half_width: obs.ego_half_width,
+                            rear_slip: obs.state.wheels[WheelIndex::RearLeft as usize]
+                                .slip_ratio
+                                .abs()
+                                .max(
+                                    obs.state.wheels[WheelIndex::RearRight as usize]
+                                        .slip_ratio
+                                        .abs(),
+                                ),
+                        },
+                        view.relative_cars(obs.track),
+                        short_attitude,
+                    )
+                })
+                .flatten()
+        });
         // The low-speed pass by eye (A1.3). The retiring car does not pass anything.
         // REJOIN owns the steering and the car's state when it is active (A3.5): the pass ends and
         // gives no command, no cap and no aim.
         let eye_cmd = if any_hazard && retire.is_none() && rejoin_cmd.is_none() {
-            self.eye
-                .step(&view, &perceived, &stabilise, &hz_entry_path, &hazard_ctx,&self.eye_steer,view_fresh,pit_cmd.is_none())
+            self.eye.step(
+                &view,
+                &perceived,
+                &stabilise,
+                &hz_entry_path,
+                &hazard_ctx,
+                &self.eye_steer,
+                view_fresh,
+                pit_cmd.is_none(),
+            )
         } else {
             self.eye.reset();
             None
@@ -1077,8 +1101,11 @@ impl Driver {
                 road_grid: self.road_grid,
                 paired_compression: self.green_prep.enabled
                     && self.engagement.clear_road_release
-                    && view_fresh && view.is_complete()
-                    && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
+                    && view_fresh
+                    && view.is_complete()
+                    && pit_cmd.is_none()
+                    && rejoin_cmd.is_none()
+                    && retire.is_none()
                     && !any_hazard,
             };
             gap_fix_used = gap_fix;
@@ -1132,10 +1159,23 @@ impl Driver {
                     let at = |j: usize| hs.get(j).or(hs.last()).copied().unwrap_or((0.0, 0.0));
                     let (p0, vl_true) = at(t0);
                     let gap = crate::interaction::bumper_gap(&c, obs.ego_half_length);
-                    let ct = crate::perception::PerceivedCar { s_dot: vl_true, ..c };
-                    let paired = pair_req.as_ref().filter(|q| q.opp_id == *lid).map(|q| q.expect);
+                    let ct = crate::perception::PerceivedCar {
+                        s_dot: vl_true,
+                        ..c
+                    };
+                    let paired = pair_req
+                        .as_ref()
+                        .filter(|q| q.opp_id == *lid)
+                        .map(|q| q.expect);
                     let truev = crate::predictive::expected_bound(
-                        &pred_ctx, obs.track, perceived.s, &ct, gap, a_brake, tau, paired,
+                        &pred_ctx,
+                        obs.track,
+                        perceived.s,
+                        &ct,
+                        gap,
+                        a_brake,
+                        tau,
+                        paired,
                     );
                     let mut xc = [0.0; crate::predictive::PREDICT_STEPS + 1];
                     for (k, x) in xc.iter_mut().enumerate() {
@@ -1152,9 +1192,20 @@ impl Driver {
                         paired.map_or(crate::predictive::D_PRED_M, |p| p.d_pair),
                     );
                     let same = crate::predictive::expected_bound(
-                        &pred_ctx, obs.track, perceived.s, &c, gap, a_brake, tau, paired,
+                        &pred_ctx,
+                        obs.track,
+                        perceived.s,
+                        &c,
+                        gap,
+                        a_brake,
+                        tau,
+                        paired,
                     );
-                    let (hl_c, _) = crate::traffic_gate::projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+                    let (hl_c, _) = crate::traffic_gate::projected_half_extents(
+                        c.half_length,
+                        c.half_width,
+                        c.yaw_rel,
+                    );
                     // The gap and ds the safety bound used (the corrections of C-d1/C-d2).
                     let noop = |_: f64| 0.0;
                     let fctx = crate::interaction::PathCtx {
@@ -1262,7 +1313,10 @@ impl Driver {
                 }
             }
         }
-        if self.pressure.is_none_or(|p| interaction.lead.is_none_or(|l| l.id != p.opponent)) {
+        if self
+            .pressure
+            .is_none_or(|p| interaction.lead.is_none_or(|l| l.id != p.opponent))
+        {
             law_kind = 0;
         }
         self.last_law = (law.h, law_kind);
@@ -1279,9 +1333,8 @@ impl Driver {
         // Flagged cars near the ego (docs/stopped-car-on-track.md 4.4, A1.2): the approach cap
         // behind a hazard the ego is not passing by eye, the yellow cap and no racing in the
         // yellow zone. `None` without a flag in the observation.
-        let near_hazard = any_hazard.then(|| {
-            near_hazard(&view, s_p, v_p, tau, &hz_entry_path, &hazard_ctx, eye_id)
-        });
+        let near_hazard = any_hazard
+            .then(|| near_hazard(&view, s_p, v_p, tau, &hz_entry_path, &hazard_ctx, eye_id));
         // No passing in a yellow zone (A2.3): every car ahead in the zone is followed under a
         // worst-case law, at any lateral position. The retiring car follows nobody.
         let queue_cap = (any_hazard && retire.is_none())
@@ -1318,63 +1371,76 @@ impl Driver {
         // Only a real, independent GT3 braking hazard can hand a physically
         // occupied side-by-side lane to ordinary room arbitration. Recovery
         // and the pit/flag authorities never consent to that handoff.
-        let brake_hazard = ((self.engagement.clear_road_release || self.green_prep.wet_return_room)
+        let brake_hazard = ((self.engagement.clear_road_release
+            || self.green_prep.wet_return_room)
             && intent.avoidance.is_some_and(|a| a.lateral_target.is_none())
-            && rejoin_cmd.is_none() && perceived.within_limits
-            && !self.yielding.is_active() && pit_cmd.is_none() && retire.is_none()
+            && rejoin_cmd.is_none()
+            && perceived.within_limits
+            && !self.yielding.is_active()
+            && pit_cmd.is_none()
+            && retire.is_none()
             && !near_hazard.is_some_and(|h| h.yellow))
-            .then(|| self.decision.brake_watch_car()).flatten();
-        self.pressure = self.engagement.step_with_brake_hazard(brake_hazard, &EngagementInput {
-            tick: obs.sim_tick,
-            early_field: obs.laps_completed.get(obs.ego_id as usize).copied().unwrap_or(0) < 2,
-            mode: intent.mode,
-            lead: interaction.lead.map(|l| l.id),
-            suppressed: intent.avoidance.is_some()
-                || self.yielding.is_active()
-                || pit_cmd.is_some()
-                || retire.is_some()
-                || near_hazard.is_some_and(|h| h.yellow),
-            scenario_move: pit_cmd.is_some() || retire.is_some(),
-            view: &view,
-            perceived: &perceived,
-            track: obs.track,
-            speed_profile: obs.speed_profile,
-            gap_speeds: self.planner.gap_speeds(),
-            held_up_speeds: self.planner.held_up_speeds(),
-            opp_bound: self.opp_bound,
-            law_h: if law_kind != 0 { law.h } else { 0.0 },
-            cd_mult: obs.own_aero_wake.cd_mult,
-            opponent_laps_down: &lead_lapped,
-            attack: (self.attack_commits_enabled || self.engagement.needs_return()).then_some(
-                AttackEnv {
-                    corridor: obs.corridor,
-                    trajectory: obs.trajectory,
-                    envelope,
-                    reaction_time: self.model.reaction_time,
-                    aggression: self.model.aggression,
-                    ego_half_length: obs.ego_half_length,
-                    ego_half_width: obs.ego_half_width,
-                    scenario_offset,
-                    lateral: self.planner.lateral_path(),
-                    view_fresh,
-                    pred: &pred_ctx,
-                    a_brake,
-                    tau,
-                    risk: self.risk,
-                    own: OwnEgo {
-                        braking_skill: self.model.braking_skill,
-                        skill_plan: self.planner.plan_skill(&self.model),
-                        speed_scale: corner_margin(&self.model)
-                            .min(pace_scale(&self.model, self.state.confidence)),
-                        flat_out: self.flat_out_straights_enabled,
-                        late_factor: late_braking_factor(self.risk),
-                        // The engagement replaces it with the zone's baked limit.
-                        dive_f: crate::dive_limits::DIVE_FACTOR_DEFAULT,
-                        read_hot: self.hot_wide,
+        .then(|| self.decision.brake_watch_car())
+        .flatten();
+        self.pressure = self.engagement.step_with_brake_hazard(
+            brake_hazard,
+            &EngagementInput {
+                tick: obs.sim_tick,
+                early_field: obs
+                    .laps_completed
+                    .get(obs.ego_id as usize)
+                    .copied()
+                    .unwrap_or(0)
+                    < 2,
+                mode: intent.mode,
+                lead: interaction.lead.map(|l| l.id),
+                suppressed: intent.avoidance.is_some()
+                    || self.yielding.is_active()
+                    || pit_cmd.is_some()
+                    || retire.is_some()
+                    || near_hazard.is_some_and(|h| h.yellow),
+                scenario_move: pit_cmd.is_some() || retire.is_some(),
+                view: &view,
+                perceived: &perceived,
+                track: obs.track,
+                speed_profile: obs.speed_profile,
+                gap_speeds: self.planner.gap_speeds(),
+                held_up_speeds: self.planner.held_up_speeds(),
+                opp_bound: self.opp_bound,
+                law_h: if law_kind != 0 { law.h } else { 0.0 },
+                cd_mult: obs.own_aero_wake.cd_mult,
+                opponent_laps_down: &lead_lapped,
+                attack: (self.attack_commits_enabled || self.engagement.needs_return()).then_some(
+                    AttackEnv {
+                        corridor: obs.corridor,
+                        trajectory: obs.trajectory,
+                        envelope,
+                        reaction_time: self.model.reaction_time,
+                        aggression: self.model.aggression,
+                        ego_half_length: obs.ego_half_length,
+                        ego_half_width: obs.ego_half_width,
+                        scenario_offset,
+                        lateral: self.planner.lateral_path(),
+                        view_fresh,
+                        pred: &pred_ctx,
+                        a_brake,
+                        tau,
+                        risk: self.risk,
+                        own: OwnEgo {
+                            braking_skill: self.model.braking_skill,
+                            skill_plan: self.planner.plan_skill(&self.model),
+                            speed_scale: corner_margin(&self.model)
+                                .min(pace_scale(&self.model, self.state.confidence)),
+                            flat_out: self.flat_out_straights_enabled,
+                            late_factor: late_braking_factor(self.risk),
+                            // The engagement replaces it with the zone's baked limit.
+                            dive_f: crate::dive_limits::DIVE_FACTOR_DEFAULT,
+                            read_hot: self.hot_wide,
+                        },
                     },
-                },
-            ),
-        });
+                ),
+            },
+        );
         // Overtaking v3 G2 (P row, test hook): the ownership predictions against a chosen car,
         // for a car that is not in an attack. Read-only; changes nothing.
         if let Some(opp_id) = self.own_probe_for_tests {
@@ -1442,11 +1508,15 @@ impl Driver {
                 || pit_cmd.is_some()
                 || retire.is_some()
                 || near_hazard.is_some_and(|h| h.yellow)
-                || self.engagement.belief().is_some_and(|b| b.phase.in_attack())
+                || self
+                    .engagement
+                    .belief()
+                    .is_some_and(|b| b.phase.in_attack())
                 || self.engagement.needs_return()
                 || self.rejoin.active()
                 || !view.is_complete();
-            let cars: Vec<crate::perception::PerceivedCar> = view.relative_cars(obs.track).collect();
+            let cars: Vec<crate::perception::PerceivedCar> =
+                view.relative_cars(obs.track).collect();
             let pressure_opponent = self
                 .engagement
                 .belief()
@@ -1478,14 +1548,27 @@ impl Driver {
         let defence_target = look_target;
         // 調停（R8）: Avoidance > BlueFlag > Engagement > (Defence) > Scenario。いずれも非活性なら
         // `obs.target_offset_m` がそのまま通る（原則 1 適合・AI 出力の直接操作ではない）。
-        let green_prep=self.green_prep.update(pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
-             && !self.yielding.is_active() && self.engagement.target_offset().is_none(),
-            view_fresh && !near_hazard.is_some_and(|h|h.yellow)
-                && intent.avoidance.and_then(|a|a.lateral_target).is_none(),
-            obs.sim_tick, &perceived, &view, &hazard_ctx, &interaction, self.model.reaction_time,
-            self.planner.lateral_path());
+        let green_prep = self.green_prep.update(
+            pit_cmd.is_none()
+                && rejoin_cmd.is_none()
+                && retire.is_none()
+                && !self.yielding.is_active()
+                && self.engagement.target_offset().is_none(),
+            view_fresh
+                && !near_hazard.is_some_and(|h| h.yellow)
+                && intent.avoidance.and_then(|a| a.lateral_target).is_none(),
+            obs.sim_tick,
+            &perceived,
+            &view,
+            &hazard_ctx,
+            &interaction,
+            self.model.reaction_time,
+            self.planner.lateral_path(),
+        );
         let (target_offset, target_owner) = arbitrate_lateral(
-            green_prep.and_then(|p|p.offset).or_else(|| intent.avoidance.and_then(|a| a.lateral_target)),
+            green_prep
+                .and_then(|p| p.offset)
+                .or_else(|| intent.avoidance.and_then(|a| a.lateral_target)),
             yield_out.target,
             self.engagement.target_offset(),
             scenario_offset,
@@ -1514,31 +1597,36 @@ impl Driver {
         // room it needs to the end of the corner. Merged with the side clearance; the body-aware
         // limit bound applied below still wins.
         // G1 (ownership on): the defender's view of a follower on the inside.
-        let g1_ctx = self.room.g1_enabled().then(|| crate::ownership::DefenderCtx {
-            track: obs.track,
-            corridor: obs.corridor,
-            pred: &pred_ctx,
-            ego: OwnEgo {
-                braking_skill: self.model.braking_skill,
-                skill_plan: self.planner.plan_skill(&self.model),
-                speed_scale: corner_margin(&self.model)
-                    .min(pace_scale(&self.model, self.state.confidence)),
-                flat_out: self.flat_out_straights_enabled,
-                late_factor: 1.0,
-                dive_f: crate::dive_limits::DIVE_FACTOR_DEFAULT,
-                read_hot: false,
-            },
-            dive_limits: self.engagement.dive_limits(),
-            own_s: perceived.s,
-            own_v: perceived.speed.max(0.0),
-            own_t: perceived.t,
-            own_yaw_rel: body_yaw,
-            own_half_length: obs.ego_half_length,
-            own_half_width: obs.ego_half_width,
-            risk: self.risk,
-            apex_end: self.engagement.setup_apex_end(),
+        let g1_ctx = self
+            .room
+            .g1_enabled()
+            .then(|| crate::ownership::DefenderCtx {
+                track: obs.track,
+                corridor: obs.corridor,
+                pred: &pred_ctx,
+                ego: OwnEgo {
+                    braking_skill: self.model.braking_skill,
+                    skill_plan: self.planner.plan_skill(&self.model),
+                    speed_scale: corner_margin(&self.model)
+                        .min(pace_scale(&self.model, self.state.confidence)),
+                    flat_out: self.flat_out_straights_enabled,
+                    late_factor: 1.0,
+                    dive_f: crate::dive_limits::DIVE_FACTOR_DEFAULT,
+                    read_hot: false,
+                },
+                dive_limits: self.engagement.dive_limits(),
+                own_s: perceived.s,
+                own_v: perceived.speed.max(0.0),
+                own_t: perceived.t,
+                own_yaw_rel: body_yaw,
+                own_half_length: obs.ego_half_length,
+                own_half_width: obs.ego_half_width,
+                risk: self.risk,
+                apex_end: self.engagement.setup_apex_end(),
+            });
+        let g1_eval = g1_ctx.as_ref().map(|c| {
+            move |car: &crate::perception::PerceivedCar| crate::ownership::defender_eval(c, car)
         });
-        let g1_eval = g1_ctx.as_ref().map(|c| move |car: &crate::perception::PerceivedCar| crate::ownership::defender_eval(c, car));
         let room = self.room.update(
             view.relative_cars(obs.track),
             &RoomCtx {
@@ -1548,7 +1636,9 @@ impl Driver {
                 ego_t: perceived.t,
                 ego: ego_body,
                 room_clearance: room_clearance_m(self.risk),
-                g1: g1_eval.as_ref().map(|f| f as &dyn Fn(&crate::perception::PerceivedCar) -> crate::ownership::G1Eval),
+                g1: g1_eval.as_ref().map(|f| {
+                    f as &dyn Fn(&crate::perception::PerceivedCar) -> crate::ownership::G1Eval
+                }),
             },
             &|| next_corner_exit(obs.track, obs.trajectory, obs.speed_profile, s_p),
         );
@@ -1573,14 +1663,22 @@ impl Driver {
             let wet_pair = self.green_prep.wet_return_room && view_fresh && view.is_complete();
             let room_bounds = if wet_pair
                 && !near_hazard.is_some_and(|h| h.yellow)
-                && rejoin_cmd.is_none() && pit_cmd.is_none() && retire.is_none()
+                && rejoin_cmd.is_none()
+                && pit_cmd.is_none()
+                && retire.is_none()
                 && !self.yielding.is_active()
                 && target_owner == PathOwner::Scenario
                 && intent.avoidance.and_then(|a| a.lateral_target).is_none()
             {
                 crate::wet_room::InsideLine {
-                    track: obs.track, view: &view, ego: ego_body, s: s_p, t: perceived.t, speed: v_p,
-                }.bounds(obs.speed_profile.v_at(s_p), room.bounds)
+                    track: obs.track,
+                    view: &view,
+                    ego: ego_body,
+                    s: s_p,
+                    t: perceived.t,
+                    speed: v_p,
+                }
+                .bounds(obs.speed_profile.v_at(s_p), room.bounds)
             } else {
                 room.bounds
             };
@@ -1603,10 +1701,13 @@ impl Driver {
                 // clipping the aim, but never convert that temporary edge
                 // into an opposite sustained steering request on return.
                 let formula_hold = !room.active
-                    && self.engagement.protects_formula_release(clamped - wanted, perceived.t - t);
+                    && self
+                        .engagement
+                        .protects_formula_release(clamped - wanted, perceived.t - t);
                 let protect_return = wet_pair
                     || ((self.road_grid || formula_hold) && view_fresh && view.is_complete());
-                if protect_return && owner == PathOwner::Engagement
+                if protect_return
+                    && owner == PathOwner::Engagement
                     && self.engagement.status().return_decision != "-"
                     && crate::interaction::reversed_by_limit(wanted, clamped, t)
                 {
@@ -1626,36 +1727,51 @@ impl Driver {
             (target_offset, target_owner)
         };
         // 新規開始する横経路の所有者タグ（値・分岐には影響しない。TASK-4-8 B2-1）。
-        let (target_offset, target_owner) = if let Some(handoff) = self.engagement.take_scenario_handoff() {
-            let offset = handoff.target.target();
-            let wanted = obs.trajectory.t_at(s_p) + offset;
-            // Stock arbitration has already run. A competing owner or room
-            // obligation beats this optional setup; do not retarget the certified path.
-            pair.push(handoff.opponent);
-            let permitted = target_owner == PathOwner::Scenario
-                && target_offset == 0.0 && !room.active && !self.yielding.is_active()
-                && side_clearance_target_with_room(
-                    view.relative_cars(obs.track), &ego_body, perceived.t,
-                    perceived.speed, wanted, room.bounds, &pair,
-                ) == wanted;
-            if permitted && self.planner.accept_scenario_handoff(handoff.source, handoff.target) {
-                self.engagement.commit_scenario_handoff(handoff, obs.sim_tick);
-                self.diag_side = (wanted, wanted, offset);
-                (offset, PathOwner::Engagement)
+        let (target_offset, target_owner) =
+            if let Some(handoff) = self.engagement.take_scenario_handoff() {
+                let offset = handoff.target.target();
+                let wanted = obs.trajectory.t_at(s_p) + offset;
+                // Stock arbitration has already run. A competing owner or room
+                // obligation beats this optional setup; do not retarget the certified path.
+                pair.push(handoff.opponent);
+                let permitted = target_owner == PathOwner::Scenario
+                    && target_offset == 0.0
+                    && !room.active
+                    && !self.yielding.is_active()
+                    && side_clearance_target_with_room(
+                        view.relative_cars(obs.track),
+                        &ego_body,
+                        perceived.t,
+                        perceived.speed,
+                        wanted,
+                        room.bounds,
+                        &pair,
+                    ) == wanted;
+                if permitted
+                    && self
+                        .planner
+                        .accept_scenario_handoff(handoff.source, handoff.target)
+                {
+                    self.engagement
+                        .commit_scenario_handoff(handoff, obs.sim_tick);
+                    self.diag_side = (wanted, wanted, offset);
+                    (offset, PathOwner::Engagement)
+                } else {
+                    self.engagement.reject_scenario_handoff();
+                    (target_offset, target_owner)
+                }
             } else {
-                self.engagement.reject_scenario_handoff();
                 (target_offset, target_owner)
-            }
-        } else {
-            (target_offset, target_owner)
-        };
+            };
         self.planner.set_target_owner(target_owner);
         if self.start_lanes {
             // The paired corridor is authored for Aoyama's start; do not
             // substitute its geometry on other circuits or legacy presets.
             let grid = if self.centre_grid {
                 GridLane::CentrePaired
-            } else if (self.green_prep.enabled || self.road_grid) && obs.track.name() == "Aoyama Ring" {
+            } else if (self.green_prep.enabled || self.road_grid)
+                && obs.track.name() == "Aoyama Ring"
+            {
                 GridLane::Paired
             } else {
                 GridLane::Reference
@@ -1697,8 +1813,11 @@ impl Driver {
             // side-by-side fight: its paired lanes share a lateral origin,
             // unlike the row-dependent corrections on staggered grids.
             let handover = (self.road_grid || (self.centre_grid && !self.start_yield_over))
-                && paired_start && view_fresh && view.is_complete()
-                && merge_span.is_some() && self.planner.lane_merge_wanted(obs.track, s_p, v);
+                && paired_start
+                && view_fresh
+                && view.is_complete()
+                && merge_span.is_some()
+                && self.planner.lane_merge_wanted(obs.track, s_p, v);
             let shoulder = if handover
                 && ((self.road_grid && target_owner == PathOwner::Scenario && target_offset == 0.0)
                     || (!clear && target_owner == PathOwner::SideClearance))
@@ -1710,53 +1829,111 @@ impl Driver {
                 && !near_hazard.is_some_and(|h| h.yellow)
             {
                 self.planner.lateral_path().and_then(|(_, path)| {
-                    let crate::lateral::LateralPath::Lane(lane) = path else { return None };
+                    let crate::lateral::LateralPath::Lane(lane) = path else {
+                        return None;
+                    };
                     crate::launch_line::choose(
-                        obs, &view, &perceived, &lane, envelope, self.model.reaction_time,
+                        obs,
+                        &view,
+                        &perceived,
+                        &lane,
+                        envelope,
+                        self.model.reaction_time,
                         if self.road_grid {
                             crate::launch_line::Slot::Road(merge_span.filter(|_| !clear))
                         } else {
                             crate::launch_line::Slot::Column(merge_span?)
                         },
-                    ).filter(|q| target_offset == 0.0
-                        || (q.signum() == target_offset.signum() && q.abs() >= target_offset.abs()))
+                    )
+                    .filter(|q| {
+                        target_offset == 0.0
+                            || (q.signum() == target_offset.signum()
+                                && q.abs() >= target_offset.abs())
+                    })
                 })
             } else {
                 None
             };
-            let clear = clear && !(self.road_grid && handover && shoulder.is_none()
-                && self.planner.lateral_path().is_some_and(|(_, path)| {
-                    let crate::lateral::LateralPath::Lane(lane) = path else { return false };
-                    crate::launch_line::rear_arrival(
-                        obs, &view, &perceived, &lane, envelope, self.model.reaction_time,
-                    )
-                }));
+            let clear = clear
+                && !(self.road_grid
+                    && handover
+                    && shoulder.is_none()
+                    && self.planner.lateral_path().is_some_and(|(_, path)| {
+                        let crate::lateral::LateralPath::Lane(lane) = path else {
+                            return false;
+                        };
+                        crate::launch_line::rear_arrival(
+                            obs,
+                            &view,
+                            &perceived,
+                            &lane,
+                            envelope,
+                            self.model.reaction_time,
+                        )
+                    }));
             // The original span check remains necessary. A closing rear
             // neighbour can also reach a previously extended return.
-            let clear = clear && !self.planner.lateral_path().is_some_and(|(_, path)| {
-                let crate::lateral::LateralPath::Lane(lane) = path else { return false };
-                lane.extended && lane.merge.is_none() && (!view_fresh || !view.is_complete()
-                    || !crate::launch_line::column::return_clear(
-                        obs, &view, &perceived, lane, envelope, self.model.reaction_time,
-                    ))
-            });
+            let clear = clear
+                && !self.planner.lateral_path().is_some_and(|(_, path)| {
+                    let crate::lateral::LateralPath::Lane(lane) = path else {
+                        return false;
+                    };
+                    lane.extended
+                        && lane.merge.is_none()
+                        && (!view_fresh
+                            || !view.is_complete()
+                            || !crate::launch_line::column::return_clear(
+                                obs,
+                                &view,
+                                &perceived,
+                                lane,
+                                envelope,
+                                self.model.reaction_time,
+                            ))
+                });
             // An available merge need not be a good choice. A Formula car may continue its
             // occupied ribbon only after all ordinary room, yellow and path ownership checks.
-            let prefer_ribbon = clear && handover && shoulder.is_none() && self.centre_grid && !self.road_grid
-                && !room.active && !any_hazard && !near_hazard.is_some_and(|h| h.yellow)
-                && pit_cmd.is_none() && retire.is_none() && rejoin_cmd.is_none() && !self.yielding.is_active()
+            let prefer_ribbon = clear
+                && handover
+                && shoulder.is_none()
+                && self.centre_grid
+                && !self.road_grid
+                && !room.active
+                && !any_hazard
+                && !near_hazard.is_some_and(|h| h.yellow)
+                && pit_cmd.is_none()
+                && retire.is_none()
+                && rejoin_cmd.is_none()
+                && !self.yielding.is_active()
                 && intent.avoidance.and_then(|a| a.lateral_target).is_none()
-                && self.engagement.belief().is_none_or(|b| !b.phase.in_attack())
-                && target_owner == PathOwner::Scenario && target_offset == 0.0
+                && self
+                    .engagement
+                    .belief()
+                    .is_none_or(|b| !b.phase.in_attack())
+                && target_owner == PathOwner::Scenario
+                && target_offset == 0.0
                 && self.planner.lateral_path().is_some_and(|(_, path)| {
-                    let crate::lateral::LateralPath::Lane(lane) = path else { return false; };
+                    let crate::lateral::LateralPath::Lane(lane) = path else {
+                        return false;
+                    };
                     crate::launch_line::merge_choice::prefer_ribbon(
-                        obs, &view, &perceived, lane, envelope, self.model.reaction_time,
-                        self.model.braking_skill, a_brake, a_brake_straight, tau, &pred_ctx,
-                        gap_fix_used, self.grid_peer_power,
+                        obs,
+                        &view,
+                        &perceived,
+                        lane,
+                        envelope,
+                        self.model.reaction_time,
+                        self.model.braking_skill,
+                        a_brake,
+                        a_brake_straight,
+                        tau,
+                        &pred_ctx,
+                        gap_fix_used,
+                        self.grid_peer_power,
                     )
                 });
-            self.planner.set_lane_release(shoulder.or_else(|| (clear && !prefer_ribbon).then_some(0.0)));
+            self.planner
+                .set_lane_release(shoulder.or_else(|| (clear && !prefer_ribbon).then_some(0.0)));
             // The yield range is latched off once passed (the wrapped distance would restart it
             // after half a lap).
             if self
@@ -1771,13 +1948,18 @@ impl Driver {
             let mut yield_is_parallel = false;
             let yield_cap = if !self.planner.paired_hold(obs.track, perceived.s)
                 && !self.start_yield_over
-                && self.planner.start_distance(obs.track, perceived.s).is_some()
+                && self
+                    .planner
+                    .start_distance(obs.track, perceived.s)
+                    .is_some()
             {
                 // Y1: the ego's own lateral speed (perceived state only; +t is left).
                 let ego_t_dot = {
                     let psi = wrap_angle(
                         perceived.heading_error
-                            + obs.trajectory.heading_offset_at(obs.track.wrap_s(perceived.s)),
+                            + obs
+                                .trajectory
+                                .heading_offset_at(obs.track.wrap_s(perceived.s)),
                     );
                     v * psi.dsin()
                 };
@@ -1796,60 +1978,81 @@ impl Driver {
                 // return only. A challenge keeps ordinary brake authority.
                 if paired_start && shoulder.is_none() {
                     yield_is_parallel = result.is_some_and(|(_, id)| {
-                        let Some(car) = view.relative_cars(obs.track).find(|c| c.id == id)
-                        else { return false };
+                        let Some(car) = view.relative_cars(obs.track).find(|c| c.id == id) else {
+                            return false;
+                        };
                         if !parallel_launch_neighbour(
-                            perceived.t, ego_t_dot, v,
-                            obs.ego_half_length, obs.ego_half_width, &car,
+                            perceived.t,
+                            ego_t_dot,
+                            v,
+                            obs.ego_half_length,
+                            obs.ego_half_width,
+                            &car,
                         ) {
                             return false;
                         }
                         // Preserve the original isolated-pair release.
                         // Extend it only to bodies genuinely abreast: a
                         // neighbouring car already ahead could still cross.
-                        let ego_yaw = wrap_angle(perceived.heading_error
-                            + obs.trajectory.heading_offset_at(s_p));
-                        let ego_extent = crate::traffic_gate::projected_half_extents(
-                            obs.ego_half_length, obs.ego_half_width, ego_yaw,
+                        let ego_yaw = wrap_angle(
+                            perceived.heading_error + obs.trajectory.heading_offset_at(s_p),
                         );
-                        let open_ahead = !view.relative_cars(obs.track).any(|c| {
-                            c.id != id && c.ds > 0.0 && c.ds <= v + obs.ego_half_length
-                        });
+                        let ego_extent = crate::traffic_gate::projected_half_extents(
+                            obs.ego_half_length,
+                            obs.ego_half_width,
+                            ego_yaw,
+                        );
+                        let open_ahead = !view
+                            .relative_cars(obs.track)
+                            .any(|c| c.id != id && c.ds > 0.0 && c.ds <= v + obs.ego_half_length);
                         let isolated = (280.0..=345.0).contains(&perceived.s) && open_ahead;
-                        isolated || (
-                            view_fresh && view.is_complete()
-                            && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
-                            && intent.avoidance.is_none()
-                            && !near_hazard.is_some_and(|h| h.yellow)
-                            && interaction.v_safe >= v
-                            && self.planner.lateral_path().is_some_and(|(_, path)| {
-                                let crate::lateral::LateralPath::Lane(lane) = path else {
-                                    return false;
-                                };
-                                if lane.merge.is_some() {
-                                    return false;
-                                }
-                                let err = perceived.t - lane.lane_t(lane.x(obs.track, s_p));
-                                launch_parallel_sweep_clear(
-                                    v, ego_extent, &car, || view.relative_cars(obs.track), |dt| {
-                                        let at = obs.track.wrap_s(s_p + v * dt);
-                                        let held = lane.lane_t(lane.x(obs.track, at)) + err;
-                                        // A permitted merge might take us further *away* from the
-                                        // adjacent car. Check the entire possible lateral sweep.
-                                        let aim = if clear { obs.trajectory.t_at(at) } else { held };
-                                        let (lo, hi) = (held.min(aim), held.max(aim));
-                                        // The white corridor is already shrunk by half-width and
-                                        // margin. Add the extra yawed width and check both bumpers'
-                                        // longitudinal neighbourhood rather than the centre only.
-                                        let extra = (ego_extent.1 - obs.ego_half_width).max(0.0);
-                                        [-ego_extent.0, 0.0, ego_extent.0].into_iter().all(|ds| {
-                                            let (right, left) = obs.corridor.white_bounds(obs.track.wrap_s(at + ds));
-                                            lo - extra >= right && hi + extra <= left
-                                        }).then_some((lo, hi))
-                                    },
-                                )
-                            })
-                        )
+                        isolated
+                            || (view_fresh
+                                && view.is_complete()
+                                && pit_cmd.is_none()
+                                && rejoin_cmd.is_none()
+                                && retire.is_none()
+                                && intent.avoidance.is_none()
+                                && !near_hazard.is_some_and(|h| h.yellow)
+                                && interaction.v_safe >= v
+                                && self.planner.lateral_path().is_some_and(|(_, path)| {
+                                    let crate::lateral::LateralPath::Lane(lane) = path else {
+                                        return false;
+                                    };
+                                    if lane.merge.is_some() {
+                                        return false;
+                                    }
+                                    let err = perceived.t - lane.lane_t(lane.x(obs.track, s_p));
+                                    launch_parallel_sweep_clear(
+                                        v,
+                                        ego_extent,
+                                        &car,
+                                        || view.relative_cars(obs.track),
+                                        |dt| {
+                                            let at = obs.track.wrap_s(s_p + v * dt);
+                                            let held = lane.lane_t(lane.x(obs.track, at)) + err;
+                                            // A permitted merge might take us further *away* from the
+                                            // adjacent car. Check the entire possible lateral sweep.
+                                            let aim =
+                                                if clear { obs.trajectory.t_at(at) } else { held };
+                                            let (lo, hi) = (held.min(aim), held.max(aim));
+                                            // The white corridor is already shrunk by half-width and
+                                            // margin. Add the extra yawed width and check both bumpers'
+                                            // longitudinal neighbourhood rather than the centre only.
+                                            let extra =
+                                                (ego_extent.1 - obs.ego_half_width).max(0.0);
+                                            [-ego_extent.0, 0.0, ego_extent.0]
+                                                .into_iter()
+                                                .all(|ds| {
+                                                    let (right, left) = obs
+                                                        .corridor
+                                                        .white_bounds(obs.track.wrap_s(at + ds));
+                                                    lo - extra >= right && hi + extra <= left
+                                                })
+                                                .then_some((lo, hi))
+                                        },
+                                    )
+                                }))
                     });
                 }
                 result
@@ -1863,18 +2066,31 @@ impl Driver {
             if self.centre_grid && !self.start_yield_over && view_fresh && view.is_complete() {
                 let react = self.model.reaction_time;
                 if !yield_is_parallel {
-                    if let Some((_, id)) = yield_cap.filter(|_| !self.yielding.is_active()
-                        && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
-                        && intent.avoidance.is_none() && queue_cap.is_none()
-                        && !near_hazard.is_some_and(|h| h.yellow || h.cap.is_some())
-                        && interaction.v_safe >= v) {
+                    if let Some((_, id)) = yield_cap.filter(|_| {
+                        !self.yielding.is_active()
+                            && pit_cmd.is_none()
+                            && rejoin_cmd.is_none()
+                            && retire.is_none()
+                            && intent.avoidance.is_none()
+                            && queue_cap.is_none()
+                            && !near_hazard.is_some_and(|h| h.yellow || h.cap.is_some())
+                            && interaction.v_safe >= v
+                    }) {
                         if let Some((owner, path @ crate::lateral::LateralPath::Offset(_))) =
                             self.planner.lateral_path()
                         {
                             if matches!(owner, PathOwner::Scenario | PathOwner::SideClearance) {
-                                yield_is_parallel = self.passing_release
-                                    .certify_pass(obs, &view, &perceived, envelope, react,
-                                        id, path, target_offset, tau);
+                                yield_is_parallel = self.passing_release.certify_pass(
+                                    obs,
+                                    &view,
+                                    &perceived,
+                                    envelope,
+                                    react,
+                                    id,
+                                    path,
+                                    target_offset,
+                                    tau,
+                                );
                             }
                         }
                     }
@@ -1900,7 +2116,14 @@ impl Driver {
         // Contract AF1: before a committed Go, closing on the target only as fast as can still be
         // taken back (a planner target, never the pedals).
         let af = if self.abort_feasible {
-            Self::abort_feasible_cap(&mut self.af_hist, &self.engagement, &view, obs, &perceived, v_p)
+            Self::abort_feasible_cap(
+                &mut self.af_hist,
+                &self.engagement,
+                &view,
+                obs,
+                &perceived,
+                v_p,
+            )
         } else {
             None
         };
@@ -1908,21 +2131,32 @@ impl Driver {
         // Contract BP1 (revised): the lead-speed estimate and cap are computed every tick
         // (telemetry); the cap is used only with the switch on and only while ownership is
         // Pending (not in plain following, after a Go, or on No-Go return).
-        let bwl = Self::brake_with_lead_cap(&mut self.bwl_hist, &self.engagement, &view, obs, &perceived);
-        self.last_bwl = bwl.map_or([f64::NAN, f64::INFINITY, 0.0], |(v, c, w)| [v, c.unwrap_or(f64::INFINITY), f64::from(u8::from(w))]);
+        let bwl =
+            Self::brake_with_lead_cap(&mut self.bwl_hist, &self.engagement, &view, obs, &perceived);
+        self.last_bwl = bwl.map_or([f64::NAN, f64::INFINITY, 0.0], |(v, c, w)| {
+            [v, c.unwrap_or(f64::INFINITY), f64::from(u8::from(w))]
+        });
         let bwl_pending = matches!(
             self.engagement.status().own_phase,
             Some(crate::engagement::OwnPhase::Pending)
         );
-        let bwl_cap = if self.brake_with_lead && bwl_pending { bwl.and_then(|(_, c, _)| c) } else { None };
+        let bwl_cap = if self.brake_with_lead && bwl_pending {
+            bwl.and_then(|(_, c, _)| c)
+        } else {
+            None
+        };
         // If our grid shoulder runs out of width during a projected
         // overlap, keep a return open while still behind. No faster
         // approach, brake or side-clearance law is waived.
         let shoulder_cap = self.planner.challenge_offset().and_then(|q| {
-            if !view_fresh || !view.is_complete()
+            if !view_fresh
+                || !view.is_complete()
                 || target_owner != PathOwner::SideClearance
-                || rejoin_cmd.is_some() || retire.is_some() || pit_cmd.is_some()
-                || self.yielding.is_active() || intent.avoidance.is_some()
+                || rejoin_cmd.is_some()
+                || retire.is_some()
+                || pit_cmd.is_some()
+                || self.yielding.is_active()
+                || intent.avoidance.is_some()
                 || near_hazard.is_some_and(|h| h.yellow)
             {
                 return None;
@@ -1930,8 +2164,12 @@ impl Driver {
             crate::launch_line::closing_cap(obs, &view, &perceived, q, a_brake, tau)
         });
         let column_cap = committed_offset.and_then(|path| {
-            let crate::lateral::LateralPath::Lane(lane) = path else { return None };
-            if !lane.extended || !view_fresh || !view.is_complete() { return None; }
+            let crate::lateral::LateralPath::Lane(lane) = path else {
+                return None;
+            };
+            if !lane.extended || !view_fresh || !view.is_complete() {
+                return None;
+            }
             crate::launch_line::column::closing_cap(obs, &view, &perceived, path, a_brake, tau)
         });
         let auxiliary_caps = [
@@ -1950,7 +2188,10 @@ impl Driver {
             (T::LocalHazard, near_hazard.and_then(|h| h.cap)),
             (T::Queue, queue_cap),
         ];
-        let pit_cap = auxiliary_caps.into_iter().filter_map(|(_, cap)| cap).reduce(f64::min);
+        let pit_cap = auxiliary_caps
+            .into_iter()
+            .filter_map(|(_, cap)| cap)
+            .reduce(f64::min);
         // The flagged caps alone (A3.6): the eye cap, the approach/yellow cap and the queue cap.
         let hz_pedal_cap = [
             eye_cmd.and_then(|e| e.cap),
@@ -1971,8 +2212,11 @@ impl Driver {
                 (T::BlueFlag, yield_out.cap),
                 (T::RejoinSpeed, rejoin_cap),
                 (T::GreenPreparation, prep_cap),
-            ].into_iter().chain(auxiliary_caps).find(|(_, value)| *value == Some(winner))
-                .map_or(T::ExplicitSpeedCap, |(source, _)| source)
+            ]
+            .into_iter()
+            .chain(auxiliary_caps)
+            .find(|(_, value)| *value == Some(winner))
+            .map_or(T::ExplicitSpeedCap, |(source, _)| source)
         });
         self.planner.set_speed_cap_with_source(cap, source);
         let intent = match rejoin_cmd {
@@ -1986,12 +2230,17 @@ impl Driver {
         // planning decel, never `v_cap`. `None` outside an attack, bitwise.
         // Overtaking v3 G2 Amendment 2: the dive plans at the zone's baked limit (the planner's
         // `mistake_brake_scale` path); the late-braking factor does not apply while diving.
-        self.planner.set_dive_brake_scale(self.engagement.dive_brake_scale());
+        self.planner
+            .set_dive_brake_scale(self.engagement.dive_brake_scale());
         // Contract BP1: until a Go the follower does not brake later than the lead on its attack line.
         let bwl_pre_go = self.brake_with_lead
             && matches!(
                 self.engagement.status().own_phase,
-                Some(crate::engagement::OwnPhase::Pending | crate::engagement::OwnPhase::NoGo | crate::engagement::OwnPhase::GaveUp)
+                Some(
+                    crate::engagement::OwnPhase::Pending
+                        | crate::engagement::OwnPhase::NoGo
+                        | crate::engagement::OwnPhase::GaveUp
+                )
             );
         let late = if self.engagement.dive_brake_scale().is_some() || bwl_pre_go {
             None
@@ -2016,9 +2265,8 @@ impl Driver {
             self.power_limited_at(obs, s_p),
         ));
         // Overtaking v3 F1: flat out where the car is power-limited.
-        self.planner.set_flat_out(
-            self.flat_out_straights_enabled && self.power_limited_at(obs, s_p),
-        );
+        self.planner
+            .set_flat_out(self.flat_out_straights_enabled && self.power_limited_at(obs, s_p));
         // Overtaking v3 A1: the tyre-saving level, tyre management times how hot the dash says
         // the tyres run (0 with the switch off or no reading: bitwise the previous driver).
         let tyre_save = match (self.tyre_skill_enabled, self.compound_brief, self.last_dash) {
@@ -2073,7 +2321,11 @@ impl Driver {
                 self.engagement.note_v_x_binding();
                 self.last_limiter = (3, interaction.v_x, v_free);
             } else if v_lim < v_free {
-                self.last_limiter = (if interaction.v_safe <= v_gap { 2 } else { 1 }, v_lim, v_free);
+                self.last_limiter = (
+                    if interaction.v_safe <= v_gap { 2 } else { 1 },
+                    v_lim,
+                    v_free,
+                );
             } else {
                 self.last_limiter = (0, v_free, v_free);
             }
@@ -2082,9 +2334,16 @@ impl Driver {
         // across both the current and predicted footprints, do not discard
         // the existing brake request if coasting consumes the stopping room.
         // No target, path, right of way or safety cap is relaxed here.
-        if plan.gap_coast && view_fresh && view.is_complete()
-            && pit_cmd.is_none() && retire.is_none() && rejoin_cmd.is_none()
-            && matches!(self.planner.target_restriction(), T::FollowingGap | T::BrakingAvoidanceGap)
+        if plan.gap_coast
+            && view_fresh
+            && view.is_complete()
+            && pit_cmd.is_none()
+            && retire.is_none()
+            && rejoin_cmd.is_none()
+            && matches!(
+                self.planner.target_restriction(),
+                T::FollowingGap | T::BrakingAvoidanceGap
+            )
         {
             if let Some(lead) = interaction.lead {
                 if let Some(car) = view.car(lead.id, obs.track) {
@@ -2096,7 +2355,8 @@ impl Driver {
                     if side.abs() < width
                         && (side + (car.t_dot - lateral) * interaction.tau).abs() < width
                         && (interaction.closing_before_response(lead, perceived.speed, decel)
-                            || (self.road_grid && interaction.coast_exhausts_gap(lead, perceived.speed, decel)))
+                            || (self.road_grid
+                                && interaction.coast_exhausts_gap(lead, perceived.speed, decel)))
                     {
                         plan.gap_coast = false;
                     }
@@ -2104,7 +2364,9 @@ impl Driver {
             }
         }
         self.controller.observe_grid(obs.state);
-        let tracking_bounds = plan.offset.as_ref()
+        let tracking_bounds = plan
+            .offset
+            .as_ref()
             .filter(|p| self.road_grid && p.owner == PathOwner::Engagement)
             .map(|_| engagement_bounds(obs.corridor, stabilise.s, obs.ego_half_width));
         let retained = self.engagement.protect_alignment(plan.offset.as_ref());
@@ -2179,9 +2441,10 @@ impl Driver {
                 bound_pedal(stabilise.speed - v_hard, input.throttle, input.brake);
             pedal_source.record(P::OverlapSafety, before, &input);
         }
-        if let Some(v) = green_prep.and_then(|p|p.speed) {
+        if let Some(v) = green_prep.and_then(|p| p.speed) {
             let before = (input.throttle, input.brake);
-            (input.throttle, input.brake) = pedal_cut(stabilise.speed, v, input.throttle, input.brake);
+            (input.throttle, input.brake) =
+                pedal_cut(stabilise.speed, v, input.throttle, input.brake);
             pedal_source.record(P::GreenPreparation, before, &input);
         }
         // Front-lock release (docs/phase-4-lock-release.md): the driver feels a front
@@ -2251,7 +2514,12 @@ impl Driver {
             }
             // Gravel (section 10.2): rolling drag alone slows the car; the Planner's brake
             // is allowed only for a perceived car overlapping laterally within 15 m ahead.
-            if c.gravel && !matches!(c.drive, Drive::Beached | Drive::Arrest | Drive::ParkOverturned) {
+            if c.gravel
+                && !matches!(
+                    c.drive,
+                    Drive::Beached | Drive::Arrest | Drive::ParkOverturned
+                )
+            {
                 if c.overlap {
                     if input.brake > 0.0 {
                         input.throttle = 0.0;
@@ -2292,13 +2560,15 @@ impl Driver {
         if let Some(aim) = track_aim {
             let s = obs.track.wrap_s(stabilise.s);
             let psi = wrap_angle(stabilise.heading_error + obs.trajectory.heading_offset_at(s));
-            input.steer = eye_cmd.and_then(|e|e.escape_steer).unwrap_or_else(||self.eye_steer.steer(
-                aim,
-                centreline_curvature(obs.track, s),
-                stabilise.t,
-                stabilise.speed,
-                psi,
-            ));
+            input.steer = eye_cmd.and_then(|e| e.escape_steer).unwrap_or_else(|| {
+                self.eye_steer.steer(
+                    aim,
+                    centreline_curvature(obs.track, s),
+                    stabilise.t,
+                    stabilise.speed,
+                    psi,
+                )
+            });
             self.controller.sync_steer(input.steer);
             self.diag_eye.1 = true;
         }
@@ -2310,7 +2580,10 @@ impl Driver {
         }
         // Pit box hold (Phase 6B): the stationary-hold controls until the crew releases the car.
         if pit_cmd.is_some_and(|c| c.hold) {
-            pedal_source = PedalRestrictions { throttle: P::PitBoxHold, brake: P::PitBoxHold };
+            pedal_source = PedalRestrictions {
+                throttle: P::PitBoxHold,
+                brake: P::PitBoxHold,
+            };
             input = ControlInput {
                 steer: 0.0,
                 throttle: 0.0,
@@ -2450,10 +2723,14 @@ impl Driver {
             return None;
         }
         let dash = self.last_dash?;
-        let skill = self.tyre_skill_enabled.then(|| crate::grip_belief::TyreSkill {
-            read: 0.5 * (self.model.braking_skill + self.model.cornering_skill),
-        });
-        let plan = self.grip.plan_with(&brief, &dash, self.envelope.mass_kg, skill);
+        let skill = self
+            .tyre_skill_enabled
+            .then(|| crate::grip_belief::TyreSkill {
+                read: 0.5 * (self.model.braking_skill + self.model.cornering_skill),
+            });
+        let plan = self
+            .grip
+            .plan_with(&brief, &dash, self.envelope.mass_kg, skill);
         #[cfg(feature = "grip-belief-override")]
         let plan = match self.forced_g_plan {
             Some(g) => GripPlan { g_plan: g, ..plan },
@@ -2546,7 +2823,13 @@ impl Driver {
                     let draw = self.rng_corner.range_f64(0.08, 0.20);
                     let f = if self.road_grid {
                         let v = obs.speed_profile.v_at(obs.track.wrap_s(s_p)).max(1.0);
-                        let a = crate::controller::deliverable_brake_decel(&self.envelope, v, 0.0, 1.0, 1.0);
+                        let a = crate::controller::deliverable_brake_decel(
+                            &self.envelope,
+                            v,
+                            0.0,
+                            1.0,
+                            1.0,
+                        );
                         early_brake_scale(draw, size, v, a)
                     } else {
                         (1.0 - draw * size).max(CM_OVERSLOW_MIN)
@@ -2570,16 +2853,30 @@ impl Driver {
                         let (lo, hi) = CM_HOT_LATE_M;
                         let late_m = (lo + (u - 0.12) / 0.13 * (hi - lo)) * size;
                         let v_apex = obs.speed_profile.v_at(obs.track.wrap_s(s_p + len)).max(1.0);
-                        let a = crate::controller::deliverable_brake_decel(&self.envelope, v_apex, 0.0, 1.0, 1.0);
+                        let a = crate::controller::deliverable_brake_decel(
+                            &self.envelope,
+                            v_apex,
+                            0.0,
+                            1.0,
+                            1.0,
+                        );
                         let x = (v_apex * v_apex + 2.0 * a * late_m).sqrt() / v_apex;
                         let scrub = (1.0 - CM_HOT_K * (x - 1.0)).max(CM_OVERSLOW_MIN);
                         // HW1: the same x runs the car wide at this corner, when the braking point
                         // was misjudged before the turn-in (not a zone that starts again inside it).
                         if self.hot_wide {
-                            self.hot_wide_cur = crate::hot_wide::hot_wide(obs.track, obs.trajectory, obs.corridor, obs.ego_half_width, s_p + len, x)
-                                .filter(|w| obs.track.signed_delta_s(s_p, w.s_turn_in) > 0.0);
+                            self.hot_wide_cur = crate::hot_wide::hot_wide(
+                                obs.track,
+                                obs.trajectory,
+                                obs.corridor,
+                                obs.ego_half_width,
+                                s_p + len,
+                                x,
+                            )
+                            .filter(|w| obs.track.signed_delta_s(s_p, w.s_turn_in) > 0.0);
                         }
-                        self.cm_active = Some((CornerMistake::HotEntry { late_m, scrub }, u32::MAX));
+                        self.cm_active =
+                            Some((CornerMistake::HotEntry { late_m, scrub }, u32::MAX));
                     } else {
                         let f = 1.0 + u * size * shorten;
                         self.cm_active = Some((CornerMistake::LateBrake(f), u32::MAX));
@@ -2872,14 +3169,17 @@ impl Driver {
     }
 
     /// Enable early GT3 pass preparation.
-    pub fn experimental_green_preparation(&mut self, enabled: bool) { self.green_prep.enabled=enabled; }
+    pub fn experimental_green_preparation(&mut self, enabled: bool) {
+        self.green_prep.enabled = enabled;
+    }
     /// Last pass-preparation diagnostics.
-    pub fn green_preparation_status(&self) -> (bool,bool,bool) {self.green_prep.status}
+    pub fn green_preparation_status(&self) -> (bool, bool, bool) {
+        self.green_prep.status
+    }
     /// Select the dry spectator preset's pace recovery after an abandoned pass.
     pub fn set_clear_road_release(&mut self, enabled: bool) {
         self.engagement.clear_road_release = enabled;
     }
-
 
     /// Allow extra side room on a wet corner exit; off in stock drivers.
     pub fn set_wet_return_room(&mut self, enabled: bool) {
@@ -3001,7 +3301,6 @@ impl Driver {
         self.diag_gate
     }
 
-
     /// APP1 fix S4 (telemetry): the first update's tick.
     pub fn start_phase(&self) -> Option<u64> {
         self.start_phase.as_ref().map(|p| p.t0)
@@ -3055,7 +3354,9 @@ impl Driver {
         use crate::engagement::{af_applies, af_cap, AF_A_LEAD_BRAKE};
         let status = engagement.status();
         let target = match engagement.belief() {
-            Some(b) if af_applies(b.phase, status.own_phase, engagement.abort_returned()) => view.car(b.opponent, obs.track),
+            Some(b) if af_applies(b.phase, status.own_phase, engagement.abort_returned()) => {
+                view.car(b.opponent, obs.track)
+            }
             _ => None,
         };
         let Some(c) = target else {
@@ -3072,16 +3373,28 @@ impl Driver {
         if c.ds <= 0.0 {
             return None;
         }
-        let a_l = if hist.len() == 7 { (c.s_dot - hist[0].1) / (6.0 * SIM_DT) } else { 0.0 };
+        let a_l = if hist.len() == 7 {
+            (c.s_dot - hist[0].1) / (6.0 * SIM_DT)
+        } else {
+            0.0
+        };
         let s = obs.track.wrap_s(perceived.s);
-        let s_ext = obs.track.wrap_s(s + c.ds + c.s_dot.max(0.0) * engagement.own_delay_s());
+        let s_ext = obs
+            .track
+            .wrap_s(s + c.ds + c.s_dot.max(0.0) * engagement.own_delay_s());
         // BP1 revised 2: extrapolate the (stale) perceived speed over the perception delay at
         // the measured decel before the profile min, so a hard-braking lead is not estimated
         // at its pre-braking speed (P0 overestimate). `a_l` is 0 until the history fills.
         let v_perc_ext = (c.s_dot + a_l * engagement.own_delay_s()).max(0.0);
         let v_hat = v_perc_ext.min(obs.speed_profile.v_at(s_ext));
-        let window = crate::attack::braking_ahead(obs.track, obs.speed_profile, s_ext).in_zone || a_l < AF_A_LEAD_BRAKE;
-        let cap = window.then(|| af_cap(v_hat, crate::interaction::bumper_gap(&c, obs.ego_half_length)));
+        let window = crate::attack::braking_ahead(obs.track, obs.speed_profile, s_ext).in_zone
+            || a_l < AF_A_LEAD_BRAKE;
+        let cap = window.then(|| {
+            af_cap(
+                v_hat,
+                crate::interaction::bumper_gap(&c, obs.ego_half_length),
+            )
+        });
         Some((v_hat, cap, window))
     }
 
@@ -3105,7 +3418,11 @@ impl Driver {
         let status = engagement.status();
         let target = match engagement.belief() {
             Some(b) => {
-                if af_applies(b.phase, status.own_phase, engagement.abort_returned()) { view.car(b.opponent, obs.track) } else { None }
+                if af_applies(b.phase, status.own_phase, engagement.abort_returned()) {
+                    view.car(b.opponent, obs.track)
+                } else {
+                    None
+                }
             }
             None => view
                 .relative_cars(obs.track)
@@ -3145,7 +3462,10 @@ impl Driver {
         if !window {
             return None;
         }
-        Some(af_cap(c.s_dot, crate::interaction::bumper_gap(&c, obs.ego_half_length)))
+        Some(af_cap(
+            c.s_dot,
+            crate::interaction::bumper_gap(&c, obs.ego_half_length),
+        ))
     }
 
     /// Contract OV1 (`docs/overtaking-v3-realistic.md`): the hard speed bound at the pedals and the
@@ -3254,7 +3574,13 @@ impl Driver {
     /// The power-limited test of this driver at `s` (PL1 by the grip, else by the curvature).
     fn power_limited_at(&self, obs: &DriverObservation<'_>, s: f64) -> bool {
         if self.pl_by_grip {
-            crate::attack::power_limited_by_grip(obs.track, obs.trajectory, obs.speed_profile, &self.envelope, s)
+            crate::attack::power_limited_by_grip(
+                obs.track,
+                obs.trajectory,
+                obs.speed_profile,
+                &self.envelope,
+                s,
+            )
         } else {
             power_limited(obs.track, obs.trajectory, obs.speed_profile, s)
         }
@@ -3511,11 +3837,15 @@ fn probe_dive_factor(
     profile: &sim_line::SpeedProfile,
     s: f64,
 ) -> f64 {
-    let zones = zones.get_or_insert_with(|| crate::dive_limits::heavy_braking_zones(track, profile));
+    let zones =
+        zones.get_or_insert_with(|| crate::dive_limits::heavy_braking_zones(track, profile));
     let Some(apex) = crate::ownership::apex_station(track, profile, s) else {
         return crate::dive_limits::DIVE_FACTOR_DEFAULT;
     };
-    match zones.iter().find(|z| track.signed_delta_s(z.apex, apex).abs() < 1.0) {
+    match zones
+        .iter()
+        .find(|z| track.signed_delta_s(z.apex, apex).abs() < 1.0)
+    {
         Some(z) => engagement.dive_factor(z.key),
         None => crate::dive_limits::DIVE_FACTOR_DEFAULT,
     }
@@ -3535,11 +3865,8 @@ fn held_line_bounds(
     let reference = obs.trajectory.heading_offset_at(stabilise.s);
     let predicted = (reference.dtan() + offset.lateral.dt1(obs.track, stabilise.s)).datan();
     let yaw = stabilise.heading_error + reference;
-    let (_, w) = crate::traffic_gate::projected_half_extents(
-        obs.ego_half_length,
-        obs.ego_half_width,
-        yaw,
-    );
+    let (_, w) =
+        crate::traffic_gate::projected_half_extents(obs.ego_half_length, obs.ego_half_width, yaw);
     let (_, w_ref) = crate::traffic_gate::projected_half_extents(
         obs.ego_half_length,
         obs.ego_half_width,
@@ -3563,10 +3890,9 @@ fn held_line_bounds(
     );
     // Hold the observed yaw rate and sideslip for the rack response.
     // Integrate lateral velocity relative to the road across that sweep.
-    let drift = 0.5 * travel * (
-        (yaw - stabilise.sideslip).dsin()
-            + (future_yaw - stabilise.sideslip).dsin()
-    );
+    let drift = 0.5
+        * travel
+        * ((yaw - stabilise.sideslip).dsin() + (future_yaw - stabilise.sideslip).dsin());
     let line = |s| obs.trajectory.t_at(s) + offset.lateral.dt(obs.track, s);
     let request = line(ahead) - line(stabilise.s);
     let pad = (w.max(w_ref).max(future_width) - obs.ego_half_width).max(0.0)
@@ -3593,7 +3919,10 @@ fn alignment_window(
     if !(right <= left && preferred.0 <= preferred.1) {
         return None;
     }
-    Some((preferred.0.clamp(right, left), preferred.1.clamp(right, left)))
+    Some((
+        preferred.0.clamp(right, left),
+        preferred.1.clamp(right, left),
+    ))
 }
 
 #[test]
@@ -3784,33 +4113,63 @@ mod view_hold_tests {
         use sim_math::Quat;
         let mut def = sim_track::track_from_json_str(include_str!(
             "../../../assets/tracks/aoyama_ring.track.json"
-        )).unwrap();
+        ))
+        .unwrap();
         for section in &mut def.sections {
             section.banking = 0.45;
         }
         let track = Track::build(&def).unwrap();
         let params = VehicleParams::from_json_str(include_str!(
             "../../../assets/vehicles/gt3_crest.spec.json"
-        )).unwrap();
+        ))
+        .unwrap();
         let corridor = Corridor::from_track(&track, 2.0, 0.5 * params.dimensions.width, 0.20);
-        let mut state = sim_vehicle::Vehicle::new(params, Vec3::ZERO, 0.0).unwrap().state().clone();
+        let mut state = sim_vehicle::Vehicle::new(params, Vec3::ZERO, 0.0)
+            .unwrap()
+            .state()
+            .clone();
         let s = 1571.17; // significant uphill gradient as well as bank
         let frame = track.frame_at(s);
         let axis = Vec3::Y.cross(frame.normal).try_normalize().unwrap();
-        let sample = |state: &VehicleState, t| Driver::runoff_overturn_sample(
-            &track, &corridor, state, TrackCoord::new(s, t), 2.40, 1.025,
-        );
+        let sample = |state: &VehicleState, t| {
+            Driver::runoff_overturn_sample(
+                &track,
+                &corridor,
+                state,
+                TrackCoord::new(s, t),
+                2.40,
+                1.025,
+            )
+        };
         state.orientation = Quat::from_axis_angle(axis, 2.60);
         assert!(state.up().y < crate::rejoin::OVERTURN_UP_DOT);
-        assert!(sample(&state, 21.7).is_none(), "world-up alone would falsely trigger");
+        assert!(
+            sample(&state, 21.7).is_none(),
+            "world-up alone would falsely trigger"
+        );
         state.orientation = Quat::from_axis_angle(axis, -2.16);
         assert!(state.up().y > crate::rejoin::OVERTURN_UP_DOT);
-        assert!(sample(&state, 21.7).is_some(), "roof-down relative to the bank");
-        assert!(sample(&state, -21.7).is_some(), "both sides of the racing surface");
-        assert!(sample(&state, 0.0).is_none(), "leave an on-course incident flagged");
-        assert!(sample(&state, frame.width_left + 3.0).is_none(), "no exposed hold at the edge");
+        assert!(
+            sample(&state, 21.7).is_some(),
+            "roof-down relative to the bank"
+        );
+        assert!(
+            sample(&state, -21.7).is_some(),
+            "both sides of the racing surface"
+        );
+        assert!(
+            sample(&state, 0.0).is_none(),
+            "leave an on-course incident flagged"
+        );
+        assert!(
+            sample(&state, frame.width_left + 3.0).is_none(),
+            "no exposed hold at the edge"
+        );
         state.velocity = -frame.lateral * 8.0;
-        assert!(sample(&state, 21.7).is_none(), "sliding toward the course is not a protected stop");
+        assert!(
+            sample(&state, 21.7).is_none(),
+            "sliding toward the course is not a protected stop"
+        );
     }
 
     /// N3: a lost snapshot keeps the last complete view, dead reckoned at constant
@@ -3875,7 +4234,10 @@ mod pressure_gap_floor_tests {
         // A gap already longer is kept.
         assert_eq!(pressure_gap_with_floor(0.50, true, 0.35), 0.50);
         // Elsewhere nothing changes, bitwise.
-        assert_eq!(pressure_gap_with_floor(0.15, false, 0.35).to_bits(), 0.15f64.to_bits());
+        assert_eq!(
+            pressure_gap_with_floor(0.15, false, 0.35).to_bits(),
+            0.15f64.to_bits()
+        );
         assert_eq!(pressure_gap_with_floor(H_TOW_S, false, 0.35), H_TOW_S);
     }
 }
@@ -3906,7 +4268,8 @@ mod corner_mistake_switch_tests {
             "../../../assets/vehicles/gt_proto_a.spec.json"
         ))
         .expect("bundled spec");
-        let mut d = Driver::new(DriverModel::balanced(), &params, Rng::from_seed(3)).expect("model valid");
+        let mut d =
+            Driver::new(DriverModel::balanced(), &params, Rng::from_seed(3)).expect("model valid");
         d.set_corner_mistakes_enabled(true);
         d.cm_active = Some((CornerMistake::Overslow(0.8), u32::MAX));
         d.planner.set_mistake_speed_scale(Some(0.8));
@@ -3973,7 +4336,9 @@ where
     I: Iterator<Item = crate::perception::PerceivedCar>,
 {
     let (peer_l, peer_w) = crate::traffic_gate::projected_half_extents(
-        peer.half_length, peer.half_width, peer.yaw_rel,
+        peer.half_length,
+        peer.half_width,
+        peer.yaw_rel,
     );
     // This exception describes comfort when doors are genuinely alongside,
     // not just a nose meeting the rear quarter of a car that can still cut in.
@@ -3985,7 +4350,11 @@ where
             let separated = |t: f64, reach: f64| t < lo - reach || t > hi + reach;
             separated(peer.t + peer.t_dot * dt, ego_w + peer_w + 0.70)
                 && !cars().filter(|c| c.id != peer.id).any(|c| {
-                    let (l, w) = crate::traffic_gate::projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+                    let (l, w) = crate::traffic_gate::projected_half_extents(
+                        c.half_length,
+                        c.half_width,
+                        c.yaw_rel,
+                    );
                     let ds = c.ds + (c.s_dot - speed) * dt;
                     ds > -ego_l - l
                         && ds <= ego_l + l + 0.50 * speed
@@ -4024,9 +4393,8 @@ pub(crate) fn start_yield(
         let tl = t_line(c.ds);
         // S9: the band includes the line strip (widths + the margin).
         let band = widths + START_PAD_M;
-        let crosses = (c.t - tl).abs() > band
-            && ego_t >= c.t.min(tl) - band
-            && ego_t <= c.t.max(tl) + band;
+        let crosses =
+            (c.t - tl).abs() > band && ego_t >= c.t.min(tl) - band && ego_t <= c.t.max(tl) + band;
         if !crosses {
             continue;
         }
@@ -4038,7 +4406,9 @@ pub(crate) fn start_yield(
             }
             // Y1b: it closes laterally on the ego and reaches it soon.
             let w = (c.t_dot - ego_t_dot) * (ego_t - c.t).signum();
-            if w < START_YIELD_W_MIN_MPS || ((c.t - ego_t).abs() - widths) / w > START_YIELD_T_CROSS_S {
+            if w < START_YIELD_W_MIN_MPS
+                || ((c.t - ego_t).abs() - widths) / w > START_YIELD_T_CROSS_S
+            {
                 continue;
             }
         }
@@ -4106,20 +4476,54 @@ mod start_yield_tests {
         let v = 34.0;
         let beside = car(1, 0.30, -0.40, 33.0);
         let away = |_| Some((-6.3, -4.5));
-        assert!(launch_parallel_sweep_clear(v, (2.3, 1.0), &beside, || [beside].into_iter(), away));
+        assert!(launch_parallel_sweep_clear(
+            v,
+            (2.3, 1.0),
+            &beside,
+            || [beside].into_iter(),
+            away
+        ));
         let ahead = car(1, 5.37, -0.4, 33.0);
-        assert!(!launch_parallel_sweep_clear(v, (2.3, 1.0), &ahead, || [ahead].into_iter(), away));
+        assert!(!launch_parallel_sweep_clear(
+            v,
+            (2.3, 1.0),
+            &ahead,
+            || [ahead].into_iter(),
+            away
+        ));
         let rear_quarter = car(1, 2.48, -0.4, 33.0);
         assert!(!launch_parallel_sweep_clear(
-            v, (2.3, 1.0), &rear_quarter, || [rear_quarter].into_iter(), away,
+            v,
+            (2.3, 1.0),
+            &rear_quarter,
+            || [rear_quarter].into_iter(),
+            away,
         ));
         let mut converging = beside;
         converging.t_dot = -1.9;
-        assert!(!launch_parallel_sweep_clear(v, (2.3, 1.0), &converging, || [converging].into_iter(), away));
+        assert!(!launch_parallel_sweep_clear(
+            v,
+            (2.3, 1.0),
+            &converging,
+            || [converging].into_iter(),
+            away
+        ));
         let slow_ahead = car(2, 21.5, -5.6, 22.0);
-        assert!(!launch_parallel_sweep_clear(v, (2.3, 1.0), &beside, || [beside, slow_ahead].into_iter(), away));
+        assert!(!launch_parallel_sweep_clear(
+            v,
+            (2.3, 1.0),
+            &beside,
+            || [beside, slow_ahead].into_iter(),
+            away
+        ));
         let pinches = |dt| (dt < 0.75).then_some((-6.3, -4.5));
-        assert!(!launch_parallel_sweep_clear(v, (2.3, 1.0), &beside, || [beside].into_iter(), pinches));
+        assert!(!launch_parallel_sweep_clear(
+            v,
+            (2.3, 1.0),
+            &beside,
+            || [beside].into_iter(),
+            pinches
+        ));
     }
 
     /// APP1 S8: the pole ahead in the other lane must cross the trailing car's lane to reach
@@ -4140,10 +4544,19 @@ mod start_yield_tests {
         let span = (-6.5, -1.0);
         let c = |ds, t| [car(1, ds, t, 50.0)].into_iter();
         assert!(!start_merge_clear(50.0, 2.3, 1.0, span, c(2.0, -3.5)));
-        assert!(!start_merge_clear(50.0, 2.3, 1.0, span, c(-8.0, -6.5)), "on the line, beside");
-        assert!(start_merge_clear(50.0, 2.3, 1.0, span, c(2.0, 3.0)), "far side");
+        assert!(
+            !start_merge_clear(50.0, 2.3, 1.0, span, c(-8.0, -6.5)),
+            "on the line, beside"
+        );
+        assert!(
+            start_merge_clear(50.0, 2.3, 1.0, span, c(2.0, 3.0)),
+            "far side"
+        );
         // Window L + 0.2 v = 4.6 + 10 = 14.6 m.
-        assert!(start_merge_clear(50.0, 2.3, 1.0, span, c(15.0, -6.5)), "ahead of the window");
+        assert!(
+            start_merge_clear(50.0, 2.3, 1.0, span, c(15.0, -6.5)),
+            "ahead of the window"
+        );
         assert!(start_merge_clear(50.0, 2.3, 1.0, span, std::iter::empty()));
     }
 
@@ -4162,33 +4575,108 @@ mod start_yield_tests {
     #[test]
     fn s8_no_yield_without_a_crossing_car_ahead() {
         // The line is on the car's own side: it does not cross.
-        assert!(start_yield(-2.0, 40.0, 2.3, 1.0, [car(0, 8.0, 2.0, 40.0)].into_iter(), |_| 4.0, None).is_none());
+        assert!(start_yield(
+            -2.0,
+            40.0,
+            2.3,
+            1.0,
+            [car(0, 8.0, 2.0, 40.0)].into_iter(),
+            |_| 4.0,
+            None
+        )
+        .is_none());
         // Beside (lateral overlap).
-        assert!(start_yield(-2.0, 40.0, 2.3, 1.0, [car(0, 8.0, -1.0, 40.0)].into_iter(), |_| -4.0, None).is_none());
+        assert!(start_yield(
+            -2.0,
+            40.0,
+            2.3,
+            1.0,
+            [car(0, 8.0, -1.0, 40.0)].into_iter(),
+            |_| -4.0,
+            None
+        )
+        .is_none());
         // Behind.
-        assert!(start_yield(-2.0, 40.0, 2.3, 1.0, [car(0, -8.0, 2.0, 40.0)].into_iter(), |_| -4.0, None).is_none());
+        assert!(start_yield(
+            -2.0,
+            40.0,
+            2.3,
+            1.0,
+            [car(0, -8.0, 2.0, 40.0)].into_iter(),
+            |_| -4.0,
+            None
+        )
+        .is_none());
         // Beyond L + v T_ACC + 10 m (4.6 + 16 + 10 = 30.6 m).
-        assert!(start_yield(-2.0, 40.0, 2.3, 1.0, [car(0, 31.0, 2.0, 40.0)].into_iter(), |_| -4.0, None).is_none());
+        assert!(start_yield(
+            -2.0,
+            40.0,
+            2.3,
+            1.0,
+            [car(0, 31.0, 2.0, 40.0)].into_iter(),
+            |_| -4.0,
+            None
+        )
+        .is_none());
         // Already on the line (no crossing left).
-        assert!(start_yield(-2.0, 40.0, 2.3, 1.0, [car(0, 8.0, 2.0, 40.0)].into_iter(), |_| 2.0, None).is_none());
+        assert!(start_yield(
+            -2.0,
+            40.0,
+            2.3,
+            1.0,
+            [car(0, 8.0, 2.0, 40.0)].into_iter(),
+            |_| 2.0,
+            None
+        )
+        .is_none());
     }
 
     fn moving(id: u32, ds: f64, t: f64, t_dot: f64) -> PerceivedCar {
-        PerceivedCar { t_dot, ..car(id, ds, t, 40.0) }
+        PerceivedCar {
+            t_dot,
+            ..car(id, ds, t, 40.0)
+        }
     }
 
     #[test]
     fn paired_handoff_needs_a_separated_parallel_car() {
         let parallel = moving(12, 4.0, 2.2, -0.9);
-        assert!(parallel_launch_neighbour(-2.9, -1.0, 41.0, 2.3, 1.0, &parallel));
-        let crossing = PerceivedCar { t_dot: -2.0, ..parallel };
-        assert!(!parallel_launch_neighbour(-2.9, -1.0, 41.0, 2.3, 1.0, &crossing));
-        let too_close = PerceivedCar { t: 0.65, ..parallel };
-        assert!(!parallel_launch_neighbour(-2.9, -1.0, 41.0, 2.3, 1.0, &too_close));
-        let slower = PerceivedCar { s_dot: 34.0, ..parallel };
-        assert!(!parallel_launch_neighbour(-2.9, -1.0, 41.0, 2.3, 1.0, &slower));
-        let clear_ahead = PerceivedCar { ds: 14.0, ..parallel };
-        assert!(!parallel_launch_neighbour(-2.9, -1.0, 41.0, 2.3, 1.0, &clear_ahead));
+        assert!(parallel_launch_neighbour(
+            -2.9, -1.0, 41.0, 2.3, 1.0, &parallel
+        ));
+        let crossing = PerceivedCar {
+            t_dot: -2.0,
+            ..parallel
+        };
+        assert!(!parallel_launch_neighbour(
+            -2.9, -1.0, 41.0, 2.3, 1.0, &crossing
+        ));
+        let too_close = PerceivedCar {
+            t: 0.65,
+            ..parallel
+        };
+        assert!(!parallel_launch_neighbour(
+            -2.9, -1.0, 41.0, 2.3, 1.0, &too_close
+        ));
+        let slower = PerceivedCar {
+            s_dot: 34.0,
+            ..parallel
+        };
+        assert!(!parallel_launch_neighbour(
+            -2.9, -1.0, 41.0, 2.3, 1.0, &slower
+        ));
+        let clear_ahead = PerceivedCar {
+            ds: 14.0,
+            ..parallel
+        };
+        assert!(!parallel_launch_neighbour(
+            -2.9,
+            -1.0,
+            41.0,
+            2.3,
+            1.0,
+            &clear_ahead
+        ));
     }
 
     /// APP1 Y1: a car in the other lane running parallel is not yielded to with the switch on
@@ -4196,7 +4684,10 @@ mod start_yield_tests {
     #[test]
     fn y1_parallel_car_is_not_yielded_to() {
         let c = || [moving(0, 8.0, 2.0, 0.0)].into_iter();
-        assert!(start_yield(-2.0, 40.0, 2.3, 1.0, c(), |_| -4.0, None).is_some(), "off: S8 yields");
+        assert!(
+            start_yield(-2.0, 40.0, 2.3, 1.0, c(), |_| -4.0, None).is_some(),
+            "off: S8 yields"
+        );
         assert!(start_yield(-2.0, 40.0, 2.3, 1.0, c(), |_| -4.0, Some(0.0)).is_none());
     }
 
@@ -4205,21 +4696,66 @@ mod start_yield_tests {
     /// on a car on its left).
     #[test]
     fn y1_closing_car_is_yielded_to() {
-        assert!(start_yield(-2.0, 40.0, 2.3, 1.0, [moving(0, 8.0, 2.0, -1.0)].into_iter(), |_| -4.0, Some(0.0)).is_some());
-        assert!(start_yield(-2.0, 40.0, 2.3, 1.0, [moving(0, 8.0, 2.0, 0.0)].into_iter(), |_| -4.0, Some(1.0)).is_some());
+        assert!(start_yield(
+            -2.0,
+            40.0,
+            2.3,
+            1.0,
+            [moving(0, 8.0, 2.0, -1.0)].into_iter(),
+            |_| -4.0,
+            Some(0.0)
+        )
+        .is_some());
+        assert!(start_yield(
+            -2.0,
+            40.0,
+            2.3,
+            1.0,
+            [moving(0, 8.0, 2.0, 0.0)].into_iter(),
+            |_| -4.0,
+            Some(1.0)
+        )
+        .is_some());
         // Too slow to arrive within 2.5 s (2 m at 0.6 m/s = 3.3 s).
-        assert!(start_yield(-2.0, 40.0, 2.3, 1.0, [moving(0, 8.0, 2.0, -0.6)].into_iter(), |_| -4.0, Some(0.0)).is_none());
+        assert!(start_yield(
+            -2.0,
+            40.0,
+            2.3,
+            1.0,
+            [moving(0, 8.0, 2.0, -0.6)].into_iter(),
+            |_| -4.0,
+            Some(0.0)
+        )
+        .is_none());
     }
 
     /// APP1 Y1: a car overlapping the ego lengthwise (gap <= 0) is not yielded to even when closing.
     #[test]
     fn y1_overlapping_car_is_not_yielded_to() {
-        assert!(start_yield(-2.0, 40.0, 2.3, 1.0, [moving(0, 4.0, 2.0, -1.0)].into_iter(), |_| -4.0, Some(0.0)).is_none());
+        assert!(start_yield(
+            -2.0,
+            40.0,
+            2.3,
+            1.0,
+            [moving(0, 4.0, 2.0, -1.0)].into_iter(),
+            |_| -4.0,
+            Some(0.0)
+        )
+        .is_none());
     }
 
     /// APP1 Y1: a car moving away laterally is not yielded to.
     #[test]
     fn y1_departing_car_is_not_yielded_to() {
-        assert!(start_yield(-2.0, 40.0, 2.3, 1.0, [moving(0, 8.0, 2.0, 1.0)].into_iter(), |_| -4.0, Some(0.0)).is_none());
+        assert!(start_yield(
+            -2.0,
+            40.0,
+            2.3,
+            1.0,
+            [moving(0, 8.0, 2.0, 1.0)].into_iter(),
+            |_| -4.0,
+            Some(0.0)
+        )
+        .is_none());
     }
 }

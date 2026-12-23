@@ -1,10 +1,10 @@
 //! Unit tests of the room obligation (Phase 5 A+B, B2).
 
 use super::*;
-use crate::ownership::G1Eval;
 use crate::attack::{braking_ahead, next_corner_exit, power_limited};
 use crate::driver::side_clamped;
 use crate::interaction::{room_bound, side_clearance_target_with_room, SIDE_CLEARANCE_M};
+use crate::ownership::G1Eval;
 use crate::risk::PairClearance;
 use sim_line::{Corridor, PerformanceEnvelope, SpeedProfile};
 use sim_track::load_track;
@@ -362,11 +362,29 @@ fn eval_with(ev: G1Eval) -> impl Fn(&PerceivedCar) -> G1Eval {
     move |_| ev
 }
 
-const GIVE: G1Eval = G1Eval { candidate: true, give: true, release: false };
-const CANDIDATE_NOT_GIVEN: G1Eval = G1Eval { candidate: true, give: false, release: false };
-const RELEASE: G1Eval = G1Eval { candidate: true, give: false, release: true };
+const GIVE: G1Eval = G1Eval {
+    candidate: true,
+    give: true,
+    release: false,
+};
+const CANDIDATE_NOT_GIVEN: G1Eval = G1Eval {
+    candidate: true,
+    give: false,
+    release: false,
+};
+const RELEASE: G1Eval = G1Eval {
+    candidate: true,
+    give: false,
+    release: true,
+};
 
-fn run_g1(fx: &Fx, tr: &mut RoomTracker, ego_s: f64, cars: &[PerceivedCar], f: &dyn Fn(&PerceivedCar) -> G1Eval) -> RoomOut {
+fn run_g1(
+    fx: &Fx,
+    tr: &mut RoomTracker,
+    ego_s: f64,
+    cars: &[PerceivedCar],
+    f: &dyn Fn(&PerceivedCar) -> G1Eval,
+) -> RoomOut {
     let mut ctx = fx.ctx(ego_s);
     ctx.g1 = Some(f);
     tr.update(cars.iter().copied(), &ctx, &|| fx.exit(ego_s))
@@ -390,9 +408,20 @@ fn a_candidate_that_is_given_the_corner_gets_the_bound_with_the_extra_clearance(
     assert!(out.active && tr.g1_active());
     let q_x = x.t - fx.trajectory.t_at(fx.track.wrap_s(s + x.ds));
     let want = t_ego + q_x - (REQUIRED + G1_EXTRA_M);
-    assert!((out.bounds.1 - want).abs() < 1e-9, "{} vs {want}", out.bounds.1);
+    assert!(
+        (out.bounds.1 - want).abs() < 1e-9,
+        "{} vs {want}",
+        out.bounds.1
+    );
     assert_eq!(out.bounds.0, f64::NEG_INFINITY);
-    assert_eq!(tr.take_g1_counts(), G1Counts { concede: 1, released: 0, no_concede: 0 });
+    assert_eq!(
+        tr.take_g1_counts(),
+        G1Counts {
+            concede: 1,
+            released: 0,
+            no_concede: 0
+        }
+    );
     // On the right the lower bound.
     let r = car(&fx, s, 8, -12.0, -3.5);
     let mut tr = g1_tracker();
@@ -418,7 +447,14 @@ fn a_follower_that_is_not_a_candidate_or_not_given_the_corner_gets_nothing() {
     for _ in 0..30 {
         assert!(!run_g1(&fx, &mut tr, s, &[x], &eval_with(CANDIDATE_NOT_GIVEN)).active);
     }
-    assert_eq!(tr.take_g1_counts(), G1Counts { concede: 0, released: 0, no_concede: 1 });
+    assert_eq!(
+        tr.take_g1_counts(),
+        G1Counts {
+            concede: 0,
+            released: 0,
+            no_concede: 1
+        }
+    );
     // A release verdict never starts a concession.
     let mut tr = g1_tracker();
     assert!(!run_g1(&fx, &mut tr, s, &[x], &eval_with(RELEASE)).active);
@@ -441,7 +477,10 @@ fn before_the_meet_the_decision_is_taken_again_and_released_on_the_registered_ru
     assert!(run_g1(&fx, &mut tr, s, &[x], &eval_with(GIVE)).active);
     // (the evaluation is held for G1_EVAL_UPDATES updates: the new answer is read after the hold)
     for _ in 0..=G1_EVAL_UPDATES {
-        assert!(run_g1(&fx, &mut tr, s, &[x], &eval_with(CANDIDATE_NOT_GIVEN)).active, "the band keeps it");
+        assert!(
+            run_g1(&fx, &mut tr, s, &[x], &eval_with(CANDIDATE_NOT_GIVEN)).active,
+            "the band keeps it"
+        );
     }
     // Predicted behind by more than 2 sigma at the meet (or in path, or no prediction): released.
     for _ in 0..=G1_EVAL_UPDATES {
@@ -474,7 +513,10 @@ fn after_the_meet_the_decision_is_kept_to_the_exit_or_until_the_follower_is_full
     let far = car(&fx, s, 7, -12.0, 3.5);
     assert!(run_g1(&fx, &mut tr, s, &[far], &eval_with(GIVE)).active);
     for _ in 0..=G1_EVAL_UPDATES + 1 {
-        assert!(run_g1(&fx, &mut tr, s, &[met], &eval_with(RELEASE)).active, "kept after the meet");
+        assert!(
+            run_g1(&fx, &mut tr, s, &[met], &eval_with(RELEASE)).active,
+            "kept after the meet"
+        );
     }
     assert!(!tr.entries[0].done && tr.entries[0].kept);
     // Beside the defender: still kept.
@@ -489,7 +531,14 @@ fn after_the_meet_the_decision_is_kept_to_the_exit_or_until_the_follower_is_full
     assert!(run_g1(&fx, &mut tr, s, &[met], &eval_with(GIVE)).active);
     let ahead = car(&fx, s, 7, SUM_HL + COMPLETE_MARGIN_M, 3.5);
     assert!(!run_g1(&fx, &mut tr, s, &[ahead], &eval_with(GIVE)).active);
-    assert_eq!(tr.take_g1_counts(), G1Counts { concede: 1, released: 0, no_concede: 0 });
+    assert_eq!(
+        tr.take_g1_counts(),
+        G1Counts {
+            concede: 1,
+            released: 0,
+            no_concede: 0
+        }
+    );
     // The defender passes the exit of its corner: the obligation ends and does not restart at once.
     let mut tr = g1_tracker();
     assert!(run_g1(&fx, &mut tr, s, &[met], &eval_with(GIVE)).active);

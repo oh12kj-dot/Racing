@@ -3,10 +3,10 @@
 //! Output is a speed cap, a steering aim in the box area and the box hold, which become controls
 //! only. Without an instruction it is inert and nothing else in the Driver changes.
 
-use sim_math::DetMath;
 use crate::perception::{PerceivedCar, PerceivedSelf};
 use sim_line::Trajectory;
 use sim_math::wrap_angle;
+use sim_math::DetMath;
 use sim_track::{pit::BAY_HANDBACK_LATERAL_M, BoxClass, Track};
 use sim_vehicle::VehicleParams;
 
@@ -209,7 +209,7 @@ fn sprint_service_cap(d: f64) -> Option<f64> {
     if d <= BAY_LENGTH_M {
         Some((2.0 * DECEL * d).sqrt().min(TURN_MPS).max(BOX_CREEP_MPS))
     } else {
-        (d < BOX_CAP_RANGE_M).then(|| (TURN_MPS.powi(2) + 2.0 * DECEL * (d-BAY_LENGTH_M)).sqrt())
+        (d < BOX_CAP_RANGE_M).then(|| (TURN_MPS.powi(2) + 2.0 * DECEL * (d - BAY_LENGTH_M)).sqrt())
     }
 }
 
@@ -249,7 +249,10 @@ fn brisk_bay_departure_cap(old: f64, aim: BayAim, t: f64, psi: f64) -> f64 {
     let on_path = smoothstep((0.9 - path_error) / 0.5);
     let aligned = smoothstep((0.55 - psi.abs()) / 0.22);
     let shaped = LEAVE_CAP_MPS
-        + (bay_turn_speed_limit(aim.offset) - LEAVE_CAP_MPS).max(0.0) * advanced * on_path * aligned;
+        + (bay_turn_speed_limit(aim.offset) - LEAVE_CAP_MPS).max(0.0)
+            * advanced
+            * on_path
+            * aligned;
     old.max(shaped)
 }
 
@@ -593,14 +596,17 @@ impl PitMachine {
                 PitCommand {
                     speed_cap: capped(if self.brisk_service && d >= 0.0 {
                         let old = sprint_service_cap(d);
-                        let w = def.map_or(0.0, |p| bay_approach_weight(p, s, t, d, track.length()));
+                        let w =
+                            def.map_or(0.0, |p| bay_approach_weight(p, s, t, d, track.length()));
                         if w > 0.0 {
                             old.zip(brisk_approach_cap(d, i.box_offset_m))
                                 .map(|(a, b)| a + w * (b - a))
                         } else {
                             old
                         }
-                    } else { approach_cap(d) }),
+                    } else {
+                        approach_cap(d)
+                    }),
                     bay_t: in_area.then_some(aim),
                     hold: false,
                     limiter,
@@ -616,7 +622,8 @@ impl PitMachine {
             },
             PitPhase::Leave => {
                 if !self.handed_back {
-                    let near = (t - lane_t).abs() <= BAY_HANDBACK_LATERAL_M && psi.abs() <= HANDBACK_PSI_RAD;
+                    let near = (t - lane_t).abs() <= BAY_HANDBACK_LATERAL_M
+                        && psi.abs() <= HANDBACK_PSI_RAD;
                     self.converged_ticks = if near { self.converged_ticks + 1 } else { 0 };
                     if self.converged_ticks >= HANDBACK_TICKS
                         || d < -HANDBACK_D_M
@@ -627,8 +634,10 @@ impl PitMachine {
                 }
                 let area = !self.handed_back;
                 let cap = area.then(|| {
-                    let old = if self.brisk_service && d < -10.0
-                        && psi.abs() < 0.24 && (t - lane_t).abs() < 2.0
+                    let old = if self.brisk_service
+                        && d < -10.0
+                        && psi.abs() < 0.24
+                        && (t - lane_t).abs() < 2.0
                     {
                         LEAVE_CAP_MPS + 2.0 * smoothstep((2.0 - (t - lane_t).abs()) / 1.6)
                     } else {
@@ -681,7 +690,8 @@ impl PitMachine {
             Some(ego_half) => {
                 let cars: Vec<PerceivedCar> = cars.collect();
                 let base = self.give_way_now(cars.iter().copied(), track, trajectory, p);
-                let out = self.return_guard(cars.iter().copied(), track, trajectory, p, ego_half, base);
+                let out =
+                    self.return_guard(cars.iter().copied(), track, trajectory, p, ego_half, base);
                 self.last_give_way_offset = out.map_or(0.0, |g| g.offset);
                 out
             }
@@ -790,8 +800,13 @@ impl PitMachine {
         let room_here = track.frame_at(s_now).width_left - line_t;
         let offset = match base {
             Some(g) => g.offset,
-            None => (room_here.min(path_least_room(track, trajectory, s_now, v * GIVE_WAY_ROOM_REACH_S)))
-                .clamp(0.0, self.last_give_way_offset),
+            None => (room_here.min(path_least_room(
+                track,
+                trajectory,
+                s_now,
+                v * GIVE_WAY_ROOM_REACH_S,
+            )))
+            .clamp(0.0, self.last_give_way_offset),
         };
         let cap = match base.and_then(|g| g.cap) {
             Some(a) => cap.map(|b| a.min(b)),
@@ -837,7 +852,12 @@ impl PitMachine {
         // The strip at `s`: its centre, half width and upper bound (the zone's as before).
         let strip = |s: f64| {
             if !on_exit(s) || def.in_limit_zone(track.wrap_s(s), length) {
-                return (def.lane_t, def.lane_half_width, def.box_t, def.bay_half_width);
+                return (
+                    def.lane_t,
+                    def.lane_half_width,
+                    def.box_t,
+                    def.bay_half_width,
+                );
             }
             let c = def.road_center_t(s, length).unwrap_or(def.lane_t);
             let hi = def.left_bound(s, length).unwrap_or(c + def.lane_half_width);
@@ -922,8 +942,15 @@ impl PitMachine {
         }
         if let Some(c) = latched {
             let (lane_t, half, top, bay) = strip(p.s + c.ds);
-            let target_t =
-                bypass_target_t(&c, lane_t, half, top, bay, ego_half_width, self.bypass_below);
+            let target_t = bypass_target_t(
+                &c,
+                lane_t,
+                half,
+                top,
+                bay,
+                ego_half_width,
+                self.bypass_below,
+            );
             let beside = (p.t - c.t).abs() >= ego_half_width + c.half_width + BYPASS_BESIDE_M;
             return Some(Bypass {
                 target_t: Some(target_t),
@@ -1075,8 +1102,10 @@ mod tests {
             previous = v;
         }
         for d in [0.0, 0.3, 1.0, 2.0, 3.0] {
-            assert_eq!(brisk_approach_cap(d, OFFSET_M),
-                Some((2.0_f64 * 3.0 * d).sqrt().max(BOX_CREEP_MPS)));
+            assert_eq!(
+                brisk_approach_cap(d, OFFSET_M),
+                Some((2.0_f64 * 3.0 * d).sqrt().max(BOX_CREEP_MPS))
+            );
         }
         let at_turn = brisk_approach_cap(BAY_LENGTH_M, OFFSET_M).unwrap();
         assert!(at_turn > 8.5 && at_turn <= 8.8);
@@ -1103,13 +1132,21 @@ mod tests {
         assert_eq!(w(line + 10.0, p.box_t, 2.0), 1.0);
         assert_eq!(w(line + 10.0, p.lane_t, 56.0), 0.5);
         for d in [0.0, 0.3, 1.0, 2.0, 3.0] {
-            assert_eq!(brisk_approach_cap(d, p.box_t - p.lane_t), sprint_service_cap(d));
+            assert_eq!(
+                brisk_approach_cap(d, p.box_t - p.lane_t),
+                sprint_service_cap(d)
+            );
         }
     }
 
     #[test]
     fn brisk_departure_only_lifts_the_local_plateau_after_release_motion() {
-        let a = BayAim { lane_t: 15.0, offset: 5.0, d: -2.0, leaving: true };
+        let a = BayAim {
+            lane_t: 15.0,
+            offset: 5.0,
+            d: -2.0,
+            leaving: true,
+        };
         assert_eq!(brisk_bay_departure_cap(8.0, a, 20.0, 0.0), 8.0);
         let a = BayAim { d: -10.0, ..a };
         assert!(brisk_bay_departure_cap(8.0, a, 17.5, 0.0) > 30.0 / 3.6);
@@ -1178,11 +1215,23 @@ mod tests {
         let t = bypass_target_t(&car(10.0, 14.6, 0.0), 15.0, 3.5, 20.0, 2.5, 1.0, true);
         assert!((t - 12.5).abs() < 1e-12);
         // Section 17.1: that clamped side leaves 0.1 m between the bodies, so the other side.
-        assert_eq!(bypass_side(&car(10.0, 14.6, 0.0), 15.0, 3.5, 20.0, 2.5, 1.0), Some(false));
-        assert_eq!(bypass_side(&car(10.0, 15.0, 0.0), 15.0, 3.5, 20.0, 2.5, 1.0), Some(true));
-        assert_eq!(bypass_side(&car(10.0, 12.0, 0.0), 15.0, 3.5, 20.0, 2.5, 1.0), Some(false));
+        assert_eq!(
+            bypass_side(&car(10.0, 14.6, 0.0), 15.0, 3.5, 20.0, 2.5, 1.0),
+            Some(false)
+        );
+        assert_eq!(
+            bypass_side(&car(10.0, 15.0, 0.0), 15.0, 3.5, 20.0, 2.5, 1.0),
+            Some(true)
+        );
+        assert_eq!(
+            bypass_side(&car(10.0, 12.0, 0.0), 15.0, 3.5, 20.0, 2.5, 1.0),
+            Some(false)
+        );
         // No room either side: no bypass.
-        assert_eq!(bypass_side(&car(10.0, 14.6, 0.0), 15.0, 1.5, 15.5, 1.0, 1.0), None);
+        assert_eq!(
+            bypass_side(&car(10.0, 14.6, 0.0), 15.0, 1.5, 15.5, 1.0, 1.0),
+            None
+        );
     }
 
     #[test]
@@ -1196,7 +1245,10 @@ mod tests {
         // Ahead past the alongside range, on the far side, or none: the lane.
         let far = car(2.5 + c.half_length + BYPASS_CLEAR_M + 0.1, 14.6, 3.0);
         assert_eq!(way_back_t(12.5, 15.0, Some(&far), 2.5, 1.0), 15.0);
-        assert_eq!(way_back_t(12.5, 15.0, Some(&car(0.0, 10.0, 3.0)), 2.5, 1.0), 15.0);
+        assert_eq!(
+            way_back_t(12.5, 15.0, Some(&car(0.0, 10.0, 3.0)), 2.5, 1.0),
+            15.0
+        );
         assert_eq!(way_back_t(12.5, 15.0, None, 2.5, 1.0), 15.0);
         // Already nearer than that: holds its own t.
         assert_eq!(way_back_t(13.5, 15.0, Some(&c), 2.5, 1.0), 13.5);
@@ -1442,16 +1494,22 @@ mod tests {
         assert_eq!(
             m.path_clears(&car(6.4, 19.86, 0.0), path_t + 1.0, size),
             None
-        );        // Section 17.1: the car's own deviation toward the parked car counts. The nearest
-        // parked car that the path clears is not cleared from 0.4 m off the path toward it,
-        // and still is from 0.4 m off it the other way.
+        ); // Section 17.1: the car's own deviation toward the parked car counts. The nearest
+           // parked car that the path clears is not cleared from 0.4 m off the path toward it,
+           // and still is from 0.4 m off it the other way.
         let ds = 15.0 - d_past;
         let edge = (0..400)
             .map(|k| 17.0 + 0.01 * f64::from(k))
             .find(|&ct| m.path_clears(&car(ds, ct, 0.0), path_t, size) == Some(true))
             .expect("some t clears");
-        assert_eq!(m.path_clears(&car(ds, edge, 0.0), path_t + 0.4, size), Some(false));
-        assert_eq!(m.path_clears(&car(ds, edge, 0.0), path_t - 0.4, size), Some(true));
+        assert_eq!(
+            m.path_clears(&car(ds, edge, 0.0), path_t + 0.4, size),
+            Some(false)
+        );
+        assert_eq!(
+            m.path_clears(&car(ds, edge, 0.0), path_t - 0.4, size),
+            Some(true)
+        );
     }
 
     #[test]
@@ -1485,11 +1543,15 @@ mod tests {
         // Holding under the call.
         let mut m = machine();
         m.update(Some(&i), &t, (p.s, p.t, p.speed, 0.0));
-        assert!(m.give_way(std::iter::once(behind), &t, tr, &p, None).is_some());
+        assert!(m
+            .give_way(std::iter::once(behind), &t, tr, &p, None)
+            .is_some());
         // The call ends: it goes on.
         m.update(None, &t, (p.s, p.t, p.speed, 0.0));
         assert!(m.give_way_after_call());
-        assert!(m.give_way(std::iter::once(behind), &t, tr, &p, None).is_some());
+        assert!(m
+            .give_way(std::iter::once(behind), &t, tr, &p, None)
+            .is_some());
         // Clear: it ends, and does not come back.
         m.update(None, &t, (p.s, p.t, p.speed, 0.0));
         assert!(m.give_way(std::iter::empty(), &t, tr, &p, None).is_none());
@@ -1512,7 +1574,11 @@ mod tests {
     }
 
     /// A car 6.9 m ahead on the track, and the driver wide of it, at `s`.
-    fn wide_of_a_car_ahead(t: &Track, s: f64, room: f64) -> (Trajectory, PerceivedSelf, PerceivedCar) {
+    fn wide_of_a_car_ahead(
+        t: &Track,
+        s: f64,
+        room: f64,
+    ) -> (Trajectory, PerceivedSelf, PerceivedCar) {
         let w = t.frame_at(s).width_left;
         let tr = Trajectory::linear_for_test(t, 2.0, (w - room) / s);
         let mut p = PerceivedSelf::zeroed();
@@ -1533,7 +1599,11 @@ mod tests {
         // Section 18: the line comes nearer the white line ahead, so the offset is the least
         // room over 6 s of road (`GIVE_WAY_ROOM_REACH_S`), below the 2 m here.
         let least = path_least_room(&t, &tr, p.s, p.speed * GIVE_WAY_ROOM_REACH_S);
-        assert!(least < 2.0 && (g.offset - least).abs() < 1e-9, "offset {}", g.offset);
+        assert!(
+            least < 2.0 && (g.offset - least).abs() < 1e-9,
+            "offset {}",
+            g.offset
+        );
         assert_eq!(g.cap, Some(47.0));
         // After the call as well: it stays held, and the conflict's end still ends it.
         m.update(None, &t, (p.s, p.t, p.speed, 0.0));
@@ -1541,7 +1611,9 @@ mod tests {
         assert!(m.give_way(std::iter::once(c), &t, &tr, &p, None).is_some());
         assert!(m.give_way_after_call());
         let clear = car(8.1, c.t, 52.0);
-        assert!(m.give_way(std::iter::once(clear), &t, &tr, &p, None).is_none());
+        assert!(m
+            .give_way(std::iter::once(clear), &t, &tr, &p, None)
+            .is_none());
         assert!(!m.give_way_after_call());
     }
 
@@ -1582,14 +1654,22 @@ mod tests {
             m.last_give_way_offset = 2.0;
             m.give_way(std::iter::once(c), &t, &tr, &p, check)
         };
-        let room = (t.frame_at(p.s).width_left - tr.t_at(p.s))
-            .min(path_least_room(&t, &tr, p.s, p.speed * GIVE_WAY_ROOM_REACH_S));
+        let room = (t.frame_at(p.s).width_left - tr.t_at(p.s)).min(path_least_room(
+            &t,
+            &tr,
+            p.s,
+            p.speed * GIVE_WAY_ROOM_REACH_S,
+        ));
         assert!(room > 0.5, "room {room}");
         // alongside on the return side, 2.5 m away
         let g = held(car(0.0, w - 2.5, 50.0), half).expect("alongside holds");
         // fix 2: at least side by side with it (0.6 m between the bodies), and a lift for it
         let floor = (w - 2.5) + 1.0 + 1.0 + 0.6 - tr.t_at(p.s);
-        assert!((g.offset - room.clamp(0.0, 2.0).max(floor)).abs() < 1e-12, "offset {}", g.offset);
+        assert!(
+            (g.offset - room.clamp(0.0, 2.0).max(floor)).abs() < 1e-12,
+            "offset {}",
+            g.offset
+        );
         assert_eq!(g.cap, Some(45.0));
         // 20 m behind, closing at 8 m/s
         assert!(held(car(-20.0, w - 2.5, 58.0), half).is_some());
@@ -1636,7 +1716,14 @@ mod tests {
         p.t = 15.0;
         for _ in 0..300 {
             m.update(Some(&i), t, (p.s, p.t, p.speed, 0.0));
-            m.bypass(std::iter::once(car(14.0, 15.0, 0.0)), t, Some(&i), &p, 2.36, 1.0);
+            m.bypass(
+                std::iter::once(car(14.0, 15.0, 0.0)),
+                t,
+                Some(&i),
+                &p,
+                2.36,
+                1.0,
+            );
         }
         assert_eq!(m.bypass_id(), Some(1));
         (m, p, i)
@@ -1686,11 +1773,16 @@ mod tests {
         p.s = 121.0;
         m.update(Some(&i), &t, (p.s, p.t, p.speed, 0.0));
         let c = car(14.0, 15.0, 0.0);
-        assert!(m.bypass(std::iter::once(c), &t, Some(&i), &p, 2.36, 1.0).is_some());
+        assert!(m
+            .bypass(std::iter::once(c), &t, Some(&i), &p, 2.36, 1.0)
+            .is_some());
         assert_eq!(m.bypass_id(), Some(c.id));
         // Passed there: the latch ends, and no way back to the lane follows it.
         let past = car(-7.0, 15.0, 0.0);
-        assert_eq!(m.bypass(std::iter::once(past), &t, Some(&i), &p, 2.36, 1.0), None);
+        assert_eq!(
+            m.bypass(std::iter::once(past), &t, Some(&i), &p, 2.36, 1.0),
+            None
+        );
         assert_eq!(m.bypass_id(), None);
         // On the way back to the lane.
         let (mut m, mut p, i) = latched_in_leave(&t, 100.0);
@@ -1700,7 +1792,10 @@ mod tests {
         assert_eq!(b.unwrap().target_t, Some(15.0));
         p.s = 121.0;
         m.update(Some(&i), &t, (p.s, p.t, p.speed, 0.0));
-        assert_eq!(m.bypass(std::iter::once(past), &t, Some(&i), &p, 2.36, 1.0), None);
+        assert_eq!(
+            m.bypass(std::iter::once(past), &t, Some(&i), &p, 2.36, 1.0),
+            None
+        );
     }
 
     #[test]
@@ -1722,7 +1817,10 @@ mod tests {
         p.s = 121.0;
         m.update(Some(&i), &t, (p.s, p.t, p.speed, 0.0));
         let alongside = car(1.0, 15.0, 5.0);
-        assert_eq!(m.bypass(std::iter::once(alongside), &t, Some(&i), &p, 2.36, 1.0), None);
+        assert_eq!(
+            m.bypass(std::iter::once(alongside), &t, Some(&i), &p, 2.36, 1.0),
+            None
+        );
         assert_eq!(m.bypass_id(), None);
     }
 

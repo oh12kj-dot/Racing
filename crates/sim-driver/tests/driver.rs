@@ -898,7 +898,11 @@ fn t_drv_lateral_command_is_bitwise_head_at_or_below_45() {
             let yaw = (-frame.tangent.z).datan2(frame.tangent.x) + 0.03 * (0.011 * phase).dsin();
             let v = line.speed.v_at(s).min(44.0);
             let vs = if i % 7 == 0 {
-                synthetic_state(yaw, 0.15 * (0.05 * phase).dsin(), 0.2 * (0.03 * phase).dsin())
+                synthetic_state(
+                    yaw,
+                    0.15 * (0.05 * phase).dsin(),
+                    0.2 * (0.03 * phase).dsin(),
+                )
             } else {
                 synthetic_state_v(yaw, v)
             };

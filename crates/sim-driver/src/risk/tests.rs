@@ -285,9 +285,17 @@ fn the_dive_scale_plans_beyond_the_deliverable_decel_and_none_is_bitwise() {
         .map(|k| k as f64 * 5.0)
         .find(|&s| bound(s, None) < fx.profile.v_at(s) - 3.0)
         .expect("a station where the look-ahead binds");
-    let (plain, d100, d115, d130) = (bound(s, None), bound(s, Some(1.00)), bound(s, Some(1.15)), bound(s, Some(1.30)));
+    let (plain, d100, d115, d130) = (
+        bound(s, None),
+        bound(s, Some(1.00)),
+        bound(s, Some(1.15)),
+        bound(s, Some(1.30)),
+    );
     assert_eq!(plain.to_bits(), bound(s, None).to_bits());
-    assert!(d100 >= plain, "the deliverable at skill 1.0 reaches at least the balanced plan: {d100} {plain}");
+    assert!(
+        d100 >= plain,
+        "the deliverable at skill 1.0 reaches at least the balanced plan: {d100} {plain}"
+    );
     assert!(d115 > d100 && d130 > d115, "{d100} {d115} {d130}");
     assert!(d130 <= fx.profile.v_at(s), "v_cap is untouched");
 }

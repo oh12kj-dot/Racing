@@ -135,7 +135,15 @@ impl Look {
 
     fn record(&mut self, kind: u8, i: &LookInput<'_>, opponent: u32, offset: f64, d_brake: f64) {
         if self.counters.events.len() < EVENTS_MAX {
-            self.counters.events.push(LookEvent { kind, tick: i.tick, opponent, s: i.s, v: i.v, offset, d_brake });
+            self.counters.events.push(LookEvent {
+                kind,
+                tick: i.tick,
+                opponent,
+                s: i.s,
+                v: i.v,
+                offset,
+                d_brake,
+            });
         }
     }
 
@@ -150,21 +158,39 @@ impl Look {
         if let Some(mut a) = self.active {
             a.travelled += v * i.dt;
             let still = i.pressure_opponent == Some(a.opponent);
-            let unsafe_tactical = self.mode == GT3_TACTICAL_MODE
-                && !Self::tactical_clear(i, s, a.opponent, a.offset);
+            let unsafe_tactical =
+                self.mode == GT3_TACTICAL_MODE && !Self::tactical_clear(i, s, a.opponent, a.offset);
             if i.blocked || !still || unsafe_tactical {
                 self.active = None;
                 self.counters.released_early += 1;
-                self.record(2, i, a.opponent, a.offset, track.signed_delta_s(s, a.brake_s));
+                self.record(
+                    2,
+                    i,
+                    a.opponent,
+                    a.offset,
+                    track.signed_delta_s(s, a.brake_s),
+                );
                 return None;
             }
             if track.signed_delta_s(s, a.s_ret) <= 0.0 {
                 self.active = None;
                 self.counters.returned += 1;
-                self.record(1, i, a.opponent, a.offset, track.signed_delta_s(s, a.brake_s));
+                self.record(
+                    1,
+                    i,
+                    a.opponent,
+                    a.offset,
+                    track.signed_delta_s(s, a.brake_s),
+                );
                 if a.travelled < a.l_out {
                     self.counters.late_return += 1;
-                    self.record(3, i, a.opponent, a.offset, track.signed_delta_s(s, a.brake_s));
+                    self.record(
+                        3,
+                        i,
+                        a.opponent,
+                        a.offset,
+                        track.signed_delta_s(s, a.brake_s),
+                    );
                 }
                 return None;
             }
@@ -180,11 +206,15 @@ impl Look {
             return None;
         };
         let (_, own_hw) = projected_half_extents(i.ego_half_length, i.ego_half_width, 0.0);
-        let leader = i.cars.iter().find(|c| c.id == opp && c.ds > 0.0).filter(|c| {
-            let gap = c.ds - c.half_length - i.ego_half_length;
-            let (_, c_hw) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
-            gap <= TOW_GAP_S * v && (c.t - i.t).abs() < own_hw + c_hw + IN_PATH_SLACK_M
-        });
+        let leader = i
+            .cars
+            .iter()
+            .find(|c| c.id == opp && c.ds > 0.0)
+            .filter(|c| {
+                let gap = c.ds - c.half_length - i.ego_half_length;
+                let (_, c_hw) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+                gap <= TOW_GAP_S * v && (c.t - i.t).abs() < own_hw + c_hw + IN_PATH_SLACK_M
+            });
         if leader.is_none() {
             self.wake_ticks = 0;
             self.counters.refused[3] += 1;
@@ -281,7 +311,13 @@ impl Look {
         Some(target)
     }
 
-    fn tactical_step(&mut self, i: &LookInput<'_>, s: f64, v: f64, leader: &PerceivedCar) -> Option<f64> {
+    fn tactical_step(
+        &mut self,
+        i: &LookInput<'_>,
+        s: f64,
+        v: f64,
+        leader: &PerceivedCar,
+    ) -> Option<f64> {
         if self.tactical_done
             || f64::from(self.wake_ticks) * i.dt < TACTICAL_WAKE_S
             // Preserve a closing run for the attack state machine. Moving
@@ -309,8 +345,10 @@ impl Look {
             {
                 continue;
             }
-            let l_out = offset_transition_length(target - q_e, anticipated_v, i.reaction_time, i.envelope);
-            let l_back = offset_transition_length(target, anticipated_v, i.reaction_time, i.envelope);
+            let l_out =
+                offset_transition_length(target - q_e, anticipated_v, i.reaction_time, i.envelope);
+            let l_back =
+                offset_transition_length(target, anticipated_v, i.reaction_time, i.envelope);
             let d_ret = l_out + anticipated_v * TACTICAL_HOLD_S;
             let d_finish = d_ret + l_back;
             if d_finish + anticipated_v * (T_SETUP_S + 0.5) + leader.ds + 5.0 > d_brake
@@ -356,7 +394,8 @@ impl Look {
         let hi = current.max(target).max(0.0) + i.ego_half_width + 0.6;
         let mut leader_clear = false;
         for car in i.cars {
-            let (half_length, half_width) = projected_half_extents(car.half_length, car.half_width, car.yaw_rel);
+            let (half_length, half_width) =
+                projected_half_extents(car.half_length, car.half_width, car.yaw_rel);
             if car.id == opponent {
                 let gap = car.ds - half_length - i.ego_half_length;
                 let closing = (i.v - car.s_dot).max(0.0);
@@ -393,51 +432,126 @@ mod tests {
                 .join("../../assets/tracks/aoyama_ring.track.json"),
         )
         .unwrap();
-        let params = VehicleParams::from_json_str(include_str!("../../../assets/vehicles/gt_proto_a.spec.json")).unwrap();
+        let params = VehicleParams::from_json_str(include_str!(
+            "../../../assets/vehicles/gt_proto_a.spec.json"
+        ))
+        .unwrap();
         let corridor = Corridor::from_track(&track, 2.0, 0.5 * params.dimensions.width, 0.20);
         let trajectory = Trajectory::reference(&corridor, &track, 2.0);
         let envelope = PerformanceEnvelope::from_params(&params);
         let profile = SpeedProfile::generate(&trajectory, &track, &envelope, 2.0);
         let leader = PerceivedCar {
-            id: 1, ds: 13.0, t: 0.0, s_dot: 20.0, t_dot: 0.0, yaw_rel: 0.0,
-            half_length: 2.0, half_width: 0.9,
+            id: 1,
+            ds: 13.0,
+            t: 0.0,
+            s_dot: 20.0,
+            t_dot: 0.0,
+            yaw_rel: 0.0,
+            half_length: 2.0,
+            half_width: 0.9,
         };
-        let mut cars = [leader, PerceivedCar { id: 2, ds: -12.0, ..leader }];
-        let step = |look: &mut Look, s, cars: &[PerceivedCar]| look.step(&LookInput {
-            tick: 0, track: &track, trajectory: &trajectory, corridor: &corridor, profile: &profile,
-            s, t: trajectory.t_at(s), v: 20.0, dt: 0.05, ego_half_length: 2.0, ego_half_width: 0.9,
-            overtaking_skill: 0.5, reaction_time: 0.25, envelope: &envelope, pressure_opponent: Some(1),
-            blocked: false, cars, apex_end: false,
-        });
-        let mut look = Look { mode: GT3_TACTICAL_MODE, wake_ticks: 120, wake_opp: Some(1), ..Look::default() };
+        let mut cars = [
+            leader,
+            PerceivedCar {
+                id: 2,
+                ds: -12.0,
+                ..leader
+            },
+        ];
+        let step = |look: &mut Look, s, cars: &[PerceivedCar]| {
+            look.step(&LookInput {
+                tick: 0,
+                track: &track,
+                trajectory: &trajectory,
+                corridor: &corridor,
+                profile: &profile,
+                s,
+                t: trajectory.t_at(s),
+                v: 20.0,
+                dt: 0.05,
+                ego_half_length: 2.0,
+                ego_half_width: 0.9,
+                overtaking_skill: 0.5,
+                reaction_time: 0.25,
+                envelope: &envelope,
+                pressure_opponent: Some(1),
+                blocked: false,
+                cars,
+                apex_end: false,
+            })
+        };
+        let mut look = Look {
+            mode: GT3_TACTICAL_MODE,
+            wake_ticks: 120,
+            wake_opp: Some(1),
+            ..Look::default()
+        };
         let s = (0..(track.length() / 5.0) as usize)
             .map(|k| 5.0 * k as f64)
             .find(|&s| {
                 let mut probe = look.clone();
-                let leader = PerceivedCar { t: trajectory.t_at(track.wrap_s(s + 13.0)), ..leader };
+                let leader = PerceivedCar {
+                    t: trajectory.t_at(track.wrap_s(s + 13.0)),
+                    ..leader
+                };
                 step(&mut probe, s, &[leader]).is_some()
             })
             .expect("a straight long enough for a tactical look");
         cars[0].t = trajectory.t_at(track.wrap_s(s + cars[0].ds));
         cars[1].t = trajectory.t_at(track.wrap_s(s + cars[1].ds));
         let rear = PerceivedCar {
-            ds: -35.0, t: trajectory.t_at(track.wrap_s(s - 35.0)), ..cars[1]
+            ds: -35.0,
+            t: trajectory.t_at(track.wrap_s(s - 35.0)),
+            ..cars[1]
         };
         assert!(step(&mut look.clone(), s, &[cars[0], rear]).is_some());
-        assert_eq!(step(&mut look.clone(), s, &[cars[0], PerceivedCar {
-            s_dot: 24.0, ..rear
-        }]), None);
-        assert_eq!(step(&mut look.clone(), s, &[cars[0], PerceivedCar {
-            s_dot: 25.0, ..rear
-        }]), None);
+        assert_eq!(
+            step(
+                &mut look.clone(),
+                s,
+                &[
+                    cars[0],
+                    PerceivedCar {
+                        s_dot: 24.0,
+                        ..rear
+                    }
+                ]
+            ),
+            None
+        );
+        assert_eq!(
+            step(
+                &mut look.clone(),
+                s,
+                &[
+                    cars[0],
+                    PerceivedCar {
+                        s_dot: 25.0,
+                        ..rear
+                    }
+                ]
+            ),
+            None
+        );
         let mut early = look.clone();
-        assert_eq!(step(&mut look.clone(), s, &[PerceivedCar {
-            s_dot: 19.5, ..cars[0]
-        }]), None);
+        assert_eq!(
+            step(
+                &mut look.clone(),
+                s,
+                &[PerceivedCar {
+                    s_dot: 19.5,
+                    ..cars[0]
+                }]
+            ),
+            None
+        );
         early.wake_ticks = 118;
         assert_eq!(step(&mut early, s, &cars[..1]), None);
         assert_eq!(step(&mut look, s, &cars), None);
-        assert_eq!(step(&mut look, s, &cars[..1]).unwrap().abs(), TACTICAL_OFFSET_M);
+        assert_eq!(
+            step(&mut look, s, &cars[..1]).unwrap().abs(),
+            TACTICAL_OFFSET_M
+        );
         assert_eq!(step(&mut look, s, &cars), None);
         assert_eq!(look.counters.released_early, 1);
         assert_eq!(step(&mut look, s, &cars[..1]), None);

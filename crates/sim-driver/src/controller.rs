@@ -16,13 +16,13 @@
 //! - 逆操舵は滑りと逆符号（`beta` + すなわちオーバーステア気味 → road angle は右=負）。
 //! - 出力 [`ControlInput::steer`] は **+ が右** なので `steer = -delta_road / max_steer_angle`。
 
-use sim_math::DetMath;
 use crate::lateral_control::{LateralGains, SingleTrack, SENSE_DELAY_TICKS};
 use crate::model::{DriverModel, DriverState};
 use crate::perception::PerceivedSelf;
 use crate::planner::Plan;
 use crate::SIM_DT;
 use sim_line::{HandlingMap, PerformanceEnvelope, Trajectory};
+use sim_math::DetMath;
 use sim_math::{approach_exponential, clamp, lerp, move_towards, saturate, smoothstep, Rng, Vec3};
 use sim_track::Track;
 use sim_vehicle::{AeroWake, ControlInput, VehicleParams, AIR_DENSITY};
@@ -312,7 +312,9 @@ fn bounded_tracking_slope(
     velocity_heading: f64,
     speed: f64,
 ) -> f64 {
-    let Some((right, left)) = here else { return slope };
+    let Some((right, left)) = here else {
+        return slope;
+    };
     if slope.abs() < 1.0e-6 {
         return slope;
     }
@@ -375,14 +377,21 @@ impl Controller {
             idle_rpm: car.engine.idle_rpm,
             preview_mps: if measured { 1.8 } else { 2.4 },
             clutch_bite: 0.23,
-            road: measured.then_some(RoadTach { rpm: car.engine.idle_rpm, spin: 0.0 }),
+            road: measured.then_some(RoadTach {
+                rpm: car.engine.idle_rpm,
+                spin: 0.0,
+            }),
         });
     }
 
     pub(crate) fn observe_grid(&mut self, state: &sim_vehicle::VehicleState) {
         if let Some(tach) = self.start.as_mut().and_then(|s| s.road.as_mut()) {
             tach.rpm = state.engine_rpm;
-            tach.spin = state.wheels.iter().map(|wheel| wheel.slip_ratio).fold(0.0, f64::max);
+            tach.spin = state
+                .wheels
+                .iter()
+                .map(|wheel| wheel.slip_ratio)
+                .fold(0.0, f64::max);
         }
     }
 
@@ -495,7 +504,16 @@ impl Controller {
         own_aero_wake: AeroWake,
     ) -> ControlInput {
         self.update_with_bounds(
-            plan, perceived, stabilise, trajectory, track, state, rng, own_aero_wake, None, false,
+            plan,
+            perceived,
+            stabilise,
+            trajectory,
+            track,
+            state,
+            rng,
+            own_aero_wake,
+            None,
+            false,
         )
     }
 
@@ -557,7 +575,8 @@ impl Controller {
                 // tangent farther out than the rack can follow inside paint.
                 let slope = if let (true, Some((lo, hi))) = (protect_aim, tracking_bounds) {
                     let path_t = trajectory.t_at(stabilise.s) + po.lateral.dt(track, stabilise.s);
-                    let travel = stabilise.speed.max(1.0) * self.lateral_response_s(stabilise.speed);
+                    let travel =
+                        stabilise.speed.max(1.0) * self.lateral_response_s(stabilise.speed);
                     held_tangent(slope, (lo, hi), path_t, stabilise.t, travel)
                 } else {
                     slope
@@ -671,7 +690,11 @@ impl Controller {
                     m.sideslip(v_s, v_s * v_s * k.abs()) * k.signum()
                 }
             };
-            let e_psi = clamp(he_stab - beta_ss, -STATE_CLAMP_EPSI_RAD, STATE_CLAMP_EPSI_RAD);
+            let e_psi = clamp(
+                he_stab - beta_ss,
+                -STATE_CLAMP_EPSI_RAD,
+                STATE_CLAMP_EPSI_RAD,
+            );
             let e_y_dot = clamp(
                 stabilise.speed * (he_stab - stabilise.sideslip),
                 -STATE_CLAMP_EYD_MPS,
@@ -686,7 +709,8 @@ impl Controller {
                 self.x5_hist[SENSE_DELAY_TICKS],
             ];
             let delta_fb = self.lateral.at(v_s).feedback(&x_meas, &self.u_hist);
-            let delta_new = delta_ff + delta_fb
+            let delta_new = delta_ff
+                + delta_fb
                 + match &self.handling {
                     None => 0.0,
                     Some(_) => self.yaw_disturbance_steer(stabilise, delta_ff, v_s),
@@ -736,7 +760,11 @@ impl Controller {
         // ================= 縦方向 =================
         // Overtaking realistic R1 (ownership on): the stabilisation-path speed (0.08 s) in the
         // speed loop; the preview speed lags by `reaction_time` and overshot every safety braking.
-        let v_fb = if plan.fast_speed { stabilise.speed } else { perceived.speed };
+        let v_fb = if plan.fast_speed {
+            stabilise.speed
+        } else {
+            perceived.speed
+        };
         let e = plan.v_target - v_fb;
         // デッドバンド + ヒステリシス。
         self.long_mode = match self.long_mode {
@@ -766,41 +794,67 @@ impl Controller {
         // During a growing slide the tyres are already generating yaw
         // beyond the path demand. Reserve for the larger lateral load
         // before asking the friction ellipse for braking authority.
-        let brake_curvature = if self.yaw_brake_reserve && stabilise.speed > 15.0 && beta.abs() > 0.075 {
-            kappa_path.abs().max(stabilise.yaw_rate.abs() / stabilise.speed)
-        } else {
-            kappa_path
-        };
-        let brake_cap = self.tyre_brake_pedal_cap(stabilise.speed, brake_curvature, 1.0, own_aero_wake);
+        let brake_curvature =
+            if self.yaw_brake_reserve && stabilise.speed > 15.0 && beta.abs() > 0.075 {
+                kappa_path
+                    .abs()
+                    .max(stabilise.yaw_rate.abs() / stabilise.speed)
+            } else {
+                kappa_path
+            };
+        let brake_cap =
+            self.tyre_brake_pedal_cap(stabilise.speed, brake_curvature, 1.0, own_aero_wake);
         let before = brake_raw;
         brake_raw = brake_raw.min(brake_cap);
-        record(P::TyreBrakeLimit, before, brake_raw, &mut pedal_sources.brake);
+        record(
+            P::TyreBrakeLimit,
+            before,
+            brake_raw,
+            &mut pedal_sources.brake,
+        );
         let before = brake_raw;
 
         // トレイルブレーキング（§6）。下手なドライバーは進入で残せない。
         brake_raw *= trail_brake_factor(kappa_path, self.braking_skill);
         brake_raw = saturate(brake_raw + state.mistake_brake_bias);
-        record(P::TrailOrMistake, before, brake_raw, &mut pedal_sources.brake);
+        record(
+            P::TrailOrMistake,
+            before,
+            brake_raw,
+            &mut pedal_sources.brake,
+        );
 
         // 安全上限 `v_S` を超えているときの制動フィードフォワード（ADR-0011 監査 N1）。
         // 比例則（`K_BRAKE·e / BRAKE_SCALE_MS`）は小さな速度誤差では `a_b` を出さないので、
         // 安全距離の保証（`a_b` で止まれる）が成り立たない。`a_b` を出すペダル開度
         // （ペダルは制動トルクに線形）を下限とする。上限は従来どおりタイヤ限界キャップ。
         // `None`（`v <= v_S`、単独走行は常にこちら）では何も変えない。
-        let safe_ff = plan.safe_brake_decel.filter(|_| !plan.fast_speed || stabilise.speed > plan.safe_v);
+        let safe_ff = plan
+            .safe_brake_decel
+            .filter(|_| !plan.fast_speed || stabilise.speed > plan.safe_v);
         if let Some(a_b) = safe_ff {
             let a_full = self.envelope.max_brake_decel;
             if a_full > 1.0e-6 {
                 let before = brake_raw;
                 brake_raw = brake_raw.max(saturate(a_b / a_full).min(brake_cap));
-                record(P::SafetyFeedForward, before, brake_raw, &mut pedal_sources.brake);
+                record(
+                    P::SafetyFeedForward,
+                    before,
+                    brake_raw,
+                    &mut pedal_sources.brake,
+                );
             }
         }
 
         // スライド中のスロットル絞り。
         let before = throttle_raw;
         throttle_raw = throttle_raw.min(throttle_slide_cap);
-        record(P::SlideThrottleLimit, before, throttle_raw, &mut pedal_sources.throttle);
+        record(
+            P::SlideThrottleLimit,
+            before,
+            throttle_raw,
+            &mut pedal_sources.throttle,
+        );
 
         // トラクション制限フィードフォワード（PDC-3・Architect 承認 2026-09-09）。
         // フルスロットル要求がリアタイヤのグリップ円（縦方向の残り）を超えるときだけ
@@ -819,7 +873,12 @@ impl Controller {
             stabilise.yaw_rate,
             1.0 - TRACTION_SAVE * self.tyre_save,
         ));
-        record(P::TractionLimit, before, throttle_raw, &mut pedal_sources.throttle);
+        record(
+            P::TractionLimit,
+            before,
+            throttle_raw,
+            &mut pedal_sources.throttle,
+        );
 
         // ★構造的保証: ペダルもレート制限を通す。
         let pedal_rate = lerp(3.0, 8.0, self.precision); // [1/s]
@@ -857,7 +916,10 @@ impl Controller {
         );
         let clutch = if speed < LAUNCH_SPEED_MS && self.current_gear == 1 {
             // 半クラッチ発進: バイト点から始めて LAUNCH_SPEED_MS で全接続へ閉じる。
-            let bite = self.start.as_ref().map_or(LAUNCH_CLUTCH_BITE, |s| s.clutch_bite);
+            let bite = self
+                .start
+                .as_ref()
+                .map_or(LAUNCH_CLUTCH_BITE, |s| s.clutch_bite);
             bite * (1.0 - saturate(speed / LAUNCH_SPEED_MS)) * (1.0 - stall_release)
         } else {
             0.0
@@ -885,9 +947,8 @@ impl Controller {
         let v = v_s.max(5.0);
         let (beta, r) = (-stabilise.sideslip, stabilise.yaw_rate);
         let delta = self.x5_hist[SENSE_DELAY_TICKS] + delta_ff;
-        let model = (m.a * cf * (delta - beta - m.a * r / v)
-            - m.b * cr * (-beta + m.b * r / v))
-            / m.iz;
+        let model =
+            (m.a * cf * (delta - beta - m.a * r / v) - m.b * cr * (-beta + m.b * r / v)) / m.iz;
         let d = ((r - self.yaw_prev) / SIM_DT - model).clamp(-3.0, 3.0);
         self.yaw_prev = r;
         self.yaw_dist += (d - self.yaw_dist) * (SIM_DT / TRACK_DIST_TAU_S);
@@ -958,11 +1019,17 @@ impl Controller {
     /// Cover every intermediate map knot as well as the interpolated upper
     /// endpoint so an RPM increase across a torque hump stays conservative.
     fn drive_torque_bound(&self, speed: f64) -> f64 {
-        let Some(start) = &self.start else { return self.peak_drive_torque };
-        let rpm = self.est_rpm(1, speed + start.preview_mps).max(start.idle_rpm);
+        let Some(start) = &self.start else {
+            return self.peak_drive_torque;
+        };
+        let rpm = self
+            .est_rpm(1, speed + start.preview_mps)
+            .max(start.idle_rpm);
         let rpm = start.road.map_or(rpm, |tach| rpm.max(tach.rpm));
         let at_rpm = sim_vehicle::powertrain::torque_at_rpm(&start.torque_curve, rpm);
-        let reachable = start.torque_curve.iter()
+        let reachable = start
+            .torque_curve
+            .iter()
             .filter(|pt| pt[0] <= rpm)
             .map(|pt| pt[1])
             .fold(at_rpm, f64::max);
@@ -992,18 +1059,30 @@ impl Controller {
         // A straight launch can spend part of the 20% cornering reserve.
         // Taper from 0.80 * 1.16 = 0.928 down to 0.80, and immediately
         // withdraw up to half the demand as measured wheelspin rises.
-        let (scale, cut) = self.start.as_ref().and_then(|start| {
-            let tach = start.road?;
-            let w = start.road_weight(v);
-            Some((1.0 + w * (1.16 - 1.0), 1.0 - 0.5 * smoothstep(0.06, 0.20, tach.spin) * w))
-        }).unwrap_or((1.0, 1.0));
-        let long_avail = self.envelope.driven_axles_long_force(v, 0.0, mu_s * scale, a_lat) * cut;
+        let (scale, cut) = self
+            .start
+            .as_ref()
+            .and_then(|start| {
+                let tach = start.road?;
+                let w = start.road_weight(v);
+                Some((
+                    1.0 + w * (1.16 - 1.0),
+                    1.0 - 0.5 * smoothstep(0.06, 0.20, tach.spin) * w,
+                ))
+            })
+            .unwrap_or((1.0, 1.0));
+        let long_avail = self
+            .envelope
+            .driven_axles_long_force(v, 0.0, mu_s * scale, a_lat)
+            * cut;
 
         // 現在ギアでフルスロットルが要求する駆動力（ピークトルクで保守的に）。
         let gi = (self.current_gear.max(1) as usize - 1).min(self.gear_ratios.len() - 1);
-        let drive_full =
-            self.drive_torque_bound(v) * self.gear_ratios[gi] * self.final_drive * self.driveline_eff
-                / self.tyre_radius.max(1e-3);
+        let drive_full = self.drive_torque_bound(v)
+            * self.gear_ratios[gi]
+            * self.final_drive
+            * self.driveline_eff
+            / self.tyre_radius.max(1e-3);
 
         if drive_full > long_avail && drive_full > 1.0 {
             saturate(long_avail / drive_full)
@@ -1156,7 +1235,10 @@ fn countersteer_gain(beta: f64, beta_lead: f64, beta_lim: f64, r_err: f64, speed
     lerp(
         K_COUNTERSTEER,
         K_COUNTERSTEER_DIVERGING,
-        slip_weight * divergence_weight * speed_weight * smoothstep(0.0, BETA_BLEND_RAD, beta.abs()),
+        slip_weight
+            * divergence_weight
+            * speed_weight
+            * smoothstep(0.0, BETA_BLEND_RAD, beta.abs()),
     )
 }
 
@@ -1168,13 +1250,18 @@ mod countersteer_tests {
     fn near_edge_outward_slope_is_reduced_only_by_the_projected_excess() {
         let bounds = Some((-5.0, 5.0));
         for d in [-1.0, 1.0] {
-            let cap = |s, t, heading| bounded_tracking_slope(s * d, bounds, t * d, heading * d, 30.0);
+            let cap =
+                |s, t, heading| bounded_tracking_slope(s * d, bounds, t * d, heading * d, 30.0);
             assert_eq!(cap(0.16, 2.0, 0.10), 0.16 * d, "room to settle");
             assert_eq!(cap(-0.16, 5.4, 0.10), -0.16 * d, "inward recovery");
             assert_eq!(cap(0.16, 5.4, -0.10), 0.16 * d, "already moving inboard");
             let correction = d * cap(0.16, 5.0, 0.10);
             assert!(correction > 0.08 && correction < 0.12);
-            assert_eq!(cap(0.02, 5.6, 0.10), 0.0, "never reverse the requested heading");
+            assert_eq!(
+                cap(0.02, 5.6, 0.10),
+                0.0,
+                "never reverse the requested heading"
+            );
         }
         assert_eq!(bounded_tracking_slope(0.2, None, 9.0, 0.5, 30.0), 0.2);
     }
@@ -1224,9 +1311,8 @@ mod countersteer_tests {
         for beta_lim in [0.096, 0.12, 0.144] {
             let start = COUNTERSTEER_BOOST_START_RAD.max(beta_lim + BETA_BLEND_RAD);
             for sign in [-1.0, 1.0] {
-                let gain = |slip| {
-                    countersteer_gain(sign * 0.13, sign * slip, beta_lim, sign * 0.1, 45.0)
-                };
+                let gain =
+                    |slip| countersteer_gain(sign * 0.13, sign * slip, beta_lim, sign * 0.1, 45.0);
                 assert_eq!(gain(start), K_COUNTERSTEER);
                 assert_eq!(gain(0.20), K_COUNTERSTEER_DIVERGING);
                 let middle = gain((start + 0.20) * 0.5);
@@ -1244,7 +1330,10 @@ mod countersteer_tests {
         assert_eq!(gain(-0.2, 45.0), K_COUNTERSTEER);
         assert_eq!(gain(0.0, 45.0), K_COUNTERSTEER);
         assert!((gain(0.05, 45.0) - 1.25).abs() < 1e-12);
-        assert_eq!(countersteer_gain(0.0, 0.22, 0.12, 2.0, 45.0), K_COUNTERSTEER);
+        assert_eq!(
+            countersteer_gain(0.0, 0.22, 0.12, 2.0, 45.0),
+            K_COUNTERSTEER
+        );
     }
 }
 
@@ -1256,12 +1345,14 @@ mod traction_cap_tests {
     fn formula_grid_uses_reachable_torque_once_and_never_rearms_on_a_downshift() {
         let car = VehicleParams::from_json_str(include_str!(
             "../../../assets/vehicles/formula_x.spec.json"
-        )).unwrap();
+        ))
+        .unwrap();
         let mut c = Controller::new(&DriverModel::balanced(), &car);
         let default_limit = c.traction_throttle_cap(0.0, 0.0, 0.0, 1.0);
         assert_eq!(c.drive_torque_bound(0.0), c.peak_drive_torque);
         c.prepare_grid(&car, false);
-        let idle = sim_vehicle::powertrain::torque_at_rpm(&car.engine.torque_curve, car.engine.idle_rpm);
+        let idle =
+            sim_vehicle::powertrain::torque_at_rpm(&car.engine.torque_curve, car.engine.idle_rpm);
         assert_eq!(c.drive_torque_bound(0.0), idle);
         assert!(c.traction_throttle_cap(0.0, 0.0, 0.0, 1.0) > default_limit);
         for v in 0..50 {
@@ -1281,12 +1372,15 @@ mod traction_cap_tests {
     fn measured_launch_obeys_tachometer_and_fades_to_ordinary_peak() {
         let car = VehicleParams::from_json_str(include_str!(
             "../../../assets/vehicles/gt_proto_a.spec.json"
-        )).unwrap();
+        ))
+        .unwrap();
         let mut c = Controller::new(&DriverModel::balanced(), &car);
         c.prepare_grid(&car, true);
         let idle = c.drive_torque_bound(0.0);
         let mut state = sim_vehicle::Vehicle::new(car.clone(), sim_math::Vec3::ZERO, 0.0)
-            .unwrap().state().clone();
+            .unwrap()
+            .state()
+            .clone();
         state.engine_rpm = car.engine.limiter_rpm;
         c.observe_grid(&state);
         assert_eq!(c.drive_torque_bound(0.0), c.peak_drive_torque);

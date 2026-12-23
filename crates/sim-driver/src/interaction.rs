@@ -215,8 +215,11 @@ impl Interaction {
     /// Only retain the normal pedal request; this does not alter any limit.
     pub(crate) fn closing_before_response(&self, lead: Lead, speed: f64, decel: f64) -> bool {
         let closing = speed - lead.speed;
-        if self.v_safe_car != Some(lead.id) || lead.speed <= 0.0 || lead.gap <= 0.0
-            || closing <= PREDICT_CLOSURE_MIN_MPS || decel <= LOOK_REF_DECEL_MPS2
+        if self.v_safe_car != Some(lead.id)
+            || lead.speed <= 0.0
+            || lead.gap <= 0.0
+            || closing <= PREDICT_CLOSURE_MIN_MPS
+            || decel <= LOOK_REF_DECEL_MPS2
         {
             return false;
         }
@@ -409,8 +412,7 @@ impl PathCtx<'_> {
         let imminent = self.bumper_gap(c)
             <= T_OVERLAP_NOW_S * (self.ego_speed - c.s_dot).max(PREDICT_CLOSURE_MIN_MPS);
         let dt_now = (c.t - self.ego_t).abs();
-        let overlapping =
-            (imminent && dt_now < reach) || dt_now < self.ego_half_width + hw_c;
+        let overlapping = (imminent && dt_now < reach) || dt_now < self.ego_half_width + hw_c;
         (predicted, overlapping)
     }
 
@@ -418,8 +420,12 @@ impl PathCtx<'_> {
     // Check the swept route at its current station too, for safety only.
     fn braking_on_route(&self, c: &PerceivedCar, decel: f64, tau: f64) -> bool {
         let closing = self.ego_speed - c.s_dot;
-        if self.release_predicted == Some(c.id) || closing < 3.0 || decel < 8.0
-            || c.s_dot <= 0.0 || c.ds <= 0.0 || c.ds > self.ego_speed * tau
+        if self.release_predicted == Some(c.id)
+            || closing < 3.0
+            || decel < 8.0
+            || c.s_dot <= 0.0
+            || c.ds <= 0.0
+            || c.ds > self.ego_speed * tau
         {
             return false;
         }
@@ -805,59 +811,90 @@ fn paired_compression_bound(
     candidates: &[PerceivedCar],
     ego_yaw: f64,
 ) -> Option<f64> {
-    use crate::predictive::{expected_bound_xc, lead_trajectory_braking, D_PRED_M,
-        PREDICT_STEP_S, PREDICT_STEPS, T_KEEP_BRAKING_S};
+    use crate::predictive::{
+        expected_bound_xc, lead_trajectory_braking, D_PRED_M, PREDICT_STEPS, PREDICT_STEP_S,
+        T_KEEP_BRAKING_S,
+    };
     let response = tau.max(0.45);
     let hl_hw = |c: &PerceivedCar| projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
-    let (nl,nw) = hl_hw(peer);
+    let (nl, nw) = hl_hw(peer);
     let (_, ew) = projected_half_extents(ctx.ego_half_length, ctx.ego_half_width, ego_yaw);
     let padding = SIDE_CLEARANCE_M * 0.5;
-    if peer.s_dot <= 0.0 || v <= peer.s_dot || !(gap > 0.0 && gap < v * response)
+    if peer.s_dot <= 0.0
+        || v <= peer.s_dot
+        || !(gap > 0.0 && gap < v * response)
         || ctx.release_predicted == Some(peer.id)
         || (peer.t - ctx.ego_t).abs() >= ew + nw - padding
         || (peer.t + peer.t_dot * response - ctx.predicted_ego_t(v * response)).abs()
             >= ew + nw - padding
-    { return None; }
+    {
+        return None;
+    }
 
     // All positions, velocities, and model braking estimates are from
     // this ego's single fresh view. Lateral clearances are independent
     // of the nearest-vehicle name selected for the driver display.
-    let upstream_brake = candidates.iter().filter_map(|far| {
-        if far.ds <= peer.ds || !(far.s_dot > 0.0 && far.s_dot < peer.s_dot)
-            || pred.model.is_anomalous(far.id)
-        { return None; }
-        let (fl,fw) = hl_hw(far);
-        let side = far.t - peer.t;
-        let later = side + (far.t_dot - peer.t_dot) * response;
-        if side.abs().max(later.abs()) >= nw + fw - padding { return None; }
-        let mid = ctx.ego_s + (peer.ds + far.ds) * 0.5;
-        let geometry = 1.0 - centreline_curvature(ctx.track,mid) * (peer.t + far.t) * 0.5;
-        let headway = (far.ds - peer.ds) * geometry - nl - fl;
-        let decel = pred.model.decel(far.id).clamp(0.0,a_brake);
-        let end = headway - (peer.s_dot - far.s_dot) * response
-            - 0.5 * decel * response * response;
-        (headway > 0.0 && end < D_PRED_M).then_some(decel)
-    }).max_by(f64::total_cmp)?;
+    let upstream_brake = candidates
+        .iter()
+        .filter_map(|far| {
+            if far.ds <= peer.ds
+                || !(far.s_dot > 0.0 && far.s_dot < peer.s_dot)
+                || pred.model.is_anomalous(far.id)
+            {
+                return None;
+            }
+            let (fl, fw) = hl_hw(far);
+            let side = far.t - peer.t;
+            let later = side + (far.t_dot - peer.t_dot) * response;
+            if side.abs().max(later.abs()) >= nw + fw - padding {
+                return None;
+            }
+            let mid = ctx.ego_s + (peer.ds + far.ds) * 0.5;
+            let geometry = 1.0 - centreline_curvature(ctx.track, mid) * (peer.t + far.t) * 0.5;
+            let headway = (far.ds - peer.ds) * geometry - nl - fl;
+            let decel = pred.model.decel(far.id).clamp(0.0, a_brake);
+            let end =
+                headway - (peer.s_dot - far.s_dot) * response - 0.5 * decel * response * response;
+            (headway > 0.0 && end < D_PRED_M).then_some(decel)
+        })
+        .max_by(f64::total_cmp)?;
     let measured = pred.model.decel(peer.id);
-    let actual = measured.clamp(0.0,a_brake);
+    let actual = measured.clamp(0.0, a_brake);
     let response_decel = actual.max(upstream_brake.min(LOOK_REF_DECEL_MPS2));
     let mode = LeadMode::Mirror { k_b: pair.k_b };
     let start = ctx.track.wrap_s(ctx.ego_s + corrected.ds);
-    let stock = lead_trajectory_braking(pred,ctx.track,start,peer.s_dot,
-        pred.model.pace(peer.id),mode,measured);
+    let stock = lead_trajectory_braking(
+        pred,
+        ctx.track,
+        start,
+        peer.s_dot,
+        pred.model.pace(peer.id),
+        mode,
+        measured,
+    );
     let mut constrained = stock;
     let mut s = 0.0;
     for k in 0..PREDICT_STEPS {
         let t = k as f64 * PREDICT_STEP_S;
         s += (peer.s_dot - actual * t.min(response) - response_decel * (t - response).max(0.0))
-            .max(0.0) * PREDICT_STEP_S;
-        constrained[k+1] = if t < T_KEEP_BRAKING_S {
-            stock[k+1].min(s)
+            .max(0.0)
+            * PREDICT_STEP_S;
+        constrained[k + 1] = if t < T_KEEP_BRAKING_S {
+            stock[k + 1].min(s)
         } else {
-            constrained[k] + (stock[k+1] - stock[k]).max(0.0)
+            constrained[k] + (stock[k + 1] - stock[k]).max(0.0)
         };
     }
-    Some(expected_bound_xc(pred,ctx.track,ctx.ego_s,&constrained,gap,a_brake,tau,pair.d_pair))
+    Some(expected_bound_xc(
+        pred,
+        ctx.track,
+        ctx.ego_s,
+        &constrained,
+        gap,
+        a_brake,
+        tau,
+        pair.d_pair,
+    ))
 }
 
 /// [`assess_with`] with the following-gap corrections `fix` of the safety bound ([`GapFix`]).
@@ -883,7 +920,9 @@ pub(crate) fn assess_with_fix(
     let mut cars = cars;
     let paired_traffic: Vec<_> = if fix.paired_compression && pair.is_some() {
         cars.by_ref().collect()
-    } else { Vec::new() };
+    } else {
+        Vec::new()
+    };
     for c in paired_traffic.iter().copied().chain(cars) {
         if let (Some(req), Some(p)) = (conflict, pred) {
             // The latched opponent of an armed committed pass, in path or not. A car that is
@@ -913,7 +952,9 @@ pub(crate) fn assess_with_fix(
             continue;
         }
         let (in_path, overlapping) = ctx.relation(&c);
-        let braking_on_route = !in_path && !overlapping && fix.geom_ego_yaw.is_some()
+        let braking_on_route = !in_path
+            && !overlapping
+            && fix.geom_ego_yaw.is_some()
             && pred.is_some_and(|p| ctx.braking_on_route(&c, p.model.decel(c.id), tau));
         let gap = ctx.bumper_gap(&c);
         let (c_b, gap_b) = fix.apply(ctx, &c, v, gap);
@@ -921,17 +962,21 @@ pub(crate) fn assess_with_fix(
         // clear lane, although the two occupied envelopes are about to meet
         // while a slower car is still braking. Retain a short safety-only
         // bound; do not turn a genuinely parallel pass into a following lead.
-        let road_closure = fix.road_grid && fix.geom_ego_yaw.is_some_and(|ego_yaw| {
-            let closing = v - c.s_dot;
-            let (_, ew) = projected_half_extents(ctx.ego_half_length, ctx.ego_half_width, ego_yaw);
-            let (_, cw) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
-            let reach = ew + cw + IN_PATH_MARGIN_M;
-            let dt = (gap_b.max(0.) / closing.max(1.)).min(0.35);
-            let near = c.t - ctx.ego_t;
-            let moved = c.t + c.t_dot * dt - ctx.predicted_ego_t(c.ds.min(v * dt));
-            closing > 3.0 && gap_b < closing * 0.73
-                && near.abs() < reach && moved.abs() < reach + 0.08
-        });
+        let road_closure = fix.road_grid
+            && fix.geom_ego_yaw.is_some_and(|ego_yaw| {
+                let closing = v - c.s_dot;
+                let (_, ew) =
+                    projected_half_extents(ctx.ego_half_length, ctx.ego_half_width, ego_yaw);
+                let (_, cw) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+                let reach = ew + cw + IN_PATH_MARGIN_M;
+                let dt = (gap_b.max(0.) / closing.max(1.)).min(0.35);
+                let near = c.t - ctx.ego_t;
+                let moved = c.t + c.t_dot * dt - ctx.predicted_ego_t(c.ds.min(v * dt));
+                closing > 3.0
+                    && gap_b < closing * 0.73
+                    && near.abs() < reach
+                    && moved.abs() < reach + 0.08
+            });
         if !(in_path || overlapping || braking_on_route || road_closure) {
             continue;
         }
@@ -939,14 +984,33 @@ pub(crate) fn assess_with_fix(
             Some(p) if !p.model.is_anomalous(c.id) => {
                 let paired = pair.filter(|q| q.opp_id == c.id).map(|q| q.expect);
                 out.mirror_pair |= paired.is_some();
-                let bound = expected_bound(p, ctx.track, ctx.ego_s, &c_b, gap_b, a_brake, tau, paired);
+                let bound =
+                    expected_bound(p, ctx.track, ctx.ego_s, &c_b, gap_b, a_brake, tau, paired);
                 if fix.paired_compression && in_path && overlapping {
-                    if let (Some(pair),Some(yaw))=(paired,fix.geom_ego_yaw) {
-                        if let Some(cap)=paired_compression_bound(
-                            ctx,p,&c,&c_b,gap_b,v,a_brake,tau,pair,&paired_traffic,yaw,
-                        ) { bound.min(cap) } else { bound }
-                    } else { bound }
-                } else { bound }
+                    if let (Some(pair), Some(yaw)) = (paired, fix.geom_ego_yaw) {
+                        if let Some(cap) = paired_compression_bound(
+                            ctx,
+                            p,
+                            &c,
+                            &c_b,
+                            gap_b,
+                            v,
+                            a_brake,
+                            tau,
+                            pair,
+                            &paired_traffic,
+                            yaw,
+                        ) {
+                            bound.min(cap)
+                        } else {
+                            bound
+                        }
+                    } else {
+                        bound
+                    }
+                } else {
+                    bound
+                }
             }
             _ => {
                 out.worst_case.insert(c.id);
@@ -956,15 +1020,26 @@ pub(crate) fn assess_with_fix(
         // An in-path leader can brake on the very same swept route.
         // For a production car within one second and actually closing,
         // retain the braking bound too. Never apply it to a parallel pass.
-        let compression = fix.road_grid && fix.geom_ego_yaw.is_some()
-            && in_path && ctx.release_predicted != Some(c.id)
-            && c.s_dot > 0.0 && v - c.s_dot > 1.0 && gap_b > 0.0
+        let compression = fix.road_grid
+            && fix.geom_ego_yaw.is_some()
+            && in_path
+            && ctx.release_predicted != Some(c.id)
+            && c.s_dot > 0.0
+            && v - c.s_dot > 1.0
+            && gap_b > 0.0
             && gap_b < v * crate::predictive::T_KEEP_BRAKING_S
             && (ctx.predicted_ego_t(c.ds) - c.t).abs() < ctx.ego_half_width + c.half_width
-            && pred.is_some_and(|p| p.model.decel(c.id) > crate::predictive::OWN_BRAKING_DECEL_MPS2);
+            && pred
+                .is_some_and(|p| p.model.decel(c.id) > crate::predictive::OWN_BRAKING_DECEL_MPS2);
         let bound = if road_closure {
             let decel = pred.map_or(0., |p| p.model.decel(c.id)).clamp(0.0, 7.0);
-            bound.min(safe_speed((c.s_dot - decel * 0.32).max(0.), gap_b, v, a_brake, tau))
+            bound.min(safe_speed(
+                (c.s_dot - decel * 0.32).max(0.),
+                gap_b,
+                v,
+                a_brake,
+                tau,
+            ))
         } else if braking_on_route || compression {
             bound.min(safe_speed(c.s_dot, gap_b, v, a_brake, tau))
         } else {
@@ -1016,7 +1091,12 @@ mod tests {
         // Aligned approach, SI units. The selected lead is braking hard
         // while the free profile and expected safe speed still allow pace.
         let mut i = Interaction::none(17.26, 0.35);
-        let lead = Lead { id: 4, gap: 35.66, ds: 40.51, speed: 61.05 };
+        let lead = Lead {
+            id: 4,
+            gap: 35.66,
+            ds: 40.51,
+            speed: 61.05,
+        };
         i.v_safe_car = Some(lead.id);
         i.v_safe = 71.20;
         let speed = 63.88;
@@ -1041,12 +1121,21 @@ mod tests {
     #[test]
     fn ordinary_lifts_stay_soft_unless_a_braking_lead_uses_up_the_gap() {
         let i = Interaction::none(8.5, 0.35);
-        let lead = Lead { id: 4, gap: 6.0, ds: 10.5, speed: 28.0 };
+        let lead = Lead {
+            id: 4,
+            gap: 6.0,
+            ds: 10.5,
+            speed: 28.0,
+        };
         assert!(i.coast_exhausts_gap(lead, 34.0, 7.0));
         assert!(!i.coast_exhausts_gap(Lead { gap: 30.0, ..lead }, 34.0, 7.0));
         assert!(!i.coast_exhausts_gap(lead, 27.0, 7.0));
         assert!(!i.coast_exhausts_gap(lead, 34.0, 0.0));
-        let stopped = Lead { speed: 0.0, gap: D0_M + 8.0, ..lead };
+        let stopped = Lead {
+            speed: 0.0,
+            gap: D0_M + 8.0,
+            ..lead
+        };
         assert!(i.coast_exhausts_gap(stopped, 10.0, 7.0));
         assert!(!Interaction::none(8.5, 0.0).coast_exhausts_gap(stopped, 10.0, 7.0));
     }
@@ -1358,10 +1447,7 @@ mod tests {
         assert_eq!(out.lead, None);
         // The same plan without the offset flag converges slowly and is not exact:
         // here the ego starts on the car's line and 1e9 m of convergence keeps it there.
-        let ctx = PathCtx {
-            ego_t: 0.0,
-            ..ctx
-        };
+        let ctx = PathCtx { ego_t: 0.0, ..ctx };
         let out = assess(std::iter::once(c), 40.0, 8.0, 8.0, 0.4, &ctx);
         assert!(out.lead.is_some());
     }
@@ -1397,23 +1483,51 @@ mod tests {
         let c = car(1, 20.0, 1.5, 30.0);
         let gap = ctx.bumper_gap(&c);
         let (c0, g0) = GapFix::OFF.apply(&ctx, &c, 40.0, gap);
-        assert_eq!((c0.ds.to_bits(), g0.to_bits()), (c.ds.to_bits(), gap.to_bits()));
+        assert_eq!(
+            (c0.ds.to_bits(), g0.to_bits()),
+            (c.ds.to_bits(), gap.to_bits())
+        );
         // Closing at 10 m/s over 0.2 s: 2 m nearer.
-        let dr = GapFix { road_grid: false, paired_compression: false, delay_s: Some(0.2), geom_ego_yaw: None };
+        let dr = GapFix {
+            road_grid: false,
+            paired_compression: false,
+            delay_s: Some(0.2),
+            geom_ego_yaw: None,
+        };
         let (c1, g1) = dr.apply(&ctx, &c, 40.0, gap);
-        assert!((c1.ds - 18.0).abs() < 1e-12 && (g1 - (gap - 2.0)).abs() < 1e-12, "{c1:?} {g1}");
+        assert!(
+            (c1.ds - 18.0).abs() < 1e-12 && (g1 - (gap - 2.0)).abs() < 1e-12,
+            "{c1:?} {g1}"
+        );
         // Geometry: the formula, and a yawed ego takes more of the gap.
-        let geom = |psi: f64| GapFix { road_grid: false, paired_compression: false, delay_s: None, geom_ego_yaw: Some(psi) }.apply(&ctx, &c, 40.0, gap).1;
+        let geom = |psi: f64| {
+            GapFix {
+                road_grid: false,
+                paired_compression: false,
+                delay_s: None,
+                geom_ego_yaw: Some(psi),
+            }
+            .apply(&ctx, &c, 40.0, gap)
+            .1
+        };
         let kappa = centreline_curvature(&track, 1000.0 + 10.0);
         let want = 20.0 * (1.0 - kappa * 0.75) - EGO_HL - 2.4;
         assert!((geom(0.0) - want).abs() < 1e-9, "{} {want}", geom(0.0));
         assert!(geom(0.1) < geom(0.0));
         // Both: the delay-corrected ds goes into the geometry.
-        let both = GapFix { road_grid: false, paired_compression: false, delay_s: Some(0.2), geom_ego_yaw: Some(0.0) };
+        let both = GapFix {
+            road_grid: false,
+            paired_compression: false,
+            delay_s: Some(0.2),
+            geom_ego_yaw: Some(0.0),
+        };
         let (c2, g2) = both.apply(&ctx, &c, 40.0, gap);
         let kappa2 = centreline_curvature(&track, 1000.0 + 9.0);
         assert!((c2.ds - 18.0).abs() < 1e-12);
-        assert!((g2 - (18.0 * (1.0 - kappa2 * 0.75) - EGO_HL - 2.4)).abs() < 1e-9, "{g2}");
+        assert!(
+            (g2 - (18.0 * (1.0 - kappa2 * 0.75) - EGO_HL - 2.4)).abs() < 1e-9,
+            "{g2}"
+        );
     }
 
     /// The heading-change curvature is left positive like the track's own signed curvature, and
@@ -1434,7 +1548,10 @@ mod tests {
             s += 10.0;
         }
         eprintln!("curvature sign {agree}/{total}, within 20 % {close}/{total}");
-        assert!(total > 10 && agree == total && close * 10 >= total * 9, "{agree} {close}/{total}");
+        assert!(
+            total > 10 && agree == total && close * 10 >= total * 9,
+            "{agree} {close}/{total}"
+        );
     }
 
     /// Ruling 2026-10-28: on the path the prediction is the path value, bitwise.
@@ -1743,7 +1860,11 @@ mod tests {
             release_predicted: None,
         };
         let slower = car(1, 20.0, -4.0, 30.0);
-        assert_eq!(ctx.relation(&slower), (true, false), "in path where the ego meets it");
+        assert_eq!(
+            ctx.relation(&slower),
+            (true, false),
+            "in path where the ego meets it"
+        );
         let out = assess(std::iter::once(slower), 50.0, 8.0, 8.0, 0.4, &ctx);
         assert_eq!(out.lead.map(|l| l.id), Some(1));
         // Negative: a car 4.5 m left is clear there too.
@@ -1800,7 +1921,11 @@ mod tests {
             t_dot: -0.1 * 30.0,
             ..car(2, 30.0, 0.0, 30.0)
         };
-        assert_eq!(ctx.relation(&keeping), (false, false), "a car keeping its offset");
+        assert_eq!(
+            ctx.relation(&keeping),
+            (false, false),
+            "a car keeping its offset"
+        );
         // Its prediction is the line 4 m left at the meeting station, to rounding.
         let t_c = ctx.predicted_car_t(&keeping, 1.5, 75.0);
         assert!((t_c - (swing(1075.0) + 4.0)).abs() < 1e-9, "{t_c}");
@@ -1814,7 +1939,10 @@ mod tests {
             ..car(3, 30.0, -2.0, 30.0)
         };
         let old = drifting.t + predicted_drift(&drifting, 50.0);
-        assert_eq!(straight.predicted_car_t(&drifting, 1.5, 75.0).to_bits(), old.to_bits());
+        assert_eq!(
+            straight.predicted_car_t(&drifting, 1.5, 75.0).to_bits(),
+            old.to_bits()
+        );
     }
 
     /// Phase 6C strategy section 17.1 (6B T10, tick 102842): a slower car 26 m ahead that
@@ -1836,7 +1964,11 @@ mod tests {
             release_predicted: None,
         };
         let ahead = car(1, 26.0, -2.5, 30.0);
-        assert_eq!(ctx.relation(&ahead), (false, false), "clear where they meet");
+        assert_eq!(
+            ctx.relation(&ahead),
+            (false, false),
+            "clear where they meet"
+        );
         let near = car(2, 6.0, -2.5, 30.0);
         assert_eq!(ctx.relation(&near).1, true, "about to be reached");
     }
@@ -1869,7 +2001,10 @@ mod tests {
         };
         assert_eq!(ctx.relation(&ahead).1, true, "overlapping laterally now");
         let out = assess(std::iter::once(ahead), 40.0, 8.0, 8.0, 0.4, &ctx);
-        assert!(out.v_safe.is_finite(), "the car directly ahead bounds the speed");
+        assert!(
+            out.v_safe.is_finite(),
+            "the car directly ahead bounds the speed"
+        );
         assert_eq!(out.v_safe_car, Some(1));
         // 6B R2 tick 208100: both cars on a straight line at the hairpin entry, 0.3 m apart,
         // 21 m (centre) ahead, the line turning 4 m left over the next 60 m.
@@ -1885,7 +2020,11 @@ mod tests {
             t_dot: 0.9,
             ..car(2, 21.2, -6.64, 21.4)
         };
-        assert_eq!(r2.relation(&braking).1, true, "the hairpin case overlaps too");
+        assert_eq!(
+            r2.relation(&braking).1,
+            true,
+            "the hairpin case overlaps too"
+        );
         // The negative (T10's geometry, 2.1 m apart) is the section 17.1 test above.
     }
 
