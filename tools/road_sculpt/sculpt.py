@@ -282,9 +282,16 @@ def pocket(sk, out, lab, direction, depth, lip=.6, rim='paint', wall='black', fl
     quads(R[-1], f, P+d*(lip+taper)+D*depth, f, wall)
     if floor: emit_label(sk, out, lab, floor, D*depth)
 
+def flowing(pts, corner=50., step=1.5):
+    """Curve through hand-picked points; turns sharper than `corner` degrees stay corners."""
+    p = np.asarray(pts, float); e = np.diff(p, axis=0); e /= np.linalg.norm(e, axis=1)[:, None]
+    if len(p) < 4 or len(p) > 30: return p
+    c = np.r_[0, np.where((e[1:]*e[:-1]).sum(1) < np.cos(np.radians(corner)))[0]+1, len(p)-1]; out = [p[:1]]
+    for i, k in zip(c[:-1], c[1:]): q = p[i:k+1]; out.append(spline(q, max(2, int(np.linalg.norm(np.diff(q, axis=0), axis=1).sum()/step)))[1:])
+    return np.concatenate(out)
 def gap(sk, pts, view, ok, over=(0,)):
     """Insert a shut line now; open_gaps() widens it after all cuts."""
-    f, L = line_sd(pts, view); near = lambda P: ok(P) & f(P)[2] & (np.abs(f(P)[0]) < 4*sk.h)
+    f, L = line_sd(flowing(pts), view); near = lambda P: ok(P) & f(P)[2] & (np.abs(f(P)[0]) < 4*sk.h)
     sk.cut(lambda P: f(P)[0], near, tol=.12); sk.__dict__.setdefault('gaps', []).append((f, L, ok, over, view))
 def open_gaps(sk, out, w=.19, depth=.7, finish='gap'):
     for f, L, ok, over, view in sk.__dict__.get('gaps', []):
