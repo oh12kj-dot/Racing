@@ -110,7 +110,43 @@ struct FCrowdSet
     FBatch Batch[Finishes];
     TArray<UVenueCrowdAnimation::FMotion> Motions[Finishes];
     TArray<UVenueCrowdAnimation::FPerson> People;
+    bool bShadow=false;
 };
+
+// Splits the stand, terrace and bank crowd by where each person is, so that each cell is culled and posed
+// on its own. Vertices, triangles and motions are copied unchanged; only the person index is renumbered.
+void SplitCrowd(const FBatch* Batch,const TArray<UVenueCrowdAnimation::FMotion>* Motions,
+    const TArray<UVenueCrowdAnimation::FPerson>& People,double CellCm,TArray<FCrowdSet>& Sets)
+{
+    TMap<FIntPoint,int32> Cells;
+    TArray<int32> SetOf, IndexOf;
+    for (const UVenueCrowdAnimation::FPerson& Person : People)
+    {
+        const FIntPoint Cell=CellCm>0.0
+            ? FIntPoint(FMath::FloorToInt(Person.Hip.X/CellCm),FMath::FloorToInt(Person.Hip.Y/CellCm)) : FIntPoint(0,0);
+        int32* Set=Cells.Find(Cell);
+        if (!Set) { Set=&Cells.Add(Cell,Sets.AddDefaulted()); Sets[*Set].bShadow=true; }
+        SetOf.Add(*Set);
+        IndexOf.Add(Sets[*Set].People.Add(Person));
+    }
+    for (int32 I=0; I<Finishes; ++I)
+    {
+        const FBatch& From=Batch[I];
+        TArray<int32> Vertex;
+        Vertex.Init(INDEX_NONE,From.Vertices.Num());
+        for (int32 V=0; V<From.Vertices.Num(); ++V)
+        {
+            UVenueCrowdAnimation::FMotion Motion=Motions[I][V];
+            FCrowdSet& Set=Sets[SetOf[Motion.Person]];
+            Motion.Person=IndexOf[Motion.Person];
+            Vertex[V]=Set.Batch[I].Vertices.Add(From.Vertices[V]);
+            Set.Batch[I].Normals.Add(From.Normals[V]);
+            Set.Motions[I].Add(Motion);
+        }
+        for (const int32 V : From.Indices)
+            Sets[SetOf[Motions[I][V].Person]].Batch[I].Indices.Add(Vertex[V]);
+    }
+}
 
 struct FTracksideCrowdStats { int32 Zones=0, Standing=0, Seated=0, SkippedGround=0; };
 

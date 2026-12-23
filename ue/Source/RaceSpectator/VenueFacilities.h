@@ -23,7 +23,6 @@ struct FVenueFacilities
 private:
     TArray<TWeakObjectPtr<UMaterialInstanceDynamic>> LightMaterials;
     int32 LastRedCount = INDEX_NONE;
-    TWeakObjectPtr<UVenueCrowdAnimation> CrowdAnimation;
     TWeakObjectPtr<UVenuePaddockActivity> PaddockActivity;
     struct FTracksideCrowd
     {

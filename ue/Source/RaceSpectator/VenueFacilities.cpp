@@ -346,8 +346,7 @@ bool FVenueFacilities::RunSelfTest()
 void FVenueFacilities::UpdateCrowd(double PictureSeconds,const FVenueCrowdStimulus& Stimulus)
 {
     const double PoseSeconds=FVenueCrowdStimulus::PoseSeconds(PictureSeconds);
-    if (UVenueCrowdAnimation* Crowd = CrowdAnimation.Get()) Crowd->ApplyPictureTime(PoseSeconds,Stimulus);
-    // Trackside zones are posed only while on screen (and once after building): the pose is a pure function
+    // Crowd zones and cells are posed only while on screen (and once after building): the pose is a pure function
     // of the picture time and the recording, so a zone that comes back into view is posed for that time.
     for (FTracksideCrowd& Zone : TracksideCrowds)
     {
@@ -966,29 +965,13 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
         }
         Mesh->SetMaterial(Finishes,M);
     }
-    UVenueCrowdAnimation* Crowd=NewObject<UVenueCrowdAnimation>(Actor,TEXT("CrowdAnimation"));
-    CrowdAnimation=Crowd;
-    UVenueCrowdMesh* CrowdMesh=NewObject<UVenueCrowdMesh>(Actor,TEXT("Crowd"));
-    CrowdMesh->SetupAttachment(Mesh);
-    CrowdMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    Crowd->SetMesh(CrowdMesh);
-    Crowd->SetPeople(CrowdPeople);
-    for (int32 I=0; I<Finishes; ++I)
-    {
-        const FBatch& B=CrowdBatch[I];
-        if (B.Vertices.IsEmpty()) continue;
-        CrowdMesh->AddSection(I,B.Indices,B.Vertices,B.Normals);
-        UMaterialInstanceDynamic* M=UMaterialInstanceDynamic::Create(Master,CrowdMesh);
-        M->SetVectorParameterValue(TEXT("BaseColor"),Colors[I]);
-        M->SetScalarParameterValue(TEXT("Roughness"),0.88f);
-        M->SetScalarParameterValue(TEXT("Metallic"),0.0f);
-        CrowdMesh->SetMaterial(I,M);
-        Crowd->AddSection(I,B.Vertices,B.Normals,CrowdMotions[I]);
-    }
-    CrowdMesh->SetMotionBounds(Crowd->GetConservativeLocalBounds());
-    CrowdMesh->RegisterComponent();
-    Crowd->RegisterComponent();
-    // One mesh and animation per trackside zone, sharing the crowd materials.
+    // One mesh and animation per trackside zone and per cell of the stand, terrace and bank crowd, sharing
+    // the crowd materials. -SimAppNoCrowdSplit keeps the latter in one cell.
+    const int32 TracksideZones=CrowdSets.Num();
+    SplitCrowd(CrowdBatch,CrowdMotions,CrowdPeople,
+        FParse::Param(FCommandLine::Get(),TEXT("SimAppNoCrowdSplit")) ? 0.0 : 6000.0,CrowdSets);
+    UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP crowd split cells=%d people=%d"),
+        CrowdSets.Num()-TracksideZones,CrowdPeople.Num());
     TracksideCrowds.Reset();
     if (!CrowdSets.IsEmpty())
     {
@@ -1002,7 +985,7 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
             UVenueCrowdMesh* ZoneMesh=NewObject<UVenueCrowdMesh>(Actor,*FString::Printf(TEXT("TracksideCrowd%d"),Z));
             ZoneMesh->SetupAttachment(Mesh);
             ZoneMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-            ZoneMesh->SetCastShadow(false);
+            ZoneMesh->SetCastShadow(Set.bShadow);
             ZoneCrowd->SetMesh(ZoneMesh);
             ZoneCrowd->SetPeople(Set.People);
             for (int32 I=0; I<Finishes; ++I)
@@ -1084,7 +1067,7 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
     }
     UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP venue flags=%d"),FlagCloth.IsValid() ? FlagCount(*FlagCloth) : 0);
     UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP venue trackside crowd enabled=%d zones=%d standing=%d terrace_seated=%d skipped_ground=%d components=%d"),
-        bTracksideCrowd ? 1 : 0,CrowdStats.Zones,CrowdStats.Standing,CrowdStats.Seated,CrowdStats.SkippedGround,TracksideCrowds.Num());
+        bTracksideCrowd ? 1 : 0,CrowdStats.Zones,CrowdStats.Standing,CrowdStats.Seated,CrowdStats.SkippedGround,TracksideZones);
     // Staff working in the Aoyama paddock yard, which only the polished venue builds.
     if (bPolish && FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1
         && !FParse::Param(FCommandLine::Get(),TEXT("SimAppNoPaddockActivity")))
