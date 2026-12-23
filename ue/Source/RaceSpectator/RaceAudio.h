@@ -440,6 +440,10 @@ private:
     // Screen match revision 2: broadcast timing is counted in recording frames, not mixer samples, so it
     // does not depend on the frame rate. A clip the mixer has not finished yet makes the next one wait.
     int64 ClipEndFrame=-1;
+    // The same question for the venue PA, whose frames are read after the commentary has already run to the end of
+    // the picture's step: a line that starts later than Frame does not cover it. Team radio is not in the venue.
+    int64 CastFrom=-1, CastPrevEnd=-1;
+    bool CommentaryCovers(int64 Frame) const { return Speech==ESpeech::Broadcast && Frame<(Frame<CastFrom ? CastPrevEnd : ClipEndFrame); }
     bool Busy(int64 Frame) const { return Speech==ESpeech::Broadcast ? Frame<ClipEndFrame : Clip>=0; }
     const FCastClip* QueuedVoice=nullptr;
     int32 QueuedClip=INDEX_NONE, QueuedPriority=0;

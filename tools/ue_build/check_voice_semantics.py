@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import json
 import math
 import pathlib
 import re
@@ -610,17 +611,145 @@ def validate(data, mode, indices, *, require_story=False):
         heard[e["car"], e["direction"]] = e
 
 
+PA_LINE = re.compile(r'venue_pa tick=(-?\d+) cue=(\w+) wording=(\d+) car=(\d+) number=(\d+) late=(\d) seconds=([\d.]+) clips=(\d+) en="(.*?)" ja="(.*?)"')
+
+
+def read_venue_pa(trace, screens, manifest):
+    """The announcer's lines, the raw recording rows of -SimAppVenueScreenTrace (one frame a second) and the bank."""
+    lines = [dict(tick=int(m[1]), cue=m[2], wording=int(m[3]), car=int(m[4]), number=int(m[5]), late=int(m[6]),
+                  seconds=float(m[7]), clips=int(m[8]), en=m[9], ja=m[10])
+             for m in PA_LINE.finditer(trace.read_text(encoding="utf-8-sig"))]
+    frames = {}
+    for row in screens.read_text(encoding="utf-8-sig").splitlines():
+        f = row.split(",")
+        if f[0] == "raw":
+            frames.setdefault(int(f[2]), {})[int(f[3]) + 1] = dict(
+                position=int(f[4]), laps=int(f[5]), s=float(f[6]), run=int(f[8]), pit=int(f[9]))
+    return lines, frames, json.loads(manifest.read_text(encoding="utf-8"))["cues"]
+
+
+def crossings(frames, length):
+    """car -> [(frame of a line crossing, laps after it)], placed between the one-second rows by distance."""
+    out = collections.defaultdict(list)
+    ticks = sorted(frames)
+    for a, b in zip(ticks, ticks[1:]):
+        if b - a > 60:
+            continue
+        for car, now in frames[b].items():
+            was = frames[a].get(car)
+            if was and now["laps"] == was["laps"] + 1:
+                before, after = length - was["s"], now["s"]
+                out[car].append((a + (b - a) * before / max(before + after, 1e-6), now["laps"]))
+    return out
+
+
+def validate_venue_pa(lines, frames, bank, race_laps, length, *, require_all=True):
+    """Every fact the announcer states against the raw recording, plus spacing, wording rounds and captions."""
+    assert lines, "the announcer said nothing"
+    ticks = sorted(frames)
+    crossed = crossings(frames, length)
+    flag = min((t for rows in crossed.values() for t, laps in rows if laps == race_laps + 1), default=None)
+
+    def rows_near(tick, back=60, ahead=60):
+        return [frames[t] for t in ticks if tick - back <= t <= tick + ahead]
+
+    quiet, used, last = -10 ** 9, collections.defaultdict(set), {}
+    for e in lines:
+        where = (e["tick"], e["cue"], e["en"])
+        assert e["tick"] >= quiet, ("starts within a second of the line before", where)
+        quiet = e["tick"] + (e["seconds"] + 1.0) * 60 - 1
+        gap = {"lead_change": 20, "retired": 20, "fastest_lap": 60, "leader_pits": 60, "notice": 25}.get(e["cue"], 0)
+        assert e["tick"] - last.get(e["cue"], -10 ** 9) >= gap * 60, ("too soon after the same moment", where)
+        last[e["cue"]] = e["tick"]
+        # No wording repeats until the moment's wordings are used up.
+        wordings = bank[e["cue"]]
+        if len(used[e["cue"]]) >= len(wordings):
+            used[e["cue"]].clear()
+        assert e["wording"] not in used[e["cue"]], ("wording repeated", where)
+        used[e["cue"]].add(e["wording"])
+        # The caption is the sentence that is read: same bank row, all slots filled with the traced values.
+        row = wordings[e["wording"]]
+        slots = [p for p in row["parts"] if p.startswith("{")]
+        assert e["clips"] == len(row["parts"]) + sum({"{car}": 1, "{n}": 0}.get(p, 2 if e["number"] >= 600 else 1) for p in slots), where
+        pattern = lambda text: re.sub(r"\\\{(\w+)\\\}", lambda m: {"car": rf"(?:#{e['car']} .+|{e['car']}号車 .+)", "n": str(e["number"]),
+                                      "time": rf"(?:{e['number'] // 600}:{e['number'] // 10 % 60:02d}\.{e['number'] % 10}|{e['number'] // 600}分{e['number'] // 10 % 60:02d}秒{e['number'] % 10})"}[m[1]],
+                                      re.escape(text))
+        assert re.fullmatch(pattern(row["en"]), e["en"]) and re.fullmatch(pattern(row["ja"]), e["ja"]), ("caption", where)
+        cue, near = e["cue"], rows_near(e["tick"])
+        if cue.startswith("grid_"):
+            grid = frames[min(ticks)]
+            assert e["tick"] < 0, where
+            if "{n}" in row["en"]:
+                assert e["number"] == race_laps, where
+            if "{car}" in row["en"]:
+                assert grid[e["car"]]["position"] == (2 if "second" in row["en"] else 1), where
+            continue
+        assert near, ("no recorded row near", where)
+        leaders = {car for rows in near for car, c in rows.items() if c["position"] == 1}
+        if cue == "start":
+            assert 120 <= e["tick"] <= 120 + 10 * 60 and (row["late"] or e["tick"] <= 120 + 3 * 60 + 1), where
+        elif cue in ("laps_to_go", "final_lap"):
+            to_go = {race_laps - rows[car]["laps"] + 1 for rows in near for car in leaders if rows[car]["position"] == 1}
+            assert (1 if cue == "final_lap" else e["number"]) in to_go, where
+        elif cue == "lead_change":
+            assert e["car"] in leaders, where
+        elif cue == "retired":
+            assert any(rows[e["car"]]["run"] != 0 for rows in near), where
+        elif cue == "leader_pits":
+            assert any(rows[e["car"]]["pit"] != 0 for rows in rows_near(e["tick"], 9 * 60)), where
+        elif cue == "fastest_lap":
+            times = {}
+            for car, passes in crossed.items():
+                for (t0, _), (t1, laps) in zip(passes, passes[1:]):
+                    if laps >= 3 and t1 <= e["tick"] + 1:   # from the second lap on, as the game counts them
+                        times.setdefault(car, []).append((t1 - t0) / 60)
+            assert e["car"] in times, where
+            best = min(t for rows in times.values() for t in rows)
+            mine = min(times[e["car"]], key=lambda t: abs(t - e["number"] / 10))
+            assert abs(mine - e["number"] / 10) <= .15 and mine <= best + .1, (where, mine, best)
+        elif cue in ("winner", "second", "third"):
+            place = {"winner": 1, "second": 2, "third": 3}[cue]
+            assert flag is not None and e["tick"] >= flag - 1, where
+            order = sorted((next((t for t, laps in rows if t >= flag - 1), 10 ** 9), car) for car, rows in crossed.items())
+            laps_then = {car: max((laps for t, laps in rows), default=0) for car, rows in crossed.items()}
+            full = [car for _, car in order if laps_then[car] >= race_laps + 1]
+            assert full[place - 1] == e["car"], (where, full[:3])
+        elif cue in ("thanks", "notice"):
+            assert flag is not None and e["tick"] >= flag + (40 if cue == "thanks" else 70) * 60 - 1, where
+    said = collections.Counter(e["cue"] for e in lines)
+    if require_all:
+        for cue in ("start", "laps_to_go", "final_lap", "winner", "second", "third", "thanks"):
+            assert said[cue], ("never said", cue)
+    return dict(said)
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--baseline", nargs=2, type=pathlib.Path, metavar=("CAST", "RADIO"))
     cli.add_argument("--candidate", nargs=2, type=pathlib.Path, metavar=("CAST", "RADIO"))
     cli.add_argument("--radio", type=pathlib.Path, help="Check one full radio trace against the variety targets")
     cli.add_argument("--broadcast", type=pathlib.Path, help="Print the measurements of one full broadcast trace")
+    cli.add_argument("--venue-pa", nargs=2, type=pathlib.Path, metavar=("VOICE", "SCREENS"),
+                     help="Check the venue announcer: a voice trace and the -SimAppVenueScreenTrace of the same run")
+    cli.add_argument("--same-as", type=pathlib.Path, metavar="VOICE", help="With --venue-pa: a second run that must say the same at the same ticks")
+    cli.add_argument("--bank", type=pathlib.Path, default=ROOT / "build/venue-pa/pa-manifest.json")
+    cli.add_argument("--laps", type=int, default=5)
+    cli.add_argument("--length", type=float, default=4139.087, help="Lap length in metres")
     cli.add_argument("--self-test", action="store_true")
     cli.add_argument("--seconds", type=float, default=160)
     cli.add_argument("--require-story", action="store_true")
     args = cli.parse_args()
     indices = cue_indices()
+    if args.venue_pa:
+        lines, frames, bank = read_venue_pa(*args.venue_pa, args.bank)
+        for e in lines:
+            print(f"{e['tick'] / 60:8.1f} s  {e['cue']:<12} {e['en']}  /  {e['ja']}")
+        print("venue PA:", validate_venue_pa(lines, frames, bank, args.laps, args.length))
+        if args.same_as:
+            other = read_venue_pa(args.same_as, args.venue_pa[1], args.bank)[0]
+            assert lines == other, [(a, b) for a, b in zip(lines, other) if a != b][:3] or (len(lines), len(other))
+            print("the second run says the same at the same ticks")
+        return
     if args.self_test:
         self_test(indices)
         return
