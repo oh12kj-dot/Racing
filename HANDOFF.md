@@ -1,5 +1,14 @@
 > 監査（2026-12-21）で、git（origin/master = `abd3c6a0`）で確かめられる事実だけを〔監査 2026-12-21 注記〕として各行に追記した（元の記述は残す）。下記の配布・統合コミット（`9a3bfd92`・`f4e954eb`・`3c048e1f`・`c12fe7d2`・`7836f9c9`・`aa45073a`・`57a6010a`）と、ブランチ `fix/broadcast-improvements-d3`・`t3/isolate-spectator-render-load`・`claude/cleanup-20261213`・`claude/app1-g0` はすべて GitHub の master に含まれる。**現在のショートカット先と `dist/RaceSpectator/SOURCE_COMMIT.txt` の値は git からは分からないので KJPC で要確認。** 既知の失敗テストは [TODO.md の「既知の失敗」](TODO.md#既知の失敗テスト) に登録。〔KJPC 確認 2026-12-22: ショートカットは `dist\RaceSpectator\RaceSpectator.exe -SimAppVenueWalls`、確認時の配布版は `950e13a1`（その後 2026-12-23 に別セッションが `d55f487d` へ反映）。詳細は [KJPC-CHECK.md](docs/audit/2026-12-21/KJPC-CHECK.md)〕
 
+## GT3 5車種の実車化（2026-12-24、ブランチ `gt3-rebuild`、Ridge のみ完了・KJ の返事待ち）
+- 契約 `docs/car-references/gt3/measurements/DESIGN-CONTRACT.md`、測定と経過 `docs/car-references/gt3/measurements/ridge/`。master への統合・push・配布はしていない。master の `2f278404` も未取り込み。
+- Ridge（BMW M4 GT3 EVO）: 3方向の輪郭は合格。検証用写真は輪郭が合格、目印が不合格（中央値 0.69%／p90 1.33%、基準 0.6%／1.2%）。
+- `check_gt3_fidelity`・`check_gt3_surface`・`check_gt3_taillights` が Ridge で不合格（taillights は直す前は合格）。検査も基準も変えていない。扱いは KJ の判断待ち。
+- 表示名は `ue/Source/RaceSpectator/GT3Roster.h`。spec の name は凍結クレートが使うので変えない。
+- エンブレムと車名文字は画像がないため未作成（位置は notes.md）。
+- 落とし穴: UE の再取り込みは既にある材質を上書きしない。作り直した車の色は `tools/ue_python/finish_grid_materials.py` の `MODEL_COLORS` で書く。
+- 次: 返事のあと Flare→Crest→Mesa→Ion。5車種のあと、当たり判定の第2段（GT3・市販車・Formula。設計を KJ に見せてから。終わるまで配布しない）。
+
 ## 市販車13台の継ぎ目・ロゴ・灯火・スクリーンショット（2026-12-23、`7cb1ba7d`、デスクトップ版へ反映済み）
 
 - ブランチ `art/road-cayman-r8-gtr`。ユーザーの了承を得て master へ統合し、`dist/RaceSpectator` = `39a23a56` を反映（配布版でガレージ4台・Supra の尾灯・レース・F12 を確認）。その後、別セッションが会場更新を加えた `003f8227`（本変更を含む）へ更新。本変更前の版は `dist/RaceSpectator-rollback-fc3f147a-20261223-150850`。push は未実施。表示のみの変更で Rust は無変更（`cargo test` 未実行）。
