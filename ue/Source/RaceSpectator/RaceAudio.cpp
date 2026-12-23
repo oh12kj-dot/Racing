@@ -2454,7 +2454,10 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
         const int32 Pool=RaceRoster::PoolIndexOf(Car);
         const FCastClip* CallNum=CalloutNumbers.IsValidIndex(CalloutNumberAt(Car,Female)) ? &CalloutNumbers[CalloutNumberAt(Car,Female)] : nullptr;
         const FCastClip* CallSur=Pool>=0 && CalloutSurnames.IsValidIndex(CalloutSurnameAt(Pool,Female)) ? &CalloutSurnames[CalloutSurnameAt(Pool,Female)] : nullptr;
-        if(!PendingParts.bNoCallout && !(PendingParts.bNameInTurn && bLastCallNamed) && CallNum && CallSur && !CallNum->PCM.IsEmpty() && !CallSur->PCM.IsEmpty() &&
+        // Lines that describe the pair on screen do not open with a name right after a line that did.
+        const bool bPairLine=PendingParts.bNameInTurn || (bTopicScore && (Kind==ECall::CastPackBattle ||
+            Kind==ECall::CastLeadPressure || Kind==ECall::CastClosing || Kind==ECall::CastLeadClear));
+        if(!PendingParts.bNoCallout && !(bPairLine && bTopicScore && bLastCallNamed) && CallNum && CallSur && !CallNum->PCM.IsEmpty() && !CallSur->PCM.IsEmpty() &&
             Frame-BroadcastLastName[Car]>=(PendingParts.bForceCallout ? (IsUrgentClass(Kind) || !bTopicScore ? 25 : 45) : 75)*SimFrameHz)
         {
             // Broadcasters say the name, not "Car seven": the surname alone, never the number (it stays in the
