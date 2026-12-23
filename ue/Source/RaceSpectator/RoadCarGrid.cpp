@@ -1,4 +1,5 @@
 #include "RoadCarGrid.h"
+#include "SimAppOptions.h"
 #include "RoadSportRoster.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/CommandLine.h"
@@ -3153,7 +3154,8 @@ namespace RoadArt
     const FSculptBody* Sculpted(int32 Family)
     {
         return Family==RoadFamily::Zr1?&RoadSculptData::Zr1:Family==RoadFamily::Camaro?&RoadSculptData::Camaro:
-            Family==RoadFamily::Gr86?&RoadSculptData::Gr86:nullptr;
+            Family==RoadFamily::Gr86?&RoadSculptData::Gr86:Family==RoadFamily::Civic?&RoadSculptData::Civic:
+            Family==RoadFamily::Db11?&RoadSculptData::Db11:Family==RoadFamily::Mc20?&RoadSculptData::Mc20:nullptr;
     }
     bool IsEuro(int32 Family) { return Family==RoadFamily::Db11 || Family==RoadFamily::Mc20; }
 
@@ -3561,9 +3563,8 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         }
         else return false;
     }
-    FString DumpDir;
-    if(FParse::Value(FCommandLine::Get(),TEXT("SimAppRoadMeshDump="),DumpDir))
-        FFileHelper::SaveStringToFile(FString::Printf(TEXT("finish_s=%.3f\n"),FinishSeconds),*(DumpDir/TEXT("time.txt")));
+    if(const auto& DumpDir=FSimAppOptions::Get().RoadMeshDump)
+        FFileHelper::SaveStringToFile(FString::Printf(TEXT("finish_s=%.3f\n"),FinishSeconds),*(*DumpDir/TEXT("time.txt")));
     for(const auto& Car:Cars) if(!Car.Shell.IsValid()) return false;
     return true;
 }
@@ -3627,11 +3628,9 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
     if(auto* Stop=Car.Stop.Get())
     {
         static const bool bPhotoBrake=[]{
-            FString Garage;
-            FString Camera;
-            return FParse::Value(FCommandLine::Get(),TEXT("SimAppGarage="),Garage) &&
-                Garage.Equals(TEXT("road"),ESearchCase::IgnoreCase) &&
-                FParse::Value(FCommandLine::Get(),TEXT("SimAppGaragePhoto="),Camera) &&
+            const auto& Options=FSimAppOptions::Get();
+            return Options.Garage && Options.Garage->Equals(TEXT("road"),ESearchCase::IgnoreCase) &&
+                Options.GaragePhoto &&
                 FParse::Param(FCommandLine::Get(),TEXT("SimAppGaragePhotoBrake"));
         }();
         const bool Lit=PhotoSubject!=INDEX_NONE ? bPhotoBrake && Index==PhotoSubject :

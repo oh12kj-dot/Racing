@@ -38,8 +38,16 @@ impl ProfileFamily {
         grips: &[f64],
         masses: &[f64],
     ) -> ProfileFamily {
-        Self::generate_with_condition(trajectory, track, base_envelope, step_m, grips, masses,
-            None, sim_track::surface::SurfaceCondition::Dry)
+        Self::generate_with_condition(
+            trajectory,
+            track,
+            base_envelope,
+            step_m,
+            grips,
+            masses,
+            None,
+            sim_track::surface::SurfaceCondition::Dry,
+        )
     }
 
     /// [`ProfileFamily::generate`] with a station speed cap on every node (Phase 6B pit line).
@@ -52,8 +60,16 @@ impl ProfileFamily {
         masses: &[f64],
         cap: &dyn Fn(f64) -> Option<f64>,
     ) -> ProfileFamily {
-        Self::generate_with_condition(trajectory, track, base_envelope, step_m, grips, masses,
-            Some(cap), sim_track::surface::SurfaceCondition::Dry)
+        Self::generate_with_condition(
+            trajectory,
+            track,
+            base_envelope,
+            step_m,
+            grips,
+            masses,
+            Some(cap),
+            sim_track::surface::SurfaceCondition::Dry,
+        )
     }
 
     /// Surface grip is independent of the mass and tyre-condition interpolation axes.

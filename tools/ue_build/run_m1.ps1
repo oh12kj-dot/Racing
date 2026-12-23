@@ -40,7 +40,7 @@ public static class RsWin {
 
 $Exe = Join-Path $EngineDir "Engine\Binaries\Win64\UnrealEditor.exe"
 $Map = "/Game/Spike/Maps/L_Spike?game=/Script/RaceSpectator.RaceSpectatorGameMode"
-$ArgList = @("`"$Uproject`"", $Map, "-game", "-windowed", "-ResX=$ResX", "-ResY=$ResY",
+$ArgList = @("`"$Uproject`"", $Map, "-game", "-SimAppNoVenueWalls", "-windowed", "-ResX=$ResX", "-ResY=$ResY",
     "-WinX=0", "-WinY=40", "-nosplash", "-log", "-unattended", "-SimAppSeconds=$Seconds", "-abslog=`"$Log`"")
 if ($ExecCmds -ne "") { $ArgList += "-ExecCmds=`"$ExecCmds`"" }
 

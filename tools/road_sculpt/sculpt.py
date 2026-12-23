@@ -347,9 +347,10 @@ class Car:
         c = self.cam[photo]; p = np.asarray(px, float)
         if grid: p = p/grid[2]+np.array(grid[:2])
         v = np.stack([(p[:, 0]-c.size[0]/2)/c.q[6], (p[:, 1]-c.size[1]/2)/c.q[6], np.ones(len(p))], 1)@c.R; v /= np.linalg.norm(v, axis=1)[:, None]
-        P = self.sk.cast(np.broadcast_to(c.C, v.shape), v, far=1100, step=1.5); bad = np.isnan(P[:, 0])
+        far = max(0., float(np.linalg.norm(c.C))-700.); S = c.C+v*(far if far > 200 else 0.)   # long lenses start beyond the ray length
+        P = self.sk.cast(S, v, far=1100, step=1.5); bad = np.isnan(P[:, 0])
         for k in np.where(bad)[0]:  # just past the outline: closest approach of the ray, so the count is kept
-            q = c.C+v[k]*np.arange(150, 1100, 1.)[:, None]; f = self.sk.f(q[:, 0], np.abs(q[:, 1]), q[:, 2]); m = int(np.argmin(f)); P[k] = q[m]
+            q = S[k]+v[k]*np.arange(150, 1100, 1.)[:, None]; f = self.sk.f(q[:, 0], np.abs(q[:, 1]), q[:, 2]); m = int(np.argmin(f)); P[k] = q[m]
             if f[m] > 4: print('   trace misses by %.1f cm' % f[m], photo, np.asarray(px)[k].tolist())
         P[:, 1] = np.abs(P[:, 1]); return P
     def region(self, name, poly, view, ok, over=('',), refine=1, band=2.5):
@@ -362,12 +363,12 @@ class Car:
     def gap(self, pts, view, ok, over=('',)):
         i, j, _ = VIEW[view]; pts = np.asarray(pts); gap(self.sk, pts[:, [i, j]] if pts.shape[1] == 3 else pts, view, ok, [0 if a == '' else self.lab[a] for a in over])
     def drop(self, name): k = self.sk.L != self.lab[name]; self.sk.T = self.sk.T[k]; self.sk.L = self.sk.L[k]
-    def arches(self, spec, ymin=55, depth=30., lip=1.1, liner='black', inner=40.):
+    def arches(self, spec, ymin=55, depth=30., lip=1.1, liner='black', inner=40., rear=-32.):
         for i, (x, z, r) in enumerate(spec):
             t = np.linspace(0, 2*np.pi, 96, endpoint=False); n = 'arch%d' % i
             self.region(n, np.stack([x+r*np.cos(t), z+r*np.sin(t)], 1), 'side', lambda P: P[:, 1] > ymin, over=('', *[a for a in self.lab if not a.startswith('arch')]), refine=1); self.pocket(n, 'side', depth, lip=lip, wall=liner, floor=None); self.drop(n)
             # close the wheelhouse inboard of the tyre, or daylight shows through from the other side
-            q = np.radians(np.linspace(-32, 212, 60)); s = np.stack([np.cos(q), 0*q, np.sin(q)], 1); R = r-lip-.15; at = lambda y, k: np.array([x, y, z])+s*k
+            a = rear if x < 0 else -32.; q = np.radians(np.linspace(a, 180-a, 60)); s = np.stack([np.cos(q), 0*q, np.sin(q)], 1); R = r-lip-.15; at = lambda y, k: np.array([x, y, z])+s*k
             self.o.strip(liner, [at(ymin+6., R), at(inner, R)], [-s, -s]); self.o.strip(liner, [at(inner, R), at(inner, .1)], [np.tile([0, 1., 0], (60, 1))]*2)
     def lines(self, photo, px, view, finish, w, depth, ridge=.2, grid=None, n=30, smooth=True):
         """Lamp element drawn on the photo and hung behind the lens."""
@@ -396,7 +397,7 @@ def wing_section(c, th, camber, n=14):
 # ---------------------------------------------------------------- lettering, badges, cabin lining
 GLYPH = {'P': [[(-.9, -1), (-.9, 1), (.7, 1), (.95, .76), (.95, .34), (.7, .12), (-.9, .12)]], 'O': [[(-.65, -1), (-.95, -.71), (-.95, .71), (-.65, 1), (.65, 1), (.95, .71), (.95, -.71), (.65, -1), (-.65, -1)]],
  'R': [[(-.9, -1), (-.9, 1), (.7, 1), (.95, .76), (.95, .34), (.7, .12), (-.9, .12)], [(.1, .12), (.99, -1)]], 'C': [[(.91, .98), (-.59, .98), (-.93, .68), (-.93, -.67), (-.59, -.98), (.91, -.98)]],
- 'V': [[(-.95, 1), (0, -1), (.95, 1)]], 'E': [[(.91, -1), (-.88, -1), (-.88, 1), (.91, 1)], [(-.88, .02), (.62, .02)]], 'T': [[(-1, .94), (1, .94)], [(0, .94), (0, -.98)]], 'Z': [[(-.95, .97), (.95, .97), (-.95, -.97), (.95, -.97)]],
+ 'V': [[(-.95, 1), (0, -1), (.95, 1)]], 'I': [[(0, 1), (0, -1)]], 'S': [[(.9, .95), (-.6, .95), (-.93, .65), (-.93, .3), (-.6, .03), (.6, .03), (.93, -.27), (.93, -.65), (.6, -.95), (-.9, -.95)]], '2': [[(-.9, .95), (.6, .95), (.93, .65), (.93, .3), (.6, .03), (-.6, .03), (-.93, -.27), (-.93, -.95), (.93, -.95)]], '0': [[(-.65, -1), (-.95, -.71), (-.95, .71), (-.65, 1), (.65, 1), (.95, .71), (.95, -.71), (.65, -1), (-.65, -1)]], 'N': [[(-.9, -1), (-.9, 1), (.9, -1), (.9, 1)]], 'E': [[(.91, -1), (-.88, -1), (-.88, 1), (.91, 1)], [(-.88, .02), (.62, .02)]], 'T': [[(-1, .94), (1, .94)], [(0, .94), (0, -.98)]], 'Z': [[(-.95, .97), (.95, .97), (-.95, -.97), (.95, -.97)]],
  '1': [[(-.55, .55), (0, 1), (0, -1)]], 'L': [[(-.85, 1), (-.85, -.97), (.9, -.97)]], 'A': [[(-.95, -1), (0, 1), (.95, -1)], [(-.6, -.35), (.6, -.35)]], 'M': [[(-.95, -1), (-.95, 1), (0, -.3), (.95, 1), (.95, -1)]],
  'Y': [[(-.95, 1), (0, .05), (.95, 1)], [(0, .05), (0, -1)]], 'G': [[(.92, .95), (-.57, .95), (-.95, .64), (-.95, -.68), (-.61, -.95), (.92, -.95), (.92, -.05), (.17, -.05)]],
  '8': [[(-.6, .05), (-.9, .35), (-.9, .75), (-.6, 1), (.6, 1), (.9, .75), (.9, .35), (.6, .05), (-.6, .05), (-.95, -.3), (-.95, -.75), (-.6, -1), (.6, -1), (.95, -.75), (.95, -.3), (.6, .05)]],

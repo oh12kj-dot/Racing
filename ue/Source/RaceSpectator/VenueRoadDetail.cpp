@@ -1,4 +1,5 @@
 #include "VenueRoadDetail.h"
+#include "SimAppOptions.h"
 #include "VenueScene.h"
 #include "TrackMesh.h"
 #include "RaceSpectator.h"
@@ -110,7 +111,7 @@ bool RunVenueRoadDetailTest()
 // bluer with distance. (Under the fog they rendered as a dark navy band against the pale horizon.)
 static void SpawnDistantRidges(UWorld* World,const FTrackGeometry& Track,UMaterialInterface* Master)
 {
-    if (!World || !Master || FParse::Param(FCommandLine::Get(),TEXT("SimAppNoRidges"))) { return; }
+    if (!World || !Master || FSimAppOptions::Get().bNoRidges) { return; }
     FVector Centre=FVector::ZeroVector;
     constexpr int32 Samples=64;
     for (int32 I=0; I<Samples; ++I) { Centre+=Track.ToUe(Track.Length*I/Samples,0.0)/Samples; }
@@ -411,7 +412,7 @@ bool SpawnVenueRoadDetail(UWorld* World,const FTrackGeometry& Track,const FVenue
     Add(Signs[1],FLinearColor(0.72f,0.72f,0.66f));
     Add(Signs[2],FLinearColor(0.019f,0.25f,0.27f));
     SpawnDistantRidges(World,Track,Master);
-    if (Scene.IsReady() && !FParse::Param(FCommandLine::Get(),TEXT("SimAppNoRidges")))
+    if (Scene.IsReady() && !FSimAppOptions::Get().bNoRidges)
     {
         const FVector Eye=Track.ToUe(1057.,6.,10.), Aim=Track.ToUe(1102.,-20.,2.);
         const FVector Forward=FVector(Aim.X-Eye.X,Aim.Y-Eye.Y,0).GetSafeNormal(), Right(-Forward.Y,Forward.X,0);

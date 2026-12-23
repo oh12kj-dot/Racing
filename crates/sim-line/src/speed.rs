@@ -1,7 +1,7 @@
 //! [`SpeedProfile`] — 弧長 `s` ごとの限界速度。物理由来。乱数を使わない。
 
-use sim_math::DetMath;
 use crate::{Stations, Trajectory};
+use sim_math::DetMath;
 use sim_track::surface::SurfaceCondition;
 use sim_track::{Track, TrackCoord};
 use sim_vehicle::{VehicleParams, AIR_DENSITY, GRAVITY};
@@ -324,26 +324,34 @@ impl PerformanceEnvelope {
     /// the original evaluation verbatim to preserve their pace/dynamics.
     pub fn driven_axles_long_force(&self, v: f64, bank: f64, grip: f64, a_lat: f64) -> f64 {
         use sim_vehicle::DrivetrainLayout::*;
-        if self.drive_layout == Rwd { return self.rear_axle_long_force(v,bank,grip,a_lat); }
-        let a_lat=a_lat.abs();
-        let pre=self.axle_pre(v,bank);
-        let lat=self.axle_lat(a_lat);
-        let mut force=0.0;
+        if self.drive_layout == Rwd {
+            return self.rear_axle_long_force(v, bank, grip, a_lat);
+        }
+        let a_lat = a_lat.abs();
+        let pre = self.axle_pre(v, bank);
+        let lat = self.axle_lat(a_lat);
+        let mut force = 0.0;
         for _ in 0..AXLE_ITERS {
-            let st=self.axle_state_with(pre,lat,grip,-force/self.mass_kg);
-            let fy_f=self.mass_kg*a_lat*st.frac_f;
-            let fy_r=self.mass_kg*a_lat*st.frac_r;
-            let front=(st.fy_f_max*st.fy_f_max-fy_f*fy_f).max(0.0).sqrt();
-            let rear=(st.fy_r_max*st.fy_r_max-fy_r*fy_r).max(0.0).sqrt();
-            force=match self.drive_layout {
+            let st = self.axle_state_with(pre, lat, grip, -force / self.mass_kg);
+            let fy_f = self.mass_kg * a_lat * st.frac_f;
+            let fy_r = self.mass_kg * a_lat * st.frac_r;
+            let front = (st.fy_f_max * st.fy_f_max - fy_f * fy_f).max(0.0).sqrt();
+            let rear = (st.fy_r_max * st.fy_r_max - fy_r * fy_r).max(0.0).sqrt();
+            force = match self.drive_layout {
                 Fwd => front,
-                Awd => 2.0*front.min(rear),
-                AwdCoupled { front_percent, front_max_percent } => {
-                    let lo=f64::from(front_percent)*0.01;
-                    let hi=f64::from(front_max_percent)*0.01;
-                    let share=(front/(front+rear).max(1.0)).clamp(lo,hi);
-                    if share == 0.0 { rear }
-                    else { (front/share).min(rear/(1.0-share)) }
+                Awd => 2.0 * front.min(rear),
+                AwdCoupled {
+                    front_percent,
+                    front_max_percent,
+                } => {
+                    let lo = f64::from(front_percent) * 0.01;
+                    let hi = f64::from(front_max_percent) * 0.01;
+                    let share = (front / (front + rear).max(1.0)).clamp(lo, hi);
+                    if share == 0.0 {
+                        rear
+                    } else {
+                        (front / share).min(rear / (1.0 - share))
+                    }
                 }
                 Rwd => unreachable!(),
             };
@@ -403,7 +411,14 @@ impl SpeedProfile {
         envelope: &PerformanceEnvelope,
         step_m: f64,
     ) -> SpeedProfile {
-        Self::generate_inner(trajectory, track, envelope, step_m, None, SurfaceCondition::Dry)
+        Self::generate_inner(
+            trajectory,
+            track,
+            envelope,
+            step_m,
+            None,
+            SurfaceCondition::Dry,
+        )
     }
 
     /// [`SpeedProfile::generate`] with a station speed cap `cap(s)` applied after step 1, so the
@@ -415,7 +430,14 @@ impl SpeedProfile {
         step_m: f64,
         cap: &dyn Fn(f64) -> Option<f64>,
     ) -> SpeedProfile {
-        Self::generate_inner(trajectory, track, envelope, step_m, Some(cap), SurfaceCondition::Dry)
+        Self::generate_inner(
+            trajectory,
+            track,
+            envelope,
+            step_m,
+            Some(cap),
+            SurfaceCondition::Dry,
+        )
     }
 
     /// Predict free-air speed with an explicit surface condition.
@@ -661,8 +683,14 @@ mod wheel_mu_tests {
                 }
             }
         }
-        assert!(compared > 10_000, "too few grounded wheels compared: {compared}");
-        assert!(lo_clamp && hi_clamp, "both sensitivity clamps must be reached");
+        assert!(
+            compared > 10_000,
+            "too few grounded wheels compared: {compared}"
+        );
+        assert!(
+            lo_clamp && hi_clamp,
+            "both sensitivity clamps must be reached"
+        );
     }
 }
 
@@ -729,8 +757,12 @@ mod axle_tests {
             let st = axle_state_ref(e, v, bank, grip, a_lat, a_brake);
             let fy_f_req = e.mass_kg * a_lat * st.frac_f;
             let fy_r_req = e.mass_kg * a_lat * st.frac_r;
-            let fx_f = (st.fy_f_max * st.fy_f_max - fy_f_req * fy_f_req).max(0.0).sqrt();
-            let fx_r = (st.fy_r_max * st.fy_r_max - fy_r_req * fy_r_req).max(0.0).sqrt();
+            let fx_f = (st.fy_f_max * st.fy_f_max - fy_f_req * fy_f_req)
+                .max(0.0)
+                .sqrt();
+            let fx_r = (st.fy_r_max * st.fy_r_max - fy_r_req * fy_r_req)
+                .max(0.0)
+                .sqrt();
             a_brake = (fx_f / share_f).min(fx_r / share_r) / e.mass_kg;
         }
         a_brake
@@ -743,7 +775,9 @@ mod axle_tests {
             let a_drive = fx_r / e.mass_kg;
             let st = axle_state_ref(e, v, bank, grip, a_lat, -a_drive);
             let fy_r_req = e.mass_kg * a_lat * st.frac_r;
-            fx_r = (st.fy_r_max * st.fy_r_max - fy_r_req * fy_r_req).max(0.0).sqrt();
+            fx_r = (st.fy_r_max * st.fy_r_max - fy_r_req * fy_r_req)
+                .max(0.0)
+                .sqrt();
         }
         fx_r
     }
@@ -766,7 +800,11 @@ mod axle_tests {
                 e.mass_kg *= rng.range_f64(0.8, 1.3);
                 e.mu *= rng.range_f64(0.6, 1.1);
             }
-            let v = if case % 50 == 0 { 0.0 } else { rng.range_f64(-5.0, 110.0) };
+            let v = if case % 50 == 0 {
+                0.0
+            } else {
+                rng.range_f64(-5.0, 110.0)
+            };
             let bank = rng.range_f64(-0.3, 0.3);
             let grip = rng.range_f64(0.3, 1.2);
             let a_lat = match case % 7 {
@@ -776,9 +814,18 @@ mod axle_tests {
                 _ => rng.range_f64(0.0, 40.0),
             };
             let ks = [-1.0, 0.0, 1.0][(case % 3) as usize];
-            assert!(same(e.max_lat_accel(v, bank, grip, ks), max_lat_ref(&e, v, bank, grip, ks)));
-            assert!(same(e.tyre_brake_decel(v, bank, grip, a_lat), brake_ref(&e, v, bank, grip, a_lat)));
-            assert!(same(e.rear_axle_long_force(v, bank, grip, a_lat), rear_ref(&e, v, bank, grip, a_lat)));
+            assert!(same(
+                e.max_lat_accel(v, bank, grip, ks),
+                max_lat_ref(&e, v, bank, grip, ks)
+            ));
+            assert!(same(
+                e.tyre_brake_decel(v, bank, grip, a_lat),
+                brake_ref(&e, v, bank, grip, a_lat)
+            ));
+            assert!(same(
+                e.rear_axle_long_force(v, bank, grip, a_lat),
+                rear_ref(&e, v, bank, grip, a_lat)
+            ));
         }
     }
 }

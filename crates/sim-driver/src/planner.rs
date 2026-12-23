@@ -9,19 +9,19 @@
 //! - 曲率は必ず [`Trajectory::curvature_at`]。`Track::frame_at().curvature`
 //!   （センターライン曲率）は継ぎ目にオーバーシュートが残る（TASK-1A-5 LOW-1）。
 
-use sim_math::DetMath;
 use crate::controller::deliverable_brake_decel;
 use crate::decision::{DriverIntent, DriverMode};
 use crate::interaction::{GapLaw, Interaction};
 use crate::lateral::{
-    engagement_bounds, plan_settling, GeometryCtx, GridLane, LaneMerge, LanePath, LateralPath, PathOwner,
-    SettlingOutcome,
+    engagement_bounds, plan_settling, GeometryCtx, GridLane, LaneMerge, LanePath, LateralPath,
+    PathOwner, SettlingOutcome,
 };
 use crate::lateral_control::LateralGains;
 use crate::model::DriverModel;
 use crate::perception::PerceivedSelf;
 use crate::SIM_DT;
 use sim_line::{Corridor, PerformanceEnvelope, ProfileFamily, SpeedProfile, Trajectory};
+use sim_math::DetMath;
 use sim_math::{approach_exponential, clamp, lerp, saturate};
 use sim_track::Track;
 use std::sync::Arc;
@@ -364,7 +364,13 @@ fn start_offset_path(
         start_s: s,
         start_offset,
         target,
-        l_trans: compute_l_trans_n(target - start_offset, v0, reaction_time, envelope, n_preview),
+        l_trans: compute_l_trans_n(
+            target - start_offset,
+            v0,
+            reaction_time,
+            envelope,
+            n_preview,
+        ),
     }
 }
 
@@ -592,7 +598,8 @@ impl Planner {
 
     /// APP1 S9: distance run from the grid lane's start [m] (`None` without a start lane).
     pub(crate) fn start_distance(&self, track: &Track, s: f64) -> Option<f64> {
-        self.start_s0.map(|s0| track.signed_delta_s(s0, track.wrap_s(s)).max(0.0))
+        self.start_s0
+            .map(|s0| track.signed_delta_s(s0, track.wrap_s(s)).max(0.0))
     }
 
     /// APP1 S10b: an unmerged grid lane wants to merge (speed, or distance with a speed floor).
@@ -965,7 +972,11 @@ impl Planner {
             } else {
                 None
             };
-            self.owner = if self.start_lane { PathOwner::Scenario } else { self.target_owner };
+            self.owner = if self.start_lane {
+                PathOwner::Scenario
+            } else {
+                self.target_owner
+            };
         } else {
             // APP1 S5/S10: a grid lane (one of a pair following the line) ignores the requested
             // offset. Once triggered and clear, ease towards the line or a
@@ -985,7 +996,11 @@ impl Planner {
                 let x = lp.x(track, s);
                 let lap1_end = self.start_s0.map_or(f64::INFINITY, |s0| {
                     let d1 = track.length() - s0;
-                    if d1 < 0.5 * track.length() { d1 + track.length() } else { d1 }
+                    if d1 < 0.5 * track.length() {
+                        d1 + track.length()
+                    } else {
+                        d1
+                    }
                 });
                 if lp.is_complete(track, s) {
                     // A nonzero endpoint must not teleport to the solo line.
@@ -1099,8 +1114,10 @@ impl Planner {
         }
 
         // --- 1. 横位置 ---
-        if !matches!(self.lateral, Some(LateralPath::Lane(_) | LateralPath::Offset(_)))
-            || !matches!(self.owner, PathOwner::Scenario | PathOwner::SideClearance)
+        if !matches!(
+            self.lateral,
+            Some(LateralPath::Lane(_) | LateralPath::Offset(_))
+        ) || !matches!(self.owner, PathOwner::Scenario | PathOwner::SideClearance)
         {
             self.launch_challenge = false;
         }
@@ -1197,7 +1214,9 @@ impl Planner {
             // Late-brake LB1: the misjudged braking uses the car's full deliverable decel (no
             // driver margin) toward a too-high speed ahead, so the car truly cannot slow in time.
             let a_i = match self.mistake_entry_scale {
-                Some(_) => deliverable_brake_decel(envelope, v_i, kappa_i, 1.0, 1.0).max(A_BRAKE_FLOOR),
+                Some(_) => {
+                    deliverable_brake_decel(envelope, v_i, kappa_i, 1.0, 1.0).max(A_BRAKE_FLOOR)
+                }
                 None => (deliverable_brake_decel(envelope, v_i, kappa_i, model.braking_skill, 1.0)
                     * skill)
                     .max(A_BRAKE_FLOOR),
@@ -1213,7 +1232,9 @@ impl Planner {
             };
             // Late-brake LB1: the driver misjudges the braking point by `late_m` metres (it
             // thinks it has that much more road). `None`: bitwise the previous scan.
-            let ds_plan = self.mistake_entry_scale.map_or(ds_i, |late_m| ds_i + late_m);
+            let ds_plan = self
+                .mistake_entry_scale
+                .map_or(ds_i, |late_m| ds_i + late_m);
             let reachable = (v_i * v_i + 2.0 * a_plan * ds_plan).sqrt();
             if reachable < v_horizon {
                 v_horizon = reachable;
@@ -1251,7 +1272,13 @@ impl Planner {
                 v_path_cap = v_path_lat;
             }
         }
-        self.last_free_parts = [v_cap_eff, v_cap_eff * corner_margin, v_horizon, v_pace, v_path_cap];
+        self.last_free_parts = [
+            v_cap_eff,
+            v_cap_eff * corner_margin,
+            v_horizon,
+            v_pace,
+            v_path_cap,
+        ];
 
         // --- 他車との相互作用（ADR-0011 §3）---
         //
@@ -1262,12 +1289,21 @@ impl Planner {
         // `v_G` は `Following` のときだけ（監査 N5。回避中は安全上限だけが速度を制限する）。
         // 不完全な TrafficView が保持時間を超えたときは `stale_cap`（知覚速度）で頭打ち（監査 N3）。
         // Same braking-only restriction for telemetry and control, including when disabled.
-        self.last_avoid_gap = interaction.lead
-            .filter(|lead| intent.mode == DriverMode::Avoiding
-                && intent.avoidance.is_some_and(|a| a.lateral_target.is_none())
-                && gap_closes_into_corner(lead, v, s, track, speed_profile))
-            .map(|lead| law.speed(&lead, v).max(lead.speed - AVOID_GAP_OPEN_MPS).max(0.0));
-        let applied_avoid_gap = self.last_avoid_gap.filter(|_| self.gap_law_braking_avoidance);
+        self.last_avoid_gap = interaction
+            .lead
+            .filter(|lead| {
+                intent.mode == DriverMode::Avoiding
+                    && intent.avoidance.is_some_and(|a| a.lateral_target.is_none())
+                    && gap_closes_into_corner(lead, v, s, track, speed_profile)
+            })
+            .map(|lead| {
+                law.speed(&lead, v)
+                    .max(lead.speed - AVOID_GAP_OPEN_MPS)
+                    .max(0.0)
+            });
+        let applied_avoid_gap = self
+            .last_avoid_gap
+            .filter(|_| self.gap_law_braking_avoidance);
         let v_gap = match interaction.lead {
             // With the floor set the regular following law never asks below lead speed.
             Some(lead) if intent.mode == DriverMode::Following => {
@@ -1282,9 +1318,17 @@ impl Planner {
         };
         let v_gap = applied_avoid_gap.unwrap_or(v_gap);
         pace.commanded(R::TrafficSafety, interaction.v_safe, interaction.v_safe_car);
-        let restriction = if applied_avoid_gap.is_some() { R::BrakingAvoidanceGap } else { R::FollowingGap };
+        let restriction = if applied_avoid_gap.is_some() {
+            R::BrakingAvoidanceGap
+        } else {
+            R::FollowingGap
+        };
         pace.commanded(restriction, v_gap, interaction.lead.map(|lead| lead.id));
-        pace.commanded(R::StaleTraffic, interaction.stale_cap.unwrap_or(f64::INFINITY), None);
+        pace.commanded(
+            R::StaleTraffic,
+            interaction.stale_cap.unwrap_or(f64::INFINITY),
+            None,
+        );
         // APP1 S8: the start-phase yield (`None` with the switch off: bitwise).
         if let Some((cap, car)) = self.start_yield_cap {
             pace.commanded(R::StartYield, cap, Some(car));
@@ -1303,7 +1347,8 @@ impl Planner {
         if let Some(cap) = mistake_cap {
             pace.commanded(R::CornerMistake, cap, None);
         }
-        let scrub_cap = self.mistake_scrub
+        let scrub_cap = self
+            .mistake_scrub
             .map(|f| v_cap_eff.min(v_cap_eff * corner_margin).min(v_pace) * f);
         if let Some(cap) = scrub_cap {
             pace.commanded(R::EntryScrub, cap, None);
@@ -1317,14 +1362,15 @@ impl Planner {
         // gap law brakes as before.
         // A proven parallel neighbour may call for a lift during the lane
         // handoff, not an emergency brake. Never soften another binding cap.
-        let launch_yield_coast = self.start_yield_coast && self.start_yield_cap.is_some_and(|(cap, _)| {
-            cap < v_gap
-                && cap < interaction.v_safe
-                && cap < v_free
-                && v_free >= v
-                && cap < interaction.stale_cap.unwrap_or(f64::INFINITY)
-                && v_target == cap
-        });
+        let launch_yield_coast = self.start_yield_coast
+            && self.start_yield_cap.is_some_and(|(cap, _)| {
+                cap < v_gap
+                    && cap < interaction.v_safe
+                    && cap < v_free
+                    && v_free >= v
+                    && cap < interaction.stale_cap.unwrap_or(f64::INFINITY)
+                    && v_target == cap
+            });
         let gap_coast = launch_yield_coast
             || (self.fast_speed
                 && v_gap < v_free
@@ -1584,7 +1630,10 @@ mod interaction_law_tests {
         for pace in [0.0, 0.4, 1.0] {
             let (off, parts_off) = target(pace, None);
             assert_eq!(off.to_bits(), target(pace, Some(false)).0.to_bits());
-            assert!(parts_off[3] < v_cap * 0.99, "the pace scale binds: {parts_off:?}");
+            assert!(
+                parts_off[3] < v_cap * 0.99,
+                "the pace scale binds: {parts_off:?}"
+            );
             let (on, parts) = target(pace, Some(true));
             assert_eq!(parts[3].to_bits(), v_cap.to_bits());
             assert_eq!(parts[1].to_bits(), v_cap.to_bits());
@@ -1738,17 +1787,16 @@ mod interaction_law_tests {
         let fx = fx();
         for direction in [-1.0, 1.0] {
             let mut pl = Planner::new();
-            let (_, outbound) =
-                step(&fx, &mut pl, S, PathOwner::SideClearance, direction).unwrap();
+            let (_, outbound) = step(&fx, &mut pl, S, PathOwner::SideClearance, direction).unwrap();
             let return_s = S + outbound.l_trans;
-            let (owner, returning) = step(&fx, &mut pl, return_s, PathOwner::Scenario, 0.0).unwrap();
+            let (owner, returning) =
+                step(&fx, &mut pl, return_s, PathOwner::Scenario, 0.0).unwrap();
             assert_eq!((owner, returning.target), (PathOwner::Scenario, 0.0));
 
             let s = return_s + 5.0;
             assert!(!returning.is_complete(&fx.track, s));
             let realised = returning.dt(&fx.track, s);
-            let (owner, held) =
-                step(&fx, &mut pl, s, PathOwner::SideClearance, direction).unwrap();
+            let (owner, held) = step(&fx, &mut pl, s, PathOwner::SideClearance, direction).unwrap();
             assert_eq!((owner, held), (PathOwner::Scenario, returning));
 
             let request = 1.76 * direction;
@@ -1880,7 +1928,10 @@ mod interaction_law_tests {
         assert_eq!(vn, normal.speed(&l, V).max(0.0));
         assert!(vn < vf, "this lead would hold the ego at the normal gap");
         // No lead, and a lead beyond the reach.
-        assert_eq!(run(DriverMode::FreeAir, &Interaction::none(8.0, 0.4)).1 .1, f64::INFINITY);
+        assert_eq!(
+            run(DriverMode::FreeAir, &Interaction::none(8.0, 0.4)).1 .1,
+            f64::INFINITY
+        );
         let far = Interaction {
             lead: Some(Lead {
                 gap: normal.desired_gap(V) * crate::decision::FOLLOW_EXIT_FACTOR + 1.0,
@@ -1942,7 +1993,111 @@ mod interaction_law_tests {
             };
             let mut p = Planner::new();
             p.set_gap_law_braking_avoidance(on);
-            let target = p.update(
+            let target = p
+                .update(
+                    &intent,
+                    &perceived,
+                    &fx.trajectory,
+                    &fx.corridor,
+                    &fx.speed_profile,
+                    &fx.track,
+                    &fx.envelope,
+                    &DriverModel::balanced(),
+                    0.7,
+                    ia,
+                    &GapLaw { h: 0.6 },
+                    0.0,
+                )
+                .v_target;
+            (target, p.avoid_gap_speed(), p.target_restriction())
+        };
+        assert!(gap_closes_into_corner(
+            &near.lead.unwrap(),
+            V,
+            S,
+            &fx.track,
+            &fx.speed_profile
+        ));
+        assert!(!gap_closes_into_corner(
+            &far.lead.unwrap(),
+            V,
+            S,
+            &fx.track,
+            &fx.speed_profile
+        ));
+        let free = plan(&fx, DriverMode::FreeAir, &Interaction::none(8.0, 0.4)).v_target;
+        let lead = near.lead.unwrap();
+        let want = GapLaw { h: 0.6 }
+            .speed(&lead, V)
+            .max(lead.speed - AVOID_GAP_OPEN_MPS);
+        assert!(want < free, "the scenario binds");
+        let active = run(true, None, &near);
+        assert!(
+            (active.0 - want).abs() < 1e-9,
+            "braking only: the bounded v_G binds"
+        );
+        assert_eq!(
+            active.1.unwrap().to_bits(),
+            active.0.to_bits(),
+            "same applied and observed cap"
+        );
+        assert_eq!(active.2, TargetRestriction::BrakingAvoidanceGap);
+        let lateral = run(true, Some(1.0), &near);
+        assert_eq!(
+            lateral.0.to_bits(),
+            free.to_bits(),
+            "a side to go to: no v_G"
+        );
+        assert_eq!(lateral.1, None);
+        let disabled = run(false, None, &near);
+        assert_eq!(
+            disabled.0.to_bits(),
+            free.to_bits(),
+            "switch off: bitwise N5"
+        );
+        assert_eq!(
+            disabled.1, active.1,
+            "switch does not disable the diagnostic"
+        );
+        assert_ne!(disabled.2, TargetRestriction::BrakingAvoidanceGap);
+        let distant = run(true, None, &far);
+        assert_eq!(
+            distant.0.to_bits(),
+            free.to_bits(),
+            "the gap does not close: no v_G"
+        );
+        assert_eq!(distant.1, None);
+        let hard = run(
+            true,
+            None,
+            &Interaction {
+                v_safe: 10.0,
+                ..near
+            },
+        );
+        assert_eq!(hard, (10.0, active.1, TargetRestriction::TrafficSafety));
+    }
+
+    #[test]
+    fn final_target_reports_start_pit_and_stale_winners_not_the_free_speed() {
+        let fx = fx();
+        let intent = DriverIntent {
+            mode: DriverMode::FreeAir,
+            target_gap: 0.0,
+            avoidance: None,
+        };
+        let perceived = PerceivedSelf {
+            s: S,
+            t: fx.trajectory.t_at(S),
+            speed: V,
+            within_limits: true,
+            ..PerceivedSelf::zeroed()
+        };
+        let mut p = Planner::new();
+        p.set_start_yield_cap(Some((17.0, 6)));
+        p.set_speed_cap_with_source(Some(18.0), TargetRestriction::PitSpeed);
+        let run = |p: &mut Planner, interaction| {
+            let plan = p.update(
                 &intent,
                 &perceived,
                 &fx.trajectory,
@@ -1952,58 +2107,32 @@ mod interaction_law_tests {
                 &fx.envelope,
                 &DriverModel::balanced(),
                 0.7,
-                ia,
+                &interaction,
                 &GapLaw { h: 0.6 },
                 0.0,
-            )
-            .v_target;
-            (target, p.avoid_gap_speed(), p.target_restriction())
-        };
-        assert!(gap_closes_into_corner(&near.lead.unwrap(), V, S, &fx.track, &fx.speed_profile));
-        assert!(!gap_closes_into_corner(&far.lead.unwrap(), V, S, &fx.track, &fx.speed_profile));
-        let free = plan(&fx, DriverMode::FreeAir, &Interaction::none(8.0, 0.4)).v_target;
-        let lead = near.lead.unwrap();
-        let want = GapLaw { h: 0.6 }.speed(&lead, V).max(lead.speed - AVOID_GAP_OPEN_MPS);
-        assert!(want < free, "the scenario binds");
-        let active = run(true, None, &near);
-        assert!((active.0 - want).abs() < 1e-9, "braking only: the bounded v_G binds");
-        assert_eq!(active.1.unwrap().to_bits(), active.0.to_bits(), "same applied and observed cap");
-        assert_eq!(active.2, TargetRestriction::BrakingAvoidanceGap);
-        let lateral = run(true, Some(1.0), &near);
-        assert_eq!(lateral.0.to_bits(), free.to_bits(), "a side to go to: no v_G");
-        assert_eq!(lateral.1, None);
-        let disabled = run(false, None, &near);
-        assert_eq!(disabled.0.to_bits(), free.to_bits(), "switch off: bitwise N5");
-        assert_eq!(disabled.1, active.1, "switch does not disable the diagnostic");
-        assert_ne!(disabled.2, TargetRestriction::BrakingAvoidanceGap);
-        let distant = run(true, None, &far);
-        assert_eq!(distant.0.to_bits(), free.to_bits(), "the gap does not close: no v_G");
-        assert_eq!(distant.1, None);
-        let hard = run(true, None, &Interaction { v_safe: 10.0, ..near });
-        assert_eq!(hard, (10.0, active.1, TargetRestriction::TrafficSafety));
-    }
-
-    #[test]
-    fn final_target_reports_start_pit_and_stale_winners_not_the_free_speed() {
-        let fx = fx();
-        let intent = DriverIntent { mode: DriverMode::FreeAir, target_gap: 0.0, avoidance: None };
-        let perceived = PerceivedSelf { s: S, t: fx.trajectory.t_at(S), speed: V,
-            within_limits: true, ..PerceivedSelf::zeroed() };
-        let mut p = Planner::new();
-        p.set_start_yield_cap(Some((17.0, 6)));
-        p.set_speed_cap_with_source(Some(18.0), TargetRestriction::PitSpeed);
-        let run = |p: &mut Planner, interaction| {
-            let plan = p.update(&intent, &perceived, &fx.trajectory, &fx.corridor,
-                &fx.speed_profile, &fx.track, &fx.envelope, &DriverModel::balanced(), 0.7,
-                &interaction, &GapLaw { h: 0.6 }, 0.0);
+            );
             (plan.v_target, p.target_restriction())
         };
-        assert_eq!(run(&mut p, Interaction::none(8.0, 0.4)), (17.0, TargetRestriction::StartYield));
+        assert_eq!(
+            run(&mut p, Interaction::none(8.0, 0.4)),
+            (17.0, TargetRestriction::StartYield)
+        );
         assert_eq!(p.target_restriction_peer(), Some(6));
         p.set_start_yield_cap(None);
-        assert_eq!(run(&mut p, Interaction::none(8.0, 0.4)), (18.0, TargetRestriction::PitSpeed));
-        assert_eq!(run(&mut p, Interaction { stale_cap: Some(14.0), ..Interaction::none(8.0, 0.4) }),
-            (14.0, TargetRestriction::StaleTraffic));
+        assert_eq!(
+            run(&mut p, Interaction::none(8.0, 0.4)),
+            (18.0, TargetRestriction::PitSpeed)
+        );
+        assert_eq!(
+            run(
+                &mut p,
+                Interaction {
+                    stale_cap: Some(14.0),
+                    ..Interaction::none(8.0, 0.4)
+                }
+            ),
+            (14.0, TargetRestriction::StaleTraffic)
+        );
     }
 
     /// N3: the fail-open cap keeps the speed target at or below the perceived speed.
@@ -2182,7 +2311,11 @@ mod start_lane_tests {
         let trajectory = Trajectory::reference(&corridor, &track, 2.0);
         let envelope = PerformanceEnvelope::from_params(&params);
         let speed_profile = SpeedProfile::generate(&trajectory, &track, &envelope, 2.0);
-        let intent = DriverIntent { mode: DriverMode::FreeAir, target_gap: 0.6, avoidance: None };
+        let intent = DriverIntent {
+            mode: DriverMode::FreeAir,
+            target_gap: 0.6,
+            avoidance: None,
+        };
         let mut pl = Planner::new();
         pl.set_start_lane(true);
         pl.set_target_owner(owner);
@@ -2222,11 +2355,17 @@ mod start_lane_tests {
     #[test]
     fn s6_merge_ends_on_the_line_with_nothing_pending() {
         let pl = run(PathOwner::Scenario, -5.0, 45.0, 1.5);
-        let Some(LateralPath::Lane(lp)) = pl.lateral else { panic!("lane") };
+        let Some(LateralPath::Lane(lp)) = pl.lateral else {
+            panic!("lane")
+        };
         assert_eq!(lp.merge.map(|m| m.target), Some(0.0), "target is the line");
         assert_eq!(pl.lane_debug().0.map(|d| d.2), Some(1), "speed trigger");
         let pl = run(PathOwner::Scenario, 0.0, 45.0, 700.0);
-        assert!(pl.lateral.is_none(), "handed over: {:?}", pl.lateral.map(|l| l.target()));
+        assert!(
+            pl.lateral.is_none(),
+            "handed over: {:?}",
+            pl.lateral.map(|l| l.target())
+        );
     }
 
     /// APP1 S10: a triggered merge waits while a car is beside, with no cap (still a lane after
@@ -2234,12 +2373,18 @@ mod start_lane_tests {
     #[test]
     fn s10_merge_waits_while_a_car_is_beside_without_a_cap() {
         let pl = run_gap(false, 1500.0);
-        let Some(LateralPath::Lane(lp)) = pl.lateral else { panic!("lane") };
+        let Some(LateralPath::Lane(lp)) = pl.lateral else {
+            panic!("lane")
+        };
         assert!(lp.merge.is_none(), "held");
         assert!(pl.lane_debug().1 > 1400, "held ticks {}", pl.lane_debug().1);
         assert!(pl.lane_debug().0.is_none(), "no forced merge");
         let pl = run_gap(true, 1.5);
-        assert_eq!(pl.lane_debug().0.map(|d| d.2), Some(1), "clear: merges at once");
+        assert_eq!(
+            pl.lane_debug().0.map(|d| d.2),
+            Some(1),
+            "clear: merges at once"
+        );
     }
 
     /// APP1 S10: a lane still blocked at the end of lap 1 hands over (reason 3) from its own
@@ -2255,12 +2400,18 @@ mod start_lane_tests {
     #[test]
     fn s10b_distance_trigger_has_a_speed_floor() {
         let pl = run(PathOwner::Scenario, 0.0, 29.0, 900.0);
-        let Some(LateralPath::Lane(lp)) = pl.lateral else { panic!("lane") };
+        let Some(LateralPath::Lane(lp)) = pl.lateral else {
+            panic!("lane")
+        };
         assert!(lp.merge.is_none(), "no merge below 30 m/s at x 900");
         assert!(pl.lane_debug().0.is_none());
         assert_eq!(pl.lane_debug().1, 0, "not wanted, so never held");
         let pl = run(PathOwner::Scenario, 0.0, 30.0, 420.0);
-        assert_eq!(pl.lane_debug().0.map(|d| d.2), Some(2), "distance trigger at v 30");
+        assert_eq!(
+            pl.lane_debug().0.map(|d| d.2),
+            Some(2),
+            "distance trigger at v 30"
+        );
         let pl = run(PathOwner::Scenario, 0.0, 30.0, 390.0);
         assert!(pl.lane_debug().0.is_none(), "not before 400 m");
         assert!(!lane_trigger(29.9, 500.0) && lane_trigger(30.0, 400.0) && lane_trigger(40.0, 0.0));
@@ -2281,23 +2432,39 @@ mod scenario_handoff_tests {
     fn handoff_needs_exact_active_scenario_authority() {
         let mut planner = Planner::new();
         let scenario = LateralPath::Offset(OffsetPath {
-            start_s: 100.0, start_offset: 0.17, target: 0.0, l_trans: 149.0,
+            start_s: 100.0,
+            start_offset: 0.17,
+            target: 0.0,
+            l_trans: 149.0,
         });
         let alternate = LateralPath::Offset(OffsetPath {
-            start_s: 101.0, start_offset: 0.17, target: 0.0, l_trans: 149.0,
+            start_s: 101.0,
+            start_offset: 0.17,
+            target: 0.0,
+            l_trans: 149.0,
         });
-        let c2 = R5b::build_handoff(0.152606, -0.001320, -0.000043, 3.0, 145.0, 400.0, 0.16).unwrap();
+        let c2 =
+            R5b::build_handoff(0.152606, -0.001320, -0.000043, 3.0, 145.0, 400.0, 0.16).unwrap();
         let proposed = LateralPath::Settling(SettlingPath::new_handoff(140.0, c2).unwrap());
         assert!(!planner.accept_scenario_handoff(scenario, proposed));
         planner.lateral = Some(scenario);
         planner.owner = PathOwner::SideClearance;
         assert!(!planner.accept_scenario_handoff(scenario, proposed));
-        assert_eq!(planner.lateral_path(), Some((PathOwner::SideClearance, scenario)));
+        assert_eq!(
+            planner.lateral_path(),
+            Some((PathOwner::SideClearance, scenario))
+        );
         planner.owner = PathOwner::Scenario;
         assert!(!planner.accept_scenario_handoff(alternate, proposed));
-        assert_eq!(planner.lateral_path(), Some((PathOwner::Scenario, scenario)));
+        assert_eq!(
+            planner.lateral_path(),
+            Some((PathOwner::Scenario, scenario))
+        );
         assert!(planner.accept_scenario_handoff(scenario, proposed));
-        assert_eq!(planner.lateral_path(), Some((PathOwner::Engagement, proposed)));
+        assert_eq!(
+            planner.lateral_path(),
+            Some((PathOwner::Engagement, proposed))
+        );
         assert!(!planner.accept_scenario_handoff(scenario, proposed));
     }
 }

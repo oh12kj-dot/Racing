@@ -1,4 +1,5 @@
 #include "TrackMesh.h"
+#include "SimAppOptions.h"
 #include "VenueRubber.h"
 
 #include "RaceSpectator.h"
@@ -349,7 +350,7 @@ namespace
 	}
 }
 
-AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Error, bool bWet)
+AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Error, bool bWet, bool bVenueSurfaces)
 {
 	UMaterialInterface* Master = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Spike/Materials/M_VehicleMaster.M_VehicleMaster"));
 	if (!Master)
@@ -468,7 +469,6 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
         ensure(RubberUV.Num()==Road.Verts.Num());
     }
 
-    const bool bVenueSurfaces = FParse::Param(FCommandLine::Get(), TEXT("SimAppVenueWalls"));
     const bool bMarkPit = bVenueSurfaces && Track.PitEntry.Valid() &&
         !FParse::Param(FCommandLine::Get(),TEXT("SimAppNoPitMarkings")) && Track.VenueSurfaces.ContainsByPredicate(
         [](const FVenueSurfaceStrip& Strip) { return Strip.bOverlay && Strip.bLeft; });

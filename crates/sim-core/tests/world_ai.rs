@@ -1698,8 +1698,7 @@ fn t_core_task4_4_p2_offset_path_band_map_zero_spin_zero_deviation() {
     for &e0 in &cells {
         let spawn_t = t_ref + e0;
         let rows = collect_straight_spawn_transient(seed, GRID_S, spawn_t, until_dist);
-        let summary =
-            summarize_grid_spawn_transient(&rows, corridor);
+        let summary = summarize_grid_spawn_transient(&rows, corridor);
         let spun = summary.max_abs_sideslip > SPIN_BETA_RAD;
         println!(
             "{e0:+7.2} {spawn_t:+8.3} {:>6} {:>9.4} {:>10.4}",

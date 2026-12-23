@@ -9,11 +9,11 @@
 //! Nothing here draws random numbers, and nothing here runs unless a caller asks:
 //! with no interruption the Planner only dispatches to [`OffsetPath`] unchanged.
 
-use sim_math::DetMath;
 use crate::lateral_control::LateralGains;
 use crate::planner::OffsetPath;
 use crate::r5b::{R5b, R5bOutcome};
 use sim_line::{Corridor, PerformanceEnvelope, Trajectory};
+use sim_math::DetMath;
 use sim_track::Track;
 use std::borrow::Cow;
 
@@ -259,7 +259,11 @@ impl LanePath {
                 l - LANE_PAIR_HALF_M - half_width - LANE_MARGIN_M,
             );
             let t = trajectory.t_at(s);
-            if lo <= hi { t.clamp(lo, hi) } else { 0.5 * (lo + hi) }
+            if lo <= hi {
+                t.clamp(lo, hi)
+            } else {
+                0.5 * (lo + hi)
+            }
         };
         // A centreline grid is already in the column frame. Subtracting
         // t_ref(s0) again would introduce a row-dependent lateral error.
@@ -273,7 +277,10 @@ impl LanePath {
             let s = track.wrap_s(s0 + k as f64 * LANE_DS_M);
             let t_ref = trajectory.t_at(s);
             let (r, l) = corridor.limit_bounds(s);
-            let (lo, hi) = (r + half_width + LANE_MARGIN_M, l - half_width - LANE_MARGIN_M);
+            let (lo, hi) = (
+                r + half_width + LANE_MARGIN_M,
+                l - half_width - LANE_MARGIN_M,
+            );
             let lane = if paired_start {
                 // The first bend has a steady track radius. Stay on each
                 // grid row's own parallel lane instead of chasing an apex
@@ -287,11 +294,25 @@ impl LanePath {
                 centre(s) + d_i
             };
 
-            let lane = if lo <= hi { lane.clamp(lo, hi) } else { 0.5 * (lo + hi) };
+            let lane = if lo <= hi {
+                lane.clamp(lo, hi)
+            } else {
+                0.5 * (lo + hi)
+            };
             samples[k] = t_ref;
             gs[k] = lane - t_ref;
         }
-        LanePath { s0, t_lane, length: track.length(), lapped: false, paired_start, extended: false, samples, gs, merge: None }
+        LanePath {
+            s0,
+            t_lane,
+            length: track.length(),
+            lapped: false,
+            paired_start,
+            extended: false,
+            samples,
+            gs,
+            merge: None,
+        }
     }
 
     pub(crate) fn paired_hold(&self, track: &Track, s: f64) -> bool {
@@ -307,7 +328,11 @@ impl LanePath {
     pub fn x(&self, track: &Track, s: f64) -> f64 {
         let x = (track.wrap_s(s) - self.s0).rem_euclid(self.length);
         if self.lapped {
-            if x < 0.5 * self.length { x + self.length } else { x }
+            if x < 0.5 * self.length {
+                x + self.length
+            } else {
+                x
+            }
         } else if x > 0.9 * self.length {
             0.0
         } else {
@@ -328,7 +353,11 @@ impl LanePath {
         let p1 = table[i];
         let p2 = table[i + 1];
         let p0 = if i == 0 { 2.0 * p1 - p2 } else { table[i - 1] };
-        let p3 = if i + 2 < n { table[i + 2] } else { 2.0 * p2 - p1 };
+        let p3 = if i + 2 < n {
+            table[i + 2]
+        } else {
+            2.0 * p2 - p1
+        };
         let c1 = -p0 + p2;
         let c2 = 2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3;
         let c3 = -p0 + 3.0 * p1 - 3.0 * p2 + p3;
@@ -439,7 +468,8 @@ impl LanePath {
 
     /// The merge has finished: the offset is the constant `target` from here on.
     pub fn is_complete(&self, track: &Track, s: f64) -> bool {
-        self.merge.is_some_and(|m| self.x(track, s) >= m.x_m + m.l_m)
+        self.merge
+            .is_some_and(|m| self.x(track, s) >= m.x_m + m.l_m)
     }
 
     /// The completed lane endpoint can use the ordinary offset handover
@@ -2094,10 +2124,17 @@ mod tests {
     fn centre_pairs_keep_their_slot_then_merge_without_a_row_dependent_bias() {
         let fx = Fx::new();
         for side in [-2.117, 2.117] {
-            let row = |behind: f64| LanePath::new(
-                &fx.track, &fx.trajectory, &fx.corridor,
-                fx.track.wrap_s(-behind), side, 1.0, GridLane::CentrePaired,
-            );
+            let row = |behind: f64| {
+                LanePath::new(
+                    &fx.track,
+                    &fx.trajectory,
+                    &fx.corridor,
+                    fx.track.wrap_s(-behind),
+                    side,
+                    1.0,
+                    GridLane::CentrePaired,
+                )
+            };
             let (front, back) = (row(10.0), row(150.0));
             for s in [0.0, 100.0, 270.0] {
                 assert!((front.lane_t(s + 10.0) - side).abs() < 1e-8);
@@ -2118,8 +2155,24 @@ mod tests {
         let s0 = fx.track.wrap_s(fx.track.length() - 150.0);
         let t_ref0 = fx.trajectory.t_at(s0);
         let hw = 1.0;
-        let a = LanePath::new(&fx.track, &fx.trajectory, &fx.corridor, s0, t_ref0 + 2.117, hw, GridLane::Reference);
-        let b = LanePath::new(&fx.track, &fx.trajectory, &fx.corridor, s0, t_ref0 - 2.117, hw, GridLane::Reference);
+        let a = LanePath::new(
+            &fx.track,
+            &fx.trajectory,
+            &fx.corridor,
+            s0,
+            t_ref0 + 2.117,
+            hw,
+            GridLane::Reference,
+        );
+        let b = LanePath::new(
+            &fx.track,
+            &fx.trajectory,
+            &fx.corridor,
+            s0,
+            t_ref0 - 2.117,
+            hw,
+            GridLane::Reference,
+        );
         let (la, lb) = (LateralPath::Lane(a), LateralPath::Lane(b));
         let mut clamped_somewhere = false;
         for k in 0..390 {
@@ -2129,7 +2182,10 @@ mod tests {
             let (ta, tb) = (t_ref + la.dt(&fx.track, s), t_ref + lb.dt(&fx.track, s));
             let (r, l) = fx.corridor.limit_bounds(s);
             // 0.05 m: Catmull-Rom overshoot between clamped 5 m samples.
-            assert!(ta <= l - hw - 0.3 + 0.05 && tb >= r + hw + 0.3 - 0.05, "inside limits at {s}: ta {ta} tb {tb} r {r} l {l} tref {t_ref}");
+            assert!(
+                ta <= l - hw - 0.3 + 0.05 && tb >= r + hw + 0.3 - 0.05,
+                "inside limits at {s}: ta {ta} tb {tb} r {r} l {l} tref {t_ref}"
+            );
             if (ta - tb - 2.0 * 2.117).abs() < 0.05 {
                 if (ta + tb) * 0.5 - t_ref > 0.5 || t_ref - (ta + tb) * 0.5 > 0.5 {
                     clamped_somewhere = true;
@@ -2139,8 +2195,14 @@ mod tests {
             let d1 = (la.dt(&fx.track, s + h) - la.dt(&fx.track, s - h)) / (2.0 * h);
             assert!((d1 - la.dt1(&fx.track, s)).abs() < 1e-3, "dt1 at {s}");
         }
-        assert!(clamped_somewhere, "the centre is clamped somewhere with the pair kept apart");
-        assert!((t_ref0 + la.dt(&fx.track, s0) - (t_ref0 + 2.117)).abs() < 1e-9, "starts at the slot");
+        assert!(
+            clamped_somewhere,
+            "the centre is clamped somewhere with the pair kept apart"
+        );
+        assert!(
+            (t_ref0 + la.dt(&fx.track, s0) - (t_ref0 + 2.117)).abs() < 1e-9,
+            "starts at the slot"
+        );
         // Beyond the window the offset holds its last value.
         let far = fx.track.wrap_s(s0 + 2100.0);
         assert_eq!(la.dt1(&fx.track, far), 0.0);
@@ -2152,10 +2214,22 @@ mod tests {
     fn t_lane_merge_is_c1_and_ends_on_target() {
         let fx = Fx::new();
         let s0 = 100.0;
-        let mut lp = LanePath::new(&fx.track, &fx.trajectory, &fx.corridor, s0, 2.0, 1.0, GridLane::Reference);
+        let mut lp = LanePath::new(
+            &fx.track,
+            &fx.trajectory,
+            &fx.corridor,
+            s0,
+            2.0,
+            1.0,
+            GridLane::Reference,
+        );
         let before = LateralPath::Lane(lp);
         let x_m = 200.0;
-        lp.merge = Some(LaneMerge { x_m, l_m: 120.0, target: 0.5 });
+        lp.merge = Some(LaneMerge {
+            x_m,
+            l_m: 120.0,
+            target: 0.5,
+        });
         let merged = LateralPath::Lane(lp);
         let sm = s0 + x_m;
         for d in [-30.0, -1.0, 0.0] {
@@ -2174,11 +2248,21 @@ mod tests {
         let fx = Fx::new();
         let s0 = fx.track.length() - 64.0;
         let mut lane = LanePath::new(
-            &fx.track, &fx.trajectory, &fx.corridor, s0, 2.0, 1.0, GridLane::CentrePaired,
+            &fx.track,
+            &fx.trajectory,
+            &fx.corridor,
+            s0,
+            2.0,
+            1.0,
+            GridLane::CentrePaired,
         );
         assert!(lane.completed_offset().is_none());
         for target in [2.8, -2.8, 0.0] {
-            lane.merge = Some(LaneMerge { x_m: 460.0, l_m: 132.0, target });
+            lane.merge = Some(LaneMerge {
+                x_m: 460.0,
+                l_m: 132.0,
+                target,
+            });
             if target == 0.0 {
                 assert!(lane.completed_offset().is_none());
                 continue;

@@ -9,12 +9,29 @@
 - 不合格・未解決: 車載の標準5周で差の読み上げ 11 回（目標 3〜10）、ディレクター A2 7/8。どちらも変更前から同じ。耳での確認は KJ が行う。
 - master には未統合、配布版にも未反映、push もしていない。シリーズ（`SeriesStore.h`）は未組み込み、日本語音声は KJ の判断待ち。
 
-## Corvette ZR1・Camaro ZL1 1LE・GR86 外装再構築（2026-12-23、アプリ内確認済み・デスクトップ版は未反映）
+## Civic Type R・DB11 AMR・MC20 外装再構築（2026-12-24、`2497b5d9`、デスクトップ版へ反映済み）
+
+- ブランチ `art/road-cayman-r8-gtr`。下の ZR1・Camaro・GR86 と同じ方法（`tools/road_sculpt/{civic,db11,mc20}.py` → `RoadSculpt{Civic,Db11,Mc20}.inl`）。写真は Wikimedia Commons で、作者・ライセンス・校正は `docs/car-references/measurements/{civic,db11,mc20}/`。旧外装コード、`RoadDb11Glasshouse.h`・`RoadDb11Door.h`・`RoadDb11Mc20Sill.h`、専用の監査ツール2本（`tools/audit_db11_{door,glasshouse}.py`）は削除。表示のみの変更で Rust・当たり判定は無変更（`cargo test` 未実行）。これで市販車13台すべての外装を実車写真に合わせて作り直した。
+- 表示外形（cm、車軸中点が原点、+X 前。当たり判定の位置合わせに使う値）: Civic x −228.7〜230.9・半幅 93.7・高さ 139.7、DB11 x −233.1〜242.3・半幅 96.2・高さ 128.4、MC20 x −227.1〜243.3・半幅 97.8・高さ 122.3。正式な寸法判定は未実施。
+- Shipping ビルド成功。ガレージ（全周・近接）、制動灯（左右同じ）、運転席、レース画面、他の10台の見回しを撮影で確認。撮影は `target/c3*`、比較画像は `target/final_{civic,db11,mc20}.jpg`、実行環境は `target/qa-package`（いずれも Git 管理外）。
+- 残る粗さ: 運転席から見た窓柱の縁の小さな波打ち（Civic・DB11。内張りの法線をならしても変わらず、原因未特定）、3台とも正面・真後ろでタイヤが車体の外に少し見える、Civic の前ランプと前開口部は実車より単純、DB11 のボンネットの折れ目は実車より弱い、MC20 のエンジンは簡略な形。Civic の運転席からハンドルが見えないのは以前の配布版 `2f278404` から同じ。未確認: 起動時間、レース画面での Civic の近接。
+- 2026-12-24 08:30 にユーザーの指示で、監査 §6 の修正・会場その2 と一緒に master と `dist/RaceSpectator`（`2497b5d9-dirty`。dirty はビルドが `DefaultEngine.ini` に書き足す `SecurityToken` の行だけ）へ反映。配布版でガレージ3台とレース起動を確認（`target/dist4.jpg`）、場内アナウンスの音声は 225 個。直前の版は `dist/RaceSpectator-rollback-2f278404-20261224-083050`。
+- GitHub の master は 2026-12-24 に `0f4627b3` へ push 済み。CI は削除した `audit_db11_glasshouse.py` を呼んで停止した（run 51466168260）。代わりに、展開後の件数・添字・外形寸法を見る `tools/check_road_sculpt.py` を CI に入れた。`audit_mc20_near_arch.py` は旧外装の表 `McSide` を見ているので、合格しても新しい外装の確認にはならない。
+- ZR1・Camaro・GR86 の写真は bringatrailer.com から取得したが、同サイトは自動取得を拒否している。今後は使わない。
+
+## 監査 §6 の修正（2026-12-24、下書き PR、master・デスクトップ版（`2497b5d9`）へ反映済み、GitHub の master は未反映）
+
+- ブランチ `audit-section6-fixes-20261223`。項目・証拠・判断台帳は [SECTION6-RESULTS.md](docs/audit/2026-12-21/SECTION6-RESULTS.md)、取り直した基準ダイジェストは `docs/audit/2026-12-21/section6-digests.csv`。
+- 56 レースで変わったのは gt3_8 の種 1 だけ（sim-driver の DetMath 化。完走・追い抜き・ゴール時刻は同じ）。見た目が変わるのは `-SimAppSunPath` を付けたときだけ。
+- KJ の了承（2026-12-24、会場その2も含む）で、会場その2の入った master（`e68ec506`）と統合。統合した版は全体テスト 1188 合格・1 失敗（既知）、Shipping ビルドと自己テスト 4 本が合格、会場の新要素を切った画像の差は前の版と 0.8/255。デスクトップ反映は市販車 3 台（`art/road-cayman-r8-gtr`）とまとめて 1 回で行う。GitHub の master へは未 push（市販車を公開してよいか KJ の返事待ち）。GameMode の分割は PR #76 が master に入った後。
+- パッケージの素材は `build/release-trunk/ue/Content` を使う（本体の `ue/Content` は GT3 車体など 839 個が古い）。パッケージ作成は `DefaultEngine.ini` に `SecurityToken` を書き足すので、コミットしない。
+
+## Corvette ZR1・Camaro ZL1 1LE・GR86 外装再構築（2026-12-23、`2f278404`、デスクトップ版へ反映済み）
 
 - ブランチ `art/road-cayman-r8-gtr`。実車写真で校正した外形を `tools/road_sculpt/`（`<car>.py` が形、`export.py <car>` が書き出し）で作り、`RoadSculpt<Car>.inl` に圧縮して格納、`RoadSculpt.h` が展開する。`.inl` は生成物なので手で直さない。3台の旧外装コードと `RoadCamaroLampPress.inl`・`RoadZr1Diffuser.inl` は削除。表示のみの変更で Rust・当たり判定は無変更（`cargo test` 未実行）。
 - 寸法（全長/半幅、cm）: GR86 426.4/88.5（諸元 426.5）、Camaro 483.1/95.7（諸元 483.1/95.25）、ZR1 484.4/101.5（諸元 472.2/101.25、ウイングとスプリッター込みで約12 cm 長い）。GR86 は撮影車が車高を下げているため 2.8 cm 上げた（推定）。出典と校正は `docs/car-references/measurements/{zr1,camaro,gr86}/`。正式な寸法判定は未実施。
 - Shipping ビルド成功。ガレージ（正面・後ろ・両側面・斜め・近接）、運転席、レース画面、ブレーキ点灯（3台とも左右同じ）、他の10台の見回しを撮影で確認。最終の撮影は `target/r4*`、比較画像は `target/final_{gr86,zr1,camaro}.jpg`、点灯は `target/r3_brake.jpg`（いずれも Git 管理外）。最後の修正はドアなどの切れ目の折れ線を曲線にした `flowing()`、ZR1 の給油口の輪・屋根の塗り分け・吸気口の先端。点灯・運転席・10台の撮影はこの修正の前のビルド。
-- 残る粗さ: ZR1 のドア後ろ上側の切れ目に小さな欠け、窓枠の上側に小さな段、正面から見たボンネット中央の強い照り返し、前バンパーの開口部の形が実車より単純。未確認: レース画面での3台の近接（撮影に写らなかった）、起動時間。次はユーザーに反映するかを聞く。外装が未着手の市販車は Civic・DB11・MC20。
+- 残る粗さ: ZR1 のドア後ろ上側の切れ目に小さな欠け、窓枠の上側に小さな段、正面から見たボンネット中央の強い照り返し、前バンパーの開口部の形が実車より単純。未確認: レース画面での ZR1・Camaro の近接、起動時間。2026-12-24 00:04 にユーザーの指示で master（`2f278404`）と `dist/RaceSpectator` へ反映し、配布版でガレージ3台とレース起動を確認（`target/dist3*.jpg`）。直前の版は `dist/RaceSpectator-rollback-003f8227-20261224-000121`。push は未実施。
 
 ## 市販車13台の継ぎ目・ロゴ・灯火・スクリーンショット（2026-12-23、`7cb1ba7d`、デスクトップ版へ反映済み）
 
@@ -45,10 +62,10 @@
 - **性能は不合格のまま反映**（KJ: 性能改善は別セッションでまとめて行う）。合格基準は改修を全部切った状態から GPU・game の p95 増加が各 0.5 ms 以内。修正前の実測（1080p、各1回）: GPU +2.36 ms、game +4.20 ms、p50 fps 約 53→49。
 - 入れた対策: 観客の姿勢を 20 Hz の格子で更新（`bce27e1f`、`-SimAppNoCrowdThrottle`）、スタンド・テラス・土手の観客を 60 m 区画に分けて映る時だけ更新（`b0f7cfa0`、`-SimAppNoCrowdSplit`）。分割あり・なしの画像は一致。分割の効果（2026-12-23 測定、各2回）: game p95 約 −2.4 ms。
 - 性能の引き継ぎ: game の原因は観客の姿勢計算（`-SimAppFreezeCrowd` で p50 11.1→7.8 ms、エディタ版）。GPU は未解明（影・VSM・観客のレイトレーシングは否定。固定場面の土手の差は約 0.6 ms、梱包版の通し走行は +1.7 ms）。20 Hz 更新だけでは p95 は下がらない見込み。同じ PC で別のアプリが動くと測定は無効になる。測定 CSV と待機つき測定スクリプトは作業ツリー `tilapia` の `target/venue/perf*/`（git 管理外）。
-- 場内アナウンスの不具合（5周でスタート・残り周回・ファイナルラップが出ない）は、下の「その2」で直した。配布版にはまだ入っていない。スポンサー名は KJ の確認待ち。
+- 場内アナウンスの不具合（5周でスタート・残り周回・ファイナルラップが出ない）は、下の「その2」で直した（2026-12-24 に配布版へ反映済み）。スポンサー名は KJ の確認待ち。
 - ビルド条件: 音声バンクは `build/venue-pa`（`render_venue_pa.py` で生成、git 管理外）。`build/release-trunk/build/venue-pa` にも置いた。無いと旧 2 文の PA になる。
-- **その2（ブランチ `venue-liveliness-3-20261223`、契約 [docs/venue/design-contract-2.md](docs/venue/design-contract-2.md)、KJ 承認済み）**: 全3段を実装・確認済み（木の揺れ、雲、地面のむら、奥の林と建物、順位の画面4基、場内アナウンス、レース前25秒）。結果は [docs/venue/notes.md](docs/venue/notes.md) の「その2」。性能は項目ごとに上限 0.5 ms 内だが、測定のぶれ（GPU 約1 ms）より小さい差での判定。**配布版・master には未反映、push なし。**
-- 次: KJ の判断待ち — (1) 実況ありだと画面の速さでアナウンスの時刻が最大 3.1 秒ずれる件を受け入れるか、(2) 音の聞き比べ、(3) スポンサー名、(4) 反映と統合。master への統合は実況（PR #76）のセッションが担当。配布用パッケージは車体素材の新しい `build/release-trunk` で作る。
+- **その2（ブランチ `venue-liveliness-3-20261223`、契約 [docs/venue/design-contract-2.md](docs/venue/design-contract-2.md)、KJ 承認済み）**: 全3段を実装・確認済み（木の揺れ、雲、地面のむら、奥の林と建物、順位の画面4基、場内アナウンス、レース前25秒）。結果は [docs/venue/notes.md](docs/venue/notes.md) の「その2」。性能は項目ごとに上限 0.5 ms 内だが、測定のぶれ（GPU 約1 ms）より小さい差での判定。**2026-12-24 に KJ の了承を得て master と配布版（`2497b5d9`）へ反映済み。push なし。**
+- 次: KJ の判断待ち — (1) 実況ありだと画面の速さでアナウンスの時刻が最大 3.1 秒ずれる件を受け入れるか、(2) 音の聞き比べ、(3) スポンサー名。master への統合は実況（PR #76）のセッションが担当。配布用パッケージは車体素材の新しい `build/release-trunk` で作る。
 
 ## 市販車の電子速度リミッター追加（2026-12-20、ブランチ `oh12kj-dot/audit-production-car-specs`）
 - 設計ゲート承認（条件付き、独立サブエージェントによる審査。実Opusはこの環境では利用不可）範囲で実装: `EngineParams.speed_limiter_mps: Option<f64>`（serde default、schema_version据置き）を追加し、パワートレインで前進速度リミッター到達時にトルクカット（解除は -2km/h ヒステリシス）、`sim-line` の `PerformanceEnvelope.v_max` を同値クランプ。値を入れたのは実車に電子リミッターがある5車種のみ: Supra/Z/Mustang 69.29m/s（155mph）、M2 69.44m/s（250km/h、M Driver's Packageなし）、GR86 62.58m/s（140mph）。残り8車種とGT3/Formulaは `None` で従来どおり。
@@ -371,7 +388,7 @@ S5 の調整値、S6、G1〜G3 は未完。短縮レースの結果は診断用�
 - F-U はミスなしで測る（ユーザー判断 2026-11-25）。4.20 s で合格。
 - 攻撃は既定オフ（ユーザーが決める）。コーナーのミスは既定オン。
 - A3（スタート）の未完は `wip/a3-starts`。
-- ユーザーの判断待ち: 接触の行に横の接触と押し出しを数えるか（推奨: はい）、基準 12 で落とした確認を戻すか、demo の 60 s の停止判定。
+- ユーザーの判断待ち: 接触の行に横の接触と押し出しを数えるか（推奨: はい）、基準 12 で落とした確認を戻すか。
 
 ## コードの整理（2026-11-25、ac1aa7b）
 
@@ -384,7 +401,8 @@ S5 の調整値、S6、G1〜G3 は未完。短縮レースの結果は診断用�
 - 探索: ビルド済み `pb2_acceptance` の exe をコピーして `PB2_6C_OUT=<dir> PB2_FLATOUT=1 PB2_ATTACK=0/1 PB2_TICKS=93600 SIM_THREADS=2 PB2_6C_RUN=n,all <exe> pb2_6c_run --ignored --exact --nocapture`（4〜8 本並列で 4〜7 分）。計測は `PB2_FIELD_TRACE`、`PB2_BIND_TRACE`、`PB2_LEDGER`、`PB2_REFUSE_MAP`。
 - 測定テスト: `crates/sim-core/tests/overtaking_placed.rs`（`ceiling_on_the_straight`、`braking_use`、`dive_gain`、`weave`、`two_car_dive`、`line_deviation`）。
 - 集計: `tools/overtaking_{linepasses,encounters,consistency,opportunity,strategy}.py`。実データは IMSA のタイムカードをブラウザ内で読むだけ（保存しない）。
-- 結果を変える環境変数（`RACING_EXPERIMENTAL_GREEN_PREP`・`RACING_BRISK_PIT`・`RACING_TEAM_PITS`。`SIM_POOL_SPIN` は計測用 example だけ）: [docs/environment-switches.md](docs/environment-switches.md)（監査 2026-12-21 で記録。計測・不具合報告の前に未設定を確かめる）。
+- 結果を変えるスイッチ: sim-session は環境変数を読まず、`Pb2Config` の `green_pass_preparation`・`brisk_pit`・`team_pits`（既定 `true`）で受ける。sim-driver も結果を変える環境変数を読まない: [docs/environment-switches.md](docs/environment-switches.md)。
+- 会場（壁・退避路・景色・開始メニュー）は観戦アプリの既定。会場なしは `-SimAppNoVenueWalls`（`run_g0`〜`run_m5`、`profile_gpu.py` など、もとフラグ無しで測っていた道具はこれを付けて同じ条件を保つ）。`-SimAppVenueWalls` は受け付けるが何もしない。
 - 画面: `.claude/launch.json` の `engineering-view`（<http://localhost:8080/view-engineering/>、`tools/serve_view.py`）〔監査 2026-12-21 注記: `launch.json` は `runtimeExecutable` に素の `python` を使う。KJPC で `python` が WindowsApps のスタブになっている場合は起動に失敗するので、そのときは `py -I tools/serve_view.py 8080` を手で実行する。`launch.json` を `py` に変えるかは KJPC で確かめてから〕。
 
 ## 受け入れ済みの範囲（契約）

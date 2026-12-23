@@ -632,10 +632,17 @@ impl RaceView {
         let arm = sim_session::StrategyArm::from_code(arm)
             .ok_or_else(|| format!("unknown strategy arm {arm} (0 none, 1 all, 2 odd, 3 even)"))?;
         let config = match preset {
-            0 => sim_session::Pb2Config { mixed, ..sim_session::Pb2Config::default() },
+            0 => sim_session::Pb2Config {
+                mixed,
+                ..sim_session::Pb2Config::default()
+            },
             1 => sim_session::Pb2Config::pb2_current(mixed),
             2 => sim_session::Pb2Config::app(mixed, sim_session::UNLIMITED_LAPS),
-            _ => return Err(format!("unknown preset {preset} (0 default, 1 pb2 current, 2 app)")),
+            _ => {
+                return Err(format!(
+                    "unknown preset {preset} (0 default, 1 pb2 current, 2 app)"
+                ))
+            }
         };
         let session = sim_session::RaceSession::new_with_config(
             track_json,
@@ -680,7 +687,8 @@ impl RaceView {
 
     /// `sim_steps` Simulation Tick 進める（[`MAX_RACE_SIM_STEPS_PER_CALL`] でクランプ）。
     pub fn step_sim(&mut self, sim_steps: u32) {
-        self.session.step(sim_steps.min(MAX_RACE_SIM_STEPS_PER_CALL));
+        self.session
+            .step(sim_steps.min(MAX_RACE_SIM_STEPS_PER_CALL));
     }
 
     /// 進んだ**物理** tick 数。
@@ -1072,8 +1080,9 @@ mod bindings {
             seed: u64,
             arm: u32,
         ) -> Result<WasmRace, JsError> {
-            let view = super::RaceView::from_json(track_json, vehicle_spec_json, pit_json, seed, arm)
-                .map_err(|e| JsError::new(&e))?;
+            let view =
+                super::RaceView::from_json(track_json, vehicle_spec_json, pit_json, seed, arm)
+                    .map_err(|e| JsError::new(&e))?;
             Ok(WasmRace { view })
         }
 
@@ -1722,10 +1731,16 @@ mod race_tests {
         assert_eq!(r.telemetry().len(), n * 25);
         assert_eq!(r.driver_telemetry().len(), n * DRIVER_TELEMETRY_STRIDE);
         assert!(!r.sample_racing_line(5.0).is_empty());
-        assert_eq!(r.sample_racing_line(5.0).len(), r.sample_target_speed(5.0).len() * 3);
+        assert_eq!(
+            r.sample_racing_line(5.0).len(),
+            r.sample_target_speed(5.0).len() * 3
+        );
         let st = r.car_status();
         assert_eq!(st.len(), n * CAR_STATUS_STRIDE);
-        assert!(st.chunks(CAR_STATUS_STRIDE).enumerate().all(|(i, c)| c[0] == i as f64));
+        assert!(st
+            .chunks(CAR_STATUS_STRIDE)
+            .enumerate()
+            .all(|(i, c)| c[0] == i as f64));
         let mut order = r.classification();
         order.sort_unstable();
         assert_eq!(order, (0..n).collect::<Vec<_>>());

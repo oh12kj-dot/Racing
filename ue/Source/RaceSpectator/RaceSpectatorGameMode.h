@@ -48,26 +48,12 @@ class SRaceSettings;
  * 60 Hz frames ahead of time; this game mode plays the recording back with interpolation and
  * moves the L_Spike car actors (`SimCar_NN` tags). It never writes into the sim.
  *
- * Command line (all optional):
- *   -SimAppSeconds=N   play N seconds of race time, then log the SIMAPP summary and exit (0 = run forever)
- *   -SimAppPreroll=N   seconds recorded ahead before playback starts (default 10)
- *   -SimAppSeed=N      race seed (default: random per launch)
- *   -SimAppPreset=N    SIM_PRESET_* (default 1 = pb2_current)
- *   -SimAppMixed=0|1   mixed field (default 1)
- *   -SimAppFollowGap=0|1  following-gap fix C-d1 + C-d2 (default 1)
- *   -SimAppLaps=N      bypass the venue start menu and set the lap count (default 5)
- *   -SimAppRaceMenuTest=5-key|8-key|5-click|8-click   verify the opening menu and first live HUD
- *   -SimAppRaceMenuReport=FILE   write menu smoke result, then exit
- *   -SimAppRaceMenuCapture=FILE   capture the menu before an optional test selection
- *   -SimAppRaceHudCapture=FILE   capture the first live HUD before a smoke test exits
- *   -SimAppScript="a;b;..."  scripted playback operations for verification (M3), see RunScript()
- *   -SimAppNoHud       hide the timing tower and playback bar
+ * Command line: docs/simapp-options.md (written by tools/list_simapp_options.py).
  *
  * Keys (M3): Space pause/play, Left -10 s, Shift+Left -60 s, Right +10 s, Up/Down speed,
  *   Home start, L live, N next pass, Esc quit (logs the SIMAPP summary).
  * Keys (M4): 1-24 (digits, typed within 0.8 s) watch a car, C next camera (trackside / chase /
  *   onboard), A back to the automatic director. Clicking a tower row also picks the car.
- *   -SimAppNoDirector keeps the M1 fixed camera.
  * Select with `?game=/Script/RaceSpectator.RaceSpectatorGameMode`.
  */
 UCLASS()
@@ -233,6 +219,9 @@ private:
 	double SightLift(const FVector& Eye, int32 Rig, int32 Car, int32 Car2, double T, double* OutRoad = nullptr) const;
 	void RecordSightSample(const FShot& Shot, const FVector& CarLoc, bool bTwo, double RaceDt);
 	bool IsOnScreen(int32 Car) const;
+	// The automatic broadcast picture is on: a director drives the camera, and the viewer
+	// has not taken it over (manual car, free camera, cockpit) nor opened the venue overview.
+	bool IsLiveBroadcastView() const;
 	void TrackPassVisibility();
 	void ScanIncidents();
 	void NoteContactsAndYellows(const FSimFrame& F, int32 N); // common gaps item 3
@@ -326,7 +315,7 @@ private:
 	double RunSeconds = 0.0;    // -SimAppSeconds (0 = no auto exit)
 	// Command-line values parsed once in BeginPlay (the command line is immutable
 	// for the process; re-parsing at every consumer was the old pattern).
-	bool bCmdVenueWalls = false;
+	bool bCmdVenueWalls = true; // off only with -SimAppNoVenueWalls (decided once in BeginPlay)
 	bool bCmdRaceReport = false;
 	bool bCmdSeconds = false;
 	double CmdSecondsValue = 0.0;

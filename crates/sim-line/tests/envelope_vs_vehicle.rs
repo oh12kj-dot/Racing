@@ -9,13 +9,11 @@
 //! 一切書かない（=「開ループ定常旋回」）。`crates/sim-line/src/**` と `crates/sim-vehicle/**`
 //! は一切変更しない（`TODO.md`「## TASK-2-10」Do Not Change 節）。
 
-use sim_math::DetMath;
 use sim_line::PerformanceEnvelope;
+use sim_math::DetMath;
 use sim_math::Vec3;
 use sim_track::{load_track, Track};
-use sim_vehicle::{
-    ControlInput, FlatGround, Vehicle, VehicleParams, PHYSICS_DT,
-};
+use sim_vehicle::{ControlInput, FlatGround, Vehicle, VehicleParams, PHYSICS_DT};
 
 const SPEC_JSON: &str = include_str!("../../../assets/vehicles/gt_proto_a.spec.json");
 
@@ -444,7 +442,10 @@ fn s0_steady_capacity() {
     let p = params();
     let env = PerformanceEnvelope::from_params(&p);
     let g = FlatGround::asphalt(0.0);
-    for mode in [sim_vehicle::CombinedSlip::Scaled, sim_vehicle::CombinedSlip::Similarity] {
+    for mode in [
+        sim_vehicle::CombinedSlip::Scaled,
+        sim_vehicle::CombinedSlip::Similarity,
+    ] {
         let mut q = p.clone();
         q.tyre.combined_slip = mode;
         for vt in [15.0f64, 20.0, 25.0, 30.0, 35.0, 40.0, 50.0, 60.0] {
@@ -470,7 +471,17 @@ fn s0_steady_capacity() {
                 integ = (integ + e * 0.6 * PHYSICS_DT).clamp(-0.25, 0.25);
                 let steer = -(0.25 * e + integ + a_d / vt * 0.06).clamp(-0.6, 0.6);
                 thr = (thr + (vt - speed) * 1.5 * PHYSICS_DT).clamp(0.0, 1.0);
-                v.step(&ControlInput { steer, throttle: thr, gear, ..Default::default() }, &g, &[], PHYSICS_DT);
+                v.step(
+                    &ControlInput {
+                        steer,
+                        throttle: thr,
+                        gear,
+                        ..Default::default()
+                    },
+                    &g,
+                    &[],
+                    PHYSICS_DT,
+                );
                 let a = v.state().angular_velocity.y.abs() * v.state().velocity.length();
                 sum += a - ring[i % win];
                 ring[i % win] = a;
@@ -497,7 +508,10 @@ fn s0_steer_map() {
     let env = PerformanceEnvelope::from_params(&p);
     let g = FlatGround::asphalt(0.0);
     let wb = p.dimensions.wheelbase;
-    for mode in [sim_vehicle::CombinedSlip::Scaled, sim_vehicle::CombinedSlip::Similarity] {
+    for mode in [
+        sim_vehicle::CombinedSlip::Scaled,
+        sim_vehicle::CombinedSlip::Similarity,
+    ] {
         let mut q = p.clone();
         q.tyre.combined_slip = mode;
         for vt in [20.0f64, 30.0, 40.0, 50.0, 60.0] {
@@ -523,10 +537,21 @@ fn s0_steer_map() {
                     integ = (integ + e * 0.6 * PHYSICS_DT).clamp(-0.25, 0.25);
                     let steer = -(0.25 * e + integ + a_d / vt * 0.06).clamp(-0.6, 0.6);
                     thr = (thr + (vt - speed) * 1.5 * PHYSICS_DT).clamp(0.0, 1.0);
-                    v.step(&ControlInput { steer, throttle: thr, gear, ..Default::default() }, &g, &[], PHYSICS_DT);
+                    v.step(
+                        &ControlInput {
+                            steer,
+                            throttle: thr,
+                            gear,
+                            ..Default::default()
+                        },
+                        &g,
+                        &[],
+                        PHYSICS_DT,
+                    );
                     if i > n * 3 / 4 {
                         let s2 = v.state();
-                        let delta = 0.5 * (s2.wheels[0].steer_angle + s2.wheels[1].steer_angle).abs();
+                        let delta =
+                            0.5 * (s2.wheels[0].steer_angle + s2.wheels[1].steer_angle).abs();
                         let rr = s2.angular_velocity.y.abs();
                         us += delta - wb * rr / s2.velocity.length();
                         al += rr * s2.velocity.length();
@@ -541,8 +566,12 @@ fn s0_steer_map() {
                 }
                 let (us, a, bt) = (us / k, al / k, bt / k);
                 let (qf, qr) = env.axle_usage(vt, a);
-                let inv = |q: f64| DetMath::dtan(DetMath::dasin(q.min(0.99)) / p.tyre.cy) / p.tyre.by;
-                line += &format!(" {frac:.2}:a {a:.1} us {us:+.4} beta {bt:+.4} form {:+.4}", inv(qf) - inv(qr));
+                let inv =
+                    |q: f64| DetMath::dtan(DetMath::dasin(q.min(0.99)) / p.tyre.cy) / p.tyre.by;
+                line += &format!(
+                    " {frac:.2}:a {a:.1} us {us:+.4} beta {bt:+.4} form {:+.4}",
+                    inv(qf) - inv(qr)
+                );
             }
             println!("S0e {mode:?} v {vt}:{line}");
         }
