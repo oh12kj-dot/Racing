@@ -524,8 +524,7 @@ impl BlueFlagAuthority {
                     && car.timing_started
                     && (car.confirmed_laps != 0
                         || prev.car.confirmed_laps != 0
-                        || !(self.signed(self.sf, car.s).abs() <= 1e-6
-                            || forward))
+                        || !(self.signed(self.sf, car.s).abs() <= 1e-6 || forward))
                 {
                     return Err(BlueFlagError::TimingProvenance(i));
                 }

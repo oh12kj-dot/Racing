@@ -25,12 +25,12 @@
 
 #![warn(missing_docs)]
 
-use sim_math::DetMath;
 use sim_core::{
     BlueFlagSignal, ControlInput, DriverModel, PitLaneDef, RacingLine, TrackCoord, VehicleId,
     World, STATIONARY_HOLD,
 };
 use sim_driver::PitInstruction;
+use sim_math::DetMath;
 use sim_math::{Rng, Vec3};
 pub use sim_race::PitCallPolicy;
 use sim_race::{
@@ -43,9 +43,11 @@ use sim_track::{SurfaceKind, Track, TrackIoError};
 use sim_vehicle::{ServiceRequest, VehicleParams, VehicleParamsError};
 use std::sync::Arc;
 
-mod team_pit;
 pub mod player;
-pub use player::{PlayerAssist, PlayerRaw, PLAYER_AUTO_GEAR, PLAYER_DIGITAL_PEDALS, PLAYER_DIGITAL_STEER};
+mod team_pit;
+pub use player::{
+    PlayerAssist, PlayerRaw, PLAYER_AUTO_GEAR, PLAYER_DIGITAL_PEDALS, PLAYER_DIGITAL_STEER,
+};
 
 /// Cars in a session (fixed, as the accepted race).
 pub const CARS: usize = 24;
@@ -62,13 +64,13 @@ const ROAD_GRID: [usize; CARS] = [
     1, 1, // Z
     0, 0, // Supra
     3, 3, // M2
-    4, 4, // 718
-    11,   // DB11 AMR
+    4, 4,  // 718
+    11, // DB11 AMR
     6, 6, // GT-R
     12, 12, // MC20
     5, 5, // R8
     10, 10, // Camaro ZL1 1LE
-    9, // one Corvette ZR1 ZTK, from the last spot
+    9,  // one Corvette ZR1 ZTK, from the last spot
 ];
 
 /// Zero-based production family for a zero-based ROAD SPORT slot.
@@ -79,34 +81,54 @@ pub fn road_family_for_slot(slot: usize) -> Option<usize> {
 // Administrative witness (not driver foresight): settled, facing forward,
 // not trying to drive, with an actual stopped body overlapping the projected
 // road-local forward strip. A genuinely powered/rejoining front car ages as before.
-fn waits_for_stopped_body(w:&World,i:usize,pit_held:impl Fn(usize)->bool)->bool {
-    let cars=w.vehicles();
-    let Some(e)=cars.get(i) else{return false;};
-    let Some(u)=w.last_tick_inputs().get(i) else{return false;};
-    if u.throttle>0.045 || w.is_withdrawn(VehicleId(i))
-        || w.driver(VehicleId(i)).is_some_and(|d|d.rejoin_status().0) {return false;}
-    let track=w.track();
-    let f=track.frame_at(e.coord.s);
-    let st=e.vehicle.state();
-    if st.velocity.xz().length()>0.35 || st.forward().dot(f.tangent)<0.91 {return false;}
-    let own=e.vehicle.params().dimensions;
-    let hlen=0.5*own.length;
-    let hwid=0.5*own.width;
-    cars.iter().enumerate().any(|(j,lead)| {
-        if j==i||pit_held(j)||w.is_withdrawn(VehicleId(j)){return false;}
-        let ds=track.signed_delta_s(e.coord.s,lead.coord.s);
-        if ds<=0.25||ds>12. {return false;}
-        let p=lead.vehicle.state();
-        if p.velocity.xz().length()>0.35 {return false;}
-        let d=lead.vehicle.params().dimensions;
-        let dq=track.frame_at(lead.coord.s);
-        let extent_s=(p.forward().dot(dq.tangent).abs()*d.length+p.right().dot(dq.tangent).abs()*d.width)*0.5;
-        let extent_t=(p.forward().dot(dq.lateral).abs()*d.length+p.right().dot(dq.lateral).abs()*d.width)*0.5;
-        let ego_path_t=e.coord.t+ds*st.forward().dot(f.lateral)/st.forward().dot(f.tangent).max(0.91);
-        ds-hlen-extent_s<=4.5 && (ego_path_t-lead.coord.t).abs() < hwid+extent_t-0.12
+fn waits_for_stopped_body(w: &World, i: usize, pit_held: impl Fn(usize) -> bool) -> bool {
+    let cars = w.vehicles();
+    let Some(e) = cars.get(i) else {
+        return false;
+    };
+    let Some(u) = w.last_tick_inputs().get(i) else {
+        return false;
+    };
+    if u.throttle > 0.045
+        || w.is_withdrawn(VehicleId(i))
+        || w.driver(VehicleId(i)).is_some_and(|d| d.rejoin_status().0)
+    {
+        return false;
+    }
+    let track = w.track();
+    let f = track.frame_at(e.coord.s);
+    let st = e.vehicle.state();
+    if st.velocity.xz().length() > 0.35 || st.forward().dot(f.tangent) < 0.91 {
+        return false;
+    }
+    let own = e.vehicle.params().dimensions;
+    let hlen = 0.5 * own.length;
+    let hwid = 0.5 * own.width;
+    cars.iter().enumerate().any(|(j, lead)| {
+        if j == i || pit_held(j) || w.is_withdrawn(VehicleId(j)) {
+            return false;
+        }
+        let ds = track.signed_delta_s(e.coord.s, lead.coord.s);
+        if ds <= 0.25 || ds > 12. {
+            return false;
+        }
+        let p = lead.vehicle.state();
+        if p.velocity.xz().length() > 0.35 {
+            return false;
+        }
+        let d = lead.vehicle.params().dimensions;
+        let dq = track.frame_at(lead.coord.s);
+        let extent_s = (p.forward().dot(dq.tangent).abs() * d.length
+            + p.right().dot(dq.tangent).abs() * d.width)
+            * 0.5;
+        let extent_t = (p.forward().dot(dq.lateral).abs() * d.length
+            + p.right().dot(dq.lateral).abs() * d.width)
+            * 0.5;
+        let ego_path_t =
+            e.coord.t + ds * st.forward().dot(f.lateral) / st.forward().dot(f.tangent).max(0.91);
+        ds - hlen - extent_s <= 4.5 && (ego_path_t - lead.coord.t).abs() < hwid + extent_t - 0.12
     })
 }
-
 
 /// Sim ticks per second (`1 / sim_core::SIM_DT`; a compile-time check below keeps the two equal).
 pub const TICKS_PER_S: f64 = 60.0;
@@ -436,7 +458,13 @@ impl PitWiring {
         }
     }
 
-    fn update(&mut self, world: &mut World, green: Option<u64>, retired: &dyn Fn(usize) -> bool, cross: &[Vec<u64>]) {
+    fn update(
+        &mut self,
+        world: &mut World,
+        green: Option<u64>,
+        retired: &dyn Fn(usize) -> bool,
+        cross: &[Vec<u64>],
+    ) {
         let tick = world.sim_tick();
         let inputs: Vec<PitCarInput> = world
             .vehicles()
@@ -459,19 +487,22 @@ impl PitWiring {
                 // telemetry/traffic reason and a clear local entry. Everyone
                 // else retains their staggered default, never beyond lap 5.
                 for (i, c) in inputs.iter().enumerate() {
-                    if c.retired || !(first..last).contains(&c.laps) ||
-                        !self.ctl.at_call_gate(c.s) ||
-                        self.ctl.state(i) != PitState::Out {
+                    if c.retired
+                        || !(first..last).contains(&c.laps)
+                        || !self.ctl.at_call_gate(c.s)
+                        || self.ctl.state(i) != PitState::Out
+                    {
                         continue;
                     }
-                    let hot = world.dash(VehicleId(i)).is_some_and(|d|
-                        d.tyre_temp_c.into_iter().any(|t| t >= 108.0));
+                    let hot = world
+                        .dash(VehicleId(i))
+                        .is_some_and(|d| d.tyre_temp_c.into_iter().any(|t| t >= 108.0));
                     let mut slowed = false;
                     let mut occupied = 0;
                     for (j, o) in inputs.iter().enumerate() {
                         let ds = world.track().signed_delta_s(c.s, o.s);
                         if i != j && !o.retired && (0.0..32.0).contains(&ds) {
-                            slowed |= (c.t-o.t).abs() < 2.6 && c.speed > o.speed+2.5;
+                            slowed |= (c.t - o.t).abs() < 2.6 && c.speed > o.speed + 2.5;
                         }
                         if i != j && !o.retired && ds.abs() < 70.0 && self.ctl.is_called(j) {
                             occupied += 1;
@@ -483,7 +514,8 @@ impl PitWiring {
                 }
             }
         }
-        self.ctl.update_running(tick, green, self.race_running, &inputs);
+        self.ctl
+            .update_running(tick, green, self.race_running, &inputs);
         for i in 0..inputs.len() {
             let id = VehicleId(i);
             let called = self.ctl.is_called(i);
@@ -524,7 +556,8 @@ impl PitWiring {
             if self.ctl.wants_retire(i) && !rc.is_retired(i) {
                 rc.retire(i);
             }
-            let on_pit = world.track().surface_at(world.vehicles()[i].coord) == SurfaceKind::PitLane;
+            let on_pit =
+                world.track().surface_at(world.vehicles()[i].coord) == SurfaceKind::PitLane;
             if rc.is_retired(i) && on_pit && !world.is_withdrawn(id) {
                 self.retired_on_pit[i] += 1;
                 if self.retired_on_pit[i] >= 3600 {
@@ -634,7 +667,10 @@ impl core::fmt::Display for SessionError {
             SessionError::OvertakingLine(e) => write!(f, "overtaking line: {e}"),
             SessionError::World(e) => write!(f, "world: {e}"),
             SessionError::Wiring(e) => write!(f, "wiring: {e:?}"),
-            SessionError::WeatherNotSupported => write!(f, "rain requires a GT3, Formula AX-26 or Road Sport spectator field"),
+            SessionError::WeatherNotSupported => write!(
+                f,
+                "rain requires a GT3, Formula AX-26 or Road Sport spectator field"
+            ),
         }
     }
 }
@@ -1112,9 +1148,11 @@ impl CheckerResults {
         if self.distance == 0 {
             return;
         }
-        let mut crossings: Vec<_> = entries.into_iter().enumerate().filter_map(|(i, f)| {
-            f.map(|f| (i, f))
-        }).collect();
+        let mut crossings: Vec<_> = entries
+            .into_iter()
+            .enumerate()
+            .filter_map(|(i, f)| f.map(|f| (i, f)))
+            .collect();
         crossings.sort_by(|(a, x), (b, y)| x.within_tick.total_cmp(&y.within_tick).then(a.cmp(b)));
         for (i, f) in crossings {
             if self.seen[i] {
@@ -1139,7 +1177,9 @@ impl CheckerResults {
 
     fn compare(&self, a: usize, b: usize) -> std::cmp::Ordering {
         match (self.order[a], self.order[b]) {
-            (Some(x), Some(y)) => y.laps.cmp(&x.laps)
+            (Some(x), Some(y)) => y
+                .laps
+                .cmp(&x.laps)
                 .then(x.tick.cmp(&y.tick))
                 .then(x.within_tick.total_cmp(&y.within_tick))
                 .then(a.cmp(&b)),
@@ -1207,11 +1247,18 @@ impl RaceSession {
                 surface_condition: config.surface_condition,
                 ..Pb2Config::app_road()
             }
-        } else { config };
-        let arm = if config.spectator_road { StrategyArm::None } else { arm };
+        } else {
+            config
+        };
+        let arm = if config.spectator_road {
+            StrategyArm::None
+        } else {
+            arm
+        };
         let foundation = config.foundation;
         let def = sim_track::track_from_json_str(track_json).map_err(SessionError::Track)?;
-        let track = Track::build(&def).map_err(|e| SessionError::Track(TrackIoError::Invalid(e)))?;
+        let track =
+            Track::build(&def).map_err(|e| SessionError::Track(TrackIoError::Invalid(e)))?;
         let road_specs = config.spectator_road.then(|| {
             [
                 include_str!("../../../assets/vehicles/road_supra.spec.json"),
@@ -1227,7 +1274,8 @@ impl RaceSession {
                 include_str!("../../../assets/vehicles/road_camaro_zl1.spec.json"),
                 include_str!("../../../assets/vehicles/road_db11.spec.json"),
                 include_str!("../../../assets/vehicles/road_mc20.spec.json"),
-            ].map(|s| VehicleParams::from_json_str(s).expect("bundled road vehicle spec is valid"))
+            ]
+            .map(|s| VehicleParams::from_json_str(s).expect("bundled road vehicle spec is valid"))
         });
         let params = if let Some(ref specs) = road_specs {
             specs[0].clone()
@@ -1237,31 +1285,49 @@ impl RaceSession {
         let pit_def =
             PitLaneDef::from_json_str(pit_json).map_err(|e| SessionError::Pit(e.to_string()))?;
         if !pit_def.is_valid(track.length()) {
-            return Err(SessionError::Pit("definition invalid for this track".into()));
+            return Err(SessionError::Pit(
+                "definition invalid for this track".into(),
+            ));
         }
 
         let mut world = World::with_surface_condition(track, config.surface_condition);
         let gt3_specs = config.spectator_gt3.then(|| {
             use sim_core::variants::*;
-            let count = if config.spectator_gt3_expanded { EXPANDED_SPECTATOR_GT3_COUNT } else { SPECTATOR_GT3_COUNT };
-            (0..count).map(expanded_spectator_gt3_params).collect::<Vec<_>>()
+            let count = if config.spectator_gt3_expanded {
+                EXPANDED_SPECTATOR_GT3_COUNT
+            } else {
+                SPECTATOR_GT3_COUNT
+            };
+            (0..count)
+                .map(expanded_spectator_gt3_params)
+                .collect::<Vec<_>>()
         });
         let formula = foundation
             && !config.spectator_gt3
             && !config.mixed
-            && spec_json.lines().eq(include_str!("../../../assets/vehicles/formula_x.spec.json").lines());
+            && spec_json
+                .lines()
+                .eq(include_str!("../../../assets/vehicles/formula_x.spec.json").lines());
         if config.surface_condition != sim_track::surface::SurfaceCondition::Dry
-            && !(config.spectator_gt3 || config.spectator_road || (formula && config.real_grid && config.start_lanes))
+            && !(config.spectator_gt3
+                || config.spectator_road
+                || (formula && config.real_grid && config.start_lanes))
         {
             return Err(SessionError::WeatherNotSupported);
         }
         // Only the bundled, paired-grid app field. Edited specs and the
         // legacy evaluation preset retain their previous lines and controls.
         // from_baked_geometry also checks the actual track/spec hash.
-        let formula_grid = formula && world.track().name() == "Aoyama Ring"
-            && config.real_grid && config.start_lanes && matches!(config.total_laps, 5 | 8);
-        let road_grid = config.spectator_road && world.track().name() == "Aoyama Ring"
-            && config.real_grid && config.start_lanes && config.total_laps == 5
+        let formula_grid = formula
+            && world.track().name() == "Aoyama Ring"
+            && config.real_grid
+            && config.start_lanes
+            && matches!(config.total_laps, 5 | 8);
+        let road_grid = config.spectator_road
+            && world.track().name() == "Aoyama Ring"
+            && config.real_grid
+            && config.start_lanes
+            && config.total_laps == 5
             && config.surface_condition == sim_track::surface::SurfaceCondition::Dry;
         if let Some(ref specs) = road_specs {
             world.enable_overtaking_foundation();
@@ -1269,10 +1335,14 @@ impl RaceSession {
                 world.attach_road_grid_lines(specs, RacingLine::DEFAULT_STEP_M)
             } else {
                 world.attach_spectator_road_lines(specs, RacingLine::DEFAULT_STEP_M)
-            }.map_err(SessionError::OvertakingLine)?;
+            }
+            .map_err(SessionError::OvertakingLine)?;
         } else if let Some(ref specs) = gt3_specs {
-            if foundation { world.enable_overtaking_foundation(); }
-            world.attach_spectator_gt3_lines(specs, RacingLine::DEFAULT_STEP_M)
+            if foundation {
+                world.enable_overtaking_foundation();
+            }
+            world
+                .attach_spectator_gt3_lines(specs, RacingLine::DEFAULT_STEP_M)
                 .map_err(SessionError::OvertakingLine)?;
         } else if config.mixed {
             // The runner's mixed field: the four variants' lines (baked ones with the foundation).
@@ -1289,7 +1359,10 @@ impl RaceSession {
             if formula_grid {
                 world.attach_spectator_formula_line(&params, RacingLine::DEFAULT_STEP_M)
             } else {
-                world.attach_spectator_gt3_lines(std::slice::from_ref(&params), RacingLine::DEFAULT_STEP_M)
+                world.attach_spectator_gt3_lines(
+                    std::slice::from_ref(&params),
+                    RacingLine::DEFAULT_STEP_M,
+                )
             }
             .map_err(SessionError::OvertakingLine)?;
         } else {
@@ -1304,7 +1377,8 @@ impl RaceSession {
         }
         config.apply_world_settings(&mut world);
         // Phase 6A: before any spawn.
-        let rain = config.surface_condition == sim_track::surface::SurfaceCondition::LightRainWithWets;
+        let rain =
+            config.surface_condition == sim_track::surface::SurfaceCondition::LightRainWithWets;
         let consumables = if config.spectator_road {
             sim_core::ConsumablesConfig::road_summer()
         } else if rain {
@@ -1322,7 +1396,9 @@ impl RaceSession {
         } else {
             vec![params.clone()]
         };
-        if !config.spectator_road { world.enable_pit_lane(pit_def, &pit_specs); }
+        if !config.spectator_road {
+            world.enable_pit_lane(pit_def, &pit_specs);
+        }
 
         let coords: Vec<TrackCoord> = {
             let track = world.track();
@@ -1331,12 +1407,20 @@ impl RaceSession {
             let trajectory = line.trajectory();
             let spec = GridSpec {
                 n: CARS,
-                car_length: road_specs.as_ref().map_or(params.dimensions.length, |specs| {
-                    specs.iter().fold(0.0_f64, |max, spec| max.max(spec.dimensions.length))
-                }),
-                car_width: road_specs.as_ref().map_or(params.dimensions.width, |specs| {
-                    specs.iter().fold(0.0_f64, |max, spec| max.max(spec.dimensions.width))
-                }),
+                car_length: road_specs
+                    .as_ref()
+                    .map_or(params.dimensions.length, |specs| {
+                        specs
+                            .iter()
+                            .fold(0.0_f64, |max, spec| max.max(spec.dimensions.length))
+                    }),
+                car_width: road_specs
+                    .as_ref()
+                    .map_or(params.dimensions.width, |specs| {
+                        specs
+                            .iter()
+                            .fold(0.0_f64, |max, spec| max.max(spec.dimensions.width))
+                    }),
                 d_lat: GRID_D_LAT_M,
                 start_finish_s: track.start_finish_s(),
             };
@@ -1347,7 +1431,13 @@ impl RaceSession {
                     Some(2.0 * REAL_GRID_POSITION_M),
                     // The two columns remain parallel until the first bend
                     // clears, instead of converging on the solo line at green.
-                    |s| if formula_grid { 0.0 } else { trajectory.t_at(s) },
+                    |s| {
+                        if formula_grid {
+                            0.0
+                        } else {
+                            trajectory.t_at(s)
+                        }
+                    },
                     |s| corridor.white_bounds(s),
                 )
                 .map_err(SessionError::Grid)?
@@ -1388,7 +1478,9 @@ impl RaceSession {
             let car_params = if let Some(ref specs) = road_specs {
                 specs[ROAD_GRID[i]].clone()
             } else if let Some(ref specs) = gt3_specs {
-                specs[sim_core::variants::spectator_gt3_grid_style(i, config.spectator_gt3_expanded)].clone()
+                specs
+                    [sim_core::variants::spectator_gt3_grid_style(i, config.spectator_gt3_expanded)]
+                .clone()
             } else if config.mixed {
                 sim_core::variants::mixed_field_params(i)
             } else {
@@ -1397,14 +1489,19 @@ impl RaceSession {
             let got = world
                 .spawn_with_driver(car_params, coord.s, coord.t, models[i], rng)
                 .map_err(SessionError::World)?;
-            assert_eq!(got, vid, "spawn_with_driver must assign VehicleId in call order");
+            assert_eq!(
+                got, vid,
+                "spawn_with_driver must assign VehicleId in call order"
+            );
         }
         if formula_grid {
             world.prepare_formula_grid(&params);
         } else if road_grid {
             world.prepare_road_grid();
         }
-        if config.spectator_gt3 && config.spectator_gt3_expanded && config.incident_flags
+        if config.spectator_gt3
+            && config.spectator_gt3_expanded
+            && config.incident_flags
             && matches!(config.total_laps, 5 | 8)
         {
             world.set_green_pass_preparation(config.green_pass_preparation);
@@ -1424,12 +1521,15 @@ impl RaceSession {
         rc.try_transition(RaceState::Countdown).expect("Countdown");
         let wiring = StageCWiring::new(&world).map_err(SessionError::Wiring)?;
 
-        let brisk_pits = config.spectator_gt3 && config.spectator_gt3_expanded
-            && config.total_laps == 8 && matches!(config.pit_call_policy, PitCallPolicy::Laps { .. })
+        let brisk_pits = config.spectator_gt3
+            && config.spectator_gt3_expanded
+            && config.total_laps == 8
+            && matches!(config.pit_call_policy, PitCallPolicy::Laps { .. })
             && config.brisk_pit;
         // Single-seater tyre-only service: four corners in parallel. A crew
         // finishing work is not permission to depart into occupied pit traffic.
-        let formula_stop = formula && config.total_laps == 8
+        let formula_stop = formula
+            && config.total_laps == 8
             && matches!(config.pit_call_policy, PitCallPolicy::Laps { .. });
         if formula_grid || formula_stop {
             world.set_close_runoff_escape(true);
@@ -1452,11 +1552,8 @@ impl RaceSession {
             && config.total_laps == 8
             && matches!(config.pit_call_policy, PitCallPolicy::Laps { .. })
             && config.team_pits;
-        let mut plan = PitPlan::for_field(
-            &Rng::from_seed(seed).derive("pits"),
-            CARS,
-            RACE_STOP_LAPS,
-        );
+        let mut plan =
+            PitPlan::for_field(&Rng::from_seed(seed).derive("pits"), CARS, RACE_STOP_LAPS);
         match config.pit_call_policy {
             PitCallPolicy::Legacy => {
                 for i in (0..CARS).filter(|&i| arm.has(i)) {
@@ -1493,22 +1590,32 @@ impl RaceSession {
         }
         let mut pit = PitWiring::new(&world, pit_def, rules, plan);
         // Constant rain always replaces rain tyres with a fresh rain set at the pit.
-        if rain { pit.fit_temp_c = consumables.start_tyre_temp_c; }
+        if rain {
+            pit.fit_temp_c = consumables.start_tyre_temp_c;
+        }
         pit.call_policy = config.pit_call_policy;
         if let PitCallPolicy::Laps { first, last } = config.pit_call_policy {
             if team_strategy {
                 pit.team_strategy = Some(team_pit::TeamPit::new(
-                    pit_def, first, last, rules.min_stationary_s, rain,
+                    pit_def,
+                    first,
+                    last,
+                    rules.min_stationary_s,
+                    rain,
                     consumables.compound.map_or(90.0, |c| c.t_opt_c),
                     formula_stop,
                 ));
             }
         }
         pit.ctl.set_call_policy(config.pit_call_policy);
-        pit.ctl.set_fast_lane_release_forecast(brisk_pits || formula_stop);
-        pit.ctl.set_swept_release_forecast(brisk_pits || formula_stop);
+        pit.ctl
+            .set_fast_lane_release_forecast(brisk_pits || formula_stop);
+        pit.ctl
+            .set_swept_release_forecast(brisk_pits || formula_stop);
         pit.ctl.set_accelerating_pit_traffic(formula_stop);
-        let strategy = (arm != StrategyArm::None && !matches!(config.pit_call_policy, PitCallPolicy::Laps { .. })).then(|| {
+        let strategy = (arm != StrategyArm::None
+            && !matches!(config.pit_call_policy, PitCallPolicy::Laps { .. }))
+        .then(|| {
             let active: Vec<bool> = (0..CARS).map(|i| arm.has(i)).collect();
             StrategyWiring::new(
                 StrategyAi::new(
@@ -1546,7 +1653,8 @@ impl RaceSession {
             decision_prev: vec![""; CARS],
             passes: Vec::new(),
             incident_flags: config.incident_flags,
-            spectator_stall_review: (config.spectator_gt3 || config.spectator_road) && config.incident_flags,
+            spectator_stall_review: (config.spectator_gt3 || config.spectator_road)
+                && config.incident_flags,
             player: None,
         })
     }
@@ -1617,16 +1725,19 @@ impl RaceSession {
             })
             .collect();
         {
-            let w=&self.world;
-            let pit=&self.pit;
-            let protected=self.spectator_stall_review;
-            self.rc.update_with_queue_wait(tick,&snapshots,|i| {
-                protected && !pit.holds_call(i) && waits_for_stopped_body(w,i,|j|pit.holds_call(j))
+            let w = &self.world;
+            let pit = &self.pit;
+            let protected = self.spectator_stall_review;
+            self.rc.update_with_queue_wait(tick, &snapshots, |i| {
+                protected
+                    && !pit.holds_call(i)
+                    && waits_for_stopped_body(w, i, |j| pit.holds_call(j))
             });
         }
         if self.spectator_stall_review && self.rc.state() == RaceState::Finished {
             let blockers = self.post_finish_blockers();
-            self.rc.retire_confirmed_post_finish_stalls(&snapshots, &blockers);
+            self.rc
+                .retire_confirmed_post_finish_stalls(&snapshots, &blockers);
         }
         if self.green_tick.is_none() && self.rc.state() == RaceState::Green {
             self.green_tick = Some(tick);
@@ -1664,11 +1775,17 @@ impl RaceSession {
             .map(|i| self.rc.is_retired(i) || player_car == Some(i))
             .collect();
         if let Some(w) = self.strategy.as_mut() {
-            w.update(&mut self.world, &mut self.pit, self.green_tick, &|i| retired[i]);
+            w.update(&mut self.world, &mut self.pit, self.green_tick, &|i| {
+                retired[i]
+            });
         }
         self.pit.race_running = self.rc.state().race_runs();
-        self.pit
-            .update(&mut self.world, self.green_tick, &|i| retired[i], &self.cross);
+        self.pit.update(
+            &mut self.world,
+            self.green_tick,
+            &|i| retired[i],
+            &self.cross,
+        );
         self.pit.race_control(&mut self.world, &mut self.rc, tick);
 
         let mut batch = self.wiring.signals(&self.world, &self.rc);
@@ -1722,7 +1839,8 @@ impl RaceSession {
                         if self.road_grid && self.green_tick.is_none_or(|green| tick - green < 60) {
                             let car = &self.world.vehicles()[i].vehicle;
                             let target = 0.43 * car.params().engine.limiter_rpm;
-                            hold.throttle = ((target - car.state().engine_rpm) / 700.0).clamp(0.0, 0.65);
+                            hold.throttle =
+                                ((target - car.state().engine_rpm) / 700.0).clamp(0.0, 0.65);
                         }
                         hold
                     })
@@ -1735,13 +1853,22 @@ impl RaceSession {
         let mut results = [None; CARS];
         let mut saw_crossing = false;
         for (i, e) in self.world.vehicles().iter().enumerate() {
-            if self.green_tick.is_some() && self.results.distance != 0
+            if self.green_tick.is_some()
+                && self.results.distance != 0
                 && (self.cross[i].len() as u32) < e.laps_completed
             {
                 let to_line = self.world.track().length() - snapshots[i].s;
                 let advance = to_line + e.coord.s;
-                let within_tick = if advance > 0.0 { (to_line / advance).clamp(0.0, 1.0) } else { 1.0 };
-                results[i] = Some(CheckerFinish { laps: e.laps_completed, tick: now, within_tick });
+                let within_tick = if advance > 0.0 {
+                    (to_line / advance).clamp(0.0, 1.0)
+                } else {
+                    1.0
+                };
+                results[i] = Some(CheckerFinish {
+                    laps: e.laps_completed,
+                    tick: now,
+                    within_tick,
+                });
                 saw_crossing = true;
             }
             while (self.cross[i].len() as u32) < e.laps_completed {
@@ -1753,9 +1880,14 @@ impl RaceSession {
             let rc = &self.rc;
             let world = &self.world;
             self.results.observe(results, |i, mandatory| {
-                !rc.is_retired(i) && !world.is_withdrawn(VehicleId(i)) && !pit.wants_retire(i)
+                !rc.is_retired(i)
+                    && !world.is_withdrawn(VehicleId(i))
+                    && !pit.wants_retire(i)
                     && mandatory.is_none_or(|(first, last)| {
-                        pit.stops(i) >= 1 && pit.entry_lap(i).is_some_and(|lap| (first..=last).contains(&lap))
+                        pit.stops(i) >= 1
+                            && pit
+                                .entry_lap(i)
+                                .is_some_and(|lap| (first..=last).contains(&lap))
                     })
             });
         }
@@ -1771,7 +1903,11 @@ impl RaceSession {
             let (Some(car), Some(input)) = (cars.get(i), pedals.get(i)) else {
                 return false;
             };
-            if self.rc.is_retired(i) || self.pit.holds_call(i) || input.brake > 0.05 || input.throttle < 0.25 {
+            if self.rc.is_retired(i)
+                || self.pit.holds_call(i)
+                || input.brake > 0.05
+                || input.throttle < 0.25
+            {
                 return false;
             }
             let state = car.vehicle.state();
@@ -1782,8 +1918,12 @@ impl RaceSession {
             if car.coord.t <= -frame.width_right + 1.0 || car.coord.t >= frame.width_left - 1.0 {
                 return false;
             }
-            let Some(fwd) = (state.orientation * Vec3::X).xz().try_normalize() else { return false; };
-            let Some(tangent) = frame.tangent.xz().try_normalize() else { return false; };
+            let Some(fwd) = (state.orientation * Vec3::X).xz().try_normalize() else {
+                return false;
+            };
+            let Some(tangent) = frame.tangent.xz().try_normalize() else {
+                return false;
+            };
             // A straight or reversed car may merely be holding its place in traffic.
             if fwd.dot(tangent).abs() > 0.60 {
                 return false;
@@ -1842,7 +1982,11 @@ impl RaceSession {
                 continue;
             }
             if self.hold_start[i].is_none() {
-                let speed = self.world.vehicles()[i].vehicle.state().forward_speed().abs();
+                let speed = self.world.vehicles()[i]
+                    .vehicle
+                    .state()
+                    .forward_speed()
+                    .abs();
                 if speed < STOPPED_MPS {
                     self.hold_start[i] = Some(tick);
                 }
@@ -1885,9 +2029,7 @@ impl RaceSession {
         let Some(line) = self.world.racing_line() else {
             return false;
         };
-        let (right, left) = line
-            .corridor()
-            .limit_bounds(self.world.track().wrap_s(c.s));
+        let (right, left) = line.corridor().limit_bounds(self.world.track().wrap_s(c.s));
         right <= c.t && c.t <= left
     }
 
@@ -1908,7 +2050,9 @@ impl RaceSession {
 
     /// Experimental severe-contact consequence selection before the first tick.
     pub fn configure_contact_consequence(&mut self, enabled: bool) -> bool {
-        if self.world.sim_tick() != 0 { return false; }
+        if self.world.sim_tick() != 0 {
+            return false;
+        }
         self.world.set_contact_consequence(enabled);
         true
     }
@@ -2028,7 +2172,8 @@ impl RaceSession {
     /// either crossing is unknown.
     fn gap_s(&self, car: usize, other: usize) -> f64 {
         if let (Some(a), Some(b)) = (self.results.order[car], self.results.order[other]) {
-            return ((a.tick as f64 + a.within_tick) - (b.tick as f64 + b.within_tick)) / TICKS_PER_S;
+            return ((a.tick as f64 + a.within_tick) - (b.tick as f64 + b.within_tick))
+                / TICKS_PER_S;
         }
         let laps = self.world.vehicles()[car].laps_completed as usize;
         if laps == 0 || self.cross[car].len() < laps || self.cross[other].len() < laps {
@@ -2073,8 +2218,7 @@ impl RaceSession {
                 };
                 let laps = self.results.order[i].map_or(e.laps_completed, |f| f.laps) as usize;
                 let last_lap_s = if laps >= 2 && self.cross[i].len() >= laps {
-                    (self.cross[i][laps - 1] as f64 - self.cross[i][laps - 2] as f64)
-                        / TICKS_PER_S
+                    (self.cross[i][laps - 1] as f64 - self.cross[i][laps - 2] as f64) / TICKS_PER_S
                 } else {
                     f64::NAN
                 };
@@ -2134,7 +2278,11 @@ impl RaceSession {
         for k in 0..=n {
             let s = (def.entry_start_s + road * (k as f64) / (n as f64)).rem_euclid(length);
             // `None` only by rounding at the very ends of the road: use that end's join.
-            let end_join = if k == 0 { def.entry_join_t } else { def.exit_join_t };
+            let end_join = if k == 0 {
+                def.entry_join_t
+            } else {
+                def.exit_join_t
+            };
             let c = def.road_center_t(s, length).unwrap_or(end_join);
             for t in [c - def.lane_half_width, c + def.lane_half_width] {
                 let p = track.track_to_world(TrackCoord { s, t });
@@ -2177,7 +2325,8 @@ mod tests {
 
     fn drive_session(solo: bool) -> RaceSession {
         let cfg = Pb2Config::app(true, UNLIMITED_LAPS);
-        let mut s = RaceSession::new_with_config(AOYAMA, SPEC, PIT, 77, StrategyArm::All, &cfg).expect("session builds");
+        let mut s = RaceSession::new_with_config(AOYAMA, SPEC, PIT, 77, StrategyArm::All, &cfg)
+            .expect("session builds");
         assert!(s.set_player(5, solo));
         s
     }
@@ -2193,11 +2342,20 @@ mod tests {
 
     fn player_bits(s: &RaceSession) -> [u64; 4] {
         let st = s.world().vehicles()[5].vehicle.state();
-        [st.position.x.to_bits(), st.position.y.to_bits(), st.position.z.to_bits(), st.velocity.x.to_bits()]
+        [
+            st.position.x.to_bits(),
+            st.position.y.to_bits(),
+            st.position.z.to_bits(),
+            st.velocity.x.to_bits(),
+        ]
     }
 
     fn full_throttle() -> PlayerRaw {
-        PlayerRaw { throttle: 1.0, flags: PLAYER_AUTO_GEAR | PLAYER_DIGITAL_PEDALS, ..PlayerRaw::default() }
+        PlayerRaw {
+            throttle: 1.0,
+            flags: PLAYER_AUTO_GEAR | PLAYER_DIGITAL_PEDALS,
+            ..PlayerRaw::default()
+        }
     }
 
     /// Test drive: the player's car launches, shifts up by itself and accelerates; the grid
@@ -2209,7 +2367,10 @@ mod tests {
         let start = s.world().vehicles()[5].vehicle.state().position;
         s.step(30);
         let held = s.world().vehicles()[5].vehicle.state().position;
-        assert!((held - start).length() < 0.5, "held on the grid before green");
+        assert!(
+            (held - start).length() < 0.5,
+            "held on the grid before green"
+        );
         to_green(&mut s);
         // The grid faces a wall about 300 m on: six seconds is a clean run.
         s.step(60 * 6);
@@ -2224,30 +2385,84 @@ mod tests {
     #[ignore = "diagnostic print"]
     fn zz_drive_trace() {
         let mut s = RaceSession::new_with_config(
-            include_str!("../../../assets/tracks/aoyama_ring.track.json"), "",
-            include_str!("../../../assets/tracks/aoyama_ring.pit.json"), 7, StrategyArm::All, &Pb2Config::app_road(),
-        ).unwrap();
+            include_str!("../../../assets/tracks/aoyama_ring.track.json"),
+            "",
+            include_str!("../../../assets/tracks/aoyama_ring.pit.json"),
+            7,
+            StrategyArm::All,
+            &Pb2Config::app_road(),
+        )
+        .unwrap();
         assert!(s.set_player(2, true));
         to_green(&mut s);
-        s.set_player_input(PlayerRaw { steer: 0.0, throttle: 1.0, flags: PLAYER_AUTO_GEAR | PLAYER_DIGITAL_STEER | PLAYER_DIGITAL_PEDALS, ..PlayerRaw::default() });
+        s.set_player_input(PlayerRaw {
+            steer: 0.0,
+            throttle: 1.0,
+            flags: PLAYER_AUTO_GEAR | PLAYER_DIGITAL_STEER | PLAYER_DIGITAL_PEDALS,
+            ..PlayerRaw::default()
+        });
         for k in 0..30 {
-            if k == 9 { s.set_player_input(PlayerRaw { steer: -1.0, throttle: 0.6, flags: PLAYER_AUTO_GEAR | PLAYER_DIGITAL_STEER | PLAYER_DIGITAL_PEDALS, ..PlayerRaw::default() }); }
+            if k == 9 {
+                s.set_player_input(PlayerRaw {
+                    steer: -1.0,
+                    throttle: 0.6,
+                    flags: PLAYER_AUTO_GEAR | PLAYER_DIGITAL_STEER | PLAYER_DIGITAL_PEDALS,
+                    ..PlayerRaw::default()
+                });
+            }
             s.step(30);
             let st = s.world().vehicles()[2].vehicle.state();
-            println!("MU {:.2} {:.2} {:.2} {:.2}", st.wheels[0].friction_limit/st.wheels[0].load.max(1.0), st.wheels[1].friction_limit/st.wheels[1].load.max(1.0), st.wheels[2].friction_limit/st.wheels[2].load.max(1.0), st.wheels[3].friction_limit/st.wheels[3].load.max(1.0));
+            println!(
+                "MU {:.2} {:.2} {:.2} {:.2}",
+                st.wheels[0].friction_limit / st.wheels[0].load.max(1.0),
+                st.wheels[1].friction_limit / st.wheels[1].load.max(1.0),
+                st.wheels[2].friction_limit / st.wheels[2].load.max(1.0),
+                st.wheels[3].friction_limit / st.wheels[3].load.max(1.0)
+            );
             println!("sr={:?} spin={:.1} t={:.1} v={:.1} rpm={:.0} gear={} cl={:.2} thr={:.2} pos=({:.0},{:.0}) yaw={:.2} sa={:.3}", st.wheels.iter().map(|w| (w.slip_ratio*100.0).round()/100.0).collect::<Vec<_>>(), st.wheels[2].spin, (k+1) as f64*0.5, st.velocity.length(), st.engine_rpm, st.gear, st.last_input.clutch, st.last_input.throttle, st.position.x, st.position.y, st.angular_velocity.y, st.wheels[0].steer_angle);
         }
-        { let st = s.world().vehicles()[2].vehicle.state(); let w=&st.wheels[0]; println!("W0 load={:.0} limit={:.0} usage={:.2} slip_angle={:.3} flat={:.0} flong={:.0}", w.load, w.friction_limit, w.grip_usage, w.slip_angle, w.force_lat, w.force_long); println!("{:?}", st.consumables.as_ref().map(|c| c.tyres)); }
+        {
+            let st = s.world().vehicles()[2].vehicle.state();
+            let w = &st.wheels[0];
+            println!(
+                "W0 load={:.0} limit={:.0} usage={:.2} slip_angle={:.3} flat={:.0} flong={:.0}",
+                w.load, w.friction_limit, w.grip_usage, w.slip_angle, w.force_lat, w.force_long
+            );
+            println!("{:?}", st.consumables.as_ref().map(|c| c.tyres));
+        }
         let p = s.world().vehicles()[2].vehicle.params();
-        println!("lim={} ratios={:?} fd={} shift={}", p.engine.limiter_rpm, p.drivetrain.gear_ratios, p.drivetrain.final_drive, p.drivetrain.shift_time_s);
+        println!(
+            "lim={} ratios={:?} fd={} shift={}",
+            p.engine.limiter_rpm,
+            p.drivetrain.gear_ratios,
+            p.drivetrain.final_drive,
+            p.drivetrain.shift_time_s
+        );
         {
             let mut a = RaceSession::new_with_config(
-                include_str!("../../../assets/tracks/aoyama_ring.track.json"), "",
-                include_str!("../../../assets/tracks/aoyama_ring.pit.json"), 7, StrategyArm::All, &Pb2Config::app_road(),
-            ).unwrap();
+                include_str!("../../../assets/tracks/aoyama_ring.track.json"),
+                "",
+                include_str!("../../../assets/tracks/aoyama_ring.pit.json"),
+                7,
+                StrategyArm::All,
+                &Pb2Config::app_road(),
+            )
+            .unwrap();
             to_green(&mut a);
             a.step(900);
-            for c in [2usize, 3] { let st = a.world().vehicles()[c].vehicle.state(); let w=&st.wheels[0]; println!("AI{} v={:.1} load={:.0} limit={:.0} mu={:.2} grip_factor={:?}", c, st.velocity.length(), w.load, w.friction_limit, w.friction_limit/w.load.max(1.0), st.consumables.as_ref().map(|c| c.tyres[0].grip_factor)); }
+            for c in [2usize, 3] {
+                let st = a.world().vehicles()[c].vehicle.state();
+                let w = &st.wheels[0];
+                println!(
+                    "AI{} v={:.1} load={:.0} limit={:.0} mu={:.2} grip_factor={:?}",
+                    c,
+                    st.velocity.length(),
+                    w.load,
+                    w.friction_limit,
+                    w.friction_limit / w.load.max(1.0),
+                    st.consumables.as_ref().map(|c| c.tyres[0].grip_factor)
+                );
+            }
         }
     }
 
@@ -2277,11 +2492,19 @@ mod tests {
     fn player_non_finite_input_is_sanitised() {
         let mut s = drive_session(true);
         to_green(&mut s);
-        s.set_player_input(PlayerRaw { steer: f64::NAN, throttle: f64::INFINITY, brake: f64::NAN, ..PlayerRaw::default() });
+        s.set_player_input(PlayerRaw {
+            steer: f64::NAN,
+            throttle: f64::INFINITY,
+            brake: f64::NAN,
+            ..PlayerRaw::default()
+        });
         s.step(120);
         let st = s.world().vehicles()[5].vehicle.state();
         assert!(st.position.x.is_finite() && st.velocity.length().is_finite());
-        assert!(st.velocity.length() < 1.0, "NaN brake holds the car (safe side)");
+        assert!(
+            st.velocity.length() < 1.0,
+            "NaN brake holds the car (safe side)"
+        );
     }
 
     /// Solo: the other 23 cars are withdrawn and the human is not retired by race control.
@@ -2294,7 +2517,10 @@ mod tests {
         to_green(&mut s);
         s.set_player_input(PlayerRaw::default()); // sits still for 40 s under green
         s.step(60 * 40);
-        assert!(!s.rc.is_retired(5), "race control's stall rule must not retire the human");
+        assert!(
+            !s.rc.is_retired(5),
+            "race control's stall rule must not retire the human"
+        );
     }
 
     /// A session without a player is untouched by the player code.
@@ -2316,7 +2542,12 @@ mod tests {
         assert!(Pb2Config::app_gt3(true, 5).spectator_gt3_expanded);
         // Everything else matches app(true, _): the GT3 preset is app plus the
         // three product-only fields above (see Pb2Config::app_gt3 docs).
-        let stripped = Pb2Config { spectator_gt3: false, spectator_gt3_expanded: false, tow_look: 0, ..gt3 };
+        let stripped = Pb2Config {
+            spectator_gt3: false,
+            spectator_gt3_expanded: false,
+            tow_look: 0,
+            ..gt3
+        };
         assert_eq!(stripped, base);
     }
 
@@ -2325,32 +2556,64 @@ mod tests {
     #[test]
     fn launch_crossing_is_not_a_racing_lap() {
         let cfg = Pb2Config::app(true, 1);
-        let mut s = RaceSession::new_with_config(AOYAMA, SPEC, PIT, 1_812_594_824, StrategyArm::All, &cfg)
-            .expect("session builds");
-        let max_laps = |s: &RaceSession| s.world().vehicles().iter().map(|e| e.laps_completed).max().unwrap();
-        let min_laps = |s: &RaceSession| s.world().vehicles().iter().map(|e| e.laps_completed).min().unwrap();
+        let mut s =
+            RaceSession::new_with_config(AOYAMA, SPEC, PIT, 1_812_594_824, StrategyArm::All, &cfg)
+                .expect("session builds");
+        let max_laps = |s: &RaceSession| {
+            s.world()
+                .vehicles()
+                .iter()
+                .map(|e| e.laps_completed)
+                .max()
+                .unwrap()
+        };
+        let min_laps = |s: &RaceSession| {
+            s.world()
+                .vehicles()
+                .iter()
+                .map(|e| e.laps_completed)
+                .min()
+                .unwrap()
+        };
         let mut ticks = 0;
         while min_laps(&s) < GRID_LINE_CROSSINGS {
             s.step(60);
             ticks += 60;
-            assert!(ticks < 60 * 60, "the whole field crosses the line within a minute of the launch");
+            assert!(
+                ticks < 60 * 60,
+                "the whole field crosses the line within a minute of the launch"
+            );
         }
         s.step(2);
-        assert_eq!(s.rc.state(), RaceState::Green, "the launch crossing does not finish a 1-lap race");
+        assert_eq!(
+            s.rc.state(),
+            RaceState::Green,
+            "the launch crossing does not finish a 1-lap race"
+        );
         while max_laps(&s) < 1 + GRID_LINE_CROSSINGS {
             s.step(60);
             ticks += 60;
             assert!(ticks < 60 * 400, "the leader completes a racing lap");
         }
         s.step(2);
-        assert_eq!(s.rc.state(), RaceState::Finished, "the race ends when the leader completes one racing lap");
+        assert_eq!(
+            s.rc.state(),
+            RaceState::Finished,
+            "the race ends when the leader completes one racing lap"
+        );
     }
 
     #[test]
     fn checker_uses_first_valid_crossing_and_preserves_lapped_order() {
         let mut r = CheckerResults::new(8, PitCallPolicy::Laps { first: 3, last: 5 });
         let mut crossings = [None; CARS];
-        let f = |laps, tick, within_tick| Some(CheckerFinish { laps, tick, within_tick });
+        let f = |laps, tick, within_tick| {
+            Some(CheckerFinish {
+                laps,
+                tick,
+                within_tick,
+            })
+        };
         let eligible = |i, policy| policy == Some((3, 5)) && i != 2 && i != 4;
         // Never infer elapsed racing distance from the launch or a lap just short.
         crossings[0] = f(1, 120, 0.0);
@@ -2373,8 +2636,16 @@ mod tests {
         crossings[3] = f(8, 900, 0.2);
         crossings[1] = f(10, 900, 0.3);
         r.observe(crossings, eligible);
-        assert_eq!(r.order[1].unwrap().laps, 9, "cooldown rounds do not modify result laps");
-        assert_eq!(r.order[3].unwrap().laps, 8, "lapped car has one lap down, not an invented ninth crossing");
+        assert_eq!(
+            r.order[1].unwrap().laps,
+            9,
+            "cooldown rounds do not modify result laps"
+        );
+        assert_eq!(
+            r.order[3].unwrap().laps,
+            8,
+            "lapped car has one lap down, not an invented ninth crossing"
+        );
         assert!(r.compare(0, 3).is_lt());
         assert!(r.compare(3, 2).is_lt());
     }
@@ -2384,7 +2655,11 @@ mod tests {
         let mut s = session(StrategyArm::All);
         s.results = CheckerResults::new(5, PitCallPolicy::Disabled);
         let mut crossings = [None; CARS];
-        crossings[4] = Some(CheckerFinish { laps: 6, tick: 8700, within_tick: 0.2 });
+        crossings[4] = Some(CheckerFinish {
+            laps: 6,
+            tick: 8700,
+            within_tick: 0.2,
+        });
         s.results.observe(crossings, |_, _| true);
         s.rc.retire(4);
         s.rc.retire(5);
@@ -2404,7 +2679,10 @@ mod tests {
         assert_eq!(s.world().vehicles().len(), CARS);
         s.step(600);
         assert_eq!(s.sim_tick(), 600);
-        assert!(s.green_tick().is_some(), "green flag shown within 600 ticks");
+        assert!(
+            s.green_tick().is_some(),
+            "green flag shown within 600 ticks"
+        );
         let st = s.car_status();
         assert_eq!(st.len(), CARS);
         for c in &st {
@@ -2431,7 +2709,11 @@ mod tests {
         assert_eq!(st[5].run_state, RUN_RETIRED);
         assert_eq!(st[5].dnf_reason, DNF_OTHER);
         assert_eq!(st.iter().filter(|c| c.run_state != RUN_RUNNING).count(), 1);
-        assert_eq!(*s.classification().last().unwrap(), 5, "retired car is last");
+        assert_eq!(
+            *s.classification().last().unwrap(),
+            5,
+            "retired car is last"
+        );
         // Held where it is: it comes to a stop.
         s.step(1200);
         assert!(s.car_status()[5].speed_mps < 0.5);
@@ -2445,7 +2727,10 @@ mod tests {
             .expect("car on track");
         let here = s.world.vehicles()[car].coord;
         let def = s.world.track().pit_lane().unwrap();
-        let bay = TrackCoord { s: def.box_first_s, t: def.box_t };
+        let bay = TrackCoord {
+            s: def.box_first_s,
+            t: def.box_t,
+        };
         assert_eq!(s.world.track().surface_at(bay), SurfaceKind::PitLane);
         assert!(!s.needs_track_recovery(DNF_PIT, bay));
         assert!(!s.needs_track_recovery(DNF_BEACHED, here));
@@ -2453,16 +2738,24 @@ mod tests {
 
         // Let race control adjudicate a real missed deadline with the car on
         // the racing surface. No scheduled retirement or direct hazard override.
-        let snapshots: Vec<_> = s.world.vehicles().iter().enumerate().map(|(i, e)| PitCarInput {
-            laps: if i == car { 6 } else { 1 },
-            s: e.coord.s,
-            t: e.coord.t,
-            speed: 0.0,
-            services_done: 0,
-            retired: false,
-        }).collect();
+        let snapshots: Vec<_> = s
+            .world
+            .vehicles()
+            .iter()
+            .enumerate()
+            .map(|(i, e)| PitCarInput {
+                laps: if i == car { 6 } else { 1 },
+                s: e.coord.s,
+                t: e.coord.t,
+                speed: 0.0,
+                services_done: 0,
+                retired: false,
+            })
+            .collect();
         let tick = 1200;
-        s.pit.ctl.set_call_policy(PitCallPolicy::Laps { first: 3, last: 5 });
+        s.pit
+            .ctl
+            .set_call_policy(PitCallPolicy::Laps { first: 3, last: 5 });
         s.pit.ctl.update_running(tick, Some(0), true, &snapshots);
         assert!(s.pit.ctl.wants_retire(car));
         s.pit.race_control(&mut s.world, &mut s.rc, tick);
@@ -2484,8 +2777,16 @@ mod tests {
         assert!(recovery_due(Some(100), None, 100 + STOP_TIMEOUT_TICKS));
         // Stopped in time: the hold path, 120 s after the stop, not the timeout.
         let stop = 100 + 600;
-        assert!(!recovery_due(Some(100), Some(stop), 100 + STOP_TIMEOUT_TICKS));
-        assert!(!recovery_due(Some(100), Some(stop), stop + RECOVERY_TICKS - 1));
+        assert!(!recovery_due(
+            Some(100),
+            Some(stop),
+            100 + STOP_TIMEOUT_TICKS
+        ));
+        assert!(!recovery_due(
+            Some(100),
+            Some(stop),
+            stop + RECOVERY_TICKS - 1
+        ));
         assert!(recovery_due(Some(100), Some(stop), stop + RECOVERY_TICKS));
         // Not classified: never.
         assert!(!recovery_due(None, None, u64::MAX / 2));
@@ -2499,7 +2800,11 @@ mod tests {
                 s.schedule_retire(5, u64::MAX);
             }
             s.step(900);
-            s.world().vehicles().iter().map(|e| e.vehicle.state().position).collect::<Vec<_>>()
+            s.world()
+                .vehicles()
+                .iter()
+                .map(|e| e.vehicle.state().position)
+                .collect::<Vec<_>>()
         };
         assert_eq!(digest(false), digest(true));
     }
@@ -2525,8 +2830,15 @@ mod tests {
             let mut s = session(StrategyArm::Odd);
             s.step(600);
             (
-                s.car_status().iter().map(|c| format!("{c:?}")).collect::<Vec<_>>(),
-                s.world().vehicles().iter().map(|e| e.vehicle.state().position).collect::<Vec<_>>(),
+                s.car_status()
+                    .iter()
+                    .map(|c| format!("{c:?}"))
+                    .collect::<Vec<_>>(),
+                s.world()
+                    .vehicles()
+                    .iter()
+                    .map(|e| e.vehicle.state().position)
+                    .collect::<Vec<_>>(),
             )
         };
         assert_eq!(run(), run());

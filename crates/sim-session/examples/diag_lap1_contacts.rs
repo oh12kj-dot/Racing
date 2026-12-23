@@ -23,13 +23,20 @@ fn obb_of(e: &sim_core::VehicleEntry) -> Obb {
     let f = st.forward();
     let n = (f.x * f.x + f.z * f.z).sqrt().max(1e-9);
     let d = e.vehicle.params().dimensions;
-    Obb { c: [st.position.x, st.position.z], f: [f.x / n, f.z / n], hl: 0.5 * d.length, hw: 0.5 * d.width }
+    Obb {
+        c: [st.position.x, st.position.z],
+        f: [f.x / n, f.z / n],
+        hl: 0.5 * d.length,
+        hw: 0.5 * d.width,
+    }
 }
 fn sat_depth(a: &Obb, b: &Obb) -> Option<f64> {
     let ra = [-a.f[1], a.f[0]];
     let rb = [-b.f[1], b.f[0]];
     let dot = |u: [f64; 2], v: [f64; 2]| u[0] * v[0] + u[1] * v[1];
-    let radius = |o: &Obb, r: [f64; 2], axis: [f64; 2]| dot(o.f, axis).abs() * o.hl + dot(r, axis).abs() * o.hw;
+    let radius = |o: &Obb, r: [f64; 2], axis: [f64; 2]| {
+        dot(o.f, axis).abs() * o.hl + dot(r, axis).abs() * o.hw
+    };
     let delta = [b.c[0] - a.c[0], b.c[1] - a.c[1]];
     let mut best = f64::INFINITY;
     for axis in [a.f, ra, b.f, rb] {
@@ -53,12 +60,26 @@ struct H {
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let cfg = a.get(1).cloned().unwrap_or_else(|| "s10b".into());
-    let from: u64 = a.get(2).and_then(|s| s.parse().ok()).unwrap_or(1_812_594_824);
+    let from: u64 = a
+        .get(2)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(1_812_594_824);
     let to: u64 = a.get(3).and_then(|s| s.parse().ok()).unwrap_or(from);
     let config = match cfg.as_str() {
-        "off" => Pb2Config { start_lanes: false, real_grid: false, incident_flags: false, ..Pb2Config::app(true, 5) },
-        "grid" => Pb2Config { start_lanes: false, ..Pb2Config::app(true, 5) },
-        _ => Pb2Config { start_lanes: true, ..Pb2Config::app(true, 5) },
+        "off" => Pb2Config {
+            start_lanes: false,
+            real_grid: false,
+            incident_flags: false,
+            ..Pb2Config::app(true, 5)
+        },
+        "grid" => Pb2Config {
+            start_lanes: false,
+            ..Pb2Config::app(true, 5)
+        },
+        _ => Pb2Config {
+            start_lanes: true,
+            ..Pb2Config::app(true, 5)
+        },
     };
     for seed in from..=to {
         run(seed, &cfg, &config);
@@ -66,7 +87,8 @@ fn main() {
 }
 
 fn run(seed: u64, cfg: &str, config: &Pb2Config) {
-    let mut race = RaceSession::new_with_config(TRACK, SPEC, PIT, seed, StrategyArm::All, config).unwrap();
+    let mut race =
+        RaceSession::new_with_config(TRACK, SPEC, PIT, seed, StrategyArm::All, config).unwrap();
     let mut g = None;
     while g.is_none() {
         race.step(1);
@@ -75,7 +97,10 @@ fn run(seed: u64, cfg: &str, config: &Pb2Config) {
     let g = g.unwrap();
     let len = race.world().track().length();
     let st0 = race.car_status();
-    let lap1: Vec<u32> = st0.iter().map(|c| c.laps + if c.s > 0.5 * len { 2 } else { 1 }).collect();
+    let lap1: Vec<u32> = st0
+        .iter()
+        .map(|c| c.laps + if c.s > 0.5 * len { 2 } else { 1 })
+        .collect();
     let mut hist = vec![[H::default(); HIST]; CARS];
     let mut last = vec![false; CARS * CARS];
     let mut last_onset = vec![-100.0f64; CARS * CARS];
@@ -99,16 +124,24 @@ fn run(seed: u64, cfg: &str, config: &Pb2Config) {
         let tr = race.world().track();
         for i in 0..CARS {
             let d = race.world().driver(VehicleId(i)).unwrap();
-            hist[i][slot] = H { prog: st[i].laps as f64 * len + st[i].s, t: st[i].t, v: st[i].speed_mps, brk: d.last_input().brake };
+            hist[i][slot] = H {
+                prog: st[i].laps as f64 * len + st[i].s,
+                t: st[i].t,
+                v: st[i].speed_mps,
+                brk: d.last_input().brake,
+            };
         }
         let obbs: Vec<Obb> = race.world().vehicles().iter().map(obb_of).collect();
         for x in 0..CARS {
             for y in (x + 1)..CARS {
                 let k = x * CARS + y;
-                let d2 = (obbs[x].c[0] - obbs[y].c[0]).powi(2) + (obbs[x].c[1] - obbs[y].c[1]).powi(2);
+                let d2 =
+                    (obbs[x].c[0] - obbs[y].c[0]).powi(2) + (obbs[x].c[1] - obbs[y].c[1]).powi(2);
                 let hit = d2 <= 64.0 && sat_depth(&obbs[x], &obbs[y]).is_some();
                 if hit && !last[k] {
-                    if !p2 { n_raw += 1; }
+                    if !p2 {
+                        n_raw += 1;
+                    }
                     let repeat = tt - last_onset[k] < 3.0;
                     last_onset[k] = tt;
                     if p2 {
@@ -126,7 +159,8 @@ fn run(seed: u64, cfg: &str, config: &Pb2Config) {
                             let e = &race.world().vehicles()[i];
                             let fw = e.vehicle.state().forward();
                             let fr = tr.frame_at(st[i].s);
-                            let hd = (fw.x * fr.tangent.z - fw.z * fr.tangent.x).atan2(fw.x * fr.tangent.x + fw.z * fr.tangent.z);
+                            let hd = (fw.x * fr.tangent.z - fw.z * fr.tangent.x)
+                                .atan2(fw.x * fr.tangent.x + fw.z * fr.tangent.z);
                             let lane = match d.plan().offset.map(|o| o.lateral) {
                                 Some(LateralPath::Lane(lp)) if lp.merge.is_none() => 'L',
                                 Some(LateralPath::Lane(_)) => 'M',
@@ -172,12 +206,20 @@ fn run(seed: u64, cfg: &str, config: &Pb2Config) {
                         let class = if sr || sf {
                             "SPIN/REJOIN"
                         } else if dprog >= 3.0 && dt.abs() < 1.6 {
-                            if br > 0.2 { "REAR-END(brake zone)" } else { "REAR-END(no brake)" }
+                            if br > 0.2 {
+                                "REAR-END(brake zone)"
+                            } else {
+                                "REAR-END(no brake)"
+                            }
                         } else {
                             // Side: who closed the lateral gap (toward the other car).
                             let toward_r = tdr * dt.signum();
                             let toward_f = -tdf * dt.signum();
-                            if toward_r > toward_f { "SIDE(rear moved)" } else { "SIDE(front moved)" }
+                            if toward_r > toward_f {
+                                "SIDE(rear moved)"
+                            } else {
+                                "SIDE(front moved)"
+                            }
                         };
                         let lanes = if lr != '-' || lf != '-' { "LANE" } else { "-" };
                         println!(

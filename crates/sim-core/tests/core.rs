@@ -8,8 +8,8 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use sim_core::{
-    ControlInput, GroundProbe, LapCrossing, LineCounter, TrackCoord, TrackGround, Vehicle, VehicleEntry,
-    VehicleId, VehicleParams, World, LAP_MAX_DS,
+    ControlInput, GroundProbe, LapCrossing, LineCounter, TrackCoord, TrackGround, Vehicle,
+    VehicleEntry, VehicleId, VehicleParams, World, LAP_MAX_DS,
 };
 use sim_math::Vec3;
 use sim_track::{load_track, Track};
@@ -689,15 +689,31 @@ fn t_core_gb_ground_bank_changes_gently() {
         let (ga, gb) = (track.ground_frame_at(s), track.ground_frame_at(s + 2.0));
         raw_max = raw_max.max((b.banking - a.banking).abs() / 2.0);
         ground_max = ground_max.max((gb.banking - ga.banking).abs() / 2.0);
-        assert!((ga.normal.length() - 1.0).abs() < 1.0e-12, "ground normal not unit at s={s}");
-        assert!(ga.normal.dot(ga.tangent).abs() < 1.0e-9, "ground normal not orthogonal at s={s}");
+        assert!(
+            (ga.normal.length() - 1.0).abs() < 1.0e-12,
+            "ground normal not unit at s={s}"
+        );
+        assert!(
+            ga.normal.dot(ga.tangent).abs() < 1.0e-9,
+            "ground normal not orthogonal at s={s}"
+        );
         if a.banking == b.banking && (ga.banking - a.banking).abs() < 1.0e-12 {
-            assert_eq!(ga.normal.y.to_bits(), a.normal.y.to_bits(), "constant bank must be bit-identical at s={s}");
+            assert_eq!(
+                ga.normal.y.to_bits(),
+                a.normal.y.to_bits(),
+                "constant bank must be bit-identical at s={s}"
+            );
         }
         s += 2.0;
     }
-    assert!(raw_max > 0.006, "premise: the track's bank changes fast somewhere (max {raw_max})");
-    assert!(ground_max < 0.004, "ground bank rate {ground_max} rad/m exceeds 4 mrad/m");
+    assert!(
+        raw_max > 0.006,
+        "premise: the track's bank changes fast somewhere (max {raw_max})"
+    );
+    assert!(
+        ground_max < 0.004,
+        "ground bank rate {ground_max} rad/m exceeds 4 mrad/m"
+    );
 }
 
 // ------------------------------------------------------------------------------------------

@@ -7,7 +7,6 @@
 //! the end and the criteria are evaluated on the whole trace. Evidence goes to
 //! `target/<dir>/`.
 
-use sim_math::DetMath;
 use super::identity as id;
 use super::metrics::{
     self, Aggregates, ContactKind, ContactStats, FollowTracker, Obb, OldLead, PassDetector, TickObs,
@@ -21,6 +20,7 @@ use sim_core::{
     ControlInput, DriverMode, DriverModel, LapCrossing, RacingLine, TrackCoord, VehicleEntry,
     VehicleId, World, YieldCounters, YieldReason, YieldStatus, STATIONARY_HOLD,
 };
+use sim_math::DetMath;
 use sim_math::{Rng, Vec2, Vec3};
 use sim_race::{build_grid, CarSnapshot, GridSpec, RaceConfig, RaceControl, RaceState};
 use sim_track::load_track;
@@ -758,7 +758,8 @@ impl RejoinD1 {
             let v: Vec<u64> = spec.split(',').map(|x| x.parse().unwrap()).collect();
             if tick >= v[0] && tick <= v[1] && tick % v[2] == 0 {
                 for &c in &v[3..] {
-                    self.lines.push(format!("S {}", Self::row(world, c as usize, tick)));
+                    self.lines
+                        .push(format!("S {}", Self::row(world, c as usize, tick)));
                 }
             }
             return;
@@ -1431,8 +1432,11 @@ impl ConsumableWatch {
         let mut info = String::new();
         for (i, lt) in self.lap_times.iter().enumerate() {
             let row: Vec<String> = lt.iter().map(|x| format!("{x:.2}")).collect();
-            info += &format!("LAPS {i} {}
-", row.join(" "));
+            info += &format!(
+                "LAPS {i} {}
+",
+                row.join(" ")
+            );
         }
         let mut all_laps: Vec<f64> = Vec::new();
         let mut slopes: Vec<f64> = Vec::new();
@@ -1681,9 +1685,15 @@ pub fn run(opts: &RunOptions) -> RunResult {
     // `PB2_TICKS` (smoke runs of the launchers only, docs/sim-speedup.md section 14): caps the
     // race length. Unset in every acceptance; then `opts` is used as given.
     let capped;
-    let opts = match std::env::var("PB2_TICKS").ok().and_then(|v| v.parse::<u64>().ok()) {
+    let opts = match std::env::var("PB2_TICKS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+    {
         Some(t) if t < opts.ticks => {
-            capped = RunOptions { ticks: t, ..opts.clone() };
+            capped = RunOptions {
+                ticks: t,
+                ..opts.clone()
+            };
             &capped
         }
         _ => opts,
@@ -1715,8 +1725,9 @@ pub fn run(opts: &RunOptions) -> RunResult {
             w.set_optimal_lines_enabled(optimal_lines);
         }
         if bop {
-            let specs: Vec<VehicleParams> =
-                (0..sim_core::variants::BOP_COUNT).map(sim_core::variants::bop_params).collect();
+            let specs: Vec<VehicleParams> = (0..sim_core::variants::BOP_COUNT)
+                .map(sim_core::variants::bop_params)
+                .collect();
             w.attach_field_racing_lines(&specs, RacingLine::DEFAULT_STEP_M);
         } else {
             w.attach_variant_racing_lines(RacingLine::DEFAULT_STEP_M);
@@ -1734,9 +1745,8 @@ pub fn run(opts: &RunOptions) -> RunResult {
         .map(|n| std::sync::Arc::new(sim_core::pool::StepPool::new(n)));
     // `SIM_THREADS_AUTO = "cores,dir"`: every 600 ticks the pool is resized to
     // cores / (entries in dir), between 1 and 8 (the launcher keeps one entry per running race).
-    let auto_threads: Option<(usize, PathBuf)> = std::env::var("SIM_THREADS_AUTO")
-        .ok()
-        .and_then(|v| {
+    let auto_threads: Option<(usize, PathBuf)> =
+        std::env::var("SIM_THREADS_AUTO").ok().and_then(|v| {
             let (c, d) = v.split_once(',')?;
             Some((c.trim().parse().ok()?, PathBuf::from(d.trim())))
         });
@@ -1836,7 +1846,10 @@ pub fn run(opts: &RunOptions) -> RunResult {
     }
     // Overtaking v3 step 2 (exploration only): `PB2_WAKE_DRAG = x` sets the wake's maximum drag
     // reduction (default 0.15).
-    if let Some(x) = std::env::var("PB2_WAKE_DRAG").ok().and_then(|v| v.parse::<f64>().ok()) {
+    if let Some(x) = std::env::var("PB2_WAKE_DRAG")
+        .ok()
+        .and_then(|v| v.parse::<f64>().ok())
+    {
         world.set_wake_drag_reduction(x);
     }
     // Overtaking v3 step 1 (diagnosis only): `PB2_NOWAKE = 1` turns the aero wake off.
@@ -1847,7 +1860,9 @@ pub fn run(opts: &RunOptions) -> RunResult {
     world.set_consumables(opts.consumables);
     if opts.pits {
         let specs: Vec<VehicleParams> = if bop {
-            (0..sim_core::variants::BOP_COUNT).map(sim_core::variants::bop_params).collect()
+            (0..sim_core::variants::BOP_COUNT)
+                .map(sim_core::variants::bop_params)
+                .collect()
         } else if opts.mixed {
             (0..sim_core::variants::VARIANT_COUNT)
                 .map(sim_core::variants::variant_params)
@@ -1903,7 +1918,11 @@ pub fn run(opts: &RunOptions) -> RunResult {
         spawn_grid_varied(&mut world, &coords, opts.seed, &models);
     }
     // Overtaking v3 G2 Amendment 2: every car has its baked dive limits (a hash mismatch is an error).
-    assert!(world.dive_limit_errors().is_empty(), "{:?}", world.dive_limit_errors());
+    assert!(
+        world.dive_limit_errors().is_empty(),
+        "{:?}",
+        world.dive_limit_errors()
+    );
     let reaction_times: Vec<f64> = models.iter().map(|m| m.reaction_time).collect();
     let mut rc = RaceControl::new(&reaction_times, race_config());
     rc.try_transition(RaceState::Gridded).unwrap();
@@ -1991,7 +2010,7 @@ pub fn run(opts: &RunOptions) -> RunResult {
     // thread (not with PB2_HASH_EVERY, which reads the running hash).
     let mut piped = ((step_pool.is_some() || auto_threads.is_some())
         && std::env::var("PB2_HASH_EVERY").is_err())
-        .then(|| crate::blue_flag_b2::baseline::PipedFnv::new(FNV_OFFSET));
+    .then(|| crate::blue_flag_b2::baseline::PipedFnv::new(FNV_OFFSET));
     let mut ticks_run = 0u64;
     let mut green_tick: Option<u64> = None;
 
@@ -2087,7 +2106,8 @@ pub fn run(opts: &RunOptions) -> RunResult {
         .and_then(|v| v.parse().ok())
         .filter(|&n| n > 0);
     // The read-only tick-loop diagnostics' switches, read once before the loop (audit A3-3c-07).
-    let csv_u64 = |spec: String| -> Vec<u64> { spec.split(',').map(|x| x.parse().unwrap()).collect() };
+    let csv_u64 =
+        |spec: String| -> Vec<u64> { spec.split(',').map(|x| x.parse().unwrap()).collect() };
     let bind_all = std::env::var("PB2_BIND_ALL").is_ok();
     let diag_6b: Option<Vec<u64>> = std::env::var("PB2_6B_DIAG").ok().map(csv_u64);
     let phase_log = std::env::var("PB2_PHASELOG").as_deref() == Ok("1");
@@ -2122,21 +2142,43 @@ pub fn run(opts: &RunOptions) -> RunResult {
         // Retirements by race control's own rule (the stall rule), logged with their tick
         // (6C Open 6; read-only).
         for i in (0..N).filter(|&i| !retired_before[i] && rc.is_retired(i)) {
-            writeln!(log, "tick {tick}: car {i} retired by race control (stall), s {:.1}", snapshots[i].s)
-                .unwrap();
+            writeln!(
+                log,
+                "tick {tick}: car {i} retired by race control (stall), s {:.1}",
+                snapshots[i].s
+            )
+            .unwrap();
         }
         if atk_trace && rc.state() == RaceState::Green {
             for i in 0..N {
-                let Some(d) = world.driver(VehicleId(i)) else { continue };
+                let Some(d) = world.driver(VehicleId(i)) else {
+                    continue;
+                };
                 let st = d.engagement_status();
                 let dec = st.decision;
                 if dec != atk_prev[i]
-                    && matches!(dec, "attack_committed" | "setup_committed" | "loss_committed" | "alongside_entered" | "pass_completed" | "abort_anomalous" | "abort_ownership" | "abort_turn_in" | "abort_conflict" | "abort_returned" | "abort_wait_return")
+                    && matches!(
+                        dec,
+                        "attack_committed"
+                            | "setup_committed"
+                            | "loss_committed"
+                            | "alongside_entered"
+                            | "pass_completed"
+                            | "abort_anomalous"
+                            | "abort_ownership"
+                            | "abort_turn_in"
+                            | "abort_conflict"
+                            | "abort_returned"
+                            | "abort_wait_return"
+                    )
                 {
                     let ego = &world.vehicles()[i];
                     let (gap, dv) = st.decision_opponent.map_or((f64::NAN, f64::NAN), |j| {
                         let o = &world.vehicles()[j as usize];
-                        (world.track().signed_delta_s(ego.coord.s, o.coord.s), ego.vehicle.state().forward_speed() - o.vehicle.state().forward_speed())
+                        (
+                            world.track().signed_delta_s(ego.coord.s, o.coord.s),
+                            ego.vehicle.state().forward_speed() - o.vehicle.state().forward_speed(),
+                        )
                     });
                     // Commit classification (read-only): the per-driver dive counter moves on a
                     // dive-window commit; the set-up decision is the last set-up evaluation.
@@ -2152,7 +2194,9 @@ pub fn run(opts: &RunOptions) -> RunResult {
         // tick of a Go (and the tick it is given up) with the held predictions.
         if own_trace && rc.state() == RaceState::Green {
             for i in 0..N {
-                let Some(d) = world.driver(VehicleId(i)) else { continue };
+                let Some(d) = world.driver(VehicleId(i)) else {
+                    continue;
+                };
                 let st = d.engagement_status();
                 let ph = st.own_phase.map_or("-", |p| p.label());
                 let going = ph.starts_with("go");
@@ -2160,10 +2204,30 @@ pub fn run(opts: &RunOptions) -> RunResult {
                     let ego = &world.vehicles()[i];
                     let (gap, dv) = st.decision_opponent.map_or((f64::NAN, f64::NAN), |j| {
                         let o = &world.vehicles()[j as usize];
-                        (world.track().signed_delta_s(ego.coord.s, o.coord.s), ego.vehicle.state().forward_speed() - o.vehicle.state().forward_speed())
+                        (
+                            world.track().signed_delta_s(ego.coord.s, o.coord.s),
+                            ego.vehicle.state().forward_speed() - o.vehicle.state().forward_speed(),
+                        )
                     });
-                    let f = |o: Option<sim_driver::Ownership>| o.map_or("nan nan nan".to_string(), |o| format!("{:.2} {:.2} {:.2}{} [{} {} {} {:.2} {:.2} {:.1} {:.1} {:.2} {:.2} {}]", o.m_meet, o.m_apex, o.sigma, if o.entry_in_path { "/E" } else { "" }, o.dbg.k_entry, o.dbg.k_meet, o.dbg.k_apex, o.dbg.sep, o.dbg.reach, o.dbg.x_ego, o.dbg.x_opp, o.dbg.t_e, o.dbg.t_o, u8::from(o.dbg.clamped)));
-                    let (n, dv_, fu, age) = st.ownership.map_or(("nan nan nan".to_string(), "nan nan nan".to_string(), "nan nan nan".to_string(), u64::MAX), |t| (f(t.normal), f(t.dive), f(t.full), tick.saturating_sub(t.tick)));
+                    let f = |o: Option<sim_driver::Ownership>| {
+                        o.map_or("nan nan nan".to_string(), |o| format!("{:.2} {:.2} {:.2}{} [{} {} {} {:.2} {:.2} {:.1} {:.1} {:.2} {:.2} {}]", o.m_meet, o.m_apex, o.sigma, if o.entry_in_path { "/E" } else { "" }, o.dbg.k_entry, o.dbg.k_meet, o.dbg.k_apex, o.dbg.sep, o.dbg.reach, o.dbg.x_ego, o.dbg.x_opp, o.dbg.t_e, o.dbg.t_o, u8::from(o.dbg.clamped)))
+                    };
+                    let (n, dv_, fu, age) = st.ownership.map_or(
+                        (
+                            "nan nan nan".to_string(),
+                            "nan nan nan".to_string(),
+                            "nan nan nan".to_string(),
+                            u64::MAX,
+                        ),
+                        |t| {
+                            (
+                                f(t.normal),
+                                f(t.dive),
+                                f(t.full),
+                                tick.saturating_sub(t.tick),
+                            )
+                        },
+                    );
                     // Both relative to the ego's racing line (the line the prediction uses).
                     let line = world.racing_line_of_spec(&ego.vehicle.params().name);
                     let lt = |x: f64| line.map_or(f64::NAN, |l| l.trajectory().t_at(x));
@@ -2284,16 +2348,30 @@ pub fn run(opts: &RunOptions) -> RunResult {
         // PB2_REFUSE_MAP = 1.
         if refuse_on {
             for (i, e) in world.vehicles().iter().enumerate() {
-                let Some(d) = world.driver(VehicleId(i)) else { continue };
+                let Some(d) = world.driver(VehicleId(i)) else {
+                    continue;
+                };
                 let c = d.engagement_status().counters;
                 let now = [
-                    c.refused_not_in_tow, c.refused_no_advantage, c.refused_window, c.refused_not_two_wide,
-                    c.refused_bailout_infeasible, c.side_blocked_geometry, c.side_blocked_traffic,
-                    c.attack_entries, c.setup_refusals[0], c.setup_refusals[1], c.setup_refusals[2],
-                    c.setup_refusals[3], c.setup_refusals[4], c.setup_refusals[5],
+                    c.refused_not_in_tow,
+                    c.refused_no_advantage,
+                    c.refused_window,
+                    c.refused_not_two_wide,
+                    c.refused_bailout_infeasible,
+                    c.side_blocked_geometry,
+                    c.side_blocked_traffic,
+                    c.attack_entries,
+                    c.setup_refusals[0],
+                    c.setup_refusals[1],
+                    c.setup_refusals[2],
+                    c.setup_refusals[3],
+                    c.setup_refusals[4],
+                    c.setup_refusals[5],
                 ];
                 let bin = (e.coord.s / 50.0) as usize;
-                let pressing = d.engagement().is_some_and(|b| format!("{:?}", b.phase) == "Pressure");
+                let pressing = d
+                    .engagement()
+                    .is_some_and(|b| format!("{:?}", b.phase) == "Pressure");
                 let row = refuse_map.entry(bin).or_insert([0u64; 15]);
                 for k in 0..14 {
                     row[k] += u64::from(now[k].saturating_sub(refuse_prev[i][k]));
@@ -2316,11 +2394,15 @@ pub fn run(opts: &RunOptions) -> RunResult {
                     if !bind_all && !(250.0..=1010.0).contains(&e.coord.s) {
                         continue;
                     }
-                    let Some(d) = world.driver(VehicleId(i)) else { continue };
+                    let Some(d) = world.driver(VehicleId(i)) else {
+                        continue;
+                    };
                     let ahead = vs
                         .iter()
                         .enumerate()
-                        .filter(|&(j, o)| j != i && !rc.is_retired(j) && o.vehicle.state().forward_speed() > 20.0)
+                        .filter(|&(j, o)| {
+                            j != i && !rc.is_retired(j) && o.vehicle.state().forward_speed() > 20.0
+                        })
                         .map(|(j, o)| (j, world.track().signed_delta_s(e.coord.s, o.coord.s)))
                         .filter(|&(_, ds)| ds > 0.0 && ds < 35.0)
                         .min_by(|a, b| a.1.total_cmp(&b.1));
@@ -2662,7 +2744,10 @@ pub fn run(opts: &RunOptions) -> RunResult {
                 if let Some((t0, bound, braking)) = exit_watch[c] {
                     let (vf, vg) = d.gap_speeds();
                     let b = d.intent().mode == sim_core::DriverMode::Following && vg < vf;
-                    let nb = (bound + u32::from(b), braking + u32::from(b && d.last_input().brake > 0.05));
+                    let nb = (
+                        bound + u32::from(b),
+                        braking + u32::from(b && d.last_input().brake > 0.05),
+                    );
                     if tick >= t0 + 180 {
                         eprintln!("PX {t0} c{c} bound_ticks {} braking_ticks {}", nb.0, nb.1);
                         exit_watch[c] = None;
@@ -2676,7 +2761,9 @@ pub fn run(opts: &RunOptions) -> RunResult {
             let n = world.vehicles().len();
             avoid_ep.resize(n, None);
             for c in 0..n {
-                let Some(d) = world.driver(VehicleId(c)) else { continue };
+                let Some(d) = world.driver(VehicleId(c)) else {
+                    continue;
+                };
                 let (vf, vg) = d.gap_speeds();
                 let (vs, lead) = d.safe_bound();
                 let other = vf.min(vg).min(vs);
@@ -2693,7 +2780,11 @@ pub fn run(opts: &RunOptions) -> RunResult {
                     }
                     (Some((t0, v0)), None) => {
                         avoid_ep[c] = None;
-                        eprintln!("AVOIDGAP end {tick} c{c} dur {} dv {:.2}", tick - t0, v - v0);
+                        eprintln!(
+                            "AVOIDGAP end {tick} c{c} dur {} dv {:.2}",
+                            tick - t0,
+                            v - v0
+                        );
                     }
                     _ => {}
                 }
@@ -2708,13 +2799,14 @@ pub fn run(opts: &RunOptions) -> RunResult {
                     let e = &world.vehicles()[c];
                     let d = world.driver(VehicleId(c)).expect("driver");
                     let st = e.vehicle.state();
-                    let (gmin, tmean, wear) = st.consumables.as_ref().map_or((1.0, 0.0, 0.0), |k| {
-                        (
-                            k.tyres.iter().map(|x| x.grip_factor).fold(1.0, f64::min),
-                            k.tyres.iter().map(|x| x.temp_c).sum::<f64>() / 4.0,
-                            k.tyres.iter().map(|x| x.wear).sum::<f64>() / 4.0,
-                        )
-                    });
+                    let (gmin, tmean, wear) =
+                        st.consumables.as_ref().map_or((1.0, 0.0, 0.0), |k| {
+                            (
+                                k.tyres.iter().map(|x| x.grip_factor).fold(1.0, f64::min),
+                                k.tyres.iter().map(|x| x.temp_c).sum::<f64>() / 4.0,
+                                k.tyres.iter().map(|x| x.wear).sum::<f64>() / 4.0,
+                            )
+                        });
                     eprintln!(
                         "PAIR {tick} c{c} lap {} s {:.1} v {:.2} parts {:?} conf {:.3} gmin {gmin:.4} temp {tmean:.1} wear {wear:.4} th {:.2} br {:.2} mode {:?} gplan {:?} feel {:.3} usage {:.3} vt {:.2}",
                         e.laps_completed, e.coord.s, st.forward_speed(),
@@ -3171,7 +3263,15 @@ pub fn run(opts: &RunOptions) -> RunResult {
         }
 
         if ledger_on {
-            ledger_step(&world, tick, &finite, &mut ledger_hist, &mut ledger_prev, &mut ledger_open, &mut ledger_rows);
+            ledger_step(
+                &world,
+                tick,
+                &finite,
+                &mut ledger_hist,
+                &mut ledger_prev,
+                &mut ledger_open,
+                &mut ledger_rows,
+            );
         }
         // Contacts between any two cars (SAT on the footprints).
         let obbs: Vec<Obb> = world.vehicles().iter().map(obb_of).collect();
@@ -3227,7 +3327,9 @@ pub fn run(opts: &RunOptions) -> RunResult {
                                 |d| {
                                     let st = d.engagement_status();
                                     (
-                                        st.belief.map_or("-".to_string(), |bb| format!("{:?}", bb.phase)),
+                                        st.belief.map_or("-".to_string(), |bb| {
+                                            format!("{:?}", bb.phase)
+                                        }),
                                         st.decision,
                                         st.decision_opponent,
                                         st.own_phase.map_or("-", |p| p.label()),
@@ -3474,7 +3576,11 @@ pub fn run(opts: &RunOptions) -> RunResult {
             println!(
                 "PROF {name} {:.3} s calls {calls} ({:.1} us/call, {:.1}% of wall)",
                 ns as f64 * 1e-9,
-                if calls > 0 { ns as f64 * 1e-3 / calls as f64 } else { 0.0 },
+                if calls > 0 {
+                    ns as f64 * 1e-3 / calls as f64
+                } else {
+                    0.0
+                },
                 ns as f64 * 1e-7 / wall
             );
         }
@@ -4373,10 +4479,14 @@ pub fn run(opts: &RunOptions) -> RunResult {
                     let car: usize = f[0].parse().unwrap();
                     let ent: u32 = f[f.len() - 1].parse().unwrap();
                     let body = f[..f.len() - 1].join(",");
-                    csv.push_str(&format!("{body},{}
-", u8::from(att_contact_eps.contains(&(car, ent)))));
+                    csv.push_str(&format!(
+                        "{body},{}
+",
+                        u8::from(att_contact_eps.contains(&(car, ent)))
+                    ));
                 }
-                std::fs::write(dir.join(format!("{}.ledger.csv", opts.label)), csv).expect("ledger file");
+                std::fs::write(dir.join(format!("{}.ledger.csv", opts.label)), csv)
+                    .expect("ledger file");
             }
             for l in &att_contact_log {
                 writeln!(s, "SCRATCH attack contact: {l}").unwrap();
@@ -4525,7 +4635,9 @@ fn ledger_step(
     }
     let old = &hist[0];
     for c in 0..vs.len() {
-        let Some(d) = world.driver(VehicleId(c)) else { continue };
+        let Some(d) = world.driver(VehicleId(c)) else {
+            continue;
+        };
         let st = d.engagement_status();
         let k = st.counters;
         let in_att = d.engagement().filter(|b| b.phase.in_attack());

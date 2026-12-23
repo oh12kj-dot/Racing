@@ -10,8 +10,11 @@ use std::path::PathBuf;
 const HEAVY_DROP: f64 = 25.0;
 
 fn world() -> World {
-    let track = load_track(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/tracks/aoyama_ring.track.json"))
-        .expect("Aoyama loads");
+    let track = load_track(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tracks/aoyama_ring.track.json"),
+    )
+    .expect("Aoyama loads");
     let mut w = World::new(track);
     w.attach_variant_racing_lines(RacingLine::DEFAULT_STEP_M);
     w
@@ -27,7 +30,9 @@ fn run_end_drop(w: &World, start: f64) -> (f64, f64) {
         e += 5.0;
     }
     let v_in = p.v_at(t.wrap_s(start));
-    let v_min = (0..=(e / 5.0) as usize).map(|k| p.v_at(t.wrap_s(start + 5.0 * k as f64))).fold(v_in, f64::min);
+    let v_min = (0..=(e / 5.0) as usize)
+        .map(|k| p.v_at(t.wrap_s(start + 5.0 * k as f64)))
+        .fold(v_in, f64::min);
     (e, v_in - v_min)
 }
 
@@ -37,7 +42,9 @@ fn apex_drop(w: &World, start: f64, d1: f64) -> f64 {
     let end = heavy_measure_end(t, p, t.wrap_s(start - 100.0), 100.0, d1);
     let v_in = p.v_at(t.wrap_s(start));
     let n = ((end - 100.0) / 5.0) as usize;
-    let v_min = (0..=n).map(|k| p.v_at(t.wrap_s(start + 5.0 * k as f64))).fold(v_in, f64::min);
+    let v_min = (0..=n)
+        .map(|k| p.v_at(t.wrap_s(start + 5.0 * k as f64)))
+        .fold(v_in, f64::min);
     v_in - v_min
 }
 
@@ -47,11 +54,19 @@ fn heavy_zone_drop_to_apex_is_never_smaller_and_never_passes_the_apex() {
     let (t, p) = (w.track(), w.racing_line().unwrap().speed_profile());
     for z in heavy_braking_zones(t, p) {
         let (d1, run_drop) = run_end_drop(&w, z.start);
-        assert!(apex_drop(&w, z.start, d1) >= run_drop - 1e-9, "zone at {}", z.start);
+        assert!(
+            apex_drop(&w, z.start, d1) >= run_drop - 1e-9,
+            "zone at {}",
+            z.start
+        );
         // The measured range reaches the zone's apex, not the next corner's.
         let end = heavy_measure_end(t, p, t.wrap_s(z.start - 100.0), 100.0, d1 + 100.0);
         let apex_off = 100.0 + t.signed_delta_s(z.start, z.apex).rem_euclid(t.length());
-        assert!(end <= apex_off.max(d1 + 100.0) + 1e-9, "zone at {} extends past its apex", z.start);
+        assert!(
+            end <= apex_off.max(d1 + 100.0) + 1e-9,
+            "zone at {} extends past its apex",
+            z.start
+        );
     }
 }
 
@@ -65,7 +80,11 @@ fn every_heavy_zone_is_heavy_for_the_setup_with_f1() {
     let (t, p) = (w.track(), w.racing_line().unwrap().speed_profile());
     for z in heavy_braking_zones(t, p) {
         let (d1, _) = run_end_drop(&w, z.start);
-        assert!(apex_drop(&w, z.start, d1) >= HEAVY_DROP, "zone at {} not heavy with F1", z.start);
+        assert!(
+            apex_drop(&w, z.start, d1) >= HEAVY_DROP,
+            "zone at {} not heavy with F1",
+            z.start
+        );
     }
 }
 
@@ -76,6 +95,11 @@ fn dump_zones() {
     let (t, p) = (w.track(), w.racing_line().unwrap().speed_profile());
     for z in heavy_braking_zones(t, p) {
         let (e, d) = run_end_drop(&w, z.start);
-        println!("ZONE start {} apex {} run_end {e} run_drop {d:.1} apex_drop {:.1}", z.start, z.apex, apex_drop(&w, z.start, e));
+        println!(
+            "ZONE start {} apex {} run_end {e} run_drop {d:.1} apex_drop {:.1}",
+            z.start,
+            z.apex,
+            apex_drop(&w, z.start, e)
+        );
     }
 }

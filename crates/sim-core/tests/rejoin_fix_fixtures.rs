@@ -48,11 +48,11 @@
 //! with an ego far away and no blocker.
 #![allow(dead_code)]
 
-use sim_math::DetMath;
 use sim_core::{
     ConsumablesConfig, ControlInput, DriverModel, RacingLine, VehicleEntry, VehicleId, World,
 };
 use sim_driver::projected_half_extents;
+use sim_math::DetMath;
 use sim_math::{wrap_angle, Rng, Vec2, Vec3};
 use sim_track::{load_track, SurfaceKind, TrackCoord};
 use sim_vehicle::WheelIndex;
@@ -1090,7 +1090,10 @@ fn f_beach() {
         .map(|(k, _)| k)
         .collect();
     println!("F-BEACH baseline: traffic cars off the track at the end: {stranded:?}");
-    v.check("baseline: every traffic car ends on the track (Amendment 6)", stranded.is_empty());
+    v.check(
+        "baseline: every traffic car ends on the track (Amendment 6)",
+        stranded.is_empty(),
+    );
     v.finish();
 }
 

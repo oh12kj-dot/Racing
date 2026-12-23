@@ -31,9 +31,9 @@ pub mod track;
 #[cfg(feature = "serde")]
 pub mod venue;
 #[cfg(feature = "serde")]
-pub mod venue_sweep;
-#[cfg(feature = "serde")]
 pub mod venue_surface;
+#[cfg(feature = "serde")]
+pub mod venue_sweep;
 
 pub use coord::{TrackCoord, TrackFrame};
 pub use definition::{CrossSection, TrackDefinition, TrackError};
