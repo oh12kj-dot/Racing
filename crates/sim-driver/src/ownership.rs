@@ -538,7 +538,7 @@ pub(crate) fn ownership_prediction(inp: &OwnInput<'_>, plan: OwnPlan) -> Option<
 /// further ahead than [`OWN_HORIZON_S`]). With `steps == OWN_STEPS` it is the same function, bitwise. `None`
 /// for another `steps` when `opp_x` or `hindsight` is given (their arrays have the default length).
 pub(crate) fn ownership_prediction_steps(inp: &OwnInput<'_>, plan: OwnPlan, steps: usize) -> Option<Ownership> {
-    if steps != steps && (inp.opp_x.is_some() || inp.hindsight.is_some()) {
+    if steps != OWN_STEPS && (inp.opp_x.is_some() || inp.hindsight.is_some()) {
         return None;
     }
     let (track, pred) = (inp.track, inp.pred);
