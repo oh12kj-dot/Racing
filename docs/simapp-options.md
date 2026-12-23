@@ -39,7 +39,7 @@
 | `-SimAppFacilityTest` | スイッチ | RaceSpectatorGameMode.cpp | 会場の施設の自己試験をして終わる |
 | `-SimAppFieldFinishTest` | スイッチ | RaceSpectatorGameMode.cpp | 全車ゴールの判定の自己試験をして終わる |
 | `-SimAppFinishReviewReport=` | 値 | RaceSpectatorGameMode.cpp | ゴール後の振り返りの記録の出力先 |
-| `-SimAppFixedPitProbe` | スイッチ | PitCrewPlayback.cpp | ピット作業員を固定の検査配置にする |
+| `-SimAppFixedPitProbe` | スイッチ | PitCrewPlayback.cpp | 検査用のピット撮影カメラを、車に付けず作業場所に固定する |
 | `-SimAppFlagPostReport=` | 値 | VenueFlagPosts.inl | 旗ポストの配置の出力先 |
 | `-SimAppFollowGap=` | 値 | RaceSpectatorGameMode.cpp | 車間の調整 C-d1 + C-d2（0 / 1） |
 | `-SimAppFormula` | スイッチ | RaceSpectatorGameMode.cpp | Formula AX-26 で、メニューを出さずに始める |
@@ -84,10 +84,10 @@
 | `-SimAppNoDirector` | スイッチ | RaceSpectatorGameMode.cpp | 自動の中継カメラを切り、固定カメラにする |
 | `-SimAppNoDust` | スイッチ | RaceDust.cpp | 土煙・タイヤスモークを切る |
 | `-SimAppNoEmblems` | スイッチ | RoadCarGrid.cpp | Road の車のエンブレムを付けない |
-| `-SimAppNoFastRail` | スイッチ | TrackMesh.cpp | 高速区間のガードレールを出さない |
+| `-SimAppNoFastRail` | スイッチ | TrackMesh.cpp | 高速区間のガードレールを旧い単純な形で描く |
 | `-SimAppNoGT3Afterfire` | スイッチ | GT3Effects.cpp | GT3 の排気の炎を切る |
 | `-SimAppNoGT3Cockpit` | スイッチ | GT3Cockpit.cpp | GT3 の運転席を作らない |
-| `-SimAppNoGT3Effects` | スイッチ | GT3Effects.cpp | GT3 の車の効果（熱・排気の炎）を全部切る |
+| `-SimAppNoGT3Effects` | スイッチ | GT3Effects.cpp | GT3 の車の効果を全部切る（熱、排気の炎、尾灯、車体の汚れ、タイヤの跡） |
 | `-SimAppNoGT3Heat` | スイッチ | GT3Effects.cpp | GT3 の熱のゆらぎを切る |
 | `-SimAppNoHud` | スイッチ | RaceSpectatorGameMode.cpp | 計時タワーと再生バーを出さない |
 | `-SimAppNoImpactFx` | スイッチ | RaceImpactFx.cpp | 接触の火花・ブレーキの赤熱を全部切る |
@@ -109,7 +109,7 @@
 | `-SimAppNoSparks` | スイッチ | RaceImpactFx.cpp | 火花を切る |
 | `-SimAppNoSpectatorBanks` | スイッチ | VenueSpectatorBanks.h | 観客席の土手を出さない |
 | `-SimAppNoSponsorArt` | スイッチ | VenueSponsors.h | 看板の絵を出さない |
-| `-SimAppNoSurfaceWear` | スイッチ | SimAppOptions.h | 路面の傷みを出さない |
+| `-SimAppNoSurfaceWear` | スイッチ | SimAppOptions.h | 車体の汚れと、路面のゴムの跡・タイヤかすを出さない |
 | `-SimAppNoSurround51` | スイッチ | RaceAudio.cpp | 5.1ch を切る（Surround51 より優先） |
 | `-SimAppNoTireSpray` | スイッチ | RaceWetVisuals.cpp | タイヤの水しぶきを切る |
 | `-SimAppNoTracksideCrowd` | スイッチ | VenueFacilities.cpp | コース脇の観客を出さない |
@@ -136,7 +136,7 @@
 | `-SimAppRaceMenuTest=` | 値 | RaceSpectatorGameMode.cpp | 開始メニューの自動確認（5-key、8-click、formula-click、road-key など） |
 | `-SimAppRaceMenuTestDamage` | スイッチ | RaceSpectatorGameMode.cpp | 開始メニューの確認で損傷ありを選ぶ |
 | `-SimAppRaceMenuTestRain` | スイッチ | RaceSpectatorGameMode.cpp | 開始メニューの確認で雨を選ぶ |
-| `-SimAppRaceReport` | スイッチ | RaceSpectatorGameMode.cpp | レース結果の報告を出し、メニューを出さない |
+| `-SimAppRaceReport` | スイッチ | RaceSpectatorGameMode.cpp | メニューを出さずに始め、フレーム時間を集計する。結果のファイルは `-SimAppRaceReport=` を付けたときだけ書く |
 | `-SimAppRaceReport=` | 値 | RaceSpectatorGameMode.cpp | レース結果の報告の出力先 |
 | `-SimAppResolutionReport=` | 値 | RaceSpectatorGameMode.cpp | 画面サイズの報告の出力先 |
 | `-SimAppResolutionTestDesktop` | スイッチ | RaceSpectatorGameMode.cpp | 画面なし実行で、画面を 3840x2160 とみなす |
@@ -146,7 +146,7 @@
 | `-SimAppRoadEdgeReport=` | 値 | TrackMesh.cpp | 路肩の作り込みの記録の出力先 |
 | `-SimAppRoadMeshDump=` | 値 | SimAppOptions.h | Road の車のメッシュと処理時間の出力先フォルダ |
 | `-SimAppRoadPhotoIsolate` | スイッチ | RaceSpectatorGameMode.cpp | Road の車を単独で写す撮影用 |
-| `-SimAppRoadStockFinish` | スイッチ | RoadCarGrid.cpp | Road の車の塗装を元の仕上げにする |
+| `-SimAppRoadStockFinish` | スイッチ | RoadCarGrid.cpp | Road の車の塗装と車内の色を元の仕上げにする |
 | `-SimAppScript=` | 値 | RaceSpectatorGameMode.cpp | 再生の操作を並べた文字列（`;` 区切り。RunScript()） |
 | `-SimAppSeconds=` | 値 | RaceSpectatorGameMode.cpp | N 秒分のレースを再生し、集計を記録して終わる（0 = 終わらない） |
 | `-SimAppSeed=` | 値 | RaceSpectatorGameMode.cpp | レースの種（省略すると起動のたびに別） |
