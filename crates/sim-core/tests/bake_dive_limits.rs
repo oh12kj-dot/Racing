@@ -22,7 +22,10 @@
 //! (`BAKE_SPECS=0,1` selects specs; writing requires the explicit opt-in `BAKE_WRITE=1`,
 //! otherwise the result is printed only and `src/baked_dive_limits.rs` is unchanged).
 
-use sim_core::{dive_limits, line_hash, spec_hash, track_hash, tyre_hash, DriverModel, RacingLine, VehicleId, World};
+use sim_core::{
+    dive_limits, line_hash, spec_hash, track_hash, tyre_hash, DriverModel, RacingLine, VehicleId,
+    World,
+};
 use sim_driver::{heavy_braking_zones, HeavyZone};
 use sim_math::Rng;
 use sim_track::{load_track, Track, TrackCoord};
@@ -45,8 +48,11 @@ fn bake_write_enabled() -> bool {
 }
 
 fn track() -> Track {
-    load_track(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/tracks/aoyama_ring.track.json"))
-        .expect("Aoyama loads")
+    load_track(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tracks/aoyama_ring.track.json"),
+    )
+    .expect("Aoyama loads")
 }
 
 fn model() -> DriverModel {
@@ -66,7 +72,10 @@ fn model() -> DriverModel {
 fn world(k: usize) -> World {
     let mut w = World::new(track());
     w.enable_overtaking_foundation();
-    w.attach_field_racing_lines(&[sim_core::variants::variant_params(k)], RacingLine::DEFAULT_STEP_M);
+    w.attach_field_racing_lines(
+        &[sim_core::variants::variant_params(k)],
+        RacingLine::DEFAULT_STEP_M,
+    );
     w.set_corner_mistakes_enabled(false);
     w
 }
@@ -132,10 +141,16 @@ fn run(k: usize, z: &HeavyZone, sign: f64, f: f64) -> Run {
     let end = reach + AFTER_APEX_M;
     let mut beyond = 0.0f64;
     for tick in 1..=60 * 120u64 {
-        let off = if prog > -180.0 && prog < reach + 10.0 { INSIDE_M * sign } else { 0.0 };
+        let off = if prog > -180.0 && prog < reach + 10.0 {
+            INSIDE_M * sign
+        } else {
+            0.0
+        };
         let scale = (prog > -60.0 && prog < reach).then_some(f);
         w.set_lateral_offset_target(id, off);
-        w.driver_mut_for_tests(id).unwrap().set_brake_scale_for_tests(scale);
+        w.driver_mut_for_tests(id)
+            .unwrap()
+            .set_brake_scale_for_tests(scale);
         w.step_sim_tick();
         let s = w.vehicles()[0].coord.s;
         let d = w.track().signed_delta_s(last, s);
@@ -147,10 +162,16 @@ fn run(k: usize, z: &HeavyZone, sign: f64, f: f64) -> Run {
         }
         if prog >= end {
             let frac = ((end - before) / (prog - before)).clamp(0.0, 1.0);
-            return Run { t_end: (tick as f64 - 1.0 + frac) * DT, beyond };
+            return Run {
+                t_end: (tick as f64 - 1.0 + frac) * DT,
+                beyond,
+            };
         }
     }
-    Run { t_end: f64::NAN, beyond }
+    Run {
+        t_end: f64::NAN,
+        beyond,
+    }
 }
 
 /// The limit of a zone from its runs (`f` in hundredths from [`F_FIRST`]): the last `f` of the run upward
@@ -159,7 +180,9 @@ fn limit(runs: &[Run]) -> f64 {
     let base = runs[0];
     let mut best = 1.00;
     for (j, r) in runs.iter().enumerate() {
-        let ok = r.t_end.is_finite() && r.beyond <= base.beyond + BEYOND_TOL_M && r.t_end - base.t_end <= TIME_TOL_S;
+        let ok = r.t_end.is_finite()
+            && r.beyond <= base.beyond + BEYOND_TOL_M
+            && r.t_end - base.t_end <= TIME_TOL_S;
         if !ok {
             break;
         }
@@ -225,12 +248,22 @@ fn bake() {
             }
             groups.push((*z, if b < 0.0 { -1.0 } else { 1.0 }, vec![z.key]));
         }
-        println!("BAKE spec {k} {}: {} heavy zones, {} corners", p.name, zones.len(), groups.len());
-        let tasks: Vec<(usize, u32)> = (0..groups.len()).flat_map(|g| (F_FIRST..=F_LAST).map(move |f| (g, f))).collect();
-        let runs = parallel(&tasks, |&(g, f)| run(k, &groups[g].0, groups[g].1, f64::from(f) / 100.0));
+        println!(
+            "BAKE spec {k} {}: {} heavy zones, {} corners",
+            p.name,
+            zones.len(),
+            groups.len()
+        );
+        let tasks: Vec<(usize, u32)> = (0..groups.len())
+            .flat_map(|g| (F_FIRST..=F_LAST).map(move |f| (g, f)))
+            .collect();
+        let runs = parallel(&tasks, |&(g, f)| {
+            run(k, &groups[g].0, groups[g].1, f64::from(f) / 100.0)
+        });
         let mut entries: Vec<(i64, f64)> = Vec::new();
         for (g, (z, _, keys)) in groups.iter().enumerate() {
-            let rs = &runs[g * (F_LAST - F_FIRST + 1) as usize..(g + 1) * (F_LAST - F_FIRST + 1) as usize];
+            let rs = &runs
+                [g * (F_LAST - F_FIRST + 1) as usize..(g + 1) * (F_LAST - F_FIRST + 1) as usize];
             let f_lim = limit(rs);
             println!(
                 "BAKE spec {k} zone key {} (keys {:?}) start {:.0} apex {:.0} v_in {:.1} v_apex {:.1}: limit {f_lim:.2}",
@@ -291,7 +324,8 @@ fn the_baked_tables_are_found() {
     for k in 0..sim_core::variants::VARIANT_COUNT {
         let p = sim_core::variants::variant_params(k);
         let line = RacingLine::generate_optimal(&track, &p, RacingLine::DEFAULT_STEP_M).unwrap();
-        let l = dive_limits(&track, &p, CombinedSlip::Similarity, &line).unwrap_or_else(|e| panic!("{e}"));
+        let l = dive_limits(&track, &p, CombinedSlip::Similarity, &line)
+            .unwrap_or_else(|e| panic!("{e}"));
         assert!(!l.entries().is_empty());
     }
 }

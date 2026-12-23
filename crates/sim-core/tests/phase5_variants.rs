@@ -158,7 +158,11 @@ fn probe_spec_stretch_times() {
             totals[j] += t[j];
         }
         let times: Vec<String> = t.iter().map(|x| format!("{x:.3}")).collect();
-        let diffs: Vec<String> = t.iter().skip(1).map(|x| format!("{:+.3}", x - t[0])).collect();
+        let diffs: Vec<String> = t
+            .iter()
+            .skip(1)
+            .map(|x| format!("{:+.3}", x - t[0]))
+            .collect();
         println!(
             "{s0:.0}-{s1:.0} {} | {} | {vmin:.1}/{vmax:.1} | {}",
             if straight { "straight" } else { "corner" },
@@ -167,6 +171,11 @@ fn probe_spec_stretch_times() {
         );
     }
     for j in 0..k {
-        println!("total {}: {:.3} s (vs first {:+.3})", params[j].name, totals[j], totals[j] - totals[0]);
+        println!(
+            "total {}: {:.3} s (vs first {:+.3})",
+            params[j].name,
+            totals[j],
+            totals[j] - totals[0]
+        );
     }
 }

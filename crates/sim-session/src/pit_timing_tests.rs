@@ -48,8 +48,14 @@ fn gt3_pit_timing_matrix() {
         for (i, e) in s.world.vehicles().iter().enumerate() {
             if let Some(decision) = s.pit.team_strategy.as_ref().and_then(|a| a.decisions[i]) {
                 if last_decision[i] != Some(decision.lap) {
-                    println!("TEAMDECISION car={} lap={} reason={:?} now={:.3} wait={:.3}",
-                        i+1, decision.lap, decision.reason, decision.now_cost, decision.wait_cost);
+                    println!(
+                        "TEAMDECISION car={} lap={} reason={:?} now={:.3} wait={:.3}",
+                        i + 1,
+                        decision.lap,
+                        decision.reason,
+                        decision.now_cost,
+                        decision.wait_cost
+                    );
                     last_decision[i] = Some(decision.lap);
                 }
             }
@@ -148,9 +154,14 @@ fn gt3_pit_timing_matrix() {
     for (i, m) in mark.into_iter().enumerate() {
         if laps == 8 {
             assert_eq!(ctl.stops(i), 1);
-            assert!(checked_departure[i], "never observed car {} leaving the pit", i + 1);
+            assert!(
+                checked_departure[i],
+                "never observed car {} leaving the pit",
+                i + 1
+            );
             if let Some(strategy) = &s.pit.team_strategy {
-                let decision = strategy.decisions[i].expect("every stop was a team decision or deadline");
+                let decision =
+                    strategy.decisions[i].expect("every stop was a team decision or deadline");
                 assert_eq!(Some(decision.lap), ctl.entry_lap(i));
                 assert_ne!(decision.reason, super::team_pit::Reason::Wait);
             }
@@ -170,8 +181,13 @@ fn road_session(seed: u64) -> RaceSession {
         seed,
         StrategyArm::All,
         &Pb2Config::app_road(),
-    ).unwrap();
-    session.configure_venue_walls(include_str!("../../../assets/tracks/aoyama_ring.venue.json")).unwrap();
+    )
+    .unwrap();
+    session
+        .configure_venue_walls(include_str!(
+            "../../../assets/tracks/aoyama_ring.venue.json"
+        ))
+        .unwrap();
     session
 }
 
@@ -201,13 +217,27 @@ fn road_seats_repeat_without_pace_handicaps() {
 #[test]
 fn road_field_slowest_first_on_road_tyres() {
     let mut session = road_session(7);
-    let names = ["Road Supra", "Road Z", "Road Mustang", "Road M2", "Road 718",
-                 "Road R8", "Road GT-R", "Road FL5", "Road GR86",
-                 "Road Corvette ZR1 ZTK", "Road Camaro ZL1 1LE", "Road Aston Martin DB11 AMR",
-                 "Road Maserati MC20"];
-    let wheelbases = [2.470, 2.550, 2.719, 2.747, 2.475, 2.650, 2.780, 2.735, 2.575,
-                      2.723, 2.811, 2.805, 2.700];
-    let expected = [8,8,7,7,2,2,1,1,0,0,3,3,4,4,11,6,6,12,12,5,5,10,10,9];
+    let names = [
+        "Road Supra",
+        "Road Z",
+        "Road Mustang",
+        "Road M2",
+        "Road 718",
+        "Road R8",
+        "Road GT-R",
+        "Road FL5",
+        "Road GR86",
+        "Road Corvette ZR1 ZTK",
+        "Road Camaro ZL1 1LE",
+        "Road Aston Martin DB11 AMR",
+        "Road Maserati MC20",
+    ];
+    let wheelbases = [
+        2.470, 2.550, 2.719, 2.747, 2.475, 2.650, 2.780, 2.735, 2.575, 2.723, 2.811, 2.805, 2.700,
+    ];
+    let expected = [
+        8, 8, 7, 7, 2, 2, 1, 1, 0, 0, 3, 3, 4, 4, 11, 6, 6, 12, 12, 5, 5, 10, 10, 9,
+    ];
     let mut counts = [0; ROAD_FAMILY_COUNT];
     let field = session.world.vehicles();
     assert_eq!(field.len(), 24);
@@ -216,16 +246,25 @@ fn road_field_slowest_first_on_road_tyres() {
         counts[family] += 1;
         assert_eq!(road_family_for_slot(slot), Some(family));
         assert_eq!(entry.vehicle.params().name, names[family]);
-        assert_eq!(entry.vehicle.params().dimensions.wheelbase, wheelbases[family]);
+        assert_eq!(
+            entry.vehicle.params().dimensions.wheelbase,
+            wheelbases[family]
+        );
     }
     assert_eq!(counts, [2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 2, 1, 2]);
     assert_eq!(road_family_for_slot(CARS - 1), Some(9));
     assert_eq!(session.results.distance, 5 + GRID_LINE_CROSSINGS);
     assert_eq!(session.world.profile_family_count(), names.len());
-    assert_eq!(session.world.consumables(), Some(&sim_core::ConsumablesConfig::road_summer()));
+    assert_eq!(
+        session.world.consumables(),
+        Some(&sim_core::ConsumablesConfig::road_summer())
+    );
     assert_eq!(session.pit.call_policy, PitCallPolicy::Disabled);
     session.step(600);
-    assert!(session.car_status().iter().all(|c| c.speed_mps.is_finite() && c.stops == 0));
+    assert!(session
+        .car_status()
+        .iter()
+        .all(|c| c.speed_mps.is_finite() && c.stops == 0));
 }
 
 #[test]
@@ -245,14 +284,17 @@ fn road_desktop_two_complete_races() {
         let mut longest_slow_cluster = 0u32;
         for _ in 0..81_000 {
             session.step(1);
-            contact_ticks += u32::from((0..CARS)
-                .any(|i| session.world.last_vehicle_contact(VehicleId(i)).is_some()));
+            contact_ticks += u32::from(
+                (0..CARS).any(|i| session.world.last_vehicle_contact(VehicleId(i)).is_some()),
+            );
             let cars = session.car_status();
-            for (i,c) in cars.iter().enumerate() {
+            for (i, c) in cars.iter().enumerate() {
                 let style = road_family_for_slot(i).unwrap();
                 peak_kmh[style] = peak_kmh[style].max(c.speed_mps * 3.6);
                 if green_to_100[i].is_none() && c.speed_mps >= 100.0 / 3.6 {
-                    green_to_100[i] = session.green_tick().map(|green| (session.sim_tick() - green) as f64 / 60.);
+                    green_to_100[i] = session
+                        .green_tick()
+                        .map(|green| (session.sim_tick() - green) as f64 / 60.);
                 }
                 if c.last_lap_s.is_finite() && c.last_lap_s > 0. {
                     best_laps[style] = best_laps[style].min(c.last_lap_s);
@@ -261,39 +303,79 @@ fn road_desktop_two_complete_races() {
             // Observe four active, unclassified cars within a 60 m moving
             // queue (none above 70 km/h). Skip rolling launch and cooldown.
             if session.sim_tick() >= 600 && session.sim_tick() % 6 == 0 {
-                let slow: Vec<_> = cars.iter().filter(|c|
-                    c.speed_mps <= 70.0 / 3.6
-                    && session.results.order[c.car as usize].is_none()).collect();
+                let slow: Vec<_> = cars
+                    .iter()
+                    .filter(|c| {
+                        c.speed_mps <= 70.0 / 3.6 && session.results.order[c.car as usize].is_none()
+                    })
+                    .collect();
                 let length = session.world.track().length();
-                let clustered = slow.iter().any(|rear|
-                    slow.iter().filter(|ahead| (ahead.s - rear.s).rem_euclid(length) < 60.0).count() >= 4);
-                slow_cluster_streak = if clustered { slow_cluster_streak + 1 } else { 0 };
+                let clustered = slow.iter().any(|rear| {
+                    slow.iter()
+                        .filter(|ahead| (ahead.s - rear.s).rem_euclid(length) < 60.0)
+                        .count()
+                        >= 4
+                });
+                slow_cluster_streak = if clustered {
+                    slow_cluster_streak + 1
+                } else {
+                    0
+                };
                 longest_slow_cluster = longest_slow_cluster.max(slow_cluster_streak);
             }
             if session.sim_tick() % 6000 == 0 {
-                println!("road seed={seed} ticks={} best={best_laps:.2?} contact_ticks={contact_ticks}",
-                    session.sim_tick());
+                println!(
+                    "road seed={seed} ticks={} best={best_laps:.2?} contact_ticks={contact_ticks}",
+                    session.sim_tick()
+                );
             }
             assert!(cars.iter().all(|c| {
-                c.s.is_finite() && c.t.is_finite() && c.speed_mps.is_finite()
-                    && c.pit_phase == PIT_RACING && c.stops == 0 && c.compound_id == 3
+                c.s.is_finite()
+                    && c.t.is_finite()
+                    && c.speed_mps.is_finite()
+                    && c.pit_phase == PIT_RACING
+                    && c.stops == 0
+                    && c.compound_id == 3
             }));
             if let Some(c) = cars.iter().find(|c| c.dnf_reason != DNF_NONE) {
-                panic!("road seed={seed} dt={} car={} reason={} s={} t={} v={}",
-                    session.sim_tick(), c.car, c.dnf_reason, c.s, c.t, c.speed_mps);
+                panic!(
+                    "road seed={seed} dt={} car={} reason={} s={} t={} v={}",
+                    session.sim_tick(),
+                    c.car,
+                    c.dnf_reason,
+                    c.s,
+                    c.t,
+                    c.speed_mps
+                );
             }
             if session.results.order.iter().all(Option::is_some) {
                 break;
             }
         }
         let finished = session.results.order.iter().flatten().count();
-        println!("road seed={seed} ticks={} finish={finished}/24 passes={} order={:?}",
-            session.sim_tick(), session.passes().len(), session.classification());
-        let passes_by_car: Vec<_> = session.passes().iter().map(|pass|
-            (pass.tick, pass.car + 1, road_family_for_slot(pass.car).unwrap(), pass.opponent.map(|car| car + 1)))
+        println!(
+            "road seed={seed} ticks={} finish={finished}/24 passes={} order={:?}",
+            session.sim_tick(),
+            session.passes().len(),
+            session.classification()
+        );
+        let passes_by_car: Vec<_> = session
+            .passes()
+            .iter()
+            .map(|pass| {
+                (
+                    pass.tick,
+                    pass.car + 1,
+                    road_family_for_slot(pass.car).unwrap(),
+                    pass.opponent.map(|car| car + 1),
+                )
+            })
             .collect();
         println!("pass events (tick, car, family, passed car)={passes_by_car:?}");
-        println!("longest slow cluster={:.1}s", f64::from(longest_slow_cluster) / 10.0);
+        println!(
+            "longest slow cluster={:.1}s",
+            f64::from(longest_slow_cluster) / 10.0
+        );
         println!("green-to-100s (traffic and reaction time)={green_to_100:.2?}");
         println!("peak_kmh={peak_kmh:.1?} best_laps={best_laps:.2?} contact_ticks={contact_ticks}");
         assert!(best_laps.iter().all(|x| x.is_finite()));

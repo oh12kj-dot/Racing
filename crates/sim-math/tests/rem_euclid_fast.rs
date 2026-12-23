@@ -78,7 +78,17 @@ fn fast_rem_euclid_matches_std_on_edges() {
             1.0e-310,
             -1.0e-310,
         ];
-        for base in [m, 2.0 * m, -m, -2.0 * m, 0.5 * m, 1.5 * m, -0.5 * m, 3.0 * m, -3.0 * m] {
+        for base in [
+            m,
+            2.0 * m,
+            -m,
+            -2.0 * m,
+            0.5 * m,
+            1.5 * m,
+            -0.5 * m,
+            3.0 * m,
+            -3.0 * m,
+        ] {
             xs.extend([base, next_up(base), next_down(base)]);
         }
         for &x in &xs {

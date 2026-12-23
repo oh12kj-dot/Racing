@@ -51,7 +51,8 @@ fn t_race_02_standings_match_dictionary_order_every_tick() {
     let car_count = 5;
     let sim_dt = 0.1;
     let mut timing = RaceTiming::new(&track, car_count);
-    let mut classification = Classification::new(length, track.start_finish_s(), car_count, 1_000_000);
+    let mut classification =
+        Classification::new(length, track.start_finish_s(), car_count, 1_000_000);
 
     // 車ごとに異なる速度・初期位置（周回・順位が tick ごとに入れ替わるように）。
     let speeds = [12.0, 15.0, 9.0, 15.0, 11.0];
@@ -160,7 +161,8 @@ fn t_race_03_gap_monotonic_and_never_negative() {
     let car_count = 2;
     let sim_dt = 0.1;
     let mut timing = RaceTiming::new(&track, car_count);
-    let mut classification = Classification::new(length, track.start_finish_s(), car_count, 1_000_000);
+    let mut classification =
+        Classification::new(length, track.start_finish_s(), car_count, 1_000_000);
 
     let v_leader = 40.0_f64;
     let v_follower = 35.0_f64;
@@ -275,7 +277,8 @@ fn t_race_gap_stays_seconds_across_lap_crossings_when_within_one_lap() {
     let car_count = 2;
     let sim_dt = 0.1;
     let mut timing = RaceTiming::new(&track, car_count);
-    let mut classification = Classification::new(length, track.start_finish_s(), car_count, 1_000_000);
+    let mut classification =
+        Classification::new(length, track.start_finish_s(), car_count, 1_000_000);
 
     // 僅差（0.1 m/s）: 何周もの間ずっと 1 周未満の差を保つ。
     let v_leader = 31.0_f64;
@@ -337,7 +340,8 @@ fn t_race_05_fastest_lap_and_personal_best_match_timing() {
     let car_count = 2;
     let sim_dt = 0.1;
     let mut timing = RaceTiming::new(&track, car_count);
-    let mut classification = Classification::new(length, track.start_finish_s(), car_count, 1_000_000);
+    let mut classification =
+        Classification::new(length, track.start_finish_s(), car_count, 1_000_000);
 
     // car 0 は速く、car 1 は遅い: car 0 が常にファステストラップを更新するはず。
     let speeds = [20.0, 12.0];
@@ -456,7 +460,10 @@ fn t_race_sf_nonzero_gap_stays_seconds() {
         }
     }
     assert!(saw_mismatch, "test must exercise differing lap counters");
-    assert!(saw_origin_between, "test must exercise the arc origin between the cars");
+    assert!(
+        saw_origin_between,
+        "test must exercise the arc origin between the cars"
+    );
 }
 
 /// The Gap itself is right with S/F away from the arc origin: two cars at the same speed, 31 m
@@ -480,7 +487,9 @@ fn t_race_sf_nonzero_gap_is_the_time_gap() {
         let out = c.update(tick, dt, &[car(d1 + spacing), car(d1)], &timing);
         assert_eq!([out[0].car, out[1].car], [0, 1], "tick {tick}");
         if let Some(gap) = out[1].gap {
-            let GapTime::Seconds(g) = gap else { panic!("tick {tick}: {gap:?}") };
+            let GapTime::Seconds(g) = gap else {
+                panic!("tick {tick}: {gap:?}")
+            };
             assert!((g - 1.0).abs() < 1e-6, "tick {tick}: gap {g}");
             checked += 1;
         }

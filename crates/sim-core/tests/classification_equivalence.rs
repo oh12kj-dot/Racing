@@ -94,7 +94,12 @@ fn t_core_classification_matches_world_standings() {
     // 5 分ぶんの履歴（Gap/Interval 自体はこのテストの対象外だが Classification::new
     // が要求する引数なので TASK-3-6 契約の目安値をそのまま使う）。
     let max_history_ticks = (300.0 / sim_core::SIM_DT).ceil() as u64;
-    let mut classification = Classification::new(track_length, world.track().start_finish_s(), car_count, max_history_ticks);
+    let mut classification = Classification::new(
+        track_length,
+        world.track().start_finish_s(),
+        car_count,
+        max_history_ticks,
+    );
     let mut timing = RaceTiming::new(world.track(), car_count);
 
     const TICKS: u64 = 3000;

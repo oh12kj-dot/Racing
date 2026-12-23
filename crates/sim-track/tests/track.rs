@@ -5,12 +5,12 @@
 //! - `build_complex_track`: 直線 + 高速コーナー（バンク付き）+ 高低差のある直線 +
 //!   ヘアピン を含むオリジナル形状。
 
-use sim_math::DetMath;
 use approx::assert_relative_eq;
+use sim_math::DetMath;
 use sim_math::Vec3;
 use sim_track::{
-    detect_lap_crossing, distance_from_start_finish, CrossSection, LapCrossing, SurfaceKind, Track, TrackCoord,
-    TrackDefinition, TrackError,
+    detect_lap_crossing, distance_from_start_finish, CrossSection, LapCrossing, SurfaceKind, Track,
+    TrackCoord, TrackDefinition, TrackError,
 };
 use std::collections::HashSet;
 

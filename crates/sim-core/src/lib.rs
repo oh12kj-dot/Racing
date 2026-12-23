@@ -28,11 +28,14 @@ mod engagement;
 mod ground;
 // The only `unsafe` in sim-core: the lifetime-erased job and the disjoint per-index slots of the
 // step pool, behind a safe API (docs/sim-speedup.md section 9).
+// Written by tools that also read this text back (tests/bake_lines.rs), so rustfmt leaves it alone.
+#[rustfmt::skip]
+mod baked_dive_limits;
+#[rustfmt::skip]
+mod baked_lines;
 #[allow(unsafe_code)]
 pub mod pool;
 pub mod prof;
-mod baked_dive_limits;
-mod baked_lines;
 mod racing_line;
 pub mod rng;
 pub mod variants;
@@ -40,13 +43,13 @@ pub mod venue_wall;
 mod wake;
 mod world;
 
+pub use baked_dive_limits::dive_limits;
 pub use consumables::{
     ConsumablesConfig, COMPOUND_GT_SLICK_MEDIUM, DASH_FUEL_STEP_KG, DASH_PERIOD_TICKS,
     DASH_TEMP_STEP_C,
 };
 pub use engagement::{EngagementLog, EngagementLogEntry};
 pub use ground::TrackGround;
-pub use baked_dive_limits::dive_limits;
 pub use racing_line::{line_hash, spec_hash, track_hash, tyre_hash, LocalOffsets, RacingLine};
 pub use world::{
     BlueFlagInputError, VehicleEntry, VehicleId, World, WorldError, LAP_MAX_DS, STATIONARY_HOLD,
@@ -56,8 +59,8 @@ pub use world::{
 pub use sim_driver::{
     AttackKind, AttackOptions, BlueFlagReason, BlueFlagSignal, BlueFlagStatus, DashReading, Driver,
     DriverMode, DriverModel, DriverModelError, EngagementBelief, EngagementCounters,
-    EngagementPhase, EngagementRole, EngagementStatus, OwnPhase, SnapshotIssue, TrafficSnapshot, TrafficView,
-    YieldCounters, YieldReason, YieldSide, YieldState, YieldStatus, SIM_DT,
+    EngagementPhase, EngagementRole, EngagementStatus, OwnPhase, SnapshotIssue, TrafficSnapshot,
+    TrafficView, YieldCounters, YieldReason, YieldSide, YieldState, YieldStatus, SIM_DT,
 };
 pub use sim_line::{Corridor, ProfileFamily, SpeedProfile, Trajectory};
 pub use sim_track::{LapCrossing, LineCounter, PitLaneDef, Track, TrackCoord, TrackFrame};

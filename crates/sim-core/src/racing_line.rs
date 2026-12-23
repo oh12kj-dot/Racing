@@ -131,23 +131,38 @@ impl RacingLine {
             .iter()
             .find(|l| l.track == t && l.spec == p)
             .ok_or_else(|| {
-                format!("no baked line for track {t:#018x} spec {p:#018x} ({})", params.name)
+                format!(
+                    "no baked line for track {t:#018x} spec {p:#018x} ({})",
+                    params.name
+                )
             })?;
         let local: Vec<LocalOffsets<'_>> = entry
             .local
             .iter()
             .map(|&(start, step, knots)| LocalOffsets { start, step, knots })
             .collect();
-        Ok(Self::with_offsets(track, params, step_m, entry.offsets, &local))
+        Ok(Self::with_offsets(
+            track,
+            params,
+            step_m,
+            entry.offsets,
+            &local,
+        ))
     }
 
     pub(crate) fn with_surface_condition(
-        mut self, track: &Track, params: &VehicleParams,
+        mut self,
+        track: &Track,
+        params: &VehicleParams,
         condition: sim_track::surface::SurfaceCondition,
     ) -> Self {
         if condition != sim_track::surface::SurfaceCondition::Dry {
             self.speed = SpeedProfile::generate_with_condition(
-                &self.trajectory, track, &PerformanceEnvelope::from_params(params), self.step_m(), condition,
+                &self.trajectory,
+                track,
+                &PerformanceEnvelope::from_params(params),
+                self.step_m(),
+                condition,
             );
         }
         self
@@ -202,12 +217,16 @@ pub fn track_hash(track: &Track) -> u64 {
 pub fn spec_hash(params: &VehicleParams) -> u64 {
     let mut p = params.clone();
     p.tyre.combined_slip = sim_vehicle::CombinedSlip::Similarity;
-    format!("{p:?}").bytes().fold(0xCBF2_9CE4_8422_2325, |h, b| fnv(h, u64::from(b)))
+    format!("{p:?}")
+        .bytes()
+        .fold(0xCBF2_9CE4_8422_2325, |h, b| fnv(h, u64::from(b)))
 }
 
 /// The hash of a tyre's combined-slip mode (the baked dive limits are measured with one).
 pub fn tyre_hash(mode: sim_vehicle::CombinedSlip) -> u64 {
-    format!("{mode:?}").bytes().fold(0xCBF2_9CE4_8422_2325, |h, b| fnv(h, u64::from(b)))
+    format!("{mode:?}")
+        .bytes()
+        .fold(0xCBF2_9CE4_8422_2325, |h, b| fnv(h, u64::from(b)))
 }
 
 /// The hash of a racing line as the cars drive it: its lateral position and reference speed every metre
@@ -242,7 +261,13 @@ impl LocalOffsets<'_> {
         let i = u.floor() as isize;
         let f = u - i as f64;
         let n = self.knots.len() as isize;
-        let o = |j: isize| if (0..n).contains(&j) { self.knots[j as usize] } else { 0.0 };
+        let o = |j: isize| {
+            if (0..n).contains(&j) {
+                self.knots[j as usize]
+            } else {
+                0.0
+            }
+        };
         (1.0 - f).powi(3) / 6.0 * o(i - 1)
             + (3.0 * f.powi(3) - 6.0 * f * f + 4.0) / 6.0 * o(i)
             + (-3.0 * f.powi(3) + 3.0 * f * f + 3.0 * f + 1.0) / 6.0 * o(i + 1)

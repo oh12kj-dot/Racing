@@ -102,7 +102,10 @@ impl StepPool {
     /// pool's scheduling is unchanged: what each `f(j)` computes does not depend on the thread
     /// that runs it. The caller must not dispatch a [`StepPool::run`] before every worker has
     /// started running (a dispatch waits for all workers).
-    pub fn with_spawner(threads: usize, spawn: &dyn Fn(Box<dyn FnOnce() + Send + 'static>)) -> StepPool {
+    pub fn with_spawner(
+        threads: usize,
+        spawn: &dyn Fn(Box<dyn FnOnce() + Send + 'static>),
+    ) -> StepPool {
         let shared = Self::shared(SPIN_DEFAULT);
         let n = threads.max(1) - 1;
         for _ in 0..n {
@@ -156,7 +159,8 @@ impl StepPool {
         let s = &*self.shared;
         // SAFETY: lifetime erasure only; this function does not return before every worker has
         // finished with the pointer (`active == 0` below), so the borrow outlives every use.
-        let job: *const Job = unsafe { std::mem::transmute::<&(dyn Fn(usize) + Sync), &'static Job>(f) };
+        let job: *const Job =
+            unsafe { std::mem::transmute::<&(dyn Fn(usize) + Sync), &'static Job>(f) };
         // SAFETY: no worker is active (the previous `run` waited for `active == 0`).
         unsafe {
             *s.job.get() = (Some(job), n);

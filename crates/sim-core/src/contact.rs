@@ -172,7 +172,9 @@ pub(crate) fn compute_external_forces_observed(
     let mut order: Vec<usize> = (0..n).collect();
     order.sort_by(|&a, &b| {
         let (sa, sb) = (vehicles[a].coord.s, vehicles[b].coord.s);
-        nan_last(sa, sb, || sa.partial_cmp(&sb).unwrap_or(core::cmp::Ordering::Equal))
+        nan_last(sa, sb, || {
+            sa.partial_cmp(&sb).unwrap_or(core::cmp::Ordering::Equal)
+        })
     });
 
     let max_dim = vehicles
@@ -283,7 +285,8 @@ pub(crate) fn compute_external_forces_observed(
             // scrapes must not manufacture longitudinal damage. This is conservative
             // tuning for the existing penalty solver, not a crash-rating model.
             if force_mag >= 100_000.0 && closing_speed >= 8.0 && closing_energy >= 24_000.0 {
-                let limited = 0.06 + 0.06 * ((closing_energy - 24_000.0) / 80_000.0).clamp(0.0, 1.0);
+                let limited =
+                    0.06 + 0.06 * ((closing_energy - 24_000.0) / 80_000.0).clamp(0.0, 1.0);
                 loss[i] = loss[i].max(limited);
                 loss[j] = loss[j].max(limited);
             }
@@ -326,7 +329,10 @@ mod tests {
         let sort = |v: &[f64]| {
             let mut order: Vec<usize> = (0..v.len()).collect();
             order.sort_by(|&a, &b| {
-                nan_last(v[a], v[b], || v[a].partial_cmp(&v[b]).unwrap_or(core::cmp::Ordering::Equal))
+                nan_last(v[a], v[b], || {
+                    v[a].partial_cmp(&v[b])
+                        .unwrap_or(core::cmp::Ordering::Equal)
+                })
             });
             order
         };
@@ -422,25 +428,62 @@ mod tests {
         let tr = track();
         let car = |x, z, vx| {
             let mut e = entry_at(x, z, 0.0, 100.0 + x, z);
-            e.vehicle = Vehicle::new_with_velocity(params(), Vec3::new(x, 0.3, z), 0.0, Vec3::new(vx, 0.0, 0.0)).unwrap();
+            e.vehicle = Vehicle::new_with_velocity(
+                params(),
+                Vec3::new(x, 0.3, z),
+                0.0,
+                Vec3::new(vx, 0.0, 0.0),
+            )
+            .unwrap();
             e
         };
-        for (a,b,expect_loss,withdrawn) in [
-            (car(0.0,0.0,38.0),car(4.60,0.0,22.0),true,[false,false]),
-            (car(0.0,0.0,32.0),car(4.60,0.0,30.0),false,[false,false]),
-            (car(0.0,0.0,30.0),car(0.0,1.98,27.0),false,[false,false]),
-            (car(0.0,0.0,0.0),car(3.80,0.0,0.0),false,[false,false]),
-            (car(0.0,0.0,38.0),car(6.00,0.0,22.0),false,[false,false]),
-            (car(0.0,0.0,38.0),car(4.60,0.0,22.0),false,[false,true]),
+        for (a, b, expect_loss, withdrawn) in [
+            (
+                car(0.0, 0.0, 38.0),
+                car(4.60, 0.0, 22.0),
+                true,
+                [false, false],
+            ),
+            (
+                car(0.0, 0.0, 32.0),
+                car(4.60, 0.0, 30.0),
+                false,
+                [false, false],
+            ),
+            (
+                car(0.0, 0.0, 30.0),
+                car(0.0, 1.98, 27.0),
+                false,
+                [false, false],
+            ),
+            (
+                car(0.0, 0.0, 0.0),
+                car(3.80, 0.0, 0.0),
+                false,
+                [false, false],
+            ),
+            (
+                car(0.0, 0.0, 38.0),
+                car(6.00, 0.0, 22.0),
+                false,
+                [false, false],
+            ),
+            (
+                car(0.0, 0.0, 38.0),
+                car(4.60, 0.0, 22.0),
+                false,
+                [false, true],
+            ),
         ] {
-            let field=[a,b];
-            let mut loss=[0.0_f64;2];
-            let existing=compute_external_forces(&tr, &field, &withdrawn);
-            let measured=compute_external_forces_observed(&tr, &field, &withdrawn, Some(&mut loss));
-            assert_eq!(existing,measured);
-            assert_eq!(loss[0],loss[1]);
-            assert_eq!(loss[0]>=0.06,expect_loss);
-            assert!(loss[0]<=0.12);
+            let field = [a, b];
+            let mut loss = [0.0_f64; 2];
+            let existing = compute_external_forces(&tr, &field, &withdrawn);
+            let measured =
+                compute_external_forces_observed(&tr, &field, &withdrawn, Some(&mut loss));
+            assert_eq!(existing, measured);
+            assert_eq!(loss[0], loss[1]);
+            assert_eq!(loss[0] >= 0.06, expect_loss);
+            assert!(loss[0] <= 0.12);
         }
     }
 }

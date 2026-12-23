@@ -195,7 +195,11 @@ impl PipedFnv {
 
     /// Hands over the texts of one tick (folded after every earlier tick's).
     pub fn push(&self, bufs: Vec<String>) {
-        self.tx.as_ref().unwrap().send(bufs).expect("trace hasher alive");
+        self.tx
+            .as_ref()
+            .unwrap()
+            .send(bufs)
+            .expect("trace hasher alive");
     }
 
     /// Waits for every handed-over text and returns the hash.

@@ -7,7 +7,11 @@ use std::path::PathBuf;
 #[test]
 #[ignore = "scratch"]
 fn pl_scan() {
-    let track = load_track(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/tracks/aoyama_ring.track.json")).unwrap();
+    let track = load_track(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tracks/aoyama_ring.track.json"),
+    )
+    .unwrap();
     let mut w = World::new(track);
     w.enable_overtaking_foundation();
     w.attach_variant_racing_lines(RacingLine::DEFAULT_STEP_M);
@@ -19,7 +23,13 @@ fn pl_scan() {
         while s < b {
             let k = tr.curvature_at(s).abs();
             let dec = pr.v_at(s + 5.0) < pr.v_at(s) - 1e-6;
-            let why = if k >= 0.002 { "kappa" } else if dec { "falling" } else { "ok" };
+            let why = if k >= 0.002 {
+                "kappa"
+            } else if dec {
+                "falling"
+            } else {
+                "ok"
+            };
             match runs.last_mut() {
                 Some(r) if r.2 == why => r.1 = s,
                 _ => runs.push((s, s, why)),
@@ -27,7 +37,16 @@ fn pl_scan() {
             s += 1.0;
         }
         for r in runs.iter().filter(|r| r.2 != "ok") {
-            println!("PL {:.0}-{:.0} {} (v {:.1}, kappa max here {:.4})", r.0, r.1, r.2, pr.v_at(r.0), (0..=((r.1 - r.0) as usize)).map(|i| tr.curvature_at(r.0 + i as f64).abs()).fold(0.0, f64::max));
+            println!(
+                "PL {:.0}-{:.0} {} (v {:.1}, kappa max here {:.4})",
+                r.0,
+                r.1,
+                r.2,
+                pr.v_at(r.0),
+                (0..=((r.1 - r.0) as usize))
+                    .map(|i| tr.curvature_at(r.0 + i as f64).abs())
+                    .fold(0.0, f64::max)
+            );
         }
     }
 }
