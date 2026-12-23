@@ -4,6 +4,7 @@
 #include "VenueSpectatorBanks.h"
 #include "VenueMotion.h"
 #include "VenueGround.h"
+#include "VenueBackdropSites.h"
 
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -74,6 +75,7 @@ namespace
             FMath::Lerp(Hash(IX,IY+1),Hash(IX+1,IY+1),SX),SY);
     }
 #include "VenueLandscape.inl"
+#include "VenueBackdropWoods.inl"
 }
 
 void FVenueScene::BuildSight(const FTrackGeometry& Track)
@@ -386,6 +388,7 @@ bool FVenueScene::Build(UWorld* World, const FTrackGeometry& Track,bool bPolish)
     int32 BackgroundTriangles=0;
     AddPlantMeshes(Mesh,Master,Woods,1,BackgroundTriangles);
     if(bPolish && !AddPlantedLandscape(Actor,Mesh,Master,*this,Track,Reference,Trees,GroveTrees,BackgroundTriangles,TurfMaterial!=nullptr)) return false;
+    if(bPolish && FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1) AddBackdropWoods(Actor,Mesh,Master,*this,Track,Reference);
     UE_LOG(LogRaceSpectator, Display,TEXT("SIMAPP scenery grid=%dx%d trees=%d trees_triangles=%d wall_cells=%d turf=%d canopy_sway=%d"),
         NX,NY,Trees,BackgroundTriangles,WallCells.Num(),TurfMaterial?1:0,SwayCanopy()?1:0);
     return true;

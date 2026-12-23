@@ -10,6 +10,7 @@
 #include "VenuePaddockActivity.h"
 #include "VenueFlagCloth.h"
 #include "VenueGround.h"
+#include "VenueBackdropSites.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
@@ -294,6 +295,7 @@ namespace
 
 #include "VenueTracksideCrowd.inl"
 #include "VenueBackgroundFill.inl"
+#include "VenueBackdropBuildings.inl"
 #include "VenueLocalLandmarks.inl"
 #include "VenueFlagPosts.inl"
 #include "VenueSpectatorBanks.inl"
@@ -1043,6 +1045,8 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
         UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP venue background fill cars=%d tents=%d skipped_ground=%d skipped_bank=%d triangles=%d"),
             Fill.Cars,Fill.Tents,Fill.SkippedGround,Fill.SkippedBank,FillTriangles);
     }
+    if (bPolish && FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1)
+        BuildBackdropBuildings(Track,Scene,Actor,Mesh,Structure,Master);
     // Flags: one dynamic mesh, posed in UpdateCrowd while on screen.
     FlagMesh.Reset();
     bFlagsPosed=false;

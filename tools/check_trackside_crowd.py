@@ -9,7 +9,8 @@ the wall foot up to 1.95 m above it, and casts the same rig->car rays as tools/c
 passes through a strip that the C++ would populate.
 
 With --fill it checks the car parks and tents of VenueBackgroundFill.inl (FillSites: Near..Far m behind
-the wall, up to 3.4 m tall) the same way.
+the wall, up to 3.4 m tall) the same way, and the woods, buildings and information screens of
+VenueBackdropSites.h at their real position, footprint and height above the modelled terrain.
 
 Usage: py -I tools/check_trackside_crowd.py            # exit 1 when a ray meets the crowd
        py -I tools/check_trackside_crowd.py --fill     # the car parks and tents instead
@@ -27,6 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 HEADER = ROOT / "ue/Source/RaceSpectator/VenueTracksideSites.h"
 FILL = ROOT / "ue/Source/RaceSpectator/VenueBackgroundFill.inl"
 FILL_TALLEST_M = 3.4
+BACKDROP = ROOT / "ue/Source/RaceSpectator/VenueBackdropSites.h"
 FRAMES = ROOT / "assets/tracks/aoyama_ring.frames.json"
 CAMERAS = ROOT / "assets/tracks/aoyama_ring.cameras.json"
 
@@ -43,6 +45,63 @@ def number(text, name):
 def table(text, name, pattern):
     body = text.split(name + "[]")[1].split("};")[0]
     return re.findall(pattern, body)
+
+
+def backdrop_segments(F, toue, first_zone):
+    """Footprint edges of every backdrop site as (zone, s, left, A, B, zlo, zhi), and the zone names."""
+    from check_spectator_banks import Terrain
+    text = BACKDROP.read_text(encoding="utf-8")
+    terrain = Terrain(F)
+    centre = np.array([ue(F[i, 1:4]) for i in range(0, len(F), 2)])
+    names, segs, clear = [], [], []
+
+    def add(name, s, left, corners, tall):
+        zone = first_zone + len(names)
+        names.append((name, s, s, 0.0, 0.0))
+        ground = [terrain.height(p[0], p[1]) for p in corners]
+        if not np.isfinite(ground).all():
+            raise SystemExit(f"{name}: outside the modelled terrain")
+        d = min(np.hypot(centre[:, 0] - p[0], centre[:, 1] - p[1]).min() for p in corners) / 100.0
+        clear.append((name, d, (max(ground) - min(ground)) / 100.0))
+        # The floor stands on the highest corner of the ground under it.
+        low, high = min(ground) - 50.0, max(ground) + 100.0 * tall
+        for a, b in zip(corners, corners[1:] + corners[:1]):
+            segs.append((zone, s, left, a, b, low, high))
+
+    def axes(s):
+        along = toue(s + 1.0, 0.0, 0.0) - toue(s - 1.0, 0.0, 0.0)
+        across = toue(s, 1.0, 0.0) - toue(s, 0.0, 0.0)
+        along[2] = across[2] = 0.0
+        return along / np.linalg.norm(along), across / np.linalg.norm(across)
+
+    woods_tall = number(text, "WoodsTallestM")
+    for name, s0, s1, near, far, left, _, _ in table(
+            text, "Woods", r'\{TEXT\("(\w+)"\),([\d.]+),([\d.]+),([\d.]+),([\d.]+),(true|false),([\d.]+),(\d+)\}'):
+        side = 1.0 if left == "true" else -1.0
+        for a in np.arange(float(s0), float(s1), 20.0):
+            b = min(a + 20.0, float(s1))
+            add(f"woods {name}", a, side > 0, [toue(a, side * float(near), 0.0), toue(b, side * float(near), 0.0),
+                                               toue(b, side * float(far), 0.0), toue(a, side * float(far), 0.0)], woods_tall)
+    for kind, s, t, hx, hy, tall in table(
+            text, "Buildings", r"\{(\w+),([\d.]+),(-?[\d.]+),([\d.]+),([\d.]+),([\d.]+)\}"):
+        s, t, hx, hy = float(s), float(t), float(hx), float(hy)
+        along, across = axes(s)
+        p = toue(s, t, 0.0)
+        add(f"{kind} {s:.0f} {t:+.0f}", s, t > 0,
+            [p + 100.0 * (along * x + across * y) for x, y in ((-hx, -hy), (hx, -hy), (hx, hy), (-hx, hy))], float(tall))
+    wide, high = number(text, "ScreenWideM"), number(text, "ScreenTallM")
+    for name, s, t, aim_s, aim_t, foot in table(
+            text, "Screens", r'\{TEXT\("(\w+)"\),([\d.]+),(-?[\d.]+),([\d.]+),(-?[\d.]+),([\d.]+)\}'):
+        s, t = float(s), float(t)
+        p = toue(s, t, 0.0)
+        face = toue(float(aim_s), float(aim_t), 0.0) - p
+        face[2] = 0.0
+        face /= np.linalg.norm(face)
+        side = np.array([face[1], -face[0], 0.0])
+        half = 0.5 * wide + 0.3
+        add(f"screen {name}", s, t > 0, [p + 100.0 * (side * x + face * y) for x, y in
+                                        ((-half, -1.8), (half, -1.8), (half, 0.4), (-half, 0.4))], float(foot) + high + 0.3)
+    return names, segs, clear
 
 
 def ue(p):
@@ -121,6 +180,14 @@ def main() -> int:
                 pa = ue(st[i - 1]["bottom"]) - 100.0 * d * ia
                 pb = ue(st[i]["bottom"]) - 100.0 * d * ib
                 segs.append((zi, s, left, pa, pb, min(pa[2], pb[2]) - 50.0, max(pa[2], pb[2]) + tallest * 100.0))
+    clear = []
+    if fill_mode:
+        names, extra, clear = backdrop_segments(F, toue, len(zones))
+        zones += names
+        segs += extra
+        if "--verbose" in sys.argv:
+            for name, d, step in clear:
+                print(f"  {name}: {d:.1f} m from the nearest centre line, ground step {step:.2f} m")
     if not segs:
         print("no crowd strips")
         return 1
@@ -183,7 +250,12 @@ def main() -> int:
             print(f"{wid} {z0:.0f}..{z1:.0f}: blocks rig {ci} at wall s {[tuple(r) for r in runs]} "
                   f"(first: eye {h} m, car s {cs:.0f} t {t:+.0f} m)")
         else:
-            print(f"{wid} {z0:.0f}..{z1:.0f}: clear ({people} wall stations populated)")
+            if z1 > z0:
+                print(f"{wid} {z0:.0f}..{z1:.0f}: clear ({people} wall stations populated)")
+    for name, d, _ in clear:
+        if d < (65.0 if name.startswith("woods") else 28.0):
+            failures += 1
+            print(f"{name}: only {d:.1f} m from the nearest centre line")
     if not free_mode:
         print(f"{len(zones)} crowd zones, {len(cams)} rigs:", "OK" if failures == 0 else f"{failures} zones block a rig")
     return 0 if failures == 0 else 1
