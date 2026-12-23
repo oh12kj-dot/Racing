@@ -60,6 +60,7 @@
 #include "RenderCore.h"
 #include "RHI.h"
 #include "HDRHelper.h"
+#include "RaceScreenshot.h"
 #include "RaceHdrOutput.h"
 #include "RaceHudAutoHide.h"
 #include "Components/PointLightComponent.h"
@@ -987,7 +988,7 @@ void ARaceSpectatorGameMode::GarageBegin()
             TFunction<FText()>([this]() { return GarageDetail(); }),
             bTestDrive
                 ? FString(TEXT("W / S  throttle, brake        A / D  steer        E / Q  shift        M  auto / manual        I  view        R  restart        Esc  garage"))
-                : FString(TEXT("Left / Right  or  A / D   car        C  paint        Drag  rotate        Wheel  zoom        I  seat view        L  studio        Enter  test drive        Space  auto-rotate        Esc  menu")));
+                : FString(TEXT("Left / Right  or  A / D   car        C  paint        Drag  rotate        Wheel  zoom        I  seat view        L  studio        Enter  test drive        Space  auto-rotate        F12  photo        Esc  menu")));
         World->GetGameViewport()->AddViewportWidgetContent(GarageOverlay.ToSharedRef(), 30);
     }
     GarageSubject();
@@ -1309,7 +1310,7 @@ void ARaceSpectatorGameMode::GarageSetStudio(bool bOn)
                 }
             }
         }
-        float StudioCd = bPhoto ? 5.f : 400.f;
+        float StudioCd = bPhoto ? 5.f : 300.f;
         FParse::Value(FCommandLine::Get(), TEXT("SimAppStudioCd="), StudioCd);
         const FVector Lamps[] = {{-700,-650,H-40},{700,-650,H-40},{-700,650,H-40},{700,650,H-40},{0,0,H-40}};
         const auto AddLamp = [&](const FVector& At, float Intensity, float Radius, bool bShadow)
@@ -2850,6 +2851,12 @@ void ARaceSpectatorGameMode::CreateHud()
 	UpdateHud();
 }
 
+void ARaceSpectatorGameMode::KeyScreenshot()
+{
+	const auto* GS = GEngine ? GEngine->GetGameUserSettings() : nullptr;
+	RaceScreenshot::Take(RaceScreenshot::NextPath(), GS ? GS->GetHDRPaperWhiteNits() : RaceHdrOutput::DefaultPaperWhiteNits);
+}
+
 void ARaceSpectatorGameMode::BindKeys()
 {
 	APlayerController* PC = GetWorld()->GetFirstPlayerController();
@@ -2862,6 +2869,7 @@ void ARaceSpectatorGameMode::BindKeys()
 	{
 		return;
 	}
+	InputComponent->BindKey(EKeys::F12, IE_Pressed, this, &ARaceSpectatorGameMode::KeyScreenshot);
 	if (bGarage)
 	{
 		// Only the viewer's own keys: none of the race, camera or replay controls apply here.
@@ -3813,6 +3821,11 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
 		FScreenshotRequest::RequestScreenshot(Path, true, false);
 		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op shot=%s play_s=%.3f frame=%lld"), *Path, PlaySeconds, ShownFrame());
 		ScriptWaitUntil = Now + 0.5; // the request is served at the end of a later frame
+	}
+	else if (Op == TEXT("f12"))
+	{
+		KeyScreenshot();
+		ScriptWaitUntil = Now + 0.5;
 	}
 	else if (Op == TEXT("pose"))
 	{

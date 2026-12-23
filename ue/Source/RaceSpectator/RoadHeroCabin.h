@@ -123,9 +123,19 @@ namespace HeroRoad
             const auto Card=[&](double T,double V) {
                 const double Q=FMath::Lerp(R8?-82.:-125.,R8?90.:94.,T);
                 const FStation K=C.Station(Q);
-                return FVector(Q,S*(K.W-12.4-(R8?4.4:6.0)*Bell((V-.46)/.12)-
-                    3.20*Bell((T-.70)/.31)*(1.-V)),
-                    FMath::Lerp(23.0+2.81*Sq(T-.5),K.Belt-1.15,V)+2.82*Bell((T-.67)/.21)*V*(1.-V));
+                const double Height=FMath::Lerp(23.0+2.81*Sq(T-.5),K.Belt-1.15,V)+2.82*Bell((T-.67)/.21)*V*(1.-V);
+                double Half=K.W-12.4-(R8?4.4:6.0)*Bell((V-.46)/.12)-3.20*Bell((T-.70)/.31)*(1.-V);
+                if(V>.6)
+                {
+                    // Stay inside the rolled shoulder: up the door skin, then
+                    // in along the deck to the foot of the side glass.
+                    const double Foot=C.FootU(Q);
+                    const auto Skin=[&](double L){return L<1.?C.Side(Q,L,1.):C.Deck(Q,FMath::Lerp(1.,Foot,L-1.));};
+                    double Lo=.4,Hi=2.;
+                    for(int I=0;I<14;++I) {const double Mid=.5*(Lo+Hi);if(Skin(Mid).Z<Height) Lo=Mid; else Hi=Mid;}
+                    Half=FMath::Min(Half,Skin(Lo).Y-1.3);
+                }
+                return FVector(Q,S*Half,Height);
             };
             M.Patch(42,34,[&](int J,int K){
                 const double U=(S>0.?33-K:K)/33.;

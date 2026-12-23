@@ -138,8 +138,11 @@ struct FNewCoach
         const auto Rim=[&](double U,double V){return Point(Well(U,V));};
         const auto Loop=[&](int K,int J) {
             const double A=K*2.*UE_DOUBLE_PI/N, C=FMath::Cos(A),S=FMath::Sin(A);
-            const double Scale=J<=2 ? 1. : J==3 ? .947 : .90;
-            const double Inset=J==1 ? 0. : J==2 ? .08 : J==3 ? .92 : Depth;
+            // The tail aperture turns in over a painted radius to a black
+            // gasket, with the lens seated below the surrounding sheet.
+            const bool Rolled=Lens&&Out.X<0.;
+            const double Scale=J<=1 ? 1. : J==2 ? (Rolled?.984:1.) : J==3 ? .947 : .90;
+            const double Inset=J==1 ? 0. : J==2 ? (Rolled?.62:.08) : J==3 ? (Rolled?1.75:.92) : Depth;
             const FVector2D UV=ApertureRay(C,S,Power);
             return Rim(UV.X*Scale,UV.Y*Scale)-Inset*Out;
         };
@@ -156,7 +159,7 @@ struct FNewCoach
             const FVector Inner=Well(UV.X,UV.Y);
             return FMath::Lerp(Outer,Inner,J/7.);
         },Surround,true);
-        Ring(1,2,Edge); Ring(2,2,Edge); Ring(3,2,Lens?Black:Carbon);
+        Ring(1,2,Lens&&Out.X<0.?Surround:Edge); Ring(2,2,Edge); Ring(3,2,Lens?Black:Carbon);
         const auto Cover=[&](FMesh& Part,int Row,FVector Centre,FColor Colour){
             const int I=Part.P.Num();
             Part.Vertex(Centre,Out,Colour);
@@ -164,7 +167,7 @@ struct FNewCoach
             for(int K=0;K<N;++K) Part.Tri(I,I+1+K,I+1+(K+1)%N);
         };
         Cover(M,4,Rim(0.,0.)-Depth*Out,Inlet);
-        if(Lens) Optics.Lens(Out.X<0. && Mid,Out,Rim,Power,.08,Out.X<0.?.63:1.14,N);
+        if(Lens) Optics.Lens(Out.X<0. && Mid,Out,[&](double U,double V){return Out.X<0.?Rim(.982*U,.982*V):Rim(U,V);},Power,Out.X<0.?.86:.08,Out.X<0.?.63:1.14,N);
     }
     // The lens is not confined to the old front plane. Unroll the whole
     // nose, including both ends of the deck, up to the wheelhouse seam.
@@ -1194,14 +1197,14 @@ struct FNewCoach
         {
             LampRim={{48.2,82.2},{50.,84.6},{58.6,86.8},{68.5,88.3},{72.5,87.9},{78.6,85.2},{80.6,82.9},
                 {81.6,76.8},{81.4,72.6},{79.8,71.6},{64.4,71.7},{54.8,72.9},{50.,76.6}};
-            for(int Pass=0;Pass<2;++Pass) {
-                TArray<FVector2D> Next;
-                for(int I=0;I<LampRim.Num();++I) {
-                    const FVector2D A=LampRim[I],B=LampRim[(I+1)%LampRim.Num()];
-                    Next.Add(A*.75+B*.25); Next.Add(A*.25+B*.75);
-                }
-                LampRim=Next;
+        }
+        for(int Pass=0;Pass<2;++Pass) {
+            TArray<FVector2D> Next;
+            for(int I=0;I<LampRim.Num();++I) {
+                const FVector2D A=LampRim[I],B=LampRim[(I+1)%LampRim.Num()];
+                Next.Add(A*.75+B*.25); Next.Add(A*.25+B*.75);
             }
+            LampRim=Next;
         }
         const auto LampEdge=[&](FVector2D Dir) {
             double Best=1.;

@@ -519,6 +519,7 @@ private:
     TArray<TWeakObjectPtr<AActor>> StudioHiddenScenery;
     void GarageSetStudio(bool bOn);
     void GaragePlaceStudio();
+    void KeyScreenshot();
     void KeyGarageStudio() { GarageSetStudio(!bGarageStudio); }
 	FVector VenueBaseEye = FVector::ZeroVector;
 	double VenueCameraLift = 0.0;
