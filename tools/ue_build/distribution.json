@@ -125,6 +125,9 @@
       "Materials/M_AoyamaGroundVaried",
       "Materials/Aoyama/M_AoyamaGravelVaried"
     ],
+    "build_venue_screen.py": [
+      "Materials/M_VenueScreen"
+    ],
     "build_aoyama_structure.py": [
       "Materials/Aoyama/M_AoyamaStructure"
     ]

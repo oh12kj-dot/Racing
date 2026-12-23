@@ -16,6 +16,7 @@
 #include "VenueScene.h"
 #include "VenueMotion.h"
 #include "VenueFacilities.h"
+#include "VenueScreens.h"
 #include "GT3Effects.h"
 #include "RaceWetVisuals.h"
 #include "RaceDust.h"
@@ -166,6 +167,8 @@ private:
 	void BindKeys();
 	void CreateHud();
 	void UpdateHud();
+	int32 FillTower(int64 FrameIdx, FHudModel& M) const;
+	void UpdateVenueScreens(double PictureSeconds);
     FPitComparison PitComparison;
     FPitComparison::FView PitCompareView;
     int64 LastPitCompareKey=-1;
@@ -460,6 +463,7 @@ private:
 	FVenueScene VenueScene;
 	FVenueFacilities VenueFacilities;
 	VenueMotion::FDriver VenueWind;
+	FVenueScreens VenueScreens;
 	FString VenueOverview;
     bool bRoadPhotoIsolate = false;
 

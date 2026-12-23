@@ -2541,6 +2541,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
         YellowFlags.Update(*Recording, PictureFrame, LeaderFinishFrame, PictureSeconds);
         ImpactFx.Update(*Recording, PictureFrame, Eye);
     }
+    UpdateVenueScreens(PictureSeconds);
     if (Perf) { Measure(Perf->Effects); }
     const auto* Ear = PictureView;
     if(Ear && Recording)
@@ -2957,6 +2958,161 @@ void ARaceSpectatorGameMode::BindKeys()
 	PC->SetInputMode(Mode);
 }
 
+// The running order (or the final result) of a recorded frame: header, rows, gaps. The timing tower and the
+// spectators' screens both show this. Returns the number of rows.
+int32 ARaceSpectatorGameMode::FillTower(int64 FrameIdx, FHudModel& M) const
+{
+	const FSimFrame& F = Recording->Get(FrameIdx);
+	const SimCarStatus* Leader = F.ClassCount > 0 ? FindStatus(F, F.Classification[0]) : nullptr;
+	const bool bFinal = LeaderFinishFrame >= 0 && FrameIdx >= LeaderFinishFrame;
+    const bool bTimingAvailable = F.GreenTick != TNumericLimits<uint64>::Max()
+        && F.SimTick >= F.GreenTick && F.SimTick - F.GreenTick >= SimFrameHz * 3 / 2;
+	int32 Row = 0;
+	if (!bFinal)
+	{
+		// Running order is the recorded classification, shown as is.
+		const uint32 LeaderLap = Leader ? RacingLaps(Leader->laps) + 1 : 1;
+		M.Header = TotalLaps > 0
+			? FString::Printf(TEXT("LAP %u / %u"), FMath::Min(LeaderLap, TotalLaps), TotalLaps)
+			: FString::Printf(TEXT("LAP %u"), LeaderLap);
+		for (uint32 I = 0; I < F.ClassCount && Row < FHudModel::MaxRows; ++I)
+		{
+			const SimCarStatus* S = FindStatus(F, F.Classification[I]);
+			if (!S)
+			{
+				continue;
+			}
+			FTowerRow& R = M.Rows[Row++];
+			const bool bOut = S->run_state != SIM_RUN_RUNNING;
+			const SimCarStatus* Ahead = I > 0 ? FindStatus(F, F.Classification[I - 1]) : nullptr;
+			R.Pos = FString::Printf(TEXT("%u"), I + 1);
+			R.Num = FString::Printf(TEXT("#%u"), S->car + 1);
+			R.Gap = !bTimingAvailable || bOut ? FString() : I == 0 ? FString(TEXT("LEADER"))
+				: GapText(TimeBehind(FrameIdx, F.Classification[0], *S), Leader ? LapsDown(*Leader, *S) : 0);
+			R.Interval = !bTimingAvailable || I == 0 || bOut ? FString()
+				: GapText(TimeBehind(FrameIdx, F.Classification[I - 1], *S), Ahead ? LapsDown(*Ahead, *S) : 0);
+			R.State = bOut ? FString(TEXT("DNF"))
+				: (S->pit_phase == SIM_PIT_IN_LANE || S->pit_phase == SIM_PIT_STATIONARY || S->pit_phase == SIM_PIT_RELEASED) ? FString(TEXT("PIT"))
+				: FString();
+			R.Lap = FString::Printf(TEXT("%u"), RacingLaps(S->laps));
+			R.Car = static_cast<int32>(S->car);
+			R.bFocus = static_cast<int32>(S->car) == FocusCar;
+		}
+	}
+	else
+	{
+		// Final result: cars that have taken the flag by the shown frame, by laps then flag time;
+		// then the cars still on their last lap in running order; then the retirements.
+		M.Header = TEXT("FINAL RESULT");
+		uint32 LeaderLaps = 0;
+		TArray<uint32> Flagged = FinishOrderAt(FrameIdx), Running, Out;
+		for (uint32 I = 0; I < F.ClassCount; ++I)
+		{
+			const uint32 Car = F.Classification[I];
+			const SimCarStatus* S = FindStatus(F, Car);
+			if (!S || Car >= static_cast<uint32>(SimMaxCars)) { continue; }
+			if (FlagFrame[Car] >= 0 && FlagFrame[Car] <= FrameIdx) { LeaderLaps = FMath::Max(LeaderLaps, FlagLaps[Car]); }
+			else if (S->run_state == SIM_RUN_RUNNING) { Running.Add(Car); }
+			else { Out.Add(Car); }
+		}
+		int32 Pos = 0;
+		uint32 Prev = 0;
+		for (uint32 Car : Flagged)
+		{
+			if (Row >= FHudModel::MaxRows) { break; }
+			FTowerRow& R = M.Rows[Row++];
+			const int32 Down = static_cast<int32>(LeaderLaps) - static_cast<int32>(FlagLaps[Car]);
+			R.Pos = FString::Printf(TEXT("%d"), ++Pos);
+			R.Num = FString::Printf(TEXT("#%u"), Car + 1);
+			R.Gap = Pos == 1 ? FString(TEXT("WINNER")) : GapText(static_cast<double>(FlagFrame[Car] - LeaderFinishFrame) / SimFrameHz, Down);
+			R.Interval = Pos == 1 ? FString()
+				: GapText(static_cast<double>(FlagFrame[Car] - FlagFrame[Prev]) / SimFrameHz, static_cast<int32>(FlagLaps[Prev]) - static_cast<int32>(FlagLaps[Car]));
+			R.State = TEXT("FIN");
+			R.Lap = FString::Printf(TEXT("%u"), RacingLaps(FlagLaps[Car]));
+			R.Car = static_cast<int32>(Car);
+			R.bFocus = static_cast<int32>(Car) == FocusCar;
+			Prev = Car;
+		}
+		for (const TArray<uint32>* List : {&Running, &Out})
+		{
+			for (uint32 Car : *List)
+			{
+				if (Row >= FHudModel::MaxRows) { break; }
+				const SimCarStatus* S = FindStatus(F, Car);
+				FTowerRow& R = M.Rows[Row++];
+				R.Pos = FString::Printf(TEXT("%d"), ++Pos);
+				R.Num = FString::Printf(TEXT("#%u"), Car + 1);
+				R.Gap = FString();
+				R.Interval = FString();
+				R.State = List == &Out ? FString(TEXT("DNF")) : FString();
+				R.Lap = FString::Printf(TEXT("%u"), S ? RacingLaps(S->laps) : 0u);
+				R.Car = static_cast<int32>(Car);
+			R.bFocus = static_cast<int32>(Car) == FocusCar;
+			}
+		}
+	}
+	return Row;
+}
+
+void ARaceSpectatorGameMode::UpdateVenueScreens(double PictureSeconds)
+{
+	const AActor* View = bUseDirector && AppCam ? static_cast<AActor*>(AppCam.Get()) : static_cast<AActor*>(Camera.Get());
+	const int64 Published = Recording ? Recording->NumPublished() : 0;
+	if (!View || Published == 0) { return; }
+	// One picture a second, from the first recorded frame of the shown second.
+	const int64 Second = FMath::Max<int64>(0, FMath::FloorToInt64(PictureSeconds + 1.0e-6));
+	double HalfAngle = UE_PI / 4.0;
+	if (const auto* Lens = AppCam && View == AppCam.Get() ? AppCam->GetCineCameraComponent() : nullptr)
+	{
+		HalfAngle = 1.2 * FMath::Atan2(0.5 * Lens->Filmback.SensorWidth, FMath::Max(1.f, Lens->CurrentFocalLength));
+	}
+	if (!VenueScreens.WantsPicture(Second, View->GetActorLocation(), View->GetActorForwardVector(), HalfAngle)) { return; }
+	const int64 FrameIdx = FMath::Clamp<int64>(Second * SimFrameHz, 0, Published - 1);
+	const FSimFrame& F = Recording->Get(FrameIdx);
+	FHudModel Tower;
+	const int32 Rows = FillTower(FrameIdx, Tower);
+	const bool bGreen = F.GreenTick != TNumericLimits<uint64>::Max() && F.SimTick >= F.GreenTick;
+	FVenueScreenModel Picture;
+	Picture.Header = bGreen ? Tower.Header : FString(TEXT("STARTING GRID"));
+	for (int32 I = 0; I < Rows && I < FVenueScreenModel::MaxRows; ++I)
+	{
+		const FTowerRow& R = Tower.Rows[I];
+		FVenueScreenRow& Line = Picture.Rows.AddDefaulted_GetRef();
+		Line.Position = I + 1;
+		Line.Car = R.Car;
+		Line.Number = R.Num;
+		Line.Name = RaceRoster::Surname(R.Car);
+		Line.Gap = R.Gap;
+		Line.State = R.State;
+		Line.Colour = FLinearColor(RaceRoster::LiveryOf(R.Car).Body);
+	}
+	VenueScreens.Draw(Second, Picture);
+	static const FString TracePath = []
+	{
+		FString Path;
+		FParse::Value(FCommandLine::Get(), TEXT("SimAppVenueScreenTrace="), Path);
+		return Path;
+	}();
+	if (TracePath.IsEmpty()) { return; }
+	// Beside what was drawn, the raw recorded state of all cars, so a separate tool can work the picture out again.
+	FString Out;
+	for (const FVenueScreenRow& Line : Picture.Rows)
+	{
+		Out += FString::Printf(TEXT("shown,%lld,%lld,%s,%d,%d,%s,%s,%s\n"), Second, FrameIdx, *Picture.Header, Line.Position, Line.Car,
+			*Line.Name, *Line.Gap, *Line.State);
+	}
+	for (uint32 I = 0; I < F.CarCount; ++I)
+	{
+		const SimCarStatus& C = F.Status[I];
+		Out += FString::Printf(TEXT("raw,%lld,%lld,%u,%u,%u,%.4f,%.4f,%d,%d,%d\n"), Second, FrameIdx, C.car, C.position, C.laps, C.s, C.speed_mps,
+			int32(C.run_state), int32(C.pit_phase), bGreen ? 1 : 0);
+	}
+	static bool bFresh = true;
+	FFileHelper::SaveStringToFile(Out, *TracePath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(),
+		bFresh ? FILEWRITE_None : FILEWRITE_Append);
+	bFresh = false;
+}
+
 void ARaceSpectatorGameMode::UpdateHud()
 {
 	FHudModel& M = *HudModel;
@@ -3024,93 +3180,10 @@ void ARaceSpectatorGameMode::UpdateHud()
     M.Yellow = bFinal ? FString() : YellowFlags.HudText(*Recording, FrameIdx, LeaderFinishFrame);
     const bool bTimingAvailable = F.GreenTick != TNumericLimits<uint64>::Max()
         && F.SimTick >= F.GreenTick && F.SimTick - F.GreenTick >= SimFrameHz * 3 / 2;
-	int32 Row = 0;
-	if (!bFinal)
+	const int32 Row = FillTower(FrameIdx, M);
+	if (bFinal && M.Banner.IsEmpty() && FrameIdx < LeaderFinishFrame + 5 * SimFrameHz)
 	{
-		// Running order is the recorded classification, shown as is.
-		const uint32 LeaderLap = Leader ? RacingLaps(Leader->laps) + 1 : 1;
-		M.Header = TotalLaps > 0
-			? FString::Printf(TEXT("LAP %u / %u"), FMath::Min(LeaderLap, TotalLaps), TotalLaps)
-			: FString::Printf(TEXT("LAP %u"), LeaderLap);
-		for (uint32 I = 0; I < F.ClassCount && Row < FHudModel::MaxRows; ++I)
-		{
-			const SimCarStatus* S = FindStatus(F, F.Classification[I]);
-			if (!S)
-			{
-				continue;
-			}
-			FTowerRow& R = M.Rows[Row++];
-			const bool bOut = S->run_state != SIM_RUN_RUNNING;
-			const SimCarStatus* Ahead = I > 0 ? FindStatus(F, F.Classification[I - 1]) : nullptr;
-			R.Pos = FString::Printf(TEXT("%u"), I + 1);
-			R.Num = FString::Printf(TEXT("#%u"), S->car + 1);
-			R.Gap = !bTimingAvailable || bOut ? FString() : I == 0 ? FString(TEXT("LEADER"))
-				: GapText(TimeBehind(FrameIdx, F.Classification[0], *S), Leader ? LapsDown(*Leader, *S) : 0);
-			R.Interval = !bTimingAvailable || I == 0 || bOut ? FString()
-				: GapText(TimeBehind(FrameIdx, F.Classification[I - 1], *S), Ahead ? LapsDown(*Ahead, *S) : 0);
-			R.State = bOut ? FString(TEXT("DNF"))
-				: (S->pit_phase == SIM_PIT_IN_LANE || S->pit_phase == SIM_PIT_STATIONARY || S->pit_phase == SIM_PIT_RELEASED) ? FString(TEXT("PIT"))
-				: FString();
-			R.Lap = FString::Printf(TEXT("%u"), RacingLaps(S->laps));
-			R.Car = static_cast<int32>(S->car);
-			R.bFocus = static_cast<int32>(S->car) == FocusCar;
-		}
-	}
-	else
-	{
-		// Final result: cars that have taken the flag by the shown frame, by laps then flag time;
-		// then the cars still on their last lap in running order; then the retirements.
-		M.Header = TEXT("FINAL RESULT");
-		if (M.Banner.IsEmpty() && FrameIdx < LeaderFinishFrame + 5 * SimFrameHz)
-		{
-			M.Banner = TEXT("CHEQUERED FLAG");
-		}
-		uint32 LeaderLaps = 0;
-		TArray<uint32> Flagged = FinishOrderAt(FrameIdx), Running, Out;
-		for (uint32 I = 0; I < F.ClassCount; ++I)
-		{
-			const uint32 Car = F.Classification[I];
-			const SimCarStatus* S = FindStatus(F, Car);
-			if (!S || Car >= static_cast<uint32>(SimMaxCars)) { continue; }
-			if (FlagFrame[Car] >= 0 && FlagFrame[Car] <= FrameIdx) { LeaderLaps = FMath::Max(LeaderLaps, FlagLaps[Car]); }
-			else if (S->run_state == SIM_RUN_RUNNING) { Running.Add(Car); }
-			else { Out.Add(Car); }
-		}
-		int32 Pos = 0;
-		uint32 Prev = 0;
-		for (uint32 Car : Flagged)
-		{
-			if (Row >= FHudModel::MaxRows) { break; }
-			FTowerRow& R = M.Rows[Row++];
-			const int32 Down = static_cast<int32>(LeaderLaps) - static_cast<int32>(FlagLaps[Car]);
-			R.Pos = FString::Printf(TEXT("%d"), ++Pos);
-			R.Num = FString::Printf(TEXT("#%u"), Car + 1);
-			R.Gap = Pos == 1 ? FString(TEXT("WINNER")) : GapText(static_cast<double>(FlagFrame[Car] - LeaderFinishFrame) / SimFrameHz, Down);
-			R.Interval = Pos == 1 ? FString()
-				: GapText(static_cast<double>(FlagFrame[Car] - FlagFrame[Prev]) / SimFrameHz, static_cast<int32>(FlagLaps[Prev]) - static_cast<int32>(FlagLaps[Car]));
-			R.State = TEXT("FIN");
-			R.Lap = FString::Printf(TEXT("%u"), RacingLaps(FlagLaps[Car]));
-			R.Car = static_cast<int32>(Car);
-			R.bFocus = static_cast<int32>(Car) == FocusCar;
-			Prev = Car;
-		}
-		for (const TArray<uint32>* List : {&Running, &Out})
-		{
-			for (uint32 Car : *List)
-			{
-				if (Row >= FHudModel::MaxRows) { break; }
-				const SimCarStatus* S = FindStatus(F, Car);
-				FTowerRow& R = M.Rows[Row++];
-				R.Pos = FString::Printf(TEXT("%d"), ++Pos);
-				R.Num = FString::Printf(TEXT("#%u"), Car + 1);
-				R.Gap = FString();
-				R.Interval = FString();
-				R.State = List == &Out ? FString(TEXT("DNF")) : FString();
-				R.Lap = FString::Printf(TEXT("%u"), S ? RacingLaps(S->laps) : 0u);
-				R.Car = static_cast<int32>(Car);
-			R.bFocus = static_cast<int32>(Car) == FocusCar;
-			}
-		}
+		M.Banner = TEXT("CHEQUERED FLAG");
 	}
 	// Use the shown recording frame, not the live worker or the car being filmed.
 	// This also supplies the speed for finished cars still on their cooling lap.
@@ -4456,6 +4529,8 @@ bool ARaceSpectatorGameMode::SetupTrackAndRigs()
         }
         MarkVenue(bPolish ? TEXT("facilities-polished") : TEXT("facilities-baseline"));
         MarkVenue(TEXT("facilities-ready"));
+        if (bPolish && FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1)
+            VenueScreens.Build(GetWorld(),Track,VenueScene);
         VenueWind.Begin(GetWorld(),Seed);
         if(!bRoadRace) PitCrew.Build(GetWorld(),Track,PitJson,bFormulaRace,TotalLaps == 8);
         if (!SpawnVenueRoadDetail(GetWorld(),Track,VenueScene))
@@ -5747,6 +5822,22 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
             {TEXT("fencebanner"), 1668.0,-3.0,2.3,1706.0,-15.8,30.f},
             {TEXT("fenceleft"), 1480.0,3.0,2.0,1520.0,15.8,30.f},
             {TEXT("hairpinfence"), 3200.0,-7.0,4.0,3262.0,-15.8,28.f},
+            // Venue-liveliness-2 stage 2: a paved corner exit, the fixed rigs toward the backdrop, the screens.
+            {TEXT("gravelexit"), 1203.0,-8.0,2.4,1212.0,-13.0,32.f},
+            {TEXT("rig1"), 290.0,30.0,7.0,184.0,0.0,45.f},
+            {TEXT("rig2"), 520.0,30.0,7.0,450.0,0.0,45.f},
+            {TEXT("rig8"), 1900.0,29.0,7.0,1883.0,0.0,45.f},
+            {TEXT("rig13"), 3050.0,29.5,7.0,3020.0,0.0,45.f},
+            {TEXT("rig15"), 3510.0,28.0,7.0,3345.0,0.0,45.f},
+            {TEXT("rig16"), 3740.0,29.5,7.0,3630.0,0.0,45.f},
+            {TEXT("backmedia"), 3650.0,-4.0,6.0,3725.0,74.0,35.f},
+            {TEXT("backkiosk"), 4070.0,-34.0,4.5,4096.0,-52.0,30.f},
+            {TEXT("backbank"), 1690.0,-46.0,6.0,1712.0,-60.0,30.f},
+            {TEXT("screenstand"), 3978.0,-38.0,4.0,3978.0,47.0,50.f},
+            {TEXT("screenterrace"), 144.0,-36.0,4.0,194.0,-34.0,50.f},
+            {TEXT("screenbank"), 1720.0,-45.0,4.5,1702.0,43.0,50.f},
+            {TEXT("screenhairpin"), 3345.0,-48.0,4.5,3412.0,-37.0,50.f},
+            {TEXT("screenback"), 3425.0,-20.0,4.0,3412.0,-37.0,30.f},
         };
         for (const FArtView& View : Views)
             if (VenueOverview==View.Name)
