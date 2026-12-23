@@ -190,9 +190,9 @@ bool FRaceVenuePA::Say(ECue Cue, int64 Frame, int32 Car, int32 Number, bool bLat
     const int32 Count = FMath::Min(Lines[C].Num(), 32);
     const uint32 All = Count >= 32 ? ~0u : (1u << Count) - 1u;
     if ((UsedMask[C] & All) == All) { UsedMask[C] = 0; }
-    // Late in its moment only the wordings that are still true may be used.
+    // Late in its moment only the wordings that are still true may be used, and on time only the others.
     uint32 NotNow = 0;
-    if (bLate) { for (int32 L = 0; L < Count; ++L) { NotNow |= Lines[C][L].bLate ? 0u : 1u << L; } }
+    for (int32 L = 0; L < Count; ++L) { NotNow |= Lines[C][L].bLate == bLate ? 0u : 1u << L; }
     if (NotNow == All) { NotNow = 0; } // a bank without the late marks
     if (((UsedMask[C] | NotNow) & All) == All) { UsedMask[C] = 0; }
     const int32 Wording = PickWording(Frame, Seed, C, UsedMask[C] | NotNow, Count);

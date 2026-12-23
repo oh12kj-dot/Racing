@@ -657,7 +657,7 @@ def validate_venue_pa(lines, frames, bank, race_laps, length, *, require_all=Tru
     for e in lines:
         where = (e["tick"], e["cue"], e["en"])
         assert e["tick"] >= quiet, ("starts within a second of the line before", where)
-        quiet = e["tick"] + (e["seconds"] + 1.0) * 60 - 1
+        quiet = e["tick"] + (e["seconds"] + 1.0) * 60 - 2   # the traced length is rounded to 0.01 s
         gap = {"lead_change": 20, "retired": 20, "fastest_lap": 60, "leader_pits": 60, "notice": 25}.get(e["cue"], 0)
         assert e["tick"] - last.get(e["cue"], -10 ** 9) >= gap * 60, ("too soon after the same moment", where)
         last[e["cue"]] = e["tick"]
