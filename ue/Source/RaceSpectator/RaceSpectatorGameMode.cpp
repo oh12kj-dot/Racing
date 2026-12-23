@@ -527,7 +527,11 @@ void ARaceSpectatorGameMode::BeginPlay()
 
 	const TCHAR* Cmd = FCommandLine::Get();
     bRoadPhotoIsolate=FParse::Param(Cmd,TEXT("SimAppRoadPhotoIsolate"));
-	bCmdVenueWalls = FParse::Param(Cmd, TEXT("SimAppVenueWalls"));
+	// The circuit's walls, run-off and scenery are the product, so they are on unless
+	// -SimAppNoVenueWalls asks for the bare track. -SimAppVenueWalls is still accepted
+	// (desktop shortcuts and older scripts pass it) but no longer does anything.
+	bCmdVenueWalls = !FParse::Param(Cmd, TEXT("SimAppNoVenueWalls"));
+	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP venue_walls=%d"), bCmdVenueWalls ? 1 : 0);
 	bCmdRaceReport = FParse::Param(Cmd, TEXT("SimAppRaceReport"));
 	bCmdSeconds = FParse::Value(Cmd, TEXT("SimAppSeconds="), CmdSecondsValue);
 	FParse::Value(Cmd, TEXT("SimAppRaceReport="), CmdRaceReportPath);
@@ -612,8 +616,8 @@ void ARaceSpectatorGameMode::BeginPlay()
     }
 	FParse::Value(Cmd, TEXT("SimAppRaceMenuCapture="), StartMenuCapturePath);
 
-	// The live desktop shortcut only has -SimAppVenueWalls. Explicit playback and headless
-	// tools must still start the race directly without needing interactive input.
+	// A plain start (double click or the desktop shortcut) shows the start menu. Explicit
+	// playback and headless tools must still start the race directly without needing interactive input.
 	FString GarageCmdClass;
 	{
 		// Back from a test drive, or into one: the garage and the drive are entered by level reload.
@@ -1765,7 +1769,7 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
     if (bCmdVenueWalls &&
         !LoadUtf8(Assets / TEXT("tracks/aoyama_ring.venue.json"), Inputs.VenueJson))
     {
-        Fail(TEXT("Cannot read experimental venue wall data"), 2);
+        Fail(TEXT("Cannot read venue wall data"), 2);
         return;
     }
 	if (!LoadUtf8(Assets / TEXT("tracks/aoyama_ring.track.json"), Inputs.TrackJson)
@@ -1842,7 +1846,7 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
     }
     else GT3Effects.Bind(GetWorld(),CarActors,&Track);
     if (!bRaceRain) BrakeLockSmoke.Bind(this);
-	RaceDust.Bind(GetWorld());
+	RaceDust.Bind(GetWorld(), bCmdVenueWalls);
 	YellowFlags.Bind(GetWorld(),Track);
 	ImpactFx.Bind(this,CarActors);
     if (!bFormulaRace && !bRoadRace) GT3Cockpit.Bind(GetWorld(),CarActors,Track);
@@ -4420,7 +4424,7 @@ bool ARaceSpectatorGameMode::SetupTrackAndRigs()
 {
 	const FString Assets = SimAssetsDir();
 	FString Error;
-	if (!Track.Load(Assets / TEXT("tracks/aoyama_ring.frames.json"), Error) || !SpawnTrackMesh(GetWorld(), Track, Error, bRaceRain))
+	if (!Track.Load(Assets / TEXT("tracks/aoyama_ring.frames.json"), Error) || !SpawnTrackMesh(GetWorld(), Track, Error, bRaceRain, bCmdVenueWalls))
 	{
 		Fail(FString::Printf(TEXT("track: %s"), *Error), 3);
 		return false;

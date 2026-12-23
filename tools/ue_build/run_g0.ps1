@@ -14,7 +14,7 @@ if (Test-Path $Log) { Remove-Item $Log -Force }
 
 $Exe = Join-Path $EngineDir "Engine\Binaries\Win64\UnrealEditor.exe"
 $Map = "/Game/Spike/Maps/L_Spike?game=/Script/RaceSpectator.RaceSpectatorGameMode"
-$ArgList = @("`"$Uproject`"", $Map, "-game", "-windowed", "-ResX=1280", "-ResY=720",
+$ArgList = @("`"$Uproject`"", $Map, "-game", "-SimAppNoVenueWalls", "-windowed", "-ResX=1280", "-ResY=720",
     "-nosplash", "-log", "-unattended", "-abslog=`"$Log`"")
 
 $P = Start-Process -FilePath $Exe -ArgumentList $ArgList -PassThru

@@ -307,7 +307,7 @@ private:
 	double RunSeconds = 0.0;    // -SimAppSeconds (0 = no auto exit)
 	// Command-line values parsed once in BeginPlay (the command line is immutable
 	// for the process; re-parsing at every consumer was the old pattern).
-	bool bCmdVenueWalls = false;
+	bool bCmdVenueWalls = true; // off only with -SimAppNoVenueWalls (decided once in BeginPlay)
 	bool bCmdRaceReport = false;
 	bool bCmdSeconds = false;
 	double CmdSecondsValue = 0.0;

@@ -25,6 +25,7 @@ namespace
 	struct FDustSurfaceGrid
 	{
 		const FTrackGeometry* Source = nullptr;
+		bool bVenueSurfaces = false;
 		TMap<FIntPoint, TArray<const FVenueSurfaceQuad*>> Cells;
 
 		static FIntPoint Cell(double X, double Z)
@@ -37,7 +38,7 @@ namespace
 			if (Source == &Track) { return; }
 			Cells.Reset();
 			Source = &Track;
-			if (!FParse::Param(FCommandLine::Get(), TEXT("SimAppVenueWalls"))) { return; }
+			if (!bVenueSurfaces) { return; }
 			for (const auto& Strip : Track.VenueSurfaces)
 			{
 				for (const auto& Quad : Strip.Quads)
@@ -165,9 +166,10 @@ namespace
 	FVector Position(const FSimFrame& F, int32 Car) { return SimCoords::ToUeLocation(F.Body[Car].position); }
 }
 
-void FRaceDust::Bind(UWorld* World)
+void FRaceDust::Bind(UWorld* World, bool bVenueSurfaces)
 {
 	DustSurfaces.Source = nullptr;
+	DustSurfaces.bVenueSurfaces = bVenueSurfaces;
 	Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Spike/Materials/M_DustPuff.M_DustPuff"));
 	if (!World || !Material || FParse::Param(FCommandLine::Get(), TEXT("SimAppNoDust"))) { return; }
 	AActor* Owner = World->SpawnActor<AActor>();
