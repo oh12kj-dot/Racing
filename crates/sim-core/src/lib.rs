@@ -60,7 +60,7 @@ pub use sim_driver::{
     YieldCounters, YieldReason, YieldSide, YieldState, YieldStatus, SIM_DT,
 };
 pub use sim_line::{Corridor, ProfileFamily, SpeedProfile, Trajectory};
-pub use sim_track::{LapCrossing, PitLaneDef, Track, TrackCoord, TrackFrame};
+pub use sim_track::{LapCrossing, LineCounter, PitLaneDef, Track, TrackCoord, TrackFrame};
 pub use sim_vehicle::{
     ContactWrench, ControlInput, GroundHit, GroundProbe, Vehicle, VehicleParams, PHYSICS_DT,
 };

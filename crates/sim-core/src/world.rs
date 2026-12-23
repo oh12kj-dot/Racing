@@ -24,7 +24,7 @@ use sim_line::{
 };
 use sim_math::{wrap_angle, Rng, Vec3};
 use sim_track::{
-    detect_lap_crossing, distance_from_start_finish, LapCrossing, PitLaneDef, Track, TrackCoord,
+    detect_lap_crossing, distance_from_start_finish, LapCrossing, LineCounter, PitLaneDef, Track, TrackCoord,
 };
 use sim_vehicle::{
     CombinedSlip,
@@ -93,8 +93,10 @@ pub struct VehicleEntry {
     pub vehicle: Vehicle,
     /// 現在のトラック局所座標。毎 tick 更新される。
     pub coord: TrackCoord,
-    /// 完了ラップ数。
+    /// 完了ラップ数。減ることはない。
     pub laps_completed: u32,
+    /// S/F ラインを越えた回数。`laps_completed` はこの最高値が上がったときだけ増える。
+    pub line_count: LineCounter,
     /// 直近のラップ跨ぎ判定。
     pub last_crossing: LapCrossing,
 }
@@ -115,20 +117,9 @@ impl VehicleEntry {
         max_ds: f64,
     ) -> LapCrossing {
         let crossing = detect_lap_crossing(track, self.coord.s, new_coord.s, max_ds);
-        match crossing {
-            LapCrossing::Forward => self.laps_completed += 1,
-            // Backward / Suspect / None は laps_completed を動かさない。
-            //
-            // 対称化しない（Backward で -1 しない）ため、スタート/フィニッシュ線上で
-            // 前後に振動する車は 1 往復ごとに +1 される（laps 5 の車が 5 往復で 10 に
-            // なる）。一方 u32 での対称カウンタ（Backward で saturating_sub）は 0 で
-            // 飽和するため「ライン後方発進 → 逆走 → 前進」で幻の 1 周を生む。
-            // どちらも単独では正しくない。周回数の確定は Phase 3 のレース状態機械で
-            // 「正規のセクター通過順」と併せて設計する（TASK-1B-2 は Forward のみ +1 で
-            // 確定）。今は Driver に後退（ランオフからの戻りなど）があり、レース状態機械
-            // （sim-race の RaceControl）もあるので、S/F 線の上で後退→前進すると
-            // laps_completed が 1 増える非対称は残ったまま（要確認事項。監査 A3-3ab-14）。
-            LapCrossing::Backward | LapCrossing::None | LapCrossing::Suspect => {}
+        // 線を越え直しただけの前進では増えない（`LapTimer` と同じ数え方）。
+        if self.line_count.record(crossing) {
+            self.laps_completed += 1;
         }
         self.last_crossing = crossing;
         self.coord = new_coord;
@@ -1691,6 +1682,7 @@ impl World {
             vehicle,
             coord,
             laps_completed: 0,
+            line_count: LineCounter::default(),
             last_crossing: LapCrossing::None,
         });
         self.drivers.push(driver);

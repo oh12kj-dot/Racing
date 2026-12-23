@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use sim_core::{
-    ControlInput, GroundProbe, LapCrossing, TrackCoord, TrackGround, Vehicle, VehicleEntry,
+    ControlInput, GroundProbe, LapCrossing, LineCounter, TrackCoord, TrackGround, Vehicle, VehicleEntry,
     VehicleId, VehicleParams, World, LAP_MAX_DS,
 };
 use sim_math::Vec3;
@@ -380,6 +380,7 @@ fn t_core_06_suspect_crossing_does_not_add_a_lap() {
         vehicle: Vehicle::new(params(), Vec3::new(0.0, 0.5, 0.0), 0.0).unwrap(),
         coord: TrackCoord::new(s, 0.0),
         laps_completed: 0,
+        line_count: LineCounter::default(),
         last_crossing: LapCrossing::None,
     };
 
@@ -402,6 +403,58 @@ fn t_core_06_suspect_crossing_does_not_add_a_lap() {
     let crossing = e.sync_track_position(&track, TrackCoord::new(0.2, 0.0), LAP_MAX_DS);
     assert_eq!(crossing, LapCrossing::Forward);
     assert_eq!(e.laps_completed, 1);
+}
+
+// ------------------------------------------------------------------------------------------
+// T-CORE-06b — S/F の上で行き来しても周は増えず、LapTimer と同じ数になる
+// ------------------------------------------------------------------------------------------
+
+/// `path`（S/F からの符号付き距離 [m]）どおりに動かし、各点での (World の周回数, LapTimer の周回数)。
+fn laps_along(path: &[f64]) -> Vec<(u32, u32)> {
+    let track = track();
+    let sf = track.start_finish_s();
+    let at = |rel: f64| track.wrap_s(sf + rel);
+    let mut entry = VehicleEntry {
+        vehicle: Vehicle::new(params(), Vec3::new(0.0, 0.5, 0.0), 0.0).unwrap(),
+        coord: TrackCoord::new(at(path[0]), 0.0),
+        laps_completed: 0,
+        line_count: LineCounter::default(),
+        last_crossing: LapCrossing::None,
+    };
+    let mut timer = sim_race::LapTimer::new(&track);
+    path.iter()
+        .enumerate()
+        .map(|(tick, &rel)| {
+            entry.sync_track_position(&track, TrackCoord::new(at(rel), 0.0), LAP_MAX_DS);
+            timer.update(&track, at(rel), tick as u64, LAP_MAX_DS);
+            (entry.laps_completed, timer.laps_completed())
+        })
+        .collect()
+}
+
+/// 手前から出て初めて線を越える車は、World では 1、LapTimer では 0（アウトラップ）になる。
+/// そのあとは差が 1 のまま変わってはならない。
+#[test]
+fn t_core_06b_going_back_and_forth_on_the_line_adds_no_lap() {
+    // 線を 5 往復。最後に線上ちょうどで止まり、少し下がって、また線上ちょうどへ。
+    let mut path = vec![-2.0, -1.0];
+    for _ in 0..5 {
+        path.extend([0.5, -0.5]);
+    }
+    path.extend([0.0, -0.4, 0.0, 1.0]);
+    for (i, (world, timer)) in laps_along(&path).into_iter().enumerate() {
+        assert_eq!(world, u32::from(i >= 2), "world laps at point {i}");
+        assert_eq!(timer, 0, "timer laps at point {i}");
+    }
+}
+
+/// 線の先から後ろ向きに線を越え、戻ってきただけの車は 1 周も走っていない。
+#[test]
+fn t_core_06b_reversing_over_the_line_and_returning_adds_no_lap() {
+    for start in [1.0, 0.0] {
+        let laps = laps_along(&[start, -1.0, -2.5, -1.0, 0.0, 1.0, 2.0]);
+        assert!(laps.iter().all(|&l| l == (0, 0)), "start {start}: {laps:?}");
+    }
 }
 
 // ------------------------------------------------------------------------------------------

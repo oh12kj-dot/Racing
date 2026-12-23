@@ -51,14 +51,48 @@ pub fn detect_lap_crossing(track: &Track, prev_s: f64, new_s: f64, max_ds: f64) 
     // `sf` からの符号付き相対位置。ラインをまだ越えていなければ負、越えていれば非負。
     let rel_prev = track.signed_delta_s(sf, prev_s);
     // 短い移動 `delta` の範囲では、ラップ境界での折り返しを考慮しない
-    // 「巻き戻しなしの」相対位置として `rel_prev + delta` が使える。
-    let raw = rel_prev + delta;
+    // 「巻き戻しなしの」相対位置として `rel_prev + delta` が使える（対蹠点で折り返さない）。
+    line_crossing(rel_prev, delta)
+}
 
+/// 線からの符号付き相対位置 `rel_prev` [m]（手前が負）から `delta` [m] 動いたときの跨ぎ。
+/// [`detect_lap_crossing`] の判定そのもので、`Track` を持たない呼び出し元（青旗）も使う。
+///
+/// 線上ちょうどは「先」側に属する。前進で線上に着けば前進跨ぎ、線上から戻れば後退跨ぎ。
+/// どちら向きも同じ区切りなので、線の上を往復しても前進と後退が同じ回数になる
+/// （監査 A1-1-25）。
+#[inline]
+pub fn line_crossing(rel_prev: f64, delta: f64) -> LapCrossing {
+    let raw = rel_prev + delta;
     if rel_prev < 0.0 && raw >= 0.0 {
         LapCrossing::Forward
-    } else if rel_prev > 0.0 && raw <= 0.0 {
+    } else if rel_prev >= 0.0 && raw < 0.0 {
         LapCrossing::Backward
     } else {
         LapCrossing::None
+    }
+}
+
+/// S/F ラインを越えた回数。前進で +1、後退で -1 と数え、その最高値を新しく超えた前進だけを
+/// 1 周とみなす。線の上で戻って越え直しても、逆走で越えて戻っても、周は増えない。
+/// `World` の `laps_completed` と `LapTimer` がこの同じ規則で数える（監査 A1-1-25、A3-3ab-14）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LineCounter {
+    count: i64,
+    high_water: i64,
+}
+
+impl LineCounter {
+    /// 跨ぎを 1 回数える。周が 1 つ増えるとき `true`。
+    #[inline]
+    pub fn record(&mut self, crossing: LapCrossing) -> bool {
+        match crossing {
+            LapCrossing::Forward => self.count += 1,
+            LapCrossing::Backward => self.count -= 1,
+            LapCrossing::None | LapCrossing::Suspect => {}
+        }
+        let new_lap = self.count > self.high_water;
+        self.high_water = self.high_water.max(self.count);
+        new_lap
     }
 }

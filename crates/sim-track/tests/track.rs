@@ -526,7 +526,8 @@ fn track_lap_crossing_exhaustive_sweep() {
             } else if delta < 0.0 {
                 let crossed = (-2..=2).any(|k| {
                     let line = sf + k as f64 * l;
-                    raw_new <= line && line < prev_s
+                    // 線上ちょうどは「先」側: 線上から戻れば後退、線上に着くだけなら跨がない。
+                    raw_new < line && line <= prev_s
                 });
                 if crossed {
                     LapCrossing::Backward

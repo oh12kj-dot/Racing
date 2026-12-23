@@ -1,6 +1,6 @@
 //! Deterministic, snapshot-only blue flag authority. No Driver yielding policy.
 
-use sim_track::Track;
+use sim_track::{line_crossing, LapCrossing, Track};
 
 /// Caller-selected distances in metres; no production defaults are implied.
 #[derive(Clone, Copy, Debug)]
@@ -519,18 +519,17 @@ impl BlueFlagAuthority {
                 }
                 let increment = car.confirmed_laps - prev.car.confirmed_laps;
                 let rel = self.signed(self.sf, prev.car.s);
+                let forward = line_crossing(rel, delta) == LapCrossing::Forward;
                 if !prev.car.timing_started
                     && car.timing_started
                     && (car.confirmed_laps != 0
                         || prev.car.confirmed_laps != 0
                         || !(self.signed(self.sf, car.s).abs() <= 1e-6
-                            || (delta > 0.0 && rel < 0.0 && rel + delta >= 0.0)))
+                            || forward))
                 {
                     return Err(BlueFlagError::TimingProvenance(i));
                 }
-                if increment > 1
-                    || (increment == 1 && !(delta > 0.0 && rel < 0.0 && rel + delta >= 0.0))
-                {
+                if increment > 1 || (increment == 1 && !forward) {
                     return Err(BlueFlagError::LapIncrement(i));
                 }
                 let travel = prev.travel + delta;
