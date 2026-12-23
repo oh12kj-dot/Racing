@@ -1,12 +1,12 @@
 > 監査（2026-12-21）で、git（origin/master = `abd3c6a0`）で確かめられる事実だけを〔監査 2026-12-21 注記〕として各行に追記した（元の記述は残す）。下記の配布・統合コミット（`9a3bfd92`・`f4e954eb`・`3c048e1f`・`c12fe7d2`・`7836f9c9`・`aa45073a`・`57a6010a`）と、ブランチ `fix/broadcast-improvements-d3`・`t3/isolate-spectator-render-load`・`claude/cleanup-20261213`・`claude/app1-g0` はすべて GitHub の master に含まれる。**現在のショートカット先と `dist/RaceSpectator/SOURCE_COMMIT.txt` の値は git からは分からないので KJPC で要確認。** 既知の失敗テストは [TODO.md の「既知の失敗」](TODO.md#既知の失敗テスト) に登録。〔KJPC 確認 2026-12-22: ショートカットは `dist\RaceSpectator\RaceSpectator.exe -SimAppVenueWalls`、確認時の配布版は `950e13a1`（その後 2026-12-23 に別セッションが `d55f487d` へ反映）。詳細は [KJPC-CHECK.md](docs/audit/2026-12-21/KJPC-CHECK.md)〕
 
-## 市販車13台の継ぎ目・ロゴ・灯火・スクリーンショット（2026-12-23、`7cb1ba7d`、デスクトップ版は未反映）
+## 市販車13台の継ぎ目・ロゴ・灯火・スクリーンショット（2026-12-23、`7cb1ba7d`、デスクトップ版へ反映済み）
 
-- ブランチ `art/road-cayman-r8-gtr`。デスクトップ版は `a0b7c3ab` のまま。反映はユーザーの了承後に行う。表示のみの変更で Rust は無変更（`cargo test` 未実行）。
+- ブランチ `art/road-cayman-r8-gtr`。ユーザーの了承を得て master へ統合し、`dist/RaceSpectator` = `39a23a56` を反映（配布版でガレージ4台・Supra の尾灯・レース・F12 を確認）。直前の版は `dist/RaceSpectator-rollback-fc3f147a-20261223-150850`。push は未実施。表示のみの変更で Rust は無変更（`cargo test` 未実行）。
 - `RoadBodyFinish.h`: 起動時に全車の塗装パネルの継ぎ目を閉じ、陰影をつなぐ。灯火を引数で渡すと、その周囲は埋めない。`-SimAppRoadMeshDump=<dir>` でメッシュと処理時間を出力。レース起動は約3秒延びる（処理は約3.7秒）。
 - `RaceScreenshot.h`: F12 で `ピクチャ\RaceSpectator` に PNG を保存（ガレージ・試乗・レース。スタートメニューは対象外）。HDR 出力時は SDR に変換する。
 - Supra の尾灯は非制動時も左右とも点灯する。制動時は修正前から左右とも点灯していた。
-- 比較画像は `target/report/`（左=デスクトップ版、右=今回）、撮影は `target/final/`、実行環境は `target/qa-package/`（いずれも Git 管理外）。
+- 比較画像は `target/report/`（左=修正前 `a0b7c3ab`、右=今回）、撮影は `target/final/`、実行環境は `target/qa-package/`（いずれも Git 管理外）。
 - 残る粗さ: R8 のボンネット端とヘッドランプ脇の小じわ、M2 と ZR1 のナンバー周りの折れ・黒ずみ、M2・Civic の前フェンダーの折れ、GT-R のナンバー上の濃い影、Supra 後ろ下側のドア線の欠け。Camaro は陰影の段差の指標が改善していない（470→506）。
 - ユーザーの指摘（2026-12-23、「まだまだ」との評価。車体を直すときは13台すべてで確かめる）: パネルがつぎはぎに見える、ロゴ・前面部品が浮く・埋まる・欠ける、灯火の開口部の縁に厚みがなく紙の穴に見える、縁が鋭すぎて箱に見える（R8）、灯火の左右不揃い（制動時と非制動時の両方を見る）、HDR でのスクリーンショットの白飛び。
 
