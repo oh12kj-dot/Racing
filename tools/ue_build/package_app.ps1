@@ -151,6 +151,21 @@ try {
     if($Config -eq "Shipping"){ Write-Error "English speech bank unavailable; refusing to package a speechless Shipping build (see tools/ue_build/README-speech.md). $_"; exit 4 }
     Write-Warning "English speech bank unavailable; see tools/ue_build/README-speech.md. $_"
 }
+# Venue PA announcer bank (tools/ue_build/render_venue_pa.py, docs/venue/notes.md). Optional: without it
+# the game keeps the older two-line PA. Only the manifest and pa-*.wav files are copied.
+$PADir=if($env:RACE_PA_ASSETS){$env:RACE_PA_ASSETS}else{Join-Path $Repo 'build/venue-pa'}
+if(!(Test-Path (Join-Path $PADir 'pa-manifest.json')) -and $env:RACE_SPEECH_MODEL_DIR){
+    & $Python (Join-Path $PSScriptRoot 'render_venue_pa.py') --model-dir $env:RACE_SPEECH_MODEL_DIR --out $PADir
+}
+if(Test-Path (Join-Path $PADir 'pa-manifest.json')){
+    $PAOut=Join-Path $AudioDir 'PA'
+    New-Item -ItemType Directory -Force -Path $PAOut | Out-Null
+    Get-ChildItem -LiteralPath $PADir -File | Where-Object { $_.Name -match '^pa-[a-z0-9_-]+\.wav$' -or $_.Name -eq 'pa-manifest.json' } |
+        ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $PAOut -Force -ErrorAction Stop }
+    Write-Host "Venue PA bank copied from $PADir"
+} else {
+    Write-Warning "Venue PA bank not found at $PADir; the older two-line PA is used (see docs/venue/notes.md)."
+}
 $Dll = Join-Path $Game "Binaries\Win64\sim_ffi.dll"
 if (-not (Test-Path $Dll)) {
     Write-Error "sim_ffi.dll was not staged at $Dll"

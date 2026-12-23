@@ -222,6 +222,9 @@ bool AddPlantedLandscape(AActor* Actor,UProceduralMeshComponent* Parent,UMateria
         return true;
     }
     FMesh M[PlantMaterialCount];
+    // Shrubs and rocks keep off the grass spectator banks (VenueSpectatorBanks.h), crown included.
+    const bool bBanks=VenueSpectatorBanks::Enabled() && FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1;
+    const auto OnBank=[&](double S,double T) { return bBanks && VenueSpectatorBanks::OnBank(S,T,3.0); };
     TArray<FVector2D> TallCenters;
     TallCenters.Reserve(240);
     int32 TotalTrees=0,TotalShrubs=0,TotalRocks=0;
@@ -299,6 +302,7 @@ bool AddPlantedLandscape(AActor* Actor,UProceduralMeshComponent* Parent,UMateria
                 const uint32 Rnd=Key+439u*K;
                 if (K==1 && Unit(Rnd)<0.35) { continue; }
                 const double At=FMath::Min(Belt.End,S+2.6*K);
+                if (OnBank(At,Belt.Side*(T+4.9*K))) { continue; }
                 FVector P=Track.ToUe(At,Belt.Side*(T+4.9*K));
                 if (!GetBase(P,4200.0,LowClear)) { continue; }
                 const double W=78.0+105.0*Unit(Rnd+4), H=58.0+130.0*Unit(Rnd+25);
@@ -313,7 +317,7 @@ bool AddPlantedLandscape(AActor* Actor,UProceduralMeshComponent* Parent,UMateria
                 if (I==2 && K==0 && Unit(Rnd+19)>0.69)
                 {
                     FVector Rock=Track.ToUe(At+3.0,Belt.Side*(T+2.9));
-                    if (GetBase(Rock,4200.0,LowClear))
+                    if (!OnBank(At+3.0,Belt.Side*(T+2.9)) && GetBase(Rock,4200.0,LowClear))
                     {
                         const double RockHeight=56.0+79.0*Unit(Rnd+72);
                         PlantRock(M[Stone],Rock,95.0+85.0*Unit(Rnd+29),RockHeight,Rnd);

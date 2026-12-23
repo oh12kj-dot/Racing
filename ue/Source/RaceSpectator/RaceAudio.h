@@ -4,6 +4,7 @@
 #include "RoadSportRoster.h"
 #include "RaceDirector.h"
 #include "BroadcastReplay.h"
+#include "RaceVenuePA.h"
 
 class AActor;
 class UAudioComponent;
@@ -521,6 +522,11 @@ private:
     int32 OutputFrameBytes() const { return OutputChannels()*int32(sizeof(int16)); }
     FString CapturePath, Trace;
     FVector Stands[2]={}, LastListener=FVector::ZeroVector;
+    // Points along the crest of the grass spectator banks (VenueSpectatorBanks.h): a thinner crowd than the stands.
+    TArray<FVector> BankCrowd;
+    // The circuit PA announcer (RaceVenuePA.h): its own voice through the venue loudspeakers, at 1x only.
+    FRaceVenuePA VenuePA;
+    bool bVenuePAOneX=false, bVenuePACabin=false;
     FVoice Voice[MaxCars];
     uint32 Random=0x1c0773bdu;
     bool bSingleSeater=false, bFormulaExterior=false, bRoadSport=false;
