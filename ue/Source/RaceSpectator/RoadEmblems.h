@@ -201,11 +201,12 @@ namespace Emblems
         {48.,0.,6.,0.}       // 12 MC20: tail carries script lettering, no trident
     };
 
+    static const EmblemData::FDef* const Brand[]={&EmblemData::Toyota,&EmblemData::Nissan,&EmblemData::Mustang,
+        &EmblemData::Bmw,&EmblemData::Porsche,&EmblemData::Audi,&EmblemData::Nissan,&EmblemData::HondaR,
+        &EmblemData::Toyota,&EmblemData::Corvette,&EmblemData::Chevy,&EmblemData::Aston,&EmblemData::Maserati};
+
     inline void Add(FMesh& Trim,const FMesh& Body,int Family)
     {
-        static const EmblemData::FDef* const Brand[]={&EmblemData::Toyota,&EmblemData::Nissan,&EmblemData::Mustang,
-            &EmblemData::Bmw,&EmblemData::Porsche,&EmblemData::Audi,&EmblemData::Nissan,&EmblemData::HondaR,
-            &EmblemData::Toyota,&EmblemData::Corvette,&EmblemData::Chevy,&EmblemData::Aston,&EmblemData::Maserati};
         auto DefFor=[&](bool Front)->const EmblemData::FDef&
         {
             return *Brand[Family];
