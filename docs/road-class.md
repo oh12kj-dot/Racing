@@ -108,6 +108,16 @@ has treaded performance-tire behavior and its own speed profiles; it does not
 reuse GT3 slicks, race-suspension settings or BoP. The early road-only AI calibration uses a reserve on the planned tyre envelope, not on the physical tyre forces. No claim is made about OEM
 telemetry, precise lap times or proprietary vehicle models.
 
+Electronic speed limiters follow the reference cars: GR Supra, Nissan Z and
+Mustang GT are limited to 155 mph (249 km/h), the M2 to the standard 250 km/h
+(the 285 km/h M Driver's Package is not fitted), and the GR86 MT to 140 mph
+(225 km/h). These are recorded as `engine.speed_limiter_mps` in the spec files;
+the powertrain cuts drive torque at the limit and the planning envelope
+`v_max` is clamped to the same value, so neither scripted nor driver inputs can
+exceed it. The remaining cars have no electronic limiter and stay drag/gear
+limited. On Aoyama every car's measured peak (solo and in the 24-car field)
+stays below its limiter, so race behaviour there is unchanged.
+
 Native ABI: `SIM_PRESET_APP`, `SimRaceSetup.mixed = SIM_APP_FIELD_ROAD` (4),
 `total_laps = 5`, dry weather (0). Existing creators and the 32-byte setup
 are unchanged. The Rust field uses its bundled nine profiles as the source of

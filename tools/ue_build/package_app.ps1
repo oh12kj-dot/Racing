@@ -12,6 +12,7 @@ param(
     [string]$Config = "Development",
     [switch]$Shortcut,
     [switch]$NoMirror,
+    [switch]$ForceOverwrite,
     [string]$CompilerVersion = "14.44.35227"
 )
 
@@ -150,6 +151,21 @@ try {
     if($Config -eq "Shipping"){ Write-Error "English speech bank unavailable; refusing to package a speechless Shipping build (see tools/ue_build/README-speech.md). $_"; exit 4 }
     Write-Warning "English speech bank unavailable; see tools/ue_build/README-speech.md. $_"
 }
+# Venue PA announcer bank (tools/ue_build/render_venue_pa.py, docs/venue/notes.md). Optional: without it
+# the game keeps the older two-line PA. Only the manifest and pa-*.wav files are copied.
+$PADir=if($env:RACE_PA_ASSETS){$env:RACE_PA_ASSETS}else{Join-Path $Repo 'build/venue-pa'}
+if(!(Test-Path (Join-Path $PADir 'pa-manifest.json')) -and $env:RACE_SPEECH_MODEL_DIR){
+    & $Python (Join-Path $PSScriptRoot 'render_venue_pa.py') --model-dir $env:RACE_SPEECH_MODEL_DIR --out $PADir
+}
+if(Test-Path (Join-Path $PADir 'pa-manifest.json')){
+    $PAOut=Join-Path $AudioDir 'PA'
+    New-Item -ItemType Directory -Force -Path $PAOut | Out-Null
+    Get-ChildItem -LiteralPath $PADir -File | Where-Object { $_.Name -match '^pa-[a-z0-9_-]+\.wav$' -or $_.Name -eq 'pa-manifest.json' } |
+        ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $PAOut -Force -ErrorAction Stop }
+    Write-Host "Venue PA bank copied from $PADir"
+} else {
+    Write-Warning "Venue PA bank not found at $PADir; the older two-line PA is used (see docs/venue/notes.md)."
+}
 $Dll = Join-Path $Game "Binaries\Win64\sim_ffi.dll"
 if (-not (Test-Path $Dll)) {
     Write-Error "sim_ffi.dll was not staged at $Dll"
@@ -188,8 +204,25 @@ if ($Config -ne "Shipping" -or $NoMirror) {
     exit 0
 }
 $Dist = Join-Path $Repo "dist\RaceSpectator"
+# Overwrite guard (2026-12-20): dist/RaceSpectator is shared by every session. A build whose
+# commit does not contain the commit now deployed would silently remove that work (this
+# happened to the photoreal garage build). Refuse unless -ForceOverwrite is given.
+$Deployed = Join-Path $Dist "SOURCE_COMMIT.txt"
+if ((Test-Path -LiteralPath $Deployed) -and -not $ForceOverwrite) {
+    $Old = ((Get-Content -LiteralPath $Deployed -TotalCount 1) -replace "-dirty$","").Trim()
+    if ($Old -match "^[0-9a-f]{40}$" -and $Commit -ne "unknown") {
+        & git -C $Repo cat-file -e "$Old^{commit}" 2>$null
+        $Known = ($LASTEXITCODE -eq 0)
+        if ($Known) { & git -C $Repo merge-base --is-ancestor $Old $Commit 2>$null }
+        if (-not $Known -or $LASTEXITCODE -ne 0) {
+            Write-Error "Refusing to overwrite dist (deployed $Old is not contained in this build $Commit). Merge master/the deployed commit first, or pass -ForceOverwrite."
+            exit 5
+        }
+    }
+}
 New-Item -ItemType Directory -Force $Dist | Out-Null
-& robocopy (Join-Path $Archive "Windows") $Dist /MIR /XD Saved /NFL /NDL /NJH /NJS /NP | Out-Null
+# /R:2 /W:5: each file held open by a running game fails after about 10 s instead of retrying for days.
+& robocopy (Join-Path $Archive "Windows") $Dist /MIR /XD Saved /R:2 /W:5 /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) {
     Write-Error "robocopy to $Dist failed ($LASTEXITCODE)"
     exit 4

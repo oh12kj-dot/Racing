@@ -21,10 +21,6 @@ inline double Retreat(double U,double V)
     const double Floor=Ease(V/.134);
     return B*FMath::Lerp(Floor,1.,Ease((U-.4)/.48));
 }
-inline double SideLift(double U,double V)
-{
-    return 7.68*Ease((U-.69)/.31)*(1.-.68*Ease((V-.24)/.49));
-}
 
 // Audi orthographic side/plan dimensions call for a deeper shoulder
 // around the Singleframe grille. This offset remains zero at the

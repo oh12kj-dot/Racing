@@ -36,7 +36,8 @@ pub struct PerformanceEnvelope {
     pub max_brake_decel: f64,
     /// 駆動輪の最大出力 [W]（トルクカーブのピーク × 伝達効率）。
     pub max_power_w: f64,
-    /// 抗力と駆動力が釣り合う終端速度 [m/s]。
+    /// 抗力と駆動力が釣り合う終端速度 [m/s]。電子速度リミッター
+    /// （`engine.speed_limiter_mps`）を持つ車はその値で頭打ち。
     pub v_max: f64,
     // --- 車軸荷重移動モデルの入力（TASK-2-5）---
     /// フロント軸の静的荷重配分 `0..1`。
@@ -109,6 +110,11 @@ impl PerformanceEnvelope {
             (2.0 * max_power_w / (AIR_DENSITY * cd_a)).dcbrt()
         } else {
             120.0
+        };
+        let v_max = if let Some(limiter_mps) = p.engine.speed_limiter_mps {
+            v_max.min(limiter_mps)
+        } else {
+            v_max
         };
 
         let fz_nominal_n = p.tyre.nominal_load.unwrap_or(mass_kg * GRAVITY * 0.25);
@@ -572,6 +578,91 @@ impl SpeedProfile {
     /// プロファイル中の最大速度 [m/s]。
     pub fn max_v(&self) -> f64 {
         self.v_max.iter().copied().fold(f64::NEG_INFINITY, f64::max)
+    }
+}
+
+#[cfg(test)]
+mod wheel_mu_tests {
+    //! Audit A1-1-20: [`PerformanceEnvelope::wheel_mu`] is a copy of the frozen
+    //! `sim_vehicle::tyre::effective_mu` (`pub(crate)` there). This test drives a real
+    //! [`sim_vehicle::Vehicle`] and checks that every grounded wheel's friction limit
+    //! `effective_mu(load, grip) * load` is `wheel_mu(load, grip) * load`, across load
+    //! sensitivities, nominal loads that reach both clamps of the sensitivity, and two grips. A
+    //! change of the vehicle's formula that the copy does not follow fails here.
+    use super::PerformanceEnvelope;
+    use sim_math::Vec3;
+    use sim_vehicle::{ControlInput, FlatGround, Vehicle, VehicleParams, PHYSICS_DT};
+
+    const SPEC_JSON: &str = include_str!("../../../assets/vehicles/gt_proto_a.spec.json");
+
+    /// `(load sensitivity, nominal load)` variants; `None` keeps the spec's values.
+    fn variants() -> Vec<(Option<f64>, Option<f64>)> {
+        vec![
+            (None, None),
+            (Some(0.0), None),
+            (Some(0.9), Some(500.0)),
+            (Some(0.9), Some(30_000.0)),
+        ]
+    }
+
+    #[test]
+    fn wheel_mu_is_the_vehicles_effective_mu() {
+        let base = VehicleParams::from_json_str(SPEC_JSON).expect("spec loads");
+        let (mut lo_clamp, mut hi_clamp) = (false, false);
+        let mut compared = 0usize;
+        for (ls, nominal) in variants() {
+            let mut p = base.clone();
+            if let Some(ls) = ls {
+                p.tyre.load_sensitivity = ls;
+            }
+            if nominal.is_some() {
+                p.tyre.nominal_load = nominal;
+            }
+            let env = PerformanceEnvelope::from_params(&p);
+            for grip in [1.0, 0.7] {
+                let g = FlatGround {
+                    grip,
+                    ..FlatGround::asphalt(0.0)
+                };
+                let mut car = Vehicle::new_with_velocity(
+                    p.clone(),
+                    Vec3::new(0.0, p.mass.cg_height, 0.0),
+                    0.0,
+                    Vec3::new(30.0, 0.0, 0.0),
+                )
+                .expect("vehicle builds");
+                for k in 0..1200u32 {
+                    let phase = k / 300;
+                    let input = ControlInput {
+                        steer: [0.04, -0.06, 0.0, 0.08][phase as usize % 4],
+                        throttle: if phase % 2 == 0 { 0.8 } else { 0.0 },
+                        brake: if phase == 1 { 0.9 } else { 0.0 },
+                        gear: 3,
+                        ..Default::default()
+                    };
+                    car.step(&input, &g, &[], PHYSICS_DT);
+                    for w in &car.state().wheels {
+                        if !(w.load > 0.0 && w.friction_limit > 0.0) {
+                            continue;
+                        }
+                        let mu = env.wheel_mu(w.load, grip);
+                        let want = mu * w.load;
+                        assert!(
+                            (w.friction_limit - want).abs() <= 1e-12 * want,
+                            "ls {ls:?} nominal {nominal:?} grip {grip} tick {k}: vehicle limit {} \
+                             vs wheel_mu * load {want}",
+                            w.friction_limit
+                        );
+                        let sensitivity = mu / (env.mu * grip);
+                        lo_clamp |= sensitivity == 0.2;
+                        hi_clamp |= sensitivity == 2.0;
+                        compared += 1;
+                    }
+                }
+            }
+        }
+        assert!(compared > 10_000, "too few grounded wheels compared: {compared}");
+        assert!(lo_clamp && hi_clamp, "both sensitivity clamps must be reached");
     }
 }
 

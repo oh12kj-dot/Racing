@@ -1,11 +1,17 @@
 """tools/ue_build/app_race_check.py — APP1 M2: does the app's race run to the finish?
 
-Runs sim_race_create_with_setup with the app's race (preset pb2_current, mixed field,
-following-gap fix on unless --follow-gap 0, --laps laps) through the same sim_ffi.dll the UE
-app loads, and steps it until every car still running has completed the race distance after
+Runs sim_race_create_with_setup through the same sim_ffi.dll the UE app loads, and steps it
+until every car still running has completed the race distance after
 the leader finished (or --max-minutes of race time). Every tick it checks body and wheel poses
 for NaN/Inf. A Rust panic would surface as SIM_ERR_PANIC or as the process dying (release
 cdylib), either of which fails the run.
+
+Setup: without --formula/--road/--rain it is the M2-era race, preset 1 (pb2_current) with
+--mixed (default 1), following-gap fix on unless --follow-gap 0, --laps laps. That is not
+the product setup. --formula, --road and --rain switch to preset 2 (SIM_PRESET_APP). The UE
+game mode's GT3 race is preset 2 with mixed 2, or 3 with the expanded grid
+(RaceSpectatorGameMode.cpp); this tool has no flag for that dry race (--rain --mixed 2/3
+is the same field in light rain).
 
 Prints one JSON line: seed, finish tick of the leader, tick when the last running car took
 the flag, passes (sim_race_passes), pit stops, DNFs, classification, nan count, ok.

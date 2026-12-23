@@ -25,7 +25,7 @@ Last updated: 2026-09-06
 | Scenario Test | AI 挙動（初期状態を仕込んで結果を判定） | `cargo test --release` |
 | Determinism Test | 同一 Seed の再現性 | `cargo test --release` |
 | Regression Test | 既知バグの再発防止 + 基準ラップタイムの変動検知 | CI |
-| Performance Test | フレーム予算 | `cargo bench` / 実測 |
+| Performance Test | フレーム予算 | 実測（`cargo bench` の対象は未作成。下の §7 の注記） |
 | Visual Validation | 映像品質（人間判定 + スクリーンショット比較） | 手動チェックリスト |
 
 ---
@@ -119,6 +119,8 @@ Last updated: 2026-09-06
 | GPU frame time | エンジンプロファイラ | <= 14.0 ms |
 | VRAM | `nvidia-smi` | <= 7.0 GB |
 | Memory (sim) | 実測 | <= 512 MB |
+
+> 注記（監査 2026-12-21）: リポジトリに `[[bench]]` や criterion のベンチ対象は無く、`cargo bench` で測れるものは今は無い。上の `cargo bench` の 3 行は予定の測定方法。現状の計測は実測（UE の `-SimAppTimingReport`、`sim-driver` の `t_drv_05_performance` のような release テスト内の時間測定など）。
 
 **Performance Regression は記録する。** 前 Phase 比で 10% 以上の悪化は HIGH として扱う。
 

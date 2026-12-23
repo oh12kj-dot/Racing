@@ -10,6 +10,8 @@
 cargo test --release      # all tests must pass
 ```
 
+既知の失敗テストは [TODO.md の「既知の失敗テスト」](TODO.md#既知の失敗テスト) に登録する。登録されていても合格扱いにはしない（基準は「all tests must pass」のまま）。結果を報告するときは、失敗したテスト名と、それが登録済みの既知の失敗かどうかを明記する。
+
 このファイルはグローバル `~/.claude/CLAUDE.md` を補強する。
 モデル運用、reasoning effort、subagent、evidence-first debugging、review、handoff、usage efficiency、continuous execution の共通規則はグローバル規則に従う。
 ここでは Racing 固有の設計境界・承認ゲート・不変条件・環境制約だけを定義する。

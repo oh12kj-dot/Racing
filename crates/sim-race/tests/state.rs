@@ -327,30 +327,42 @@ fn post_finish_stall_timer_retires_only_confirmed_unfinished_blocker() {
     rc.retire_confirmed_post_finish_stalls(&cars, &suspects);
     assert!(rc.is_retired(1));
     assert!(!rc.is_retired(0), "the winner is already classified");
-    assert!(!rc.is_retired(2), "the stationary queued follower is not a blocker");
-    assert!(!rc.is_retired(3), "moving crew must reset the progress timeout");
+    assert!(
+        !rc.is_retired(2),
+        "the stationary queued follower is not a blocker"
+    );
+    assert!(
+        !rc.is_retired(3),
+        "moving crew must reset the progress timeout"
+    );
     assert_eq!(rc.state(), RaceState::Finished);
 }
 
 #[test]
 fn green_timer_excuses_confirmed_follower_not_blocker_or_later_unexplained_stop() {
-    let mut race=RaceControl::new(&[0.;4],cfg());
-    force_state(&mut race,RaceState::Green);
-    let mut cars=[
-      CarSnapshot {laps:0,s:100.},
-      CarSnapshot {laps:0,s:94.},
-      CarSnapshot {laps:0,s:88.},
-      CarSnapshot {laps:0,s:70.},
+    let mut race = RaceControl::new(&[0.; 4], cfg());
+    force_state(&mut race, RaceState::Green);
+    let mut cars = [
+        CarSnapshot { laps: 0, s: 100. },
+        CarSnapshot { laps: 0, s: 94. },
+        CarSnapshot { laps: 0, s: 88. },
+        CarSnapshot { laps: 0, s: 70. },
     ];
-    race.update(100,&cars);
-    let mut reviewed=vec![];
-    race.update_with_queue_wait(700,&cars,|i|{reviewed.push(i);matches!(i,1|2)});
-    assert_eq!(reviewed,vec![0,1,2,3]);
+    race.update(100, &cars);
+    let mut reviewed = vec![];
+    race.update_with_queue_wait(700, &cars, |i| {
+        reviewed.push(i);
+        matches!(i, 1 | 2)
+    });
+    assert_eq!(reviewed, vec![0, 1, 2, 3]);
     assert!(race.is_retired(0) && race.is_retired(3));
     assert!(!race.is_retired(1) && !race.is_retired(2));
-    cars[1].s=99.;
-    race.update(950,&cars);
-    race.update(1300,&cars);
+    cars[1].s = 99.;
+    race.update(950, &cars);
+    race.update(1300, &cars);
     assert!(!race.is_retired(1));
-    assert!(race.is_retired(2),"a released or unconfirmed hold retains the ordinary timeout");
+    assert!(
+        race.is_retired(2),
+        "a released or unconfirmed hold retains the ordinary timeout"
+    );
 }

@@ -1,5 +1,9 @@
-//! PB-2 acceptance runs (scratch; deleted before commit): the TASK-4-9 runner copy with the
-//! mixed option and the PB-2 extras. Observation only.
+//! PB-2 and Phase 6B/6C acceptance runs on the TASK-4-9 runner copy (`pb2_scratch/runner.rs`,
+//! with the mixed option and the PB-2 extras), the 6C pool judgement and the Phase 6D
+//! equivalence check of the `sim-session` wiring (`pb2_session_equivalence`). Every run is
+//! `#[ignore]`d. Several runs only record (they print their criteria and write the files the
+//! later pools read, and do not fail on a FAIL row): `pb2_r1`, `pb2_r2`, `pb2_mixed`,
+//! `pb2_6b_perf` and `pb2_6c_run`; their ignore reasons say so.
 
 #[path = "blue_flag_b2/mod.rs"]
 mod blue_flag_b2;
@@ -14,6 +18,8 @@ mod phase6b;
 
 use pb2_scratch::{identity, runner};
 
+/// Records one PB-2 run: prints the summary and each criterion's PASS / FAIL. Asserts nothing
+/// (the verdict is read from the output).
 fn go(label: &'static str, seed: u64, require_exposure: bool, mixed: bool) {
     let ticks = std::env::var("PB2_TICKS")
         .ok()
@@ -42,19 +48,19 @@ fn go(label: &'static str, seed: u64, require_exposure: bool, mixed: bool) {
 }
 
 #[test]
-#[ignore = "PB-2 acceptance R1"]
+#[ignore = "PB-2 acceptance R1 (record only: prints the criteria, asserts nothing)"]
 fn pb2_r1() {
     go("r1", identity::SEED_R1, false, false);
 }
 
 #[test]
-#[ignore = "PB-2 acceptance R2"]
+#[ignore = "PB-2 acceptance R2 (record only: prints the criteria, asserts nothing)"]
 fn pb2_r2() {
     go("r2", identity::SEED_R2, false, false);
 }
 
 #[test]
-#[ignore = "PB-2 acceptance mixed"]
+#[ignore = "PB-2 acceptance mixed (record only: prints the criteria, asserts nothing)"]
 fn pb2_mixed() {
     go("mixed", identity::SEED_R2, false, true);
 }
@@ -197,8 +203,9 @@ fn go_6b_ticks(label: &'static str, seed: u64, mixed: bool, ticks: u64) {
 }
 
 /// The perf row (contract section 7): R2 with and without pits, one after the other. Run alone.
+/// Reports the ratio against the 1.10 gate without asserting it (the row is read by hand).
 #[test]
-#[ignore = "perf row, run alone"]
+#[ignore = "perf row, run alone (report only: the 1.10 gate is printed, not asserted)"]
 fn pb2_6b_perf() {
     let mut wall = Vec::new();
     for pits in [false, true] {
@@ -731,7 +738,7 @@ fn c6_mixed(n: u64) -> bool {
 /// One acceptance race: `PB2_6C_RUN` = "<n>,<arm>", n in 1..=12 selects seed 0x6C0A_0080 + n
 /// (contract section 15).
 #[test]
-#[ignore = "Phase 6C acceptance race, preregistered in section 10"]
+#[ignore = "Phase 6C acceptance race, preregistered in section 10 (record only: judged by the 6C pool)"]
 fn pb2_6c_run() {
     let spec = std::env::var("PB2_6C_RUN").expect("PB2_6C_RUN");
     let (n, arm) = spec.split_once(',').unwrap();
@@ -1268,6 +1275,14 @@ fn pb2_6c_perf() {
     assert!(ratio <= 1.10);
 }
 
+/// The number after `key` in a criterion line of the runner's `summary.txt`. Panics when the
+/// key is missing: the runner's wording changed, and reading 0 would pass the pool silently
+/// (audit A3-3c-08).
+fn c6_detail_num(line: &str, key: &str) -> f64 {
+    c6_num_after(line, key)
+        .unwrap_or_else(|| panic!("summary.txt criterion line has no number after {key:?}: {line}"))
+}
+
 /// The number right after `key` in `text`.
 fn c6_num_after(text: &str, key: &str) -> Option<f64> {
     let rest = &text[text.find(key)? + key.len()..];
@@ -1385,9 +1400,9 @@ fn c6_read_in(dir: &std::path::Path, n: u64, arm: &str) -> C6Race {
                 r.failing.push(num);
             }
             if num == 11 {
-                r.episodes = c6_num_after(l, "-- episodes ").unwrap_or(0.0);
-                r.long = c6_num_after(l, "(120 s after a Crawl) ").unwrap_or(0.0);
-                r.open = c6_num_after(l, "open at the finish ").unwrap_or(0.0);
+                r.episodes = c6_detail_num(l, "-- episodes ");
+                r.long = c6_detail_num(l, "(120 s after a Crawl) ");
+                r.open = c6_detail_num(l, "open at the finish ");
                 r.long_or_open = r.long + r.open;
                 for part in l.split("; ") {
                     if let (Some(s), Some(d)) = (c6_num_after(part, " s "), c6_num_after(part, " dur ")) {
@@ -1398,14 +1413,14 @@ fn c6_read_in(dir: &std::path::Path, n: u64, arm: &str) -> C6Race {
                 }
             }
             if num == 2 {
-                r.rear_runs = c6_num_after(l, "(runs ").unwrap_or(0.0);
+                r.rear_runs = c6_detail_num(l, "(runs ");
             }
             if num == 4 {
-                r.bf_contact_ticks = c6_num_after(l, "attributable contact ticks ").unwrap_or(0.0);
+                r.bf_contact_ticks = c6_detail_num(l, "attributable contact ticks ");
             }
             if num == 12 {
-                r.big = c6_num_after(l, "episodes with a peak > 8 m ").unwrap_or(0.0);
-                r.beached = c6_num_after(l, "Beached cars ").unwrap_or(0.0);
+                r.big = c6_detail_num(l, "episodes with a peak > 8 m ");
+                r.beached = c6_detail_num(l, "Beached cars ");
             }
             if num == 7 {
                 if let Some(i) = l.find("-- retired [") {
@@ -1787,9 +1802,12 @@ fn pb2_6c_pay() {
 }
 
 // ---------------------------------------------------------------------------------------
-// Phase 6D equivalence (docs/phase-6d-viewer-wiring.md 6.2): `sim_session::RaceSession` is a copy of
-// the runner's race orchestration. Same seed, arm and tick count: the same digest, hashed by the
-// runner's non-piped rule (`fold_trace`, then the blue-flag batch and the yield statuses).
+// Phase 6D equivalence (docs/phase-6d-viewer-wiring.md 6.2): `sim_session::RaceSession` started as a
+// copy of the runner's race orchestration. Same seed, arm and tick count: the same digest, hashed by
+// the runner's non-piped rule (`fold_trace`, then the blue-flag batch and the yield statuses).
+// Scope: only the default path (`new_with_overtaking`), not the product presets (`Pb2Config::app*`),
+// and only while no car retires (the session's stall retirement, hazard and recovery handling differ
+// from the runner's; see the crate doc of `sim-session`).
 // ---------------------------------------------------------------------------------------
 
 #[test]

@@ -101,6 +101,7 @@ Opus がその証拠から 1 つだけ事前登録して決める。証拠の前
   `cover_refused[reason]`・`look_started`・`look_late_return`）、`driver.rs`（setter・横の目標の調停・テレメトリ）、`lateral.rs`（`PathOwner::Defence`）、
   `ownership.rs`（L 視点の内側の脅威の評価を公開）、`lib.rs`。`crates/sim-core/src/world.rs`（setter）、`crates/sim-session/src/lib.rs`（フィールド・apply）、
   `crates/sim-session/examples/battle_attr.rs`（新規の計測）、`crates/sim-core/tests/defence_cover.rs`（新規）、`overtaking_placed.rs`（env の配線）。
+  （監査 2026-12-21 注記: D1・A2 は不採用で、2026-12-13 の `41db172c` で `defence.rs`・`defence_cover.rs` などを削除した。`battle_attr.rs` は `crates/sim-session/examples/archive/` に移り、ビルドできない。当時の版は `git show 41db172c^:<パス>`）
 - CRITICAL 不変条件: D1・A1 とも横の目標を変えるだけで、出力は steering 等のみ（§5-1）。`VehicleState` を書かない。新しい乱数なし。
   固定ハッシュ（`spec_v13`・`task4_4_inactivity` ほか）と app の digest はスイッチ オフで不変。
 

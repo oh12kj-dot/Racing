@@ -57,6 +57,7 @@ UVenueCrowdAnimation::FReaction UVenueCrowdAnimation::React(const FPerson& Perso
 {
     FReaction Out;
     Out.RaiseSign = ((Person.Along ^ -FVector::UpVector) | Person.Across) >= 0.0 ? 1.0 : -1.0;
+    Out.Rise = Person.RiseScale;
     double Total = 0.0, Side = 0.0;
     for (const FVenueCrowdStimulus::FCar& Car : Stimulus.Cars[FMath::Min<int32>(Person.Delay, FVenueCrowdStimulus::Buckets - 1)])
     {
@@ -498,8 +499,8 @@ void UVenueCrowdAnimation::ApplyPictureTime(double Seconds, const FVenueCrowdSti
                 }
                 Positions[I] = M.Hip + Body.RotateVector(Point - M.Hip);
                 // Rising from the seat: the waist stays, everything above it goes up.
-                if (Reaction.Cheer > 0.0 && (M.Arm != 0 || M.Part == 1 || Section.Base[I].Z > M.Hip.Z + 1.0))
-                    Positions[I].Z += RiseCm * Reaction.Cheer;
+                if (Reaction.Cheer > 0.0 && Reaction.Rise > 0.0 && (M.Arm != 0 || M.Part == 1 || Section.Base[I].Z > M.Hip.Z + 1.0))
+                    Positions[I].Z += RiseCm * Reaction.Cheer * Reaction.Rise;
                 Normals[I] = Body.RotateVector(Normal);
             }
         }

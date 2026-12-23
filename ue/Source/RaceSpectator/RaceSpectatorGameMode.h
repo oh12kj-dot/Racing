@@ -24,6 +24,7 @@
 #include "GT3Cockpit.h"
 #include "FormulaGrid.h"
 #include "RoadCarGrid.h"
+#include "GaragePhotoCamera.h"
 #include "GT3RearView.h"
 #include "PitCrewPlayback.h"
 #include "RaceAudio.h"
@@ -312,6 +313,12 @@ private:
 	double CmdSecondsValue = 0.0;
 	FString CmdRaceReportPath;
 	FString CmdGT3ReportPath;
+	// Read per frame by TickStartMenu, TickDrive and Tick; cached here with the others.
+	bool bCmdGarageMenuTest = false;
+	bool bCmdDriveInput = false;
+	FString CmdDriveInput;
+	bool bCmdDriveLog = false;
+	bool bCmdRenderOffscreen = false;
 	double PrerollSeconds = 10.0;
 	// Race seed. Unless -SimAppSeed=N is given (reproducible runs, the scripted checks), BeginPlay
 	// picks a new random seed so every launch is a different race (user 2026-12-09).
@@ -460,7 +467,11 @@ private:
     TArray<int32> GarageSlots;       // one slot per entry (road: first slot of each model)
     int32 GarageIndex = 0;
     int32 GarageStartIndex = 0;      // -SimAppGarageCar=
+    FGaragePhotoCamera GaragePhotoCamera;
     double GarageYaw = 35., GaragePitch = 12., GarageDist = 820.;
+    double GarageQaFocus = 62., GarageQaFocal = 35.;
+    bool bGarageQaFocus = false, bGarageQaFocal = false;
+    bool bGarageQaPitch = false, bGarageQaDistance = false;
     double GarageIdleUntil = 0.;     // wall time until which auto-rotate stays off after a drag
     bool bGarageAuto = true;
     TSharedPtr<SRaceGarageOverlay> GarageOverlay;
@@ -470,7 +481,11 @@ private:
     void ShowLoading(const TCHAR* Subtitle);
     void HideLoading();
     void GarageBegin();
+    double GarageRestSeconds(int64 Published) const;
     void GarageStep(int32 Delta);
+    void GarageCyclePaint();
+    TMap<int32, int32> GaragePaintChoices;
+    TMap<TWeakObjectPtr<UMaterialInstanceDynamic>, FLinearColor> GarageOriginalPaint;
     void GarageSubject();
     void GarageResetView();
     void GarageToggleAuto();
@@ -510,6 +525,7 @@ private:
     TArray<TWeakObjectPtr<AActor>> StudioHiddenScenery;
     void GarageSetStudio(bool bOn);
     void GaragePlaceStudio();
+    void KeyScreenshot();
     void KeyGarageStudio() { GarageSetStudio(!bGarageStudio); }
 	FVector VenueBaseEye = FVector::ZeroVector;
 	double VenueCameraLift = 0.0;

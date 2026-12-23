@@ -25,6 +25,7 @@ fn main() {
     let mut r = RaceView::from_json(TRACK, SPEC, PIT, seed, arm).expect("race");
     if std::env::var("RACE_DUMP").is_ok() {
         // Every value of the digest at tick 0, as bits (for finding the first value that differs).
+        // Same three columns as tools/race_digest_wasm.mjs, so the two dumps diff line by line.
         for (name, v) in [
             ("body", r.body_poses()),
             ("wheel", r.wheel_poses()),
@@ -34,7 +35,7 @@ fn main() {
             ("vtarget", r.sample_target_speed(2.0)),
         ] {
             for (i, x) in v.iter().enumerate() {
-                println!("{name} {i} {:016x} {x:e}", x.to_bits());
+                println!("{name} {i} {:016x}", x.to_bits());
             }
         }
         return;

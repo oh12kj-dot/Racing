@@ -1,6 +1,7 @@
 #include "VenueScene.h"
 #include "TrackMesh.h"
 #include "RaceSpectator.h"
+#include "VenueSpectatorBanks.h"
 
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"

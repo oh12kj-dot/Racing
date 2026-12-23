@@ -38,7 +38,9 @@ inline FVector Correction(double U,double V)
     FVector D(0.,0.,0.);
     for(const auto& K:Land)
         D+=K.Delta*FMath::Exp(-Sq(A-K.U)/.0961-Sq(V-K.V)/.1156);
-    return FVector(D.X,FMath::Sign(U)*D.Y*Ease(A/.2),D.Z)*Fade;
+    // The landmark fit dented the nose (GT-R front corner, 2026-12-20 evidence: scale 1 crumpled, 0 smooth). Default off; -SimAppR35CorrScale=<f> restores it.
+    static const double QaScale=[]{ double V=0.; FParse::Value(FCommandLine::Get(),TEXT("SimAppR35CorrScale="),V); return V; }();
+    return FVector(D.X,FMath::Sign(U)*D.Y*Ease(A/.2),D.Z)*Fade*QaScale;
 }
 // Secondary GT-R depth fit from calibrated side and yawed measurements.
 // Shift along a fixed frontal-camera ray, keeping the evidence in that
@@ -130,6 +132,20 @@ inline constexpr FEdge Upper[]={
     {0.845,1.035},{0.845,1.035},{0.845,1.030},{0.840,1.025},{0.840,1.010},{0.835,1.000},{0.835,0.985},{0.830,0.965},
     {0.825,0.940},{0.820,0.920},{0.815,0.895},{0.810,0.870},{0.810,0.840},
 };
+// MY2017+ R35: the upper and lower cores are one large trapezoidal opening
+// (owner photo of a white 2017+ car: plate and V-motion bar sit inside the
+// dark opening, no painted band across the nose). The measured lower table
+// was taken from the pre-2017 bumper; raise its top to a thin dark bar under
+// the upper core over the upper core's width, and keep the measured slanted
+// outer ends.
+inline constexpr double MergedBar=.06;
+inline FVector2D LowerMerged(double T)
+{
+    const double U=Sat(T)*LowerTo*.01;
+    const FVector2D L=Span(Lower,T);
+    const double Top=Span(Upper,FMath::Min(U/(UpperTo*.01),1.)).X-MergedBar;
+    return {L.X,FMath::Lerp(L.Y,Top,Ease((UpperTo*.01-U)/.06))};
+}
 inline constexpr int RunningFrom=85,RunningTo=99;
 inline constexpr FEdge Running[]={
     {0.420,0.430},{0.405,0.455},{0.390,0.460},{0.385,0.465},{0.385,0.460},{0.385,0.460},{0.380,0.460},{0.385,0.460},
