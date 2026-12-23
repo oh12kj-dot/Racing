@@ -18,7 +18,7 @@ def main():
     tolerance = float(sys.argv[4]) if len(sys.argv) > 4 else 0.15
     shown, raw = collections.defaultdict(list), collections.defaultdict(dict)
     with open(path, encoding="utf-8") as f:
-        for line in f:
+        for line in dict.fromkeys(f):  # a run without a renderer writes the same second again on every frame
             p = line.rstrip("\n").split(",")
             if p[0] == "shown":
                 shown[int(p[1])].append(dict(header=p[3], pos=int(p[4]), car=int(p[5]), name=p[6], gap=p[7], state=p[8]))
