@@ -762,11 +762,11 @@ namespace HeroRoad
                     const double V=(Height-24.)/70.9,H=Radius/70.9;
                     R((Centre-Radius)/85.,(Centre+Radius)/85.,{{EPort::TailRing,V-H,V+H,0.,2.}},Belt,1.);
                 };
-                R(.247,33.75/85.,{},Belt,1.);
-                Ring(42.1,8.35,82.9);
-                R(50.45/85.,52.90/85.,{},Belt,1.);
-                Ring(63.4,10.5,84.2);
-                R(73.9/85.,1.,{},Belt,1.);
+                R(.247,43.35/85.,{},Belt,1.);
+                Ring(51.7,8.35,82.9);
+                R(60.05/85.,61.7/85.,{},Belt,1.);
+                Ring(72.2,10.5,84.2);
+                R(82.7/85.,1.,{},Belt,1.);
                 // The compound rear quarter returns into the bumper skin
                 // under a narrow panel seam; not a cut across the actual ring.
                 for(int I=0;I<26;++I)
@@ -784,7 +784,18 @@ namespace HeroRoad
                 };
                 for(int I=0;I<40;++I) M.Line(Line(I/40.),Line((I+1)/40.),-X,.292,Seal);
                 for(int I=0;I<25;++I) {
-                    const auto At=[&](int J){return Skin.Face(false,S*J*.0158,.800-.009*Sq(J/25.),-.083);};
+                    const auto At=[&](int J){
+                        const double U=S*.508*J/25.;
+                        // A level hatch cut stays straight in rear elevation
+                        // across the transition into the raised lamp land.
+                        double Lo=Belt,Hi=1.;
+                        for(int I=0;I<13;++I)
+                        {
+                            const double V=.5*(Lo+Hi);
+                            if(Skin.Face(false,U,V).Z<89.6) Lo=V; else Hi=V;
+                        }
+                        return Skin.Face(false,U,.5*(Lo+Hi),-.083);
+                    };
                     M.Line(At(I),At(I+1),-X,.331,Seal);
                 }
             }

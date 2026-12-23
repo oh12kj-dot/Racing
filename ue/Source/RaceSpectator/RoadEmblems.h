@@ -114,7 +114,7 @@ namespace Emblems
         {73.,89.3,8.2,8.7},  // 3 M2: bonnet leading edge above the kidneys
         {63.,69.,6.,38.},    // 4 Cayman: crest on the lid, PORSCHE across the tail strip
         {60.,68.,20.,17.},   // 5 R8
-        {60.,75.,11.,8.},    // 6 GT-R: centre Nissan emblem on the rear deck
+        {60.,96.,11.,10.4}, // 6 GT-R: centre Nissan emblem above the trunk shut line
         {63.,86.,12.,10.},   // 7 Civic: red Type R badges
         {52.,76.,12.5,10.7}, // 8 GR86
         {52.,84.,10.5,13.},  // 9 ZR1 (rear re-measured after the tail raise: flat tail face Z 76-90)
@@ -157,8 +157,8 @@ namespace Emblems
             }
             if(Family==RoadSportRoster::Gtr)
             {
-                const double BadgeY=Front?0.:29.8;
-                const double BadgeZ=Front?61.:70.;
+                const double BadgeY=Front?0.:33.9;
+                const double BadgeZ=Front?61.:83.4;
                 MetalWord(Trim,Body,TEXT("GT"),BadgeY,BadgeZ+2.04,Front,2.81,1.18,Bright,true);
                 MetalWord(Trim,Body,TEXT("R"),BadgeY,BadgeZ-1.02,Front,0.,1.88,FColor(193,23,33,105),true);
                 MetalWord(Trim,Body,TEXT("NISM"),Front?-28.:-1.7,Front?60.1:65.85,Front,2.05,.62,Bright);
@@ -235,7 +235,7 @@ namespace Emblems
             }
             if(Family==RoadSportRoster::Gtr && !Front)
             {
-                Trim.Oval(Pos+Nrm*.12,{.46,3.63,3.55},FColor(47,51,58,112),24);
+                Trim.Oval(Pos+Nrm*.12,{.41,4.13,4.12},FColor(49,54,62,112),24);
                 Pos+=Nrm*.48;
             }
             Draw(Trim,D,Pos+Nrm*.12,U,Vv,Nrm,Wd,Conform?ColX:nullptr);
