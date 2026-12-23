@@ -32,27 +32,10 @@ namespace RaceClearSky
         {TEXT("default"), {FVector(0.0f, -33.0f, 111.0f), 13.9f, 5500.0f}},
     };
 
-    // Convert Kelvin to sRGB color (simplified blackbody approximation)
-    // Based on tannerhellanderson's algorithm
+    // Linear colour of the sun at a colour temperature, from the engine's own black-body fit.
     inline FLinearColor KelvinToColor(float TempK)
     {
-        const float Temp = FMath::Clamp(TempK / 100.0f, 1000.0f, 25000.0f);
-        float R = 0.0f, G = 0.0f, B = 0.0f;
-
-        // Red
-        if (Temp <= 6600.0f) R = 1.0f;
-        else R = FMath::Clamp(1.2929625f * FMath::Pow(Temp - 6000.0f, -0.13320475f), 0.0f, 1.0f);
-
-        // Green
-        if (Temp <= 6600.0f) G = FMath::Clamp(0.390081573f * FMath::Pow(Temp, 0.2788613f), 0.0f, 1.0f);
-        else G = FMath::Clamp(1.11941057f * FMath::Pow(Temp - 6000.0f, -0.07551414f), 0.0f, 1.0f);
-
-        // Blue
-        if (Temp >= 6600.0f) B = 1.0f;
-        else if (Temp <= 1900.0f) B = 0.0f;
-        else B = FMath::Clamp(1.39952206f * FMath::Pow(Temp - 1000.0f, -0.1798483f), 0.0f, 1.0f);
-
-        return FLinearColor(R, G, B, 1.0f);
+        return FLinearColor::MakeFromColorTemperature(TempK);
     }
 
     // The engine cloud material scrolls on engine time, which keeps running while the race is

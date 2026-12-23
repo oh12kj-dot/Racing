@@ -2,12 +2,14 @@ Race Spectator — 観戦のしかた
 ================================
 
 起動
-  RaceSpectator.exe をダブルクリックすると、全画面で 24 台・5 周のレース中継が始まります。
+  RaceSpectator.exe をダブルクリックすると、全画面で開始メニューが出ます。
+  クラス・周回数・天気を選んで START RACE（Enter）を押すと、24 台のレース中継が始まります。
   最初の約 10 秒は準備（先読み）です。終わるときは Esc。
 
   別のレースを見るとき（ショートカットのリンク先の末尾に付けるか、コマンドラインで）:
     RaceSpectator.exe -SimAppSeed=1812594826      レースの種（省略すると起動のたびに別のレース。同じ種なら同じレース）
-    RaceSpectator.exe -SimAppLaps=10              周回数（1〜50）
+    RaceSpectator.exe -SimAppLaps=10              周回数（1〜50）。付けるとメニューを出さずにすぐ始まる
+    RaceSpectator.exe -SimAppNoVenueWalls          会場（壁・退避路・景色）の無いコースだけで走らせる（検証用。メニューは出ない）
     RaceSpectator.exe -windowed -ResX=1920 -ResY=1080   ウィンドウで表示
 
 画面

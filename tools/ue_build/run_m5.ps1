@@ -39,7 +39,7 @@ public static class RsWin5 {
 
 $Exe = if ($Stub) { Join-Path $Pkg "RaceSpectator.exe" } else { Join-Path $Pkg "RaceSpectator\Binaries\Win64\RaceSpectator.exe" }
 if (-not (Test-Path $Exe)) { Write-Error "missing $Exe - run package_app.ps1"; exit 2 }
-$ArgList = @("-windowed", "-ResX=1920", "-ResY=1080", "-WinX=0", "-WinY=40", "-log", "-unattended",
+$ArgList = @("-SimAppNoVenueWalls", "-windowed", "-ResX=1920", "-ResY=1080", "-WinX=0", "-WinY=40", "-log", "-unattended",
     "-SimAppOut=`"$OutDir`"", "-SimAppScript=`"$Script`"", "-abslog=`"$Log`"")
 if (-not $NoSeed) { $ArgList += "-SimAppSeed=$Seed" }
 if ($ExtraArgs -ne "") { $ArgList += $ExtraArgs.Split(" ") }

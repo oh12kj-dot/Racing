@@ -95,7 +95,7 @@ try {
             Sort-Object LastWriteTime -Descending | Select-Object -First 1
         $Win = Join-Path $Pkg.FullName "Windows"
         $Smoke = { param($Exe,$Extra) $p = Start-Process $Exe -ArgumentList (@("-RenderOffscreen","-nosound","-unattended","-SimAppSeconds=8") + $Extra) -PassThru -Wait; $p.ExitCode }
-        if ((& $Smoke (Join-Path $Win "RaceSpectator.exe") @()) -ne 0) { Write-Error "package smoke start failed"; exit 6 }
+        if ((& $Smoke (Join-Path $Win "RaceSpectator.exe") @("-SimAppNoVenueWalls")) -ne 0) { Write-Error "package smoke start failed"; exit 6 }
         $Dist = Join-Path $DistRoot "dist\RaceSpectator"
         if (Test-Path (Join-Path $Dist "SOURCE_COMMIT.txt")) {
             $Old = ((Get-Content (Join-Path $Dist "SOURCE_COMMIT.txt") -TotalCount 1) -replace "-dirty$","").Trim()

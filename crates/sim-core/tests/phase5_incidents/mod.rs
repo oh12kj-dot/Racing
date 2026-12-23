@@ -30,8 +30,8 @@
 
 #![allow(dead_code)]
 
-use sim_math::DetMath;
 use sim_core::TrackCoord;
+use sim_math::DetMath;
 use sim_track::Track;
 use std::collections::BTreeMap;
 

@@ -24,11 +24,11 @@
 //! Nothing here draws a random number or writes a vehicle state. A tick without other cars
 //! touches no state, so single-car runs are unchanged bit for bit.
 
-use sim_math::DetMath;
 use crate::decision::{stop_or_spin, HazardContext};
 use crate::perception::PerceivedCar;
 use crate::SIM_DT;
 use sim_line::{PerformanceEnvelope, SpeedProfile, Trajectory};
+use sim_math::DetMath;
 use sim_track::{Track, TrackCoord};
 
 /// Time constant of the pace estimate [s].
@@ -310,7 +310,8 @@ impl LeadModel {
 
     /// Whether the anomaly flag of `id` is latched.
     pub(crate) fn is_anomalous(&self, id: u32) -> bool {
-        self.state(id).is_some_and(|s| s.anomalous && !self.slow_not_broken(s))
+        self.state(id)
+            .is_some_and(|s| s.anomalous && !self.slow_not_broken(s))
     }
 
     /// Test hook (the G2 rows): releases every anomaly latch. The first ticks after a rolling
@@ -422,8 +423,13 @@ impl LeadModel {
             st.prev_speed = Some(c.s_dot);
             st.decel += (1.0 - (-SIM_DT / DECEL_TAU_S).dexp()) * (a_obs - st.decel);
             let allowed = if self.slow_allowance {
-                w.max_decel
-                    .max(slow_driver_allowance(ctx.profile, ctx.track, s_abs, v_c, st.pace))
+                w.max_decel.max(slow_driver_allowance(
+                    ctx.profile,
+                    ctx.track,
+                    s_abs,
+                    v_c,
+                    st.pace,
+                ))
             } else {
                 w.max_decel
             };

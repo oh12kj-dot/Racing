@@ -172,6 +172,7 @@ mod tests {
             vehicle,
             coord: TrackCoord::new(s, t),
             laps_completed: 0,
+            line_count: sim_track::LineCounter::default(),
             last_crossing: sim_track::LapCrossing::None,
         }
     }

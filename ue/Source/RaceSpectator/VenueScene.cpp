@@ -2,6 +2,9 @@
 #include "TrackMesh.h"
 #include "RaceSpectator.h"
 #include "VenueSpectatorBanks.h"
+#include "VenueMotion.h"
+#include "VenueGround.h"
+#include "VenueBackdropSites.h"
 
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -36,6 +39,8 @@ namespace
         TArray<FVector> V, Normal;
         TArray<FLinearColor> Color;
         TArray<FVector2D> UV;
+        TArray<FVector2D> Sway;   // foliage only: metres above the root, phase of the plant (VenueMotion.h)
+        double RootZ=0.0, Phase=0.0;
         TArray<int32> Tri;
         void CrownFace(FVector A,FVector B,FVector C,FVector NA,FVector NB,FVector NC)
         {
@@ -70,6 +75,7 @@ namespace
             FMath::Lerp(Hash(IX,IY+1),Hash(IX+1,IY+1),SX),SY);
     }
 #include "VenueLandscape.inl"
+#include "VenueBackdropWoods.inl"
 }
 
 void FVenueScene::BuildSight(const FTrackGeometry& Track)
@@ -349,9 +355,9 @@ bool FVenueScene::Build(UWorld* World, const FTrackGeometry& Track,bool bPolish)
     UProceduralMeshComponent* Mesh=NewObject<UProceduralMeshComponent>(Actor,TEXT("Scenery"));
     Actor->SetRootComponent(Mesh);
     Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    HoldPlantShadows(Mesh);
     Mesh->RegisterComponent();
-    UMaterialInterface* TurfMaterial=LoadObject<UMaterialInterface>(nullptr,
-        TEXT("/Game/Spike/Materials/M_AoyamaGround.M_AoyamaGround"));
+    UMaterialInterface* TurfMaterial=VenueGround::Turf();
     Mesh->CreateMeshSection_LinearColor(0,Turf.V,Turf.Tri,Turf.Normal,Turf.UV,Turf.Color,{},false);
     if(TurfMaterial)
     {
@@ -382,7 +388,8 @@ bool FVenueScene::Build(UWorld* World, const FTrackGeometry& Track,bool bPolish)
     int32 BackgroundTriangles=0;
     AddPlantMeshes(Mesh,Master,Woods,1,BackgroundTriangles);
     if(bPolish && !AddPlantedLandscape(Actor,Mesh,Master,*this,Track,Reference,Trees,GroveTrees,BackgroundTriangles,TurfMaterial!=nullptr)) return false;
-    UE_LOG(LogRaceSpectator, Display,TEXT("SIMAPP scenery grid=%dx%d trees=%d trees_triangles=%d wall_cells=%d turf=%d"),
-        NX,NY,Trees,BackgroundTriangles,WallCells.Num(),TurfMaterial?1:0);
+    if(bPolish && FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1) AddBackdropWoods(Actor,Mesh,Master,*this,Track,Reference);
+    UE_LOG(LogRaceSpectator, Display,TEXT("SIMAPP scenery grid=%dx%d trees=%d trees_triangles=%d wall_cells=%d turf=%d canopy_sway=%d"),
+        NX,NY,Trees,BackgroundTriangles,WallCells.Num(),TurfMaterial?1:0,SwayCanopy()?1:0);
     return true;
 }

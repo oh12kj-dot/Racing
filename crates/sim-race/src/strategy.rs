@@ -242,7 +242,11 @@ impl StrategyAi {
             self.cars.len(),
             "StrategyAi::update: car count mismatch with StrategyAi::new"
         );
-        assert_eq!(own.len(), field.len(), "StrategyAi::update: one reading per car");
+        assert_eq!(
+            own.len(),
+            field.len(),
+            "StrategyAi::update: one reading per car"
+        );
         let mut crossed = Vec::new();
         for (i, c) in field.iter().enumerate() {
             let car = &mut self.cars[i];

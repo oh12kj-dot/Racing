@@ -177,7 +177,8 @@ impl PitLaneDef {
     /// Outer paved limit beside the garages. Shared by wheel surface
     /// classification and renderer export; the box itself remains unchanged.
     pub fn apron_outer_t(&self) -> f64 {
-        self.garage_front_t.unwrap_or(self.box_t + self.bay_half_width)
+        self.garage_front_t
+            .unwrap_or(self.box_t + self.bay_half_width)
     }
 
     /// Whether `(s, t)` is on the pit surface (road strip, bay, or garage apron).
@@ -230,9 +231,9 @@ impl PitLaneDef {
         finite
             && self.lane_half_width > 0.0
             && self.bay_half_width > 0.0
-            && self.garage_front_t.is_none_or(|t| {
-                t.is_finite() && t >= self.box_t + self.bay_half_width
-            })
+            && self
+                .garage_front_t
+                .is_none_or(|t| t.is_finite() && t >= self.box_t + self.bay_half_width)
             && self.box_spacing_m > 0.0
             && self.box_count > 0
             && self.bay_lead_m >= 0.0
@@ -353,23 +354,64 @@ mod tests {
     fn is_valid_rejects_non_finite_values_no_boxes_and_negative_leads() {
         assert!(def().is_valid(L));
         let bad = [
-            PitLaneDef { entry_join_t: f64::NAN, ..def() },
-            PitLaneDef { exit_join_t: f64::INFINITY, ..def() },
-            PitLaneDef { box_first_s: f64::NAN, ..def() },
-            PitLaneDef { bay_lead_m: f64::NAN, ..def() },
-            PitLaneDef { cap_lead_m: f64::NAN, ..def() },
-            PitLaneDef { lane_half_width: f64::INFINITY, ..def() },
-            PitLaneDef { bay_half_width: f64::INFINITY, ..def() },
-            PitLaneDef { box_spacing_m: f64::INFINITY, ..def() },
-            PitLaneDef { entry_decel_mps2: f64::INFINITY, ..def() },
-            PitLaneDef { box_count: 0, ..def() },
-            PitLaneDef { bay_lead_m: -1.0, ..def() },
-            PitLaneDef { cap_lead_m: -1.0, ..def() },
+            PitLaneDef {
+                entry_join_t: f64::NAN,
+                ..def()
+            },
+            PitLaneDef {
+                exit_join_t: f64::INFINITY,
+                ..def()
+            },
+            PitLaneDef {
+                box_first_s: f64::NAN,
+                ..def()
+            },
+            PitLaneDef {
+                bay_lead_m: f64::NAN,
+                ..def()
+            },
+            PitLaneDef {
+                cap_lead_m: f64::NAN,
+                ..def()
+            },
+            PitLaneDef {
+                lane_half_width: f64::INFINITY,
+                ..def()
+            },
+            PitLaneDef {
+                bay_half_width: f64::INFINITY,
+                ..def()
+            },
+            PitLaneDef {
+                box_spacing_m: f64::INFINITY,
+                ..def()
+            },
+            PitLaneDef {
+                entry_decel_mps2: f64::INFINITY,
+                ..def()
+            },
+            PitLaneDef {
+                box_count: 0,
+                ..def()
+            },
+            PitLaneDef {
+                bay_lead_m: -1.0,
+                ..def()
+            },
+            PitLaneDef {
+                cap_lead_m: -1.0,
+                ..def()
+            },
         ];
         for (i, d) in bad.iter().enumerate() {
             assert!(!d.is_valid(L), "case {i} must be invalid: {d:?}");
         }
-        assert!(PitLaneDef { bay_lead_m: 0.0, cap_lead_m: 0.0, ..def() }.is_valid(L));
+        assert!(PitLaneDef {
+            bay_lead_m: 0.0,
+            cap_lead_m: 0.0,
+            ..def()
+        }
+        .is_valid(L));
     }
 
     #[test]
@@ -380,6 +422,12 @@ mod tests {
         assert!(d.is_valid(L));
         // garage_front_t=28.0 entered the asset with fa11bfee (pit garages open);
         // def() is the generic sample without it, so the asset expectation adds it.
-        assert_eq!(d, PitLaneDef { garage_front_t: Some(28.0), ..def() });
+        assert_eq!(
+            d,
+            PitLaneDef {
+                garage_front_t: Some(28.0),
+                ..def()
+            }
+        );
     }
 }

@@ -1,4 +1,5 @@
 #include "VenueFacilities.h"
+#include "SimAppOptions.h"
 #include "TrackMesh.h"
 #include "VenueScene.h"
 #include "RaceSpectator.h"
@@ -9,6 +10,8 @@
 #include "VenueCrowdAnimation.h"
 #include "VenuePaddockActivity.h"
 #include "VenueFlagCloth.h"
+#include "VenueGround.h"
+#include "VenueBackdropSites.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
@@ -293,6 +296,7 @@ namespace
 
 #include "VenueTracksideCrowd.inl"
 #include "VenueBackgroundFill.inl"
+#include "VenueBackdropBuildings.inl"
 #include "VenueLocalLandmarks.inl"
 #include "VenueFlagPosts.inl"
 #include "VenueSpectatorBanks.inl"
@@ -373,7 +377,7 @@ void FVenueFacilities::UpdateCrowd(double PictureSeconds,const FVenueCrowdStimul
 }
 
 bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueScene& Scene,
-    const FString& PitJson,bool bPolish)
+    const FString& PitJson,bool bPolish,const FVector& Wind)
 {
     if (!World || !Scene.IsReady()) { return false; }
     UMaterialInterface* Master=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_VehicleMaster.M_VehicleMaster"));
@@ -777,7 +781,7 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
 
     if (bPolish && !BuildMarshalPosts(Track,Scene,Batch)) { return false; }
     if (bPolish && FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1
-        && !FParse::Param(FCommandLine::Get(),TEXT("SimAppNoTracksideFurniture")))
+        && !FSimAppOptions::Get().bNoTracksideFurniture)
     {
         BuildFlagPosts(Track,Scene,Batch);
         const int32 Platforms=BuildCameraPlatforms(Track,Scene,Batch);
@@ -806,7 +810,7 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
         if (!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoVenueFlags")))
         {
             FlagCloth=MakeShared<FVenueFlagCloth>();
-            BuildVenueFlags(Track,Scene,Batch,TentFeet,*FlagCloth);
+            BuildVenueFlags(Track,Scene,Batch,TentFeet,*FlagCloth,Wind);
         }
         const int32 Boards=FinalExitBoards(Track,Scene,Batch);
         UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP venue landmarks terrace=%d boards=%d covered_approaches=2"),
@@ -955,7 +959,7 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
     {
         // The banks' own turf, in the terrain's ground material (section index after the finishes).
         Mesh->CreateMeshSection_LinearColor(Finishes,BankTurf.V,BankTurf.Tri,BankTurf.Normal,BankTurf.UV,BankTurf.Color,{},false);
-        UMaterialInterface* Ground=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_AoyamaGround.M_AoyamaGround"));
+        UMaterialInterface* Ground=VenueGround::Turf();
         UMaterialInstanceDynamic* M=UMaterialInstanceDynamic::Create(Ground ? Ground : Master,Mesh);
         if (Ground) { M->SetScalarParameterValue(TEXT("MownEnabled"),0.0f); }
         else
@@ -1042,6 +1046,8 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
         UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP venue background fill cars=%d tents=%d skipped_ground=%d skipped_bank=%d triangles=%d"),
             Fill.Cars,Fill.Tents,Fill.SkippedGround,Fill.SkippedBank,FillTriangles);
     }
+    if (bPolish && FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1)
+        BuildBackdropBuildings(Track,Scene,Actor,Mesh,Structure,Master);
     // Flags: one dynamic mesh, posed in UpdateCrowd while on screen.
     FlagMesh.Reset();
     bFlagsPosed=false;

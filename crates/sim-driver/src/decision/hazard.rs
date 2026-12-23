@@ -158,7 +158,11 @@ impl RetireStop {
         for k in 0..=n {
             let s_k = track.wrap_s(s + (k as f64 * WINDOW_STEP_M).min(to_go));
             let room = self.t_park(corridor, track, s_k, half_width) - trajectory.t_at(s_k);
-            o = if self.park_left { o.min(room) } else { o.max(room) };
+            o = if self.park_left {
+                o.min(room)
+            } else {
+                o.max(room)
+            };
         }
         if self.park_left {
             o.max(0.0)
@@ -392,8 +396,7 @@ pub(crate) fn approach_cap(
     let range = hazard_range(v_self);
     let mut cap: Option<f64> = None;
     for c in view.relative_cars(ctx.track) {
-        if !flagged(ctx.hazards, c.id) || passing == Some(c.id) || !(0.0..=range).contains(&c.ds)
-        {
+        if !flagged(ctx.hazards, c.id) || passing == Some(c.id) || !(0.0..=range).contains(&c.ds) {
             continue;
         }
         let (in_path, overlapping) = entry_path.relation(&c);
@@ -623,7 +626,10 @@ mod ov1_tests {
         // At or below the bound (and an infinite bound): untouched, bitwise.
         for over in [f64::NEG_INFINITY, -2.0, 0.0] {
             let (t, b) = bound_pedal(over, 0.7, 0.1);
-            assert_eq!((t.to_bits(), b.to_bits()), (0.7_f64.to_bits(), 0.1_f64.to_bits()));
+            assert_eq!(
+                (t.to_bits(), b.to_bits()),
+                (0.7_f64.to_bits(), 0.1_f64.to_bits())
+            );
         }
         // Inside the deadband: only the throttle is cut.
         assert_eq!(bound_pedal(0.2, 0.7, 0.1), (0.0, 0.1));

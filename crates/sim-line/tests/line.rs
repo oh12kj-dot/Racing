@@ -1070,7 +1070,10 @@ fn road_speed_limiter_caps_envelope_vmax() {
         ),
     ] {
         let p = VehicleParams::from_json_str(json).expect("road spec loads and validates");
-        let limiter = p.engine.speed_limiter_mps.expect("road spec carries a limiter");
+        let limiter = p
+            .engine
+            .speed_limiter_mps
+            .expect("road spec carries a limiter");
         let e = PerformanceEnvelope::from_params(&p);
         assert!(
             (e.v_max - limiter).abs() < 1e-9,

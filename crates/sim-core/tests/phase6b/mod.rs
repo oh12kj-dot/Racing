@@ -6,8 +6,8 @@
 use sim_core::{VehicleEntry, VehicleId, World};
 use sim_driver::PitInstruction;
 use sim_race::{
-    OwnReading, PaceMode, PitCarInput, PitControl, PitPlan, PitRules, PitState, PublicCar, RaceControl,
-    StrategyAi,
+    OwnReading, PaceMode, PitCarInput, PitControl, PitPlan, PitRules, PitState, PublicCar,
+    RaceControl, StrategyAi,
 };
 use sim_track::{PitLaneDef, Track};
 use sim_vehicle::{ServiceRequest, WheelIndex};
@@ -91,7 +91,8 @@ impl PitWiring {
                 retired: retired(i),
             })
             .collect();
-        self.ctl.update_running(tick, green, self.race_running, &inputs);
+        self.ctl
+            .update_running(tick, green, self.race_running, &inputs);
         for i in 0..inputs.len() {
             let id = VehicleId(i);
             let called = self.ctl.is_called(i);
