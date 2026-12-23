@@ -1,5 +1,12 @@
 > 監査（2026-12-21）で、git（origin/master = `abd3c6a0`）で確かめられる事実だけを〔監査 2026-12-21 注記〕として各行に追記した（元の記述は残す）。下記の配布・統合コミット（`9a3bfd92`・`f4e954eb`・`3c048e1f`・`c12fe7d2`・`7836f9c9`・`aa45073a`・`57a6010a`）と、ブランチ `fix/broadcast-improvements-d3`・`t3/isolate-spectator-render-load`・`claude/cleanup-20261213`・`claude/app1-g0` はすべて GitHub の master に含まれる。**現在のショートカット先と `dist/RaceSpectator/SOURCE_COMMIT.txt` の値は git からは分からないので KJPC で要確認。** 既知の失敗テストは [TODO.md の「既知の失敗」](TODO.md#既知の失敗テスト) に登録。〔KJPC 確認 2026-12-22: ショートカットは `dist\RaceSpectator\RaceSpectator.exe -SimAppVenueWalls`、確認時の配布版は `950e13a1`（その後 2026-12-23 に別セッションが `d55f487d` へ反映）。詳細は [KJPC-CHECK.md](docs/audit/2026-12-21/KJPC-CHECK.md)〕
 
+## Corvette ZR1・Camaro ZL1 1LE・GR86 外装再構築（2026-12-23、アプリ内確認中・デスクトップ版は未反映）
+
+- ブランチ `art/road-cayman-r8-gtr`。実車写真で校正した外形を `tools/road_sculpt/`（`<car>.py` が形、`export.py <car>` が書き出し）で作り、`RoadSculpt<Car>.inl` に圧縮して格納、`RoadSculpt.h` が展開する。`.inl` は生成物なので手で直さない。3台の旧外装コードと `RoadCamaroLampPress.inl`・`RoadZr1Diffuser.inl` は削除。表示のみの変更で Rust・当たり判定は無変更（`cargo test` 未実行）。
+- 寸法（全長/半幅、cm）: GR86 426.4/88.5（諸元 426.5）、Camaro 483.1/95.7（諸元 483.1/95.25）、ZR1 484.4/101.5（諸元 472.2/101.25、ウイングとスプリッター込みで約12 cm 長い）。GR86 は撮影車が車高を下げているため 2.8 cm 上げた（推定）。出典と校正は `docs/car-references/measurements/{zr1,camaro,gr86}/`。正式な寸法判定は未実施。
+- Shipping ビルド成功、ガレージ・運転席・レース画面を撮影（`target/r1*`、`target/r2*`、Git 管理外）。1巡目で見つけたホイールハウスの抜け、ZR1 の屋根の塗り分けのギザギザ、Camaro のリアバンパーの荒れた反射、GR86 室内の旧内装の破片を修正した。
+- 残り: GR86 側面の再撮影、ブレーキ点灯、修正後のレース画面、13台の見回し、起動時間。済んだらユーザーに報告し、反映するかを聞く。外装が未着手の市販車は Civic・DB11・MC20。
+
 ## 市販車13台の継ぎ目・ロゴ・灯火・スクリーンショット（2026-12-23、`7cb1ba7d`、デスクトップ版へ反映済み）
 
 - ブランチ `art/road-cayman-r8-gtr`。ユーザーの了承を得て master へ統合し、`dist/RaceSpectator` = `39a23a56` を反映（配布版でガレージ4台・Supra の尾灯・レース・F12 を確認）。その後、別セッションが会場更新を加えた `003f8227`（本変更を含む）へ更新。本変更前の版は `dist/RaceSpectator-rollback-fc3f147a-20261223-150850`。push は未実施。表示のみの変更で Rust は無変更（`cargo test` 未実行）。

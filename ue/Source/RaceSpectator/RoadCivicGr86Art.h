@@ -1559,7 +1559,8 @@ struct FCivicGr86Coach
                 const FVector Out=Skin(FMath::Lerp(24.,D.Cowl,T),Side*.885,.29+.682*H)-Side*Y*.81;
                 return FMath::Lerp(Inside,Out,T)+Side*Y*.8*4.*T*(1.-T);
             },DashSkin);
-            M.Patch(18,8,[&](int J,int K) {
+            // The sculpted GR86 brings its own pillar lining.
+            if(Civic) M.Patch(18,8,[&](int J,int K) {
                 const double H=J/17., U=FMath::Lerp(.948,1.,K/7.);
                 return Glazing(true,H,Side*U)-Side*Y*(.81+.33*FMath::Sin(H*UE_DOUBLE_PI*.5))-Z*.66;
             },DashLower);
@@ -1766,9 +1767,17 @@ struct FCivicGr86Coach
 
     int32 Build()
     {
-        Shell(); Canopy(); NosePanel(); TailPanel();
+        FSculptedShell Form;
+        if(Civic) { Shell(); Canopy(); NosePanel(); TailPanel(); }
+        else
+        {
+            if(!Form.Unpack(RoadSculptData::Gr86,Paint,M,Glass,Stop,Optics)) return INDEX_NONE;
+            PlatePos=RoadSculptData::Gr86.Plate;
+            CabinMirror(M,Glazing(true,.952,0.)-Z*2.4,8);
+        }
         const int32 CabinStart=M.P.Num();
         Cabin();
+        if(!Civic) Form.Tuck(M,CabinStart);
         return CabinStart;
     }
 };

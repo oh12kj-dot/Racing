@@ -1,5 +1,7 @@
 # 2024 Camaro ZL1 1LE: physical optical housing and signature
 
+> 2026-12-23: この部品は写真から起こした新しい外装（`tools/road_sculpt`、`RoadSculptCamaro.inl`）に置き換えた。以下は旧版の記録で、`tools/audit_camaro_optic_press.py` も削除した。
+
 Variant: unmodified 6MT VIN 1G1FJ1R69R0118333. See the same-car axial, oblique, and opposite-side original photographs in [previous fascia study](road-camaro-formed-fascia-r8.md). Source geometry only; no claim of a delivered application or complete vehicle match.
 
 The formed 1LE fascia still produced a smooth oval of steel with a brow climbing toward the grille, the opposite of the photographed opening. Native front at 1920×1080, measured inside the middle 60% of each top edge: both game lamps about −4.9° in outboard-to-inboard coordinates; photograph +3.6° (screen image y down). The production correction uses a 19-station trim perimeter and a separate 13-station integrated guide. The upper surface, return walls and cover share the same cut; the bright continuous ring is replaced with dark graphite. There is still one projector per housing and an inner reflector, no bumper DRL or duplicated projector.
