@@ -895,8 +895,9 @@ def gt3_top_ducts(exterior, nose, cowl, width):
             outline=[(x,sign*z) for x,z in RIDGE_BONNET]
             features.append(("bonnet_extractors",outline if sign>0 else outline[::-1],.078))
             for k in range(13):
-                x=1.203+.0397*k
-                slot=[(x-.007,sign*.785),(x+.007,sign*.785),(x-.036,sign*.955),(x-.050,sign*.955)]
+                x,z=1.206+.03875*k,.845-.00375*k
+                xo,zo=1.167+.0405*k,.948-.00233*k
+                slot=[(x-.007,sign*z),(x+.007,sign*z),(xo+.007,sign*zo),(xo-.007,sign*zo)]
                 features.append(("fender_vents",slot if sign>0 else slot[::-1],.039))
         return features
     if exterior=="crest":
@@ -1203,7 +1204,11 @@ def build_grid_body(spec, variant):
         return s_sill
 
     exhaust_x=front-(1.24*front if variant=="crest" else .54)
-    exhaust_s=(s_at_height(.338, exhaust_x),s_at_height(.201, exhaust_x))
+    low_pipe=coach is not None and exterior=="ridge"
+    if low_pipe:
+        exhaust_x=.777
+    exhaust_s=((s_at_height(.160,exhaust_x),)*2 if low_pipe else
+               (s_at_height(.338, exhaust_x),s_at_height(.201, exhaust_x)))
     side_ports={}
     if variant != "flare":
         for direction in ((-1,1) if variant=="crest" else (1,)):
@@ -1394,7 +1399,7 @@ def build_grid_body(spec, variant):
             else:
                 # The M4 duct grows upward aft of the front wheel and
                 # narrows around the single low outlet. No box-shaped bezel.
-                pts=exhaust_aperture(center,(.087,.052),0.,-.06)
+                pts=exhaust_aperture(center,(.112,.060) if low_pipe else (.087,.052),0.,-.06)
                 pts.extend([(x-.091,y+.091),(x-.124,y+.187),(x-.128,y+.235),
                             (x-.106,y+.264),(x-.052,y+.269),(x+.009,y+.252),
                             (x+.038,y+.216),(x+.052,y+.148)])
@@ -2154,7 +2159,10 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, body_
         for sign,(x,sa,sb) in side_ports.items():
             mid=body_point(x,*skin.uv((sa+sb)/2))
             p=(x,mid[1]-.004,mid[2]+(.004 if variant=="crest" else .012)*sign)
-            pipe(p,(0,0,sign),(.054 if variant=="crest" else .071,.031 if variant=="crest" else .041),.104)
+            size=(.054,.031) if variant=="crest" else (.071,.041)
+            if exterior=="ridge" and "ridge" in SIDE_SCOOPS:
+                p,size=(p[0],p[1],.978*sign),(.100,.0575)
+            pipe(p,(0,0,sign),size,.104)
 
     def rolled_port(axis, direction, plane, center, shape):
         # The narrow roll is nearly flush. The remaining width is genuinely
@@ -2294,7 +2302,10 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, body_
         def shell_ring(x,scale,shift=0.):
             if exterior=="ridge" and "ridge" in SIDE_SCOOPS:
                 ring=[pod_at(i/n) for i in range(n)]
-                return [real_to_blender(mx+x,my+shift+(b-my)*scale,side*(mz+(a-mz)*scale)) for a,b in ring]
+                # The pod narrows towards the car at its leading end.
+                f=min(1.,max(0.,x/bl+.10)/.60)
+                inward=.030*f*f*(3.-2.*f)
+                return [real_to_blender(mx+x,my+shift+(b-my)*scale,side*(mz-inward+(a-mz)*scale)) for a,b in ring]
             result=[]
             for i in range(n):
                 a=math.tau*i/n

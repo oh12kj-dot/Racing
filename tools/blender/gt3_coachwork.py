@@ -393,6 +393,17 @@ class Coachwork:
                 xr -= (.032 if self.name=="GT Ion" else .018)*wrap*smooth((.37-v)/.37)
                 r += wrap*(ramp-r)
         x += r*xr - f*xf
+        if self.name=="GT Ridge" and .45 < x < 1.95 and y > .71:
+            # The fender crown falls away outboard above the rear of the arch
+            # and dips ahead of the axle, as the louvre rows show.
+            a = abs(z)
+            rear = smooth((x-.45)/.60)*(1.-smooth((x-1.05)/.32))
+            axle = smooth((x-1.20)/.15)*smooth((1.62-x)/.15)
+            front = smooth((x-1.50)/.17)*smooth((1.95-x)/.25)
+            dy = (-.033*rear*smooth((a-.835)/.13) - .023*front
+                  + axle*(.007-.021*smooth((a-.86)/.17)))
+            # The arch lip itself keeps its measured height.
+            y += dy*smooth((y-.71)/.055)*smooth((a-.70)/.10)
         if self.name=="GT Ridge" and x < -1.68:
             # Behind the wheel the body draws in above a crease that falls
             # from the tip of the tail lamp to the bumper corner. The lamp
