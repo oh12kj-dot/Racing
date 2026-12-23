@@ -1186,9 +1186,9 @@ struct FNewCoach
         {
             // Inner edge keys into the black crossbar; the lens rises and
             // thickens at the shoulder before wrapping around the quarter.
-            LampRim={{34.8,66.7},{36.7,69.1},{46.3,70.8},{56.3,72.2},
-                {66.2,75.1},{75.4,76.2},{80.6,73.8},{82.0,70.3},
-                {81.2,65.3},{77.0,63.7},{67.0,63.8},{51.7,65.0},{40.,65.5}};
+            LampRim={{34.5,66.1},{36.4,70.7},{46.3,73.0},{56.3,75.2},
+                {66.2,78.3},{74.9,79.2},{80.3,76.1},{82.0,71.0},
+                {81.2,63.0},{77.0,60.9},{67.0,60.7},{51.7,62.9},{40.,64.2}};
         }
         else
         {
@@ -1350,7 +1350,7 @@ struct FNewCoach
                 return;
             }
         };
-        const double Top=Mid?.620:.623;
+        const double Top=Mid?.563:.623;
         const double Split=Mid?.35:.529;
         if(Mid)
         {

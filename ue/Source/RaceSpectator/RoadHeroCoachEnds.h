@@ -763,9 +763,9 @@ namespace HeroRoad
                     R((Centre-Radius)/85.,(Centre+Radius)/85.,{{EPort::TailRing,V-H,V+H,0.,2.}},Belt,1.);
                 };
                 R(.247,33.75/85.,{},Belt,1.);
-                Ring(42.1,8.35,77.15);
+                Ring(42.1,8.35,82.9);
                 R(50.45/85.,52.90/85.,{},Belt,1.);
-                Ring(63.4,10.5,78.64);
+                Ring(63.4,10.5,84.2);
                 R(73.9/85.,1.,{},Belt,1.);
                 // The compound rear quarter returns into the bumper skin
                 // under a narrow panel seam; not a cut across the actual ring.

@@ -245,14 +245,9 @@ namespace HeroRoad
                 X0+=Lip*(R8()?
                     1.04*Bell((V-.623)/.118)*Bell((A-.812)/.215)
                     -1.58*Bell((V-.312)/.218)*Bell((A-.733)/.19):
-                    1.47*Bell((V-.578)/.129)*Bell((A-.71)/.265)
-                    -2.85*Bell((V-.351)/.133)*Bell((A-.802)/.208));
+                    -.72*Ease((A-.39)/.61)*Ease((.71-V)/.65));
                 if(!R8())
                 {
-                    // Stamped crease above the outboard day-light recess;
-                    // the upper shoulder turns back into the bonnet lamp.
-                    X0+=Run*.58*Bell((V-.527-.107*(A-.65))/.074)*Ease((A-.45)/.31);
-                    Z0+=Run*1.07*Bell((V-.474)/.094)*Ease((A-.638)/.28);
                     // Once the leading shoulder has swept back, evaluate its
                     // crown in physical x, not compressed hood-parameter x.
                     const double High=Ease((A-.637)/.297)*Ease((Q-164.)/26.)*Ease((V-.615)/.361);
@@ -263,10 +258,9 @@ namespace HeroRoad
                     // Continue this lower-corner return into the SIDE, not
                     // just the fascia, to keep the wheel-side seam sealed.
                     const double Wrap=Ease((A-.768)/.232)*Ease((Q-177.)/(Front-177.));
-                    const double Low=Bell((V-.171)/.151),RunBand=Bell((V-.444)/.152);
-                    X0-=Wrap*(8.41*Low+13.88*RunBand);
-                    Y0+=FMath::Sign(U)*Wrap*(4.48*Low+6.28*RunBand);
-                    Z0+=Wrap*(-.92*Low+1.45*RunBand);
+                    const double Return=1.-Ease((V-.14)/.66);
+                    X0-=Wrap*(3.8+6.2*Return);
+                    Y0+=FMath::Sign(U)*Wrap*(1.7+2.9*Return);
                 }
             }
             if(!FrontEnd && Distance<41.) {
@@ -346,6 +340,15 @@ namespace HeroRoad
                 Formed.Y*=1.-EndBlend*(.021+.031*Crown+.026*FloorBlend);
                 Formed.X+=(FrontEnd?-1.:1.)*ReturnBlend*(R8()?3.8:5.1);
                 Formed.Z-=ReturnBlend*(R8()?3.7:3.3)*Crown;
+                // The apparent 90-degree edge came from the high, wide
+                // side sections showing behind the nominal end face. Roll
+                // those sections by physical height, including at the axle.
+                const double ShoulderRise=R8()?Ease((Formed.Z-66.)/20.):Ease((Formed.Z-81.)/22.);
+                const double ShoulderWidth=Ease((FMath::Abs(Formed.Y)-72.)/25.);
+                const double Quarter=R8()?1.:Ease((-Q-88.)/52.);
+                Formed.Y-=FMath::Sign(U)*ShoulderRise*ShoulderWidth*Quarter*(R8()?11.8:12.5);
+                if(!R8())
+                    Formed.Z-=2.7*Run*Ease((V-.90)/.10);
             }
             return Formed;
         }
