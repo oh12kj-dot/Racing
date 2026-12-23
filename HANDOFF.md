@@ -6,15 +6,14 @@
 
 # HANDOFF.md — 現在状態
 
-## コースを賑やかにする改修（第1〜3段、2026-12-21、ブランチ `venue-liveliness-impl-2026-12-21`、下書き PR、未ビルド）
-- KJ の依頼でクラウドの Claude が [docs/venue/REBUILD-PROMPT-VENUE.md](docs/venue/REBUILD-PROMPT-VENUE.md) を実行。上の観客の土手（#68）の上に積んだ。架空スポンサー 10 社の看板とタイヤカバー、壁際の立ち見約 1,800 人と 1 コーナーテラスの着席、駐車場・テント、はためく旗 52 本、ランオフの走行跡、場内アナウンスの作り直し（別の声、場面ごとに 4〜5 通りの言い回し）。描画と音だけ。
-- 記録・スイッチ・KJPC での確認手順は [docs/venue/notes.md](docs/venue/notes.md)。配置の検査 `python -I tools/check_trackside_crowd.py`（`--fill`）、略図 `tools/diagnostics/venue_liveliness/preview.py`。
-- 未確認: UE ビルド、見た目、フレーム時間、場内アナウンスの音（バンクは `render_venue_pa.py` で KJPC で作る）。スポンサー名は KJ の確認待ち。配布はしていない。
-
-## 観客の土手（ヘアピン・高速スウィーパー、2026-12-20、ブランチ `feat/spectator-banks`、下書き PR、未ビルド）
-- ユーザー指示「コースが寂しい」「実際のコース、およびコース周辺と同等に（実在と全く同じではなく同等に）」。青山リングの形は変えず、中継が最も映すヘアピン（21.6 %）とスウィーパー（31.3 %）の外側に、芝の盛り土・観客 1640 人（動く 440・動かない 1200）・テント・旗・柵・歓声を追加。描画と音だけ。契約・比較・残り案・確認手順は [docs/spectator-banks.md](docs/spectator-banks.md)。
-- A/B は `-SimAppNoSpectatorBanks`。検査 `py -I tools/check_spectator_banks.py`（固定リグの視線を遮らない: 0 件）、略図 `tools/diagnostics/spectator_banks/preview.py`。
-- 未確認: UE ビルド、見た目、フレーム時間（動く観客の頂点が約 7 割増）、音。master 統合と配布はユーザー確認待ち。
+## コースを賑やかにする改修と観客の土手（2026-12-23、ブランチ `venue-liveliness-2-20261221`、KJ の指示で配布版へ反映）
+- 内容: 観客の土手（#68、[docs/spectator-banks.md](docs/spectator-banks.md)）と #75（架空スポンサー 10 社、壁際の立ち見・テラス、駐車場・テント、旗、ランオフの走行跡、場内アナウンス）。記録・スイッチは [docs/venue/notes.md](docs/venue/notes.md)。描画と音だけ。
+- **性能は不合格のまま反映**（KJ: 性能改善は別セッションでまとめて行う）。合格基準は改修を全部切った状態から GPU・game の p95 増加が各 0.5 ms 以内。修正前の実測（1080p、各1回）: GPU +2.36 ms、game +4.20 ms、p50 fps 約 53→49。
+- 入れた対策（効果は未測定）: 観客の姿勢を 20 Hz の格子で更新（`bce27e1f`、`-SimAppNoCrowdThrottle`）、スタンド・テラス・土手の観客を 60 m 区画に分けて映る時だけ更新（`b0f7cfa0`、`-SimAppNoCrowdSplit`）。分割あり・なしの画像は一致。
+- 性能の引き継ぎ: game の原因は観客の姿勢計算（`-SimAppFreezeCrowd` で p50 11.1→7.8 ms、エディタ版）。GPU は未解明（影・VSM・観客のレイトレーシングは否定。固定場面の土手の差は約 0.6 ms、梱包版の通し走行は +1.7 ms）。20 Hz 更新だけでは p95 は下がらない見込み。同じ PC で別のアプリが動くと測定は無効になる。測定 CSV と待機つき測定スクリプトは作業ツリー `tilapia` の `target/venue/perf*/`（git 管理外）。
+- **場内アナウンスも不完全**: 5周でスタート・残り周回・ファイナルラップが出ない（首位交代・上位3台・お礼は出る）。スタートは実況と重なって 6 秒の期限切れ、他は原因未特定。音の聞き比べ、8周、24台完走、記録との照合、旗の一時停止・シーク、`-SimAppSightReport` は未確認。スポンサー名は KJ の確認待ち。
+- ビルド条件: 音声バンクは `build/venue-pa`（`render_venue_pa.py` で生成、git 管理外）。`build/release-trunk/build/venue-pa` にも置いた。無いと旧 2 文の PA になる。
+- 残り: 第0段の未確認と性能、第1〜3段（木の揺れ・雲・地面・奥の景色・PA 字幕）は KJ の指示待ち。先に設計契約 `docs/venue/design-contract-2.md` を作り、KJ の確認を取る。
 
 ## 市販車の電子速度リミッター追加（2026-12-20、ブランチ `oh12kj-dot/audit-production-car-specs`）
 - 設計ゲート承認（条件付き、独立サブエージェントによる審査。実Opusはこの環境では利用不可）範囲で実装: `EngineParams.speed_limiter_mps: Option<f64>`（serde default、schema_version据置き）を追加し、パワートレインで前進速度リミッター到達時にトルクカット（解除は -2km/h ヒステリシス）、`sim-line` の `PerformanceEnvelope.v_max` を同値クランプ。値を入れたのは実車に電子リミッターがある5車種のみ: Supra/Z/Mustang 69.29m/s（155mph）、M2 69.44m/s（250km/h、M Driver's Packageなし）、GR86 62.58m/s（140mph）。残り8車種とGT3/Formulaは `None` で従来どおり。
