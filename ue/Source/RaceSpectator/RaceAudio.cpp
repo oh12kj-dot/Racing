@@ -1,5 +1,6 @@
 #include "RaceAudio.h"
 #include "VenueSpectatorBanks.h"
+#include "RaceSpectator.h"
 #include "Misc/ScopeExit.h"
 #include "RoadSportRoster.h"
 #include "RaceRoster.h"
@@ -251,7 +252,6 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
     VenuePA.Load(Assets/TEXT("Audio/PA"),[this](const FString& File,TArray<float>& Out) { LoadMono(File,Out); });
     VenuePA.Configure(RaceSeed,0);
     LoadSettings();
-    FParse::Value(FCommandLine::Get(),TEXT("SimAppVoiceCastReport="),VoiceReportPath);
     bReferenceCabinContacts=FParse::Param(FCommandLine::Get(),TEXT("SimAppAudioReferenceCabinContacts"));
     CabinKerbCount[0]=CabinKerbCount[1]=CabinBrakeScrubBlocks=0;
     LoadVoiceCast(Assets,RaceSeed);
@@ -448,10 +448,20 @@ float FRaceAudio::BarrierWeight(const FVector& Ear,const FVector& Source) const
 void FRaceAudio::LoadMono(const FString& File,TArray<float>& Out)
 {
     TArray<uint8> Bytes;
-    if(!FFileHelper::LoadFileToArray(Bytes,*File) || Bytes.Num()>Rate*10*2+4096) return;
+    if(!FFileHelper::LoadFileToArray(Bytes,*File)) return;
+    // A file that is there but cannot be used is reported (it was dropped without a word before).
+    if(Bytes.Num()>Rate*10*2+4096)
+    {
+        UE_LOG(LogRaceSpectator,Warning,TEXT("SIMAPP audio skipped %s: %d bytes, longer than 10 s of 48 kHz 16-bit mono"),*File,Bytes.Num());
+        return;
+    }
     FWaveModInfo W;
     if(!W.ReadWaveInfo(Bytes.GetData(),Bytes.Num()) || *W.pChannels!=1 ||
-        *W.pBitsPerSample!=16 || *W.pSamplesPerSec!=Rate) return;
+        *W.pBitsPerSample!=16 || *W.pSamplesPerSec!=Rate)
+    {
+        UE_LOG(LogRaceSpectator,Warning,TEXT("SIMAPP audio skipped %s: not a 48 kHz 16-bit mono WAV"),*File);
+        return;
+    }
     const auto* Data=reinterpret_cast<const int16*>(W.SampleDataStart);
     Out.Reserve(W.SampleDataSize/2);
     for(uint32 I=0;I<W.SampleDataSize/2;++I) Out.Add(Data[I]/32768.f);
@@ -1373,8 +1383,7 @@ namespace
         return X^(X>>31);
     }
 
-    // Idea 6: slot of a spoken number. P1-P24, then 0.2-2.9 s in tenths, then 3-9 whole seconds.
-    int32 PositionSlot(uint32 Position) { return Position>=1 && Position<=24 ? int32(Position)-1 : INDEX_NONE; }
+    // Idea 6: slot of a spoken number. P1-P24 (FRaceAudio::CastPositionSlot), then 0.2-2.9 s in tenths, then 3-9 whole seconds.
     int32 GapSlot(double Seconds)
     {
         if(!FMath::IsFinite(Seconds) || Seconds<.15 || Seconds>=9.5) return INDEX_NONE;
@@ -1428,19 +1437,14 @@ int32 FRaceAudio::CrewFor(int32 Cue) const
 int64 FRaceAudio::FillSpacing() const { return int64(RacePhase==EPhase::Closing ? 16 : RacePhase==EPhase::Early ? 28 : 24)*SimFrameHz; }
 int64 FRaceAudio::HotSpacing() const { return int64(RacePhase==EPhase::Closing ? 12 : 20)*SimFrameHz; }
 
-namespace
-{
-    // Nation codes in the order of NATIONS in render_race_speech.py (cast slots 170-185).
-    const TCHAR* const CastNationCodes[]={TEXT("JPN"),TEXT("USA"),TEXT("DEU"),TEXT("FRA"),TEXT("ITA"),TEXT("ESP"),TEXT("NOR"),TEXT("SWE"),
-        TEXT("DNK"),TEXT("FIN"),TEXT("NLD"),TEXT("POL"),TEXT("POR"),TEXT("KOR"),TEXT("IND"),TEXT("IRL")};
-}
+// Nation codes of cast slots 170-185: DriverBios::NationOrder (the order of NATIONS in render_race_speech.py).
 
 int32 FRaceAudio::CastNationSlot(int32 Car)
 {
     const RaceRoster::FEntry* E=RaceRoster::Find(Car);
     if(!E || !E->Nation) return INDEX_NONE;
-    for(int32 N=0;N<int32(UE_ARRAY_COUNT(CastNationCodes));++N)
-        if(FCString::Strcmp(E->Nation->Code,CastNationCodes[N])==0) return CastFirstNation+N;
+    for(int32 N=0;N<int32(UE_ARRAY_COUNT(DriverBios::NationOrder));++N)
+        if(FCString::Strcmp(E->Nation->Code,DriverBios::NationOrder[N])==0) return CastFirstNation+N;
     return INDEX_NONE;
 }
 
@@ -1467,7 +1471,7 @@ FString FRaceAudio::CastSlotName(int32 Slot)
     if(Slot<CastFirstLapSecond) return FString::Printf(TEXT("lm%d"),Slot-CastFirstLapMinute+1);
     if(Slot<CastFirstLapTenth) return FString::Printf(TEXT("ls%02d"),Slot-CastFirstLapSecond);
     if(Slot<CastFirstNation) return FString::Printf(TEXT("lt%d"),Slot-CastFirstLapTenth);
-    if(Slot<CastFirstTeam) return FString(TEXT("n"))+FString(CastNationCodes[Slot-CastFirstNation]).ToLower();
+    if(Slot<CastFirstTeam) return FString(TEXT("n"))+FString(DriverBios::NationOrder[Slot-CastFirstNation]).ToLower();
     if(Slot<CastFirstTurnIn) return FString::Printf(TEXT("k%d"),Slot-CastFirstTeam+1);
     if(Slot<CastFirstTurnOut) return FString::Printf(TEXT("ti%d"),Slot-CastFirstTurnIn+1);
     if(Slot<CastSideInside) return FString::Printf(TEXT("to%d"),Slot-CastFirstTurnOut+1);
@@ -1528,10 +1532,9 @@ void FRaceAudio::LoadVoiceCast(const FString& Assets,uint64 RaceSeed)
     int32 Perm[MaxCars];
     for(int32 I=0;I<MaxCars;++I) {Perm[I]=I; RadioMask[I]=0; RadioCrew[I]=uint8(RaceRoster::RadioCrewOf(I));}
     static_assert(RaceRoster::RadioCrews==CrewSets);
-    // Fictional roster metadata for numbered entrant slots. 1-based stable
-    // registered IDs; no driver names or visual attributes are inspected.
-    constexpr int32 WomenDrivers[]={3,8,13,19,23};
-    for(int32 Number:WomenDrivers) RadioMask[Number-1]|=2;
+    // Fictional roster metadata for numbered entrant slots (1-based car numbers 3, 8, 13, 19, 23,
+    // kept in RaceRoster::DriverVoiceFemale); no driver names or visual attributes are inspected.
+    for(int32 I=0;I<MaxCars;++I) if(RaceRoster::DriverVoiceFemale(I)) RadioMask[I]|=2;
     constexpr int32 WomenEngineers=4;
     for(int32 I=0;I<WomenEngineers;++I)
     {
@@ -4002,7 +4005,7 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
             if(HeardPosition==0 || SinceGreen<20*SimFrameHz) HeardPosition=CandidatePosition;
             else if(CandidatePosition!=HeardPosition && I-PositionSince>=5*SimFrameHz)
             {
-                if(PlayNumber(ECall::RadioNumPosition,PositionSlot(uint32(CandidatePosition)),I,Cabin,25)
+                if(PlayNumber(ECall::RadioNumPosition,CastPositionSlot(uint32(CandidatePosition)),I,Cabin,25)
                     || I-PositionSince>=15*SimFrameHz) HeardPosition=CandidatePosition;
             }
         }

@@ -1217,10 +1217,13 @@ mod tests {
         assert!(axis == 1 || axis == 3, "lateral axis, got {axis}");
         assert!(!halves_overlap(&beside, &lead));
         assert_eq!(contact_kind(false, false, axis), ContactKind::Side);
-        // Offset by half a car length and a little sideways: the follower's front half
-        // still does not reach the lead's rear half when it is beside, not behind.
-        let beside_late = car(10.0, 1.9, Vec2::X);
-        assert!(!halves_overlap(&beside_late, &lead));
+        // Offset by half a car length forward, still overlapping beside: the bodies touch,
+        // but the follower's front half is clear of the lead's rear half (beside, not
+        // behind). (Half a length *behind* with this 0.1 m lateral overlap would put the
+        // front half on the rear half, so that offset is not a beside case.)
+        let beside_ahead = car(10.0 + 2.3, 1.9, Vec2::X);
+        assert!(sat_min(&beside_ahead, &lead).is_some());
+        assert!(!halves_overlap(&beside_ahead, &lead));
     }
 
     #[test]

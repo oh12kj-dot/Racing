@@ -204,7 +204,11 @@ namespace HeroRoad
             const double Corner=Ease((FMath::Abs(Q)-F.Axle-41.)/18.);
             const FPress Die=R8()?FPress{17.8,12.8,.137,.131,.195}:
                                       FrontEnd?FPress{17.2,16.4,.152,.132,.169}:FPress{17.2,10.4,.081,.091,.165};
-            RollEdge(Reach,Die,.077*Corner,Q,U,V);
+            // The R8 nose already has a swept plan profile and a physical
+            // shoulder roll. A second parametric corner roll moves the
+            // fitted stations and doubles the bend above the outer lamp.
+            if(!R8()||!FrontEnd)
+                RollEdge(Reach,Die,.077*Corner,Q,U,V);
             const double A=FMath::Abs(U);
             const FStation S=Station(Q);
             const double Lip=Ease(1.-(Reach-FMath::Abs(Q))/(FrontEnd?P.FrontRoll:P.RearRoll));
@@ -225,9 +229,8 @@ namespace HeroRoad
                 const double Edge=Ease((Q-BayFront)/19.)*Ease((Front-Q)/17.);
                 const double Blade=Ease((Q-BayFront)/(Front-BayFront));
                 const double Power=R8()?.745-.211*Blade:.65-.227*Blade;
-                Offset=Edge*((R8()?-.77:-.68)*Bell((A-Power)/.108)
-                    +(R8()?1.54:1.85)*Bell((A-.828)/.157)+
-                    (R8()?.37:1.05)*Bell(A/.369));
+                Offset=R8()?Edge*.37*Bell(A/.369):
+                    Edge*(-.68*Bell((A-Power)/.108)+1.85*Bell((A-.828)/.157)+1.05*Bell(A/.369));
                 if(!R8()) Offset-=.51*Bell((A-.414-.0011*(Q-160.))/.082)*Bell((Q-167.)/18.6);
             }
             const double Crest=C+Offset*Ease((1.-A)*7.1);
@@ -240,19 +243,12 @@ namespace HeroRoad
                 // Outboard headlight tips chase the arch, the middle plane
                 // turns under the hood edge. Compression ends before the hub.
                 const double Wing=Ease((A-(R8()?.335:.374))/(R8()?.568:.512));
-                Z0+=Run*V*((R8()?3.41:8.86)*Wing-(R8()?1.46:1.02)*(1.-Wing));
+                Z0+=Run*V*(R8()?FMath::Lerp(-1.46,1.12,Wing):FMath::Lerp(-1.02,8.86,Wing));
                 Y0-=U*Run*Ease((A-.64)/.36)*(R8()?2.71:3.53)*Ease((.627-V)/.607);
-                X0+=Lip*(R8()?
-                    1.04*Bell((V-.623)/.118)*Bell((A-.812)/.215)
-                    -1.58*Bell((V-.312)/.218)*Bell((A-.733)/.19):
-                    1.47*Bell((V-.578)/.129)*Bell((A-.71)/.265)
-                    -2.85*Bell((V-.351)/.133)*Bell((A-.802)/.208));
+                if(!R8())
+                    X0-=Lip*.72*Ease((A-.39)/.61)*Ease((.71-V)/.65);
                 if(!R8())
                 {
-                    // Stamped crease above the outboard day-light recess;
-                    // the upper shoulder turns back into the bonnet lamp.
-                    X0+=Run*.58*Bell((V-.527-.107*(A-.65))/.074)*Ease((A-.45)/.31);
-                    Z0+=Run*1.07*Bell((V-.474)/.094)*Ease((A-.638)/.28);
                     // Once the leading shoulder has swept back, evaluate its
                     // crown in physical x, not compressed hood-parameter x.
                     const double High=Ease((A-.637)/.297)*Ease((Q-164.)/26.)*Ease((V-.615)/.361);
@@ -263,10 +259,9 @@ namespace HeroRoad
                     // Continue this lower-corner return into the SIDE, not
                     // just the fascia, to keep the wheel-side seam sealed.
                     const double Wrap=Ease((A-.768)/.232)*Ease((Q-177.)/(Front-177.));
-                    const double Low=Bell((V-.171)/.151),RunBand=Bell((V-.444)/.152);
-                    X0-=Wrap*(8.41*Low+13.88*RunBand);
-                    Y0+=FMath::Sign(U)*Wrap*(4.48*Low+6.28*RunBand);
-                    Z0+=Wrap*(-.92*Low+1.45*RunBand);
+                    const double Return=1.-Ease((V-.14)/.66);
+                    X0-=Wrap*(3.8+6.2*Return);
+                    Y0+=FMath::Sign(U)*Wrap*(1.7+2.9*Return);
                 }
             }
             if(!FrontEnd && Distance<41.) {
@@ -303,26 +298,28 @@ namespace HeroRoad
             }
             if(UseMeasure&&R8()&&FrontEnd)
             {
-                // R8 engineering side/plan views place the outer headlamp
-                // and cooler roughly 20 cm behind the original model.
-                // Compress the final longitudinal run with a monotone
-                // map, fixed tangent at the wheel envelope and exact
-                // junction to the reshaped end. That corrects the whole
-                // side/upper crease rather than sinking the lamp alone.
+                // Use the longitudinal fit in the centre of the nose.
+                // At the outer wing the fit's short fixed-to-end span folds
+                // the reflection above the lamp. Sweep that entire section
+                // continuously from the axle instead.
+                const double WingBlend=Ease((A-.45)/.44);
+                const double Sweep=Ease((Q-F.Axle)/(Front-F.Axle));
+                const double WingX=X0-8.4*Sweep;
                 const double Fixed=F.Axle+F.FrontRadius+5.65;
-                if(X0>Fixed && Q>Fixed)
+                double CentreX=X0;
+                if(WingBlend<1. && X0>Fixed && Q>Fixed)
                 {
                     const double OldEnd=Surface(Front,U,V,false).X;
                     if(OldEnd>Fixed+.05)
                     {
-                        const double NewEnd=R8Measured::ReturnFloor(OldEnd+R8Measured::Retreat(A,V),Fixed+7.3,6.6);
+                        const double NewEnd=R8Measured::ReturnFloor(
+                            OldEnd+R8Measured::Retreat(A,V),Fixed+7.3,6.6);
                         const double Range=OldEnd-Fixed;
                         const double T=Sat((X0-Fixed)/Range);
-                        X0=Fixed+(X0-Fixed)/(1.+T*(Range/(NewEnd-Fixed)-1.));
-                        const double Spread=FMath::Abs(Y0)+R8Measured::SideLift(A,V)*Ease(T);
-                        Y0=-FMath::Sign(U)*R8Measured::ReturnFloor(-Spread,-96.95,1.2);
+                        CentreX=Fixed+(X0-Fixed)/(1.+T*(Range/(NewEnd-Fixed)-1.));
                     }
                 }
+                X0=FMath::Lerp(CentreX,WingX,WingBlend);
             }
             const auto& Fit=BodyBuck::GlassFit[R8()?5:6];
             FVector Formed=(FrontEnd?Fit.Front:Fit.Rear).Dress({X0,Y0,Z0},
@@ -331,6 +328,38 @@ namespace HeroRoad
             {
                 Formed.X+=FrameDraw;
                 Formed.Z-=R8Measured::CowlDrop(Formed.X)*Ease((V-.56)/.40);
+            }
+            // Roll the visible corners inward behind the full-width arches.
+            // Face, side, seams and recessed optics all use this same surface.
+            if(R8()||!FrontEnd)
+            {
+                const double EndBlend=Ease((FMath::Abs(Q)-F.Axle-42.)/(FrontEnd?45.:47.));
+                const double ReturnBlend=Sq(Sq(A))*EndBlend;
+                const double Crown=Ease((V-.52)/.48);
+                const double FloorBlend=1.-Ease(V/.46);
+                // A width scale preserves the ordering of the cross-section
+                // samples. Subtracting width at the outer columns bunched
+                // the front wing and produced a second reflection ridge.
+                Formed.Y*=1.-EndBlend*(.021+.031*Crown+.026*FloorBlend);
+                Formed.X+=(FrontEnd?-1.:1.)*ReturnBlend*(R8()?3.8:5.1);
+                Formed.Z-=ReturnBlend*(R8()?3.7:3.3)*Crown;
+                // The apparent 90-degree edge came from the high, wide
+                // side sections showing behind the nominal end face. Roll
+                // those sections by physical height, including at the axle.
+                const double ShoulderRise=R8()&&FrontEnd?Ease((Formed.Z-58.)/32.):
+                    R8()?Ease((Formed.Z-66.)/20.):Ease((Formed.Z-81.)/22.);
+                const double ShoulderWidth=R8()&&FrontEnd?Ease((FMath::Abs(Formed.Y)-63.)/35.):
+                    Ease((FMath::Abs(Formed.Y)-72.)/25.);
+                const double Quarter=R8()?1.:Ease((-Q-88.)/52.);
+                Formed.Y-=FMath::Sign(U)*ShoulderRise*ShoulderWidth*Quarter*(R8()?11.8:12.5);
+                if(!R8())
+                {
+                    Formed.Z-=2.7*Run*Ease((V-.90)/.10);
+                    // Raise the complete tail-lamp land. The same surface
+                    // drives the openings, lenses and brake emitters.
+                    const double LampLand=Ease((V-.61)/.16)*Ease((A-.25)/.16);
+                    Formed.Z+=Run*LampLand*(4.0+1.4*Ease((A-.50)/.28));
+                }
             }
             return Formed;
         }
@@ -601,7 +630,25 @@ namespace HeroRoad
                 };
                 M.Patch(6,51,[&](int J,int K) {
                     return Sill((Sign>0.?50-K:K)/50.,J/5.);
-                },R8()?Satin:Carbon);
+                },Carbon);
+                if(R8())
+                {
+                    // Satin insert begins under the door's trailing edge
+                    // and follows the short rocker ahead of the rear tyre.
+                    M.Patch(4,31,[&](int J,int K){
+                        const double U=(Sign>0.?30-K:K)/30.;
+                        const double T=FMath::Lerp(.02,.39,U);
+                        const double V=.23+J*(.016+.022*Ease(U/.09)*Ease((1.-U)/.16));
+                        return Sill(T,V)+Y*(.093*Sign);
+                    },Satin);
+                }
+                else
+                {
+                    M.Patch(3,81,[&](int J,int K){
+                        const double T=(Sign>0.?80-K:K)/80.;
+                        return Sill(T,.176+.040*J)+Y*(.086*Sign);
+                    },FColor(174,20,34,87));
+                }
                 // Lay the shut over the *same* contoured door; a series of
                 // straight chords with the leading end buried broke into dots.
                 const auto Door=[&](double Q0,double Q1,double V0,double V1){

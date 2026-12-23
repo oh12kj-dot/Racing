@@ -313,6 +313,12 @@ private:
 	double CmdSecondsValue = 0.0;
 	FString CmdRaceReportPath;
 	FString CmdGT3ReportPath;
+	// Read per frame by TickStartMenu, TickDrive and Tick; cached here with the others.
+	bool bCmdGarageMenuTest = false;
+	bool bCmdDriveInput = false;
+	FString CmdDriveInput;
+	bool bCmdDriveLog = false;
+	bool bCmdRenderOffscreen = false;
 	double PrerollSeconds = 10.0;
 	// Race seed. Unless -SimAppSeed=N is given (reproducible runs, the scripted checks), BeginPlay
 	// picks a new random seed so every launch is a different race (user 2026-12-09).
@@ -475,6 +481,7 @@ private:
     void ShowLoading(const TCHAR* Subtitle);
     void HideLoading();
     void GarageBegin();
+    double GarageRestSeconds(int64 Published) const;
     void GarageStep(int32 Delta);
     void GarageCyclePaint();
     TMap<int32, int32> GaragePaintChoices;

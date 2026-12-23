@@ -1,0 +1,1068 @@
+path,lines,kind,stage,status,read_ranges,note
+.claude/launch.json,11,json,8,読了,1-11,A8-8-09
+.github/workflows/ci.yml,66,yml,7,読了,1-66,sim-ffi/sim-wasm の CI 範囲の確認のみ
+.gitignore,33,gitignore,8,読了,1-33,重複・不足を指摘 A8-8-10
+ARCHITECTURE.md,474,md,8,読了,1-160;160-330;330-474,
+CLAUDE.md,133,md,8,読了,1-133,参照（tools/clean_workspaces.py check
+Cargo.lock,633,lock,1,構造のみ,1-633,71パッケージ。重複は syn(2.0.119/3.0.5) と winnow(0.7.15/1.0.4) のみ。libm =0.2.16 固定
+Cargo.toml,20,toml,1,読了,1-20,
+DECISIONS.md,783,md,8,読了,1-200;200-420;420-620;620-783,ADR-0007 節のみ（観点の基準として参照）
+HANDOFF.md,367,md,8,読了,1-130;130-253;254-300;301-367,長い行を含め全行読了
+PLAN.md,263,md,8,読了,1-263,
+PROJECT.md,193,md,8,読了,1-193,
+TESTING.md,155,md,8,読了,1-155,
+TODO.md,62,md,8,読了,1-62,
+assets/audio/engine-texture-0.wav,,wav,8,対象外,,画像・音声
+assets/audio/engine-texture-1.wav,,wav,8,対象外,,画像・音声
+assets/audio/engine-texture-2.wav,,wav,8,対象外,,画像・音声
+assets/audio/engine-texture-credits.txt,8,txt,8,読了,1-8,
+assets/tracks/README.md,170,md,8,読了,1-170,
+assets/tracks/aoyama_ring.cameras.json,163,json,8,構造のみ,,JSON データ。トップレベルのキー・source/generator・件数を確認（frames は A8-8-11）
+assets/tracks/aoyama_ring.frames.json,8625,json,8,構造のみ,,JSON データ。トップレベルのキー・source/generator・件数を確認（frames は A8-8-11）
+assets/tracks/aoyama_ring.pit.json,22,json,8,構造のみ,,JSON データ。トップレベルのキー・source/generator・件数を確認（frames は A8-8-11）
+assets/tracks/aoyama_ring.track.json,4735,json,8,構造のみ,,JSON データ。トップレベルのキー・source/generator・件数を確認（frames は A8-8-11）
+assets/tracks/aoyama_ring.venue.json,266,json,8,構造のみ,,JSON データ。トップレベルのキー・source/generator・件数を確認（frames は A8-8-11）
+assets/tyres/gt_rain.tyre.json,21,json,8,読了,1-21,数値データ（キーと値を目視）
+assets/tyres/gt_slick_medium.tyre.json,22,json,8,読了,1-22,数値データ（キーと値を目視）
+assets/tyres/road_summer.tyre.json,21,json,8,読了,1-21,数値データ（キーと値を目視）
+assets/vehicles/README.md,24,md,8,読了,1-24,
+assets/vehicles/formula_x.spec.json,46,json,8,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/gt3_crest.spec.json,154,json,8,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/gt3_flare.spec.json,158,json,8,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/gt3_ion.spec.json,154,json,8,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/gt3_mesa.spec.json,154,json,8,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/gt3_ridge.spec.json,158,json,8,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/gt_bop_corner.spec.json,147,json,8,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/gt_bop_light.spec.json,147,json,8,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/gt_bop_straight.spec.json,147,json,8,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/gt_proto_a.spec.json,75,json,8,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/gt_proto_b.spec.json,75,json,8,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/gt_proto_c.spec.json,75,json,8,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/gt_proto_d.spec.json,75,json,8,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/road_718.spec.json,119,json,8,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/road_camaro_zl1.spec.json,119,json,8,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/road_db11.spec.json,121,json,8,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/road_fl5.spec.json,115,json,8,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/road_gr86.spec.json,112,json,8,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/road_gtr.spec.json,120,json,8,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/road_m2.spec.json,116,json,8,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/road_mc20.spec.json,121,json,8,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/road_mustang.spec.json,116,json,8,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/road_r8.spec.json,121,json,8,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/road_supra.spec.json,118,json,8,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/road_z.spec.json,116,json,8,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/road_zr1.spec.json,125,json,8,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+clippy.toml,43,toml,1,読了,1-43,
+crates/sim-core/Cargo.toml,36,toml,3,読了,1-36,
+crates/sim-core/examples/dump_line_t.rs,33,rs,3,読了,1-33,
+crates/sim-core/examples/gt3_held_pass.rs,348,rs,3,読了,1-348,
+crates/sim-core/src/baked_dive_limits.rs,210,rs,3,読了,1-210,LIMITS のデータ行は構造のみ確認
+crates/sim-core/src/baked_lines.rs,45,rs,3,読了,1-45,生成データ（数値は検算せず構造のみ確認）
+crates/sim-core/src/consumables.rs,153,rs,3,読了,1-153,
+crates/sim-core/src/contact.rs,408,rs,3,読了,1-408,
+crates/sim-core/src/engagement.rs,55,rs,3,読了,1-55,
+crates/sim-core/src/ground.rs,141,rs,3,読了,1-141,
+crates/sim-core/src/lib.rs,66,rs,3,読了,1-66,
+crates/sim-core/src/pool.rs,356,rs,3,読了,1-356,unsafe とメモリ順序を精読
+crates/sim-core/src/prof.rs,94,rs,3,読了,1-94,
+crates/sim-core/src/racing_line.rs,251,rs,3,読了,1-251,A1-1-12 の根拠確認のみ（段階3の担当）
+crates/sim-core/src/rng.rs,21,rs,3,読了,1-21,
+crates/sim-core/src/variants.rs,199,rs,3,読了,1-199,
+crates/sim-core/src/venue_wall.rs,437,rs,3,読了,1-230;230-437,
+crates/sim-core/src/wake.rs,270,rs,3,読了,1-270,
+crates/sim-core/src/world.rs,2319,rs,3,読了,1-250;250-560;560-900;900-1250;1250-1600;1600-1900;1900-2140;2140-2319,Vehicle の作り直し箇所の確認のみ（段階3の担当）
+crates/sim-core/tests/bake_dive_limits.rs,297,rs,3,読了,1-297,同上
+crates/sim-core/tests/bake_lines.rs,471,rs,3,読了,1-471,ソースを書き換える焼き込み道具（BAKE_WRITE=1 時のみ）
+crates/sim-core/tests/blue_flag_b2/baseline.rs,223,rs,3,読了,1-223,fold_trace/trace_text/PipedFnv（全ダイジェストの土台）
+crates/sim-core/tests/blue_flag_b2/mod.rs,7,rs,3,読了,1-7,
+crates/sim-core/tests/blue_flag_b2/spec.rs,359,rs,3,読了,1-359,FIXTURES(v1)は未使用。型だけ v13 が使う
+crates/sim-core/tests/blue_flag_b2/spec_v13.rs,564,rs,3,読了,1-200;200-564,fixture 11 のダイジェストは 10 回以上再凍結
+crates/sim-core/tests/blue_flag_b2/wiring.rs,115,rs,3,読了,1-115,
+crates/sim-core/tests/blue_flag_b2_fixtures_v13.rs,2024,rs,3,読了,1-330;330-800;800-1400;1400-2024,fixture_08 のみ ignore(理由あり、4回失敗)。Obb/sat_depth/finite_car/limit_clearance は写し
+crates/sim-core/tests/blue_flag_stage_c/identity.rs,386,rs,3,読了,1-386,varied_models の写し。hash照合関数は未使用
+crates/sim-core/tests/blue_flag_stage_c/mod.rs,6,rs,3,読了,1-6,
+crates/sim-core/tests/blue_flag_stage_c/runner.rs,1014,rs,3,読了,1-420;420-1014,呼び出し元なし(死にコード)
+crates/sim-core/tests/blue_flag_stage_c/wiring.rs,91,rs,3,読了,1-91,session lib.rs:328-395 の StageCWiring と同一(panic処理のみ違う)
+crates/sim-core/tests/blue_flag_traffic_snapshot.rs,138,rs,3,読了,1-138,
+crates/sim-core/tests/blue_flag_transport.rs,419,rs,3,読了,1-419,start_finish≠0 のトラックを使う箇所の確認のみ
+crates/sim-core/tests/classification_equivalence.rs,136,rs,3,読了,1-136,
+crates/sim-core/tests/consumables_world.rs,248,rs,3,読了,1-248,
+crates/sim-core/tests/contact_consequence.rs,67,rs,3,読了,1-67,
+crates/sim-core/tests/controller_high_speed_stability.rs,768,rs,3,読了,1-400;400-768,
+crates/sim-core/tests/core.rs,648,rs,3,読了,1-330;330-648,
+crates/sim-core/tests/divider_recovery.rs,163,rs,3,読了,1-163,
+crates/sim-core/tests/green_preparation_fixture.rs,281,rs,3,読了,1-281,
+crates/sim-core/tests/grid_spawn.rs,1666,rs,3,読了,1-470;440-900;900-1400;1390-1666,常時5件+ignore2件。週次CIの唯一の24台走行ゲートは後流オフ・旧ライン・旧グリッド
+crates/sim-core/tests/grip_belief_world.rs,320,rs,3,読了,1-320,
+crates/sim-core/tests/overtaking_follow.rs,234,rs,3,読了,1-234,計測専用 #[ignore] 理由あり
+crates/sim-core/tests/overtaking_placed.rs,2990,rs,3,読了,1-300;300-760;760-1250;1250-1700;1700-2270;2180-2500;2500-2990,1700-2270 は 1 行 120 字で切って表示（長い format 行の末尾は未表示）
+crates/sim-core/tests/overturned_runoff.rs,110,rs,3,読了,1-110,
+crates/sim-core/tests/pb2_acceptance.rs,1904,rs,3,読了,1-400;400-800;800-1250;1250-1790;1785-1904,ignore 40件(すべて理由あり)。常時回るのは stage_c_real_rows_fail_beyond_the_real_rates と取り込みモジュールの単体テストだけ
+crates/sim-core/tests/pb2_scratch/identity.rs,273,rs,3,読了,1-273,registered_hash_mismatches は未使用。FILE_HASHES に削除済みファイル3件
+crates/sim-core/tests/pb2_scratch/metrics.rs,1312,rs,3,読了,1-450;450-900;900-1312,単体テスト22件あり
+crates/sim-core/tests/pb2_scratch/mod.rs,6,rs,3,読了,1-6,
+crates/sim-core/tests/pb2_scratch/runner.rs,4600,rs,3,読了,1-330;330-800;800-1250;1250-1700;1700-2150;2150-2560;2560-3000;3000-3450;3450-3900;3900-4300;4300-4600,環境変数の診断観測器が約40個。製品配線(sim-session lib.rs 1153-1520)と照合
+crates/sim-core/tests/perf_budget.rs,427,rs,3,読了,1-300;300-427,メモリ計測は powershell 依存(Linux CIでは欠測の可能性)
+crates/sim-core/tests/phase5_incidents/mod.rs,782,rs,3,読了,1-400;400-782,単体テスト5件(pb2_acceptance と phase5_p5b_fixtures の2バイナリで重複実行)
+crates/sim-core/tests/phase5_p5b/spec.rs,516,rs,3,読了,1-330;330-516,
+crates/sim-core/tests/phase5_p5b_fixtures.rs,2247,rs,3,読了,1-140;140-860;860-1400;1400-1780;1780-2247,9件ignore(理由あり)。常時は2件(幾何と paced lap の前提)だけ
+crates/sim-core/tests/phase5_variants.rs,172,rs,3,読了,1-172,
+crates/sim-core/tests/phase6a/spec.rs,224,rs,3,読了,1-224,run1 後に書き直したと明記（基準変更は文書化）
+crates/sim-core/tests/phase6a_calibration.rs,413,rs,3,読了,1-413,計測器(assertなし、ignore理由あり)。Lap/mean/slope は phase6a_fixtures と重複
+crates/sim-core/tests/phase6a_fixtures.rs,884,rs,3,読了,1-120;120-480;480-884,6件ignore(理由あり)。純関数テスト4件のみ常時
+crates/sim-core/tests/phase6b/mod.rs,369,rs,3,読了,1-369,PitWiring/StrategyWiring/race_rules の試験側写し。Episodes は runner の CarEpisodes と同じ算法
+crates/sim-core/tests/phase6b_fixtures.rs,688,rs,3,読了,1-260;260-688,11件ignore(理由あり)。diag_small_race は small_race の写し
+crates/sim-core/tests/phase6b_procedure.rs,778,rs,3,読了,1-400;400-778,9件ignore(理由「preregistered fixture」のみ)。par_map でスレッド12固定
+crates/sim-core/tests/phase6b_units.rs,395,rs,3,読了,1-395,ignoreなし9件。基準は厳しめ（ビット比較など）
+crates/sim-core/tests/phase6c_fixtures.rs,238,rs,3,読了,1-238,3件ignore(理由「preregistered fixture」)。duel は corner mistakes を切った非既定構成
+crates/sim-core/tests/pl_scan.rs,33,rs,3,読了,1-33,"#[ignore=""scratch""] assert なし"
+crates/sim-core/tests/predictive_safety/spec.rs,108,rs,3,読了,1-108,
+crates/sim-core/tests/predictive_safety_fixture.rs,433,rs,3,読了,1-160;160-433,1件ignore(理由あり)。Obb/axis_gap/finite_car は写し
+crates/sim-core/tests/race_start.rs,337,rs,3,読了,1-337,
+crates/sim-core/tests/rejoin_fix_fixtures.rs,1638,rs,3,読了,1-500;500-1000;1000-1480;1480-1638,17件ignore(理由あり)。f_edge は前提不成立で return(合格扱い)。side_any は常に -1
+crates/sim-core/tests/rejoin_fixtures.rs,304,rs,3,読了,1-304,常時4件。Obb/contact は写し
+crates/sim-core/tests/s3_lines.rs,148,rs,3,読了,1-148,
+crates/sim-core/tests/setup_apex_end.rs,80,rs,3,読了,1-80,72 行 #[ignore] 理由なし
+crates/sim-core/tests/spectator_gt3.rs,51,rs,3,読了,1-51,
+crates/sim-core/tests/task4_4_inactivity.rs,260,rs,3,読了,1-260,
+crates/sim-core/tests/task4_5_grid_widen.rs,245,rs,3,読了,1-245,
+crates/sim-core/tests/task4_6_aero_wake_s02.rs,708,rs,3,読了,1-360;360-708,
+crates/sim-core/tests/task4_7_s08.rs,1961,rs,3,読了,1-330;330-700;700-1100;1100-1530;1530-1961,
+crates/sim-core/tests/venue_fast_runoff.rs,178,rs,3,読了,1-178,
+crates/sim-core/tests/venue_pit.rs,145,rs,3,読了,1-145,常時2件。ビット比較で厳しい
+crates/sim-core/tests/venue_wall_force_probe.rs,216,rs,3,読了,1-216,
+crates/sim-core/tests/venue_wall_runtime.rs,262,rs,3,読了,1-262,
+crates/sim-core/tests/venue_wheel_surfaces.rs,178,rs,3,読了,1-178,
+crates/sim-core/tests/wet_track_fixtures.rs,116,rs,3,読了,1-116,
+crates/sim-core/tests/world_ai.rs,1970,rs,3,読了,1-400;400-800;800-1200;1200-1600;1600-1970,
+crates/sim-driver/Cargo.toml,26,toml,2,読了,1-26,
+crates/sim-driver/src/attack.rs,455,rs,2,読了,1-455,
+crates/sim-driver/src/attack/tests.rs,532,rs,2,読了,1-532,
+crates/sim-driver/src/blue_flag.rs,227,rs,2,読了,1-227,
+crates/sim-driver/src/braking.rs,44,rs,2,読了,1-44,
+crates/sim-driver/src/controller.rs,1594,rs,2,読了,1-400;400-800;800-1200;1200-1594,
+crates/sim-driver/src/dash.rs,86,rs,2,読了,1-86,
+crates/sim-driver/src/decision.rs,1267,rs,2,読了,1-300;300-640;640-960;960-1267,
+crates/sim-driver/src/decision/hazard.rs,647,rs,2,読了,1-330;330-647,
+crates/sim-driver/src/decision/hazard/eye.rs,575,rs,2,読了,1-300;300-575,
+crates/sim-driver/src/decision/hazard/tests.rs,1148,rs,2,読了,1-280;280-620;620-900;900-1148,
+crates/sim-driver/src/dive_limits.rs,101,rs,2,読了,1-101,
+crates/sim-driver/src/driver.rs,4220,rs,2,読了,1-330;330-700;700-1050;1050-1400;1400-1760;1760-2120;2120-2480;2480-2720;2720-3010;3010-3460;3460-3800;3800-4220,
+crates/sim-driver/src/engagement.rs,3445,rs,2,読了,1-380;380-760;760-1140;1140-1500;1500-1860;1860-2230;2230-2600;2600-2980;2980-3260;3260-3445,新規超越関数 cos/sin（1561-1562）と既知 cos（1581）
+crates/sim-driver/src/engagement/attack_tests.rs,3743,rs,2,読了,1-300;300-760;760-1230;1230-1700;1700-2180;2180-2640;2640-3120;3120-3440;3440-3743,テスト（release_pace の分岐は 2517-3743 の約 25 本が private フィールドを直接立てて確かめる）
+crates/sim-driver/src/engagement/release_pace.rs,678,rs,2,読了,1-340;340-678,
+crates/sim-driver/src/engagement/tests.rs,509,rs,2,読了,1-260;260-509,
+crates/sim-driver/src/green_preparation.rs,370,rs,2,読了,1-200;200-370,
+crates/sim-driver/src/grip_belief.rs,537,rs,2,読了,1-280;280-537,
+crates/sim-driver/src/hot_wide.rs,162,rs,2,読了,1-162,既知の超越関数 cos（95 行）
+crates/sim-driver/src/interaction.rs,1898,rs,2,読了,1-380;380-800;800-1250;1250-1560;1560-1898,超越関数は DetMath（datan2/dsin_cos）のみ。HashMap なし
+crates/sim-driver/src/lateral.rs,2196,rs,2,読了,1-420;420-800;800-1200;1200-1560;1560-1900;1900-2196,
+crates/sim-driver/src/lateral_control.rs,1518,rs,2,読了,1-420;420-760;760-1140;1140-1518,
+crates/sim-driver/src/launch_line.rs,624,rs,2,読了,1-320;320-624,
+crates/sim-driver/src/launch_line/column.rs,340,rs,2,読了,1-340,
+crates/sim-driver/src/launch_line/merge_choice.rs,203,rs,2,読了,1-203,
+crates/sim-driver/src/launch_line/passing_release.rs,269,rs,2,読了,1-269,
+crates/sim-driver/src/launch_sweep.rs,167,rs,2,読了,1-167,lib.rs で #[cfg(test)] のみ
+crates/sim-driver/src/lib.rs,107,rs,2,読了,1-107,
+crates/sim-driver/src/lock_release.rs,167,rs,2,読了,1-167,
+crates/sim-driver/src/look.rs,446,rs,2,読了,1-446,
+crates/sim-driver/src/model.rs,168,rs,2,読了,1-168,
+crates/sim-driver/src/ownership.rs,1026,rs,2,読了,1-330;330-700;700-1026,超越関数の直接呼び出しなし（sqrt のみ）。HashMap なし。hindsight はテスト用 setter からのみ入り cf（テレメトリ）だけが読む
+crates/sim-driver/src/ownership/tests.rs,623,rs,2,読了,1-320;320-623,テスト
+crates/sim-driver/src/perception.rs,259,rs,2,読了,1-259,
+crates/sim-driver/src/pit.rs,1735,rs,2,読了,1-120;120-499;499-1015;1015-1400;1400-1735,
+crates/sim-driver/src/planner.rs,2319,rs,2,読了,1-300;300-640;640-1000;1000-1380;1380-1700;1700-2010;2010-2319,
+crates/sim-driver/src/predictive.rs,995,rs,2,読了,1-330;330-640;640-995,
+crates/sim-driver/src/predictive/tests.rs,1632,rs,2,読了,1-400;400-820;820-1230;1230-1632,
+crates/sim-driver/src/r5b.rs,434,rs,2,読了,1-230;230-434,
+crates/sim-driver/src/rejoin.rs,1774,rs,2,読了,1-280;280-620;620-960;960-1200;1200-1500;1500-1774,
+crates/sim-driver/src/risk.rs,124,rs,2,読了,1-124,
+crates/sim-driver/src/risk/tests.rs,382,rs,2,読了,1-382,
+crates/sim-driver/src/room.rs,348,rs,2,読了,1-348,超越関数なし。HashMap なし
+crates/sim-driver/src/room/tests.rs,515,rs,2,読了,1-260;260-515,テスト
+crates/sim-driver/src/snapshot.rs,524,rs,2,読了,1-524,
+crates/sim-driver/src/traffic_gate.rs,1066,rs,2,読了,1-260;260-560;560-820;820-1066,
+crates/sim-driver/src/traffic_view.rs,312,rs,2,読了,1-312,
+crates/sim-driver/src/wet_room.rs,164,rs,2,読了,1-164,
+crates/sim-driver/src/yielding.rs,3945,rs,2,読了,1-450;450-909;909-1308;1308-1687;1687-2246;2246-2865;2865-3424;3424-3945,
+crates/sim-driver/tests/common/mod.rs,63,rs,2,読了,1-63,
+crates/sim-driver/tests/driver.rs,934,rs,2,読了,1-300;300-600;600-934,
+crates/sim-driver/tests/hazard_rejoin.rs,115,rs,2,読了,1-115,
+crates/sim-driver/tests/no_signal_golden.rs,310,rs,2,読了,1-310,
+crates/sim-driver/tests/u11_source.rs,238,rs,2,読了,1-238,
+crates/sim-ffi/Cargo.toml,34,toml,4,読了,1-34,
+crates/sim-ffi/cbindgen.toml,27,toml,4,読了,1-27,
+crates/sim-ffi/include/sim_ffi.h,878,h,4,読了,1-450;450-878,cbindgen 生成物。CI(.github/workflows) で header テストあり
+crates/sim-ffi/src/lib.rs,2381,rs,4,読了,1-400;400-800;800-1249;1249-1698;1698-2047;2047-2381,
+crates/sim-ffi/tests/header.rs,59,rs,4,読了,1-59,
+crates/sim-line/Cargo.toml,21,toml,1,読了,1-21,
+crates/sim-line/src/corridor.rs,175,rs,1,読了,1-175,
+crates/sim-line/src/family.rs,134,rs,1,読了,1-134,
+crates/sim-line/src/handling.rs,205,rs,1,読了,1-205,
+crates/sim-line/src/lib.rs,139,rs,1,読了,1-139,
+crates/sim-line/src/speed.rs,699,rs,1,読了,1-360;360-699,
+crates/sim-line/src/trajectory.rs,773,rs,1,読了,1-400;400-773,
+crates/sim-line/tests/envelope_vs_vehicle.rs,641,rs,1,読了,1-330;330-641,
+crates/sim-line/tests/family.rs,131,rs,1,読了,1-131,
+crates/sim-line/tests/line.rs,1109,rs,1,読了,1-380;380-760;760-1109,
+crates/sim-math/Cargo.toml,16,toml,1,読了,1-16,
+crates/sim-math/src/detmath.rs,165,rs,1,読了,1-165,
+crates/sim-math/src/lib.rs,41,rs,1,読了,1-41,
+crates/sim-math/src/quat.rs,234,rs,1,読了,1-234,
+crates/sim-math/src/rng.rs,195,rs,1,読了,1-195,
+crates/sim-math/src/spline.rs,822,rs,1,読了,1-420;420-822,
+crates/sim-math/src/util.rs,152,rs,1,読了,1-152,
+crates/sim-math/src/vec.rs,368,rs,1,読了,1-368,
+crates/sim-math/tests/rem_euclid_fast.rs,121,rs,1,読了,1-121,
+crates/sim-math/tests/rng_util.rs,352,rs,1,読了,1-352,
+crates/sim-math/tests/spline.rs,443,rs,1,読了,1-443,
+crates/sim-math/tests/vec_quat.rs,255,rs,1,読了,1-255,
+crates/sim-race/Cargo.toml,14,toml,1,読了,1-14,
+crates/sim-race/src/blue_flag.rs,668,rs,1,読了,1-330;330-668,
+crates/sim-race/src/classification.rs,307,rs,1,読了,1-307,
+crates/sim-race/src/grid.rs,239,rs,1,読了,1-239,
+crates/sim-race/src/lap_timer.rs,351,rs,1,読了,1-351,
+crates/sim-race/src/lib.rs,43,rs,1,読了,1-43,
+crates/sim-race/src/pit.rs,1342,rs,1,読了,1-500;500-1000;1000-1342,
+crates/sim-race/src/state.rs,323,rs,1,読了,1-323,
+crates/sim-race/src/strategy.rs,929,rs,1,読了,1-470;470-929,
+crates/sim-race/src/timing.rs,61,rs,1,読了,1-61,
+crates/sim-race/tests/blue_flag.rs,137,rs,1,読了,1-137,
+crates/sim-race/tests/classification.rs,386,rs,1,読了,1-386,
+crates/sim-race/tests/grid.rs,252,rs,1,読了,1-252,
+crates/sim-race/tests/lap_timer.rs,718,rs,1,読了,1-360;360-718,
+crates/sim-race/tests/state.rs,356,rs,1,読了,1-356,
+crates/sim-session/Cargo.toml,18,toml,3,読了,1-18,
+crates/sim-session/examples/archive/README.md,7,md,3,読了,1-7,
+crates/sim-session/examples/archive/README.txt,3,txt,3,読了,1-3,
+crates/sim-session/examples/archive/battle_attr.rs,409,rs,3,読了,1-409,Cargo は archive/ をビルドしない
+crates/sim-session/examples/archive/diag_lap1_p3.rs,251,rs,3,読了,1-251,Cargo は archive/ をビルドしない
+crates/sim-session/examples/archive/diag_lap1_p3grid.rs,363,rs,3,読了,1-363,Cargo は archive/ をビルドしない
+crates/sim-session/examples/archive/queue_probe.rs,73,rs,3,読了,1-73,Cargo は archive/ をビルドしない
+crates/sim-session/examples/archive/queue_scan.rs,66,rs,3,読了,1-66,Cargo は archive/ をビルドしない
+crates/sim-session/examples/archive/queue_trace.rs,64,rs,3,読了,1-64,Cargo は archive/ をビルドしない
+crates/sim-session/examples/archive/scan_dnf.rs,43,rs,3,読了,1-43,Cargo は archive/ をビルドしない
+crates/sim-session/examples/archive/seed_var.rs,16,rs,3,読了,1-16,Cargo は archive/ をビルドしない
+crates/sim-session/examples/archive/start_d1.rs,52,rs,3,読了,1-52,Cargo は archive/ をビルドしない
+crates/sim-session/examples/archive/start_diag.rs,66,rs,3,読了,1-66,Cargo は archive/ をビルドしない
+crates/sim-session/examples/archive/start_eval.rs,364,rs,3,読了,1-80;80-364,80-364 は diag_lap1_p3grid.rs との diff（差は 5 行）で同一を確認し p3grid 側を通読
+crates/sim-session/examples/archive/start_phase.rs,13,rs,3,読了,1-13,Cargo は archive/ をビルドしない
+crates/sim-session/examples/archive/start_probe.rs,71,rs,3,読了,1-71,Cargo は archive/ をビルドしない
+crates/sim-session/examples/archive/start_rel.rs,63,rs,3,読了,1-63,Cargo は archive/ をビルドしない
+crates/sim-session/examples/archive/stopped_car.rs,744,rs,3,読了,1-744,Cargo は archive/ をビルドしない
+crates/sim-session/examples/archive/wobble_diag.rs,58,rs,3,読了,1-58,Cargo は archive/ をビルドしない
+crates/sim-session/examples/bank_speed.rs,26,rs,3,読了,1-26,
+crates/sim-session/examples/battle_diag.rs,57,rs,3,読了,1-57,
+crates/sim-session/examples/diag_lap1_contacts.rs,196,rs,3,読了,1-196,
+crates/sim-session/examples/drive_review.rs,316,rs,3,読了,1-316,
+crates/sim-session/examples/drive_stage_check.rs,166,rs,3,読了,1-166,
+crates/sim-session/examples/gt3_closed_loop.rs,430,rs,3,読了,1-430,
+crates/sim-session/examples/gt3_consumables.rs,58,rs,3,読了,1-58,
+crates/sim-session/examples/gt3_drive_audit.rs,151,rs,3,読了,1-151,
+crates/sim-session/examples/incident_eval.rs,147,rs,3,読了,1-147,
+crates/sim-session/examples/lane_dbg.rs,40,rs,3,読了,1-40,
+crates/sim-session/examples/lane_s0.rs,20,rs,3,読了,1-20,
+crates/sim-session/examples/line_t.rs,11,rs,3,読了,1-11,
+crates/sim-session/examples/p3_diag.rs,68,rs,3,読了,1-68,
+crates/sim-session/examples/passes.rs,40,rs,3,読了,1-40,
+crates/sim-session/examples/ride_diag.rs,71,rs,3,読了,1-71,
+crates/sim-session/examples/road_clean_pace.rs,91,rs,3,読了,1-91,
+crates/sim-session/examples/road_launch_pace.rs,86,rs,3,読了,1-86,
+crates/sim-session/examples/straight_diag.rs,79,rs,3,読了,1-79,
+crates/sim-session/examples/tickrate.rs,29,rs,3,読了,1-29,
+crates/sim-session/examples/track_err.rs,45,rs,3,読了,1-45,
+crates/sim-session/examples/variety.rs,32,rs,3,読了,1-32,
+crates/sim-session/examples/wet_field.rs,59,rs,3,読了,1-59,
+crates/sim-session/src/lib.rs,2511,rs,3,読了,1-200;200-480;480-760;760-1060;1060-1250;1250-1480;1480-1720;1720-1990;1990-2250;2250-2511,PitPlan::for_field / StrategyAi::new の呼び出し確認のみ（段階3の担当）
+crates/sim-session/src/pit_timing.rs,302,rs,3,読了,1-302,cfg(test) のみのモジュール
+crates/sim-session/src/player.rs,276,rs,3,読了,1-276,
+crates/sim-session/src/team_pit.rs,373,rs,3,読了,1-373,
+crates/sim-session/tests/aoyama_launch.rs,69,rs,3,読了,1-69,
+crates/sim-session/tests/formula_runoff.rs,48,rs,3,読了,1-48,
+crates/sim-session/tests/launch_shoulder.rs,117,rs,3,読了,1-117,
+crates/sim-session/tests/wet_back_out.rs,78,rs,3,読了,1-78,
+crates/sim-track/Cargo.toml,19,toml,1,読了,1-19,
+crates/sim-track/examples/support/pit_mesh.rs,151,rs,1,読了,1-151,
+crates/sim-track/examples/track_frames.rs,89,rs,1,読了,1-89,
+crates/sim-track/src/coord.rs,64,rs,1,読了,1-64,
+crates/sim-track/src/definition.rs,114,rs,1,読了,1-114,
+crates/sim-track/src/io.rs,153,rs,1,読了,1-153,
+crates/sim-track/src/lap.rs,47,rs,1,読了,1-47,
+crates/sim-track/src/lib.rs,48,rs,1,読了,1-48,
+crates/sim-track/src/pit.rs,347,rs,1,読了,1-347,
+crates/sim-track/src/surface.rs,100,rs,1,読了,1-100,
+crates/sim-track/src/track.rs,568,rs,1,読了,1-568,
+crates/sim-track/src/track/projection_tests.rs,223,rs,1,読了,1-223,
+crates/sim-track/src/venue.rs,226,rs,1,読了,1-226,
+crates/sim-track/src/venue_surface.rs,293,rs,1,読了,1-293,
+crates/sim-track/src/venue_sweep.rs,131,rs,1,読了,1-131,
+crates/sim-track/tests/io.rs,892,rs,1,読了,1-450;450-892,
+crates/sim-track/tests/track.rs,1056,rs,1,読了,1-530;530-1056,
+crates/sim-track/tests/venue.rs,386,rs,1,読了,1-386,
+crates/sim-vehicle/Cargo.toml,22,toml,1,読了,1-22,
+crates/sim-vehicle/src/aero.rs,296,rs,1,読了,1-296,凍結クレート
+crates/sim-vehicle/src/consumable.rs,605,rs,1,読了,1-605,凍結クレート
+crates/sim-vehicle/src/contact.rs,68,rs,1,読了,1-68,凍結クレート
+crates/sim-vehicle/src/ground.rs,110,rs,1,読了,1-110,凍結クレート
+crates/sim-vehicle/src/input.rs,94,rs,1,読了,1-94,凍結クレート
+crates/sim-vehicle/src/lib.rs,82,rs,1,読了,1-82,凍結クレート
+crates/sim-vehicle/src/params.rs,1023,rs,1,読了,1-520;520-1023,凍結クレート
+crates/sim-vehicle/src/powertrain.rs,483,rs,1,読了,1-483,凍結クレート
+crates/sim-vehicle/src/state.rs,219,rs,1,読了,1-219,凍結クレート
+crates/sim-vehicle/src/tyre.rs,327,rs,1,読了,1-327,凍結クレート
+crates/sim-vehicle/src/vehicle.rs,1403,rs,1,読了,1-470;470-900;900-1403,凍結クレート
+crates/sim-vehicle/tests/common/mod.rs,157,rs,1,読了,1-157,凍結クレート
+crates/sim-vehicle/tests/consumables.rs,388,rs,1,読了,1-388,凍結クレート
+crates/sim-vehicle/tests/params.rs,159,rs,1,読了,1-159,凍結クレート
+crates/sim-vehicle/tests/scenarios.rs,378,rs,1,読了,1-378,凍結クレート
+crates/sim-vehicle/tests/vehicle.rs,634,rs,1,読了,1-330;330-634,凍結クレート
+crates/sim-wasm/Cargo.toml,20,toml,4,読了,1-20,
+crates/sim-wasm/examples/race_digest.rs,52,rs,4,読了,1-52,
+crates/sim-wasm/examples/reference_run.rs,48,rs,4,読了,1-48,
+crates/sim-wasm/src/lib.rs,1759,rs,4,読了,1-450;450-900;900-1349;1349-1759,
+docs/acceptance-option-2.md,121,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/app1-results.md,429,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/attack-defence-contract.md,680,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/ax26-audio.md,37,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/broadcast-liveliness.md,167,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/broadcast-mix.md,15,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/camera-sightline.md,116,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/car-livery-glass.md,52,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/commentary-common-gaps.md,114,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/commentary-phase456.md,311,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/contact-consequence.md,9,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/controller-throttle-law.md,190,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/desktop-pit-formats.md,31,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/director-v1.md,89,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/driver-backstories.md,261,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/camera-sightline/base_t081.png,,png,8,対象外,,画像・音声
+docs/evidence/camera-sightline/base_t163.png,,png,8,対象外,,画像・音声
+docs/evidence/camera-sightline/base_t251.png,,png,8,対象外,,画像・音声
+docs/evidence/camera-sightline/base_t341.png,,png,8,対象外,,画像・音声
+docs/evidence/camera-sightline/fixed_t081.png,,png,8,対象外,,画像・音声
+docs/evidence/camera-sightline/fixed_t163.png,,png,8,対象外,,画像・音声
+docs/evidence/camera-sightline/fixed_t251.png,,png,8,対象外,,画像・音声
+docs/evidence/camera-sightline/fixed_t341.png,,png,8,対象外,,画像・音声
+docs/evidence/camera-sightline/images/base_t0488.png,,png,8,対象外,,画像・音声
+docs/evidence/camera-sightline/images/base_t0763.png,,png,8,対象外,,画像・音声
+docs/evidence/camera-sightline/images/base_t0792.png,,png,8,対象外,,画像・音声
+docs/evidence/camera-sightline/images/base_t1424.png,,png,8,対象外,,画像・音声
+docs/evidence/camera-sightline/images/base_t1743.png,,png,8,対象外,,画像・音声
+docs/evidence/camera-sightline/images/base_t2469.png,,png,8,対象外,,画像・音声
+docs/evidence/camera-sightline/images/base_t2634.png,,png,8,対象外,,画像・音声
+docs/evidence/camera-sightline/images/base_t3318.png,,png,8,対象外,,画像・音声
+docs/evidence/camera-sightline/images/base_t3396.png,,png,8,対象外,,画像・音声
+docs/evidence/camera-sightline/images/base_t4285.png,,png,8,対象外,,画像・音声
+docs/evidence/camera-sightline/images/fixed_t0488.png,,png,8,対象外,,画像・音声
+docs/evidence/camera-sightline/images/fixed_t0763.png,,png,8,対象外,,画像・音声
+docs/evidence/camera-sightline/images/fixed_t0792.png,,png,8,対象外,,画像・音声
+docs/evidence/camera-sightline/images/fixed_t1424.png,,png,8,対象外,,画像・音声
+docs/evidence/camera-sightline/images/fixed_t1743.png,,png,8,対象外,,画像・音声
+docs/evidence/camera-sightline/images/fixed_t2469.png,,png,8,対象外,,画像・音声
+docs/evidence/camera-sightline/images/fixed_t2634.png,,png,8,対象外,,画像・音声
+docs/evidence/camera-sightline/images/fixed_t3318.png,,png,8,対象外,,画像・音声
+docs/evidence/camera-sightline/images/fixed_t3396.png,,png,8,対象外,,画像・音声
+docs/evidence/camera-sightline/images/fixed_t4285.png,,png,8,対象外,,画像・音声
+docs/evidence/camera-sightline/runs/final/base_824.txt,27,txt,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/camera-sightline/runs/final/base_826.txt,27,txt,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/camera-sightline/runs/final/base_828.txt,27,txt,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/camera-sightline/runs/final/base_830.txt,27,txt,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/camera-sightline/runs/final/f1_trace_seed826_421.txt,24,txt,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/camera-sightline/runs/final/f1_trace_seed826_421_fixed.txt,16,txt,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/camera-sightline/runs/final/fixed_824.txt,14,txt,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/camera-sightline/runs/final/fixed_826.txt,14,txt,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/camera-sightline/runs/final/fixed_826_solo_cost.txt,1,txt,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/camera-sightline/runs/final/fixed_828.txt,14,txt,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/camera-sightline/runs/final/fixed_830.txt,14,txt,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/camera-sightline/runs/final/old_build_1c368593_mast_rises.txt,37,txt,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/camera-sightline/runs/runs4_base_s1.txt,22,txt,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/camera-sightline/runs/runs5_base_s3.txt,22,txt,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/camera-sightline/runs/runs5_fixed_s1.txt,12,txt,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/camera-sightline/runs/runs5_fixed_s3.txt,11,txt,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/camera-sightline/sight_dist.py,20,py,8,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/camera-sightline/sight_edge_excess.py,24,py,8,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/camera-sightline/sight_envelope.py,58,py,8,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/camera-sightline/sight_need_hairpin.py,13,py,8,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/camera-sightline/sight_offline.py,96,py,8,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/camera-sightline/sight_select.py,43,py,8,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/car-livery/cap.ps1,29,ps1,8,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/car-livery/capdir.ps1,22,ps1,8,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/car-livery/dir_dry_48.jpg,,jpg,8,対象外,,画像・音声
+docs/evidence/car-livery/dir_rain_66.jpg,,jpg,8,対象外,,画像・音声
+docs/evidence/car-livery/dry_car1_front.jpg,,jpg,8,対象外,,画像・音声
+docs/evidence/car-livery/dry_car2_left.jpg,,jpg,8,対象外,,画像・音声
+docs/evidence/car-livery/dry_car3_rear.jpg,,jpg,8,対象外,,画像・音声
+docs/evidence/car-livery/dry_car4_aftleft.jpg,,jpg,8,対象外,,画像・音声
+docs/evidence/car-livery/dry_car5_rear.jpg,,jpg,8,対象外,,画像・音声
+docs/evidence/car-livery/pair.py,16,py,8,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/car-livery/perf.ps1,10,ps1,8,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/car-livery/perfall.ps1,12,ps1,8,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/car-livery/perfstat2.py,8,py,8,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/car-livery/rain-perf/log.txt,7,txt,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/car-livery/rain-perf/rain_1_A/gpu.txt,40,txt,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/car-livery/rain-perf/rain_1_A/timing.csv,2204,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/evidence/car-livery/rain-perf/rain_2_B/gpu.txt,39,txt,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/car-livery/rain-perf/rain_2_B/timing.csv,4904,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/evidence/car-livery/rain-perf/rain_3_B/gpu.txt,38,txt,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/car-livery/rain-perf/rain_3_B/timing.csv,4796,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/evidence/car-livery/rain-perf/rain_4_A/gpu.txt,38,txt,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/car-livery/rain-perf/rain_4_A/timing.csv,4685,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/evidence/car-livery/rain-perf/rain_5_A/gpu.txt,39,txt,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/car-livery/rain-perf/rain_5_A/timing.csv,4603,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/evidence/car-livery/rain-perf/rain_6_B/gpu.txt,44,txt,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/car-livery/rain-perf/rain_6_B/timing.csv,2396,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/evidence/car-livery/rain_after_sheet.jpg,,jpg,8,対象外,,画像・音声
+docs/evidence/car-livery/rain_car2_front.jpg,,jpg,8,対象外,,画像・音声
+docs/evidence/car-livery/rain_car3_left.jpg,,jpg,8,対象外,,画像・音声
+docs/evidence/car-livery/rain_car5_aftleft.jpg,,jpg,8,対象外,,画像・音声
+docs/evidence/car-livery/roof_dry_after.jpg,,jpg,8,対象外,,画像・音声
+docs/evidence/car-livery/sheet.py,12,py,8,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/gt3-contact/aoyama-rubber-fit.json,14,json,8,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/gt3-contact/attribution-summary.txt,43,txt,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/gt3-contact/beach_trace1.csv,760,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/evidence/gt3-contact/comparison-120s.json,122,json,8,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/gt3-contact/regdiag7.txt,96,txt,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/overtaking-v3/follow-ablation-experiment.diff,104,diff,8,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/overtaking-v3/line-time-experiment.diff,75,diff,8,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/overtaking-v3/overtaking_proto.rs,867,rs,8,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/overtaking-v3/s0-steer-map-experiment.diff,74,diff,8,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/overtaking-v3/s2-tracking-experiment.diff,121,diff,8,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/overtaking-v3/s3-absorb-experiment.diff,189,diff,8,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/overtaking-v3/tyre-combined-slip-experiment.diff,17,diff,8,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/road-nine/README.md,91,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/road-nine/convoy_probe.py,48,py,8,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/trackside-furniture/exposure.py,88,py,8,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/trackside-furniture/exposure_final.txt,47,txt,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/trackside-furniture/images/cornersign.png,,png,8,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/f1_seq_t077_t081.jpg,,jpg,8,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/f1_seq_t082_t086.jpg,,jpg,8,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/fencebanner.png,,png,8,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/fenceleft.png,,png,8,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/flagpostL.png,,png,8,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/flagpostR.png,,png,8,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/hairpinfence.png,,png,8,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/live_pair_t042.png,,png,8,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/live_pair_t056.png,,png,8,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/live_pair_t077.png,,png,8,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/live_pair_t091.png,,png,8,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/live_pair_t322.png,,png,8,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/pairs_seed824_a.jpg,,jpg,8,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/pairs_seed824_b.jpg,,jpg,8,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/pairs_seed828_a.jpg,,jpg,8,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/pairs_seed828_b.jpg,,jpg,8,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/r1_rig9_seq_a.jpg,,jpg,8,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/r1_rig9_seq_b.jpg,,jpg,8,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/tyrerun1.png,,png,8,対象外,,画像・音声
+docs/evidence/trackside-furniture/perf_final.txt,16,txt,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/trackside-furniture/r1_counts.txt,11,txt,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/trackside-furniture/sight_audit.txt,38,txt,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/trackside-furniture/sight_report_final.txt,49,txt,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/formula-art.md,58,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/formula-pit-fixtures.md,7,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/formula-pit-stance.md,5,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/formula-return-floor.md,62,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/formula-sprint.md,82,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-afterfire.md,22,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-car-effects.md,14,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-clear-road-release.md,48,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-cockpit-fit.md,134,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-cockpit-mouselook.md,9,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-cockpit-rear-fps.md,19,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-cockpit-refinement.md,20,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-cockpit.md,15,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-daylight.md,80,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-divider-recovery.md,62,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-driving-audit-1213.md,222,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-driving-stages.md,46,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-fidelity.md,35,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-groundup-plan.md,21,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-groundup-verification.md,37,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-held-pass.md,168,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-instruments.md,26,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-launch-corridor.md,222,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-optics.md,46,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-pit-timing.md,44,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-runoff-overturn.md,109,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-settled-scenario-handoff-qa.md,16,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-shift-and-surfaces.md,15,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-surface.md,66,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-wet-side-queue.csv,29,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/gt3-wet-side-queue.md,101,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/hud-auto-hide.md,39,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/ignore-inventory.md,64,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/immersion-ideas-6-7-8-12-15-17.md,40,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/immersion3.md,7,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/lateral-controller-redesign.md,333,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-inventory.md,1058,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v2.md,2166,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-design.md,227,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-diagnostics.md,128,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-fixes.md,136,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-g1.md,44,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-g2-result.md,607,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-g2.md,227,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-gap.md,64,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-mechanism.md,59,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-plan.md,124,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-prototype.md,112,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-realistic.md,414,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-s0.md,23,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-s1.md,33,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-s2.md,33,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-s3.md,84,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-s4.md,74,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-step1.md,344,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-step4.md,297,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-step5.md,292,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-step7.md,157,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-step8.md,106,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-0.5-results.md,563,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-0.5-tasks.md,378,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-1b-vehicle.md,569,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-2-envelope-divergence.md,155,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-3-contact.md,415,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-3-grid-spawn.md,697,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-4-aero-wake.md,413,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-4-blue-flag-b2-hybrid.md,497,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-4-blue-flag-offset-representation.md,139,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-4-blue-flag-stage-c.md,66,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-4-blue-flag.md,297,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-4-lateral-authority.md,692,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-4-lock-release.md,75,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-4-task-4-9-integration.md,108,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-4-traffic-avoidance.md,751,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-5-car-variation.md,77,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-5-engagement.md,740,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-5-overtaking-ab.md,564,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-5-overtaking-gt.md,304,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-5-overtaking-redesign.md,564,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-5-overtaking-study.md,109,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-5-overtaking.md,462,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-6-tyres-fuel.md,697,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-6a-calibration.md,374,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-6a-fixtures.md,112,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-6b-pit-procedure.md,662,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-6b-pits.md,186,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-6c-hold-bound.md,132,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-6c-strategy.md,674,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-6d-native-wasm-bits.md,68,md,8,部分,1-30,ネイティブ/WASM のビット差の既知事項の確認のみ
+docs/phase-6d-viewer-wiring.md,161,md,8,部分,136-160,MT ビルドの節のみ
+docs/photoreal-garage-audit.md,242,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/pit-bay-handoff.md,70,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/pit-crew-playback.md,25,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/pit-team-strategy.md,33,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/predictive-safety.md,241,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/product-preset.md,42,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/race-driving-cause-ledger.md,147,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/race-spectator-audio.md,80,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/race-spectator-frame-pacing.md,20,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/race-voice-openings.md,59,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/race-voice-semantics.md,38,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/rejoin-fix.md,756,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/rejoin.md,90,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/retention.md,114,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-axle-buck.md,156,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-camaro-formed-fascia-r8.md,95,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-camaro-lamp-optical-press.md,17,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-civic-gr86-art.md,84,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-class.md,172,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-coupe-art.md,36,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-coupe-measurements/a90-returns-audit.csv,23,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-coupe-measurements/a90-returns.csv,135,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-coupe-measurements/coupe-audit.csv,83,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-coupe-measurements/coupe-hood-sections.csv,40,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-coupe-measurements/rz34-obs.csv,285,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-coupe-measurements/rz34-outline.csv,160,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-coupe-measurements/rz34-pose.csv,8,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-coupe-measurements/rz34-tri.csv,42,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-coupe-measurements/rz34-views.csv,8,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-coupe-pressing.md,147,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-db11-amr-binnacle.md,65,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-db11-amr-door-metrology.md,23,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-db11-amr-rear-glasshouse.md,88,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-db11-mc20-reference.md,35,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-db11-waterfall-reference.md,60,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-face-reference-fit.md,79,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-fl5-zn8-dies.md,136,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-fl5-zn8-fit.csv,55,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-glass-and-face.md,117,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-grid-closure-witness.md,9,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-grid-shoulder.md,144,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-m2-cayman-audit.md,79,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-mc20-inner-wheelhouse.md,56,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-mc20-near-arch.md,11,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-mc20-technical-sill.md,113,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-metrology/4s-cameras.csv,5,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/4s-coachwork.md,99,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-metrology/4s-front-trace.csv,448,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/4s-heldout-observations.csv,41,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/4s-points-cm.csv,35,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/4s-side-cowl-profile.csv,149,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/README.md,66,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-metrology/baseline-summary.csv,129,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/baseline.csv,756,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/4s_held_obs.csv,172,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/4s_held_pose.csv,5,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/4s_held_tri.csv,42,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/4s_ortho.csv,35,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/4s_validated.csv,42,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/R35_held_obs.csv,175,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/R35_held_pose.csv,6,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/R35_held_tri.csv,39,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/R35_validated.csv,39,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/README.md,36,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-metrology/calibrated-views/a90_held_obs.csv,244,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/a90_held_pose.csv,7,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/a90_held_tri.csv,42,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/a90_validated.csv,42,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/angles.csv,87,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/cameras.csv,21,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/check_numbers.py,67,py,8,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/road-metrology/calibrated-views/checks.csv,6,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/dimensions.csv,10,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/landmarks.csv,2695,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/p982_held_obs.csv,176,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/p982_held_pose.csv,6,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/p982_held_tri.csv,37,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/p982_validated.csv,37,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/s650r_cameras.csv,7,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/s650r_held_obs.csv,277,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/s650r_held_pose.csv,7,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/s650r_held_tri.csv,47,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/s650r_landmarks.csv,462,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/s650r_sources_share.csv,7,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/s650r_validated.csv,47,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/sources_share.csv,28,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/stations.csv,203,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/catalog.json,1607,json,8,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/road-metrology/gm-photo-landmarks.csv,61,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/gm-reference-fit.md,33,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-metrology/r35-cameras.csv,6,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/r35-heldout-observations.csv,38,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/r35-observations.csv,175,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/r35-points-cm.csv,39,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/r35-rebuild.md,69,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-metrology/r8/camaro-zl1-lower-mouth-depth.md,15,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-metrology/r8/camaro-zl1-lower-mouth-shoulders.md,35,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-metrology/r8/camaro_whole_buck_proposal.json,30,json,8,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/road-metrology/r8/camera_witness_residual.csv,97,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/r8/db11-amr-wheel-guide.md,62,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-metrology/r8/exterior_camera_working.json,673,json,8,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/road-metrology/r8/front_layer_witness.csv,52,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/r8/interior_landmarks_visibility.csv,36,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/r8/side_silhouette_residual_shellnorm.csv,70,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/r8/simulation_wheel_datum.json,331,json,8,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/road-metrology/real.csv,1973,csv,8,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-new-coupes.md,56,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-nine-integration.md,47,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-pair-982-g87.json,1195,json,8,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/road-pair-982-g87.md,140,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-r8-gtr-photo-audit.md,149,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-surface-hardware-audit.md,260,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-three-photo-audit.md,62,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-whole-vehicle-metrology-r8.md,90,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-zr1-diffuser-reference.md,47,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/rolling-queue-combined.md,214,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/rolling-queue-release.md,244,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/runtime-tts-verification.md,40,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/screen-match.md,195,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/sim-speedup-proposals.md,114,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/sim-speedup.md,493,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-all-class-weather.md,82,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-aoyama-clear-day.md,23,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-aoyama-photo-pass.md,28,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-aoyama-pit-entry.md,18,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-aoyama-pit-garages.md,28,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-aoyama-road-finish.md,47,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-athlete-motion.md,93,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-cockpit-immersion.md,6,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-display-modes.md,7,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-green-pass-preparation.md,32,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-ai-redesign-review.md,48,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-aperture-edges.md,9,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-appearance.md,33,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-body-rear-sculpt.md,19,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-closed-loop.md,273,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-cockpit-fit.md,9,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-cockpit-photo-audit.md,26,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-drive-audit.md,69,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-drive-followup.md,80,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-exterior-reference.md,16,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-exterior-visual-audit.md,82,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-finish-and-daylight.md,52,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-gravel-recovery.md,24,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-greenhouse.md,40,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-grid-expansion.md,20,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-open-cabin.md,7,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-openings.md,29,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-paint-finish.md,6,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-photo-fit-rework.md,15,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-photo-recheck.md,28,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-physics.md,38,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-running-gear.md,34,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-shadow-evaluation.md,44,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-shadow-forecast-followup.md,39,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-taillight-mounts.md,7,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-wheel-clearance.md,49,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-photoreal-grade.md,244,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-pit-air-jack.md,15,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-pit-crew-animation.md,61,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-post-finish-obstruction.md,28,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-queue-release.md,7,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-session-integration.md,13,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-venue-people.md,16,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/stopped-car-on-track.md,426,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/track-venue-art.md,18,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/track-venue-endurance.md,16,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/track-venue-facilities.md,15,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/track-venue-fast-guardrail.md,14,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/track-venue-fast-runoff.md,28,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/track-venue-full-lap.md,11,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/track-venue-hairpin.md,31,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/track-venue-kerb-gravel.md,29,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/track-venue-landscape.md,14,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/track-venue-main-straight-pit.md,9,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/track-venue-road-edge.md,18,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/track-venue-scenery.md,11,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/track-venue-sugo-landscape.md,24,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/track-venue-wall-art.md,16,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/track-wall-response-implementation.md,25,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/track-wall-response-local-review.md,22,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/track-wall-response-review.md,40,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/trackside-furniture.md,96,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/vehicle-photoreal-plan.md,41,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/vehicle-visual-upgrade.md,161,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/wet-race-phase.md,62,md,8,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+gf/sum_rrow.py,17,py,6,読了,1-17,どこからも参照なし
+rust-toolchain.toml,6,toml,1,読了,1-6,
+tools/accept-6c.sh,74,sh,6,読了,1-74,
+tools/accept-run.sh,218,sh,6,読了,1-218,
+tools/audit_camaro_optic_press.py,108,py,6,読了,1-108,UE ヘッダの文字列を assert（93 行）
+tools/audit_camaro_zl1_fascia.py,181,py,6,読了,1-181,
+tools/audit_camaro_zl1_mouth.py,41,py,6,読了,1-41,UE ヘッダの文字列を assert（19-21 行）
+tools/audit_clear_road.py,160,py,6,読了,1-160,
+tools/audit_db11_amr_binnacle.py,66,py,6,読了,1-66,
+tools/audit_db11_door.py,67,py,6,読了,1-67,
+tools/audit_db11_glasshouse.py,233,py,6,読了,1-233,
+tools/audit_launch_pairs.py,116,py,6,読了,1-116,
+tools/audit_mc20_near_arch.py,110,py,6,読了,1-110,UE ヘッダの文字列を assert（46-47 行）、read_text の encoding 指定なし（45 行）
+tools/audit_mc20_wheelhouse.py,84,py,6,読了,1-84,read_text の encoding 指定なし
+tools/audit_release_pairs.py,84,py,6,読了,1-84,
+tools/audit_release_queue.py,192,py,6,読了,1-192,
+tools/audit_road_shoulder.py,115,py,6,読了,1-115,
+tools/audit_start_columns.py,75,py,6,読了,1-75,どこからも参照なし
+tools/audit_wet_side_queue.py,140,py,6,読了,1-140,
+tools/bake_aoyama_rubber.py,96,py,6,読了,1-96,
+tools/blender/README.md,112,md,6,読了,1-112,
+tools/blender/audit_wheel_clearance.py,86,py,6,読了,1-86,
+tools/blender/blender_env.py,276,py,6,読了,1-276,
+tools/blender/build_vehicle.py,2906,py,6,部分,1-100;2776-2906;全行の def/class/定数/open/except/import を grep,Blender 内の幾何生成（約2600行の数式）は未精読。I/O は 182 行（spec 読み）と main のみ、except は 186/2888/2891 の3か所だけと確認
+tools/blender/check_gt3_aperture_seals.py,39,py,6,読了,1-39,
+tools/blender/check_gt3_coachwork.py,103,py,6,読了,1-103,
+tools/blender/check_gt3_exhaust_ports.py,50,py,6,読了,1-50,
+tools/blender/check_gt3_fidelity.py,87,py,6,読了,1-87,
+tools/blender/check_gt3_greenhouse.py,99,py,6,読了,1-99,
+tools/blender/check_gt3_mounts.py,141,py,6,読了,1-141,
+tools/blender/check_gt3_openings.py,57,py,6,読了,1-57,
+tools/blender/check_gt3_optics.py,104,py,6,読了,1-104,
+tools/blender/check_gt3_surface.py,73,py,6,読了,1-73,
+tools/blender/check_gt3_taillights.py,65,py,6,読了,1-65,
+tools/blender/diag/interior_outside_glass.py,33,py,6,読了,1-33,
+tools/blender/expansion_presentation_specs.py,25,py,6,読了,1-25,
+tools/blender/generate.py,99,py,6,読了,1-99,
+tools/blender/gt3_body.py,427,py,6,部分,def/class/定数/import を grep,幾何生成の純関数。I/O・外部コマンド・例外処理が無いことを grep で確認。数式本体は未精読
+tools/blender/gt3_coachwork.py,384,py,6,部分,def/class/定数/import を grep,同上（純関数・設計表）
+tools/blender/gt3_fidelity.py,121,py,6,部分,def/class/定数/import を grep,同上
+tools/blender/gt3_greenhouse.py,147,py,6,部分,def/class/定数/import を grep,同上
+tools/blender/gt3_optics.py,270,py,6,部分,def/class/定数/import を grep,同上
+tools/blender/gt3_surface.py,81,py,6,部分,def/class/定数/import を grep,同上
+tools/blender/gt3_wheelhouse.py,115,py,6,部分,def/class/定数/import を grep,同上
+tools/blender/render_views.py,83,py,6,読了,1-83,
+tools/blender/tests/grid_parts.json,184,json,6,構造のみ,1-184,キー ridge/crest/flare の部品名一覧（データ）
+tools/blender/tests/test_pipeline.py,344,py,6,読了,1-344,
+tools/blender/vehicle_spec_schema.md,93,md,6,部分,1-30,スキーマ説明文書（段階8の文書照合の担当範囲）
+tools/build-wasm-mt.sh,10,sh,4,読了,1-10,
+tools/camera_sight_report.py,141,py,6,読了,1-141,
+tools/check_trackside_sight.py,223,py,6,読了,1-223,CI では回らない
+tools/check_trackside_sites.py,42,py,6,読了,1-42,CI では回らない
+tools/clean_workspaces.py,631,py,6,読了,1-631,
+tools/diagnostics/athlete_kinematics_test.cpp,142,cpp,6,読了,1-142,g++ -fsyntax-only で文法 OK（実行はしていない）
+tools/diagnostics/crew_motion_test.cpp,59,cpp,6,読了,1-59,g++ -fsyntax-only で文法 OK（実行はしていない）
+tools/diagnostics/gt3-contact/analyze_attribution.py,44,py,6,読了,1-44,
+tools/diagnostics/gt3-contact/beach_trace.py,18,py,6,読了,1-18,
+tools/diagnostics/gt3-contact/compare.py,123,py,6,読了,1-123,
+tools/diagnostics/gt3-contact/contact_attribution.py,58,py,6,読了,1-58,
+tools/diagnostics/gt3-contact/diagnose_pair.py,17,py,6,読了,1-17,
+tools/diagnostics/gt3-contact/mirror-pair.py,24,py,6,読了,1-24,
+tools/diagnostics/gt3-contact/regdiag.py,14,py,6,読了,1-14,
+tools/diagnostics/gt3-contact/regdiag7.py,15,py,6,読了,1-15,
+tools/diagnostics/paired_binary_probe.py,164,py,6,読了,1-164,
+tools/gen_emblems.py,151,py,6,読了,1-151,C:/Windows/Fonts 決め打ち（49 行）
+tools/gt3_closed_fixtures.py,58,py,6,読了,1-58,
+tools/gt3_shadow_forecast.py,94,py,6,読了,1-94,
+tools/gt3_shadow_forecast_bench.py,62,py,6,読了,1-62,
+tools/gt3_shadow_paths.py,314,py,6,部分,1-120;def/class 一覧と sustained_* の grep,121-314（候補評価の本体）は時間配分のため未読。テストの import 先として定義名だけ ast で確認
+tools/gt3_shadow_replay.py,216,py,6,部分,1-110;180-216,111-179（score の本体ループ）は時間配分のため未読
+tools/make_bop_specs.py,40,py,6,読了,1-40,
+tools/overtaking_attack_funnel.py,89,py,6,読了,1-89,
+tools/overtaking_consistency.py,50,py,6,読了,1-50,
+tools/overtaking_encounters.py,81,py,6,読了,1-81,
+tools/overtaking_giveup_classes.py,107,py,6,読了,1-107,
+tools/overtaking_linepasses.py,61,py,6,読了,1-61,
+tools/overtaking_opportunity.py,84,py,6,読了,1-84,overtaking_passes_sector.py と処理が重複
+tools/overtaking_passes_sector.py,112,py,6,読了,1-112,
+tools/overtaking_strategy.py,57,py,6,読了,1-57,どこからも参照なし
+tools/overtaking_trace.py,122,py,6,読了,1-122,
+tools/qa_euro_native/README.md,12,md,6,読了,1-12,
+tools/qa_euro_native/euro_release_acceptance.py,74,py,6,読了,1-74,C:/AI/App_Dev/Racing/dist 決め打ち（26 行）
+tools/qa_euro_native/frozen_metric.json,132,json,6,構造のみ,dict 10 キー,データ
+tools/qa_euro_native/heldout_new_views.json,29,json,6,構造のみ,dict 2 キー,データ
+tools/qa_euro_native/package_smoke.json,31,json,6,構造のみ,dict 6 キー,データ
+tools/race_digest_wasm.mjs,49,mjs,4,読了,1-49,
+tools/road_finish_ab.py,220,py,6,読了,1-220,コマンド行を文字列連結（121 行）
+tools/road_metrology.py,203,py,6,読了,1-203,
+tools/road_new_family_audio.py,67,py,6,読了,1-67,コマンド行を文字列連結（30-31 行）
+tools/serve_view.py,40,py,6,読了,1-40,
+tools/sim_ffi_smoke/smoke_test.py,387,py,4,読了,1-200;200-387,
+tools/speedup/accept-run-test.sh,35,sh,6,読了,1-35,
+tools/speedup/digest-check.sh,34,sh,6,読了,1-34,
+tools/speedup/digest-compare.sh,15,sh,6,読了,1-15,
+tools/speedup/perf-cpu.py,98,py,6,読了,1-98,
+tools/speedup/stub-exe.sh,30,sh,6,読了,1-30,
+tools/summarize_drive_stage.py,125,py,6,読了,1-125,
+tools/summarize_gt3_closed.py,24,py,6,読了,1-24,
+tools/test-fast.py,195,py,7,読了,1-195,
+tools/test_clean_workspaces.py,142,py,6,読了,1-142,
+tools/test_gt3_shadow_paths.py,123,py,6,読了,1-123,存在しない名前を import（4 行）
+tools/test_road_metrology.py,49,py,6,読了,1-49,どこからも参照なし
+tools/tracks/densify_corners.py,458,py,6,部分,1-64;412-458;def/open の grep,65-411（補間アルゴリズム本体）は時間配分のため未読。入出力と書き込み先だけ確認
+tools/tracks/make_cameras.py,87,py,6,読了,1-87,
+tools/ue_build/README-distribution.md,58,md,6,読了,1-58,
+tools/ue_build/README-speech.md,91,md,6,読了,1-91,
+tools/ue_build/app_race_check.py,219,py,6,読了,1-219,
+tools/ue_build/build_app.ps1,33,ps1,6,読了,1-33,
+tools/ue_build/build_dist.ps1,71,ps1,6,読了,1-71,
+tools/ue_build/build_race_engine_texture.py,50,py,6,読了,1-50,
+tools/ue_build/build_race_pa.ps1,25,ps1,6,読了,1-25,
+tools/ue_build/build_race_voices.ps1,51,ps1,6,読了,1-51,
+tools/ue_build/check_coords.py,121,py,6,読了,1-121,
+tools/ue_build/check_formula_pit_fixture.ps1,40,ps1,6,読了,1-40,
+tools/ue_build/check_gt3_cockpit.py,96,py,6,読了,1-96,
+tools/ue_build/check_gt3_four_wheel_pit.py,39,py,6,読了,1-39,
+tools/ue_build/check_pit_release_crew.py,86,py,6,読了,1-86,
+tools/ue_build/check_voice_semantics.py,655,py,6,読了,1-655,
+tools/ue_build/corner_reference.json,57,json,6,構造のみ,1-57,7 要素の配列（データ）
+tools/ue_build/corner_table.py,110,py,6,読了,1-110,
+tools/ue_build/distribution.json,131,json,6,構造のみ,1-131,キーと要素数・sim_assets と materials のキーを確認（データ）
+tools/ue_build/distribution.py,223,py,6,読了,1-223,
+tools/ue_build/driver_bios.py,225,py,6,読了,1-225,
+tools/ue_build/master_broadcast.py,100,py,6,読了,1-100,
+tools/ue_build/pack_race_surface.ps1,26,ps1,6,読了,1-26,
+tools/ue_build/pack_race_wet_visuals.ps1,26,ps1,6,読了,1-26,
+tools/ue_build/package_app.ps1,227,ps1,6,読了,1-227,
+tools/ue_build/package_readme.txt,46,txt,6,読了,1-46,
+tools/ue_build/phase456_texts.py,167,py,6,読了,1-167,
+tools/ue_build/probe_pit_release_crew.ps1,25,ps1,6,読了,1-25,
+tools/ue_build/ref_digest.py,178,py,6,読了,1-178,
+tools/ue_build/reflect_to_desktop.ps1,100,ps1,6,読了,1-100,
+tools/ue_build/render_broadcast_intonation.py,236,py,6,読了,1-236,
+tools/ue_build/render_race_speech.py,1095,py,6,読了,1-1095,台詞データ行は幅200で切って目視（コードは全行）
+tools/ue_build/run_g0.ps1,31,ps1,6,読了,1-31,
+tools/ue_build/run_m1.ps1,93,ps1,6,読了,1-93,
+tools/ue_build/run_m3.ps1,55,ps1,6,読了,1-55,
+tools/ue_build/run_m4.ps1,76,ps1,6,読了,1-76,
+tools/ue_build/run_m5.ps1,89,ps1,6,読了,1-89,
+tools/ue_build/run_ue_steps.py,43,py,6,読了,1-43,
+tools/ue_build/test_distribution.py,88,py,6,読了,1-88,
+tools/ue_build/test_race_openings.ps1,76,ps1,6,読了,1-76,
+tools/ue_build/test_start_menu_layout.ps1,54,ps1,6,読了,1-54,
+tools/ue_python/README.md,105,md,6,読了,1-105,
+tools/ue_python/aoyama_environment.py,63,py,6,読了,1-63,
+tools/ue_python/bake_aoyama_aggregate.py,150,py,6,読了,1-150,
+tools/ue_python/bake_sim_ffi.py,359,py,6,読了,1-359,
+tools/ue_python/build_aoyama_canopy.py,82,py,6,読了,1-82,
+tools/ue_python/build_aoyama_ground.py,97,py,6,読了,1-97,
+tools/ue_python/build_aoyama_structure.py,136,py,6,読了,1-136,
+tools/ue_python/build_aoyama_surfaces.py,214,py,6,読了,1-214,
+tools/ue_python/build_distribution_assets.py,127,py,6,読了,1-127,
+tools/ue_python/build_dust_puff.py,37,py,6,読了,1-37,
+tools/ue_python/build_gt3_afterfire.py,53,py,6,読了,1-53,
+tools/ue_python/build_gt3_cabin_surfaces.py,103,py,6,読了,1-103,
+tools/ue_python/build_gt3_cockpit.py,24,py,6,読了,1-24,
+tools/ue_python/build_gt3_composite.py,82,py,6,読了,1-82,
+tools/ue_python/build_gt3_daylight.py,295,py,6,読了,1-295,
+tools/ue_python/build_gt3_effects.py,77,py,6,読了,1-77,
+tools/ue_python/build_gt3_instruments.py,111,py,6,読了,1-111,
+tools/ue_python/build_gt3_optics.py,117,py,6,読了,1-117,
+tools/ue_python/build_gt3_race_display.py,134,py,6,読了,1-134,
+tools/ue_python/build_livery.py,134,py,6,読了,1-134,
+tools/ue_python/build_race_rain_fx.py,53,py,6,読了,1-53,
+tools/ue_python/build_race_surface_fx.py,113,py,6,読了,1-113,
+tools/ue_python/build_road_surfaces.py,130,py,6,読了,1-130,
+tools/ue_python/build_scene.py,943,py,6,読了,1-943,空行・コメント行は畳んで表示
+tools/ue_python/capture.py,193,py,6,読了,1-193,
+tools/ue_python/finish_grid_materials.py,77,py,6,読了,1-77,
+tools/ue_python/import_gt3_expansion.py,84,py,6,読了,1-84,
+tools/ue_python/import_gt3_openings.py,194,py,6,読了,1-194,
+tools/ue_python/import_vehicle.py,191,py,6,読了,1-191,
+tools/ue_python/measure.py,316,py,6,読了,1-316,
+tools/ue_python/profile_gpu.py,443,py,6,読了,1-443,コメント行の一部を除いて表示（コード行は全部）
+tools/ue_python/race_number.hlsl,150,hlsl,6,部分,1-30;5行おき抜粋,HLSL シェーダ本体。段階6の観点（削除・パス・外部コマンド・例外）に当たる処理がないため抜粋のみ
+tools/ue_python/refresh_aoyama_weather.py,26,py,6,読了,1-26,
+tools/ue_python/sync_vehicle_parts.py,116,py,6,読了,1-116,
+tools/ue_python/tune_grid_materials.py,43,py,6,読了,1-43,
+tools/ue_python/ue_env.py,316,py,6,読了,1-316,
+tools/verify_road_pair.py,126,py,6,読了,1-126,
+ue/Config/DefaultEngine.ini,125,ini,5,読了,1-125,
+ue/Config/DefaultGame.ini,35,ini,5,読了,1-35,
+ue/Config/DefaultInput.ini,100,ini,5,読了,1-100,
+ue/RaceSpectator.uproject,27,uproject,5,読了,1-27,
+ue/Shaders/VenueCrowdRayQuery.usf,21,usf,5,読了,1-21,
+ue/Source/RaceSpectator.Target.cs,15,cs,5,読了,1-15,
+ue/Source/RaceSpectator/AthleteKinematics.h,79,h,5,読了,1-79,
+ue/Source/RaceSpectator/BrakeLockSmoke.cpp,74,cpp,5,読了,1-74,
+ue/Source/RaceSpectator/BrakeLockSmoke.h,23,h,5,読了,1-23,
+ue/Source/RaceSpectator/BroadcastReplay.cpp,158,cpp,5,読了,1-158,同上（5cde と重複可）
+ue/Source/RaceSpectator/BroadcastReplay.h,46,h,5,読了,1-46,5b（リプレイ中の実況が使う。カメラ側は 5cde と重複可）
+ue/Source/RaceSpectator/ClearSkyAppearance.h,181,h,5,読了,1-181,
+ue/Source/RaceSpectator/CornerTable.h,91,h,5,読了,1-91,5b
+ue/Source/RaceSpectator/DirectorSelfTest.cpp,427,cpp,5,読了,1-220;220-427,
+ue/Source/RaceSpectator/DriverBios.h,88,h,5,読了,1-88,5b
+ue/Source/RaceSpectator/DriverPlayback.h,96,h,5,読了,1-96,
+ue/Source/RaceSpectator/DriverWear.h,347,h,5,読了,1-347,形状生成コード（数値は確認せず）
+ue/Source/RaceSpectator/FieldFinish.h,72,h,5,読了,1-72,5b（RaceAudio とワーカーが使う。5cde と重複可）
+ue/Source/RaceSpectator/FormulaGrid.cpp,580,cpp,5,読了,1-580,幾何・振付の数値は確かめず流れのみ
+ue/Source/RaceSpectator/FormulaGrid.h,33,h,5,読了,1-33,
+ue/Source/RaceSpectator/GT3Afterfire.h,108,h,5,読了,1-108,
+ue/Source/RaceSpectator/GT3Cockpit.cpp,2396,cpp,5,読了,1-2396,幾何・振付の数値は確かめず流れのみ
+ue/Source/RaceSpectator/GT3Cockpit.h,64,h,5,読了,1-64,
+ue/Source/RaceSpectator/GT3Effects.cpp,245,cpp,5,読了,1-245,
+ue/Source/RaceSpectator/GT3Effects.h,45,h,5,読了,1-45,
+ue/Source/RaceSpectator/GT3RearView.cpp,137,cpp,5,読了,1-137,
+ue/Source/RaceSpectator/GT3RearView.h,25,h,5,読了,1-25,
+ue/Source/RaceSpectator/GT3ShiftLamps.h,22,h,5,読了,1-22,
+ue/Source/RaceSpectator/PitComparison.cpp,135,cpp,5,読了,1-135,
+ue/Source/RaceSpectator/PitComparison.h,32,h,5,読了,1-32,
+ue/Source/RaceSpectator/PitCrewHull.h,169,h,5,読了,1-169,
+ue/Source/RaceSpectator/PitCrewMesh.cpp,423,cpp,5,読了,1-423,
+ue/Source/RaceSpectator/PitCrewMesh.h,48,h,5,読了,1-48,
+ue/Source/RaceSpectator/PitCrewPlayback.cpp,2303,cpp,5,読了,1-2303,幾何・振付の数値は確かめず流れのみ
+ue/Source/RaceSpectator/PitCrewPlayback.h,135,h,5,読了,1-135,
+ue/Source/RaceSpectator/RaceAudio.cpp,4242,cpp,5,読了,1-420;420-839;839-1218;1218-1617;1617-2036;2036-2535;2535-2984;2984-3403;3403-3832;3832-4242,5b
+ue/Source/RaceSpectator/RaceAudio.h,544,h,5,読了,1-544,5b
+ue/Source/RaceSpectator/RaceBattlePip.cpp,210,cpp,5,読了,1-210,
+ue/Source/RaceSpectator/RaceBattlePip.h,71,h,5,読了,1-71,
+ue/Source/RaceSpectator/RaceBroadcastIntro.cpp,106,cpp,5,読了,1-106,
+ue/Source/RaceSpectator/RaceBroadcastIntro.h,25,h,5,読了,1-25,
+ue/Source/RaceSpectator/RaceCameraStabilizer.h,81,h,5,読了,1-81,
+ue/Source/RaceSpectator/RaceCrewMotion.h,48,h,5,読了,1-48,
+ue/Source/RaceSpectator/RaceDirector.cpp,296,cpp,5,読了,1-296,
+ue/Source/RaceSpectator/RaceDirector.h,222,h,5,読了,1-222,本体は 5cde
+ue/Source/RaceSpectator/RaceDirectorV1.cpp,853,cpp,5,読了,1-310;308-600;600-853,
+ue/Source/RaceSpectator/RaceDirectorV1.h,129,h,5,読了,1-129,
+ue/Source/RaceSpectator/RaceDisplayPresets.h,65,h,5,読了,1-65,
+ue/Source/RaceSpectator/RaceDust.cpp,522,cpp,5,読了,1-522,
+ue/Source/RaceSpectator/RaceDust.h,56,h,5,読了,1-56,
+ue/Source/RaceSpectator/RaceHdrOutput.h,86,h,5,読了,1-86,
+ue/Source/RaceSpectator/RaceHud.cpp,1083,cpp,5,読了,1-360;361-720;721-1083,字幕ウィジェットへの渡し方だけ確認（本体は 5cde）
+ue/Source/RaceSpectator/RaceHud.h,193,h,5,読了,1-193,
+ue/Source/RaceSpectator/RaceHudAutoHide.h,92,h,5,読了,1-92,
+ue/Source/RaceSpectator/RaceImpactFx.cpp,436,cpp,5,読了,1-436,
+ue/Source/RaceSpectator/RaceImpactFx.h,62,h,5,読了,1-62,
+ue/Source/RaceSpectator/RaceOutputWave.h,33,h,5,読了,1-33,5b（音声出力 UObject）
+ue/Source/RaceSpectator/RaceRainAppearance.h,90,h,5,読了,1-90,
+ue/Source/RaceSpectator/RaceRoster.h,335,h,5,読了,1-335,5b（実況の名前・無線クルー・字幕タグ。HUD とも共有、5cde と重複可）
+ue/Source/RaceSpectator/RaceSettings.cpp,254,cpp,5,読了,1-254,
+ue/Source/RaceSpectator/RaceSettings.h,45,h,5,読了,1-45,
+ue/Source/RaceSpectator/RaceSpectator.Build.cs,32,cs,5,読了,1-32,
+ue/Source/RaceSpectator/RaceSpectator.cpp,19,cpp,5,読了,1-19,モジュール本体（5cde と重複可）
+ue/Source/RaceSpectator/RaceSpectator.h,5,h,5,読了,1-5,同上（5cde と重複可）
+ue/Source/RaceSpectator/RaceSpectatorGameMode.cpp,6694,cpp,5,読了,1-74(include群をgrepで確認);75-499;499-908;908-1487;1487-1966;1966-2505;2505-3144;3144-3663;3663-4221;4221-4790;4790-5219;5219-5548;5548-5877;5877-6296;6296-6694,5a
+ue/Source/RaceSpectator/RaceSpectatorGameMode.h,590,h,5,読了,1-590,5a
+ue/Source/RaceSpectator/RaceStartMenu.cpp,432,cpp,5,読了,1-220;221-432,
+ue/Source/RaceSpectator/RaceStartMenu.h,87,h,5,読了,1-87,
+ue/Source/RaceSpectator/RaceSubtitleWidget.h,50,h,5,読了,1-50,5b（字幕。HUD 側は 5cde と重複可）
+ue/Source/RaceSpectator/RaceSurfaceEffects.cpp,358,cpp,5,読了,1-358,
+ue/Source/RaceSpectator/RaceSurfaceEffects.h,63,h,5,読了,1-63,
+ue/Source/RaceSpectator/RaceWetVisuals.cpp,381,cpp,5,読了,1-381,
+ue/Source/RaceSpectator/RaceWetVisuals.h,29,h,5,読了,1-29,
+ue/Source/RaceSpectator/RaceYellowFlags.cpp,231,cpp,5,読了,1-231,
+ue/Source/RaceSpectator/RaceYellowFlags.h,65,h,5,読了,1-65,
+ue/Source/RaceSpectator/RoadCamaroLampPress.inl,35,inl,5,構造のみ,1-35,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadCarGrid.cpp,3204,cpp,5,読了,1-3204,幾何部分(FCoupePress/FCoach)は数値を確かめず流れのみ
+ue/Source/RaceSpectator/RoadCarGrid.h,29,h,5,読了,1-29,
+ue/Source/RaceSpectator/RoadCivicGr86Art.h,1948,h,5,構造のみ,1-1948,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadConsoleArt.h,193,h,5,構造のみ,1-193,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadDb11AmrBinnacle.h,88,h,5,構造のみ,1-88,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadDb11AmrSteering.h,118,h,5,構造のみ,1-118,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadDb11Door.h,96,h,5,構造のみ,1-96,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadDb11Glasshouse.h,63,h,5,構造のみ,1-63,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadDb11Mc20Art.h,102,h,5,構造のみ,1-102,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadDb11Mc20Assembly.h,204,h,5,構造のみ,1-204,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadDb11Mc20Cabin.h,360,h,5,構造のみ,1-360,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadDb11Mc20Ends.h,190,h,5,構造のみ,1-190,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadDb11Mc20Sill.h,97,h,5,構造のみ,1-97,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadDb11Mc20Skin.h,167,h,5,構造のみ,1-167,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadDb11Mc20Wheels.h,75,h,5,構造のみ,1-75,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadDb11Waterfall.h,131,h,5,構造のみ,1-131,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadEmblemData.h,60,h,5,構造のみ,1-60,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadEmblems.h,136,h,5,構造のみ,1-136,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadGlassSeat.h,115,h,5,構造のみ,1-115,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadGmArt.h,1161,h,5,構造のみ,1-1161,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadHeroCabin.h,706,h,5,構造のみ,1-706,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadHeroCoachEnds.h,850,h,5,構造のみ,1-850,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadHeroCoachSurface.h,764,h,5,構造のみ,1-764,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadHeroWheels.h,154,h,5,構造のみ,1-154,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadNewCoupeArt.h,1641,h,5,構造のみ,1-1641,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadProductionDetail.h,382,h,5,構造のみ,1-382,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadR35Measured.h,171,h,5,構造のみ,1-171,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadR8GtrArt.h,55,h,5,構造のみ,1-55,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadR8Measured.h,94,h,5,構造のみ,1-94,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadRunningGear.h,196,h,5,構造のみ,1-196,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadSectionLines.h,191,h,5,構造のみ,1-191,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadSportRoster.h,30,h,5,読了,1-30,5b（RaceAudio のエンジン音の型。5cde と重複可）
+ue/Source/RaceSpectator/RoadZr1Diffuser.inl,139,inl,5,構造のみ,1-139,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/SimCoords.h,30,h,5,読了,1-30,座標変換（5cde と重複可）
+ue/Source/RaceSpectator/SimRecording.cpp,47,cpp,5,読了,1-47,同上（5cde と重複可）
+ue/Source/RaceSpectator/SimRecording.h,101,h,5,読了,1-101,5a の FFI バッファ寿命の確認（5cde と重複可）
+ue/Source/RaceSpectator/SimWorker.cpp,352,cpp,5,読了,1-352,同上（5cde と重複可）
+ue/Source/RaceSpectator/SimWorker.h,104,h,5,読了,1-104,ワーカースレッド・FFI 境界（5cde と重複可）
+ue/Source/RaceSpectator/SpectatorBodyMesh.h,178,h,5,読了,1-178,
+ue/Source/RaceSpectator/TrackMesh.cpp,902,cpp,5,読了,1-330;331-640;641-902,
+ue/Source/RaceSpectator/TrackMesh.h,90,h,5,読了,1-90,本体は 5cde
+ue/Source/RaceSpectator/VenueBarrierDress.inl,401,inl,5,読了,1-200;201-401,TrackMesh.cpp の無名名前空間に取り込み
+ue/Source/RaceSpectator/VenueCrowdAnimation.cpp,508,cpp,5,読了,1-260;261-508,
+ue/Source/RaceSpectator/VenueCrowdAnimation.h,61,h,5,読了,1-61,
+ue/Source/RaceSpectator/VenueCrowdMesh.cpp,706,cpp,5,読了,1-360;361-706,
+ue/Source/RaceSpectator/VenueCrowdMesh.h,34,h,5,読了,1-34,
+ue/Source/RaceSpectator/VenueFacilities.cpp,933,cpp,5,読了,1-300;301-620;621-933,
+ue/Source/RaceSpectator/VenueFacilities.h,26,h,5,読了,1-26,
+ue/Source/RaceSpectator/VenueFastRail.inl,115,inl,5,読了,1-115,
+ue/Source/RaceSpectator/VenueFlagPosts.inl,138,inl,5,読了,1-138,VenueFacilities.cpp に取り込み
+ue/Source/RaceSpectator/VenueGlyphs.h,26,h,5,読了,1-26,
+ue/Source/RaceSpectator/VenueLandscape.inl,346,inl,5,読了,1-346,VenueScene.cpp の無名名前空間に取り込み
+ue/Source/RaceSpectator/VenueLineT.inl,180,inl,5,構造のみ,1-180,生成された数値表（左右 1035 個ずつで一致を確認。数値は未確認）
+ue/Source/RaceSpectator/VenueLocalLandmarks.inl,137,inl,5,読了,1-137,VenueFacilities.cpp に取り込み
+ue/Source/RaceSpectator/VenuePaddockActivity.cpp,400,cpp,5,読了,1-400,
+ue/Source/RaceSpectator/VenuePaddockActivity.h,55,h,5,読了,1-55,
+ue/Source/RaceSpectator/VenueRoadDetail.cpp,465,cpp,5,読了,1-240;241-465,
+ue/Source/RaceSpectator/VenueRoadDetail.h,8,h,5,読了,1-8,
+ue/Source/RaceSpectator/VenueRoadEdge.inl,183,inl,5,読了,1-183,TrackMesh.cpp の無名名前空間に取り込み
+ue/Source/RaceSpectator/VenueRubber.h,36,h,5,読了,1-36,
+ue/Source/RaceSpectator/VenueScene.cpp,387,cpp,5,読了,1-387,
+ue/Source/RaceSpectator/VenueScene.h,29,h,5,読了,1-29,
+ue/Source/RaceSpectator/VenueTracksideProps.inl,236,inl,5,読了,1-236,VenueFacilities.cpp に取り込み
+ue/Source/RaceSpectator/VenueTracksideSites.h,56,h,5,読了,1-56,Rigs 表は cameras.json と一致を確認（python）
+ue/Source/RaceSpectatorEditor.Target.cs,13,cs,5,読了,1-13,
+view-engineering/README.md,191,md,4,読了,1-191,
+view-engineering/index.html,187,html,4,読了,1-187,
+view-engineering/package-lock.json,22,json,4,読了,1-22,
+view-engineering/package.json,11,json,4,読了,1-11,
+view-engineering/src/main.js,1077,js,4,読了,1-540;540-1077,
+view-engineering/src/overlay.js,235,js,4,読了,1-235,
+view-engineering/src/pool_worker.js,13,js,4,読了,1-13,
+view-engineering/src/race_replay.js,253,js,4,読了,1-253,
+view-engineering/src/race_view.js,454,js,4,読了,1-454,
+view-engineering/src/race_worker.js,215,js,4,読了,1-215,
+view-engineering/src/track_mesh.js,404,js,4,読了,1-404,
+view-engineering/src/vehicle_mesh.js,109,js,4,読了,1-109,

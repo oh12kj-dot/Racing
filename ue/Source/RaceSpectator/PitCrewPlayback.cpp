@@ -2300,4 +2300,6 @@ void FPitCrewPlayback::Stop()
     if(auto* A=Owner.Get()) A->Destroy();
     Owner.Reset();
     for(auto& Signal:FormulaSignals) Signal=FFormulaSignal{};
+    // The crews' parts went with Owner: forget them, so a later Build/Apply makes new ones.
+    for(FSlot& Crew:Slot) Crew=FSlot{};
 }

@@ -40,10 +40,11 @@ fn cold_config() -> ConsumablesConfig {
     }
 }
 
-/// Solo run length [s]. Deliberately short (about one lap): the tyre model's `eta_heat` and
-/// `k_wear` are still the uncalibrated placeholders (6A-5), and beyond ~2 laps the car
-/// overheats and wears out of the belief's reach. The same off-track happens with the belief
-/// disabled, earlier (checked while writing this test).
+/// Solo run length [s]. Deliberately short (about one lap): when this test was written the tyre
+/// model's `eta_heat` and `k_wear` were still the uncalibrated placeholders (6A-5), and beyond
+/// ~2 laps the car overheated and wore out of the belief's reach (the same off-track happened
+/// with the belief disabled, earlier). Both have been calibrated since
+/// (`docs/phase-6-tyres-fuel.md`); the length is kept as registered.
 const SOLO_SECONDS: u64 = 100;
 
 struct Sample {
@@ -298,7 +299,7 @@ fn s1_pos_constant_grip_worn_tyres_are_felt() {
 /// Original S1 re-run after calibration (Amendment 2): tyres started in the window (90 C), no wear,
 /// calibrated compound -> the S1-neg limits.
 #[test]
-#[ignore = "run after the Amendment 2 calibration is accepted; --ignored --nocapture"]
+#[ignore = "S1 re-run after the Amendment 2 calibration (calibrated since, docs/phase-6-tyres-fuel.md); not run by CI, run by hand with --ignored --nocapture"]
 fn s1_in_window_tyres_give_few_slide_events_and_a_calm_c_feel() {
     let cfg = ConsumablesConfig {
         start_tyre_temp_c: 90.0,

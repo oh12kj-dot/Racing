@@ -11,7 +11,10 @@ Exit status 0 only if every binary and the doc-tests pass. A binary with wall-cl
 asserts (TIMED) that fails under the parallel load is rerun alone afterwards. Extra arguments after `--` go to
 every test binary (for example `-- --include-ignored`).
 
-Usage: python -I tools/test-fast.py [-j JOBS] [-- test-binary args]
+--timeout SECONDS stops any one test binary (or the doc-tests) that runs longer and counts it as
+failed (exit 124), so a hung binary fails with its name instead of running into the CI job limit.
+
+Usage: python -I tools/test-fast.py [-j JOBS] [--timeout SECONDS] [-- test-binary args]
 """
 import json
 import os
@@ -23,9 +26,11 @@ from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TIMES = os.path.join(ROOT, "target", "test-fast-times.json")
-# Test targets whose tests assert wall-clock budgets (grep of `elapsed` next to `assert` in
-# crates/*/tests and src, 2026-11-13). Keep in step when such a test is added;
-# `python -I tools/test-fast.py --check-timed` verifies the sync in CI.
+# Test targets whose tests assert wall-clock budgets (files under crates/*/tests, top level
+# only, that contain both `elapsed` and `assert`; 2026-11-13). crates/*/src is not scanned, so
+# a wall-clock assert added to a unit test there has to be added here by hand. Keep in step
+# when such a test is added; `python -I tools/test-fast.py --check-timed` verifies the sync
+# for crates/*/tests in CI.
 TIMED = {
     "family/test", "line/test", "world_ai/test", "track/test", "io/test", "perf_budget/test",
     "scenarios/test", "spline/test", "driver/test", "rng_util/test",
@@ -87,6 +92,11 @@ def main():
     skip_timed = "--skip-timed" in args
     only_timed = "--only-timed" in args
     args = [a for a in args if a not in ("--skip-timed", "--only-timed")]
+    timeout = None
+    if "--timeout" in args:
+        i = args.index("--timeout")
+        timeout = float(args[i + 1])
+        args = args[:i] + args[i + 2:]
     jobs = max(1, (os.cpu_count() or 2) // 2)
     if len(args) >= 2 and args[0] == "-j":
         jobs = int(args[1])
@@ -111,6 +121,17 @@ def main():
                 m.get("profile", {}).get("test"):
             name = "%s/%s" % (m["target"]["name"], "+".join(m["target"]["kind"]))
             tests.append((name, m["executable"], os.path.dirname(m["manifest_path"])))
+    # Results are keyed by name: two packages with a test target of the same name would
+    # overwrite each other. Such names get the package directory in front ("sim-core:x/test");
+    # unique names stay as they are (TIMED and target/test-fast-times.json use them).
+    counts = {}
+    for name, _, _ in tests:
+        counts[name] = counts.get(name, 0) + 1
+    tests = [(name if counts[name] == 1 else "%s:%s" % (os.path.basename(cwd), name), exe, cwd)
+             for name, exe, cwd in tests]
+
+    def timed(name):
+        return name.split(":", 1)[-1] in TIMED
     t_build = time.time() - t0
     try:
         with open(TIMES, encoding="utf-8") as f:
@@ -119,31 +140,39 @@ def main():
         past = {}
     tests.sort(key=lambda t: -past.get(t[0], 1.0e9))
     if skip_timed:
-        tests = [t for t in tests if t[0] not in TIMED]
+        tests = [t for t in tests if not timed(t[0])]
     if only_timed:
-        tests = [t for t in tests if t[0] in TIMED]
+        tests = [t for t in tests if timed(t[0])]
 
     results = {}
     lock = threading.Lock()
+
+    def execute(cmd, **kwargs):
+        """(exit code, output); a run past --timeout is killed and reported as exit 124."""
+        try:
+            p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
+                               errors="replace", timeout=timeout, **kwargs)
+            return p.returncode, p.stdout + p.stderr
+        except subprocess.TimeoutExpired as e:
+            def text(x):
+                return x.decode("utf-8", "replace") if isinstance(x, bytes) else (x or "")
+            return 124, text(e.stdout) + text(e.stderr) + "\nTIMEOUT: killed after %.0f s\n" % timeout
 
     def run(t):
         name, exe, cwd = t
         env = dict(os.environ, CARGO_MANIFEST_DIR=cwd)
         s = time.time()
-        p = subprocess.run([exe] + extra, cwd=cwd, env=env, capture_output=True, text=True,
-                           encoding="utf-8", errors="replace")
+        code, out = execute([exe] + extra, cwd=cwd, env=env)
         d = time.time() - s
         with lock:
-            results[name] = (p.returncode, d, p.stdout + p.stderr)
+            results[name] = (code, d, out)
         return name
 
     def doc():
         s = time.time()
-        p = subprocess.run(["cargo", "test", "--release", "--workspace", "--doc"],
-                           cwd=ROOT, capture_output=True, text=True,
-                           encoding="utf-8", errors="replace")
+        code, out = execute(["cargo", "test", "--release", "--workspace", "--doc"], cwd=ROOT)
         with lock:
-            results["doc-tests"] = (p.returncode, time.time() - s, p.stdout + p.stderr)
+            results["doc-tests"] = (code, time.time() - s, out)
 
     t1 = time.time()
     with ThreadPoolExecutor(max_workers=jobs) as pool:
@@ -156,7 +185,7 @@ def main():
     # alone and one after another (the condition `cargo test` gives them). A failure alone is a
     # failure; every rerun is printed.
     by_name = {t[0]: t for t in tests}
-    reruns = [n for n in sorted(results) if n in TIMED and results[n][0] != 0]
+    reruns = [n for n in sorted(results) if timed(n) and results[n][0] != 0]
     for n in reruns:
         print("rerun alone (wall-clock budget test under parallel load): " + n)
         run(by_name[n])

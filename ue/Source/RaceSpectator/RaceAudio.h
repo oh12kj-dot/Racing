@@ -458,7 +458,8 @@ private:
         int64 Frame=0;
     };
     FPendingIncident PendingIncident;
-    int64 IncidentSpokenAt[MaxCars], BackAt[MaxCars], LastIncidentAt=-3600, LastMinorAt=-36000,
+    // Zero here (as the UObject zero fill already gave); ResetSpeech sets the real start value -36000.
+    int64 IncidentSpokenAt[MaxCars]={}, BackAt[MaxCars]={}, LastIncidentAt=-3600, LastMinorAt=-36000,
         LastHotAt=-3600, LastFillAt=-3600, LastRecapAt=-36000, LastLeadingByAt=-36000;
     uint8 SpokenPosition[MaxCars]={};
     int32 LapsSaid=0, QuietFills=0, WrapStage=0, WrapWinner=INDEX_NONE, WrapSecond=INDEX_NONE, WrapThird=INDEX_NONE;
@@ -492,7 +493,7 @@ private:
     FHeardRadioGap HeardRadioGaps[MaxCars][2];
     int64 LatestSpeechFrame=-1;
     void ResetRadioFactHistory();
-    int64 BroadcastLastName[MaxCars];
+    int64 BroadcastLastName[MaxCars]={}; // ResetBroadcastHistory sets the start value
     uint16 BroadcastTakeUse[static_cast<int32>(ECall::Count)][1+MaxWordings]={};
     TArray<FString,TInlineAllocator<6>> RecentBroadcastLines;
     int32 Alongside=INDEX_NONE, Clearing=INDEX_NONE, ClosingOn=INDEX_NONE;

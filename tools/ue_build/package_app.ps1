@@ -221,7 +221,8 @@ if ((Test-Path -LiteralPath $Deployed) -and -not $ForceOverwrite) {
     }
 }
 New-Item -ItemType Directory -Force $Dist | Out-Null
-& robocopy (Join-Path $Archive "Windows") $Dist /MIR /XD Saved /NFL /NDL /NJH /NJS /NP | Out-Null
+# /R:2 /W:5: each file held open by a running game fails after about 10 s instead of retrying for days.
+& robocopy (Join-Path $Archive "Windows") $Dist /MIR /XD Saved /R:2 /W:5 /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) {
     Write-Error "robocopy to $Dist failed ($LASTEXITCODE)"
     exit 4

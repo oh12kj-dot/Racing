@@ -337,14 +337,12 @@ fn braking_use() {
 #[test]
 #[ignore = "overtaking v3 step 8 measurement"]
 fn dive_gain() {
-    let lap = base().track().length();
-    for (name, start, on, off_s, inside) in [
+    for (name, start, on, off_s, _inside) in [
         ("T2 1390", 1050.0, 1280.0, 1500.0, 0.0f64),
         ("T3 1795", 1560.0, 1700.0, 1905.0, 0.0),
         ("T5 2810", 2450.0, 2700.0, 2880.0, 0.0),
         ("hairpin 3190", 2900.0, 3080.0, 3315.0, 0.0),
     ] {
-        let _ = inside;
         let sign = { let w = base(); let t = w.racing_line().unwrap().trajectory(); let mut b = 0.0f64; let mut x = on; while x < off_s + 20.0 { let k = t.curvature_at(x); if k.abs() > b.abs() { b = k; } x += 1.0; } b.signum() };
         let run = |off: f64, f: Option<f64>| {
             let mut w = world(&[(0.65, start, true)]);
@@ -383,7 +381,6 @@ fn dive_gain() {
                     t_at(&r, apex.0 + start + 300.0) - t_at(&b, apex.0 + start + 300.0));
             }
         }
-        let _ = lap;
     }
 }
 
@@ -1049,7 +1046,7 @@ fn p_run(c: &OwnCorner, gap: f64, seed: u64, dive: bool) -> Option<PRun> {
         if sb < c.apex_s && d.abs() < len && lat < wid {
             contact = true;
         }
-        if real_meet.is_none() && d.abs() < len + 3.0 && lat < wid + 0.6 + (wid - wid) {
+        if real_meet.is_none() && d.abs() < len + 3.0 && lat < wid + 0.6 {
             real_meet = Some(m);
         }
         if real_apex.is_none() && sa.max(sb) >= c.apex_s {
@@ -2434,7 +2431,7 @@ fn two_car_g1_scripted() {
 /// Diagnostic (amendment 4 check): the racing line and the track limits from 300 m before each braking
 /// point to the apex, every 20 m. Prints only.
 #[test]
-#[ignore]
+#[ignore = "diagnostic: prints only"]
 fn inside_room_at_the_zones() {
     let w = own_world(false);
     let rl = w.racing_line().unwrap();

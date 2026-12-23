@@ -1,0 +1,2 @@
+view,sample_width_px,front_hub_x_px,rear_hub_x_px,nose_x_px,tail_x_px,wheelbase_mm,estimated_length_mm,nominal_length_mm,error_percent,accepted,dimensions_url
+side,1100,272,874,72,1037,2650,4248,4429,-4.1,no,https://www.audi.com/en/publications/dimensions/dimensions-r8-coupe-performance-1448/download

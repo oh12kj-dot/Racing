@@ -531,6 +531,10 @@ void ARaceSpectatorGameMode::BeginPlay()
 	bCmdSeconds = FParse::Value(Cmd, TEXT("SimAppSeconds="), CmdSecondsValue);
 	FParse::Value(Cmd, TEXT("SimAppRaceReport="), CmdRaceReportPath);
 	FParse::Value(Cmd, TEXT("SimAppGT3Report="), CmdGT3ReportPath);
+	bCmdGarageMenuTest = FParse::Param(Cmd, TEXT("SimAppGarageMenuTest"));
+	bCmdDriveInput = FParse::Value(Cmd, TEXT("SimAppDriveInput="), CmdDriveInput);
+	bCmdDriveLog = FParse::Param(Cmd, TEXT("SimAppDriveLog"));
+	bCmdRenderOffscreen = FParse::Param(Cmd, TEXT("RenderOffscreen"));
 	if (FParse::Param(Cmd, TEXT("SimAppDisplayPresetTest")))
 	{
 		const bool bPass = RaceDisplayPresets::SelfTest();
@@ -890,7 +894,7 @@ void ARaceSpectatorGameMode::TickStartMenu()
 		bStartMenuCaptureRequested = true;
 	}
 	// Verification: press the menu's own Garage key (V), as a user would.
-	if (FParse::Param(FCommandLine::Get(), TEXT("SimAppGarageMenuTest")) && !bStartMenuTestInputSent && MenuAge >= 1.)
+	if (bCmdGarageMenuTest && !bStartMenuTestInputSent && MenuAge >= 1.)
 	{
 		bStartMenuTestInputSent = true;
 		const FKeyEvent Event(EKeys::V, FModifierKeysState(), 0, false, 0, 0);
@@ -922,6 +926,24 @@ void ARaceSpectatorGameMode::BuildGarageSlots()
     {
         for (int32 Slot=0; Slot<SimMaxCars; ++Slot) GarageSlots.Add(Slot);
     }
+}
+
+// Frame zero is recorded before the first physics step: every spring is still
+// unloaded and the wheels hang about 5 cm too low. Show the last frame within
+// the first 1.2 s in which the whole grid is still standing.
+double ARaceSpectatorGameMode::GarageRestSeconds(int64 Published) const
+{
+    if (!Recording) return 0.;
+    const int64 Last = FMath::Min<int64>(Published - 1, static_cast<int64>(1.2 * SimFrameHz));
+    int64 Rest = 0;
+    for (int64 F = 1; F <= Last; ++F)
+    {
+        const FSimFrame& Frame = Recording->Get(F);
+        for (uint32 C = 0; C < Frame.CarCount; ++C)
+            if (FMath::Abs(Frame.Status[C].speed_mps) > .05) return Rest / static_cast<double>(SimFrameHz);
+        Rest = F;
+    }
+    return Rest / static_cast<double>(SimFrameHz);
 }
 
 void ARaceSpectatorGameMode::GarageBegin()
@@ -1150,17 +1172,16 @@ void ARaceSpectatorGameMode::TickDrive(float DeltaSeconds)
     if (Rt > .03 || Lt > .03) { Throttle = FMath::Max(Throttle, Rt); Brake = FMath::Max(Brake, Lt); bKeyboardPedal = false; }
     if (bKeyboardPedal) Flags |= 4u;
     // Verification: -SimAppDriveInput=throttle_brake_steer (for example 1_0_-0.2) overrides the keys.
-    FString Forced;
-    if (FParse::Value(FCommandLine::Get(), TEXT("SimAppDriveInput="), Forced))
+    if (bCmdDriveInput)
     {
-        TArray<FString> F; Forced.ParseIntoArray(F, TEXT("_"));
+        TArray<FString> F; CmdDriveInput.ParseIntoArray(F, TEXT("_"));
         if (F.Num() == 3) { Throttle = FCString::Atod(*F[0]); Brake = FCString::Atod(*F[1]); Steer = FCString::Atod(*F[2]); Flags = (bDriveAuto ? 1u : 0u) | 4u; }
     }
     DriveInput.steer = Steer; DriveInput.throttle = Throttle; DriveInput.brake = Brake; DriveInput.flags = Flags;
     Worker->SetPlayerInput(DriveInput);
     static double LastLog = 0.;
     const double Now = FPlatformTime::Seconds();
-    if (FParse::Param(FCommandLine::Get(), TEXT("SimAppDriveLog")) && Now - LastLog > 1.0 && Recording && Recording->NumPublished() > 0)
+    if (bCmdDriveLog && Now - LastLog > 1.0 && Recording && Recording->NumPublished() > 0)
     {
         LastLog = Now;
         const FSimFrame& F = Recording->Get(Recording->NumPublished()-1);
@@ -1443,10 +1464,11 @@ bool ARaceSpectatorGameMode::QueueBroadcastIntro(uint32 Laps)
 void ARaceSpectatorGameMode::TraceBroadcastIntro(const TCHAR* Stage, int64 Published, int64 Target)
 {
 	if (BroadcastIntroReportPath.IsEmpty()) return;
+	const FRaceSubtitleText IntroSubtitle = RaceAudio.CurrentSubtitle();
 	FFileHelper::SaveStringToFile(FString::Printf(TEXT("%s frame=%llu painted=%d published=%lld target=%lld live_s=%.3f subtitle=%d\n"),
 		Stage, static_cast<unsigned long long>(GFrameCounter), BroadcastIntro && BroadcastIntro->HasPainted(),
 		static_cast<long long>(Published), static_cast<long long>(Target), PlaySeconds,
-			!RaceAudio.CurrentSubtitle().English.IsEmpty() || !RaceAudio.CurrentSubtitle().Japanese.IsEmpty()),
+			!IntroSubtitle.English.IsEmpty() || !IntroSubtitle.Japanese.IsEmpty()),
 		*BroadcastIntroReportPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
 		&IFileManager::Get(), FILEWRITE_Append);
 }
@@ -1606,6 +1628,8 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 	else FParse::Value(FCommandLine::Get(), TEXT("SimAppLaps="), Laps);
     if (bRoadRace || (bFormulaRace && Laps != 8)) Laps = 5;
 	PrerollSeconds = FMath::Max(0.0, PrerollSeconds);
+    // The display car needs recorded frames in which its springs carry it.
+    if (bGarage && !bTestDrive) PrerollSeconds = FMath::Max(PrerollSeconds, 1.5);
 	bNoHud = FParse::Param(FCommandLine::Get(), TEXT("SimAppNoHud"));
 	FString ScriptText;
 	if (FParse::Value(FCommandLine::Get(), TEXT("SimAppScript="), ScriptText, false))
@@ -1617,10 +1641,10 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
     GaragePhotoCamera = FGaragePhotoCamera{};
     if (FParse::Value(FCommandLine::Get(), TEXT("SimAppGaragePhoto="), PhotoArgs, false))
     {
-        if (!bGarage || !bRoadRace || bTestDrive || GarageStartIndex != 0 || !bScripted
+        if (!bGarage || !bRoadRace || bTestDrive || !RoadSportRoster::IsFamily(GarageStartIndex) || !bScripted
             || !GaragePhotoCamera.Parse(PhotoArgs))
         {
-            Fail(TEXT("SimAppGaragePhoto requires a valid scripted Road Sport Supra garage capture"), 3);
+            Fail(TEXT("SimAppGaragePhoto requires a valid scripted Road Sport garage capture"), 3);
             return;
         }
         bNoHud = true;
@@ -2286,7 +2310,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 	}
 	if (Hud) TickControlsAutoHide();
 
-    if(bCockpitMouseCaptured && !FParse::Param(FCommandLine::Get(),TEXT("RenderOffscreen")) &&
+    if(bCockpitMouseCaptured && !bCmdRenderOffscreen &&
         FPlatformTime::Seconds()-CaptureStartedAt>.25)
     {
         const auto* VP=GetWorld()->GetGameViewport();
@@ -2345,6 +2369,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 			UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP playback start recorded_frames=%lld viewport=%dx%d screen_pct=%.1f"),
 				Published, Size.X, Size.Y, ScreenPct ? ScreenPct->GetFloat() : -1.f);
 			if (bGarage) GarageBegin();
+            if (bGarage && !bTestDrive) PlaySeconds = GarageRestSeconds(Published);
 			ApplyPlayback(0.0);
             // The subject transform is first populated by the recorded grid pose.
             if (GaragePhotoCamera.bEnabled) GarageSetStudio(true);
@@ -3393,6 +3418,27 @@ uint64 ARaceSpectatorGameMode::PoseHash() const
 	return H;
 }
 
+static void ConfigureGaragePhotoLens(UCineCameraComponent& Cine, const FGaragePhotoCamera& Photo)
+{
+    Cine.SetConstraintAspectRatio(true);
+    Cine.Filmback.SensorWidth = 36.f;
+    Cine.Filmback.SensorHeight = 36.f * Photo.Height / Photo.Width;
+    Cine.Filmback.SensorHorizontalOffset = 36.f * (0.5 - Photo.PrincipalPx.X / Photo.Width);
+    Cine.Filmback.SensorVerticalOffset = Cine.Filmback.SensorHeight *
+        (Photo.PrincipalPx.Y / Photo.Height - 0.5);
+    Cine.LensSettings.MinFocalLength = 8.f;
+    Cine.LensSettings.MaxFocalLength = 1800.f;
+    Cine.SetProjectionMode(Photo.bOrtho ? ECameraProjectionMode::Orthographic : ECameraProjectionMode::Perspective);
+    if (Photo.bOrtho)
+    {
+        Cine.SetAutoCalculateOrthoPlanes(false);
+        Cine.SetUpdateOrthoPlanes(false);
+        Cine.SetOrthoWidth(Photo.OrthoWidthCm);
+        Cine.SetOrthoNearClipPlane(1.f);
+        Cine.SetOrthoFarClipPlane(6000.f);
+    }
+}
+
 void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
 {
 	// Operations, one per frame, separated by ';':
@@ -3481,6 +3527,25 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
 	else if (Op == TEXT("live")) { GoLive(); }
 	else if (Op == TEXT("select")) { SelectCar(FCString::Atoi(*Arg) - 1); }
 	else if (Op == TEXT("nextpass")) { NextPass(); }
+    else if (Op == TEXT("garagephoto") && GaragePhotoCamera.bEnabled)
+    {
+        FGaragePhotoCamera Next;
+        if (!Next.Parse(Arg) || Next.Width != GaragePhotoCamera.Width || Next.Height != GaragePhotoCamera.Height)
+        {
+            Fail(TEXT("Garage photo script requires a valid camera with the same viewport size"), 3);
+            return;
+        }
+        UCineCameraComponent* Cine = AppCam ? AppCam->GetCineCameraComponent() : nullptr;
+        if (!Cine)
+        {
+            Fail(TEXT("Garage photo script camera is unavailable"), 3);
+            return;
+        }
+        GarageSetStudio(false);
+        GaragePhotoCamera = Next;
+        ConfigureGaragePhotoLens(*Cine, GaragePhotoCamera);
+        GarageSetStudio(true);
+    }
 	else if (Op == TEXT("garagepose") && bGarage)
 	{
 		// QA-only: "yaw,pitch,distance,focal[,focus]" so one launch can capture
@@ -3720,7 +3785,7 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
             if (!Player || !ViewportClient || !ViewportClient->Viewport || !CarTransforms.IsValidIndex(Slot)
                 || !Player->GetProjectionData(ViewportClient->Viewport, Projection))
             {
-                Fail(TEXT("Supra garage photo projection is not available"), 3);
+                Fail(TEXT("Road Sport garage photo projection is not available"), 3);
                 return;
             }
             const FIntRect Rect = Projection.GetConstrainedViewRect();
@@ -3736,7 +3801,7 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
                 FVector2D Pixel;
                 if (!FSceneView::ProjectWorldToScreen(World, Rect, Matrix, Pixel, true))
                 {
-                    Fail(TEXT("Supra garage photo witness is behind the camera"), 3);
+                    Fail(TEXT("Road Sport garage photo witness is behind the camera"), 3);
                     return;
                 }
                 Measured += FString::Printf(TEXT("%.3f,%.3f,%.3f,%.6f,%.6f\n"),
@@ -3745,7 +3810,7 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
             if (!FFileHelper::SaveStringToFile(Measured, *(Path + TEXT(".projection.txt")),
                 FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
             {
-                Fail(TEXT("Could not write Supra garage photo projection report"), 3);
+                Fail(TEXT("Could not write Road Sport garage photo projection report"), 3);
                 return;
             }
         }
@@ -4448,23 +4513,7 @@ bool ARaceSpectatorGameMode::SetupTrackAndRigs()
         if (GaragePhotoCamera.bEnabled)
         {
             const auto& Photo = GaragePhotoCamera;
-            Cine->SetConstraintAspectRatio(true);
-            Cine->Filmback.SensorWidth = 36.f;
-            Cine->Filmback.SensorHeight = 36.f * Photo.Height / Photo.Width;
-            Cine->Filmback.SensorHorizontalOffset = 36.f * (0.5 - Photo.PrincipalPx.X / Photo.Width);
-            Cine->Filmback.SensorVerticalOffset = Cine->Filmback.SensorHeight *
-                (Photo.PrincipalPx.Y / Photo.Height - 0.5);
-            Cine->LensSettings.MinFocalLength = 8.f;
-            Cine->LensSettings.MaxFocalLength = 1800.f;
-            if (Photo.bOrtho)
-            {
-                Cine->SetProjectionMode(ECameraProjectionMode::Orthographic);
-                Cine->SetAutoCalculateOrthoPlanes(false);
-                Cine->SetUpdateOrthoPlanes(false);
-                Cine->SetOrthoWidth(Photo.OrthoWidthCm);
-                Cine->SetOrthoNearClipPlane(1.f);
-                Cine->SetOrthoFarClipPlane(6000.f);
-            }
+            ConfigureGaragePhotoLens(*Cine, Photo);
             UE_LOG(LogRaceSpectator, Display,
                 TEXT("SIMAPP garage photo %s raster=%dx%d eye=%s rot=%s ortho_cm=%.3f focal_px=%.3f principal=(%.3f,%.3f)"),
                 Photo.bOrtho ? TEXT("ortho") : TEXT("persp"), Photo.Width, Photo.Height,
@@ -4597,6 +4646,8 @@ void ARaceSpectatorGameMode::BuildDirectorInput(int64 FrameIdx, FDirectorInput& 
 	for (uint32 I = 0; I < F.ClassCount; ++I)
 	{
 		const uint32 Car = F.Classification[I];
+		// Order indexes Traffic and CarS (SimMaxCars long) in the director: skip ids outside, as the status loop does.
+		if (Car >= static_cast<uint32>(SimMaxCars)) continue;
 		const SimCarStatus* S = FindStatus(F, Car);
 		Out.Order.Add(static_cast<int32>(Car));
 		Out.RunningByPos.Add(S && S->run_state == SIM_RUN_RUNNING);
@@ -4721,7 +4772,7 @@ void ARaceSpectatorGameMode::ScanIncidents()
 			const bool bOff = OffRun[Car] >= SimFrameHz / 2;
 			// Heading against the track direction (sim frame: body +X is forward).
 			const FVector3d Tan = (Track.At(S.s + 0.5).Pos - Track.At(S.s - 0.5).Pos).GetSafeNormal();
-			const SimPose& P = F.Body[Car];
+			const SimPose& P = F.Body[C]; // same array index as F.Status[C] (spawn order)
 			const FQuat4d Q(P.orientation[0], P.orientation[1], P.orientation[2], P.orientation[3]);
 			const FVector3d Fwd = Q.RotateVector(FVector3d(1.0, 0.0, 0.0));
 			const double Yaw = FMath::Atan2(FVector3d::DotProduct(Fwd, St.Lateral), FVector3d::DotProduct(Fwd, Tan));

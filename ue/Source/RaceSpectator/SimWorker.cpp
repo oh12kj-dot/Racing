@@ -75,9 +75,9 @@ bool FSimWorker::RecordFrame(SimRace* Race)
 	if (Rc != SIM_OK) { SetError(TEXT("sim_race_body_poses"), Rc); return false; }
 	F->CarCount = Written;
 	Rc = sim_race_wheel_poses(Race, F->Wheel, SimMaxCars * 4, &Written);
-	if (Rc != SIM_OK) { SetError(TEXT("sim_race_wheel_poses"), Rc); return false; }
+	if (Rc != SIM_OK || Written != F->CarCount * 4) { SetError(TEXT("sim_race_wheel_poses"), Rc); return false; }
 	Rc = sim_race_car_status(Race, F->Status, SimMaxCars, &Written);
-	if (Rc != SIM_OK) { SetError(TEXT("sim_race_car_status"), Rc); return false; }
+	if (Rc != SIM_OK || Written != F->CarCount) { SetError(TEXT("sim_race_car_status"), Rc); return false; }
 	Rc = sim_race_pedals(Race, F->Pedals, SimMaxCars, &Written);
 	if (Rc != SIM_OK || Written != F->CarCount) { SetError(TEXT("sim_race_pedals"), Rc); return false; }
 	Rc = sim_race_classification(Race, F->Classification, SimMaxCars, &Written);

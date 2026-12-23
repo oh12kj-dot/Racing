@@ -231,7 +231,7 @@ safe `run_slots` / `run_slots2`), as sim-ffi does for its FFI module. `World::se
 **Switches (harness only).** `SIM_THREADS=n` fixes the pool; `SIM_THREADS_AUTO=cores,dir` resizes
 it every 600 ticks to `cores / (entries in dir)`, 1..8 (the launchers keep one entry per running
 race, so the last races of a set take the cores the finished ones left). `digest-check.sh` and
-`accept-6c.sh` take `AUTO=<cores>`. The perf row never uses either (`perf-cpu.py` clears them).
+`accept-6c.sh` take `AUTO=<cores>`. The perf row never uses either (`perf-cpu.py` clears them). `SIM_POOL_SPIN=n` (spin count before a worker sleeps, default 1000) is read only by the `tickrate` example since the audit fix of 2026-12-21 (the library takes it as `StepPool::with_spin`); see [environment-switches.md](environment-switches.md) (audit note 2026-12-21).
 
 **Bit-identity.**
 - `pb2_6b_bench` 6 000 ticks at 1, 2, 4, 8, 12 and 16 threads and with spin 0..20 000: one digest
