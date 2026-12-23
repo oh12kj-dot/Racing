@@ -49,6 +49,7 @@ def table(text, name, pattern):
 
 def backdrop_segments(F, toue, first_zone):
     """Footprint edges of every backdrop site as (zone, s, left, A, B, zlo, zhi), and the zone names."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I leaves the script's folder out
     from check_spectator_banks import Terrain
     text = BACKDROP.read_text(encoding="utf-8")
     terrain = Terrain(F)
