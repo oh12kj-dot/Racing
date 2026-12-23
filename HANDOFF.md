@@ -2,7 +2,7 @@
 
 ## 市販車13台の継ぎ目・ロゴ・灯火・スクリーンショット（2026-12-23、`7cb1ba7d`、デスクトップ版へ反映済み）
 
-- ブランチ `art/road-cayman-r8-gtr`。ユーザーの了承を得て master へ統合し、`dist/RaceSpectator` = `39a23a56` を反映（配布版でガレージ4台・Supra の尾灯・レース・F12 を確認）。直前の版は `dist/RaceSpectator-rollback-fc3f147a-20261223-150850`。push は未実施。表示のみの変更で Rust は無変更（`cargo test` 未実行）。
+- ブランチ `art/road-cayman-r8-gtr`。ユーザーの了承を得て master へ統合し、`dist/RaceSpectator` = `39a23a56` を反映（配布版でガレージ4台・Supra の尾灯・レース・F12 を確認）。その後、別セッションが会場更新を加えた `003f8227`（本変更を含む）へ更新。本変更前の版は `dist/RaceSpectator-rollback-fc3f147a-20261223-150850`。push は未実施。表示のみの変更で Rust は無変更（`cargo test` 未実行）。
 - `RoadBodyFinish.h`: 起動時に全車の塗装パネルの継ぎ目を閉じ、陰影をつなぐ。灯火を引数で渡すと、その周囲は埋めない。`-SimAppRoadMeshDump=<dir>` でメッシュと処理時間を出力。レース起動は約3秒延びる（処理は約3.7秒）。
 - `RaceScreenshot.h`: F12 で `ピクチャ\RaceSpectator` に PNG を保存（ガレージ・試乗・レース。スタートメニューは対象外）。HDR 出力時は SDR に変換する。
 - Supra の尾灯は非制動時も左右とも点灯する。制動時は修正前から左右とも点灯していた。
