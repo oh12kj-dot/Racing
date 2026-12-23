@@ -1388,14 +1388,8 @@ impl ConsumableWatch {
             }
         }
         if tick_after % RANK_SAMPLE_TICKS == 0 {
-            let mut order: Vec<usize> = (0..world.vehicles().len()).collect();
             // Invariant 7: classification is (laps_completed, s), lexicographic, descending.
-            order.sort_by(|&a, &b| {
-                let (ea, eb) = (&world.vehicles()[a], &world.vehicles()[b]);
-                (eb.laps_completed, eb.coord.s)
-                    .partial_cmp(&(ea.laps_completed, ea.coord.s))
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            });
+            let order = rank_order(world);
             if !self.rank_prev.is_empty() {
                 self.rank_changes += order
                     .iter()
@@ -2092,6 +2086,14 @@ pub fn run(opts: &RunOptions) -> RunResult {
         .ok()
         .and_then(|v| v.parse().ok())
         .filter(|&n| n > 0);
+    // The read-only tick-loop diagnostics' switches, read once before the loop (audit A3-3c-07).
+    let csv_u64 = |spec: String| -> Vec<u64> { spec.split(',').map(|x| x.parse().unwrap()).collect() };
+    let bind_all = std::env::var("PB2_BIND_ALL").is_ok();
+    let diag_6b: Option<Vec<u64>> = std::env::var("PB2_6B_DIAG").ok().map(csv_u64);
+    let phase_log = std::env::var("PB2_PHASELOG").as_deref() == Ok("1");
+    let pair_spec: Option<Vec<u64>> = std::env::var("PB2_PAIR").ok().map(csv_u64);
+    let gap_log = std::env::var("PB2_GAPLOG").as_deref() == Ok("1");
+    let trace_cars: Option<Vec<u64>> = std::env::var("PB2_TRACE").ok().map(csv_u64);
     for _ in 0..opts.ticks {
         let tick = world.sim_tick();
         if let Some((cores, dir)) = auto_threads.as_ref() {
@@ -2311,7 +2313,7 @@ pub fn run(opts: &RunOptions) -> RunResult {
             if tick >= from && tick <= to && (tick - from) % every == 0 {
                 let vs = world.vehicles();
                 for (i, e) in vs.iter().enumerate() {
-                    if std::env::var("PB2_BIND_ALL").is_err() && !(250.0..=1010.0).contains(&e.coord.s) {
+                    if !bind_all && !(250.0..=1010.0).contains(&e.coord.s) {
                         continue;
                     }
                     let Some(d) = world.driver(VehicleId(i)) else { continue };
@@ -2566,8 +2568,7 @@ pub fn run(opts: &RunOptions) -> RunResult {
 
         // Phase 6B procedure diagnostics D1-D3 (read-only; contract 10.1):
         // PB2_6B_DIAG = "t0,t1,range_m,car,car,..."
-        if let Ok(spec) = std::env::var("PB2_6B_DIAG") {
-            let v: Vec<u64> = spec.split(',').map(|x| x.parse().unwrap()).collect();
+        if let Some(v) = diag_6b.as_ref() {
             if tick >= v[0] && tick <= v[1] {
                 let l = world.track().length();
                 for &c in &v[3..] {
@@ -2633,7 +2634,7 @@ pub fn run(opts: &RunOptions) -> RunResult {
         // Overtaking v3 step 1 (read-only): `PB2_PHASELOG = 1` prints every change of a car's
         // engagement phase, with its mode, station and the centre distance to the opponent; and
         // the next 3 s of each Pressure exit: braking ticks while Following with `v_G < v_free`.
-        if std::env::var("PB2_PHASELOG").as_deref() == Ok("1") {
+        if phase_log {
             for (c, e) in world.vehicles().iter().enumerate() {
                 let d = world.driver(VehicleId(c)).expect("driver");
                 let ph = d.engagement().map(|b| (b.phase, b.opponent));
@@ -2700,8 +2701,7 @@ pub fn run(opts: &RunOptions) -> RunResult {
         }
         // Overtaking v3 step 1 (read-only): `PB2_PAIR = "a,b,t0,t1"` prints cars a and b every
         // 15 ticks between t0 and t1: station, speed, the free target's parts, grip, tyres.
-        if let Ok(spec) = std::env::var("PB2_PAIR") {
-            let v: Vec<u64> = spec.split(',').map(|x| x.parse().unwrap()).collect();
+        if let Some(v) = pair_spec.as_ref() {
             if tick >= v[2] && tick <= v[3] && tick % 15 == 0 {
                 for &c in &v[..2] {
                     let c = c as usize;
@@ -2730,7 +2730,7 @@ pub fn run(opts: &RunOptions) -> RunResult {
         // Overtaking v3 step 1 evidence (read-only): `PB2_GAPLOG=1` prints, every 30 ticks after
         // tick 12000, each car in Pressure: its opponent, the bumper gap, the speeds and whether
         // the gap regulation binds (`v_G < v_free`).
-        if std::env::var("PB2_GAPLOG").as_deref() == Ok("1") && tick > 12000 && tick % 30 == 0 {
+        if gap_log && tick > 12000 && tick % 30 == 0 {
             for (c, e) in world.vehicles().iter().enumerate() {
                 let d = world.driver(VehicleId(c)).expect("driver");
                 // A free-air control row (no belief, FreeAir, nobody within 150 m ahead).
@@ -2780,9 +2780,8 @@ pub fn run(opts: &RunOptions) -> RunResult {
                 );
             }
         }
-        if let Ok(spec) = std::env::var("PB2_TRACE") {
+        if let Some(v) = trace_cars.as_ref() {
             // "t0,t1,c1,c2,..."
-            let v: Vec<u64> = spec.split(',').map(|x| x.parse().unwrap()).collect();
             if tick >= v[0] && tick <= v[1] {
                 for &c in &v[2..] {
                     let c = c as usize;
@@ -3823,7 +3822,6 @@ pub fn run(opts: &RunOptions) -> RunResult {
             ),
         )
         .unwrap();
-    if let Some(p) = pit_wiring.as_ref() {
         // Phase 6C: the strategy report (read by the pool, whatever the arm).
         let mut r = String::new();
         let fin = rank_order(&world);
@@ -3834,8 +3832,6 @@ pub fn run(opts: &RunOptions) -> RunResult {
                 (Some(a), Some(b)) => b.saturating_sub(a) as f64 / 60.0,
                 _ => -1.0,
             };
-            let start = 0i64;
-            let _ = start;
             writeln!(
                 r,
                 "CAR {i} arm {} called {} call_zone {call_zone:.2} laps {} pre {} post {} final {} modes {:?}",
@@ -3863,7 +3859,6 @@ pub fn run(opts: &RunOptions) -> RunResult {
             }
         }
         let _ = std::fs::write(dir_for_row.join(format!("{}.strat", opts.label)), r);
-    }
         let retired: Vec<usize> = (0..N).filter(|&i| rc.is_retired(i)).collect();
         let no_record: Vec<usize> = retired
             .iter()

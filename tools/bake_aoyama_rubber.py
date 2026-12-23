@@ -16,7 +16,7 @@ a=p.parse_args()
 L=json.loads((ROOT/'assets/tracks/aoyama_ring.frames.json').read_text('utf-8-sig'))['length']
 n=round(L/4); step=L/n
 order=[0,1,2,3,4,2]
-raw=[json.loads((ROOT/f'assets/vehicles/gt3_{s}.spec.json').read_text())['dimensions']
+raw=[json.loads((ROOT/f'assets/vehicles/gt3_{s}.spec.json').read_text(encoding="utf-8"))['dimensions']
      for s in ('crest','flare','ridge','mesa','ion')]
 bins=[[[] for j in range(n)] for _ in range(2)]
 held=[[[] for j in range(n)] for _ in range(2)]
@@ -82,7 +82,7 @@ def perc(a):
 report=dict(train_clean_vehicle_samples=counts[0],held_lap_vehicle_samples=counts[1],bins=n,
             validation_metres=perc(errors),median_gauge=round(st.median(r-l for l,r in zip(*seq)),3))
 if a.old:
- data=a.old.read_text().split('LineT[]={')[1]
+ data=a.old.read_text(encoding="utf-8").split('LineT[]={')[1]
  prev=[float(s) for s in re.findall(r'(-?\d+(?:\.\d+)?)f',data)]
  err0=[]
  for k in range(2):

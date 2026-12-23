@@ -16,8 +16,10 @@
 `.gitignore` によりコミットされない。`spec.json` から常に再生成できる。
 
 ```
-python tools/blender/generate.py --spec assets/vehicles/gt_proto_a.spec.json
+py -I tools/blender/generate.py --spec assets/vehicles/gt_proto_a.spec.json
 ```
+
+Windows（KJPC）では `py` を使う。素の `python` は WindowsApps のスタブ（exit 9009）になる場合がある（CLAUDE.md）。他の OS では `python3 -I`。
 
 b/c/d は BoP 規模（最高速で数 km/h）の性能差を表す設計値（契約:
 `docs/phase-5-car-variation.md`、ADR-0010）。追い抜き結果から選んだ値ではない。

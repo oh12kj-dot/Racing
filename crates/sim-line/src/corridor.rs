@@ -132,7 +132,9 @@ impl Corridor {
     /// A copy whose left bounds extend to at least `left(s)` where it returns `Some` (Phase 6B:
     /// the pit line's corridor includes the lane and the bays). Other stations are copied.
     pub fn widened(&self, left: impl Fn(f64) -> Option<f64>) -> Corridor {
-        let stations = Stations::new(self.stations.length, self.stations.step);
+        // The same stations as `self` (audit A1-1-18): recomputing `Stations::new(length, step)`
+        // can round `length / step` just above the count and add a station the tables lack.
+        let stations = self.stations;
         let widen = |table: &[(f64, f64)]| -> Vec<(f64, f64)> {
             table
                 .iter()
@@ -171,5 +173,37 @@ impl Corridor {
         let (ar, al) = table[self.stations.wrap_index(i0)];
         let (br, bl) = table[self.stations.wrap_index(i0 + 1)];
         (ar + (br - ar) * f, al + (bl - al) * f)
+    }
+}
+
+#[cfg(test)]
+mod widened_tests {
+    use super::Corridor;
+    use crate::stations_regression_tests::{LENGTH_M, STEP_M};
+    use crate::Stations;
+
+    /// Audit A1-1-18: `widened` keeps the station table of `self` (a recomputed table has one
+    /// more station for this length and step, and the last interval read index `n`).
+    #[test]
+    fn widened_keeps_the_station_table() {
+        let stations = Stations::new(LENGTH_M, STEP_M);
+        let n = stations.count;
+        let c = Corridor {
+            white: vec![(-5.0, 5.0); n],
+            limits: vec![(-6.0, 6.0); n],
+            stations,
+            closed: true,
+        };
+        let w = c.widened(|s| (s > 100.0 && s < 200.0).then_some(9.0));
+        assert_eq!(w.station_count(), c.station_count());
+        assert_eq!(w.stations.step.to_bits(), c.stations.step.to_bits());
+        assert_eq!(w.white.len(), n);
+        assert_eq!(w.limits.len(), n);
+        for k in 0..64 {
+            let s = LENGTH_M - STEP_M * k as f64 / 32.0;
+            assert_eq!(w.white_bounds(s), c.white_bounds(s), "white at s={s}");
+            assert_eq!(w.limit_bounds(s), c.limit_bounds(s), "limits at s={s}");
+        }
+        assert_eq!(w.limit_bounds(150.0).1, 9.0);
     }
 }

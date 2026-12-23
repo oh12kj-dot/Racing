@@ -51,14 +51,20 @@
 #define SIM_ERR_NULL_OUTPUT -7
 
 /**
- * ステータスコード: 境界内で Rust panic を捕捉した
- * （**release cdylib では到達しない** — クレートドキュメント参照）。
+ * ステータスコード: 境界内で Rust panic を捕捉した（release cdylib でも捕捉する。
+ * ワークスペースの release profile は unwind — クレートドキュメント参照）。
+ * 詳細は `sim_last_error()` に入る。
  */
 #define SIM_ERR_PANIC -8
 
 /**
  * ABI 版。旧ヘッダ（`sim_world_*` のみ）は暗黙の 1。Phase 6D で `sim_race_*` を足して 2。
  * APP1 M2 で `sim_race_create_with_setup` と `sim_race_passes` を足して 3。
+ * 試乗で `sim_race_set_player` と `sim_race_set_player_input` を足して 4。3 から 4 の間に
+ * 足した `sim_race_set_venue`・`sim_race_engine_rpm`・`sim_race_gears`・`sim_race_pedals`・
+ * `sim_race_surfaces`・`sim_race_create_with_weather`・`sim_race_wheel_brake_slip`・
+ * `sim_race_enable_contact_consequence`・`sim_race_contact_power_loss`・
+ * `sim_road_family_for_slot` も 4 に含まれる（いずれも既存の関数の形を変えない追加）。
  */
 #define SIM_FFI_ABI_VERSION 4
 

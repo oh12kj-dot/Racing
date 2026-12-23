@@ -1,0 +1,464 @@
+path,status,read_ranges,note
+CLAUDE.md,読了,1-133,参照（tools/clean_workspaces.py check, docs/retention.md, TODO NEXT SONNET TASK, wrap_s 等）確認
+HANDOFF.md,読了,1-130;130-253;254-300;301-367,長い行を含め全行読了
+TODO.md,読了,1-62,
+TESTING.md,読了,1-155,
+PROJECT.md,読了,1-193,
+PLAN.md,読了,1-263,
+ARCHITECTURE.md,読了,1-160;160-330;330-474,
+DECISIONS.md,読了,1-200;200-420;420-620;620-783,
+assets/tracks/README.md,読了,1-170,
+assets/vehicles/README.md,読了,1-24,
+assets/audio/engine-texture-credits.txt,読了,1-8,
+.claude/launch.json,読了,1-11,A8-8-09
+.gitignore,読了,1-33,重複・不足を指摘 A8-8-10
+assets/audio/engine-texture-0.wav,対象外,,画像・音声
+assets/audio/engine-texture-1.wav,対象外,,画像・音声
+assets/audio/engine-texture-2.wav,対象外,,画像・音声
+assets/tracks/aoyama_ring.cameras.json,構造のみ,,JSON データ。トップレベルのキー・source/generator・件数を確認（frames は A8-8-11）
+assets/tracks/aoyama_ring.frames.json,構造のみ,,JSON データ。トップレベルのキー・source/generator・件数を確認（frames は A8-8-11）
+assets/tracks/aoyama_ring.pit.json,構造のみ,,JSON データ。トップレベルのキー・source/generator・件数を確認（frames は A8-8-11）
+assets/tracks/aoyama_ring.track.json,構造のみ,,JSON データ。トップレベルのキー・source/generator・件数を確認（frames は A8-8-11）
+assets/tracks/aoyama_ring.venue.json,構造のみ,,JSON データ。トップレベルのキー・source/generator・件数を確認（frames は A8-8-11）
+assets/tyres/gt_rain.tyre.json,読了,1-21,数値データ（キーと値を目視）
+assets/tyres/gt_slick_medium.tyre.json,読了,1-22,数値データ（キーと値を目視）
+assets/tyres/road_summer.tyre.json,読了,1-21,数値データ（キーと値を目視）
+assets/vehicles/formula_x.spec.json,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/gt3_crest.spec.json,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/gt3_flare.spec.json,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/gt3_ion.spec.json,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/gt3_mesa.spec.json,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/gt3_ridge.spec.json,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/gt_bop_corner.spec.json,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/gt_bop_light.spec.json,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/gt_bop_straight.spec.json,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/gt_proto_a.spec.json,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/gt_proto_b.spec.json,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/gt_proto_c.spec.json,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/gt_proto_d.spec.json,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/road_718.spec.json,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/road_camaro_zl1.spec.json,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/road_db11.spec.json,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/road_fl5.spec.json,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/road_gr86.spec.json,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/road_gtr.spec.json,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/road_m2.spec.json,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/road_mc20.spec.json,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/road_mustang.spec.json,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/road_r8.spec.json,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/road_supra.spec.json,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/road_z.spec.json,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+assets/vehicles/road_zr1.spec.json,構造のみ,,車両 spec。schema_version・name・キーを確認（A8-8-06）
+docs/acceptance-option-2.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/app1-results.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/attack-defence-contract.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/ax26-audio.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/broadcast-liveliness.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/broadcast-mix.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/camera-sightline.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/car-livery-glass.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/commentary-common-gaps.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/commentary-phase456.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/contact-consequence.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/controller-throttle-law.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/desktop-pit-formats.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/director-v1.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/driver-backstories.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/camera-sightline/base_t081.png,対象外,,画像・音声
+docs/evidence/camera-sightline/base_t163.png,対象外,,画像・音声
+docs/evidence/camera-sightline/base_t251.png,対象外,,画像・音声
+docs/evidence/camera-sightline/base_t341.png,対象外,,画像・音声
+docs/evidence/camera-sightline/fixed_t081.png,対象外,,画像・音声
+docs/evidence/camera-sightline/fixed_t163.png,対象外,,画像・音声
+docs/evidence/camera-sightline/fixed_t251.png,対象外,,画像・音声
+docs/evidence/camera-sightline/fixed_t341.png,対象外,,画像・音声
+docs/evidence/camera-sightline/images/base_t0488.png,対象外,,画像・音声
+docs/evidence/camera-sightline/images/base_t0763.png,対象外,,画像・音声
+docs/evidence/camera-sightline/images/base_t0792.png,対象外,,画像・音声
+docs/evidence/camera-sightline/images/base_t1424.png,対象外,,画像・音声
+docs/evidence/camera-sightline/images/base_t1743.png,対象外,,画像・音声
+docs/evidence/camera-sightline/images/base_t2469.png,対象外,,画像・音声
+docs/evidence/camera-sightline/images/base_t2634.png,対象外,,画像・音声
+docs/evidence/camera-sightline/images/base_t3318.png,対象外,,画像・音声
+docs/evidence/camera-sightline/images/base_t3396.png,対象外,,画像・音声
+docs/evidence/camera-sightline/images/base_t4285.png,対象外,,画像・音声
+docs/evidence/camera-sightline/images/fixed_t0488.png,対象外,,画像・音声
+docs/evidence/camera-sightline/images/fixed_t0763.png,対象外,,画像・音声
+docs/evidence/camera-sightline/images/fixed_t0792.png,対象外,,画像・音声
+docs/evidence/camera-sightline/images/fixed_t1424.png,対象外,,画像・音声
+docs/evidence/camera-sightline/images/fixed_t1743.png,対象外,,画像・音声
+docs/evidence/camera-sightline/images/fixed_t2469.png,対象外,,画像・音声
+docs/evidence/camera-sightline/images/fixed_t2634.png,対象外,,画像・音声
+docs/evidence/camera-sightline/images/fixed_t3318.png,対象外,,画像・音声
+docs/evidence/camera-sightline/images/fixed_t3396.png,対象外,,画像・音声
+docs/evidence/camera-sightline/images/fixed_t4285.png,対象外,,画像・音声
+docs/evidence/camera-sightline/runs/final/base_824.txt,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/camera-sightline/runs/final/base_826.txt,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/camera-sightline/runs/final/base_828.txt,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/camera-sightline/runs/final/base_830.txt,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/camera-sightline/runs/final/f1_trace_seed826_421.txt,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/camera-sightline/runs/final/f1_trace_seed826_421_fixed.txt,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/camera-sightline/runs/final/fixed_824.txt,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/camera-sightline/runs/final/fixed_826.txt,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/camera-sightline/runs/final/fixed_826_solo_cost.txt,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/camera-sightline/runs/final/fixed_828.txt,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/camera-sightline/runs/final/fixed_830.txt,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/camera-sightline/runs/final/old_build_1c368593_mast_rises.txt,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/camera-sightline/runs/runs4_base_s1.txt,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/camera-sightline/runs/runs5_base_s3.txt,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/camera-sightline/runs/runs5_fixed_s1.txt,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/camera-sightline/runs/runs5_fixed_s3.txt,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/camera-sightline/sight_dist.py,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/camera-sightline/sight_edge_excess.py,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/camera-sightline/sight_envelope.py,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/camera-sightline/sight_need_hairpin.py,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/camera-sightline/sight_offline.py,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/camera-sightline/sight_select.py,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/car-livery/cap.ps1,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/car-livery/capdir.ps1,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/car-livery/dir_dry_48.jpg,対象外,,画像・音声
+docs/evidence/car-livery/dir_rain_66.jpg,対象外,,画像・音声
+docs/evidence/car-livery/dry_car1_front.jpg,対象外,,画像・音声
+docs/evidence/car-livery/dry_car2_left.jpg,対象外,,画像・音声
+docs/evidence/car-livery/dry_car3_rear.jpg,対象外,,画像・音声
+docs/evidence/car-livery/dry_car4_aftleft.jpg,対象外,,画像・音声
+docs/evidence/car-livery/dry_car5_rear.jpg,対象外,,画像・音声
+docs/evidence/car-livery/pair.py,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/car-livery/perf.ps1,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/car-livery/perfall.ps1,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/car-livery/perfstat2.py,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/car-livery/rain-perf/log.txt,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/car-livery/rain-perf/rain_1_A/gpu.txt,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/car-livery/rain-perf/rain_1_A/timing.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/evidence/car-livery/rain-perf/rain_2_B/gpu.txt,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/car-livery/rain-perf/rain_2_B/timing.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/evidence/car-livery/rain-perf/rain_3_B/gpu.txt,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/car-livery/rain-perf/rain_3_B/timing.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/evidence/car-livery/rain-perf/rain_4_A/gpu.txt,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/car-livery/rain-perf/rain_4_A/timing.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/evidence/car-livery/rain-perf/rain_5_A/gpu.txt,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/car-livery/rain-perf/rain_5_A/timing.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/evidence/car-livery/rain-perf/rain_6_B/gpu.txt,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/car-livery/rain-perf/rain_6_B/timing.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/evidence/car-livery/rain_after_sheet.jpg,対象外,,画像・音声
+docs/evidence/car-livery/rain_car2_front.jpg,対象外,,画像・音声
+docs/evidence/car-livery/rain_car3_left.jpg,対象外,,画像・音声
+docs/evidence/car-livery/rain_car5_aftleft.jpg,対象外,,画像・音声
+docs/evidence/car-livery/roof_dry_after.jpg,対象外,,画像・音声
+docs/evidence/car-livery/sheet.py,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/gt3-contact/aoyama-rubber-fit.json,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/gt3-contact/attribution-summary.txt,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/gt3-contact/beach_trace1.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/evidence/gt3-contact/comparison-120s.json,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/gt3-contact/regdiag7.txt,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/overtaking-v3/follow-ablation-experiment.diff,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/overtaking-v3/line-time-experiment.diff,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/overtaking-v3/overtaking_proto.rs,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/overtaking-v3/s0-steer-map-experiment.diff,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/overtaking-v3/s2-tracking-experiment.diff,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/overtaking-v3/s3-absorb-experiment.diff,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/overtaking-v3/tyre-combined-slip-experiment.diff,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/road-nine/README.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/road-nine/convoy_probe.py,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/trackside-furniture/exposure.py,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/evidence/trackside-furniture/exposure_final.txt,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/trackside-furniture/images/cornersign.png,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/f1_seq_t077_t081.jpg,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/f1_seq_t082_t086.jpg,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/fencebanner.png,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/fenceleft.png,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/flagpostL.png,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/flagpostR.png,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/hairpinfence.png,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/live_pair_t042.png,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/live_pair_t056.png,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/live_pair_t077.png,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/live_pair_t091.png,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/live_pair_t322.png,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/pairs_seed824_a.jpg,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/pairs_seed824_b.jpg,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/pairs_seed828_a.jpg,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/pairs_seed828_b.jpg,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/r1_rig9_seq_a.jpg,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/r1_rig9_seq_b.jpg,対象外,,画像・音声
+docs/evidence/trackside-furniture/images/tyrerun1.png,対象外,,画像・音声
+docs/evidence/trackside-furniture/perf_final.txt,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/trackside-furniture/r1_counts.txt,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/trackside-furniture/sight_audit.txt,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/evidence/trackside-furniture/sight_report_final.txt,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/formula-art.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/formula-pit-fixtures.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/formula-pit-stance.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/formula-return-floor.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/formula-sprint.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-afterfire.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-car-effects.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-clear-road-release.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-cockpit-fit.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-cockpit-mouselook.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-cockpit-rear-fps.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-cockpit-refinement.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-cockpit.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-daylight.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-divider-recovery.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-driving-audit-1213.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-driving-stages.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-fidelity.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-groundup-plan.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-groundup-verification.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-held-pass.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-instruments.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-launch-corridor.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-optics.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-pit-timing.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-runoff-overturn.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-settled-scenario-handoff-qa.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-shift-and-surfaces.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-surface.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/gt3-wet-side-queue.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/gt3-wet-side-queue.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/hud-auto-hide.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/ignore-inventory.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/immersion-ideas-6-7-8-12-15-17.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/immersion3.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/lateral-controller-redesign.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-inventory.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v2.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-design.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-diagnostics.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-fixes.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-g1.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-g2-result.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-g2.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-gap.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-mechanism.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-plan.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-prototype.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-realistic.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-s0.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-s1.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-s2.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-s3.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-s4.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-step1.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-step4.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-step5.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-step7.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/overtaking-v3-step8.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-0.5-results.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-0.5-tasks.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-1b-vehicle.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-2-envelope-divergence.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-3-contact.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-3-grid-spawn.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-4-aero-wake.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-4-blue-flag-b2-hybrid.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-4-blue-flag-offset-representation.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-4-blue-flag-stage-c.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-4-blue-flag.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-4-lateral-authority.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-4-lock-release.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-4-task-4-9-integration.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-4-traffic-avoidance.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-5-car-variation.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-5-engagement.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-5-overtaking-ab.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-5-overtaking-gt.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-5-overtaking-redesign.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-5-overtaking-study.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-5-overtaking.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-6-tyres-fuel.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-6a-calibration.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-6a-fixtures.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-6b-pit-procedure.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-6b-pits.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-6c-hold-bound.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-6c-strategy.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-6d-native-wasm-bits.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/phase-6d-viewer-wiring.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/photoreal-garage-audit.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/pit-bay-handoff.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/pit-crew-playback.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/pit-team-strategy.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/predictive-safety.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/product-preset.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/race-driving-cause-ledger.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/race-spectator-audio.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/race-spectator-frame-pacing.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/race-voice-openings.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/race-voice-semantics.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/rejoin-fix.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/rejoin.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/retention.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-axle-buck.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-camaro-formed-fascia-r8.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-camaro-lamp-optical-press.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-civic-gr86-art.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-class.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-coupe-art.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-coupe-measurements/a90-returns-audit.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-coupe-measurements/a90-returns.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-coupe-measurements/coupe-audit.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-coupe-measurements/coupe-hood-sections.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-coupe-measurements/rz34-obs.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-coupe-measurements/rz34-outline.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-coupe-measurements/rz34-pose.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-coupe-measurements/rz34-tri.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-coupe-measurements/rz34-views.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-coupe-pressing.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-db11-amr-binnacle.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-db11-amr-door-metrology.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-db11-amr-rear-glasshouse.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-db11-mc20-reference.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-db11-waterfall-reference.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-face-reference-fit.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-fl5-zn8-dies.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-fl5-zn8-fit.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-glass-and-face.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-grid-closure-witness.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-grid-shoulder.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-m2-cayman-audit.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-mc20-inner-wheelhouse.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-mc20-near-arch.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-mc20-technical-sill.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-metrology/4s-cameras.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/4s-coachwork.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-metrology/4s-front-trace.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/4s-heldout-observations.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/4s-points-cm.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/4s-side-cowl-profile.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/README.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-metrology/baseline-summary.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/baseline.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/4s_held_obs.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/4s_held_pose.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/4s_held_tri.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/4s_ortho.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/4s_validated.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/R35_held_obs.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/R35_held_pose.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/R35_held_tri.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/R35_validated.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/README.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-metrology/calibrated-views/a90_held_obs.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/a90_held_pose.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/a90_held_tri.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/a90_validated.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/angles.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/cameras.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/check_numbers.py,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/road-metrology/calibrated-views/checks.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/dimensions.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/landmarks.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/p982_held_obs.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/p982_held_pose.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/p982_held_tri.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/p982_validated.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/s650r_cameras.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/s650r_held_obs.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/s650r_held_pose.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/s650r_held_tri.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/s650r_landmarks.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/s650r_sources_share.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/s650r_validated.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/sources_share.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/calibrated-views/stations.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/catalog.json,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/road-metrology/gm-photo-landmarks.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/gm-reference-fit.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-metrology/r35-cameras.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/r35-heldout-observations.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/r35-observations.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/r35-points-cm.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/r35-rebuild.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-metrology/r8/camaro-zl1-lower-mouth-depth.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-metrology/r8/camaro-zl1-lower-mouth-shoulders.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-metrology/r8/camaro_whole_buck_proposal.json,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/road-metrology/r8/camera_witness_residual.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/r8/db11-amr-wheel-guide.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-metrology/r8/exterior_camera_working.json,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/road-metrology/r8/front_layer_witness.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/r8/interior_landmarks_visibility.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/r8/side_silhouette_residual_shellnorm.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-metrology/r8/simulation_wheel_datum.json,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/road-metrology/real.csv,対象外,,csv の数値データ（重複は blob ハッシュで確認 A8-8-12）
+docs/road-new-coupes.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-nine-integration.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-pair-982-g87.json,未読,,docs 配下の証拠スクリプト・差分・json。段階8の指示（docs は全文不要）で参照抽出は md/txt のみ。重複は blob ハッシュで確認
+docs/road-pair-982-g87.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-r8-gtr-photo-audit.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-surface-hardware-audit.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-three-photo-audit.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-whole-vehicle-metrology-r8.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/road-zr1-diffuser-reference.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/rolling-queue-combined.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/rolling-queue-release.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/runtime-tts-verification.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/screen-match.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/sim-speedup-proposals.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/sim-speedup.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-all-class-weather.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-aoyama-clear-day.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-aoyama-photo-pass.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-aoyama-pit-entry.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-aoyama-pit-garages.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-aoyama-road-finish.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-athlete-motion.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-cockpit-immersion.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-display-modes.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-green-pass-preparation.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-ai-redesign-review.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-aperture-edges.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-appearance.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-body-rear-sculpt.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-closed-loop.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-cockpit-fit.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-cockpit-photo-audit.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-drive-audit.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-drive-followup.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-exterior-reference.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-exterior-visual-audit.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-finish-and-daylight.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-gravel-recovery.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-greenhouse.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-grid-expansion.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-open-cabin.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-openings.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-paint-finish.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-photo-fit-rework.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-photo-recheck.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-physics.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-running-gear.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-shadow-evaluation.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-shadow-forecast-followup.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-taillight-mounts.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-gt3-wheel-clearance.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-photoreal-grade.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-pit-air-jack.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-pit-crew-animation.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-post-finish-obstruction.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-queue-release.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-session-integration.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/spectator-venue-people.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/stopped-car-on-track.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/track-venue-art.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/track-venue-endurance.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/track-venue-facilities.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/track-venue-fast-guardrail.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/track-venue-fast-runoff.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/track-venue-full-lap.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/track-venue-hairpin.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/track-venue-kerb-gravel.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/track-venue-landscape.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/track-venue-main-straight-pit.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/track-venue-road-edge.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/track-venue-scenery.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/track-venue-sugo-landscape.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/track-venue-wall-art.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/track-wall-response-implementation.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/track-wall-response-local-review.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/track-wall-response-review.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/trackside-furniture.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/vehicle-photoreal-plan.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/vehicle-visual-upgrade.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合
+docs/wet-race-phase.md,参照のみ確認,,/tmp/a8/docrefs.py・bare.py でパス/--example/--test/-SimApp 参照を照合

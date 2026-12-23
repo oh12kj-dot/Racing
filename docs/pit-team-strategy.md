@@ -25,6 +25,7 @@ not stopped must still pit on lap 5; this deadline cannot be disabled by a
 poor predicted gap. The pit controller independently enforces service, unsafe
 release checks and deadlines using its normal state machine.
 
+(Audit note 2026-12-21: this and the other environment switches that change product results, RACING_EXPERIMENTAL_GREEN_PREP and RACING_BRISK_PIT, are listed in [environment-switches.md](environment-switches.md).)
 For A/B verification, the internal diagnostic switch RACING_TEAM_PITS=0
 restores the previous staggered calls with the same driver seed. In
 sim-session's ignored gt3_pit_timing_matrix test, TEAMDECISION output reports

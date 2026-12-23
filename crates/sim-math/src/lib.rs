@@ -1,6 +1,7 @@
 //! `sim-math` — Simulation Core の数学基盤。
 //!
-//! この crate は依存クレートを持たない。決定性を外部実装の変更に委ねないためであり、
+//! この crate の本体依存は版固定（`=0.2.16`）の `libm` のみ（案 B、docs/phase-6d-native-wasm-bits.md）。
+//! 超越関数をプラットフォームの C ランタイムに委ねず、決定性を版固定の実装に閉じるためであり、
 //! これは設計判断である（DECISIONS.md ADR-0001）。依存の追加には Opus の承認を要する。
 //!
 //! # 規約（ARCHITECTURE.md と一致させること）
@@ -36,6 +37,7 @@ pub use rng::Rng;
 pub use spline::{ArcLengthSpline, CubicSpline, SplineError};
 pub use util::{
     approach_exponential, clamp, inverse_lerp, is_finite_within, lerp, move_towards, remap,
-    saturate, signed_angle_delta, smootherstep, smoothstep, wrap_angle, EPSILON,
+    saturate, signed_angle_delta, signed_delta_periodic, smootherstep, smoothstep, wrap_angle,
+    wrap_periodic, EPSILON,
 };
 pub use vec::{Vec2, Vec3};

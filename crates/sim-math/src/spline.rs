@@ -498,7 +498,7 @@ impl ArcLengthSpline {
             if self.total_length <= EPSILON {
                 0.0
             } else {
-                crate::util::rem_euclid_fast(s, self.total_length)
+                crate::util::wrap_periodic(s, self.total_length)
             }
         } else {
             crate::util::clamp(s, 0.0, self.total_length)
@@ -518,12 +518,7 @@ impl ArcLengthSpline {
         if l <= EPSILON {
             return 0.0;
         }
-        let d = crate::util::rem_euclid_fast(to_s - from_s, l);
-        if d > l * 0.5 {
-            d - l
-        } else {
-            d
-        }
+        crate::util::signed_delta_periodic(from_s, to_s, l)
     }
 
     /// 単調配列に対する二分探索。`key` 以下となる最後の添字を返す。

@@ -161,7 +161,8 @@ void FRaceImpactFx::Bind(AActor* Owner, const TArray<TArray<TWeakObjectPtr<AActo
 
 	UMaterialInterface* Lamp = bGlow ? LoadObject<UMaterialInterface>(nullptr,
 		TEXT("/Game/Spike/CarEffects/M_GT3TailLens.M_GT3TailLens"), nullptr, LOAD_NoWarn) : nullptr;
-	for (int32 C = 0; Lamp && C < CarActors.Num(); ++C)
+	// UpdateGlow keeps one heat per car in a SimMaxCars array indexed by Disc.Car.
+	for (int32 C = 0; Lamp && C < CarActors.Num() && C < SimMaxCars; ++C)
 	{
 		for (const TWeakObjectPtr<AActor>& Weak : CarActors[C])
 		{

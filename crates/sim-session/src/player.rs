@@ -6,6 +6,7 @@
 //! `sim-driver` と `sim-vehicle` は変更しない。変速とクラッチの論理は
 //! `sim-driver/src/controller.rs` を手本に、ここで独立に書いている。
 
+use sim_core::SIM_DT;
 use sim_vehicle::{ControlInput, Vehicle, WheelIndex};
 
 /// `PlayerRaw::flags`: 自動変速。
@@ -32,7 +33,6 @@ pub struct PlayerRaw {
     pub shift_down_count: u8,
 }
 
-const SIM_DT: f64 = 1.0 / 60.0;
 /// キーボード舵の速度 [1/s]（切り込み・戻し）。
 const STEER_RATE_IN: f64 = 4.0;
 const STEER_RATE_OUT: f64 = 5.0;

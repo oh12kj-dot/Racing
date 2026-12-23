@@ -532,6 +532,10 @@ void ARaceSpectatorGameMode::BeginPlay()
 	bCmdSeconds = FParse::Value(Cmd, TEXT("SimAppSeconds="), CmdSecondsValue);
 	FParse::Value(Cmd, TEXT("SimAppRaceReport="), CmdRaceReportPath);
 	FParse::Value(Cmd, TEXT("SimAppGT3Report="), CmdGT3ReportPath);
+	bCmdGarageMenuTest = FParse::Param(Cmd, TEXT("SimAppGarageMenuTest"));
+	bCmdDriveInput = FParse::Value(Cmd, TEXT("SimAppDriveInput="), CmdDriveInput);
+	bCmdDriveLog = FParse::Param(Cmd, TEXT("SimAppDriveLog"));
+	bCmdRenderOffscreen = FParse::Param(Cmd, TEXT("RenderOffscreen"));
 	if (FParse::Param(Cmd, TEXT("SimAppDisplayPresetTest")))
 	{
 		const bool bPass = RaceDisplayPresets::SelfTest();
@@ -891,7 +895,7 @@ void ARaceSpectatorGameMode::TickStartMenu()
 		bStartMenuCaptureRequested = true;
 	}
 	// Verification: press the menu's own Garage key (V), as a user would.
-	if (FParse::Param(FCommandLine::Get(), TEXT("SimAppGarageMenuTest")) && !bStartMenuTestInputSent && MenuAge >= 1.)
+	if (bCmdGarageMenuTest && !bStartMenuTestInputSent && MenuAge >= 1.)
 	{
 		bStartMenuTestInputSent = true;
 		const FKeyEvent Event(EKeys::V, FModifierKeysState(), 0, false, 0, 0);
@@ -1169,17 +1173,16 @@ void ARaceSpectatorGameMode::TickDrive(float DeltaSeconds)
     if (Rt > .03 || Lt > .03) { Throttle = FMath::Max(Throttle, Rt); Brake = FMath::Max(Brake, Lt); bKeyboardPedal = false; }
     if (bKeyboardPedal) Flags |= 4u;
     // Verification: -SimAppDriveInput=throttle_brake_steer (for example 1_0_-0.2) overrides the keys.
-    FString Forced;
-    if (FParse::Value(FCommandLine::Get(), TEXT("SimAppDriveInput="), Forced))
+    if (bCmdDriveInput)
     {
-        TArray<FString> F; Forced.ParseIntoArray(F, TEXT("_"));
+        TArray<FString> F; CmdDriveInput.ParseIntoArray(F, TEXT("_"));
         if (F.Num() == 3) { Throttle = FCString::Atod(*F[0]); Brake = FCString::Atod(*F[1]); Steer = FCString::Atod(*F[2]); Flags = (bDriveAuto ? 1u : 0u) | 4u; }
     }
     DriveInput.steer = Steer; DriveInput.throttle = Throttle; DriveInput.brake = Brake; DriveInput.flags = Flags;
     Worker->SetPlayerInput(DriveInput);
     static double LastLog = 0.;
     const double Now = FPlatformTime::Seconds();
-    if (FParse::Param(FCommandLine::Get(), TEXT("SimAppDriveLog")) && Now - LastLog > 1.0 && Recording && Recording->NumPublished() > 0)
+    if (bCmdDriveLog && Now - LastLog > 1.0 && Recording && Recording->NumPublished() > 0)
     {
         LastLog = Now;
         const FSimFrame& F = Recording->Get(Recording->NumPublished()-1);
@@ -1462,10 +1465,11 @@ bool ARaceSpectatorGameMode::QueueBroadcastIntro(uint32 Laps)
 void ARaceSpectatorGameMode::TraceBroadcastIntro(const TCHAR* Stage, int64 Published, int64 Target)
 {
 	if (BroadcastIntroReportPath.IsEmpty()) return;
+	const FRaceSubtitleText IntroSubtitle = RaceAudio.CurrentSubtitle();
 	FFileHelper::SaveStringToFile(FString::Printf(TEXT("%s frame=%llu painted=%d published=%lld target=%lld live_s=%.3f subtitle=%d\n"),
 		Stage, static_cast<unsigned long long>(GFrameCounter), BroadcastIntro && BroadcastIntro->HasPainted(),
 		static_cast<long long>(Published), static_cast<long long>(Target), PlaySeconds,
-			!RaceAudio.CurrentSubtitle().English.IsEmpty() || !RaceAudio.CurrentSubtitle().Japanese.IsEmpty()),
+			!IntroSubtitle.English.IsEmpty() || !IntroSubtitle.Japanese.IsEmpty()),
 		*BroadcastIntroReportPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
 		&IFileManager::Get(), FILEWRITE_Append);
 }
@@ -2307,7 +2311,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 	}
 	if (Hud) TickControlsAutoHide();
 
-    if(bCockpitMouseCaptured && !FParse::Param(FCommandLine::Get(),TEXT("RenderOffscreen")) &&
+    if(bCockpitMouseCaptured && !bCmdRenderOffscreen &&
         FPlatformTime::Seconds()-CaptureStartedAt>.25)
     {
         const auto* VP=GetWorld()->GetGameViewport();
@@ -4655,6 +4659,8 @@ void ARaceSpectatorGameMode::BuildDirectorInput(int64 FrameIdx, FDirectorInput& 
 	for (uint32 I = 0; I < F.ClassCount; ++I)
 	{
 		const uint32 Car = F.Classification[I];
+		// Order indexes Traffic and CarS (SimMaxCars long) in the director: skip ids outside, as the status loop does.
+		if (Car >= static_cast<uint32>(SimMaxCars)) continue;
 		const SimCarStatus* S = FindStatus(F, Car);
 		Out.Order.Add(static_cast<int32>(Car));
 		Out.RunningByPos.Add(S && S->run_state == SIM_RUN_RUNNING);
@@ -4779,7 +4785,7 @@ void ARaceSpectatorGameMode::ScanIncidents()
 			const bool bOff = OffRun[Car] >= SimFrameHz / 2;
 			// Heading against the track direction (sim frame: body +X is forward).
 			const FVector3d Tan = (Track.At(S.s + 0.5).Pos - Track.At(S.s - 0.5).Pos).GetSafeNormal();
-			const SimPose& P = F.Body[Car];
+			const SimPose& P = F.Body[C]; // same array index as F.Status[C] (spawn order)
 			const FQuat4d Q(P.orientation[0], P.orientation[1], P.orientation[2], P.orientation[3]);
 			const FVector3d Fwd = Q.RotateVector(FVector3d(1.0, 0.0, 0.0));
 			const double Yaw = FMath::Atan2(FVector3d::DotProduct(Fwd, St.Lateral), FVector3d::DotProduct(Fwd, Tan));

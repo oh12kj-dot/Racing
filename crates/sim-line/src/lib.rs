@@ -88,9 +88,10 @@ impl Stations {
     /// 弧長 `s`（任意の実数）を `[0, length)` へ正規化する。
     #[inline]
     fn wrap_s(&self, s: f64) -> f64 {
-        // `r = s % L; if r < 0 { r += L }` is `s.rem_euclid(L)` bit for bit; the fast path
-        // avoids the CRT `fmod` on the common sub-domains (docs/sim-speedup.md O1).
-        sim_math::util::rem_euclid_fast(s, self.length)
+        // `r = s % L; if r < 0 { r += L }` is `s.rem_euclid(L)` bit for bit; the shared lap wrap
+        // (audit A1-1-24) is `rem_euclid_fast`, which avoids the CRT `fmod` on the common
+        // sub-domains (docs/sim-speedup.md O1).
+        sim_math::wrap_periodic(s, self.length)
     }
 
     /// 値列 `values`（`count` 個、周期的）を弧長 `s` で線形補間する。
@@ -102,6 +103,26 @@ impl Stations {
         let a = values[self.wrap_index(i0)];
         let b = values[self.wrap_index(i0 + 1)];
         a + (b - a) * f
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod stations_regression_tests {
+    //! Audit A1-1-18: `Corridor::widened` and `Trajectory::derived` keep the stations of their
+    //! source. For this length and step, `Stations::new(L, L / n)` rounds `L / (L / n)` to
+    //! `n + 1`, so a recomputed station table would be one longer than the copied data. The
+    //! regression tests of the two functions are in `corridor.rs` and `trajectory.rs`.
+    use super::Stations;
+
+    pub(crate) const LENGTH_M: f64 = 5189.346442180567;
+    pub(crate) const STEP_M: f64 = 2.8527794963678894;
+
+    #[test]
+    fn the_recomputed_count_is_one_more_for_this_length_and_step() {
+        let st = Stations::new(LENGTH_M, STEP_M);
+        assert_eq!(st.count, 1820);
+        // The case the copy guards against (the old code path).
+        assert_eq!(Stations::new(st.length, st.step).count, 1821);
     }
 }
 

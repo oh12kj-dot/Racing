@@ -3,7 +3,7 @@ from pathlib import Path
 from math import hypot, sqrt
 import audit_db11_glasshouse as g
 
-code=(g.UE/'RoadDb11Door.h').read_text()
+code=(g.UE/'RoadDb11Door.h').read_text(encoding="utf-8")
 R=g.array(code,'DbDoorRear'); F=g.array(code,'DbDoorFront'); H=g.array(code,'DbDoorFloor')
 fit={'aft':[(833,414),(837,429),(839,444),(836,462),(826,487),(808,527),(789,557),(778,568),(770,574)],
      'fore':[(450,418),(442,426),(439,443),(437,463),(439,493),(441,519),(446,548),(451,569),(461,580)],

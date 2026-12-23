@@ -1,4 +1,8 @@
-//! B1 transport regression against a frozen pre-transport control/state trace.
+//! B1 transport regression: a control/state trace digest. It was captured before the
+//! production transport code was edited (pre-B1), but it has been re-frozen on several intended
+//! behaviour changes since (the history is in the comments at each value and in git), so it is a
+//! regression digest of the latest re-freeze, not a comparison with the pre-B1 code (audit
+//! A3-3c-19).
 use sim_math::DetMath;
 use sim_core::{
     BlueFlagInputError, BlueFlagReason, BlueFlagSignal, DriverModel, RacingLine, VehicleId, World,
@@ -82,7 +86,8 @@ fn frozen_pre_b1_trace() {
         world.step_sim_tick();
         trace_hash(&world, &mut hash);
     }
-    // Captured on HEAD 8d49779 before production transport code was edited.
+    // Captured on HEAD 8d49779 before production transport code was edited (hence the test's
+    // name); since then a regression digest, re-frozen on intended behaviour changes.
     // Re-frozen for the lateral controller redesign Amendment 2; previous 0x9ac0a1b58ed05100.
     assert_eq!(hash, 0x921a70233f3265a3); // Phase 6C strategy section 17 (in-path predictor at the meeting station); previous 0x5689a371b498a76f // re-frozen 2026-11-13: plan B libm (+B4); was 0xe1af439bac0872b7
 }
@@ -154,7 +159,7 @@ fn refreshed_signals_reach_the_state_machine_deterministically() {
 fn a_deferred_maneuver_leaves_the_flagged_trace_unchanged() {
     let (hash, world) = refreshed_signals_trace_of(self::world(), true);
     // Re-frozen for the lateral controller redesign Amendment 2; previous 0x9ac0a1b58ed05100.
-    assert_eq!(hash, 0x921a70233f3265a3, "the frozen pre-B1 trace"); // Phase 6C strategy section 17 (in-path predictor at the meeting station); previous 0x5689a371b498a76f // re-frozen 2026-11-13: plan B libm (+B4); was 0xe1af439bac0872b7
+    assert_eq!(hash, 0x921a70233f3265a3, "the frozen no-signal trace digest (`frozen_pre_b1_trace`)"); // Phase 6C strategy section 17 (in-path predictor at the meeting station); previous 0x5689a371b498a76f // re-frozen 2026-11-13: plan B libm (+B4); was 0xe1af439bac0872b7
     let status = world.driver(VehicleId(0)).unwrap().blue_flag_status();
     assert_eq!(status.reason, BlueFlagReason::AwaitingBehavior);
     let counters = status.yielding.counters;

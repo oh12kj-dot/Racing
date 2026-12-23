@@ -274,6 +274,30 @@ impl Track {
         self.length
     }
 
+    /// Number of samples in the frame table ([`Track::FRAME_SPACING_M`] apart). Read-only.
+    #[inline]
+    pub fn frame_count(&self) -> usize {
+        self.frame_s.len()
+    }
+
+    /// Bytes held by the frame table's element buffers (length times element size of every
+    /// per-frame column, capacity slack excluded). Read-only; for memory budgets and tests.
+    pub fn frame_table_bytes(&self) -> usize {
+        use core::mem::size_of;
+        let f64s = [
+            &self.frame_s,
+            &self.frame_curvature,
+            &self.frame_banking,
+            &self.frame_bank_delta,
+            &self.frame_camber,
+            &self.frame_width_left,
+            &self.frame_width_right,
+        ];
+        let vec3s = [&self.frame_pos, &self.frame_tangent, &self.frame_lateral];
+        f64s.iter().map(|v| v.len() * size_of::<f64>()).sum::<usize>()
+            + vec3s.iter().map(|v| v.len() * size_of::<Vec3>()).sum::<usize>()
+    }
+
     /// Sorted, deduplicated stations of the cached road-geometry partitions: every
     /// frame-table sample, every section control point, `0` and the lap length.
     /// Read-only; sampling these stations captures every point where the
@@ -427,30 +451,17 @@ impl Track {
     /// 固定点反復（8 回）で `|g| <= 1e-9` に収束しなかった場合だけ、減衰 Newton 法で
     /// 最大 8 回続ける（Phase 5 Amendment 7。ヘアピンのコース外点など）。
     pub fn world_to_track(&self, p: Vec3, hint: Option<f64>) -> TrackCoord {
-        let mut s = self.centerline.closest_s(p, hint);
-        let max_step = Self::FRAME_SPACING_M * 8.0;
-        for _ in 0..8 {
-            let (position, tangent) = self.frame_pos_tan(s);
-            let g = (position - p).dot(tangent);
-            if g.abs() <= 1.0e-9 {
-                break;
-            }
-            s = self.wrap_s(s + clamp(-g, -max_step, max_step));
-        }
-        s = self.newton_fallback(p, s, max_step);
+        let (s, _) = self.project_s(p, hint);
         let f = self.frame_at(s);
         let t = (p - f.position).dot(f.lateral);
         TrackCoord::new(s, t)
     }
 
-    /// [`Track::world_to_track`] と同じ射影に収束情報を添えた監視用の変種。
-    ///
-    /// 返り値は `(座標, 収束したか, 補正反復回数)`。座標は `world_to_track` と
-    /// ビット単位で一致する（固定点ループは逐語の複製、Newton fallback は共通）。
-    /// 「収束」は最終 `s` での `|g| = |(position - p)·tangent| <= 1e-9`
-    /// （非有限値は収束と見なさない）。反復回数は適用した固定点の補正ステップ数
-    /// （0..=8。従来どおり。Newton fallback のステップは数えない）。
-    pub fn world_to_track_checked(&self, p: Vec3, hint: Option<f64>) -> (TrackCoord, bool, u32) {
+    /// The projection shared by [`Track::world_to_track`] and [`Track::world_to_track_checked`]
+    /// (audit A1-1-06: one loop, so the two stay bitwise equal): `closest_s`, up to 8 fixed-point
+    /// corrections, then the damped Newton fallback. Returns `(s, fixed-point corrections applied)`.
+    #[inline]
+    fn project_s(&self, p: Vec3, hint: Option<f64>) -> (f64, u32) {
         let mut s = self.centerline.closest_s(p, hint);
         let max_step = Self::FRAME_SPACING_M * 8.0;
         let mut iterations = 0u32;
@@ -463,7 +474,18 @@ impl Track {
             s = self.wrap_s(s + clamp(-g, -max_step, max_step));
             iterations += 1;
         }
-        let s = self.newton_fallback(p, s, max_step);
+        (self.newton_fallback(p, s, max_step), iterations)
+    }
+
+    /// [`Track::world_to_track`] と同じ射影に収束情報を添えた監視用の変種。
+    ///
+    /// 返り値は `(座標, 収束したか, 補正反復回数)`。座標は `world_to_track` と
+    /// ビット単位で一致する（固定点ループと Newton fallback は共通の内部関数）。
+    /// 「収束」は最終 `s` での `|g| = |(position - p)·tangent| <= 1e-9`
+    /// （非有限値は収束と見なさない）。反復回数は適用した固定点の補正ステップ数
+    /// （0..=8。従来どおり。Newton fallback のステップは数えない）。
+    pub fn world_to_track_checked(&self, p: Vec3, hint: Option<f64>) -> (TrackCoord, bool, u32) {
+        let (s, iterations) = self.project_s(p, hint);
         let f = self.frame_at(s);
         let g = (f.position - p).dot(f.tangent);
         let t = (p - f.position).dot(f.lateral);

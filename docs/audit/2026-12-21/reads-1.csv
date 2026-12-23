@@ -1,0 +1,86 @@
+path,status,read_ranges,note
+Cargo.toml,読了,1-20,
+rust-toolchain.toml,読了,1-6,
+clippy.toml,読了,1-43,
+Cargo.lock,構造のみ,1-633,71パッケージ。重複は syn(2.0.119/3.0.5) と winnow(0.7.15/1.0.4) のみ。libm =0.2.16 固定
+crates/sim-math/Cargo.toml,読了,1-16,
+crates/sim-track/Cargo.toml,読了,1-19,
+crates/sim-vehicle/Cargo.toml,読了,1-22,
+crates/sim-line/Cargo.toml,読了,1-21,
+crates/sim-race/Cargo.toml,読了,1-14,
+crates/sim-math/src/lib.rs,読了,1-41,
+crates/sim-math/src/detmath.rs,読了,1-165,
+crates/sim-math/src/util.rs,読了,1-152,
+crates/sim-math/src/rng.rs,読了,1-195,
+crates/sim-math/src/vec.rs,読了,1-368,
+crates/sim-math/src/quat.rs,読了,1-234,
+crates/sim-math/src/spline.rs,読了,1-420;420-822,
+crates/sim-math/tests/rem_euclid_fast.rs,読了,1-121,
+crates/sim-math/tests/rng_util.rs,読了,1-352,
+crates/sim-math/tests/spline.rs,読了,1-443,
+crates/sim-math/tests/vec_quat.rs,読了,1-255,
+crates/sim-track/src/lib.rs,読了,1-48,
+crates/sim-track/src/coord.rs,読了,1-64,
+crates/sim-track/src/lap.rs,読了,1-47,
+crates/sim-track/src/definition.rs,読了,1-114,
+crates/sim-track/src/track.rs,読了,1-568,
+crates/sim-track/src/track/projection_tests.rs,読了,1-223,
+crates/sim-track/src/surface.rs,読了,1-100,
+crates/sim-track/src/io.rs,読了,1-153,
+crates/sim-track/src/pit.rs,読了,1-347,
+crates/sim-track/src/venue.rs,読了,1-226,
+crates/sim-track/src/venue_sweep.rs,読了,1-131,
+crates/sim-track/src/venue_surface.rs,読了,1-293,
+crates/sim-track/examples/track_frames.rs,読了,1-89,
+crates/sim-track/examples/support/pit_mesh.rs,読了,1-151,
+crates/sim-track/tests/io.rs,読了,1-450;450-892,
+crates/sim-track/tests/track.rs,読了,1-530;530-1056,
+crates/sim-track/tests/venue.rs,読了,1-386,
+crates/sim-vehicle/src/lib.rs,読了,1-82,凍結クレート
+crates/sim-vehicle/src/state.rs,読了,1-219,凍結クレート
+crates/sim-vehicle/src/vehicle.rs,読了,1-470;470-900;900-1403,凍結クレート
+crates/sim-vehicle/src/input.rs,読了,1-94,凍結クレート
+crates/sim-vehicle/src/ground.rs,読了,1-110,凍結クレート
+crates/sim-vehicle/src/contact.rs,読了,1-68,凍結クレート
+crates/sim-vehicle/src/aero.rs,読了,1-296,凍結クレート
+crates/sim-vehicle/src/tyre.rs,読了,1-327,凍結クレート
+crates/sim-vehicle/src/powertrain.rs,読了,1-483,凍結クレート
+crates/sim-vehicle/src/params.rs,読了,1-520;520-1023,凍結クレート
+crates/sim-vehicle/src/consumable.rs,読了,1-605,凍結クレート
+crates/sim-vehicle/tests/common/mod.rs,読了,1-157,凍結クレート
+crates/sim-vehicle/tests/params.rs,読了,1-159,凍結クレート
+crates/sim-vehicle/tests/consumables.rs,読了,1-388,凍結クレート
+crates/sim-vehicle/tests/scenarios.rs,読了,1-378,凍結クレート
+crates/sim-vehicle/tests/vehicle.rs,読了,1-330;330-634,凍結クレート
+crates/sim-core/src/racing_line.rs,参照のみ確認,202-211,A1-1-12 の根拠確認のみ（段階3の担当）
+crates/sim-core/src/world.rs,参照のみ確認,1555-1590,Vehicle の作り直し箇所の確認のみ（段階3の担当）
+crates/sim-line/src/lib.rs,読了,1-139,
+crates/sim-line/src/corridor.rs,読了,1-175,
+crates/sim-line/src/family.rs,読了,1-134,
+crates/sim-line/src/handling.rs,読了,1-205,
+crates/sim-line/src/speed.rs,読了,1-360;360-699,
+crates/sim-line/src/trajectory.rs,読了,1-400;400-773,
+crates/sim-line/tests/family.rs,読了,1-131,
+crates/sim-line/tests/envelope_vs_vehicle.rs,読了,1-330;330-641,
+crates/sim-line/tests/line.rs,読了,1-380;380-760;760-1109,
+crates/sim-core/src/racing_line.rs,参照のみ確認,20-60,A1-1-18 の既定刻みの確認のみ（段階3の担当）
+crates/sim-core/src/world.rs,参照のみ確認,591-670;750-775,A1-1-18 の呼び出し元確認のみ（段階3の担当）
+crates/sim-race/Cargo.toml,読了,全行,
+crates/sim-race/src/lib.rs,読了,1-43,
+crates/sim-race/src/timing.rs,読了,1-61,
+crates/sim-race/src/lap_timer.rs,読了,1-351,
+crates/sim-race/src/state.rs,読了,1-323,
+crates/sim-race/src/classification.rs,読了,1-307,
+crates/sim-race/src/grid.rs,読了,1-239,
+crates/sim-race/src/blue_flag.rs,読了,1-330;330-668,
+crates/sim-race/src/pit.rs,読了,1-500;500-1000;1000-1342,
+crates/sim-race/src/strategy.rs,読了,1-470;470-929,
+crates/sim-race/tests/blue_flag.rs,読了,1-137,
+crates/sim-race/tests/classification.rs,読了,1-386,
+crates/sim-race/tests/grid.rs,読了,1-252,
+crates/sim-race/tests/lap_timer.rs,読了,1-360;360-718,
+crates/sim-race/tests/state.rs,読了,1-356,
+crates/sim-core/src/world.rs,参照のみ確認,100-150,detect_lap_crossing の呼び出し元確認のみ（段階3の担当）
+crates/sim-core/tests/blue_flag_transport.rs,参照のみ確認,260-330,start_finish≠0 のトラックを使う箇所の確認のみ
+crates/sim-session/src/lib.rs,参照のみ確認,1410-1425;1470-1480,PitPlan::for_field / StrategyAi::new の呼び出し確認のみ（段階3の担当）
+.github/workflows/ci.yml,参照のみ確認,1-80,rustfmt / clippy の実行範囲の確認のみ

@@ -883,7 +883,10 @@ fn track_build_rejects_invalid_definitions() {
 // Performance（概算計測。TODO.md Performance Criteria 参照）
 // ---------------------------------------------------------------------------
 
+// Wall-clock budget (audit A1-1-04): kept out of the default run, where parallel load and slow
+// machines make it flaky. Run with `cargo test --release -- --ignored`.
 #[test]
+#[ignore = "wall-clock budget; run alone with --ignored"]
 fn performance_smoke_frame_at_and_world_to_track() {
     // 全長 ~5 km の円形トラック。
     let track = build_circle_track(800.0, 256);
@@ -929,8 +932,11 @@ fn performance_smoke_frame_at_and_world_to_track() {
     );
 }
 
+// Wall-clock budget of `Track::build` (audit A1-1-04): kept out of the default run, where
+// parallel load and slow machines make it flaky. Run with `cargo test --release -- --ignored`.
 #[test]
-fn performance_smoke_build_time_and_memory() {
+#[ignore = "wall-clock budget; run alone with --ignored"]
+fn performance_smoke_build_time() {
     let r = 800.0; // 全長 ~5 km
     let def = circle_track_definition(r, 400);
     let t0 = std::time::Instant::now();
@@ -942,23 +948,31 @@ fn performance_smoke_build_time_and_memory() {
         track.length()
     );
     assert!(dt.as_millis() < 100, "build too slow: {dt:?}");
+}
+
+#[test]
+fn performance_smoke_memory() {
+    let r = 800.0; // 全長 ~5 km
+    let def = circle_track_definition(r, 400);
+    let track = Track::build(&def).expect("valid");
 
     let num_frames = (track.length() / Track::FRAME_SPACING_M).ceil() as usize + 1;
-    // SoA レイアウト:
+    assert_eq!(track.frame_count(), num_frames);
+    // Measured from the table itself (audit A1-1-05), SoA layout today:
     //   frame_s(8B)
     // + 3 * Vec3(24B)  = pos / tangent / lateral
-    // + 5 * f64(8B)    = curvature / banking / camber / width_left / width_right
-    // = 8 + 72 + 40    = 120 B/frame
+    // + 6 * f64(8B)    = curvature / banking / bank_delta / camber / width_left / width_right
+    // = 8 + 72 + 48    = 128 B/frame
     // `normal` は保存しない（frame_at が tangent.cross(lateral) から導出する）。
-    let bytes_per_frame = 120usize;
-    let approx_bytes = num_frames * bytes_per_frame;
+    let bytes = track.frame_table_bytes();
     println!(
-        "frame table: {num_frames} frames, ~{:.3} MB",
-        approx_bytes as f64 / 1_000_000.0
+        "frame table: {num_frames} frames, {:.3} MB ({} B/frame)",
+        bytes as f64 / 1_000_000.0,
+        bytes / num_frames
     );
     assert!(
-        approx_bytes < 2_000_000,
-        "frame table memory too large: {approx_bytes} bytes"
+        bytes < 2_000_000,
+        "frame table memory too large: {bytes} bytes"
     );
 }
 
