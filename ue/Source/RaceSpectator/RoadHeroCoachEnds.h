@@ -80,7 +80,7 @@ namespace HeroRoad
         {
             const bool Ring=Interiors.size() && Interiors.begin()->Type==EPort::TailRing;
             const int32 W=Ring?33:FMath::Clamp(int32(FMath::Abs(Right-Left)*49.)+1,12,51);
-            const int32 H=Ring?9:(Cap-Floor<.4?7:12);
+            const int32 H=Ring?9:(Cap-Floor<.4?13:30);
             const auto Param=[&](int K){return .5-.5*FMath::Cos(PI*K/(W-1.));};
             const auto End=[&](double S,double V){return FVector(Front?Skin.Front:Skin.Rear,FMath::Lerp(Left,Right,S),V);};
             if(Interiors.size()==0) {
@@ -145,7 +145,7 @@ namespace HeroRoad
                 double Bottom=0.;
                 const auto Fill=[&](double To)
                 {
-                    const int Spans=FMath::Abs(I)==100?14:1+int((To-Bottom)*(FMath::Abs(I)>82?32.:22.));
+                    const int Spans=FMath::Abs(I)==100?FCoachSkin::SideRows:1+int((To-Bottom)*(FMath::Abs(I)>82?32.:22.));
                     for(int K=0;K<=Spans;++K) Add(FMath::Lerp(Bottom,To,K/double(Spans)));
                 };
                 for(const FMouth& P:Mouths)
@@ -686,7 +686,7 @@ namespace HeroRoad
                         M.Line(B0(K/12.),B0((K+1.)/12.),X+.41*Z,Width,Shade);
                     }
                 };
-                for(int I=1;I<UE_ARRAY_COUNT(Shut);++I) Trace(Shut[I-1],Shut[I],Seal,.201,-.118);
+                for(int I=1;I<UE_ARRAY_COUNT(Shut);++I) Trace(Shut[I-1],Shut[I],Seal,.30,-.118);
             }
             // One uninterrupted inboard lip instead of six adjacent
             // trims. Outer end below side lamp is partly occluded in the
@@ -779,7 +779,7 @@ namespace HeroRoad
                 // Follow the crease under both circular lamps and around
                 // the plate recess; keep the outer ring unobstructed.
                 const auto Line=[&](double T){
-                    const double U=.252+.736*T;
+                    const double U=.252+.715*T;
                     return Skin.Face(false,S*U,.382-.028*Ease((T-.465)/.164)+.046*Ease((T-.55)/.136),-.102);
                 };
                 for(int I=0;I<40;++I) M.Line(Line(I/40.),Line((I+1)/40.),-X,.292,Seal);

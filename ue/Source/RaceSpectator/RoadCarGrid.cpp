@@ -2,6 +2,8 @@
 #include "RoadSportRoster.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Algo/Reverse.h"
 #include "Misc/Parse.h"
 #include "Engine/World.h"
 #include "SimCoords.h"
@@ -108,6 +110,7 @@ namespace RoadArt
     double Bell(double T) { return FMath::Exp(-Sq(T)); }
 
     #include "RoadGlassSeat.h"
+    #include "RoadBodyFinish.h"
 
     // A single die radius around a curved body. Work in the same (station,
     // lateral fraction, height fraction) coordinates on both sides of each
@@ -2296,6 +2299,10 @@ namespace RoadArt
                         };
                         M.Patch(5,23,[&](int J,int K){return Blade(J,K,4.21);},Ruby);
                         Stop.Patch(5,23,[&](int J,int K){return Blade(J,K,3.94);},Hot);
+                        // Tail light, always on below the brake level. An unlit
+                        // red lens on the sunny side alone looked like one lamp working.
+                        const FColor Tail(170,9,8,19);
+                        M.Patch(5,23,[&](int J,int K){return Blade(J,K,4.05);},Tail);
 
                         // Broad top, rounded outside heel and a swept lower
                         // edge rising to the narrow end nearest the hatch.
@@ -2327,6 +2334,9 @@ namespace RoadArt
                         Stop.Patch(2,Samples,[&](int J,int K){
                             return LightGuide(K,J?.953:.574,3.75);
                         },Hot,true);
+                        M.Patch(2,Samples,[&](int J,int K){
+                            return LightGuide(K,J?.953:.574,3.86);
+                        },Tail,true);
                         const FVector Join=Aperture(.927*S,-.452);
                         M.Patch(7,35,[&](int J,int K){
                             const double T=K/34.,V=J/3.-1.;
@@ -3241,6 +3251,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
     };
     // Build the dense fixed topology once per family. Install takes a
     // private copy, so colours and registration can change between slots.
+    double FinishSeconds=0.;
     const auto InstallFamily=[&](int Id,auto& Body,int32 CabinStart, TOptional<FVector> FrontPlate={})
     {
         RaceDriver::RoadSuit(Body.M,HeadMount(Id),RoadFamily::IsRightHandDrive(Id),IsHero(Id)||IsGm(Id)||IsEuro(Id));
@@ -3292,6 +3303,31 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             }
             UE_LOG(LogTemp,Display,TEXT("RoadProfileAll id=%d%s"),Id,*AllProf);
         }
+        const double Began=FPlatformTime::Seconds();
+        BodyFinish::FaceRear(Body.Stop,[](int32){return true;});
+        BodyFinish::FaceRear(Body.Optics.Reflectors,[&](int32 V){return Body.Optics.Reflectors.P[V].X<-150.;});
+        BodyFinish::FaceRear(Body.M,[&](int32 V){
+            const FLinearColor& C=Body.M.C[V];
+            return V<CabinStart && Body.M.P[V].X<-150. && C.R>.02f && C.R>3.f*C.G && C.R>2.5f*C.B;
+        });
+        if(Id==RoadFamily::R8)
+        {
+            // The 4S nose and tail met the wings in hard vertical folds.
+            BodyFinish::Roll(Body.M,CabinStart,[](const FVector& P){
+                return Ease((FMath::Abs(P.X)-(P.X>0.?160.:182.))/(P.X>0.?22.:14.))*Ease((P.Z-24.)/10.);
+            },60,Body.Optics.Polycarbonate,Body.Optics.Garnet,Body.Optics.Reflectors,Body.Stop);
+        }
+        if(Id!=RoadFamily::R8 && Id!=RoadFamily::Gtr && Id<=RoadFamily::Camaro)
+        {
+            // Pressed walls around the plate cross the sheet grid at an angle
+            // and showed as steps. Ease them; the plate's own seat stays flat.
+            const FVector Seat=Body.PlatePos;
+            BodyFinish::Roll(Body.M,CabinStart,[Seat](const FVector& P){
+                const double Y1=FMath::Abs(P.Y),Z1=FMath::Abs(P.Z-Seat.Z);
+                return Ease((Seat.X+34.-P.X)/8.)*Ease(FMath::Max((Y1-17.)/4.,(Z1-8.)/3.))
+                    *Ease((46.-Y1)/9.)*Ease(((P.Z<Seat.Z?14.:22.)-Z1)/(P.Z<Seat.Z?4.:7.));
+            },Id==RoadFamily::Zr1?70:18,Body.Optics.Polycarbonate,Body.Optics.Garnet,Body.Optics.Reflectors,Body.Stop);
+        }
         // Use the opaque PBR paint already cooked with the app. A single
         // alpha tag separates exterior body panels from lamps and cabin trim;
         // the latter keep the original readable textured material.
@@ -3319,6 +3355,18 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             }
         }
         if(Panels.I.IsEmpty() || Trim.I.IsEmpty()) return false;
+        // The Supra and GT-R have real open shut gaps with a dark seal in
+        // them; treat that trim like a lamp so the gaps are not bridged.
+        const FMesh NoSeal;
+        BodyFinish::Blend(Panels,Body.Optics.Polycarbonate,Body.Optics.Garnet,Body.Optics.Reflectors,Body.Stop,
+            Id==RoadFamily::Supra||Id==RoadFamily::Gtr?Trim:NoSeal);
+        BodyFinish::SeatLines(Trim,Panels);
+        FinishSeconds+=FPlatformTime::Seconds()-Began;
+        BodyFinish::Dump(Panels,Id,TEXT("paint"));
+        BodyFinish::Dump(Trim,Id,TEXT("trim"));
+        BodyFinish::Dump(Body.Stop,Id,TEXT("stop"));
+        BodyFinish::Dump(Body.Optics.Garnet,Id,TEXT("garnet"));
+        BodyFinish::Dump(Body.Optics.Reflectors,Id,TEXT("reflect"));
         const int32 Start=Trim.P.Num(),StartI=Trim.I.Num();
         FMesh Wheels[4],Calipers[4];
         for(int K=0;K<4;++K) {
@@ -3364,7 +3412,25 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             auto& Car=Cars[Index];
             Car.OriginalPaint=Tint;
             Car.Shell=Panels.Install(Owner,PaintFinish);
-            Registration(Trim,Body.PlatePos,Index+1);
+            FVector PlateAt=Body.PlatePos;
+            if(Id>=RoadFamily::Zr1)
+            {
+                // These tails had the characters but no plate behind them.
+                double Rear=PlateAt.X;
+                const FMesh Local=Emblems::Window(Body.M,PlateAt.Y-17.,PlateAt.Y+17.,PlateAt.Z-8.,PlateAt.Z+8.);
+                for(int A=-4;A<=4;++A) for(int B=-3;B<=3;++B)
+                {
+                    FVector P,N;
+                    if(Emblems::Surface(Local,PlateAt.Y+A*4.1,PlateAt.Z+B*2.4,false,P,N)&&P.X>PlateAt.X-9.) Rear=FMath::Min(Rear,P.X);
+                }
+                const double Zp=PlateAt.Z,Back=PlateAt.X+2.5;
+                Trim.Loft({{Rear-.62,16.83,Zp-7.45,Zp+7.45},{Rear-.45,17.38,Zp-7.74,Zp+7.74},
+                    {Back,17.53,Zp-7.92,Zp+7.92}},Black,.184,32);
+                Trim.Loft({{Rear-.86,16.13,Zp-6.9,Zp+6.9},{Rear-.64,16.33,Zp-7.1,Zp+7.1},
+                    {Rear-.4,16.36,Zp-7.16,Zp+7.16}},FColor(204,211,214,171),.208,32);
+                PlateAt.X=Rear-1.04;
+            }
+            Registration(Trim,PlateAt,Index+1);
             // The Supra's nose and hatch already carry dedicated emblems.
             if(Id!=RoadFamily::Supra && !FParse::Param(FCommandLine::Get(),TEXT("SimAppNoEmblems")))
                 Emblems::Add(Trim,Body.M,Id);
@@ -3477,6 +3543,9 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         }
         else return false;
     }
+    FString DumpDir;
+    if(FParse::Value(FCommandLine::Get(),TEXT("SimAppRoadMeshDump="),DumpDir))
+        FFileHelper::SaveStringToFile(FString::Printf(TEXT("finish_s=%.3f\n"),FinishSeconds),*(DumpDir/TEXT("time.txt")));
     for(const auto& Car:Cars) if(!Car.Shell.IsValid()) return false;
     return true;
 }

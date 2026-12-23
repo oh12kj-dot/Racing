@@ -127,6 +127,8 @@ namespace HeroRoad
             FrontSpan=P.Rail[P.RailCount-1].Foot/WidthAt(Station(BayFront),1.);
         }
         bool R8() const { return Model==HeroRoadModel::R8; }
+        // Fine enough that soft shadows do not comb along the shoulder.
+        static constexpr int SideRows=42;
         FStation Station(double Q) const
         {
             const BodyBuck::TStation<FStation> At(P.Side,P.StationCount,Q);
@@ -185,7 +187,7 @@ namespace HeroRoad
             if(R8())
                 return 5.8*Ease((A-.64)/.36)*Ease((V-.59)/.41)+4.3*Ease((.39-V)/.39)*A*A;
             const double Return=Ease((A-.47)/.53);
-            return (2.1+5.6*Ease((A-.863)/.137))*Ease((V-.59)/.41)*Return+11.3*Ease((.58-V)/.58)*(.36+.64*A*A)-
+            return (2.1+5.6*Ease((A-.863)/.137))*Ease((V-.59)/.41)*Return+5.2*Ease((.58-V)/.58)*(.36+.64*A*A)-
                 (1.-A*A)*1.57*Bell((V-.665)/.112)+
                 2.32*Ease((V-.787)/.213)*(1.-A*A);
         }
@@ -209,6 +211,16 @@ namespace HeroRoad
             // fitted stations and doubles the bend above the outer lamp.
             if(!R8()||!FrontEnd)
                 RollEdge(Reach,Die,.077*Corner,Q,U,V);
+            else
+            {
+                // Carry the shoulder radius forward over the door and front
+                // wing, and hand over to the swept nose behind the lamps.
+                // Ending it at Q=0 stepped the door and left a square wing.
+                double Q1=Q,U1=U,V1=V;
+                RollEdge(Reach,Die,0.,Q1,U1,V1);
+                const double Hold=1.-Ease((Q-92.)/82.);
+                U=FMath::Lerp(U,U1,Hold); V=FMath::Lerp(V,V1,Hold);
+            }
             const double A=FMath::Abs(U);
             const FStation S=Station(Q);
             const double Lip=Ease(1.-(Reach-FMath::Abs(Q))/(FrontEnd?P.FrontRoll:P.RearRoll));
@@ -269,7 +281,7 @@ namespace HeroRoad
                 const double Below=Ease((.405-V)/.396);
                 // Return the diffuser ends into the body instead of
                 // finishing on two square vertical posts beside the pipes.
-                X0+=Run*Sq(A)*(R8()?4.46:5.36)*Below;
+                X0+=Run*Sq(A)*(R8()?4.46:2.3)*Below;
                 Y0-=U*Run*Tuck*Below*(R8()?3.84:4.52);
                 Z0+=Run*Tuck*Below*(R8()?3.27:3.82);
                 if(R8()) {
@@ -280,7 +292,7 @@ namespace HeroRoad
                     // of circular lamps, including the recessed plate box.
                     const double Ledge=.615-.042*Ease((A-.437)/.422);
                     const double Edge=Ease((.425+.081*(V-.492)-A)/.16)
-                        *Ease((V-.348)/.077)*Ease((.659-V)/.075);
+                        *Ease((V-.348)/.077)*Ease((.632-V)/.034);
                     X0+=Run*(4.26*Edge+1.81*Bell((V-Ledge)/.081)
                         -1.20*Bell((V-.448)/.137)*Bell((A-.724)/.214));
                     X0+=Run*.64*Ease((V-.843)/.157)*Tuck;
@@ -346,10 +358,13 @@ namespace HeroRoad
                 // The apparent 90-degree edge came from the high, wide
                 // side sections showing behind the nominal end face. Roll
                 // those sections by physical height, including at the axle.
-                const double ShoulderRise=R8()&&FrontEnd?Ease((Formed.Z-58.)/32.):
-                    R8()?Ease((Formed.Z-66.)/20.):Ease((Formed.Z-81.)/22.);
-                const double ShoulderWidth=R8()&&FrontEnd?Ease((FMath::Abs(Formed.Y)-63.)/35.):
-                    Ease((FMath::Abs(Formed.Y)-72.)/25.);
+                // Hand over between the two shoulder dies along the door.
+                // Switching at Q=0 left a 2.8 cm step halfway down it.
+                const double Fore=Ease((Q+70.)/140.),Half=FMath::Abs(Formed.Y);
+                const double ShoulderRise=R8()?FMath::Lerp(Ease((Formed.Z-66.)/20.),Ease((Formed.Z-58.)/32.),Fore):
+                    Ease((Formed.Z-81.)/22.);
+                const double ShoulderWidth=R8()?FMath::Lerp(Ease((Half-72.)/25.),Ease((Half-63.)/35.),Fore):
+                    Ease((Half-72.)/25.);
                 const double Quarter=R8()?1.:Ease((-Q-88.)/52.);
                 Formed.Y-=FMath::Sign(U)*ShoulderRise*ShoulderWidth*Quarter*(R8()?11.8:12.5);
                 if(!R8())
@@ -369,13 +384,13 @@ namespace HeroRoad
         }
         FVector Deck(double Q,double U) const { return Surface(Q,U,1.); }
 
-        // Exact chord already emitted by Shell's fifteen outer-wing rows.
+        // Exact chord already emitted by Shell's outer-wing rows.
         // A cooler support column can insert many additional vertices, which
         // must lie on these same chords, rather than sampling the continuous
         // die again and leaving a visible zipper through the bumper paint.
         void R8WingEnd(double U,double V,FVector& Point,FVector& Normal) const
         {
-            constexpr int Bands=14;
+            constexpr int Bands=SideRows;
             const double Index=Sat(V)*Bands;
             const int K=FMath::Min(int(Index),Bands-1);
             const double A=double(K)/Bands,B=double(K+1)/Bands;
@@ -475,7 +490,9 @@ namespace HeroRoad
             const double RoofLip=RoofX+Along-Bow;
             const double CowlDelta=R8()?R8Measured::CowlDrop(RoofLip):0.;
             return {FMath::Lerp(RoofLip,Bond.X,V),
-                Side*(FMath::Lerp(Top,Foot,V)+NearEnd*(R8()?1.23:1.65)*4.*V*(1.-V)-Inset),
+                // Land on the deck itself, not on the nominal rail: the rolled
+                // shoulder draws the deck edge inboard of that figure.
+                Side*(FMath::Lerp(Top,FMath::Abs(Bond.Y),V)+NearEnd*(R8()?1.23:1.65)*4.*V*(1.-V)-Inset),
                 FMath::Lerp(RoofZ-Cant-CowlDelta,Bond.Z,V)+NearEnd*3.8*V*(1.-V)};
         }
 
@@ -545,10 +562,10 @@ namespace HeroRoad
             for(bool Upper:{false,true}) {
                 // Preserve the door/shoulder normals all the way to the
                 // lip while sharing exactly the metal-to-paint boundary.
-                Sheet(M,EPressFace::Side,8,Samples,[&](int J,int K) {
+                Sheet(M,EPressFace::Side,14,Samples,[&](int J,int K) {
                     const double Q=Xat(K),T=Upper?1.:0.;
                     const FVector E=BladeUV(Q,T);
-                    const double Blend=Upper?1.-J/7.:J/7.;
+                    const double Blend=Upper?1.-J/13.:J/13.;
                     return FVector(FMath::Lerp(Q,E.X,Blend),Sign,FMath::Lerp(T,E.Y,Blend));
                 },Paint);
             }
@@ -586,7 +603,7 @@ namespace HeroRoad
                         return FVector(C-.038*T-.005,C+.074*T+.005,T);
                     };
                     const auto Band=[&](int Part,double Depth,FColor Colour,double A0=0.,double B0=1.){
-                        const int32 Rows=Part!=1?12:B0-A0>.63?12:4;
+                        const int32 Rows=Part!=1?24:B0-A0>.63?12:4;
                         M.Patch(Rows,N,[&](int J,int K){
                             const double T=FMath::Lerp(A0,B0,J/double(Rows-1));
                             const double A=Q(Sign>0.?N-1-K:K); const FVector B=Port(A);
@@ -596,8 +613,8 @@ namespace HeroRoad
                         },Colour);
                     };
                     if(!InletRun) {
-                        Sheet(M,EPressFace::Side,15,N,[&](int J,int K){
-                            return FVector(Q(K),Sign,J/14.);
+                        Sheet(M,EPressFace::Side,SideRows+1,N,[&](int J,int K){
+                            return FVector(Q(K),Sign,J/double(SideRows));
                         },Paint);
                         continue;
                     }
