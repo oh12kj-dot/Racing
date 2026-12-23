@@ -78,6 +78,12 @@ public:
     void ToggleSubtitle(ERaceSubtitle Language);
     bool SubtitleEnabled(ERaceSubtitle Language) const { return Language==ERaceSubtitle::English ? bEnglishSubtitles : bJapaneseSubtitles; }
     FRaceSubtitleText CurrentSubtitle() const;
+    // The time before the race: Seconds from -Length to 0 while Grid, the recording's first frame, is shown. Called
+    // after Update. The venue announcer only; the commentary begins with the race.
+    void UpdateGridShow(double Seconds,double Length,const FSimFrame& Grid)
+    {
+        if(bEnabled && bWasAudible) VenuePA.DispatchGrid(FMath::FloorToInt64(Seconds*SimFrameHz),FMath::RoundToInt64(Length*SimFrameHz),Grid);
+    }
     bool CuePitComparison(bool bResult,int64 Frame,int32 Car);
     // Screen match (docs/screen-match.md): the cars the playing broadcast clip is about.
     struct FSpeakingSubject { int32 Cue=INDEX_NONE, Car=INDEX_NONE, Car2=INDEX_NONE, ObjectId=INDEX_NONE; int64 Start=-1; };

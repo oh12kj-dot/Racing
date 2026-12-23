@@ -2374,11 +2374,12 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 			ApplyPlayback(0.0);
             // The subject transform is first populated by the recorded grid pose.
             if (GaragePhotoCamera.bEnabled) GarageSetStudio(true);
+			if (WantsGridShow()) { BeginGridShow(); UpdateGridCamera(); }
 			if (BroadcastIntro)
 			{
 				// Cut from the graphic to the actual stationary grid at frame zero,
 				// never to an uninitialized view or to an already-running race.
-				if (bUseDirector && Director && AppCam) UpdateDirector(0.f);
+				if (bUseDirector && Director && AppCam && GridShow >= 0.0) UpdateDirector(0.f);
 				if (!Hud && !bNoHud) { CreateHud(); BindKeys(); }
 				TraceBroadcastIntro(TEXT("live"), Published, Target);
 				RemoveBroadcastIntro();
@@ -2426,7 +2427,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 	bWaiting = false;
 	if (!bPaused)
 	{
-		PlaySeconds += DeltaSeconds * Speed;
+		PlaySeconds += (GridShow < 0.0 ? AdvanceGridShow(DeltaSeconds) : double(DeltaSeconds)) * Speed;
 	}
 	const double LiveEdge = LiveEdgeSeconds();
 	if (PlaySeconds > LiveEdge)
@@ -2474,6 +2475,8 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 		if (!bReplay) bHasAppliedShot = false;
 	}
 	const double PictureSeconds = bReplay ? Insert->Video : PlaySeconds;
+	// What moves by itself (venue, rain, haze) runs through the time before the race on the show's clock.
+	const double MotionSeconds = GridShow < 0.0 ? GridShow : PictureSeconds;
 	ApplyPlayback(PictureSeconds);
 	if (Perf) { Measure(Perf->Parts); }
 	const bool bPriorShot = bHasAppliedShot;
@@ -2485,6 +2488,10 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 		DirectorStepped = -1;
 		BattlePip.Hide();
 		UpdateFreeCamera(DeltaSeconds);
+	}
+	else if (GridShow < 0.0)
+	{
+		if (VenueOverview.IsEmpty()) { UpdateGridCamera(); }
 	}
 	else if (bUseDirector)
 	{
@@ -2504,7 +2511,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 		const auto* Lens = AppCam->GetCineCameraComponent();
 		LiveCameraReportRows += FString::Printf(
 			TEXT("%.6f,%.6f,%.6f,%d,%d,%d,%d,%d,%d,%d,%.4f,%.4f,%.4f,%.6f,%.6f,%.6f,%.5f\n"),
-			PlaySeconds, PictureSeconds, DeltaSeconds, int32(bLiveCameraCut), int32(bReplay), int32(bWaiting),
+			PlaySeconds, MotionSeconds, DeltaSeconds, int32(bLiveCameraCut), int32(bReplay), int32(bWaiting),
 			int32(bPaused), int32(AppliedShot.Kind), AppliedShot.Cam, AppliedShot.Car,
 			P.X, P.Y, P.Z, R.Pitch, R.Yaw, R.Roll, Lens ? Lens->CurrentFocalLength : 0.);
 	}
@@ -2525,16 +2532,16 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
     if (PictureView && PictureFrame >= 0)
     {
         const FVector Eye = PictureView->GetActorLocation();
-        if (!bFormulaRace && !bRoadRace) GT3Effects.UpdateHeat(*Recording, PictureFrame, PictureSeconds, CarTransforms, Eye);
+        if (!bFormulaRace && !bRoadRace) GT3Effects.UpdateHeat(*Recording, PictureFrame, MotionSeconds, CarTransforms, Eye);
         RaceDust.Update(*Recording, PictureFrame, Track, Eye);
         if (bRaceRain && RainStreaks.IsValid())
         {
             const int32 Cabin = bCockpit && !bInspect && VenueOverview.IsEmpty() ? LastCabinCameraCar : INDEX_NONE;
             if (!WetVisuals.HasCabinGlass(Cabin) && !WetVisuals.HasAirRain())
-                RaceRain::Draw(*RainStreaks.Get(), PictureView->GetActorTransform(), PictureSeconds);
+                RaceRain::Draw(*RainStreaks.Get(), PictureView->GetActorTransform(), MotionSeconds);
             else
                 RainStreaks->Flush();
-            WetVisuals.Draw(*Recording, PictureFrame, PictureSeconds, PictureView->GetActorTransform(), Cabin);
+            WetVisuals.Draw(*Recording, PictureFrame, MotionSeconds, PictureView->GetActorTransform(), Cabin);
         }
         if (!bRaceRain && BrakeLockSmoke.IsBound())
             BrakeLockSmoke.Update(*Recording, PictureFrame, Eye);
@@ -2555,7 +2562,8 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
         RaceAudio.SetReplay(bReplay ? &*Insert : nullptr,PlaySeconds,bFinishReviewClip);
         RaceAudio.Update(*Recording,PictureSeconds,DeltaSeconds,Speed,!bPaused && !bWaiting,
             Ear->GetActorTransform(),CabinCar,bReplay ? -1 : LeaderFinishFrame,
-            bOnAir, TotalLaps, PassCache, bGridPreviewShown && PictureSeconds<.75);
+            bOnAir, TotalLaps, PassCache, bGridPreviewShown && PictureSeconds<.75 && GridShow>=0.0);
+        if(GridShow<0.0) RaceAudio.UpdateGridShow(GridShow,GridShowLength(),Recording->Get(0));
         // Screen match measurement: while a clip about a car plays, is that car in the picture?
         FRaceAudio::FSpeakingSubject Said;
         if(bOnAir && bHasAppliedShot && RaceAudio.HasVoiceReport() && RaceAudio.SpeakingSubject(Said))
@@ -2648,6 +2656,8 @@ void ARaceSpectatorGameMode::SeekSeconds(double Seconds)
 	{
 		return;
 	}
+	// Before the race every jump goes to its start.
+	if (GridShow < 0.0) { EndGridShow(); return; }
 	PlaySeconds = FMath::Clamp(Seconds, 0.0, LiveEdgeSeconds());
 	bJumpedSinceDirector = true;
 	if (InstantReplay.OnAir().IsSet()) { MarkReplayCameraCut(); bHasAppliedShot = false; }
@@ -3178,6 +3188,13 @@ void ARaceSpectatorGameMode::UpdateHud()
 	const bool bFinal = LeaderFinishFrame >= 0 && FrameIdx >= LeaderFinishFrame;
     UpdateBroadcastHud(M,FrameIdx,F,bFinal);
     M.Yellow = bFinal ? FString() : YellowFlags.HudText(*Recording, FrameIdx, LeaderFinishFrame);
+	if (GridShow < 0.0)
+	{
+		M.RedLights = 0;
+		M.bAtLive = false;
+		if (!bPaused) { M.StateText = TEXT("GRID"); }
+		if (GridShow < -GridShowLength() + 6.0) { M.Banner = TEXT("ANY KEY: START THE RACE"); }
+	}
     const bool bTimingAvailable = F.GreenTick != TNumericLimits<uint64>::Max()
         && F.SimTick >= F.GreenTick && F.SimTick - F.GreenTick >= SimFrameHz * 3 / 2;
 	const int32 Row = FillTower(FrameIdx, M);
@@ -3606,6 +3623,8 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
 		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op seekfinish play_s=%.3f finish_frame=%lld"), PlaySeconds, LeaderFinishFrame);
 	}
 	else if (Op == TEXT("live")) { GoLive(); }
+	else if (Op == TEXT("waitgrid")) { if (GridShow < FCString::Atod(*Arg)) { return; } }
+	else if (Op == TEXT("seekgrid")) { if (GridShow < 0.0) { GridShow = FMath::Clamp(FCString::Atod(*Arg), -GridShowLength(), -0.001); } }
 	else if (Op == TEXT("select")) { SelectCar(FCString::Atoi(*Arg) - 1); }
 	else if (Op == TEXT("nextpass")) { NextPass(); }
     else if (Op == TEXT("garagephoto") && GaragePhotoCamera.bEnabled)
@@ -3938,9 +3957,12 @@ void ARaceSpectatorGameMode::ApplyPlayback(double Seconds)
 	const double Alpha = FMath::Clamp(FramePos - static_cast<double>(F0), 0.0, 1.0);
 	const FSimFrame& A = Recording->Get(F0);
 	const FSimFrame& B = Recording->Get(F1);
-	VenueFacilities.UpdateCrowd(Seconds,FVenueCrowdStimulus::FromRecording(*Recording,FVenueCrowdStimulus::PoseSeconds(Seconds)));
-	VenueFacilities.UpdateStartLights(A.SimTick,A.GreenTick);
-	VenueWind.Update(Seconds);
+	const double VenueSeconds = GridShow < 0.0 ? GridShow : Seconds;
+	VenueFacilities.UpdateCrowd(VenueSeconds,FVenueCrowdStimulus::FromRecording(*Recording,FVenueCrowdStimulus::PoseSeconds(Seconds)));
+	// The start lights stay dark until the race's own countdown begins.
+	if (GridShow < 0.0) { VenueFacilities.UpdateStartLights(0,0); }
+	else { VenueFacilities.UpdateStartLights(A.SimTick,A.GreenTick); }
+	VenueWind.Update(VenueSeconds);
 	if (!bFormulaRace && !bRoadRace) GT3Effects.ApplyLamps(*Recording,FMath::Clamp<int64>(FMath::FloorToInt64(FramePos+1.0e-6),0,Published-1));
 	FWheelPlayback* WheelPlayback = WheelPlaybackByGameMode.Find(this);
 	const bool bOptimized = WheelPlayback != nullptr;
