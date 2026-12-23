@@ -1,11 +1,18 @@
 > 監査（2026-12-21）で、git（origin/master = `abd3c6a0`）で確かめられる事実だけを〔監査 2026-12-21 注記〕として各行に追記した（元の記述は残す）。下記の配布・統合コミット（`9a3bfd92`・`f4e954eb`・`3c048e1f`・`c12fe7d2`・`7836f9c9`・`aa45073a`・`57a6010a`）と、ブランチ `fix/broadcast-improvements-d3`・`t3/isolate-spectator-render-load`・`claude/cleanup-20261213`・`claude/app1-g0` はすべて GitHub の master に含まれる。**現在のショートカット先と `dist/RaceSpectator/SOURCE_COMMIT.txt` の値は git からは分からないので KJPC で要確認。** 既知の失敗テストは [TODO.md の「既知の失敗」](TODO.md#既知の失敗テスト) に登録。〔KJPC 確認 2026-12-22: ショートカットは `dist\RaceSpectator\RaceSpectator.exe -SimAppVenueWalls`、確認時の配布版は `950e13a1`（その後 2026-12-23 に別セッションが `d55f487d` へ反映）。詳細は [KJPC-CHECK.md](docs/audit/2026-12-21/KJPC-CHECK.md)〕
 
-## 実況と無線の変化（2026-12-21、ブランチ `commentary-impl-2026-12-21`、クラウドで作成・未ビルド）
+## 実況と無線の変化（2026-12-24、ブランチ `commentary-variety-2-20261223`、第0段の途中）
 
 - `docs/commentary/REBUILD-PROMPT-COMMENTARY.md` をクラウドで実行。契約は `docs/commentary/design-contract.md`、記録と KJPC の手順は `docs/commentary/notes.md`。
 - 続きを KJPC で進めるプロンプトは `docs/commentary/REBUILD-PROMPT-COMMENTARY-2.md`（第0段で #76 をビルド・音声作成・計測・試聴し、そのあと残りの項目）。
 - 埋め草は点数で選ぶ（決まった順はやめた）、同じ事実は変化がなければ言わない、前のレースで聞いた文を避ける、新しい cue 146〜160、バンク 3238 本。スイッチ `-SimAppNoTopicScore` ほか。
-- **UE 側は未コンパイル**、音声は未生成、レースのログと耳での確認は未実施。シリーズ（`SeriesStore.h`）は未組み込み、日本語音声は未着手（KJ の判断待ち）。
+- 音声バンクは作成済み（`C:\AI\tools\chatterbox\bank-3238-mx`、3238 本、Kokoro のまま残った文 0）。**UE 側は未コンパイル**、レースの計測と耳での確認は未実施。シリーズ（`SeriesStore.h`）は未組み込み、日本語音声は未着手（KJ の判断待ち）。
+
+## Corvette ZR1・Camaro ZL1 1LE・GR86 外装再構築（2026-12-23、アプリ内確認済み・デスクトップ版は未反映）
+
+- ブランチ `art/road-cayman-r8-gtr`。実車写真で校正した外形を `tools/road_sculpt/`（`<car>.py` が形、`export.py <car>` が書き出し）で作り、`RoadSculpt<Car>.inl` に圧縮して格納、`RoadSculpt.h` が展開する。`.inl` は生成物なので手で直さない。3台の旧外装コードと `RoadCamaroLampPress.inl`・`RoadZr1Diffuser.inl` は削除。表示のみの変更で Rust・当たり判定は無変更（`cargo test` 未実行）。
+- 寸法（全長/半幅、cm）: GR86 426.4/88.5（諸元 426.5）、Camaro 483.1/95.7（諸元 483.1/95.25）、ZR1 484.4/101.5（諸元 472.2/101.25、ウイングとスプリッター込みで約12 cm 長い）。GR86 は撮影車が車高を下げているため 2.8 cm 上げた（推定）。出典と校正は `docs/car-references/measurements/{zr1,camaro,gr86}/`。正式な寸法判定は未実施。
+- Shipping ビルド成功。ガレージ（正面・後ろ・両側面・斜め・近接）、運転席、レース画面、ブレーキ点灯（3台とも左右同じ）、他の10台の見回しを撮影で確認。最終の撮影は `target/r4*`、比較画像は `target/final_{gr86,zr1,camaro}.jpg`、点灯は `target/r3_brake.jpg`（いずれも Git 管理外）。最後の修正はドアなどの切れ目の折れ線を曲線にした `flowing()`、ZR1 の給油口の輪・屋根の塗り分け・吸気口の先端。点灯・運転席・10台の撮影はこの修正の前のビルド。
+- 残る粗さ: ZR1 のドア後ろ上側の切れ目に小さな欠け、窓枠の上側に小さな段、正面から見たボンネット中央の強い照り返し、前バンパーの開口部の形が実車より単純。未確認: レース画面での3台の近接（撮影に写らなかった）、起動時間。次はユーザーに反映するかを聞く。外装が未着手の市販車は Civic・DB11・MC20。
 
 ## 市販車13台の継ぎ目・ロゴ・灯火・スクリーンショット（2026-12-23、`7cb1ba7d`、デスクトップ版へ反映済み）
 
@@ -34,11 +41,12 @@
 ## コースを賑やかにする改修と観客の土手（2026-12-23、ブランチ `venue-liveliness-2-20261221`、KJ の指示で配布版へ反映）
 - 内容: 観客の土手（#68、[docs/spectator-banks.md](docs/spectator-banks.md)）と #75（架空スポンサー 10 社、壁際の立ち見・テラス、駐車場・テント、旗、ランオフの走行跡、場内アナウンス）。記録・スイッチは [docs/venue/notes.md](docs/venue/notes.md)。描画と音だけ。
 - **性能は不合格のまま反映**（KJ: 性能改善は別セッションでまとめて行う）。合格基準は改修を全部切った状態から GPU・game の p95 増加が各 0.5 ms 以内。修正前の実測（1080p、各1回）: GPU +2.36 ms、game +4.20 ms、p50 fps 約 53→49。
-- 入れた対策（効果は未測定）: 観客の姿勢を 20 Hz の格子で更新（`bce27e1f`、`-SimAppNoCrowdThrottle`）、スタンド・テラス・土手の観客を 60 m 区画に分けて映る時だけ更新（`b0f7cfa0`、`-SimAppNoCrowdSplit`）。分割あり・なしの画像は一致。
+- 入れた対策: 観客の姿勢を 20 Hz の格子で更新（`bce27e1f`、`-SimAppNoCrowdThrottle`）、スタンド・テラス・土手の観客を 60 m 区画に分けて映る時だけ更新（`b0f7cfa0`、`-SimAppNoCrowdSplit`）。分割あり・なしの画像は一致。分割の効果（2026-12-23 測定、各2回）: game p95 約 −2.4 ms。
 - 性能の引き継ぎ: game の原因は観客の姿勢計算（`-SimAppFreezeCrowd` で p50 11.1→7.8 ms、エディタ版）。GPU は未解明（影・VSM・観客のレイトレーシングは否定。固定場面の土手の差は約 0.6 ms、梱包版の通し走行は +1.7 ms）。20 Hz 更新だけでは p95 は下がらない見込み。同じ PC で別のアプリが動くと測定は無効になる。測定 CSV と待機つき測定スクリプトは作業ツリー `tilapia` の `target/venue/perf*/`（git 管理外）。
-- **場内アナウンスも不完全**: 5周でスタート・残り周回・ファイナルラップが出ない（首位交代・上位3台・お礼は出る）。スタートは実況と重なって 6 秒の期限切れ、他は原因未特定。音の聞き比べ、8周、24台完走、記録との照合、旗の一時停止・シーク、`-SimAppSightReport` は未確認。スポンサー名は KJ の確認待ち。
+- 場内アナウンスの不具合（5周でスタート・残り周回・ファイナルラップが出ない）は、下の「その2」で直した。配布版にはまだ入っていない。スポンサー名は KJ の確認待ち。
 - ビルド条件: 音声バンクは `build/venue-pa`（`render_venue_pa.py` で生成、git 管理外）。`build/release-trunk/build/venue-pa` にも置いた。無いと旧 2 文の PA になる。
-- 残り: 第0段の未確認と性能、第1〜3段（木の揺れ・雲・地面・奥の景色・PA 字幕）は KJ の指示待ち。先に設計契約 `docs/venue/design-contract-2.md` を作り、KJ の確認を取る。
+- **その2（ブランチ `venue-liveliness-3-20261223`、契約 [docs/venue/design-contract-2.md](docs/venue/design-contract-2.md)、KJ 承認済み）**: 全3段を実装・確認済み（木の揺れ、雲、地面のむら、奥の林と建物、順位の画面4基、場内アナウンス、レース前25秒）。結果は [docs/venue/notes.md](docs/venue/notes.md) の「その2」。性能は項目ごとに上限 0.5 ms 内だが、測定のぶれ（GPU 約1 ms）より小さい差での判定。**配布版・master には未反映、push なし。**
+- 次: KJ の判断待ち — (1) 実況ありだと画面の速さでアナウンスの時刻が最大 3.1 秒ずれる件を受け入れるか、(2) 音の聞き比べ、(3) スポンサー名、(4) 反映と統合。master への統合は実況（PR #76）のセッションが担当。配布用パッケージは車体素材の新しい `build/release-trunk` で作る。
 
 ## 市販車の電子速度リミッター追加（2026-12-20、ブランチ `oh12kj-dot/audit-production-car-specs`）
 - 設計ゲート承認（条件付き、独立サブエージェントによる審査。実Opusはこの環境では利用不可）範囲で実装: `EngineParams.speed_limiter_mps: Option<f64>`（serde default、schema_version据置き）を追加し、パワートレインで前進速度リミッター到達時にトルクカット（解除は -2km/h ヒステリシス）、`sim-line` の `PerformanceEnvelope.v_max` を同値クランプ。値を入れたのは実車に電子リミッターがある5車種のみ: Supra/Z/Mustang 69.29m/s（155mph）、M2 69.44m/s（250km/h、M Driver's Packageなし）、GR86 62.58m/s（140mph）。残り8車種とGT3/Formulaは `None` で従来どおり。

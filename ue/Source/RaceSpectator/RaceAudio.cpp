@@ -576,9 +576,6 @@ void FRaceAudio::Dispatch(const FSimRecording& Rec,int64 From,int64 To,int64 Fin
         {
             ++FinishEvents; Cheer=1.f; PAKind=VenuePA.IsLoaded() || (Speech==ESpeech::Broadcast && HasCue(ECall::RaceFinish,BroadcastMask)) ? -1 : 1; PAIndex=0; PAClock=0.f;
         }
-        // The venue PA only speaks at 1x and only about the newest second of frames, so a catch-up never
-        // backfills old announcements; it waits while a commentary clip is playing.
-        VenuePA.Dispatch(I,A,B,Finish,bVenuePAOneX && To-I<=SimFrameHz,Clip>=0);
         for(int32 C=0; C<FMath::Min(int32(B.CarCount),MaxCars);++C)
         {
             auto& V=Voice[C];
@@ -941,6 +938,11 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
     VenuePA.Configure(VoiceSeed,RaceLaps);
     bVenuePAOneX=bRunning && FMath::IsNearlyEqual(Speed,1.) && !ReplayVoice.bActive; bVenuePACabin=Cabin>=0;
     if(bRunning && !bMuted && LastFrame>=0 && !ReplayVoice.bActive) Dispatch(Rec,LastFrame,I,Finish,Cabin);
+    // The venue PA only speaks at 1x and only about the newest second of frames, so a catch-up never backfills
+    // old announcements; it waits while a commentary line covers the frame.
+    if(bRunning && LastFrame>=0 && !ReplayVoice.bActive)
+        for(int64 F=FMath::Max<int64>(1,LastFrame+1);F<=I;++F)
+            VenuePA.Dispatch(F,Rec.Get(F-1),Rec.Get(F),Finish,bVenuePAOneX && I-F<=SimFrameHz,CommentaryCovers(F));
     {
         FString PATrace=VenuePA.TakeTrace();
         if(!PATrace.IsEmpty() && (!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty())) VoiceTrace+=PATrace;
@@ -1069,7 +1071,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
             Sig*=FMath::Min(.29f,CrowdT*6.4f);
             L+=Sig*Px; R+=Sig*Py;
         }
-        if(VenuePA.Speaking())
+        if(VenuePA.Speaking() && (!VenuePA.Waiting() || Clip<0 || bVenuePACabin))
         {
             // Venue loudspeakers: loudest near the stands and banks, still faintly heard elsewhere outside the cabin.
             const float Sig=.65f*VenuePA.Next(float(Rate))*FMath::Max(bVenuePACabin ? 0.f : .05f,FMath::Min(.29f,CrowdT*6.4f));
@@ -1966,7 +1968,16 @@ void FRaceAudio::LoadSubtitleTimings(const FString& Assets)
 
 FRaceSubtitleText FRaceAudio::CurrentSubtitle() const
 {
-    if(!HasSubtitles() || !ActiveVoice || Clip<0) return {};
+    if(!HasSubtitles()) return {};
+    if(!ActiveVoice || Clip<0)
+    {
+        // The commentary has the caption line; the venue PA uses it only while no commentary clip is playing, and
+        // not from inside a car, where the loudspeakers are not heard.
+        FString En,Ja;
+        if(bVenuePACabin || !VenuePA.Subtitle(En,Ja)) return {};
+        return {bEnglishSubtitles && !En.IsEmpty() ? TEXT("[PA] ")+En : FString(),
+            bJapaneseSubtitles && !Ja.IsEmpty() ? TEXT("\u3010\u5834\u5185\u3011")+Ja : FString()};
+    }
     // The mixer cursor runs ahead of what's audible by the queued audio.
     auto* Audio=Stream.Get();
     const int32 At=FMath::Max(0, ClipIndex-(Audio ? Audio->GetAvailableAudioByteCount()/OutputFrameBytes() : 0));
@@ -1987,6 +1998,9 @@ FRaceSubtitleText FRaceAudio::CurrentSubtitle() const
 
 void FRaceAudio::AdvanceSilentSpeech(int32 Frames)
 {
+    // Muted with captions on: the venue PA keeps its pace too.
+    if(VenuePA.Speaking() && (!VenuePA.Waiting() || Clip<0 || bVenuePACabin))
+        for(int32 I=0;I<Frames && VenuePA.Speaking();++I) VenuePA.Next(float(Rate));
     if(TailVoice)
     {
         const int32 TailFrames=FMath::Min(Frames,TailVoice->PCM.Num()-SquelchTailIndex);
@@ -2047,7 +2061,7 @@ void FRaceAudio::ResetSpeech()
     DropPendingPass(-1,TEXT("reset"));
     ClipEndedAt=LastPassClassAt=-3600; bClipSeen=false;
     PendingIncident={};
-    ClipEndFrame=-1; QueuedVoice=nullptr;
+    ClipEndFrame=CastFrom=CastPrevEnd=-1; QueuedVoice=nullptr;
     Wants.Reset(); Asks.Reset(); Lock={}; Speaking={}; bLastOffAir=false; PitCar=INDEX_NONE; PitAt=ThirdTick=0;
     for(int32 C=0;C<MaxCars;++C) { IncidentSpokenAt[C]=BackAt[C]=-36000; SpokenPosition[C]=0; }
     bFinishHeard=false; WrapStage=0;   // what the broadcast said, and when, is kept by ResetBroadcastHistory
@@ -2575,7 +2589,7 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
         }
         Clip=Next; ActiveVoice=Play; ClipIndex=0; ClipPriority=Priority; QueuedVoice=nullptr;
     }
-    if(bCast) { ClipEndFrame=Frame+(Play->PCM.Num()+Rate/SimFrameHz-1)/(Rate/SimFrameHz); ClipPriority=Priority; }
+    if(bCast) { CastPrevEnd=ClipEndFrame; CastFrom=Frame; ClipEndFrame=Frame+(Play->PCM.Num()+Rate/SimFrameHz-1)/(Rate/SimFrameHz); ClipPriority=Priority; }
     LastCall=LastKind[Next]=Frame;
     bYieldable=PendingParts.bYield;
     if(BioLine) BroadcastLastName[Car]=Frame;   // the story names the driver: no callout for a while
@@ -4774,7 +4788,7 @@ void FRaceAudio::ToggleMute()
 }
 void FRaceAudio::Save() const
 {
-    if(!VoiceReportPath.IsEmpty()) FFileHelper::SaveStringToFile(VoiceCastReport()+VoiceTrace,*VoiceReportPath);
+    if(!VoiceReportPath.IsEmpty()) FFileHelper::SaveStringToFile(VoiceCastReport()+VoiceTrace,*VoiceReportPath,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
     if(CapturePath.IsEmpty() || !bEnabled) return;
     TArray<uint8> Bytes;
     FMemoryWriter W(Bytes);

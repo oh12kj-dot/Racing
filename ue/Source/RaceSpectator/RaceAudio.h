@@ -79,6 +79,12 @@ public:
     void ToggleSubtitle(ERaceSubtitle Language);
     bool SubtitleEnabled(ERaceSubtitle Language) const { return Language==ERaceSubtitle::English ? bEnglishSubtitles : bJapaneseSubtitles; }
     FRaceSubtitleText CurrentSubtitle() const;
+    // The time before the race: Seconds from -Length to 0 while Grid, the recording's first frame, is shown. Called
+    // after Update. The venue announcer only; the commentary begins with the race.
+    void UpdateGridShow(double Seconds,double Length,const FSimFrame& Grid)
+    {
+        if(bEnabled && bWasAudible) VenuePA.DispatchGrid(FMath::FloorToInt64(Seconds*SimFrameHz),FMath::RoundToInt64(Length*SimFrameHz),Grid);
+    }
     bool CuePitComparison(bool bResult,int64 Frame,int32 Car);
     // Screen match (docs/screen-match.md): the cars the playing broadcast clip is about.
     struct FSpeakingSubject { int32 Cue=INDEX_NONE, Car=INDEX_NONE, Car2=INDEX_NONE, ObjectId=INDEX_NONE; int64 Start=-1; };
@@ -473,6 +479,10 @@ private:
     // Screen match revision 2: broadcast timing is counted in recording frames, not mixer samples, so it
     // does not depend on the frame rate. A clip the mixer has not finished yet makes the next one wait.
     int64 ClipEndFrame=-1;
+    // The same question for the venue PA, whose frames are read after the commentary has already run to the end of
+    // the picture's step: a line that starts later than Frame does not cover it. Team radio is not in the venue.
+    int64 CastFrom=-1, CastPrevEnd=-1;
+    bool CommentaryCovers(int64 Frame) const { return Speech==ESpeech::Broadcast && Frame<(Frame<CastFrom ? CastPrevEnd : ClipEndFrame); }
     bool Busy(int64 Frame) const { return Speech==ESpeech::Broadcast ? Frame<ClipEndFrame : Clip>=0; }
     const FCastClip* QueuedVoice=nullptr;
     int32 QueuedClip=INDEX_NONE, QueuedPriority=0;

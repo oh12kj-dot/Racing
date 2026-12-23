@@ -3134,6 +3134,7 @@ namespace RoadArt
         }
         return M;
     }
+#include "RoadSculpt.h"
 #include "RoadR8GtrArt.h"
 #include "RoadCivicGr86Art.h"
 #include "RoadGmArt.h"
@@ -3148,6 +3149,12 @@ namespace RoadArt
 
     bool IsHero(int32 Family) { return Family==RoadFamily::R8 || Family==RoadFamily::Gtr; }
     bool IsGm(int32 Family) { return Family==RoadFamily::Zr1 || Family==RoadFamily::Camaro; }
+    // Exteriors baked from calibrated photographs; nothing downstream may reshape them.
+    const FSculptBody* Sculpted(int32 Family)
+    {
+        return Family==RoadFamily::Zr1?&RoadSculptData::Zr1:Family==RoadFamily::Camaro?&RoadSculptData::Camaro:
+            Family==RoadFamily::Gr86?&RoadSculptData::Gr86:nullptr;
+    }
     bool IsEuro(int32 Family) { return Family==RoadFamily::Db11 || Family==RoadFamily::Mc20; }
 
     bool ManualGearbox(int32 Family)
@@ -3254,6 +3261,8 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
     double FinishSeconds=0.;
     const auto InstallFamily=[&](int Id,auto& Body,int32 CabinStart, TOptional<FVector> FrontPlate={})
     {
+        if(CabinStart==INDEX_NONE) return false;
+        const FSculptBody* Form=Sculpted(Id);
         RaceDriver::RoadSuit(Body.M,HeadMount(Id),RoadFamily::IsRightHandDrive(Id),IsHero(Id)||IsGm(Id)||IsEuro(Id));
         FMesh Controls=FamilySteering(Id);
         FinishCabin(Controls,0);
@@ -3261,7 +3270,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         static_assert(UE_ARRAY_COUNT(BodyBuck::GlassFit)==RoadFamily::Zr1);
         // New body meshes have their wheelhouse and glazing clearances built in;
         // the archival shape adjustments belong only to the original nine.
-        if(Id<RoadFamily::Zr1) BodyBuck::Departure[Id].Form(Body.M,CabinStart);
+        if(Id<RoadFamily::Zr1 && !Form) BodyBuck::Departure[Id].Form(Body.M,CabinStart);
         FinishCabin(Body.M,CabinStart);
         if(FParse::Param(FCommandLine::Get(),TEXT("SimAppRoadBounds")))
         {
@@ -3304,12 +3313,15 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             UE_LOG(LogTemp,Display,TEXT("RoadProfileAll id=%d%s"),Id,*AllProf);
         }
         const double Began=FPlatformTime::Seconds();
+        if(!Form)
+        {
         BodyFinish::FaceRear(Body.Stop,[](int32){return true;});
         BodyFinish::FaceRear(Body.Optics.Reflectors,[&](int32 V){return Body.Optics.Reflectors.P[V].X<-150.;});
         BodyFinish::FaceRear(Body.M,[&](int32 V){
             const FLinearColor& C=Body.M.C[V];
             return V<CabinStart && Body.M.P[V].X<-150. && C.R>.02f && C.R>3.f*C.G && C.R>2.5f*C.B;
         });
+        }
         if(Id==RoadFamily::R8)
         {
             // The 4S nose and tail met the wings in hard vertical folds.
@@ -3317,7 +3329,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
                 return Ease((FMath::Abs(P.X)-(P.X>0.?160.:182.))/(P.X>0.?22.:14.))*Ease((P.Z-24.)/10.);
             },60,Body.Optics.Polycarbonate,Body.Optics.Garnet,Body.Optics.Reflectors,Body.Stop);
         }
-        if(Id!=RoadFamily::R8 && Id!=RoadFamily::Gtr && Id<=RoadFamily::Camaro)
+        if(Id!=RoadFamily::R8 && Id!=RoadFamily::Gtr && Id<RoadFamily::Zr1 && !Form)
         {
             // Pressed walls around the plate cross the sheet grid at an angle
             // and showed as steps. Ease them; the plate's own seat stays flat.
@@ -3326,7 +3338,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
                 const double Y1=FMath::Abs(P.Y),Z1=FMath::Abs(P.Z-Seat.Z);
                 return Ease((Seat.X+34.-P.X)/8.)*Ease(FMath::Max((Y1-17.)/4.,(Z1-8.)/3.))
                     *Ease((46.-Y1)/9.)*Ease(((P.Z<Seat.Z?14.:22.)-Z1)/(P.Z<Seat.Z?4.:7.));
-            },Id==RoadFamily::Zr1?70:18,Body.Optics.Polycarbonate,Body.Optics.Garnet,Body.Optics.Reflectors,Body.Stop);
+            },18,Body.Optics.Polycarbonate,Body.Optics.Garnet,Body.Optics.Reflectors,Body.Stop);
         }
         // Use the opaque PBR paint already cooked with the app. A single
         // alpha tag separates exterior body panels from lamps and cabin trim;
@@ -3358,9 +3370,12 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         // The Supra and GT-R have real open shut gaps with a dark seal in
         // them; treat that trim like a lamp so the gaps are not bridged.
         const FMesh NoSeal;
-        BodyFinish::Blend(Panels,Body.Optics.Polycarbonate,Body.Optics.Garnet,Body.Optics.Reflectors,Body.Stop,
-            Id==RoadFamily::Supra||Id==RoadFamily::Gtr?Trim:NoSeal);
-        BodyFinish::SeatLines(Trim,Panels);
+        if(!Form)
+        {
+            BodyFinish::Blend(Panels,Body.Optics.Polycarbonate,Body.Optics.Garnet,Body.Optics.Reflectors,Body.Stop,
+                Id==RoadFamily::Supra||Id==RoadFamily::Gtr?Trim:NoSeal);
+            BodyFinish::SeatLines(Trim,Panels);
+        }
         FinishSeconds+=FPlatformTime::Seconds()-Began;
         BodyFinish::Dump(Panels,Id,TEXT("paint"));
         BodyFinish::Dump(Trim,Id,TEXT("trim"));
@@ -3413,7 +3428,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             Car.OriginalPaint=Tint;
             Car.Shell=Panels.Install(Owner,PaintFinish);
             FVector PlateAt=Body.PlatePos;
-            if(Id>=RoadFamily::Zr1)
+            if(Id>=RoadFamily::Zr1 || Form)
             {
                 // These tails had the characters but no plate behind them.
                 double Rear=PlateAt.X;
@@ -3433,7 +3448,10 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             Registration(Trim,PlateAt,Index+1);
             // The Supra's nose and hatch already carry dedicated emblems.
             if(Id!=RoadFamily::Supra && !FParse::Param(FCommandLine::Get(),TEXT("SimAppNoEmblems")))
-                Emblems::Add(Trim,Body.M,Id);
+            {
+                if(Form) Emblems::Seated(Trim,*Form,Id);
+                else Emblems::Add(Trim,Body.M,Id);
+            }
             if(FrontPlate) Registration(Trim,FrontPlate.GetValue(),Index+1,true);
             Trim.Install(Owner,Surface);
             Trim.P.SetNum(Start,EAllowShrinking::No);
