@@ -4684,12 +4684,12 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
         // the estimate but an older interval alone never triggers a call.
         if(I%15!=0 || SinceGreen<11*SimFrameHz || Length<=200. || !OnTrack(Car) ||
             Car.speed_mps<15. || Near!=INDEX_NONE || Side!=INDEX_NONE) continue;
-        // The direction heard least recently goes first; one read-out per 35 s across both.
+        // The direction heard least recently goes first; one read-out per 45 s across both.
         const bool bBehindFirst=HeardRadioGaps[Cabin][1].At<HeardRadioGaps[Cabin][0].At;
         for(int32 Dir:{bBehindFirst ? 1 : -1, bBehindFirst ? -1 : 1})
         {
             const int64 LastRead=FMath::Max(HeardRadioGaps[Cabin][0].At,HeardRadioGaps[Cabin][1].At);
-            if(LastRead>=0 && I-LastRead<35*SimFrameHz) break;
+            if(LastRead>=0 && I-LastRead<45*SimFrameHz) break;
             const int32 DirectionIndex=Dir<0 ? 0 : 1;
             auto& State=RadioGaps[Cabin][DirectionIndex];
             auto& Heard=HeardRadioGaps[Cabin][DirectionIndex];
