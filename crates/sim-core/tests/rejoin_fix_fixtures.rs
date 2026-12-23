@@ -1591,7 +1591,7 @@ fn p7_beached_is_dnf() {
             .collect();
         w.step_sim_tick_with_overrides(&holds);
     }
-    let mut c = Classification::new(w.track().length(), 2, 1 << 20);
+    let mut c = Classification::new(w.track().length(), w.track().start_finish_s(), 2, 1 << 20);
     let timing = sim_race::RaceTiming::new(w.track(), 2);
     let cars: Vec<CarInput> = w
         .vehicles()

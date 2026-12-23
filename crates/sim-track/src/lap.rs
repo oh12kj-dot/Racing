@@ -19,6 +19,23 @@ pub enum LapCrossing {
     Suspect,
 }
 
+/// S/F ラインからの前進距離（長さ `length` の閉コース）。順位 `(laps_completed, s)` の `s` と
+/// 積算距離 `laps * length + s` は、周回数が増える点（S/F）を原点にしたこの値で比べる
+/// （監査 A1-1-26: 弧長の原点 0 のままだと、S/F が 0 でないコースで順位が逆転する）。
+///
+/// - `start_finish_s == 0` では `s` をそのまま返す（折り返しを通さない。`s` が端の `length`
+///   ちょうどのときも含めて 1 ビットも変えない）。
+/// - S/F のごくわずかに手前では、丸めで `length` ちょうどになりうる（`wrap_periodic` の端、
+///   A1-1-01）。これは「この周の終わり」なので 0 に倒さない（倒すと 1 周ぶん後ろに落ちる）。
+#[inline]
+pub fn distance_from_start_finish(s: f64, start_finish_s: f64, length: f64) -> f64 {
+    if start_finish_s == 0.0 {
+        s
+    } else {
+        sim_math::wrap_periodic(s - start_finish_s, length)
+    }
+}
+
 /// `prev_s` から `new_s` への移動でスタート/フィニッシュラインを跨いだか判定する。
 ///
 /// `max_ds` は 1 tick で移動しうる最大距離 [m]（例: 60 Hz で 110 m/s なら 1.83 m。

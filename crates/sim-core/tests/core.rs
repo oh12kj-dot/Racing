@@ -646,3 +646,23 @@ fn t_core_gb_ground_bank_changes_gently() {
     assert!(raw_max > 0.006, "premise: the track's bank changes fast somewhere (max {raw_max})");
     assert!(ground_max < 0.004, "ground bank rate {ground_max} rad/m exceeds 4 mrad/m");
 }
+
+// ------------------------------------------------------------------------------------------
+// 監査 A1-1-26 — S/F が弧長の原点に無いコースでも、同一ラップの順位は S/F からの前進距離で決まる
+// ------------------------------------------------------------------------------------------
+
+#[test]
+fn standings_measure_s_from_the_start_finish_line() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/tracks/aoyama_ring.track.json");
+    let json = std::fs::read_to_string(path).expect("bundled circuit");
+    let mut def = sim_track::track_from_json_str(&json).expect("bundled circuit parses");
+    def.start_finish = 0.3;
+    let track = Track::build(&def).expect("bundled circuit builds with S/F at 0.3");
+    let l = track.length();
+    let mut world = World::new(track);
+    // Both on lap 0. car0 (s = 0.1 L) is 0.8 L past the line, car1 (s = 0.9 L) only 0.6 L.
+    let id0 = world.spawn(params(), 0.1 * l, 0.0).expect("spawn car0");
+    let id1 = world.spawn(params(), 0.9 * l, 0.0).expect("spawn car1");
+    assert_eq!(world.standings(), vec![id0, id1]);
+}

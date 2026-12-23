@@ -23,7 +23,9 @@ use sim_line::{
     SpeedProfile, Trajectory, TrajectoryKind,
 };
 use sim_math::{wrap_angle, Rng, Vec3};
-use sim_track::{detect_lap_crossing, LapCrossing, PitLaneDef, Track, TrackCoord};
+use sim_track::{
+    detect_lap_crossing, distance_from_start_finish, LapCrossing, PitLaneDef, Track, TrackCoord,
+};
 use sim_vehicle::{
     CombinedSlip,
     ControlInput, ServiceRequest, Vehicle, VehicleParams, VehicleParamsError, PHYSICS_DT,
@@ -2201,15 +2203,18 @@ impl World {
     }
 
     /// 順位（先頭が首位）。**`(laps_completed, s)` の辞書順の降順のみ**で決まる。
-    /// ワールド距離では並べない。同着はスポーン順を保つ（安定ソート）。
+    /// `s` は S/F ラインからの前進距離（[`distance_from_start_finish`]。S/F が 0 のコースでは
+    /// `coord.s` そのもの）。ワールド距離では並べない。同着はスポーン順を保つ（安定ソート）。
     pub fn standings(&self) -> Vec<VehicleId> {
+        let (sf, length) = (self.track.start_finish_s(), self.track.length());
+        let from_line = |s: f64| distance_from_start_finish(s, sf, length);
         let mut ids: Vec<VehicleId> = (0..self.vehicles.len()).map(VehicleId).collect();
         ids.sort_by(|&VehicleId(a), &VehicleId(b)| {
             let ea = &self.vehicles[a];
             let eb = &self.vehicles[b];
             eb.laps_completed.cmp(&ea.laps_completed).then_with(|| {
                 // A car whose `s` is NaN goes behind the others of its lap count (`nan_last`).
-                let (sa, sb) = (ea.coord.s, eb.coord.s);
+                let (sa, sb) = (from_line(ea.coord.s), from_line(eb.coord.s));
                 crate::contact::nan_last(sa, sb, || {
                     sb.partial_cmp(&sa).unwrap_or(core::cmp::Ordering::Equal)
                 })

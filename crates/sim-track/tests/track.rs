@@ -9,7 +9,7 @@ use sim_math::DetMath;
 use approx::assert_relative_eq;
 use sim_math::Vec3;
 use sim_track::{
-    detect_lap_crossing, CrossSection, LapCrossing, SurfaceKind, Track, TrackCoord,
+    detect_lap_crossing, distance_from_start_finish, CrossSection, LapCrossing, SurfaceKind, Track, TrackCoord,
     TrackDefinition, TrackError,
 };
 use std::collections::HashSet;
@@ -1067,4 +1067,21 @@ fn geometry_knots_are_sorted_unique_and_cover_the_lap() {
         assert!(knots.binary_search_by(|x| x.total_cmp(&k)).is_ok(), "{k}");
     }
     assert_eq!(knots, track.geometry_knots(), "deterministic");
+}
+
+/// A1-1-26: with S/F at 0 the arc length passes through untouched (also the `length` edge);
+/// elsewhere the distance runs from 0 on the line to `length` just before it.
+#[test]
+fn distance_from_start_finish_edges() {
+    let l = 4138.123_f64;
+    for s in [0.0, 1.0e-13, 1234.5, l - 1.0, l] {
+        assert_eq!(distance_from_start_finish(s, 0.0, l).to_bits(), s.to_bits());
+    }
+    let sf = 1000.0_f64;
+    assert_eq!(distance_from_start_finish(sf, sf, l), 0.0);
+    assert_eq!(distance_from_start_finish(sf + 10.0, sf, l), 10.0);
+    assert!((distance_from_start_finish(0.0, sf, l) - (l - sf)).abs() < 1e-9);
+    // The last representable point before the line is the end of the lap, not its start.
+    let before = f64::from_bits(sf.to_bits() - 1);
+    assert!(distance_from_start_finish(before, sf, l) > l - 1.0);
 }

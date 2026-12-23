@@ -42,7 +42,7 @@ pub use io::{
     load_track, track_from_json_file, track_from_json_str, track_to_json_string, TrackFile,
     TrackIoError, TRACK_SCHEMA_VERSION,
 };
-pub use lap::{detect_lap_crossing, LapCrossing};
+pub use lap::{detect_lap_crossing, distance_from_start_finish, LapCrossing};
 pub use pit::{BoxClass, PitLaneDef};
 pub use surface::{SurfaceKind, SurfaceProperties};
 pub use track::Track;

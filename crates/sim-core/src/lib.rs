@@ -17,7 +17,7 @@
 //! - ラップ跨ぎの判定は [`sim_track::detect_lap_crossing`] に一本化する。
 //!   自前の剰余計算をしない
 //! - [`LapCrossing::Suspect`] のときはラップを加算しない
-//! - 順位は `(laps_completed, s)` の辞書順のみで決まる。ワールド距離で並べない
+//! - 順位は `(laps_completed, s)` の辞書順のみで決まる（`s` は S/F からの前進距離）。ワールド距離で並べない
 
 #![deny(unsafe_code)]
 #![warn(missing_docs)]
