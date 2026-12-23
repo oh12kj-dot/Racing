@@ -1,6 +1,6 @@
 # 結果や動作を変えるスイッチ（2026-12-21 監査で記録、2026-12-23 に設定へ移行）
 
-**sim-session のライブラリは環境変数を読まない**（監査 A3-3ab-02、2026-12-23）。以前は環境変数だった 3 つは `Pb2Config` の項目になり、
+**sim-session と sim-driver は、レース結果を変える環境変数を読まない**（監査 A3-3ab-02、A2-2cd-13、2026-12-23）。以前は環境変数だった 3 つは `Pb2Config` の項目になり、
 どのプリセット（`default`・`pb2_current`・`app`・`app_gt3`・`app_road`）でも既定は `true`（以前の「変数が無いとき」と同じ）。
 FFI と WASM の設定構造体には項目を足していないので、製品の経路では常に既定値で動く。
 
@@ -18,7 +18,6 @@ FFI と WASM の設定構造体には項目を足していないので、製品�
 
 | 変数 | 読む場所 | 効き方 |
 |---|---|---|
-| `RACING_EXPERIMENTAL_GREEN_PREP` | `crates/sim-driver/src/green_preparation.rs`（凍結クレート、`GreenPreparation::new`） | 値がちょうど `1` のときだけ、`Driver::new` で作られる**全ドライバー**（セッションが触らない Formula・ROAD・旧 GT、`Pb2Config::default` の回帰基準、sim-core のテスト）でグリーン前準備が有効になる。プロセス内で最初の 1 回だけ読む（`OnceLock`）。上の条件に当たる GT3 セッションでは `Pb2Config` の値が上書きする。外すには凍結解除が要る。 |
 | `SIM_POOL_SPIN` | `crates/sim-session/examples/tickrate.rs`（計測用の example だけ） | ワーカースレッドが眠る前にスピンする回数（整数、既定 `sim_core::pool::SPIN_DEFAULT` = 1000）。結果は変えず、待ち方だけを変える性能用のつまみ。ライブラリは `StepPool::with_spin` の引数で受け取る。並列化の他の切り替え（`SIM_THREADS` など）は [sim-speedup.md](sim-speedup.md)。 |
-
-不具合報告や計測では、`RACING_EXPERIMENTAL_GREEN_PREP` が設定されていないことを確かめること（KJPC の環境変数も含む）。
+| `RACING_PREP_TRACE` | `crates/sim-driver/src/green_preparation.rs` | 診断の行を標準エラーに出すだけ。結果は変えない。 |
+| `F1_PASSING_RELEASE_DIAG` | `crates/sim-driver/src/launch_line/passing_release.rs` | 同上。 |
