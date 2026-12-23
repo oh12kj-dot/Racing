@@ -171,8 +171,7 @@ constexpr FCatchZone CatchZonesAdded[] = {
 };
 bool TracksideFurnitureEnabled()
 {
-    static const bool bOn=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoTracksideFurniture"));
-    return bOn;
+    return !FSimAppOptions::Get().bNoTracksideFurniture;
 }
 
 

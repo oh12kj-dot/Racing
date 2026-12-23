@@ -1,4 +1,5 @@
 #include "TrackMesh.h"
+#include "SimAppOptions.h"
 #include "VenueRubber.h"
 
 #include "RaceSpectator.h"

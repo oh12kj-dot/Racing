@@ -1,4 +1,5 @@
 #include "RaceSurfaceEffects.h"
+#include "SimAppOptions.h"
 #include "RaceSpectator.h"
 #include "TrackMesh.h"
 #include "Components/DecalComponent.h"
@@ -81,7 +82,7 @@ void FRaceSurfaceEffects::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<
     if (auto* A=RoadActor.Get()) { A->Destroy(); }
     RoadActor.Reset(); Road[0].Reset(); Road[1].Reset();
     LastFrame=INDEX_NONE; MarkFrames[0].Reset(); MarkFrames[1].Reset(); Seeks=0;
-    if (!World || FParse::Param(FCommandLine::Get(),TEXT("SimAppNoSurfaceWear"))) { return; }
+    if (!World || FSimAppOptions::Get().bNoSurfaceWear) { return; }
 
     auto* Decal=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_RaceGrime.M_RaceGrime"));
     auto* Plane=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Plane.Plane"));

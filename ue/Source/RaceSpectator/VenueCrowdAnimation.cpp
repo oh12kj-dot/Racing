@@ -1,4 +1,5 @@
 #include "VenueCrowdAnimation.h"
+#include "SimAppOptions.h"
 #include "ProceduralMeshComponent.h"
 #include "RaceSpectator.h"
 #include "SimRecording.h"
@@ -22,7 +23,7 @@ void UVenueCrowdAnimation::SetMesh(UVenueCrowdMesh* InMesh)
 {
     Mesh = InMesh;
     bReaction = !FParse::Param(FCommandLine::Get(), TEXT("SimAppNoCrowdReaction"));
-    bFrozen = FParse::Param(FCommandLine::Get(), TEXT("SimAppFreezeCrowd"));
+    bFrozen = FSimAppOptions::Get().bFreezeCrowd;
 }
 
 FVenueCrowdStimulus FVenueCrowdStimulus::FromRecording(const FSimRecording& Recording, double PictureSeconds)

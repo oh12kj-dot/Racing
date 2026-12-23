@@ -1,4 +1,5 @@
 #include "RaceSpectatorGameMode.h"
+#include "SimAppOptions.h"
 #include "VenueCrowdAnimation.h"
 #include "RoadSportRoster.h"
 #include "CoreGlobals.h"
@@ -103,7 +104,7 @@ namespace
 
     bool IsDisplayOffscreen()
     {
-        return FParse::Param(FCommandLine::Get(),TEXT("RenderOffscreen"));
+        return FSimAppOptions::Get().bRenderOffscreen;
     }
 
     struct FDisplayExtents
@@ -618,7 +619,6 @@ void ARaceSpectatorGameMode::BeginPlay()
 
 	// A plain start (double click or the desktop shortcut) shows the start menu. Explicit
 	// playback and headless tools must still start the race directly without needing interactive input.
-	FString GarageCmdClass;
 	{
 		// Back from a test drive, or into one: the garage and the drive are entered by level reload.
 		const FString GarageOpt = UGameplayStatics::ParseOption(OptionsString, TEXT("SpectatorGarage"));
@@ -646,7 +646,7 @@ void ARaceSpectatorGameMode::BeginPlay()
 		|| FParse::Param(Cmd, TEXT("SimAppFieldFinishTest")) || FParse::Param(Cmd, TEXT("SimAppInstantReplayTest")) || FParse::Param(Cmd, TEXT("SimAppLiveCameraTest"));
 	bWaitingForRaceChoice = UGameplayStatics::HasOption(OptionsString,TEXT("SpectatorMenuReturned")) ||
         !SettingsTest.IsEmpty() || StartMenuTestLaps > 0 ||
-		(bCmdVenueWalls && !bAutomation && !IsRunningDedicatedServer() && !FParse::Value(Cmd, TEXT("SimAppGarage="), GarageCmdClass));
+		(bCmdVenueWalls && !bAutomation && !IsRunningDedicatedServer() && !FSimAppOptions::Get().Garage.IsSet());
 	if (!bWaitingForRaceChoice) StartRace();
 }
 
@@ -1599,13 +1599,12 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
     {
         bRoadRace=FParse::Param(FCommandLine::Get(),TEXT("SimAppRoad"));
         bFormulaRace=!bRoadRace && FParse::Param(FCommandLine::Get(),TEXT("SimAppFormula"));
-        FString GarageClass;
-        if(FParse::Value(FCommandLine::Get(),TEXT("SimAppGarage="),GarageClass))
+        if(const auto& GarageClass=FSimAppOptions::Get().Garage)
         {
             bGarage=true;
             bTestDrive=FParse::Param(FCommandLine::Get(),TEXT("SimAppTestDrive"));
-            bRoadRace=GarageClass.Equals(TEXT("road"),ESearchCase::IgnoreCase);
-            bFormulaRace=GarageClass.Equals(TEXT("formula"),ESearchCase::IgnoreCase);
+            bRoadRace=GarageClass->Equals(TEXT("road"),ESearchCase::IgnoreCase);
+            bFormulaRace=GarageClass->Equals(TEXT("formula"),ESearchCase::IgnoreCase);
             FParse::Value(FCommandLine::Get(),TEXT("SimAppGarageCar="),GarageStartIndex);
         }
     }
@@ -1642,12 +1641,11 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 		ScriptText.ParseIntoArray(Script, TEXT(";"), true);
 		bScripted = Script.Num() > 0;
 	}
-    FString PhotoArgs;
     GaragePhotoCamera = FGaragePhotoCamera{};
-    if (FParse::Value(FCommandLine::Get(), TEXT("SimAppGaragePhoto="), PhotoArgs, false))
+    if (const auto& PhotoArgs = FSimAppOptions::Get().GaragePhoto)
     {
         if (!bGarage || !bRoadRace || bTestDrive || !RoadSportRoster::IsFamily(GarageStartIndex) || !bScripted
-            || !GaragePhotoCamera.Parse(PhotoArgs))
+            || !GaragePhotoCamera.Parse(*PhotoArgs))
         {
             Fail(TEXT("SimAppGaragePhoto requires a valid scripted Road Sport garage capture"), 3);
             return;
@@ -1708,7 +1706,7 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 
 	const FString Assets = SimAssetsDir();
 	FSimRaceInputs Inputs;
-    if(!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoSurfaceWear")))
+    if(!FSimAppOptions::Get().bNoSurfaceWear)
     {
         Inputs.ReadSurfaces=reinterpret_cast<decltype(Inputs.ReadSurfaces)>(
             FPlatformProcess::GetDllExport(FfiDllHandle,TEXT("sim_race_surfaces")));
@@ -6008,7 +6006,7 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
             Pip.PitCrew=&PitCrew;
             Pip.bRain=bRaceRain;
             Pip.bAllowed=bShowRaceHud && !bInspect && !SettingsPanel && !StartMenu.IsValid() && VenueOverview.IsEmpty()
-                && (!bScripted || FParse::Param(FCommandLine::Get(),TEXT("SimAppPip")));
+                && (!bScripted || FSimAppOptions::Get().bPip);
             BattlePip.Update(GetWorld(),Pip);
         }
         Cine->bOverride_CustomNearClippingPlane=CabinCameraCar!=INDEX_NONE;

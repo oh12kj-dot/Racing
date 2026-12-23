@@ -1,4 +1,5 @@
 #include "VenueFacilities.h"
+#include "SimAppOptions.h"
 #include "TrackMesh.h"
 #include "VenueScene.h"
 #include "RaceSpectator.h"
@@ -777,7 +778,7 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
 
     if (bPolish && !BuildMarshalPosts(Track,Scene,Batch)) { return false; }
     if (bPolish && FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1
-        && !FParse::Param(FCommandLine::Get(),TEXT("SimAppNoTracksideFurniture")))
+        && !FSimAppOptions::Get().bNoTracksideFurniture)
     {
         BuildFlagPosts(Track,Scene,Batch);
         const int32 Platforms=BuildCameraPlatforms(Track,Scene,Batch);
