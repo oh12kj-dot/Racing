@@ -457,16 +457,27 @@ private:
     int64 CandidateAt[CandCount]={};               // when each kind of topic was last spoken
     int64 LastScoredAt=-36000, HushFrames=0;
     bool DispatchScored(int64 Frame,const FSimFrame& B,int32 Lead,int32 Second,uint32 LapNow,uint32 RaceLaps,bool bWet,bool bNoNameOnly);
+    // The memories live on the heap: this object is a member of the game mode, and the engine keeps the offsets of a
+    // reflected class in 16 bits, so the class has to stay under 64 KB.
+    struct FVarietyMemory
+    {
+        RaceCommentary::FFactMemory Facts;
+        RaceCommentary::FHeardMemory HeardBefore, HeardThisRace;
+        RaceCommentary::FStoryLedger StoryLedger;
+        RaceCommentary::FPrediction Prediction;
+    };
+    TUniquePtr<FVarietyMemory> Variety=MakeUnique<FVarietyMemory>();
     // Stage 1 B: what was said about which facts (gaps by pair, the lead, who talked about which pair).
-    RaceCommentary::FFactMemory Facts;
+    RaceCommentary::FFactMemory& Facts=Variety->Facts;
     // Stage 1 C: lines heard in earlier races (loaded per race, saved once after the flag), and the ones heard in this race.
-    RaceCommentary::FHeardMemory HeardBefore, HeardThisRace;
+    RaceCommentary::FHeardMemory& HeardBefore=Variety->HeardBefore;
+    RaceCommentary::FHeardMemory& HeardThisRace=Variety->HeardThisRace;
     bool bHeardSaved=false;
     void LoadHeardMemory();
     void SaveHeardMemory();
     // Stage 2 G and J: storylines set up and paid off, the analyst's open prediction and its outcome waiting to be said.
-    RaceCommentary::FStoryLedger Stories;
-    RaceCommentary::FPrediction Prediction;
+    RaceCommentary::FStoryLedger& StoryLedger=Variety->StoryLedger;
+    RaceCommentary::FPrediction& Prediction=Variety->Prediction;
     int32 PredictionCount=0, PredictionSaid=0, AsideCount=0;     // PredictionSaid: 1 right, -1 wrong, waiting to be said
     int64 PredictionSaidUntil=-1;
     void JudgePrediction(int64 Frame,const FSimFrame& B);

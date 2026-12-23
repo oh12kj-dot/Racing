@@ -1353,7 +1353,7 @@ namespace
     // In cue enum/asset filename order. Roles that speak (bit 0 presenter or engineer, bit 1 analyst or
     // driver; never request an alternative for a voice that does not speak in that cue), whether the cue
     // is team radio, and the plain cue a situational one (December 2026, idea 3) falls back to.
-    struct FCueInfo { uint8 Roles; bool bRadio; int8 Fallback; };
+    struct FCueInfo { uint8 Roles; bool bRadio; int16 Fallback; };
     constexpr FCueInfo CueTable[]={
         {3,true,-1},{1,true,-1},{1,true,-1},{3,true,-1},{1,false,-1},{1,false,-1},{1,false,-1},              // 0-6
         {1,true,-1},{1,true,-1},{1,true,-1},{1,true,-1},{1,true,-1},{1,true,-1},{1,true,-1},{1,true,-1},     // 7-14
@@ -2226,7 +2226,7 @@ void FRaceAudio::ResetBroadcastHistory()
     // Commentary variety: facts, stories and predictions belong to one speech session, like the rest of this history.
     for(auto& T:CandidateAt) T=-36000;
     LastScoredAt=-36000; HushFrames=0;
-    Facts.Reset(); Stories.Reset(); Prediction.Reset();
+    Facts.Reset(); StoryLedger.Reset(); Prediction.Reset();
     PredictionCount=AsideCount=0; PredictionSaid=0; PredictionSaidUntil=-1; bDriverOfDaySaid=false;
 }
 
@@ -3541,7 +3541,7 @@ bool FRaceAudio::DispatchScored(int64 Frame,const FSimFrame& B,int32 Lead,int32 
         for(int32 C=0;C<Cars && Payoff==INDEX_NONE;++C)
         {
             const int32 Pos=int32(B.Status[C].position);
-            if(Stories.CanPay(C,Frame,Pos,120*SimFrameHz) && (Pos<=3 || Pos<=Stories.SetupPosition[C]-2) && Racing(C) && OnAir.Shows(C) &&
+            if(StoryLedger.CanPay(C,Frame,Pos,120*SimFrameHz) && (Pos<=3 || Pos<=StoryLedger.SetupPosition[C]-2) && Racing(C) && OnAir.Shows(C) &&
                 CastPositionSlot(uint32(Pos))!=INDEX_NONE) Payoff=C;
         }
     if(Payoff!=INDEX_NONE) Offer(CandStoryPayoff,1.3,1.,0);
@@ -3711,7 +3711,7 @@ bool FRaceAudio::DispatchScored(int64 Frame,const FSimFrame& B,int32 Lead,int32 
             if(!Say(ECall::CastBigMover,Mover,CastPositionSlot(Pos),Pos)) return false;
             bBigMoverSaid=true;
             // Stage 2 G: the big mover is a storyline set up now and paid off if the climb goes on.
-            if(bStorylines) Stories.Setup(Mover,EStory::Mover,Frame,int32(Pos));
+            if(bStorylines) StoryLedger.Setup(Mover,EStory::Mover,Frame,int32(Pos));
             if(bStorylines && (!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty()))
                 VoiceTrace+=FString::Printf(TEXT("voice_storyline tick=%lld car=%d kind=1 step=1 position=%u grid=%d\n"),Frame,Mover+1,Pos,int32(GridPos[Mover]));
             return true;
@@ -3721,10 +3721,10 @@ bool FRaceAudio::DispatchScored(int64 Frame,const FSimFrame& B,int32 Lead,int32 
             const uint32 Pos=B.Status[Payoff].position;
             FParts Parts; Parts.Slot=CastPositionSlot(Pos); Parts.bForceCallout=true;
             if(!HasCue(ECall::CastStoryPayoff,BroadcastMask) || !PlayComposed(ECall::CastStoryPayoff,1,Frame,Payoff,Parts)) return false;
-            Stories.Pay(Payoff); LastFillAt=Frame; TraceFact(Frame,ECall::CastStoryPayoff,Payoff,Parts.Slot,Pos);
+            StoryLedger.Pay(Payoff); LastFillAt=Frame; TraceFact(Frame,ECall::CastStoryPayoff,Payoff,Parts.Slot,Pos);
             if(!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty())
                 VoiceTrace+=FString::Printf(TEXT("voice_storyline tick=%lld car=%d kind=1 step=2 position=%u setup_position=%d setup_tick=%lld\n"),
-                    Frame,Payoff+1,Pos,Stories.SetupPosition[Payoff],Stories.SetupAt[Payoff]);
+                    Frame,Payoff+1,Pos,StoryLedger.SetupPosition[Payoff],StoryLedger.SetupAt[Payoff]);
             return true;
         }
         case CandStillToStop:
