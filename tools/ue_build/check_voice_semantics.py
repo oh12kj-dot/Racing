@@ -536,7 +536,9 @@ def validate_variety(data, indices):
             assert any(s["step"] == 2 and s["tick"] == e["tick"] for s in data["voice_storyline"]), ("payoff line without its trace", e)
     # Projections: the laps said are the laps the gaps give.
     for pj in data["voice_project"]:
-        assert laps_to_catch(pj["gap"], pj["gap_lap_ago"], pj["to_go"]) == pj["laps"], ("projection disagrees with the gaps", pj)
+        # The trace prints the gaps to 0.001 s, so a value on the edge may round to the next lap.
+        near = {laps_to_catch(pj["gap"] + a, pj["gap_lap_ago"] + b, pj["to_go"]) for a in (-.0005, 0, .0005) for b in (-.0005, 0, .0005)}
+        assert pj["laps"] in near, ("projection disagrees with the gaps", pj)
     # Driver of the day: four places or more from the grid.
     for d in data["voice_driver_of_day"]:
         assert d["gain"] >= 4 and d["grid"] - d["position"] == d["gain"], ("driver of the day without the climb", d)

@@ -3519,6 +3519,8 @@ bool FRaceAudio::DispatchScored(int64 Frame,const FSimFrame& B,int32 Lead,int32 
     // The longer the quiet, the lower the bar: after 20 s even a general word may come.
     const double QuietBonus=FMath::Clamp(double(Frame-ClipEndedAt)/(20.*SimFrameHz),0.,1.)*.35;
     constexpr double Threshold=.45;
+    // From 14 s of quiet, whatever may still be said gets there by 22 s, even a kind of topic heard not long ago.
+    const double LongQuiet=FMath::Clamp((double(Frame-ClipEndedAt)/SimFrameHz-14.)/8.,0.,1.)*Threshold;
     const auto PhaseMul=[&](int32 Id)->double
     {
         switch(Id)
@@ -3536,7 +3538,7 @@ bool FRaceAudio::DispatchScored(int64 Frame,const FSimFrame& B,int32 Lead,int32 
     {
         if(Base<=0. || Novelty<=0.) return;
         const double Rest=Rested(Frame,CandidateAt[Id],int64(RestS)*SimFrameHz);
-        Cands[N++]={Id,(Base*PhaseMul(Id)*Novelty+QuietBonus)*Rest};
+        Cands[N++]={Id,(Base*PhaseMul(Id)*Novelty+QuietBonus)*Rest+LongQuiet};
     };
     const auto Ready=[&](int32 T){ const bool bAll=TopicUses[T]>=(T>=TopicCraft ? 7 : 3); return Frame-TopicAt[T]>=(bAll ? 300 : 90)*SimFrameHz; };
     // The fills that a waiting pass cannot cut short wait for it; only the yieldable topics speak while it is held.
