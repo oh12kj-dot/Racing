@@ -214,6 +214,9 @@ private:
 	double SightLift(const FVector& Eye, int32 Rig, int32 Car, int32 Car2, double T, double* OutRoad = nullptr) const;
 	void RecordSightSample(const FShot& Shot, const FVector& CarLoc, bool bTwo, double RaceDt);
 	bool IsOnScreen(int32 Car) const;
+	// The automatic broadcast picture is on: a director drives the camera, and the viewer
+	// has not taken it over (manual car, free camera, cockpit) nor opened the venue overview.
+	bool IsLiveBroadcastView() const;
 	void TrackPassVisibility();
 	void ScanIncidents();
 	void NoteContactsAndYellows(const FSimFrame& F, int32 N); // common gaps item 3

@@ -2551,7 +2551,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
     {
         const int32 CabinCar=bCockpit && !bInspect && Director && VenueOverview.IsEmpty() ? Director->Shot().Car : INDEX_NONE;
 		// Replay pictures and engine position share one clock; the live HUD uses PlaySeconds.
-        const bool bOnAir=!bReplay && bUseDirector && Director && !Director->IsManual() && !bInspect && !bCockpit && VenueOverview.IsEmpty();
+        const bool bOnAir=!bReplay && IsLiveBroadcastView();
         const bool bShown=bOnAir && bHasAppliedShot;
         RaceAudio.SetBroadcastContext(bShown ? TConstArrayView<FRaceAudioOnAir>(OnAirRing,OnAirRingSize) : TConstArrayView<FRaceAudioOnAir>(),
             bShown ? NewestOnAir : -1,IncidentNotes);
@@ -2587,7 +2587,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
         // No calls from an inspection or a skim through clips; the RaceAudio
         // commentary setting and cast still own the cadence and voice.
         if(K!=LastPitSpokenKey && !bReplay && !bPaused && !bWaiting && FMath::Abs(Speed-1.)<.05 &&
-            bUseDirector && Director && !Director->IsManual() && !bInspect && !bCockpit && VenueOverview.IsEmpty() &&
+            IsLiveBroadcastView() &&
             V.Stage!=FPitComparison::EStage::Entry && AppliedShot.BroadcastFocus!=EBroadcastFocus::SideBySide &&
             (AppliedShot.Car==V.A || AppliedShot.Car2==V.A) &&
             RaceAudio.CuePitComparison(V.Stage==FPitComparison::EStage::Result,ShownFrame(),V.A))
@@ -3301,8 +3301,7 @@ void ARaceSpectatorGameMode::UpdateBroadcastHud(FHudModel& M, int64 Frame, const
         return;
     }
 
-    if (!bUseDirector || !Director || Director->IsManual() || bInspect || bCockpit
-        || !VenueOverview.IsEmpty() || bJumpedSinceDirector || !bHasAppliedShot || Track.Length <= 0.0) { return; }
+    if (!IsLiveBroadcastView() || bJumpedSinceDirector || !bHasAppliedShot || Track.Length <= 0.0) { return; }
     const FShot& Shot = AppliedShot;
     const EBroadcastFocus Focus = Shot.BroadcastFocus;
     const bool bBattle = Focus == EBroadcastFocus::Closing || Focus == EBroadcastFocus::SideBySide
@@ -5216,8 +5215,8 @@ bool ARaceSpectatorGameMode::StartFinishReview(int64 FrameIdx)
 void ARaceSpectatorGameMode::UpdateInstantReplay(float DeltaSeconds)
 {
 	const int64 I = ShownFrame();
-	const bool bAutomatic = bUseDirector && Director && !Director->IsManual() && AppCam
-		&& !bPaused && !bWaiting && FMath::IsNearlyEqual(Speed, 1.f) && !bCockpit && !bInspect && VenueOverview.IsEmpty();
+	const bool bAutomatic = IsLiveBroadcastView() && AppCam
+		&& !bPaused && !bWaiting && FMath::IsNearlyEqual(Speed, 1.f);
 	if (I >= 0 && LeaderFinishFrame >= 0 && I >= LeaderFinishFrame)
 	{
 		const bool bRecapMode = bAutomatic && !bJumpedSinceDirector && Hud && HudModel->bShowBoard;
@@ -6084,6 +6083,11 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
             Grade.MotionBlurAmount=0.f;
         }
 	}
+}
+
+bool ARaceSpectatorGameMode::IsLiveBroadcastView() const
+{
+	return bUseDirector && Director && !Director->IsManual() && !bInspect && !bCockpit && VenueOverview.IsEmpty();
 }
 
 bool ARaceSpectatorGameMode::IsOnScreen(int32 Car) const
