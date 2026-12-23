@@ -73,7 +73,7 @@ UE が動かないため、実況の実際の発話ログ（`voice_cast`）は�
 2. UE のビルド（いつもの手順、HANDOFF.md）: `tools/ue_build/build_app.ps1`。**この変更はクラウドでコンパイルしていない**ので、エラーが出たらそのまま貼ってもらえれば直す。合わせて部品のテスト（g++ がなければ Developer PowerShell の `cl /std:c++17 /EHsc /W4 /D_CRT_SECURE_NO_WARNINGS /I ue\Source\RaceSpectator tools\commentary_tests\test_commentary_memory.cpp` と `test_series_store.cpp` で作って実行）。
 3. 音声（約30分の見込み。前回の実績 Chatterbox 1本約1.6 秒からの計算。新しい放送の音声は約140本、無線は約100本）:
    - Kokoro: `py tools/ue_build/render_race_speech.py --model-dir <Kokoro のモデルのフォルダ> --reuse C:\AI\tools\kokoro\bank-3000 --out C:\AI\tools\kokoro\bank-3238`（最後に 3238 本と出ること）
-   - `C:\AI\tools\chatterbox\bank-3000-cb\_takes` を `C:\AI\tools\chatterbox\bank-3238-cb\_takes` へ写す
+   - `C:\AI\tools\chatterbox\bank-3000-cbf\_takes`（配布版の元。`bank-3000-cb` は女性の声の設定が古い）を `C:\AI\tools\chatterbox\bank-3238-cb\_takes` へ写す
    - Chatterbox（`C:\AI\tools\chatterbox\venv`）: `python tools/ue_build/render_broadcast_intonation.py --bank C:\AI\tools\kokoro\bank-3238 --out C:\AI\tools\chatterbox\bank-3238-cb`
    - 仕上げ: `python tools/ue_build/master_broadcast.py --bank C:\AI\tools\chatterbox\bank-3238-cb --out C:\AI\tools\chatterbox\bank-3238-mx`
 4. パッケージ: `RACE_SPEECH_ASSETS=C:\AI\tools\chatterbox\bank-3238-mx` で `tools/ue_build/package_app.ps1 -Config Shipping`（デスクトップのショートカットへの反映は、確かめてから）。
@@ -89,3 +89,13 @@ UE が動かないため、実況の実際の発話ログ（`voice_cast`）は�
 - 自動で合わさったもの: `RaceAudio.cpp`（master は場内アナウンス、土手の観客の音、WAV を読めないときの警告、`PositionSlot` を `CastPositionSlot` に統一、国の並びを `DriverBios::NationOrder` に移した）、`check_voice_semantics.py`、`package_app.ps1`（場内アナウンスの音声のコピー、robocopy の再試行）。こちらの新しいコードは消された `PositionSlot` や国の表を使っていないことを確かめた。名前の衝突（`RaceVenuePA.h` と `CommentaryMemory.h`）もない。
 - 取り込み後にクラウドで通したもの: `render_race_speech.py --count` = 3238（表の検査を含む）、`check_voice_semantics.py --self-test`、`voice_repeat_report.py --self-test`、`test_distribution.py`（5件すべて合格。取り込み前の1件のエラーは master 側で直っていた）、`distribution.py preflight`、`test-fast.py --check-timed`、`tools/commentary_tests/` の2本（g++ -Werror -Wshadow）。
 - 確かめられないもの: UE のコンパイルと、場内アナウンスと実況が一緒に鳴ったときの動き（KJPC で第0段）。crates は master と同じなので `cargo test` はクラウドでは回していない（CI が回す）。
+
+## 第0段（KJPC、2026-12-23、途中）
+
+- 作業ブランチ `commentary-variety-2-20261223`（`3ed59149` から）。KJ の指示で、UE のビルドとレースの計測は会場改修「その2」を master に統合してから始める。音声と部品のテストだけ先に行った。
+- 部品のテスト: `test_commentary_memory`、`test_series_store` を MSVC（VS 18 Community、`/W4`）で作り、合格。`render_race_speech.py --count` = 3238、`check_voice_semantics.py --self-test`、`voice_repeat_report.py --self-test` も合格。
+- 音声: 新しい 238 本（放送の新しい文は 142 行）。Kokoro 約7分、Chatterbox 約19分、仕上げ約2分（ほかのセッションのビルドと同時）。
+  - 流用元は `bank-3000-cbf`。配布版の `speech-manifest.json` と一致し、女性の声の設定が今のコードと同じ。
+  - 結果: 放送の 1858 行すべて合格。Kokoro のまま残った文は 0。true peak 最大 -3.00 dBTP、4 kHz 以上の比 6.6%。
+  - 置き場所: `C:\AI\tools\chatterbox\bank-3238-mx`（3238 本。パッケージ時の `RACE_SPEECH_ASSETS`）。ログは `target/commentary/`。
+- 未実施: UE のビルド、自己テスト、`cargo test`、パッケージ、8 レースの計測、決定性、耳での確認。
