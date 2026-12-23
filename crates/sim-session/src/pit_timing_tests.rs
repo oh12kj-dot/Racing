@@ -27,7 +27,8 @@ fn gt3_pit_timing_matrix() {
     } else {
         Pb2Config::app_gt3(true, laps)
     }
-    .with_desktop_pits();
+    .with_desktop_pits()
+    .with_diagnostic_switches(|k| std::env::var(k).ok());
     if wet {
         cfg.surface_condition = sim_track::surface::SurfaceCondition::LightRainWithWets;
     }

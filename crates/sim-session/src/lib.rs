@@ -770,18 +770,15 @@ pub struct Pb2Config {
     /// A1 (`docs/attack-defence-contract.md`): the follower's look, `World::set_tow_look` (0 off, 1 evaluate only,
     /// 2 on). Off: bit-identical.
     pub tow_look: u8,
-    /// `RACING_EXPERIMENTAL_GREEN_PREP` (audit A3-3ab-02): green-pass preparation for the
-    /// expanded GT3 field. `None` keeps the legacy environment fallback (enabled unless the
-    /// variable is exactly `"0"`); `Some(v)` overrides the environment. Note the frozen
-    /// sim-driver still reads the same variable with the opposite default (enabled only for
-    /// `"1"`; `docs/environment-switches.md`).
-    pub experimental_green_prep: Option<bool>,
-    /// `RACING_BRISK_PIT`: short tyre-only pit service for the expanded GT3 8-lap race.
-    /// `None`: legacy environment fallback (enabled unless exactly `"0"`).
-    pub brisk_pit: Option<bool>,
-    /// `RACING_TEAM_PITS`: team-strategy pit calls. `None`: legacy environment fallback
-    /// (enabled unless exactly `"0"`).
-    pub team_pits: Option<bool>,
+    /// Green-flag pass preparation (`World::set_green_pass_preparation`). Read only for the
+    /// expanded GT3 field with `incident_flags` over 5 or 8 laps; on in every preset.
+    pub green_pass_preparation: bool,
+    /// Tyre-only short service (9.5 s minimum stop). Read only for the expanded GT3 field over
+    /// 8 laps with `PitCallPolicy::Laps`; on in every preset.
+    pub brisk_pit: bool,
+    /// Team-by-team pit calls (`docs/pit-team-strategy.md`). Read only for GT3, or the formula
+    /// stop, over 8 laps with `PitCallPolicy::Laps`; on in every preset. Off: staggered calls.
+    pub team_pits: bool,
 }
 
 impl Default for Pb2Config {
@@ -817,9 +814,9 @@ impl Default for Pb2Config {
             spectator_road: false,
             spectator_gt3: false,
             spectator_gt3_expanded: false,
-            experimental_green_prep: None,
-            brisk_pit: None,
-            team_pits: None,
+            green_pass_preparation: true,
+            brisk_pit: true,
+            team_pits: true,
         }
     }
 }
@@ -862,9 +859,9 @@ impl Pb2Config {
             spectator_road: false,
             spectator_gt3: false,
             spectator_gt3_expanded: false,
-            experimental_green_prep: None,
-            brisk_pit: None,
-            team_pits: None,
+            green_pass_preparation: true,
+            brisk_pit: true,
+            team_pits: true,
         }
     }
 
@@ -930,6 +927,18 @@ impl Pb2Config {
             8 => PitCallPolicy::Laps { first: 3, last: 5 },
             _ => PitCallPolicy::Legacy,
         };
+        self
+    }
+
+    /// Diagnostics only: turns off the switches whose old environment variable is exactly `0`
+    /// in `lookup` (`docs/environment-switches.md`). The library itself reads no environment
+    /// variable; a test or example passes `|k| std::env::var(k).ok()`. No product path
+    /// (sim-ffi, sim-wasm, the presets) calls this.
+    pub fn with_diagnostic_switches(mut self, lookup: impl Fn(&str) -> Option<String>) -> Self {
+        let off = |name: &str| lookup(name).as_deref() == Some("0");
+        self.green_pass_preparation &= !off("RACING_EXPERIMENTAL_GREEN_PREP");
+        self.brisk_pit &= !off("RACING_BRISK_PIT");
+        self.team_pits &= !off("RACING_TEAM_PITS");
         self
     }
 
@@ -1395,10 +1404,7 @@ impl RaceSession {
         if config.spectator_gt3 && config.spectator_gt3_expanded && config.incident_flags
             && matches!(config.total_laps, 5 | 8)
         {
-            let enabled = config
-                .experimental_green_prep
-                .unwrap_or_else(|| std::env::var("RACING_EXPERIMENTAL_GREEN_PREP").as_deref() != Ok("0"));
-            world.set_green_pass_preparation(enabled);
+            world.set_green_pass_preparation(config.green_pass_preparation);
             world.enable_divider_recovery();
             world.enable_runoff_overturn_retirement();
         }
@@ -1417,9 +1423,7 @@ impl RaceSession {
 
         let brisk_pits = config.spectator_gt3 && config.spectator_gt3_expanded
             && config.total_laps == 8 && matches!(config.pit_call_policy, PitCallPolicy::Laps { .. })
-            && config
-                .brisk_pit
-                .unwrap_or_else(|| std::env::var("RACING_BRISK_PIT").as_deref() != Ok("0"));
+            && config.brisk_pit;
         // Single-seater tyre-only service: four corners in parallel. A crew
         // finishing work is not permission to depart into occupied pit traffic.
         let formula_stop = formula && config.total_laps == 8
@@ -1444,9 +1448,7 @@ impl RaceSession {
         let team_strategy = (config.spectator_gt3 || formula_stop)
             && config.total_laps == 8
             && matches!(config.pit_call_policy, PitCallPolicy::Laps { .. })
-            && config
-                .team_pits
-                .unwrap_or_else(|| std::env::var("RACING_TEAM_PITS").as_deref() != Ok("0"));
+            && config.team_pits;
         let mut plan = PitPlan::for_field(
             &Rng::from_seed(seed).derive("pits"),
             CARS,
