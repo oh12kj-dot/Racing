@@ -3153,7 +3153,8 @@ namespace RoadArt
     const FSculptBody* Sculpted(int32 Family)
     {
         return Family==RoadFamily::Zr1?&RoadSculptData::Zr1:Family==RoadFamily::Camaro?&RoadSculptData::Camaro:
-            Family==RoadFamily::Gr86?&RoadSculptData::Gr86:nullptr;
+            Family==RoadFamily::Gr86?&RoadSculptData::Gr86:Family==RoadFamily::Civic?&RoadSculptData::Civic:
+            Family==RoadFamily::Db11?&RoadSculptData::Db11:Family==RoadFamily::Mc20?&RoadSculptData::Mc20:nullptr;
     }
     bool IsEuro(int32 Family) { return Family==RoadFamily::Db11 || Family==RoadFamily::Mc20; }
 

@@ -1,11 +1,19 @@
 > 監査（2026-12-21）で、git（origin/master = `abd3c6a0`）で確かめられる事実だけを〔監査 2026-12-21 注記〕として各行に追記した（元の記述は残す）。下記の配布・統合コミット（`9a3bfd92`・`f4e954eb`・`3c048e1f`・`c12fe7d2`・`7836f9c9`・`aa45073a`・`57a6010a`）と、ブランチ `fix/broadcast-improvements-d3`・`t3/isolate-spectator-render-load`・`claude/cleanup-20261213`・`claude/app1-g0` はすべて GitHub の master に含まれる。**現在のショートカット先と `dist/RaceSpectator/SOURCE_COMMIT.txt` の値は git からは分からないので KJPC で要確認。** 既知の失敗テストは [TODO.md の「既知の失敗」](TODO.md#既知の失敗テスト) に登録。〔KJPC 確認 2026-12-22: ショートカットは `dist\RaceSpectator\RaceSpectator.exe -SimAppVenueWalls`、確認時の配布版は `950e13a1`（その後 2026-12-23 に別セッションが `d55f487d` へ反映）。詳細は [KJPC-CHECK.md](docs/audit/2026-12-21/KJPC-CHECK.md)〕
 
+## Civic Type R・DB11 AMR・MC20 外装再構築（2026-12-24、デスクトップ版へ未反映）
+
+- ブランチ `art/road-cayman-r8-gtr`。下の ZR1・Camaro・GR86 と同じ方法（`tools/road_sculpt/{civic,db11,mc20}.py` → `RoadSculpt{Civic,Db11,Mc20}.inl`）。写真は Wikimedia Commons で、作者・ライセンス・校正は `docs/car-references/measurements/{civic,db11,mc20}/`。旧外装コード、`RoadDb11Glasshouse.h`・`RoadDb11Door.h`・`RoadDb11Mc20Sill.h`、専用の監査ツール2本（`tools/audit_db11_{door,glasshouse}.py`）は削除。表示のみの変更で Rust・当たり判定は無変更（`cargo test` 未実行）。これで市販車13台すべての外装を実車写真に合わせて作り直した。
+- 表示外形（cm、車軸中点が原点、+X 前。当たり判定の位置合わせに使う値）: Civic x −228.7〜230.9・半幅 93.7・高さ 139.7、DB11 x −233.1〜242.3・半幅 96.2・高さ 128.4、MC20 x −227.1〜243.3・半幅 97.8・高さ 122.3。正式な寸法判定は未実施。
+- Shipping ビルド成功。ガレージ（全周・近接）、制動灯（左右同じ）、運転席、レース画面、他の10台の見回しを撮影で確認。撮影は `target/c3*`、比較画像は `target/final_{civic,db11,mc20}.jpg`、実行環境は `target/qa-package`（いずれも Git 管理外）。
+- 残る粗さ: 運転席から見た窓柱の縁の小さな波打ち（Civic・DB11。内張りの法線をならしても変わらず、原因未特定）、3台とも正面・真後ろでタイヤが車体の外に少し見える、Civic の前ランプと前開口部は実車より単純、DB11 のボンネットの折れ目は実車より弱い、MC20 のエンジンは簡略な形。Civic の運転席からハンドルが見えないのは以前の配布版 `2f278404` から同じ。未確認: 起動時間、レース画面での Civic の近接。
+- ZR1・Camaro・GR86 の写真は bringatrailer.com から取得したが、同サイトは自動取得を拒否している。今後は使わない。
+
 ## Corvette ZR1・Camaro ZL1 1LE・GR86 外装再構築（2026-12-23、`2f278404`、デスクトップ版へ反映済み）
 
 - ブランチ `art/road-cayman-r8-gtr`。実車写真で校正した外形を `tools/road_sculpt/`（`<car>.py` が形、`export.py <car>` が書き出し）で作り、`RoadSculpt<Car>.inl` に圧縮して格納、`RoadSculpt.h` が展開する。`.inl` は生成物なので手で直さない。3台の旧外装コードと `RoadCamaroLampPress.inl`・`RoadZr1Diffuser.inl` は削除。表示のみの変更で Rust・当たり判定は無変更（`cargo test` 未実行）。
 - 寸法（全長/半幅、cm）: GR86 426.4/88.5（諸元 426.5）、Camaro 483.1/95.7（諸元 483.1/95.25）、ZR1 484.4/101.5（諸元 472.2/101.25、ウイングとスプリッター込みで約12 cm 長い）。GR86 は撮影車が車高を下げているため 2.8 cm 上げた（推定）。出典と校正は `docs/car-references/measurements/{zr1,camaro,gr86}/`。正式な寸法判定は未実施。
 - Shipping ビルド成功。ガレージ（正面・後ろ・両側面・斜め・近接）、運転席、レース画面、ブレーキ点灯（3台とも左右同じ）、他の10台の見回しを撮影で確認。最終の撮影は `target/r4*`、比較画像は `target/final_{gr86,zr1,camaro}.jpg`、点灯は `target/r3_brake.jpg`（いずれも Git 管理外）。最後の修正はドアなどの切れ目の折れ線を曲線にした `flowing()`、ZR1 の給油口の輪・屋根の塗り分け・吸気口の先端。点灯・運転席・10台の撮影はこの修正の前のビルド。
-- 残る粗さ: ZR1 のドア後ろ上側の切れ目に小さな欠け、窓枠の上側に小さな段、正面から見たボンネット中央の強い照り返し、前バンパーの開口部の形が実車より単純。未確認: レース画面での ZR1・Camaro の近接、起動時間。2026-12-24 00:04 にユーザーの指示で master（`2f278404`）と `dist/RaceSpectator` へ反映し、配布版でガレージ3台とレース起動を確認（`target/dist3*.jpg`）。直前の版は `dist/RaceSpectator-rollback-003f8227-20261224-000121`。push は未実施。外装が未着手の市販車は Civic・DB11・MC20。
+- 残る粗さ: ZR1 のドア後ろ上側の切れ目に小さな欠け、窓枠の上側に小さな段、正面から見たボンネット中央の強い照り返し、前バンパーの開口部の形が実車より単純。未確認: レース画面での ZR1・Camaro の近接、起動時間。2026-12-24 00:04 にユーザーの指示で master（`2f278404`）と `dist/RaceSpectator` へ反映し、配布版でガレージ3台とレース起動を確認（`target/dist3*.jpg`）。直前の版は `dist/RaceSpectator-rollback-003f8227-20261224-000121`。push は未実施。
 
 ## 市販車13台の継ぎ目・ロゴ・灯火・スクリーンショット（2026-12-23、`7cb1ba7d`、デスクトップ版へ反映済み）
 

@@ -28,11 +28,15 @@ namespace Emblems
 #include "RoadSculptZr1.inl"
 #include "RoadSculptCamaro.inl"
 #include "RoadSculptGr86.inl"
+#include "RoadSculptCivic.inl"
+#include "RoadSculptDb11.inl"
+#include "RoadSculptMc20.inl"
 
 struct FSculptedShell
 {
     // Highest and widest skin on a 2 cm raster, for keeping cabin trim inside.
     static constexpr int NX=260,NY=60,NZ=70; static constexpr double Cell=2.;
+    inline static const FColor Amber{214,112,26,70};
     TArray<float> Top,Side;
 
     static int32 At(int I,int J,int N) {return FMath::Clamp(I,0,NX-1)*N+FMath::Clamp(J,0,N-1);}
@@ -64,12 +68,14 @@ struct FSculptedShell
             float& W=Side[At(I,J,NZ)];W=FMath::Max(W,float(S*A.Y+T*B.Y+U*C.Y));
         });
     }
-    // Pull trim that was fitted to the previous body back under the new skin.
-    void Tuck(FMesh& M,int32 First,double Clear=2.2) const
+    // Pull trim that was fitted to the previous body back under the new skin,
+    // and lift anything that would hang below the floor pan.
+    void Tuck(FMesh& M,int32 First,double Pan=0.,double Clear=2.2) const
     {
         for(int32 K=First;K<M.P.Num();++K)
         {
             FVector& P=M.P[K];
+            P.Z=FMath::Max(P.Z,Pan);
             const int I=FMath::RoundToInt(P.X/Cell)+NX/2;
             if(I<0||I>=NX) continue;
             const float W=Side[At(I,FMath::RoundToInt(P.Z/Cell),NZ)];
@@ -79,7 +85,7 @@ struct FSculptedShell
         }
     }
 
-    bool Unpack(const FSculptBody& S,FColor Paint,FMesh& M,FMesh& Glass,FMesh& Stop,FOpticalHardware& Optics)
+    bool Unpack(const FSculptBody& S,FColor Paint,FMesh& M,FMesh& Glass,FMesh& Stop,FOpticalHardware& Optics,FColor Accent=Amber)
     {
         TArray<uint8> Raw;Raw.SetNumUninitialized(S.RawBytes);
         if(!FCompression::UncompressMemory(NAME_Zlib,Raw.GetData(),S.RawBytes,S.Packed,S.PackedBytes)) return false;
@@ -100,7 +106,7 @@ struct FSculptedShell
         struct FFinish { FMesh* To; FColor C; };
         const FFinish Finish[]={{&M,Paint},{&M,Black},{&M,FColor(15,17,20,96)},{&M,Carbon},{&M,FColor(25,26,29,226)},
             {&M,FColor(32,35,39,150)},{&M,Inlet},{&M,FColor(7,8,10,235)},{&M,FColor(24,27,31,104)},{&M,Steel},
-            {&M,FColor(226,234,243,19)},{&M,FColor(150,14,20,60)},{&M,FColor(214,112,26,70)},{&M,Hide},{&M,FColor(178,22,30,105)},
+            {&M,FColor(226,234,243,19)},{&M,FColor(150,14,20,60)},{&M,Accent},{&M,Hide},{&M,FColor(178,22,30,105)},
             {&Glass,Ice},{&Optics.Polycarbonate,Ice},{&Optics.Garnet,FColor(105,43,51,64)},{&Stop,Hot}};
         TArray<double> P[3],N[2];TArray<int32> I;
         for(int32 Pass=0;Pass<2;++Pass) for(int32 F=0;F<UE_ARRAY_COUNT(Finish);++F)
