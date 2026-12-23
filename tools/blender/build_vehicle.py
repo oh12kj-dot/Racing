@@ -1280,7 +1280,7 @@ def build_grid_body(spec, variant):
                 edge_field.insert(q,i)
         edge_field.balance()
 
-    def previous_skin_normal(point):
+    def previous_skin_normal(point, reach=.0004):
         if abs(point.x) <= 1.81:
             exact = exterior_normals.get(tuple(round(c*2500.) for c in point))
             if exact and exact.length_squared > 1e-14:
@@ -1293,7 +1293,7 @@ def build_grid_body(spec, variant):
                     total += n.normalized()*(1.-(d/.047)**2)**2
             if total.length_squared>1.e-10:
                 return total.normalized()
-        hit,normal,index,distance=shell_before_ports.find_nearest(point,.0004)
+        hit,normal,index,distance=shell_before_ports.find_nearest(point,reach)
         if hit is None:
             return None
         v=[skin_points[i] for i in skin_faces[index]]
@@ -1447,6 +1447,17 @@ def build_grid_body(spec, variant):
             normal_sum[key]=normal_sum.get(key,Vector())+poly.normal*min(max(poly.area,.000004),.012)
     custom=[]
     original_at={}
+
+    def tail_normal(point, facing):
+        # The tail lip is a crisp fold that one coarse row cannot turn through:
+        # average only the skin facing the same way as this triangle.
+        total=Vector()
+        for q,_,d in edge_field.find_range(point,.047):
+            n=exterior_normals.get(tuple(round(c*2500.) for c in q))
+            if n and n.length_squared>1e-14 and n.dot(facing)>.96*n.length:
+                total+=n.normalized()*(1.-(d/.047)**2)**2
+        return total.normalized() if total.length_squared>1.e-10 else facing.copy()
+
     for poly in body.data.polygons:
         for i in poly.vertices:
             co=body.data.vertices[i].co
@@ -1457,6 +1468,15 @@ def build_grid_body(spec, variant):
                 prev=original_at[i]
                 if prev is not None and prev.dot(poly.normal)>.54:
                     n=prev
+                if exterior=="ridge":
+                    if co.x<-2.30 and co.z>.86:
+                        n=tail_normal(co,poly.normal)
+                    elif prev is None:
+                        # A rim point a hair off the source skin otherwise takes the
+                        # average with its rolled edge, and leaves a patch on the paint.
+                        near=previous_skin_normal(co,.004)
+                        if near is not None and near.dot(poly.normal)>.90:
+                            n=near
             # Keep intentionally sharp folds if an adjacent panel faces
             # far enough away. No shading transfer into the duct interior.
             custom.append(n.normalized() if n is not None and poly.use_smooth

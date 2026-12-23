@@ -22,6 +22,42 @@ PARTS = {
     "M_Tyre": (["wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"], (.022,.024,.026,1.), .0,.89),
 }
 
+# Re-importing keeps an existing material instance, so a rebuilt car's own colours
+# never reach an installed grid. Values repeat build_vehicle.py's for that car.
+MODEL_COLORS = {
+    "gt_grid_ridge": {
+        "M_GT3CoolerCore": ((.016,.0168,.0184,1.), .16,.78),
+        "M_Caliper": ((.035,.037,.044,1.), None,None),
+    },
+}
+
+
+def model_colors(lib):
+    written=[]
+    for path in lib.list_assets("/Game", recursive=True):
+        for model,colors in MODEL_COLORS.items():
+            name=path.rsplit("/",1)[-1].split(".")[0]
+            if f"/{model}/" not in path or name not in colors:
+                continue
+            mat=lib.load_asset(path)
+            if not isinstance(mat,u.MaterialInstanceConstant):
+                continue
+            color,metal,rough=colors[name]
+            ml=u.MaterialEditingLibrary
+            ml.set_material_instance_vector_parameter_value(mat,"BaseColorFactor",u.LinearColor(*color))
+            for key,value in (("MetallicFactor",metal),("RoughnessFactor",rough)):
+                if value is not None:
+                    ml.set_material_instance_scalar_parameter_value(mat,key,value)
+            got=ml.get_material_instance_vector_parameter_value(mat,"BaseColorFactor")
+            assert abs(got.r-color[0])<1.e-4,path
+            if not lib.save_loaded_asset(mat,only_if_is_dirty=False):
+                raise RuntimeError(f"Unable to save {path}")
+            written.append(path)
+    for model,colors in MODEL_COLORS.items():
+        for name in colors:
+            assert any(f"/{model}/" in p and f"/{name}." in p for p in written),(model,name)
+    return written
+
 
 def run():
     paint=build_livery_material(u)
@@ -67,6 +103,7 @@ def run():
             changed.add(path)
     assert len(cars)==manifest["grid_count"]
     assert any("M_GridExhaust" in x for x in changed),changed
+    changed.update(model_colors(lib))
     return dict(ok=True,paint=paint,models=len(manifest["models"]),cars=len(cars),assets=sorted(changed))
 
 
