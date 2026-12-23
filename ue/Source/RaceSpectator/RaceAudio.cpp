@@ -1837,6 +1837,21 @@ const FRaceAudio::FCastClip& FRaceAudio::PickWording(int32 Crew,int32 Cue,uint8 
             return BankClip(Crew,Cue,Wording,Mask);
         }
     }
+    if(bTopicScore)
+    {
+        // Radio: a wording not used for five minutes when there is one, otherwise the one used longest ago.
+        int64 Oldest=TNumericLimits<int64>::Max();
+        bool bAnyRested=false;
+        for(int32 I=0;I<N;++I)
+        {
+            bAnyRested|=SentenceRested(Cue,Index[I],Frame);
+            Oldest=FMath::Min(Oldest,Variety->WordingAt[Cue][Index[I]]);
+        }
+        int32 Kept=0;
+        for(int32 I=0;I<N;++I)
+            if(bAnyRested ? SentenceRested(Cue,Index[I],Frame) : Variety->WordingAt[Cue][Index[I]]==Oldest) Index[Kept++]=Index[I];
+        N=Kept;
+    }
     int32 Pick=int32(X%uint64(N));
     if(N>1 && Index[Pick]==LastWording[Cue]) Pick=(Pick+1+int32((X>>20)%uint64(N-1)))%N;
     Wording=Index[Pick];
@@ -2638,17 +2653,17 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
             RecentBroadcastLines.Add(Picked.Lines[0].English);
         }
         HeardThisRace.Add(Next,Wording);
-        if(!PendingParts.bSlotOnly)
-        {
-            Variety->WordingAt[Next][Wording]=Frame;
-            // Another reading of the same sentence counts as said too.
-            if(!Picked.Lines.IsEmpty())
-                for(int32 K=0;K<=MaxWordings;++K)
-                {
-                    const auto& Lines=BankClip(Crew,Next,K,Loaded).Lines;
-                    if(!Lines.IsEmpty() && Lines[0].English==Picked.Lines[0].English) Variety->WordingAt[Next][K]=Frame;
-                }
-        }
+    }
+    if(!PendingParts.bSlotOnly)
+    {
+        Variety->WordingAt[Next][Wording]=Frame;
+        // Another reading of the same sentence counts as said too.
+        if(!Picked.Lines.IsEmpty())
+            for(int32 K=0;K<=MaxWordings;++K)
+            {
+                const auto& Lines=BankClip(Crew,Next,K,Loaded).Lines;
+                if(!Lines.IsEmpty() && Lines[0].English==Picked.Lines[0].English) Variety->WordingAt[Next][K]=Frame;
+            }
     }
     if(!CapturePath.IsEmpty())
         Trace+=FString::Printf(TEXT("speech kind=%d tick=%lld car=%d audio_s=%.4f wording=%d callout=%d crew=%d joined=%d reply=%d number=%d\n"),
