@@ -373,7 +373,7 @@ void FVenueFacilities::UpdateCrowd(double PictureSeconds,const FVenueCrowdStimul
 }
 
 bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueScene& Scene,
-    const FString& PitJson,bool bPolish)
+    const FString& PitJson,bool bPolish,const FVector& Wind)
 {
     if (!World || !Scene.IsReady()) { return false; }
     UMaterialInterface* Master=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_VehicleMaster.M_VehicleMaster"));
@@ -806,7 +806,7 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
         if (!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoVenueFlags")))
         {
             FlagCloth=MakeShared<FVenueFlagCloth>();
-            BuildVenueFlags(Track,Scene,Batch,TentFeet,*FlagCloth);
+            BuildVenueFlags(Track,Scene,Batch,TentFeet,*FlagCloth,Wind);
         }
         const int32 Boards=FinalExitBoards(Track,Scene,Batch);
         UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP venue landmarks terrace=%d boards=%d covered_approaches=2"),

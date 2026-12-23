@@ -14,6 +14,7 @@
 #include "BroadcastReplay.h"
 #include "TrackMesh.h"
 #include "VenueScene.h"
+#include "VenueMotion.h"
 #include "VenueFacilities.h"
 #include "GT3Effects.h"
 #include "RaceWetVisuals.h"
@@ -458,6 +459,7 @@ private:
 	FTrackGeometry Track;
 	FVenueScene VenueScene;
 	FVenueFacilities VenueFacilities;
+	VenueMotion::FDriver VenueWind;
 	FString VenueOverview;
     bool bRoadPhotoIsolate = false;
 

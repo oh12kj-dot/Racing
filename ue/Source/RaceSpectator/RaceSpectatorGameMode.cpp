@@ -3867,6 +3867,7 @@ void ARaceSpectatorGameMode::ApplyPlayback(double Seconds)
 	const FSimFrame& B = Recording->Get(F1);
 	VenueFacilities.UpdateCrowd(Seconds,FVenueCrowdStimulus::FromRecording(*Recording,FVenueCrowdStimulus::PoseSeconds(Seconds)));
 	VenueFacilities.UpdateStartLights(A.SimTick,A.GreenTick);
+	VenueWind.Update(Seconds);
 	if (!bFormulaRace && !bRoadRace) GT3Effects.ApplyLamps(*Recording,FMath::Clamp<int64>(FMath::FloorToInt64(FramePos+1.0e-6),0,Published-1));
 	FWheelPlayback* WheelPlayback = WheelPlaybackByGameMode.Find(this);
 	const bool bOptimized = WheelPlayback != nullptr;
@@ -4447,7 +4448,7 @@ bool ARaceSpectatorGameMode::SetupTrackAndRigs()
         bVenueSight = !FParse::Param(FCommandLine::Get(), TEXT("SimAppNoVenueSight"));
         FString PitJson;
         if (!FFileHelper::LoadFileToString(PitJson, *(Assets / TEXT("tracks/aoyama_ring.pit.json"))) ||
-            !VenueFacilities.Build(GetWorld(),Track,VenueScene,PitJson,bPolish))
+            !VenueFacilities.Build(GetWorld(),Track,VenueScene,PitJson,bPolish,VenueMotion::WindDirection(Seed)))
         {
             MarkVenue(TEXT("facilities-failed"));
             Fail(TEXT("cannot create Aoyama trackside facilities"),3);
@@ -4455,6 +4456,7 @@ bool ARaceSpectatorGameMode::SetupTrackAndRigs()
         }
         MarkVenue(bPolish ? TEXT("facilities-polished") : TEXT("facilities-baseline"));
         MarkVenue(TEXT("facilities-ready"));
+        VenueWind.Begin(GetWorld(),Seed);
         if(!bRoadRace) PitCrew.Build(GetWorld(),Track,PitJson,bFormulaRace,TotalLaps == 8);
         if (!SpawnVenueRoadDetail(GetWorld(),Track,VenueScene))
         {

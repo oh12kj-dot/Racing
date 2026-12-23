@@ -107,7 +107,9 @@
       "Afterfire/M_GT3Afterfire"
     ],
     "build_aoyama_canopy.py": [
-      "Materials/M_AoyamaCanopy"
+      "Materials/M_AoyamaCanopy",
+      "Materials/M_AoyamaCanopySway",
+      "Materials/MPC_VenueMotion"
     ],
     "build_aoyama_surfaces.py": [
       "Materials/Aoyama/M_AoyamaSurface",
