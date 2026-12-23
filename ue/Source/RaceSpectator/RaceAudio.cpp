@@ -1807,13 +1807,23 @@ const FRaceAudio::FCastClip& FRaceAudio::PickWording(int32 Crew,int32 Cue,uint8 
             const auto& Lines=BankClip(Crew,Cue,Index[I],Mask).Lines;
             bFresh |= Lines.Num()>0 && !RecentBroadcastLines.Contains(Lines[0].English);
         }
+        // A line that has to be said (a pass, a contact) also takes a sentence not said for five minutes when there is
+        // one, and otherwise the one said longest ago.
+        bool bAnyRested=false;
+        int64 Oldest=TNumericLimits<int64>::Max();
+        if(bTopicScore)
+            for(int32 I=0;I<N;++I)
+            {
+                bAnyRested|=SentenceRested(Cue,Index[I],Frame);
+                Oldest=FMath::Min(Oldest,Variety->WordingAt[Cue][Index[I]]);
+            }
         int32 Best[1+MaxWordings], Count=0;
         uint32 Least=MAX_uint32;
         for(int32 I=0;I<N;++I)
         {
             const int32 K=Index[I];
             const auto& Lines=BankClip(Crew,Cue,K,Mask).Lines;
-            if(bFreshOnly ? !SentenceRested(Cue,K,Frame) : bFresh && (Lines.IsEmpty() || RecentBroadcastLines.Contains(Lines[0].English))) continue;
+            if(bTopicScore ? (bAnyRested ? !SentenceRested(Cue,K,Frame) : Variety->WordingAt[Cue][K]!=Oldest) : bFresh && (Lines.IsEmpty() || RecentBroadcastLines.Contains(Lines[0].English))) continue;
             // Least used in this race first; among those, the one heard least in earlier races (stage 1 C).
             const uint32 Used=uint32(BroadcastTakeUse[Cue][K])*16u+(bHeardMemory ? uint32(HeardBefore.Get(Cue,K)) : 0u);
             if(Used<Least) { Least=Used; Count=0; }
@@ -2218,6 +2228,7 @@ void FRaceAudio::ResetBroadcastHistory()
     PendingFastest=INDEX_NONE; PendingFastestAt=-1;
     LastMinorAt=LastRecapAt=LastLeadingByAt=-36000; LapsSaid=0; QuietFills=0; bBigMoverSaid=false;
     for(auto& T:BroadcastLastName) T=-600*SimFrameHz;
+    bLastCallNamed=false;
     for(auto& T:BroadcastLastFull) T=-600*SimFrameHz;
     ContactSaid.Reset(); YellowSaid=BackgroundSaid=0; BackgroundCount=AskBattleCount=0;
     BioSaid=0; BioCount=0; LastBioAt=LastWhoAt=-36000; BioNoteUsed=0; bLastWhoBio=false; WhoSaidAt.Init(-36000,MaxCars);
@@ -2443,7 +2454,7 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
         const int32 Pool=RaceRoster::PoolIndexOf(Car);
         const FCastClip* CallNum=CalloutNumbers.IsValidIndex(CalloutNumberAt(Car,Female)) ? &CalloutNumbers[CalloutNumberAt(Car,Female)] : nullptr;
         const FCastClip* CallSur=Pool>=0 && CalloutSurnames.IsValidIndex(CalloutSurnameAt(Pool,Female)) ? &CalloutSurnames[CalloutSurnameAt(Pool,Female)] : nullptr;
-        if(!PendingParts.bNoCallout && CallNum && CallSur && !CallNum->PCM.IsEmpty() && !CallSur->PCM.IsEmpty() &&
+        if(!PendingParts.bNoCallout && !(PendingParts.bNameInTurn && bLastCallNamed) && CallNum && CallSur && !CallNum->PCM.IsEmpty() && !CallSur->PCM.IsEmpty() &&
             Frame-BroadcastLastName[Car]>=(PendingParts.bForceCallout ? (IsUrgentClass(Kind) || !bTopicScore ? 25 : 45) : 75)*SimFrameHz)
         {
             // Broadcasters say the name, not "Car seven": the surname alone, never the number (it stays in the
@@ -2539,6 +2550,7 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
             Pieces.Last().GapAfter=Rate*45/100;
             Pieces.Add({&Said,0,Said.PCM.Num(),0});
             LastKind[F]=Frame;
+            Variety->WordingAt[F][FollowWording]=Frame;
         }
     }
     if(Number)
@@ -2604,6 +2616,7 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
     if(bCast) { CastPrevEnd=ClipEndFrame; CastFrom=Frame; ClipEndFrame=Frame+(Play->PCM.Num()+Rate/SimFrameHz-1)/(Rate/SimFrameHz); ClipPriority=Priority; }
     LastCall=LastKind[Next]=Frame;
     bYieldable=PendingParts.bYield;
+    if(bCast) bLastCallNamed=bCallout || Named!=0;
     if(BioLine) BroadcastLastName[Car]=Frame;   // the story names the driver: no callout for a while
     Speaking=FSpeakingSubject();
     if(bCast)
@@ -2622,7 +2635,17 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
             RecentBroadcastLines.Add(Picked.Lines[0].English);
         }
         HeardThisRace.Add(Next,Wording);
-        if(!PendingParts.bSlotOnly) Variety->WordingAt[Next][Wording]=Frame;
+        if(!PendingParts.bSlotOnly)
+        {
+            Variety->WordingAt[Next][Wording]=Frame;
+            // Another reading of the same sentence counts as said too.
+            if(!Picked.Lines.IsEmpty())
+                for(int32 K=0;K<=MaxWordings;++K)
+                {
+                    const auto& Lines=BankClip(Crew,Next,K,Loaded).Lines;
+                    if(!Lines.IsEmpty() && Lines[0].English==Picked.Lines[0].English) Variety->WordingAt[Next][K]=Frame;
+                }
+        }
     }
     if(!CapturePath.IsEmpty())
         Trace+=FString::Printf(TEXT("speech kind=%d tick=%lld car=%d audio_s=%.4f wording=%d callout=%d crew=%d joined=%d reply=%d number=%d\n"),
@@ -3517,13 +3540,14 @@ bool FRaceAudio::DispatchScored(int64 Frame,const FSimFrame& B,int32 Lead,int32 
         if(bPredictions && CatchLaps>0) Offer(CandProject,.9,Nov(PairGapKey,G,.3,180,true)*PairRest,120);
         if(bPredictions && !bEarly && G<.6 && !Prediction.bOpen && PredictionCount<2) Offer(CandPredict,.8,PairRest,120);
     }
-    // The battle the director is showing, in words without a number. It used to have a timer of its own.
-    if(!bNoNameOnly && Front!=INDEX_NONE && (OnAir.Story.StartsWith(TEXT("battle:")) || OnAir.Story.StartsWith(TEXT("pack:"))) &&
+    // The battle the director is showing, in words without a number. It used to have a timer of its own. It follows six
+    // seconds of quiet, when the general topics can reach the bar too, so it is one of several and not the only one.
+    if(!bNoNameOnly && Frame-ClipEndedAt>=6*SimFrameHz && Frame-LastOnAirBattleAt>=25*SimFrameHz && Front!=INDEX_NONE && (OnAir.Story.StartsWith(TEXT("battle:")) || OnAir.Story.StartsWith(TEXT("pack:"))) &&
         B.Status[Front].laps==B.Status[Back].laps && Geometry && Geometry->Length>0. && Settled(Frame,Front) && Settled(Frame,Back))
     {
         double D=B.Status[Front].s-B.Status[Back].s;
         if(D<0.) D+=Geometry->Length;
-        if(D/FMath::Max(1.,double(B.Status[Back].speed_mps))<=1.5) Offer(CandBattle,.75,PairRest,60);
+        if(D/FMath::Max(1.,double(B.Status[Back].speed_mps))<=1.5) Offer(CandBattle,.75,PairRest,90);
     }
     if(!bNoNameOnly && bPair && TrendTopic!=TopicNone && CastGapSlot(G)!=INDEX_NONE) Offer(CandGapTrend,.85,PairRest,45);
     if(bPredictions && !bNoNameOnly && PredictionSaid!=0 && Frame<=PredictionSaidUntil)
@@ -3624,7 +3648,7 @@ bool FRaceAudio::DispatchScored(int64 Frame,const FSimFrame& B,int32 Lead,int32 
             if(TopicUses[T]<Best) { Best=TopicUses[T]; TalkTopic=T; }
         }
     }
-    if(TalkTopic!=TopicNone) Offer(CandTalk,.32,1.,90);
+    if(TalkTopic!=TopicNone) Offer(CandTalk,.36,1.,90);
     if(bAsides && AsideCount<3 && !bClosing && Frame-LastIncidentAt>=60*SimFrameHz && Frame-LastPassClassAt>=20*SimFrameHz &&
         Frame-LastKind[int32(ECall::CastContact)]>=60*SimFrameHz && Frame-LastKind[int32(ECall::CastYellow)]>=60*SimFrameHz)
         Offer(CandAside,.3,1.,150);
@@ -3644,6 +3668,7 @@ bool FRaceAudio::DispatchScored(int64 Frame,const FSimFrame& B,int32 Lead,int32 
     const auto Say=[&](ECall Cue,int32 Car,int32 Slot,double Value,int32 Car2=INDEX_NONE,ECall Follow=ECall::Count)
     {
         FParts Parts; Parts.Slot=Slot; Parts.bForceCallout=true; Parts.Car2=Car2; Parts.Follow=Follow;
+        Parts.bNameInTurn=Car2!=INDEX_NONE;   // the pair on screen: no name right after a line that opened with one
         if(!PlayComposed(Cue,1,Frame,Car,Parts)) return false;
         LastFillAt=Frame;
         if(Slot!=INDEX_NONE) TraceFact(Frame,Cue,Car,Slot,Value);
@@ -3672,7 +3697,7 @@ bool FRaceAudio::DispatchScored(int64 Frame,const FSimFrame& B,int32 Lead,int32 
         }
         case CandBattle:
         {
-            FParts Parts; Parts.bForceCallout=true; Parts.Car2=Front;
+            FParts Parts; Parts.bForceCallout=true; Parts.bNameInTurn=true; Parts.Car2=Front;
             if(!PlayComposed(ECall::CastOnAirBattle,1,Frame,Back,Parts)) return false;
             LastFillAt=LastOnAirBattleAt=Frame; Facts.Note(FactKey(EFact::PairTalk,Front,Back),0.,Frame);
             if(!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty())
@@ -3685,7 +3710,7 @@ bool FRaceAudio::DispatchScored(int64 Frame,const FSimFrame& B,int32 Lead,int32 
         }
         case CandGapTrend:
         {
-            FParts Parts; Parts.Slot=CastGapSlot(G); Parts.bForceCallout=true; Parts.Car2=Front;
+            FParts Parts; Parts.Slot=CastGapSlot(G); Parts.bForceCallout=true; Parts.bNameInTurn=true; Parts.Car2=Front;
             ECall Cue=TrendTopic==TopicGapDown ? ECall::CastGapDown : ECall::CastGapUp;
             if(Cue==ECall::CastGapDown && bClosing && G<.6) Cue=HotOr(ECall::CastGapDownHot,ECall::CastGapDown,true,Frame);
             if(!Topic(Cue,TrendTopic,Back,Parts,0,G)) return false;

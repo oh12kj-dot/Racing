@@ -289,6 +289,7 @@ private:
     struct FParts { int32 Slot=INDEX_NONE, TailCar=INDEX_NONE, Car2=INDEX_NONE, Slot2=INDEX_NONE, Slot3=INDEX_NONE;
         bool bForceCallout=false, bSlotOnly=false; ECall Follow=ECall::Count;
         int32 BioWording=0; bool bNoCallout=false;
+        bool bNameInTurn=false;   // no name when the line before this one opened with a name
         bool bYield=false; int32 Topic=0; };   // BioWording 1-2: lead + the car's story + the analyst's note
     FParts PendingParts;
     // docs/commentary-phase456.md section 3: topic fills, which a pass, an incident or a contact may cut short.
@@ -458,7 +459,7 @@ private:
     int64 LastScoredAt=-36000, HushFrames=0;
     // A topic that may be left out is left out when all its sentences were said in the last five minutes.
     static constexpr int64 SentenceRest=300*SimFrameHz;
-    bool bFreshOnly=false;
+    bool bFreshOnly=false, bLastCallNamed=false;
     bool SentenceRested(int32 Cue,int32 Wording,int64 Frame) const { return Frame-Variety->WordingAt[Cue][Wording]>=SentenceRest; }
     bool HasRestedSentence(int32 Crew,int32 Cue,uint8 Mask,int64 Frame) const;
     bool DispatchScored(int64 Frame,const FSimFrame& B,int32 Lead,int32 Second,uint32 LapNow,uint32 RaceLaps,bool bWet,bool bNoNameOnly);
