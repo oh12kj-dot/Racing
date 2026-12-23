@@ -4,7 +4,7 @@ Reads the file written by -SimAppVenueScreenTrace=<csv> (FVenueScreens, venue-li
 holds the ten lines drawn ("shown") and the recorded state of every car in that frame ("raw"). This tool works
 the picture out again from the raw lines only: order from the recorded position, the lap from the leader's
 laps, retirements and pit visits from the recorded states, and each gap by looking up when the leader was at
-that car's place (interpolated between the one-second samples). It shares no code with the game.
+that car's place (interpolated between the one-second samples with the recorded speeds). It shares no code with the game.
 
 Usage: py -I tools/check_venue_screens.py <csv> <track length m> <race laps> [gap tolerance s]
 """
@@ -23,19 +23,27 @@ def main():
             if p[0] == "shown":
                 shown[int(p[1])].append(dict(header=p[3], pos=int(p[4]), car=int(p[5]), name=p[6], gap=p[7], state=p[8]))
             else:
-                raw[int(p[1])][int(p[3])] = dict(pos=int(p[4]), laps=int(p[5]), s=float(p[6]), run=int(p[8]), pit=int(p[9]), green=p[10] == "1")
+                raw[int(p[1])][int(p[3])] = dict(pos=int(p[4]), laps=int(p[5]), s=float(p[6]), v=float(p[7]), run=int(p[8]), pit=int(p[9]), green=p[10] == "1")
     seconds = sorted(shown)
     errors, gaps, worst, kinds = [], 0, 0.0, collections.Counter()
-    progress = {c: [(t, raw[t][c]["laps"] * length + raw[t][c]["s"]) for t in seconds if c in raw[t]] for c in raw[seconds[0]]}
+    progress = {c: [(t, raw[t][c]["laps"] * length + raw[t][c]["s"], raw[t][c]["v"]) for t in seconds if c in raw[t]] for c in raw[seconds[0]]}
 
     def when(car, place, now):
         """Last second-sample interval in which this car first reached the place."""
         track = progress[car]
-        for (t0, a), (t1, b) in zip(track, track[1:]):
+        for (t0, a, va), (t1, b, vb) in zip(track, track[1:]):
             if t1 > now + 1:
                 return None
             if a < place <= b:
-                return t0 + (t1 - t0) * (place - a) / (b - a)
+                # Between two samples the car follows the cubic through both places and both recorded speeds:
+                # a straight line is up to 0.2 s wrong while the field accelerates off the grid.
+                low, high, d = 0.0, 1.0, t1 - t0
+                for _ in range(30):
+                    u = 0.5 * (low + high)
+                    at = (a * (1 + 2 * u) * (1 - u) ** 2 + b * u * u * (3 - 2 * u)
+                          + d * (va * u * (1 - u) ** 2 - vb * u * u * (1 - u)))
+                    low, high = (u, high) if at < place else (low, u)
+                return t0 + d * 0.5 * (low + high)
         return None
 
     def bad(t, text):
@@ -51,6 +59,9 @@ def main():
             kinds["result"] += 1
             if len({r["car"] for r in rows}) != len(rows):
                 bad(t, "a car is listed twice")
+            # The recorded position still follows the cars after the flag; until the listed cars have finished it is the result.
+            if t <= min(k for k in seconds if shown[k][0]["header"] == "FINAL RESULT") + 60 and [r["car"] for r in rows] != order[:len(rows)]:
+                bad(t, f"result {[r['car'] for r in rows]} recorded {order[:len(rows)]}")
             continue
         if [r["car"] for r in rows] != order[:len(rows)]:
             bad(t, f"order {[r['car'] for r in rows]} recorded {order[:len(rows)]}")
