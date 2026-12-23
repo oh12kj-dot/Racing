@@ -18,11 +18,10 @@
 //!
 //! The ignored test `pb2_session_equivalence` in `crates/sim-core/tests/pb2_acceptance.rs`
 //! compares only the default path (`RaceSession::new_with_overtaking`, one seed, one arm) with
-//! the test runner (same seed, arm and tick count: same digest). It agrees only while no car
-//! retires during the compared ticks, because retirement differs: the session still retires a
-//! stalled car after 3600 ticks where the runner now waits 7200 (audit A3-3ab-01, a design
-//! decision that is still open). It is not run by CI. Whenever either side changes, run it
-//! again; it does not cover the product presets.
+//! the test runner (same seed, arm and tick count: same digest). Both sides retire a stalled
+//! car after 7200 ticks (120 s; unified with the runner per audit A3-3ab-01, KJ decision
+//! 2026-12-23), so the retirement no longer breaks the comparison. It is not run by CI.
+//! Whenever either side changes, run it again; it does not cover the product presets.
 
 #![warn(missing_docs)]
 
@@ -230,8 +229,8 @@ pub const GRID_LINE_CROSSINGS: u32 = 1;
 /// [`UNLIMITED_LAPS`]). When the leader completes `total_laps` the race control goes to
 /// `Finished`: every car keeps running (none is held), blue flags and the pass observation stop.
 ///
-/// Differs from the runner in `retire_stall_ticks`: 3600 here, 7200 in the runner since
-/// 2026-11-21 (audit A3-3ab-01; which value the product keeps is an open design decision).
+/// `retire_stall_ticks` is 7200 (120 s), matching the runner since 2026-11-21
+/// (audit A3-3ab-01; KJ adopted the runner's value for the product on 2026-12-23).
 fn race_config(total_laps: u32) -> RaceConfig {
     RaceConfig {
         sim_dt: sim_core::SIM_DT,
@@ -242,7 +241,7 @@ fn race_config(total_laps: u32) -> RaceConfig {
         } else {
             total_laps + GRID_LINE_CROSSINGS
         },
-        retire_stall_ticks: 3600,
+        retire_stall_ticks: 7200,
         retire_stall_ds: 0.5,
     }
 }
