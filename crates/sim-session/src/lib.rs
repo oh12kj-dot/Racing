@@ -770,6 +770,18 @@ pub struct Pb2Config {
     /// A1 (`docs/attack-defence-contract.md`): the follower's look, `World::set_tow_look` (0 off, 1 evaluate only,
     /// 2 on). Off: bit-identical.
     pub tow_look: u8,
+    /// `RACING_EXPERIMENTAL_GREEN_PREP` (audit A3-3ab-02): green-pass preparation for the
+    /// expanded GT3 field. `None` keeps the legacy environment fallback (enabled unless the
+    /// variable is exactly `"0"`); `Some(v)` overrides the environment. Note the frozen
+    /// sim-driver still reads the same variable with the opposite default (enabled only for
+    /// `"1"`; `docs/environment-switches.md`).
+    pub experimental_green_prep: Option<bool>,
+    /// `RACING_BRISK_PIT`: short tyre-only pit service for the expanded GT3 8-lap race.
+    /// `None`: legacy environment fallback (enabled unless exactly `"0"`).
+    pub brisk_pit: Option<bool>,
+    /// `RACING_TEAM_PITS`: team-strategy pit calls. `None`: legacy environment fallback
+    /// (enabled unless exactly `"0"`).
+    pub team_pits: Option<bool>,
 }
 
 impl Default for Pb2Config {
@@ -805,6 +817,9 @@ impl Default for Pb2Config {
             spectator_road: false,
             spectator_gt3: false,
             spectator_gt3_expanded: false,
+            experimental_green_prep: None,
+            brisk_pit: None,
+            team_pits: None,
         }
     }
 }
@@ -847,6 +862,9 @@ impl Pb2Config {
             spectator_road: false,
             spectator_gt3: false,
             spectator_gt3_expanded: false,
+            experimental_green_prep: None,
+            brisk_pit: None,
+            team_pits: None,
         }
     }
 
@@ -1377,7 +1395,9 @@ impl RaceSession {
         if config.spectator_gt3 && config.spectator_gt3_expanded && config.incident_flags
             && matches!(config.total_laps, 5 | 8)
         {
-            let enabled = std::env::var("RACING_EXPERIMENTAL_GREEN_PREP").as_deref() != Ok("0");
+            let enabled = config
+                .experimental_green_prep
+                .unwrap_or_else(|| std::env::var("RACING_EXPERIMENTAL_GREEN_PREP").as_deref() != Ok("0"));
             world.set_green_pass_preparation(enabled);
             world.enable_divider_recovery();
             world.enable_runoff_overturn_retirement();
@@ -1397,7 +1417,9 @@ impl RaceSession {
 
         let brisk_pits = config.spectator_gt3 && config.spectator_gt3_expanded
             && config.total_laps == 8 && matches!(config.pit_call_policy, PitCallPolicy::Laps { .. })
-            && std::env::var("RACING_BRISK_PIT").as_deref() != Ok("0");
+            && config
+                .brisk_pit
+                .unwrap_or_else(|| std::env::var("RACING_BRISK_PIT").as_deref() != Ok("0"));
         // Single-seater tyre-only service: four corners in parallel. A crew
         // finishing work is not permission to depart into occupied pit traffic.
         let formula_stop = formula && config.total_laps == 8
@@ -1422,7 +1444,9 @@ impl RaceSession {
         let team_strategy = (config.spectator_gt3 || formula_stop)
             && config.total_laps == 8
             && matches!(config.pit_call_policy, PitCallPolicy::Laps { .. })
-            && std::env::var("RACING_TEAM_PITS").as_deref() != Ok("0");
+            && config
+                .team_pits
+                .unwrap_or_else(|| std::env::var("RACING_TEAM_PITS").as_deref() != Ok("0"));
         let mut plan = PitPlan::for_field(
             &Rng::from_seed(seed).derive("pits"),
             CARS,
