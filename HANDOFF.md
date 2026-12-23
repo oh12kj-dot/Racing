@@ -29,10 +29,10 @@
 - **性能は不合格のまま反映**（KJ: 性能改善は別セッションでまとめて行う）。合格基準は改修を全部切った状態から GPU・game の p95 増加が各 0.5 ms 以内。修正前の実測（1080p、各1回）: GPU +2.36 ms、game +4.20 ms、p50 fps 約 53→49。
 - 入れた対策: 観客の姿勢を 20 Hz の格子で更新（`bce27e1f`、`-SimAppNoCrowdThrottle`）、スタンド・テラス・土手の観客を 60 m 区画に分けて映る時だけ更新（`b0f7cfa0`、`-SimAppNoCrowdSplit`）。分割あり・なしの画像は一致。分割の効果（2026-12-23 測定、各2回）: game p95 約 −2.4 ms。
 - 性能の引き継ぎ: game の原因は観客の姿勢計算（`-SimAppFreezeCrowd` で p50 11.1→7.8 ms、エディタ版）。GPU は未解明（影・VSM・観客のレイトレーシングは否定。固定場面の土手の差は約 0.6 ms、梱包版の通し走行は +1.7 ms）。20 Hz 更新だけでは p95 は下がらない見込み。同じ PC で別のアプリが動くと測定は無効になる。測定 CSV と待機つき測定スクリプトは作業ツリー `tilapia` の `target/venue/perf*/`（git 管理外）。
-- **場内アナウンスも不完全**: 5周でスタート・残り周回・ファイナルラップが出ない（首位交代・上位3台・お礼は出る）。スタートは実況と重なって 6 秒の期限切れ、他は原因未特定。音の聞き比べ、8周、24台完走、記録との照合は未確認（旗の一時停止・シークと視線は第1段で確認済み）。スポンサー名は KJ の確認待ち。
+- 場内アナウンスの不具合（5周でスタート・残り周回・ファイナルラップが出ない）は、下の「その2」で直した。配布版にはまだ入っていない。スポンサー名は KJ の確認待ち。
 - ビルド条件: 音声バンクは `build/venue-pa`（`render_venue_pa.py` で生成、git 管理外）。`build/release-trunk/build/venue-pa` にも置いた。無いと旧 2 文の PA になる。
-- **その2（ブランチ `venue-liveliness-3-20261223`、契約 [docs/venue/design-contract-2.md](docs/venue/design-contract-2.md)、KJ 承認済み）**: 第1段（木の揺れ・雲の流れ、`VenueMotion.h`）は実装・確認済みで、KJ の返事待ち。結果は notes.md の「その2: 第1段」。配布版と master には未反映。
-- 次: 第2段（芝のむら、奥の林と建物、順位の情報パネル）→ 第3段（PA の出ない場面・字幕、レース前 25 秒）。各段の終わりに KJ の返事を待つ。終わったら、実況（PR #76、master への統合を担当）と監査 §6 のセッションに、最終コミットとブランチ名を知らせる。
+- **その2（ブランチ `venue-liveliness-3-20261223`、契約 [docs/venue/design-contract-2.md](docs/venue/design-contract-2.md)、KJ 承認済み）**: 全3段を実装・確認済み（木の揺れ、雲、地面のむら、奥の林と建物、順位の画面4基、場内アナウンス、レース前25秒）。結果は [docs/venue/notes.md](docs/venue/notes.md) の「その2」。性能は項目ごとに上限 0.5 ms 内だが、測定のぶれ（GPU 約1 ms）より小さい差での判定。**配布版・master には未反映、push なし。**
+- 次: KJ の判断待ち — (1) 実況ありだと画面の速さでアナウンスの時刻が最大 3.1 秒ずれる件を受け入れるか、(2) 音の聞き比べ、(3) スポンサー名、(4) 反映と統合。master への統合は実況（PR #76）のセッションが担当。配布用パッケージは車体素材の新しい `build/release-trunk` で作る。
 
 ## 市販車の電子速度リミッター追加（2026-12-20、ブランチ `oh12kj-dot/audit-production-car-specs`）
 - 設計ゲート承認（条件付き、独立サブエージェントによる審査。実Opusはこの環境では利用不可）範囲で実装: `EngineParams.speed_limiter_mps: Option<f64>`（serde default、schema_version据置き）を追加し、パワートレインで前進速度リミッター到達時にトルクカット（解除は -2km/h ヒステリシス）、`sim-line` の `PerformanceEnvelope.v_max` を同値クランプ。値を入れたのは実車に電子リミッターがある5車種のみ: Supra/Z/Mustang 69.29m/s（155mph）、M2 69.44m/s（250km/h、M Driver's Packageなし）、GR86 62.58m/s（140mph）。残り8車種とGT3/Formulaは `None` で従来どおり。
