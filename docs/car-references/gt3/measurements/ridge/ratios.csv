@@ -1,0 +1,8 @@
+car,item,photo,source_id,model_before,model_after,limit,note
+ridge,count.fender_louvre,13,ridge_a02,6,未確認,一致,x01 でも13本
+ridge,count.wheel_spoke_tips,10,ridge_side,12,未確認,一致,Y字5組。先端は36度の等間隔
+ridge,count.diffuser_fins,6,ridge_a00,未測定,未確認,一致,大4枚と外側の小板2枚
+ridge,count.wing_stays,2,ridge_a00,2,未確認,一致,スワンネック
+ridge,count.drl_strokes_per_lamp,2,ridge_front,未測定,未確認,一致,前照灯
+ridge,count.tail_strokes_per_lamp,3,ridge_side,0,未確認,一致,側面の斜めの点灯線
+ridge,count.canards_per_side,0,ridge_front,1,未確認,一致,不一致。部品の数を変えないため幅6 mmの板を残した

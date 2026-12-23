@@ -458,11 +458,14 @@ def exhaust_aperture(center, radii, extension=0.0, skew=0.0):
     return contour
 
 
-def cut_shell_aperture(mesh, outline, axis, side, centre, fill_slot=None, finish=None):
+def cut_shell_aperture(mesh, outline, axis, side, centre, fill_slot=None, finish=None, skin_only=False, roll=None):
     """Clip the actual bumper/fender skin, rather than placing black stickers.
 
     axis is the face normal (x on either fascia, z on the flank, y on the hood);
     clip in its two-dimensional tangent plane while retaining the source winding.
+    skin_only: ignore the dark flanges folded under the paint when tracing the rim;
+    their points would interleave with the paint's and stretch the roll across the hole.
+    roll: (inset, drop) fractions of the rolled edge, for openings too small for the full one.
     """
     tangent=2 if axis==0 else 0
     second=2 if axis==1 else 1
@@ -558,7 +561,7 @@ def cut_shell_aperture(mesh, outline, axis, side, centre, fill_slot=None, finish
             if len(surface)>=3:
                 if fill_slot is not None:
                     fragment(surface,fill_slot,smooth,facing)
-                if finish is not None:
+                if finish is not None and not (skin_only and slot==gt3_body.SLOT_DUCT):
                     retain_edge(surface,slot)
 
     if finish is not None:
@@ -573,8 +576,8 @@ def cut_shell_aperture(mesh, outline, axis, side, centre, fill_slot=None, finish
         mx=sum(q[0] for q in outline)/len(outline)
         my=sum(q[1] for q in outline)/len(outline)
         layers=[[weld(q) for _,q,_ in ordered]]
-        for amount, vertical in ((.09,.018),(.23,.055),(.41,.128),
-                                 (.59,.236),(.77,.405),(.89,.666),(1.,1.)):
+        for amount, vertical in roll or ((.09,.018),(.23,.055),(.41,.128),
+                                         (.59,.236),(.77,.405),(.89,.666),(1.,1.)):
             ring=[]
             for _,q,_ in ordered:
                 z=list(q)
@@ -594,7 +597,7 @@ def cut_shell_aperture(mesh, outline, axis, side, centre, fill_slot=None, finish
                 aim[tangent]=mx-q[tangent]
                 aim[second]=my-q[second]
                 if n.dot(Vector(aim))<0.:quad=tuple(reversed(quad))
-                slot=(paint_slot if paint_slot in (0,1,3) else 0) if j<3 else dark_slot
+                slot=(paint_slot if paint_slot in (0,1,3) else 0) if j<(1 if roll else 3) else dark_slot
                 mesh.add_face(quad,slot,True)
         return len(ordered)
     return 0
@@ -846,10 +849,13 @@ RIDGE_FRONT = {
     "apron": [(-360,95),(360,95),(345,128),(-345,128)],
     "ribs": [(316,405),(530,545)],
 }
+# Bonnet outlet, forward / lateral metres on the skin.
+RIDGE_BONNET = [(1.05,.385),(1.09,.290),(1.835,.180),(1.853,.200),(1.850,.370),(1.838,.490),
+                (1.800,.570),(1.753,.640),(1.700,.668),(1.640,.672),(1.460,.668)]
 RIDGE_REAR = {
     "mouth": [(-676,292),(676,292),(652,335),(605,378),(560,394),(-560,394),(-605,378),(-652,335)],
     "vent": [(722,404),(884,371),(896,388),(894,560),(884,606),(866,620),(780,618),(726,608)],
-    "trim": [(-1000,185),(1000,185),(990,637),(-990,637)],
+    "trim": [(-690,185),(690,185),(985,372),(985,637),(-985,637),(-985,372)],
     "under": [(-676,120),(676,120),(676,270),(-676,270)],
 }
 
@@ -858,7 +864,7 @@ RIDGE_REAR = {
 # and the corner behind it (forward / vertical metres, convex pieces).
 RIDGE_CARBON = ([(-1.12,.02),(.80,.02),(.80,.190),(.24,.220),(-.54,.275),(-1.12,.290)],
                 [(-1.12,.291),(-.560,.277),(-.818,.331),(-.916,.493),(-1.12,.512)],
-                [(-2.30,.02),(-1.80,.02),(-1.80,.597),(-2.30,.637)])
+                [(-2.30,.02),(-1.80,.02),(-1.80,.597),(-1.93,.637),(-2.30,.637)])
 
 
 def ridge_openings(coach):
@@ -886,10 +892,12 @@ def gt3_top_ducts(exterior, nose, cowl, width):
     if exterior=="ridge" and SIDE_SCOOPS.get("ridge"):
         # One large raked outlet each side and the slats on the fender crown.
         for sign in (-1,1):
-            outline=[(1.06,sign*.350),(1.84,sign*.255),(1.81,sign*.515),(1.63,sign*.625),(1.42,sign*.640)]
-            features.append(("bonnet_extractors",rounded_loop(outline if sign>0 else outline[::-1],.12),.078))
-            for k in range(6):
-                features.append(("fender_vents",loop(1.665-.088*k,sign*.828,.046,.048),.039))
+            outline=[(x,sign*z) for x,z in RIDGE_BONNET]
+            features.append(("bonnet_extractors",outline if sign>0 else outline[::-1],.078))
+            for k in range(13):
+                x=1.203+.0397*k
+                slot=[(x-.007,sign*.785),(x+.007,sign*.785),(x-.036,sign*.955),(x-.050,sign*.955)]
+                features.append(("fender_vents",slot if sign>0 else slot[::-1],.039))
         return features
     if exterior=="crest":
         # The AMG has two long fore/aft bands flanking a painted bonnet crown.
@@ -1173,8 +1181,12 @@ def build_grid_body(spec, variant):
     # Both lamp apertures follow the exact projector boundary below.
     add_panel(x0=x_front_line, x1=nose, s0=0.0, s1=1.0, closed=True,
               edges={"x0": "seam", "x1": "cap"}, cap_pockets=[])
-    add_panel(x0=tail, x1=x_rear_line, s0=0.0, s1=1.0, closed=True, cell=.028, cap_steps=30,
-              edges={"x0": "cap", "x1": "seam"})
+    def add_tail(**kw):
+        add_panel(x0=tail, x1=x_rear_line, s0=0.0, s1=1.0, closed=True, cell=.028, cap_steps=30,
+                  edges={"x0": "cap", "x1": "seam"}, **kw)
+    matched = coach is not None and exterior == "ridge"
+    if not matched:
+        add_tail()
     # Match the quarter stations across each folded edge. Interpolating
     # the floor independently admits light at both arch tangencies.
     floor = []
@@ -1201,14 +1213,25 @@ def build_grid_body(spec, variant):
         mirrored = lambda fn, sign=sign: (fn if sign > 0 else (lambda s: fn(1.0 - s)))
         lo, hi = (s_hood, s_sill) if sign > 0 else (1.0 - s_sill, 1.0 - s_hood)
         side_edges = ({"s0": "seam", "s1": "free"} if sign > 0 else {"s0": "free", "s1": "seam"})
-        rows = {"xref": .10} if coach and exterior == "ridge" else {}
+        rows = {"xref": .10} if matched else {}
         add_panel(x0=mirrored(door_front_edge), arch=quarter[0],
                   x1=x_front_line, s0=lo, s1=hi,
                   edges={"x0": "seam", "x1": "seam", **side_edges}, **rows)
         add_panel(x0=mirrored(door_rear_edge), x1=mirrored(door_front_edge), s0=lo, s1=hi,
                   edges={"x0": "seam", "x1": "seam", **side_edges}, **rows)
+        if matched:
+            # The body folds hard behind this shut line. Halve the door's rows
+            # here and reuse them on the tail, so both edges share every point.
+            door_rows = mesh.last_rows
+            rows["rows"] = door_rows+[.5*(a+b) for a,b in zip(door_rows,door_rows[1:])]
         add_panel(x0=x_rear_line, x1=mirrored(door_rear_edge), s0=lo, s1=hi, arch=quarter[1],
                   edges={"x0": "seam", "x1": "seam", **side_edges}, **rows)
+        if matched and sign > 0:
+            flank = mesh.last_rows
+    if matched:
+        middle = [s_hood*i/9. for i in range(1,9)]
+        under = [s_sill+(1.-2.*s_sill)*i/26. for i in range(1,26)]
+        add_tail(rows=middle+flank+under+[1.-q for q in flank+middle])
 
     def face_area(idx):
         total = Vector((0.0, 0.0, 0.0))
@@ -1334,7 +1357,10 @@ def build_grid_body(spec, variant):
     for kind,outline,depth in top_ducts:
         x,z=(sum(pt[i] for pt in outline)/len(outline) for i in (0,1))
         ref=body_point(x,0.0,1.0)[1]
-        edge_counts.append(cut_shell_aperture(mesh,outline,1,1,ref,finish=(.91,.020,4)))
+        skin_only={"skin_only":True} if coach and exterior=="ridge" else {}
+        if skin_only and kind=="fender_vents":
+            skin_only["roll"]=((.41,.128),(1.,1.))
+        edge_counts.append(cut_shell_aperture(mesh,outline,1,1,ref,finish=(.91,.020,4),**skin_only))
     # Side scoops use the same rolled termination as the fascia, rather
     # than the rectangular side closing panel's independent edge.
     for direction in (-1,1):
@@ -1346,6 +1372,8 @@ def build_grid_body(spec, variant):
         for direction in (-1,1):
             for outline in RIDGE_CARBON:
                 cut_shell_aperture(mesh,outline,2,direction,direction*.93,fill_slot=REAR_DARK_SLOT)
+        for direction in (-1,1):
+            cut_shell_aperture(mesh,[(-2.75,.03),(-1.79,.03),(-1.79,.345),(-2.75,.345)],2,direction,direction*.70,fill_slot=REAR_DARK_SLOT)
         # The floor behind the axle is seen around the narrow diffuser.
         cut_shell_aperture(mesh,[(-2.75,-1.03),(-1.79,-1.03),(-1.79,1.03),(-2.75,1.03)],1,-1,.10,fill_slot=REAR_DARK_SLOT)
     outlets=[]
@@ -1850,7 +1878,7 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, body_
             axis=0 if prefix in ("bonnet_extractors","fender_vents") else 1
             bonnet = prefix == "bonnet_extractors"
             if bonnet:
-                count = {"crest": 7, "flare": 4, "ridge": 5, "mesa": 6, "ion": 4}[exterior]
+                count = {"crest": 7, "flare": 4, "ridge": 2, "mesa": 6, "ion": 4}[exterior]
             else:
                 count = 1 if wheel_vent else 3 if prefix in ("front_brake_duct","rear_wheel_duct") else 6
             lo,hi=(op(p[axis] for p in throat) for op in (min,max))
@@ -1863,6 +1891,9 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, body_
                 # skin and leave free slots between successive blades.
                 blade_base=-.010 if wheel_vent else -.021 if bonnet else -.029-depth*.28
                 blade_tilt=.005 if wheel_vent else .014 if bonnet else .021
+                if bonnet and exterior=="ridge":
+                    # Two deep deflectors over the core, not a slatted grille.
+                    blade_base,blade_tilt=-.050,.020
                 lift=lambda a,b,off=0.:project(a,b,blade_base+blade_tilt*(((a,b)[axis]-pos)/span)+off)
                 add(prefix+"_louvers","M_GT3Louver",(.049,.055,.061,1),surface_panel(blade,lift,rings=2))
                 add(prefix+"_louvers","M_GT3Louver",(.049,.055,.061,1),
@@ -1874,6 +1905,17 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, body_
         # Invert the same continuous body surface used to author the skin.
         # A raw BVH probe can hit panel seams and jump to underbody faces.
         k=(round(x,6),round(z,6))
+        if k not in hood_cache and exterior=="ridge":
+            # The slats reach over the fender crown, below the v=1 line.
+            xs=x
+            for _ in range(8):
+                lo,hi=0.,13./skin.n
+                for _ in range(26):
+                    mid=.5*(lo+hi)
+                    lo,hi=(mid,hi) if body_point(xs,*skin.uv(mid))[2]<abs(z) else (lo,mid)
+                xp,y,_=body_point(xs,*skin.uv(lo))
+                xs+=x-xp
+            hood_cache[k]=y
         if k not in hood_cache:
             xs=x
             for _ in range(6):
@@ -1905,7 +1947,20 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, body_
                 return pt.x+d, y, side*z
         add_duct("front_brake_duct",brake_loop,project_brake,.115,9)
         if exterior in REAR_END_VENTS:
-            add_duct("rear_wheel_duct",REAR_END_VENTS[exterior],rear_project(side),.125,3)
+            vent, vent_project = REAR_END_VENTS[exterior], rear_project(side)
+            if exterior=="ridge":
+                # The opening is cut in the rear view. On the swept corner the
+                # design coordinates bulge outside that outline, so seat the
+                # liner by height and width as well.
+                flat=[body_point(tail,u,v) for u,v in vent]
+                flat=[(q[2],q[1]) for q in flat]
+                vent=[flat[i] for i in convex_hull_2d([Vector(q) for q in flat])]
+                def vent_project(z, y, d, side=side):
+                    pt=shell_before_ports.ray_cast(Vector((tail-.62,-side*z,y)),Vector((1,0,0)),1.2)[0]
+                    if pt is None:
+                        raise ValueError((exterior,"unsupported rear outlet liner",z,y))
+                    return pt.x-d, y, side*z
+            add_duct("rear_wheel_duct",vent,vent_project,.125,3)
 
     head_floor = ("headlamp_reflectors", "M_GridReflector", reflector)
     head_bar = ("headlamp_elements", "M_GridHeadlight", light)
@@ -2216,8 +2271,8 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, body_
         bw,bh,bl={"crest":(.080,.040,.145),"flare":(.091,.043,.152),"ridge":(.067,.035,.113),
                   "mesa":(.091,.040,.150),"ion":(.071,.032,.160)}[exterior]
         if exterior=="ridge" and "ridge" in SIDE_SCOOPS:
-            mx, my, mz = .345, .935, .905
-            bw, bh, bl = .092, .058, .200
+            mx, my, mz = .345, .923, .935
+            bw, bh, bl = .070, .070, .200
         n=28
         def hull(rows,cap_start=False,cap_end=False):
             vertices=[v for ring in rows for v in ring]
@@ -2226,7 +2281,20 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, body_
             if cap_start:faces.append(tuple(reversed(range(n))))
             if cap_end:faces.append(tuple(range(len(vertices)-n,len(vertices))))
             return vertices,faces
+        # Squared M4 pod as photographed from ahead: lateral, height in metres.
+        pod=rounded_loop([(.866,.994),(.880,.856),(.972,.854),(.989,.880),(1.006,.966),(.990,.990)],.30)
+        edge=[math.dist(a,b) for a,b in zip(pod,pod[1:]+pod[:1])]
+        def pod_at(t):
+            t*=sum(edge)
+            for a,b,size in zip(pod,pod[1:]+pod[:1],edge):
+                if t<=size: break
+                t-=size
+            f=min(1.,t/max(size,1e-9))
+            return a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f
         def shell_ring(x,scale,shift=0.):
+            if exterior=="ridge" and "ridge" in SIDE_SCOOPS:
+                ring=[pod_at(i/n) for i in range(n)]
+                return [real_to_blender(mx+x,my+shift+(b-my)*scale,side*(mz+(a-mz)*scale)) for a,b in ring]
             result=[]
             for i in range(n):
                 a=math.tau*i/n
@@ -2240,9 +2308,12 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, body_
                                               my+shift+bh*scale*(up+lift),
                                               side*(mz+bw*scale*width_t*shape)))
             return result
-        shell=hull([shell_ring(x*bl,s,dy) for x,s,dy in
-                    ((.52,.16,-.004),(.37,.59,-.002),(.16,.89,0),(0.,1.,0),(-.37,.99,0),
-                     (-.48,.92,0),(-.52,.83,0),(-.47,.77,0))],cap_start=True)
+        pod_rows=((.52,.16,-.004),(.37,.59,-.002),(.16,.89,0),(0.,1.,0),(-.37,.99,0),
+                  (-.48,.92,0),(-.52,.83,0),(-.47,.77,0))
+        if exterior=="ridge" and "ridge" in SIDE_SCOOPS:
+            pod_rows=((.55,.30,-.040),(.46,.66,-.020),(.28,.90,-.004),(0.,1.,0),(-.40,.99,0),
+                      (-.48,.94,0),(-.50,.88,0),(-.45,.84,0))
+        shell=hull([shell_ring(x*bl,s,dy) for x,s,dy in pod_rows],cap_start=True)
         add("mirror_caps","M_Body",(*style.paint,1.0),shell)
         glass=shell_ring(-.475*bl,.787)
         add("mirror_glass","M_GridMirror",(.19,.23,.26,1.0),(glass,[tuple(range(n) if side>0 else reversed(range(n)))]))
@@ -2259,6 +2330,11 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, body_
             yy=base_y+(my-base_y)*t+(dy+.057*(1-t))*.46
             rows.append([real_to_blender(mx+dx+rx*math.cos(math.tau*i/n),yy+ry*math.sin(math.tau*i/n),
                                          side*lateral) for i in range(n)])
+        if exterior=="ridge" and "ridge" in SIDE_SCOOPS:
+            # One flat blade carries the pod straight out from the door top.
+            rows=[[real_to_blender(.385+rx*math.cos(math.tau*i/n),.879+ry*math.sin(math.tau*i/n),side*lateral)
+                   for i in range(n)] for lateral,rx,ry in
+                  ((.735,.078,.020),(.79,.068,.022),(.85,.058,.022),(.905,.050,.020))]
         add("mirror_stems","M_Carbon",carbon,hull(rows,cap_start=True,cap_end=True))
         add("rocker_blades", "M_Carbon", carbon,
             build_box((0, 0.127, side * width * 0.438), wheelbase * 0.66, 0.036, width * 0.072))
@@ -2310,6 +2386,10 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, body_
     set_surface(get_or_create_material("M_GT3CoolerCore",(.145,.170,.188,1)),.78,metallic=.16)
     set_surface(get_or_create_material("M_GT3CoolerFins",(.195,.218,.232,1)),.62,metallic=.21)
     set_surface(get_or_create_material("M_GT3Louver",(.049,.055,.061,1)),.58,metallic=.19)
+    if exterior == "ridge":
+        # Black mesh and bare carbon fill both kidneys and the lower ducts.
+        for name, shade in (("M_GT3CoolerFins",.026),("M_GT3CoolerCore",.016),("M_GridVane",.030)):
+            get_or_create_material(name,(shade,)*3+(1.,)).node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (shade,shade*1.05,shade*1.15,1.)
     set_surface(get_or_create_material("M_GridLens", lens), 0.20, metallic=0.27, coat=0.50)
     set_surface(get_or_create_material("M_GridHeadlight", light), 0.24, coat=0.35)
     set_surface(get_or_create_material("M_GridTaillight", red), 0.27, coat=0.40)
@@ -2723,6 +2803,8 @@ def build_vehicle(spec, warnings, variant=None):
         ("rl", rear_axle_x, -dims["track_rear"] / 2.0, tyre["rear"], "rear"),
         ("rr", rear_axle_x, dims["track_rear"] / 2.0, tyre["rear"], "rear"),
     ]
+    # The M4's black wheel has five open Y spokes, ten evenly spaced tips.
+    m4 = spec["name"] == "GT Ridge"
     for corner, x, z, tyre_side, axle in corners:
         radius = tyre_side["radius"]
         tyre_width = tyre_side["width"]
@@ -2779,18 +2861,20 @@ def build_vehicle(spec, warnings, variant=None):
             dish={"crest":.065,"flare":.048,"ridge":.074}[variant]+(.012 if rear else 0)
             z_hub=out*(half-dish)
             z_rim=out*(half-.023)
-            hub_r={"crest":.077,"flare":.080,"ridge":.085}[variant]
+            hub_r=.066 if m4 else {"crest":.077,"flare":.080,"ridge":.085}[variant]
             hub=build_revolve([(hub_r,z_hub-out*.016),(hub_r,z_hub+out*.004),
                                (.056,z_hub+out*.016),(.046,z_hub+out*.018)],32,center)
             nut=build_revolve([(.045,z_hub+out*.017),(.045,z_hub+out*.035),(.039,z_hub+out*.042)],6,center)
             collar=build_revolve([(.046,z_hub+out*.025),(.053,z_hub+out*.022),(.053,z_hub+out*.017),
                                   (.046,z_hub+out*.017),(.046,z_hub+out*.025)],32,center,caps=False)
             spokes=[]
-            for i in range({"crest":10,"flare":5,"ridge":6}[variant]):
-                n={"crest":10,"flare":5,"ridge":6}[variant]
+            n=5 if m4 else {"crest":10,"flare":5,"ridge":6}[variant]
+            for i in range(n):
                 a=math.tau*i/n+math.pi/2
                 if variant=="crest":
                     spokes.append(build_spoke(center,a,hub_r*.91,rim_radius*.944,(.022,.018),(.021,.019),z_hub,z_rim,out*.060))
+                elif m4:
+                    spokes.append(fork_spoke(center,a,hub_r*.91,.092,rim_radius*.900,z_hub,z_rim,.013,.325))
                 else:
                     spokes.append(fork_spoke(center,a,hub_r*.91,
                                               .111 if variant=="flare" else .126,
@@ -2800,6 +2884,7 @@ def build_vehicle(spec, warnings, variant=None):
             dot=(x+.183,radius,z+out*(half-.016))
             valve=build_revolve([(.006,0),(.0055,out*.012),(.007,out*.021)],12,dot)
             shade={"crest":(.14,.155,.174,1),"flare":(.092,.104,.120,1),"ridge":(.235,.247,.264,1)}[variant]
+            if m4: shade=(.022,.023,.026,1)
             rim_mat=get_or_create_material("M_WheelRim",shade)
             rim_mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value=shade
             set_surface(rim_mat,.48,metallic=.74)
@@ -2911,7 +2996,8 @@ def build_vehicle(spec, warnings, variant=None):
                 size_y=disc_radius * 0.42,
                 size_z=0.06,
             )
-        objects.append(make_object(f"brake_caliper_{corner}", cal_v, cal_f, "M_Caliper", (0.75, 0.05, 0.05, 1.0)))
+        objects.append(make_object(f"brake_caliper_{corner}", cal_v, cal_f, "M_Caliper",
+                                   (0.035, 0.037, 0.044, 1.0) if m4 else (0.75, 0.05, 0.05, 1.0)))
 
     return objects
 

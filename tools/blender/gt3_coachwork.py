@@ -357,10 +357,8 @@ class Coachwork:
                 # Upright lamp and boot-lid face, then a carbon bumper that
                 # stands proud low down. In plan the corners sweep forward
                 # hard, which needs the bounded ramp to avoid a fold.
-                sweep = .82*t**3
-                sweep /= (1.+(sweep/.46)**4)**.25
-                xr = (.175 + .025*math.exp(-((v-.80)/.09)**2) - .150*smooth((.58-v)/.24) + .075*smooth((.30-v)/.26)
-                      + sweep*(1.-.22*below))
+                xr = (.140 + .025*math.exp(-((v-.80)/.09)**2) - .115*(1.-.50*t**4)*smooth((.58-v)/.24)
+                      + .075*smooth((.30-v)/.26) + .21*t**1.4 + .10*t**8)
                 r = quarter_ramp((-x-self.axle-.445)/(-self.tail-self.axle-.445), .15)
                 z *= 1.-r*(.019*below+.053*toe)
                 y += r*(.056*toe+.061*side*smooth((.44-v)/.44))
@@ -385,7 +383,7 @@ class Coachwork:
             crease = {"GT Crest": .645,"GT Flare": .699,"GT Ridge": .677,
                       "GT Mesa": .718,"GT Ion": .688}[self.name]
             xr += .017 * math.exp(-((v-crease-.054*t**3)/.041)**2)
-            xr -= .023 * math.exp(-((v-.935)/.043)**2)*(1.-t**4)
+            xr -= (.006 if self.name=="GT Ridge" else .023) * math.exp(-((v-.935)/.043)**2)*(1.-t**4)
             if wrap:
                 # Keep the diffuser and inboard lamp pockets fixed. Spread
                 # the sweep along the quarter instead of over the central
@@ -394,7 +392,23 @@ class Coachwork:
                 ramp = quarter_ramp(position, .145 if self.name=="GT Ion" else .155)
                 xr -= (.032 if self.name=="GT Ion" else .018)*wrap*smooth((.37-v)/.37)
                 r += wrap*(ramp-r)
-        return x - f*xf + r*xr, y, z
+        x += r*xr - f*xf
+        if self.name=="GT Ridge" and x < -1.68:
+            # Behind the wheel the body draws in above a crease that falls
+            # from the tip of the tail lamp to the bumper corner. The lamp
+            # wraps along that inner wall; the bumper keeps its full width.
+            wall = .840 - .024*smooth((-x-1.90)/.24) - .034*smooth((-x-2.13)/.25)
+            crease = .722 - .085*smooth((-x-1.86)/.42)
+            # Outboard of the diffuser the panel stops well above the floor and
+            # its lower edge rises rearwards, leaving the back of the tyre open.
+            foot = lower + (r*(.056+.061*smooth((t-.47)/.44)) if r else 0.)
+            low = .262 + .083*smooth((-x-1.84)/.40)
+            if foot < low and y < .48:
+                lift = smooth((-x-1.80)/.08)*smooth((t-.70)/.12)
+                y += lift*(low-foot)*(.48-y)/(.48-foot)
+            y += .048*smooth((-x-1.68)/.21)*smooth((v-.84)/.07)*smooth((t-.80)/.12)
+            z *= 1.-(1.-min(1.,wall/(beam*.975)))*smooth((-x-1.68)/.21)*smooth((y-crease+.055)/.085)
+        return x, y, z
 
     def locate(self, station, lateral, height):
         """Design coordinates (u, v) of a photographed point on an end face, mm."""

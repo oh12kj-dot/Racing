@@ -123,7 +123,7 @@ def _lines(breaks, length, cell):
 
 def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accent=None,
                 closed=False, arch=(), seam_depth=SEAM_DEPTH, lip_depth=0.026, material=SLOT_BODY, cap_pockets=(), cap_steps=24,
-                xref=None):
+                xref=None, rows=None):
     """Add one panel island to ``mesh``.
 
     x0, x1: callables (or floats) giving the panel's rear and front x as a function of s.
@@ -134,6 +134,7 @@ def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accen
     closed: the s range is the full loop; the first/last columns are welded.
     xref: station that spaces the rows. Panels that meet along a shut line need the same one,
         or their edges are cut at different heights and the seam opens into slivers.
+    rows: explicit loop parameters for the rows, for the same reason; replaces the even spacing.
     material: slot for the panel's outer faces (SLOT_DUCT makes an all-dark island such as the underbody).
     """
     fx0 = x0 if callable(x0) else (lambda s, c=x0: c)
@@ -210,6 +211,10 @@ def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accen
         right = max(1, math.ceil((hi_m-stops[-1])/cell))
         a_lines = range(left+len(stops)+right)
     b_lines = _lines([h["b"][0] for h in holes] + [h["b"][1] for h in holes], length_s, cell)
+    if rows:
+        inner = sorted(q for q in rows if s_lo + 1e-6 < q < s_hi - 1e-6)
+        b_lines = [0.0] + [s_to_frac(q) for q in inner] + [1.0]
+    mesh.last_rows = [s_of_frac(b) for b in b_lines]
     na, nb = len(a_lines) - 1, len(b_lines) - 1
     ncol = nb if closed else nb + 1
 

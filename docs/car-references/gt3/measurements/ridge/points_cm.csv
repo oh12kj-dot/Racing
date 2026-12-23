@@ -24,7 +24,6 @@ lamp.drl_outer.bottom,201.2,81.0,51.9,1.0,1.1,0.8,4,ridge_a01 ridge_front ridge_
 lamp.drl_outer.top,197.0,84.5,59.1,0.9,1.1,0.8,4,ridge_a01 ridge_front ridge_side ridge_x06,低信頼
 lamp.fog.bottom,206.5,89.6,23.7,0.9,1.2,0.8,3,ridge_front ridge_side ridge_x06,低信頼
 lamp.head.inner_tip,223.8,40.5,54.0,1.5,0.6,0.9,3,ridge_a01 ridge_front ridge_x06,低信頼
-lamp.tail.front_tip,-191.5,62.8,76.7,1.1,4.1,1.0,2,ridge_a02 ridge_side,低信頼
 opening.duct.outer_bottom,220.9,52.9,10.9,1.6,0.8,0.9,3,ridge_a01 ridge_front ridge_x06,低信頼
 opening.duct.outer_mid,222.4,58.8,19.5,1.6,0.9,0.9,3,ridge_a01 ridge_front ridge_x06,低信頼
 opening.grille.bottom_outer,228.1,25.0,14.7,1.9,0.7,1.0,3,ridge_a01 ridge_front ridge_x06,低信頼

@@ -195,7 +195,8 @@ TAIL_RAILS={
     "flare": [(-853,743,757),(-810,711,777),(-693,710,771),(-494,718,769),
               (0,718,767),(494,718,769),(693,710,771),(810,711,777),(853,743,757)],
     "ridge": [(266,777,783),(323,747,786),(375,733,794),(453,728,805),(519,726,813),
-              (613,721,820),(668,707,823),(724,686,825),(782,682,820),(804,687,796),(814,712,756)],
+              (613,721,820),(668,707,823),(724,686,825),(765,676,820),
+              (795,682,818),(895,692,815),(985,720,810),(1045,742,789),(1077,756,769)],
     "mesa":  [(437,737,790),(453,703,818),(496,692,825),(752,699,830),
               (842,708,829),(877,730,809),(888,751,791)],
     "ion":   [(434,694,710),(490,679,723),(648,661,729),(733,636,736),
@@ -209,18 +210,59 @@ def rear(name,side,tail,tree,add,parts):
     mask,shell,light,glass=parts
     p=project_on(tree,tail,side,-1)
     if name=="ridge":
-        # The lamp wraps far round the corner, where a rearward offset gives
-        # little clearance normal to the skin. Lift visible layers clear of it.
-        seat=p
+        # The lamp runs forward along the side of the car, nearly parallel to
+        # the projection. Beyond TURN millimetres across, x is unrolled: it
+        # counts millimetres along the car from the corner. Depth is measured
+        # along the skin normal on both faces.
+        TURN=760.
+        fit=p
+        def station(x,y):
+            for inboard in (0.,1.,2.,4.,7.):
+                try:
+                    return fit(x-inboard,y,0.)[0]
+                except ValueError:  # deck edge or panel gap
+                    pass
+            raise ValueError(f"Unsupported tail lamp seat: z={x} mm y={y} mm")
+        @lru_cache(maxsize=None)
+        def seat(x,y):
+            if x<=TURN:
+                return station(x,y),-side*x*.001,y*.001
+            goal=min(station(TURN,y)+(x-TURN)*.001,-1.912)
+            lo,hi=TURN,850.
+            for _ in range(22):
+                mid=.5*(lo+hi)
+                try:
+                    ahead=station(mid,y) >= goal
+                except ValueError:
+                    ahead=True
+                lo,hi=(lo,mid) if ahead else (mid,hi)
+            return goal,-side*lo*.001,y*.001
+        @lru_cache(maxsize=None)
+        def normal(x,y):
+            def near(dx,dy):
+                try:
+                    return seat(round(x+dx,3),round(y+dy,3))
+                except ValueError:
+                    return seat(x,y)
+            a,b,c,d=near(-9.,0.),near(9.,0.),near(0.,-9.),near(0.,9.)
+            u,v=[p-q for p,q in zip(b,a)],[p-q for p,q in zip(d,c)]
+            n=(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0])
+            k=math.copysign(math.sqrt(sum(q*q for q in n)),-side*n[1] if x>TURN else -n[0])
+            return tuple(q/k for q in n)
         def p(x,y,d):
-            lift=(1.+5.*(x/814.)**3)*max(0.,1.-d/10.4) if d>0. else 0.
-            return seat(x,y,d+lift)
+            x,y=round(x,3),round(y,3)
+            if d>0. and x>740.:
+                # The coarse paint facets stand proud of the hollow under the
+                # corner; carry the lower half of the lamp clear of them.
+                f=max(0.,min(1.,(758.-y)/25.))*min(1.,(x-740.)/25.)*min(1.,max(0.,(1077.-x)/60.))
+                d+=4.*f
+            return tuple(q+w*d*.001 for q,w in zip(seat(x,y),normal(x,y)))
     stations=TAIL_RAILS[name]
     # All rails touch the scanned triangulated surface, including the
     # inner seal below the paint. The lens ends at the upper return.
     sections=[]
     for i,(a,b) in enumerate(zip(stations,stations[1:])):
-        count=math.ceil((b[0]-a[0])/9.)
+        count=math.ceil((b[0]-a[0])/(4. if name=="ridge" and 720.<a[0]<790. else 9.))
         for j in range(int(i>0),count+1):
             sections.append(tuple(u+(v-u)*j/count for u,v in zip(a,b)))
 
@@ -254,10 +296,10 @@ def rear(name,side,tail,tree,add,parts):
                       (.25,0.,haunch),(.5,0.,10.4),(.75,0.,haunch),
                       (.905,0.,shoulder),(.975,0.,6.),(1.,0.,3.3)]))
 
-    def pipe(path,width):
+    def pipe(path,width,rim=5.):
         # Diffusing edge outside the light core catches reflections even at
         # zero pedal. Keep a real air gap below the transmissive outer lens.
-        add(*shell,guide(path,p,width+5.,1.,2.9,7.))
+        add(*shell,guide(path,p,width+rim,1.,2.9,7.))
         add(*light,guide(path,p,width,2.7,led,7.))
 
     if name=="crest":
@@ -269,11 +311,14 @@ def rear(name,side,tail,tree,add,parts):
     elif name=="flare":
         pipe([(-810,746),(-746,742),(-514,744),(514,744),(746,742),(810,746)],10.)
     elif name=="ridge":
-        # Three thin tail lines wrapping down the outer lobe, fog block below.
-        pipe([(310,772),(453,780),(606,786),(689,791),(724,802),(780,800),(802,746),(793,709)],4.8)
-        pipe([(323,767),(606,777),(696,779),(724,784),(738,801)],4.2)
-        pipe([(336,762),(606,767),(745,769),(761,796)],4.2)
-        pipe([(692,713),(778,712)],17.)
+        # Three thin tail lines. The top one runs round the corner, and a
+        # stroke falls from it three times on the side. Fog block below.
+        pipe([(310,772),(453,780),(606,786),(689,791),(724,801),(943,801),(827,702)],4.6)
+        pipe([(323,767),(606,777),(696,779),(724,784),(738,797)],4.2)
+        pipe([(336,762),(606,767),(735,769),(748,793)],4.2)
+        pipe([(885,798),(799,695)],4.6)
+        pipe([(830,798),(768,687)],4.6)
+        pipe([(690,713),(762,711)],15.)
     elif name=="mesa":
         for x in (517.,656.,794.):
             pipe([(x+18,801),(x-7.,763),(x+16.,721)],23.)
