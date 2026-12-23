@@ -47,6 +47,13 @@ def sentence(cue: int, wording: int) -> str:
     return " / ".join(text for _, text, _ in lines)
 
 
+def spoken(e) -> str:
+    """What a call said. "Three laps to go." is cue 92 without its words, only the slot (60-65)."""
+    if 60 <= e.get("slot", -1) <= 65 and rs.CUE_NAMES[e["cue"]] == "CastLeadingBy":
+        return f"laps to go {e['slot'] - 58}"
+    return sentence(e["cue"], e.get("wording", 0))
+
+
 def read(path: pathlib.Path):
     rows = collections.defaultdict(list)
     for line in path.read_text(encoding="utf-8-sig").splitlines():
@@ -65,18 +72,22 @@ def report(rows, previous=None):
         if not calls:
             continue
         r = {"calls": len(calls)}
-        last_at, repeats = {}, []
+        last_at, repeats, avoidable = {}, [], 0
         for e in calls:
-            text = sentence(e["cue"], e.get("wording", 0))
+            text = spoken(e)
             before = last_at.get(text)
             if before is not None and e["tick"] - before <= WINDOW_S * TICKS:
                 repeats.append((e["tick"], name[e["cue"]], text, round((e["tick"] - before) / TICKS, 1)))
+                # Avoidable: another wording of the same cue had not been said in the last five minutes.
+                every = {sentence(e["cue"], w) for w in range(1 + len(rs.wordings(e["cue"])))}
+                avoidable += any(e["tick"] - last_at.get(t, -WINDOW_S * TICKS * 2) > WINDOW_S * TICKS for t in every)
             last_at[text] = e["tick"]
         r["same_sentence_within_5_min"] = len(repeats)
+        r["avoidable_repeats"] = avoidable
         r["repeat_cues_top10"] = collections.Counter(c for _, c, _, _ in repeats).most_common(10)
         r["repeat_examples"] = repeats[:8]
         r["cues_top10"] = [(name[c], n) for c, n in collections.Counter(e["cue"] for e in calls).most_common(10)]
-        r["distinct_sentences"] = len({sentence(e["cue"], e.get("wording", 0)) for e in calls})
+        r["distinct_sentences"] = len({spoken(e) for e in calls})
         if mode == 2:
             ends = [(e["tick"], e["tick"] + e["samples"] / 800) for e in calls]
             green = next((e["tick"] for e in calls if name[e["cue"]] in ("RaceGreen", "RaceGreenWet") or name[e["cue"]].startswith("CastOpen")),
@@ -88,7 +99,7 @@ def report(rows, previous=None):
             r["longest_silence_s"] = round(max(gaps, default=0) / TICKS, 1)
             named = [e for e in calls if e.get("callout", 0) or e.get("named", 0)]
             r["name_first_share"] = round(len(named) / len(calls), 3)
-            fills = [name[e["cue"]] for e in calls if name[e["cue"]] in FILLS]
+            fills = [name[e["cue"]] for e in calls if name[e["cue"]] in FILLS and not spoken(e).startswith("laps to go")]
             r["fill_kind_share"] = {k: round(v / max(1, len(fills)), 3) for k, v in collections.Counter(fills).most_common()}
             facts = {f["tick"]: f["value"] for f in rows["voice_compose"]}
             said, unchanged = {}, 0
@@ -107,8 +118,8 @@ def report(rows, previous=None):
             if rows["voice_topic_score"]:
                 r["scored_picks"] = len(rows["voice_topic_score"])
         if previous is not None:
-            before = {sentence(e["cue"], e.get("wording", 0)) for e in previous["voice_cast"] if e.get("mode") == mode}
-            now = [sentence(e["cue"], e.get("wording", 0)) for e in calls]
+            before = {spoken(e) for e in previous["voice_cast"] if e.get("mode") == mode}
+            now = [spoken(e) for e in calls]
             r["share_heard_last_race"] = round(sum(t in before for t in now) / len(now), 3)
         out[label] = r
     return out

@@ -513,12 +513,15 @@ def validate_variety(data, indices):
         if j["result"] == 1:
             assert j["chaser_pos"] < j["front_pos"], ("right without the pass", j)
         else:
-            assert j["tick"] >= j["due"] and j["chaser_pos"] == j["front_pos"] + 1, ("wrong too early or after they split", j)
+            assert j["tick"] >= j["due"] and j["chaser_pos"] > j["front_pos"], ("wrong too early or after the pass", j)
     for e in events:
         cue = name[e["cue"]]
         if cue in ("CastPredictRight", "CastPredictWrong"):
             want = 1 if cue == "CastPredictRight" else -1
-            assert any(j["result"] == want and 0 <= e["tick"] - j["tick"] <= 20 * 60 for j in judged), ("prediction line without its outcome", e)
+            # A prediction that runs out with other cars between the two is settled in silence; only the spoken
+            # "wrong" needs the two still next to each other.
+            assert any(j["result"] == want and 0 <= e["tick"] - j["tick"] <= 20 * 60 and
+                       (want == 1 or j["chaser_pos"] == j["front_pos"] + 1) for j in judged), ("prediction line without its outcome", e)
         if cue == "CastPredictMove":
             assert any(m["tick"] == e["tick"] for m in made), ("prediction line without its trace", e)
     # Storylines: a payoff needs its setup, 120 s before, and a better position.
@@ -683,6 +686,12 @@ def self_test(indices):
     assert not variety_accepted(voice_cast=[scored(100, "CastPredictMove"), scored(1000, "CastPredictRight")],
                                 voice_predict=[made, dict(right, chaser_pos=4, front_pos=3)]), "right without the pass accepted"
     assert not variety_accepted(voice_cast=[scored(1000, "CastPredictWrong")], voice_predict=[made]), "wrong without a judgement accepted"
+    split = dict(made, tick=4600, result=-1, chaser_pos=5, front_pos=3)
+    assert variety_accepted(voice_cast=[scored(100, "CastPredictMove")], voice_predict=[made, split]), "a silent split rejected"
+    assert not variety_accepted(voice_cast=[scored(100, "CastPredictMove"), scored(4700, "CastPredictWrong")], voice_predict=[made, split]), \
+        "wrong said after the two were split accepted"
+    assert variety_accepted(voice_cast=[scored(100, "CastPredictMove"), scored(4700, "CastPredictWrong")],
+                            voice_predict=[made, dict(split, chaser_pos=4)]), "a spoken miss rejected"
     setup = dict(tick=0, car=5, kind=1, step=1, position=9, grid=12)
     payoff = dict(tick=8000, car=5, kind=1, step=2, position=3, setup_position=9, setup_tick=0)
     assert variety_accepted(voice_cast=[scored(8000, "CastStoryPayoff")], voice_storyline=[setup, payoff]), "payoff rejected"

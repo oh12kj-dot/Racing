@@ -453,9 +453,14 @@ private:
     // Stage 1 A: the quiet-time topics are scored and drawn, not taken in a fixed order (DispatchScored).
     enum ECandidate : int32 { CandAskBattle, CandGapChasing, CandGapTrend, CandProject, CandPredict, CandPredictSaid, CandAskLate,
         CandLeadingBy, CandLapsToGo, CandRecap, CandBigMover, CandStoryPayoff, CandStillToStop, CandWho, CandAskTyres, CandQuiet,
-        CandRecall, CandTally, CandCorner, CandTalk, CandAside, CandCount };
+        CandRecall, CandTally, CandCorner, CandTalk, CandAside, CandBattle, CandCount };
     int64 CandidateAt[CandCount]={};               // when each kind of topic was last spoken
     int64 LastScoredAt=-36000, HushFrames=0;
+    // A topic that may be left out is left out when all its sentences were said in the last five minutes.
+    static constexpr int64 SentenceRest=300*SimFrameHz;
+    bool bFreshOnly=false;
+    bool SentenceRested(int32 Cue,int32 Wording,int64 Frame) const { return Frame-Variety->WordingAt[Cue][Wording]>=SentenceRest; }
+    bool HasRestedSentence(int32 Crew,int32 Cue,uint8 Mask,int64 Frame) const;
     bool DispatchScored(int64 Frame,const FSimFrame& B,int32 Lead,int32 Second,uint32 LapNow,uint32 RaceLaps,bool bWet,bool bNoNameOnly);
     // The memories live on the heap: this object is a member of the game mode, and the engine keeps the offsets of a
     // reflected class in 16 bits, so the class has to stay under 64 KB.
@@ -465,6 +470,7 @@ private:
         RaceCommentary::FHeardMemory HeardBefore, HeardThisRace;
         RaceCommentary::FStoryLedger StoryLedger;
         RaceCommentary::FPrediction Prediction;
+        int64 WordingAt[CallCount][1+MaxWordings];   // when each broadcast sentence was last said
     };
     TUniquePtr<FVarietyMemory> Variety=MakeUnique<FVarietyMemory>();
     // Stage 1 B: what was said about which facts (gaps by pair, the lead, who talked about which pair).

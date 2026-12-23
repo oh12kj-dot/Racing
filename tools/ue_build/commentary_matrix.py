@@ -1,10 +1,12 @@
-"""Run the commentary races of docs/commentary-phase456.md 11.1 on a package and tabulate them (docs/commentary/notes.md).
+"""Run the commentary races of docs/commentary-phase456.md 11.1 and tabulate them (docs/commentary/notes.md).
 
 Each race plays at a fixed 1/60 s step without a picture (-nullrhi -benchmark -fps=60), after the whole recording has
-been computed. The speed of the PC therefore cannot change what is said. Every run has its own user folder, so the
+been computed. The speed of the PC therefore cannot change what is said. A Shipping build ignores the fixed step, so the
+races use the editor build: --project is a folder with RaceSpectator.uproject, its built Binaries and Content, and the
+SimAssets folder of a package (the voices). Every run has its own user folder, so the
 saved opening and the lines heard in earlier races start empty, unless --profile names a shared one.
 
-  py -I tools/ue_build/commentary_matrix.py run  --package <Windows folder> --out target/commentary/after [--extra="-SimAppNoTopicScore"]
+  py -I tools/ue_build/commentary_matrix.py run  --project <folder> --out target/commentary/after [--extra="-SimAppNoTopicScore"]
   py -I tools/ue_build/commentary_matrix.py table target/commentary/before target/commentary/after
 """
 from __future__ import annotations
@@ -18,9 +20,15 @@ import sys
 import time
 
 HERE = pathlib.Path(__file__).resolve().parent
+EDITOR = "C:/Program Files/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor.exe"
+MAP = "/Game/Spike/Maps/L_Spike?game=/Script/RaceSpectator.RaceSpectatorGameMode"
 SEEDS = (1812594824, 1, 2, 3)
 LAPS = (5, 8)
-INI = """[RaceSpectator.Audio]
+# Without the version the engine deletes the file at the start, and the captions (which keep the voices on) with it.
+INI = """[/Script/Engine.GameUserSettings]
+Version=5
+
+[RaceSpectator.Audio]
 Muted=False
 
 [RaceSpectator.Speech]
@@ -33,11 +41,11 @@ Japanese=True
 """
 
 
-def race(package, out, seed, laps, mode, extra, profile, wav):
+def race(project, out, seed, laps, mode, extra, profile, wav):
     folder = (out / f"{mode}-{laps}-{seed}").resolve()
     folder.mkdir(parents=True, exist_ok=True)
     user = pathlib.Path(profile).resolve() if profile else folder / "user"
-    ini = user / "Saved/Config/Windows/GameUserSettings.ini"
+    ini = user / "Saved/Config/WindowsEditor/GameUserSettings.ini"
     if not ini.is_file():
         ini.parent.mkdir(parents=True, exist_ok=True)
         ini.write_text(INI, encoding="utf-8")
@@ -46,8 +54,8 @@ def race(package, out, seed, laps, mode, extra, profile, wav):
     # The leader needs about 85 s a lap; the wrap-up and the saved memory end 115 s after the flag.
     seconds = 600 if laps == 5 else 860
     script = f"pause;waitframes:{seconds * 60};play;" + ("key:I;" if mode == "radio" else "") + f"waitplay:{seconds - 5};quit"
-    args = [str(package / "RaceSpectator.exe"), "-nullrhi", "-benchmark", "-fps=60", "-unattended", "-nosound", "-NoCrashDialog",
-            "-NoSplash", f"-UserDir={user}", f"-SimAppSeed={seed}", f"-SimAppLaps={laps}", f"-SimAppSeconds={seconds}",
+    args = [EDITOR, str(project / "RaceSpectator.uproject"), MAP, "-game", "-nullrhi", "-benchmark", "-fps=60", "-unattended",
+            "-nosound", "-nosplash", "-ddc=InstalledNoZenLocalFallback", f"-abslog={folder / 'run.log'}", f"-UserDir={user}", f"-SimAppSeed={seed}", f"-SimAppLaps={laps}", f"-SimAppSeconds={seconds}",
             "-SimAppVenueWalls", f"-SimAppVoiceCastReport={trace}", f"-SimAppOut={folder}", f"-SimAppScript={script}", *extra]
     if wav:
         args += [f"-SimAppAudioCapture={folder / 'mix.wav'}", f"-SimAppAudioCaptureSeconds={seconds}"]
@@ -65,7 +73,7 @@ def run(a):
     extra = a.extra.split() if a.extra else []
     failed = False
     with concurrent.futures.ThreadPoolExecutor(1 if a.profile else a.jobs) as pool:
-        for done in pool.map(lambda j: race(pathlib.Path(a.package).resolve(), out, *j, extra, a.profile, a.wav), jobs):
+        for done in pool.map(lambda j: race(pathlib.Path(a.project).resolve(), out, *j, extra, a.profile, a.wav), jobs):
             print(json.dumps(done), flush=True)
             failed |= done["exit"] != 0 or not done["trace"]
     sys.exit(failed)
@@ -91,7 +99,7 @@ def table(a):
             r = check(folder)
             fills = r.get("fill_kind_share", {})
             top = max(fills.items(), key=lambda kv: kv[1], default=("-", 0))
-            print(f"{folder.name:24} ok={r['ok']} exit={r['exit']} calls={r.get('calls')} repeat5={r.get('same_sentence_within_5_min')} "
+            print(f"{folder.name:24} ok={r['ok']} exit={r['exit']} calls={r.get('calls')} repeat5={r.get('same_sentence_within_5_min')} avoidable={r.get('avoidable_repeats')} "
                   f"samegap={r.get('same_gap_unchanged')} name={r.get('name_first_share')} topfill={top[0]}:{top[1]} "
                   f"share={r.get('speech_share')} silence={r.get('longest_silence_s')} {r['error']}")
 
@@ -100,7 +108,7 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = cli.add_subparsers(dest="command", required=True)
     r = sub.add_parser("run")
-    r.add_argument("--package", required=True)
+    r.add_argument("--project", required=True)
     r.add_argument("--out", required=True)
     r.add_argument("--extra", default="", help="more switches, separated by spaces; write --extra=\"-SimApp...\"")
     r.add_argument("--modes", default="broadcast,radio")
