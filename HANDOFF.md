@@ -1,5 +1,12 @@
 > 監査（2026-12-21）で、git（origin/master = `abd3c6a0`）で確かめられる事実だけを〔監査 2026-12-21 注記〕として各行に追記した（元の記述は残す）。下記の配布・統合コミット（`9a3bfd92`・`f4e954eb`・`3c048e1f`・`c12fe7d2`・`7836f9c9`・`aa45073a`・`57a6010a`）と、ブランチ `fix/broadcast-improvements-d3`・`t3/isolate-spectator-render-load`・`claude/cleanup-20261213`・`claude/app1-g0` はすべて GitHub の master に含まれる。**現在のショートカット先と `dist/RaceSpectator/SOURCE_COMMIT.txt` の値は git からは分からないので KJPC で要確認。** 既知の失敗テストは [TODO.md の「既知の失敗」](TODO.md#既知の失敗テスト) に登録。〔KJPC 確認 2026-12-22: ショートカットは `dist\RaceSpectator\RaceSpectator.exe -SimAppVenueWalls`、確認時の配布版は `950e13a1`（その後 2026-12-23 に別セッションが `d55f487d` へ反映）。詳細は [KJPC-CHECK.md](docs/audit/2026-12-21/KJPC-CHECK.md)〕
 
+## 監査 §6 の修正（2026-12-24、下書き PR、master・デスクトップ版は未反映）
+
+- ブランチ `audit-section6-fixes-20261223`。項目・証拠・判断台帳は [SECTION6-RESULTS.md](docs/audit/2026-12-21/SECTION6-RESULTS.md)、取り直した基準ダイジェストは `docs/audit/2026-12-21/section6-digests.csv`。
+- 56 レースで変わったのは gt3_8 の種 1 だけ（sim-driver の DetMath 化。完走・追い抜き・ゴール時刻は同じ）。見た目が変わるのは `-SimAppSunPath` を付けたときだけ。
+- 次: KJ の了承後に master 統合とデスクトップ反映を 1 回で行う。GameMode の分割は PR #76 が master に入った後。
+- パッケージの素材は `build/release-trunk/ue/Content` を使う（本体の `ue/Content` は GT3 車体など 839 個が古い）。パッケージ作成は `DefaultEngine.ini` に `SecurityToken` を書き足すので、コミットしない。
+
 ## Corvette ZR1・Camaro ZL1 1LE・GR86 外装再構築（2026-12-23、アプリ内確認済み・デスクトップ版は未反映）
 
 - ブランチ `art/road-cayman-r8-gtr`。実車写真で校正した外形を `tools/road_sculpt/`（`<car>.py` が形、`export.py <car>` が書き出し）で作り、`RoadSculpt<Car>.inl` に圧縮して格納、`RoadSculpt.h` が展開する。`.inl` は生成物なので手で直さない。3台の旧外装コードと `RoadCamaroLampPress.inl`・`RoadZr1Diffuser.inl` は削除。表示のみの変更で Rust・当たり判定は無変更（`cargo test` 未実行）。
