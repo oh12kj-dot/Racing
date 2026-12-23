@@ -79,7 +79,7 @@ if ($Code -ne 0) {
 }
 # UAT can return success after silently substituting the checkerboard default
 # material. Treat failures of the authored track materials as package failures.
-if (Select-String -LiteralPath $Log -Pattern 'Failed to compile Material /Game/Spike/Materials/(M_AoyamaGround|M_AoyamaCanopy|M_AoyamaCanopySway|Aoyama/M_AoyamaSurface)' -Quiet) {
+if (Select-String -LiteralPath $Log -Pattern 'Failed to compile Material /Game/Spike/Materials/(M_AoyamaGround|M_AoyamaGroundVaried|M_AoyamaCanopy|M_AoyamaCanopySway|Aoyama/M_AoyamaSurface|Aoyama/M_AoyamaGravelVaried)' -Quiet) {
     Write-Error "Aoyama track material compilation failed; see $Log"
     exit 4
 }

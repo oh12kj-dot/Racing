@@ -9,6 +9,7 @@
 #include "VenueCrowdAnimation.h"
 #include "VenuePaddockActivity.h"
 #include "VenueFlagCloth.h"
+#include "VenueGround.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
@@ -955,7 +956,7 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
     {
         // The banks' own turf, in the terrain's ground material (section index after the finishes).
         Mesh->CreateMeshSection_LinearColor(Finishes,BankTurf.V,BankTurf.Tri,BankTurf.Normal,BankTurf.UV,BankTurf.Color,{},false);
-        UMaterialInterface* Ground=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_AoyamaGround.M_AoyamaGround"));
+        UMaterialInterface* Ground=VenueGround::Turf();
         UMaterialInstanceDynamic* M=UMaterialInstanceDynamic::Create(Ground ? Ground : Master,Mesh);
         if (Ground) { M->SetScalarParameterValue(TEXT("MownEnabled"),0.0f); }
         else

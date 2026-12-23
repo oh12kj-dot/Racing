@@ -3,6 +3,7 @@
 #include "RaceSpectator.h"
 #include "VenueSpectatorBanks.h"
 #include "VenueMotion.h"
+#include "VenueGround.h"
 
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -354,8 +355,7 @@ bool FVenueScene::Build(UWorld* World, const FTrackGeometry& Track,bool bPolish)
     Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     HoldPlantShadows(Mesh);
     Mesh->RegisterComponent();
-    UMaterialInterface* TurfMaterial=LoadObject<UMaterialInterface>(nullptr,
-        TEXT("/Game/Spike/Materials/M_AoyamaGround.M_AoyamaGround"));
+    UMaterialInterface* TurfMaterial=VenueGround::Turf();
     Mesh->CreateMeshSection_LinearColor(0,Turf.V,Turf.Tri,Turf.Normal,Turf.UV,Turf.Color,{},false);
     if(TurfMaterial)
     {

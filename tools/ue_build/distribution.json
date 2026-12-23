@@ -121,6 +121,10 @@
     "build_aoyama_ground.py": [
       "Materials/M_AoyamaGround"
     ],
+    "build_aoyama_variation.py": [
+      "Materials/M_AoyamaGroundVaried",
+      "Materials/Aoyama/M_AoyamaGravelVaried"
+    ],
     "build_aoyama_structure.py": [
       "Materials/Aoyama/M_AoyamaStructure"
     ]
