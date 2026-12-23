@@ -1,14 +1,15 @@
 > 監査（2026-12-21）で、git（origin/master = `abd3c6a0`）で確かめられる事実だけを〔監査 2026-12-21 注記〕として各行に追記した（元の記述は残す）。下記の配布・統合コミット（`9a3bfd92`・`f4e954eb`・`3c048e1f`・`c12fe7d2`・`7836f9c9`・`aa45073a`・`57a6010a`）と、ブランチ `fix/broadcast-improvements-d3`・`t3/isolate-spectator-render-load`・`claude/cleanup-20261213`・`claude/app1-g0` はすべて GitHub の master に含まれる。**現在のショートカット先と `dist/RaceSpectator/SOURCE_COMMIT.txt` の値は git からは分からないので KJPC で要確認。** 既知の失敗テストは [TODO.md の「既知の失敗」](TODO.md#既知の失敗テスト) に登録。〔KJPC 確認 2026-12-22: ショートカットは `dist\RaceSpectator\RaceSpectator.exe -SimAppVenueWalls`、確認時の配布版は `950e13a1`（その後 2026-12-23 に別セッションが `d55f487d` へ反映）。詳細は [KJPC-CHECK.md](docs/audit/2026-12-21/KJPC-CHECK.md)〕
 
-## Civic Type R・DB11 AMR・MC20 外装再構築（2026-12-24、デスクトップ版へ未反映）
+## Civic Type R・DB11 AMR・MC20 外装再構築（2026-12-24、`2497b5d9`、デスクトップ版へ反映済み）
 
 - ブランチ `art/road-cayman-r8-gtr`。下の ZR1・Camaro・GR86 と同じ方法（`tools/road_sculpt/{civic,db11,mc20}.py` → `RoadSculpt{Civic,Db11,Mc20}.inl`）。写真は Wikimedia Commons で、作者・ライセンス・校正は `docs/car-references/measurements/{civic,db11,mc20}/`。旧外装コード、`RoadDb11Glasshouse.h`・`RoadDb11Door.h`・`RoadDb11Mc20Sill.h`、専用の監査ツール2本（`tools/audit_db11_{door,glasshouse}.py`）は削除。表示のみの変更で Rust・当たり判定は無変更（`cargo test` 未実行）。これで市販車13台すべての外装を実車写真に合わせて作り直した。
 - 表示外形（cm、車軸中点が原点、+X 前。当たり判定の位置合わせに使う値）: Civic x −228.7〜230.9・半幅 93.7・高さ 139.7、DB11 x −233.1〜242.3・半幅 96.2・高さ 128.4、MC20 x −227.1〜243.3・半幅 97.8・高さ 122.3。正式な寸法判定は未実施。
 - Shipping ビルド成功。ガレージ（全周・近接）、制動灯（左右同じ）、運転席、レース画面、他の10台の見回しを撮影で確認。撮影は `target/c3*`、比較画像は `target/final_{civic,db11,mc20}.jpg`、実行環境は `target/qa-package`（いずれも Git 管理外）。
 - 残る粗さ: 運転席から見た窓柱の縁の小さな波打ち（Civic・DB11。内張りの法線をならしても変わらず、原因未特定）、3台とも正面・真後ろでタイヤが車体の外に少し見える、Civic の前ランプと前開口部は実車より単純、DB11 のボンネットの折れ目は実車より弱い、MC20 のエンジンは簡略な形。Civic の運転席からハンドルが見えないのは以前の配布版 `2f278404` から同じ。未確認: 起動時間、レース画面での Civic の近接。
+- 2026-12-24 08:30 にユーザーの指示で、監査 §6 の修正・会場その2 と一緒に master と `dist/RaceSpectator`（`2497b5d9-dirty`。dirty はビルドが `DefaultEngine.ini` に書き足す `SecurityToken` の行だけ）へ反映。配布版でガレージ3台とレース起動を確認（`target/dist4.jpg`）、場内アナウンスの音声は 225 個。直前の版は `dist/RaceSpectator-rollback-2f278404-20261224-083050`。push は未実施。
 - ZR1・Camaro・GR86 の写真は bringatrailer.com から取得したが、同サイトは自動取得を拒否している。今後は使わない。
 
-## 監査 §6 の修正（2026-12-24、下書き PR、master・デスクトップ版は未反映）
+## 監査 §6 の修正（2026-12-24、下書き PR、master・デスクトップ版（`2497b5d9`）へ反映済み、GitHub の master は未反映）
 
 - ブランチ `audit-section6-fixes-20261223`。項目・証拠・判断台帳は [SECTION6-RESULTS.md](docs/audit/2026-12-21/SECTION6-RESULTS.md)、取り直した基準ダイジェストは `docs/audit/2026-12-21/section6-digests.csv`。
 - 56 レースで変わったのは gt3_8 の種 1 だけ（sim-driver の DetMath 化。完走・追い抜き・ゴール時刻は同じ）。見た目が変わるのは `-SimAppSunPath` を付けたときだけ。
@@ -53,7 +54,7 @@
 - 性能の引き継ぎ: game の原因は観客の姿勢計算（`-SimAppFreezeCrowd` で p50 11.1→7.8 ms、エディタ版）。GPU は未解明（影・VSM・観客のレイトレーシングは否定。固定場面の土手の差は約 0.6 ms、梱包版の通し走行は +1.7 ms）。20 Hz 更新だけでは p95 は下がらない見込み。同じ PC で別のアプリが動くと測定は無効になる。測定 CSV と待機つき測定スクリプトは作業ツリー `tilapia` の `target/venue/perf*/`（git 管理外）。
 - 場内アナウンスの不具合（5周でスタート・残り周回・ファイナルラップが出ない）は、下の「その2」で直した。配布版にはまだ入っていない。スポンサー名は KJ の確認待ち。
 - ビルド条件: 音声バンクは `build/venue-pa`（`render_venue_pa.py` で生成、git 管理外）。`build/release-trunk/build/venue-pa` にも置いた。無いと旧 2 文の PA になる。
-- **その2（ブランチ `venue-liveliness-3-20261223`、契約 [docs/venue/design-contract-2.md](docs/venue/design-contract-2.md)、KJ 承認済み）**: 全3段を実装・確認済み（木の揺れ、雲、地面のむら、奥の林と建物、順位の画面4基、場内アナウンス、レース前25秒）。結果は [docs/venue/notes.md](docs/venue/notes.md) の「その2」。性能は項目ごとに上限 0.5 ms 内だが、測定のぶれ（GPU 約1 ms）より小さい差での判定。**配布版・master には未反映、push なし。**
+- **その2（ブランチ `venue-liveliness-3-20261223`、契約 [docs/venue/design-contract-2.md](docs/venue/design-contract-2.md)、KJ 承認済み）**: 全3段を実装・確認済み（木の揺れ、雲、地面のむら、奥の林と建物、順位の画面4基、場内アナウンス、レース前25秒）。結果は [docs/venue/notes.md](docs/venue/notes.md) の「その2」。性能は項目ごとに上限 0.5 ms 内だが、測定のぶれ（GPU 約1 ms）より小さい差での判定。**2026-12-24 に KJ の了承を得て master と配布版（`2497b5d9`）へ反映済み。push なし。**
 - 次: KJ の判断待ち — (1) 実況ありだと画面の速さでアナウンスの時刻が最大 3.1 秒ずれる件を受け入れるか、(2) 音の聞き比べ、(3) スポンサー名、(4) 反映と統合。master への統合は実況（PR #76）のセッションが担当。配布用パッケージは車体素材の新しい `build/release-trunk` で作る。
 
 ## 市販車の電子速度リミッター追加（2026-12-20、ブランチ `oh12kj-dot/audit-production-car-specs`）
