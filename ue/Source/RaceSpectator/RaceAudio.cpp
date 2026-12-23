@@ -206,8 +206,10 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
     RaceOpeningWording=ForcedOpeningWording=INDEX_NONE;
     bGridPreviewPlayed=false;
     FParse::Value(FCommandLine::Get(),TEXT("SimAppAudioCapture="),CapturePath);
-    // How much of the run the WAV keeps: the first 135 s, or a whole race for a listening check.
-    if(FParse::Value(FCommandLine::Get(),TEXT("SimAppAudioCaptureSeconds="),CaptureSeconds)) CaptureSeconds=FMath::Clamp(CaptureSeconds,1,1800);
+    // How much of the run the WAV keeps: the first 135 s, or a whole race for a listening check. The whole race leaves
+    // the pauses out (the recording may still be computed for a long time before the start).
+    if(FParse::Value(FCommandLine::Get(),TEXT("SimAppAudioCaptureSeconds="),CaptureSeconds))
+    { CaptureSeconds=FMath::Clamp(CaptureSeconds,1,1800); bCapturePlayingOnly=true; }
     bReferenceAcoustics=!CapturePath.IsEmpty() && FParse::Param(FCommandLine::Get(),TEXT("SimAppAudioReferenceAcoustics"));
     bCaptureNoDownshift=!CapturePath.IsEmpty() && FParse::Param(FCommandLine::Get(),TEXT("SimAppAudioCaptureNoDownshift"));
     bEnabled=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoRaceAudio")) &&
@@ -977,7 +979,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
                 AC->Play(); bDidPlay=true;
             }
         }
-        if(!CapturePath.IsEmpty() && Capture.Num()<int64(Rate)*2*CaptureSeconds) Capture.Append(Block);
+        if(!CapturePath.IsEmpty() && (bRunning || !bCapturePlayingOnly) && Capture.Num()<int64(Rate)*2*CaptureSeconds) Capture.Append(Block);
         ++Blocks;
         if(bRunning && !bMuted)
         {

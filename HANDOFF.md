@@ -1,11 +1,13 @@
 > 監査（2026-12-21）で、git（origin/master = `abd3c6a0`）で確かめられる事実だけを〔監査 2026-12-21 注記〕として各行に追記した（元の記述は残す）。下記の配布・統合コミット（`9a3bfd92`・`f4e954eb`・`3c048e1f`・`c12fe7d2`・`7836f9c9`・`aa45073a`・`57a6010a`）と、ブランチ `fix/broadcast-improvements-d3`・`t3/isolate-spectator-render-load`・`claude/cleanup-20261213`・`claude/app1-g0` はすべて GitHub の master に含まれる。**現在のショートカット先と `dist/RaceSpectator/SOURCE_COMMIT.txt` の値は git からは分からないので KJPC で要確認。** 既知の失敗テストは [TODO.md の「既知の失敗」](TODO.md#既知の失敗テスト) に登録。〔KJPC 確認 2026-12-22: ショートカットは `dist\RaceSpectator\RaceSpectator.exe -SimAppVenueWalls`、確認時の配布版は `950e13a1`（その後 2026-12-23 に別セッションが `d55f487d` へ反映）。詳細は [KJPC-CHECK.md](docs/audit/2026-12-21/KJPC-CHECK.md)〕
 
-## 実況と無線の変化（2026-12-24、ブランチ `commentary-variety-2-20261223`、第0段の途中）
+## 実況と無線の変化（2026-12-24、ブランチ `commentary-variety-2-20261223`、第0段まで）
 
-- `docs/commentary/REBUILD-PROMPT-COMMENTARY.md` をクラウドで実行。契約は `docs/commentary/design-contract.md`、記録と KJPC の手順は `docs/commentary/notes.md`。
-- 続きを KJPC で進めるプロンプトは `docs/commentary/REBUILD-PROMPT-COMMENTARY-2.md`（第0段で #76 をビルド・音声作成・計測・試聴し、そのあと残りの項目）。
-- 埋め草は点数で選ぶ（決まった順はやめた）、同じ事実は変化がなければ言わない、前のレースで聞いた文を避ける、新しい cue 146〜160、バンク 3238 本。スイッチ `-SimAppNoTopicScore` ほか。
-- 音声バンクは作成済み（`C:\AI\tools\chatterbox\bank-3238-mx`、3238 本、Kokoro のまま残った文 0）。**UE 側は未コンパイル**、レースの計測と耳での確認は未実施。シリーズ（`SeriesStore.h`）は未組み込み、日本語音声は未着手（KJ の判断待ち）。
+- 契約は `docs/commentary/design-contract.md`、記録と計測は `docs/commentary/notes.md`、続きの手順（第1〜4段）は `docs/commentary/REBUILD-PROMPT-COMMENTARY-2.md`。各段が終わったら止まり、KJ の指示で次へ進む。
+- 埋め草は点数で選ぶ、同じ文は5分あける、映っている2台の文は続けて名前を呼ばない、前のレースで聞いた文を避ける。新しい cue 146〜160。スイッチ `-SimAppNoTopicScore` ほか。
+- 音声バンクは 3238 本（`C:\AI\tools\chatterbox\bank-3238-mx`、パッケージ時に `RACE_SPEECH_ASSETS` で指定）。
+- 計測は `tools/ue_build/commentary_matrix.py`（Editor 版、固定の刻み）、台本の表示は `voice_script.py`。放送8本は `design-contract.md` 6節の基準にすべて合格。
+- 不合格・未解決: 車載の標準5周で差の読み上げ 11 回（目標 3〜10）、ディレクター A2 7/8。どちらも変更前から同じ。耳での確認は KJ が行う。
+- master には未統合、配布版にも未反映、push もしていない。シリーズ（`SeriesStore.h`）は未組み込み、日本語音声は KJ の判断待ち。
 
 ## Corvette ZR1・Camaro ZL1 1LE・GR86 外装再構築（2026-12-23、アプリ内確認済み・デスクトップ版は未反映）
 

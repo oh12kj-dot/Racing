@@ -59,28 +59,24 @@ def race(project, out, seed, laps, mode, extra, profile, wav):
             "-nosound", "-nosplash", "-ddc=InstalledNoZenLocalFallback", f"-abslog={folder / 'run.log'}", f"-UserDir={user}", f"-SimAppSeed={seed}", f"-SimAppLaps={laps}", f"-SimAppSeconds={seconds}",
             "-SimAppVenueWalls", f"-SimAppVoiceCastReport={trace}", f"-SimAppOut={folder}", f"-SimAppScript={script}", *extra]
     if wav:
-        # The capture also runs through the pause while the recording is computed, so it needs twice the time.
-        args += [f"-SimAppAudioCapture={folder / 'mix.wav'}", f"-SimAppAudioCaptureSeconds={2 * seconds}"]
+        args += [f"-SimAppAudioCapture={folder / 'mix.wav'}", f"-SimAppAudioCaptureSeconds={seconds}"]
     began = time.time()
     try:
         code = subprocess.run(args, timeout=3600).returncode
     except subprocess.TimeoutExpired:
         code = "timeout"
     if wav and (folder / "mix.wav").is_file():
-        trim(folder / "mix.wav")
+        heard(folder / "mix.wav")
     return dict(run=folder.name, exit=code, wall_s=round(time.time() - began), trace=trace.is_file())
 
 
-def trim(path):
-    """Drop the silent start (the pause), so 0:00 is the start of the playback. Refuses a silent capture."""
+def heard(path):
+    """Refuse a capture without sound: the longest quiet stretch of a race is far below a minute."""
     with wave.open(str(path)) as w:
-        size, params, data = w.getnchannels() * w.getsampwidth(), w.getparams(), w.readframes(w.getnframes())
-    first = len(data) - len(data.lstrip(b"\0"))
-    if first == len(data):
-        raise SystemExit(f"{path}: the capture is silent")
-    with wave.open(str(path), "wb") as w:
-        w.setparams(params)
-        w.writeframes(data[first // size * size:])
+        size, data = w.getframerate() * w.getnchannels() * w.getsampwidth(), w.readframes(w.getnframes())
+    silent = sum(not any(data[i:i + size]) for i in range(0, len(data), size))
+    if silent > 60:
+        raise SystemExit(f"{path}: {silent} s of the capture are silent")
 
 
 def run(a):

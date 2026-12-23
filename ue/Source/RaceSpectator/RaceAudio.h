@@ -583,6 +583,7 @@ private:
     int32 OutputFrameBytes() const { return OutputChannels()*int32(sizeof(int16)); }
     FString CapturePath, Trace;
     int32 CaptureSeconds=135;
+    bool bCapturePlayingOnly=false;
     FVector Stands[2]={}, LastListener=FVector::ZeroVector;
     // Points along the crest of the grass spectator banks (VenueSpectatorBanks.h): a thinner crowd than the stands.
     TArray<FVector> BankCrowd;
