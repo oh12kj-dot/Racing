@@ -1,6 +1,6 @@
 # 実況と無線の変化 — 作業記録（2026-12-21、クラウド）
 
-ブランチ `commentary-impl-2026-12-21`（`origin/master` `abd3c6a0` から）。契約は `design-contract.md`。UE のビルドと音声の生成はクラウドではできないので、KJPC での手順を最後に書いた。
+ブランチ `commentary-impl-2026-12-21`（`origin/master` `abd3c6a0` から。2026-12-23 に `d333dc26` を取り込み）。契約は `design-contract.md`。UE のビルドと音声の生成はクラウドではできないので、KJPC での手順を最後に書いた。
 
 ## 第0段 計測と棚卸し
 UE が動かないため、実況の実際の発話ログ（`voice_cast`）はまだ取れていない。代わりに次を測った。
@@ -79,3 +79,13 @@ UE が動かないため、実況の実際の発話ログ（`voice_cast`）は�
 4. パッケージ: `RACE_SPEECH_ASSETS=C:\AI\tools\chatterbox\bank-3238-mx` で `tools/ue_build/package_app.ps1 -Config Shipping`（デスクトップのショートカットへの反映は、確かめてから）。
 5. 計測: docs/commentary-phase456.md §11.1 と同じ8本（seed 1812594824・1・2・3 × 5周・8周、`-SimAppVoiceCastReport`）を、変更後と `-SimAppNoTopicScore -SimAppNoFactMemory -SimAppNoHeardMemory`（変更前と同じ選び方）で走らせ、各トレースに `py -I tools/ue_build/check_voice_semantics.py --broadcast <trace>` と `py -I tools/ue_build/voice_repeat_report.py <trace>` をかける。続けて2レースの比較は `voice_repeat_report.py <2本目> --previous <1本目>`。
 6. 聞いて確かめる: 8周のレースを1本、1倍速で放送と車載の両方。同じ言い回しが戻ってこないか、黙る時間が長すぎないか、新しい文（予想、見通し、ドライバー・オブ・ザ・デイ、ピットインの無線）のつながりが自然か。
+
+## master の取り込み（2026-12-23）
+
+- `origin/master` `d333dc26`（監査の修正 #78、場内アナウンス `FRaceVenuePA`、観客の土手など）をマージした。衝突は3ファイル。
+  - `RaceAudio.h`: master の `#include "RaceVenuePA.h"` と、こちらの `#include "CommentaryMemory.h"` を両方残した。
+  - `tools/ue_build/distribution.py`: master が受け付けるバンクの本数を `SPEECH_BANK_SIZES` にまとめたので、その形を使い、3238 を足した（package_app.ps1 の一覧と同じ）。
+  - `HANDOFF.md`: master の冒頭の監査の注記を先頭に、その下に実況の節、そのあとに master の節。
+- 自動で合わさったもの: `RaceAudio.cpp`（master は場内アナウンス、土手の観客の音、WAV を読めないときの警告、`PositionSlot` を `CastPositionSlot` に統一、国の並びを `DriverBios::NationOrder` に移した）、`check_voice_semantics.py`、`package_app.ps1`（場内アナウンスの音声のコピー、robocopy の再試行）。こちらの新しいコードは消された `PositionSlot` や国の表を使っていないことを確かめた。名前の衝突（`RaceVenuePA.h` と `CommentaryMemory.h`）もない。
+- 取り込み後にクラウドで通したもの: `render_race_speech.py --count` = 3238（表の検査を含む）、`check_voice_semantics.py --self-test`、`voice_repeat_report.py --self-test`、`test_distribution.py`（5件すべて合格。取り込み前の1件のエラーは master 側で直っていた）、`distribution.py preflight`、`test-fast.py --check-timed`、`tools/commentary_tests/` の2本（g++ -Werror -Wshadow）。
+- 確かめられないもの: UE のコンパイルと、場内アナウンスと実況が一緒に鳴ったときの動き（KJPC で第0段）。crates は master と同じなので `cargo test` はクラウドでは回していない（CI が回す）。

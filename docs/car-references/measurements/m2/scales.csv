@@ -1,0 +1,2 @@
+photo,measurement_raster_width_px,nose_to_tail_px,visible_hub_spacing_px,nominal_length_m,nominal_wheelbase_m,uncalibrated_wb_from_length_m,relative_delta_pct,result
+m2-bat-02,1100,1049,664,4.58,2.747,2.8991,5.54,perspective_correction_required

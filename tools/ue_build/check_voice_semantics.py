@@ -1,11 +1,10 @@
-
-from __future__ import annotations
-
 """Audit matched native Race Spectator English-voice traces without audio assets.
 
 Usage: python tools/ue_build/check_voice_semantics.py --baseline old_cast.txt old_radio.txt --candidate new_cast.txt new_radio.txt
 Each pair of files should describe the same seed, replay interval, and camera.
 """
+
+from __future__ import annotations
 
 import argparse
 import collections

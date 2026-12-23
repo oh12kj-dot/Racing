@@ -1,5 +1,5 @@
 from pathlib import Path
-exec(Path(__file__).with_name("regdiag.py").read_text().split('events=')[0])
+exec(Path(__file__).with_name("regdiag.py").read_text(encoding="utf-8").split('events=')[0])
 pose=np.empty((24,7)); old=None
 while True:
  check(d.sim_race_clock(h,c.byref(clock)))

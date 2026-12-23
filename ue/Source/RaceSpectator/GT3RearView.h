@@ -22,4 +22,5 @@ private:
     double LastCapture=-100.;
     int32 LastCar=INDEX_NONE,Captures=0,NearbyMax=0;
     int64 LastFrame=INDEX_NONE;
+    bool bCmdChecked=false, bCmdDisabled=false;
 };

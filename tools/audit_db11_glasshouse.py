@@ -6,7 +6,7 @@ import re
 
 ROOT=Path(__file__).resolve().parents[1]
 UE=ROOT/'ue/Source/RaceSpectator'
-DOC=json.loads((ROOT/'docs/road-metrology/r8/exterior_camera_working.json').read_text())
+DOC=json.loads((ROOT/'docs/road-metrology/r8/exterior_camera_working.json').read_text(encoding="utf-8"))
 ART=(UE/'RoadDb11Mc20Art.h').read_text(encoding='utf-8-sig')
 CUT=(UE/'RoadDb11Glasshouse.h').read_text(encoding='utf-8-sig')
 SKIN=(UE/'RoadDb11Mc20Skin.h').read_text(encoding='utf-8-sig')

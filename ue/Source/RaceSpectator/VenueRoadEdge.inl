@@ -4,7 +4,7 @@ enum ERoadEdgePart { DrainConcrete, DrainIron, DrainSlots, KerbRubber, KerbScuff
 
 struct FRoadEdgeCounts
 {
-    int32 Areas=0, Channels=0, Grates=0, Marks=0, Gravel=0, Patina=0;
+    int32 Areas=0, Channels=0, Grates=0, Marks=0, Gravel=0, Patina=0, Excursions=0;
 };
 struct FRoadEdgeArt
 {
@@ -82,9 +82,32 @@ struct FRoadEdgeArt
         bool bChannel=false,bTouched=false;
         int32 PavedIndex=0;
         double S=Surface.Start, CountedStation=-1.0;
+        // Excursions (venue-liveliness stage 2): a car that ran wide leaves two wheel grooves curving out into
+        // the gravel and back, with a little gravel thrown beside them. Up to two per gravel strip, fixed by the
+        // strip's position; not tied to the race recording. -SimAppNoRunoffWear removes them.
+        struct FExcursion { double D0, Len, Reach; };
+        TArray<FExcursion,TInlineAllocator<2>> Excursions;
+        double GravelLength=0.0;
+        for (const FVenueSurfaceQuad& G : Surface.Quads)
+            if (G.Material==2) { GravelLength+=FVector3d::Dist(G.P[0],G.P[2]); }
+        static const bool bRunoffWear=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoRunoffWear"));
+        if (bRunoffWear && !bLegacySurfaceMarks && GravelLength>40.0)
+        {
+            const uint32 Seed=static_cast<uint32>(Surface.Start*131.0)+(Surface.bLeft ? 7u : 3u);
+            for (int32 E=0; E<2; ++E)
+            {
+                if (Rand(Seed+E*977u)<(E==0 ? 0.30 : 0.70)) { continue; }
+                const double Len=14.0+10.0*Rand(Seed+E*977u+1u);
+                Excursions.Add({6.0+(GravelLength-Len-12.0)*Rand(Seed+E*977u+2u),Len,2.2+2.8*Rand(Seed+E*977u+3u)});
+            }
+            Counts.Excursions+=Excursions.Num();
+        }
+        double GravelAt=0.0;
         for(int32 I=0; I<Surface.Quads.Num(); ++I)
         {
             const FVenueSurfaceQuad& Q=Surface.Quads[I];
+            const double GravelQuadStart=GravelAt;
+            if (Q.Material==2) { GravelAt+=FVector3d::Dist(Q.P[0],Q.P[2]); }
             const double Width=0.5*(FVector3d::Dist(Q.P[0],Q.P[1])+FVector3d::Dist(Q.P[2],Q.P[3]));
             if (Width<0.06) { continue; }
             const uint32 Pattern=static_cast<uint32>(Surface.Start*97+I*11);
@@ -142,6 +165,29 @@ struct FRoadEdgeArt
             }
             else if(!bLegacySurfaceMarks && Q.Material==2 && Width>3.0)
             {
+                const double QuadLen=FVector3d::Dist(Q.P[0],Q.P[2]);
+                for (const FExcursion& X : Excursions)
+                {
+                    const double A=FMath::Max(GravelQuadStart,X.D0), B=FMath::Min(GravelQuadStart+QuadLen,X.D0+X.Len);
+                    if (B-A<0.05 || QuadLen<0.05) { continue; }
+                    // Metres out from the inner (road-side) edge along the excursion, and the two wheel tracks.
+                    const auto Out=[&](double D) { return 0.25+X.Reach*FMath::Pow(FMath::Sin(UE_PI*FMath::Clamp((D-X.D0)/X.Len,0.0,1.0)),0.7); };
+                    const int32 Steps=FMath::Max(1,FMath::CeilToInt((B-A)/1.0));
+                    for (int32 K=0; K<Steps; ++K)
+                    {
+                        const double D0=FMath::Lerp(A,B,double(K)/Steps), D1=FMath::Lerp(A,B,double(K+1)/Steps);
+                        const double U0=(D0-GravelQuadStart)/QuadLen, U1=(D1-GravelQuadStart)/QuadLen;
+                        for (const double Wheel : {0.0,1.55})
+                        {
+                            const double V0=(Out(D0)+Wheel)/Width, V1=(Out(D1)+Wheel)/Width, Groove=0.24/Width, Spill=0.14/Width;
+                            if (FMath::Max(V0,V1)+Groove+Spill>0.97) { continue; }
+                            const FVector2D Rut[]={{U0,V0},{U1,V1},{U1,V1+Groove},{U0,V0+Groove}};
+                            Patch(Parts[GravelDarker],Q,MakeArrayView(Rut),0.95);
+                            const FVector2D Thrown[]={{U0,V0+Groove},{U1,V1+Groove},{U1,V1+Groove+Spill},{U0,V0+Groove+Spill}};
+                            Patch(Parts[GravelDust],Q,MakeArrayView(Thrown),0.93);
+                        }
+                    }
+                }
                 // Textured gravel: short raked passes left by a maintenance
                 // vehicle (a groove with a pale ridge beside it) and a thin
                 // pale deposit against the outer edge. Positions are

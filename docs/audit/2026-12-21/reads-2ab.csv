@@ -1,0 +1,25 @@
+path,status,read_ranges,note
+crates/sim-driver/src/lib.rs,読了,1-107,
+crates/sim-driver/src/braking.rs,読了,1-44,
+crates/sim-driver/src/model.rs,読了,1-168,
+crates/sim-driver/src/look.rs,読了,1-446,
+crates/sim-driver/src/snapshot.rs,読了,1-524,
+crates/sim-driver/src/driver.rs,読了,1-330;330-700;700-1050;1050-1400;1400-1760;1760-2120;2120-2480;2480-2720;2720-3010;3010-3460;3460-3800;3800-4220,
+crates/sim-driver/src/controller.rs,読了,1-400;400-800;800-1200;1200-1594,
+crates/sim-driver/src/lateral.rs,読了,1-420;420-800;800-1200;1200-1560;1560-1900;1900-2196,
+crates/sim-driver/src/lateral_control.rs,読了,1-420;420-760;760-1140;1140-1518,
+crates/sim-driver/src/planner.rs,読了,1-300;300-640;640-1000;1000-1380;1380-1700;1700-2010;2010-2319,
+crates/sim-driver/src/dive_limits.rs,読了,1-101,
+crates/sim-driver/src/hot_wide.rs,読了,1-162,既知の超越関数 cos（95 行）
+crates/sim-driver/src/wet_room.rs,読了,1-164,
+crates/sim-driver/src/attack.rs,読了,1-455,
+crates/sim-driver/src/attack/tests.rs,読了,1-532,
+crates/sim-driver/src/engagement.rs,読了,1-380;380-760;760-1140;1140-1500;1500-1860;1860-2230;2230-2600;2600-2980;2980-3260;3260-3445,新規超越関数 cos/sin（1561-1562）と既知 cos（1581）
+crates/sim-driver/src/engagement/release_pace.rs,読了,1-340;340-678,
+crates/sim-driver/src/engagement/tests.rs,読了,1-260;260-509,
+crates/sim-driver/src/engagement/attack_tests.rs,読了,1-300;300-760;760-1230;1230-1700;1700-2180;2180-2640;2640-3120;3120-3440;3440-3743,テスト（release_pace の分岐は 2517-3743 の約 25 本が private フィールドを直接立てて確かめる）
+crates/sim-driver/src/interaction.rs,読了,1-380;380-800;800-1250;1250-1560;1560-1898,超越関数は DetMath（datan2/dsin_cos）のみ。HashMap なし
+crates/sim-driver/src/ownership.rs,読了,1-330;330-700;700-1026,超越関数の直接呼び出しなし（sqrt のみ）。HashMap なし。hindsight はテスト用 setter からのみ入り cf（テレメトリ）だけが読む
+crates/sim-driver/src/ownership/tests.rs,読了,1-320;320-623,テスト
+crates/sim-driver/src/room.rs,読了,1-348,超越関数なし。HashMap なし
+crates/sim-driver/src/room/tests.rs,読了,1-260;260-515,テスト

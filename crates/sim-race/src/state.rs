@@ -262,9 +262,16 @@ impl RaceControl {
                 }
                 // last_progress は Green 遷移の瞬間の位置を起点にする
                 // （Gridded/Countdown 中は s が動かないので Retired 判定の基準を汚さない）。
-                for (i, car) in cars.iter().enumerate() {
-                    self.last_progress_s[i] = car.s;
-                    self.last_progress_tick[i] = sim_tick;
+                // Cars beyond the configured field are skipped, as the retire check below
+                // skips them (audit A1-1-30: the index panicked on a longer input).
+                for ((last_s, last_tick), car) in self
+                    .last_progress_s
+                    .iter_mut()
+                    .zip(self.last_progress_tick.iter_mut())
+                    .zip(cars)
+                {
+                    *last_s = car.s;
+                    *last_tick = sim_tick;
                 }
             }
         }

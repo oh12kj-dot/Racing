@@ -3,10 +3,12 @@
 > **再開するときは先に [`HANDOFF.md`](HANDOFF.md) を読むこと。** 現在地・実装済み API・環境・手順が 1 本にまとまっている。
 
 
-Status: **設計確定 / 実装未着手**（Phase 0）
-Last updated: 2026-09-06
+Status: **実装済み**（Phase 0 の設計を元に実装し、APP1 = UE5 観戦アプリまで進んでいる。現在地は HANDOFF.md）
+Last updated: 2026-12-21（監査 A8-8-03: §2 と §10 を実装に合わせて書き直し、他の節に「実装の現状」を追記）／2026-09-06（Phase 0 の設計）
 
 本書は「現在の Architecture」を記述する。実装と乖離した場合は、実装 / Git History / Tests を裏付けにして本書を更新する。
+
+**読み方（2026-12-21）:** §2（crate 構成と依存）と §10（Presentation との境界）は `Cargo.toml` とコードから書き直した現状。§1・§3〜§9・§11・§12 は Phase 0（2026-09-06）の設計方針で、方針として今も有効だが、型名・モジュール名が実装と違う所がある。違いは各節の「実装の現状」に書いた。そこに無い型名は、設計上の名前で実装には無いものとして読むこと。
 
 ---
 
@@ -39,40 +41,59 @@ Simulation Core の crate は Rendering / Camera / UI / Audio の型を**一切 
 Presentation は毎フレーム `WorldSnapshot`（immutable な値のコピー）を受け取り、それを描画する。
 Presentation が Simulation の状態を書き換える経路は存在しない。
 
+> 実装の現状: `WorldSnapshot` という型は無い。実際の境界は §10 のとおり、`sim-ffi` の C ABI（読み出し専用の POD 構造体）と、UE 側がそれを 60 Hz で写し取る `FSimRecording`。描画側から sim へ書き戻す経路が無いことは変わらない。
+
 ---
 
 ## 2. Crate / Module 構成
 
+（2026-12-21 に `Cargo.toml` の `members` と各 crate の `[dependencies]`、`git ls-files` から書き直した。）
+
 ```
 racing/
+  Cargo.toml           workspace（members は下の 10 crate）
   crates/
-    sim-math/          ベクトル・スプライン・数値ユーティリティ・決定的 RNG
-    sim-track/         Track Geometry / Track Coordinate System / Surface
+    sim-math/          ベクトル・スプライン・数値ユーティリティ・決定的 RNG・DetMath（外部依存は libm =0.2.16 のみ）
+    sim-track/         Track Geometry / Track Coordinate System（TrackCoord・TrackFrame）/ Surface・SurfaceCondition / ピット・会場の幾何
+    sim-vehicle/       Vehicle Physics / Tyre / Powertrain / Aero / Suspension（凍結）
     sim-line/          Racing Corridor / Trajectory / Speed Profile
-    sim-vehicle/       Vehicle Physics / Tyre / Powertrain / Aero / Suspension
-    sim-driver/        Perception / Decision / Planner / VehicleController
-    sim-race/          RaceControl / Timing / Classification / Strategy / Weather
-    sim-core/          World 統合・固定タイムステップ・Snapshot 生成
-    sim-ffi/           C-ABI ラッパ（UE5 / Unity 接続用）
+    sim-driver/        Perception / Decision / Planner / Controller / Engagement の belief（凍結）
+    sim-race/          RaceControl・RaceState / RaceTiming・LapTimer / Classification / Grid / PitControl / StrategyAi / BlueFlag
+    sim-core/          World（固定タイムステップ、240 Hz 物理 × 60 Hz Driver）・接触・後流・焼き込みライン・乱数の派生
+    sim-session/       レースの配線層（RaceSession・Pb2Config。ピット・戦略・DNF・青旗・RaceControl の結線。docs/phase-6d-viewer-wiring.md）
+    sim-ffi/           C-ABI ラッパ（UE5 観戦アプリ用。ヘッダ crates/sim-ffi/include/sim_ffi.h は cbindgen で生成して commit）
     sim-wasm/          wasm-bindgen ラッパ（Engineering View 用）
+  ue/                  UE5 観戦アプリ（ue/Source/RaceSpectator/ の C++、ue/Config、ue/Shaders。ue/Content は git 管理外）
   view-engineering/    Three.js テレメトリビューア（デバッグ専用・製品レンダラではない）
-  assets/tracks/       トラック定義データ (RON/JSON)
-  assets/vehicles/     車両セットアップ定義
-  tests/               scenario / determinism / regression テスト
+  assets/tracks/       トラック定義データ（JSON。aoyama_ring.frames.json は UE の路面メッシュ用の生成物）
+  assets/vehicles/     車両定義（*.spec.json）
+  assets/tyres/, assets/audio/
+  tools/               ビルド・配布（tools/ue_build）、UE Python（tools/ue_python）、Blender（tools/blender）、集計スクリプト
   docs/
 ```
 
+テストは各 crate の `tests/` と `src` 内の `#[cfg(test)]` にある（シナリオ・決定性・回帰の大半は `crates/sim-core/tests/`）。リポジトリ直下の `tests/` は無い。
+
 ### 依存グラフ（一方向・循環禁止）
 
-```
-sim-math  <-  sim-track  <-  sim-line  <-  sim-driver  <-  sim-core
-    ^             ^                            ^              ^
-    +------  sim-vehicle  ----------------------+              |
-                  ^                                            |
-              sim-race  ------------------------------------- +
+各 crate の `[dependencies]`（通常依存）。`A -> B` は「A が B に依存する」。
 
-sim-ffi  -> sim-core          sim-wasm -> sim-core
 ```
+sim-math     -> （libm のみ）
+sim-track    -> sim-math
+sim-vehicle  -> sim-math
+sim-line     -> sim-math, sim-track, sim-vehicle
+sim-driver   -> sim-math, sim-track, sim-vehicle, sim-line
+sim-race     -> sim-math, sim-track
+sim-core     -> sim-math, sim-track, sim-vehicle, sim-line, sim-driver
+sim-session  -> sim-math, sim-track, sim-vehicle, sim-line, sim-driver, sim-core, sim-race
+sim-wasm     -> sim-math, sim-track, sim-vehicle, sim-line, sim-driver, sim-core, sim-session
+sim-ffi      -> sim-math, sim-track, sim-vehicle, sim-line, sim-driver, sim-core, sim-race, sim-session
+```
+
+- `sim-core` の本体は `sim-race` を知らない。`sim-race` と `sim-session` は `sim-core` の **dev-dependencies**（テスト専用）。
+- `sim-track` と `sim-vehicle` は互いを知らない。`sim-vehicle` は `GroundProbe` トレイトだけを知り、`sim-core` が結線する。
+- `sim-race` は `sim-math` / `sim-track` だけに依存する。
 
 **禁止**: `sim-vehicle` が `sim-driver` を知ること（物理はドライバーを知らない）。
 **禁止**: `sim-driver` が車両の内部状態を直接書き換えること（`ControlInput` を返すのみ）。
@@ -350,6 +371,8 @@ Defending も同様に、`opponent_closing_speed` / `track_geometry` / `preferre
 
 **Attacker / Defender は独立に Perception を持つ**（片方の誤認から接触が創発しうる）。
 
+> 実装の現状: 共有オブジェクト `Engagement` は採らなかった（DECISIONS.md ADR-0009）。各ドライバーが自分の遅れた認知だけから作る `EngagementBelief`（`crates/sim-driver/src/engagement.rs`）を持つ。フェーズは `Assess / Pressure / Attack / Alongside / Complete / Abort`。
+
 ---
 
 ## 8. Race System — 責務分離
@@ -367,6 +390,8 @@ Defending も同様に、`opponent_closing_speed` / `track_geometry` / `preferre
 
 **Driver AI と Strategy AI は分離する。** Strategy は「いつピットに入るか」を決め、
 Driver AI は「ピットに入る」という Intent を受けて運転操作に変換する。
+
+> 実装の現状（`crates/sim-race/src/lib.rs` の公開型）: `RaceControl`・`RaceState`（`state.rs`）、`RaceTiming`・`LapTimer`（`timing.rs`・`lap_timer.rs`、上表の `TimingSystem` に当たる）、`Classification`（`classification.rs`）、グリッドは `grid.rs` の `build` / `GridSpec`、ピットは `PitControl`（`pit.rs`）、戦略は `StrategyAi`（`strategy.rs`）、ほかに `BlueFlag`。これらの結線は `sim-session` が行う。`RaceState` の実際の値は `Formation / Gridded / Countdown / Green / Finished / Aborted / SafetyCar / RedFlag`（`SafetyCar`・`RedFlag` は定義のみで遷移しない）。
 
 ---
 
@@ -388,24 +413,22 @@ pub struct WeatherState {
 この**同一インスタンス**を Rendering / VehiclePhysics / TyreSystem / DriverAI / Strategy / Camera / Audio が読む。
 「見た目だけ雨」を構造的に不可能にする。
 
+> 実装の現状: `WeatherState` は無い（予定）。実装は `sim-track` の `SurfaceCondition`（`Dry` / `LightRainWithWets` の固定条件。水たまり・乾き・アクアプレーニングは扱わない）で、物理と速度計画が同じ値を読む。天候は Phase 7（TODO.md「後で」）。
+
 ---
 
 ## 10. Presentation Layer
 
-### WorldSnapshot（唯一の境界）
+### Simulation との境界（実装の現状、2026-12-21）
 
-```rust
-pub struct WorldSnapshot {
-    pub tick: u64,
-    pub sim_time: f64,
-    pub cars: Vec<CarSnapshot>,  // transform, wheels, suspension compression, slip, rpm, gear, brake temp...
-    pub race: RaceSnapshot,      // state, flags, positions, gaps, timing
-    pub weather: WeatherState,
-    pub events: Vec<SimEvent>,   // Overtake / Contact / Lockup / PitEntry / FastestLap / Retirement ...
-}
-```
+設計時は `WorldSnapshot { cars, race: RaceSnapshot, weather: WeatherState, events: Vec<SimEvent> }` を唯一の境界としたが、**これらの型は実装されていない（予定のまま）**。実際の境界は次のとおり。
 
-Presentation は毎描画フレーム、最新 Snapshot と 1 つ前の Snapshot を**補間**して描画する
+- **UE5 観戦アプリ（製品）**: `sim-ffi` の C ABI（`crates/sim-ffi/include/sim_ffi.h`、`SIM_FFI_ABI_VERSION`）。不透明ハンドル `SimRace` / `SimWorld` と、値で受け渡す POD 構造体（`SimRaceSetup`・`SimPose`・`SimCarTelemetry`・`SimWheelSurface`・`SimRaceSurface`・`SimWheelBrakeSlip`・`SimRaceClock`・`SimCarStatus`・`SimPedals`・`SimPassEvent` など）。sim-ffi 自身はロジックを持たない（ADR-0007）。
+- UE 側では専用ワーカースレッド `FSimWorker`（`ue/Source/RaceSpectator/SimWorker.h`）だけが `SimRace` に触り、60 Hz の 1 tick ごとにフレームを追記専用の `FSimRecording`（`SimRecording.h`、1 フレーム = `FSimFrame`）へ書く。描画側はこの記録を読んで補間再生し、sim へは書き戻さない。リプレイ・巻き戻しもこの記録を読むだけ。
+- **Engineering View（デバッグ）**: `sim-wasm`（読み出し専用の `TrackView` / `WasmTrack` など）。
+- 車ごとの状態の型として `sim_race::CarSnapshot`（`crates/sim-race/src/state.rs`）はあるが、これは RaceControl への入力で、Presentation への境界ではない。
+
+Presentation は毎描画フレーム、記録の前後 2 フレームを**補間**して描画する
 （Sim 60 Hz / Render 60〜144 fps の分離を吸収）。
 
 ### Camera System
@@ -440,10 +463,14 @@ FOV 直指定は禁止。パン・チルトは慣性 + わずかな追従遅れ�
 
 **Director は Simulation を一切変更しない。** 純粋に `WorldSnapshot -> ShotSelection` の関数。
 
+> 実装の現状: ディレクターは UE 側の `RaceDirector*`（`ue/Source/RaceSpectator/`）で、入力は `FSimRecording` の記録。契約は docs/director-v1.md。
+
 ### Replay
 
 `WorldSnapshot` の時系列リングバッファを保持するだけで実現する。
 Simulation Core は Replay の存在を知らない。
+
+> 実装の現状: リングバッファではなく、レース全体を `FSimRecording`（追記専用）に保持して読む。Simulation Core が Replay を知らないことは同じ。
 
 ---
 

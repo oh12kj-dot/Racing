@@ -22,8 +22,13 @@ struct FGT3MirrorPanel
 bool FGT3RearView::Create(UWorld* World)
 {
     auto* Viewport=World?World->GetGameViewport():nullptr;
-    if(!Viewport || IsRunningDedicatedServer() || FParse::Param(FCommandLine::Get(),TEXT("nullrhi")) ||
-        FParse::Param(FCommandLine::Get(),TEXT("SimAppNoRearView"))) return false;
+    // Update calls Create every frame while it fails: read the (unchanging) command line once.
+    if(!bCmdChecked)
+    {
+        bCmdChecked=true;
+        bCmdDisabled=FParse::Param(FCommandLine::Get(),TEXT("nullrhi")) || FParse::Param(FCommandLine::Get(),TEXT("SimAppNoRearView"));
+    }
+    if(!Viewport || IsRunningDedicatedServer() || bCmdDisabled) return false;
     auto* Rig=World->SpawnActor<ASceneCapture2D>();
     auto* Camera=Rig?Rig->GetCaptureComponent2D():nullptr;
     if(!Camera) return false;

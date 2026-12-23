@@ -209,7 +209,11 @@ fn spline_closest_s() {
     }
 }
 
+// Wall-clock budget (audit A1-1-04): kept out of the default run, where parallel load and slow
+// machines make it flaky. The result equality with and without a hint is checked by the test
+// above in the default run. Run with `cargo test --release -- --ignored`.
 #[test]
+#[ignore = "wall-clock budget; run alone with --ignored"]
 fn spline_closest_s_hint_is_faster() {
     let sp = circle_spline(100.0, 64);
     let l = sp.total_length();

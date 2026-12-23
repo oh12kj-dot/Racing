@@ -134,6 +134,25 @@ pub(crate) fn compute_external_forces(
     compute_external_forces_observed(track, vehicles, withdrawn, None)
 }
 
+/// Sort key comparison that keeps the comparator a total preorder when a value is NaN:
+/// two non-NaN values compare by `finite` (the caller's `partial_cmp`, unchanged, so every
+/// order without NaN is bit-identical to before), NaN sorts after every non-NaN value and
+/// equal to another NaN. `sort_by` may panic on a comparator that is not a total order
+/// (audit A3-3ab-09). Not `f64::total_cmp`: that orders -0.0 before 0.0 and would change the
+/// order of such ties.
+pub(crate) fn nan_last(
+    a: f64,
+    b: f64,
+    finite: impl FnOnce() -> core::cmp::Ordering,
+) -> core::cmp::Ordering {
+    match (a.is_nan(), b.is_nan()) {
+        (false, false) => finite(),
+        (true, true) => core::cmp::Ordering::Equal,
+        (true, false) => core::cmp::Ordering::Greater,
+        (false, true) => core::cmp::Ordering::Less,
+    }
+}
+
 /// Optional consequence sample from calculated vehicle-to-vehicle wrench and point closing
 /// velocity, never from render geometry, trajectory estimates, or proximity.
 pub(crate) fn compute_external_forces_observed(
@@ -149,14 +168,11 @@ pub(crate) fn compute_external_forces_observed(
     }
 
     // ブロードフェーズ: `coord.s` でソートした添字列（sweep-and-prune）。
-    // 同一入力なら同一順序（`sort_by` は安定ソート）。
+    // 同一入力なら同一順序（`sort_by` は安定ソート）。NaN の車は末尾（`nan_last`）。
     let mut order: Vec<usize> = (0..n).collect();
     order.sort_by(|&a, &b| {
-        vehicles[a]
-            .coord
-            .s
-            .partial_cmp(&vehicles[b].coord.s)
-            .unwrap_or(core::cmp::Ordering::Equal)
+        let (sa, sb) = (vehicles[a].coord.s, vehicles[b].coord.s);
+        nan_last(sa, sb, || sa.partial_cmp(&sb).unwrap_or(core::cmp::Ordering::Equal))
     });
 
     let max_dim = vehicles
@@ -302,6 +318,27 @@ mod tests {
     use sim_vehicle::{Vehicle, VehicleParams};
 
     const SPEC_JSON: &str = include_str!("../../../assets/vehicles/gt_proto_a.spec.json");
+
+    /// A3-3ab-09: the broad-phase order is the `partial_cmp` order (stable, -0.0 tied with 0.0)
+    /// for non-NaN values, and a NaN no longer breaks the total order `sort_by` needs.
+    #[test]
+    fn nan_last_keeps_the_finite_order_and_puts_nan_last() {
+        let sort = |v: &[f64]| {
+            let mut order: Vec<usize> = (0..v.len()).collect();
+            order.sort_by(|&a, &b| {
+                nan_last(v[a], v[b], || v[a].partial_cmp(&v[b]).unwrap_or(core::cmp::Ordering::Equal))
+            });
+            order
+        };
+        // -0.0 and 0.0 tie and keep their input order (total_cmp would swap 2 and 1).
+        assert_eq!(sort(&[3.0, 0.0, -0.0, 1.0]), vec![1, 2, 3, 0]);
+        let mut v: Vec<f64> = (0..40).map(|i| f64::from((i * 17) % 23)).collect();
+        v[5] = f64::NAN;
+        v[30] = f64::NAN;
+        let order = sort(&v);
+        assert_eq!(&order[38..], &[5, 30]);
+        assert!(order[..38].windows(2).all(|w| v[w[0]] <= v[w[1]]));
+    }
 
     fn track() -> Track {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))

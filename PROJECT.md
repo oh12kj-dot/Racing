@@ -1,7 +1,7 @@
 # PROJECT.md — Realistic Race Spectator Simulator
 
-Status: Phase 0 (Discovery / Architecture) — 実装未着手
-Last updated: 2026-09-06
+Status: 実装済み（APP1 = UE5 観戦アプリまで。現在地は HANDOFF.md）。本書の目的・品質目標・不可侵原則は Phase 0 で決めたもの
+Last updated: 2026-12-21（監査 A8-8-03: Status と §7 の検証名を実装に合わせた）／2026-09-06
 
 ---
 
@@ -144,11 +144,11 @@ Track Geometry
 
 - Simulation は**固定タイムステップ**のみ。可変 dt を Simulation Core に入れない
 - 全システムの更新順序は固定・明示
-- 乱数は `seed` から決定的に派生（`RaceSeed -> DriverSeed[i] -> StreamSeed`）
+- 乱数は `seed` から決定的に派生（`RaceSeed -> DriverSeed[i] -> StreamSeed`）。実装: 呼び出し側が `sim_math::Rng::from_seed(race_seed)` を作り、`sim_core::rng::driver_rng` が `driver:NN` で車ごとに派生、`Driver::new` がさらに `perception` / `mistake` / `corner_mistake` / `precision` などへ `derive` する（`crates/sim-core/src/rng.rs`・`crates/sim-driver/src/driver.rs`）
 - Wall-clock / システム時刻 / スレッド完了順に依存しない
 - 浮動小数は `f64` を状態と積算に使用。fast-math 最適化を禁止
 - 保証範囲: **同一バイナリ・同一マシンでのビット一致再現**（クロスプラットフォーム一致は Non-Goal）
-- 検証: `determinism_test` が同一 Seed の 2 回実行で全車両状態のハッシュ一致を確認
+- 検証: 同一 Seed の 2 回実行で一致を確かめるテストで見る。`determinism_test` という名前のテストは無い。実在する例: `crates/sim-core/tests/race_start.rs` の `t_core_race_start_same_seed_is_bit_identical`、各 `*_fixtures.rs`（`phase6a_fixtures.rs` など）の固定ダイジェスト、`crates/sim-core/tests/pb2_acceptance.rs` の `pb2_session_equivalence`（ignored、sim-session の配線と試験ランナーの一致）
 
 ---
 

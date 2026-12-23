@@ -5,8 +5,10 @@
 
 #include "VenueGlyphs.h"
 #include "VenueTracksideSites.h"
+#include "VenueSpectatorBanks.h"
 #include "VenueCrowdAnimation.h"
 #include "VenuePaddockActivity.h"
+#include "VenueFlagCloth.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
@@ -289,8 +291,11 @@ namespace
         return true;
     }
 
+#include "VenueTracksideCrowd.inl"
+#include "VenueBackgroundFill.inl"
 #include "VenueLocalLandmarks.inl"
 #include "VenueFlagPosts.inl"
+#include "VenueSpectatorBanks.inl"
 #include "VenueTracksideProps.inl"
 
     // Foundations which can accommodate the difference between the road grade
@@ -340,7 +345,30 @@ bool FVenueFacilities::RunSelfTest()
 
 void FVenueFacilities::UpdateCrowd(double PictureSeconds,const FVenueCrowdStimulus& Stimulus)
 {
-    if (UVenueCrowdAnimation* Crowd = CrowdAnimation.Get()) Crowd->ApplyPictureTime(PictureSeconds,Stimulus);
+    const double PoseSeconds=FVenueCrowdStimulus::PoseSeconds(PictureSeconds);
+    // Crowd zones and cells are posed only while on screen (and once after building): the pose is a pure function
+    // of the picture time and the recording, so a zone that comes back into view is posed for that time.
+    for (FTracksideCrowd& Zone : TracksideCrowds)
+    {
+        UVenueCrowdAnimation* Animation=Zone.Animation.Get();
+        UVenueCrowdMesh* ZoneMesh=Zone.Mesh.Get();
+        if (!Animation || !ZoneMesh) { continue; }
+        if (Zone.bPosed && !ZoneMesh->WasRecentlyRendered(0.25f)) { continue; }
+        Animation->ApplyPictureTime(PoseSeconds,Stimulus);
+        Zone.bPosed=true;
+    }
+    UVenueCrowdMesh* Flags=FlagMesh.Get();
+    if (Flags && FlagCloth.IsValid() && FMath::IsFinite(PictureSeconds)
+        && (!bFlagsPosed || (Flags->WasRecentlyRendered(0.25f) && PictureSeconds!=LastFlagSeconds)))
+    {
+        TArray<TArray<FVector>> Positions, Normals;
+        FlagCloth->Pose(PictureSeconds,Positions,Normals);
+        auto Pose=MakeShared<FVenueCrowdPose,ESPMode::ThreadSafe>();
+        for (int32 I=0; I<Positions.Num(); ++I) { Pose->Add({I,MoveTemp(Positions[I]),MoveTemp(Normals[I])}); }
+        Flags->SetPose(MoveTemp(Pose));
+        bFlagsPosed=true;
+        LastFlagSeconds=PictureSeconds;
+    }
     if (UVenuePaddockActivity* Paddock = PaddockActivity.Get()) Paddock->ApplyPictureTime(PictureSeconds);
 }
 
@@ -759,12 +787,39 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
         UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP venue trackside_props platforms=%d marshal_props=%d safety_vehicles=%d tents=%d"),
             Platforms,Props,Vehicles,Tents);
     }
+    // Spectators beyond the main stands: the first-bend terrace and the fence lines (stage 1 of the
+    // venue-liveliness prompt). -SimAppNoTracksideCrowd restores the empty terrace and banks for A/B.
+    const bool bTracksideCrowd=bPolish && !FParse::Param(FCommandLine::Get(),TEXT("SimAppNoTracksideCrowd"));
+    FCrowdOut MainCrowd{CrowdBatch,CrowdMotions,&CrowdPeople};
+    TArray<FCrowdSet> CrowdSets;
+    FTracksideCrowdStats CrowdStats;
+    FFillOut Fill;
+    TArray<FVector> TentFeet;
+    FlagCloth.Reset();
     if (bPolish && FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1)
     {
-        const bool bTerrace=ApproachTerrace(Track,Scene,Batch,AddSpectator);
+        const bool bTerrace=ApproachTerrace(Track,Scene,Batch,bTracksideCrowd ? &MainCrowd : nullptr,&CrowdStats.Seated);
+        if (bTracksideCrowd) { BuildTracksideCrowd(Track,Scene,Batch,CrowdSets,CrowdStats); }
+        // Stage 2: car parks and tents behind the banks, and flags that wave with the picture time.
+        if (!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoBackgroundFill")))
+            BuildBackgroundFill(Track,Scene,Fill,TentFeet);
+        if (!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoVenueFlags")))
+        {
+            FlagCloth=MakeShared<FVenueFlagCloth>();
+            BuildVenueFlags(Track,Scene,Batch,TentFeet,*FlagCloth);
+        }
         const int32 Boards=FinalExitBoards(Track,Scene,Batch);
         UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP venue landmarks terrace=%d boards=%d covered_approaches=2"),
             int32(bTerrace),Boards);
+    }
+    // Grass spectator banks at the hairpin and the sweeper (docs/spectator-banks.md).
+    FBankTurf BankTurf;
+    if (bPolish && FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1
+        && VenueSpectatorBanks::Enabled())
+    {
+        const FBankStats Banks=BuildSpectatorBanks(Track,Scene,Batch,CrowdBatch,CrowdMotions,CrowdPeople,BankTurf);
+        UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP spectator banks banks=%d people=%d standing=%d sitting=%d still=%d tents=%d flags=%d sheets=%d turf_triangles=%d"),
+            Banks.Banks,Banks.People,Banks.Standing,Banks.Sitting,Banks.Still,Banks.Tents,Banks.Flags,Banks.Sheets,Banks.TurfTriangles);
     }
 
     // Fingerprint the actual fixed geometry, including all source-dependent
@@ -896,28 +951,123 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
         }
         if (I>=Lit0) { LightMaterials.Add(M); }
     }
-    UVenueCrowdAnimation* Crowd=NewObject<UVenueCrowdAnimation>(Actor,TEXT("CrowdAnimation"));
-    CrowdAnimation=Crowd;
-    UVenueCrowdMesh* CrowdMesh=NewObject<UVenueCrowdMesh>(Actor,TEXT("Crowd"));
-    CrowdMesh->SetupAttachment(Mesh);
-    CrowdMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    Crowd->SetMesh(CrowdMesh);
-    Crowd->SetPeople(CrowdPeople);
-    for (int32 I=0; I<Finishes; ++I)
+    if (!BankTurf.V.IsEmpty())
     {
-        const FBatch& B=CrowdBatch[I];
-        if (B.Vertices.IsEmpty()) continue;
-        CrowdMesh->AddSection(I,B.Indices,B.Vertices,B.Normals);
-        UMaterialInstanceDynamic* M=UMaterialInstanceDynamic::Create(Master,CrowdMesh);
-        M->SetVectorParameterValue(TEXT("BaseColor"),Colors[I]);
-        M->SetScalarParameterValue(TEXT("Roughness"),0.88f);
-        M->SetScalarParameterValue(TEXT("Metallic"),0.0f);
-        CrowdMesh->SetMaterial(I,M);
-        Crowd->AddSection(I,B.Vertices,B.Normals,CrowdMotions[I]);
+        // The banks' own turf, in the terrain's ground material (section index after the finishes).
+        Mesh->CreateMeshSection_LinearColor(Finishes,BankTurf.V,BankTurf.Tri,BankTurf.Normal,BankTurf.UV,BankTurf.Color,{},false);
+        UMaterialInterface* Ground=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_AoyamaGround.M_AoyamaGround"));
+        UMaterialInstanceDynamic* M=UMaterialInstanceDynamic::Create(Ground ? Ground : Master,Mesh);
+        if (Ground) { M->SetScalarParameterValue(TEXT("MownEnabled"),0.0f); }
+        else
+        {
+            M->SetVectorParameterValue(TEXT("BaseColor"),FLinearColor(.058f,.090f,.028f));
+            M->SetScalarParameterValue(TEXT("Roughness"),.98f);
+        }
+        Mesh->SetMaterial(Finishes,M);
     }
-    CrowdMesh->SetMotionBounds(Crowd->GetConservativeLocalBounds());
-    CrowdMesh->RegisterComponent();
-    Crowd->RegisterComponent();
+    // One mesh and animation per trackside zone and per cell of the stand, terrace and bank crowd, sharing
+    // the crowd materials. -SimAppNoCrowdSplit keeps the latter in one cell.
+    const int32 TracksideZones=CrowdSets.Num();
+    SplitCrowd(CrowdBatch,CrowdMotions,CrowdPeople,
+        FParse::Param(FCommandLine::Get(),TEXT("SimAppNoCrowdSplit")) ? 0.0 : 6000.0,CrowdSets);
+    UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP crowd split cells=%d people=%d"),
+        CrowdSets.Num()-TracksideZones,CrowdPeople.Num());
+    TracksideCrowds.Reset();
+    if (!CrowdSets.IsEmpty())
+    {
+        TArray<UMaterialInstanceDynamic*> CrowdMaterials;
+        CrowdMaterials.Init(nullptr,Finishes);
+        for (int32 Z=0; Z<CrowdSets.Num(); ++Z)
+        {
+            const FCrowdSet& Set=CrowdSets[Z];
+            if (Set.People.IsEmpty()) { continue; }
+            UVenueCrowdAnimation* ZoneCrowd=NewObject<UVenueCrowdAnimation>(Actor,*FString::Printf(TEXT("TracksideCrowdAnimation%d"),Z));
+            UVenueCrowdMesh* ZoneMesh=NewObject<UVenueCrowdMesh>(Actor,*FString::Printf(TEXT("TracksideCrowd%d"),Z));
+            ZoneMesh->SetupAttachment(Mesh);
+            ZoneMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            ZoneMesh->SetCastShadow(Set.bShadow);
+            ZoneCrowd->SetMesh(ZoneMesh);
+            ZoneCrowd->SetPeople(Set.People);
+            for (int32 I=0; I<Finishes; ++I)
+            {
+                const FBatch& B=Set.Batch[I];
+                if (B.Vertices.IsEmpty()) continue;
+                if (!CrowdMaterials[I])
+                {
+                    CrowdMaterials[I]=UMaterialInstanceDynamic::Create(Master,Actor);
+                    CrowdMaterials[I]->SetVectorParameterValue(TEXT("BaseColor"),Colors[I]);
+                    CrowdMaterials[I]->SetScalarParameterValue(TEXT("Roughness"),0.88f);
+                    CrowdMaterials[I]->SetScalarParameterValue(TEXT("Metallic"),0.0f);
+                }
+                ZoneMesh->AddSection(I,B.Indices,B.Vertices,B.Normals);
+                ZoneMesh->SetMaterial(I,CrowdMaterials[I]);
+                ZoneCrowd->AddSection(I,B.Vertices,B.Normals,Set.Motions[I]);
+            }
+            ZoneMesh->SetMotionBounds(ZoneCrowd->GetConservativeLocalBounds());
+            ZoneMesh->RegisterComponent();
+            ZoneCrowd->RegisterComponent();
+            TracksideCrowds.Add({ZoneCrowd,ZoneMesh,false});
+        }
+    }
+    // Car parks and tents: one culled component, shadows on (they sit in the open).
+    {
+        int32 FillTriangles=0;
+        UProceduralMeshComponent* FillMesh=nullptr;
+        int32 FillSection=0;
+        const auto AddFill=[&](const FBatch& B,const FLinearColor& Color,float Roughness)
+        {
+            if (B.Vertices.IsEmpty()) { return; }
+            if (!FillMesh)
+            {
+                FillMesh=NewObject<UProceduralMeshComponent>(Actor,TEXT("BackgroundFill"));
+                FillMesh->SetupAttachment(Mesh);
+                FillMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                FillMesh->SetCullDistance(120000.0f);
+                FillMesh->RegisterComponent();
+            }
+            FillMesh->CreateMeshSection_LinearColor(FillSection,B.Vertices,B.Indices,B.Normals,{},{},{},false);
+            UMaterialInstanceDynamic* M=UMaterialInstanceDynamic::Create(Master,FillMesh);
+            M->SetVectorParameterValue(TEXT("BaseColor"),Color);
+            M->SetScalarParameterValue(TEXT("Roughness"),Roughness);
+            M->SetScalarParameterValue(TEXT("Metallic"),0.0f);
+            FillMesh->SetMaterial(FillSection,M);
+            FillTriangles+=B.Indices.Num()/3;
+            ++FillSection;
+        };
+        for (int32 I=0; I<ParkedPaints; ++I) { AddFill(Fill.Paint[I],ParkedPaint[I],0.32f); }
+        AddFill(Fill.Glass,FLinearColor(0.012f,0.016f,0.02f),0.12f);
+        AddFill(Fill.Canvas,FLinearColor(0.66f,0.66f,0.63f),0.85f);
+        AddFill(Fill.CanvasAccent,Colors[Orange],0.85f);
+        AddFill(Fill.Poles,FLinearColor(0.03f,0.03f,0.032f),0.7f);
+        UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP venue background fill cars=%d tents=%d skipped_ground=%d skipped_bank=%d triangles=%d"),
+            Fill.Cars,Fill.Tents,Fill.SkippedGround,Fill.SkippedBank,FillTriangles);
+    }
+    // Flags: one dynamic mesh, posed in UpdateCrowd while on screen.
+    FlagMesh.Reset();
+    bFlagsPosed=false;
+    if (FlagCloth.IsValid() && !FlagCloth->Flags.IsEmpty())
+    {
+        UVenueCrowdMesh* Flags=NewObject<UVenueCrowdMesh>(Actor,TEXT("VenueFlags"));
+        Flags->SetupAttachment(Mesh);
+        Flags->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        FBox Bounds(ForceInit);
+        for (int32 I=0; I<FlagCloth->Sections.Num(); ++I)
+        {
+            Flags->AddSection(I,FlagCloth->Indices[I],FlagCloth->RestPositions[I],FlagCloth->RestNormals[I]);
+            UMaterialInstanceDynamic* M=UMaterialInstanceDynamic::Create(Master,Flags);
+            M->SetVectorParameterValue(TEXT("BaseColor"),Colors[FlagCloth->Sections[I]]);
+            M->SetScalarParameterValue(TEXT("Roughness"),0.9f);
+            M->SetScalarParameterValue(TEXT("Metallic"),0.0f);
+            Flags->SetMaterial(I,M);
+            for (const FVector& P : FlagCloth->RestPositions[I]) { Bounds+=P; }
+        }
+        Flags->SetMotionBounds(Bounds.ExpandBy(150.0));
+        Flags->RegisterComponent();
+        FlagMesh=Flags;
+    }
+    UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP venue flags=%d"),FlagCloth.IsValid() ? FlagCount(*FlagCloth) : 0);
+    UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP venue trackside crowd enabled=%d zones=%d standing=%d terrace_seated=%d skipped_ground=%d components=%d"),
+        bTracksideCrowd ? 1 : 0,CrowdStats.Zones,CrowdStats.Standing,CrowdStats.Seated,CrowdStats.SkippedGround,TracksideZones);
     // Staff working in the Aoyama paddock yard, which only the polished venue builds.
     if (bPolish && FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1
         && !FParse::Param(FCommandLine::Get(),TEXT("SimAppNoPaddockActivity")))

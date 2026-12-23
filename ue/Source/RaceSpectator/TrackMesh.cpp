@@ -8,6 +8,7 @@
 #include "DrawDebugHelpers.h"
 #include "Misc/CommandLine.h"
 #include "VenueTracksideSites.h"
+#include "VenueSponsors.h"
 #include "Misc/Parse.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
@@ -777,8 +778,8 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
     {
         const FRoadEdgeCounts& C=EdgeArt.Counts;
         const FString Report=FString::Printf(
-            TEXT("areas=%d\nchannels=%d\ngrates=%d\nkerb_marks=%d\ngravel_patches=%d\nasphalt_patches=%d\ntriangles=%d\n"),
-            C.Areas,C.Channels,C.Grates,C.Marks,C.Gravel,C.Patina,PatchTriangles);
+            TEXT("areas=%d\nchannels=%d\ngrates=%d\nkerb_marks=%d\ngravel_patches=%d\nasphalt_patches=%d\ntriangles=%d\nexcursions=%d\n"),
+            C.Areas,C.Channels,C.Grates,C.Marks,C.Gravel,C.Patina,PatchTriangles,C.Excursions);
         FFileHelper::SaveStringToFile(Report,*EdgeArtFile);
     }
     const FLinearColor BarrierColors[BarrierPartCount] = {
@@ -788,6 +789,9 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
         {0.29f,0.34f,0.36f}, {0.119f,0.155f,0.169f}, {0.68f,0.20f,0.018f},
         // Fence banners: blue, red, amber fields and the pale band (fictional, no logos).
         {0.018f,0.060f,0.280f}, {0.470f,0.035f,0.025f}, {0.640f,0.420f,0.020f}, {0.560f,0.570f,0.540f},
+        // Fictional sponsor colours (VenueSponsors.h): white, black, yellow, green, orange, purple, teal.
+        {0.700f,0.700f,0.660f}, {0.012f,0.013f,0.015f}, {0.800f,0.600f,0.015f}, {0.020f,0.220f,0.060f},
+        {0.750f,0.200f,0.010f}, {0.160f,0.040f,0.280f}, {0.015f,0.280f,0.270f},
     };
     for (int32 I=0; I<BarrierPartCount; ++I)
     {
@@ -804,12 +808,13 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
         for (const TPair<int32,TArray<FStrip>>& Cell : Furniture.Cells)
             for (const FStrip& Part : Cell.Value) { FurnitureQuads+=Part.Verts.Num()/4; }
         const FString Report=FString::Printf(
-            TEXT("main=%d\npit_outer=%d\nhairpin=%d\nposts=%d\ntyres=%d\nplaques=%d\nquads=%d\nfast_rail=%d\nrail_posts=%d\nrail_joints=%d\nrail_markers=%d\nrail_ends=%d\nperimeter=%d\ndividers=%d\nmounted_panels=%d\nlegacy_wall_segments=%d\ncatch_fence_zones=%d\nfence_metres=%.0f\nbanners=%d\ntyre_runs=%d\nfurniture_cells=%d\nfurniture_quads=%d\n"),
+            TEXT("main=%d\npit_outer=%d\nhairpin=%d\nposts=%d\ntyres=%d\nplaques=%d\nquads=%d\nfast_rail=%d\nrail_posts=%d\nrail_joints=%d\nrail_markers=%d\nrail_ends=%d\nperimeter=%d\ndividers=%d\nmounted_panels=%d\nlegacy_wall_segments=%d\ncatch_fence_zones=%d\nfence_metres=%.0f\nbanners=%d\ntyre_runs=%d\nfurniture_cells=%d\nfurniture_quads=%d\nsponsor_art=%d\nsponsor_banners=%d\nsponsor_plaques=%d\nsponsor_rects=%d\ntyre_belt_metres=%.0f\n"),
             DressStats.Main,DressStats.Pit,DressStats.Hairpin,DressStats.Posts,DressStats.Tyres,DressStats.Signs,ArtQuads,
             DressStats.FastRail,DressStats.RailPosts,DressStats.RailJoints,DressStats.RailMarkers,DressStats.RailEnds,
             DressStats.Perimeter,DressStats.Dividers,DressStats.MountedPanels,LegacyWallSegments,
             DressStats.CatchFence,DressStats.FenceMetres,DressStats.Banners,DressStats.TyreRuns,
-            Furniture.Cells.Num(),FurnitureQuads);
+            Furniture.Cells.Num(),FurnitureQuads,VenueSponsors::Enabled() ? 1 : 0,DressStats.SponsorBanners,
+            DressStats.SponsorPlaques,DressStats.SponsorRects,DressStats.TyreBeltMetres);
         FFileHelper::SaveStringToFile(Report,*ArtReportFile);
     }
 	// Hoarding colours (linear): fictional sponsors' panels.
