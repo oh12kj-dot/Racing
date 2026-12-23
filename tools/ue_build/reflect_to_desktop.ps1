@@ -22,29 +22,46 @@ if ($Branch -eq "master") { Write-Output "branch is master: nothing to merge" }
 $Common = (Resolve-Path (git rev-parse --git-common-dir)).Path
 $Trunk = Join-Path (Split-Path $Common -Parent) "build\release-trunk"
 $Lock = Join-Path $Common "reflect.lock"
+$LockPid = Join-Path $Lock "pid"
 if (Test-Path $Lock) {
     $Age = (Get-Date) - (Get-Item $Lock).LastWriteTime
-    if ($Age.TotalHours -lt 3) { Write-Error "another reflect is running (lock $Lock, $([int]$Age.TotalMinutes) min old)"; exit 2 }
+    # A lock is stale only when it is old AND the run that wrote it is gone
+    # (a long cook or a robocopy retry can take more than 3 hours).
+    $Owner = Get-Content $LockPid -TotalCount 1 -ErrorAction SilentlyContinue
+    $Alive = $false
+    if ($Owner -match '^\d+$') { $Alive = [bool](Get-Process -Id ([int]$Owner) -ErrorAction SilentlyContinue) }
+    if ($Alive -or $Age.TotalHours -lt 3) { Write-Error "another reflect is running (lock $Lock, $([int]$Age.TotalMinutes) min old, pid $Owner)"; exit 2 }
     Remove-Item $Lock -Recurse -Force
 }
-New-Item -ItemType Directory $Lock | Out-Null
+# Creating a directory is atomic: of two runs that get here together only one
+# succeeds, and the other stops without touching the winner's lock.
+try { New-Item -ItemType Directory $Lock -ErrorAction Stop | Out-Null }
+catch { Write-Error "another reflect is running (lock $Lock was just taken)"; exit 2 }
+Set-Content -Path $LockPid -Value $PID -Encoding ASCII
 try {
     # ---- 1. merge into master ----
     if ($Branch -ne "master") {
         $Tmp = Join-Path (Split-Path $Common -Parent) "build\tmp-reflect-merge"
-        if (Test-Path $Tmp) { git worktree remove --force $Tmp }
+        if (Test-Path $Tmp) {
+            git worktree remove --force $Tmp
+            git worktree prune
+            # Never go on with a leftover plain folder: git inside it would find the
+            # main checkout's .git and merge/push from whatever branch that has out.
+            if (Test-Path $Tmp) { Write-Error "cannot remove the leftover merge folder $Tmp (locked, or not a worktree); remove it by hand, then re-run. master unchanged."; exit 10 }
+        }
         git worktree add -q --detach $Tmp master
-        Push-Location $Tmp
+        if ($LASTEXITCODE -ne 0) { Write-Error "cannot create the merge worktree $Tmp; master unchanged."; exit 10 }
         try {
-            git merge --no-edit $Branch 2>&1 | Out-Host
+            # git -C: the merge and the push run in the temporary worktree whatever the current folder is.
+            git -C $Tmp merge --no-edit $Branch 2>&1 | Out-Host
             if ($LASTEXITCODE -ne 0) {
-                git merge --abort 2>$null
+                git -C $Tmp merge --abort 2>$null
                 Write-Error "merge conflict: merge master into $Branch, resolve, commit, then re-run. master unchanged."
                 exit 3
             }
-            git push . HEAD:master 2>&1 | Out-Host
+            git -C $Tmp push . HEAD:master 2>&1 | Out-Host
             if ($LASTEXITCODE -ne 0) { Write-Error "master moved while merging; re-run"; exit 3 }
-        } finally { Pop-Location; git worktree remove --force $Tmp }
+        } finally { git worktree remove --force $Tmp }
     }
     $Master = (git rev-parse master).Trim()
     Write-Output "master = $Master"
@@ -59,7 +76,7 @@ try {
             $Src = Join-Path $Main $Rel; $Dst = Join-Path $Trunk $Rel
             if ((Test-Path $Src) -and -not (Test-Path $Dst)) {
                 New-Item -ItemType Directory -Force (Split-Path $Dst -Parent) | Out-Null
-                robocopy $Src $Dst /E /NFL /NDL /NJH /NJS /NP | Out-Null
+                robocopy $Src $Dst /E /R:2 /W:5 /NFL /NDL /NJH /NJS /NP | Out-Null
             }
         }
         $Keep = Join-Path $Main "build\.keep-workspaces.json"
@@ -87,9 +104,11 @@ try {
             if ($LASTEXITCODE -eq 0) { git merge-base --is-ancestor $Old $Cur 2>$null }
             if ($LASTEXITCODE -ne 0) { Write-Error "deployed build $Old is not contained in master; merge that branch into master first (nothing was overwritten)"; exit 7 }
             $Roll = Join-Path $DistRoot ("dist\RaceSpectator-rollback-{0}-{1}" -f $Old.Substring(0,8), (Get-Date -Format yyyyMMdd-HHmmss))
-            robocopy $Dist $Roll /E /NFL /NDL /NJH /NJS /NP | Out-Null
+            robocopy $Dist $Roll /E /R:2 /W:5 /NFL /NDL /NJH /NJS /NP | Out-Null
         }
-        robocopy $Win $Dist /MIR /XD Saved /NFL /NDL /NJH /NJS /NP | Out-Null
+        # /R:2 /W:5: each file held open by a running game fails after about 10 s instead of the
+        # robocopy default of 1,000,000 retries 30 s apart.
+        robocopy $Win $Dist /MIR /XD Saved /R:2 /W:5 /NFL /NDL /NJH /NJS /NP | Out-Null
         if ($LASTEXITCODE -ge 8) { Write-Error "mirror failed"; exit 8 }
         Copy-Item tools/ue_build/package_readme.txt (Join-Path $Dist "README.txt") -Force
         if ((& $Smoke (Join-Path $Dist "RaceSpectator.exe") @("-SimAppVenueWalls")) -ne 0) { Write-Error "dist smoke start failed (rollback copy kept)"; exit 9 }

@@ -23,7 +23,7 @@ oblique_guide=np.array([(141,393.0),(147,394.5),(153,396.5),(159,398.1),
                         (165,399.2),(171,398.7),(178,397.7),(185,396.9),
                         (191,396.0),(197,394.8),(200,393.5)])
 src=Path(__file__).resolve().parents[1]/'ue/Source/RaceSpectator'
-data=(src/'RoadCamaroLampPress.inl').read_text(); main=(src/'RoadGmArt.h').read_text()
+data=(src/'RoadCamaroLampPress.inl').read_text(encoding="utf-8"); main=(src/'RoadGmArt.h').read_text(encoding="utf-8")
 def knots(name):
  s=data.split('CamaroEye'+name+'[] = {')[1].split('};')[0]
  return np.array([[float(a),float(b)] for a,b in re.findall(r'{([-+.0-9]+),([-+.0-9]+)}',s)])

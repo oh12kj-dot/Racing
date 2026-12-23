@@ -86,6 +86,9 @@ python -I tools/serve_view.py 8080
 | `t` | バンク区間のハイライト（マゼンタ、\|banking\| > 0.02 rad） |
 | `y` | 距離目盛り（100 m ごと。500 m ごとに長い目盛りとラベル） |
 | `g` | `y = 0` のグリッド（標高を目で読む基準面） |
+| `u` | レーシングライン（`v_target` で着色） |
+| `i` | AI 目標（aim / `t_target`） |
+| `o` | ピットレーン（レース表示のみ） |
 
 ---
 
@@ -179,7 +182,12 @@ src/main.js           シーン構築・入力・ホバー読み取り・World �
 src/track_mesh.js     WasmTrack -> Three.js オブジェクト。カラーマップ
 src/vehicle_mesh.js   車両スペック -> プリミティブ。pose の適用
 src/overlay.js        数値 HUD（諸元・凡例・ホバー表示・車両テレメトリ）
-pkg/                  wasm-pack の生成物（gitignore）
+src/race_view.js      レース表示（ピット・戦略・退場車。car_status / classification を並べるだけ）
+src/race_replay.js    Worker の記録の再生（描画側。step_sim は見ている時刻を進めるだけ）
+src/race_worker.js    レースを Web Worker で最大速度で計算し、記録を描画側へ送る
+src/pool_worker.js    スレッド版の StepPool ワーカー 1 本（race_worker.js が起動する）
+pkg/                  wasm-pack の生成物（1 スレッド版。gitignore）
+pkg-mt/               スレッド版の生成物（tools/build-wasm-mt.sh。gitignore）
 node_modules/         three（gitignore）
 ```
 

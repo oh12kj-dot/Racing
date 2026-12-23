@@ -519,6 +519,7 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
     if (!Cars.IsValidIndex(Index)) return;
     const auto& A=Recording.Get(Frame);
     const auto& B=Recording.Get(Next);
+    if (Index>=int32(A.CarCount) || Index>=int32(B.CarCount)) return; // per-car arrays hold CarCount entries
     auto& Car=Cars[Index];
     auto* Root=Car.Tub.Get();
     if (!Root) return;

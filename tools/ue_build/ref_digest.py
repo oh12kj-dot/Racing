@@ -10,9 +10,13 @@ after the given number of sim ticks (60 Hz). The UE log line `SIMAPP digest=` mu
 state right after creation), the same bytes the UE recording hashes (`SIMAPP digest=`).
 
 --setup create (G0/M1): sim_race_create(seed, arm). --setup app (M2): sim_race_create_with_setup
-with the app's race (preset pb2_current, mixed, following-gap fix on, 5 laps; override with
---preset/--mixed/--follow-gap/--laps), the same as the UE game mode's defaults. With
---passes the completed passes (sim_race_passes) are printed as `REF pass tick= car= opp=`.
+with the M2-era app race (preset 1 = pb2_current, mixed 1, following-gap fix on, 5 laps;
+override with --preset/--mixed/--follow-gap/--laps). These defaults are NOT the current
+product setup: the UE game mode now uses SIM_PRESET_APP (2) and mixed 2, or 3 with the
+expanded grid (RaceSpectatorGameMode.cpp). For a digest of the product race pass
+--preset 2 --mixed 2 (or --mixed 3). The defaults stay as they are because the digests
+recorded in docs/app1-results.md were taken with them. With --passes the completed passes
+(sim_race_passes) are printed as `REF pass tick= car= opp=`.
 
 Usage: python -I tools/ue_build/ref_digest.py [--ticks 1200] [--mode final|frames] [--setup create|app] [--seed 1] [--arm 1] [--dll ...]
 """
@@ -73,6 +77,7 @@ def main() -> int:
     ap.add_argument("--arm", type=int, default=1)
     ap.add_argument("--mode", choices=["final", "frames"], default="final")
     ap.add_argument("--setup", choices=["create", "app"], default="create")
+    # M2-era defaults (see the module docstring); the product uses --preset 2 --mixed 2/3.
     ap.add_argument("--preset", type=int, default=1)
     ap.add_argument("--mixed", type=int, default=1)
     ap.add_argument("--follow-gap", type=int, default=1)

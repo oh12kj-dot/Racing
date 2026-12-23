@@ -1,0 +1,178 @@
+path,status,read_ranges,note
+tools/clean_workspaces.py,読了,1-631,
+tools/test_clean_workspaces.py,読了,1-142,
+tools/ue_build/build_dist.ps1,読了,1-71,
+tools/ue_build/package_app.ps1,読了,1-227,
+tools/ue_build/reflect_to_desktop.ps1,読了,1-100,
+tools/ue_build/build_app.ps1,読了,1-33,
+.github/workflows/ci.yml,読了,1-66,
+tools/test-fast.py,読了,1-195,
+tools/speedup/accept-run-test.sh,読了,1-35,
+tools/speedup/digest-check.sh,読了,1-34,
+tools/speedup/digest-compare.sh,読了,1-15,
+tools/speedup/stub-exe.sh,読了,1-30,
+tools/speedup/perf-cpu.py,読了,1-98,
+tools/accept-6c.sh,読了,1-74,
+tools/accept-run.sh,読了,1-218,
+tools/ue_build/distribution.py,読了,1-223,
+tools/ue_build/run_ue_steps.py,読了,1-43,
+tools/ue_build/test_distribution.py,読了,1-88,
+tools/ue_build/distribution.json,構造のみ,1-131,キーと要素数・sim_assets と materials のキーを確認（データ）
+tools/ue_build/README-distribution.md,読了,1-58,
+tools/ue_build/build_race_pa.ps1,読了,1-25,
+tools/ue_build/build_race_voices.ps1,読了,1-51,
+tools/ue_build/check_formula_pit_fixture.ps1,読了,1-40,
+tools/ue_build/pack_race_surface.ps1,読了,1-26,
+tools/ue_build/pack_race_wet_visuals.ps1,読了,1-26,
+tools/ue_build/probe_pit_release_crew.ps1,読了,1-25,
+tools/ue_build/run_g0.ps1,読了,1-31,
+tools/ue_build/run_m1.ps1,読了,1-93,
+tools/ue_build/run_m3.ps1,読了,1-55,
+tools/ue_build/run_m4.ps1,読了,1-76,
+tools/ue_build/run_m5.ps1,読了,1-89,
+tools/ue_build/test_race_openings.ps1,読了,1-76,
+tools/ue_build/test_start_menu_layout.ps1,読了,1-54,
+tools/ue_build/ref_digest.py,読了,1-178,
+tools/ue_build/app_race_check.py,読了,1-219,
+tools/ue_build/build_race_engine_texture.py,読了,1-50,
+tools/ue_build/check_coords.py,読了,1-121,
+tools/ue_build/check_gt3_cockpit.py,読了,1-96,
+tools/ue_build/check_gt3_four_wheel_pit.py,読了,1-39,
+tools/ue_build/check_pit_release_crew.py,読了,1-86,
+tools/ue_build/corner_table.py,読了,1-110,
+tools/ue_build/corner_reference.json,構造のみ,1-57,7 要素の配列（データ）
+tools/ue_build/master_broadcast.py,読了,1-100,
+tools/ue_build/README-speech.md,読了,1-91,
+tools/ue_build/package_readme.txt,読了,1-46,
+tools/ue_build/driver_bios.py,読了,1-225,
+tools/ue_build/phase456_texts.py,読了,1-167,
+tools/ue_build/render_broadcast_intonation.py,読了,1-236,
+tools/ue_build/render_race_speech.py,読了,1-1095,台詞データ行は幅200で切って目視（コードは全行）
+tools/ue_build/check_voice_semantics.py,読了,1-655,
+tools/ue_python/ue_env.py,読了,1-316,
+tools/ue_python/README.md,読了,1-105,
+tools/ue_python/aoyama_environment.py,読了,1-63,
+tools/ue_python/refresh_aoyama_weather.py,読了,1-26,
+tools/ue_python/build_gt3_cockpit.py,読了,1-24,
+tools/ue_python/build_dust_puff.py,読了,1-37,
+tools/ue_python/tune_grid_materials.py,読了,1-43,
+tools/ue_python/build_gt3_afterfire.py,読了,1-53,
+tools/ue_python/build_race_rain_fx.py,読了,1-53,
+tools/ue_python/bake_aoyama_aggregate.py,読了,1-150,
+tools/ue_python/build_aoyama_canopy.py,読了,1-82,
+tools/ue_python/build_aoyama_ground.py,読了,1-97,
+tools/ue_python/bake_sim_ffi.py,読了,1-359,
+tools/ue_python/profile_gpu.py,読了,1-443,コメント行の一部を除いて表示（コード行は全部）
+tools/ue_python/measure.py,読了,1-316,
+tools/ue_python/build_distribution_assets.py,読了,1-127,
+tools/ue_python/build_aoyama_structure.py,読了,1-136,
+tools/ue_python/build_aoyama_surfaces.py,読了,1-214,
+tools/ue_python/build_gt3_cabin_surfaces.py,読了,1-103,
+tools/ue_python/build_gt3_composite.py,読了,1-82,
+tools/ue_python/build_gt3_effects.py,読了,1-77,
+tools/ue_python/build_gt3_daylight.py,読了,1-295,
+tools/ue_python/build_gt3_instruments.py,読了,1-111,
+tools/ue_python/build_gt3_optics.py,読了,1-117,
+tools/ue_python/build_gt3_race_display.py,読了,1-134,
+tools/ue_python/build_livery.py,読了,1-134,
+tools/ue_python/build_race_surface_fx.py,読了,1-113,
+tools/ue_python/build_road_surfaces.py,読了,1-130,
+tools/ue_python/finish_grid_materials.py,読了,1-77,
+tools/ue_python/import_gt3_expansion.py,読了,1-84,
+tools/ue_python/sync_vehicle_parts.py,読了,1-116,
+tools/ue_python/import_vehicle.py,読了,1-191,
+tools/ue_python/import_gt3_openings.py,読了,1-194,
+tools/ue_python/capture.py,読了,1-193,
+tools/ue_python/build_scene.py,読了,1-943,空行・コメント行は畳んで表示
+tools/ue_python/race_number.hlsl,部分,1-30;5行おき抜粋,HLSL シェーダ本体。段階6の観点（削除・パス・外部コマンド・例外）に当たる処理がないため抜粋のみ
+tools/blender/README.md,読了,1-112,
+tools/blender/blender_env.py,読了,1-276,
+tools/blender/generate.py,読了,1-99,
+tools/blender/build_vehicle.py,部分,1-100;2776-2906;全行の def/class/定数/open/except/import を grep,Blender 内の幾何生成（約2600行の数式）は未精読。I/O は 182 行（spec 読み）と main のみ、except は 186/2888/2891 の3か所だけと確認
+tools/blender/tests/test_pipeline.py,読了,1-344,
+tools/blender/tests/grid_parts.json,構造のみ,1-184,キー ridge/crest/flare の部品名一覧（データ）
+tools/blender/check_gt3_openings.py,読了,1-57,
+tools/blender/check_gt3_aperture_seals.py,読了,1-39,
+tools/blender/check_gt3_exhaust_ports.py,読了,1-50,
+tools/blender/check_gt3_taillights.py,読了,1-65,
+tools/blender/check_gt3_surface.py,読了,1-73,
+tools/blender/check_gt3_coachwork.py,読了,1-103,
+tools/blender/check_gt3_fidelity.py,読了,1-87,
+tools/blender/check_gt3_greenhouse.py,読了,1-99,
+tools/blender/check_gt3_mounts.py,読了,1-141,
+tools/blender/check_gt3_optics.py,読了,1-104,
+tools/blender/audit_wheel_clearance.py,読了,1-86,
+tools/blender/render_views.py,読了,1-83,
+tools/blender/diag/interior_outside_glass.py,読了,1-33,
+tools/blender/expansion_presentation_specs.py,読了,1-25,
+tools/blender/gt3_body.py,部分,def/class/定数/import を grep,幾何生成の純関数。I/O・外部コマンド・例外処理が無いことを grep で確認。数式本体は未精読
+tools/blender/gt3_coachwork.py,部分,def/class/定数/import を grep,同上（純関数・設計表）
+tools/blender/gt3_fidelity.py,部分,def/class/定数/import を grep,同上
+tools/blender/gt3_greenhouse.py,部分,def/class/定数/import を grep,同上
+tools/blender/gt3_optics.py,部分,def/class/定数/import を grep,同上
+tools/blender/gt3_surface.py,部分,def/class/定数/import を grep,同上
+tools/blender/gt3_wheelhouse.py,部分,def/class/定数/import を grep,同上
+tools/blender/vehicle_spec_schema.md,部分,1-30,スキーマ説明文書（段階8の文書照合の担当範囲）
+tools/diagnostics/athlete_kinematics_test.cpp,読了,1-142,g++ -fsyntax-only で文法 OK（実行はしていない）
+tools/diagnostics/crew_motion_test.cpp,読了,1-59,g++ -fsyntax-only で文法 OK（実行はしていない）
+tools/diagnostics/gt3-contact/analyze_attribution.py,読了,1-44,
+tools/diagnostics/gt3-contact/beach_trace.py,読了,1-18,
+tools/diagnostics/gt3-contact/compare.py,読了,1-123,
+tools/diagnostics/gt3-contact/contact_attribution.py,読了,1-58,
+tools/diagnostics/gt3-contact/diagnose_pair.py,読了,1-17,
+tools/diagnostics/gt3-contact/mirror-pair.py,読了,1-24,
+tools/diagnostics/gt3-contact/regdiag.py,読了,1-14,
+tools/diagnostics/gt3-contact/regdiag7.py,読了,1-15,
+tools/diagnostics/paired_binary_probe.py,読了,1-164,
+gf/sum_rrow.py,読了,1-17,どこからも参照なし
+tools/audit_camaro_optic_press.py,読了,1-108,UE ヘッダの文字列を assert（93 行）
+tools/audit_camaro_zl1_fascia.py,読了,1-181,
+tools/audit_camaro_zl1_mouth.py,読了,1-41,UE ヘッダの文字列を assert（19-21 行）
+tools/audit_clear_road.py,読了,1-160,
+tools/audit_db11_amr_binnacle.py,読了,1-66,
+tools/audit_db11_door.py,読了,1-67,
+tools/audit_db11_glasshouse.py,読了,1-233,
+tools/audit_launch_pairs.py,読了,1-116,
+tools/audit_mc20_near_arch.py,読了,1-110,UE ヘッダの文字列を assert（46-47 行）、read_text の encoding 指定なし（45 行）
+tools/audit_mc20_wheelhouse.py,読了,1-84,read_text の encoding 指定なし
+tools/audit_release_pairs.py,読了,1-84,
+tools/audit_release_queue.py,読了,1-192,
+tools/audit_road_shoulder.py,読了,1-115,
+tools/audit_start_columns.py,読了,1-75,どこからも参照なし
+tools/audit_wet_side_queue.py,読了,1-140,
+tools/bake_aoyama_rubber.py,読了,1-96,
+tools/camera_sight_report.py,読了,1-141,
+tools/check_trackside_sight.py,読了,1-223,CI では回らない
+tools/check_trackside_sites.py,読了,1-42,CI では回らない
+tools/gen_emblems.py,読了,1-151,C:/Windows/Fonts 決め打ち（49 行）
+tools/gt3_closed_fixtures.py,読了,1-58,
+tools/gt3_shadow_forecast.py,読了,1-94,
+tools/gt3_shadow_forecast_bench.py,読了,1-62,
+tools/gt3_shadow_paths.py,部分,1-120;def/class 一覧と sustained_* の grep,121-314（候補評価の本体）は時間配分のため未読。テストの import 先として定義名だけ ast で確認
+tools/gt3_shadow_replay.py,部分,1-110;180-216,111-179（score の本体ループ）は時間配分のため未読
+tools/make_bop_specs.py,読了,1-40,
+tools/overtaking_attack_funnel.py,読了,1-89,
+tools/overtaking_consistency.py,読了,1-50,
+tools/overtaking_encounters.py,読了,1-81,
+tools/overtaking_giveup_classes.py,読了,1-107,
+tools/overtaking_linepasses.py,読了,1-61,
+tools/overtaking_opportunity.py,読了,1-84,overtaking_passes_sector.py と処理が重複
+tools/overtaking_passes_sector.py,読了,1-112,
+tools/overtaking_strategy.py,読了,1-57,どこからも参照なし
+tools/overtaking_trace.py,読了,1-122,
+tools/qa_euro_native/README.md,読了,1-12,
+tools/qa_euro_native/euro_release_acceptance.py,読了,1-74,C:/AI/App_Dev/Racing/dist 決め打ち（26 行）
+tools/qa_euro_native/frozen_metric.json,構造のみ,dict 10 キー,データ
+tools/qa_euro_native/heldout_new_views.json,構造のみ,dict 2 キー,データ
+tools/qa_euro_native/package_smoke.json,構造のみ,dict 6 キー,データ
+tools/road_finish_ab.py,読了,1-220,コマンド行を文字列連結（121 行）
+tools/road_metrology.py,読了,1-203,
+tools/road_new_family_audio.py,読了,1-67,コマンド行を文字列連結（30-31 行）
+tools/serve_view.py,読了,1-40,
+tools/summarize_drive_stage.py,読了,1-125,
+tools/summarize_gt3_closed.py,読了,1-24,
+tools/test_gt3_shadow_paths.py,読了,1-123,存在しない名前を import（4 行）
+tools/test_road_metrology.py,読了,1-49,どこからも参照なし
+tools/tracks/densify_corners.py,部分,1-64;412-458;def/open の grep,65-411（補間アルゴリズム本体）は時間配分のため未読。入出力と書き込み先だけ確認
+tools/tracks/make_cameras.py,読了,1-87,
+tools/verify_road_pair.py,読了,1-126,

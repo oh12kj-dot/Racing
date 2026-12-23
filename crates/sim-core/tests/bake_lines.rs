@@ -165,9 +165,9 @@ fn optimise(track: &Track, k: usize, knot: f64, lam: f64) -> Vec<f64> {
 
 /// The third lap alone from a standing start with the S1 tyre and the S2 law: lap time, the largest
 /// distance from the line and the ticks outside the limits.
-fn driven(track: &Track, k: usize, line: RacingLine, pace: f64) -> (f64, f64, usize) {
-    let _ = track;
-    let mut w = World::new(self::track());
+/// Builds its own World from the bundled track (`Track` is not `Clone`).
+fn driven(k: usize, line: RacingLine, pace: f64) -> (f64, f64, usize) {
+    let mut w = World::new(track());
     w.set_corner_mistakes_enabled(false);
     w.set_flat_out_straights_enabled(true);
     w.set_similarity_tyre_enabled(true);
@@ -207,7 +207,7 @@ fn bake() {
         if only.as_ref().is_some_and(|o| !o.contains(&k)) {
             continue;
         }
-        let base: Vec<(f64, f64, usize)> = PACES.iter().map(|&p| driven(&track, k, RacingLine::generate(&track, &params(k), RacingLine::DEFAULT_STEP_M), p)).collect();
+        let base: Vec<(f64, f64, usize)> = PACES.iter().map(|&p| driven(k, RacingLine::generate(&track, &params(k), RacingLine::DEFAULT_STEP_M), p)).collect();
         let configs: Vec<(f64, f64)> = KNOTS.iter().flat_map(|&a| WEIGHTS.iter().map(move |&b| (a, b))).collect();
         let res: Vec<(f64, f64, Vec<f64>, Vec<(f64, f64, usize)>)> = std::thread::scope(|sc| {
             let h: Vec<_> = configs
@@ -216,7 +216,7 @@ fn bake() {
                     let track = &track;
                     sc.spawn(move || {
                         let off = optimise(track, k, knot, lam);
-                        let r = PACES.iter().map(|&p| driven(track, k, RacingLine::with_offsets(track, &params(k), RacingLine::DEFAULT_STEP_M, &off, &[]), p)).collect();
+                        let r = PACES.iter().map(|&p| driven(k, RacingLine::with_offsets(track, &params(k), RacingLine::DEFAULT_STEP_M, &off, &[]), p)).collect();
                         (knot, lam, off, r)
                     })
                 })
@@ -403,8 +403,8 @@ fn polish() {
 fn report() {
     let track = track();
     for k in 0..sim_core::variants::VARIANT_COUNT {
-        let r: Vec<_> = PACES.iter().map(|&p| driven(&track, k, RacingLine::generate_optimal(&track, &params(k), RacingLine::DEFAULT_STEP_M).unwrap(), p)).collect();
-        let b: Vec<_> = PACES.iter().map(|&p| driven(&track, k, RacingLine::generate(&track, &params(k), RacingLine::DEFAULT_STEP_M), p)).collect();
+        let r: Vec<_> = PACES.iter().map(|&p| driven(k, RacingLine::generate_optimal(&track, &params(k), RacingLine::DEFAULT_STEP_M).unwrap(), p)).collect();
+        let b: Vec<_> = PACES.iter().map(|&p| driven(k, RacingLine::generate(&track, &params(k), RacingLine::DEFAULT_STEP_M), p)).collect();
         println!("S3REPORT spec {k}: optimal {:?} | min-curvature {:?}", r.iter().map(|x| (format!("{:.2}", x.0), format!("{:.2}", x.1), x.2)).collect::<Vec<_>>(), b.iter().map(|x| format!("{:.2}", x.0)).collect::<Vec<_>>());
     }
 }
@@ -417,11 +417,6 @@ fn mask_local() {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/baked_lines.rs");
     let src = std::fs::read_to_string(&path).unwrap();
     let mut out = String::new();
-    let mut rest = src.as_str();
-    while let Some(i) = rest.find("(950.0, ").or_else(|| rest.find("(1190.0, ")).or_else(|| rest.find("(1650.0, ")).or_else(|| rest.find("(2970.0, ")) {
-        let _ = i;
-        break;
-    }
     // tuples are `(start, 10.0, &[..])`
     let mut pos = 0;
     let bytes = src.as_str();
@@ -461,8 +456,6 @@ fn mask_local() {
         pos = end;
     }
     out.push_str(&bytes[pos..]);
-    rest = "";
-    let _ = rest;
     if !bake_write_enabled() {
         println!("mask_local computed; BAKE_WRITE=1 not set: src/baked_lines.rs unchanged");
         return;

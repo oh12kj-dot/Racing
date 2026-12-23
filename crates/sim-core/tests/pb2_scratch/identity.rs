@@ -3,9 +3,10 @@
 //! This file is committed ALONE, before the TASK-4-9 harness exists and before any run.
 //! It fixes the seeds, the field, the duration, the authority values, the wiring, the
 //! definitions, the thresholds and the hashes of the assets and of the sources that the
-//! runs use. Nothing here is changed after the runs. The harness (a later commit,
-//! `#[ignore]`d long tests) checks these hashes before every run, so the runs are
-//! demonstrably made on the registered sources.
+//! runs use. Nothing here is changed after the runs. The hashes were meant to be checked by
+//! the harness before every run, but no run checks them: the check functions were never
+//! called and were removed (audit A3-3c-04), several registered files no longer exist, and
+//! the sources have changed since. The tables are kept only as the registration record.
 //!
 //! Hashes are SHA-256 over the file bytes with every `\r` removed (so that a CRLF working
 //! copy and the LF blob in Git agree); a crate's source hash is the SHA-256 of the lines
@@ -16,7 +17,7 @@
 use crate::blue_flag_stage_c::identity as stage_c;
 use sim_core::DriverModel;
 
-pub use stage_c::{file_hash, sha256_hex};
+pub use stage_c::sha256_hex;
 
 // ---------------------------------------------------------------------------------------
 // Runs
@@ -227,47 +228,4 @@ pub const FILE_HASHES: [(&str, &str); 13] = [
 /// SHA-256 of `format!("{:?}", abilities())`.
 pub fn abilities_sha256() -> String {
     sha256_hex(format!("{:?}", abilities()).as_bytes())
-}
-
-/// Every current hash that differs from the registered one (empty when the run is made on
-/// the registered sources and assets).
-pub fn registered_hash_mismatches() -> Vec<String> {
-    let mut bad = Vec::new();
-    let mut check = |what: String, now: String, registered: &str| {
-        if now != registered {
-            bad.push(format!("{what}: now {now}, registered {registered}"));
-        }
-    };
-    check(
-        "abilities".to_string(),
-        abilities_sha256(),
-        ABILITIES_SHA256,
-    );
-    for (path, hash) in ASSET_HASHES.iter().chain(FILE_HASHES.iter()) {
-        check((*path).to_string(), file_hash(path), hash);
-    }
-    for (name, hash) in CRATE_SOURCE_HASHES {
-        check(
-            format!("crates/{name}/src"),
-            stage_c::crate_source_hash(name),
-            hash,
-        );
-    }
-    bad
-}
-
-/// A readable listing of the current hashes (the values pasted above).
-pub fn current_hash_listing() -> String {
-    let mut out = String::new();
-    out.push_str(&format!("abilities {}\n", abilities_sha256()));
-    for (path, _) in ASSET_HASHES.iter().chain(FILE_HASHES.iter()) {
-        out.push_str(&format!("{path} {}\n", file_hash(path)));
-    }
-    for (name, _) in CRATE_SOURCE_HASHES {
-        out.push_str(&format!(
-            "crates/{name}/src {}\n",
-            stage_c::crate_source_hash(name)
-        ));
-    }
-    out
 }

@@ -13,7 +13,7 @@ def measure(path,assets):
     frames=read_trace(path)
     bodies=[]
     for name in BODY_NAMES:
-        dim=json.loads((assets/f"vehicles/gt3_{name}.spec.json").read_text())["dimensions"]
+        dim=json.loads((assets/f"vehicles/gt3_{name}.spec.json").read_text(encoding="utf-8"))["dimensions"]
         bodies.append(Body(dim["length"],dim["width"]))
     rows=[]
     for i in range(4,len(frames)-60):

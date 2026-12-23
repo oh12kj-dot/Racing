@@ -1,5 +1,7 @@
+> 監査（2026-12-21）で、git（origin/master = `abd3c6a0`）で確かめられる事実だけを〔監査 2026-12-21 注記〕として各行に追記した（元の記述は残す）。下記の配布・統合コミット（`9a3bfd92`・`f4e954eb`・`3c048e1f`・`c12fe7d2`・`7836f9c9`・`aa45073a`・`57a6010a`）と、ブランチ `fix/broadcast-improvements-d3`・`t3/isolate-spectator-render-load`・`claude/cleanup-20261213`・`claude/app1-g0` はすべて GitHub の master に含まれる。**現在のショートカット先と `dist/RaceSpectator/SOURCE_COMMIT.txt` の値は git からは分からないので KJPC で要確認。** 既知の失敗テストは [TODO.md の「既知の失敗」](TODO.md#既知の失敗テスト) に登録。〔KJPC 確認 2026-12-22: ショートカットは `dist\RaceSpectator\RaceSpectator.exe -SimAppVenueWalls`、確認時の配布版は `950e13a1`（その後 2026-12-23 に別セッションが `d55f487d` へ反映）。詳細は [KJPC-CHECK.md](docs/audit/2026-12-21/KJPC-CHECK.md)〕
+
 ## Existing first-corner terrace, 2026-12-20
-- Desktop shortcut points to `C:/AI/App_Dev/Racing/dist/RaceSpectator-f4e954eb/RaceSpectator.exe` with `-SimAppVenueWalls`; deployed source `f4e954ebbf7d7f9c6ae0e452d721c408a9ea73c6`. Previous release at `dist/RaceSpectator` is preserved.
+- Desktop shortcut points to `C:/AI/App_Dev/Racing/dist/RaceSpectator-f4e954eb/RaceSpectator.exe` with `-SimAppVenueWalls`; deployed source `f4e954ebbf7d7f9c6ae0e452d721c408a9ea73c6`. Previous release at `dist/RaceSpectator` is preserved. 〔監査 2026-12-21 注記: この節は 2026-12-20 17:35 の記録。同日 22:04 の記録（下の「市販車の電子速度リミッター追加」節の「配布」行）ではショートカットを `dist/RaceSpectator`（`9a3bfd92`）へ切替済みとあり、こちらが後。`f4e954eb` は `9a3bfd92` に含まれる。現在の先は KJPC で要確認〕
 - After user rejected purposeless landmarks, the invented pedestrian bridge, service lane, two buildings and static video screen were removed. The existing first-corner seating instead has 142 deterministic seated spectators using the existing crowd mechanism. No new structures or roads were added.
 - Editor build and director self-test passed; Shipping preflight/content/package and deployed-target smoke passed. Normal broadcast frame evidence at 11s and 13s: `target/landmark-release-8c497cc8/target/app1/package_Shipping_41f579034b6f43f7b5018817debfddaf/Windows/target/app1/m3_terrace_sweep11.png` and `m3_terrace_sweep13.png`. Baseline empty seats: `C:/AI/App_Dev/Racing/dist/RaceSpectator/target/app1/m3_turnbefore_detail.png`. Seats are not in every broadcast view. FPS impact and all-camera visibility were not measured.
 - Before any future scenery changes, establish actual purpose, connections and normal-broadcast visibility. Do not restore the rejected structures. Recheck live release and shortcut before promotion due to parallel work.
@@ -10,8 +12,8 @@
 - 設計ゲート承認（条件付き、独立サブエージェントによる審査。実Opusはこの環境では利用不可）範囲で実装: `EngineParams.speed_limiter_mps: Option<f64>`（serde default、schema_version据置き）を追加し、パワートレインで前進速度リミッター到達時にトルクカット（解除は -2km/h ヒステリシス）、`sim-line` の `PerformanceEnvelope.v_max` を同値クランプ。値を入れたのは実車に電子リミッターがある5車種のみ: Supra/Z/Mustang 69.29m/s（155mph）、M2 69.44m/s（250km/h、M Driver's Packageなし）、GR86 62.58m/s（140mph）。残り8車種とGT3/Formulaは `None` で従来どおり。
 - 焼き付けライン保護: `spec_hash` が `VehicleParams` の Debug 文字列ハッシュのため、フィールド追加で全車ハッシュが変わる問題を `EngineParams` の手書き `Debug`（新項目を含めない）で回避。`sim-core` は無変更。
 - 検証: 新規テスト3件合格（単体ヒステリシス／後進無作動、平坦路全開で Supra≤249.9・GR86≤225.8 かつリミッターなし対照は大きく超過、プラン上限クランプ）。変更前後で青山単独ピークとプロファイル最大値は5台とも一致し（上限は313/320/316/317/273→249/249/249/250/225km/h）、24台レース seed 3 はピーク・順位・通過イベントまで完全一致（全車ピーク194〜236km/hでリミッター未到達）。`cargo test --release`: 73スイート中、既存失敗の `paired_handover_keeps_a_real_shoulder_open` のみ失敗（変更前同一HEADで再現確認済み）。実装レビューは独立サブエージェントで全基準PASS・必須指摘なし（任意注記3件は未修正：`None` 車のシリアライズに `null` が出る点、ピークの下限assert、境界値の厳密性）。
-- 既知の失敗: `paired_handover_keeps_a_real_shoulder_open`（変更前同一HEADで再現確認済みの既存失敗）。
-- 配布（2026-12-20、ユーザー指示）: ショートカット先ビルド `830ace28`（地形・ランドマーク系）固有の11コミットを先に master へ統合（`724c002b`、競合なし）し、本変更を HANDOFF 競合解決込みで master へ統合（`9a3bfd92`）。`reflect_to_desktop.ps1` で Shipping ビルド・起動確認・ロールバック退避（`RaceSpectator-rollback-7cca7eeb-20261220-220350`）のうえ `dist/RaceSpectator` = `9a3bfd92` へ反映し、デスクトップのショートカットを `dist/RaceSpectator`（引数 `-SimAppVenueWalls` 維持）へ切替済み。旧ショートカット先 `RaceSpectator-1f8dbdfd` はそのまま残置。GitHub push は未実施（ローカル master `9a3bfd92` まで）。
+- 既知の失敗: `paired_handover_keeps_a_real_shoulder_open`（変更前同一HEADで再現確認済みの既存失敗）。〔監査 2026-12-21 注記: TODO.md の「既知の失敗テスト」に登録。12-16〜12-18 の節の「全合格」はその時点の記録〕
+- 配布（2026-12-20、ユーザー指示）: ショートカット先ビルド `830ace28`（地形・ランドマーク系）固有の11コミットを先に master へ統合（`724c002b`、競合なし）し、本変更を HANDOFF 競合解決込みで master へ統合（`9a3bfd92`）。`reflect_to_desktop.ps1` で Shipping ビルド・起動確認・ロールバック退避（`RaceSpectator-rollback-7cca7eeb-20261220-220350`）のうえ `dist/RaceSpectator` = `9a3bfd92` へ反映し、デスクトップのショートカットを `dist/RaceSpectator`（引数 `-SimAppVenueWalls` 維持）へ切替済み。旧ショートカット先 `RaceSpectator-1f8dbdfd` はそのまま残置。GitHub push は未実施（ローカル master `9a3bfd92` まで）。〔監査 2026-12-21 注記: `9a3bfd92` は現在 GitHub の origin/master に含まれる＝その後 push 済み。第3弾 `37647a32`・`0309a808` と `oh12kj-dot/improve-photoreal-car-model-2` の残り 3 コミットは `9a3bfd92` に含まれない〕
 ## 車両フォトリアル化（2026-12-19、未完了）
 
 - 2026-12-20（ブランチ `oh12kj-dot/improve-photoreal-car-model-2`、`54d7b442`）: エンブレム位置を実車写真とスタジオ撮影から実測し直した（`RoadEmblems.h` の `Spots`。幅0=その面に無し。GT-R前は GT-R バッジ、718後ろは PORSCHE 文字、Civic は赤地H、MC20後ろは無し。生成は `tools/gen_emblems.py`）。形状: M2 ノッチバック屋根、S650 リヤ灯間を浅い塗装面に、R35 MY17+ の一体大型グリル、R8 後部中央の赤帯を削除、ZR1 側面吸気を大型化。QA 用スクリプト操作 `garagepose:yaw,pitch,dist,focal[,focus]`。
@@ -25,7 +27,7 @@
 - 配布の注意（2026-12-20）: `dist/RaceSpectator` は全セッション共有で、自分のブランチから作った版で上書きすると他の作業が消える（フォトリアル版が別セッションに上書きされた）。フォトリアル車体は master `1f7b9a9d` に統合済み。`package_app.ps1` のミラーは、配布中の `SOURCE_COMMIT` を含まないビルドだと拒否する（意図的な上書きは `-ForceOverwrite`）。反映前に必ず master を取り込むこと。
 - 反映の手順（2026-12-20、全セッション共通）: 作業をコミットしたら `powershell -ExecutionPolicy Bypass -File tools/ue_build/reflect_to_desktop.ps1 [-Branch <名前>]` を実行する。自分のブランチを master に統合（競合時は中止して master を自分のブランチに取り込む指示を出す）→ 専用ワークツリー `build/release-trunk`（master）で Shipping ビルド → 起動確認 → 現行 dist をロールバックへ退避 → `dist/RaceSpectator` へ置換 → 再起動確認。ロックで同時実行を防ぐ。`-NoBuild` で master 統合のみ。自分のブランチから直接 `build_dist.ps1` でミラーしない。
 - 既知: 側面ショット撮影で Camaro が一度だけ GPU 側アサートで落ちた（再実行 2/2 で再現せず）。
-- 全車種が対象。完成画像を共有するまで配布版に反映しない。候補ツリー `build/photoreal-garage-candidate`、ブランチ `art/photoreal-garage-candidate`、基点 `cf5bc837`。元の `pacu` は開始時 HEAD `dbb214b195f629be80998008bad910f66e18fb90` でクリーン。別セッション `capricorn` の未コミット変更には触れない。
+- 全車種が対象。完成画像を共有するまで配布版に反映しない。〔監査 2026-12-21 注記: 2026-12-19 時点の方針。2026-12-20 にユーザー承認で第1・2弾を配布（上の「2026-12-20 配布」行）。第3弾は未配布のまま〕候補ツリー `build/photoreal-garage-candidate`、ブランチ `art/photoreal-garage-candidate`、基点 `cf5bc837`。元の `pacu` は開始時 HEAD `dbb214b195f629be80998008bad910f66e18fb90` でクリーン。別セッション `capricorn` の未コミット変更には触れない。
 - ROAD 13車種は `docs/road-class.md`、架空GT3は `docs/gt3-groundup-plan.md`、架空Formulaもガレージに含まれる。実車との対応と資料不足を区別する。
 - 候補の `ue/Content` は別作業ツリーからコピー済み（Git管理外）。`cargo build --release -p sim-ffi` と `tools/ue_build/build_app.ps1` は成功。GR Supraの公式カタログを `target/grsupra-2025-toyota.pdf` に保存。写真の多くは3.0 Premiumで、3.0との内装素材の差に注意。
 - 並行セッションのShippingアプリが動作中、候補のガレージにビデオメモリ不足の表示が出た。撮影・性能比較には使用不可。自分の検証プロセスは終了し、他セッションは停止していない。実車画像の全方向収集、車両修正、比較、走行・リプレイ・室内・性能の検証、レビューは未完了。
@@ -33,18 +35,20 @@
 - 2026-12-20 進捗（HEAD f098b522）: Supra中央吹出口＋ハザード枠、Supra円形タコメーター（目盛り・数字0-7・赤ゾーン）、全13車の中立表示を「0」→「n」。QA引数 `-SimAppGarageSeatPitch`（座席視点の角度）追加。ダッシュ上面の明るさはスタジオ照明が主因（BaseColor 66→通常160、マテリアル側の空光項は約15%）でモデル変更なし。VRAM警告は並行アプリ停止後の再撮影（`target/roster-ext-v1`）で再現せず。全車の運転席・助手席は `target/roster-interior-v1/sheet_*.png`、外観は `target/roster-ext-v1/sheet_ext.png`。
 - 未完了: 他12車の公式資料との照合（資料未収集）、Supra以外のメーター形状（Z/Mustang/M2等は汎用の左右ダイヤルのまま）、走行中・リプレイ・FPS/メモリ計測、速度デジタル表示、Supra後部の波打つ反射（過去の診断では照明起因の疑い、未確定）。
 ## ガレージ（各車の360度ビューア、2026-12-19、ブランチ `oh12kj-dot/capricorn`、未配布）
+〔監査 2026-12-21 注記: ガレージのコミット `2ad092f6` は master に入り、`9a3bfd92`（2026-12-20 の配布元）にも含まれる。配布版に入っているかは KJPC の SOURCE_COMMIT で要確認〕
 - スタートメニューの「GARAGE [V]」（選択中のクラス: GT3 24台／Formula 24台／Road Sport 13車種）。停止したグリッドの1台だけを表示し、軌道カメラで回す。左右キーか A/D で車を切替（循環）、ドラッグで回転、ホイールでズーム、Space で自動回転、R で視点リセット、Esc でメニューへ戻る（確認なし）。HUD・実況・レース進行は無効（`bPaused` 固定）。
 - 実装: `RaceSpectatorGameMode.*` の `bGarage`/`GarageBegin`/`GarageAim`（`AimCamera` 内で上書き）、`BindKeys` はガレージ用キーだけ、`FFormulaGrid::SetSubject`、Road は既存の `SetPhotoSubject`、GT3 は `ApplyPlayback` の部品非表示。表示は `SRaceGarageOverlay`（`RaceStartMenu.*`）。レース本体（Rust・凍結クレート）は未変更。
 - 検証: Development エディタビルド成功。実起動（`-SimAppGarage=gt3|formula|road [-SimAppGarageCar=n]`、メニュー経由は `-SimAppGarageMenuTest`）で3クラスとも他車が写らないこと・車の切替と循環・メニューの V キーから入ることを確認。画像は `target/garage-check/`。未確認: マウスドラッグ／ホイールの実入力、Shipping パッケージ、配布版への反映、`cargo test`（Rust 無変更）。
 
 ## ライブ映像比較 1〜7（2026-12-19、作業中）
-- 配布（2026-12-19、ユーザー指示「他セッションの未反映も含めて…配布版まで」）: `dist/RaceSpectator` = `3c048e1f`、master 統合・push 済み。内容: 放送改善 1〜7（`fix/broadcast-improvements-d3`）＋既存ゼッケン見直し（`4b21ccbd`、屋根番号・追加縞・キャビン外殻塗装は削除）＋雨天ガラス水滴・濡れ塗装＋遠景の集落（22棟、地形高と見通し判定、`-SimAppNoRidges` で無効）＋会場静的化の試作（`-SimAppFacilityStaticPrototype` 指定時のみ、既定は従来表示。アセットは ue/Content 内で git 管理外）。`cargo test --release`: 72 スイート合格、`paired_handover_keeps_a_real_shoulder_open` のみ失敗（既存、Rust は master と同一）。起動確認 exit 0、遠景・ゼッケンは画像で確認（`build/number-panel-1219/target/far_check/`、`final_check/`）。ロールバック `dist/RaceSpectator-rollback-dc6ba177-20261219`。未反映で残したもの: 12/18 の sim-driver 研究用作業ツリー（`r-*`、`racing-sol-*` 等、凍結クレートへの未検証変更。master へは入れない）、`dot/astra62-*`・`dot/zr1-*` の車体 QA 候補ブランチ、`t3/optimize-crowd-animation*`。遠景・雨天の GPU 時間差は競合で未確定。
-- 項目1〜7は作業ブランチ `fix/broadcast-improvements-d3` にコミット済み（項目6 `6e287bc9`、項目7 `3e8f24ed`）。master 統合と配布版（`dist/RaceSpectator`）への反映は未実施。
+- 配布（2026-12-19、ユーザー指示「他セッションの未反映も含めて…配布版まで」）: `dist/RaceSpectator` = `3c048e1f`、master 統合・push 済み。内容: 放送改善 1〜7（`fix/broadcast-improvements-d3`）＋既存ゼッケン見直し（`4b21ccbd`、屋根番号・追加縞・キャビン外殻塗装は削除）＋雨天ガラス水滴・濡れ塗装＋遠景の集落（22棟、地形高と見通し判定、`-SimAppNoRidges` で無効）＋会場静的化の試作（`-SimAppFacilityStaticPrototype` 指定時のみ、既定は従来表示。アセットは ue/Content 内で git 管理外）〔監査 2026-12-21 注記: このアセット（`/Game/FacilityPrototype/...`、`ue/Config/DefaultGame.ini` の `DirectoriesToAlwaysCook` に常時クック指定）を作るスクリプトは tools/ に無く、クローンからは再生成できない〕。`cargo test --release`: 72 スイート合格、`paired_handover_keeps_a_real_shoulder_open` のみ失敗（既存、Rust は master と同一）。起動確認 exit 0、遠景・ゼッケンは画像で確認（`build/number-panel-1219/target/far_check/`、`final_check/`）。ロールバック `dist/RaceSpectator-rollback-dc6ba177-20261219`。未反映で残したもの: 12/18 の sim-driver 研究用作業ツリー（`r-*`、`racing-sol-*` 等、凍結クレートへの未検証変更。master へは入れない）、`dot/astra62-*`・`dot/zr1-*` の車体 QA 候補ブランチ、`t3/optimize-crowd-animation*`。遠景・雨天の GPU 時間差は競合で未確定。
+- 項目1〜7は作業ブランチ `fix/broadcast-improvements-d3` にコミット済み（項目6 `6e287bc9`、項目7 `3e8f24ed`）。master 統合と配布版（`dist/RaceSpectator`）への反映は未実施。〔監査 2026-12-21 注記: 古い記述。`6e287bc9`・`3e8f24ed` は上の行の配布元 `3c048e1f` に含まれ、GitHub の master にも入っている〕
 - 項目6の車内カメラは晴雨・5車種を撮影し、確認範囲で屋根番号の裏写りや追加の室内側水滴なし。証拠 `target/car-livery-1219/cabin-review/`。独立レビューの残件は車内と雨天性能を確認した。
 - 雨天性能はGPU競合を記録して除外した後、各2本の有効な比較で GPU p95 は基準 17.60/17.17 ms、変更後 18.11/17.68 ms。平均差約0.5 msの有意性は未確定。記録は `docs/evidence/car-livery/rain-perf/`。実写との新たな照合も未実施。
 - 項目7（操作バーの4秒自動非表示・設定ON/OFF）は実装・Shipping実入力検証済み、コミット済み。契約・結果・未確認は [docs/hud-auto-hide.md](docs/hud-auto-hide.md)。変更は `RaceHud.*`、`RaceHudAutoHide.h`（新規）、`RaceSettings.*`、`RaceSpectatorGameMode.*`、`tools/ue_build/package_readme.txt`。確認用パッケージ `target/app1/package_Shipping_90f9cb57d1ad4a0c98eca2c5ae25f081`（配布はしていない）。
 
 ## 中継カメラの視線確保（2026-12-19、ブランチ `fix/broadcast-improvements-d3`、未コミット）
+〔監査 2026-12-21 注記: 古い記述。変更は `9934d26c`（2026-12-19「Keep broadcast cameras clear of track barriers」）でコミット済みで、`3c048e1f` と GitHub の master に含まれる。下の「未コミットの変更」の行も同じ〕
 - trackside の固定リグ（LongLens/LowFixed）で手前の壁に車が隠れる問題を修正。詳細・結果・証拠は [docs/camera-sightline.md](docs/camera-sightline.md)。レビュー必須指摘（F1: 三脚がショット途中で 301→1304 cm に急上昇、D1〜D3: 文書の事実誤り）を反映済み。F1 の原因は、予測が「車の今の横位置 ±3 m」だけを持ち上げに使い、道路全幅は判定専用だったこと。切り替え時の持ち上げを「道路の全幅と縁の外 1 m（10 m 刻みの包絡、保持）」と「車の線」の最大にし、インナー視点の 2 台入りも 2 台目を判定に入れた。
 - 同一ビルド `package_Shipping_2367923300af44bdb01d2e25518966de` の 4 seed（1812594824/826/828/830）で、隠れ 31.9〜44.3 s → 0 s、1 秒以上の隠れ 11〜18 件 → 0、三脚の途中上昇（100 cm 超）0 件（旧最終ビルドは 5〜6 件、最大 1003 cm）、カット数・3 秒未満カット 0 は不変、`-SimAppDirectorTest` 29 件合格、seed 826 は 3 回でカットのログ一致。A/B は `-SimAppNoRigSight`、レポートは `-SimAppSightReport=<csv>` と `tools/camera_sight_report.py`。
 - 代償: Traditional（内側視点）が trackside の 9.5〜22.6 %、切り替え時の三脚が最初から高い（500 cm 超 26 %、1000 cm 超 9 %、最大 1395 cm）。`RigLiftCapCm`（1400）を下げると高い三脚が減る代わりに Traditional が増える（好みの判断）。seed 1812594824 は負荷で再生が 1 倍速より速くなり結果が揺れる（この変更とは無関係、変更前でも同様）。
@@ -73,7 +77,7 @@
 - 音声バンクは 2780 本（`C:\AI\tools\kokoro\bank-2780`、Chatterbox 版 `C:\AI\tools\chatterbox\bank-2780-cb`。フォールバック2行: 女声 Ireland とリード「Now, some background.」）。
 - 発話は quiet fill の枠で、1レース最大3〜4回・1選手1回・中盤のみ。背景情報（出身国／チーム／スタート位置）と交代で、先頭は経歴。8レースで計11回、不変条件OK、同一seedで一致、画面一致96.6%。
 - ゲーム内（実行時）音声合成は検証の結果、採用しない: `docs/runtime-tts-verification.md`（フレーム時間 p95 が +9〜+30 ms、espeak-ng は GPL-3）。
-- 他セッションのコミット `3258bfa1` の `ClearSkyAppearance.h` が `LogRaceSpectator` の宣言不足でビルド失敗する（C2065）。配布版は `RaceSpectator.h` を include する修正（ブランチ `feat/driver-bios` の `34314a50`、未統合）で作った。本体には他セッションの未コミット修正（`LogTemp` への置換）があるため、そちらをコミットする際は `34314a50` を捨ててよい。未確認: 耳での確認。ワークツリーには `build/distribution` と `ue/Content` をメインからコピーしてある（生成物）。
+- 他セッションのコミット `3258bfa1` の `ClearSkyAppearance.h` が `LogRaceSpectator` の宣言不足でビルド失敗する（C2065）。配布版は `RaceSpectator.h` を include する修正（ブランチ `feat/driver-bios` の `34314a50`、未統合）で作った。本体には他セッションの未コミット修正（`LogTemp` への置換）があるため、そちらをコミットする際は `34314a50` を捨ててよい。〔監査 2026-12-21 注記: master には同じ修正が別コミット `6d8e798b`（2026-12-18）で入っており、現行の `ClearSkyAppearance.h` は `RaceSpectator.h` を include している。`feat/driver-bios` の `34314a50` は未統合のまま不要〕未確認: 耳での確認。ワークツリーには `build/distribution` と `ue/Content` をメインからコピーしてある（生成物）。
 
 ## 実況の抑揚（Chatterbox 化、2026-12-18、master 統合・配布版反映）
 
@@ -97,7 +101,7 @@
 ## 実況の共通差異11項目（2026-12-17、master 統合・配布版反映）
 
 - クラウド作成の `claude/commentary-common-gaps-20261217` を KJPC でビルド・検証して統合した。契約と結果は `docs/commentary-common-gaps.md`。音声バンクは2292本（`C:\AI\tools\kokoro\bank-2292`、パッケージ時に `RACE_SPEECH_ASSETS` で指定）。
-- 配布: `dist/RaceSpectator`（`SOURCE_COMMIT.txt` = `c12fe7d2`）。デスクトップのショートカットをここへ切替（引数 `-SimAppVenueWalls`）。ロールバックは `dist/RaceSpectator-racecraft-31967c7c`。`build/race-speech-generated` も2292本に更新。起動確認で描画・音声・正常終了。GitHub への push は未実施。
+- 配布: `dist/RaceSpectator`（`SOURCE_COMMIT.txt` = `c12fe7d2`）。デスクトップのショートカットをここへ切替（引数 `-SimAppVenueWalls`）。ロールバックは `dist/RaceSpectator-racecraft-31967c7c`。`build/race-speech-generated` も2292本に更新。起動確認で描画・音声・正常終了。GitHub への push は未実施。〔監査 2026-12-21 注記: `c12fe7d2` は現在 GitHub の master に含まれる〕
 - 未達・未確認: 最長の沈黙は8レースで15.3〜22.8秒（目安約15秒、従来は20.2〜69.5秒）。8レースで一度も出なかった台詞は「勝負は決まったか」と無線の PUSH/SAVE 後の解説。新しい声と台詞の耳での確認は未実施。
 - 接触は車ごとに最も強い接触だけを物理が残すため、後からの弱い接触は検出しない。ペナルティと SC はシミュレーター側の対応が先。
 
@@ -148,7 +152,7 @@
 
 - `t3/isolate-spectator-render-load` を master へ統合（`aa45073a`）。`cargo test --release` 1119 passed / 0 failed。正規ビルド `dist/RaceSpectator`（`SOURCE_COMMIT.txt` = `aa45073a`、ビルドは並行セッションが実行）。Shipping 起動で観客の描画と動き、待機0・非有限値0を確認（`target/app1/crowd-release-smoke/`）。
 - 観客の胴・腕・頭を先細りの多面体に変更（`fed61209`、観客席視点で約+0.4 msをユーザーが許容）。
-- 正規版 `dist/RaceSpectator` は `7836f9c9`（音声1328本）。起動確認で待機0・非有限値0（`target/shapes-release-smoke/`）。現行ショートカットは正規版（引数 `-SimAppVenueWalls`）、直前の版は `dist/RaceSpectator-racecraft-e428f935`。GitHub への push は未実施。
+- 正規版 `dist/RaceSpectator` は `7836f9c9`（音声1328本）。起動確認で待機0・非有限値0（`target/shapes-release-smoke/`）。現行ショートカットは正規版（引数 `-SimAppVenueWalls`）、直前の版は `dist/RaceSpectator-racecraft-e428f935`。GitHub への push は未実施。〔監査 2026-12-21 注記: `7836f9c9` は現在 GitHub の master に含まれる〕
 - 正規版への反映は1セッションずつ行う（2026-12-16に隔離ビルドのミラーが他セッションの版を一時上書きした）。反映直前に `dist/RaceSpectator/SOURCE_COMMIT.txt` と実行中の `build_dist` を確認する。
 - 停止中の遠景は約+0.2〜0.4 msの悪化をユーザーが許容。RT経路の材質は未実証。観客に脚と顔はない。
 - ライブ感改善10項目（T3 スレッド `a613a729`、ユーザー指示「未着手項目を順に全て反映」＝項目ごとにmaster統合と配布）: 1 観客の反応（拡大版）、2 パドックの係員と台車、3 土煙・タイヤスモーク は配布済み（`6ec55b09`）。3 の煙の量は約3割減。
@@ -179,7 +183,7 @@
 - Python 3.14移行と片付け（2026-12-15）: Python 3.10が外れ素の `python` がWindowsAppsスタブ（exit 9009）になったため、`build_dist.ps1`/`package_app.ps1` を `py` ランチャー選択式に修正（venv時は従来どおり `python` 優先。3.14でコンパイル・`distribution.py preflight` 確認済み、ドキュメント指定は3.10+）。クリーンになった `pitFixture` と `roadAuditCandidate` を除去し、`check` はPASSに戻した（build 24.61 GB、未ピンdistは6時間猶予内の1件のみWARN）。コースグラフィック第1〜4段階はコミット・マージ済み（残りはショートカット反映と走行映像での最終確認）。停止中の未コミット作業ツリーB群9件の退避・除去は指示待ち。
 - 予算改定（2026-12-15）: `build/` のハード予算を25GB→40GBに引き上げ。保持ベースライン実測24.6GBでは並行作業中に即超過して `check` が常時FAIL化するため（`check` 閾値と retention.md を更新）。
 
-現行ショートカットは `dist/RaceSpectator`（正規ビルド、master `57a6010a`、引数は `-SimAppVenueWalls` を維持）。ロールバックは `dist/RaceSpectator-formula-pit-stance-1215`。
+現行ショートカットは `dist/RaceSpectator`（正規ビルド、master `57a6010a`、引数は `-SimAppVenueWalls` を維持）。ロールバックは `dist/RaceSpectator-formula-pit-stance-1215`。〔監査 2026-12-21 注記: 2026-12-15 時点の記述。その後の配布で中身は何度も置き換わっている。現在の先は KJPC で要確認〕
 
 - 戦術空撮（2026-12-15、ユーザー依頼）: 手動ヘリ（Cキー循環の4番目）を近接空撮から俯瞰（高さ約60 m・後方55 m・約130 m幅）に変更し、ディレクター v1 が新しい Leader ストーリーの5回目ごとに最初のショットを空撮（最長8 s）にするよう追加（`HeliLeaderEvery`/`HeliMaxS`、交代窓中は不使用）。契約は [docs/director-v1.md](docs/director-v1.md) §2 に追記、A12に `heli_leader_every_fifth` を追加し全10件合格。Editorビルド成功、台本撮影で空撮を確認（`target/app1/m3_heli_tactical3.png`、L_Spike）。同日 push 済み（GitHub master = `644f63de`）で、正規ビルド（`build_dist.ps1 -SkipBlender -SkipImport -NoMirror`）→ `dist/RaceSpectator-heli-1215` へミラー、パッケージ版の台本撮影でも空撮を確認し、デスクトップのショートカット先を切替済み（旧 `people-motion-59fa50df` はロールバックとして保持）。
 
@@ -189,7 +193,7 @@
 
 - The pre-race card takes the front row and watch car (P5) from recorded grid data. Intro narration uses the race's English presenter and commentary settings, while loading proceeds. Never hold the loading screen just to finish the line.
 - The auto feed waits for official finisher flags, then reuses the live replay camera for one confirmed same-lap pass when available. The replay uses its own picture cursor; the result and clock remain at the current race frame. Winner and biggest classified mover are calculated from the recorded grid and flag order. No qualifying pass means a results-only recap.
-- For every verified change, commit and push to GitHub master, confirm the local master ref matches GitHub, then verify the usual Windows desktop shortcut resolves to the built commit. Preserve any unrelated in-progress checkout; do not hard-reset it.
+- For every verified change, commit and push to GitHub master, confirm the local master ref matches GitHub, then verify the usual Windows desktop shortcut resolves to the built commit. 〔監査 2026-12-21 注記: 2026-12-13 の方針。`tools/ue_build/reflect_to_desktop.ps1`（2026-12-20、26 行の手順）は 45 行の `git push . HEAD:master` でローカル master へ統合するだけで、GitHub へは push しない。GitHub への push は別に行う必要がある。どちらを現行の方針とするかは KJ の判断〕 Preserve any unrelated in-progress checkout; do not hard-reset it.
 
 ## 2026-12-13 desktop integration
 
@@ -197,6 +201,8 @@ The canonical desktop package at 8d6f187b did not include the broadcast intro or
 
 
 ## 現在状態（2026-12-13/監査対応中）
+
+〔監査 2026-12-21 注記: 見出しは「現在状態」だが 2026-12-13 時点の記録。最新の状態はファイル冒頭の注記と上の各節を見ること〕
 
 - 走行更新 8d6f187b（計測 b24c1102）。デスクトップのリンク・引数は維持し、Shipping検証済みの sim_ffi.dll と SOURCE_COMMIT.txt を現行 dist/RaceSpectator に反映。旧DLL・スタンプ・リンクは target/drive-trail-backup-fc7d62c0。配布先の package 検査OK。target/drive-trail-desktop-{dry,wet}.txt は各12秒、24台、starved_frames/non_finite=0。描画なし。driver 466、FFI 16、fixture_11 合格。GT3限定前の全車適用はfixture_11不一致で撤回。既存の期待値を維持。
 - [走行計画・8戦比較](docs/gt3-driving-stages.md)。seed 11で2台のスピン後の滞留を予防。5周完走0→24、限定後の再走 target/drive-scoped11.csv と試作 target/drive-trail11.csv はSHA256一致。事故車の無条件通過は採用せず。独立レビューで後方車の接近・復帰待ちに問題がある案は全撤回。制動補正は前刻みの制動を使う設計を採用し、解除直後1刻みの残りを許容。
@@ -209,15 +215,15 @@ The canonical desktop package at 8d6f187b did not include the broadcast intro or
 - GT3 の温度・摩耗・燃料は既に有効（`cargo run --release -p sim-session --example gt3_consumables -- 300 1812594824` の結果は `target/gt3-consumables-venue-300.csv`）。実車較正・ペース差への因果検証は未了。
 - 音は既存実装（`target/audio-reality-verify/mix.wav.txt`、`target/audio-gravel-seed42/mix.wav.txt` でミックス確認）。実際の音声デバイスでの聴取と現行配布版での確認は未実施。
 - 監査対応（2026-12-13実施分）: `dist/` は現行＋ロールバック＋正規出力の3個へ整理（旧101個はマニフェスト `build/retention-manifests/` 付きで削除、計約72GB解放され `dist/` は2.2GB）、worktreeは88→46へ整理（追跡クリーンなdetached 43個を除去、ピン留めと追跡変更ありは残置）。未使用FFI export `sim_race_pit_entry_laps` を削除、GT3製品プリセットは `Pb2Config::app_gt3` へ正規化（挙動不変）、WASMにAPPプリセット2を追加、UEの反復フラグ解析（Seconds/VenueWalls/RaceReport/GT3Report）をBeginPlayの一回解析へ集約（Shipping・Editorともビルド成功。Editorの `IAudioProxyDataFactory` リンク失敗は `AudioExtensions` 依存追加で修正済み `fc7d62c0`）。既存テスト失敗4件も解消: pit期待値（`garage_front_t`、fa11bfee）、lateralゴールデン/task4_4/fixture_11のハッシュ再凍結（bisect帰属: `30d5fb3a` 横滑り早期捕捉、task4(b)はさらに `6d490fb2`）、seededスピンfixtureは現行ドライバで再現しないため理由付きignore（同ファイルの合成バリア試験で包含は引き続き検証）。その後の `build/` 削減（ユーザー指示で25GB以内）: `clean_workspaces.py prune-build` で92.3GB→14.1GB。detached dirty worktree39個は `tracked.patch`＋未追跡テキスト/ソースを `build/retention-manifests/wt-backup-20261213/` へ退避後に除去（生成物7.7GB分は再生成可能として不保持、名前は `status.txt` に記録）。プレーンなステージングは `build-prune-20261213` マニフェスト（SHA256付き）と `evidence-20261213`（2.6GB）保全付きで削除。ブランチ付きworktree5個・ピン留め（正規ビルド関連・`startfix-20261209`証拠木等）・12月13日の小規模QA出力は保持。残りworktreeは合計7（本体＋ブランチ5＋ピン留めdetached1）。
-- 監査対応の残件（次にやること）: ① sim-driver凍結領域の失敗実験のうち D1 `defence_cover`・A2 `a2_*`・Y1 `start_yield_crossing` は、2026-12-13 の整理で作業ブランチ `claude/cleanup-20261213` から削除（未 push。master に入るまでは未確定）。OK系など残りは未実施（`tow_look` は製品採用として正規化済み）② phase6b配線コピーの `sim-session` への寄せ（セッション側配線がprivateで受理ハーネスの書き直しになる）③ UE `AimCamera`/エフェクト共通化・レポート集約（視覚ゴールデン比較つきで別タスク化）④ `docs/` シリーズ文書のアーカイブ化。いずれも現行の基準テストを壊さない順序で着手すること。
+- 監査対応の残件（次にやること）: ① sim-driver凍結領域の失敗実験のうち D1 `defence_cover`・A2 `a2_*`・Y1 `start_yield_crossing` は、2026-12-13 の整理で作業ブランチ `claude/cleanup-20261213` から削除（未 push。master に入るまでは未確定）〔監査 2026-12-21 注記: `claude/cleanup-20261213` は GitHub の master に取り込み済みで、削除は確定している〕。OK系など残りは未実施（`tow_look` は製品採用として正規化済み）② phase6b配線コピーの `sim-session` への寄せ（セッション側配線がprivateで受理ハーネスの書き直しになる）③ UE `AimCamera`/エフェクト共通化・レポート集約（視覚ゴールデン比較つきで別タスク化）④ `docs/` シリーズ文書のアーカイブ化。いずれも現行の基準テストを壊さない順序で着手すること。
 
 更新: 2026-12-13（監査対応・現行ショートカット実測）／2026-12-11（攻守の判定を追記）／2026-12-09（APP1 の周回数・見た目・ディレクター v1・1 周目の密集）。作業場所: C:\AI\App_Dev\Racing。過去の全文は Git（`git show 7d679ff:HANDOFF.md`）。
-整理前の状態はタグ `pre-cleanup-2026-11-25`。
+整理前の状態はタグ `pre-cleanup-2026-11-25`。（監査 2026-12-21: このタグは GitHub に push されておらず、クローンには無い。タグが無いときは削除コミット `40150f77` の親（`14aeedad`）から `git show 40150f77^:<パス>` で取り出す。例 `git show 40150f77^:docs/interaction-model.md`。一覧は `git show --stat --diff-filter=D 40150f77`）
 
 ## 未完了 — GT3 の接触とグラベルでのリタイア（2026-12-11）
 
-- この調査をした 2026-12-11 当時のショートカット先は `dist/RaceSpectator-gt3-sunwork-20261211`（GT3／venue）。現行の起動先は冒頭「現在状態」のとおり `dist/RaceSpectator`。
-- `docs/evidence/gt3-contact/comparison-120s.json` と同ディレクトリの `compare.py` に、seed 1812594824、42、20261211 のグリーン後120秒間の比較を保存。geom off/on の順に、重なり開始47/38回、5 cm超9/11回、最大13.73/20.58 cm、累積12.65/7.25車両ペア秒、追い抜き4/3回。計測は車体矩形の重なりで、物理的な衝撃と複数レースの完走は未確認。
+- この調査をした 2026-12-11 当時のショートカット先は `dist/RaceSpectator-gt3-sunwork-20261211`（GT3／venue）。現行の起動先は冒頭「現在状態」のとおり `dist/RaceSpectator`。〔監査 2026-12-21 注記: 現在の起動先は KJPC で要確認〕
+- `docs/evidence/gt3-contact/comparison-120s.json` と同ディレクトリの `compare.py`〔監査 2026-12-21 注記: `compare.py` は `tools/diagnostics/gt3-contact/compare.py`（2026-12-13 の `596c0cd7` で重複を解消）。JSON は docs/evidence/gt3-contact/ のまま〕に、seed 1812594824、42、20261211 のグリーン後120秒間の比較を保存。geom off/on の順に、重なり開始47/38回、5 cm超9/11回、最大13.73/20.58 cm、累積12.65/7.25車両ペア秒、追い抜き4/3回。計測は車体矩形の重なりで、物理的な衝撃と複数レースの完走は未確認。
 - seed 42 の geom on では、車11が28.62秒に車13と最大21.3 cm重なった後にコースを逸脱し、36.1秒に停止、76秒にグラベルで `beached` DNF。原因は未確定。記録は `docs/evidence/gt3-contact/beach_trace1.csv`。補正 off ではこの DNF を回避したが、全体では重なりの回数・大きさ・継続時間にトレードオフがあり、採用不可。
 - 再開時は逸脱直前の両車の姿勢・相対速度・衝突インパルスを確認し、原因に応じた対策を作って再現条件と複数レースの完走で検証する。
 
@@ -228,14 +234,14 @@ The canonical desktop package at 8d6f187b did not include the broadcast intro or
 - A1（`tow_look`）: ルック 1 レース中央値 2（基準 4）、並走 1.02 倍（基準 1.3）。A1-4 は、ユーザー承認で「動きの対応 80 %」だけに緩和。漏斗（not_in_tow・no_advantage）を動かさない設計。
 - A2（`a2_gap_law`・`a2_dive_run`）: 量の確認で並走が増えず不採用。止まる段は `insufficient_run`（残り時間が短い）。
 - ユーザー決定（2026-12-11）: ここで終了。残る道（planner の遷移長の見直し、ブレーキ区間のライン選びとしての守り、複数コーナーの組み立て）は、どれも新しい Opus の契約が必要。
-- 計測の道具: `crates/sim-session/examples/battle_attr.rs`（`battle_attr from to [end_s]`、環境変数 `DEFENCE`・`TOWLOOK`・`A2_GAP_LAW`・`A2_DIVE_RUN`・`EVENTS`・`REFUSALS`・`TRACE`）。結果は `target/attack-defence/`（未コミット）。コミット: 42353500、a3849294、e8bac2e6、21e24af1。
+- 計測の道具: `crates/sim-session/examples/battle_attr.rs`〔監査 2026-12-21 注記: 今は `crates/sim-session/examples/archive/battle_attr.rs`。2026-12-13 の `41db172c` で D1/A2 のスイッチを消したためビルドできない（cargo は archive/ をビルドしない）。当時の版は `git show 41db172c^:crates/sim-session/examples/battle_attr.rs`〕（`battle_attr from to [end_s]`、環境変数 `DEFENCE`・`TOWLOOK`・`A2_GAP_LAW`・`A2_DIVE_RUN`・`EVENTS`・`REFUSALS`・`TRACE`）。結果は `target/attack-defence/`（未コミット）。コミット: 42353500、a3849294、e8bac2e6、21e24af1。
 
 **ユーザー依頼「1〜4」（2026-12-09）:**
 - 周回数の修正（1535f293）: スタート直後のライン通過は周回に数えない。`GRID_LINE_CROSSINGS`、UE の `RacingLaps()`。
 - 見た目（850c208e）: 24 色の塗装（`-SimAppNoLivery` で無効）、タワーの色見本、コーナーの赤白の縁石、白線、広告板。
 - ディレクター v1（080b340f）: v1 のみ（旧版 v0 の切り替えは 2026-12-13 に削除）。
   - 自己テストは `-SimAppDirectorTest`（6/6）。
-  - 評価は `run_m4.ps1 -Director v0|v1` で行い、根拠は `director_air` の行に出る。
+  - 評価は `run_m4.ps1 -Director v0|v1` で行い、根拠は `director_air` の行に出る。〔監査 2026-12-21 注記: v0 は 2026-12-13 の `a6bfe87e` で削除され、`-SimAppDirector=` を読むコードも無い。今は `run_m4.ps1` を `-Director` なしで実行する（渡しても無視される）〕
   - 合格基準と結果は [docs/director-v1.md](docs/director-v1.md)。A5 の v0 比較の条項はユーザー承認で削除し、全行合格。
 - Y1（43a5804a）: 不採用で既定オフ。Opus 監査 C1〜C4 は合格。1 周目の P3 は、ユーザー決定（2026-12-09）で不合格のまま受け入れた。改善するにはスタートレーンの作り直しが必要。
 - 配布版: 分離プロジェクトから Shipping を作り直す（`build/startfix-20261209/out3`）。
@@ -327,15 +333,16 @@ S5 の調整値、S6、G1〜G3 は未完。短縮レースの結果は診断用�
 ## コードの整理（2026-11-25、ac1aa7b）
 
 - 約 17,900 行を削除: 使わない診断テスト、置き換え済みの harness（TASK-4-9、Stage C、stage 0、skill probe）、死んだコード（圧力ミスの旧スイッチ、決定に使われない V 予測とブレーキ観測、棄却済みの速度重み付きラインとそのテスト、使われない列挙子）。レースはビット一致（3 本）、test-fast 888 合格。
-- 削除済み（ユーザー承認 2026-11-25）: 終わった結果文書、生ログ、一回きりのツール、`target/` の古い記録（19 → 6 GB）、作業コピー 3 つ。文書とツールはタグ `pre-cleanup-2026-11-25` から戻せる。`target/` の記録は戻せない。比較用に `pb2-accept-a2d`、`pb2-accept-f1`、`cleanup-ref` は残した。
+- 削除済み（ユーザー承認 2026-11-25）: 終わった結果文書、生ログ、一回きりのツール、`target/` の古い記録（19 → 6 GB）、作業コピー 3 つ。文書とツールはタグ `pre-cleanup-2026-11-25` から戻せる。（監査 2026-12-21: このタグは GitHub に push されておらず、クローンには無い。タグが無いときは削除コミット `40150f77` の親（`14aeedad`）から `git show 40150f77^:<パス>` で取り出す。例 `git show 40150f77^:docs/interaction-model.md`。一覧は `git show --stat --diff-filter=D 40150f77`）`target/` の記録は戻せない。比較用に `pb2-accept-a2d`、`pb2-accept-f1`、`cleanup-ref` は残した。
 
 ## 手順と道具
 
-- テスト: `python -I tools/test-fast.py`（約 3 分）。受け入れ: `WORKSPACE=1 PERF=none FAILFAST=0 sh tools/accept-run.sh target/<dir> 16`（約 45 分、F1 は `PB2_FLATOUT=1`）。形は [acceptance-option-2](docs/acceptance-option-2.md)（26 本）。
+- テスト: `python -I tools/test-fast.py`（約 3 分）〔監査 2026-12-21 注記: KJPC（Windows）では `py -I tools/test-fast.py`。素の `python` は WindowsApps のスタブ（exit 9009）になる場合がある（CLAUDE.md・2026-12-15 の記録）〕。受け入れ: `WORKSPACE=1 PERF=none FAILFAST=0 sh tools/accept-run.sh target/<dir> 16`（約 45 分、F1 は `PB2_FLATOUT=1`）。形は [acceptance-option-2](docs/acceptance-option-2.md)（26 本）。
 - 探索: ビルド済み `pb2_acceptance` の exe をコピーして `PB2_6C_OUT=<dir> PB2_FLATOUT=1 PB2_ATTACK=0/1 PB2_TICKS=93600 SIM_THREADS=2 PB2_6C_RUN=n,all <exe> pb2_6c_run --ignored --exact --nocapture`（4〜8 本並列で 4〜7 分）。計測は `PB2_FIELD_TRACE`、`PB2_BIND_TRACE`、`PB2_LEDGER`、`PB2_REFUSE_MAP`。
 - 測定テスト: `crates/sim-core/tests/overtaking_placed.rs`（`ceiling_on_the_straight`、`braking_use`、`dive_gain`、`weave`、`two_car_dive`、`line_deviation`）。
 - 集計: `tools/overtaking_{linepasses,encounters,consistency,opportunity,strategy}.py`。実データは IMSA のタイムカードをブラウザ内で読むだけ（保存しない）。
-- 画面: `.claude/launch.json` の `engineering-view`（<http://localhost:8080/view-engineering/>、`tools/serve_view.py`）。
+- 結果を変える環境変数（`RACING_EXPERIMENTAL_GREEN_PREP`・`RACING_BRISK_PIT`・`RACING_TEAM_PITS`。`SIM_POOL_SPIN` は計測用 example だけ）: [docs/environment-switches.md](docs/environment-switches.md)（監査 2026-12-21 で記録。計測・不具合報告の前に未設定を確かめる）。
+- 画面: `.claude/launch.json` の `engineering-view`（<http://localhost:8080/view-engineering/>、`tools/serve_view.py`）〔監査 2026-12-21 注記: `launch.json` は `runtimeExecutable` に素の `python` を使う。KJPC で `python` が WindowsApps のスタブになっている場合は起動に失敗するので、そのときは `py -I tools/serve_view.py 8080` を手で実行する。`launch.json` を `py` に変えるかは KJPC で確かめてから〕。
 
 ## 受け入れ済みの範囲（契約）
 
@@ -357,7 +364,10 @@ S5 の調整値、S6、G1〜G3 は未完。短縮レースの結果は診断用�
 
 作業ブランチ `claude/app1-g0`（`codex/racing-mj1-eight-race-validation` の 84142e89 から分岐、既定は master）。push しない。reset/rebase しない。
 
+〔監査 2026-12-21 注記: 2026-12-08 時点の記述。`claude/app1-g0` は GitHub の master に取り込み済み。push の方針は上の「Broadcast program and release practice」の行（2026-12-13）とその注記を見ること〕
+
 ## 観客専用描画経路（2026-12-16、受け入れ済み・master 未統合）
+〔監査 2026-12-21 注記: 古い記述。上の「観客専用描画の統合と配布（2026-12-16）」節のとおり `aa45073a` で master に統合済みで、`t3/isolate-spectator-render-load` は GitHub の master に含まれる。末尾の「次: master への統合」も済み〕
 
 - ブランチ `t3/isolate-spectator-render-load`。`UVenueCrowdMesh` / `FCrowdSceneProxy`（VenueCrowdMesh.cpp/.h、ue/Shaders/VenueCrowdRayQuery.usf）が PMC を置き換え、全材質セクションを同一スナップショットで位置・タンジェントのみ更新し、RT は BLAS を refit する。
 - 検証: Editor 自動試験 RaceSpectator.Crowd.{Cost,PictureTime,RenderLifecycle,HWRTGeometry} 成功（DX12 HWRT。HWRTGeometry は実 BLAS の旧位置 miss／新位置 hit／再登録／逆シークを GPU 読み戻しで確認）。独立レビューは境界表示の指摘を修正後に再レビュー通過。

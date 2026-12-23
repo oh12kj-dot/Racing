@@ -22,8 +22,9 @@ pub struct PitRules {
     pub ticks_per_s: f64,
 }
 
-/// Near the end of the window a car is called even if its planned lap has not come [s].
-const WINDOW_LAST_CALL_MARGIN_S: f64 = 150.0;
+/// Near the end of the window a car is called even if its planned lap has not come [s]. The
+/// strategist (`strategy.rs`) plans against the same margin.
+pub(crate) const WINDOW_LAST_CALL_MARGIN_S: f64 = 150.0;
 /// The call gate's length after `call_s` [m].
 const CALL_GATE_M: f64 = 200.0;
 /// The crew's release: the lane must be clear this far behind the box [m] ...
@@ -292,15 +293,18 @@ impl PitControl {
 
     /// Is a car within the normal pit call gate before the entry ramp?
     pub fn at_call_gate(&self, s: f64) -> bool {
-        (s - self.rules.call_s).rem_euclid(self.length) <= CALL_GATE_M
+        sim_math::wrap_periodic(s - self.rules.call_s, self.length) <= CALL_GATE_M
     }
 
     /// Offer one extra early strategic call per lap while the normal groups
     /// are staggered. The last lap remains a hard deadline. This never
     /// changes an active call, requests a second stop, or overrides the gate.
     pub fn advance_for_strategy(&mut self, i: usize, lap: u32, s: f64) -> bool {
-        let PitCallPolicy::Laps { first, last } = self.policy else { return false; };
-        if !self.at_call_gate(s) || !(first..last).contains(&lap)
+        let PitCallPolicy::Laps { first, last } = self.policy else {
+            return false;
+        };
+        if !self.at_call_gate(s)
+            || !(first..last).contains(&lap)
             || self.advanced_laps.contains(&lap)
             || self.cars[i].state != PitState::Out
             || self.plan.stop_lap[i] <= lap
@@ -315,9 +319,15 @@ impl PitControl {
     /// Accept an independent team's call at the legal gate. The controller still
     /// owns entry, service and release, and the deadline remains the last lap.
     pub fn call_for_team_strategy(&mut self, i: usize, lap: u32, s: f64) -> bool {
-        let PitCallPolicy::Laps { first, last } = self.policy else { return false; };
-        if !self.at_call_gate(s) || !(first..=last).contains(&lap)
-            || self.cars.get(i).is_none_or(|car| car.state != PitState::Out)
+        let PitCallPolicy::Laps { first, last } = self.policy else {
+            return false;
+        };
+        if !self.at_call_gate(s)
+            || !(first..=last).contains(&lap)
+            || self
+                .cars
+                .get(i)
+                .is_none_or(|car| car.state != PitState::Out)
         {
             return false;
         }
@@ -352,6 +362,11 @@ impl PitControl {
         let Some(green) = green_tick else {
             return;
         };
+        assert_eq!(
+            cars.len(),
+            self.cars.len(),
+            "PitControl::update_running: car count mismatch with PitControl::new"
+        );
         if !running {
             self.paused += tick.saturating_sub(self.last_tick.unwrap_or(tick));
         }
@@ -362,22 +377,21 @@ impl PitControl {
             // Fixed sampling window filters frame jitter. Decisions use the
             // complete previous snapshot, never the car-loop iteration order.
             let interval = (0.25 * self.rules.ticks_per_s).ceil() as u64;
-            if self.motion_sample.as_ref().is_none_or(|(t, _)| tick.saturating_sub(*t) >= interval) {
+            if self
+                .motion_sample
+                .as_ref()
+                .is_none_or(|(t, _)| tick.saturating_sub(*t) >= interval)
+            {
                 self.prior_motion = self.motion_sample.replace((tick, cars.to_vec()));
             }
         }
 
         for i in 0..self.cars.len() {
             let c = cars[i];
-            let d_call = (c.s - self.rules.call_s).rem_euclid(self.length);
+            let d_call = sim_math::wrap_periodic(c.s - self.rules.call_s, self.length);
             let d_box = {
                 let (box_s, _) = self.box_of(i);
-                let d = (box_s - c.s).rem_euclid(self.length);
-                if d > 0.5 * self.length {
-                    d - self.length
-                } else {
-                    d
-                }
+                sim_math::signed_delta_periodic(c.s, box_s, self.length)
             };
             let state = self.cars[i].state;
             if c.retired && state != PitState::Done {
@@ -408,7 +422,8 @@ impl PitControl {
                                 self.cars[i].wants_retire = true;
                                 self.cars[i].state = PitState::Dnf;
                             }
-                            running && (first..=last).contains(&c.laps)
+                            running
+                                && (first..=last).contains(&c.laps)
                                 && c.laps >= self.plan.stop_lap[i].clamp(first, last)
                         }
                     };
@@ -441,7 +456,8 @@ impl PitControl {
                         self.cars[i].entry_lap = Some(c.laps);
                     }
                     if matches!(self.policy, PitCallPolicy::Laps { last, .. } if c.laps > last)
-                        && self.cars[i].entry_lap.is_none() && running
+                        && self.cars[i].entry_lap.is_none()
+                        && running
                     {
                         self.violations.push((tick, i, PitViolation::MissedWindow));
                         self.cars[i].wants_retire = true;
@@ -494,12 +510,13 @@ impl PitControl {
                     };
                     let held_since_zone = paused - car.paused_at_zone;
                     let deadline = car.zone_entered.is_some_and(|z| {
-                        (tick - z).saturating_sub(held_since_zone) as f64 >= STOP_DEADLINE_S * per_s
+                        tick.saturating_sub(z).saturating_sub(held_since_zone) as f64
+                            >= STOP_DEADLINE_S * per_s
                     });
                     if stopped && in_box && service_done && waited && self.lane_clear(i, tick, cars)
                     {
                         self.release(i, tick, c.s, served(class));
-                    } else if car.stopped_outside_ticks as f64 == STOPPED_OUTSIDE_S * per_s {
+                    } else if car.stopped_outside_ticks as f64 >= STOPPED_OUTSIDE_S * per_s {
                         self.violations
                             .push((tick, i, PitViolation::StoppedOutsideBox));
                         self.violations.push((tick, i, PitViolation::StopUnserved));
@@ -524,7 +541,7 @@ impl PitControl {
                         // At most one report per release; `released_tick` stays the release's
                         // own tick (6B Open 2).
                         if !self.cars[i].unsafe_reported
-                            && tick - released <= watch
+                            && tick.saturating_sub(released) <= watch
                             && self.car_alongside(i, cars)
                         {
                             self.cars[i].unsafe_reported = true;
@@ -536,13 +553,15 @@ impl PitControl {
                         car.progress_s = c.s;
                         car.progress_tick = tick;
                         car.paused_at_progress = paused;
-                    } else if (tick - car.progress_tick).saturating_sub(paused - car.paused_at_progress)
+                    } else if tick
+                        .saturating_sub(car.progress_tick)
+                        .saturating_sub(paused - car.paused_at_progress)
                         as f64
                         >= STUCK_S * self.rules.ticks_per_s
                     {
                         car.wants_retire = true;
                     }
-                    let past_road = (c.s - self.def.exit_end_s).rem_euclid(self.length);
+                    let past_road = sim_math::wrap_periodic(c.s - self.def.exit_end_s, self.length);
                     if !self.def.on_road(c.s, self.length)
                         && d_call > CALL_GATE_M
                         && past_road >= DONE_AFTER_ROAD_M
@@ -580,14 +599,7 @@ impl PitControl {
             if j == i || o.retired {
                 return true;
             }
-            let d = {
-                let d = (o.s - box_s).rem_euclid(self.length);
-                if d > 0.5 * self.length {
-                    d - self.length
-                } else {
-                    d
-                }
-            };
+            let d = sim_math::signed_delta_periodic(box_s, o.s, self.length);
             // Only a moving car can be released into; a car standing is waiting and holding for
             // it could deadlock (Amendment 1). The band covers the lane and the bays, and a car
             // already released counts as moving before it rolls (Amendment 2).
@@ -605,8 +617,10 @@ impl PitControl {
                 } else {
                     RELEASE_BEHIND_M
                 };
-                return !(in_band && (o.speed > STOPPED_MPS || rolling_soon)
-                    && d >= -rear && d <= RELEASE_AHEAD_M);
+                return !(in_band
+                    && (o.speed > STOPPED_MPS || rolling_soon)
+                    && d >= -rear
+                    && d <= RELEASE_AHEAD_M);
             }
             if !o.s.is_finite() || !o.t.is_finite() || !o.speed.is_finite() {
                 return false;
@@ -624,33 +638,37 @@ impl PitControl {
             let trend = self.prior_motion.as_ref().and_then(|(stamp, frame)| {
                 let dt = tick.saturating_sub(*stamp) as f64 / self.rules.ticks_per_s;
                 let previous = frame.get(j)?;
-                (dt >= 0.2 && dt <= 0.8 && previous.t.is_finite()).then(|| (o.t-previous.t)/dt)
+                (dt >= 0.2 && dt <= 0.8 && previous.t.is_finite()).then(|| (o.t - previous.t) / dt)
             });
             // Cars outside the pit road other than plausible approaches must
             // not block merely because they are moving on the main circuit.
             let bias = trend.unwrap_or(0.0).clamp(-2.0, 2.0);
-            if o.t < self.def.lane_t - 3.4 && !(bias > 0.45 && o.t > self.def.lane_t-5.0) {
+            if o.t < self.def.lane_t - 3.4 && !(bias > 0.45 && o.t > self.def.lane_t - 5.0) {
                 return true;
             }
             if o.t > self.def.box_t + self.def.bay_half_width + 1.2 {
                 return true;
             }
             let speed = o.speed.max(0.0);
-            let acceleration = self.prior_motion.as_ref().and_then(|(stamp, frame)| {
-                let dt = tick.saturating_sub(*stamp) as f64 / self.rules.ticks_per_s;
-                let previous = frame.get(j)?;
-                (dt >= 0.2 && dt <= 0.8 && previous.speed.is_finite())
-                    .then_some((speed - previous.speed) / dt)
-            }).unwrap_or(0.0);
+            let acceleration = self
+                .prior_motion
+                .as_ref()
+                .and_then(|(stamp, frame)| {
+                    let dt = tick.saturating_sub(*stamp) as f64 / self.rules.ticks_per_s;
+                    let previous = frame.get(j)?;
+                    (dt >= 0.2 && dt <= 0.8 && previous.speed.is_finite())
+                        .then_some((speed - previous.speed) / dt)
+                })
+                .unwrap_or(0.0);
             // Swept envelopes over each 0.15 s interval, expanded for body
             // length/width, acceleration error and launch/steering variation.
             // Preserve a tail gap while ego accelerates after reaching the lane.
             !(0..32).any(|k| {
                 let t = k as f64 * 0.15;
                 let end = t + 0.15;
-                let ego_lo = (0.5 * 1.65 * (t-0.35).max(0.0).powi(2)).min(t*8.5);
-                let ego_hi = (0.5 * 3.1 * end*end).min(end*12.0);
-                let other_lo = d + (speed*t - 0.50*t*t).max(0.0);
+                let ego_lo = (0.5 * 1.65 * (t - 0.35).max(0.0).powi(2)).min(t * 8.5);
+                let ego_hi = (0.5 * 3.1 * end * end).min(end * 12.0);
+                let other_lo = d + (speed * t - 0.50 * t * t).max(0.0);
                 let other_hi = d + if self.accelerating_pit_traffic
                     && self.cars[j].state == PitState::Released
                     && d < 0.0
@@ -665,7 +683,8 @@ impl PitControl {
                     let a = (acceleration + 2.0).clamp(3.1, 6.0);
                     let limit = self.def.limit_mps.max(speed);
                     let accelerating = end.min((limit - speed) / a);
-                    let limited = speed * accelerating + 0.5 * a * accelerating * accelerating
+                    let limited = speed * accelerating
+                        + 0.5 * a * accelerating * accelerating
                         + limit * (end - accelerating);
                     // Preserve every potential overlap already seen by the original sweep.
                     limited.max(speed * end + (0.55 * end * end).min(7.0))
@@ -675,13 +694,19 @@ impl PitControl {
                 let longitudinal = other_hi + 5.8 >= ego_lo && other_lo - 5.8 <= ego_hi;
                 let lane = self.def.lane_t;
                 let bay = cars[i].t;
-                let toward_lane = |clock:f64,duration:f64| bay+(lane-bay)*(clock/duration).clamp(0.0,1.0);
+                let toward_lane = |clock: f64, duration: f64| {
+                    bay + (lane - bay) * (clock / duration).clamp(0.0, 1.0)
+                };
                 let ego_t1 = toward_lane(end, 1.9);
-                let ego_t2 = toward_lane((t-0.35).max(0.0), 3.7);
-                let predicted = o.t + bias*(t+0.075).min(1.2);
-                let uncertainty = if trend.is_some() { 0.45 + 0.27*end } else { 0.7 + 0.30*end };
-                let lateral = predicted+uncertainty+2.15 >= ego_t1.min(ego_t2)
-                    && predicted-uncertainty-2.15 <= ego_t1.max(ego_t2);
+                let ego_t2 = toward_lane((t - 0.35).max(0.0), 3.7);
+                let predicted = o.t + bias * (t + 0.075).min(1.2);
+                let uncertainty = if trend.is_some() {
+                    0.45 + 0.27 * end
+                } else {
+                    0.7 + 0.30 * end
+                };
+                let lateral = predicted + uncertainty + 2.15 >= ego_t1.min(ego_t2)
+                    && predicted - uncertainty - 2.15 <= ego_t1.max(ego_t2);
                 longitudinal && lateral
             })
         })
@@ -693,7 +718,7 @@ impl PitControl {
             if j == i || o.retired {
                 return false;
             }
-            let d = (o.s - me.s).rem_euclid(self.length);
+            let d = sim_math::wrap_periodic(o.s - me.s, self.length);
             let d = d.min(self.length - d);
             d <= UNSAFE_DS_M && (o.t - me.t).abs() <= UNSAFE_DT_M && o.speed > STOPPED_MPS
         })
@@ -702,7 +727,9 @@ impl PitControl {
     /// Sets the lap from which a car is due: a strategist's box call (Phase 6C). The window and
     /// the last call stay as they are.
     pub fn set_stop_lap(&mut self, i: usize, lap: u32) {
-        if self.policy == PitCallPolicy::Legacy { self.plan.stop_lap[i] = lap; }
+        if self.policy == PitCallPolicy::Legacy {
+            self.plan.stop_lap[i] = lap;
+        }
     }
 
     /// The tick a called car first entered the limit zone.
@@ -864,7 +891,11 @@ mod tests {
 
         let mut last = ctl(2, u32::MAX);
         last.set_call_policy(PitCallPolicy::Laps { first: 3, last: 5 });
-        last.update(1000, Some(0), &[car(5, 3301.0, 0.0, 25.0, 0), car(6, 30.0, 0.0, 25.0, 0)]);
+        last.update(
+            1000,
+            Some(0),
+            &[car(5, 3301.0, 0.0, 25.0, 0), car(6, 30.0, 0.0, 25.0, 0)],
+        );
         assert_eq!(last.state(0), PitState::Called);
         assert_eq!(last.state(1), PitState::Dnf);
         assert!(last.wants_retire(1));
@@ -891,7 +922,15 @@ mod tests {
         assert!(!control.call_for_team_strategy(0, 3, 3100.0));
         assert!(control.call_for_team_strategy(0, 3, 3310.0));
         assert!(control.call_for_team_strategy(1, 3, 3330.0));
-        control.update(1000, Some(0), &[car(3, 3310.0, 0.0, 25.0, 0), car(3, 3330.0, 0.0, 25.0, 0), car(3, 3300.0, 0.0, 25.0, 0)]);
+        control.update(
+            1000,
+            Some(0),
+            &[
+                car(3, 3310.0, 0.0, 25.0, 0),
+                car(3, 3330.0, 0.0, 25.0, 0),
+                car(3, 3300.0, 0.0, 25.0, 0),
+            ],
+        );
         assert_eq!(control.state(0), PitState::Called);
         assert_eq!(control.state(1), PitState::Called);
         assert_eq!(control.state(2), PitState::Out);
@@ -958,7 +997,7 @@ mod tests {
         let mut p = ctl(2, 3);
         p.set_swept_release_forecast(true);
         let (s, _) = p.box_of(0);
-        let mut rows = [car(3, s, 20.0, 0.0, 0), car(3, s-30.0, 19.8, 2.0, 0)];
+        let mut rows = [car(3, s, 20.0, 0.0, 0), car(3, s - 30.0, 19.8, 2.0, 0)];
         assert!(p.lane_clear(0, 0, &rows));
         rows[1].t = 15.0;
         rows[1].speed = 15.0;
@@ -967,7 +1006,7 @@ mod tests {
         assert!(p.lane_clear(0, 0, &rows));
         rows[1].t = f64::NAN;
         assert!(!p.lane_clear(0, 0, &rows));
-        rows[1] = car(3, s-15.0, 20.0, 0.0, 0);
+        rows[1] = car(3, s - 15.0, 20.0, 0.0, 0);
         assert!(p.lane_clear(0, 0, &rows));
         p.cars[1].state = PitState::Released;
         p.cars[1].released_tick = Some(0);
@@ -1000,11 +1039,14 @@ mod tests {
     fn fast_lane_release_considers_the_trailing_cars_arrival_time() {
         let mut p = ctl(2, 3);
         let (s, _) = p.box_of(0);
-        let mut others = [car(3, s, 20.0, 0.0, 0), car(3, (s-43.0).rem_euclid(p.length), 15.0, 15.85, 0)];
+        let mut others = [
+            car(3, s, 20.0, 0.0, 0),
+            car(3, (s - 43.0).rem_euclid(p.length), 15.0, 15.85, 0),
+        ];
         assert!(p.lane_clear(0, 0, &others));
         p.set_fast_lane_release_forecast(true);
         assert!(!p.lane_clear(0, 0, &others));
-        others[1].s = (s-78.0).rem_euclid(p.length);
+        others[1].s = (s - 78.0).rem_euclid(p.length);
         assert!(p.lane_clear(0, 0, &others));
     }
 

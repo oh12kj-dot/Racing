@@ -121,7 +121,8 @@ bool FRaceBattlePip::Create(UWorld* World)
 
 void FRaceBattlePip::Update(UWorld* World, const FInput& In)
 {
-	if (!bDisabledByCommandLine && FParse::Param(FCommandLine::Get(), TEXT("SimAppNoPip"))) { bDisabledByCommandLine = true; }
+	// The command line does not change while the process runs: read -SimAppNoPip on the first update only.
+	if (!bCommandLineChecked) { bCommandLineChecked = true; bDisabledByCommandLine = FParse::Param(FCommandLine::Get(), TEXT("SimAppNoPip")); }
 	if (!bEnabled || bDisabledByCommandLine || bCreateFailed || !In.bAllowed || !In.Recording || !In.Shot || !In.Cars || !In.Actors)
 	{
 		Hide();

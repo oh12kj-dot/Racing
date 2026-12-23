@@ -168,7 +168,9 @@ class TestGeneratePipeline(unittest.TestCase):
 
     def test_triangle_budget(self):
         """Not in the Required Tests table by name, but Acceptance Criteria
-        #5 states LOD0 must be 60,000-150,000 triangles — verify it."""
+        #5 bounds the LOD0 triangle count — verify it. The bounds are
+        blender_env.TRIANGLE_BUDGET_MIN/MAX (60,000-250,000; the upper bound
+        was raised from 150,000 on 2026-12-10)."""
         self.assertIsNotNone(self.result.summary)
         tris = self.result.summary["mesh"]["triangles"]
         self.assertGreaterEqual(tris, be.TRIANGLE_BUDGET_MIN)

@@ -69,6 +69,18 @@ namespace
         return static_cast<double>(N&0xffffu)/65535.0;
     }
 
+    // A box on the (Along, Across, up) axes around C: half lengths HL and HW, from height H0 to H1.
+    void RoadDetailBox(FStrip& F,const FVector& C,const FVector& Along,const FVector& Across,double HL,double HW,double H0,double H1)
+    {
+        const FVector A=Along*HL,B=Across*HW;
+        const FVector P[8]={C-A-B+FVector(0,0,H0),C+A-B+FVector(0,0,H0),C+A+B+FVector(0,0,H0),C-A+B+FVector(0,0,H0),
+            C-A-B+FVector(0,0,H1),C+A-B+FVector(0,0,H1),C+A+B+FVector(0,0,H1),C-A+B+FVector(0,0,H1)};
+        F.Quad(P[0],P[1],P[2],P[3],-FVector::UpVector);
+        F.Quad(P[4],P[5],P[6],P[7],FVector::UpVector);
+        F.Quad(P[0],P[1],P[5],P[4],-Across); F.Quad(P[2],P[3],P[7],P[6],Across);
+        F.Quad(P[1],P[2],P[6],P[5],Along); F.Quad(P[3],P[0],P[4],P[7],-Along);
+    }
+
 }
 
 bool RunVenueRoadDetailTest()
@@ -153,16 +165,6 @@ bool SpawnVenueRoadDetail(UWorld* World,const FTrackGeometry& Track,const FVenue
     // flag/light panel and a dark backing, facing oncoming traffic. Presentation only.
     int32 FlagStations=0;
     {
-        auto Box=[](FStrip& F,const FVector& C,const FVector& Along,const FVector& Across,double HL,double HW,double H0,double H1)
-        {
-            const FVector A=Along*HL,B=Across*HW;
-            const FVector P[8]={C-A-B+FVector(0,0,H0),C+A-B+FVector(0,0,H0),C+A+B+FVector(0,0,H0),C-A+B+FVector(0,0,H0),
-                C-A-B+FVector(0,0,H1),C+A-B+FVector(0,0,H1),C+A+B+FVector(0,0,H1),C-A+B+FVector(0,0,H1)};
-            F.Quad(P[0],P[1],P[2],P[3],-FVector::UpVector);
-            F.Quad(P[4],P[5],P[6],P[7],FVector::UpVector);
-            F.Quad(P[0],P[1],P[5],P[4],-Across); F.Quad(P[2],P[3],P[7],P[6],Across);
-            F.Quad(P[1],P[2],P[6],P[5],Along); F.Quad(P[3],P[0],P[4],P[7],-Along);
-        };
         for (double S=330.0; S<Track.Length-120.0; S+=260.0)
         {
             const FTrackStation F=Track.At(S);
@@ -172,11 +174,11 @@ bool SpawnVenueRoadDetail(UWorld* World,const FTrackGeometry& Track,const FVenue
             const FVector C=Track.ToUe(S,T,0.0);
             const FVector Along=(Track.ToUe(S+1,T)-Track.ToUe(S-1,T)).GetSafeNormal2D();
             const FVector Across=(Track.ToUe(S,T+1)-C).GetSafeNormal2D();
-            Box(FlagPole,C,Along,Across,4.5,4.5,0.0,300.0);
+            RoadDetailBox(FlagPole,C,Along,Across,4.5,4.5,0.0,300.0);
             // The panel stands on the track side of the pole (+Across is left, towards the road for t<0).
-            Box(FlagBack,C+Across*7.5,Along,Across,38.0,1.8,190.0,262.0);
-            Box(FlagPanel,C+Across*10.5,Along,Across,32.0,0.9,198.0,254.0);
-            Box(FlagPanel,C+Across*7.5-Along*0.0,Along,Across,3.0,2.6,150.0,190.0);
+            RoadDetailBox(FlagBack,C+Across*7.5,Along,Across,38.0,1.8,190.0,262.0);
+            RoadDetailBox(FlagPanel,C+Across*10.5,Along,Across,32.0,0.9,198.0,254.0);
+            RoadDetailBox(FlagPanel,C+Across*7.5-Along*0.0,Along,Across,3.0,2.6,150.0,190.0);
             ++FlagStations;
         }
     }
@@ -237,16 +239,6 @@ bool SpawnVenueRoadDetail(UWorld* World,const FTrackGeometry& Track,const FVenue
     FStrip PLegs, PSkin, PHair, PShirt[6];
     int32 People=0, PitBoards=0;
     {
-        auto Box=[](FStrip& F,const FVector& C,const FVector& Along,const FVector& Across,double HL,double HW,double H0,double H1)
-        {
-            const FVector A=Along*HL,B=Across*HW;
-            const FVector P[8]={C-A-B+FVector(0,0,H0),C+A-B+FVector(0,0,H0),C+A+B+FVector(0,0,H0),C-A+B+FVector(0,0,H0),
-                C-A-B+FVector(0,0,H1),C+A-B+FVector(0,0,H1),C+A+B+FVector(0,0,H1),C-A+B+FVector(0,0,H1)};
-            F.Quad(P[0],P[1],P[2],P[3],-FVector::UpVector);
-            F.Quad(P[4],P[5],P[6],P[7],FVector::UpVector);
-            F.Quad(P[0],P[1],P[5],P[4],-Across); F.Quad(P[2],P[3],P[7],P[6],Across);
-            F.Quad(P[1],P[2],P[6],P[5],Along); F.Quad(P[3],P[0],P[4],P[7],-Along);
-        };
         // One batched mesh, not 17 full articulated rigs. Tapered sections
         // communicate the silhouette, planted stance and bent arms at race distance.
         auto Person=[&](const FVector& Foot,FVector Face,int32 Shirt,double Scale,uint32 Key)
@@ -342,15 +334,15 @@ bool SpawnVenueRoadDetail(UWorld* World,const FTrackGeometry& Track,const FVenue
                 }
                 // Equipment trolley, recessed front, painted drawer rails and handles.
                 const FVector Cart=Track.ToUe(S+4.17,BoxT+6.15,0.);
-                Box(PLegs,Cart,Along,Inward,54.,32.,8.,96.);
-                Box(Team,Cart,Along,Inward,56.,33.,96.,101.);
+                RoadDetailBox(PLegs,Cart,Along,Inward,54.,32.,8.,96.);
+                RoadDetailBox(Team,Cart,Along,Inward,56.,33.,96.,101.);
                 for(int32 Row=0;Row<4;++Row)
                 {
-                    Box(Team,Cart-Inward*33.,Along,Inward,50.,1.2,13.+20.*Row,31.+20.*Row);
-                    Box(PShirt[3],Cart-Inward*35.,Along,Inward,23.,1.1,27.+20.*Row,29.+20.*Row);
+                    RoadDetailBox(Team,Cart-Inward*33.,Along,Inward,50.,1.2,13.+20.*Row,31.+20.*Row);
+                    RoadDetailBox(PShirt[3],Cart-Inward*35.,Along,Inward,23.,1.1,27.+20.*Row,29.+20.*Row);
                 }
                 for(double X:{-44.,44.}) for(double Y:{-23.,23.})
-                    Box(PHair,Cart+Along*X+Inward*Y,Along,Inward,5.,5.,0.,9.);
+                    RoadDetailBox(PHair,Cart+Along*X+Inward*Y,Along,Inward,5.,5.,0.,9.);
                 // Inset team marks and uninterrupted safety stripe trace the apron,
                 // sampled in track coordinates through the lap seam.
                 auto Paint=[&](FStrip& M,double Start,double End,double T0,double T1)
@@ -369,9 +361,9 @@ bool SpawnVenueRoadDetail(UWorld* World,const FTrackGeometry& Track,const FVenue
                 const FVector Wall=Track.ToUe(S-3.0,T,0.0);
                 const FVector WAlong=(Track.ToUe(S-2,T)-Track.ToUe(S-4,T)).GetSafeNormal2D();
                 const FVector WCross=FVector::CrossProduct(FVector::UpVector,WAlong);
-                Box(PLegs,Wall+WCross*0.0,WAlong,WCross,3.0,60.0,0.0,165.0);
-                Box(PShirt[3],Wall,WAlong,WCross,3.6,52.0,115.0,215.0);
-                Box(PHair,Wall-WAlong*3.9,WAlong,WCross,0.6,36.0,128.0,200.0);
+                RoadDetailBox(PLegs,Wall+WCross*0.0,WAlong,WCross,3.0,60.0,0.0,165.0);
+                RoadDetailBox(PShirt[3],Wall,WAlong,WCross,3.6,52.0,115.0,215.0);
+                RoadDetailBox(PHair,Wall-WAlong*3.9,WAlong,WCross,0.6,36.0,128.0,200.0);
                 VenueDigits(Bay+1,1,0.62,[&](double X0,double X1,double Z0,double Z1) {
                     // Number on the upstream face, readable by cars approaching the box.
                     const FVector Base=Wall-WAlong*4.7;

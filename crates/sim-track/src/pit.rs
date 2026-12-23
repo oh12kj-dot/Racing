@@ -75,10 +75,10 @@ fn smootherstep(u: f64) -> f64 {
 }
 
 impl PitLaneDef {
-    /// Forward distance from `s` to `to`, in `[0, length)`.
+    /// Forward distance from `s` to `to`, in `[0, length)` ([`sim_math::wrap_periodic`]).
     #[inline]
     fn ahead(s: f64, to: f64, length: f64) -> f64 {
-        (to - s).rem_euclid(length)
+        sim_math::wrap_periodic(to - s, length)
     }
 
     /// Length of the whole road, entry start to exit end [m].
@@ -99,14 +99,13 @@ impl PitLaneDef {
 
     /// Whether `s` is under the pit profile's cap (the zone and `cap_lead_m` before it).
     pub fn in_cap_zone(&self, s: f64, length: f64) -> bool {
-        let start = (self.limit_start_s - self.cap_lead_m).rem_euclid(length);
+        let start = sim_math::wrap_periodic(self.limit_start_s - self.cap_lead_m, length);
         Self::ahead(start, s, length) <= Self::ahead(start, self.limit_end_s, length)
     }
 
     /// Where a car at `(s, t)` is against the box at `box_s`.
     pub fn box_class(&self, s: f64, t: f64, box_s: f64, length: f64) -> BoxClass {
-        let ds = (s - box_s).rem_euclid(length);
-        let ds = if ds > 0.5 * length { ds - length } else { ds };
+        let ds = sim_math::signed_delta_periodic(box_s, s, length);
         let dt = t - self.box_t;
         if ds.abs() <= 1.0 && dt.abs() <= 0.75 {
             BoxClass::OnMark
@@ -124,7 +123,7 @@ impl PitLaneDef {
         if self.in_cap_zone(s, length) {
             return Some(self.cap_mps);
         }
-        let start = (self.limit_start_s - self.cap_lead_m).rem_euclid(length);
+        let start = sim_math::wrap_periodic(self.limit_start_s - self.cap_lead_m, length);
         let d = Self::ahead(s, start, length);
         (d <= ENTRY_RAMP_M)
             .then(|| (self.cap_mps * self.cap_mps + 2.0 * self.entry_decel_mps2 * d).sqrt())
@@ -165,11 +164,11 @@ impl PitLaneDef {
 
     /// `s` of box `k`.
     pub fn box_s(&self, k: u32, length: f64) -> f64 {
-        (self.box_first_s + self.box_spacing_m * f64::from(k)).rem_euclid(length)
+        sim_math::wrap_periodic(self.box_first_s + self.box_spacing_m * f64::from(k), length)
     }
 
     fn in_bay_span(&self, s: f64, length: f64) -> bool {
-        let start = (self.box_first_s - self.bay_lead_m).rem_euclid(length);
+        let start = sim_math::wrap_periodic(self.box_first_s - self.bay_lead_m, length);
         let span = self.box_spacing_m * f64::from(self.box_count.saturating_sub(1))
             + 2.0 * self.bay_lead_m;
         Self::ahead(start, s, length) <= span
@@ -203,17 +202,28 @@ impl PitLaneDef {
         Some(left)
     }
 
-    /// Validates the values against a track length.
+    /// Validates the values against a track length: every number finite, the widths, spacing,
+    /// speeds and rate positive, at least one box, the leads non-negative and both roads of
+    /// positive length.
     pub fn is_valid(&self, length: f64) -> bool {
         let finite = [
             self.entry_start_s,
             self.limit_start_s,
             self.limit_end_s,
             self.exit_end_s,
+            self.entry_join_t,
+            self.exit_join_t,
             self.lane_t,
+            self.lane_half_width,
+            self.box_first_s,
+            self.box_spacing_m,
             self.box_t,
+            self.bay_half_width,
+            self.bay_lead_m,
             self.limit_mps,
             self.cap_mps,
+            self.cap_lead_m,
+            self.entry_decel_mps2,
         ]
         .iter()
         .all(|x| x.is_finite());
@@ -224,6 +234,9 @@ impl PitLaneDef {
                 t.is_finite() && t >= self.box_t + self.bay_half_width
             })
             && self.box_spacing_m > 0.0
+            && self.box_count > 0
+            && self.bay_lead_m >= 0.0
+            && self.cap_lead_m >= 0.0
             && self.cap_mps > 0.0
             && self.entry_decel_mps2 > 0.0
             && self.cap_mps <= self.limit_mps
@@ -332,6 +345,31 @@ mod tests {
         assert!(!d.contains(3900.0, 11.0, L));
         assert!(!d.contains(1000.0, 15.0, L));
         assert!(d.box_s(23, L) < 100.0);
+    }
+
+    /// Audit A1-1-10: every number must be finite, a lane needs a box and the leads are not
+    /// negative (a NaN `box_first_s` made every box `Outside`).
+    #[test]
+    fn is_valid_rejects_non_finite_values_no_boxes_and_negative_leads() {
+        assert!(def().is_valid(L));
+        let bad = [
+            PitLaneDef { entry_join_t: f64::NAN, ..def() },
+            PitLaneDef { exit_join_t: f64::INFINITY, ..def() },
+            PitLaneDef { box_first_s: f64::NAN, ..def() },
+            PitLaneDef { bay_lead_m: f64::NAN, ..def() },
+            PitLaneDef { cap_lead_m: f64::NAN, ..def() },
+            PitLaneDef { lane_half_width: f64::INFINITY, ..def() },
+            PitLaneDef { bay_half_width: f64::INFINITY, ..def() },
+            PitLaneDef { box_spacing_m: f64::INFINITY, ..def() },
+            PitLaneDef { entry_decel_mps2: f64::INFINITY, ..def() },
+            PitLaneDef { box_count: 0, ..def() },
+            PitLaneDef { bay_lead_m: -1.0, ..def() },
+            PitLaneDef { cap_lead_m: -1.0, ..def() },
+        ];
+        for (i, d) in bad.iter().enumerate() {
+            assert!(!d.is_valid(L), "case {i} must be invalid: {d:?}");
+        }
+        assert!(PitLaneDef { bay_lead_m: 0.0, cap_lead_m: 0.0, ..def() }.is_valid(L));
     }
 
     #[test]

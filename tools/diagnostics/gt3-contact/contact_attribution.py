@@ -3,7 +3,7 @@ from pathlib import Path
 folder = Path(__file__).parent
 name = sys.argv[1]
 os.environ["RACING_MEASURE_DLL"] = str((folder / name).resolve())
-source = (folder / "compare-candidate.py").read_text().split("def run(")[0]
+source = (folder / "compare-candidate.py").read_text(encoding="utf-8").split("def run(")[0]
 exec(source)
 h = c.c_void_p()
 check(d.sim_race_create_with_setup(*data[:3], c.byref(Setup(2, 2, 1, 1, 20261211, 1, 5)), c.byref(h)))

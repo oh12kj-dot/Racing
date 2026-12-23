@@ -103,6 +103,11 @@ fn snapshot_is_the_exact_delayed_truth_without_the_ego() {
 /// Building the snapshot must not change anything the existing pipeline outputs:
 /// two identical runs (one of which also reads the snapshot every tick) agree
 /// bitwise on every state, input and perception output.
+///
+/// Today `Driver::traffic_snapshot` takes `&self` and the snapshot has no interior
+/// mutability, so the compiler already guarantees this and the test cannot fail. It is kept
+/// as a guard for a future change that adds a cache or other interior mutability behind the
+/// read (audit A3-3c-23).
 #[test]
 fn reading_the_snapshot_does_not_alter_outputs() {
     fn run(read: bool) -> u64 {

@@ -1,5 +1,5 @@
 from pathlib import Path
-exec(Path(__file__).with_name("compare-candidate.py").read_text().split('seconds = int(sys.argv')[0])
+exec(Path(__file__).with_name("compare-candidate.py").read_text(encoding="utf-8").split('seconds = int(sys.argv')[0])
 h = c.c_void_p()
 check(d.sim_race_create_with_setup(*data[:3], c.byref(Setup(2,2,1,1,42,1,5)), c.byref(h)))
 check(d.sim_race_set_venue(h,c.c_char_p(data[3])))
