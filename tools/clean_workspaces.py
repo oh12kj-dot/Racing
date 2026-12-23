@@ -63,9 +63,11 @@ def dir_size(path: Path) -> int:
     return total
 
 
-def git(*args: str, cwd: Path = REPO) -> str:
+def git(*args: str, cwd: Path | None = None) -> str:
+    # Resolve REPO at call time (not as a default argument) so tests can
+    # point the tool at a temporary repository.
     out = subprocess.run(
-        ["git", *args], cwd=str(cwd), capture_output=True, text=True, check=False
+        ["git", *args], cwd=str(cwd or REPO), capture_output=True, text=True, check=False
     )
     return out.stdout
 
@@ -248,8 +250,12 @@ def rmtree_force(path: Path, failures: list[str]) -> None:
 # build/ top-level dirs kept intact by prune-build regardless of age.
 # Set chosen 2026-12-13 for the <=25 GB build budget: retention manifests,
 # the canonical distribution staging, the referenced startfix evidence tree,
-# and Dec-13 QA outputs. Branch-checked-out worktrees are also kept (their
-# branch ref survives removal, but an intact tree avoids disturbing owners).
+# and Dec-13 QA outputs. Every other worktree whose tracked files are clean
+# is removed, with or without a branch (docs/retention.md): the branch ref
+# survives removal and backup_worktree keeps untracked source. Right before
+# removal each worktree is checked again (worktree_removal_blocker): tracked
+# changes, a HEAD that no branch or remote contains, or a change within the
+# grace window keep it.
 KEEP_BUILD_TOPS = {
     "retention-manifests",
     "audit-canonical-qa",
@@ -264,7 +270,14 @@ KEEP_BUILD_TOPS = {
     # (2026-12-15) made every later package ship without commentary, team
     # radio or subtitles, with only a warning at build time.
     "race-speech-generated",
+    # The permanent reflect worktree (tools/ue_build/reflect_to_desktop.ps1).
+    # reflect only writes build/.keep-workspaces.json when that file does not
+    # exist yet, so the pin has to live here; losing it reseeds ue/Content.
+    "release-trunk",
 }
+# Worktrees changed within this window may belong to a running session.
+# Same window as prune-dist's in-flight grace (CHECK_DIST_GRACE_S).
+WT_GRACE_HOURS_DEFAULT = 6.0
 EVIDENCE_EXTS = {".png", ".jpg", ".jpeg", ".txt", ".csv", ".md", ".log"}
 # Untracked worktree files worth backing up: authored source/text only.
 # Generated traces (.csv) and binaries (.exe/.dll/.pak...) are regenerable
@@ -357,6 +370,80 @@ def backup_worktree(wt_path: Path, dest: Path) -> None:
     print(f"  backed up {wt_path.name}: patch={len(patch)}B untracked_copied={copied} skipped={len(skipped)}")
 
 
+def worktree_latest_change(wt_path: Path) -> float:
+    """Newest mtime of the worktree files and of its git admin files.
+
+    The admin files (HEAD, logs/HEAD under .git/worktrees/<name>) move on
+    creation, checkout and commit even when no tracked file differs from
+    HEAD. The index is left out: every git status rewrites it.
+    """
+    latest = measure(wt_path)[1]
+    out = subprocess.run(
+        ["git", "-C", str(wt_path), "rev-parse", "--absolute-git-dir"],
+        capture_output=True, text=True, check=False,
+    )
+    if out.returncode == 0 and out.stdout.strip():
+        admin = Path(out.stdout.strip())
+        for name in ("HEAD", "logs/HEAD", "ORIG_HEAD"):
+            try:
+                latest = max(latest, (admin / name).stat().st_mtime)
+            except OSError:
+                pass
+    return latest
+
+
+def worktree_removal_blocker(wt_path: Path, grace_s: float, now: float | None = None) -> str | None:
+    """Re-check one worktree right before it is removed.
+
+    Returns why it must stay, or None when removal is safe. The plan may be
+    minutes old (sizing and backups are slow) and a parallel session may
+    have started work in the tree since.
+    """
+    if not wt_path.is_dir():
+        return "directory missing (run git worktree prune instead)"
+    status = subprocess.run(
+        ["git", "-C", str(wt_path), "status", "--porcelain", "--untracked-files=no"],
+        capture_output=True, text=True, check=False,
+    )
+    if status.returncode != 0:
+        return f"git status failed ({status.returncode})"
+    if any(ln for ln in status.stdout.splitlines()):
+        return "tracked changes"
+    head = subprocess.run(
+        ["git", "-C", str(wt_path), "rev-parse", "--verify", "-q", "HEAD"],
+        capture_output=True, text=True, check=False,
+    )
+    sha = head.stdout.strip()
+    if head.returncode != 0 or not sha:
+        return "HEAD unreadable"
+    # Removing a worktree drops its HEAD reflog, so a commit that no branch
+    # or remote-tracking ref contains would become unreachable.
+    holders = subprocess.run(
+        ["git", "-C", str(wt_path), "for-each-ref", "--contains", sha,
+         "--format=%(refname)", "refs/heads", "refs/remotes"],
+        capture_output=True, text=True, check=False,
+    )
+    if holders.returncode != 0:
+        return f"cannot check which refs contain HEAD ({holders.returncode})"
+    if not holders.stdout.strip():
+        return f"HEAD {sha[:12]} is on no branch or remote (commits would be lost)"
+    if grace_s > 0:
+        now = time.time() if now is None else now
+        age_s = now - worktree_latest_change(wt_path)
+        if age_s < grace_s:
+            return f"changed {age_s / 3600:.1f}h ago (< {grace_s / 3600:g}h grace)"
+    return None
+
+
+def registered_worktree_paths() -> list[Path]:
+    """Paths of every registered worktree (no status, cheap)."""
+    return [
+        Path(line[len("worktree "):])
+        for line in git("worktree", "list", "--porcelain").splitlines()
+        if line.startswith("worktree ")
+    ]
+
+
 def copy_evidence(top: Path, dest_base: Path) -> int:
     """Copy small evidence files (shots/logs) out of a tree about to be deleted."""
     copied_bytes = 0
@@ -402,6 +489,8 @@ def cmd_prune_build(args) -> int:
         entry["rel_to_build"] = rel.as_posix()
         wt_by_top.setdefault(rel.parts[0], []).append(entry)
 
+    grace_s = args.grace_hours * 3600
+    now = time.time()
     plan = []  # (action, top_path, size, detail)
     for top in sorted(build.iterdir(), key=lambda p: p.name.lower()):
         if not top.is_dir() or top.is_symlink():
@@ -415,6 +504,8 @@ def cmd_prune_build(args) -> int:
         elif top_wts and any(w["tracked_dirty"] for w in top_wts):
             # Uncommitted work in a live branch worktree: never auto-delete.
             plan.append(("KEEP", top, size, f"tracked-dirty worktree {[w.get('branch') for w in top_wts]}"))
+        elif top_wts and grace_s and latest and now - latest < grace_s:
+            plan.append(("KEEP", top, size, f"young worktree (< {args.grace_hours:g}h grace)"))
         elif top_wts:
             # Clean worktree (branch or detached): branch ref survives removal;
             # backup_worktree still preserves untracked source files.
@@ -444,6 +535,27 @@ def cmd_prune_build(args) -> int:
     for action, top, size, detail in plan:
         if action == "KEEP":
             continue
+        # Re-read the worktree list: a session may have added a worktree
+        # under this top since the plan was made.
+        now_wts = [
+            p for p in registered_worktree_paths()
+            if p.resolve() != REPO and p.resolve().is_relative_to(top.resolve())
+        ]
+        planned = {Path(w["path"]).resolve() for w in wt_by_top.get(top.name, [])}
+        new_wts = [p for p in now_wts if p.resolve() not in planned]
+        if new_wts:
+            print(f"  KEEP-RECHECK {top.name}: worktree added since the plan {[str(p) for p in new_wts]}", flush=True)
+            continue
+        if action == "DELETE-WT":
+            blockers = [
+                (w["rel_to_build"], why)
+                for w in wt_by_top.get(top.name, [])
+                if (why := worktree_removal_blocker(Path(w["path"]), grace_s)) is not None
+            ]
+            if blockers:
+                for rel, why in blockers:
+                    print(f"  KEEP-RECHECK {rel}: {why}", flush=True)
+                continue
         print(f"{action} {top} ({size/1e9:.2f} GB)", flush=True)
         if action == "DELETE-WT":
             for w in wt_by_top.get(top.name, []):
@@ -588,13 +700,34 @@ def cmd_prune_dist(args) -> int:
 
 def cmd_prune_worktrees(args) -> int:
     candidates = [w for w in worktrees() if w["class"] == "DELETE-CANDIDATE"]
+    grace_s = args.grace_hours * 3600
+    today = datetime.date.today().isoformat()
+    backups = REPO / "build" / "retention-manifests" / f"wt-backup-{today}"
+    done = 0
+    failed = 0
     for entry in candidates:
+        wt_path = Path(entry["path"])
+        # Same re-check and backup as prune-build: never trust the listing.
+        why = worktree_removal_blocker(wt_path, grace_s)
+        if why is not None:
+            print(f"KEEP {entry['path']}: {why}")
+            continue
         print(("REMOVE " if args.apply else "WOULD-REMOVE ") + entry["path"])
         if args.apply:
-            git("worktree", "remove", "--force", entry["path"])
-    print(f"{'removed' if args.apply else 'would remove'} {len(candidates)} worktrees"
+            backup_worktree(wt_path, backups / wt_path.name)
+            strip_links(wt_path)
+            out = subprocess.run(
+                ["git", "worktree", "remove", "--force", str(wt_path)],
+                cwd=str(REPO), capture_output=True, text=True, check=False,
+            )
+            if out.returncode != 0:
+                print(f"  worktree remove failed ({out.returncode}): {out.stderr.strip()[:200]}", file=sys.stderr)
+                failed += 1
+                continue
+        done += 1
+    print(f"{'removed' if args.apply else 'would remove'} {done}/{len(candidates)} worktrees"
           + ("" if args.apply else " (dry-run; pass --apply)"))
-    return 0
+    return 2 if failed else 0
 
 
 def main() -> int:
@@ -614,6 +747,9 @@ def main() -> int:
     for name, fn in (("prune-worktrees", cmd_prune_worktrees), ("prune-build", cmd_prune_build)):
         p = sub.add_parser(name)
         p.add_argument("--apply", action="store_true", help="actually delete (default: dry-run)")
+        p.add_argument("--grace-hours", type=float, default=WT_GRACE_HOURS_DEFAULT,
+                       help="keep worktrees changed within this many hours "
+                            f"(default {WT_GRACE_HOURS_DEFAULT:g}; 0 disables)")
         p.set_defaults(fn=fn)
     p_check = sub.add_parser("check")
     p_check.add_argument("--with-target", action="store_true", help="also report target/ size")

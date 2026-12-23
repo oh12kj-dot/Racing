@@ -67,7 +67,7 @@ try:
     from build_livery import build_livery_material
     if not wheel_fit:
         result["paint"]=build_livery_material(u)
-    export_wb={n: json.loads((d/f"gt_grid_{n}.summary.json").read_text())["dimensions_m"]["wheelbase"] for n in families} if wheel_fit else {}
+    export_wb={n: json.loads((d/f"gt_grid_{n}.summary.json").read_text(encoding="utf-8"))["dimensions_m"]["wheelbase"] for n in families} if wheel_fit else {}
     if wheel_fit:
         assert all(2.4<x<3.0 for x in export_wb.values())
         result["source_wheelbases"]=export_wb

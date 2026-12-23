@@ -144,10 +144,19 @@ centripetal Catmull-Rom は **円弧を厳密には再現しない**。
 | バンク | T7 に -0.100 rad（左旋回なので外側 = 右が持ち上がる） |
 | コース幅 | 12.0〜16.0 m |
 | セクター | 3 |
-| ファイルサイズ | 79.6 KB |
+| ファイルサイズ | 76.9 KB（76 850 B、2026-12-21 実測。以前の記載は 79.6 KB） |
 
 コーナー半径は**設計値ではなく `Track::frame_at(s).curvature` の実測の中央値**で
 検証している。継ぎ目の 1 サンプル分のスパイクに引きずられないため。
+
+### 同じディレクトリの他のファイル（2026-12-21 追記）
+
+| ファイル | 中身 | 作り方・読む側 |
+|---|---|---|
+| `aoyama_ring.frames.json` | `track.json` から作った幾何フレームの表（`s`・位置・横・法線・幅・曲率）。約 14.8 MB | 生成物。`cargo run --release -p sim-track --example track_frames -- assets/tracks/aoyama_ring.track.json assets/tracks/aoyama_ring.frames.json`（`crates/sim-track/examples/track_frames.rs`）。UE の路面メッシュ（`RaceSpectatorGameMode.cpp` → `TrackMesh.cpp`）が読む。sim は読まない。`track.json` や sim-track の幾何を変えたら作り直すこと |
+| `aoyama_ring.cameras.json` | コース脇の長玉カメラの位置（`s`・`t`・高さ・焦点距離） | 生成物。`tools/tracks/make_cameras.py`（`frames.json` から）。UE が読む |
+| `aoyama_ring.pit.json` | ピットレーン（本コースの `(s, t)` で表す）。契約は [docs/phase-6b-pits.md](../../docs/phase-6b-pits.md) §2 | 生成スクリプトはリポジトリに無い（直接編集する）。ピットの無い World をビット不変に保つため `track.json` と分けてある。sim-ffi・sim-session・テストが読む |
+| `aoyama_ring.venue.json` | 会場の壁・バリアなど（`schema_version` 1） | 生成スクリプトはリポジトリに無い（直接編集する）。sim-ffi・sim-session・sim-core のテストが読む |
 
 ## 新しいトラックを追加する手順
 

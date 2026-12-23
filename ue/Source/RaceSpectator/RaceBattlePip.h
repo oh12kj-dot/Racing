@@ -61,7 +61,7 @@ private:
 	bool Create(UWorld* World);
 
 	TWeakObjectPtr<ASceneCapture2D> Capture;
-	bool bEnabled = true, bDisabledByCommandLine = false, bCreateFailed = false;
+	bool bEnabled = true, bDisabledByCommandLine = false, bCommandLineChecked = false, bCreateFailed = false;
 	EMode LastMode = EMode::None;
 	int32 LastCar = INDEX_NONE;
 	int64 LastFrame = INDEX_NONE;

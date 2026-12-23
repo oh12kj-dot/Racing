@@ -28,7 +28,8 @@ impl<'a> TrackGround<'a> {
         Self::with_condition(track, surfaces, SurfaceCondition::Dry)
     }
 
-    /// Use an explicit surface condition for contact queries. The regular World still uses dry.
+    /// Use an explicit surface condition for contact queries. The World passes its own
+    /// `surface_condition` here (dry unless the World was built with another condition).
     pub fn with_condition(track: &'a Track, surfaces: Option<&'a VenueSurfaces>, condition: SurfaceCondition) -> Self {
         TrackGround {
             track,

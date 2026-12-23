@@ -149,7 +149,7 @@ impl VenueSpec {
                 )
                 .chain(std::iter::once(end_s))
             {
-                let f = track.ground_frame_at(s.rem_euclid(track.length()));
+                let f = track.ground_frame_at(sim_math::wrap_periodic(s, track.length()));
                 let white_line = if sign > 0.0 {
                     f.width_left
                 } else {

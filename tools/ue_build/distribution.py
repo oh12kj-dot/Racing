@@ -129,6 +129,19 @@ def content(m, ue):
     require_paths([ue/"Content"/p for p in cooked_targets(m)], "editor asset preflight (run build_dist)")
 
 
+# Accepted English speech bank sizes (FRaceAudio clips). Keep in step with
+# the same list in package_app.ps1 (the "Voice bank must contain" check).
+# 78 = the bank before immersion idea 7; 166 = quiet-spell cue, extra
+# wordings and car callouts; 1136 = December 2026 variations; 1200 = 1136
+# plus the opening deck; 1306 = callouts split into car-number and surname
+# pieces; 1328 = surname pool balanced to four per nation; 1676 = 1328 plus
+# radio variety; 1928 = 1676 plus incident, composed, wrap-up and hot calls;
+# 1936 = 1928 plus the on-screen battle line; 2292 = 1936 plus the
+# common-gaps cues; 2780 = 2292 plus driver backstories; 3000 = the bank the
+# current render_race_speech.py writes (its --count).
+SPEECH_BANK_SIZES = (78, 166, 1136, 1200, 1306, 1328, 1676, 1928, 1936, 2292, 2780, 3000)
+
+
 def package(m, archive, unrealpak):
     game = archive / "RaceSpectator"
     require_paths([archive/"RaceSpectator.exe",game/"Binaries/Win64/sim_ffi.dll"],"packaged executables")
@@ -142,14 +155,14 @@ def package(m, archive, unrealpak):
     # The English speech bank (commentary, team radio, subtitle timings) is
     # generated outside the git tree and staged by package_app.ps1. A missing
     # or partial bank ships a silently speechless build, so the packaged
-    # archive itself must carry a complete, bilingual bank. The accepted
-    # sizes mirror package_app.ps1 (78/166/1136/1200/1306/1328/1676/1928/1936/2292/2780 FRaceAudio clips).
+    # archive itself must carry a complete, bilingual bank.
     audio = game / "SimAssets" / "Audio"
     speech_manifest = audio / "speech-manifest.json"
     require_paths([speech_manifest], "packaged English speech bank")
     speech = json.loads(speech_manifest.read_text(encoding="utf8"))
-    if len(speech) not in (78, 166, 1136, 1200, 1306, 1328, 1676, 1928, 1936, 2292, 2780, 3000):
-        raise RuntimeError(f"packaged speech bank has {len(speech)} clips, expected 78, 166, 1136, 1200, 1306, 1328, 1676, 1928, 1936, 2292, 2780 or 3000")
+    if len(speech) not in SPEECH_BANK_SIZES:
+        raise RuntimeError(f"packaged speech bank has {len(speech)} clips, expected "
+                           + ", ".join(map(str, SPEECH_BANK_SIZES[:-1])) + f" or {SPEECH_BANK_SIZES[-1]}")
     require_paths([audio / str(entry["file"]) for entry in speech], "packaged speech bank clips")
     for entry in speech:
         lines = entry.get("lines") or []

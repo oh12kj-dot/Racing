@@ -480,11 +480,7 @@ impl BlueFlagAuthority {
     }
 
     fn signed(&self, from: f64, to: f64) -> f64 {
-        let mut d = (to - from).rem_euclid(self.length);
-        if d > self.length / 2.0 {
-            d -= self.length;
-        }
-        d
+        sim_math::signed_delta_periodic(from, to, self.length)
     }
 
     fn validate(
@@ -620,17 +616,17 @@ impl BlueFlagAuthority {
             if !ready(y) {
                 continue;
             }
-            let ry = (cars[y].s - self.sf).rem_euclid(self.length);
+            let ry = sim_math::wrap_periodic(cars[y].s - self.sf, self.length);
             let mut best: Option<(usize, f64, i64)> = None;
             for p in 0..n {
                 if p == y || !ready(p) {
                     continue;
                 }
-                let gap = (cars[y].s - cars[p].s).rem_euclid(self.length);
+                let gap = sim_math::wrap_periodic(cars[y].s - cars[p].s, self.length);
                 if gap <= 0.0 || gap > self.config.approach_m {
                     continue;
                 }
-                let rp = (cars[p].s - self.sf).rem_euclid(self.length);
+                let rp = sim_math::wrap_periodic(cars[p].s - self.sf, self.length);
                 let k = i64::from(cars[p].confirmed_laps) - i64::from(cars[y].confirmed_laps)
                     + i64::from(rp > ry);
                 if k < 1 || completed[p * n + y].is_some_and(|old| k <= old) {

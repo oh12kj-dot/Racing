@@ -1,0 +1,105 @@
+path,status,read_ranges,note
+crates/sim-core/tests/pb2_scratch/mod.rs,読了,1-6,
+crates/sim-core/tests/pb2_scratch/runner.rs,読了,1-330;330-800;800-1250;1250-1700;1700-2150;2150-2560;2560-3000;3000-3450;3450-3900;3900-4300;4300-4600,環境変数の診断観測器が約40個。製品配線(sim-session lib.rs 1153-1520)と照合
+crates/sim-core/tests/pb2_scratch/identity.rs,読了,1-273,registered_hash_mismatches は未使用。FILE_HASHES に削除済みファイル3件
+crates/sim-core/tests/pb2_scratch/metrics.rs,読了,1-450;450-900;900-1312,単体テスト22件あり
+crates/sim-core/tests/pb2_acceptance.rs,読了,1-400;400-800;800-1250;1250-1790;1785-1904,ignore 40件(すべて理由あり)。常時回るのは stage_c_real_rows_fail_beyond_the_real_rates と取り込みモジュールの単体テストだけ
+crates/sim-core/tests/blue_flag_stage_c/mod.rs,読了,1-6,
+crates/sim-core/tests/blue_flag_stage_c/wiring.rs,読了,1-91,session lib.rs:328-395 の StageCWiring と同一(panic処理のみ違う)
+crates/sim-core/tests/blue_flag_stage_c/identity.rs,読了,1-386,varied_models の写し。hash照合関数は未使用
+crates/sim-core/tests/blue_flag_stage_c/runner.rs,読了,1-420;420-1014,呼び出し元なし(死にコード)
+crates/sim-core/tests/blue_flag_b2/mod.rs,読了,1-7,
+crates/sim-core/tests/blue_flag_b2/wiring.rs,読了,1-115,
+crates/sim-core/tests/blue_flag_b2/baseline.rs,読了,1-223,fold_trace/trace_text/PipedFnv（全ダイジェストの土台）
+crates/sim-core/tests/blue_flag_b2/spec.rs,読了,1-359,FIXTURES(v1)は未使用。型だけ v13 が使う
+crates/sim-core/tests/blue_flag_b2/spec_v13.rs,読了,1-200;200-564,fixture 11 のダイジェストは 10 回以上再凍結
+crates/sim-core/tests/blue_flag_b2_fixtures_v13.rs,読了,1-330;330-800;800-1400;1400-2024,fixture_08 のみ ignore(理由あり、4回失敗)。Obb/sat_depth/finite_car/limit_clearance は写し
+crates/sim-core/tests/phase5_incidents/mod.rs,読了,1-400;400-782,単体テスト5件(pb2_acceptance と phase5_p5b_fixtures の2バイナリで重複実行)
+crates/sim-core/tests/phase5_p5b/spec.rs,読了,1-330;330-516,
+crates/sim-core/tests/phase5_p5b_fixtures.rs,読了,1-140;140-860;860-1400;1400-1780;1780-2247,9件ignore(理由あり)。常時は2件(幾何と paced lap の前提)だけ
+crates/sim-core/tests/phase6a/spec.rs,読了,1-224,run1 後に書き直したと明記（基準変更は文書化）
+crates/sim-core/tests/phase6a_fixtures.rs,読了,1-120;120-480;480-884,6件ignore(理由あり)。純関数テスト4件のみ常時
+crates/sim-core/tests/phase6a_calibration.rs,読了,1-413,計測器(assertなし、ignore理由あり)。Lap/mean/slope は phase6a_fixtures と重複
+crates/sim-core/tests/phase6b/mod.rs,読了,1-369,PitWiring/StrategyWiring/race_rules の試験側写し。Episodes は runner の CarEpisodes と同じ算法
+crates/sim-core/tests/phase6b_units.rs,読了,1-395,ignoreなし9件。基準は厳しめ（ビット比較など）
+crates/sim-core/tests/phase6b_fixtures.rs,読了,1-260;260-688,11件ignore(理由あり)。diag_small_race は small_race の写し
+crates/sim-core/tests/phase6b_procedure.rs,読了,1-400;400-778,9件ignore(理由「preregistered fixture」のみ)。par_map でスレッド12固定
+crates/sim-core/tests/phase6c_fixtures.rs,読了,1-238,3件ignore(理由「preregistered fixture」)。duel は corner mistakes を切った非既定構成
+crates/sim-core/tests/venue_pit.rs,読了,1-145,常時2件。ビット比較で厳しい
+crates/sim-core/tests/rejoin_fixtures.rs,読了,1-304,常時4件。Obb/contact は写し
+crates/sim-core/tests/rejoin_fix_fixtures.rs,読了,1-500;500-1000;1000-1480;1480-1638,17件ignore(理由あり)。f_edge は前提不成立で return(合格扱い)。side_any は常に -1
+crates/sim-core/tests/predictive_safety/spec.rs,読了,1-108,
+crates/sim-core/tests/predictive_safety_fixture.rs,読了,1-160;160-433,1件ignore(理由あり)。Obb/axis_gap/finite_car は写し
+crates/sim-core/tests/grid_spawn.rs,読了,1-470;440-900;900-1400;1390-1666,常時5件+ignore2件。週次CIの唯一の24台走行ゲートは後流オフ・旧ライン・旧グリッド
+crates/sim-core/tests/perf_budget.rs,読了,1-300;300-427,メモリ計測は powershell 依存(Linux CIでは欠測の可能性)
+crates/sim-core/tests/pl_scan.rs,読了,1-33,#[ignore="scratch"] assert なし
+crates/sim-core/tests/spectator_gt3.rs,読了,1-51,
+crates/sim-core/tests/contact_consequence.rs,読了,1-67,
+crates/sim-core/tests/setup_apex_end.rs,読了,1-80,72 行 #[ignore] 理由なし
+crates/sim-core/tests/overturned_runoff.rs,読了,1-110,
+crates/sim-core/tests/wet_track_fixtures.rs,読了,1-116,
+crates/sim-core/tests/classification_equivalence.rs,読了,1-136,
+crates/sim-core/tests/blue_flag_traffic_snapshot.rs,読了,1-138,
+crates/sim-core/tests/s3_lines.rs,読了,1-148,
+crates/sim-core/tests/divider_recovery.rs,読了,1-163,
+crates/sim-core/tests/phase5_variants.rs,読了,1-172,
+crates/sim-core/tests/venue_fast_runoff.rs,読了,1-178,
+crates/sim-core/tests/venue_wheel_surfaces.rs,読了,1-178,
+crates/sim-core/tests/venue_wall_force_probe.rs,読了,1-216,
+crates/sim-core/tests/venue_wall_runtime.rs,読了,1-262,
+crates/sim-core/tests/consumables_world.rs,読了,1-248,
+crates/sim-core/tests/grip_belief_world.rs,読了,1-320,
+crates/sim-core/tests/green_preparation_fixture.rs,読了,1-281,
+crates/sim-core/tests/task4_4_inactivity.rs,読了,1-260,
+crates/sim-core/tests/task4_5_grid_widen.rs,読了,1-245,
+crates/sim-core/tests/task4_6_aero_wake_s02.rs,読了,1-360;360-708,
+crates/sim-core/tests/race_start.rs,読了,1-337,
+crates/sim-core/tests/core.rs,読了,1-330;330-648,
+crates/sim-core/tests/world_ai.rs,読了,1-400;400-800;800-1200;1200-1600;1600-1970,
+crates/sim-core/tests/overtaking_follow.rs,読了,1-234,計測専用 #[ignore] 理由あり
+crates/sim-core/tests/controller_high_speed_stability.rs,読了,1-400;400-768,
+crates/sim-core/tests/bake_lines.rs,読了,1-471,ソースを書き換える焼き込み道具（BAKE_WRITE=1 時のみ）
+crates/sim-core/tests/bake_dive_limits.rs,読了,1-297,同上
+crates/sim-core/tests/blue_flag_transport.rs,読了,1-419,
+crates/sim-core/tests/task4_7_s08.rs,読了,1-330;330-700;700-1100;1100-1530;1530-1961,
+crates/sim-core/tests/overtaking_placed.rs,読了,1-300;300-760;760-1250;1250-1700;1700-2270;2180-2500;2500-2990,1700-2270 は 1 行 120 字で切って表示（長い format 行の末尾は未表示）
+crates/sim-session/examples/line_t.rs,読了,1-11,
+crates/sim-session/examples/lane_s0.rs,読了,1-20,
+crates/sim-session/examples/bank_speed.rs,読了,1-26,
+crates/sim-session/examples/tickrate.rs,読了,1-29,
+crates/sim-session/examples/variety.rs,読了,1-32,
+crates/sim-session/examples/lane_dbg.rs,読了,1-40,
+crates/sim-session/examples/passes.rs,読了,1-40,
+crates/sim-session/examples/track_err.rs,読了,1-45,
+crates/sim-session/examples/battle_diag.rs,読了,1-57,
+crates/sim-session/examples/gt3_consumables.rs,読了,1-58,
+crates/sim-session/examples/wet_field.rs,読了,1-59,
+crates/sim-session/examples/p3_diag.rs,読了,1-68,
+crates/sim-session/examples/ride_diag.rs,読了,1-71,
+crates/sim-session/examples/straight_diag.rs,読了,1-79,
+crates/sim-session/examples/road_launch_pace.rs,読了,1-86,
+crates/sim-session/examples/road_clean_pace.rs,読了,1-91,
+crates/sim-session/examples/incident_eval.rs,読了,1-147,
+crates/sim-session/examples/gt3_drive_audit.rs,読了,1-151,
+crates/sim-session/examples/drive_stage_check.rs,読了,1-166,
+crates/sim-session/examples/diag_lap1_contacts.rs,読了,1-196,
+crates/sim-session/examples/drive_review.rs,読了,1-316,
+crates/sim-session/examples/gt3_closed_loop.rs,読了,1-430,
+crates/sim-session/examples/archive/README.md,読了,1-7,
+crates/sim-session/examples/archive/README.txt,読了,1-3,
+crates/sim-session/examples/archive/start_phase.rs,読了,1-13,Cargo は archive/ をビルドしない
+crates/sim-session/examples/archive/seed_var.rs,読了,1-16,Cargo は archive/ をビルドしない
+crates/sim-session/examples/archive/scan_dnf.rs,読了,1-43,Cargo は archive/ をビルドしない
+crates/sim-session/examples/archive/start_d1.rs,読了,1-52,Cargo は archive/ をビルドしない
+crates/sim-session/examples/archive/wobble_diag.rs,読了,1-58,Cargo は archive/ をビルドしない
+crates/sim-session/examples/archive/start_rel.rs,読了,1-63,Cargo は archive/ をビルドしない
+crates/sim-session/examples/archive/queue_trace.rs,読了,1-64,Cargo は archive/ をビルドしない
+crates/sim-session/examples/archive/queue_scan.rs,読了,1-66,Cargo は archive/ をビルドしない
+crates/sim-session/examples/archive/start_diag.rs,読了,1-66,Cargo は archive/ をビルドしない
+crates/sim-session/examples/archive/start_probe.rs,読了,1-71,Cargo は archive/ をビルドしない
+crates/sim-session/examples/archive/queue_probe.rs,読了,1-73,Cargo は archive/ をビルドしない
+crates/sim-session/examples/archive/diag_lap1_p3.rs,読了,1-251,Cargo は archive/ をビルドしない
+crates/sim-session/examples/archive/diag_lap1_p3grid.rs,読了,1-363,Cargo は archive/ をビルドしない
+crates/sim-session/examples/archive/battle_attr.rs,読了,1-409,Cargo は archive/ をビルドしない
+crates/sim-session/examples/archive/stopped_car.rs,読了,1-744,Cargo は archive/ をビルドしない
+crates/sim-session/examples/archive/start_eval.rs,読了,1-80;80-364,80-364 は diag_lap1_p3grid.rs との diff（差は 5 行）で同一を確認し p3grid 側を通読

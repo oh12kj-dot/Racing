@@ -723,13 +723,12 @@ fn t_line_14_reference_keeps_white_margin() {
 }
 
 // ------------------------------------------------------------------------------------
-// TASK-2-6（Architect 裁定 (b′)）— 基準ラインの目的関数に速度重みを入れる
-// ------------------------------------------------------------------------------------
-
-// ------------------------------------------------------------------------------------
 // 性能（参考値・環境依存なので緩め）
 // ------------------------------------------------------------------------------------
+// Wall-clock budget (audit A1-1-04): kept out of the default run, where parallel load and slow
+// machines make it flaky. Run with `cargo test --release -- --ignored`.
 #[test]
+#[ignore = "wall-clock budget; run alone with --ignored"]
 fn perf_build_and_accessors() {
     let tr = track();
     let p = params();
@@ -1055,22 +1054,6 @@ fn t_line_28_speed_profile_sanity() {
         "T3 new v_cap {new_v_t3:.3} > old point-mass v_cap {old_v_t3:.3}"
     );
 }
-
-// =================================================================================================
-// TASK-2-30 — K-7 基準線の曲率不連続と SpeedProfile 整合性の同定（§2.1/§2.2・sim-line 側の純関数評価）
-// 契約: `TODO.md`「## TASK-2-30」。プロダクションコード（crates/**/src/**）差分ゼロ。
-// H-2-30: s∈[3280,3360] の内側に a_lat_req(s) > a_lat_max(s) の連続区間が存在する。
-//
-// §2.0-(1) 点検（本テストが読む量はすべて同一フレーム＝真値の関数評価。走行ログは混ぜない）:
-//   - kappa_traj/t_ref/kappa_track/v_plan/a_lat_req/a_lat_max は全て s の純関数として同一の
-//     Trajectory/Track/SpeedProfile/PerformanceEnvelope インスタンスから読む。知覚値は登場しない。
-//
-// 注記: 契約 §2.3（実走行との突き合わせ）は `run_task229_cell` に依存するが、それは
-// sim-core クレートのテスト専用関数であり、sim-line はsim-coreに依存しない
-// （依存方向は sim-core → sim-line。ARCHITECTURE.md/lib.rs の規約）。そのため §2.3 は
-// crates/sim-core/tests/world_ai.rs 側に `t_core_ai_diag_task230_speed_match` として
-// 別途実装する（本ファイルの diag は §2.1/§2.2 のみ）。
-// =================================================================================================
 
 /// 電子速度リミッターを持つ市販車は、プラン上限 `v_max` が設定値で頭打ちになること。
 /// 設定なしのクローンは空力終端速度まで戻ること（設計契約の受け入れ基準 (a) のプラン側）。

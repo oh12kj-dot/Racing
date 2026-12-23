@@ -220,7 +220,7 @@ fn t_perf_tick_budget_24_cars() {
                 "T-PERF-9-1 sim-race phase: N/A - build_grid is a one-time setup cost, not part of step_sim_tick"
             );
             eprintln!(
-                "T-PERF-9-1 budget: PLAN.md Phase 0.5 = 4.0 ms/tick (this gate, avoidance=true — the heavier default-off-but-tested path); TODO.md internal target = 3.5 ms/tick (informational only)"
+                "T-PERF-9-1 budget: PLAN.md Phase 0.5 = 4.0 ms/tick (this gate, avoidance=true — the heavier path, the product default); TODO.md internal target = 3.5 ms/tick (informational only)"
             );
             assert!(
                 t_med <= 4.0,
@@ -304,13 +304,25 @@ fn t_perf_racing_line_generate_practical_at_24_car_scale() {
     );
 }
 
-/// 現在のプロセスの Working Set（実メモリ使用量）を MB 単位で取得する。
+/// 現在のプロセスの実メモリ使用量を MB 単位で取得する。
 ///
 /// 新規クレート依存を追加せず・`unsafe` も使わない制約下での素朴な実装:
-/// `powershell (Get-Process -Id <pid>).WorkingSet64` を子プロセスとして呼ぶ。
-/// PowerShell が使えない環境（このプロジェクトは Windows 前提だが、念のため）では
-/// `None` を返し、呼び出し側はその区間を欠測として正直に報告する。
+/// Linux（CI の ubuntu ランナー）では `/proc/self/status` の `VmRSS` を読み、
+/// それ以外では `powershell (Get-Process -Id <pid>).WorkingSet64` を子プロセスとして呼ぶ
+/// （Windows）。どちらも使えない環境では `None` を返し、呼び出し側はその区間を欠測として
+/// 正直に報告する。
 fn sample_memory_mb(pid: u32) -> Option<f64> {
+    if let Ok(status) = std::fs::read_to_string("/proc/self/status") {
+        let kb: f64 = status
+            .lines()
+            .find_map(|l| l.strip_prefix("VmRSS:"))?
+            .trim()
+            .trim_end_matches("kB")
+            .trim()
+            .parse()
+            .ok()?;
+        return Some(kb / 1024.0);
+    }
     let output = std::process::Command::new("powershell")
         .args([
             "-NoProfile",
@@ -339,16 +351,17 @@ fn sample_memory_mb(pid: u32) -> Option<f64> {
 /// **測定できたこと / できなかったことを正直に書く**: NaN/Inf チェックは全 tick・
 /// 全車の `position` / `velocity` / `angular_velocity` / `orientation`（クォータニオン
 /// 4 成分）に対して行う（サンプリングではなく悉皆）。メモリは
-/// [`sample_memory_mb`] （PowerShell 経由の Working Set 取得）で 10,000 tick ごとに
-/// サンプルする。PowerShell が使えない環境では欠測として `N/A` を報告し、その場合は
-/// NaN ゼロの確認のみで判定する。
+/// [`sample_memory_mb`] （Linux は `/proc/self/status` の VmRSS、Windows は PowerShell 経由の
+/// Working Set）で 10,000 tick ごとにサンプルする。どちらも使えない環境では欠測として
+/// `N/A` を報告し、その場合は NaN ゼロの確認のみで判定する（WARNING を出す）。
 #[test]
 #[ignore = "Phase 3 long-run ゲート（60 分・216,000 tick）。TASK-3-9 完了確認時・Phase 3 出荷前に必ず実行"]
 fn t_race_60min_no_nan_bounded_memory() {
     const TICKS: u64 = 216_000; // 60 min * 60 Hz
     const SAMPLE_EVERY: u64 = 10_000;
 
-    // Q2 裁定 7: 既定が無効になったので明示する（本試験は回避有効での 60 分安定性を測る）。
+    // 本試験は回避有効での 60 分安定性を測る（回避は今は既定で有効。Q2 裁定 7 で既定が
+    // 無効だった時期に明示したまま残している）。
     let mut world = build_race_world(0xB2, 7, true);
     let pid = std::process::id();
 
@@ -419,8 +432,8 @@ fn t_race_60min_no_nan_bounded_memory() {
         );
     } else {
         eprintln!(
-            "T-PERF-9-3: メモリ計測が {} 点しか取得できなかったため、増加傾向の判定はスキップした \
-             （NaN ゼロの確認のみで判定。PowerShell 経由の Working Set 取得に失敗した可能性がある）。",
+            "WARNING T-PERF-9-3: メモリ計測が {} 点しか取得できなかったため、増加傾向の判定はスキップした \
+             （NaN ゼロの確認のみで判定。/proc/self/status も PowerShell も使えなかった可能性がある）。",
             valid.len()
         );
     }
