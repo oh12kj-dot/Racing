@@ -2,6 +2,7 @@
 //! No access to other drivers' selected trajectories or unobserved future positions.
 use super::*;
 use crate::traffic_gate::projected_half_extents;
+use sim_math::DetMath;
 
 #[derive(Clone, Copy)]
 struct Sample {
@@ -122,7 +123,7 @@ impl History {
         let tr = obs.track;
         let s0 = tr.wrap_s(own.s);
         let road_heading = own.heading_error + obs.trajectory.heading_offset_at(s0);
-        let ego_lat = v * (road_heading - own.sideslip).sin();
+        let ego_lat = v * (road_heading - own.sideslip).dsin();
         let (own_l, own_w) = projected_half_extents(obs.ego_half_length, obs.ego_half_width, road_heading);
         let (other_l, other_w) = projected_half_extents(car.half_length, car.half_width, car.yaw_rel);
         if side.abs() < own_w + other_w { return false; }
@@ -165,7 +166,7 @@ impl History {
                 let aim = ref_t + next_offset + keep_y_error;
                 own_lo = own_lo.min(held).min(aim);
                 own_hi = own_hi.max(held).max(aim);
-                let yaw = obs.trajectory.heading_offset_at(at) + path.dt1(tr, at).atan();
+                let yaw = obs.trajectory.heading_offset_at(at) + path.dt1(tr, at).datan();
                 let foot = projected_half_extents(obs.ego_half_length, obs.ego_half_width, yaw);
                 wl = wl.max(foot.1);
                 ll = ll.max(foot.0);
@@ -177,12 +178,12 @@ impl History {
                 own_lo - yaw_reserve < right || own_hi + yaw_reserve > left
             }) { hard = false; break; }
             let measured_t = car.t + car.t_dot * dt;
-            let yaw_t = car.t + car.s_dot * car.yaw_rel.sin() * dt;
+            let yaw_t = car.t + car.s_dot * car.yaw_rel.dsin() * dt;
             /* Verify occupied physical path, not the extra lateral steering
              * buffer used when CHOOSING a side-clearance manoeuvre. That
              * independent 0.60 m protection and every actuator cap remain. */
             let side_margin = wl + other_w + IN_PATH_MARGIN_M
-                + dt * rates_disagreement + (car.t_dot.abs() + v * road_heading.sin().abs()) * step;
+                + dt * rates_disagreement + (car.t_dot.abs() + v * road_heading.dsin().abs()) * step;
             let long_margin = lower_gap(car.ds, v, car.s_dot, gap_rate, front_brake, drive, dt)
                 - ll - other_l - SIDE_CLEARANCE_M
                 - step * ((v - car.s_dot).abs() + (front_brake + drive) * dt);
@@ -197,7 +198,7 @@ impl History {
                     let near = it.ds + travel(it.s_dot.max(0.), -front_brake, dt) - end_late;
                     let far = it.ds + travel(it.s_dot.max(0.), drive, dt) - behind.min(end_early);
                     let y0 = it.t + it.t_dot * dt;
-                    let y1 = it.t + it.s_dot * it.yaw_rel.sin() * dt;
+                    let y1 = it.t + it.s_dot * it.yaw_rel.dsin() * dt;
                     let reserve = SIDE_CLEARANCE_M + 0.25;
                     near <= ll + pl + reserve && far >= -ll - pl - reserve
                         && y0.min(y1) <= own_hi + wl + pw + reserve

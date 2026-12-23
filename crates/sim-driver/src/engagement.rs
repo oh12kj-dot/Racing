@@ -1558,8 +1558,8 @@ impl EngagementMachine {
         let (el, ew) = projected_half_extents(env.ego_half_length, env.ego_half_width, yaw);
         let (pl, pw) = projected_half_extents(peer.half_length, peer.half_width, peer.yaw_rel);
         let groundspeed_yaw = yaw - i.perceived.sideslip;
-        let xrate = peer.s_dot - i.perceived.speed * groundspeed_yaw.cos();
-        let yrate = peer.t_dot - i.perceived.speed * groundspeed_yaw.sin();
+        let xrate = peer.s_dot - i.perceived.speed * groundspeed_yaw.dcos();
+        let yrate = peer.t_dot - i.perceived.speed * groundspeed_yaw.dsin();
         // The observation is delayed. Check to the actual next command and
         // one driver's response beyond it, not merely to the nominal age.
         let act_at = (age as f64 + 1.0) * SIM_DT;
@@ -1578,7 +1578,7 @@ impl EngagementMachine {
         }
         self.loss_now = false;
         // M3b: the ego's speed along the track tangent, as the view gives the others' `s_dot`.
-        self.ego_sdot = i.perceived.speed.max(0.0) * i.perceived.heading_error.cos();
+        self.ego_sdot = i.perceived.speed.max(0.0) * i.perceived.heading_error.dcos();
         if i.suppressed {
             self.decision = "suppressed";
             if i.attack

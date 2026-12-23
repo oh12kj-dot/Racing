@@ -477,7 +477,7 @@ struct CrawlEscape { s:f64,t:f64,m:f64,c3:f64,c4:f64,c5:f64 }
 impl CrawlEscape {
     fn from(ctx:&HazardContext<'_>,steady:&PerceivedSelf,s:f64,psi:f64,end:f64)->Self {
         let d=end-steady.t;
-        let m=5.*(1.-ctx.track.frame_at(s).curvature*steady.t)*psi.tan();
+        let m=5.*(1.-ctx.track.frame_at(s).curvature*steady.t)*psi.dtan();
         Self{s,t:steady.t,m,c3:10.*d-6.*m,c4:-15.*d+8.*m,c5:6.*d-3.*m}
     }
     fn position(self,x:f64)->(f64,f64) {
@@ -491,8 +491,8 @@ impl CrawlEscape {
         let (at,ad)=self.position(x+0.10);
         let k=track.frame_at(s).curvature;
         let ka=track.frame_at(track.wrap_s(s+0.1)).curvature;
-        let psi=slope.atan2(1.-t*k);
-        let next=ad.atan2(1.-at*ka);
+        let psi=slope.datan2(1.-t*k);
+        let next=ad.datan2(1.-at*ka);
         (t,psi,(k+(next-psi)*10.)/(1.-t*k).max(0.65))
     }
     fn reserve(self,ctx:&HazardContext<'_>,view:&TrafficView,x:f64,end:f64,steering:&EyeSteer)->f64 {
@@ -512,7 +512,7 @@ impl CrawlEscape {
             let Some(slot)=peers.get_mut(count) else {return -1.;};
             let os=ctx.track.wrap_s(view.ego_s()+other.ds);
             let at=ctx.track.frame_at(os);
-            let (sin,cos)=other.yaw_rel.sin_cos();
+            let (sin,cos)=other.yaw_rel.dsin_cos();
             *slot=Some(Peer{
                 o:at.position+at.lateral*other.t,
                 h:at.tangent*cos+at.lateral*sin,w:at.lateral*cos-at.tangent*sin,
@@ -534,7 +534,7 @@ impl CrawlEscape {
             r=r.min((t-lo).min(hi-t)-0.22);
             if r<=0. {return r;}
             let f=ctx.track.frame_at(s);
-            let (sin,cos)=psi.sin_cos();
+            let (sin,cos)=psi.dsin_cos();
             let h=f.tangent*cos+f.lateral*sin;
             let w=f.lateral*cos-f.tangent*sin;
             let p=f.position+f.lateral*t;

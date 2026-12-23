@@ -12,6 +12,7 @@ use crate::predictive::PredictCtx;
 use crate::traffic_gate::projected_half_extents;
 use crate::traffic_view::TrafficView;
 use crate::SIM_DT;
+use sim_math::DetMath;
 use sim_line::PerformanceEnvelope;
 use sim_vehicle::VehicleParams;
 
@@ -138,7 +139,7 @@ pub(crate) fn prefer_ribbon(
             let frame = track.frame_at(st);
             let y = obs.trajectory.t_at(st) + ribbon.dt(track, st);
             let k = ribbon.kappa_path(track, obs.trajectory, st);
-            let yaw = obs.trajectory.heading_offset_at(st) + ribbon.dt1(track, st).atan();
+            let yaw = obs.trajectory.heading_offset_at(st) + ribbon.dt1(track, st).datan();
             let (l, w) = projected_half_extents(obs.ego_half_length, obs.ego_half_width, yaw);
             let (right, left) = obs.corridor.white_bounds(st);
             let pad = (w - obs.ego_half_width).max(0.) + reserve;
@@ -152,7 +153,7 @@ pub(crate) fn prefer_ribbon(
                 let (cl, cw) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
                 let (lo, hi) = peer_bounds(c.ds, c.s_dot, t, s, peer_power);
                 let p = c.t + c.t_dot * t;
-                let q = c.t + c.s_dot * c.yaw_rel.sin() * t;
+                let q = c.t + c.s_dot * c.yaw_rel.dsin() * t;
                 if crosses(
                     lo,
                     hi,
