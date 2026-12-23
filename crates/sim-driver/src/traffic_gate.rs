@@ -38,10 +38,10 @@
 //! the maneuver), so at the worst relative speed (about 100 m/s) it moves under 2 m
 //! between samples, well under the smallest conflict window.
 
-use sim_math::DetMath;
 use crate::lateral::{GeometryCtx, LateralPath};
 use crate::snapshot::{SnapshotIssue, TrafficSnapshot};
 use crate::SIM_DT;
+use sim_math::DetMath;
 
 /// Longitudinal (relative) acceleration allowance of the uncertainty box [m/s^2]
 /// (Amendment 3, item 2: symmetric with the lateral allowance).

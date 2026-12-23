@@ -12,8 +12,8 @@ use crate::predictive::PredictCtx;
 use crate::traffic_gate::projected_half_extents;
 use crate::traffic_view::TrafficView;
 use crate::SIM_DT;
-use sim_math::DetMath;
 use sim_line::PerformanceEnvelope;
+use sim_math::DetMath;
 use sim_vehicle::VehicleParams;
 
 /// Bound the peer from the common Formula class specification, not the ego's

@@ -66,9 +66,9 @@ jobs:
           "$RUNNER_TEMP/cpp/athlete_kinematics_test"
           g++ -O2 -std=c++17 -o "$RUNNER_TEMP/cpp/crew_motion_test" tools/diagnostics/crew_motion_test.cpp
           "$RUNNER_TEMP/cpp/crew_motion_test"
-      # 凍結クレート（sim-vehicle、sim-driver）は整形の対象外。
-      - name: Format check (crates that are not frozen)
-        run: cargo fmt -p sim-core -p sim-ffi -p sim-line -p sim-math -p sim-race -p sim-session -p sim-track -p sim-wasm -- --check
+      # 凍結クレートの sim-vehicle は整形の対象外。
+      - name: Format check (all crates but sim-vehicle)
+        run: cargo fmt -p sim-core -p sim-ffi -p sim-line -p sim-driver -p sim-math -p sim-race -p sim-session -p sim-track -p sim-wasm -- --check
       # sim-driver/src の直接呼び出し 18 件は 2026-12-23 に凍結を解いて DetMath へ
       # 置き換えた（残り 0 件）。sim-driver もこの検査で見る。
       # sim-driver と、それに依存しないパッケージは --all-targets で全部を見る。
