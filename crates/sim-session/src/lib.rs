@@ -172,6 +172,11 @@ pub const PACE_BIAS_SAVE: f64 = -0.10;
 /// A retired car on the track is recovered (withdrawn) this long after it stopped [ticks]
 /// (`docs/stopped-car-on-track.md` 4.2: 120 s).
 pub const RECOVERY_TICKS: u64 = 7200;
+/// A running car without 0.5 m of progress for this long is retired by race control [ticks]
+/// (120 s, audit A3-3ab-01). The one value of the product and of the test runner
+/// (`pb2_scratch/runner.rs`). It must not fire before the gravel law's own end (about 71 s):
+/// at 60 s it retired two cars tangled in a gravel trap without a Beached record.
+pub const PRODUCT_RETIRE_STALL_TICKS: u64 = 7200;
 /// A retired car below this speed has stopped; from then on it is held [m/s].
 const STOPPED_MPS: f64 = 0.5;
 /// A retired hazard car that has not stopped this long after its retirement is withdrawn at
@@ -229,8 +234,7 @@ pub const GRID_LINE_CROSSINGS: u32 = 1;
 /// [`UNLIMITED_LAPS`]). When the leader completes `total_laps` the race control goes to
 /// `Finished`: every car keeps running (none is held), blue flags and the pass observation stop.
 ///
-/// `retire_stall_ticks` is 7200 (120 s), matching the runner since 2026-11-21
-/// (audit A3-3ab-01; KJ adopted the runner's value for the product on 2026-12-23).
+/// `retire_stall_ticks` is [`PRODUCT_RETIRE_STALL_TICKS`], which the runner uses too.
 fn race_config(total_laps: u32) -> RaceConfig {
     RaceConfig {
         sim_dt: sim_core::SIM_DT,
@@ -241,7 +245,7 @@ fn race_config(total_laps: u32) -> RaceConfig {
         } else {
             total_laps + GRID_LINE_CROSSINGS
         },
-        retire_stall_ticks: 7200,
+        retire_stall_ticks: PRODUCT_RETIRE_STALL_TICKS,
         retire_stall_ds: 0.5,
     }
 }

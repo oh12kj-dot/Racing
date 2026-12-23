@@ -108,7 +108,7 @@ fn race_config() -> RaceConfig {
         // window and beaches at the latest at the end of its second 30 s Crawl (about 71 s). At
         // 60 s the fallback retired two cars tangled in a gravel trap first, which froze them
         // without a Beached record (run a2c, race 6 none, cars 20 and 21: stage C section).
-        retire_stall_ticks: 7200,
+        retire_stall_ticks: sim_session::PRODUCT_RETIRE_STALL_TICKS,
         retire_stall_ds: 0.5,
     }
 }
