@@ -14,7 +14,10 @@
 #include "BroadcastReplay.h"
 #include "TrackMesh.h"
 #include "VenueScene.h"
+#include "VenueMotion.h"
 #include "VenueFacilities.h"
+#include "VenueScreens.h"
+#include "CineCameraSettings.h"
 #include "GT3Effects.h"
 #include "RaceWetVisuals.h"
 #include "RaceDust.h"
@@ -151,6 +154,22 @@ private:
 	void BindKeys();
 	void CreateHud();
 	void UpdateHud();
+	int32 FillTower(int64 FrameIdx, FHudModel& M) const;
+	void UpdateVenueScreens(double PictureSeconds);
+	// The time before the race (RaceSpectatorGameModeGrid.cpp): -25 s up to 0 while the recording's first frame is
+	// shown; 0 at every other time.
+	double GridShow = 0.0;
+	int32 GridShot = INDEX_NONE;
+	bool bGridOpening = false;
+	float GridLensFocal = 0.f;
+	FCameraFocusSettings GridLensFocus;
+	static double GridShowLength() { return 25.0; }
+	bool WantsGridShow() const;
+	void BeginGridShow();
+	double AdvanceGridShow(double DeltaSeconds);
+	void EndGridShow();
+	void OpenRacePicture();
+	void UpdateGridCamera();
     FPitComparison PitComparison;
     FPitComparison::FView PitCompareView;
     int64 LastPitCompareKey=-1;
@@ -447,6 +466,8 @@ private:
 	FTrackGeometry Track;
 	FVenueScene VenueScene;
 	FVenueFacilities VenueFacilities;
+	VenueMotion::FDriver VenueWind;
+	FVenueScreens VenueScreens;
 	FString VenueOverview;
     bool bRoadPhotoIsolate = false;
 

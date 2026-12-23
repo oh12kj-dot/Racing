@@ -10,6 +10,7 @@
 #include "Misc/CommandLine.h"
 #include "VenueTracksideSites.h"
 #include "VenueSponsors.h"
+#include "VenueGround.h"
 #include "Misc/Parse.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
@@ -360,12 +361,13 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
 
     UMaterialInterface* TrackFinish = FParse::Param(FCommandLine::Get(),TEXT("SimAppNoAoyamaSurface"))
         ? nullptr : LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/Aoyama/M_AoyamaSurface.M_AoyamaSurface"));
+    UMaterialInterface* GravelFinish = TrackFinish ? VenueGround::Gravel() : nullptr;
     // World-space weathered concrete/painted cladding for barriers, rails and
     // hoardings that previously used the flat master material.
     UMaterialInterface* Structure = FParse::Param(FCommandLine::Get(),TEXT("SimAppNoAoyamaStructure"))
         ? nullptr : LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/Aoyama/M_AoyamaStructure.M_AoyamaStructure"));
-    UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP aoyama_surface textured=%d texture_lookups=2 no_geometry_change=1"),
-        TrackFinish ? 1 : 0);
+    UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP aoyama_surface textured=%d varied_gravel=%d texture_lookups=2 no_geometry_change=1"),
+        TrackFinish ? 1 : 0, GravelFinish ? 1 : 0);
 
 	// Hide the Phase 0.5 slice: its road and rails are engine Plane / Cube static mesh actors.
 	int32 Hidden = 0;
@@ -766,7 +768,7 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
             const int32 DetailFinish = I==GravelDust || I==GravelDarker ? 4
                 : (I==KerbRubber || I==KerbScuff || I==AsphaltPatina || I==DrainConcrete ? 0 : -1);
             const bool bTextured = TrackFinish && DetailFinish>=0;
-            auto* Finish = MakeMaterial(Detail,bTextured ? TrackFinish : Master,EdgeColors[I],I==DrainIron ? 0.54f : 0.94f);
+            auto* Finish = MakeMaterial(Detail,bTextured ? (DetailFinish==4 && GravelFinish ? GravelFinish : TrackFinish) : Master,EdgeColors[I],I==DrainIron ? 0.54f : 0.94f);
             if(bTextured)
                 Finish->SetScalarParameterValue(TEXT("SurfaceKind"),static_cast<float>(DetailFinish));
             Detail->SetMaterial(I,Finish);
@@ -778,8 +780,8 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
     {
         const FRoadEdgeCounts& C=EdgeArt.Counts;
         const FString Report=FString::Printf(
-            TEXT("areas=%d\nchannels=%d\ngrates=%d\nkerb_marks=%d\ngravel_patches=%d\nasphalt_patches=%d\ntriangles=%d\nexcursions=%d\n"),
-            C.Areas,C.Channels,C.Grates,C.Marks,C.Gravel,C.Patina,PatchTriangles,C.Excursions);
+            TEXT("areas=%d\nchannels=%d\ngrates=%d\nkerb_marks=%d\ngravel_patches=%d\nasphalt_patches=%d\ntriangles=%d\nexcursions=%d\nscattered=%d\n"),
+            C.Areas,C.Channels,C.Grates,C.Marks,C.Gravel,C.Patina,PatchTriangles,C.Excursions,C.Scattered);
         FFileHelper::SaveStringToFile(Report,*EdgeArtFile);
     }
     const FLinearColor BarrierColors[BarrierPartCount] = {
@@ -839,7 +841,7 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
         const bool bWetPaving = bWet && (B.Strip == &Road || B.Strip == &PavedRunoff || B.Strip == &PitAsphalt);
         const bool bWetKerb = bWet && (B.Strip == &KerbRed || B.Strip == &KerbWhite);
         // Small variations in the water film are applied in the material, not by a reflective overlay.
-        auto* Finish = MakeMaterial(Mesh,bTextured ? TrackFinish : (bStructure ? Structure : Master),
+        auto* Finish = MakeMaterial(Mesh,bTextured ? (B.Finish==4 && GravelFinish ? GravelFinish : TrackFinish) : (bStructure ? Structure : Master),
             bWetPaving ? B.Color * .81f : bWetKerb ? B.Color * .91f : B.Color,
             bWetPaving ? .48f : bWetKerb ? .45f : B.Rough);
         if(bTextured)
