@@ -1779,7 +1779,7 @@ impl Driver {
                         perceived.heading_error
                             + obs.trajectory.heading_offset_at(obs.track.wrap_s(perceived.s)),
                     );
-                    v * psi.sin()
+                    v * psi.dsin()
                 };
                 let crossing: Option<f64> = None;
                 let _ = ego_t_dot;
@@ -2089,7 +2089,7 @@ impl Driver {
             if let Some(lead) = interaction.lead {
                 if let Some(car) = view.car(lead.id, obs.track) {
                     let yaw = perceived.heading_error + obs.trajectory.heading_offset_at(s_p);
-                    let lateral = perceived.speed * (yaw - perceived.sideslip).sin();
+                    let lateral = perceived.speed * (yaw - perceived.sideslip).dsin();
                     let side = car.t - perceived.t;
                     let width = obs.ego_half_width + car.half_width;
                     let decel = self.lead_model.decel(lead.id);
