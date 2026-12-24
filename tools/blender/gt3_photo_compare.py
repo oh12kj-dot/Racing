@@ -23,7 +23,8 @@ import gt3_photo_views as views  # noqa: E402
 # Depth plane used only to turn pixels into centimetres.
 PLANE = {"ridge_side": (1, 90.0), "ridge_front": (0, 150.0), "ridge_a00": (0, -150.0),
          "flare_side": (1, 90.0), "flare_front": (0, 125.0), "flare_x03": (0, -150.0),
-         "crest_side": (1, 90.0), "crest_front": (0, 125.0), "crest_rear": (0, -150.0)}
+         "crest_side": (1, 90.0), "crest_front": (0, 125.0), "crest_rear": (0, -150.0),
+         "mesa_wd01034": (1, 90.0), "mesa_wd010821": (0, 125.0), "mesa_wdrear": (0, -150.0)}
 
 
 # Silhouette windows: traced lines joined in order, then the pixels that close
@@ -45,14 +46,24 @@ AREA = {
                     "outline.tail_low"], [(1693, 830), (127, 830)], (127, 490, 1500, 830)),
     "crest_front": (["outline.roof", "outline.fender"], [(939, 838)], (939, 284, 1760, 838)),
     "crest_rear": (["outline.roof", "outline.haunch"], [(894, 941), (894, 458)], (894, 458, 1403, 941)),
+    # the driver stands before the nose and the wing above the lid; "@" keeps the columns named
+    "mesa_wd01034": (["outline.bonnet_top", "outline.roof", "outline.tail"],
+                     [(1356, 800), (483, 800)], (490, 560, 1110, 800)),
+    "mesa_wd010821": (["outline.roof_f@808-1400", "outline.fender@1200-1400"],
+                      [(1325, 487), (808, 487)], (808, 60, 1325, 470)),
+    "mesa_wdrear": (["outline.roof_r@1632-2700", "outline.haunch@2300-2700"],
+                    [(2640, 1200), (1632, 1200)], (1632, 420, 2640, 1200)),
 }
 # Rows left out of the overlap: mirrors and the rear haunch behind them.
-SKIP = {"flare_front": (1070, 1552), "crest_front": (405, 530), "crest_rear": (458, 590)}
+SKIP = {"flare_front": (1070, 1552), "crest_front": (405, 530), "crest_rear": (458, 590), "mesa_wd010821": (118, 235)}
+# Points of the front outline with the car's own rear wing behind them: the mask has no edge there.
+WING_BEHIND = {("mesa_wd010821", "outline.roof_f"): (118, 200)}
 # Share of the reference dimension (Ridge 502 x 204 cm, Flare 461.9 x 205 cm) allowed by
 # MEASURE-GT3 section 7: median, maximum.
 LIMIT = {"ridge_side": (2.51, 5.02), "ridge_front": (1.02, 2.04), "ridge_a00": (1.02, 2.04),
          "flare_side": (2.31, 4.62), "flare_front": (1.02, 2.05), "flare_x03": (1.02, 2.05),
-         "crest_side": (2.37, 4.75), "crest_front": (1.02, 2.05), "crest_rear": (1.02, 2.05)}
+         "crest_side": (2.37, 4.75), "crest_front": (1.02, 2.05), "crest_rear": (1.02, 2.05),
+         "mesa_wd01034": (2.47, 4.94), "mesa_wd010821": (1.02, 2.05), "mesa_wdrear": (1.02, 2.05)}
 
 
 def overlap(folder, groups, source):
@@ -60,7 +71,9 @@ def overlap(folder, groups, source):
     points = []
     for name in names:
         name, _, step = name.partition(":")
-        points += groups[source, name][::int(step or 1)]
+        name, _, columns = name.partition("@")
+        first, last = map(float, columns.split("-")) if columns else (-1e9, 1e9)
+        points += [p for p in groups[source, name] if first <= p[0] <= last][::int(step or 1)]
     mask = np.asarray(Image.open(Path(folder) / f"{source}_mask.png").getchannel("A")) > 127
     photo = Image.new("1", mask.shape[::-1])
     ImageDraw.Draw(photo).polygon(points + closing, fill=1)
@@ -106,6 +119,8 @@ def compare(folder, lines, cameras):
             field[source] = (distance_transform_edt(mask) - distance_transform_edt(~mask),
                              pixels_per_cm(camera[source], source))
         signed, scale = field[source]
+        first, last = WING_BEHIND.get((source, line), (0, 0))
+        points = [p for p in points if not first < p[1] < last]
         gaps = [float(signed[int(round(v)), int(round(u))]) / scale for u, v in points]
         result.append((source, line, points, gaps))
     return result, {s: overlap(folder, groups, s) for s in field if s in AREA}

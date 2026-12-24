@@ -20,7 +20,7 @@ from build_gt3_composite import CARBON_SLOTS  # noqa: E402
 
 # Level trailing edges measured on photographs of the real cars, millimetres
 # above the road (measurements/<family>/notes.md).
-LEVEL_EXIT = {"ridge": 264, "flare": 279, "crest": 346}
+LEVEL_EXIT = {"ridge": 264, "flare": 279, "crest": 346, "mesa": 327}
 
 
 def check_profile(family):
