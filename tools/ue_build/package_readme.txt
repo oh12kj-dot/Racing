@@ -7,6 +7,7 @@ Race Spectator — 観戦のしかた
   最初の約 10 秒は準備（先読み）です。終わるときは Esc。
 
   別のレースを見るとき（ショートカットのリンク先の末尾に付けるか、コマンドラインで）:
+    RaceSpectator.exe -SimAppRoad -SimAppLaps=8   Road Sport: 8 laps, one required tyre stop on laps 3-5
     RaceSpectator.exe -SimAppSeed=1812594826      レースの種（省略すると起動のたびに別のレース。同じ種なら同じレース）
     RaceSpectator.exe -SimAppLaps=10              周回数（1〜50）。付けるとメニューを出さずにすぐ始まる
     RaceSpectator.exe -SimAppNoVenueWalls          会場（壁・退避路・景色）の無いコースだけで走らせる（検証用。メニューは出ない）

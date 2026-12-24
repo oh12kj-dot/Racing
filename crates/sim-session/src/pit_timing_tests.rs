@@ -192,6 +192,32 @@ fn road_session(seed: u64) -> RaceSession {
 }
 
 #[test]
+fn road_eight_laps_requires_a_tyre_stop_and_the_ninth_raw_crossing() {
+    let cfg = Pb2Config {
+        // A stale five-lap no-stop setting cannot override the selected distance.
+        pit_call_policy: PitCallPolicy::Disabled,
+        ..Pb2Config::app_road_laps(8)
+    };
+    let s = RaceSession::new_with_config(
+        include_str!("../../../assets/tracks/aoyama_ring.track.json"),
+        "",
+        include_str!("../../../assets/tracks/aoyama_ring.pit.json"),
+        42,
+        StrategyArm::None, // Same arm as the Road Sport menu/ABI request.
+        &cfg,
+    )
+    .unwrap();
+    assert_eq!(s.results.distance, 9);
+    assert_eq!(s.results.mandatory, Some((3, 5)));
+    assert_eq!(s.pit.call_policy, PitCallPolicy::Laps { first: 3, last: 5 });
+    assert!(s.pit.team_strategy.is_some());
+    assert_eq!(
+        s.pit.fit_temp_c,
+        sim_core::ConsumablesConfig::road_summer().start_tyre_temp_c
+    );
+}
+
+#[test]
 fn road_seats_repeat_without_pace_handicaps() {
     let assigned = |seed| {
         let session = road_session(seed);

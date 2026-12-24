@@ -22,15 +22,18 @@
 - 第3段（K・Q、cue 180〜189 と 159 の追加3文、文36、音声は作成済み）: 2台の争いを落ち着いた・普通・熱いで話し分け（`FIntensity`、`-SimAppNoIntensity`）、レース前の映像の間に実況が最大2本話す（`DispatchGridTalk`、`-SimAppNoGridTalk`）。仮の音の5周4本は合格、8周・決定性・自己テストは未実施（`notes.md`）。cue は 190 まで使い、`FHeardMemory::MaxCues` は 192。
 - 第1〜3段の音声は作成済み（3428 本、`C:/AI/tools/chatterbox/bank-3428-mx`、cue 178・179 は作らない）。放送8本の検査は 8/8 だが、5周 seed 1812594824 の話す時間が 0.346 で下限 0.35 を下回る。同じ周に入った2台をオーバーカットと言う誤りは `17f59de8` で修正し、2本で確認した。パッケージは作成済み（`build/release-trunk` の `package_Shipping_f92a7174…`）。次は、0.346 を受け入れるかの KJ の返事を待ち、よければ master 統合とデスクトップ版への反映（push はしない）。第4段は「KJ に聞くこと」の答えを待つ。
 
-## Civic Type R・DB11 AMR・MC20 外装再構築（2026-12-24、`2497b5d9`、デスクトップ版へ反映済み）
+## 市販車13台の外装（2026-12-25 見直し、ブランチ `art/road-cayman-r8-gtr`、`aae7a270` でデスクトップ版へ反映済み、push はしていない）
 
-- ブランチ `art/road-cayman-r8-gtr`。下の ZR1・Camaro・GR86 と同じ方法（`tools/road_sculpt/{civic,db11,mc20}.py` → `RoadSculpt{Civic,Db11,Mc20}.inl`）。写真は Wikimedia Commons で、作者・ライセンス・校正は `docs/car-references/measurements/{civic,db11,mc20}/`。旧外装コード、`RoadDb11Glasshouse.h`・`RoadDb11Door.h`・`RoadDb11Mc20Sill.h`、専用の監査ツール2本（`tools/audit_db11_{door,glasshouse}.py`）は削除。表示のみの変更で Rust・当たり判定は無変更（`cargo test` 未実行）。これで市販車13台すべての外装を実車写真に合わせて作り直した。
-- 表示外形（cm、車軸中点が原点、+X 前。当たり判定の位置合わせに使う値）: Civic x −228.7〜230.9・半幅 93.7・高さ 139.7、DB11 x −233.1〜242.3・半幅 96.2・高さ 128.4、MC20 x −227.1〜243.3・半幅 97.8・高さ 122.3。正式な寸法判定は未実施。
-- Shipping ビルド成功。ガレージ（全周・近接）、制動灯（左右同じ）、運転席、レース画面、他の10台の見回しを撮影で確認。撮影は `target/c3*`、比較画像は `target/final_{civic,db11,mc20}.jpg`、実行環境は `target/qa-package`（いずれも Git 管理外）。
-- 残る粗さ: 運転席から見た窓柱の縁の小さな波打ち（Civic・DB11。内張りの法線をならしても変わらず、原因未特定）、3台とも正面・真後ろでタイヤが車体の外に少し見える、Civic の前ランプと前開口部は実車より単純、DB11 のボンネットの折れ目は実車より弱い、MC20 のエンジンは簡略な形。Civic の運転席からハンドルが見えないのは以前の配布版 `2f278404` から同じ。未確認: 起動時間、レース画面での Civic の近接。
-- 2026-12-24 08:30 にユーザーの指示で、監査 §6 の修正・会場その2 と一緒に master と `dist/RaceSpectator`（`2497b5d9-dirty`。dirty はビルドが `DefaultEngine.ini` に書き足す `SecurityToken` の行だけ）へ反映。配布版でガレージ3台とレース起動を確認（`target/dist4.jpg`）、場内アナウンスの音声は 225 個。直前の版は `dist/RaceSpectator-rollback-2f278404-20261224-083050`。
-- GitHub の master は 2026-12-24 に `0f4627b3` へ push 済み。CI は削除した `audit_db11_glasshouse.py` を呼んで停止した（run 51466168260）。代わりに、展開後の件数・添字・外形寸法を見る `tools/check_road_sculpt.py` を CI に入れた。`audit_mc20_near_arch.py` は旧外装の表 `McSide` を見ているので、合格しても新しい外装の確認にはならない。
-- ZR1・Camaro・GR86 の写真は bringatrailer.com から取得したが、同サイトは自動取得を拒否している。今後は使わない。
+- 13台すべて `tools/road_sculpt/<car>.py` が形、`export.py <car>` が書き出し、`RoadSculpt<Car>.inl` が圧縮した結果（生成物なので手で直さない）、`RoadSculpt.h` が展開。写真の作者・ライセンス・校正は `docs/car-references/measurements/<car>/`。表示だけの変更で、Rust・当たり判定は無変更。
+- 2026-12-24〜25 の見直し: 開口部の壁と縁の陰影を細かい面で作り直し、窓柱の内張り、床と車体の境目、切れ目の交点、ロゴ・灯火・小物を13台で写真と突き合わせた。スタジオ撮影では影の設定を細かくする（`StudioShadows()`、レースの値には影響しない）。
+- 表示外形（cm、車軸の中点が原点、+X 前、半幅はミラー込み）は `tools/check_road_sculpt.py` の表が正本。CI で、展開後の件数・添字・外形寸法を見る。Supra の書き出しが壊れていたのに検査が合格していたことがあり、検査は書き出しと独立した公称寸法も見るようにした。
+- 直すときの手順: 写真と比べて差を全部書き出す → まとめて直す → 全車を書き出す（約13分）→ `check_road_sculpt.py` → ビルド → 撮影。撮影・比較・検査の補助スクリプトと実行環境 `target/qa-package` は Git 管理外。
+- ユーザーの指摘（13台すべてで確かめる）: パネルがつぎはぎに見える、ロゴ・前面部品が浮く・埋まる・欠ける、灯火の開口部の縁に厚みがなく紙の穴に見える、縁が鋭すぎて箱に見える（R8）、灯火の左右不揃い（制動時と非制動時の両方）、HDR でのスクリーンショットの白飛び、細部の部品、不要なへこみ・波打ち。
+- 残る粗さ: Supra の後端が約5〜7 cm 短い、M2 が約3 cm 広い、GT-R の大きい尾灯が約6%小さい・ルーバーが簡略、MC20 のエンジンが簡略、Camaro のホイールが計算上の輪距より 1.6〜2.2 cm 内側、遠くから見ると細い切れ目が途切れる。DB11・MC20 の公称寸法と GR86・ZR1 の高さの出典はリポジトリの文書にたどれていない。正式な寸法判定（DESIGN-CONTRACT の採点）は未実施。
+- 反映（2026-12-25 01:48、ユーザーの指示）: 実況の第1〜3段が入った master `f9c80765` に統合し、音声バンクは 3428 本。配布版でガレージ5台（Supra・Mustang・718・GT-R・ZR1）とレースの起動を確認。直前の版は `dist/RaceSpectator-rollback-f9c80765-20261225-014735`。`cargo test` は未実行（このブランチは Rust を変えていない）。
+- 起動時の停止: 718 のガレージで一度だけ「GameThread timed out waiting for RenderThread」（120秒）で終了した（2026-12-23 20:37 にも同じ記録。CPU 約97% のとき）。原因は未特定。2026-12-25 の版では 718 を7回起動して再現しなかった。
+- `RoadBodyFinish.h` は起動時に塗装パネルの継ぎ目を閉じる（`-SimAppRoadMeshDump=<dir>` でメッシュを出力）。`RaceScreenshot.h` は F12 で `ピクチャ\RaceSpectator` に SDR の PNG を保存する。
+- bringatrailer.com は自動取得を拒否しているので使わない。`audit_mc20_near_arch.py` は旧外装の表を見ているので、合格しても新しい外装の確認にはならない。
 
 ## 監査 §6 の修正（2026-12-24、下書き PR、master・デスクトップ版（`2497b5d9`）へ反映済み、GitHub の master は未反映）
 
@@ -38,29 +41,6 @@
 - 56 レースで変わったのは gt3_8 の種 1 だけ（sim-driver の DetMath 化。完走・追い抜き・ゴール時刻は同じ）。見た目が変わるのは `-SimAppSunPath` を付けたときだけ。
 - 完了（2026-12-24）: 会場その2・市販車 3 台と一緒に master へ統合し、デスクトップ版（`2497b5d9`）へ反映した。配布版の確認は、計算の結果が先頭 12,000 tick でテスト済みの版と一致、自己テスト 4 本合格、画像差は撮影の揺らぎの範囲（場内アナウンスの音は聞いていない）。下書き PR #83 は閉じた。壊れた診断スクリプト 4 本は消したまま（KJ の決定）。`docs/simapp-options.md` の抜けと説明の書き忘れは CI で検査する。残りは GameMode の分割だけで、PR #76 が master に入った後に行う。
 - パッケージの素材は `build/release-trunk/ue/Content` を使う（本体の `ue/Content` は GT3 車体など 839 個が古い）。パッケージ作成は `DefaultEngine.ini` に `SecurityToken` を書き足すので、コミットしない。
-
-## Corvette ZR1・Camaro ZL1 1LE・GR86 外装再構築（2026-12-23、`2f278404`、デスクトップ版へ反映済み）
-
-- ブランチ `art/road-cayman-r8-gtr`。実車写真で校正した外形を `tools/road_sculpt/`（`<car>.py` が形、`export.py <car>` が書き出し）で作り、`RoadSculpt<Car>.inl` に圧縮して格納、`RoadSculpt.h` が展開する。`.inl` は生成物なので手で直さない。3台の旧外装コードと `RoadCamaroLampPress.inl`・`RoadZr1Diffuser.inl` は削除。表示のみの変更で Rust・当たり判定は無変更（`cargo test` 未実行）。
-- 寸法（全長/半幅、cm）: GR86 426.4/88.5（諸元 426.5）、Camaro 483.1/95.7（諸元 483.1/95.25）、ZR1 484.4/101.5（諸元 472.2/101.25、ウイングとスプリッター込みで約12 cm 長い）。GR86 は撮影車が車高を下げているため 2.8 cm 上げた（推定）。出典と校正は `docs/car-references/measurements/{zr1,camaro,gr86}/`。正式な寸法判定は未実施。
-- Shipping ビルド成功。ガレージ（正面・後ろ・両側面・斜め・近接）、運転席、レース画面、ブレーキ点灯（3台とも左右同じ）、他の10台の見回しを撮影で確認。最終の撮影は `target/r4*`、比較画像は `target/final_{gr86,zr1,camaro}.jpg`、点灯は `target/r3_brake.jpg`（いずれも Git 管理外）。最後の修正はドアなどの切れ目の折れ線を曲線にした `flowing()`、ZR1 の給油口の輪・屋根の塗り分け・吸気口の先端。点灯・運転席・10台の撮影はこの修正の前のビルド。
-- 残る粗さ: ZR1 のドア後ろ上側の切れ目に小さな欠け、窓枠の上側に小さな段、正面から見たボンネット中央の強い照り返し、前バンパーの開口部の形が実車より単純。未確認: レース画面での ZR1・Camaro の近接、起動時間。2026-12-24 00:04 にユーザーの指示で master（`2f278404`）と `dist/RaceSpectator` へ反映し、配布版でガレージ3台とレース起動を確認（`target/dist3*.jpg`）。直前の版は `dist/RaceSpectator-rollback-003f8227-20261224-000121`。push は未実施。
-
-## 市販車13台の継ぎ目・ロゴ・灯火・スクリーンショット（2026-12-23、`7cb1ba7d`、デスクトップ版へ反映済み）
-
-- ブランチ `art/road-cayman-r8-gtr`。ユーザーの了承を得て master へ統合し、`dist/RaceSpectator` = `39a23a56` を反映（配布版でガレージ4台・Supra の尾灯・レース・F12 を確認）。その後、別セッションが会場更新を加えた `003f8227`（本変更を含む）へ更新。本変更前の版は `dist/RaceSpectator-rollback-fc3f147a-20261223-150850`。push は未実施。表示のみの変更で Rust は無変更（`cargo test` 未実行）。
-- `RoadBodyFinish.h`: 起動時に全車の塗装パネルの継ぎ目を閉じ、陰影をつなぐ。灯火を引数で渡すと、その周囲は埋めない。`-SimAppRoadMeshDump=<dir>` でメッシュと処理時間を出力。レース起動は約3秒延びる（処理は約3.7秒）。
-- `RaceScreenshot.h`: F12 で `ピクチャ\RaceSpectator` に PNG を保存（ガレージ・試乗・レース。スタートメニューは対象外）。HDR 出力時は SDR に変換する。
-- Supra の尾灯は非制動時も左右とも点灯する。制動時は修正前から左右とも点灯していた。
-- 比較画像は `target/report/`（左=修正前 `a0b7c3ab`、右=今回）、撮影は `target/final/`、実行環境は `target/qa-package/`（いずれも Git 管理外）。
-- 残る粗さ: R8 のボンネット端とヘッドランプ脇の小じわ、M2 と ZR1 のナンバー周りの折れ・黒ずみ、M2・Civic の前フェンダーの折れ、GT-R のナンバー上の濃い影、Supra 後ろ下側のドア線の欠け。Camaro は陰影の段差の指標が改善していない（470→506）。
-- ユーザーの指摘（2026-12-23、「まだまだ」との評価。車体を直すときは13台すべてで確かめる）: パネルがつぎはぎに見える、ロゴ・前面部品が浮く・埋まる・欠ける、灯火の開口部の縁に厚みがなく紙の穴に見える、縁が鋭すぎて箱に見える（R8）、灯火の左右不揃い（制動時と非制動時の両方を見る）、HDR でのスクリーンショットの白飛び。
-
-## 718 Cayman・R8・GT-R NISMO 外装再構築（2026-12-23、外装候補・比較画像あり）
-
-- 作業ブランチ `art/road-cayman-r8-gtr` はデスクトップ版 `d55f487d` から分離。対象は参照台帳の4〜6番（0始まり）。GT-R は2024年型 NISMO 外装に合わせる。Rust、物理諸元、車軸、室内の位置には変更なし。
-- 実車・公式画像の出典と画像ハッシュは `docs/car-references/measurements/{718,r8,gtr}/sources.csv`。実車資料は `target/references/`、現行版・候補の固定カメラの撮影は `target/baseline/` と `target/final/`。側面の一様縮尺は諸元に対して 718 −6.6%、R8 −4.1%、GT-R +1.3% で全車が許容の±1%外。実車画像の再校正と正式な寸法判定は未完了。
-- Shipping の最終ビルドは `target/build-shipping-plate.log`（成功）。15方向分の撮影で現行版と候補のカメラ投影値が一致。Road Sport の起動と走行開始を `target/race-smoke-final/` で確認し、3台のブレーキ点灯を `target/brake-verification.txt` で確認。現行と同じクック済みアセットと sim_ffi.dll で隔離した実行環境は `target/qa-package/`。撮影は `target/photograph-candidate.ps1 -Label final`、比較画像は `py target/comparisons.py` で `target/comparisons/` に保存。2026-12-23 に master（`a0b7c3ab`）へ統合し、`dist/RaceSpectator` へ反映（起動確認済み、引数 `-SimAppVenueWalls` 維持）。直前の版は `dist/RaceSpectator-rollback-d55f487d-20261223-103525`。push は未実施。
 
 ## Existing first-corner terrace, 2026-12-20
 - Desktop shortcut points to `C:/AI/App_Dev/Racing/dist/RaceSpectator-f4e954eb/RaceSpectator.exe` with `-SimAppVenueWalls`; deployed source `f4e954ebbf7d7f9c6ae0e452d721c408a9ea73c6`. Previous release at `dist/RaceSpectator` is preserved. 〔監査 2026-12-21 注記: この節は 2026-12-20 17:35 の記録。同日 22:04 の記録（下の「市販車の電子速度リミッター追加」節の「配布」行）ではショートカットを `dist/RaceSpectator`（`9a3bfd92`）へ切替済みとあり、こちらが後。`f4e954eb` は `9a3bfd92` に含まれる。現在の先は KJPC で要確認〕
@@ -90,7 +70,6 @@
 - 配布（2026-12-20、ユーザー指示）: ショートカット先ビルド `830ace28`（地形・ランドマーク系）固有の11コミットを先に master へ統合（`724c002b`、競合なし）し、本変更を HANDOFF 競合解決込みで master へ統合（`9a3bfd92`）。`reflect_to_desktop.ps1` で Shipping ビルド・起動確認・ロールバック退避（`RaceSpectator-rollback-7cca7eeb-20261220-220350`）のうえ `dist/RaceSpectator` = `9a3bfd92` へ反映し、デスクトップのショートカットを `dist/RaceSpectator`（引数 `-SimAppVenueWalls` 維持）へ切替済み。旧ショートカット先 `RaceSpectator-1f8dbdfd` はそのまま残置。GitHub push は未実施（ローカル master `9a3bfd92` まで）。〔監査 2026-12-21 注記: `9a3bfd92` は現在 GitHub の origin/master に含まれる＝その後 push 済み。第3弾 `37647a32`・`0309a808` と `oh12kj-dot/improve-photoreal-car-model-2` の残り 3 コミットは `9a3bfd92` に含まれない〕
 ## 車両フォトリアル化（2026-12-19、未完了）
 
-- 2026-12-23（ブランチ `art/road-z-mustang-m2`）: Z・Mustang・M2 の外装を写真に合わせて再調整（M2 はドア・窓・後部を作り直し）。ガレージの車は、車重でばねが縮んだ静止姿勢で止まる（`GarageRestSeconds`、全クラス）。測定値と残る差は [docs/car-references/measurements](docs/car-references/measurements/supra/REBUILD-NOTES.md) の各車メモ。デスクトップ版は未更新。未調査: Road Sport の走行画面で空の一部が黒くなる。
 - 2026-12-20（ブランチ `oh12kj-dot/improve-photoreal-car-model-2`、`54d7b442`）: エンブレム位置を実車写真とスタジオ撮影から実測し直した（`RoadEmblems.h` の `Spots`。幅0=その面に無し。GT-R前は GT-R バッジ、718後ろは PORSCHE 文字、Civic は赤地H、MC20後ろは無し。生成は `tools/gen_emblems.py`）。形状: M2 ノッチバック屋根、S650 リヤ灯間を浅い塗装面に、R35 MY17+ の一体大型グリル、R8 後部中央の赤帯を削除、ZR1 側面吸気を大型化。QA 用スクリプト操作 `garagepose:yaw,pitch,dist,focal[,focus]`。
 - 比較画像（未追跡）: `target/final/`（board_A/B=写真とモデル、before_after、emblems_*、in_race）。撮影は `target/tools/studio_capture.ps1 -Name <dir> [-Cars 0,1]`、写真は `refs/`（出典は各 SOURCES.tsv/sources.tsv）。
 - 走行確認: `-SimAppRoad` 24台、エディタ -game 1280x720 offscreen（GPU は他セッションと共用）で frame p50 8.71 / p95 12.74 ms、ピーク WS 8.6 GB。変更前との差は未測定（追加は数百〜千数百 quad 程度）。
