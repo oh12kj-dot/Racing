@@ -35,7 +35,7 @@ FILLS = ("CastGapChasing", "CastLeadingBy", "CastFastestRecap", "CastRecapTime",
          "CastBio", "CastOnAirBattle", "CastGapDown", "CastGapUp", "CastRecallPass", "CastPassTally", "CastCornerHairpin",
          "CastCornerEsses", "CastCornerFast", "CastCornerMedium", "CastCornerStraight", "CastTalkCraft", "CastTalkTyres",
          "CastTalkTrack", "CastProjectCatch", "CastPredictMove", "CastPredictRight", "CastPredictWrong", "CastAside",
-         "CastStoryPayoff", "CastStillToStop", "CastGapDownHot")
+         "CastStoryPayoff", "CastStillToStop", "CastGapDownHot", "CastBattleCalm", "CastBattleHot")
 
 
 def sentence(cue: int, wording: int) -> str:

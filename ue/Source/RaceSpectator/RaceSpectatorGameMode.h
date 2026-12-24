@@ -168,6 +168,8 @@ private:
 	void BeginGridShow();
 	double AdvanceGridShow(double DeltaSeconds);
 	void EndGridShow();
+	// The car the grid camera shows as its subject, since when and for how much longer (seconds).
+	int32 GridShownCar(double& Since, double& Left) const;
 	void OpenRacePicture();
 	void UpdateGridCamera();
     FPitComparison PitComparison;

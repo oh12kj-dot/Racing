@@ -34,6 +34,7 @@ impl Bound {
 /// pedal controller. Explicit caps may themselves come from queue, blue flag,
 /// or another traffic policy; "free" must not be read as a traffic-free world.
 /// The following/hard interaction and driver mistake caps affect only command.
+#[derive(Clone)]
 pub(crate) struct PaceDecision {
     ceiling: f64,
     command: Bound,

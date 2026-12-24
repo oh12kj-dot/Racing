@@ -372,15 +372,46 @@ VARIETY2_CAST = [
     ("CastReplayIntro", [_calm(en, ja) for en, ja in cv2.REPLAY_INTRO]),
     ("CastReplayBack", [_calm(en, ja) for en, ja in cv2.REPLAY_BACK]),
 ]
+# Cues 169-179: where one car gains on the next (the turn or nothing follows), and the strategy lines.
+VARIETY2_CAST += [
+    ("CastCornerGain", [_cast(en, ja) for en, ja in cv2.CORNER_GAIN]),
+    ("CastCornerLose", [_cast(en, ja) for en, ja in cv2.CORNER_LOSE]),
+    ("CastStraightBehind", [_cast(en, ja) for en, ja in cv2.STRAIGHT_BEHIND]),
+    ("CastStraightAhead", [_cast(en, ja) for en, ja in cv2.STRAIGHT_AHEAD]),
+    ("CastBrakeLater", [_cast(en, ja) for en, ja in cv2.BRAKE_LATER]),
+    ("CastUndercut", [_calm(en, ja) for en, ja in cv2.UNDERCUT]),
+    ("CastOvercut", [_calm(en, ja) for en, ja in cv2.OVERCUT]),
+    ("CastPitSame", [_calm(en, ja) for en, ja in cv2.PIT_SAME]),
+    ("CastFresherTyres", [_cast(en, ja) for en, ja in cv2.FRESHER_TYRES]),
+    ("CastPacePush", [_cast(en, ja) for en, ja in cv2.PACE_PUSH]),
+    ("CastPaceSave", [_cast(en, ja) for en, ja in cv2.PACE_SAVE]),
+]
+# Cues 180-189: calm and hot battle lines, then the time before the race.
+VARIETY2_CAST += [
+    ("CastBattleCalm", [_cast(en, ja) for en, ja in cv2.BATTLE_CALM]),
+    ("CastBattleHot", [_cast(en, ja) for en, ja in cv2.BATTLE_HOT]),
+    ("CastPressureCalm", [_calm(en, ja) for en, ja in cv2.PRESSURE_CALM]),
+    ("CastPressureHot", [_calm(en, ja) for en, ja in cv2.PRESSURE_HOT]),
+    ("CastGridDry", [_cast(en, ja) for en, ja in cv2.GRID_DRY]),
+    ("CastGridWet", [_cast(en, ja) for en, ja in cv2.GRID_WET]),
+    ("CastGridFormat5", [_calm(en, ja) for en, ja in cv2.GRID_FORMAT5]),
+    ("CastGridFormat8", [_calm(en, ja) for en, ja in cv2.GRID_FORMAT8]),
+    ("CastGridPair", [_cast(en, ja) for en, ja in cv2.GRID_PAIR]),
+    ("CastGridBio", [_cast(en, ja) for en, ja in cv2.GRID_BIO]),
+]
 LIVELY += VARIETY2_CAST
 CUE_NAMES += [name for name, _ in VARIETY2_CAST]
 CUES += [takes[0] for _, takes in VARIETY2_CAST]
 CALL_COUNT = len(CUES)
-assert CALL_COUNT == len(CUE_NAMES) == 169
+assert CALL_COUNT == len(CUE_NAMES) == 190
+# Written and wired but without a voice by decision (2026-12-24): the race so far never changes the pace mode. The game
+# leaves a cue without a clip out of the draw.
+UNVOICED = {CUE_NAMES.index("CastPacePush"), CUE_NAMES.index("CastPaceSave")}
 BANNED = ("damage", "puncture", "contact", "crash", "collision", "safety car", "yellow", "flag", "mistake", "error",
           "engine", "gearbox", "failure", "penalty", "brake")
 # The one cue that may say the words: it is spoken only for a car the yellow-flag display shows stopped.
-BANNED_ALLOWED = {"CastYellow": ("yellow", "flag"), "CastWhyBrake": ("brake",), "CastReplayBrake": ("brake",)}
+BANNED_ALLOWED = {"CastYellow": ("yellow", "flag"), "CastWhyBrake": ("brake",), "CastReplayBrake": ("brake",),
+                  "CastBrakeLater": ("brake",)}
 # Cue 160 is team radio whose engineer line leads into a number piece, like cue 56, but the driver asks first.
 RADIO_ASK = {CUE_NAMES.index("RadioAskGapAhead")}
 
@@ -618,7 +649,7 @@ for _i, (_, _takes) in enumerate(LIVELY, start=LIVELY_FIRST):
     if len(_takes) > 1:
         VARIANTS[_i] = _takes[1:]
 # Commentary variety, stage 2 P: more wordings for the calls heard most, and more than "Copy" from the drivers.
-for _name, _more in cv.MORE_CAST.items():
+for _name, _more in [*cv.MORE_CAST.items(), *cv2.MORE_HOT.items()]:
     VARIANTS.setdefault(CUE_NAMES.index(_name), []).extend(_cast(en, ja) for en, ja in _more)
 for _name, _more in cv.MORE_ANALYST.items():
     VARIANTS.setdefault(CUE_NAMES.index(_name), []).extend(_calm(en, ja) for en, ja in _more)
@@ -737,8 +768,10 @@ PACE = {
 }
 _cue = {name: index for index, name in enumerate(CUE_NAMES)}
 # Delivery (P4): hot calls are read about 10% faster, the reflective ones about 5% slower.
-HOT_CUES = ("CastSpin", "LeadChangeHot", "CastPassFrontHot", "RaceFinishHot", "CastFinalLapHot", "CastGapDownHot")
-CALM_CUES = ("CastWrapLedAll", "CastWrapClose", "CastWrapClean", "CastAside", "CastPredictWrong", "CastDriverOfDayWhy")
+HOT_CUES = ("CastSpin", "LeadChangeHot", "CastPassFrontHot", "RaceFinishHot", "CastFinalLapHot", "CastGapDownHot",
+            "CastBattleHot", "CastPressureHot")
+CALM_CUES = ("CastWrapLedAll", "CastWrapClose", "CastWrapClean", "CastAside", "CastPredictWrong", "CastDriverOfDayWhy",
+              "CastBattleCalm", "CastPressureCalm")
 for _name in HOT_CUES:
     PACE[_cue[_name]] = tuple(round(VOICE[role][2]*1.10, 4) for role, _, _ in CUES[_cue[_name]])
 for _name in CALM_CUES:
@@ -825,6 +858,8 @@ def clip_count() -> int:
     assert n == BASE_CLIPS, n
     n = 0
     for i, lines in enumerate(CUES):
+        if i in UNVOICED:
+            continue
         takes = 1 + len(wordings(i))
         n += takes * len(masks_for(lines)) * len(crews_for(lines))
     n += 2 * len(NUMBER_WORDS) + 2 * len(POOL)
@@ -1089,6 +1124,8 @@ def main():
         render(i, lines)
     assert len(manifest)==BASE_CLIPS
     for i, lines in enumerate(CUES):
+        if i in UNVOICED:
+            continue
         for crew in crews_for(lines):
             if i>=31 or crew:
                 render(i, lines, 0, 1., crew)
