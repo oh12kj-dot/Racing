@@ -9,6 +9,7 @@
 |---|---|---|---|
 | `-SimAppAudioCapture=` | 値 | RaceAudio.cpp | 音を WAV に書き出す先 |
 | `-SimAppAudioCaptureNoDownshift` | スイッチ | RaceAudio.cpp | 書き出し時、シフトダウンの音を除く |
+| `-SimAppAudioCaptureSeconds=` | 値 | RaceAudio.cpp | 書き出す長さ（秒、1〜1800、既定 135）。指定すると一時停止の間は書き出さない |
 | `-SimAppAudioReferenceAcoustics` | スイッチ | RaceAudio.cpp | 書き出し時、比較用の音響にする |
 | `-SimAppAudioReferenceCabinContacts` | スイッチ | RaceAudio.cpp | 車内の接触音を比較用の旧い音にする |
 | `-SimAppAudioSilentDeviceCheck` | スイッチ | RaceAudio.cpp | ごく小さい音量（0.8%）で出力機器を確かめる |
@@ -76,6 +77,7 @@
 | `-SimAppModelReport=` | 値 | RaceSpectatorGameMode.cpp | 車のモデルの記録の出力先 |
 | `-SimAppNoAoyamaStructure` | スイッチ | TrackMesh.cpp | 青山の構造物の材質を使わない |
 | `-SimAppNoAoyamaSurface` | スイッチ | TrackMesh.cpp | 青山の路面の材質を使わない |
+| `-SimAppNoAsides` | スイッチ | RaceAudio.cpp | 実況の余談を言わない |
 | `-SimAppNoBackdropWoods` | スイッチ | VenueBackdropBuildings.inl, VenueBackdropWoods.inl | 奥の林と建物を出さない |
 | `-SimAppNoBackgroundFill` | スイッチ | VenueFacilities.cpp | 背景を埋める物を出さない |
 | `-SimAppNoBarAutoHide` | スイッチ | RaceSpectatorGameMode.cpp | 操作バーを隠さない（BarAutoHide より優先） |
@@ -87,6 +89,7 @@
 | `-SimAppNoDirector` | スイッチ | RaceSpectatorGameMode.cpp | 自動の中継カメラを切り、固定カメラにする |
 | `-SimAppNoDust` | スイッチ | RaceDust.cpp | 土煙・タイヤスモークを切る |
 | `-SimAppNoEmblems` | スイッチ | RoadCarGrid.cpp | Road の車のエンブレムを付けない |
+| `-SimAppNoFactMemory` | スイッチ | RaceAudio.cpp | 実況の事実の記憶（同じ差・同じ2台の休み）を使わない |
 | `-SimAppNoFastRail` | スイッチ | TrackMesh.cpp | 高速区間のガードレールを旧い単純な形で描く |
 | `-SimAppNoGridShow` | スイッチ | RaceSpectatorGameModeGrid.cpp | レース前の約25秒の場面を出さない |
 | `-SimAppNoGroundVariation` | スイッチ | VenueGround.h | 芝と砂利のむらを消し、元の均一な材質にする |
@@ -94,6 +97,7 @@
 | `-SimAppNoGT3Cockpit` | スイッチ | GT3Cockpit.cpp | GT3 の運転席を作らない |
 | `-SimAppNoGT3Effects` | スイッチ | GT3Effects.cpp | GT3 の車の効果を全部切る（熱、排気の炎、尾灯、車体の汚れ、タイヤの跡） |
 | `-SimAppNoGT3Heat` | スイッチ | GT3Effects.cpp | GT3 の熱のゆらぎを切る |
+| `-SimAppNoHeardMemory` | スイッチ | RaceAudio.cpp | 前のレースで聞いた実況の文の記憶を使わない |
 | `-SimAppNoHud` | スイッチ | RaceSpectatorGameMode.cpp | 計時タワーと再生バーを出さない |
 | `-SimAppNoImpactFx` | スイッチ | RaceImpactFx.cpp | 接触の火花・ブレーキの赤熱を全部切る |
 | `-SimAppNoInstantReplay` | スイッチ | RaceSpectatorGameMode.cpp | 即時リプレイを切る |
@@ -103,7 +107,10 @@
 | `-SimAppNoPip` | スイッチ | RaceBattlePip.cpp | 子画面（バトル・ピット）を切る |
 | `-SimAppNoPitCrew` | スイッチ | PitCrewPlayback.cpp | ピット作業員を出さない |
 | `-SimAppNoPitMarkings` | スイッチ | TrackMesh.cpp | ピットの路面表示を出さない |
+| `-SimAppNoPostRace` | スイッチ | RaceAudio.cpp | レース後のまとめに足した文（ドライバー・オブ・ザ・デイ）を言わない |
+| `-SimAppNoPredictions` | スイッチ | RaceAudio.cpp | 実況の予想と追いつく見通しを言わない |
 | `-SimAppNoRaceAudio` | スイッチ | RaceAudio.cpp | レース音を全部切る |
+| `-SimAppNoRadioStrategy` | スイッチ | RaceAudio.cpp | ピットインの無線の放送と、ドライバーが差を聞くやり取りを使わない |
 | `-SimAppNoRearView` | スイッチ | GT3RearView.cpp | 運転席のバックミラー映像を切る |
 | `-SimAppNoRidges` | スイッチ | SimAppOptions.h | 遠景の山並みを出さない |
 | `-SimAppNoRigSight` | スイッチ | RaceSpectatorGameMode.cpp | カメラ選びに見通しを使わない（旧い動き） |
@@ -114,9 +121,11 @@
 | `-SimAppNoSparks` | スイッチ | RaceImpactFx.cpp | 火花を切る |
 | `-SimAppNoSpectatorBanks` | スイッチ | VenueSpectatorBanks.h | 観客席の土手を出さない |
 | `-SimAppNoSponsorArt` | スイッチ | VenueSponsors.h | 看板の絵を出さない |
+| `-SimAppNoStorylines` | スイッチ | RaceAudio.cpp | 実況の物語の回収を使わない |
 | `-SimAppNoSurfaceWear` | スイッチ | SimAppOptions.h | 車体の汚れと、路面のゴムの跡・タイヤかすを出さない |
 | `-SimAppNoSurround51` | スイッチ | RaceAudio.cpp | 5.1ch を切る（Surround51 より優先） |
 | `-SimAppNoTireSpray` | スイッチ | RaceWetVisuals.cpp | タイヤの水しぶきを切る |
+| `-SimAppNoTopicScore` | スイッチ | RaceAudio.cpp | 実況の話題を点数で選ばず、旧い順番と間隔で選ぶ |
 | `-SimAppNoTracksideCrowd` | スイッチ | VenueFacilities.cpp | コース脇の観客を出さない |
 | `-SimAppNoTracksideFurniture` | スイッチ | SimAppOptions.h | コース脇の設備（旗ポストなど）を出さない |
 | `-SimAppNoTreeSway` | スイッチ | VenueMotion.h | 木の揺れを止める |
@@ -145,6 +154,7 @@
 | `-SimAppRaceMenuTestRain` | スイッチ | RaceSpectatorGameMode.cpp | 開始メニューの確認で雨を選ぶ |
 | `-SimAppRaceReport` | スイッチ | RaceSpectatorGameMode.cpp | メニューを出さずに始め、フレーム時間を集計する。結果のファイルは `-SimAppRaceReport=` を付けたときだけ書く |
 | `-SimAppRaceReport=` | 値 | RaceSpectatorGameMode.cpp | レース結果の報告の出力先 |
+| `-SimAppResetHeardMemory` | スイッチ | RaceAudio.cpp | 前のレースで聞いた実況の文の記憶を消す |
 | `-SimAppResolutionReport=` | 値 | RaceSpectatorGameMode.cpp | 画面サイズの報告の出力先 |
 | `-SimAppResolutionTestDesktop` | スイッチ | RaceSpectatorGameMode.cpp | 画面なし実行で、画面を 3840x2160 とみなす |
 | `-SimAppRoad` | スイッチ | RaceSpectatorGameMode.cpp | Road Sport で、メニューを出さずに始める |

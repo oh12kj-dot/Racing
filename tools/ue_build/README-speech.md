@@ -91,3 +91,15 @@ It needs `chatterbox-tts`, CUDA torch and `transformers` (Whisper) in an isolate
 ## Driver backstories (December 18, 2026)
 
 Adds 488 clips (2780): the lead-in cue `CastBio` (cue 123), 384 presenter stories `bio-<pool>-<kind>(-f).wav` (64 drivers x 3 kinds x 2 voices) and 96 analyst notes `bioa-<kind>-<option>-<wording>(-f).wav`. A backstory is fictional and depends on the driver's pool index alone; `driver_bios.py` (mirrored by `DriverBios.h`) holds the tables and the self-test. Contract: `docs/driver-backstories.md`. Render with `--reuse` into `C:\AI\tools\kokoro\bank-2780`, copy `C:\AI\tools\chatterbox\bank-2292-cb\_takes` into the new Chatterbox output folder first, then run `render_broadcast_intonation.py` (only the new lines are generated).
+
+## Commentary variety (December 21, 2026)
+
+Adds 238 clips (3238): cues 146-160 (the analyst's answer to a gap's trend, storyline payoff, catch projection, predictions,
+asides, driver of the day, the pit reporter after a box call, a car yet to stop, a hot closing gap, and the driver asking for
+the gap ahead), cast slots 233-238 (`castnum-lc2` ... `lc7`, "about two laps."), more wordings for the busiest calls and ten
+more driver replies. Quiet-time topics are now scored and drawn instead of taken in a fixed order, the same fact is not
+repeated unchanged, and lines heard in earlier races are avoided (`[RaceSpectator.SpeechHeard]` in GameUserSettings.ini).
+Older banks still play. Contract: `docs/commentary/design-contract.md`; steps on KJPC: `docs/commentary/notes.md`.
+Render with `--reuse` from the 3000 bank, copy the Chatterbox `_takes` of `bank-3000-cb` into the new output, run
+`render_broadcast_intonation.py` (only the new broadcast lines are generated) and `master_broadcast.py`. Count repeats in a
+trace with `voice_repeat_report.py`.

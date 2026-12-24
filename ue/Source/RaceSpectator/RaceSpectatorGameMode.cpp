@@ -2473,7 +2473,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 	{
 		MarkReplayCameraCut();
 		bLiveCameraCut = true;
-		RaceAudio.Discontinuity();
+		RaceAudio.ReplayCut(PlaySeconds);
 		if (!bReplay) bHasAppliedShot = false;
 	}
 	const double PictureSeconds = bReplay ? Insert->Video : PlaySeconds;
