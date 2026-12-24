@@ -266,6 +266,7 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
     VenuePA.Load(Assets/TEXT("Audio/PA"),[this](const FString& File,TArray<float>& Out) { LoadMono(File,Out); });
     VenuePA.Configure(RaceSeed,0);
     bVenuePALift=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoVenuePALift"));
+    bReplayHoldPA=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoReplayHoldPA"));
     LoadSettings();
     bReferenceCabinContacts=FParse::Param(FCommandLine::Get(),TEXT("SimAppAudioReferenceCabinContacts"));
     CabinKerbCount[0]=CabinKerbCount[1]=CabinBrakeScrubBlocks=0;
@@ -2175,6 +2176,7 @@ void FRaceAudio::RestoreSpeechMemory(const FSpeechMemory& M)
 
 bool FRaceAudio::HoldsReplay(int64 Frame) const
 {
+    if(bReplayHoldPA && VenuePA.HoldsReplay(Frame)) return true;
     if(Speech!=ESpeech::Broadcast) return false;
     if(PendingPass.bValid) return true;
     // A third of a second lets the queued sound run out; after a stall the mixer may still be behind the clock.
