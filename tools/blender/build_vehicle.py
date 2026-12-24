@@ -1531,7 +1531,7 @@ def build_grid_body(spec, variant):
                     prev=None  # the fairing on the deck stands clear of the skin below it
                 if prev is not None and prev.dot(poly.normal)>.54:
                     n=prev
-                if exterior=="ridge":
+                if exterior=="ridge" and edge_field is not None:
                     if co.x<-2.30 and co.z>.86:
                         n=tail_normal(co,poly.normal)
                     elif -2.34<co.x<-1.90 and .60<co.z<.80 and abs(co.y)>.76 and prev is not None:

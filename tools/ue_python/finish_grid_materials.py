@@ -24,11 +24,20 @@ PARTS = {
 
 # Re-importing keeps an existing material instance, so a rebuilt car's own colours
 # never reach an installed grid. Values repeat build_vehicle.py's for that car.
+DARK_MESH = {
+    "M_GT3CoolerCore": ((.016,.0168,.0184,1.), .16,.78),
+    "M_GT3CoolerFins": ((.026,.0273,.0299,1.), .21,.62),
+}
+LIGHT_VANE = {"M_GridVane": ((.20,.21,.23,1.), None,None)}
 MODEL_COLORS = {
     "gt_grid_ridge": {
-        "M_GT3CoolerCore": ((.016,.0168,.0184,1.), .16,.78),
+        **DARK_MESH,
+        "M_GridVane": ((.03,.0315,.0345,1.), None,None),
         "M_Caliper": ((.035,.037,.044,1.), None,None),
     },
+    "gt_grid_crest": {**DARK_MESH, **LIGHT_VANE},
+    "gt_grid_mesa": {**DARK_MESH, **LIGHT_VANE},
+    "gt_grid_ion": {**DARK_MESH, **LIGHT_VANE},
 }
 
 
