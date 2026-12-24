@@ -21,7 +21,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gt3_photo_views as views  # noqa: E402
 
 # Depth plane used only to turn pixels into centimetres.
-PLANE = {"ridge_side": (1, 90.0), "ridge_front": (0, 150.0), "ridge_a00": (0, -150.0)}
+PLANE = {"ridge_side": (1, 90.0), "ridge_front": (0, 150.0), "ridge_a00": (0, -150.0),
+         "flare_side": (1, 90.0), "flare_front": (0, 125.0), "flare_x03": (0, -150.0)}
 
 
 # Silhouette windows: traced lines joined in order, then the pixels that close
@@ -33,10 +34,18 @@ AREA = {
                     [(950, 765)], (505, 300, 950, 765)),
     "ridge_a00": (["outline.flank", "outline.shoulder", "outline.greenhouse", "outline.roof"],
                   [(827, 1000)], (200, 405, 827, 1000)),
+    # straight closings bridge the parts of the outline that were not traced
+    "flare_side": (["outline.nose", "outline.bonnet_top", "outline.roof"],
+                   [(4639, 2038), (726, 2038)], (726, 1240, 4600, 2038)),
+    "flare_front": (["outline.roof", "outline.fender"],
+                    [(3022, 1985)], (3022, 625, 4590, 1985)),
 }
-# Share of the reference dimension (length 502 cm, width 204 cm) allowed by
+# Rows left out of the overlap: mirrors and the rear haunch behind them.
+SKIP = {"flare_front": (1070, 1552)}
+# Share of the reference dimension (Ridge 502 x 204 cm, Flare 461.9 x 205 cm) allowed by
 # MEASURE-GT3 section 7: median, maximum.
-LIMIT = {"ridge_side": (2.51, 5.02), "ridge_front": (1.02, 2.04), "ridge_a00": (1.02, 2.04)}
+LIMIT = {"ridge_side": (2.51, 5.02), "ridge_front": (1.02, 2.04), "ridge_a00": (1.02, 2.04),
+         "flare_side": (2.31, 4.62), "flare_front": (1.02, 2.05), "flare_x03": (1.02, 2.05)}
 
 
 def overlap(folder, groups, source):
@@ -49,10 +58,26 @@ def overlap(folder, groups, source):
     photo = Image.new("1", mask.shape[::-1])
     ImageDraw.Draw(photo).polygon(points + closing, fill=1)
     a, b = mask[y0:y1, x0:x1], np.asarray(photo)[y0:y1, x0:x1]
+    if source in SKIP:
+        first, last = (r - y0 for r in SKIP[source])
+        a, b = np.delete(a, slice(first, last), 0), np.delete(b, slice(first, last), 0)
     return float((a & b).sum() / (a | b).sum())
 
 
+def straighten(u, v, row):
+    """Photograph pixel to the distortion-free pixel of the rendered camera."""
+    k = float(row.get("radial_k") or 0.0)
+    x, y = u - float(row["native_principal_u"]), v - float(row["native_principal_v"])
+    a, b = x, y
+    for _ in range(6 if k else 0):
+        q = 1.0 + k * (a * a + b * b) / 9.0e6
+        a, b = x / q, y / q
+    return u - x + a, v - y + b
+
+
 def pixels_per_cm(row, source):
+    if source not in PLANE:
+        return float(row["px_per_cm"])
     axis, value = PLANE[source]
     a, b = [0.0, 0.0, 70.0], [0.0, 0.0, 80.0]
     a[axis] = b[axis] = value
@@ -66,7 +91,7 @@ def compare(folder, lines, cameras):
     for r in csv.DictReader(open(lines, encoding="utf8")):
         if r["line_id"].startswith("outline."):
             groups.setdefault((r["source_id"], r["line_id"]), []).append(
-                (float(r["u_px"]), float(r["v_px"])))
+                straighten(float(r["u_px"]), float(r["v_px"]), camera[r["source_id"]]))
     field, result = {}, []
     for (source, line), points in groups.items():
         if source not in field:
@@ -76,7 +101,7 @@ def compare(folder, lines, cameras):
         signed, scale = field[source]
         gaps = [float(signed[int(round(v)), int(round(u))]) / scale for u, v in points]
         result.append((source, line, points, gaps))
-    return result, {s: overlap(folder, groups, s) for s in field}
+    return result, {s: overlap(folder, groups, s) for s in field if s in AREA}
 
 
 if __name__ == "__main__":
@@ -87,7 +112,10 @@ if __name__ == "__main__":
               f"max|d|={max(size):5.2f} mean={sum(gaps)/len(gaps):+5.2f} cm")
         if "-v" in sys.argv:
             print("   ", " ".join(f"{int(u)},{int(v)}:{g:+.1f}" for (u, v), g in zip(points, gaps)))
-    for source, area in areas.items():
+    for source in LIMIT:
+        area = areas.get(source, float("nan"))
+        if not any(r[0] == source for r in rows):
+            continue
         size = [abs(g) for r in rows if r[0] == source and r[1] != "outline.splitter" for g in r[3]]
         middle, worst = statistics.median(size), max(size)
         ok = middle <= LIMIT[source][0] and worst <= LIMIT[source][1]

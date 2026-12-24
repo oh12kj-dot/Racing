@@ -6,7 +6,7 @@ import math
 # Positions are art anchors, not measurements of the homologated cars.
 LATCHES = {
     "crest": (1.979, .427, .065, .032, -.20),
-    "flare": (1.958, .304, .032, .062,  .00),
+    "flare": (2.126, .305, .044, .062,  .00),
     "ridge": (2.045, .463, .064, .033,  .15),
     "mesa":  (2.047, .441, .064, .030,  .17),
     "ion":   (1.954, .409, .046, .029, -.30),

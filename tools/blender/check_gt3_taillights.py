@@ -25,8 +25,8 @@ def clearance(q, triangles):
 
 
 def nearest(points, triangles):
-    """Distance to the closest body face. The Ridge lamp turns onto the side of
-    the car, where a gap measured straight along the car says nothing about it."""
+    """Distance to the closest body face. The photo-measured lamps turn onto the
+    side of the car, where a gap measured straight along the car says nothing about it."""
     out=[]
     a,b,c=triangles[:,0],triangles[:,1],triangles[:,2]
     n=np.cross(b-a,c-a)
@@ -61,7 +61,7 @@ def report(path, strict):
         out[label]['probes']=len(points)
         if strict and label in ('cover','emitter'):
             assert np.isfinite(gap).all(), (path,label,'unsupported')
-            if path.stem.endswith('ridge'):
+            if path.stem.endswith(('ridge','flare')):
                 gap=nearest(points,body)
                 out[label]['nearest_max']=float(gap.max())
                 assert gap.max()<.012, (path,label,out[label])
