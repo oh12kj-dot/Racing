@@ -1669,6 +1669,8 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 	const bool bReplayProbe = FParse::Param(FCommandLine::Get(), TEXT("SimAppEnableInstantReplay"));
 	bInstantReplayEnabled = !FParse::Param(FCommandLine::Get(), TEXT("SimAppNoInstantReplay"))
 		&& ((!bScripted && RunSeconds <= 0.0) || bReplayProbe);
+	bIncidentReplay = !FParse::Param(FCommandLine::Get(), TEXT("SimAppNoIncidentReplay"));
+	bReplayHold = !FParse::Param(FCommandLine::Get(), TEXT("SimAppNoReplayHold"));
 	FParse::Value(FCommandLine::Get(), TEXT("SimAppInstantReplayReport="), InstantReplayReportPath);
 	FParse::Value(FCommandLine::Get(), TEXT("SimAppFinishReviewReport="), FinishReviewReport);
 	if (FParse::Param(FCommandLine::Get(), TEXT("SimAppInstantReplayTest")))
@@ -2005,6 +2007,8 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 	IncidentOpen.Init(false, SimMaxCars);
 	IncidentNoted.Init(0, SimMaxCars);
 	IncidentNotes.Reset();
+	ReplayIncidents.Reset();
+	ReplayNoteAt = 0;
 	ContactNoted.Reset();
 	YellowNoted = 0;
 	LastRunState.Init(SIM_RUN_RUNNING, SimMaxCars);
@@ -2561,7 +2565,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
         const bool bShown=bOnAir && bHasAppliedShot;
         RaceAudio.SetBroadcastContext(bShown ? TConstArrayView<FRaceAudioOnAir>(OnAirRing,OnAirRingSize) : TConstArrayView<FRaceAudioOnAir>(),
             bShown ? NewestOnAir : -1,IncidentNotes);
-        RaceAudio.SetReplay(bReplay ? &*Insert : nullptr,PlaySeconds,bFinishReviewClip);
+        RaceAudio.SetReplay(bReplay ? &*Insert : nullptr,PlaySeconds,bFinishReviewClip,InstantReplayBroke);
         RaceAudio.Update(*Recording,PictureSeconds,DeltaSeconds,Speed,!bPaused && !bWaiting,
             Ear->GetActorTransform(),CabinCar,bReplay ? -1 : LeaderFinishFrame,
             bOnAir, TotalLaps, PassCache, bGridPreviewShown && PictureSeconds<.75 && GridShow>=0.0);
@@ -3181,7 +3185,14 @@ void ARaceSpectatorGameMode::UpdateHud()
 	if (InstantReplay.OnAir().IsSet())
 	{
 		const auto& C = *InstantReplay.OnAir();
-		M.Banner = FString::Printf(TEXT("%s  |  %s passes %s  |  %s %s"),
+		if (C.Kind != FReplayIncident::Pass)
+		{
+			const FString Name = RaceRoster::Label(C.Pass.Car);
+			const FString What = C.Kind == FReplayIncident::Contact ? FString::Printf(TEXT("%s and %s touch"), *Name, *RaceRoster::Label(C.Pass.Opp))
+				: Name + (C.Kind == FReplayIncident::Spin ? TEXT(" spins") : TEXT(" goes off"));
+			M.Banner = FString::Printf(TEXT("REPLAY  |  %s  |  LIVE %s"), *What, *Clock(PlaySeconds));
+		}
+		else M.Banner = FString::Printf(TEXT("%s  |  %s passes %s  |  %s %s"),
 			bFinishReviewClip ? TEXT("RACE RECAP") : TEXT("REPLAY"), *RaceRoster::Label(C.Pass.Car), *RaceRoster::Label(C.Pass.Opp),
 			bFinishReviewClip ? TEXT("RACE CLOCK") : TEXT("LIVE"), *Clock(PlaySeconds));
 	}
@@ -5221,6 +5232,56 @@ bool ARaceSpectatorGameMode::HasUrgentLiveAction(const FSimFrame& Frame) const
 	return false;
 }
 
+void ARaceSpectatorGameMode::GatherReplayIncidents(int64 Live)
+{
+	const double Now = static_cast<double>(Live) / SimFrameHz;
+	const auto Position = [this](int64 Frame, int32 Car)
+	{
+		const SimCarStatus* S = FindStatus(Recording->Get(Frame), static_cast<uint32>(Car));
+		return S && S->run_state == SIM_RUN_RUNNING && S->position > 0 ? static_cast<int32>(S->position) : 99;
+	};
+	for (; ReplayNoteAt < IncidentNotes.Num() && IncidentNotes[ReplayNoteAt].Frame <= Live; ++ReplayNoteAt)
+	{
+		const FRaceIncidentNote& Note = IncidentNotes[ReplayNoteAt];
+		const double T = static_cast<double>(Note.Frame) / SimFrameHz;
+		const bool bSpin = Note.Kind == FRaceIncidentNote::Spin, bOff = Note.Kind == FRaceIncidentNote::Off && !Note.bMinor;
+		const bool bContact = Note.Kind == FRaceIncidentNote::Contact, bSlow = Note.Kind == FRaceIncidentNote::Slow;
+		if (!bSpin && !bOff && !bContact && !bSlow) continue;
+		// One event within 5 s for the same car is one replay: a contact keeps its moment, and what follows makes it count.
+		FReplayIncident* Same = nullptr;
+		for (int32 N = ReplayIncidents.Num() - 1; N >= 0 && T - ReplayIncidents[N].T <= 5.; --N)
+			if (ReplayIncidents[N].Car == Note.Car || ReplayIncidents[N].Car2 == Note.Car ||
+				(bContact && (ReplayIncidents[N].Car == Note.Car2 || ReplayIncidents[N].Car2 == Note.Car2))) { Same = &ReplayIncidents[N]; break; }
+		if (Same)
+		{
+			if (!bContact && Same->Kind == FReplayIncident::Contact && Same->ReadyT == -2.) Same->ReadyT = T;
+			else if (bSpin && Same->Kind == FReplayIncident::Off) { Same->Kind = FReplayIncident::Spin; }
+			continue;
+		}
+		if (bSlow) continue;
+		// The top ten, or a car that was in the picture when it happened (the live picture, at most a moment ago).
+		const bool bLivePicture = !InstantReplay.OnAir().IsSet() && Now - T < .1;
+		const int32 P = Position(Note.Frame, Note.Car), P2 = bContact ? Position(Note.Frame, Note.Car2) : 99;
+		const bool bWorth = FMath::Min(P, P2) <= 10 || (bLivePicture && (IsOnScreen(Note.Car) || (bContact && IsOnScreen(Note.Car2))));
+		// -1: never shown. -2: a contact that still needs a consequence.
+		const double Ready = !bWorth ? -1. : bContact && FMath::Max(P, P2) > 5 ? -2. : T;
+		ReplayIncidents.Add({T, Ready, Note.Car, bContact ? Note.Car2 : INDEX_NONE,
+			static_cast<uint8>(bContact ? FReplayIncident::Contact : bSpin ? FReplayIncident::Spin : FReplayIncident::Off)});
+	}
+}
+
+int32 ARaceSpectatorGameMode::BreaksReplay(const FSimFrame& Frame) const
+{
+	// Once on air an insert is dropped only for news that cannot wait: a spin, a car off, a retirement or a new leader.
+	// (The leader's finish ends it in UpdateInstantReplay.) docs/commentary/design-contract-2.md 7.
+	for (int32 I = Incidents.Num() - 1; I >= 0; --I)
+	{
+		const auto& E = Incidents[I];
+		if (!E.bMinor && E.Kind != 2 && E.StartT > InstantReplayLive && E.StartT <= PlaySeconds) return 1;
+	}
+	return Frame.ClassCount > 0 && Frame.Classification[0] != InstantReplayLeader ? 2 : 0;
+}
+
 TArray<uint32> ARaceSpectatorGameMode::FinishOrderAt(int64 FrameIdx) const
 {
 	TArray<uint32> Finished;
@@ -5325,17 +5386,30 @@ void ARaceSpectatorGameMode::UpdateInstantReplay(float DeltaSeconds)
 		}
 		else
 		{
+			if (InstantReplay.OnAir().IsSet()) InstantReplayBroke = 3;
 			InstantReplay.Step(PlaySeconds, DeltaSeconds, 0., {}, false, false, bJumpedSinceDirector);
-			if (bRecapMode && !bFinishReviewShown && I >= LeaderFinishFrame + 3*SimFrameHz)
+			if (bRecapMode && !bFinishReviewShown && I >= LeaderFinishFrame + 3*SimFrameHz && !(bReplayHold && RaceAudio.HoldsReplay(I)))
 				StartFinishReview(I);
 		}
 		FinishReviewTime = bRecapMode ? FMath::Max(0.,FinishReviewTime-double(DeltaSeconds)) : 0.;
 		return;
 	}
 	const bool bNormalTv = bAutomatic && I >= 0;
-	const bool bBusy = bNormalTv && InstantReplay.NeedsLiveGate() && HasUrgentLiveAction(Recording->Get(I));
-	InstantReplay.Step(PlaySeconds, DeltaSeconds, FMath::Max(0., GreenT), DirPasses, bNormalTv, bBusy, bJumpedSinceDirector);
+	if (bIncidentReplay && I >= 0) GatherReplayIncidents(I);
 	const auto& Clip = InstantReplay.OnAir();
+	const bool bWasOnAir = Clip.IsSet();
+	const int32 Breaks = bNormalTv && bWasOnAir && bReplayHold ? BreaksReplay(Recording->Get(I)) : 0;
+	const bool bBusy = bNormalTv && InstantReplay.NeedsLiveGate() &&
+		(bWasOnAir && bReplayHold ? Breaks != 0 : HasUrgentLiveAction(Recording->Get(I)));
+	if (bWasOnAir && bBusy) InstantReplayBroke = Breaks ? Breaks : 4;
+	InstantReplay.Step(PlaySeconds, DeltaSeconds, FMath::Max(0., GreenT), DirPasses, bNormalTv, bBusy, bJumpedSinceDirector,
+		bReplayHold && RaceAudio.HoldsReplay(I), ReplayIncidents);
+	if (Clip.IsSet() && !bWasOnAir)
+	{
+		InstantReplayLive = PlaySeconds;
+		InstantReplayBroke = 0;
+		InstantReplayLeader = Recording->Get(I).Classification[0];
+	}
 	if (!InstantReplayReportPath.IsEmpty() && Clip.IsSet() && PlaySeconds >= InstantReplayNextSample)
 	{
 		InstantReplayNextSample = PlaySeconds + .25;
@@ -5355,11 +5429,13 @@ void ARaceSpectatorGameMode::MarkReplayCameraCut() const
 void ARaceSpectatorGameMode::AimInstantReplay(float DeltaSeconds, bool bSnap)
 {
 	const auto& C = *InstantReplay.OnAir();
-	if (!CarTransforms.IsValidIndex(C.Pass.Car) || !CarTransforms.IsValidIndex(C.Pass.Opp)) return;
+	const bool bIncident = C.Kind != FReplayIncident::Pass;
+	const int32 Other = bIncident && C.Pass.Opp == INDEX_NONE ? C.Pass.Car : C.Pass.Opp;
+	if (!CarTransforms.IsValidIndex(C.Pass.Car) || !CarTransforms.IsValidIndex(Other)) return;
 	const FTransform& A = CarTransforms[C.Pass.Car];
-	const FTransform& B = CarTransforms[C.Pass.Opp];
+	const FTransform& B = CarTransforms[Other];
 	const FVector ALoc = A.GetLocation(), BLoc = B.GetLocation();
-	const FVector Aim = (ALoc + BLoc) * .5 + A.GetRotation().GetForwardVector() * 175. + FVector(0., 0., 70.);
+	const FVector Aim = (ALoc + BLoc) * .5 + (bIncident ? FVector::ZeroVector : A.GetRotation().GetForwardVector() * 175.) + FVector(0., 0., 70.); // a spinning nose must not swing the lens
 	if (bSnap)
 	{
 		const int64 Snap = FMath::Clamp<int64>(FMath::FloorToInt64(C.Pass.SwapT * SimFrameHz), 0, Recording->NumPublished() - 1);
