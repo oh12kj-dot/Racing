@@ -193,3 +193,66 @@ GRID_BIO = [
     ("At the front of the grid.", "グリッドの先頭です。"),
     ("Starting from the front.", "先頭からのスタートです。"),
 ]
+
+# Stage 4 S (cues 190-201): the series. Every line is true of the saved results of the earlier races, or of the order on
+# screen counted onto them. SERIES_GRID ends on a grid place ("P4."), SERIES_CHAMPION on the driver's name.
+SERIES_OPEN = [
+    ("This is round one of a five-race series.", "全5戦のシリーズ、その第1戦です。"),
+    ("A new series starts here, five races in all.", "ここから新しいシリーズが始まります。全部で5レースです。"),
+    ("Everyone starts level on points today. It's round one of five.", "今日は全員がゼロ点からのスタート。5戦のうちの第1戦です。"),
+]
+SERIES_FINALE = [
+    ("This is the last race of the series.", "これがシリーズの最終戦です。"),
+    ("Round five of five. The title is settled today.", "5戦のうちの第5戦。今日、チャンピオンが決まります。"),
+    ("The final round. After this one we have a champion.", "最終戦です。このレースが終われば、チャンピオンが決まります。"),
+]
+SERIES_POLE = [
+    ("The championship leader starts from pole today.", "ランキング首位が、今日はポールポジションからスタートします。"),
+    ("First in the standings, and first on the grid.", "ランキングも首位、グリッドも先頭です。"),
+    ("Pole position today belongs to the points leader.", "今日のポールポジションは、ポイントリーダーのものです。"),
+]
+SERIES_GRID = [
+    ("The championship leader starts today from", "ランキング首位の今日のスタートは"),
+    ("The points leader lines up today in", "ポイントリーダーの今日のグリッドは"),
+    ("First in the standings, but on the grid today it's", "ランキングは首位、しかし今日のグリッドは"),
+]
+SERIES_TIGHT = [
+    ("First and second in the standings are less than a win apart.", "ランキングの1位と2位の差は、1勝分もありません。"),
+    ("The top two in the points are close enough for one race to change it.", "ポイントの上位2人は、1レースで入れ替わる差です。"),
+    ("There's less than a race win between the top two in the championship.", "ランキング上位2人の差は、優勝1回分より小さくなっています。"),
+]
+SERIES_RIVALS = [
+    ("These two have touched before in this series.", "この2台は、このシリーズで前にも接触しています。"),
+    ("There's history here. They touched earlier in the series.", "この2台には因縁があります。シリーズの前のレースで接触しています。"),
+    ("They've met before in this series, and there was a touch.", "このシリーズで前にも競り合い、接触がありました。"),
+]
+SERIES_TRADED = [
+    ("These two have passed each other before in this series.", "この2台は、このシリーズで前にも抜き合っています。"),
+    ("They've swapped places before, earlier in the series.", "シリーズの前のレースでも、順位を入れ替えた2台です。"),
+    ("This pair has form. They've each passed the other already in this series.", "おなじみの組み合わせです。このシリーズで、もう互いに抜き合っています。"),
+]
+SERIES_PROVISIONAL = [
+    ("As they run now, that's the lead of the championship.", "このままの順位なら、ランキング首位です。"),
+    ("If it stays like this, that's top of the standings.", "このまま終われば、ランキングのトップに立ちます。"),
+    ("On points as they run, this would be the championship lead.", "今の順位で計算すると、ランキング首位になります。"),
+]
+SERIES_WIN_LEAD = [
+    ("And the race winner is first in the standings too.", "レースの勝者が、ランキングでも首位です。"),
+    ("Race winner today, and first in the championship.", "今日のレースの勝者で、ランキングも首位です。"),
+    ("That win means first place in the points as well.", "この優勝で、ポイントでも首位です。"),
+]
+SERIES_SAME_LEAD = [
+    ("The championship lead hasn't changed hands today.", "今日、ランキング首位は入れ替わりませんでした。"),
+    ("No change at the top of the standings.", "ランキングのトップは変わりません。"),
+    ("The points leader before the race is still the points leader now.", "レース前のポイントリーダーが、今も首位です。"),
+]
+SERIES_NEW_LEAD = [
+    ("There's a new leader in the championship.", "ランキングの首位が交代しました。"),
+    ("The top of the standings has changed today.", "今日、ランキングのトップが入れ替わりました。"),
+    ("The championship lead has changed hands.", "ランキング首位が別のドライバーに移りました。"),
+]
+SERIES_CHAMPION = [
+    ("The series is decided. The champion is", "シリーズが決着しました。チャンピオンは"),
+    ("Five races done, and the title goes to", "5レースを終えて、タイトルを獲得したのは"),
+    ("That settles it. The series champion is", "これで決まりです。シリーズチャンピオンは"),
+]

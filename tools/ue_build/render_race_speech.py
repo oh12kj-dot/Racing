@@ -399,11 +399,26 @@ VARIETY2_CAST += [
     ("CastGridPair", [_cast(en, ja) for en, ja in cv2.GRID_PAIR]),
     ("CastGridBio", [_cast(en, ja) for en, ja in cv2.GRID_BIO]),
 ]
+# Cues 190-201: the series (docs/commentary/design-contract-2.md 8).
+VARIETY2_CAST += [
+    ("CastSeriesOpen", [_cast(en, ja) for en, ja in cv2.SERIES_OPEN]),
+    ("CastSeriesFinale", [_cast(en, ja) for en, ja in cv2.SERIES_FINALE]),
+    ("CastSeriesPole", [_cast(en, ja) for en, ja in cv2.SERIES_POLE]),
+    ("CastSeriesGrid", [_cast(en, ja) for en, ja in cv2.SERIES_GRID]),
+    ("CastSeriesTight", [_calm(en, ja) for en, ja in cv2.SERIES_TIGHT]),
+    ("CastSeriesRivals", [_calm(en, ja) for en, ja in cv2.SERIES_RIVALS]),
+    ("CastSeriesTraded", [_calm(en, ja) for en, ja in cv2.SERIES_TRADED]),
+    ("CastSeriesProvisional", [_cast(en, ja) for en, ja in cv2.SERIES_PROVISIONAL]),
+    ("CastSeriesWinLead", [_cast(en, ja) for en, ja in cv2.SERIES_WIN_LEAD]),
+    ("CastSeriesSameLead", [_cast(en, ja) for en, ja in cv2.SERIES_SAME_LEAD]),
+    ("CastSeriesNewLead", [_cast(en, ja) for en, ja in cv2.SERIES_NEW_LEAD]),
+    ("CastSeriesChampion", [_cast(en, ja) for en, ja in cv2.SERIES_CHAMPION]),
+]
 LIVELY += VARIETY2_CAST
 CUE_NAMES += [name for name, _ in VARIETY2_CAST]
 CUES += [takes[0] for _, takes in VARIETY2_CAST]
 CALL_COUNT = len(CUES)
-assert CALL_COUNT == len(CUE_NAMES) == 190
+assert CALL_COUNT == len(CUE_NAMES) == 202
 # Written and wired but without a voice by decision (2026-12-24): the race so far never changes the pace mode. The game
 # leaves a cue without a clip out of the draw.
 UNVOICED = {CUE_NAMES.index("CastPacePush"), CUE_NAMES.index("CastPaceSave")}

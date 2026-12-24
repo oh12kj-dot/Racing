@@ -140,7 +140,7 @@ def content(m, ue):
 # common-gaps cues; 2780 = 2292 plus driver backstories; 3000 = 2780 plus
 # cues 124-145; 3428 = the bank the current render_race_speech.py writes
 # (its --count): 3000 plus cues 146-160 and cast slots 233-238.
-SPEECH_BANK_SIZES = (78, 166, 1136, 1200, 1306, 1328, 1676, 1928, 1936, 2292, 2780, 3000, 3238, 3428)
+SPEECH_BANK_SIZES = (78, 166, 1136, 1200, 1306, 1328, 1676, 1928, 1936, 2292, 2780, 3000, 3238, 3428, 3500)
 
 
 def package(m, archive, unrealpak):

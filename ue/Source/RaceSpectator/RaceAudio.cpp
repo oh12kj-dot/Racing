@@ -229,6 +229,8 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
     bStrategyTalk=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoStrategyTalk"));
     bIntensity=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoIntensity"));
     bGridTalk=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoGridTalk"));
+    bSeriesTalk=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoSeriesTalk"));
+    SeriesBefore=nullptr; SeriesNow=nullptr; bSeriesTraced=false;
     if(!Owner || !bEnabled)
     {
         if(!VoiceReportPath.IsEmpty()) LoadVoiceCast(Assets,RaceSeed);
@@ -1445,6 +1447,9 @@ namespace
         // 180-189: calm and hot battle lines, then the time before the race.
         {1,false,108},{1,false,108},{2,false,20},{2,false,20},
         {1,false,-1},{1,false,-1},{2,false,-1},{2,false,-1},{1,false,-1},{1,false,-1},
+        // 190-201: the series.
+        {1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},{2,false,-1},{2,false,-1},
+        {2,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},
     };
 
     uint64 SpeechHash(int64 Frame,int32 Salt,uint64 Seed)
@@ -1799,6 +1804,7 @@ bool FRaceAudio::NamesCar(ECall Kind)
     case ECall::CastFresherTyres: case ECall::CastPacePush: case ECall::CastPaceSave:
     case ECall::CastBattleCalm: case ECall::CastBattleHot: case ECall::CastPressureCalm: case ECall::CastPressureHot:
     case ECall::CastGridBio:
+    case ECall::CastSeriesRivals: case ECall::CastSeriesTraded: case ECall::CastSeriesProvisional:
         return true;
     default:
         return false;
@@ -2372,6 +2378,7 @@ void FRaceAudio::ResetBroadcastHistory()
     bFreshOnly=false;
     LastScoredAt=-36000; HushFrames=0;
     Facts.Reset(); StoryLedger.Reset(); Prediction.Reset(); Variety->Intensity.Reset();
+    bSeriesLeadSaid=false; SeriesPairs=0; SeriesLeads=INDEX_NONE; SeriesSeen=-1;
     PredictionCount=AsideCount=0; PredictionSaid=0; PredictionSaidUntil=-1; bDriverOfDaySaid=false;
     CompareCount=0; PaceNews={};
 }
@@ -2437,7 +2444,8 @@ bool FRaceAudio::IsPairCue(ECall Kind)
     case ECall::CastProjectCatch: case ECall::CastGapDownHot:
     case ECall::CastCornerGain: case ECall::CastCornerLose: case ECall::CastStraightBehind: case ECall::CastStraightAhead:
     case ECall::CastBrakeLater: case ECall::CastFresherTyres:
-    case ECall::CastBattleCalm: case ECall::CastBattleHot: case ECall::CastPressureCalm: case ECall::CastPressureHot: return true;
+    case ECall::CastBattleCalm: case ECall::CastBattleHot: case ECall::CastPressureCalm: case ECall::CastPressureHot:
+    case ECall::CastSeriesRivals: case ECall::CastSeriesTraded: return true;
     default: return false;
     }
 }
@@ -3128,6 +3136,30 @@ void FRaceAudio::DispatchGridTalk(int64 Frame,int64 ShowFrames,const FSimFrame& 
         Offer(GridPair,1.,int64(Longest(ECall::CastGridPair))+SlotLength(SlotA)+SlotLength(SlotB)+Rate*12/100,HeardLast({ECall::CastGridPair}));
     if(Part==1 && GridCar!=INDEX_NONE && HasCue(ECall::CastGridBio,BroadcastMask) && ShownLeft>=1.)
         Offer(GridBio,1.4,Story,HeardLast({ECall::CastGridBio}));
+    // The series: which race it is, or where the leader of the standings starts, or how close the top two are.
+    ECall Series=ECall::Count;
+    int32 SeriesCar=INDEX_NONE, SeriesSlot=INDEX_NONE;
+    if(bSeriesTalk && SeriesBefore)
+    {
+        const auto& S=*SeriesBefore;
+        const int32 Top=S.Leader();
+        ECall Options[3]; int32 Count=0;
+        if(S.Races==0) Options[Count++]=ECall::CastSeriesOpen;
+        else
+        {
+            if(S.Races==RaceSeries::Length-1) Options[Count++]=ECall::CastSeriesFinale;
+            const int32 Start=Top>=0 && Top<int32(Grid.CarCount) ? int32(Grid.Status[Top].position) : 0;
+            if(Start>0) Options[Count++]=Start==1 ? ECall::CastSeriesPole : ECall::CastSeriesGrid;
+            int32 Second=INDEX_NONE;
+            for(int32 C=0;C<MaxCars;++C) if(S.Standing(C)==2) Second=C;
+            if(Second!=INDEX_NONE && S.Points(Top)-S.Points(Second)<RaceSeries::PointsFor(1,false)) Options[Count++]=ECall::CastSeriesTight;
+        }
+        if(Count) Series=Options[SpeechHash(0,751,VoiceSeed)%uint64(Count)];
+        if(Series==ECall::CastSeriesPole || Series==ECall::CastSeriesGrid) SeriesCar=Top;
+        if(Series==ECall::CastSeriesGrid) SeriesSlot=CastPositionSlot(Grid.Status[Top].position);
+        if(Series!=ECall::Count && HasCue(Series,BroadcastMask) && (SeriesSlot==INDEX_NONE || SlotLength(SeriesSlot)))
+            Offer(GridSeries,2.,int64(Longest(Series))+(SeriesSlot==INDEX_NONE ? 0 : SlotLength(SeriesSlot)+Rate*8/100),false);
+    }
     // The first line is never about what the last race opened with, so the same two topics do not come twice running.
     if(Part==0)
     {
@@ -3141,7 +3173,8 @@ void FRaceAudio::DispatchGridTalk(int64 Frame,int64 ShowFrames,const FSimFrame& 
         const int32 Topic=Cands[I].Id;
         Cands[I]=Cands[--N];
         FParts Parts; Parts.bNoCallout=true;
-        ECall Cue=Topic==GridWeather ? Weather : Topic==GridFormat ? Format : Topic==GridPair ? ECall::CastGridPair : ECall::CastGridBio;
+        ECall Cue=Topic==GridWeather ? Weather : Topic==GridFormat ? Format : Topic==GridPair ? ECall::CastGridPair : Topic==GridSeries ? Series : ECall::CastGridBio;
+        if(Topic==GridSeries) Parts.Slot=SeriesSlot;
         if(Topic==GridPair) { Parts.Slot=SlotA; Parts.Slot2=SlotB; }
         if(Topic==GridBio) { Parts.bGridBio=true; Parts.bGridLead=bLead; }
         if(!PlayComposed(Cue,1,Frame,Topic==GridBio ? GridCar : INDEX_NONE,Parts)) continue;
@@ -3151,6 +3184,7 @@ void FRaceAudio::DispatchGridTalk(int64 Frame,int64 ShowFrames,const FSimFrame& 
             VoiceTrace+=FString::Printf(TEXT("voice_grid tick=%lld part=%d topic=%d cue=%d end=%lld until=%lld pa_until=%lld shown=%d shown_left=%.2f lead=%d first=%d next=%d place=%d heard=%d\n"),
                 Frame,Part+1,Topic,int32(Cue),ClipEndFrame,Until,VenuePA.SpeakingUntil(),Shown+1,ShownLeft,Topic==GridBio && bLead ? 1 : 0,
                 Topic==GridPair ? First+1 : 0,Topic==GridPair ? Next+1 : 0,Topic==GridPair ? Place : 0,bHeard[Topic] ? 1 : 0);
+        if(Topic==GridSeries) { const RaceSeries::FRace Order=SeriesOrder(Grid); TraceSeries(Frame,Cue,SeriesCar,INDEX_NONE,&Order); }
         if(Topic==GridBio) { BioSaid|=1u<<GridCar; if(WhoSaidAt.IsValidIndex(GridCar)) WhoSaidAt[GridCar]=Frame; }
         if(Topic==GridPair && bStorylines)
             for(const int32 C:{First,Next})
@@ -3446,6 +3480,7 @@ void FRaceAudio::DispatchQuiet(int64 Frame,const FSimFrame& B,int32 Lead,int32 S
         SilenceFrom=-1; FMemory::Memzero(SilenceBy); HushFrames=0;
     };
     if(bPredictions) JudgePrediction(Frame,B);
+    TrackSeries(Frame,B);
     if(Busy(Frame)) { EndSilence(); return; }
     if(Lead==INDEX_NONE) return;
     if(SilenceFrom<0) SilenceFrom=Frame;
@@ -3843,6 +3878,55 @@ void FRaceAudio::SaveHeardMemory()
     }
 }
 
+void FRaceAudio::SetSeries(const RaceSeries::FStore* Before,const RaceSeries::FRace* Now,bool bTopTen)
+{
+    SeriesBefore=Before; SeriesNow=Now; bSeriesTopTen=bTopTen;
+    if(!Before || bSeriesTraced || (VoiceReportPath.IsEmpty() && CapturePath.IsEmpty())) return;
+    bSeriesTraced=true;
+    VoiceTrace+=FString::Printf(TEXT("voice_series_state races=%d length=%d\n"),Before->Races,RaceSeries::Length);
+    for(int32 I=0;I<Before->Races;++I)
+        for(int32 C=0;C<MaxCars;++C)
+            VoiceTrace+=FString::Printf(TEXT("voice_series_past race=%d car=%d position=%d dnf=%d\n"),I+1,C+1,Before->Race[I].Position[C],Before->Race[I].bDnf[C] ? 1 : 0);
+    for(int32 A=0;A<MaxCars;++A)
+        for(int32 B=A+1;B<MaxCars;++B)
+            if(Before->Contacts[A][B] || Before->Passes[A][B] || Before->Passes[B][A])
+                VoiceTrace+=FString::Printf(TEXT("voice_series_pair a=%d b=%d passes_ab=%d passes_ba=%d contacts=%d\n"),
+                    A+1,B+1,Before->Passes[A][B],Before->Passes[B][A],Before->Contacts[A][B]);
+}
+
+int32 FRaceAudio::SeriesLeaderWith(const RaceSeries::FStore& Before,const RaceSeries::FRace& Now)
+{
+    const TUniquePtr<RaceSeries::FStore> After=MakeUnique<RaceSeries::FStore>(Before);
+    After->AddRace(Now);
+    return After->Leader();
+}
+
+RaceSeries::FRace FRaceAudio::SeriesOrder(const FSimFrame& B)
+{
+    RaceSeries::FRace Out;
+    for(int32 C=0;C<FMath::Min(int32(B.CarCount),MaxCars);++C)
+    { Out.Position[C]=int32(B.Status[C].position); Out.bDnf[C]=B.Status[C].dnf_reason!=SIM_DNF_NONE; }
+    return Out;
+}
+
+void FRaceAudio::TrackSeries(int64 Frame,const FSimFrame& B)
+{
+    // Twice a second: who would lead the standings if the race ended in the order of this frame, and since when.
+    if(!bSeriesTalk || !SeriesBefore || SeriesBefore->Races==0 || Frame%(SimFrameHz/2)!=0) return;
+    const int32 Now=SeriesLeaderWith(*SeriesBefore,SeriesOrder(B));
+    if(Now!=SeriesLeads || SeriesSeen<0 || Frame-SeriesSeen>SimFrameHz || Frame<SeriesSeen) { SeriesLeads=Now; SeriesLeadsSince=Frame; }
+    SeriesSeen=Frame;
+}
+
+void FRaceAudio::TraceSeries(int64 Frame,ECall Cue,int32 Car,int32 Car2,const RaceSeries::FRace* Order)
+{
+    if(VoiceReportPath.IsEmpty() && CapturePath.IsEmpty()) return;
+    VoiceTrace+=FString::Printf(TEXT("voice_series tick=%lld cue=%d car=%d car2=%d\n"),Frame,int32(Cue),Car+1,Car2+1);
+    if(Order)
+        for(int32 C=0;C<MaxCars;++C)
+            VoiceTrace+=FString::Printf(TEXT("voice_series_order tick=%lld car=%d position=%d dnf=%d\n"),Frame,C+1,Order->Position[C],Order->bDnf[C] ? 1 : 0);
+}
+
 void FRaceAudio::JudgePrediction(int64 Frame,const FSimFrame& B)
 {
     // Stage 2 J: settle the analyst's open prediction from the recording, then offer the line that says so for 20 s.
@@ -4052,6 +4136,26 @@ bool FRaceAudio::DispatchScored(int64 Frame,const FSimFrame& B,int32 Lead,int32 
     if(PaceNews.Car!=INDEX_NONE && (PaceNews.Car>=Cars || Frame-PaceNews.Frame>20*SimFrameHz || B.Status[PaceNews.Car].pace_mode!=PaceNews.Mode)) PaceNews={};
     if(bStrategy && PaceNews.Car!=INDEX_NONE && PaceNews.Car==OnAir.Car && Racing(PaceNews.Car) && PendingRadio.Car!=PaceNews.Car && HasCue(PaceCue,BroadcastMask))
         Offer(CandPace,.65,1.,60);
+    // The series: the pair on screen has met in an earlier race; the car on screen would lead the standings as they run.
+    const bool bSeries=bSeriesTalk && SeriesBefore && SeriesBefore->Races>0 && !bNoNameOnly && bLegacyOk;
+    ECall SeriesPair=ECall::Count;
+    // No gap is said, so the two only have to be together now; the measured gap is known for a third of a lap at a time.
+    bool bTogether=bPair && G<=1.5;
+    if(!bTogether && bSeries && Front!=INDEX_NONE && Geometry && Geometry->Length>0. && B.Status[Front].laps==B.Status[Back].laps)
+    {
+        double D=B.Status[Front].s-B.Status[Back].s;
+        if(D<0.) D+=Geometry->Length;
+        bTogether=D/FMath::Max(1.,double(B.Status[Back].speed_mps))<=1.5;
+    }
+    // Only in a shot that holds both cars: after a pass the camera stays with one of them.
+    bTogether=bTogether && (OnAir.Story.StartsWith(TEXT("battle:")) || OnAir.Story.StartsWith(TEXT("pack:")));
+    if(bSeries && bTogether && SeriesPairs<2 && Facts.LastAt(FactKey(EFact::SeriesRivals,Front,Back))<0)
+        SeriesPair=SeriesBefore->Contacts[Front][Back]>0 ? ECall::CastSeriesRivals :
+            SeriesBefore->Passes[Front][Back]>0 && SeriesBefore->Passes[Back][Front]>0 ? ECall::CastSeriesTraded : ECall::Count;
+    if(SeriesPair!=ECall::Count && HasCue(SeriesPair,BroadcastMask)) Offer(CandSeriesPair,1.1,PairRest,90);
+    if(bSeries && !bSeriesLeadSaid && LapNow*2>RaceLaps && SeriesLeads!=INDEX_NONE && SeriesLeads!=SeriesBefore->Leader() && SeriesLeads==OnAir.Car &&
+        Frame-SeriesLeadsSince>=10*SimFrameHz && Racing(SeriesLeads) && HasCue(ECall::CastSeriesProvisional,BroadcastMask))
+        Offer(CandSeriesLead,1.3,1.,0);
     // Who the drivers are, the tyres, a general word.
     if(!bNoNameOnly && SinceGreen>=60*SimFrameHz) Offer(CandWho,.6,1.,45);
     if(bLegacyOk && !bAskTyresSaid && !bWet && LapNow>=3) Offer(CandAskTyres,.6,1.,0);
@@ -4297,6 +4401,24 @@ bool FRaceAudio::DispatchScored(int64 Frame,const FSimFrame& B,int32 Lead,int32 
         case CandAskTyres:
             if(!PlaySpeech(ECall::CastAskTyres,1,Frame,INDEX_NONE)) return false;
             bAskTyresSaid=true; LastFillAt=Frame; return true;
+        case CandSeriesPair:
+        {
+            FParts Parts; Parts.bNoCallout=true; Parts.Car2=Front;
+            if(!PlayComposed(SeriesPair,1,Frame,Back,Parts)) return false;
+            ++SeriesPairs; LastFillAt=Frame;
+            Facts.Note(FactKey(EFact::PairTalk,Front,Back),0.,Frame); Facts.Note(FactKey(EFact::SeriesRivals,Front,Back),0.,Frame);
+            TraceSeries(Frame,SeriesPair,Back,Front,nullptr);
+            return true;
+        }
+        case CandSeriesLead:
+        {
+            FParts Parts; Parts.bForceCallout=true; Parts.bNameInTurn=true;
+            const RaceSeries::FRace Order=SeriesOrder(B);
+            if(SeriesLeaderWith(*SeriesBefore,Order)!=SeriesLeads || !PlayComposed(ECall::CastSeriesProvisional,1,Frame,SeriesLeads,Parts)) return false;
+            bSeriesLeadSaid=true; LastFillAt=Frame;
+            TraceSeries(Frame,ECall::CastSeriesProvisional,SeriesLeads,INDEX_NONE,&Order);
+            return true;
+        }
         case CandQuiet:
         {
             const ECall Quiet=bWet ? Situational(ECall::CastQuietWet) : RaceLaps>1 && LapNow*2>RaceLaps ? Situational(ECall::CastQuietLate) : ECall::CastQuiet;
@@ -4566,6 +4688,8 @@ void FRaceAudio::DispatchWrapUp(int64 Frame,const FSimFrame& A,const FSimFrame& 
         if(PlayComposed(Cue,3,Frame,Car,Parts)) { ++WrapStage; return; }
         if(LastDropReason==1) ++WrapStage;
     };
+    // Without a series its stage takes no time at all, so everything after it is said when it always was.
+    if(WrapStage==4 && (!bSeriesTalk || !SeriesBefore || SeriesBefore->Complete())) ++WrapStage;
     switch(WrapStage)
     {
     case 0:
@@ -4596,6 +4720,23 @@ void FRaceAudio::DispatchWrapUp(int64 Frame,const FSimFrame& A,const FSimFrame& 
     }
     case 4:
     {
+        // Stage 4 S: what the race did to the standings, once the ten places that score are settled.
+        if(Since>60*SimFrameHz) { ++WrapStage; return; }
+        if(!SeriesNow || !bSeriesTopTen) return;
+        const RaceSeries::FRace Order=*SeriesNow;
+        const int32 Was=SeriesBefore->Leader(), Is=SeriesLeaderWith(*SeriesBefore,Order);
+        const bool bLast=SeriesBefore->Races==RaceSeries::Length-1;
+        const ECall Cue=bLast ? ECall::CastSeriesChampion : Is==WrapWinner ? ECall::CastSeriesWinLead : Is==Was ? ECall::CastSeriesSameLead : ECall::CastSeriesNewLead;
+        if(!HasCue(Cue,BroadcastMask)) { ++WrapStage; return; }
+        FParts Parts;
+        if(bLast) { Parts.TailCar=Is; Want(EWant::Third,Is,INDEX_NONE,75,true,Frame,0,Frame+20*SimFrameHz); }
+        const int32 Before=WrapStage;
+        Say(Cue,INDEX_NONE,Parts);
+        if(WrapStage!=Before && LastDropReason==0) TraceSeries(Frame,Cue,Is,INDEX_NONE,&Order);
+        return;
+    }
+    case 5:
+    {
         if(Since>75*SimFrameHz) { ++WrapStage; return; }
         const int32 Grid=GridPos[WrapWinner];
         FParts Parts;
@@ -4624,7 +4765,7 @@ void FRaceAudio::DispatchWrapUp(int64 Frame,const FSimFrame& A,const FSimFrame& 
         }
         return;
     }
-    case 5:
+    case 6:
     {
         // Stage 2 R: the driver of the day, the car that gained the most places from the grid (four or more), not the
         // winner, with the analyst's reason. The name follows the presenter's lead-in, as for second and third.

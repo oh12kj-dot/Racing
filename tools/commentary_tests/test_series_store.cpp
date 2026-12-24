@@ -16,6 +16,7 @@ int main()
     EXPECT(S.Points(1)==18 && S.Points(22)==18);  // car 23 is P2 in race 2
     EXPECT(S.Standing(0)==1);
     EXPECT(S.Standing(1)==2 && S.Standing(22)==3);    // tie on points and wins: lower id first
+    EXPECT(S.Leader()==0 && FStore().Leader()==-1 && !S.Complete());
     S.NotePass(4,7); S.NotePass(7,4); S.NoteContact(2,3);
     EXPECT(S.Rivals(4,7) && S.Rivals(3,2) && !S.Rivals(4,5));
     const std::string T=S.Encode();

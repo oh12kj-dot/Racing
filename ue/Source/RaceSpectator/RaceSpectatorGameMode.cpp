@@ -868,6 +868,10 @@ void ARaceSpectatorGameMode::TickStartMenu()
         Actions.ContactDamage = [this](bool bEnable) { if (!PendingMenuLaps) bRaceContactDamage = bEnable; };
 		Actions.Exit = []() { FPlatformMisc::RequestExitWithStatus(false, 0); };
         Actions.Settings=[this](){ToggleSettings();};
+        Actions.Series = [this](bool bOn) { if (!PendingMenuLaps) ChooseSeries(bOn); };
+        Actions.NewSeries = [this]() { if (!PendingMenuLaps) RestartSeries(); };
+        Actions.SeriesProgress = [this](FString& Text) { return SeriesProgress(Text); };
+        Actions.bSeries = SeriesChosen();
 		Actions.CycleResolution = [this]() { CycleDisplayResolution(); bRefocusStartMenu = true; };
 		Actions.CycleWindowMode = [this]() { ToggleDisplayFullscreen(); bRefocusStartMenu = true; };
 		Actions.SelectResolution = [this](FIntPoint Size, bool bUpscale) { SetDisplayResolution(Size, bUpscale); bRefocusStartMenu = true; };
@@ -2025,7 +2029,8 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
         SoundStyles.Add(bRoadRace ? RoadSportRoster::FamilyBySlot(C) : bFormulaRace ? (C/2)%5 : GT3Cockpit.BodyStyle(C));
     // This race's drivers are drawn from the common-name pool by the race seed (display only;
     // the sim never sees them). Set before the audio cast (surname callouts) and the HUD draw.
-    RaceRoster::SetSeed(Seed);
+    // In a series they are drawn once for all its races.
+    RaceRoster::SetSeed(BeginSeriesRace(MenuLaps!=0));
     RaceAudio.Init(this,Track,Assets,SoundStyles,Seed,bFormulaRace,bRoadRace);
     PitComparison.Reset();
     PitCompareView={};
@@ -2565,6 +2570,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
         const bool bShown=bOnAir && bHasAppliedShot;
         RaceAudio.SetBroadcastContext(bShown ? TConstArrayView<FRaceAudioOnAir>(OnAirRing,OnAirRingSize) : TConstArrayView<FRaceAudioOnAir>(),
             bShown ? NewestOnAir : -1,IncidentNotes);
+        UpdateSeries();
         RaceAudio.SetReplay(bReplay ? &*Insert : nullptr,PlaySeconds,bFinishReviewClip,InstantReplayBroke);
         RaceAudio.Update(*Recording,PictureSeconds,DeltaSeconds,Speed,!bPaused && !bWaiting,
             Ear->GetActorTransform(),CabinCar,bReplay ? -1 : LeaderFinishFrame,
@@ -3217,6 +3223,7 @@ void ARaceSpectatorGameMode::UpdateHud()
 	}
     const bool bTimingAvailable = F.GreenTick != TNumericLimits<uint64>::Max()
         && F.SimTick >= F.GreenTick && F.SimTick - F.GreenTick >= SimFrameHz * 3 / 2;
+	UpdateSeriesHud(M);
 	const int32 Row = FillTower(FrameIdx, M);
 	if (bFinal && M.Banner.IsEmpty() && FrameIdx < LeaderFinishFrame + 5 * SimFrameHz)
 	{
@@ -4488,6 +4495,7 @@ void ARaceSpectatorGameMode::ShutdownWorker()
 
 void ARaceSpectatorGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+    LeaveSeries();
     GT3RearView.Stop(GetWorld());
     BattlePip.Stop();
     CloseStartMenuPrompt(false);

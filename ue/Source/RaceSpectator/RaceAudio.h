@@ -8,6 +8,7 @@
 #include "CommentaryMemory.h"
 #include "CornerCompare.h"
 #include "PitComparison.h"
+#include "SeriesStore.h"
 
 class AActor;
 class UAudioComponent;
@@ -97,6 +98,9 @@ public:
         VenuePA.DispatchGrid(Frame,Show,Grid);
         DispatchGridTalk(Frame,Show,Grid,RaceLaps,Shown,ShownSince,ShownLeft);
     }
+    // The series this race belongs to (null: a race on its own): the results before it and, once the leader has finished,
+    // the order at the shown frame; bTopTen: the places that score are settled. Set before Update.
+    void SetSeries(const RaceSeries::FStore* Before,const RaceSeries::FRace* Now,bool bTopTen);
     bool CuePitComparison(const FPitComparison::FView& V,int64 Frame);
     // Screen match (docs/screen-match.md): the cars the playing broadcast clip is about.
     struct FSpeakingSubject { int32 Cue=INDEX_NONE, Car=INDEX_NONE, Car2=INDEX_NONE, ObjectId=INDEX_NONE; int64 Start=-1; };
@@ -201,6 +205,9 @@ private:
         // time before the race.
         CastBattleCalm, CastBattleHot, CastPressureCalm, CastPressureHot,
         CastGridDry, CastGridWet, CastGridFormat5, CastGridFormat8, CastGridPair, CastGridBio,
+        // 190-201 (docs/commentary/design-contract-2.md 8): the series, before, during and after a race.
+        CastSeriesOpen, CastSeriesFinale, CastSeriesPole, CastSeriesGrid, CastSeriesTight, CastSeriesRivals,
+        CastSeriesTraded, CastSeriesProvisional, CastSeriesWinLead, CastSeriesSameLead, CastSeriesNewLead, CastSeriesChampion,
         Count
     };
     enum class ESpeech : uint8 { Off, Radio, Broadcast };
@@ -492,7 +499,7 @@ private:
     // Stage 3 Q: the commentary before the race. GridFrame is negative while the show runs.
     void DispatchGridTalk(int64 Frame,int64 ShowFrames,const FSimFrame& Grid,uint32 RaceLaps,int32 Shown,double ShownSince,double ShownLeft);
     void EndGridTalk();
-    enum EGridTopic : int32 { GridWeather=0, GridFormat, GridPair, GridBio, GridTopicCount };
+    enum EGridTopic : int32 { GridWeather=0, GridFormat, GridPair, GridBio, GridSeries, GridTopicCount };
     int64 GridFrame=0;
     uint8 GridTold=0, GridTopics=0;                 // bits: the two places for a line, the topics used
     int32 GridCar=INDEX_NONE;                       // the car the grid camera has settled on
@@ -501,7 +508,7 @@ private:
     enum ECandidate : int32 { CandAskBattle, CandGapChasing, CandGapTrend, CandProject, CandPredict, CandPredictSaid, CandAskLate,
         CandLeadingBy, CandLapsToGo, CandRecap, CandBigMover, CandStoryPayoff, CandStillToStop, CandWho, CandAskTyres, CandQuiet,
         CandRecall, CandTally, CandCorner, CandTalk, CandAside, CandBattle,
-        CandCompareCorner, CandCompareStraight, CandCompareBrake, CandFresher, CandPace, CandCount };
+        CandCompareCorner, CandCompareStraight, CandCompareBrake, CandFresher, CandPace, CandSeriesPair, CandSeriesLead, CandCount };
     int64 CandidateAt[CandCount]={};               // when each kind of topic was last spoken
     int64 LastScoredAt=-36000, HushFrames=0;
     // A topic that may be left out is left out when all its sentences were said in the last five minutes.
@@ -545,6 +552,16 @@ private:
     int32 CompareCount=0;
     struct FPaceNews { int32 Car=INDEX_NONE; uint32 Mode=0; int64 Frame=0; } PaceNews;   // the car on screen changed pace
     void JudgePrediction(int64 Frame,const FSimFrame& B);
+    // Stage 4 S: the series.
+    bool bSeriesTalk=true, bSeriesTraced=false, bSeriesTopTen=false, bSeriesLeadSaid=false;
+    const RaceSeries::FStore* SeriesBefore=nullptr;
+    const RaceSeries::FRace* SeriesNow=nullptr;
+    int32 SeriesLeads=INDEX_NONE, SeriesPairs=0;    // who leads the standings as they run
+    int64 SeriesLeadsSince=0, SeriesSeen=-1;
+    static int32 SeriesLeaderWith(const RaceSeries::FStore& Before,const RaceSeries::FRace& Now);
+    static RaceSeries::FRace SeriesOrder(const FSimFrame& B);
+    void TrackSeries(int64 Frame,const FSimFrame& B);
+    void TraceSeries(int64 Frame,ECall Cue,int32 Car,int32 Car2,const RaceSeries::FRace* Order);
     bool bDriverOfDaySaid=false;
     int64 LastBioAt=-36000, LastWhoAt=-36000;
     uint64 BioNoteUsed=0;

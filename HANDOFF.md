@@ -20,7 +20,9 @@
 - 第2段（I・H、cue 169〜179、文36、音声は作成済み、ペースの文を除く）: 2台の比較（コーナー、一番長い直線、ブレーキの奥さ、`-SimAppNoCornerCompare`）と、作戦の説明（ピットの結果、タイヤの新しさ、ペース、`-SimAppNoStrategyTalk`）。計算は `CornerCompare.h`、単体テストは `tools/commentary_tests/test_corner_compare.cpp`。今の音声では実況が第1段と全行一致。計測は、長さの近い仮の音を入れた SimAssets（`target/commentary/placeholder.py`）で行い、言った内容は DLL から取り出した記録と照合する（`target/commentary/dump.py`、`verify.py`、git 管理外）。
 - 第2段の注意: `Pedals.brake` の 0.2 超えを踏み始めにすると、アクセルを踏んだままの一瞬の操作を拾って逆のことを言う。`pace_mode` は調べた8周4本で一度も変わらず、ペースの文は今のところ流れない。
 - 第3段（K・Q、cue 180〜189 と 159 の追加3文、文36、音声は作成済み）: 2台の争いを落ち着いた・普通・熱いで話し分け（`FIntensity`、`-SimAppNoIntensity`）、レース前の映像の間に実況が最大2本話す（`DispatchGridTalk`、`-SimAppNoGridTalk`）。仮の音の5周4本は合格、8周・決定性・自己テストは未実施（`notes.md`）。cue は 190 まで使い、`FHeardMemory::MaxCues` は 192。
-- 第1〜3段の音声は作成済み（3428 本、`C:/AI/tools/chatterbox/bank-3428-mx`、cue 178・179 は作らない）。放送8本の検査は 8/8 だが、5周 seed 1812594824 の話す時間が 0.346 で下限 0.35 を下回る。同じ周に入った2台をオーバーカットと言う誤りは `17f59de8` で修正し、2本で確認した。KJ は 0.346 を受け入れ、2026-12-25 01:41 に master `f9c80765` としてデスクトップ版へ反映した（控えは `dist/RaceSpectator-rollback-e3a462ad-20261225-014128`、push はまだ）。計測は走行ロジックの `e3a462ad` が入る前の走りで行った。第4段は「KJ に聞くこと」の答えを待つ。
+- 第1〜3段の音声は作成済み（3428 本、`C:/AI/tools/chatterbox/bank-3428-mx`、cue 178・179 は作らない）。放送8本の検査は 8/8 だが、5周 seed 1812594824 の話す時間が 0.346 で下限 0.35 を下回る。同じ周に入った2台をオーバーカットと言う誤りは `17f59de8` で修正し、2本で確認した。KJ は 0.346 を受け入れ、2026-12-25 01:41 に master `f9c80765` としてデスクトップ版へ反映した（控えは `dist/RaceSpectator-rollback-e3a462ad-20261225-014128`、push はまだ）。計測は走行ロジックの `e3a462ad` が入る前の走りで行った。
+- 第4段 S（シリーズ、cue 190〜201、`design-contract-2.md` 8節）: 作業ブランチで完成、master とデスクトップ版は未反映。開始画面で「Series」を選ぶと、同じ 24 人で5レース、点数を `Saved/Series.txt` に残す（`RaceSpectatorGameModeSeries.cpp`、`SeriesStore.h`）。順位表はレース前の映像の間と全車ゴール後だけ。音声は 3500 本（`C:/AI/tools/chatterbox/bank-3500-mx`）で、パッケージ時に `RACE_SPEECH_ASSETS` に指定する。
+- 第4段の未解決: 8周 seed 2 が一致 0.896（シリーズなしでも 0.891）と無音 26.2 s で基準に届かない。グリッドが毎回車番順なので #1 が勝ちやすい。「このままなら首位」は計測したレースでは一度も流れていない。日本語の声（T）は KJ が試作 `target/commentary/ja-samples/` を選ぶまで進めない。
 
 ## Civic Type R・DB11 AMR・MC20 外装再構築（2026-12-24、`2497b5d9`、デスクトップ版へ反映済み）
 

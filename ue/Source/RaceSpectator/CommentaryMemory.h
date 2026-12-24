@@ -44,7 +44,7 @@ namespace RaceCommentary
 
     // Kinds of fact the broadcast remembers (stage 1, B). The key is the kind and the cars it is about.
     enum class EFact : uint8_t { PairGap=1, LeadGap=2, PairTalk=3, FastestHolder=4, Mover=5, StillToStop=6,
-        CornerCompare=7, FresherTyres=8 };
+        CornerCompare=7, FresherTyres=8, SeriesRivals=9 };
     inline uint32_t FactKey(EFact Kind,int32_t CarA,int32_t CarB=-1)
     {
         // Pairs are unordered: the same battle is the same story whichever car is named first.
@@ -107,7 +107,7 @@ namespace RaceCommentary
     // settings as one hex digit per slot (counts stop at 15). Old counts fade: Age() halves them each new race.
     struct FHeardMemory
     {
-        static constexpr int32_t MaxCues=192, Wordings=7;
+        static constexpr int32_t MaxCues=256, Wordings=7;
         uint8_t Count[MaxCues][Wordings]={};
 
         void Reset() { std::memset(Count,0,sizeof(Count)); }

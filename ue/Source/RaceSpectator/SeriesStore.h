@@ -1,8 +1,8 @@
 #pragma once
 
 // Series results kept between races (docs/commentary/design-contract.md, stage 3 S). Plain C++17 with no engine types,
-// tested by tools/commentary_tests/. Not wired into the game yet: the points table and whether the standings appear on
-// screen are KJ's decisions (the contract lists them), and the game mode must keep one roster for the whole series.
+// tested by tools/commentary_tests/. The game mode loads and saves it and draws the drivers from Seed for the whole
+// series (docs/commentary/design-contract-2.md 8).
 // The text format is one line per record, so it is easy to read and to check by hand:
 //   series <seed> <races>
 //   race <index> <laps> <car>:<position>:<grid>:<dnf> ... (24 cars, car ids 1-24)
@@ -13,9 +13,14 @@
 #include <cstring>
 #include <string>
 
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable : 4996)   // sscanf: every read is a bounded number
+#endif
+
 namespace RaceSeries
 {
-    constexpr int32_t MaxCars=24, MaxRaces=32;
+    constexpr int32_t MaxCars=24, MaxRaces=32, Length=5;   // Length: races in a series
     // The points of a finishing position (1-based); a DNF scores none. Default: 25-18-15-12-10-8-6-4-2-1.
     inline int32_t PointsFor(int32_t Position,bool bDnf)
     {
@@ -54,6 +59,13 @@ namespace RaceSeries
             }
             return Rank;
         }
+        // The car on top of the standings, or -1 before the first race.
+        int32_t Leader() const
+        {
+            for(int32_t C=0;Races>0 && C<MaxCars;++C) if(Standing(C)==1) return C;
+            return -1;
+        }
+        bool Complete() const { return Races>=Length; }
         void NotePass(int32_t A,int32_t B) { if(A>=0 && A<MaxCars && B>=0 && B<MaxCars && A!=B) ++Passes[A][B]; }
         void NoteContact(int32_t A,int32_t B) { if(A>=0 && A<MaxCars && B>=0 && B<MaxCars && A!=B) { ++Contacts[A][B]; ++Contacts[B][A]; } }
         // A rivalry worth a line: they touched before, or passed each other both ways.
@@ -114,3 +126,7 @@ namespace RaceSeries
         }
     };
 }
+
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif

@@ -198,6 +198,8 @@ namespace
 void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
 {
     Actions = MoveTemp(InActions);
+    bSeriesSelected = Actions.bSeries;
+    ReadSeries();
     GT3Choice = Option(TEXT("GT3"),Red,[this](){ return SelectedClass==ERaceClass::GT3; },
         [this](){ return SetClass(ERaceClass::GT3); });
     FormulaChoice = Option(TEXT("Formula AX-26"),Ice,[this](){ return SelectedClass==ERaceClass::Formula; },
@@ -235,6 +237,17 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
     StartChoice = SNew(SButton).ButtonStyle(&Tile()).IsFocusable(false).ClickMethod(EButtonClickMethod::MouseDown)
         .ContentPadding(FMargin(18,12)).OnClicked_Lambda([this](){ return StartSelected(); })
         [Text(TEXT("START RACE  [ENTER]"),17,Lime,true)];
+
+    const auto SingleChoice = Option(TEXT("Single race"),Lime,[this](){ return !bSeriesSelected; },[this](){ return SetSeries(false); });
+    const auto SeriesChoice = Option(TEXT("Series"),Gold,[this](){ return bSeriesSelected; },[this](){ return SetSeries(true); });
+    const auto NewSeriesChoice = SNew(SButton).ButtonStyle(&Tile()).IsFocusable(false).ClickMethod(EButtonClickMethod::MouseDown)
+        .ContentPadding(FMargin(14,9)).OnClicked_Lambda([this](){ return StartNewSeries(); })
+        .Visibility_Lambda([this](){ return bSeriesSelected && SeriesRaces>0 ? EVisibility::Visible : EVisibility::Hidden; })
+        [
+            SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",13))
+            .ColorAndOpacity_Lambda([this]() -> FSlateColor { return bConfirmNewSeries ? Red : Muted; })
+            .Text_Lambda([this](){ return FText::FromString(bConfirmNewSeries ? TEXT("Press again to erase the points") : TEXT("New series  [N]")); })
+        ];
 
     ChildSlot
     [
@@ -291,6 +304,17 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
                                     : (bRainSelected ? TEXT("Wet surface  /  rain tyres") : TEXT("Dry surface  /  slick tyres"))); })], FMargin(16.f))]
                     ]
                     + SVerticalBox::Slot().AutoHeight().Padding(0,9,0,0)
+                    [Panel(SNew(SVerticalBox)
+                        + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,7)[Text(TEXT("04  /  SERIES  [S]"),12,Muted,true)]
+                        + SVerticalBox::Slot().AutoHeight()
+                        [SNew(SHorizontalBox)
+                            + SHorizontalBox::Slot().AutoWidth().Padding(0,0,6,0)[SingleChoice]
+                            + SHorizontalBox::Slot().AutoWidth().Padding(0,0,14,0)[SeriesChoice]
+                            + SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+                            [SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular",13)).ColorAndOpacity(Muted)
+                                .Text_Lambda([this](){ return FText::FromString(bSeriesSelected ? SeriesText : FString(TEXT("One race on its own, new drivers every time"))); })]
+                            + SHorizontalBox::Slot().AutoWidth()[NewSeriesChoice]], FMargin(16.f))]
+                    + SVerticalBox::Slot().AutoHeight().Padding(0,9,0,0)
                     [Panel(SNew(SHorizontalBox)
                         + SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
                         [SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",15)).ColorAndOpacity(Paper)
@@ -316,6 +340,30 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
             ]
         ]
     ];
+}
+
+void SRaceStartMenu::ReadSeries()
+{
+    SeriesRaces = Actions.SeriesProgress ? Actions.SeriesProgress(SeriesText) : 0;
+}
+
+FReply SRaceStartMenu::SetSeries(bool bOn)
+{
+    bSeriesSelected = bOn;
+    bConfirmNewSeries = false;
+    if (Actions.Series) Actions.Series(bOn);
+    return FReply::Handled();
+}
+
+FReply SRaceStartMenu::StartNewSeries()
+{
+    // The points of a series under way are lost, so it takes a second press.
+    if (!bSeriesSelected || SeriesRaces==0) return FReply::Handled();
+    if (!bConfirmNewSeries) { bConfirmNewSeries = true; return FReply::Handled(); }
+    bConfirmNewSeries = false;
+    if (Actions.NewSeries) Actions.NewSeries();
+    ReadSeries();
+    return FReply::Handled();
 }
 
 FReply SRaceStartMenu::OpenGarage()
@@ -383,6 +431,8 @@ FReply SRaceStartMenu::OnKeyDown(const FGeometry&, const FKeyEvent& Event)
         return StartSelected();
     }
     if (Key==EKeys::V) return OpenGarage();
+    if (Key==EKeys::S) return SetSeries(!bSeriesSelected);
+    if (Key==EKeys::N) return StartNewSeries();
     if (Key==EKeys::R) return SetWeather(!bRainSelected);
 	else if (Key == EKeys::D) return ToggleDamage();
 	else if (Key == EKeys::Escape) Actions.Exit();

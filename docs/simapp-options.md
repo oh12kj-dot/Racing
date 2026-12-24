@@ -125,6 +125,7 @@
 | `-SimAppNoRoster` | スイッチ | RaceRoster.h | 選手名を使わず車番だけにする |
 | `-SimAppNoRubberLine` | スイッチ | TrackMesh.cpp | 走行ラインのゴムの跡を出さない |
 | `-SimAppNoRunoffWear` | スイッチ | VenueRoadEdge.inl | 退避路の傷みを出さない |
+| `-SimAppNoSeriesTalk` | スイッチ | RaceAudio.cpp | 実況がシリーズ（ランキング、前のレースでの接触など）を話さない。順位表と保存はそのまま |
 | `-SimAppNoSparks` | スイッチ | RaceImpactFx.cpp | 火花を切る |
 | `-SimAppNoSpectatorBanks` | スイッチ | VenueSpectatorBanks.h | 観客席の土手を出さない |
 | `-SimAppNoSponsorArt` | スイッチ | VenueSponsors.h | 看板の絵を出さない |
@@ -176,6 +177,7 @@
 | `-SimAppScript=` | 値 | RaceSpectatorGameMode.cpp | 再生の操作を並べた文字列（`;` 区切り。RunScript()） |
 | `-SimAppSeconds=` | 値 | RaceSpectatorGameMode.cpp | N 秒分のレースを再生し、集計を記録して終わる（0 = 終わらない） |
 | `-SimAppSeed=` | 値 | RaceSpectatorGameMode.cpp | レースの種（省略すると起動のたびに別） |
+| `-SimAppSeries=` | 値 | RaceSpectatorGameModeSeries.cpp | このファイルの成績を使ったシリーズの1レースにする（なければ新しく作る） |
 | `-SimAppSettingsCapture=` | 値 | RaceSpectatorGameMode.cpp | 設定画面の画像の出力先 |
 | `-SimAppSettingsReport=` | 値 | RaceSpectatorGameMode.cpp | 設定画面の確認結果の出力先 |
 | `-SimAppSettingsTest=` | 値 | RaceSpectatorGameMode.cpp | 設定画面の自動確認の種類 |
