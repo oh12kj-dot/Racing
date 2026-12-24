@@ -49,7 +49,7 @@
 
 Revuelto はメーカーのメディアサイトの諸元ページがこの環境から開けなかった。KJPC の AI が Lamborghini 公式の数値で確かめ直す。
 
-参照写真の一覧は [README-ADD4.md](README-ADD4.md) と [references-add4.json](references-add4.json)（2026-12-24 作成）。正面・真横・真後ろの候補は 296 GTB・765LT・Revuelto が3方向ずつ、Charger は未特定。
+参照写真の一覧は [README-ADD4.md](README-ADD4.md) と [references-add4.json](references-add4.json)（2026-12-24 作成、同じ日にブラウザで写真を1枚ずつ開いて選び直した）。正面・真横・真後ろは4台とも3方向ずつ目で確かめてある。足りないのは各車の真上と、2001年の映画の Charger そのものの写真。
 
 ## プロンプト
 
@@ -178,10 +178,10 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）の Road Sport クラス
 
 ## 外装（写真で校正して作る）
 - やり方は今の 13台（特に mc20・db11・civic）と同じ: `tools/road_sculpt/picks_<id>.py` に写真上の目印を書き、`py tools/road_sculpt/run_calib.py <id>` でカメラと目印の3次元位置を解き、`tools/road_sculpt/<id>.py` で車体を1枚の連続した面として作り、灯火・開口・窓・見切り線を同じ面から切り出し、`py tools/road_sculpt/export.py <id>` で `ue/Source/RaceSpectator/RoadSculpt<Car>.inl` を書き出す（生成物なので手で直さない）。重ね合わせは `py tools/road_sculpt/try_car.py <id>`。
-- 写真は docs/car-references/add4/references-add4.json の一覧から始める。一覧は写真の説明とファイル名だけで作ったもので、写真はまだ誰も見ていない（checked はすべて「ファイル名と説明のみ」か「未特定」）。
-  - views（正面・真横・真後ろ）の class が outline_candidate の写真は、開いて、正対しているか、レンズのゆがみ、車の端が切れていないか、年式とグレードが上の表と同じか、CG でないかを確かめ、合えば輪郭の基準として使う。合わなければ alternates を順に確かめる。どれも合わなければ web で探す。
+- 写真は docs/car-references/add4/references-add4.json の一覧から始める。一覧の写真は、クラウドのブラウザで1枚ずつ開いて選んだもの（checked に「目視確認」か「サムネイルで目視確認」）。
+  - views（正面・真横・真後ろ）の写真は class が outline で、2026-12-24 に写真を開いて、正対しているか、年式とグレード、手が入っていないか、CG でないかを目で確かめてある（checked）。保存したあと、レンズのゆがみと車の端が切れていないかだけ確かめて、輪郭の基準として使う。Charger の3枚は Hagerty のページの写真一覧の何枚目かで書いてあるので、ページを開いて同じ写真を保存する。使えなかったときだけ web で探す。
   - extra_views は use に書いた用途だけに使う。match が「ほぼ一致（違いあり）」のものは differences の違いを形に入れない。not_used に書いたものは使わない。
-  - 一覧の gaps に書いた足りないもの（特に Charger の正面・真横・真後ろ、各車の真上）と、確かめて外れた分だけを web で探して足す。Wikimedia Commons の写真を優先し、なければメーカーの報道写真か、販売ページ・記事の写真を使う。
+  - 一覧の gaps に書いた足りないもの（特に各車の真上と、2001年の映画の Charger の部品の写真）と、確かめて外れた分だけを web で探して足す。Wikimedia Commons の写真を優先し、なければメーカーの報道写真か、販売ページ・記事の写真を使う。
   - 写真本体は local_file（target/ 以下）に置き、コミットしない。作者・ライセンス（または利用条件）・出典 URL・SHA-256・幅と高さを docs/car-references/measurements/<id>/sources.csv に書く。確かめた結果（使った・外れた・理由）と、足した写真は references-add4.json の checked・match と、measurements/<id>/added_views.csv に書く。
 - 年式・グレードが上の表と同じ車の写真だけを使う。使わないもの: CG・レンダリング、別の年式・グレード（296 の Assetto Fiorano・Speciale・GTS・GT3、765LT の Spider・720S・750S、Revuelto の SV、Charger の 1968・1969 年型や Daytona）、社外品や改造の写真。ただし Charger の映画の車の部品（スーパーチャージャー、バグキャッチャー、黒いグリル、ホイール）は「KJ が決めること」の2番の範囲で、映画の車の写真（展示されている撮影用の車やその複製の写真）から形を取ってよい。車体の形そのものは、写真の多い普通の 1970 年 Charger R/T の写真で校正する。
 - 正面・真横・真後ろで縮尺を決め、確かめの寸法が諸元と ±1.0% 以内か調べる。斜めの写真のうち1枚を検証用に残し、形合わせに使わない。

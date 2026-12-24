@@ -1,1582 +1,477 @@
 {
- "schema": "car-references/v2",
- "updated": "2026-12-24",
- "scope": "Road Sport に足す4台（296 GTB・765LT・Revuelto・1970 Charger R/T）",
- "classes": {
-  "outline_candidate": "輪郭の基準の候補：ページの説明やファイル名から正面・真横・真後ろと分かるが、この一覧を作った環境では写真を開けなかった。開いて、正対・ゆがみ・車の端・年式とグレード・CGでないことを確かめてから outline として使う。外れたら alternates から選ぶ。",
-  "outline": "輪郭の基準に使える（市販車13台の一覧と同じ意味）。",
-  "detail": "細部確認だけ。",
-  "unusable": "使えない。"
- },
- "counts": {
-  "outline_candidate": 9,
-  "outline_unidentified": 3,
-  "extra_views": 68
- },
- "extra_view_kinds": {
-  "front_three_quarter": "斜め前",
-  "rear_three_quarter": "斜め後ろ",
-  "high_front_three_quarter": "斜め前（高い位置から）",
-  "high_rear_three_quarter": "斜め後ろ（高い位置から）",
-  "top": "真上",
-  "detail": "細部"
- },
- "extra_view_uses": {
-  "pose_holdout": "カメラ位置を解き、出来たモデルの検証（使わずに残す写真）にも使う",
-  "seam_paint_3d": "継ぎ目・塗り分けの線の3D位置を、ほかの視点と組み合わせて求める",
-  "top_surface": "屋根・ボンネット・トランクの面と継ぎ目を上から確かめる",
-  "detail_ratio": "部品の中の比率（縦横比、本数、幅の割合）だけを測る",
-  "presence": "部品の有無・数・配置を確かめる"
- },
- "images_in_repo": false,
- "images_note": "写真は著作権があるのでリポジトリに入れない。source_url・page_url のページから photo・locator の写真を手元に保存し、local_file（target/ 以下、git管理外）に置く。この一覧は 2026-12-24 にページの文字（説明・ファイル名）だけを読んで作った。写真そのものはまだ誰も見ていないので、checked はすべて「ファイル名と説明のみ」か「未特定」。",
- "cars": [
-  {
-   "id": "296gtb",
-   "name": "Ferrari 296 GTB",
-   "spec_file": "assets/vehicles/road_296gtb.spec.json（これから作る）",
-   "year_grade_market": "2022年〜の標準車（Assetto Fiorano パッケージなし）。Spider（GTS）・Speciale・GT3 は別物。",
-   "identification_caveats": "Assetto Fiorano は前後のカーボン部品、リヤスクリーン、ストライプ塗装が標準車と違う。ストライプのある車（vehiclesizes の 18339・18341・18343 など）は Assetto Fiorano の可能性があるので、開いて確かめるまで使わない。GTS（屋根が開く版）は屋根・後部の窓が違う。",
-   "photo_notes": "輪郭の基準は Autocar India の屋外写真（Front View・Left Side View・Rear View）を第一候補、evo にあるフェラーリの報道写真（06_296_GTB_side、04_296_GTB_front、05_296_GTB_post）を第二候補にした。報道写真はスタジオで、写真かCGかは開いて確かめる。",
-   "views": {
-    "front": {
-     "class": "outline_candidate",
-     "class_ja": "輪郭の基準の候補（開いて確かめてから使う）",
-     "reason": "ページの説明が Front View。正面からの屋外写真。開いて、正対しているか、レンズのゆがみ、車の端が切れていないかを確かめる。",
-     "source": "Autocar India の写真ページ",
-     "source_url": "https://www.autocarindia.com/cars/ferrari/296-gtb/images/rear-view",
-     "photo": "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05197.JPG",
-     "checked": "ファイル名と説明のみ",
-     "local_file": "target/car-references/296gtb_front.jpg",
-     "alternates": [
-      "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_04911.JPG",
-      "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_04920.JPG",
-      "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05156.JPG",
-      "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05245.JPG",
-      "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05293.JPG",
-      "https://images.evo.co.uk/evo/2021/06/04_296_GTB_front.jpg（evo、フェラーリ報道写真。CGか確かめる）"
-     ]
-    },
-    "side": {
-     "class": "outline_candidate",
-     "class_ja": "輪郭の基準の候補（開いて確かめてから使う）",
-     "reason": "ページの説明が Left Side View。",
-     "source": "Autocar India の写真ページ",
-     "source_url": "https://www.autocarindia.com/cars/ferrari/296-gtb/images/rear-view",
-     "photo": "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05067.JPG",
-     "checked": "ファイル名と説明のみ",
-     "local_file": "target/car-references/296gtb_side.jpg",
-     "alternates": [
-      "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05284.JPG",
-      "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05238.JPG",
-      "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05290.JPG",
-      "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05098.JPG",
-      "https://images.evo.co.uk/evo/2021/06/06_296_GTB_side.jpg（evo、フェラーリ報道写真。CGか確かめる）",
-      "vehiclesizes 画像 18363・85468"
-     ]
-    },
-    "rear": {
-     "class": "outline_candidate",
-     "class_ja": "輪郭の基準の候補（開いて確かめてから使う）",
-     "reason": "ページの説明が Rear View。",
-     "source": "Autocar India の写真ページ",
-     "source_url": "https://www.autocarindia.com/cars/ferrari/296-gtb/images/rear-view",
-     "photo": "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05165.JPG",
-     "checked": "ファイル名と説明のみ",
-     "local_file": "target/car-references/296gtb_rear.jpg",
-     "alternates": [
-      "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05223.JPG",
-      "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05287.JPG",
-      "https://images.evo.co.uk/evo/2021/06/05_296_GTB_post.jpg（evo、フェラーリ報道写真。CGか確かめる）",
-      "vehiclesizes 画像 18360"
-     ]
-    }
-   },
-   "extra_views": [
-    {
-     "id": "296gtb_x01",
-     "kind": "front_three_quarter",
-     "kind_ja": "斜め前",
-     "use": [
-      "pose_holdout",
-      "seam_paint_3d"
-     ],
-     "source": "Autocar India の写真ページ（編集部の撮影）",
-     "page_url": "https://www.autocarindia.com/cars/ferrari/296-gtb/images/rear-view",
-     "locator": "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_04744.JPG",
-     "vehicle": "2022年〜 Ferrari 296 GTB（Autocar India の試乗車、屋外）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/296gtb/extra/296gtb_x01.jpg"
-    },
-    {
-     "id": "296gtb_x02",
-     "kind": "front_three_quarter",
-     "kind_ja": "斜め前",
-     "use": [
-      "seam_paint_3d"
-     ],
-     "source": "Autocar India の写真ページ（編集部の撮影）",
-     "page_url": "https://www.autocarindia.com/cars/ferrari/296-gtb/images/rear-view",
-     "locator": "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05189.JPG",
-     "vehicle": "2022年〜 Ferrari 296 GTB（Autocar India の試乗車、屋外）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/296gtb/extra/296gtb_x02.jpg"
-    },
-    {
-     "id": "296gtb_x03",
-     "kind": "front_three_quarter",
-     "kind_ja": "斜め前",
-     "use": [
-      "seam_paint_3d"
-     ],
-     "source": "Autocar India の写真ページ（編集部の撮影）",
-     "page_url": "https://www.autocarindia.com/cars/ferrari/296-gtb/images/rear-view",
-     "locator": "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_04781.JPG",
-     "vehicle": "2022年〜 Ferrari 296 GTB（Autocar India の試乗車、屋外）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/296gtb/extra/296gtb_x03.jpg"
-    },
-    {
-     "id": "296gtb_x04",
-     "kind": "front_three_quarter",
-     "kind_ja": "斜め前",
-     "use": [
-      "seam_paint_3d"
-     ],
-     "source": "Autocar India の写真ページ（編集部の撮影）",
-     "page_url": "https://www.autocarindia.com/cars/ferrari/296-gtb/images/rear-view",
-     "locator": "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_04784.JPG",
-     "vehicle": "2022年〜 Ferrari 296 GTB（Autocar India の試乗車、屋外）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/296gtb/extra/296gtb_x04.jpg"
-    },
-    {
-     "id": "296gtb_x05",
-     "kind": "front_three_quarter",
-     "kind_ja": "斜め前",
-     "use": [
-      "seam_paint_3d"
-     ],
-     "source": "Autocar India の写真ページ（編集部の撮影）",
-     "page_url": "https://www.autocarindia.com/cars/ferrari/296-gtb/images/rear-view",
-     "locator": "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_04854.JPG",
-     "vehicle": "2022年〜 Ferrari 296 GTB（Autocar India の試乗車、屋外）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/296gtb/extra/296gtb_x05.jpg"
-    },
-    {
-     "id": "296gtb_x06",
-     "kind": "front_three_quarter",
-     "kind_ja": "斜め前",
-     "use": [
-      "seam_paint_3d"
-     ],
-     "source": "Autocar India の写真ページ（編集部の撮影）",
-     "page_url": "https://www.autocarindia.com/cars/ferrari/296-gtb/images/rear-view",
-     "locator": "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05033.JPG",
-     "vehicle": "2022年〜 Ferrari 296 GTB（Autocar India の試乗車、屋外）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/296gtb/extra/296gtb_x06.jpg"
-    },
-    {
-     "id": "296gtb_x07",
-     "kind": "front_three_quarter",
-     "kind_ja": "斜め前",
-     "use": [
-      "seam_paint_3d"
-     ],
-     "source": "Autocar India の写真ページ（編集部の撮影）",
-     "page_url": "https://www.autocarindia.com/cars/ferrari/296-gtb/images/rear-view",
-     "locator": "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05292.JPG",
-     "vehicle": "2022年〜 Ferrari 296 GTB（Autocar India の試乗車、屋外）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/296gtb/extra/296gtb_x07.jpg"
-    },
-    {
-     "id": "296gtb_x08",
-     "kind": "rear_three_quarter",
-     "kind_ja": "斜め後ろ",
-     "use": [
-      "pose_holdout",
-      "seam_paint_3d"
-     ],
-     "source": "Autocar India の写真ページ（編集部の撮影）",
-     "page_url": "https://www.autocarindia.com/cars/ferrari/296-gtb/images/rear-view",
-     "locator": "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05281.JPG",
-     "vehicle": "2022年〜 Ferrari 296 GTB（Autocar India の試乗車、屋外）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/296gtb/extra/296gtb_x08.jpg"
-    },
-    {
-     "id": "296gtb_x09",
-     "kind": "rear_three_quarter",
-     "kind_ja": "斜め後ろ",
-     "use": [
-      "seam_paint_3d"
-     ],
-     "source": "Autocar India の写真ページ（編集部の撮影）",
-     "page_url": "https://www.autocarindia.com/cars/ferrari/296-gtb/images/rear-view",
-     "locator": "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_04948.JPG",
-     "vehicle": "2022年〜 Ferrari 296 GTB（Autocar India の試乗車、屋外）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/296gtb/extra/296gtb_x09.jpg"
-    },
-    {
-     "id": "296gtb_x10",
-     "kind": "front_three_quarter",
-     "kind_ja": "斜め前",
-     "use": [
-      "seam_paint_3d"
-     ],
-     "source": "evo の発表時ギャラリー（フェラーリの報道写真）",
-     "page_url": "https://www.evo.co.uk/ferrari/203961/2022-ferrari-296-gtb-unveiled-pictures",
-     "locator": "https://images.evo.co.uk/evo/2021/06/01_296_GTB_34_ant.jpg",
-     "vehicle": "2021年発表時の 296 GTB 標準車（報道写真）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "発表用の画像。写真かCGかを開いて確かめる。CGなら使わない。",
-     "local_file": "target/car-references/296gtb/extra/296gtb_x10.jpg"
-    },
-    {
-     "id": "296gtb_x11",
-     "kind": "rear_three_quarter",
-     "kind_ja": "斜め後ろ",
-     "use": [
-      "seam_paint_3d"
-     ],
-     "source": "evo の発表時ギャラリー（フェラーリの報道写真）",
-     "page_url": "https://www.evo.co.uk/ferrari/203961/2022-ferrari-296-gtb-unveiled-pictures",
-     "locator": "https://images.evo.co.uk/evo/2021/06/02_296_GTB_34_post.jpg",
-     "vehicle": "2021年発表時の 296 GTB 標準車（報道写真）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "写真かCGかを確かめる。",
-     "local_file": "target/car-references/296gtb/extra/296gtb_x11.jpg"
-    },
-    {
-     "id": "296gtb_x12",
-     "kind": "high_rear_three_quarter",
-     "kind_ja": "斜め後ろ（高い位置から）",
-     "use": [
-      "seam_paint_3d",
-      "top_surface"
-     ],
-     "source": "evo の発表時ギャラリー（フェラーリの報道写真）",
-     "page_url": "https://www.evo.co.uk/ferrari/203961/2022-ferrari-296-gtb-unveiled-pictures",
-     "locator": "https://images.evo.co.uk/evo/2021/06/03_296_GTB_34_alto.jpg",
-     "vehicle": "2021年発表時の 296 GTB 標準車（報道写真）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "高い位置からの斜め後ろ。写真かCGかを確かめる。",
-     "local_file": "target/car-references/296gtb/extra/296gtb_x12.jpg"
-    },
-    {
-     "id": "296gtb_x13",
-     "kind": "detail",
-     "kind_ja": "細部",
-     "use": [
-      "detail_ratio",
-      "presence"
-     ],
-     "source": "Autocar India の写真ページ（編集部の撮影）",
-     "page_url": "https://www.autocarindia.com/cars/ferrari/296-gtb/images/rear-view",
-     "locator": "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_04725.JPG",
-     "vehicle": "2022年〜 Ferrari 296 GTB（Autocar India の試乗車、屋外）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/296gtb/extra/296gtb_x13.jpg",
-     "parts": [
-      "wheel"
-     ]
-    },
-    {
-     "id": "296gtb_x14",
-     "kind": "detail",
-     "kind_ja": "細部",
-     "use": [
-      "detail_ratio",
-      "presence"
-     ],
-     "source": "Autocar India の写真ページ（編集部の撮影）",
-     "page_url": "https://www.autocarindia.com/cars/ferrari/296-gtb/images/rear-view",
-     "locator": "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05253.JPG",
-     "vehicle": "2022年〜 Ferrari 296 GTB（Autocar India の試乗車、屋外）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/296gtb/extra/296gtb_x14.jpg",
-     "parts": [
-      "wheel"
-     ]
-    },
-    {
-     "id": "296gtb_x15",
-     "kind": "detail",
-     "kind_ja": "細部",
-     "use": [
-      "detail_ratio",
-      "presence"
-     ],
-     "source": "Autocar India の写真ページ（編集部の撮影）",
-     "page_url": "https://www.autocarindia.com/cars/ferrari/296-gtb/images/rear-view",
-     "locator": "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05267.JPG",
-     "vehicle": "2022年〜 Ferrari 296 GTB（Autocar India の試乗車、屋外）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/296gtb/extra/296gtb_x15.jpg",
-     "parts": [
-      "wheel"
-     ]
-    },
-    {
-     "id": "296gtb_x16",
-     "kind": "detail",
-     "kind_ja": "細部",
-     "use": [
-      "detail_ratio",
-      "presence"
-     ],
-     "source": "Autocar India の写真ページ（編集部の撮影）",
-     "page_url": "https://www.autocarindia.com/cars/ferrari/296-gtb/images/rear-view",
-     "locator": "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05350.JPG",
-     "vehicle": "2022年〜 Ferrari 296 GTB（Autocar India の試乗車、屋外）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/296gtb/extra/296gtb_x16.jpg",
-     "parts": [
-      "wheel"
-     ]
-    },
-    {
-     "id": "296gtb_x17",
-     "kind": "detail",
-     "kind_ja": "細部",
-     "use": [
-      "detail_ratio",
-      "presence"
-     ],
-     "source": "Autocar India の写真ページ（編集部の撮影）",
-     "page_url": "https://www.autocarindia.com/cars/ferrari/296-gtb/images/rear-view",
-     "locator": "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05256.JPG",
-     "vehicle": "2022年〜 Ferrari 296 GTB（Autocar India の試乗車、屋外）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/296gtb/extra/296gtb_x17.jpg",
-     "parts": [
-      "taillight"
-     ]
-    },
-    {
-     "id": "296gtb_x18",
-     "kind": "detail",
-     "kind_ja": "細部",
-     "use": [
-      "detail_ratio",
-      "presence"
-     ],
-     "source": "Autocar India の写真ページ（編集部の撮影）",
-     "page_url": "https://www.autocarindia.com/cars/ferrari/296-gtb/images/rear-view",
-     "locator": "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05348.JPG",
-     "vehicle": "2022年〜 Ferrari 296 GTB（Autocar India の試乗車、屋外）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/296gtb/extra/296gtb_x18.jpg",
-     "parts": [
-      "grille"
-     ]
-    },
-    {
-     "id": "296gtb_x19",
-     "kind": "detail",
-     "kind_ja": "細部",
-     "use": [
-      "detail_ratio",
-      "presence"
-     ],
-     "source": "Autocar India の写真ページ（編集部の撮影）",
-     "page_url": "https://www.autocarindia.com/cars/ferrari/296-gtb/images/rear-view",
-     "locator": "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05297.JPG",
-     "vehicle": "2022年〜 Ferrari 296 GTB（Autocar India の試乗車、屋外）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/296gtb/extra/296gtb_x19.jpg",
-     "parts": [
-      "front_corner"
-     ]
-    },
-    {
-     "id": "296gtb_x20",
-     "kind": "detail",
-     "kind_ja": "細部",
-     "use": [
-      "detail_ratio",
-      "presence"
-     ],
-     "source": "Autocar India の写真ページ（編集部の撮影）",
-     "page_url": "https://www.autocarindia.com/cars/ferrari/296-gtb/images/rear-view",
-     "locator": "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05260.JPG",
-     "vehicle": "2022年〜 Ferrari 296 GTB（Autocar India の試乗車、屋外）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/296gtb/extra/296gtb_x20.jpg",
-     "parts": [
-      "badge"
-     ]
-    },
-    {
-     "id": "296gtb_x21",
-     "kind": "detail",
-     "kind_ja": "細部",
-     "use": [
-      "detail_ratio",
-      "presence"
-     ],
-     "source": "Autocar India の写真ページ（編集部の撮影）",
-     "page_url": "https://www.autocarindia.com/cars/ferrari/296-gtb/images/rear-view",
-     "locator": "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05274.JPG",
-     "vehicle": "2022年〜 Ferrari 296 GTB（Autocar India の試乗車、屋外）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/296gtb/extra/296gtb_x21.jpg",
-     "parts": [
-      "badge"
-     ]
-    },
-    {
-     "id": "296gtb_x22",
-     "kind": "detail",
-     "kind_ja": "細部",
-     "use": [
-      "detail_ratio",
-      "presence"
-     ],
-     "source": "Autocar India の写真ページ（編集部の撮影）",
-     "page_url": "https://www.autocarindia.com/cars/ferrari/296-gtb/images/rear-view",
-     "locator": "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05265.JPG",
-     "vehicle": "2022年〜 Ferrari 296 GTB（Autocar India の試乗車、屋外）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/296gtb/extra/296gtb_x22.jpg",
-     "parts": [
-      "badge"
-     ]
-    },
-    {
-     "id": "296gtb_x23",
-     "kind": "detail",
-     "kind_ja": "細部",
-     "use": [
-      "detail_ratio",
-      "presence"
-     ],
-     "source": "Autocar India の写真ページ（編集部の撮影）",
-     "page_url": "https://www.autocarindia.com/cars/ferrari/296-gtb/images/rear-view",
-     "locator": "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05354.JPG",
-     "vehicle": "2022年〜 Ferrari 296 GTB（Autocar India の試乗車、屋外）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "door は充電口のふた（ページの説明は Charging Ports）。",
-     "local_file": "target/car-references/296gtb/extra/296gtb_x23.jpg",
-     "parts": [
-      "door"
-     ]
-    },
-    {
-     "id": "296gtb_x24",
-     "kind": "detail",
-     "kind_ja": "細部",
-     "use": [
-      "detail_ratio",
-      "presence"
-     ],
-     "source": "vehiclesizes.com のギャラリー（撮影 Ivaylo Aleksandrov / Auto-Data.net）",
-     "page_url": "https://www.vehiclesizes.com/cars/ferrari/296/296-gtb-coupe-2021/images/",
-     "locator": "画像 18358（前輪・ブレーキ・ヘッドライト）",
-     "vehicle": "296 GTB（展示車と思われる）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/296gtb/extra/296gtb_x24.jpg",
-     "parts": [
-      "wheel",
-      "headlamp"
-     ]
-    },
-    {
-     "id": "296gtb_x25",
-     "kind": "detail",
-     "kind_ja": "細部",
-     "use": [
-      "detail_ratio",
-      "presence"
-     ],
-     "source": "vehiclesizes.com のギャラリー（撮影 Ivaylo Aleksandrov / Auto-Data.net）",
-     "page_url": "https://www.vehiclesizes.com/cars/ferrari/296/296-gtb-coupe-2021/images/",
-     "locator": "画像 18344（後ろのフェンダーの吸気口とホイール）",
-     "vehicle": "296 GTB（展示車と思われる）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/296gtb/extra/296gtb_x25.jpg",
-     "parts": [
-      "side_intake",
-      "wheel"
-     ]
-    },
-    {
-     "id": "296gtb_x26",
-     "kind": "detail",
-     "kind_ja": "細部",
-     "use": [
-      "detail_ratio",
-      "presence"
-     ],
-     "source": "vehiclesizes.com のギャラリー（撮影 Ivaylo Aleksandrov / Auto-Data.net）",
-     "page_url": "https://www.vehiclesizes.com/cars/ferrari/296/296-gtb-coupe-2021/images/",
-     "locator": "画像 18360（後ろ・テールランプ・ディフューザー）",
-     "vehicle": "296 GTB（展示車と思われる）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/296gtb/extra/296gtb_x26.jpg",
-     "parts": [
-      "rear_lower"
-     ]
-    },
-    {
-     "id": "296gtb_x27",
-     "kind": "detail",
-     "kind_ja": "細部",
-     "use": [
-      "detail_ratio",
-      "presence"
-     ],
-     "source": "vehiclesizes.com のギャラリー（撮影 Ivaylo Aleksandrov / Auto-Data.net）",
-     "page_url": "https://www.vehiclesizes.com/cars/ferrari/296/296-gtb-coupe-2021/images/",
-     "locator": "画像 18359（後ろ・テールランプ・ディフューザー）",
-     "vehicle": "296 GTB（展示車と思われる）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/296gtb/extra/296gtb_x27.jpg",
-     "parts": [
-      "taillight"
-     ]
-    },
-    {
-     "id": "296gtb_x28",
-     "kind": "detail",
-     "kind_ja": "細部",
-     "use": [
-      "detail_ratio",
-      "presence"
-     ],
-     "source": "vehiclesizes.com のギャラリー（撮影 Ivaylo Aleksandrov / Auto-Data.net）",
-     "page_url": "https://www.vehiclesizes.com/cars/ferrari/296/296-gtb-coupe-2021/images/",
-     "locator": "画像 18352（後ろ・テールランプ・ディフューザー）",
-     "vehicle": "296 GTB（展示車と思われる）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/296gtb/extra/296gtb_x28.jpg",
-     "parts": [
-      "taillight"
-     ]
-    }
-   ],
-   "not_used": [
-    "evo の 2022/01 の Live 写真17枚と 2021/06 の AF 5枚（ファイル名が Assetto_Fiorano。別の仕様）",
-    "Autocar India の legacy/cdni/Galleries/…ferrari_296_gts_2022_official_images…（GTS の報道写真。真上の red_aerial も GTS）"
-   ],
-   "gaps": [
-    "真上の写真（GTB 標準車）が見つからなかった。",
-    "斜め前・斜め後ろの高い位置からの写真は evo の報道写真1枚だけ。"
-   ]
+  "schema": "car-references/v2",
+  "updated": "2026-12-24",
+  "scope": "Road Sport に足す4台（296 GTB・765LT・Revuelto・1970 Charger R/T）",
+  "classes": {
+    "outline": "輪郭の基準に使える（市販車13台の一覧と同じ意味）。写真を開いて、正面・真横・真後ろに正対している、年式とグレードが合う、手が入っていない、CG でないことを確かめた。",
+    "detail": "細部確認だけ。",
+    "unusable": "使えない。"
   },
-  {
-   "id": "765lt",
-   "name": "McLaren 765LT Coupé",
-   "spec_file": "assets/vehicles/road_765lt.spec.json（これから作る）",
-   "year_grade_market": "2020〜2022年のクーペ。Spider・720S・750S は別物。",
-   "identification_caveats": "Spider は屋根と後部が違う。vehiclesizes の 765LT ギャラリーは URL がクーペなのに説明が convertible の写真（111855・111857・111858）があるので使わない。720S・750S は前後のバンパー・ウイング・排気が違う。",
-   "photo_notes": "輪郭の基準は NetCarShow のマクラーレン報道写真（Front・Side Profile・Rear）を第一候補にした。報道写真は写真かCGかを開いて確かめる。evo の 2020/03（Track_01〜22、マクラーレンのサーキット写真）と 2020/09（TheDrive-*、試乗写真）には説明がないので、開いて向きを確かめたうえで足してよい。",
-   "views": {
-    "front": {
-     "class": "outline_candidate",
-     "class_ja": "輪郭の基準の候補（開いて確かめてから使う）",
-     "reason": "ページの説明が Front。",
-     "source": "NetCarShow の 765LT（2021）ギャラリー",
-     "source_url": "https://www.netcarshow.com/mclaren/2021-765lt",
-     "photo": "Front",
-     "checked": "ファイル名と説明のみ",
-     "local_file": "target/car-references/765lt_front.jpg",
-     "alternates": [
-      "OTO.com Full Front View",
-      "vehiclesizes 画像 36323（クーペか確かめる）"
-     ]
-    },
-    "side": {
-     "class": "outline_candidate",
-     "class_ja": "輪郭の基準の候補（開いて確かめてから使う）",
-     "reason": "ページの説明が Side Profile。",
-     "source": "NetCarShow の 765LT（2021）ギャラリー",
-     "source_url": "https://www.netcarshow.com/mclaren/2021-765lt",
-     "photo": "Side Profile",
-     "checked": "ファイル名と説明のみ",
-     "local_file": "target/car-references/765lt_side.jpg",
-     "alternates": [
-      "OTO.com Side View (Left)",
-      "OTO.com Side View (Right)"
-     ]
-    },
-    "rear": {
-     "class": "outline_candidate",
-     "class_ja": "輪郭の基準の候補（開いて確かめてから使う）",
-     "reason": "ページの説明が Rear。",
-     "source": "NetCarShow の 765LT（2021）ギャラリー",
-     "source_url": "https://www.netcarshow.com/mclaren/2021-765lt",
-     "photo": "Rear",
-     "checked": "ファイル名と説明のみ",
-     "local_file": "target/car-references/765lt_rear.jpg",
-     "alternates": [
-      "OTO.com Full Rear View"
-     ]
-    }
-   },
-   "extra_views": [
-    {
-     "id": "765lt_x01",
-     "kind": "front_three_quarter",
-     "kind_ja": "斜め前",
-     "use": [
-      "pose_holdout",
-      "seam_paint_3d"
-     ],
-     "source": "NetCarShow の 765LT（2021）ギャラリー（マクラーレンの報道写真）",
-     "page_url": "https://www.netcarshow.com/mclaren/2021-765lt",
-     "locator": "Front Three-Quarter",
-     "vehicle": "765LT クーペ（報道写真）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "写真かCGかを確かめる。",
-     "local_file": "target/car-references/765lt/extra/765lt_x01.jpg"
-    },
-    {
-     "id": "765lt_x02",
-     "kind": "rear_three_quarter",
-     "kind_ja": "斜め後ろ",
-     "use": [
-      "pose_holdout",
-      "seam_paint_3d"
-     ],
-     "source": "NetCarShow の 765LT（2021）ギャラリー（マクラーレンの報道写真）",
-     "page_url": "https://www.netcarshow.com/mclaren/2021-765lt",
-     "locator": "Rear Three-Quarter",
-     "vehicle": "765LT クーペ（報道写真）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "写真かCGかを確かめる。",
-     "local_file": "target/car-references/765lt/extra/765lt_x02.jpg"
-    },
-    {
-     "id": "765lt_x03",
-     "kind": "front_three_quarter",
-     "kind_ja": "斜め前",
-     "use": [
-      "seam_paint_3d"
-     ],
-     "source": "OTO.com の 765LT 写真ページ（出所未記載）",
-     "page_url": "https://oto.com/en/mobil-baru/mclaren/765lt/gambar",
-     "locator": "Front Angle Low View（Front Left Side）",
-     "vehicle": "765LT（出所未記載）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "出所が書かれていない。開いて、クーペか、写真かCGかを確かめる。",
-     "local_file": "target/car-references/765lt/extra/765lt_x03.jpg"
-    },
-    {
-     "id": "765lt_x04",
-     "kind": "front_three_quarter",
-     "kind_ja": "斜め前",
-     "use": [
-      "seam_paint_3d"
-     ],
-     "source": "OTO.com の 765LT 写真ページ（出所未記載）",
-     "page_url": "https://oto.com/en/mobil-baru/mclaren/765lt/gambar",
-     "locator": "Front Medium View（Front Left View）",
-     "vehicle": "765LT（出所未記載）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "出所が書かれていない。開いて、クーペか、写真かCGかを確かめる。",
-     "local_file": "target/car-references/765lt/extra/765lt_x04.jpg"
-    },
-    {
-     "id": "765lt_x05",
-     "kind": "front_three_quarter",
-     "kind_ja": "斜め前",
-     "use": [
-      "seam_paint_3d"
-     ],
-     "source": "OTO.com の 765LT 写真ページ（出所未記載）",
-     "page_url": "https://oto.com/en/mobil-baru/mclaren/765lt/gambar",
-     "locator": "Front Cross Side View（Front Right View）",
-     "vehicle": "765LT（出所未記載）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "出所が書かれていない。開いて、クーペか、写真かCGかを確かめる。",
-     "local_file": "target/car-references/765lt/extra/765lt_x05.jpg"
-    },
-    {
-     "id": "765lt_x06",
-     "kind": "rear_three_quarter",
-     "kind_ja": "斜め後ろ",
-     "use": [
-      "seam_paint_3d"
-     ],
-     "source": "OTO.com の 765LT 写真ページ（出所未記載）",
-     "page_url": "https://oto.com/en/mobil-baru/mclaren/765lt/gambar",
-     "locator": "Rear Angle View（Rear Right Side）",
-     "vehicle": "765LT（出所未記載）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "出所が書かれていない。開いて、クーペか、写真かCGかを確かめる。",
-     "local_file": "target/car-references/765lt/extra/765lt_x06.jpg"
-    },
-    {
-     "id": "765lt_x07",
-     "kind": "rear_three_quarter",
-     "kind_ja": "斜め後ろ",
-     "use": [
-      "seam_paint_3d"
-     ],
-     "source": "OTO.com の 765LT 写真ページ（出所未記載）",
-     "page_url": "https://oto.com/en/mobil-baru/mclaren/765lt/gambar",
-     "locator": "Rear Low Angle View",
-     "vehicle": "765LT（出所未記載）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "出所が書かれていない。開いて、クーペか、写真かCGかを確かめる。",
-     "local_file": "target/car-references/765lt/extra/765lt_x07.jpg"
-    },
-    {
-     "id": "765lt_x08",
-     "kind": "top",
-     "kind_ja": "真上",
-     "use": [
-      "top_surface"
-     ],
-     "source": "OTO.com の 765LT 写真ページ（出所未記載）",
-     "page_url": "https://oto.com/en/mobil-baru/mclaren/765lt/gambar",
-     "locator": "Top View",
-     "vehicle": "765LT（出所未記載）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "出所が書かれていない。開いて、クーペか、写真かCGかを確かめる。真上はこの車でこの1枚だけ。",
-     "local_file": "target/car-references/765lt/extra/765lt_x08.jpg"
-    },
-    {
-     "id": "765lt_x09",
-     "kind": "detail",
-     "kind_ja": "細部",
-     "use": [
-      "detail_ratio",
-      "presence"
-     ],
-     "source": "OTO.com の 765LT 写真ページ（出所未記載）",
-     "page_url": "https://oto.com/en/mobil-baru/mclaren/765lt/gambar",
-     "locator": "Grille",
-     "vehicle": "765LT（出所未記載）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/765lt/extra/765lt_x09.jpg",
-     "parts": [
-      "grille"
-     ]
-    },
-    {
-     "id": "765lt_x10",
-     "kind": "detail",
-     "kind_ja": "細部",
-     "use": [
-      "detail_ratio",
-      "presence"
-     ],
-     "source": "OTO.com の 765LT 写真ページ（出所未記載）",
-     "page_url": "https://oto.com/en/mobil-baru/mclaren/765lt/gambar",
-     "locator": "Wheel",
-     "vehicle": "765LT（出所未記載）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/765lt/extra/765lt_x10.jpg",
-     "parts": [
-      "wheel"
-     ]
-    },
-    {
-     "id": "765lt_x11",
-     "kind": "detail",
-     "kind_ja": "細部",
-     "use": [
-      "detail_ratio",
-      "presence"
-     ],
-     "source": "OTO.com の 765LT 写真ページ（出所未記載）",
-     "page_url": "https://oto.com/en/mobil-baru/mclaren/765lt/gambar",
-     "locator": "Exhaust Pipe",
-     "vehicle": "765LT（出所未記載）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/765lt/extra/765lt_x11.jpg",
-     "parts": [
-      "exhaust"
-     ]
-    },
-    {
-     "id": "765lt_x12",
-     "kind": "detail",
-     "kind_ja": "細部",
-     "use": [
-      "detail_ratio",
-      "presence"
-     ],
-     "source": "OTO.com の 765LT 写真ページ（出所未記載）",
-     "page_url": "https://oto.com/en/mobil-baru/mclaren/765lt/gambar",
-     "locator": "Spoiler",
-     "vehicle": "765LT（出所未記載）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/765lt/extra/765lt_x12.jpg",
-     "parts": [
-      "rear_wing"
-     ]
-    },
-    {
-     "id": "765lt_x13",
-     "kind": "detail",
-     "kind_ja": "細部",
-     "use": [
-      "detail_ratio",
-      "presence"
-     ],
-     "source": "OTO.com の 765LT 写真ページ（出所未記載）",
-     "page_url": "https://oto.com/en/mobil-baru/mclaren/765lt/gambar",
-     "locator": "Rear Fog Lamp",
-     "vehicle": "765LT（出所未記載）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/765lt/extra/765lt_x13.jpg",
-     "parts": [
-      "taillight"
-     ]
-    },
-    {
-     "id": "765lt_x14",
-     "kind": "detail",
-     "kind_ja": "細部",
-     "use": [
-      "detail_ratio",
-      "presence"
-     ],
-     "source": "evo の 765LT 試乗ギャラリー（撮影 Dean Smith）",
-     "page_url": "https://www.evo.co.uk/mclaren/203131/mclaren-765lt-2020-review-pictures",
-     "locator": "https://images.evo.co.uk/evo/2022/09/MCLAREN-765LT©DEAN_SMITH19_hun8ip.jpg",
-     "vehicle": "765LT クーペ（evo の試乗車）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/765lt/extra/765lt_x14.jpg",
-     "parts": [
-      "wheel"
-     ]
-    },
-    {
-     "id": "765lt_x15",
-     "kind": "detail",
-     "kind_ja": "細部",
-     "use": [
-      "detail_ratio",
-      "presence"
-     ],
-     "source": "evo の 765LT 試乗ギャラリー（撮影 Dean Smith）",
-     "page_url": "https://www.evo.co.uk/mclaren/203131/mclaren-765lt-2020-review-pictures",
-     "locator": "https://images.evo.co.uk/evo/2022/09/MCLAREN-765LT©DEAN_SMITH21_upzqiw.jpg",
-     "vehicle": "765LT クーペ（evo の試乗車）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/765lt/extra/765lt_x15.jpg",
-     "parts": [
-      "taillight"
-     ]
-    },
-    {
-     "id": "765lt_x16",
-     "kind": "detail",
-     "kind_ja": "細部",
-     "use": [
-      "detail_ratio",
-      "presence"
-     ],
-     "source": "evo の 765LT 試乗ギャラリー（撮影 Dean Smith）",
-     "page_url": "https://www.evo.co.uk/mclaren/203131/mclaren-765lt-2020-review-pictures",
-     "locator": "https://images.evo.co.uk/evo/2022/09/MCLAREN-765LT©DEAN_SMITH20_rqoyqn.jpg",
-     "vehicle": "765LT クーペ（evo の試乗車）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/765lt/extra/765lt_x16.jpg",
-     "parts": [
-      "rear_wing"
-     ]
-    },
-    {
-     "id": "765lt_x17",
-     "kind": "front_three_quarter",
-     "kind_ja": "斜め前",
-     "use": [
-      "seam_paint_3d"
-     ],
-     "source": "evo の 765LT 試乗ギャラリー（撮影 Dean Smith）",
-     "page_url": "https://www.evo.co.uk/mclaren/203131/mclaren-765lt-2020-review-pictures",
-     "locator": "https://images.evo.co.uk/evo/2022/09/MCLAREN-765LT©DEAN_SMITH11_rbwsxw.jpg",
-     "vehicle": "765LT クーペ（走行中）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "走行中の写真（ページの説明は front slide）。車体が傾いているので、継ぎ目の位置を見るだけに使う。",
-     "local_file": "target/car-references/765lt/extra/765lt_x17.jpg"
-    }
-   ],
-   "not_used": [
-    "vehiclesizes 111855・111857・111858（説明が convertible）",
-    "evo・Auto Express の 765LT Spider ギャラリー"
-   ],
-   "gaps": [
-    "屋外で撮った正面・真横・真後ろの写真（報道写真でないもの）は見つからなかった。報道写真がCGだった場合は、evo の 2020/09 の試乗写真から探す。",
-    "細部の写真はどれも出所が書かれていない（OTO.com）か、走行中（evo）。"
-   ]
+  "counts": {
+    "outline": 12,
+    "extra_views": 13
   },
-  {
-   "id": "revuelto",
-   "name": "Lamborghini Revuelto",
-   "spec_file": "assets/vehicles/road_revuelto.spec.json（これから作る）",
-   "year_grade_market": "2024年〜の標準車（SV なし）。ホイールは標準の前 20・後 21 インチ。",
-   "identification_caveats": "Revuelto SV（2027年3月〜とされる）は空力部品が違う。オプションの 21/22 インチや色違いのホイールは標準車とホイールの大きさが違うので、輪郭はタイヤを除いた車体で合わせる。",
-   "photo_notes": "輪郭の基準は CarDekho の Front View・Side View (Left) と、vehiclesizes の真後ろ（9247）を候補にした。CarDekho の画像はメーカーの画像の可能性があり、写真かCGかを確かめる。Lamborghini の報道サイト（media.lamborghini.com）はこの環境から開けなかったので、KJPC で開ければそこの写真を先に使う。evo の試乗ギャラリー（2023/10 と 2024/3、23枚）には説明がないので、開いて向きを確かめたうえで足してよい。",
-   "views": {
-    "front": {
-     "class": "outline_candidate",
-     "class_ja": "輪郭の基準の候補（開いて確かめてから使う）",
-     "reason": "ページの説明が Front View。",
-     "source": "CarDekho の Revuelto 写真ページ",
-     "source_url": "https://www.cardekho.com/lamborghini/revuelto/pictures",
-     "photo": "https://stimg.cardekho.com/images/carexteriorimages/930x620/Lamborghini/Revuelto/9770/1680237730530/front-view-118.jpg",
-     "checked": "ファイル名と説明のみ",
-     "local_file": "target/car-references/revuelto_front.jpg",
-     "alternates": [
-      "vehiclesizes 画像 9242・70399・149806"
-     ]
-    },
-    "side": {
-     "class": "outline_candidate",
-     "class_ja": "輪郭の基準の候補（開いて確かめてから使う）",
-     "reason": "ページの説明が Side View (Left)。",
-     "source": "CarDekho の Revuelto 写真ページ",
-     "source_url": "https://www.cardekho.com/lamborghini/revuelto/pictures",
-     "photo": "https://stimg.cardekho.com/images/carexteriorimages/930x620/Lamborghini/Revuelto/9770/1680237730530/side-view-(left)-90.jpg",
-     "checked": "ファイル名と説明のみ",
-     "local_file": "target/car-references/revuelto_side.jpg",
-     "alternates": [
-      "vehiclesizes 画像 9250（白）・70398（オレンジ）"
-     ]
-    },
-    "rear": {
-     "class": "outline_candidate",
-     "class_ja": "輪郭の基準の候補（開いて確かめてから使う）",
-     "reason": "説明が Rear view of a white supercar（真後ろと思われる）。",
-     "source": "vehiclesizes.com のギャラリー（撮影 Ivaylo Aleksandrov / Auto-Data.net）",
-     "source_url": "https://www.vehiclesizes.com/cars/lamborghini/revuelto/revuelto-lb744-coupe-2024/images/",
-     "photo": "画像 9247",
-     "checked": "ファイル名と説明のみ",
-     "local_file": "target/car-references/revuelto_rear.jpg",
-     "alternates": [
-      "vehiclesizes 画像 149808・70400"
-     ]
-    }
-   },
-   "extra_views": [
-    {
-     "id": "revuelto_x01",
-     "kind": "front_three_quarter",
-     "kind_ja": "斜め前",
-     "use": [
-      "pose_holdout",
-      "seam_paint_3d"
-     ],
-     "source": "vehiclesizes.com のギャラリー（撮影 Ivaylo Aleksandrov / Auto-Data.net）",
-     "page_url": "https://www.vehiclesizes.com/cars/lamborghini/revuelto/revuelto-lb744-coupe-2024/images/",
-     "locator": "画像 9243（白、斜め前）",
-     "vehicle": "2024年 Revuelto（白、展示車と思われる）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/revuelto/extra/revuelto_x01.jpg"
-    },
-    {
-     "id": "revuelto_x02",
-     "kind": "front_three_quarter",
-     "kind_ja": "斜め前",
-     "use": [
-      "seam_paint_3d"
-     ],
-     "source": "vehiclesizes.com のギャラリー（撮影 Ivaylo Aleksandrov / Auto-Data.net）",
-     "page_url": "https://www.vehiclesizes.com/cars/lamborghini/revuelto/revuelto-lb744-coupe-2024/images/",
-     "locator": "画像 9244（白、斜め前）",
-     "vehicle": "2024年 Revuelto（展示車と思われる）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/revuelto/extra/revuelto_x02.jpg"
-    },
-    {
-     "id": "revuelto_x03",
-     "kind": "front_three_quarter",
-     "kind_ja": "斜め前",
-     "use": [
-      "seam_paint_3d"
-     ],
-     "source": "vehiclesizes.com のギャラリー（撮影 Ivaylo Aleksandrov / Auto-Data.net）",
-     "page_url": "https://www.vehiclesizes.com/cars/lamborghini/revuelto/revuelto-lb744-coupe-2024/images/",
-     "locator": "画像 70397（オレンジ、斜め前）",
-     "vehicle": "2024年 Revuelto（展示車と思われる）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/revuelto/extra/revuelto_x03.jpg"
-    },
-    {
-     "id": "revuelto_x04",
-     "kind": "front_three_quarter",
-     "kind_ja": "斜め前",
-     "use": [
-      "seam_paint_3d"
-     ],
-     "source": "vehiclesizes.com のギャラリー（撮影 Ivaylo Aleksandrov / Auto-Data.net）",
-     "page_url": "https://www.vehiclesizes.com/cars/lamborghini/revuelto/revuelto-lb744-coupe-2024/images/",
-     "locator": "画像 149803（緑・黒いホイール、斜め前）",
-     "vehicle": "2024年 Revuelto（展示車と思われる）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "黒いホイールはオプションの 21/22 インチの可能性。ホイールの形・大きさは使わない。",
-     "local_file": "target/car-references/revuelto/extra/revuelto_x04.jpg"
-    },
-    {
-     "id": "revuelto_x05",
-     "kind": "front_three_quarter",
-     "kind_ja": "斜め前",
-     "use": [
-      "seam_paint_3d"
-     ],
-     "source": "vehiclesizes.com のギャラリー（撮影 Ivaylo Aleksandrov / Auto-Data.net）",
-     "page_url": "https://www.vehiclesizes.com/cars/lamborghini/revuelto/revuelto-lb744-coupe-2024/images/",
-     "locator": "画像 149804（緑・黒いホイール、斜め前）",
-     "vehicle": "2024年 Revuelto（展示車と思われる）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "黒いホイールはオプションの 21/22 インチの可能性。ホイールの形・大きさは使わない。",
-     "local_file": "target/car-references/revuelto/extra/revuelto_x05.jpg"
-    },
-    {
-     "id": "revuelto_x06",
-     "kind": "front_three_quarter",
-     "kind_ja": "斜め前",
-     "use": [
-      "seam_paint_3d"
-     ],
-     "source": "vehiclesizes.com のギャラリー（撮影 Ivaylo Aleksandrov / Auto-Data.net）",
-     "page_url": "https://www.vehiclesizes.com/cars/lamborghini/revuelto/revuelto-lb744-coupe-2024/images/",
-     "locator": "画像 149807（緑、斜め前）",
-     "vehicle": "2024年 Revuelto（展示車と思われる）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "黒いホイールはオプションの 21/22 インチの可能性。ホイールの形・大きさは使わない。",
-     "local_file": "target/car-references/revuelto/extra/revuelto_x06.jpg"
-    },
-    {
-     "id": "revuelto_x07",
-     "kind": "front_three_quarter",
-     "kind_ja": "斜め前",
-     "use": [
-      "seam_paint_3d"
-     ],
-     "source": "CarDekho の Revuelto 写真ページ",
-     "page_url": "https://www.cardekho.com/lamborghini/revuelto/pictures",
-     "locator": "https://stimg.cardekho.com/images/carexteriorimages/930x620/Lamborghini/Revuelto/9770/1769059148249/front-left-side-47.jpg",
-     "vehicle": "Revuelto（出所未記載）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "2026年に差し替わった画像なので、SV でないことを確かめる。",
-     "local_file": "target/car-references/revuelto/extra/revuelto_x07.jpg"
-    },
-    {
-     "id": "revuelto_x08",
-     "kind": "rear_three_quarter",
-     "kind_ja": "斜め後ろ",
-     "use": [
-      "pose_holdout",
-      "seam_paint_3d"
-     ],
-     "source": "vehiclesizes.com のギャラリー（撮影 Ivaylo Aleksandrov / Auto-Data.net）",
-     "page_url": "https://www.vehiclesizes.com/cars/lamborghini/revuelto/revuelto-lb744-coupe-2024/images/",
-     "locator": "画像 70401（後ろと横）",
-     "vehicle": "2024年 Revuelto（展示車と思われる）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/revuelto/extra/revuelto_x08.jpg"
-    },
-    {
-     "id": "revuelto_x09",
-     "kind": "detail",
-     "kind_ja": "細部",
-     "use": [
-      "detail_ratio",
-      "presence"
-     ],
-     "source": "vehiclesizes.com のギャラリー（撮影 Ivaylo Aleksandrov / Auto-Data.net）",
-     "page_url": "https://www.vehiclesizes.com/cars/lamborghini/revuelto/revuelto-lb744-coupe-2024/images/",
-     "locator": "画像 9246（ヘッドライトと吸気口）",
-     "vehicle": "2024年 Revuelto（展示車と思われる）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/revuelto/extra/revuelto_x09.jpg",
-     "parts": [
-      "headlamp"
-     ]
-    },
-    {
-     "id": "revuelto_x10",
-     "kind": "detail",
-     "kind_ja": "細部",
-     "use": [
-      "detail_ratio",
-      "presence"
-     ],
-     "source": "vehiclesizes.com のギャラリー（撮影 Ivaylo Aleksandrov / Auto-Data.net）",
-     "page_url": "https://www.vehiclesizes.com/cars/lamborghini/revuelto/revuelto-lb744-coupe-2024/images/",
-     "locator": "画像 153742（ヘッドライトと前の顔）",
-     "vehicle": "2024年 Revuelto（展示車と思われる）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/revuelto/extra/revuelto_x10.jpg",
-     "parts": [
-      "headlamp"
-     ]
-    },
-    {
-     "id": "revuelto_x11",
-     "kind": "detail",
-     "kind_ja": "細部",
-     "use": [
-      "detail_ratio",
-      "presence"
-     ],
-     "source": "vehiclesizes.com のギャラリー（撮影 Ivaylo Aleksandrov / Auto-Data.net）",
-     "page_url": "https://www.vehiclesizes.com/cars/lamborghini/revuelto/revuelto-lb744-coupe-2024/images/",
-     "locator": "画像 9248（テールランプとディフューザー）",
-     "vehicle": "2024年 Revuelto（展示車と思われる）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/revuelto/extra/revuelto_x11.jpg",
-     "parts": [
-      "rear_lower"
-     ]
-    },
-    {
-     "id": "revuelto_x12",
-     "kind": "detail",
-     "kind_ja": "細部",
-     "use": [
-      "detail_ratio",
-      "presence"
-     ],
-     "source": "vehiclesizes.com のギャラリー（撮影 Ivaylo Aleksandrov / Auto-Data.net）",
-     "page_url": "https://www.vehiclesizes.com/cars/lamborghini/revuelto/revuelto-lb744-coupe-2024/images/",
-     "locator": "画像 149809（六角形の排気口とディフューザー）",
-     "vehicle": "2024年 Revuelto（展示車と思われる）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/revuelto/extra/revuelto_x12.jpg",
-     "parts": [
-      "exhaust"
-     ]
-    },
-    {
-     "id": "revuelto_x13",
-     "kind": "detail",
-     "kind_ja": "細部",
-     "use": [
-      "detail_ratio",
-      "presence"
-     ],
-     "source": "vehiclesizes.com のギャラリー（撮影 Ivaylo Aleksandrov / Auto-Data.net）",
-     "page_url": "https://www.vehiclesizes.com/cars/lamborghini/revuelto/revuelto-lb744-coupe-2024/images/",
-     "locator": "画像 149810（排気口とエンジンカバー）",
-     "vehicle": "2024年 Revuelto（展示車と思われる）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/revuelto/extra/revuelto_x13.jpg",
-     "parts": [
-      "exhaust"
-     ]
-    },
-    {
-     "id": "revuelto_x14",
-     "kind": "detail",
-     "kind_ja": "細部",
-     "use": [
-      "detail_ratio",
-      "presence"
-     ],
-     "source": "vehiclesizes.com のギャラリー（撮影 Ivaylo Aleksandrov / Auto-Data.net）",
-     "page_url": "https://www.vehiclesizes.com/cars/lamborghini/revuelto/revuelto-lb744-coupe-2024/images/",
-     "locator": "画像 9249（後輪とディスク）",
-     "vehicle": "2024年 Revuelto（展示車と思われる）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/revuelto/extra/revuelto_x14.jpg",
-     "parts": [
-      "wheel"
-     ]
-    }
-   ],
-   "not_used": [
-    "Autocar India の Revuelto SV ギャラリー"
-   ],
-   "gaps": [
-    "真上・高い位置からの写真は見つからなかった。",
-    "斜め後ろは1枚だけ。"
-   ]
+  "extra_view_kinds": {
+    "front_three_quarter": "斜め前",
+    "rear_three_quarter": "斜め後ろ",
+    "high_front_three_quarter": "斜め前（高い位置から）",
+    "high_rear_three_quarter": "斜め後ろ（高い位置から）",
+    "top": "真上",
+    "detail": "細部"
   },
-  {
-   "id": "charger70",
-   "name": "1970 Dodge Charger R/T（外観はワイルド・スピード1作目のドミニクの車）",
-   "spec_file": "assets/vehicles/road_charger70.spec.json（これから作る）",
-   "year_grade_market": "車体は 1970年型 Charger R/T。映画の部品は 2001年の『ワイルド・スピード』1作目に合わせる。",
-   "identification_caveats": "1968・1969年型はグリル（1969は中央で分かれる）と尾灯が違う。1970年型はグリルを一周する大きなバンパーと、横長の一体の尾灯。Daytona は別物。販売中の車は作り直しや社外ホイールが多いので、ホイールと車高は写真から取らない。映画の車は年（2001・2009・2011・2015 など）ごとに過給機・ボンネット・ホイールが違う。",
-   "photo_notes": "この環境から Wikimedia Commons と販売ページの写真一覧が読めず、Charger の正面・真横・真後ろは1枚ずつ特定できなかった。KJPC で、Wikimedia Commons の 1970 Dodge Charger の分類と、下の販売ページの写真一覧から選ぶ。映画の車は記事の写真で部品だけを確かめる。",
-   "views": {
-    "front": {
-     "class": "outline_candidate",
-     "class_ja": "輪郭の基準の候補（開いて確かめてから使う）",
-     "reason": "未特定。KJPC で選ぶ。",
-     "source": "Wikimedia Commons（1970 Dodge Charger の分類）か、extra_views の販売ページ",
-     "source_url": "https://commons.wikimedia.org/",
-     "photo": "未特定",
-     "checked": "未特定",
-     "local_file": "target/car-references/charger70_front.jpg"
+  "extra_view_uses": {
+    "pose_holdout": "カメラ位置を解き、出来たモデルの検証（使わずに残す写真）にも使う",
+    "seam_paint_3d": "継ぎ目・塗り分けの線の3D位置を、ほかの視点と組み合わせて求める",
+    "top_surface": "屋根・ボンネット・トランクの面と継ぎ目を上から確かめる",
+    "detail_ratio": "部品の中の比率（縦横比、本数、幅の割合）だけを測る",
+    "presence": "部品の有無・数・配置を確かめる"
+  },
+  "images_in_repo": false,
+  "images_note": "写真は著作権があるのでリポジトリに入れない。source_url・page_url のページから photo・locator の写真を手元に保存し、local_file（target/ 以下、git管理外）に置く。この一覧は 2026-12-24 にクラウドのブラウザで写真を1枚ずつ開いて選び直した。checked に、写真そのものを見たか、サムネイルで見たかを書いてある。",
+  "cars": [
+    {
+      "id": "296gtb",
+      "name": "Ferrari 296 GTB",
+      "spec_file": "assets/vehicles/road_296gtb.spec.json（これから作る）",
+      "year_grade_market": "2022年〜の標準車（Assetto Fiorano パッケージなし）。GTS・Speciale・GT3 は別物。",
+      "identification_caveats": "Assetto Fiorano は前後のカーボン部品、リヤスクリーン、ストライプ塗装が違う。GTS は屋根と後ろの窓が違う。",
+      "photo_notes": "3方向とも Autocar India の同じ1台の屋外写真。車は Autocar India の試乗車（濃い青、黄色のキャリパー、インドのナンバー MH.01.EE.0296）。Assetto Fiorano の部品なし。屋外、駐車して撮影、6720×4480。evo にあるフェラーリの 2021年6月の報道写真は CG に見えたので使わない。",
+      "views": {
+        "front": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "正面に正対。カメラはやや高い。",
+          "source": "Autocar India の写真ページ",
+          "source_url": "https://www.autocarindia.com/cars/ferrari/296-gtb/images/rear-view",
+          "photo": "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05245.JPG",
+          "size": "6720×4480",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "local_file": "target/car-references/296gtb_front.jpg"
+        },
+        "side": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "左の真横に正対。",
+          "source": "Autocar India の写真ページ",
+          "source_url": "https://www.autocarindia.com/cars/ferrari/296-gtb/images/rear-view",
+          "photo": "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05238.JPG",
+          "size": "6720×4480",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "local_file": "target/car-references/296gtb_side.jpg"
+        },
+        "rear": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "真後ろに正対。やや離れて撮っている。",
+          "source": "Autocar India の写真ページ",
+          "source_url": "https://www.autocarindia.com/cars/ferrari/296-gtb/images/rear-view",
+          "photo": "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05223.JPG",
+          "size": "6720×4480",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "local_file": "target/car-references/296gtb_rear.jpg"
+        }
+      },
+      "extra_views": [
+        {
+          "id": "296gtb_x01",
+          "kind": "front_three_quarter",
+          "kind_ja": "斜め前",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Autocar India の写真ページ",
+          "page_url": "https://www.autocarindia.com/cars/ferrari/296-gtb/images/rear-view",
+          "locator": "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05292.JPG",
+          "vehicle": "Autocar India の試乗車（濃い青、黄色のキャリパー、インドのナンバー MH.01.EE.0296）。Assetto Fiorano の部品なし。屋外、駐車して撮影、6720×4480",
+          "match": "合う（年式・グレード）",
+          "differences": "",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "note": "右斜め前、駐車中。検証用に残す。",
+          "local_file": "target/car-references/296gtb/extra/296gtb_x01.jpg"
+        },
+        {
+          "id": "296gtb_x02",
+          "kind": "rear_three_quarter",
+          "kind_ja": "斜め後ろ",
+          "use": [
+            "seam_paint_3d"
+          ],
+          "source": "Autocar India の写真ページ",
+          "page_url": "https://www.autocarindia.com/cars/ferrari/296-gtb/images/rear-view",
+          "locator": "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05281.JPG",
+          "vehicle": "Autocar India の試乗車（濃い青、黄色のキャリパー、インドのナンバー MH.01.EE.0296）。Assetto Fiorano の部品なし。屋外、駐車して撮影、6720×4480",
+          "match": "合う（年式・グレード）",
+          "differences": "",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "note": "左斜め後ろ、低い位置から、駐車中。",
+          "local_file": "target/car-references/296gtb/extra/296gtb_x02.jpg"
+        },
+        {
+          "id": "296gtb_x03",
+          "kind": "front_three_quarter",
+          "kind_ja": "斜め前",
+          "use": [
+            "seam_paint_3d"
+          ],
+          "source": "Autocar India の写真ページ",
+          "page_url": "https://www.autocarindia.com/cars/ferrari/296-gtb/images/rear-view",
+          "locator": "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05189.JPG",
+          "vehicle": "Autocar India の試乗車（濃い青、黄色のキャリパー、インドのナンバー MH.01.EE.0296）。Assetto Fiorano の部品なし。屋外、駐車して撮影、6720×4480",
+          "match": "合う（年式・グレード）",
+          "differences": "",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "note": "走行中の右斜め前。線の位置の確認だけに使う。",
+          "local_file": "target/car-references/296gtb/extra/296gtb_x03.jpg"
+        }
+      ],
+      "not_used": [
+        "Autocar India GT_05197（説明は Front View）：開くと遠くから撮った走行中の写真で、正面に正対していない。",
+        "evo の 03_296_GTB_34_alto.jpg と同じ組の報道写真（06_296_GTB_side、04_296_GTB_front、05_296_GTB_post、01_34_ant、02_34_post）：CG のレンダリングに見えた。"
+      ],
+      "gaps": [
+        "真上の写真はない。",
+        "右の真横は見ていない（左右対称として左を使う）。"
+      ]
     },
-    "side": {
-     "class": "outline_candidate",
-     "class_ja": "輪郭の基準の候補（開いて確かめてから使う）",
-     "reason": "未特定。KJPC で選ぶ。",
-     "source": "Wikimedia Commons（1970 Dodge Charger の分類）か、extra_views の販売ページ",
-     "source_url": "https://commons.wikimedia.org/",
-     "photo": "未特定",
-     "checked": "未特定",
-     "local_file": "target/car-references/charger70_side.jpg"
+    {
+      "id": "765lt",
+      "name": "McLaren 765LT Coupé",
+      "spec_file": "assets/vehicles/road_765lt.spec.json（これから作る）",
+      "year_grade_market": "2020年〜の Coupé（Spider と MSO の特別仕様は別物）。",
+      "identification_caveats": "販売中の車には屋根の吸気口（ルーフスクープ）のオプションやチューニングをした車が多い。この写真の車は右ハンドル。ゲームでは左ハンドルにするので、ワイパーとミラーの細部は左右を入れ替えて考える。",
+      "photo_notes": "3方向とも Auto Express の記事にあるマクラーレンの発表時のスタジオ写真。車は マクラーレンのスタジオ写真（オレンジ、カーボンの屋根、英国ナンバー「765LT」、右ハンドル）。実写、2400×1350。",
+      "views": {
+        "front": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "正面に正対。やや高く近い位置から。タイヤは車体に隠れる。",
+          "source": "Auto Express の記事（マクラーレンの報道写真）",
+          "source_url": "https://www.autoexpress.co.uk/mclaren/351782/new-2020-mclaren-765lt-revealed-latest-longtail-model-pictures",
+          "photo": "https://images.autoexpress.co.uk/autoexpress/2020/03/McLaren%20765LT-5.jpg",
+          "size": "2400×1350",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "local_file": "target/car-references/765lt_front.jpg"
+        },
+        "side": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "右の真横に正対。",
+          "source": "Auto Express の記事（マクラーレンの報道写真）",
+          "source_url": "https://www.autoexpress.co.uk/mclaren/351782/new-2020-mclaren-765lt-revealed-latest-longtail-model-pictures",
+          "photo": "https://images.autoexpress.co.uk/autoexpress/2020/03/McLaren%20765LT-4.jpg",
+          "size": "2400×1350",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "local_file": "target/car-references/765lt_side.jpg"
+        },
+        "rear": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "真後ろに正対。カメラはやや高い。",
+          "source": "Auto Express の記事（マクラーレンの報道写真）",
+          "source_url": "https://www.autoexpress.co.uk/mclaren/351782/new-2020-mclaren-765lt-revealed-latest-longtail-model-pictures",
+          "photo": "https://images.autoexpress.co.uk/autoexpress/2020/03/McLaren%20765LT-6.jpg",
+          "size": "2400×1350",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "local_file": "target/car-references/765lt_rear.jpg"
+        }
+      },
+      "extra_views": [
+        {
+          "id": "765lt_x01",
+          "kind": "front_three_quarter",
+          "kind_ja": "斜め前",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Auto Express の記事（マクラーレンの報道写真）",
+          "page_url": "https://www.autoexpress.co.uk/mclaren/351782/new-2020-mclaren-765lt-revealed-latest-longtail-model-pictures",
+          "locator": "https://images.autoexpress.co.uk/autoexpress/2020/03/McLaren%20765LT.jpg",
+          "vehicle": "マクラーレンのスタジオ写真（オレンジ、カーボンの屋根、英国ナンバー「765LT」、右ハンドル）。実写、2400×1350",
+          "match": "合う（年式・グレード）",
+          "differences": "",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "note": "左斜め前。検証用に残す。",
+          "local_file": "target/car-references/765lt/extra/765lt_x01.jpg"
+        },
+        {
+          "id": "765lt_x02",
+          "kind": "high_rear_three_quarter",
+          "kind_ja": "斜め後ろ（高い位置から）",
+          "use": [
+            "seam_paint_3d",
+            "top_surface"
+          ],
+          "source": "Auto Express の記事（マクラーレンの報道写真）",
+          "page_url": "https://www.autoexpress.co.uk/mclaren/351782/new-2020-mclaren-765lt-revealed-latest-longtail-model-pictures",
+          "locator": "https://images.autoexpress.co.uk/autoexpress/2020/03/McLaren%20765LT-2.jpg",
+          "vehicle": "マクラーレンのスタジオ写真（オレンジ、カーボンの屋根、英国ナンバー「765LT」、右ハンドル）。実写、2400×1350",
+          "match": "合う（年式・グレード）",
+          "differences": "",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "note": "高い位置からの斜め後ろ。エンジンカバーと屋根の面を確かめる。",
+          "local_file": "target/car-references/765lt/extra/765lt_x02.jpg"
+        }
+      ],
+      "not_used": [
+        "Auto Express の McLaren 765LT-3：室内の写真。",
+        "Classics on Autotrader の 102854448（MSO Clubsport、屋根の吸気口、870馬力のチューニング）と 102846268（屋根の吸気口、チューニング済み）：手が入った車。"
+      ],
+      "gaps": [
+        "真上の写真はない。",
+        "左ハンドルの車の写真はない。"
+      ]
     },
-    "rear": {
-     "class": "outline_candidate",
-     "class_ja": "輪郭の基準の候補（開いて確かめてから使う）",
-     "reason": "未特定。KJPC で選ぶ。",
-     "source": "Wikimedia Commons（1970 Dodge Charger の分類）か、extra_views の販売ページ",
-     "source_url": "https://commons.wikimedia.org/",
-     "photo": "未特定",
-     "checked": "未特定",
-     "local_file": "target/car-references/charger70_rear.jpg"
+    {
+      "id": "revuelto",
+      "name": "Lamborghini Revuelto",
+      "spec_file": "assets/vehicles/road_revuelto.spec.json（これから作る）",
+      "year_grade_market": "2023年〜の標準車。",
+      "identification_caveats": "スタジオ写真は照明が強く、面の境目が暗く沈む。輪郭の端は背景との境で取り、暗い部分の線は斜めの写真で確かめる。",
+      "photo_notes": "3方向とも Auto Express の記事にあるランボルギーニの発表時のスタジオ写真。車は ランボルギーニの発表時のスタジオ写真（オレンジ、「REVUELTO」のナンバー）。3200×1800。実写と判断したが、照明が強く、背景は加工されているかもしれない。",
+      "views": {
+        "front": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "正面に正対。",
+          "source": "Auto Express の記事（ランボルギーニの報道写真）",
+          "source_url": "https://www.autoexpress.co.uk/lamborghini/revuelto/359895/new-lamborghini-revuelto-plug-hybrid-v12-supercar-revealed-pictures",
+          "photo": "https://images.autoexpress.co.uk/autoexpress/2023/03/Lamborghini%20Revuelto%202023-22.jpg",
+          "size": "3200×1800",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "local_file": "target/car-references/revuelto_front.jpg"
+        },
+        "side": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "左の真横に正対。",
+          "source": "Auto Express の記事（ランボルギーニの報道写真）",
+          "source_url": "https://www.autoexpress.co.uk/lamborghini/revuelto/359895/new-lamborghini-revuelto-plug-hybrid-v12-supercar-revealed-pictures",
+          "photo": "https://images.autoexpress.co.uk/autoexpress/2023/03/Lamborghini%20Revuelto%202023-24.jpg",
+          "size": "3200×1800",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "local_file": "target/car-references/revuelto_side.jpg"
+        },
+        "rear": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "真後ろに正対。低く近い位置からなので、遠近のゆがみを補正する。",
+          "source": "Auto Express の記事（ランボルギーニの報道写真）",
+          "source_url": "https://www.autoexpress.co.uk/lamborghini/revuelto/359895/new-lamborghini-revuelto-plug-hybrid-v12-supercar-revealed-pictures",
+          "photo": "https://images.autoexpress.co.uk/autoexpress/2023/03/Lamborghini%20Revuelto%202023-23.jpg",
+          "size": "3200×1800",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "local_file": "target/car-references/revuelto_rear.jpg"
+        }
+      },
+      "extra_views": [
+        {
+          "id": "revuelto_x01",
+          "kind": "high_front_three_quarter",
+          "kind_ja": "斜め前（高い位置から）",
+          "use": [
+            "pose_holdout",
+            "top_surface",
+            "seam_paint_3d"
+          ],
+          "source": "Auto Express の記事（ランボルギーニの報道写真）",
+          "page_url": "https://www.autoexpress.co.uk/lamborghini/revuelto/359895/new-lamborghini-revuelto-plug-hybrid-v12-supercar-revealed-pictures",
+          "locator": "https://images.autoexpress.co.uk/autoexpress/2023/03/Lamborghini%20Revuelto%202023-28.jpg",
+          "vehicle": "ランボルギーニの発表時のスタジオ写真（オレンジ、「REVUELTO」のナンバー）。3200×1800。実写と判断したが、照明が強く、背景は加工されているかもしれない",
+          "match": "合う（年式・グレード）",
+          "differences": "",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "note": "高い位置からの斜め前。ボンネットと屋根の面を確かめる。検証用に残す。",
+          "local_file": "target/car-references/revuelto/extra/revuelto_x01.jpg"
+        },
+        {
+          "id": "revuelto_x02",
+          "kind": "detail",
+          "kind_ja": "細部",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Auto Express の記事（ランボルギーニの報道写真）",
+          "page_url": "https://www.autoexpress.co.uk/lamborghini/revuelto/359895/new-lamborghini-revuelto-plug-hybrid-v12-supercar-revealed-pictures",
+          "locator": "https://images.autoexpress.co.uk/autoexpress/2023/03/Lamborghini%20Revuelto%202023-7.jpg",
+          "vehicle": "ランボルギーニの発表時のスタジオ写真（オレンジ、「REVUELTO」のナンバー）。3200×1800。実写と判断したが、照明が強く、背景は加工されているかもしれない",
+          "match": "合う（年式・グレード）",
+          "differences": "",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "note": "横の後ろ半分とホイールの細部（実写）。",
+          "local_file": "target/car-references/revuelto/extra/revuelto_x02.jpg"
+        },
+        {
+          "id": "revuelto_x03",
+          "kind": "detail",
+          "kind_ja": "細部",
+          "use": [
+            "presence"
+          ],
+          "source": "Auto Express の試乗記（2024年）",
+          "page_url": "https://www.autoexpress.co.uk/lamborghini/revuelto",
+          "locator": "https://images.autoexpress.co.uk/autoexpress/2024/05/Lamborghini%20Revuelto%202024.jpg",
+          "vehicle": "黄色、イタリアのナンバー、屋外の走行中",
+          "match": "合う（年式・グレード）",
+          "differences": "",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "note": "走行中の正面寄り。部品の有無の確認だけ。",
+          "local_file": "target/car-references/revuelto/extra/revuelto_x03.jpg"
+        }
+      ],
+      "not_used": [
+        "vehiclesizes の 9250：展示会で近くから撮った写真で、輪郭には使えない（細部だけなら使える）。"
+      ],
+      "gaps": [
+        "屋外で駐車した車の正面・真横・真後ろはない（スタジオ写真だけ）。",
+        "真上の写真はない。"
+      ]
+    },
+    {
+      "id": "charger70",
+      "name": "1970 Dodge Charger R/T（外観はワイルド・スピード1作目のドミニクの車）",
+      "spec_file": "assets/vehicles/road_charger70.spec.json（これから作る）",
+      "year_grade_market": "車体は 1970年型 Charger R/T。映画の部品は 2001年の『ワイルド・スピード』1作目に合わせる。",
+      "identification_caveats": "1968・1969年型はグリルと尾灯が違う（1969 はグリルが中央で分かれる）。1970年型はグリルを一周する大きなバンパーと横長の一体の尾灯。Daytona は別物。映画の車は作品ごとに過給機・ボンネット・ホイールが違い、2009年の4作目からは過給機がボンネットの穴から出て、ホイールが18インチになった（Edmunds の記事）。1作目は過給機をボンネットの上に載せている。",
+      "photo_notes": "3方向とも Hagerty のオークションの同じ1台（194枚の写真）。車は Hagerty Marketplace のオークションの 1970 Charger R/T 440（Hemi オレンジ、黒いビニールの屋根、尾のストライプ、パフォーマンスボンネット、黒いグリル、440 と A727）。屋外、駐車して撮影。屋根はビニールの黒、色はオレンジなので、車体の形だけを取り、色・屋根の質感・ストライプ・ホイールは映画に合わせて別に決める。写真の場所はページの写真一覧の何枚目かで書く（直接の画像 URL は控えていない）。",
+      "views": {
+        "front": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "正面に正対。グリルを一周するバンパーが見える。ナンバーはぼかしてある。",
+          "source": "Hagerty Marketplace のオークション",
+          "source_url": "https://www.hagerty.com/marketplace/auction/1970-dodge-charger/d96937c0-6c91-4f07-83c4-730db18c99af",
+          "photo": "ページの写真一覧の11枚目（11 of 194）",
+          "size": "未記録",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "local_file": "target/car-references/charger70_front.jpg"
+        },
+        "side": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "右の真横に正対。",
+          "source": "Hagerty Marketplace のオークション",
+          "source_url": "https://www.hagerty.com/marketplace/auction/1970-dodge-charger/d96937c0-6c91-4f07-83c4-730db18c99af",
+          "photo": "ページの写真一覧の12枚目（12 of 194）",
+          "size": "未記録",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "local_file": "target/car-references/charger70_side.jpg"
+        },
+        "rear": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "真後ろに正対。",
+          "source": "Hagerty Marketplace のオークション",
+          "source_url": "https://www.hagerty.com/marketplace/auction/1970-dodge-charger/d96937c0-6c91-4f07-83c4-730db18c99af",
+          "photo": "ページの写真一覧の8枚目（8 of 194）",
+          "size": "未記録",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "local_file": "target/car-references/charger70_rear.jpg"
+        }
+      },
+      "extra_views": [
+        {
+          "id": "charger70_x01",
+          "kind": "front_three_quarter",
+          "kind_ja": "斜め前",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Hagerty Marketplace のオークション",
+          "page_url": "https://www.hagerty.com/marketplace/auction/1970-dodge-charger/d96937c0-6c91-4f07-83c4-730db18c99af",
+          "locator": "ページの写真一覧の1枚目",
+          "vehicle": "Hagerty Marketplace のオークションの 1970 Charger R/T 440（Hemi オレンジ、黒いビニールの屋根、尾のストライプ、パフォーマンスボンネット、黒いグリル、440 と A727）。屋外、駐車して撮影",
+          "match": "合う（年式・グレード）",
+          "differences": "",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "note": "左斜め前、浅い角度。検証用に残す。",
+          "local_file": "target/car-references/charger70/extra/charger70_x01.jpg"
+        },
+        {
+          "id": "charger70_x02",
+          "kind": "rear_three_quarter",
+          "kind_ja": "斜め後ろ",
+          "use": [
+            "seam_paint_3d"
+          ],
+          "source": "Hagerty Marketplace のオークション",
+          "page_url": "https://www.hagerty.com/marketplace/auction/1970-dodge-charger/d96937c0-6c91-4f07-83c4-730db18c99af",
+          "locator": "ページの写真一覧の7枚目と9枚目",
+          "vehicle": "Hagerty Marketplace のオークションの 1970 Charger R/T 440（Hemi オレンジ、黒いビニールの屋根、尾のストライプ、パフォーマンスボンネット、黒いグリル、440 と A727）。屋外、駐車して撮影",
+          "match": "合う（年式・グレード）",
+          "differences": "",
+          "checked": "サムネイルで目視確認（2026-12-24）",
+          "note": "左斜め後ろ（高めと低め）。",
+          "local_file": "target/car-references/charger70/extra/charger70_x02.jpg"
+        },
+        {
+          "id": "charger70_x03",
+          "kind": "rear_three_quarter",
+          "kind_ja": "斜め後ろ",
+          "use": [
+            "seam_paint_3d"
+          ],
+          "source": "Hagerty Marketplace のオークション",
+          "page_url": "https://www.hagerty.com/marketplace/auction/1970-dodge-charger/d96937c0-6c91-4f07-83c4-730db18c99af",
+          "locator": "ページの写真一覧の10枚目",
+          "vehicle": "Hagerty Marketplace のオークションの 1970 Charger R/T 440（Hemi オレンジ、黒いビニールの屋根、尾のストライプ、パフォーマンスボンネット、黒いグリル、440 と A727）。屋外、駐車して撮影",
+          "match": "合う（年式・グレード）",
+          "differences": "",
+          "checked": "サムネイルで目視確認（2026-12-24）",
+          "note": "右斜め後ろ、低い位置から。",
+          "local_file": "target/car-references/charger70/extra/charger70_x03.jpg"
+        },
+        {
+          "id": "charger70_x04",
+          "kind": "detail",
+          "kind_ja": "細部",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Hagerty Marketplace のオークション",
+          "page_url": "https://www.hagerty.com/marketplace/auction/1970-dodge-charger/d96937c0-6c91-4f07-83c4-730db18c99af",
+          "locator": "ページの写真一覧の13〜15枚目",
+          "vehicle": "Hagerty Marketplace のオークションの 1970 Charger R/T 440（Hemi オレンジ、黒いビニールの屋根、尾のストライプ、パフォーマンスボンネット、黒いグリル、440 と A727）。屋外、駐車して撮影",
+          "match": "合う（年式・グレード）",
+          "differences": "",
+          "checked": "サムネイルで目視確認（2026-12-24）",
+          "note": "グリル、隠れたヘッドライト（ふたを開けて点灯）、方向指示器。",
+          "local_file": "target/car-references/charger70/extra/charger70_x04.jpg"
+        },
+        {
+          "id": "charger70_x05",
+          "kind": "detail",
+          "kind_ja": "細部",
+          "use": [
+            "presence"
+          ],
+          "source": "Hagerty Marketplace のオークション",
+          "page_url": "https://www.hagerty.com/marketplace/auction/1970-dodge-charger/d96937c0-6c91-4f07-83c4-730db18c99af",
+          "locator": "ページの写真一覧の16〜20枚目",
+          "vehicle": "Hagerty Marketplace のオークションの 1970 Charger R/T 440（Hemi オレンジ、黒いビニールの屋根、尾のストライプ、パフォーマンスボンネット、黒いグリル、440 と A727）。屋外、駐車して撮影",
+          "match": "合う（年式・グレード）",
+          "differences": "",
+          "checked": "サムネイルで目視確認（2026-12-24）",
+          "note": "Charger と R/T のエンブレム、ミラー、ドアの取っ手。",
+          "local_file": "target/car-references/charger70/extra/charger70_x05.jpg"
+        }
+      ],
+      "not_used": [
+        "Hagerty の別の出品 9ef4562c：Hellcat のエンジンを載せた作り直しの車（カーボンのボンネットとフェンダー）。",
+        "この出品のホイール：Magnum 500 型だが、映画の車とは違うので使わない。",
+        "Volo Cars の 7601：2009年の4作目で使った車（偽の過給機、つや消しの黒）で、1作目とは部品が違う。",
+        "IMCDb の 754168：映画の場面写真で、実写の車の写真ではない。"
+      ],
+      "gaps": [
+        "2001年の映画の車そのものを撮った写真は見つからなかった（過給機・ボンネット・ホイール・黒い塗装は文章の資料だけ）。",
+        "映画の車のホイールとタイヤの大きさ（2001年）は出典が見つからなかった。",
+        "左の真横は見ていない（左右対称として右を使う）。",
+        "真上の写真はない。"
+      ]
     }
-   },
-   "extra_views": [
-    {
-     "id": "charger70_x01",
-     "kind": "front_three_quarter",
-     "kind_ja": "斜め前",
-     "use": [
-      "seam_paint_3d"
-     ],
-     "source": "RK Motors の 1970 Charger R/T（在庫ページ）",
-     "page_url": "https://www.rkmotors.com/vehicles/756/1970-dodge-charger-r-t",
-     "locator": "ページの写真一覧から、斜め前・斜め後ろ・細部を選ぶ（この環境では一覧を読めなかった）",
-     "vehicle": "1970 Charger R/T、Hemi オレンジ、黒いボンネットの吸気口と尾のストライプ。元は 318 の車を作り直したもの。Magnum 500 15インチ",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "販売用の写真。正面・真横・真後ろがあれば views の候補にもする。",
-     "local_file": "target/car-references/charger70/extra/charger70_x01.jpg"
-    },
-    {
-     "id": "charger70_x02",
-     "kind": "front_three_quarter",
-     "kind_ja": "斜め前",
-     "use": [
-      "seam_paint_3d"
-     ],
-     "source": "Vanguard Motor Sales の 1970 Charger R/T",
-     "page_url": "https://www.vanguardmotorsales.com/vehicles/1783/1970-dodge-charger-r-t",
-     "locator": "ページの写真一覧から、斜め前・斜め後ろ・細部を選ぶ（この環境では一覧を読めなかった）",
-     "vehicle": "1970 Charger R/T（ページで仕様を確かめる）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "販売用の写真。正面・真横・真後ろがあれば views の候補にもする。",
-     "local_file": "target/car-references/charger70/extra/charger70_x02.jpg"
-    },
-    {
-     "id": "charger70_x03",
-     "kind": "front_three_quarter",
-     "kind_ja": "斜め前",
-     "use": [
-      "seam_paint_3d"
-     ],
-     "source": "Vanguard Motor Sales の 1970 Charger R/T",
-     "page_url": "https://www.vanguardmotorsales.com/vehicles/5024/1970-dodge-charger-r-t",
-     "locator": "ページの写真一覧から、斜め前・斜め後ろ・細部を選ぶ（この環境では一覧を読めなかった）",
-     "vehicle": "1970 Charger R/T（ページで仕様を確かめる）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "販売用の写真。正面・真横・真後ろがあれば views の候補にもする。",
-     "local_file": "target/car-references/charger70/extra/charger70_x03.jpg"
-    },
-    {
-     "id": "charger70_x04",
-     "kind": "front_three_quarter",
-     "kind_ja": "斜め前",
-     "use": [
-      "seam_paint_3d"
-     ],
-     "source": "Streetside Classics の 1970 Charger R/T Hemi tribute",
-     "page_url": "https://www.streetsideclassics.com/vehicles/8552-atl/1970-dodge-charger-r-t-hemi-tribute",
-     "locator": "ページの写真一覧から、斜め前・斜め後ろ・細部を選ぶ（この環境では一覧を読めなかった）",
-     "vehicle": "1970 Charger、濃い緑に白いストライプ、車体は工場の形とされる。Rallye 15インチ",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "販売用の写真。正面・真横・真後ろがあれば views の候補にもする。",
-     "local_file": "target/car-references/charger70/extra/charger70_x04.jpg"
-    },
-    {
-     "id": "charger70_x05",
-     "kind": "front_three_quarter",
-     "kind_ja": "斜め前",
-     "use": [
-      "seam_paint_3d"
-     ],
-     "source": "ClassicCars.com の 1970 Charger R/T",
-     "page_url": "https://classiccars.com/listings/view/1561161/1970-dodge-charger-r-t-for-sale-in-scottsdale-arizona-85260",
-     "locator": "ページの写真一覧から、斜め前・斜め後ろ・細部を選ぶ（この環境では一覧を読めなかった）",
-     "vehicle": "1970 Charger R/T（ページで仕様を確かめる）",
-     "match": "未確認（開いて年式・グレードを確かめる）",
-     "differences": "",
-     "checked": "ファイル名と説明のみ",
-     "note": "販売用の写真。正面・真横・真後ろがあれば views の候補にもする。",
-     "local_file": "target/car-references/charger70/extra/charger70_x05.jpg"
-    },
-    {
-     "id": "charger70_x06",
-     "kind": "detail",
-     "kind_ja": "細部",
-     "use": [
-      "presence"
-     ],
-     "source": "Hagerty「Dom Toretto’s Chargers are muscled maniacs」",
-     "page_url": "https://www.hagerty.com/media/?p=154544",
-     "locator": "記事の写真（スーパーチャージャー・バグキャッチャー・ボンネット・グリル・ホイール）",
-     "vehicle": "2001年の映画の車の説明：1970 R/T（一部 1969 の部品）、撮影用エンジンは 392 Hemi を 445 ci にしたもの、6-71 スーパーチャージャー、Enderle のバグキャッチャー",
-     "match": "ほぼ一致（違いあり）",
-     "differences": "映画の車。車体の形の校正には使わない。映画の部品（スーパーチャージャー、吸気口、黒いグリル、ホイール）の有無と配置だけを確かめる。年の違う映画の写真は、その年の部品として扱う。",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/charger70/extra/charger70_x06.jpg",
-     "parts": [
-      "bonnet",
-      "grille",
-      "wheel"
-     ]
-    },
-    {
-     "id": "charger70_x07",
-     "kind": "detail",
-     "kind_ja": "細部",
-     "use": [
-      "presence"
-     ],
-     "source": "Motor1「Dom’s Charger in the first Fast and Furious had a fake supercharger」",
-     "page_url": "https://www.motor1.com/news/713352/dom-charger-fast-furious-fake-supercharger/",
-     "locator": "記事の写真（スーパーチャージャー・バグキャッチャー・ボンネット・グリル・ホイール）",
-     "vehicle": "2001年の映画：スーパーチャージャーは飾り",
-     "match": "ほぼ一致（違いあり）",
-     "differences": "映画の車。車体の形の校正には使わない。映画の部品（スーパーチャージャー、吸気口、黒いグリル、ホイール）の有無と配置だけを確かめる。年の違う映画の写真は、その年の部品として扱う。",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/charger70/extra/charger70_x07.jpg",
-     "parts": [
-      "bonnet",
-      "grille",
-      "wheel"
-     ]
-    },
-    {
-     "id": "charger70_x08",
-     "kind": "detail",
-     "kind_ja": "細部",
-     "use": [
-      "presence"
-     ],
-     "source": "Motor Authority「Deep dive: Dominic Toretto's Dodge Charger」",
-     "page_url": "https://www.motorauthority.com/news/1128915_deep-dive-dominic-toretto-s-dodge-charger-from-the-fast-and-the-furious",
-     "locator": "記事の写真（スーパーチャージャー・バグキャッチャー・ボンネット・グリル・ホイール）",
-     "vehicle": "2001年の映画：4〜5台、主に 1970年型。Universal Pictures が1台を持つ",
-     "match": "ほぼ一致（違いあり）",
-     "differences": "映画の車。車体の形の校正には使わない。映画の部品（スーパーチャージャー、吸気口、黒いグリル、ホイール）の有無と配置だけを確かめる。年の違う映画の写真は、その年の部品として扱う。",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/charger70/extra/charger70_x08.jpg",
-     "parts": [
-      "bonnet",
-      "grille",
-      "wheel"
-     ]
-    },
-    {
-     "id": "charger70_x09",
-     "kind": "detail",
-     "kind_ja": "細部",
-     "use": [
-      "presence"
-     ],
-     "source": "Edmunds「Fast and Furious cars: 1970 Dodge Charger」",
-     "page_url": "https://edmunds.com/car-reviews/features/fast-and-furious-cars-1970-dodge-charger.html",
-     "locator": "記事の写真（スーパーチャージャー・バグキャッチャー・ボンネット・グリル・ホイール）",
-     "vehicle": "2009年の映画の車：BDS 9-71、Hanneman の FRP ボンネット、Coy's C-5 18インチ、255/45R18・285/50R18。2001年とはホイールと過給機の大きさが違う",
-     "match": "ほぼ一致（違いあり）",
-     "differences": "映画の車。車体の形の校正には使わない。映画の部品（スーパーチャージャー、吸気口、黒いグリル、ホイール）の有無と配置だけを確かめる。年の違う映画の写真は、その年の部品として扱う。",
-     "checked": "ファイル名と説明のみ",
-     "note": "",
-     "local_file": "target/car-references/charger70/extra/charger70_x09.jpg",
-     "parts": [
-      "bonnet",
-      "grille",
-      "wheel"
-     ]
-    }
-   ],
-   "not_used": [
-    "IMCDb の Furious 7 の Charger（id 754168）：LS3 載せ替え・17インチの別の車",
-    "IMCDb v039369：映画『ザ・メキシカン』の背景の車"
-   ],
-   "gaps": [
-    "正面・真横・真後ろの輪郭の写真が1枚も特定できていない。",
-    "2001年の映画の車を正面・真横・真後ろから撮った写真は見つからなかった（Universal の展示車の写真が見つかれば使う）。",
-    "映画の車のホイールとタイヤの大きさ（2001年）は出典が見つからなかった。"
-   ]
-  }
- ]
+  ]
 }
