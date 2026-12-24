@@ -2578,7 +2578,9 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
         Pieces.Last().GapAfter=Rate*12/100;
         Pieces.Add({Number,0,Number->PCM.Num(),0});
     }
-    else if(Speech==ESpeech::Radio && CastCar>=0 && int32(Hash%100)<ReplyChance(Next) &&
+    // The longer the driver has been silent, the likelier the answer (never on the calls whose chance is 0).
+    else if(Speech==ESpeech::Radio && CastCar>=0 &&
+        int32(Hash%100)<ReplyChance(Next)*(bTopicScore && Frame-LastReplyAt>=75*SimFrameHz ? 5 : 2)/2 &&
         Frame-LastReplyAt>=20*SimFrameHz && RadioCalm(Frame))
     {
         // The driver acknowledges some calls (never safety or number calls, and never while traffic is close).
