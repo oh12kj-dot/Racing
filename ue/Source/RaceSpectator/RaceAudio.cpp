@@ -2379,6 +2379,8 @@ void FRaceAudio::ResetBroadcastHistory()
 FRaceAudio::ECall FRaceAudio::RaceOpeningCue(uint32 Laps) const
 {
     if(Laps!=5 && Laps!=8) return ECall::Count;
+    // Road 8 has no dedicated recording: use the dry/wet grid preview and green call,
+    // followed by the existing accurate eight-lap/one-stop format cue. Never play Road 5.
     if(bRoadSport) return Laps==5 ? ECall::CastOpenRoad5 : ECall::Count;
     if(bSingleSeater)
         return Wetness>.5f ? ECall::Count : Laps==5 ? ECall::CastOpenFormula5 : ECall::CastOpenFormula8;
@@ -3097,7 +3099,7 @@ void FRaceAudio::DispatchGridTalk(int64 Frame,int64 ShowFrames,const FSimFrame& 
         return false;
     };
     const ECall Weather=Wetness>.5f ? ECall::CastGridWet : ECall::CastGridDry;
-    const ECall Format=RaceLaps==5 ? ECall::CastGridFormat5 : RaceLaps==8 && !bRoadSport ? ECall::CastGridFormat8 : ECall::Count;
+    const ECall Format=RaceLaps==5 ? ECall::CastGridFormat5 : RaceLaps==8 ? ECall::CastGridFormat8 : ECall::Count;
     // Two cars next to each other in the first eight, from the hash.
     const int32 Place=1+int32(SpeechHash(0,733,VoiceSeed)%7);
     int32 First=INDEX_NONE, Next=INDEX_NONE;
@@ -4019,7 +4021,7 @@ bool FRaceAudio::DispatchScored(int64 Frame,const FSimFrame& B,int32 Lead,int32 
     if(Payoff!=INDEX_NONE) Offer(CandStoryPayoff,1.3,1.,0);
     // Strategy (stage 2 H): a car on screen that has not stopped yet, once others have, in the formats with a stop.
     int32 Unstopped=INDEX_NONE;
-    if(!bNoNameOnly && bLegacyOk && RaceLaps>=8 && !bRoadSport && LapNow>=3 && OnAir.Car>=0 && OnAir.Car<Cars && Racing(OnAir.Car) &&
+    if(!bNoNameOnly && bLegacyOk && RaceLaps>=8 && LapNow>=3 && OnAir.Car>=0 && OnAir.Car<Cars && Racing(OnAir.Car) &&
         B.Status[OnAir.Car].stops==0 && B.Status[OnAir.Car].position<=10 && Facts.LastAt(FactKey(EFact::StillToStop,OnAir.Car))<0)
     {
         bool bOthers=false;
@@ -4040,7 +4042,7 @@ bool FRaceAudio::DispatchScored(int64 Frame,const FSimFrame& B,int32 Lead,int32 
     }
     // Strategy (design-contract-2.md 3), in the formats with a stop: the fresher tyres of the pair on screen, and a
     // change of pace of the car on screen unless its radio call is on the way.
-    const bool bStrategy=bStrategyTalk && !bNoNameOnly && bLegacyOk && RaceLaps>=8 && !bRoadSport;
+    const bool bStrategy=bStrategyTalk && !bNoNameOnly && bLegacyOk && RaceLaps>=8;
     int32 Fresher=INDEX_NONE;
     if(bStrategy && Front!=INDEX_NONE && Facts.LastAt(FactKey(EFact::FresherTyres,Front,Back))<0 && HasCue(ECall::CastFresherTyres,BroadcastMask))
     {

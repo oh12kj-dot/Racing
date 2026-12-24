@@ -1,4 +1,5 @@
 #include "RoadCarGrid.h"
+#include "PitCrewPlayback.h"
 #include "SimAppOptions.h"
 #include "RoadSportRoster.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -3603,7 +3604,7 @@ void FRoadCarGrid::SetPhotoSubject(int32 Index)
     }
 }
 
-void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording& Recording,int64 Frame,int64 Next,double Alpha)
+void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording& Recording,int64 Frame,int64 Next,double Alpha,const FPitCrewPlayback& PitCrew)
 {
     if(!Cars.IsValidIndex(Index)) return;
     const auto& A=Recording.Get(Frame);
@@ -3622,9 +3623,15 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
     {
         const SimPose& U=A.Wheel[4*Index+K];
         const SimPose& V=B.Wheel[4*Index+K];
-        const FVector Hub=FMath::Lerp(SimCoords::ToUeLocation(U.position),SimCoords::ToUeLocation(V.position),Alpha);
+        const FVector Hub=FMath::Lerp(SimCoords::ToUeLocation(U.position),SimCoords::ToUeLocation(V.position),Alpha)
+            + FVector(0.,0.,PitCrew.HubLiftCm(Index));
         const FQuat Q=FQuat::Slerp(SimCoords::ToUeRotation(U.orientation),SimCoords::ToUeRotation(V.orientation),Alpha);
-        if(auto* Wheel=Car.Wheel[K].Get()) Wheel->SetWorldLocationAndRotation(Hub,Q);
+        if(auto* Wheel=Car.Wheel[K].Get())
+        {
+            Wheel->SetWorldLocationAndRotation(Hub,Q);
+            const bool bInstalled=!PitCrew.WheelOff(Index,K);
+            if(Wheel->IsVisible()!=bInstalled) Wheel->SetVisibility(bInstalled);
+        }
         // Recover the unsprung carrier orientation from the axle only.
         // Tyre spin around that axle must never rotate the brake caliper.
         if(auto* Caliper=Car.Caliper[K].Get()) {

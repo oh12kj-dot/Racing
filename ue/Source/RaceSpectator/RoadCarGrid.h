@@ -4,13 +4,14 @@
 
 class UProceduralMeshComponent;
 class FSimRecording;
+class FPitCrewPlayback;
 
 class FRoadCarGrid
 {
 public:
     bool Bind(UWorld* World,const TArray<FLinearColor>& Paint);
     int32 Num() const { return Cars.Num(); }
-    void Apply(int32 Index,const FTransform& Body,const FSimRecording& Recording,int64 Frame,int64 Next,double Alpha);
+    void Apply(int32 Index,const FTransform& Body,const FSimRecording& Recording,int64 Frame,int64 Next,double Alpha,const FPitCrewPlayback& PitCrew);
     void SetPhotoSubject(int32 Index);
     void SetGaragePaint(int32 Index, const FLinearColor* Color);
     static bool View(int32 Index,bool bPassenger,FVector& Eye,FVector& Target);

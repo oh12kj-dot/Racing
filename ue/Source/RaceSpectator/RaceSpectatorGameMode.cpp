@@ -591,14 +591,15 @@ void ARaceSpectatorGameMode::BeginPlay()
             StartMenuTestLaps = 5;
             bStartMenuTestFormula = true;
         }
-        if (TestChoice == TEXT("road-click") || TestChoice == TEXT("road-key"))
+        if (TestChoice == TEXT("road-click") || TestChoice == TEXT("road-key") ||
+            TestChoice == TEXT("road8-click") || TestChoice == TEXT("road8-key"))
         {
-            StartMenuTestLaps = 5;
+            StartMenuTestLaps = TestChoice.StartsWith(TEXT("road8-")) ? 8 : 5;
             bStartMenuTestRoad = true;
         }
         if (!StartMenuTestLaps)
         {
-			Fail(TEXT("Race menu test expects 5, 8, formula, formula8 or road followed by -key or -click"), 4);
+			Fail(TEXT("Race menu test expects 5, 8, formula, formula8, road or road8 followed by -key or -click"), 4);
 			return;
 		}
 		bStartMenuTestMouse = TestChoice.EndsWith(TEXT("-click"));
@@ -845,11 +846,11 @@ void ARaceSpectatorGameMode::TickStartMenu()
             bFormulaRace = true; bRoadRace = false;
             PendingMenuLaps = Laps;
         };
-        Actions.Road = [this]()
+        Actions.Road = [this](uint32 Laps)
         {
             if (PendingMenuLaps) return;
             bFormulaRace = false; bRoadRace = true;
-            PendingMenuLaps = 5;
+            PendingMenuLaps = Laps;
         };
         Actions.Garage = [this](int32 ClassIndex)
         {
@@ -1649,7 +1650,7 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
     if (bRaceRain) RainStreaks = RaceRain::Configure(this);
     if (MenuLaps) Laps = MenuLaps;
 	else FParse::Value(FCommandLine::Get(), TEXT("SimAppLaps="), Laps);
-    if (bRoadRace || (bFormulaRace && Laps != 8)) Laps = 5;
+    if ((bRoadRace || bFormulaRace) && Laps != 8) Laps = 5;
 	PrerollSeconds = FMath::Max(0.0, PrerollSeconds);
     // The display car needs recorded frames in which its springs carry it.
     if (bGarage && !bTestDrive) PrerollSeconds = FMath::Max(PrerollSeconds, 1.5);
@@ -1745,7 +1746,7 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
     {
         BuildGarageSlots();
         DriveSlot = GarageSlots.IsValidIndex(GarageStartIndex) ? GarageSlots[GarageStartIndex] : 0;
-        // The production road class insists on its five laps; the others may run without a finish.
+        // Keep the garage road test drive at its existing five laps; the others may run without a finish.
         Inputs.Setup.total_laps = bRoadRace ? 5u : SIM_LAPS_UNLIMITED;
         Inputs.bPlayerDrive = true;
         Inputs.PlayerCar = static_cast<uint32>(DriveSlot);
@@ -3355,7 +3356,7 @@ void ARaceSpectatorGameMode::UpdateHud()
 				M.PanelSectorText = TEXT("SECTORS --");
 			}
 			const FString Compound = S.compound_id == 1 ? TEXT("MEDIUM") : S.compound_id == 2 ? TEXT("RAIN")
-				: FString::Printf(TEXT("C%u"), S.compound_id);
+				: S.compound_id == 3 ? TEXT("ROAD") : FString::Printf(TEXT("C%u"), S.compound_id);
 			auto TempText = [](double T) { return FMath::IsFinite(T) ? FString::Printf(TEXT("%.0fC"), T) : FString(TEXT("--C")); };
 			M.PanelTyreText = FString::Printf(TEXT("TYRE %s  STINT %u  F %s  R %s"),
 				*Compound, S.stint_laps, *TempText(S.tyre_temp_c[0]), *TempText(S.tyre_temp_c[1]));
@@ -4054,7 +4055,7 @@ void ARaceSpectatorGameMode::ApplyPlayback(double Seconds)
         CarTransforms[C] = FTransform(Rot, Loc, FVector(Model && !bRoadRace ? Model->Wheelbase/2.75 : 1.,1.,1.));
         if (bRoadRace)
         {
-            RoadGrid.Apply(C,CarTransforms[C],*Recording,F0,F1,Alpha);
+            RoadGrid.Apply(C,CarTransforms[C],*Recording,F0,F1,Alpha,PitCrew);
             continue;
         }
 		if (bFormulaRace)
@@ -4593,7 +4594,11 @@ bool ARaceSpectatorGameMode::SetupTrackAndRigs()
         if (bPolish && FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1)
             VenueScreens.Build(GetWorld(),Track,VenueScene);
         VenueWind.Begin(GetWorld(),Seed);
-        if(!bRoadRace) PitCrew.Build(GetWorld(),Track,PitJson,bFormulaRace,TotalLaps == 8);
+        if (!bRoadRace || (TotalLaps==8 && !FParse::Param(FCommandLine::Get(),TEXT("SimAppNoPitCrew"))))
+        {
+            const bool bCrewReady=PitCrew.Build(GetWorld(),Track,PitJson,bFormulaRace,TotalLaps==8,bRoadRace,Assets);
+            if (bRoadRace && !bCrewReady) { Fail(TEXT("cannot prepare Road Sport pit crew"),3); return false; }
+        }
         if (!SpawnVenueRoadDetail(GetWorld(),Track,VenueScene))
         {
             MarkVenue(TEXT("road-markings-failed"));

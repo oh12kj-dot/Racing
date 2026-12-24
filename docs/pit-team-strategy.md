@@ -1,9 +1,10 @@
 # Independent pit calls for the 8-lap spectator sprint
 
-Expanded GT3 and Formula AX-26 retain one mandatory tyre stop on laps 3–5.
+Road Sport, expanded GT3 and Formula AX-26 use one mandatory tyre stop on laps 3–5.
 The service minima, allocated bays and existing release safety are unchanged by
-this entry-policy change. Road Sport and the no-stop five-lap mode do not
-instantiate the team strategist. Other legacy/custom presets keep their policy.
+this entry-policy change. Road Sport uses the touring-car service and fits a fresh
+set of treaded road tyres in dry or wet conditions. All three classes keep their
+five-lap sprint without pit stops. Other legacy/custom presets keep their policy.
 
 At the pit call gate, each entrant independently compares stopping now with
 checking the next lap. One evaluation per lap is recorded to avoid flickering
