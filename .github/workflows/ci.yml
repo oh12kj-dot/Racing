@@ -59,6 +59,10 @@ jobs:
           python3 -I -B tools/check_road_sculpt.py
           python3 -I -B tools/audit_mc20_wheelhouse.py
           python3 -B tools/audit_mc20_near_arch.py
+      # 起動オプションを足す・消すときは docs/simapp-options.md も直す
+      # （tools/list_simapp_options.py を実行し、説明の列を書く）。
+      - name: Start option list (docs/simapp-options.md) is up to date
+        run: python3 -I -B tools/list_simapp_options.py --check
       - name: C++ unit tests of the UE motion headers (docs/spectator-athlete-motion.md)
         run: |
           mkdir -p "$RUNNER_TEMP/cpp"
