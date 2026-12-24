@@ -24,6 +24,7 @@
 | `-SimAppBroadcastIntroCapture=` | 値 | RaceSpectatorGameMode.cpp | 導入画面の画像の出力先 |
 | `-SimAppBroadcastIntroReport=` | 値 | RaceSpectatorGameMode.cpp | 導入画面の記録の出力先 |
 | `-SimAppBroadcastReport=` | 値 | RaceSpectatorGameMode.cpp | 中継の内容の記録の出力先 |
+| `-SimAppCloudShadowKm=` | 値 | ClearSkyAppearance.h | 雲の影を計算する範囲の半径（km、37.5〜150、既定 37.5。150 で以前の広さ） |
 | `-SimAppCockpitMouseReport=` | 値 | RaceSpectatorGameMode.cpp | 運転席視点のマウス操作の記録の出力先 |
 | `-SimAppContactDamage` | スイッチ | RaceSpectatorGameMode.cpp | 接触による損傷あり |
 | `-SimAppDebugVenue` | スイッチ | TrackMesh.cpp | 会場の壁を検査用の色で描く |

@@ -402,6 +402,7 @@ private:
 	TWeakObjectPtr<class USceneCaptureComponent2D> PipCapture;
 	TWeakObjectPtr<class UTextureRenderTarget2D> PipRT;
 	int64 PipLastFrame = -1;
+	double PipLastCapture = 0.0; // wall time of the last capture
 	int32 PipLastCar = INDEX_NONE;
 	double HeliPhase = 0.0;
 

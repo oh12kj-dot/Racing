@@ -4720,6 +4720,22 @@ bool ARaceSpectatorGameMode::SetupTrackAndRigs()
 			PipCapture->FOVAngle = 55.f;
 			PipCapture->bCaptureEveryFrame = false;
 			PipCapture->bCaptureOnMovement = false;
+			// Same lean setup as FRaceBattlePip: without it every capture is a full second view (shadows, Lumen).
+			PipCapture->bAlwaysPersistRenderingState = false;
+			PipCapture->MaxViewDistanceOverride = 12000.f;
+			PipCapture->LODDistanceFactor = 2.f;
+			PipCapture->ShowFlags.SetDynamicShadows(false);
+			PipCapture->ShowFlags.SetMotionBlur(false);
+			PipCapture->ShowFlags.SetEyeAdaptation(false);
+			PipCapture->ShowFlags.SetBloom(false);
+			PipCapture->ShowFlags.SetScreenSpaceReflections(false);
+			PipCapture->ShowFlags.SetAmbientOcclusion(false);
+			PipCapture->ShowFlags.SetVolumetricFog(false);
+			PipCapture->PostProcessSettings.bOverride_DynamicGlobalIlluminationMethod = true;
+			PipCapture->PostProcessSettings.DynamicGlobalIlluminationMethod = EDynamicGlobalIlluminationMethod::None;
+			PipCapture->PostProcessSettings.bOverride_ReflectionMethod = true;
+			PipCapture->PostProcessSettings.ReflectionMethod = EReflectionMethod::None;
+			PipCapture->PostProcessBlendWeight = 1.f;
 		}
 		else
 		{
@@ -6955,8 +6971,11 @@ void ARaceSpectatorGameMode::UpdatePipPicture()
 	PipCamActor->SetActorLocationAndRotation(Car.TransformPosition(FVector(30.0, 0.0, 145.0)),
 		Car.GetRotation().Rotator() + FRotator(-5.0, 0.0, 0.0));
 	const int64 Frame = ShownFrame();
-	if (Frame != PipLastFrame || Subject != PipLastCar)
+	// At most 20 captures a second, as in FRaceBattlePip; a new car is captured at once.
+	const double PipWall = FPlatformTime::Seconds();
+	if (Subject != PipLastCar || (Frame != PipLastFrame && PipWall - PipLastCapture >= 0.05))
 	{
+		PipLastCapture = PipWall;
 		// Wet race: same grade-down as the battle window (FRaceBattlePip::WetGain); a dry race leaves the capture's own grade.
 		auto& PipGrade = PipCapture->PostProcessSettings;
 		PipGrade.bOverride_ColorGain = bRaceRain;
