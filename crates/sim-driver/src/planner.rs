@@ -435,6 +435,11 @@ pub(crate) struct FamilyCap<'a> {
 /// Planner の状態（平滑化のための前 tick 値）。
 #[derive(Default)]
 pub struct Planner {
+    native_hard: Option<(Box<LanePath>, f64, u32)>,
+    issued_hard: Option<(f64, u32)>,
+    native_follow: Option<(Box<LanePath>, crate::interaction::Lead, GapLaw, u8, f64)>,
+    pub(crate) issued_follow: Option<(crate::interaction::Lead, GapLaw, u8)>,
+
     t_target: f64,
     initialised: bool,
     /// APP1 fix S5: the first update starts a grid [`LanePath`] (standing start). Default
@@ -548,6 +553,30 @@ pub(crate) fn pace_scale(model: &DriverModel, confidence: f64) -> f64 {
         * lerp(0.97, 1.00, confidence.clamp(0.0, 1.0))
 }
 
+fn permits_follow_refresh(incumbent: f64, proposed: f64, live: f64) -> bool {
+    incumbent.is_finite()
+        && proposed.is_finite()
+        && live.is_finite()
+        && incumbent >= live
+        && proposed < live
+        && proposed < incumbent
+}
+fn native_lane_join(
+    x: f64,
+    g: f64,
+    v: f64,
+    reaction: f64,
+    envelope: &PerformanceEnvelope,
+    target: f64,
+) -> LaneMerge {
+    let l = compute_l_trans_n(0.0 - g, v.max(0.0), reaction, envelope, N_PREVIEW);
+    LaneMerge {
+        x_m: x,
+        l_m: l.max(L_TRANS_MIN_M),
+        target,
+    }
+}
+
 impl Planner {
     /// 構築する（平滑化状態は最初の update で初期化される）。
     pub fn new() -> Planner {
@@ -610,6 +639,56 @@ impl Planner {
             }
             _ => false,
         }
+    }
+
+    /// Actual standard native release, not an independently re-fit approximation.
+    pub(crate) fn preview_lane_join(
+        &self,
+        track: &Track,
+        s: f64,
+        v: f64,
+        reaction: f64,
+        envelope: &PerformanceEnvelope,
+        target: f64,
+    ) -> Option<LanePath> {
+        let Some(LateralPath::Lane(mut p)) = self.lateral else {
+            return None;
+        };
+        if self.owner != PathOwner::Scenario || p.merge.is_some() {
+            return None;
+        }
+        let x = p.x(track, track.wrap_s(s));
+        p.merge = Some(native_lane_join(x, p.g(x).0, v, reaction, envelope, target));
+        Some(p)
+    }
+
+    /// Bound assessed before the handoff, usable only for this one exact publication.
+    pub(crate) fn stage_native_hard(&mut self, lane: LanePath, speed: f64, car: u32) {
+        self.native_hard = Some((Box::new(lane), speed, car));
+    }
+
+    pub(crate) fn follow_speed(&self, lead: crate::interaction::Lead, v: f64, law: &GapLaw) -> f64 {
+        let g = law.speed(&lead, v).max(0.0);
+        if self.gap_floor_at_lead {
+            g.max(lead.speed)
+        } else {
+            g
+        }
+    }
+    pub(crate) fn stage_native_follow(
+        &mut self,
+        path: LanePath,
+        lead: crate::interaction::Lead,
+        law: GapLaw,
+        kind: u8,
+        live: f64,
+    ) {
+        self.native_follow = Some((Box::new(path), lead, law, kind, live));
+    }
+
+    /// Hard traffic cause actually selected by this update, also used for the pedals.
+    pub(crate) fn issued_native_hard(&self) -> Option<(f64, u32)> {
+        self.issued_hard
     }
 
     /// APP1 S8: the lateral span `[lo, hi]` (absolute `t`) a lane merge starting now would sweep
@@ -1024,19 +1103,15 @@ impl Planner {
                     } else if let Some(target) = self.lane_release.filter(|_| wanted) {
                         // Screen and execute against the full original
                         // release duration, even for a nearer shoulder.
-                        let l = compute_l_trans_n(
-                            0.0 - g,
+                        self.launch_challenge = target != 0.0;
+                        lp.merge = Some(native_lane_join(
+                            x,
+                            g,
                             v0,
                             model.reaction_time,
                             envelope,
-                            N_PREVIEW,
-                        );
-                        self.launch_challenge = target != 0.0;
-                        lp.merge = Some(LaneMerge {
-                            x_m: x,
-                            l_m: l.max(L_TRANS_MIN_M),
                             target,
-                        });
+                        ));
                         self.lateral = Some(LateralPath::Lane(lp));
                         let reason = if v0 >= V_LANE_REL_MPS { 1 } else { 2 };
                         self.lane_merge_debug = Some((x, v0, reason));
@@ -1121,6 +1196,24 @@ impl Planner {
         {
             self.launch_challenge = false;
         }
+        // Driver observed the already committed path before this planner selected the
+        // lane. Only a stricter, directly observed hard source may enter the first
+        // issued frame. No prior soft/hard/coast, rule or visibility cap is erased.
+        self.issued_hard = self.native_hard.take().and_then(|(lane, bound, id)| {
+            (self.owner == PathOwner::Scenario
+                && matches!(self.lateral.as_ref(),Some(LateralPath::Lane(p)) if p==lane.as_ref())
+                && bound < interaction.v_safe)
+                .then_some((bound, id))
+        });
+        self.issued_follow = None;
+        let pending_follow=self.native_follow.take().filter(|(lane,_,_,_,_)|self.owner==PathOwner::Scenario
+            && matches!(self.lateral.as_ref(),Some(LateralPath::Lane(actual)) if actual==lane.as_ref()));
+        let mut selected = *interaction;
+        if let Some((bound, id)) = self.issued_hard {
+            selected.v_safe = bound;
+            selected.v_safe_car = Some(id);
+        }
+        let interaction = &selected;
         let t_path = match &self.lateral {
             None => t_ref,
             Some(p) => t_ref + p.dt(track, s),
@@ -1306,54 +1399,74 @@ impl Planner {
             .filter(|_| self.gap_law_braking_avoidance);
         let v_gap = match interaction.lead {
             // With the floor set the regular following law never asks below lead speed.
-            Some(lead) if intent.mode == DriverMode::Following => {
-                let v_g = law.speed(&lead, v).max(0.0);
-                if self.gap_floor_at_lead {
-                    v_g.max(lead.speed)
-                } else {
-                    v_g
-                }
-            }
+            Some(lead) if intent.mode == DriverMode::Following => self.follow_speed(lead, v, law),
             _ => f64::INFINITY,
         };
         let v_gap = applied_avoid_gap.unwrap_or(v_gap);
-        pace.commanded(R::TrafficSafety, interaction.v_safe, interaction.v_safe_car);
-        let restriction = if applied_avoid_gap.is_some() {
-            R::BrakingAvoidanceGap
-        } else {
-            R::FollowingGap
+        // Compare against the *whole* incumbent command on the published lane. An added
+        // following lift must not suppress braking for e.g. flag, corner mistake or entry scrub.
+        let finish_pace = |mut pace: crate::pace_decision::PaceDecision,
+                           interaction: &Interaction,
+                           v_gap: f64| {
+            pace.commanded(R::TrafficSafety, interaction.v_safe, interaction.v_safe_car);
+            let restriction = if applied_avoid_gap.is_some() {
+                R::BrakingAvoidanceGap
+            } else {
+                R::FollowingGap
+            };
+            pace.commanded(restriction, v_gap, interaction.lead.map(|lead| lead.id));
+            pace.commanded(
+                R::StaleTraffic,
+                interaction.stale_cap.unwrap_or(f64::INFINITY),
+                None,
+            );
+            // APP1 S8: the start-phase yield (`None` with the switch off: bitwise).
+            if let Some((cap, car)) = self.start_yield_cap {
+                pace.commanded(R::StartYield, cap, Some(car));
+            }
+
+            // BlueFlag speed cap (B2 Amendment 4): an absolute speed. `None` does nothing
+            // (no-signal stays bitwise).
+            if let Some(cap) = self.speed_cap {
+                pace.shared(self.speed_cap_source, cap);
+            }
+
+            // Preserve the original clamp order. Attribute the finished target using the actual
+            // operands rather than the engagement-only approximation (which excludes several caps).
+            let mistake_cap = self.mistake_speed_scale.map(|f| v_cap_eff * f);
+            if let Some(cap) = mistake_cap {
+                pace.commanded(R::CornerMistake, cap, None);
+            }
+            let scrub_cap = self
+                .mistake_scrub
+                .map(|f| v_cap_eff.min(v_cap_eff * corner_margin).min(v_pace) * f);
+            if let Some(cap) = scrub_cap {
+                pace.commanded(R::EntryScrub, cap, None);
+            }
+            pace.finish()
         };
-        pace.commanded(restriction, v_gap, interaction.lead.map(|lead| lead.id));
-        pace.commanded(
-            R::StaleTraffic,
-            interaction.stale_cap.unwrap_or(f64::INFINITY),
-            None,
-        );
-        // APP1 S8: the start-phase yield (`None` with the switch off: bitwise).
-        if let Some((cap, car)) = self.start_yield_cap {
-            pace.commanded(R::StartYield, cap, Some(car));
+        let prior = finish_pace(pace.clone(), interaction, v_gap);
+        let mut follow = *interaction;
+        let mut chosen_gap = v_gap;
+        let mut result = prior;
+        if let Some((_, lead, new_law, kind, live)) = pending_follow {
+            let g = self.follow_speed(lead, v, &new_law);
+            if permits_follow_refresh(prior.0, g, live) {
+                follow.lead = Some(lead);
+                let proposed = finish_pace(pace, &follow, g);
+                if proposed.2.restriction == R::FollowingGap && proposed.2.peer == Some(lead.id) {
+                    self.issued_follow = Some((lead, new_law, kind));
+                    chosen_gap = g;
+                    result = proposed;
+                } else {
+                    follow = *interaction;
+                }
+            }
         }
+        let interaction = &follow;
+        let v_gap = chosen_gap;
+        let (v_target, v_free, cause) = result;
         let safe_brake_decel = (v > interaction.v_safe).then_some(interaction.a_brake);
-
-        // BlueFlag speed cap (B2 Amendment 4): an absolute speed. `None` does nothing
-        // (no-signal stays bitwise).
-        if let Some(cap) = self.speed_cap {
-            pace.shared(self.speed_cap_source, cap);
-        }
-
-        // Preserve the original clamp order. Attribute the finished target using the actual
-        // operands rather than the engagement-only approximation (which excludes several caps).
-        let mistake_cap = self.mistake_speed_scale.map(|f| v_cap_eff * f);
-        if let Some(cap) = mistake_cap {
-            pace.commanded(R::CornerMistake, cap, None);
-        }
-        let scrub_cap = self
-            .mistake_scrub
-            .map(|f| v_cap_eff.min(v_cap_eff * corner_margin).min(v_pace) * f);
-        if let Some(cap) = scrub_cap {
-            pace.commanded(R::EntryScrub, cap, None);
-        }
-        let (v_target, v_free, cause) = pace.finish();
         self.last_target_cause = cause;
         self.last_gap_speeds = (v_free, v_gap);
         // Overtaking realistic R3: the gap law is the binding limit (not the free target, not a
@@ -1560,6 +1673,90 @@ mod interaction_law_tests {
             &GapLaw { h: 0.6 },
             0.0,
         )
+    }
+
+    #[test]
+    fn native_handoff_is_exact_one_tick_and_cannot_remove_a_stricter_cap() {
+        let f = fx();
+        let model = DriverModel::balanced();
+        let state = PerceivedSelf {
+            s: S,
+            t: f.trajectory.t_at(S),
+            speed: V,
+            within_limits: true,
+            ..PerceivedSelf::zeroed()
+        };
+        let intent = DriverIntent {
+            mode: DriverMode::FreeAir,
+            target_gap: 0.6,
+            avoidance: None,
+        };
+        let run = |preview, actual, prior, stale| {
+            let mut p = Planner::new();
+            p.initialised = true;
+            p.owner = PathOwner::Scenario;
+            p.lateral = Some(LateralPath::Lane(LanePath::new(
+                &f.track,
+                &f.trajectory,
+                &f.corridor,
+                S - 350.0,
+                f.trajectory.t_at(S - 350.0) + 2.0,
+                1.0,
+                GridLane::Reference,
+            )));
+            let path = p
+                .preview_lane_join(&f.track, S, V, model.reaction_time, &f.envelope, preview)
+                .unwrap();
+            p.stage_native_hard(path, 18.0, 9);
+            p.set_lane_release(Some(actual));
+            let mut original = Interaction::none(8.0, 0.4);
+            original.v_safe = prior;
+            original.v_safe_car = prior.is_finite().then_some(4);
+            original.stale_cap = stale;
+            let step = |p: &mut Planner| {
+                p.update(
+                    &intent,
+                    &state,
+                    &f.trajectory,
+                    &f.corridor,
+                    &f.speed_profile,
+                    &f.track,
+                    &f.envelope,
+                    &model,
+                    0.7,
+                    &original,
+                    &GapLaw { h: 0.6 },
+                    0.0,
+                )
+            };
+            let one = step(&mut p);
+            let wanted = p.issued_native_hard();
+            let _ = step(&mut p);
+            assert_eq!(
+                p.issued_native_hard(),
+                None,
+                "a prior tick cannot silently renew authority"
+            );
+            (wanted, one.v_target)
+        };
+        let (ok, v) = run(0.0, 0.0, f64::INFINITY, None);
+        assert_eq!(ok, Some((18.0, 9)));
+        assert_eq!(v, 18.0);
+        assert_eq!(
+            run(1.0, 0.0, f64::INFINITY, None).0,
+            None,
+            "different corridor"
+        );
+        assert_eq!(
+            run(0.0, 0.0, 12.0, None),
+            (None, 12.0),
+            "real prior safety brake"
+        );
+        assert_eq!(
+            run(0.0, 0.0, f64::INFINITY, Some(9.0)),
+            (Some((18.0, 9)), 9.0),
+            "stale independent"
+        );
     }
 
     /// A+B U1: `k_tow = clamp(m^(-1/3), 1, 1.06)`, nothing at `m == 1.0` or off the power-limited
@@ -2466,5 +2663,30 @@ mod scenario_handoff_tests {
             Some((PathOwner::Engagement, proposed))
         );
         assert!(!planner.accept_scenario_handoff(scenario, proposed));
+    }
+}
+
+#[cfg(test)]
+mod published_follow_tests {
+    use super::{permits_follow_refresh, TargetRestriction as R};
+    use crate::pace_decision::PaceDecision;
+    #[test]
+    fn independent_mistake_and_scrub_braking_are_never_replaced_with_coasting() {
+        for source in [
+            R::EntryScrub,
+            R::CornerMistake,
+            R::StartYield,
+            R::TrafficSafety,
+            R::FollowingGap,
+        ] {
+            let mut pace = PaceDecision::new(50.0);
+            pace.commanded(source, 34.8, None);
+            let (target, free, cause) = pace.finish();
+            assert_eq!(free, 50.0);
+            assert_eq!(cause.restriction, source);
+            assert!(!permits_follow_refresh(target, 33.7, 35.2));
+        }
+        assert!(permits_follow_refresh(43.0, 33.7, 35.2));
+        assert!(!permits_follow_refresh(43.0, 36.0, 35.2));
     }
 }

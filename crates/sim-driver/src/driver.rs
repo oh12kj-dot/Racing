@@ -247,6 +247,45 @@ pub(crate) fn pressure_gap_with_floor(h: f64, brake_ahead: bool, latency_s: f64)
     }
 }
 
+/// A new native-join hard source must be visible ahead in the actual delayed
+/// view. Car centres are sufficient for a positive here; if an intervening
+/// observed car could cover this ray we simply retain the prior policy.
+fn native_front_in_view(
+    obs: &DriverObservation<'_>,
+    own: &PerceivedSelf,
+    view: &TrafficView,
+    id: u32,
+) -> bool {
+    let Some(who) = view
+        .relative_cars(obs.track)
+        .find(|b| b.id == id && b.ds > 0.0 && b.s_dot < own.speed)
+    else {
+        return false;
+    };
+    let me = obs.track.frame_at(own.s);
+    let eye = me.position + me.lateral * own.t;
+    let yaw = own.heading_error + obs.trajectory.heading_offset_at(own.s);
+    let face = me.tangent * yaw.dcos() + me.lateral * yaw.dsin();
+    let f = obs.track.frame_at(obs.track.wrap_s(own.s + who.ds));
+    let ray = f.position + f.lateral * who.t - eye;
+    let length = ray.length();
+    if length <= 0.0 || ray.dot(face) <= 0.0 {
+        return false;
+    }
+    let axis = ray * (1.0 / length);
+    !view
+        .relative_cars(obs.track)
+        .filter(|b| b.id != id)
+        .any(|b| {
+            let f = obs.track.frame_at(obs.track.wrap_s(own.s + b.ds));
+            let delta = f.position + f.lateral * b.t - eye;
+            let along = delta.dot(axis);
+            along > 0.0
+                && along < length
+                && (delta - axis * along).length() <= b.half_length.dhypot(b.half_width)
+        })
+}
+
 pub(crate) fn select_gap_law(
     model: &DriverModel,
     pressure: Option<Pressure>,
@@ -1075,56 +1114,49 @@ impl Driver {
             }),
             own_waiver,
         );
-        let gap_fix_used;
-        let mut interaction = {
-            let planned_t = |s: f64| {
-                obs.trajectory.t_at(s) + committed_offset.map_or(0.0, |p| p.dt(obs.track, s))
-            };
-            let transition_len = |delta: f64| {
-                offset_transition_length(delta, v_p, self.model.reaction_time, envelope)
-            };
-            // Parked cars (procedure contract 7.3): `None` without a pit call.
-            let parked_box_t = pit_cmd.and_then(|_| obs.track.pit_lane()).map(|p| p.box_t);
-            let bypass_id = self.pit.bypass_id();
-            let psi_p = wrap_angle(
-                perceived.heading_error
-                    + obs
-                        .trajectory
-                        .heading_offset_at(obs.track.wrap_s(perceived.s)),
-            );
-            let gap_fix = crate::interaction::GapFix {
-                delay_s: self
-                    .follow_gap_fix
-                    .0
-                    .then(|| self.perception.preview_delay_ticks() as f64 * SIM_DT),
-                geom_ego_yaw: self.follow_gap_fix.1.then_some(psi_p),
-                road_grid: self.road_grid,
-                paired_compression: self.green_prep.enabled
-                    && self.engagement.clear_road_release
-                    && view_fresh
-                    && view.is_complete()
-                    && pit_cmd.is_none()
-                    && rejoin_cmd.is_none()
-                    && retire.is_none()
-                    && !any_hazard,
-            };
-            gap_fix_used = gap_fix;
+        // Parked cars (procedure contract 7.3): `None` without a pit call.
+        let parked_box_t = pit_cmd.and_then(|_| obs.track.pit_lane()).map(|p| p.box_t);
+        let bypass_id = self.pit.bypass_id();
+        let psi_p = wrap_angle(
+            perceived.heading_error
+                + obs
+                    .trajectory
+                    .heading_offset_at(obs.track.wrap_s(perceived.s)),
+        );
+        let gap_fix = crate::interaction::GapFix {
+            delay_s: self
+                .follow_gap_fix
+                .0
+                .then(|| self.perception.preview_delay_ticks() as f64 * SIM_DT),
+            geom_ego_yaw: self.follow_gap_fix.1.then_some(psi_p),
+            road_grid: self.road_grid,
+            paired_compression: self.green_prep.enabled
+                && self.engagement.clear_road_release
+                && view_fresh
+                && view.is_complete()
+                && pit_cmd.is_none()
+                && rejoin_cmd.is_none()
+                && retire.is_none()
+                && !any_hazard,
+        };
+        let gap_fix_used = gap_fix;
+        let reaction = self.model.reaction_time;
+        // One delayed observation frame, one assessor. The optional second query
+        // changes the trajectory only; both see the same exclusions and tyre limits.
+        let sense_path = |path: Option<crate::lateral::LateralPath>, pit: &PitMachine| {
+            let planned_t =
+                |s: f64| obs.trajectory.t_at(s) + path.map_or(0.0, |p| p.dt(obs.track, s));
+            let transition_len =
+                |delta: f64| offset_transition_length(delta, v_p, reaction, envelope);
             assess_with_fix(
                 without_waived(view.relative_cars(obs.track), own_waiver).filter(|c| {
                     bypass_id != Some(c.id)
                         && eye_id != Some(c.id)
                         && !parked_box_t.is_some_and(|box_t| {
                             let size = (obs.ego_half_length, obs.ego_half_width);
-                            self.pit
-                                .path_clears(c, perceived.t, size)
-                                .unwrap_or_else(|| {
-                                    crate::pit::parked_clear(
-                                        box_t,
-                                        c,
-                                        (perceived.t, v_p, psi_p),
-                                        size,
-                                    )
-                                })
+                            pit.path_clears(c, perceived.t, size).unwrap_or_else(|| {
+                                crate::pit::parked_clear(box_t, c, (perceived.t, v_p, psi_p), size)
+                            })
                         })
                 }),
                 v_p,
@@ -1149,6 +1181,7 @@ impl Driver {
                 gap_fix,
             )
         };
+        let mut interaction = sense_path(committed_offset, &self.pit);
         // Telemetry only (safety bound observation): the expected bound of the hindsight lead
         // again with its true speed, and with its actual trajectory.
         if let Some((lid, hs)) = &self.safe_hs {
@@ -1272,53 +1305,60 @@ impl Driver {
         // The gap law (see [`select_gap_law`]); lapped = fewer confirmed laps, the race-public
         // data Engagement reads.
         let lead_lapped = |id: u32| lapped_by(obs.laps_completed, obs.ego_id, id);
-        let mut law_kind = 0u8;
-        let mut law = select_gap_law(
-            &self.model,
-            self.pressure,
-            interaction.lead.map(|l| l.id),
-            &lead_lapped,
-            self.pressure.map(|_| {
-                // Overtaking v2 6.21 T: tuck in on the gearbox in the slipstream.
-                if self.tow_close && self.power_limited_at(obs, s_p) {
-                    law_kind = 2;
-                    H_TOW_S
-                } else {
-                    law_kind = 1;
-                    pair_time_gap(self.risk)
-                }
-            }),
-        );
-        // APP1 fix S: in the start phase the following law keeps the minimum gap only (h = 0),
-        // then h ramps back to its value over START_H_RAMP_S. The safety bound is unchanged.
-        if let Some(sp) = self.start_phase.as_ref().filter(|_| self.start_lanes) {
-            law.h *= sp.h_scale(obs.sim_tick);
-        }
-        // Overtaking v3 step 1 (5.5): ahead of a braking zone the Pressure gap keeps the
-        // braking-onset latency.
-        if let (true, Some(p), Some(lead)) =
-            (self.pressure_hold_enabled, self.pressure, interaction.lead)
-        {
-            if lead.id == p.opponent {
-                let v = perceived.speed.max(0.0);
-                let ahead = obs.track.wrap_s(s_p + PRESSURE_BRAKE_LOOK_S * v);
-                let brake_ahead = obs.speed_profile.v_at(ahead) < v - PRESSURE_BRAKE_DROP_MPS
-                    && v - lead.speed > PRESSURE_CLOSING_MPS;
-                let latency = self.model.reaction_time
-                    + self.perception.preview_delay_ticks() as f64 * SIM_DT;
-                let h0 = law.h;
-                law.h = pressure_gap_with_floor(law.h, brake_ahead, latency);
-                if law.h > h0 {
-                    law_kind = 3;
-                }
+        // Freeze the actual pressure/tow/start/brake-zone context at decision time. Changing
+        // observed opponent may change its lawful headway; it cannot change the driver's past.
+        let pressure = self.pressure;
+        let (pair, pair_kind) = if pressure.is_some() {
+            if self.tow_close && self.power_limited_at(obs, s_p) {
+                (Some(H_TOW_S), 2u8)
+            } else {
+                (Some(pair_time_gap(self.risk)), 1)
             }
+        } else {
+            (None, 0)
+        };
+        let scale = self
+            .start_phase
+            .as_ref()
+            .filter(|_| self.start_lanes)
+            .map(|sp| sp.h_scale(obs.sim_tick));
+        let hold = self.pressure_hold_enabled;
+        let ego = perceived.speed.max(0.);
+        let zone = obs
+            .speed_profile
+            .v_at(obs.track.wrap_s(s_p + PRESSURE_BRAKE_LOOK_S * ego))
+            < ego - PRESSURE_BRAKE_DROP_MPS;
+        let delay =
+            self.model.reaction_time + self.perception.preview_delay_ticks() as f64 * SIM_DT;
+        macro_rules! observed_gap_law {
+            ($leader:expr) => {{
+                let l: Option<crate::interaction::Lead> = $leader;
+                let mut law =
+                    select_gap_law(&self.model, pressure, l.map(|r| r.id), &lead_lapped, pair);
+                if let Some(scale) = scale {
+                    law.h *= scale;
+                }
+                let mut kind = pair_kind;
+                if let (true, Some(p), Some(lead)) = (hold, pressure, l) {
+                    if p.opponent == lead.id {
+                        let prev = law.h;
+                        law.h = pressure_gap_with_floor(
+                            law.h,
+                            zone && ego - lead.speed > PRESSURE_CLOSING_MPS,
+                            delay,
+                        );
+                        if law.h > prev {
+                            kind = 3;
+                        }
+                    }
+                }
+                if pressure.is_none_or(|p| l.is_none_or(|a| a.id != p.opponent)) {
+                    kind = 0;
+                }
+                (law, kind)
+            }};
         }
-        if self
-            .pressure
-            .is_none_or(|p| interaction.lead.is_none_or(|l| l.id != p.opponent))
-        {
-            law_kind = 0;
-        }
+        let (law, law_kind) = observed_gap_law!(interaction.lead);
         self.last_law = (law.h, law_kind);
 
         // Decision → Planner → Controller。
@@ -1932,8 +1972,78 @@ impl Driver {
                         self.grid_peer_power,
                     )
                 });
-            self.planner
-                .set_lane_release(shoulder.or_else(|| (clear && !prefer_ribbon).then_some(0.0)));
+            let release = shoulder.or_else(|| (clear && !prefer_ribbon).then_some(0.0));
+            self.planner.set_lane_release(release);
+            if view_fresh
+                && view.is_complete()
+                && self.planner.lane_merge_wanted(obs.track, s_p, v)
+                && interaction.v_safe >= v
+                && v > 0.0
+                && stale_cap.is_none()
+                && pit_cmd.is_none()
+                && rejoin_cmd.is_none()
+                && retire.is_none()
+                && give_way.is_none()
+                && !self.yielding.is_active()
+                && !any_hazard
+                && obs.blue_flag.is_none()
+                && near_hazard.is_none_or(|h| !h.yellow && h.cap.is_none())
+                && intent.avoidance.is_none()
+                && own_waiver.is_none()
+                && self
+                    .engagement
+                    .belief()
+                    .is_none_or(|b| !b.phase.in_attack())
+                && !self.safety_off_for_tests
+                && !self.script_attack_without_gap_for_tests
+            {
+                if let Some(path) = release.and_then(|target| {
+                    self.planner.preview_lane_join(
+                        obs.track,
+                        s_p,
+                        v,
+                        self.model.reaction_time,
+                        envelope,
+                        target,
+                    )
+                }) {
+                    let chosen =
+                        sense_path(Some(crate::lateral::LateralPath::Lane(path)), &self.pit);
+                    let visible_slower = |id: u32| {
+                        view.car(id, obs.track)
+                            .is_some_and(|r| r.ds > 0.0 && r.s_dot < v)
+                            && native_front_in_view(obs, &perceived, &view, id)
+                    };
+                    if let Some(id) = chosen.v_safe_car.filter(|id| {
+                        chosen.v_safe < v
+                            && chosen.v_safe < interaction.v_safe
+                            && visible_slower(*id)
+                    }) {
+                        self.planner.stage_native_hard(path, chosen.v_safe, id);
+                    } else if intent.mode == crate::decision::DriverMode::Following
+                        && interaction.v_safe >= v.max(stabilise.speed)
+                        && chosen.v_safe >= v.max(stabilise.speed)
+                    {
+                        if let Some(lead) = chosen.lead.filter(|lead| visible_slower(lead.id)) {
+                            let (new_law, kind) = observed_gap_law!(Some(lead));
+                            let candidate = self.planner.follow_speed(lead, v, &new_law);
+                            let prior = interaction.lead.map_or(f64::INFINITY, |old| {
+                                self.planner.follow_speed(old, v, &law)
+                            });
+                            if candidate < v && candidate < prior && prior >= v.max(stabilise.speed)
+                            {
+                                self.planner.stage_native_follow(
+                                    path,
+                                    lead,
+                                    new_law,
+                                    kind,
+                                    v.max(stabilise.speed),
+                                );
+                            }
+                        }
+                    }
+                }
+            }
             // The yield range is latched off once passed (the wrapped distance would restart it
             // after half a lap).
             if self
@@ -2297,6 +2407,17 @@ impl Driver {
             &law,
             target_offset,
         );
+        // The pre-handoff policy/soft law remains intact. Downstream safety feed-forward
+        // and provenance receive exactly the same hard peer the planner just issued.
+        if let Some((speed, id)) = self.planner.issued_native_hard() {
+            interaction.v_safe = speed;
+            interaction.v_safe_car = Some(id);
+        }
+        if let Some((lead, chosen_law, kind)) = self.planner.issued_follow {
+            interaction.lead = Some(lead);
+            self.last_law = (chosen_law.h, kind);
+        }
+
         {
             // The binding limiter of this tick (read by the next tick's engagement step): the
             // minimum of the safety bound and the gap regulation, below the free target, and
