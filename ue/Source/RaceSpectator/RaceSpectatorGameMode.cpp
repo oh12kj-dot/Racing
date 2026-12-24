@@ -2600,7 +2600,9 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
         if(K!=LastPitSpokenKey && !bReplay && !bPaused && !bWaiting && FMath::Abs(Speed-1.)<.05 &&
             IsLiveBroadcastView() &&
             V.Stage!=FPitComparison::EStage::Entry && AppliedShot.BroadcastFocus!=EBroadcastFocus::SideBySide &&
-            (AppliedShot.Car==V.A || AppliedShot.Car2==V.A) &&
+            // The result may be about the car that stopped later; the audio names only a car in the picture.
+            (AppliedShot.Car==V.A || AppliedShot.Car2==V.A ||
+                (V.Stage==FPitComparison::EStage::Result && (AppliedShot.Car==V.B || AppliedShot.Car2==V.B))) &&
             RaceAudio.CuePitComparison(V,ShownFrame()))
         { LastPitSpokenKey=K; }
     }
