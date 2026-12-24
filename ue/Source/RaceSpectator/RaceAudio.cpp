@@ -2875,7 +2875,8 @@ bool FRaceAudio::CuePitComparison(const FPitComparison::FView& V,int64 Frame)
     const bool bResult=V.Stage==FPitComparison::EStage::Result;
     // Strategy: what the two stops did to the order. The order when the second car came back out must be the one timed
     // at the line, so a pass on the road in between is never credited to the stops.
-    if(bResult && bStrategyTalk && V.bBefore && V.Before!=0. && V.After*V.Both>0.)
+    // Two cars in on the same lap are not a strategy: there the order changes with the work in the box.
+    if(bResult && bStrategyTalk && V.bBefore && V.Apart>.5 && V.Before!=0. && V.After*V.Both>0.)
     {
         const bool bAWas=V.Before>0., bAIs=V.After>0.;
         const ECall Cue=bAWas==bAIs ? ECall::CastPitSame : bAIs ? ECall::CastUndercut : ECall::CastOvercut;
@@ -2883,8 +2884,8 @@ bool FRaceAudio::CuePitComparison(const FPitComparison::FView& V,int64 Frame)
         if(HasCue(Cue,BroadcastMask) && PlaySpeech(Cue,2,Frame,Car,28,Other))
         {
             if(!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty())
-                VoiceTrace+=FString::Printf(TEXT("voice_strategy tick=%lld kind=1 cue=%d car=%d a=%d b=%d before=%.3f both_m=%.2f after=%.3f\n"),
-                    Frame,int32(Cue),Car+1,V.A+1,V.B+1,V.Before,V.Both,V.After);
+                VoiceTrace+=FString::Printf(TEXT("voice_strategy tick=%lld kind=1 cue=%d car=%d a=%d b=%d before=%.3f both_m=%.2f after=%.3f apart=%.3f\n"),
+                    Frame,int32(Cue),Car+1,V.A+1,V.B+1,V.Before,V.Both,V.After,V.Apart);
             return true;
         }
     }

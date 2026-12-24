@@ -577,6 +577,7 @@ def validate_compare(data, events, name):
     for s in strategy:
         if s["kind"] == 1:
             assert s["a"] != s["b"] and s["before"] and s["after"] * s["both_m"] > 0, ("order at the exit and at the line differ", s)
+            assert s["apart"] > .5, ("both came in on the same lap", s)
             was, now = s["before"] > 0, s["after"] > 0
             cue, car = ("CastPitSame", s["a"]) if was == now else ("CastUndercut", s["a"]) if now else ("CastOvercut", s["b"])
         elif s["kind"] == 2:
@@ -942,12 +943,13 @@ def self_test(indices):
     assert compare_ok(late, "CastBrakeLater"), "later braking rejected"
     assert not compare_ok(dict(late, bbrake1=-2.), "CastBrakeLater"), "braking point unknown but accepted"
     # Stage 2 H: before and after are seconds car a is ahead of car b; a stopped first.
-    stops = dict(tick=9000, kind=1, cue=0, car=5, a=5, b=3, before=-.8, both_m=20., after=.5)
+    stops = dict(tick=9000, kind=1, cue=0, car=5, a=5, b=3, before=-.8, both_m=20., after=.5, apart=1.)
     talk_ok = lambda row, cue, car=5: variety_accepted(voice_cast=[scored(row["tick"], cue, car=car)], voice_strategy=[row])
     assert talk_ok(stops, "CastUndercut"), "undercut rejected"
     assert not talk_ok(dict(stops, before=.3), "CastUndercut"), "undercut by the car that was in front accepted"
     assert not talk_ok(dict(stops, both_m=-15.), "CastUndercut"), "a pass after the exit credited to the stop"
     assert talk_ok(dict(stops, car=3, before=.8, both_m=-20., after=-.5), "CastOvercut", 3), "overcut rejected"
+    assert not talk_ok(dict(stops, apart=.004), "CastUndercut"), "two cars in together told as a strategy"
     assert talk_ok(dict(stops, before=.8), "CastPitSame"), "unchanged order rejected"
     fresh = dict(tick=9000, kind=2, cue=0, car=5, other=3, stint=1, other_stint=4)
     assert talk_ok(fresh, "CastFresherTyres") and not talk_ok(dict(fresh, stint=2), "CastFresherTyres"), "tyre laps"
