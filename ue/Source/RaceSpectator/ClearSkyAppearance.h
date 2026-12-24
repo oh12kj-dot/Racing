@@ -111,6 +111,20 @@ namespace RaceClearSky
             ApplySunPreset(World, SunPath);
         }
 
+        // The cloud shadow map covers a 150 km radius by default and is drawn again for every view
+        // (~1.6 ms each, small windows included). Nothing on the map is farther than the 25 km ridge
+        // silhouettes, so cover less ground at the same metres per texel: same picture, fewer texels.
+        float ShadowKm = 37.5f;
+        FParse::Value(FCommandLine::Get(), TEXT("SimAppCloudShadowKm="), ShadowKm);
+        ShadowKm = FMath::Clamp(ShadowKm, 37.5f, 150.0f);
+        for (TActorIterator<ADirectionalLight> It(World); It; ++It)
+            if (auto* Sun = It->FindComponentByClass<UDirectionalLightComponent>())
+            {
+                Sun->CloudShadowMapResolutionScale *= ShadowKm / Sun->CloudShadowExtent;
+                Sun->CloudShadowExtent = ShadowKm;
+                Sun->MarkRenderStateDirty();
+            }
+
         // Retain fixed broadcast exposure. A neutral lower hemisphere gives
         // recessed surfaces light reflected by the track and pit apron.
         for (TActorIterator<ASkyLight> It(World); It; ++It)

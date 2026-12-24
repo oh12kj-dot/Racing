@@ -1,5 +1,23 @@
 > 監査（2026-12-21）で、git（origin/master = `abd3c6a0`）で確かめられる事実だけを〔監査 2026-12-21 注記〕として各行に追記した（元の記述は残す）。下記の配布・統合コミット（`9a3bfd92`・`f4e954eb`・`3c048e1f`・`c12fe7d2`・`7836f9c9`・`aa45073a`・`57a6010a`）と、ブランチ `fix/broadcast-improvements-d3`・`t3/isolate-spectator-render-load`・`claude/cleanup-20261213`・`claude/app1-g0` はすべて GitHub の master に含まれる。**現在のショートカット先と `dist/RaceSpectator/SOURCE_COMMIT.txt` の値は git からは分からないので KJPC で要確認。** 既知の失敗テストは [TODO.md の「既知の失敗」](TODO.md#既知の失敗テスト) に登録。〔KJPC 確認 2026-12-22: ショートカットは `dist\RaceSpectator\RaceSpectator.exe -SimAppVenueWalls`、確認時の配布版は `950e13a1`（その後 2026-12-23 に別セッションが `d55f487d` へ反映）。詳細は [KJPC-CHECK.md](docs/audit/2026-12-21/KJPC-CHECK.md)〕
 
+## 軽量化（2026-12-24、ブランチ `perf-apply-20261224`、KJ の了承を得て手元の master に統合）
+
+- 雲の影の地図の範囲（150 → 37.5 km、細かさは同じ。`-SimAppCloudShadowKm=150` で元に戻る）、半透明用の間接光の格子（64 px）、P キーの小窓の設定を軽くした。自動中継 65 → 79 fps、コックピット 53 → 60 fps。画像 34 枚は全部基準内、ダイジェストは同じ。結果は [apply-check.md](docs/perf/2026-12-24/apply-check.md)。
+- 配布版に `.pdb` を入れない（−234 MiB）。パッケージの隣の `Symbols/` に残るので、配布中の版のものは消さない（[docs/retention.md](docs/retention.md)）。
+- 調査の報告（案の一覧、見積もり、採らない案）はローカルブランチ `perf-study-20261223` の `docs/perf/2026-12-23/REPORT.md`。残りの案は、急がない M1（VRAM −382 MB、画像は未確認）と、見積もりだけの G1・B1 など。
+
+## 実況と無線の変化（2026-12-24、ブランチ `commentary-variety-2-20261223`、第0段は手元の master に統合済み、第1段は統合・反映の作業中）
+
+- 契約は `docs/commentary/design-contract.md`、記録と計測は `docs/commentary/notes.md`、続きの手順（第1〜4段）は `docs/commentary/REBUILD-PROMPT-COMMENTARY-2.md`。各段が終わったら止まり、KJ の指示で次へ進む。
+- 埋め草は点数で選ぶ、同じ文は5分あける、映っている2台の文は続けて名前を呼ばない、前のレースで聞いた文を避ける。新しい cue 146〜160。スイッチ `-SimAppNoTopicScore` ほか。
+- 音声バンクは 3238 本（`C:\AI\tools\chatterbox\bank-3238-mx`、パッケージ時に `RACE_SPEECH_ASSETS` で指定）。
+- 計測は `tools/ue_build/commentary_matrix.py`（Editor 版、固定の刻み）、台本の表示は `voice_script.py`。放送8本はリプレイなし・ありとも `design-contract.md` 6節の基準に合格、車載の5周4本も標準の目標に合格。スクリプト実行ではリプレイが既定で切れるので、`--extra="-SimAppEnableInstantReplay"` でも測る。
+- 不合格・未解決: ディレクター A2 7/8（変更前から同じ）。接触の文 20 件中 3 件で、名前を言った後ろの車が画面の外へ出る（カメラ側、原因未特定）。Shipping 版での実時間の確認は、master 取り込みとリプレイの修正より前の `3a32762c` まで。耳での確認は KJ が行う。
+- 配布版には未反映、push もしていない。
+- 第1段（契約は `docs/commentary/design-contract-2.md`、KJ 了承済み）: スピン・接触・コースオフのリプレイ（1レース3本まで、`-SimAppNoIncidentReplay` で無効）と、リプレイが実況を切る不具合の修正（話し終えてから始める、始まったら新しい事故・首位の交代・ゴールでだけ切る、`-SimAppNoReplayHold` で元どおり）。放送8本で、文を切ったリプレイは 22 → 0、解説まで流れた追い抜きのリプレイは 25/27。新しい解説 29 文（cue 161〜168）の音声は未作成で、今は無言。第3段のあとにまとめて作る。
+- 未解決: 雨の5周は 8 本中 4 本で話す時間が 0.32〜0.34（晴れの基準は 0.35 以上。3本は修正前から）。
+- 次は第2段（I・H）。KJ が続けると言ってから始める。シリーズ（`SeriesStore.h`）は未組み込み、日本語音声は KJ の判断待ち。
+
 ## Civic Type R・DB11 AMR・MC20 外装再構築（2026-12-24、`2497b5d9`、デスクトップ版へ反映済み）
 
 - ブランチ `art/road-cayman-r8-gtr`。下の ZR1・Camaro・GR86 と同じ方法（`tools/road_sculpt/{civic,db11,mc20}.py` → `RoadSculpt{Civic,Db11,Mc20}.inl`）。写真は Wikimedia Commons で、作者・ライセンス・校正は `docs/car-references/measurements/{civic,db11,mc20}/`。旧外装コード、`RoadDb11Glasshouse.h`・`RoadDb11Door.h`・`RoadDb11Mc20Sill.h`、専用の監査ツール2本（`tools/audit_db11_{door,glasshouse}.py`）は削除。表示のみの変更で Rust・当たり判定は無変更（`cargo test` 未実行）。これで市販車13台すべての外装を実車写真に合わせて作り直した。
@@ -56,7 +74,8 @@
 - 場内アナウンスの不具合（5周でスタート・残り周回・ファイナルラップが出ない）は、下の「その2」で直した（2026-12-24 に配布版へ反映済み）。スポンサー名は KJ の確認待ち。
 - ビルド条件: 音声バンクは `build/venue-pa`（`render_venue_pa.py` で生成、git 管理外）。`build/release-trunk/build/venue-pa` にも置いた。無いと旧 2 文の PA になる。
 - **その2（ブランチ `venue-liveliness-3-20261223`、契約 [docs/venue/design-contract-2.md](docs/venue/design-contract-2.md)、KJ 承認済み）**: 全3段を実装・確認済み（木の揺れ、雲、地面のむら、奥の林と建物、順位の画面4基、場内アナウンス、レース前25秒）。結果は [docs/venue/notes.md](docs/venue/notes.md) の「その2」。性能は項目ごとに上限 0.5 ms 内だが、測定のぶれ（GPU 約1 ms）より小さい差での判定。**2026-12-24 に KJ の了承を得て master と配布版（`2497b5d9`）へ反映済み。push なし。**
-- 次: KJ の判断待ち — (1) 実況ありだと画面の速さでアナウンスの時刻が最大 3.1 秒ずれる件を受け入れるか、(2) 音の聞き比べ、(3) スポンサー名。master への統合は実況（PR #76）のセッションが担当。配布用パッケージは車体素材の新しい `build/release-trunk` で作る。
+- **場内アナウンスの音量（2026-12-24、ブランチ `venue-pa-loudness-20261224`）**: 小さすぎて聞こえなかったので、KJ の決定で大きくし、鳴っている間は周りの音を下げた（`-SimAppNoVenuePALift` で元の音量）。結果は notes.md の末尾。2026-12-24 に KJ の指示（「反映して」）で master に統合。配布版へは軽量化・実況とまとめて反映する（入ったかは `dist/RaceSpectator/SOURCE_COMMIT.txt` で確認）。GitHub への push は KJ の了承待ち。
+- 次: KJ の判断待ち — (1) 実況ありだと画面の速さでアナウンスの時刻が最大 3.1 秒ずれる件を受け入れるか、(2) 新しい音量の聞き比べ、(3) スポンサー名。master への統合は実況（PR #76）のセッションが担当。配布用パッケージは車体素材の新しい `build/release-trunk` で作る。
 
 ## 市販車の電子速度リミッター追加（2026-12-20、ブランチ `oh12kj-dot/audit-production-car-specs`）
 - 設計ゲート承認（条件付き、独立サブエージェントによる審査。実Opusはこの環境では利用不可）範囲で実装: `EngineParams.speed_limiter_mps: Option<f64>`（serde default、schema_version据置き）を追加し、パワートレインで前進速度リミッター到達時にトルクカット（解除は -2km/h ヒステリシス）、`sim-line` の `PerformanceEnvelope.v_max` を同値クランプ。値を入れたのは実車に電子リミッターがある5車種のみ: Supra/Z/Mustang 69.29m/s（155mph）、M2 69.44m/s（250km/h、M Driver's Packageなし）、GR86 62.58m/s（140mph）。残り8車種とGT3/Formulaは `None` で従来どおり。

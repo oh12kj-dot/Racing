@@ -5,6 +5,7 @@
 #include "RaceDirector.h"
 #include "BroadcastReplay.h"
 #include "RaceVenuePA.h"
+#include "CommentaryMemory.h"
 
 class AActor;
 class UAudioComponent;
@@ -55,7 +56,7 @@ public:
     // broadcasting), Newest its latest frame; it has to outlive the tick. Notes only until Update returns.
     // docs/commentary-phase456.md section 4: the instant replay on air (nullptr otherwise), the live clock and
     // whether it is the finish recap. Call before Update each frame.
-    void SetReplay(const FBroadcastReplay::FClip* Shown,double LiveSeconds,bool bRecap);
+    void SetReplay(const FBroadcastReplay::FClip* Shown,double LiveSeconds,bool bRecap,int32 Broke=0);
     void SetBroadcastContext(TConstArrayView<FRaceAudioOnAir> Shown,int64 Newest,TConstArrayView<FRaceIncidentNote> InNotes)
     { Ring=Shown; NewestShot=Newest; Notes=InNotes; OnAir=ShotAt(Newest); }
     // Screen match (docs/screen-match.md): what the commentary asks of the director at a recording frame.
@@ -67,6 +68,10 @@ public:
         const FTransform& Listener,int32 CabinCar,int64 FinishFrame,bool bBroadcast,uint32 RaceLaps,TConstArrayView<SimPassEvent> Passes,bool bGridPreview=false);
     void SetWetness(float Value); // selected environmental rain, 0..1; never modifies physics.
     void Discontinuity();
+    // A replay or the finish review starts or ends: the sound stops, but what was said, and when, is kept.
+    void ReplayCut(double LiveSeconds);
+    // A line is being said, or a pass call is waiting for its turn: a replay starting now would cut or lose it.
+    bool HoldsReplay(int64 Frame) const;
     void LoadSettings();
     void SaveSettings() const;
     static constexpr float MaxUserVolume=2.f;
@@ -170,6 +175,16 @@ private:
         CastCornerHairpin, CastCornerEsses, CastCornerFast, CastCornerMedium, CastCornerStraight,
         CastPassTally, CastRecallPass, CastGapDown, CastGapUp, CastTalkCraft, CastTalkTyres, CastTalkTrack,
         CastReplayBrake, CastReplayExit, CastReplayTow, CastReplayInside, CastReplayOutside, CastReplayPlain,
+        // 146-160 (docs/commentary/design-contract.md): the analyst on a gap's trend, storyline payoff, projection,
+        // predictions, asides, driver of the day, the pit reporter after a box call, strategy, a hot closing gap,
+        // and the driver asking for the gap ahead.
+        CastGapTrendCloser, CastGapTrendSteady, CastGapTrendWider, CastStoryPayoff, CastProjectCatch,
+        CastPredictMove, CastPredictRight, CastPredictWrong, CastAside, CastDriverOfDay, CastDriverOfDayWhy,
+        CastRadioBox, CastStillToStop, CastGapDownHot, RadioAskGapAhead,
+        // 161-168 (docs/commentary/design-contract-2.md 1): the analyst over the replay of an incident ("On" and "Out" once
+        // the recording of the same clip shows it), the word that opens a replay and the one that hands back to live.
+        CastReplaySpin, CastReplaySpinOn, CastReplayContact, CastReplayContactOut, CastReplayOff, CastReplayOffOn,
+        CastReplayIntro, CastReplayBack,
         Count
     };
     enum class ESpeech : uint8 { Off, Radio, Broadcast };
@@ -190,6 +205,7 @@ private:
     uint8 ResolvedMask(int32 Cue,uint8 Requested) const;
     FString VoiceCastReport() const;
     void ResetSpeech();
+    void ResetSpeechAtReplay(int64 Live);
     void ResetBroadcastHistory();
     bool PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int32 RepeatSec=0,int32 Car2=INDEX_NONE);
     // Every wording of these cues may point at a second car, so both must be on air.
@@ -263,11 +279,13 @@ private:
     // Cast slots, in the order of cast_pieces() in render_race_speech.py: 0-23 P1-P24, 24-52 0.1-2.9 s, 53-59
     // 3-9 s, 60-65 2-7 laps to go, then (common gaps) 66-96 10-40 s, 97-99 lap minutes, 100-159 lap seconds,
     // 160-169 lap tenths, 170-185 nations, 186-209 teams.
-    static constexpr int32 CastSlotCount=233, CastFirstTurnIn=210, CastFirstTurnOut=220, CastSideInside=230, CastSideOutside=231, CastDownStraight=232, CastFirstLapMinute=97, CastFirstLapSecond=100, CastFirstLapTenth=160,
+    // 233-238 (docs/commentary/design-contract.md): "about two laps." ... "about seven laps." (castnum-lc2 ... lc7).
+    static constexpr int32 CastSlotCount=239, CastFirstCatchLaps=233, CastFirstTurnIn=210, CastFirstTurnOut=220, CastSideInside=230, CastSideOutside=231, CastDownStraight=232, CastFirstLapMinute=97, CastFirstLapSecond=100, CastFirstLapTenth=160,
         CastFirstNation=170, CastFirstTeam=186;
     static int32 CastPositionSlot(uint32 Position) { return Position>=1 && Position<=24 ? int32(Position)-1 : INDEX_NONE; }
     static int32 CastGapSlot(double Seconds);
     static int32 CastLapsSlot(int32 Laps) { return Laps>=2 && Laps<=7 ? 60+Laps-2 : INDEX_NONE; }
+    static int32 CastCatchLapsSlot(int32 Laps) { return Laps>=2 && Laps<=7 ? CastFirstCatchLaps+Laps-2 : INDEX_NONE; }
     static int32 CastSecondsSlot(int32 Seconds) { return Seconds>=3 && Seconds<=9 ? 53+Seconds-3 : Seconds>=10 && Seconds<=40 ? 66+Seconds-10 : INDEX_NONE; }
     static bool CastLapTimeSlots(double Seconds,int32& Minute,int32& Second,int32& Tenth);
     static int32 CastNationSlot(int32 Car);
@@ -280,6 +298,7 @@ private:
     struct FParts { int32 Slot=INDEX_NONE, TailCar=INDEX_NONE, Car2=INDEX_NONE, Slot2=INDEX_NONE, Slot3=INDEX_NONE;
         bool bForceCallout=false, bSlotOnly=false; ECall Follow=ECall::Count;
         int32 BioWording=0; bool bNoCallout=false;
+        bool bNameInTurn=false;   // no name when the line before this one opened with a name
         bool bYield=false; int32 Topic=0; };   // BioWording 1-2: lead + the car's story + the analyst's note
     FParts PendingParts;
     // docs/commentary-phase456.md section 3: topic fills, which a pass, an incident or a contact may cut short.
@@ -291,6 +310,7 @@ private:
     uint8 TopicUses[TopicCount]={};
     bool bTallySaid=false;
     uint8 CornerUses[5]={};
+    TArray<int32> RecentReplay;                    // the last eight replay wordings, cue*16+wording
     uint8 ReplayUsed[6]={};                        // wordings of the replay lines already spoken, per cue (bit per wording)
     FPassEvidence EvidenceCache; int32 EvidenceCar=INDEX_NONE, EvidenceOpp=INDEX_NONE; int64 EvidenceFrame=-36000;
     int64 SilenceFrom=-1; int32 SilenceBy[6]={};   // voice_silence: frames of a quiet spell and what held the fills back
@@ -298,20 +318,25 @@ private:
     uint32 CornerKindSaid=0;
     struct FReplayVoice
     {
-        bool bActive=false, bDecided=false, bPlayed=false;
+        bool bActive=false, bDecided=false, bPlayed=false, bCarried=false;
         double Start=0., End=0., SwapT=0., Live=0., V0=0.;
         int32 Car=INDEX_NONE, Opp=INDEX_NONE, Wording=-1, Outcome=1;
         int32 Cue=-1, Frames=0, LastDrop=0; double LastPicture=0.;
+        uint8 Kind=0; int32 Intro=-1; bool bIntroSaid=false; // the opening word, when it fits before the line
     } ReplayVoice;
     void DispatchReplay(const FSimRecording& Rec,int64 I,double PictureSeconds);
-    bool bPrevReplay=false;
+    bool bPrevReplay=false, bRecapShown=false;     // the finish review is on air: older pictures, no speech
+    bool bIncidentReplay=true;                     // -SimAppNoIncidentReplay: also the opening and closing words
+    int64 ReplayBackAt=-1;                         // live frame at which a replay ran to its end
+    int32 IncidentReplayCue(int64 Live,int32& Skip) const;
+    int64 InsertSince=-1;                          // live frame at which the replay or review now on air began
     bool DispatchTopics(int64 Frame,const FSimFrame& B,int32 Lead,uint32 LapNow,bool bNoNameOnly=false);
     int32 CornerOfS(double S,int32& Part) const;
     bool bAoyama() const { return Geometry && Corners.Num()==7 && Geometry->Length>3500. && Geometry->Length<4200.; }
     bool PlayComposed(ECall Kind,int32 Priority,int64 Frame,int32 Car,const FParts& Parts,int32 RepeatSec=0);
     bool CalloutClips(int32 Car,const FCastClip*& Number,const FCastClip*& Surname) const;
     static bool IsUrgentClass(ECall Kind);
-    static bool IsHot(ECall Kind) { return Kind==ECall::CastSpin || (Kind>=ECall::LeadChangeHot && Kind<=ECall::CastFinalLapHot); }
+    static bool IsHot(ECall Kind) { return Kind==ECall::CastSpin || (Kind>=ECall::LeadChangeHot && Kind<=ECall::CastFinalLapHot) || Kind==ECall::CastGapDownHot; }
     float ClipGain=1.f;
     TArray<int16> FadeOut; int32 FadeIndex=0; float FadeBase=1.f; // the tail of a clip that a new call replaced
     static int32 ReplyAt(int32 Crew,int32 Cue,int32 K,int32 Female) { return ((Crew*CallCount+Cue)*MaxReplies+K)*2+Female; }
@@ -438,6 +463,48 @@ private:
     TArray<int64> WhoSaidAt;                       // per car: when a background fact or a backstory was last said
     uint32 BioSaid=0;
     int32 BioCount=0;
+    // Commentary variety (docs/commentary/design-contract.md). Switches: each defaults on, -SimAppNo... turns it off.
+    bool bTopicScore=true, bFactMemory=true, bHeardMemory=true, bStorylines=true, bPredictions=true, bRadioStrategy=true,
+        bAsides=true, bPostRace=true;
+    // Stage 1 A: the quiet-time topics are scored and drawn, not taken in a fixed order (DispatchScored).
+    enum ECandidate : int32 { CandAskBattle, CandGapChasing, CandGapTrend, CandProject, CandPredict, CandPredictSaid, CandAskLate,
+        CandLeadingBy, CandLapsToGo, CandRecap, CandBigMover, CandStoryPayoff, CandStillToStop, CandWho, CandAskTyres, CandQuiet,
+        CandRecall, CandTally, CandCorner, CandTalk, CandAside, CandBattle, CandCount };
+    int64 CandidateAt[CandCount]={};               // when each kind of topic was last spoken
+    int64 LastScoredAt=-36000, HushFrames=0;
+    // A topic that may be left out is left out when all its sentences were said in the last five minutes.
+    static constexpr int64 SentenceRest=300*SimFrameHz;
+    bool bFreshOnly=false, bLastCallNamed=false;
+    int32 CallsSaid=0, CallsNamed=0;                // broadcast lines of this race, and those with a name
+    bool SentenceRested(int32 Cue,int32 Wording,int64 Frame) const { return Frame-Variety->WordingAt[Cue][Wording]>=SentenceRest; }
+    bool HasRestedSentence(int32 Crew,int32 Cue,uint8 Mask,int64 Frame) const;
+    bool DispatchScored(int64 Frame,const FSimFrame& B,int32 Lead,int32 Second,uint32 LapNow,uint32 RaceLaps,bool bWet,bool bNoNameOnly);
+    // The memories live on the heap: this object is a member of the game mode, and the engine keeps the offsets of a
+    // reflected class in 16 bits, so the class has to stay under 64 KB.
+    struct FVarietyMemory
+    {
+        RaceCommentary::FFactMemory Facts;
+        RaceCommentary::FHeardMemory HeardBefore, HeardThisRace;
+        RaceCommentary::FStoryLedger StoryLedger;
+        RaceCommentary::FPrediction Prediction;
+        int64 WordingAt[CallCount][1+MaxWordings];   // when each broadcast sentence was last said
+    };
+    TUniquePtr<FVarietyMemory> Variety=MakeUnique<FVarietyMemory>();
+    // Stage 1 B: what was said about which facts (gaps by pair, the lead, who talked about which pair).
+    RaceCommentary::FFactMemory& Facts=Variety->Facts;
+    // Stage 1 C: lines heard in earlier races (loaded per race, saved once after the flag), and the ones heard in this race.
+    RaceCommentary::FHeardMemory& HeardBefore=Variety->HeardBefore;
+    RaceCommentary::FHeardMemory& HeardThisRace=Variety->HeardThisRace;
+    bool bHeardSaved=false;
+    void LoadHeardMemory();
+    void SaveHeardMemory();
+    // Stage 2 G and J: storylines set up and paid off, the analyst's open prediction and its outcome waiting to be said.
+    RaceCommentary::FStoryLedger& StoryLedger=Variety->StoryLedger;
+    RaceCommentary::FPrediction& Prediction=Variety->Prediction;
+    int32 PredictionCount=0, PredictionSaid=0, AsideCount=0;     // PredictionSaid: 1 right, -1 wrong, waiting to be said
+    int64 PredictionSaidUntil=-1;
+    void JudgePrediction(int64 Frame,const FSimFrame& B);
+    bool bDriverOfDaySaid=false;
     int64 LastBioAt=-36000, LastWhoAt=-36000;
     uint64 BioNoteUsed=0;
     bool bLastWhoBio=false, bBioReady=false, bLastBioLead=false;
@@ -475,6 +542,21 @@ private:
     int32 LapsSaid=0, QuietFills=0, WrapStage=0, WrapWinner=INDEX_NONE, WrapSecond=INDEX_NONE, WrapThird=INDEX_NONE;
     bool bFinishHeard=false, bBigMoverSaid=false;
     uint64 FinishTick=0, SecondTick=0;
+    // What the broadcast has said and when: kept when a replay or the finish review starts or ends.
+    struct FSpeechMemory
+    {
+        int64 Kind[static_cast<int32>(ECall::Count)], Spoken[MaxCars], Back[MaxCars];
+        uint8 Position[MaxCars], LapsSaid[MaxCars];
+        int64 Call, Pass, Ended, Insert, ThirdAt;
+        uint64 FinishAt, SecondAt;
+        int32 Stage, Winner, Second, Third;
+        bool bFinish;
+        // The line being said, restored only for a replay line that runs on over the live picture (bCarryLine).
+        int32 Clip, ClipIndex, ClipPriority; const FCastClip* Voice; float ClipGain, Duck, Bed, Master; int64 From, End;
+    };
+    bool bCarryLine=false;
+    FSpeechMemory SpeechMemory() const;
+    void RestoreSpeechMemory(const FSpeechMemory& M);
     bool HasCastSlots() const;
     // Seconds between the two cars at the line on the last lap both have completed, or -1.
     double GapFact(int32 Ahead,int32 Behind,uint64 Now) const;
@@ -531,12 +613,18 @@ private:
     int32 OutputChannels() const { return bSurround ? 6 : 2; }
     int32 OutputFrameBytes() const { return OutputChannels()*int32(sizeof(int16)); }
     FString CapturePath, Trace;
+    int32 CaptureSeconds=135;
+    bool bCapturePlayingOnly=false;
     FVector Stands[2]={}, LastListener=FVector::ZeroVector;
     // Points along the crest of the grass spectator banks (VenueSpectatorBanks.h): a thinner crowd than the stands.
     TArray<FVector> BankCrowd;
     // The circuit PA announcer (RaceVenuePA.h): its own voice through the venue loudspeakers, at 1x only.
     FRaceVenuePA VenuePA;
     bool bVenuePAOneX=false, bVenuePACabin=false;
+    // The PA stays audible over the cars (-SimAppNoVenuePALift: its plain level): the speech-band level of the rest
+    // of the sound, how far that is turned down now, and the PA gain now.
+    bool bVenuePALift=true;
+    float PABandLow=0.f, PABandHigh=0.f, PABandPower=0.f, PABed=1.f, PAGain=0.f;
     FVoice Voice[MaxCars];
     uint32 Random=0x1c0773bdu;
     bool bSingleSeater=false, bFormulaExterior=false, bRoadSport=false;

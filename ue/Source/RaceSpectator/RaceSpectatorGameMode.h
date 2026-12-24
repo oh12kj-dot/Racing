@@ -208,6 +208,16 @@ private:
 	void MarkReplayCameraCut() const;
 	FBroadcastReplay InstantReplay;
 	bool bInstantReplayEnabled = false;
+	bool bReplayHold = true;              // -SimAppNoReplayHold: inserts neither wait for a line nor hold against small news
+	double InstantReplayLive = 0.;        // live clock and leader when the insert now on air began
+	uint32 InstantReplayLeader = 0;
+	int32 InstantReplayBroke = 0; // why the last insert ended early: 0 it did not, 1 an incident, 2 a new leader, 3 the finish, 4 any live action (only with -SimAppNoReplayHold)
+	int32 BreaksReplay(const FSimFrame& Frame) const;
+	// Incidents worth a replay, gathered from the commentary notes as the live clock passes them (-SimAppNoIncidentReplay).
+	bool bIncidentReplay = true;
+	TArray<FReplayIncident> ReplayIncidents;
+	int32 ReplayNoteAt = 0;               // next note to look at
+	void GatherReplayIncidents(int64 Live);
 	FString InstantReplayReportPath;
 	FString InstantReplaySamples;
 	FVector InstantReplayEye = FVector::ZeroVector;
@@ -392,6 +402,7 @@ private:
 	TWeakObjectPtr<class USceneCaptureComponent2D> PipCapture;
 	TWeakObjectPtr<class UTextureRenderTarget2D> PipRT;
 	int64 PipLastFrame = -1;
+	double PipLastCapture = 0.0; // wall time of the last capture
 	int32 PipLastCar = INDEX_NONE;
 	double HeliPhase = 0.0;
 
