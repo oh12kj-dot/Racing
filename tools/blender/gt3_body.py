@@ -123,7 +123,7 @@ def _lines(breaks, length, cell):
 
 def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accent=None,
                 closed=False, arch=(), seam_depth=SEAM_DEPTH, lip_depth=0.026, material=SLOT_BODY, cap_pockets=(), cap_steps=24,
-                xref=None, rows=None, split=False):
+                xref=None, rows=None, split=False, spans=None, cap_winding=0):
     """Add one panel island to ``mesh``.
 
     x0, x1: callables (or floats) giving the panel's rear and front x as a function of s.
@@ -137,6 +137,9 @@ def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accen
     rows: explicit loop parameters for the rows, for the same reason; replaces the even spacing.
     split: cut each quad along the diagonal that lies nearer the skin, where a crease runs
         across the rows at a shallow angle; left whole, the crease turns into saw teeth.
+    spans: cell counts before the first and after the last arch station, to match a neighbour.
+    cap_winding: +1 / -1 winds every end-cap face alike; 0 turns each face outwards on its own,
+        which tears a tail whose corner folds under a lamp shelf.
     material: slot for the panel's outer faces (SLOT_DUCT makes an all-dark island such as the underbody).
     """
     fx0 = x0 if callable(x0) else (lambda s, c=x0: c)
@@ -211,6 +214,8 @@ def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accen
         assert stops and not holes and not closed
         left = max(1, math.ceil((stops[0]-lo_m)/cell))
         right = max(1, math.ceil((hi_m-stops[-1])/cell))
+        if spans:
+            left, right = spans
         a_lines = range(left+len(stops)+right)
     b_lines = _lines([h["b"][0] for h in holes] + [h["b"][1] for h in holes], length_s, cell)
     if rows:
@@ -352,7 +357,7 @@ def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accen
         direction = 1.0 if end == "x1" else -1.0
         steps = cap_steps
         rim0 = [(params[(i_edge, j)][0], skin.uv(params[(i_edge, j)][1])) for j in range(nb)]
-        refine = 2
+        refine = 1 if cap_winding else 2
         nbf = nb * refine
         rim = []
         for j in range(nb):
@@ -425,7 +430,7 @@ def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accen
                 return
             pts = [mesh.verts[q] for q in quad]
             face_n = _cross(_sub(pts[1], pts[0]), _sub(pts[2], pts[0]))
-            if face_n[0] * direction < 0:
+            if (cap_winding < 0) if cap_winding else face_n[0] * direction < 0:
                 quad.reverse()
             mesh.add_face(quad, slot, slot == SLOT_BODY)
 

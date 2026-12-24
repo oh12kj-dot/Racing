@@ -1,0 +1,377 @@
+"""GT3 bodies fitted to measured photographs.
+
+A plain loft gives the panels their parameters (station, girth) and carries no
+styling of its own. A smooth displacement field, solved from triangulated
+points, edges and outlines, then carries it onto the measured car
+(docs/car-references/gt3/MEASURE-GT3.md). The field is defined in space, so the
+cabin, the body and every query of the skin move together.
+
+Metres, +X forward, +Y up, +Z right. The field is symmetric about Z = 0.
+"""
+import json
+import math
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+
+from gt3_coachwork import Coachwork, Rails, quarter_ramp, smooth
+
+
+class Field:
+    """Uniform cubic B-spline displacement on a regular grid."""
+
+    def __init__(self, data):
+        self.origin, self.step, self.shape = data["origin"], data["step"], data["shape"]
+        self.c = [v*1.e-4 for v in data["coefficients"]]    # tenths of a millimetre
+
+    @classmethod
+    def load(cls, name):
+        path = Path(__file__).with_name("gt3_fields") / (name+".json")
+        return cls(json.loads(path.read_text())) if path.exists() else None
+
+    @staticmethod
+    def weights(t):
+        s = 1.-t
+        return (s*s*s/6., (3.*t*t*t-6.*t*t+4.)/6., (3.*s*s*s-6.*s*s+4.)/6., t*t*t/6.)
+
+    def __call__(self, x, y, z):
+        a, (nx, ny, nz) = abs(z), self.shape
+        cell = []
+        for q, o, n in ((x, self.origin[0], nx), (y, self.origin[1], ny), (a, self.origin[2], nz)):
+            f = max(0., min(n-3.0001, (q-o)/self.step))
+            i = int(f)
+            cell.append((i, self.weights(f-i)))
+        (i, wx), (j, wy), (k, wz) = cell
+        dx = dy = dz = 0.
+        c = self.c
+        for p in range(4):
+            for q in range(4):
+                w = wx[p]*wy[q]
+                base = 3*(((i+p)*ny+j+q)*nz+k)
+                for r in range(4):
+                    b, v = base+3*r, w*wz[r]
+                    dx += v*c[b]
+                    dy += v*c[b+1]
+                    dz += v*c[b+2]
+        return x+dx, y+dy, math.copysign(a+dz, z) if z else 0.
+
+
+@dataclass(frozen=True)
+class Body:
+    # x, half-beam, sill, centre deck, deck at the seam, shoulder (mm)
+    sections: tuple
+    # x, lateral position of the bonnet / engine-lid seam (mm)
+    seam: tuple
+    # forward sweep of the front face and of the tail: centre, amount, exponent, top roll
+    front: tuple
+    back: tuple
+    # rear face, forward of its rearmost point: (height fraction, set-back mm)
+    fascia: tuple
+    # extra sweep of the lid and lip towards the haunch: amount (m), start and run (w)
+    lip: tuple
+    # door shut lines: (height, x) from the shoulder down (mm)
+    door_front: tuple
+    door_rear: tuple
+    # cabin edges by station (x, lateral, height): top and foot of the side glass
+    glass_top: tuple
+    glass_foot: tuple
+    # centre line of screen, roof and backlight (x, height)
+    crown: tuple
+    # lateral edge of windscreen and backlight (x, half-width)
+    screen_edge: tuple
+    # forward bow in plan of the row at each station (x, bow)
+    bow: tuple
+    # stations: backlight foot and head, windscreen head, end of sun strip, foot
+    marks: tuple
+    # where the backlight and its pillars sink into the deck: x, lateral, height
+    deck: tuple
+
+
+BODIES = {
+    "GT Flare": Body(
+        ((-2420, 960, 240, 860, 850, 620),
+         (-2200, 1000, 200, 890, 870, 680),
+         (-1900, 1030, 180, 900, 885, 775),
+         (-1600, 1045, 180, 920, 905, 845),
+         (-1250, 1050, 185, 940, 905, 850),
+         (-900, 1035, 185, 910, 885, 845),
+         (-700, 990, 195, 880, 865, 840),
+         (-450, 900, 205, 860, 850, 835),
+         (0, 895, 205, 850, 840, 825),
+         (450, 900, 205, 840, 825, 810),
+         (700, 915, 200, 845, 825, 790),
+         (850, 965, 195, 845, 820, 780),
+         (1050, 1040, 180, 830, 800, 780),
+         (1300, 1050, 160, 790, 770, 775),
+         (1550, 1030, 145, 730, 725, 760),
+         (1800, 1010, 140, 660, 660, 700),
+         (2050, 1000, 140, 590, 590, 620),
+         (2270, 990, 140, 520, 520, 540)),
+        ((-2420, 460), (-1700, 450), (-1400, 500), (-1000, 520), (600, 600), (900, 610),
+         (1400, 575), (1545, 547), (1828, 469), (2092, 385), (2270, 330)),
+        (.02, .44, 3.2, .06), (.0, .50, 5.0, .0),
+        ((1., 200), (.95, 198), (.87, 232), (.80, 236), (.75, 240), (.70, 205), (.65, 140), (.59, 75), (.52, 20),
+         (.45, 5), (.36, 60), (.10, 110), (0., 130)),
+        (.27, .34, .34),
+        ((840, 612), (791, 655), (745, 685), (692, 713), (600, 740), (300, 742), (150, 735)),
+        ((845, -492), (814, -513), (775, -531), (733, -542), (684, -542), (644, -537), (593, -515),
+         (523, -485), (442, -447), (392, -418), (349, -388), (309, -350), (266, -295), (236, -240), (200, -160)),
+        ((620, 726, 815), (570, 754, 812), (520, 749, 839), (450, 735, 894), (370, 715, 948), (280, 693, 1000),
+         (180, 663, 1053), (80, 640, 1094), (-20, 624, 1123), (-120, 613, 1138), (-220, 607, 1143),
+         (-350, 603, 1140), (-500, 602, 1129), (-650, 600, 1110), (-800, 604, 1078), (-950, 612, 1037),
+         (-1070, 618, 997), (-1140, 624, 967), (-1190, 636, 935), (-1420, 610, 920)),
+        ((620, 727, 813), (570, 756, 806), (400, 767, 812), (200, 779, 814), (0, 782, 821), (-200, 778, 829),
+         (-400, 769, 838), (-600, 752, 848), (-800, 726, 860), (-950, 704, 871), (-1080, 675, 888),
+         (-1140, 660, 900), (-1190, 638, 930), (-1420, 612, 915)),
+        ((780, 840), (620, 925), (450, 1015), (300, 1095), (170, 1165), (60, 1215), (-60, 1245), (-190, 1258),
+         (-320, 1258), (-450, 1255), (-570, 1250), (-700, 1240), (-830, 1220), (-960, 1190), (-1080, 1153),
+         (-1210, 1112), (-1340, 1066), (-1460, 1022), (-1590, 975)),
+        ((620, 719), (527, 697), (471, 682), (410, 668), (358, 656), (298, 646), (240, 636), (150, 612), (0, 580),
+         (-830, 503), (-1420, 501)),
+        ((620, 150), (300, 110), (0, 60), (-400, 0), (-830, -30), (-1420, -110)),
+        (-1420, -880, 90, 318, 620),
+        ((-1628, 0, 951), (-1626, 200, 949), (-1612, 330, 936), (-1578, 444, 922), (-1530, 500, 908), (-1480, 545, 903),
+         (-1440, 590, 900))),
+}
+
+
+def table(rows, q):
+    """Monotone lookup through (key, value) rows in millimetres, any key order."""
+    rows = sorted(rows)
+    if q <= rows[0][0]:
+        return rows[0][1]
+    for (a, u), (b, v) in zip(rows, rows[1:]):
+        if q <= b:
+            return u+(v-u)*(q-a)/(b-a)
+    return rows[-1][1]
+
+
+class MeasuredCoachwork(Coachwork):
+    def __init__(self, design, spec, field=True):
+        super().__init__(design, spec)
+        self.body = BODIES[self.name]
+        self.curves = Rails(tuple(row+(0, 0) for row in self.body.sections))
+        self.tail, self.nose = self.curves.knots[0], self.curves.knots[-1]
+        self.seam = Rails(tuple(self.body.seam))
+        self.field = Field.load(self.name.split()[-1].lower()) if field else None
+        # Girth stations: bonnet, seam, fender crown, rounded shoulder, flank.
+        b = self.break_u = .55
+        self.upper = [(0., 1.), (.12, 1.), (.24, 1.), (.35, 1.), (.46, 1.), (b, 1.),
+                      (.63, 1.), (.71, 1.), (.79, 1.), (.862, .985), (.922, .945),
+                      (.966, .875), (.991, .78), (1., .66), (1., .50), (1., .30),
+                      (1., .14), (.985, 0.)]
+
+    def arch_floor(self, x, t, z, sill):
+        """Lower edge of the skin: painted arch lip outside, tyre envelope inside."""
+        if abs(abs(x)-self.axle) >= .52:
+            return sill
+        band = (z-.014, z, z+.014)
+        lip = max(well.skirt_at(x, sill) for well in self.wells)
+        outer = max(lip, *(self.clearance(x, q, sill, True) for q in band))
+        inner = max(well.hidden_roof_at(x, q, sill) for well in self.wells for q in band)
+        return inner+(outer-inner)*smooth((t-.794)/.118)
+
+    def base(self, x, u, v, lower=None):
+        beam, sill, centre, edge, crown = self.curves(x)[:5]
+        lower_set = lower
+        t, b = abs(u), self.break_u
+        seam = self.seam(x)[0]
+        # The seam keeps its measured lateral position; the rest shares the beam.
+        z = seam*t/b if t <= b else seam+(beam-seam)*(t-b)/(1.-b)
+        if t <= b:
+            h = centre+(edge-centre)*smooth(t/b)
+        else:
+            h = edge+(crown-edge)*smooth((t-b)/(.80-b))
+        if lower is None:
+            lower = self.arch_floor(x, t, z, sill)
+        if lower > sill:
+            h = max(h, lower+.024)
+        if lower_set is None or self.arch_floor(x, t, z, sill) >= h-.02:
+            y = lower+(h-lower)*v
+        else:
+            # bend only the skin next to the arch, not the whole wing above it
+            start = self.arch_floor(x, t, z, sill)
+            shift = lower-start
+            power = max(1., min(2.4, .85*(h-start)/max(1.e-6, shift)))
+            y = start+(h-start)*v+shift*(1.-v)**power
+        f = quarter_ramp((x-self.axle-.445)/(self.nose-self.axle-.445), .20)
+        r = quarter_ramp((-x-self.axle-.445)/(-self.tail-self.axle-.445), .20)
+        w = z/beam
+        for amount, sign, (root, sweep, power, roll) in ((f, -1., self.body.front), (r, 1., self.body.back)):
+            if amount:
+                back = 0.
+                if sign > 0:
+                    # the face is styled by height, so the falling haunch keeps the bumper level;
+                    # lid and tail lip end well inside the haunches
+                    q = max(0., min(1., (y-sill)/(centre-sill)))
+                    width, start, run = self.body.lip
+                    back = .001*table(self.body.fascia, q)+width*smooth((w-start)/run)*smooth((q-.47)/.30)
+                # never carry the flank back past itself: the ramp climbs 1.25 times its mean slope
+                set_back = root+sweep*w**power+roll*smooth((v-.55)/.45)+back
+                limit = .74*abs((self.nose if sign < 0 else self.tail)+sign*(self.axle+.445))
+                knee = .6*limit
+                if set_back > knee:
+                    set_back = limit-(limit-knee)*math.exp((knee-set_back)/(limit-knee))
+                x += sign*amount*set_back
+        return x, y, math.copysign(z, u) if u else 0.
+
+    def point(self, x, u, v):
+        if not self.field:
+            return self.base(x, u, v)
+        lower = None
+        if abs(abs(x)-self.axle) < .60:
+            lower = self._lower(round(x, 7), round(abs(u), 7))
+        return self.field(*self.base(x, u, v, lower))
+
+    @lru_cache(maxsize=None)
+    def _lower(self, x, u):
+        """Undisplaced edge height that puts the displaced edge on the true wheel arch."""
+        sill = self.curves(x)[1]
+        free = self.field(*self.base(x, u, 0., sill))[1]
+        lower = self.arch_floor(x, u, abs(self.base(x, u, 0., sill)[2]), sill)
+        for _ in range(8):
+            p = self.field(*self.base(x, u, 0., lower))
+            lower += .9*(self.arch_floor(p[0], u, abs(p[2]), free)-p[1])
+        return max(sill-.03, lower)
+
+    def door(self, s, front):
+        """Shut line station for a girth parameter, from its height on the skin."""
+        rows = self.body.door_front if front else self.body.door_rear
+        x = .001*rows[len(rows)//2][1]
+        return self._door_station(round(s, 9), front, x, rows)
+
+    def _door_station(self, s, front, x, rows):
+        cache = self.__dict__.setdefault("_doors", {})
+        key = (s, front)
+        if key not in cache:
+            for _ in range(12):
+                u, v = self.loop(s)
+                px, py, _ = self.point(x, u, v)
+                x += .8*(.001*table(rows, 1000.*py)-px)
+            cache[key] = x
+        return cache[key]
+
+    def flank_rows(self, top, foot, count=46):
+        """Even girth spacing over the shoulder and flank at mid car."""
+        n = 240
+        at = [self.point(.10, *self.loop(top+(foot-top)*i/n)) for i in range(n+1)]
+        run = [0.]
+        for a, b in zip(at, at[1:]):
+            run.append(run[-1]+math.dist(a, b))
+        rows, i = [], 0
+        for k in range(1, count):
+            while run[i+1] < run[-1]*k/count:
+                i += 1
+            t = (run[-1]*k/count-run[i])/(run[i+1]-run[i])
+            rows.append(top+(foot-top)*(i+t)/n)
+        return rows
+
+    def loop(self, s):
+        if "_skin" not in self.__dict__:
+            import gt3_body
+            profile = self.upper+[(0.86, 0), (0.76, 0), (0.62, 0), (0.39, 0), (0.16, 0), (0, 0)]
+            profile += [(-u, v) for u, v in reversed(profile[1:-1])]
+            self._skin = gt3_body.Skin(self.point, profile)
+        return self._skin.uv(s)
+
+    def cabin(self, convert, striped, width):
+        """Roof, pillars and glass as one shell; same result as gt3_greenhouse.build."""
+        rows, columns, points = self.cabin_grid()
+        rear, back, head, strip, foot = (m*.001 for m in self.body.marks)
+        rows, points = self.reach_deck(rows, columns, points)
+        band = rows[self.SINK]
+        stride = len(columns)*2-1
+        verts, faces, slots, stations, seals = [], [], [], [], ([], [])
+        for x, half in zip(rows, points):
+            verts.extend(convert(px, y, -z) for px, y, z in reversed(half[1:]))
+            verts.extend(convert(*p) for p in half)
+            for side, seal in zip((-1, 1), seals):
+                seal.extend(convert(px, y, side*(z+.0015)) for px, y, z in half[-5:-2])
+            stations.append(dict(x=x, y_bottom=half[-3][1]-.142, y_top=half[0][1], half_width=half[-3][2]))
+        middle = len(columns)-1
+        for j in range(1, len(rows)):
+            mid = (rows[j-1]+rows[j])/2
+            for k in range(stride-1):
+                i = (j-1)*stride+k
+                a, b = verts[i:i+2], verts[i+stride:i+stride+2]
+                faces.append((i, i+1, i+stride+1, i+stride))
+                zone = columns[max(int(abs(k-middle+.5)), 0)+1][0]
+                slot = 1
+                if zone == "screen":
+                    if mid < band:
+                        slot = 3
+                    elif rear-.2 < mid < back or strip < mid < foot:
+                        slot = 0
+                    elif head < mid < strip:
+                        slot = 2
+                elif zone == "edge" and (mid < back or mid > strip):
+                    slot = 3
+                elif zone in ("rim", "glass") and -1.19 < mid < .57:
+                    slot = 0 if zone == "glass" and -1.13 < mid < .42 else 3
+                slots.append(slot)
+        seal_faces = [(j*3+k, j*3+k+1, j*3+k+4, j*3+k+3) for j in range(len(rows)-1) for k in range(2)]
+        return verts, faces, slots, [(vs, seal_faces) for vs in seals], stations
+
+    SINK = 3
+
+    def reach_deck(self, rows, columns, points):
+        """Displaced sections, carried on from the last station down into the engine deck."""
+        move = self.field or (lambda *p: p)
+        points = [[move(*p) for p in section] for section in points]
+        line = [tuple(.001*q for q in p) for p in self.body.deck]
+        first, second = points[0], points[1]
+        count, target = 7, []
+        wide = max(p[2] for p in first)
+        for p in first:
+            f = min(p[2]/wide, 1.)*line[-1][1]
+            target.append((table([(q[1], q[0]) for q in line], f), table([(q[1], q[2]) for q in line], f), f))
+        extra = []
+        for k in range(count, 0, -1):
+            t = k/count
+            row = []
+            for p, q, e in zip(first, second, target):
+                reach = math.dist(p, e)
+                pace = reach/max(1.e-6, math.dist(p, q))
+                run = [(a-b)*pace for a, b in zip(p, q)]
+                h1, h2, h3 = 2*t**3-3*t*t+1, 3*t*t-2*t**3, t**3-2*t*t+t
+                row.append(tuple(h1*a+h2*c+h3*d for a, c, d in zip(p, e, run)))
+            extra.append(row)
+        step = .021
+        return [rows[0]-step*k for k in range(count, 0, -1)]+rows, extra+points
+
+    def cabin_grid(self):
+        """Undeformed half sections: stations, column kinds and their points."""
+        b = self.body
+        top, foot = Rails(tuple(sorted(b.glass_top))), Rails(tuple(sorted(b.glass_foot)))
+        crown, edge, bow = (Rails(tuple(sorted(q))) for q in (b.crown, b.screen_edge, b.bow))
+        marks = sorted(m*.001 for m in b.marks)+[]
+        stops = sorted(set(marks+[-1.19, -1.13, .42, .57]))
+        rows = [stops[0]]
+        for lo, hi in zip(stops, stops[1:]):
+            n = max(1, math.ceil((hi-lo)/.030))
+            rows.extend(lo+(hi-lo)*i/n for i in range(1, n+1))
+        columns = ([("screen", i/13.) for i in range(14)]+[("edge", 1.)]+[("pillar", i/6.) for i in range(1, 7)]
+                   + [("rim", .06)]+[("glass", .06+.88*i/6.) for i in range(1, 7)]+[("rim", 1.)]
+                   + [("flange", 0.), ("flange", 1.)])
+        points = []
+        for x in rows:
+            zt, yt = top(x)
+            zf, yf = foot(x)
+            ze = min(edge(x)[0], zt-.012)
+            dx = bow(x)[0]
+            line = []
+            for kind, q in columns:
+                if kind in ("screen", "edge", "pillar"):
+                    z = (ze-.022)*q if kind == "screen" else ze if kind == "edge" else ze+(zt-ze)*q
+                    u = z/zt
+                    px = x+dx*(1.-u*u)
+                    y = crown(px)[0]
+                    y -= (y-yt)*(.30*u*u+.70*u**6)
+                elif kind == "flange":
+                    px, z, y = x, zf-(.002 if not q else .030), yf-(.012 if not q else .075)
+                else:
+                    inset = .004 if kind == "glass" and q < .93 else 0.
+                    px, z, y = x, zt+(zf-zt)*q-inset, yt+(yf-yt)*q
+                line.append((px, y, z))
+            points.append(line)
+        return rows, columns, points
