@@ -56,7 +56,7 @@ public:
     // broadcasting), Newest its latest frame; it has to outlive the tick. Notes only until Update returns.
     // docs/commentary-phase456.md section 4: the instant replay on air (nullptr otherwise), the live clock and
     // whether it is the finish recap. Call before Update each frame.
-    void SetReplay(const FBroadcastReplay::FClip* Shown,double LiveSeconds,bool bRecap);
+    void SetReplay(const FBroadcastReplay::FClip* Shown,double LiveSeconds,bool bRecap,int32 Broke=0);
     void SetBroadcastContext(TConstArrayView<FRaceAudioOnAir> Shown,int64 Newest,TConstArrayView<FRaceIncidentNote> InNotes)
     { Ring=Shown; NewestShot=Newest; Notes=InNotes; OnAir=ShotAt(Newest); }
     // Screen match (docs/screen-match.md): what the commentary asks of the director at a recording frame.
@@ -70,6 +70,8 @@ public:
     void Discontinuity();
     // A replay or the finish review starts or ends: the sound stops, but what was said, and when, is kept.
     void ReplayCut(double LiveSeconds);
+    // A line is being said, or a pass call is waiting for its turn: a replay starting now would cut or lose it.
+    bool HoldsReplay(int64 Frame) const;
     void LoadSettings();
     void SaveSettings() const;
     static constexpr float MaxUserVolume=2.f;
@@ -179,6 +181,10 @@ private:
         CastGapTrendCloser, CastGapTrendSteady, CastGapTrendWider, CastStoryPayoff, CastProjectCatch,
         CastPredictMove, CastPredictRight, CastPredictWrong, CastAside, CastDriverOfDay, CastDriverOfDayWhy,
         CastRadioBox, CastStillToStop, CastGapDownHot, RadioAskGapAhead,
+        // 161-168 (docs/commentary/design-contract-2.md 1): the analyst over the replay of an incident ("On" and "Out" once
+        // the recording of the same clip shows it), the word that opens a replay and the one that hands back to live.
+        CastReplaySpin, CastReplaySpinOn, CastReplayContact, CastReplayContactOut, CastReplayOff, CastReplayOffOn,
+        CastReplayIntro, CastReplayBack,
         Count
     };
     enum class ESpeech : uint8 { Off, Radio, Broadcast };
@@ -304,6 +310,7 @@ private:
     uint8 TopicUses[TopicCount]={};
     bool bTallySaid=false;
     uint8 CornerUses[5]={};
+    TArray<int32> RecentReplay;                    // the last eight replay wordings, cue*16+wording
     uint8 ReplayUsed[6]={};                        // wordings of the replay lines already spoken, per cue (bit per wording)
     FPassEvidence EvidenceCache; int32 EvidenceCar=INDEX_NONE, EvidenceOpp=INDEX_NONE; int64 EvidenceFrame=-36000;
     int64 SilenceFrom=-1; int32 SilenceBy[6]={};   // voice_silence: frames of a quiet spell and what held the fills back
@@ -311,13 +318,17 @@ private:
     uint32 CornerKindSaid=0;
     struct FReplayVoice
     {
-        bool bActive=false, bDecided=false, bPlayed=false;
+        bool bActive=false, bDecided=false, bPlayed=false, bCarried=false;
         double Start=0., End=0., SwapT=0., Live=0., V0=0.;
         int32 Car=INDEX_NONE, Opp=INDEX_NONE, Wording=-1, Outcome=1;
         int32 Cue=-1, Frames=0, LastDrop=0; double LastPicture=0.;
+        uint8 Kind=0; int32 Intro=-1; bool bIntroSaid=false; // the opening word, when it fits before the line
     } ReplayVoice;
     void DispatchReplay(const FSimRecording& Rec,int64 I,double PictureSeconds);
     bool bPrevReplay=false, bRecapShown=false;     // the finish review is on air: older pictures, no speech
+    bool bIncidentReplay=true;                     // -SimAppNoIncidentReplay: also the opening and closing words
+    int64 ReplayBackAt=-1;                         // live frame at which a replay ran to its end
+    int32 IncidentReplayCue(int64 Live,int32& Skip) const;
     int64 InsertSince=-1;                          // live frame at which the replay or review now on air began
     bool DispatchTopics(int64 Frame,const FSimFrame& B,int32 Lead,uint32 LapNow,bool bNoNameOnly=false);
     int32 CornerOfS(double S,int32& Part) const;
@@ -540,7 +551,10 @@ private:
         uint64 FinishAt, SecondAt;
         int32 Stage, Winner, Second, Third;
         bool bFinish;
+        // The line being said, restored only for a replay line that runs on over the live picture (bCarryLine).
+        int32 Clip, ClipIndex, ClipPriority; const FCastClip* Voice; float ClipGain, Duck, Bed, Master; int64 From, End;
     };
+    bool bCarryLine=false;
     FSpeechMemory SpeechMemory() const;
     void RestoreSpeechMemory(const FSpeechMemory& M);
     bool HasCastSlots() const;

@@ -206,6 +206,10 @@ def broadcast_metrics(data, indices):
         yields=len(data["voice_yield"]),
         replays=dict(sorted(collections.Counter(int(r["outcome"]) for r in data["voice_replay"]).items())),
         replay_lines=len(data["replay_cast"]),
+        # A replay that starts while a live line is being said cuts it (docs/commentary/notes.md, 2026-12-24).
+        lines_cut_by_replay=sum(any(e["tick"] <= r["live"] * 60 < e["tick"] + e["samples"] / 800 - 1 for e in events)
+                                for r in data["voice_replay"]),
+        replays_ended_before_their_line=sum(not r["played"] for r in data["voice_replay_end"] if not r.get("recap", 0)),
         history_resets=dict(sorted(collections.Counter(int(r["reason"]) for r in data["voice_history_reset"]).items())),
         cues=dict(sorted(collections.Counter(e["cue"] for e in events).items())),
     )
@@ -443,6 +447,38 @@ def validate_where(data, indices):
     return dict(stats)
 
 
+REPLAY_INCIDENTS = {1: ("CastReplaySpin", "CastReplaySpinOn"), 2: ("CastReplayContact", "CastReplayContactOut"),
+                    3: ("CastReplayOff", "CastReplayOffOn")}
+
+
+def validate_replays(data, indices):
+    """docs/commentary/design-contract-2.md 1: every incident replay matches a note of the same car and moment, is said
+    without a name inside the clip, claims only what the clip shows, and there are three at most."""
+    name = {v: k for k, v in indices.items()}
+    shown = [r for r in data["voice_replay"] if r.get("kind", 0)]
+    assert len(shown) <= 3, ("too many incident replays", len(shown))
+    note_kinds = {1: (0, 1), 2: (CONTACT,), 3: (0,)}
+    trouble = lambda n: n["kind"] in (1, 2, 3) or (n["kind"] == 0 and not n["minor"])
+    for r in shown:
+        at = r["swap"] * 60
+        assert any(abs(n["tick"] - at) <= 1 and n["car"] == r["car"] and n["kind"] in note_kinds[r["kind"]]
+                   and not n["minor"] for n in data["voice_note"]), ("incident replay without its note", r)
+        assert r["end"] <= r["live"] + .02, ("the clip has not been live yet", r)
+        assert name[r["cue"]] in REPLAY_INCIDENTS[r["kind"]], ("replay line of another incident", r)
+        inside = [n for n in data["voice_note"] if n["car"] in (r["car"], r["opp"] or r["car"]) and at - 1 <= n["tick"] <= r["end"] * 60 + 1]
+        if name[r["cue"]] == "CastReplayContactOut":
+            assert any(trouble(n) for n in inside), ("a consequence the clip does not show", r)
+        if name[r["cue"]] in ("CastReplaySpinOn", "CastReplayOffOn"):
+            assert any(n["kind"] == 4 for n in inside), ("not back underway inside the clip", r)
+    # An insert that stops before its last picture says which news stopped it.
+    for r, e in zip(data["voice_replay"], data["voice_replay_end"]):
+        if "broke" in e and not e.get("recap", 0) and abs(r["start"] - e["start"]) < .01 and e["last_picture"] < r["end"] - .1:
+            assert e["broke"] in (1, 2, 3, 4), ("a replay cut for no reason", r, e)
+    for e in data["replay_cast"]:
+        assert not e["callout"] and not e.get("named", 0) and e["car"] == 0, ("a name over a replay", e)
+    return dict(incident_replays=len(shown))
+
+
 def validate_topics(data, indices):
     """B5-4: a topic kind is not repeated within 90 s and a (cue, wording) is used once per race."""
     name = {v: k for k, v in indices.items()}
@@ -644,6 +680,23 @@ def self_test(indices):
         raise RuntimeError("1:33.4 read as 1:32.4 accepted")
     except AssertionError:
         pass
+    # Incident replays: a note of the same car and moment, only claims the clip shows, no name, three at most.
+    replay = lambda **kw: dict(dict(live=30., start=16.5, end=23.5, swap=20., car=5, opp=0, kind=1, cue=indices["CastReplaySpin"]), **kw)
+    spin = dict(tick=1200, car=5, kind=1, minor=0)
+    def replays_accepted(rows, notes, said=()):
+        try:
+            validate_replays(collections.defaultdict(list, voice_replay=rows, voice_note=notes, replay_cast=list(said)), indices)
+        except AssertionError:
+            return False
+        return True
+    assert replays_accepted([replay()], [spin]), "spin replay rejected"
+    assert not replays_accepted([replay(car=6)], [spin]), "replay of a car without a note accepted"
+    assert not replays_accepted([replay(live=22.)], [spin]), "footage that was not live yet accepted"
+    assert not replays_accepted([replay()] * 4, [spin]), "four incident replays accepted"
+    moving = replay(cue=indices["CastReplaySpinOn"])
+    assert not replays_accepted([moving], [spin]), "underway without the end of the spin accepted"
+    assert replays_accepted([moving], [spin, dict(tick=1380, car=5, kind=4, minor=0)]), "underway with the end of the spin rejected"
+    assert not replays_accepted([replay()], [spin], [dict(callout=1, car=5)]), "a name over a replay accepted"
     import driver_bios, render_race_speech as rs
     n0, r0 = driver_bios.pool_ranks(rs.POOL_NATION)[4]
     seed = 1812594824
@@ -897,6 +950,7 @@ def main():
         validate_broadcast(data, indices)
         print("where:", validate_where(data, indices))
         validate_topics(data, indices)
+        print(validate_replays(data, indices))
         print("variety:", validate_variety(data, indices))
         print("invariants: OK")
         print(broadcast_metrics(data, indices))

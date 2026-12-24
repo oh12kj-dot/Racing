@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import driver_bios  # noqa: E402
 import phase456_texts as p456  # noqa: E402
 import commentary_variety_texts as cv  # noqa: E402
+import commentary_variety2_texts as cv2  # noqa: E402
 
 RATE = 48000
 CAST, ANALYST, ENG, DRIVER, PIT = "cast", "analyst", "engineer", "driver", "pit_analyst"
@@ -359,8 +360,23 @@ VARIETY_CAST = [
 LIVELY += VARIETY_CAST  # every wording after the first becomes a variant below, as for the liveliness cues
 CUE_NAMES += [name for name, _ in VARIETY_CAST]
 CUES += [takes[0] for _, takes in VARIETY_CAST]
+# docs/commentary/design-contract-2.md, cues 161-168: the analyst over a replay of an incident, the word that opens a
+# replay and the one that hands back to the live picture.
+VARIETY2_CAST = [
+    ("CastReplaySpin", [_calm(en, ja) for en, ja in cv2.REPLAY_SPIN]),
+    ("CastReplaySpinOn", [_calm(en, ja) for en, ja in cv2.REPLAY_SPIN_ON]),
+    ("CastReplayContact", [_calm(en, ja) for en, ja in cv2.REPLAY_CONTACT]),
+    ("CastReplayContactOut", [_calm(en, ja) for en, ja in cv2.REPLAY_CONTACT_OUT]),
+    ("CastReplayOff", [_calm(en, ja) for en, ja in cv2.REPLAY_OFF]),
+    ("CastReplayOffOn", [_calm(en, ja) for en, ja in cv2.REPLAY_OFF_ON]),
+    ("CastReplayIntro", [_calm(en, ja) for en, ja in cv2.REPLAY_INTRO]),
+    ("CastReplayBack", [_calm(en, ja) for en, ja in cv2.REPLAY_BACK]),
+]
+LIVELY += VARIETY2_CAST
+CUE_NAMES += [name for name, _ in VARIETY2_CAST]
+CUES += [takes[0] for _, takes in VARIETY2_CAST]
 CALL_COUNT = len(CUES)
-assert CALL_COUNT == len(CUE_NAMES) == 161
+assert CALL_COUNT == len(CUE_NAMES) == 169
 BANNED = ("damage", "puncture", "contact", "crash", "collision", "safety car", "yellow", "flag", "mistake", "error",
           "engine", "gearbox", "failure", "penalty", "brake")
 # The one cue that may say the words: it is spoken only for a car the yellow-flag display shows stopped.

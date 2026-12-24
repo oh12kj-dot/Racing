@@ -24,6 +24,7 @@
 | `-SimAppBroadcastIntroCapture=` | 値 | RaceSpectatorGameMode.cpp | 導入画面の画像の出力先 |
 | `-SimAppBroadcastIntroReport=` | 値 | RaceSpectatorGameMode.cpp | 導入画面の記録の出力先 |
 | `-SimAppBroadcastReport=` | 値 | RaceSpectatorGameMode.cpp | 中継の内容の記録の出力先 |
+| `-SimAppCloudShadowKm=` | 値 | ClearSkyAppearance.h | 雲の影を計算する範囲の半径（km、37.5〜150、既定 37.5。150 で以前の広さ） |
 | `-SimAppCockpitMouseReport=` | 値 | RaceSpectatorGameMode.cpp | 運転席視点のマウス操作の記録の出力先 |
 | `-SimAppContactDamage` | スイッチ | RaceSpectatorGameMode.cpp | 接触による損傷あり |
 | `-SimAppDebugVenue` | スイッチ | TrackMesh.cpp | 会場の壁を検査用の色で描く |
@@ -100,6 +101,7 @@
 | `-SimAppNoHeardMemory` | スイッチ | RaceAudio.cpp | 前のレースで聞いた実況の文の記憶を使わない |
 | `-SimAppNoHud` | スイッチ | RaceSpectatorGameMode.cpp | 計時タワーと再生バーを出さない |
 | `-SimAppNoImpactFx` | スイッチ | RaceImpactFx.cpp | 接触の火花・ブレーキの赤熱を全部切る |
+| `-SimAppNoIncidentReplay` | スイッチ | RaceAudio.cpp, RaceSpectatorGameMode.cpp | スピン・接触・コースオフのリプレイと、リプレイの前後のひとことを使わない |
 | `-SimAppNoInstantReplay` | スイッチ | RaceSpectatorGameMode.cpp | 即時リプレイを切る |
 | `-SimAppNoLivery` | スイッチ | RaceSpectatorGameMode.cpp | 車体のデザインを貼らない |
 | `-SimAppNoMown` | スイッチ | VenueScene.cpp | 芝の刈り目を出さない |
@@ -112,6 +114,7 @@
 | `-SimAppNoRaceAudio` | スイッチ | RaceAudio.cpp | レース音を全部切る |
 | `-SimAppNoRadioStrategy` | スイッチ | RaceAudio.cpp | ピットインの無線の放送と、ドライバーが差を聞くやり取りを使わない |
 | `-SimAppNoRearView` | スイッチ | GT3RearView.cpp | 運転席のバックミラー映像を切る |
+| `-SimAppNoReplayHold` | スイッチ | RaceSpectatorGameMode.cpp | リプレイが実況の文の終わりを待たず、始まったあとも並走などで生中継に戻る（以前の動き） |
 | `-SimAppNoRidges` | スイッチ | SimAppOptions.h | 遠景の山並みを出さない |
 | `-SimAppNoRigSight` | スイッチ | RaceSpectatorGameMode.cpp | カメラ選びに見通しを使わない（旧い動き） |
 | `-SimAppNoRoadEdge` | スイッチ | TrackMesh.cpp | 路肩の作り込みを出さない |
