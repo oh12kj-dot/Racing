@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -43,9 +44,10 @@ Japanese=True
 
 
 def race(project, out, seed, laps, mode, extra, profile, wav):
-    folder = (out / f"{mode}-{laps}-{seed}").resolve()
+    # Not resolve(): with several starts at once it can return an extended-length path, and the engine then ignores the user folder.
+    folder = pathlib.Path(os.path.abspath(out / f"{mode}-{laps}-{seed}"))
     folder.mkdir(parents=True, exist_ok=True)
-    user = pathlib.Path(profile).resolve() if profile else folder / "user"
+    user = pathlib.Path(os.path.abspath(profile)) if profile else folder / "user"
     ini = user / "Saved/Config/WindowsEditor/GameUserSettings.ini"
     if not ini.is_file():
         ini.parent.mkdir(parents=True, exist_ok=True)
@@ -67,7 +69,8 @@ def race(project, out, seed, laps, mode, extra, profile, wav):
         code = "timeout"
     if wav and (folder / "mix.wav").is_file():
         heard(folder / "mix.wav")
-    return dict(run=folder.name, exit=code, wall_s=round(time.time() - began), trace=trace.is_file())
+    spoken = trace.is_file() and "\nvoice_cast cue=" in "\n" + trace.read_text(encoding="utf-8", errors="replace")
+    return dict(run=folder.name, exit=code, wall_s=round(time.time() - began), trace=spoken)
 
 
 def heard(path):
@@ -85,7 +88,7 @@ def run(a):
     extra = a.extra.split() if a.extra else []
     failed = False
     with concurrent.futures.ThreadPoolExecutor(1 if a.profile else a.jobs) as pool:
-        for done in pool.map(lambda j: race(pathlib.Path(a.project).resolve(), out, *j, extra, a.profile, a.wav), jobs):
+        for done in pool.map(lambda j: race(pathlib.Path(os.path.abspath(a.project)), out, *j, extra, a.profile, a.wav), jobs):
             print(json.dumps(done), flush=True)
             failed |= done["exit"] != 0 or not done["trace"]
     sys.exit(failed)

@@ -540,6 +540,17 @@ void FRaceAudio::SetWetness(float Value)
     }
     Wetness=Setting;
 }
+void FRaceAudio::ReplayCut(double LiveSeconds)
+{
+    const int64 Live=FMath::FloorToInt64(LiveSeconds*SimFrameHz+1.e-7);
+    if(!ReplayVoice.bActive && !bRecapShown) InsertSince=Live;
+    ResetSpeechAtReplay(Live);
+    // Discontinuity clears the speech once more, so the kept values go through it.
+    const FSpeechMemory Keep=SpeechMemory();
+    Discontinuity();
+    RestoreSpeechMemory(Keep);
+}
+
 void FRaceAudio::Discontinuity()
 {
     ++SeekCount; LastFrame=-1; bHaveListener=false;
@@ -619,7 +630,8 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
     const int64 I=FMath::Clamp<int64>(FMath::FloorToInt64(Tick+1.e-7),0,Rec.NumPublished()-1);
     // Real rewinds allow the old race fact again. Under-run pauses and
     // listener changes can reset the mixer without moving the replay back.
-    if(!ReplayVoice.bActive && I+SimFrameHz<LatestSpeechFrame)
+    const bool bReplayNow=ReplayVoice.bActive || bRecapShown;
+    if(!bReplayNow && I+SimFrameHz<LatestSpeechFrame)
     {
         if(!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty())
             VoiceTrace+=FString::Printf(TEXT("voice_history_reset tick=%lld latest=%lld reason=1\n"),I,LatestSpeechFrame);
@@ -628,7 +640,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
         VenuePA.ResetHistory();
         LatestSpeechFrame=I;
     }
-    else if(!ReplayVoice.bActive) LatestSpeechFrame=FMath::Max(LatestSpeechFrame,I);
+    else if(!bReplayNow) LatestSpeechFrame=FMath::Max(LatestSpeechFrame,I);
     const int64 J=FMath::Min(I+1,Rec.NumPublished()-1);
     const auto& A=Rec.Get(I); const auto& B=Rec.Get(J);
     const auto& P=Rec.Get(FMath::Max<int64>(0,I-2));
@@ -652,7 +664,6 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
         : Cabin>=0 ? (HasSubtitles() || (bRadioEnabled && GetVolume(ERaceAudioBus::Radio)>.001f) ? ESpeech::Radio : ESpeech::Off)
         : ((bBroadcast || ReplayVoice.bActive) && (HasSubtitles() || (bCommentaryEnabled && GetVolume(ERaceAudioBus::Commentary)>.001f)) ? ESpeech::Broadcast : ESpeech::Off);
     const int32 SpeechTarget=Mode==ESpeech::Radio ? Cabin : INDEX_NONE;
-    const bool bReplayNow=ReplayVoice.bActive;
     if(Speech!=Mode || SpeechCar!=SpeechTarget || I<LastFrame || I-LastFrame>48)
     {
         if(Speech!=Mode || SpeechCar!=SpeechTarget)
@@ -662,21 +673,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
         }
         // A replay starting or ending resets the mixer but is not a rewind of the race: what the broadcast has said
         // and when it said it carries over (docs/commentary-phase456.md 4.1).
-        const bool bReplayEdge=ReplayVoice.bActive!=bPrevReplay;
-        const int64 KeepFill=LastFillAt, KeepHot=LastHotAt, KeepIncident=LastIncidentAt, KeepPass=LastPassClassAt;
-        int64 KeepKind[static_cast<int32>(ECall::Count)], KeepSpoken[MaxCars], KeepBack[MaxCars];
-        if(bReplayEdge)
-        {
-            FMemory::Memcpy(KeepKind,LastKind,sizeof(KeepKind));
-            for(int32 C=0;C<MaxCars;++C) { KeepSpoken[C]=IncidentSpokenAt[C]; KeepBack[C]=BackAt[C]; }
-        }
-        ResetSpeech();
-        if(bReplayEdge)
-        {
-            LastFillAt=KeepFill; LastHotAt=KeepHot; LastIncidentAt=KeepIncident; LastPassClassAt=KeepPass;
-            FMemory::Memcpy(LastKind,KeepKind,sizeof(KeepKind));
-            for(int32 C=0;C<MaxCars;++C) { IncidentSpokenAt[C]=KeepSpoken[C]; BackAt[C]=KeepBack[C]; }
-        }
+        if(bReplayNow!=bPrevReplay) ResetSpeechAtReplay(I); else ResetSpeech();
         Speech=Mode; SpeechCar=SpeechTarget;
         // Do not attribute earlier frames or another car's cue to the new view.
     }
@@ -688,6 +685,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
     if(bGridPreview && !bGridPreviewPlayed && Mode==ESpeech::Broadcast && !HasOpeningDeck(RaceOpeningCue(RaceLaps)))
         bGridPreviewPlayed=PlaySpeech(Wetness>.5f ? Situational(ECall::CastGridPreviewWet) : ECall::CastGridPreview,3,I,INDEX_NONE);
     if(I<LastFrame || I-LastFrame>48) LastFrame=-1;
+    const bool bReplayEnded=bPrevReplay && !bReplayNow;
     bPrevReplay=bReplayNow;
     double Score[MaxCars]={};
     float BestDistance=2000.f;
@@ -940,11 +938,11 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
     if(bRunning && !CapturePath.IsEmpty() && I/30!=LastFrame/30)
         Trace+=FString::Printf(TEXT("acoustic tick=%lld room=%.3f barrier=%d cut=%d grid_rev=%d\n"),I,TargetRoom,bBehindWall,bAcousticCut,bGridRev);
     VenuePA.Configure(VoiceSeed,RaceLaps);
-    bVenuePAOneX=bRunning && FMath::IsNearlyEqual(Speed,1.) && !ReplayVoice.bActive; bVenuePACabin=Cabin>=0;
+    bVenuePAOneX=bRunning && FMath::IsNearlyEqual(Speed,1.) && !bReplayNow; bVenuePACabin=Cabin>=0;
     if(bRunning && !bMuted && LastFrame>=0 && !ReplayVoice.bActive) Dispatch(Rec,LastFrame,I,Finish,Cabin);
     // The venue PA only speaks at 1x and only about the newest second of frames, so a catch-up never backfills
     // old announcements; it waits while a commentary line covers the frame.
-    if(bRunning && LastFrame>=0 && !ReplayVoice.bActive)
+    if(bRunning && LastFrame>=0 && !bReplayNow)
         for(int64 F=FMath::Max<int64>(1,LastFrame+1);F<=I;++F)
             VenuePA.Dispatch(F,Rec.Get(F-1),Rec.Get(F),Finish,bVenuePAOneX && I-F<=SimFrameHz,CommentaryCovers(F));
     {
@@ -952,6 +950,8 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
         if(!PATrace.IsEmpty() && (!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty())) VoiceTrace+=PATrace;
     }
     LastFrame=bRunning ? I : -1;
+    // The leader finished during a replay (which the finish ends): the next frame starts at the line, not after it.
+    if(bRunning && bReplayEnded && Finish>InsertSince && I>=Finish && I-Finish<=SimFrameHz/2) LastFrame=Finish-1;
     auto* W=Stream.Get();
     if(W && bDidPlay) DeviceSamples+=FMath::Max(0,LastQueued-W->GetAvailableAudioByteCount())/OutputFrameBytes();
     int32 Frames=0;
@@ -2109,6 +2109,41 @@ void FRaceAudio::ResetSpeech()
     for(auto& T:StationarySince) T=-1;
 }
 
+FRaceAudio::FSpeechMemory FRaceAudio::SpeechMemory() const
+{
+    FSpeechMemory M;
+    FMemory::Memcpy(M.Kind,LastKind,sizeof(M.Kind));
+    FMemory::Memcpy(M.Spoken,IncidentSpokenAt,sizeof(M.Spoken)); FMemory::Memcpy(M.Back,BackAt,sizeof(M.Back));
+    FMemory::Memcpy(M.Position,SpokenPosition,sizeof(M.Position)); FMemory::Memcpy(M.LapsSaid,InsertLapsSaid,sizeof(M.LapsSaid));
+    M.Call=LastCall; M.Pass=LastPassClassAt; M.Ended=ClipEndedAt; M.Insert=LastInsertAt;
+    M.bFinish=bFinishHeard; M.Stage=WrapStage; M.Winner=WrapWinner; M.Second=WrapSecond; M.Third=WrapThird;
+    M.FinishAt=FinishTick; M.SecondAt=SecondTick; M.ThirdAt=ThirdTick;
+    return M;
+}
+
+void FRaceAudio::RestoreSpeechMemory(const FSpeechMemory& M)
+{
+    FMemory::Memcpy(LastKind,M.Kind,sizeof(M.Kind));
+    FMemory::Memcpy(IncidentSpokenAt,M.Spoken,sizeof(M.Spoken)); FMemory::Memcpy(BackAt,M.Back,sizeof(M.Back));
+    FMemory::Memcpy(SpokenPosition,M.Position,sizeof(M.Position)); FMemory::Memcpy(InsertLapsSaid,M.LapsSaid,sizeof(M.LapsSaid));
+    LastCall=M.Call; LastPassClassAt=M.Pass; ClipEndedAt=M.Ended; LastInsertAt=M.Insert;
+    bFinishHeard=M.bFinish; WrapStage=M.Stage; WrapWinner=M.Winner; WrapSecond=M.Second; WrapThird=M.Third;
+    FinishTick=M.FinishAt; SecondTick=M.SecondAt; ThirdTick=M.ThirdAt;
+}
+
+void FRaceAudio::ResetSpeechAtReplay(int64 Live)
+{
+    FSpeechMemory Keep=SpeechMemory();
+    // A line cut here ends here. A replay line ran on the clock of its older pictures, so it counts as ending now.
+    if(Speech==ESpeech::Broadcast)
+    {
+        if(ReplayVoice.bActive) { if(ReplayVoice.bPlayed) Keep.Ended=Live; }
+        else if(ClipEndFrame>=0) Keep.Ended=FMath::Max(Keep.Ended,FMath::Min(ClipEndFrame,Live));
+    }
+    ResetSpeech();
+    RestoreSpeechMemory(Keep);
+}
+
 bool FRaceAudio::RadioCalm(int64 Frame) const
 {
     // A clearance that could not be said within its three-second window is stale, not pending.
@@ -2245,7 +2280,7 @@ void FRaceAudio::ResetBroadcastHistory()
     PendingFastest=INDEX_NONE; PendingFastestAt=-1;
     LastMinorAt=LastRecapAt=LastLeadingByAt=-36000; LapsSaid=0; QuietFills=0; bBigMoverSaid=false;
     for(auto& T:BroadcastLastName) T=-600*SimFrameHz;
-    bLastCallNamed=false;
+    bLastCallNamed=false; CallsSaid=CallsNamed=0;
     for(auto& T:BroadcastLastFull) T=-600*SimFrameHz;
     ContactSaid.Reset(); YellowSaid=BackgroundSaid=0; BackgroundCount=AskBattleCount=0;
     BioSaid=0; BioCount=0; LastBioAt=LastWhoAt=-36000; BioNoteUsed=0; bLastWhoBio=false; WhoSaidAt.Init(-36000,MaxCars);
@@ -2474,7 +2509,9 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
         // Lines that describe the pair on screen do not open with a name right after a line that did.
         const bool bPairLine=PendingParts.bNameInTurn || (bTopicScore && (Kind==ECall::CastPackBattle ||
             Kind==ECall::CastLeadPressure || Kind==ECall::CastClosing || Kind==ECall::CastLeadClear));
-        if(!PendingParts.bNoCallout && !(bPairLine && bTopicScore && bLastCallNamed) && CallNum && CallSur && !CallNum->PCM.IsEmpty() && !CallSur->PCM.IsEmpty() &&
+        // Named events alone can carry a race over half; then the lines that work without a name give way.
+        const bool bManyNames=CallsSaid>=8 && CallsNamed*100>=CallsSaid*45;
+        if(!PendingParts.bNoCallout && !(bPairLine && bTopicScore && (bLastCallNamed || bManyNames)) && CallNum && CallSur && !CallNum->PCM.IsEmpty() && !CallSur->PCM.IsEmpty() &&
             Frame-BroadcastLastName[Car]>=(PendingParts.bForceCallout ? (IsUrgentClass(Kind) || !bTopicScore ? 25 : 45) : 75)*SimFrameHz)
         {
             // Broadcasters say the name, not "Car seven": the surname alone, never the number (it stays in the
@@ -2638,7 +2675,7 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
     if(bCast) { CastPrevEnd=ClipEndFrame; CastFrom=Frame; ClipEndFrame=Frame+(Play->PCM.Num()+Rate/SimFrameHz-1)/(Rate/SimFrameHz); ClipPriority=Priority; }
     LastCall=LastKind[Next]=Frame;
     bYieldable=PendingParts.bYield;
-    if(bCast) bLastCallNamed=bCallout || Named!=0;
+    if(bCast) { bLastCallNamed=bCallout || Named!=0; ++CallsSaid; CallsNamed+=bLastCallNamed; }
     if(BioLine) BroadcastLastName[Car]=Frame;   // the story names the driver: no callout for a while
     Speaking=FSpeakingSubject();
     if(bCast)
@@ -3217,6 +3254,7 @@ void FRaceAudio::DispatchQuiet(int64 Frame,const FSimFrame& B,int32 Lead,int32 S
 void FRaceAudio::SetReplay(const FBroadcastReplay::FClip* Shown,double LiveSeconds,bool bRecap)
 {
     const bool bOn=Shown && !bRecap;
+    bRecapShown=Shown && bRecap;
     if(!bOn)
     {
         if(ReplayVoice.bActive && (!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty()))

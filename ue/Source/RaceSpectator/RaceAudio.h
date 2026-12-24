@@ -68,6 +68,8 @@ public:
         const FTransform& Listener,int32 CabinCar,int64 FinishFrame,bool bBroadcast,uint32 RaceLaps,TConstArrayView<SimPassEvent> Passes,bool bGridPreview=false);
     void SetWetness(float Value); // selected environmental rain, 0..1; never modifies physics.
     void Discontinuity();
+    // A replay or the finish review starts or ends: the sound stops, but what was said, and when, is kept.
+    void ReplayCut(double LiveSeconds);
     void LoadSettings();
     void SaveSettings() const;
     static constexpr float MaxUserVolume=2.f;
@@ -197,6 +199,7 @@ private:
     uint8 ResolvedMask(int32 Cue,uint8 Requested) const;
     FString VoiceCastReport() const;
     void ResetSpeech();
+    void ResetSpeechAtReplay(int64 Live);
     void ResetBroadcastHistory();
     bool PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int32 RepeatSec=0,int32 Car2=INDEX_NONE);
     // Every wording of these cues may point at a second car, so both must be on air.
@@ -314,7 +317,8 @@ private:
         int32 Cue=-1, Frames=0, LastDrop=0; double LastPicture=0.;
     } ReplayVoice;
     void DispatchReplay(const FSimRecording& Rec,int64 I,double PictureSeconds);
-    bool bPrevReplay=false;
+    bool bPrevReplay=false, bRecapShown=false;     // the finish review is on air: older pictures, no speech
+    int64 InsertSince=-1;                          // live frame at which the replay or review now on air began
     bool DispatchTopics(int64 Frame,const FSimFrame& B,int32 Lead,uint32 LapNow,bool bNoNameOnly=false);
     int32 CornerOfS(double S,int32& Part) const;
     bool bAoyama() const { return Geometry && Corners.Num()==7 && Geometry->Length>3500. && Geometry->Length<4200.; }
@@ -460,6 +464,7 @@ private:
     // A topic that may be left out is left out when all its sentences were said in the last five minutes.
     static constexpr int64 SentenceRest=300*SimFrameHz;
     bool bFreshOnly=false, bLastCallNamed=false;
+    int32 CallsSaid=0, CallsNamed=0;                // broadcast lines of this race, and those with a name
     bool SentenceRested(int32 Cue,int32 Wording,int64 Frame) const { return Frame-Variety->WordingAt[Cue][Wording]>=SentenceRest; }
     bool HasRestedSentence(int32 Crew,int32 Cue,uint8 Mask,int64 Frame) const;
     bool DispatchScored(int64 Frame,const FSimFrame& B,int32 Lead,int32 Second,uint32 LapNow,uint32 RaceLaps,bool bWet,bool bNoNameOnly);
@@ -526,6 +531,18 @@ private:
     int32 LapsSaid=0, QuietFills=0, WrapStage=0, WrapWinner=INDEX_NONE, WrapSecond=INDEX_NONE, WrapThird=INDEX_NONE;
     bool bFinishHeard=false, bBigMoverSaid=false;
     uint64 FinishTick=0, SecondTick=0;
+    // What the broadcast has said and when: kept when a replay or the finish review starts or ends.
+    struct FSpeechMemory
+    {
+        int64 Kind[static_cast<int32>(ECall::Count)], Spoken[MaxCars], Back[MaxCars];
+        uint8 Position[MaxCars], LapsSaid[MaxCars];
+        int64 Call, Pass, Ended, Insert, ThirdAt;
+        uint64 FinishAt, SecondAt;
+        int32 Stage, Winner, Second, Third;
+        bool bFinish;
+    };
+    FSpeechMemory SpeechMemory() const;
+    void RestoreSpeechMemory(const FSpeechMemory& M);
     bool HasCastSlots() const;
     // Seconds between the two cars at the line on the last lap both have completed, or -1.
     double GapFact(int32 Ahead,int32 Behind,uint64 Now) const;
