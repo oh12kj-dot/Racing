@@ -65,7 +65,7 @@
 - 場内アナウンスの不具合（5周でスタート・残り周回・ファイナルラップが出ない）は、下の「その2」で直した（2026-12-24 に配布版へ反映済み）。スポンサー名は KJ の確認待ち。
 - ビルド条件: 音声バンクは `build/venue-pa`（`render_venue_pa.py` で生成、git 管理外）。`build/release-trunk/build/venue-pa` にも置いた。無いと旧 2 文の PA になる。
 - **その2（ブランチ `venue-liveliness-3-20261223`、契約 [docs/venue/design-contract-2.md](docs/venue/design-contract-2.md)、KJ 承認済み）**: 全3段を実装・確認済み（木の揺れ、雲、地面のむら、奥の林と建物、順位の画面4基、場内アナウンス、レース前25秒）。結果は [docs/venue/notes.md](docs/venue/notes.md) の「その2」。性能は項目ごとに上限 0.5 ms 内だが、測定のぶれ（GPU 約1 ms）より小さい差での判定。**2026-12-24 に KJ の了承を得て master と配布版（`2497b5d9`）へ反映済み。push なし。**
-- **場内アナウンスの音量（2026-12-24、ブランチ `venue-pa-loudness-20261224`）**: 小さすぎて聞こえなかったので、KJ の決定で大きくし、鳴っている間は周りの音を下げた（`-SimAppNoVenuePALift` で元の音量）。結果は notes.md の末尾。master・配布版には未反映で、KJ が聞いて「反映して」と言うのを待つ。
+- **場内アナウンスの音量（2026-12-24、ブランチ `venue-pa-loudness-20261224`）**: 小さすぎて聞こえなかったので、KJ の決定で大きくし、鳴っている間は周りの音を下げた（`-SimAppNoVenuePALift` で元の音量）。結果は notes.md の末尾。2026-12-24 に KJ の指示（「反映して」）で master に統合。配布版へは軽量化・実況とまとめて反映する（入ったかは `dist/RaceSpectator/SOURCE_COMMIT.txt` で確認）。GitHub への push は KJ の了承待ち。
 - 次: KJ の判断待ち — (1) 実況ありだと画面の速さでアナウンスの時刻が最大 3.1 秒ずれる件を受け入れるか、(2) 新しい音量の聞き比べ、(3) スポンサー名。master への統合は実況（PR #76）のセッションが担当。配布用パッケージは車体素材の新しい `build/release-trunk` で作る。
 
 ## 市販車の電子速度リミッター追加（2026-12-20、ブランチ `oh12kj-dot/audit-production-car-specs`）
