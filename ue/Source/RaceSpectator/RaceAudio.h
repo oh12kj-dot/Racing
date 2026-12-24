@@ -664,7 +664,7 @@ private:
     bool bVenuePAOneX=false, bVenuePACabin=false;
     // The PA stays audible over the cars (-SimAppNoVenuePALift: its plain level): the speech-band level of the rest
     // of the sound, how far that is turned down now, and the PA gain now.
-    bool bVenuePALift=true;
+    bool bVenuePALift=true, bReplayHoldPA=true;
     float PABandLow=0.f, PABandHigh=0.f, PABandPower=0.f, PABed=1.f, PAGain=0.f;
     FVoice Voice[MaxCars];
     uint32 Random=0x1c0773bdu;

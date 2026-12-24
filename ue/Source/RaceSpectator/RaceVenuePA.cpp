@@ -161,7 +161,9 @@ void FRaceVenuePA::ResetHistory()
 
 void FRaceVenuePA::StopSpeaking()
 {
+    if (Speaking()) { Trace += FString::Printf(TEXT("venue_pa_cut said=%lld piece=%d of=%d\n"), Queue[0].Frame, Piece, Queue[0].Parts.Num()); }
     Queue.Reset();
+    SoundEnd = -1;
     Piece = Sample = 0;
     ChimeSeconds = GapSeconds = 0.f;
 }
@@ -238,6 +240,7 @@ bool FRaceVenuePA::Say(ECue Cue, int64 Frame, int32 Car, int32 Number, bool bLat
     UsedMask[C] |= 1u << Wording;
     LastCueFrame[C] = Frame;
     QuietFrom = Frame + int64((Seconds + 1.0) * SimFrameHz);
+    SoundEnd = Frame + int64(Seconds * SimFrameHz);
     ++Spoken;
     Trace += FString::Printf(TEXT("venue_pa tick=%lld cue=%s wording=%d car=%d number=%d late=%d seconds=%.2f clips=%d en=\"%s\" ja=\"%s\"\n"),
         Frame, CueKeys[C], Wording, Car == INDEX_NONE ? 0 : Car + 1, Number, bLate ? 1 : 0, Seconds, Out.Parts.Num(), *Out.En, *Out.Ja);
@@ -471,5 +474,14 @@ bool FRaceVenuePA::RunSelfTest()
         // Exhausted: the next pick starts a new round.
         bOk &= PickWording(5, 7, 1, Used, Count) >= 0;
     }
+    // A replay waits for the end of a sentence, a little longer for a late mixer, and not at all once it is stopped.
+    FRaceVenuePA Hold;
+    bOk &= !Hold.HoldsReplay(1000);
+    Hold.SoundEnd = 1000;
+    bOk &= Hold.HoldsReplay(999) && !Hold.HoldsReplay(1000 + SimFrameHz);
+    Hold.Queue.Add(FSentence());
+    bOk &= Hold.HoldsReplay(1000 + SimFrameHz) && !Hold.HoldsReplay(1000 + 3 * SimFrameHz);
+    Hold.StopSpeaking();
+    bOk &= !Hold.HoldsReplay(999);
     return bOk;
 }

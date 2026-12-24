@@ -118,6 +118,7 @@
 | `-SimAppNoRadioStrategy` | スイッチ | RaceAudio.cpp | ピットインの無線の放送と、ドライバーが差を聞くやり取りを使わない |
 | `-SimAppNoRearView` | スイッチ | GT3RearView.cpp | 運転席のバックミラー映像を切る |
 | `-SimAppNoReplayHold` | スイッチ | RaceSpectatorGameMode.cpp | リプレイが実況の文の終わりを待たず、始まったあとも並走などで生中継に戻る（以前の動き） |
+| `-SimAppNoReplayHoldPA` | スイッチ | RaceAudio.cpp | リプレイが場内放送の文の終わりを待たない（2026-12-24 より前の動き） |
 | `-SimAppNoRidges` | スイッチ | SimAppOptions.h | 遠景の山並みを出さない |
 | `-SimAppNoRigSight` | スイッチ | RaceSpectatorGameMode.cpp | カメラ選びに見通しを使わない（旧い動き） |
 | `-SimAppNoRoadEdge` | スイッチ | TrackMesh.cpp | 路肩の作り込みを出さない |
