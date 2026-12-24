@@ -59,8 +59,11 @@ from gt3_coachwork import DESIGNS, Coachwork  # noqa: E402
 from gt3_measured import BODIES, MeasuredCoachwork  # noqa: E402
 import gt3_crest  # noqa: E402
 import gt3_flare  # noqa: E402
+import gt3_mesa  # noqa: E402
 
-MEASURED_PARTS = {"crest": gt3_crest, "flare": gt3_flare}
+# Real wheelbase (m) of the measured cars whose presentation spec is normalised to 2.75 m.
+MEASURED_WHEELBASE = {"mesa": 2.719}
+MEASURED_PARTS = {"crest": gt3_crest, "flare": gt3_flare, "mesa": gt3_mesa}
 
 # ---------------------------------------------------------------------------
 # Argument parsing (everything after "--"; Blender consumes the rest itself)
@@ -1517,10 +1520,12 @@ def build_grid_body(spec, variant):
         for i in poly.vertices:
             co=body.data.vertices[i].co
             n=normal_sum.get(tuple(round(v*2500.) for v in co))
-            if poly.material_index in (0,1) and poly.use_smooth:
+            if poly.material_index in ((0,1,3) if exterior=="mesa" else (0,1)) and poly.use_smooth:
                 if i not in original_at:
                     original_at[i]=previous_skin_normal(co)
                 prev=original_at[i]
+                if exterior=="mesa" and -2.18<co.x<-1.79 and abs(co.y)<.225 and shell_before_ports.find_nearest(co,.0015)[0] is None:
+                    prev=None  # the fairing on the deck stands clear of the skin below it
                 if prev is not None and prev.dot(poly.normal)>.54:
                     n=prev
                 if exterior=="ridge":
@@ -1535,6 +1540,10 @@ def build_grid_body(spec, variant):
                         near=previous_skin_normal(co,.004)
                         if near is not None and near.dot(poly.normal)>.90:
                             n=near
+            if exterior=="mesa" and n is not None and abs(co.y)<.003 and poly.use_smooth:
+                n=Vector((n.x,0.,n.z))  # the car is symmetric: no sideways tilt on its centre line
+            if exterior=="mesa" and n is not None and .60<co.x<1.25 and abs(co.y)<.20 and co.z>.80 and n.normalized().dot(poly.normal)<.99:
+                n=poly.normal.copy()  # flat end of the bonnet; slivers along the cowl cut tilt the average
             # Keep intentionally sharp folds if an adjacent panel faces
             # far enough away. No shading transfer into the duct interior.
             custom.append(n.normalized() if n is not None and poly.use_smooth
@@ -2495,7 +2504,7 @@ def assemble_details(parts, exterior):
     set_surface(get_or_create_material("M_GT3CoolerCore",(.145,.170,.188,1)),.78,metallic=.16)
     set_surface(get_or_create_material("M_GT3CoolerFins",(.195,.218,.232,1)),.62,metallic=.21)
     set_surface(get_or_create_material("M_GT3Louver",(.049,.055,.061,1)),.58,metallic=.19)
-    if exterior in ("ridge", "crest"):
+    if exterior in ("ridge", "crest", "mesa"):
         # Black mesh and bare carbon fill the grilles and the lower ducts.
         for name, shade in (("M_GT3CoolerFins",.026),("M_GT3CoolerCore",.016),("M_GridVane",.030 if exterior == "ridge" else .20)):
             get_or_create_material(name,(shade,)*3+(1.,)).node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (shade,shade*1.05,shade*1.15,1.)
@@ -3230,7 +3239,21 @@ def main():
         variant = args["variant"]
         if variant is not None and variant not in GRID_VARIANTS:
             raise SpecError(f"unknown grid variant: {variant}")
+        stretch = spec["dimensions"]["wheelbase"]/MEASURED_WHEELBASE.get(variant, spec["dimensions"]["wheelbase"])
+        for key in ("wheelbase", "front_overhang", "rear_overhang", "length"):
+            spec["dimensions"][key] /= stretch
         objects = build_vehicle(spec, warnings, variant)
+        if abs(stretch-1.) > 1.e-6:
+            # Built at its real size, then stretched along X; round wheels only move with their axle.
+            hub = .5*spec["dimensions"]["wheelbase"]
+            for obj in [o for o in bpy.context.scene.objects if o.type == "MESH"]:
+                wheel = obj.name.endswith(("_fl", "_fr", "_rl", "_rr"))
+                shift = math.copysign(hub*(stretch-1.), sum(v.co.x for v in obj.data.vertices)) if wheel else 0.
+                for v in obj.data.vertices:
+                    v.co.x = v.co.x+shift if wheel else v.co.x*stretch
+                obj.data.update()
+            for key in ("wheelbase", "front_overhang", "rear_overhang", "length"):
+                spec["dimensions"][key] *= stretch
 
         for obj in bpy.context.scene.objects:
             obj.select_set(True)

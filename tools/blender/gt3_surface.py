@@ -8,7 +8,7 @@ LATCHES = {
     "crest": (1.825, .500, .063, .056, .15),
     "flare": (2.126, .305, .044, .062,  .00),
     "ridge": (2.045, .463, .064, .033,  .15),
-    "mesa":  (2.047, .441, .064, .030,  .17),
+    "mesa":  (2.082, .433, .058, .026,  .17),
     "ion":   (1.954, .409, .046, .029, -.30),
 }
 
@@ -29,8 +29,8 @@ def fasteners(mesh, family, uncut_body, vector):
                 v = dz * math.copysign(abs(v)**exponent, v)
                 x = xc + cosine*u - side*sine*v
                 z = side*lateral + side*sine*u + cosine*v
-                # gt3_crest halves the bonnet's quads alike on both sides, after the left one
-                q = uncut_body.ray_cast(vector((x, abs(z) if family == "crest" else -z, 1.65)), down)[0]
+                # gt3_crest and gt3_mesa halve the bonnet's quads alike on both sides, after the left one
+                q = uncut_body.ray_cast(vector((x, abs(z) if family in ("crest", "mesa") else -z, 1.65)), down)[0]
                 if q is None:
                     raise ValueError((family, "unsupported bonnet catch", x, z))
                 ids.append(mesh.add_vertex((x, q.z + rise, z)))
