@@ -1,7 +1,7 @@
 """List every -SimApp* option the spectator app reads, as docs/simapp-options.md.
 
     py -I tools/list_simapp_options.py            write the table
-    py -I tools/list_simapp_options.py --check    exit 1 if the table is out of date
+    py -I tools/list_simapp_options.py --check    exit 1 if the table is out of date or a description is missing (CI)
 
 The names, kinds and files come from the source. The description column is written by hand in
 the table itself: a rerun keeps it, and prints the options that still have none.
@@ -55,8 +55,15 @@ def main():
         for name, files in sorted(found.items(), key=lambda item: item[0].lower()))
     if args.check:
         same = TABLE.exists() and TABLE.read_text(encoding="utf-8") == text
-        print(f"{TABLE.relative_to(ROOT)}: {'up to date' if same else 'out of date'}")
-        return 0 if same else 1
+        missing = sorted(name for name in found if not known.get(name))
+        print(f"{TABLE.relative_to(ROOT).as_posix()}: {'up to date' if same else 'out of date'}, "
+              f"{len(found)} options, {len(missing)} without a description")
+        for name in missing:
+            print("  no description: -" + name)
+        if not same or missing:
+            print("run tools/list_simapp_options.py, then fill in the empty descriptions in the table")
+            return 1
+        return 0
     TABLE.write_text(text, encoding="utf-8", newline="\n")
     missing = [name for name in found if not known.get(name)]
     gone = sorted(set(known) - set(found))

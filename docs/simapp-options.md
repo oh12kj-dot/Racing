@@ -32,6 +32,7 @@
 | `-SimAppDriveLog` | スイッチ | RaceSpectatorGameMode.cpp | 試乗の状態をログに出す |
 | `-SimAppEmblemProfile` | スイッチ | RoadEmblems.h | 前後の車体面の断面（エンブレムを付ける位置の検査用）をログに出す |
 | `-SimAppEnableBroadcastIntro` | スイッチ | RaceSpectatorGameMode.cpp | 自動実行でも中継の導入画面を出す |
+| `-SimAppEnableGridShow` | スイッチ | RaceSpectatorGameModeGrid.cpp | 検査や撮影の起動でも、レース前の場面を出す（ふだんは開始メニューから選んだレースだけ） |
 | `-SimAppEnableInstantReplay` | スイッチ | RaceSpectatorGameMode.cpp | 自動実行でも即時リプレイを使う |
 | `-SimAppExportFacilityObj` | スイッチ | VenueFacilities.cpp | 施設のメッシュを OBJ に書き出す |
 | `-SimAppExposureBias=` | 値 | RaceSpectatorGameMode.cpp | 露出の補正[EV]（-8〜8、既定 -0.5） |
@@ -66,7 +67,7 @@
 | `-SimAppInstantReplayTest` | スイッチ | RaceSpectatorGameMode.cpp | 即時リプレイの自己試験をして終わる |
 | `-SimAppLandscapeReport=` | 値 | VenueLandscape.inl | 地形の記録の出力先 |
 | `-SimAppLaps=` | 値 | RaceSpectatorGameMode.cpp | 周回数（1〜50、既定 5）。メニューを出さずに始める |
-| `-SimAppLegacyClearSky` | スイッチ | ClearSkyAppearance.h | 晴れの空の調整を使わない（旧い空） |
+| `-SimAppLegacyClearSky` | スイッチ | ClearSkyAppearance.h, VenueMotion.h | 晴れの空の調整を使わない（旧い空） |
 | `-SimAppLightRain` | スイッチ | RaceSpectatorGameMode.cpp | 小雨 |
 | `-SimAppLiveCameraReport=` | 値 | RaceSpectatorGameMode.cpp | ライブカメラの記録の出力先 |
 | `-SimAppLiveCameraTest` | スイッチ | RaceSpectatorGameMode.cpp | ライブカメラの自己試験をして終わる |
@@ -75,9 +76,11 @@
 | `-SimAppModelReport=` | 値 | RaceSpectatorGameMode.cpp | 車のモデルの記録の出力先 |
 | `-SimAppNoAoyamaStructure` | スイッチ | TrackMesh.cpp | 青山の構造物の材質を使わない |
 | `-SimAppNoAoyamaSurface` | スイッチ | TrackMesh.cpp | 青山の路面の材質を使わない |
+| `-SimAppNoBackdropWoods` | スイッチ | VenueBackdropBuildings.inl, VenueBackdropWoods.inl | 奥の林と建物を出さない |
 | `-SimAppNoBackgroundFill` | スイッチ | VenueFacilities.cpp | 背景を埋める物を出さない |
 | `-SimAppNoBarAutoHide` | スイッチ | RaceSpectatorGameMode.cpp | 操作バーを隠さない（BarAutoHide より優先） |
 | `-SimAppNoBrakeGlow` | スイッチ | RaceImpactFx.cpp | ブレーキの赤熱を切る |
+| `-SimAppNoCloudDrift` | スイッチ | VenueMotion.h | 雲の流れを止める |
 | `-SimAppNoCrowdReaction` | スイッチ | VenueCrowdAnimation.cpp | 観客の反応を切る |
 | `-SimAppNoCrowdSplit` | スイッチ | VenueFacilities.cpp | スタンドと土手の観客を区画に分けず1つにまとめる |
 | `-SimAppNoCrowdThrottle` | スイッチ | VenueCrowdAnimation.h | 観客の姿勢を 20 Hz 刻みではなく毎フレーム更新する |
@@ -85,6 +88,8 @@
 | `-SimAppNoDust` | スイッチ | RaceDust.cpp | 土煙・タイヤスモークを切る |
 | `-SimAppNoEmblems` | スイッチ | RoadCarGrid.cpp | Road の車のエンブレムを付けない |
 | `-SimAppNoFastRail` | スイッチ | TrackMesh.cpp | 高速区間のガードレールを旧い単純な形で描く |
+| `-SimAppNoGridShow` | スイッチ | RaceSpectatorGameModeGrid.cpp | レース前の約25秒の場面を出さない |
+| `-SimAppNoGroundVariation` | スイッチ | VenueGround.h | 芝と砂利のむらを消し、元の均一な材質にする |
 | `-SimAppNoGT3Afterfire` | スイッチ | GT3Effects.cpp | GT3 の排気の炎を切る |
 | `-SimAppNoGT3Cockpit` | スイッチ | GT3Cockpit.cpp | GT3 の運転席を作らない |
 | `-SimAppNoGT3Effects` | スイッチ | GT3Effects.cpp | GT3 の車の効果を全部切る（熱、排気の炎、尾灯、車体の汚れ、タイヤの跡） |
@@ -114,10 +119,12 @@
 | `-SimAppNoTireSpray` | スイッチ | RaceWetVisuals.cpp | タイヤの水しぶきを切る |
 | `-SimAppNoTracksideCrowd` | スイッチ | VenueFacilities.cpp | コース脇の観客を出さない |
 | `-SimAppNoTracksideFurniture` | スイッチ | SimAppOptions.h | コース脇の設備（旗ポストなど）を出さない |
+| `-SimAppNoTreeSway` | スイッチ | VenueMotion.h | 木の揺れを止める |
 | `-SimAppNoVenueFlags` | スイッチ | VenueFacilities.cpp | 会場の旗を出さない |
 | `-SimAppNoVenuePA` | スイッチ | RaceVenuePA.cpp | 場内放送を切る |
 | `-SimAppNoVenuePolish` | スイッチ | RaceSpectatorGameMode.cpp | 会場の細かい作り込みを省く |
 | `-SimAppNoVenueScenery` | スイッチ | RaceSpectatorGameMode.cpp | 会場の景色だけを作らない（壁と路面は残る） |
+| `-SimAppNoVenueScreens` | スイッチ | VenueScreens.cpp | 会場の順位画面4基を出さない |
 | `-SimAppNoVenueSight` | スイッチ | RaceSpectatorGameMode.cpp | 会場の物による見通しの遮りをカメラ選びに使わない |
 | `-SimAppNoVenueWalls` | スイッチ | RaceSpectatorGameMode.cpp | 会場（壁・退避路・景色・開始メニュー）を無しにする |
 | `-SimAppNoWallArt` | スイッチ | TrackMesh.cpp | 壁の装飾を出さない |
@@ -164,6 +171,8 @@
 | `-SimAppTimingReport=` | 値 | RaceSpectatorGameMode.cpp | フレーム時間の記録の出力先 |
 | `-SimAppVenuePATest` | スイッチ | RaceVenuePA.cpp | 場内放送の自己試験 |
 | `-SimAppVenueProbe=` | 値 | RaceSpectatorGameMode.cpp | 会場を作る段階ごとの進み具合の出力先 |
+| `-SimAppVenueScreenBrightness=` | 値 | VenueScreens.cpp | 会場の順位画面の明るさ（既定 3） |
+| `-SimAppVenueScreenTrace=` | 値 | RaceSpectatorGameMode.cpp, VenueScreens.cpp | 会場の順位画面に描いた内容の記録（CSV）の出力先。`tools/check_venue_screens.py` で照合する |
 | `-SimAppVenueSightTest` | スイッチ | RaceSpectatorGameMode.cpp | 会場の見通しの自己試験をして終わる |
 | `-SimAppVoiceCastReport=` | 値 | RaceAudio.cpp | 実況・無線の再生記録の出力先 |
 | `-SimAppWallArtReport=` | 値 | TrackMesh.cpp | 壁の装飾の記録の出力先 |
