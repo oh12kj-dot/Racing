@@ -108,6 +108,25 @@ void ARaceSpectatorGameMode::OpenRacePicture()
     MarkReplayCameraCut();
 }
 
+int32 ARaceSpectatorGameMode::GridShownCar(double& Since, double& Left) const
+{
+    Since = Left = 0.0;
+    if (GridShow >= -OpeningSeconds || !Recording) { return INDEX_NONE; }
+    double In = GridShow + GridShowLength();
+    for (const FGridShot& Shot : GridShots)
+    {
+        if (In < Shot.Seconds)
+        {
+            const FSimFrame& Grid = Recording->Get(0);
+            if (!Shot.bPoleCar || Grid.ClassCount == 0) { return INDEX_NONE; }
+            Since = In; Left = Shot.Seconds - In;
+            return int32(Grid.Classification[0]);
+        }
+        In -= Shot.Seconds;
+    }
+    return INDEX_NONE;
+}
+
 void ARaceSpectatorGameMode::UpdateGridCamera()
 {
     if (GridShow >= -OpeningSeconds)
