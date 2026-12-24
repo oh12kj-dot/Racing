@@ -17,10 +17,10 @@
 - Shipping 版の実時間3レース（標準 seed、seed 826 を2本）: 検査に合格、リプレイに切られた実況 0。seed 826 は画面との一致が 0.82・0.84 で、標準8本で決めた基準 0.90 を下回る。固定の刻みでは 0.92。外れの多くは接触の文の既知の問題。
 - 第1段（契約は `docs/commentary/design-contract-2.md`、KJ 了承済み）: スピン・接触・コースオフのリプレイ（1レース3本まで、`-SimAppNoIncidentReplay` で無効）と、リプレイが実況を切る不具合の修正（話し終えてから始める、始まったら新しい事故・首位の交代・ゴールでだけ切る、`-SimAppNoReplayHold` で元どおり）。放送8本で、文を切ったリプレイは 22 → 0、解説まで流れた追い抜きのリプレイは 25/27。新しい解説 29 文（cue 161〜168）の音声は未作成で、今は無言。第3段のあとにまとめて作る。
 - 未解決: 雨の5周は 8 本中 4 本で話す時間が 0.32〜0.34（晴れの基準は 0.35 以上。3本は修正前から）。
-- 第2段（I・H、cue 169〜179、文36、音声は未作成で候補に入らない）: 2台の比較（コーナー、一番長い直線、ブレーキの奥さ、`-SimAppNoCornerCompare`）と、作戦の説明（ピットの結果、タイヤの新しさ、ペース、`-SimAppNoStrategyTalk`）。計算は `CornerCompare.h`、単体テストは `tools/commentary_tests/test_corner_compare.cpp`。今の音声では実況が第1段と全行一致。計測は、長さの近い仮の音を入れた SimAssets（`target/commentary/placeholder.py`）で行い、言った内容は DLL から取り出した記録と照合する（`target/commentary/dump.py`、`verify.py`、git 管理外）。
+- 第2段（I・H、cue 169〜179、文36、音声は作成済み、ペースの文を除く）: 2台の比較（コーナー、一番長い直線、ブレーキの奥さ、`-SimAppNoCornerCompare`）と、作戦の説明（ピットの結果、タイヤの新しさ、ペース、`-SimAppNoStrategyTalk`）。計算は `CornerCompare.h`、単体テストは `tools/commentary_tests/test_corner_compare.cpp`。今の音声では実況が第1段と全行一致。計測は、長さの近い仮の音を入れた SimAssets（`target/commentary/placeholder.py`）で行い、言った内容は DLL から取り出した記録と照合する（`target/commentary/dump.py`、`verify.py`、git 管理外）。
 - 第2段の注意: `Pedals.brake` の 0.2 超えを踏み始めにすると、アクセルを踏んだままの一瞬の操作を拾って逆のことを言う。`pace_mode` は調べた8周4本で一度も変わらず、ペースの文は今のところ流れない。
-- 第3段（K・Q、cue 180〜189 と 159 の追加3文、文36、音声は未作成）: 2台の争いを落ち着いた・普通・熱いで話し分け（`FIntensity`、`-SimAppNoIntensity`）、レース前の映像の間に実況が最大2本話す（`DispatchGridTalk`、`-SimAppNoGridTalk`）。仮の音の5周4本は合格、8周・決定性・自己テストは未実施（`notes.md`）。cue は 190 まで使い、`FHeardMemory::MaxCues` は 192。
-- 次は、第1〜3段の音声（95文、男女で約190本。cue 178・179 は作らない）を KJ の了承後に作り、放送8本を1回測ってから、master 統合と反映の了承を求める。手元の master は会場の `fb4a048c`・`85802f49` で進んでいて未取り込み。シリーズ（`SeriesStore.h`）は未組み込み、日本語音声は KJ の判断待ち。
+- 第3段（K・Q、cue 180〜189 と 159 の追加3文、文36、音声は作成済み）: 2台の争いを落ち着いた・普通・熱いで話し分け（`FIntensity`、`-SimAppNoIntensity`）、レース前の映像の間に実況が最大2本話す（`DispatchGridTalk`、`-SimAppNoGridTalk`）。仮の音の5周4本は合格、8周・決定性・自己テストは未実施（`notes.md`）。cue は 190 まで使い、`FHeardMemory::MaxCues` は 192。
+- 第1〜3段の音声は作成済み（3428 本、`C:/AI/tools/chatterbox/bank-3428-mx`、cue 178・179 は作らない）。放送8本の検査は 8/8 だが、5周 seed 1812594824 の話す時間が 0.346 で下限 0.35 を下回る。同じ周に入った2台をオーバーカットと言う誤りは `17f59de8` で修正し、2本で確認した。パッケージは作成済み（`build/release-trunk` の `package_Shipping_f92a7174…`）。次は、0.346 を受け入れるかの KJ の返事を待ち、よければ master 統合とデスクトップ版への反映（push はしない）。第4段は「KJ に聞くこと」の答えを待つ。
 
 ## Civic Type R・DB11 AMR・MC20 外装再構築（2026-12-24、`2497b5d9`、デスクトップ版へ反映済み）
 
