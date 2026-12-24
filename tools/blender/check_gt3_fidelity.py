@@ -51,9 +51,15 @@ def check(folder, family, baseline):
     file = f"gt_grid_{family}.glb"
     read = load_glb(folder/file)
     metrics = measure(read)
-    assert 125 <= metrics["exit_mm"] <= 195, (family,metrics)
     left, right = metrics["corner_mm"]
-    assert abs(left-right) <= 1 and left > metrics["exit_mm"]+25, (family,metrics)
+    if family == "ridge":
+        # Measured on the M4 GT3 EVO photographs: a level trailing edge about
+        # 26 cm above the road (measurements/ridge/notes.md).
+        assert abs(metrics["exit_mm"]-264) <= 15, (family,metrics)
+        assert abs(left-right) <= 1 and abs(left-metrics["exit_mm"]) <= 15, (family,metrics)
+    else:
+        assert 125 <= metrics["exit_mm"] <= 195, (family,metrics)
+        assert abs(left-right) <= 1 and left > metrics["exit_mm"]+25, (family,metrics)
     left, right = metrics["upright_span_mm"]
     assert abs(left-right) <= 1 and 65 <= left <= 120, (family,metrics)
     assert metrics["fin_base_mm"] >= 40, (family,metrics)

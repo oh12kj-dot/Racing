@@ -59,7 +59,9 @@ def audit(path, family, report_only=False):
         if family == "ion":
             assert metrics["intake_spine_extent_mm"] > 800
         if family == "ridge":
-            assert metrics["grille_wall_height_mm"] > 490
+            # The kidney opening measures about 455 mm on the front photograph;
+            # its liner starts just inside the rolled edge.
+            assert 405 <= metrics["grille_wall_height_mm"] <= 460
     return metrics
 
 

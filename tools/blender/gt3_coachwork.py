@@ -12,6 +12,7 @@ import math
 
 from gt3_wheelhouse import wheelhouses
 from gt3_fidelity import arch_press
+from gt3_ridge_tail import shift as ridge_tail_shift
 
 
 @dataclass(frozen=True)
@@ -419,6 +420,8 @@ class Coachwork:
                 y += lift*(low-foot)*(.48-y)/(.48-foot)
             y += .048*smooth((-x-1.68)/.21)*smooth((v-.84)/.07)*smooth((t-.80)/.12)
             z *= 1.-(1.-min(1.,wall/(beam*.975)))*smooth((-x-1.68)/.21)*smooth((y-crease+.055)/.085)
+            # Boot face and rear corners, placed fore and aft by the measured points.
+            x += ridge_tail_shift(x,y,z)
         return x, y, z
 
     def locate(self, station, lateral, height):

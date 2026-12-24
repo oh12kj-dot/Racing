@@ -123,7 +123,7 @@ def _lines(breaks, length, cell):
 
 def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accent=None,
                 closed=False, arch=(), seam_depth=SEAM_DEPTH, lip_depth=0.026, material=SLOT_BODY, cap_pockets=(), cap_steps=24,
-                xref=None, rows=None):
+                xref=None, rows=None, split=False):
     """Add one panel island to ``mesh``.
 
     x0, x1: callables (or floats) giving the panel's rear and front x as a function of s.
@@ -135,6 +135,8 @@ def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accen
     xref: station that spaces the rows. Panels that meet along a shut line need the same one,
         or their edges are cut at different heights and the seam opens into slivers.
     rows: explicit loop parameters for the rows, for the same reason; replaces the even spacing.
+    split: cut each quad along the diagonal that lies nearer the skin, where a crease runs
+        across the rows at a shallow angle; left whole, the crease turns into saw teeth.
     material: slot for the panel's outer faces (SLOT_DUCT makes an all-dark island such as the underbody).
     """
     fx0 = x0 if callable(x0) else (lambda s, c=x0: c)
@@ -268,6 +270,20 @@ def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accen
                 u_c, v_c = skin.uv(s_c)
                 if accent(x_c, u_c, v_c, _norm(face_n)[1] > 0.45):
                     slot = SLOT_ACCENT
+            if split:
+                (xa, sa), (xb, sb) = params[(i, j % nb if closed else j)], params[(i + 1, (j + 1) % nb if closed else j + 1)]
+                if sb < sa:
+                    sb += 1.
+                true = skin.point((xa + xb) / 2, (sa + sb) / 2)
+                miss = []
+                for k in (0, 1):
+                    p, q = mesh.verts[quad[k]], mesh.verts[quad[k + 2]]
+                    d = [(a + b) / 2 - c for a, b, c in zip(p, q, true)]
+                    miss.append(_dot(d, d))
+                k = int(miss[1] < miss[0])
+                mesh.add_face((quad[k], quad[k + 1], quad[k + 2]), slot, True)
+                mesh.add_face((quad[k], quad[k + 2], quad[(k + 3) % 4]), slot, True)
+                continue
             mesh.add_face(quad, slot, True)
 
     # Flanges along seam / free edges ------------------------------------------------------------------

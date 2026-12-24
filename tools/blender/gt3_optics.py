@@ -196,7 +196,7 @@ TAIL_RAILS={
               (0,718,767),(494,718,769),(693,710,771),(810,711,777),(853,743,757)],
     "ridge": [(266,777,783),(323,747,786),(375,733,794),(453,728,805),(519,726,813),
               (613,721,820),(668,707,823),(724,686,825),(765,676,820),
-              (795,682,818),(895,692,815),(985,720,810),(1045,742,789),(1077,756,769)],
+              (795,682,818),(895,692,815),(985,720,810),(1050,742,790),(1112,757,767)],
     "mesa":  [(437,737,790),(453,703,818),(496,692,825),(752,699,830),
               (842,708,829),(877,730,809),(888,751,791)],
     "ion":   [(434,694,710),(490,679,723),(648,661,729),(733,636,736),
@@ -227,7 +227,7 @@ def rear(name,side,tail,tree,add,parts):
         def seat(x,y):
             if x<=TURN:
                 return station(x,y),-side*x*.001,y*.001
-            goal=min(station(TURN,y)+(x-TURN)*.001,-1.912)
+            goal=min(station(TURN,y)+(x-TURN)*.001,-1.880)
             lo,hi=TURN,850.
             for _ in range(22):
                 mid=.5*(lo+hi)
@@ -254,8 +254,8 @@ def rear(name,side,tail,tree,add,parts):
             if d>0. and x>740.:
                 # The coarse paint facets stand proud of the hollow under the
                 # corner; carry the lower half of the lamp clear of them.
-                f=max(0.,min(1.,(758.-y)/25.))*min(1.,(x-740.)/25.)*min(1.,max(0.,(1077.-x)/60.))
-                d+=4.*f
+                f=max(0.,min(1.,(758.-y)/25.))*min(1.,(x-740.)/25.)*min(1.,max(0.,(1112.-x)/60.))
+                d+=2.3*f
             return tuple(q+w*d*.001 for q,w in zip(seat(x,y),normal(x,y)))
     stations=TAIL_RAILS[name]
     # All rails touch the scanned triangulated surface, including the
@@ -291,9 +291,9 @@ def rear(name,side,tail,tree,add,parts):
     for t in (.14,.86):
         add(*mask,strip([(t,-1.,1.),(t,0.,3.1),(t,1.,1.)]))
     # The ridge lens turns up over the corner, so its shoulders stay fuller.
-    shoulder,haunch,led=(10.,10.4,4.7) if name=="ridge" else (7.9,9.8,5.55)
+    shoulder,haunch,crown,led=(8.2,8.7,8.7,5.7) if name=="ridge" else (7.9,9.8,10.4,5.55)
     add(*glass,strip([(0.,0.,3.3),(.025,0.,6.),(.095,0.,shoulder),
-                      (.25,0.,haunch),(.5,0.,10.4),(.75,0.,haunch),
+                      (.25,0.,haunch),(.5,0.,crown),(.75,0.,haunch),
                       (.905,0.,shoulder),(.975,0.,6.),(1.,0.,3.3)]))
 
     def pipe(path,width,rim=5.):
@@ -316,8 +316,8 @@ def rear(name,side,tail,tree,add,parts):
         pipe([(310,772),(453,780),(606,786),(689,791),(724,801),(943,801),(827,702)],4.6)
         pipe([(323,767),(606,777),(696,779),(724,784),(738,797)],4.2)
         pipe([(336,762),(606,767),(735,769),(748,793)],4.2)
-        pipe([(885,798),(799,695)],4.6)
-        pipe([(830,798),(768,687)],4.6)
+        pipe([(885,798),(799,695)],4.6,3.)
+        pipe([(830,798),(768,687)],4.6,3.)
         pipe([(690,713),(762,711)],15.)
     elif name=="mesa":
         for x in (517.,656.,794.):
