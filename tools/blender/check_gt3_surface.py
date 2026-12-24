@@ -39,8 +39,10 @@ def audit(path, family, report_only=False):
     corners = []
     body = read("body")
     patch = body[(body[:,:,0] < -1.6).any(axis=1)]
+    # the Huracan is open at the height of the others' bumpers; read it under its tail edge
+    height = .815 if family == "ion" else .6207
     for z in (.0293,.6827):
-        corners.append(facing_depth(patch, np.array([-3.,.6207,z]),0,-1))
+        corners.append(facing_depth(patch, np.array([-3.,height,z]),0,-1))
     sweep = corners[1] - corners[0]
     wing_top = wing[:,1].max()
     metrics = dict(wing_top_mm=round(1000*wing_top),
@@ -54,7 +56,8 @@ def audit(path, family, report_only=False):
     if not report_only:
         assert all(v is not None and .5 < v < 3.5 for v in rises), (family, metrics)
         assert abs(rises[0]-rises[1]) < .15
-        assert 1.13 < wing_top < 1.42, (family,metrics)
+        # the Huracan carries its wing low: 110 cm above the road on two photographs
+        assert (1.07 if family == "ion" else 1.13) < wing_top < 1.42, (family,metrics)
         assert np.isfinite(bonnet) and 0. < sweep < .25, metrics
         if family == "ion":
             assert metrics["intake_spine_extent_mm"] > 800

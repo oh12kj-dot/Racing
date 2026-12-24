@@ -24,7 +24,8 @@ import gt3_photo_views as views  # noqa: E402
 PLANE = {"ridge_side": (1, 90.0), "ridge_front": (0, 150.0), "ridge_a00": (0, -150.0),
          "flare_side": (1, 90.0), "flare_front": (0, 125.0), "flare_x03": (0, -150.0),
          "crest_side": (1, 90.0), "crest_front": (0, 125.0), "crest_rear": (0, -150.0),
-         "mesa_wd01034": (1, 90.0), "mesa_wd010821": (0, 125.0), "mesa_wdrear": (0, -150.0)}
+         "mesa_wd01034": (1, 90.0), "mesa_wd010821": (0, 125.0), "mesa_wdrear": (0, -150.0),
+         "ion_side": (1, -90.0), "ion_studio_front": (0, 125.0), "ion_x02": (0, -190.0)}
 
 
 # Silhouette windows: traced lines joined in order, then the pixels that close
@@ -53,17 +54,28 @@ AREA = {
                       [(1325, 487), (808, 487)], (808, 60, 1325, 470)),
     "mesa_wdrear": (["outline.roof_r@1632-2700", "outline.haunch@2300-2700"],
                     [(2640, 1200), (1632, 1200)], (1632, 420, 2640, 1200)),
+    # ahead of the roof intake; the right half between mirror and splitter
+    "ion_side": (["outline.roof", "outline.bonnet_top", "outline.nose"],
+                 [(1923, 969), (1140, 969)], (1140, 680, 1935, 960)),
+    "ion_studio_front": (["outline.roof_f@1200-2400", "outline.fender@1200-2400"],
+                         [(1200, 1024)], (1200, 700, 1740, 1020)),
 }
 # Rows left out of the overlap: mirrors and the rear haunch behind them.
 SKIP = {"flare_front": (1070, 1552), "crest_front": (405, 530), "crest_rear": (458, 590), "mesa_wd010821": (118, 235)}
 # Points of the front outline with the car's own rear wing behind them: the mask has no edge there.
-WING_BEHIND = {("mesa_wd010821", "outline.roof_f"): (118, 200)}
+WING_BEHIND = {("mesa_wd010821", "outline.roof_f"): (118, 200),
+               ("ion_studio_front", "outline.roof_f"): (728, 760),
+               # the mirror shells touch the crown of the wing in the photograph
+               ("ion_studio_front", "outline.fender"): (858, 862.9),
+               # the diffuser blades stand behind the lower flank
+               ("ion_side", "outline.tail"): (943, 990)}
 # Share of the reference dimension (Ridge 502 x 204 cm, Flare 461.9 x 205 cm) allowed by
 # MEASURE-GT3 section 7: median, maximum.
 LIMIT = {"ridge_side": (2.51, 5.02), "ridge_front": (1.02, 2.04), "ridge_a00": (1.02, 2.04),
          "flare_side": (2.31, 4.62), "flare_front": (1.02, 2.05), "flare_x03": (1.02, 2.05),
          "crest_side": (2.37, 4.75), "crest_front": (1.02, 2.05), "crest_rear": (1.02, 2.05),
-         "mesa_wd01034": (2.47, 4.94), "mesa_wd010821": (1.02, 2.05), "mesa_wdrear": (1.02, 2.05)}
+         "mesa_wd01034": (2.47, 4.94), "mesa_wd010821": (1.02, 2.05), "mesa_wdrear": (1.02, 2.05),
+         "ion_side": (2.33, 4.66), "ion_studio_front": (1.02, 2.05), "ion_x02": (1.02, 2.05)}
 
 
 def overlap(folder, groups, source):
