@@ -1,0 +1,116 @@
+#pragma once
+
+// Series results kept between races (docs/commentary/design-contract.md, stage 3 S). Plain C++17 with no engine types,
+// tested by tools/commentary_tests/. Not wired into the game yet: the points table and whether the standings appear on
+// screen are KJ's decisions (the contract lists them), and the game mode must keep one roster for the whole series.
+// The text format is one line per record, so it is easy to read and to check by hand:
+//   series <seed> <races>
+//   race <index> <laps> <car>:<position>:<grid>:<dnf> ... (24 cars, car ids 1-24)
+//   pair <carA> <carB> <passes A on B> <passes B on A> <contacts>
+
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <string>
+
+namespace RaceSeries
+{
+    constexpr int32_t MaxCars=24, MaxRaces=32;
+    // The points of a finishing position (1-based); a DNF scores none. Default: 25-18-15-12-10-8-6-4-2-1.
+    inline int32_t PointsFor(int32_t Position,bool bDnf)
+    {
+        static const int32_t Table[10]={25,18,15,12,10,8,6,4,2,1};
+        return !bDnf && Position>=1 && Position<=10 ? Table[Position-1] : 0;
+    }
+
+    struct FRace { int32_t Laps=0; int32_t Position[MaxCars]={}, Grid[MaxCars]={}; bool bDnf[MaxCars]={}; };
+
+    struct FStore
+    {
+        uint64_t Seed=0;
+        int32_t Races=0;
+        FRace Race[MaxRaces];
+        int32_t Passes[MaxCars][MaxCars]={};   // Passes[a][b]: a passed b, over the series
+        int32_t Contacts[MaxCars][MaxCars]={}; // symmetric
+
+        void Reset(uint64_t S) { *this=FStore(); Seed=S; }
+        bool AddRace(const FRace& R) { if(Races>=MaxRaces) return false; Race[Races++]=R; return true; }
+        int32_t Points(int32_t Car) const
+        {
+            int32_t P=0;
+            for(int32_t I=0;I<Races;++I) P+=PointsFor(Race[I].Position[Car],Race[I].bDnf[Car]);
+            return P;
+        }
+        // 1-based standing of a car: more points first, then more wins, then the lower car id.
+        int32_t Standing(int32_t Car) const
+        {
+            const auto Wins=[&](int32_t C){ int32_t W=0; for(int32_t I=0;I<Races;++I) W+=Race[I].Position[C]==1 && !Race[I].bDnf[C]; return W; };
+            int32_t Rank=1;
+            for(int32_t C=0;C<MaxCars;++C)
+            {
+                if(C==Car) continue;
+                const int32_t A=Points(C), B=Points(Car);
+                if(A>B || (A==B && (Wins(C)>Wins(Car) || (Wins(C)==Wins(Car) && C<Car)))) ++Rank;
+            }
+            return Rank;
+        }
+        void NotePass(int32_t A,int32_t B) { if(A>=0 && A<MaxCars && B>=0 && B<MaxCars && A!=B) ++Passes[A][B]; }
+        void NoteContact(int32_t A,int32_t B) { if(A>=0 && A<MaxCars && B>=0 && B<MaxCars && A!=B) { ++Contacts[A][B]; ++Contacts[B][A]; } }
+        // A rivalry worth a line: they touched before, or passed each other both ways.
+        bool Rivals(int32_t A,int32_t B) const
+        { return A!=B && A>=0 && B>=0 && A<MaxCars && B<MaxCars && (Contacts[A][B]>0 || (Passes[A][B]>0 && Passes[B][A]>0)); }
+
+        std::string Encode() const
+        {
+            std::string Out;
+            char Buf[64];
+            std::snprintf(Buf,sizeof(Buf),"series %llu %d\n",(unsigned long long)Seed,Races); Out+=Buf;
+            for(int32_t I=0;I<Races;++I)
+            {
+                std::snprintf(Buf,sizeof(Buf),"race %d %d",I,Race[I].Laps); Out+=Buf;
+                for(int32_t C=0;C<MaxCars;++C)
+                { std::snprintf(Buf,sizeof(Buf)," %d:%d:%d:%d",C+1,Race[I].Position[C],Race[I].Grid[C],Race[I].bDnf[C] ? 1 : 0); Out+=Buf; }
+                Out+="\n";
+            }
+            for(int32_t A=0;A<MaxCars;++A)
+                for(int32_t B=A+1;B<MaxCars;++B)
+                    if(Passes[A][B] || Passes[B][A] || Contacts[A][B])
+                    { std::snprintf(Buf,sizeof(Buf),"pair %d %d %d %d %d\n",A+1,B+1,Passes[A][B],Passes[B][A],Contacts[A][B]); Out+=Buf; }
+            return Out;
+        }
+        // A line that does not parse leaves the store empty: a damaged file starts a new series rather than a wrong one.
+        bool Decode(const char* Text)
+        {
+            *this=FStore();
+            if(!Text) return false;
+            unsigned long long S=0; int32_t N=0, Used=0;
+            if(std::sscanf(Text,"series %llu %d\n%n",&S,&N,&Used)!=2 || N<0 || N>MaxRaces) { *this=FStore(); return false; }
+            Seed=S;
+            const char* P=Text+Used;
+            for(int32_t I=0;I<N;++I)
+            {
+                int32_t Index=0, Laps=0;
+                if(std::sscanf(P,"race %d %d%n",&Index,&Laps,&Used)!=2 || Index!=I) { *this=FStore(); return false; }
+                P+=Used;
+                FRace R; R.Laps=Laps;
+                for(int32_t C=0;C<MaxCars;++C)
+                {
+                    int32_t Car=0, Pos=0, Grid=0, Dnf=0;
+                    if(std::sscanf(P," %d:%d:%d:%d%n",&Car,&Pos,&Grid,&Dnf,&Used)!=4 || Car!=C+1) { *this=FStore(); return false; }
+                    P+=Used; R.Position[C]=Pos; R.Grid[C]=Grid; R.bDnf[C]=Dnf!=0;
+                }
+                while(*P=='\n' || *P=='\r') ++P;
+                Race[Races++]=R;
+            }
+            int32_t A=0, B=0, PA=0, PB=0, Ct=0;
+            while(std::sscanf(P,"pair %d %d %d %d %d%n",&A,&B,&PA,&PB,&Ct,&Used)==5)
+            {
+                if(A<1 || B<1 || A>MaxCars || B>MaxCars || A==B) { *this=FStore(); return false; }
+                Passes[A-1][B-1]=PA; Passes[B-1][A-1]=PB; Contacts[A-1][B-1]=Contacts[B-1][A-1]=Ct;
+                P+=Used;
+                while(*P=='\n' || *P=='\r') ++P;
+            }
+            return *P=='\0';
+        }
+    };
+}

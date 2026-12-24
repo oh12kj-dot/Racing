@@ -24,6 +24,13 @@
 - Shipping ビルド成功。ガレージ（正面・後ろ・両側面・斜め・近接）、運転席、レース画面、ブレーキ点灯（3台とも左右同じ）、他の10台の見回しを撮影で確認。最終の撮影は `target/r4*`、比較画像は `target/final_{gr86,zr1,camaro}.jpg`、点灯は `target/r3_brake.jpg`（いずれも Git 管理外）。最後の修正はドアなどの切れ目の折れ線を曲線にした `flowing()`、ZR1 の給油口の輪・屋根の塗り分け・吸気口の先端。点灯・運転席・10台の撮影はこの修正の前のビルド。
 - 残る粗さ: ZR1 のドア後ろ上側の切れ目に小さな欠け、窓枠の上側に小さな段、正面から見たボンネット中央の強い照り返し、前バンパーの開口部の形が実車より単純。未確認: レース画面での ZR1・Camaro の近接、起動時間。2026-12-24 00:04 にユーザーの指示で master（`2f278404`）と `dist/RaceSpectator` へ反映し、配布版でガレージ3台とレース起動を確認（`target/dist3*.jpg`）。直前の版は `dist/RaceSpectator-rollback-003f8227-20261224-000121`。push は未実施。
 
+## 実況と無線の変化（2026-12-21、ブランチ `commentary-impl-2026-12-21`、クラウドで作成・未ビルド）
+
+- `docs/commentary/REBUILD-PROMPT-COMMENTARY.md` をクラウドで実行。契約は `docs/commentary/design-contract.md`、記録と KJPC の手順は `docs/commentary/notes.md`。
+- 続きを KJPC で進めるプロンプトは `docs/commentary/REBUILD-PROMPT-COMMENTARY-2.md`（第0段で #76 をビルド・音声作成・計測・試聴し、そのあと残りの項目）。
+- 埋め草は点数で選ぶ（決まった順はやめた）、同じ事実は変化がなければ言わない、前のレースで聞いた文を避ける、新しい cue 146〜160、バンク 3238 本。スイッチ `-SimAppNoTopicScore` ほか。
+- **UE 側は未コンパイル**、音声は未生成、レースのログと耳での確認は未実施。シリーズ（`SeriesStore.h`）は未組み込み、日本語音声は未着手（KJ の判断待ち）。
+
 ## 市販車13台の継ぎ目・ロゴ・灯火・スクリーンショット（2026-12-23、`7cb1ba7d`、デスクトップ版へ反映済み）
 
 - ブランチ `art/road-cayman-r8-gtr`。ユーザーの了承を得て master へ統合し、`dist/RaceSpectator` = `39a23a56` を反映（配布版でガレージ4台・Supra の尾灯・レース・F12 を確認）。その後、別セッションが会場更新を加えた `003f8227`（本変更を含む）へ更新。本変更前の版は `dist/RaceSpectator-rollback-fc3f147a-20261223-150850`。push は未実施。表示のみの変更で Rust は無変更（`cargo test` 未実行）。
