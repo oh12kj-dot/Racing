@@ -1203,12 +1203,31 @@ void ARaceSpectatorGameMode::GarageCycleView()
     GarageSeatYaw = GarageSeatPitch = 0.;
 }
 
+/** The studio looks at one car from close by: with the race values the edge of a shadow on the paint is a row of
+ *  steps. Finer shadow pages and a larger normal bias while it is on; the race values come back afterwards. */
+static void StudioShadows(bool bOn)
+{
+    static const TPair<const TCHAR*, float> Fine[] = { {TEXT("r.Shadow.Virtual.NormalBias"), 4.f},
+        {TEXT("r.Shadow.Virtual.ResolutionLodBiasLocal"), -1.f}, {TEXT("r.Shadow.Virtual.MaxPhysicalPages"), 4096.f} };
+    static float Race[UE_ARRAY_COUNT(Fine)];
+    static bool bNow = false;
+    if (bNow == bOn) return;
+    bNow = bOn;
+    for (int32 I = 0; I < UE_ARRAY_COUNT(Fine); ++I)
+        if (IConsoleVariable* C = IConsoleManager::Get().FindConsoleVariable(Fine[I].Key))
+        {
+            if (bOn) Race[I] = C->GetFloat();
+            C->Set(bOn ? Fine[I].Value : Race[I], ECVF_SetByConsole);
+        }
+}
+
 void ARaceSpectatorGameMode::GarageSetStudio(bool bOn)
 {
     if (!bGarage || SettingsPanel || bGarageStudio==bOn) return;
     auto* World = GetWorld();
     if (!World) return;
     bGarageStudio = bOn;
+    StudioShadows(bOn);
     if (bOn)
     {
         // Daylight off: the room is lit only by its own lamps.
@@ -4481,6 +4500,7 @@ void ARaceSpectatorGameMode::ShutdownWorker()
 
 void ARaceSpectatorGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	StudioShadows(false);
     GT3RearView.Stop(GetWorld());
     BattlePip.Stop();
     CloseStartMenuPrompt(false);

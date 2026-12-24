@@ -3420,6 +3420,10 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             else if(IsEuro(Id)) Mount(FEuroRoadAxle(Id==RoadFamily::Mc20,K<2,Side));
             else if(RoadFamily::IsRightHandDrive(Id)) Mount(FCivicGr86Axle(Id==RoadFamily::Civic,K<2,Side));
             else Mount(FRoadAxle(Id,K<2,Side));
+            // The Camaro's published track and tyre width add up to more than its
+            // published body width; seat its wheels just inside the arch lips.
+            if(Id==RoadFamily::Camaro) for(FMesh* Part:{&Wheels[K],&Calipers[K]})
+                for(auto& P:Part->P) P.Y-=Side*(K<2?1.6:2.2);
         }
         for(int Index=0;Index<SimMaxCars;++Index)
         {

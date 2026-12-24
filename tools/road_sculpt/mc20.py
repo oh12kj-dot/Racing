@@ -68,10 +68,11 @@ def build(cams, h=3.1):
     # ---- glass
     q = H([(1250, 330), (1190, 338), (1060, 343), (930, 341), (1225, 235), (1195, 150), (1160, 95), (1095, 83), (1000, 76), (930, 75)])[:, :2]; q[0], q[1], q[2], q[4], q[5], q[6] = (86, 60), (106, 56), (117.5, 42), (60, 54.5), (40, 50), (16, 41.4); print('   screen', q.round(1).tolist())
     c.region('wind', fillet([(q[3, 0]+1, -20), (q[3, 0]+1, 0), q[2], q[1], q[0], q[4], q[5], *even([q[9], q[8], q[7], q[6]], 14, y0=-20.)[::-1]], [0, 3, 5, 4, 2, 4, 5, 3]+[0]*13), 'top', lambda P: (P[:, 2] > 77) & (P[:, 0] > 5), band=2)
-    q = S([(652, 679), (705, 680), (860, 679), (1030, 663), (1120, 652), (1160, 647), (1177, 615), (1179, 568), (1150, 561), (1080, 554), (980, 548), (900, 553), (840, 568), (765, 618), (690, 660)]); print('   side glass', q.round(1).tolist())
-    c.region('door', fillet(q, [.5, 3, 4, 4, 3, 3, 3, 1.2, 3, 4, 4, 4, 4, 4, 4]), 'side', lambda P: (P[:, 1] > 42) & (P[:, 2] > 76), band=2)
+    q = S([(634, 686), (705, 682), (860, 679), (1030, 663), (1120, 652), (1160, 647), (1177, 615), (1179, 568), (1150, 561), (1080, 554), (980, 548), (907, 547.5), (833, 561), (779, 578), (728, 604), (670, 643)]); print('   side glass', q.round(1).tolist())
+    c.region('door', fillet(q, [.5, 3, 4, 4, 3, 3, 3, 1.2, 3, 4, 4, 4, 4, 4, 4, 4]), 'side', lambda P: (P[:, 1] > 42) & (P[:, 2] > 76), band=2)
+    glassframe(c, 1.2, 5., 'door', 'gloss')
     q = S([(1128, 566), (1112, 652)]); e = lambda a, b, k: a+(b-a)*k; a, b = e(q[1], q[0], 1.25), e(q[0], q[1], 1.2)
-    c.region('pillarB', [a-[.9, 0], a+[.9, 0], b+[.9, 0], b-[.9, 0]], 'side', lambda P: (P[:, 1] > 42) & (P[:, 2] > 78), over=('door',), refine=1)
+    c.region('pillarB', [a-[.9, 0], a+[.9, 0], b+[.9, 0], b-[.9, 0]], 'side', lambda P: (P[:, 1] > 42) & (P[:, 2] > 78), over=('door',), refine=3); c.region('quarter', [a-[60, 0], a, b, b-[60, 0]], 'side', lambda P: (P[:, 1] > 42) & (P[:, 2] > 78), over=('door',), refine=0)
     # ---- engine lid
     T = lambda px: B(px)[:, :2]
     q = T([(913, 292), (1050, 294), (1200, 304), (1300, 320), (1352, 336), (1378, 355), (1340, 410), (1285, 465), (1230, 490), (1160, 508), (1100, 513), (913, 508)]); q[0, 1] = q[-1, 1] = 0; q[0, 0] = q[1, 0]+.3; print('   lid', q.round(1).tolist())
@@ -124,7 +125,8 @@ def trident(c, C, u, v, n, h, finish='steel', w=.55, one=False):
 def details(c, g):
     o, sk = c.o, c.sk; X = np.array([1., 0, 0]); B = lambda px: c.trace('rear2', px); F = lambda px: c.trace('front2', px); tt = np.linspace(0, 2*np.pi, 14, endpoint=False)
     for n, v in (('wind', 'top'), ('door', 'side')): c.pocket(n, v, .55, lip=.35, rim='black', floor=None); c.skin(n, 'glass', -.3)
-    c.skin('pillarB', 'black')
+    pillar(c)
+    c.skin('pillarB', 'black'); c.skin('quarter', 'gloss')
     # engine lid: black frame, glazed centre with louvres, mesh strip, side gills, high stop lamp
     c.pocket('lid', 'top', .5, lip=.35, rim='black', wall='gap', floor=None); c.skin('lid', 'gloss'); c.pocket('pane', 'top', 1.2, lip=.2, rim='gloss', wall='black', floor=None); c.skin('pane', 'glass', -.15)
     c.pocket('lgrille', 'top', 2.2, lip=.25, rim='gloss', wall='black', floor='inlet'); q = B([(913, 447), (1180, 456), (1162, 481), (913, 471)])[:, :2]

@@ -11,7 +11,7 @@ B_.add('side', flank)
 _y, _z = lambda px: PH.cam['rear'], None
 SUR = plane(PH.cam['rear'], PH('rear', [(1478, 1075), (1483, 1000), (1488, 900), (1490, 830), (1498, 800), (1520, 785), (1560, 780), (1700, 782), (1740, 785), (1775, 800), (1795, 835), (1830, 920), (1850, 960), (1880, 985), (1868, 1000), (1830, 1015), (1780, 1040), (1690, 1075)]), 0, -202.)[:, 1:]
 raised(B_, 'rear', SUR, 4.5, 3.2, 0); B_.add('rear', lambda y, z: 5.*ease((58.5-y)/3)*ease((38.5-z)/1.2))
-B_.add('rear', lambda y, z: 1.6*ease((z-49.6)/.8)*ease((69.5-z)/1.)*ease((79-y)/2))   # grille band sits behind the bumper face
+B_.add('rear', lambda y, z: 1.6*ease((z-49.6)/.8)*ease((67.6-.048*np.maximum(y-37, 0)-z)/.8)*ease((79-y)/2))   # grille band sits behind the bumper face
 field = B_
 def build(cams, h=3.1):
     c = Car('r8', field, BOX, cams, h); o, sk = c.o, c.sk; P = PH; T = lambda ph, px, crop=None: c.trace(ph, P(ph, px, crop)); X = np.array([1., 0, 0])
@@ -19,12 +19,13 @@ def build(cams, h=3.1):
     for _ in range(2): sk.refine(lambda p: (p[:, 0] < -165) & (p[:, 1] > 55) & (p[:, 2] < 55))
     c.fold(9)
     # ---- glass
-    q = T('front', [(352, 335), (395, 245), (440, 170), (470, 122), (485, 108), (560, 98), (750, 80), (980, 74)]); q = np.r_[q[:3], even([(50.5, 0), (48.5, 24), (43.5, 42), (39.5, 51)], 14)[::-1]@np.eye(2, 3)]; e = np.array([(104, -9), (103.5, 20), (101, 40), (96.5, 54)])
-    c.region('wind', fillet(np.r_[q[:, :2], e], [5., 0, 0, 2.5]+[0]*15+[3, 3]), 'top', lambda p: (p[:, 2] > 84) & (p[:, 0] > 0), band=2)
+    q = T('front', [(352, 335), (395, 245), (440, 170), (470, 122), (485, 108), (560, 98), (750, 80), (980, 74)]); q = np.r_[q[:3], even([(50.5, 0), (48.5, 24), (43.5, 42), (39.5, 51)], 14)[::-1]@np.eye(2, 3)]; e = np.array([(111.6, -9), (111.4, 20), (109.6, 40), (104.5, 55)])
+    q[:3, :2] = [(100, 64), (82, 65), (62, 60)]; c.region('wind', fillet(np.r_[q[:, :2], e], [5., 0, 0, 2.5]+[0]*15+[3, 3]), 'top', lambda p: (p[:, 2] > 84) & (p[:, 0] > 0), band=2)
     q = T('side', [(1016, 1086), (1055, 1058), (1115, 1016), (1180, 978), (1255, 939), (1312, 917), (1372, 904), (1450, 898), (1560, 898), (1647, 903), (1745, 919), (1856, 943), (1822, 1052), (1700, 1057), (1500, 1064), (1200, 1077), (1100, 1083)], 'px')
-    c.region('door', fillet(q[:, [0, 2]], [.4, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, .6, .5, 1, 1, 1, 1]), 'side', lambda p: (p[:, 1] > 38) & (p[:, 2] > 80), band=2)
-    q = T('side', [(1744, 905), (1753, 905), (1727, 1070), (1717, 1070)], 'px')[:, [0, 2]]; q[2:, 1] -= 3; c.region('pillarB', q, 'side', lambda p: (p[:, 1] > 38) & (p[:, 2] > 80), over=('door',), refine=1)
-    q = T('side', [(1838, 930), (1880, 925), (1850, 1065), (1802, 1065)], 'px')[:, [0, 2]]; c.region('pillarC', q, 'side', lambda p: (p[:, 1] > 38) & (p[:, 2] > 80), over=('door',), refine=1)
+    c.region('door', fillet(q[:, [0, 2]], [.4, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, .6, .5, 1, 1, 1, 1]), 'side', lambda p: (p[:, 1] > 38) & (p[:, 2] > 80), over=('', 'wind'), band=2)
+    glassframe(c, 1.5, 5.)
+    q = T('side', [(1744, 905), (1753, 905), (1727, 1070), (1717, 1070)], 'px')[:, [0, 2]]; q[2:, 1] -= 3; c.region('pillarB', q, 'side', lambda p: (p[:, 1] > 38) & (p[:, 2] > 80), over=('door',), refine=3)
+    q = T('side', [(1838, 930), (1880, 925), (1850, 1065), (1802, 1065)], 'px')[:, [0, 2]]; c.region('pillarC', q, 'side', lambda p: (p[:, 1] > 38) & (p[:, 2] > 80), over=('door',), refine=3)
     c.region('panel', fillet(T('side', [(486, 1187), (600, 1212), (740, 1247), (790, 1290), (814, 1318), (804, 1329), (600, 1337), (428, 1343)], 'sb')[:, [0, 2]], [.5, 5, 4, 4, 1.2, 1.5, 5, .5]), 'side', lambda p: (p[:, 1] > 38) & (p[:, 2] > 80), refine=1)
     q = mid(T('rear', [(980, 80), (1407, 92), (1425, 150), (1440, 232), (1492, 270), (1496, 288), (980, 284)])); c.region('rframe', fillet(q[:, :2], [0, 1.5, 0, 2, 2, 1, 0]), 'top', lambda p: p[:, 2] > 84, band=2)
     q = mid(T('rear', [(980, 92), (1330, 101), (1346, 112), (1362, 200), (1372, 284), (980, 280)])); c.region('rglass', fillet(q[:, :2], [0, 1.5, 1.5, 0, 1.5, 0]), 'top', lambda p: p[:, 2] > 84, over=('rframe',), band=2)
@@ -61,13 +62,13 @@ def build(cams, h=3.1):
     low = lambda p: (p[:, 1] > 55) & (p[:, 2] < 92)
     c.gap(T('side', [(1078, 360), (1056, 385), (1049, 415), (1048, 539), (1055, 700), (1066, 800), (1075, 868)], 'sa')[:, [0, 2]], 'side', low); c.gap(T('side', [(850, 539), (950, 539), (1048, 539)], 'sa')[:, [0, 2]], 'side', low)
     c.gap(T('side', [(425, 1345), (392, 1451)], 'sb')[:, [0, 2]], 'side', low); c.gap(T('side', [(545, 1128), (500, 1140), (486, 1187)], 'sb')[1:, [0, 2]], 'side', lambda p: p[:, 2] > 90)
-    c.gap(T('side', [(770, 1545), (870, 1540), (968, 1535)], 'sb')[:, [0, 2]], 'side', low); c.gap(T('side', [(1360, 1517), (1480, 1510), (1576, 1498)], 'sb')[:, [0, 2]], 'side', lambda p: p[:, 1] > 50); c.gap(T('side', [(333, 528), (420, 540), (520, 554)], 'sa')[:, [0, 2]], 'side', lambda p: (p[:, 1] > 50) & (p[:, 0] > 150))
+    c.gap(T('side', [(770, 1545), (838, 1541)], 'sb')[:, [0, 2]], 'side', low); c.gap(T('side', [(1360, 1517), (1480, 1510), (1576, 1498)], 'sb')[:, [0, 2]], 'side', lambda p: p[:, 1] > 50); c.gap(T('side', [(333, 528), (420, 540), (520, 554)], 'sa')[:, [0, 2]], 'side', lambda p: (p[:, 1] > 50) & (p[:, 0] > 150))
     q = T('front', [(330, 372), (375, 430), (440, 500), (500, 570), (600, 612)]); q = np.array([(96, 66), (104, 63), (130, 57), (165, 49), (195, 41), (216, 35)]); c.gap(q, 'top', lambda p: (p[:, 2] > 50) & (p[:, 0] > 90))
     q = R([(980, 372), (1300, 376), (1530, 388)]); q[0, 1] = -9; c.gap(q[:, 1:], 'rear', tail); c.gap(R([(1530, 388), (1530, 430)])[:, 1:], 'rear', tail)
     c.plate = (-204., 0, R([(980, 620)])[0, 2]); details(c, T, P, dict(S=S, MO=MO, IN=IN, V=V, GR=GR, ST=ST, GV=GV, IS=IS, NO=NO)); return c
 def details(c, T, P, g):
     o, sk = c.o, c.sk; X = np.array([1., 0, 0]); F = lambda px: T('front', px); R = lambda px: T('rear', px)
-    window(c, 'wind', 'top'); window(c, 'door', 'side'); c.skin('pillarB', 'black'); c.skin('pillarC', 'gloss', -.4)
+    window(c, 'wind', 'top'); window(c, 'door', 'side'); c.skin('pillarB', 'black'); c.skin('pillarC', 'gloss', -.4); pillar(c)
     c.pocket('rframe', 'top', 2.2, lip=.6, rim='gloss', floor=None); c.skin('rframe', 'gloss', -1.9); c.skin('rglass', 'glass', -1.9)
     c.pocket('dvent', 'top', 3., lip=.3, rim='black', floor='inlet'); pattern(sk, o, g['GV'], 'top', hexflat((0, 60, g['GV'][:, 0].min(), g['GV'][:, 0].max()), 1.7, .7), .6, .35, 'satin', ridge=.15, margin=.2)
     for n in ('panel', 'blade'): c.pocket(n, 'side', .35, lip=.25, rim='gap', floor=None); c.skin(n, 'gloss')
@@ -105,7 +106,7 @@ def details(c, T, P, g):
     for v, px in (('rear', (690, 487)), ('front', (638, 712))): q = T(v, [px])[0] if v == 'front' else T(v, [(1270, 487)])[0]; s = 1 if v == 'front' else -1; word(c, 'R8', (s*q[1], q[2]), v, 2.1, 2.7, 'steel', .22, slant=.25, wide=1.2, rise=.2 if v == 'rear' else -.6)
     M = plane(c.cam['front'], P('front', [(33, 345), (36, 318), (60, 302), (100, 288), (150, 275), (185, 270), (201, 276), (208, 305), (212, 345), (209, 372), (195, 386), (165, 382), (100, 383), (50, 379), (36, 366)]), 0, 68.); M[:, 1] = np.abs(M[:, 1]); s = plane(c.cam['front'], P('front', [(212, 362), (36, 360)]), 0, 68.)[:, 2]
     f = sk.cast(np.array([[66., 130., 80.]]), DIR['side'])[0]; print('   mirror', M[:, 1:].min(0).round(1), M[:, 1:].max(0).round(1), 'foot', f.round(1)); mirror(c, M[:, 1:], 62., 15.5, f-[0, 1., 0], split=s, rake=.25)
-    wipers(c, [((102.5, 22.), (98.5, 52.), (99., -10.)), ((102., -30.), (99.5, -6.), (89., -58.))], None); liner(c, -45, 100, 86); close(c, floor)
+    wipers(c, [((110., 22.), (105.5, 52.), (106.5, -10.)), ((109.5, -30.), (107., -6.), (96.5, -57.))], None); liner(c, -45, 100, 86); close(c, floor)
 def wing(c, P):
     """Fixed carbon wing on two posts; the drooping ends reach forward onto the fender."""
     r, s = c.cam['rear'], c.cam['side']; top = [plane(r, P('rear', [(y, z)]), 0, -205.)[0] for y, z in ((980, 256), (1300, 262), (1500, 272), (1575, 285), (1640, 310), (1700, 338), (1752, 368))]

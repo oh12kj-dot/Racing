@@ -16,7 +16,8 @@ def build(cams, h=3.1):
     q = R([(90, 235), (600, 237), (850, 250), (950, 270), (1060, 305), (1090, 420), (1122, 600), (1136, 752), (1060, 770), (900, 788), (90, 786)], 'rt'); q[-1, 1] = -9; hd = even(q[:5]); c.region('rglass', fillet(np.r_[hd, q[5:, :2]], [0]*len(hd)+[2, 3, .8, 2, 2, 0]), 'top', lambda p: up(p) & (p[:, 0] < -50), band=2); c.hd = hd[hd[:, 1] >= 0]
     lo = np.r_[S([(1318, 586), (1900, 584)], 'sf'), S([(300, 580), (600, 575), (780, 553), (990, 512), (1056, 455)], 'sr')]; hi = np.r_[S([(1045, 438), (900, 403), (700, 360), (540, 334), (400, 319), (270, 315), (130, 324), (0, 350)], 'sr'), S([(1650, 408), (1500, 488)], 'sf')]
     c.region('door', fillet(np.r_[lo, hi], [.3, 0, 0, 3, 4, 3, .8, .6]+[3]*9), 'side', lambda p: (p[:, 1] > 38) & up(p), band=2)
-    q = S([(612, 372), (628, 372), (572, 575), (548, 575)], 'sr'); q[:2, 1] += 2; q[2:, 1] -= 2; c.region('pillarB', q, 'side', lambda p: (p[:, 1] > 38) & up(p), over=('door',), refine=1)
+    glassframe(c, 2.4, 4.6)
+    q = S([(612, 372), (628, 372), (572, 575), (548, 575)], 'sr'); q[:2, 1] += 2; q[2:, 1] -= 2; q[[1, 2], 0] -= 1.5; q[[0, 3], 0] += 1.5; c.region('pillarB', q, 'side', lambda p: (p[:, 1] > 38) & up(p), over=('door',), refine=3)
     y = np.linspace(-9, 23, 18); hx = np.interp(np.abs(y), hd[hd[:, 1] >= 0][:, 1], hd[hd[:, 1] >= 0][:, 0]); c.region('chmsl', np.r_[np.stack([hx+.7, y], 1), np.stack([hx+.8+1.7*np.clip((23.5-np.abs(y))/9, 0, 1)**.5, y], 1)[::-1]], 'top', lambda p: p[:, 2] > 112, refine=3, band=1.5)
     q = T('rear_oblique', [(560, 310), (574, 312), (586, 316)], 'px')[:, :2]; c.gap(np.r_[[(q[0, 0], q[0, 1]-2)], q], 'top', lambda p: p[:, 2] > 105)
     # ---- nose
@@ -47,6 +48,7 @@ def quads(c, rows, finish, D, depth):
 def details(c, T, P, S, g):
     o, sk = c.o, c.sk; X = np.array([1., 0, 0]); F = lambda px, k='fr': T('front', px, k); R = lambda px, k='re': T('rear', px, k); LM = lambda px: T('lamp', px, 'lm')
     for n, v in (('wind', 'top'), ('rglass', 'top'), ('door', 'side')): window(c, n, v)
+    pillar(c)
     c.skin('pillarB', 'black'); c.pocket('chmsl', 'top', .5, lip=.15, rim='black', floor='black'); c.skin('chmsl', 'gloss', -.1); y = np.linspace(-15, 15, 24); b = sk.cast(np.stack([np.interp(np.abs(y), c.hd[:, 1], c.hd[:, 0])+1.5, y, 0*y+170], 1), DIR['top']); o.ribbon('stop', b+[0, 0, .02], sk.normal(b*[1, 1, 1]), .55, .05)
     # head lamp: three bars of light above three square projector modules
     D = np.array([-.80, -.52, -.28]); D /= np.linalg.norm(D); c.pocket('lamp', D, 5., lip=.35, rim='black', floor='smoke'); c.skin('lamp', 'lens', -.12)

@@ -75,6 +75,17 @@ struct FSculptedShell
             float& W=Side[At(I,J,NZ)];W=FMath::Max(W,float(S*A.Y+T*B.Y+U*C.Y));
         });
     }
+    // Raster read between its cells (a nearest-cell read left the trim in steps); empty cells do not count.
+    static double Between(const TArray<float>& Grid,double I,double J,int N)
+    {
+        const int I0=FMath::FloorToInt(I),J0=FMath::FloorToInt(J);double Sum=0.,All=0.;
+        for(int A=0;A<2;++A) for(int B=0;B<2;++B)
+        {
+            const double Share=(A?I-I0:1.-I+I0)*(B?J-J0:1.-J+J0),V=Grid[At(I0+A,J0+B,N)];
+            if(V>1.) {Sum+=Share*V;All+=Share;}
+        }
+        return All>1.e-6?Sum/All:0.;
+    }
     // Pull trim that was fitted to the previous body back under the new skin,
     // and lift anything that would hang below the floor pan.
     void Tuck(FMesh& M,int32 First,double Pan=0.,double Clear=2.2) const
@@ -83,12 +94,12 @@ struct FSculptedShell
         {
             FVector& P=M.P[K];
             P.Z=FMath::Max(P.Z,Pan);
-            const int I=FMath::RoundToInt(P.X/Cell)+NX/2;
-            if(I<0||I>=NX) continue;
-            const float W=Side[At(I,FMath::RoundToInt(P.Z/Cell),NZ)];
-            if(W>1.f&&FMath::Abs(P.Y)>W-Clear) P.Y=FMath::Sign(P.Y)*(W-Clear);
-            const float H=Top[At(I,FMath::RoundToInt(FMath::Abs(P.Y)/Cell),NY)];
-            if(H>1.f&&P.Z>H-Clear) P.Z=H-Clear;
+            const double I=P.X/Cell+NX/2;
+            if(I<0.||I>=NX) continue;
+            const double W=Between(Side,I,P.Z/Cell,NZ);
+            if(W>1.&&FMath::Abs(P.Y)>W-Clear) P.Y=FMath::Sign(P.Y)*(W-Clear);
+            const double H=Between(Top,I,FMath::Abs(P.Y)/Cell,NY);
+            if(H>1.&&P.Z>H-Clear) P.Z=H-Clear;
         }
     }
 

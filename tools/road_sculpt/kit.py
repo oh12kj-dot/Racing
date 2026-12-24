@@ -1,11 +1,17 @@
 """Shared exterior parts for the fitted bodies: mirrors from their photographed outline, glazing, handles, flaps."""
 from sculpt import *
 import sculpt
-GLYPH.update({'H': [[(-.9, -1), (-.9, 1)], [(.9, -1), (.9, 1)], [(-.9, 0), (.9, 0)]], '4': [[(.45, -1), (.45, 1), (-.95, -.35), (.95, -.35)]], '.': [[(-.15, -.95), (.15, -.95)]], '7': [[(-.9, .95), (.9, .95), (-.3, -1)]], '5': [[(.85, .95), (-.8, .95), (-.85, .1), (.6, .1), (.93, -.2), (.93, -.65), (.6, -.95), (-.9, -.95)]],
+from scipy.spatial import cKDTree
+GLYPH.update({'H': [[(-.9, -1), (-.9, 1)], [(.9, -1), (.9, 1)], [(-.9, 0), (.9, 0)]], '4': [[(.45, -1), (.45, 1), (-.95, -.35), (.95, -.35)]], '.': [[(-.2, -.86), (.2, -.86)]], '7': [[(-.9, .95), (.9, .95), (-.3, -1)]], '5': [[(.85, .95), (-.8, .95), (-.85, .1), (.6, .1), (.93, -.2), (.93, -.65), (.6, -.95), (-.9, -.95)]],
  'D': [[(-.9, -1), (-.9, 1), (.55, 1), (.95, .6), (.95, -.6), (.55, -1), (-.9, -1)]], 'U': [[(-.93, 1), (-.93, -.6), (-.6, -.97), (.6, -.97), (.93, -.6), (.93, 1)]], 'X': [[(-.95, 1), (.95, -1)], [(-.95, -1), (.95, 1)]], 'W': [[(-1, 1), (-.5, -1), (0, .6), (.5, -1), (1, 1)]], '3': [[(-.9, .95), (.6, .95), (.93, .65), (.93, .3), (.6, .03), (-.3, .03)], [(.6, .03), (.93, -.27), (.93, -.65), (.6, -.95), (-.9, -.95)]]})
-def shell(o, secs, finish, crease=.5, cap=True):
+def sliced(V, N, T, g):
+    """Cut triangles along g = 0 so that a two-tone line is straight, not a saw-tooth of whole triangles."""
+    s = g(V); s = np.where(np.abs(s) < 1e-4, 1e-4, s); p = (s > 0)[T]; n = p.sum(1); keep = T[(n == 0) | (n == 3)]; M = T[(n == 1) | (n == 2)]; lone = p[(n == 1) | (n == 2)]; lone = np.where((lone.sum(1) == 1)[:, None], lone, ~lone); k = lone.argmax(1); r = np.arange(len(M)); a, b, c = M[r, k], M[r, (k+1) % 3], M[r, (k+2) % 3]
+    t, u = (s[a]/(s[a]-s[b]))[:, None], (s[a]/(s[a]-s[c]))[:, None]; mix = lambda A, i, j, w: A[i]+(A[j]-A[i])*w; m = len(V); i, j = m+r, m+len(M)+r
+    N = np.concatenate([N, mix(N, a, b, t), mix(N, a, c, u)]); return np.concatenate([V, mix(V, a, b, t), mix(V, a, c, u)]), N/np.maximum(np.linalg.norm(N, axis=1), 1e-9)[:, None], np.concatenate([keep, np.stack([a, i, j], 1), np.stack([i, b, c], 1), np.stack([i, c, j], 1)])
+def shell(o, secs, finish, crease=.5, cap=True, line=None):
     """loft() whose finish may depend on the triangle centre."""
-    t = Out(); loft(t, 'x', secs, cap, crease); V, N, T = t.part['x'][0]; c = V[T].mean(1); f = finish(c) if callable(finish) else np.full(len(T), finish)
+    t = Out(); loft(t, 'x', secs, cap, crease); V, N, T = t.part['x'][0]; V, N, T = sliced(V, N, T, line) if line else (V, N, T); c = V[T].mean(1); f = finish(c) if callable(finish) else np.full(len(T), finish)
     for k in np.unique(f): o.add(str(k), V, N, T[f == k])
 def plane(cam, px, axis, val):
     """Photo pixels onto the plane axis=val."""
@@ -17,8 +23,9 @@ def mirror(c, loop, x, depth, foot, split=None, rake=.22, top='paint', low='blac
     prof = [(-2.6, .93), (-2.3, .975), (-1.5, 1.), (0, 1.), (.22*depth, .985), (.45*depth, .93), (.65*depth, .83), (.82*depth, .66), (.93*depth, .43), (.985*depth, .2), (depth, .03)]
     def fin(p):
         if split is None: return np.full(len(p), top)
-        t = np.clip((p[:, 1]-y0)/(y1-y0), 0, 1); return np.where(p[:, 2] < split[0]+(split[1]-split[0])*t, low, top)
-    shell(o, [ring(d, s) for d, s in prof], fin, .3); g = ring(-2.75, glass); r = [ring(-2.6, .93), ring(-2.85, .915), ring(-2.35, glass+.005)]; b = np.array([-1., 0, 0]); o.strip('black', r, [np.tile(b, (44, 1))]*3, True)
+        return np.where(tone(p) < 0, low, top)
+    tone = None if split is None else lambda p: p[:, 2]-split[0]-(split[1]-split[0])*np.clip((p[:, 1]-y0)/(y1-y0), 0, 1)
+    shell(o, [ring(d, s) for d, s in prof], fin, .3, line=tone); g = ring(-2.75, glass); r = [ring(-2.6, .93), ring(-2.85, .915), ring(-2.35, glass+.005)]; b = np.array([-1., 0, 0]); o.strip('black', r, [np.tile(b, (44, 1))]*3, True)
     G = np.concatenate([ring(-2.3, glass), ring(-2.3, .02)[:1]*0+np.r_[x-2.3-rake*(m[0]-y0), m[0], m[1]]]); n = np.tile([-.985, -.15, .06], (45, 1)); i = np.arange(44); o.add('steel', G, n/np.linalg.norm(n, axis=1)[:, None], np.stack([i, (i+1) % 44, np.full(44, 44)], 1))
     c.mirror = (-1, (0, 0, 0))
     if arm is None: return
@@ -28,6 +35,34 @@ def mirror(c, loop, x, depth, foot, split=None, rake=.22, top='paint', low='blac
     shell(o, S, low if low != top else top, .3)
 def window(c, name, view, finish='glass', rim='black', lip=.35, depth=.55, inset=-.3):
     c.pocket(name, view, depth, lip=lip, rim=rim, floor=None); c.skin(name, finish, inset)
+def near_edge(c, names, side=25):
+    """Distance to the outline of one or more regions, away from the middle of the car."""
+    i, j, P = border(c.sk, [c.lab[n] for n in names])[:3]; A, B = P[j[:, 0]], P[j[:, 1]]; k = (A[:, 1] > side) & (B[:, 1] > side); t = np.linspace(0, 1, 8, endpoint=False)[:, None, None]
+    tree = cKDTree((A[k]+(B[k]-A[k])*t).reshape(-1, 3)); return lambda Q: tree.query(Q)[0]
+def glassframe(c, w=1.6, post=0., give='wind', finish='black'):
+    """Black trim round the side glass, `w` cm wide. `post`: least painted width of the A-pillar, taken out of the windscreen or the door glass."""
+    ok = lambda P: (P[:, 1] > 38) & (P[:, 2] > 72)
+    if post: d = near_edge(c, ['door' if give == 'wind' else 'wind']); c.sk.region(lambda P: d(P)-post, lambda P: ok(P) | (P[:, 1] > 30) & (P[:, 2] > 72), 0, (c.lab[give],), 1, 2.)
+    d = near_edge(c, ['door']); k = c.lab.setdefault('frame', len(c.lab)+1); c.sk.region(lambda P: d(P)-w, ok, k, (c.lab['door'],), 1, 2.); c.frame = finish
+def pillar(c, over=1.1, finish='satin', trim=True):
+    """Inner A-pillar trim between the windscreen and the door glass: straight, smooth edges that lap over both openings like the painted glass border."""
+    out = []
+    if 'frame' in c.lab: c.skin('frame', c.frame)
+    if not trim: return
+    for names in (('wind',), ('door', 'frame', 'pillarB', 'pillarC', 'quarter')):
+        P = border(c.sk, [c.lab[n] for n in names if n in c.lab])[2]; out.append(P[P[:, 1] > 25])
+    W, D = out; lo = max(np.sort(W[:, 2])[20], np.sort(D[:, 2])[20])+1.; hi = min(W[:, 2].max(), D[:, 2].max())-3.5; z = np.linspace(lo, hi, 24); E = []
+    for P, key in ((W, 1), (D, 0)):
+        q = np.array([P[np.abs(P[:, 2]-a) < 1.3][np.argmax(P[np.abs(P[:, 2]-a) < 1.3][:, key])] for a in z]); E.append(q)
+    g = np.linalg.norm(E[0]-E[1], axis=1); k0 = int(np.argmax(g < 1.5*np.median(g[6:]))); print('   pillar trim from z %.0f to %.0f, %.1f..%.1f wide' % (z[k0], z[-1], g[k0:].min(), g[k0:].max()))   # below that the two openings part round the mirror foot
+    E = [np.stack([np.polyval(np.polyfit(z[k0:-2], q[k0:-2, k], 2), np.linspace(z[k0], z[-1], 24)) for k in (0, 1)]+[np.linspace(z[k0], z[-1], 24)], 1) for q in E]
+    E = [np.concatenate([e[:1]+(e[:1]-e[1:2])*3, e, e[-1:]+(e[-1:]-e[-2:-1])*3.]) for e in E]; w, d = E; n = c.sk.normal((w+d)/2); a = d-w; L = np.linalg.norm(a, axis=1)[:, None]; a /= np.maximum(L, .5); t = np.linspace(0, 1, len(w))[:, None]; t = np.clip((1-t)/.3, 0, 1); t = t*t*(3-2*t); lap = over*t-.28*L*(1-t); w, d = w-a*lap-n*1.1, d+a*lap-n*1.1;   # runs out into the roof lining instead of ending in a step
+    m = (w+d)/2-n*1.3
+    def under(P, by):  # sink any point that is nearer to the outer skin than `by`
+        P = P.copy()
+        for _ in range(6): P -= c.sk.normal(P)*np.maximum(c.sk.F(P)+by, 0)[:, None]
+        return P
+    S = [under(p, by) for p, by in ((w, 1.1), (w-n*.5, 1.6), ((w*3+d)/4-n*1.3, 2.4), (m-n*.3, 2.7), ((w+3*d)/4-n*1.3, 2.4), (d-n*.5, 1.6), (d, 1.1), ((w+d)/2, 1.2))]; loft(c.o, finish, [np.stack([p[t] for p in S]) for t in range(len(w))])
 def handle(c, x0, x1, z, dz=0., out=2.5, h=1.6, finish='paint', n=14):
     """Grab handle standing off the door between x0 and x1."""
     x = np.linspace(x0, x1, n); a = np.linspace(0, 1, n); w = np.sin(np.pi*np.clip(a, .04, .96))**.35; zz = z+dz*(a-.5); t = np.linspace(0, 2*np.pi, 14, endpoint=False); b = c.sk.cast(np.stack([x, np.full(n, 130.), zz], 1), DIR['side'])
@@ -40,7 +75,7 @@ def fin(c, x0, x1, h, w=3., finish='paint'):
     loft(c.o, finish+'*', [np.array([[x, a, b_-.4+z*k] for (x, z), b_, a in zip(p, base, W)]+[[x, -a, b_-.4+z*k] for (x, z), b_, a in list(zip(p, base, W))[::-1]])*[1, f, 1] for k, f in ((0, 1), (.6, .7), (1., .16))])
 def close(c, floor, zlow=.5):
     """Dark underside, open shut lines, then paint."""
-    sk = c.sk; k = sk.L == 0; low = (sk.V[sk.T][:, :, 2].max(1) < floor(sk.V[sk.T][:, :, 0].mean(1))+zlow) & k; sk.L[low] = 99; emit_label(sk, c.o, 99, 'black'); open_gaps(sk, c.o); emit_label(sk, c.o, 0, 'paint')
+    sk = c.sk; s = lambda P: P[:, 2]-floor(P[:, 0])-zlow; sk.region(s, lambda P: s(P) < 6, 99, (0,), 1, 1.5); emit_label(sk, c.o, 99, 'black'); open_gaps(sk, c.o); emit_label(sk, c.o, 0, 'paint')
 def even(p, n=16, y0=-9., k=3):
     """Edge that crosses the middle of the car as one smooth curve: x = a + b*y^2 + c*y^4 through traced points, given from the middle outwards -> (x, y)."""
     p = np.asarray(p, float); y = np.abs(p[:, 1]); s = y.max(); A = np.stack([y*0+1, (y/s)**2, (y/s)**4][:k if len(p) > 4 else 2], 1); k = np.linalg.lstsq(np.r_[A, [[0, 0, .15][:A.shape[1]]]], np.r_[p[:, 0]-p[-1, 0], 0], rcond=None)[0]; t = np.linspace(y0, s, n); return np.stack([p[-1, 0]+sum(k[i]*(t/s)**(2*i) for i in range(len(k))), t], 1)
@@ -50,7 +85,7 @@ def raised(body, view, poly, h, w, round_=2.):
     """Raise (h>0) or sink the panel inside a drawn outline, blending over w cm from its edge."""
     f = poly_sd(smooth_loop(poly, 120) if round_ else poly); s = -1. if view == 'rear' else 1.
     def fn(u, v): U, V = np.broadcast_arrays(u, v); return s*h*ease(-f(np.stack([U.ravel(), V.ravel()], 1))/w).reshape(U.shape)
-    body.add(view, fn)
+    body.add(view, fn); body.__dict__.setdefault('steps', []).append((f, view, w))
 def crease(body, view, line, h, up, down, ends=8., noise=0):
     """Step along a drawn line: h at the line, dying out over `up` on its left and `down` on its right."""
     p = np.asarray(line, float); f = curve([tuple(q) for q in p]); a, b = p[0, 0], p[-1, 0]
@@ -117,7 +152,8 @@ def mirror_at(c, photo, crop, loop, x, depth, foot, split=None, blade=None, side
     if blade:
         A, B = (spline(np.abs(at(q, x))*[1, 1, 1], 26) for q in blade); t = np.linspace(0, 2*np.pi, 18, endpoint=False); y = (A[:, 1]+B[:, 1])/2; r = k.get('rake', .22); S = []
         for i in range(26): m = (A[i]+B[i])/2; h = (A[i]-B[i])/2; w = depth*(.30+.12*i/25); S.append(m+[depth*.38-r*(m[1]-y.min()), 0, 0]+np.outer(np.sin(t), h)+np.outer(np.cos(t), [w, 0, 0]))
-        shell(c.o, S, k.get('low', 'black'), .3)
+        e = S[-1] if S[-1][:, 1].min() < S[0][:, 1].min() else S[0]; b = e.mean(0); g = c.sk.cast(np.array([[b[0], 130., b[2]-1.]]), DIR['side'])[0]; more = [e+np.array([0, g[1]-1.5-b[1], -1.])*t for t in (.34, .67, 1.)]   # the stalk ends inside the door
+        S = S+more if e is S[-1] else more[::-1]+S; print('   stalk', b.round(1), 'to skin', g.round(1)); shell(c.o, S, k.get('low', 'black'), .3)
 
 def cowl(B, ys, back=1.):
     """Plan line where the windscreen meets the bonnet: photographs taken from a low camera only graze it."""

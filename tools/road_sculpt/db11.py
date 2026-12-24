@@ -74,7 +74,8 @@ def build(cams, h=3.1):
     c.region('back', fillet(mid_x(q), [0, 0, 5, 6, 6, 6, 5, 4, 5, 0, 0]), 'top', lambda P: (P[:, 2] > 90) & (P[:, 0] < -80), band=2)
     win = np.array([(-120.6, 104.4), (-108, 111.8), (-93.8, 116.2), (-75, 119.4), (-56, 120.9), (-37, 121.3), (-18, 120.7), (0.2, 117.6), (12, 112.9), (28.6, 104.2), (45.5, 94.8), (44, 93.9), (10, 93.7), (-68, 93.4), (-92, 97.2), (-112, 101.6)])
     c.region('door', fillet(win, [1.2, 4, 4, 4, 4, 4, 4, 4, 4, 4, 1, 1, 3, 4, 4, 3]), 'side', lambda P: (P[:, 1] > 42) & (P[:, 2] > 90), band=2)
-    a, b = np.array([-79.6, 123.4]), np.array([-66, 90.]); w = np.array([1.1, 0]); c.region('pillarB', [a-w, a+w, b+w, b-w], 'side', lambda P: (P[:, 1] > 42) & (P[:, 2] > 90), over=('door',), refine=1)
+    glassframe(c, 1.3)
+    a, b = np.array([-79.6, 123.4]), np.array([-66, 90.]); w = np.array([1.1, 0]); c.region('pillarB', [a-w, a+w, b+w, b-w], 'side', lambda P: (P[:, 1] > 42) & (P[:, 2] > 90), over=('door',), refine=3)
     q = B([(880, 341), (1011, 326), (1126, 300), (1203, 275)]); print('   haunch', q.round(1).tolist())
     c.region('roofB', fillet([(-192.6, -9), (-192.6, 0), (-191, 24), (-184.6, 43), (-168, 52.4), (-146, 59.2), (-131, 61.4), (-119, 62.1), (-119, -9)], [0, 9, 9, 7, 9, 9, 7, 0, 0]), 'top', lambda P: (P[:, 2] > 90) & (P[:, 0] < -117) & (field_g(P) < 0), refine=1)
     c.region('roofA', [(-119, 101.75), (-112, 99.9), (-92, 95.7), (-68, 92.2), (10, 92.5), (50, 92.6), (66, 93.), (66, 140), (-119, 140)], 'side', lambda P: (P[:, 0] > -119.5) & (P[:, 0] < 68) & (P[:, 2] > 90) & (field_g(P) < 0), refine=1)
@@ -116,6 +117,7 @@ def ring(c, C, a, b, view, w=.3, pw=1., finish='gap'):
 def details(c, g):
     o, sk = c.o, c.sk; X = np.array([1., 0, 0]); B = lambda px: c.trace('rear2', px)
     for n, v in (('wind', 'top'), ('back', 'top'), ('door', 'side')): c.pocket(n, v, .5, lip=.35, rim='black', floor=None); c.skin(n, 'glass', -.3)
+    pillar(c)
     c.skin('pillarB', 'black'); c.skin('roofA', 'gloss'); c.skin('roofB', 'gloss')
     for n in ('ventA', 'ventB'):
         c.pocket(n, 'top', 2., lip=.3, rim='paint', wall='black', floor='inlet')

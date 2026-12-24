@@ -63,8 +63,9 @@ def build(cams, h=3.1):
     nose = lambda P: P[:, 0] > 150; tail = lambda P: P[:, 0] < -165; flank = lambda P: P[:, 1] > 50; up = lambda P: P[:, 2] > 60
     # ---- glass
     c.region('wind', fillet([(119, 0), (117.5, 30), (111, 54), (98, 70.5), (62, 61), (25, 50.5), (22.5, 30), (22, 0), (22, -30), (119, -30)], 3), 'top', lambda P: (P[:, 2] > 82) & (P[:, 0] > 5), band=2)
-    w = c.trace('side', [(436, 364), (460, 361), (520, 355.5), (604, 350), (625, 340), (650, 326), (630, 315), (605, 309), (560, 305), (505, 306), (478, 313.5), (458, 328), (440, 347)])
+    w = c.trace('side', [(386, 363.5), (460, 361), (520, 355.5), (604, 350), (625, 340), (650, 326), (630, 315), (605, 309), (560, 305), (500, 305.5), (460, 314), (432.6, 326.5), (404.5, 345)]); w[:5, 2] += [1.3, 1.3, 1.3, 1.3, .8]   # the glass stands on the shoulder ledge, not across it
     W = c.region('door', fillet(w[:, [0, 2]], [1, 1, 1, 1, 1, 1.5, 3, 3, 3, 6, 6, 4, 2]), 'side', lambda P: (P[:, 1] > 40) & (P[:, 2] > 79), over=('',), band=2)
+    glassframe(c, 1.6, 5., 'door')
     c.region('pillarB', [(-31.5, 85), (-28, 85), (-31, 125), (-34.5, 125)], 'side', lambda P: (P[:, 1] > 40) & (P[:, 2] > 82), over=('door',), refine=0)
     # ---- engine cover
     c.region('hatch', fillet([(-82, 0), (-86, 14), (-78, 31), (-84, 38), (-163, 44.5), (-168, 42), (-190, 7), (-191, 0), (-191, -20), (-82, -20)], 1.5), 'top', lambda P: P[:, 2] > 88, band=2)
@@ -83,8 +84,8 @@ def build(cams, h=3.1):
     c.region('lip', [(-9, 5), (120, 5), (120, 16.5), (93, 16.5), (60, 17.6), (40, 18.8), (-9, 20.)], 'front', lambda P: P[:, 0] > 176, refine=0)
     # ---- tail
     r = lambda px: c.trace('rear', px, RG)
-    t = r([(1172, 500), (1230, 484), (1340, 470), (1450, 459), (1480, 457), (1497, 500), (1480, 547), (1430, 553), (1300, 566), (1168, 580), (1196, 541)]); tp = t[:, 1:]; tp[3:7, 0] += [1.5, 4.5, 4., 2.]
-    TL = c.region('tail', fillet(tp, [1, 1, 1, 1, 1.5, 2, 1.5, 1, 1, 1.5, .6]), 'rear', lambda P: (P[:, 0] < -180) & (P[:, 2] > 68), refine=2)
+    t = r([(1172, 500), (1230, 484), (1340, 470), (1450, 459), (1480, 457), (1497, 500), (1480, 547), (1430, 553), (1300, 566), (1168, 580), (1196, 541)]); tp = np.array([*t[:3, 1:], (86.5, 94.5), (91.2, 93.6), (94.4, 91.6), (96.3, 87.6), (95.6, 85.), (94.2, 82.8), (91.5, 80.4), *t[7:, 1:]])   # the black tip runs forward along the wing
+    TL = c.region('tail', fillet(tp, [1, 1, 1, 1, 2, 2, .6, 2, 2, 1, 1, 1, 1.5, .6]), 'rear', lambda P: (P[:, 0] < -186) & (P[:, 2] > 68), refine=2)
     TV = c.region('tvent', fillet(r([(1195, 712), (1216, 676), (1252, 653), (1487, 614), (1492, 640), (1473, 688), (1290, 713)])[:, 1:], [2, 2, 2, 1.5, 1.5, 2, 1]), 'rear', tail, refine=2)
     CH = c.region('chmsl', fillet([(-30, 91.6), (28.5, 92.6), (29, 94.6), (-30, 93.8)], .6), 'rear', lambda P: P[:, 0] < -225, refine=2, band=2)
     c.region('lower', [(-9, 0), (120, 0), (120, 49), (93, 48.5), (88, 47.6), (45, 46.2), (38, 48.2), (-9, 48.2)], 'rear', lambda P: (P[:, 0] < -176), refine=1)
@@ -116,7 +117,7 @@ def build(cams, h=3.1):
 def details(c, g):
     o, sk = c.o, c.sk
     c.pocket('wind', 'top', .5, lip=.25, rim='black', floor=None); c.skin('wind', 'glass', -.25)
-    c.pocket('door', 'side', .6, lip=.35, rim='black', floor=None); c.skin('door', 'glass', -.3); c.skin('pillarB', 'black')
+    c.pocket('door', 'side', .6, lip=.35, rim='black', floor=None); c.skin('door', 'glass', -.3); c.skin('pillarB', 'black'); pillar(c)
     c.skin('hatch', 'carbon'); c.pocket('hglass', 'top', .4, lip=.15, rim='carbon', floor=None); c.skin('hglass', 'glass', -.2)
     for k in range(3): c.pocket('hv%d' % k, 'top', 2.4, lip=.4, rim='carbon', floor='mesh')
     c.pocket('louvre', 'top', 5., lip=.3, rim='carbon', floor='inlet')
@@ -145,10 +146,10 @@ def details(c, g):
     a = np.array([(206, 88, 14.5), (196, 92.5, 14.8), (184, 95.5, 16), (170, 97, 20)]); b = np.array([(201, 97.5, 17), (191, 101.5, 24), (180, 102.5, 31), (166, 100.5, 33)])
     loft(o, 'carbon', [np.stack([p+[0, 0, 0], q, q+[0, .5, -.2], p+[0, .6, -.8]]) for p, q in zip(spline(a, 12), spline(b, 12))])
     # tail lamps: two stacked chevrons per side with clear upper cells
-    c.pocket('tail', 'rear', 3.2, lip=.3, rim='black', floor='smoke'); c.skin('tail', 'redlens', -.15)
+    c.pocket('tail', np.array([.8, -.6, 0]), 3.2, lip=.3, rim='black', floor='smoke'); c.skin('tail', 'redlens', -.15)
     R = lambda px, f, w, d, **k: c.lines('rear', px, 'rear', f, w, d, grid=RG, smooth=False, **k)
     for f, d in (('tail', 1.5), ('stop', 1.25)):
-        R([(1478, 474), (1484, 503), (1462, 538), (1340, 552)], f, 2.6, d); R([(1312, 484), (1330, 508), (1300, 548), (1192, 566)], f, 2.6, d)
+        R([(1474, 476), (1484, 503), (1462, 536), (1340, 550)], f, 3.7, d); R([(1309, 487), (1328, 508), (1298, 545), (1194, 562)], f, 3.5, d)
         R([(1440, 520), (1350, 531)], f, 1., d+.2); R([(1285, 528), (1215, 543)], f, 1., d+.2)
     R([(1440, 476), (1352, 490)], 'steel', 3.4, 1.8); R([(1285, 492), (1205, 508)], 'steel', 3.2, 1.8)
     c.pocket('tvent', 'rear', 6., lip=.7, wall='black', floor='inlet'); pattern(sk, o, g['TV'], 'rear', [[(40, z), (100, z+5.5)] for z in np.arange(52, 80, 3.3)], 2.6, 1., 'gloss', ridge=.4); pattern(sk, o, g['TV'], 'rear', [[(a, 50), (a+4, 60), (a, 68), (a+4, 80)] for a in (66, 78)], 2.2, .8, 'gloss')

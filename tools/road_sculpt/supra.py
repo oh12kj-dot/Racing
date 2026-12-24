@@ -18,8 +18,10 @@ def build(cams, h=3.1):
     q = np.r_[R([(1479, 190), (1100, 192), (830, 205)]), Q([(1405, 185), (1395, 222), (1350, 260), (1200, 310), (1000, 375), (840, 430), (700, 470), (610, 489)]), R([(1150, 691), (1479, 692)])]; q[-1, 1] = -9; hd = even(q[:4], k=2); c.region('rglass', fillet(np.r_[hd, q[4:, :2]], [0]*(len(hd)-1)+[2, 4, 4, 3, 3, 3, 3, 3, 4, 0]), 'top', lambda p: up(p) & (p[:, 0] < -30), band=2)
     lo = S([(-38, 648), (60, 690), (130, 708), (230, 715), (500, 706), (830, 700), (1100, 690), (1400, 666), (1450, 662), (1530, 640), (1600, 604), (1700, 540), (1787, 468)], 'sd'); hi = S([(1780, 455), (1700, 430), (1600, 405), (1450, 370), (1250, 345), (1050, 325), (850, 313), (680, 310), (600, 300), (520, 330), (400, 395), (200, 505), (0, 625)], 'sd')
     c.region('door', fillet(np.r_[lo, hi], [.3, 2, 2, 2, 3, 3, 3, 3, 2, 3, 3, 3, .5, .5]+[3]*6+[2, 1.5, 2, 3, 3, 1]), 'side', lambda p: (p[:, 1] > 38) & up(p), band=2)
-    a = q0[3:, :2]; b = a+[[0, 3.6], [1., 4.6], [1.5, 5.2], [1.5, 5.4], [1.5, 5.]]; c.region('pillar', np.r_[a, b[::-1]], 'top', lambda p: up(p) & (p[:, 0] > -30), over=('', 'door'), refine=1)
-    q = S([(1448, 366), (1462, 370), (1368, 672), (1344, 672)], 'sd'); q[:2, 1] += 2; q[2:, 1] -= 2; c.region('pillarB', q, 'side', lambda p: (p[:, 1] > 38) & up(p), over=('door',), refine=1)
+    # black A-pillar: a band of even width along the side of the screen
+    a = q0[3:, :2]; f, d = in_view(np.r_[a-[0, 6.], (a+[[-3., 14.], [0, 14.], [0, 14.], [0, 14.], [3., 14.]])[::-1]], 'top'), near_edge(c, ['wind']); k = c.lab.setdefault('pillar', len(c.lab)+1); c.sk.region(lambda P: np.maximum(d(P)-4.6, f(P)), lambda p: up(p) & (p[:, 0] > -30) & (p[:, 1] > 30), k, (0, c.lab['door']), 1, 2.)
+    glassframe(c, 1.6)
+    q = S([(1448, 366), (1462, 370), (1368, 672), (1344, 672)], 'sd'); q[:2, 1] += 2; q[2:, 1] -= 2; c.region('pillarB', q, 'side', lambda p: (p[:, 1] > 38) & up(p), over=('door',), refine=3)
     # ---- nose
     c.region('lamp', fillet(F([(145, 795), (190, 735), (350, 675), (480, 625), (530, 590), (700, 390), (790, 290), (870, 255), (1100, 190), (1350, 132), (1450, 135), (1510, 180), (1545, 280), (1545, 370), (1500, 440), (1400, 505), (1200, 565), (800, 660), (400, 745), (165, 800)], 'hl')[:, 1:], [.4, 1.5, 2, 2, 1.5, 2, 2, 2, 2, 2, 1.5, 2, 2, 2, 2, 2, 2, 3, 3, .5]), 'front', nose, refine=2)
     DU = c.region('duct', fillet(F([(160, 1070), (500, 1019), (1060, 938), (1130, 978), (1200, 1090), (1228, 1200), (1236, 1290), (1165, 1356), (900, 1384), (560, 1415), (370, 1405), (290, 1350), (230, 1240)], 'hl')[:, 1:], [.6, 3, 1.5, 2, 2, 2, 1, .4, 3, 3, 2, 2, 3]), 'front', nose, refine=2)
@@ -48,7 +50,7 @@ def build(cams, h=3.1):
     c.plate = (-214., 0, R([(1479, 1405)])[0, 2]); details(c, T, P, S, dict(MO=MO, DU=DU)); return c
 def details(c, T, P, S, g):
     o, sk = c.o, c.sk; X = np.array([1., 0, 0]); F = lambda px, k='fr': T('front2', px, k); R = lambda px, k='re': T('rear', px, k); Q = lambda px: T('rearq', px, 'rq')
-    window(c, 'wind', 'top'); window(c, 'rglass', 'top'); window(c, 'door', 'side'); c.skin('pillarB', 'black'); c.skin('pillar', 'gloss')
+    window(c, 'wind', 'top'); window(c, 'rglass', 'top'); window(c, 'door', 'side'); pillar(c, trim=False); c.skin('pillarB', 'black'); c.skin('pillar', 'gloss')
     for x0, x1 in ((1355, 1448), (1363, 1455)): q = T('side', [(x0, 640), (x1, 408)], 'sd'); q = np.linspace(q[0], q[1], 14); q = sk.cast(np.stack([q[:, 0], np.full(14, 130.), q[:, 2]], 1), DIR['side']); o.ribbon('satin', q+sk.normal(q)*.05, sk.normal(q), .35, .1)
     # head lamp: J-shaped running light, three stacked projector pairs, blue-black shroud
     D = np.array([-.80, -.50, -.32]); D /= np.linalg.norm(D); c.pocket('lamp', D, 6., lip=.5, rim='gloss', floor='smoke'); c.skin('lamp', 'lens', -.12); L = lambda px, f, w, d, **k: c.lines('front2', P('front2', px, 'hl'), D, f, w, d, **k)
@@ -91,6 +93,6 @@ def details(c, T, P, S, g):
     q = F([(80, 1208)], 'hl')[0]; n = sk.normal(q[None])[0]; t = np.linspace(0, 2*np.pi, 25); u = np.cross(n, (0, 0, 1.)); u /= np.linalg.norm(u); v = np.cross(u, n); d = np.cos(t)[:, None]*u+np.sin(t)[:, None]*v; o.strip('paint', [q-n*.3+d*2.4, q+n*.7+d*1.9, q+n*.9+d*1.3, q+n*.9+d*.01], [d, d+n, n+d*.2, np.tile(n, (25, 1))]); o.ribbon('gap', q+n*.95+d*1.1, n, .14)
     sensor(c, R([(484, 1605)])[0]*0+R([(477, 1605)])[0]*0+T('rear', [(1590, 970)], 'px')[0]); sensor(c, R([(955, 1758)])[0])
     # mirrors: two-tone housing with the lamp strip along its lower edge
-    M = plane(c.cam['front2'], P('front2', [(365, 440), (388, 385), (430, 347), (520, 323), (580, 322), (596, 340), (592, 400), (572, 470), (558, 500), (470, 503), (400, 484), (362, 464)], 'fr'), 0, 24.); M[:, 1] = np.abs(M[:, 1]); s = plane(c.cam['front2'], P('front2', [(560, 462), (365, 445)], 'fr'), 0, 24.)[:, 2]; f = sk.cast(np.array([[34., 130., 92.5]]), DIR['side'])[0]; print('   mirror', M[:, 1:].min(0).round(1), M[:, 1:].max(0).round(1), 'foot', f.round(1)); mirror(c, M[:, 1:], 24., 20., f-[0, 1., 0], split=tuple(s), low='gloss', rake=.25)
+    M = plane(c.cam['front2'], P('front2', [(365, 440), (388, 385), (430, 347), (520, 323), (580, 322), (596, 340), (592, 400), (572, 470), (558, 500), (470, 503), (400, 484), (362, 464)], 'fr'), 0, 24.); M[:, 1] = np.abs(M[:, 1]); s = plane(c.cam['front2'], P('front2', [(560, 462), (365, 445)], 'fr'), 0, 24.)[:, 2]; f = sk.cast(np.array([[29., 130., 88.]]), DIR['side'])[0]; print('   mirror', M[:, 1:].min(0).round(1), M[:, 1:].max(0).round(1), 'foot', f.round(1)); mirror(c, M[:, 1:], 24., 20., f-[0, 1., 0], split=tuple(s), low='gloss', rake=.25, arm=(2.6, 1.5))
     badge(c, (0, F([(1522, 1423)])[0, 2]), 'front', 14.6, .56); badge(c, (0, R([(1479, 918)])[0, 2]), 'rear', 14.2, .70)
     wipers(c, [((66., 14.), (62., 40.), (64., -22.)), ((64., -36.), (62., -6.), (49., -60.))], None); liner(c, -110, 60, 88); close(c, floor)

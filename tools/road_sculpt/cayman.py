@@ -15,7 +15,8 @@ def build(cams, h=3.1):
     q = T('front', [(303, 434), (345, 370), (400, 285), (440, 225), (472, 185), (505, 160), (560, 141), (700, 128), (980, 121)]); q[-1, 1] = -9; q[0, :2] = (62., 71.5); e = np.array([(87.5, -9), (87., 14), (84.5, 32), (77., 52), (69., 64.)])
     c.region('wind', fillet(np.r_[q[:, :2], e], [1.5, 0, 0, 0, 4, 5, 4, 0, 0, 0, 3, 5, 5, 2]), 'top', lambda p: (p[:, 2] > 82) & (p[:, 0] > 0), band=2)
     q = T('side', [(98, 455), (200, 375), (330, 283), (460, 200), (600, 142), (740, 110), (900, 98), (1060, 105), (1220, 125), (1400, 160), (1560, 197), (1700, 233), (1745, 243), (1762, 262), (1720, 320), (1650, 360), (1540, 388), (1400, 408), (1250, 421), (900, 437), (450, 452)], 'sd'); c.region('door', fillet(q[:, [0, 2]], [.5]+[3]*10+[2, 1, 1, 2]+[3]*6), 'side', lambda p: (p[:, 1] > 38) & (p[:, 2] > 80), band=2)
-    q = T('side', [(1303, 145), (1340, 152), (1268, 425), (1235, 425)], 'sd')[:, [0, 2]]; q[:2, 1] += 5; q[2:, 1] -= 4; c.region('pillarB', q, 'side', lambda p: (p[:, 1] > 38) & (p[:, 2] > 80), over=('door',), refine=1)
+    glassframe(c, 2.2)
+    q = T('side', [(1303, 145), (1340, 152), (1268, 425), (1235, 425)], 'sd')[:, [0, 2]]; q[:2, 1] += 5; q[2:, 1] -= 4; c.region('pillarB', q, 'side', lambda p: (p[:, 1] > 38) & (p[:, 2] > 80), over=('door',), refine=3)
     q = T('rear', [(980, 149), (1200, 152), (1380, 170), (1458, 188), (1455, 260), (1446, 350), (1436, 392), (1405, 405), (980, 404)]); q[[0, -1], 1] = -9; print('   rear glass', q.round(0).tolist()); c.region('rglass', fillet(q[:, :2], [0, 6, 3, 3, 0, 4, 3, 3, 0]), 'top', lambda p: p[:, 2] > 84, band=2)
     # ---- nose
     lamp = lambda px: T('front', px, 'fr')
@@ -50,6 +51,7 @@ def build(cams, h=3.1):
 def details(c, T, P, g):
     o, sk = c.o, c.sk; X = np.array([1., 0, 0]); lamp = lambda px: T('front', px, 'fr'); R = lambda px: T('rear', px, 're')
     for n, v in (('wind', 'top'), ('rglass', 'top'), ('door', 'side')): window(c, n, v)
+    pillar(c)
     c.skin('pillarB', 'black')
     # head lamp: dark bowl, projector in its ring, four daytime points, LED block, ribbed lower edge
     D = np.array([-.80, -.42, -.42]); D /= np.linalg.norm(D); c.pocket('lamp', D, 4.6, lip=.35, rim='black', floor='smoke'); c.skin('lamp', 'lens', -.12)
@@ -81,7 +83,7 @@ def details(c, T, P, g):
     c.pocket('mark', 'side', 1., lip=.2, rim='black', floor='steel'); c.skin('mark', 'lens', -.1)
     q = T('side', [(1010, 625), (1285, 615)], 'sd'); handle(c, min(q[:, 0]), max(q[:, 0]), q[:, 2].mean()+.4, dz=-1.4, out=2.4, h=1.7)
     q = T('rearq2', [(1612, 377)])[0]; flap(c, (q[0], q[1]), 8.6, 'top')
-    for sd in (1, -1): q = T('side', [(720, 448)])[0]; word(c, 'GTS4.0', (q[0]-1, q[2]), 'side', 3., 3.5, 'black', .22, side=sd, slant=.3 if 1 else 0, wide=1.15)
+    for sd in (1, -1): a, b = T('side', [(742, 448), (801, 448)] if sd < 0 else [(791, 448), (730, 448)]); word(c, 'GTS', (a[0], a[2]), 'side', 2.9, 4.9, 'black', .24, side=sd, slant=.55, wide=1.45); word(c, '4.0', (b[0], b[2]), 'side', 3., 2.7, 'black', .24, side=sd, slant=.55, wide=1.15)
     # sensors
     for ph, px in (('front', (655, 887)), ('front', (190, 863)), ('rear', (1339, 772)), ('rear', (1748, 786))): q = T(ph, [px])[0]; n = sk.normal(q[None])[0]; a = np.cross(n, (0, 0, 1.)); a /= np.linalg.norm(a); b = np.cross(a, n); t = np.linspace(0, 2*np.pi, 21); o.ribbon('gap', q+n*.04+1.05*(np.cos(t)[:, None]*a+np.sin(t)[:, None]*b), n, .14)
     M = plane(c.cam['front'], P('front', [(72, 395), (92, 362), (135, 340), (190, 331), (222, 334), (235, 362), (240, 405), (243, 435), (205, 446), (160, 448), (115, 432), (85, 415)]), 0, 48.); f = sk.cast(np.array([[55., 130., 87.5]]), DIR['side'])[0]
