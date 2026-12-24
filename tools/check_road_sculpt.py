@@ -11,11 +11,25 @@ import zlib
 import numpy as np
 
 UE = Path(__file__).resolve().parents[1]/'ue/Source/RaceSpectator'
-ORDER = ['paint', 'black', 'gloss', 'carbon', 'satin', 'mesh', 'inlet', 'gap', 'smoke', 'steel', 'white', 'tail', 'amber', 'hide', 'red', 'glass', 'lens', 'redlens', 'stop']
+ORDER = ['paint', 'black', 'gloss', 'carbon', 'satin', 'mesh', 'inlet', 'gap', 'smoke', 'steel', 'white', 'tail', 'amber', 'hide', 'red', 'glass', 'lens', 'redlens', 'stop', 'sky', 'blue', 'silver']
 BODY = ('paint', 'black', 'gloss', 'carbon', 'satin')
-# x min, x max, half width, top (cm)
-SIZE = {'Civic': (-228.7, 230.9, 93.7, 139.7), 'Db11': (-233.1, 242.3, 96.2, 128.4), 'Mc20': (-227.1, 243.3, 97.8, 122.3)}
-CARS = ('Civic', 'Db11', 'Mc20', 'Gr86', 'Zr1', 'Camaro')
+# x min, x max, half width with the door mirrors, top (cm)
+SIZE = {
+    'Supra': (-212.3, 218.4, 94.0, 127.5),
+    'Z': (-219.7, 219.6, 92.5, 130.5),
+    'Mustang': (-244.1, 238.6, 99.7, 138.9),
+    'M2': (-238.6, 220.7, 100.5, 143.3),
+    'Cayman': (-213.3, 222.8, 94.6, 127.2),
+    'R8': (-207.2, 230.7, 100.2, 124.1),
+    'Gtr': (-233.2, 226.1, 96.0, 136.5),
+    'Civic': (-228.7, 230.9, 101.5, 139.7),
+    'Gr86': (-215.8, 210.5, 103.0, 128.2),
+    'Zr1': (-248.3, 236.0, 102.6, 136.3),
+    'Camaro': (-242.5, 240.6, 95.8, 133.0),
+    'Db11': (-233.1, 242.3, 101.0, 128.3),
+    'Mc20': (-227.1, 243.2, 104.6, 122.2),
+}
+CARS = ('Supra', 'Z', 'Mustang', 'M2', 'Cayman', 'R8', 'Gtr', 'Civic', 'Gr86', 'Zr1', 'Camaro', 'Db11', 'Mc20')
 
 
 def unpack(raw):

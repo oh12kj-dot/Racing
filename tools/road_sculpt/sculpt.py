@@ -30,7 +30,14 @@ def bell(t): return np.exp(-np.square(t))
 
 class Sheet:
     """w(u, v) from feature lines; each line is (v along u, w along u)."""
-    def __init__(self, u, v, lines, su=3., sv=2., step=1., extrapolate=False):
+    def __init__(self, u, v, lines, su=3., sv=2., step=1., extrapolate=False, raw=False, sym=None):
+        if sym:   # 'u' or 'v' is the distance from the centre line: work on both halves, so that the middle of the car has no fold
+            m = 24.; k = int(m/step); f = lambda b: [(-q, w) for q, w in b if q > 0]+list(b); U0 = (u[0]-(m if sym == 'u' else 0), u[1]); V0 = (v[0]-(m if sym == 'v' else 0), v[1])
+            L = [(f(a), f(b)) for a, b in lines] if sym == 'u' else lines+[([(q, -w) for q, w in a], b) for a, b in lines if max(w for _, w in a) > 0]
+            S = Sheet(U0, V0, L, su, sv, step, extrapolate, True); self.u0, self.v0, self.h = u[0], v[0], step
+            self.U, self.V, self.T = (S.U[k:], S.V, S.T[k:]) if sym == 'u' else (S.U, S.V[k:], S.T[:, k:])
+            if not raw: self.bake()
+            return
         self.u0, self.v0, self.h = u[0], v[0], step
         U, V = np.arange(u[0], u[1]+step, step), np.arange(v[0], v[1]+step, step)
         L = [(curve(a)(U), curve(b)(U)) for a, b in lines]
@@ -43,7 +50,8 @@ class Sheet:
                 d = f.derivative(); T[i] += d(k[0])*np.minimum(V-k[0], 0)+d(k[-1])*np.maximum(V-k[-1], 0)
         if su: T = gaussian_filter1d(T, su/step, axis=0, mode='nearest')
         if sv: T = gaussian_filter1d(T, sv/step, axis=1, mode='nearest')
-        self.U, self.V, self.T = U, V, T; self.bake()
+        self.U, self.V, self.T = U, V, T
+        if not raw: self.bake()
     def add(self, fn):
         self.T = self.T+fn(self.U[:, None], self.V[None, :]); self.bake(); return self
     def bake(self):
@@ -340,7 +348,13 @@ class Car:
         self.n = name; self.cam = cams; self.sk = Skin(field, box, h); self.o = Out(); self.next = 1; self.lab = {}
         for t in (fold, fold, fold): self.fold(t)
     def fold(self, deg):
-        sk = self.sk; E = sk.edges(); n = sk.normal(sk.V); c = (n[E[:, 0]]*n[E[:, 1]]).sum(1); l = np.linalg.norm(sk.V[E[:, 0]]-sk.V[E[:, 1]], axis=1); E = E[(c < np.cos(np.radians(deg))) & (l > .3*sk.h)]
+        """Halve edges along which the skin turns: between the two ends, or in between (a narrow lip with equal normals on both sides)."""
+        sk = self.sk; E = sk.edges(); n = sk.normal(sk.V); a, b = n[E[:, 0]], n[E[:, 1]]; c = (a*b).sum(1); l = np.linalg.norm(sk.V[E[:, 0]]-sk.V[E[:, 1]], axis=1); m = a+b; m /= np.maximum(np.linalg.norm(m, axis=1), 1e-9)[:, None]; P = sk.V[E].mean(1); g = sk.grad(P); q = np.maximum(np.linalg.norm(g, axis=1), .2)
+        E = E[((c < np.cos(np.radians(deg))) | ((g*m).sum(1)/q < np.cos(np.radians(.6*deg))) & (np.abs(P[:, 1]) > .01) | (np.abs(sk.F(P))/q > .08)) & (l > .3*sk.h)]
+        if len(E): k = len(sk.V); sk._split(E[:, 0], E[:, 1], sk.V[E].mean(1)); sk.project(2, np.arange(k, len(sk.V)))
+        # a reflection is drawn from normals interpolated along the edge: halve it wherever that is more than 1.5 degrees off, or highlights look torn
+        E = sk.edges(); n = sk.normal(sk.V); m = n[E[:, 0]]+n[E[:, 1]]; m /= np.maximum(np.linalg.norm(m, axis=1), 1e-9)[:, None]; P = sk.V[E].mean(1); g = sk.grad(P); q = np.maximum(np.linalg.norm(g, axis=1), .2); l = np.linalg.norm(sk.V[E[:, 0]]-sk.V[E[:, 1]], axis=1)
+        E = E[((g*m).sum(1)/q < np.cos(np.radians(1.5))) & (np.abs(P[:, 1]) > .01) & (l > .8)]
         if len(E): k = len(sk.V); sk._split(E[:, 0], E[:, 1], sk.V[E].mean(1)); sk.project(2, np.arange(k, len(sk.V)))
     def trace(self, photo, px, grid=None):
         """Photo pixels -> points on the skin, folded to y>=0. grid=(x0,y0,scale) undoes an enlargement."""
@@ -355,6 +369,7 @@ class Car:
         P[:, 1] = np.abs(P[:, 1]); return P
     def region(self, name, poly, view, ok, over=('',), refine=1, band=2.5):
         k = self.lab.setdefault(name, len(self.lab)+1); ov = [0 if a == '' else self.lab[a] for a in over]; i, j, _ = VIEW[view]
+        if view == 'top': ok_ = ok; ok = lambda p: ok_(p) & (p[:, 2] > 45)   # not the underside as well
         poly = np.asarray(poly); poly = poly[:, [i, j]] if poly.shape[1] == 3 else poly; n = self.sk.region(in_view(poly, view), ok, k, ov, refine, band)
         if n == 0: print('   EMPTY region', name)
         return poly
@@ -369,7 +384,7 @@ class Car:
             self.region(n, np.stack([x+r*np.cos(t), z+r*np.sin(t)], 1), 'side', lambda P: P[:, 1] > ymin, over=('', *[a for a in self.lab if not a.startswith('arch')]), refine=1); self.pocket(n, 'side', depth, lip=lip, wall=liner, floor=None); self.drop(n)
             # close the wheelhouse inboard of the tyre, or daylight shows through from the other side
             a = rear if x < 0 else -32.; q = np.radians(np.linspace(a, 180-a, 60)); s = np.stack([np.cos(q), 0*q, np.sin(q)], 1); R = r-lip-.15; at = lambda y, k: np.array([x, y, z])+s*k
-            self.o.strip(liner, [at(ymin+6., R), at(inner, R)], [-s, -s]); self.o.strip(liner, [at(inner, R), at(inner, .1)], [np.tile([0, 1., 0], (60, 1))]*2)
+            self.o.strip(liner, [at(ymin+16., R), at(inner, R)], [-s, -s]); self.o.strip(liner, [at(inner, R), at(inner, .1)], [np.tile([0, 1., 0], (60, 1))]*2)
     def lines(self, photo, px, view, finish, w, depth, ridge=.2, grid=None, n=30, smooth=True):
         """Lamp element drawn on the photo and hung behind the lens."""
         P = self.trace(photo, px, grid); P = spline(P, n) if smooth else np.concatenate([np.linspace(P[k], P[k+1], 8) for k in range(len(P)-1)]); D = DIR[view] if isinstance(view, str) else np.asarray(view, float); self.o.ribbon(finish, P+D*depth, -D, w, ridge); return P
@@ -419,6 +434,7 @@ def word(c, text, at, view, h, adv, finish='steel', r=.17, side=1, slant=0., wid
     for k, ch in enumerate(text):
         for s in GLYPH.get(ch, []):
             s = np.array(s, float); q = np.concatenate([np.linspace(s[i], s[i+1], 4)[:-1] for i in range(len(s)-1)]+[s[-1:]]); x = adv*(k-(len(text)-1)/2)+(q[:, 0]*wide+slant*q[:, 1])*h/2; Q = lift(c.sk, P+x[:, None]*u+(q[:, 1]*h/2)[:, None]*v, n)
+            if view in ('front', 'rear'): i, j, a_ = VIEW[view]; S = np.zeros((len(x), 3)); S[:, 1] = at[0]+x*u[1]/abs(u[1]); S[:, 2] = at[1]+q[:, 1]*h/2*abs(v[2]); S[:, 0] = 270. if view == 'front' else -270.; Q = c.sk.cast(S, DIR[view])   # keeps the line level on a curved panel
             if np.isnan(Q).any(): print('   word off skin', text, ch); continue
             keep = np.r_[True, np.linalg.norm(np.diff(Q, axis=0), axis=1) > 1e-3]; Q = Q[keep]
             if edge: c.o.tube(edge+'*', Q+n*rise*.4, r*1.55, 6, up=n, flat=.6)

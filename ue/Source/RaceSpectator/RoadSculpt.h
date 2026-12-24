@@ -31,6 +31,13 @@ namespace Emblems
 #include "RoadSculptCivic.inl"
 #include "RoadSculptDb11.inl"
 #include "RoadSculptMc20.inl"
+#include "RoadSculptCayman.inl"
+#include "RoadSculptSupra.inl"
+#include "RoadSculptZ.inl"
+#include "RoadSculptMustang.inl"
+#include "RoadSculptM2.inl"
+#include "RoadSculptR8.inl"
+#include "RoadSculptGtr.inl"
 
 struct FSculptedShell
 {
@@ -107,7 +114,8 @@ struct FSculptedShell
         const FFinish Finish[]={{&M,Paint},{&M,Black},{&M,FColor(15,17,20,96)},{&M,Carbon},{&M,FColor(25,26,29,226)},
             {&M,FColor(32,35,39,150)},{&M,Inlet},{&M,FColor(7,8,10,235)},{&M,FColor(24,27,31,104)},{&M,Steel},
             {&M,FColor(226,234,243,19)},{&M,FColor(150,14,20,60)},{&M,Accent},{&M,Hide},{&M,FColor(178,22,30,105)},
-            {&Glass,Ice},{&Optics.Polycarbonate,Ice},{&Optics.Garnet,FColor(105,43,51,64)},{&Stop,Hot}};
+            {&Glass,Ice},{&Optics.Polycarbonate,Ice},{&Optics.Garnet,FColor(105,43,51,64)},{&Stop,Hot},
+            {&M,FColor(74,150,214,90)},{&M,FColor(18,40,112,90)},{&M,FColor(118,121,126,96)}};
         TArray<double> P[3],N[2];TArray<int32> I;
         for(int32 Pass=0;Pass<2;++Pass) for(int32 F=0;F<UE_ARRAY_COUNT(Finish);++F)
         {
@@ -150,7 +158,7 @@ struct FSculptedShell
         }
         for(int32 K=0;K<S.LampCount;++K) for(double Hand:{1.,-1.})
             Optics.Projector(M,{S.Lamps[K][0]-1.,Hand*S.Lamps[K][1],S.Lamps[K][2]-1.6},FVector(.93,.12*Hand,.12),S.Lamps[K][3]);
-        for(double Hand:{1.,-1.}) MirrorAssembly(M,S.MirrorStyle,{S.Mirror.X,Hand*S.Mirror.Y,S.Mirror.Z},Hand,Paint);
+        if(S.MirrorStyle>=0) for(double Hand:{1.,-1.}) MirrorAssembly(M,S.MirrorStyle,{S.Mirror.X,Hand*S.Mirror.Y,S.Mirror.Z},Hand,Paint);
         return At0==Raw.GetData()+Raw.Num();
     }
 };

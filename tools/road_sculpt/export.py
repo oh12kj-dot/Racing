@@ -6,7 +6,7 @@ Layout of the unpacked bytes (little endian), once per finish in ORDER:
 """
 import sys, zlib, importlib, pickle, numpy as np; sys.path.insert(0, 'tools/road_sculpt')
 import render as R
-ORDER = ['paint', 'black', 'gloss', 'carbon', 'satin', 'mesh', 'inlet', 'gap', 'smoke', 'steel', 'white', 'tail', 'amber', 'hide', 'red', 'glass', 'lens', 'redlens', 'stop']
+ORDER = ['paint', 'black', 'gloss', 'carbon', 'satin', 'mesh', 'inlet', 'gap', 'smoke', 'steel', 'white', 'tail', 'amber', 'hide', 'red', 'glass', 'lens', 'redlens', 'stop', 'sky', 'blue', 'silver']
 def weld(V, N, T):
     K = np.concatenate([np.round(V*100), np.round(N*60)], 1).astype(np.int64); u, f, i = np.unique(K, axis=0, return_index=True, return_inverse=True); T = i.ravel()[T]; V, N = V[f], N[f]
     T = T[(T[:, 0] != T[:, 1]) & (T[:, 1] != T[:, 2]) & (T[:, 0] != T[:, 2])]
