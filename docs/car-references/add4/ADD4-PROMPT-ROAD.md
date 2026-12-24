@@ -49,6 +49,8 @@
 
 Revuelto はメーカーのメディアサイトの諸元ページがこの環境から開けなかった。KJPC の AI が Lamborghini 公式の数値で確かめ直す。
 
+参照写真の一覧は [README-ADD4.md](README-ADD4.md) と [references-add4.json](references-add4.json)（2026-12-24 作成）。正面・真横・真後ろの候補は 296 GTB・765LT・Revuelto が3方向ずつ、Charger は未特定。
+
 ## プロンプト
 
 ```text
@@ -69,13 +71,13 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）の Road Sport クラス
 1. 今開いているフォルダが Racing の作業ツリーか確かめる（`git remote -v` に github.com/oh12kj-dot/Racing があること）。違えば KJPC の中で Racing の作業ツリーを探して、そこで作業する。見つからなければ止まって、どのフォルダか KJ に聞く。
 2. `git status` で、コミットしていない変更や途中のマージ・リベースがないか確かめる。あれば何も変えずに止まり、変更のあるファイルの一覧を KJ に報告する（消したり退避したりしない）。
 3. `py -I tools/clean_workspaces.py check` を実行し、FAIL があれば CLAUDE.md の規則どおり容量を是正してから進める。
-4. `git fetch origin` のあと、`git checkout -b road-add4-<今日の日付 YYYYMMDD> origin/master` で作業用のブランチを作る（同じ名前があれば末尾に -2 などを付ける）。master へのマージ、master への push、配布版（dist/）やデスクトップのショートカットの変更はしない。作業ブランチを origin へ push するのは、KJ が言ったときだけ。
+4. `git fetch origin` のあと、`git checkout -b road-add4-<今日の日付 YYYYMMDD> origin/master` で作業用のブランチを作る（同じ名前があれば末尾に -2 などを付ける）。続けて `git fetch origin road-add4-prompt-2026-12-24` と `git checkout origin/road-add4-prompt-2026-12-24 -- docs/car-references/add4/` で、参照写真の一覧（references-add4.json、README-ADD4.md）とこのプロンプトを作業ブランチに取り込み、最初のコミットにする。master へのマージ、master への push、配布版（dist/）やデスクトップのショートカットの変更はしない。作業ブランチを origin へ push するのは、KJ が言ったときだけ。
 5. 写真の保存、測定、ビルド、テストは自分で行う。KJ に手作業を頼まない。KJ に返事をもらうのは、このプロンプトで止まると書いたところだけ。
 
 ## 最初に読むもの
 1. CLAUDE.md、HANDOFF.md、TODO.md の「既知の失敗テスト」、TESTING.md。このリポジトリには AGENTS.md がないので、CLAUDE.md をこの作業の規則として読み、守る。凍結範囲、CRITICAL の不変条件（5節）、座標系（6節）、テスト、stop rule（4節）、環境の落とし穴（py を使う、clean_workspaces など）は、このプロンプトより優先する。ただし Opus と Sonnet の役割分担は、下の「役割の読み替え」に従う。グローバル規則（~/.claude/CLAUDE.md）は読めなくてよい。
 2. docs/road-class.md（13台の表、遅い順の決め方、諸元の書き方、近似の書き方）と assets/vehicles/road_*.spec.json（特に road_mc20、road_db11、road_r8、road_gtr、road_camaro_zl1）。
-3. docs/car-references/measurements/DESIGN-CONTRACT.md（外装の作り直しの合格基準と撮り方）と、measurements/mc20/、db11/、civic/ の notes.md と sources.csv（写真の集め方と記録の書き方の手本）。
+3. docs/car-references/add4/README-ADD4.md と references-add4.json（4台の参照写真の一覧。ここから始める）。docs/car-references/measurements/DESIGN-CONTRACT.md（外装の作り直しの合格基準と撮り方）と、measurements/mc20/、db11/、civic/ の notes.md と sources.csv（写真の集め方と記録の書き方の手本）。
 4. tools/road_sculpt/ の sculpt.py、calib.py、run_calib.py、export.py、try_car.py、render.py と、mc20.py・picks_mc20.py（1台分の手本）。tools/check_road_sculpt.py。
 5. 車種を足すと手が入るファイル（前回 4台を足したコミット `a0d28a9d` と、外装を作り直したコミット `1def4ea6` の差分も読む）:
    - Rust: crates/sim-session/src/lib.rs（ROAD_FAMILY_COUNT、ROAD_GRID、include_str の並び）、crates/sim-session/src/pit_timing_tests.rs（名前・ホイールベース・期待する並び・台数）、crates/sim-session/examples/road_clean_pace.rs と road_launch_pace.rs、crates/sim-ffi（sim_road_family_for_slot のテスト）。
@@ -176,7 +178,11 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）の Road Sport クラス
 
 ## 外装（写真で校正して作る）
 - やり方は今の 13台（特に mc20・db11・civic）と同じ: `tools/road_sculpt/picks_<id>.py` に写真上の目印を書き、`py tools/road_sculpt/run_calib.py <id>` でカメラと目印の3次元位置を解き、`tools/road_sculpt/<id>.py` で車体を1枚の連続した面として作り、灯火・開口・窓・見切り線を同じ面から切り出し、`py tools/road_sculpt/export.py <id>` で `ue/Source/RaceSpectator/RoadSculpt<Car>.inl` を書き出す（生成物なので手で直さない）。重ね合わせは `py tools/road_sculpt/try_car.py <id>`。
-- 写真は Wikimedia Commons の写真を中心に集める（作者・ライセンス・出典 URL・SHA-256・幅と高さを docs/car-references/measurements/<id>/sources.csv に、写真本体は target/references2/ に置き、コミットしない）。メーカーの報道用のスタジオ写真も、正面・真横・真後ろの輪郭の基準に使ってよい（利用条件を sources.csv に書く）。
+- 写真は docs/car-references/add4/references-add4.json の一覧から始める。一覧は写真の説明とファイル名だけで作ったもので、写真はまだ誰も見ていない（checked はすべて「ファイル名と説明のみ」か「未特定」）。
+  - views（正面・真横・真後ろ）の class が outline_candidate の写真は、開いて、正対しているか、レンズのゆがみ、車の端が切れていないか、年式とグレードが上の表と同じか、CG でないかを確かめ、合えば輪郭の基準として使う。合わなければ alternates を順に確かめる。どれも合わなければ web で探す。
+  - extra_views は use に書いた用途だけに使う。match が「ほぼ一致（違いあり）」のものは differences の違いを形に入れない。not_used に書いたものは使わない。
+  - 一覧の gaps に書いた足りないもの（特に Charger の正面・真横・真後ろ、各車の真上）と、確かめて外れた分だけを web で探して足す。Wikimedia Commons の写真を優先し、なければメーカーの報道写真か、販売ページ・記事の写真を使う。
+  - 写真本体は local_file（target/ 以下）に置き、コミットしない。作者・ライセンス（または利用条件）・出典 URL・SHA-256・幅と高さを docs/car-references/measurements/<id>/sources.csv に書く。確かめた結果（使った・外れた・理由）と、足した写真は references-add4.json の checked・match と、measurements/<id>/added_views.csv に書く。
 - 年式・グレードが上の表と同じ車の写真だけを使う。使わないもの: CG・レンダリング、別の年式・グレード（296 の Assetto Fiorano・Speciale・GTS・GT3、765LT の Spider・720S・750S、Revuelto の SV、Charger の 1968・1969 年型や Daytona）、社外品や改造の写真。ただし Charger の映画の車の部品（スーパーチャージャー、バグキャッチャー、黒いグリル、ホイール）は「KJ が決めること」の2番の範囲で、映画の車の写真（展示されている撮影用の車やその複製の写真）から形を取ってよい。車体の形そのものは、写真の多い普通の 1970 年 Charger R/T の写真で校正する。
 - 正面・真横・真後ろで縮尺を決め、確かめの寸法が諸元と ±1.0% 以内か調べる。斜めの写真のうち1枚を検証用に残し、形合わせに使わない。
 - 合格基準は docs/car-references/measurements/DESIGN-CONTRACT.md の表（写真の縮尺、カメラ再投影、3方向の外形、継ぎ目・塗り分け・灯火・開口、留保した斜め視点、細部）。新しい車は「直す前」がないので、外形は諸元と写真に対して、留保写真は同じ画角のモデルと比べて合否を出す。結果を model_vs_photo.csv と notes.md に書く。
