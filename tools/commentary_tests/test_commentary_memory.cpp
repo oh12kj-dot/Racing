@@ -76,6 +76,31 @@ int main()
     EXPECT(L.CanPay(4,9000,3,3600));
     L.Pay(4); EXPECT(!L.CanPay(4,9000,3,3600));
 
+    // Intensity: one step at a time, two only for an event or under 0.3 s.
+    {
+        FIntensity I; I.Reset();
+        const int64_t Quiet=90*60;
+        const auto Step=[&](int A,int B,double G,int64_t T,bool bEvent=false,bool bClosing=false)
+        { const auto S=I.Next(A,B,G,T,Quiet,bEvent,bClosing); I.Note(A,B,S.Tier,G,T); return S.Tier*10+S.Reason; };
+        EXPECT(Step(3,5,1.2,0)==10+FIntensity::Same);           // first mention is plain
+        EXPECT(Step(5,3,1.1,3600)==20+FIntensity::Closer);      // the pair is unordered; exactly 0.1 s counts
+        EXPECT(Step(3,5,1.05,7200)==20+FIntensity::Same);
+        EXPECT(Step(3,5,1.35,10800)==10+FIntensity::Wider);     // exactly 0.3 s
+        EXPECT(Step(3,5,1.7,14400)==0+FIntensity::Wider);
+        EXPECT(Step(3,5,1.6,18000)==10+FIntensity::Closer);     // never two steps for closing
+        EXPECT(Step(3,5,1.6,18000+Quiet-1)==10+FIntensity::Same);
+        EXPECT(Step(3,5,1.6,18000+2*Quiet)==0+FIntensity::Silent);
+        EXPECT(Step(3,5,.299,40000)==20+FIntensity::Under);     // straight from calm to hot
+        EXPECT(Step(3,5,-1.,40100)==20+FIntensity::Same);       // an unknown gap changes nothing
+        EXPECT(Step(3,5,.8,40200)==20+FIntensity::Same);        // and leaves nothing to compare with
+        EXPECT(Step(3,5,1.2,40300)==10+FIntensity::Wider);
+        EXPECT(Step(7,8,.9,0)==10 && Step(7,8,.9,0,true)==20+FIntensity::Event);
+        EXPECT(Step(1,2,1.,0)==10 && Step(1,2,1.4,60)==FIntensity::Wider);
+        const auto F=I.Next(1,2,1.4,120,Quiet,false,true);
+        EXPECT(F.Tier==1 && F.bFloor);                          // the closing laps are never calm
+        EXPECT(!FIntensity::Valid(2,2) && I.Next(-1,4,.1,0,Quiet,false,false).Tier==1);
+    }
+
     // Prediction.
     FPrediction P; P.Reset();
     EXPECT(P.Judge(10,3,2)==0);

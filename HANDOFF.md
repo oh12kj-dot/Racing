@@ -6,17 +6,21 @@
 - 配布版に `.pdb` を入れない（−234 MiB）。パッケージの隣の `Symbols/` に残るので、配布中の版のものは消さない（[docs/retention.md](docs/retention.md)）。
 - 調査の報告（案の一覧、見積もり、採らない案）はローカルブランチ `perf-study-20261223` の `docs/perf/2026-12-23/REPORT.md`。残りの案は、急がない M1（VRAM −382 MB、画像は未確認）と、見積もりだけの G1・B1 など。
 
-## 実況と無線の変化（2026-12-24、ブランチ `commentary-variety-2-20261223`、第0段は手元の master に統合済み、第1段は統合・反映の作業中）
+## 実況と無線の変化（2026-12-24、ブランチ `commentary-variety-2-20261223`、第3段まで実装。デスクトップ版と master は第1段まで＝`fa6c5ea3`）
 
 - 契約は `docs/commentary/design-contract.md`、記録と計測は `docs/commentary/notes.md`、続きの手順（第1〜4段）は `docs/commentary/REBUILD-PROMPT-COMMENTARY-2.md`。各段が終わったら止まり、KJ の指示で次へ進む。
 - 埋め草は点数で選ぶ、同じ文は5分あける、映っている2台の文は続けて名前を呼ばない、前のレースで聞いた文を避ける。新しい cue 146〜160。スイッチ `-SimAppNoTopicScore` ほか。
 - 音声バンクは 3238 本（`C:\AI\tools\chatterbox\bank-3238-mx`、パッケージ時に `RACE_SPEECH_ASSETS` で指定）。
 - 計測は `tools/ue_build/commentary_matrix.py`（Editor 版、固定の刻み）、台本の表示は `voice_script.py`。放送8本はリプレイなし・ありとも `design-contract.md` 6節の基準に合格、車載の5周4本も標準の目標に合格。スクリプト実行ではリプレイが既定で切れるので、`--extra="-SimAppEnableInstantReplay"` でも測る。
-- 不合格・未解決: ディレクター A2 7/8（変更前から同じ）。接触の文 20 件中 3 件で、名前を言った後ろの車が画面の外へ出る（カメラ側、原因未特定）。Shipping 版での実時間の確認は、master 取り込みとリプレイの修正より前の `3a32762c` まで。耳での確認は KJ が行う。
-- 配布版には未反映、push もしていない。
+- 不合格・未解決: ディレクター A2 7/8（変更前から同じ）。接触の文 20 件中 3 件で、名前を言った後ろの車が画面の外へ出る（カメラ側、原因未特定）。耳での確認は KJ が行う。
+- 2026-12-24 17:37 に KJ の指示で、軽量化・場内アナウンスの音量と一緒に `dist/RaceSpectator`（`fa6c5ea3-dirty`。dirty は `SecurityToken` の行だけ）へ反映。直前の版は `dist/RaceSpectator-rollback-2497b5d9-20261224-173700`。GitHub の master は `e3b1dddd` まで push 済み（場内アナウンスの音量 `a6ab0ba9` は未 push）。
+- Shipping 版の実時間3レース（標準 seed、seed 826 を2本）: 検査に合格、リプレイに切られた実況 0。seed 826 は画面との一致が 0.82・0.84 で、標準8本で決めた基準 0.90 を下回る。固定の刻みでは 0.92。外れの多くは接触の文の既知の問題。
 - 第1段（契約は `docs/commentary/design-contract-2.md`、KJ 了承済み）: スピン・接触・コースオフのリプレイ（1レース3本まで、`-SimAppNoIncidentReplay` で無効）と、リプレイが実況を切る不具合の修正（話し終えてから始める、始まったら新しい事故・首位の交代・ゴールでだけ切る、`-SimAppNoReplayHold` で元どおり）。放送8本で、文を切ったリプレイは 22 → 0、解説まで流れた追い抜きのリプレイは 25/27。新しい解説 29 文（cue 161〜168）の音声は未作成で、今は無言。第3段のあとにまとめて作る。
 - 未解決: 雨の5周は 8 本中 4 本で話す時間が 0.32〜0.34（晴れの基準は 0.35 以上。3本は修正前から）。
-- 次は第2段（I・H）。KJ が続けると言ってから始める。シリーズ（`SeriesStore.h`）は未組み込み、日本語音声は KJ の判断待ち。
+- 第2段（I・H、cue 169〜179、文36、音声は作成済み、ペースの文を除く）: 2台の比較（コーナー、一番長い直線、ブレーキの奥さ、`-SimAppNoCornerCompare`）と、作戦の説明（ピットの結果、タイヤの新しさ、ペース、`-SimAppNoStrategyTalk`）。計算は `CornerCompare.h`、単体テストは `tools/commentary_tests/test_corner_compare.cpp`。今の音声では実況が第1段と全行一致。計測は、長さの近い仮の音を入れた SimAssets（`target/commentary/placeholder.py`）で行い、言った内容は DLL から取り出した記録と照合する（`target/commentary/dump.py`、`verify.py`、git 管理外）。
+- 第2段の注意: `Pedals.brake` の 0.2 超えを踏み始めにすると、アクセルを踏んだままの一瞬の操作を拾って逆のことを言う。`pace_mode` は調べた8周4本で一度も変わらず、ペースの文は今のところ流れない。
+- 第3段（K・Q、cue 180〜189 と 159 の追加3文、文36、音声は作成済み）: 2台の争いを落ち着いた・普通・熱いで話し分け（`FIntensity`、`-SimAppNoIntensity`）、レース前の映像の間に実況が最大2本話す（`DispatchGridTalk`、`-SimAppNoGridTalk`）。仮の音の5周4本は合格、8周・決定性・自己テストは未実施（`notes.md`）。cue は 190 まで使い、`FHeardMemory::MaxCues` は 192。
+- 第1〜3段の音声は作成済み（3428 本、`C:/AI/tools/chatterbox/bank-3428-mx`、cue 178・179 は作らない）。放送8本の検査は 8/8 だが、5周 seed 1812594824 の話す時間が 0.346 で下限 0.35 を下回る。同じ周に入った2台をオーバーカットと言う誤りは `17f59de8` で修正し、2本で確認した。パッケージは作成済み（`build/release-trunk` の `package_Shipping_f92a7174…`）。次は、0.346 を受け入れるかの KJ の返事を待ち、よければ master 統合とデスクトップ版への反映（push はしない）。第4段は「KJ に聞くこと」の答えを待つ。
 
 ## Civic Type R・DB11 AMR・MC20 外装再構築（2026-12-24、`2497b5d9`、デスクトップ版へ反映済み）
 
