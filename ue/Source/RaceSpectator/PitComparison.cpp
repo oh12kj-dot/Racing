@@ -59,7 +59,7 @@ FPitComparison::FView FPitComparison::Update(const FSimRecording& Rec,int64 Now,
     if(Next<=Now || Story.A<0) { return {}; }
     FView V;
     V.A=Story.A; V.B=Story.B; V.Id=Story.Entry;
-    V.bBefore=Story.bBefore; V.Before=Story.Before; V.Rejoin=Story.RejoinMetres;
+    V.bBefore=Story.bBefore; V.Before=Story.Before; V.Rejoin=Story.RejoinMetres; V.Both=Story.BothMetres;
     if(Story.Result>=0 && Now-Story.Result<=14*SimFrameHz)
     {
         V.Stage=EStage::Result;
@@ -93,6 +93,11 @@ void FPitComparison::Step(const FSimRecording& Rec,int64 I,double L)
             {
                 Story.Rejoin=I;
                 Story.RejoinMetres=Dist(CA,L)-Dist(CB,L);
+            }
+            if(Story.Rejoin>=0 && Story.bRivalRejoined && !Story.bBoth)
+            {
+                Story.bBoth=true;
+                Story.BothMetres=Dist(CA,L)-Dist(CB,L);
             }
             if(Story.Rejoin>=0 && Story.bRivalRejoined && Story.Line<0. && Track(CA) && Track(CB))
             {

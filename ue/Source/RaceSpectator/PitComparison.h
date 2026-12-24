@@ -14,6 +14,7 @@ public:
         int32 A=INDEX_NONE,B=INDEX_NONE;
         bool bBefore=false;
         double Before=0., Rejoin=0., After=0.;
+        double Both=0.;   // metres A was ahead of B when the second of the two came back out
         int64 Id=0;
     };
     FView Update(const FSimRecording& Rec,int64 Now,double Length);
@@ -24,8 +25,8 @@ private:
     {
         int32 A=INDEX_NONE, B=INDEX_NONE;
         int64 Entry=-1, Rejoin=-1, Result=-1;
-        bool bBefore=false,bRivalEntered=false,bRivalRejoined=false;
-        double Before=0.,RejoinMetres=0.,Line=-1.;
+        bool bBefore=false,bRivalEntered=false,bRivalRejoined=false,bBoth=false;
+        double Before=0.,RejoinMetres=0.,BothMetres=0.,Line=-1.;
         double CrossA=-1.,CrossB=-1.;
     } Story;
     int64 Next=6;

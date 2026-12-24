@@ -1,4 +1,5 @@
 """Lines of docs/commentary/design-contract-2.md. Stage 1: the analyst over a replay (cues 161-168).
+Stage 2: where one car gains on the next, and the strategy (cues 169-179); see the notes at each list.
 
 Each line is (english, japanese), in the analyst's voice. They name no car: a replay shows the cars without the live
 name tags. No personal pronouns, nothing from BANNED, no cause, blame or consequence. The "on" and "out" lines state
@@ -50,4 +51,78 @@ REPLAY_BACK = [
     ("And we're back live.", "生中継に戻りました。"),
     ("Right, back to the race.", "では、レースに戻ります。"),
     ("Let's get back to the race as it stands.", "では、今のレースに戻りましょう。"),
+]
+
+# Stage 2 I (cues 169-173), the presenter, after the name of a car of the pair on screen. True of the last two laps
+# in the recording (0.10 s in one part of a corner, 4 km/h, 5 m), and no reason is given. "into Turn N." or "out of
+# Turn N." (cast slots 210-229) follows the corner and braking lines.
+CORNER_GAIN = [
+    ("Quicker than the car ahead, two laps running,", "2周続けて前の車より速い、"),
+    ("Taking time out of the car in front, two laps in a row,", "2周続けて前の車との差を詰めた、"),
+    ("Two laps running, that's quicker than the car ahead,", "2周続けて前の車を上回っている、"),
+    ("Finding time on the car in front, this lap and last,", "この周も前の周も、前の車よりタイムを稼いだ、"),
+]
+CORNER_LOSE = [
+    ("Losing time to the car ahead, two laps running,", "2周続けて前の車に離される、"),
+    ("Slower than the car in front, two laps in a row,", "2周続けて前の車より遅い、"),
+    ("Giving time away to the car ahead, this lap and last,", "この周も前の周も、前の車にタイムを失った、"),
+    ("Two laps running, that's time lost to the car in front,", "2周続けて前の車に遅れを取っている、"),
+]
+STRAIGHT_BEHIND = [
+    ("Faster than the car in front down the long straight, two laps running.", "長いストレートでは、2周続けて前の車より速いです。"),
+    ("Two laps in a row, a higher top speed than the car ahead.", "2周続けて、最高速で前の車を上回っています。"),
+    ("More speed than the car in front on the longest straight, this lap and last.", "いちばん長いストレートで、この周も前の周も前の車より伸びています。"),
+]
+STRAIGHT_AHEAD = [
+    ("Faster than the car behind down the long straight, two laps running.", "長いストレートでは、2周続けて後ろの車より速いです。"),
+    ("Two laps in a row, a higher top speed than the car behind.", "2周続けて、最高速で後ろの車を上回っています。"),
+    ("More speed than the car behind on the longest straight, this lap and last.", "いちばん長いストレートで、この周も前の周も後ろの車より伸びています。"),
+]
+BRAKE_LATER = [
+    ("Braking later than the car ahead, two laps running,", "2周続けて前の車より奥でブレーキ、"),
+    ("Later on the brakes than the car in front, two laps in a row,", "2周続けて前の車よりブレーキが遅い、"),
+    ("Going deeper than the car ahead before braking, this lap and last,", "この周も前の周も、前の車より奥までブレーキを待った、"),
+]
+# Stage 2 H (cues 174-176), the analyst, once both cars have stopped: the order timed before and after the stops.
+UNDERCUT = [
+    ("Behind before the stops, in front after them, and first to stop. That's the undercut.",
+     "ストップの前は後ろ、終わってみれば前。先に入った車です。アンダーカットです。"),
+    ("First to stop, and the order has turned around. A proper undercut.",
+     "先にピットに入って、順番が入れ替わりました。見事なアンダーカットです。"),
+    ("In first, and now ahead of the car that stayed out. The undercut has worked.",
+     "先にピットに入り、コースに残った車の前に出ました。アンダーカット成功です。"),
+]
+OVERCUT = [
+    ("Stayed out longer, and comes out of it in front. That's the overcut.",
+     "長くコースに残って、前に出ました。オーバーカットです。"),
+    ("Behind before the stops, ahead after them, and by stopping later. The overcut has worked.",
+     "ストップの前は後ろ、今は前。あとから入って順番を変えました。オーバーカット成功です。"),
+    ("Second to stop, and the place is gained. An overcut.",
+     "あとからピットに入って、前に出ました。オーバーカットです。"),
+]
+PIT_SAME = [
+    ("Both have stopped now, and the order between these two hasn't changed.",
+     "これで2台ともストップを終えて、この2台の順番は変わっていません。"),
+    ("The stops are done for this pair, and it's the same order as before.",
+     "この2台はストップを終えました。順番は入る前と同じです。"),
+    ("Different laps for the stops, same result. No change between these two.",
+     "入った周は違っても、結果は同じ。この2台の順番は変わりません。"),
+]
+# Cue 177, the presenter: the car of the pair whose tyres have done three laps fewer. What it is worth is not said.
+FRESHER_TYRES = [
+    ("On the fresher tyres of the two.", "2台のうち、タイヤが新しいのはこちらです。"),
+    ("With fewer laps on the tyres than the other car here.", "もう1台より、タイヤの周回数が少ない状態です。"),
+    ("Has the newer set of tyres in this pair.", "この2台では、こちらのタイヤのほうが新しいです。"),
+    ("Running the younger tyres here.", "こちらのほうが、使った周回の少ないタイヤです。"),
+]
+# Cues 178-179, the presenter: the pace mode of the car on screen has just changed.
+PACE_PUSH = [
+    ("Switched to push mode now.", "プッシュモードに切り替えました。"),
+    ("Pushing now. The pace mode has gone up.", "ここからプッシュです。ペースのモードを上げました。"),
+    ("Into push mode for this part of the race.", "レースのこの場面で、プッシュモードに入りました。"),
+]
+PACE_SAVE = [
+    ("Into save mode now.", "セーブモードに入りました。"),
+    ("Saving now. The pace mode has come down.", "ここはセーブです。ペースのモードを下げました。"),
+    ("Switched to saving for this part of the race.", "レースのこの場面で、セーブに切り替えました。"),
 ]

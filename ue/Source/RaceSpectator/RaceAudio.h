@@ -6,6 +6,8 @@
 #include "BroadcastReplay.h"
 #include "RaceVenuePA.h"
 #include "CommentaryMemory.h"
+#include "CornerCompare.h"
+#include "PitComparison.h"
 
 class AActor;
 class UAudioComponent;
@@ -89,7 +91,7 @@ public:
     {
         if(bEnabled && bWasAudible) VenuePA.DispatchGrid(FMath::FloorToInt64(Seconds*SimFrameHz),FMath::RoundToInt64(Length*SimFrameHz),Grid);
     }
-    bool CuePitComparison(bool bResult,int64 Frame,int32 Car);
+    bool CuePitComparison(const FPitComparison::FView& V,int64 Frame);
     // Screen match (docs/screen-match.md): the cars the playing broadcast clip is about.
     struct FSpeakingSubject { int32 Cue=INDEX_NONE, Car=INDEX_NONE, Car2=INDEX_NONE, ObjectId=INDEX_NONE; int64 Start=-1; };
     bool SpeakingSubject(FSpeakingSubject& Out) const;
@@ -185,6 +187,10 @@ private:
         // the recording of the same clip shows it), the word that opens a replay and the one that hands back to live.
         CastReplaySpin, CastReplaySpinOn, CastReplayContact, CastReplayContactOut, CastReplayOff, CastReplayOffOn,
         CastReplayIntro, CastReplayBack,
+        // 169-179 (docs/commentary/design-contract-2.md 2 and 3): where one car gains on the next over two laps, and
+        // what the stops, the tyres and the pace mode say about the strategy.
+        CastCornerGain, CastCornerLose, CastStraightBehind, CastStraightAhead, CastBrakeLater,
+        CastUndercut, CastOvercut, CastPitSame, CastFresherTyres, CastPacePush, CastPaceSave,
         Count
     };
     enum class ESpeech : uint8 { Off, Radio, Broadcast };
@@ -231,7 +237,7 @@ private:
     struct FPiece { const FCastClip* Source=nullptr; int32 Start=0, End=0, GapAfter=0; };
     const FCastClip* Compose(TConstArrayView<FPiece> Pieces,int32 FirstCaption,const FSubtitleLine* Lead);
     struct FLapNews { int32 Fastest=INDEX_NONE; uint32 Best=0; }; // new race fastest lap; cars with a new personal best
-    FLapNews TrackFrame(const FSimFrame& A,const FSimFrame& B);
+    FLapNews TrackFrame(const FSimFrame& A,const FSimFrame& B,int64 Frame);
     void ScanHistory(const FSimRecording& Rec,int64 To);
     void LoadExtraSpeech(const FString& Assets);
     void DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int64 Finish,int32 Cabin,
@@ -465,11 +471,12 @@ private:
     int32 BioCount=0;
     // Commentary variety (docs/commentary/design-contract.md). Switches: each defaults on, -SimAppNo... turns it off.
     bool bTopicScore=true, bFactMemory=true, bHeardMemory=true, bStorylines=true, bPredictions=true, bRadioStrategy=true,
-        bAsides=true, bPostRace=true;
+        bAsides=true, bPostRace=true, bCornerCompare=true, bStrategyTalk=true;
     // Stage 1 A: the quiet-time topics are scored and drawn, not taken in a fixed order (DispatchScored).
     enum ECandidate : int32 { CandAskBattle, CandGapChasing, CandGapTrend, CandProject, CandPredict, CandPredictSaid, CandAskLate,
         CandLeadingBy, CandLapsToGo, CandRecap, CandBigMover, CandStoryPayoff, CandStillToStop, CandWho, CandAskTyres, CandQuiet,
-        CandRecall, CandTally, CandCorner, CandTalk, CandAside, CandBattle, CandCount };
+        CandRecall, CandTally, CandCorner, CandTalk, CandAside, CandBattle,
+        CandCompareCorner, CandCompareStraight, CandCompareBrake, CandFresher, CandPace, CandCount };
     int64 CandidateAt[CandCount]={};               // when each kind of topic was last spoken
     int64 LastScoredAt=-36000, HushFrames=0;
     // A topic that may be left out is left out when all its sentences were said in the last five minutes.
@@ -487,6 +494,7 @@ private:
         RaceCommentary::FHeardMemory HeardBefore, HeardThisRace;
         RaceCommentary::FStoryLedger StoryLedger;
         RaceCommentary::FPrediction Prediction;
+        RaceCompare::FHistory Compare;               // recorded history, rebuilt after a seek like LineCross
         int64 WordingAt[CallCount][1+MaxWordings];   // when each broadcast sentence was last said
     };
     TUniquePtr<FVarietyMemory> Variety=MakeUnique<FVarietyMemory>();
@@ -503,6 +511,13 @@ private:
     RaceCommentary::FPrediction& Prediction=Variety->Prediction;
     int32 PredictionCount=0, PredictionSaid=0, AsideCount=0;     // PredictionSaid: 1 right, -1 wrong, waiting to be said
     int64 PredictionSaidUntil=-1;
+    // Stage 2 I and H of docs/commentary/design-contract-2.md.
+    struct FCompareFact { bool bValid=false; int32 Kind=0, Zone=0, Sign=0; double Value=0.; RaceCompare::FPairLaps Laps; };
+    FCompareFact FindCompare(int32 Kind,int32 Front,int32 Back,int64 Frame) const;   // Kind 1 corner, 2 straight, 3 braking
+    static uint32 CompareKey(const RaceCompare::FZone& Z,int32 Kind,int32 Sign)
+    { return RaceCommentary::FactKey(RaceCommentary::EFact::CornerCompare,Z.Corner*8+Z.Part,Kind*4+Sign+1); }
+    int32 CompareCount=0;
+    struct FPaceNews { int32 Car=INDEX_NONE; uint32 Mode=0; int64 Frame=0; } PaceNews;   // the car on screen changed pace
     void JudgePrediction(int64 Frame,const FSimFrame& B);
     bool bDriverOfDaySaid=false;
     int64 LastBioAt=-36000, LastWhoAt=-36000;

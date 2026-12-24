@@ -84,6 +84,7 @@
 | `-SimAppNoBarAutoHide` | スイッチ | RaceSpectatorGameMode.cpp | 操作バーを隠さない（BarAutoHide より優先） |
 | `-SimAppNoBrakeGlow` | スイッチ | RaceImpactFx.cpp | ブレーキの赤熱を切る |
 | `-SimAppNoCloudDrift` | スイッチ | VenueMotion.h | 雲の流れを止める |
+| `-SimAppNoCornerCompare` | スイッチ | RaceAudio.cpp | 2台のコーナーごとの比較（2周続けて速い・遅い、直線の最高速、ブレーキの奥さ）を言わない |
 | `-SimAppNoCrowdReaction` | スイッチ | VenueCrowdAnimation.cpp | 観客の反応を切る |
 | `-SimAppNoCrowdSplit` | スイッチ | VenueFacilities.cpp | スタンドと土手の観客を区画に分けず1つにまとめる |
 | `-SimAppNoCrowdThrottle` | スイッチ | VenueCrowdAnimation.h | 観客の姿勢を 20 Hz 刻みではなく毎フレーム更新する |
@@ -125,6 +126,7 @@
 | `-SimAppNoSpectatorBanks` | スイッチ | VenueSpectatorBanks.h | 観客席の土手を出さない |
 | `-SimAppNoSponsorArt` | スイッチ | VenueSponsors.h | 看板の絵を出さない |
 | `-SimAppNoStorylines` | スイッチ | RaceAudio.cpp | 実況の物語の回収を使わない |
+| `-SimAppNoStrategyTalk` | スイッチ | RaceAudio.cpp | 作戦の説明（アンダーカットなどのピットの結果、タイヤの新しさ、ペースの切り替え）を言わない |
 | `-SimAppNoSurfaceWear` | スイッチ | SimAppOptions.h | 車体の汚れと、路面のゴムの跡・タイヤかすを出さない |
 | `-SimAppNoSurround51` | スイッチ | RaceAudio.cpp | 5.1ch を切る（Surround51 より優先） |
 | `-SimAppNoTireSpray` | スイッチ | RaceWetVisuals.cpp | タイヤの水しぶきを切る |

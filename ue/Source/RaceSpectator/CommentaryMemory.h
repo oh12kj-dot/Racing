@@ -43,7 +43,8 @@ namespace RaceCommentary
     }
 
     // Kinds of fact the broadcast remembers (stage 1, B). The key is the kind and the cars it is about.
-    enum class EFact : uint8_t { PairGap=1, LeadGap=2, PairTalk=3, FastestHolder=4, Mover=5, StillToStop=6 };
+    enum class EFact : uint8_t { PairGap=1, LeadGap=2, PairTalk=3, FastestHolder=4, Mover=5, StillToStop=6,
+        CornerCompare=7, FresherTyres=8 };
     inline uint32_t FactKey(EFact Kind,int32_t CarA,int32_t CarB=-1)
     {
         // Pairs are unordered: the same battle is the same story whichever car is named first.

@@ -2589,8 +2589,8 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
         const auto K=V.Id*4+int64(V.Stage);
         if (!PitCompareReport.IsEmpty() && K!=LastPitCompareKey)
         {
-            const FString Line=FString::Printf(TEXT("frame=%lld stage=%d a=%d b=%d before=%+.3f rejoin_m=%+.3f after=%+.3f\n"),
-                ShownFrame(),int32(V.Stage),V.A+1,V.B+1,V.Before,V.Rejoin,V.After);
+            const FString Line=FString::Printf(TEXT("frame=%lld stage=%d a=%d b=%d before=%+.3f rejoin_m=%+.3f after=%+.3f both_m=%+.3f\n"),
+                ShownFrame(),int32(V.Stage),V.A+1,V.B+1,V.Before,V.Rejoin,V.After,V.Both);
             FFileHelper::SaveStringToFile(Line,*PitCompareReport,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
                 &IFileManager::Get(),FILEWRITE_Append);
             LastPitCompareKey=K;
@@ -2601,7 +2601,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
             IsLiveBroadcastView() &&
             V.Stage!=FPitComparison::EStage::Entry && AppliedShot.BroadcastFocus!=EBroadcastFocus::SideBySide &&
             (AppliedShot.Car==V.A || AppliedShot.Car2==V.A) &&
-            RaceAudio.CuePitComparison(V.Stage==FPitComparison::EStage::Result,ShownFrame(),V.A))
+            RaceAudio.CuePitComparison(V,ShownFrame()))
         { LastPitSpokenKey=K; }
     }
 	UpdateHud();

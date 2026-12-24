@@ -372,15 +372,30 @@ VARIETY2_CAST = [
     ("CastReplayIntro", [_calm(en, ja) for en, ja in cv2.REPLAY_INTRO]),
     ("CastReplayBack", [_calm(en, ja) for en, ja in cv2.REPLAY_BACK]),
 ]
+# Cues 169-179: where one car gains on the next (the turn or nothing follows), and the strategy lines.
+VARIETY2_CAST += [
+    ("CastCornerGain", [_cast(en, ja) for en, ja in cv2.CORNER_GAIN]),
+    ("CastCornerLose", [_cast(en, ja) for en, ja in cv2.CORNER_LOSE]),
+    ("CastStraightBehind", [_cast(en, ja) for en, ja in cv2.STRAIGHT_BEHIND]),
+    ("CastStraightAhead", [_cast(en, ja) for en, ja in cv2.STRAIGHT_AHEAD]),
+    ("CastBrakeLater", [_cast(en, ja) for en, ja in cv2.BRAKE_LATER]),
+    ("CastUndercut", [_calm(en, ja) for en, ja in cv2.UNDERCUT]),
+    ("CastOvercut", [_calm(en, ja) for en, ja in cv2.OVERCUT]),
+    ("CastPitSame", [_calm(en, ja) for en, ja in cv2.PIT_SAME]),
+    ("CastFresherTyres", [_cast(en, ja) for en, ja in cv2.FRESHER_TYRES]),
+    ("CastPacePush", [_cast(en, ja) for en, ja in cv2.PACE_PUSH]),
+    ("CastPaceSave", [_cast(en, ja) for en, ja in cv2.PACE_SAVE]),
+]
 LIVELY += VARIETY2_CAST
 CUE_NAMES += [name for name, _ in VARIETY2_CAST]
 CUES += [takes[0] for _, takes in VARIETY2_CAST]
 CALL_COUNT = len(CUES)
-assert CALL_COUNT == len(CUE_NAMES) == 169
+assert CALL_COUNT == len(CUE_NAMES) == 180
 BANNED = ("damage", "puncture", "contact", "crash", "collision", "safety car", "yellow", "flag", "mistake", "error",
           "engine", "gearbox", "failure", "penalty", "brake")
 # The one cue that may say the words: it is spoken only for a car the yellow-flag display shows stopped.
-BANNED_ALLOWED = {"CastYellow": ("yellow", "flag"), "CastWhyBrake": ("brake",), "CastReplayBrake": ("brake",)}
+BANNED_ALLOWED = {"CastYellow": ("yellow", "flag"), "CastWhyBrake": ("brake",), "CastReplayBrake": ("brake",),
+                  "CastBrakeLater": ("brake",)}
 # Cue 160 is team radio whose engineer line leads into a number piece, like cue 56, but the driver asks first.
 RADIO_ASK = {CUE_NAMES.index("RadioAskGapAhead")}
 
