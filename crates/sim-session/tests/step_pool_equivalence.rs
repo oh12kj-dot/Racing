@@ -56,5 +56,8 @@ fn pooled_driver_phase_matches_serial_bits() {
             "pooled World diverged from the serial one by tick {done}"
         );
     }
-    assert!(serial.green_tick().is_some(), "the race went green within the compared ticks");
+    assert!(
+        serial.green_tick().is_some(),
+        "the race went green within the compared ticks"
+    );
 }

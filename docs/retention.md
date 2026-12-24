@@ -25,6 +25,9 @@ Budgets alone did not stop regrowth (see Keep-pinned below), so:
   protects same-day QA candidates. Prune failure warns, never fails a build.
 - **`package_app.ps1`** deletes its own UAT staging dir (`$Archive.stage`)
   on success paths; the verified archive is the retained artifact.
+- **Debug symbols stay in the archive** (`package_Shipping_*/Symbols`, since 2026-12-24); `dist/` ships
+  without the `.pdb`. Keep the archive whose `Symbols/SOURCE_COMMIT.txt` matches the deployed build: a
+  crash of that build cannot be read without it, and a rebuild does not give the same file.
 - **QA candidates live in `target/app1/package_Shipping_*` archives.**
   Named hand-mirrors into `dist/` are prohibited; `dist/` holds at most
   current shortcut target + rollback + canonical `RaceSpectator`.

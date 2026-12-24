@@ -88,13 +88,15 @@ impl SurfaceCondition {
         let dry = kind.properties().grip_multiplier;
         match self {
             Self::Dry => dry,
-            Self::LightRainWithWets => dry * match kind {
-                SurfaceKind::Asphalt => 0.77,
-                SurfaceKind::Kerb => 0.63,
-                SurfaceKind::Grass => 0.68,
-                SurfaceKind::Gravel => 0.94,
-                SurfaceKind::PitLane => 0.77,
-            },
+            Self::LightRainWithWets => {
+                dry * match kind {
+                    SurfaceKind::Asphalt => 0.77,
+                    SurfaceKind::Kerb => 0.63,
+                    SurfaceKind::Grass => 0.68,
+                    SurfaceKind::Gravel => 0.94,
+                    SurfaceKind::PitLane => 0.77,
+                }
+            }
         }
     }
 }

@@ -272,7 +272,7 @@ def main() -> int:
         str(ue_cmd),
         UPROJECT.as_posix(),
         LEVEL_PACKAGE,
-        "-game",
+        "-game", "-SimAppNoVenueWalls",
         "-ResX=1920", "-ResY=1080", "-windowed",
         "-unattended", "-nosplash", "-nopause",
         "-stdout", "-FullStdOutLogOutput",

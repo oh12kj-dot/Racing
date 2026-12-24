@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "PitCrewMesh.h"
+#include "RoadPitDimensions.h"
 
 class AActor;
 class UWorld;
@@ -13,7 +14,7 @@ struct FTrackGeometry;
 class FPitCrewPlayback
 {
 public:
-    bool Build(UWorld* World,const FTrackGeometry& Track,const FString& PitJson,bool bFormula,bool bFormulaPitStops);
+    bool Build(UWorld* World,const FTrackGeometry& Track,const FString& PitJson,bool bFormula,bool bFormulaPitStops,bool bRoad=false,const FString& AssetsRoot=FString());
     void Apply(const FSimRecording& Recording,int64 Frame,int64 Next,double Alpha);
     bool FindService(const FSimRecording& Recording,int32 Ordinal,int64& At,int32& Car);
     bool Camera(int32 Car,FVector& Eye,FVector& Target,bool bProbe=false) const;
@@ -32,9 +33,10 @@ private:
         RacePitCrew::FRig Rig[10];
         TWeakObjectPtr<UProceduralMeshComponent> Prop[16];
         int32 Car=INDEX_NONE;
+        uint32 RoadWheelKey[4]={};
         bool bBuilt=false;
     };
-    bool bSingleSeater=false, bFixedProbe=false;
+    bool bSingleSeater=false, bFixedProbe=false, bRoadSport=false;
     struct FProbeWorker
     {
         FVector Pelvis,LeftFoot,RightFoot;
@@ -48,6 +50,16 @@ private:
         const FSimFrame& A,const FSimFrame& B,double Alpha,double Staging);
     static constexpr int32 Cars=24, Pool=8;
     TArray<FStop> Stops[Cars];
+    // Per-entry visual data is allocated for Road8 only. Keeping these arrays inline
+    // would push the owning reflected GameMode's AppCam past UE's 16-bit offset.
+    TArray<FRoadPitDimensions> RoadDimensions;
+    struct FRoadBayLift
+    {
+        TWeakObjectPtr<UProceduralMeshComponent> Rails[2],Decks[2];
+        bool bActive=false;
+    };
+    TArray<FRoadBayLift> RoadLifts;
+    void SetRoadLift(int32 Bay,FVector Origin,FVector Forward,FVector Left,double Deploy,double Lift);
     FSlot Slot[Pool];
     // Fixed Formula pit-box furniture is never owned by a reusable crew slot.
     struct FFormulaSignal

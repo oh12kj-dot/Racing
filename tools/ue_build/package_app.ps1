@@ -79,7 +79,7 @@ if ($Code -ne 0) {
 }
 # UAT can return success after silently substituting the checkerboard default
 # material. Treat failures of the authored track materials as package failures.
-if (Select-String -LiteralPath $Log -Pattern 'Failed to compile Material /Game/Spike/Materials/(M_AoyamaGround|Aoyama/M_AoyamaSurface)' -Quiet) {
+if (Select-String -LiteralPath $Log -Pattern 'Failed to compile Material /Game/Spike/Materials/(M_AoyamaGround|M_AoyamaGroundVaried|M_VenueScreen|M_AoyamaCanopy|M_AoyamaCanopySway|Aoyama/M_AoyamaSurface|Aoyama/M_AoyamaGravelVaried)' -Quiet) {
     Write-Error "Aoyama track material compilation failed; see $Log"
     exit 4
 }
@@ -120,9 +120,12 @@ try {
     # 1928 = 1676 plus incident, composed, wrap-up and hot calls and the presenter's number slots.
     # 1936 = 1928 plus four wordings of the on-screen battle line.
     # 2780 = 2292 plus driver backstories: bio-/bioa- parts and the CastBio lead-in (docs/driver-backstories.md).
+    # 3000 = 2780 plus cues 124-145 and cast slots 210-232 (docs/commentary-phase456.md).
+    # 3238 = 3000 plus cues 146-160, cast slots 233-238, more wordings and driver replies (docs/commentary/design-contract.md).
     # 2292 = 1936 plus the common-gaps cues 109-122 and cast slots 66-209 (docs/commentary-common-gaps.md).
     # 1676 = 1328 plus radio variety: more number openers, gap trend openers, lap and tyre facts and more driver replies.
-    if($Manifest.Count -notin @(78,166,1136,1200,1306,1328,1676,1928,1936,2292,2780,3000)){throw 'Voice bank must contain 78, 166, 1136, 1200, 1306, 1328, 1676, 1928, 1936, 2292, 2780 or 3000 FRaceAudio clips'}
+    # 3428 = 3238 plus cues 161-177 and 180-189 and three wordings of cue 159 (docs/commentary/design-contract-2.md).
+    if($Manifest.Count -notin @(78,166,1136,1200,1306,1328,1676,1928,1936,2292,2780,3000,3238,3428)){throw 'Voice bank must contain 78, 166, 1136, 1200, 1306, 1328, 1676, 1928, 1936, 2292, 2780, 3000, 3238 or 3428 FRaceAudio clips'}
     if($Manifest.Count -eq 1200){
         $Names=@($Manifest | ForEach-Object { [string]$_.file })
         foreach($Cue in (59..66)){
@@ -136,7 +139,7 @@ try {
     $Seen=@{}
     foreach($Voice in $Manifest){
         $Name=[string]$Voice.file
-        if($Name -notmatch '^(?:voice-\d+(?:-v[1-9])?(?:-c[12])?(?:-m[1-3])?|callout-\d+(?:-f)?|calloutnum-\d+(?:-f)?|calloutsur-\d+(?:-f)?|castnum-(?:[ptsl]\d+|t[io]\d+|s(?:in|out|st)|l[mst]\d+|n[a-z]{3}|k\d+)(?:-f)?|reply-\d+-[1-3](?:-c[12])?(?:-f)?|num-[pgs]\d+(?:-c[12])?(?:-f)?|bio-\d+-[0-2](?:-f)?|bioa-[0-2]-[0-7]-[12](?:-f)?)\.wav$' -or $Seen.ContainsKey($Name)){throw "Invalid speech filename $Name"}
+        if($Name -notmatch '^(?:voice-\d+(?:-v[1-9])?(?:-c[12])?(?:-m[1-3])?|callout-\d+(?:-f)?|calloutnum-\d+(?:-f)?|calloutsur-\d+(?:-f)?|castnum-(?:[ptsl]\d+|t[io]\d+|s(?:in|out|st)|l[mstc]\d+|n[a-z]{3}|k\d+)(?:-f)?|reply-\d+-[1-3](?:-c[12])?(?:-f)?|num-[pgs]\d+(?:-c[12])?(?:-f)?|bio-\d+-[0-2](?:-f)?|bioa-[0-2]-[0-7]-[12](?:-f)?)\.wav$' -or $Seen.ContainsKey($Name)){throw "Invalid speech filename $Name"}
         $Seen[$Name]=$true
         if(@($Voice.lines | Where-Object { !$_.text -or !$_.ja }).Count -or !$Voice.lines){throw "Missing bilingual captions for $Name"}
         Copy-Item -LiteralPath (Join-Path $VoiceDir $Name) -Destination $AudioDir -Force -ErrorAction Stop
@@ -195,6 +198,15 @@ $Dirty = (& git -C $Repo status --porcelain 2>$null)
 $Stamp = "$Commit"
 if ($Dirty) { $Stamp = "$Commit-dirty" }
 Set-Content -LiteralPath (Join-Path $Archive "Windows\SOURCE_COMMIT.txt") -Value $Stamp -Encoding ASCII
+# The debug symbols (234 MiB, 18% of the package) are not needed to run the game. Shipping keeps them next to
+# the package, outside Windows\, so they never reach dist but still match this exact build for crash analysis.
+if ($Config -eq "Shipping") {
+    $Symbols = Join-Path $Archive "Symbols"
+    New-Item -ItemType Directory -Force $Symbols | Out-Null
+    Get-ChildItem -LiteralPath (Join-Path $Game "Binaries\Win64") -File -Filter "*.pdb" |
+        Move-Item -Destination $Symbols -Force -ErrorAction Stop
+    Copy-Item -LiteralPath (Join-Path $Archive "Windows\SOURCE_COMMIT.txt") -Destination $Symbols -Force
+}
 # The viewer's copy (Shipping only). /MIR keeps it identical to the archive (its own Saved/ logs survive: /XD).
 if ($Config -ne "Shipping" -or $NoMirror) {
     $Exe = Join-Path $Archive "Windows\RaceSpectator.exe"

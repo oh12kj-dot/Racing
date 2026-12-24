@@ -17,6 +17,8 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import driver_bios  # noqa: E402
 import phase456_texts as p456  # noqa: E402
+import commentary_variety_texts as cv  # noqa: E402
+import commentary_variety2_texts as cv2  # noqa: E402
 
 RATE = 48000
 CAST, ANALYST, ENG, DRIVER, PIT = "cast", "analyst", "engineer", "driver", "pit_analyst"
@@ -331,12 +333,87 @@ LIVELY = [  # name, wordings
 ]
 CUE_NAMES += [name for name, _ in LIVELY]
 CUES += [takes[0] for _, takes in LIVELY]
+assert len(CUES) == len(CUE_NAMES) == 146
+# Commentary variety (docs/commentary/design-contract.md), cues 146-160: the analyst's answer to a gap by its trend,
+# storyline payoff, projection, predictions, asides, driver of the day, the pit reporter after a box call, strategy,
+# a hot closing gap, and the driver asking for the gap ahead.
+def _pit(english, japanese):
+    return [(PIT, english, japanese)]
+VARIETY_CAST_FIRST = len(CUES)
+VARIETY_CAST = [
+    ("CastGapTrendCloser", [_calm(en, ja) for en, ja in cv.GAP_TREND_CLOSER]),
+    ("CastGapTrendSteady", [_calm(en, ja) for en, ja in cv.GAP_TREND_STEADY]),
+    ("CastGapTrendWider", [_calm(en, ja) for en, ja in cv.GAP_TREND_WIDER]),
+    ("CastStoryPayoff", [_cast(en, ja) for en, ja in cv.STORY_PAYOFF]),
+    ("CastProjectCatch", [_cast(en, ja) for en, ja in cv.PROJECT_CATCH]),
+    ("CastPredictMove", [_calm(en, ja) for en, ja in cv.PREDICT_MOVE]),
+    ("CastPredictRight", [_calm(en, ja) for en, ja in cv.PREDICT_RIGHT]),
+    ("CastPredictWrong", [_calm(en, ja) for en, ja in cv.PREDICT_WRONG]),
+    ("CastAside", [_calm(en, ja) for en, ja in cv.ASIDE]),
+    ("CastDriverOfDay", [_cast(en, ja) for en, ja in cv.DRIVER_OF_DAY]),
+    ("CastDriverOfDayWhy", [_calm(en, ja) for en, ja in cv.DRIVER_OF_DAY_WHY]),
+    ("CastRadioBox", [_pit(en, ja) for en, ja in cv.RADIO_BOX]),
+    ("CastStillToStop", [_cast(en, ja) for en, ja in cv.STILL_TO_STOP]),
+    ("CastGapDownHot", [_cast(en, ja) for en, ja in cv.GAP_DOWN_HOT]),
+    ("RadioAskGapAhead", [[(DRIVER, d_en, d_ja), (ENG, e_en, e_ja)] for (d_en, d_ja), (e_en, e_ja) in cv.RADIO_ASK_GAP]),
+]
+LIVELY += VARIETY_CAST  # every wording after the first becomes a variant below, as for the liveliness cues
+CUE_NAMES += [name for name, _ in VARIETY_CAST]
+CUES += [takes[0] for _, takes in VARIETY_CAST]
+# docs/commentary/design-contract-2.md, cues 161-168: the analyst over a replay of an incident, the word that opens a
+# replay and the one that hands back to the live picture.
+VARIETY2_CAST = [
+    ("CastReplaySpin", [_calm(en, ja) for en, ja in cv2.REPLAY_SPIN]),
+    ("CastReplaySpinOn", [_calm(en, ja) for en, ja in cv2.REPLAY_SPIN_ON]),
+    ("CastReplayContact", [_calm(en, ja) for en, ja in cv2.REPLAY_CONTACT]),
+    ("CastReplayContactOut", [_calm(en, ja) for en, ja in cv2.REPLAY_CONTACT_OUT]),
+    ("CastReplayOff", [_calm(en, ja) for en, ja in cv2.REPLAY_OFF]),
+    ("CastReplayOffOn", [_calm(en, ja) for en, ja in cv2.REPLAY_OFF_ON]),
+    ("CastReplayIntro", [_calm(en, ja) for en, ja in cv2.REPLAY_INTRO]),
+    ("CastReplayBack", [_calm(en, ja) for en, ja in cv2.REPLAY_BACK]),
+]
+# Cues 169-179: where one car gains on the next (the turn or nothing follows), and the strategy lines.
+VARIETY2_CAST += [
+    ("CastCornerGain", [_cast(en, ja) for en, ja in cv2.CORNER_GAIN]),
+    ("CastCornerLose", [_cast(en, ja) for en, ja in cv2.CORNER_LOSE]),
+    ("CastStraightBehind", [_cast(en, ja) for en, ja in cv2.STRAIGHT_BEHIND]),
+    ("CastStraightAhead", [_cast(en, ja) for en, ja in cv2.STRAIGHT_AHEAD]),
+    ("CastBrakeLater", [_cast(en, ja) for en, ja in cv2.BRAKE_LATER]),
+    ("CastUndercut", [_calm(en, ja) for en, ja in cv2.UNDERCUT]),
+    ("CastOvercut", [_calm(en, ja) for en, ja in cv2.OVERCUT]),
+    ("CastPitSame", [_calm(en, ja) for en, ja in cv2.PIT_SAME]),
+    ("CastFresherTyres", [_cast(en, ja) for en, ja in cv2.FRESHER_TYRES]),
+    ("CastPacePush", [_cast(en, ja) for en, ja in cv2.PACE_PUSH]),
+    ("CastPaceSave", [_cast(en, ja) for en, ja in cv2.PACE_SAVE]),
+]
+# Cues 180-189: calm and hot battle lines, then the time before the race.
+VARIETY2_CAST += [
+    ("CastBattleCalm", [_cast(en, ja) for en, ja in cv2.BATTLE_CALM]),
+    ("CastBattleHot", [_cast(en, ja) for en, ja in cv2.BATTLE_HOT]),
+    ("CastPressureCalm", [_calm(en, ja) for en, ja in cv2.PRESSURE_CALM]),
+    ("CastPressureHot", [_calm(en, ja) for en, ja in cv2.PRESSURE_HOT]),
+    ("CastGridDry", [_cast(en, ja) for en, ja in cv2.GRID_DRY]),
+    ("CastGridWet", [_cast(en, ja) for en, ja in cv2.GRID_WET]),
+    ("CastGridFormat5", [_calm(en, ja) for en, ja in cv2.GRID_FORMAT5]),
+    ("CastGridFormat8", [_calm(en, ja) for en, ja in cv2.GRID_FORMAT8]),
+    ("CastGridPair", [_cast(en, ja) for en, ja in cv2.GRID_PAIR]),
+    ("CastGridBio", [_cast(en, ja) for en, ja in cv2.GRID_BIO]),
+]
+LIVELY += VARIETY2_CAST
+CUE_NAMES += [name for name, _ in VARIETY2_CAST]
+CUES += [takes[0] for _, takes in VARIETY2_CAST]
 CALL_COUNT = len(CUES)
-assert CALL_COUNT == len(CUE_NAMES) == 146
+assert CALL_COUNT == len(CUE_NAMES) == 190
+# Written and wired but without a voice by decision (2026-12-24): the race so far never changes the pace mode. The game
+# leaves a cue without a clip out of the draw.
+UNVOICED = {CUE_NAMES.index("CastPacePush"), CUE_NAMES.index("CastPaceSave")}
 BANNED = ("damage", "puncture", "contact", "crash", "collision", "safety car", "yellow", "flag", "mistake", "error",
           "engine", "gearbox", "failure", "penalty", "brake")
 # The one cue that may say the words: it is spoken only for a car the yellow-flag display shows stopped.
-BANNED_ALLOWED = {"CastYellow": ("yellow", "flag"), "CastWhyBrake": ("brake",), "CastReplayBrake": ("brake",)}
+BANNED_ALLOWED = {"CastYellow": ("yellow", "flag"), "CastWhyBrake": ("brake",), "CastReplayBrake": ("brake",),
+                  "CastBrakeLater": ("brake",)}
+# Cue 160 is team radio whose engineer line leads into a number piece, like cue 56, but the driver asks first.
+RADIO_ASK = {CUE_NAMES.index("RadioAskGapAhead")}
 
 # Cast slots (P3): the numbers the presenter appends to a composed call. Order mirrors FRaceAudio::CastSlot*.
 CAST_SPEED = 1.04
@@ -371,8 +448,9 @@ def cast_pieces():
     for car, team in enumerate(TEAMS, start=1):
         out.append((f"k{car}", f"{team}.", f"{team}.", f"{team}。"))
     out += p456.slots()  # 210-232
+    out += cv.catch_slots(words)  # 233-238 (docs/commentary/design-contract.md)
     return out
-CAST_SLOTS = 233
+CAST_SLOTS = 239
 CAST_FIRST_SECONDS, CAST_FIRST_LAPTIME, CAST_FIRST_NATION, CAST_FIRST_TEAM = 66, 97, 170, 186
 # The 16 nations of the name pool (RaceRoster.h), in the order RaceAudio.cpp looks them up.
 NATIONS = [
@@ -402,7 +480,7 @@ def spoken_number(n):
         return TEENS[n - 10]
     return TENS[n // 10 * 10] + ("" if n % 10 == 0 else "-" + ones[n % 10])
 # Cues that keep their closing squelch off: the game appends a number piece that carries it (idea 6).
-OPEN_ENDED = {55, 56, 57, 67, 68, 69, 70}
+OPEN_ENDED = {55, 56, 57, 67, 68, 69, 70, 160}
 MAX_WORDINGS = 6  # FRaceAudio::MaxWordings: voice-N-v1 ... voice-N-v6
 
 # Other wordings for the same moment (immersion idea 7, then ideas 1, 3 and 8). Each variant keeps the roles of its
@@ -570,6 +648,13 @@ VARIANTS[58] += [
 for _i, (_, _takes) in enumerate(LIVELY, start=LIVELY_FIRST):
     if len(_takes) > 1:
         VARIANTS[_i] = _takes[1:]
+# Commentary variety, stage 2 P: more wordings for the calls heard most, and more than "Copy" from the drivers.
+for _name, _more in [*cv.MORE_CAST.items(), *cv2.MORE_HOT.items()]:
+    VARIANTS.setdefault(CUE_NAMES.index(_name), []).extend(_cast(en, ja) for en, ja in _more)
+for _name, _more in cv.MORE_ANALYST.items():
+    VARIANTS.setdefault(CUE_NAMES.index(_name), []).extend(_calm(en, ja) for en, ja in _more)
+for _name, _more in cv.MORE_PAIR.items():
+    VARIANTS.setdefault(CUE_NAMES.index(_name), []).extend(_pair(c_en, c_ja, a_en, a_ja) for (c_en, c_ja), (a_en, a_ja) in _more)
 # The same sentence again at another pace (idea 10): wordings after the text variants, same words, "speed": factor.
 SPEED_TAKES = {5: [1.08], 7: [1.08], 8: [1.10], 9: [.92], 12: [.95], 13: [1.06]}
 # Broadcast pairs the game may mix lead-by-reply (idea 5); every wording keeps the same two roles.
@@ -609,6 +694,8 @@ REPLIES = {
     80: [("Copy, thanks.", "了解、ありがとう。")],
     81: [("Yeah, feeling good.", "うん、調子はいい。"), ("Copy, thanks.", "了解、ありがとう。")],
 }
+for _cue, _more in cv.MORE_REPLIES.items():
+    REPLIES.setdefault(_cue, []).extend(_more)
 MAX_REPLIES = 3  # FRaceAudio::MaxReplies
 
 # Team radio crews (idea 7): each car's crew is RaceRoster::RadioCrewOf (car id % 3). Crew 0 is the original pair,
@@ -681,8 +768,10 @@ PACE = {
 }
 _cue = {name: index for index, name in enumerate(CUE_NAMES)}
 # Delivery (P4): hot calls are read about 10% faster, the reflective ones about 5% slower.
-HOT_CUES = ("CastSpin", "LeadChangeHot", "CastPassFrontHot", "RaceFinishHot", "CastFinalLapHot")
-CALM_CUES = ("CastWrapLedAll", "CastWrapClose", "CastWrapClean")
+HOT_CUES = ("CastSpin", "LeadChangeHot", "CastPassFrontHot", "RaceFinishHot", "CastFinalLapHot", "CastGapDownHot",
+            "CastBattleHot", "CastPressureHot")
+CALM_CUES = ("CastWrapLedAll", "CastWrapClose", "CastWrapClean", "CastAside", "CastPredictWrong", "CastDriverOfDayWhy",
+              "CastBattleCalm", "CastPressureCalm")
 for _name in HOT_CUES:
     PACE[_cue[_name]] = tuple(round(VOICE[role][2]*1.10, 4) for role, _, _ in CUES[_cue[_name]])
 for _name in CALM_CUES:
@@ -769,6 +858,8 @@ def clip_count() -> int:
     assert n == BASE_CLIPS, n
     n = 0
     for i, lines in enumerate(CUES):
+        if i in UNVOICED:
+            continue
         takes = 1 + len(wordings(i))
         n += takes * len(masks_for(lines)) * len(crews_for(lines))
     n += 2 * len(NUMBER_WORDS) + 2 * len(POOL)
@@ -847,10 +938,12 @@ def check_tables() -> None:
         assert len(replies) <= MAX_REPLIES, i
         assert len(CUES[i]) == 1 and CUES[i][0][0] == ENG, i  # replies follow a one-line engineer call
     for i in OPEN_ENDED:
-        # The number piece follows: every wording is a single engineer opener, and no reply can follow it.
-        assert len(CUES[i]) == 1 and CUES[i][0][0] == ENG and i not in REPLIES, i
+        # The number piece follows: every wording is a single engineer opener (or, for RADIO_ASK, the driver's
+        # question then the engineer's opener), and no reply can follow it.
+        roles = [DRIVER, ENG] if i in RADIO_ASK else [ENG]
+        assert [role for role, _, _ in CUES[i]] == roles and i not in REPLIES, i
         for take, _ in wordings(i):
-            assert [role for role, _, _ in take] == [ENG], i
+            assert [role for role, _, _ in take] == roles, i
 
 def gap(seconds: float) -> np.ndarray:
     return np.zeros(round(seconds*RATE),dtype="float32")
@@ -1031,6 +1124,8 @@ def main():
         render(i, lines)
     assert len(manifest)==BASE_CLIPS
     for i, lines in enumerate(CUES):
+        if i in UNVOICED:
+            continue
         for crew in crews_for(lines):
             if i>=31 or crew:
                 render(i, lines, 0, 1., crew)

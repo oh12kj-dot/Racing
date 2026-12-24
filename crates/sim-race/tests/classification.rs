@@ -5,7 +5,7 @@
 use sim_math::DetMath;
 use sim_math::Vec3;
 use sim_race::{CarInput, Classification, GapTime, RaceTiming};
-use sim_track::{CrossSection, Track, TrackDefinition};
+use sim_track::{detect_lap_crossing, CrossSection, LapCrossing, Track, TrackDefinition};
 
 const MAX_DS: f64 = 5.0;
 
@@ -51,7 +51,8 @@ fn t_race_02_standings_match_dictionary_order_every_tick() {
     let car_count = 5;
     let sim_dt = 0.1;
     let mut timing = RaceTiming::new(&track, car_count);
-    let mut classification = Classification::new(length, car_count, 1_000_000);
+    let mut classification =
+        Classification::new(length, track.start_finish_s(), car_count, 1_000_000);
 
     // 車ごとに異なる速度・初期位置（周回・順位が tick ごとに入れ替わるように）。
     let speeds = [12.0, 15.0, 9.0, 15.0, 11.0];
@@ -94,7 +95,7 @@ fn t_race_02_ties_keep_spawn_order() {
     let length = track.length();
     let car_count = 3;
     let timing = RaceTiming::new(&track, car_count);
-    let mut classification = Classification::new(length, car_count, 1000);
+    let mut classification = Classification::new(length, track.start_finish_s(), car_count, 1000);
 
     let cars = vec![
         CarInput {
@@ -125,7 +126,7 @@ fn t_race_09_retired_car_excluded_from_classification() {
     let length = track.length();
     let car_count = 3;
     let timing = RaceTiming::new(&track, car_count);
-    let mut classification = Classification::new(length, car_count, 1000);
+    let mut classification = Classification::new(length, track.start_finish_s(), car_count, 1000);
 
     let cars = vec![
         CarInput {
@@ -160,7 +161,8 @@ fn t_race_03_gap_monotonic_and_never_negative() {
     let car_count = 2;
     let sim_dt = 0.1;
     let mut timing = RaceTiming::new(&track, car_count);
-    let mut classification = Classification::new(length, car_count, 1_000_000);
+    let mut classification =
+        Classification::new(length, track.start_finish_s(), car_count, 1_000_000);
 
     let v_leader = 40.0_f64;
     let v_follower = 35.0_f64;
@@ -243,7 +245,7 @@ fn t_race_gap_laps_down_when_lap_count_differs() {
     let length = track.length();
     let car_count = 2;
     let timing = RaceTiming::new(&track, car_count);
-    let mut classification = Classification::new(length, car_count, 1000);
+    let mut classification = Classification::new(length, track.start_finish_s(), car_count, 1000);
 
     let cars = vec![
         CarInput {
@@ -275,7 +277,8 @@ fn t_race_gap_stays_seconds_across_lap_crossings_when_within_one_lap() {
     let car_count = 2;
     let sim_dt = 0.1;
     let mut timing = RaceTiming::new(&track, car_count);
-    let mut classification = Classification::new(length, car_count, 1_000_000);
+    let mut classification =
+        Classification::new(length, track.start_finish_s(), car_count, 1_000_000);
 
     // 僅差（0.1 m/s）: 何周もの間ずっと 1 周未満の差を保つ。
     let v_leader = 31.0_f64;
@@ -337,7 +340,8 @@ fn t_race_05_fastest_lap_and_personal_best_match_timing() {
     let car_count = 2;
     let sim_dt = 0.1;
     let mut timing = RaceTiming::new(&track, car_count);
-    let mut classification = Classification::new(length, car_count, 1_000_000);
+    let mut classification =
+        Classification::new(length, track.start_finish_s(), car_count, 1_000_000);
 
     // car 0 は速く、car 1 は遅い: car 0 が常にファステストラップを更新するはず。
     let speeds = [20.0, 12.0];
@@ -383,4 +387,112 @@ fn t_race_05_fastest_lap_and_personal_best_match_timing() {
         "the faster car must hold the session fastest lap"
     );
     assert!(last_entries.iter().any(|e| e.car == 0 && e.is_fastest_lap));
+}
+
+/// `start_finish_s != 0` でも積算距離（S/F原点）が壊れず、僅差の2台の
+/// Gap が `LapsDown` に化けない回帰テスト（監査 A1-1-26）。
+#[test]
+fn t_race_sf_nonzero_gap_stays_seconds() {
+    const N: usize = 24;
+    let radius = 50.0;
+    let centerline: Vec<Vec3> = (0..N)
+        .map(|i| {
+            let a = std::f64::consts::TAU * i as f64 / N as f64;
+            Vec3::new(radius * a.dcos(), 0.0, radius * a.dsin())
+        })
+        .collect();
+    let def = TrackDefinition {
+        name: "synthetic classification circle sf".to_string(),
+        centerline,
+        sections: vec![CrossSection::default(); N],
+        closed: true,
+        sector_splits: vec![1.0 / 3.0, 2.0 / 3.0],
+        start_finish: 0.4,
+    };
+    let track = Track::build(&def).expect("synthetic circle builds");
+    let length = track.length();
+    assert!(track.start_finish_s() > 0.0, "test requires sf != 0");
+    let car_count = 2;
+    let sim_dt = 0.1;
+    let mut timing = RaceTiming::new(&track, car_count);
+    let mut classification =
+        Classification::new(length, track.start_finish_s(), car_count, 1_000_000);
+
+    let speeds = [31.0, 30.9];
+    let mut s = [0.0_f64; 2];
+    let mut laps = [0u32; 2];
+    let mut saw_mismatch = false;
+    let mut saw_origin_between = false;
+    for tick in 0..12_000u64 {
+        for (i, (s_i, speed)) in s.iter_mut().zip(speeds.iter()).enumerate() {
+            let next = track.wrap_s(*s_i + speed * sim_dt);
+            // Counted as `World` does: every forward crossing, the first one included.
+            if detect_lap_crossing(&track, *s_i, next, MAX_DS) == LapCrossing::Forward {
+                laps[i] += 1;
+            }
+            *s_i = next;
+            timing.update(i, &track, next, tick, MAX_DS);
+        }
+        saw_mismatch |= laps[0] != laps[1];
+        // Same lap, the arc origin between the cars: raw `s` would put car 1 first.
+        saw_origin_between |= laps[0] == laps[1] && s[0] < s[1];
+        let cars: Vec<CarInput> = (0..car_count)
+            .map(|i| CarInput {
+                laps: laps[i],
+                s: s[i],
+                retired: false,
+            })
+            .collect();
+        let entries = classification.update(tick, sim_dt, &cars, &timing);
+        // Car 0 is faster from the same start, so it leads on every tick: across the arc
+        // origin (s wraps, laps do not change) and across the line (laps change, s does not).
+        assert_eq!(
+            entries.iter().map(|e| e.car).collect::<Vec<_>>(),
+            [0, 1],
+            "tick {tick}: laps {laps:?} s {s:?}"
+        );
+        for e in &entries[1..] {
+            assert!(
+                !matches!(e.gap, Some(GapTime::LapsDown(_))),
+                "tick {tick}: gap must stay Seconds with sf != 0, got {:?} (laps {laps:?})",
+                e.gap
+            );
+        }
+    }
+    assert!(saw_mismatch, "test must exercise differing lap counters");
+    assert!(
+        saw_origin_between,
+        "test must exercise the arc origin between the cars"
+    );
+}
+
+/// The Gap itself is right with S/F away from the arc origin: two cars at the same speed, 31 m
+/// apart, are 1.0 s apart on every resolvable tick, across the origin and across the line.
+#[test]
+fn t_race_sf_nonzero_gap_is_the_time_gap() {
+    let (length, sf) = (400.0, 150.0);
+    let track = circle_track(50.0); // only its timing table is read here
+    let timing = RaceTiming::new(&track, 2);
+    let mut c = Classification::new(length, sf, 2, 1_000_000);
+    let (v, dt, spacing) = (31.0, 0.1, 31.0);
+    let mut checked = 0;
+    for tick in 0..2_000u64 {
+        // Distance past the line since lap 0 began; both start on lap 0 past the line.
+        let car = |d: f64| CarInput {
+            laps: (d / length) as u32,
+            s: (sf + d) % length,
+            retired: false,
+        };
+        let d1 = v * dt * tick as f64;
+        let out = c.update(tick, dt, &[car(d1 + spacing), car(d1)], &timing);
+        assert_eq!([out[0].car, out[1].car], [0, 1], "tick {tick}");
+        if let Some(gap) = out[1].gap {
+            let GapTime::Seconds(g) = gap else {
+                panic!("tick {tick}: {gap:?}")
+            };
+            assert!((g - 1.0).abs() < 1e-6, "tick {tick}: gap {g}");
+            checked += 1;
+        }
+    }
+    assert!(checked > 1_900, "gap resolved on {checked} ticks");
 }

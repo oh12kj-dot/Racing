@@ -16,13 +16,18 @@ fn main() {
     let ticks: u32 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(93_600);
     let (seed, mixed) = Pb2Config::race_6c(n);
     let config = match args.get(3).map(String::as_str) {
-        Some("default") => Pb2Config { mixed, ..Pb2Config::default() },
+        Some("default") => Pb2Config {
+            mixed,
+            ..Pb2Config::default()
+        },
         _ => Pb2Config::pb2_current(mixed),
     };
-    let mut race =
-        RaceSession::new_with_config(TRACK, SPEC, PIT, seed, StrategyArm::All, &config)
-            .expect("race");
-    if let Some(k) = std::env::var("SIM_THREADS").ok().and_then(|v| v.parse::<usize>().ok()) {
+    let mut race = RaceSession::new_with_config(TRACK, SPEC, PIT, seed, StrategyArm::All, &config)
+        .expect("race");
+    if let Some(k) = std::env::var("SIM_THREADS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+    {
         if k > 1 {
             race.set_step_pool(Some(std::sync::Arc::new(sim_core::pool::StepPool::new(k))));
         }
@@ -30,7 +35,10 @@ fn main() {
     let t0 = std::time::Instant::now();
     race.step(ticks);
     for p in race.passes() {
-        println!("ATK {} car {} pass_completed opp {:?}", p.tick, p.car, p.opponent);
+        println!(
+            "ATK {} car {} pass_completed opp {:?}",
+            p.tick, p.car, p.opponent
+        );
     }
     println!(
         "race {n} seed {seed:#x} mixed {mixed} ticks {ticks} passes {} ({:.0} s)",

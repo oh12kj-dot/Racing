@@ -49,17 +49,11 @@ pub(crate) struct GreenPreparation {
 }
 impl GreenPreparation {
     pub fn new() -> Self {
-        static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        let enabled = *ENABLED.get_or_init(|| {
-            std::env::var("RACING_EXPERIMENTAL_GREEN_PREP")
-                .ok()
-                .as_deref()
-                == Some("1")
-        });
-        Self {
-            enabled,
-            ..Self::default()
-        }
+        // The simulation core/session owns this switch (Pb2Config /
+        // World::set_green_pass_preparation); drivers no longer read the
+        // environment (audit A3-3ab-02, freeze release 2026-12-23). Default
+        // off matches the previous unset-variable behaviour.
+        Self::default()
     }
 
     #[allow(clippy::too_many_arguments)]

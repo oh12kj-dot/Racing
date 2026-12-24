@@ -108,7 +108,7 @@ namespace HeroRoad
             Cushion(M,S*32.,-99.5,32.6,20.4,31.9,true);
             M.Loft({{-127.,16.55,32.,78.8,32.*S},{-121.,19.2,34.,78.4,32.*S},{-114.,18.,34.5,67.6,32.*S}},
                 FColor(66,72,79,193),.47,24);
-            M.Oval({-129.,S*31.5,77.5},{4.18,9.13,7.5},Hide,20);
+            M.Pad({-129.,S*31.5,77.5},{3.9,9.4,6.8},Hide);
             for(int I=0;I<5;++I)
                 M.Line({-114.4-I*.81,S*32.-12.3,39.+I*5.9},{-114.4-I*.81,S*32.+12.3,39.4+I*5.9},X,.15,Stitch);
         }
@@ -334,14 +334,6 @@ namespace HeroRoad
                     return FMath::Lerp(F,F+FVector(22.+3.11*T,S*1.57,-6.57+3.1*T),V)
                         -Y*(S*.56*FMath::Sin(V*PI));
                 },Seal);
-                M.Patch(25,9,[&](int J,int K){
-                    const double T=7.93+2.07*J/24.;
-                    const double V=(S>0.?K:8-K)/8.;
-                    const double U=.684+V*(.055+.031*Ease((T-9.42)/.58));
-                    const FVector P=Coach.Canopy(T,S*U);
-                    return P-Y*(S*(.18+.26*FMath::Sin(PI*V)))-
-                        Z*(.23+.46*Ease((T-9.63)/.37));
-                },Alcantara);
             }
         }
         void Seams(FMesh& M) const

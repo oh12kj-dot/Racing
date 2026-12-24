@@ -1,7 +1,7 @@
 //! [`Trajectory`] — 走行軌跡。横位置 `t(s)` の C1 連続関数。
 
-use sim_math::DetMath;
 use crate::{Corridor, Stations};
+use sim_math::DetMath;
 use sim_math::Vec3;
 use sim_track::Track;
 
@@ -255,7 +255,6 @@ impl Trajectory {
             diag.n_clamped,
         )
     }
-
 }
 
 /// 基準線の求解系（[`assemble_reference_system`] の出力）。`A t = -c` の周期 5 重対角

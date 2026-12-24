@@ -60,8 +60,14 @@ fn garage_apron_matches_shared_pit_asset_without_moving_boxes() {
         assert_eq!(def.left_bound(s, length), Some(old_edge));
         let apron = TrackCoord::new(s, (front + old_edge) * 0.5);
         assert_eq!(t.surface_at(apron), SurfaceKind::PitLane);
-        assert_eq!(def.box_class(s, apron.t, s, length), sim_track::BoxClass::Outside);
-        assert_ne!(t.surface_at(TrackCoord::new(s, front + 0.4)), SurfaceKind::PitLane);
+        assert_eq!(
+            def.box_class(s, apron.t, s, length),
+            sim_track::BoxClass::Outside
+        );
+        assert_ne!(
+            t.surface_at(TrackCoord::new(s, front + 0.4)),
+            SurfaceKind::PitLane
+        );
     }
 }
 

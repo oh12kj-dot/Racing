@@ -7,8 +7,11 @@ use sim_track::{load_track, Track};
 use std::path::PathBuf;
 
 fn track() -> Track {
-    load_track(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/tracks/aoyama_ring.track.json"))
-        .expect("Aoyama loads")
+    load_track(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tracks/aoyama_ring.track.json"),
+    )
+    .expect("Aoyama loads")
 }
 
 /// Rows 1 and 2: no entry is an error; the same inputs give the same bits.
@@ -17,13 +20,24 @@ fn optimal_lines_are_keyed_and_deterministic() {
     let t = track();
     let mut p = sim_core::variants::variant_params(0);
     assert_eq!(track_hash(&t), track_hash(&track()));
-    assert_eq!(spec_hash(&p), spec_hash(&sim_core::variants::variant_params(0)));
-    let a = RacingLine::generate_optimal(&t, &p, RacingLine::DEFAULT_STEP_M).expect("baked line of spec A");
-    let b = RacingLine::generate_optimal(&t, &p, RacingLine::DEFAULT_STEP_M).expect("baked line of spec A");
+    assert_eq!(
+        spec_hash(&p),
+        spec_hash(&sim_core::variants::variant_params(0))
+    );
+    let a = RacingLine::generate_optimal(&t, &p, RacingLine::DEFAULT_STEP_M)
+        .expect("baked line of spec A");
+    let b = RacingLine::generate_optimal(&t, &p, RacingLine::DEFAULT_STEP_M)
+        .expect("baked line of spec A");
     for i in 0..4000 {
         let s = i as f64;
-        assert_eq!(a.trajectory().t_at(s).to_bits(), b.trajectory().t_at(s).to_bits());
-        assert_eq!(a.speed_profile().v_at(s).to_bits(), b.speed_profile().v_at(s).to_bits());
+        assert_eq!(
+            a.trajectory().t_at(s).to_bits(),
+            b.trajectory().t_at(s).to_bits()
+        );
+        assert_eq!(
+            a.speed_profile().v_at(s).to_bits(),
+            b.speed_profile().v_at(s).to_bits()
+        );
     }
     p.mass.total_kg += 1.0;
     assert!(RacingLine::generate_optimal(&t, &p, RacingLine::DEFAULT_STEP_M).is_err());
@@ -43,8 +57,13 @@ fn the_grid_fits_on_every_optimal_line() {
             d_lat: 2.117,
             start_finish_s: t.start_finish_s(),
         };
-        build_grid(&t, spec, |s| line.trajectory().t_at(s), |s| line.corridor().white_bounds(s))
-            .unwrap_or_else(|e| panic!("spec {k}: {e:?}"));
+        build_grid(
+            &t,
+            spec,
+            |s| line.trajectory().t_at(s),
+            |s| line.corridor().white_bounds(s),
+        )
+        .unwrap_or_else(|e| panic!("spec {k}: {e:?}"));
     }
 }
 
@@ -79,8 +98,14 @@ fn no_constant_inside_offset_is_faster() {
         let race = Rng::from_seed(0x0E20_5000);
         let s0 = w.track().wrap_s(w.track().start_finish_s() - 52.0);
         let t0 = w.racing_line().unwrap().trajectory().t_at(s0);
-        w.spawn_with_driver(sim_core::variants::variant_params(0), s0, t0, model(0.65), sim_core::rng::driver_rng(&race, VehicleId(0)))
-            .expect("spawn");
+        w.spawn_with_driver(
+            sim_core::variants::variant_params(0),
+            s0,
+            t0,
+            model(0.65),
+            sim_core::rng::driver_rng(&race, VehicleId(0)),
+        )
+        .expect("spawn");
         let tr = w.racing_line().unwrap().trajectory();
         let (a, b) = zones[zone];
         // the inside: the sign of the largest curvature in the zone
@@ -112,7 +137,9 @@ fn no_constant_inside_offset_is_faster() {
         }
         (trace, a, b)
     };
-    let at = |t: &[(f64, f64, f64, f64, f64)], s: f64| t.iter().find(|x| x.0 >= s).map_or(f64::NAN, |x| x.1);
+    let at = |t: &[(f64, f64, f64, f64, f64)], s: f64| {
+        t.iter().find(|x| x.0 >= s).map_or(f64::NAN, |x| x.1)
+    };
     for (zi, name) in ["T2", "T3", "hairpin"].iter().enumerate() {
         let (base, a, b) = lap(0.0, zi);
         // the apex: the slowest point of the zone on the line

@@ -911,10 +911,10 @@ pub mod ffi {
             p => return Err(format!("unknown preset {p}")),
         };
         if road {
-            if setup.total_laps != 5 {
-                return Err("production road class requires exactly five laps".into());
+            if !matches!(setup.total_laps, 5 | 8) {
+                return Err("production road class requires five or eight laps".into());
             }
-            config = sim_session::Pb2Config::app_road();
+            config = sim_session::Pb2Config::app_road_laps(setup.total_laps);
         } else if gt3 {
             // Single definition of the GT3 product preset lives in sim-session
             // (spectator flags + tow_look=3); keep this construction thin.
@@ -2176,7 +2176,7 @@ mod race_tests {
     }
 
     #[test]
-    fn road_selector_requires_app_and_five_laps() {
+    fn road_selector_accepts_only_five_or_eight_laps_with_their_pit_rules() {
         let mut request = SimRaceSetup {
             preset: SIM_PRESET_APP,
             mixed: SIM_APP_FIELD_ROAD,
@@ -2190,8 +2190,17 @@ mod race_tests {
         assert_eq!(config, sim_session::Pb2Config::app_road());
         assert!(!config.spectator_gt3 && !config.mixed);
         request.total_laps = 8;
-        assert!(config_from_setup(&request).is_err());
-        request.total_laps = 5;
+        let (extended, _) = config_from_setup(&request).unwrap();
+        assert_eq!(extended, sim_session::Pb2Config::app_road_laps(8));
+        assert_eq!(
+            extended.pit_call_policy,
+            sim_session::PitCallPolicy::Laps { first: 3, last: 5 }
+        );
+        for unsupported in [0, 7, 9] {
+            request.total_laps = unsupported;
+            assert!(config_from_setup(&request).is_err());
+        }
+        request.total_laps = 8;
         request.preset = SIM_PRESET_PB2_CURRENT;
         assert!(config_from_setup(&request).is_err());
     }

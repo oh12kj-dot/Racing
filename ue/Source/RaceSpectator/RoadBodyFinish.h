@@ -7,8 +7,8 @@ namespace BodyFinish
     // int32 NP, NI; double P[NP*3], N[NP*3]; float C[NP*4]; int32 I[NI].
     inline void Dump(const FMesh& M,int32 Family,const TCHAR* Part)
     {
-        FString Dir;
-        if(!FParse::Value(FCommandLine::Get(),TEXT("SimAppRoadMeshDump="),Dir)) return;
+        const auto& Dir=FSimAppOptions::Get().RoadMeshDump;
+        if(!Dir) return;
         TArray<uint8> Out;
         const auto Put=[&](const void* Data,int64 Size){Out.Append(static_cast<const uint8*>(Data),Size);};
         const int32 Count[]={M.P.Num(),M.I.Num()};
@@ -17,7 +17,7 @@ namespace BodyFinish
         Put(M.N.GetData(),M.N.Num()*sizeof(FVector));
         Put(M.C.GetData(),M.C.Num()*sizeof(FLinearColor));
         Put(M.I.GetData(),M.I.Num()*sizeof(int32));
-        FFileHelper::SaveArrayToFile(Out,*FString::Printf(TEXT("%s/%02d_%s.bin"),*Dir,Family,Part));
+        FFileHelper::SaveArrayToFile(Out,*FString::Printf(TEXT("%s/%02d_%s.bin"),**Dir,Family,Part));
     }
 
     // Boundary edges of the painted sheets, with a coarse spatial index.

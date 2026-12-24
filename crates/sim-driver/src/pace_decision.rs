@@ -34,6 +34,7 @@ impl Bound {
 /// pedal controller. Explicit caps may themselves come from queue, blue flag,
 /// or another traffic policy; "free" must not be read as a traffic-free world.
 /// The following/hard interaction and driver mistake caps affect only command.
+#[derive(Clone)]
 pub(crate) struct PaceDecision {
     ceiling: f64,
     command: Bound,
@@ -47,8 +48,13 @@ impl PaceDecision {
             command: Bound {
                 speed: profile,
                 cause: if profile.is_finite() {
-                    Cause { restriction: TargetRestriction::Profile, peer: None }
-                } else { Cause::default() },
+                    Cause {
+                        restriction: TargetRestriction::Profile,
+                        peer: None,
+                    }
+                } else {
+                    Cause::default()
+                },
             },
             free: profile,
         }
@@ -67,7 +73,10 @@ impl PaceDecision {
         let raw = self.command.speed;
         let command = clamp(raw, 0.0, self.ceiling);
         let cause = if raw < 0.0 {
-            Cause { restriction: TargetRestriction::ZeroFloor, peer: None }
+            Cause {
+                restriction: TargetRestriction::ZeroFloor,
+                peer: None,
+            }
         } else if command.is_finite() {
             self.command.cause
         } else {
@@ -88,7 +97,17 @@ mod tests {
         d.commanded(R::TrafficSafety, 32.0, Some(14));
         d.commanded(R::FollowingGap, 32.0, Some(8));
         d.commanded(R::StartYield, 35.0, Some(2));
-        assert_eq!(d.finish(), (32.0, 71.0, Cause { restriction: R::TrafficSafety, peer: Some(14) }));
+        assert_eq!(
+            d.finish(),
+            (
+                32.0,
+                71.0,
+                Cause {
+                    restriction: R::TrafficSafety,
+                    peer: Some(14)
+                }
+            )
+        );
     }
 
     #[test]
@@ -96,7 +115,17 @@ mod tests {
         let mut d = PaceDecision::new(70.0);
         d.commanded(R::TrafficSafety, 49.0, Some(3));
         d.shared(R::PitSpeed, 16.0);
-        assert_eq!(d.finish(), (16.0, 16.0, Cause { restriction: R::PitSpeed, peer: None }));
+        assert_eq!(
+            d.finish(),
+            (
+                16.0,
+                16.0,
+                Cause {
+                    restriction: R::PitSpeed,
+                    peer: None
+                }
+            )
+        );
     }
 
     #[test]
@@ -107,7 +136,17 @@ mod tests {
         assert_eq!(d.finish().2, Cause::default());
         let mut d = PaceDecision::new(60.0);
         d.commanded(R::StartYield, -1.0, Some(9));
-        assert_eq!(d.finish(), (0.0, 60.0, Cause { restriction: R::ZeroFloor, peer: None }));
+        assert_eq!(
+            d.finish(),
+            (
+                0.0,
+                60.0,
+                Cause {
+                    restriction: R::ZeroFloor,
+                    peer: None
+                }
+            )
+        );
     }
 
     #[test]
@@ -115,7 +154,13 @@ mod tests {
         let mut d = PaceDecision::new(65.0);
         d.commanded(R::TrafficSafety, 36.0, Some(19));
         d.commanded(R::FollowingGap, 42.0, Some(7));
-        assert_eq!(d.finish().2, Cause { restriction: R::TrafficSafety, peer: Some(19) });
+        assert_eq!(
+            d.finish().2,
+            Cause {
+                restriction: R::TrafficSafety,
+                peer: Some(19)
+            }
+        );
     }
 
     #[test]
@@ -126,7 +171,13 @@ mod tests {
         let (v, _, cause) = d.finish();
         let old = clamp(40.0_f64.min(0.0).min(-0.0), 0.0, 40.0);
         assert_eq!(v.to_bits(), old.to_bits());
-        assert_eq!(cause, Cause { restriction: R::TrafficSafety, peer: Some(5) });
+        assert_eq!(
+            cause,
+            Cause {
+                restriction: R::TrafficSafety,
+                peer: Some(5)
+            }
+        );
     }
 
     #[test]
@@ -143,8 +194,16 @@ mod tests {
 
     #[test]
     fn independent_reference_covers_order_ties_and_missing_caps() {
-        let classes = [R::Profile, R::CornerMargin, R::BrakingHorizon, R::TrafficSafety,
-            R::FollowingGap, R::StartYield, R::PitSpeed, R::EntryScrub];
+        let classes = [
+            R::Profile,
+            R::CornerMargin,
+            R::BrakingHorizon,
+            R::TrafficSafety,
+            R::FollowingGap,
+            R::StartYield,
+            R::PitSpeed,
+            R::EntryScrub,
+        ];
         let mut rng = 731297u64;
         for _ in 0..2048 {
             let mut speeds = [0.0; 8];
@@ -152,8 +211,13 @@ mod tests {
             for v in &mut speeds[1..] {
                 rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1);
                 *v = match (rng >> 57) % 8 {
-                    0 => f64::INFINITY, 1 => -1.0, 2 => 0.0, 3 => 12.0, 4 => 34.0,
-                    5 => 71.3, _ => 0.73 * ((rng >> 32) % 190) as f64,
+                    0 => f64::INFINITY,
+                    1 => -1.0,
+                    2 => 0.0,
+                    3 => 12.0,
+                    4 => 34.0,
+                    5 => 71.3,
+                    _ => 0.73 * ((rng >> 32) % 190) as f64,
                 };
             }
             let mut d = PaceDecision::new(speeds[0]);
@@ -166,11 +230,29 @@ mod tests {
             let (v, free, cause) = d.finish();
             let raw = speeds.into_iter().fold(f64::INFINITY, f64::min);
             let winner = speeds.iter().position(|&s| s == raw).unwrap();
-            let expected = if raw < 0.0 { R::ZeroFloor } else { classes[winner] };
+            let expected = if raw < 0.0 {
+                R::ZeroFloor
+            } else {
+                classes[winner]
+            };
             let peer = (raw >= 0.0 && matches!(winner, 3 | 4 | 5 | 7)).then_some(winner as u32);
             assert_eq!(v.to_bits(), clamp(raw, 0.0, speeds[0]).to_bits());
-            assert_eq!(free.to_bits(), clamp(speeds[0].min(speeds[1]).min(speeds[2]).min(speeds[6]), 0.0, speeds[0]).to_bits());
-            assert_eq!(cause, Cause { restriction: expected, peer });
+            assert_eq!(
+                free.to_bits(),
+                clamp(
+                    speeds[0].min(speeds[1]).min(speeds[2]).min(speeds[6]),
+                    0.0,
+                    speeds[0]
+                )
+                .to_bits()
+            );
+            assert_eq!(
+                cause,
+                Cause {
+                    restriction: expected,
+                    peer
+                }
+            );
         }
     }
 }

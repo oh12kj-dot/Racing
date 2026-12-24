@@ -44,7 +44,11 @@ fn main() {
         println!("tick {} digest {}", r.sim_tick(), r.state_digest());
     }
     while r.sim_tick() < tick {
-        let step = if every > 0 { every.min(tick - r.sim_tick()) } else { (tick - r.sim_tick()).min(1024) };
+        let step = if every > 0 {
+            every.min(tick - r.sim_tick())
+        } else {
+            (tick - r.sim_tick()).min(1024)
+        };
         r.step_sim(step as u32);
         if every > 0 || r.sim_tick() == tick {
             println!("tick {} digest {}", r.sim_tick(), r.state_digest());

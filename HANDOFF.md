@@ -13,19 +13,47 @@
 
 ## 市販車13台の継ぎ目・ロゴ・灯火・スクリーンショット（2026-12-23、`7cb1ba7d`、デスクトップ版へ反映済み）
 
-- ブランチ `art/road-cayman-r8-gtr`。ユーザーの了承を得て master へ統合し、`dist/RaceSpectator` = `39a23a56` を反映（配布版でガレージ4台・Supra の尾灯・レース・F12 を確認）。その後、別セッションが会場更新を加えた `003f8227`（本変更を含む）へ更新。本変更前の版は `dist/RaceSpectator-rollback-fc3f147a-20261223-150850`。push は未実施。表示のみの変更で Rust は無変更（`cargo test` 未実行）。
-- `RoadBodyFinish.h`: 起動時に全車の塗装パネルの継ぎ目を閉じ、陰影をつなぐ。灯火を引数で渡すと、その周囲は埋めない。`-SimAppRoadMeshDump=<dir>` でメッシュと処理時間を出力。レース起動は約3秒延びる（処理は約3.7秒）。
-- `RaceScreenshot.h`: F12 で `ピクチャ\RaceSpectator` に PNG を保存（ガレージ・試乗・レース。スタートメニューは対象外）。HDR 出力時は SDR に変換する。
-- Supra の尾灯は非制動時も左右とも点灯する。制動時は修正前から左右とも点灯していた。
-- 比較画像は `target/report/`（左=修正前 `a0b7c3ab`、右=今回）、撮影は `target/final/`、実行環境は `target/qa-package/`（いずれも Git 管理外）。
-- 残る粗さ: R8 のボンネット端とヘッドランプ脇の小じわ、M2 と ZR1 のナンバー周りの折れ・黒ずみ、M2・Civic の前フェンダーの折れ、GT-R のナンバー上の濃い影、Supra 後ろ下側のドア線の欠け。Camaro は陰影の段差の指標が改善していない（470→506）。
-- ユーザーの指摘（2026-12-23、「まだまだ」との評価。車体を直すときは13台すべてで確かめる）: パネルがつぎはぎに見える、ロゴ・前面部品が浮く・埋まる・欠ける、灯火の開口部の縁に厚みがなく紙の穴に見える、縁が鋭すぎて箱に見える（R8）、灯火の左右不揃い（制動時と非制動時の両方を見る）、HDR でのスクリーンショットの白飛び。
+## 軽量化（2026-12-24、ブランチ `perf-apply-20261224`、`fa6c5ea3` としてデスクトップ版へ反映・push 済み）
 
-## 718 Cayman・R8・GT-R NISMO 外装再構築（2026-12-23、外装候補・比較画像あり）
+- 雲の影の地図の範囲（150 → 37.5 km、細かさは同じ。`-SimAppCloudShadowKm=150` で元に戻る）、半透明用の間接光の格子（64 px）、P キーの小窓の設定を軽くした。配布版で自動中継 64 → 79 fps、コックピット 52 → 60 fps（前の配布版 `2497b5d9` との比較）。画像 34 枚は全部基準内、ダイジェストは同じ。結果は [apply-check.md](docs/perf/2026-12-24/apply-check.md)。
+- 配布版に `.pdb` を入れない（−234 MiB）。パッケージの隣の `Symbols/` に残るので、配布中の版のものは消さない（[docs/retention.md](docs/retention.md)）。
+- 調査の報告（案の一覧、見積もり、採らない案）はローカルブランチ `perf-study-20261223` の `docs/perf/2026-12-23/REPORT.md`。残りの案は、急がない M1（VRAM −382 MB、画像は未確認）と、見積もりだけの G1・B1 など。
 
-- 作業ブランチ `art/road-cayman-r8-gtr` はデスクトップ版 `d55f487d` から分離。対象は参照台帳の4〜6番（0始まり）。GT-R は2024年型 NISMO 外装に合わせる。Rust、物理諸元、車軸、室内の位置には変更なし。
-- 実車・公式画像の出典と画像ハッシュは `docs/car-references/measurements/{718,r8,gtr}/sources.csv`。実車資料は `target/references/`、現行版・候補の固定カメラの撮影は `target/baseline/` と `target/final/`。側面の一様縮尺は諸元に対して 718 −6.6%、R8 −4.1%、GT-R +1.3% で全車が許容の±1%外。実車画像の再校正と正式な寸法判定は未完了。
-- Shipping の最終ビルドは `target/build-shipping-plate.log`（成功）。15方向分の撮影で現行版と候補のカメラ投影値が一致。Road Sport の起動と走行開始を `target/race-smoke-final/` で確認し、3台のブレーキ点灯を `target/brake-verification.txt` で確認。現行と同じクック済みアセットと sim_ffi.dll で隔離した実行環境は `target/qa-package/`。撮影は `target/photograph-candidate.ps1 -Label final`、比較画像は `py target/comparisons.py` で `target/comparisons/` に保存。2026-12-23 に master（`a0b7c3ab`）へ統合し、`dist/RaceSpectator` へ反映（起動確認済み、引数 `-SimAppVenueWalls` 維持）。直前の版は `dist/RaceSpectator-rollback-d55f487d-20261223-103525`。push は未実施。
+## 実況と無線の変化（2026-12-24、ブランチ `commentary-variety-2-20261223`、第3段まで実装。デスクトップ版と master は第1段まで＝`fa6c5ea3`）
+
+- 契約は `docs/commentary/design-contract.md`、記録と計測は `docs/commentary/notes.md`、続きの手順（第1〜4段）は `docs/commentary/REBUILD-PROMPT-COMMENTARY-2.md`。各段が終わったら止まり、KJ の指示で次へ進む。
+- 埋め草は点数で選ぶ、同じ文は5分あける、映っている2台の文は続けて名前を呼ばない、前のレースで聞いた文を避ける。新しい cue 146〜160。スイッチ `-SimAppNoTopicScore` ほか。
+- 音声バンクは 3238 本（`C:\AI\tools\chatterbox\bank-3238-mx`、パッケージ時に `RACE_SPEECH_ASSETS` で指定）。
+- 計測は `tools/ue_build/commentary_matrix.py`（Editor 版、固定の刻み）、台本の表示は `voice_script.py`。放送8本はリプレイなし・ありとも `design-contract.md` 6節の基準に合格、車載の5周4本も標準の目標に合格。スクリプト実行ではリプレイが既定で切れるので、`--extra="-SimAppEnableInstantReplay"` でも測る。
+- 不合格・未解決: ディレクター A2 7/8（変更前から同じ）。接触の文 20 件中 3 件で、名前を言った後ろの車が画面の外へ出る（カメラ側、原因未特定）。耳での確認は KJ が行う。
+- 2026-12-24 17:37 に KJ の指示で、軽量化・場内アナウンスの音量と一緒に `dist/RaceSpectator`（`fa6c5ea3-dirty`。dirty は `SecurityToken` の行だけ）へ反映。直前の版は `dist/RaceSpectator-rollback-2497b5d9-20261224-173700`。GitHub の master は `e3b1dddd` まで push 済み（場内アナウンスの音量 `a6ab0ba9` は未 push）。
+- Shipping 版の実時間3レース（標準 seed、seed 826 を2本）: 検査に合格、リプレイに切られた実況 0。seed 826 は画面との一致が 0.82・0.84 で、標準8本で決めた基準 0.90 を下回る。固定の刻みでは 0.92。外れの多くは接触の文の既知の問題。
+- 第1段（契約は `docs/commentary/design-contract-2.md`、KJ 了承済み）: スピン・接触・コースオフのリプレイ（1レース3本まで、`-SimAppNoIncidentReplay` で無効）と、リプレイが実況を切る不具合の修正（話し終えてから始める、始まったら新しい事故・首位の交代・ゴールでだけ切る、`-SimAppNoReplayHold` で元どおり）。放送8本で、文を切ったリプレイは 22 → 0、解説まで流れた追い抜きのリプレイは 25/27。新しい解説 29 文（cue 161〜168）の音声は未作成で、今は無言。第3段のあとにまとめて作る。
+- 未解決: 雨の5周は 8 本中 4 本で話す時間が 0.32〜0.34（晴れの基準は 0.35 以上。3本は修正前から）。
+- 第2段（I・H、cue 169〜179、文36、音声は作成済み、ペースの文を除く）: 2台の比較（コーナー、一番長い直線、ブレーキの奥さ、`-SimAppNoCornerCompare`）と、作戦の説明（ピットの結果、タイヤの新しさ、ペース、`-SimAppNoStrategyTalk`）。計算は `CornerCompare.h`、単体テストは `tools/commentary_tests/test_corner_compare.cpp`。今の音声では実況が第1段と全行一致。計測は、長さの近い仮の音を入れた SimAssets（`target/commentary/placeholder.py`）で行い、言った内容は DLL から取り出した記録と照合する（`target/commentary/dump.py`、`verify.py`、git 管理外）。
+- 第2段の注意: `Pedals.brake` の 0.2 超えを踏み始めにすると、アクセルを踏んだままの一瞬の操作を拾って逆のことを言う。`pace_mode` は調べた8周4本で一度も変わらず、ペースの文は今のところ流れない。
+- 第3段（K・Q、cue 180〜189 と 159 の追加3文、文36、音声は作成済み）: 2台の争いを落ち着いた・普通・熱いで話し分け（`FIntensity`、`-SimAppNoIntensity`）、レース前の映像の間に実況が最大2本話す（`DispatchGridTalk`、`-SimAppNoGridTalk`）。仮の音の5周4本は合格、8周・決定性・自己テストは未実施（`notes.md`）。cue は 190 まで使い、`FHeardMemory::MaxCues` は 192。
+- 第1〜3段の音声は作成済み（3428 本、`C:/AI/tools/chatterbox/bank-3428-mx`、cue 178・179 は作らない）。放送8本の検査は 8/8 だが、5周 seed 1812594824 の話す時間が 0.346 で下限 0.35 を下回る。同じ周に入った2台をオーバーカットと言う誤りは `17f59de8` で修正し、2本で確認した。パッケージは作成済み（`build/release-trunk` の `package_Shipping_f92a7174…`）。次は、0.346 を受け入れるかの KJ の返事を待ち、よければ master 統合とデスクトップ版への反映（push はしない）。第4段は「KJ に聞くこと」の答えを待つ。
+
+## 市販車13台の外装（2026-12-25 見直し、ブランチ `art/road-cayman-r8-gtr`、`aae7a270` でデスクトップ版へ反映済み、push はしていない）
+
+- 13台すべて `tools/road_sculpt/<car>.py` が形、`export.py <car>` が書き出し、`RoadSculpt<Car>.inl` が圧縮した結果（生成物なので手で直さない）、`RoadSculpt.h` が展開。写真の作者・ライセンス・校正は `docs/car-references/measurements/<car>/`。表示だけの変更で、Rust・当たり判定は無変更。
+- 2026-12-24〜25 の見直し: 開口部の壁と縁の陰影を細かい面で作り直し、窓柱の内張り、床と車体の境目、切れ目の交点、ロゴ・灯火・小物を13台で写真と突き合わせた。スタジオ撮影では影の設定を細かくする（`StudioShadows()`、レースの値には影響しない）。
+- 表示外形（cm、車軸の中点が原点、+X 前、半幅はミラー込み）は `tools/check_road_sculpt.py` の表が正本。CI で、展開後の件数・添字・外形寸法を見る。Supra の書き出しが壊れていたのに検査が合格していたことがあり、検査は書き出しと独立した公称寸法も見るようにした。
+- 直すときの手順: 写真と比べて差を全部書き出す → まとめて直す → 全車を書き出す（約13分）→ `check_road_sculpt.py` → ビルド → 撮影。撮影・比較・検査の補助スクリプトと実行環境 `target/qa-package` は Git 管理外。
+- ユーザーの指摘（13台すべてで確かめる）: パネルがつぎはぎに見える、ロゴ・前面部品が浮く・埋まる・欠ける、灯火の開口部の縁に厚みがなく紙の穴に見える、縁が鋭すぎて箱に見える（R8）、灯火の左右不揃い（制動時と非制動時の両方）、HDR でのスクリーンショットの白飛び、細部の部品、不要なへこみ・波打ち。
+- 残る粗さ: Supra の後端が約5〜7 cm 短い、M2 が約3 cm 広い、GT-R の大きい尾灯が約6%小さい・ルーバーが簡略、MC20 のエンジンが簡略、Camaro のホイールが計算上の輪距より 1.6〜2.2 cm 内側、遠くから見ると細い切れ目が途切れる。DB11・MC20 の公称寸法と GR86・ZR1 の高さの出典はリポジトリの文書にたどれていない。正式な寸法判定（DESIGN-CONTRACT の採点）は未実施。
+- 反映（2026-12-25 01:48、ユーザーの指示）: 実況の第1〜3段が入った master `f9c80765` に統合し、音声バンクは 3428 本。配布版でガレージ5台（Supra・Mustang・718・GT-R・ZR1）とレースの起動を確認。直前の版は `dist/RaceSpectator-rollback-f9c80765-20261225-014735`。`cargo test` は未実行（このブランチは Rust を変えていない）。
+- 起動時の停止: 718 のガレージで一度だけ「GameThread timed out waiting for RenderThread」（120秒）で終了した（2026-12-23 20:37 にも同じ記録。CPU 約97% のとき）。原因は未特定。2026-12-25 の版では 718 を7回起動して再現しなかった。
+- `RoadBodyFinish.h` は起動時に塗装パネルの継ぎ目を閉じる（`-SimAppRoadMeshDump=<dir>` でメッシュを出力）。`RaceScreenshot.h` は F12 で `ピクチャ\RaceSpectator` に SDR の PNG を保存する。
+- bringatrailer.com は自動取得を拒否しているので使わない。`audit_mc20_near_arch.py` は旧外装の表を見ているので、合格しても新しい外装の確認にはならない。
+
+## 監査 §6 の修正（2026-12-24、下書き PR、master・デスクトップ版（`2497b5d9`）へ反映済み、GitHub の master は未反映）
+
+- ブランチ `audit-section6-fixes-20261223`。項目・証拠・判断台帳は [SECTION6-RESULTS.md](docs/audit/2026-12-21/SECTION6-RESULTS.md)、取り直した基準ダイジェストは `docs/audit/2026-12-21/section6-digests.csv`。
+- 56 レースで変わったのは gt3_8 の種 1 だけ（sim-driver の DetMath 化。完走・追い抜き・ゴール時刻は同じ）。見た目が変わるのは `-SimAppSunPath` を付けたときだけ。
+- 完了（2026-12-24）: 会場その2・市販車 3 台と一緒に master へ統合し、デスクトップ版（`2497b5d9`）へ反映した。配布版の確認は、計算の結果が先頭 12,000 tick でテスト済みの版と一致、自己テスト 4 本合格、画像差は撮影の揺らぎの範囲（場内アナウンスの音は聞いていない）。下書き PR #83 は閉じた。壊れた診断スクリプト 4 本は消したまま（KJ の決定）。`docs/simapp-options.md` の抜けと説明の書き忘れは CI で検査する。残りは GameMode の分割だけで、PR #76 が master に入った後に行う。
+- パッケージの素材は `build/release-trunk/ue/Content` を使う（本体の `ue/Content` は GT3 車体など 839 個が古い）。パッケージ作成は `DefaultEngine.ini` に `SecurityToken` を書き足すので、コミットしない。
 
 ## Existing first-corner terrace, 2026-12-20
 - Desktop shortcut points to `C:/AI/App_Dev/Racing/dist/RaceSpectator-f4e954eb/RaceSpectator.exe` with `-SimAppVenueWalls`; deployed source `f4e954ebbf7d7f9c6ae0e452d721c408a9ea73c6`. Previous release at `dist/RaceSpectator` is preserved. 〔監査 2026-12-21 注記: この節は 2026-12-20 17:35 の記録。同日 22:04 の記録（下の「市販車の電子速度リミッター追加」節の「配布」行）ではショートカットを `dist/RaceSpectator`（`9a3bfd92`）へ切替済みとあり、こちらが後。`f4e954eb` は `9a3bfd92` に含まれる。現在の先は KJPC で要確認〕
@@ -38,11 +66,13 @@
 ## コースを賑やかにする改修と観客の土手（2026-12-23、ブランチ `venue-liveliness-2-20261221`、KJ の指示で配布版へ反映）
 - 内容: 観客の土手（#68、[docs/spectator-banks.md](docs/spectator-banks.md)）と #75（架空スポンサー 10 社、壁際の立ち見・テラス、駐車場・テント、旗、ランオフの走行跡、場内アナウンス）。記録・スイッチは [docs/venue/notes.md](docs/venue/notes.md)。描画と音だけ。
 - **性能は不合格のまま反映**（KJ: 性能改善は別セッションでまとめて行う）。合格基準は改修を全部切った状態から GPU・game の p95 増加が各 0.5 ms 以内。修正前の実測（1080p、各1回）: GPU +2.36 ms、game +4.20 ms、p50 fps 約 53→49。
-- 入れた対策（効果は未測定）: 観客の姿勢を 20 Hz の格子で更新（`bce27e1f`、`-SimAppNoCrowdThrottle`）、スタンド・テラス・土手の観客を 60 m 区画に分けて映る時だけ更新（`b0f7cfa0`、`-SimAppNoCrowdSplit`）。分割あり・なしの画像は一致。
+- 入れた対策: 観客の姿勢を 20 Hz の格子で更新（`bce27e1f`、`-SimAppNoCrowdThrottle`）、スタンド・テラス・土手の観客を 60 m 区画に分けて映る時だけ更新（`b0f7cfa0`、`-SimAppNoCrowdSplit`）。分割あり・なしの画像は一致。分割の効果（2026-12-23 測定、各2回）: game p95 約 −2.4 ms。
 - 性能の引き継ぎ: game の原因は観客の姿勢計算（`-SimAppFreezeCrowd` で p50 11.1→7.8 ms、エディタ版）。GPU は未解明（影・VSM・観客のレイトレーシングは否定。固定場面の土手の差は約 0.6 ms、梱包版の通し走行は +1.7 ms）。20 Hz 更新だけでは p95 は下がらない見込み。同じ PC で別のアプリが動くと測定は無効になる。測定 CSV と待機つき測定スクリプトは作業ツリー `tilapia` の `target/venue/perf*/`（git 管理外）。
-- **場内アナウンスも不完全**: 5周でスタート・残り周回・ファイナルラップが出ない（首位交代・上位3台・お礼は出る）。スタートは実況と重なって 6 秒の期限切れ、他は原因未特定。音の聞き比べ、8周、24台完走、記録との照合、旗の一時停止・シーク、`-SimAppSightReport` は未確認。スポンサー名は KJ の確認待ち。
+- 場内アナウンスの不具合（5周でスタート・残り周回・ファイナルラップが出ない）は、下の「その2」で直した（2026-12-24 に配布版へ反映済み）。スポンサー名は KJ の確認待ち。
 - ビルド条件: 音声バンクは `build/venue-pa`（`render_venue_pa.py` で生成、git 管理外）。`build/release-trunk/build/venue-pa` にも置いた。無いと旧 2 文の PA になる。
-- 残り: 第0段の未確認と性能、第1〜3段（木の揺れ・雲・地面・奥の景色・PA 字幕）は KJ の指示待ち。先に設計契約 `docs/venue/design-contract-2.md` を作り、KJ の確認を取る。
+- **その2（ブランチ `venue-liveliness-3-20261223`、契約 [docs/venue/design-contract-2.md](docs/venue/design-contract-2.md)、KJ 承認済み）**: 全3段を実装・確認済み（木の揺れ、雲、地面のむら、奥の林と建物、順位の画面4基、場内アナウンス、レース前25秒）。結果は [docs/venue/notes.md](docs/venue/notes.md) の「その2」。性能は項目ごとに上限 0.5 ms 内だが、測定のぶれ（GPU 約1 ms）より小さい差での判定。**2026-12-24 に KJ の了承を得て master と配布版（`2497b5d9`）へ反映済み。push なし。**
+- **場内アナウンスの音量（2026-12-24、ブランチ `venue-pa-loudness-20261224`）**: 小さすぎて聞こえなかったので、KJ の決定で大きくし、鳴っている間は周りの音を下げた（`-SimAppNoVenuePALift` で元の音量）。結果は notes.md の末尾。2026-12-24 17:37 に KJ の指示で、軽量化・実況と一緒に master と配布版（`fa6c5ea3`）へ反映し、配布版の録音で音量を確認済み。GitHub へも push 済み（`fa6c5ea3`）。**リプレイがアナウンスを途中で切る件**はブランチ `venue-pa-replay-20261224` で修正し（検査の 5 レースで 4 回 → 0 回、配布版の 3 レースで 0 回、`-SimAppNoReplayHoldPA` で元の動き）、KJ の指示で master・配布版（`09292819`）・GitHub へ反映済み。直前の版は `dist/RaceSpectator-rollback-fa6c5ea3-20261224-222528`。
+- 次: KJ の判断待ち — (1) 実況ありだと画面の速さでアナウンスの時刻が最大 3.1 秒ずれる件を受け入れるか、(2) 新しい音量の聞き比べ、(3) スポンサー名。master への統合は実況（PR #76）のセッションが担当。配布用パッケージは車体素材の新しい `build/release-trunk` で作る。
 
 ## 市販車の電子速度リミッター追加（2026-12-20、ブランチ `oh12kj-dot/audit-production-car-specs`）
 - 設計ゲート承認（条件付き、独立サブエージェントによる審査。実Opusはこの環境では利用不可）範囲で実装: `EngineParams.speed_limiter_mps: Option<f64>`（serde default、schema_version据置き）を追加し、パワートレインで前進速度リミッター到達時にトルクカット（解除は -2km/h ヒステリシス）、`sim-line` の `PerformanceEnvelope.v_max` を同値クランプ。値を入れたのは実車に電子リミッターがある5車種のみ: Supra/Z/Mustang 69.29m/s（155mph）、M2 69.44m/s（250km/h、M Driver's Packageなし）、GR86 62.58m/s（140mph）。残り8車種とGT3/Formulaは `None` で従来どおり。
@@ -52,7 +82,6 @@
 - 配布（2026-12-20、ユーザー指示）: ショートカット先ビルド `830ace28`（地形・ランドマーク系）固有の11コミットを先に master へ統合（`724c002b`、競合なし）し、本変更を HANDOFF 競合解決込みで master へ統合（`9a3bfd92`）。`reflect_to_desktop.ps1` で Shipping ビルド・起動確認・ロールバック退避（`RaceSpectator-rollback-7cca7eeb-20261220-220350`）のうえ `dist/RaceSpectator` = `9a3bfd92` へ反映し、デスクトップのショートカットを `dist/RaceSpectator`（引数 `-SimAppVenueWalls` 維持）へ切替済み。旧ショートカット先 `RaceSpectator-1f8dbdfd` はそのまま残置。GitHub push は未実施（ローカル master `9a3bfd92` まで）。〔監査 2026-12-21 注記: `9a3bfd92` は現在 GitHub の origin/master に含まれる＝その後 push 済み。第3弾 `37647a32`・`0309a808` と `oh12kj-dot/improve-photoreal-car-model-2` の残り 3 コミットは `9a3bfd92` に含まれない〕
 ## 車両フォトリアル化（2026-12-19、未完了）
 
-- 2026-12-23（ブランチ `art/road-z-mustang-m2`）: Z・Mustang・M2 の外装を写真に合わせて再調整（M2 はドア・窓・後部を作り直し）。ガレージの車は、車重でばねが縮んだ静止姿勢で止まる（`GarageRestSeconds`、全クラス）。測定値と残る差は [docs/car-references/measurements](docs/car-references/measurements/supra/REBUILD-NOTES.md) の各車メモ。デスクトップ版は未更新。未調査: Road Sport の走行画面で空の一部が黒くなる。
 - 2026-12-20（ブランチ `oh12kj-dot/improve-photoreal-car-model-2`、`54d7b442`）: エンブレム位置を実車写真とスタジオ撮影から実測し直した（`RoadEmblems.h` の `Spots`。幅0=その面に無し。GT-R前は GT-R バッジ、718後ろは PORSCHE 文字、Civic は赤地H、MC20後ろは無し。生成は `tools/gen_emblems.py`）。形状: M2 ノッチバック屋根、S650 リヤ灯間を浅い塗装面に、R35 MY17+ の一体大型グリル、R8 後部中央の赤帯を削除、ZR1 側面吸気を大型化。QA 用スクリプト操作 `garagepose:yaw,pitch,dist,focal[,focus]`。
 - 比較画像（未追跡）: `target/final/`（board_A/B=写真とモデル、before_after、emblems_*、in_race）。撮影は `target/tools/studio_capture.ps1 -Name <dir> [-Cars 0,1]`、写真は `refs/`（出典は各 SOURCES.tsv/sources.tsv）。
 - 走行確認: `-SimAppRoad` 24台、エディタ -game 1280x720 offscreen（GPU は他セッションと共用）で frame p50 8.71 / p95 12.74 ms、ピーク WS 8.6 GB。変更前との差は未測定（追加は数百〜千数百 quad 程度）。
@@ -365,7 +394,7 @@ S5 の調整値、S6、G1〜G3 は未完。短縮レースの結果は診断用�
 - F-U はミスなしで測る（ユーザー判断 2026-11-25）。4.20 s で合格。
 - 攻撃は既定オフ（ユーザーが決める）。コーナーのミスは既定オン。
 - A3（スタート）の未完は `wip/a3-starts`。
-- ユーザーの判断待ち: 接触の行に横の接触と押し出しを数えるか（推奨: はい）、基準 12 で落とした確認を戻すか、demo の 60 s の停止判定。
+- ユーザーの判断待ち: 接触の行に横の接触と押し出しを数えるか（推奨: はい）、基準 12 で落とした確認を戻すか。
 
 ## コードの整理（2026-11-25、ac1aa7b）
 
@@ -378,7 +407,8 @@ S5 の調整値、S6、G1〜G3 は未完。短縮レースの結果は診断用�
 - 探索: ビルド済み `pb2_acceptance` の exe をコピーして `PB2_6C_OUT=<dir> PB2_FLATOUT=1 PB2_ATTACK=0/1 PB2_TICKS=93600 SIM_THREADS=2 PB2_6C_RUN=n,all <exe> pb2_6c_run --ignored --exact --nocapture`（4〜8 本並列で 4〜7 分）。計測は `PB2_FIELD_TRACE`、`PB2_BIND_TRACE`、`PB2_LEDGER`、`PB2_REFUSE_MAP`。
 - 測定テスト: `crates/sim-core/tests/overtaking_placed.rs`（`ceiling_on_the_straight`、`braking_use`、`dive_gain`、`weave`、`two_car_dive`、`line_deviation`）。
 - 集計: `tools/overtaking_{linepasses,encounters,consistency,opportunity,strategy}.py`。実データは IMSA のタイムカードをブラウザ内で読むだけ（保存しない）。
-- 結果を変える環境変数（`RACING_EXPERIMENTAL_GREEN_PREP`・`RACING_BRISK_PIT`・`RACING_TEAM_PITS`。`SIM_POOL_SPIN` は計測用 example だけ）: [docs/environment-switches.md](docs/environment-switches.md)（監査 2026-12-21 で記録。計測・不具合報告の前に未設定を確かめる）。
+- 結果を変えるスイッチ: sim-session は環境変数を読まず、`Pb2Config` の `green_pass_preparation`・`brisk_pit`・`team_pits`（既定 `true`）で受ける。sim-driver も結果を変える環境変数を読まない: [docs/environment-switches.md](docs/environment-switches.md)。
+- 会場（壁・退避路・景色・開始メニュー）は観戦アプリの既定。会場なしは `-SimAppNoVenueWalls`（`run_g0`〜`run_m5`、`profile_gpu.py` など、もとフラグ無しで測っていた道具はこれを付けて同じ条件を保つ）。`-SimAppVenueWalls` は受け付けるが何もしない。
 - 画面: `.claude/launch.json` の `engineering-view`（<http://localhost:8080/view-engineering/>、`tools/serve_view.py`）〔監査 2026-12-21 注記: `launch.json` は `runtimeExecutable` に素の `python` を使う。KJPC で `python` が WindowsApps のスタブになっている場合は起動に失敗するので、そのときは `py -I tools/serve_view.py 8080` を手で実行する。`launch.json` を `py` に変えるかは KJPC で確かめてから〕。
 
 ## 受け入れ済みの範囲（契約）

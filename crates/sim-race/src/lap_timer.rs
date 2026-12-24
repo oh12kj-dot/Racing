@@ -1,4 +1,4 @@
-use sim_track::Track;
+use sim_track::{detect_lap_crossing, LineCounter, Track};
 
 /// 1 セクターの確定所要時間。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,7 +67,7 @@ fn adjacent_step(prev: usize, new: usize, n: usize) -> Option<i64> {
 ///    遷移で `±1`。史上最大値が更新されたときだけ「セクター内の実測進捗」
 ///    イベントを発生させ、`current` へ所要時間を積む（純粋な内部計時用。
 ///    ラップの確定はしない）。
-/// 2. `sf_odometer`/`sf_high_water`: **`Track::start_finish_s` そのものの
+/// 2. `sf_count`（`sim_track::LineCounter`）: **`Track::start_finish_s` そのものの
 ///    前進跨ぎ**（`sim_track::detect_lap_crossing` と同じ `signed_delta_s` に
 ///    よる相対位置判定）で `±1`。史上最大値が更新されたときだけ「S/F を
 ///    前進で跨いだ」イベントが発生し、**これだけがラップ確定のトリガー**。
@@ -76,7 +76,7 @@ fn adjacent_step(prev: usize, new: usize, n: usize) -> Option<i64> {
 /// セクター境界上のどちらで振動しても二重に加算しない
 /// （Forward-only カウンタが持っていた D-3 の不正を構造的に排除する）。
 ///
-/// **`sf_odometer` は `Track::sector_of` を経由しない直接判定**なので、
+/// **`sf_count` は `Track::sector_of` を経由しない直接判定**なので、
 /// `start_finish_s` がセクター境界と一致しない一般のトラックでも正しく
 /// 動作する。S/F を跨いだ瞬間に `current` の中身（そこまでに蓄積した
 /// セクター時間）をそのままラップとして確定する——**「S/F を跨ぐこと自体」が
@@ -93,8 +93,7 @@ pub struct LapTimer {
     last_sector: usize,
     sector_odometer: i64,
     sector_high_water: i64,
-    sf_odometer: i64,
-    sf_high_water: i64,
+    sf_count: LineCounter,
     /// `false` のとき、`current` に積んだ区間は `resync` を挟んでおり
     /// 次に確定するラップの `ticks`/`sectors` はラップ全体を表さない
     /// （Round 3 監査 N5: 以前は `resync` が `started` を巻き戻すことで
@@ -137,8 +136,7 @@ impl LapTimer {
             last_sector: 0,
             sector_odometer: 0,
             sector_high_water: 0,
-            sf_odometer: 0,
-            sf_high_water: 0,
+            sf_count: LineCounter::default(),
             timing_valid: true,
             last_event_tick: 0,
             laps_completed: 0,
@@ -244,36 +242,13 @@ impl LapTimer {
         self.last_s = s;
 
         // 2. S/F 線そのものの前進跨ぎ（唯一のラップ確定トリガー）。
-        //    `sim_track::detect_lap_crossing` と同じ「`rel_prev + delta` を
-        //    巻き戻しなしの相対位置として使う」手法——`delta` は `max_ds` で
-        //    抑えた 1 tick ぶんの小さな移動量なので、対蹠点（線から半周先）を
-        //    跨いでも `signed_delta_s` の折り返しに巻き込まれない。
-        //    （`signed_delta_s(sf, s)` を毎回独立に計算すると、対蹠点で
-        //    +L/2 から −L/2 へ不連続に折り返り、そこを普通に前進で通過した
-        //    だけで「後退跨ぎ」を誤検出する——実際にこの実装で試して確認済み。）
-        //
-        //    「ちょうど線上」を一貫して「線上または先」側に帰属させる
-        //    （`rel_prev < 0.0` → 前進側の始点、`rel_prev >= 0.0` → 後退側の
-        //    始点、の 2 値で排他的に分岐する）。`sector_of` が境界を
-        //    `s >= b` で「先」側に帰属させる規約とも揃う。これにより
-        //    線をまたいで往復しても前進・後退が対称に検出される
-        //    （非対称だと往復のたびに前進側だけ誤検出し、振動免疫が壊れる）。
-        let rel_prev = track.signed_delta_s(self.sf_s, prev_s);
-        let raw = rel_prev + delta;
-        let crossed_forward = rel_prev < 0.0 && raw >= 0.0;
-        let crossed_backward = rel_prev >= 0.0 && raw < 0.0;
-
-        if crossed_forward {
-            self.sf_odometer += 1;
-        } else if crossed_backward {
-            self.sf_odometer -= 1;
-        }
-
-        if self.sf_odometer <= self.sf_high_water {
-            // 既に到達済みの高水準点まで戻ってきただけ（S/F 上の振動）。
+        //    跨ぎの判定も、線上で往復したときの数え方も `World` と同じ 1 か所
+        //    （`detect_lap_crossing` と `LineCounter`）を使う。
+        let crossing = detect_lap_crossing(track, prev_s, s, max_ds);
+        if !self.sf_count.record(crossing) {
+            // 跨いでいないか、既に到達済みの回数まで戻ってきただけ（S/F 上の振動）。
             return None;
         }
-        self.sf_high_water = self.sf_odometer;
 
         if !self.started {
             // アウトラップ完了。ここから計時を始める（時間は破棄・ラップ扱いしない）。

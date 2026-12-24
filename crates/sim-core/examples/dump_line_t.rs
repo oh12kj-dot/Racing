@@ -12,7 +12,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut lines = Vec::new();
     for i in 0..sim_core::variants::SPECTATOR_GT3_COUNT {
         let p = sim_core::variants::spectator_gt3_params(i);
-        match RacingLine::from_baked_geometry(&track, &sim_core::variants::variant_params(0), &p, RacingLine::DEFAULT_STEP_M) {
+        match RacingLine::from_baked_geometry(
+            &track,
+            &sim_core::variants::variant_params(0),
+            &p,
+            RacingLine::DEFAULT_STEP_M,
+        ) {
             Ok(l) => lines.push(l),
             Err(e) => eprintln!("gt3 {i}: {e}"),
         }
@@ -24,9 +29,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("constexpr float LineT[]={{");
     for k in 0..n {
         let s = k as f64 * 4.0;
-        let t: f64 = lines.iter().map(|l| l.trajectory().t_at(s)).sum::<f64>() / lines.len().max(1) as f64;
+        let t: f64 =
+            lines.iter().map(|l| l.trajectory().t_at(s)).sum::<f64>() / lines.len().max(1) as f64;
         print!("{t:.2}f,");
-        if k % 16 == 15 { println!(); }
+        if k % 16 == 15 {
+            println!();
+        }
     }
     println!("\n}};");
     Ok(())
