@@ -55,6 +55,12 @@ public:
     // The next mono sample (-1..1) of the current announcement, chime included; 0 when quiet.
     float Next(float Rate);
     bool Speaking() const { return !Queue.IsEmpty(); }
+    // A replay must not cut an announcement (2026-12-24): true until the last sentence ends on the recording's clock,
+    // and up to 3 s longer while a late mixer is still saying it.
+    bool HoldsReplay(int64 Frame) const
+    {
+        return SoundEnd >= 0 && (Frame < SoundEnd + SimFrameHz / 3 || (Speaking() && Frame < SoundEnd + 3 * SimFrameHz));
+    }
     int32 SpokenCount() const { return Spoken; }
     FString TakeTrace() { FString Out = MoveTemp(Trace); Trace.Reset(); return Out; }
 
@@ -86,6 +92,7 @@ private:
     TArray<FSentence> Queue;
     int32 Piece = 0, Sample = 0;
     float ChimeSeconds = 0.f, GapSeconds = 0.f;
+    int64 SoundEnd = -1; // recording frame at which the last decided sentence ends; -1 when stopped
 
     // History of this pass of the race.
     uint32 UsedMask[CueCount] = {};
