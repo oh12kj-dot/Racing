@@ -2500,6 +2500,11 @@ def assemble_details(parts, exterior):
         if name in ("headlamp_covers","rear_lamp_covers"):
             for poly in obj.data.polygons:
                 poly.use_smooth = True
+        if name == "fender_vents_louvers":
+            # Bent blades: round along their length, crisp at the edges.
+            for poly in obj.data.polygons:
+                poly.use_smooth = True
+            obj.data.set_sharp_from_angle(angle=math.radians(40.))
         if name == "mirror_caps":
             for poly in obj.data.polygons:
                 poly.use_smooth = len(poly.vertices) == 4
