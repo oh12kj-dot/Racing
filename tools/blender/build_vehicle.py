@@ -57,9 +57,10 @@ import gt3_optics  # noqa: E402
 import gt3_ridge_rear  # noqa: E402
 from gt3_coachwork import DESIGNS, Coachwork  # noqa: E402
 from gt3_measured import BODIES, MeasuredCoachwork  # noqa: E402
+import gt3_crest  # noqa: E402
 import gt3_flare  # noqa: E402
 
-MEASURED_PARTS = {"flare": gt3_flare}
+MEASURED_PARTS = {"crest": gt3_crest, "flare": gt3_flare}
 
 # ---------------------------------------------------------------------------
 # Argument parsing (everything after "--"; Blender consumes the rest itself)
@@ -1157,6 +1158,9 @@ def build_grid_body(spec, variant):
     count = skin.n
     s_hood, s_sill = 5 / count, 16 / count
     quarter = [list(gt3_fidelity.quarter_samples(w,.033)) for w in coach.wells] if coach else [(),()]
+    if measured:
+        # extra columns where the skin turns hard into the front arch
+        quarter[0] = sorted(quarter[0]+list(coach.body.stations))
     door_rear_top, door_front_top = {"crest": (-0.86, 0.65), "flare": (-0.78, 0.79), "ridge": (-0.86, 0.68)}[variant]
 
     def door_front_edge(s):
@@ -2491,9 +2495,9 @@ def assemble_details(parts, exterior):
     set_surface(get_or_create_material("M_GT3CoolerCore",(.145,.170,.188,1)),.78,metallic=.16)
     set_surface(get_or_create_material("M_GT3CoolerFins",(.195,.218,.232,1)),.62,metallic=.21)
     set_surface(get_or_create_material("M_GT3Louver",(.049,.055,.061,1)),.58,metallic=.19)
-    if exterior == "ridge":
-        # Black mesh and bare carbon fill both kidneys and the lower ducts.
-        for name, shade in (("M_GT3CoolerFins",.026),("M_GT3CoolerCore",.016),("M_GridVane",.030)):
+    if exterior in ("ridge", "crest"):
+        # Black mesh and bare carbon fill the grilles and the lower ducts.
+        for name, shade in (("M_GT3CoolerFins",.026),("M_GT3CoolerCore",.016),("M_GridVane",.030 if exterior == "ridge" else .20)):
             get_or_create_material(name,(shade,)*3+(1.,)).node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (shade,shade*1.05,shade*1.15,1.)
     set_surface(get_or_create_material("M_GridLens", lens), 0.20, metallic=0.27, coat=0.50)
     set_surface(get_or_create_material("M_GridHeadlight", light), 0.24, coat=0.35)

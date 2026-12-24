@@ -85,9 +85,63 @@ class Body:
     marks: tuple
     # where the backlight and its pillars sink into the deck: x, lateral, height
     deck: tuple
+    # side opening and the glass within it: rear end, rear and front of the glass, front end
+    side: tuple = (-1190, -1130, 420, 570)
+    # stations between which the rear pillar changes to a hollow flank that runs out level on the haunch
+    hollow: tuple = ()
+    # extra body stations (m) behind the front wheel
+    stations: tuple = ()
+    # how far the hidden lower edge of the cabin reaches under its foot: x, depth
+    tuck: tuple = ((0, 75), (1, 75))
 
 
 BODIES = {
+    "GT Crest": Body(
+        ((-2360, 960, 125, 880, 845, 640),
+         (-2200, 1000, 120, 900, 850, 760),
+         (-2000, 1020, 115, 940, 860, 800),
+         (-1800, 1040, 110, 900, 860, 830),
+         (-1600, 1048, 105, 880, 855, 848),
+         (-1315, 1050, 95, 880, 865, 860),
+         (-1100, 1042, 85, 880, 865, 855),
+         (-900, 1010, 85, 870, 860, 850),
+         (-700, 990, 85, 870, 860, 850),
+         (-400, 985, 85, 860, 850, 835),
+         (0, 980, 85, 855, 845, 825),
+         (380, 978, 85, 855, 845, 815),
+         (600, 985, 85, 850, 835, 800),
+         (820, 1030, 85, 840, 825, 790),
+         (1000, 1042, 90, 830, 815, 785),
+         (1315, 1048, 110, 795, 785, 775),
+         (1600, 1040, 115, 745, 735, 740),
+         (1850, 1015, 115, 680, 675, 700),
+         (2050, 1000, 115, 610, 615, 650),
+         (2210, 990, 115, 520, 540, 560)),
+        ((-2360, 510), (-2080, 526), (-1700, 560), (-1300, 640), (-900, 690), (0, 740), (380, 755),
+         (900, 735), (1240, 710), (1470, 690), (1660, 660), (1810, 610), (1960, 520), (2210, 400)),
+        (.02, .44, 3.2, .06), (.0, .50, 5.0, .0),
+        ((1., 105), (.95, 118), (.90, 122), (.84, 90), (.75, 60), (.66, 20), (.60, 0), (.50, 10), (.40, 65),
+         (.31, 90), (0., 110)),
+        (.0, .34, .34),
+        ((840, 330), (769, 341), (719, 358), (682, 364), (600, 376), (494, 389), (391, 383), (333, 368), (200, 350)),
+        ((900, -600), (200, -600)),
+        ((380, 750, 862), (250, 735, 885), (120, 715, 915), (40, 697, 950), (-55, 675, 990), (-160, 648, 1045),
+         (-260, 628, 1097), (-370, 612, 1128), (-480, 605, 1143), (-590, 603, 1156), (-705, 602, 1155),
+         (-820, 606, 1138), (-930, 612, 1125), (-1040, 616, 1113), (-1150, 622, 1095), (-1260, 640, 1050),
+         (-1330, 700, 978), (-1400, 780, 905), (-1500, 840, 863), (-1650, 850, 842), (-1800, 840, 812)),
+        ((380, 758, 855), (200, 770, 862), (0, 775, 868), (-300, 778, 871), (-700, 777, 878), (-900, 772, 888),
+         (-1050, 765, 900), (-1150, 755, 915), (-1250, 738, 945), (-1330, 705, 972), (-1400, 782, 899),
+         (-1500, 842, 857), (-1650, 852, 836), (-1800, 842, 806)),
+        ((520, 800), (430, 862), (338, 925), (235, 989), (126, 1044), (27, 1110), (-86, 1180), (-202, 1220),
+         (-323, 1234), (-443, 1252), (-573, 1262), (-695, 1271), (-817, 1269), (-938, 1259), (-1068, 1241),
+         (-1187, 1217), (-1303, 1182), (-1414, 1136), (-1537, 1092), (-1651, 1049), (-1763, 1004), (-1874, 962)),
+        ((380, 725), (200, 650), (0, 575), (-200, 540), (-1150, 505), (-1800, 500)),
+        ((380, 110), (200, 90), (0, 60), (-400, 0), (-1150, -20), (-1800, -60)),
+        (-1800, -1150, -200, 0, 380),
+        ((-2030, 0, 934), (-2025, 200, 931), (-2010, 350, 922), (-1995, 450, 908), (-1970, 540, 876),
+         (-1930, 640, 842), (-1890, 740, 812), (-1850, 830, 780)),
+        (-1330, -840, 40, 100), (-1330, -1450), (.862, .870, .878, .886, .900),
+        ((-1500, 75), (-1420, 95), (-1330, 125), (-1250, 110), (-1150, 75))),
     "GT Flare": Body(
         ((-2420, 960, 240, 860, 850, 620),
          (-2200, 1000, 200, 890, 870, 680),
@@ -278,6 +332,7 @@ class MeasuredCoachwork(Coachwork):
         """Roof, pillars and glass as one shell; same result as gt3_greenhouse.build."""
         rows, columns, points = self.cabin_grid()
         rear, back, head, strip, foot = (m*.001 for m in self.body.marks)
+        gap = [m/1000. for m in self.body.side]
         rows, points = self.reach_deck(rows, columns, points)
         band = rows[self.SINK]
         stride = len(columns)*2-1
@@ -306,8 +361,8 @@ class MeasuredCoachwork(Coachwork):
                         slot = 2
                 elif zone == "edge" and (mid < back or mid > strip):
                     slot = 3
-                elif zone in ("rim", "glass") and -1.19 < mid < .57:
-                    slot = 0 if zone == "glass" and -1.13 < mid < .42 else 3
+                elif zone in ("rim", "glass") and gap[0] < mid < gap[3]:
+                    slot = 0 if zone == "glass" and gap[1] < mid < gap[2] else 3
                 slots.append(slot)
         seal_faces = [(j*3+k, j*3+k+1, j*3+k+4, j*3+k+3) for j in range(len(rows)-1) for k in range(2)]
         return verts, faces, slots, [(vs, seal_faces) for vs in seals], stations
@@ -343,9 +398,9 @@ class MeasuredCoachwork(Coachwork):
         """Undeformed half sections: stations, column kinds and their points."""
         b = self.body
         top, foot = Rails(tuple(sorted(b.glass_top))), Rails(tuple(sorted(b.glass_foot)))
-        crown, edge, bow = (Rails(tuple(sorted(q))) for q in (b.crown, b.screen_edge, b.bow))
+        crown, edge, bow, tuck = (Rails(tuple(sorted(q))) for q in (b.crown, b.screen_edge, b.bow, b.tuck))
         marks = sorted(m*.001 for m in b.marks)+[]
-        stops = sorted(set(marks+[-1.19, -1.13, .42, .57]))
+        stops = sorted(set(marks+[m/1000. for m in b.side]))
         rows = [stops[0]]
         for lo, hi in zip(stops, stops[1:]):
             n = max(1, math.ceil((hi-lo)/.030))
@@ -366,9 +421,15 @@ class MeasuredCoachwork(Coachwork):
                     u = z/zt
                     px = x+dx*(1.-u*u)
                     y = crown(px)[0]
-                    y -= (y-yt)*(.30*u*u+.70*u**6)
+                    fall = .30*u*u+.70*u**6
+                    if b.hollow and kind == "pillar":
+                        t = smooth((x-.001*b.hollow[0])/(.001*b.hollow[1]-.001*b.hollow[0]))
+                        v = ze/zt
+                        start = .30*v*v+.70*v**6
+                        fall += t*(start+(1.-start)*(1.-(1.-q)**1.5*(1.+1.5*q))-fall)
+                    y -= (y-yt)*fall
                 elif kind == "flange":
-                    px, z, y = x, zf-(.002 if not q else .030), yf-(.012 if not q else .075)
+                    px, z, y = x, zf-(.002 if not q else .030), yf-(.012 if not q else tuck(x)[0])
                 else:
                     inset = .004 if kind == "glass" and q < .93 else 0.
                     px, z, y = x, zt+(zf-zt)*q-inset, yt+(yf-yt)*q
