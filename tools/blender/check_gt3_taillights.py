@@ -61,7 +61,7 @@ def report(path, strict):
         out[label]['probes']=len(points)
         if strict and label in ('cover','emitter'):
             assert np.isfinite(gap).all(), (path,label,'unsupported')
-            if path.stem.endswith(('ridge','flare')):
+            if path.stem.endswith(('ridge','flare','crest')):
                 gap=nearest(points,body)
                 out[label]['nearest_max']=float(gap.max())
                 assert gap.max()<.012, (path,label,out[label])

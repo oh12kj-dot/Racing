@@ -22,7 +22,8 @@ import gt3_photo_views as views  # noqa: E402
 
 # Depth plane used only to turn pixels into centimetres.
 PLANE = {"ridge_side": (1, 90.0), "ridge_front": (0, 150.0), "ridge_a00": (0, -150.0),
-         "flare_side": (1, 90.0), "flare_front": (0, 125.0), "flare_x03": (0, -150.0)}
+         "flare_side": (1, 90.0), "flare_front": (0, 125.0), "flare_x03": (0, -150.0),
+         "crest_side": (1, 90.0), "crest_front": (0, 125.0), "crest_rear": (0, -150.0)}
 
 
 # Silhouette windows: traced lines joined in order, then the pixels that close
@@ -39,13 +40,19 @@ AREA = {
                    [(4639, 2038), (726, 2038)], (726, 1240, 4600, 2038)),
     "flare_front": (["outline.roof", "outline.fender"],
                     [(3022, 1985)], (3022, 625, 4590, 1985)),
+    # the wing stands behind the deck, so the side stops ahead of it
+    "crest_side": (["outline.nose:-1", "outline.bonnet_top:-1", "outline.roof", "outline.tail",
+                    "outline.tail_low"], [(1693, 830), (127, 830)], (127, 490, 1500, 830)),
+    "crest_front": (["outline.roof", "outline.fender"], [(939, 838)], (939, 284, 1760, 838)),
+    "crest_rear": (["outline.roof", "outline.haunch"], [(894, 941), (894, 458)], (894, 458, 1403, 941)),
 }
 # Rows left out of the overlap: mirrors and the rear haunch behind them.
-SKIP = {"flare_front": (1070, 1552)}
+SKIP = {"flare_front": (1070, 1552), "crest_front": (405, 530), "crest_rear": (458, 590)}
 # Share of the reference dimension (Ridge 502 x 204 cm, Flare 461.9 x 205 cm) allowed by
 # MEASURE-GT3 section 7: median, maximum.
 LIMIT = {"ridge_side": (2.51, 5.02), "ridge_front": (1.02, 2.04), "ridge_a00": (1.02, 2.04),
-         "flare_side": (2.31, 4.62), "flare_front": (1.02, 2.05), "flare_x03": (1.02, 2.05)}
+         "flare_side": (2.31, 4.62), "flare_front": (1.02, 2.05), "flare_x03": (1.02, 2.05),
+         "crest_side": (2.37, 4.75), "crest_front": (1.02, 2.05), "crest_rear": (1.02, 2.05)}
 
 
 def overlap(folder, groups, source):
@@ -68,9 +75,9 @@ def straighten(u, v, row):
     """Photograph pixel to the distortion-free pixel of the rendered camera."""
     k = float(row.get("radial_k") or 0.0)
     x, y = u - float(row["native_principal_u"]), v - float(row["native_principal_v"])
-    a, b = x, y
+    a, b, half = x, y, float(row["width_px"]) / 2
     for _ in range(6 if k else 0):
-        q = 1.0 + k * (a * a + b * b) / 9.0e6
+        q = 1.0 + k * (a * a + b * b) / half**2
         a, b = x / q, y / q
     return u - x + a, v - y + b
 
