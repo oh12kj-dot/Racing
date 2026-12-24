@@ -59,11 +59,12 @@ from gt3_coachwork import DESIGNS, Coachwork  # noqa: E402
 from gt3_measured import BODIES, MeasuredCoachwork  # noqa: E402
 import gt3_crest  # noqa: E402
 import gt3_flare  # noqa: E402
+import gt3_ion  # noqa: E402
 import gt3_mesa  # noqa: E402
 
 # Real wheelbase (m) of the measured cars whose presentation spec is normalised to 2.75 m.
-MEASURED_WHEELBASE = {"mesa": 2.719}
-MEASURED_PARTS = {"crest": gt3_crest, "flare": gt3_flare, "mesa": gt3_mesa}
+MEASURED_WHEELBASE = {"mesa": 2.719, "ion": 2.62}
+MEASURED_PARTS = {"crest": gt3_crest, "flare": gt3_flare, "mesa": gt3_mesa, "ion": gt3_ion}
 
 # ---------------------------------------------------------------------------
 # Argument parsing (everything after "--"; Blender consumes the rest itself)
@@ -1180,6 +1181,8 @@ def build_grid_body(spec, variant):
         return v<.002 and abs(u)<.21
 
     mesh = gt3_body.Mesh()
+    if measured and coach.body.snug:
+        mesh.lip_rise = .002  # the skin lies too close to the wheel arch to hide a rising return
 
     def add_panel(**kw):
         if coach: kw.setdefault("cell", {"crest":.034, "ridge":.042, "mesa":.041}.get(exterior,.037))
@@ -1520,7 +1523,7 @@ def build_grid_body(spec, variant):
         for i in poly.vertices:
             co=body.data.vertices[i].co
             n=normal_sum.get(tuple(round(v*2500.) for v in co))
-            if poly.material_index in ((0,1,3) if exterior=="mesa" else (0,1)) and poly.use_smooth:
+            if poly.material_index in ((0,1,3) if exterior in ("mesa","ion") else (0,1)) and poly.use_smooth:
                 if i not in original_at:
                     original_at[i]=previous_skin_normal(co)
                 prev=original_at[i]
@@ -1540,7 +1543,7 @@ def build_grid_body(spec, variant):
                         near=previous_skin_normal(co,.004)
                         if near is not None and near.dot(poly.normal)>.90:
                             n=near
-            if exterior=="mesa" and n is not None and abs(co.y)<.003 and poly.use_smooth:
+            if exterior in ("mesa","ion") and n is not None and abs(co.y)<.003 and poly.use_smooth:
                 n=Vector((n.x,0.,n.z))  # the car is symmetric: no sideways tilt on its centre line
             if exterior=="mesa" and n is not None and .60<co.x<1.25 and abs(co.y)<.20 and co.z>.80 and n.normalized().dot(poly.normal)<.99:
                 n=poly.normal.copy()  # flat end of the bonnet; slivers along the cowl cut tilt the average
@@ -1593,6 +1596,8 @@ def build_grid_body(spec, variant):
         [tri.vertices for tri in body.data.loop_triangles],
         all_triangles=True,
     )
+    if measured:
+        fit.cabin = BVHTree.FromPolygons([Vector(v) for v in verts], [tuple(f) for f in faces])
     details = measured_details(fit, exterior) if measured else build_grid_details(spec, variant, style, nose, tail, front_belt, body_point, body_skin, shell_before_ports, skin, side_ports, outlets, exterior, top_ducts)
     # The M4 screen foot moved 285 mm back; carry the hoop and seat with the
     # steering wheel so the driver keeps the same reach.
@@ -1603,7 +1608,7 @@ def build_grid_body(spec, variant):
     clearance_on_hidden_flange(collar,.74)
     details.append(collar)
     set_surface(get_or_create_material("M_CabinSillRubber",(.027,.030,.035,1.0)),.76)
-    if exterior=="ion":
+    if exterior=="ion" and not measured:
         # Low, open hexagonal snorkel over the trailing roof crown, not a solid cap.
         X0=roof_rear+.11
         # Wrap the inlet down onto the rear header rather than leaving a
@@ -2504,7 +2509,7 @@ def assemble_details(parts, exterior):
     set_surface(get_or_create_material("M_GT3CoolerCore",(.145,.170,.188,1)),.78,metallic=.16)
     set_surface(get_or_create_material("M_GT3CoolerFins",(.195,.218,.232,1)),.62,metallic=.21)
     set_surface(get_or_create_material("M_GT3Louver",(.049,.055,.061,1)),.58,metallic=.19)
-    if exterior in ("ridge", "crest", "mesa"):
+    if exterior in ("ridge", "crest", "mesa", "ion"):
         # Black mesh and bare carbon fill the grilles and the lower ducts.
         for name, shade in (("M_GT3CoolerFins",.026),("M_GT3CoolerCore",.016),("M_GridVane",.030 if exterior == "ridge" else .20)):
             get_or_create_material(name,(shade,)*3+(1.,)).node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (shade,shade*1.05,shade*1.15,1.)

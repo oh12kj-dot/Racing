@@ -95,6 +95,12 @@ class Body:
     tuck: tuple = ((0, 75), (1, 75))
     # keep the shoulder rounding clear of the steep ends of the wheel arches
     even_shoulder: bool = False
+    # how far the foot of the side glass stands ahead of its top: station, shift
+    rake: tuple = ((0, 0), (1, 0))
+    # an opaque cover instead of a rear window
+    cover: bool = False
+    # the wings lie close over the real tyre profile instead of the wider liner envelope
+    snug: bool = False
 
 
 BODIES = {
@@ -237,6 +243,55 @@ BODIES = {
         (-1570, -1030, 20, 235, 650),
         ((-1745, 0, 972), (-1740, 200, 971), (-1728, 380, 965), (-1705, 500, 950), (-1672, 600, 927), (-1630, 700, 897), (-1610, 760, 880)),
         (-1265, -1225, 440, 620), (-1270, -1500), (.60, .66, .72, .78, .84, .90, .96, 1.02), even_shoulder=True),
+    "GT Ion": Body(
+        ((-2090, 960, 130, 876, 866, 740),
+         (-1900, 990, 125, 874, 868, 790),
+         (-1700, 1010, 120, 870, 866, 815),
+         (-1500, 1025, 115, 865, 862, 820),
+         (-1310, 1028, 110, 862, 858, 815),
+         (-1100, 1025, 105, 855, 848, 800),
+         (-900, 1015, 100, 845, 835, 775),
+         (-700, 990, 95, 830, 812, 750),
+         (-500, 935, 85, 815, 800, 735),
+         (-300, 920, 80, 810, 790, 725),
+         (0, 920, 78, 805, 780, 705),
+         (300, 925, 72, 800, 765, 690),
+         (600, 935, 72, 790, 745, 690),
+         (800, 960, 80, 780, 770, 730),
+         (950, 1010, 90, 790, 780, 740),
+         (1100, 1020, 90, 800, 782, 745),
+         (1310, 1018, 95, 798, 760, 715),
+         (1500, 1016, 100, 762, 728, 695),
+         (1650, 1012, 105, 712, 690, 665),
+         (1800, 1005, 108, 655, 650, 635),
+         (1900, 1000, 110, 610, 612, 600),
+         (2000, 990, 110, 562, 585, 575),
+         (2100, 980, 110, 515, 540, 520),
+         (2200, 972, 110, 462, 470, 450),
+         (2300, 965, 110, 400, 392, 385),
+         (2400, 960, 110, 345, 345, 350)),
+        ((-2090, 440), (-2024, 440), (-1788, 470), (-1520, 520), (-1064, 640), (-770, 660), (-440, 710), (0, 785), (600, 800),
+         (900, 810), (1143, 790), (1300, 770), (1490, 720), (1630, 670), (1800, 600), (1910, 523), (2133, 441), (2165, 425), (2400, 380)),
+        (.0, .44, 1.8, .04), (.0, .26, 3.2, .0),
+        ((1., 20), (.95, 40), (.90, 80), (.82, 95), (.70, 90), (.64, 40), (.55, 20), (.46, 35), (.34, 80), (.23, 110), (0., 130)),
+        (.0, .34, .34),
+        ((735, 815), (700, 835), (655, 865), (589, 882), (372, 878), (186, 855)),
+        ((811, -316), (775, -388), (733, -460), (717, -475), (650, -478), (600, -462), (490, -410), (440, -380), (370, -340), (322, -305),
+         (247, -245), (228, -150)),
+        ((1143, 813, 795), (1000, 780, 836), (880, 755, 870), (760, 742, 907), (590, 730, 962), (430, 715, 1003), (281, 700, 1032), (140, 684, 1048),
+         (0, 670, 1052), (-178, 655, 1048), (-380, 640, 1030), (-546, 625, 1010), (-640, 600, 1003), (-750, 565, 990), (-900, 540, 975),
+         (-1100, 515, 955), (-1300, 490, 930), (-1520, 465, 902), (-1700, 455, 878), (-1790, 452, 862)),
+        ((1143, 820, 787), (1010, 818, 762), (900, 815, 730), (800, 812, 710), (640, 810, 720), (490, 808, 734), (249, 810, 765), (130, 803, 773),
+         (0, 790, 783), (-250, 750, 808), (-440, 705, 836), (-773, 665, 874), (-810, 665, 846), (-900, 665, 838), (-1064, 650, 832), (-1300, 615, 828), (-1500, 580, 830), (-1790, 530, 825)),
+        ((1290, 827), (1180, 867), (1080, 904), (980, 937), (890, 973), (790, 1002), (690, 1031), (568, 1068), (500, 1092), (400, 1118), (290, 1135),
+         (190, 1143), (0, 1146), (-120, 1143), (-220, 1136), (-400, 1115), (-600, 1085), (-746, 1060), (-1000, 1018), (-1300, 962), (-1520, 922),
+         (-1700, 889), (-1790, 873)),
+        ((1143, 760), (875, 680), (700, 630), (512, 585), (400, 540), (0, 500), (-1790, 440)),
+        ((1143, 150), (875, 110), (512, 56), (200, 20), (0, 0), (-1790, 0)),
+        (-1790, -1600, 512, 640, 1143),
+        ((-1860, 0, 866), (-1857, 250, 865), (-1845, 400, 858), (-1825, 470, 850), (-1810, 520, 842)),
+        (-565, -535, 1030, 1100), (), (.70, .76, .82, .88, .94), even_shoulder=True,
+        rake=((-1300, 0), (-546, -227), (-300, 0), (1200, 0)), cover=True, snug=True),
 }
 
 
@@ -272,8 +327,15 @@ class MeasuredCoachwork(Coachwork):
             return sill
         band = (z-.014, z, z+.014)
         lip = max(well.skirt_at(x, sill) for well in self.wells)
+        if self.body.snug and x > 0:
+            lip = max(sill, lip-.012)  # the photographed arch stands lower than the shared ellipse
         outer = max(lip, *(self.clearance(x, q, sill, True) for q in band))
         inner = max(well.hidden_roof_at(x, q, sill) for well in self.wells for q in band)
+        if self.body.snug:
+            # looking one mesh station towards the wheel, so that no edge cuts the tyre's shoulder
+            hub = math.copysign(self.axle, x)
+            near = x+max(-.022, min(.022, hub-x))
+            inner = max(self.clearance(s, q, sill) for s in (x, near) for q in band+(z+.035, z+.075))
         return inner+(outer-inner)*smooth((t-.794)/.118)
 
     def base(self, x, u, v, lower=None):
@@ -290,7 +352,7 @@ class MeasuredCoachwork(Coachwork):
         if lower is None:
             lower = self.arch_floor(x, t, z, sill)
         if lower > sill:
-            h = max(h, lower+.024)
+            h = max(h, lower+(.010-.0055*smooth((t-.885)/.05) if self.body.snug else .024))
         if lower_set is None or self.arch_floor(x, t, z, sill) >= h-.02:
             y = lower+(h-lower)*v
         else:
@@ -388,7 +450,8 @@ class MeasuredCoachwork(Coachwork):
     def cabin(self, convert, striped, width):
         """Roof, pillars and glass as one shell; same result as gt3_greenhouse.build."""
         rows, columns, points = self.cabin_grid()
-        rear, back, head, strip, foot = (m*.001 for m in self.body.marks)
+        body = self.body
+        rear, back, head, strip, foot = (m*.001 for m in body.marks)
         gap = [m/1000. for m in self.body.side]
         rows, points = self.reach_deck(rows, columns, points)
         band = rows[self.SINK]
@@ -412,11 +475,11 @@ class MeasuredCoachwork(Coachwork):
                 if zone == "screen":
                     if mid < band:
                         slot = 3
-                    elif rear-.2 < mid < back or strip < mid < foot:
+                    elif rear-.2 < mid < back and not body.cover or strip < mid < foot:
                         slot = 0
                     elif head < mid < strip:
                         slot = 2
-                elif zone == "edge" and (mid < back or mid > strip):
+                elif zone == "edge" and (mid < back and not body.cover or mid > strip):
                     slot = 3
                 elif zone in ("rim", "glass") and gap[0] < mid < gap[3]:
                     slot = 0 if zone == "glass" and gap[1] < mid < gap[2] else 3
@@ -468,7 +531,8 @@ class MeasuredCoachwork(Coachwork):
         points = []
         for x in rows:
             zt, yt = top(x)
-            zf, yf = foot(x)
+            lean = .001*table(b.rake, 1000.*x)
+            zf, yf = foot(x+lean)
             ze = min(edge(x)[0], zt-.012)
             dx = bow(x)[0]
             line = []
@@ -486,10 +550,10 @@ class MeasuredCoachwork(Coachwork):
                         fall += t*(start+(1.-start)*(1.-(1.-q)**1.5*(1.+1.5*q))-fall)
                     y -= (y-yt)*fall
                 elif kind == "flange":
-                    px, z, y = x, zf-(.002 if not q else .030), yf-(.012 if not q else tuck(x)[0])
+                    px, z, y = x+lean, zf-(.002 if not q else .030), yf-(.012 if not q else tuck(x)[0])
                 else:
                     inset = .004 if kind == "glass" and q < .93 else 0.
-                    px, z, y = x, zt+(zf-zt)*q-inset, yt+(yf-yt)*q
+                    px, z, y = x+lean*q, zt+(zf-zt)*q-inset, yt+(yf-yt)*q
                 line.append((px, y, z))
             points.append(line)
         return rows, columns, points

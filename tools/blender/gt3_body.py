@@ -102,6 +102,7 @@ class Mesh:
     def __init__(self):
         self.verts = []
         self.faces = []  # (vertex indices, slot, smooth)
+        self.lip_rise = None  # highest a free edge's return may climb above it [m]
 
     def add_vertex(self, p):
         self.verts.append(p)
@@ -302,7 +303,10 @@ def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accen
             x, s = params[key]
             n = norms[key]
             p = mesh.verts[grid[key]]
-            ring_b.append(mesh.add_vertex(_sub(p, _mul(n, depth))))
+            q = _sub(p, _mul(n, depth))
+            if kind == "free" and mesh.lip_rise is not None:
+                q = (q[0], min(q[1], p[1] + mesh.lip_rise), q[2])
+            ring_b.append(mesh.add_vertex(q))
             if kind == "seam":
                 sx, ss = outward_shift(x, s)
                 ring_c.append(mesh.add_vertex(_sub(skin.point(sx, ss), _mul(n, depth))))
