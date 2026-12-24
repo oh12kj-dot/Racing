@@ -11,7 +11,7 @@ field = B_
 def build(cams, h=3.1):
     c = Car('supra', field, BOX, cams, h); o, sk = c.o, c.sk; P = PH; T = lambda ph, px, crop=None: c.trace(ph, P(ph, px, crop)); X = np.array([1., 0, 0])
     nose = lambda p: p[:, 0] > 135; tail = lambda p: p[:, 0] < -140; flank = lambda p: p[:, 1] > 50; up = lambda p: p[:, 2] > 84; mid = lambda q: (q.__setitem__((slice(None, None, len(q)-1), 1), -9), q)[1]; S = lambda px, k: T('side', px, k)[:, [0, 2]]
-    F = lambda px, k='fr': T('front2', px, k); R = lambda px, k='re': T('rear', px, k); Q = lambda px: T('rearq', px, 'rq'); O = lambda px: T('oblique', px, 'ob'); c.fold(9)
+    F = lambda px, k='fr': T('front2', px, k); R = lambda px, k='re': T('rear', px, k); Q = lambda px: T('rearq', px, 'rq'); O = lambda px: T('oblique', px, 'ob'); c.fold(9); [c.sk.even(lambda p: (p[:, 0] < -175) & (p[:, 2] > 84) & (p[:, 2] < 102), 1.5, .3) for _ in range(3)]
     # ---- wrap-round glasshouse: screen, black pillars, side glass, rear screen
     q = F([(1522, 88), (1300, 91), (1100, 97), (905, 113), (880, 160), (820, 270), (740, 400), (668, 533)]); q[4:, 1] -= [3, 4, 4, 2.5]; q0 = q.copy(); q0[3, 1] -= 2.; hd = even(np.r_[q[:3], [(q[3, 0], q[3, 1]-2., 0)]]); e = np.array([(47, 73), (57, 69), (68, 58), (76, 40), (80, 20), (81, -9)])
     c.region('wind', fillet(np.r_[hd, q[4:, :2], e], [0]*(len(hd)-1)+[1.5, 3, 3, 3, 1, 1, 3, 4, 4, 4, 0]), 'top', lambda p: up(p) & (p[:, 0] > -20), band=2)

@@ -4,12 +4,12 @@ B_ = F_.make(body.load('tools/road_sculpt/fit_mustang.json')).nose(); BOX = F_.B
 PH = body.Photos('mustang', {**CROP, 'px': (0, 0, 1), 'fr': (100, 180, .27368), 're': (580, 170, .27368), 'fl': (170, 560, .23684), 'rl': (580, 540, .27368), 'sf': (60, 260, .29474), 'sr': (580, 260, .29474), 'ss': (20, 480, .61053), 'ro': (60, 260, .36842), 'lm': (0, -781.2, .71471), 'ob': (40, 250, .39309), 'rt': (580, 60, .29366), 'ft': (260, -139.7, .29366)})
 MR = 606.
 # recess round the number plate, sunk louvre field and raised centre of the bonnet
-recess(B_, PH, 'rear', [(95, 1212), (660, 1213), (702, 1225), (915, 1440), (745, 1530), (95, 1534)], 're', 'rear', -2.6, 1.6, (0, 5))
+recess(B_, PH, 'rear', [(95, 1212), (660, 1213), (702, 1225), (915, 1440), (745, 1530), (95, 1534)], 're', 'rear', -2.6, 2.6, (0, 5))
 field = B_
 def build(cams, h=3.1):
     c = Car('mustang', field, BOX, cams, h); o, sk = c.o, c.sk; P = PH; T = lambda ph, px, crop=None: c.trace(ph, P(ph, px, crop)); X = np.array([1., 0, 0])
     nose = lambda p: p[:, 0] > 150; tail = lambda p: p[:, 0] < -150; flank = lambda p: p[:, 1] > 50; up = lambda p: p[:, 2] > 88; mid = lambda q: (q.__setitem__((slice(None, None, len(q)-1), 1), -9), q)[1]; S = lambda px, k: T('side', px, k)[:, [0, 2]]
-    F = lambda px, k='fr': T('front', px, k); R = lambda px, k='re': T('rear', px, k); RO = lambda px: T('rear_oblique', px, 'ro'); LM = lambda px: T('lamp', px, 'lm'); c.fold(9)
+    F = lambda px, k='fr': T('front', px, k); R = lambda px, k='re': T('rear', px, k); RO = lambda px: T('rear_oblique', px, 'ro'); LM = lambda px: T('lamp', px, 'lm'); c.fold(9); [c.sk.even(lambda p: (p[:, 0] < -195) & ((np.abs(p[:, 1]) < 46) & (p[:, 2] > 48) & (p[:, 2] < 71) | (p[:, 2] > 92) & (p[:, 2] < 105)), 1.5, .3) for _ in range(3)]
     # ---- glass, and the slot of the third brake lamp in the header
     q = F([(1150, 947), (850, 950), (620, 958), (480, 968), (420, 985), (350, 1022), (300, 1070), (240, 1160), (170, 1300), (112, 1445)], 'ft'); q[0, 1] = -9; e = np.array([(58, 69), (67, 62), (76, 48), (82, 28), (84, -9)])
     c.region('wind', fillet(np.r_[q[:, :2], e], [0, 3, 3, 2, 1, 2, 2, 3, 3, 0, 1, 3, 4, 4, 0]), 'top', lambda p: up(p) & (p[:, 0] > -20), band=2)
@@ -28,7 +28,8 @@ def build(cams, h=3.1):
     q = F([(1826, 641), (800, 624), (700, 602), (400, 560), (150, 522), (105, 470), (78, 300), (62, 135)], 'fl')[:, 1:]; q[0, 0] = -9; c.region('lip', np.r_[q, [(q[-1, 0]+4, q[-1, 1]), (105, 0), (-9, 0)]], 'front', lambda p: p[:, 0] > 160, refine=1)
     SC = c.region('scoop', fillet(mid(F([(1827, 626), (1330, 636), (1307, 652), (1318, 690), (1345, 735), (1385, 757), (1827, 760)]))[:, :2], [0, 1, .8, 2, 1, 1, 0]), 'top', lambda p: (p[:, 2] > 72) & (p[:, 0] > 120), refine=2)
     # ---- tail
-    c.region('tail', fillet(R([(1035, 675), (1300, 676), (1530, 680), (1580, 712), (1605, 760), (1622, 815), (1608, 905), (1588, 942), (1500, 966), (1250, 980), (1040, 991), (998, 790)])[:, 1:], [.4, 3, 2, 2, 2, 1.2, 1.5, 1.2, 2, 3, .4, .3]), 'rear', lambda p: p[:, 0] < -200, refine=2)
+    q = R([(1035, 675), (1300, 676), (1530, 680), (1580, 700), (1640, 760), (1650, 815), (1640, 905), (1600, 945), (1500, 966), (1250, 980), (1040, 991), (998, 790)])[:, 1:]; q[3:8, 0] += (2, 6, 6, 6, 4)   # the outer end is drawn from the side: see limit
+    c.region('tail', fillet(q, [.4, 3, 2, 2, 2, 1.2, 1.5, 1.2, 2, 3, .4, .3]), 'rear', lambda p: p[:, 0] < -190, refine=2, limit=lambda p: p[:, 0]-np.interp(p[:, 2], [76, 80, 84, 88, 90, 94], [-213, -210.5, -208, -205.5, -205.5, -208]))
     q = R([(95, 183), (660, 183), (745, 172), (830, 132), (920, 92), (1300, 82), (1550, 77), (1612, 88), (1655, 132), (1678, 220), (1690, 350), (1703, 478), (1775, 503), (1790, 460), (1807, 345)], 'rl')[:, 1:]; q[0, 0] = -9; c.region('val', np.r_[fillet(q, [0, 2, 3, 2, 1, 3, 3, 2, 2, 3, 3, .5, .8, 1, 0]), [(q[-1, 0]+3, 4), (-9, 4)]], 'rear', tail, refine=2)
     c.region('exh', fillet(R([(1038, 655), (1040, 520), (1070, 462), (1130, 428), (1420, 415), (1465, 440), (1488, 500), (1492, 655)], 'rl')[:, 1:], [.3, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5, .3]), 'rear', tail, over=('val', ''), refine=2)
     # ---- flanks

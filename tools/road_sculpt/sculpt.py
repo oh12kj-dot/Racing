@@ -415,10 +415,11 @@ class Car:
             q = S[k]+v[k]*np.arange(150, 1100, 1.)[:, None]; f = self.sk.f(q[:, 0], np.abs(q[:, 1]), q[:, 2]); m = int(np.argmin(f)); P[k] = q[m]
             if f[m] > 4: print('   trace misses by %.1f cm' % f[m], photo, np.asarray(px)[k].tolist())
         P[:, 1] = np.abs(P[:, 1]); return P
-    def region(self, name, poly, view, ok, over=('',), refine=1, band=2.5, least=None):
+    def region(self, name, poly, view, ok, over=('',), refine=1, band=2.5, least=None, limit=None):
+        """limit: a second signed distance; an outline drawn in one view ends there where the skin turns out of that view."""
         k = self.lab.setdefault(name, len(self.lab)+1); ov = [0 if a == '' else self.lab[a] for a in over]; i, j, _ = VIEW[view]
         if view == 'top': ok_ = ok; ok = lambda p: ok_(p) & (p[:, 2] > 45)   # not the underside as well
-        poly = np.asarray(poly); poly = poly[:, [i, j]] if poly.shape[1] == 3 else poly; n = self.sk.region(in_view(poly, view), ok, k, ov, refine, band, least)
+        poly = np.asarray(poly); poly = poly[:, [i, j]] if poly.shape[1] == 3 else poly; f = in_view(poly, view); s = (lambda P: np.maximum(f(P), limit(P))) if limit else f; n = self.sk.region(s, ok, k, ov, refine, band, least)
         if n == 0: print('   EMPTY region', name)
         return poly
     def pocket(self, name, view, depth, **k): pocket(self.sk, self.o, self.lab[name], DIR[view] if isinstance(view, str) else view, depth, **k)
