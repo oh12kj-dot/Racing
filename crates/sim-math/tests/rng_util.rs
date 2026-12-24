@@ -2,12 +2,12 @@
 //!
 //! 決定性（PROJECT.md §7）と、制御出力のレート制限（TESTING.md T-AI-02 の前提）を検証する。
 
-use sim_math::DetMath;
 use approx::assert_relative_eq;
 use sim_math::util::{
     approach_exponential, clamp, inverse_lerp, lerp, move_towards, remap, saturate,
     signed_angle_delta, smootherstep, smoothstep, wrap_angle,
 };
+use sim_math::DetMath;
 use sim_math::Rng;
 use std::f64::consts::PI;
 

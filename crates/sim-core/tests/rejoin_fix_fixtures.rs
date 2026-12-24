@@ -48,11 +48,11 @@
 //! with an ego far away and no blocker.
 #![allow(dead_code)]
 
-use sim_math::DetMath;
 use sim_core::{
     ConsumablesConfig, ControlInput, DriverModel, RacingLine, VehicleEntry, VehicleId, World,
 };
 use sim_driver::projected_half_extents;
+use sim_math::DetMath;
 use sim_math::{wrap_angle, Rng, Vec2, Vec3};
 use sim_track::{load_track, SurfaceKind, TrackCoord};
 use sim_vehicle::WheelIndex;
@@ -1090,7 +1090,10 @@ fn f_beach() {
         .map(|(k, _)| k)
         .collect();
     println!("F-BEACH baseline: traffic cars off the track at the end: {stranded:?}");
-    v.check("baseline: every traffic car ends on the track (Amendment 6)", stranded.is_empty());
+    v.check(
+        "baseline: every traffic car ends on the track (Amendment 6)",
+        stranded.is_empty(),
+    );
     v.finish();
 }
 
@@ -1591,7 +1594,7 @@ fn p7_beached_is_dnf() {
             .collect();
         w.step_sim_tick_with_overrides(&holds);
     }
-    let mut c = Classification::new(w.track().length(), 2, 1 << 20);
+    let mut c = Classification::new(w.track().length(), w.track().start_finish_s(), 2, 1 << 20);
     let timing = sim_race::RaceTiming::new(w.track(), 2);
     let cars: Vec<CarInput> = w
         .vehicles()

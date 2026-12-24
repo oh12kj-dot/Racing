@@ -294,8 +294,13 @@ impl Track {
             &self.frame_width_right,
         ];
         let vec3s = [&self.frame_pos, &self.frame_tangent, &self.frame_lateral];
-        f64s.iter().map(|v| v.len() * size_of::<f64>()).sum::<usize>()
-            + vec3s.iter().map(|v| v.len() * size_of::<Vec3>()).sum::<usize>()
+        f64s.iter()
+            .map(|v| v.len() * size_of::<f64>())
+            .sum::<usize>()
+            + vec3s
+                .iter()
+                .map(|v| v.len() * size_of::<Vec3>())
+                .sum::<usize>()
     }
 
     /// Sorted, deduplicated stations of the cached road-geometry partitions: every
@@ -329,7 +334,11 @@ impl Track {
         // truncation is `floor`, so `q as usize` is the same index without the CRT `floor`
         // (`q` in `(0, 1)` truncates to 0 as before).
         let q = s / spacing;
-        let mut idx = if q.is_finite() && q > 0.0 { q as usize } else { 0 };
+        let mut idx = if q.is_finite() && q > 0.0 {
+            q as usize
+        } else {
+            0
+        };
         if idx > n - 2 {
             idx = n - 2;
         }

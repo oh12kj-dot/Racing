@@ -15,6 +15,25 @@ const FWoodlandBelt WoodlandBelts[] = {
 
 enum EPlantMaterial { Timber, PineDark, PineLight, LeafDark, LeafLight, Scrub, YoungScrub, Stone, PlantMaterialCount };
 
+// The canopy that moves with the venue wind, or null (-SimAppNoTreeSway, or the assets are not cooked).
+UMaterialInterface* SwayCanopy()
+{
+    return VenueMotion::TreeSwayWanted() ? LoadObject<UMaterialInterface>(nullptr,
+        TEXT("/Game/Spike/Materials/M_AoyamaCanopySway.M_AoyamaCanopySway")) : nullptr;
+}
+
+// The sway leaves the shadow pass still, so the cached shadows never need redrawing.
+void HoldPlantShadows(UPrimitiveComponent* Component)
+{
+    if (SwayCanopy()) { Component->ShadowCacheInvalidationBehavior=EShadowCacheInvalidationBehavior::Static; }
+}
+
+// Foliage added next belongs to a plant rooted here: it sways by its height above the root.
+void RootPlant(FMesh* M,const FVector& Base,uint32 Key)
+{
+    for (int32 I=0; I<PlantMaterialCount; ++I) { M[I].RootZ=Base.Z; M[I].Phase=2.0*UE_PI*Unit(Key+617u); }
+}
+
 void PlantStem(FMesh& M,const FVector& Base,const FVector& Upper,double Radius,double TipRadius)
 {
     constexpr int32 Sides=5;
@@ -57,6 +76,7 @@ void PlantLobe(FMesh& M,const FVector& Center,const FVector& Radii,double Spin,u
             // flattened to one line. All solid wood/stone remain a separate pass.
             M.UV.Add(FVector2D(Vert.X+.51*Vert.Z,Vert.Y+.37*Vert.Z)*.01+
                 FVector2D(Unit(Key+131u),Unit(Key+237u))*.65);
+            M.Sway.Add(FVector2D(FMath::Max(0.0,Vert.Z-M.RootZ)*.01,M.Phase));
         }
     const auto Face=[&](int32 A,int32 B,int32 C){
         const FVector Cross=FVector::CrossProduct(M.V[B]-M.V[A],M.V[C]-M.V[A]);
@@ -78,6 +98,7 @@ void PlantPine(FMesh* M,const FVector& Base,double H,double R,uint32 Key,bool bN
 {
     // Conifer: a straight leader with drooping tiers that shrink to a point. Each tier is a ring of
     // flattened needle masses (one wide mass far away); light and dark tiers alternate.
+    RootPlant(M,Base,Key);
     const double Spin=2.*UE_PI*Unit(Key+87);
     const FVector Lean(R*.12*FMath::Cos(Spin),R*.12*FMath::Sin(Spin),0.);
     PlantStem(M[Timber],Base,Base+Lean+FVector(0,0,H*.93),H*.021,H*.006);
@@ -113,6 +134,7 @@ void PlantBroad(FMesh* M,const FVector& Base,double H,double R,uint32 Key,bool b
 {
     // Broadleaf: a short trunk that forks, and a crown made of many small leaf masses on a shell,
     // lighter at the top and darker underneath, instead of three large lobes.
+    RootPlant(M,Base,Key);
     const double Spin=2.*UE_PI*Unit(Key+87);
     const FVector Lean(R*.20*FMath::Cos(Spin),R*.20*FMath::Sin(Spin),0.);
     const FVector Fork=Base+Lean*.5+FVector(0,0,H*.42);
@@ -145,6 +167,7 @@ void PlantBroad(FMesh* M,const FVector& Base,double H,double R,uint32 Key,bool b
 void PlantColumn(FMesh* M,const FVector& Base,double H,double R,uint32 Key,bool bNear=true)
 {
     // Tall narrow tree (poplar / cypress): short trunk, a stack of narrow foliage masses.
+    RootPlant(M,Base,Key);
     const double Spin=2.*UE_PI*Unit(Key+87);
     const FVector Lean(R*.06*FMath::Cos(Spin),R*.06*FMath::Sin(Spin),0.);
     PlantStem(M[Timber],Base,Base+Lean+FVector(0,0,H*.30),H*.016,H*.010);
@@ -183,14 +206,19 @@ void AddPlantMeshes(UProceduralMeshComponent* Component,UMaterialInterface* Mast
         {.035f,.072f,.023f},{.063f,.099f,.035f},
         {.052f,.078f,.028f},{.089f,.104f,.035f},{.182f,.165f,.128f},
     };
-    UMaterialInterface* Leaves=LoadObject<UMaterialInterface>(nullptr,
+    UMaterialInterface* Sway=SwayCanopy();
+    UMaterialInterface* Leaves=Sway ? Sway : LoadObject<UMaterialInterface>(nullptr,
         TEXT("/Game/Spike/Materials/M_AoyamaCanopy.M_AoyamaCanopy"));
     for(int32 I=0;I<PlantMaterialCount;++I)
     {
         if(M[I].V.IsEmpty()) continue;
         const int32 Section=StartSection+I;
         const bool bFoliage=I!=Timber && I!=Stone;
-        Component->CreateMeshSection_LinearColor(Section,M[I].V,M[I].Tri,M[I].Normal,M[I].UV,{}, {},false);
+        if(bFoliage && Sway)
+            Component->CreateMeshSection_LinearColor(Section,M[I].V,M[I].Tri,M[I].Normal,M[I].UV,M[I].Sway,
+                TArray<FVector2D>(),TArray<FVector2D>(),TArray<FLinearColor>(),TArray<FProcMeshTangent>(),false);
+        else
+            Component->CreateMeshSection_LinearColor(Section,M[I].V,M[I].Tri,M[I].Normal,M[I].UV,{}, {},false);
         auto* Surface=UMaterialInstanceDynamic::Create(bFoliage && Leaves?Leaves:Master,Component);
         Surface->SetVectorParameterValue(TEXT("BaseColor"),Palette[I]);
         Surface->SetScalarParameterValue(TEXT("Roughness"),.97f);
@@ -307,6 +335,7 @@ bool AddPlantedLandscape(AActor* Actor,UProceduralMeshComponent* Parent,UMateria
                 if (!GetBase(P,4200.0,LowClear)) { continue; }
                 const double W=78.0+105.0*Unit(Rnd+4), H=58.0+130.0*Unit(Rnd+25);
                 const double Spin=2.0*UE_PI*Unit(Rnd+12);
+                RootPlant(M,P,Rnd);
                 PlantLobe(M[Scrub],P+FVector(0,0,H*.45),FVector(W,W*.78,H*.55),Spin,Rnd,false);
                 FVector Side=P+FVector(W*.61,W*.18,0.);
                 Side.Z=Scene.Height(Side.X,Side.Y)-8.;
@@ -336,6 +365,7 @@ bool AddPlantedLandscape(AActor* Actor,UProceduralMeshComponent* Parent,UMateria
     auto* Habitat=NewObject<UProceduralMeshComponent>(Actor,TEXT("WoodlandBelts"));
     Habitat->SetupAttachment(Parent);
     Habitat->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    HoldPlantShadows(Habitat);
     Habitat->RegisterComponent();
     int32 Triangles=0;
     AddPlantMeshes(Habitat,Master,M,0,Triangles);

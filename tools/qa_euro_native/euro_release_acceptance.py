@@ -46,7 +46,7 @@ with lease.open('r+b') as lock:
   ops += ['venueview:','key:I','wait:.25','cabinmouse:-100,46'] if inside else ['venueview:'+pose]
   ops+=['wait:.67','cabinstate:'+name,'shot:'+name]
   if inside:ops+=['key:I']
- ops+=['quit']; report=d/'UE.log';cmd=[str(exe),'-RenderOffscreen','-unattended','-NoSplash','-nosound','-Windowed','-ResX=1920','-ResY=1080','-SimAppRoad','-SimAppLaps=5','-SimAppSeed=1812594824','-SimAppPreroll=2','-SimAppSeconds=31','-SimAppRoadPhotoIsolate','-UserDir='+str(d/'user'),'-abslog='+str(report),'-SimAppOut='+str(d),'-SimAppCockpitMouseReport='+str(d/'camera.txt'),'-SimAppResolutionReport='+str(d/'raster.txt'),'-ExecCmds=t.MaxFPS 30,DisableAllScreenMessages','-SimAppScript='+';'.join(ops)]
+ ops+=['quit']; report=d/'UE.log';cmd=[str(exe),'-SimAppNoVenueWalls','-RenderOffscreen','-unattended','-NoSplash','-nosound','-Windowed','-ResX=1920','-ResY=1080','-SimAppRoad','-SimAppLaps=5','-SimAppSeed=1812594824','-SimAppPreroll=2','-SimAppSeconds=31','-SimAppRoadPhotoIsolate','-UserDir='+str(d/'user'),'-abslog='+str(report),'-SimAppOut='+str(d),'-SimAppCockpitMouseReport='+str(d/'camera.txt'),'-SimAppResolutionReport='+str(d/'raster.txt'),'-ExecCmds=t.MaxFPS 30,DisableAllScreenMessages','-SimAppScript='+';'.join(ops)]
  def sha(x):
   with x.open('rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()
  (d/'receipt.json').write_text(json.dumps(dict(source=rev,exe_sha256=sha(exe),ffi_sha256=sha(ffi),photo_fixture=poses),indent=2))

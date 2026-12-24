@@ -139,11 +139,9 @@ void BuildBackgroundFill(const FTrackGeometry& Track,const FVenueScene& Scene,FF
 }
 
 // Poles and flags: at the tents, along the back of the main-straight stands and on the first-bend terrace.
-void BuildVenueFlags(const FTrackGeometry& Track,const FVenueScene& Scene,FBatch* Static,const TArray<FVector>& TentFeet,FVenueFlagCloth& Cloth)
+void BuildVenueFlags(const FTrackGeometry& Track,const FVenueScene& Scene,FBatch* Static,const TArray<FVector>& TentFeet,FVenueFlagCloth& Cloth,const FVector& Wind)
 {
-    // One prevailing wind for the whole venue, roughly across the main straight.
-    const FVector Wind=(Track.ToUe(3990.0,-60.0)-Track.ToUe(3990.0,0.0)).GetSafeNormal2D()
-        +0.55*(Track.ToUe(3995.0,0.0)-Track.ToUe(3985.0,0.0)).GetSafeNormal2D();
+    // Wind: the race's own direction, shared with the trees and the clouds (VenueMotion.h).
     const int32 Colours[]={Orange,Blue,Trim,WhiteClad,Stripe,Orange,Blue};
     TArray<FVector> Feet=TentFeet;
     // Behind the main-straight stands (fixtures at t=-32; the stands are 12.7 m deep) and at the terrace.

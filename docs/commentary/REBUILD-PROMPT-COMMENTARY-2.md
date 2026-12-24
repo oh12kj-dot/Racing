@@ -9,7 +9,7 @@ KJ の指示（2026-12-21）「まとめて」（KJPC で続きを進める貼�
 
 ## 今の状態（2026-12-21、ブランチ `commentary-impl-2026-12-21`、下書き PR #76）
 - 中身: 静かなときの話題を点数で選ぶ（`FRaceAudio::DispatchScored`）、事実の記憶（同じ差は変化がなければ言わない、同じ2台は 60 s あける）、前のレースで聞いた文の記憶（`GameUserSettings.ini` の `[RaceSpectator.SpeechHeard]`）、間（追い抜きの直前は黙る）、名前の呼び方、新しい cue 146〜160、スロット 233〜238、バンク 3238 本。各部分のスイッチ（`-SimAppNoTopicScore` など）。契約は docs/commentary/design-contract.md、記録と手順は docs/commentary/notes.md。
-- 2026-12-23 に origin/master（`d333dc26`、監査の修正 #78 を含む）を取り込み、衝突した3ファイル（RaceAudio.h の include、distribution.py の受け付けるバンクの本数、HANDOFF.md）を両方の変更を残して解いた。
+- 2026-12-23 に origin/master（`d333dc26`、監査の修正 #78 を含む）を取り込み、衝突した3ファイル（RaceAudio.h の include、distribution.py の受け付けるバンクの本数、HANDOFF.md）を両方の変更を残して解いた。2026-12-24 に `49373607`（監査 §6、会場その2、市販車の外装）も取り込んだ（衝突は HANDOFF.md だけ）。master にはレース前に 25 秒グリッドと会場を映す時間（`UpdateGridShow`、場内アナウンスだけが話す）と、実況が鳴っている間は場内アナウンスが待つ仕組み（`CommentaryCovers`）が入っている。
 - **UE でビルドしていない**。コンパイルとテストを確かめたのは、エンジンを使わない部品（`CommentaryMemory.h`、`SeriesStore.h`、`tools/commentary_tests/`）と Python の表と検査ツールだけ。`RaceAudio.cpp`・`RaceAudio.h` の変更は未コンパイル。
 - 音声（3238 本のバンク）は作っていない。レースを走らせた実況のログと耳での確認もない。
 - 残した項目（notes.md の「やっていないこと」）: N スピン・接触のリプレイ実況、I コーナーごとの走りの比較、K 盛り上がりの段階（今は終盤の差の熱い一言 cue 159 だけ）、Q レース前の枠、H 作戦の説明（今は「まだ止まっていない」cue 158 だけ）、S シリーズの組み込み（`SeriesStore.h` は未接続）、T 日本語の音声。
@@ -39,7 +39,7 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）の観戦画面の実況
 ## 最初にやること（準備。KJ は何もしなくてよい）
 1. 今いるフォルダが Racing の作業ツリーか確かめる（`git rev-parse --show-toplevel` が通り、`git remote -v` に github.com/oh12kj-dot/Racing がある）。違ったら KJPC の中で Racing の作業ツリーを探す（`.git` があり上の remote を持つフォルダ。見つかったものが1つならそこへ移る）。見つからない、または2つ以上あって決められないときは、止まって KJ に場所を聞く。
 2. `git status --porcelain` で、コミットしていない変更がないか確かめる。あれば何も変えずに止まり、変更のあるファイルの一覧と今のブランチ名を KJ に報告して、どうするか聞く（stash・コミット・破棄を自分で決めない）。
-3. `git fetch origin master commentary-impl-2026-12-21` のあと、作業用のブランチ `commentary-variety-2-<今日の日付>` を `origin/commentary-impl-2026-12-21` から切って移る（`git switch -c commentary-variety-2-YYYYMMDD origin/commentary-impl-2026-12-21`）。master と commentary-impl-2026-12-21 には直接コミットしない。`git log --oneline origin/master..HEAD` に #76 のコミット（「Commentary variety」で始まるもの）があることを確かめる。2026-12-23 に origin/master（`d333dc26`、監査の修正 #78 と場内アナウンスを含む）をこのブランチに取り込み済み（衝突は解いてある）。`git log --oneline HEAD..origin/master` が空でなければ（その後 master が進んでいれば）、マージせずにその差（コミットの一覧と、RaceAudio.* や tools/ue_build/ に触れているか）を KJ に報告して、取り込むか聞く。fetch が失敗したら、エラーをそのまま KJ に報告して止まる。
+3. `git fetch origin master commentary-impl-2026-12-21` のあと、作業用のブランチ `commentary-variety-2-<今日の日付>` を `origin/commentary-impl-2026-12-21` から切って移る（`git switch -c commentary-variety-2-YYYYMMDD origin/commentary-impl-2026-12-21`）。master と commentary-impl-2026-12-21 には直接コミットしない。`git log --oneline origin/master..HEAD` に #76 のコミット（「Commentary variety」で始まるもの）があることを確かめる。2026-12-24 に origin/master（`49373607`、監査の修正 #78 と §6、会場その2、市販車の外装を含む）をこのブランチに取り込み済み（衝突は解いてある）。`git log --oneline HEAD..origin/master` が空でなければ（その後 master が進んでいれば）、マージせずにその差（コミットの一覧と、RaceAudio.* や tools/ue_build/ に触れているか）を KJ に報告して、取り込むか聞く。fetch が失敗したら、エラーをそのまま KJ に報告して止まる。
 4. `py -I tools/clean_workspaces.py check` を実行し、FAIL があれば CLAUDE.md の規則どおりに扱う。
 
 ## 最初に読むもの
@@ -72,9 +72,9 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）の観戦画面の実況
 2. 部品のテスト: tools/commentary_tests/ の2本を、使える C++ コンパイラ（MSVC なら Developer PowerShell で `cl /std:c++17 /EHsc /W4 /D_CRT_SECURE_NO_WARNINGS /I ue\Source\RaceSpectator tools\commentary_tests\test_commentary_memory.cpp`、`test_series_store.cpp` も同様）で作って実行する。`py -I tools/ue_build/render_race_speech.py --count` が 3238、`py -I tools/ue_build/check_voice_semantics.py --self-test`、`py -I tools/ue_build/voice_repeat_report.py --self-test` が通ること。
 3. 自己テスト: 既存の `-SelfTest`、`-SimAppDirectorTest`（`-nullrhi`）と、`tools/ue_build/run_m4.ps1 -Seed 1812594824` の A1〜A13（既知の A2・A3 は docs/broadcast-liveliness.md のとおり）。`cargo test --release`（crates は変えていないが、CLAUDE.md の規則どおり実行する。既知の失敗は HANDOFF.md にある）。
 4. 音声: docs/commentary/notes.md の「KJPC でやること」3 のとおり、Kokoro を `--reuse` で bank-3000 から bank-3238 へ、Chatterbox の `_takes` を写してから render_broadcast_intonation.py、master_broadcast.py。作る前に本数と時間の見込み（約240本、30分前後）を報告に書き、そのまま進めてよい。`intonation-report.json` の失敗した文（Kokoro のまま残ったもの）を一覧にする。
-5. パッケージ: `RACE_SPEECH_ASSETS` に新しいバンクを指定して package_app.ps1 -Config Shipping。master から入った場内アナウンスの音声（`build/venue-pa` または `RACE_PA_ASSETS`、docs/venue/notes.md）があればそれも入る。なければ古い2行のアナウンスのままでよいが、どちらで計測したかを notes.md に書く。デスクトップのショートカットへの反映はしない（KJ が「反映して」と言ってから）。
+5. パッケージ: `RACE_SPEECH_ASSETS` に新しいバンクを指定して package_app.ps1 -Config Shipping。素材の場所など、HANDOFF.md に書かれた今のパッケージの手順（例: `build/release-trunk` の素材を使う、`DefaultEngine.ini` の書き足しはコミットしない）に従う。master から入った場内アナウンスの音声（`build/venue-pa` または `RACE_PA_ASSETS`、docs/venue/notes.md）があればそれも入る。なければ古い2行のアナウンスのままでよいが、どちらで計測したかを notes.md に書く。デスクトップのショートカットへの反映はしない（KJ が「反映して」と言ってから）。
 6. 計測: docs/commentary-phase456.md §11.1 と同じ 8 本（seed 1812594824・1・2・3 × 5周・8周、`-SimAppVoiceCastReport`、放送と車載の両方、並列数を上げすぎない）を、変更後と、変更前と同じ選び方（`-SimAppNoTopicScore -SimAppNoFactMemory -SimAppNoHeardMemory`、同じバンク）で走らせる。各トレースに `py -I tools/ue_build/check_voice_semantics.py --broadcast <trace>`（車載は `--radio`）と `py -I tools/ue_build/voice_repeat_report.py <trace>` をかけ、docs/commentary/design-contract.md 6節の合格基準と比べる。前のレースで聞いた文の効果は、空のプロファイルで同じ条件の2レースを続けて走らせ、`voice_repeat_report.py <2本目> --previous <1本目>` を `-SimAppNoHeardMemory` の場合と比べる。
-   場内アナウンス（`FRaceVenuePA`）は実況の音が鳴っている間は待つ作り。計測のトレースに場内アナウンスの行が出ていれば、実況と重なっていないこと、実況の話す時間の割合が場内アナウンスのせいで大きく変わっていないことも見る。
+   場内アナウンス（`FRaceVenuePA`）は実況の音が鳴っている間は待つ作り。計測のトレースに場内アナウンスの行が出ていれば、実況と重なっていないこと、実況の話す時間の割合が場内アナウンスのせいで大きく変わっていないことも見る。HANDOFF.md の会場その2の節にある「実況ありだとアナウンスの時刻が最大 3.1 秒ずれる」件は KJ の判断待ちなので、直さずに、新しい実況で値が変わったかだけを書く。
 7. 決定性: 同じシード・空のプロファイルで2回走らせ、`voice_cast` の cue・tick・車・言い回しが一致すること。
 8. 耳での確認: 8周のレース1本の放送と車載の音を target/commentary/ に書き出し、KJ が聞けるようにする。新しい文（予想と答え合わせ、追いつく見通し、物語の回収、ドライバー・オブ・ザ・デイ、ピットインの無線、ドライバーが差を聞くやり取り）が出た時刻の一覧を添える。
 9. 不合格の基準や、話しすぎ・黙りすぎがあれば、原因を `voice_topic_score`・`voice_silence` から割り当て、#76 の点数（docs/commentary/design-contract.md 2節の基本点・倍率・基準 0.45）を直す。直した値は design-contract.md に書き戻す。
@@ -103,7 +103,7 @@ K
 2. 差が周ごとに縮む同じ2台の争いでは、言うたびに段階を1つずつ上げ、並んだところ・抜いたところで最も熱くする。静かな周は落ち着いた声。熱い文の間隔の規則（20 s、終盤 12 s）は守る。
 3. 段階の決め方をトレース（`voice_intensity tick= pair= tier= reason=`）に出し、検査に足す。
 Q
-1. グリッドで（レース開始を遅らせない時間の中で）、天気と路面、形式（周回とピット）、注目の争い（グリッドで並ぶ2台、予選の差の代わりにグリッドの並び）、架空の選手の一言（docs/driver-backstories.md と矛盾しない範囲）を話す。今の `CastGridPreview` と開幕の言い回し（docs/race-voice-openings.md）とつなぐ。グリッドで注目した車は、#76 の物語（`FStoryLedger`）の仕込みとして登録し、回収できるようにする。
+1. master のレース前の 25 秒（`UpdateGridShow`、今は場内アナウンスだけが話し、実況はレースの始まりから）の中で、場内アナウンスと交互に話す形で、天気と路面、形式（周回とピット）、注目の争い（グリッドで並ぶ2台、予選の差の代わりにグリッドの並び）、架空の選手の一言（docs/driver-backstories.md と矛盾しない範囲）を話す。今の `CastGridPreview` と開幕の言い回し（docs/race-voice-openings.md）とつなぐ。グリッドで注目した車は、#76 の物語（`FStoryLedger`）の仕込みとして登録し、回収できるようにする。25 秒を延ばさない。場内アナウンスとどう分けるか（どちらが先か、重ならない決め方）は Design Contract に書き、KJ の確認を取る。
 
 第1〜3段の新しい文と部品は、第3段のあとにまとめて1回でバンクに入れる（`--reuse`、Chatterbox は新しい分だけ）。作る前に本数と時間の見込みを KJ に見せて確認を取る。各段のコードは、文がないバンクでも動くので、音声の前にビルドと検査を進めてよい。
 

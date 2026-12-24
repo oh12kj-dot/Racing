@@ -106,8 +106,14 @@ fn rejoin_ends_the_pass_by_eye_and_the_tracker_writes_nothing() {
         }
         s += v * SIM_DT;
     }
-    assert!(latched_ticks > 20, "the pass by eye latches on the track: {latched_ticks}");
-    assert!(rejoin_ticks > 20, "REJOIN starts when displaced: {rejoin_ticks}");
+    assert!(
+        latched_ticks > 20,
+        "the pass by eye latches on the track: {latched_ticks}"
+    );
+    assert!(
+        rejoin_ticks > 20,
+        "REJOIN starts when displaced: {rejoin_ticks}"
+    );
     assert_eq!(
         tracker_in_rejoin, 0,
         "with REJOIN active the pass is over and the tracker writes nothing"

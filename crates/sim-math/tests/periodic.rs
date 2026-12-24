@@ -54,8 +54,14 @@ fn same(a: f64, b: f64) -> bool {
 fn check(from: f64, to: f64, l: f64) {
     let x = to - from;
     let w = wrap_periodic(x, l);
-    assert!(same(w, old_wrap_std(x, l)), "wrap({x:e}, {l:e}) = {w:e} vs rem_euclid");
-    assert!(same(w, old_wrap_fast(x, l)), "wrap({x:e}, {l:e}) = {w:e} vs rem_euclid_fast");
+    assert!(
+        same(w, old_wrap_std(x, l)),
+        "wrap({x:e}, {l:e}) = {w:e} vs rem_euclid"
+    );
+    assert!(
+        same(w, old_wrap_fast(x, l)),
+        "wrap({x:e}, {l:e}) = {w:e} vs rem_euclid_fast"
+    );
     let d = signed_delta_periodic(from, to, l);
     for (name, old) in [
         ("0.5 * l", old_signed_half_mul(from, to, l)),
@@ -132,7 +138,13 @@ fn the_shared_wrap_and_delta_are_bitwise_every_replaced_form() {
         ];
         for k in [-4.0, -2.0, -1.0, -0.5, 0.5, 1.0, 2.0, 4.0] {
             let c = k * span;
-            xs.extend([next_down(next_down(c)), next_down(c), c, next_up(c), next_up(next_up(c))]);
+            xs.extend([
+                next_down(next_down(c)),
+                next_down(c),
+                c,
+                next_up(c),
+                next_up(next_up(c)),
+            ]);
         }
         for &x in &xs {
             check(0.0, x, l);

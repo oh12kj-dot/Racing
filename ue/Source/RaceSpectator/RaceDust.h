@@ -29,7 +29,8 @@ struct FRaceDustPuffs
 class FRaceDust
 {
 public:
-	void Bind(UWorld* World);
+	// bVenueSurfaces: the race runs on the venue run-off, so wheels on its gravel raise dust.
+	void Bind(UWorld* World, bool bVenueSurfaces);
 	void Update(const FSimRecording& Recording, int64 Frame, const FTrackGeometry& Track, const FVector& Eye);
 	// Pure function of the recorded frames up to Frame. Widths returns the asphalt half widths at s.
 	void Build(const FSimRecording& Recording, int64 Frame, TFunctionRef<FVector2D(double)> Widths,

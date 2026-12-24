@@ -212,22 +212,22 @@ fn run_h(
 
 // Digests recorded from the unmodified HEAD.
 const GOLDEN_SCENARIO: u64 = 0x76c0_8920_a58a_c964; // re-frozen 2026-11-13: plan B libm (+B4); was 0xe107_d2e6_e309_02cc
-// Re-frozen for REJOIN-1: the spawn error is 3.0 m (4.0 m put the centre beyond the limit and
-// started the rejoin in this kinematic harness); previous 0x2e8b_b6ad_0c83_64ce.
+                                                    // Re-frozen for REJOIN-1: the spawn error is 3.0 m (4.0 m put the centre beyond the limit and
+                                                    // started the rejoin in this kinematic harness); previous 0x2e8b_b6ad_0c83_64ce.
 const GOLDEN_CAPTURE: u64 = 0x003b_156c_716e_1da9; // re-frozen 2026-11-13: plan B libm (+B4); was 0x6c80_5189_cc9b_b896
-// Re-frozen 2026-10-26 (controller redesign): the throttle law (`docs/controller-throttle-law.md`)
-// changes the pedal bits when a lead car holds `v_target` near `v` (old 0x4962_3099_6160_40ea;
-// with the old throttle law restored the old digest is reproduced).
-// Re-frozen for the F-1 lead-deceleration and Commit span fixes; previous 0xad6c_69b4_9566_ac2d.
-// Re-frozen for the Avoidance latch release (car entirely behind); previous 0xeee7_627d_153d_2dc1.
-// Re-frozen for ADR-0011 S2 (one perception channel and one longitudinal law; Avoidance
-// without a speed rule); previous 0x5191_e80f_9320_7c3d. The two solo digests above are
-// unchanged: with no car in path the Driver output is bitwise the free-air output.
-// Re-frozen for P5-A side clearance (two cars: the stopped car is a lateral keep-out while
-// alongside); previous 0xe8ff_07a8_52fc_2b2a. The solo digests are unchanged.
-// Re-frozen for Phase 5 Amendment 5 §2(ii)/§3 (a side-clamped Scenario target is limit-bounded
-// and its transition re-targeted; the old digest returns with both bypassed); previous
-// 0x9446_86d1_f2c1_b5d6.
+                                                   // Re-frozen 2026-10-26 (controller redesign): the throttle law (`docs/controller-throttle-law.md`)
+                                                   // changes the pedal bits when a lead car holds `v_target` near `v` (old 0x4962_3099_6160_40ea;
+                                                   // with the old throttle law restored the old digest is reproduced).
+                                                   // Re-frozen for the F-1 lead-deceleration and Commit span fixes; previous 0xad6c_69b4_9566_ac2d.
+                                                   // Re-frozen for the Avoidance latch release (car entirely behind); previous 0xeee7_627d_153d_2dc1.
+                                                   // Re-frozen for ADR-0011 S2 (one perception channel and one longitudinal law; Avoidance
+                                                   // without a speed rule); previous 0x5191_e80f_9320_7c3d. The two solo digests above are
+                                                   // unchanged: with no car in path the Driver output is bitwise the free-air output.
+                                                   // Re-frozen for P5-A side clearance (two cars: the stopped car is a lateral keep-out while
+                                                   // alongside); previous 0xe8ff_07a8_52fc_2b2a. The solo digests are unchanged.
+                                                   // Re-frozen for Phase 5 Amendment 5 §2(ii)/§3 (a side-clamped Scenario target is limit-bounded
+                                                   // and its transition re-targeted; the old digest returns with both bypassed); previous
+                                                   // 0x9446_86d1_f2c1_b5d6.
 const GOLDEN_AVOIDANCE: u64 = 0xe1d3_d3ea_4b77_4214; // re-frozen 2026-11-13: plan B libm (+B4); was 0xd4c0_442d_d72c_f701
 
 #[test]
@@ -302,7 +302,10 @@ fn an_unflagged_hazard_slice_changes_nothing_and_a_flag_does() {
     assert_eq!(scenario(&[false, false]).digest, GOLDEN_AVOIDANCE);
     assert_eq!(scenario(&[false]).digest, GOLDEN_AVOIDANCE);
     let flagged = scenario(&[false, true]);
-    assert_ne!(flagged.digest, GOLDEN_AVOIDANCE, "the flag changes the drive");
+    assert_ne!(
+        flagged.digest, GOLDEN_AVOIDANCE,
+        "the flag changes the drive"
+    );
     println!(
         "flagged: avoiding={} lateral_target={}",
         flagged.avoiding_ticks, flagged.lateral_target_ticks

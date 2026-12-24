@@ -27,7 +27,6 @@ mod blue_flag;
 mod controller;
 mod dash;
 mod decision;
-mod look;
 mod dive_limits;
 mod driver;
 mod engagement;
@@ -38,7 +37,10 @@ mod interaction;
 mod lateral;
 mod lateral_control;
 mod launch_line;
+#[cfg(test)]
+mod launch_sweep;
 mod lock_release;
+mod look;
 mod model;
 mod ownership;
 mod pace_decision;
@@ -50,33 +52,35 @@ mod r5b;
 mod rejoin;
 mod risk;
 mod room;
-mod wet_room;
 mod snapshot;
-#[cfg(test)]
-mod launch_sweep;
 mod traffic_gate;
 mod traffic_view;
+mod wet_room;
 mod yielding;
 
 pub use blue_flag::{BlueFlagReason, BlueFlagSignal, BlueFlagStatus};
 pub use controller::Controller;
 pub use dash::DashReading;
-pub use look::{LookCounters, LookEvent, T_LOOK_HOLD_S};
 pub use decision::{AvoidanceRequest, Decision, DriverIntent, DriverMode, HazardContext};
-pub use ownership::heavy_measure_end;
 pub use dive_limits::{heavy_braking_zones, DiveLimits, HeavyZone, DIVE_FACTOR_DEFAULT};
 pub use driver::{Driver, DriverObservation, PedalRestriction, PedalRestrictions};
 pub use engagement::{
-    attack_dwell_ticks, AttackKind, AttackOptions, EngagementBelief, EngagementCounters,
-    CommitRefusal, EngagementPhase, EngagementRole, EngagementStatus, HeldUpWindow, OwnPhase, ASSESS_MIN_DWELL_TICKS,
-    ASSESS_PERSIST_TICKS, CLOSING_WINDOW_TICKS, CORNER_WINDOW_TICKS, FOLLOW_MIN_TICKS,
-    OPPONENT_RANGE_M, PRESSURE_CALM_TICKS, PRESSURE_ENTER_FRACTION, PRESSURE_EXIT_FRACTION,
+    attack_dwell_ticks, AttackKind, AttackOptions, CommitRefusal, EngagementBelief,
+    EngagementCounters, EngagementPhase, EngagementRole, EngagementStatus, HeldUpWindow, OwnPhase,
+    ASSESS_MIN_DWELL_TICKS, ASSESS_PERSIST_TICKS, CLOSING_WINDOW_TICKS, CORNER_WINDOW_TICKS,
+    FOLLOW_MIN_TICKS, OPPONENT_RANGE_M, PRESSURE_CALM_TICKS, PRESSURE_ENTER_FRACTION,
+    PRESSURE_EXIT_FRACTION,
 };
 pub use grip_belief::{CompoundBrief, DEG_PER_LAP_NOMINAL};
 pub use interaction::{GapLaw, Interaction, Lead};
 pub use lateral::{LaneMerge, LanePath, LateralPath, PathOwner, SettlingPath};
+pub use look::{LookCounters, LookEvent, T_LOOK_HOLD_S};
 pub use model::{DriverModel, DriverModelError, DriverState};
-pub use ownership::{apex_station, own_correction_m, own_sigma_m, MeetDbg, OwnPlan, OwnTelemetry, Ownership, DBG_STEPS, K_C};
+pub use ownership::heavy_measure_end;
+pub use ownership::{
+    apex_station, own_correction_m, own_sigma_m, MeetDbg, OwnPlan, OwnTelemetry, Ownership,
+    DBG_STEPS, K_C,
+};
 pub use perception::{NeighbourTruth, PerceivedCar, PerceivedGap, PerceivedSelf, Perception};
 pub use pit::{PitInstruction, PitPhase};
 pub use planner::{OffsetPath, Plan, PlanOffset, Planner, TargetRestriction};

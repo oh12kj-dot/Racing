@@ -172,7 +172,8 @@ impl VenueWalls {
         let mut blocked = false;
         if let Some(tree) = &self.tree {
             tree.visit(&self.faces, centre - extent, centre + extent, &mut |face| {
-                if face.two_sided && axes[0].dot(face.inward) < -0.95
+                if face.two_sided
+                    && axes[0].dot(face.inward) < -0.95
                     && (centre - face.vertices[0]).dot(face.inward) > 0.0
                     && face.separation(centre, axes, half) <= TOUCH_M
                 {

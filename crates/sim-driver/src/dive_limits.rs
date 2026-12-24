@@ -54,7 +54,11 @@ pub fn heavy_braking_zones(track: &Track, profile: &SpeedProfile) -> Vec<HeavyZo
             x += SCAN_STEP_M;
         }
         if v_in - v_min >= HEAVY_DROP_MPS {
-            out.push(HeavyZone { key: braking_zone_key(track, profile, start), start, apex });
+            out.push(HeavyZone {
+                key: braking_zone_key(track, profile, start),
+                start,
+                apex,
+            });
         }
     }
     out

@@ -16,9 +16,9 @@
 //! centripetal 版（alpha = 0.5）はこれを数学的に回避する。
 //! サーキットのセンターラインは直線区間とヘアピンで点間隔が大きく変わるため、これは必須である。
 
-use crate::DetMath;
 use crate::util::EPSILON;
 use crate::vec::Vec3;
+use crate::DetMath;
 use std::fmt;
 
 /// スプライン構築時のエラー。

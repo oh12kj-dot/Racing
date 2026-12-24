@@ -288,5 +288,5 @@ looser than the 22-car one, so run a2d (which passed the stricter bounds) also p
 - "Swaps 64" counts race 1 twice (`race-1,again`): 62 in 24 races. 59 of the 62 fall at 26-33 min, in the pit-stop period; 3 elsewhere. They are not evidence of racing passes.
 - The stage C contact gate is weaker than the real figure it is bounded by: it counts rear-ends plus blue-flag contact (6 in 24 races), while the real 38 also include side contact and forcing off. Contact incidents of any size were 70 in 24 races (2.9 a race), against penalised contacts only in the real data. Neither is a like-for-like comparison. Open: the user's decision.
 - Criterion 12's other parts (stopped off track over 45 s without the flag, Beached off gravel, a lost latch, rear g) no longer gate the option 2 pool. Open.
-- The 120 s stall fallback is in the test runner only: `sim-session` (the demo) still has 60 s.
+- The 120 s stall fallback is in the test runner only: `sim-session` (the demo) still has 60 s. (Since 2026-12-23 `sim-session` uses the same 120 s, `PRODUCT_RETIRE_STALL_TICKS`.)
 - The demo (rebuilt from 2f61def) reproduces race 6 all's off at 6.7 min. In race 8 all, three order changes were found up to 43 min, all past a car leaving the pits; the record's later ones (31.1-31.3 min) were not found in the demo. Cause not checked.

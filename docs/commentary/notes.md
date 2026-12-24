@@ -1,6 +1,6 @@
 # 実況と無線の変化 — 作業記録（2026-12-21、クラウド）
 
-ブランチ `commentary-impl-2026-12-21`（`origin/master` `abd3c6a0` から。2026-12-23 に `d333dc26` を取り込み）。契約は `design-contract.md`。UE のビルドと音声の生成はクラウドではできないので、KJPC での手順を最後に書いた。
+ブランチ `commentary-impl-2026-12-21`（`origin/master` `abd3c6a0` から。2026-12-23 に `d333dc26`、2026-12-24 に `49373607` を取り込み）。契約は `design-contract.md`。UE のビルドと音声の生成はクラウドではできないので、KJPC での手順を最後に書いた。
 
 ## 第0段 計測と棚卸し
 UE が動かないため、実況の実際の発話ログ（`voice_cast`）はまだ取れていない。代わりに次を測った。
@@ -89,3 +89,10 @@ UE が動かないため、実況の実際の発話ログ（`voice_cast`）は�
 - 自動で合わさったもの: `RaceAudio.cpp`（master は場内アナウンス、土手の観客の音、WAV を読めないときの警告、`PositionSlot` を `CastPositionSlot` に統一、国の並びを `DriverBios::NationOrder` に移した）、`check_voice_semantics.py`、`package_app.ps1`（場内アナウンスの音声のコピー、robocopy の再試行）。こちらの新しいコードは消された `PositionSlot` や国の表を使っていないことを確かめた。名前の衝突（`RaceVenuePA.h` と `CommentaryMemory.h`）もない。
 - 取り込み後にクラウドで通したもの: `render_race_speech.py --count` = 3238（表の検査を含む）、`check_voice_semantics.py --self-test`、`voice_repeat_report.py --self-test`、`test_distribution.py`（5件すべて合格。取り込み前の1件のエラーは master 側で直っていた）、`distribution.py preflight`、`test-fast.py --check-timed`、`tools/commentary_tests/` の2本（g++ -Werror -Wshadow）。
 - 確かめられないもの: UE のコンパイルと、場内アナウンスと実況が一緒に鳴ったときの動き（KJPC で第0段）。crates は master と同じなので `cargo test` はクラウドでは回していない（CI が回す）。
+
+## master の取り込み その2（2026-12-24）
+
+- `origin/master` `49373607`（監査 §6、会場その2、市販車の外装）をマージした。衝突は HANDOFF.md だけで、master の新しい節を上に、実況の節をその下に置いた。
+- 自動で合わさった実況まわり: `RaceAudio.*` で場内アナウンスの呼び出しが `Update` に移り、実況が鳴っている間は待つ（`CommentaryCovers`、`CastFrom`・`CastPrevEnd`）。`PlaySpeech` の同じ行にこちらの `HeardThisRace.Add` と master の `CastPrevEnd` の両方が残っていることを確かめた。レース前の 25 秒（`UpdateGridShow`）は場内アナウンスだけが使う。`check_voice_semantics.py` は master の検査（場内アナウンスの字幕など）とこちらの検査の両方が入り、自己テストが通る。
+- 取り込み後にクラウドで通したもの: `render_race_speech.py --count` = 3238、`check_voice_semantics.py --self-test`、`voice_repeat_report.py --self-test`、`test_distribution.py`、`distribution.py preflight`、`render_venue_pa.py --check`、`test-fast.py --check-timed`、`tools/commentary_tests/` の2本。
+- COMMENTARY-2 を合わせた: 第0段の取り込み済みの値、パッケージは HANDOFF.md の今の手順に従う、場内アナウンスの時刻のずれは KJ の判断待ちなので値を書くだけ、第3段 Q はレース前の 25 秒の中で場内アナウンスと分けて話す。

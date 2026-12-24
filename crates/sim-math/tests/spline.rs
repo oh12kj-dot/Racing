@@ -3,8 +3,8 @@
 //! 円を基準形状として使う。半径 `R` の円は弧長 `2*PI*R`、曲率 `1/R` が解析的に既知であり、
 //! 弧長パラメータ化と曲率計算の精度を定量的に検証できる。
 
-use sim_math::DetMath;
 use approx::assert_relative_eq;
+use sim_math::DetMath;
 use sim_math::{ArcLengthSpline, CubicSpline, SplineError, Vec3};
 
 /// XZ 平面上の半径 `r` の円を `n` 点で近似した制御点列。

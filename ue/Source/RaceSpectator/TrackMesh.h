@@ -85,6 +85,7 @@ struct FTrackGeometry
  * APP1 M4: spawns the full-lap track (road, kerbs, verges, barriers) as one procedural mesh
  * built from the sim's track frames, so the drawn surface is the surface the cars drive on.
  * Hides the L_Spike 600 m slice (plain Plane/Cube static mesh actors) it replaces.
+ * bVenueSurfaces also builds the venue run-off, kerbs and walls (the game mode decides).
  * Returns the actor, or nullptr with Error set.
  */
-AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Error, bool bWet = false);
+AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Error, bool bWet, bool bVenueSurfaces);

@@ -12,7 +12,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut cfg = Pb2Config::app_gt3(true, laps).with_desktop_pits();
     match a.get(6).map(String::as_str) {
         None | Some("dry") => {}
-        Some("wet") => cfg.surface_condition = sim_track::surface::SurfaceCondition::LightRainWithWets,
+        Some("wet") => {
+            cfg.surface_condition = sim_track::surface::SurfaceCondition::LightRainWithWets
+        }
         Some(_) => return Err("expected dry or wet".into()),
     }
     let mut r = RaceSession::new_with_config(
@@ -120,7 +122,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let gate = d.rejoin_telemetry().1;
             let target = d.target_restriction();
             let pedals = d.pedal_restrictions();
-            let avoid_gap = d.avoid_gap_speed().map(|v| format!("{v:.6}")).unwrap_or_default();
+            let avoid_gap = d
+                .avoid_gap_speed()
+                .map(|v| format!("{v:.6}"))
+                .unwrap_or_default();
             let body = w.vehicles()[i].vehicle.state();
             let beta = body.velocity.dot(body.right()).atan2(body.forward_speed());
             let yaw = body.angular_velocity.y;

@@ -7,9 +7,9 @@
 //! 中身は git 履歴にある）。ハザード車の生成は `spawn` の初期条件と
 //! `step_sim_tick_with_overrides` の `ControlInput` 上書きだけで作る（原則 1）。
 
-use sim_math::DetMath;
 use sim_core::{DriverMode, DriverModel, RacingLine, Track, VehicleId, World};
 use sim_line::PerformanceEnvelope;
+use sim_math::DetMath;
 use sim_math::Rng;
 use sim_track::{load_track, TrackCoord};
 use sim_vehicle::{ControlInput, VehicleParams};

@@ -4,7 +4,7 @@ enum ERoadEdgePart { DrainConcrete, DrainIron, DrainSlots, KerbRubber, KerbScuff
 
 struct FRoadEdgeCounts
 {
-    int32 Areas=0, Channels=0, Grates=0, Marks=0, Gravel=0, Patina=0, Excursions=0;
+    int32 Areas=0, Channels=0, Grates=0, Marks=0, Gravel=0, Patina=0, Excursions=0, Scattered=0;
 };
 struct FRoadEdgeArt
 {
@@ -102,6 +102,7 @@ struct FRoadEdgeArt
             }
             Counts.Excursions+=Excursions.Num();
         }
+        const bool bScatter=VenueGround::Varied() && !bLegacySurfaceMarks && GravelLength>40.0;
         double GravelAt=0.0;
         for(int32 I=0; I<Surface.Quads.Num(); ++I)
         {
@@ -136,6 +137,30 @@ struct FRoadEdgeArt
                                     Inner+0.082/Width,Outer-0.082/Width,1.90);
                     }
                     S+=Len;
+                }
+                if (bScatter && Len>0.05)
+                {
+                    // Gravel dragged back onto the paved edge at the corner exit: small stones and thin dust,
+                    // thickest at the gravel itself and gone 0.6 m in. A stain only: no height, no collision.
+                    const double Along=double(I)/Surface.Quads.Num();
+                    const double Dense=FMath::Clamp((Along-0.45)/0.20,0.0,1.0)*FMath::Clamp((1.0-Along)/0.12,0.0,1.0);
+                    const int32 Stones=FMath::FloorToInt(Len*16.0*Dense+Rand(Pattern+200));
+                    for (int32 K=0; K<Stones; ++K)
+                    {
+                        const uint32 Key=Pattern*31u+static_cast<uint32>(K)*7u+401u;
+                        const double In=0.48*FMath::Pow(Rand(Key),2.2), Size=0.04+0.05*Rand(Key+1u);
+                        const double U=Rand(Key+2u), Du=0.5*Size*(0.8+0.6*Rand(Key+3u))/Len, Dv=0.5*Size/Width;
+                        const double V=1.0-(In+0.5*Size+0.004)/Width;
+                        const FVector2D Stone[]={{U-Du,V-0.3*Dv},{U-0.2*Du,V-Dv},{U+Du,V-0.2*Dv},{U+0.4*Du,V+Dv}};
+                        Counts.Scattered+=Patch(Parts[Rand(Key+4u)>0.35 ? GravelDust : GravelDarker],Q,MakeArrayView(Stone),1.2) ? 1 : 0;
+                    }
+                    if (Rand(Pattern+210)<0.62*Dense)
+                    {
+                        const double Deep=(0.08+0.34*Rand(Pattern+211))/Width, U0=0.05+0.25*Rand(Pattern+212), U1=0.70+0.25*Rand(Pattern+213);
+                        const double Edge=1.0-0.002/Width;
+                        const FVector2D Drift[]={{U0,Edge},{FMath::Lerp(U0,U1,0.35),1.0-Deep},{FMath::Lerp(U0,U1,0.6),1.0-0.7*Deep},{U1,Edge}};
+                        Counts.Scattered+=Patch(Parts[GravelDust],Q,MakeArrayView(Drift),1.15) ? 1 : 0;
+                    }
                 }
                 if (++PavedIndex%7==0)
                 {

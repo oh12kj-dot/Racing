@@ -250,7 +250,7 @@ def run_ue_game(
         str(ue_cmd),
         UPROJECT.as_posix(),
         map_package,
-        "-game",
+        "-game", "-SimAppNoVenueWalls",
         f"-ResX={w}", f"-ResY={h}", "-windowed",
         f'-ExecCmds={exec_cmds}',
         "-unattended", "-nosplash", "-nopause", "-stdout", "-FullStdOutLogOutput",

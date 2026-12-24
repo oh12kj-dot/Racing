@@ -51,14 +51,18 @@ jobs:
       # vehicle specs) and exit non-zero when they disagree. No UE, no
       # executable. audit_mc20_near_arch imports a sibling module, which
       # python -I (implies -P) does not allow, so it runs without -I.
-      - name: Repo-only drift checks (trackside sites/sight, road pair, DB11/MC20 audits)
+      - name: Repo-only drift checks (trackside sites/sight, road pair, sculpted bodies, MC20 audits)
         run: |
           python3 -I -B tools/check_trackside_sites.py
           python3 -I -B tools/check_trackside_sight.py
           python3 -I -B tools/verify_road_pair.py
-          python3 -I -B tools/audit_db11_glasshouse.py
+          python3 -I -B tools/check_road_sculpt.py
           python3 -I -B tools/audit_mc20_wheelhouse.py
           python3 -B tools/audit_mc20_near_arch.py
+      # 起動オプションを足す・消すときは docs/simapp-options.md も直す
+      # （tools/list_simapp_options.py を実行し、説明の列を書く）。
+      - name: Start option list (docs/simapp-options.md) is up to date
+        run: python3 -I -B tools/list_simapp_options.py --check
       - name: C++ unit tests of the UE motion headers (docs/spectator-athlete-motion.md)
         run: |
           mkdir -p "$RUNNER_TEMP/cpp"
@@ -66,25 +70,25 @@ jobs:
           "$RUNNER_TEMP/cpp/athlete_kinematics_test"
           g++ -O2 -std=c++17 -o "$RUNNER_TEMP/cpp/crew_motion_test" tools/diagnostics/crew_motion_test.cpp
           "$RUNNER_TEMP/cpp/crew_motion_test"
-      # sim-driver は凍結クレートのため clippy の対象外とする。sim-driver/src
-      # の直接呼び出し（2026-12-21 に clippy で数えて 18 件: eye.rs 5、
-      # passing_release.rs 5、engagement.rs 3、driver.rs 2、merge_choice.rs 2、
-      # hot_wide.rs 1）は凍結解除契約のもとで DetMath へ置換する課題として残し、
-      # 下の件数検査で「これ以上増えない」ことだけを見る。
-      # sim-driver に依存しないパッケージは --all-targets で全部を見る。
+      # 凍結クレートの sim-vehicle は整形の対象外。
+      - name: Format check (all crates but sim-vehicle)
+        run: cargo fmt -p sim-core -p sim-ffi -p sim-line -p sim-driver -p sim-math -p sim-race -p sim-session -p sim-track -p sim-wasm -- --check
+      # sim-driver/src の直接呼び出し 18 件は 2026-12-23 に凍結を解いて DetMath へ
+      # 置き換えた（残り 0 件）。sim-driver もこの検査で見る。
+      # sim-driver と、それに依存しないパッケージは --all-targets で全部を見る。
       - name: Clippy (disallowed transcendental methods, clippy.toml)
-        run: cargo clippy -p sim-math -p sim-track -p sim-vehicle -p sim-line -p sim-race --all-targets --release -- -A clippy::all -D clippy::disallowed_methods
+        run: cargo clippy -p sim-math -p sim-track -p sim-vehicle -p sim-line -p sim-race -p sim-driver --all-targets --release -- -A clippy::all -D clippy::disallowed_methods
       # sim-driver に依存するパッケージは --no-deps で sim-driver を lint せずに
       # 見る。tests/ と examples/ には std の三角関数を使う計測・診断コードが
       # 51 件あるため（2026-12-21）、製品のライブラリ本体（--lib）に限る。
       - name: Clippy (disallowed methods, sim-core/sim-session/sim-ffi/sim-wasm libraries)
         run: cargo clippy -p sim-core -p sim-session -p sim-ffi -p sim-wasm --no-deps --lib --release -- -A clippy::all -D clippy::disallowed_methods
-      # sim-driver（凍結、clippy 対象外）の直接呼び出しの件数上限。
-      # パターンは clippy.toml の disallowed-methods の名前と同じ。件数が
-      # 減ったら BUDGET を下げる。増えたら DetMath::d* を使う。
-      - name: sim-driver transcendental call budget (frozen crate, not under clippy)
+      # sim-driver/src の直接呼び出しの件数上限（0 件）。上の clippy と
+      # 二重の見張り。パターンは clippy.toml の
+      # disallowed-methods の名前と同じ。増えたら DetMath::d* を使う。
+      - name: sim-driver transcendental call budget
         env:
-          BUDGET: "18"
+          BUDGET: "0"
         run: |
           pattern='(\.|\bf(32|64)::)(sin|cos|sin_cos|tan|atan|atan2|asin|acos|exp|exp2|exp_m1|ln|ln_1p|log|log2|log10|powf|hypot|cbrt|sinh|cosh|tanh|asinh|acosh|atanh)\('
           n=$(git grep -ohE "$pattern" -- crates/sim-driver/src | wc -l)
