@@ -1,6 +1,6 @@
 > 監査（2026-12-21）で、git（origin/master = `abd3c6a0`）で確かめられる事実だけを〔監査 2026-12-21 注記〕として各行に追記した（元の記述は残す）。下記の配布・統合コミット（`9a3bfd92`・`f4e954eb`・`3c048e1f`・`c12fe7d2`・`7836f9c9`・`aa45073a`・`57a6010a`）と、ブランチ `fix/broadcast-improvements-d3`・`t3/isolate-spectator-render-load`・`claude/cleanup-20261213`・`claude/app1-g0` はすべて GitHub の master に含まれる。**現在のショートカット先と `dist/RaceSpectator/SOURCE_COMMIT.txt` の値は git からは分からないので KJPC で要確認。** 既知の失敗テストは [TODO.md の「既知の失敗」](TODO.md#既知の失敗テスト) に登録。〔KJPC 確認 2026-12-22: ショートカットは `dist\RaceSpectator\RaceSpectator.exe -SimAppVenueWalls`、確認時の配布版は `950e13a1`（その後 2026-12-23 に別セッションが `d55f487d` へ反映）。詳細は [KJPC-CHECK.md](docs/audit/2026-12-21/KJPC-CHECK.md)〕
 
-## 軽量化（2026-12-24、ブランチ `perf-apply-20261224`、確認済み、master への統合は KJ の了承待ち）
+## 軽量化（2026-12-24、ブランチ `perf-apply-20261224`、KJ の了承を得て手元の master に統合）
 
 - 雲の影の地図の範囲（150 → 37.5 km、細かさは同じ。`-SimAppCloudShadowKm=150` で元に戻る）、半透明用の間接光の格子（64 px）、P キーの小窓の設定を軽くした。自動中継 65 → 79 fps、コックピット 53 → 60 fps。画像 34 枚は全部基準内、ダイジェストは同じ。結果は [apply-check.md](docs/perf/2026-12-24/apply-check.md)。
 - 配布版に `.pdb` を入れない（−234 MiB）。パッケージの隣の `Symbols/` に残るので、配布中の版のものは消さない（[docs/retention.md](docs/retention.md)）。
