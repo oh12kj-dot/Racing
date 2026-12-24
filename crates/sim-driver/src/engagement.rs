@@ -1731,8 +1731,10 @@ impl EngagementMachine {
                     // and start a fresh offset transition. The checked return
                     // and the independent traffic/speed bounds still own the
                     // decision to merge or accelerate.
-                    let held = if self.clear_road_release
-                        && env.view_fresh
+                    // Reconciling the completed endpoint is route ownership, not a
+                    // dry-surface pace waiver. The side, original request, actual
+                    // owner, completed path and fresh observation are still checked.
+                    let held = if env.view_fresh
                         && matches!(self.return_decision, "traffic" | "geometry")
                     {
                         Self::completed_release_endpoint(i, env, offset).unwrap_or(offset)
