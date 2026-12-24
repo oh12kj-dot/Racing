@@ -9,7 +9,7 @@
 - KJ の指示（2026-12-25）: 手戻りを繰り返さない。不合格は原因を特定して1回で直す。途中の検査は直した車の該当項目だけ、全車の検査は最後に1回。
 - 表示名は `ue/Source/RaceSpectator/GT3Roster.h`。spec の name は凍結クレートが使うので変えない。エンブレムと車名文字は未作成（位置は notes.md）。
 - 落とし穴: UE の再取り込みは既にある材質を上書きしない。作り直した車の色は `tools/ue_python/finish_grid_materials.py` の `MODEL_COLORS` で書く。ガレージの Crest は壁際にあり、左からの真横の撮影は黒くなる。
-- 次: 当たり判定の第2段。設計は `docs/car-references/gt3/measurements/STAGE2-COLLISION.md`（KJ の確認待ち、未着手）。終わるまで配布しない。
+- 次: 当たり判定の第2段。設計は `docs/car-references/gt3/measurements/STAGE2-COLLISION.md`（2026-12-25 KJ 承認、一般車13台を含む。実装中）。終わるまで配布しない。
 
 ## 市販車13台の継ぎ目・ロゴ・灯火・スクリーンショット（2026-12-23、`7cb1ba7d`、デスクトップ版へ反映済み）
 
