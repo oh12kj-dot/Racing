@@ -134,6 +134,7 @@
 | `-SimAppNoTreeSway` | スイッチ | VenueMotion.h | 木の揺れを止める |
 | `-SimAppNoVenueFlags` | スイッチ | VenueFacilities.cpp | 会場の旗を出さない |
 | `-SimAppNoVenuePA` | スイッチ | RaceVenuePA.cpp | 場内放送を切る |
+| `-SimAppNoVenuePALift` | スイッチ | RaceAudio.cpp | 場内放送を大きくせず、周りの音も下げない（2026-12-24 より前の音量） |
 | `-SimAppNoVenuePolish` | スイッチ | RaceSpectatorGameMode.cpp | 会場の細かい作り込みを省く |
 | `-SimAppNoVenueScenery` | スイッチ | RaceSpectatorGameMode.cpp | 会場の景色だけを作らない（壁と路面は残る） |
 | `-SimAppNoVenueScreens` | スイッチ | VenueScreens.cpp | 会場の順位画面4基を出さない |

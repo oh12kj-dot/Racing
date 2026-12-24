@@ -621,6 +621,10 @@ private:
     // The circuit PA announcer (RaceVenuePA.h): its own voice through the venue loudspeakers, at 1x only.
     FRaceVenuePA VenuePA;
     bool bVenuePAOneX=false, bVenuePACabin=false;
+    // The PA stays audible over the cars (-SimAppNoVenuePALift: its plain level): the speech-band level of the rest
+    // of the sound, how far that is turned down now, and the PA gain now.
+    bool bVenuePALift=true;
+    float PABandLow=0.f, PABandHigh=0.f, PABandPower=0.f, PABed=1.f, PAGain=0.f;
     FVoice Voice[MaxCars];
     uint32 Random=0x1c0773bdu;
     bool bSingleSeater=false, bFormulaExterior=false, bRoadSport=false;

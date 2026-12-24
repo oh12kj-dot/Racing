@@ -265,6 +265,7 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
     LoadMono(Assets/TEXT("Audio/finish.wav"),PA[1]);
     VenuePA.Load(Assets/TEXT("Audio/PA"),[this](const FString& File,TArray<float>& Out) { LoadMono(File,Out); });
     VenuePA.Configure(RaceSeed,0);
+    bVenuePALift=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoVenuePALift"));
     LoadSettings();
     bReferenceCabinContacts=FParse::Param(FCommandLine::Get(),TEXT("SimAppAudioReferenceCabinContacts"));
     CabinKerbCount[0]=CabinKerbCount[1]=CabinBrakeScrubBlocks=0;
@@ -1042,6 +1043,9 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
     const float Balance=1.f/(1.f+.125f*FMath::Max(0,Active.Num()-2));
     const float Px=FMath::Sqrt(.5f*(1.f-FMath::Clamp(PAPan,-1.f,1.f)));
     const float Py=FMath::Sqrt(.5f*(1.f+FMath::Clamp(PAPan,-1.f,1.f)));
+    // Venue PA on its own: loudest near the stands and banks, still faintly heard elsewhere outside the cabin.
+    const float VenuePAFarGain=.65f*FMath::Max(bVenuePACabin ? 0.f : .05f,FMath::Min(.29f,CrowdT*6.4f));
+    const float SpeechLowCut=1.f-FMath::Exp(-TAU*400.f/Rate), SpeechHighCut=1.f-FMath::Exp(-TAU*3500.f/Rate);
     for(int32 I=0;I<Frames;++I)
     {
         const float NL=Noise(), NR=Noise();
@@ -1084,10 +1088,12 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
             Sig*=FMath::Min(.29f,CrowdT*6.4f);
             L+=Sig*Px; R+=Sig*Py;
         }
-        if(VenuePA.Speaking() && (!VenuePA.Waiting() || Clip<0 || bVenuePACabin))
+        // Venue loudspeakers. The sample is taken here and mixed below, where the level of everything else is known.
+        const bool bVenuePAOn=VenuePA.Speaking() && (!VenuePA.Waiting() || Clip<0 || bVenuePACabin);
+        const float VenuePASample=bVenuePAOn ? VenuePA.Next(float(Rate)) : 0.f;
+        if(bVenuePAOn && !bVenuePALift)
         {
-            // Venue loudspeakers: loudest near the stands and banks, still faintly heard elsewhere outside the cabin.
-            const float Sig=.65f*VenuePA.Next(float(Rate))*FMath::Max(bVenuePACabin ? 0.f : .05f,FMath::Min(.29f,CrowdT*6.4f));
+            const float Sig=VenuePASample*VenuePAFarGain;
             L+=Sig*Px; R+=Sig*Py;
         }
         if(Wetness>0.f)
@@ -1310,6 +1316,26 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
         }
         Approach(SpeechDuck,TargetDuck,DuckRate);
         L*=1.f-SpeechDuck; R*=1.f-SpeechDuck;
+        if(bVenuePALift)
+        {
+            // An announcement is held about 3 dB under the rest of the sound in the speech band. Beside engines that
+            // takes more level than there is headroom for, so the rest gives way while it lasts: at most 13 dB here,
+            // which is less at the ear because the output knee below was already holding the engines down.
+            // A commentary or radio line comes first: the PA then goes on about 10 dB under the speaker.
+            Approach(PABandLow,.5f*(L+R),SpeechLowCut);
+            Approach(PABandHigh,.5f*(L+R)-PABandLow,SpeechHighCut);
+            Approach(PABandPower,PABandHigh*PABandHigh,.00005f);
+            const bool bHeard=bVenuePAOn && !bVenuePACabin;
+            const bool bLift=bHeard && !bAudibleVoice && !TailVoice && FadeIndex>=FadeOut.Num();
+            constexpr float ClipBandLevel=.058f, FullGain=.42f, MaxGain=1.2f, MinBed=.22f, UnderSpeech=.45f;
+            const float Want=FMath::Max(VenuePAFarGain,.80f*FMath::Sqrt(PABandPower)/ClipBandLevel);
+            const float BedTarget=bLift ? FMath::Clamp(FullGain/Want,MinBed,1.f) : 1.f;
+            Approach(PABed,BedTarget,BedTarget<PABed ? .0005f : .00008f);
+            Approach(PAGain,bLift ? FMath::Min(MaxGain,Want*BedTarget) : bHeard ? UnderSpeech : VenuePAFarGain,.0005f);
+            L*=PABed; R*=PABed;
+            const float Sig=VenuePASample*PAGain;
+            L+=Sig*Px; R+=Sig*Py;
+        }
         // Keep duck detection calibrated to the stock bed, then apply user level.
         L*=SceneGain; R*=SceneGain;
         if(TailVoice)
@@ -1345,7 +1371,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
         if(bSurround)
         {
             // Same gains as the stereo bed above: duck, then the user's scene level.
-            const float BedGain=(1.f-SpeechDuck)*SceneGain;
+            const float BedGain=(1.f-SpeechDuck)*PABed*SceneGain;
             const float SL=BedGain*(RearL+.55f*AmbL+.60f*(FirstL+RoomL));
             const float SR=BedGain*(RearR+.55f*AmbR+.60f*(FirstR+RoomR));
             const float FL=L-BedGain*(MoveL+.30f*(FirstL+RoomL))-SpeechC;
