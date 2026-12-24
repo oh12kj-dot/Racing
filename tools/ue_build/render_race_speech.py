@@ -404,6 +404,9 @@ CUE_NAMES += [name for name, _ in VARIETY2_CAST]
 CUES += [takes[0] for _, takes in VARIETY2_CAST]
 CALL_COUNT = len(CUES)
 assert CALL_COUNT == len(CUE_NAMES) == 190
+# Written and wired but without a voice by decision (2026-12-24): the race so far never changes the pace mode. The game
+# leaves a cue without a clip out of the draw.
+UNVOICED = {CUE_NAMES.index("CastPacePush"), CUE_NAMES.index("CastPaceSave")}
 BANNED = ("damage", "puncture", "contact", "crash", "collision", "safety car", "yellow", "flag", "mistake", "error",
           "engine", "gearbox", "failure", "penalty", "brake")
 # The one cue that may say the words: it is spoken only for a car the yellow-flag display shows stopped.
@@ -855,6 +858,8 @@ def clip_count() -> int:
     assert n == BASE_CLIPS, n
     n = 0
     for i, lines in enumerate(CUES):
+        if i in UNVOICED:
+            continue
         takes = 1 + len(wordings(i))
         n += takes * len(masks_for(lines)) * len(crews_for(lines))
     n += 2 * len(NUMBER_WORDS) + 2 * len(POOL)
@@ -1119,6 +1124,8 @@ def main():
         render(i, lines)
     assert len(manifest)==BASE_CLIPS
     for i, lines in enumerate(CUES):
+        if i in UNVOICED:
+            continue
         for crew in crews_for(lines):
             if i>=31 or crew:
                 render(i, lines, 0, 1., crew)

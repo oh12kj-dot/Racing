@@ -138,9 +138,9 @@ def content(m, ue):
 # radio variety; 1928 = 1676 plus incident, composed, wrap-up and hot calls;
 # 1936 = 1928 plus the on-screen battle line; 2292 = 1936 plus the
 # common-gaps cues; 2780 = 2292 plus driver backstories; 3000 = 2780 plus
-# cues 124-145; 3238 = the bank the current render_race_speech.py writes
+# cues 124-145; 3428 = the bank the current render_race_speech.py writes
 # (its --count): 3000 plus cues 146-160 and cast slots 233-238.
-SPEECH_BANK_SIZES = (78, 166, 1136, 1200, 1306, 1328, 1676, 1928, 1936, 2292, 2780, 3000, 3238)
+SPEECH_BANK_SIZES = (78, 166, 1136, 1200, 1306, 1328, 1676, 1928, 1936, 2292, 2780, 3000, 3238, 3428)
 
 
 def package(m, archive, unrealpak):
