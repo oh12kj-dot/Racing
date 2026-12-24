@@ -195,6 +195,15 @@ $Dirty = (& git -C $Repo status --porcelain 2>$null)
 $Stamp = "$Commit"
 if ($Dirty) { $Stamp = "$Commit-dirty" }
 Set-Content -LiteralPath (Join-Path $Archive "Windows\SOURCE_COMMIT.txt") -Value $Stamp -Encoding ASCII
+# The debug symbols (234 MiB, 18% of the package) are not needed to run the game. Shipping keeps them next to
+# the package, outside Windows\, so they never reach dist but still match this exact build for crash analysis.
+if ($Config -eq "Shipping") {
+    $Symbols = Join-Path $Archive "Symbols"
+    New-Item -ItemType Directory -Force $Symbols | Out-Null
+    Get-ChildItem -LiteralPath (Join-Path $Game "Binaries\Win64") -File -Filter "*.pdb" |
+        Move-Item -Destination $Symbols -Force -ErrorAction Stop
+    Copy-Item -LiteralPath (Join-Path $Archive "Windows\SOURCE_COMMIT.txt") -Destination $Symbols -Force
+}
 # The viewer's copy (Shipping only). /MIR keeps it identical to the archive (its own Saved/ logs survive: /XD).
 if ($Config -ne "Shipping" -or $NoMirror) {
     $Exe = Join-Path $Archive "Windows\RaceSpectator.exe"
