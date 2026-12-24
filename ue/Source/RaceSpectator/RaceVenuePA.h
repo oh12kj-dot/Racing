@@ -56,6 +56,8 @@ public:
     float Next(float Rate);
     bool Speaking() const { return !Queue.IsEmpty(); }
     int32 SpokenCount() const { return Spoken; }
+    // The frame at which the last decided sentence ends (the commentary before the race waits for it).
+    int64 SpeakingUntil() const { return QuietFrom - SimFrameHz; }
     FString TakeTrace() { FString Out = MoveTemp(Trace); Trace.Reset(); return Out; }
 
     // Pure selection rule, exposed for the self-test: index into the unused wordings.

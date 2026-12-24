@@ -2569,10 +2569,15 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
         RaceAudio.Update(*Recording,PictureSeconds,DeltaSeconds,Speed,!bPaused && !bWaiting,
             Ear->GetActorTransform(),CabinCar,bReplay ? -1 : LeaderFinishFrame,
             bOnAir, TotalLaps, PassCache, bGridPreviewShown && PictureSeconds<.75 && GridShow>=0.0);
-        if(GridShow<0.0) RaceAudio.UpdateGridShow(GridShow,GridShowLength(),Recording->Get(0));
+        if(GridShow<0.0)
+        {
+            double Since=0., Left=0.;
+            const int32 Shown=GridShownCar(Since,Left);
+            RaceAudio.UpdateGridShow(GridShow,GridShowLength(),Recording->Get(0),TotalLaps,Shown,Since,Left);
+        }
         // Screen match measurement: while a clip about a car plays, is that car in the picture?
         FRaceAudio::FSpeakingSubject Said;
-        if(bOnAir && bHasAppliedShot && RaceAudio.HasVoiceReport() && RaceAudio.SpeakingSubject(Said))
+        if(bOnAir && bHasAppliedShot && GridShow>=0.0 && RaceAudio.HasVoiceReport() && RaceAudio.SpeakingSubject(Said))
         {
             const auto Seen=[this](int32 Car)
             {

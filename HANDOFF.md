@@ -6,7 +6,7 @@
 - 配布版に `.pdb` を入れない（−234 MiB）。パッケージの隣の `Symbols/` に残るので、配布中の版のものは消さない（[docs/retention.md](docs/retention.md)）。
 - 調査の報告（案の一覧、見積もり、採らない案）はローカルブランチ `perf-study-20261223` の `docs/perf/2026-12-23/REPORT.md`。残りの案は、急がない M1（VRAM −382 MB、画像は未確認）と、見積もりだけの G1・B1 など。
 
-## 実況と無線の変化（2026-12-24、ブランチ `commentary-variety-2-20261223`、第2段まで実装。デスクトップ版と master は第1段まで＝`fa6c5ea3`）
+## 実況と無線の変化（2026-12-24、ブランチ `commentary-variety-2-20261223`、第3段まで実装。デスクトップ版と master は第1段まで＝`fa6c5ea3`）
 
 - 契約は `docs/commentary/design-contract.md`、記録と計測は `docs/commentary/notes.md`、続きの手順（第1〜4段）は `docs/commentary/REBUILD-PROMPT-COMMENTARY-2.md`。各段が終わったら止まり、KJ の指示で次へ進む。
 - 埋め草は点数で選ぶ、同じ文は5分あける、映っている2台の文は続けて名前を呼ばない、前のレースで聞いた文を避ける。新しい cue 146〜160。スイッチ `-SimAppNoTopicScore` ほか。
@@ -19,7 +19,8 @@
 - 未解決: 雨の5周は 8 本中 4 本で話す時間が 0.32〜0.34（晴れの基準は 0.35 以上。3本は修正前から）。
 - 第2段（I・H、cue 169〜179、文36、音声は未作成で候補に入らない）: 2台の比較（コーナー、一番長い直線、ブレーキの奥さ、`-SimAppNoCornerCompare`）と、作戦の説明（ピットの結果、タイヤの新しさ、ペース、`-SimAppNoStrategyTalk`）。計算は `CornerCompare.h`、単体テストは `tools/commentary_tests/test_corner_compare.cpp`。今の音声では実況が第1段と全行一致。計測は、長さの近い仮の音を入れた SimAssets（`target/commentary/placeholder.py`）で行い、言った内容は DLL から取り出した記録と照合する（`target/commentary/dump.py`、`verify.py`、git 管理外）。
 - 第2段の注意: `Pedals.brake` の 0.2 超えを踏み始めにすると、アクセルを踏んだままの一瞬の操作を拾って逆のことを言う。`pace_mode` は調べた8周4本で一度も変わらず、ペースの文は今のところ流れない。
-- 次は第3段（K・Q）。KJ が続けると言ってから始める。シリーズ（`SeriesStore.h`）は未組み込み、日本語音声は KJ の判断待ち。
+- 第3段（K・Q、cue 180〜189 と 159 の追加3文、文36、音声は未作成）: 2台の争いを落ち着いた・普通・熱いで話し分け（`FIntensity`、`-SimAppNoIntensity`）、レース前の映像の間に実況が最大2本話す（`DispatchGridTalk`、`-SimAppNoGridTalk`）。仮の音の5周4本は合格、8周・決定性・自己テストは未実施（`notes.md`）。cue は 190 まで使い、`FHeardMemory::MaxCues` は 192。
+- 次は、第1〜3段の音声（95文、男女で約190本。cue 178・179 は作らない）を KJ の了承後に作り、放送8本を1回測ってから、master 統合と反映の了承を求める。手元の master は会場の `fb4a048c`・`85802f49` で進んでいて未取り込み。シリーズ（`SeriesStore.h`）は未組み込み、日本語音声は KJ の判断待ち。
 
 ## Civic Type R・DB11 AMR・MC20 外装再構築（2026-12-24、`2497b5d9`、デスクトップ版へ反映済み）
 

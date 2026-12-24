@@ -143,7 +143,7 @@ namespace RaceCommentary
     };
 
     // Storylines set up early and paid off later (stage 2, G). One story per car at most.
-    enum class EStory : uint8_t { None=0, Mover=1 };
+    enum class EStory : uint8_t { None=0, Mover=1, Grid=2 };
     struct FStoryLedger
     {
         static constexpr int32_t MaxCars=24;
@@ -162,6 +162,44 @@ namespace RaceCommentary
             return Has(Car) && !bPaid[Car] && Frame-SetupAt[Car]>=MinGap && Position>0 && Position<SetupPosition[Car];
         }
         void Pay(int32_t Car) { if(Car>=0 && Car<MaxCars) bPaid[Car]=true; }
+    };
+
+    // How excited the commentary is about each pair of cars (design-contract-2.md 4): 0 calm, 1 plain, 2 hot. One step
+    // at a time as the gap moves between two mentions; straight to 2 for a pass, two cars side by side or under 0.3 s.
+    struct FIntensity
+    {
+        static constexpr int32_t MaxCars=24;
+        enum EReason : int32_t { Same=0, Closer=1, Under=2, Event=3, Wider=4, Silent=5 };
+        struct FStep { int32_t Tier=1, Reason=Same; bool bFloor=false; };
+        int8_t Tier[MaxCars][MaxCars]={};
+        double Gap[MaxCars][MaxCars]={};
+        int64_t At[MaxCars][MaxCars]={};
+        void Reset() { for(int32_t A=0;A<MaxCars;++A) for(int32_t B=0;B<MaxCars;++B) { Tier[A][B]=1; Gap[A][B]=-1.; At[A][B]=INT64_MIN; } }
+        static bool Valid(int32_t A,int32_t B) { return A>=0 && B>=0 && A<MaxCars && B<MaxCars && A!=B; }
+        // GapNow is in seconds (whole thousandths, so the trace repeats the decision), negative when unknown.
+        FStep Next(int32_t A,int32_t B,double GapNow,int64_t Frame,int64_t Silence,bool bEvent,bool bClosing) const
+        {
+            FStep S;
+            if(!Valid(A,B)) return S;
+            const int32_t Lo=A<B ? A : B, Hi=A<B ? B : A;
+            const bool bKnown=At[Lo][Hi]!=INT64_MIN;
+            const double Old=Gap[Lo][Hi];
+            constexpr double Eps=1.e-9;
+            S.Tier=Tier[Lo][Hi];
+            if(bEvent) { S.Tier=2; S.Reason=Event; }
+            else if(GapNow>=0. && GapNow<.3-Eps) { S.Tier=2; S.Reason=Under; }
+            else if(bKnown && GapNow>=0. && Old>=0. && Old-GapNow>=.1-Eps) { S.Tier=S.Tier<2 ? S.Tier+1 : 2; S.Reason=Closer; }
+            else if(bKnown && GapNow>=0. && Old>=0. && GapNow-Old>=.3-Eps) { S.Tier=S.Tier>0 ? S.Tier-1 : 0; S.Reason=Wider; }
+            else if(bKnown && Frame-At[Lo][Hi]>=Silence) { S.Tier=S.Tier>0 ? S.Tier-1 : 0; S.Reason=Silent; }
+            if(bClosing && S.Tier<1) { S.Tier=1; S.bFloor=true; }
+            return S;
+        }
+        void Note(int32_t A,int32_t B,int32_t NewTier,double GapNow,int64_t Frame)
+        {
+            if(!Valid(A,B)) return;
+            const int32_t Lo=A<B ? A : B, Hi=A<B ? B : A;
+            Tier[Lo][Hi]=int8_t(NewTier); Gap[Lo][Hi]=GapNow; At[Lo][Hi]=Frame;
+        }
     };
 
     // The analyst's predictions (stage 2, J). "A move is coming": right when the chaser passes the car in front

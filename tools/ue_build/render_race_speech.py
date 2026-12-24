@@ -386,11 +386,24 @@ VARIETY2_CAST += [
     ("CastPacePush", [_cast(en, ja) for en, ja in cv2.PACE_PUSH]),
     ("CastPaceSave", [_cast(en, ja) for en, ja in cv2.PACE_SAVE]),
 ]
+# Cues 180-189: calm and hot battle lines, then the time before the race.
+VARIETY2_CAST += [
+    ("CastBattleCalm", [_cast(en, ja) for en, ja in cv2.BATTLE_CALM]),
+    ("CastBattleHot", [_cast(en, ja) for en, ja in cv2.BATTLE_HOT]),
+    ("CastPressureCalm", [_calm(en, ja) for en, ja in cv2.PRESSURE_CALM]),
+    ("CastPressureHot", [_calm(en, ja) for en, ja in cv2.PRESSURE_HOT]),
+    ("CastGridDry", [_cast(en, ja) for en, ja in cv2.GRID_DRY]),
+    ("CastGridWet", [_cast(en, ja) for en, ja in cv2.GRID_WET]),
+    ("CastGridFormat5", [_calm(en, ja) for en, ja in cv2.GRID_FORMAT5]),
+    ("CastGridFormat8", [_calm(en, ja) for en, ja in cv2.GRID_FORMAT8]),
+    ("CastGridPair", [_cast(en, ja) for en, ja in cv2.GRID_PAIR]),
+    ("CastGridBio", [_cast(en, ja) for en, ja in cv2.GRID_BIO]),
+]
 LIVELY += VARIETY2_CAST
 CUE_NAMES += [name for name, _ in VARIETY2_CAST]
 CUES += [takes[0] for _, takes in VARIETY2_CAST]
 CALL_COUNT = len(CUES)
-assert CALL_COUNT == len(CUE_NAMES) == 180
+assert CALL_COUNT == len(CUE_NAMES) == 190
 BANNED = ("damage", "puncture", "contact", "crash", "collision", "safety car", "yellow", "flag", "mistake", "error",
           "engine", "gearbox", "failure", "penalty", "brake")
 # The one cue that may say the words: it is spoken only for a car the yellow-flag display shows stopped.
@@ -633,7 +646,7 @@ for _i, (_, _takes) in enumerate(LIVELY, start=LIVELY_FIRST):
     if len(_takes) > 1:
         VARIANTS[_i] = _takes[1:]
 # Commentary variety, stage 2 P: more wordings for the calls heard most, and more than "Copy" from the drivers.
-for _name, _more in cv.MORE_CAST.items():
+for _name, _more in [*cv.MORE_CAST.items(), *cv2.MORE_HOT.items()]:
     VARIANTS.setdefault(CUE_NAMES.index(_name), []).extend(_cast(en, ja) for en, ja in _more)
 for _name, _more in cv.MORE_ANALYST.items():
     VARIANTS.setdefault(CUE_NAMES.index(_name), []).extend(_calm(en, ja) for en, ja in _more)
@@ -752,8 +765,10 @@ PACE = {
 }
 _cue = {name: index for index, name in enumerate(CUE_NAMES)}
 # Delivery (P4): hot calls are read about 10% faster, the reflective ones about 5% slower.
-HOT_CUES = ("CastSpin", "LeadChangeHot", "CastPassFrontHot", "RaceFinishHot", "CastFinalLapHot", "CastGapDownHot")
-CALM_CUES = ("CastWrapLedAll", "CastWrapClose", "CastWrapClean", "CastAside", "CastPredictWrong", "CastDriverOfDayWhy")
+HOT_CUES = ("CastSpin", "LeadChangeHot", "CastPassFrontHot", "RaceFinishHot", "CastFinalLapHot", "CastGapDownHot",
+            "CastBattleHot", "CastPressureHot")
+CALM_CUES = ("CastWrapLedAll", "CastWrapClose", "CastWrapClean", "CastAside", "CastPredictWrong", "CastDriverOfDayWhy",
+              "CastBattleCalm", "CastPressureCalm")
 for _name in HOT_CUES:
     PACE[_cue[_name]] = tuple(round(VOICE[role][2]*1.10, 4) for role, _, _ in CUES[_cue[_name]])
 for _name in CALM_CUES:

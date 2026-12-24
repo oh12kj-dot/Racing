@@ -35,7 +35,9 @@ def read(path, end):
                                          "voice_replay", "voice_replay_end", "voice_history_reset",
                                          # docs/commentary/design-contract.md
                                          "voice_topic_score", "voice_predict", "voice_storyline", "voice_project",
-                                         "voice_strategy", "voice_corner_compare", "voice_driver_of_day", "voice_heard_saved", "voice_silence"}:
+                                         "voice_strategy", "voice_corner_compare", "voice_driver_of_day", "voice_heard_saved", "voice_silence",
+                                         # docs/commentary/design-contract-2.md
+                                         "voice_intensity", "voice_grid", "voice_grid_cut"}:
             continue
         event = {k: float(v) if "." in v else int(v) for k, v in FIELDS.findall(line)}
         if token[0] == "voice_cast" and event.get("replay", 0):
@@ -170,12 +172,16 @@ NAMED_CUES = ("LeadChange", "CastPitEntry", "CastPass", "CastLeadPressure", "Cas
               "CastStartedFrom", "CastBio",
               # docs/commentary/design-contract-2.md
               "CastCornerGain", "CastCornerLose", "CastStraightBehind", "CastStraightAhead", "CastBrakeLater",
-              "CastUndercut", "CastOvercut", "CastPitSame", "CastFresherTyres", "CastPacePush", "CastPaceSave")
+              "CastUndercut", "CastOvercut", "CastPitSame", "CastFresherTyres", "CastPacePush", "CastPaceSave",
+              "CastBattleCalm", "CastBattleHot", "CastPressureCalm", "CastPressureHot")
+# The battle on screen and the pressure on the leader, by how excited the talk is (0 calm, 1 plain, 2 hot).
+BATTLE_CUES = ("CastBattleCalm", "CastOnAirBattle", "CastBattleHot")
+PRESSURE_CUES = ("CastPressureCalm", "CastLeadPressure", "CastPressureHot")
 
 
 def broadcast_metrics(data, indices):
     """Measurements of one full broadcast trace (docs/broadcast-liveliness.md soft targets)."""
-    events = [e for e in data["voice_cast"] if e["mode"] == 2]
+    events = [e for e in data["voice_cast"] if e["mode"] == 2 and e["tick"] >= 0]   # the time before the race is apart
     assert events, "no broadcast speech"
     ids = {indices[n] for n in NAMED_CUES if n in indices}
     green = next((e["tick"] for e in events if e["cue"] in {indices["RaceGreen"], indices["RaceGreenWet"]}), events[0]["tick"])
@@ -224,7 +230,8 @@ MATCH_CLASSES = {
     "lead": ("LeadChange", "LeadChangeHot", "CastLeadPit"),
     "fastest": ("CastFastestLap",), "launch": ("CastLaunchGain",),
     "final_lap": ("CastFinalLap", "CastFinalLapClose", "CastFinalLapHot"), "pit_entry": ("CastPitEntry",),
-    "pair": ("CastLeadPressure", "CastClosing", "CastPackBattle", "CastGapChasing", "CastOnAirBattle", "CastAskBattle"),
+    "pair": ("CastLeadPressure", "CastClosing", "CastPackBattle", "CastGapChasing", "CastOnAirBattle", "CastAskBattle",
+             "CastBattleCalm", "CastBattleHot", "CastPressureCalm", "CastPressureHot"),
     "lead_clear": ("CastLeadClear",),
     "contact": ("CastContact",), "bio": ("CastBio",), "background": ("CastFromNation", "CastTeam", "CastStartedFrom"),
     "stop_time": ("CastStopTime",), "ask_late": ("CastAskLate",),
@@ -273,7 +280,8 @@ def match_metrics(clips):
 # Incident cue -> (note kind it must follow, seconds the note stays good for).
 INCIDENT_CUES = {"CastSpin": (1, 5), "CastMoment": (1, 5), "CastOffTrack": (0, 5), "CastOffTrackMinor": (0, 3),
                  "CastSlowCar": (2, 8), "CastRetired": (3, 15), "CastRetiredGravel": (3, 15)}
-HOT_GATED = ("LeadChangeHot", "CastPassFrontHot", "RaceFinishHot", "CastFinalLapHot", "CastGapDownHot")
+HOT_GATED = ("LeadChangeHot", "CastPassFrontHot", "RaceFinishHot", "CastFinalLapHot", "CastGapDownHot",
+             "CastBattleHot", "CastPressureHot")
 QUIET_FILLS = ("CastGapChasing", "CastLeadingBy", "CastFastestRecap", "CastBigMover", "CastQuiet", "CastQuietWet",
                "CastQuietLate", "CastAskBattle", "CastAskLate", "CastRecapTime", "CastFromNation", "CastTeam",
                "CastStartedFrom", "CastAskTyres", "CastBio")
@@ -375,7 +383,7 @@ def validate_broadcast(data, indices):
                 spacing = FILL_SPACING.get(e.get("phase"), 40)
                 assert last_fill is None or tick - last_fill >= spacing * 60, ("quiet fills too close", e)
             last_fill = tick
-        if 0 <= e.get("slot", -1) < 210:   # 210+ are place labels, checked by validate_where
+        if 0 <= e.get("slot", -1) < 210 and tick >= 0:   # 210+ are place labels (validate_where); the grid pair is in validate_grid
             facts = [f for f in data["voice_compose"] if f["tick"] == tick]
             assert len(facts) == 1 and facts[0]["slot"] == e["slot"], ("composed number without its fact", e)
             slot, value = e["slot"], facts[0]["value"]
@@ -390,7 +398,7 @@ def validate_broadcast(data, indices):
     # I12: on-screen battle lines are spaced, follow silence and report a real battle.
     battles = []
     for previous, e in zip([None] + events, events):
-        if name[e["cue"]] != "CastOnAirBattle":
+        if name[e["cue"]] not in BATTLE_CUES:
             continue
         story = [s for s in data["voice_story"] if s["tick"] == e["tick"] and s["beat"] == 6]
         assert len(story) == 1, ("battle line without its pair", e)
@@ -500,7 +508,7 @@ def validate_topics(data, indices):
 
 # docs/commentary/design-contract.md: the calls about one pair of cars, and the facts the memory must not repeat.
 PAIR_TALK = ("CastOnAirBattle", "CastGapChasing", "CastAskBattle", "CastGapDown", "CastGapUp", "CastProjectCatch",
-             "CastGapDownHot",
+             "CastGapDownHot", "CastBattleCalm", "CastBattleHot",
              # docs/commentary/design-contract-2.md
              "CastCornerGain", "CastCornerLose", "CastStraightBehind", "CastStraightAhead", "CastBrakeLater", "CastFresherTyres")
 COMPARE_CUES = ("CastCornerGain", "CastCornerLose", "CastStraightBehind", "CastStraightAhead", "CastBrakeLater")
@@ -590,6 +598,85 @@ def validate_compare(data, events, name):
                 strategy=dict(sorted(collections.Counter(int(s["kind"]) for s in strategy).items())))
 
 
+def next_intensity(state, row):
+    """Mirror of RaceCommentary::FIntensity::Next (CommentaryMemory.h): (tier, reason, floor)."""
+    tier, old, at = state if state else (1, None, None)
+    gap, reason = row["gap"], 0
+    if row["event"]:
+        tier, reason = 2, 3
+    elif 0 <= gap < .3 - 1e-9:
+        tier, reason = 2, 2
+    elif old is not None and gap >= 0 and old >= 0 and old - gap >= .1 - 1e-9:
+        tier, reason = min(2, tier + 1), 1
+    elif old is not None and gap >= 0 and old >= 0 and gap - old >= .3 - 1e-9:
+        tier, reason = max(0, tier - 1), 4
+    elif at is not None and row["tick"] - at >= 90 * 60:
+        tier, reason = max(0, tier - 1), 5
+    floor = int(bool(row["closing"]) and tier < 1)
+    return (1 if floor else tier), reason, floor
+
+
+def validate_intensity(data, events, name):
+    """Stage 3 K of docs/commentary/design-contract-2.md, over one uninterrupted race."""
+    state, rows = {}, data["voice_intensity"]
+    said = {(e["tick"], e["cue"]): e for e in events}
+    for r in rows:
+        pair = frozenset((r["front"], r["back"]))
+        assert len(pair) == 2 and 0 not in pair, ("intensity without a pair", r)
+        was = state.get(pair)
+        assert (r["tier"], r["reason"], r["floor"]) == next_intensity(was, r), ("intensity disagrees with the rule", was, r)
+        assert abs(r["tier"] - (was[0] if was else 1)) < 2 or r["reason"] in (2, 3), ("two steps at once", was, r)
+        state[pair] = (r["tier"], r["gap"], r["tick"])
+        if r["cue"] < 0:
+            continue
+        cue = name[r["cue"]]
+        assert (r["tick"], r["cue"]) in said, ("intensity of a line nobody said", r)
+        assert r["said"] == (2 if cue in HOT_GATED else 0 if cue in ("CastBattleCalm", "CastPressureCalm") else 1), ("wrong voice in the trace", r)
+        assert r["said"] < 2 or r["tier"] == 2 or (cue == "CastGapDownHot" and r["closing"]), ("hot without reason", r)
+        assert r["said"] > 0 or r["tier"] == 0, ("calm without reason", r)
+    graded = {i for i, n in name.items() if n in BATTLE_CUES + PRESSURE_CUES}
+    traced = {(r["tick"], r["cue"]) for r in rows}
+    # An older bank has only the plain lines; otherwise a plain one is for tier 1, or for tier 2 too soon after a hot call.
+    if any(name[e["cue"]] in ("CastBattleCalm", "CastBattleHot", "CastPressureCalm", "CastPressureHot") for e in events):
+        for e in events:
+            assert e["cue"] not in graded or (e["tick"], e["cue"]) in traced, ("battle line without its intensity", e)
+        hot = [e["tick"] for e in events if name[e["cue"]] in HOT_GATED + ("CastSpin",)]
+        for r in rows:
+            if r["cue"] in graded and r["said"] == 1:
+                spacing = 12 if r["closing"] else 20
+                assert r["tier"] == 1 or (r["tier"] == 2 and any(0 < r["tick"] - t < spacing * 60 for t in hot)), ("plain voice without reason", r)
+    lines = [r for r in rows if r["cue"] in graded]
+    return dict(intensity_rows=len(rows), battle_voices=dict(sorted(collections.Counter(int(r["said"]) for r in lines).items())),
+                tier_reasons=dict(sorted(collections.Counter(int(r["reason"]) for r in rows).items())))
+
+
+GRID_TOPICS = {0: ("CastGridDry", "CastGridWet"), 1: ("CastGridFormat5", "CastGridFormat8"), 2: ("CastGridPair",), 3: ("CastGridBio",)}
+
+
+def validate_grid(data, name, announcer):
+    """Stage 3 Q: what is said before the race. announcer: (first frame, last frame) of each announcement."""
+    events = [e for e in data["voice_cast"] if e["tick"] < 0]
+    rows = data["voice_grid"]
+    assert len(rows) == len(events) <= 2, ("more than two lines before the race", len(rows), len(events))
+    assert len({r["part"] for r in rows}) == len(rows) == len({r["topic"] for r in rows}), ("the same place or topic twice", rows)
+    cut = {c["until"] for c in data["voice_grid_cut"]}
+    for r, e in zip(rows, events):
+        assert r["tick"] == e["tick"] and r["cue"] == e["cue"] and name[e["cue"]] in GRID_TOPICS[r["topic"]], ("line without its trace", r, e)
+        end = r["tick"] + e["samples"] / 800
+        assert abs(r["end"] - end) <= 1 and end <= r["until"] + 1 <= -90 + 1, ("too long for its place", r, end)
+        assert not any(a < end and r["tick"] < b for a, b in announcer), ("over the announcer", r, announcer)
+        assert e["car"] == (r["shown"] if r["topic"] == 3 else 0) and (r["topic"] != 3 or (r["shown"] > 0 and r["shown_left"] >= 1)), ("a driver who is not shown", r)
+        if r["topic"] == 2:
+            setups = {s["car"]: s["position"] for s in data["voice_storyline"] if s["step"] == 1 and s["kind"] == 2}
+            assert setups == {r["first"]: r["place"], r["next"]: r["place"] + 1} and e["slot"] == r["place"] - 1 and e["slot2"] == r["place"], ("the wrong pair", r, setups)
+    return dict(before_the_race=[name[e["cue"]] for e in events], cut=len(cut))
+
+
+def announcements(path):
+    text = path.read_text(encoding="utf-8-sig")
+    return [(int(m[1]), int(m[1]) + float(m[7]) * 60) for m in PA_LINE.finditer(text)]
+
+
 def validate_variety(data, indices):
     """Stage 1 and 2 of the commentary variety contract, for traces whose calls carry scored=1."""
     name = {v: k for k, v in indices.items()}
@@ -656,6 +743,9 @@ def validate_variety(data, indices):
     for d in data["voice_driver_of_day"]:
         assert d["gain"] >= 4 and d["grid"] - d["position"] == d["gain"], ("driver of the day without the climb", d)
     compared = validate_compare(data, events, name)
+    compared.update(validate_intensity(data, events, name))
+    if data["voice_cast"][0]["tick"] < 0:
+        assert data["voice_grid"], ("speech before the race without its trace", data["voice_cast"][0])
     # Asides: three at most, never within 60 s after an incident call.
     asides = [e for e in events if name[e["cue"]] == "CastAside"]
     assert len(asides) <= 3, ("too many asides", len(asides))
@@ -865,6 +955,36 @@ def self_test(indices):
     assert talk_ok(pace, "CastPacePush") and not talk_ok(dict(pace, now_mode=1), "CastPacePush"), "pace mode"
     assert not variety_accepted(voice_cast=[scored(8500, "RadioPush", car=5, insert=5), scored(9000, "CastPacePush", car=5)], voice_strategy=[pace]), \
         "a pace change told after the radio accepted"
+    # Stage 3 K: the pair 3-5 closes in from 1.2 s; the hot line needs the second step.
+    level = lambda tick, gap, tier, reason, name="CastOnAirBattle", said=1, **kw: dict(dict(
+        tick=tick, front=3, back=5, tier=tier, reason=reason, floor=0, said=said, gap=gap, event=0, closing=0, cue=indices[name]), **kw)
+    def level_ok(*rows):
+        return variety_accepted(voice_cast=[scored(r["tick"], {v: k for k, v in indices.items()}[r["cue"]]) for r in rows if r["cue"] >= 0], voice_intensity=list(rows))
+    hot = level(4000, 1.1, 2, 1, "CastBattleHot", 2)
+    assert level_ok(level(0, 1.2, 1, 0), hot), "a closing battle rejected"
+    assert not level_ok(level(0, 1.2, 1, 0), dict(hot, gap=1.15)), "hot after 0.05 s accepted"
+    assert not level_ok(level(0, 1.2, 1, 0), level(4000, 1.1, 2, 1), level(9000, .9, 2, 1, "CastBattleHot", 2)), "a plain line at tier 2 with the hot voice free accepted"
+    assert not level_ok(level(0, 1.2, 1, 0), level(4000, 1.6, 0, 4), level(9000, 1.6, 0, 0, "CastBattleCalm", 0)), "a plain line at tier 0 accepted"
+    assert level_ok(level(0, .2, 2, 2, "CastBattleHot", 2), level(4000, .6, 1, 4), level(8000, 1., 0, 4, "CastBattleCalm", 0)), "cooling down rejected"
+    assert not level_ok(level(0, 1.2, 1, 0), level(4000, 1.6, 0, 4, "CastBattleCalm", 0, closing=1)), "calm in the closing laps accepted"
+    assert level_ok(level(0, 1.2, 1, 0), level(4000, 0., 2, 3, event=1, cue=-1), hot | dict(tick=4600, gap=.2, reason=2)), "a pass rejected"
+    # Stage 3 Q.
+    def grid_ok(row, samples=80000, said_by=((-1320, -1100),), **tables):
+        e = cast(row["tick"], {v: k for k, v in indices.items()}[row["cue"]], car=row.pop("car", 0), samples=samples, slot=row.get("place", 0) - 1, slot2=row.get("place", 0))
+        try:
+            validate_grid(collections.defaultdict(list, voice_cast=[e], voice_grid=[dict(row, end=row["tick"] + samples / 800)], **tables), {v: k for k, v in indices.items()}, said_by)
+        except AssertionError:
+            return False
+        return True
+    dry = dict(tick=-1060, part=1, topic=0, cue=indices["CastGridDry"], until=-732, shown=0, shown_left=0)
+    assert grid_ok(dict(dry)), "a line between the announcements rejected"
+    assert not grid_ok(dict(dry, tick=-1110)), "a line over the announcer accepted"
+    assert not grid_ok(dict(dry), samples=300000), "a line into the second announcement accepted"
+    bio = dict(dry, tick=-450, part=2, topic=3, cue=indices["CastGridBio"], until=-90, shown=1, shown_left=2.5, car=1)
+    assert grid_ok(dict(bio)) and not grid_ok(dict(bio, shown=0)), "a driver off the picture"
+    pair = dict(dry, topic=2, cue=indices["CastGridPair"], place=4, first=4, next=5)
+    picked = [dict(tick=-1060, car=c, kind=2, step=1, position=c) for c in (4, 5)]
+    assert grid_ok(dict(pair), voice_storyline=picked) and not grid_ok(dict(pair), voice_storyline=picked[:1]), "the pair picked out"
     assert not variety_accepted(voice_cast=[scored(0, "CastSpin"), scored(1200, "CastAside")]), "aside after a spin accepted"
     assert laps_to_catch(1.5, 1.8, 6) == 5 and laps_to_catch(.2, 1.0, 5) == -1
     try:
@@ -890,13 +1010,15 @@ def validate(data, mode, indices, *, require_story=False):
     if mode == 1:
         validate_radio(data, indices)
     cast = {(e["tick"], e["car"], e["cue"]) for e in events}
+    graded = {"CastOnAirBattle": BATTLE_CUES, "CastLeadPressure": PRESSURE_CUES}
     story_names = {
         (1, 1): "RadioClosing", (1, 3): "RadioAlongside", (1, 4): "RadioClear",
         (2, 1): "CastClosing", (2, 2): "CastLeadPressure", (2, 3): "CastPackBattle", (2, 4): "CastLeadClear", (2, 6): "CastOnAirBattle",
     }
     for e in data["voice_story"]:
         assert e["car"] > 0 and e["opponent"] > 0 and e["car"] != e["opponent"] and e["gap_m"] >= 0
-        assert (e["tick"], e["car"], indices[story_names[e["mode"], e["beat"]]]) in cast
+        told = story_names[e["mode"], e["beat"]]
+        assert any((e["tick"], e["car"], indices[n]) in cast for n in graded.get(told, (told,)))
     if require_story and mode == 2:
         assert data["voice_story"], "matched live-camera probe had no battlefield analysis"
     heard = {}
@@ -1063,6 +1185,7 @@ def main():
         validate_topics(data, indices)
         print(validate_replays(data, indices))
         print("variety:", validate_variety(data, indices))
+        print("before the race:", validate_grid(data, {v: k for k, v in indices.items()}, announcements(args.broadcast)))
         print("invariants: OK")
         print(broadcast_metrics(data, indices))
         if data["voice_vis"]:

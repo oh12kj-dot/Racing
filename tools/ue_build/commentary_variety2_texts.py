@@ -1,5 +1,6 @@
 """Lines of docs/commentary/design-contract-2.md. Stage 1: the analyst over a replay (cues 161-168).
-Stage 2: where one car gains on the next, and the strategy (cues 169-179); see the notes at each list.
+Stage 2: where one car gains on the next, and the strategy (cues 169-179); stage 3: calm and hot versions of the
+battle lines, and the time before the race (cues 180-189). See the notes at each list.
 
 Each line is (english, japanese), in the analyst's voice. They name no car: a replay shows the cars without the live
 name tags. No personal pronouns, nothing from BANNED, no cause, blame or consequence. The "on" and "out" lines state
@@ -125,4 +126,70 @@ PACE_SAVE = [
     ("Into save mode now.", "セーブモードに入りました。"),
     ("Saving now. The pace mode has come down.", "ここはセーブです。ペースのモードを下げました。"),
     ("Switched to saving for this part of the race.", "レースのこの場面で、セーブに切り替えました。"),
+]
+
+# Stage 3 K (cues 180-183): the battle on screen (the presenter, after the chaser's name) and the pressure on the leader
+# (the analyst). Calm: the gap has opened or the pair has been left alone. Hot: it has come down twice, is under 0.3 s,
+# or the two have just swapped or run side by side, so these must be true from side by side up to about a second.
+BATTLE_CALM = [
+    ("Settled in behind the car in front.", "前の車の後ろに落ち着いています。"),
+    ("Following the car ahead for now.", "今は前の車についていく展開です。"),
+    ("Still in touch with the car in front.", "前の車が見える位置を保っています。"),
+    ("Behind the car ahead, and no move just yet.", "前の車の後ろ、まだ仕掛ける動きはありません。"),
+]
+BATTLE_HOT = [
+    ("This is really hotting up with the car in front!", "前の車との争いが、本当に熱くなってきました！"),
+    ("Here comes the challenge on the car ahead!", "前の車に迫ってきました！"),
+    ("The fight is on with the car in front!", "前の車との勝負です！"),
+    ("It's getting tense behind the car ahead!", "前の車の後ろで、緊張が高まっています！"),
+]
+PRESSURE_CALM = [
+    ("Second is close, but there's no move on just yet.", "2位は近くにいますが、まだ仕掛ける動きはありません。"),
+    ("The leader has a little breathing space, but only a little.", "トップには少し余裕があります。ただし、ほんの少しです。"),
+    ("Second is sitting there, a little way back for now.", "2位は少し後ろの位置で、今はついていくだけです。"),
+]
+PRESSURE_HOT = [
+    ("This is for the lead, and there's nothing in it!", "トップ争いです、差はほとんどありません！"),
+    ("Second is right there! The leader can't relax for a moment!", "2位がすぐそこです！ トップは一瞬も気が抜けません！"),
+    ("Look how close this is at the front!", "先頭のこの近さを見てください！"),
+]
+# More wordings for the existing hot gap line (cue 159); a gap in tenths follows.
+MORE_HOT = {
+    "CastGapDownHot": [("Reeling them in! The gap is just", "引き寄せています！ 差はわずか"),
+                       ("Another chunk out of it! Now it's", "また大きく縮めました！ 差は"),
+                       ("The gap is tumbling! Down to", "差がみるみる縮まる！ 今は")],
+}
+# Stage 3 Q (cues 184-189): over the pictures of the standing grid, before the opening call. Only what the race setup and
+# the grid order say. After GRID_PAIR two grid places follow ("P5." "P6."); GRID_BIO leads into the story of the driver
+# on pole, who is in the picture.
+GRID_DRY = [
+    ("It's a dry track for this one.", "今日のコースは乾いています。"),
+    ("Dry all the way round the circuit today.", "今日はコース全周がドライです。"),
+    ("No rain to worry about. The track is dry.", "雨の心配はありません。路面はドライです。"),
+]
+GRID_WET = [
+    ("It's a wet track for this one.", "今日のコースは濡れています。"),
+    ("Wet all the way round the circuit today.", "今日はコース全周がウェットです。"),
+    ("The track is wet, so expect plenty of spray.", "路面はウェット。水しぶきが多くなりそうです。"),
+]
+GRID_FORMAT5 = [
+    ("No scheduled stops today, so places have to be won on the track.", "今日は予定されたピットストップがありません。順位はコース上で奪うしかありません。"),
+    ("A short one today, with no stops planned.", "今日は短いレース、ピットストップの予定はありません。"),
+]
+GRID_FORMAT8 = [
+    ("Everyone has a stop to make today, so watch the pit lane too.", "今日は全車に1回のピットストップがあります。ピットレーンにも注目です。"),
+    ("One stop each in this race. The timing is up to the teams.", "このレースは1台につき1回のピットストップ。タイミングはチーム次第です。"),
+]
+GRID_PAIR = [
+    ("A pair to watch, next to each other on the grid,", "グリッドで隣り合う、注目の2台は"),
+    ("Keep an eye on these two from the start,", "スタートから目を離せない2台、"),
+    ("Two to follow when they get going,", "走り出したら注目したい2台、"),
+    ("Watch these two on the run to turn one,", "1コーナーまでの加速で注目の2台、"),
+    ("Side by side in the order, and worth watching,", "順位が隣どうし、見ておきたい2台は"),
+]
+GRID_BIO = [
+    ("First, the driver on pole.", "まずはポールポジションのドライバーから。"),
+    ("This is the car on pole.", "こちらがポールポジションの車です。"),
+    ("At the front of the grid.", "グリッドの先頭です。"),
+    ("Starting from the front.", "先頭からのスタートです。"),
 ]

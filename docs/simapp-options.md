@@ -94,6 +94,7 @@
 | `-SimAppNoFactMemory` | スイッチ | RaceAudio.cpp | 実況の事実の記憶（同じ差・同じ2台の休み）を使わない |
 | `-SimAppNoFastRail` | スイッチ | TrackMesh.cpp | 高速区間のガードレールを旧い単純な形で描く |
 | `-SimAppNoGridShow` | スイッチ | RaceSpectatorGameModeGrid.cpp | レース前の約25秒の場面を出さない |
+| `-SimAppNoGridTalk` | スイッチ | RaceAudio.cpp | レース前の映像の間に実況が話さない（場内アナウンスだけになる） |
 | `-SimAppNoGroundVariation` | スイッチ | VenueGround.h | 芝と砂利のむらを消し、元の均一な材質にする |
 | `-SimAppNoGT3Afterfire` | スイッチ | GT3Effects.cpp | GT3 の排気の炎を切る |
 | `-SimAppNoGT3Cockpit` | スイッチ | GT3Cockpit.cpp | GT3 の運転席を作らない |
@@ -104,6 +105,7 @@
 | `-SimAppNoImpactFx` | スイッチ | RaceImpactFx.cpp | 接触の火花・ブレーキの赤熱を全部切る |
 | `-SimAppNoIncidentReplay` | スイッチ | RaceAudio.cpp, RaceSpectatorGameMode.cpp | スピン・接触・コースオフのリプレイと、リプレイの前後のひとことを使わない |
 | `-SimAppNoInstantReplay` | スイッチ | RaceSpectatorGameMode.cpp | 即時リプレイを切る |
+| `-SimAppNoIntensity` | スイッチ | RaceAudio.cpp | 同じ2台の争いを、落ち着いた・普通・熱いの3段階で話し分けるのをやめる |
 | `-SimAppNoLivery` | スイッチ | RaceSpectatorGameMode.cpp | 車体のデザインを貼らない |
 | `-SimAppNoMown` | スイッチ | VenueScene.cpp | 芝の刈り目を出さない |
 | `-SimAppNoPaddockActivity` | スイッチ | VenueFacilities.cpp | パドックの係員と台車を出さない |
