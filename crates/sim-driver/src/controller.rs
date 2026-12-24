@@ -218,6 +218,27 @@ fn longitudinal_demand(mode: LongMode, e: f64) -> (f64, f64) {
 
 /// Live only through the first upshift. A stalled rejoin, pit release or
 /// later first-gear hairpin must not re-arm a grid launch.
+/// A grid engine observation only. Does not arm launch assist, stage the car,
+/// change grip, steering, clutch/gear law, or decide whether to pass.
+struct GridTorqueProbe {
+    curve: Vec<[f64; 2]>,
+    idle: f64,
+    /// Upper bound on free engine RPM rise over one driver step.
+    rpm_step: f64,
+    shaft_step: f64,
+    ground_step: f64,
+    observed: Option<(f64, f64)>,
+}
+
+fn peak_through_rpm(curve: &[[f64; 2]], rpm: f64) -> f64 {
+    let at = sim_vehicle::powertrain::torque_at_rpm(curve, rpm);
+    curve
+        .iter()
+        .filter(|pt| pt[0] <= rpm)
+        .map(|pt| pt[1])
+        .fold(at, f64::max)
+}
+
 struct StandingStart {
     torque_curve: Vec<[f64; 2]>,
     idle_rpm: f64,
@@ -253,6 +274,7 @@ pub struct Controller {
     trail_braking_lead: bool,
     yaw_brake_reserve: bool,
     start: Option<StandingStart>,
+    grid_torque: Option<GridTorqueProbe>,
     // --- 車両定数（`new` で `VehicleParams` から写す）---
     wheelbase: f64,
     max_steer_angle: f64,
@@ -384,7 +406,78 @@ impl Controller {
         });
     }
 
+    pub(crate) fn prepare_observed_grid_torque(&mut self, car: &VehicleParams) {
+        // A previously calibrated grid retains its own powertrain and grip laws.
+        if self.start.is_some() || self.grid_torque.is_some() || car.engine.inertia <= 0.0 {
+            return;
+        }
+        let ratio = self.gear_ratios[0].abs() * self.final_drive;
+        let radii = sim_vehicle::WheelIndex::ALL.map(|i| car.tyre_radius(i));
+        let min_r = radii.into_iter().fold(f64::INFINITY, f64::min);
+        let max_r = radii.into_iter().fold(0.0, f64::max);
+        let j = (car.tyre.wheel_inertia_factor * car.mass.unsprung_kg_per_wheel * min_r * min_r)
+            .max(1e-3);
+        let wheel_step = SIM_DT * (60.0 / std::f64::consts::TAU) * ratio / j;
+        self.grid_torque = Some(GridTorqueProbe {
+            // Each axle's mean spin is driven by its share of total torque.
+            // Its internal differential transfers cancel in this mean; the
+            // most accelerated axle bounds any AWD torque weighting.
+            shaft_step: 0.5 * wheel_step * ratio * self.driveline_eff * self.peak_drive_torque,
+            ground_step: wheel_step * max_r,
+            curve: car.engine.torque_curve.clone(),
+            idle: car.engine.idle_rpm,
+            rpm_step: self.peak_drive_torque / car.engine.inertia
+                * SIM_DT
+                * (60.0 / (2.0 * std::f64::consts::PI)),
+            observed: None,
+        });
+    }
+
+    pub(crate) fn exit_grid_torque(&mut self) {
+        self.grid_torque = None;
+    }
+
     pub(crate) fn observe_grid(&mut self, state: &sim_vehicle::VehicleState) {
+        if let Some(probe) = self.grid_torque.as_mut() {
+            probe.observed = if state.engine_rpm.is_finite()
+                && state.engine_rpm > 0.0
+                && state.wheels.iter().all(|w| {
+                    w.grounded
+                        && w.spin.is_finite()
+                        && w.slip_ratio.is_finite()
+                        && w.force_long.is_finite()
+                }) {
+                let wheel = state
+                    .wheels
+                    .iter()
+                    .map(|w| w.spin.abs())
+                    .fold(0.0, f64::max);
+                let slip = state
+                    .wheels
+                    .iter()
+                    .map(|w| w.slip_ratio.abs())
+                    .fold(0.0, f64::max);
+                let wheel_rpm = wheel
+                    * self.gear_ratios[0].abs()
+                    * self.final_drive
+                    * (60.0 / (2.0 * std::f64::consts::PI));
+                // The tachometer is not a ceiling when the wheels pull the engine up.
+                // Charge a complete driver step of shaft acceleration with no
+                // tyre resistance, plus any observed ground impulse that assists
+                // wheel rotation. A new spin returns to the ordinary peak budget.
+                let u =
+                    (self.prev_throttle + lerp(3.0, 8.0, self.precision) * SIM_DT).clamp(0.0, 1.0);
+                let ground_assist = state
+                    .wheels
+                    .iter()
+                    .map(|w| (-w.force_long).max(0.0))
+                    .fold(0.0, f64::max);
+                let wheel_hi = wheel_rpm + u * probe.shaft_step + ground_assist * probe.ground_step;
+                Some((state.engine_rpm.max(wheel_hi), slip))
+            } else {
+                None
+            };
+        }
         if let Some(tach) = self.start.as_mut().and_then(|s| s.road.as_mut()) {
             tach.rpm = state.engine_rpm;
             tach.spin = state
@@ -405,6 +498,7 @@ impl Controller {
             tyre_save: 0.0,
             yaw_brake_reserve: false,
             start: None,
+            grid_torque: None,
             // Only the five calibrated spectator profiles. Keep prototype and
             // legacy replay inputs on their original steering law.
             trail_braking_lead: matches!(
@@ -1020,19 +1114,34 @@ impl Controller {
     /// endpoint so an RPM increase across a torque hump stays conservative.
     fn drive_torque_bound(&self, speed: f64) -> f64 {
         let Some(start) = &self.start else {
-            return self.peak_drive_torque;
+            let Some(probe) = self.grid_torque.as_ref() else {
+                return self.peak_drive_torque;
+            };
+            let Some((tach, slip)) = probe.observed else {
+                return self.peak_drive_torque;
+            };
+            if self.current_gear != 1 || !speed.is_finite() || slip >= 0.06 {
+                return self.peak_drive_torque;
+            }
+            // Bound both engine and coupled-wheel RPM; retain the normal peak
+            // conservatism as tyres begin to spin or the car leaves low speed.
+            let rpm = tach.max(probe.idle).max(self.est_rpm(1, speed + 1.8)) + probe.rpm_step;
+            if !rpm.is_finite() {
+                return self.peak_drive_torque;
+            }
+            let weight =
+                (1.0 - smoothstep(0.06, 0.20, slip)) * (1.0 - smoothstep(0.62 * 24.0, 24.0, speed));
+            return lerp(
+                self.peak_drive_torque,
+                peak_through_rpm(&probe.curve, rpm),
+                weight,
+            );
         };
         let rpm = self
             .est_rpm(1, speed + start.preview_mps)
             .max(start.idle_rpm);
         let rpm = start.road.map_or(rpm, |tach| rpm.max(tach.rpm));
-        let at_rpm = sim_vehicle::powertrain::torque_at_rpm(&start.torque_curve, rpm);
-        let reachable = start
-            .torque_curve
-            .iter()
-            .filter(|pt| pt[0] <= rpm)
-            .map(|pt| pt[1])
-            .fold(at_rpm, f64::max);
+        let reachable = peak_through_rpm(&start.torque_curve, rpm);
         // Ease back to the normal conservative estimate before a tall
         // first gear can reach racing speed. Formula keeps its own mapping.
         if start.road.is_some() {
@@ -1138,6 +1247,7 @@ impl Controller {
             if self.current_gear < n && cur > UPSHIFT_FRACTION * self.limiter_rpm {
                 self.current_gear += 1;
                 self.start = None;
+                self.grid_torque = None;
                 self.gear_dwell = 0;
             } else if self.current_gear > 1 {
                 let post = self.est_rpm(self.current_gear - 1, speed);
@@ -1395,6 +1505,75 @@ mod traction_cap_tests {
         c.update_gear(55.0);
         assert!(c.start.is_none());
         c.observe_grid(&state);
+        assert_eq!(c.drive_torque_bound(0.0), c.peak_drive_torque);
+    }
+
+    #[test]
+    fn observed_grid_uses_tach_without_arming_clutch_or_grip_aids() {
+        let car = VehicleParams::from_json_str(include_str!(
+            "../../../assets/vehicles/gt_proto_a.spec.json"
+        ))
+        .expect("gt_proto_a loads");
+        let mut c = Controller::new(&DriverModel::balanced(), &car);
+        c.prepare_observed_grid_torque(&car);
+        assert!(c.start.is_none());
+        assert_eq!(c.drive_torque_bound(0.0), c.peak_drive_torque);
+        c.grid_torque.as_mut().unwrap().observed = Some((car.engine.idle_rpm, 0.0));
+        assert!(c.drive_torque_bound(0.0) < c.peak_drive_torque);
+        c.grid_torque.as_mut().unwrap().observed = Some((car.engine.idle_rpm, 0.25));
+        assert_eq!(c.drive_torque_bound(0.0), c.peak_drive_torque);
+        c.grid_torque.as_mut().unwrap().observed = Some((car.engine.limiter_rpm, 0.0));
+        assert_eq!(c.drive_torque_bound(0.0), c.peak_drive_torque);
+        c.update_gear(50.0);
+        assert!(c.grid_torque.is_none());
+    }
+
+    #[test]
+    fn observed_grid_sensors_and_exit_do_not_override_grip_or_rearm() {
+        let car = VehicleParams::from_json_str(include_str!(
+            "../../../assets/vehicles/road_m2.spec.json"
+        ))
+        .unwrap();
+        let mut c = Controller::new(&DriverModel::balanced(), &car);
+        c.prepare_observed_grid_torque(&car);
+        let mut s = sim_vehicle::Vehicle::new(car.clone(), sim_math::Vec3::ZERO, 0.0)
+            .unwrap()
+            .state()
+            .clone();
+        s.engine_rpm = car.engine.idle_rpm;
+        for w in &mut s.wheels {
+            w.grounded = true;
+            w.slip_ratio = 0.0;
+            w.spin = 0.0;
+        }
+        c.observe_grid(&s);
+        let low = c.drive_torque_bound(0.0);
+        assert!(
+            (low - car.engine.torque_curve[0][1]).abs() < c.peak_drive_torque
+                && low < c.peak_drive_torque
+        );
+        let cap = c.traction_throttle_cap(0.0, 0.0, 0.0, 1.0);
+        let expected = c.envelope.driven_axles_long_force(0.0, 0.0, 1.0, 0.0)
+            / (low * c.gear_ratios[0] * c.final_drive * c.driveline_eff / c.tyre_radius);
+        assert!((cap - expected.min(1.0)).abs() < 1e-10);
+        s.wheels[0].spin = 200.0;
+        c.observe_grid(&s);
+        assert_eq!(c.drive_torque_bound(0.0), c.peak_drive_torque);
+        s.wheels[0].spin = 0.0;
+        s.wheels[1].grounded = false;
+        c.observe_grid(&s);
+        assert_eq!(c.drive_torque_bound(0.0), c.peak_drive_torque);
+        s.wheels[1].grounded = true;
+        s.wheels[2].slip_ratio = 0.10;
+        c.observe_grid(&s);
+        assert_eq!(c.drive_torque_bound(0.0), c.peak_drive_torque);
+        s.wheels[2].slip_ratio = 0.0;
+        s.engine_rpm = f64::NAN;
+        c.observe_grid(&s);
+        assert_eq!(c.drive_torque_bound(0.0), c.peak_drive_torque);
+        s.engine_rpm = car.engine.idle_rpm;
+        c.exit_grid_torque();
+        c.observe_grid(&s);
         assert_eq!(c.drive_torque_bound(0.0), c.peak_drive_torque);
     }
 

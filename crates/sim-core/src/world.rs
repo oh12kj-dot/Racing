@@ -1050,6 +1050,16 @@ impl World {
         }
     }
 
+    /// Share the observed powertrain map in mixed standing grids without
+    /// arming dry-only chassis, warm-up, line or tyre calibrations.
+    pub fn prepare_observed_grid_torque(&mut self) {
+        for (entry, driver) in self.vehicles.iter().zip(&mut self.drivers) {
+            if let Some(driver) = driver {
+                driver.prepare_observed_grid_torque(entry.vehicle.params());
+            }
+        }
+    }
+
     /// Read each car's real torque map and arm staging once at spawn.
     pub fn prepare_road_grid(&mut self) {
         for (entry, driver) in self.vehicles.iter_mut().zip(&mut self.drivers) {

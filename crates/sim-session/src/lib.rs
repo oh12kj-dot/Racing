@@ -1510,6 +1510,9 @@ impl RaceSession {
         } else if road_grid {
             world.prepare_road_grid();
         }
+        if road_specs.is_some() && config.real_grid && config.start_lanes {
+            world.prepare_observed_grid_torque();
+        }
         if config.spectator_gt3
             && config.spectator_gt3_expanded
             && config.incident_flags

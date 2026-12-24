@@ -2484,6 +2484,13 @@ impl Driver {
                 }
             }
         }
+        if pit_cmd.is_some()
+            || retire.is_some()
+            || rejoin_cmd.is_some()
+            || intent.mode == crate::DriverMode::Recovering
+        {
+            self.controller.exit_grid_torque();
+        }
         self.controller.observe_grid(obs.state);
         let tracking_bounds = plan
             .offset
@@ -3275,6 +3282,11 @@ impl Driver {
     pub fn traffic_snapshot(&self) -> TrafficSnapshot {
         self.snapshots.snapshot(self.last_sim_tick)
     }
+    /// Attach the mixed-grid car's own tachometer without changing any driving rules.
+    pub fn prepare_observed_grid_torque(&mut self, car: &sim_vehicle::VehicleParams) {
+        self.controller.prepare_observed_grid_torque(car);
+    }
+
     /// Initial setup for the paired standing start on the Formula route.
     pub fn prepare_formula_grid(&mut self, car: &sim_vehicle::VehicleParams) {
         self.centre_grid = true;
