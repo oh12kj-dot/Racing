@@ -1,5 +1,12 @@
 > 監査（2026-12-21）で、git（origin/master = `abd3c6a0`）で確かめられる事実だけを〔監査 2026-12-21 注記〕として各行に追記した（元の記述は残す）。下記の配布・統合コミット（`9a3bfd92`・`f4e954eb`・`3c048e1f`・`c12fe7d2`・`7836f9c9`・`aa45073a`・`57a6010a`）と、ブランチ `fix/broadcast-improvements-d3`・`t3/isolate-spectator-render-load`・`claude/cleanup-20261213`・`claude/app1-g0` はすべて GitHub の master に含まれる。**現在のショートカット先と `dist/RaceSpectator/SOURCE_COMMIT.txt` の値は git からは分からないので KJPC で要確認。** 既知の失敗テストは [TODO.md の「既知の失敗」](TODO.md#既知の失敗テスト) に登録。〔KJPC 確認 2026-12-22: ショートカットは `dist\RaceSpectator\RaceSpectator.exe -SimAppVenueWalls`、確認時の配布版は `950e13a1`（その後 2026-12-23 に別セッションが `d55f487d` へ反映）。詳細は [KJPC-CHECK.md](docs/audit/2026-12-21/KJPC-CHECK.md)〕
 
+## 市販車4台の追加（2026-12-25、ブランチ `road-add4-20261225`、master 未統合・push なし・配布版は変えていない）
+- 1台目の Ferrari 296 GTB が完了。順番は 296 GTB → McLaren 765LT → Lamborghini Revuelto → 1970 Dodge Charger R/T。**次の765LT は KJ の指示があってから始める**。
+- 依頼文は `docs/car-references/add4/ADD4-PROMPT-ROAD.md`。その後の KJ との合意が優先: 正式な採点はしない。写真と並べて差を全部出し、1回でまとめて直す。全テスト・既存車の不変・実機確認は、296 の後と4台の後の2回だけ。
+- 車種番号 13。諸元 `assets/vehicles/road_296gtb.spec.json`、外形 `tools/road_sculpt/f296.py`、内装・ホイール・メーター `RoadAdd4.h`、エンブレム `tools/gen_add4_emblems.py`、出典と残る差 `docs/car-references/measurements/296gtb/`、数値の根拠 `docs/road-class.md`。
+- スタート順の決まり: 遅い方から 24−N 車種が2台、残りが1台（N は車種数）。`crates/sim-session/src/lib.rs` の `ROAD_GRID` と `pit_timing_tests.rs` の表を、`road_clean_pace` の実測で直す。
+- 落とし穴: `FMesh::Skin` は法線を「中心から外へ」で決めるので、ホイールの縁のように正面を向いた面では法線が逆になり、ギザギザに見える。そこは `Patch` を使う。
+
 ## GT3 5車種の実車化（2026-12-25、5車種とも作り直し完了、KJ 了承済み）
 - 契約 `docs/car-references/gt3/measurements/DESIGN-CONTRACT.md`、測定・結果・残る差は `docs/car-references/gt3/measurements/<車種id>/`。
 - 全車: 外形、既存検査9種、mounts、車輪干渉 0/168 は合格。UE のガレージと24台走行（追走視点）で確認し、車体の面のちらつきなし。写真と並べた画像は `target/gt3-final/`（Git 管理外）。

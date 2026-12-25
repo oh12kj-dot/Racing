@@ -1,6 +1,6 @@
 # Dry production-car sprint
 
-The production-car race uses 24 slots, thirteen distinct road-car profiles,
+The production-car race uses 24 slots, fourteen distinct road-car profiles,
 five laps, and no pit calls, stops or visits to the pit lane. Profile IDs follow
 the solver-owned starting grid below. `sim_road_family_for_slot` maps a zero-based
 slot to a zero-based family ID, with `UINT32_MAX` for an invalid slot. Future
@@ -22,13 +22,14 @@ family ID to the renderer; no UI selection is implied by the first release.
 | 10 | Chevrolet Camaro ZL1 1LE Coupe 6MT (MY2024) | 2.811m | 1.625/1.618m* | 305/30ZR19, 325/30ZR19 |
 | 11 | Aston Martin DB11 AMR V12 Coupe | 2.805m | 1.665/1.645m | 255/40ZR20, 295/35ZR20 |
 | 12 | Maserati MC20 Coupe | 2.700m | 1.681/1.649m | 245/35ZR20, 305/30ZR20 |
+| 13 | Ferrari 296 GTB (MY2022-, standard, no Assetto Fiorano) | 2.600m | 1.665/1.632m | 245/35ZR20, 305/35ZR20 |
 
 *Camaro hub track is an estimate, not a measurement of ZL1 1LE offsets.
 
 ### Slowest first, ROAD SPORT only
 
 Run `cargo run --release -p sim-session --example road_clean_pace` to measure
-all thirteen cars individually, not a fictional horsepower ranking. The same
+all fourteen cars individually, not a fictional horsepower ranking. The same
 balanced driver with stochastic errors disabled, seed 3, dry Aoyama Ring with
 venue walls, summer tyres starting at 32 °C and 20 kg of fuel is used for each.
 Discard the opening lap, then average the following three flying laps. The
@@ -43,17 +44,19 @@ example fails if the measured order and the solver roster drift apart.
 | 9–10 | Supra | 118.861 |
 | 11–12 | M2 | 118.233 |
 | 13–14 | 718 | 117.222 |
-| 15 | DB11 AMR | 116.967 |
-| 16–17 | GT-R Premium | 113.867 |
-| 18–19 | MC20 | 113.011 |
-| 20–21 | R8 performance quattro | 112.794 |
-| 22–23 | Camaro ZL1 1LE | 109.322 |
+| 15–16 | DB11 AMR | 116.967 |
+| 17–18 | GT-R Premium | 113.867 |
+| 19–20 | MC20 | 113.011 |
+| 21 | R8 performance quattro | 112.794 |
+| 22 | 296 GTB | 111.956 |
+| 23 | Camaro ZL1 1LE | 109.322 |
 | 24 | Corvette ZR1 ZTK | 104.667 |
 
 These are simulated clear-air reference times, not real-world measurements
 or prescribed race pace. The assignment is fixed before the start and does
 not change power, grip, driver ability or results to enforce a finishing
-order. Each road race shuffles the same seeded driver field independently
+order. With N families the 24-N slowest take two places and the others one.
+Each road race shuffles the same seeded driver field independently
 with a dedicated seat draw: the best qualifiers no longer automatically
 start in the slower front cars. GT3 and AX-26 keep their qualifying order
 and do not consume this map.
@@ -147,6 +150,12 @@ for two complete fixed-seed races or set `ROAD_SEED` for a single reproduction.
   gives 630 PS at 7500 rpm, 730 Nm at 3000–5500 rpm, Cd 0.38, standard steel 380/350 mm discs, and the actual
   8-speed DCT ratio set with 5.174 final drive. An estimated 1540 kg running reference is used before modeled race fuel;
   do not confuse it with the published sub-1500 kg vehicle reference. The factory 0–100 km/h benchmark is below 2.9 s.
+- **296 GTB, F163 V6 hybrid:** Ferrari publishes 830 cv combined, 740 Nm at 6250 rpm for the V6, a 122 kW / 315 Nm electric motor,
+  40.5:59.5 weight distribution, 0–100 km/h in 2.9 s and 0–200 km/h in 7.3 s. Track widths and dry weight are from a
+  [Ferrari dealer page](https://www.ferrarisouthbay.com/new-vehicles/296-gtb); the gear set and 5.56 final drive are from an
+  [unverified third-party table](https://www.motormatchup.com/catalog/Ferrari/296/2025/GTB). The combined torque curve
+  (V6 estimate plus the motor's limit), 1530 kg pre-fuel mass, CG, brake torque, suspension, tyre grip and lift split are estimates.
+  The curve keeps the electric share all race: battery depletion and recharging are not modelled.
 
 Common ROAD summer-tyre thermal and wear curves are retained; the respective road-legal compound grip parameters,
 sizes, loads and powertrains differ. Full car-specific K&C measurements, drag, downforce distribution, effective rolling
@@ -163,6 +172,7 @@ or reaction delay (seconds). These are **vehicle simulation checks**, not target
 | Camaro ZL1 1LE | 4.346 | 4.475 | 11.017 |
 | DB11 AMR | 5.104 | 5.254 | 12.471 |
 | MC20 | 4.362 | 4.487 | 10.304 |
+| 296 GTB | 4.379 | 4.508 | 9.238 |
 
 The Corvette dominates flying laps and speed buildup above 100 km/h; it does not lead this generic
 standing-start fixture. The [GM Corvette performance test](https://news.chevrolet.com/newsroom.detail.html/Pages/news/us/en/2024/dec/1218-zr1.html)
