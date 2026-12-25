@@ -368,7 +368,7 @@ namespace RoadArt
         M.Oval(Pad,{1.61,3.23,1.04},Black,16);
         M.Rod(Pad,C+Z*1.3,.82,Black,9);
         const auto Case=[&](int K,double R,double Depth){
-            const double T=-UE_DOUBLE_PI*K/32.;
+            const double T=-2.*UE_DOUBLE_PI*K/32.;
             const double U=FMesh::Round(FMath::Cos(T),.388),V=FMesh::Round(FMath::Sin(T),.388);
             return C+FVector(Depth+(Rhd?1.66:-1.66)*R*U+.18*R*V,11.74*R*U,(LowRoof?3.19:3.27)*R*V);
         };
