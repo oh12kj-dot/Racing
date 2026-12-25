@@ -21,7 +21,7 @@
 - 配布版に `.pdb` を入れない（−234 MiB）。パッケージの隣の `Symbols/` に残るので、配布中の版のものは消さない（[docs/retention.md](docs/retention.md)）。
 - 調査の報告（案の一覧、見積もり、採らない案）はローカルブランチ `perf-study-20261223` の `docs/perf/2026-12-23/REPORT.md`。残りの案は、急がない M1（VRAM −382 MB、画像は未確認）と、見積もりだけの G1・B1 など。
 
-## 実況と無線の変化（2026-12-24、ブランチ `commentary-variety-2-20261223`、第3段まで実装。デスクトップ版と master は第1段まで＝`fa6c5ea3`）
+## 実況と無線の変化（2026-12-24、ブランチ `commentary-variety-2-20261223`、第3段まで master `f9c80765` とデスクトップ版に反映済み）
 
 - 契約は `docs/commentary/design-contract.md`、記録と計測は `docs/commentary/notes.md`、続きの手順（第1〜4段）は `docs/commentary/REBUILD-PROMPT-COMMENTARY-2.md`。各段が終わったら止まり、KJ の指示で次へ進む。
 - 埋め草は点数で選ぶ、同じ文は5分あける、映っている2台の文は続けて名前を呼ばない、前のレースで聞いた文を避ける。新しい cue 146〜160。スイッチ `-SimAppNoTopicScore` ほか。
@@ -35,7 +35,9 @@
 - 第2段（I・H、cue 169〜179、文36、音声は作成済み、ペースの文を除く）: 2台の比較（コーナー、一番長い直線、ブレーキの奥さ、`-SimAppNoCornerCompare`）と、作戦の説明（ピットの結果、タイヤの新しさ、ペース、`-SimAppNoStrategyTalk`）。計算は `CornerCompare.h`、単体テストは `tools/commentary_tests/test_corner_compare.cpp`。今の音声では実況が第1段と全行一致。計測は、長さの近い仮の音を入れた SimAssets（`target/commentary/placeholder.py`）で行い、言った内容は DLL から取り出した記録と照合する（`target/commentary/dump.py`、`verify.py`、git 管理外）。
 - 第2段の注意: `Pedals.brake` の 0.2 超えを踏み始めにすると、アクセルを踏んだままの一瞬の操作を拾って逆のことを言う。`pace_mode` は調べた8周4本で一度も変わらず、ペースの文は今のところ流れない。
 - 第3段（K・Q、cue 180〜189 と 159 の追加3文、文36、音声は作成済み）: 2台の争いを落ち着いた・普通・熱いで話し分け（`FIntensity`、`-SimAppNoIntensity`）、レース前の映像の間に実況が最大2本話す（`DispatchGridTalk`、`-SimAppNoGridTalk`）。仮の音の5周4本は合格、8周・決定性・自己テストは未実施（`notes.md`）。cue は 190 まで使い、`FHeardMemory::MaxCues` は 192。
-- 第1〜3段の音声は作成済み（3428 本、`C:/AI/tools/chatterbox/bank-3428-mx`、cue 178・179 は作らない）。放送8本の検査は 8/8 だが、5周 seed 1812594824 の話す時間が 0.346 で下限 0.35 を下回る。同じ周に入った2台をオーバーカットと言う誤りは `17f59de8` で修正し、2本で確認した。パッケージは作成済み（`build/release-trunk` の `package_Shipping_f92a7174…`）。次は、0.346 を受け入れるかの KJ の返事を待ち、よければ master 統合とデスクトップ版への反映（push はしない）。第4段は「KJ に聞くこと」の答えを待つ。
+- 第1〜3段の音声は作成済み（3428 本、`C:/AI/tools/chatterbox/bank-3428-mx`、cue 178・179 は作らない）。放送8本の検査は 8/8 だが、5周 seed 1812594824 の話す時間が 0.346 で下限 0.35 を下回る。同じ周に入った2台をオーバーカットと言う誤りは `17f59de8` で修正し、2本で確認した。KJ は 0.346 を受け入れ、2026-12-25 01:41 に master `f9c80765` としてデスクトップ版へ反映した（控えは `dist/RaceSpectator-rollback-e3a462ad-20261225-014128`、push はまだ）。計測は走行ロジックの `e3a462ad` が入る前の走りで行った。
+- 第4段 S（シリーズ、cue 190〜201、`design-contract-2.md` 8節）: KJ が反映を指示（2026-12-25、反映の結果は `docs/commentary/notes.md` の末尾）。開始画面で「Series」を選ぶと、同じ 24 人で5レース、点数を `Saved/Series.txt` に残す（`RaceSpectatorGameModeSeries.cpp`、`SeriesStore.h`）。順位表はレース前の映像の間と全車ゴール後だけ。音声は 3500 本（`C:/AI/tools/chatterbox/bank-3500-mx`）で、パッケージ時に `RACE_SPEECH_ASSETS` に指定する。
+- 第4段の残り: 8周 seed 2 が一致 0.896（シリーズなしでも 0.891）と無音 26.2 s で基準に届かない（KJ が受け入れ済み）。グリッドが毎回車番順なので #1 が勝ちやすい。車番は前から #1 のまま（KJ の決定）、並びを変えるかは未定。「このままなら首位」は計測したレースでは一度も流れていない。日本語の声（T）は Kokoro の試作が不採用。実際の人の録音を手本にした新しい試作に KJ が了承するまで、台本も音声も作らない。
 
 ## 市販車13台の外装（2026-12-25 見直し、ブランチ `art/road-cayman-r8-gtr`、`aae7a270` でデスクトップ版へ反映済み、push はしていない）
 
@@ -70,10 +72,11 @@
 - **性能は不合格のまま反映**（KJ: 性能改善は別セッションでまとめて行う）。合格基準は改修を全部切った状態から GPU・game の p95 増加が各 0.5 ms 以内。修正前の実測（1080p、各1回）: GPU +2.36 ms、game +4.20 ms、p50 fps 約 53→49。
 - 入れた対策: 観客の姿勢を 20 Hz の格子で更新（`bce27e1f`、`-SimAppNoCrowdThrottle`）、スタンド・テラス・土手の観客を 60 m 区画に分けて映る時だけ更新（`b0f7cfa0`、`-SimAppNoCrowdSplit`）。分割あり・なしの画像は一致。分割の効果（2026-12-23 測定、各2回）: game p95 約 −2.4 ms。
 - 性能の引き継ぎ: game の原因は観客の姿勢計算（`-SimAppFreezeCrowd` で p50 11.1→7.8 ms、エディタ版）。GPU は未解明（影・VSM・観客のレイトレーシングは否定。固定場面の土手の差は約 0.6 ms、梱包版の通し走行は +1.7 ms）。20 Hz 更新だけでは p95 は下がらない見込み。同じ PC で別のアプリが動くと測定は無効になる。測定 CSV と待機つき測定スクリプトは作業ツリー `tilapia` の `target/venue/perf*/`（git 管理外）。
-- 場内アナウンスの不具合（5周でスタート・残り周回・ファイナルラップが出ない）は、下の「その2」で直した（2026-12-24 に配布版へ反映済み）。スポンサー名は KJ の確認待ち。
+- 場内アナウンスの不具合（5周でスタート・残り周回・ファイナルラップが出ない）は、下の「その2」で直した（2026-12-24 に配布版へ反映済み）。スポンサー名は KJ が了承済み（2026-12-25）。
 - ビルド条件: 音声バンクは `build/venue-pa`（`render_venue_pa.py` で生成、git 管理外）。`build/release-trunk/build/venue-pa` にも置いた。無いと旧 2 文の PA になる。
 - **その2（ブランチ `venue-liveliness-3-20261223`、契約 [docs/venue/design-contract-2.md](docs/venue/design-contract-2.md)、KJ 承認済み）**: 全3段を実装・確認済み（木の揺れ、雲、地面のむら、奥の林と建物、順位の画面4基、場内アナウンス、レース前25秒）。結果は [docs/venue/notes.md](docs/venue/notes.md) の「その2」。性能は項目ごとに上限 0.5 ms 内だが、測定のぶれ（GPU 約1 ms）より小さい差での判定。**2026-12-24 に KJ の了承を得て master と配布版（`2497b5d9`）へ反映済み。push なし。**
 - **場内アナウンスの音量（2026-12-24、ブランチ `venue-pa-loudness-20261224`）**: 小さすぎて聞こえなかったので、KJ の決定で大きくし、鳴っている間は周りの音を下げた（`-SimAppNoVenuePALift` で元の音量）。結果は notes.md の末尾。2026-12-24 17:37 に KJ の指示で、軽量化・実況と一緒に master と配布版（`fa6c5ea3`）へ反映し、配布版の録音で音量を確認済み。GitHub へも push 済み（`fa6c5ea3`）。**リプレイがアナウンスを途中で切る件**はブランチ `venue-pa-replay-20261224` で修正し（検査の 5 レースで 4 回 → 0 回、配布版の 3 レースで 0 回、`-SimAppNoReplayHoldPA` で元の動き）、KJ の指示で master・配布版（`09292819`）・GitHub へ反映済み。直前の版は `dist/RaceSpectator-rollback-fa6c5ea3-20261224-222528`。
+- **場内アナウンスの音量のやり直し（2026-12-25、ブランチ `venue-pa-speakers-20261225`）**: KJ「かすかにしか聞こえない」を受け、実況の音量設定に合わせた大きさと、スピーカー 4 か所・余韻にした。KJ が録音を聞いて了承し、2026-12-25 09:32 に master と配布版（`293cbedd`）へ反映済み。GitHub へは未 push。配布版の録音でも同じ大きさを確認。直前の版は `dist/RaceSpectator-rollback-8e10f5e0-20261225-093048`。架空スポンサー 10 社の名前は KJ が了承（2026-12-25）。
 - 次: KJ の判断待ち — (1) 実況ありだと画面の速さでアナウンスの時刻が最大 3.1 秒ずれる件を受け入れるか、(2) 新しい音量の聞き比べ、(3) スポンサー名。master への統合は実況（PR #76）のセッションが担当。配布用パッケージは車体素材の新しい `build/release-trunk` で作る。
 
 ## 市販車の電子速度リミッター追加（2026-12-20、ブランチ `oh12kj-dot/audit-production-car-specs`）

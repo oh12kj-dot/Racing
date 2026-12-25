@@ -37,7 +37,8 @@ def read(path, end):
                                          "voice_topic_score", "voice_predict", "voice_storyline", "voice_project",
                                          "voice_strategy", "voice_corner_compare", "voice_driver_of_day", "voice_heard_saved", "voice_silence",
                                          # docs/commentary/design-contract-2.md
-                                         "voice_intensity", "voice_grid", "voice_grid_cut"}:
+                                         "voice_intensity", "voice_grid", "voice_grid_cut",
+                                         "voice_series", "voice_series_state", "voice_series_past", "voice_series_pair", "voice_series_order"}:
             continue
         event = {k: float(v) if "." in v else int(v) for k, v in FIELDS.findall(line)}
         if token[0] == "voice_cast" and event.get("replay", 0):
@@ -173,7 +174,8 @@ NAMED_CUES = ("LeadChange", "CastPitEntry", "CastPass", "CastLeadPressure", "Cas
               # docs/commentary/design-contract-2.md
               "CastCornerGain", "CastCornerLose", "CastStraightBehind", "CastStraightAhead", "CastBrakeLater",
               "CastUndercut", "CastOvercut", "CastPitSame", "CastFresherTyres", "CastPacePush", "CastPaceSave",
-              "CastBattleCalm", "CastBattleHot", "CastPressureCalm", "CastPressureHot")
+              "CastBattleCalm", "CastBattleHot", "CastPressureCalm", "CastPressureHot",
+              "CastSeriesRivals", "CastSeriesTraded", "CastSeriesProvisional")
 # The battle on screen and the pressure on the leader, by how excited the talk is (0 calm, 1 plain, 2 hot).
 BATTLE_CUES = ("CastBattleCalm", "CastOnAirBattle", "CastBattleHot")
 PRESSURE_CUES = ("CastPressureCalm", "CastLeadPressure", "CastPressureHot")
@@ -651,7 +653,8 @@ def validate_intensity(data, events, name):
                 tier_reasons=dict(sorted(collections.Counter(int(r["reason"]) for r in rows).items())))
 
 
-GRID_TOPICS = {0: ("CastGridDry", "CastGridWet"), 1: ("CastGridFormat5", "CastGridFormat8"), 2: ("CastGridPair",), 3: ("CastGridBio",)}
+GRID_TOPICS = {0: ("CastGridDry", "CastGridWet"), 1: ("CastGridFormat5", "CastGridFormat8"), 2: ("CastGridPair",), 3: ("CastGridBio",),
+               4: ("CastSeriesOpen", "CastSeriesFinale", "CastSeriesPole", "CastSeriesGrid", "CastSeriesTight")}
 
 
 def validate_grid(data, name, announcer):
@@ -671,6 +674,67 @@ def validate_grid(data, name, announcer):
             setups = {s["car"]: s["position"] for s in data["voice_storyline"] if s["step"] == 1 and s["kind"] == 2}
             assert setups == {r["first"]: r["place"], r["next"]: r["place"] + 1} and e["slot"] == r["place"] - 1 and e["slot2"] == r["place"], ("the wrong pair", r, setups)
     return dict(before_the_race=[name[e["cue"]] for e in events], cut=len(cut))
+
+
+SERIES_POINTS = (25, 18, 15, 12, 10, 8, 6, 4, 2, 1)
+
+
+def series_table(races):
+    """races: per race {car: (position, retired)}. The cars in championship order and their points."""
+    points, wins = collections.Counter(), collections.Counter()
+    for race in races:
+        for car, (position, out) in race.items():
+            points[car] += SERIES_POINTS[position - 1] if not out and 1 <= position <= 10 else 0
+            wins[car] += position == 1 and not out
+    return sorted(range(1, 25), key=lambda c: (-points[c], -wins[c], c)), points
+
+
+def validate_series(data, name):
+    """Stage 4 S: every series line, worked out again from the saved results and the order at its moment."""
+    said = [e for e in data["voice_cast"] if name[e["cue"]].startswith("CastSeries")]
+    rows = data["voice_series"]
+    assert [(e["tick"], e["cue"]) for e in said] == [(r["tick"], r["cue"]) for r in rows], ("series line without its trace", said, rows)
+    if not data["voice_series_state"]:
+        assert not rows, ("series talk without a series", rows)
+        return {}
+    state = data["voice_series_state"][0]
+    done, length = state["races"], state["length"]
+    past = [{} for _ in range(done)]
+    for p in data["voice_series_past"]:
+        past[p["race"] - 1][p["car"]] = (p["position"], p["dnf"])
+    pairs = {frozenset((p["a"], p["b"])): p for p in data["voice_series_pair"]}
+    table, points = series_table(past)
+    winner = next((e["car"] for e in data["voice_cast"] if name[e["cue"]] == "CastWinner"), 0)
+    met = []
+    for e, r in zip(said, rows):
+        cue = name[r["cue"]]
+        order = {o["car"]: (o["position"], o["dnf"]) for o in data["voice_series_order"] if o["tick"] == r["tick"]}
+        after = series_table(past + [order])[0][0] if order else 0
+        if cue == "CastSeriesOpen":
+            ok = done == 0
+        elif cue == "CastSeriesFinale":
+            ok = done == length - 1
+        elif cue in ("CastSeriesPole", "CastSeriesGrid"):
+            place = order[table[0]][0]
+            ok = done > 0 and r["car"] == table[0] and ((cue == "CastSeriesPole") == (place == 1)) and (place == 1 or e["slot"] == place - 1)
+        elif cue == "CastSeriesTight":
+            ok = done > 0 and points[table[0]] - points[table[1]] < 25
+        elif cue in ("CastSeriesRivals", "CastSeriesTraded"):
+            pair = frozenset((r["car"], r["car2"]))
+            p = pairs.get(pair, dict(contacts=0, passes_ab=0, passes_ba=0))
+            ok = pair not in met and pair == {e["air_car"], e["air_car2"]} and (
+                p["contacts"] > 0 if cue == "CastSeriesRivals" else p["contacts"] == 0 and p["passes_ab"] > 0 and p["passes_ba"] > 0)
+            met.append(pair)
+        elif cue == "CastSeriesProvisional":
+            ok = done > 0 and after == r["car"] == e["car"] != table[0]
+        elif cue == "CastSeriesChampion":
+            ok = done == length - 1 and after == r["car"]
+        else:
+            want = "CastSeriesWinLead" if after == winner else "CastSeriesSameLead" if done and after == table[0] else "CastSeriesNewLead"
+            ok = done < length - 1 and order[winner] == (1, 0) and cue == want and after == r["car"]
+        assert ok, ("series line disagrees with the results", cue, r, table[:3], after)
+    assert len(met) <= 2 and sum(name[r["cue"]] == "CastSeriesProvisional" for r in rows) <= 1, ("too much series talk", rows)
+    return dict(races_before=done, said=[name[r["cue"]] for r in rows])
 
 
 def announcements(path):
@@ -987,6 +1051,27 @@ def self_test(indices):
     pair = dict(dry, topic=2, cue=indices["CastGridPair"], place=4, first=4, next=5)
     picked = [dict(tick=-1060, car=c, kind=2, step=1, position=c) for c in (4, 5)]
     assert grid_ok(dict(pair), voice_storyline=picked) and not grid_ok(dict(pair), voice_storyline=picked[:1]), "the pair picked out"
+    # Stage 4 S: car 2 won the only race before car 1; now 1 wins and 2 retires.
+    def series_ok(cue, car, races=1, car2=0, order=None, pair=None, slot=0):
+        names = {v: k for k, v in indices.items()}
+        line = dict(cast(500, cue, car=car, slot=slot), air_car=car, air_car2=car2)
+        results = [dict(race=n + 1, car=c, position={1: 2, 2: 1}.get(c, c), dnf=0) for n in range(races) for c in range(1, 25)]
+        now = [dict(tick=500, car=c, position=(order or {}).get(c, c), dnf=0) for c in range(1, 25)]
+        try:
+            validate_series(collections.defaultdict(list, voice_cast=[cast(400, "CastWinner", car=1), line], voice_series_past=results, voice_series_order=now,
+                                                    voice_series_state=[dict(races=races, length=5)], voice_series_pair=[pair] if pair else [],
+                                                    voice_series=[dict(tick=500, cue=indices[cue], car=car, car2=car2)]), names)
+        except AssertionError:
+            return False
+        return True
+    assert series_ok("CastSeriesWinLead", 1) and not series_ok("CastSeriesNewLead", 1) and not series_ok("CastSeriesSameLead", 2), "the lead after the race"
+    assert series_ok("CastSeriesOpen", 0, races=0) and not series_ok("CastSeriesOpen", 0) and not series_ok("CastSeriesFinale", 0), "the round"
+    assert series_ok("CastSeriesGrid", 2, slot=1) and not series_ok("CastSeriesPole", 2) and not series_ok("CastSeriesGrid", 2, slot=2), "the leader's grid place"
+    assert series_ok("CastSeriesProvisional", 1) and not series_ok("CastSeriesProvisional", 2), "the lead as they run"
+    assert series_ok("CastSeriesChampion", 2, races=4) and not series_ok("CastSeriesChampion", 1, races=4), "the champion"
+    touched, traded = dict(a=3, b=4, passes_ab=1, passes_ba=0, contacts=1), dict(a=3, b=4, passes_ab=1, passes_ba=1, contacts=0)
+    assert series_ok("CastSeriesRivals", 4, car2=3, pair=touched) and not series_ok("CastSeriesRivals", 4, car2=3, pair=traded), "rivals"
+    assert series_ok("CastSeriesTraded", 4, car2=3, pair=traded) and not series_ok("CastSeriesTraded", 4, car2=3, pair=dict(traded, passes_ba=0)), "traded places"
     assert not variety_accepted(voice_cast=[scored(0, "CastSpin"), scored(1200, "CastAside")]), "aside after a spin accepted"
     assert laps_to_catch(1.5, 1.8, 6) == 5 and laps_to_catch(.2, 1.0, 5) == -1
     try:
@@ -1187,6 +1272,7 @@ def main():
         validate_topics(data, indices)
         print(validate_replays(data, indices))
         print("variety:", validate_variety(data, indices))
+        print("series:", validate_series(data, {v: k for k, v in indices.items()}))
         print("before the race:", validate_grid(data, {v: k for k, v in indices.items()}, announcements(args.broadcast)))
         print("invariants: OK")
         print(broadcast_metrics(data, indices))
