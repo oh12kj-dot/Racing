@@ -3,7 +3,7 @@ order_spectrum_bands,cabin,3 of 6 requested bands have windows,,pending,cabin.ba
 order_spectrum_bands,exterior,1 of 6 requested bands has windows within 60 m,,pending,exterior.bands.csv and no qualified reference
 recorded_rpm_pitch,cabin,1766 of 1788 windows within 1 percent,,baseline_fail,cabin.orders.csv
 recorded_rpm_pitch,exterior,142 of 142 windows within 1 percent,,baseline_pass,exterior.orders.csv
-doppler_pass_ratio,exterior,"-0.086/+0.166/+0.161 percent",,baseline_pass,notes.md
+doppler_pass_ratio,exterior,"-0.091/+0.164/+0.151 percent",,baseline_pass,exterior.passes.csv
 true_peak,cabin,-0.57 dBTP,,baseline_fail,cabin.dynamics.txt
 true_peak,exterior,-1.24 dBTP,,baseline_pass,exterior.dynamics.txt
 full_scale_pcm_samples,cabin,0,,baseline_pass,cabin.dynamics.txt
