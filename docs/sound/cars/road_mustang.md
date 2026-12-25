@@ -45,4 +45,6 @@ LMR の純正車の通過録音は YouTube 埋め込み。車内の候補は Mus
 
 個人・第三者を対象に追加調査。Daily Motor 撮影の6速MT・車内バイノーラル候補は [昼](https://www.youtube.com/watch?v=fEwJcOBesMA) と [夜](https://www.youtube.com/watch?v=H09A6zhUy3Y) の2本。昼の動画は通常の再生ページでコックピット映像を確認した。両方の録音元が共通で車両の独立性は未確認。CORSA の純正比較は同じ動画に社外排気も含む。Pixabay の検索では GT500 等が該当した。Zenodo のガソリン車データは CC BY 4.0 の WAV だが、公開プレビューの137件は車種名のない録音番号のみで、純正 S650 GT を特定できなかった。KJ の追記に従い公開動画を参考にし、提供元への問い合わせは行わない。
 
+Mustang7G は動画ファイルを直接取得できる投稿も確認した。Interstellar の [純正可変排気の比較](https://www.mustang7g.com/forums/threads/steeda-h-pipe-installed-on-2024-mustang-gt-before-after-sound-clips.160396/) から、純正時の車外録音（7.71秒）を保存した。GT Premium 10速AT の停車中の撮影であり、変速や通過の較正から除外する。[ブレーキペダルの異音の投稿](https://www.mustang7g.com/forums/threads/squeaky-brake-pedals-is-this-normal.160051/) は6速MTの Fastback だが、動画はペダル機構の近接撮影。通常の車内音の較正には採用しない。どちらも使用条件が不明のため、ローカルでの候補確認に用途を限る。
+
 適格音源を2本以上確保してから較正を再開する。最低限、純正 S650 GT の車内・外それぞれで、加速・アクセルオフ・変速が識別できるものを優先する。後から KJ 提供ファイルを使う場合は `target/sound/refs/inbox/` に置き、出典・使用条件・録音位置と、分かる範囲で変速機・排気モードを記録する。
