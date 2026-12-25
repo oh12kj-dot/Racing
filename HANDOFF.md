@@ -57,7 +57,7 @@
 - `origin/master` の `b661df4b` を基準に [Design Contract](docs/sound/DESIGN-CONTRACT.md) と [車両追加手順](docs/sound/ADD-A-CAR.md) を作成した。ADD4 は基準に含まれず、Road Sport は13台。Mustang GT の資料と参考録音の候補は [車別ノート](docs/sound/cars/road_mustang.md) に記録した。
 - KJ の追記に従い公開動画と個人・第三者の録音も対象にした。Ford の B-roll のクーペとコンバーチブルから車外の通過波形を確保した。負荷・変速比の照合に必要な情報が不足している。Daily Motor の6速MT車内候補は公開ページで確認し、波形は未取得。Mustang7G の直接配布は停止中のエンジンまたはペダル近接。較正の適格録音は車内0・外0。出典と用途は [sources.csv](docs/sound/cars/road_mustang/sources.csv) を参照。提供元への問い合わせは行っていない。
 - キャプチャ時専用の10 msテレメトリー、3ステム、Generate 時間と解析を追加した。独立レビューを実施し、Development の短い検証でステムの有無による主 WAV の一致を確認した。Mustang の車内90秒、固定カメラでの車外3周を測定した。車内ピークは −0.57 dBTP で基準を超え、音程が記録 RPM の ±1% を外れる区間があった。外のドップラーは3回とも基準内。[基準記録](docs/sound/baseline.md) と [Mustang GT の測定ノート](docs/sound/cars/road_mustang/notes.md) を参照。
-- 次は残りの車種の基準と Shipping・干渉のない状態での24台性能を検証し、比較に使える実車波形の回転数・変速比・負荷を照合する。Mustang の設定調整・変更後の digest・KJ の試聴は未実施。数値に基づいて調整できる状態になってから Mustang GT 1台を仕上げ、その報告で区切る。
+- Shipping のパッケージ検証と短い操作試験が完了した。M キー、一時停止とシーク、4倍速による無音を PCM で確認した。次は残りの車種の基準と干渉のない状態での24台性能を検証し、比較に使える実車波形の回転数・変速比・負荷を照合する。Mustang の設定調整・変更後の digest・KJ の試聴は未実施。数値に基づいて調整できる状態になってから Mustang GT 1台を仕上げ、その報告で区切る。
 
 ## コースを賑やかにする改修と観客の土手（2026-12-23、ブランチ `venue-liveliness-2-20261221`、KJ の指示で配布版へ反映）
 - 内容: 観客の土手（#68、[docs/spectator-banks.md](docs/spectator-banks.md)）と #75（架空スポンサー 10 社、壁際の立ち見・テラス、駐車場・テント、旗、ランオフの走行跡、場内アナウンス）。記録・スイッチは [docs/venue/notes.md](docs/venue/notes.md)。描画と音だけ。
