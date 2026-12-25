@@ -21,6 +21,7 @@
 #include "GT3Effects.h"
 #include "RaceWetVisuals.h"
 #include "RaceDust.h"
+#include "CourseHeatShimmer.h"
 #include "RaceYellowFlags.h"
 #include "RaceImpactFx.h"
 #include "RaceBattlePip.h"
@@ -124,6 +125,7 @@ private:
 	// Tyre marks of the classes without GT3Effects (Formula, Road Sport).
 	FRaceSurfaceEffects ClassMarks;
 	FRaceDust RaceDust;
+	FCourseHeatShimmer HeatShimmer;
 	FRaceYellowFlags YellowFlags; // immersion idea 8: local yellow, display only
 	FRaceImpactFx ImpactFx; // immersion idea 12: brake glow, sparks, debris, display only
 	FGT3Cockpit GT3Cockpit;

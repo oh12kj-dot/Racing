@@ -42,6 +42,7 @@ namespace
         TArray<FVector2D> UV;
         TArray<FVector2D> Sway;   // foliage only: metres above the root, phase of the plant (VenueMotion.h)
         double RootZ=0.0, Phase=0.0;
+        FLinearColor Tint=FLinearColor::White;  // foliage only: the plant's own colour (RootPlant)
         TArray<int32> Tri;
         void CrownFace(FVector A,FVector B,FVector C,FVector NA,FVector NB,FVector NC)
         {

@@ -122,6 +122,8 @@ namespace RaceClearSky
                 {
                     Sun->SetUseTemperature(false);
                     Sun->SetLightColor(FLinearColor(1.05f, 1.f, 1.f));
+                    // Thin fair-weather cloud: the ground under it dims, it does not go dark.
+                    Sun->CloudShadowStrength = .72f; Sun->MarkRenderStateDirty();
                 }
         UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP course_vfx day_light=%d"), bDay ? 1 : 0);
 
@@ -172,7 +174,14 @@ namespace RaceClearSky
                 Fog->SetDirectionalInscatteringStartDistance(8000.f);
                 Fog->SetDirectionalInscatteringColor(FLinearColor(.55f, .42f, .27f));
                 Fog->SetSkyAtmosphereAmbientContributionColorScale(FLinearColor(.86f, .94f, 1.08f));
+                // Distant hills in the photographs are paler than the near ground, not a dark blue cut-out.
+                if (bDay && CourseLook::Haze())
+                {
+                    Fog->SetSkyAtmosphereAmbientContributionColorScale(FLinearColor(1.62f, 1.72f, 1.98f));
+                    Fog->SetFogMaxOpacity(.72f);
+                }
             }
+        UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP course_vfx haze=%d"), bDay && CourseLook::Haze() ? 1 : 0);
         for (TActorIterator<AVolumetricCloud> It(World); It; ++It)
             if (auto* Cloud = It->FindComponentByClass<UVolumetricCloudComponent>())
                 if (auto* Parent = Cloud->GetMaterial())
@@ -186,7 +195,7 @@ namespace RaceClearSky
                     if (Material)
                     {
                         Material->SetScalarParameterValue(TEXT("Cloud_GlobalCoverage"), -.22f);
-                        Material->SetScalarParameterValue(TEXT("Cloud_GlobalDensity"), .008f);
+                        Material->SetScalarParameterValue(TEXT("Cloud_GlobalDensity"), bDay ? .011f : .008f);
                     }
                 }
     }

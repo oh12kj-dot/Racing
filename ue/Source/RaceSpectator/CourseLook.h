@@ -26,6 +26,9 @@ namespace CourseLook
     inline bool GroundTone() { static const bool b=!Off(TEXT("SimAppLegacyGroundTone")); return b; }
     inline bool ClassTyreMarks() { static const bool b=!Off(TEXT("SimAppNoClassTyreMarks")); return b; }
 
+    inline bool Haze() { static const bool b=!Off(TEXT("SimAppLegacyHaze")); return b; }
+    inline bool CanopyTone() { static const bool b=!Off(TEXT("SimAppLegacyCanopyTone")); return b; }
+    inline bool HeatShimmer() { static const bool b=!Off(TEXT("SimAppNoHeatShimmer")); return b; }
 
     // Rain on windscreens: road cars as well as GT3, and seen from outside as well as from the seat.
     inline bool WetGlass() { static const bool b=!Off(TEXT("SimAppLegacyWetGlass")); return b; }

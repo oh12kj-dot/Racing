@@ -80,12 +80,13 @@ return float4(Value,Tone,Gradient);
   tone=exp(u.MaterialExpressionVectorParameter,-640,45)
   tone.set_editor_property("parameter_name","BaseColor")
   tone.set_editor_property("default_value",u.LinearColor(.044,.081,.026,1.))
-  col=custom(u.CustomMaterialOutputType.CMOT_FLOAT3,-110,-10,("Tint","Micro"),'''
+  col=custom(u.CustomMaterialOutputType.CMOT_FLOAT3,-110,-10,("Tint","Micro","Plant"),'''
 float3 LeafTone=1.+Micro.y*float3(.29,.10,-.19);
-return Tint.rgb*Micro.x*LeafTone;
+return Tint.rgb*Plant.rgb*Micro.x*LeafTone;
 ''')
   link(tone,col,"Tint")
   link(variation,col,"Micro")
+  link(exp(u.MaterialExpressionVertexColor,-640,120),col,"Plant")  # one colour per plant; white where a mesh has none
   assert lib.connect_material_property(col,"",u.MaterialProperty.MP_BASE_COLOR)
   normal=custom(u.CustomMaterialOutputType.CMOT_FLOAT3,-100,205,("Micro",),'''
 return normalize(float3(Micro.z,Micro.w,1.));

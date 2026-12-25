@@ -2053,6 +2053,7 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 	{
 		return; // Fail() already called
 	}
+	if (bUseDirector) { HeatShimmer.Bind(GetWorld(), Track, bRaceRain); }
 
     TArray<int32> SoundStyles;
     for(int32 C=0;C<SimMaxCars;++C)
@@ -2575,6 +2576,8 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
         const FVector Eye = PictureView->GetActorLocation();
         if (!bFormulaRace && !bRoadRace) GT3Effects.UpdateHeat(*Recording, PictureFrame, MotionSeconds, CarTransforms, Eye);
         RaceDust.Update(*Recording, PictureFrame, Track, Eye);
+        HeatShimmer.Update(MotionSeconds, CamFocal, bCockpit || bInspect || bFreeCam
+            || (VenueOverview.IsEmpty() && bHasAppliedShot && (AppliedShot.Kind == ECamKind::Onboard || AppliedShot.Kind == ECamKind::Chase)));
         if (bRaceRain && RainStreaks.IsValid())
         {
             const int32 Cabin = bCockpit && !bInspect && VenueOverview.IsEmpty() ? LastCabinCameraCar : INDEX_NONE;

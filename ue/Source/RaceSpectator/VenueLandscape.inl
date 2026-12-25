@@ -28,10 +28,25 @@ void HoldPlantShadows(UPrimitiveComponent* Component)
     if (SwayCanopy()) { Component->ShadowCacheInvalidationBehavior=EShadowCacheInvalidationBehavior::Static; }
 }
 
+constexpr double CanopyRange=2.8;
+
 // Foliage added next belongs to a plant rooted here: it sways by its height above the root.
 void RootPlant(FMesh* M,const FVector& Base,uint32 Key)
 {
     for (int32 I=0; I<PlantMaterialCount; ++I) { M[I].RootZ=Base.Z; M[I].Phase=2.0*UE_PI*Unit(Key+617u); }
+    if (!CourseLook::CanopyTone()) { return; }
+    // Every plant its own brightness and hue. Vertex colours stop at 1, so the palette carries CanopyRange.
+    const double Light=.72+.62*Unit(Key+1709u), Hue=Unit(Key+2203u)-.5, Turning=Unit(Key+2711u);
+    FLinearColor Leaf(float(1.+.34*Hue),1.f,float(1.-.30*Hue));
+    FLinearColor Needle(float(1.+.14*Hue),1.f,float(1.-.16*Hue));
+    // Mid-autumn: some broadleaf trees have begun to turn, a few already have.
+    if (Turning>.70) { Leaf=FMath::Lerp(Leaf,FLinearColor(1.85f,.90f,.52f),float(FMath::Min(1.,(Turning-.70)/.24))); }
+    for (int32 I=0; I<PlantMaterialCount; ++I)
+    {
+        const bool bNeedle=I==PineDark || I==PineLight;
+        const FLinearColor C=(bNeedle ? Needle : Leaf)*float(Light/CanopyRange);
+        M[I].Tint=FLinearColor(FMath::Min(C.R,1.f),FMath::Min(C.G,1.f),FMath::Min(C.B,1.f),1.f);
+    }
 }
 
 void PlantStem(FMesh& M,const FVector& Base,const FVector& Upper,double Radius,double TipRadius)
@@ -76,6 +91,7 @@ void PlantLobe(FMesh& M,const FVector& Center,const FVector& Radii,double Spin,u
             // flattened to one line. All solid wood/stone remain a separate pass.
             M.UV.Add(FVector2D(Vert.X+.51*Vert.Z,Vert.Y+.37*Vert.Z)*.01+
                 FVector2D(Unit(Key+131u),Unit(Key+237u))*.65);
+            M.Color.Add(M.Tint);
             M.Sway.Add(FVector2D(FMath::Max(0.0,Vert.Z-M.RootZ)*.01,M.Phase));
         }
     const auto Face=[&](int32 A,int32 B,int32 C){
@@ -216,11 +232,11 @@ void AddPlantMeshes(UProceduralMeshComponent* Component,UMaterialInterface* Mast
         const bool bFoliage=I!=Timber && I!=Stone;
         if(bFoliage && Sway)
             Component->CreateMeshSection_LinearColor(Section,M[I].V,M[I].Tri,M[I].Normal,M[I].UV,M[I].Sway,
-                TArray<FVector2D>(),TArray<FVector2D>(),TArray<FLinearColor>(),TArray<FProcMeshTangent>(),false);
+                TArray<FVector2D>(),TArray<FVector2D>(),M[I].Color,TArray<FProcMeshTangent>(),false);
         else
-            Component->CreateMeshSection_LinearColor(Section,M[I].V,M[I].Tri,M[I].Normal,M[I].UV,{}, {},false);
+            Component->CreateMeshSection_LinearColor(Section,M[I].V,M[I].Tri,M[I].Normal,M[I].UV,bFoliage ? M[I].Color : TArray<FLinearColor>(),{},false);
         auto* Surface=UMaterialInstanceDynamic::Create(bFoliage && Leaves?Leaves:Master,Component);
-        Surface->SetVectorParameterValue(TEXT("BaseColor"),Palette[I]);
+        Surface->SetVectorParameterValue(TEXT("BaseColor"),bFoliage && CourseLook::CanopyTone() ? Palette[I]*float(CanopyRange*(I==PineDark || I==PineLight ? 1.05 : .66)) : Palette[I]);
         Surface->SetScalarParameterValue(TEXT("Roughness"),.97f);
         Surface->SetScalarParameterValue(TEXT("Metallic"),0.f);
         Component->SetMaterial(Section,Surface);

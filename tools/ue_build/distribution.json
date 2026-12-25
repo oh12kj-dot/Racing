@@ -114,6 +114,9 @@
     "build_gt3_afterfire.py": [
       "Afterfire/M_GT3Afterfire"
     ],
+    "build_course_heat_shimmer.py": [
+      "Materials/M_CourseHeatShimmer"
+    ],
     "build_aoyama_canopy.py": [
       "Materials/M_AoyamaCanopy",
       "Materials/M_AoyamaCanopySway",

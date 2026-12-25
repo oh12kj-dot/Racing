@@ -119,7 +119,7 @@ def summary(out):
 
 def shoot(pkg, d, case, script, extra, timeout=1200):
     fresh(d)
-    m = bench.run(pkg, d, RES + BASE + CLASS[case] + ["-SimAppNoHud", "-SimAppNoRaceAudio"] + extra, script, timeout=timeout, userdir=USER, detailed_threads=False)
+    m = bench.run(pkg, d, RES + BASE + CLASS[case] + [*([] if "-HudOn" in extra else ["-SimAppNoHud"]), "-SimAppNoRaceAudio"] + extra, script, timeout=timeout, userdir=USER, detailed_threads=False)
     guard(m, str(d.relative_to(REPO)), strict=False); print("  pngs", len(list(d.glob("*.png"))), flush=True)
 
 

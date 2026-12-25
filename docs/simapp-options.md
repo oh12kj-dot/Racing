@@ -63,6 +63,7 @@
 | `-SimAppGT3Report=` | 値 | RaceSpectatorGameMode.cpp | GT3 の車の報告の出力先 |
 | `-SimAppHdrReport=` | 値 | RaceSpectatorGameMode.cpp | HDR の自己試験の出力先 |
 | `-SimAppHdrTest` | スイッチ | RaceSpectatorGameMode.cpp | HDR 出力の自己試験 |
+| `-SimAppHeatShimmerGain=` | 値 | CourseHeatShimmer.h | 陽炎の強さの倍率（既定 1、0〜20）。目で強さを決めるため |
 | `-SimAppHudAutoHideReport=` | 値 | RaceSpectatorGameMode.cpp | 操作バーの自己試験の出力先 |
 | `-SimAppHudAutoHideTest` | スイッチ | RaceSpectatorGameMode.cpp | 操作バーの自動非表示の自己試験 |
 | `-SimAppImmersionReport=` | 値 | RaceSpectatorGameMode.cpp | 臨場感の項目の記録の出力先 |
@@ -70,10 +71,13 @@
 | `-SimAppInstantReplayTest` | スイッチ | RaceSpectatorGameMode.cpp | 即時リプレイの自己試験をして終わる |
 | `-SimAppLandscapeReport=` | 値 | VenueLandscape.inl | 地形の記録の出力先 |
 | `-SimAppLaps=` | 値 | RaceSpectatorGameMode.cpp | 周回数（1〜50、既定 5）。メニューを出さずに始める |
+| `-SimAppLegacyCanopyTone` | スイッチ | CourseLook.h | 木ごとの色のばらつきをやめ、木の色を元に戻す |
 | `-SimAppLegacyClearSky` | スイッチ | ClearSkyAppearance.h, VenueMotion.h | 晴れの空の調整を使わない（旧い空） |
 | `-SimAppLegacyDayLight` | スイッチ | CourseLook.h | 昼の太陽の色・空の明るさ・色調を、写真に合わせる前の暖色に戻す |
 | `-SimAppLegacyGroundTone` | スイッチ | CourseLook.h | 芝・砂利・舗装のランオフの色を、写真に合わせる前に戻す |
+| `-SimAppLegacyHaze` | スイッチ | CourseLook.h | 遠景のかすみを、写真に合わせる前の暗い青に戻す |
 | `-SimAppLegacyRoadFinish` | スイッチ | CourseLook.h | 路面と縁石の材質（まだら・走行方向の筋・タイヤの汚れ）を、写真に合わせる前に戻す |
+| `-SimAppLegacyWetGlass` | スイッチ | CourseLook.h | 雨のワイパーと水滴を、GT3 の車内だけに戻す（一般車と外からの眺めでは描かない） |
 | `-SimAppLightRain` | スイッチ | RaceSpectatorGameMode.cpp | 小雨 |
 | `-SimAppLiveCameraReport=` | 値 | RaceSpectatorGameMode.cpp | ライブカメラの記録の出力先 |
 | `-SimAppLiveCameraTest` | スイッチ | RaceSpectatorGameMode.cpp | ライブカメラの自己試験をして終わる |
@@ -106,6 +110,7 @@
 | `-SimAppNoGT3Effects` | スイッチ | GT3Effects.cpp | GT3 の車の効果を全部切る（熱、排気の炎、尾灯、車体の汚れ、タイヤの跡） |
 | `-SimAppNoGT3Heat` | スイッチ | GT3Effects.cpp | GT3 の熱のゆらぎを切る |
 | `-SimAppNoHeardMemory` | スイッチ | RaceAudio.cpp | 前のレースで聞いた実況の文の記憶を使わない |
+| `-SimAppNoHeatShimmer` | スイッチ | CourseLook.h | 長い直線の陽炎を出さない |
 | `-SimAppNoHud` | スイッチ | RaceSpectatorGameMode.cpp | 計時タワーと再生バーを出さない |
 | `-SimAppNoImpactFx` | スイッチ | RaceImpactFx.cpp | 接触の火花・ブレーキの赤熱を全部切る |
 | `-SimAppNoIncidentReplay` | スイッチ | RaceAudio.cpp, RaceSpectatorGameMode.cpp | スピン・接触・コースオフのリプレイと、リプレイの前後のひとことを使わない |
