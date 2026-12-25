@@ -1,13 +1,28 @@
 """Synthetic signals with known crank phase and firing frequencies."""
 
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 
-from order_analysis import analyze_capture, candidate_reference_rpm, centroid_hz, crank_cycles, order_spectrum
+from order_analysis import analyze_capture, candidate_reference_rpm, centroid_hz, crank_cycles, order_spectrum, read_taps
 
 
 class OrderAnalysisTest(unittest.TestCase):
+    def test_ue_capture_trace_can_be_utf16(self):
+        with TemporaryDirectory() as temporary:
+            path = Path(temporary) / "mix.wav.txt"
+            trace = "car_name=マスタング\n" + "".join(
+                f"engine_tap audio_s={time} car=4 style=2 rpm=2900 recorded_rpm=3000 "
+                "dop=1.05 load=1 gear=2 cabin=0 range=35\n" for time in (0, 0.01)
+            )
+            for encoding in ("utf-16", "utf-8"):
+                path.write_text(trace, encoding=encoding)
+                taps = read_taps(path, 4)
+                np.testing.assert_array_equal(taps[:, 0], [0, 0.01])
+                np.testing.assert_array_equal(taps[:, 7], [3000, 3000])
+
     def test_accelerating_v8_retains_known_half_orders(self):
         rate = 48000
         rpm = np.linspace(2600, 5400, rate // 3)

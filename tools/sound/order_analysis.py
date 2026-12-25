@@ -17,11 +17,18 @@ def read_pcm(path):
         return samples.reshape(-1, source.getnchannels()).astype(np.float64) / 32768, source.getframerate()
 
 
+def read_capture_trace(path):
+    """Decode UE's text output, including UTF-16 when a report contains Japanese."""
+    content = path.read_bytes()
+    encoding = "utf-16" if content.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
+    return content.decode(encoding)
+
+
 def read_taps(path, car):
     """Read the version of the trace written by FRaceAudio capture."""
-    with path.open(encoding="utf-8-sig") as source:
-        lines = (line.split()[1:] for line in source if line.startswith("engine_tap "))
-        rows = [dict(field.split("=", 1) for field in fields) for fields in lines]
+    lines = (line.split()[1:] for line in read_capture_trace(path).splitlines()
+             if line.startswith("engine_tap "))
+    rows = [dict(field.split("=", 1) for field in fields) for fields in lines]
     keys = ("audio_s", "rpm", "dop", "load", "gear", "cabin", "range", "recorded_rpm")
     selected = np.asarray([[float(row[key]) for key in keys] for row in rows if int(row["car"]) == car])
     if len(selected) < 2 or np.any(np.diff(selected[:, 0]) <= 0):
