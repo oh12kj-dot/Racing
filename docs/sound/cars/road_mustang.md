@@ -28,7 +28,9 @@
 
 ## 参考録音の採否
 
-採用0本（車内0・外0）。[sources.csv](road_mustang/sources.csv) に候補を記録した。Freesound で見つかった車内音は2019年以前。Wikimedia Commons の [S650 GT 専用カテゴリ](https://commons.wikimedia.org/wiki/Category:Ford_Mustang_VII_GT) と音声ファイルを検索した結果、車両音として見つかったのは S550。Ford の報道資料、着信音と Remote Rev の資料も確認した。Ford が公開した着信音は2018年型、2024年型の Remote Rev 素材は公開動画で、走行中の変速・負荷変化の収録ではない。
+採用0本（車内0・外0）。[sources.csv](road_mustang/sources.csv) に候補を記録した。Freesound の公開検索で `mustang 2024` と `mustang gen 4` は0件、`mustang s650` の3件は航空無線と旧い映画効果音、`ford mustang` の車内録音には2019年以前のものがあった。Wikimedia Commons の [S650 GT 専用カテゴリ](https://commons.wikimedia.org/wiki/Category:Ford_Mustang_VII_GT) と音声ファイルを検索した結果、車両音として見つかったのは S550。
+
+[Ford 公式欧州プレスキット](https://mustang.fordpresskits.com/) の S650 GT Coupe と Convertible の B-roll を確認した。[公開メディア目録](https://mustang.fordpresskits.com/_appData/_dataAssets/Multimedia.xml) に動画として登録され、各高解像度 ZIP の索引は MP4 1本と対応する macOS メタデータだけを含む。単独音声の入手は確認できず、動画は保存していない。Ford が公開した着信音は2018年型。2024年型の Remote Rev は停車中の動画で、走行中の変速・負荷変化の収録ではない。
 
 LMR の純正車の通過録音は YouTube 埋め込み。車内の候補は Mustang7G の純正車 POV 投稿を確認したが、単独音声ファイルと使用条件を確保できなかった。SoundCloud 掲載の Sweet SFX のデモは2017年型・社外排気。独仏日英の車名・型式と単独ファイル形式で検索したが、条件を満たす配布元は確認できなかった。これらの候補は保存していない。
 
