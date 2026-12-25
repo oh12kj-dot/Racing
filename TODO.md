@@ -24,6 +24,7 @@ APP1 の G0〜M5 は合格（2026-12-08、[結果](docs/app1-results.md)、ブ�
   - CI（`.github/workflows/ci.yml`）は `tools/test-fast.py`（`cargo test --release --workspace` と同じテスト）を回すので、このテストも含まれる。CI の現在の結果は未確認。
   - 次: KJPC で `cargo test --release -p sim-session --test launch_shoulder` の現状を確かめ、原因（挙動の退行か、期待値の古さか）を切り分ける。期待値を変えるなら理由を書いて判断を記録する。
   - 診断（2026-12-23、KJPC、seed 40493・road supra・app_road）: tick 1245、car6（s=423.2, t=-6.04, v=34.9）とcar9（v=40.9、接触時Δt≈1.9）の並走接触（力77,815 N）。car9はtick 1008から後方28mを閉じ、スタートレーンのマージ誘導（distance trigger、s≈414）がtick 1152に発動。側面クリアランスは目標をbound（≈-3.9）へクランプするが、プランナのレーン経路はそのクランプで止まらず実位置がboundを割って接触に至る。マージ開始後に並走車を再確認する仕組みも無い。期待値（50kN以下）は妥当で、直し方はドライバ側（マージ中の並走確認／クリアランスの強制力）の設計変更として別作業にする（ダイジェストが変わる）。
+  - 2026-12-25: 市販車4台の追加後（`road-add4-20261225`）は合格した。車種表が変わって状況が変わっただけで、原因（マージ中の並走確認がない）は直していない。
 
 - [ ] `crates/sim-session/tests/formula_runoff.rs` の `formula_narrow_outward_wall_can_recover_when_clear`（2026-12-25、GT3 第2段の当たり判定から失敗）。
   - 内容: Formula が狭い路肩で鼻先を壁に当てて止まった所から抜け出せない。開始位置を ±20 cm 動かした25通りで、変更前は25回、変更後は0回成功。
