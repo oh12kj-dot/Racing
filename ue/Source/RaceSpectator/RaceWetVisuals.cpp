@@ -400,15 +400,15 @@ void FRaceWetVisuals::DrawPane(const FSimRecording& R,int64 Frame,double Seconds
     const double Speed=R.Get(Frame).Status[Car].speed_mps;
     const double WetTime=FMath::Max(0.,Seconds);
     FRandomStream Seeds(7011+Car*71);
-    // A road-car screen is raked: seen from outside, clear the sampled surface along its normal, and
+    // A road-car screen is raked: clear the sampled surface along its normal on either side, and
     // draw the drops as large as they read on the steeper racing screen.
-    const bool bRaked=bOutside && G.Wipers==2;
-    const double Bead=bRaked ? -.8 : -.38, Rubber=bRaked ? -1.7 : -.80, Grow=bRaked ? 1.75 : 1.;
+    const bool bRaked=G.Wipers==2;
+    const double Bead=bRaked ? -.8 : -.38, Rubber=bRaked ? -1.7 : -.80, Grow=bRaked ? (bOutside ? 1.75 : 1.4) : 1.;
     auto OnSurface=[&](double U,double V,double DX,FVector& Out)
     {
         FVector Local;
         if(!G.Project(U,V,Local)) return false;
-        if(bRaked) Local+=FVector(-.45*DX,0.,-.89*DX);
+        if(bRaked) Local+=FVector(.45*DX,0.,.89*DX)*Face;
         else Local.X+=DX*Face;
         Out=T.TransformPosition(Local);
         return true;
