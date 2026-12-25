@@ -257,12 +257,14 @@ fn road_field_slowest_first_on_road_tyres() {
         "Road Camaro ZL1 1LE",
         "Road Aston Martin DB11 AMR",
         "Road Maserati MC20",
+        "Road Ferrari 296 GTB",
     ];
     let wheelbases = [
         2.470, 2.550, 2.719, 2.747, 2.475, 2.650, 2.780, 2.735, 2.575, 2.723, 2.811, 2.805, 2.700,
+        2.600,
     ];
     let expected = [
-        8, 8, 7, 7, 2, 2, 1, 1, 0, 0, 3, 3, 4, 4, 11, 6, 6, 12, 12, 5, 5, 10, 10, 9,
+        8, 8, 7, 7, 2, 2, 1, 1, 0, 0, 3, 3, 4, 4, 11, 11, 6, 6, 12, 12, 5, 13, 10, 9,
     ];
     let mut counts = [0; ROAD_FAMILY_COUNT];
     let field = session.world.vehicles();
@@ -277,7 +279,7 @@ fn road_field_slowest_first_on_road_tyres() {
             wheelbases[family]
         );
     }
-    assert_eq!(counts, [2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 2, 1, 2]);
+    assert_eq!(counts, [2, 2, 2, 2, 2, 1, 2, 2, 2, 1, 1, 2, 2, 1]);
     assert_eq!(road_family_for_slot(CARS - 1), Some(9));
     assert_eq!(session.results.distance, 5 + GRID_LINE_CROSSINGS);
     assert_eq!(session.world.profile_family_count(), names.len());

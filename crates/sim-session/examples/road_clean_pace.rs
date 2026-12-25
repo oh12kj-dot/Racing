@@ -83,6 +83,7 @@ fn main() {
         "camaro_zl1",
         "db11",
         "mc20",
+        "296gtb",
     ];
     let mut times = Vec::with_capacity(names.len());
     for pair in names.chunks(2) {

@@ -1,4 +1,4 @@
-//! Clear-road longitudinal check for the four added production car profiles.
+//! Clear-road longitudinal check for the added production car profiles.
 //! This is a flat, dry native vehicle simulation, not a recorded OEM launch.
 //! The scripted clutch/traction policy is common to all vehicles.
 use sim_math::Vec3;
@@ -10,6 +10,7 @@ fn main() {
         include_str!("../../../assets/vehicles/road_camaro_zl1.spec.json"),
         include_str!("../../../assets/vehicles/road_db11.spec.json"),
         include_str!("../../../assets/vehicles/road_mc20.spec.json"),
+        include_str!("../../../assets/vehicles/road_296gtb.spec.json"),
     ] {
         let p = VehicleParams::from_json_str(json).expect("bundled ROAD spec");
         let mut v = Vehicle::new(p.clone(), Vec3::new(0., p.mass.cg_height, 0.), 0.)
