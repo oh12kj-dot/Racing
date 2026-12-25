@@ -52,6 +52,12 @@
 
 # HANDOFF.md — 現在状態
 
+## Mustang GT 合成音の調整（2026-12-25、sound-real-20261225、参考録音待ち）
+
+- `origin/master` の `b661df4b` を基準に [Design Contract](docs/sound/DESIGN-CONTRACT.md) と [車両追加手順](docs/sound/ADD-A-CAR.md) を作成した。ADD4 は基準に含まれず、Road Sport は13台。Mustang GT の資料と参考録音の候補は [車別ノート](docs/sound/cars/road_mustang.md) に記録した。
+- 純正 S650 GT の適格録音は車内0本・外0本。Ford 欧州プレスキットのクーペ・コンバーチブルの B-roll ZIP は MP4 と macOS メタデータのみだった。指定の手順に従って音源調整は中断した。調査した出典と除外理由は [sources.csv](docs/sound/cars/road_mustang/sources.csv) を参照。
+- [変更前の測定記録](docs/sound/baseline.md) と `target/sound/baseline/` に Cargo とダイジェストの証拠を置いた。合成コードの差分、UE キャプチャ、全車の音の比較、性能、KJ の試聴は未実施。適格録音が2本以上そろったら、段階0の計測追加・録音から再開し、調整は Mustang GT 1台で区切る。
+
 ## コースを賑やかにする改修と観客の土手（2026-12-23、ブランチ `venue-liveliness-2-20261221`、KJ の指示で配布版へ反映）
 - 内容: 観客の土手（#68、[docs/spectator-banks.md](docs/spectator-banks.md)）と #75（架空スポンサー 10 社、壁際の立ち見・テラス、駐車場・テント、旗、ランオフの走行跡、場内アナウンス）。記録・スイッチは [docs/venue/notes.md](docs/venue/notes.md)。描画と音だけ。
 - **性能は不合格のまま反映**（KJ: 性能改善は別セッションでまとめて行う）。合格基準は改修を全部切った状態から GPU・game の p95 増加が各 0.5 ms 以内。修正前の実測（1080p、各1回）: GPU +2.36 ms、game +4.20 ms、p50 fps 約 53→49。
