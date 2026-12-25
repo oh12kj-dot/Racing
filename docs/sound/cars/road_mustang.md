@@ -47,4 +47,6 @@ LMR の純正車の通過録音は YouTube 埋め込み。車内の候補は Mus
 
 Mustang7G は動画ファイルを直接取得できる投稿も確認した。Interstellar の [純正可変排気の比較](https://www.mustang7g.com/forums/threads/steeda-h-pipe-installed-on-2024-mustang-gt-before-after-sound-clips.160396/) から、純正時の車外録音（7.71秒）を保存した。GT Premium 10速AT の停車中の撮影であり、変速や通過の較正から除外する。[ブレーキペダルの異音の投稿](https://www.mustang7g.com/forums/threads/squeaky-brake-pedals-is-this-normal.160051/) は6速MTの Fastback だが、動画はペダル機構の近接撮影。通常の車内音の較正には採用しない。どちらも使用条件が不明のため、ローカルでの候補確認に用途を限る。
 
+Atan の [2024 GT Premium の走行中の異音](https://www.mustang7g.com/forums/threads/new-2024-mustang-premium-weird-interior-background-noise-while-driving.167391/) から車内の24.85秒を確保した。最初の加速と思われる3〜6秒では約1,300〜2,100 rpmの候補がある。投稿の目的が異音の記録で、ギア位置・速度比・負荷と純正部品の状態を検証できないため定量基準から除外した。同じスレッドの別の録音は停車して調べる異音、[別の投稿](https://www.mustang7g.com/forums/threads/gt-noise-on-startup-and-acceleration.158211/) の2本は停車中の始動・車体下の近接音だった。
+
 適格音源を2本以上確保してから較正を再開する。最低限、純正 S650 GT の車内・外それぞれで、加速・アクセルオフ・変速が識別できるものを優先する。後から KJ 提供ファイルを使う場合は `target/sound/refs/inbox/` に置き、出典・使用条件・録音位置と、分かる範囲で変速機・排気モードを記録する。
