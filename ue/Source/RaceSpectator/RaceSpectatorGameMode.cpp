@@ -7,6 +7,7 @@
 #include "RaceBroadcastIntro.h"
 #include "RaceDisplayPresets.h"
 #include "ClearSkyAppearance.h"
+#include "CourseLook.h"
 #include "RaceRainAppearance.h"
 #include "RaceStartMenu.h"
 #include "RaceSettings.h"
@@ -1870,6 +1871,14 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
         }
     }
     else GT3Effects.Bind(GetWorld(),CarActors,&Track);
+    if ((bFormulaRace || bRoadRace) && CourseLook::ClassTyreMarks())
+    {
+        // Wide slicks at the back of a Formula car; narrower treaded tyres, and no marbles, on road cars.
+        FTyreMarkStyle Marks;
+        if (bFormulaRace) { Marks.FrontM=.29f; Marks.RearM=.38f; }
+        else { Marks.FrontM=.24f; Marks.RearM=.28f; Marks.bMarbles=false; }
+        ClassMarks.Bind(GetWorld(),{},&Track,Marks);
+    }
     if (!bRaceRain) BrakeLockSmoke.Bind(this);
 	RaceDust.Bind(GetWorld(), bCmdVenueWalls);
 	YellowFlags.Bind(GetWorld(),Track);
@@ -4010,7 +4019,9 @@ void ARaceSpectatorGameMode::ApplyPlayback(double Seconds)
 	if (GridShow < 0.0) { VenueFacilities.UpdateStartLights(0,0); }
 	else { VenueFacilities.UpdateStartLights(A.SimTick,A.GreenTick); }
 	VenueWind.Update(VenueSeconds);
-	if (!bFormulaRace && !bRoadRace) GT3Effects.ApplyLamps(*Recording,FMath::Clamp<int64>(FMath::FloorToInt64(FramePos+1.0e-6),0,Published-1));
+	const int64 EffectFrame=FMath::Clamp<int64>(FMath::FloorToInt64(FramePos+1.0e-6),0,Published-1);
+	if (!bFormulaRace && !bRoadRace) GT3Effects.ApplyLamps(*Recording,EffectFrame);
+	else if (CourseLook::ClassTyreMarks()) ClassMarks.Apply(*Recording,EffectFrame);
 	FWheelPlayback* WheelPlayback = WheelPlaybackByGameMode.Find(this);
 	const bool bOptimized = WheelPlayback != nullptr;
     // Fixture-only visibility, evaluated even on a paused, cached replay frame.
@@ -6281,11 +6292,14 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
         Grade.bOverride_ColorContrast=true;
         Grade.ColorContrast=FVector4(1.05,1.05,1.05,1.0);
         Grade.bOverride_ColorGain=true;
-        Grade.ColorGain=FVector4(1.01,1.0,.98,1.0);
+        // The warm gain and the deep toe stay with -SimAppLegacyDayLight: together they browned the asphalt
+        // and closed the shadows compared with the reference photographs.
+        const bool bDayGrade=CourseLook::DayLight() && !bGarage;
+        Grade.ColorGain=bDayGrade ? FVector4(1.0,1.0,1.0,1.0) : FVector4(1.01,1.0,.98,1.0);
         Grade.bOverride_FilmSlope=true;
         Grade.FilmSlope=.92f;
         Grade.bOverride_FilmToe=true;
-        Grade.FilmToe=.56f;
+        Grade.FilmToe=bDayGrade ? .46f : .56f;
         Grade.bOverride_FilmShoulder=true;
         Grade.FilmShoulder=.28f;
         Grade.bOverride_BloomIntensity=true;

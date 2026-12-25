@@ -55,6 +55,7 @@
 | `-SimAppGarageMenuTest` | スイッチ | RaceSpectatorGameMode.cpp | メニューから V キーでガレージに入る自動確認 |
 | `-SimAppGaragePhoto=` | 値 | SimAppOptions.h | 撮影用。Road のガレージ写真のカメラ指定（Script= が必要） |
 | `-SimAppGaragePhotoBrake` | スイッチ | RoadCarGrid.cpp | ガレージ写真で尾灯を点ける |
+| `-SimAppGaragePhotoThrottle=` | 値 | RoadCarGrid.cpp | ガレージの撮影で使うアクセル開度（0〜1）。吸気口のフラップの確認用 |
 | `-SimAppGaragePitch=` | 値 | RaceSpectatorGameMode.cpp | 撮影用。ガレージのカメラの上下角[度] |
 | `-SimAppGarageSeatPitch=` | 値 | RaceSpectatorGameMode.cpp | 撮影用。ガレージの運転席視点の上下角[度] |
 | `-SimAppGarageYaw=` | 値 | RaceSpectatorGameMode.cpp | 撮影用。ガレージのカメラの水平角[度] |
@@ -70,6 +71,9 @@
 | `-SimAppLandscapeReport=` | 値 | VenueLandscape.inl | 地形の記録の出力先 |
 | `-SimAppLaps=` | 値 | RaceSpectatorGameMode.cpp | 周回数（1〜50、既定 5）。メニューを出さずに始める |
 | `-SimAppLegacyClearSky` | スイッチ | ClearSkyAppearance.h, VenueMotion.h | 晴れの空の調整を使わない（旧い空） |
+| `-SimAppLegacyDayLight` | スイッチ | CourseLook.h | 昼の太陽の色・空の明るさ・色調を、写真に合わせる前の暖色に戻す |
+| `-SimAppLegacyGroundTone` | スイッチ | CourseLook.h | 芝・砂利・舗装のランオフの色を、写真に合わせる前に戻す |
+| `-SimAppLegacyRoadFinish` | スイッチ | CourseLook.h | 路面と縁石の材質（まだら・走行方向の筋・タイヤの汚れ）を、写真に合わせる前に戻す |
 | `-SimAppLightRain` | スイッチ | RaceSpectatorGameMode.cpp | 小雨 |
 | `-SimAppLiveCameraReport=` | 値 | RaceSpectatorGameMode.cpp | ライブカメラの記録の出力先 |
 | `-SimAppLiveCameraTest` | スイッチ | RaceSpectatorGameMode.cpp | ライブカメラの自己試験をして終わる |
@@ -83,6 +87,7 @@
 | `-SimAppNoBackgroundFill` | スイッチ | VenueFacilities.cpp | 背景を埋める物を出さない |
 | `-SimAppNoBarAutoHide` | スイッチ | RaceSpectatorGameMode.cpp | 操作バーを隠さない（BarAutoHide より優先） |
 | `-SimAppNoBrakeGlow` | スイッチ | RaceImpactFx.cpp | ブレーキの赤熱を切る |
+| `-SimAppNoClassTyreMarks` | スイッチ | CourseLook.h | 走行中のタイヤの跡を元に戻す（GT3 だけ、縁の硬い跡） |
 | `-SimAppNoCloudDrift` | スイッチ | VenueMotion.h | 雲の流れを止める |
 | `-SimAppNoCornerCompare` | スイッチ | RaceAudio.cpp | 2台のコーナーごとの比較（2周続けて速い・遅い、直線の最高速、ブレーキの奥さ）を言わない |
 | `-SimAppNoCrowdReaction` | スイッチ | VenueCrowdAnimation.cpp | 観客の反応を切る |
@@ -187,7 +192,7 @@
 | `-SimAppSmokeSlip=` | 値 | RaceDust.cpp | 煙を出すタイヤの滑り（既定 0.20） |
 | `-SimAppStopAtFinish` | スイッチ | RaceSpectatorGameMode.cpp | 全車のゴールで計算を止める |
 | `-SimAppStudioCd=` | 値 | RaceSpectatorGameMode.cpp | 撮影用。ガレージの照明の明るさ |
-| `-SimAppSunPath=` | 値 | ClearSkyAppearance.h | 太陽の時刻。morning / noon / sunset / default |
+| `-SimAppSunPath=` | 値 | ClearSkyAppearance.h, CourseLook.h | 太陽の時刻。morning / noon / sunset / default |
 | `-SimAppSurround51` | スイッチ | RaceAudio.cpp | 5.1ch にする |
 | `-SimAppTestDrive` | スイッチ | RaceSpectatorGameMode.cpp | ガレージの車で試乗を始める |
 | `-SimAppTimingReport=` | 値 | RaceSpectatorGameMode.cpp | フレーム時間の記録の出力先 |

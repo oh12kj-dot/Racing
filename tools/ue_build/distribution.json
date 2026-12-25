@@ -83,7 +83,8 @@
     "build_race_surface_fx.py": [
       "Materials/M_RaceGrime",
       "Materials/M_RaceRubberDeposit",
-      "Materials/M_RaceRubberMarbles"
+      "Materials/M_RaceRubberMarbles",
+      "Materials/M_RaceRubberStreak"
     ],
     "build_gt3_cockpit.py": [
       "Cockpit/M_GT3Cockpit"

@@ -121,6 +121,8 @@ private:
 	void FindCarActors();
 	void ApplyLiveries();
 	FGT3Effects GT3Effects;
+	// Tyre marks of the classes without GT3Effects (Formula, Road Sport).
+	FRaceSurfaceEffects ClassMarks;
 	FRaceDust RaceDust;
 	FRaceYellowFlags YellowFlags; // immersion idea 8: local yellow, display only
 	FRaceImpactFx ImpactFx; // immersion idea 12: brake glow, sparks, debris, display only

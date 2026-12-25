@@ -98,7 +98,7 @@ void BuildBankTurf(const FTrackGeometry& Track,const FVenueScene& Scene,const Ve
             const double Wear=FMath::Clamp(1.0-FMath::Abs(D-Bank.Crest)/(0.5*(Bank.Back-Bank.Toe)),0.0,1.0)
                 *(VenueSpectatorBanks::Rise(Bank,S,D)>0.2 ? 1.0 : 0.0);
             const FLinearColor Mown=FMath::Lerp(FLinearColor(.058f,.093f,.026f),FLinearColor(.083f,.106f,.036f),float(BankUnit(Key)));
-            Turf.Color.Add(FMath::Lerp(Mown,FLinearColor(.118f,.103f,.050f),float(.28*Wear*BankUnit(Key+77u))));
+            Turf.Color.Add(CourseLook::Turf(FMath::Lerp(Mown,FLinearColor(.118f,.103f,.050f),float(.28*Wear*BankUnit(Key+77u)))));
         }
     auto Idx=[&](int32 I,int32 J) { return First+I*ND+J; };
     for (int32 I=0; I<NS; ++I)

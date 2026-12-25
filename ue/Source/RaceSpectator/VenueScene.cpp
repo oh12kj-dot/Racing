@@ -4,6 +4,7 @@
 #include "VenueSpectatorBanks.h"
 #include "VenueMotion.h"
 #include "VenueGround.h"
+#include "CourseLook.h"
 #include "VenueBackdropSites.h"
 
 #include "Engine/World.h"
@@ -277,7 +278,7 @@ bool FVenueScene::Build(UWorld* World, const FTrackGeometry& Track,bool bPolish)
         {
             Turf.V.Add(Xyz(I,J));
             Turf.Normal.Add(Nrm(I,J));
-            Turf.Color.Add(GroundTint(I,J));
+            Turf.Color.Add(CourseLook::Turf(GroundTint(I,J)));
             Turf.UV.Add(FVector2D(Turf.V.Last().X,Turf.V.Last().Y)*.01);
             if(I==NX-1 || J==NY-1) continue;
             const int32 K=J*NX+I;
@@ -373,6 +374,7 @@ bool FVenueScene::Build(UWorld* World, const FTrackGeometry& Track,bool bPolish)
                 TurfInstance->SetVectorParameterValue(*FString::Printf(TEXT("MownArea%d"),I+1),
                     FLinearColor(float(P.X*.01),float(P.Y*.01),float(FMath::Atan2(A.Y,A.X)),0.f));
             }
+            TurfInstance->SetVectorParameterValue(TEXT("SeasonTone"),CourseLook::GroundTone() ? FLinearColor(1.40f,.99f,1.03f) : FLinearColor::White);
             TurfInstance->SetScalarParameterValue(TEXT("MownEnabled"),
                 FParse::Param(FCommandLine::Get(),TEXT("SimAppNoMown")) ? 0.f : 1.f);
         }

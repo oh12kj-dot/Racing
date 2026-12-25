@@ -1,0 +1,38 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+
+// Look of the circuit against reference photographs (docs/course-vfx/design-contract.md). Drawing only.
+// Every group has a switch that brings the former picture back.
+namespace CourseLook
+{
+    // Values as good as constants: read once, nothing here depends on time or on the previous frame.
+    inline bool Off(const TCHAR* Name) { return FParse::Param(FCommandLine::Get(),Name); }
+    // Daytime sun only: -SimAppSunPath=morning and sunset keep their own light and grading.
+    inline bool DayLight()
+    {
+        static const bool b=[]
+        {
+            FString Sun;
+            FParse::Value(FCommandLine::Get(),TEXT("SimAppSunPath="),Sun);
+            return !Off(TEXT("SimAppLegacyDayLight")) && (Sun.IsEmpty() || Sun.Equals(TEXT("noon"),ESearchCase::IgnoreCase)
+                || Sun.Equals(TEXT("default"),ESearchCase::IgnoreCase));
+        }();
+        return b;
+    }
+    inline bool RoadFinish() { static const bool b=!Off(TEXT("SimAppLegacyRoadFinish")); return b; }
+    inline bool GroundTone() { static const bool b=!Off(TEXT("SimAppLegacyGroundTone")); return b; }
+    inline bool ClassTyreMarks() { static const bool b=!Off(TEXT("SimAppNoClassTyreMarks")); return b; }
+
+    // Autumn turf: the measured trackside grass was greener than in the photographs.
+    inline FLinearColor Turf(const FLinearColor& C)
+    {
+        if (!GroundTone()) { return C; }
+        // Straw and bare soil are already warm: only the green part turns.
+        const float Green=FMath::Clamp((C.G-C.R)/FMath::Max(C.G,.001f)*2.2f,0.f,1.f);
+        const FLinearColor Warm(C.R*1.52f,C.G*.90f,C.B*.98f,C.A);
+        return FMath::Lerp(C,Warm,Green);
+    }
+}

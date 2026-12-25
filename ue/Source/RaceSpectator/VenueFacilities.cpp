@@ -11,6 +11,7 @@
 #include "VenuePaddockActivity.h"
 #include "VenueFlagCloth.h"
 #include "VenueGround.h"
+#include "CourseLook.h"
 #include "VenueBackdropSites.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
