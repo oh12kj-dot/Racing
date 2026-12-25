@@ -56,6 +56,7 @@
 
 - `origin/master` の `b661df4b` を基準に [Design Contract](docs/sound/DESIGN-CONTRACT.md) と [車両追加手順](docs/sound/ADD-A-CAR.md) を作成した。ADD4 は基準に含まれず、Road Sport は13台。Mustang GT の資料と参考録音の候補は [車別ノート](docs/sound/cars/road_mustang.md) に記録した。
 - 純正 S650 GT の適格録音は車内0本・外0本。Ford 欧州プレスキットのクーペ・コンバーチブルの B-roll ZIP は MP4 と macOS メタデータのみだった。指定の手順に従って音源調整は中断した。調査した出典と除外理由は [sources.csv](docs/sound/cars/road_mustang/sources.csv) を参照。
+- KJ の明示に従い個人・第三者の録音も調査した。Daily Motor の6速MT車内録音と CORSA の純正比較を候補に追加したが、確認できた配布は動画のみ。ガソリン車の公開 WAV データセットも録音番号から同型を特定できず、追加採用は0本。
 - [変更前の測定記録](docs/sound/baseline.md) と `target/sound/baseline/` に Cargo とダイジェストの証拠を置いた。合成コードの差分、UE キャプチャ、全車の音の比較、性能、KJ の試聴は未実施。適格録音が2本以上そろったら、段階0の計測追加・録音から再開し、調整は Mustang GT 1台で区切る。
 
 ## コースを賑やかにする改修と観客の土手（2026-12-23、ブランチ `venue-liveliness-2-20261221`、KJ の指示で配布版へ反映）
