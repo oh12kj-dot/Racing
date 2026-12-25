@@ -1,0 +1,156 @@
+"""Course-VFX measuring runs (docs/course-vfx/00-baseline.md). bench.py launches and samples one packaged run.
+  py scenes.py digest PKG(Development) OUT              SIMAPP digest= of S1-S4, no GPU
+  py scenes.py timing OUT --a PKG [--b PKG] [--cases S1,S5,S2,S3,S4] [--reps 3] [--xb "-Switch"] [--xa ...]
+  py scenes.py views  PKG OUT CASE [--x "..."]  the fixed views, paused at one race time
+  py scenes.py effects PKG OUT CASE [--x "..."]         effect moments: stills and 0.1 s sequences
+  py scenes.py summary OUT                              table of a timing folder
+Another UE / race / build process during a run makes it contaminated and stops the batch (exit 9).
+"""
+import argparse
+import csv
+import json
+import re
+import shutil
+import statistics as st
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+
+import bench
+
+REPO = Path(__file__).resolve().parents[3]
+USER = REPO / "target/course-vfx/user"
+SEED = "1812594824"
+RES = ["-windowed", "-ResX=1920", "-ResY=1080", "-ForceRes", "-NoVSync", "-NoSplash", "-unattended", "-RenderOffscreen"]
+BASE = [f"-SimAppSeed={SEED}", "-SimAppVenueWalls", "-SimAppStopAtFinish", "-SimAppAudioSilentDeviceCheck"]
+PERF = ["-SimAppPip"]
+PIP = "waitplay:3;key:P;"
+CLASS = {"S1": ["-SimAppEnableInstantReplay"], "S2": ["-SimAppRoad"], "S3": ["-SimAppFormula"], "S4": ["-SimAppLightRain"],
+         "S5": ["-SimAppEnableInstantReplay"]}
+COCKPIT = "waitplay:6;select:5;key:I;"
+VIEW_T = 60
+VIEWS = ("road marshal edgefast edgehairpin edgelast gravelexit hairpin fast stands woodfast woodridge meadow rig1 rig8 "
+         "rig13 back local-turn1 gate").split()
+SETTLE = "wait:3"
+
+
+def guard(m, label, strict=True):
+    print(f"{label}: exit={m['exit']} wall={m['wall']} contaminated={m['contaminated']} {m['others'] or m['busy_before'] or ''}", flush=True)
+    if m["contaminated"] and strict:
+        sys.exit(9)
+    if m["exit"] != 0:
+        sys.exit(8)
+
+
+def fresh(d):
+    shutil.rmtree(d, ignore_errors=True); d.mkdir(parents=True); return d
+
+
+def digest(pkg, out):
+    exe = next(pkg.glob("RaceSpectator/Binaries/Win64/RaceSpectator*.exe"))
+    for s in ("S1", "S2", "S3", "S4"):
+        d = fresh(out / s)
+        subprocess.run([str(exe), "RaceSpectator", f"-UserDir={d}", "-nullrhi", "-nosound", "-unattended", "-NoSplash", *BASE, *CLASS[s], "-SimAppLaps=2",
+                        f"-abslog={d / 'run.log'}", "-SimAppScript=waitframes:99999999;quit"], cwd=exe.parent, timeout=1800)
+        t = (d / "run.log").read_text("utf-8", "replace")
+        print(s, re.findall(r"SIMAPP digest=(\S+)", t), re.findall(r"SIMAPP frames_hashed=(\S+)", t), re.findall(r"SIMAPP finish_frame=(\S+)", t), flush=True)
+
+
+def timing(o):
+    out = Path(o.out).resolve()
+    arms = [("a", Path(o.a).resolve(), o.xa.split())] + ([("b", Path(o.b or o.a).resolve(), o.xb.split())] if o.b or o.xb else [])
+
+    def go(d, case, pkg, x, body, report=True):
+        if (d / "done").exists():
+            return
+        fresh(d)
+        m = bench.run(pkg, d, RES + BASE + PERF + CLASS[case] + x + ([f"-SimAppTimingReport={d / 'timing.csv'}"] if report else []),
+                      PIP + body, timeout=300, userdir=USER)
+        guard(m, f"{d.parent.name}/{d.name}"); (d / "done").write_text("1")
+    for n, pkg, x in arms:
+        for case in o.cases.split(","):
+            if case != "S5":
+                go(out / "warm" / f"{case}_{n}", case, pkg, x, "waitplay:45;quit", False)
+    for case in o.cases.split(","):
+        reps = o.reps if case in ("S1", "S5") or o.all else 1
+        for r in range(1, reps + 1):
+            for n, pkg, x in (arms if r % 2 else arms[::-1]):
+                go(out / case / f"{n}{r}", case, pkg, x, (COCKPIT if case == "S5" else "") + "waitplay:10;perfreset;waitplay:45;quit")
+
+
+def load(f):
+    with open(f) as fh:
+        r = csv.reader(fh); h = next(r); a = np.array([[float(x) for x in q] for q in r])
+    return {k: a[:, i] for i, k in enumerate(h)}
+
+
+def stat(d):
+    """Same window as docs/perf/2026-12-24/apply-check.md: race time 10.5 s to 45 s after the start."""
+    t = load(d / "timing.csv"); s = t["race_s"]; m = (s >= s.min() + .5) & (s < s.min() + 44)
+    r = {}
+    for c in ("wall", "gpu", "game", "render", "effects"):
+        v = t[c + "_ms"][m]; r[c] = float(v.mean()); r[c + "95"] = float(np.percentile(v, 95))
+    r["fps"] = 1000 / r["wall"]; r["h33"] = int((t["wall_ms"][m] > 33).sum())
+    q = [float(x["vram_proc"]) / 2**20 for x in csv.DictReader(open(d / "samples.csv"))]
+    r["vram"] = st.median(q[len(q) // 2:]); r["vrampk"] = max(q)
+    r["other"] = st.median(float(x["other_cpu_pct"]) for x in csv.DictReader(open(d / "samples.csv")))
+    return r
+
+
+def summary(out):
+    keys = "fps gpu gpu95 wall wall95 game game95 render effects effects95 h33 vram vrampk other".split()
+    print("case".ljust(10), *(k.rjust(9) for k in keys))
+    res = {}
+    for c in sorted(p for p in out.iterdir() if p.is_dir() and p.name.startswith("S")):
+        arms = {}
+        for d in sorted(c.iterdir()):
+            if (d / "done").exists():
+                r = stat(d); arms.setdefault(d.name[0], []).append(r)
+                print(f"{c.name}/{d.name}".ljust(10), *(f"{r[k]:9.2f}" for k in keys))
+        res[c.name] = {n: {k: st.mean(x[k] for x in v) for k in keys} for n, v in arms.items()}
+        for n, v in res[c.name].items():
+            print(f"  mean {n}".ljust(10), *(f"{v[k]:9.2f}" for k in keys))
+        if len(arms) == 2:
+            print("  b-a".ljust(10), *(f"{res[c.name]['b'][k] - res[c.name]['a'][k]:+9.2f}" for k in keys))
+    (out / "summary.json").write_text(json.dumps(res, indent=1))
+
+
+def shoot(pkg, d, case, script, extra, timeout=1200):
+    fresh(d)
+    m = bench.run(pkg, d, RES + BASE + CLASS[case] + ["-SimAppNoHud", "-SimAppNoRaceAudio"] + extra, script, timeout=timeout, userdir=USER, detailed_threads=False)
+    guard(m, str(d.relative_to(REPO)), strict=False); print("  pngs", len(list(d.glob("*.png"))), flush=True)
+
+
+def views(pkg, out, case, extra):
+    ops = [f"waitframes:{(VIEW_T + 5) * 60}", "pause", f"seek:{VIEW_T}"]
+    for v in VIEWS:
+        ops += [f"venueview:{v}", SETTLE, f"shot:{v}"]
+    shoot(pkg, out, case, ";".join(ops + ["quit"]), extra)
+
+
+def effects(pkg, out, case, extra):
+    """docs/course-vfx/effect-moments.json: [{name, t, car, view, seq}] per case. seq = frames 0.1 s apart."""
+    rows = json.loads((REPO / "docs/course-vfx/effect-moments.json").read_text("utf-8"))[case]
+    ops = [f"waitframes:{int(max(r['t'] for r in rows) + 8) * 60}", "pause"]
+    for r in rows:
+        ops += [f"select:{r['car']}", "venueview:" + ("" if r["view"] == "chase" else r["view"])]
+        for i in range(r.get("seq", 1)):
+            ops += [f"seek:{r['t'] + .1 * i:.2f}", SETTLE if i == 0 else "wait:1.2", f"shot:{r['name']}_{i:02d}"]
+    shoot(pkg, out, case, ";".join(ops + ["quit"]), extra)
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(); sp = ap.add_subparsers(dest="mode", required=True)
+    p = sp.add_parser("digest"); p.add_argument("pkg", type=Path); p.add_argument("out", type=Path)
+    p = sp.add_parser("timing"); p.add_argument("out"); p.add_argument("--a", required=True); p.add_argument("--b"); p.add_argument("--cases", default="S1,S5,S2,S3,S4")
+    p.add_argument("--reps", type=int, default=3); p.add_argument("--all", action="store_true"); p.add_argument("--xa", default=""); p.add_argument("--xb", default="")
+    p = sp.add_parser("summary"); p.add_argument("out", type=Path)
+    for n in ("views", "effects"):
+        p = sp.add_parser(n); p.add_argument("pkg", type=Path); p.add_argument("out", type=Path); p.add_argument("case"); p.add_argument("--x", default="")
+    o = ap.parse_args()
+    if o.mode == "digest": digest(o.pkg.resolve(), o.out.resolve())
+    elif o.mode == "timing": timing(o)
+    elif o.mode == "summary": summary(o.out.resolve())
+    else: globals()[o.mode](o.pkg.resolve(), o.out.resolve(), o.case, o.x.split())

@@ -1,0 +1,136 @@
+{
+  "schema": "course-vfx-references/v1",
+  "updated": "2026-12-25",
+  "scope": "青山リングのコースの見た目（路面・縁石・ランオフ・芝・空と光・景色）と効果（タイヤの煙・土ぼこり・火花・雨のしぶき・排気・熱・ブレーキの光）を、実際のサーキットと中継に近づけるための参考資料の一覧。",
+  "images_in_repo": false,
+  "images_note": "写真と動画の画面は著作権があるので、リポジトリにも配布版にも入れない。手元の target/course-vfx/refs/（git管理外）に保存し、この一覧の形で出どころと条件を docs/course-vfx/refs-used.json に書く。ゲームの中に取り込んでよいのは、kind が cc0_material のものと、KJ が自分で撮って使ってよいと言ったものだけ。",
+  "use_classes": {
+    "compare_only": "比べるためだけに使う。保存は target/ の中だけ。数値（明るさの比、色、大きさの比）を取り、横に並べた画像を KJ に見せるのに使う。コミットしない。配布しない。ゲームの材質や画像に使わない。",
+    "view_only": "画面で見るだけ。保存・録画・ダウンロードはしない。AI が見られないものは KJ が見て、気づいたことを文で伝える。",
+    "cc0_material": "CC0 なので、テクスチャとしてゲームに取り込んでよい（KJ が「CC0 の素材を使ってよい」と言った場合だけ。既定は使わない）。取り込むときは、元のファイル名・ページ・取得日を docs/course-vfx/refs-used.json に書く。",
+    "measured_value": "実測の値。材質の数値の目安に使う（写真の明るさと直接は比べない）。"
+  },
+  "sources": [
+    {
+      "id": "lbnl-49283",
+      "kind": "measured_value",
+      "use": "measured_value",
+      "what": "舗装の日射反射率（アルベド）の実測。新しいアスファルト 0.05、5年以上たったアスファルトの平均 0.12、コンクリートの舗装 0.18〜0.35（平均 0.26）。",
+      "url": "https://eta-publications.lbl.gov/sites/default/files/lbnl-49283.pdf",
+      "title": "Examples of Cooler Reflective Streets for Urban Heat-Island Mitigation: Portland Cement Concrete and Chip Seals (Pomerantz ほか, Lawrence Berkeley National Laboratory, LBNL-49283)",
+      "caveat": "日射全体（目に見えない光を含む）の反射率で、目に見える光の色そのものではない。材質の基本色の目安の範囲として使い、最後は写真との比で決める。今の master の路面の基本色は線形で約 0.045〜0.050（TrackMesh.cpp の材質の表）で、新しいアスファルトに近い。"
+    },
+    {
+      "id": "pavement-albedo-trend",
+      "kind": "measured_value",
+      "use": "measured_value",
+      "what": "アスファルトは年がたつと明るくなり、コンクリートは暗くなる。10〜15年で近づく、という傾向。",
+      "url": "https://www.eng.auburn.edu/research/centers/ncat/newsroom/2016-fall/pavement-albedo.html",
+      "caveat": "数値は載っていない。傾向だけ。"
+    },
+    {
+      "id": "physicallybased",
+      "kind": "measured_value",
+      "use": "measured_value",
+      "what": "現実の材質の PBR の値を集めた一覧（Physically Based）。芝・土・コンクリート・ゴムなどの基本色と粗さの目安。",
+      "url": "https://physicallybased.info/",
+      "caveat": "使う前にサイトとリポジトリでライセンスと値の出どころを確かめる（この一覧を作った時点では確かめていない）。値は目安として使い、数値をそのまま写す必要はない。"
+    },
+    {
+      "id": "commons-sugo",
+      "kind": "photo_category",
+      "use": "compare_only",
+      "what": "スポーツランドSUGO の写真の分類。林に囲まれた丘の景色、ダンロップの橋、スターティンググリッド、SUPER GT の車。青山リングの景色の手本は今も SUGO（docs/track-venue-sugo-landscape.md）。",
+      "url": "https://commons.wikimedia.org/wiki/Category:Sportsland_SUGO",
+      "examples": [
+        "https://commons.wikimedia.org/wiki/File:Sportsland_SUGO_(27169582042).jpg",
+        "https://commons.wikimedia.org/wiki/File:Sportsland_SUGO_Dunlop_Bridge_2012.jpg",
+        "https://commons.wikimedia.org/wiki/File:2012_Super_GT_Sugo_starting_grid.jpg"
+      ],
+      "caveat": "ファイルごとにライセンスが違う。開いて、作者・ライセンス・撮影日・天気・時刻（分かれば）を refs-used.json に書く。CG や大きく加工した写真は使わない。"
+    },
+    {
+      "id": "commons-fuji",
+      "kind": "photo_category",
+      "use": "compare_only",
+      "what": "富士スピードウェイの写真の分類。長い直線の路面、縁石、舗装のランオフ。青山リングの路面の仕上げは富士を参考にしている（docs/spectator-aoyama-road-finish.md）。",
+      "url": "https://commons.wikimedia.org/wiki/Category:Fuji_Speedway",
+      "caveat": "commons-sugo と同じ。"
+    },
+    {
+      "id": "commons-suzuka",
+      "kind": "photo_category",
+      "use": "compare_only",
+      "what": "鈴鹿サーキットの写真の分類。グランドスタンドからの見下ろし、縁石と砂利、観客。青山リングの写真合わせは鈴鹿も参考にしている（docs/spectator-aoyama-photo-pass.md）。",
+      "url": "https://commons.wikimedia.org/wiki/Category:Suzuka_Circuit",
+      "examples": [
+        "https://commons.wikimedia.org/wiki/File:Suzuka_Circuit_2006.jpg"
+      ],
+      "caveat": "commons-sugo と同じ。"
+    },
+    {
+      "id": "commons-circuits-aerial",
+      "kind": "photo_category",
+      "use": "compare_only",
+      "what": "サーキットの空撮の分類。走行ラインのゴムの帯、ランオフの砂利の色、芝の刈り跡を上から見る。",
+      "url": "https://commons.wikimedia.org/wiki/Category:Aerial_photographs_of_racing_circuits",
+      "caveat": "commons-sugo と同じ。"
+    },
+    {
+      "id": "sugo-official-course",
+      "kind": "official_page",
+      "use": "view_only",
+      "what": "SUGO の公式のコースの写真（既に docs/track-venue-sugo-landscape.md が手本にしたもの）。",
+      "url": "https://www.sportsland-sugo.co.jp/course/c-racing/",
+      "caveat": "見るだけ。写真を保存して比べたいときは、KJ に聞く。"
+    },
+    {
+      "id": "supergt-circuit-guide",
+      "kind": "official_page",
+      "use": "view_only",
+      "what": "SUPER GT のサーキットの案内（docs/track-venue-sugo-landscape.md が参考にしたもの）。",
+      "url": "https://supergt.net/circuit/sugo",
+      "caveat": "見るだけ。"
+    },
+    {
+      "id": "race-broadcast-video",
+      "kind": "video",
+      "use": "view_only",
+      "what": "実際のレースの中継と車載の動画（SUPER GT、スーパーフォーミュラ、F1 などの公式の配信や公式チャンネル）。煙の量と消え方、ロックアップの白い煙、砂利に出たときの土ぼこりの高さ、火花の色と数、雨のしぶきの高さと長さと前が見えなくなる様子、排気の揺らぎ、ブレーキの光、路面の陽炎、カメラのレンズの水滴を、動いているところで見る。",
+      "url": null,
+      "caveat": "ダウンロード・録画・画面の保存はしない（配信の規約のため）。AI は見られないので、KJ が見て、気づいたことを文で伝える。比べる場面の一覧（何秒の、どの場面か）は AI が作って KJ に渡す。"
+    },
+    {
+      "id": "kj-own-photos",
+      "kind": "own_photo",
+      "use": "compare_only",
+      "what": "KJ が自分でサーキットや道路で撮った写真と動画。いちばん確かな手本（撮った時刻・天気・カメラが分かる）。",
+      "url": null,
+      "caveat": "KJ が「ゲームに使ってよい」と言ったものだけ、テクスチャや色の元にしてよい。それ以外は比べるだけ。"
+    },
+    {
+      "id": "polyhaven",
+      "kind": "cc0_library",
+      "use": "cc0_material",
+      "what": "CC0 のスキャンしたテクスチャ（アスファルト、砂利、芝、コンクリート、土）と HDRI。帰属の表示は不要。",
+      "url": "https://polyhaven.com/license",
+      "caveat": "サイトの利用規約で、自動で大量に取ること（スクレイピング）は禁止。1つずつ手で落とすか、公式の API の規約に従う。ロゴやサイトの見本画像は CC0 ではない。既定ではこの作業で使わない（KJ が決める）。"
+    },
+    {
+      "id": "ambientcg",
+      "kind": "cc0_library",
+      "use": "cc0_material",
+      "what": "CC0 のテクスチャ（アスファルト、砂利、芝など）。商用のゲームに入れてよく、帰属の表示は不要。",
+      "url": "https://docs.ambientcg.com/license",
+      "caveat": "polyhaven と同じく、既定では使わない（KJ が決める）。"
+    },
+    {
+      "id": "ue-niagara-caching",
+      "kind": "engine_doc",
+      "use": "view_only",
+      "what": "Unreal Engine の Niagara の結果を記録して再生する仕組み（Niagara Simulation Caching）の説明。Niagara を使う場合に、一時停止・シーク・リプレイで同じ絵にできるかを調べる入口。",
+      "url": "https://dev.epicgames.com/documentation/unreal-engine/caching-and-reusing-your-system",
+      "caveat": "Niagara は今のプロジェクトに入っていない。入れるかは KJ が決める（プロンプトの「KJ が決めること」4）。"
+    }
+  ]
+}
