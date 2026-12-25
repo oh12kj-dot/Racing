@@ -132,7 +132,7 @@ def candidate_reference_rpm(audio, rate, cylinders, rpm_min, rpm_max):
     return (estimate if rpm_min <= estimate <= rpm_max else np.nan), float(margin)
 
 
-def analyze_capture(audio, rate, taps, cylinders, window_s=0.25, hop_s=0.05):
+def analyze_capture(audio, rate, taps, cylinders, window_s=0.25, hop_s=0.05, max_range=None):
     window = int(window_s * rate)
     timeline = taps[:, 0]
     for start in range(0, len(audio) - window + 1, int(hop_s * rate)):
@@ -142,6 +142,11 @@ def analyze_capture(audio, rate, taps, cylinders, window_s=0.25, hop_s=0.05):
         before = np.searchsorted(timeline, times[0], side="right") - 1
         after = np.searchsorted(timeline, times[-1], side="left")
         if np.any(np.diff(timeline[before:after + 1]) > 0.015):
+            continue
+        middle = len(times) // 2
+        nearest = before + np.argmin(np.abs(timeline[before:after + 1] - times[middle]))
+        _, _, _, load, gear, cabin, distance, _ = taps[nearest]
+        if max_range is not None and distance > max_range:
             continue
         sample_rpm = np.interp(times, timeline, taps[:, 1])
         dop = np.interp(times, timeline, taps[:, 2])
@@ -154,14 +159,11 @@ def analyze_capture(audio, rate, taps, cylinders, window_s=0.25, hop_s=0.05):
             _, orders, irregularity = order_metrics(spectrum, cylinders, turns)
         except ValueError:
             continue
-        middle = len(times) // 2
         firing_order = cylinders / 2
         order_axis = np.arange(len(spectrum)) / turns
         measured = peak_near(order_axis, np.sqrt(spectrum), firing_order,
                              tolerance=max(0.08, 1 / (turns * firing_order)))
         observed = measured * sample_rpm[middle] / 60
-        nearest = before + np.argmin(np.abs(timeline[before:after + 1] - times[middle]))
-        _, _, _, load, gear, cabin, distance, _ = taps[nearest]
         recorded = np.interp(times[middle], timeline, taps[:, 7])
         recorded_error = 100 * (observed / (recorded * cylinders / 120) - 1) if recorded > 0 else np.nan
         yield (times[middle], sample_rpm[middle], recorded, load, gear, cabin, distance,
@@ -178,11 +180,14 @@ def main():
     parser.add_argument("--car", type=int)
     parser.add_argument("--rpm-min", type=float, default=800)
     parser.add_argument("--rpm-max", type=float, default=8000)
+    parser.add_argument("--max-range", type=float, help="Ignore capture windows farther than this distance in metres")
     args = parser.parse_args()
     if (args.trace is None) != (args.car is None):
         parser.error("--trace and --car must be supplied together")
     if not 1 <= args.cylinders <= 42 or not 0 < args.rpm_min < args.rpm_max:
         parser.error("cylinders must be 1–42 and RPM limits must be positive and increasing")
+    if args.max_range is not None and (args.trace is None or args.max_range <= 0):
+        parser.error("--max-range requires a capture trace and a positive distance")
     audio, rate = read_pcm(args.wav)
     with args.output.open("w", encoding="utf-8", newline="") as destination:
         writer = csv.writer(destination)
@@ -190,7 +195,8 @@ def main():
             writer.writerow(["audio_s", "rpm", "recorded_rpm", "load", "gear", "cabin", "range_m", "centroid_hz",
                              "below_firing_db", "pitch_hz", "pitch_error_pct", "recorded_pitch_error_pct",
                              *(f"order_{i / 2:g}_db" for i in range(1, 3 * args.cylinders + 1))])
-            writer.writerows(analyze_capture(audio, rate, read_taps(args.trace, args.car), args.cylinders))
+            writer.writerows(analyze_capture(audio, rate, read_taps(args.trace, args.car), args.cylinders,
+                                            max_range=args.max_range))
         else:
             writer.writerow(["audio_s", "candidate_rpm", "candidate_margin_db", "centroid_hz"])
             size, hop = rate // 4, rate // 20
