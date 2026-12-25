@@ -132,10 +132,12 @@ def candidate_reference_rpm(audio, rate, cylinders, rpm_min, rpm_max):
     return (estimate if rpm_min <= estimate <= rpm_max else np.nan), float(margin)
 
 
-def analyze_capture(audio, rate, taps, cylinders, window_s=0.25, hop_s=0.05, max_range=None):
+def analyze_capture(audio, rate, taps, cylinders, window_s=0.25, hop_s=0.05,
+                    max_range=None, end_s=None):
     window = int(window_s * rate)
     timeline = taps[:, 0]
-    for start in range(0, len(audio) - window + 1, int(hop_s * rate)):
+    last = len(audio) if end_s is None else min(len(audio), round(end_s * rate))
+    for start in range(0, last - window + 1, int(hop_s * rate)):
         times = (start + np.arange(window)) / rate
         if times[0] < timeline[0] or times[-1] > timeline[-1]:
             continue
@@ -181,6 +183,7 @@ def main():
     parser.add_argument("--rpm-min", type=float, default=800)
     parser.add_argument("--rpm-max", type=float, default=8000)
     parser.add_argument("--max-range", type=float, help="Ignore capture windows farther than this distance in metres")
+    parser.add_argument("--end-s", type=float, help="Limit capture measurements to this end time in seconds")
     args = parser.parse_args()
     if (args.trace is None) != (args.car is None):
         parser.error("--trace and --car must be supplied together")
@@ -188,6 +191,8 @@ def main():
         parser.error("cylinders must be 1–42 and RPM limits must be positive and increasing")
     if args.max_range is not None and (args.trace is None or args.max_range <= 0):
         parser.error("--max-range requires a capture trace and a positive distance")
+    if args.end_s is not None and (args.trace is None or args.end_s <= 0):
+        parser.error("--end-s requires a capture trace and a positive time")
     audio, rate = read_pcm(args.wav)
     with args.output.open("w", encoding="utf-8", newline="") as destination:
         writer = csv.writer(destination)
@@ -196,7 +201,7 @@ def main():
                              "below_firing_db", "pitch_hz", "pitch_error_pct", "recorded_pitch_error_pct",
                              *(f"order_{i / 2:g}_db" for i in range(1, 3 * args.cylinders + 1))])
             writer.writerows(analyze_capture(audio, rate, read_taps(args.trace, args.car), args.cylinders,
-                                            max_range=args.max_range))
+                                            max_range=args.max_range, end_s=args.end_s))
         else:
             writer.writerow(["audio_s", "candidate_rpm", "candidate_margin_db", "centroid_hz"])
             size, hop = rate // 4, rate // 20
