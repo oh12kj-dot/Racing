@@ -29,7 +29,13 @@
 
 ## 音声・性能
 
-参考録音の停止条件で中断した。キャプチャの計測追加、Development/Shipping のビルド、全車の録音、その再録ばらつき、24台の性能と音声バスの検証は未実施。実装変更は未着手。次回は [Design Contract](DESIGN-CONTRACT.md) に従って計測追加と変更前キャプチャから進める。
+キャプチャ限定の 10 ms の記録、3本のステムと Generate 時間を追加した。通常経路は `Generate<false>` を使う。独立レビューで通常経路のサンプル計算順序、ソロ・5.1・音量処理、変更範囲を確認した。録音なしの Shipping の実行確認は別途行う。
+
+Development のビルドと配布用アーカイブのチェックが成功した。音声ライブラリには既存の実況・場内放送を使った。テスト用アーカイブとログは `target/app1/`、音声キャプチャと再実行用スクリプトは `target/sound/baseline/`。実行環境は UE 5.8、MSVC 14.44.35227。
+
+固定60 Hz の動作確認は録画の事前生成を待ってから等速再生した。Mustang GT 車内15秒（1始まりのスロット5、style 2）ではステム有無の主 WAV が SHA-256 `4661d06bd8dd39f00ef191c7d416ecaeac457c9bfaf8325cffdc8e7639b4d5b5` で一致した。両方とも engine_tap は1,500行で間隔は10 ms。3本のステムの和と主 WAV は全サンプル一致した。証拠は `target/sound/baseline/smoke-precomputed/road/road_mustang/`。この測定は動作確認で、24台の性能比較には使わない。
+
+車外の候補カメラは既存の `venueview:screenstand`。ホームストレートのコース座標3,978 m、横 -38 m、高さ4 mに固定される。各車の最接近距離と通過回数は engine_tap の距離で確認する。
 
 ## ローカルブランチの確認
 

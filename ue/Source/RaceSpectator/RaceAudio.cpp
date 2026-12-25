@@ -13,6 +13,7 @@
 
 #include "Components/AudioComponent.h"
 #include "GameFramework/Actor.h"
+#include "HAL/PlatformTime.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
@@ -206,6 +207,7 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
     RaceOpeningWording=ForcedOpeningWording=INDEX_NONE;
     bGridPreviewPlayed=false;
     FParse::Value(FCommandLine::Get(),TEXT("SimAppAudioCapture="),CapturePath);
+    bCaptureStems=!CapturePath.IsEmpty() && FParse::Param(FCommandLine::Get(),TEXT("SimAppAudioCaptureStems"));
     // How much of the run the WAV keeps: the first 135 s, or a whole race for a listening check. The whole race leaves
     // the pauses out (the recording may still be computed for a long time before the start).
     if(FParse::Value(FCommandLine::Get(),TEXT("SimAppAudioCaptureSeconds="),CaptureSeconds))
@@ -716,6 +718,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
     float BestDistance=2000.f;
     float Gain[MaxCars]={}, AmpSum=0., Weighted=0.;
     int32 Used=0;
+    bCaptureSoloValid=!CapturePath.IsEmpty() && Solo>=0 && Solo<int32(A.CarCount) && A.Status[Solo].run_state!=SIM_RUN_WITHDRAWN;
     for(int32 C=0;C<MaxCars;++C)
     {
         auto& V=Voice[C]; V.TAmp=0.; V.TFence=0.f;
@@ -730,6 +733,8 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
         BestDistance=FMath::Min(BestDistance,Range);
         V.TSpeed=FMath::Lerp(float(A.Status[C].speed_mps),float(B.Status[C].speed_mps),T);
         V.TRpm=FMath::Clamp(FMath::Lerp(float(A.EngineRpm[C]),float(B.EngineRpm[C]),T),0.f,bSingleSeater ? 12200.f : 9600.f);
+        if(!CapturePath.IsEmpty())
+            CaptureRecordedRpm[C]=FMath::Lerp(float(A.EngineRpm[C]),float(B.EngineRpm[C]),T);
         V.TLoad=Sat(FMath::Lerp(float(A.Pedals[C].throttle),float(B.Pedals[C].throttle),T));
         if(!bReferenceAcoustics && bRunning && ToGreen>0. && ToGreen<=2.1 && FMath::Abs(V.TSpeed)<1.4f && Range<210.f
             && A.Status[C].run_state==SIM_RUN_RUNNING && A.Status[C].pit_phase==SIM_PIT_RACING)
@@ -993,7 +998,16 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
         Frames=FMath::RoundToInt(FMath::Clamp(Dt,0.,.1)*Rate);
     if(Frames)
     {
-        Generate(Frames,bRunning);
+        const int32 CaptureFrames=!CapturePath.IsEmpty() && (bRunning || !bCapturePlayingOnly)
+            ? FMath::Clamp(Rate*CaptureSeconds-Capture.Num()/2,0,Frames) : 0;
+        if(CaptureFrames>0)
+        {
+            const double Start=FPlatformTime::Seconds();
+            Generate<true>(Frames,bRunning,CaptureFrames);
+            CaptureTimings.Add({Capture.Num()/2,Frames,(FPlatformTime::Seconds()-Start)*1000.});
+        }
+        else
+            Generate<false>(Frames,bRunning);
         if(W)
         {
             const TArray<int16>& Out=bSurround ? Surround : Block;
@@ -1005,7 +1019,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
                 AC->Play(); bDidPlay=true;
             }
         }
-        if(!CapturePath.IsEmpty() && (bRunning || !bCapturePlayingOnly) && Capture.Num()<int64(Rate)*2*CaptureSeconds) Capture.Append(Block);
+        if(CaptureFrames>0) Capture.Append(Block.GetData(),2*CaptureFrames);
         ++Blocks;
         if(bRunning && !bMuted)
         {
@@ -1061,15 +1075,40 @@ void FRaceAudio::AimVenueSpeakers(const FVector& Eye,const FVector& Right)
     }
 }
 
-void FRaceAudio::Generate(int32 Frames,bool bRunning)
+void FRaceAudio::CaptureEngineTap(int32 Sample,int32 Car)
+{
+    const FVoice& V=Voice[Car];
+    CaptureTaps.Add({Sample,Car+1,V.Style,int32(V.TGear),int32(V.TCabin),V.Rev,V.TRpm,
+        CaptureRecordedRpm[Car],V.TLoad,V.TSpeed,V.TRange,V.Dop,V.TDop,V.TRear});
+}
+
+template<bool bCapture>
+void FRaceAudio::Generate(int32 Frames,bool bRunning,int32 CaptureFrames)
 {
     Block.SetNumUninitialized(Frames*2);
     if(bSurround) Surround.SetNumUninitialized(Frames*6);
+    const int32 CaptureStart=bCapture ? Capture.Num()/2 : 0;
+    if constexpr(bCapture)
+    {
+        if(bCaptureStems)
+        {
+            CaptureEngine.AddZeroed(2*CaptureFrames);
+            CaptureRoad.AddZeroed(2*CaptureFrames);
+            CaptureOther.AddZeroed(2*CaptureFrames);
+        }
+    }
     if(!bRunning || bMuted)
     {
         if(bRunning) AdvanceSilentSpeech(Frames);
         FMemory::Memzero(Block.GetData(),Block.Num()*sizeof(int16));
         if(bSurround) FMemory::Memzero(Surround.GetData(),Surround.Num()*sizeof(int16));
+        if constexpr(bCapture)
+        {
+            constexpr int32 Interval=Rate/100;
+            if(bCaptureSoloValid)
+                for(int32 I=(Interval-CaptureStart%Interval)%Interval;I<CaptureFrames;I+=Interval)
+                    CaptureEngineTap(CaptureStart+I,Solo);
+        }
         return;
     }
     // 5.1 sends (unused in stereo). Lfe low-pass: two one-pole stages at 120 Hz.
@@ -1111,6 +1150,8 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
     const float SpeechLowCut=1.f-FMath::Exp(-TAU*400.f/Rate), SpeechHighCut=1.f-FMath::Exp(-TAU*3500.f/Rate);
     for(int32 I=0;I<Frames;++I)
     {
+        const bool bStem=bCapture && bCaptureStems && I<CaptureFrames;
+        const bool bTap=bCapture && I<CaptureFrames && (CaptureStart+I)%(Rate/100)==0;
         float PARearL=0.f, PARearR=0.f;
         const float NL=Noise(), NR=Noise();
         Approach(WindL,NL,.030f); Approach(WindR,NR,.033f);
@@ -1129,6 +1170,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
             +.20f*Sample(Sine,Wrap(5.f*CrowdPhase+.29f*WindR)))*(.20f+2.f*FMath::Abs(MidR));
         float L=Bed+Ch*(WindL+1.7f*MidR+.18f*Voices)*(.73f-.20f*CrowdPan);
         float R=Bed+Ch*(WindR+1.7f*MidL+.18f*Voices)*(.73f+.20f*CrowdPan);
+        const float BeforePackL=L, BeforePackR=R;
         if(bSingleSeater)
         {
             Approach(FormulaPackL,FormulaPackTargetL,.00023f);
@@ -1139,6 +1181,8 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
             L+=FormulaPackL*(Texture+.78f*WindL+.35f*MidR);
             R+=FormulaPackR*(Texture+.78f*WindR+.35f*MidL);
         }
+        float StemEngineL=bStem ? Bed+(L-BeforePackL) : 0.f, StemEngineR=bStem ? Bed+(R-BeforePackR) : 0.f;
+        float StemRoadL=0.f, StemRoadR=0.f;
         // 5.1: ambience is copied to the surrounds; cars behind move there; speech moves to the centre.
         const float AmbL=L, AmbR=R;
         float MoveL=0.f, MoveR=0.f, RearL=0.f, RearR=0.f, SpeechC=0.f;
@@ -1195,6 +1239,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
             Approach(V.Drift,Nz,.00082f);
             Approach(V.Rev,V.TRpm,V.Shift>.08f?.0090f:.0035f);
             Approach(V.Dop,V.TDop,.0019f);
+            if(bTap && Solo<0) CaptureEngineTap(CaptureStart+I,M.Car);
             Approach(V.Load,V.TLoad,V.TLoad<V.Load?.0028f:.0014f);
             Approach(V.PreviousLoad,V.Load,.00019f);
             Approach(V.Lift,Sat((V.PreviousLoad-V.Load)*2.55f),.0019f);
@@ -1274,6 +1319,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
             Approach(V.Cut,V.ShiftPitch>0.f ? .79f*Ease(.11f,.7f,V.Shift) : 0.f,.022f);
             V.Pop*=.99930f; V.Shift*=V.ShiftPitch>0.f?.99877f:.99957f;
             float Dry=Motor*(1.f-V.Cut)+Gear+Kerb+Gravel+Tyre+Wind+Click+Pop;
+            float RoadDry=bStem ? Kerb+Gravel+Tyre+Wind : 0.f;
             if(bFormulaExterior)
             {
                 // Smooth, speed-linked aero/tyre noise. Side-on turbulence is brief;
@@ -1281,6 +1327,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
                 const float Side=1.f-Ease(.14f,.51f,FMath::Abs(V.TRear-.5f));
                 const float Flow=Ease(19.f,76.f,V.TSpeed)*(.28f+.72f*Side);
                 Dry+=Flow*(.066f*(Nz-V.Noise)+.046f*V.Noise+.039f*(WindL+WindR));
+                if(bStem) RoadDry+=Flow*(.066f*(Nz-V.Noise)+.046f*V.Noise+.039f*(WindL+WindR));
             }
             if(V.TCabinMix>.001f)
             {
@@ -1293,6 +1340,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
                 Approach(V.CabinEnvelope,Magnitude,Magnitude>V.CabinEnvelope ? .0026f : .00022f);
                 const float Makeup=FMath::Lerp(1.82f,1.19f,Ease(.10f,.42f,V.CabinEnvelope));
                 Dry*=FMath::Lerp(1.f,Makeup,Cabin);
+                if(bStem) RoadDry=(RoadDry+Cabin*(.21f*Wind+.14f*(Kerb+Gravel+Tyre)))*FMath::Lerp(1.f,Makeup,Cabin);
             }
             else { V.CabinEnvelope=0.f; }
             if(Wetness>0.f)
@@ -1302,9 +1350,16 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
                 const float Spray=V.WetRoadEnvelope*Air*FMath::Lerp(1.11f,.72f,V.TCabinMix);
                 RainRoadPeak=FMath::Max(RainRoadPeak,FMath::Abs(Spray*V.Amp*Balance));
                 Dry+=Spray;
+                if(bStem) RoadDry+=Spray;
             }
             const float Sig=Dry*V.Amp*Balance;
             L+=Sig*V.PanL; R+=Sig*V.PanR;
+            if(bStem)
+            {
+                const float RoadSig=RoadDry*V.Amp*Balance;
+                StemRoadL+=RoadSig*V.PanL; StemRoadR+=RoadSig*V.PanR;
+                StemEngineL+=(Sig-RoadSig)*V.PanL; StemEngineR+=(Sig-RoadSig)*V.PanR;
+            }
             if(bSurround)
             {
                 Approach(V.Front,V.TFront,bBlendView?.00039f:.0014f);
@@ -1333,10 +1388,16 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
                     const float SideSignal=(KerbSide+TyreSide)*V.Amp*V.TCabinMix*Texture[V.Style];
                     L+=SideSignal*(Side==0 ? .86f:.32f);
                     R+=SideSignal*(Side==1 ? .86f:.32f);
+                    if(bStem)
+                    {
+                        StemRoadL+=SideSignal*(Side==0 ? .86f:.32f);
+                        StemRoadR+=SideSignal*(Side==1 ? .86f:.32f);
+                    }
                 }
             }
             ReturnL+=Sig*M.Room*V.PanL; ReturnR+=Sig*M.Room*V.PanR;
         }
+        if(bTap && bCaptureSoloValid) CaptureEngineTap(CaptureStart+I,Solo);
         // A quiet first return keeps the car from sounding like a dry mono
         // oscillator attached to the camera; unequal stereo taps, no infinite tail.
         // (Same sums as before, held in named values so 5.1 can reuse them; the stereo result is identical.)
@@ -1462,6 +1523,24 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
         };
         Block[2*I]=PCM(L);
         Block[2*I+1]=PCM(R);
+        if(bStem)
+        {
+            const float BedGain=(1.f-SpeechDuck)*PABed*SceneGain;
+            const auto WriteStem=[&](int32 Side,float Full,float EngineSignal,float RoadSignal)
+            {
+                const int32 BlockIndex=2*I+Side, StemIndex=2*CaptureStart+BlockIndex;
+                // Apply the actual mix's output gain to both stems, including the shared soft knee.
+                const float Linear=.86f*Master;
+                const float Level=FMath::Abs(Full*Linear)<.72f ? Linear : float(Block[BlockIndex])/(32767.f*Full);
+                const float Scale=32767.f*BedGain*Level;
+                const auto Quantize=[](float Value) { return int16(FMath::RoundToInt(FMath::Clamp(Value,-32768.f,32767.f))); };
+                CaptureEngine[StemIndex]=Quantize(EngineSignal*Scale);
+                CaptureRoad[StemIndex]=Quantize(RoadSignal*Scale);
+                CaptureOther[StemIndex]=Quantize(float(Block[BlockIndex])-CaptureEngine[StemIndex]-CaptureRoad[StemIndex]);
+            };
+            WriteStem(0,L,StemEngineL,StemRoadL);
+            WriteStem(1,R,StemEngineR,StemRoadR);
+        }
         if(bSurround)
         {
             // Same gains as the stereo bed above: duck, then the user's scene level.
@@ -5593,18 +5672,30 @@ void FRaceAudio::ToggleMute()
     Discontinuity();
     SaveSettings();
 }
+void FRaceAudio::SaveCaptureWave(const FString& Path,const TArray<int16>& PCM)
+{
+    TArray<uint8> Bytes;
+    FMemoryWriter W(Bytes);
+    auto Four=[&](const ANSICHAR* P) { W.Serialize(const_cast<ANSICHAR*>(P),4); };
+    uint32 Size=uint32(PCM.Num()*2), Riff=Size+36, Fmt=16, SampleRate=Rate, ByteRate=Rate*4;
+    uint16 Format=1, Channels=2, Align=4, Bits=16;
+    Four("RIFF"); W<<Riff; Four("WAVE"); Four("fmt "); W<<Fmt<<Format<<Channels<<SampleRate<<ByteRate<<Align<<Bits;
+    Four("data"); W<<Size; if(Size) W.Serialize(const_cast<int16*>(PCM.GetData()),Size);
+    FFileHelper::SaveArrayToFile(Bytes,*Path);
+}
+
 void FRaceAudio::Save() const
 {
     if(!VoiceReportPath.IsEmpty()) FFileHelper::SaveStringToFile(VoiceCastReport()+VoiceTrace,*VoiceReportPath,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
     if(CapturePath.IsEmpty() || !bEnabled) return;
-    TArray<uint8> Bytes;
-    FMemoryWriter W(Bytes);
-    auto Four=[&](const ANSICHAR* P) { W.Serialize(const_cast<ANSICHAR*>(P),4); };
-    uint32 Size=uint32(Capture.Num()*2), Riff=Size+36, Fmt=16, SampleRate=Rate, ByteRate=Rate*4;
-    uint16 Format=1, Channels=2, Align=4, Bits=16;
-    Four("RIFF"); W<<Riff; Four("WAVE"); Four("fmt "); W<<Fmt<<Format<<Channels<<SampleRate<<ByteRate<<Align<<Bits;
-    Four("data"); W<<Size; if(Size) W.Serialize(const_cast<int16*>(Capture.GetData()),Size);
-    FFileHelper::SaveArrayToFile(Bytes,*CapturePath);
+    SaveCaptureWave(CapturePath,Capture);
+    if(bCaptureStems)
+    {
+        const FString Base=FPaths::ChangeExtension(CapturePath,TEXT(""));
+        SaveCaptureWave(Base+TEXT(".engine.wav"),CaptureEngine);
+        SaveCaptureWave(Base+TEXT(".road.wav"),CaptureRoad);
+        SaveCaptureWave(Base+TEXT(".other.wav"),CaptureOther);
+    }
     const FString Out=FString::Printf(TEXT("blocks=%lld\ntrack_blocks=%d\ncabin_blocks=%d\nmax_voices=%d\n"
         "audible_samples=%lld\nsilent_samples=%lld\npause_blocks=%lld\nhigh_speed_blocks=%lld\n"
         "pa_green_samples=%d\npa_finish_samples=%d\nstart=%d\nfinish=%d\nshift=%d\nfire=%d\n"
@@ -5620,8 +5711,14 @@ void FRaceAudio::Save() const
         Styles+=FString::Printf(TEXT("style%d cars=%d blocks=%d shifts=%d texture_samples=%d\n"),
             S,StyleCounts[S],StyleBlocks[S],StyleShifts[S],EngineTexture[S].Num());
     Styles+=FString::Printf(TEXT("radio_samples=%lld\ncommentary_samples=%lld\n"),RadioSamples,CommentarySamples);
-    FFileHelper::SaveStringToFile(Out+Acoustics+Styles+FString::Printf(TEXT("rain_road_blocks=%d\nrain_glass_blocks=%d\nrain_road_peak=%.6f\nrain_glass_peak=%.6f\n"),
-        RainRoadBlocks,RainGlassBlocks,RainRoadPeak,RainGlassPeak)+Trace+VoiceCastReport()+VoiceTrace,*(CapturePath+TEXT(".txt")));
+    FString Report=Out+Acoustics+Styles+FString::Printf(TEXT("rain_road_blocks=%d\nrain_glass_blocks=%d\nrain_road_peak=%.6f\nrain_glass_peak=%.6f\n"),
+        RainRoadBlocks,RainGlassBlocks,RainRoadPeak,RainGlassPeak)+Trace+VoiceCastReport()+VoiceTrace;
+    for(const FCaptureTap& Tap:CaptureTaps)
+        Report.Appendf(TEXT("engine_tap audio_s=%.3f car=%d style=%d rpm=%.3f trpm=%.3f recorded_rpm=%.3f load=%.5f gear=%d speed=%.4f cabin=%d range=%.4f dop=%.6f target_dop=%.6f rear=%.6f\n"),
+            double(Tap.Sample)/Rate,Tap.Car,Tap.Style,Tap.Rpm,Tap.TargetRpm,Tap.RecordedRpm,Tap.Load,Tap.Gear,Tap.Speed,Tap.Cabin,Tap.Range,Tap.Dop,Tap.TargetDop,Tap.Rear);
+    for(const FCaptureTiming& Timing:CaptureTimings)
+        Report.Appendf(TEXT("audio_generate audio_s=%.6f frames=%d ms=%.6f\n"),double(Timing.Sample)/Rate,Timing.Frames,Timing.Milliseconds);
+    FFileHelper::SaveStringToFile(Report,*(CapturePath+TEXT(".txt")));
 }
 void FRaceAudio::Stop()
 {

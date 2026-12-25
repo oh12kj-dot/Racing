@@ -10,6 +10,7 @@
 | `-SimAppAudioCapture=` | 値 | RaceAudio.cpp | 音を WAV に書き出す先 |
 | `-SimAppAudioCaptureNoDownshift` | スイッチ | RaceAudio.cpp | 書き出し時、シフトダウンの音を除く |
 | `-SimAppAudioCaptureSeconds=` | 値 | RaceAudio.cpp | 書き出す長さ（秒、1〜1800、既定 135）。指定すると一時停止の間は書き出さない |
+| `-SimAppAudioCaptureStems` | スイッチ | RaceAudio.cpp | WAV 書き出し時に同じ長さの機関音・接地と風・その他の3本も保存する |
 | `-SimAppAudioReferenceAcoustics` | スイッチ | RaceAudio.cpp | 書き出し時、比較用の音響にする |
 | `-SimAppAudioReferenceCabinContacts` | スイッチ | RaceAudio.cpp | 車内の接触音を比較用の旧い音にする |
 | `-SimAppAudioSilentDeviceCheck` | スイッチ | RaceAudio.cpp | ごく小さい音量（0.8%）で出力機器を確かめる |

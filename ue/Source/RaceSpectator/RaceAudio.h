@@ -148,7 +148,10 @@ private:
     static constexpr int32 TargetFrames=2880;
     static FIntPoint Cell(const FVector& P);
     uint8 Ground(const FVector& Hub,double Radius,const FTrackGeometry& Track,double S) const;
-    void Generate(int32 Frames,bool bRunning);
+    template<bool bCapture>
+    void Generate(int32 Frames,bool bRunning,int32 CaptureFrames=0);
+    void CaptureEngineTap(int32 Sample,int32 Car);
+    static void SaveCaptureWave(const FString& Path,const TArray<int16>& PCM);
     float Sample(const TArray<float>& Wave,float Phase) const;
     float Noise();
     void LoadMono(const FString& File,TArray<float>& Out);
@@ -672,7 +675,22 @@ private:
     int32 OutputFrameBytes() const { return OutputChannels()*int32(sizeof(int16)); }
     FString CapturePath, Trace;
     int32 CaptureSeconds=135;
-    bool bCapturePlayingOnly=false;
+    bool bCapturePlayingOnly=false, bCaptureStems=false;
+    struct FCaptureTap
+    {
+        int32 Sample, Car, Style, Gear, Cabin;
+        float Rpm, TargetRpm, RecordedRpm, Load, Speed, Range, Dop, TargetDop, Rear;
+    };
+    struct FCaptureTiming
+    {
+        int32 Sample, Frames;
+        double Milliseconds;
+    };
+    TArray<FCaptureTap> CaptureTaps;
+    TArray<FCaptureTiming> CaptureTimings;
+    TArray<int16> CaptureEngine, CaptureRoad, CaptureOther;
+    float CaptureRecordedRpm[MaxCars]={};
+    bool bCaptureSoloValid=false;
     FVector Stands[2]={}, LastListener=FVector::ZeroVector;
     // Points along the crest of the grass spectator banks (VenueSpectatorBanks.h): a thinner crowd than the stands.
     TArray<FVector> BankCrowd;
