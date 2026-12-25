@@ -51,4 +51,10 @@ Mustang7G は動画ファイルを直接取得できる投稿も確認した。I
 
 Atan の [2024 GT Premium の走行中の異音](https://www.mustang7g.com/forums/threads/new-2024-mustang-premium-weird-interior-background-noise-while-driving.167391/) から車内の24.85秒を確保した。最初の加速と思われる3〜6秒では約1,300〜2,100 rpmの候補がある。投稿の目的が異音の記録で、ギア位置・速度比・負荷と純正部品の状態を検証できないため定量基準から除外した。同じスレッドの別の録音は停車して調べる異音、[別の投稿](https://www.mustang7g.com/forums/threads/gt-noise-on-startup-and-acceleration.158211/) の2本は停車中の始動・車体下の近接音だった。
 
-適格音源を2本以上確保してから較正を再開する。最低限、純正 S650 GT の車内・外それぞれで、加速・アクセルオフ・変速が識別できるものを優先する。後から KJ 提供ファイルを使う場合は `target/sound/refs/inbox/` に置き、出典・使用条件・録音位置と、分かる範囲で変速機・排気モードを記録する。
+### CarExpert の6速MT車内走行
+
+[CarExpert の豪州向け GT レビュー](https://www.carexpert.com.au/car-videos/watch/ford-mustang-v8-video-review-QSJ9p6Mu) の「Pure Sound」18:01–20:55を、ページが公開する AAC トラックから48 kHzステレオ WAVにした。保存先は `target/sound/refs/road_mustang/carexpert-pure-sound-1081-1255.wav`。走行中の車内画角が続く18:42–19:59と、19:01前後・19:06前後で運転者がシフトレバーへ手を伸ばす場面を映像で確認した。章全体にはテールパイプの近接画角や編集点があり、音声マイクの位置・可変排気モードも未確認。
+
+車内画角の19:04.5–19:05.75では点火ベースの候補が約2,870〜2,950 rpm。前後には候補の飛びがあり、ハンドル上の機材と露出でメーターの速度・ギアを確実に読めないため、変速比による照合は未成立。章全体では −0.47 dBTP、フルスケールのPCMサンプル0個。低速走行と変速候補の資料には使えるが、負荷別の数値基準には入れていない。出典・ハッシュ・用途は [sources.csv](road_mustang/sources.csv)。
+
+適格音源を2本以上確保してから較正を再開する。純正 S650 GT の車内・外それぞれで、加速・アクセルオフ・変速が識別できるものを優先する。後から KJ 提供ファイルを使う場合は `target/sound/refs/inbox/` に置き、出典・使用条件・録音位置と、分かる範囲で変速機・排気モードを記録する。
