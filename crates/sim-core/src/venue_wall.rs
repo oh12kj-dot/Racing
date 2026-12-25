@@ -421,7 +421,9 @@ mod tests {
             }])
         };
         let p = crate::variants::expanded_spectator_gt3_params(4);
-        let rest = Vec3::new(0.0, p.mass.cg_height, p.dimensions.length * 0.5 + 0.01);
+        let body = p.collision_box();
+        let nose = body.center_x + body.length * 0.5;
+        let rest = Vec3::new(0.0, p.mass.cg_height, nose + 0.01);
         let car = |x, yaw, v| Vehicle::new_with_velocity(p.clone(), x, yaw, v).unwrap();
         let pinned = car(rest, FRAC_PI_2, Vec3::ZERO);
         let w = wall(true);
@@ -434,5 +436,52 @@ mod tests {
         assert!(!w.at_divider_nose(&car(rest + Vec3::Z * 0.06, FRAC_PI_2, Vec3::ZERO)));
         let pit_side = Vec3::new(rest.x, rest.y, -rest.z);
         assert!(!w.at_divider_nose(&car(pit_side, -FRAC_PI_2, Vec3::ZERO)));
+    }
+
+    /// Stage 2 V2: nose-first and tail-first, every car meets a wall where its body ends.
+    #[test]
+    fn off_centre_bodies_meet_a_wall_at_their_own_ends() {
+        let station = |x| BarrierStation {
+            s: x + 5.0,
+            bottom: [x, -1.0, 0.0],
+            top: [x, 2.0, 0.0],
+            inward: [0.0, 0.0, 1.0],
+        };
+        let w = VenueWalls::new(&[BarrierStrip {
+            id: "wall".into(),
+            side: BarrierSide::Left,
+            two_sided: false,
+            keep_legacy_boards: false,
+            stations: vec![station(-9.0), station(9.0)],
+        }]);
+        for p in crate::contact::tests::bundled() {
+            let b = p.collision_box();
+            // Yaw +90 degrees points the nose at the wall (-Z).
+            for (yaw, reach) in [
+                (FRAC_PI_2, b.length * 0.5 + b.center_x),
+                (-FRAC_PI_2, b.length * 0.5 - b.center_x),
+            ] {
+                let hits = |z: f64| {
+                    let v = Vec3::new(0.0, 0.0, -0.06);
+                    let at = Vec3::new(0.0, p.mass.cg_height, z);
+                    let car = Vehicle::new_with_velocity(p.clone(), at, yaw, v).unwrap();
+                    let (half_extents, box_offset) = car.chassis_box();
+                    w.first_impact(ChassisMotion {
+                        position: at,
+                        orientation: car.state().orientation,
+                        velocity: v,
+                        angular_velocity: Vec3::ZERO,
+                        mass: p.mass.total_kg,
+                        inverse_inertia: Vec3::splat(1.0),
+                        half_extents,
+                        box_offset,
+                        dt: 1.0 / 240.0,
+                    })
+                    .is_some()
+                };
+                assert!(!hits(reach + 0.01), "{} yaw {yaw}: early", p.name);
+                assert!(hits(reach - 0.001), "{} yaw {yaw}: late", p.name);
+            }
+        }
     }
 }

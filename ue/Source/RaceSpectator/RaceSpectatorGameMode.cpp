@@ -2,6 +2,7 @@
 #include "SimAppOptions.h"
 #include "VenueCrowdAnimation.h"
 #include "RoadSportRoster.h"
+#include "GT3Roster.h"
 #include "CoreGlobals.h"
 #include "RaceBroadcastIntro.h"
 #include "RaceDisplayPresets.h"
@@ -1016,7 +1017,7 @@ FText ARaceSpectatorGameMode::GarageTitle() const
         const int32 Family = RoadSportRoster::FamilyBySlot(Slot);
         return FText::FromString(RoadSportRoster::IsFamily(Family) ? RoadSportRoster::DisplayNames[Family] : TEXT("Road Sport"));
     }
-    return FText::FromString(FString::Printf(TEXT("%s  /  CAR %d"), bFormulaRace ? TEXT("Formula AX-26") : TEXT("GT3"), Slot+1));
+    return FText::FromString(FString::Printf(TEXT("%s  /  CAR %d"), bFormulaRace ? TEXT("Formula AX-26") : GT3Roster::DisplayName(GT3Cockpit.BodyStyle(Slot)), Slot+1));
 }
 
 FText ARaceSpectatorGameMode::GarageDetail() const

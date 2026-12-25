@@ -14,6 +14,7 @@ import sys
 from gt3_body import Skin
 from gt3_coachwork import Coachwork, DESIGNS
 from gt3_fidelity import break_line
+from gt3_measured import MeasuredCoachwork
 
 
 def audit_quarter(name, skin, spec):
@@ -84,7 +85,7 @@ def audit(source, folder=None):
                     assert jacobian > .05, (name, x, u, v, jacobian)
         report = {"stations": len(design.sections), "symmetric_pairs": checks}
         if name in ("ion", "mesa"):
-            report["quarter_min_dx"] = audit_quarter(name, skin, spec)
+            report["quarter_min_dx"] = audit_quarter(name, MeasuredCoachwork(design, spec), spec)  # the skin that ships
         if folder:
             glb = folder / f"gt_grid_{name}.glb"
             output = json.loads(glb.with_suffix(".summary.json").read_text(encoding="utf8"))

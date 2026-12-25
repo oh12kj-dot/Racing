@@ -101,7 +101,7 @@ fn waits_for_stopped_body(w: &World, i: usize, pit_held: impl Fn(usize) -> bool)
     if st.velocity.xz().length() > 0.35 || st.forward().dot(f.tangent) < 0.91 {
         return false;
     }
-    let own = e.vehicle.params().dimensions;
+    let own = e.vehicle.params().collision_box();
     let hlen = 0.5 * own.length;
     let hwid = 0.5 * own.width;
     cars.iter().enumerate().any(|(j, lead)| {
@@ -116,7 +116,7 @@ fn waits_for_stopped_body(w: &World, i: usize, pit_held: impl Fn(usize) -> bool)
         if p.velocity.xz().length() > 0.35 {
             return false;
         }
-        let d = lead.vehicle.params().dimensions;
+        let d = lead.vehicle.params().collision_box();
         let dq = track.frame_at(lead.coord.s);
         let extent_s = (p.forward().dot(dq.tangent).abs() * d.length
             + p.right().dot(dq.tangent).abs() * d.width)
@@ -124,9 +124,13 @@ fn waits_for_stopped_body(w: &World, i: usize, pit_held: impl Fn(usize) -> bool)
         let extent_t = (p.forward().dot(dq.lateral).abs() * d.length
             + p.right().dot(dq.lateral).abs() * d.width)
             * 0.5;
+        // Between the box centres, not the CGs.
+        let gap_s = ds + d.center_x * p.forward().dot(dq.tangent)
+            - own.center_x * st.forward().dot(f.tangent);
+        let lead_t = lead.coord.t + d.center_x * p.forward().dot(dq.lateral);
         let ego_path_t =
             e.coord.t + ds * st.forward().dot(f.lateral) / st.forward().dot(f.tangent).max(0.91);
-        ds - hlen - extent_s <= 4.5 && (ego_path_t - lead.coord.t).abs() < hwid + extent_t - 0.12
+        gap_s - hlen - extent_s <= 4.5 && (ego_path_t - lead_t).abs() < hwid + extent_t - 0.12
     })
 }
 
@@ -1392,21 +1396,21 @@ impl RaceSession {
             sim_core::ConsumablesConfig::race_default()
         };
         world.set_consumables(Some(consumables));
-        let road_stop = config.spectator_road
-            && matches!(config.pit_call_policy, PitCallPolicy::Laps { .. });
-        let pit_specs: Vec<VehicleParams> = if let Some(specs) = road_specs.as_ref().filter(|_| road_stop)
-        {
-            // Register the pit approach and braking profile for every road car, not just the Supra.
-            specs.to_vec()
-        } else if let Some(ref specs) = gt3_specs {
-            specs.clone()
-        } else if config.mixed {
-            (0..sim_core::variants::VARIANT_COUNT)
-                .map(sim_core::variants::variant_params)
-                .collect()
-        } else {
-            vec![params.clone()]
-        };
+        let road_stop =
+            config.spectator_road && matches!(config.pit_call_policy, PitCallPolicy::Laps { .. });
+        let pit_specs: Vec<VehicleParams> =
+            if let Some(specs) = road_specs.as_ref().filter(|_| road_stop) {
+                // Register the pit approach and braking profile for every road car, not just the Supra.
+                specs.to_vec()
+            } else if let Some(ref specs) = gt3_specs {
+                specs.clone()
+            } else if config.mixed {
+                (0..sim_core::variants::VARIANT_COUNT)
+                    .map(sim_core::variants::variant_params)
+                    .collect()
+            } else {
+                vec![params.clone()]
+            };
         if !config.spectator_road || road_stop {
             world.enable_pit_lane(pit_def, &pit_specs);
         }

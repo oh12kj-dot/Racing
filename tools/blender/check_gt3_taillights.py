@@ -24,6 +24,28 @@ def clearance(q, triangles):
     return facing_depth(triangles, ray, 0, -1)-(q[0]+5.)
 
 
+def nearest(points, triangles):
+    """Distance to the closest body face. The photo-measured lamps turn onto the
+    side of the car, where a gap measured straight along the car says nothing about it."""
+    out=[]
+    a,b,c=triangles[:,0],triangles[:,1],triangles[:,2]
+    n=np.cross(b-a,c-a)
+    area=(n*n).sum(axis=1)
+    keep=area>1e-16
+    a,b,c,n,area=a[keep],b[keep],c[keep],n[keep],area[keep]
+    for p in points:
+        flat=(((p-a)*n).sum(axis=1)/area)[:,None]*n
+        q=p-flat
+        side=[(np.cross(v-u,q-u)*n).sum(axis=1)>=0 for u,v in ((a,b),(b,c),(c,a))]
+        best=np.where(np.all(side,axis=0),np.linalg.norm(flat,axis=1),np.inf).min()
+        for u,v in ((a,b),(b,c),(c,a)):
+            e=v-u
+            t=np.clip(((p-u)*e).sum(axis=1)/np.maximum((e*e).sum(axis=1),1e-18),0.,1.)[:,None]
+            best=min(best,np.linalg.norm(p-u-t*e,axis=1).min())
+        out.append(best)
+    return np.array(out)
+
+
 def report(path, strict):
     mesh=load_glb(path)
     body=mesh('body')
@@ -39,6 +61,10 @@ def report(path, strict):
         out[label]['probes']=len(points)
         if strict and label in ('cover','emitter'):
             assert np.isfinite(gap).all(), (path,label,'unsupported')
+            if path.stem.endswith(('ridge','flare','crest','mesa','ion')):
+                gap=nearest(points,body)
+                out[label]['nearest_max']=float(gap.max())
+                assert gap.max()<.012, (path,label,out[label])
             assert np.quantile(gap,.98)<.012, (path,label,out[label])
         if strict and label=='seat':
             assert ((gap<-.002)&(gap>-.032)).mean()>=.10, (path,label,out[label])

@@ -90,18 +90,25 @@ fn late_head_on_hit_preserves_travel_and_rebounds_once_at_seam() {
 }
 
 #[test]
-fn query_box_matches_the_original_static_wall_solver_for_every_gt3() {
+fn query_box_is_the_collision_box_for_every_gt3() {
     use sim_core::variants::{expanded_spectator_gt3_params, EXPANDED_SPECTATOR_GT3_COUNT};
 
     for style in 0..EXPANDED_SPECTATOR_GT3_COUNT {
         let params = expanded_spectator_gt3_params(style);
-        let dims = params.dimensions;
-        let clearance = 0.10_f64.min(dims.height * 0.25);
-        let height = dims.height - clearance;
-        let old_half = Vec3::new(dims.length * 0.5, height * 0.5, dims.width * 0.5);
-        let old_offset = Vec3::Y * (clearance + height * 0.5 - params.mass.cg_height);
+        // The spec's true-size box, not `dimensions` centred on the CG (stage 2).
+        let body = params.collision.expect("every GT3 has a collision box");
+        let (length, width) = (body.length.unwrap(), body.width.unwrap());
+        let full_height = body.height.unwrap();
+        let clearance = 0.10_f64.min(full_height * 0.25);
+        let height = full_height - clearance;
+        let half = Vec3::new(length * 0.5, height * 0.5, width * 0.5);
+        let offset = Vec3::new(
+            body.center_x,
+            clearance + height * 0.5 - params.mass.cg_height,
+            0.0,
+        );
         let v = Vehicle::new_with_velocity(params, Vec3::ZERO, 0.0, Vec3::ZERO).unwrap();
-        assert_eq!(v.chassis_box(), (old_half, old_offset));
+        assert_eq!(v.chassis_box(), (half, offset));
     }
 }
 

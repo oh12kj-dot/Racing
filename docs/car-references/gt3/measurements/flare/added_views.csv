@@ -1,0 +1,2 @@
+id,kind,part,page_url,locator,file,vehicle,spec_evidence,match,differences,use,checked,sha256,retrieved_at
+flare_a01,front_three_quarter,,https://newsroom.porsche.com/en_PME/2025/motorsports/porsche-the-new-911-gt3-r-model-year-2026-customer-race-car-40262.html,id 322129,target/car-references/gt3/flare/extra/322129.jpg,911 GT3 R MY26(正面・真横と同じスタジオ撮影),MY26 の発表記事の写真。前フェンダー上のルーバーと NACA 吸気口を目視,一致,資料では細部(ルーバー)の写真とされていたが、開くと車全体の斜め前だった,seam_paint_3d,目視確認,a3037b66360209fcdd3dd9cb183aeea8b7cccf86c4c3b4c4ad4add5d89d87822,2026-12-24

@@ -1,0 +1,3295 @@
+{
+  "schema": "car-references/v2",
+  "updated": "2026-12-21",
+  "classes": {
+    "outline": "輪郭の基準に使える：正対・真横・真後ろでゆがみが少なく、車の端が切れておらず、望遠〜標準レンズ相当、年式とグレードが同じで無改造。形（シルエット）合わせに使ってよい。",
+    "detail": "細部確認だけ：角度・レンズ・改造などで輪郭の基準にはならない。ライトやグリルの配置、部品の有無などの確認にだけ使う。形の合否判定には使わない。",
+    "unusable": "使えない：ゆがみが強いなどで、形にも細部にも使わない。"
+  },
+  "counts": {
+    "outline": 39,
+    "detail": 0,
+    "unusable": 0,
+    "extra_views": 133
+  },
+  "views_without_outline_photo": [],
+  "blueprints": [],
+  "blueprints_note": "対象の年式・グレードに合う三面図は見つからなかった。getoutlines には GT-R の2016年改良型と NISMO の図面、FL5 は作成依頼の受付ページだけがあり、どれも使っていない。",
+  "images_in_repo": false,
+  "images_note": "写真は著作権があるのでリポジトリに入れない。source_url のページから photo の番号（またはファイル名）の写真を手元に保存し、local_file（target/ 以下、git管理外）に置いて使う。Edmunds の写真は、ページで同じファイル名のいちばん大きい版を選ぶ。",
+  "cars": [
+    {
+      "id": "supra",
+      "name": "Toyota GR Supra（A90）",
+      "spec_file": "assets/vehicles/road_supra.spec.json",
+      "year_grade_market": "米国仕様 GR Supra 3.0／3.0 Premium、8速AT、2021〜2025年モデル",
+      "identification_evidence": [
+        "全長・全幅・全高 4381/1854/1293mm、ホイールベース2470mm、トレッド1595/1590mmが米国公式値（172.5×73.0×50.9in、WB97.2in、トレッド62.8/62.6in）と一致。",
+        "タイヤ255/35ZR19・275/35ZR19、最終減速比3.15（公式3.154）が一致。",
+        "最大トルク499Nm＝368lb-ft。2021年モデル以降の382hp版の値で、2020年モデル（365lb-ft）ではない。"
+      ],
+      "identification_caveats": "3.0と3.0 Premiumは機械的に同じで数値では区別できない。重量1537kgは公式3,400lb（約1542kg）とほぼ一致。リポジトリの写真資料は2019年の日本仕様RZも使っていて、市場が混ざっている。",
+      "photo_notes": "トヨタ米国プレスルーム 2023 Toyota GR Supra（3.0、マットホワイト、スタジオ）画像001・004・005 撮影車は6速MTの2023年3.0。外観は8速ATと同じ。",
+      "views": {
+        "front": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "メーカー公式のスタジオ写真。正対・遠めから撮っていてゆがみが少なく、車全体が写っている。",
+          "source": "トヨタ米国プレスルーム 2023 GR Supra アルバム",
+          "source_url": "https://pressroom.toyota.com/album/2023-toyota-gr-supra/",
+          "photo": "画像001",
+          "local_file": "target/car-references/supra_front.jpg"
+        },
+        "side": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "メーカー公式のスタジオ写真。真横・車の中ほどの高さから撮っている。",
+          "source": "トヨタ米国プレスルーム 2023 GR Supra アルバム",
+          "source_url": "https://pressroom.toyota.com/album/2023-toyota-gr-supra/",
+          "photo": "画像004",
+          "local_file": "target/car-references/supra_side.jpg"
+        },
+        "rear": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "メーカー公式のスタジオ写真。真後ろから撮っていてゆがみが少ない。",
+          "source": "トヨタ米国プレスルーム 2023 GR Supra アルバム",
+          "source_url": "https://pressroom.toyota.com/album/2023-toyota-gr-supra/",
+          "photo": "画像005",
+          "local_file": "target/car-references/supra_rear.jpg"
+        }
+      },
+      "extra_views": [
+        {
+          "kind": "front_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/toyota/gr-supra/2023/pictures/",
+          "locator": "ファイル名 2023_toyota_gr-supra_coupe_30-premium_fq_oem_4",
+          "file": "2023_toyota_gr-supra_coupe_30-premium_fq_oem_4",
+          "vehicle": "2023年 GR Supra 3.0 Premium（米国、メーカー写真）、白、スタジオ",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "斜め前でいちばん良い。",
+          "id": "supra_x01",
+          "kind_ja": "斜め前",
+          "local_file": "target/car-references/supra/extra/supra_x01.jpg"
+        },
+        {
+          "kind": "front_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/toyota/gr-supra/2023/pictures/",
+          "locator": "ファイル名 2023_toyota_gr-supra_coupe_30-premium_fq_oem_1",
+          "file": "2023_toyota_gr-supra_coupe_30-premium_fq_oem_1",
+          "vehicle": "2023年 GR Supra 3.0 Premium（米国、メーカー写真）、赤、屋外で停車",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "id": "supra_x02",
+          "kind_ja": "斜め前",
+          "local_file": "target/car-references/supra/extra/supra_x02.jpg"
+        },
+        {
+          "kind": "rear_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/toyota/gr-supra/2023/pictures/",
+          "locator": "ファイル名 2023_toyota_gr-supra_coupe_30-premium_rq_oem_4",
+          "file": "2023_toyota_gr-supra_coupe_30-premium_rq_oem_4",
+          "vehicle": "2023年 GR Supra 3.0 Premium（米国、メーカー写真）、白、スタジオ",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "斜め後ろでいちばん良い。",
+          "id": "supra_x03",
+          "kind_ja": "斜め後ろ",
+          "local_file": "target/car-references/supra/extra/supra_x03.jpg"
+        },
+        {
+          "kind": "rear_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/toyota/gr-supra/2023/pictures/",
+          "locator": "ファイル名 2023_toyota_gr-supra_coupe_30-premium_rq_oem_1",
+          "file": "2023_toyota_gr-supra_coupe_30-premium_rq_oem_1",
+          "vehicle": "2023年 GR Supra 3.0 Premium（米国、メーカー写真）、赤、屋外で停車",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "id": "supra_x04",
+          "kind_ja": "斜め後ろ",
+          "local_file": "target/car-references/supra/extra/supra_x04.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "wheel",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/toyota/gr-supra/2023/pictures/",
+          "locator": "ファイル名 2023_toyota_gr-supra_coupe_30-premium_w_oem_1",
+          "file": "2023_toyota_gr-supra_coupe_30-premium_w_oem_1",
+          "vehicle": "2023年 GR Supra 3.0 Premium（米国、メーカー写真）",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "id": "supra_x05",
+          "kind_ja": "細部",
+          "part_ja": "ホイール",
+          "local_file": "target/car-references/supra/extra/supra_x05.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "headlamp",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/toyota/gr-supra/2023/pictures/",
+          "locator": "ファイル名 2023_toyota_gr-supra_coupe_30-premium_edetail_oem_1",
+          "file": "2023_toyota_gr-supra_coupe_30-premium_edetail_oem_1",
+          "vehicle": "2023年 GR Supra 3.0 Premium（米国、メーカー写真）",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "id": "supra_x06",
+          "kind_ja": "細部",
+          "part_ja": "ヘッドライト",
+          "local_file": "target/car-references/supra/extra/supra_x06.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "headlamp",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/toyota/gr-supra/2023/pictures/",
+          "locator": "ファイル名 2023_toyota_gr-supra_coupe_30-premium_edetail_oem_2",
+          "file": "2023_toyota_gr-supra_coupe_30-premium_edetail_oem_2",
+          "vehicle": "2023年 GR Supra 3.0 Premium（米国、メーカー写真）",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "id": "supra_x07",
+          "kind_ja": "細部",
+          "part_ja": "ヘッドライト",
+          "local_file": "target/car-references/supra/extra/supra_x07.jpg"
+        }
+      ]
+    },
+    {
+      "id": "z",
+      "name": "Nissan Z（RZ34）",
+      "spec_file": "assets/vehicles/road_z.spec.json",
+      "year_grade_market": "米国仕様 Z Performance、6速MT、2023〜2024年モデル",
+      "identification_evidence": [
+        "トレッド1555/1565mm＝Performanceの61.2/61.6in（Sportは61.6/62.8in）で、グレードが決まる。",
+        "タイヤ255/40R19・275/35R19はPerformance専用（Sportは245/45R18）。",
+        "6速MTのギア比3.79/2.32/1.62/1.27/1.00/0.79と最終減速比3.54が公式（3.795…/3.538）と一致。トルク475Nm＝350lb-ft。",
+        "全長・全幅・全高 4380/1845/1316mm＝172.4×72.6×51.8in。重量1608kgは公式MT 3,536lb（約1604kg）にほぼ一致。"
+      ],
+      "identification_caveats": "2023年と2024年モデルは数値が同じで区別できない。リポジトリの諸元出典は2025年版。",
+      "photo_notes": "前と後ろ：Hagerty Marketplace のオークション「5,100-mile 2023 Nissan Z Proto Spec Six-Speed」に出品者が載せた写真 6/164・10/164。横：Classics on Autotrader に掲載の販売店 Duncan Imports and Classic Cars の 2023 Z Proto Spec の出品写真4。Proto SpecはPerformanceがベースの240台限定車で、車体と寸法は同じだが、黄色の塗装・ブロンズのホイール・黄色のブレーキキャリパーが違う。 前と後ろの出典は https://www.hagerty.com/marketplace/auction/2023-nissan-z-proto-spec/7qDCr8TPilnSaGetSRNHnD 。後ろの写真のナンバーはぼかした。横の出典は https://classics.autotrader.com/classic-cars/2023/nissan/z/102781893 。",
+      "views": {
+        "front": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "Hagerty Marketplace のオークションに出品者が載せた写真（2023年型 Z Proto Spec、純正のまま）。真正面・少し離れて撮っていて、車全体が写っている。少し高めからなのでボンネットが見える。",
+          "source": "Hagerty Marketplace「5,100-mile 2023 Nissan Z Proto Spec Six-Speed」のオークション写真",
+          "source_url": "https://www.hagerty.com/marketplace/auction/2023-nissan-z-proto-spec/7qDCr8TPilnSaGetSRNHnD",
+          "photo": "写真 6/164",
+          "local_file": "target/car-references/z_front.jpg"
+        },
+        "side": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "販売店のスタジオ写真。真横・中ほどの高さから撮っていて、車全体が写っている。Proto Specのため金色ホイールと黄色キャリパーは量産のPerformanceと違う（形は同じ）。",
+          "source": "Classics on Autotrader 2023 Z Proto Spec（Duncan Imports）",
+          "source_url": "https://classics.autotrader.com/classic-cars/2023/nissan/z/102781893",
+          "photo": "出品写真4",
+          "local_file": "target/car-references/z_side.jpg"
+        },
+        "rear": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "Hagerty Marketplace のオークションに出品者が載せた写真（同じ2023年型 Z Proto Spec）。真後ろ・中ほどの高さから撮っていて、車全体が写っている。ナンバーはぼかした。",
+          "source": "Hagerty Marketplace「5,100-mile 2023 Nissan Z Proto Spec Six-Speed」のオークション写真",
+          "source_url": "https://www.hagerty.com/marketplace/auction/2023-nissan-z-proto-spec/7qDCr8TPilnSaGetSRNHnD",
+          "photo": "写真 10/164",
+          "local_file": "target/car-references/z_rear.jpg"
+        }
+      },
+      "extra_views": [
+        {
+          "kind": "front_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/nissan/z/2023/pictures/",
+          "locator": "ファイル名 2023_nissan_z_coupe_performance_fq_oem_4",
+          "file": "2023_nissan_z_coupe_performance_fq_oem_4",
+          "vehicle": "2023年 Z Performance（米国、メーカー写真）、青、スタジオ",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "斜め前でいちばん良い。",
+          "id": "z_x01",
+          "kind_ja": "斜め前",
+          "local_file": "target/car-references/z/extra/z_x01.jpg"
+        },
+        {
+          "kind": "front_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/nissan/z/2023/pictures/",
+          "locator": "ファイル名 2023_nissan_z_coupe_performance_fq_oem_1",
+          "file": "2023_nissan_z_coupe_performance_fq_oem_1",
+          "vehicle": "2023年 Z Performance（米国、メーカー写真）、青、屋外で停車",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "id": "z_x02",
+          "kind_ja": "斜め前",
+          "local_file": "target/car-references/z/extra/z_x02.jpg"
+        },
+        {
+          "kind": "rear_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/nissan/z/2023/pictures/",
+          "locator": "ファイル名 2023_nissan_z_coupe_performance_rq_oem_2",
+          "file": "2023_nissan_z_coupe_performance_rq_oem_2",
+          "vehicle": "2023年 Z Performance（米国、メーカー写真）、青、スタジオ",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "斜め後ろでいちばん良い。",
+          "id": "z_x03",
+          "kind_ja": "斜め後ろ",
+          "local_file": "target/car-references/z/extra/z_x03.jpg"
+        },
+        {
+          "kind": "rear_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/nissan/z/2023/pictures/",
+          "locator": "ファイル名 2023_nissan_z_coupe_performance_rq_oem_1",
+          "file": "2023_nissan_z_coupe_performance_rq_oem_1",
+          "vehicle": "2023年 Z Performance（米国、メーカー写真）、青、夕方の屋外",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "id": "z_x04",
+          "kind_ja": "斜め後ろ",
+          "local_file": "target/car-references/z/extra/z_x04.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "wheel",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/nissan/z/2023/pictures/",
+          "locator": "ファイル名 2023_nissan_z_coupe_performance_w_oem_1",
+          "file": "2023_nissan_z_coupe_performance_w_oem_1",
+          "vehicle": "2023年 Z Performance（米国、メーカー写真）、ほぼ真横",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "id": "z_x05",
+          "kind_ja": "細部",
+          "part_ja": "ホイール",
+          "local_file": "target/car-references/z/extra/z_x05.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "headlamp",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/nissan/z/2023/pictures/",
+          "locator": "ファイル名 2023_nissan_z_coupe_performance_edetail_oem_1",
+          "file": "2023_nissan_z_coupe_performance_edetail_oem_1",
+          "vehicle": "2023年 Z Performance（米国、メーカー写真）",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "id": "z_x06",
+          "kind_ja": "細部",
+          "part_ja": "ヘッドライト",
+          "local_file": "target/car-references/z/extra/z_x06.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "grille",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/nissan/z/2023/pictures/",
+          "locator": "ファイル名 2023_nissan_z_coupe_performance_edetail_oem_2",
+          "file": "2023_nissan_z_coupe_performance_edetail_oem_2",
+          "vehicle": "2023年 Z Performance（米国、メーカー写真）（グリルとライトの寄り）",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "id": "z_x07",
+          "kind_ja": "細部",
+          "part_ja": "グリル",
+          "local_file": "target/car-references/z/extra/z_x07.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "grille",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/nissan/z/2023/pictures/",
+          "locator": "ファイル名 2023_nissan_z_coupe_performance_edetail_oem_6",
+          "file": "2023_nissan_z_coupe_performance_edetail_oem_6",
+          "vehicle": "2023年 Z Performance（米国、メーカー写真）（グレーの車のグリル）",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "id": "z_x08",
+          "kind_ja": "細部",
+          "part_ja": "グリル",
+          "local_file": "target/car-references/z/extra/z_x08.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "taillight",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/nissan/z/2023/pictures/",
+          "locator": "ファイル名 2023_nissan_z_coupe_performance_edetail_oem_3",
+          "file": "2023_nissan_z_coupe_performance_edetail_oem_3",
+          "vehicle": "2023年 Z Performance（米国、メーカー写真）（赤、後ろフェンダーとテール）",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "id": "z_x09",
+          "kind_ja": "細部",
+          "part_ja": "テールランプ",
+          "local_file": "target/car-references/z/extra/z_x09.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "taillight",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/nissan/z/2023/pictures/",
+          "locator": "ファイル名 2023_nissan_z_coupe_performance_edetail_oem_4",
+          "file": "2023_nissan_z_coupe_performance_edetail_oem_4",
+          "vehicle": "2023年 Z Performance（米国、メーカー写真）（赤、テールの寄り）",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "id": "z_x10",
+          "kind_ja": "細部",
+          "part_ja": "テールランプ",
+          "local_file": "target/car-references/z/extra/z_x10.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "exhaust",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/nissan/z/2023/pictures/",
+          "locator": "ファイル名 2023_nissan_z_coupe_performance_edetail_oem_7",
+          "file": "2023_nissan_z_coupe_performance_edetail_oem_7",
+          "vehicle": "2023年 Z Performance（米国、メーカー写真）",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "id": "z_x11",
+          "kind_ja": "細部",
+          "part_ja": "マフラー",
+          "local_file": "target/car-references/z/extra/z_x11.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "roof",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/nissan/z/2023/pictures/",
+          "locator": "ファイル名 2023_nissan_z_coupe_performance_edetail_oem_8",
+          "file": "2023_nissan_z_coupe_performance_edetail_oem_8",
+          "vehicle": "2023年 Z Performance（米国、メーカー写真）（屋根と後ろの柱）",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "id": "z_x12",
+          "kind_ja": "細部",
+          "part_ja": "屋根",
+          "local_file": "target/car-references/z/extra/z_x12.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "wheel",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/nissan/z/2023/pictures/",
+          "locator": "ファイル名 2023_nissan_z_coupe_performance_edetail_oem_9",
+          "file": "2023_nissan_z_coupe_performance_edetail_oem_9",
+          "vehicle": "2023年 Z Performance（米国、メーカー写真）（ホイールとキャリパーの寄り）",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "id": "z_x13",
+          "kind_ja": "細部",
+          "part_ja": "ホイール",
+          "local_file": "target/car-references/z/extra/z_x13.jpg"
+        }
+      ]
+    },
+    {
+      "id": "mustang",
+      "name": "Ford Mustang（S650）",
+      "spec_file": "assets/vehicles/road_mustang.spec.json",
+      "year_grade_market": "米国仕様 Mustang GT ファストバック、6速MT、GTパフォーマンスパッケージ＋アクティブバルブ排気付き、2024年モデル以降",
+      "identification_evidence": [
+        "最終減速比3.73はGTパフォーマンスパッケージのTorsen LSD（標準は3.55）。",
+        "トルク567Nm＝418lb-ftはアクティブバルブ排気付きの値（標準415lb-ft）。",
+        "6速MTギア比3.24/2.10/1.42/1.00/0.81/0.62が公式MT-82（3.23/2.10/1.42/1.00/0.81/0.62）とほぼ一致。",
+        "全長4811mm＝189.4in、全高1397mm＝55.0in、ホイールベース2719mm≒107.0in。タイヤ255/40R19・275/40R19は公式の19インチ異径サマータイヤ。"
+      ],
+      "identification_caveats": "GTとGT Premiumは数値で区別できない。トレッド1588/1643mmは2026年版公式値（62.4/64.9in＝1585/1648mm）と数mm違い、リポジトリは2024年版を出典にしている。重量1736kgは公式MT 3,731lb（約1692kg）より重く、装備込みの推定値と思われる。",
+      "photo_notes": "前と後ろ：cars.com「2024 Ford Mustang Up Close」の写真（cars.com がスタジオで撮った2024年 Mustang GT、パフォーマンスパッケージ付き）、外装ギャラリーの写真 2/18 とファイル名 14-exterior-rear。横：Edmunds の写真ページ（メーカー提供の公式写真をまとめたもの）に載ったフォードの2024年 Mustang GT Premium 公式写真、ファイル名 s_oem_1。 前と後ろの出典は https://cars.com/articles/2024-ford-mustang-up-close-if-this-is-the-last-one-its-surely-the-best-one-456933 。横の出典は https://www.edmunds.com/ford/mustang/2024/pictures 。以前の版の正面（暗い背景で逆光、ライトが光っている公式写真）は置き換えた。",
+      "views": {
+        "front": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "cars.com がスタジオで撮った実車写真（2024年 Mustang GT、パフォーマンスパッケージ付き）。明るい背景で真正面から撮っていて、車全体とバンパー下端まで写っている。少し高めからなのでボンネットが見え、デイライトが点いている。",
+          "source": "cars.com「2024 Ford Mustang Up Close」の写真（cars.com の撮影）",
+          "source_url": "https://cars.com/articles/2024-ford-mustang-up-close-if-this-is-the-last-one-its-surely-the-best-one-456933",
+          "photo": "外装ギャラリーの写真 2/18",
+          "local_file": "target/car-references/mustang_front.jpg"
+        },
+        "side": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "フォードの公式写真（2024年 GT Premium、パフォーマンスパッケージの高いリアウイングと青いブレーキキャリパー付き）。真横・中ほどの高さから撮っている。車は左向き。",
+          "source": "Edmunds の写真ページ（メーカー提供の公式写真） Ford 2024 Mustang",
+          "source_url": "https://www.edmunds.com/ford/mustang/2024/pictures",
+          "photo": "ファイル名 2024_ford_mustang_coupe_gt-premium_s_oem_1",
+          "local_file": "target/car-references/mustang_side.jpg"
+        },
+        "rear": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "cars.com がスタジオで撮った2024年 Mustang GT の実車写真（パフォーマンスパッケージの高いウイング付き）。真後ろ・中ほどの高さから撮っている。タイヤの下端がわずかに切れる。",
+          "source": "cars.com「2024 Ford Mustang Up Close」の写真（cars.com の撮影）",
+          "source_url": "https://cars.com/articles/2024-ford-mustang-up-close-if-this-is-the-last-one-its-surely-the-best-one-456933",
+          "photo": "ファイル名 ford-mustang-gt-2024-14-exterior-rear-scaled.jpg",
+          "local_file": "target/car-references/mustang_rear.jpg"
+        }
+      },
+      "extra_views": [
+        {
+          "kind": "front_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "cars.com「2024 Ford Mustang Up Close」（cars.com のスタジオ撮影）",
+          "page_url": "https://cars.com/articles/2024-ford-mustang-up-close-if-this-is-the-last-one-its-surely-the-best-one-456933",
+          "locator": "外装ギャラリーの写真3/18（ford-mustang-gt-2024-01-exterior-front-angle-scaled.jpg）",
+          "vehicle": "2024年 Mustang GT（米国、青のブレンボ・リアスポイラー付き。本文にパフォーマンスパッケージの記載なし）",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "斜め前でいちばん良い（スタジオ、1200×800）。",
+          "image_url": "https://images.cars.com/cldstatic/wp-content/uploads/ford-mustang-gt-2024-01-exterior-front-angle-scaled.jpg",
+          "id": "mustang_x01",
+          "kind_ja": "斜め前",
+          "local_file": "target/car-references/mustang/extra/mustang_x01.jpg"
+        },
+        {
+          "kind": "rear_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "cars.com「2024 Ford Mustang Up Close」（cars.com のスタジオ撮影）",
+          "page_url": "https://cars.com/articles/2024-ford-mustang-up-close-if-this-is-the-last-one-its-surely-the-best-one-456933",
+          "locator": "外装ギャラリーの写真11/18（ford-mustang-gt-2024-11-exterior-rear-angle-scaled.jpg）",
+          "vehicle": "2024年 Mustang GT（米国、青のブレンボ・リアスポイラー付き。本文にパフォーマンスパッケージの記載なし）",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "斜め後ろでいちばん良い（スタジオ）。",
+          "image_url": "https://images.cars.com/cldstatic/wp-content/uploads/ford-mustang-gt-2024-11-exterior-rear-angle-scaled.jpg",
+          "id": "mustang_x02",
+          "kind_ja": "斜め後ろ",
+          "local_file": "target/car-references/mustang/extra/mustang_x02.jpg"
+        },
+        {
+          "kind": "high_front_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d",
+            "top_surface"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/ford/mustang/2024/pictures",
+          "locator": "ファイル名 2024_ford_mustang_coupe_gt-premium_fq_oem_1",
+          "file": "2024_ford_mustang_coupe_gt-premium_fq_oem_1",
+          "vehicle": "2024年 Mustang GT Premium ファストバック（米国、メーカー写真）、スタジオ、高い位置から",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "GT Premium。パフォーマンスパッケージの有無は写真の説明に書かれていない。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "mustang_x03",
+          "kind_ja": "斜め前（高い位置から）",
+          "local_file": "target/car-references/mustang/extra/mustang_x03.jpg"
+        },
+        {
+          "kind": "rear_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/ford/mustang/2024/pictures",
+          "locator": "ファイル名 2024_ford_mustang_coupe_gt-premium_rq_oem_1",
+          "file": "2024_ford_mustang_coupe_gt-premium_rq_oem_1",
+          "vehicle": "2024年 Mustang GT Premium ファストバック（米国、メーカー写真）、スタジオ",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "GT Premium。パフォーマンスパッケージの有無は不明。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "mustang_x04",
+          "kind_ja": "斜め後ろ",
+          "local_file": "target/car-references/mustang/extra/mustang_x04.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "bonnet",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "cars.com「2024 Ford Mustang Up Close」（cars.com のスタジオ撮影）",
+          "page_url": "https://cars.com/articles/2024-ford-mustang-up-close-if-this-is-the-last-one-its-surely-the-best-one-456933",
+          "locator": "外装ギャラリーの写真4/18（ford-mustang-gt-2024-04-exterior-front-hood-scaled.jpg）",
+          "vehicle": "2024年 Mustang GT（米国、青のブレンボ・リアスポイラー付き。本文にパフォーマンスパッケージの記載なし）（ボンネットの通気口の寄り）",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "image_url": "https://images.cars.com/cldstatic/wp-content/uploads/ford-mustang-gt-2024-04-exterior-front-hood-scaled.jpg",
+          "id": "mustang_x05",
+          "kind_ja": "細部",
+          "part_ja": "ボンネット",
+          "local_file": "target/car-references/mustang/extra/mustang_x05.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "headlamp",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "cars.com「2024 Ford Mustang Up Close」（cars.com のスタジオ撮影）",
+          "page_url": "https://cars.com/articles/2024-ford-mustang-up-close-if-this-is-the-last-one-its-surely-the-best-one-456933",
+          "locator": "外装ギャラリーの写真9・10/18（ford-mustang-gt-2024-05/06-exterior-headlight-scaled.jpg）",
+          "vehicle": "2024年 Mustang GT（米国、青のブレンボ・リアスポイラー付き。本文にパフォーマンスパッケージの記載なし）",
+          "match": "一致",
+          "differences": "",
+          "checked": "ファイル名と説明のみ",
+          "note": "",
+          "id": "mustang_x06",
+          "kind_ja": "細部",
+          "part_ja": "ヘッドライト",
+          "local_file": "target/car-references/mustang/extra/mustang_x06.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "grille",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "cars.com「2024 Ford Mustang Up Close」（cars.com のスタジオ撮影）",
+          "page_url": "https://cars.com/articles/2024-ford-mustang-up-close-if-this-is-the-last-one-its-surely-the-best-one-456933",
+          "locator": "外装ギャラリーの写真6/18（ford-mustang-gt-2024-08-exterior-grille-badge-scaled.jpg）",
+          "vehicle": "2024年 Mustang GT（米国、青のブレンボ・リアスポイラー付き。本文にパフォーマンスパッケージの記載なし）",
+          "match": "一致",
+          "differences": "",
+          "checked": "ファイル名と説明のみ",
+          "note": "",
+          "id": "mustang_x07",
+          "kind_ja": "細部",
+          "part_ja": "グリル",
+          "local_file": "target/car-references/mustang/extra/mustang_x07.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "exhaust",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "cars.com「2024 Ford Mustang Up Close」（cars.com のスタジオ撮影）",
+          "page_url": "https://cars.com/articles/2024-ford-mustang-up-close-if-this-is-the-last-one-its-surely-the-best-one-456933",
+          "locator": "外装ギャラリーの写真16/18（ford-mustang-gt-2024-16-exterior-taiilpipe-scaled.jpg）",
+          "vehicle": "2024年 Mustang GT（米国、青のブレンボ・リアスポイラー付き。本文にパフォーマンスパッケージの記載なし）",
+          "match": "一致",
+          "differences": "",
+          "checked": "ファイル名と説明のみ",
+          "note": "",
+          "id": "mustang_x08",
+          "kind_ja": "細部",
+          "part_ja": "マフラー",
+          "local_file": "target/car-references/mustang/extra/mustang_x08.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "wheel",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "cars.com「2024 Ford Mustang Up Close」（cars.com のスタジオ撮影）",
+          "page_url": "https://cars.com/articles/2024-ford-mustang-up-close-if-this-is-the-last-one-its-surely-the-best-one-456933",
+          "locator": "外装ギャラリーの写真17・18/18（ford-mustang-gt-2024-17/18-exterior-wheel-scaled.jpg）",
+          "vehicle": "2024年 Mustang GT（米国、青のブレンボ・リアスポイラー付き。本文にパフォーマンスパッケージの記載なし）",
+          "match": "一致",
+          "differences": "",
+          "checked": "ファイル名と説明のみ",
+          "note": "",
+          "id": "mustang_x09",
+          "kind_ja": "細部",
+          "part_ja": "ホイール",
+          "local_file": "target/car-references/mustang/extra/mustang_x09.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "taillight",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "cars.com「2024 Ford Mustang Up Close」（cars.com のスタジオ撮影）",
+          "page_url": "https://cars.com/articles/2024-ford-mustang-up-close-if-this-is-the-last-one-its-surely-the-best-one-456933",
+          "locator": "外装ギャラリーの写真15/18（ford-mustang-gt-2024-15-exterior-rear-badge-scaled.jpg）",
+          "vehicle": "2024年 Mustang GT（米国、青のブレンボ・リアスポイラー付き。本文にパフォーマンスパッケージの記載なし）（後ろのバッジ周り）",
+          "match": "一致",
+          "differences": "",
+          "checked": "ファイル名と説明のみ",
+          "note": "",
+          "id": "mustang_x10",
+          "kind_ja": "細部",
+          "part_ja": "テールランプ",
+          "local_file": "target/car-references/mustang/extra/mustang_x10.jpg"
+        }
+      ]
+    },
+    {
+      "id": "m2",
+      "name": "BMW M2（G87）",
+      "spec_file": "assets/vehicles/road_m2.spec.json",
+      "year_grade_market": "M2 クーペ 6速MT（後輪駆動）、2024年6月改良後（2025年モデル以降）",
+      "identification_evidence": [
+        "全長・全幅・全高 4580/1887/1403mm、ホイールベース2747mmが公式値と一致。",
+        "最大トルク550NmはMT車の値（8速ATは600Nm）。",
+        "353kW（480hp）は2024年6月の改良で20hp上がった後の値。改良前は338kW（460hp）。",
+        "タイヤ275/35ZR19・285/30ZR20（前19・後20インチ）は標準。"
+      ],
+      "identification_caveats": "トレッド1617/1605mmは今回見た公式ページに載っておらず未確認。重量1705kgはリポジトリがBMW資料のDIN値としている（英国サイトのEU値はMT 1790kg）。",
+      "photo_notes": "Edmunds の写真ページ（メーカー提供の公式写真をまとめたもの）に載った BMW の2023年 M2 公式写真（ブルックリングレー、米国での発表時の撮影）、ファイル名 f_oem_1・s_oem_1・r_oem_1。2023年型は2024年6月の改良前だが、外形は同じ（改良は出力、文字の色、内装など）。 以前の版で載せた PCARMARKET の2025年 M2 の出品写真（スマホで近くから）は、この3枚に置き換えた。元の写真は BMW グループのニュースルーム「The all-new BMW M2 - Additional Media Assets」にあるとみられるが、同じ1枚かは確かめていない。",
+      "views": {
+        "front": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "BMWの公式写真（2023年M2、米国での発表時の撮影）。正対・望遠・低めの位置から撮っている。Edmundsに載った版で画像は小さい（幅500px）。",
+          "source": "Edmunds の写真ページ（メーカー提供の公式写真） BMW 2023 M2",
+          "source_url": "https://www.edmunds.com/bmw/m2/2023/pictures",
+          "photo": "ファイル名 2023_bmw_m2_coupe_base_f_oem_1",
+          "local_file": "target/car-references/m2_front.jpg"
+        },
+        "side": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "BMWの公式写真（2023年M2）。真横・中ほどの高さから撮っていて、車全体が写っている。車は左向き。",
+          "source": "Edmunds の写真ページ（メーカー提供の公式写真） BMW 2023 M2",
+          "source_url": "https://www.edmunds.com/bmw/m2/2023/pictures",
+          "photo": "ファイル名 2023_bmw_m2_coupe_base_s_oem_1",
+          "local_file": "target/car-references/m2_side.jpg"
+        },
+        "rear": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "BMWの公式写真（2023年M2）。真後ろ・望遠で撮っている。少し高めの位置からで、屋根がわずかに見える。",
+          "source": "Edmunds の写真ページ（メーカー提供の公式写真） BMW 2023 M2",
+          "source_url": "https://www.edmunds.com/bmw/m2/2023/pictures",
+          "photo": "ファイル名 2023_bmw_m2_coupe_base_r_oem_1",
+          "local_file": "target/car-references/m2_rear.jpg"
+        }
+      },
+      "extra_views": [
+        {
+          "kind": "front_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/bmw/m2/2025/pictures/",
+          "locator": "ファイル名 2025_bmw_m2_coupe_base_fq_oem_2",
+          "file": "2025_bmw_m2_coupe_base_fq_oem_2",
+          "vehicle": "2025年 M2 クーペ（BMW のメーカー写真、グレー、屋外）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "写真はBMWの発表時（2023年型）と同じ撮影の可能性がある。2024年6月の改良で外形が変わったという資料は見ていない。",
+          "checked": "目視確認",
+          "note": "斜め前でいちばん良い。",
+          "id": "m2_x01",
+          "kind_ja": "斜め前",
+          "local_file": "target/car-references/m2/extra/m2_x01.jpg"
+        },
+        {
+          "kind": "high_front_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d",
+            "top_surface"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/bmw/m2/2025/pictures/",
+          "locator": "ファイル名 2025_bmw_m2_coupe_base_fq_oem_4",
+          "file": "2025_bmw_m2_coupe_base_fq_oem_4",
+          "vehicle": "2025年 M2 クーペ（BMW のメーカー写真、グレー、屋外）、高い位置から（ボンネットと屋根が見える）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "写真はBMWの発表時（2023年型）と同じ撮影の可能性がある。2024年6月の改良で外形が変わったという資料は見ていない。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "m2_x02",
+          "kind_ja": "斜め前（高い位置から）",
+          "local_file": "target/car-references/m2/extra/m2_x02.jpg"
+        },
+        {
+          "kind": "high_rear_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d",
+            "top_surface"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/bmw/m2/2025/pictures/",
+          "locator": "ファイル名 2025_bmw_m2_coupe_base_rq_oem_1",
+          "file": "2025_bmw_m2_coupe_base_rq_oem_1",
+          "vehicle": "2025年 M2 クーペ（BMW のメーカー写真、グレー、屋外）、高い位置から",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "写真はBMWの発表時（2023年型）と同じ撮影の可能性がある。2024年6月の改良で外形が変わったという資料は見ていない。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "m2_x03",
+          "kind_ja": "斜め後ろ（高い位置から）",
+          "local_file": "target/car-references/m2/extra/m2_x03.jpg"
+        },
+        {
+          "kind": "rear_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/bmw/m2/2025/pictures/",
+          "locator": "ファイル名 2025_bmw_m2_coupe_base_rq_oem_2",
+          "file": "2025_bmw_m2_coupe_base_rq_oem_2",
+          "vehicle": "2025年 M2 クーペ（BMW のメーカー写真、グレー、屋外）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "写真はBMWの発表時（2023年型）と同じ撮影の可能性がある。2024年6月の改良で外形が変わったという資料は見ていない。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "m2_x04",
+          "kind_ja": "斜め後ろ",
+          "local_file": "target/car-references/m2/extra/m2_x04.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "wheel",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/bmw/m2/2025/pictures/",
+          "locator": "ファイル名 2025_bmw_m2_coupe_base_w_oem_1",
+          "file": "2025_bmw_m2_coupe_base_w_oem_1",
+          "vehicle": "2025年 M2 クーペ（BMW のメーカー写真、グレー、屋外）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "写真はBMWの発表時（2023年型）と同じ撮影の可能性がある。2024年6月の改良で外形が変わったという資料は見ていない。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "m2_x05",
+          "kind_ja": "細部",
+          "part_ja": "ホイール",
+          "local_file": "target/car-references/m2/extra/m2_x05.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "grille",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/bmw/m2/2025/pictures/",
+          "locator": "ファイル名 2025_bmw_m2_coupe_base_fbdg_oem_1",
+          "file": "2025_bmw_m2_coupe_base_fbdg_oem_1",
+          "vehicle": "2025年 M2 クーペ（BMW のメーカー写真、グレー、屋外）（キドニーグリルの寄り）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "写真はBMWの発表時（2023年型）と同じ撮影の可能性がある。2024年6月の改良で外形が変わったという資料は見ていない。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "m2_x06",
+          "kind_ja": "細部",
+          "part_ja": "グリル",
+          "local_file": "target/car-references/m2/extra/m2_x06.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "taillight",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/bmw/m2/2025/pictures/",
+          "locator": "ファイル名 2025_bmw_m2_coupe_base_rbdg_oem_1",
+          "file": "2025_bmw_m2_coupe_base_rbdg_oem_1",
+          "vehicle": "2025年 M2 クーペ（BMW のメーカー写真、グレー、屋外）（テールと後ろのバッジ）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "写真はBMWの発表時（2023年型）と同じ撮影の可能性がある。2024年6月の改良で外形が変わったという資料は見ていない。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "m2_x07",
+          "kind_ja": "細部",
+          "part_ja": "テールランプ",
+          "local_file": "target/car-references/m2/extra/m2_x07.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "rear_lower",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/bmw/m2/2025/pictures/",
+          "locator": "ファイル名 2025_bmw_m2_coupe_base_edetail_oem_1",
+          "file": "2025_bmw_m2_coupe_base_edetail_oem_1",
+          "vehicle": "2025年 M2 クーペ（BMW のメーカー写真、グレー、屋外）（ディフューザーとマフラー）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "写真はBMWの発表時（2023年型）と同じ撮影の可能性がある。2024年6月の改良で外形が変わったという資料は見ていない。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "m2_x08",
+          "kind_ja": "細部",
+          "part_ja": "後ろの下端",
+          "local_file": "target/car-references/m2/extra/m2_x08.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "exhaust",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/bmw/m2/2025/pictures/",
+          "locator": "ファイル名 2025_bmw_m2_coupe_base_edetail_oem_2",
+          "file": "2025_bmw_m2_coupe_base_edetail_oem_2",
+          "vehicle": "2025年 M2 クーペ（BMW のメーカー写真、グレー、屋外）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "写真はBMWの発表時（2023年型）と同じ撮影の可能性がある。2024年6月の改良で外形が変わったという資料は見ていない。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "m2_x09",
+          "kind_ja": "細部",
+          "part_ja": "マフラー",
+          "local_file": "target/car-references/m2/extra/m2_x09.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "roof",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/bmw/m2/2025/pictures/",
+          "locator": "ファイル名 2025_bmw_m2_coupe_base_edetail_oem_3",
+          "file": "2025_bmw_m2_coupe_base_edetail_oem_3",
+          "vehicle": "2025年 M2 クーペ（BMW のメーカー写真、グレー、屋外）（カーボン屋根とアンテナ）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "写真はBMWの発表時（2023年型）と同じ撮影の可能性がある。2024年6月の改良で外形が変わったという資料は見ていない。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "m2_x10",
+          "kind_ja": "細部",
+          "part_ja": "屋根",
+          "local_file": "target/car-references/m2/extra/m2_x10.jpg"
+        }
+      ]
+    },
+    {
+      "id": "718",
+      "name": "Porsche 718 Cayman GTS 4.0（982）",
+      "spec_file": "assets/vehicles/road_718.spec.json",
+      "year_grade_market": "米国仕様 718 Cayman GTS 4.0、6速MT、2021年モデル以降",
+      "identification_evidence": [
+        "全長・全幅・全高 4405/1801/1276mm、ホイールベース2475mm、トレッド1527/1535mmがポルシェ米国の技術資料と一致。",
+        "394hp、309lb-ft（420Nm）、空車重量3,166lb＝1436kgが一致。",
+        "20インチ 235/35ZR20・265/35ZR20。"
+      ],
+      "identification_caveats": "2021〜2025年モデルで数値は同じとみられ、年式は絞れない。GTS 2.5、GT4、Boxsterではない。",
+      "photo_notes": "PCARMARKET 400-Mile 2025 Porsche 718 Cayman GTS 4.0 6-Speed の出品写真12・4・7（白、プロの撮影）。出品文によるとサイドマーカーを透明品に、給油口キャップをアルミ品に替えている（純正品も付属）。 以前の版で載せたポルシェ公式の横の写真（サムネイル解像度）と、2023年式の出品のスマホ写真は、この3枚に置き換えた。",
+      "views": {
+        "front": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "プロの撮影。正対・望遠で撮っていてゆがみが少ない。",
+          "source": "PCARMARKET 400-Mile 2025 Porsche 718 Cayman GTS 4.0 6-Speed",
+          "source_url": "https://www.pcarmarket.com/results/2025-porsche-718-cayman-gts-40-1",
+          "photo": "出品写真12",
+          "local_file": "target/car-references/718_front.jpg"
+        },
+        "side": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "プロの撮影。真横・中ほどの高さ・望遠で撮っている。サイドマーカーが透明の社外品に替わっている（形には関係しない）。",
+          "source": "PCARMARKET 400-Mile 2025 Porsche 718 Cayman GTS 4.0 6-Speed",
+          "source_url": "https://www.pcarmarket.com/results/2025-porsche-718-cayman-gts-40-1",
+          "photo": "出品写真4",
+          "local_file": "target/car-references/718_side.jpg"
+        },
+        "rear": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "プロの撮影。真後ろ・望遠で撮っている。やや低い位置からなので、屋根がわずかに小さく写る。",
+          "source": "PCARMARKET 400-Mile 2025 Porsche 718 Cayman GTS 4.0 6-Speed",
+          "source_url": "https://www.pcarmarket.com/results/2025-porsche-718-cayman-gts-40-1",
+          "photo": "出品写真7",
+          "local_file": "target/car-references/718_rear.jpg"
+        }
+      },
+      "extra_views": [
+        {
+          "kind": "front_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/porsche/718-cayman/2023/pictures/",
+          "locator": "ファイル名 2023_porsche_718-cayman_coupe_gts-40_fq_oem_1",
+          "file": "2023_porsche_718-cayman_coupe_gts-40_fq_oem_1",
+          "vehicle": "718 Cayman GTS 4.0（ポルシェのメーカー写真、銀ほか）、銀、屋外で停車",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "メーカーの撮影車は欧州仕様の可能性があり、米国仕様のサイドマーカーなどが違うことがある。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "718_x01",
+          "kind_ja": "斜め前",
+          "local_file": "target/car-references/718/extra/718_x01.jpg"
+        },
+        {
+          "kind": "high_front_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d",
+            "top_surface"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/porsche/718-cayman/2023/pictures/",
+          "locator": "ファイル名 2023_porsche_718-cayman_coupe_gts-40_fq_oem_4",
+          "file": "2023_porsche_718-cayman_coupe_gts-40_fq_oem_4",
+          "vehicle": "718 Cayman GTS 4.0（ポルシェのメーカー写真、銀ほか）、銀、高い位置から",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "メーカーの撮影車は欧州仕様の可能性があり、米国仕様のサイドマーカーなどが違うことがある。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "718_x02",
+          "kind_ja": "斜め前（高い位置から）",
+          "local_file": "target/car-references/718/extra/718_x02.jpg"
+        },
+        {
+          "kind": "front_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/porsche/718-cayman/2023/pictures/",
+          "locator": "ファイル名 2023_porsche_718-cayman_coupe_gts-40_fq_oem_7",
+          "file": "2023_porsche_718-cayman_coupe_gts-40_fq_oem_7",
+          "vehicle": "718 Cayman GTS 4.0（ポルシェのメーカー写真、銀ほか）、銀、明るい背景",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "メーカーの撮影車は欧州仕様の可能性があり、米国仕様のサイドマーカーなどが違うことがある。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "718_x03",
+          "kind_ja": "斜め前",
+          "local_file": "target/car-references/718/extra/718_x03.jpg"
+        },
+        {
+          "kind": "rear_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/porsche/718-cayman/2023/pictures/",
+          "locator": "ファイル名 2023_porsche_718-cayman_coupe_gts-40_rq_oem_1",
+          "file": "2023_porsche_718-cayman_coupe_gts-40_rq_oem_1",
+          "vehicle": "718 Cayman GTS 4.0（ポルシェのメーカー写真、銀ほか）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "メーカーの撮影車は欧州仕様の可能性があり、米国仕様のサイドマーカーなどが違うことがある。",
+          "checked": "ファイル名と説明のみ",
+          "note": "rq_oem_1〜4 のうち、停車して全体が写っているものを選ぶ。",
+          "id": "718_x04",
+          "kind_ja": "斜め後ろ",
+          "local_file": "target/car-references/718/extra/718_x04.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "wheel",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/porsche/718-cayman/2023/pictures/?submodel=718%20Cayman%20GTS%204.0",
+          "locator": "種類（Select Type）を「718 Cayman GTS 4.0」にした一覧の 24 枚目",
+          "vehicle": "718 Cayman GTS 4.0（ポルシェのメーカー写真、銀ほか）（ホイール、GTS 4.0 の文字と赤いキャリパー）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "メーカーの撮影車は欧州仕様の可能性があり、米国仕様のサイドマーカーなどが違うことがある。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "718_x05",
+          "kind_ja": "細部",
+          "part_ja": "ホイール",
+          "local_file": "target/car-references/718/extra/718_x05.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "wheel",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/porsche/718-cayman/2023/pictures/?submodel=718%20Cayman%20GTS%204.0",
+          "locator": "種類（Select Type）を「718 Cayman GTS 4.0」にした一覧の 33 枚目",
+          "vehicle": "718 Cayman GTS 4.0（ポルシェのメーカー写真、銀ほか）（ホイールの中心とキャリパー）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "メーカーの撮影車は欧州仕様の可能性があり、米国仕様のサイドマーカーなどが違うことがある。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "718_x06",
+          "kind_ja": "細部",
+          "part_ja": "ホイール",
+          "local_file": "target/car-references/718/extra/718_x06.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "headlamp",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/porsche/718-cayman/2023/pictures/?submodel=718%20Cayman%20GTS%204.0",
+          "locator": "種類（Select Type）を「718 Cayman GTS 4.0」にした一覧の 25 枚目",
+          "vehicle": "718 Cayman GTS 4.0（ポルシェのメーカー写真、銀ほか）（青の車のヘッドライト）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "メーカーの撮影車は欧州仕様の可能性があり、米国仕様のサイドマーカーなどが違うことがある。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "718_x07",
+          "kind_ja": "細部",
+          "part_ja": "ヘッドライト",
+          "local_file": "target/car-references/718/extra/718_x07.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "headlamp",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/porsche/718-cayman/2023/pictures/?submodel=718%20Cayman%20GTS%204.0",
+          "locator": "種類（Select Type）を「718 Cayman GTS 4.0」にした一覧の 34 枚目",
+          "vehicle": "718 Cayman GTS 4.0（ポルシェのメーカー写真、銀ほか）（白の車のヘッドライト）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "メーカーの撮影車は欧州仕様の可能性があり、米国仕様のサイドマーカーなどが違うことがある。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "718_x08",
+          "kind_ja": "細部",
+          "part_ja": "ヘッドライト",
+          "local_file": "target/car-references/718/extra/718_x08.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "taillight",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/porsche/718-cayman/2023/pictures/?submodel=718%20Cayman%20GTS%204.0",
+          "locator": "種類（Select Type）を「718 Cayman GTS 4.0」にした一覧の 26 枚目",
+          "vehicle": "718 Cayman GTS 4.0（ポルシェのメーカー写真、銀ほか）（銀の車のテールと後ろフェンダー）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "メーカーの撮影車は欧州仕様の可能性があり、米国仕様のサイドマーカーなどが違うことがある。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "718_x09",
+          "kind_ja": "細部",
+          "part_ja": "テールランプ",
+          "local_file": "target/car-references/718/extra/718_x09.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "taillight",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/porsche/718-cayman/2023/pictures/?submodel=718%20Cayman%20GTS%204.0",
+          "locator": "種類（Select Type）を「718 Cayman GTS 4.0」にした一覧の 36 枚目",
+          "vehicle": "718 Cayman GTS 4.0（ポルシェのメーカー写真、銀ほか）（白の車のテール）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "メーカーの撮影車は欧州仕様の可能性があり、米国仕様のサイドマーカーなどが違うことがある。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "718_x10",
+          "kind_ja": "細部",
+          "part_ja": "テールランプ",
+          "local_file": "target/car-references/718/extra/718_x10.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "mirror",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/porsche/718-cayman/2023/pictures/?submodel=718%20Cayman%20GTS%204.0",
+          "locator": "種類（Select Type）を「718 Cayman GTS 4.0」にした一覧の 28 枚目",
+          "vehicle": "718 Cayman GTS 4.0（ポルシェのメーカー写真、銀ほか）（銀の車のドアミラー）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "メーカーの撮影車は欧州仕様の可能性があり、米国仕様のサイドマーカーなどが違うことがある。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "718_x11",
+          "kind_ja": "細部",
+          "part_ja": "ドアミラー",
+          "local_file": "target/car-references/718/extra/718_x11.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "side_intake",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/porsche/718-cayman/2023/pictures/?submodel=718%20Cayman%20GTS%204.0",
+          "locator": "種類（Select Type）を「718 Cayman GTS 4.0」にした一覧の 32 枚目",
+          "vehicle": "718 Cayman GTS 4.0（ポルシェのメーカー写真、銀ほか）（ドア後ろの吸気口）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "メーカーの撮影車は欧州仕様の可能性があり、米国仕様のサイドマーカーなどが違うことがある。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "718_x12",
+          "kind_ja": "細部",
+          "part_ja": "横の吸気口・排気口",
+          "local_file": "target/car-references/718/extra/718_x12.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "door",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/porsche/718-cayman/2023/pictures/?submodel=718%20Cayman%20GTS%204.0",
+          "locator": "種類（Select Type）を「718 Cayman GTS 4.0」にした一覧の 31 枚目",
+          "vehicle": "718 Cayman GTS 4.0（ポルシェのメーカー写真、銀ほか）（後ろの横窓と後ろフェンダーの線）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "メーカーの撮影車は欧州仕様の可能性があり、米国仕様のサイドマーカーなどが違うことがある。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "718_x13",
+          "kind_ja": "細部",
+          "part_ja": "ドア周り",
+          "local_file": "target/car-references/718/extra/718_x13.jpg"
+        }
+      ]
+    },
+    {
+      "id": "r8",
+      "name": "Audi R8 Coupé V10 performance quattro（4S）",
+      "spec_file": "assets/vehicles/road_r8.spec.json",
+      "year_grade_market": "日本仕様 R8 クーペ V10 performance 5.2 FSI quattro、7速Sトロニック、2019年改良後",
+      "identification_evidence": [
+        "全長・全幅・全高 4430/1940/1240mm、ホイールベース2650mm、1670kg、620PS/580Nmが日本仕様の値と一致。",
+        "20インチ 245/30R20・305/30R20は日本仕様の値。ドイツ仕様（2024年5月資料）は19インチ・後トレッド1599mm・全高1236mmで、日本仕様と分かる。"
+      ],
+      "identification_caveats": "後トレッド1605mmは日本の資料で直接は確認できていない。2019年改良後〜生産終了まで数値はほぼ同じ。",
+      "photo_notes": "前：Edmunds の写真ページ（メーカー提供の公式写真をまとめたもの）に載ったアウディの2020年 R8 V10 performance クーペ（米国）公式写真、ファイル名 f_oem_2。横：PistonHeads オークション 2020 Audi R8 V10 Performance Quattro（英国、右ハンドル、黒）の出品写真。後ろ：アウディ メディアセンター 静止写真（2019年2月、アスカリブルー、画像番号A192392）。 前の出典は https://www.edmunds.com/audi/r8/2020/pictures 。後ろの公式写真の出典は https://www.audi.com/en/images/detail/audi-r8-coupe-v10-performance-quattro-until-2024-74451 。",
+      "views": {
+        "front": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "アウディの公式写真（2020年 R8 V10 performance クーペ、米国）。走行中を正面から望遠で撮っている。",
+          "source": "Edmunds の写真ページ（メーカー提供の公式写真） Audi 2020 R8",
+          "source_url": "https://www.edmunds.com/audi/r8/2020/pictures",
+          "photo": "ファイル名 2020_audi_r8_coupe_performance_f_oem_2",
+          "local_file": "target/car-references/r8_front.jpg"
+        },
+        "side": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "販売店の写真。真横・中ほどの高さから撮っていて、車全体が写っている。",
+          "source": "PistonHeads オークション 2020 Audi R8 V10 Performance Quattro（英国）",
+          "source_url": "https://www.pistonheads.com/buy/auction/19713911",
+          "photo": "出品写真（真横）",
+          "local_file": "target/car-references/r8_side.jpg"
+        },
+        "rear": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "メーカー公式の静止写真。真後ろから望遠で撮っている。",
+          "source": "アウディ メディアセンター 静止写真 A192392",
+          "source_url": "https://www.audi.com/en/images/detail/audi-r8-coupe-v10-performance-quattro-until-2024-74451",
+          "photo": "A192392",
+          "local_file": "target/car-references/r8_rear.jpg"
+        }
+      },
+      "extra_views": [
+        {
+          "kind": "front_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/audi/r8/2020/pictures",
+          "locator": "ファイル名 2020_audi_r8_coupe_performance_fq_oem_1",
+          "file": "2020_audi_r8_coupe_performance_fq_oem_1",
+          "vehicle": "2020年 R8 V10 performance クーペ（米国、アウディのメーカー写真、赤、屋外）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "米国仕様。日本仕様とは灯火類の細部が違う可能性がある。",
+          "checked": "目視確認",
+          "note": "斜め前でいちばん良い。",
+          "id": "r8_x01",
+          "kind_ja": "斜め前",
+          "local_file": "target/car-references/r8/extra/r8_x01.jpg"
+        },
+        {
+          "kind": "rear_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/audi/r8/2020/pictures",
+          "locator": "ファイル名 2020_audi_r8_coupe_performance_rq_oem_2",
+          "file": "2020_audi_r8_coupe_performance_rq_oem_2",
+          "vehicle": "2020年 R8 V10 performance クーペ（米国、アウディのメーカー写真、赤、屋外）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "米国仕様。日本仕様とは灯火類の細部が違う可能性がある。",
+          "checked": "目視確認",
+          "note": "斜め後ろでいちばん良い。",
+          "id": "r8_x02",
+          "kind_ja": "斜め後ろ",
+          "local_file": "target/car-references/r8/extra/r8_x02.jpg"
+        },
+        {
+          "kind": "rear_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/audi/r8/2020/pictures",
+          "locator": "ファイル名 2020_audi_r8_coupe_performance_rq_oem_1",
+          "file": "2020_audi_r8_coupe_performance_rq_oem_1",
+          "vehicle": "2020年 R8 V10 performance クーペ（米国、アウディのメーカー写真、赤、屋外）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "米国仕様。日本仕様とは灯火類の細部が違う可能性がある。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "r8_x03",
+          "kind_ja": "斜め後ろ",
+          "local_file": "target/car-references/r8/extra/r8_x03.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "wheel",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/audi/r8/2020/pictures",
+          "locator": "ファイル名 2020_audi_r8_coupe_performance_w_oem_1",
+          "file": "2020_audi_r8_coupe_performance_w_oem_1",
+          "vehicle": "2020年 R8 V10 performance クーペ（米国、アウディのメーカー写真、赤、屋外）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "米国仕様。日本仕様とは灯火類の細部が違う可能性がある。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "r8_x04",
+          "kind_ja": "細部",
+          "part_ja": "ホイール",
+          "local_file": "target/car-references/r8/extra/r8_x04.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "headlamp",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/audi/r8/2020/pictures",
+          "locator": "ファイル名 2020_audi_r8_coupe_performance_edetail_oem_1",
+          "file": "2020_audi_r8_coupe_performance_edetail_oem_1",
+          "vehicle": "2020年 R8 V10 performance クーペ（米国、アウディのメーカー写真、赤、屋外）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "米国仕様。日本仕様とは灯火類の細部が違う可能性がある。",
+          "checked": "ファイル名と説明のみ",
+          "note": "",
+          "id": "r8_x05",
+          "kind_ja": "細部",
+          "part_ja": "ヘッドライト",
+          "local_file": "target/car-references/r8/extra/r8_x05.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "various",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/audi/r8/2020/pictures",
+          "locator": "ファイル名 2020_audi_r8_coupe_performance_edetail_oem_2 〜 edetail_oem_8",
+          "file": "2020_audi_r8_coupe_performance_edetail_oem_2 〜 edetail_oem_8",
+          "vehicle": "2020年 R8 V10 performance クーペ（米国、アウディのメーカー写真、赤、屋外）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "米国仕様。日本仕様とは灯火類の細部が違う可能性がある。",
+          "checked": "ファイル名と説明のみ",
+          "note": "外装の細部7枚。何が写っているかは開いて確かめる。",
+          "id": "r8_x06",
+          "kind_ja": "細部",
+          "part_ja": "いろいろ",
+          "local_file": "target/car-references/r8/extra/r8_x06.jpg"
+        }
+      ]
+    },
+    {
+      "id": "gtr",
+      "name": "Nissan GT-R NISMO（R35）",
+      "spec_file": "assets/vehicles/road_gtr.spec.json",
+      "year_grade_market": "日本仕様 GT-R NISMO（4BA-R35）、2024年モデル（2023年3月〜2024年6月）",
+      "identification_evidence": [
+        "2026年12月21日、KJが差し替え候補からNISMO（2024年）を選んだ（以前の一覧は Premium edition）。",
+        "2024年モデルのGT-R NISMO（2023年3月〜2024年6月）の諸元（221616.com）：全長4700mm・全幅1895mm・全高1370mm、ホイールベース2780mm、車両重量1720kg、600PS（441kW）・652Nm、タイヤ前255/40ZRF20・後285/35ZRF20、6速DCT・フルタイム4WD。",
+        "2024年モデルでNISMOは新しいフロントまわりとスワンネック式の新しいリアウイングになり、ダウンフォースが約13%増えた（GAZOOの発表記事）。全長はPremium editionより10mm短い。"
+      ],
+      "identification_caveats": "2024年モデルのトレッドは出典に載っておらず未確認（旧型NISMOの日産諸元表では前後1600mm）。リポジトリの road_gtr.spec.json は Premium edition の値（全長4710mm・1770kg など）のままで、NISMO の値には直していない。",
+      "photo_notes": "前と後ろ：evo「2024 Nissan GT-R debuts in base and Nismo variants – pictures」に載った日産の2024年 GT-R NISMO 公式スタジオ画像（ファイル名 NISSAN-GT-R-NISMO-MY2024_04 と _05）。横：Edmunds の写真ページ（メーカー提供の公式写真をまとめたもの）の2024年 GT-R NISMO、34/169枚目。 前と後ろの出典は https://www.evo.co.uk/nissan/gt-r/205578/2024-nissan-gt-r-debuts-in-base-and-nismo-variants-pictures 。横の出典は https://www.edmunds.com/nissan/gt-r/2024/pictures/ 。前と後ろの画像は、背景や映り込みの様子から写真ではなくCGの可能性がある。前と後ろはグレー、横は青の車で、色と一部の部品（ボンネットの素材など）は違うが車体の形は同じ。前と後ろは下側が暗く、タイヤの下端は見えにくい。横の写真は車が左向き。以前の版の写真（2024年 Premium／Skyline Edition）は置き換えた。",
+      "views": {
+        "front": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "日産の公式スタジオ画像（2024年モデル GT-R NISMO。写真ではなくCGの可能性がある）。真正面・中ほどの高さから写している。下側が暗く、タイヤの下端は見えにくい。",
+          "source": "evo「2024 Nissan GT-R debuts in base and Nismo variants – pictures」に載った日産の公式画像",
+          "source_url": "https://www.evo.co.uk/nissan/gt-r/205578/2024-nissan-gt-r-debuts-in-base-and-nismo-variants-pictures",
+          "photo": "ファイル名 NISSAN-GT-R-NISMO-MY2024_04（MY24 GT-R Nismo – nose）",
+          "local_file": "target/car-references/gtr_front.jpg"
+        },
+        "side": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "メーカー提供の公式写真（米国の2024年 GT-R NISMO、屋外）。真横・中ほどの高さから撮っていて、車全体が写っている。車は左向き。",
+          "source": "Edmunds の写真ページ（メーカー提供の公式写真） Nissan 2024 GT-R",
+          "source_url": "https://www.edmunds.com/nissan/gt-r/2024/pictures",
+          "photo": "2024年 GT-R NISMO の写真 34/169",
+          "local_file": "target/car-references/gtr_side.jpg"
+        },
+        "rear": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "日産の公式スタジオ画像（2024年モデル GT-R NISMO。写真ではなくCGの可能性がある）。真後ろ・中ほどの高さから写していて、新しいリアウイングまで写っている。下側が暗い。",
+          "source": "evo「2024 Nissan GT-R debuts in base and Nismo variants – pictures」に載った日産の公式画像",
+          "source_url": "https://www.evo.co.uk/nissan/gt-r/205578/2024-nissan-gt-r-debuts-in-base-and-nismo-variants-pictures",
+          "photo": "ファイル名 NISSAN-GT-R-NISMO-MY2024_05（MY24 GT-R Nismo – tail）",
+          "local_file": "target/car-references/gtr_rear.jpg"
+        }
+      },
+      "extra_views": [
+        {
+          "kind": "front_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/nissan/gt-r/2024/pictures/",
+          "locator": "ファイル名 2024_nissan_gt-r_coupe_nismo_fq_oem_4",
+          "file": "2024_nissan_gt-r_coupe_nismo_fq_oem_4",
+          "vehicle": "2024年 GT-R NISMO（米国、日産のメーカー写真）、グレー、暗いスタジオ",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "斜め前でいちばん良い。",
+          "id": "gtr_x01",
+          "kind_ja": "斜め前",
+          "local_file": "target/car-references/gtr/extra/gtr_x01.jpg"
+        },
+        {
+          "kind": "front_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/nissan/gt-r/2024/pictures/",
+          "locator": "ファイル名 2024_nissan_gt-r_coupe_nismo_fq_oem_1",
+          "file": "2024_nissan_gt-r_coupe_nismo_fq_oem_1",
+          "vehicle": "2024年 GT-R NISMO（米国、日産のメーカー写真）、グレー、砂漠で停車",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "id": "gtr_x02",
+          "kind_ja": "斜め前",
+          "local_file": "target/car-references/gtr/extra/gtr_x02.jpg"
+        },
+        {
+          "kind": "rear_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/nissan/gt-r/2024/pictures/",
+          "locator": "ファイル名 2024_nissan_gt-r_coupe_nismo_rq_oem_5",
+          "file": "2024_nissan_gt-r_coupe_nismo_rq_oem_5",
+          "vehicle": "2024年 GT-R NISMO（米国、日産のメーカー写真）、グレー、暗いスタジオ",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "斜め後ろでいちばん良い。",
+          "id": "gtr_x03",
+          "kind_ja": "斜め後ろ",
+          "local_file": "target/car-references/gtr/extra/gtr_x03.jpg"
+        },
+        {
+          "kind": "rear_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/nissan/gt-r/2024/pictures/",
+          "locator": "ファイル名 2024_nissan_gt-r_coupe_nismo_rq_oem_1",
+          "file": "2024_nissan_gt-r_coupe_nismo_rq_oem_1",
+          "vehicle": "2024年 GT-R NISMO（米国、日産のメーカー写真）、グレー、砂漠で停車",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "id": "gtr_x04",
+          "kind_ja": "斜め後ろ",
+          "local_file": "target/car-references/gtr/extra/gtr_x04.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "wheel",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/nissan/gt-r/2024/pictures/?submodel=GT-R%20NISMO",
+          "locator": "種類（Select Type）を「GT-R NISMO」にした一覧の 20 枚目",
+          "vehicle": "2024年 GT-R NISMO（米国、日産のメーカー写真）（ホイール）",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "id": "gtr_x05",
+          "kind_ja": "細部",
+          "part_ja": "ホイール",
+          "local_file": "target/car-references/gtr/extra/gtr_x05.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "headlamp",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/nissan/gt-r/2024/pictures/?submodel=GT-R%20NISMO",
+          "locator": "種類（Select Type）を「GT-R NISMO」にした一覧の 21 枚目",
+          "vehicle": "2024年 GT-R NISMO（米国、日産のメーカー写真）（青の車のヘッドライトと前フェンダー）",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "id": "gtr_x06",
+          "kind_ja": "細部",
+          "part_ja": "ヘッドライト",
+          "local_file": "target/car-references/gtr/extra/gtr_x06.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "side_intake",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/nissan/gt-r/2024/pictures/?submodel=GT-R%20NISMO",
+          "locator": "種類（Select Type）を「GT-R NISMO」にした一覧の 25 枚目",
+          "vehicle": "2024年 GT-R NISMO（米国、日産のメーカー写真）（前フェンダーの排気口）",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "id": "gtr_x07",
+          "kind_ja": "細部",
+          "part_ja": "横の吸気口・排気口",
+          "local_file": "target/car-references/gtr/extra/gtr_x07.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "door",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/nissan/gt-r/2024/pictures/?submodel=GT-R%20NISMO",
+          "locator": "種類（Select Type）を「GT-R NISMO」にした一覧の 24 枚目",
+          "vehicle": "2024年 GT-R NISMO（米国、日産のメーカー写真）（暗い車のドア・横の排気口）",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "id": "gtr_x08",
+          "kind_ja": "細部",
+          "part_ja": "ドア周り",
+          "local_file": "target/car-references/gtr/extra/gtr_x08.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "rear_wing",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/nissan/gt-r/2024/pictures/?submodel=GT-R%20NISMO",
+          "locator": "種類（Select Type）を「GT-R NISMO」にした一覧の 22 枚目",
+          "vehicle": "2024年 GT-R NISMO（米国、日産のメーカー写真）（青の車のリアウイングとテール）",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "id": "gtr_x09",
+          "kind_ja": "細部",
+          "part_ja": "リアウイング",
+          "local_file": "target/car-references/gtr/extra/gtr_x09.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "taillight",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/nissan/gt-r/2024/pictures/?submodel=GT-R%20NISMO",
+          "locator": "種類（Select Type）を「GT-R NISMO」にした一覧の 23 枚目",
+          "vehicle": "2024年 GT-R NISMO（米国、日産のメーカー写真）（テールの寄り）",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "id": "gtr_x10",
+          "kind_ja": "細部",
+          "part_ja": "テールランプ",
+          "local_file": "target/car-references/gtr/extra/gtr_x10.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "tyre",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/nissan/gt-r/2024/pictures/?submodel=GT-R%20NISMO",
+          "locator": "種類（Select Type）を「GT-R NISMO」にした一覧の 26 枚目",
+          "vehicle": "2024年 GT-R NISMO（米国、日産のメーカー写真）（タイヤとキャリパーの寄り）",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "id": "gtr_x11",
+          "kind_ja": "細部",
+          "part_ja": "タイヤ",
+          "local_file": "target/car-references/gtr/extra/gtr_x11.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "front_corner",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/nissan/gt-r/2024/pictures/?submodel=GT-R%20NISMO",
+          "locator": "種類（Select Type）を「GT-R NISMO」にした一覧の 27 枚目",
+          "vehicle": "2024年 GT-R NISMO（米国、日産のメーカー写真）（前の角（スタジオ））",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "id": "gtr_x12",
+          "kind_ja": "細部",
+          "part_ja": "前の角",
+          "local_file": "target/car-references/gtr/extra/gtr_x12.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "badge",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/nissan/gt-r/2024/pictures/?submodel=GT-R%20NISMO",
+          "locator": "種類（Select Type）を「GT-R NISMO」にした一覧の 28 枚目",
+          "vehicle": "2024年 GT-R NISMO（米国、日産のメーカー写真）（前のバッジ）",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "id": "gtr_x13",
+          "kind_ja": "細部",
+          "part_ja": "バッジ",
+          "local_file": "target/car-references/gtr/extra/gtr_x13.jpg"
+        }
+      ]
+    },
+    {
+      "id": "fl5",
+      "name": "Honda Civic Type R（FL5）",
+      "spec_file": "assets/vehicles/road_fl5.spec.json",
+      "year_grade_market": "日本仕様 シビック タイプR（6BA-FL5）、6速MT、2022年9月発売型",
+      "identification_evidence": [
+        "全長・全幅・全高 4595/1890/1405mm、ホイールベース2735mm、トレッド1625/1615mm、1430kgがホンダ公式諸元と完全一致。",
+        "ギア比3.625/2.115/1.529/1.125/0.911/0.734と最終減速比3.842も一致。タイヤ265/30ZR19。"
+      ],
+      "identification_caveats": "年次改良で数値が変わったかは確認していない。",
+      "photo_notes": "前：Car Watch「写真で見る ホンダ『シビック TYPE R』（7代目/FL5型）」の写真10/92（日本仕様の白、Car Watch の撮影）。後ろ：webCG「ホンダ・シビック タイプR」写真ギャラリーの6/98「リアビュー」（日本仕様の白、webCG の撮影）。横：Edmunds の写真ページ（メーカー提供の公式写真をまとめたもの）に載ったホンダの2025年米国型シビック タイプR 公式写真、ファイル名 s_oem_2（白）。 前の出典は https://car.watch.impress.co.jp/img/car/docs/1436/350/html/004_o.jpg.html 。後ろの出典は https://www.webcg.net/articles/gallery/46905 。横の出典は https://www.edmunds.com/honda/civic/2025/pictures 。米国型と日本のFL5は外形が同じ。",
+      "views": {
+        "front": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "Car Watch の実車写真（日本仕様、2022年9月の撮影）。正面から望遠で撮っていて、車全体が写っている。タイヤの下端がわずかに切れる。",
+          "source": "Car Watch「写真で見る ホンダ『シビック TYPE R』（7代目/FL5型）」の写真ページ",
+          "source_url": "https://car.watch.impress.co.jp/img/car/docs/1436/350/html/004_o.jpg.html",
+          "photo": "写真 10/92（ファイル名 004_o.jpg）",
+          "local_file": "target/car-references/fl5_front.jpg"
+        },
+        "side": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "ホンダの公式写真（2025年米国型シビック タイプR。外形は日本のFL5と同じ）。真横・中ほどの高さから撮っている。車は左向き。",
+          "source": "Edmunds の写真ページ（メーカー提供の公式写真） Honda 2025 Civic",
+          "source_url": "https://www.edmunds.com/honda/civic/2025/pictures",
+          "photo": "ファイル名 2025_honda_civic_4dr-hatchback_type-r_s_oem_2",
+          "local_file": "target/car-references/fl5_side.jpg"
+        },
+        "rear": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "webCG の実車写真（日本仕様、2022年9月の撮影）。真後ろ・中ほどの高さから撮っていて、車全体が写っている。",
+          "source": "webCG「ホンダ・シビック タイプR」の写真ギャラリー",
+          "source_url": "https://www.webcg.net/articles/gallery/46905",
+          "photo": "写真 6/98（ホンダ・シビック タイプR（リアビュー））",
+          "local_file": "target/car-references/fl5_rear.jpg"
+        }
+      },
+      "extra_views": [
+        {
+          "kind": "front_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/honda/civic/2023/pictures/",
+          "locator": "ファイル名 2023_honda_civic_4dr-hatchback_type-r_fq_oem_1",
+          "file": "2023_honda_civic_4dr-hatchback_type-r_fq_oem_1",
+          "vehicle": "2023年 Civic Type R（米国、ホンダのメーカー写真）、白",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "米国仕様。日本仕様とは前後のナンバー周り、サイドマーカーが違う可能性がある。",
+          "checked": "目視確認",
+          "note": "斜め前でいちばん良い。",
+          "id": "fl5_x01",
+          "kind_ja": "斜め前",
+          "local_file": "target/car-references/fl5/extra/fl5_x01.jpg"
+        },
+        {
+          "kind": "front_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/honda/civic/2023/pictures/",
+          "locator": "ファイル名 2023_honda_civic_4dr-hatchback_type-r_fq_oem_3",
+          "file": "2023_honda_civic_4dr-hatchback_type-r_fq_oem_3",
+          "vehicle": "2023年 Civic Type R（米国、ホンダのメーカー写真）、白、砂漠",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "米国仕様。日本仕様とは前後のナンバー周り、サイドマーカーが違う可能性がある。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "fl5_x02",
+          "kind_ja": "斜め前",
+          "local_file": "target/car-references/fl5/extra/fl5_x02.jpg"
+        },
+        {
+          "kind": "rear_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/honda/civic/2023/pictures/",
+          "locator": "ファイル名 2023_honda_civic_4dr-hatchback_type-r_rq_oem_4",
+          "file": "2023_honda_civic_4dr-hatchback_type-r_rq_oem_4",
+          "vehicle": "2023年 Civic Type R（米国、ホンダのメーカー写真）、白",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "米国仕様。日本仕様とは前後のナンバー周り、サイドマーカーが違う可能性がある。",
+          "checked": "目視確認",
+          "note": "斜め後ろでいちばん良い。",
+          "id": "fl5_x03",
+          "kind_ja": "斜め後ろ",
+          "local_file": "target/car-references/fl5/extra/fl5_x03.jpg"
+        },
+        {
+          "kind": "rear_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/honda/civic/2023/pictures/",
+          "locator": "ファイル名 2023_honda_civic_4dr-hatchback_type-r_rq_oem_5",
+          "file": "2023_honda_civic_4dr-hatchback_type-r_rq_oem_5",
+          "vehicle": "2023年 Civic Type R（米国、ホンダのメーカー写真）、白",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "米国仕様。日本仕様とは前後のナンバー周り、サイドマーカーが違う可能性がある。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "fl5_x04",
+          "kind_ja": "斜め後ろ",
+          "local_file": "target/car-references/fl5/extra/fl5_x04.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "wheel",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/honda/civic/2023/pictures/?submodel=Civic%20Type%20R",
+          "locator": "種類（Select Type）を「Civic Type R」にした一覧の 22 枚目（青い車が白背景の写真はCGなので使わない）",
+          "vehicle": "2023年 Civic Type R（米国、ホンダのメーカー写真）（赤の車のホイール）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "米国仕様。日本仕様とは前後のナンバー周り、サイドマーカーが違う可能性がある。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "fl5_x05",
+          "kind_ja": "細部",
+          "part_ja": "ホイール",
+          "local_file": "target/car-references/fl5/extra/fl5_x05.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "front_corner",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/honda/civic/2023/pictures/?submodel=Civic%20Type%20R",
+          "locator": "種類（Select Type）を「Civic Type R」にした一覧の 23 枚目（青い車が白背景の写真はCGなので使わない）",
+          "vehicle": "2023年 Civic Type R（米国、ホンダのメーカー写真）（黒の車の前の角）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "米国仕様。日本仕様とは前後のナンバー周り、サイドマーカーが違う可能性がある。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "fl5_x06",
+          "kind_ja": "細部",
+          "part_ja": "前の角",
+          "local_file": "target/car-references/fl5/extra/fl5_x06.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "rear_wing",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/honda/civic/2023/pictures/?submodel=Civic%20Type%20R",
+          "locator": "種類（Select Type）を「Civic Type R」にした一覧の 24 枚目（青い車が白背景の写真はCGなので使わない）",
+          "vehicle": "2023年 Civic Type R（米国、ホンダのメーカー写真）（赤の車のリアウイングとテール）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "米国仕様。日本仕様とは前後のナンバー周り、サイドマーカーが違う可能性がある。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "fl5_x07",
+          "kind_ja": "細部",
+          "part_ja": "リアウイング",
+          "local_file": "target/car-references/fl5/extra/fl5_x07.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "exhaust",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/honda/civic/2023/pictures/?submodel=Civic%20Type%20R",
+          "locator": "種類（Select Type）を「Civic Type R」にした一覧の 25 枚目（青い車が白背景の写真はCGなので使わない）",
+          "vehicle": "2023年 Civic Type R（米国、ホンダのメーカー写真）（3本出しマフラー）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "米国仕様。日本仕様とは前後のナンバー周り、サイドマーカーが違う可能性がある。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "fl5_x08",
+          "kind_ja": "細部",
+          "part_ja": "マフラー",
+          "local_file": "target/car-references/fl5/extra/fl5_x08.jpg"
+        }
+      ]
+    },
+    {
+      "id": "gr86",
+      "name": "Toyota GR86（ZN8）",
+      "spec_file": "assets/vehicles/road_gr86.spec.json",
+      "year_grade_market": "日本仕様 GR86 RZ（3BA-ZN8）、6速MT、2021年10月発売型",
+      "identification_evidence": [
+        "全長・全幅・全高 4265/1775/1310mm、ホイールベース2575mm、1270kg、235PS/250NmがRZ 6MTと一致。",
+        "タイヤ215/40R18はRZ。"
+      ],
+      "identification_caveats": "以降の年次改良で数値が同じかは確認していない。トレッド1520/1550mmは今回の出典に載っておらず未確認。",
+      "photo_notes": "トヨタ グローバルニュースルーム GR86 アルバム（2021年10月28日、RZ 6MT クリスタルホワイトパール）画像08・10・09",
+      "views": {
+        "front": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "メーカー公式の写真。正対で撮っていてゆがみが少ない。",
+          "source": "トヨタ グローバルニュースルーム GR86 アルバム（2021年10月28日）",
+          "source_url": "https://global.toyota/en/album/images/36247827",
+          "photo": "画像08",
+          "local_file": "target/car-references/gr86_front.jpg"
+        },
+        "side": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "メーカー公式の写真。真横から撮っている。",
+          "source": "トヨタ グローバルニュースルーム GR86 アルバム（2021年10月28日）",
+          "source_url": "https://global.toyota/en/album/images/36247827",
+          "photo": "画像10",
+          "local_file": "target/car-references/gr86_side.jpg"
+        },
+        "rear": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "メーカー公式の写真。真後ろから撮っている。",
+          "source": "トヨタ グローバルニュースルーム GR86 アルバム（2021年10月28日）",
+          "source_url": "https://global.toyota/en/album/images/36247827",
+          "photo": "画像09",
+          "local_file": "target/car-references/gr86_rear.jpg"
+        }
+      },
+      "extra_views": [
+        {
+          "kind": "front_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/toyota/gr86/2022/pictures/",
+          "locator": "ファイル名 2022_toyota_gr-86_coupe_premium_fq_oem_1",
+          "file": "2022_toyota_gr-86_coupe_premium_fq_oem_1",
+          "vehicle": "2022年 GR86 Premium（米国、トヨタのメーカー写真）、赤、サーキットで停車",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "米国仕様 Premium（18インチは日本の RZ と同じ）。米国仕様のサイドマーカー・反射器は日本仕様と違う可能性がある。",
+          "checked": "目視確認",
+          "note": "斜め前でいちばん良い。",
+          "id": "gr86_x01",
+          "kind_ja": "斜め前",
+          "local_file": "target/car-references/gr86/extra/gr86_x01.jpg"
+        },
+        {
+          "kind": "front_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/toyota/gr86/2022/pictures/",
+          "locator": "ファイル名 2022_toyota_gr-86_coupe_premium_fq_oem_3",
+          "file": "2022_toyota_gr-86_coupe_premium_fq_oem_3",
+          "vehicle": "2022年 GR86 Premium（米国、トヨタのメーカー写真）、白",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "米国仕様 Premium（18インチは日本の RZ と同じ）。米国仕様のサイドマーカー・反射器は日本仕様と違う可能性がある。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "gr86_x02",
+          "kind_ja": "斜め前",
+          "local_file": "target/car-references/gr86/extra/gr86_x02.jpg"
+        },
+        {
+          "kind": "rear_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/toyota/gr86/2022/pictures/",
+          "locator": "ファイル名 2022_toyota_gr-86_coupe_premium_rq_oem_1",
+          "file": "2022_toyota_gr-86_coupe_premium_rq_oem_1",
+          "vehicle": "2022年 GR86 Premium（米国、トヨタのメーカー写真）、赤",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "米国仕様 Premium（18インチは日本の RZ と同じ）。米国仕様のサイドマーカー・反射器は日本仕様と違う可能性がある。",
+          "checked": "目視確認",
+          "note": "斜め後ろでいちばん良い。",
+          "id": "gr86_x03",
+          "kind_ja": "斜め後ろ",
+          "local_file": "target/car-references/gr86/extra/gr86_x03.jpg"
+        },
+        {
+          "kind": "rear_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/toyota/gr86/2022/pictures/",
+          "locator": "ファイル名 2022_toyota_gr-86_coupe_premium_rq_oem_3",
+          "file": "2022_toyota_gr-86_coupe_premium_rq_oem_3",
+          "vehicle": "2022年 GR86 Premium（米国、トヨタのメーカー写真）、赤、少し高い位置から",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "米国仕様 Premium（18インチは日本の RZ と同じ）。米国仕様のサイドマーカー・反射器は日本仕様と違う可能性がある。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "gr86_x04",
+          "kind_ja": "斜め後ろ",
+          "local_file": "target/car-references/gr86/extra/gr86_x04.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "headlamp",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/toyota/gr86/2022/pictures/",
+          "locator": "ファイル名 2022_toyota_gr-86_coupe_base_edetail_oem_1",
+          "file": "2022_toyota_gr-86_coupe_base_edetail_oem_1",
+          "vehicle": "2022年 GR86（米国、標準グレード、17インチ）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "標準グレードの写真。ライトは同じ部品だが、ホイールは違うので形の確認に使わない。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "gr86_x05",
+          "kind_ja": "細部",
+          "part_ja": "ヘッドライト",
+          "local_file": "target/car-references/gr86/extra/gr86_x05.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "grille",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/toyota/gr86/2022/pictures/",
+          "locator": "ファイル名 2022_toyota_gr-86_coupe_base_fbdg_oem_1",
+          "file": "2022_toyota_gr-86_coupe_base_fbdg_oem_1",
+          "vehicle": "2022年 GR86（米国、標準グレード、17インチ）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "標準グレードの写真。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "gr86_x06",
+          "kind_ja": "細部",
+          "part_ja": "グリル",
+          "local_file": "target/car-references/gr86/extra/gr86_x06.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "taillight",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/toyota/gr86/2022/pictures/",
+          "locator": "ファイル名 2022_toyota_gr-86_coupe_premium_rbdg_oem_1",
+          "file": "2022_toyota_gr-86_coupe_premium_rbdg_oem_1",
+          "vehicle": "2022年 GR86 Premium（米国、トヨタのメーカー写真）、白",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "id": "gr86_x07",
+          "kind_ja": "細部",
+          "part_ja": "テールランプ",
+          "local_file": "target/car-references/gr86/extra/gr86_x07.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "taillight",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/toyota/gr86/2022/pictures/",
+          "locator": "ファイル名 2022_toyota_gr-86_coupe_base_rbdg_oem_1",
+          "file": "2022_toyota_gr-86_coupe_base_rbdg_oem_1",
+          "vehicle": "2022年 GR86（米国、標準グレード、17インチ）、暗い色",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "標準グレードの写真。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "gr86_x08",
+          "kind_ja": "細部",
+          "part_ja": "テールランプ",
+          "local_file": "target/car-references/gr86/extra/gr86_x08.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "bonnet",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/toyota/gr86/2022/pictures/",
+          "locator": "ファイル名 2022_toyota_gr-86_coupe_base_edetail_oem_3",
+          "file": "2022_toyota_gr-86_coupe_base_edetail_oem_3",
+          "vehicle": "2022年 GR86（米国、標準グレード、17インチ）（ボンネットの面）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "標準グレードの写真。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "gr86_x09",
+          "kind_ja": "細部",
+          "part_ja": "ボンネット",
+          "local_file": "target/car-references/gr86/extra/gr86_x09.jpg"
+        }
+      ]
+    },
+    {
+      "id": "zr1",
+      "name": "Chevrolet Corvette ZR1（C8）",
+      "spec_file": "assets/vehicles/road_zr1.spec.json",
+      "year_grade_market": "米国仕様 Corvette ZR1 クーペ ZTKパッケージ、2025年モデル",
+      "identification_evidence": [
+        "全長・全幅・全高 4722/2025/1234mm、ホイールベース2723mm、トレッド1685/1678mmが2025年ZR1クーペと一致。",
+        "1123Nm（828lb-ft）、乾燥重量1665kg。タイヤ275/30ZR20・345/25ZR21。"
+      ],
+      "identification_caveats": "ZTKは主にカップ2Rタイヤと空力・足まわりの違いで、寸法では区別できない。内装グレード1LZ/3LZも区別できない。",
+      "photo_notes": "cars.com「2025 Chevrolet Corvette ZR1 Up Close」の写真（2024年7月の発表会で cars.com が撮った ZTK パッケージ付きクーペ、黄）、ファイル名 19-exterior-front・34-exterior-profile・22-exterior-rear。 出典は https://www.cars.com/articles/2025-chevrolet-corvette-zr1-up-close-if-this-is-the-end-what-a-way-to-go-485995 。以前の版で載せた Classics on Autotrader の販売店 Earth Motorcars の出品写真は、この3枚に置き換えた。",
+      "views": {
+        "front": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "cars.com が2024年7月の発表会で撮った実車写真（ZTKパッケージ付きクーペ、黄）。正面・中ほどの高さから撮っていて、車全体が写っている。",
+          "source": "cars.com「2025 Chevrolet Corvette ZR1 Up Close」の写真（cars.com の撮影）",
+          "source_url": "https://www.cars.com/articles/2025-chevrolet-corvette-zr1-up-close-if-this-is-the-end-what-a-way-to-go-485995",
+          "photo": "ファイル名 Chevrolet-Corvette-ZR1-2025-19-exterior-front.jpg",
+          "local_file": "target/car-references/zr1_front.jpg"
+        },
+        "side": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "cars.com が発表会で撮った実車写真（同じ車）。真横・中ほどの高さから撮っていて、車全体が写っている。車は左向き。",
+          "source": "cars.com「2025 Chevrolet Corvette ZR1 Up Close」の写真（cars.com の撮影）",
+          "source_url": "https://www.cars.com/articles/2025-chevrolet-corvette-zr1-up-close-if-this-is-the-end-what-a-way-to-go-485995",
+          "photo": "ファイル名 Chevrolet-Corvette-ZR1-2025-34-exterior-profile.jpg",
+          "local_file": "target/car-references/zr1_side.jpg"
+        },
+        "rear": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "cars.com が発表会で撮った実車写真（同じ車）。真後ろ・中ほどの高さから撮っていて、ZTKの大きなウイングまで写っている。",
+          "source": "cars.com「2025 Chevrolet Corvette ZR1 Up Close」の写真（cars.com の撮影）",
+          "source_url": "https://www.cars.com/articles/2025-chevrolet-corvette-zr1-up-close-if-this-is-the-end-what-a-way-to-go-485995",
+          "photo": "ファイル名 Chevrolet-Corvette-ZR1-2025-22-exterior-rear.jpg",
+          "local_file": "target/car-references/zr1_rear.jpg"
+        }
+      },
+      "extra_views": [
+        {
+          "kind": "high_front_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d",
+            "top_surface"
+          ],
+          "source": "cars.com「2025 Chevrolet Corvette ZR1 Up Close」（発表会の実車をcars.comが撮影）",
+          "page_url": "https://www.cars.com/articles/2025-chevrolet-corvette-zr1-up-close-if-this-is-the-end-what-a-way-to-go-485995",
+          "locator": "ファイル名 Chevrolet-Corvette-ZR1-2025-20-exterior-front-angle.jpg",
+          "vehicle": "2025年 Corvette ZR1 クーペ、ZTK（黄、高いウイングとカーボン部品付き）、高い位置から（ボンネットと屋根が見える、約8000px）",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "斜め前でいちばん良い。",
+          "image_url": "http://carsdotcom.wpengine.com/wp-content/uploads/2024/07/Chevrolet-Corvette-ZR1-2025-20-exterior-front-angle.jpg",
+          "id": "zr1_x01",
+          "kind_ja": "斜め前（高い位置から）",
+          "local_file": "target/car-references/zr1/extra/zr1_x01.jpg"
+        },
+        {
+          "kind": "high_rear_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d",
+            "top_surface"
+          ],
+          "source": "cars.com「2025 Chevrolet Corvette ZR1 Up Close」（発表会の実車をcars.comが撮影）",
+          "page_url": "https://www.cars.com/articles/2025-chevrolet-corvette-zr1-up-close-if-this-is-the-end-what-a-way-to-go-485995",
+          "locator": "ファイル名 Chevrolet-Corvette-ZR1-2025-36-exterior-rear-angle.jpg",
+          "vehicle": "2025年 Corvette ZR1 クーペ、ZTK（黄、高いウイングとカーボン部品付き）、高い位置から車全体",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "斜め後ろでいちばん良い。",
+          "image_url": "http://carsdotcom.wpengine.com/wp-content/uploads/2024/07/Chevrolet-Corvette-ZR1-2025-36-exterior-rear-angle.jpg",
+          "id": "zr1_x02",
+          "kind_ja": "斜め後ろ（高い位置から）",
+          "local_file": "target/car-references/zr1/extra/zr1_x02.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "rear_wing",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "cars.com「2025 Chevrolet Corvette ZR1 Up Close」（発表会の実車をcars.comが撮影）",
+          "page_url": "https://www.cars.com/articles/2025-chevrolet-corvette-zr1-up-close-if-this-is-the-end-what-a-way-to-go-485995",
+          "locator": "ファイル名 Chevrolet-Corvette-ZR1-2025-33-exterior-rear-angle.jpg",
+          "vehicle": "2025年 Corvette ZR1 クーペ、ZTK（黄、高いウイングとカーボン部品付き）（後ろ半分の寄り、ウイング・テール・ディフューザー）",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "image_url": "http://carsdotcom.wpengine.com/wp-content/uploads/2024/07/Chevrolet-Corvette-ZR1-2025-33-exterior-rear-angle.jpg",
+          "id": "zr1_x03",
+          "kind_ja": "細部",
+          "part_ja": "リアウイング",
+          "local_file": "target/car-references/zr1/extra/zr1_x03.jpg"
+        },
+        {
+          "kind": "front_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "cars.com「2025 Chevrolet Corvette ZR1 Up Close」（発表会の実車をcars.comが撮影）",
+          "page_url": "https://www.cars.com/articles/2025-chevrolet-corvette-zr1-up-close-if-this-is-the-end-what-a-way-to-go-485995",
+          "locator": "ファイル名 Chevrolet-Corvette-ZR1-2025-29-exterior-front-angle.jpg",
+          "vehicle": "2025年 Corvette ZR1 クーペ、ZTK（黄、高いウイングとカーボン部品付き）",
+          "match": "一致",
+          "differences": "",
+          "checked": "ファイル名と説明のみ",
+          "note": "",
+          "image_url": "http://carsdotcom.wpengine.com/wp-content/uploads/2024/07/Chevrolet-Corvette-ZR1-2025-29-exterior-front-angle.jpg",
+          "id": "zr1_x04",
+          "kind_ja": "斜め前",
+          "local_file": "target/car-references/zr1/extra/zr1_x04.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "bonnet",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "cars.com「2025 Chevrolet Corvette ZR1 Up Close」（発表会の実車をcars.comが撮影）",
+          "page_url": "https://www.cars.com/articles/2025-chevrolet-corvette-zr1-up-close-if-this-is-the-end-what-a-way-to-go-485995",
+          "locator": "ファイル名 Chevrolet-Corvette-ZR1-2025-26-exterior-hood.jpg",
+          "vehicle": "2025年 Corvette ZR1 クーペ、ZTK（黄、高いウイングとカーボン部品付き）",
+          "match": "一致",
+          "differences": "",
+          "checked": "ファイル名と説明のみ",
+          "note": "",
+          "image_url": "http://carsdotcom.wpengine.com/wp-content/uploads/2024/07/Chevrolet-Corvette-ZR1-2025-26-exterior-hood.jpg",
+          "id": "zr1_x05",
+          "kind_ja": "細部",
+          "part_ja": "ボンネット",
+          "local_file": "target/car-references/zr1/extra/zr1_x05.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "front_corner",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "cars.com「2025 Chevrolet Corvette ZR1 Up Close」（発表会の実車をcars.comが撮影）",
+          "page_url": "https://www.cars.com/articles/2025-chevrolet-corvette-zr1-up-close-if-this-is-the-end-what-a-way-to-go-485995",
+          "locator": "ファイル名 Chevrolet-Corvette-ZR1-2025-31-exterior-front-detail.jpg",
+          "vehicle": "2025年 Corvette ZR1 クーペ、ZTK（黄、高いウイングとカーボン部品付き）",
+          "match": "一致",
+          "differences": "",
+          "checked": "ファイル名と説明のみ",
+          "note": "",
+          "image_url": "http://carsdotcom.wpengine.com/wp-content/uploads/2024/07/Chevrolet-Corvette-ZR1-2025-31-exterior-front-detail.jpg",
+          "id": "zr1_x06",
+          "kind_ja": "細部",
+          "part_ja": "前の角",
+          "local_file": "target/car-references/zr1/extra/zr1_x06.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "side_intake",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "cars.com「2025 Chevrolet Corvette ZR1 Up Close」（発表会の実車をcars.comが撮影）",
+          "page_url": "https://www.cars.com/articles/2025-chevrolet-corvette-zr1-up-close-if-this-is-the-end-what-a-way-to-go-485995",
+          "locator": "ファイル名 Chevrolet-Corvette-ZR1-2025-24-exterior-door-detail.jpg",
+          "vehicle": "2025年 Corvette ZR1 クーペ、ZTK（黄、高いウイングとカーボン部品付き）",
+          "match": "一致",
+          "differences": "",
+          "checked": "ファイル名と説明のみ",
+          "note": "",
+          "image_url": "http://carsdotcom.wpengine.com/wp-content/uploads/2024/07/Chevrolet-Corvette-ZR1-2025-24-exterior-door-detail.jpg",
+          "id": "zr1_x07",
+          "kind_ja": "細部",
+          "part_ja": "横の吸気口・排気口",
+          "local_file": "target/car-references/zr1/extra/zr1_x07.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "rear_wing",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "cars.com「2025 Chevrolet Corvette ZR1 Up Close」（発表会の実車をcars.comが撮影）",
+          "page_url": "https://www.cars.com/articles/2025-chevrolet-corvette-zr1-up-close-if-this-is-the-end-what-a-way-to-go-485995",
+          "locator": "ファイル名 Chevrolet-Corvette-ZR1-2025-32-exterior-spoiler.jpg",
+          "vehicle": "2025年 Corvette ZR1 クーペ、ZTK（黄、高いウイングとカーボン部品付き）",
+          "match": "一致",
+          "differences": "",
+          "checked": "ファイル名と説明のみ",
+          "note": "",
+          "image_url": "http://carsdotcom.wpengine.com/wp-content/uploads/2024/07/Chevrolet-Corvette-ZR1-2025-32-exterior-spoiler.jpg",
+          "id": "zr1_x08",
+          "kind_ja": "細部",
+          "part_ja": "リアウイング",
+          "local_file": "target/car-references/zr1/extra/zr1_x08.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "rear_lower",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "cars.com「2025 Chevrolet Corvette ZR1 Up Close」（発表会の実車をcars.comが撮影）",
+          "page_url": "https://www.cars.com/articles/2025-chevrolet-corvette-zr1-up-close-if-this-is-the-end-what-a-way-to-go-485995",
+          "locator": "ファイル名 Chevrolet-Corvette-ZR1-2025-25-exterior-rear-detail.jpg",
+          "vehicle": "2025年 Corvette ZR1 クーペ、ZTK（黄、高いウイングとカーボン部品付き）",
+          "match": "一致",
+          "differences": "",
+          "checked": "ファイル名と説明のみ",
+          "note": "",
+          "image_url": "http://carsdotcom.wpengine.com/wp-content/uploads/2024/07/Chevrolet-Corvette-ZR1-2025-25-exterior-rear-detail.jpg",
+          "id": "zr1_x09",
+          "kind_ja": "細部",
+          "part_ja": "後ろの下端",
+          "local_file": "target/car-references/zr1/extra/zr1_x09.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "wheel",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "cars.com「2025 Chevrolet Corvette ZR1 Up Close」（発表会の実車をcars.comが撮影）",
+          "page_url": "https://www.cars.com/articles/2025-chevrolet-corvette-zr1-up-close-if-this-is-the-end-what-a-way-to-go-485995",
+          "locator": "ファイル名 Chevrolet-Corvette-ZR1-2025-27-exterior-tire.jpg",
+          "vehicle": "2025年 Corvette ZR1 クーペ、ZTK（黄、高いウイングとカーボン部品付き）",
+          "match": "一致",
+          "differences": "",
+          "checked": "ファイル名と説明のみ",
+          "note": "",
+          "image_url": "http://carsdotcom.wpengine.com/wp-content/uploads/2024/07/Chevrolet-Corvette-ZR1-2025-27-exterior-tire.jpg",
+          "id": "zr1_x10",
+          "kind_ja": "細部",
+          "part_ja": "ホイール",
+          "local_file": "target/car-references/zr1/extra/zr1_x10.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "caliper",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "cars.com「2025 Chevrolet Corvette ZR1 Up Close」（発表会の実車をcars.comが撮影）",
+          "page_url": "https://www.cars.com/articles/2025-chevrolet-corvette-zr1-up-close-if-this-is-the-end-what-a-way-to-go-485995",
+          "locator": "ファイル名 Chevrolet-Corvette-ZR1-2025-15-exterior-brakes.jpg",
+          "vehicle": "2025年 Corvette ZR1 クーペ、ZTK（黄、高いウイングとカーボン部品付き）",
+          "match": "一致",
+          "differences": "",
+          "checked": "ファイル名と説明のみ",
+          "note": "",
+          "image_url": "http://carsdotcom.wpengine.com/wp-content/uploads/2024/07/Chevrolet-Corvette-ZR1-2025-15-exterior-brakes.jpg",
+          "id": "zr1_x11",
+          "kind_ja": "細部",
+          "part_ja": "キャリパー",
+          "local_file": "target/car-references/zr1/extra/zr1_x11.jpg"
+        }
+      ]
+    },
+    {
+      "id": "camaro",
+      "name": "Chevrolet Camaro SS 1LE（6代目）",
+      "spec_file": "assets/vehicles/road_camaro_zl1.spec.json",
+      "year_grade_market": "米国仕様 Camaro 2SS クーペ 1LE パッケージ、6速MT、2024年モデル（2020年改良後の顔）",
+      "identification_evidence": [
+        "2026年12月21日、KJが差し替え候補からSS 1LE（2024年）を選んだ（以前の一覧は ZL1 1LE）。",
+        "2024年SSクーペの諸元（GM Authority）：全長4783mm・全幅1897mm・全高1349mm、ホイールベース2811mm、トレッド前1588mm・後1618mm。1LE付き6速MTの車両重量は1703kg（1LEなしより31kg重い）。6.2L V8（LT1）455hp・455lb-ft（339kW・614Nm）。",
+        "1LEのタイヤは前285/30R20・後305/30R20（グッドイヤーの車種別タイヤ表）。写真の出品車も前285/30のGoodyear Eagle F1、20インチ鍛造ホイール、フロントスプリッター、リアスポイラー、ブレンボ、電子制御LSD付き。"
+      ],
+      "identification_caveats": "1LEのスプリッターとスポイラーで全長・全高が変わるかは出典に載っておらず未確認。6速MTのギア比は出典の列が車種で分かれておらず、SS 1LE 用とは確認できていない。リポジトリの road_camaro_zl1.spec.json は ZL1 1LE の値（全長4831mm・全高1318mm・1734kg・19インチ305/325など）のままで、SS 1LE の値には直していない。",
+      "photo_notes": "PCARMARKET「50-Kilometer 2024 Chevrolet Camaro SS Coupe 1LE 6-Speed」（個人出品、2024年 2SS 1LE・6速MT、リバーサイドブルー、走行約50km、純正のまま）の写真1・5・7/75枚目。 出典は https://www.pcarmarket.com/results/2024-chevrolet-camaro-ss-1le 。出品者がスマートフォンで撮った屋外の写真で、正面と真後ろはやや近く少し高めから、真横は中ほどの高さから撮っている。ナンバーは付いていない。横の写真は車が左向き。以前の版の写真（2020年 ZL1 1LE）は置き換えた。",
+      "views": {
+        "front": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "PCARMARKET の個人出品の写真（2024年 2SS 1LE・6速MT、純正のまま）。真正面・少し離れて撮っていて、車全体とスプリッターの下端まで写っている。スマートフォン撮影で少し高めからなので、ボンネットが見える。",
+          "source": "PCARMARKET「50-Kilometer 2024 Chevrolet Camaro SS Coupe 1LE 6-Speed」の出品写真（個人出品）",
+          "source_url": "https://www.pcarmarket.com/results/2024-chevrolet-camaro-ss-1le",
+          "photo": "写真 1/75",
+          "local_file": "target/car-references/camaro_front.jpg"
+        },
+        "side": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "同じ出品の写真。真横・中ほどの高さから撮っていて、車全体が写っている。車は左向き。",
+          "source": "PCARMARKET「50-Kilometer 2024 Chevrolet Camaro SS Coupe 1LE 6-Speed」の出品写真（個人出品）",
+          "source_url": "https://www.pcarmarket.com/results/2024-chevrolet-camaro-ss-1le",
+          "photo": "写真 5/75",
+          "local_file": "target/car-references/camaro_side.jpg"
+        },
+        "rear": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "同じ出品の写真。真後ろからやや近めに撮っていて、車全体とタイヤの下端まで写っている。ナンバーは付いていない。",
+          "source": "PCARMARKET「50-Kilometer 2024 Chevrolet Camaro SS Coupe 1LE 6-Speed」の出品写真（個人出品）",
+          "source_url": "https://www.pcarmarket.com/results/2024-chevrolet-camaro-ss-1le",
+          "photo": "写真 7/75",
+          "local_file": "target/car-references/camaro_rear.jpg"
+        }
+      },
+      "extra_views": [
+        {
+          "kind": "front_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "PCARMARKET「50-Kilometer 2024 Chevrolet Camaro SS Coupe 1LE 6-Speed」（個人出品、スマホ撮影、雪の屋外）",
+          "page_url": "https://www.pcarmarket.com/results/2024-chevrolet-camaro-ss-1le",
+          "locator": "写真 3/75（ギャラリーの一覧表示で番号を確認）",
+          "vehicle": "2024年 Camaro SS クーペ 1LE、6速MT（リバーサイドブルー、純正のまま、輪郭の基準と同じ車）、左斜め前",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "image_url": "https://assets.basta.app/accounts/005fe31d-e133-4f0b-ac58-2c2cd5f3301c/images/88bd77d7-7fcb-4e61-9aca-528e6e41b309?width=1000&quality=75&format=webp",
+          "id": "camaro_x01",
+          "kind_ja": "斜め前",
+          "local_file": "target/car-references/camaro/extra/camaro_x01.jpg"
+        },
+        {
+          "kind": "front_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "PCARMARKET「50-Kilometer 2024 Chevrolet Camaro SS Coupe 1LE 6-Speed」（個人出品、スマホ撮影、雪の屋外）",
+          "page_url": "https://www.pcarmarket.com/results/2024-chevrolet-camaro-ss-1le",
+          "locator": "写真 12/75（ギャラリーの一覧表示で番号を確認）",
+          "vehicle": "2024年 Camaro SS クーペ 1LE、6速MT（リバーサイドブルー、純正のまま、輪郭の基準と同じ車）、右斜め前",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "image_url": "https://assets.basta.app/accounts/005fe31d-e133-4f0b-ac58-2c2cd5f3301c/images/96618222-6a4c-400b-b7df-ef94c41d7dd6?width=1000&quality=75&format=webp",
+          "id": "camaro_x02",
+          "kind_ja": "斜め前",
+          "local_file": "target/car-references/camaro/extra/camaro_x02.jpg"
+        },
+        {
+          "kind": "high_front_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d",
+            "top_surface"
+          ],
+          "source": "PCARMARKET「50-Kilometer 2024 Chevrolet Camaro SS Coupe 1LE 6-Speed」（個人出品、スマホ撮影、雪の屋外）",
+          "page_url": "https://www.pcarmarket.com/results/2024-chevrolet-camaro-ss-1le",
+          "locator": "写真 16/75（ギャラリーの一覧表示で番号を確認）",
+          "vehicle": "2024年 Camaro SS クーペ 1LE、6速MT（リバーサイドブルー、純正のまま、輪郭の基準と同じ車）、右斜め前を高い位置から（ボンネットが見える）",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "高い位置からの写真でいちばん良い。",
+          "image_url": "https://assets.basta.app/accounts/005fe31d-e133-4f0b-ac58-2c2cd5f3301c/images/96710861-3d16-403a-b536-d19daba2fb8c?width=1000&quality=75&format=webp",
+          "id": "camaro_x03",
+          "kind_ja": "斜め前（高い位置から）",
+          "local_file": "target/car-references/camaro/extra/camaro_x03.jpg"
+        },
+        {
+          "kind": "rear_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "PCARMARKET「50-Kilometer 2024 Chevrolet Camaro SS Coupe 1LE 6-Speed」（個人出品、スマホ撮影、雪の屋外）",
+          "page_url": "https://www.pcarmarket.com/results/2024-chevrolet-camaro-ss-1le",
+          "locator": "写真 6/75（ギャラリーの一覧表示で番号を確認）",
+          "vehicle": "2024年 Camaro SS クーペ 1LE、6速MT（リバーサイドブルー、純正のまま、輪郭の基準と同じ車）、左斜め後ろ",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "image_url": "https://assets.basta.app/accounts/005fe31d-e133-4f0b-ac58-2c2cd5f3301c/images/70589333-dd57-4220-ae2d-68558f66f196?width=1000&quality=75&format=webp",
+          "id": "camaro_x04",
+          "kind_ja": "斜め後ろ",
+          "local_file": "target/car-references/camaro/extra/camaro_x04.jpg"
+        },
+        {
+          "kind": "rear_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "PCARMARKET「50-Kilometer 2024 Chevrolet Camaro SS Coupe 1LE 6-Speed」（個人出品、スマホ撮影、雪の屋外）",
+          "page_url": "https://www.pcarmarket.com/results/2024-chevrolet-camaro-ss-1le",
+          "locator": "写真 8/75（ギャラリーの一覧表示で番号を確認）",
+          "vehicle": "2024年 Camaro SS クーペ 1LE、6速MT（リバーサイドブルー、純正のまま、輪郭の基準と同じ車）、右斜め後ろ（少し高い）",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "image_url": "https://assets.basta.app/accounts/005fe31d-e133-4f0b-ac58-2c2cd5f3301c/images/7a95ceb5-8161-4a71-905d-9583bd00dcea?width=1000&quality=75&format=webp",
+          "id": "camaro_x05",
+          "kind_ja": "斜め後ろ",
+          "local_file": "target/car-references/camaro/extra/camaro_x05.jpg"
+        },
+        {
+          "kind": "high_rear_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d",
+            "top_surface"
+          ],
+          "source": "PCARMARKET「50-Kilometer 2024 Chevrolet Camaro SS Coupe 1LE 6-Speed」（個人出品、スマホ撮影、雪の屋外）",
+          "page_url": "https://www.pcarmarket.com/results/2024-chevrolet-camaro-ss-1le",
+          "locator": "写真 17/75（ギャラリーの一覧表示で番号を確認）",
+          "vehicle": "2024年 Camaro SS クーペ 1LE、6速MT（リバーサイドブルー、純正のまま、輪郭の基準と同じ車）、左斜め後ろを高い位置から",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "image_url": "https://assets.basta.app/accounts/005fe31d-e133-4f0b-ac58-2c2cd5f3301c/images/5f0cf3ac-cadf-4223-beb0-1cde8e83aeb6?width=1000&quality=75&format=webp",
+          "id": "camaro_x06",
+          "kind_ja": "斜め後ろ（高い位置から）",
+          "local_file": "target/car-references/camaro/extra/camaro_x06.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "wheel",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "PCARMARKET「50-Kilometer 2024 Chevrolet Camaro SS Coupe 1LE 6-Speed」（個人出品、スマホ撮影、雪の屋外）",
+          "page_url": "https://www.pcarmarket.com/results/2024-chevrolet-camaro-ss-1le",
+          "locator": "写真 22/75（ギャラリーの一覧表示で番号を確認）",
+          "vehicle": "2024年 Camaro SS クーペ 1LE、6速MT（リバーサイドブルー、純正のまま、輪郭の基準と同じ車）（20インチ鍛造ホイール、ほぼ真横）",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "image_url": "https://assets.basta.app/accounts/005fe31d-e133-4f0b-ac58-2c2cd5f3301c/images/7ba24b9b-b8ff-4f6d-9504-3157485a26e6?width=1000&quality=75&format=webp",
+          "id": "camaro_x07",
+          "kind_ja": "細部",
+          "part_ja": "ホイール",
+          "local_file": "target/car-references/camaro/extra/camaro_x07.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "caliper",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "PCARMARKET「50-Kilometer 2024 Chevrolet Camaro SS Coupe 1LE 6-Speed」（個人出品、スマホ撮影、雪の屋外）",
+          "page_url": "https://www.pcarmarket.com/results/2024-chevrolet-camaro-ss-1le",
+          "locator": "写真 23/75（ギャラリーの一覧表示で番号を確認）",
+          "vehicle": "2024年 Camaro SS クーペ 1LE、6速MT（リバーサイドブルー、純正のまま、輪郭の基準と同じ車）（ブレンボのキャリパー）",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "image_url": "https://assets.basta.app/accounts/005fe31d-e133-4f0b-ac58-2c2cd5f3301c/images/dae48b84-0934-4e6a-8ac6-90ff8419f304?width=1000&quality=75&format=webp",
+          "id": "camaro_x08",
+          "kind_ja": "細部",
+          "part_ja": "キャリパー",
+          "local_file": "target/car-references/camaro/extra/camaro_x08.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "tyre",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "PCARMARKET「50-Kilometer 2024 Chevrolet Camaro SS Coupe 1LE 6-Speed」（個人出品、スマホ撮影、雪の屋外）",
+          "page_url": "https://www.pcarmarket.com/results/2024-chevrolet-camaro-ss-1le",
+          "locator": "写真 24/75（ギャラリーの一覧表示で番号を確認）",
+          "vehicle": "2024年 Camaro SS クーペ 1LE、6速MT（リバーサイドブルー、純正のまま、輪郭の基準と同じ車）（前タイヤの側面 285/30ZR20）",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "image_url": "https://assets.basta.app/accounts/005fe31d-e133-4f0b-ac58-2c2cd5f3301c/images/1a334556-b0bf-400f-96f8-85f1d86a80be?width=1000&quality=75&format=webp",
+          "id": "camaro_x09",
+          "kind_ja": "細部",
+          "part_ja": "タイヤ",
+          "local_file": "target/car-references/camaro/extra/camaro_x09.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "tyre",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "PCARMARKET「50-Kilometer 2024 Chevrolet Camaro SS Coupe 1LE 6-Speed」（個人出品、スマホ撮影、雪の屋外）",
+          "page_url": "https://www.pcarmarket.com/results/2024-chevrolet-camaro-ss-1le",
+          "locator": "写真 27/75（ギャラリーの一覧表示で番号を確認）",
+          "vehicle": "2024年 Camaro SS クーペ 1LE、6速MT（リバーサイドブルー、純正のまま、輪郭の基準と同じ車）（後ろタイヤの側面）",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "image_url": "https://assets.basta.app/accounts/005fe31d-e133-4f0b-ac58-2c2cd5f3301c/images/3dadc73e-fa22-4ea1-b161-06871e9c9065?width=1000&quality=75&format=webp",
+          "id": "camaro_x10",
+          "kind_ja": "細部",
+          "part_ja": "タイヤ",
+          "local_file": "target/car-references/camaro/extra/camaro_x10.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "front_corner",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "PCARMARKET「50-Kilometer 2024 Chevrolet Camaro SS Coupe 1LE 6-Speed」（個人出品、スマホ撮影、雪の屋外）",
+          "page_url": "https://www.pcarmarket.com/results/2024-chevrolet-camaro-ss-1le",
+          "locator": "写真 28/75（ギャラリーの一覧表示で番号を確認）",
+          "vehicle": "2024年 Camaro SS クーペ 1LE、6速MT（リバーサイドブルー、純正のまま、輪郭の基準と同じ車）（前バンパーの角・スプリッター・ライトの端）",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "image_url": "https://assets.basta.app/accounts/005fe31d-e133-4f0b-ac58-2c2cd5f3301c/images/de0bc850-88bd-4a05-af91-b994c65e9dbc?width=1000&quality=75&format=webp",
+          "id": "camaro_x11",
+          "kind_ja": "細部",
+          "part_ja": "前の角",
+          "local_file": "target/car-references/camaro/extra/camaro_x11.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "front_corner",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "PCARMARKET「50-Kilometer 2024 Chevrolet Camaro SS Coupe 1LE 6-Speed」（個人出品、スマホ撮影、雪の屋外）",
+          "page_url": "https://www.pcarmarket.com/results/2024-chevrolet-camaro-ss-1le",
+          "locator": "写真 31/75（ギャラリーの一覧表示で番号を確認）",
+          "vehicle": "2024年 Camaro SS クーペ 1LE、6速MT（リバーサイドブルー、純正のまま、輪郭の基準と同じ車）（前の角とスプリッター）",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "image_url": "https://assets.basta.app/accounts/005fe31d-e133-4f0b-ac58-2c2cd5f3301c/images/fc96e79d-e361-4079-853e-552dfcb9a204?width=1000&quality=75&format=webp",
+          "id": "camaro_x12",
+          "kind_ja": "細部",
+          "part_ja": "前の角",
+          "local_file": "target/car-references/camaro/extra/camaro_x12.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "taillight",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "PCARMARKET「50-Kilometer 2024 Chevrolet Camaro SS Coupe 1LE 6-Speed」（個人出品、スマホ撮影、雪の屋外）",
+          "page_url": "https://www.pcarmarket.com/results/2024-chevrolet-camaro-ss-1le",
+          "locator": "写真 33/75（ギャラリーの一覧表示で番号を確認）",
+          "vehicle": "2024年 Camaro SS クーペ 1LE、6速MT（リバーサイドブルー、純正のまま、輪郭の基準と同じ車）（テールと後ろの角）",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "image_url": "https://assets.basta.app/accounts/005fe31d-e133-4f0b-ac58-2c2cd5f3301c/images/7f1087f2-8e36-4c64-96c3-9e8ed6cb918e?width=1000&quality=75&format=webp",
+          "id": "camaro_x13",
+          "kind_ja": "細部",
+          "part_ja": "テールランプ",
+          "local_file": "target/car-references/camaro/extra/camaro_x13.jpg"
+        }
+      ]
+    },
+    {
+      "id": "db11",
+      "name": "Aston Martin DB11 AMR",
+      "spec_file": "assets/vehicles/road_db11.spec.json",
+      "year_grade_market": "DB11 AMR クーペ（V12）、2018年発表〜生産終了。リポジトリは2019年モデル左ハンドル車を指定",
+      "identification_evidence": [
+        "全長・全幅・全高 4750/1950/1290mm、ホイールベース2805mmが公式値と一致。",
+        "タイヤ255/40ZR20・295/35ZR20、EU車両重量1870kg、前後重量配分51%、最終減速比2.703、470kW/700Nmが一致。"
+      ],
+      "identification_caveats": "トレッド1665/1645mmは今回の出典に載っておらず未確認。AMRの各年式は数値が同じで区別できない。",
+      "photo_notes": "前と横：Edmunds の写真ページ（メーカー提供の公式写真をまとめたもの）に載ったアストンマーティンの DB11 AMR 公式写真、ファイル名 f_oem_2・s_oem_1（横はシグネチャーエディションのライム色の差し色付き、形は同じ）。後ろ：CarGurus UK に掲載の英国の販売店 Phoenix RC limited の2018年 DB11 AMR（黒）の出品写真 3/44（スタジオ撮影）。 前と横の出典は https://www.edmunds.com/aston-martin/db11/2020/pictures 。横の写真は車が右向き。後ろは CarGurus UK のロンドン周辺の DB11 AMR 検索（https://www.cargurus.co.uk/Cars/t-Used-Aston-Martin-DB11-AMR-London-ev719250_L948721 ）から出品 158039996 を開いたもの。",
+      "views": {
+        "front": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "アストンマーティンの公式写真（DB11 AMR）。走行中を正面から望遠で撮っている。下側は影で暗い。",
+          "source": "Edmunds の写真ページ（メーカー提供の公式写真） Aston Martin DB11",
+          "source_url": "https://www.edmunds.com/aston-martin/db11/2020/pictures",
+          "photo": "ファイル名 2019_aston-martin_db11_coupe_amr_f_oem_2",
+          "local_file": "target/car-references/db11_front.jpg"
+        },
+        "side": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "アストンマーティンの公式写真（DB11 AMR、走行中の流し撮り）。真横・中ほどの高さから撮っている。車は右向き。",
+          "source": "Edmunds の写真ページ（メーカー提供の公式写真） Aston Martin DB11",
+          "source_url": "https://www.edmunds.com/aston-martin/db11/2020/pictures",
+          "photo": "ファイル名 2019_aston-martin_db11_coupe_amr_s_oem_1",
+          "local_file": "target/car-references/db11_side.jpg"
+        },
+        "rear": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "英国の販売店（Phoenix RC）のスタジオ写真（2018年型 DB11 AMR、黒）。真後ろ・中ほどの高さから撮っていて、車全体が写っている。",
+          "source": "CarGurus UK の DB11 AMR 検索（ロンドン周辺）の販売店出品",
+          "source_url": "https://www.cargurus.co.uk/Cars/t-Used-Aston-Martin-DB11-AMR-London-ev719250_L948721",
+          "photo": "出品 158039996（Phoenix RC limited）写真 3/44",
+          "local_file": "target/car-references/db11_rear.jpg"
+        }
+      },
+      "extra_views": [
+        {
+          "kind": "front_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/aston-martin/db11/2020/pictures",
+          "locator": "ファイル名 2019_aston-martin_db11_coupe_amr_fq_oem_1",
+          "file": "2019_aston-martin_db11_coupe_amr_fq_oem_1",
+          "vehicle": "DB11 AMR クーペ（アストンマーティンのメーカー写真、ファイル名は2019年）、グレーにライムの差し色、屋外の道",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "屋外の走行シーンに近いので、写真がぶれていないか確かめる。",
+          "id": "db11_x01",
+          "kind_ja": "斜め前",
+          "local_file": "target/car-references/db11/extra/db11_x01.jpg"
+        },
+        {
+          "kind": "front_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/aston-martin/db11/2020/pictures",
+          "locator": "ファイル名 2019_aston-martin_db11_coupe_amr_fq_oem_2",
+          "file": "2019_aston-martin_db11_coupe_amr_fq_oem_2",
+          "vehicle": "DB11 AMR クーペ（アストンマーティンのメーカー写真、ファイル名は2019年）、暗い色、屋外の道",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "id": "db11_x02",
+          "kind_ja": "斜め前",
+          "local_file": "target/car-references/db11/extra/db11_x02.jpg"
+        },
+        {
+          "kind": "rear_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/aston-martin/db11/2020/pictures",
+          "locator": "ファイル名 2019_aston-martin_db11_coupe_amr_rq_oem_3",
+          "file": "2019_aston-martin_db11_coupe_amr_rq_oem_3",
+          "vehicle": "DB11 AMR クーペ（アストンマーティンのメーカー写真、ファイル名は2019年）、グレー、屋外の道",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "id": "db11_x03",
+          "kind_ja": "斜め後ろ",
+          "local_file": "target/car-references/db11/extra/db11_x03.jpg"
+        },
+        {
+          "kind": "rear_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/aston-martin/db11/2020/pictures",
+          "locator": "ファイル名 2019_aston-martin_db11_coupe_amr_rq_oem_2",
+          "file": "2019_aston-martin_db11_coupe_amr_rq_oem_2",
+          "vehicle": "DB11 AMR クーペ（アストンマーティンのメーカー写真、ファイル名は2019年）、暗い色",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "id": "db11_x04",
+          "kind_ja": "斜め後ろ",
+          "local_file": "target/car-references/db11/extra/db11_x04.jpg"
+        },
+        {
+          "kind": "high_rear_three_quarter",
+          "use": [
+            "top_surface"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/aston-martin/db11/2020/pictures",
+          "locator": "ファイル名 2019_aston-martin_db11_coupe_v8_rq_oem_1",
+          "file": "2019_aston-martin_db11_coupe_v8_rq_oem_1",
+          "vehicle": "DB11 V8 クーペ（白、ほぼ真上に近い高さから）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "V8 で AMR ではない。車体の板金は同じだが、グリル・前の下端・サイドシル・飾りの色が違う。屋根・ボンネット・トランクの面と継ぎ目の確認だけに使う。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "db11_x05",
+          "kind_ja": "斜め後ろ（高い位置から）",
+          "local_file": "target/car-references/db11/extra/db11_x05.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "wheel",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/aston-martin/db11/2020/pictures",
+          "locator": "ファイル名 2019_aston-martin_db11_coupe_amr_w_oem_1",
+          "file": "2019_aston-martin_db11_coupe_amr_w_oem_1",
+          "vehicle": "DB11 AMR クーペ（アストンマーティンのメーカー写真、ファイル名は2019年）",
+          "match": "一致",
+          "differences": "",
+          "checked": "目視確認",
+          "note": "",
+          "id": "db11_x06",
+          "kind_ja": "細部",
+          "part_ja": "ホイール",
+          "local_file": "target/car-references/db11/extra/db11_x06.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "wheel",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/aston-martin/db11/2020/pictures",
+          "locator": "ファイル名 2019_aston-martin_db11_coupe_amr_w_oem_2",
+          "file": "2019_aston-martin_db11_coupe_amr_w_oem_2",
+          "vehicle": "DB11 AMR クーペ（アストンマーティンのメーカー写真、ファイル名は2019年）",
+          "match": "一致",
+          "differences": "",
+          "checked": "ファイル名と説明のみ",
+          "note": "",
+          "id": "db11_x07",
+          "kind_ja": "細部",
+          "part_ja": "ホイール",
+          "local_file": "target/car-references/db11/extra/db11_x07.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "various",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/aston-martin/db11/2020/pictures",
+          "locator": "ファイル名 2019_aston-martin_db11_coupe_amr_edetail_oem_1",
+          "file": "2019_aston-martin_db11_coupe_amr_edetail_oem_1",
+          "vehicle": "DB11 AMR クーペ（アストンマーティンのメーカー写真、ファイル名は2019年）",
+          "match": "一致",
+          "differences": "",
+          "checked": "ファイル名と説明のみ",
+          "note": "",
+          "id": "db11_x08",
+          "kind_ja": "細部",
+          "part_ja": "いろいろ",
+          "local_file": "target/car-references/db11/extra/db11_x08.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "various",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/aston-martin/db11/2020/pictures",
+          "locator": "ファイル名 2019_aston-martin_db11_coupe_amr_edetail_oem_2",
+          "file": "2019_aston-martin_db11_coupe_amr_edetail_oem_2",
+          "vehicle": "DB11 AMR クーペ（アストンマーティンのメーカー写真、ファイル名は2019年）",
+          "match": "一致",
+          "differences": "",
+          "checked": "ファイル名と説明のみ",
+          "note": "",
+          "id": "db11_x09",
+          "kind_ja": "細部",
+          "part_ja": "いろいろ",
+          "local_file": "target/car-references/db11/extra/db11_x09.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "grille",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/aston-martin/db11/2020/pictures",
+          "locator": "ファイル名 2019_aston-martin_db11_coupe_amr_fbdg_oem_1",
+          "file": "2019_aston-martin_db11_coupe_amr_fbdg_oem_1",
+          "vehicle": "DB11 AMR クーペ（アストンマーティンのメーカー写真、ファイル名は2019年）（前のバッジとグリル）",
+          "match": "一致",
+          "differences": "",
+          "checked": "ファイル名と説明のみ",
+          "note": "",
+          "id": "db11_x10",
+          "kind_ja": "細部",
+          "part_ja": "グリル",
+          "local_file": "target/car-references/db11/extra/db11_x10.jpg"
+        }
+      ]
+    },
+    {
+      "id": "mc20",
+      "name": "Maserati MC20",
+      "spec_file": "assets/vehicles/road_mc20.spec.json",
+      "year_grade_market": "MC20 クーペ（チェロ・MCPURAではない）、2021年発表の初期型。リポジトリは2022年納車車を指定",
+      "identification_evidence": [
+        "全長・全幅・全高 4669/1965/1221mm、ホイールベース2700mm、トレッド1681/1649mmが一致（日本の資料は全高1224mm）。",
+        "タイヤ245/35R20・305/30R20。"
+      ],
+      "identification_caveats": "重量1540kgはリポジトリが「公称1500kgとは別の走行状態の推定値」としている。",
+      "photo_notes": "PCARMARKET 376-Mile 2022 Maserati MC20 の出品写真1・3・5（ジャッロ・ジェニオ、外装カーボンパッケージ付き）。",
+      "views": {
+        "front": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "オークションのプロ撮影。正対・望遠で撮っている。",
+          "source": "PCARMARKET 376-Mile 2022 Maserati MC20",
+          "source_url": "https://www.pcarmarket.com/results/2022-maserati-mc20-4",
+          "photo": "出品写真1",
+          "local_file": "target/car-references/mc20_front.jpg"
+        },
+        "side": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "オークションのプロ撮影。真横から撮っている。",
+          "source": "PCARMARKET 376-Mile 2022 Maserati MC20",
+          "source_url": "https://www.pcarmarket.com/results/2022-maserati-mc20-4",
+          "photo": "出品写真3",
+          "local_file": "target/car-references/mc20_side.jpg"
+        },
+        "rear": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "オークションのプロ撮影。真後ろから撮っている。",
+          "source": "PCARMARKET 376-Mile 2022 Maserati MC20",
+          "source_url": "https://www.pcarmarket.com/results/2022-maserati-mc20-4",
+          "photo": "出品写真5",
+          "local_file": "target/car-references/mc20_rear.jpg"
+        }
+      },
+      "extra_views": [
+        {
+          "kind": "front_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/maserati/mc20/2022/pictures/",
+          "locator": "ファイル名 2022_maserati_mc20_coupe_base_fq_oem_1",
+          "file": "2022_maserati_mc20_coupe_base_fq_oem_1",
+          "vehicle": "2022年 MC20 クーペ（マセラティのメーカー画像、白、スタジオ）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "メーカーの発表用画像で、写真かCGかは確かめていない。",
+          "checked": "目視確認",
+          "note": "斜め前でいちばん良い。",
+          "id": "mc20_x01",
+          "kind_ja": "斜め前",
+          "local_file": "target/car-references/mc20/extra/mc20_x01.jpg"
+        },
+        {
+          "kind": "rear_three_quarter",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/maserati/mc20/2022/pictures/",
+          "locator": "ファイル名 2022_maserati_mc20_coupe_base_rq_oem_2",
+          "file": "2022_maserati_mc20_coupe_base_rq_oem_2",
+          "vehicle": "2022年 MC20 クーペ（マセラティのメーカー画像、白、スタジオ）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "メーカーの発表用画像で、写真かCGかは確かめていない。",
+          "checked": "目視確認",
+          "note": "斜め後ろでいちばん良い。",
+          "id": "mc20_x02",
+          "kind_ja": "斜め後ろ",
+          "local_file": "target/car-references/mc20/extra/mc20_x02.jpg"
+        },
+        {
+          "kind": "top",
+          "use": [
+            "top_surface",
+            "seam_paint_3d"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/maserati/mc20/2022/pictures/",
+          "locator": "ファイル名 2022_maserati_mc20_coupe_base_edetail_oem_3",
+          "file": "2022_maserati_mc20_coupe_base_edetail_oem_3",
+          "vehicle": "2022年 MC20 クーペ（マセラティのメーカー画像、白、スタジオ）、真上から",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "メーカーの発表用画像で、写真かCGかは確かめていない。真上の画像はこれだけ。",
+          "checked": "目視確認",
+          "note": "13車種で唯一の真上からの画像。",
+          "id": "mc20_x03",
+          "kind_ja": "真上",
+          "local_file": "target/car-references/mc20/extra/mc20_x03.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "headlamp",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/maserati/mc20/2022/pictures/",
+          "locator": "ファイル名 2022_maserati_mc20_coupe_base_edetail_oem_1",
+          "file": "2022_maserati_mc20_coupe_base_edetail_oem_1",
+          "vehicle": "2022年 MC20 クーペ（マセラティのメーカー画像、白、スタジオ）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "メーカーの発表用画像で、写真かCGかは確かめていない。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "mc20_x04",
+          "kind_ja": "細部",
+          "part_ja": "ヘッドライト",
+          "local_file": "target/car-references/mc20/extra/mc20_x04.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "taillight",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/maserati/mc20/2022/pictures/",
+          "locator": "ファイル名 2022_maserati_mc20_coupe_base_edetail_oem_6",
+          "file": "2022_maserati_mc20_coupe_base_edetail_oem_6",
+          "vehicle": "2022年 MC20 クーペ（マセラティのメーカー画像、白、スタジオ）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "メーカーの発表用画像で、写真かCGかは確かめていない。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "mc20_x05",
+          "kind_ja": "細部",
+          "part_ja": "テールランプ",
+          "local_file": "target/car-references/mc20/extra/mc20_x05.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "wheel",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/maserati/mc20/2022/pictures/",
+          "locator": "ファイル名 2022_maserati_mc20_coupe_base_edetail_oem_4",
+          "file": "2022_maserati_mc20_coupe_base_edetail_oem_4",
+          "vehicle": "2022年 MC20 クーペ（マセラティのメーカー画像、白、スタジオ）（ホイールとキャリパー）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "メーカーの発表用画像で、写真かCGかは確かめていない。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "mc20_x06",
+          "kind_ja": "細部",
+          "part_ja": "ホイール",
+          "local_file": "target/car-references/mc20/extra/mc20_x06.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "side_intake",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/maserati/mc20/2022/pictures/",
+          "locator": "ファイル名 2022_maserati_mc20_coupe_base_edetail_oem_9",
+          "file": "2022_maserati_mc20_coupe_base_edetail_oem_9",
+          "vehicle": "2022年 MC20 クーペ（マセラティのメーカー画像、白、スタジオ）（ドア後ろの吸気口）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "メーカーの発表用画像で、写真かCGかは確かめていない。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "mc20_x07",
+          "kind_ja": "細部",
+          "part_ja": "横の吸気口・排気口",
+          "local_file": "target/car-references/mc20/extra/mc20_x07.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "side_intake",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/maserati/mc20/2022/pictures/",
+          "locator": "ファイル名 2022_maserati_mc20_coupe_base_edetail_oem_11",
+          "file": "2022_maserati_mc20_coupe_base_edetail_oem_11",
+          "vehicle": "2022年 MC20 クーペ（マセラティのメーカー画像、白、スタジオ）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "メーカーの発表用画像で、写真かCGかは確かめていない。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "mc20_x08",
+          "kind_ja": "細部",
+          "part_ja": "横の吸気口・排気口",
+          "local_file": "target/car-references/mc20/extra/mc20_x08.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "door",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/maserati/mc20/2022/pictures/",
+          "locator": "ファイル名 2022_maserati_mc20_coupe_base_edetail_oem_8",
+          "file": "2022_maserati_mc20_coupe_base_edetail_oem_8",
+          "vehicle": "2022年 MC20 クーペ（マセラティのメーカー画像、白、スタジオ）（ドアの横のバッジ周り）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "メーカーの発表用画像で、写真かCGかは確かめていない。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "mc20_x09",
+          "kind_ja": "細部",
+          "part_ja": "ドア周り",
+          "local_file": "target/car-references/mc20/extra/mc20_x09.jpg"
+        },
+        {
+          "kind": "detail",
+          "part": "bonnet",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Edmunds の写真ページ（メーカー提供の写真をまとめたもの）",
+          "page_url": "https://www.edmunds.com/maserati/mc20/2022/pictures/",
+          "locator": "ファイル名 2022_maserati_mc20_coupe_base_edetail_oem_12",
+          "file": "2022_maserati_mc20_coupe_base_edetail_oem_12",
+          "vehicle": "2022年 MC20 クーペ（マセラティのメーカー画像、白、スタジオ）（ボンネットの通気口、青い照明）",
+          "match": "ほぼ一致（違いあり）",
+          "differences": "メーカーの発表用画像で、写真かCGかは確かめていない。",
+          "checked": "目視確認",
+          "note": "",
+          "id": "mc20_x10",
+          "kind_ja": "細部",
+          "part_ja": "ボンネット",
+          "local_file": "target/car-references/mc20/extra/mc20_x10.jpg"
+        }
+      ]
+    }
+  ],
+  "extra_view_kinds": {
+    "front_three_quarter": "斜め前",
+    "rear_three_quarter": "斜め後ろ",
+    "high_front_three_quarter": "斜め前（高い位置から）",
+    "high_rear_three_quarter": "斜め後ろ（高い位置から）",
+    "top": "真上",
+    "detail": "細部"
+  },
+  "extra_view_parts": {
+    "wheel": "ホイール",
+    "headlamp": "ヘッドライト",
+    "grille": "グリル",
+    "taillight": "テールランプ",
+    "exhaust": "マフラー",
+    "roof": "屋根",
+    "bonnet": "ボンネット",
+    "rear_lower": "後ろの下端",
+    "mirror": "ドアミラー",
+    "side_intake": "横の吸気口・排気口",
+    "door": "ドア周り",
+    "rear_wing": "リアウイング",
+    "tyre": "タイヤ",
+    "front_corner": "前の角",
+    "badge": "バッジ",
+    "caliper": "キャリパー",
+    "various": "いろいろ"
+  },
+  "extra_view_uses": {
+    "pose_holdout": "カメラ位置を解き、出来たモデルの検証（使わずに残す写真）にも使う",
+    "seam_paint_3d": "継ぎ目・塗り分けの線の3D位置を、ほかの視点と組み合わせて求める",
+    "top_surface": "屋根・ボンネット・トランクの面と継ぎ目を上から確かめる",
+    "detail_ratio": "部品の中の比率（縦横比、本数、幅の割合）だけを測る",
+    "presence": "部品の有無・数・配置を確かめる"
+  },
+  "extra_views_note": "extra_views は正面・真横・真後ろ（views）に加えて集めた写真。斜め・高い位置・真上・細部。形の合否判定（輪郭の基準）には使わない。使い方は use に書いた範囲だけ。測り方は MEASURE-ROAD.md。match が「ほぼ一致（違いあり）」のものは differences の違いを形に入れない。checked が「ファイル名と説明のみ」のものは、使う前に開いて中身を確かめる。"
+}
