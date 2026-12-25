@@ -50,13 +50,13 @@ impl Obb {
             .xz()
             .try_normalize()
             .unwrap_or(Vec2::X);
-        let dims = entry.vehicle.params().dimensions;
+        let body = entry.vehicle.params().collision_box();
         Obb {
-            center: state.position.xz(),
+            center: state.position.xz() + forward * body.center_x,
             forward,
             right: forward.perp(),
-            half_length: dims.length * 0.5,
-            half_width: dims.width * 0.5,
+            half_length: body.length * 0.5,
+            half_width: body.width * 0.5,
         }
     }
 
@@ -180,8 +180,9 @@ pub(crate) fn compute_external_forces_observed(
     let max_dim = vehicles
         .iter()
         .map(|e| {
-            let d = e.vehicle.params().dimensions;
-            d.length.max(d.width)
+            // From the CG (`coord`) to the farther end of the box, doubled.
+            let b = e.vehicle.params().collision_box();
+            (b.length + 2.0 * b.center_x.abs()).max(b.width)
         })
         .fold(0.0_f64, f64::max);
     // 縦方向ゲートは変更しない: `s_margin`（車長 ≒4.7m なら ≒6.7m）は
@@ -197,8 +198,8 @@ pub(crate) fn compute_external_forces_observed(
     let bounding_radius: Vec<f64> = vehicles
         .iter()
         .map(|e| {
-            let d = e.vehicle.params().dimensions;
-            0.5 * (d.length * d.length + d.width * d.width).sqrt()
+            let b = e.vehicle.params().collision_box();
+            b.center_x.abs() + 0.5 * (b.length * b.length + b.width * b.width).sqrt()
         })
         .collect();
 
@@ -312,9 +313,9 @@ pub(crate) fn compute_external_forces_observed(
 // （`VehicleEntry` 自体は公開だが、本関数は crate 外に出していない）。
 // 変更対象そのものを直接検証できるよう、同一クレート内のユニットテストとして置く。
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
-    use std::f64::consts::FRAC_PI_2;
+    use std::f64::consts::{FRAC_PI_2, PI};
     use std::path::PathBuf;
 
     use sim_track::load_track;
@@ -358,6 +359,95 @@ mod tests {
 
     fn params() -> VehicleParams {
         VehicleParams::from_json_str(SPEC_JSON).expect("gt_proto_a.spec.json loads and validates")
+    }
+
+    /// The 19 cars of the three shipped classes; each has its own collision box.
+    pub(crate) fn bundled() -> Vec<VehicleParams> {
+        let mut names: Vec<String> = ["crest", "flare", "ridge", "mesa", "ion"]
+            .map(|n| format!("gt3_{n}"))
+            .to_vec();
+        names.extend(
+            [
+                "supra",
+                "z",
+                "mustang",
+                "m2",
+                "718",
+                "r8",
+                "gtr",
+                "fl5",
+                "gr86",
+                "zr1",
+                "camaro_zl1",
+                "db11",
+                "mc20",
+            ]
+            .map(|n| format!("road_{n}")),
+        );
+        names.push("formula_x".into());
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/vehicles");
+        names
+            .iter()
+            .map(|n| VehicleParams::from_json_file(dir.join(format!("{n}.spec.json"))).unwrap())
+            .collect()
+    }
+
+    /// Stage 2 V1: the box leaves every baked line and dive limit valid, and a spec without one
+    /// keeps its dimensions centred on the CG.
+    #[test]
+    fn a_collision_box_does_not_change_the_spec_hash() {
+        for p in bundled() {
+            assert!(p.collision.is_some(), "{}", p.name);
+            let mut plain = p.clone();
+            plain.collision = None;
+            assert_eq!(crate::spec_hash(&p), crate::spec_hash(&plain), "{}", p.name);
+            let (b, d) = (plain.collision_box(), plain.dimensions);
+            assert_eq!(
+                (b.center_x, b.length, b.width, b.height),
+                (0.0, d.length, d.width, d.height)
+            );
+            let mut wrong = p.clone();
+            wrong.collision.as_mut().unwrap().center_x = p.dimensions.length;
+            assert!(wrong.validate().is_err(), "the CG must stay inside the box");
+        }
+    }
+
+    /// Stage 2 V2: nose to tail, nose to nose, tail to tail and nose to side, contact starts where
+    /// the two bodies end. A box centred on the CG fails this for every off-centre car.
+    #[test]
+    fn off_centre_bodies_touch_where_they_end() {
+        let track = track();
+        let cars = bundled();
+        let entry = |p: &VehicleParams, x: f64, yaw: f64| VehicleEntry {
+            vehicle: Vehicle::new(p.clone(), Vec3::new(x, 0.3, 0.0), yaw).unwrap(),
+            ..entry_at(x, 0.0, yaw, 100.0 + x, 0.0)
+        };
+        for (i, a) in cars.iter().enumerate() {
+            let b = &cars[(i + 1) % cars.len()];
+            let ends = |p: &VehicleParams| {
+                let c = p.collision_box();
+                (c.length * 0.5 + c.center_x, c.length * 0.5 - c.center_x)
+            };
+            let ((a_nose, a_tail), (b_nose, b_tail)) = (ends(a), ends(b));
+            for (yaw_a, yaw_b, reach) in [
+                (0.0, 0.0, a_nose + b_tail),
+                (0.0, PI, a_nose + b_nose),
+                (PI, 0.0, a_tail + b_tail),
+                (0.0, FRAC_PI_2, a_nose + b.collision_box().width * 0.5),
+            ] {
+                let touching = |x: f64| {
+                    let f = compute_external_forces(
+                        &track,
+                        &[entry(a, 0.0, yaw_a), entry(b, x, yaw_b)],
+                        &[],
+                    );
+                    !f[0].is_empty()
+                };
+                let what = format!("{} yaw {yaw_a} - {} yaw {yaw_b}", a.name, b.name);
+                assert!(!touching(reach + 0.01), "{what}: early");
+                assert!(touching(reach - 0.01), "{what}: late");
+            }
+        }
     }
 
     fn entry_at(x: f64, z: f64, yaw: f64, s: f64, t: f64) -> VehicleEntry {

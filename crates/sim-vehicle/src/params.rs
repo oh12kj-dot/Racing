@@ -145,6 +145,37 @@ pub struct Dimensions {
     pub ride_height_rear: f64,
 }
 
+/// The body as other cars and walls meet it, when it differs from [`Dimensions`] centred on the CG.
+/// Contact only: inertia, tyres and aero keep using [`Dimensions`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct CollisionSpec {
+    /// Box centre ahead of the CG [m] (negative: behind).
+    pub center_x: f64,
+    /// Length [m]; `None`: `dimensions.length`.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub length: Option<f64>,
+    /// Width [m]; `None`: `dimensions.width`.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub width: Option<f64>,
+    /// Height above the road [m]; `None`: `dimensions.height`.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub height: Option<f64>,
+}
+
+/// The resolved collision box ([`VehicleParams::collision_box`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CollisionBox {
+    /// Box centre ahead of the CG [m].
+    pub center_x: f64,
+    /// Length [m].
+    pub length: f64,
+    /// Width [m].
+    pub width: f64,
+    /// Height above the road [m].
+    pub height: f64,
+}
+
 /// 質量と重心。
 #[derive(Clone, Copy, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -443,7 +474,10 @@ impl Default for SteeringParams {
 }
 
 /// 車両パラメータ一式。spec.json の物理関連フィールドを保持する。
-#[derive(Clone, Debug)]
+///
+/// `Debug` is written by hand without `collision`: `sim-core`'s `spec_hash` hashes this output, and
+/// the baked lines and dive limits do not depend on the collision box.
+#[derive(Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct VehicleParams {
     /// 車名。
@@ -473,6 +507,27 @@ pub struct VehicleParams {
     /// `VehicleInit::fuel_kg` が `Some` でない限り不活性で、既存の挙動に影響しない。
     #[cfg_attr(feature = "serde", serde(default))]
     pub fuel: FuelParams,
+    /// Collision box; `None`: [`Dimensions`] centred on the CG.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub collision: Option<CollisionSpec>,
+}
+
+impl fmt::Debug for VehicleParams {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("VehicleParams")
+            .field("name", &self.name)
+            .field("dimensions", &self.dimensions)
+            .field("mass", &self.mass)
+            .field("tyre", &self.tyre)
+            .field("engine", &self.engine)
+            .field("drivetrain", &self.drivetrain)
+            .field("aero", &self.aero)
+            .field("brakes", &self.brakes)
+            .field("suspension", &self.suspension)
+            .field("steering", &self.steering)
+            .field("fuel", &self.fuel)
+            .finish()
+    }
 }
 
 // --------------------------------------------------------------------------------------
@@ -650,6 +705,18 @@ impl VehicleParams {
         Self::from_json_str(&text)
     }
 
+    /// The box used for car-to-car and wall contact, and for the size drivers see.
+    pub fn collision_box(&self) -> CollisionBox {
+        let d = &self.dimensions;
+        let c = self.collision;
+        CollisionBox {
+            center_x: c.map_or(0.0, |c| c.center_x),
+            length: c.and_then(|c| c.length).unwrap_or(d.length),
+            width: c.and_then(|c| c.width).unwrap_or(d.width),
+            height: c.and_then(|c| c.height).unwrap_or(d.height),
+        }
+    }
+
     /// 妥当性を検証する。**構築時に必ず呼ばれる。**
     pub fn validate(&self) -> Result<(), VehicleParamsError> {
         let d = &self.dimensions;
@@ -659,6 +726,14 @@ impl VehicleParams {
         need_positive("dimensions.wheelbase", d.wheelbase)?;
         need_positive("dimensions.track_front", d.track_front)?;
         need_positive("dimensions.track_rear", d.track_rear)?;
+        if let Some(c) = &self.collision {
+            let b = self.collision_box();
+            need_positive("collision.length", b.length)?;
+            need_positive("collision.width", b.width)?;
+            need_positive("collision.height", b.height)?;
+            // The CG stays inside the box.
+            need_range("collision.center_x", c.center_x, -0.5 * b.length, 0.5 * b.length)?;
+        }
 
         let m = &self.mass;
         need_positive("mass.total_kg", m.total_kg)?;
