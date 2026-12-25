@@ -28,12 +28,21 @@
 
 ## 参考録音の採否
 
-採用0本（車内0・外0）。[sources.csv](road_mustang/sources.csv) に候補を記録した。Freesound の公開検索で `mustang 2024` と `mustang gen 4` は0件、`mustang s650` の3件は航空無線と旧い映画効果音、`ford mustang` の車内録音には2019年以前のものがあった。Wikimedia Commons の [S650 GT 専用カテゴリ](https://commons.wikimedia.org/wiki/Category:Ford_Mustang_VII_GT) と音声ファイルを検索した結果、車両音として見つかったのは S550。
+較正に採用できた録音は0本。車外の候補2本は波形を取得済みで、車内の候補は公開動画を確認した。[sources.csv](road_mustang/sources.csv) に候補と用途を記録した。Freesound の公開検索で `mustang 2024` と `mustang gen 4` は0件、`mustang s650` の3件は航空無線と旧い映画効果音、`ford mustang` の車内録音には2019年以前のものがあった。Wikimedia Commons の [S650 GT 専用カテゴリ](https://commons.wikimedia.org/wiki/Category:Ford_Mustang_VII_GT) で見つかった車両音は S550。
 
-[Ford 公式欧州プレスキット](https://mustang.fordpresskits.com/) の S650 GT Coupe と Convertible の B-roll を確認した。[公開メディア目録](https://mustang.fordpresskits.com/_appData/_dataAssets/Multimedia.xml) に動画として登録され、各高解像度 ZIP の索引は MP4 1本と対応する macOS メタデータだけを含む。単独音声の入手は確認できず、動画は保存していない。Ford が公開した着信音は2018年型。2024年型の Remote Rev は停車中の動画で、走行中の変速・負荷変化の収録ではない。
+[Ford 公式欧州プレスキット](https://mustang.fordpresskits.com/) の公開 B-roll 低解像度版から、Coupe と Convertible の原本と車外通過4区間を計測用に `target/sound/refs/road_mustang/` に保存した。いずれも Ford の報道素材 LIC03。原本の音声は48 kHzモノラル AAC。走行中の車内音に使える区間は確認できなかった。Ford が公開した着信音は2018年型。2024年型の Remote Rev は停車中の動画。
+
+| 車外候補 | 原本上の区間（秒） | 確認できたこと |
+|---|---|---|
+| Coupe 通過1 | 644.40–651.85 | 通過が映る。点火周波数の候補は約1,430〜1,596 rpm。16ビット変換後にフルスケール1サンプル |
+| Coupe 通過2 | 665.00–671.40 | 通過付近の候補は主に約1,600〜1,825 rpm。フルスケール5サンプル |
+| Convertible 通過1 | 452.95–462.35 | 約4,746〜5,230 rpm の候補が一部で連続。フルスケール0サンプル |
+| Convertible 通過2 | 483.85–494.05 | フルスケール29サンプル。ピークと音色の較正から除外 |
+
+周波数の候補は倍音の整列から推定した値。低回転候補は次数の取り違えを除外できず、どの区間も変速前後の比・負荷・車速・マイク位置による照合に必要な情報が不足している。Convertible は Fastback と車体が異なる。通過の包絡と追加調査に使い、受入判定の参考幅には含めない。
 
 LMR の純正車の通過録音は YouTube 埋め込み。車内の候補は Mustang7G の純正車 POV 投稿を確認したが、単独音声ファイルと使用条件を確保できなかった。SoundCloud 掲載の Sweet SFX のデモは2017年型・社外排気。独仏日英の車名・型式と単独ファイル形式で検索したが、条件を満たす配布元は確認できなかった。これらの候補は保存していない。
 
-個人・第三者を対象に追加調査。Daily Motor 撮影の6速MT・車内バイノーラル録音は昼夜2本の動画を確認したが、録音元が共通で車両の独立性は未確認。どちらも配布されているのは YouTube 動画。CORSA の純正比較も動画内の区間で、同じ動画に社外排気の音を含む。Pixabay の検索では GT500 等が該当した。Zenodo のガソリン車データは CC BY 4.0 の単独 WAV だが、公開プレビューの137件は車種名のない録音番号のみで、純正 S650 GT を特定できなかった。追加採用は0本。候補の録音者に原音提供と計測利用を打診する場合は、KJ の承認が必要。
+個人・第三者を対象に追加調査。Daily Motor 撮影の6速MT・車内バイノーラル候補は [昼](https://www.youtube.com/watch?v=fEwJcOBesMA) と [夜](https://www.youtube.com/watch?v=H09A6zhUy3Y) の2本。昼の動画は通常の再生ページでコックピット映像を確認した。両方の録音元が共通で車両の独立性は未確認。CORSA の純正比較は同じ動画に社外排気も含む。Pixabay の検索では GT500 等が該当した。Zenodo のガソリン車データは CC BY 4.0 の WAV だが、公開プレビューの137件は車種名のない録音番号のみで、純正 S650 GT を特定できなかった。KJ の追記に従い公開動画を参考にし、提供元への問い合わせは行わない。
 
 適格音源を2本以上確保してから較正を再開する。最低限、純正 S650 GT の車内・外それぞれで、加速・アクセルオフ・変速が識別できるものを優先する。後から KJ 提供ファイルを使う場合は `target/sound/refs/inbox/` に置き、出典・使用条件・録音位置と、分かる範囲で変速機・排気モードを記録する。
