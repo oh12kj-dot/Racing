@@ -14,7 +14,7 @@
 
 依頼文の `audit_digest.rs` を一時的に配置した。基準 HEAD の API に合わせた修正は不要だった。
 
-7条件の基準値は以下のとおり。gt3_5 は再実行でも digest と passes が一致した。変更後との比較は未実施。ログは 	arget/sound/baseline/。採取後、一時ファイル crates/sim-session/examples/audit_digest.rs を削除した。
+7条件の基準値は以下のとおり。gt3_5 は再実行でも digest と passes が一致した。キャプチャ計測の追加後に7件を再計算し、全件が基準値と一致した。ログは `target/sound/baseline/capture-digest-*.log`。再計算後も一時ファイル `crates/sim-session/examples/audit_digest.rs` を削除した。
 
 | ケース | ticks | digest | passes | ログ |
 |---|---:|---|---:|---|
@@ -50,3 +50,39 @@ Shipping は録音なしで12秒の再生を完了し、実況の選択ログだ
 - `test/pit-exit-gt3-only-1215`、`test/pit-exit-v2-1215`、`test/pit-exit-v3-1215`
 - `test/pit-formula-v4-1215`、`test/pit-formula-v5-1215`、`test/pit-formula-v6-1215`、`test/pit-formula-v7-1215`、`test/pit-formula-v8-1215`、`test/pit-formula-v9-1215`
 - `test/road-cabin-join-1215`、`test/road-cabin-rear-1215`、`test/road-finish-1215`、`test/road-front-optics-1215`、`test/road-glass-qa-1215`、`test/road-mirror-qa-1215`、`test/road-outline-only-1215`、`test/road-tail-optics-1215`
+
+## 全車の基準録音と回転数帯
+
+Road Sport 13車種、GT3 5車種、Formula AX-26 5種の車内90秒と車外の主 WAV・3ステム・テレメトリーを取得した。各車の車外の原本は395秒。固定カメラで完了した通過の最初の3回を、10〜60 mの範囲で確認した。次数と重心の全表は `target/sound/baseline/roster-bands.csv`、各車の回転数・負荷・次数データは同階層のクラスと車両別フォルダーにある。
+
+各欄はリミッターの35/60/85%の順。1組の数字は加速・戻しの0.25秒窓の件数。0件は、その条件を満たす区間がなかったことを示す。特に低回転と車外の全開が少なく、比較には適切な追加区間の採取が必要。
+
+| クラス | 車両 | 車内35/60/85% 加速/戻し | 車外35/60/85% 加速/戻し | 通過 |
+|---|---|---|---|---:|
+| road | `road_718` | 0,0 / 17,109 / 137,30 | 0,0 / 0,27 / 0,13 | 3 |
+| road | `road_camaro_zl1` | 0,1 / 3,137 / 30,72 | 0,0 / 0,0 / 0,0 | 3 |
+| road | `road_db11` | 0,0 / 0,112 / 37,72 | 0,0 / 0,0 / 0,0 | 3 |
+| road | `road_fl5` | 0,0 / 0,92 / 179,11 | 0,0 / 0,0 / 0,43 | 3 |
+| road | `road_gr86` | 0,0 / 8,106 / 297,48 | 0,0 / 0,0 / 0,43 | 3 |
+| road | `road_gtr` | 0,34 / 15,148 / 91,67 | 0,0 / 0,0 / 1,0 | 3 |
+| road | `road_m2` | 0,0 / 0,87 / 155,91 | 0,0 / 0,25 / 0,0 | 3 |
+| road | `road_mc20` | 0,0 / 0,222 / 0,44 | 0,0 / 0,9 / 0,0 | 3 |
+| road | `road_mustang` | 0,0 / 0,181 / 103,49 | 0,0 / 0,0 / 0,18 | 3 |
+| road | `road_r8` | 0,0 / 5,210 / 84,44 | 0,0 / 0,5 / 0,8 | 3 |
+| road | `road_supra` | 0,0 / 1,153 / 167,69 | 0,0 / 0,2 / 0,0 | 3 |
+| road | `road_z` | 0,0 / 0,97 / 214,38 | 0,0 / 0,1 / 11,8 | 3 |
+| road | `road_zr1` | 0,0 / 0,211 / 6,95 | 0,0 / 0,0 / 0,6 | 3 |
+| gt3 | `gt3_crest` | 0,0 / 0,142 / 453,14 | 0,0 / 0,0 / 0,0 | 3 |
+| gt3 | `gt3_flare` | 5,0 / 4,145 / 447,49 | 0,0 / 0,0 / 0,0 | 3 |
+| gt3 | `gt3_ion` | 0,0 / 0,141 / 418,35 | 0,0 / 0,0 / 93,0 | 3 |
+| gt3 | `gt3_mesa` | 0,11 / 5,92 / 365,9 | 0,0 / 0,0 / 13,0 | 3 |
+| gt3 | `gt3_ridge` | 0,14 / 0,108 / 355,15 | 0,0 / 0,0 / 74,0 | 3 |
+| formula | `ax26_style_0` | 0,0 / 4,92 / 167,10 | 0,0 / 0,0 / 32,0 | 3 |
+| formula | `ax26_style_1` | 0,15 / 0,119 / 222,17 | 0,0 / 0,0 / 42,0 | 3 |
+| formula | `ax26_style_2` | 0,11 / 4,89 / 158,15 | 0,0 / 0,0 / 27,0 | 3 |
+| formula | `ax26_style_3` | 0,1 / 8,99 / 206,17 | 0,0 / 0,0 / 34,0 | 3 |
+| formula | `ax26_style_4` | 0,7 / 0,124 / 121,18 | 0,0 / 0,0 / 28,0 | 3 |
+
+Mustang GT は同条件で車内・外を1回ずつ再録した。車内の主 WAV と3ステムはすべて元の録音と同じ SHA-256。車外の基準／再録で、6,375 rpmの戻し帯の重心差は1.62 Hz、次数別の最大差は0.26 dB（10.5次）、不等間隔の比の差は0.01 dB、主 WAV の true peak の差は0.08 dBだった。車内外の証拠は `target/sound/baseline/repeat/road/road_mustang/`。
+
+24台・1080pの性能測定は、Mustang の較正が止まっている状況で基準測定を優先しすぎたため、中断した。条件を満たす反復測定および調整後との比較は未実施。
