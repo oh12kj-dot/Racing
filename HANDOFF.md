@@ -1,11 +1,11 @@
 > 監査（2026-12-21）で、git（origin/master = `abd3c6a0`）で確かめられる事実だけを〔監査 2026-12-21 注記〕として各行に追記した（元の記述は残す）。下記の配布・統合コミット（`9a3bfd92`・`f4e954eb`・`3c048e1f`・`c12fe7d2`・`7836f9c9`・`aa45073a`・`57a6010a`）と、ブランチ `fix/broadcast-improvements-d3`・`t3/isolate-spectator-render-load`・`claude/cleanup-20261213`・`claude/app1-g0` はすべて GitHub の master に含まれる。**現在のショートカット先と `dist/RaceSpectator/SOURCE_COMMIT.txt` の値は git からは分からないので KJPC で要確認。** 既知の失敗テストは [TODO.md の「既知の失敗」](TODO.md#既知の失敗テスト) に登録。〔KJPC 確認 2026-12-22: ショートカットは `dist\RaceSpectator\RaceSpectator.exe -SimAppVenueWalls`、確認時の配布版は `950e13a1`（その後 2026-12-23 に別セッションが `d55f487d` へ反映）。詳細は [KJPC-CHECK.md](docs/audit/2026-12-21/KJPC-CHECK.md)〕
 
-## 市販車4台の追加（2026-12-25、ブランチ `road-add4-20261225`、master 未統合・push なし・配布版は変えていない）
-- 4台とも完了: Ferrari 296 GTB（車種番号13）、McLaren 765LT（14）、Lamborghini Revuelto（15）、1970 Dodge Charger R/T（16）。Road Sport は17車種。**次（master への統合、配布版への反映、push）は KJ の指示待ち**。
+## 市販車4台の追加（2026-12-25、ブランチ `road-add4-20261225`、master と配布版へ反映済み、push なし）
+- 4台とも完了: Ferrari 296 GTB（車種番号13）、McLaren 765LT（14）、Lamborghini Revuelto（15）、1970 Dodge Charger R/T（16）。Road Sport は17車種。**push は KJ の指示待ち**。
 - 依頼文は `docs/car-references/add4/ADD4-PROMPT-ROAD.md`。その後の KJ との合意が優先: 正式な採点はしない。
 - 諸元 `assets/vehicles/road_{296gtb,765lt,revuelto,charger70}.spec.json`、外形 `tools/road_sculpt/{f296,lt765,revuelto,charger70}.py`、内装・ホイール・メーター `RoadAdd4.h`、エンブレム `tools/gen_add4_emblems.py`、出典と残る差 `docs/car-references/measurements/{296gtb,765lt,revuelto,charger70}/`、数値の根拠 `docs/road-class.md`。
-- Charger は KJ の指示で、2001年の映画の車の見た目（常に黒。ガレージの色替えも効かない）と 900馬力（推定・劇中の値）。過給機は `tools/road_sculpt/blower.py`。めっきと機械加工の部品は専用の金属素材 `M_RoadBrightMetal`（`tools/ue_python/build_road_metal.py`。`ue/Content/Spike` は Git 管理外なので、新しい作業ツリーではこれを実行して作る）。
-- 検証（2026-12-25）: `cargo test --release` は 1,197 件合格、失敗は登録済みの `formula_narrow_outward_wall_can_recover_when_clear` だけ。Road Sport 以外の5件のダイジェストと、既存14車種のメッシュは変更前と一致。レース2本とも24台完走、ゲームは1080p・24台で約81 fps。音は録音の音量と波形だけ確認し、耳では聞いていない。
+- Charger は KJ の指示で、2001年の映画の車の見た目（常に黒。ガレージの色替えも効かない）と 900馬力（推定・劇中の値）。足回り・ブレーキ・タイヤも劇中のカスタムに合わせた推定（グリップ 1.3 は KJ の決定）。吸気口のフラップはアクセルに連動（`RoadBlowerFlaps.h`）、色は赤（KJ の指示）。過給機は `tools/road_sculpt/blower.py`。めっきと機械加工の部品は専用の金属素材 `M_RoadBrightMetal`（`tools/ue_python/build_road_metal.py`。`ue/Content/Spike` は Git 管理外なので、新しい作業ツリーではこれを実行して作る）。
+- 検証（2026-12-25）: `cargo test --release` は 1,196 件合格、2 件失敗（Charger の足回り変更後）。`formula_narrow_outward_wall_can_recover_when_clear` は登録済みの内容どおり。`paired_handover_keeps_a_real_shoulder_open` も登録済みだが、失敗の内容が以前と違う（600 m 地点で20台が一列、上限19。TODO.md）。Road Sport 以外の5件のダイジェストと、既存14車種のメッシュは変更前と一致。レース2本とも24台完走、ゲームは1080p・24台で約81 fps。音は録音の音量と波形だけ確認し、耳では聞いていない。
 - スタート順の決まり: 遅い方から 24−N 車種が2台、残りが1台（N は車種数）。`crates/sim-session/src/lib.rs` の `ROAD_GRID` と `pit_timing_tests.rs` の表を、`road_clean_pace` の実測で直す。
 - 落とし穴: `FMesh::Skin` は法線を「中心から外へ」で決めるので、ホイールの縁のように正面を向いた面では法線が逆になり、ギザギザに見える。そこは `Patch` を使う。標準の内外装の素材は非金属なので、めっき部品はプラスチックに見える（`RoadCarGrid.cpp` の `LiftMetal` で分ける）。エンブレムの幅は 255 画素まで。
 

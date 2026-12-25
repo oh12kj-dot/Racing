@@ -25,7 +25,7 @@ family ID to the renderer; no UI selection is implied by the first release.
 | 13 | Ferrari 296 GTB (MY2022-, standard, no Assetto Fiorano) | 2.600m | 1.665/1.632m | 245/35ZR20, 305/35ZR20 |
 | 14 | McLaren 765LT Coupe (MY2020) | 2.670m | 1.656/1.612m | 245/35R19, 305/30R20 |
 | 15 | Lamborghini Revuelto (MY2024, standard 20/21-inch wheels) | 2.779m | 1.720/1.701m | 265/35ZR20, 345/30ZR21 |
-| 16 | Dodge Charger R/T 1970 (black 2001 film-car look) | 2.972m | 1.516/1.504m | F70-15 equivalent (215 mm), square |
+| 16 | Dodge Charger R/T 1970 (black 2001 film-car look) | 2.972m | 1.516/1.504m | 245/60R15, 295/50R15 |
 
 *Camaro hub track is an estimate, not a measurement of ZL1 1LE offsets.
 
@@ -40,18 +40,18 @@ example fails if the measured order and the solver roster drift apart.
 
 | Grid positions (one-based) | Car | Solo mean (s) |
 |---|---|---:|
-| 1–2 | Charger R/T 1970 | 126.761 |
-| 3–4 | GR86 | 121.756 |
-| 5–6 | Civic Type R | 121.494 |
-| 7–8 | Mustang | 119.639 |
-| 9–10 | Z | 119.400 |
-| 11–12 | Supra | 118.861 |
-| 13–14 | M2 | 118.233 |
-| 15 | 718 | 117.222 |
-| 16 | DB11 AMR | 116.967 |
-| 17 | GT-R Premium | 113.867 |
-| 18 | MC20 | 113.011 |
-| 19 | R8 performance quattro | 112.794 |
+| 1–2 | GR86 | 121.756 |
+| 3–4 | Civic Type R | 121.494 |
+| 5–6 | Mustang | 119.639 |
+| 7–8 | Z | 119.400 |
+| 9–10 | Supra | 118.861 |
+| 11–12 | M2 | 118.233 |
+| 13–14 | 718 | 117.222 |
+| 15 | DB11 AMR | 116.967 |
+| 16 | GT-R Premium | 113.867 |
+| 17 | MC20 | 113.011 |
+| 18 | R8 performance quattro | 112.794 |
+| 19 | Charger R/T 1970 | 112.717 |
 | 20 | 296 GTB | 111.956 |
 | 21 | 765LT | 110.394 |
 | 22 | Camaro ZL1 1LE | 109.322 |
@@ -171,10 +171,10 @@ for two complete fixed-seed races or set `ROAD_SEED` for a single reproduction.
   rear-wheel steering, torque vectoring and battery depletion are not modelled.
 - **Charger R/T 1970:** the 671 kW (900 hp) output is an **estimate / film-line value**, not a factory figure: the factory 426 Hemi was rated
   425 hp SAE gross. The curve (about 1150 Nm at 4500 rpm) is shaped to reach 671 kW at 6500 rpm. 1760 kg, the 3.54 final drive and four-speed manual
-  follow the factory car; no weight was added for the supercharger. Gear ratios, weight split, brakes (front disc, rear drum equivalent), suspension
-  and aero are estimates. Tyre grip is lower than the modern cars (mu0 1.03 against 1.2 for the added supercars) because of the narrow
-  F70-15 size and period construction. The gearing tops out near 250 km/h at the 7000 rpm limiter;
-  in two complete races the car peaked at 204 km/h, so the narrow tyres and drag, not the gearing, set its top speed on this circuit.
+  follow the factory car; no weight was added for the supercharger. Everything else is a **custom build, as in the film (user decision, 2026-12-25)**
+  and an estimate: tyre widths read from a film frame (front about 23–24 cm, rear about 27–31 cm), tyre grip mu0 1.3 (the value of the Camaro
+  ZL1 1LE, chosen by the user), four discs, stiffer springs, dampers and bars, a tighter differential and quicker shifts. The model has one
+  grip value per car and does not derive grip from tyre width. Quarter-mile times in the film (nine seconds) are not reached.
 
 Common ROAD summer-tyre thermal and wear curves are retained; the respective road-legal compound grip parameters,
 sizes, loads and powertrains differ. Full car-specific K&C measurements, drag, downforce distribution, effective rolling
@@ -194,7 +194,7 @@ or reaction delay (seconds). These are **vehicle simulation checks**, not target
 | 296 GTB | 4.379 | 4.508 | 9.238 |
 | 765LT | 4.438 | 4.567 | 9.079 |
 | Revuelto | 3.062 | 3.296 | 7.404 |
-| Charger R/T 1970 | 6.992 | 7.233 | 15.012 |
+| Charger R/T 1970 | 4.971 | 5.117 | 10.892 |
 
 The Corvette dominates flying laps and speed buildup above 100 km/h; it does not lead this generic
 standing-start fixture. The [GM Corvette performance test](https://news.chevrolet.com/newsroom.detail.html/Pages/news/us/en/2024/dec/1218-zr1.html)

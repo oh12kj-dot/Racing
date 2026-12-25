@@ -58,18 +58,18 @@ pub const CARS: usize = 24;
 /// Number of immutable ROAD SPORT family IDs.
 pub const ROAD_FAMILY_COUNT: usize = 17;
 const ROAD_GRID: [usize; CARS] = [
-    16, 16, // Charger R/T
     8, 8, // GR86
     7, 7, // FL5
     2, 2, // Mustang
     1, 1, // Z
     0, 0, // Supra
-    3, 3,  // M2
-    4,  // 718
+    3, 3, // M2
+    4, 4,  // 718
     11, // DB11 AMR
     6,  // GT-R
     12, // MC20
     5,  // R8
+    16, // Charger R/T
     13, // 296 GTB
     14, // 765LT
     10, // Camaro ZL1 1LE
