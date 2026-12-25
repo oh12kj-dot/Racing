@@ -1,7 +1,7 @@
 > 監査（2026-12-21）で、git（origin/master = `abd3c6a0`）で確かめられる事実だけを〔監査 2026-12-21 注記〕として各行に追記した（元の記述は残す）。下記の配布・統合コミット（`9a3bfd92`・`f4e954eb`・`3c048e1f`・`c12fe7d2`・`7836f9c9`・`aa45073a`・`57a6010a`）と、ブランチ `fix/broadcast-improvements-d3`・`t3/isolate-spectator-render-load`・`claude/cleanup-20261213`・`claude/app1-g0` はすべて GitHub の master に含まれる。**現在のショートカット先と `dist/RaceSpectator/SOURCE_COMMIT.txt` の値は git からは分からないので KJPC で要確認。** 既知の失敗テストは [TODO.md の「既知の失敗」](TODO.md#既知の失敗テスト) に登録。〔KJPC 確認 2026-12-22: ショートカットは `dist\RaceSpectator\RaceSpectator.exe -SimAppVenueWalls`、確認時の配布版は `950e13a1`（その後 2026-12-23 に別セッションが `d55f487d` へ反映）。詳細は [KJPC-CHECK.md](docs/audit/2026-12-21/KJPC-CHECK.md)〕
 
 ## GT3 5車種の実車化（2026-12-25、ブランチ `gt3-rebuild`、5車種とも作り直し完了、KJ 了承済み）
-- 契約 `docs/car-references/gt3/measurements/DESIGN-CONTRACT.md`、測定・結果・残る差は `docs/car-references/gt3/measurements/<車種id>/`。master への統合・push・配布はしていない。master の `2f278404` 以降も未取り込み。
+- 契約 `docs/car-references/gt3/measurements/DESIGN-CONTRACT.md`、測定・結果・残る差は `docs/car-references/gt3/measurements/<車種id>/`。master への統合・push・配布はしていない。
 - 全車: 外形、既存検査9種、mounts、車輪干渉 0/168 は合格。UE のガレージと24台走行（追走視点）で確認し、車体の面のちらつきなし。写真と並べた画像は `target/gt3-final/`（Git 管理外）。
 - 不合格のまま残るもの: 線の中央値（基準 0.6 cm。Flare .63、Crest .75、Mesa .93、Ion .85）、Crest の全幅 +2.0%・全高 +2.7%（公式値との差）、Ridge の検証写真 0.69%／1.33%（KJ が 2026-12-24 に受け入れ済み）。Mesa・Ion は公式寸法がなく縮尺を確かめられない。
 - KJ の決定（2026-12-25「そのまま進めてよいです」）: 上の不合格と検査の読み替え（各 `notes.md`）を受け入れる。HRT の Mustang 画像は使わない。エンブレムは画像が来るまで場所を空けておく。
@@ -9,7 +9,9 @@
 - KJ の指示（2026-12-25）: 手戻りを繰り返さない。不合格は原因を特定して1回で直す。途中の検査は直した車の該当項目だけ、全車の検査は最後に1回。
 - 表示名は `ue/Source/RaceSpectator/GT3Roster.h`。spec の name は凍結クレートが使うので変えない。エンブレムと車名文字は未作成（位置は notes.md）。
 - 落とし穴: UE の再取り込みは既にある材質を上書きしない。作り直した車の色は `tools/ue_python/finish_grid_materials.py` の `MODEL_COLORS` で書く。ガレージの Crest は壁際にあり、左からの真横の撮影は黒くなる。
-- 次: 当たり判定の第2段。設計は `docs/car-references/gt3/measurements/STAGE2-COLLISION.md`（2026-12-25 KJ 承認、一般車13台を含む。実装中）。終わるまで配布しない。
+- 当たり判定の第2段（2026-12-25 完了）: GT3 は箱を見た目の実寸に、一般車13台と Formula は箱の中心を車体の中心に合わせた（spec の `collision`）。設計・結果・監査は `docs/car-references/gt3/measurements/STAGE2-COLLISION.md`。`cargo test --release` の失敗は登録済みの2件（`paired_handover_keeps_a_real_shoulder_open` と、今回増えた `formula_narrow_outward_wall_can_recover_when_clear`）。
+- KJ 決定: 当たり判定は実寸のまま。GT3 の1周平均 +0.6% と Formula の復帰は、別セッションで走行ロジックを直す（`TODO.md`「走行ロジックの改善」）。
+- 次: master への統合と配布は KJ の判断待ち。取り込み済みは master `1e7d4e7f` まで（その後 `b661df4b` へ進んだ）。統合後に配布版の再ビルドが要る。
 
 ## 市販車13台の継ぎ目・ロゴ・灯火・スクリーンショット（2026-12-23、`7cb1ba7d`、デスクトップ版へ反映済み）
 
