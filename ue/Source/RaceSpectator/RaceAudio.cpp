@@ -115,7 +115,11 @@ namespace
             471.f,1150.f,.76f,.96f,882.f,.13f,.47f,.032f,.067f,.070f},
         // MC20 Nettuno: 90-degree twin-turbo V6, stronger unequal bank colouring.
         {6,{1.15f,.84f,1.06f,.89f,1.12f,.94f},{-.006f,.008f,-.007f,.007f,-.004f,.002f},
-            467.f,1270.f,.87f,1.02f,1160.f,.27f,.63f,.047f,.10f,.094f}
+            467.f,1270.f,.87f,1.02f,1160.f,.27f,.63f,.047f,.10f,.094f},
+        // 296 F163: 120-degree V6 with equal firing gaps and equal-length exhausts,
+        // so the pulses are nearly even and the note sits higher than the MC20's.
+        {6,{1.04f,.97f,1.02f,.97f,1.03f,.98f},{-.001f,.001f,-.001f,.002f,-.001f,0.f},
+            536.f,1590.f,1.02f,1.05f,1430.f,.31f,.60f,.038f,.088f,.104f}
     };
     static_assert(UE_ARRAY_COUNT(RoadEngine)==RoadSportRoster::FamilyCount);
     // AX-26: even-firing turbo V6. Reuse the six-cylinder compressor path,
@@ -181,7 +185,8 @@ namespace
         {.46f,.92f,1.30f,1.09f,.091f,.66f,694.f,.029f,.046f,.99f},
         {.70f,.91f,1.19f,.91f,.145f,.61f,347.f,.051f,.061f,1.23f},
         {.59f,.82f,1.08f,.70f,.106f,.51f,486.f,.037f,.042f,.81f},
-        {.46f,.88f,1.26f,.92f,.092f,.61f,538.f,.033f,.052f,1.18f}
+        {.46f,.88f,1.26f,.92f,.092f,.61f,538.f,.033f,.052f,1.18f},
+        {.45f,.87f,1.28f,1.04f,.088f,.64f,610.f,.031f,.047f,1.21f}
     };
     static_assert(UE_ARRAY_COUNT(RoadFamilies)==RoadSportRoster::FamilyCount);
     constexpr int32 StyleCount(bool bRoad) { return bRoad ? UE_ARRAY_COUNT(RoadEngine) : UE_ARRAY_COUNT(Engine); }
@@ -1328,7 +1333,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
                     const float KerbSide=V.RoadEnvelope[Side]*(.136f*Sample(Sine,Wrap(V.RoadTone[Side]*2.f))+
                         (.045f+.065f*Ripple)*V.Noise)+V.KerbEdge[Side]*(.070f*V.Noise+.062f*Sample(Sine,V.RoadTone[Side]));
                     const float TyreSide=V.ScrubEnv[Side]*(.151f*(Nz-V.Noise)+.074f*V.Noise);
-                    static constexpr float Texture[]={.96f,1.10f,.88f,1.03f,1.02f,1.03f,.95f,.99f,1.05f,1.08f,1.07f,.92f,1.04f};
+                    static constexpr float Texture[]={.96f,1.10f,.88f,1.03f,1.02f,1.03f,.95f,.99f,1.05f,1.08f,1.07f,.92f,1.04f,1.05f};
                     static_assert(UE_ARRAY_COUNT(Texture)==RoadSportRoster::FamilyCount);
                     const float SideSignal=(KerbSide+TyreSide)*V.Amp*V.TCabinMix*Texture[V.Style];
                     L+=SideSignal*(Side==0 ? .86f:.32f);

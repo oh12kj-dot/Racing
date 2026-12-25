@@ -31,8 +31,8 @@ SIZE = {
 }
 # nominal length and height (cm; DB11 AMR, MC20 and the heights of GR86 and ZR1 are not traced to a document in this repo). The recorded sizes above are copied from an export, so they cannot show that the export itself was wrong; these can.
 REAL = {'Supra': (438.1, 129.3), 'Z': (438.0, 131.6), 'Mustang': (481.1, 139.7), 'M2': (458.0, 140.3), 'Cayman': (440.5, 127.6), 'R8': (443.0, 124.0), 'Gtr': (471.0, 137.0),
-        'Civic': (459.5, 140.5), 'Gr86': (426.5, 131.0), 'Zr1': (472.2, 123.5), 'Camaro': (483.1, 132.8), 'Db11': (475.0, 129.0), 'Mc20': (466.9, 122.1)}
-CARS = ('Supra', 'Z', 'Mustang', 'M2', 'Cayman', 'R8', 'Gtr', 'Civic', 'Gr86', 'Zr1', 'Camaro', 'Db11', 'Mc20')
+        'Civic': (459.5, 140.5), 'Gr86': (426.5, 131.0), 'Zr1': (472.2, 123.5), 'Camaro': (483.1, 132.8), 'Db11': (475.0, 129.0), 'Mc20': (466.9, 122.1), 'F296': (456.5, 118.7)}
+CARS = ('Supra', 'Z', 'Mustang', 'M2', 'Cayman', 'R8', 'Gtr', 'Civic', 'Gr86', 'Zr1', 'Camaro', 'Db11', 'Mc20', 'F296')
 
 
 def unpack(raw):

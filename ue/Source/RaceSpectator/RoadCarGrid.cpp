@@ -3141,6 +3141,7 @@ namespace RoadArt
 #include "RoadCivicGr86Art.h"
 #include "RoadGmArt.h"
 #include "RoadDb11Mc20Art.h"
+#include "RoadAdd4.h"
 
     namespace RoadFamily = RoadSportRoster;
 
@@ -3156,13 +3157,15 @@ namespace RoadArt
     {
         static const FSculptBody* const Shapes[]={&RoadSculptData::Supra,&RoadSculptData::Z,&RoadSculptData::Mustang,
             &RoadSculptData::M2,&RoadSculptData::Cayman,&RoadSculptData::R8,&RoadSculptData::Gtr,&RoadSculptData::Civic,
-            &RoadSculptData::Gr86,&RoadSculptData::Zr1,&RoadSculptData::Camaro,&RoadSculptData::Db11,&RoadSculptData::Mc20};
+            &RoadSculptData::Gr86,&RoadSculptData::Zr1,&RoadSculptData::Camaro,&RoadSculptData::Db11,&RoadSculptData::Mc20,
+            &RoadSculptData::F296};
         static_assert(UE_ARRAY_COUNT(Shapes)==RoadFamily::FamilyCount);
         return Shapes[Family];
     }
     // Where the interior mirror is glued to the measured windscreen.
     FVector MirrorBond(int32 Family)
     {
+        if(Family==RoadFamily::Ferrari) return {49.,0.,111.4};
         static const FVector Bond[]={{15.5,0.,116.3},{14.2,0.,121.3},{17.6,0.,128.9},{15.5,0.,126.6},{37.5,0.,114.2},{58.6,0.,116.6},{23.2,0.,126.8}};
         return Bond[Family];
     }
@@ -3174,7 +3177,7 @@ namespace RoadArt
         const FSculptBody& Shape=*Sculpted(Family);
         if(!Form.Unpack(Shape,Paint,Body.M,Body.Glass,Body.Stop,Body.Optics)) return INDEX_NONE;
         Body.PlatePos=Shape.Plate;
-        CabinMirror(Body.M,MirrorBond,Family);
+        CabinMirror(Body.M,MirrorBond,IsAdd4(Family)?5:Family);
         const int32 CabinStart=Body.M.P.Num();
         Cabin();
         Form.Tuck(Body.M,CabinStart,Pan);
@@ -3197,6 +3200,7 @@ namespace RoadArt
         if(IsHero(Family)) return HeroDriverRig(HeroFor(Family)).Helmet;
         if(IsGm(Family)) return GmRoadRig(Family==RoadFamily::Zr1).Helmet;
         if(IsEuro(Family)) return EuroDriverRig(Family==RoadFamily::Mc20).Helmet;
+        if(IsAdd4(Family)) return Add4DriverRig(Family).Helmet;
         const bool Rhd=RoadFamily::IsRightHandDrive(Family);
         const double ZPos=Family==RoadFamily::Civic ? 109. :
             (Family==RoadFamily::M2 || Family==RoadFamily::Mustang) ? 108. : 102.;
@@ -3218,6 +3222,7 @@ namespace RoadArt
         if(IsHero(Family)) return HeroSteering(HeroFor(Family));
         if(IsGm(Family)) return GmRoadSteering(Family==RoadFamily::Zr1);
         if(IsEuro(Family)) return EuroSteering(Family==RoadFamily::Mc20);
+        if(IsAdd4(Family)) return Add4Steering(Family);
         if(RoadFamily::IsRightHandDrive(Family)) return CivicGr86Steering(Family==RoadFamily::Civic);
         return Steering(Family);
     }
@@ -3227,6 +3232,7 @@ namespace RoadArt
         if(IsHero(Family)) return HeroReadout(Gear,RPM,HeroFor(Family));
         if(IsGm(Family)) return GmRoadReadout(Gear,RPM,Family==RoadFamily::Zr1);
         if(IsEuro(Family)) return EuroReadout(Gear,RPM,Family==RoadFamily::Mc20);
+        if(IsAdd4(Family)) return Add4Readout(Gear,RPM,Family);
         if(RoadFamily::IsRightHandDrive(Family)) return CivicGr86Readout(Gear,RPM,Family==RoadFamily::Civic);
         return Readout(Gear,RPM,Family);
     }
@@ -3235,7 +3241,7 @@ namespace RoadArt
     {
         // Retain the five legacy layouts. Subsequent vehicles use the
         // configured limiter of the corresponding simulation spec.
-        static constexpr float AddedLimiter[]={8700.f,7100.f,7000.f,7500.f,8000.f,6600.f,7200.f,8000.f};
+        static constexpr float AddedLimiter[]={8700.f,7100.f,7000.f,7500.f,8000.f,6600.f,7200.f,8000.f,8500.f};
         static_assert(UE_ARRAY_COUNT(AddedLimiter)==RoadFamily::FamilyCount-RoadFamily::R8);
         const float Step=Family<RoadFamily::R8 ? 410.f : AddedLimiter[Family-RoadFamily::R8]/18.f;
         return FMath::Clamp(FMath::RoundToInt(Rpm/Step),0,18);
@@ -3288,7 +3294,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
     {
         if(CabinStart==INDEX_NONE) return false;
         const FSculptBody* Form=Sculpted(Id);
-        RaceDriver::RoadSuit(Body.M,HeadMount(Id),RoadFamily::IsRightHandDrive(Id),IsHero(Id)||IsGm(Id)||IsEuro(Id));
+        RaceDriver::RoadSuit(Body.M,HeadMount(Id),RoadFamily::IsRightHandDrive(Id),IsHero(Id)||IsGm(Id)||IsEuro(Id)||IsAdd4(Id));
         FMesh Controls=FamilySteering(Id);
         FinishCabin(Controls,0);
         static_assert(UE_ARRAY_COUNT(BodyBuck::Departure)==RoadFamily::Zr1);
@@ -3407,6 +3413,10 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         BodyFinish::Dump(Body.Stop,Id,TEXT("stop"));
         BodyFinish::Dump(Body.Optics.Garnet,Id,TEXT("garnet"));
         BodyFinish::Dump(Body.Optics.Reflectors,Id,TEXT("reflect"));
+        BodyFinish::Dump(Body.Glass,Id,TEXT("glass"));
+        BodyFinish::Dump(Body.Optics.Polycarbonate,Id,TEXT("lens"));
+        BodyFinish::Dump(Controls,Id,TEXT("controls"));
+        BodyFinish::Dump(FamilyReadout(3,9,Id),Id,TEXT("readout"));
         const int32 Start=Trim.P.Num(),StartI=Trim.I.Num();
         FMesh Wheels[4],Calipers[4];
         for(int K=0;K<4;++K) {
@@ -3419,12 +3429,15 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             if(IsHero(Id)) Mount(FHeroRoadAxle(HeroFor(Id),K<2,Side));
             else if(IsGm(Id)) Mount(FGmRoadAxle(Id==RoadFamily::Zr1,K<2,Side));
             else if(IsEuro(Id)) Mount(FEuroRoadAxle(Id==RoadFamily::Mc20,K<2,Side));
+            else if(IsAdd4(Id)) Mount(FAdd4Axle(Id,K<2,Side));
             else if(RoadFamily::IsRightHandDrive(Id)) Mount(FCivicGr86Axle(Id==RoadFamily::Civic,K<2,Side));
             else Mount(FRoadAxle(Id,K<2,Side));
             // The Camaro's published track and tyre width add up to more than its
             // published body width; seat its wheels just inside the arch lips.
             if(Id==RoadFamily::Camaro) for(FMesh* Part:{&Wheels[K],&Calipers[K]})
                 for(auto& P:Part->P) P.Y-=Side*(K<2?1.6:2.2);
+            BodyFinish::Dump(Wheels[K],Id,*FString::Printf(TEXT("wheel%d"),K));
+            BodyFinish::Dump(Calipers[K],Id,*FString::Printf(TEXT("caliper%d"),K));
         }
         for(int Index=0;Index<SimMaxCars;++Index)
         {
@@ -3494,7 +3507,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             WindowFilm->SetScalarParameterValue(TEXT("SideGlassOpacity"),Id==1||Id==3?.486f:.461f);
             Body.Glass.Install(Owner,WindowFilm)->SetCastShadow(false);
             UMaterialInterface* LensFinish=FrontCover?FrontCover:Glazing;
-            if(IsEuro(Id))
+            if(IsEuro(Id) || IsAdd4(Id))
             {
                 // These two low, long road-car covers are laminated over
                 // dark cassettes. The race optic's uniform environment glow
@@ -3571,6 +3584,12 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         {
             FCivicGr86Coach Body(Id==RoadFamily::Civic,BasePaint);
             const int32 CabinStart=Body.Build();
+            if(!InstallFamily(Id,Body,CabinStart)) return false;
+        }
+        else if(IsAdd4(Id))
+        {
+            FEuroCoach Body(true,BasePaint);
+            const int32 CabinStart=Assemble(Body,Id,BasePaint,MirrorBond(Id),[&]{Add4Road::FerrariCabin(Body.M);},16.);
             if(!InstallFamily(Id,Body,CabinStart)) return false;
         }
         else return false;
@@ -3689,6 +3708,13 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
         ShoulderAnchor=HelmAt+FVector(1.4,0.,-25.3);
         ShoulderHalf=12.62; Upper=34.5; Fore=29.75;
     }
+    else if(RoadArt::IsAdd4(Family))
+    {
+        GripAt=RoadArt::Add4DriverRig(Family).Grip;
+        RimHalf=15.65;
+        ShoulderAnchor=HelmAt+FVector(1.4,0.,-25.3);
+        ShoulderHalf=12.62; Upper=34.5; Fore=29.75;
+    }
     const auto Cue=RaceDriver::Helmet(Recording,Frame,Next,Alpha,Index,false);
     if(auto* Helm=Car.Helm.Get()) Helm->SetRelativeLocationAndRotation(HelmAt+Cue.Shift,Cue.Look);
     const FTransform Grip(FRotator(-14.,0.,FMath::Clamp(Steer*510.,-71.,71.)),GripAt);
@@ -3739,6 +3765,11 @@ bool FRoadCarGrid::View(int32 Index,bool bPassenger,FVector& Eye,FVector& Target
     if(RoadArt::IsEuro(Family))
     {
         RoadArt::EuroRoadView(Family==RoadSportRoster::Mc20,bPassenger,Eye,Target);
+        return true;
+    }
+    if(RoadArt::IsAdd4(Family))
+    {
+        RoadArt::Add4View(Family,bPassenger,Eye,Target);
         return true;
     }
     const bool bRhd=RoadSportRoster::IsRightHandDrive(Family);

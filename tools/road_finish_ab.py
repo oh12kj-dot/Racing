@@ -15,7 +15,8 @@ import sys
 
 FAMILIES = ("A90", "RZ34", "S650", "G87", "982")
 ALL_FAMILIES = FAMILIES + ("R8 4S", "R35", "FL5", "ZN8")
-ADDED_FAMILIES = ("Corvette ZR1", "Camaro ZL1 1LE", "Aston Martin DB11 AMR", "Maserati MC20")
+ADDED_FAMILIES = ("Corvette ZR1", "Camaro ZL1 1LE", "Aston Martin DB11 AMR", "Maserati MC20",
+                  "Ferrari 296 GTB")
 FULL_ROAD = ALL_FAMILIES + ADDED_FAMILIES
 LEGACY = "SimAppRoadStockFinish"
 
