@@ -344,7 +344,7 @@ def open_gaps(sk, out, w=.19, depth=.7, finish='gap'):
 def surface_line(sk, pts, view, n=40, lift=0., smooth=True, start=None):
     """3-D polyline on the skin under a drawing in one view."""
     p = spline(pts, n) if smooth else np.stack([np.interp(np.linspace(0, 1, n), np.linspace(0, 1, len(pts)), np.array(pts, float)[:, k]) for k in (0, 1)], 1)
-    i, j, a = VIEW[view]; O = np.empty((n, 3)); O[:, i], O[:, j] = p[:, 0], p[:, 1]; O[:, a] = {'side': 130., 'front': 270., 'rear': -270., 'top': 160.}[view] if start is None else start
+    i, j, a = VIEW[view]; O = np.empty((n, 3)); O[:, i], O[:, j] = p[:, 0], p[:, 1]; O[:, a] = {'side': 130., 'front': 270., 'rear': -300., 'top': 160.}[view] if start is None else start
     P = sk.cast(O, DIR[view]); return P+lift*np.nan_to_num(sk.normal(np.nan_to_num(P)))
 
 def pattern(sk, out, poly, view, segs, depth, w, finish, margin=.5, ridge=.25, start=None):
@@ -354,7 +354,7 @@ def pattern(sk, out, poly, view, segs, depth, w, finish, margin=.5, ridge=.25, s
         s = np.asarray(s, float); L = np.linalg.norm(np.diff(s, axis=0), axis=1).sum(); n = max(2, int(L/1.4)+1); p = np.stack([np.interp(np.linspace(0, 1, n), np.linspace(0, 1, len(s)), s[:, k]) for k in (0, 1)], 1)
         q = np.concatenate([np.linspace(p[k], p[k+1], 5)[:-1] for k in range(n-1)]+[p[-1:]]); ins = sd(q) < -margin
         if ins.sum() < 2: continue
-        O = np.empty((len(q), 3)); O[:, i], O[:, j] = q[:, 0], q[:, 1]; O[:, a] = {'side': 130., 'front': 270., 'rear': -270., 'top': 160.}[view] if start is None else start
+        O = np.empty((len(q), 3)); O[:, i], O[:, j] = q[:, 0], q[:, 1]; O[:, a] = {'side': 130., 'front': 270., 'rear': -300., 'top': 160.}[view] if start is None else start
         P = sk.cast(O, D)+D*depth; P[~ins] = np.nan; run = np.split(np.arange(len(q)), np.where(np.diff((~np.isnan(P[:, 0])).astype(int)) != 0)[0]+1)
         for r in run:
             if len(r) > 1 and not np.isnan(P[r[0], 0]): out.ribbon(finish, P[r][::2] if len(r) > 6 and (len(r)-1) % 2 == 0 else P[r], -D, w, ridge)
@@ -372,7 +372,7 @@ def hexes(box, size, squash=1.):
 # Wheel arches: hub x, hub z, arch radius, half width of the car at the lip. The lip covers the tyre (half track + half tread + 4 mm), never wider than the published car.
 WINGS = {'supra': ((123.5, 33., 36.6, 92.7), (-123.5, 33.8, 36.9, 92.7)), 'z': ((127.5, 34.3, 38.6, 90.9), (-127.5, 33.8, 38.2, 92.3)), 'mustang': ((135.95, 34.3, 37.4, 92.6), (-135.95, 35.1, 38.3, 95.75)), 'm2': ((137.35, 34.2, 37.8, 94.4), (-137.35, 34.6, 37.6, 94.4)),
  'cayman': ((122.8, 33.3, 36.4, 88.5), (-123.9, 34.3, 37.9, 90.)), 'r8': ((132.5, 33., 36.2, 94.9), (-132.5, 34.4, 37.3, 96.)), 'gtr': ((139., 35.5, 37.4, 92.7), (-139., 35.4, 37.4, 94.7)), 'civic': ((136.75, 31.7, 35.4, 94.5), (-136.75, 31.7, 35.4, 94.4)),
- 'gr86': ((126.6, 30.9, 35.4, 87.2), (-127.6, 30.9, 33.8, 88.6)), 'zr1': ((136.15, 33.65, 37.6, 98.3), (-136.15, 35.3, 39.4, 101.2)), 'camaro': ((140.55, 33.28, 36.8, 95.2), (-140.55, 33.88, 37.1, 95.2)), 'db11': ((140.25, 35.8, 37.6, 96.3), (-140.25, 35.9, 37.6, 97.4)), 'f296': ((130., 34., 36.9, 94.9), (-130., 36.1, 38.6, 95.7)), 'mc20': ((135., 34.2, 36.6, 96.7), (-135., 34.75, 37.2, 98.2))}
+ 'gr86': ((126.6, 30.9, 35.4, 87.2), (-127.6, 30.9, 33.8, 88.6)), 'zr1': ((136.15, 33.65, 37.6, 98.3), (-136.15, 35.3, 39.4, 101.2)), 'camaro': ((140.55, 33.28, 36.8, 95.2), (-140.55, 33.88, 37.1, 95.2)), 'db11': ((140.25, 35.8, 37.6, 96.3), (-140.25, 35.9, 37.6, 97.4)), 'f296': ((130., 34., 36.9, 94.9), (-130., 36.1, 38.6, 95.7)), 'lt765': ((133.5, 32.7, 36.2, 94.4), (-133.5, 34.55, 37.6, 96.4)), 'revuelto': ((138.95, 34.3, 36.9, 99.6), (-138.95, 36.9, 38.9, 101.6)), 'mc20': ((135., 34.2, 36.6, 96.7), (-135., 34.75, 37.2, 98.2))}
 def flared(name, f, reach=30.):
     """The fits smooth the swelling of the wings away; push the flank out round each arch until the lip covers the tyre."""
     ease = lambda t: np.clip(t, 0, 1)**3*(10-15*np.clip(t, 0, 1)+6*np.clip(t, 0, 1)**2); W = []
@@ -468,7 +468,7 @@ GLYPH = {'P': [[(-.9, -1), (-.9, 1), (.7, 1), (.95, .76), (.95, .34), (.7, .12),
  '6': [[(.85, 1), (-.5, 1), (-.93, .6), (-.93, -.7), (-.6, -1), (.6, -1), (.93, -.7), (.93, -.2), (.6, .1), (-.93, .1)]]}
 def frame(sk, at, view, side=1):
     """Seat of a badge: point on the skin, reading direction, up and outward normal."""
-    i, j, a = VIEW[view]; O = np.zeros(3); O[i], O[j] = at; O[a] = {'side': 130.*side, 'front': 270., 'rear': -270., 'top': 160.}[view]; D = DIR[view]*(side if view == 'side' else 1)
+    i, j, a = VIEW[view]; O = np.zeros(3); O[i], O[j] = at; O[a] = {'side': 130.*side, 'front': 270., 'rear': -300., 'top': 160.}[view]; D = DIR[view]*(side if view == 'side' else 1)
     P = sk.cast(O[None], D)[0]; n = sk.normal(P[None])[0] if P[1] >= 0 else sk.normal(P[None]*[1, -1, 1])[0]*[1, -1, 1]
     if abs(P[1]) < 1e-6: n[1] = 0; n /= np.linalg.norm(n)
     u = {'front': (0, -1., 0), 'rear': (0, 1., 0), 'top': (0, 1., 0), 'side': (1.*side, 0, 0)}[view]; u = np.array(u); u = np.array([0, 1., 0]) if view == 'top' and at[0] < 0 else u
