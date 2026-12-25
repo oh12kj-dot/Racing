@@ -23,13 +23,16 @@ family ID to the renderer; no UI selection is implied by the first release.
 | 11 | Aston Martin DB11 AMR V12 Coupe | 2.805m | 1.665/1.645m | 255/40ZR20, 295/35ZR20 |
 | 12 | Maserati MC20 Coupe | 2.700m | 1.681/1.649m | 245/35ZR20, 305/30ZR20 |
 | 13 | Ferrari 296 GTB (MY2022-, standard, no Assetto Fiorano) | 2.600m | 1.665/1.632m | 245/35ZR20, 305/35ZR20 |
+| 14 | McLaren 765LT Coupe (MY2020) | 2.670m | 1.656/1.612m | 245/35R19, 305/30R20 |
+| 15 | Lamborghini Revuelto (MY2024, standard 20/21-inch wheels) | 2.779m | 1.720/1.701m | 265/35ZR20, 345/30ZR21 |
+| 16 | Dodge Charger R/T 1970 (black 2001 film-car look) | 2.972m | 1.516/1.504m | F70-15 equivalent (215 mm), square |
 
 *Camaro hub track is an estimate, not a measurement of ZL1 1LE offsets.
 
 ### Slowest first, ROAD SPORT only
 
 Run `cargo run --release -p sim-session --example road_clean_pace` to measure
-all fourteen cars individually, not a fictional horsepower ranking. The same
+all seventeen cars individually, not a fictional horsepower ranking. The same
 balanced driver with stochastic errors disabled, seed 3, dry Aoyama Ring with
 venue walls, summer tyres starting at 32 °C and 20 kg of fuel is used for each.
 Discard the opening lap, then average the following three flying laps. The
@@ -37,19 +40,22 @@ example fails if the measured order and the solver roster drift apart.
 
 | Grid positions (one-based) | Car | Solo mean (s) |
 |---|---|---:|
-| 1–2 | GR86 | 121.756 |
-| 3–4 | Civic Type R | 121.494 |
-| 5–6 | Mustang | 119.639 |
-| 7–8 | Z | 119.400 |
-| 9–10 | Supra | 118.861 |
-| 11–12 | M2 | 118.233 |
-| 13–14 | 718 | 117.222 |
-| 15–16 | DB11 AMR | 116.967 |
-| 17–18 | GT-R Premium | 113.867 |
-| 19–20 | MC20 | 113.011 |
-| 21 | R8 performance quattro | 112.794 |
-| 22 | 296 GTB | 111.956 |
-| 23 | Camaro ZL1 1LE | 109.322 |
+| 1–2 | Charger R/T 1970 | 126.761 |
+| 3–4 | GR86 | 121.756 |
+| 5–6 | Civic Type R | 121.494 |
+| 7–8 | Mustang | 119.639 |
+| 9–10 | Z | 119.400 |
+| 11–12 | Supra | 118.861 |
+| 13–14 | M2 | 118.233 |
+| 15 | 718 | 117.222 |
+| 16 | DB11 AMR | 116.967 |
+| 17 | GT-R Premium | 113.867 |
+| 18 | MC20 | 113.011 |
+| 19 | R8 performance quattro | 112.794 |
+| 20 | 296 GTB | 111.956 |
+| 21 | 765LT | 110.394 |
+| 22 | Camaro ZL1 1LE | 109.322 |
+| 23 | Revuelto | 107.039 |
 | 24 | Corvette ZR1 ZTK | 104.667 |
 
 These are simulated clear-air reference times, not real-world measurements
@@ -156,6 +162,19 @@ for two complete fixed-seed races or set `ROAD_SEED` for a single reproduction.
   [unverified third-party table](https://www.motormatchup.com/catalog/Ferrari/296/2025/GTB). The combined torque curve
   (V6 estimate plus the motor's limit), 1530 kg pre-fuel mass, CG, brake torque, suspension, tyre grip and lift split are estimates.
   The curve keeps the electric share all race: battery depletion and recharging are not modelled.
+- **765LT, M840T V8:** McLaren's release (figures as recorded in the work prompt, `docs/car-references/add4/ADD4-PROMPT-ROAD.md`; the release itself
+  could not be opened again) gives 765 PS at 7500 rpm, 800 Nm at 5500 rpm, 1339 kg DIN, 390/380 mm discs, 0–100 km/h in 2.8 s, 0–200 km/h in 7.2 s.
+  The seven gear ratios, final drive, torque shape, 42% front share, CG, brake torque, suspension, tyre grip and lift split are estimates.
+- **Revuelto, L545 V12 hybrid:** 825 cv at 9250 rpm and 725 Nm at 6750 rpm for the V12, 1015 cv combined, 1772 kg dry, 44% front, 410/390 mm discs and
+  0–100 km/h in 2.5 s are third-party figures, not checked against a Lamborghini sheet. The combined torque curve, gear ratios, CG, brakes, suspension
+  and aero are estimates. The electrically driven front axle is approximated by the existing rear-biased coupled AWD (25% to 45% front);
+  rear-wheel steering, torque vectoring and battery depletion are not modelled.
+- **Charger R/T 1970:** the 671 kW (900 hp) output is an **estimate / film-line value**, not a factory figure: the factory 426 Hemi was rated
+  425 hp SAE gross. The curve (about 1150 Nm at 4500 rpm) is shaped to reach 671 kW at 6500 rpm. 1760 kg, the 3.54 final drive and four-speed manual
+  follow the factory car; no weight was added for the supercharger. Gear ratios, weight split, brakes (front disc, rear drum equivalent), suspension
+  and aero are estimates. Tyre grip is lower than the modern cars (mu0 1.03 against 1.2 for the added supercars) because of the narrow
+  F70-15 size and period construction. The gearing tops out near 250 km/h at the 7000 rpm limiter;
+  in two complete races the car peaked at 204 km/h, so the narrow tyres and drag, not the gearing, set its top speed on this circuit.
 
 Common ROAD summer-tyre thermal and wear curves are retained; the respective road-legal compound grip parameters,
 sizes, loads and powertrains differ. Full car-specific K&C measurements, drag, downforce distribution, effective rolling
@@ -173,6 +192,9 @@ or reaction delay (seconds). These are **vehicle simulation checks**, not target
 | DB11 AMR | 5.104 | 5.254 | 12.471 |
 | MC20 | 4.362 | 4.487 | 10.304 |
 | 296 GTB | 4.379 | 4.508 | 9.238 |
+| 765LT | 4.438 | 4.567 | 9.079 |
+| Revuelto | 3.062 | 3.296 | 7.404 |
+| Charger R/T 1970 | 6.992 | 7.233 | 15.012 |
 
 The Corvette dominates flying laps and speed buildup above 100 km/h; it does not lead this generic
 standing-start fixture. The [GM Corvette performance test](https://news.chevrolet.com/newsroom.detail.html/Pages/news/us/en/2024/dec/1218-zr1.html)

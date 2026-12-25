@@ -1,0 +1,124 @@
+{
+  "schema_version": 1,
+  "name": "Road Dodge Charger R/T 1970",
+  "class": "road",
+  "dimensions": {
+    "length": 5.296,
+    "width": 1.946,
+    "height": 1.346,
+    "wheelbase": 2.972,
+    "track_front": 1.516,
+    "track_rear": 1.504,
+    "front_overhang": 1.04,
+    "rear_overhang": 1.284,
+    "ride_height_front": 0.15,
+    "ride_height_rear": 0.155
+  },
+  "collision": {
+    "center_x": -0.363
+  },
+  "mass": {
+    "total_kg": 1760,
+    "distribution_front": 0.585,
+    "cg_height": 0.56,
+    "unsprung_kg_per_wheel": 52
+  },
+  "tyre": {
+    "front": {
+      "radius": 0.337,
+      "width": 0.215,
+      "rim_diameter_in": 15
+    },
+    "rear": {
+      "radius": 0.337,
+      "width": 0.215,
+      "rim_diameter_in": 15
+    },
+    "mu0": 1.03,
+    "load_sensitivity": 0.106
+  },
+  "engine": {
+    "idle_rpm": 900,
+    "max_rpm": 6500,
+    "limiter_rpm": 7000,
+    "torque_curve": [
+      [
+        900,
+        430
+      ],
+      [
+        2000,
+        830
+      ],
+      [
+        3000,
+        1030
+      ],
+      [
+        4000,
+        1135
+      ],
+      [
+        4500,
+        1150
+      ],
+      [
+        5500,
+        1095
+      ],
+      [
+        6000,
+        1045
+      ],
+      [
+        6500,
+        985.8
+      ],
+      [
+        7000,
+        880
+      ]
+    ]
+  },
+  "drivetrain": {
+    "layout": "rwd",
+    "gear_ratios": [
+      2.66,
+      1.91,
+      1.39,
+      1.0
+    ],
+    "final_drive": 3.54,
+    "reverse_ratio": 2.58,
+    "shift_time_s": 0.28,
+    "lsd_power_ratio": 0.28,
+    "lsd_coast_ratio": 0.14
+  },
+  "aero": {
+    "frontal_area": 2.25,
+    "cd": 0.48,
+    "cl_front": 0.0,
+    "cl_rear": 0.0,
+    "cop_front_x": 1.2,
+    "cop_rear_x": -1.2
+  },
+  "brakes": {
+    "max_torque_front": 2150,
+    "max_torque_rear": 950,
+    "bias_front": 0.69,
+    "disc_radius_front": 0.142,
+    "disc_radius_rear": 0.14
+  },
+  "suspension": {
+    "spring_rate_front": 46000,
+    "spring_rate_rear": 38000,
+    "damper_bump_front": 2250,
+    "damper_rebound_front": 3600,
+    "damper_bump_rear": 1700,
+    "damper_rebound_rear": 2720,
+    "arb_front": 13500,
+    "arb_rear": 3500,
+    "travel_up": 0.11,
+    "travel_down": 0.11
+  }
+}

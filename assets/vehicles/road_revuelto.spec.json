@@ -1,0 +1,137 @@
+{
+  "schema_version": 1,
+  "name": "Road Lamborghini Revuelto",
+  "class": "road",
+  "dimensions": {
+    "length": 4.947,
+    "width": 2.033,
+    "height": 1.16,
+    "wheelbase": 2.779,
+    "track_front": 1.72,
+    "track_rear": 1.701,
+    "front_overhang": 1.238,
+    "rear_overhang": 0.93,
+    "ride_height_front": 0.105,
+    "ride_height_rear": 0.11
+  },
+  "collision": {
+    "center_x": 0.324
+  },
+  "mass": {
+    "total_kg": 1772,
+    "distribution_front": 0.44,
+    "cg_height": 0.44,
+    "unsprung_kg_per_wheel": 43
+  },
+  "tyre": {
+    "front": {
+      "radius": 0.3468,
+      "width": 0.265,
+      "rim_diameter_in": 20
+    },
+    "rear": {
+      "radius": 0.3702,
+      "width": 0.345,
+      "rim_diameter_in": 21
+    },
+    "mu0": 1.2,
+    "load_sensitivity": 0.106
+  },
+  "engine": {
+    "idle_rpm": 950,
+    "max_rpm": 9250,
+    "limiter_rpm": 9500,
+    "torque_curve": [
+      [
+        950,
+        620
+      ],
+      [
+        2000,
+        830
+      ],
+      [
+        3000,
+        920
+      ],
+      [
+        4000,
+        955
+      ],
+      [
+        5000,
+        968
+      ],
+      [
+        6000,
+        964
+      ],
+      [
+        6750,
+        950
+      ],
+      [
+        8000,
+        870
+      ],
+      [
+        9250,
+        770.6
+      ],
+      [
+        9500,
+        725
+      ]
+    ]
+  },
+  "drivetrain": {
+    "layout": {
+      "awd_coupled": {
+        "front_percent": 25,
+        "front_max_percent": 45
+      }
+    },
+    "gear_ratios": [
+      3.08,
+      2.19,
+      1.71,
+      1.42,
+      1.22,
+      1.07,
+      0.97,
+      0.88
+    ],
+    "final_drive": 4.1,
+    "reverse_ratio": 2.8,
+    "shift_time_s": 0.09,
+    "lsd_power_ratio": 0.33,
+    "lsd_coast_ratio": 0.12
+  },
+  "aero": {
+    "frontal_area": 2.05,
+    "cd": 0.36,
+    "cl_front": 0.14,
+    "cl_rear": 0.26,
+    "cop_front_x": 1.11,
+    "cop_rear_x": -1.15
+  },
+  "brakes": {
+    "max_torque_front": 2950,
+    "max_torque_rear": 2050,
+    "bias_front": 0.595,
+    "disc_radius_front": 0.205,
+    "disc_radius_rear": 0.195
+  },
+  "suspension": {
+    "spring_rate_front": 74000,
+    "spring_rate_rear": 88000,
+    "damper_bump_front": 3280,
+    "damper_rebound_front": 5260,
+    "damper_bump_rear": 3340,
+    "damper_rebound_rear": 5360,
+    "arb_front": 18000,
+    "arb_rear": 15500,
+    "travel_up": 0.071,
+    "travel_down": 0.083
+  }
+}

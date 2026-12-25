@@ -84,6 +84,9 @@ fn main() {
         "db11",
         "mc20",
         "296gtb",
+        "765lt",
+        "revuelto",
+        "charger70",
     ];
     let mut times = Vec::with_capacity(names.len());
     for pair in names.chunks(2) {
