@@ -1879,8 +1879,13 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
         else { Marks.FrontM=.24f; Marks.RearM=.28f; Marks.bMarbles=false; }
         ClassMarks.Bind(GetWorld(),{},&Track,Marks);
     }
-    if (!bRaceRain) BrakeLockSmoke.Bind(this);
-	RaceDust.Bind(GetWorld(), bCmdVenueWalls);
+    {
+        const ECourseCar Kind=bFormulaRace ? ECourseCar::Formula : bRoadRace ? ECourseCar::Road : ECourseCar::GT3;
+        CourseSmoke.Bind(GetWorld(),Kind,bCmdVenueWalls,bRaceRain,VenueMotion::WindDirection(Seed));
+        ImpactFx.SetClass(Kind);
+    }
+    if (!bRaceRain && (!CourseSmoke.IsBound() || !CourseLook::LockSmoke())) BrakeLockSmoke.Bind(this);
+	if (!CourseSmoke.IsBound() || !CourseLook::Dust()) { RaceDust.Bind(GetWorld(), bCmdVenueWalls); }
 	YellowFlags.Bind(GetWorld(),Track);
 	ImpactFx.Bind(this,CarActors);
     if (!bFormulaRace && !bRoadRace) GT3Cockpit.Bind(GetWorld(),CarActors,Track);
@@ -2576,6 +2581,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
         const FVector Eye = PictureView->GetActorLocation();
         if (!bFormulaRace && !bRoadRace) GT3Effects.UpdateHeat(*Recording, PictureFrame, MotionSeconds, CarTransforms, Eye);
         RaceDust.Update(*Recording, PictureFrame, Track, Eye);
+        CourseSmoke.Update(*Recording, PictureFrame, Track, Eye);
         HeatShimmer.Update(MotionSeconds, CamFocal, bCockpit || bInspect || bFreeCam
             || (VenueOverview.IsEmpty() && bHasAppliedShot && (AppliedShot.Kind == ECamKind::Onboard || AppliedShot.Kind == ECamKind::Chase)));
         if (bRaceRain && RainStreaks.IsValid())
@@ -4331,6 +4337,7 @@ void ARaceSpectatorGameMode::FinishRun()
     FString WetReport;
     if(FParse::Value(FCommandLine::Get(),TEXT("SimAppWetVisualReport="),WetReport)) { WetVisuals.WriteReport(WetReport); }
     UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP run_dust bound=%d dust_puffs_seen=%d smoke_puffs_seen=%d peak_puffs=%d"), RaceDust.IsBound()?1:0, RaceDust.DustPuffsSeen(), RaceDust.SmokePuffsSeen(), RaceDust.PuffPeak());
+    UE_LOG(LogRaceSpectator, Display, TEXT("%s"), *CourseSmoke.Report());
     FString ModelReport;
     if(FParse::Value(FCommandLine::Get(),TEXT("SimAppModelReport="),ModelReport))
     {
@@ -6190,6 +6197,19 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
             CamLoc=Body.TransformPosition(Near);
             CamRot=(Body.TransformPosition(Target+FVector(-43.0,Eye.Y>0.0 ? -30.0 : 30.0,0.0))-CamLoc).Rotation();
             CamFocal=29.f;
+        }
+    }
+    // Any class, from beside and a little behind: "gt3flankl7" / "gt3flankr7". For stills of smoke, dust and sparks.
+    if (bScripted && VenueOverview.StartsWith(TEXT("gt3flank")))
+    {
+        const int32 C=FMath::Clamp(FCString::Atoi(*VenueOverview.Mid(9))-1,0,CarTransforms.Num()-1);
+        if (CarTransforms.IsValidIndex(C))
+        {
+            const FTransform Flat(FRotator(0.,CarTransforms[C].Rotator().Yaw,0.),CarTransforms[C].GetLocation());
+            const double Side=VenueOverview.Mid(8,1)==TEXT("r") ? 1. : -1.;
+            CamLoc=Flat.TransformPosition(FVector(-250.,Side*1050.,190.));
+            CamRot=(Flat.TransformPosition(FVector(-260.,0.,45.))-CamLoc).Rotation();
+            CamFocal=26.f;
         }
     }
     if (bScripted && VenueOverview.StartsWith(TEXT("gt3shift")))

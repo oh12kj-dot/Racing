@@ -33,6 +33,12 @@ namespace CourseLook
     // Rain on windscreens: road cars as well as GT3, and seen from outside as well as from the seat.
     inline bool WetGlass() { static const bool b=!Off(TEXT("SimAppLegacyWetGlass")); return b; }
 
+    // Stage 3: smoke, dust and sparks. Off means the former effect, except wheelspin, which had none.
+    inline bool LockSmoke() { static const bool b=!Off(TEXT("SimAppLegacyLockSmoke")); return b; }
+    inline bool WheelspinSmoke() { static const bool b=!Off(TEXT("SimAppNoWheelspinSmoke")); return b; }
+    inline bool Dust() { static const bool b=!Off(TEXT("SimAppLegacyDust")) && !Off(TEXT("SimAppNoDust")); return b; }
+    inline bool Sparks() { static const bool b=!Off(TEXT("SimAppLegacySparks")); return b; }
+
     // Autumn turf: the measured trackside grass was greener than in the photographs.
     inline FLinearColor Turf(const FLinearColor& C)
     {

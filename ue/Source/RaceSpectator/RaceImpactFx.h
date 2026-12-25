@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "CourseSmoke.h"
 
 class AActor;
 class FSimRecording;
@@ -22,6 +23,7 @@ class UProceduralMeshComponent;
  * carried between pictures), and nothing reaches the sim: no puncture, no damage, no change to any
  * lap time or result.
  *
+ * -SimAppLegacySparks brings back the thin dim lines of before 2026-12-26.
  * -SimAppNoImpactFx turns all of it off; -SimAppNoBrakeGlow and -SimAppNoSparks turn off one part.
  */
 class FRaceImpactFx
@@ -33,6 +35,8 @@ public:
 	// Read-only count over the whole recording: kerb strikes, bottoming and contacts, and hot-brake frames.
 	static FString Census(const FSimRecording& Rec);
 	bool IsBound() const { return bBound; }
+	// How many sparks, how hot and what makes them depend on the class. Before Bind or Update.
+	void SetClass(ECourseCar InClass) { Class = InClass; }
 
 	// 0..1 glow of one disc at Frame. Front discs run hotter than rear ones.
 	static float DiscGlow(const FSimRecording& Rec, int64 Frame, int32 Car, bool bFront);
@@ -51,8 +55,11 @@ private:
 
 	TArray<FDisc> Discs;
 	TWeakObjectPtr<ULineBatchComponent> Lines;
+	TWeakObjectPtr<UProceduralMeshComponent> Streaks; // daylight sparks; the line batch cannot be brighter than white
+	ECourseCar Class = ECourseCar::GT3;
 	bool bBound = false, bGlow = false, bSparks = false;
 	int64 LastFrame = INDEX_NONE;
+	FVector LastEye = FVector::ZeroVector;
 
 	// Report counters.
 	int32 GlowFramesPeak = 0;

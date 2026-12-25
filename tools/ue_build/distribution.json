@@ -114,6 +114,10 @@
     "build_gt3_afterfire.py": [
       "Afterfire/M_GT3Afterfire"
     ],
+    "build_course_smoke.py": [
+      "Materials/M_CourseSmoke",
+      "Materials/M_CourseStreak"
+    ],
     "build_course_heat_shimmer.py": [
       "Materials/M_CourseHeatShimmer"
     ],

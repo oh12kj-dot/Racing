@@ -74,9 +74,12 @@
 | `-SimAppLegacyCanopyTone` | スイッチ | CourseLook.h | 木ごとの色のばらつきをやめ、木の色を元に戻す |
 | `-SimAppLegacyClearSky` | スイッチ | ClearSkyAppearance.h, VenueMotion.h | 晴れの空の調整を使わない（旧い空） |
 | `-SimAppLegacyDayLight` | スイッチ | CourseLook.h | 昼の太陽の色・空の明るさ・色調を、写真に合わせる前の暖色に戻す |
+| `-SimAppLegacyDust` | スイッチ | CourseLook.h | 芝・砂利の土ぼこりと小石、横滑りの煙、接触のほこりを前の形に戻す |
 | `-SimAppLegacyGroundTone` | スイッチ | CourseLook.h | 芝・砂利・舗装のランオフの色を、写真に合わせる前に戻す |
 | `-SimAppLegacyHaze` | スイッチ | CourseLook.h | 遠景のかすみを、写真に合わせる前の暗い青に戻す |
+| `-SimAppLegacyLockSmoke` | スイッチ | CourseLook.h | ロックアップの煙を前の形（灰色の玉）に戻す |
 | `-SimAppLegacyRoadFinish` | スイッチ | CourseLook.h | 路面と縁石の材質（まだら・走行方向の筋・タイヤの汚れ）を、写真に合わせる前に戻す |
+| `-SimAppLegacySparks` | スイッチ | CourseLook.h | 火花を全クラス共通の前の形に戻し、フォーミュラの底の火花を出さない |
 | `-SimAppLegacyWetGlass` | スイッチ | CourseLook.h | 雨のワイパーと水滴を、GT3 の車内だけに戻す（一般車と外からの眺めでは描かない） |
 | `-SimAppLightRain` | スイッチ | RaceSpectatorGameMode.cpp | 小雨 |
 | `-SimAppLiveCameraReport=` | 値 | RaceSpectatorGameMode.cpp | ライブカメラの記録の出力先 |
@@ -98,7 +101,7 @@
 | `-SimAppNoCrowdSplit` | スイッチ | VenueFacilities.cpp | スタンドと土手の観客を区画に分けず1つにまとめる |
 | `-SimAppNoCrowdThrottle` | スイッチ | VenueCrowdAnimation.h | 観客の姿勢を 20 Hz 刻みではなく毎フレーム更新する |
 | `-SimAppNoDirector` | スイッチ | RaceSpectatorGameMode.cpp | 自動の中継カメラを切り、固定カメラにする |
-| `-SimAppNoDust` | スイッチ | RaceDust.cpp | 土煙・タイヤスモークを切る |
+| `-SimAppNoDust` | スイッチ | CourseLook.h, RaceDust.cpp | 土煙・タイヤスモークを切る |
 | `-SimAppNoEmblems` | スイッチ | RoadCarGrid.cpp | Road の車のエンブレムを付けない |
 | `-SimAppNoFactMemory` | スイッチ | RaceAudio.cpp | 実況の事実の記憶（同じ差・同じ2台の休み）を使わない |
 | `-SimAppNoFastRail` | スイッチ | TrackMesh.cpp | 高速区間のガードレールを旧い単純な形で描く |
@@ -158,6 +161,7 @@
 | `-SimAppNoVenueSight` | スイッチ | RaceSpectatorGameMode.cpp | 会場の物による見通しの遮りをカメラ選びに使わない |
 | `-SimAppNoVenueWalls` | スイッチ | RaceSpectatorGameMode.cpp | 会場（壁・退避路・景色・開始メニュー）を無しにする |
 | `-SimAppNoWallArt` | スイッチ | TrackMesh.cpp | 壁の装飾を出さない |
+| `-SimAppNoWheelspinSmoke` | スイッチ | CourseLook.h | 空転（発進・加速）の煙を出さない |
 | `-SimAppNoWoodland` | スイッチ | VenueLandscape.inl | 森を出さない |
 | `-SimAppNoYellowFlags` | スイッチ | RaceYellowFlags.cpp | 黄旗の表示を切る |
 | `-SimAppOut=` | 値 | RaceSpectatorGameMode.cpp | スクリーンショットなどの出力先（既定 target/app1） |
