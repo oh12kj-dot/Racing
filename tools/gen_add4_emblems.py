@@ -3,7 +3,7 @@ Run with: py -X utf8 tools/gen_add4_emblems.py
 The silhouettes are cut out of the calibration photographs in target/references2 (never committed); plates,
 shields and discs round them are drawn here. Same run-length layout as tools/gen_emblems.py."""
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 from scipy import ndimage
 S = 4
 def silhouette(path, box, level):
@@ -27,8 +27,46 @@ def ferrari():
     for p in ([(39, 101), (33, 101), (33, 105), (39, 106), (39, 111), (34, 111)], [(58, 101), (58, 112)], [(58, 101), (64, 101)], [(58, 106), (63, 106)]): d.line([(x*S, y*S) for x, y in p], fill=BLACK+(255,), width=2*S)
     cap, d = new(64, 64); d.ellipse((0, 0, 64*S-1, 64*S-1), fill=BLACK+(255,)); d.ellipse((2*S, 2*S, 62*S, 62*S), fill=YELLOW+(255,)); paste(cap, horse, 32*S, 32*S, 44*S, BLACK)
     return {'FerrariNose': (nose, 70, [BLACK, STEEL, (70, 74, 80)]), 'FerrariHorse': (tail, 130, [STEEL]), 'FerrariShield': (shield, 130, [BLACK, YELLOW, GREEN, WHITE, RED]), 'FerrariCap': (cap, 56, [BLACK, YELLOW])}
+def crop(path, box, wide):
+    im = Image.open(path).convert('RGB').crop(box); return im.resize((wide, round(im.height*wide/im.width)), Image.LANCZOS)
+def cut(im, mask, tones):
+    """Photograph -> flat colours inside the mask; tones = [(colour, mask)], later ones on top."""
+    a = np.zeros((im.height, im.width, 4), np.uint8)
+    for col, m in tones: a[mask & m] = col+(255,)
+    y, x = np.where(mask); return Image.fromarray(a[y.min():y.max()+1, x.min():x.max()+1])
+def big(m, least):
+    lab, n = ndimage.label(m); size = ndimage.sum(m, lab, range(1, n+1)); return np.isin(lab, 1+np.where(size > least)[0])
+MARK = [(0, 58), (10, 40), (28, 24), (56, 11), (118, 0), (110, 28), (92, 56), (66, 80), (76, 52), (80, 30), (74, 22), (56, 22), (30, 34)]
+def others():
+    def new(w, h): im = Image.new('RGBA', (w*S, h*S)); return im, ImageDraw.Draw(im)
+    def disc(edge, fill, w=64): im, d = new(w, w); d.ellipse((0, 0, w*S-1, w*S-1), fill=edge+(255,)); d.ellipse((3*S, 3*S, (w-3)*S, (w-3)*S), fill=fill+(255,)); return im, d
+    # McLaren: wordmark from the tail photograph, the same letters in white on the nose plate.
+    im = crop('target/references2/src_lt765_rear.jpg', (1104, 810, 1302, 848), 1188); a = np.asarray(im, float); lum = a.mean(-1)
+    m = big(ndimage.binary_opening((a.max(-1)-a.min(-1) < 105) & (a[..., 0] < 232) | (a.min(-1) > 175), iterations=1), 260); word = cut(im, m, [(BLACK, lum < 400), (STEEL, lum > 120)])
+    nose, d = new(152, 22); d.rounded_rectangle((0, 0, 152*S-1, 22*S-1), 3*S, fill=STEEL+(255,)); d.rounded_rectangle((int(1.5*S), int(1.5*S), int(150.5*S), int(19.5*S)), 2*S, fill=BLACK+(255,)); paste(nose, word.getchannel('A').resize((122*S, 14*S), Image.LANCZOS), 76*S, 10.6*S, 14*S, WHITE)
+    mac, d = disc(STEEL, BLACK); d.polygon([((x*.36+10.8)*S, (y*.36+18)*S) for x, y in MARK], fill=WHITE+(255,))
+    # Lamborghini: the bull and the script are cut from photographs; shield and lettering are drawn.
+    GOLD = (206, 160, 66); shield, d = new(100, 112); top = [(x, 5-4.*(1-((x-50)/47.)**2)) for x in range(3, 98, 4)]; right = [(98, 14), (99, 28), (96, 46), (90, 63), (80, 80), (67, 97), (50, 111)]; out = [(2, 14)]+[(x, y+6) for x, y in top]+right+[(100-x, y) for x, y in right[-2:0:-1]]
+    def poly(k): return [((50+(x-50)*k)*S, (50+(y-50)*k)*S) for x, y in out]
+    d.polygon(poly(1.), fill=GOLD+(255,)); d.polygon(poly(.91), fill=BLACK+(255,)); font = ImageFont.truetype('C:/Windows/Fonts/arialbd.ttf', round(9.6*S))
+    for k, c in enumerate('LAMBORGHINI'): x = 50+(k-5)*7.3; d.text((x*S, (17.5+.0032*(x-50)**2)*S), c, font=font, fill=GOLD+(255,), anchor='mm')
+    im = crop('target/references2/src_revuelto_front.jpg', (1584, 1036, 1632, 1070), 960); a = np.asarray(im, float); m = big(ndimage.binary_opening(a[..., 0] > 118, iterations=5), 9000); y, x = np.where(m); bull = Image.fromarray((m[y.min():y.max()+1, x.min():x.max()+1]*255).astype(np.uint8)); print('bull', bull.size)
+    paste(shield, bull, 51*S, 52*S, 41*S, GOLD)
+    im = crop('target/references2/src_revuelto_rear.jpg', (1472, 898, 1746, 940), 1370); a = np.asarray(im, float); m = big(a.mean(-1) > 74, 500); script = cut(im, m, [(STEEL, m)])
+    lcap, d = disc((44, 47, 52), BLACK); t = shield.resize((40*S, 45*S), Image.NEAREST); lcap.paste(t, (12*S, 11*S), t)
+    # Charger: R/T from the door scoop, the script from the sail panel.
+    im = crop('target/car-references/charger70/img/02.jpg', (1215, 960, 1845, 1290), 1260); a = np.asarray(im, float); r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    m = ndimage.binary_fill_holes(big(ndimage.binary_opening((r < 178) | (b > 105), iterations=2), 4000)); red = (r-g > 45) & (r < 190) & ndimage.binary_erosion(m, iterations=14); rt = cut(im, m, [(BLACK, m), (STEEL, (b > 84) & ~red), ((150, 16, 28), red)])
+    im = crop('target/car-references/charger70/img/17.jpg', (690, 930, 2390, 1260), 1700); a = np.asarray(im, float); m = big(ndimage.binary_opening(ndimage.gaussian_filter(a.mean(-1), 1.5) > 100, iterations=2), 2500); sail = cut(im, m, [(STEEL, m)])
+    tail, d = new(300, 60); t = sail.resize((200*S, round(sail.height*200*S/sail.width)), Image.NEAREST); tail.paste(t, (0, 60*S-t.height), t); t = rt.resize((90*S, round(rt.height*90*S/rt.width)), Image.NEAREST); tail.paste(t, (208*S, 60*S-t.height-4*S), t)
+    hub, d = disc(STEEL, BLACK)
+    for k in range(3):
+        c, s = np.cos(k*2*np.pi/3), np.sin(k*2*np.pi/3); d.polygon([((32+x*c-y*s)*S, (33+x*s+y*c)*S) for x, y in ((0, -21), (7.5, -4), (3, -6), (0, -10), (-3, -6), (-7.5, -4))], fill=STEEL+(255,))
+    return {'McLarenNose': (nose, 36, [STEEL, BLACK, WHITE]), 'McLarenWord': (word, 37, [BLACK, STEEL]), 'McLarenCap': (mac, 56, [STEEL, BLACK, WHITE]),
+            'LamboShield': (shield, 130, [GOLD, BLACK]), 'LamboScript': (script, 31, [STEEL]), 'LamboCap': (lcap, 72, [(44, 47, 52), GOLD, BLACK]),
+            'ChargerRT': (rt, 90, [BLACK, STEEL, (150, 16, 28)]), 'ChargerScript': (sail, 39, [STEEL]), 'ChargerTail': (tail, 50, [STEEL, BLACK, (150, 16, 28)]), 'ChargerHub': (hub, 60, [STEEL, BLACK])}
 out = ['// Generated by tools/gen_add4_emblems.py. Do not edit.', '#pragma once', '#include "RoadEmblemData.h"', 'namespace EmblemData', '{']; sheet = []
-for name, (im, tall, cols) in ferrari().items():
+for name, (im, tall, cols) in {**ferrari(), **others()}.items():
     w, h = max(1, round(im.width*tall/im.height)), tall; a = np.asarray(im.resize((w, h), Image.NEAREST)).astype(float); mask = a[..., 3] > 128; c = np.abs(a[:, :, None, :3]-np.array(cols, float)[None, None]).sum(-1).argmin(-1); runs = []
     for y in range(h):
         x = 0

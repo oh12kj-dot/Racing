@@ -119,7 +119,18 @@ namespace
         // 296 F163: 120-degree V6 with equal firing gaps and equal-length exhausts,
         // so the pulses are nearly even and the note sits higher than the MC20's.
         {6,{1.04f,.97f,1.02f,.97f,1.03f,.98f},{-.001f,.001f,-.001f,.002f,-.001f,0.f},
-            536.f,1590.f,1.02f,1.05f,1430.f,.31f,.60f,.038f,.088f,.104f}
+            536.f,1590.f,1.02f,1.05f,1430.f,.31f,.60f,.038f,.088f,.104f},
+        // 765LT M840T: flat-plane twin-turbo V8. Even gaps, but the banks alternate
+        // through separate short exhausts, which gives a harder edge than the ZR1.
+        {8,{1.12f,.92f,1.07f,.90f,1.10f,.94f,1.05f,.92f},{-.003f,.003f,-.002f,.003f,-.003f,.002f,-.002f,.002f},
+            563.f,1540.f,.93f,1.07f,1370.f,.28f,.66f,.044f,.091f,.112f},
+        // Revuelto L545: naturally aspirated V12 to 9500 rpm, twelve even events, open and bright.
+        {12,{1.06f,.96f,1.03f,.97f,1.05f,.95f,1.04f,.97f,1.02f,.96f,1.05f,.96f},
+            {-.001f,.001f,-.001f,.001f,0.f,.001f,-.001f,0.f,-.001f,.001f,0.f,.001f},
+            648.f,1930.f,1.30f,1.07f,1690.f,.42f,.58f,.034f,.085f,.116f},
+        // Charger: big-block cross-plane V8 through short pipes; the driven blower is added below.
+        {8,{1.34f,.81f,.70f,1.14f,.80f,1.21f,1.08f,.92f},{-.021f,.009f,.029f,-.012f,-.022f,.012f,.021f,-.012f},
+            246.f,812.f,1.06f,1.13f,846.f,.25f,.74f,.060f,.106f,.128f}
     };
     static_assert(UE_ARRAY_COUNT(RoadEngine)==RoadSportRoster::FamilyCount);
     // AX-26: even-firing turbo V6. Reuse the six-cylinder compressor path,
@@ -186,7 +197,10 @@ namespace
         {.70f,.91f,1.19f,.91f,.145f,.61f,347.f,.051f,.061f,1.23f},
         {.59f,.82f,1.08f,.70f,.106f,.51f,486.f,.037f,.042f,.81f},
         {.46f,.88f,1.26f,.92f,.092f,.61f,538.f,.033f,.052f,1.18f},
-        {.45f,.87f,1.28f,1.04f,.088f,.64f,610.f,.031f,.047f,1.21f}
+        {.45f,.87f,1.28f,1.04f,.088f,.64f,610.f,.031f,.047f,1.21f},
+        {.44f,.88f,1.32f,1.08f,.086f,.68f,662.f,.030f,.049f,1.13f},
+        {.47f,.89f,1.27f,1.06f,.090f,.66f,704.f,.030f,.046f,1.31f},
+        {.78f,1.02f,1.16f,.94f,.162f,.66f,318.f,.057f,.071f,1.36f}
     };
     static_assert(UE_ARRAY_COUNT(RoadFamilies)==RoadSportRoster::FamilyCount);
     constexpr int32 StyleCount(bool bRoad) { return bRoad ? UE_ARRAY_COUNT(RoadEngine) : UE_ARRAY_COUNT(Engine); }
@@ -1220,7 +1234,11 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
             // the recorded post-shift RPM, while the synthesized load comes and goes.
             const auto& Family=FamilyFor(bSingleSeater,bRoadSport,V.Style);
             const float Blip=Ease(0.f,.020f,V.DownAge)*(1.f-Ease(.036f,Family.BlipTime,V.DownAge))*V.DownStrength;
-            const float SoundLoad=V.Load+(1.f-V.Load)*Family.BlipLoad*Blip;
+            // 900 hp on narrow tyres is driven at small throttle openings, yet a big blown V8
+            // on short pipes is loud there too: open its sound earlier than the pedal.
+            const float PedalLoad=bRoadSport && V.Style==RoadSportRoster::Charger ?
+                (.20f+.80f*FMath::Sqrt(Sat(V.Load)))*Ease(500.f,1700.f,V.Rev) : V.Load;
+            const float SoundLoad=PedalLoad+(1.f-PedalLoad)*Family.BlipLoad*Blip;
             const float WorkingLoad=FMath::Max(SoundLoad,.31f*Ease(1600.f,7500.f,V.Rev));
             const float Drive=FMath::Lerp(SoftMix,HardMix,WorkingLoad)*(.15f+.89f*WorkingLoad)*V.LastCycle;
             Approach(V.Smooth,Drive,M.Filt);
@@ -1250,6 +1268,13 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
                 const float Rotor=Wrap(V.Phase*30.f);
                 const float PitchLevel=.023f*WorkingLoad*Ease(1900.f,5700.f,V.Rev)*FMath::Lerp(FMath::Lerp(.55f,1.25f,V.Front),.86f,V.TCabinMix);
                 Blower=PitchLevel*(.79f*Sample(Sine,Rotor)+.21f*Sample(Sine,Wrap(Rotor*2.f)));
+            }
+            else if(bRoadSport && V.Style==RoadSportRoster::Charger)
+            {
+                // Large belt-driven Roots blower above the bonnet: lower lobe pitch, open to the air ahead.
+                const float Lobe=Wrap(V.Phase*22.f);
+                const float PitchLevel=.034f*(.35f+.65f*WorkingLoad)*Ease(1200.f,4600.f,V.Rev)*FMath::Lerp(FMath::Lerp(.60f,1.30f,V.Front),1.f,V.TCabinMix);
+                Blower=PitchLevel*(.70f*Sample(Sine,Lobe)+.30f*Sample(Sine,Wrap(Lobe*2.f)));
             }
             const float Motor=P.Level*(Exhaust+Grit+Overrun+V.Intake*FMath::Lerp(M.Direct,1.17f,V.TCabinMix)*Family.IntakeAir+Turbo+Blower);
             Approach(V.GearAmp,V.TCabinMix*.023f*P.Mesh*Ease(5.f,21.f,V.TSpeed)*(.41f+.59f*V.Load),.0009f);
@@ -1333,7 +1358,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
                     const float KerbSide=V.RoadEnvelope[Side]*(.136f*Sample(Sine,Wrap(V.RoadTone[Side]*2.f))+
                         (.045f+.065f*Ripple)*V.Noise)+V.KerbEdge[Side]*(.070f*V.Noise+.062f*Sample(Sine,V.RoadTone[Side]));
                     const float TyreSide=V.ScrubEnv[Side]*(.151f*(Nz-V.Noise)+.074f*V.Noise);
-                    static constexpr float Texture[]={.96f,1.10f,.88f,1.03f,1.02f,1.03f,.95f,.99f,1.05f,1.08f,1.07f,.92f,1.04f,1.05f};
+                    static constexpr float Texture[]={.96f,1.10f,.88f,1.03f,1.02f,1.03f,.95f,.99f,1.05f,1.08f,1.07f,.92f,1.04f,1.05f,1.06f,1.05f,.90f};
                     static_assert(UE_ARRAY_COUNT(Texture)==RoadSportRoster::FamilyCount);
                     const float SideSignal=(KerbSide+TyreSide)*V.Amp*V.TCabinMix*Texture[V.Style];
                     L+=SideSignal*(Side==0 ? .86f:.32f);

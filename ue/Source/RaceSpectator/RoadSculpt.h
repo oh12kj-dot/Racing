@@ -21,16 +21,21 @@ namespace Emblems
             const FSculptBadge& B=Form.Badges[K];
             FSeat Seat;Seat.W=B.W;Seat.Ht=B.H;Seat.Follow=true;
             for(int I=0;I<FSeat::NU;++I) for(int J=0;J<FSeat::NV;++J) Seat.H[I][J]=B.Rise[I*FSeat::NV+J];
-            if(Family!=RoadSportRoster::Ferrari)
+            if(Family<RoadSportRoster::Ferrari)
             {
                 Draw(Trim,*Brand[Family],B.P+B.N*.12,B.U,B.V,B.N,B.W,Seat);
                 continue;
             }
-            static const EmblemData::FDef* const Marks[]={&EmblemData::FerrariNose,&EmblemData::FerrariHorse,&EmblemData::FerrariShield};
-            const auto& Mark=*Marks[FMath::Min(K,2)];
+            // In the order in which each body's badges were cast.
+            static const EmblemData::FDef* const Marks[][3]={
+                {&EmblemData::FerrariNose,&EmblemData::FerrariHorse,&EmblemData::FerrariShield},
+                {&EmblemData::McLarenNose,&EmblemData::McLarenWord,&EmblemData::McLarenWord},
+                {&EmblemData::LamboShield,&EmblemData::LamboScript,&EmblemData::LamboScript},
+                {&EmblemData::ChargerRT,&EmblemData::ChargerScript,&EmblemData::ChargerTail}};
+            const auto& Mark=*Marks[Family-RoadSportRoster::Ferrari][FMath::Min(K,2)];
             Draw(Trim,Mark,B.P+B.N*.12,B.U,B.V,B.N,B.W,Seat);
             if(FMath::Abs(B.P.Y)<20.) continue;
-            // The wing shield is stored once; the other wing gets it unmirrored.
+            // A side badge is stored once; the other side gets it unmirrored.
             FSeat Other=Seat;
             for(int I=0;I<FSeat::NU;++I) for(int J=0;J<FSeat::NV;++J) Other.H[I][J]=Seat.H[FSeat::NU-1-I][J];
             const FVector Flip(1.,-1.,1.);
@@ -52,6 +57,9 @@ namespace Emblems
 #include "RoadSculptR8.inl"
 #include "RoadSculptGtr.inl"
 #include "RoadSculptF296.inl"
+#include "RoadSculptLt765.inl"
+#include "RoadSculptRevuelto.inl"
+#include "RoadSculptCharger70.inl"
 
 struct FSculptedShell
 {

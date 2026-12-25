@@ -3158,7 +3158,7 @@ namespace RoadArt
         static const FSculptBody* const Shapes[]={&RoadSculptData::Supra,&RoadSculptData::Z,&RoadSculptData::Mustang,
             &RoadSculptData::M2,&RoadSculptData::Cayman,&RoadSculptData::R8,&RoadSculptData::Gtr,&RoadSculptData::Civic,
             &RoadSculptData::Gr86,&RoadSculptData::Zr1,&RoadSculptData::Camaro,&RoadSculptData::Db11,&RoadSculptData::Mc20,
-            &RoadSculptData::F296};
+            &RoadSculptData::F296,&RoadSculptData::Lt765,&RoadSculptData::Revuelto,&RoadSculptData::Charger70};
         static_assert(UE_ARRAY_COUNT(Shapes)==RoadFamily::FamilyCount);
         return Shapes[Family];
     }
@@ -3166,6 +3166,9 @@ namespace RoadArt
     FVector MirrorBond(int32 Family)
     {
         if(Family==RoadFamily::Ferrari) return {49.,0.,111.4};
+        if(Family==RoadFamily::McLaren) return {44.,0.,114.6};
+        if(Family==RoadFamily::Lamborghini) return {63.,0.,109.2};
+        if(Family==RoadFamily::Charger) return {38.,0.,132.2};
         static const FVector Bond[]={{15.5,0.,116.3},{14.2,0.,121.3},{17.6,0.,128.9},{15.5,0.,126.6},{37.5,0.,114.2},{58.6,0.,116.6},{23.2,0.,126.8}};
         return Bond[Family];
     }
@@ -3177,21 +3180,62 @@ namespace RoadArt
         const FSculptBody& Shape=*Sculpted(Family);
         if(!Form.Unpack(Shape,Paint,Body.M,Body.Glass,Body.Stop,Body.Optics)) return INDEX_NONE;
         Body.PlatePos=Shape.Plate;
-        CabinMirror(Body.M,MirrorBond,IsAdd4(Family)?5:Family);
+        CabinMirror(Body.M,MirrorBond,Family==RoadFamily::Charger?2:IsAdd4(Family)?5:Family);
         const int32 CabinStart=Body.M.P.Num();
         Cabin();
         Form.Tuck(Body.M,CabinStart,Pan);
         return CabinStart;
     }
+    // The Charger is the black film-style car whoever drives it.
+    bool OnlyBlack(int32 Family) { return Family==RoadFamily::Charger; }
+
+    // The trim material is a dielectric, so plated and machined parts look like
+    // grey plastic in it. Lift those triangles out for a real metal instead.
+    void LiftMetal(FMesh& From,FMesh& Mirror,FMesh& Cast)
+    {
+        const auto Is=[](const FLinearColor& C,const FColor& Tone)
+        {
+            return C.Equals(FLinearColor::FromSRGBColor(Tone),2.e-3f);
+        };
+        const auto Kind=[&](int32 V)
+        {
+            const auto& C=From.C[V];
+            return Is(C,Steel)||Is(C,Add4Road::Chrome)?1:Is(C,FColor(118,121,126,96))?2:0;
+        };
+        FMesh Rest;
+        FMesh* const Parts[3]={&Rest,&Mirror,&Cast};
+        TArray<int32> Maps[3];
+        for(auto& Map:Maps) Map.Init(INDEX_NONE,From.P.Num());
+        for(int32 I=0;I+2<From.I.Num();I+=3)
+        {
+            const int32 A=Kind(From.I[I]);
+            const int32 Use=A==Kind(From.I[I+1])&&A==Kind(From.I[I+2])?A:0;
+            for(int32 K=0;K<3;++K)
+            {
+                const int32 V=From.I[I+K];
+                int32& To=Maps[Use][V];
+                if(To==INDEX_NONE)
+                {
+                    To=Parts[Use]->P.Add(From.P[V]);
+                    Parts[Use]->N.Add(From.N[V]);
+                    Parts[Use]->UV.Add(From.UV[V]);
+                    Parts[Use]->C.Add(From.C[V]);
+                }
+                Parts[Use]->I.Add(To);
+            }
+        }
+        From=MoveTemp(Rest);
+    }
     bool IsEuro(int32 Family) { return Family==RoadFamily::Db11 || Family==RoadFamily::Mc20; }
 
     bool ManualGearbox(int32 Family)
     {
-        return Family==RoadFamily::Camaro || (Family<RoadFamily::Zr1 && Family!=RoadFamily::Supra && !IsHero(Family));
+        return Family==RoadFamily::Camaro || Family==RoadFamily::Charger || (Family<RoadFamily::Zr1 && Family!=RoadFamily::Supra && !IsHero(Family));
     }
     FVector SelectorCentre(int32 Family)
     {
         if(Family==RoadFamily::Camaro) return GmRoadRig(false).Selector;
+        if(Family==RoadFamily::Charger) return {2.,0.,65.};
         if(RoadFamily::IsRightHandDrive(Family)) return {3.05,0.,63.06};
         return {Family>=RoadFamily::M2?2.:4.,0.,56.};
     }
@@ -3210,7 +3254,7 @@ namespace RoadArt
     {
         FMesh M;
         M.Rod({1.10,0.,-10.},{0.,0.,0.},1.34,Steel,16);
-        M.Oval({0.,0.,0.},{3.01,3.16,3.36},Family==RoadFamily::Civic?Steel:Hide,24);
+        M.Oval({0.,0.,0.},{3.01,3.16,3.36},Family==RoadFamily::Civic?Steel:Family==RoadFamily::Charger?Add4Road::Wood:Hide,24);
         M.Oval({-.37,0.,2.91},{1.85,2.10,.52},Steel,20);
         M.Line({-.45,-1.32,3.41},{-.45,1.32,3.41},Z,.15,Black);
         for(double U:{-1.1,0.,1.1}) M.Line({-1.31,U,3.38},{.53,U,3.38},Z,.15,Black);
@@ -3241,7 +3285,7 @@ namespace RoadArt
     {
         // Retain the five legacy layouts. Subsequent vehicles use the
         // configured limiter of the corresponding simulation spec.
-        static constexpr float AddedLimiter[]={8700.f,7100.f,7000.f,7500.f,8000.f,6600.f,7200.f,8000.f,8500.f};
+        static constexpr float AddedLimiter[]={8700.f,7100.f,7000.f,7500.f,8000.f,6600.f,7200.f,8000.f,8500.f,8500.f,9500.f,7000.f};
         static_assert(UE_ARRAY_COUNT(AddedLimiter)==RoadFamily::FamilyCount-RoadFamily::R8);
         const float Step=Family<RoadFamily::R8 ? 410.f : AddedLimiter[Family-RoadFamily::R8]/18.f;
         return FMath::Clamp(FMath::RoundToInt(Rpm/Step),0,18);
@@ -3259,6 +3303,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
     auto* FrontCover=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/CarEffects/M_GT3OpticPolycarbonate.M_GT3OpticPolycarbonate"));
     auto* RearCover=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/CarEffects/M_GT3OpticGarnet.M_GT3OpticGarnet"));
     auto* Reflector=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/CarEffects/M_GT3OpticReflector.M_GT3OpticReflector"));
+    auto* Metal=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_RoadBrightMetal.M_RoadBrightMetal"));
     if(!World || !Surface || !Glazing || !PaintMaster || Cars.Num()) return false;
     Cars.SetNum(SimMaxCars);
     const bool StockFinish=FParse::Param(FCommandLine::Get(),TEXT("SimAppRoadStockFinish"));
@@ -3374,7 +3419,8 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         // Use the opaque PBR paint already cooked with the app. A single
         // alpha tag separates exterior body panels from lamps and cabin trim;
         // the latter keep the original readable textured material.
-        FMesh Panels, Trim;
+        FMesh Panels, Trim, Mirror, Cast, WheelMirror[4], WheelCast[4];
+        const bool bMetal=Metal && Id==RoadFamily::Charger;
         TArray<int32> PanelMap, TrimMap;
         PanelMap.Init(INDEX_NONE,Body.M.P.Num());
         TrimMap.Init(INDEX_NONE,Body.M.P.Num());
@@ -3401,6 +3447,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         // The Supra and GT-R have real open shut gaps with a dark seal in
         // them; treat that trim like a lamp so the gaps are not bridged.
         const FMesh NoSeal;
+        if(bMetal) LiftMetal(Trim,Mirror,Cast);
         if(!Form)
         {
             BodyFinish::Blend(Panels,Body.Optics.Polycarbonate,Body.Optics.Garnet,Body.Optics.Reflectors,Body.Stop,
@@ -3436,6 +3483,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             // published body width; seat its wheels just inside the arch lips.
             if(Id==RoadFamily::Camaro) for(FMesh* Part:{&Wheels[K],&Calipers[K]})
                 for(auto& P:Part->P) P.Y-=Side*(K<2?1.6:2.2);
+            if(bMetal) LiftMetal(Wheels[K],WheelMirror[K],WheelCast[K]);
             BodyFinish::Dump(Wheels[K],Id,*FString::Printf(TEXT("wheel%d"),K));
             BodyFinish::Dump(Calipers[K],Id,*FString::Printf(TEXT("caliper%d"),K));
         }
@@ -3452,6 +3500,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             Tint=FMath::Lerp(FLinearColor(Luma,Luma,Luma,1.f),Tint,.79f)*
                 FMath::Lerp(.93f,.72f,FMath::Clamp((Luma-.37f)/.54f,0.f,1.f));
             Tint+=FLinearColor(.012f,.014f,.017f,0.f)*FMath::Clamp((.12f-Luma)/.11f,0.f,1.f);
+            if(OnlyBlack(Id)) Tint=FLinearColor(.0065f,.007f,.008f);
             Tint.A=1.f;
             auto* PaintFinish=UMaterialInstanceDynamic::Create(PaintMaster,Owner);
             if(!PaintFinish) return false;
@@ -3500,6 +3549,19 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             Trim.C.SetNum(Start,EAllowShrinking::No);
             Trim.UV.SetNum(Start,EAllowShrinking::No);
             Trim.I.SetNum(StartI,EAllowShrinking::No);
+            const auto Plate=[&](FMesh& Mesh,FLinearColor Shade,float Rough,USceneComponent* On=nullptr)
+            {
+                if(!bMetal || Mesh.I.IsEmpty()) return;
+                auto* Finish=UMaterialInstanceDynamic::Create(Metal,Owner);
+                if(!Finish) return;
+                Finish->SetVectorParameterValue(TEXT("Tint"),Shade);
+                Finish->SetScalarParameterValue(TEXT("Roughness"),Rough);
+                auto* Part=Mesh.Install(Owner,Finish);
+                if(On) Part->AttachToComponent(On,FAttachmentTransformRules::KeepRelativeTransform);
+            };
+            const FLinearColor Plated(.80f,.81f,.83f), Machined(.66f,.67f,.69f);
+            Plate(Mirror,Plated,.085f);
+            Plate(Cast,Machined,.29f);
             // Only exterior, near-vertical glazing sees this attenuation.
             // Eye positions inside the cabin keep their existing transmission.
             auto* WindowFilm=UMaterialInstanceDynamic::Create(Glazing,Owner);
@@ -3536,6 +3598,8 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             if(ManualGearbox(Id)) Car.Selector=SelectorMesh(Id).Install(Owner,Surface);
             for(int K=0;K<4;++K) {
                 Car.Wheel[K]=Wheels[K].Install(Owner,Surface);
+                Plate(WheelMirror[K],Plated,.10f,Car.Wheel[K].Get());
+                Plate(WheelCast[K],Machined,.30f,Car.Wheel[K].Get());
                 Car.Caliper[K]=Calipers[K].Install(Owner,Surface);
             }
             Owner->SetActorHiddenInGame(true);
@@ -3589,7 +3653,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         else if(IsAdd4(Id))
         {
             FEuroCoach Body(true,BasePaint);
-            const int32 CabinStart=Assemble(Body,Id,BasePaint,MirrorBond(Id),[&]{Add4Road::FerrariCabin(Body.M);},16.);
+            const int32 CabinStart=Assemble(Body,Id,BasePaint,MirrorBond(Id),[&]{Add4Cabin(Body.M,Id);},16.);
             if(!InstallFamily(Id,Body,CabinStart)) return false;
         }
         else return false;
@@ -3603,6 +3667,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
 void FRoadCarGrid::SetGaragePaint(int32 Index, const FLinearColor* Color)
 {
     if (!Cars.IsValidIndex(Index) || !Cars[Index].Shell.IsValid()) return;
+    if (RoadArt::OnlyBlack(RoadSportRoster::FamilyBySlot(Index))) Color=nullptr;
     if (auto* Mat=Cast<UMaterialInstanceDynamic>(Cars[Index].Shell->GetMaterial(0)))
         Mat->SetVectorParameterValue(TEXT("BaseColor"), Color ? *Color : Cars[Index].OriginalPaint);
 }
@@ -3649,7 +3714,7 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
         {
             Wheel->SetWorldLocationAndRotation(Hub,Q);
             const bool bInstalled=!PitCrew.WheelOff(Index,K);
-            if(Wheel->IsVisible()!=bInstalled) Wheel->SetVisibility(bInstalled);
+            if(Wheel->IsVisible()!=bInstalled) Wheel->SetVisibility(bInstalled,true);
         }
         // Recover the unsprung carrier orientation from the axle only.
         // Tyre spin around that axle must never rotate the brake caliper.
@@ -3711,7 +3776,7 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
     else if(RoadArt::IsAdd4(Family))
     {
         GripAt=RoadArt::Add4DriverRig(Family).Grip;
-        RimHalf=15.65;
+        RimHalf=RoadArt::Add4Rim(Family);
         ShoulderAnchor=HelmAt+FVector(1.4,0.,-25.3);
         ShoulderHalf=12.62; Upper=34.5; Fore=29.75;
     }

@@ -57,6 +57,9 @@
     "vehicles/road_db11.spec.json",
     "vehicles/road_mc20.spec.json",
     "vehicles/road_296gtb.spec.json",
+    "vehicles/road_765lt.spec.json",
+    "vehicles/road_revuelto.spec.json",
+    "vehicles/road_charger70.spec.json",
     "tyres/road_summer.tyre.json",
     "audio/engine-texture-0.wav",
     "audio/engine-texture-1.wav",
@@ -67,6 +70,9 @@
     "build_road_surfaces.py": [
       "Materials/M_RoadAutoCoat",
       "Materials/M_RoadLaminatedGlass"
+    ],
+    "build_road_metal.py": [
+      "Materials/M_RoadBrightMetal"
     ],
     "build_dust_puff.py": [
       "Materials/M_DustPuff"
