@@ -6,7 +6,7 @@
 |---|---|
 | エンジン | Ford の2024年資料で 5,038 cc、自然吸気 V8、デュアルエアボックスとスロットル。Ford の同世代2026年資料に90° V8 と明記。Ford 欧州の2024年資料は鍛造鋼クランクと低回転で片側、高回転で両側のスロットルが動く制御を記載。クロスプレーンは Ford の点火表とバンクの並びに整合する推定。 |
 | 気筒と点火 | Ford Performance の2024 Coyote 資料でバンクは 1–4 / 5–8、全体の順序は 1-5-4-8-6-3-7-2。機械的点火の間隔は `720° / 8 = 90°`。絶対位相は `[0, 90, 180, 270, 360, 450, 540, 630] / 720`。1–4 側を 1 から追う間隔は 180/270/180/90°、5–8 側を 5 から追う間隔は 180/90/180/270°。 |
-| 排気 | Ford 注文ガイドで純正はデュアル排気、可変排気の装着車はクアッドチップ。Ford 欧州では Active Valve Exhaust を記載。バンクからコレクターまでの独立経路を想定する。左右をつなぐ部分、分岐後の寄与、尾管ごとの音圧は未確定。 |
+| 排気 | Ford 注文ガイドで純正はデュアル排気、可変排気の装着車はクアッドチップ。Ford 欧州では Active Valve Exhaust を記載。第三者の部品カタログで左右の触媒と後部マフラーの部品を確認した。1–4番と5–8番は各バンクのコレクターへの独立経路を想定する。中間レゾネーター内部のクロスオーバーと、尾管ごとの音圧は推定段階。 |
 | 過給・電動 | 純正 GT は自然吸気で、過給器・駆動モーター・回生は対象外。 |
 | 回転数 | spec は idle 750、max 7,250、limiter 7,500 rpm。実車 7,500 rpm は MotorTrend の当該年式 GT 試乗記事で確認。Ford 豪州資料の 7,250 rpm は最高出力点。レッドラインに確認できた差はない。 |
 | 車内音 | Ford 作成の2024米国注文ガイド（第三者サイト掲載）の GT 標準装備に Electronic Sound Enhancement。市場・装備ごとの合成量や設定別の違いは未確認。車内測定では純正の補強音を含める。 |
@@ -25,6 +25,8 @@
 - [Ford 米国 2026 Mustang 技術仕様、同世代のバンク角](https://www.fromtheroad.ford.com/content/dam/fordmediasite/us/en/library/2026/specs/2026_Mustang_Technical_Specs.pdf#page=2)
 - [Ford 豪州 2024 Mustang カタログ](https://media.ford.com/content/dam/fordmedia/img/Australia-NewZealand/10-2023/Ford-Australia-Confirms-Pricing-and-Specifications-for-Seventh-Generation-Mustang/All-New%20Mustang_AUS_Brochure.pdf#page=17)
 - [MotorTrend 2024 Mustang GT 試乗、レッドライン](https://www.motortrend.com/features/2024-ford-mustang-gt-first-drive-review)
+- [Ford Mustang 2024の部品販売カタログ、5.0 L 排気系の図と部品番号](https://www.fordpartsdeal.com/parts-list/2024-ford-mustang/emission-control-exhaust/exhaust-system)（第三者掲載）
+- [CORSA 2024+ Mustang GT 取付資料 p.4、純正排気アセンブリーの写真](https://www.phastekperformance.com/content/inst/21250.pdf#page=4)（第三者掲載）
 
 ## 参考録音の採否
 
