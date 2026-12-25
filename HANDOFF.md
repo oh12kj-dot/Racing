@@ -21,8 +21,8 @@
 - 第2段の注意: `Pedals.brake` の 0.2 超えを踏み始めにすると、アクセルを踏んだままの一瞬の操作を拾って逆のことを言う。`pace_mode` は調べた8周4本で一度も変わらず、ペースの文は今のところ流れない。
 - 第3段（K・Q、cue 180〜189 と 159 の追加3文、文36、音声は作成済み）: 2台の争いを落ち着いた・普通・熱いで話し分け（`FIntensity`、`-SimAppNoIntensity`）、レース前の映像の間に実況が最大2本話す（`DispatchGridTalk`、`-SimAppNoGridTalk`）。仮の音の5周4本は合格、8周・決定性・自己テストは未実施（`notes.md`）。cue は 190 まで使い、`FHeardMemory::MaxCues` は 192。
 - 第1〜3段の音声は作成済み（3428 本、`C:/AI/tools/chatterbox/bank-3428-mx`、cue 178・179 は作らない）。放送8本の検査は 8/8 だが、5周 seed 1812594824 の話す時間が 0.346 で下限 0.35 を下回る。同じ周に入った2台をオーバーカットと言う誤りは `17f59de8` で修正し、2本で確認した。KJ は 0.346 を受け入れ、2026-12-25 01:41 に master `f9c80765` としてデスクトップ版へ反映した（控えは `dist/RaceSpectator-rollback-e3a462ad-20261225-014128`、push はまだ）。計測は走行ロジックの `e3a462ad` が入る前の走りで行った。
-- 第4段 S（シリーズ、cue 190〜201、`design-contract-2.md` 8節）: 作業ブランチで完成、master とデスクトップ版は未反映。開始画面で「Series」を選ぶと、同じ 24 人で5レース、点数を `Saved/Series.txt` に残す（`RaceSpectatorGameModeSeries.cpp`、`SeriesStore.h`）。順位表はレース前の映像の間と全車ゴール後だけ。音声は 3500 本（`C:/AI/tools/chatterbox/bank-3500-mx`）で、パッケージ時に `RACE_SPEECH_ASSETS` に指定する。
-- 第4段の未解決: 8周 seed 2 が一致 0.896（シリーズなしでも 0.891）と無音 26.2 s で基準に届かない。グリッドが毎回車番順なので #1 が勝ちやすい。「このままなら首位」は計測したレースでは一度も流れていない。日本語の声（T）は KJ が試作 `target/commentary/ja-samples/` を選ぶまで進めない。
+- 第4段 S（シリーズ、cue 190〜201、`design-contract-2.md` 8節）: KJ が反映を指示（2026-12-25、反映の結果は `docs/commentary/notes.md` の末尾）。開始画面で「Series」を選ぶと、同じ 24 人で5レース、点数を `Saved/Series.txt` に残す（`RaceSpectatorGameModeSeries.cpp`、`SeriesStore.h`）。順位表はレース前の映像の間と全車ゴール後だけ。音声は 3500 本（`C:/AI/tools/chatterbox/bank-3500-mx`）で、パッケージ時に `RACE_SPEECH_ASSETS` に指定する。
+- 第4段の残り: 8周 seed 2 が一致 0.896（シリーズなしでも 0.891）と無音 26.2 s で基準に届かない（KJ が受け入れ済み）。グリッドが毎回車番順なので #1 が勝ちやすい。車番は前から #1 のまま（KJ の決定）、並びを変えるかは未定。「このままなら首位」は計測したレースでは一度も流れていない。日本語の声（T）は Kokoro の試作が不採用。実際の人の録音を手本にした新しい試作に KJ が了承するまで、台本も音声も作らない。
 
 ## 市販車13台の外装（2026-12-25 見直し、ブランチ `art/road-cayman-r8-gtr`、`aae7a270` でデスクトップ版へ反映済み、push はしていない）
 
