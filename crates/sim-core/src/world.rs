@@ -2414,6 +2414,16 @@ mod observer_tests {
                         b.name
                     );
                 }
+                // Turned bodies: +t is left, and each car's own yaw turns its own offset.
+                let (yaw_a, yaw_b) = (0.5 * std::f64::consts::PI, std::f64::consts::PI / 6.0);
+                let vehicles = [entry(a, start), entry(b, start + 9.0)];
+                let list = [seen(a, 0, start, yaw_a), seen(b, 1, start + 9.0, yaw_b)];
+                let view = box_centred(&track, &vehicles, &list, 0);
+                let ds = track.signed_delta_s(view[0].s, view[1].s);
+                let want_s = 9.0 + bb.center_x * 0.75_f64.sqrt();
+                let want_t = 0.5 * bb.center_x - ba.center_x;
+                assert!((ds - want_s).abs() < 1.0e-9, "{} {}", a.name, b.name);
+                assert!((view[1].t - want_t).abs() < 1.0e-9, "{} {}", a.name, b.name);
             }
         }
     }
