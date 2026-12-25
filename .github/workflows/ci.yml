@@ -47,6 +47,7 @@ jobs:
         run: |
           python3 -I -B -m unittest discover -s tools -p 'test_*.py'
           python3 -I -B -m unittest discover -s tools/ue_build -p 'test_*.py'
+          python3 -I -B -m unittest discover -s tools/sound -p 'test_*.py'
       # Drift checks that read tracked files only (UE headers, camera tables,
       # vehicle specs) and exit non-zero when they disagree. No UE, no
       # executable. audit_mc20_near_arch imports a sibling module, which
