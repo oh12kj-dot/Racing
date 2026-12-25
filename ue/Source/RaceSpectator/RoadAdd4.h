@@ -596,7 +596,7 @@ struct FAdd4Axle
         // Unloaded radius and half of the published section width.
         if(Family==RoadSportRoster::McLaren) R=Front?32.705:34.55;
         else if(Family==RoadSportRoster::Lamborghini) {R=Front?34.68:37.02;W=Front?13.25:17.25;}
-        else if(Family==RoadSportRoster::Charger) {R=33.7;W=10.75;}
+        else if(Family==RoadSportRoster::Charger) {R=33.8;W=Front?12.25:14.75;} // 245/60R15 and 295/50R15
     }
     static FVector Rad(double T) { return {FMath::Sin(T),0.,FMath::Cos(T)}; }
     FMesh RollingMesh() const
@@ -706,7 +706,6 @@ struct FAdd4Axle
         Loop({{-W+1.,L-.6},{-W+2.,L-2.2},{W-6.,L-2.5},{Face,L-1.75}},Old?FColor(70,73,77,150):Dark);
         Loop({{Face,L-1.75},{Face+1.2,L-1.3},{Face+1.7,L-.6},{Face+1.75,L+.35},{Face+1.4,L+.55}},Old?Chrome:Dark);
         const FColor Iron=Old?FColor(84,86,88,170):FColor(66,69,73,170);
-        if(!Old || Front)
         {
             Loop({{W-5.09,Disc()},{W-5.09,7.5}},Iron);
             Loop({{W-5.6,Disc()+.02},{W-5.09,Disc()}},Iron);
@@ -751,12 +750,6 @@ struct FAdd4Axle
     FMesh BrakeCaliper() const
     {
         FMesh M;
-        if(Family==RoadSportRoster::Charger && !Front)
-        {
-            // Finned drum: it does not turn here, which cannot be seen on a plain cylinder.
-            M.Rod(Y*(Side*(W-13.5)),Y*(Side*(W-7.2)),13.9,FColor(58,60,63,190),44);
-            return M;
-        }
         const double Rot=Family==RoadSportRoster::Ferrari?(Front?19.3:17.6):Disc()-.6,A=Front?-1.42:1.62,Half=Front?.52:.46;
         M.Skin(18,18,[&](int J,double P){
             const double T=J/17., L=FMath::Lerp(-Half,Half,T), Top=.62+.38*FMath::Sin(PI*T);

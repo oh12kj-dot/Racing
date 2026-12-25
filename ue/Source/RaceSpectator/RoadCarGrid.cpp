@@ -3142,6 +3142,7 @@ namespace RoadArt
 #include "RoadGmArt.h"
 #include "RoadDb11Mc20Art.h"
 #include "RoadAdd4.h"
+#include "RoadBlowerFlaps.h"
 
     namespace RoadFamily = RoadSportRoster;
 
@@ -3464,6 +3465,16 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         BodyFinish::Dump(Body.Optics.Polycarbonate,Id,TEXT("lens"));
         BodyFinish::Dump(Controls,Id,TEXT("controls"));
         BodyFinish::Dump(FamilyReadout(3,9,Id),Id,TEXT("readout"));
+        FMesh Flap[3],FlapMirror[3],FlapCast[3];
+        if(Id==RoadFamily::Charger)
+        {
+            Flap[0]=BlowerFlaps::Butterflies();Flap[1]=BlowerFlaps::Levers();Flap[2]=BlowerFlaps::PushRods();
+            for(int K=0;K<3;++K)
+            {
+                BodyFinish::Dump(Flap[K],Id,*FString::Printf(TEXT("flap%d"),K));
+                if(bMetal) LiftMetal(Flap[K],FlapMirror[K],FlapCast[K]);
+            }
+        }
         const int32 Start=Trim.P.Num(),StartI=Trim.I.Num();
         FMesh Wheels[4],Calipers[4];
         for(int K=0;K<4;++K) {
@@ -3562,6 +3573,20 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             const FLinearColor Plated(.80f,.81f,.83f), Machined(.66f,.67f,.69f);
             Plate(Mirror,Plated,.085f);
             Plate(Cast,Machined,.29f);
+            if(Id==RoadFamily::Charger)
+            {
+                TWeakObjectPtr<UProceduralMeshComponent>* const Parts[]={&Car.Flaps,&Car.FlapLevers,&Car.FlapRods};
+                const auto Shut=BlowerFlaps::Pose(0.);
+                for(int K=0;K<3;++K)
+                {
+                    auto* Part=Flap[K].Install(Owner,Surface);
+                    Plate(FlapMirror[K],Plated,.10f,Part);
+                    Plate(FlapCast[K],FLinearColor(.56f,.040f,.052f),.22f,Part); // red anodised plates
+                    Part->SetRelativeLocationAndRotation(K==0?BlowerFlaps::Shaft:K==1?BlowerFlaps::Lever:Shut.Slide,
+                        K==2?FQuat::Identity:Shut.Turn);
+                    *Parts[K]=Part;
+                }
+            }
             // Only exterior, near-vertical glazing sees this attenuation.
             // Eye positions inside the cabin keep their existing transmission.
             auto* WindowFilm=UMaterialInstanceDynamic::Create(Glazing,Owner);
@@ -3738,6 +3763,18 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
         const bool Lit=PhotoSubject!=INDEX_NONE ? bPhotoBrake && Index==PhotoSubject :
             FMath::Lerp(A.Pedals[Index].brake,B.Pedals[Index].brake,Alpha)>.02;
         if(Stop->IsVisible()!=Lit) Stop->SetVisibility(Lit);
+    }
+    if(auto* Flaps=Car.Flaps.Get())
+    {
+        // In the garage the car stands still; a photograph can ask for an opening.
+        static const float PhotoPedal=[]{
+            float V=0.f; FParse::Value(FCommandLine::Get(),TEXT("SimAppGaragePhotoThrottle="),V); return V;
+        }();
+        const auto Pose=RoadArt::BlowerFlaps::Pose(PhotoSubject!=INDEX_NONE ? double(PhotoPedal) :
+            RoadArt::BlowerFlaps::Pedal(Recording,Frame,Next,Alpha,Index));
+        Flaps->SetRelativeRotation(Pose.Turn);
+        if(auto* Levers=Car.FlapLevers.Get()) Levers->SetRelativeRotation(Pose.Turn);
+        if(auto* Rods=Car.FlapRods.Get()) Rods->SetRelativeLocation(Pose.Slide);
     }
     const int32 Family=RoadSportRoster::FamilyBySlot(Index);
     if(!RoadSportRoster::IsFamily(Family)) return;

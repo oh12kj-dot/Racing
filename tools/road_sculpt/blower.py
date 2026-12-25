@@ -92,7 +92,6 @@ def fuel(o, z, xs):
         for x in xs: fitting(o, (x-1.6, sy*10.95, z+3.2), (-1, 0, -.05), .58, ('steel*', 'red*'))
 def linkage(o, z, zs, w):
     for sy in (1, -1):
-        s = (159.6, sy*(w+1.3), zs); a = (163.2, sy*(w+1.3), zs-2.5); l = (155., sy*10.4, z+1.9); arm(o, s, a); link(o, (a[0], a[1]+sy*.7, a[2]), (156.6, sy*(11.8), z-.6)); arm(o, l, (156.6, sy*10.9, z-.8), .7, .25, 'steel*'); o.tube('steel*', np.array([(155., sy*7.2, z+1.9), l]), .32, 10)
         lathe(o, 'steel*', (159.6, sy*(w-.7), zs), [(0, 1.15), (.5, 1.15), (.65, .95), (1.7, .8), (1.7, .01)], (0, sy, 0), 20)
     spring(o, (156.4, 9.6, z-.4), (165.2, 9.2, z-1.4)); arm(o, (157.8, 3.6, z+2.6), (157.8, -2.4, z+1.9), .6, .16, 'steel*', (1., 0, 0)); link(o, (158.2, -2.4, z+1.9), (158.2, -7.4, z+1.5), .18, 'steel*')
 def scoop(o, z0, zc, w=22., h=7.7):
@@ -110,9 +109,7 @@ def scoop(o, z0, zc, w=22., h=7.7):
         for u in e:
             k = np.arange(0, 30, .02); p = np.array([yc, 0.])+k[:, None]*u; ins = (np.hypot(np.maximum(np.abs(p[:, 0])-(w-h), 0), p[:, 1]) <= H) & (p[:, 0] >= lo) & (p[:, 0] <= hi); q.append(p[ins][-1])
         q = np.array(q); c = lambda x, r: np.c_[np.full(len(t), x), yc+e[:, 0]*r, zc+e[:, 1]*r]; nn = np.c_[np.zeros(len(t)), e]; o.strip('silver*', [np.c_[np.full(len(t), xf), q[:, 0], q[:, 1]+zc], c(xf, R+.35)], [np.tile(X, (len(t), 1))]*2); o.strip('steel*', [c(xf, R+.35), c(xf-.12, R+.12), c(xf-.4, R)], [np.tile(X, (len(t), 1)), unit(X-nn), -nn]); o.strip('silver*', [c(xf-.4, R), c(xf-9, R)], [-nn, -nn]); o.strip('inlet*', [c(xf-9, R), c(xf-9, .01)], [np.tile(X, (len(t), 1))]*2)
-        th = np.radians(13); fx = lambda r, dx: np.stack([159.6+dx+r*np.sin(t)*np.sin(th), yc+r*np.cos(t), zc+r*np.sin(t)*np.cos(th)], 1); bn = np.array([np.cos(th), 0, -np.sin(th)]); o.strip('satin*', [fx(R-.06, .16), fx(.01, .16)], [np.tile(bn, (len(t), 1))]*2); o.strip('steel*', [fx(R-.06, -.1), fx(R-.06, .16)], [nn, nn])
-        for dy in (-2.6, 2.6): screw(o, (159.95, yc+dy, zc), X, .3, .3)
-    o.tube('steel*', np.array([(159.75, -w-.6, zc), (159.75, w+.6, zc)]), .42, 12)
+    # butterflies, shaft, arms and push rods move with the throttle: RoadBlowerFlaps.h
     # neck down to the carburettors
     N0 = [box(9.4, 21.4, 2.5, 0, 137.6, 7), box(8.2, 20.2, 2.4, 0, 137.6, 7)]; r3 = lambda b, z: np.c_[np.r_[b[0], b[0][:1]][:, 1], np.r_[b[0], b[0][:1]][:, 0], np.full(len(b[0])+1, z)]; nz = np.c_[np.r_[N0[0][1], N0[0][1][:1]][:, 1], np.r_[N0[0][1], N0[0][1][:1]][:, 0], np.zeros(len(N0[0][1])+1)]
     o.strip('steel*', [r3(N0[0], zc-h+1.2), r3(N0[1], z0+.7), r3(N0[1], z0)], [nz]*3); o.strip('steel*', [r3(N0[1], z0), r3((N0[1][0]*0+[0, 137.6], 0), z0)], [np.tile([0, 0, -1.], (len(nz), 1))]*2)
