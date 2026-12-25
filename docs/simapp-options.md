@@ -110,7 +110,7 @@
 | `-SimAppNoMown` | スイッチ | VenueScene.cpp | 芝の刈り目を出さない |
 | `-SimAppNoPaddockActivity` | スイッチ | VenueFacilities.cpp | パドックの係員と台車を出さない |
 | `-SimAppNoPip` | スイッチ | RaceBattlePip.cpp | 子画面（バトル・ピット）を切る |
-| `-SimAppNoPitCrew` | スイッチ | PitCrewPlayback.cpp | ピット作業員を出さない |
+| `-SimAppNoPitCrew` | スイッチ | PitCrewPlayback.cpp, RaceSpectatorGameMode.cpp | ピット作業員を出さない |
 | `-SimAppNoPitMarkings` | スイッチ | TrackMesh.cpp | ピットの路面表示を出さない |
 | `-SimAppNoPostRace` | スイッチ | RaceAudio.cpp | レース後のまとめに足した文（ドライバー・オブ・ザ・デイ）を言わない |
 | `-SimAppNoPredictions` | スイッチ | RaceAudio.cpp | 実況の予想と追いつく見通しを言わない |
