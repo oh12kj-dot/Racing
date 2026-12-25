@@ -35,7 +35,7 @@ Development のビルドと配布用アーカイブのチェックが成功し�
 
 固定60 Hz の動作確認は録画の事前生成を待ってから等速再生した。Mustang GT 車内15秒（1始まりのスロット5、style 2）ではステム有無の主 WAV が SHA-256 `4661d06bd8dd39f00ef191c7d416ecaeac457c9bfaf8325cffdc8e7639b4d5b5` で一致した。両方とも engine_tap は1,500行で間隔は10 ms。3本のステムの和と主 WAV は全サンプル一致した。証拠は `target/sound/baseline/smoke-precomputed/road/road_mustang/`。この測定は動作確認で、24台の性能比較には使わない。
 
-車外の候補カメラは既存の `venueview:screenstand`。ホームストレートのコース座標3,978 m、横 -38 m、高さ4 mに固定される。各車の最接近距離と通過回数は engine_tap の距離で確認する。
+車外は既存の `venueview:screenstand`。ホームストレートのコース座標3,978 m、横 -38 m、高さ4 mに固定される。Mustang GT では395秒の収録中に最接近距離36.87〜36.92 mの通過を3回記録した。車内90秒と車外の次数・音程・ピークは [Mustang GT の測定ノート](cars/road_mustang/notes.md) を参照。ソロ録音中の Generate p50/p95 は車内0.2832/0.4092 ms、車外0.1893/0.4877 ms。24台の描画込み性能はこの値で代用しない。
 
 ## ローカルブランチの確認
 
