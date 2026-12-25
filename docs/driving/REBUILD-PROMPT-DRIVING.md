@@ -9,17 +9,25 @@ KJPC の Racing フォルダで Claude Code か Codex を開き、下の「プ�
 - 後ろの車の方が速いのに、横にかわして抜く動きが出ない。
 
 ## どう進むか
-- 段階 0: 何も変える前に、テスト・digest と、症状を数える道具を作って今の走りを測る（3クラス × 晴れ・雨 × 8 seed など）。
+- 段階 0: 何も変える前に、テスト・digest と、症状を数える道具を作って今の走りを測る（3クラス × 晴れ・雨 × 8 seed、当たり判定の比較と同じ GT3 40レースなど）。
 - 段階 1: 症状の1件ごとに「何がその減速・その一列を決めたか」を数え、原因の表と新しい走行判断の Design Contract を書く。**ここで一度止まり、KJ に報告する。**
+- 段階 1b: Formula の壁からの復帰（下の「2つの課題」）だけを先に直す。止まって報告。
 - 段階 2: スタートと1周目（グリッドからの合流、同じラインへ寄せる力）。止まって報告。
 - 段階 3: 追従と、ブレーキの代わりに横へ出る判断（順番待ちと要らないブレーキ）。止まって報告。
 - 段階 4: 抜く・守る・ドライバーごとの違い（ライン、積極性）。止まって報告。
 - 段階 5: 全体の確認（全レース、雨、8周のピット、決定性、WASM、性能、アプリで見る映像）。止まって報告。製品の設定で新しい走りを有効にするのは、KJ が OK と言ってから。
 - 新しい走りは World のスイッチの後ろに作る。スイッチが切れている間は、今の走りとビット単位で同じ（digest が同じ）。
 
+## 当たり判定を実寸にしたあとの2つの課題（KJ 決定 2026-12-25、TODO.md「走行ロジックの改善」）
+この作業は、TODO.md で「走行ロジックは別セッションで直す」とされた次の2つも直す。当たり判定の箱は変えない（KJ の決定）。
+- **GT3 の1周平均が 0.6% 遅い**（40レースで 89.14 → 89.69 秒、基準 0.3%）。毎周の遅れではなく、2〜5周目に1台のもたつきで後ろの5台以上がまとめて3秒を超えて失う出来事が、30レースで 12回 → 19回（失った合計 747 → 1,574 秒）。動けない車も 0 → 2台（seed 856）。順番待ちの症状と同じ形なので、段階 3 の数字で見る。
+- **Formula が狭い路肩で鼻先を壁に当てると抜け出せない**（`crates/sim-session/tests/formula_runoff.rs` の `formula_narrow_outward_wall_can_recover_when_clear`、25通り中 25回 → 0回成功）。`rejoin.rs` が車体の中央を重心とみなして後退の可否を決めるため（箱の中心は今、重心より 36.6 cm 前）。段階 2 の前に、これだけを先に直す（段階 1b）。
+- 一般車（Road Sport）も同じ比較でリタイア 3 → 6台、動けない車 2 → 4台に増えた（接触 → スピン → 砂利で埋まる流れ）。これも報告の表に入れる。
+- 出典: docs/car-references/gt3/measurements/STAGE2-COLLISION.md の6節、HANDOFF.md の「GT3 5車種の実車化」の節、道具は crates/sim-session/examples/collision_eval.rs。
+
 ## ほかのプロンプトとの順番
-- **市販車4台の追加（ADD4、draft PR #84）を先に master に入れる**のがよい。ADD4 は Road Sport の車の並び（`ROAD_GRID`）と台数を変えるので、Road の走りの数字がすべて変わる。ADD4 の前に Road の基準を取ると、ADD4 のあとで取り直しになる。コードは ADD4 が crates/sim-session と assets、この作業が crates/sim-driver・crates/sim-core・crates/sim-session の設定なので、`crates/sim-session/src/lib.rs` で小さくぶつかることがある。
-- ADD4 がまだ動いている間は、この作業の段階 0 と段階 1（測る・調べる・Design Contract。製品のコードは変えない）だけ先に進めてよい。その場合 Road の数字は「ADD4 の前」と書き、ADD4 が master に入ったら Road の基準だけ取り直してから段階 2 に入る。
+- **市販車4台の追加（ADD4）は master に入っている**（2026-12-25、GitHub の master `d13c63e9`）。Road Sport は17車種になり、Road の走りの数字はそれまでと変わった。基準はこの master の上で取る。その後に Road の車の並びがまた変わったら（たとえば Charger の位置）、Road の基準だけ取り直してから判定する。
+- ADD4 のあと、登録済みの失敗テスト `paired_handover_keeps_a_real_shoulder_open` は、激しい接触ではなく「600 m 地点で幅 1.5 m の帯に 20 台（上限 19 台）」で失敗するようになった（TODO.md）。これはこの作業が直す「一列」そのものなので、段階 2 の確かめに使う。
 - **車の音（SOUND、draft PR #85）** は UE の RaceAudio だけを変え、crates/ には触らないので、ファイルはぶつからない。ただし音の作業は「digest 7件が変わらない」ことを合格条件にし、車ごとの録音を同じ seed で比べている。この作業の新しい走りを **製品の設定で有効にして master に入れるのは、音の作業が終わってから**にする（スイッチを切ったまま master に入れるのは構わない。digest は変わらない）。
 - 時間を測る作業（CPU、フレーム時間）は、同じ PC で UE のビルドや別のレースが動いていないときに行う（同じ PC で別のアプリが動くと測定は無効、HANDOFF.md）。
 - コースの見た目（COURSE-VFX、PR #86）、実況（COMMENTARY-2）、会場（VENUE-2）は描画と音だけなので、ぶつからない。ただし実況・会場の計測は走りの上で行っているので、新しい走りを有効にしたあとは、そちらの基準（話す量、映りの一致など）が変わることがある。
@@ -33,6 +41,13 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）のレース中の走り
 - 要らない減速・ブレーキが出る。
 - スタート直後は混戦になるはずなのに、仲良く一列になる。ほぼ全員が同じ走行ラインに戻ろうとする力が強い。
 - 後ろの車の方が速いのに、横にかわして抜く動きが出ない。
+
+あわせて、当たり判定を実寸にしたあと（2026-12-25、KJ の決定で箱は変えない）に出た、次の2つの走行側の課題も直します（TODO.md「走行ロジックの改善」、docs/car-references/gt3/measurements/STAGE2-COLLISION.md の6節）。
+
+- GT3 の1周平均が 0.6% 遅い（40レースで 89.14 → 89.69 秒、基準 0.3%）。2〜5周目に1台のもたつきで後ろの5台以上がまとめて3秒を超えて失う出来事が、30レースで 12回 → 19回に増えた。動けない車も 0 → 2台（seed 856）。上の「順番待ち」と同じ形です。
+- Formula が狭い路肩で鼻先を壁に当てて止まると、抜け出せない（`crates/sim-session/tests/formula_runoff.rs` の `formula_narrow_outward_wall_can_recover_when_clear`、開始位置を ±20 cm 動かした25通りで 25回 → 0回成功）。`crates/sim-driver/src/rejoin.rs` が車体の中央を重心とみなして後退の可否（`margin`、`shoulder`）を決めるのに、箱の中心は今、重心より 36.6 cm 前にあるため。
+
+同じ比較で、一般車（Road Sport）もリタイア 3 → 6台、動けない車 2 → 4台に増えています（接触 → スピン → 砂利で埋まる流れ）。これも測って報告してください。
 
 目標は CLAUDE.md の1節のとおり「実際のモータースポーツ中継に見え、よく見ると各 AI が本当にレースをしている」ことです。速い車は横に出て並びかけ、遅い車は守り、スタートでは何台も並んで1コーナーへ向かう。ただし、ぶつけ合いのピンボールにはしない。
 
@@ -54,6 +69,8 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）のレース中の走り
 11. 古いコード: 置き換えた古い判断（グリッドの固定距離の合流、StartYield、攻めの入口の条件など）は、スイッチが切れたときのために残す。消すのは KJ が新しい走りを製品で採用し、さらに消すことを言ったときだけ。
 12. 止まり方: 各段階の終わりで止まって報告する。KJ が「止まらずに最後まで」と言ったら、段階 5 の終わりまで続け、段階 5 の終わりでだけ止まる（それでも製品の設定でスイッチを入れるのは KJ の OK のあと）。
 13. ブルーフラッグ、ピット、黄旗、停止車・事故車をよける動き、チェッカー後の動きの決まりは変えない。新しい判断はそれらより優先度が低い（安全の制限は必ず残る）。
+14. Formula の壁からの復帰（段階 1b）: 新しい走りのスイッチの後ろには置かず、今の走りの不具合の修正として直す（`rejoin.rs` が車体の位置を spec の `collision` の箱の中心から見るようにする）。そのため、復帰の動きが起きるレースだけ digest が変わってよい。変わったレースは、最初に違う tick が復帰の場面であることを確かめて記録する。スイッチの後ろに入れたいときはこの行を書き換える。
+15. GT3 の遅れ: 当たり判定の箱を縮めたりずらしたりして速さを戻さない（KJ の決定 2026-12-25）。走りの判断で、当たり判定を実寸にする前（`4f60216c`）の 1周平均 89.14 秒の 0.3% 以内（89.41 秒以下）に戻すことを目標にする。
 
 ## 最初にすること（準備は自分で行う。KJ はこのプロンプトを貼るだけ）
 1. 今開いているフォルダが Racing の作業ツリーか確かめる（`git remote -v` に github.com/oh12kj-dot/Racing があること）。違えば KJPC の中で Racing の作業ツリーを探して、そこで作業する。見つからなければ止まって、どのフォルダか KJ に聞く。
@@ -61,7 +78,7 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）のレース中の走り
 3. `py -I tools/clean_workspaces.py check` を実行し、FAIL があれば CLAUDE.md の規則どおり容量を是正してから進める。
 4. `git fetch origin` のあと、`git checkout -b driving-v2-<今日の日付 YYYYMMDD> origin/master` で作業用のブランチを作る（同じ名前があれば末尾に -2 などを付ける）。続けて `git fetch origin driving-prompt-2026-12-25` と `git checkout origin/driving-prompt-2026-12-25 -- docs/driving/` で、このプロンプトを作業ブランチに取り込み、最初のコミットにする。master へのマージ、master への push、配布版（dist/）やデスクトップのショートカットの変更はしない。作業ブランチを origin へ push するのは、KJ が言ったときだけ。
 5. ほかのブランチ・作業ツリーで crates/sim-driver/、crates/sim-core/src/world.rs、crates/sim-session/src/lib.rs を変えていて、まだ master に入っていないものを探す（`git branch --no-merged origin/master`、`git worktree list`、各作業ツリーの `git status`）。特に 2026-12-25 の走行の調査（docs/race-driving-cause-ledger.md の「Opening traffic」の節の基点 `8e10f5e0` から先の試作）と、ADD4（`road-add4-*`）。取り込まずに、名前と変えているファイルを docs/driving/baseline.md に書き、報告で KJ に伝える。build/shared-driving-1225/ などに残っている計測の記録（JSON・CSV）は、読んで使ってよい（場面の再現と、前に否定された案を繰り返さないため）。
-6. ADD4 が origin/master に入っているか確かめ、baseline.md に書く（入っていなければ「ほかのプロンプトとの順番」のとおり、Road の数字は「ADD4 の前」と書く）。
+6. 市販車4台の追加（ADD4、GitHub の master `d13c63e9` に入っている）と GT3 の当たり判定の第2段（`7d3c4039`）が作業ブランチに入っていることを確かめ、baseline.md に書く。Road Sport は17車種。KJPC のローカルの master が GitHub の master より新しければ（push していない反映がある）、`git log origin/master..master` を baseline.md に書き、作業ブランチはローカルの master から作り直す（KJPC で配布版を作っているのはローカルの master のため）。どちらを使ったかを書く。
 7. ビルド、テスト、レースの計測、集計、アプリのビルドと映像の書き出しは自分で行う。KJ に頼むのは、止まると書いたところと、映像を見る確認だけ。
 
 ## 最初に読むもの
@@ -79,7 +96,8 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）のレース中の走り
    - そのほか横を決めるもの: `yielding.rs`（ブルーフラッグの譲り）、`rejoin.rs`、`pit.rs`、`decision.rs`（回避 `AvoidanceRequest`、危険の判断）、`traffic_gate.rs`（Gate T）、`wet_room.rs`。
    - DriverModel: `model.rs`（`aggression`、`overtaking_skill`、`risk_tolerance`、`defending_skill` など。今どこで使われているかを grep で確かめる。`defending_skill` はどこからも使われていない）。
 5. 世界の側: crates/sim-core/src/world.rs（`set_attack_ownership`、`set_follow_gap_fix`、`set_optimal_lines_enabled` などのスイッチの作り方）、crates/sim-core/src/racing_line.rs と baked のライン、crates/sim-session/src/lib.rs の `Pb2Config`（`pb2_current`、`app`、`app_gt3`、`app_road`、`app_road_laps`、`with_desktop_pits`）。アプリは `Pb2Config::app*` の設定で走る。
-6. 測る道具: crates/sim-session/examples/drive_review.rs（同じ設定での走りの比較。1行のまとめ `m=... passes= slow= fastslow= hit= hitTicks= hard= peak= score= ...` と、CSV に車ごとの s、t、v、ペダル、`restriction`・`thSource`・`brSource`（ペダルを決めた原因）、`lead`、`attack` など）、diag_lap1_contacts.rs、straight_diag.rs、passes.rs、battle_diag.rs、tools/overtaking_*.py、tools/race_digest_wasm.mjs。drive_review の説明の文書 docs/driving-review.md はリポジトリに無いので、使い方はソースから読む。
+6. 当たり判定のあとの課題: TODO.md の「既知の失敗テスト」と「走行ロジックの改善」、docs/car-references/gt3/measurements/STAGE2-COLLISION.md（特に6節）、crates/sim-session/tests/formula_runoff.rs、crates/sim-session/tests/launch_shoulder.rs（600 m の「single file」の判定）、crates/sim-driver/src/rejoin.rs、assets/vehicles/*.spec.json の `collision`。
+7. 測る道具: crates/sim-session/examples/collision_eval.rs（当たり判定の比較に使った道具。`collision_eval <gt3|road|formula> <最初の seed> <本数>` で1レース1行の CSV）、crates/sim-session/examples/drive_review.rs（同じ設定での走りの比較。1行のまとめ `m=... passes= slow= fastslow= hit= hitTicks= hard= peak= score= ...` と、CSV に車ごとの s、t、v、ペダル、`restriction`・`thSource`・`brSource`（ペダルを決めた原因）、`lead`、`attack` など）、diag_lap1_contacts.rs、straight_diag.rs、passes.rs、battle_diag.rs、tools/overtaking_*.py、tools/race_digest_wasm.mjs。drive_review の説明の文書 docs/driving-review.md はリポジトリに無いので、使い方はソースから読む。
 
 ## 作業の前に決めること（Design Contract）
 - 段階 1 の終わりに、Design Contract を docs/driving/DESIGN-CONTRACT.md に書く。中身: 段階 1 の原因の表から何を直すか、新しい判断の形（下の「刷新の方向」を出発点に、段階 1 の証拠で決める）、スイッチの名前と範囲、変えないもの（下の「変えないもの」）、合格の基準（下の「合格の基準」をそのまま使い、段階ごとに当てはめる）、確かめ方、段階ごとの止まるところ。
@@ -97,7 +115,7 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）のレース中の走り
 
 ## 変えないもの
 - CLAUDE.md 5節の CRITICAL の不変条件と6節の座標系。ADR-0009（ドライバーは自分の見え方だけを使う。分析用の全車の記録をドライバーに渡さない）。
-- crates/sim-vehicle/**（物理、タイヤ、エンジン）と assets/vehicles/*.spec.json、コース、ライン（baked の基準ライン、ダイブの限界）。直すのは走りの判断で、車の速さではない。ラインのばらつき（「KJ が決めること」の7）は、基準ラインからのずれとしてドライバー側で持ち、baked のラインは変えない。
+- crates/sim-vehicle/**（物理、タイヤ、エンジン、当たり判定）と assets/vehicles/*.spec.json（`collision` の箱を含む。KJ の決定 2026-12-25）、コース、ライン（baked の基準ライン、ダイブの限界）。直すのは走りの判断で、車の速さではない。ラインのばらつき（「KJ が決めること」の7）は、基準ラインからのずれとしてドライバー側で持ち、baked のラインは変えない。
 - スイッチが切れているときの走り（digest 7件が全部一致）と、他の車がいないときの1台の走り（ビット単位で一致）。
 - ブルーフラッグ、ピット、旗、事故・停止車の回避、チェッカー後の動き。
 - ネイティブ ABI（sim_ffi.h、SimRaceSetup の形）。新しいスイッチをアプリから試すときは、ABI を変えずに、プリセットの中で入れた候補のパッケージを作る（下の段階 5）。
@@ -112,7 +130,7 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）のレース中の走り
 
 ## 段階 0（何も変える前に測る。KJ の確認を待たずにしてよい）
 結果は target/driving/baseline/ に置き、要点を docs/driving/baseline.md に書く。
-1. `cargo test --release` を流し、失敗したテスト名と、それが TODO.md に登録済みの既知の失敗（`paired_handover_keeps_a_real_shoulder_open`）かどうかを記録する。
+1. `cargo test --release` を流し、失敗したテスト名と、それが TODO.md に登録済みの既知の失敗（`paired_handover_keeps_a_real_shoulder_open` と `formula_narrow_outward_wall_can_recover_when_clear`）かどうかを記録する。paired_handover は、どちらの失敗の内容（激しい接触か、600 m の一列か）かも書く。CI の `cargo fmt --check` が crates/sim-session/src/lib.rs で赤なら、それも書く（この作業で直してよい。直すならコミットを分け、書式だけの変更であることを確かめる）。
 2. 製品プリセットの digest を取る。下のプログラムを crates/sim-session/examples/audit_digest.rs として置き（コミットしない。最後に消す）、`cargo run --release -p sim-session --example audit_digest -- <case> <ticks>` を case と ticks の組 legacy 9000、app5 30000、gt3_5 30000、gt3_5_rain 30000、gt3_8 48000、road 30000、road_rain 30000 で実行して記録する。gt3_5 は2回流して同じ値になることも確かめる。
    ---- audit_digest.rs ここから ----
    use sim_session::{Pb2Config, RaceSession, StrategyArm};
@@ -162,6 +180,7 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）のレース中の走り
    - 8周（ピットあり）: F8・G8・R8、seed 42、66231、20261219（9レース）。
    - 1レース全部（全車ゴールまで）。CSV は 10 Hz。レースは並べて走らせてよい（PC のコア数に合わせる）。置き場所は target/driving/baseline/<mode>/<seed>/。
    - 実際のレースと比べる目安（報告だけ）: docs/overtaking-v3-mechanism.md と HANDOFF.md の「実データとの区間比較」（接近区間の順位逆転は今 12.0%、VIR の資料 4.9%）を同じ方法で取る。
+   - 当たり判定の比較と同じ測り方: `collision_eval gt3 836 40`、`collision_eval road 836 40`、`collision_eval formula 836 10`（seed の範囲は STAGE2-COLLISION.md の6節に合わせる。違えばそちらに合わせて書く）。1周平均、「2〜5周目に5台以上がまとめて3秒を超えて失う出来事」の回数と失った合計、動けない車、リタイア、接触、追い越しを表にする。STAGE2-COLLISION.md の数字と合うか確かめる（合わなければ理由を調べて書く）。GT3 の「まとめて失う出来事」は1件ずつ、先頭でもたついた車と、そのときペダルを決めた原因（段階 1 の分類）を出す。
 5. ばらつきの大きさ（プラセボ）: 走りの判断に意味のない小さな揺らし（たとえば1台の最初の判断を 1 tick 遅らせる。製品には入れない試験用の変更）を入れた腕を、同じ 48 レースで走らせ、M1〜M5 と安全の数字がどれだけ動くかを測る。このレースは小さな違いで大きく変わるので、改善と呼べるのは、この揺らしの幅を超えて動いたときだけ（台帳の「プラセボでも総抜きは 126→117 と動く」）。
 6. 1台だけの走り: 各クラス・晴れと雨で、他の車がいない1台の5周の記録（全 tick の状態のハッシュ）を取る。新しい走りでもビット単位で一致させる基準にする。
 7. 性能: sim の 24台のレースの CPU 時間（1 tick あたり、同じ順番を ABBA で入れ替えて3回ずつの中央値。台帳の測り方に合わせる）。
@@ -176,9 +195,16 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）のレース中の走り
 4. Contract を独立した点検に出し、APPROVED（または WITH NOTES）を得る。
 5. **ここで止まって KJ に報告する**（下の「報告に書くこと」）。実装は KJ が続けるよう言ってから。
 
+## 段階 1b（Formula の壁からの復帰。KJ が段階 1 の報告のあと続けるよう言ってから）
+1. `cargo test --release -p sim-session --test formula_runoff` で失敗を再現し、25通りのうち何通りで後退が始まらないか・1回で止まるかを分ける。
+2. `rejoin.rs` で、車体の位置を重心ではなく spec の `collision` の箱（中心のずれと大きさ）から見るように直す。車が知ってよいのは自分の車体の寸法だけで、他の車の箱は今までどおり見え方から。修正は「KJ が決めること」の14のとおり、スイッチの後ろには置かない。修正前に、どの式（`margin`、`shoulder`、後退の判定）を変えるかを notes.md に書く。
+3. 確かめ: formula_runoff の全テストが合格（25通り中、当たり判定を変える前と同じ25回の成功が目標。下回ったら止まって報告）。GT3・一般車・Formula の箱でも同じ形の場面（鼻先・尻を壁に当てて止まる）を単体テストで足し、符号を逆にすると不合格になることを確かめる。digest 7件のうち変わったものは、最初に違う tick が復帰の場面であることを確かめる。`collision_eval` の3クラスで、動けない車とリタイアが減るか、増えないか。
+4. 独立した点検を受け、止まって報告する。
+
 ## 段階 2〜4（実装。どれもスイッチの後ろ）
 - 段階 2 スタートと1周目: グリッドからの合流（固定距離の合流、StartYield、ラインへ寄せる力）を、Contract の新しい判断に置き換える。ラインのばらつき（「KJ が決めること」の7）もここで入れる。主に見る数字: M1（1周目）、M4、M3 のうち1周目、安全。
-- 段階 3 追従と横に出る判断: ブレーキの前に横を比べる、速度の上限は自分が実際に走る経路の上の車だけで決める、選んだ経路の持ち主と約束。主に見る数字: M2、M3、M1（2周目以降）、安全。
+- 段階 3 追従と横に出る判断: ブレーキの前に横を比べる、速度の上限は自分が実際に走る経路の上の車だけで決める、選んだ経路の持ち主と約束。主に見る数字: M2、M3、M1（2周目以降）、安全、GT3 の1周平均と「まとめて失う出来事」（`collision_eval gt3` の40レース）。
+- 段階 2 では、`paired_handover_keeps_a_real_shoulder_open` の場面（seed 40493・road supra・app_road）をスイッチありで走らせ、600 m の帯が 19 台以下になるか、tick 1245 の接触の形が出ないかも見る。製品のプリセットはスイッチを切ったままなので、テスト自体はこの時点では変わらない（スイッチを製品で入れたときに合格することを段階 5 で確かめる）。
 - 段階 4 抜く・守る・性格: 攻めの入口、並んでからの判断、取れないと分かったときの戻り方、守り（1回の進路変更、room、defending_skill）、性格の値。主に見る数字: M5、M2 の「速いのに抜きにいかない」、安全。
 - 各段階で、変えたら段階 0 と同じ 48 レース（5周）と、変えた部分に関わる台帳の固定の場面を走らせ、スイッチなし（基準）・プラセボ・スイッチありを並べて判定する。8周の9レースは段階 3 と段階 5 で走らせる。
 - 単体テスト: 新しい判断の部品ごとに、crates/sim-driver の今のテストの書き方（運動学のプラントや手組みの状態）でテストを足す。sim-core の閉ループのテスト（tests/）にも、台帳の固定の場面を再現するテストを足す（スイッチありで、前に止まっていた場面で横に出られる・要らないブレーキがない・接触しない）。
@@ -195,6 +221,10 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）のレース中の走り
 | M4 スタートの混戦（60秒の横並びの台組・秒、1周目の順位の入れ替わり） | どちらも 50% 以上増える |
 | M5 持続した抜き | 増える。ただし基準の 2.5 倍を超えたら「ピンボール」として報告し、KJ に聞く。ヘアピン以外の場所の割合が増える |
 | 安全 | 接触の score は基準の 1.2 倍以内、100 kN 超の接触は基準以下、スピン・リタイア・コース外・違法なピット・止まった車の連鎖は基準以下（「KJ が決めること」の2） |
+| GT3 の遅れ（`collision_eval gt3`、40レース） | 1周平均が 89.41 秒以下（当たり判定を変える前の 89.14 秒の 0.3% 以内）。「2〜5周目に5台以上がまとめて3秒を超えて失う出来事」が30レースで 12回以下。動けない車 0台 |
+| Formula の復帰（段階 1b） | `formula_narrow_outward_wall_can_recover_when_clear` が合格。formula_runoff の全テストが合格 |
+| 一般車のリタイアと動けない車（`collision_eval road`、40レース） | リタイア 3台以下、動けない車 2台以下（当たり判定を変える前の数）。届かなければ原因の内訳を報告し、KJ に聞く |
+| 一列のテスト | 製品でスイッチを入れた版で `paired_handover_keeps_a_real_shoulder_open` が合格（600 m の帯 19 台以下、激しい接触なし） |
 | 完走 | 全レースで全車が完走（基準でリタイアのある seed はその台数以下）、8周は全車が規定のピットを済ませる |
 | 変えないもの | スイッチなしの digest 7件が一致、1台だけの走りがビット単位で一致、同じ seed を2回走らせて一致、WASM とネイティブの digest が一致（tools/race_digest_wasm.mjs）、cargo test に新しい失敗がない |
 | 性能 | sim の CPU 時間が 1 tick あたり基準の 1.15 倍以内（超えたら報告して KJ に聞く） |
@@ -218,6 +248,7 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）のレース中の走り
 ## 報告に書くこと（止まるたびに。日本語で、最初の文に結論）
 - 今どの段階か、合格したか（表の行ごとに、基準・スイッチあり・プラセボの幅）。不合格の行と、緩めた基準はないこと。
 - 症状ごとに何が変わったか（一列、順番待ち、要らないブレーキ、スタートの混戦、かわして抜く）を、数字と映像のファイル名で。
+- 当たり判定のあとの課題（GT3 の1周平均と「まとめて失う出来事」、Formula の復帰、一般車のリタイアと動けない車）が今どうか。TODO.md の「走行ロジックの改善」と「既知の失敗テスト」の行を、結果に合わせて更新したか。
 - 段階 1 では: 原因の表の上位と、それに対する Design Contract の要点、独立した点検の結論、前に否定された案と何が違うか。
 - 安全（接触、スピン、完走、ピット）と、性能。
 - digest がスイッチなしで一致したか。cargo test の結果（失敗したテスト名と既知かどうか）。
