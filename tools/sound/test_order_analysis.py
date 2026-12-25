@@ -4,7 +4,7 @@ import unittest
 
 import numpy as np
 
-from order_analysis import candidate_reference_rpm, centroid_hz, crank_cycles, order_spectrum
+from order_analysis import analyze_capture, candidate_reference_rpm, centroid_hz, crank_cycles, order_spectrum
 
 
 class OrderAnalysisTest(unittest.TestCase):
@@ -27,6 +27,20 @@ class OrderAnalysisTest(unittest.TestCase):
         candidate, margin = candidate_reference_rpm(signal[:, None], rate, 8, 900, 7500)
         self.assertAlmostEqual(candidate, rpm, delta=rpm * 0.01)
         self.assertGreater(margin, 2)
+
+    def test_pitch_compensates_moving_rpm_and_doppler(self):
+        rate = 48000
+        times = np.arange(rate // 2) / rate
+        rpm = 3600 + times * 5000
+        doppler = 1.13 - times * 0.4
+        phase = 2 * np.pi * crank_cycles(rpm * doppler, rate)
+        signal = np.sin(4 * phase * 1.006)[:, None]
+        taps = np.column_stack((times, rpm, doppler, np.tile((1, 3, 0, 35), (len(times), 1)), rpm))
+        rows = list(analyze_capture(signal, rate, taps[::480], 8))
+        self.assertGreater(len(rows), 0)
+        for row in rows:
+            self.assertAlmostEqual(row[10], 0.6, delta=0.10)
+            self.assertAlmostEqual(row[11], 0.6, delta=0.10)
 
     def test_centroid_excludes_frequencies_above_comparison_band(self):
         rate = 48000

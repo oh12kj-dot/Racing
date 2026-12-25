@@ -22,7 +22,7 @@ def read_taps(path, car):
     with path.open(encoding="utf-8-sig") as source:
         lines = (line.split()[1:] for line in source if line.startswith("engine_tap "))
         rows = [dict(field.split("=", 1) for field in fields) for fields in lines]
-    keys = ("audio_s", "rpm", "dop", "load", "gear", "cabin", "range")
+    keys = ("audio_s", "rpm", "dop", "load", "gear", "cabin", "range", "recorded_rpm")
     selected = np.asarray([[float(row[key]) for key in keys] for row in rows if int(row["car"]) == car])
     if len(selected) < 2 or np.any(np.diff(selected[:, 0]) <= 0):
         raise ValueError(f"missing or nonmonotonic engine_tap for car {car}")
@@ -37,11 +37,8 @@ def crank_cycles(rpm, rate):
     return np.r_[0, np.cumsum(increments)]
 
 
-def order_spectrum(audio, rpm, rate, cylinders, turns=8):
-    """Resample to crank angle and compare .5 orders to the firing order."""
+def angular_spectrum(audio, rpm, rate, turns):
     angular_samples = 128
-    if turns < 2 or turns % 2 or cylinders < 1 or cylinders * 1.5 >= angular_samples / 2:
-        raise ValueError("unsupported cylinder count or analysis window")
     cycles = crank_cycles(rpm, rate)
     if len(audio) != len(cycles) or cycles[-1] < turns:
         raise ValueError("the window must contain enough samples for the requested crank turns")
@@ -49,7 +46,10 @@ def order_spectrum(audio, rpm, rate, cylinders, turns=8):
     angles = first_angle + np.arange(turns * angular_samples) / angular_samples
     resampled = np.column_stack([np.interp(angles, cycles, channel) for channel in audio.T])
     transform = np.fft.rfft(resampled * np.hanning(len(angles))[:, None], axis=0)
-    power = np.mean(np.abs(transform) ** 2, axis=1)
+    return np.mean(np.abs(transform) ** 2, axis=1)
+
+
+def order_metrics(power, cylinders, turns):
     orders = np.arange(1, 3 * cylinders + 1) / 2
     firing_index = cylinders - 1
     selected = power[np.rint(orders * turns).astype(int)]
@@ -60,6 +60,13 @@ def order_spectrum(audio, rpm, rate, cylinders, turns=8):
     dbr = 10 * np.log10(np.maximum(ratio, 1e-12))
     low_ratio_db = 10 * np.log10(max(float(np.sum(ratio[:firing_index])), 1e-12))
     return orders, dbr, low_ratio_db
+
+
+def order_spectrum(audio, rpm, rate, cylinders, turns=8):
+    """Resample to crank angle and compare .5 orders to the firing order."""
+    if turns < 2 or turns % 2 or not 1 <= cylinders <= 42:
+        raise ValueError("unsupported cylinder count or analysis window")
+    return order_metrics(angular_spectrum(audio, rpm, rate, turns), cylinders, turns)
 
 
 def time_spectrum(audio, rate):
@@ -135,17 +142,24 @@ def analyze_capture(audio, rate, taps, cylinders, window_s=0.25, hop_s=0.05):
             continue
         sample_audio = audio[start:start + window]
         try:
-            _, orders, irregularity = order_spectrum(sample_audio, sample_rpm * dop, rate, cylinders)
+            turns = 8
+            spectrum = angular_spectrum(sample_audio, sample_rpm * dop, rate, turns)
+            _, orders, irregularity = order_metrics(spectrum, cylinders, turns)
         except ValueError:
             continue
         middle = len(times) // 2
-        expected = sample_rpm[middle] * cylinders / 120
-        frequencies, magnitudes = time_spectrum(sample_audio, rate)
-        observed = peak_near(frequencies, magnitudes, expected * dop[middle]) / dop[middle]
+        firing_order = cylinders / 2
+        order_axis = np.arange(len(spectrum)) / turns
+        measured = peak_near(order_axis, np.sqrt(spectrum), firing_order,
+                             tolerance=max(0.08, 1 / (turns * firing_order)))
+        observed = measured * sample_rpm[middle] / 60
         nearest = before + np.argmin(np.abs(timeline[before:after + 1] - times[middle]))
-        _, _, _, load, gear, cabin, distance = taps[nearest]
-        yield (times[middle], sample_rpm[middle], load, gear, cabin, distance,
-               centroid_hz(sample_audio, rate), irregularity, observed, 100 * (observed / expected - 1), *orders)
+        _, _, _, load, gear, cabin, distance, _ = taps[nearest]
+        recorded = np.interp(times[middle], timeline, taps[:, 7])
+        recorded_error = 100 * (observed / (recorded * cylinders / 120) - 1) if recorded > 0 else np.nan
+        yield (times[middle], sample_rpm[middle], recorded, load, gear, cabin, distance,
+               centroid_hz(sample_audio, rate), irregularity, observed,
+               100 * (measured / firing_order - 1), recorded_error, *orders)
 
 
 def main():
@@ -160,14 +174,14 @@ def main():
     args = parser.parse_args()
     if (args.trace is None) != (args.car is None):
         parser.error("--trace and --car must be supplied together")
-    if args.cylinders < 1 or not 0 < args.rpm_min < args.rpm_max:
-        parser.error("cylinders and RPM limits must be positive and the limits increasing")
+    if not 1 <= args.cylinders <= 42 or not 0 < args.rpm_min < args.rpm_max:
+        parser.error("cylinders must be 1–42 and RPM limits must be positive and increasing")
     audio, rate = read_pcm(args.wav)
     with args.output.open("w", encoding="utf-8", newline="") as destination:
         writer = csv.writer(destination)
         if args.trace:
-            writer.writerow(["audio_s", "rpm", "load", "gear", "cabin", "range_m", "centroid_hz",
-                             "below_firing_db", "pitch_hz", "pitch_error_pct",
+            writer.writerow(["audio_s", "rpm", "recorded_rpm", "load", "gear", "cabin", "range_m", "centroid_hz",
+                             "below_firing_db", "pitch_hz", "pitch_error_pct", "recorded_pitch_error_pct",
                              *(f"order_{i / 2:g}_db" for i in range(1, 3 * args.cylinders + 1))])
             writer.writerows(analyze_capture(audio, rate, read_taps(args.trace, args.car), args.cylinders))
         else:
