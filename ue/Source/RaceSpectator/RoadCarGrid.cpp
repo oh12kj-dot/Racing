@@ -10,6 +10,7 @@
 #include "Engine/World.h"
 #include "SimCoords.h"
 #include "DriverPlayback.h"
+#include "CourseLook.h"
 #include "SpectatorBodyMesh.h"
 
 // Original road coupes. All dimensions are centimetres about
@@ -3251,6 +3252,27 @@ namespace RoadArt
             (Family==RoadFamily::M2 || Family==RoadFamily::Mustang) ? 108. : 102.;
         return {-42.,Rhd?37.:-37.,ZPos};
     }
+    // Thighs, calves and shoes for the cabins that were built without them. Same sections as the R8's
+    // driver, shifted between the seat and each car's own pedals so that they pass under its wheel.
+    void DriverLegs(FMesh& M,int32 Family)
+    {
+        const FVector Head=HeadMount(Family);
+        const double Toe=Family==RoadFamily::Zr1?49.:Family==RoadFamily::Camaro?40.:Family==RoadFamily::Charger?66.:69.;
+        const double Lift=IsGm(Family)?0.:4.2;
+        const auto At=[&](double Q){return FMath::Lerp(Head.X-11.,Toe,(Q+43.)/116.66);};
+        for(double Sign:{-1.,1.})
+        {
+            const double Pelvis=Head.Y+Sign*8.25,Knee=Head.Y+Sign*10.74,Shoe=Head.Y+(Sign<0.?-8.:9.1);
+            M.Loft({{At(-43.),6.9,34.,60.,Pelvis},{At(-30.),9.25,33.,51.,Pelvis},
+                {At(-5.),7.4,36.8,52.5,Knee},{At(11.9),6.33,39.5,52.,Knee},
+                {At(19.4),5.78,38.9,50.5,Knee},{At(23.1),5.47,37.3,47.8,Knee},
+                {At(49.),4.8,24.1+Lift,34.4+Lift,FMath::Lerp(Knee,Shoe,.68)},
+                {At(57.),4.25,22.3+Lift,30.5+Lift,Shoe}},Fabric,.81,14);
+            M.Loft({{At(53.),3.41,21.+Lift,30.+Lift,Shoe},{At(56.8),4.32,20.2+Lift,31.5+Lift,Shoe},
+                {At(65.7),4.66,21.+Lift,32.65+Lift,Shoe},{At(72.1),4.48,26.2+Lift,35.35+Lift,Shoe},
+                {At(73.66),3.41,29.+Lift,34.1+Lift,Shoe}},Hide,.76,16);
+        }
+    }
     FMesh SelectorMesh(int32 Family)
     {
         FMesh M;
@@ -3293,9 +3315,10 @@ namespace RoadArt
     }
 }
 
-bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
+bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRain)
 {
     using namespace RoadArt;
+    BodyBuck::bWorkingWipers=bRain && CourseLook::WetGlass();
     auto* Surface=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_GT3CabinStable.M_GT3CabinStable"));
     auto* Glazing=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_RoadLaminatedGlass.M_RoadLaminatedGlass"));
     auto* PaintMaster=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_RoadAutoCoat.M_RoadAutoCoat"));
@@ -3341,6 +3364,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         if(CabinStart==INDEX_NONE) return false;
         const FSculptBody* Form=Sculpted(Id);
         RaceDriver::RoadSuit(Body.M,HeadMount(Id),RoadFamily::IsRightHandDrive(Id),IsHero(Id)||IsGm(Id)||IsEuro(Id)||IsAdd4(Id));
+        if(IsGm(Id)||IsEuro(Id)||IsAdd4(Id)) DriverLegs(Body.M,Id);
         FMesh Controls=FamilySteering(Id);
         FinishCabin(Controls,0);
         static_assert(UE_ARRAY_COUNT(BodyBuck::Departure)==RoadFamily::Zr1);
@@ -3592,7 +3616,8 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             auto* WindowFilm=UMaterialInstanceDynamic::Create(Glazing,Owner);
             if(!WindowFilm) return false;
             WindowFilm->SetScalarParameterValue(TEXT("SideGlassOpacity"),Id==1||Id==3?.486f:.461f);
-            Body.Glass.Install(Owner,WindowFilm)->SetCastShadow(false);
+            Car.Glass=Body.Glass.Install(Owner,WindowFilm);
+            Car.Glass->SetCastShadow(false);
             UMaterialInterface* LensFinish=FrontCover?FrontCover:Glazing;
             if(IsEuro(Id) || IsAdd4(Id))
             {

@@ -26,6 +26,10 @@ namespace CourseLook
     inline bool GroundTone() { static const bool b=!Off(TEXT("SimAppLegacyGroundTone")); return b; }
     inline bool ClassTyreMarks() { static const bool b=!Off(TEXT("SimAppNoClassTyreMarks")); return b; }
 
+
+    // Rain on windscreens: road cars as well as GT3, and seen from outside as well as from the seat.
+    inline bool WetGlass() { static const bool b=!Off(TEXT("SimAppLegacyWetGlass")); return b; }
+
     // Autumn turf: the measured trackside grass was greener than in the photographs.
     inline FLinearColor Turf(const FLinearColor& C)
     {

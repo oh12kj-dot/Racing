@@ -1864,7 +1864,7 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
         }
         if(RoadFamiliesInField!=((1u<<RoadSportRoster::FamilyCount)-1))
         { Fail(TEXT("Road Sport roster does not match the installed simulation"),3); return; }
-        if (!RoadGrid.Bind(GetWorld(),HudModel->CarColors))
+        if (!RoadGrid.Bind(GetWorld(),HudModel->CarColors,bRaceRain))
         {
             Fail(TEXT("Could not assemble the Road Sport grid"),3);
             return;
@@ -1884,7 +1884,7 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 	YellowFlags.Bind(GetWorld(),Track);
 	ImpactFx.Bind(this,CarActors);
     if (!bFormulaRace && !bRoadRace) GT3Cockpit.Bind(GetWorld(),CarActors,Track);
-    if (bRaceRain) WetVisuals.Bind(this,CarActors,!bFormulaRace);
+    if (bRaceRain) WetVisuals.Bind(this,CarActors,!bFormulaRace && !bRoadRace,bRoadRace?&RoadGrid:nullptr);
     if(Mixed==2 || Mixed==3 || bRoadRace)
     {
         static constexpr const TCHAR* Files[]={TEXT("crest"),TEXT("flare"),TEXT("ridge"),TEXT("mesa"),TEXT("ion")};

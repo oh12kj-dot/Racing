@@ -125,6 +125,45 @@ struct FSculptedShell
         }
     }
 
+    // The sculpted bodies carry their parked wipers in the one-off parts. In a wet race the
+    // working ones are drawn instead: drop every loose part that lies across the windscreen.
+    static void LiftWipers(const FMesh& Glass,const TArray<double> (&P)[3],TArray<int32>& I)
+    {
+        FBox All(Glass.P);
+        TSet<int32> Pane;
+        for(int32 K=0;K+2<Glass.I.Num();K+=3)
+        {
+            const FVector V[3]={Glass.P[Glass.I[K]],Glass.P[Glass.I[K+1]],Glass.P[Glass.I[K+2]]};
+            const FVector N=FVector::CrossProduct(V[1]-V[0],V[2]-V[0]).GetSafeNormal();
+            if(FMath::Abs(N.X)<.24||FMath::Abs(N.Y)>.75||FMath::Max3(V[0].X,V[1].X,V[2].X)<All.GetCenter().X+8.) continue;
+            FVector2D Q[3];
+            for(int A=0;A<3;++A) Q[A]={V[A].X/Cell+NX/2,V[A].Y/Cell+NY};
+            // Parked blades rest at the foot of the screen, partly on the cowl: 12 cm further forward.
+            Raster(Q,[&](int A,int B,double,double,double){for(int F=0;F<=6;++F) Pane.Add((A+F)*1024+B);});
+        }
+        TArray<int32> Root;Root.SetNumUninitialized(P[0].Num());
+        for(int32 K=0;K<Root.Num();++K) Root[K]=K;
+        const auto Find=[&](int32 K){while(Root[K]!=K) K=Root[K]=Root[Root[K]];return K;};
+        for(int32 K=0;K+2<I.Num();K+=3) {Root[Find(I[K+1])]=Find(I[K]);Root[Find(I[K+2])]=Find(I[K]);}
+        TMap<int32,FIntPoint> Over;TMap<int32,FBox> Size;
+        for(int32 K=0;K<Root.Num();++K)
+        {
+            const int32 R=Find(K);
+            FIntPoint& C=Over.FindOrAdd(R,FIntPoint(0,0));++C.Y;
+            C.X+=Pane.Contains(FMath::RoundToInt(P[0][K]/Cell+NX/2)*1024+FMath::RoundToInt(P[1][K]/Cell+NY));
+            Size.FindOrAdd(R,FBox(ForceInit))+=FVector(P[0][K],P[1][K],P[2][K]);
+        }
+        TArray<int32> Kept;Kept.Reserve(I.Num());
+        for(int32 K=0;K+2<I.Num();K+=3)
+        {
+            const int32 R=Find(I[K]);const FIntPoint C=Over[R];
+            if(C.X*5>=C.Y&&Size[R].GetSize().Size()>5.&&Size[R].GetSize().Size()<115.) continue;
+            Kept.Append({I[K],I[K+1],I[K+2]});
+        }
+        UE_LOG(LogTemp,Display,TEXT("SIMAPP course_vfx parked_wipers removed=%d of %d"),(I.Num()-Kept.Num())/3,I.Num()/3);
+        I=MoveTemp(Kept);
+    }
+
     bool Unpack(const FSculptBody& S,FColor Paint,FMesh& M,FMesh& Glass,FMesh& Stop,FOpticalHardware& Optics,FColor Accent=Amber)
     {
         TArray<uint8> Raw;Raw.SetNumUninitialized(S.RawBytes);
@@ -165,6 +204,7 @@ struct FSculptedShell
                 Sum+=int32(Zig>>1)^-int32(Zig&1);I[K]=Sum;
             }
             At0+=4*NI;
+            if(Pass&&(F==1||F==9)&&BodyBuck::bWorkingWipers) LiftWipers(Glass,P,I);
             FMesh& Out=*Finish[F].To;
             for(double Hand:{1.,-1.})
             {
@@ -181,7 +221,7 @@ struct FSculptedShell
                     Nm.Y*=Hand;
                     Out.Vertex({P[0][K],Hand*P[1][K],P[2][K]},Nm.GetSafeNormal(),Finish[F].C);
                 }
-                for(int32 K=0;K<NI;K+=3)
+                for(int32 K=0;K<I.Num();K+=3)
                     if(Hand>0.) Out.I.Append({Base+I[K],Base+I[K+2],Base+I[K+1]});
                     else Out.I.Append({Base+I[K],Base+I[K+1],Base+I[K+2]});
                 // The outer skin is paint, glass and the black roof or bonnet.
