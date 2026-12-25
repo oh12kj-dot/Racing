@@ -1,10 +1,12 @@
 > 監査（2026-12-21）で、git（origin/master = `abd3c6a0`）で確かめられる事実だけを〔監査 2026-12-21 注記〕として各行に追記した（元の記述は残す）。下記の配布・統合コミット（`9a3bfd92`・`f4e954eb`・`3c048e1f`・`c12fe7d2`・`7836f9c9`・`aa45073a`・`57a6010a`）と、ブランチ `fix/broadcast-improvements-d3`・`t3/isolate-spectator-render-load`・`claude/cleanup-20261213`・`claude/app1-g0` はすべて GitHub の master に含まれる。**現在のショートカット先と `dist/RaceSpectator/SOURCE_COMMIT.txt` の値は git からは分からないので KJPC で要確認。** 既知の失敗テストは [TODO.md の「既知の失敗」](TODO.md#既知の失敗テスト) に登録。〔KJPC 確認 2026-12-22: ショートカットは `dist\RaceSpectator\RaceSpectator.exe -SimAppVenueWalls`、確認時の配布版は `950e13a1`（その後 2026-12-23 に別セッションが `d55f487d` へ反映）。詳細は [KJPC-CHECK.md](docs/audit/2026-12-21/KJPC-CHECK.md)〕
 
-## コースの見た目と効果（2026-12-25、ブランチ `course-vfx-20261225`、第0段まで。KJ の確認待ち）
-- 依頼文は `docs/course-vfx/REBUILD-PROMPT-COURSE-VFX.md`。各段のあとに必ず止まり、KJ の指示で次へ進む。**`design-contract.md` を KJ が認めるまで第1段に進まない。**
-- 第0段はコードを変えていない。基準 `00-baseline.md`、差の一覧 `01-gaps.md`、KJ に見てもらう動画 `video-watch-list.md`、記録と落とし穴 `notes.md`、道具 `tools/diagnostics/course_vfx/`。画像と写真は `target/course-vfx/`（Git 管理外）。
-- 分かったこと: 画面全体が赤茶に寄る主な原因は直射日光の色。S2（一般車）の GPU 平均は 13.34 ms で、上限 14.0 ms まで 0.66 ms。
-- 第3・5段は、車の音（`sound-real-20261225`）が master に入っていなければ、始める前に KJ に聞く。
+## コースの見た目と効果（2026-12-25、ブランチ `course-vfx-20261225`、第1段まで。KJ の確認待ち）
+- 依頼文は `docs/course-vfx/REBUILD-PROMPT-COURSE-VFX.md`。Design Contract は KJ 承認済み。各段のあとに必ず止まり、KJ の指示で次へ進む。master へのマージと push は KJ が言うまでしない。
+- 第1段（太陽・空・色調、路面、縁石、芝・砂利、一般車とフォーミュラのタイヤの跡）は実装済み。値・合否・速さ・落とし穴は `docs/course-vfx/notes.md`。戻すスイッチは `-SimAppLegacyDayLight`・`-SimAppLegacyRoadFinish`・`-SimAppLegacyGroundTone`・`-SimAppNoClassTyreMarks`。
+- 未達: 空の青み 6/9（7/9 必要）、フォーミュラの跡が画面で見えない、S2 の GPU 平均 14.35 ms（上限 14.0。基準版も 14.23）。扱いは KJ が決める。
+- KJ の指示（2026-12-25）: 検証と手戻りは最低限。速さは段の終わりに基準版と1回ずつ、値の調整は1項目2回まで。
+- **配布版はこのブランチから直接作ったもの（master には入っていない）。** 次に `reflect_to_desktop.ps1` を使うと、このブランチが master に入るまで「配布中の版が master にない」と拒否される。上書きすると第1段が消えるので、先に KJ に確認する。
+- 次: KJ の返事を待って第2段（B2 かすみ・B3 雲・B4 木の色・B5 陽炎）。第3・5段の前に車の音の作業（`sound-real-20261225`）が master に入ったか確かめる。
 
 ## 市販車4台の追加（2026-12-25、ブランチ `road-add4-20261225`、master と配布版へ反映済み、push なし）
 - 4台とも完了: Ferrari 296 GTB（車種番号13）、McLaren 765LT（14）、Lamborghini Revuelto（15）、1970 Dodge Charger R/T（16）。Road Sport は17車種。**push は KJ の指示待ち**。
