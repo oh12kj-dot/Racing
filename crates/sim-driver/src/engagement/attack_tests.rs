@@ -2842,12 +2842,14 @@ fn a_blocked_release_keeps_the_completed_safety_adjustment_but_not_an_inflight_c
                     l_trans: 80.0,
                 }),
             ));
-            let mut r = held_release(&fx, initial, 1);
-            r.m.clear_road_release = true;
-            r.step_mode(&sc, DriverMode::FreeAir);
-            assert_eq!(r.m.target_offset(), Some(expected));
-            assert_eq!(r.m.release, Some((expected, 10, 1)));
-            assert!(r.m.abort_speed_cap().is_some());
+            for calibrated_pace in [false, true] {
+                let mut r = held_release(&fx, initial, 1);
+                r.m.clear_road_release = calibrated_pace;
+                r.step_mode(&sc, DriverMode::FreeAir);
+                assert_eq!(r.m.target_offset(), Some(expected));
+                assert_eq!(r.m.release, Some((expected, 10, 1)));
+                assert!(r.m.abort_speed_cap().is_some());
+            }
         }
     }
 }

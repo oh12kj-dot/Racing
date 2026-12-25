@@ -1,6 +1,9 @@
 #include "PitCrewPlayback.h"
 #include "PitCrewHull.h"
 #include "FormulaGrid.h"
+#include "RoadSportRoster.h"
+#include "RoadPitTimeline.h"
+#include "Misc/Paths.h"
 #include "RaceCrewMotion.h"
 #include "AthleteKinematics.h"
 #include "SimCoords.h"
@@ -112,6 +115,70 @@ namespace
         }
     };
 
+    bool ReadRoadPitDimensions(const FString& Filename,FRoadPitDimensions& Road)
+    {
+        FString Text;
+        TSharedPtr<FJsonObject> Json;
+        if(!FFileHelper::LoadFileToString(Text,*Filename) ||
+            !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text),Json) || !Json) return false;
+        const TSharedPtr<FJsonObject>* Dim=nullptr;
+        const TSharedPtr<FJsonObject>* Tyre=nullptr;
+        const TSharedPtr<FJsonObject>* Mass=nullptr;
+        if(!Json->TryGetObjectField(TEXT("dimensions"),Dim) || !Dim || !Dim->IsValid() ||
+           !Json->TryGetObjectField(TEXT("tyre"),Tyre) || !Tyre || !Tyre->IsValid() ||
+           !Json->TryGetObjectField(TEXT("mass"),Mass) || !Mass || !Mass->IsValid()) return false;
+        const auto Read=[](const FJsonObject& Obj,const TCHAR* Key,double& Value,double Scale=100.)
+        {
+            if(!Obj.TryGetNumberField(Key,Value) || !FMath::IsFinite(Value) || Value<=0.) return false;
+            Value*=Scale;
+            return true;
+        };
+        const auto& D=**Dim;
+        if(!Read(D,TEXT("width"),Road.Width) || !Read(D,TEXT("height"),Road.Height) ||
+           !Read(D,TEXT("wheelbase"),Road.Wheelbase) || !Read(D,TEXT("front_overhang"),Road.FrontOverhang) ||
+           !Read(D,TEXT("rear_overhang"),Road.RearOverhang) ||
+           !Read(D,TEXT("ride_height_front"),Road.Ride[0]) || !Read(D,TEXT("ride_height_rear"),Road.Ride[1]) ||
+           !Read(D,TEXT("track_front"),Road.Track[0]) || !Read(D,TEXT("track_rear"),Road.Track[1]) ||
+           !Read(**Mass,TEXT("distribution_front"),Road.FrontFraction,1.) || Road.FrontFraction>=1.)
+            return false;
+        for(int32 Ax=0;Ax<2;++Ax)
+        {
+            const TSharedPtr<FJsonObject>* End=nullptr;
+            if(!(*Tyre)->TryGetObjectField(Ax==0?TEXT("front"):TEXT("rear"),End) || !End || !End->IsValid() ||
+               !Read(**End,TEXT("radius"),Road.Radius[Ax]) || !Read(**End,TEXT("width"),Road.HalfWidth[Ax],50.) ||
+               !Read(**End,TEXT("rim_diameter_in"),Road.RimRadius[Ax],1.27) ||
+               Road.RimRadius[Ax]>=Road.Radius[Ax]) return false;
+        }
+        return true;
+    }
+
+    void ConfigureRoadWheel(UProceduralMeshComponent* Part,const FRoadPitDimensions& Road,int32 Ax)
+    {
+        // Exact axle outer diameter, sidewall width and rim diameter. The
+        // road spare has five separate wheel-bolt positions, not a centre-lock.
+        const double W=Road.HalfWidth[Ax], R=Road.Radius[Ax], Rim=Road.RimRadius[Ax];
+        FPropShape Rubber, Metal;
+        Rubber.Ring(-W+.5,W-.5,R,Rim+.05,32);
+        Metal.Ring(-W+.48,W-.48,Rim,Rim-2.6,32);
+        Metal.Ring(-W*.67,-W*.48,7.,2.,16);
+        for(int32 I=0;I<5;++I)
+        {
+            const double Angle=I*2.*UE_PI/5.;
+            const FQuat Spin(FVector::ForwardVector,Angle);
+            const int32 First=Metal.V.Num();
+            Metal.Box({W*.53,5.2,-1.25},{W*.62,Rim-1.,1.25});
+            Metal.Box({W*.65,3.15,-1.35},{W*.80,5.15,1.35});
+            for(int32 J=First;J<Metal.V.Num();++J)
+            {
+                Metal.V[J]=Spin.RotateVector(Metal.V[J]);
+                Metal.N[J]=Spin.RotateVector(Metal.N[J]);
+            }
+        }
+        // Keep the material instances already bound to the two mesh sections.
+        Part->CreateMeshSection_LinearColor(0,Rubber.V,Rubber.T,Rubber.N,{}, {}, {},false);
+        Part->CreateMeshSection_LinearColor(1,Metal.V,Metal.T,Metal.N,{}, {}, {},false);
+    }
+
     UProceduralMeshComponent* BuildProp(AActor* Owner,UMaterialInterface* Master,int32 Type)
     {
         auto* P=NewObject<UProceduralMeshComponent>(Owner);
@@ -155,6 +222,41 @@ namespace
                 for(double S:{-1.,1.})
                     Shape.Box({79.49,5.45*S-1.69,-1.07},{82.13,5.45*S+1.69,1.07});
             }
+        }
+        else if(Type==18)
+        {
+            // Permanently placed, low-profile base of a paired portable
+            // hydraulic chassis lift. The tyres roll outside these rails.
+            Shape.Box({-8.,-52.,0.},{8.,52.,2.4});
+            Metal.Box({-6.,-49.,2.4},{6.,49.,3.1});
+        }
+        else if(Type==19)
+        {
+            // Upper beam and two padded sill contact points. Z scales with
+            // the common lifting stroke, not a whole air-jack plunger.
+            Shape.Box({-5.,-50.,10.5},{5.,50.,11.5});
+            for(double Y:{-45.,45.})
+            {
+                Shape.Box({-7.,Y-5.,11.5},{7.,Y+5.,12.});
+                for(double Sign:{-1.,1.})
+                {
+                    const int32 First=Metal.V.Num();
+                    Metal.Box({-3.,-14.,-.6},{3.,14.,.6});
+                    const FQuat Tilt(FVector::ForwardVector,Sign*.36);
+                    for(int32 V=First;V<Metal.V.Num();++V)
+                    {
+                        Metal.V[V]=Tilt.RotateVector(Metal.V[V])+FVector(0.,Y*.73,5.8);
+                        Metal.N[V]=Tilt.RotateVector(Metal.N[V]);
+                    }
+                }
+            }
+        }
+        else if(Type==20)
+        {
+            // Handheld, wired up/down switch for both hydraulic frames.
+            Shape.Box({-3.,-2.,-1.},{3.,2.,1.});
+            Metal.Box({-.7,-1.4,1.},{.7,-.2,1.4});
+            Metal.Box({-.7,.2,1.},{.7,1.4,1.4});
         }
         else if(Type==9)
         {
@@ -349,7 +451,7 @@ namespace
     }
 
     RacePitHull::FHull ChassisHull(const FSimFrame& A,const FSimFrame& B,int32 Car,double Alpha,
-        FVector Centre,FVector Left,double Lift,bool bFormula)
+        FVector Centre,FVector Left,double Lift,bool bFormula,const FRoadPitDimensions* Road=nullptr)
     {
         const FQuat Rot=FQuat::Slerp(SimCoords::ToUeRotation(A.Body[Car].orientation),
             SimCoords::ToUeRotation(B.Body[Car].orientation),Alpha).GetNormalized();
@@ -362,12 +464,12 @@ namespace
                               SimCoords::ToUeLocation(B.Wheel[Car*4+W].position),Alpha);
         const FVector Front=(Hub[0]+Hub[1])*.5, Rear=(Hub[2]+Hub[3])*.5;
         FVector Mid=(Front+Rear)*.5;
-        const double AxleScale=bFormula ? 1. : FMath::Clamp((Front-Rear).Dot(Fwd)/275.,.89,1.12);
+        const double AxleScale=bFormula || Road ? 1. : FMath::Clamp((Front-Rear).Dot(Fwd)/275.,.89,1.12);
         // Wheel midpoint follows the car through turn-in and movement on the
         // marks. Track floor locates the shell's local base; the lift applies
         // only to the chassis and not to the ground or the planted crew.
         Mid.Z=Centre.Z+Lift;
-        return {Mid,Fwd,Side,Up,bFormula,AxleScale};
+        return {Mid,Fwd,Side,Up,bFormula,AxleScale,Road};
     }
 
     template<typename FAllowed>
@@ -461,8 +563,29 @@ void FPitCrewPlayback::FFormulaSignal::SetCue(uint8 Value)
     if(auto* Lamp=Green.Get()) Lamp->SetVisibility(Cue==2);
 }
 
-bool FPitCrewPlayback::Build(UWorld* World,const FTrackGeometry& Track,const FString& PitJson,bool bFormula,bool bFormulaPitStops)
+bool FPitCrewPlayback::Build(UWorld* World,const FTrackGeometry& Track,const FString& PitJson,bool bFormula,bool bFormulaPitStops,bool bRoad,const FString& AssetsRoot)
 {
+    bRoadSport=bRoad;
+    RoadDimensions.Reset();
+    RoadLifts.Reset();
+    if(bRoadSport)
+    {
+        RoadDimensions.SetNum(Cars);
+        RoadLifts.SetNum(Cars);
+        FRoadPitDimensions Family[RoadSportRoster::FamilyCount];
+        for(int32 Id=0;Id<RoadSportRoster::FamilyCount;++Id)
+        {
+            const FString File=FPaths::Combine(AssetsRoot,TEXT("vehicles"),
+                FString(RoadSportRoster::SpecNames[Id])+TEXT(".spec.json"));
+            if(!ReadRoadPitDimensions(File,Family[Id])) return false;
+        }
+        for(int32 C=0;C<Cars;++C)
+        {
+            const int32 Id=RoadSportRoster::FamilyBySlot(C);
+            if(!RoadSportRoster::IsFamily(Id)) return false;
+            RoadDimensions[C]=Family[Id];
+        }
+    }
     bSingleSeater=bFormula && bFormulaPitStops;
     bFixedProbe=FParse::Param(FCommandLine::Get(),TEXT("SimAppFixedPitProbe"));
     if(!World || FParse::Param(FCommandLine::Get(),TEXT("SimAppNoPitCrew"))) return false;
@@ -517,6 +640,23 @@ bool FPitCrewPlayback::Build(UWorld* World,const FTrackGeometry& Track,const FSt
                     Signal.Green=Fixture(12,Head-FVector(0,0,8.),-Along,false);
                 }
             }
+            if(bRoadSport)
+                for(int32 Bay=0;Bay<BoxCount;++Bay)
+                {
+                    for(int32 Side=0;Side<2;++Side)
+                    {
+                        RoadLifts[Bay].Rails[Side]=BuildProp(Actor,Mat,18);
+                        RoadLifts[Bay].Decks[Side]=BuildProp(Actor,Mat,19);
+                        RoadLifts[Bay].Rails[Side]->SetVisibility(true);
+                        RoadLifts[Bay].Decks[Side]->SetVisibility(true);
+                    }
+                    const double S=BoxFirst+Bay*BoxSpacing;
+                    const FVector Fwd=Flat(Track.ToUe(S+1.,BoxT)-Track.ToUe(S-1.,BoxT));
+                    const FVector Center=Track.ToUe(S,BoxT);
+                    const FVector Left=Flat(Track.ToUe(S,BoxT+1.)-Center);
+                    const FVector Origin=Center-Fwd*((RoadDimensions[Bay].FrontFraction-.5)*RoadDimensions[Bay].Wheelbase);
+                    SetRoadLift(Bay,Origin,Fwd,Left,0.,0.);
+                }
             const auto Person=[&](double S,double T,double Offset,int32 Team,double Phase)
             {
                 const FVector C=Track.ToUe(S,T,0.);
@@ -738,6 +878,30 @@ void FPitCrewPlayback::RememberProbe(int32 Car,int32 Role,const FPose& P)
     }
 }
 
+void FPitCrewPlayback::SetRoadLift(int32 Bay,FVector Origin,FVector Forward,FVector Left,double Deploy,double Lift)
+{
+    auto& Fixture=RoadLifts[Bay];
+    const auto& Road=RoadDimensions[Bay];
+    // Rails stay at least 12cm inside the narrowest inner tyre edge.
+    // Only the raised deck extends towards the sill after parking.
+    const double Inside=FMath::Min(Road.Track[0]*.5-Road.HalfWidth[0],Road.Track[1]*.5-Road.HalfWidth[1])-12.;
+    const double Pad=Road.Width*.5-13.;
+    const double LengthScale=(Road.Wheelbase*.5-43.)/45.;
+    for(int32 Side=0;Side<2;++Side)
+    {
+        const FVector Out=Left*(Side==0 ? 1. : -1.);
+        if(auto* Part=Fixture.Rails[Side].Get())
+            Part->SetWorldTransform(FTransform(Out.Rotation(),Origin+Out*Inside,FVector(1.,LengthScale,1.)));
+        if(auto* Part=Fixture.Decks[Side].Get())
+        {
+            const double Raised=FMath::Lerp(4.,FMath::Min(Road.Ride[0],Road.Ride[1])+BodyTravelCm*Lift,Deploy);
+            Part->SetWorldTransform(FTransform(Out.Rotation(),Origin+Out*FMath::Lerp(Inside,Pad,Deploy),
+                FVector(1.+FMath::Max(0.,Pad-Inside)*Deploy/14.,LengthScale,Raised/12.)));
+        }
+    }
+    Fixture.bActive=Deploy>0. || Lift>0.;
+}
+
 void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Next,double Alpha)
 {
     auto* Actor=Owner.Get();
@@ -746,6 +910,7 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
     const FSimFrame& A=Recording.Get(Frame);
     const FSimFrame& B=Recording.Get(Next);
     bool Used[Pool]={};
+    bool ActiveRoadLift[Cars]={};
     int32 BayOwner[Cars];
     for(int32& Id:BayOwner) Id=INDEX_NONE;
     ActiveNow=ReadyNow=ApproachNow=ReleaseNow=0; LastAge=-1.; PoseHash=0;
@@ -881,7 +1046,8 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                     Role==3 ? 2 : Role);
                 for(int32 K=13;K<16;++K) Crew.Prop[K]=BuildProp(Actor,Mat,K);
                 for(int32 Type=2;Type<13;++Type)
-                    Crew.Prop[Type]=BuildProp(Actor,Mat,Type<9 ? Type : Type<11 ? 0 : 1);
+                    if(!bRoadSport || (Type!=3 && (Type<6 || Type>8)))
+                        Crew.Prop[Type]=BuildProp(Actor,Mat,bRoadSport && Type==2 ? 20 : Type<9 ? Type : Type<11 ? 0 : 1);
             }
             Crew.bBuilt=true;
         }
@@ -977,7 +1143,10 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
         }
         MarkCue(bSignalGreen,Since,Ready,Staging,bReleased);
         const auto Lat=[&](const FVector& V){return Lateral+.01*FVector::DotProduct(V-Center,Left);};
-        const double Rise=!bOccupied && !bReady
+        // Occupancy blocks manual wheel work below; it must not collapse an
+        // already raised lift under the parked car when adjacent traffic moves.
+        const auto Support=RoadPitTimeline::Evaluate(Age,!bReady,Bay==Car);
+        const double Rise=bRoadSport ? Support.Lift : !bOccupied && !bReady
             ? MixStep(LiftBegin,LiftTop,Age)*(1.-MixStep(DropBegin,DropDone,Age)) : 0.;
         BodyLift[Car]=BodyTravelCm*Rise;
         const auto Hub=[&](int32 Index){
@@ -986,7 +1155,7 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
         };
         const int32 FrontGarage=FVector::DotProduct(Hub(1)-Hub(0),Left)>0. ? 1 : 0;
         const int32 RearGarage=FVector::DotProduct(Hub(3)-Hub(2),Left)>0. ? 3 : 2;
-        if(Rise>.012)
+        if(!bRoadSport && Rise>.012)
         {
             for(int32 Leg=0;Leg<3;++Leg)
             {
@@ -1025,7 +1194,8 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
             {
                 const auto& V=Sample.Status[Other];
                 if(V.run_state!=SIM_RUN_WITHDRAWN)
-                    Adjacent.Add(ChassisHull(Sample,Sample,Other,0.,Geometry->ToUe(V.s,V.t),Left,0.,false));
+                    Adjacent.Add(ChassisHull(Sample,Sample,Other,0.,Geometry->ToUe(V.s,V.t),Left,0.,false,
+                        bRoadSport ? &RoadDimensions[Other] : nullptr));
             };
             AddShell(A);
             AddShell(B);
@@ -1036,10 +1206,35 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
         const double CrewEdge=LaneOuter-.37;
         const double LaneX=FMath::Max(-150.,(CrewEdge-Lateral)*100.+21.);
         const auto Hull=ChassisHull(A,B,Car,Alpha,CentreForCar(*Geometry,T,B.Status[Car],Alpha),
-            Left,BodyLift[Car],false);
+            Left,BodyLift[Car],false,bRoadSport ? &RoadDimensions[Car] : nullptr);
         // Stand off the garage-side fender. Reach the flank from outside;
         // do not make the air-jack operator reach over/into the bonnet.
-        const FVector Coupler=Ground(226.,101.)+FVector(0,0,58.+BodyLift[Car]);
+        const FRoadPitDimensions* Road=bRoadSport ? &RoadDimensions[Car] : nullptr;
+        const auto TyreRadius=[&](int32 K){return Road ? Road->Radius[K/2] : 36.;};
+        const auto HalfWidth=[&](int32 K){return Road ? Road->HalfWidth[K/2] : 15.8;};
+        const auto TreadAxis=[&](int32 K){
+            return Road ? FQuat::Slerp(SimCoords::ToUeRotation(A.Wheel[Car*4+K].orientation),
+                SimCoords::ToUeRotation(B.Wheel[Car*4+K].orientation),Alpha).GetRightVector() : Left;
+        };
+        FVector RoadJackAnchor=Center, RoadJackGrip=Center;
+        if(Road)
+        {
+            if(Support.Deploy>0. || Support.Lift>0.)
+            {
+                // Rails remain in the bay and are visible long before the car arrives.
+                // The operator extends both padded lifting beams only when parked.
+                FVector Origin=Hull.Origin; Origin.Z=Center.Z;
+                const FVector Nominal=Geometry->ToUe(BoxS,BoxT)-Along*((Road->FrontFraction-.5)*Road->Wheelbase);
+                Origin=FMath::Lerp(Nominal,Origin,Support.Deploy);
+                SetRoadLift(Bay,Origin,Flat(FMath::Lerp(Along,Flat(Hull.Fwd),Support.Deploy)),
+                    Flat(FMath::Lerp(Left,Flat(Hull.Side),Support.Deploy)),Support.Deploy,Support.Lift);
+                ActiveRoadLift[Bay]=true;
+            }
+            RoadJackAnchor=Hull.Origin+Flat(Hull.Side)*(Road->Width*.5+24.);
+            RoadJackAnchor.Z=Center.Z;
+            RoadJackGrip=RoadJackAnchor+Flat(Hull.Side)*38.+FVector(0,0,89.);
+        }
+        const FVector Coupler=Road ? RoadJackGrip : Ground(226.,101.)+FVector(0,0,58.+BodyLift[Car]);
 
         for(int32 Role=0;Role<3;++Role)
         {
@@ -1134,7 +1329,8 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
             {
                 if(bJack)
                 {
-                    const FVector Jack=Ground(288.,134.);
+                    FVector Jack=Road ? RoadJackAnchor+Flat(Hull.Side)*50. : Ground(288.,134.);
+                    if(Road) Jack.Z=Center.Z;
                     return Now<1.45 ? Segment(Gate,Jack,.18,1.45,Now) :
                         Segment(Jack,Gate,7.86,8.99,Now);
                 }
@@ -1229,11 +1425,11 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                 const auto Mark=ApronStance(At,Facing,Watching,Start>0.?1.:0.,Role,Frame+Alpha);
                 P=Blend(P,Mark,FMath::Max(Start,ExitBlend));
             }
-            const double AxialWant=33.85;
+            const double AxialWant=Road ? 2.*HalfWidth(Corner)+2.25 : 33.85;
             const double TyreStrip=LaneOuter-(bClearEdge ? .60 : 0.);
-            const double AxialSpace=bLane ? (Lat(WorkHub)-TyreStrip)*100.-16.7 : 50.;
+            const double AxialSpace=bLane ? (Lat(WorkHub)-TyreStrip)*100.-(Road?HalfWidth(Corner)+.9:16.7) : 50.;
             const double Axial=FMath::Min(AxialWant,AxialSpace);
-            const bool bCanSwap=Axial>=32. && !bJack;
+            const bool bCanSwap=Axial>=(Road?2.*HalfWidth(Corner)+.4:32.) && !bJack && (!Road || Support.CanRemove());
             const double T0=bRear?2.05:2.14;
             const double From=T0+.035;
             const double OffEnd=3.12;
@@ -1242,7 +1438,7 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
             const double SetAside=Change;
             const double NewLead=1.-Change;
             const double Seat=MixStep(OffEnd,OnEnd,Job);
-            const double RestZ=Center.Z+(bRear?35.5:34.5);
+            const double RestZ=Center.Z+(Road?TyreRadius(Corner):bRear?35.5:34.5);
             const auto KeepGrounded=[&](FVector V,double A){V.Z=FMath::Lerp(WorkHub.Z,RestZ,A);return V;};
             const FVector Off=KeepGrounded(WorkHub+Out*Axial*Pull-Forward*(2.*Split*SetAside),SetAside);
             const FVector On=KeepGrounded(WorkHub+Out*Axial*(1.-Seat)+Forward*(2.*Split*NewLead),NewLead);
@@ -1259,7 +1455,16 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                 const double Holding=MixStep(From,From+.265,Job)*(1.-MixStep(2.99,3.24,Job));
                 const double Reach=MixStep(1.45,1.86,Job)*(1.-MixStep(3.35,3.64,Job));
                 const FVector R=FVector::CrossProduct(Up,P.Forward);
-                const FVector End=WorkHub+Out*15.9;
+                FVector End=WorkHub+Out*(Road?HalfWidth(Corner)+.1:15.9);
+                if(Road)
+                {
+                    // Visit the road wheel bolt circle instead of aiming every
+                    // impact at the GT3 centre-lock. Timing follows this service replay.
+                    const double Phase=Job<From ? (Job-1.72)/(From-1.72) : (Job-OnEnd)/(.18);
+                    const int32 Bolt=FMath::Clamp(FMath::FloorToInt(Phase*5.),0,4);
+                    const double Angle=double((Bolt*2)%5)*2.*UE_PI/5.;
+                    End+=4.15*(Forward*FMath::Sin(Angle)+Up*FMath::Cos(Angle));
+                }
                 const FVector Axis=-Out;
                 const FVector GunGrip=End-Axis*(23.4+.30*(1.-Press));
                 for(int32 H=0;H<2;++H)
@@ -1286,7 +1491,20 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                     P.HandForward[H]=FMath::Lerp(P.Hand[H]-P.Elbow[H],Tip-P.Hand[H],Reach).GetSafeNormal();
                 }
             }
-            if(bJack)
+            if(bJack && Road)
+            {
+                const double Reach=MixStep(1.18,1.48,Age)*(1.-MixStep(7.53,7.91,Age));
+                for(int32 H=0;H<2;++H)
+                {
+                    const FVector Across=Flat(Hull.Fwd)*(H?5.:-5.);
+                    const FVector Relax=P.Shoulder[H]+P.Forward*10.-Up*42.;
+                    const FVector Wanted=FMath::Lerp(Relax,RoadJackGrip+Across,Reach);
+                    P.Hand[H]=P.Shoulder[H]+(Wanted-P.Shoulder[H]).GetClampedToMaxSize(53.);
+                    P.Elbow[H]=Bend(P.Shoulder[H],P.Hand[H],Out+Across*.08-Up*.55,27.,27.);
+                    P.HandForward[H]=(RoadJackAnchor-P.Hand[H]).GetSafeNormal();
+                }
+            }
+            else if(bJack)
             {
                 // Air lance connects once, supports both jobs and is pulled
                 // clear before the operator checks both mechanics and waves.
@@ -1356,12 +1574,12 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                     const double AxleDist=Direction*FVector::DotProduct(Offset,Left);
                     // Correct only nearby joints, never pull a joint from
                     // the opposite side of the car through the chassis.
-                    if(Radial>36.+Radius || AxleDist<-17. || AxleDist>15.8+Radius) return;
-                    const double Want=15.8+Radius+.7;
+                    if(Radial>(Road?Road->Radius[K/2]:36.)+Radius || AxleDist<-(Road?HalfWidth(K)+1.2:17.) || AxleDist>HalfWidth(K)+Radius) return;
+                    const double Want=HalfWidth(K)+Radius+.7;
                     const FVector Nudge=Left*Direction*(Want-AxleDist);
                     if(Margin(Joint+Nudge,Radius)>=0.) Joint+=Nudge;
                     else Joint+=Along*(FVector::DotProduct(Offset,Along)>=0.?1.:-1.)*
-                        FMath::Max(0.,36.+Radius+.7-FMath::Abs(FVector::DotProduct(Offset,Along)));
+                        FMath::Max(0.,(Road?Road->Radius[K/2]:36.)+Radius+.7-FMath::Abs(FVector::DotProduct(Offset,Along)));
                 };
                 Clear(P.Knee[Leg],9.);
                 Clear(P.Foot[Leg],12.);
@@ -1377,8 +1595,9 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                         const FVector D=*Joint-*V;
                         const double ZDiff=D.Z, XDiff=FVector::DotProduct(D,Along);
                         const double Radius=Joint==&P.Foot[Leg]?12.:9.;
-                        if(FMath::Abs(FVector::DotProduct(D,Left))>=15.8+Radius || FMath::Abs(ZDiff)>=36.+Radius) continue;
-                        const double Need=FMath::Sqrt(FMath::Max(0.,FMath::Square(36.+Radius)-ZDiff*ZDiff));
+                        const double Tread=Road?Road->Radius[Corner/2]:36.;
+                        if(FMath::Abs(FVector::DotProduct(D,Left))>=HalfWidth(Corner)+Radius || FMath::Abs(ZDiff)>=Tread+Radius) continue;
+                        const double Need=FMath::Sqrt(FMath::Max(0.,FMath::Square(Tread+Radius)-ZDiff*ZDiff));
                         if(FMath::Abs(XDiff)<Need)
                             *Joint+=Along*(XDiff<0. ? -1. : 1.)*(Need+.4-FMath::Abs(XDiff));
                     }
@@ -1390,18 +1609,18 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
             const auto ClearCombinedTread=[&](FVector& Joint,double JointRadius)
             {
                 TArray<FVector2D,TInlineAllocator<6>> Forbidden;
-                const auto Add=[&](const FVector& Wheel)
+                const auto Add=[&](const FVector& Wheel,int32 K)
                 {
                     const FVector Delta=Joint-Wheel;
-                    const double Width=15.8+JointRadius+.65;
-                    const double Radius=36.+JointRadius+.65;
+                    const double Width=HalfWidth(K)+JointRadius+.65;
+                    const double Radius=(Road?Road->Radius[K/2]:36.)+JointRadius+.65;
                     if(FMath::Abs(Delta.Dot(Left))>=Width || FMath::Abs(Delta.Z)>=Radius) return;
                     const double Half=FMath::Sqrt(FMath::Square(Radius)-FMath::Square(Delta.Z));
                     const double CenterShift=-Delta.Dot(Along);
                     Forbidden.Add(FVector2D(CenterShift-Half,CenterShift+Half));
                 };
-                for(int32 K=0;K<4;++K) Add(Hub(K));
-                if(bOff) { Add(Off); Add(On); }
+                for(int32 K=0;K<4;++K) Add(Hub(K),K);
+                if(bOff) { Add(Off,Corner); Add(On,Corner); }
                 double Back=0., Forward=0.;
                 for(int32 Pass=0;Pass<Forbidden.Num();++Pass)
                 {
@@ -1442,13 +1661,13 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                     Lat(Q.Pelvis)>Garage-.21) return false;
                 for(int32 K=0;K<4;++K)
                 {
-                    const FWheelEnvelope W={Hub(K),Left,36.,15.8};
+                    const FWheelEnvelope W={Hub(K),TreadAxis(K),TyreRadius(K),HalfWidth(K)};
                     for(int32 J=0;J<2;++J)
                         if(W.Clearance(Q.Knee[J])<9.3 || W.Clearance(Q.Foot[J])<12.3) return false;
                 }
                 if(bOff) for(const FVector* V:{&Off,&On})
                 {
-                    const FWheelEnvelope W={*V,Left,36.,15.8};
+                    const FWheelEnvelope W={*V,Left,TyreRadius(Corner),HalfWidth(Corner)};
                     for(int32 J=0;J<2;++J)
                         if(W.Clearance(Q.Knee[J])<9.3 || W.Clearance(Q.Foot[J])<12.3) return false;
                 }
@@ -1458,9 +1677,9 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
             },Moved);
             RecordChassis(Shell,Moved,Car,Role,Age);
             const double Gap=FMath::Min3(Margin(P.Pelvis,19.),Margin(P.Foot[0],13.),Margin(P.Foot[1],13.));
-            const auto TyreGap=[&](const FVector& Point,const FVector& W,double Half,double Radius,double Joint)
+            const auto TyreGap=[&](const FVector& Point,const FVector& W,double Half,double R,double Joint,FVector Axis)
             {
-                return FWheelEnvelope{W,Left,Radius,Half}.Clearance(Point)-Joint;
+                return FWheelEnvelope{W,Axis,R,Half}.Clearance(Point)-Joint;
             };
             double LegGap=1000.;
             for(int32 Leg=0;Leg<2;++Leg)
@@ -1468,13 +1687,14 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                 for(int32 K=0;K<4;++K)
                 {
                     // The same bound covers all five GT3 tyre packs.
-                    LegGap=FMath::Min3(LegGap,TyreGap(P.Foot[Leg],Hub(K),15.8,36.,12.),TyreGap(P.Knee[Leg],Hub(K),15.8,36.,9.));
+                    LegGap=FMath::Min3(LegGap,TyreGap(P.Foot[Leg],Hub(K),HalfWidth(K),TyreRadius(K),12.,TreadAxis(K)),TyreGap(P.Knee[Leg],Hub(K),HalfWidth(K),TyreRadius(K),9.,TreadAxis(K)));
                 }
                 if(bOff) for(const FVector* V:{&Off,&On})
-                    LegGap=FMath::Min3(LegGap,TyreGap(P.Foot[Leg],*V,15.8,36.,12.),TyreGap(P.Knee[Leg],*V,15.8,36.,9.));
+                    LegGap=FMath::Min3(LegGap,TyreGap(P.Foot[Leg],*V,HalfWidth(Corner),TyreRadius(Corner),12.,Left),TyreGap(P.Knee[Leg],*V,HalfWidth(Corner),TyreRadius(Corner),9.,Left));
             }
             Gt3WheelRoom[Car]=bLane ? AxialSpace : Gt3WheelRoom[Car];
-            bool bFits=Gap>=0. && Lat(P.Pelvis)<Garage-.21 && TrafficGap(P)>=0.;
+            bool bFits=Gap>=0. && Lat(P.Pelvis)<Garage-.21 && TrafficGap(P)>=0.
+                && (!Road || (Shell>=-.001 && LegGap>=-.001));
             for(int32 K=0;K<N;++K)
             {
                 const double D=FVector::Dist2D(Staged[K],P.Pelvis);
@@ -1495,7 +1715,14 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                     VisibleGt3Props|=1u<<K;
                 }
             };
-            if(bJack)
+            if(bJack && Road)
+            {
+                // One linked lift, operated with the handheld switch. Keep
+                // the switch in the hand also while the operator withdraws.
+                Prop(2,P.Hand[1]+P.HandForward[1]*4.,P.HandForward[1].Rotation(),FVector::OneVector);
+                if(Support.Lift>0.) ++JackSamples;
+            }
+            else if(bJack)
             {
                 const double Connect=MixStep(1.28,LiftBegin,Age)*(1.-MixStep(DropDone,7.84,Age));
                 const FVector Nozzle=FMath::Lerp(P.Hand[1]+P.Forward*4.,Coupler,Connect);
@@ -1512,11 +1739,32 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
             }
             if(bCanSwap)
             {
-                const FVector Scale((bRear?31.:30.)/26.,(bRear?35.5:34.5)/33.9,(bRear?35.5:34.5)/33.9);
+                const double TyreR=Road?TyreRadius(Corner):(bRear?35.5:34.5);
+                const double TyreW=Road?2.*HalfWidth(Corner):(bRear?31.:30.);
+                const FVector Scale=Road ? FVector::OneVector : FVector(TyreW/26.,TyreR/33.9,TyreR/33.9);
+                if(Road && Job>=T0-.05 && Job<3.35)
+                    for(int32 K:{9+Role,11+Role})
+                    {
+                        const uint32 Key=uint32(1+2*Car+Corner/2);
+                        if(Crew.RoadWheelKey[K-9]!=Key)
+                            if(auto* Part=Crew.Prop[K].Get())
+                            {
+                                ConfigureRoadWheel(Part,*Road,Corner/2);
+                                Crew.RoadWheelKey[K-9]=Key;
+                            }
+                    }
+                const auto WheelRot=[&](double Carry,double Angle)
+                {
+                    if(!Road) return Out.Rotation()+FRotator(0,0,Angle);
+                    FVector Ax=TreadAxis(Corner);
+                    if(Ax.Dot(Out)<0.) Ax=-Ax;
+                    Ax=FMath::Lerp(Ax,Out,Carry).GetSafeNormal();
+                    return (FQuat(Ax,FMath::DegreesToRadians(Angle))*FQuat::FindBetweenNormals(FVector::ForwardVector,Ax)).Rotator();
+                };
                 if(Job>=From && Job<3.35)
-                    Prop(9+Role,Off,Out.Rotation()+FRotator(0,0,195.*SetAside),Scale);
+                    Prop(9+Role,Off,WheelRot(Pull,195.*SetAside),Scale);
                 if(Job>=T0-.05 && Job<OnEnd)
-                    Prop(11+Role,On,Out.Rotation()+FRotator(0,0,125.*(1.-NewLead)),Scale);
+                    Prop(11+Role,On,WheelRot(1.-Seat,125.*(1.-NewLead)),Scale);
                 if(bOff)
                 {
                     WheelOffByCar[Car]|=1u<<Corner;
@@ -1561,6 +1809,16 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
         LastAge=Age;
         if(FirstShown==INDEX_NONE) { FirstShown=Frame; FirstCar=Car; FirstBay=Bay; }
     }
+    if(bRoadSport)
+        for(int32 Bay=0;Bay<BoxCount;++Bay)
+            if(!ActiveRoadLift[Bay] && RoadLifts[Bay].bActive)
+            {
+                const double S=BoxFirst+Bay*BoxSpacing;
+                const FVector Center=Geometry->ToUe(S,BoxT);
+                const FVector Forward=Flat(Geometry->ToUe(S+1.,BoxT)-Geometry->ToUe(S-1.,BoxT));
+                const FVector Left=Flat(Geometry->ToUe(S,BoxT+1.)-Center);
+                SetRoadLift(Bay,Center-Forward*((RoadDimensions[Bay].FrontFraction-.5)*RoadDimensions[Bay].Wheelbase),Forward,Left,0.,0.);
+            }
     for(int32 I=0;I<Pool;++I)
     {
         if(Used[I]) continue;

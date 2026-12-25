@@ -11,6 +11,8 @@ os.environ.setdefault('OPENBLAS_NUM_THREADS', '2')
 import numpy as np
 from scipy.interpolate import PchipInterpolator, Akima1DInterpolator
 from scipy.ndimage import gaussian_filter1d, spline_filter, map_coordinates
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 
 # ---------------------------------------------------------------- curves
 def curve(pts, smooth=0., kind='pchip'):
@@ -30,7 +32,14 @@ def bell(t): return np.exp(-np.square(t))
 
 class Sheet:
     """w(u, v) from feature lines; each line is (v along u, w along u)."""
-    def __init__(self, u, v, lines, su=3., sv=2., step=1., extrapolate=False):
+    def __init__(self, u, v, lines, su=3., sv=2., step=1., extrapolate=False, raw=False, sym=None):
+        if sym:   # 'u' or 'v' is the distance from the centre line: work on both halves, so that the middle of the car has no fold
+            m = 24.; k = int(m/step); f = lambda b: [(-q, w) for q, w in b if q > 0]+list(b); U0 = (u[0]-(m if sym == 'u' else 0), u[1]); V0 = (v[0]-(m if sym == 'v' else 0), v[1])
+            L = [(f(a), f(b)) for a, b in lines] if sym == 'u' else lines+[([(q, -w) for q, w in a], b) for a, b in lines if max(w for _, w in a) > 0]
+            S = Sheet(U0, V0, L, su, sv, step, extrapolate, True); self.u0, self.v0, self.h = u[0], v[0], step
+            self.U, self.V, self.T = (S.U[k:], S.V, S.T[k:]) if sym == 'u' else (S.U, S.V[k:], S.T[:, k:])
+            if not raw: self.bake()
+            return
         self.u0, self.v0, self.h = u[0], v[0], step
         U, V = np.arange(u[0], u[1]+step, step), np.arange(v[0], v[1]+step, step)
         L = [(curve(a)(U), curve(b)(U)) for a, b in lines]
@@ -43,7 +52,8 @@ class Sheet:
                 d = f.derivative(); T[i] += d(k[0])*np.minimum(V-k[0], 0)+d(k[-1])*np.maximum(V-k[-1], 0)
         if su: T = gaussian_filter1d(T, su/step, axis=0, mode='nearest')
         if sv: T = gaussian_filter1d(T, sv/step, axis=1, mode='nearest')
-        self.U, self.V, self.T = U, V, T; self.bake()
+        self.U, self.V, self.T = U, V, T
+        if not raw: self.bake()
     def add(self, fn):
         self.T = self.T+fn(self.U[:, None], self.V[None, :]); self.bake(); return self
     def bake(self):
@@ -75,9 +85,15 @@ class Skin:
         for i in range(0, len(x), 24):
             X, Y, Z = np.meshgrid(x[i:i+24], np.abs(y), z, indexing='ij'); F[i:i+24] = field(X, Y, Z)
         self._nets(F, x, y, z, h)
+        self._loose()
         for _ in range(3): self._relax()
         self.project(3)
         self.L = np.zeros(len(self.T), int)
+    def _loose(self):
+        """Drop crumbs of surface that are not joined to the body (they float in front of a wheel)."""
+        n = len(self.V); T = self.T; k = connected_components(coo_matrix((np.ones(2*len(T)), (T[:, [0, 1]].ravel(), T[:, [1, 2]].ravel())), shape=(n, n)), directed=False)[1][T[:, 0]]
+        c = np.bincount(k); small = c[k] < 400
+        if small.any(): print('   dropped loose surface:', small.sum(), 'triangles near', self.V[T[small]].mean((0, 1)).round(0)); self.T = T[~small]; self.compact()
     def _nets(self, F, x, y, z, h):
         S = F < 0; c = np.zeros(tuple(n-1 for n in F.shape), int); acc = np.zeros(c.shape+(3,)); cnt = np.zeros(c.shape)
         for a in range(3):
@@ -150,15 +166,27 @@ class Skin:
         self.T = np.concatenate(out); self.L = np.concatenate(lab)
     def edges(self): 
         E = np.sort(np.concatenate([self.T[:, [0, 1]], self.T[:, [1, 2]], self.T[:, [2, 0]]]), axis=1); return np.unique(E, axis=0)
-    def refine(self, near):
-        """Halve edges for which near(P) holds at both ends."""
-        m = near(self.V); E = self.edges(); l = np.linalg.norm(self.V[E[:, 0]]-self.V[E[:, 1]], axis=1); E = E[m[E[:, 0]] & m[E[:, 1]] & (l > .55*self.h)]
+    def refine(self, near, least=None):
+        """Halve edges longer than `least` for which near(P) holds at both ends."""
+        m = near(self.V); E = self.edges(); l = np.linalg.norm(self.V[E[:, 0]]-self.V[E[:, 1]], axis=1); E = E[m[E[:, 0]] & m[E[:, 1]] & (l > (least or .55*self.h))]
         if not len(E): return
         P = self.V[E].mean(1); n = len(self.V); self._split(E[:, 0], E[:, 1], P); self.project(2, np.arange(n, len(self.V)))
+    def even(self, near, deg=2., least=.4):
+        """Halve edges in near(P) whose interpolated normal is more than `deg` off halfway along: the highlight on a narrow wall is drawn from them."""
+        E = self.edges(); m = near(self.V); E = E[m[E[:, 0]] & m[E[:, 1]]]
+        if not len(E): return
+        l = np.linalg.norm(self.V[E[:, 0]]-self.V[E[:, 1]], axis=1); E = E[l > least]; a, b = self.normal(self.V[E[:, 0]]), self.normal(self.V[E[:, 1]]); P = self.V[E].mean(1); k = a+b; k /= np.maximum(np.linalg.norm(k, axis=1), 1e-9)[:, None]
+        E = E[((self.normal(P)*k).sum(1) < np.cos(np.radians(deg))) & (np.abs(P[:, 1]) > .01)]
+        if len(E): n = len(self.V); self._split(E[:, 0], E[:, 1], self.V[E].mean(1)); self.project(2, np.arange(n, len(self.V)))
+    def rims(self):
+        """Vertices on the outline between two labels."""
+        T = self.T; E = np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1); L = np.tile(self.L, 3); k = E[:, 0].astype(np.int64)*len(self.V)+E[:, 1]; o = np.argsort(k, kind='stable'); k, L, E = k[o], L[o], E[o]
+        d = (k[1:] == k[:-1]) & (L[1:] != L[:-1]); r = np.zeros(len(self.V), bool); r[E[1:][d].ravel()] = True; return r
     def cut(self, s, ok, tol=.16, dirs=None):
         """Insert the zero set of s(P) where ok(P). Returns nothing; edges now follow s=0."""
         for _ in range(2):
-            a = s(self.V); m = ok(self.V); w = np.where(m & (np.abs(a) < tol*self.h) & (np.abs(a) > 1e-7))[0]
+            E = self.edges(); l = np.linalg.norm(self.V[E[:, 0]]-self.V[E[:, 1]], axis=1); near = np.full(len(self.V), 9.); np.minimum.at(near, E[:, 0], l); np.minimum.at(near, E[:, 1], l)   # never pull a vertex past its neighbour where the mesh is fine
+            a = s(self.V); m = ok(self.V); w = np.where(m & (np.abs(a) < np.minimum(tol*self.h, .4*near)) & (np.abs(a) > 1e-7) & ~self.rims())[0]   # an outline that is already there keeps its shape
             if len(w):   # pull close vertices onto the line instead of leaving slivers
                 P = self.V[w]; g = np.stack([(s(P+d)-s(P-d))/.2 for d in np.eye(3)*.1], 1); n = self.normal(P); g -= (g*n).sum(1)[:, None]*n
                 c = P[:, 1] == 0; g[c, 1] = 0; q = (g*g).sum(1); st = -(a[w]/np.maximum(q, .2))[:, None]*g; self.V[w] = P+st*(np.linalg.norm(st, axis=1) < .5*self.h)[:, None]; self.project(1, w)
@@ -171,8 +199,8 @@ class Skin:
         n = len(self.V); self._split(E[:, 0], E[:, 1], (p+q)/2); self.project(1, np.arange(n, len(self.V)))
     def label(self, s, ok, lab, over=(0,)):
         c = self.V[self.T].mean(1); k = (s(c) < 0) & ok(c) & np.isin(self.L, over); self.L[k] = lab; return k.sum()
-    def region(self, s, ok, lab, over=(0,), refine=0, band=3.):
-        for _ in range(refine): self.refine(lambda P: ok(P) & (np.abs(s(P)) < band))
+    def region(self, s, ok, lab, over=(0,), refine=0, band=3., least=None):
+        for _ in range(refine): self.refine(lambda P: ok(P) & (np.abs(s(P)) < band), least)
         self.cut(s, ok); return self.label(s, ok, lab, over)
     def compact(self):
         u, i = np.unique(self.T, return_inverse=True); self.V = self.V[u]; self.T = i.reshape(-1, 3)
@@ -219,7 +247,7 @@ def line_sd(pts, view):
     a = np.asarray(pts, float); e = a[1:]-a[:-1]; l = np.linalg.norm(e, axis=1); s0 = np.r_[0, np.cumsum(l)]; i, j, _ = VIEW[view]
     def f(P):
         q = P[:, [i, j]]; w = q[:, None]-a[None, :-1]; t0 = (w*e).sum(-1)/(l*l); t = np.clip(t0, 0, 1); d = np.sqrt(((w-t[..., None]*e)**2).sum(-1)); k = d.argmin(1); n = np.arange(len(q))
-        c = e[k, 0]*w[n, k, 1]-e[k, 1]*w[n, k, 0]; return np.where(c >= 0, 1, -1)*d[n, k], s0[k]+t[n, k]*l[k], (t0[n, k] >= -1e-6) & (t0[n, k] <= 1+1e-6)
+        c = e[k, 0]*w[n, k, 1]-e[k, 1]*w[n, k, 0]; return np.where(c >= 0, 1, -1)*d[n, k], s0[k]+t[n, k]*l[k], ~((k == 0) & (t0[n, k] < -1e-6) | (k == len(l)-1) & (t0[n, k] > 1+1e-6))   # only the two ends are open; the outside of a bend still belongs to the line
     return f, s0[-1]
 def spline(pts, n=60):
     p = np.asarray(pts, float); t = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]; u = np.linspace(0, t[-1], n)
@@ -263,17 +291,18 @@ def flat_shaded(V, T):
 def emit_label(sk, out, lab, finish, shift=None, N=None):
     k = sk.L == lab; V = sk.V if shift is None else sk.V+shift; out.add(finish, V, sk.normal(sk.V) if N is None else N, sk.T[k])
 
-def border(sk, lab):
-    """Directed border edges of a label with the inward direction at each vertex."""
-    T = sk.T[sk.L == lab]; E = np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]); K = {(a, b) for a, b in E}; B = np.array([(a, b) for a, b in E if (b, a) not in K])
+def border(sk, lab, near=None):
+    """Directed border edges of a label with the inward direction at each vertex; `near` keeps only true outline points."""
+    T = sk.T[np.isin(sk.L, lab)]; E = np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]); K = {(a, b) for a, b in E}; B = np.array([(a, b) for a, b in E if (b, a) not in K])
+    if near is not None: B = B[near(sk.V[B[:, 0]]) & near(sk.V[B[:, 1]])]
     B = B[~((sk.V[B[:, 0], 1] == 0) & (sk.V[B[:, 1], 1] == 0))]; i, j = np.unique(B, return_inverse=True); j = j.reshape(-1, 2); P = sk.V[i]; n = sk.normal(P)
-    d = np.zeros_like(P); e = P[j[:, 1]]-P[j[:, 0]]; e /= np.maximum(np.linalg.norm(e, axis=1), 1e-9)[:, None]
+    d = np.zeros_like(P); e = P[j[:, 1]]-P[j[:, 0]]   # not normalised: a tiny edge must not steer the lip
     for k in (0, 1): np.add.at(d, j[:, k], np.cross(n[j[:, k]], e))
     d[P[:, 1] == 0, 1] = 0; d /= np.maximum(np.linalg.norm(d, axis=1), 1e-9)[:, None]; return i, j, P, n, d
 
-def pocket(sk, out, lab, direction, depth, lip=.6, rim='paint', wall='black', floor='black', taper=0., steps=4):
+def pocket(sk, out, lab, direction, depth, lip=.6, rim='paint', wall='black', floor='black', taper=0., steps=4, near=None):
     """Rolled edge, side wall and floor behind a label. Gives every opening real thickness."""
-    i, j, P, n, d = border(sk, lab); D = np.asarray(direction, float); R, N = [P], [n]
+    i, j, P, n, d = border(sk, lab, near); D = np.asarray(direction, float); R, N = [P], [n]
     for q in np.linspace(0, np.pi/2, steps+1)[1:]: R.append(P+d*lip*np.sin(q)+D*lip*(1-np.cos(q))); N.append(n*np.cos(q)+d*np.sin(q))
     def quads(A, NA, B, NB, f):
         m = len(P); T = np.concatenate([np.stack([j[:, 0], j[:, 1], m+j[:, 0]], 1), np.stack([j[:, 1], m+j[:, 1], m+j[:, 0]], 1)]); out.add(f, np.concatenate([A, B]), np.concatenate([NA, NB]), T)
@@ -295,9 +324,14 @@ def gap(sk, pts, view, ok, over=(0,)):
     sk.cut(lambda P: f(P)[0], near, tol=.12); sk.__dict__.setdefault('gaps', []).append((f, L, ok, over, view))
 def open_gaps(sk, out, w=.19, depth=.7, finish='gap'):
     for f, L, ok, over, view in sk.__dict__.get('gaps', []):
-        s, t, seg = f(sk.V); on = (np.abs(s) < .035) & seg & ok(sk.V); T = sk.T; own = np.isin(sk.L, over); E = np.concatenate([T[own][:, [0, 1]], T[own][:, [1, 2]], T[own][:, [2, 0]]]); K = {(a, b) for a, b in E}
+        s, t, seg = f(sk.V); w0 = np.where((np.abs(s) >= .03) & (np.abs(s) < .2) & seg & ok(sk.V) & ~sk.rims() & (sk.V[:, 1] > 0))[0]   # later refinement put these beside the line: back onto it, or the seam breaks
+        if len(w0):
+            for _ in range(2): P = sk.V[w0]; n = sk.normal(P); g = np.stack([(f(P+d)[0]-f(P-d)[0])/.2 for d in np.eye(3)*.1], 1); g -= (g*n).sum(1)[:, None]*n; sk.V[w0] = P-(f(P)[0]/np.maximum((g*g).sum(1), .2))[:, None]*g
+            s, t, seg = f(sk.V)
+        on = (np.abs(s) < .035) & seg & ok(sk.V); T = sk.T; own = np.isin(sk.L, over); E = np.concatenate([T[own][:, [0, 1]], T[own][:, [1, 2]], T[own][:, [2, 0]]]); K = {(a, b) for a, b in E}
         ch = np.array([(a, b) for a, b in E if on[a] and on[b] and (b, a) in K and a < b])
         if not len(ch): continue
+        breaks = (np.bincount(ch.ravel()) == 1).sum()//2; (print('   seam in %d pieces near' % breaks, sk.V[ch[0, 0]].round(0)) if breaks > 1 else None)
         v, j = np.unique(ch, return_inverse=True); j = j.reshape(-1, 2); cnt = np.bincount(j.ravel()); P = sk.V[v]; n = sk.normal(P)
         g = np.stack([(f(P+d)[0]-f(P-d)[0])/.2 for d in np.eye(3)*.1], 1); g -= (g*n).sum(1)[:, None]*n; g[P[:, 1] == 0, 1] = 0; g /= np.maximum(np.linalg.norm(g, axis=1), 1e-9)[:, None]
         W = np.where((cnt == 1) & (P[:, 1] > .01) & (np.minimum(t[v], L-t[v]) < 2), .0, w)[:, None]; m = len(sk.V); sk.V = np.concatenate([sk.V, P+g*W]); sk.V[v] = P-g*W
@@ -335,12 +369,40 @@ def hexes(box, size, squash=1.):
     return out
 
 # ---------------------------------------------------------------- car-level helpers
+# Wheel arches: hub x, hub z, arch radius, half width of the car at the lip. The lip covers the tyre (half track + half tread + 4 mm), never wider than the published car.
+WINGS = {'supra': ((123.5, 33., 36.6, 92.7), (-123.5, 33.8, 36.9, 92.7)), 'z': ((127.5, 34.3, 38.6, 90.9), (-127.5, 33.8, 38.2, 92.3)), 'mustang': ((135.95, 34.3, 37.4, 92.6), (-135.95, 35.1, 38.3, 95.75)), 'm2': ((137.35, 34.2, 37.8, 94.4), (-137.35, 34.6, 37.6, 94.4)),
+ 'cayman': ((122.8, 33.3, 36.4, 88.5), (-123.9, 34.3, 37.9, 90.)), 'r8': ((132.5, 33., 36.2, 94.9), (-132.5, 34.4, 37.3, 96.)), 'gtr': ((139., 35.5, 37.4, 92.7), (-139., 35.4, 37.4, 94.7)), 'civic': ((136.75, 31.7, 35.4, 94.5), (-136.75, 31.7, 35.4, 94.4)),
+ 'gr86': ((126.6, 30.9, 35.4, 87.2), (-127.6, 30.9, 33.8, 88.6)), 'zr1': ((136.15, 33.65, 37.6, 98.3), (-136.15, 35.3, 39.4, 101.2)), 'camaro': ((140.55, 33.28, 36.8, 95.2), (-140.55, 33.88, 37.1, 95.2)), 'db11': ((140.25, 35.8, 37.6, 96.3), (-140.25, 35.9, 37.6, 97.4)), 'mc20': ((135., 34.2, 36.6, 96.7), (-135., 34.75, 37.2, 98.2))}
+def flared(name, f, reach=30.):
+    """The fits smooth the swelling of the wings away; push the flank out round each arch until the lip covers the tyre."""
+    ease = lambda t: np.clip(t, 0, 1)**3*(10-15*np.clip(t, 0, 1)+6*np.clip(t, 0, 1)**2); W = []
+    for x0, z0, r, y0 in WINGS.get(name, ()):
+        t = np.radians(np.arange(0, 181, 6.)); y = np.arange(60., 112., .25); P = np.stack([(x0+(r+1.5)*np.cos(t))[:, None]+0*y, 0*t[:, None]+y, (z0+(r+1.5)*np.sin(t))[:, None]+0*y], -1); v = np.asarray(f(P[..., 0], P[..., 1], P[..., 2])) < 0
+        s = np.where(v.any(1), y[len(y)-1-np.argmax(v[:, ::-1], 1)], 60.); d = np.clip(y0-s, 0, 7)*ease(np.sin(t)/.62); W.append((x0, z0, r, np.degrees(t), gaussian_filter1d(d, 1.6, mode='nearest'))); print('   wing at %.0f pushed out by up to %.1f cm' % (x0, d.max()))
+    def g(x, y, z):
+        D = 0.
+        for x0, z0, r, a, d in W:
+            q = np.hypot(x-x0, z-z0); D = D+np.interp(np.degrees(np.arctan2(z-z0, x-x0)), a, d, left=0, right=0)*(1-ease((q-r-2.)/reach))*ease((q-r+14.)/10.)  # nothing inside the wheel well: the angle is undefined at the hub
+        return f(x, y-D*ease((y-42.)/36.), z)
+    return g if W else f
 class Car:
     def __init__(self, name, field, box, cams, h=3.1, fold=9.):
-        self.n = name; self.cam = cams; self.sk = Skin(field, box, h); self.o = Out(); self.next = 1; self.lab = {}
+        self.n = name; self.cam = cams; self.sk = Skin(flared(name, field), box, h); self.o = Out(); self.next = 1; self.lab = {}
         for t in (fold, fold, fold): self.fold(t)
+        for f, view, w in getattr(field, 'steps', []):   # mesh edges along the foot and the top of every drawn step, or its rim is a saw-tooth
+            if view not in ('front', 'rear'): continue
+            i, j, _ = VIEW[view]; s = 1 if view == 'front' else -1; d = lambda P: f(P[:, [i, j]]); ok = lambda P: (P[:, 0]*s > 150) & (self.sk.normal(P)[:, 0]*s > .15)
+            for least in (1.4, .9, .9): self.sk.refine(lambda P: ok(P) & (d(P) < 1.) & (d(P) > -w-1.), least)
+            for k in (0., -.25, -.5, -.75, -1.): self.sk.cut(lambda P: d(P)-k*w, lambda P: ok(P) & (np.abs(d(P)-k*w) < 1.5), tol=.1)
+            for _ in range(3): self.sk.even(lambda P: ok(P) & (d(P) < .8) & (d(P) > -w-.8))
     def fold(self, deg):
-        sk = self.sk; E = sk.edges(); n = sk.normal(sk.V); c = (n[E[:, 0]]*n[E[:, 1]]).sum(1); l = np.linalg.norm(sk.V[E[:, 0]]-sk.V[E[:, 1]], axis=1); E = E[(c < np.cos(np.radians(deg))) & (l > .3*sk.h)]
+        """Halve edges along which the skin turns: between the two ends, or in between (a narrow lip with equal normals on both sides)."""
+        sk = self.sk; E = sk.edges(); n = sk.normal(sk.V); a, b = n[E[:, 0]], n[E[:, 1]]; c = (a*b).sum(1); l = np.linalg.norm(sk.V[E[:, 0]]-sk.V[E[:, 1]], axis=1); m = a+b; m /= np.maximum(np.linalg.norm(m, axis=1), 1e-9)[:, None]; P = sk.V[E].mean(1); g = sk.grad(P); q = np.maximum(np.linalg.norm(g, axis=1), .2)
+        E = E[((c < np.cos(np.radians(deg))) | ((g*m).sum(1)/q < np.cos(np.radians(.6*deg))) & (np.abs(P[:, 1]) > .01) | (np.abs(sk.F(P))/q > .08)) & (l > .3*sk.h)]
+        if len(E): k = len(sk.V); sk._split(E[:, 0], E[:, 1], sk.V[E].mean(1)); sk.project(2, np.arange(k, len(sk.V)))
+        # a reflection is drawn from normals interpolated along the edge: halve it wherever that is more than 1.5 degrees off, or highlights look torn
+        E = sk.edges(); n = sk.normal(sk.V); m = n[E[:, 0]]+n[E[:, 1]]; m /= np.maximum(np.linalg.norm(m, axis=1), 1e-9)[:, None]; P = sk.V[E].mean(1); g = sk.grad(P); q = np.maximum(np.linalg.norm(g, axis=1), .2); l = np.linalg.norm(sk.V[E[:, 0]]-sk.V[E[:, 1]], axis=1)
+        E = E[((g*m).sum(1)/q < np.cos(np.radians(1.5))) & (np.abs(P[:, 1]) > .01) & (l > .8)]
         if len(E): k = len(sk.V); sk._split(E[:, 0], E[:, 1], sk.V[E].mean(1)); sk.project(2, np.arange(k, len(sk.V)))
     def trace(self, photo, px, grid=None):
         """Photo pixels -> points on the skin, folded to y>=0. grid=(x0,y0,scale) undoes an enlargement."""
@@ -353,9 +415,11 @@ class Car:
             q = S[k]+v[k]*np.arange(150, 1100, 1.)[:, None]; f = self.sk.f(q[:, 0], np.abs(q[:, 1]), q[:, 2]); m = int(np.argmin(f)); P[k] = q[m]
             if f[m] > 4: print('   trace misses by %.1f cm' % f[m], photo, np.asarray(px)[k].tolist())
         P[:, 1] = np.abs(P[:, 1]); return P
-    def region(self, name, poly, view, ok, over=('',), refine=1, band=2.5):
+    def region(self, name, poly, view, ok, over=('',), refine=1, band=2.5, least=None, limit=None):
+        """limit: a second signed distance; an outline drawn in one view ends there where the skin turns out of that view."""
         k = self.lab.setdefault(name, len(self.lab)+1); ov = [0 if a == '' else self.lab[a] for a in over]; i, j, _ = VIEW[view]
-        poly = np.asarray(poly); poly = poly[:, [i, j]] if poly.shape[1] == 3 else poly; n = self.sk.region(in_view(poly, view), ok, k, ov, refine, band)
+        if view == 'top': ok_ = ok; ok = lambda p: ok_(p) & (p[:, 2] > 45)   # not the underside as well
+        poly = np.asarray(poly); poly = poly[:, [i, j]] if poly.shape[1] == 3 else poly; f = in_view(poly, view); s = (lambda P: np.maximum(f(P), limit(P))) if limit else f; n = self.sk.region(s, ok, k, ov, refine, band, least)
         if n == 0: print('   EMPTY region', name)
         return poly
     def pocket(self, name, view, depth, **k): pocket(self.sk, self.o, self.lab[name], DIR[view] if isinstance(view, str) else view, depth, **k)
@@ -366,10 +430,10 @@ class Car:
     def arches(self, spec, ymin=55, depth=30., lip=1.1, liner='black', inner=40., rear=-32.):
         for i, (x, z, r) in enumerate(spec):
             t = np.linspace(0, 2*np.pi, 96, endpoint=False); n = 'arch%d' % i
-            self.region(n, np.stack([x+r*np.cos(t), z+r*np.sin(t)], 1), 'side', lambda P: P[:, 1] > ymin, over=('', *[a for a in self.lab if not a.startswith('arch')]), refine=1); self.pocket(n, 'side', depth, lip=lip, wall=liner, floor=None); self.drop(n)
+            self.region(n, np.stack([x+r*np.cos(t), z+r*np.sin(t)], 1), 'side', lambda P: P[:, 1] > ymin, over=('', *[a for a in self.lab if not a.startswith('arch')]), refine=1); self.pocket(n, 'side', depth, lip=lip, wall=liner, floor=None, near=lambda P: (np.abs(np.hypot(P[:, 0]-x, P[:, 2]-z)-r) < 1.) | (P[:, 1] < ymin+3)); self.drop(n)   # not the folds inside the wheel opening
             # close the wheelhouse inboard of the tyre, or daylight shows through from the other side
             a = rear if x < 0 else -32.; q = np.radians(np.linspace(a, 180-a, 60)); s = np.stack([np.cos(q), 0*q, np.sin(q)], 1); R = r-lip-.15; at = lambda y, k: np.array([x, y, z])+s*k
-            self.o.strip(liner, [at(ymin+6., R), at(inner, R)], [-s, -s]); self.o.strip(liner, [at(inner, R), at(inner, .1)], [np.tile([0, 1., 0], (60, 1))]*2)
+            self.o.strip(liner, [at(ymin+16., R), at(inner, R)], [-s, -s]); self.o.strip(liner, [at(inner, R), at(inner, .1)], [np.tile([0, 1., 0], (60, 1))]*2)
     def lines(self, photo, px, view, finish, w, depth, ridge=.2, grid=None, n=30, smooth=True):
         """Lamp element drawn on the photo and hung behind the lens."""
         P = self.trace(photo, px, grid); P = spline(P, n) if smooth else np.concatenate([np.linspace(P[k], P[k+1], 8) for k in range(len(P)-1)]); D = DIR[view] if isinstance(view, str) else np.asarray(view, float); self.o.ribbon(finish, P+D*depth, -D, w, ridge); return P
@@ -419,6 +483,7 @@ def word(c, text, at, view, h, adv, finish='steel', r=.17, side=1, slant=0., wid
     for k, ch in enumerate(text):
         for s in GLYPH.get(ch, []):
             s = np.array(s, float); q = np.concatenate([np.linspace(s[i], s[i+1], 4)[:-1] for i in range(len(s)-1)]+[s[-1:]]); x = adv*(k-(len(text)-1)/2)+(q[:, 0]*wide+slant*q[:, 1])*h/2; Q = lift(c.sk, P+x[:, None]*u+(q[:, 1]*h/2)[:, None]*v, n)
+            if view in ('front', 'rear'): i, j, a_ = VIEW[view]; S = np.zeros((len(x), 3)); S[:, 1] = at[0]+x*u[1]/abs(u[1]); S[:, 2] = at[1]+q[:, 1]*h/2*abs(v[2]); S[:, 0] = 270. if view == 'front' else -270.; Q = c.sk.cast(S, DIR[view])   # keeps the line level on a curved panel
             if np.isnan(Q).any(): print('   word off skin', text, ch); continue
             keep = np.r_[True, np.linalg.norm(np.diff(Q, axis=0), axis=1) > 1e-3]; Q = Q[keep]
             if edge: c.o.tube(edge+'*', Q+n*rise*.4, r*1.55, 6, up=n, flat=.6)

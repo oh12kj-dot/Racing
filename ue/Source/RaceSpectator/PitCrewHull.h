@@ -3,6 +3,7 @@
 
 #include "CoreMinimal.h"
 #include "PitCrewMesh.h"
+#include "RoadPitDimensions.h"
 
 // Animation-only clearance volumes. Never used for driving physics. The
 // axes are taken from the recorded vehicle, not the pit lane's tangent.
@@ -14,6 +15,7 @@ namespace RacePitHull
         FVector Origin, Fwd, Side, Up;
         bool bFormula;
         double AxleScale;
+        const FRoadPitDimensions* Road=nullptr;
         FVector Local(FVector P) const
         {
             P-=Origin;
@@ -48,6 +50,21 @@ namespace RacePitHull
                 Add({253,-98,3},{302,98,29}); // front wing and endplates
                 Add({-246,-60,45},{-193,60,96}); // rear wing and pillars
                 Add({28,-59,47},{49,59,69}); // mirrors
+            }
+            else if(Road)
+            {
+                // Road dimensions are read from the exact simulated vehicle spec.
+                // These few conservative volumes protect the shell without filling the
+                // GT3 rear-wing void or treating all road cars as the same coupe.
+                const double F=Road->Wheelbase*.5+Road->FrontOverhang;
+                const double R=Road->Wheelbase*.5+Road->RearOverhang;
+                const double W=Road->Width*.5, H=Road->Height;
+                const double Ride=FMath::Min(Road->Ride[0],Road->Ride[1]);
+                Add({-R,-W*.92,Ride},{F,W*.92,H*.58});
+                Add({-R*.90,-W,Ride},{F*.90,W,H*.65});
+                Add({-R*.58,-W*.82,H*.51},{F*.57,W*.82,H*.88});
+                Add({-R*.42,-W*.74,H*.78},{F*.31,W*.74,H});
+                Add({F*.17,-W-17.,H*.65},{F*.36,W+17.,H*.79}); // mirror envelope
             }
             else
             {

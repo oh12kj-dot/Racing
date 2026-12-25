@@ -31,6 +31,13 @@ namespace Emblems
 #include "RoadSculptCivic.inl"
 #include "RoadSculptDb11.inl"
 #include "RoadSculptMc20.inl"
+#include "RoadSculptCayman.inl"
+#include "RoadSculptSupra.inl"
+#include "RoadSculptZ.inl"
+#include "RoadSculptMustang.inl"
+#include "RoadSculptM2.inl"
+#include "RoadSculptR8.inl"
+#include "RoadSculptGtr.inl"
 
 struct FSculptedShell
 {
@@ -68,6 +75,17 @@ struct FSculptedShell
             float& W=Side[At(I,J,NZ)];W=FMath::Max(W,float(S*A.Y+T*B.Y+U*C.Y));
         });
     }
+    // Raster read between its cells (a nearest-cell read left the trim in steps); empty cells do not count.
+    static double Between(const TArray<float>& Grid,double I,double J,int N)
+    {
+        const int I0=FMath::FloorToInt(I),J0=FMath::FloorToInt(J);double Sum=0.,All=0.;
+        for(int A=0;A<2;++A) for(int B=0;B<2;++B)
+        {
+            const double Share=(A?I-I0:1.-I+I0)*(B?J-J0:1.-J+J0),V=Grid[At(I0+A,J0+B,N)];
+            if(V>1.) {Sum+=Share*V;All+=Share;}
+        }
+        return All>1.e-6?Sum/All:0.;
+    }
     // Pull trim that was fitted to the previous body back under the new skin,
     // and lift anything that would hang below the floor pan.
     void Tuck(FMesh& M,int32 First,double Pan=0.,double Clear=2.2) const
@@ -76,12 +94,12 @@ struct FSculptedShell
         {
             FVector& P=M.P[K];
             P.Z=FMath::Max(P.Z,Pan);
-            const int I=FMath::RoundToInt(P.X/Cell)+NX/2;
-            if(I<0||I>=NX) continue;
-            const float W=Side[At(I,FMath::RoundToInt(P.Z/Cell),NZ)];
-            if(W>1.f&&FMath::Abs(P.Y)>W-Clear) P.Y=FMath::Sign(P.Y)*(W-Clear);
-            const float H=Top[At(I,FMath::RoundToInt(FMath::Abs(P.Y)/Cell),NY)];
-            if(H>1.f&&P.Z>H-Clear) P.Z=H-Clear;
+            const double I=P.X/Cell+NX/2;
+            if(I<0.||I>=NX) continue;
+            const double W=Between(Side,I,P.Z/Cell,NZ);
+            if(W>1.&&FMath::Abs(P.Y)>W-Clear) P.Y=FMath::Sign(P.Y)*(W-Clear);
+            const double H=Between(Top,I,FMath::Abs(P.Y)/Cell,NY);
+            if(H>1.&&P.Z>H-Clear) P.Z=H-Clear;
         }
     }
 
@@ -107,7 +125,8 @@ struct FSculptedShell
         const FFinish Finish[]={{&M,Paint},{&M,Black},{&M,FColor(15,17,20,96)},{&M,Carbon},{&M,FColor(25,26,29,226)},
             {&M,FColor(32,35,39,150)},{&M,Inlet},{&M,FColor(7,8,10,235)},{&M,FColor(24,27,31,104)},{&M,Steel},
             {&M,FColor(226,234,243,19)},{&M,FColor(150,14,20,60)},{&M,Accent},{&M,Hide},{&M,FColor(178,22,30,105)},
-            {&Glass,Ice},{&Optics.Polycarbonate,Ice},{&Optics.Garnet,FColor(105,43,51,64)},{&Stop,Hot}};
+            {&Glass,Ice},{&Optics.Polycarbonate,Ice},{&Optics.Garnet,FColor(105,43,51,64)},{&Stop,Hot},
+            {&M,FColor(74,150,214,90)},{&M,FColor(18,40,112,90)},{&M,FColor(118,121,126,96)}};
         TArray<double> P[3],N[2];TArray<int32> I;
         for(int32 Pass=0;Pass<2;++Pass) for(int32 F=0;F<UE_ARRAY_COUNT(Finish);++F)
         {
@@ -150,7 +169,7 @@ struct FSculptedShell
         }
         for(int32 K=0;K<S.LampCount;++K) for(double Hand:{1.,-1.})
             Optics.Projector(M,{S.Lamps[K][0]-1.,Hand*S.Lamps[K][1],S.Lamps[K][2]-1.6},FVector(.93,.12*Hand,.12),S.Lamps[K][3]);
-        for(double Hand:{1.,-1.}) MirrorAssembly(M,S.MirrorStyle,{S.Mirror.X,Hand*S.Mirror.Y,S.Mirror.Z},Hand,Paint);
+        if(S.MirrorStyle>=0) for(double Hand:{1.,-1.}) MirrorAssembly(M,S.MirrorStyle,{S.Mirror.X,Hand*S.Mirror.Y,S.Mirror.Z},Hand,Paint);
         return At0==Raw.GetData()+Raw.Num();
     }
 };

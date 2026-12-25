@@ -1,4 +1,5 @@
 #include "RoadCarGrid.h"
+#include "PitCrewPlayback.h"
 #include "SimAppOptions.h"
 #include "RoadSportRoster.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -3153,9 +3154,31 @@ namespace RoadArt
     // Exteriors baked from calibrated photographs; nothing downstream may reshape them.
     const FSculptBody* Sculpted(int32 Family)
     {
-        return Family==RoadFamily::Zr1?&RoadSculptData::Zr1:Family==RoadFamily::Camaro?&RoadSculptData::Camaro:
-            Family==RoadFamily::Gr86?&RoadSculptData::Gr86:Family==RoadFamily::Civic?&RoadSculptData::Civic:
-            Family==RoadFamily::Db11?&RoadSculptData::Db11:Family==RoadFamily::Mc20?&RoadSculptData::Mc20:nullptr;
+        static const FSculptBody* const Shapes[]={&RoadSculptData::Supra,&RoadSculptData::Z,&RoadSculptData::Mustang,
+            &RoadSculptData::M2,&RoadSculptData::Cayman,&RoadSculptData::R8,&RoadSculptData::Gtr,&RoadSculptData::Civic,
+            &RoadSculptData::Gr86,&RoadSculptData::Zr1,&RoadSculptData::Camaro,&RoadSculptData::Db11,&RoadSculptData::Mc20};
+        static_assert(UE_ARRAY_COUNT(Shapes)==RoadFamily::FamilyCount);
+        return Shapes[Family];
+    }
+    // Where the interior mirror is glued to the measured windscreen.
+    FVector MirrorBond(int32 Family)
+    {
+        static const FVector Bond[]={{15.5,0.,116.3},{14.2,0.,121.3},{17.6,0.,128.9},{15.5,0.,126.6},{37.5,0.,114.2},{58.6,0.,116.6},{23.2,0.,126.8}};
+        return Bond[Family];
+    }
+    // Photographed shell round a cabin that was laid out for the earlier body.
+    template<class FBody,class FCabin>
+    int32 Assemble(FBody& Body,int32 Family,FColor Paint,const FVector& MirrorBond,FCabin&& Cabin,double Pan=0.)
+    {
+        FSculptedShell Form;
+        const FSculptBody& Shape=*Sculpted(Family);
+        if(!Form.Unpack(Shape,Paint,Body.M,Body.Glass,Body.Stop,Body.Optics)) return INDEX_NONE;
+        Body.PlatePos=Shape.Plate;
+        CabinMirror(Body.M,MirrorBond,Family);
+        const int32 CabinStart=Body.M.P.Num();
+        Cabin();
+        Form.Tuck(Body.M,CabinStart,Pan);
+        return CabinStart;
     }
     bool IsEuro(int32 Family) { return Family==RoadFamily::Db11 || Family==RoadFamily::Mc20; }
 
@@ -3324,7 +3347,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             return V<CabinStart && Body.M.P[V].X<-150. && C.R>.02f && C.R>3.f*C.G && C.R>2.5f*C.B;
         });
         }
-        if(Id==RoadFamily::R8)
+        if(Id==RoadFamily::R8 && !Form)
         {
             // The 4S nose and tail met the wings in hard vertical folds.
             BodyFinish::Roll(Body.M,CabinStart,[](const FVector& P){
@@ -3398,6 +3421,10 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             else if(IsEuro(Id)) Mount(FEuroRoadAxle(Id==RoadFamily::Mc20,K<2,Side));
             else if(RoadFamily::IsRightHandDrive(Id)) Mount(FCivicGr86Axle(Id==RoadFamily::Civic,K<2,Side));
             else Mount(FRoadAxle(Id,K<2,Side));
+            // The Camaro's published track and tyre width add up to more than its
+            // published body width; seat its wheels just inside the arch lips.
+            if(Id==RoadFamily::Camaro) for(FMesh* Part:{&Wheels[K],&Calipers[K]})
+                for(auto& P:Part->P) P.Y-=Side*(K<2?1.6:2.2);
         }
         for(int Index=0;Index<SimMaxCars;++Index)
         {
@@ -3448,8 +3475,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
                 PlateAt.X=Rear-1.04;
             }
             Registration(Trim,PlateAt,Index+1);
-            // The Supra's nose and hatch already carry dedicated emblems.
-            if(Id!=RoadFamily::Supra && !FParse::Param(FCommandLine::Get(),TEXT("SimAppNoEmblems")))
+            if(!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoEmblems")))
             {
                 if(Form) Emblems::Seated(Trim,*Form,Id);
                 else Emblems::Add(Trim,Body.M,Id);
@@ -3512,36 +3538,22 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         if(Id<3)
         {
             FCoach Body(Id,BasePaint);
-            Body.Shell();
-            Body.Canopy();
-            Body.Face(true);
-            Body.Face(false);
-            const int32 CabinStart=Body.M.P.Num();
-            Body.Cabin();
-            if(!InstallFamily(Id,Body,CabinStart)) return false;
+            if(!InstallFamily(Id,Body,Assemble(Body,Id,BasePaint,MirrorBond(Id),[&]{Body.Cabin();}))) return false;
         }
         else if(Id<RoadFamily::R8)
         {
             FNewCoach Body(Id,BasePaint);
-            const int32 CabinStart=Body.Build();
-            TOptional<FVector> FrontPlate;
-            if(Id==RoadFamily::M2) FrontPlate=Body.Skin(Body.D.Nose,0.,.426)+X*2.37;
-            if(!InstallFamily(Id,Body,CabinStart,FrontPlate)) return false;
+            if(!InstallFamily(Id,Body,Assemble(Body,Id,BasePaint,MirrorBond(Id),[&]{Body.Cabin();}))) return false;
         }
         else if(IsHero(Id))
         {
-            if(HeroFor(Id)==HeroRoadModel::R8)
-            {
-                FR8Coach Body(BasePaint);
-                const int32 CabinStart=Body.Build();
-                if(!InstallFamily(Id,Body,CabinStart)) return false;
-            }
-            else
-            {
-                FGtrCoach Body(BasePaint);
-                const int32 CabinStart=Body.Build();
-                if(!InstallFamily(Id,Body,CabinStart)) return false;
-            }
+            FHeroCoach Body;
+            const HeroRoad::FCoachSkin Skin(HeroFor(Id),BasePaint);
+            const int32 CabinStart=Assemble(Body,Id,BasePaint,MirrorBond(Id),[&]{
+                if(Id==RoadFamily::R8) HeroRoad::EngineGlassBay(Body.M);
+                HeroRoad::Cabin(Body.M,Skin);
+            });
+            if(!InstallFamily(Id,Body,CabinStart)) return false;
         }
         else if(IsGm(Id))
         {
@@ -3592,7 +3604,7 @@ void FRoadCarGrid::SetPhotoSubject(int32 Index)
     }
 }
 
-void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording& Recording,int64 Frame,int64 Next,double Alpha)
+void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording& Recording,int64 Frame,int64 Next,double Alpha,const FPitCrewPlayback& PitCrew)
 {
     if(!Cars.IsValidIndex(Index)) return;
     const auto& A=Recording.Get(Frame);
@@ -3611,9 +3623,15 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
     {
         const SimPose& U=A.Wheel[4*Index+K];
         const SimPose& V=B.Wheel[4*Index+K];
-        const FVector Hub=FMath::Lerp(SimCoords::ToUeLocation(U.position),SimCoords::ToUeLocation(V.position),Alpha);
+        const FVector Hub=FMath::Lerp(SimCoords::ToUeLocation(U.position),SimCoords::ToUeLocation(V.position),Alpha)
+            + FVector(0.,0.,PitCrew.HubLiftCm(Index));
         const FQuat Q=FQuat::Slerp(SimCoords::ToUeRotation(U.orientation),SimCoords::ToUeRotation(V.orientation),Alpha);
-        if(auto* Wheel=Car.Wheel[K].Get()) Wheel->SetWorldLocationAndRotation(Hub,Q);
+        if(auto* Wheel=Car.Wheel[K].Get())
+        {
+            Wheel->SetWorldLocationAndRotation(Hub,Q);
+            const bool bInstalled=!PitCrew.WheelOff(Index,K);
+            if(Wheel->IsVisible()!=bInstalled) Wheel->SetVisibility(bInstalled);
+        }
         // Recover the unsprung carrier orientation from the axle only.
         // Tyre spin around that axle must never rotate the brake caliper.
         if(auto* Caliper=Car.Caliper[K].Get()) {

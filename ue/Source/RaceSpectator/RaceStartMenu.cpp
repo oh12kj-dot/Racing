@@ -217,8 +217,7 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
 
     SprintChoice = Option(TEXT("5 laps"),Lime,[this](){ return SelectedLaps==5; },[this](){ return SetLaps(5); });
     FeatureChoice = Option(TEXT("8 laps"),Lime,[this](){ return SelectedLaps==8; },[this](){ return SetLaps(8); });
-    FeatureChoice->SetEnabled(TAttribute<bool>::CreateLambda([this](){ return SelectedClass!=ERaceClass::Road; }));
-    FeatureChoice->SetToolTipText(FText::FromString(TEXT("GT3 and Formula only; one required stop in laps 3-5.")));
+    FeatureChoice->SetToolTipText(FText::FromString(TEXT("One required stop in laps 3-5 for all classes.")));
 
     const auto ClearChoice = Option(TEXT("Clear"),Lime,[this](){ return !bRainSelected; },[this](){ return SetWeather(false); });
     RainChoice = Option(TEXT("Light rain"),Ice,[this](){ return bRainSelected; },[this](){ return SetWeather(true); });
@@ -332,7 +331,7 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
                             [SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",12)).ColorAndOpacity(Muted)
                                 .Text_Lambda([this](){ return Actions.DisplayStatus(); })]
                             + SVerticalBox::Slot().AutoHeight().Padding(0,5,0,0)
-                            [Text(TEXT("Quick start: 5/8 GT3  /  F/G Formula  /  T Road Sport"),12,Muted)]]
+                            [Text(TEXT("Quick start: 5/8 GT3  /  F/G Formula  /  T/Y Road Sport"),12,Muted)]]
                         + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,14,0)
                         [Text(TEXT("F9  Resolution     F10  Window mode     Esc  Exit"),12,Muted)]
                         + SHorizontalBox::Slot().AutoWidth()[Control(TEXT("Settings  [F8]"),[this](){ Actions.Settings(); })]]
@@ -376,19 +375,18 @@ FReply SRaceStartMenu::OpenGarage()
 FReply SRaceStartMenu::SetClass(ERaceClass RaceClass)
 {
     SelectedClass = RaceClass;
-    if (SelectedClass==ERaceClass::Road) SelectedLaps = 5;
     return FReply::Handled();
 }
 
 FReply SRaceStartMenu::SetLaps(uint32 Laps)
 {
-    if (Laps==5 || (Laps==8 && SelectedClass!=ERaceClass::Road)) SelectedLaps = Laps;
+    if (Laps==5 || Laps==8) SelectedLaps = Laps;
     return FReply::Handled();
 }
 
 FReply SRaceStartMenu::StartSelected()
 {
-    if (SelectedClass==ERaceClass::Road) Actions.Road();
+    if (SelectedClass==ERaceClass::Road) Actions.Road(SelectedLaps);
     else if (SelectedClass==ERaceClass::Formula) Actions.Formula(SelectedLaps);
     else Actions.Start(SelectedLaps);
     return FReply::Handled();
@@ -425,9 +423,10 @@ FReply SRaceStartMenu::OnKeyDown(const FGeometry&, const FKeyEvent& Event)
         SetLaps(Key==EKeys::F ? 5 : 8);
         return StartSelected();
     }
-    if (Key==EKeys::T)
+    if (Key==EKeys::T || Key==EKeys::Y)
     {
         SetClass(ERaceClass::Road);
+        SetLaps(Key==EKeys::T ? 5 : 8);
         return StartSelected();
     }
     if (Key==EKeys::V) return OpenGarage();
@@ -445,10 +444,11 @@ FReply SRaceStartMenu::OnKeyDown(const FGeometry&, const FKeyEvent& Event)
 
 bool SRaceStartMenu::RunInputCheck(uint32 Laps, bool bMouse, bool bRain, bool bDamage, bool bFormula, bool bRoad)
 {
-    if ((Laps!=5 && Laps!=8) || (bFormula && bRoad) || (bRoad && Laps!=5)) return false;
+    if ((Laps!=5 && Laps!=8) || (bFormula && bRoad)) return false;
 
     const auto Click = [](const TSharedPtr<SButton>& Button)
     {
+        if (!Button.IsValid() || !Button->IsEnabled()) return false;
         const FGeometry& G = Button->GetCachedGeometry();
         const FVector2D Point = G.LocalToAbsolute(G.GetLocalSize()*.5f);
         const TSet<FKey> Buttons { EKeys::LeftMouseButton };
@@ -466,10 +466,10 @@ bool SRaceStartMenu::RunInputCheck(uint32 Laps, bool bMouse, bool bRain, bool bD
     if (bDamageSelected || (!bMouse && (!ChangeDamage() || !bDamageSelected))) return false;
     if (bMouse)
     {
-        // Exercise a stale 8-lap GT3 selection before switching to Road.
+        // Distance is independent of class: switching to Road keeps the 8-lap selection.
         if (bRoad && (!Click(FeatureChoice) || SelectedLaps!=8)) return false;
         if (!Click(bRoad ? RoadChoice : bFormula ? FormulaChoice : GT3Choice)) return false;
-        if (bRoad && SelectedLaps!=5) return false;
+        if (bRoad && SelectedLaps!=8) return false;
         if (!Click(Laps==5 ? SprintChoice : FeatureChoice)) return false;
     }
     if (bRain && !(bMouse ? Click(RainChoice) : Press(EKeys::R))) return false;
@@ -477,6 +477,6 @@ bool SRaceStartMenu::RunInputCheck(uint32 Laps, bool bMouse, bool bRain, bool bD
     if (!bDamage && (!ChangeDamage() || bDamageSelected)) return false;
     if (bRainSelected!=bRain || bDamageSelected!=bDamage) return false;
     if (bMouse) return Click(StartChoice);
-    return Press(bRoad ? EKeys::T : bFormula ? (Laps==5 ? EKeys::F : EKeys::G)
+    return Press(bRoad ? (Laps==5 ? EKeys::T : EKeys::Y) : bFormula ? (Laps==5 ? EKeys::F : EKeys::G)
         : Laps==5 ? EKeys::Five : EKeys::Eight) && bDamageSelected==bDamage;
 }

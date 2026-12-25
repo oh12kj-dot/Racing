@@ -683,6 +683,17 @@ private:
     // of the sound, how far that is turned down now, and the PA gain now.
     bool bVenuePALift=true, bReplayHoldPA=true;
     float PABandLow=0.f, PABandHigh=0.f, PABandPower=0.f, PABed=1.f, PAGain=0.f;
+    // The announcement comes from the loudspeakers nearest the camera, each as late as it is further away, and rings
+    // on over the venue (2026-12-25; -SimAppNoVenuePAEcho: one loudspeaker, dry).
+    struct FPASpeaker { int32 Delay=0, WantDelay=0; float Gain=0.f, WantGain=0.f, X=.7f, Y=.7f, WantX=.7f, WantY=.7f; };
+    static constexpr int32 PASpeakerCount=4, PALineSize=65536, PACombSize=4096, PACombCount=8;
+    bool bVenuePAEcho=true;
+    FPASpeaker PASpeakers[PASpeakerCount];
+    TArray<float> PALine, PACombs;   // what the loudspeakers were sent; the ringing, four combs a side
+    float PACombLow[PACombCount]={}, PAOpen=0.f;
+    int32 PALineAt=0, PATail=0;
+    void AimVenueSpeakers(const FVector& Eye,const FVector& Right);
+    void ClearVenueSpeakers();
     FVoice Voice[MaxCars];
     uint32 Random=0x1c0773bdu;
     bool bSingleSeater=false, bFormulaExterior=false, bRoadSport=false;

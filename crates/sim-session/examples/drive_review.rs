@@ -65,8 +65,12 @@ fn race(mode: &str, seed: u64, assets: &Path) -> Result<RaceSession, Box<dyn std
             "gt_proto_a",
             StrategyArm::All,
         ),
-        "R5" => (Pb2Config::app_road(), "road_supra", StrategyArm::None),
-        _ => return Err("Expected F5, F8, G5, G8, W5, W8, or R5".into()),
+        "R5" | "R8" => (
+            Pb2Config::app_road_laps(mode[1..].parse()?),
+            "road_supra",
+            StrategyArm::None,
+        ),
+        _ => return Err("Expected F5, F8, G5, G8, W5, W8, R5, or R8".into()),
     };
     if mode.starts_with('W') {
         config.surface_condition = sim_track::surface::SurfaceCondition::LightRainWithWets;

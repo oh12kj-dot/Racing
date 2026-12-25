@@ -110,7 +110,7 @@
 | `-SimAppNoMown` | スイッチ | VenueScene.cpp | 芝の刈り目を出さない |
 | `-SimAppNoPaddockActivity` | スイッチ | VenueFacilities.cpp | パドックの係員と台車を出さない |
 | `-SimAppNoPip` | スイッチ | RaceBattlePip.cpp | 子画面（バトル・ピット）を切る |
-| `-SimAppNoPitCrew` | スイッチ | PitCrewPlayback.cpp | ピット作業員を出さない |
+| `-SimAppNoPitCrew` | スイッチ | PitCrewPlayback.cpp, RaceSpectatorGameMode.cpp | ピット作業員を出さない |
 | `-SimAppNoPitMarkings` | スイッチ | TrackMesh.cpp | ピットの路面表示を出さない |
 | `-SimAppNoPostRace` | スイッチ | RaceAudio.cpp | レース後のまとめに足した文（ドライバー・オブ・ザ・デイ）を言わない |
 | `-SimAppNoPredictions` | スイッチ | RaceAudio.cpp | 実況の予想と追いつく見通しを言わない |
@@ -140,6 +140,7 @@
 | `-SimAppNoTreeSway` | スイッチ | VenueMotion.h | 木の揺れを止める |
 | `-SimAppNoVenueFlags` | スイッチ | VenueFacilities.cpp | 会場の旗を出さない |
 | `-SimAppNoVenuePA` | スイッチ | RaceVenuePA.cpp | 場内放送を切る |
+| `-SimAppNoVenuePAEcho` | スイッチ | RaceAudio.cpp | 場内放送を最寄りのスピーカー1か所だけにし、響きをつけない |
 | `-SimAppNoVenuePALift` | スイッチ | RaceAudio.cpp | 場内放送を大きくせず、周りの音も下げない（2026-12-24 より前の音量） |
 | `-SimAppNoVenuePolish` | スイッチ | RaceSpectatorGameMode.cpp | 会場の細かい作り込みを省く |
 | `-SimAppNoVenueScenery` | スイッチ | RaceSpectatorGameMode.cpp | 会場の景色だけを作らない（壁と路面は残る） |

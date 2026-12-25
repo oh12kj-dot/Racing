@@ -812,10 +812,10 @@ pub struct Pb2Config {
     /// Green-flag pass preparation (`World::set_green_pass_preparation`). Read only for the
     /// expanded GT3 field with `incident_flags` over 5 or 8 laps; on in every preset.
     pub green_pass_preparation: bool,
-    /// Tyre-only short service (9.5 s minimum stop). Read only for the expanded GT3 field over
+    /// Tyre-only short service (9.5 s minimum stop). Read only for expanded GT3 and Road Sport over
     /// 8 laps with `PitCallPolicy::Laps`; on in every preset.
     pub brisk_pit: bool,
-    /// Team-by-team pit calls (`docs/pit-team-strategy.md`). Read only for GT3, or the formula
+    /// Team-by-team pit calls (`docs/pit-team-strategy.md`). Read only for GT3, Road Sport or the formula
     /// stop, over 8 laps with `PitCallPolicy::Laps`; on in every preset. Off: staggered calls.
     pub team_pits: bool,
 }
@@ -942,8 +942,13 @@ impl Pb2Config {
         }
     }
 
-    /// Fixed first-release road rules; later roster selection can reuse the class.
+    /// Default road sprint, also used by test drives.
     pub fn app_road() -> Self {
+        Self::app_road_laps(5)
+    }
+
+    /// Road Sport shares the spectator distance/pit rules but keeps its field and tyres.
+    pub fn app_road_laps(laps: u32) -> Self {
         Self {
             spectator_road: true,
             tow_look: 3,
@@ -953,7 +958,7 @@ impl Pb2Config {
             late_brake_mode: 0,
             hot_wide: false,
             mistake_press_size: Some(0.40),
-            ..Self::app(false, 5)
+            ..Self::app(false, if laps == 8 { 8 } else { 5 })
         }
         .with_desktop_pits()
     }
@@ -1245,7 +1250,7 @@ impl RaceSession {
                 follow_gap_dr: config.follow_gap_dr,
                 follow_gap_geom: config.follow_gap_geom,
                 surface_condition: config.surface_condition,
-                ..Pb2Config::app_road()
+                ..Pb2Config::app_road_laps(config.total_laps)
             }
         } else {
             config
@@ -1327,7 +1332,7 @@ impl RaceSession {
             && world.track().name() == "Aoyama Ring"
             && config.real_grid
             && config.start_lanes
-            && config.total_laps == 5
+            && matches!(config.total_laps, 5 | 8)
             && config.surface_condition == sim_track::surface::SurfaceCondition::Dry;
         if let Some(ref specs) = road_specs {
             world.enable_overtaking_foundation();
@@ -1387,7 +1392,13 @@ impl RaceSession {
             sim_core::ConsumablesConfig::race_default()
         };
         world.set_consumables(Some(consumables));
-        let pit_specs: Vec<VehicleParams> = if let Some(ref specs) = gt3_specs {
+        let road_stop = config.spectator_road
+            && matches!(config.pit_call_policy, PitCallPolicy::Laps { .. });
+        let pit_specs: Vec<VehicleParams> = if let Some(specs) = road_specs.as_ref().filter(|_| road_stop)
+        {
+            // Register the pit approach and braking profile for every road car, not just the Supra.
+            specs.to_vec()
+        } else if let Some(ref specs) = gt3_specs {
             specs.clone()
         } else if config.mixed {
             (0..sim_core::variants::VARIANT_COUNT)
@@ -1396,7 +1407,7 @@ impl RaceSession {
         } else {
             vec![params.clone()]
         };
-        if !config.spectator_road {
+        if !config.spectator_road || road_stop {
             world.enable_pit_lane(pit_def, &pit_specs);
         }
 
@@ -1499,6 +1510,9 @@ impl RaceSession {
         } else if road_grid {
             world.prepare_road_grid();
         }
+        if road_specs.is_some() && config.real_grid && config.start_lanes {
+            world.prepare_observed_grid_torque();
+        }
         if config.spectator_gt3
             && config.spectator_gt3_expanded
             && config.incident_flags
@@ -1521,8 +1535,7 @@ impl RaceSession {
         rc.try_transition(RaceState::Countdown).expect("Countdown");
         let wiring = StageCWiring::new(&world).map_err(SessionError::Wiring)?;
 
-        let brisk_pits = config.spectator_gt3
-            && config.spectator_gt3_expanded
+        let brisk_pits = ((config.spectator_gt3 && config.spectator_gt3_expanded) || road_stop)
             && config.total_laps == 8
             && matches!(config.pit_call_policy, PitCallPolicy::Laps { .. })
             && config.brisk_pit;
@@ -1548,7 +1561,7 @@ impl RaceSession {
         }
         // Do not tie the new policy to service speed (the legacy timing switch
         // still changes service time only), and keep custom/legacy races stable.
-        let team_strategy = (config.spectator_gt3 || formula_stop)
+        let team_strategy = (config.spectator_gt3 || formula_stop || road_stop)
             && config.total_laps == 8
             && matches!(config.pit_call_policy, PitCallPolicy::Laps { .. })
             && config.team_pits;
@@ -1589,8 +1602,8 @@ impl RaceSession {
             }
         }
         let mut pit = PitWiring::new(&world, pit_def, rules, plan);
-        // Constant rain always replaces rain tyres with a fresh rain set at the pit.
-        if rain {
+        // Fit a fresh set of the same compound: road tyres remain treaded in either weather.
+        if rain || road_stop {
             pit.fit_temp_c = consumables.start_tyre_temp_c;
         }
         pit.call_policy = config.pit_call_policy;

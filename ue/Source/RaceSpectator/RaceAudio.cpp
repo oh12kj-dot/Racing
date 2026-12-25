@@ -275,6 +275,8 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
     VenuePA.Load(Assets/TEXT("Audio/PA"),[this](const FString& File,TArray<float>& Out) { LoadMono(File,Out); });
     VenuePA.Configure(RaceSeed,0);
     bVenuePALift=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoVenuePALift"));
+    bVenuePAEcho=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoVenuePAEcho"));
+    ClearVenueSpeakers();
     bReplayHoldPA=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoReplayHoldPA"));
     LoadSettings();
     bReferenceCabinContacts=FParse::Param(FCommandLine::Get(),TEXT("SimAppAudioReferenceCabinContacts"));
@@ -576,6 +578,7 @@ void FRaceAudio::Discontinuity()
     ResetSpeech();
     Master=0.f; Cheer=0.f; PAKind=-1; PAIndex=0;
     VenuePA.StopSpeaking();
+    ClearVenueSpeakers();
     RainGlass=RainTargetGlass=RainTick=0.f; RainCountdown=0;
     RainRandom=0xe93481a5u^uint32(VoiceSeed); if(!RainRandom) RainRandom=1u;
     for(auto& V:Voice)
@@ -928,6 +931,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
     }
     DistantRPM=AmpSum>.002f ? Weighted/AmpSum : 2300.f;
     CrowdT=0.f; CrowdPan=PAPan=0.f;
+    AimVenueSpeakers(Eye,Right);
     if(Geometry)
     {
         for(const auto& S:Stands)
@@ -1017,6 +1021,46 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
     }
 }
 
+void FRaceAudio::ClearVenueSpeakers()
+{
+    PALine.Reset(); PALine.SetNumZeroed(PALineSize);
+    PACombs.Reset(); PACombs.SetNumZeroed(PACombSize*PACombCount);
+    FMemory::Memzero(PACombLow);
+    PALineAt=PATail=0; PAOpen=0.f;
+}
+
+void FRaceAudio::AimVenueSpeakers(const FVector& Eye,const FVector& Right)
+{
+    // Loudspeakers stand along the grandstands and the spectator banks. The nearest one sets the time and the level;
+    // the next three, at least 60 m apart so that they are heard as separate places, follow by their extra distance.
+    struct FNear { FVector P; float D; };
+    TArray<FNear,TInlineAllocator<64>> All;
+    if(Geometry)
+    {
+        for(const FVector& S:Stands) All.Add({S,float(FVector::Dist(S,Eye)*.01)});
+        for(const FVector& S:BankCrowd) All.Add({S,float(FVector::Dist(S,Eye)*.01)});
+        All.Sort([](const FNear& A,const FNear& B){ return A.D<B.D; });
+    }
+    TArray<FNear,TInlineAllocator<PASpeakerCount>> Use;
+    for(const FNear& N:All)
+    {
+        if(Use.Num()==(bVenuePAEcho ? PASpeakerCount : 1)) break;
+        if(!Use.ContainsByPredicate([&N](const FNear& U){ return FVector::DistSquared(U.P,N.P)<FMath::Square(6000.); })) Use.Add(N);
+    }
+    for(int32 K=0;K<PASpeakerCount;++K)
+    {
+        FPASpeaker& S=PASpeakers[K];
+        S.WantGain=K==0 && Use.IsEmpty() ? 1.f : 0.f;
+        if(!Use.IsValidIndex(K)) continue;
+        const float First=FMath::Max(Use[0].D,40.f), Far=FMath::Max(Use[K].D,40.f);
+        S.WantDelay=FMath::Clamp(FMath::RoundToInt((Use[K].D-Use[0].D)/343.f*Rate),0,int32(.60f*Rate));
+        S.WantGain=K==0 ? 1.f : .62f*FMath::Pow(First/Far,.6f);
+        // Even the near one is never hard to one side: its sound also comes back from the ground and the stands.
+        const float Pan=.7f*float(FVector::DotProduct((Use[K].P-Eye).GetSafeNormal(),Right));
+        S.WantX=FMath::Sqrt(.5f*(1.f-Pan)); S.WantY=FMath::Sqrt(.5f*(1.f+Pan));
+    }
+}
+
 void FRaceAudio::Generate(int32 Frames,bool bRunning)
 {
     Block.SetNumUninitialized(Frames*2);
@@ -1057,9 +1101,17 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
     const float Py=FMath::Sqrt(.5f*(1.f+FMath::Clamp(PAPan,-1.f,1.f)));
     // Venue PA on its own: loudest near the stands and banks, still faintly heard elsewhere outside the cabin.
     const float VenuePAFarGain=.65f*FMath::Max(bVenuePACabin ? 0.f : .05f,FMath::Min(.29f,CrowdT*6.4f));
+    // Level in the speech band, measured on the desktop build: the commentary is at .087 at 100 % and .15 at 200 %.
+    constexpr float ClipBandLevel=.058f, PAMinBed=.22f, PAUnderSpeech=.42f, PARing=.075f;
+    static constexpr int32 PACombLength[PACombCount]={2389,2749,3041,3413,2467,2801,3109,3547};
+    float PACombBack[PACombCount];
+    for(int32 K=0;K<PACombCount;++K) PACombBack[K]=FMath::Pow(10.f,-3.f*PACombLength[K]/(1.4f*Rate));
+    const float CastVolume=bCommentaryEnabled ? GetVolume(ERaceAudioBus::Commentary) : 1.f;
+    const float PALevel=.062f*FMath::Pow(FMath::Clamp(CastVolume,.7f,2.f),.8f), PAFullGain=PALevel/ClipBandLevel*UE_SQRT_2;
     const float SpeechLowCut=1.f-FMath::Exp(-TAU*400.f/Rate), SpeechHighCut=1.f-FMath::Exp(-TAU*3500.f/Rate);
     for(int32 I=0;I<Frames;++I)
     {
+        float PARearL=0.f, PARearR=0.f;
         const float NL=Noise(), NR=Noise();
         Approach(WindL,NL,.030f); Approach(WindR,NR,.033f);
         Approach(MidL,NL,.095f); Approach(MidR,NR,.11f);
@@ -1330,23 +1382,53 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
         L*=1.f-SpeechDuck; R*=1.f-SpeechDuck;
         if(bVenuePALift)
         {
-            // An announcement is held about 3 dB under the rest of the sound in the speech band. Beside engines that
-            // takes more level than there is headroom for, so the rest gives way while it lasts: at most 13 dB here,
-            // which is less at the ear because the output knee below was already holding the engines down.
-            // A commentary or radio line comes first: the PA then goes on about 10 dB under the speaker.
+            // An announcement is as loud as the commentary the viewer has set, less about 3 dB (2026-12-25: a level
+            // only relative to the engines was far below it, and lost). The rest of the sound gives way while it
+            // lasts, at most 13 dB. A commentary or radio line comes first: the PA then goes on under the speaker.
             Approach(PABandLow,.5f*(L+R),SpeechLowCut);
             Approach(PABandHigh,.5f*(L+R)-PABandLow,SpeechHighCut);
             Approach(PABandPower,PABandHigh*PABandHigh,.00005f);
             const bool bHeard=bVenuePAOn && !bVenuePACabin;
             const bool bLift=bHeard && !bAudibleVoice && !TailVoice && FadeIndex>=FadeOut.Num();
-            constexpr float ClipBandLevel=.058f, FullGain=.42f, MaxGain=1.2f, MinBed=.22f, UnderSpeech=.45f;
-            const float Want=FMath::Max(VenuePAFarGain,.80f*FMath::Sqrt(PABandPower)/ClipBandLevel);
-            const float BedTarget=bLift ? FMath::Clamp(FullGain/Want,MinBed,1.f) : 1.f;
+            const float BedTarget=bLift ? FMath::Clamp(PALevel/FMath::Max(1.e-4f,FMath::Sqrt(PABandPower)),PAMinBed,1.f) : 1.f;
             Approach(PABed,BedTarget,BedTarget<PABed ? .0005f : .00008f);
-            Approach(PAGain,bLift ? FMath::Min(MaxGain,Want*BedTarget) : bHeard ? UnderSpeech : VenuePAFarGain,.0005f);
+            Approach(PAGain,bHeard && !bLift ? PAUnderSpeech*PAFullGain : PAFullGain,.0005f);
             L*=PABed; R*=PABed;
-            const float Sig=VenuePASample*PAGain;
-            L+=Sig*Px; R+=Sig*Py;
+            Approach(PAOpen,bVenuePACabin ? 0.f : 1.f,.002f);
+            if(bHeard) PATail=3*Rate;
+            if(PATail>0)
+            {
+                --PATail;
+                PALine[PALineAt]=bHeard ? VenuePASample*PAGain : 0.f;
+                float X=0.f, Y=0.f;
+                for(FPASpeaker& S:PASpeakers)
+                {
+                    // Another loudspeaker, or the same one from another place: out, move, in again (about 20 ms).
+                    const bool bMove=FMath::Abs(S.WantDelay-S.Delay)>Rate/100;
+                    if(bMove && S.Gain<.01f) S.Delay=S.WantDelay;
+                    Approach(S.Gain,bMove ? 0.f : S.WantGain,.004f);
+                    Approach(S.X,S.WantX,.001f); Approach(S.Y,S.WantY,.001f);
+                    const float Tap=PALine[(PALineAt-S.Delay)&(PALineSize-1)]*S.Gain;
+                    X+=Tap*S.X; Y+=Tap*S.Y;
+                }
+                if(bVenuePAEcho)
+                {
+                    // The ringing: damped combs, a different set for each side, fading by 60 dB in about 1.4 s.
+                    float Wet[2]={};
+                    for(int32 K=0;K<PACombCount;++K)
+                    {
+                        float& Cell=PACombs[K*PACombSize+(PALineAt&(PACombSize-1))];
+                        const float Back=PACombs[K*PACombSize+((PALineAt-PACombLength[K])&(PACombSize-1))];
+                        Approach(PACombLow[K],Back,.42f);
+                        Cell=.5f*(X+Y)+PACombLow[K]*PACombBack[K];
+                        Wet[K/4]+=Back;
+                    }
+                    X+=PARing*Wet[0]; Y+=PARing*Wet[1];
+                    PARearL=.6f*PAOpen*PARing*Wet[0]; PARearR=.6f*PAOpen*PARing*Wet[1];
+                }
+                PALineAt=(PALineAt+1)&(PALineSize-1);
+                L+=PAOpen*X; R+=PAOpen*Y;
+            }
         }
         // Keep duck detection calibrated to the stock bed, then apply user level.
         L*=SceneGain; R*=SceneGain;
@@ -1384,8 +1466,8 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
         {
             // Same gains as the stereo bed above: duck, then the user's scene level.
             const float BedGain=(1.f-SpeechDuck)*PABed*SceneGain;
-            const float SL=BedGain*(RearL+.55f*AmbL+.60f*(FirstL+RoomL));
-            const float SR=BedGain*(RearR+.55f*AmbR+.60f*(FirstR+RoomR));
+            const float SL=BedGain*(RearL+.55f*AmbL+.60f*(FirstL+RoomL))+SceneGain*PARearL;
+            const float SR=BedGain*(RearR+.55f*AmbR+.60f*(FirstR+RoomR))+SceneGain*PARearR;
             const float FL=L-BedGain*(MoveL+.30f*(FirstL+RoomL))-SpeechC;
             const float FR=R-BedGain*(MoveR+.30f*(FirstR+RoomR))-SpeechC;
             const float Centre=1.25f*SpeechC;
@@ -2386,6 +2468,8 @@ void FRaceAudio::ResetBroadcastHistory()
 FRaceAudio::ECall FRaceAudio::RaceOpeningCue(uint32 Laps) const
 {
     if(Laps!=5 && Laps!=8) return ECall::Count;
+    // Road 8 has no dedicated recording: use the dry/wet grid preview and green call,
+    // followed by the existing accurate eight-lap/one-stop format cue. Never play Road 5.
     if(bRoadSport) return Laps==5 ? ECall::CastOpenRoad5 : ECall::Count;
     if(bSingleSeater)
         return Wetness>.5f ? ECall::Count : Laps==5 ? ECall::CastOpenFormula5 : ECall::CastOpenFormula8;
@@ -3105,7 +3189,7 @@ void FRaceAudio::DispatchGridTalk(int64 Frame,int64 ShowFrames,const FSimFrame& 
         return false;
     };
     const ECall Weather=Wetness>.5f ? ECall::CastGridWet : ECall::CastGridDry;
-    const ECall Format=RaceLaps==5 ? ECall::CastGridFormat5 : RaceLaps==8 && !bRoadSport ? ECall::CastGridFormat8 : ECall::Count;
+    const ECall Format=RaceLaps==5 ? ECall::CastGridFormat5 : RaceLaps==8 ? ECall::CastGridFormat8 : ECall::Count;
     // Two cars next to each other in the first eight, from the hash.
     const int32 Place=1+int32(SpeechHash(0,733,VoiceSeed)%7);
     int32 First=INDEX_NONE, Next=INDEX_NONE;
@@ -4103,7 +4187,7 @@ bool FRaceAudio::DispatchScored(int64 Frame,const FSimFrame& B,int32 Lead,int32 
     if(Payoff!=INDEX_NONE) Offer(CandStoryPayoff,1.3,1.,0);
     // Strategy (stage 2 H): a car on screen that has not stopped yet, once others have, in the formats with a stop.
     int32 Unstopped=INDEX_NONE;
-    if(!bNoNameOnly && bLegacyOk && RaceLaps>=8 && !bRoadSport && LapNow>=3 && OnAir.Car>=0 && OnAir.Car<Cars && Racing(OnAir.Car) &&
+    if(!bNoNameOnly && bLegacyOk && RaceLaps>=8 && LapNow>=3 && OnAir.Car>=0 && OnAir.Car<Cars && Racing(OnAir.Car) &&
         B.Status[OnAir.Car].stops==0 && B.Status[OnAir.Car].position<=10 && Facts.LastAt(FactKey(EFact::StillToStop,OnAir.Car))<0)
     {
         bool bOthers=false;
@@ -4124,7 +4208,7 @@ bool FRaceAudio::DispatchScored(int64 Frame,const FSimFrame& B,int32 Lead,int32 
     }
     // Strategy (design-contract-2.md 3), in the formats with a stop: the fresher tyres of the pair on screen, and a
     // change of pace of the car on screen unless its radio call is on the way.
-    const bool bStrategy=bStrategyTalk && !bNoNameOnly && bLegacyOk && RaceLaps>=8 && !bRoadSport;
+    const bool bStrategy=bStrategyTalk && !bNoNameOnly && bLegacyOk && RaceLaps>=8;
     int32 Fresher=INDEX_NONE;
     if(bStrategy && Front!=INDEX_NONE && Facts.LastAt(FactKey(EFact::FresherTyres,Front,Back))<0 && HasCue(ECall::CastFresherTyres,BroadcastMask))
     {
