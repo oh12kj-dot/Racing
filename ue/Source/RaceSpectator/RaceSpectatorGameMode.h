@@ -61,6 +61,7 @@
 #include "RaceControls.h"
 #include "RaceRunSummary.h"
 #include "RaceSpectatorQa.h"
+#include "RaceStartup.h"
 #include "RaceSpectatorGameMode.generated.h"
 
 class ACineCameraActor;
@@ -73,13 +74,6 @@ class SRaceGarageOverlay;
 class SRaceLoadingOverlay;
 class SRaceSettings;
 struct FRaceStartActions;
-
-/** The race to run, as decided before the simulation is loaded. */
-struct FRacePlan
-{
-	uint32 Preset = 0, Mixed = 0, FollowGap = 0, Laps = 0;
-	bool bWetOrDamage = false; // rain and contact damage exist for this race
-};
 
 /**
  * APP1 M1/M2: real-time drive of the app's race setup. A dedicated worker thread (FSimWorker) owns the race and records
@@ -132,20 +126,8 @@ public:
 	FRaceControls Controls{*this};
 	FRaceRunSummary Summary{*this};
 	FRaceSpectatorQa Qa{*this};
+	FRaceStartup Startup{*this};
 
-	/** Prepares the race and starts its worker: the steps below, in this order. */
-	void StartRace(uint32 MenuLaps = 0);
-	bool DecideRace(uint32 MenuLaps, FRacePlan& Plan);
-	bool ReadScript();
-	bool ReadReportOptions();
-	bool LoadSimulation();
-	bool FillRaceInputs(FRacePlan& Plan, FSimRaceInputs& Inputs);
-	bool ReadRaceFiles(FSimRaceInputs& Inputs);
-	bool PrepareCars(const std::string& SpecJson, uint32 Mixed);
-	void ResetViews();
-	void StartRaceAudio(uint32 MenuLaps);
-	bool StartWorker(FSimRaceInputs&& Inputs);
-	void SaveLastRaceSetup(const FRacePlan& Plan) const;
 	void TickPreroll();
 	void BeginPlayback(int64 Published, int64 Target);
 	void AdvanceClock(float DeltaSeconds);
@@ -153,21 +135,9 @@ public:
 	void MoveCamera(float DeltaSeconds, bool bReplay, bool bWasReplay);
 	FPictureMoment DescribePicture(double PictureSeconds, double MotionSeconds) const;
 	void UpdateSound(const FPictureMoment& P, float DeltaSeconds);
-	void ReadSavedSettings();
-	void ReadCommandLine();
-	void ReadGarageTravel();
-	bool WantsStartMenu() const;
 
     FRaceAudio RaceAudio;
 	void Fail(const FString& What, int32 ExitCode);
-
-	// Cameras and director (M4).
-	/** Circuit, venue, pit crew, rigs, cameras and map, in this order. False: Fail() has been called. */
-	bool SetupTrackAndRigs();
-
-	bool bCmdRaceReport = false;
-	bool bCmdSeconds = false;
-	double CmdSecondsValue = 0.0;
 
 	UPROPERTY()
 	TObjectPtr<ACineCameraActor> Camera;
