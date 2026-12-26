@@ -20,7 +20,10 @@ type Job = dyn Fn(usize) + Sync;
 /// Spin iterations before a waiting thread sleeps. The World dispatches five jobs per sim tick
 /// a few microseconds apart (the Driver phase, then four physics steps), which spinning catches
 /// without a sleep/wake round trip; between sim ticks the harness runs and the workers sleep.
-const SPIN_DEFAULT: u32 = 1000;
+/// Only how long a thread waits; it never changes what is computed. A benchmark that wants
+/// another value passes it to [`StepPool::with_spin`] (the `tickrate` example reads it from
+/// `SIM_POOL_SPIN`).
+pub const SPIN_DEFAULT: u32 = 1000;
 
 struct Shared {
     spin: u32,
@@ -68,7 +71,13 @@ impl StepPool {
     /// A pool of `threads` threads in all (the caller counts as one; `threads - 1` workers).
     /// `threads <= 1` makes a pool without workers.
     pub fn new(threads: usize) -> StepPool {
-        let shared = Self::shared();
+        StepPool::with_spin(threads, SPIN_DEFAULT)
+    }
+
+    /// [`StepPool::new`] with `spin` spin iterations before a waiting thread sleeps instead of
+    /// [`SPIN_DEFAULT`] (waiting only: the results are the same bits).
+    pub fn with_spin(threads: usize, spin: u32) -> StepPool {
+        let shared = Self::shared(spin);
         let workers = (1..threads.max(1))
             .map(|k| {
                 let s = Arc::clone(&shared);
@@ -93,8 +102,11 @@ impl StepPool {
     /// pool's scheduling is unchanged: what each `f(j)` computes does not depend on the thread
     /// that runs it. The caller must not dispatch a [`StepPool::run`] before every worker has
     /// started running (a dispatch waits for all workers).
-    pub fn with_spawner(threads: usize, spawn: &dyn Fn(Box<dyn FnOnce() + Send + 'static>)) -> StepPool {
-        let shared = Self::shared();
+    pub fn with_spawner(
+        threads: usize,
+        spawn: &dyn Fn(Box<dyn FnOnce() + Send + 'static>),
+    ) -> StepPool {
+        let shared = Self::shared(SPIN_DEFAULT);
         let n = threads.max(1) - 1;
         for _ in 0..n {
             let s = Arc::clone(&shared);
@@ -108,11 +120,7 @@ impl StepPool {
         }
     }
 
-    fn shared() -> Arc<Shared> {
-        let spin = std::env::var("SIM_POOL_SPIN")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(SPIN_DEFAULT);
+    fn shared(spin: u32) -> Arc<Shared> {
         Arc::new(Shared {
             spin,
             epoch: AtomicU64::new(0),
@@ -151,7 +159,8 @@ impl StepPool {
         let s = &*self.shared;
         // SAFETY: lifetime erasure only; this function does not return before every worker has
         // finished with the pointer (`active == 0` below), so the borrow outlives every use.
-        let job: *const Job = unsafe { std::mem::transmute::<&(dyn Fn(usize) + Sync), &'static Job>(f) };
+        let job: *const Job =
+            unsafe { std::mem::transmute::<&(dyn Fn(usize) + Sync), &'static Job>(f) };
         // SAFETY: no worker is active (the previous `run` waited for `active == 0`).
         unsafe {
             *s.job.get() = (Some(job), n);
@@ -316,6 +325,16 @@ mod tests {
                     assert!(out.iter().enumerate().all(|(j, &v)| v == j as u64 * 3 + 1));
                 }
             }
+        }
+    }
+
+    #[test]
+    fn spin_count_does_not_change_the_slots() {
+        for spin in [0, 1, SPIN_DEFAULT, 100_000] {
+            let pool = StepPool::with_spin(4, spin);
+            let mut out = vec![0u64; 24];
+            pool.run_slots(&mut out, &|j, v| *v += j as u64 * 5 + 2);
+            assert!(out.iter().enumerate().all(|(j, &v)| v == j as u64 * 5 + 2));
         }
     }
 

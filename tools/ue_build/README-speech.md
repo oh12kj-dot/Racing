@@ -11,7 +11,9 @@ The simulator selects short, original clips from race telemetry. It never sends 
 
 ## Subtitles
 
-The packager ships the generated bilingual manifest alongside the matching WAVs (1328 from the current script; older 1306-, 1200-, 1136-, 166- or 78-clip banks still load). Its sample offsets match each cast variant, including individual radio turns. Enable either language in Settings: when both are on, English appears above smaller Japanese. Captions run even with the sound or voice bus muted. Pause, seek and non-1x playback do not leave an old caption on screen.
+The packager ships the generated bilingual manifest alongside the matching WAVs (3000 from the current script; older 1306-, 1200-, 1136-, 166- or 78-clip banks still load). Its sample offsets match each cast variant, including individual radio turns. Enable either language in Settings: when both are on, English appears above smaller Japanese. Captions run even with the sound or voice bus muted. Pause, seek and non-1x playback do not leave an old caption on screen.
+
+Packaging requires a bank: `package_app.ps1` (Shipping; a Development package only warns) and `distribution.py package` refuse to package without one, with a clip count outside the accepted list (78, 166, 1136, 1200, 1306, 1328, 1676, 1928, 1936, 2292, 2780, 3000), with a missing WAV or with a line that lacks either caption. The accepted counts are listed in both scripts (`SPEECH_BANK_SIZES` in `distribution.py`); change them together.
 
 ## Trigger scope
 
@@ -45,7 +47,7 @@ The script checks that it wrote exactly the number of clips `--count` prints.
 
 ## Ten variation ideas (December 13, 2026)
 
-`python tools/ue_build/render_race_speech.py --count` prints the bank size (1328 including the opening deck); it needs only NumPy. Every new file is optional: the game plays an older 1200-, 1136-, 166- or 78-clip bank as before. `--reuse <dir>` reuses matching takes from an earlier bank (only the changed callout pieces are synthesized again). See [race-voice-openings.md](../../docs/race-voice-openings.md) for the optional opening overlay.
+`python tools/ue_build/render_race_speech.py --count` prints the bank size (1328 including the opening deck when this section was written; 3000 now); it needs only NumPy. Every new file is optional for the game, which plays an older 1200-, 1136-, 166- or 78-clip bank as before; packaging still needs a complete bank of one of the accepted sizes (see Subtitles). `--reuse <dir>` reuses matching takes from an earlier bank (only the changed callout pieces are synthesized again). See [race-voice-openings.md](../../docs/race-voice-openings.md) for the optional opening overlay.
 
 1. More wordings for team radio (radio cues had one take each). Up to six other takes per cue: `voice-N-vK.wav`.
 2. No repeat: each cue skips the take it used last time; replies and joined broadcast takes do the same.
@@ -89,3 +91,15 @@ It needs `chatterbox-tts`, CUDA torch and `transformers` (Whisper) in an isolate
 ## Driver backstories (December 18, 2026)
 
 Adds 488 clips (2780): the lead-in cue `CastBio` (cue 123), 384 presenter stories `bio-<pool>-<kind>(-f).wav` (64 drivers x 3 kinds x 2 voices) and 96 analyst notes `bioa-<kind>-<option>-<wording>(-f).wav`. A backstory is fictional and depends on the driver's pool index alone; `driver_bios.py` (mirrored by `DriverBios.h`) holds the tables and the self-test. Contract: `docs/driver-backstories.md`. Render with `--reuse` into `C:\AI\tools\kokoro\bank-2780`, copy `C:\AI\tools\chatterbox\bank-2292-cb\_takes` into the new Chatterbox output folder first, then run `render_broadcast_intonation.py` (only the new lines are generated).
+
+## Commentary variety (December 21, 2026)
+
+Adds 238 clips (3238): cues 146-160 (the analyst's answer to a gap's trend, storyline payoff, catch projection, predictions,
+asides, driver of the day, the pit reporter after a box call, a car yet to stop, a hot closing gap, and the driver asking for
+the gap ahead), cast slots 233-238 (`castnum-lc2` ... `lc7`, "about two laps."), more wordings for the busiest calls and ten
+more driver replies. Quiet-time topics are now scored and drawn instead of taken in a fixed order, the same fact is not
+repeated unchanged, and lines heard in earlier races are avoided (`[RaceSpectator.SpeechHeard]` in GameUserSettings.ini).
+Older banks still play. Contract: `docs/commentary/design-contract.md`; steps on KJPC: `docs/commentary/notes.md`.
+Render with `--reuse` from the 3000 bank, copy the Chatterbox `_takes` of `bank-3000-cb` into the new output, run
+`render_broadcast_intonation.py` (only the new broadcast lines are generated) and `master_broadcast.py`. Count repeats in a
+trace with `voice_repeat_report.py`.

@@ -169,7 +169,9 @@ fn detour_misses_pit_entry(
     if ctx.trajectory.kind() != sim_line::TrajectoryKind::PitIn {
         return false;
     }
-    let Some(pit) = ctx.track.pit_lane() else { return false };
+    let Some(pit) = ctx.track.pit_lane() else {
+        return false;
+    };
     let current = ctx.committed_offset.map_or(0.0, |p| p.target());
     let span = offset_transition_length(target - current, speed, reaction, ctx.envelope);
     let end = ctx.track.wrap_s(s + span);
@@ -178,13 +180,21 @@ fn detour_misses_pit_entry(
     {
         return false;
     }
-    let Some(centre) = pit.road_center_t(end, ctx.track.length()) else { return false };
+    let Some(centre) = pit.road_center_t(end, ctx.track.length()) else {
+        return false;
+    };
     let side = centre.signum();
     let road = ctx.track.frame_at(end);
-    let track_edge = if side > 0.0 { road.width_left } else { road.width_right };
+    let track_edge = if side > 0.0 {
+        road.width_left
+    } else {
+        road.width_right
+    };
     let inner = centre.abs() - pit.lane_half_width;
     let (_, half_width) = projected_half_extents(
-        ctx.ego_half_length, ctx.ego_half_width, ctx.trajectory.heading_offset_at(end),
+        ctx.ego_half_length,
+        ctx.ego_half_width,
+        ctx.trajectory.heading_offset_at(end),
     );
     let nominal = ctx.trajectory.t_at(end);
     // The strip and racing surface must be distinct here. If the default line itself
@@ -376,7 +386,9 @@ fn find_best_entry_candidate(
             continue;
         }
         // A flagged car (a stopped car) is still passed (audit note 2).
-        if ctx.pit_queue && !flagged(ctx.hazards, c.id) && on_pit_surface(&c, perceived_s, ctx.track)
+        if ctx.pit_queue
+            && !flagged(ctx.hazards, c.id)
+            && on_pit_surface(&c, perceived_s, ctx.track)
         {
             continue;
         }
@@ -401,11 +413,18 @@ fn on_pit_surface(c: &PerceivedCar, perceived_s: f64, track: &Track) -> bool {
     let f = track.frame_at(s);
     // The pit surface counts as within the limits, so the track's own edges decide.
     let on_track = c.t <= f.width_left && c.t >= -f.width_right;
-    !on_track && track.pit_lane().is_some_and(|def| def.contains(s, c.t, track.length()))
+    !on_track
+        && track
+            .pit_lane()
+            .is_some_and(|def| def.contains(s, c.t, track.length()))
 }
 
 /// ラッチ中の対象の横目標を評価する（TASK-4-7b A-4 手順 4）。
-pub(crate) fn green_preparation_hazard_near(view: &TrafficView, speed: f64, ctx: &HazardContext<'_>) -> bool {
+pub(crate) fn green_preparation_hazard_near(
+    view: &TrafficView,
+    speed: f64,
+    ctx: &HazardContext<'_>,
+) -> bool {
     hazard::in_hazard_zone(view, speed, ctx) || hazard::in_yellow_zone(view, ctx)
 }
 
@@ -529,6 +548,14 @@ impl Decision {
     /// `None`. Set by the Driver before [`Decision::update`]; never set without a hazard flag.
     pub(crate) fn set_eye_pass(&mut self, id: Option<u32>) {
         self.eye_id = id;
+    }
+
+    /// The perceived car responsible for an active brake-only avoidance.
+    /// A lateral avoidance request is a different steering authority.
+    pub(crate) fn brake_watch_car(&self) -> Option<u32> {
+        self.latch
+            .filter(|l| l.lateral_target.is_none())
+            .map(|l| l.id)
     }
 
     /// 現在のモード（読み出し）。
@@ -687,12 +714,7 @@ impl Decision {
                                     )
                                 }
                             } else if hazard::in_hazard_zone(view, v_self, ctx)
-                                && !hazard_4_2_entry(&candidate_geom(
-                                    &c,
-                                    perceived.s,
-                                    v_self,
-                                    ctx,
-                                ))
+                                && !hazard_4_2_entry(&candidate_geom(&c, perceived.s, v_self, ctx))
                             {
                                 // A1.5: no passing round a running car in a yellow zone.
                                 None
@@ -716,7 +738,11 @@ impl Decision {
                                     || bumper_gap(&c, ctx.ego_half_length) <= 0.0
                                     || c.s_dot <= v_self
                                     || !detour_misses_pit_entry(
-                                        ctx, perceived.s, v_self, model.reaction_time, *target,
+                                        ctx,
+                                        perceived.s,
+                                        v_self,
+                                        model.reaction_time,
+                                        *target,
                                     )
                                 {
                                     return true;
@@ -725,10 +751,23 @@ impl Decision {
                                 // Entry and continued danger use different evidence. A live
                                 // hold, or another independently qualified hazard, is not stale.
                                 entry_qualifies(&c, &g, v_self, &entry_path, interaction, ctx)
-                                    || hold_qualifies(&c, &g, v_self, &return_path, interaction, ctx)
+                                    || hold_qualifies(
+                                        &c,
+                                        &g,
+                                        v_self,
+                                        &return_path,
+                                        interaction,
+                                        ctx,
+                                    )
                                     || find_best_entry_candidate(
-                                        view, perceived.s, v_self, &entry_path, interaction, ctx,
-                                    ).is_some()
+                                        view,
+                                        perceived.s,
+                                        v_self,
+                                        &entry_path,
+                                        interaction,
+                                        ctx,
+                                    )
+                                    .is_some()
                             });
                             if let Some(l) = &mut self.latch {
                                 l.lateral_target = lt;

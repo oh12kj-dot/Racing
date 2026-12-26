@@ -14,20 +14,28 @@
 #include "BroadcastReplay.h"
 #include "TrackMesh.h"
 #include "VenueScene.h"
+#include "VenueMotion.h"
 #include "VenueFacilities.h"
+#include "VenueScreens.h"
+#include "CineCameraSettings.h"
 #include "GT3Effects.h"
 #include "RaceWetVisuals.h"
 #include "RaceDust.h"
+#include "CourseSmoke.h"
+#include "CourseHeatShimmer.h"
+#include "CourseLensDrops.h"
 #include "RaceYellowFlags.h"
 #include "RaceImpactFx.h"
 #include "RaceBattlePip.h"
 #include "GT3Cockpit.h"
 #include "FormulaGrid.h"
 #include "RoadCarGrid.h"
+#include "GaragePhotoCamera.h"
 #include "GT3RearView.h"
 #include "PitCrewPlayback.h"
 #include "RaceAudio.h"
 #include "PitComparison.h"
+#include "SeriesStore.h"
 #include "RaceSpectatorGameMode.generated.h"
 
 class ACineCameraActor;
@@ -44,26 +52,12 @@ class SRaceSettings;
  * 60 Hz frames ahead of time; this game mode plays the recording back with interpolation and
  * moves the L_Spike car actors (`SimCar_NN` tags). It never writes into the sim.
  *
- * Command line (all optional):
- *   -SimAppSeconds=N   play N seconds of race time, then log the SIMAPP summary and exit (0 = run forever)
- *   -SimAppPreroll=N   seconds recorded ahead before playback starts (default 10)
- *   -SimAppSeed=N      race seed (default: random per launch)
- *   -SimAppPreset=N    SIM_PRESET_* (default 1 = pb2_current)
- *   -SimAppMixed=0|1   mixed field (default 1)
- *   -SimAppFollowGap=0|1  following-gap fix C-d1 + C-d2 (default 1)
- *   -SimAppLaps=N      bypass the venue start menu and set the lap count (default 5)
- *   -SimAppRaceMenuTest=5-key|8-key|5-click|8-click   verify the opening menu and first live HUD
- *   -SimAppRaceMenuReport=FILE   write menu smoke result, then exit
- *   -SimAppRaceMenuCapture=FILE   capture the menu before an optional test selection
- *   -SimAppRaceHudCapture=FILE   capture the first live HUD before a smoke test exits
- *   -SimAppScript="a;b;..."  scripted playback operations for verification (M3), see RunScript()
- *   -SimAppNoHud       hide the timing tower and playback bar
+ * Command line: docs/simapp-options.md (written by tools/list_simapp_options.py).
  *
  * Keys (M3): Space pause/play, Left -10 s, Shift+Left -60 s, Right +10 s, Up/Down speed,
  *   Home start, L live, N next pass, Esc quit (logs the SIMAPP summary).
  * Keys (M4): 1-24 (digits, typed within 0.8 s) watch a car, C next camera (trackside / chase /
  *   onboard), A back to the automatic director. Clicking a tower row also picks the car.
- *   -SimAppNoDirector keeps the M1 fixed camera.
  * Select with `?game=/Script/RaceSpectator.RaceSpectatorGameMode`.
  */
 UCLASS()
@@ -130,7 +124,12 @@ private:
 	void FindCarActors();
 	void ApplyLiveries();
 	FGT3Effects GT3Effects;
+	// Tyre marks of the classes without GT3Effects (Formula, Road Sport).
+	FRaceSurfaceEffects ClassMarks;
 	FRaceDust RaceDust;
+	FCourseSmoke CourseSmoke; // docs/course-vfx, stage 3
+	FCourseHeatShimmer HeatShimmer;
+	FCourseLensDrops LensDrops;
 	FRaceYellowFlags YellowFlags; // immersion idea 8: local yellow, display only
 	FRaceImpactFx ImpactFx; // immersion idea 12: brake glow, sparks, debris, display only
 	FGT3Cockpit GT3Cockpit;
@@ -164,6 +163,42 @@ private:
 	void BindKeys();
 	void CreateHud();
 	void UpdateHud();
+	int32 FillTower(int64 FrameIdx, FHudModel& M) const;
+	void UpdateVenueScreens(double PictureSeconds);
+	// The time before the race (RaceSpectatorGameModeGrid.cpp): -25 s up to 0 while the recording's first frame is
+	// shown; 0 at every other time.
+	double GridShow = 0.0;
+	int32 GridShot = INDEX_NONE;
+	bool bGridOpening = false;
+	float GridLensFocal = 0.f;
+	FCameraFocusSettings GridLensFocus;
+	static double GridShowLength() { return 25.0; }
+	bool WantsGridShow() const;
+	void BeginGridShow();
+	double AdvanceGridShow(double DeltaSeconds);
+	void EndGridShow();
+	// The car the grid camera shows as its subject, since when and for how much longer (seconds).
+	int32 GridShownCar(double& Since, double& Left) const;
+	// The series (RaceSpectatorGameModeSeries.cpp). Series is empty when the race stands on its own.
+	struct FSeriesRace
+	{
+		RaceSeries::FStore Before, After;   // the results without and, once bSaved, with this race
+		RaceSeries::FRace Now;              // the order at the shown frame, from the leader's finish on
+		bool bFinished = false, bTopTen = false, bAll = false, bSaved = false;
+	};
+	TUniquePtr<FSeriesRace> Series;
+	bool SeriesChosen() const;
+	void ChooseSeries(bool bOn);
+	void RestartSeries();
+	int32 SeriesProgress(FString& Text) const; // races done in the saved series
+	uint64 BeginSeriesRace(bool bFromMenu);
+	void ReadSeriesOrder(int64 Frame, RaceSeries::FRace& Out, bool& bTopTen, bool& bAll) const;
+	void UpdateSeries();
+	void LeaveSeries();
+	void SaveSeries(int64 Frame);
+	void UpdateSeriesHud(FHudModel& M) const;
+	void OpenRacePicture();
+	void UpdateGridCamera();
     FPitComparison PitComparison;
     FPitComparison::FView PitCompareView;
     int64 LastPitCompareKey=-1;
@@ -202,6 +237,16 @@ private:
 	void MarkReplayCameraCut() const;
 	FBroadcastReplay InstantReplay;
 	bool bInstantReplayEnabled = false;
+	bool bReplayHold = true;              // -SimAppNoReplayHold: inserts neither wait for a line nor hold against small news
+	double InstantReplayLive = 0.;        // live clock and leader when the insert now on air began
+	uint32 InstantReplayLeader = 0;
+	int32 InstantReplayBroke = 0; // why the last insert ended early: 0 it did not, 1 an incident, 2 a new leader, 3 the finish, 4 any live action (only with -SimAppNoReplayHold)
+	int32 BreaksReplay(const FSimFrame& Frame) const;
+	// Incidents worth a replay, gathered from the commentary notes as the live clock passes them (-SimAppNoIncidentReplay).
+	bool bIncidentReplay = true;
+	TArray<FReplayIncident> ReplayIncidents;
+	int32 ReplayNoteAt = 0;               // next note to look at
+	void GatherReplayIncidents(int64 Live);
 	FString InstantReplayReportPath;
 	FString InstantReplaySamples;
 	FVector InstantReplayEye = FVector::ZeroVector;
@@ -213,6 +258,9 @@ private:
 	double SightLift(const FVector& Eye, int32 Rig, int32 Car, int32 Car2, double T, double* OutRoad = nullptr) const;
 	void RecordSightSample(const FShot& Shot, const FVector& CarLoc, bool bTwo, double RaceDt);
 	bool IsOnScreen(int32 Car) const;
+	// The automatic broadcast picture is on: a director drives the camera, and the viewer
+	// has not taken it over (manual car, free camera, cockpit) nor opened the venue overview.
+	bool IsLiveBroadcastView() const;
 	void TrackPassVisibility();
 	void ScanIncidents();
 	void NoteContactsAndYellows(const FSimFrame& F, int32 N); // common gaps item 3
@@ -306,12 +354,18 @@ private:
 	double RunSeconds = 0.0;    // -SimAppSeconds (0 = no auto exit)
 	// Command-line values parsed once in BeginPlay (the command line is immutable
 	// for the process; re-parsing at every consumer was the old pattern).
-	bool bCmdVenueWalls = false;
+	bool bCmdVenueWalls = true; // off only with -SimAppNoVenueWalls (decided once in BeginPlay)
 	bool bCmdRaceReport = false;
 	bool bCmdSeconds = false;
 	double CmdSecondsValue = 0.0;
 	FString CmdRaceReportPath;
 	FString CmdGT3ReportPath;
+	// Read per frame by TickStartMenu, TickDrive and Tick; cached here with the others.
+	bool bCmdGarageMenuTest = false;
+	bool bCmdDriveInput = false;
+	FString CmdDriveInput;
+	bool bCmdDriveLog = false;
+	bool bCmdRenderOffscreen = false;
 	double PrerollSeconds = 10.0;
 	// Race seed. Unless -SimAppSeed=N is given (reproducible runs, the scripted checks), BeginPlay
 	// picks a new random seed so every launch is a different race (user 2026-12-09).
@@ -377,6 +431,7 @@ private:
 	TWeakObjectPtr<class USceneCaptureComponent2D> PipCapture;
 	TWeakObjectPtr<class UTextureRenderTarget2D> PipRT;
 	int64 PipLastFrame = -1;
+	double PipLastCapture = 0.0; // wall time of the last capture
 	int32 PipLastCar = INDEX_NONE;
 	double HeliPhase = 0.0;
 
@@ -451,6 +506,8 @@ private:
 	FTrackGeometry Track;
 	FVenueScene VenueScene;
 	FVenueFacilities VenueFacilities;
+	VenueMotion::FDriver VenueWind;
+	FVenueScreens VenueScreens;
 	FString VenueOverview;
     bool bRoadPhotoIsolate = false;
 
@@ -460,7 +517,11 @@ private:
     TArray<int32> GarageSlots;       // one slot per entry (road: first slot of each model)
     int32 GarageIndex = 0;
     int32 GarageStartIndex = 0;      // -SimAppGarageCar=
+    FGaragePhotoCamera GaragePhotoCamera;
     double GarageYaw = 35., GaragePitch = 12., GarageDist = 820.;
+    double GarageQaFocus = 62., GarageQaFocal = 35.;
+    bool bGarageQaFocus = false, bGarageQaFocal = false;
+    bool bGarageQaPitch = false, bGarageQaDistance = false;
     double GarageIdleUntil = 0.;     // wall time until which auto-rotate stays off after a drag
     bool bGarageAuto = true;
     TSharedPtr<SRaceGarageOverlay> GarageOverlay;
@@ -470,7 +531,11 @@ private:
     void ShowLoading(const TCHAR* Subtitle);
     void HideLoading();
     void GarageBegin();
+    double GarageRestSeconds(int64 Published) const;
     void GarageStep(int32 Delta);
+    void GarageCyclePaint();
+    TMap<int32, int32> GaragePaintChoices;
+    TMap<TWeakObjectPtr<UMaterialInstanceDynamic>, FLinearColor> GarageOriginalPaint;
     void GarageSubject();
     void GarageResetView();
     void GarageToggleAuto();
@@ -510,6 +575,7 @@ private:
     TArray<TWeakObjectPtr<AActor>> StudioHiddenScenery;
     void GarageSetStudio(bool bOn);
     void GaragePlaceStudio();
+    void KeyScreenshot();
     void KeyGarageStudio() { GarageSetStudio(!bGarageStudio); }
 	FVector VenueBaseEye = FVector::ZeroVector;
 	double VenueCameraLift = 0.0;

@@ -1,5 +1,7 @@
 # Overtaking v3: the realistic two-car test (2026-12-05)
 
+> Audit note (2026-12-21): the `gf/*.stdout`, `gf/*_registered.txt` and `gf/*.txt` files cited below were never committed (only nine `gf/bp1_rev*.stdout` logs were, and those were untracked again on 2026-12-13 in `596c0cd7`; they can be read with `git show 596c0cd7^:gf/<name>`). The rest exist, if at all, only in the KJPC working folder. `target/...` records are not in git either.
+
 User 2026-12-05: keep the two-car test, with the conditions of real passes (the lead's loss, the drivers' skill); more passes
 than the real ones are acceptable for now. Test: `two_car_realistic` in `crates/sim-core/tests/overtaking_placed.rs`
 (the lead starts the straight `lead_dv` 0/3/6/9 m/s below its line speed: a slow exit; `faster`: the follower is the better

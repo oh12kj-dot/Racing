@@ -11,10 +11,10 @@ The aperture near the outer hood is not on a vertical bumper tile. Its
 estimated apex is around X=149.9, |Y|=83.2, Z=82.8 cm and the lower inboard
 point is around X=211, |Y|=59.9, Z=58.9 cm. X runs forward from the axle
 midpoint. Coordinates are joint multi-angle estimates, not millimetre
-CAD or measured local inner depths. The `r35-points-cm.csv` fit does not
+CAD or measured local inner depths. The `calibrated-views/R35_held_tri.csv` fit (formerly also stored as `r35-points-cm.csv`) does not
 include front-detail marks from the high three-quarter test photo.
 Fit origin is the axle midpoint, with the camera looking at z=70 cm;
-`r35-cameras.csv` stores effective scale at that point. Observations
+`calibrated-views/R35_held_pose.csv` (formerly also `r35-cameras.csv`) stores effective scale at that point; observations are in `calibrated-views/R35_held_obs.csv`. Observations
 share the same points across views. The test camera was solved only
 from the withheld frame's stable chassis anchors.
 

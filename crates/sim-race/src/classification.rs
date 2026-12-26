@@ -1,6 +1,7 @@
 //! 順位・Gap・Interval・Classification。TASK-3-6 契約。
 //!
-//! **順位の正は `(laps_completed, s)` の辞書順（降順）だけ**（`CLAUDE.md` 原則 7）。
+//! **順位の正は `(laps_completed, s)` の辞書順（降順）だけ**（`CLAUDE.md` 原則 7）。ここでの `s` は
+//! S/F ラインからの前進距離（[`sim_track::distance_from_start_finish`]）。
 //! `sim-core::World::standings()` と同じ比較規則をこの crate 内で独立に実装する
 //! （依存方向が `sim-race -> sim-track/sim-math` のみで `sim-core` を呼べないため。
 //! `World::standings()` 自体には触れない——TASK-3-6 契約）。
@@ -20,7 +21,7 @@ use crate::timing::RaceTiming;
 /// Gap / Interval の表現。周回遅れは秒に混ぜない（TASK-3-6 Scope 2）。
 ///
 /// 周回遅れの判定は**周回カウンタの差ではなく積算距離の差**
-/// （`laps * track_length + s`）が 1 周長以上かどうかで行う
+/// （`laps * track_length + distance_from_start_finish(s)`）が 1 周長以上かどうかで行う
 /// （Architect 監査 B1: S/F 通過タイミングがずれているだけの同一周回の車を
 /// 誤って `LapsDown` にしないため）。
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -65,7 +66,7 @@ pub struct ClassificationEntry {
 }
 
 /// 1 台ぶんの走行履歴（`(tick, total_s)` の tick 昇順列）。`total_s` は
-/// `laps_completed * track_length + s`——周回をまたいでも単調に増える
+/// `Classification::total_s`（S/F原点の積算距離）——周回をまたいでも単調に増える
 /// 「積算距離」で、これを使って基準車の履歴を逆引きする。
 struct History {
     samples: VecDeque<(u64, f64)>,
@@ -79,7 +80,7 @@ impl History {
     }
 
     fn push(&mut self, tick: u64, total_s: f64) {
-        // `total_s = laps * track_length + s` は周回をまたいでも単調非減少のはず
+        // `total_s`（S/F原点の積算距離）は周回をまたいでも単調非減少のはず
         // （F3・Opus 5 follow-up 2026-09-22）。ここが破れると Gap/Interval の
         // 逆引き二分探索が誤動作するので、後退が起きた時点で早期に検出する。
         debug_assert!(
@@ -158,6 +159,9 @@ impl History {
 /// 読み出し専用の計算であり、`World` / `VehicleState` を書き換える経路を持たない。
 pub struct Classification {
     track_length: f64,
+    /// S/Fラインの弧長。積算距離はここを原点にする（監査 A1-1-26:
+    /// `start_finish_s != 0` でも Gap の積算距離が壊れないように）。
+    start_finish_s: f64,
     history: Vec<History>,
     max_history_ticks: u64,
 }
@@ -172,17 +176,32 @@ impl Classification {
     /// 大きく離れている車がテールに張り付いているように見えてしまう）。
     /// 呼び出し側で妥当な上限を選ぶこと。例えば 5 分ぶんなら
     /// `(300.0 / sim_dt).ceil() as u64`。
-    pub fn new(track_length: f64, car_count: usize, max_history_ticks: u64) -> Self {
+    pub fn new(
+        track_length: f64,
+        start_finish_s: f64,
+        car_count: usize,
+        max_history_ticks: u64,
+    ) -> Self {
         Self {
             track_length,
+            start_finish_s,
             history: (0..car_count).map(|_| History::new()).collect(),
             max_history_ticks,
         }
     }
 
-    /// 車 `car` の積算距離（`laps * track_length + s`）。
+    /// S/F ラインからの前進距離。順位と積算距離の両方がこれを使う。
+    fn from_line(&self, s: f64) -> f64 {
+        sim_track::distance_from_start_finish(s, self.start_finish_s, self.track_length)
+    }
+
+    /// 車 `car` の積算距離（S/F を原点に `laps * track_length + from_line(s)`）。
+    /// `start_finish_s == 0` では従来の `laps * track_length + s` とビット一致する。
+    /// ラップはS/F跨ぎで数えるため、この形でのみ周回をまたぐ連続した単調積算になる。
     fn total_s(&self, laps: u32, s: f64) -> f64 {
-        laps as f64 * self.track_length + s
+        // Forward distance from the S/F line in [0, L). (The signed shortest
+        // delta would fold at the antipode and break monotonicity.)
+        laps as f64 * self.track_length + self.from_line(s)
     }
 
     /// 1 tick ぶん進める。`cars[i]` の添字が `CarInput` の `car` フィールドと
@@ -220,7 +239,8 @@ impl Classification {
             let ca = &cars[a];
             let cb = &cars[b];
             cb.laps.cmp(&ca.laps).then_with(|| {
-                cb.s.partial_cmp(&ca.s)
+                self.from_line(cb.s)
+                    .partial_cmp(&self.from_line(ca.s))
                     .unwrap_or(core::cmp::Ordering::Equal)
             })
         });

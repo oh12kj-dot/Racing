@@ -1,0 +1,28 @@
+path,status,read_ranges,note
+crates/sim-core/Cargo.toml,読了,1-36,
+crates/sim-session/Cargo.toml,読了,1-18,
+crates/sim-core/src/lib.rs,読了,1-66,
+crates/sim-core/src/rng.rs,読了,1-21,
+crates/sim-core/src/baked_lines.rs,読了,1-45,生成データ（数値は検算せず構造のみ確認）
+crates/sim-core/src/engagement.rs,読了,1-55,
+crates/sim-core/src/pool.rs,読了,1-356,unsafe とメモリ順序を精読
+crates/sim-core/src/world.rs,読了,1-250;250-560;560-900;900-1250;1250-1600;1600-1900;1900-2140;2140-2319,
+crates/sim-core/src/ground.rs,読了,1-141,
+crates/sim-core/src/prof.rs,読了,1-94,
+crates/sim-core/src/consumables.rs,読了,1-153,
+crates/sim-core/src/contact.rs,読了,1-408,
+crates/sim-core/src/wake.rs,読了,1-270,
+crates/sim-core/src/racing_line.rs,読了,1-251,
+crates/sim-core/src/variants.rs,読了,1-199,
+crates/sim-core/src/baked_dive_limits.rs,読了,1-210,LIMITS のデータ行は構造のみ確認
+crates/sim-session/src/lib.rs,読了,1-200;200-480;480-760;760-1060;1060-1250;1250-1480;1480-1720;1720-1990;1990-2250;2250-2511,
+crates/sim-session/src/team_pit.rs,読了,1-373,
+crates/sim-session/src/pit_timing.rs,読了,1-302,cfg(test) のみのモジュール
+crates/sim-session/src/player.rs,読了,1-276,
+crates/sim-session/tests/formula_runoff.rs,読了,1-48,
+crates/sim-session/tests/aoyama_launch.rs,読了,1-69,
+crates/sim-session/tests/wet_back_out.rs,読了,1-78,
+crates/sim-session/tests/launch_shoulder.rs,読了,1-117,
+crates/sim-core/examples/dump_line_t.rs,読了,1-33,
+crates/sim-core/examples/gt3_held_pass.rs,読了,1-348,
+crates/sim-core/src/venue_wall.rs,読了,1-230;230-437,

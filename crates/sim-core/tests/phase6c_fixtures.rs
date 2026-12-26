@@ -197,11 +197,7 @@ fn tail(start_s: f64, gap_m: f64) -> (f64, String) {
     }
     let e = &w.vehicles()[0];
     let dist = f64::from(e.laps_completed - lap0) * w.track().length() + e.coord.s - s0;
-    let y = w
-        .driver(VehicleId(0))
-        .unwrap()
-        .blue_flag_status()
-        .yielding;
+    let y = w.driver(VehicleId(0)).unwrap().blue_flag_status().yielding;
     (
         dist / 60.0,
         format!(
@@ -215,7 +211,12 @@ fn tail(start_s: f64, gap_m: f64) -> (f64, String) {
 #[test]
 #[ignore = "preregistered fixture"]
 fn f_h_hold_with_a_car_on_the_tail() {
-    let cases = [(3400.0, 15.0), (3400.0, 25.0), (600.0, 15.0), (1500.0, 15.0)];
+    let cases = [
+        (3400.0, 15.0),
+        (3400.0, 25.0),
+        (600.0, 15.0),
+        (1500.0, 15.0),
+    ];
     let rows: Vec<(f64, f64, f64, String)> = std::thread::scope(|s| {
         let hs: Vec<_> = cases
             .iter()

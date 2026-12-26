@@ -9,7 +9,7 @@ $c=Join-Path (Split-Path -Parent $p) 'Saved/Cooked/Windows'
 if(!(Test-Path -LiteralPath "$c/ue.projectstore")) { throw 'No Windows cook project store' }
 $out=(New-Item -ItemType Directory -Force $Output).FullName
 $container='RaceSpectator-SurfaceImmersion-Windows'
-$materials=@('M_RaceGrime','M_RaceRubberDeposit','M_RaceRubberMarbles')
+$materials=@('M_RaceGrime','M_RaceRubberDeposit','M_RaceRubberMarbles','M_RaceRubberStreak')
 $rsp="$out/surface-assets.rsp"
 $materials | ForEach-Object {
     '"' + "$c/RaceSpectator/Content/Spike/Materials/$_" + '.uasset" "../../../RaceSpectator/Content/Spike/Materials/' + $_ + '.uasset"'

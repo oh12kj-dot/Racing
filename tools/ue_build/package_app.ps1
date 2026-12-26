@@ -12,6 +12,7 @@ param(
     [string]$Config = "Development",
     [switch]$Shortcut,
     [switch]$NoMirror,
+    [switch]$ForceOverwrite,
     [string]$CompilerVersion = "14.44.35227"
 )
 
@@ -78,7 +79,7 @@ if ($Code -ne 0) {
 }
 # UAT can return success after silently substituting the checkerboard default
 # material. Treat failures of the authored track materials as package failures.
-if (Select-String -LiteralPath $Log -Pattern 'Failed to compile Material /Game/Spike/Materials/(M_AoyamaGround|Aoyama/M_AoyamaSurface)' -Quiet) {
+if (Select-String -LiteralPath $Log -Pattern 'Failed to compile Material /Game/Spike/Materials/(M_AoyamaGround|M_AoyamaGroundVaried|M_VenueScreen|M_AoyamaCanopy|M_AoyamaCanopySway|Aoyama/M_AoyamaSurface|Aoyama/M_AoyamaGravelVaried)' -Quiet) {
     Write-Error "Aoyama track material compilation failed; see $Log"
     exit 4
 }
@@ -119,9 +120,13 @@ try {
     # 1928 = 1676 plus incident, composed, wrap-up and hot calls and the presenter's number slots.
     # 1936 = 1928 plus four wordings of the on-screen battle line.
     # 2780 = 2292 plus driver backstories: bio-/bioa- parts and the CastBio lead-in (docs/driver-backstories.md).
+    # 3000 = 2780 plus cues 124-145 and cast slots 210-232 (docs/commentary-phase456.md).
+    # 3238 = 3000 plus cues 146-160, cast slots 233-238, more wordings and driver replies (docs/commentary/design-contract.md).
     # 2292 = 1936 plus the common-gaps cues 109-122 and cast slots 66-209 (docs/commentary-common-gaps.md).
     # 1676 = 1328 plus radio variety: more number openers, gap trend openers, lap and tyre facts and more driver replies.
-    if($Manifest.Count -notin @(78,166,1136,1200,1306,1328,1676,1928,1936,2292,2780,3000)){throw 'Voice bank must contain 78, 166, 1136, 1200, 1306, 1328, 1676, 1928, 1936, 2292, 2780 or 3000 FRaceAudio clips'}
+    # 3428 = 3238 plus cues 161-177 and 180-189 and three wordings of cue 159 (docs/commentary/design-contract-2.md).
+    # 3500 = 3428 plus the series lines, cues 190-201 (docs/commentary/design-contract-2.md 8).
+    if($Manifest.Count -notin @(78,166,1136,1200,1306,1328,1676,1928,1936,2292,2780,3000,3238,3428,3500)){throw 'Voice bank must contain 78, 166, 1136, 1200, 1306, 1328, 1676, 1928, 1936, 2292, 2780, 3000, 3238, 3428 or 3500 FRaceAudio clips'}
     if($Manifest.Count -eq 1200){
         $Names=@($Manifest | ForEach-Object { [string]$_.file })
         foreach($Cue in (59..66)){
@@ -135,7 +140,7 @@ try {
     $Seen=@{}
     foreach($Voice in $Manifest){
         $Name=[string]$Voice.file
-        if($Name -notmatch '^(?:voice-\d+(?:-v[1-9])?(?:-c[12])?(?:-m[1-3])?|callout-\d+(?:-f)?|calloutnum-\d+(?:-f)?|calloutsur-\d+(?:-f)?|castnum-(?:[ptsl]\d+|t[io]\d+|s(?:in|out|st)|l[mst]\d+|n[a-z]{3}|k\d+)(?:-f)?|reply-\d+-[1-3](?:-c[12])?(?:-f)?|num-[pgs]\d+(?:-c[12])?(?:-f)?|bio-\d+-[0-2](?:-f)?|bioa-[0-2]-[0-7]-[12](?:-f)?)\.wav$' -or $Seen.ContainsKey($Name)){throw "Invalid speech filename $Name"}
+        if($Name -notmatch '^(?:voice-\d+(?:-v[1-9])?(?:-c[12])?(?:-m[1-3])?|callout-\d+(?:-f)?|calloutnum-\d+(?:-f)?|calloutsur-\d+(?:-f)?|castnum-(?:[ptsl]\d+|t[io]\d+|s(?:in|out|st)|l[mstc]\d+|n[a-z]{3}|k\d+)(?:-f)?|reply-\d+-[1-3](?:-c[12])?(?:-f)?|num-[pgs]\d+(?:-c[12])?(?:-f)?|bio-\d+-[0-2](?:-f)?|bioa-[0-2]-[0-7]-[12](?:-f)?)\.wav$' -or $Seen.ContainsKey($Name)){throw "Invalid speech filename $Name"}
         $Seen[$Name]=$true
         if(@($Voice.lines | Where-Object { !$_.text -or !$_.ja }).Count -or !$Voice.lines){throw "Missing bilingual captions for $Name"}
         Copy-Item -LiteralPath (Join-Path $VoiceDir $Name) -Destination $AudioDir -Force -ErrorAction Stop
@@ -149,6 +154,21 @@ try {
     # sound-only test packages can still be built without the bank.
     if($Config -eq "Shipping"){ Write-Error "English speech bank unavailable; refusing to package a speechless Shipping build (see tools/ue_build/README-speech.md). $_"; exit 4 }
     Write-Warning "English speech bank unavailable; see tools/ue_build/README-speech.md. $_"
+}
+# Venue PA announcer bank (tools/ue_build/render_venue_pa.py, docs/venue/notes.md). Optional: without it
+# the game keeps the older two-line PA. Only the manifest and pa-*.wav files are copied.
+$PADir=if($env:RACE_PA_ASSETS){$env:RACE_PA_ASSETS}else{Join-Path $Repo 'build/venue-pa'}
+if(!(Test-Path (Join-Path $PADir 'pa-manifest.json')) -and $env:RACE_SPEECH_MODEL_DIR){
+    & $Python (Join-Path $PSScriptRoot 'render_venue_pa.py') --model-dir $env:RACE_SPEECH_MODEL_DIR --out $PADir
+}
+if(Test-Path (Join-Path $PADir 'pa-manifest.json')){
+    $PAOut=Join-Path $AudioDir 'PA'
+    New-Item -ItemType Directory -Force -Path $PAOut | Out-Null
+    Get-ChildItem -LiteralPath $PADir -File | Where-Object { $_.Name -match '^pa-[a-z0-9_-]+\.wav$' -or $_.Name -eq 'pa-manifest.json' } |
+        ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $PAOut -Force -ErrorAction Stop }
+    Write-Host "Venue PA bank copied from $PADir"
+} else {
+    Write-Warning "Venue PA bank not found at $PADir; the older two-line PA is used (see docs/venue/notes.md)."
 }
 $Dll = Join-Path $Game "Binaries\Win64\sim_ffi.dll"
 if (-not (Test-Path $Dll)) {
@@ -179,6 +199,15 @@ $Dirty = (& git -C $Repo status --porcelain 2>$null)
 $Stamp = "$Commit"
 if ($Dirty) { $Stamp = "$Commit-dirty" }
 Set-Content -LiteralPath (Join-Path $Archive "Windows\SOURCE_COMMIT.txt") -Value $Stamp -Encoding ASCII
+# The debug symbols (234 MiB, 18% of the package) are not needed to run the game. Shipping keeps them next to
+# the package, outside Windows\, so they never reach dist but still match this exact build for crash analysis.
+if ($Config -eq "Shipping") {
+    $Symbols = Join-Path $Archive "Symbols"
+    New-Item -ItemType Directory -Force $Symbols | Out-Null
+    Get-ChildItem -LiteralPath (Join-Path $Game "Binaries\Win64") -File -Filter "*.pdb" |
+        Move-Item -Destination $Symbols -Force -ErrorAction Stop
+    Copy-Item -LiteralPath (Join-Path $Archive "Windows\SOURCE_COMMIT.txt") -Destination $Symbols -Force
+}
 # The viewer's copy (Shipping only). /MIR keeps it identical to the archive (its own Saved/ logs survive: /XD).
 if ($Config -ne "Shipping" -or $NoMirror) {
     $Exe = Join-Path $Archive "Windows\RaceSpectator.exe"
@@ -188,8 +217,25 @@ if ($Config -ne "Shipping" -or $NoMirror) {
     exit 0
 }
 $Dist = Join-Path $Repo "dist\RaceSpectator"
+# Overwrite guard (2026-12-20): dist/RaceSpectator is shared by every session. A build whose
+# commit does not contain the commit now deployed would silently remove that work (this
+# happened to the photoreal garage build). Refuse unless -ForceOverwrite is given.
+$Deployed = Join-Path $Dist "SOURCE_COMMIT.txt"
+if ((Test-Path -LiteralPath $Deployed) -and -not $ForceOverwrite) {
+    $Old = ((Get-Content -LiteralPath $Deployed -TotalCount 1) -replace "-dirty$","").Trim()
+    if ($Old -match "^[0-9a-f]{40}$" -and $Commit -ne "unknown") {
+        & git -C $Repo cat-file -e "$Old^{commit}" 2>$null
+        $Known = ($LASTEXITCODE -eq 0)
+        if ($Known) { & git -C $Repo merge-base --is-ancestor $Old $Commit 2>$null }
+        if (-not $Known -or $LASTEXITCODE -ne 0) {
+            Write-Error "Refusing to overwrite dist (deployed $Old is not contained in this build $Commit). Merge master/the deployed commit first, or pass -ForceOverwrite."
+            exit 5
+        }
+    }
+}
 New-Item -ItemType Directory -Force $Dist | Out-Null
-& robocopy (Join-Path $Archive "Windows") $Dist /MIR /XD Saved /NFL /NDL /NJH /NJS /NP | Out-Null
+# /R:2 /W:5: each file held open by a running game fails after about 10 s instead of retrying for days.
+& robocopy (Join-Path $Archive "Windows") $Dist /MIR /XD Saved /R:2 /W:5 /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) {
     Write-Error "robocopy to $Dist failed ($LASTEXITCODE)"
     exit 4

@@ -1,0 +1,8 @@
+case app5 ticks 30000 digest 89e419731923fcdd passes 10
+case gt3_5 ticks 30000 digest b53256d20202919d passes 4
+case gt3_5 ticks 30000 digest b53256d20202919d passes 4
+case gt3_5_rain ticks 30000 digest 1d80a93e8b997c00 passes 4
+case gt3_8 ticks 48000 digest f297119fbaec28a0 passes 5
+case legacy ticks 9000 digest de2849f867ef4b10 passes 0
+case road ticks 30000 digest b5692693ebe67989 passes 10
+case road_rain ticks 30000 digest afda28e001c50922 passes 0

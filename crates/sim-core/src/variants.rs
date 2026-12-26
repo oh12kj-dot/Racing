@@ -41,9 +41,14 @@ const SPECTATOR_GT3_JSON: [&str; SPECTATOR_GT3_COUNT] = [
     include_str!("../../../assets/vehicles/gt3_flare.spec.json"),
     include_str!("../../../assets/vehicles/gt3_ridge.spec.json"),
 ];
+/// The [`VehicleParams`] of spectator GT3 style `style` (0 = Crest, 1 = Flare, 2 = Ridge).
+///
+/// # Panics
+/// `style >= SPECTATOR_GT3_COUNT`, or a bundled spec is invalid (checked by a test).
 pub fn spectator_gt3_params(style: usize) -> VehicleParams {
     VehicleParams::from_json_str(SPECTATOR_GT3_JSON[style]).expect("validated GT3 profile")
 }
+/// The spectator GT3 style of car `car_index` in the three-style field (`car_index mod 3`).
 pub fn spectator_gt3_style(car_index: usize) -> usize {
     car_index % SPECTATOR_GT3_COUNT
 }
@@ -62,24 +67,44 @@ pub fn expanded_spectator_gt3_params(style: usize) -> VehicleParams {
     VehicleParams::from_json_str(json).expect("validated expanded GT3 profile")
 }
 
+/// The expanded field's repeating style pattern by car index (six cars: Crest, Flare, Ridge,
+/// Mesa, Ion, Ridge), so a 24-car grid has eight Ridges and four of each other style.
+const EXPANDED_GRID_STYLES: [usize; 6] = [0, 1, 2, 3, 4, 2];
+
 /// Car index to GT3 style, preserving every part of the old three-style order when disabled.
 pub fn spectator_gt3_grid_style(index: usize, expanded: bool) -> usize {
-    if expanded { [0,1,2,3,4,2][index%6] } else { spectator_gt3_style(index) }
+    if expanded {
+        EXPANDED_GRID_STYLES[index % EXPANDED_GRID_STYLES.len()]
+    } else {
+        spectator_gt3_style(index)
+    }
 }
 
 #[test]
 fn expanded_spectator_specs_and_roster() {
-    let set: Vec<_> = (0..EXPANDED_SPECTATOR_GT3_COUNT).map(expanded_spectator_gt3_params).collect();
-    for p in &set { p.validate().unwrap(); }
-    let n: Vec<_> = (0..5).map(|s| (0..24).filter(|&i| spectator_gt3_grid_style(i,true)==s).count()).collect();
-    assert_eq!(n, [4,4,8,4,4]);
-    assert!((0..24).all(|i| spectator_gt3_grid_style(i,false)==i%3));
-    assert_ne!(set[3].name,set[4].name);
+    let set: Vec<_> = (0..EXPANDED_SPECTATOR_GT3_COUNT)
+        .map(expanded_spectator_gt3_params)
+        .collect();
+    for p in &set {
+        p.validate().unwrap();
+    }
+    let n: Vec<_> = (0..5)
+        .map(|s| {
+            (0..24)
+                .filter(|&i| spectator_gt3_grid_style(i, true) == s)
+                .count()
+        })
+        .collect();
+    assert_eq!(n, [4, 4, 8, 4, 4]);
+    assert!((0..24).all(|i| spectator_gt3_grid_style(i, false) == i % 3));
+    assert_ne!(set[3].name, set[4].name);
 }
 
 #[test]
 fn spectator_gt3_profiles_validate_and_use_distinct_drivetrains() {
-    let p = (0..SPECTATOR_GT3_COUNT).map(spectator_gt3_params).collect::<Vec<_>>();
+    let p = (0..SPECTATOR_GT3_COUNT)
+        .map(spectator_gt3_params)
+        .collect::<Vec<_>>();
     for (i, spec) in p.iter().enumerate() {
         spec.validate().unwrap();
         assert_eq!(spectator_gt3_style(i + 21), i);
@@ -135,7 +160,12 @@ mod tests {
             assert!(near(p.aero.cd, a.aero.cd * cd), "cd {k}");
             assert!(near(p.aero.cl_front, a.aero.cl_front * cl), "clf {k}");
             assert!(near(p.aero.cl_rear, a.aero.cl_rear * cl), "clr {k}");
-            for (pt, pt_a) in p.engine.torque_curve.iter().zip(a.engine.torque_curve.iter()) {
+            for (pt, pt_a) in p
+                .engine
+                .torque_curve
+                .iter()
+                .zip(a.engine.torque_curve.iter())
+            {
                 assert!(near(pt[1], pt_a[1] * tq), "torque {k}");
             }
             assert_eq!(p.dimensions.length, a.dimensions.length);

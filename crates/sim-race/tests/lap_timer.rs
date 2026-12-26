@@ -470,11 +470,13 @@ fn t_race_n1_start_finish_misaligned_with_sector_boundary_anchors_correctly() {
     }
 }
 
-/// N2 の回帰試験: 実際の S/F ラインを挟んで 1 m 差でスポーンした 2 台の
-/// `laps_completed` が、長時間走行後も恒久的にはずれない（差が高々 1 に
-/// 留まり、発散しない）ことを確認する。旧実装（`sf_sector` という粗い
-/// セクター代理指標でラップを確定していたもの）は、この境界を挟む
-/// スポーンで `laps_completed` が恒久的に 1 ずれた。
+/// N2: 実際の S/F ラインを挟んで 1 m 差でスポーンした 2 台の `laps_completed` の差が、
+/// 長時間走行後も高々 1 に留まり**発散しない**ことだけを確認する。
+///
+/// 注（監査 A1-1-34）: 旧実装（`sf_sector` という粗いセクター代理指標でラップを
+/// 確定していたもの）が生んだ「恒久的な 1 ずれ」も `diff <= 1` を満たすので、
+/// このテストはその回帰を判別しない。判別するのは N6
+/// （`t_race_n6_lap_confirmation_always_anchors_within_one_tick_of_start_finish`）。
 #[test]
 fn t_race_n2_spawns_straddling_start_finish_do_not_diverge() {
     let track = circle_track(100.0);
@@ -526,6 +528,9 @@ fn t_race_n2_spawns_straddling_start_finish_do_not_diverge() {
 /// そのため単一 tick での完全一致ではなく、「前半のラップで観測される
 /// 最大の差」と「後半のラップで観測される最大の差」を比較し、
 /// **拡大していないこと**を確認する。
+///
+/// 注（監査 A1-1-34）: 差が一定の 1 のまま続く旧実装の恒久的な 1 ずれは、`diff <= 1` も
+/// 「拡大しない」も満たすので、このテストは有界性だけを見る。その回帰を判別するのは N6。
 #[test]
 fn t_race_n2_straddling_spawns_both_discard_outlap_and_stay_bounded() {
     let track = circle_track(100.0);
@@ -667,12 +672,12 @@ fn t_race_n5_resync_after_started_does_not_drop_a_lap_confirmation() {
         }
     }
 
-    let diff = (reference.laps_completed() as i64 - teleported.laps_completed() as i64).abs();
-    assert!(
-        diff <= 1,
-        "teleport permanently dropped a lap confirmation: reference={}, teleported={}",
+    // Both cars end the run on the same lap count (audit A1-1-34: `diff <= 1` also passed the
+    // permanent one-lap loss this test is about).
+    assert_eq!(
         reference.laps_completed(),
-        teleported.laps_completed()
+        teleported.laps_completed(),
+        "teleport permanently dropped a lap confirmation"
     );
 
     // テレポート直後に確定する最初のラップは、S/F からの跳躍で欠落した区間を

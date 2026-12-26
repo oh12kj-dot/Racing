@@ -1,38 +1,42 @@
 //! Wall-clock profiling counters (`docs/sim-speedup.md`). Compiled only with the `sim-profile`
 //! feature; without it every call is `f()` and nothing is recorded. Reads the clock only: no
 //! simulation value depends on it (it is never an input to the step).
+//!
+//! The counters are per thread ([`snapshot`] returns the calling thread's). With a
+//! [`StepPool`](crate::pool::StepPool) attached the profile is incomplete: the Driver slot
+//! counts only the cars the calling thread ran (the workers' share stays in their own
+//! thread-local counters), and the pooled physics path records neither `VehicleStep` nor
+//! `Project`. Profile with a serial World.
 
 /// Profile slots of the World step.
 #[derive(Clone, Copy, Debug)]
 pub enum Slot {
-    /// Building `NeighbourTruth` and the dash sensor before the Driver phase.
-    PreDriver = 0,
-    /// `Driver::update` for every car (one sim tick).
-    Driver = 1,
+    /// `Driver::update` for every car (one sim tick; per car, on the thread that runs it).
+    Driver = 0,
     /// `contact::compute_external_forces` (per physics tick).
-    Contact = 2,
+    Contact = 1,
     /// `wake::compute_aero_wakes_masked` (per physics tick).
-    Wake = 3,
-    /// `Vehicle::step_with_wake` for every car (per physics tick).
-    VehicleStep = 4,
-    /// `world_to_track` + `sync_track_position` for every car (per physics tick).
-    Project = 5,
+    Wake = 2,
+    /// `Vehicle::step_with_constraint` for every car (per physics tick; serial path only).
+    VehicleStep = 3,
+    /// `world_to_track` + `sync_track_position` for every car (per physics tick; serial path
+    /// only).
+    Project = 4,
     /// The harness outside `World` (free for callers).
-    Harness0 = 6,
+    Harness0 = 5,
     /// The harness outside `World` (free for callers).
-    Harness1 = 7,
+    Harness1 = 6,
     /// The harness outside `World` (free for callers).
-    Harness2 = 8,
+    Harness2 = 7,
     /// The harness outside `World` (free for callers).
-    Harness3 = 9,
+    Harness3 = 8,
 }
 
 /// Number of slots.
-pub const SLOTS: usize = 10;
+pub const SLOTS: usize = 9;
 
 /// Slot names in index order.
 pub const NAMES: [&str; SLOTS] = [
-    "pre_driver",
     "driver",
     "contact",
     "wake",
@@ -75,7 +79,8 @@ pub fn time<R>(slot: Slot, f: impl FnOnce() -> R) -> R {
     }
 }
 
-/// `(name, total nanoseconds, calls)` per slot on this thread; all zero without the feature.
+/// `(name, total nanoseconds, calls)` per slot on this thread only (see the module doc for
+/// what a pooled World leaves out); all zero without the feature.
 pub fn snapshot() -> Vec<(&'static str, u128, u64)> {
     #[cfg(feature = "sim-profile")]
     {

@@ -31,9 +31,9 @@ pub mod track;
 #[cfg(feature = "serde")]
 pub mod venue;
 #[cfg(feature = "serde")]
-pub mod venue_sweep;
-#[cfg(feature = "serde")]
 pub mod venue_surface;
+#[cfg(feature = "serde")]
+pub mod venue_sweep;
 
 pub use coord::{TrackCoord, TrackFrame};
 pub use definition::{CrossSection, TrackDefinition, TrackError};
@@ -42,7 +42,9 @@ pub use io::{
     load_track, track_from_json_file, track_from_json_str, track_to_json_string, TrackFile,
     TrackIoError, TRACK_SCHEMA_VERSION,
 };
-pub use lap::{detect_lap_crossing, LapCrossing};
+pub use lap::{
+    detect_lap_crossing, distance_from_start_finish, line_crossing, LapCrossing, LineCounter,
+};
 pub use pit::{BoxClass, PitLaneDef};
 pub use surface::{SurfaceKind, SurfaceProperties};
 pub use track::Track;

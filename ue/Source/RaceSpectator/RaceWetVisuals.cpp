@@ -1,6 +1,9 @@
 #include "RaceWetVisuals.h"
 #include "SimRecording.h"
 #include "SimCoords.h"
+#include "CourseLook.h"
+#include "RoadCarGrid.h"
+#include "RoadSportRoster.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
@@ -15,6 +18,9 @@
 namespace
 {
     constexpr int32 SprayLimit=144,BeadLimit=144,BladeLimit=14,AirLimit=260;
+    // Seen from outside: drops are only a few millimetres, the arms can be read from much further away.
+    constexpr int32 OutsideDrops=3,OutsideArms=8;
+    constexpr double DropRange=1500.,ArmRange=6500.;
     constexpr double A0=.41,A1=2.62,Period=1.55;
     constexpr float Missing=-10000.f;
 
@@ -45,30 +51,6 @@ namespace
         return P;
     }
 
-    struct FCards
-    {
-        TArray<FVector> V;
-        TArray<FLinearColor> C;
-        int32 Count=0;
-        FCards(int32 Size,const FVector& Empty)
-        {
-            V.Init(Empty,Size*4); C.Init(FLinearColor::Transparent,Size*4);
-        }
-        void Quad(const FVector& A,const FVector& B,const FVector& D,const FVector& E,
-            const FLinearColor& Color)
-        {
-            if(Count*4>=V.Num()) return;
-            const int32 I=4*Count++;
-            V[I]=A; V[I+1]=B; V[I+2]=D; V[I+3]=E;
-            C[I]=C[I+1]=C[I+2]=C[I+3]=Color;
-        }
-        void Draw(UProceduralMeshComponent* M) const
-        {
-            if(!M) return;
-            if(Count) M->UpdateMeshSection_LinearColor(0,V,{}, {},C,{},false);
-            M->SetVisibility(Count>0);
-        }
-    };
     struct FMist
     {
         FVector Center;
@@ -78,6 +60,31 @@ namespace
     double Cycle(double T) { return T-FMath::FloorToDouble(T); }
     double Ease(double T) { return T*T*(3.-2.*T); }
 }
+
+struct FRaceWetVisuals::FCards
+{
+    TArray<FVector> V;
+    TArray<FLinearColor> C;
+    int32 Count=0;
+    FCards(int32 Size,const FVector& Empty)
+    {
+        V.Init(Empty,Size*4); C.Init(FLinearColor::Transparent,Size*4);
+    }
+    void Quad(const FVector& A,const FVector& B,const FVector& D,const FVector& E,
+        const FLinearColor& Color)
+    {
+        if(Count*4>=V.Num()) return;
+        const int32 I=4*Count++;
+        V[I]=A; V[I+1]=B; V[I+2]=D; V[I+3]=E;
+        C[I]=C[I+1]=C[I+2]=C[I+3]=Color;
+    }
+    void Draw(UProceduralMeshComponent* M) const
+    {
+        if(!M) return;
+        if(Count) M->UpdateMeshSection_LinearColor(0,V,{}, {},C,{},false);
+        M->SetVisibility(Count>0);
+    }
+};
 
 bool FRaceWetVisuals::FGlass::Project(double U,double V,FVector& Position) const
 {
@@ -93,7 +100,36 @@ bool FRaceWetVisuals::FGlass::Project(double U,double V,FVector& Position) const
     return true;
 }
 
-void FRaceWetVisuals::Bind(AActor* Owner,const TArray<TArray<TWeakObjectPtr<AActor>>>& Cars,bool bUseWindscreens)
+// Height field of the windscreen, looking along the car.
+void FRaceWetVisuals::FGlass::Trace(const TArray<FVector>& Points,const TArray<int32>& Triangles,double FromX)
+{
+    Depth.Init(Missing,NY*NZ);
+    for(int32 K=0;K+2<Triangles.Num();K+=3)
+    {
+        const FVector TriA=Points[Triangles[K]],B=Points[Triangles[K+1]],C=Points[Triangles[K+2]];
+        const FVector E=B-TriA,F=C-TriA;
+        const double Det=E.Y*F.Z-E.Z*F.Y;
+        if(FMath::Abs(Det)<.1 || FMath::Abs(FVector::CrossProduct(E,F).GetSafeNormal().X)<.24) continue;
+        if(FMath::Max(TriA.X,FMath::Max(B.X,C.X))<FromX) continue;
+        for(int32 J=0;J<NZ;++J)
+        {
+            const double V=double(J)/(NZ-1);
+            const double Z=FMath::Lerp(Bounds.Min.Z,Bounds.Max.Z,V)-TriA.Z;
+            for(int32 I=0;I<NY;++I)
+            {
+                const double U=double(I)/(NY-1);
+                const double Y=FMath::Lerp(Bounds.Min.Y,Bounds.Max.Y,U)-TriA.Y;
+                const double M=(Y*F.Z-Z*F.Y)/Det, N=(E.Y*Z-E.Z*Y)/Det;
+                if(M<-.001 || N<-.001 || M+N>1.001) continue;
+                const float X=float(TriA.X+M*E.X+N*F.X);
+                float& Cell=Depth[I+J*NY];
+                Cell=FMath::Max(Cell,X);
+            }
+        }
+    }
+}
+
+void FRaceWetVisuals::Bind(AActor* Owner,const TArray<TArray<TWeakObjectPtr<AActor>>>& Cars,bool bUseWindscreens,const FRoadCarGrid* Road)
 {
     if(!Owner) return;
     auto* Soft=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_RaceSoftPuff.M_RaceSoftPuff"));
@@ -114,10 +150,51 @@ void FRaceWetVisuals::Bind(AActor* Owner,const TArray<TArray<TWeakObjectPtr<AAct
     Air=Create(Owner,TEXT("AirRainCards"),AirM,AirLimit,4);
     auto* Water=UMaterialInstanceDynamic::Create(Soft,Owner);
     Water->SetScalarParameterValue(TEXT("GlassBead"),1.f);
-    Beads=Create(Owner,TEXT("WindscreenBeads"),Water,BeadLimit,6);
+    Beads=Create(Owner,TEXT("WindscreenBeads"),Water,BeadLimit*(1+OutsideDrops),6);
     auto* Rubber=UMaterialInstanceDynamic::Create(Soft,Owner);
     Rubber->SetScalarParameterValue(TEXT("GlassBead"),2.f);
-    Blade=Create(Owner,TEXT("WindshieldWiperBlade"),Rubber,BladeLimit,7);
+    Blade=Create(Owner,TEXT("WindshieldWiperBlade"),Rubber,BladeLimit*2*(1+OutsideArms),7);
+    if(Road && CourseLook::WetGlass())
+    {
+        TMap<int32,int32> ByFamily;
+        GlassComponents.SetNum(Road->Num());
+        GlassIndex.Init(INDEX_NONE,Road->Num());
+        for(int32 Id=0;Id<Road->Num();++Id)
+        {
+            auto* Component=Road->Glass(Id);
+            const auto* Section=Component ? Component->GetProcMeshSection(0) : nullptr;
+            if(!Section) continue;
+            GlassComponents[Id]=Component;
+            const int32 Family=RoadSportRoster::FamilyBySlot(Id);
+            if(const int32* Found=ByFamily.Find(Family)) { GlassIndex[Id]=*Found; continue; }
+            const int32 Index=Glass.AddDefaulted();
+            GlassIndex[Id]=Index;
+            ByFamily.Add(Family,Index);
+            TArray<FVector> Points; Points.Reserve(Section->ProcVertexBuffer.Num());
+            for(const auto& P:Section->ProcVertexBuffer) Points.Add(P.Position);
+            TArray<int32> Tris; Tris.Reserve(Section->ProcIndexBuffer.Num());
+            for(uint32 K:Section->ProcIndexBuffer) Tris.Add(int32(K));
+            // The mesh also holds the side and rear glass: frame the forward-facing pane alone.
+            FBox All(Points),Front(ForceInit);
+            for(int32 K=0;K+2<Tris.Num();K+=3)
+            {
+                const FVector A=Points[Tris[K]],B=Points[Tris[K+1]],C=Points[Tris[K+2]];
+                const FVector N=FVector::CrossProduct(B-A,C-A).GetSafeNormal();
+                if(FMath::Abs(N.X)<.24 || FMath::Abs(N.Y)>.75 || FMath::Max3(A.X,B.X,C.X)<All.GetCenter().X+8.) continue;
+                Front+=A; Front+=B; Front+=C;
+            }
+            auto& Pane=Glass[Index];
+            Pane.Wipers=2;
+            Pane.bRightHand=RoadSportRoster::IsRightHandDrive(Family);
+            Pane.Bounds=Front.IsValid ? Front : All;
+            Pane.Trace(Points,Tris,All.GetCenter().X+8.);
+            FVector Low,High;
+            if(Pane.Project(.5,.12,Low) && Pane.Project(.5,.88,High))
+                Pane.Aspect=FVector::Dist(Low,High)/.76/FMath::Max(1.,Pane.Bounds.GetSize().Y);
+            UE_LOG(LogTemp,Display,TEXT("SIMAPP course_vfx wet_glass family=%d width=%.0f aspect=%.2f centre=%d"),
+                Family,Pane.Bounds.GetSize().Y,Pane.Aspect,Low.IsZero()?0:1);
+        }
+    }
     if(!bUseWindscreens) return;
     TMap<UStaticMesh*,int32> ByMesh;
     GlassComponents.SetNum(Cars.Num());
@@ -141,31 +218,11 @@ void FRaceWetVisuals::Bind(AActor* Owner,const TArray<TArray<TWeakObjectPtr<AAct
             const auto& L=Mesh->GetRenderData()->LODResources[0];
             const auto& Vert=L.VertexBuffers.PositionVertexBuffer;
             const FIndexArrayView Ind=L.IndexBuffer.GetArrayView();
-            Cloud.Depth.Init(Missing,FGlass::NY*FGlass::NZ);
-            for(int32 K=0;K+2<Ind.Num();K+=3)
-            {
-                const FVector TriA(Vert.VertexPosition(Ind[K])), B(Vert.VertexPosition(Ind[K+1])),
-                    C(Vert.VertexPosition(Ind[K+2]));
-                const FVector E=B-TriA,F=C-TriA;
-                const double Det=E.Y*F.Z-E.Z*F.Y;
-                if(FMath::Abs(Det)<.1 || FMath::Abs(FVector::CrossProduct(E,F).GetSafeNormal().X)<.24) continue;
-                if(FMath::Max(TriA.X,FMath::Max(B.X,C.X))<Cloud.Bounds.GetCenter().X+8.) continue;
-                for(int32 J=0;J<FGlass::NZ;++J)
-                {
-                    const double V=double(J)/(FGlass::NZ-1);
-                    const double Z=FMath::Lerp(Cloud.Bounds.Min.Z,Cloud.Bounds.Max.Z,V)-TriA.Z;
-                    for(int32 I=0;I<FGlass::NY;++I)
-                    {
-                        const double U=double(I)/(FGlass::NY-1);
-                        const double Y=FMath::Lerp(Cloud.Bounds.Min.Y,Cloud.Bounds.Max.Y,U)-TriA.Y;
-                        const double M=(Y*F.Z-Z*F.Y)/Det, N=(E.Y*Z-E.Z*Y)/Det;
-                        if(M<-.001 || N<-.001 || M+N>1.001) continue;
-                        const float X=float(TriA.X+M*E.X+N*F.X);
-                        float& Cell=Cloud.Depth[I+J*FGlass::NY];
-                        Cell=FMath::Max(Cell,X);
-                    }
-                }
-            }
+            TArray<FVector> Points; Points.Reserve(Vert.GetNumVertices());
+            for(uint32 K=0;K<Vert.GetNumVertices();++K) Points.Add(FVector(Vert.VertexPosition(K)));
+            TArray<int32> Tris; Tris.Reserve(Ind.Num());
+            for(int32 K=0;K<Ind.Num();++K) Tris.Add(int32(Ind[K]));
+            Cloud.Trace(Points,Tris,Cloud.Bounds.GetCenter().X+8.);
             break;
         }
     }
@@ -226,7 +283,7 @@ void FRaceWetVisuals::Draw(const FSimRecording& R,int64 Frame,double Seconds,con
 
     FCards Fog(SprayLimit,Cam);
     TArray<FMist,TInlineAllocator<SprayLimit>> Mist;
-    static const bool bTireSpray=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoTireSpray"));
+    static const bool bTireSpray=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoTireSpray")) && !CourseLook::RoosterTail(); // CourseSmoke draws it
     if(bTireSpray && R.Get(Frame).bWheelAudio)
     {
         struct FNear { int32 Car; double D; };
@@ -298,71 +355,33 @@ void FRaceWetVisuals::Draw(const FSimRecording& R,int64 Frame,double Seconds,con
     }
     Fog.Draw(Spray.Get());
     SprayPeak=FMath::Max(SprayPeak,Fog.Count);
-    if(!bCabinGlass)
+    FCards Drops(BeadLimit*(1+OutsideDrops),Cam),Arm(BladeLimit*2*(1+OutsideArms),Cam);
+    if(CourseLook::WetGlass())
     {
-        if(Beads.IsValid()) Beads->SetVisibility(false);
-        if(Blade.IsValid()) Blade->SetVisibility(false);
-        return;
-    }
-    const FGlass& G=Glass[GlassIndex[CabinCar]];
-    const FTransform T=GlassComponents[CabinCar]->GetComponentTransform();
-    const double Speed=R.Get(Frame).Status[CabinCar].speed_mps;
-    const double WetTime=FMath::Max(0.,Seconds);
-    FCards Drops(BeadLimit,Cam),Arm(BladeLimit,Cam);
-    FRandomStream Seeds(7011+CabinCar*71);
-    auto OnSurface=[&](double U,double V,double DX,FVector& Out)
-    {
-        FVector Local;
-        if(!G.Project(U,V,Local)) return false;
-        Local.X+=DX;
-        Out=T.TransformPosition(Local);
-        return true;
-    };
-    const double Phase=Cycle(WetTime/Period);
-    const double Angle=FMath::Lerp(A0,A1,Ease(1.-FMath::Abs(2.*Phase-1.)));
-    const double PivotU=.483,PivotV=.105, Aspect=.61;
-    int32 Cleared=0;
-    for(int32 I=0;I<BeadLimit;++I)
-    {
-        const double U0=Seeds.FRandRange(.07,.93), V0=Seeds.FRandRange(.10,.90), P=Seeds.FRand();
-        const double Rate=.21+.14*P, Motion=Cycle(WetTime*Rate+P);
-        const double U=U0+(U0-.5)*(.016+.04*FMath::Min(1.,Speed/48.))*Motion;
-        const double V=V0+FMath::Lerp(-.045,.035,FMath::Clamp((Speed-8.)/26.,0.,1.))*Motion;
-        const double Y=U-PivotU,Z=(V-PivotV)*Aspect, Radius=FMath::Sqrt(Y*Y+Z*Z),A=FMath::Atan2(Z,Y);
-        double Restore=1.;
-        if(Radius>.15 && Radius<.45 && A>A0 && A<A1)
+        struct FNear { int32 Car; double D; };
+        TArray<FNear,TInlineAllocator<SimMaxCars>> Seen;
+        for(int32 C=0;C<GlassIndex.Num();++C)
         {
-            // Inverse smoothstep solves crossings of the actual blade. The second
-            // pass happens on its return, so rewinds need no remembered drop state.
-            double Low=0.,High=1.;
-            for(int32 K=0;K<8;++K)
-            {
-                const double M=(Low+High)*.5;
-                if(FMath::Lerp(A0,A1,Ease(M))<A) Low=M; else High=M;
-            }
-            const double F=(Low+High)*.25;
-            const double Ago=FMath::Min(Cycle(Phase-F),Cycle(Phase-(1.-F)))*Period;
-            Restore=FMath::Clamp((Ago-.12)/.62,0.,1.);
-            if(Restore<.25) ++Cleared;
+            if(C==CabinCar || !HasCabinGlass(C)) continue;
+            const auto* Part=GlassComponents[C].Get();
+            if(!Part->IsVisible() || (Part->GetOwner() && Part->GetOwner()->IsHidden())) continue;
+            const FTransform& T=Part->GetComponentTransform();
+            const FVector Pane=T.TransformPosition(Glass[GlassIndex[C]].Bounds.GetCenter());
+            const double D=FVector::Dist(Pane,Cam);
+            // Only the outer face of the glass, and only in front of the camera.
+            const FVector Out=T.TransformVectorNoScale(FVector(.5,0.,.87));
+            if(D<ArmRange && FVector::DotProduct(Pane-Cam,Forward)>-150. && FVector::DotProduct(Cam-Pane,Out)>0.) Seen.Add({C,D});
         }
-        const double Half=.00145+.00245*P, Long=Half*(1.35+P*.6+FMath::Min(.8,Speed*.014));
-        if(Restore<.04) continue;
-        FVector Q[4];
-        if(OnSurface(U-Half,V-Long,-.38,Q[0]) && OnSurface(U+Half,V-Long,-.38,Q[1]) &&
-           OnSurface(U-Half,V+Long,-.38,Q[2]) && OnSurface(U+Half,V+Long,-.38,Q[3]))
-            Drops.Quad(Q[2],Q[3],Q[0],Q[1],FLinearColor(.62f,.75f,.83f,float(Restore*(.40+.36*P))));
+        Seen.Sort([](const FNear& A,const FNear& B){return A.D<B.D || (A.D==B.D && A.Car<B.Car);});
+        FCards None(0,Cam);
+        // Far to near, so that translucent cards of the nearer car lie on top.
+        for(int32 I=FMath::Min(OutsideArms,Seen.Num())-1;I>=0;--I)
+            DrawPane(R,Frame,Seconds,Seen[I].Car,true,I<OutsideDrops && Seen[I].D<DropRange ? Drops : None,Arm);
     }
-    for(int32 I=0;I<BladeLimit;++I)
+    if(bCabinGlass)
     {
-        const double P=.015+I*.031,Q=P+.0309, Width=I<4 ? .0034:.0066;
-        const double CY=FMath::Cos(Angle),CZ=FMath::Sin(Angle);
-        auto Edge=[&](double L,double W,FVector& Pos)
-        {
-            return OnSurface(PivotU+CY*L-CZ*W,PivotV+(CZ*L+CY*W)/Aspect,-.80,Pos);
-        };
-        FVector P0,P1,Q0,Q1;
-        if(Edge(P,-Width,P0)&&Edge(P,Width,P1)&&Edge(Q,-Width,Q0)&&Edge(Q,Width,Q1))
-            Arm.Quad(P0,P1,Q0,Q1,FLinearColor(.017f,.023f,.026f,1.f));
+        DrawPane(R,Frame,Seconds,CabinCar,false,Drops,Arm);
+        Parked+=(R.Get(Frame).Status[CabinCar].speed_mps<.5);
     }
     // Look around freely: both windscreen geometry and blade are anchored in
     // the car glass, so side/rear view does not drag a mask across the screen.
@@ -370,8 +389,92 @@ void FRaceWetVisuals::Draw(const FSimRecording& R,int64 Frame,double Seconds,con
     Arm.Draw(Blade.Get());
     BeadPeak=FMath::Max(BeadPeak,Drops.Count);
     BladePeak=FMath::Max(BladePeak,Arm.Count);
+}
+
+void FRaceWetVisuals::DrawPane(const FSimRecording& R,int64 Frame,double Seconds,int32 Car,bool bOutside,FCards& Drops,FCards& Arm)
+{
+    const FGlass& G=Glass[GlassIndex[Car]];
+    // From the seat the cards sit just inside the pane, from the road just outside it.
+    const double Face=bOutside?-1.:1.;
+    const FTransform T=GlassComponents[Car]->GetComponentTransform();
+    const double Speed=R.Get(Frame).Status[Car].speed_mps;
+    const double WetTime=FMath::Max(0.,Seconds);
+    FRandomStream Seeds(7011+Car*71);
+    // A road-car screen is raked: clear the sampled surface along its normal on either side, and
+    // draw the drops as large as they read on the steeper racing screen.
+    const bool bRaked=G.Wipers==2;
+    const double Bead=bRaked ? -.8 : -.38, Rubber=bRaked ? -1.7 : -.80, Grow=bRaked ? (bOutside ? 1.75 : 1.4) : 1.;
+    auto OnSurface=[&](double U,double V,double DX,FVector& Out)
+    {
+        FVector Local;
+        if(!G.Project(U,V,Local)) return false;
+        if(bRaked) Local+=FVector(.45*DX,0.,.89*DX)*Face;
+        else Local.X+=DX*Face;
+        Out=T.TransformPosition(Local);
+        return true;
+    };
+    // Every driver switched on at another moment; the cabin and the outside view agree.
+    const double Phase=Cycle(WetTime/Period+(CourseLook::WetGlass()?Cycle(Car*.381966):0.));
+    const double Aspect=G.Aspect;
+    // Left-hand drive: the arms rest towards the passenger and sweep up to the driver's pillar.
+    // Right-hand drive is the mirror image. U is measured from the car's left.
+    struct FWiper { double U,V,Length,Hub,A0,A1; };
+    static constexpr FWiper Single[]={{.483,.105,.45,.15,A0,A1}};
+    static constexpr FWiper Pair[]={{.135,.055,.44,.10,.05,1.62},{.515,.055,.385,.09,.07,1.70}};
+    const FWiper* Set=G.Wipers==2?Pair:Single;
+    const auto Side=[&](double U){return G.bRightHand?1.-U:U;};
+    const double Stroke=Ease(1.-FMath::Abs(2.*Phase-1.));
+    int32 Cleared=0;
+    for(int32 I=0;I<BeadLimit;++I)
+    {
+        const double U0=Seeds.FRandRange(.07,.93), V0=Seeds.FRandRange(.10,.90), P=Seeds.FRand();
+        const double Rate=.21+.14*P, Motion=Cycle(WetTime*Rate+P);
+        const double U=U0+(U0-.5)*(.016+.04*FMath::Min(1.,Speed/48.))*Motion;
+        const double V=V0+FMath::Lerp(-.045,.035,FMath::Clamp((Speed-8.)/26.,0.,1.))*Motion;
+        double Restore=1.;
+        for(int32 W=0;W<G.Wipers;++W)
+        {
+            const FWiper& Arc=Set[W];
+            const double Y=Side(U)-Arc.U,Z=(V-Arc.V)*Aspect, Radius=FMath::Sqrt(Y*Y+Z*Z),A=FMath::Atan2(Z,Y);
+            if(Radius<=Arc.Hub || Radius>=Arc.Length || A<=Arc.A0 || A>=Arc.A1) continue;
+            // Inverse smoothstep solves crossings of the actual blade. The second
+            // pass happens on its return, so rewinds need no remembered drop state.
+            double Low=0.,High=1.;
+            for(int32 K=0;K<8;++K)
+            {
+                const double M=(Low+High)*.5;
+                if(FMath::Lerp(Arc.A0,Arc.A1,Ease(M))<A) Low=M; else High=M;
+            }
+            const double F=(Low+High)*.25;
+            const double Ago=FMath::Min(Cycle(Phase-F),Cycle(Phase-(1.-F)))*Period;
+            Restore=FMath::Min(Restore,FMath::Clamp((Ago-.12)/.62,0.,1.));
+        }
+        if(Restore<.25) ++Cleared;
+        const double Half=(.00145+.00245*P)*Grow, Long=Half*(bRaked?1./FMath::Max(.3,Aspect)-.3:1.)*(1.35+P*.6+FMath::Min(.8,Speed*.014));
+        if(Restore<.04) continue;
+        FVector Q[4];
+        if(OnSurface(U-Half,V-Long,Bead,Q[0]) && OnSurface(U+Half,V-Long,Bead,Q[1]) &&
+           OnSurface(U-Half,V+Long,Bead,Q[2]) && OnSurface(U+Half,V+Long,Bead,Q[3]))
+            Drops.Quad(Q[2],Q[3],Q[0],Q[1],FLinearColor(.62f,.75f,.83f,float(Restore*FMath::Min(.95,(.40+.36*P)*(bRaked?1.45:1.)))));
+    }
+    for(int32 N=0;N<G.Wipers;++N)
+    {
+        const FWiper& Arc=Set[N];
+        const double Angle=FMath::Lerp(Arc.A0,Arc.A1,Stroke), Step=(Arc.Length-.001)/BladeLimit;
+        for(int32 I=0;I<BladeLimit;++I)
+        {
+            const double P=.015+I*Step,Q=P+Step*.997, Width=I<4 ? .0034:.0066;
+            const double CY=FMath::Cos(Angle),CZ=FMath::Sin(Angle);
+            auto Edge=[&](double L,double W,FVector& Pos)
+            {
+                return OnSurface(Side(Arc.U+CY*L-CZ*W),Arc.V+(CZ*L+CY*W)/Aspect,Rubber,Pos);
+            };
+            FVector P0,P1,Q0,Q1;
+            if(Edge(P,-Width,P0)&&Edge(P,Width,P1)&&Edge(Q,-Width,Q0)&&Edge(Q,Width,Q1))
+                Arm.Quad(P0,P1,Q0,Q1,FLinearColor(.017f,.023f,.026f,1.f));
+        }
+    }
     ClearedPeak=FMath::Max(ClearedPeak,Cleared);
-    Parked+=(R.Get(Frame).Status[CabinCar].speed_mps<.5);
 }
 
 void FRaceWetVisuals::WriteReport(const FString& Path) const

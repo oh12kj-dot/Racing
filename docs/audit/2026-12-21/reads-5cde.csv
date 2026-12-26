@@ -1,0 +1,136 @@
+path,status,read_ranges,note
+ue/Source/RaceSpectator/RaceDirector.h,読了,1-222,
+ue/Source/RaceSpectator/RaceDirector.cpp,読了,1-296,
+ue/Source/RaceSpectator/RaceDirectorV1.h,読了,1-129,
+ue/Source/RaceSpectator/RaceDirectorV1.cpp,読了,1-310;308-600;600-853,
+ue/Source/RaceSpectator/DirectorSelfTest.cpp,読了,1-220;220-427,
+ue/Source/RaceSpectator/RaceCameraStabilizer.h,読了,1-81,
+ue/Source/RaceSpectator/RaceHud.h,読了,1-193,
+ue/Source/RaceSpectator/RaceHud.cpp,読了,1-360;361-720;721-1083,
+ue/Source/RaceSpectator/RaceHudAutoHide.h,読了,1-92,
+ue/Source/RaceSpectator/RaceDisplayPresets.h,読了,1-65,
+ue/Source/RaceSpectator/RaceSubtitleWidget.h,読了,1-50,
+ue/Source/RaceSpectator/RaceRoster.h,読了,1-335,
+ue/Source/RaceSpectator/RaceSettings.h,読了,1-45,
+ue/Source/RaceSpectator/RaceSettings.cpp,読了,1-254,
+ue/Source/RaceSpectator/RaceStartMenu.h,読了,1-87,
+ue/Source/RaceSpectator/RaceStartMenu.cpp,読了,1-220;221-432,
+ue/Source/RaceSpectator/RoadSportRoster.h,読了,1-30,
+ue/Source/RaceSpectator/RaceBattlePip.h,読了,1-71,
+ue/Source/RaceSpectator/RaceBattlePip.cpp,読了,1-210,
+ue/Source/RaceSpectator/SimRecording.h,読了,1-101,
+ue/Source/RaceSpectator/SimRecording.cpp,読了,1-47,
+ue/Source/RaceSpectator/SimWorker.h,読了,1-104,
+ue/Source/RaceSpectator/SimWorker.cpp,読了,1-352,
+ue/Source/RaceSpectator/FieldFinish.h,読了,1-72,
+ue/Source/RaceSpectator/GT3Afterfire.h,読了,1-108,
+ue/Source/RaceSpectator/SimCoords.h,読了,1-30,
+ue/Source/RaceSpectator/BrakeLockSmoke.h,読了,1-23,
+ue/Source/RaceSpectator/BrakeLockSmoke.cpp,読了,1-74,
+ue/Source/RaceSpectator/BroadcastReplay.h,読了,1-46,
+ue/Source/RaceSpectator/BroadcastReplay.cpp,読了,1-158,
+ue/Source/RaceSpectator/RaceBroadcastIntro.h,読了,1-25,
+ue/Source/RaceSpectator/RaceBroadcastIntro.cpp,読了,1-106,
+ue/Source/RaceSpectator/DriverPlayback.h,読了,1-96,
+ue/Source/RaceSpectator/AthleteKinematics.h,読了,1-79,
+ue/Source/RaceSpectator/RaceCrewMotion.h,読了,1-48,
+ue/Source/RaceSpectator/DriverWear.h,読了,1-347,形状生成コード（数値は確認せず）
+ue/Source/RaceSpectator/SpectatorBodyMesh.h,読了,1-178,
+ue/Source/RaceSpectator/ClearSkyAppearance.h,読了,1-181,
+ue/Source/RaceSpectator/RaceHdrOutput.h,読了,1-86,
+ue/Source/RaceSpectator/RaceOutputWave.h,読了,1-33,
+ue/Source/RaceSpectator/RaceRainAppearance.h,読了,1-90,
+ue/Source/RaceSpectator/RaceSpectator.h,読了,1-5,
+ue/Source/RaceSpectator/RaceSpectator.cpp,読了,1-19,
+ue/RaceSpectator.uproject,読了,1-27,
+ue/Source/RaceSpectator.Target.cs,読了,1-15,
+ue/Source/RaceSpectatorEditor.Target.cs,読了,1-13,
+ue/Source/RaceSpectator/RaceSpectator.Build.cs,読了,1-32,
+ue/Shaders/VenueCrowdRayQuery.usf,読了,1-21,
+ue/Config/DefaultEngine.ini,読了,1-125,
+ue/Config/DefaultGame.ini,読了,1-35,
+ue/Config/DefaultInput.ini,読了,1-100,
+ue/Source/RaceSpectator/TrackMesh.h,読了,1-90,
+ue/Source/RaceSpectator/TrackMesh.cpp,読了,1-330;331-640;641-902,
+ue/Source/RaceSpectator/VenueBarrierDress.inl,読了,1-200;201-401,TrackMesh.cpp の無名名前空間に取り込み
+ue/Source/RaceSpectator/VenueFastRail.inl,読了,1-115,
+ue/Source/RaceSpectator/VenueTracksideSites.h,読了,1-56,Rigs 表は cameras.json と一致を確認（python）
+ue/Source/RaceSpectator/VenueRoadEdge.inl,読了,1-183,TrackMesh.cpp の無名名前空間に取り込み
+ue/Source/RaceSpectator/VenueRubber.h,読了,1-36,
+ue/Source/RaceSpectator/VenueLineT.inl,構造のみ,1-180,生成された数値表（左右 1035 個ずつで一致を確認。数値は未確認）
+ue/Source/RaceSpectator/VenueScene.h,読了,1-29,
+ue/Source/RaceSpectator/VenueScene.cpp,読了,1-387,
+ue/Source/RaceSpectator/VenueLandscape.inl,読了,1-346,VenueScene.cpp の無名名前空間に取り込み
+ue/Source/RaceSpectator/VenueRoadDetail.h,読了,1-8,
+ue/Source/RaceSpectator/VenueGlyphs.h,読了,1-26,
+ue/Source/RaceSpectator/VenueRoadDetail.cpp,読了,1-240;241-465,
+ue/Source/RaceSpectator/VenueFacilities.h,読了,1-26,
+ue/Source/RaceSpectator/VenueFacilities.cpp,読了,1-300;301-620;621-933,
+ue/Source/RaceSpectator/VenueLocalLandmarks.inl,読了,1-137,VenueFacilities.cpp に取り込み
+ue/Source/RaceSpectator/VenueFlagPosts.inl,読了,1-138,VenueFacilities.cpp に取り込み
+ue/Source/RaceSpectator/VenueTracksideProps.inl,読了,1-236,VenueFacilities.cpp に取り込み
+ue/Source/RaceSpectator/VenueCrowdAnimation.h,読了,1-61,
+ue/Source/RaceSpectator/VenueCrowdAnimation.cpp,読了,1-260;261-508,
+ue/Source/RaceSpectator/VenueCrowdMesh.h,読了,1-34,
+ue/Source/RaceSpectator/VenueCrowdMesh.cpp,読了,1-360;361-706,
+ue/Source/RaceSpectator/VenuePaddockActivity.h,読了,1-55,
+ue/Source/RaceSpectator/VenuePaddockActivity.cpp,読了,1-400,
+ue/Source/RaceSpectator/RoadCarGrid.h,読了,1-29,
+ue/Source/RaceSpectator/RoadCarGrid.cpp,読了,1-3204,幾何部分(FCoupePress/FCoach)は数値を確かめず流れのみ
+ue/Source/RaceSpectator/GT3Cockpit.h,読了,1-64,
+ue/Source/RaceSpectator/GT3Cockpit.cpp,読了,1-2396,幾何・振付の数値は確かめず流れのみ
+ue/Source/RaceSpectator/GT3Effects.h,読了,1-45,
+ue/Source/RaceSpectator/GT3Effects.cpp,読了,1-245,
+ue/Source/RaceSpectator/GT3RearView.h,読了,1-25,
+ue/Source/RaceSpectator/GT3RearView.cpp,読了,1-137,
+ue/Source/RaceSpectator/GT3ShiftLamps.h,読了,1-22,
+ue/Source/RaceSpectator/FormulaGrid.h,読了,1-33,
+ue/Source/RaceSpectator/FormulaGrid.cpp,読了,1-580,幾何・振付の数値は確かめず流れのみ
+ue/Source/RaceSpectator/PitCrewMesh.h,読了,1-48,
+ue/Source/RaceSpectator/PitCrewMesh.cpp,読了,1-423,
+ue/Source/RaceSpectator/PitCrewHull.h,読了,1-169,
+ue/Source/RaceSpectator/PitCrewPlayback.h,読了,1-135,
+ue/Source/RaceSpectator/PitCrewPlayback.cpp,読了,1-2303,幾何・振付の数値は確かめず流れのみ
+ue/Source/RaceSpectator/PitComparison.h,読了,1-32,
+ue/Source/RaceSpectator/PitComparison.cpp,読了,1-135,
+ue/Source/RaceSpectator/RaceDust.h,読了,1-56,
+ue/Source/RaceSpectator/RaceDust.cpp,読了,1-522,
+ue/Source/RaceSpectator/RaceImpactFx.h,読了,1-62,
+ue/Source/RaceSpectator/RaceImpactFx.cpp,読了,1-436,
+ue/Source/RaceSpectator/RaceSurfaceEffects.h,読了,1-63,
+ue/Source/RaceSpectator/RaceSurfaceEffects.cpp,読了,1-358,
+ue/Source/RaceSpectator/RaceWetVisuals.h,読了,1-29,
+ue/Source/RaceSpectator/RaceWetVisuals.cpp,読了,1-381,
+ue/Source/RaceSpectator/RaceYellowFlags.h,読了,1-65,
+ue/Source/RaceSpectator/RaceYellowFlags.cpp,読了,1-231,
+ue/Source/RaceSpectator/RoadCamaroLampPress.inl,構造のみ,1-35,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadCivicGr86Art.h,構造のみ,1-1948,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadConsoleArt.h,構造のみ,1-193,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadDb11AmrBinnacle.h,構造のみ,1-88,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadDb11AmrSteering.h,構造のみ,1-118,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadDb11Door.h,構造のみ,1-96,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadDb11Glasshouse.h,構造のみ,1-63,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadDb11Mc20Art.h,構造のみ,1-102,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadDb11Mc20Assembly.h,構造のみ,1-204,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadDb11Mc20Cabin.h,構造のみ,1-360,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadDb11Mc20Ends.h,構造のみ,1-190,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadDb11Mc20Sill.h,構造のみ,1-97,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadDb11Mc20Skin.h,構造のみ,1-167,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadDb11Mc20Wheels.h,構造のみ,1-75,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadDb11Waterfall.h,構造のみ,1-131,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadEmblemData.h,構造のみ,1-60,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadEmblems.h,構造のみ,1-136,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadGlassSeat.h,構造のみ,1-115,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadGmArt.h,構造のみ,1-1161,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadHeroCabin.h,構造のみ,1-706,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadHeroCoachEnds.h,構造のみ,1-850,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadHeroCoachSurface.h,構造のみ,1-764,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadHeroWheels.h,構造のみ,1-154,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadNewCoupeArt.h,構造のみ,1-1641,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadProductionDetail.h,構造のみ,1-382,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadR35Measured.h,構造のみ,1-171,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadR8GtrArt.h,構造のみ,1-55,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadR8Measured.h,構造のみ,1-94,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadRunningGear.h,構造のみ,1-196,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadSectionLines.h,構造のみ,1-191,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認
+ue/Source/RaceSpectator/RoadZr1Diffuser.inl,構造のみ,1-139,形状データ: 宣言・表の大きさ・使われ方だけ確認し数値は未確認

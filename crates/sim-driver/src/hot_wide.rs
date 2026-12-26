@@ -10,6 +10,7 @@
 
 use crate::planner::clamp_target;
 use sim_line::{Corridor, Trajectory};
+use sim_math::DetMath;
 use sim_track::Track;
 
 /// Curvature from which the line counts as turning [1/m] (the turn-in of `driver::TURN_IN_KAPPA`).
@@ -92,7 +93,7 @@ pub(crate) fn hot_wide(
     }
     let x_r = 1.0 + (1.0 - SCRUB_SHARE) * (x - 1.0);
     let r = 1.0 / k_max.abs();
-    let wide = r * (x_r * x_r - 1.0) * (1.0 - phi.min(std::f64::consts::FRAC_PI_2).cos());
+    let wide = r * (x_r * x_r - 1.0) * (1.0 - phi.min(std::f64::consts::FRAC_PI_2).dcos());
     // The room to the outside limit at the tightest point.
     let s_kw = track.wrap_s(s_k);
     let t_line = traj.t_at(s_kw);

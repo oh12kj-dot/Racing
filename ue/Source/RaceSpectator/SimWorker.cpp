@@ -1,4 +1,5 @@
 #include "SimWorker.h"
+#include "CourseLook.h"
 #include "BrakeLockSmoke.h"
 #include "RaceSpectator.h"
 #include "SimCoords.h"
@@ -75,9 +76,9 @@ bool FSimWorker::RecordFrame(SimRace* Race)
 	if (Rc != SIM_OK) { SetError(TEXT("sim_race_body_poses"), Rc); return false; }
 	F->CarCount = Written;
 	Rc = sim_race_wheel_poses(Race, F->Wheel, SimMaxCars * 4, &Written);
-	if (Rc != SIM_OK) { SetError(TEXT("sim_race_wheel_poses"), Rc); return false; }
+	if (Rc != SIM_OK || Written != F->CarCount * 4) { SetError(TEXT("sim_race_wheel_poses"), Rc); return false; }
 	Rc = sim_race_car_status(Race, F->Status, SimMaxCars, &Written);
-	if (Rc != SIM_OK) { SetError(TEXT("sim_race_car_status"), Rc); return false; }
+	if (Rc != SIM_OK || Written != F->CarCount) { SetError(TEXT("sim_race_car_status"), Rc); return false; }
 	Rc = sim_race_pedals(Race, F->Pedals, SimMaxCars, &Written);
 	if (Rc != SIM_OK || Written != F->CarCount) { SetError(TEXT("sim_race_pedals"), Rc); return false; }
 	Rc = sim_race_classification(Race, F->Classification, SimMaxCars, &Written);
@@ -163,6 +164,14 @@ void FSimWorker::RecordGrime(SimRace* Race,FSimFrame& F)
         const auto& S=Samples[C];
         const float Speed=float(F.Status[C].speed_mps);
         const FVector Forward=SimCoords::ToUeRotation(F.Body[C].orientation).GetForwardVector();
+        // A sliding tyre smears along the way the car moves, not along its nose.
+        FVector Travel=Forward;
+        if (bMark && CourseLook::ClassTyreMarks() && Recording.NumPublished()>0)
+        {
+            const FVector Step=SimCoords::ToUeLocation(F.Body[C].position)
+                -SimCoords::ToUeLocation(Recording.Get(Recording.NumPublished()-1).Body[C].position);
+            if (Step.SizeSquared()>25.) { Travel=Step.GetSafeNormal(); }
+        }
         // Insect/road film and brake dust are visual models of real distance
         // at speed and braking energy, not random replay-time changes.
         if (Speed>18.f)
@@ -191,8 +200,10 @@ void FSimWorker::RecordGrime(SimRace* Race,FSimFrame& F)
                 auto& Mark=F.SurfaceMarks[F.SurfaceMarkCount++];
                 Mark.Point=P;
                 Mark.Normal=FVector3f(T.normal[0],T.normal[2],T.normal[1]).GetSafeNormal();
-                Mark.Direction=FVector3f(Forward);
+                Mark.Direction=FVector3f(Travel);
                 Mark.Kind=Kind;
+                Mark.Wheel=uint8(W);
+                Mark.Speed=uint8(FMath::Clamp(FMath::RoundToInt(Speed),0,255));
                 Mark.Strength=Quant(FMath::Clamp((T.slip-.12f)*4.5f+.2f,.18f,1.f));
             }
             A.Soil[Side]=FMath::Clamp(A.Soil[Side]+Pickup,0.f,.85f);

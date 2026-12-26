@@ -9,8 +9,8 @@
 //! line 120 m behind: the off-track car must not enter the limits before that car is ahead of
 //! it, and must rejoin within 30 s after.
 
-use sim_math::DetMath;
 use sim_core::{ControlInput, DriverModel, RacingLine, VehicleEntry, VehicleId, World};
+use sim_math::DetMath;
 use sim_math::{wrap_angle, Rng, Vec2, Vec3};
 use sim_track::{load_track, TrackCoord};
 use std::path::PathBuf;

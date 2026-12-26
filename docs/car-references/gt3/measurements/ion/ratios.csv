@@ -1,0 +1,6 @@
+car,item,photo,source_id,model_before,model_after,limit,note
+ion,count.canards_per_side,1,ion_x05,未測定,1,一致,前バンパーの角の羽根
+ion,count.wing_stays,2,ion_x02,2,2,一致,スワンネック
+ion,count.exhausts,2,ion_x02,未測定,2,一致,後ろの開口の中。中心の左右位置 28.4 cm
+ion,count.fender_slats_per_side,6,ion_track_front_high,未測定,6,一致,前フェンダー上の羽板
+ion,count.cover_slots_per_side,5,ion_x04,未測定,5,一致,エンジンカバーの切り込み

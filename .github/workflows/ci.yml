@@ -26,23 +26,87 @@ jobs:
           components: rustfmt, clippy
       - name: Cache cargo build
         uses: Swatinem/rust-cache@v2
+      # numpy for the Python tool tests and the repo-only drift checks below.
+      - name: Install Python 3.13 + numpy
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install numpy
+        run: python3 -m pip install numpy
       - name: Check TIMED list sync (tools/test-fast.py)
         run: python3 -I tools/test-fast.py --check-timed
       # Distribution manifest preflight (tracked inputs only; UE/Blender build
       # itself stays off CI, see tools/ue_build/README-distribution.md).
       - name: Distribution preflight (tools/ue_build/distribution.py)
         run: python3 -I tools/ue_build/distribution.py preflight
-      # sim-driver は凍結クレートのため対象外とする。既知の違反3件
-      # (driver.rs の sin、engagement.rs / hot_wide.rs の cos) は
-      # 凍結解除契約のもとで DetMath へ置換する課題として残す。
-      # sim-driver に依存するパッケージ (sim-core 等) も clippy が
-      # 依存側を lint するため、依存しないパッケージのみを対象にする。
+      # Host-only unit tests of the Python tools (retention/prune safety,
+      # distribution checks, GT3 shadow paths, road metrology). unittest
+      # discovery does not enter folders without __init__.py, so each folder
+      # is named. tools/blender/tests needs Blender and stays off CI.
+      - name: Python tool unit tests
+        run: |
+          python3 -I -B -m unittest discover -s tools -p 'test_*.py'
+          python3 -I -B -m unittest discover -s tools/ue_build -p 'test_*.py'
+      # Drift checks that read tracked files only (UE headers, camera tables,
+      # vehicle specs) and exit non-zero when they disagree. No UE, no
+      # executable. audit_mc20_near_arch imports a sibling module, which
+      # python -I (implies -P) does not allow, so it runs without -I.
+      - name: Repo-only drift checks (trackside sites/sight, road pair, sculpted bodies, MC20 audits)
+        run: |
+          python3 -I -B tools/check_trackside_sites.py
+          python3 -I -B tools/check_trackside_sight.py
+          python3 -I -B tools/verify_road_pair.py
+          python3 -I -B tools/check_road_sculpt.py
+          python3 -I -B tools/audit_mc20_wheelhouse.py
+          python3 -B tools/audit_mc20_near_arch.py
+      # 起動オプションを足す・消すときは docs/simapp-options.md も直す
+      # （tools/list_simapp_options.py を実行し、説明の列を書く）。
+      - name: Start option list (docs/simapp-options.md) is up to date
+        run: python3 -I -B tools/list_simapp_options.py --check
+      - name: C++ unit tests of the UE motion headers (docs/spectator-athlete-motion.md)
+        run: |
+          mkdir -p "$RUNNER_TEMP/cpp"
+          g++ -O2 -std=c++17 -o "$RUNNER_TEMP/cpp/athlete_kinematics_test" tools/diagnostics/athlete_kinematics_test.cpp
+          "$RUNNER_TEMP/cpp/athlete_kinematics_test"
+          g++ -O2 -std=c++17 -o "$RUNNER_TEMP/cpp/crew_motion_test" tools/diagnostics/crew_motion_test.cpp
+          "$RUNNER_TEMP/cpp/crew_motion_test"
+      # 凍結クレートの sim-vehicle は整形の対象外。
+      - name: Format check (all crates but sim-vehicle)
+        run: cargo fmt -p sim-core -p sim-ffi -p sim-line -p sim-driver -p sim-math -p sim-race -p sim-session -p sim-track -p sim-wasm -- --check
+      # sim-driver/src の直接呼び出し 18 件は 2026-12-23 に凍結を解いて DetMath へ
+      # 置き換えた（残り 0 件）。sim-driver もこの検査で見る。
+      # sim-driver と、それに依存しないパッケージは --all-targets で全部を見る。
       - name: Clippy (disallowed transcendental methods, clippy.toml)
-        run: cargo clippy -p sim-math -p sim-track -p sim-vehicle -p sim-line -p sim-race --all-targets --release -- -A clippy::all -D clippy::disallowed_methods
+        run: cargo clippy -p sim-math -p sim-track -p sim-vehicle -p sim-line -p sim-race -p sim-driver --all-targets --release -- -A clippy::all -D clippy::disallowed_methods
+      # sim-driver に依存するパッケージは --no-deps で sim-driver を lint せずに
+      # 見る。tests/ と examples/ には std の三角関数を使う計測・診断コードが
+      # 51 件あるため（2026-12-21）、製品のライブラリ本体（--lib）に限る。
+      - name: Clippy (disallowed methods, sim-core/sim-session/sim-ffi/sim-wasm libraries)
+        run: cargo clippy -p sim-core -p sim-session -p sim-ffi -p sim-wasm --no-deps --lib --release -- -A clippy::all -D clippy::disallowed_methods
+      # sim-driver/src の直接呼び出しの件数上限（0 件）。上の clippy と
+      # 二重の見張り。パターンは clippy.toml の
+      # disallowed-methods の名前と同じ。増えたら DetMath::d* を使う。
+      - name: sim-driver transcendental call budget
+        env:
+          BUDGET: "0"
+        run: |
+          pattern='(\.|\bf(32|64)::)(sin|cos|sin_cos|tan|atan|atan2|asin|acos|exp|exp2|exp_m1|ln|ln_1p|log|log2|log10|powf|hypot|cbrt|sinh|cosh|tanh|asinh|acosh|atanh)\('
+          n=$(git grep -ohE "$pattern" -- crates/sim-driver/src | wc -l)
+          echo "sim-driver/src direct transcendental calls: $n (budget $BUDGET)"
+          if [ "$n" -gt "$BUDGET" ]; then
+            git grep -nE "$pattern" -- crates/sim-driver/src
+            echo "::error::sim-driver has $n direct f64/f32 transcendental calls, more than the $BUDGET known ones; use sim_math::DetMath (clippy.toml, plan B)"
+            exit 1
+          fi
+          if [ "$n" -lt "$BUDGET" ]; then
+            echo "::notice::sim-driver now has $n calls; lower BUDGET in ci.yml to $n"
+          fi
       - name: FFI header matches checked-in file
         run: cargo test --release -p sim-ffi --test header
+      # --timeout: a hung test binary fails by name instead of running into the
+      # 60-minute job limit (the slowest binary took about 2 minutes on 2 cores).
       - name: Test suite (parallel runner)
-        run: python3 -I tools/test-fast.py
+        run: python3 -I tools/test-fast.py --timeout 1800
 
   long-gates:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -60,7 +124,22 @@ jobs:
         run: >
           cargo test --release -p sim-core --test perf_budget -- --ignored --nocapture
           t_perf_tick_budget_24_cars t_race_60min_no_nan_bounded_memory
+      # avoidance_enabled は製品既定（回避有効）、varied_abilities は回避無効側の
+      # 回帰ゲート（属性の理由に「出荷前に必ず実行」。2026-12-21 のクラウド 2 コアで 427 s）。
       - name: Long-running gates (grid spawn, 10 laps)
         run: >
-          cargo test --release -p sim-core --test grid_spawn -- --ignored --nocapture
+          cargo test --release -p sim-core --test grid_spawn -- --ignored --nocapture --exact
           t_core_grid_b2_ten_laps_avoidance_enabled
+          t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report
+      # G-4/G-5 の 20 周耐久（#[ignore]。2026-12-21 のクラウドで 55 s）。
+      - name: Long-running gates (world AI endurance, 20 laps)
+        run: >
+          cargo test --release -p sim-core --test world_ai -- --ignored --nocapture --exact
+          t_core_ai_12_endurance_20_laps
+      # 壁時計の予算テスト（監査 A1-1-04 で既定の並列実行から外したもの）。並列負荷の
+      # 無い単独実行で、基準は変えずに回す。この 3 クレートの #[ignore] は予算テスト 7 本と
+      # sim-line の S0 測定 2 本（s0_*）だけなので、S0 を外して回す。
+      - name: Wall-clock budgets (foundation crates, run alone)
+        run: >
+          cargo test --release -p sim-math -p sim-track -p sim-line -- --ignored --test-threads 1
+          --skip s0_

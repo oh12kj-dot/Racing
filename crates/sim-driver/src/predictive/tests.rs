@@ -1,9 +1,9 @@
 //! Unit tests of the predictive safety bound (ADR-0012).
 
-use sim_math::DetMath;
 use super::*;
 use crate::interaction::{assess_with, safe_speed, PathCtx, WorstCase};
 use sim_line::Corridor;
+use sim_math::DetMath;
 use sim_track::load_track;
 use sim_vehicle::VehicleParams;
 
@@ -556,9 +556,15 @@ fn an_accelerating_slow_car_is_released_only_with_the_waiver() {
     let on = run(true, 2.0);
     assert!(!on[59], "released while accelerating");
     // Waiver off: the 2 s latch holds.
-    assert!(run(false, 2.0).iter().all(|&x| x), "off: latched throughout");
+    assert!(
+        run(false, 2.0).iter().all(|&x| x),
+        "off: latched throughout"
+    );
     // Waiver on, not accelerating (a crawling car): latched throughout.
-    assert!(run(true, 0.0).iter().all(|&x| x), "crawling car stays latched");
+    assert!(
+        run(true, 0.0).iter().all(|&x| x),
+        "crawling car stays latched"
+    );
 }
 
 #[test]
@@ -1553,11 +1559,13 @@ fn a_lead_seen_braking_is_expected_to_keep_braking() {
     }
     let lead = car(7, ds, v_end);
     let gap = ds - 2.0 * EGO_HL;
-    let bound = |m: &LeadModel| {
-        expected_bound(&fx.pred(m), &fx.track, s, &lead, gap, A_BRAKE, TAU, None)
-    };
+    let bound =
+        |m: &LeadModel| expected_bound(&fx.pred(m), &fx.track, s, &lead, gap, A_BRAKE, TAU, None);
     let (b_brk, b_steady) = (bound(&braking.model), bound(&steady.model));
-    assert!(b_steady.is_finite() && b_brk.is_finite(), "{b_brk} {b_steady}");
+    assert!(
+        b_steady.is_finite() && b_brk.is_finite(),
+        "{b_brk} {b_steady}"
+    );
     assert!(
         b_brk < b_steady - 2.0,
         "braking lead {b_brk} m/s, steady lead {b_steady} m/s"
@@ -1565,8 +1573,23 @@ fn a_lead_seen_braking_is_expected_to_keep_braking() {
     // A lead holding its speed is unchanged: no deceleration, the trajectory of before.
     let pc = fx.pred(&steady.model);
     let s_c = fx.track.wrap_s(s + ds);
-    let a = lead_trajectory(&pc, &fx.track, s_c, v_end, steady.model.pace(7), LeadMode::Normal);
-    let b = lead_trajectory_braking(&pc, &fx.track, s_c, v_end, steady.model.pace(7), LeadMode::Normal, 0.0);
+    let a = lead_trajectory(
+        &pc,
+        &fx.track,
+        s_c,
+        v_end,
+        steady.model.pace(7),
+        LeadMode::Normal,
+    );
+    let b = lead_trajectory_braking(
+        &pc,
+        &fx.track,
+        s_c,
+        v_end,
+        steady.model.pace(7),
+        LeadMode::Normal,
+        0.0,
+    );
     assert_eq!(a.map(f64::to_bits), b.map(f64::to_bits));
 }
 
@@ -1605,7 +1628,10 @@ fn a_slower_driver_braking_to_its_corner_speed_is_not_anomalous() {
         }
         rig.model.is_anomalous(7)
     };
-    assert!(a > a_prof + ANOMALY_DECEL_EXCESS_MPS2, "the test brakes past the old threshold: {a}");
+    assert!(
+        a > a_prof + ANOMALY_DECEL_EXCESS_MPS2,
+        "the test brakes past the old threshold: {a}"
+    );
     assert!(latched(false), "ADR-0012's detector latches it");
     assert!(!latched(true), "with the allowance it is normal braking");
 }
@@ -1624,9 +1650,29 @@ fn m2_slow_moving_car_is_not_a_breakdown() {
         st.pace = 1.0;
         (m.is_anomalous(3), m.pace(3), m.status().anomalous_now)
     };
-    assert_eq!(set(0.8, false, false), (true, 1.0, 1), "switch off: as before");
-    assert_eq!(set(0.8, false, true), (false, 0.8, 0), "slow but moving: a slow normal car");
-    assert_eq!(set(0.3, false, true), (true, 1.0, 1), "30 % of the reference: a breakdown");
-    assert_eq!(set(0.0, false, true), (true, 1.0, 1), "stopped: a breakdown");
-    assert_eq!(set(0.8, true, true), (true, 1.0, 1), "stop, spin or off track seen: a breakdown");
+    assert_eq!(
+        set(0.8, false, false),
+        (true, 1.0, 1),
+        "switch off: as before"
+    );
+    assert_eq!(
+        set(0.8, false, true),
+        (false, 0.8, 0),
+        "slow but moving: a slow normal car"
+    );
+    assert_eq!(
+        set(0.3, false, true),
+        (true, 1.0, 1),
+        "30 % of the reference: a breakdown"
+    );
+    assert_eq!(
+        set(0.0, false, true),
+        (true, 1.0, 1),
+        "stopped: a breakdown"
+    );
+    assert_eq!(
+        set(0.8, true, true),
+        (true, 1.0, 1),
+        "stop, spin or off track seen: a breakdown"
+    );
 }

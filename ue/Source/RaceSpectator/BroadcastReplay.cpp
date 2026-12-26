@@ -8,6 +8,7 @@ namespace
 	constexpr double Cooldown = 62.;
 	constexpr double BuildUp = 5.8;
 	constexpr double Tail = 1.15;
+	constexpr double IncidentSide = 3.5; // before and after the moment
 }
 
 void FBroadcastReplay::Cancel(double RaceSeconds)
@@ -21,7 +22,8 @@ void FBroadcastReplay::Cancel(double RaceSeconds)
 }
 
 void FBroadcastReplay::Step(double RaceSeconds, double Dt, double GreenSeconds, TArrayView<const FDirectorPass> Passes,
-	bool bNormalTv, bool bImmediateLive, bool bSought)
+	bool bNormalTv, bool bImmediateLive, bool bSought, bool bSpeaking,
+	TArrayView<const FReplayIncident> Incidents)
 {
 	if (bSought || !bNormalTv)
 	{
@@ -29,6 +31,7 @@ void FBroadcastReplay::Step(double RaceSeconds, double Dt, double GreenSeconds, 
 		Pending.Reset();
 		QuietSince = -1.;
 		// A rewind or a jump never starts an insert or re-announces old results.
+		IncidentFloor = RaceSeconds;
 		LiveHighWater = FMath::Max(LiveHighWater, RaceSeconds);
 		return;
 	}
@@ -55,6 +58,7 @@ void FBroadcastReplay::Step(double RaceSeconds, double Dt, double GreenSeconds, 
 		// live frame and this frame can enter the pending slot.
 		for (const FDirectorPass& P : Passes)
 		{
+			if (Pending.IsSet() && Pending->Kind != FReplayIncident::Pass) break; // an incident goes first
 			if (P.DoneT <= LiveHighWater || P.DoneT > RaceSeconds || P.SwapT < GreenSeconds + 12.
 				|| P.Car < 0 || P.Opp < 0 || P.Car == P.Opp) continue;
 			const double Start = FMath::Max(GreenSeconds, P.SwapT - BuildUp);
@@ -68,11 +72,25 @@ void FBroadcastReplay::Step(double RaceSeconds, double Dt, double GreenSeconds, 
 			}
 		}
 	}
+	if (bForward && RaceSeconds >= NextAllowed && IncidentsShown < MaxIncidents)
+	{
+		for (const FReplayIncident& E : Incidents)
+		{
+			// The clip must have gone out live already: nothing is shown that the viewer has not had the chance to see.
+			if (E.ReadyT < 0. || E.T <= IncidentFloor || RaceSeconds < FMath::Max(E.ReadyT, E.T + IncidentSide)
+				|| RaceSeconds - E.T > MaxAge || E.T - IncidentSide < GreenSeconds || E.Car < 0) continue;
+			if (Pending.IsSet() && Pending->Kind != FReplayIncident::Pass && Pending->Pass.SwapT >= E.T) continue;
+			Pending = FClip{{E.T, E.T, E.Car, E.Car2}, E.T - IncidentSide, E.T + IncidentSide, E.T - IncidentSide, E.Kind};
+			bCountedDeferral = false;
+			QuietSince = -1.;
+		}
+	}
 	LiveHighWater = FMath::Max(LiveHighWater, RaceSeconds);
 	if (!Pending.IsSet()) return;
 	const double Age = RaceSeconds - Pending->Pass.DoneT;
 	if (Age > MaxAge)
 	{
+		if (Pending->Kind != FReplayIncident::Pass) IncidentFloor = Pending->Pass.SwapT;
 		Pending.Reset(); // The official pass marker remains available with N.
 		return;
 	}
@@ -83,10 +101,12 @@ void FBroadcastReplay::Step(double RaceSeconds, double Dt, double GreenSeconds, 
 		return;
 	}
 	if (QuietSince < 0.) QuietSince = RaceSeconds;
-	if (Age >= WaitAfterConfirmation && RaceSeconds - QuietSince >= LiveDwell && bForward)
+	// A commentary line is never cut by an insert: it waits for the end of the line, or grows too old.
+	if (!bSpeaking && Age >= WaitAfterConfirmation && RaceSeconds - QuietSince >= LiveDwell && bForward)
 	{
 		Active = Pending;
 		Pending.Reset();
+		if (Active->Kind != FReplayIncident::Pass) { ++IncidentsShown; IncidentFloor = Active->Pass.SwapT; }
 		++Started;
 	}
 }
@@ -144,6 +164,46 @@ bool RunBroadcastReplaySelfTest()
 	Complete.Step(22.5, .1, 2., Passes, true, false, false);
 	for (int32 I = 1; I < 33; ++I) Complete.Step(22.5+I*.25,.25,2.,Passes,true,false,false);
 	if (Complete.Completed != 1 || Complete.Started != 1 || Complete.OnAir().IsSet()) return false;
+	FBroadcastReplay Talk;
+	Talk.Step(19.9, .1, 2., Passes, true, false, false, true);
+	Talk.Step(22.5, .1, 2., Passes, true, false, false, true);
+	Talk.Step(24., .1, 2., Passes, true, false, false, true);
+	if (Talk.OnAir().IsSet()) return false; // the line is still being said
+	Talk.Step(24.1, .1, 2., Passes, true, false, false, false);
+	if (!Talk.OnAir().IsSet()) return false;
+	Talk.Step(24.2, .1, 2., Passes, true, false, false, true);
+	if (!Talk.OnAir().IsSet()) return false; // the replay's own line does not end it
+	// Incidents: shown once the footage has gone out live, before a waiting pass, never twice, three a race.
+	{
+		const auto Quiet = [](FBroadcastReplay& X, double From, double To, TArrayView<const FDirectorPass> P, TArrayView<const FReplayIncident> E)
+		{
+			for (double T = From; T < To; T += .1) X.Step(T, .1, 2., P, true, false, false, false, E);
+		};
+		TArray<FReplayIncident> E{{18.5, 18.5, 5, INDEX_NONE, FReplayIncident::Spin}};
+		FBroadcastReplay A;
+		Quiet(A, 17., 21.9, Passes, E);
+		if (A.OnAir().IsSet()) return false; // the last of its 3.5 s has not been live yet
+		Quiet(A, 21.9, 24., Passes, E);
+		if (!A.OnAir() || A.OnAir()->Kind != FReplayIncident::Spin || A.OnAir()->Pass.Car != 5
+			|| !FMath::IsNearlyEqual(A.OnAir()->End - A.OnAir()->Start, 7.)) return false;
+		A.Step(24.1, .1, 2., Passes, true, true, false, false, E);
+		Quiet(A, 24.2, 36., {}, E);
+		if (A.OnAir() || A.IncidentsShown != 1) return false; // dropped for live news and not shown again
+		TArray<FReplayIncident> No{{18.5, -1., 5, 6, FReplayIncident::Contact}};
+		FBroadcastReplay B;
+		Quiet(B, 17., 35., {}, No);
+		if (B.Started) return false; // a contact that did not qualify
+		TArray<FReplayIncident> Many;
+		for (int32 N = 0; N < 5; ++N) Many.Add({100. + 100. * N, 100. + 100. * N, N, INDEX_NONE, FReplayIncident::Off});
+		FBroadcastReplay C;
+		Quiet(C, 90., 600., {}, Many);
+		if (C.IncidentsShown != FBroadcastReplay::MaxIncidents || C.Completed != FBroadcastReplay::MaxIncidents) return false;
+		FBroadcastReplay S;
+		Quiet(S, 17., 19., {}, E);
+		S.Step(21., .1, 2., {}, true, false, true, false, E);
+		Quiet(S, 21.1, 35., {}, E);
+		if (S.Started) return false; // jumped across
+	}
 	FBroadcastReplay Manual;
 	Manual.Step(19.9,.1,2.,Passes,true,false,false);
 	Manual.Step(22.5,.1,2.,Passes,true,false,false);

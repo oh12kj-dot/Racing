@@ -7,6 +7,8 @@ $cases=@(
  @{Mode='8-click'; Flags=@('-SimAppRaceMenuTestRain','-SimAppRaceMenuTestDamage'); Match='setup_laps=8.*weather=wet.*damage=on'; Size=@(1280,720)},
  @{Mode='formula-click'; Flags=@(); Match='setup_laps=5.*weather=dry.*damage=off.*formula=AX-26'},
  @{Mode='formula8-key'; Flags=@(); Match='setup_laps=8.*weather=dry.*damage=off.*formula=AX-26'},
+ @{Mode='road8-wet-click'; Input='road8-click'; Flags=@('-SimAppRaceMenuTestRain','-SimAppRaceMenuTestDamage'); Match="setup_laps=8.*weather=wet.*matching_tyres=24.*damage=on.*road=ROAD-SPORT models=$ExpectedRoadFamilies grid=24"; Size=@(960,540)},
+ @{Mode='road8-key'; Flags=@('-SimAppNoPitCrew'); Match="setup_laps=8.*weather=dry.*damage=off.*road=ROAD-SPORT models=$ExpectedRoadFamilies grid=24"},
  @{Mode='road-click'; Flags=@(); Match="setup_laps=5.*weather=dry.*damage=off.*road=ROAD-SPORT models=$ExpectedRoadFamilies grid=24"; Size=@(960,540)},
  @{Mode='road-key'; Flags=@(); Match="setup_laps=5.*weather=dry.*damage=off.*road=ROAD-SPORT models=$ExpectedRoadFamilies grid=24"},
  @{Mode='formula-wet-click'; Input='formula-click'; Flags=@('-SimAppRaceMenuTestRain'); Match='setup_laps=5.*weather=wet.*matching_tyres=24.*damage=off.*formula=AX-26'; Size=@(1280,720)},

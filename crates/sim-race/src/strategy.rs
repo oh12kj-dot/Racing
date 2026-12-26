@@ -237,6 +237,16 @@ impl StrategyAi {
         field: &[PublicCar],
         own: &[Option<OwnReading>],
     ) -> Vec<(usize, StrategyCall)> {
+        assert_eq!(
+            field.len(),
+            self.cars.len(),
+            "StrategyAi::update: car count mismatch with StrategyAi::new"
+        );
+        assert_eq!(
+            own.len(),
+            field.len(),
+            "StrategyAi::update: one reading per car"
+        );
         let mut crossed = Vec::new();
         for (i, c) in field.iter().enumerate() {
             let car = &mut self.cars[i];
@@ -507,8 +517,9 @@ impl StrategyAi {
     }
 }
 
-/// `pit.rs`'s last call comes this long before the window closes [s].
-const LAST_CALL_MARGIN_S: f64 = 150.0;
+/// `pit.rs`'s last call comes this long before the window closes [s] (the one constant, audit
+/// A1-1-32).
+const LAST_CALL_MARGIN_S: f64 = crate::pit::WINDOW_LAST_CALL_MARGIN_S;
 
 /// The first lap count whose call gate can fall inside the window, by a typical lap. The grid
 /// crossing counts as a lap, so the gate of count L comes `L - 1 + call_fraction` laps after green.

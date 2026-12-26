@@ -19,6 +19,9 @@ class Profile:
     rake: float             # side light extension into front slope
     belt: float             # side glass base height relative to roof height
     rear_curve: float       # rear slope bowing
+    front_curve: float = .14   # windscreen bowing on the centre line
+    front_taper: float = .024  # sill narrowing towards the screen foot
+    rear_taper: float = -.014  # sill narrowing towards the rear screen foot
 
 
 PROFILES = {
@@ -26,7 +29,7 @@ PROFILES = {
     # upright touring coupe; high-shouldered pony car; low, cab-forward wedge.
     "crest": Profile(.817, .359, .071, .037, .29, .22, .69, .674, .25),
     "flare": Profile(.800, .363, .076, .055, .65, -.1, .74, .657, .65),
-    "ridge": Profile(.846, .371, .061, .031, .57, .25, .75, .670, .19),
+    "ridge": Profile(.812, .371, .061, .034, .42, .23, .75, .670, -.20, .05, -.020, .145),
     "mesa": Profile(.823, .377, .061, .036, .44, .26, .70, .697, .13),
     "ion":   Profile(.769, .374, .046, .025, .23, -.1, .78, .716, .10),
 }
@@ -81,11 +84,11 @@ def build(exterior, width, roof, rear, rear_header, front_header, front,
         # Bow the fastback separately from the windscreen. Rounded header
         # turn-in tends to a straight screen at the foot of the A-pillar.
         crown = roof - p.arch*(2*h-1)**2
-        slope = .14 if f else p.rear_curve
+        slope = p.front_curve if f else p.rear_curve
         turn = min(1., edge/.22)
         t = edge - .10*(1.-edge)*turn*(2.-turn)
         crown += ((end if f else start)-crown)*(t-slope*t*(1.-t))
-        sw = width*p.sill*(1. - .024*h + .014*r)
+        sw = width*p.sill*(1. - p.front_taper*h - p.rear_taper*r)
         w = sw*(p.rail + (.937-p.rail)*smooth(edge))
         body_hw = section(x)[0]
         deck = body_point(x, min(.876, sw/body_hw), 1.)[1]

@@ -32,7 +32,7 @@ class Pass(c.Structure):
 
 d.sim_race_create_with_setup.argtypes = [c.c_char_p] * 3 + [
     c.POINTER(Setup), c.POINTER(c.c_void_p)]
-spec = [json.loads((assets / f"vehicles/gt3_{name}.spec.json").read_text())
+spec = [json.loads((assets / f"vehicles/gt3_{name}.spec.json").read_text(encoding="utf-8"))
         for name in ("crest", "flare", "ridge")]
 extent = np.array([[q["dimensions"][key] / 2 for key in ("length", "width")]
                    for q in spec] * 8)

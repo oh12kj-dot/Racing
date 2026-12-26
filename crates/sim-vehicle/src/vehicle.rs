@@ -382,12 +382,16 @@ impl Vehicle {
     /// of the static-barrier collision box. Queries and impacts use the same shape.
     #[inline]
     pub fn chassis_box(&self) -> (Vec3, Vec3) {
-        let dims = self.params.dimensions;
-        let clearance = 0.10_f64.min(dims.height * 0.25);
-        let height = dims.height - clearance;
+        let body = self.params.collision_box();
+        let clearance = 0.10_f64.min(body.height * 0.25);
+        let height = body.height - clearance;
         (
-            Vec3::new(dims.length * 0.5, height * 0.5, dims.width * 0.5),
-            Vec3::Y * (clearance + height * 0.5 - self.params.mass.cg_height),
+            Vec3::new(body.length * 0.5, height * 0.5, body.width * 0.5),
+            Vec3::new(
+                body.center_x,
+                clearance + height * 0.5 - self.params.mass.cg_height,
+                0.0,
+            ),
         )
     }
 
@@ -621,6 +625,7 @@ impl Vehicle {
             &mut self.powertrain,
             input,
             &spins,
+            self.state.forward_speed(),
             self.state.consumables.and_then(|c| c.fuel_kg),
             dt,
             drive_scale,
@@ -1047,6 +1052,7 @@ pub(crate) mod tests_support {
     pub(crate) fn sample_params() -> VehicleParams {
         VehicleParams {
             name: "GT Proto A".to_string(),
+            collision: None,
             dimensions: Dimensions {
                 length: 4.72,
                 width: 2.05,
@@ -1096,6 +1102,7 @@ pub(crate) mod tests_support {
                 idle_rpm: 1200.0,
                 max_rpm: 7500.0,
                 limiter_rpm: 7600.0,
+                speed_limiter_mps: None,
                 torque_curve: vec![
                     [1000.0, 380.0],
                     [3000.0, 520.0],

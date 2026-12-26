@@ -12,6 +12,7 @@ import math
 
 from gt3_wheelhouse import wheelhouses
 from gt3_fidelity import arch_press
+from gt3_ridge_tail import shift as ridge_tail_shift
 
 
 @dataclass(frozen=True)
@@ -46,126 +47,62 @@ class Design:
 # power dome, raised fender and compact cockpit immediately ahead of the axle.
 # The long edge of the side scallop terminates before the rear tyre.
 DESIGNS = {
+    # The skin is in gt3_measured.BODIES, as for the 911 below.
     "crest": Design(
-        (1214, -36, -888, 747, -1645, 774, -2110, 468),
-        (-880, -721, 595, 491),
-        (176, 91, 231, 101),
-        ((-2360, 901, 135, 803, 792, 756, 0, 0),
-         (-2210, 947, 125, 843, 829, 801, 0, 0),
-         (-2000, 977, 119, 858, 844, 853, 4, 0),
-         (-1610,1014, 109, 836, 848, 884, 0, 0),
-         (-1300,1024, 104, 828, 830, 887, 0, 0),
-         (-1080,1007, 101, 803, 805, 863, 5, 4),
-         ( -880, 969,  97, 787, 784, 827,12,12),
-         ( -664, 931,  93, 765, 769, 799,32,23),
-         ( -300, 913,  90, 764, 764, 775,53,27),
-         (   90, 917,  89, 765, 759, 763,59,27),
-         (  496, 934,  88, 775, 758, 759,45,23),
-         (  706, 961,  87, 786, 756, 780,28,17),
-         (  903, 996,  90, 794, 755, 816,11, 6),
-         ( 1218,1022,  96, 801, 732, 844, 0, 0),
-         ( 1490,1016, 101, 786, 713, 835, 0, 0),
-         ( 1740, 991, 105, 754, 692, 773, 4, 0),
-         ( 2025, 967, 101, 694, 651, 714, 0, 0),
-         ( 2186, 942, 106, 646, 606, 667, 0, 0),
-         ( 2386, 918, 106, 590, 550, 649, 0, 0))),
+        (1276,-200,-1150,580,-1800,830,-2110,468),
+        (-600, 330, 760, 755), (176,91,231,101),
+        ((-2360, 960,125,880,845,640, 0, 0),
+         ( 2210, 990,115,520,540,560, 0, 0))),
     # Rear-engine 992 race car: uninterrupted roof arc, high light pods
     # on the outer front fenders and an abrupt, near-vertical rear apron.
+    # The skin itself is in gt3_measured.BODIES; only the end stations, the
+    # cabin datum and the wing position of this row are read.
     "flare": Design(
-        (1244,446,-524,1217,-1580,781,-2120,427),
-        (-702,-638,799,703), (238,105,159,71),
-        ((-2304,904,128,861,845,812, 0, 0),
-         (-2178,956,109,898,869,865, 0, 0),
-         (-2020,982,108,902,867,884, 0, 0),
-         (-1760,1001,98,851,849,929, 0, 0),
-         (-1380,1023,92,826,833,918, 0, 0),
-         (-1150,1017,94,806,809,923, 6, 0),
-         ( -976,992,93,784,790,890,18, 5),
-         ( -795,949,92,770,771,846,38,19),
-         ( -641,919,92,761,758,806,59,31),
-         ( -165,906,91,750,742,779,36,23),
-         (  402,914,88,739,724,773,22,17),
-         (  752,960,93,731,710,806, 9, 4),
-         ( 1044,986,94,727,705,843, 0, 0),
-         ( 1310,1019,99,709,662,879, 0, 0),
-         ( 1599,1013,95,653,624,842, 0, 0),
-         ( 1840,992,92,585,563,787, 0, 0),
-         ( 2117,959,94,494,497,738, 0, 0),
-         ( 2315,925,92,436,452,683, 0, 0)),
-        (.866,.983,.923,.940,.966,.849,.992,.733,.993,.455,.984,.247,.977,.111), 1.214),
+        (1262,60,-830,700,-1420,830,-2120,550),
+        (-542,-240,740,735), (0,0,0,0),
+        ((-2420,1000,240,860,850,760, 0, 0),
+         ( 2270, 990,140,520,520,540, 0, 0)),
+        (.866,.983,.923,.940,.966,.849,.992,.733,.993,.455,.984,.247,.977,.111), 1.20),
 
     # Front-engine M4 GT3 EVO: high cowl and broad, nearly level shoulder,
     # crisp belt and a long squared deck dropping behind the rear glass.
     "ridge": Design(
-        (1300,447,-681,1220,-1978,831,-2285,398),
-        (-945,-843,832,762),(145,59,132,92),
-        ((-2496,958,142,944,941,886, 0, 0),
-         (-2400,983,137,966,954,924, 0, 0),
-         (-2210,992,115,946,945,945, 0, 0),
-         (-1930,1003,115,913,918,946, 0, 0),
-         (-1650,1017,103,887,893,955, 0, 0),
-         (-1385,1021,99,863,869,951, 4, 0),
-         (-1104,1005,95,844,845,911, 6, 3),
-         ( -896,973,91,824,828,878,12, 9),
-         ( -539,935,96,817,818,850,28,16),
-         (   44,916,92,818,812,845,35,21),
-         (  557,921,92,825,813,841,30,17),
-         (  859,948,89,827,810,847,16,13),
-         ( 1021,983,92,844,824,867, 5, 6),
-         ( 1420,1017,98,859,814,890, 0, 0),
-         ( 1674,1015,99,847,795,871, 0, 0),
-         ( 2027,992,96,816,766,827, 0, 0),
-         ( 2350,968,99,770,721,784, 0, 0),
-         ( 2524,947,99,735,679,742, 0, 0)),
-        (.896,.994,.965,.968,.991,.903,1.,.855,.990,.484,.996,.221,.995,.147), 1.272),
+        (1302,-4,-970,935,-2090,845,-2285,398),
+        (-665,-560,738,712),(145,59,132,92),
+        ((-2680,962,142,908,902,848, 0, 0),
+         (-2480,990,137,922,914,850, 0, 0),
+         (-2290,1006,115,930,918,841, 0, 0),
+         (-1990,1014,103,930,916,823, 0, 0),
+         (-1650,1004,103,900,896,815, 0, 0),
+         (-1385,994,99,880,878,822, 4, 0),
+         (-1104,1000,95,868,868,858, 6, 3),
+         ( -896,973,91,862,864,880,12, 9),
+         ( -539,935,96,850,852,866,28,16),
+         (   44,916,92,842,838,840,35,21),
+         (  557,921,92,850,838,814,30,17),
+         (  859,948,89,868,848,797,16,13),
+         ( 1021,983,92,878,856,784, 5, 6),
+         ( 1390,1017,98,865,838,776, 0, 0),
+         ( 1650,1016,99,833,802,757, 0, 0),
+         ( 1910,1016,96,762,735,694, 0, 0),
+         ( 2090,1000,99,697,674,630, 0, 0),
+         ( 2320,965,99,597,580,560, 0, 0)),
+        (.896,.958,.965,.931,.991,.912,1.,.840,.990,.484,.996,.221,.995,.147), 1.272),
 
-    # Mustang GT3: long rising hood, deep-set horizontal brow, notchback
-    # quarters and a pronounced flare before the rear wheel opening.
+    # Mustang GT3 EVO. The skin is in gt3_measured.BODIES, as for the 911 above.
     "mesa": Design(
-        (1250,117,-996,880,-1870,827,-2130,493),
-        (-849,-765,700,635),(138,47,110,56),
-        ((-2315,956,114,907,900,877, 0, 0),
-         (-2174,987,110,934,933,925, 0, 0),
-         (-1925,1006,102,917,915,949, 0, 0),
-         (-1636,1012,94,888,896,951, 0, 0),
-         (-1326,1016,98,867,876,953, 0, 0),
-         (-1022,998,99,837,839,919,10, 6),
-         ( -863,956,91,814,814,877,25,11),
-         ( -574,925,92,808,801,828,35,17),
-         ( -206,921,95,799,798,819,42,24),
-         (  212,928,92,799,795,816,39,19),
-         (  674,960,94,812,795,821,28,14),
-         (  918,998,96,830,808,852, 5, 2),
-         ( 1329,1015,95,862,786,888, 0, 0),
-         ( 1662,1001,93,846,775,857, 0, 0),
-         ( 1974,982,90,804,732,790, 0, 0),
-         ( 2207,968,91,744,704,741, 0, 0),
-         ( 2405,946,91,682,673,685, 0, 0)),
-        (.895,.995,.946,.982,.989,.951,.999,.814,.987,.528,.998,.275,.997,.164),1.205),
+        (1306,20,-1030,650,-1570,880,-2230,468),
+        (-740,600,760,755), (138,47,110,56),
+        ((-2470, 795,125,890,882,850, 0, 0),
+         ( 2270, 765,110,615,605,560, 0, 0)),
+        (.880,.984,.940,.943,.978,.860,.996,.760,.995,.490,.988,.265,.982,.137), 1.205),
 
-    # Huracan GT3 EVO2: cab-forward screen, rising hip blades leading into
-    # the angular engine cover, wide flat shoulders and a low spear nose.
+    # Huracan GT3 EVO2. The skin is in gt3_measured.BODIES, as for the 911 above.
     "ion": Design(
         (1140,576,-405,1417,-1520,761,-2026,514),
         (-633,-486,798,689),(213,79,135,107),
-        ((-2220,937,136,802,795,784, 0, 0),
-         (-2054,981,120,844,850,837, 0, 0),
-         (-1883,1005,99,872,875,902, 0, 0),
-         (-1508,1021,95,873,868,886, 0, 0),
-         (-1260,1020,91,842,835,891, 4, 1),
-         (-1024,1014,95,816,813,883,23, 9),
-         ( -811,988,93,793,789,856,52,17),
-         ( -559,963,91,769,760,824,78,40),
-         ( -274,938,88,742,728,785,61,39),
-         (   90,934,87,712,705,755,48,26),
-         (  394,947,89,703,695,751,29,16),
-         (  809,972,88,695,683,776,13, 6),
-         ( 1124,1012,91,676,662,799, 0, 0),
-         ( 1327,1021,94,657,650,803, 0, 0),
-         ( 1510,1002,89,627,638,783, 0, 0),
-         ( 1740,989,91,558,570,705, 0, 0),
-         ( 2029,974,89,473,491,607, 0, 0),
-         ( 2324,921,89,382,410,547, 0, 0)),
+        ((-2090,960,130,876,866,740, 0, 0),
+         ( 2400,960,110,345,345,350, 0, 0)),
         (.902,.992,.966,.987,.994,.966,1.,.821,.967,.439,.996,.222,.998,.162),1.113),
 }
 
@@ -234,6 +171,12 @@ class Coachwork:
             (.982,.864),(.998,.767),(1.,.662),(.996,.496),(.990,.271),
             (.984,.139),(.974,0.)]
 
+        if self.name == "GT Ridge":
+            # The bonnet shut line runs just inboard of the lamps, well
+            # outside the crease that shapes the bonnet itself.
+            self.upper[1:9] = [(.16,1.),(.32,1.),(.47,1.),(.61,1.),(.735,1.),
+                               (.768,1.),(.808,1.),(.852,.990)]
+
         # Each break belongs to the corresponding hand-drawn cross section.
         self.upper[9:13] = list(zip(design.shoulder[:8:2],design.shoulder[1:8:2]))
         self.upper[14:17] = list(zip(design.shoulder[8::2],design.shoulder[9::2]))
@@ -291,6 +234,9 @@ class Coachwork:
             lower = inner + (outer-inner)*smooth((t-.794)/.118)
             h = max(h,lower+.024)
         y = lower + (h-lower)*v
+        if self.name=="GT Ridge" and x < -.9 and t > .5:
+            # The rear haunch leans in above the tyre up to the shoulder crease.
+            z *= 1.-.050*smooth((v-.42)/.50)*smooth((-x-.9)/.25)*smooth((t-.5)/.4)
         # Each end returns to the tyre with a tangent along the outer flank.
         # Surface position stays defined at any radial (u,v) on the end face;
         # ducts, LED buckets and bezel lips can therefore query the same skin.
@@ -298,6 +244,9 @@ class Coachwork:
         r = smooth((-x-self.axle-.445)/(-self.tail-self.axle-.445))
         xf = (.048 + self.sweep*t**3 + self.hem*smooth((v-.54)/.48)
               + .016*smooth((.24-v)/.24))
+        if self.name=="GT Ridge":
+            # Short nose: bound the wrap or the corner folds behind itself.
+            f = quarter_ramp((x-self.axle-.405)/(self.nose-self.axle-.405), .20)
         if f:
             # Local apron reveals in the *same* skin as the front wings.
             # Lateral and vertical aperture dimensions stay single-valued.
@@ -342,9 +291,12 @@ class Coachwork:
             elif self.name=="GT Ridge":
                 # M4: double break on the painted bumper. A tucked middle
                 # section catches a separate highlight above the carbon tray.
-                xr = (.035 + .163*t**3.8 + .061*below + .086*toe
-                      + .060*math.exp(-((v-.57)/.093)**2)
-                      + .074*smooth((v-.84)/.16))
+                # Upright lamp and boot-lid face, then a carbon bumper that
+                # stands proud low down. In plan the corners sweep forward
+                # hard, which needs the bounded ramp to avoid a fold.
+                xr = (.140 + .025*math.exp(-((v-.80)/.09)**2) - .115*(1.-.50*t**4)*smooth((.58-v)/.24)
+                      + .075*smooth((.30-v)/.26) + .21*t**1.4 + .10*t**8)
+                r = quarter_ramp((-x-self.axle-.445)/(-self.tail-self.axle-.445), .15)
                 z *= 1.-r*(.019*below+.053*toe)
                 y += r*(.056*toe+.061*side*smooth((.44-v)/.44))
             elif self.name=="GT Mesa":
@@ -368,7 +320,7 @@ class Coachwork:
             crease = {"GT Crest": .645,"GT Flare": .699,"GT Ridge": .677,
                       "GT Mesa": .718,"GT Ion": .688}[self.name]
             xr += .017 * math.exp(-((v-crease-.054*t**3)/.041)**2)
-            xr -= .023 * math.exp(-((v-.935)/.043)**2)*(1.-t**4)
+            xr -= (.006 if self.name=="GT Ridge" else .023) * math.exp(-((v-.935)/.043)**2)*(1.-t**4)
             if wrap:
                 # Keep the diffuser and inboard lamp pockets fixed. Spread
                 # the sweep along the quarter instead of over the central
@@ -377,7 +329,60 @@ class Coachwork:
                 ramp = quarter_ramp(position, .145 if self.name=="GT Ion" else .155)
                 xr -= (.032 if self.name=="GT Ion" else .018)*wrap*smooth((.37-v)/.37)
                 r += wrap*(ramp-r)
-        return x - f*xf + r*xr, y, z
+        x += r*xr - f*xf
+        if self.name=="GT Ridge" and .45 < x < 1.95 and y > .71:
+            # The fender crown falls away outboard above the rear of the arch
+            # and dips ahead of the axle, as the louvre rows show.
+            a = abs(z)
+            rear = smooth((x-.45)/.60)*(1.-smooth((x-1.05)/.32))
+            axle = smooth((x-1.20)/.15)*smooth((1.62-x)/.15)
+            front = smooth((x-1.50)/.17)*smooth((1.95-x)/.25)
+            dy = (-.033*rear*smooth((a-.835)/.13) - .023*front
+                  + axle*(.007-.021*smooth((a-.86)/.17)))
+            # The arch lip itself keeps its measured height.
+            y += dy*smooth((y-.71)/.055)*smooth((a-.70)/.10)
+        if self.name=="GT Ridge" and x < -1.68:
+            # Behind the wheel the body draws in above a crease that falls
+            # from the tip of the tail lamp to the bumper corner. The lamp
+            # wraps along that inner wall; the bumper keeps its full width.
+            wall = .840 - .024*smooth((-x-1.90)/.24) - .034*smooth((-x-2.13)/.25)
+            crease = .722 - .085*smooth((-x-1.86)/.42)
+            # Outboard of the diffuser the panel stops well above the floor and
+            # its lower edge rises rearwards, leaving the back of the tyre open.
+            foot = lower + (r*(.056+.061*smooth((t-.47)/.44)) if r else 0.)
+            low = .262 + .083*smooth((-x-1.84)/.40)
+            if foot < low and y < .48:
+                lift = smooth((-x-1.80)/.08)*smooth((t-.70)/.12)
+                y += lift*(low-foot)*(.48-y)/(.48-foot)
+            y += .048*smooth((-x-1.68)/.21)*smooth((v-.84)/.07)*smooth((t-.80)/.12)
+            z *= 1.-(1.-min(1.,wall/(beam*.975)))*smooth((-x-1.68)/.21)*smooth((y-crease+.055)/.085)
+            # Boot face and rear corners, placed fore and aft by the measured points.
+            x += ridge_tail_shift(x,y,z)
+        return x, y, z
+
+    def locate(self, station, lateral, height):
+        """Design coordinates (u, v) of a photographed point on an end face, mm."""
+        z, y = lateral*.001, height*.001
+        beam, sill, centre = self.curves(station)[:3]
+        u, v = z/beam, (y-sill)/(centre-sill)
+        for _ in range(40):
+            _, y0, z0 = self.point(station,u,v)
+            _, yu, zu = self.point(station,u+1.e-4,v)
+            _, yv, zv = self.point(station,u,v+1.e-4)
+            a, b, c, d = zu-z0, zv-z0, yu-y0, yv-y0
+            det = a*d-b*c
+            if abs(det) < 1.e-14:
+                break
+            du = 1.e-4*((z-z0)*d-(y-y0)*b)/det
+            dv = 1.e-4*((y-y0)*a-(z-z0)*c)/det
+            u += max(-.05,min(.05,du))
+            v += max(-.05,min(.05,dv))
+            if abs(du)+abs(dv) < 1.e-7:
+                break
+        _, y0, z0 = self.point(station,u,v)
+        if abs(y-y0)+abs(z-z0) > .001:
+            raise ValueError((self.name,"cannot seat photographed point",lateral,height,u,v))
+        return u, v
 
     def door(self, s, front):
         lo, hi = self.design.doors[2:4] if front else self.design.doors[0:2]

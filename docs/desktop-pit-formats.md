@@ -21,7 +21,7 @@ change is required. Other presets and other distances retain legacy timing.
   the car becomes a pit-rule DNF. It is never moved to the pit by teleportation.
   Independently retired cars remain ordinary DNFs. Do not report successful
   compliance on the basis of a late or forced call alone.
-- sim_race_pit_entry_laps is an additive exported query in vehicle-ID order.
+- (Audit note 2026-12-21: this export was removed on 2026-12-13 in `2385483b`, zero callers; the PIT8 test reads the session directly. The rest of this item is the original record.) sim_race_pit_entry_laps is an additive exported query in vehicle-ID order.
   It reports the actual first entry lap, or 0 when there was no entry. The
   existing car-status stops field counts serviced stops, not lane visits.
 

@@ -8,10 +8,8 @@
 //!   zero-order hold）。`Driver::update` を物理 tick ごとに呼ぶと実時間あたりの
 //!   操舵レートが 4 倍になり T-AI-02 の構造的保証が壊れる（TASK-2-3 契約 Part B）。
 
-use sim_math::DetMath;
 use crate::consumables::{sense_dash, ConsumablesConfig, DASH_PERIOD_TICKS};
 use crate::ground::TrackGround;
-use sim_track::surface::{SurfaceCondition, SurfaceKind};
 use crate::racing_line::RacingLine;
 use sim_driver::{
     AttackOptions, BlueFlagSignal, CompoundBrief, DashReading, Driver, DriverModel,
@@ -22,21 +20,30 @@ use sim_line::{
     default_grip_grid, default_mass_grid, Corridor, PerformanceEnvelope, ProfileFamily,
     SpeedProfile, Trajectory, TrajectoryKind,
 };
+use sim_math::DetMath;
 use sim_math::{wrap_angle, Rng, Vec3};
-use sim_track::{detect_lap_crossing, LapCrossing, PitLaneDef, Track, TrackCoord};
+use sim_track::surface::{SurfaceCondition, SurfaceKind};
+use sim_track::{
+    detect_lap_crossing, distance_from_start_finish, LapCrossing, LineCounter, PitLaneDef, Track,
+    TrackCoord,
+};
 use sim_vehicle::{
-    CombinedSlip,
-    ControlInput, ServiceRequest, Vehicle, VehicleParams, VehicleParamsError, PHYSICS_DT,
+    CombinedSlip, ControlInput, ServiceRequest, Vehicle, VehicleParams, VehicleParamsError,
+    PHYSICS_DT,
 };
 
 // Forecast and steering use nominal asphalt grip. Do not pass these params to the solver.
-fn forecast_params(p: &VehicleParams, condition: SurfaceCondition) -> std::borrow::Cow<'_, VehicleParams> {
+fn forecast_params(
+    p: &VehicleParams,
+    condition: SurfaceCondition,
+) -> std::borrow::Cow<'_, VehicleParams> {
     if condition == SurfaceCondition::Dry {
         std::borrow::Cow::Borrowed(p)
     } else {
         let mut p = p.clone();
         // Continuous estimates assume asphalt. Baked profiles and wheel contacts use their actual surfaces.
-        p.tyre.mu0 *= condition.grip(SurfaceKind::Asphalt) / SurfaceKind::Asphalt.properties().grip_multiplier;
+        p.tyre.mu0 *= condition.grip(SurfaceKind::Asphalt)
+            / SurfaceKind::Asphalt.properties().grip_multiplier;
         std::borrow::Cow::Owned(p)
     }
 }
@@ -91,8 +98,10 @@ pub struct VehicleEntry {
     pub vehicle: Vehicle,
     /// 現在のトラック局所座標。毎 tick 更新される。
     pub coord: TrackCoord,
-    /// 完了ラップ数。
+    /// 完了ラップ数。減ることはない。
     pub laps_completed: u32,
+    /// S/F ラインを越えた回数。`laps_completed` はこの最高値が上がったときだけ増える。
+    pub line_count: LineCounter,
     /// 直近のラップ跨ぎ判定。
     pub last_crossing: LapCrossing,
 }
@@ -113,18 +122,9 @@ impl VehicleEntry {
         max_ds: f64,
     ) -> LapCrossing {
         let crossing = detect_lap_crossing(track, self.coord.s, new_coord.s, max_ds);
-        match crossing {
-            LapCrossing::Forward => self.laps_completed += 1,
-            // Backward / Suspect / None は laps_completed を動かさない。
-            //
-            // 対称化しない（Backward で -1 しない）ため、スタート/フィニッシュ線上で
-            // 前後に振動する車は 1 往復ごとに +1 される（laps 5 の車が 5 往復で 10 に
-            // なる）。一方 u32 での対称カウンタ（Backward で saturating_sub）は 0 で
-            // 飽和するため「ライン後方発進 → 逆走 → 前進」で幻の 1 周を生む。
-            // どちらも単独では正しくない。周回数の確定は Phase 3 のレース状態機械で
-            // 「正規のセクター通過順」と併せて設計する（TASK-1B-2 は Forward のみ +1 で
-            // 確定。振動を踏む経路は Driver AI / レース状態機械が未実装のため現状ゼロ）。
-            LapCrossing::Backward | LapCrossing::None | LapCrossing::Suspect => {}
+        // 線を越え直しただけの前進では増えない（`LapTimer` と同じ数え方）。
+        if self.line_count.record(crossing) {
+            self.laps_completed += 1;
         }
         self.last_crossing = crossing;
         self.coord = new_coord;
@@ -299,7 +299,9 @@ pub struct World {
     /// Overtaking v3 S3 (`docs/overtaking-v3-s3.md`): the attach functions use the baked time-optimal
     /// lines. Default `false`.
     optimal_lines_enabled: bool,
-    conservative_gt3_dives: bool,
+    /// Set by every attach of the baked Aoyama route (GT3, ROAD and Formula fields alike):
+    /// the cars dive with the default limits, not the bonus baked for the legacy GT Proto A.
+    baked_dive_bonus_disabled: bool,
     // A planning margin only; tyre forces continue to use each actual spec.
     spectator_planning_grip: Option<f64>,
     pressure_hold_enabled: bool,
@@ -412,7 +414,8 @@ impl World {
     #[doc(hidden)]
     pub fn diagnostic_car_contact_force(&self, id: VehicleId) -> Option<f64> {
         self.vehicles.get(id.0)?;
-        let forces = crate::contact::compute_external_forces(&self.track, &self.vehicles, &self.withdrawn);
+        let forces =
+            crate::contact::compute_external_forces(&self.track, &self.vehicles, &self.withdrawn);
         Some(forces[id.0].iter().map(|w| w.force.length()).sum())
     }
 
@@ -422,10 +425,14 @@ impl World {
         let (walls, surfaces) = match json {
             None => (None, None),
             Some(text) => {
-                let spec = sim_track::venue::VenueSpec::from_json(text).map_err(|e| e.to_string())?;
+                let spec =
+                    sim_track::venue::VenueSpec::from_json(text).map_err(|e| e.to_string())?;
                 let strips = spec.bake(&self.track)?;
                 let surfaces = spec.bake_surfaces(&self.track)?;
-                (Some(crate::venue_wall::VenueWalls::new(&strips)), Some(surfaces))
+                (
+                    Some(crate::venue_wall::VenueWalls::new(&strips)),
+                    Some(surfaces),
+                )
             }
         };
         self.venue_walls = walls;
@@ -467,7 +474,7 @@ impl World {
             combined_slip: CombinedSlip::Scaled,
             line_tracking_enabled: false,
             optimal_lines_enabled: false,
-            conservative_gt3_dives: false,
+            baked_dive_bonus_disabled: false,
             spectator_planning_grip: None,
             pressure_hold_enabled: true,
             tyre_skill_enabled: true,
@@ -617,44 +624,83 @@ impl World {
 
     /// Attach the accepted Aoyama route, with separately calculated speed profiles and
     /// conservative measured-limit policy (1.0) for the new spectator field.
-    pub fn attach_spectator_gt3_lines(&mut self, specs: &[VehicleParams], step_m: f64) -> Result<(), String> {
+    pub fn attach_spectator_gt3_lines(
+        &mut self,
+        specs: &[VehicleParams],
+        step_m: f64,
+    ) -> Result<(), String> {
+        self.attach_baked_route_lines(specs, step_m)
+    }
+
+    /// The baked Aoyama route geometry (GT Proto A's baked line, `variant_params(0)`) with each
+    /// spec's own speed profile, for every spectator class (GT3, and through
+    /// [`World::attach_reserved_lines`] ROAD and Formula). Disables the legacy baked dive bonus.
+    fn attach_baked_route_lines(
+        &mut self,
+        specs: &[VehicleParams],
+        step_m: f64,
+    ) -> Result<(), String> {
         let reference = crate::variants::variant_params(0);
-        let mut lines = specs.iter().map(|p| RacingLine::from_baked_geometry(&self.track, &reference, p, step_m)
-            .map(|line| line.with_surface_condition(&self.track, p, self.surface_condition)))
-            .collect::<Result<Vec<_>,_>>()?.into_iter();
+        let mut lines = specs
+            .iter()
+            .map(|p| {
+                RacingLine::from_baked_geometry(&self.track, &reference, p, step_m)
+                    .map(|line| line.with_surface_condition(&self.track, p, self.surface_condition))
+            })
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter();
         self.attach_racing_line(lines.next().ok_or("empty spectator GT3 field")?);
         self.spec_lines.clear();
         for (p, line) in specs.iter().skip(1).zip(lines) {
             self.attach_spec_racing_line(&p.name, line);
         }
-        self.conservative_gt3_dives = true;
+        self.baked_dive_bonus_disabled = true;
         Ok(())
     }
 
     /// Build production road plans with lateral/longitudinal reserve for
     /// cool tyres, body pitch, and braking while the car is alongside traffic.
-    pub fn attach_spectator_road_lines(&mut self, specs: &[VehicleParams], step_m: f64) -> Result<(), String> {
+    pub fn attach_spectator_road_lines(
+        &mut self,
+        specs: &[VehicleParams],
+        step_m: f64,
+    ) -> Result<(), String> {
         self.attach_reserved_lines(specs, step_m, 0.72)
     }
 
     /// The app's dry ROAD grid uses an 80% planning envelope. The legacy
     /// single-car probe and other venues keep their original 72% allowance.
-    pub fn attach_road_grid_lines(&mut self, specs: &[VehicleParams], step_m: f64) -> Result<(), String> {
+    pub fn attach_road_grid_lines(
+        &mut self,
+        specs: &[VehicleParams],
+        step_m: f64,
+    ) -> Result<(), String> {
         self.attach_reserved_lines(specs, step_m, 0.80)
     }
 
     /// The single-seater needs room for simultaneous braking and turn-in:
     /// at speed, the steady-state line alone assumes too much lateral reserve.
-    pub fn attach_spectator_formula_line(&mut self, car: &VehicleParams, step_m: f64) -> Result<(), String> {
+    pub fn attach_spectator_formula_line(
+        &mut self,
+        car: &VehicleParams,
+        step_m: f64,
+    ) -> Result<(), String> {
         self.attach_reserved_lines(std::slice::from_ref(car), step_m, 0.88)
     }
 
-    fn attach_reserved_lines(&mut self, specs: &[VehicleParams], step_m: f64, grip: f64) -> Result<(), String> {
+    fn attach_reserved_lines(
+        &mut self,
+        specs: &[VehicleParams],
+        step_m: f64,
+        grip: f64,
+    ) -> Result<(), String> {
         // Keep static line, loaded tyre/fuel families and driver envelopes
         // consistent. Do not change the cars' real grip or engine maps.
         let mut cautious = specs.to_vec();
-        for spec in &mut cautious { spec.tyre.mu0 *= grip; }
-        self.attach_spectator_gt3_lines(&cautious, step_m)?;
+        for spec in &mut cautious {
+            spec.tyre.mu0 *= grip;
+        }
+        self.attach_baked_route_lines(&cautious, step_m)?;
         self.spectator_planning_grip = Some(grip);
         Ok(())
     }
@@ -764,8 +810,14 @@ impl World {
             let corridor = line.corridor().widened(|s| def.left_bound(s, length));
             let envelope = PerformanceEnvelope::from_params(p);
             let step = line.step_m();
-            let speed =
-                SpeedProfile::generate_capped_with_condition(&trajectory, &self.track, &envelope, step, &cap, self.surface_condition);
+            let speed = SpeedProfile::generate_capped_with_condition(
+                &trajectory,
+                &self.track,
+                &envelope,
+                step,
+                &cap,
+                self.surface_condition,
+            );
             let family = self.consumables.map(|_| {
                 ProfileFamily::generate_with_condition(
                     &trajectory,
@@ -998,6 +1050,16 @@ impl World {
         }
     }
 
+    /// Share the observed powertrain map in mixed standing grids without
+    /// arming dry-only chassis, warm-up, line or tyre calibrations.
+    pub fn prepare_observed_grid_torque(&mut self) {
+        for (entry, driver) in self.vehicles.iter().zip(&mut self.drivers) {
+            if let Some(driver) = driver {
+                driver.prepare_observed_grid_torque(entry.vehicle.params());
+            }
+        }
+    }
+
     /// Read each car's real torque map and arm staging once at spawn.
     pub fn prepare_road_grid(&mut self) {
         for (entry, driver) in self.vehicles.iter_mut().zip(&mut self.drivers) {
@@ -1014,8 +1076,11 @@ impl World {
         for driver in self.drivers.iter_mut().flatten() {
             driver.experimental_green_preparation(enabled);
             // Dry releases longitudinal yielding; rain instead anticipates side room.
-            driver.set_clear_road_release(enabled && self.surface_condition == SurfaceCondition::Dry);
-            driver.set_wet_return_room(enabled && self.surface_condition == SurfaceCondition::LightRainWithWets);
+            driver
+                .set_clear_road_release(enabled && self.surface_condition == SurfaceCondition::Dry);
+            driver.set_wet_return_room(
+                enabled && self.surface_condition == SurfaceCondition::LightRainWithWets,
+            );
         }
     }
 
@@ -1043,7 +1108,7 @@ impl World {
     /// A car without an entry (a hash mismatch) is recorded in [`World::dive_limit_errors`] and dives with
     /// 1.00 in every zone.
     fn install_dive_limits(&mut self, i: usize) {
-        if self.conservative_gt3_dives {
+        if self.baked_dive_bonus_disabled {
             // Do not use the legacy model's baked bonus on a car with different brakes.
             if let Some(Some(driver)) = self.drivers.get_mut(i) {
                 driver.set_dive_limits(sim_driver::DiveLimits::default());
@@ -1094,7 +1159,11 @@ impl World {
     /// similarity, for every vehicle present and spawned later. **Default `false`** (bitwise the
     /// behaviour before).
     pub fn set_similarity_tyre_enabled(&mut self, enabled: bool) {
-        self.combined_slip = if enabled { CombinedSlip::Similarity } else { CombinedSlip::Scaled };
+        self.combined_slip = if enabled {
+            CombinedSlip::Similarity
+        } else {
+            CombinedSlip::Scaled
+        };
         for e in &mut self.vehicles {
             e.vehicle.set_combined_slip(self.combined_slip);
         }
@@ -1118,7 +1187,10 @@ impl World {
         for (e, d) in self.vehicles.iter().zip(&mut self.drivers) {
             if let Some(d) = d {
                 d.set_handling(if self.line_tracking_enabled {
-                    Some(handling_of(&forecast_params(e.vehicle.params(), self.surface_condition)))
+                    Some(handling_of(&forecast_params(
+                        e.vehicle.params(),
+                        self.surface_condition,
+                    )))
                 } else {
                     None
                 });
@@ -1477,11 +1549,7 @@ impl World {
             if let Some(grip) = self.spectator_planning_grip {
                 envelope.mu *= grip;
             }
-            (
-                params.name.clone(),
-                envelope,
-                params.fuel.capacity_kg,
-            )
+            (params.name.clone(), envelope, params.fuel.capacity_kg)
         });
         let (vehicle, coord) = self.build_vehicle(params, start_s, start_t)?;
         let id = self.push_entry(vehicle, coord, Some(driver));
@@ -1563,7 +1631,11 @@ impl World {
         if speed != 0.0 {
             let entry = &mut self.vehicles[id.0];
             let state = entry.vehicle.state();
-            let yaw = if yaw_offset == 0.0 { state.yaw() } else { state.yaw() + yaw_offset };
+            let yaw = if yaw_offset == 0.0 {
+                state.yaw()
+            } else {
+                state.yaw() + yaw_offset
+            };
             let position = state.position;
             let forward = Vec3::new(yaw.dcos(), 0.0, -yaw.dsin());
             let params = entry.vehicle.params().clone();
@@ -1670,7 +1742,10 @@ impl World {
         }
         if self.line_tracking_enabled {
             if let Some(d) = driver.as_mut() {
-                d.set_handling(Some(handling_of(&forecast_params(vehicle.params(), self.surface_condition))));
+                d.set_handling(Some(handling_of(&forecast_params(
+                    vehicle.params(),
+                    self.surface_condition,
+                ))));
             }
         }
         let id = VehicleId(self.vehicles.len());
@@ -1678,6 +1753,7 @@ impl World {
             vehicle,
             coord,
             laps_completed: 0,
+            line_count: LineCounter::default(),
             last_crossing: LapCrossing::None,
         });
         self.drivers.push(driver);
@@ -1730,7 +1806,9 @@ impl World {
             ..
         } = self;
 
-        let walls = venue_walls.as_ref().map(|walls| walls as &dyn sim_vehicle::contact::ChassisConstraint);
+        let walls = venue_walls
+            .as_ref()
+            .map(|walls| walls as &dyn sim_vehicle::contact::ChassisConstraint);
         let surfaces = venue_surfaces.as_ref();
 
         // 車車間接触（TASK-3-7b）。前 tick 終了時点の位置・速度から今 tick 分を
@@ -1740,9 +1818,16 @@ impl World {
             if let Some(loss) = contact_consequence.as_mut() {
                 loss.resize(vehicles.len(), 0.0);
                 loss.fill(0.0);
-                let forces = crate::contact::compute_external_forces_observed(track, vehicles, withdrawn, Some(loss));
+                let forces = crate::contact::compute_external_forces_observed(
+                    track,
+                    vehicles,
+                    withdrawn,
+                    Some(loss),
+                );
                 for (entry, &target) in vehicles.iter_mut().zip(loss.iter()) {
-                    if target > 0.0 { entry.vehicle.record_contact_power_loss(target); }
+                    if target > 0.0 {
+                        entry.vehicle.record_contact_power_loss(target);
+                    }
                 }
                 forces
             } else {
@@ -1751,17 +1836,24 @@ impl World {
         });
         last_vehicle_contact.resize(vehicles.len(), None);
         for (latest, contacts) in last_vehicle_contact.iter_mut().zip(&external_forces) {
-            *latest = contacts.iter().copied().max_by(|a,b| {
-                a.force.length_squared().total_cmp(&b.force.length_squared())
+            *latest = contacts.iter().copied().max_by(|a, b| {
+                a.force
+                    .length_squared()
+                    .total_cmp(&b.force.length_squared())
             });
         }
-
 
         // 空力ウェイク（TASK-4-6）。接触外力と同じく tick 先頭のスナップショットから
         // 全車ぶんを一括計算し、車ループ内で逐次更新しない（決定性・処理順非依存）。
         *last_aero_wakes = if *aero_wake_enabled {
             crate::prof::time(crate::prof::Slot::Wake, || {
-                crate::wake::compute_aero_wakes_masked(track, vehicles, withdrawn, *wake_drag_reduction, *wake_trail)
+                crate::wake::compute_aero_wakes_masked(
+                    track,
+                    vehicles,
+                    withdrawn,
+                    *wake_drag_reduction,
+                    *wake_trail,
+                )
             })
         } else {
             vec![sim_vehicle::AeroWake::NEUTRAL; vehicles.len()]
@@ -1781,7 +1873,8 @@ impl World {
             pool.run_slots(vehicles, &|i, entry| {
                 let input = inputs.get(i).copied().unwrap_or_default();
                 let prev_s = entry.coord.s;
-                let mut ground = TrackGround::with_condition(track, surfaces, self.surface_condition);
+                let mut ground =
+                    TrackGround::with_condition(track, surfaces, self.surface_condition);
                 ground.set_hint(prev_s);
                 entry.vehicle.step_with_constraint(
                     &input,
@@ -1817,8 +1910,7 @@ impl World {
             });
 
             crate::prof::time(crate::prof::Slot::Project, || {
-                let new_coord =
-                    track.world_to_track(entry.vehicle.state().position, Some(prev_s));
+                let new_coord = track.world_to_track(entry.vehicle.state().position, Some(prev_s));
                 entry.sync_track_position(track, new_coord, LAP_MAX_DS);
             });
         }
@@ -1870,14 +1962,30 @@ impl World {
         self.step_sim_tick_overrides_observed(commands, true, &mut |_, _, _, _| {});
     }
 
+    /// Test fixtures only (`test-hooks` feature): steps like
+    /// [`World::step_sim_tick_with_commands`] and counts the physics ticks with more than 1 N of
+    /// car-to-car contact force on `ego`. The count recomputes the contact without the withdrawn
+    /// mask (every car counts), unlike the step itself.
     #[doc(hidden)]
-    pub fn fixture_commands_contacts<F>(&mut self, commands: &[Option<ControlInput>], ego: VehicleId, mut observe:F) -> (u32, f64) where F:FnMut(&Track,&[VehicleEntry]) {
+    #[cfg(feature = "test-hooks")]
+    pub fn fixture_commands_contacts<F>(
+        &mut self,
+        commands: &[Option<ControlInput>],
+        ego: VehicleId,
+        mut observe: F,
+    ) -> (u32, f64)
+    where
+        F: FnMut(&Track, &[VehicleEntry]),
+    {
         let (mut n, mut impulse) = (0, 0.);
         self.step_sim_tick_overrides_observed(commands, true, &mut |_, track, vehicles, _| {
-            observe(track,vehicles);
+            observe(track, vehicles);
             let forces = crate::contact::compute_external_forces(track, vehicles, &[]);
             let f: f64 = forces[ego.0].iter().map(|w| w.force.length()).sum();
-            if f > 1. { n += 1; impulse += f / 240.; }
+            if f > 1. {
+                n += 1;
+                impulse += f / 240.;
+            }
         });
         (n, impulse)
     }
@@ -1905,7 +2013,7 @@ impl World {
             let s = self.track.wrap_s(entry.coord.s);
             let frame = self.track.frame_at(s);
             let v = entry.vehicle.state().velocity;
-            let dims = entry.vehicle.params().dimensions;
+            let body = entry.vehicle.params().collision_box();
             neighbours.push(NeighbourTruth {
                 withdrawn: self.withdrawn[i],
                 id: i as u32,
@@ -1917,8 +2025,8 @@ impl World {
                 yaw_rel: wrap_angle(
                     entry.vehicle.state().yaw() - (-frame.tangent.z).datan2(frame.tangent.x),
                 ),
-                half_length: dims.length * 0.5,
-                half_width: dims.width * 0.5,
+                half_length: body.length * 0.5,
+                half_width: body.width * 0.5,
             });
         }
 
@@ -2015,6 +2123,10 @@ impl World {
             let track_hazards: &[bool] = track_hazards;
             let track_incidents: &[bool] = track_incidents;
             let divider = venue_walls.as_ref().filter(|_| *divider_recovery);
+            // No car with an off-centre box: every driver reads the shared list as it is.
+            let off_centre = vehicles
+                .iter()
+                .any(|e| e.vehicle.params().collision_box().center_x != 0.0);
 
             // One car's Driver phase. Reads only the shared tick-start data above and writes only
             // `driver_slot`, so the serial loop and the pool give the same bits
@@ -2035,12 +2147,19 @@ impl World {
                                     .expect("racing line present when a driver exists"),
                             };
                             let entry = &vehicles[i];
-                            let dims = entry.vehicle.params().dimensions;
+                            let body = entry.vehicle.params().collision_box();
                             // Phase 6B: a called car drives its spec's pit line.
                             let pit = pit_calls[i];
                             let pit_line = match (pit, car_pit_line[i]) {
                                 (Some(_), Some(k)) => Some(&pit_lines[k].1),
                                 _ => None,
+                            };
+                            let centred: Vec<NeighbourTruth>;
+                            let neighbours = if off_centre {
+                                centred = box_centred(track, vehicles, neighbours, i);
+                                &centred
+                            } else {
+                                neighbours
                             };
                             #[cfg(feature = "test-hooks")]
                             let unseen: Vec<NeighbourTruth>;
@@ -2077,11 +2196,14 @@ impl World {
                             // Contact at one's own nose is tactile. No peer positions or
                             // intentions are supplied outside the driver's delayed view.
                             let flagged_divider = divider.filter(|_| {
-                                track_incidents.get(i) == Some(&true) && pit.is_none() && over.is_none()
+                                track_incidents.get(i) == Some(&true)
+                                    && pit.is_none()
+                                    && over.is_none()
                             });
                             driver.set_divider_observation(
                                 flagged_divider.is_some(),
-                                flagged_divider.is_some_and(|walls| walls.at_divider_nose(&entry.vehicle)),
+                                flagged_divider
+                                    .is_some_and(|walls| walls.at_divider_nose(&entry.vehicle)),
                             );
                             let obs = DriverObservation {
                                 sim_tick: *sim_tick,
@@ -2101,8 +2223,8 @@ impl World {
                                     .copied()
                                     .unwrap_or(0.0),
                                 avoidance_enabled,
-                                ego_half_length: dims.length * 0.5,
-                                ego_half_width: dims.width * 0.5,
+                                ego_half_length: body.length * 0.5,
+                                ego_half_width: body.width * 0.5,
                                 own_aero_wake: if *aero_wake_enabled {
                                     last_aero_wakes
                                         .get(i)
@@ -2185,26 +2307,126 @@ impl World {
     }
 
     /// 順位（先頭が首位）。**`(laps_completed, s)` の辞書順の降順のみ**で決まる。
-    /// ワールド距離では並べない。同着はスポーン順を保つ（安定ソート）。
+    /// `s` は S/F ラインからの前進距離（[`distance_from_start_finish`]。S/F が 0 のコースでは
+    /// `coord.s` そのもの）。ワールド距離では並べない。同着はスポーン順を保つ（安定ソート）。
     pub fn standings(&self) -> Vec<VehicleId> {
+        let (sf, length) = (self.track.start_finish_s(), self.track.length());
+        let from_line = |s: f64| distance_from_start_finish(s, sf, length);
         let mut ids: Vec<VehicleId> = (0..self.vehicles.len()).map(VehicleId).collect();
         ids.sort_by(|&VehicleId(a), &VehicleId(b)| {
             let ea = &self.vehicles[a];
             let eb = &self.vehicles[b];
             eb.laps_completed.cmp(&ea.laps_completed).then_with(|| {
-                eb.coord
-                    .s
-                    .partial_cmp(&ea.coord.s)
-                    .unwrap_or(core::cmp::Ordering::Equal)
+                // A car whose `s` is NaN goes behind the others of its lap count (`nan_last`).
+                let (sa, sb) = (from_line(ea.coord.s), from_line(eb.coord.s));
+                crate::contact::nan_last(sa, sb, || {
+                    sb.partial_cmp(&sa).unwrap_or(core::cmp::Ordering::Equal)
+                })
             })
         });
         ids
     }
 }
 
+/// The cars as driver `ego` measures them. A driver takes the distance between two CGs and subtracts
+/// the half lengths, which is the clear gap only when both bodies are centred on their CG. Moving
+/// each other car by the difference of the two box offsets makes that distance the one between the
+/// box centres. The ego's own entry is unchanged (its driver steers the CG).
+fn box_centred(
+    track: &Track,
+    vehicles: &[VehicleEntry],
+    neighbours: &[NeighbourTruth],
+    ego: usize,
+) -> Vec<NeighbourTruth> {
+    let offset = |k: usize| {
+        let x = vehicles[k].vehicle.params().collision_box().center_x;
+        let yaw = neighbours[k].yaw_rel;
+        (x * yaw.dcos(), x * yaw.dsin())
+    };
+    let (ego_s, ego_t) = offset(ego);
+    neighbours
+        .iter()
+        .enumerate()
+        .map(|(k, n)| {
+            if k == ego {
+                return *n;
+            }
+            let (s, t) = offset(k);
+            NeighbourTruth {
+                s: track.wrap_s(n.s + s - ego_s),
+                t: n.t + t - ego_t,
+                ..*n
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod observer_tests {
     use super::*;
+
+    /// Stage 2 V3: what a driver computes from the list (distance minus the half lengths) is the
+    /// clear gap between the two bodies, for every ordered pair of different cars.
+    #[test]
+    fn drivers_see_the_clear_gap_between_off_centre_bodies() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tracks/aoyama_ring.track.json");
+        let track = sim_track::load_track(path).unwrap();
+        let cars = crate::contact::tests::bundled();
+        let entry = |p: &VehicleParams, s: f64| VehicleEntry {
+            vehicle: Vehicle::new(p.clone(), Vec3::ZERO, 0.0).unwrap(),
+            coord: TrackCoord::new(track.wrap_s(s), 0.0),
+            laps_completed: 0,
+            line_count: sim_track::LineCounter::default(),
+            last_crossing: sim_track::LapCrossing::None,
+        };
+        let seen = |p: &VehicleParams, id: u32, s: f64, yaw_rel: f64| NeighbourTruth {
+            withdrawn: false,
+            s: track.wrap_s(s),
+            t: 0.0,
+            speed: 30.0,
+            id,
+            s_dot: 30.0,
+            t_dot: 0.0,
+            yaw_rel,
+            half_length: p.collision_box().length * 0.5,
+            half_width: p.collision_box().width * 0.5,
+        };
+        // The second start puts the pair across the start/finish line.
+        for start in [100.0, track.length() - 3.0] {
+            for (i, a) in cars.iter().enumerate() {
+                let b = &cars[(i + 1) % cars.len()];
+                let (ba, bb) = (a.collision_box(), b.collision_box());
+                for (yaw, sign) in [(0.0, 1.0), (std::f64::consts::PI, -1.0)] {
+                    let apart = 9.0;
+                    let vehicles = [entry(a, start), entry(b, start + apart)];
+                    let list = [seen(a, 0, start, 0.0), seen(b, 1, start + apart, yaw)];
+                    let view = box_centred(&track, &vehicles, &list, 0);
+                    assert_eq!(view[0].s.to_bits(), list[0].s.to_bits());
+                    let ds = track.signed_delta_s(view[0].s, view[1].s);
+                    let gap = ds - view[0].half_length - view[1].half_length;
+                    let nose = ba.center_x + 0.5 * ba.length;
+                    let near_end = apart + sign * bb.center_x - 0.5 * bb.length;
+                    assert!(
+                        (gap - (near_end - nose)).abs() < 1.0e-9,
+                        "{} {}",
+                        a.name,
+                        b.name
+                    );
+                }
+                // Turned bodies: +t is left, and each car's own yaw turns its own offset.
+                let (yaw_a, yaw_b) = (0.5 * std::f64::consts::PI, std::f64::consts::PI / 6.0);
+                let vehicles = [entry(a, start), entry(b, start + 9.0)];
+                let list = [seen(a, 0, start, yaw_a), seen(b, 1, start + 9.0, yaw_b)];
+                let view = box_centred(&track, &vehicles, &list, 0);
+                let ds = track.signed_delta_s(view[0].s, view[1].s);
+                let want_s = 9.0 + bb.center_x * 0.75_f64.sqrt();
+                let want_t = 0.5 * bb.center_x - ba.center_x;
+                assert!((ds - want_s).abs() < 1.0e-9, "{} {}", a.name, b.name);
+                assert!((view[1].t - want_t).abs() < 1.0e-9, "{} {}", a.name, b.name);
+            }
+        }
+    }
 
     #[test]
     fn all_class_contact_damage_preserves_impact_wrench_and_requires_a_severe_hit() {
@@ -2231,15 +2453,18 @@ mod observer_tests {
                     w.spawn(params.clone(), 100.0 + gap, 0.0).unwrap();
                     let first = w.vehicles[0].vehicle.state();
                     let (origin, yaw, forward) = (first.position, first.yaw(), first.forward());
-                    for (entry, (s, velocity)) in
-                        w.vehicles.iter_mut().zip([(0.0, 22.0 + closing), (gap, 22.0)])
+                    for (entry, (s, velocity)) in w
+                        .vehicles
+                        .iter_mut()
+                        .zip([(0.0, 22.0 + closing), (gap, 22.0)])
                     {
                         entry.vehicle = Vehicle::new_with_velocity(
                             params.clone(),
                             origin + forward * s,
                             yaw,
                             forward * velocity,
-                        ).unwrap();
+                        )
+                        .unwrap();
                     }
                     w
                 };
@@ -2249,16 +2474,34 @@ mod observer_tests {
                 for i in 0..2 {
                     let id = VehicleId(i);
                     let wrench = off.last_vehicle_contact(id);
-                    assert_eq!(wrench.is_some(), contact, "{name}: gap {gap} / closing {closing}");
-                    assert_eq!(wrench, on.last_vehicle_contact(id), "{name}: toggle changed forces");
-                    assert_eq!(off.vehicles[i].vehicle.contact_power_loss(), 0.0, "{name}: OFF");
+                    assert_eq!(
+                        wrench.is_some(),
+                        contact,
+                        "{name}: gap {gap} / closing {closing}"
+                    );
+                    assert_eq!(
+                        wrench,
+                        on.last_vehicle_contact(id),
+                        "{name}: toggle changed forces"
+                    );
+                    assert_eq!(
+                        off.vehicles[i].vehicle.contact_power_loss(),
+                        0.0,
+                        "{name}: OFF"
+                    );
                     let actual = on.vehicles[i].vehicle.contact_power_loss();
                     if damage {
                         assert!((0.06..=0.12).contains(&actual), "{name}: lost {actual}");
                     } else {
                         assert_eq!(actual, 0.0, "{name}: false damage");
-                        assert_eq!(off.vehicles[i].vehicle.state().position, on.vehicles[i].vehicle.state().position);
-                        assert_eq!(off.vehicles[i].vehicle.state().velocity, on.vehicles[i].vehicle.state().velocity);
+                        assert_eq!(
+                            off.vehicles[i].vehicle.state().position,
+                            on.vehicles[i].vehicle.state().position
+                        );
+                        assert_eq!(
+                            off.vehicles[i].vehicle.state().velocity,
+                            on.vehicles[i].vehicle.state().velocity
+                        );
                     }
                 }
             }

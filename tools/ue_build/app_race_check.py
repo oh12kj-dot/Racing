@@ -1,11 +1,17 @@
 """tools/ue_build/app_race_check.py — APP1 M2: does the app's race run to the finish?
 
-Runs sim_race_create_with_setup with the app's race (preset pb2_current, mixed field,
-following-gap fix on unless --follow-gap 0, --laps laps) through the same sim_ffi.dll the UE
-app loads, and steps it until every car still running has completed the race distance after
+Runs sim_race_create_with_setup through the same sim_ffi.dll the UE app loads, and steps it
+until every car still running has completed the race distance after
 the leader finished (or --max-minutes of race time). Every tick it checks body and wheel poses
 for NaN/Inf. A Rust panic would surface as SIM_ERR_PANIC or as the process dying (release
 cdylib), either of which fails the run.
+
+Setup: without --formula/--road/--rain it is the M2-era race, preset 1 (pb2_current) with
+--mixed (default 1), following-gap fix on unless --follow-gap 0, --laps laps. That is not
+the product setup. --formula, --road and --rain switch to preset 2 (SIM_PRESET_APP). The UE
+game mode's GT3 race is preset 2 with mixed 2, or 3 with the expanded grid
+(RaceSpectatorGameMode.cpp); this tool has no flag for that dry race (--rain --mixed 2/3
+is the same field in light rain).
 
 Prints one JSON line: seed, finish tick of the leader, tick when the last running car took
 the flag, passes (sim_race_passes), pit stops, DNFs, classification, nan count, ok.
@@ -47,12 +53,12 @@ def main() -> int:
     ap.add_argument("--mixed", type=int, default=1)
     ap.add_argument("--max-minutes", type=float, default=30.0)
     ap.add_argument("--formula", action="store_true", help="check the single-make AX-26 5/8 lap race through the full app finish rule")
-    ap.add_argument("--road", action="store_true", help="check the 5-lap Road Sport desktop field")
+    ap.add_argument("--road", action="store_true", help="check the 5/8-lap Road Sport desktop field")
     ap.add_argument("--rain", action="store_true", help="use the native light-rain API")
     a = ap.parse_args()
     desktop = a.formula or a.road or a.rain
-    if a.road and (a.formula or a.laps != 5 or a.follow_gap != 1):
-        ap.error("Road Sport supports 5 laps only, follow-gap on")
+    if a.road and (a.formula or a.laps not in (5, 8) or a.follow_gap != 1):
+        ap.error("Road Sport supports 5 or 8 laps, follow-gap on")
     if a.rain and not (a.formula or a.road or a.mixed in (2, 3)):
         ap.error("use --formula, --road or --mixed 2/3 for rain")
     if a.formula and (a.laps not in (5, 8) or a.follow_gap != 1):
@@ -77,7 +83,7 @@ def main() -> int:
     lib.sim_last_error.restype = c_char_p
 
     assets = REPO / "assets"
-    spec = "vehicles/formula_x.spec.json" if a.formula else "vehicles/gt_proto_a.spec.json"
+    spec = "vehicles/formula_x.spec.json" if a.formula else "vehicles/road_supra.spec.json" if a.road else "vehicles/gt_proto_a.spec.json"
     st = SimRaceSetup(2 if desktop else 1, 0 if a.formula else 4 if a.road else a.mixed, a.follow_gap, a.follow_gap, a.seed, 0 if a.road else 1, a.laps)
     race = c_void_p()
     inputs = ((assets / "tracks/aoyama_ring.track.json").read_bytes(),
@@ -106,11 +112,14 @@ def main() -> int:
     # Simulation phases (sim_ffi.h): called, in lane, stationary, released, racing.
     pit_events = [[] for _ in range(n)]
     previous = [0] * n
+    previous_stint = [0] * n
+    fresh_sets = set()
     max_gear = 0
     max_speed = 0.0
     best_lap = math.inf
     at_flag = {}
     leader_finish = None
+    legal_winners = set()
     last_flag = None
     max_ticks = int(a.max_minutes * 60 * 60)
     tick = 0
@@ -137,7 +146,7 @@ def main() -> int:
             if desktop and (rc or w.value != n or any(c.compound_id != expected_compound for c in status)):
                 error = f"wrong compound or population at tick {tick}"
                 break
-            if a.road and any(c.stops or c.pit_phase for c in status):
+            if a.road and a.laps == 5 and any(c.stops or c.pit_phase for c in status):
                 error = f"Road Sport pit activity at tick {tick}"
                 break
             if desktop:
@@ -149,6 +158,9 @@ def main() -> int:
                     break
                 max_gear = max(max_gear, max(gears))
                 for c in status:
+                    if c.pit_phase in (3, 4) and previous_stint[c.car] > 0 and c.stint_laps == 0:
+                        fresh_sets.add(c.car)
+                    previous_stint[c.car] = c.stint_laps
                     if c.pit_phase != previous[c.car]:
                         pit_events[c.car].append((c.pit_phase, c.laps, tick, c.stops, round(c.speed_mps, 3)))
                         previous[c.car] = c.pit_phase
@@ -157,6 +169,15 @@ def main() -> int:
                         best_lap = min(best_lap, c.last_lap_s)
                 # Match FFieldFinish: first grid crossing is not the first completed lap.
                 if leader_finish is None and any(c.laps > a.laps for c in status):
+                    if a.road and a.laps == 8:
+                        # Confirm the desktop flag agrees with native checker eligibility.
+                        legal_winners = {
+                            c.car for c in status if c.run_state == 0 and c.laps == 9 and c.stops == 1
+                            and any(phase == 2 and 3 <= lap <= 5 for phase, lap, *_ in pit_events[c.car])
+                        }
+                        if not legal_winners:
+                            error = "desktop chequered without a legal eight-lap finisher"
+                            break
                     leader_finish = tick
                     at_flag = {c.car: c.laps for c in status if c.laps <= a.laps}
                 if leader_finish is not None:
@@ -200,7 +221,14 @@ def main() -> int:
             out.update(formula=True, max_gear=max_gear, vmax_kmh=max_speed * 3.6, best_lap=best_lap if math.isfinite(best_lap) else None,
                        min_crossings=min(c.laps for c in status), waiting=sorted(at_flag))
             out["ok"] &= not out["dnf"] and math.isfinite(best_lap) and (6 <= max_gear <= 8 if a.rain else max_gear == 8)
+        if a.formula or a.road:
             out["pit_events"] = pit_events
+            if a.road and a.laps == 8:
+                out["road_tyre_sets_replaced"] = len(fresh_sets)
+                out["ok"] &= len(fresh_sets) == n and order[0] in legal_winners
+                out["leader_at_legal_flag"] = sorted(legal_winners)
+                out["min_remaining_fuel_kg"] = round(min(c.fuel_kg for c in status), 3)
+                out["ok"] &= out["min_remaining_fuel_kg"] > 0 and last_flag is not None and last_flag <= 1380 * 60
             for c in status:
                 events = pit_events[c.car]
                 if a.laps == 5:
@@ -208,7 +236,7 @@ def main() -> int:
                 else:
                     out["ok"] &= (c.stops == 1 and [e[0] for e in events] == [1, 2, 3, 4, 0]
                                   and 3 <= events[1][1] <= 5 and abs(events[2][4]) < 0.5
-                                  and events[3][2] - events[2][2] >= 3 * 60)
+                                  and events[3][2] - events[2][2] >= (3 if a.formula else 9.5) * 60)
     finally:
         lib.sim_race_destroy(race)
     print(json.dumps(out))

@@ -1,5 +1,7 @@
 #include "RaceImpactFx.h"
 
+#include "CourseLook.h"
+#include "RaceSpectator.h"
 #include "RaceRoster.h"
 #include "SimCoords.h"
 #include "SimRecording.h"
@@ -8,6 +10,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
+#include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "HAL/FileManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -30,7 +33,8 @@ namespace
 	constexpr double RearShare = 0.7;                 // rear brakes do less of the work
 
 	// ---- Sparks and debris ------------------------------------------------------------------
-	constexpr int32 SparkWindow = 24;              // frames: the longest spark life
+	constexpr int32 SparkWindow = 24;              // frames: the longest spark life of the former lines
+	constexpr int32 LongSparkWindow = 42;
 	constexpr int32 DebrisWindow = SimFrameHz * 3; // frames: the longest debris life
 	constexpr double KerbSpeed = 35.0;             // m/s
 	constexpr int32 KerbLoad = 54;                 // of 63 (about 4.5 kN on the tyre)
@@ -43,7 +47,20 @@ namespace
 
 	const TCHAR* const Corners[4] = {TEXT("fl"), TEXT("fr"), TEXT("rl"), TEXT("rr")};
 
-	double Heat(const FSimRecording& Rec, int64 Frame, int32 Car)
+	// How each class warms: steel GT3 discs glow at the end of a big stop; carbon Formula discs flare at once and
+	// fade as fast; the discs of a road car only after the longest stops. In a recorded race the hottest front
+	// disc reaches 46 (GT3), 34 (Formula) and 41 (road), and 97% of the warm moments stay under 40, 30 and 30.
+	struct FBrakeClass { double Cool, From, Span, RearShare; float Hot, Gain; };
+	const FBrakeClass& BrakesOf(ECourseCar Class)
+	{
+		static const FBrakeClass B[3] = {
+			{2.2, 20.0, 27.0, 0.62, 1.0f, 5.5f},
+			{1.1, 12.0, 20.0, 0.72, 1.35f, 8.0f},
+			{2.8, 29.0, 16.0, 0.50, 0.8f, 5.0f}};
+		return B[int32(Class)];
+	}
+
+	double Heat(const FSimRecording& Rec, int64 Frame, int32 Car, double Cool = CoolSeconds)
 	{
 		double H = 0.0;
 		const int64 Last = Frame - Frame % HeatStep;
@@ -55,14 +72,14 @@ namespace
 			const double Speed = FMath::Abs(K.Status[Car].speed_mps);
 			if (!FMath::IsFinite(Brake) || !FMath::IsFinite(Speed) || Brake <= 0.0) { continue; }
 			const double Age = double(Frame - F) / SimFrameHz;
-			H += FMath::Min(Brake, 1.0) * Speed * FMath::Exp(-Age / CoolSeconds) * HeatStep / SimFrameHz;
+			H += FMath::Min(Brake, 1.0) * Speed * FMath::Exp(-Age / Cool) * HeatStep / SimFrameHz;
 		}
 		return H;
 	}
 
-	float GlowOf(double H)
+	float GlowOf(double H, double From = GlowFrom, double Span = GlowSpan)
 	{
-		return float(FMath::SmoothStep(0.0, 1.0, FMath::Clamp((H - GlowFrom) / GlowSpan, 0.0, 1.0)));
+		return float(FMath::SmoothStep(0.0, 1.0, FMath::Clamp((H - From) / Span, 0.0, 1.0)));
 	}
 
 	bool Racing(const SimCarStatus& S)
@@ -118,16 +135,62 @@ namespace
 		return P;
 	}
 
+	// Sparks by class: a Formula car drags its titanium skids, a GT3 car sometimes its floor, a road car only in a crash.
+	struct FSparkClass
+	{
+		int32 Kerb, Floor, Crash;  // sparks per recorded frame; a crash is one burst
+		double LifeFrom, LifeTo;   // s
+		double KeepFrom, KeepTo;   // share of the car's speed
+		double WidthCm;
+		FLinearColor Hot, Cool;
+		float Gain;                // times white
+	};
+	const FSparkClass& SparksOf(ECourseCar Class)
+	{
+		static const FSparkClass S[3] = {
+			{3, 4, 34, .20, .50, .50, .85, 1.1, {1.f, .72f, .34f}, {1.f, .30f, .05f}, 9.f},
+			{7, 9, 44, .25, .70, .45, .88, 1.3, {1.f, .90f, .70f}, {1.f, .45f, .10f}, 16.f},
+			{0, 0, 24, .18, .42, .50, .85, 1.0, {1.f, .66f, .28f}, {1.f, .28f, .05f}, 8.f}};
+		return S[int32(Class)];
+	}
+
+	// The skid plate under a Formula car reaching the road: the springs as far down as the dips push them.
+	constexpr double SkidSpeed = 60.0;      // m/s
+	constexpr double SkidTravelCm = 3.1;    // from the static height; 1.5 % of the fast driving gets there
+	double SquatCm(const FSimFrame& K, int32 C)
+	{
+		double Hubs = 0.0;
+		for (int32 W = 0; W < 4; ++W) { Hubs += SimCoords::ToUeLocation(K.Wheel[C * 4 + W].position).Z * 0.25; }
+		return Hubs - SimCoords::ToUeLocation(K.Body[C].position).Z;
+	}
+	bool Skidding(const FSimRecording& Rec, int64 E, int32 C)
+	{
+		const FSimFrame& K = Rec.Get(E);
+		if (!K.bWheelAudio || K.Status[C].run_state != SIM_RUN_RUNNING || K.Status[C].speed_mps < SkidSpeed) { return false; }
+		return SquatCm(K, C) - SquatCm(Rec.Get(0), C) > SkidTravelCm;
+	}
+
 	struct FDraw
 	{
 		TArray<FBatchedLine> Lines;
-		bool Full() const { return Lines.Num() >= MaxLines; }
+		FCourseStreaks Streaks;
+		const FSparkClass* Bright = nullptr; // null: the former lines
+		FVector Eye = FVector::ZeroVector;
+		bool Full() const { return Lines.Num() + Streaks.Num() >= MaxLines; }
 		void Spark(const FVector& P0, const FVector& V, double T, double Life, double GroundZ)
 		{
 			if (T < 0.0 || T > Life || Full()) { return; }
 			const FVector Head = Ballistic(P0, V, T, GroundZ);
 			const FVector Tail = Ballistic(P0, V, FMath::Max(0.0, T - 0.022), GroundZ);
 			const float A = float(1.0 - T / Life);
+			if (Bright)
+			{
+				// The shutter draws the way of 1/60 s; a wide lens far away still gets a pixel or so.
+				const FVector From = Ballistic(P0, V, FMath::Max(0.0, T - 1.0 / 60.0), GroundZ);
+				const double Width = FMath::Max(Bright->WidthCm, FVector::Dist(Head, Eye) * 0.00016);
+				Streaks.Add(Eye, From, Head, Width, FMath::Lerp(Bright->Cool, Bright->Hot, A * A), Bright->Gain * (0.15f + 0.85f * A));
+				return;
+			}
 			const FLinearColor Color(1.f, 0.42f + 0.48f * A, 0.10f + 0.55f * A * A, 1.f);
 			Lines.Emplace(Tail, Head, Color, -1.f, 1.1f, SDPG_World);
 		}
@@ -136,6 +199,16 @@ namespace
 	void EmitSparks(FDraw& Out, const FVector& Origin, const FVector& CarV, const FVector& Fwd, const FVector& Right,
 		double GroundZ, int32 Count, double Spread, double T, FRandomStream R)
 	{
+		if (const FSparkClass* S = Out.Bright)
+		{
+			for (int32 I = 0; I < Count; ++I)
+			{
+				const FVector V = CarV * R.FRandRange(float(S->KeepFrom), float(S->KeepTo)) + Right * R.FRandRange(-1.f, 1.f) * Spread
+					+ Fwd * R.FRandRange(-0.4f, 0.4f) * Spread + FVector(0, 0, FMath::Square(R.FRandRange(0.2f, 1.f)) * 1.5 * FMath::Min(Spread, 260.0));
+				Out.Spark(Origin + Right * R.FRandRange(-22.f, 22.f), V, T, R.FRandRange(float(S->LifeFrom), float(S->LifeTo)), GroundZ);
+			}
+			return;
+		}
 		for (int32 I = 0; I < Count; ++I)
 		{
 			const FVector V = CarV * R.FRandRange(0.45f, 0.72f) + Right * R.FRandRange(-1.f, 1.f) * Spread
@@ -153,7 +226,61 @@ float FRaceImpactFx::DiscGlow(const FSimRecording& Rec, int64 Frame, int32 Car, 
 	return GlowOf(bFront ? H : H * RearShare);
 }
 
-void FRaceImpactFx::Bind(AActor* Owner, const TArray<TArray<TWeakObjectPtr<AActor>>>& CarActors)
+UProceduralMeshComponent* FRaceImpactFx::MakeRing(USceneComponent* On, const FVector& Centre, int32 Axle, TConstArrayView<double> Faces,
+	double Inner, double Outer, UMaterialInterface* Look, FDisc& Disc, double Caliper, double Half)
+{
+	const int32 U = (Axle + 1) % 3, V = (Axle + 2) % 3;
+	constexpr int32 Segments = 40;
+	TArray<FVector> P, N;
+	TArray<FVector2D> UV;
+	TArray<int32> Tri;
+	for (const double Face : Faces)
+	{
+		FVector Normal = FVector::ZeroVector;
+		Normal[Axle] = Face < 0.0 ? -1.0 : 1.0;
+		const int32 Base = P.Num();
+		for (int32 S = 0; S <= Segments; ++S)
+		{
+			const double Ang = 2.0 * UE_DOUBLE_PI * S / Segments;
+			for (int32 K = 0; K < 2; ++K)
+			{
+				FVector Q = Centre;
+				Q[Axle] += Face;
+				Q[U] += (K ? Outer : Inner) * FMath::Cos(Ang);
+				Q[V] += (K ? Outer : Inner) * FMath::Sin(Ang);
+				P.Add(Q);
+				N.Add(Normal);
+				UV.Add(FVector2D(K, double(S) / Segments));
+			}
+		}
+		for (int32 S = 0; S < Segments; ++S)
+		{
+			const int32 I = Base + S * 2;
+			Tri.Append({I, I + 1, I + 3, I, I + 3, I + 2});
+		}
+	}
+	AActor* Actor = On->GetOwner();
+	auto* Ring = NewObject<UProceduralMeshComponent>(Actor);
+	Actor->AddInstanceComponent(Ring);
+	Ring->SetupAttachment(On);
+	Ring->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Ring->SetCastShadow(false);
+	Ring->SetVisibleInRayTracing(false);
+	Ring->SetVisibility(false);
+	Ring->RegisterComponent();
+	Ring->CreateMeshSection_LinearColor(0, P, Tri, N, UV, {}, {}, false);
+	auto* Material = UMaterialInstanceDynamic::Create(Look, Ring);
+	Material->SetScalarParameterValue(TEXT("Hot"), BrakesOf(Class).Hot);
+	Material->SetScalarParameterValue(TEXT("Gain"), BrakesOf(Class).Gain);
+	Material->SetScalarParameterValue(TEXT("Caliper"), Caliper);
+	Material->SetScalarParameterValue(TEXT("Half"), Half);
+	Ring->SetMaterial(0, Material);
+	Disc.Ring = Ring;
+	Disc.Material = Material;
+	return Ring;
+}
+
+void FRaceImpactFx::Bind(AActor* Owner, const TArray<TArray<TWeakObjectPtr<AActor>>>& CarActors, TConstArrayView<FWheelDisc> WheelDiscs)
 {
 	if (!Owner || FParse::Param(FCommandLine::Get(), TEXT("SimAppNoImpactFx"))) { return; }
 	bGlow = !FParse::Param(FCommandLine::Get(), TEXT("SimAppNoBrakeGlow"));
@@ -161,7 +288,20 @@ void FRaceImpactFx::Bind(AActor* Owner, const TArray<TArray<TWeakObjectPtr<AActo
 
 	UMaterialInterface* Lamp = bGlow ? LoadObject<UMaterialInterface>(nullptr,
 		TEXT("/Game/Spike/CarEffects/M_GT3TailLens.M_GT3TailLens"), nullptr, LOAD_NoWarn) : nullptr;
-	for (int32 C = 0; Lamp && C < CarActors.Num(); ++C)
+	UMaterialInterface* Radial = bGlow && CourseLook::ClassBrakeGlow() ? LoadObject<UMaterialInterface>(nullptr,
+		TEXT("/Game/Spike/Materials/M_CourseBrakeGlow.M_CourseBrakeGlow"), nullptr, LOAD_NoWarn) : nullptr;
+	bRadial = Radial != nullptr;
+	for (const FWheelDisc& D : WheelDiscs)
+	{
+		if (!Radial || !D.Wheel || D.Car < 0 || D.Car >= SimMaxCars) { continue; }
+		FDisc& Disc = Discs.AddDefaulted_GetRef();
+		Disc.Car = D.Car;
+		Disc.bFront = D.bFront;
+		const double Faces[] = {D.Face};
+		MakeRing(D.Wheel, FVector::ZeroVector, 1, Faces, D.Inner, D.Outer, Radial, Disc, D.Caliper, D.Half);
+	}
+	// UpdateGlow keeps one heat per car in a SimMaxCars array indexed by Disc.Car.
+	for (int32 C = 0; Lamp && C < CarActors.Num() && C < SimMaxCars; ++C)
 	{
 		for (const TWeakObjectPtr<AActor>& Weak : CarActors[C])
 		{
@@ -184,6 +324,15 @@ void FRaceImpactFx::Bind(AActor* Owner, const TArray<TArray<TWeakObjectPtr<AActo
 			const int32 U = (Axle + 1) % 3, V = (Axle + 2) % 3;
 			const double Radius = FMath::Min(Ext[U], Ext[V]);
 			if (Radius < 5.0) { continue; }
+			if (Radial)
+			{
+				FDisc& Disc = Discs.AddDefaulted_GetRef();
+				Disc.Car = C;
+				Disc.bFront = Corner < 2;
+				const double Faces[] = {-(Ext[Axle] + 0.25), Ext[Axle] + 0.25};
+				MakeRing(Comp, Centre, Axle, Faces, 0.58 * Radius, 0.97 * Radius, Radial, Disc, UE_DOUBLE_HALF_PI, 0.47); // build_vehicle.py: 12 o'clock
+				continue;
+			}
 			TArray<FVector> P, N;
 			TArray<int32> Tri;
 			constexpr int32 Segments = 28;
@@ -231,24 +380,35 @@ void FRaceImpactFx::Bind(AActor* Owner, const TArray<TArray<TWeakObjectPtr<AActo
 		}
 	}
 
+	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP course_vfx brake_glow=%d discs=%d"), bRadial ? 2 : 1, Discs.Num());
 	if (bSparks)
 	{
-		auto* Batch = NewObject<ULineBatchComponent>(Owner, TEXT("ImpactSparks"));
-		Owner->AddInstanceComponent(Batch);
+		// Not on Owner: a game mode is a hidden actor, and nothing attached to it is ever drawn.
+		AActor* Shown = Owner->GetWorld()->SpawnActor<AActor>();
+		auto* Root = NewObject<USceneComponent>(Shown);
+		Shown->AddInstanceComponent(Root);
+		Shown->SetRootComponent(Root);
+		Root->RegisterComponent();
+		auto* Batch = NewObject<ULineBatchComponent>(Shown, TEXT("ImpactSparks"));
+		Shown->AddInstanceComponent(Batch);
 		Batch->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Batch->SetCastShadow(false);
 		Batch->bCalculateAccurateBounds = true;
 		Batch->RegisterComponent();
 		Lines = Batch;
+		if (CourseLook::Sparks()) { Streaks = FCourseStreaks::Make(Shown, TEXT("BrightSparks")); }
+		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP course_vfx sparks=%d"), Streaks.IsValid() ? 2 : 1);
 	}
 	bBound = !Discs.IsEmpty() || Lines.IsValid();
 }
 
 void FRaceImpactFx::Update(const FSimRecording& Rec, int64 Frame, const FVector& Eye)
 {
-	if (!bBound || Frame < 0 || Frame >= Rec.NumPublished() || Frame == LastFrame) { return; }
+	if (!bBound || Frame < 0 || Frame >= Rec.NumPublished() || (Frame == LastFrame && Eye.Equals(LastEye, 0.2))) { return; }
+	// A paused picture still needs its sparks when the camera arrives or moves.
+	if (Frame != LastFrame) { UpdateGlow(Rec, Frame); }
 	LastFrame = Frame;
-	UpdateGlow(Rec, Frame);
+	LastEye = Eye;
 	DrawParticles(Rec, Frame, Eye);
 }
 
@@ -258,10 +418,12 @@ void FRaceImpactFx::UpdateGlow(const FSimRecording& Rec, int64 Frame)
 	double CarHeat[SimMaxCars];
 	for (double& H : CarHeat) { H = -1.0; }
 	int32 Lit = 0;
+	const FBrakeClass& Brakes = BrakesOf(Class);
 	for (FDisc& Disc : Discs)
 	{
-		if (CarHeat[Disc.Car] < 0.0) { CarHeat[Disc.Car] = Heat(Rec, Frame, Disc.Car); }
-		const float G = GlowOf(Disc.bFront ? CarHeat[Disc.Car] : CarHeat[Disc.Car] * RearShare);
+		if (CarHeat[Disc.Car] < 0.0) { CarHeat[Disc.Car] = Heat(Rec, Frame, Disc.Car, bRadial ? Brakes.Cool : CoolSeconds); }
+		const double H = CarHeat[Disc.Car] * (Disc.bFront ? 1.0 : bRadial ? Brakes.RearShare : RearShare);
+		const float G = bRadial ? GlowOf(H, Brakes.From, Brakes.Span) : GlowOf(H);
 		UProceduralMeshComponent* Ring = Disc.Ring.Get();
 		UMaterialInstanceDynamic* Material = Disc.Material.Get();
 		if (!Ring || !Material) { continue; }
@@ -269,7 +431,12 @@ void FRaceImpactFx::UpdateGlow(const FSimRecording& Rec, int64 Frame)
 		Lit += bShow;
 		if (Ring->IsVisible() != bShow) { Ring->SetVisibility(bShow); }
 		if (!bShow || FMath::Abs(G - Disc.Shown) < 0.01f) { continue; }
+		if (Disc.bFront && G >= 0.6f && Disc.Shown < 0.6f)
+		{
+			UE_LOG(LogTemp, Verbose, TEXT("SIMAPP course_glow car=%d t=%.2f heat=%.0f"), Disc.Car + 1, double(Frame) / SimFrameHz, H);
+		}
 		Disc.Shown = G;
+		if (bRadial) { Material->SetScalarParameterValue(TEXT("Glow"), G); continue; }
 		// Dull cherry red when warm, orange when very hot.
 		const FLinearColor Cool(0.55f, 0.035f, 0.0f), Hot(1.0f, 0.36f, 0.04f);
 		Material->SetVectorParameterValue(TEXT("LampColor"), FLinearColor::LerpUsingHSV(Cool, Hot, G * G));
@@ -284,6 +451,9 @@ void FRaceImpactFx::DrawParticles(const FSimRecording& Rec, int64 Frame, const F
 	ULineBatchComponent* Batch = Lines.Get();
 	if (!Batch) { return; }
 	FDraw Out;
+	Out.Eye = Eye;
+	Out.Bright = Streaks.IsValid() ? &SparksOf(Class) : nullptr;
+	const int32 SparkFor = Out.Bright ? LongSparkWindow : SparkWindow;
 	const FSimFrame& Now = Rec.Get(Frame);
 	for (int32 C = 0; C < int32(Now.CarCount) && C < SimMaxCars && !Out.Full(); ++C)
 	{
@@ -294,14 +464,15 @@ void FRaceImpactFx::DrawParticles(const FSimRecording& Rec, int64 Frame, const F
 		for (int64 E = FMath::Max<int64>(1, Frame - DebrisWindow); E <= Frame && !Out.Full(); ++E)
 		{
 			const double T = double(Frame - E) / SimFrameHz;
-			const bool bSparkAge = Frame - E <= SparkWindow;
+			const bool bSparkAge = Frame - E <= SparkFor;
 			const bool bContact = Contact(Rec, E, C);
 			int32 Kerb = INDEX_NONE;
 			bool bBottom = false;
 			if (bSparkAge)
 			{
 				Kerb = KerbStrike(Rec.Get(E), C);
-				bBottom = Kerb == INDEX_NONE && Bottoming(Rec, E, C);
+				bBottom = Kerb == INDEX_NONE && (Out.Bright && Class == ECourseCar::Formula ? Skidding(Rec, E, C) : Bottoming(Rec, E, C));
+				if (Out.Bright && Out.Bright->Kerb == 0) { Kerb = INDEX_NONE; bBottom = false; }
 			}
 			if (!bContact && Kerb == INDEX_NONE && !bBottom) { continue; }
 
@@ -327,7 +498,7 @@ void FRaceImpactFx::DrawParticles(const FSimRecording& Rec, int64 Frame, const F
 				// Under the floor beside the wheel that struck the kerb.
 				FVector At = FMath::Lerp(HubAt(K, C, Kerb), HubMid, 0.35);
 				At.Z = GroundZ + 2.0;
-				EmitSparks(Out, At, CarV, Fwd, Right, GroundZ, 3, 200.0, T, Seed(C, E, 1));
+				EmitSparks(Out, At, CarV, Fwd, Right, GroundZ, Out.Bright ? Out.Bright->Kerb : 3, 200.0, T, Seed(C, E, 1));
 			}
 			if (bBottom)
 			{
@@ -335,7 +506,7 @@ void FRaceImpactFx::DrawParticles(const FSimRecording& Rec, int64 Frame, const F
 				// The plank under the middle of the car, a little to the rear.
 				FVector At = FMath::Lerp(HubMid, RearMid, 0.4);
 				At.Z = GroundZ + 2.0;
-				EmitSparks(Out, At, CarV, Fwd, Right, GroundZ, 4, 240.0, T, Seed(C, E, 2));
+				EmitSparks(Out, At, CarV, Fwd, Right, GroundZ, Out.Bright ? Out.Bright->Floor : 4, 240.0, T, Seed(C, E, 2));
 			}
 			if (bContact)
 			{
@@ -348,12 +519,13 @@ void FRaceImpactFx::DrawParticles(const FSimRecording& Rec, int64 Frame, const F
 				Out2D = Out2D.GetSafeNormal(UE_SMALL_NUMBER, Right);
 				if (bSparkAge)
 				{
-					EmitSparks(Out, Hit, CarV, Out2D, Right, GroundZ, 8 + int32(14 * Strength), 300.0 + 500.0 * Strength, T, Seed(C, E, 3));
+					// Struck metal keeps up with the car it left, or the burst streams back over its own windscreen.
+					EmitSparks(Out, Hit, Out.Bright ? CarV * 1.22 : CarV, Out2D, Right, GroundZ, Out.Bright ? int32(Out.Bright->Crash * (0.5 + Strength)) : 8 + int32(14 * Strength), 300.0 + 500.0 * Strength, T, Seed(C, E, 3));
 				}
 				// Dark carbon pieces, every third one in the car's paint.
 				FRandomStream R = Seed(C, E, 4);
 				const FColor Paint = RaceRoster::LiveryOf(C).Body;
-				const int32 Pieces = 3 + int32(7 * Strength);
+				const int32 Pieces = Out.Bright ? 6 + int32(14 * Strength) : 3 + int32(7 * Strength);
 				for (int32 I = 0; I < Pieces && !Out.Full(); ++I)
 				{
 					const FVector V = CarV * R.FRandRange(0.3f, 0.6f) + Out2D * R.FRandRange(150.f, 500.f)
@@ -392,8 +564,9 @@ void FRaceImpactFx::DrawParticles(const FSimRecording& Rec, int64 Frame, const F
 	}
 	Batch->Flush();
 	if (!Out.Lines.IsEmpty()) { Batch->DrawLines(MakeArrayView(Out.Lines.GetData(), Out.Lines.Num())); }
-	SparkFrames += !Out.Lines.IsEmpty();
-	LinePeak = FMath::Max(LinePeak, Out.Lines.Num());
+	Out.Streaks.Show(Streaks.Get(), 0);
+	SparkFrames += !Out.Lines.IsEmpty() || Out.Streaks.Num() > 0;
+	LinePeak = FMath::Max(LinePeak, Out.Lines.Num() + Out.Streaks.Num());
 }
 
 FString FRaceImpactFx::Census(const FSimRecording& Rec)

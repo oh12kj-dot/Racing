@@ -24,15 +24,25 @@ struct FMarbleLog
     int32 Num() const { return Frames.Num(); }
 };
 
+// How a class of car marks the road.
+struct FTyreMarkStyle
+{
+    float FrontM=.30f, RearM=.31f; // tread width
+    bool bMarbles=true;            // slicks shed marbles, road tyres hardly do
+};
+
 // Grime and genuine tyre-deposited road marks. Visual history is driven
 // exclusively by published recording indices, never by wall-clock delta.
 class FRaceSurfaceEffects
 {
 public:
-    void Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>>& Actors,const FTrackGeometry* InTrack);
+    void Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>>& Actors,const FTrackGeometry* InTrack,
+        const FTyreMarkStyle& InStyle=FTyreMarkStyle());
     // Material coverage for a recorded grime byte: 0 nose, 1 brake dust, 2 soil, 3 scuff.
     static float CoverageParam(uint8 Amount,int32 Layer);
     static bool DecalInRange(double DistanceSquaredCm) { return DistanceSquaredCm<30000.*30000.; }
+    // Length (m) of the streak one recorded mark stands for: the way to the next sample, a tenth of a second on.
+    static double StreakLength(uint8 SpeedMps) { return FMath::Clamp(SpeedMps*.1*1.45,1.4,8.); }
     // Whether a car's tyres shed a marble at this sample, and where across the road it lands.
     static bool PlaceMarble(const SimCarStatus& Status,const FTrackStation& Station,uint32 Hash,double& OutT);
     void Apply(const FSimRecording& Recording,int64 Frame);
@@ -58,6 +68,8 @@ private:
     int64 LastFrame=INDEX_NONE;
     TArray<int64> MarkFrames[2];
     int32 Seeks=0;
+    FTyreMarkStyle Style;
+    bool bSoftStreaks=false;
     const FTrackGeometry* Track=nullptr;
     FMarbleLog Marbles;
 };

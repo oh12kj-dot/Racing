@@ -2,12 +2,12 @@
 //!
 //! 決定性（PROJECT.md §7）と、制御出力のレート制限（TESTING.md T-AI-02 の前提）を検証する。
 
-use sim_math::DetMath;
 use approx::assert_relative_eq;
 use sim_math::util::{
     approach_exponential, clamp, inverse_lerp, lerp, move_towards, remap, saturate,
     signed_angle_delta, smootherstep, smoothstep, wrap_angle,
 };
+use sim_math::DetMath;
 use sim_math::Rng;
 use std::f64::consts::PI;
 
@@ -205,7 +205,10 @@ fn rng_state_hash_does_not_consume() {
     assert_eq!(r2.next_u64(), v);
 }
 
+// Wall-clock budget (audit A1-1-04): kept out of the default run, where parallel load and slow
+// machines make it flaky. Run with `cargo test --release -- --ignored`.
 #[test]
+#[ignore = "wall-clock budget; run alone with --ignored"]
 fn rng_next_f64_speed() {
     let mut r = Rng::from_seed(1);
     const N: usize = 2_000_000;

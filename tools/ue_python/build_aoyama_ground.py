@@ -27,8 +27,15 @@ for i in range(3):
 mown=lib.create_material_expression(mat,u.MaterialExpressionScalarParameter,-520,850)
 mown.set_editor_property("parameter_name","MownEnabled")
 mown.set_editor_property("default_value",0.)
+# Season tone of the mown areas; white keeps the former green.
+season=lib.create_material_expression(mat,u.MaterialExpressionVectorParameter,-520,950)
+season.set_editor_property("parameter_name","SeasonTone")
+season.set_editor_property("default_value",u.LinearColor(1,1,1,1))
+wet=lib.create_material_expression(mat,u.MaterialExpressionScalarParameter,-520,1050)
+wet.set_editor_property("parameter_name","Wet")
+wet.set_editor_property("default_value",0.)
 instruct=[]
-for field in ("Tint","UVm","Grain","Grass","Area1","Area2","Area3","MownEnabled"):
+for field in ("Tint","UVm","Grain","Grass","Area1","Area2","Area3","MownEnabled","SeasonTone","Wet"):
     obj=u.CustomInput()
     obj.set_editor_property("input_name",field)
     instruct.append(obj)
@@ -41,16 +48,16 @@ for name,typ in (("MicroNormal",u.CustomMaterialOutputType.CMOT_FLOAT3),("Surfac
     outputs.append(output)
 shade.set_editor_property("additional_outputs",outputs)
 shade.set_editor_property("code",'''
-// The broad relief and soil colour survive oblique TV views; individual
-// tufts fade with their mip levels. No procedural noise evaluated per hash.
+// Broad vegetation variation survives oblique TV views; individual
+// tufts fade with their mip levels.
 float2 across=float2(.892*UVm.x-.452*UVm.y,.452*UVm.x+.892*UVm.y);
 float3 meadow=Texture2DSample(Grain,GrainSampler,UVm/151.).rgb;
 float3 clumps=Texture2DSample(Grain,GrainSampler,across/24.).rgb;
 float3 thatch=Texture2DSample(Grain,GrainSampler,UVm/3.9).rgb;
 float3 blades=Texture2DSample(Grass,GrassSampler,UVm/4.6).rgb;
-float value=.91+(meadow.r-.47)*1.21+(clumps.r-.47)*.82+(thatch.r-.47)*.69;
-float soil=smoothstep(.51,.65,meadow.r+(clumps.r-.47)*.69+(thatch.r-.47)*.23);
-float3 field=lerp(Tint.rgb*float3(.89,1.,.97),Tint.rgb*float3(1.39,1.03,.78),soil);
+float value=.94+(meadow.r-.47)*.50+(clumps.r-.47)*.57+(thatch.r-.47)*.69;
+float soil=smoothstep(.53,.72,clumps.r+(meadow.r-.47)*.35+(thatch.r-.47)*.23);
+float3 field=lerp(Tint.rgb*float3(.87,1.05,.94),Tint.rgb*float3(1.10,1.02,.89),soil);
 // Three site-local maintenance areas, in metres. Their axes are supplied by
 // the same track frames as the facilities, so the pattern is reproducible.
 float2 p1=UVm-Area1.xy, p2=UVm-Area2.xy, p3=UVm-Area3.xy;
@@ -68,13 +75,14 @@ float phase1=q1.x*.52, phase2=q2.x*.52, phase3=q3.x*.52;
 float mowing=.36*MownEnabled*(m1*sin(phase1)*(1.-smoothstep(.25,1.1,fwidth(phase1)))
     +m2*sin(phase2)*(1.-smoothstep(.25,1.1,fwidth(phase2)))
     +m3*sin(phase3)*(1.-smoothstep(.25,1.1,fwidth(phase3))));
-field=lerp(field,lerp(field,float3(.068,.094,.031),.75)*float3(1.09,1.17,1.01),mask);
+field=lerp(field,lerp(field,float3(.068,.094,.031)*SeasonTone.rgb,.75)*float3(1.09,1.17,1.01),mask);
 field*=1.+mask*.08+mowing;
 value=lerp(value,1.,mask*.7);
 field*=1.+(blades.r-.5)*.25;
 MicroNormal=normalize(float3((blades.gb-.5)*.24,1.));
-SurfaceRoughness=saturate(.95+(blades.r-.5)*.055);
-return field*max(value,.30);
+SurfaceRoughness=saturate(lerp(.95,.66,Wet)+(blades.r-.5)*.055);
+// Soaked blades and soil are darker and a little shiny.
+return field*max(value,.30)*lerp(float3(1.,1.,1.),float3(.60,.66,.60),Wet);
 ''')
 assert lib.connect_material_expressions(color,"",shade,"Tint")
 assert lib.connect_material_expressions(grain,"",shade,"Grain")
@@ -83,6 +91,8 @@ assert lib.connect_material_expressions(coord,"",shade,"UVm")
 for i,area in enumerate(areas):
     assert lib.connect_material_expressions(area,"",shade,f"Area{i+1}")
 assert lib.connect_material_expressions(mown,"",shade,"MownEnabled")
+assert lib.connect_material_expressions(season,"",shade,"SeasonTone")
+assert lib.connect_material_expressions(wet,"",shade,"Wet")
 assert lib.connect_material_property(shade,"",u.MaterialProperty.MP_BASE_COLOR)
 assert lib.connect_material_property(shade,"MicroNormal",u.MaterialProperty.MP_NORMAL)
 assert lib.connect_material_property(shade,"SurfaceRoughness",u.MaterialProperty.MP_ROUGHNESS)

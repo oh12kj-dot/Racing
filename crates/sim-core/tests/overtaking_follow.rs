@@ -3,7 +3,8 @@
 //! follower's target speed (its own pace, the gap law, the safety bound).
 //!
 //! `cargo test --release -p sim-core --test overtaking_follow -- --ignored --nocapture`
-//! Switches of the world under test: FOLLOW_WAKE=0, FOLLOW_TOW=x, FOLLOW_FLAT=0; FOLLOW_SEEDS.
+//! Switches of the world under test: FOLLOW_TOW=x, FOLLOW_FLAT=0; FOLLOW_SEEDS, FOLLOW_FULL.
+//! (There is no FOLLOW_WAKE switch: the wake is always on here.)
 
 use sim_core::{DriverModel, RacingLine, VehicleId, World};
 use sim_math::Rng;
@@ -31,7 +32,8 @@ fn model(pace: f64, rt: f64) -> DriverModel {
 
 fn base() -> World {
     let track = load_track(
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/tracks/aoyama_ring.track.json"),
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tracks/aoyama_ring.track.json"),
     )
     .expect("Aoyama loads");
     let mut w = World::new(track);
@@ -70,7 +72,11 @@ fn pair(lead: f64, fol: f64, g0: f64, seed: u64, alone: bool) -> (Vec<Row>, f64)
     let (s0, v0) = (600.0, line.speed_profile().v_at(600.0) * 0.97);
     let t0 = line.trajectory().t_at(600.0);
     let ahead = line.speed_profile().v_at(600.0) * 0.97 * g0;
-    let starts = if alone { vec![s0] } else { vec![s0 + ahead, s0] };
+    let starts = if alone {
+        vec![s0]
+    } else {
+        vec![s0 + ahead, s0]
+    };
     for (i, &m) in cars.iter().enumerate() {
         w.spawn_with_driver_rolling(
             sim_core::variants::variant_params(0),
@@ -83,7 +89,9 @@ fn pair(lead: f64, fol: f64, g0: f64, seed: u64, alone: bool) -> (Vec<Row>, f64)
         .expect("spawn");
     }
     for i in 0..cars.len() {
-        w.driver_mut_for_tests(VehicleId(i)).unwrap().pause_attack_commits_for_tests(true);
+        w.driver_mut_for_tests(VehicleId(i))
+            .unwrap()
+            .pause_attack_commits_for_tests(true);
     }
     let len = w.track().length();
     let mut prog = starts.clone();
@@ -131,12 +139,20 @@ fn pair(lead: f64, fol: f64, g0: f64, seed: u64, alone: bool) -> (Vec<Row>, f64)
             let (vs, _) = d.safe_bound();
             let v = w.vehicles()[1].vehicle.state().forward_speed();
             // the limiter: the smallest of the three (free = own speed plan)
-            let lim = if vg < vf && vg <= vs { 1 } else if vs < vf { 2 } else { 0 };
-            let phase = d.engagement().map_or("-", |b| match format!("{:?}", b.phase).as_str() {
-                "Pressure" => "P",
-                "Assess" => "A",
-                _ => "o",
-            });
+            let lim = if vg < vf && vg <= vs {
+                1
+            } else if vs < vf {
+                2
+            } else {
+                0
+            };
+            let phase = d
+                .engagement()
+                .map_or("-", |b| match format!("{:?}", b.phase).as_str() {
+                    "Pressure" => "P",
+                    "Assess" => "A",
+                    _ => "o",
+                });
             let st = d.predictive_status();
             rows.push(Row {
                 anom: st.anomalous_now > 0,
@@ -169,16 +185,30 @@ fn follow() {
         let (_, ll) = pair(lead, lead, 0.0, 1, true);
         let (_, lf) = pair(fol, fol, 0.0, 1, true);
         let runs: Vec<Vec<Row>> = std::thread::scope(|sc| {
-            let h: Vec<_> = (0..seeds).map(|s| sc.spawn(move || pair(lead, fol, 1.0, s, false).0)).collect();
+            let h: Vec<_> = (0..seeds)
+                .map(|s| sc.spawn(move || pair(lead, fol, 1.0, s, false).0))
+                .collect();
             h.into_iter().map(|x| x.join().unwrap()).collect()
         });
-        println!("FOLLOW pace {lead} vs {fol}: solo laps {ll:.2} / {lf:.2} (advantage {:+.2} s)", ll - lf);
+        println!(
+            "FOLLOW pace {lead} vs {fol}: solo laps {ll:.2} / {lf:.2} (advantage {:+.2} s)",
+            ll - lf
+        );
         // gap at S/F-like stations over laps
         for lap in [0, 1, 2, 3, 4, 5] {
-            let mut g: Vec<f64> = runs.iter().flatten().filter(|r| r.lap == lap && (1200.0..1300.0).contains(&r.s)).map(|r| r.gap).collect();
+            let mut g: Vec<f64> = runs
+                .iter()
+                .flatten()
+                .filter(|r| r.lap == lap && (1200.0..1300.0).contains(&r.s))
+                .map(|r| r.gap)
+                .collect();
             g.sort_by(f64::total_cmp);
             if !g.is_empty() {
-                println!("  lap {lap} at s 1250: gap median {:.2} min {:.2}", g[g.len() / 2], g[0]);
+                println!(
+                    "  lap {lap} at s 1250: gap median {:.2} min {:.2}",
+                    g[g.len() / 2],
+                    g[0]
+                );
             }
         }
         let all = std::env::var("FOLLOW_FULL").is_ok();
@@ -186,9 +216,21 @@ fn follow() {
         let mut med = Vec::new();
         for bin in 0..43 {
             let a = bin as f64 * 100.0;
-            let mut v: Vec<f64> = runs.iter().flatten().filter(|r| r.lap >= 3 && r.s >= a && r.s < a + 100.0 && r.gap < 1.6).map(|r| r.gap).collect();
+            let mut v: Vec<f64> = runs
+                .iter()
+                .flatten()
+                .filter(|r| r.lap >= 3 && r.s >= a && r.s < a + 100.0 && r.gap < 1.6)
+                .map(|r| r.gap)
+                .collect();
             v.sort_by(f64::total_cmp);
-            med.push((a, if v.is_empty() { f64::NAN } else { v[v.len() / 2] }));
+            med.push((
+                a,
+                if v.is_empty() {
+                    f64::NAN
+                } else {
+                    v[v.len() / 2]
+                },
+            ));
         }
         let g = |a: f64| med.iter().find(|x| x.0 == a).map_or(f64::NAN, |x| x.1);
         let up = |a: f64, b: f64| {
@@ -204,14 +246,41 @@ fn follow() {
         println!("SUM {lead} vs {fol}: adv {:+.2} | gap at 1200 {:.2}, 3000 {:.2} | growth T2 {:.2} T3 {:.2} hairpin {:.2} | runs to lap 3: {} of {}, gaps behind {:.2}..{:.2}",
             ll - lf, g(1200.0), g(3000.0), up(1200.0, 1600.0), up(1700.0, 2100.0), up(3000.0, 3500.0),
             runs.iter().filter(|r| r.iter().any(|x| x.lap >= 3)).count(), runs.len(), 0.0, 0.0);
-        let last_on: Vec<u32> = runs.iter().filter_map(|r| r.iter().filter(|x| x.lap >= 3).map(|x| x.onsets).max()).collect();
-        let first_on: Vec<u32> = runs.iter().filter_map(|r| r.iter().filter(|x| x.lap >= 3).map(|x| x.onsets).min()).collect();
-        println!("ANOM {lead} vs {fol}: onsets per 3 laps {:?}", last_on.iter().zip(&first_on).map(|(a, b)| a - b).collect::<Vec<_>>());
+        let last_on: Vec<u32> = runs
+            .iter()
+            .filter_map(|r| r.iter().filter(|x| x.lap >= 3).map(|x| x.onsets).max())
+            .collect();
+        let first_on: Vec<u32> = runs
+            .iter()
+            .filter_map(|r| r.iter().filter(|x| x.lap >= 3).map(|x| x.onsets).min())
+            .collect();
+        println!(
+            "ANOM {lead} vs {fol}: onsets per 3 laps {:?}",
+            last_on
+                .iter()
+                .zip(&first_on)
+                .map(|(a, b)| a - b)
+                .collect::<Vec<_>>()
+        );
         for bin in 10..36 {
             let a = bin as f64 * 100.0;
-            let v: Vec<&Row> = runs.iter().flatten().filter(|r| r.lap >= 3 && r.s >= a && r.s < a + 100.0 && r.gap < 1.0).collect();
-            if v.is_empty() || !all { continue; }
-            let m = |f: fn(&Row) -> f64| { let mut x: Vec<f64> = v.iter().map(|r| f(r)).filter(|x| x.is_finite()).collect(); x.sort_by(f64::total_cmp); if x.is_empty() { f64::NAN } else { x[x.len() / 2] } };
+            let v: Vec<&Row> = runs
+                .iter()
+                .flatten()
+                .filter(|r| r.lap >= 3 && r.s >= a && r.s < a + 100.0 && r.gap < 1.0)
+                .collect();
+            if v.is_empty() || !all {
+                continue;
+            }
+            let m = |f: fn(&Row) -> f64| {
+                let mut x: Vec<f64> = v.iter().map(|r| f(r)).filter(|x| x.is_finite()).collect();
+                x.sort_by(f64::total_cmp);
+                if x.is_empty() {
+                    f64::NAN
+                } else {
+                    x[x.len() / 2]
+                }
+            };
             println!("  s {a:4.0} gap {:.2} ds {:5.1} v {:5.1} own {:5.1} law {:5.1} safe {:5.1} anomalous {:.2}", m(|r| r.gap), m(|r| r.ds), m(|r| r.v), m(|r| r.vf), m(|r| r.vg), m(|r| r.vs), v.iter().filter(|r| r.anom).count() as f64 / v.len() as f64);
         }
         if !all {
@@ -220,7 +289,11 @@ fn follow() {
         // the profile over the lap once settled (laps 3-5)
         for bin in 0..44 {
             let a = bin as f64 * 100.0;
-            let v: Vec<&Row> = runs.iter().flatten().filter(|r| r.lap >= 3 && r.s >= a && r.s < a + 100.0 && r.gap < 1.2).collect();
+            let v: Vec<&Row> = runs
+                .iter()
+                .flatten()
+                .filter(|r| r.lap >= 3 && r.s >= a && r.s < a + 100.0 && r.gap < 1.2)
+                .collect();
             if v.is_empty() {
                 continue;
             }

@@ -48,11 +48,11 @@
 //! with an ego far away and no blocker.
 #![allow(dead_code)]
 
-use sim_math::DetMath;
 use sim_core::{
     ConsumablesConfig, ControlInput, DriverModel, RacingLine, VehicleEntry, VehicleId, World,
 };
 use sim_driver::projected_half_extents;
+use sim_math::DetMath;
 use sim_math::{wrap_angle, Rng, Vec2, Vec3};
 use sim_track::{load_track, SurfaceKind, TrackCoord};
 use sim_vehicle::WheelIndex;
@@ -554,20 +554,6 @@ fn add_traffic(w: &mut World, s_front: f64, n: usize, spacing: f64) {
 // Scenarios
 // ---------------------------------------------------------------------------------------
 
-/// The (wear, temp) at wear 0.7 whose grip factor is closest to `target`.
-fn state_for_g(target: f64) -> (f64, f64) {
-    let c = ConsumablesConfig::race_default().compound.unwrap();
-    let mut best = (0.7, 90.0, f64::INFINITY);
-    for temp in 30..=95 {
-        let t = f64::from(temp);
-        let e = (c.grip_factor(t, 0.7) - target).abs();
-        if e < best.2 {
-            best = (0.7, t, e);
-        }
-    }
-    (best.0, best.1)
-}
-
 /// The (wear, temp, g) whose grip factor is closest to `target` (grid: wear 0..0.9, T 30..95 C).
 fn state_for_g_any(target: f64) -> (f64, f64, f64) {
     let c = ConsumablesConfig::race_default().compound.unwrap();
@@ -666,13 +652,9 @@ struct Outcome {
     last: Vec<(f64, f64, SurfaceKind, f64)>,
 }
 
-fn side_any(w: &World, s: f64) -> f64 {
-    let (right, left) = limits(w, s);
-    let _ = left;
-    // The run-off surface is the same on both sides of a section; use the right side.
-    let _ = right;
-    -1.0
-}
+/// The side of the run-off the scenarios use: the run-off surface is the same on both sides of
+/// a section, so always the right side (-1).
+const RUNOFF_SIDE: f64 = -1.0;
 
 /// A world with only car 0, at the D1 pose after 20 s of scripted controls (printed).
 fn d1_pose_world(cfg: ConsumablesConfig) -> World {
@@ -755,12 +737,12 @@ fn run(sc: &Scenario) -> Outcome {
     match sc.start {
         Start::D1Pose | Start::EdgePose => {}
         Start::RestB { s, outside } | Start::Rest { s, outside } => {
-            let side = side_any(&w, s);
+            let side = RUNOFF_SIDE;
             let t = t_outside(&w, s, side, outside);
             spawn_rolling(&mut w, s, t, 0.0);
         }
         Start::Rolling { s, outside, speed } => {
-            let side = side_any(&w, s);
+            let side = RUNOFF_SIDE;
             let t = t_outside(&w, s, side, outside);
             spawn_rolling(&mut w, s, t, speed);
         }
@@ -1108,7 +1090,10 @@ fn f_beach() {
         .map(|(k, _)| k)
         .collect();
     println!("F-BEACH baseline: traffic cars off the track at the end: {stranded:?}");
-    v.check("baseline: every traffic car ends on the track (Amendment 6)", stranded.is_empty());
+    v.check(
+        "baseline: every traffic car ends on the track (Amendment 6)",
+        stranded.is_empty(),
+    );
     v.finish();
 }
 
@@ -1237,7 +1222,7 @@ fn f_grass() {
 #[ignore = "F-OFF (docs/rejoin-fix.md 10.4)"]
 fn f_off() {
     let mut w = world(Some(config(WORN_WEAR, WORN_TEMP_C)));
-    let side = side_any(&w, OFF_S);
+    let side = RUNOFF_SIDE;
     let hw = 0.5 * sim_core::variants::variant_params(0).dimensions.width;
     // Centre `OFF_CENTRE_BEYOND_M` beyond the limit; the whole body is outside.
     let t = t_outside(&w, OFF_S, side, OFF_CENTRE_BEYOND_M);
@@ -1391,7 +1376,7 @@ fn probe_f_off_trace() {
         config(WORN_WEAR, WORN_TEMP_C)
     };
     let mut w = world(Some(cfg));
-    let side = side_any(&w, OFF_S);
+    let side = RUNOFF_SIDE;
     let t = t_outside(&w, OFF_S, side, OFF_CENTRE_BEYOND_M);
     spawn_rolling(&mut w, OFF_S, t, OFF_SPEED_MPS);
     println!("side {side:+.0}; t_start {t:.3}");
@@ -1527,8 +1512,10 @@ fn f_edge() {
         && v0.abs() < EDGE_V_MAX_MPS
         && moved < EDGE_MOVED_MAX_M)
     {
+        // No verdict and no stop-rule count (12.5); fail as INVALID so that libtest does not
+        // report the run as passed (like `phase5_p5b_fixtures.rs`'s `invalid`).
         println!("F-EDGE SET-UP FAILED: no verdict, no stop-rule count (12.5)");
-        return;
+        panic!("INVALID: F-EDGE set-up failed (no verdict, no stop-rule count, 12.5)");
     }
     let sc = Scenario {
         start: Start::EdgePose,
@@ -1607,7 +1594,7 @@ fn p7_beached_is_dnf() {
             .collect();
         w.step_sim_tick_with_overrides(&holds);
     }
-    let mut c = Classification::new(w.track().length(), 2, 1 << 20);
+    let mut c = Classification::new(w.track().length(), w.track().start_finish_s(), 2, 1 << 20);
     let timing = sim_race::RaceTiming::new(w.track(), 2);
     let cars: Vec<CarInput> = w
         .vehicles()

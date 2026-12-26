@@ -27,6 +27,9 @@ struct FTowerRow
 	bool bClose = false; // within a second of the car ahead on the same lap
 };
 
+/** One line of the series standings. */
+struct FSeriesRow { FString Pos, Name, Points, Won; };
+
 /** Everything the HUD shows. Owned by the game mode, rewritten every frame on the game thread. */
 struct FHudModel
 {
@@ -57,6 +60,10 @@ struct FHudModel
 	{
 		return !bTowerExpanded && I > TopRows && RowVisible(I) && !RowVisible(I - 1);
 	}
+
+	// The series standings, before and after a race; an empty title hides them.
+	FString SeriesTitle;
+	TArray<FSeriesRow> SeriesRows;
 
 	FString TimeText;      // "03:12.4 / 05:40.0"
 	FString StateText;     // "LIVE", "PAUSED", "WAITING", "x2"
@@ -181,6 +188,7 @@ private:
 	TSharedRef<SWidget> MakeBar();
 	TSharedRef<SWidget> MakeHelp();
 	TSharedRef<SWidget> MakeCarPanel();
+	TSharedRef<SWidget> MakeStandings();
 	TSharedRef<SWidget> MakeButton(const FString& Label, TFunction<void()> OnClick, TAttribute<FSlateColor> Color);
 
 	TSharedPtr<FHudModel> Model;

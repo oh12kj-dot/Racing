@@ -309,3 +309,6 @@ Aoyama Ring の参照表（frames.json の曲率から作成。S1 で上から�
 ### 11.5 聞いて確かめること（未実施）
 耳での確認はしていない。札をつないだ文（"on the inside," + "into Turn three."）の自然さ、リプレイの解説のタイミング（映像はスローで、
 文は実時間）、話す量が多すぎないか。
+
+
+2026-12 の commentary-variety で置き換え: §3.1 の埋め草の間隔と §3.2 の決まった順番は、`-SimAppNoTopicScore` のとき以外は点数で選ぶ仕組みに置き換えた（`docs/commentary/design-contract.md` 2節）。

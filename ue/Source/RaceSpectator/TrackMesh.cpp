@@ -1,4 +1,5 @@
 #include "TrackMesh.h"
+#include "SimAppOptions.h"
 #include "VenueRubber.h"
 
 #include "RaceSpectator.h"
@@ -8,6 +9,9 @@
 #include "DrawDebugHelpers.h"
 #include "Misc/CommandLine.h"
 #include "VenueTracksideSites.h"
+#include "VenueSponsors.h"
+#include "VenueGround.h"
+#include "CourseLook.h"
 #include "Misc/Parse.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
@@ -347,7 +351,9 @@ namespace
 	}
 }
 
-AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Error, bool bWet)
+TArray<TWeakObjectPtr<UMaterialInstanceDynamic>>& WetPavingMaterials() { static TArray<TWeakObjectPtr<UMaterialInstanceDynamic>> M; return M; }
+
+AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Error, bool bWet, bool bVenueSurfaces)
 {
 	UMaterialInterface* Master = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Spike/Materials/M_VehicleMaster.M_VehicleMaster"));
 	if (!Master)
@@ -358,12 +364,21 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
 
     UMaterialInterface* TrackFinish = FParse::Param(FCommandLine::Get(),TEXT("SimAppNoAoyamaSurface"))
         ? nullptr : LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/Aoyama/M_AoyamaSurface.M_AoyamaSurface"));
+    UMaterialInterface* GravelFinish = TrackFinish ? VenueGround::Gravel() : nullptr;
     // World-space weathered concrete/painted cladding for barriers, rails and
     // hoardings that previously used the flat master material.
     UMaterialInterface* Structure = FParse::Param(FCommandLine::Get(),TEXT("SimAppNoAoyamaStructure"))
         ? nullptr : LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/Aoyama/M_AoyamaStructure.M_AoyamaStructure"));
-    UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP aoyama_surface textured=%d texture_lookups=2 no_geometry_change=1"),
-        TrackFinish ? 1 : 0);
+    {
+        // 0 = switched off or an old cooked material without the new parameters.
+        FLinearColor Probe;
+        const UMaterialInterface* Turf=VenueGround::Turf();
+        UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP course_vfx road_finish=%d ground_tone=%d"),
+            CourseLook::RoadFinish() && TrackFinish && TrackFinish->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Finish")),Probe) ? 2 : 0,
+            CourseLook::GroundTone() && Turf && Turf->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("SeasonTone")),Probe) ? 2 : 0);
+    }
+    UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP aoyama_surface textured=%d varied_gravel=%d texture_lookups=2 no_geometry_change=1"),
+        TrackFinish ? 1 : 0, GravelFinish ? 1 : 0);
 
 	// Hide the Phase 0.5 slice: its road and rails are engine Plane / Cube static mesh actors.
 	int32 Hidden = 0;
@@ -465,7 +480,6 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
         ensure(RubberUV.Num()==Road.Verts.Num());
     }
 
-    const bool bVenueSurfaces = FParse::Param(FCommandLine::Get(), TEXT("SimAppVenueWalls"));
     const bool bMarkPit = bVenueSurfaces && Track.PitEntry.Valid() &&
         !FParse::Param(FCommandLine::Get(),TEXT("SimAppNoPitMarkings")) && Track.VenueSurfaces.ContainsByPredicate(
         [](const FVenueSurfaceStrip& Strip) { return Strip.bOverlay && Strip.bLeft; });
@@ -727,25 +741,54 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
 	const TArray<FLinearColor> NoColor;
 	const TArray<FProcMeshTangent> NoTangent;
 	int32 Section = 0;
+    // Kerb coordinates for the wear in the surface material: x runs from the road edge (0) to the outside (1),
+    // y tells how close the measured wheel path comes to that kerb.
+    TArray<FVector2D> KerbUV[2];
+    if (bAoyamaRubber && CourseLook::RoadFinish())
+    {
+        const FStrip* const Kerbs[2]={&KerbRed,&KerbWhite};
+        for (int32 K=0; K<2; ++K)
+        {
+            KerbUV[K].Reserve(Kerbs[K]->Verts.Num());
+            int32 Near=0;
+            for (const FVector& V : Kerbs[K]->Verts)
+            {
+                const auto Distance=[&](int32 I) { return FVector::DistSquared2D(V,UePos(Track.Stations[(I%N+N)%N].Pos)); };
+                // Neighbouring vertices are close together: look around the last station, over the whole lap only after a jump.
+                int32 Best=Near;
+                for (int32 D=-30; D<=30; ++D) { if (Distance(Near+D)<Distance(Best)) { Best=Near+D; } }
+                if (Distance(Best)>FMath::Square(2500.)) { for (int32 I=0; I<N; ++I) { if (Distance(I)<Distance(Best)) { Best=I; } } }
+                Near=(Best%N+N)%N;
+                const FTrackStation& St=Track.Stations[Near];
+                const double T=FVector::DotProduct(V-UePos(St.Pos),UeVec(St.Lateral))*.01;
+                const bool bLeft=T>0.;
+                const double Edge=bLeft ? St.WidthLeft : St.WidthRight;
+                const double S=St.S/Track.Length*VenueRubber::LineLengthM;
+                const double Wheel=VenueRubber::WheelOffset(S,bLeft)*(bLeft ? 1. : -1.);
+                KerbUV[K].Emplace(FMath::Clamp((FMath::Abs(T)-Edge)/KerbWidthM,0.,1.5),1.-FMath::SmoothStep(.4,2.6,Edge-Wheel));
+            }
+        }
+    }
+    const bool bRoadFinish=CourseLook::RoadFinish(), bGroundTone=CourseLook::GroundTone();
 	struct FBand { FStrip* Strip; FLinearColor Color; float Rough; int32 Finish = -1; int32 StructureMode = -1; };
 	TArray<FBand> Bands = {
 		FBand{&Road, (TrackFinish ? FLinearColor(0.045f, 0.047f, 0.050f) : FLinearColor(0.045f, 0.045f, 0.05f)), 0.85f, bAoyamaRubber ? 7 : 0},
-		FBand{&KerbRed, (TrackFinish ? FLinearColor(0.37f, 0.012f, 0.016f) : FLinearColor(0.55f, 0.03f, 0.03f)), 0.78f, 1},
-		FBand{&KerbWhite, (TrackFinish ? FLinearColor(0.66f, 0.65f, 0.61f) : FLinearColor(0.75f, 0.75f, 0.74f)), 0.78f, 1},
+		FBand{&KerbRed, (TrackFinish ? (bRoadFinish ? FLinearColor(0.245f, 0.020f, 0.020f) : FLinearColor(0.37f, 0.012f, 0.016f)) : FLinearColor(0.55f, 0.03f, 0.03f)), 0.78f, 1},
+		FBand{&KerbWhite, (TrackFinish ? (bRoadFinish ? FLinearColor(0.46f, 0.45f, 0.42f) : FLinearColor(0.66f, 0.65f, 0.61f)) : FLinearColor(0.75f, 0.75f, 0.74f)), 0.78f, 1},
 		FBand{&Lines, FLinearColor(0.70f, 0.70f, 0.68f), 0.85f, 2},
-		FBand{&Verge, FLinearColor(0.068f, 0.131f, 0.039f), 0.95f, 3},
+		FBand{&Verge, CourseLook::Turf(FLinearColor(0.068f, 0.131f, 0.039f)), 0.95f, 3},
 		FBand{&Barrier, FLinearColor(0.55f, 0.56f, 0.58f), 0.6f, -1, 0},
         FBand{&VenueBarrier, FLinearColor(0.45f, 0.44f, 0.41f), 0.86f, -1, 0},
-        FBand{&Gravel, (TrackFinish ? FLinearColor(0.244f, 0.201f, 0.154f) : FLinearColor(0.40f, 0.31f, 0.23f)), 0.97f, 4},
-        FBand{&PavedRunoff, FLinearColor(0.092f, 0.107f, 0.122f), 0.90f, 0},
-        FBand{&PitAsphalt, FLinearColor(0.068f, 0.079f, 0.090f), 0.90f, 0},
+        FBand{&Gravel, (TrackFinish ? (bGroundTone ? FLinearColor(0.150f, 0.122f, 0.096f) : FLinearColor(0.244f, 0.201f, 0.154f)) : FLinearColor(0.40f, 0.31f, 0.23f)), 0.97f, 4},
+        FBand{&PavedRunoff, bGroundTone ? FLinearColor(0.098f, 0.103f, 0.106f) : FLinearColor(0.092f, 0.107f, 0.122f), 0.90f, 0},
+        FBand{&PitAsphalt, bGroundTone ? FLinearColor(0.073f, 0.076f, 0.078f) : FLinearColor(0.068f, 0.079f, 0.090f), 0.90f, 0},
         FBand{&PitLines, FLinearColor(0.70f, 0.70f, 0.68f), 0.85f, 2},
-        FBand{&PitVerge, FLinearColor(0.068f, 0.131f, 0.039f), 0.95f, 3}};
+        FBand{&PitVerge, CourseLook::Turf(FLinearColor(0.068f, 0.131f, 0.039f)), 0.95f, 3}};
     // Dust tint follows the underlying gravel cutoff without creating bright floating patches.
     const FLinearColor EdgeColors[RoadEdgeParts] = {
         {0.215f,0.206f,0.180f}, {0.085f,0.11f,0.122f}, {0.038f,0.044f,0.046f},
         {0.14f,0.117f,0.10f}, {0.40f,0.33f,0.28f},
-        (TrackFinish ? FLinearColor(0.330f,0.262f,0.198f) : FLinearColor(0.43f,0.34f,0.25f)), (TrackFinish ? FLinearColor(0.150f,0.118f,0.088f) : FLinearColor(0.366f,0.287f,0.214f)), {0.105f,0.114f,0.123f},
+        (TrackFinish ? (bGroundTone ? FLinearColor(0.185f,0.151f,0.119f) : FLinearColor(0.330f,0.262f,0.198f)) : FLinearColor(0.43f,0.34f,0.25f)), (TrackFinish ? (bGroundTone ? FLinearColor(0.099f,0.080f,0.063f) : FLinearColor(0.150f,0.118f,0.088f)) : FLinearColor(0.366f,0.287f,0.214f)), {0.105f,0.114f,0.123f},
     };
     int32 PatchTriangles=0;
     if (bEdgeArt && EdgeArt.Counts.Areas>0)
@@ -765,9 +808,13 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
             const int32 DetailFinish = I==GravelDust || I==GravelDarker ? 4
                 : (I==KerbRubber || I==KerbScuff || I==AsphaltPatina || I==DrainConcrete ? 0 : -1);
             const bool bTextured = TrackFinish && DetailFinish>=0;
-            auto* Finish = MakeMaterial(Detail,bTextured ? TrackFinish : Master,EdgeColors[I],I==DrainIron ? 0.54f : 0.94f);
+            auto* Finish = MakeMaterial(Detail,bTextured ? (DetailFinish==4 && GravelFinish ? GravelFinish : TrackFinish) : Master,EdgeColors[I],I==DrainIron ? 0.54f : 0.94f);
             if(bTextured)
+            {
                 Finish->SetScalarParameterValue(TEXT("SurfaceKind"),static_cast<float>(DetailFinish));
+                if(bRoadFinish) { Finish->SetVectorParameterValue(TEXT("Finish"),FLinearColor(1.f,.35f,1.f)); }
+                Finish->SetScalarParameterValue(TEXT("Soaked"),CourseLook::bWetGround?1.f:0.f);
+            }
             Detail->SetMaterial(I,Finish);
             PatchTriangles+=P.Tris.Num()/6;
         }
@@ -777,8 +824,8 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
     {
         const FRoadEdgeCounts& C=EdgeArt.Counts;
         const FString Report=FString::Printf(
-            TEXT("areas=%d\nchannels=%d\ngrates=%d\nkerb_marks=%d\ngravel_patches=%d\nasphalt_patches=%d\ntriangles=%d\n"),
-            C.Areas,C.Channels,C.Grates,C.Marks,C.Gravel,C.Patina,PatchTriangles);
+            TEXT("areas=%d\nchannels=%d\ngrates=%d\nkerb_marks=%d\ngravel_patches=%d\nasphalt_patches=%d\ntriangles=%d\nexcursions=%d\nscattered=%d\n"),
+            C.Areas,C.Channels,C.Grates,C.Marks,C.Gravel,C.Patina,PatchTriangles,C.Excursions,C.Scattered);
         FFileHelper::SaveStringToFile(Report,*EdgeArtFile);
     }
     const FLinearColor BarrierColors[BarrierPartCount] = {
@@ -788,6 +835,9 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
         {0.29f,0.34f,0.36f}, {0.119f,0.155f,0.169f}, {0.68f,0.20f,0.018f},
         // Fence banners: blue, red, amber fields and the pale band (fictional, no logos).
         {0.018f,0.060f,0.280f}, {0.470f,0.035f,0.025f}, {0.640f,0.420f,0.020f}, {0.560f,0.570f,0.540f},
+        // Fictional sponsor colours (VenueSponsors.h): white, black, yellow, green, orange, purple, teal.
+        {0.700f,0.700f,0.660f}, {0.012f,0.013f,0.015f}, {0.800f,0.600f,0.015f}, {0.020f,0.220f,0.060f},
+        {0.750f,0.200f,0.010f}, {0.160f,0.040f,0.280f}, {0.015f,0.280f,0.270f},
     };
     for (int32 I=0; I<BarrierPartCount; ++I)
     {
@@ -804,12 +854,13 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
         for (const TPair<int32,TArray<FStrip>>& Cell : Furniture.Cells)
             for (const FStrip& Part : Cell.Value) { FurnitureQuads+=Part.Verts.Num()/4; }
         const FString Report=FString::Printf(
-            TEXT("main=%d\npit_outer=%d\nhairpin=%d\nposts=%d\ntyres=%d\nplaques=%d\nquads=%d\nfast_rail=%d\nrail_posts=%d\nrail_joints=%d\nrail_markers=%d\nrail_ends=%d\nperimeter=%d\ndividers=%d\nmounted_panels=%d\nlegacy_wall_segments=%d\ncatch_fence_zones=%d\nfence_metres=%.0f\nbanners=%d\ntyre_runs=%d\nfurniture_cells=%d\nfurniture_quads=%d\n"),
+            TEXT("main=%d\npit_outer=%d\nhairpin=%d\nposts=%d\ntyres=%d\nplaques=%d\nquads=%d\nfast_rail=%d\nrail_posts=%d\nrail_joints=%d\nrail_markers=%d\nrail_ends=%d\nperimeter=%d\ndividers=%d\nmounted_panels=%d\nlegacy_wall_segments=%d\ncatch_fence_zones=%d\nfence_metres=%.0f\nbanners=%d\ntyre_runs=%d\nfurniture_cells=%d\nfurniture_quads=%d\nsponsor_art=%d\nsponsor_banners=%d\nsponsor_plaques=%d\nsponsor_rects=%d\ntyre_belt_metres=%.0f\n"),
             DressStats.Main,DressStats.Pit,DressStats.Hairpin,DressStats.Posts,DressStats.Tyres,DressStats.Signs,ArtQuads,
             DressStats.FastRail,DressStats.RailPosts,DressStats.RailJoints,DressStats.RailMarkers,DressStats.RailEnds,
             DressStats.Perimeter,DressStats.Dividers,DressStats.MountedPanels,LegacyWallSegments,
             DressStats.CatchFence,DressStats.FenceMetres,DressStats.Banners,DressStats.TyreRuns,
-            Furniture.Cells.Num(),FurnitureQuads);
+            Furniture.Cells.Num(),FurnitureQuads,VenueSponsors::Enabled() ? 1 : 0,DressStats.SponsorBanners,
+            DressStats.SponsorPlaques,DressStats.SponsorRects,DressStats.TyreBeltMetres);
         FFileHelper::SaveStringToFile(Report,*ArtReportFile);
     }
 	// Hoarding colours (linear): fictional sponsors' panels.
@@ -828,17 +879,26 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
 		{
 			continue;
 		}
-		Mesh->CreateMeshSection_LinearColor(Section, B.Strip->Verts, B.Strip->Tris, B.Strip->Normals, B.Strip==&Road ? RubberUV : B.Strip==&Verge ? ShoulderUV : NoUv, NoColor, NoTangent, false);
+		Mesh->CreateMeshSection_LinearColor(Section, B.Strip->Verts, B.Strip->Tris, B.Strip->Normals, B.Strip==&Road ? RubberUV : B.Strip==&Verge ? ShoulderUV : B.Strip==&KerbRed ? KerbUV[0] : B.Strip==&KerbWhite ? KerbUV[1] : NoUv, NoColor, NoTangent, false);
         const bool bTextured = TrackFinish && B.Finish>=0;
         const bool bStructure = !bTextured && Structure && B.StructureMode>=0;
         const bool bWetPaving = bWet && (B.Strip == &Road || B.Strip == &PavedRunoff || B.Strip == &PitAsphalt);
         const bool bWetKerb = bWet && (B.Strip == &KerbRed || B.Strip == &KerbWhite);
         // Small variations in the water film are applied in the material, not by a reflective overlay.
-        auto* Finish = MakeMaterial(Mesh,bTextured ? TrackFinish : (bStructure ? Structure : Master),
+        auto* Finish = MakeMaterial(Mesh,bTextured ? (B.Finish==4 && GravelFinish ? GravelFinish : TrackFinish) : (bStructure ? Structure : Master),
             bWetPaving ? B.Color * .81f : bWetKerb ? B.Color * .91f : B.Color,
             bWetPaving ? .48f : bWetKerb ? .45f : B.Rough);
         if(bTextured)
+        {
             Finish->SetScalarParameterValue(TEXT("SurfaceKind"),static_cast<float>(B.Finish));
+            if(bRoadFinish)
+            {
+                Finish->SetVectorParameterValue(TEXT("Finish"),FLinearColor(1.f,.35f,1.f));
+                Finish->SetScalarParameterValue(TEXT("Streak"),1.f);
+            }
+            Finish->SetScalarParameterValue(TEXT("Soaked"),CourseLook::bWetGround?1.f:0.f);
+            if(bWetPaving && CourseLook::bWetGround) { WetPavingMaterials().Add(Finish); }
+        }
         else if(bStructure)
         {
             Finish->SetScalarParameterValue(TEXT("Mode"),static_cast<float>(B.StructureMode));

@@ -5,8 +5,8 @@ Usage: py -I tools/camera_sight_report.py base.csv [fixed.csv ...] [--moments N]
 Each row is one rendered frame of the camera on air. need_car / need_car2 are the extra eye height [cm] the
 wall/hill model says is still missing to see the car (0 = in view); a frame is "hidden" when either is > 0.
 """
+import argparse
 import csv
-import sys
 from collections import defaultdict
 
 # EBroadcastRig order: Traditional, LowFixed, LongLens, PitObservation, Grid, PitService
@@ -116,16 +116,16 @@ def moments(rows, n):
 
 
 if __name__ == "__main__":
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    n = 12
-    if "--moments" in sys.argv:
-        n = int(sys.argv[sys.argv.index("--moments") + 1])
-        args = [a for a in args if a != str(n)]
-    until = None
-    if "--until" in sys.argv:
-        until = float(sys.argv[sys.argv.index("--until") + 1])
-        args = [a for a in args if a != sys.argv[sys.argv.index("--until") + 1]]
-    for p in args:
+    # argparse instead of filtering sys.argv by value: the old filter also
+    # dropped a CSV whose name equalled the --moments/--until value.
+    cli = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    cli.add_argument("csv", nargs="*", help="-SimAppSightReport CSV files")
+    cli.add_argument("--moments", type=int, default=12, help="longest hidden runs and rises to list (default 12)")
+    cli.add_argument("--until", type=float, default=None, help="only rows up to this race time [s]")
+    opts = cli.parse_args()
+    n = opts.moments
+    until = opts.until
+    for p in opts.csv:
         rows = load(p)
         if until is not None:  # compare runs over the same window (a run may overshoot waitplay)
             rows = [r for r in rows if r["t"] <= until]

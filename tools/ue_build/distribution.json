@@ -56,6 +56,10 @@
     "vehicles/road_camaro_zl1.spec.json",
     "vehicles/road_db11.spec.json",
     "vehicles/road_mc20.spec.json",
+    "vehicles/road_296gtb.spec.json",
+    "vehicles/road_765lt.spec.json",
+    "vehicles/road_revuelto.spec.json",
+    "vehicles/road_charger70.spec.json",
     "tyres/road_summer.tyre.json",
     "audio/engine-texture-0.wav",
     "audio/engine-texture-1.wav",
@@ -67,6 +71,9 @@
       "Materials/M_RoadAutoCoat",
       "Materials/M_RoadLaminatedGlass"
     ],
+    "build_road_metal.py": [
+      "Materials/M_RoadBrightMetal"
+    ],
     "build_dust_puff.py": [
       "Materials/M_DustPuff"
     ],
@@ -76,7 +83,8 @@
     "build_race_surface_fx.py": [
       "Materials/M_RaceGrime",
       "Materials/M_RaceRubberDeposit",
-      "Materials/M_RaceRubberMarbles"
+      "Materials/M_RaceRubberMarbles",
+      "Materials/M_RaceRubberStreak"
     ],
     "build_gt3_cockpit.py": [
       "Cockpit/M_GT3Cockpit"
@@ -106,8 +114,21 @@
     "build_gt3_afterfire.py": [
       "Afterfire/M_GT3Afterfire"
     ],
+    "build_course_smoke.py": [
+      "Materials/M_CourseSmoke",
+      "Materials/M_CourseStreak"
+    ],
+    "build_course_rain_fx.py": [
+      "Materials/M_CourseLensDrops",
+      "Materials/M_CourseBrakeGlow"
+    ],
+    "build_course_heat_shimmer.py": [
+      "Materials/M_CourseHeatShimmer"
+    ],
     "build_aoyama_canopy.py": [
-      "Materials/M_AoyamaCanopy"
+      "Materials/M_AoyamaCanopy",
+      "Materials/M_AoyamaCanopySway",
+      "Materials/MPC_VenueMotion"
     ],
     "build_aoyama_surfaces.py": [
       "Materials/Aoyama/M_AoyamaSurface",
@@ -118,6 +139,13 @@
     ],
     "build_aoyama_ground.py": [
       "Materials/M_AoyamaGround"
+    ],
+    "build_aoyama_variation.py": [
+      "Materials/M_AoyamaGroundVaried",
+      "Materials/Aoyama/M_AoyamaGravelVaried"
+    ],
+    "build_venue_screen.py": [
+      "Materials/M_VenueScreen"
     ],
     "build_aoyama_structure.py": [
       "Materials/Aoyama/M_AoyamaStructure"

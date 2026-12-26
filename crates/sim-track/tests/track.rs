@@ -5,12 +5,12 @@
 //! - `build_complex_track`: 直線 + 高速コーナー（バンク付き）+ 高低差のある直線 +
 //!   ヘアピン を含むオリジナル形状。
 
-use sim_math::DetMath;
 use approx::assert_relative_eq;
+use sim_math::DetMath;
 use sim_math::Vec3;
 use sim_track::{
-    detect_lap_crossing, CrossSection, LapCrossing, SurfaceKind, Track, TrackCoord,
-    TrackDefinition, TrackError,
+    detect_lap_crossing, distance_from_start_finish, CrossSection, LapCrossing, SurfaceKind, Track,
+    TrackCoord, TrackDefinition, TrackError,
 };
 use std::collections::HashSet;
 
@@ -526,7 +526,8 @@ fn track_lap_crossing_exhaustive_sweep() {
             } else if delta < 0.0 {
                 let crossed = (-2..=2).any(|k| {
                     let line = sf + k as f64 * l;
-                    raw_new <= line && line < prev_s
+                    // 線上ちょうどは「先」側: 線上から戻れば後退、線上に着くだけなら跨がない。
+                    raw_new < line && line <= prev_s
                 });
                 if crossed {
                     LapCrossing::Backward
@@ -883,7 +884,10 @@ fn track_build_rejects_invalid_definitions() {
 // Performance（概算計測。TODO.md Performance Criteria 参照）
 // ---------------------------------------------------------------------------
 
+// Wall-clock budget (audit A1-1-04): kept out of the default run, where parallel load and slow
+// machines make it flaky. Run with `cargo test --release -- --ignored`.
 #[test]
+#[ignore = "wall-clock budget; run alone with --ignored"]
 fn performance_smoke_frame_at_and_world_to_track() {
     // 全長 ~5 km の円形トラック。
     let track = build_circle_track(800.0, 256);
@@ -929,8 +933,11 @@ fn performance_smoke_frame_at_and_world_to_track() {
     );
 }
 
+// Wall-clock budget of `Track::build` (audit A1-1-04): kept out of the default run, where
+// parallel load and slow machines make it flaky. Run with `cargo test --release -- --ignored`.
 #[test]
-fn performance_smoke_build_time_and_memory() {
+#[ignore = "wall-clock budget; run alone with --ignored"]
+fn performance_smoke_build_time() {
     let r = 800.0; // 全長 ~5 km
     let def = circle_track_definition(r, 400);
     let t0 = std::time::Instant::now();
@@ -942,23 +949,31 @@ fn performance_smoke_build_time_and_memory() {
         track.length()
     );
     assert!(dt.as_millis() < 100, "build too slow: {dt:?}");
+}
+
+#[test]
+fn performance_smoke_memory() {
+    let r = 800.0; // 全長 ~5 km
+    let def = circle_track_definition(r, 400);
+    let track = Track::build(&def).expect("valid");
 
     let num_frames = (track.length() / Track::FRAME_SPACING_M).ceil() as usize + 1;
-    // SoA レイアウト:
+    assert_eq!(track.frame_count(), num_frames);
+    // Measured from the table itself (audit A1-1-05), SoA layout today:
     //   frame_s(8B)
     // + 3 * Vec3(24B)  = pos / tangent / lateral
-    // + 5 * f64(8B)    = curvature / banking / camber / width_left / width_right
-    // = 8 + 72 + 40    = 120 B/frame
+    // + 6 * f64(8B)    = curvature / banking / bank_delta / camber / width_left / width_right
+    // = 8 + 72 + 48    = 128 B/frame
     // `normal` は保存しない（frame_at が tangent.cross(lateral) から導出する）。
-    let bytes_per_frame = 120usize;
-    let approx_bytes = num_frames * bytes_per_frame;
+    let bytes = track.frame_table_bytes();
     println!(
-        "frame table: {num_frames} frames, ~{:.3} MB",
-        approx_bytes as f64 / 1_000_000.0
+        "frame table: {num_frames} frames, {:.3} MB ({} B/frame)",
+        bytes as f64 / 1_000_000.0,
+        bytes / num_frames
     );
     assert!(
-        approx_bytes < 2_000_000,
-        "frame table memory too large: {approx_bytes} bytes"
+        bytes < 2_000_000,
+        "frame table memory too large: {bytes} bytes"
     );
 }
 
@@ -1053,4 +1068,21 @@ fn geometry_knots_are_sorted_unique_and_cover_the_lap() {
         assert!(knots.binary_search_by(|x| x.total_cmp(&k)).is_ok(), "{k}");
     }
     assert_eq!(knots, track.geometry_knots(), "deterministic");
+}
+
+/// A1-1-26: with S/F at 0 the arc length passes through untouched (also the `length` edge);
+/// elsewhere the distance runs from 0 on the line to `length` just before it.
+#[test]
+fn distance_from_start_finish_edges() {
+    let l = 4138.123_f64;
+    for s in [0.0, 1.0e-13, 1234.5, l - 1.0, l] {
+        assert_eq!(distance_from_start_finish(s, 0.0, l).to_bits(), s.to_bits());
+    }
+    let sf = 1000.0_f64;
+    assert_eq!(distance_from_start_finish(sf, sf, l), 0.0);
+    assert_eq!(distance_from_start_finish(sf + 10.0, sf, l), 10.0);
+    assert!((distance_from_start_finish(0.0, sf, l) - (l - sf)).abs() < 1e-9);
+    // The last representable point before the line is the end of the lap, not its start.
+    let before = f64::from_bits(sf.to_bits() - 1);
+    assert!(distance_from_start_finish(before, sf, l) > l - 1.0);
 }

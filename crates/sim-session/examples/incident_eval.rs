@@ -26,7 +26,8 @@ struct Stats {
 }
 
 fn measure(seed: u64, cfg: &Pb2Config, h: usize, from: u64, to: u64) -> Stats {
-    let mut race = RaceSession::new_with_config(TRACK, SPEC, PIT, seed, StrategyArm::All, cfg).unwrap();
+    let mut race =
+        RaceSession::new_with_config(TRACK, SPEC, PIT, seed, StrategyArm::All, cfg).unwrap();
     let start = race.world().sim_tick();
     race.step((from - start) as u32);
     let len = race.world().track().length();
@@ -84,9 +85,13 @@ fn measure(seed: u64, cfg: &Pb2Config, h: usize, from: u64, to: u64) -> Stats {
 fn main() {
     let seed: u64 = std::env::args().nth(1).unwrap().parse().unwrap();
     let app = Pb2Config::app(true, 5);
-    let control = Pb2Config { incident_flags: false, ..Pb2Config::app(true, 5) };
+    let control = Pb2Config {
+        incident_flags: false,
+        ..Pb2Config::app(true, 5)
+    };
     // Find the spans.
-    let mut race = RaceSession::new_with_config(TRACK, SPEC, PIT, seed, StrategyArm::All, &app).unwrap();
+    let mut race =
+        RaceSession::new_with_config(TRACK, SPEC, PIT, seed, StrategyArm::All, &app).unwrap();
     let mut open = [None::<u64>; CARS];
     let mut spans = Vec::new();
     let cap = race.world().sim_tick() + 5 * 150 * 60;
@@ -98,7 +103,11 @@ fn main() {
             match (inc[c], open[c]) {
                 (true, None) => open[c] = Some(tick),
                 (false, Some(f)) => {
-                    spans.push(Span { car: c, from: f, to: tick });
+                    spans.push(Span {
+                        car: c,
+                        from: f,
+                        to: tick,
+                    });
                     open[c] = None;
                 }
                 _ => {}
@@ -108,7 +117,11 @@ fn main() {
         if tick >= cap || st.iter().all(|c| c.run_state != RUN_RUNNING || c.laps >= 5) {
             for c in 0..CARS {
                 if let Some(f) = open[c] {
-                    spans.push(Span { car: c, from: f, to: tick });
+                    spans.push(Span {
+                        car: c,
+                        from: f,
+                        to: tick,
+                    });
                 }
             }
             break;

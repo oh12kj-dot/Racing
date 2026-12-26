@@ -14,6 +14,9 @@
     "ride_height_front": 0.125,
     "ride_height_rear": 0.135
   },
+  "collision": {
+    "center_x": 0.006
+  },
   "mass": {
     "total_kg": 1537,
     "distribution_front": 0.51,
@@ -38,6 +41,7 @@
     "idle_rpm": 750,
     "max_rpm": 6500,
     "limiter_rpm": 7000,
+    "speed_limiter_mps": 69.29,
     "torque_curve": [
       [
         800,

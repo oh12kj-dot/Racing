@@ -111,14 +111,22 @@ impl R5b {
     /// This does not change the registered monotone settling contract.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn build_handoff(
-        y: f64, d: f64, e: f64, target: f64, h: f64, max_span: f64, reserve: f64,
+        y: f64,
+        d: f64,
+        e: f64,
+        target: f64,
+        h: f64,
+        max_span: f64,
+        reserve: f64,
     ) -> Option<Self> {
         let side = if target >= y { 1.0 } else { -1.0 };
         let mut c = Self::build(0.0, y, d, e, target, h, side, max_span);
-        if !reserve.is_finite() || reserve < 0.0
+        if !reserve.is_finite()
+            || reserve < 0.0
             || c.outcome == R5bOutcome::SpanInvalid
-            || !c.p.iter().all(|p| p.is_finite()
-                && *p >= y.min(target) - reserve && *p <= y.max(target) + reserve)
+            || !c.p.iter().all(|p| {
+                p.is_finite() && *p >= y.min(target) - reserve && *p <= y.max(target) + reserve
+            })
         {
             return None;
         }
@@ -409,8 +417,10 @@ mod handoff_tests {
             let h = 145.0;
             let c = R5b::build_handoff(q, d, e, target, h, 400.0, 0.16).expect("bounded residual");
             assert_eq!(c.outcome, R5bOutcome::HandoffPass);
-            assert_eq!(R5b::build(0.0, q, d, e, target, h, 1.0, 400.0).outcome,
-                R5bOutcome::PolygonReject);
+            assert_eq!(
+                R5b::build(0.0, q, d, e, target, h, 1.0, 400.0).outcome,
+                R5bOutcome::PolygonReject
+            );
             let (y0, d0, e0) = c.eval(0.0);
             assert_eq!(y0.to_bits(), q.to_bits());
             assert!((d0 - d).abs() < 1e-12 && (e0 - e).abs() < 1e-12);
@@ -429,6 +439,8 @@ mod handoff_tests {
         assert!(R5b::build_handoff(0.15, -0.043, -0.001, 3.0, 145.0, 400.0, 0.16).is_none());
         assert!(R5b::build_handoff(0.15, -0.00149, -0.00003, 3.0, 145.0, 400.0, 0.00).is_none());
         assert!(R5b::build_handoff(0.15, -0.00149, -0.00003, 3.0, 145.0, 140.0, 0.16).is_none());
-        assert!(R5b::build_handoff(0.15, -0.00149, -0.00003, 3.0, 145.0, 400.0, f64::NAN).is_none());
+        assert!(
+            R5b::build_handoff(0.15, -0.00149, -0.00003, 3.0, 145.0, 400.0, f64::NAN).is_none()
+        );
     }
 }

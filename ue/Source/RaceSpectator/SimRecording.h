@@ -30,6 +30,7 @@ struct FSimSurfaceMark
 {
     FVector3f Point, Normal, Direction; // UE centimetres / unit axes
     uint8 Kind=0, Strength=0;
+    uint8 Wheel=0, Speed=0; // FL, FR, RL, RR; m/s. Drawing only: the width and length of the streak.
 };
 constexpr int32 SimMarksPerFrame=3;
 constexpr int32 SimMarkCadence=6;

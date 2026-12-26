@@ -1,4 +1,5 @@
 #include "VenuePaddockActivity.h"
+#include "SimAppOptions.h"
 
 #include "AthleteKinematics.h"
 #include "TrackMesh.h"
@@ -175,7 +176,7 @@ FVector UVenuePaddockActivity::FGround::At(double S, double T) const
 
 void UVenuePaddockActivity::Build(const FTrackGeometry& Track, const FVenueScene& Scene, USceneComponent* Parent, UMaterialInterface* Master)
 {
-    bFrozen = FParse::Param(FCommandLine::Get(), TEXT("SimAppFreezeCrowd"));
+    bFrozen = FSimAppOptions::Get().bFreezeCrowd;
     Ground.Origin = Track.ToUe(YardS0, 0., 0.);
     Ground.Along = (Track.ToUe(YardS1, 0., 0.) - Ground.Origin).GetSafeNormal2D();
     Ground.Across = (Track.ToUe(YardS0, 1., 0.) - Ground.Origin).GetSafeNormal2D();

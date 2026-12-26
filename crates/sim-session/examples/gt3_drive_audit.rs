@@ -119,7 +119,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let (decision, setup) = (status.decision, status.setup_decision);
             let limiter = d.limiter_debug().0;
             let gate = d.rejoin_telemetry().1;
-            let force = w.last_vehicle_contact(VehicleId(i)).map_or(0., |c| c.force.length_squared().sqrt());
+            let force = w
+                .last_vehicle_contact(VehicleId(i))
+                .map_or(0., |c| c.force.length_squared().sqrt());
             writeln!(file,"{tick},{sec:.3},{i},{},{},{:.4},{:.5},{:.5},{:.7},{:.5},{hd:.6},{:.6},{:.4},{:.4},{:?},{:.5},{},{:.4},{lead},{gap:.3},{rel:.3},{:.5},{},{},{},{:.4},{kind},{aim_t:.5},{aim_s:.3},{merge_m:.2},{merge_reason},{ticks},{owner},{off_org:.2},{off_start:.4},{off_target:.4},{wanted:.4},{side:.4},{request:.4},{avoid},{phase},{opponent},{decision},{setup},{limiter},{gate},{force:.1}",
                 c.position,c.laps,c.s,c.t,c.speed_mps,f.curvature,line.trajectory().t_at(c.s),ctrl.steer,ctrl.brake,ctrl.throttle,d.intent().mode,p.t_target,p.offset.is_some() as u8,
                 (f.width_left-c.t).min(f.width_right+c.t),c.last_lap_s,inc[i] as u8,c.run_state,c.pit_phase,d.gap_speeds().0)?;

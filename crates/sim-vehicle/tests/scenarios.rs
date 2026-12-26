@@ -303,3 +303,76 @@ fn performance_step_budget() {
         assert_eq!(c.state().recovered_steps, 0);
     }
 }
+
+/// 電子速度リミッター: 平坦路全開でメーカー設定値を超えないこと。
+/// 対照としてリミッターを外したクローンは大きく超えること（設計契約の受け入れ基準 (a)）。
+#[test]
+fn electronic_speed_limiter_caps_top_speed() {
+    use sim_math::Vec3;
+    fn peak_kmh(p: &VehicleParams) -> f64 {
+        let g = FlatGround::asphalt(0.0);
+        let mut v = Vehicle::new_with_velocity(
+            p.clone(),
+            Vec3::new(0.0, p.mass.cg_height, 0.0),
+            0.0,
+            Vec3::new(0.0, 0.0, 0.0),
+        )
+        .expect("vehicle builds");
+        let mut gear = 1i8;
+        let mut peak = 0.0f64;
+        let mut t = 0.0;
+        while t < 60.0 {
+            if v.state().engine_rpm > 0.95 * p.engine.limiter_rpm
+                && (gear as usize) < p.drivetrain.gear_ratios.len()
+            {
+                gear += 1;
+            }
+            let throttle = traction_throttle(&v, 0.09);
+            v.step(
+                &ControlInput {
+                    throttle,
+                    gear,
+                    ..Default::default()
+                },
+                &g,
+                &[],
+                PHYSICS_DT,
+            );
+            peak = peak.max(v.state().forward_speed() * 3.6);
+            t += PHYSICS_DT;
+        }
+        assert_eq!(v.state().recovered_steps, 0);
+        peak
+    }
+    for (json, limiter_kmh, control_floor_kmh) in [
+        (
+            include_str!("../../../assets/vehicles/road_supra.spec.json"),
+            249.44,
+            285.0,
+        ),
+        (
+            include_str!("../../../assets/vehicles/road_gr86.spec.json"),
+            225.29,
+            240.0,
+        ),
+    ] {
+        let p = VehicleParams::from_json_str(json).expect("road spec loads and validates");
+        let limiter = p.engine.speed_limiter_mps.expect("road spec carries a limiter");
+        assert!(
+            (limiter * 3.6 - limiter_kmh).abs() < 0.1,
+            "limiter {limiter} m/s should be {limiter_kmh} km/h"
+        );
+        let capped = peak_kmh(&p);
+        assert!(
+            capped <= limiter_kmh + 0.5,
+            "limited peak {capped} km/h exceeds {limiter_kmh} + 0.5"
+        );
+        let mut open = p.clone();
+        open.engine.speed_limiter_mps = None;
+        let control = peak_kmh(&open);
+        assert!(
+            control > control_floor_kmh,
+            "control peak {control} km/h should far exceed the limiter {limiter_kmh}"
+        );
+    }
+}

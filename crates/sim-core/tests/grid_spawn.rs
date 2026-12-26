@@ -7,8 +7,8 @@
 //!
 //! `crates/sim-race/**` は変更しない。ここは配線とアセット依存の検証のみ。
 
-use sim_math::DetMath;
 use sim_core::{DriverMode, DriverModel, RacingLine, Track, VehicleEntry, VehicleId, World};
+use sim_math::DetMath;
 use sim_math::{Rng, Vec2, Vec3};
 use sim_race::{build_grid, GridSpec};
 use sim_track::load_track;

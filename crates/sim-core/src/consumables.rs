@@ -49,7 +49,8 @@ impl ConsumablesConfig {
     pub fn road_summer() -> Self {
         let file = sim_vehicle::TyreCompoundFile::from_json_str(include_str!(
             "../../../assets/tyres/road_summer.tyre.json"
-        )).expect("bundled road summer tyre is valid");
+        ))
+        .expect("bundled road summer tyre is valid");
         Self {
             compound: Some(file.params),
             compound_id: COMPOUND_ROAD_SUMMER,

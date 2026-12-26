@@ -247,7 +247,10 @@ impl RaceControl {
     /// A race-session policy may excuse an otherwise due stall if there is a
     /// currently confirmed queue. Only the mechanical stall timer is renewed.
     pub fn update_with_queue_wait(
-        &mut self, sim_tick:u64, cars:&[CarSnapshot], mut waiting:impl FnMut(usize)->bool,
+        &mut self,
+        sim_tick: u64,
+        cars: &[CarSnapshot],
+        mut waiting: impl FnMut(usize) -> bool,
     ) {
         self.current_sim_tick = sim_tick;
 
@@ -262,9 +265,16 @@ impl RaceControl {
                 }
                 // last_progress は Green 遷移の瞬間の位置を起点にする
                 // （Gridded/Countdown 中は s が動かないので Retired 判定の基準を汚さない）。
-                for (i, car) in cars.iter().enumerate() {
-                    self.last_progress_s[i] = car.s;
-                    self.last_progress_tick[i] = sim_tick;
+                // Cars beyond the configured field are skipped, as the retire check below
+                // skips them (audit A1-1-30: the index panicked on a longer input).
+                for ((last_s, last_tick), car) in self
+                    .last_progress_s
+                    .iter_mut()
+                    .zip(self.last_progress_tick.iter_mut())
+                    .zip(cars)
+                {
+                    *last_s = car.s;
+                    *last_tick = sim_tick;
                 }
             }
         }
@@ -301,7 +311,11 @@ impl RaceControl {
     /// Continue the ordinary progress timer after the winner takes the flag, for unfinished
     /// obstructions confirmed by the caller. Only checked obstructions can be retired;
     /// this never retires followers merely for standing in a queue or changes race state.
-    pub fn retire_confirmed_post_finish_stalls(&mut self, cars: &[CarSnapshot], obstructing: &[bool]) {
+    pub fn retire_confirmed_post_finish_stalls(
+        &mut self,
+        cars: &[CarSnapshot],
+        obstructing: &[bool],
+    ) {
         if self.state != RaceState::Finished {
             return;
         }

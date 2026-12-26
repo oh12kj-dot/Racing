@@ -108,7 +108,7 @@ namespace HeroRoad
             Cushion(M,S*32.,-99.5,32.6,20.4,31.9,true);
             M.Loft({{-127.,16.55,32.,78.8,32.*S},{-121.,19.2,34.,78.4,32.*S},{-114.,18.,34.5,67.6,32.*S}},
                 FColor(66,72,79,193),.47,24);
-            M.Oval({-129.,S*31.5,77.5},{4.18,9.13,7.5},Hide,20);
+            M.Pad({-129.,S*31.5,77.5},{3.9,9.4,6.8},Hide);
             for(int I=0;I<5;++I)
                 M.Line({-114.4-I*.81,S*32.-12.3,39.+I*5.9},{-114.4-I*.81,S*32.+12.3,39.4+I*5.9},X,.15,Stitch);
         }
@@ -123,9 +123,19 @@ namespace HeroRoad
             const auto Card=[&](double T,double V) {
                 const double Q=FMath::Lerp(R8?-82.:-125.,R8?90.:94.,T);
                 const FStation K=C.Station(Q);
-                return FVector(Q,S*(K.W-12.4-(R8?4.4:6.0)*Bell((V-.46)/.12)-
-                    3.20*Bell((T-.70)/.31)*(1.-V)),
-                    FMath::Lerp(23.0+2.81*Sq(T-.5),K.Belt-1.15,V)+2.82*Bell((T-.67)/.21)*V*(1.-V));
+                const double Height=FMath::Lerp(23.0+2.81*Sq(T-.5),K.Belt-1.15,V)+2.82*Bell((T-.67)/.21)*V*(1.-V);
+                double Half=K.W-12.4-(R8?4.4:6.0)*Bell((V-.46)/.12)-3.20*Bell((T-.70)/.31)*(1.-V);
+                if(V>.6)
+                {
+                    // Stay inside the rolled shoulder: up the door skin, then
+                    // in along the deck to the foot of the side glass.
+                    const double Foot=C.FootU(Q);
+                    const auto Skin=[&](double L){return L<1.?C.Side(Q,L,1.):C.Deck(Q,FMath::Lerp(1.,Foot,L-1.));};
+                    double Lo=.4,Hi=2.;
+                    for(int I=0;I<14;++I) {const double Mid=.5*(Lo+Hi);if(Skin(Mid).Z<Height) Lo=Mid; else Hi=Mid;}
+                    Half=FMath::Min(Half,Skin(Lo).Y-1.3);
+                }
+                return FVector(Q,S*Half,Height);
             };
             M.Patch(42,34,[&](int J,int K){
                 const double U=(S>0.?33-K:K)/33.;
@@ -324,14 +334,6 @@ namespace HeroRoad
                     return FMath::Lerp(F,F+FVector(22.+3.11*T,S*1.57,-6.57+3.1*T),V)
                         -Y*(S*.56*FMath::Sin(V*PI));
                 },Seal);
-                M.Patch(25,9,[&](int J,int K){
-                    const double T=7.93+2.07*J/24.;
-                    const double V=(S>0.?K:8-K)/8.;
-                    const double U=.684+V*(.055+.031*Ease((T-9.42)/.58));
-                    const FVector P=Coach.Canopy(T,S*U);
-                    return P-Y*(S*(.18+.26*FMath::Sin(PI*V)))-
-                        Z*(.23+.46*Ease((T-9.63)/.37));
-                },Alcantara);
             }
         }
         void Seams(FMesh& M) const
@@ -677,7 +679,7 @@ inline FMesh HeroReadout(int32 Gear,int32 RPMBand,HeroRoadModel Model)
     FMesh M;
     const FVector C=GaugeCentre(Model);
     const bool R8=Model==HeroRoadModel::R8;
-    const int32 Bits[]={63,6,91,79,102,109,125,7,127,111};
+    const int32 Bits[]={84,6,91,79,102,109,125,7,127,111};
     const int BitsOn=Bits[FMath::Clamp(Gear,0,9)];
     const auto At=[&](double Y0,double Z0) {return C+FVector(R8?-2.47:-2.92,Y0,Z0);};
     const auto Segment=[&](int Bit,double A,double B,double D,double E){
