@@ -81,6 +81,8 @@
 - 2026-12-26 に KJ が全車を連続で調整し、比較試聴を最後にまとめるよう指示した。作業ツリーは開始時 `abf21e23` でクリーン。ADD4 を含む `origin/master` の `0497603c` を作業ブランチに取り込み、比較の基準を統合コミット `efc17e63` に固定した。既存の Mustang 試聴承認を引き継ぐ。 [全車の参考候補](docs/sound/reference-roster.md)
 - 統合後の Development ベースラインはビルド成功。車内90秒は27種類で録音済み。保存先は `target/sound/baseline/roster27/`。初回に270秒でタイムアウトした Revuelto は同条件で制限時間を延ばし、`retry-fixed/` に録った。別作業も動いている時間のため性能判定には使わない。
 - [BMW M2](docs/sound/cars/road_m2.md)、[GR86](docs/sound/cars/road_gr86.md)、[Nissan Z](docs/sound/cars/road_z.md)、[Civic Type R](docs/sound/cars/road_fl5.md) の調整候補を Development で再録した。M2 は同じ3速で1.5次が −22.93 から −6.86 dB、重心が 1,471 から 1,082 Hz へ近づいた。GR86 は最初の外の通過で4次と6次が実車値に約1 dBまで近づいた。Z と Civic は低い成分と重心に差が残る。各車の `check.csv` に未達と確認範囲を記載。最終合否と全車の試聴セットは未確定。
+- `ad26a0ec` で Z と Civic の車内過給ノイズを調整し、3速で重心がそれぞれ約1,194 Hz、1,186 Hzまで実車側に近づいた。Camaro の過給機はクランク15次から、GM公表の4ローブと最高回転数を使った推定12.5次に変更。続く一括ビルドで [Cayman](docs/sound/cars/road_718.md) と [MC20](docs/sound/cars/road_mc20.md) を再録した。Cayman の6次・9次は試聴素材の約0.2／0.7 dB差。MC20 は非補正クランクピンに合わせて90°／150°の交互点火を実装し、実車との照合は継続。
+- 既知の Formula テストで `cargo test --release` が中断。そこまで1,035件合格。統合後の基準ダイジェスト7件と `gt3_5` の再現を記録した。仮の Rust 例は削除済み。音の変更差分に crate・車両 spec はない。KJ の指示を受けて同じ録音を再利用し、部位に対応する区間を測ってから変更をまとめてビルドする。 [基準記録](docs/sound/baseline.md)
 - 試聴用の区間は `tools/sound/match_listening_take.py` で RPM・負荷・ギアの条件を合わせ、`--listen` で実車→アプリ→実車→アプリを出力できる。参考が推定値の場合は車別の資料に記録する。解析自己テスト23件は合格。最終確認では統合基準との7ダイジェスト、Cargo release、Development と Shipping、車内外、ミックス、性能を確認する。
 
 - `origin/master` の `b661df4b` を基準に [Design Contract](docs/sound/DESIGN-CONTRACT.md) と [車両追加手順](docs/sound/ADD-A-CAR.md) を作成した。ADD4 は基準に含まれず、Road Sport は13台。Mustang GT の資料と参考録音の候補は [車別ノート](docs/sound/cars/road_mustang.md) に記録した。

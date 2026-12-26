@@ -89,9 +89,10 @@ namespace
         // loaded cabin reference has a strong 1.5 order below the firing tone.
         {6,{1.39f,.67f,1.32f,.69f,1.29f,.64f},{0.f,0.f,0.f,0.f,0.f,0.f},
           155.f,1040.f,.60f,.97f,755.f,.23f,.60f,.040f,.085f,.102f},
-        // Cayman: naturally aspirated flat-six behind the cabin.
+        // Cayman: give the firing order more weight than its next two
+        // multiples in the reference acceleration band.
         {6,{1.15f,.89f,1.07f,.94f,1.02f,.93f},{-.011f,.006f,-.006f,.008f,-.005f,.008f},
-          486.f,1490.f,1.07f,1.00f,1380.f,.29f,.64f,.035f,.095f,.121f},
+          290.f,1490.f,.86f,1.00f,1380.f,.29f,.64f,.035f,.095f,.121f},
         // R8 5.2 FSI: high-revving, naturally aspirated road V10. Ten
         // cylinders over two revolutions, with alternating 54/90 degree
         // ignition spacing rather than a GT3 straight-pipe preset.
@@ -120,8 +121,9 @@ namespace
         {12,{1.04f,.97f,1.00f,1.03f,.96f,1.01f,1.02f,.98f,1.03f,.97f,1.01f,.98f},
             {-.001f,.001f,-.001f,0.f,.001f,-.001f,.001f,0.f,-.001f,.001f,0.f,0.f},
             471.f,1150.f,.76f,.96f,882.f,.13f,.47f,.032f,.067f,.070f},
-        // MC20 Nettuno: 90-degree twin-turbo V6, stronger unequal bank colouring.
-        {6,{1.15f,.84f,1.06f,.89f,1.12f,.94f},{-.006f,.008f,-.007f,.007f,-.004f,.002f},
+        // MC20 Nettuno: unsplit crankpins give alternating 90/150-degree
+        // firing gaps. Offset every second event by -30/720 of a cycle.
+        {6,{1.15f,.84f,1.06f,.89f,1.12f,.94f},{0.f,-1.f/24.f,0.f,-1.f/24.f,0.f,-1.f/24.f},
             467.f,1270.f,.87f,1.02f,1160.f,.27f,.63f,.047f,.10f,.094f},
         // 296 F163: 120-degree V6 with equal firing gaps and equal-length exhausts,
         // so the pulses are nearly even and the note sits higher than the MC20's.

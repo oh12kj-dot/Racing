@@ -1,0 +1,5 @@
+metric,perspective,reference_count,reference,before,first,verdict
+order_6_db,cabin,1,-7.19,-1.20,-7.37,partial; reference microphone location unknown
+order_9_db,cabin,1,-13.84,-8.68,-14.50,partial; reference microphone location unknown
+sub_firing_db,cabin,1,-12.10,-18.73,-18.51,partial; difference remains
+centroid_hz,cabin,1,1240,1444,1324,partial; reference microphone location unknown

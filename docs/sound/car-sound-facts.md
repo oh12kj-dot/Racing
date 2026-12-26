@@ -28,7 +28,7 @@
 | 9 | Corvette ZR1 C8 | LT7 5.5 L V8 ツインターボ、**フラットプレーン** | 左右のバンクに交互（順序は要確認） | ツインターボ | 7,000 / 8,000 | 等間隔の高い音（クロスプレーンのドロドロではない） |
 | 10 | Camaro ZL1 1LE | LT4 6.2 L V8、クロスプレーン | 1-8-7-2-6-5-4-3 | ルーツ式スーパーチャージャー（Eaton、要確認） | 6,400 / 6,600 | ドロドロ＋回転数に比例する過給機のうなり（プーリー比とローターの葉の数で次数が決まる。要確認） |
 | 11 | Aston Martin DB11 AMR | AE31 5.2 L 60° V12 | 等間隔 60°（順序は要確認） | ツインターボ | 6,500 / 7,200 | 12気筒の高くなめらかな音、ターボで丸い |
-| 12 | Maserati MC20 | Nettuno 3.0 L 90° V6 | 1-6-3-4-2-5（[Maserati](https://maserati.com/ca/en/news/nettuno-engine-mc20-reveal-9-september-modena)）。**90° V6 なので等間隔か不等間隔かはクランクの作りで決まる（要確認）** | ツインターボ、副燃焼室 | 7,500 / 8,000 | 公式: 630 CV/7,500 rpm、レッドライン 8,000 rpm |
+| 12 | Maserati MC20 | Nettuno 3.0 L 90° V6 | 1-6-3-4-2-5（[Maserati](https://maserati.com/ca/en/news/nettuno-engine-mc20-reveal-9-september-modena)）。クランクピンの補正なし、90°と150°が交互。[車別ノート](cars/road_mc20.md) | ツインターボ、副燃焼室 | 7,500 / 8,000 | 公式: 630 CV/7,500 rpm、レッドライン 8,000 rpm |
 
 ## Road Sport の追加4台（ADD4）
 
