@@ -21,7 +21,7 @@ push、PR、マージ、配布版の更新は KJ が言うまでしない。
 
 ## 走っている作業との関係と、貼る時期
 - **走行ロジック（PR #87 のプロンプト、KJPC で作業中）**: `crates/sim-core/src/world.rs`、`crates/sim-driver/src/rejoin.rs`、接触の強さの基準（score が基準の 1.2 倍以内）を扱う。このプロンプトも `world.rs` に小さな読み出しを 1 つ足し、接触の数え方と判定の基準は走り方で大きく変わる。だから **走行の作業が master に入ってから貼る** のがよい（走行のスイッチが製品で切れたままでも構わない。判定の基準は走行のスイッチ on と off の両方で測る）。早く貼った場合は、AI が準備で気づき、第0段と第1段（読むだけと文書だけ）まで進めて止まって聞く。
-- **セーフティカーと黄旗（同じ日に書いている別のプロンプト）**: 止まった車、スピン、接触の記録を使う。記録は 1 つだけ作る。先に貼った方が第2段（このプロンプトでは「出来事の記録」の段）で作り、後の方は origin/master にあるものを確かめて使う。名前と形は下の「共有する出来事の記録」に書いた（セーフティカーのプロンプトが別の名前で先に作っていれば、そちらに合わせる）。
+- **セーフティカーと黄旗（下書き PR #95、ブランチ `safety-car-prompt-2026-12-26`）**: 止まった車、リタイア、スピンの記録を使う。記録はそのプロンプトが決めた `crates/sim-session/src/incidents.rs` の `IncidentLog` 1 つだけにし、このプロンプトも同じ名前を使う。3 つ（セーフティカー、このプロンプト、タイヤと燃料の作戦）のうち先に KJPC で実行されたものが作り、後のものは種類を足すだけにする（今ある種類と順番は変えない）。接触の種類はこのプロンプトの持ち分。詳しくは下の「共有する出来事の記録」。
 - **最適化（PR #88、KJPC で作業中）**: `RaceSpectatorGameMode.cpp` を分け、CI に構造の確認を足す。このプロンプトの第4段（画面）と第5段（実況）は、最適化が master に入ってから行う。速さを測っている最中に UE のビルドやレースを回さない（その測定が汚れる）。
 - **順位表の下のパネルの作り直し（PR #92）**: `RaceHud.cpp`、GameMode の HUD の埋め込み、`SimWorker`、`SimRecording` を変える。このプロンプトの第4段も順位表（タワー）の行と `RaceHud` を変えるので、**第4段はパネルの作業が master に入ってから**。
 - **車の音（PR #85、KJPC で作業中）**: `RaceAudio.*` を変える。このプロンプトの第5段（実況）も同じファイルを変えるので、**第5段は音の作業が master に入ってから**。入っていなければ文の表と音声の生成までにして止まる。
@@ -37,10 +37,11 @@ push、PR、マージ、配布版の更新は KJ が言うまでしない。
 - 変える: `crates/sim-core/src/contact.rs`（当たった 2 台の組を、物理の計算と同じ所から読み出し専用で外へ渡す。力の式・当たり判定の箱・順番は変えない）、`crates/sim-core/src/world.rs`（その組を tick ごとに持ち、読み出す関数を 1 つ足すだけ）、新しく `crates/sim-session/src/incidents.rs`（出来事の記録）と `crates/sim-session/src/stewards.rs`（審判。名前は Contract で決める）、`crates/sim-session/src/lib.rs`（つなぎ込み、Pb2Config のスイッチ、加算後の正式な結果）、`crates/sim-ffi/src/lib.rs` と `crates/sim-ffi/include/sim_ffi.h`（新しい関数だけ。今ある関数と構造体の形は変えない）、`crates/sim-wasm`（ネイティブと同じ記録が出ることを確かめるのに要るときだけ）、新しい道具 `crates/sim-session/examples/penalty_review.rs` と `penalty_rejudge.rs`、UE の `SimWorker.*`、`SimRecording.*`（要るときだけ）、`RaceSpectatorGameMode*.cpp`（順位表の埋め込み、帯、結果。最適化のあとの分け方に合わせる）、`RaceHud.*`、`FieldFinish.h`、`RaceSpectatorGameModeSeries.cpp`、`BroadcastReplay.cpp`、`RaceAudio.*`・`CommentaryMemory.h`（第5段）、`tools/ue_build/`（文の表、`render_race_speech.py` の `BANNED_ALLOWED`、`check_voice_semantics.py`、`distribution.py`）、`docs/commentary/design-contract-2.md` と `docs/commentary-common-gaps.md`（「ペナルティは言わない」を「記録にある決定だけは言う」に変える所だけ）、`docs/simapp-options.md`、`tools/list_simapp_options.py`、`DECISIONS.md`（ADR 1 つ）、`docs/penalty/`、試験。`CLAUDE.md` 5 節 7 の書き足しは KJ が良いと言ったときだけ（下の「KJ が決めること」の 9）。
 - 触らない: `crates/sim-driver/**`・`crates/sim-vehicle/**`（凍結）、接触の力の式と定数（`PENALTY_STIFFNESS_N_PER_M` など）、当たり判定の箱（KJ の決定）、車の諸元、コース、走行ライン、ドライバーの判断。ペナルティを受けた車の走りを変える仕組み（ドライブスルーなど）は既定では作らない。
 
-## 共有する出来事の記録（セーフティカーのプロンプトと同じもの）
+## 共有する出来事の記録（セーフティカーのプロンプト PR #95 と同じもの）
+- 名前と置き場所はセーフティカーのプロンプトが決めたもの: `crates/sim-session/src/incidents.rs` の `IncidentLog`（読むだけの記録。tick ごとの出来事に tick、車、s、t を付ける。World に書き戻さない）。先に実行されたプロンプトが作り、後のものは種類を足すだけ（今ある種類と順番は変えない、別の判定を二重に作らない）。そのうち 2 台の接触の種類はこのプロンプトの持ち分で、下の `ContactPair` がその材料になる。
 - `crates/sim-core`: 接触の計算の中で、力が 0 より大きかった組ごとに `ContactPair { a, b, force_n, closing_mps, depth_m, point, normal }`（a < b の番号）を、今の計算と同じ順に並べて残す。`World::last_contact_pairs() -> &[ContactPair]` で前の物理の tick の分を読む。物理には一切戻さない（力・順番・浮動小数の計算はそのまま）。スイッチが off なら何も確保しない。
-- `crates/sim-session/src/incidents.rs`: `RaceSession::incidents() -> &[IncidentEvent]`。1 件は、tick（始まり）、終わりの tick、種類（`Contact { a, b, peak_force_n, max_closing_mps }`、`Spin`、`Off`（4 輪がコース外）、`Stopped`（コース上で止まった）、`Retired`）、場所（s、t、周回）、そのときの両方の車の状態の要約。同じ 2 台が 1 秒以内に続けて触れたものは 1 件にまとめる。記録は読み出し専用で、`passes()` と同じく tick の順に足すだけ。
-- Pb2Config のスイッチ `incident_log`（既定 off）。off のとき今と 1 ビットも違わない。on でも物理は 1 ビットも違わない（記録するだけ）。
+- `crates/sim-session/src/incidents.rs` の `IncidentLog`: `RaceSession::incidents()` で読む（1 件は `IncidentEvent`。セーフティカーの作業が先に別の名前の読み出しを作っていれば、そちらに合わせる）。1 件は、tick（始まり）、終わりの tick、種類（`Contact { a, b, peak_force_n, max_closing_mps }`、`Spin`、`Off`（4 輪がコース外）、`Stopped`（コース上で止まった）、`Retired`）、場所（s、t、周回）、そのときの両方の車の状態の要約。同じ 2 台が 1 秒以内に続けて触れたものは 1 件にまとめる。記録は読み出し専用で、`passes()` と同じく tick の順に足すだけ。
+- Pb2Config のスイッチ `incident_log`（既定 off。セーフティカーの作業が先に別のスイッチを作っていれば、そちらを使う）。off のとき今と 1 ビットも違わない。on でも物理は 1 ビットも違わない（記録するだけ）。
 - FFI: `sim_race_incidents(race, out, cap, written)`（`sim_race_passes` と同じ形）と `SimIncidentEvent`。ABI の版をそのときの値から 1 上げる。古い DLL では UE が今の推測に戻る。
 - 先に作る方は、この形を ADR に書く。後の方は、足りない種類や項目を「足すだけ」で使う（今ある項目の意味を変えない）。
 
@@ -135,11 +136,11 @@ Racing リポジトリ（github.com/oh12kj-dot/Racing）に、車どうしの接
 13. 製品のプリセット（Pb2Config::app、app_gt3、app_road、app_road_laps）でスイッチを on にするのは、第6段のあと KJ が言ったときだけ。それまではスイッチを切ったまま master に入れられる形にする。
 14. 止まる所は各段のあと。
 
-## 共有する出来事の記録（同じ日に書かれた「セーフティカーと黄旗」のプロンプトと共有する）
-出来事の記録は 1 つだけ作る。準備 4 で、origin/master と作業中のブランチに、すでに出来事の記録（下の名前か、セーフティカーの作業が付けた別の名前）があるかを調べる。あれば作らずにそれを使い、足りない種類や項目を「足すだけ」にする（今ある項目の意味を変えない）。無ければ第2段で次の形で作り、ADR に書く。
+## 共有する出来事の記録（同じ日に書かれた「セーフティカーと黄旗」のプロンプト PR #95 と共有する）
+出来事の記録は crates/sim-session/src/incidents.rs の IncidentLog 1 つだけにする（名前と置き場所はセーフティカーのプロンプトが決めたもの。「タイヤと燃料の作戦」のプロンプトも同じものを使う約束）。読むだけの記録で、World に書き戻さない。準備 4 で、origin/master と作業中のブランチに incidents.rs があるかを調べる。あれば作らずにそれを使い、足りない種類や項目を「足すだけ」にする（今ある種類と順番と項目の意味を変えない、別の判定を二重に作らない）。2 台の接触の種類はこの作業の持ち分。無ければ第2段で次の形で作り、ADR に書く。
 - crates/sim-core: 接触の計算の中で、力が 0 より大きかった組ごとに ContactPair { a, b, force_n, closing_mps, depth_m, point, normal }（a < b）を、今の計算と同じ順に並べて残す。World::last_contact_pairs() -> &[ContactPair] で、前の物理の tick の分を読む。物理には一切戻さない。スイッチが off なら何も確保しない。
-- crates/sim-session/src/incidents.rs: RaceSession::incidents() -> &[IncidentEvent]。1 件は、始まりの tick、終わりの tick、種類（Contact { a, b, peak_force_n, max_closing_mps }、Spin、Off（4 輪がコース外）、Stopped（コース上で止まった）、Retired）、場所（s、t、周回）、判定に要る両方の車の状態の要約。同じ 2 台が 1 秒以内に続けて触れたものは 1 件。tick の順に足すだけ（passes() と同じ）。
-- Pb2Config のスイッチ incident_log（既定 off）。
+- crates/sim-session/src/incidents.rs の IncidentLog: RaceSession::incidents() で読む（1 件は IncidentEvent。先にできた読み出しの名前があればそれに合わせる）。1 件は、始まりの tick、終わりの tick、種類（Contact { a, b, peak_force_n, max_closing_mps }、Spin、Off（4 輪がコース外）、Stopped（コース上で止まった）、Retired）、場所（s、t、周回）、判定に要る両方の車の状態の要約。同じ 2 台が 1 秒以内に続けて触れたものは 1 件。tick の順に足すだけ（passes() と同じ）。
+- Pb2Config のスイッチ incident_log（既定 off。先にできたスイッチがあればそれを使う）。
 - FFI: sim_race_incidents(race, out, cap, written)（sim_race_passes と同じ形）と SimIncidentEvent。ABI の版は、そのときの origin/master の値に 1 足す。
 
 ## 検証の決まり（KJ の指示。どの段もこれに従う）
@@ -178,7 +179,7 @@ CLAUDE.md の 9 節（AGENTS.md も同じ中身）を全部守る。要点:
 ## 止まる条件（止まって KJ に報告し、返事を待つ）
 - コミットしていない変更が本体にある、作業フォルダが作れない、fetch が失敗した。
 - 準備 4 で、走行ロジックの作業（driving-v2-* など）が origin/master にまだ入っておらず、crates/sim-core/src/world.rs か contact.rs か crates/sim-session/src/lib.rs を変えている。このときは第0段と第1段（読むだけと文書だけ）まで進めて止まり、「走行の作業が master に入ってから第2段に進むか、今の master で進めて後で取り込み直すか」を聞く。
-- 準備 4 で、セーフティカーの作業が出来事の記録を作りかけている（master の外）。どちらで作るかを聞く。
+- 準備 4 で、セーフティカーかタイヤと燃料の作戦の作業が incidents.rs を作りかけている（master の外）か、IncidentLog とは名前の違う似た記録が先にできている。どちらで作るかを聞く。
 - 第4段の前に、最適化（optimize-*）か順位表の下のパネル（hud-*、panel-* など）の作業ブランチが、master に入らずに同じ UE のファイルを変えている。第5段の前に、車の音の作業（sound-*）が master に入らずに RaceAudio.* を変えている。
 - 自分の変更で、製品プリセットのダイジェストが 1 つでも変わった（スイッチ off でも、消化が「ゴールしたタイムに足す」のまま on にしたときでも）。すぐ戻し、原因を記録してから止まる。
 - 第2段で、記録した組の力と、物理が使った力（last_vehicle_contact）が 1 ビットでも合わない tick がある。
@@ -304,4 +305,4 @@ docs/penalty/YYYY-MM-DD/DESIGN-CONTRACT.md に書き、DECISIONS.md に ADR を 
 
 ## 作ったときの調べ
 - 調べたのは origin/master `8b4b8918`（2026-12-26）。接触の計算は `crates/sim-core/src/contact.rs`、レースの記録と結果は `crates/sim-session/src/lib.rs`、UE の接触の推測は `RaceSpectatorGameMode.cpp` の `NoteContactsAndYellows`、実況の決まりは docs/commentary/design-contract-2.md と docs/commentary-common-gaps.md。走行ロジックのプロンプトは `driving-prompt-2026-12-25` の docs/driving/REBUILD-PROMPT-DRIVING.md（接触の基準は score が基準の 1.2 倍以内）。
-- セーフティカーと黄旗のプロンプトは同じ日に別に書いていて、このプロンプトを書いた時点ではまだ出来ていない。出来事の記録の名前が違っていたら、先に貼る方に合わせる（準備 4 で AI が調べる）。
+- セーフティカーと黄旗のプロンプト（下書き PR #95、`safety-car-prompt-2026-12-26` の docs/safety-car/SAFETY-CAR-PROMPT.md）が決めた出来事の記録（`crates/sim-session/src/incidents.rs` の `IncidentLog`）に名前を合わせた。接触の種類と、その材料の `ContactPair`（sim-core）と FFI の `sim_race_incidents` は、このプロンプトが足す分。
