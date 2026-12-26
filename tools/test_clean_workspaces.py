@@ -365,15 +365,15 @@ class WorktreeRetention(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "win32", "junctions are a Windows thing")
     def test_remove_worktree_stops_at_a_private_copy_of_the_assets(self):
         path, _ = self.linked()
-        (path / "build" / "mine").mkdir()
-        (path / "build" / "mine" / "edit.uasset").write_bytes(b"1")
+        (path / "build" / "私の素材").mkdir()
+        (path / "build" / "私の素材" / "edit.uasset").write_bytes(b"1")
         (path / "build" / "race-pa").mkdir()
         (path / "build" / "race-pa" / "green.wav").write_bytes(b"1")
         self.assertEqual(self.prune("remove-worktree", "one", "--apply"), 2)
-        self.assertIn("build/mine", self.out.getvalue())
+        self.assertIn("build/私の素材", self.out.getvalue())
         self.assertNotIn("race-pa", self.out.getvalue())  # every packaging makes it again
-        self.assertTrue((path / "build" / "mine" / "edit.uasset").is_file() and (path / "build" / "Content").exists())
-        self.assertEqual(self.prune("remove-worktree", "one", "--apply", "--discard", "build/mine"), 0, self.err.getvalue())
+        self.assertTrue((path / "build" / "私の素材" / "edit.uasset").is_file() and (path / "build" / "Content").exists())
+        self.assertEqual(self.prune("remove-worktree", "one", "--apply", "--discard", "build/私の素材"), 0, self.err.getvalue())
         self.assertFalse(path.exists())
 
     @unittest.skipUnless(sys.platform == "win32", "junctions are a Windows thing")

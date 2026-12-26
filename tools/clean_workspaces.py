@@ -91,7 +91,7 @@ def git(*args: str, cwd: Path | None = None) -> str:
     # Resolve REPO at call time (not as a default argument) so tests can
     # point the tool at a temporary repository.
     out = subprocess.run(
-        ["git", *args], cwd=str(cwd or REPO), capture_output=True, text=True, check=False
+        ["git", *args], cwd=str(cwd or REPO), capture_output=True, text=True, encoding="utf-8", errors="replace", check=False
     )
     return out.stdout
 
@@ -799,11 +799,11 @@ WORK_OUTPUT = ("ue/Binaries", "ue/Intermediate", "ue/Saved", "ue/DerivedDataCach
 def private_files(path: Path) -> list[str]:
     """Git-ignored files and folders of a worktree that no build makes, such as a private copy of ue/Content."""
     found = []
-    for line in git("-c", "core.quotepath=off", "status", "--porcelain", "--ignored=matching", "--untracked-files=normal", cwd=path).splitlines():
-        rel = line[3:].strip('"').rstrip("/")
-        if not line.startswith("!! ") or rel in WORK_OUTPUT or rel.endswith(("__pycache__", ".pyc")):
+    for line in git("-c", "core.quotepath=off", "status", "--porcelain", "--ignored=matching", "--untracked-files=normal", "-z", cwd=path).split("\0"):
+        rel = line[3:].rstrip("/")
+        if not line.startswith("!! ") or f"{rel}/".startswith(tuple(f"{w}/" for w in WORK_OUTPUT)) or rel.endswith(("__pycache__", ".pyc")):
             continue
-        if (path / rel).is_file():
+        if (path / rel).is_file() or not os.path.lexists(path / rel):  # a name that cannot be read counts as someone's file
             found.append(rel)
         elif not is_link(path / rel):
             for root, dirs, files in os.walk(path / rel):
@@ -849,6 +849,14 @@ def why_not_remove(path: Path, discard: list[str]) -> str | None:
     return f"{n} processes of this folder are running" if n else None
 
 
+def has_repository(path: Path) -> bool:
+    """Whether a folder is a checkout of anything. What a removal left behind has no .git, or one that points nowhere."""
+    dot = path / ".git"
+    if dot.is_file():
+        return Path(dot.read_text("utf-8", "replace").partition(":")[2].strip()).exists()
+    return dot.exists()
+
+
 def cmd_remove_worktree(args) -> int:
     """One session's own work folder, build/wt-<name>, with everything built in it. The branch stays."""
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*", args.name):  # no dots, no slashes: the path stays below build/
@@ -865,7 +873,7 @@ def cmd_remove_worktree(args) -> int:
     entry = next((w for w in worktree_blocks() if Path(w[0]).resolve() == path), None)
     why = None
     if entry is None:
-        if not (begun.is_file() and path.is_dir()):
+        if not (begun.is_file() and path.is_dir()) or has_repository(path):
             print(f"STOP: {path} is not a worktree of this repository")
             return 2
         print(f"an earlier removal of {path} was cut short; finishing it")
