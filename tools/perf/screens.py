@@ -1,7 +1,7 @@
 """Pictures of the app's own screens and the app's self-tests, for before/after checks of the UE code.
   py -I tools/perf/screens.py shots PKG OUT [--only menu,settings,...]   menu, settings, garages, drive, cockpit, HUD, finish, series
   py -I tools/perf/screens.py tests PKG OUT                              every self-test switch, exit code and report
-  py -I tools/perf/screens.py flow PKG OUT                               what the director shows, frame by frame, at a fixed time step
+  py -I tools/perf/screens.py flow PKG OUT                               (Development) what the director shows, frame by frame
   py -I tools/perf/screens.py flowdiff OUT_A OUT_B                       compares two flow folders
 Each run gets its own -UserDir under OUT, so no saved setting of the player is read or written.
 bench.py (tools/diagnostics/course_vfx) launches and watches the run.
@@ -13,6 +13,7 @@ import os
 import re
 import shutil
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -27,6 +28,7 @@ SHOTS = {
     "menu": (["-SimAppRaceMenuTest=5-key", "-SimAppRaceMenuCapture={out}/menu.png", "-SimAppRaceHudCapture={out}/menu_race.png",
               "-SimAppRaceMenuReport={out}/menu.txt"], ""),
     "settings": (["-SimAppSettingsTest=write", "-SimAppSettingsCapture={out}/settings.png", "-SimAppSettingsReport={out}/settings.txt"], ""),
+    "settings_panel": (["-SimAppStopAtFinish"], HOLD + "venueview:road;wait:2;key:F8;wait:2;shot:settings_panel;key:F8;wait:1;shot:settings_closed"),
     "garage_gt3": (["-SimAppGarage=gt3"], "wait:4;garagepose:35,12,620,50;wait:3;shot:garage_gt3"),
     "garage_formula": (["-SimAppGarage=formula"], "wait:4;garagepose:35,12,620,50;wait:3;shot:garage_formula"),
     "garage_road": (["-SimAppGarage=road"], "wait:4;garagepose:35,12,620,50;wait:3;shot:garage_road"),
@@ -50,7 +52,7 @@ TESTS = {
     "DisplayPresetTest": ["-SimAppDisplayPresetTest", "-SimAppResolutionReport={out}/preset.txt"],
     "HdrTest": ["-SimAppHdrTest", "-SimAppHdrReport={out}/hdr.txt"],
     "HudAutoHideTest": ["-SimAppHudAutoHideTest", "-SimAppHudAutoHideReport={out}/autohide.txt"],
-    "VenuePATest": ["-SimAppVenuePATest"],
+    "VenuePATest": ["-SimAppVenuePATest", "-SimAppAudioSilentDeviceCheck", "-SimAppScript=waitplay:1;quit"],  # says ok=1 in the log of the Development build
     "Menu5click": ["-SimAppRaceMenuTest=5-click", "-SimAppRaceMenuReport={out}/menu.txt"],
     "Menu8keyRainDamage": ["-SimAppRaceMenuTest=8-key", "-SimAppRaceMenuTestRain", "-SimAppRaceMenuTestDamage", "-SimAppRaceMenuReport={out}/menu.txt"],
     "MenuFormula": ["-SimAppRaceMenuTest=formula-key", "-SimAppRaceMenuReport={out}/menu.txt"],
@@ -59,21 +61,27 @@ TESTS = {
 }
 REPORTS = ["-SimAppLiveCameraReport={out}/camera.txt", "-SimAppBroadcastReport={out}/broadcast.txt",
            "-SimAppInstantReplayReport={out}/replay.txt"]
-# A fixed step (-benchmark -fps=60) and a race computed ahead make every shown frame the same in two runs of one build.
+# A fixed step (-benchmark -fps=60; the Development build only, Shipping ignores it) and a race computed ahead before the
+# first picture make every shown frame the same in two runs of one build. No picture is drawn. The intro waits by
+# the wall clock, so it runs as usual.
 STEP = ["-benchmark", "-fps=60", "-SimAppStopAtFinish"]
-AHEAD = "pause;waitframes:{n};play;"
 FLOWS = {
-    "live": (["-SimAppEnableInstantReplay"], AHEAD.format(n=9000) + "waitplay:130"),
-    "jumps": (["-SimAppEnableInstantReplay"], AHEAD.format(n=9000) + "waitplay:12;nextpass;waitplay:60;seek:30;waitplay:36;select:7;"
+    "live": (["-SimAppEnableInstantReplay", "-SimAppPreroll=140"], "waitplay:130"),
+    "jumps": (["-SimAppEnableInstantReplay", "-SimAppPreroll=205"], "waitplay:12;nextpass;waitplay:60;seek:30;waitplay:36;select:7;"
               "waitplay:42;skip:20;waitplay:75;speed:4;waitplay:110;speed:1;waitplay:120"),
-    "wet": (["-SimAppLightRain", "-SimAppEnableInstantReplay"], AHEAD.format(n=6000) + "waitplay:80"),
-    "road": (["-SimAppRoad"], AHEAD.format(n=6000) + "waitplay:80"),
-    "formula": (["-SimAppFormula"], AHEAD.format(n=6000) + "waitplay:80"),
-    "grid": (["-SimAppEnableGridShow"], AHEAD.format(n=3000) + "waitplay:15"),
-    "grid_skip": (["-SimAppEnableGridShow"], AHEAD.format(n=3000) + "waitgrid:-14;seekgrid:-0.05;waitplay:15"),
+    "wet": (["-SimAppLightRain", "-SimAppEnableInstantReplay", "-SimAppPreroll=90"], "waitplay:80"),
+    "road": (["-SimAppRoad", "-SimAppPreroll=90"], "waitplay:80"),
+    "formula": (["-SimAppFormula", "-SimAppPreroll=90"], "waitplay:80"),
+    "grid": (["-SimAppEnableGridShow", "-SimAppPreroll=30"], "waitplay:15"),
+    "grid_skip": (["-SimAppEnableGridShow", "-SimAppPreroll=30"], "waitgrid:-14;seekgrid:-0.05;waitplay:15"),
     "intro": (["-SimAppRaceMenuTest=5-key", "-SimAppEnableBroadcastIntro", "-SimAppEnableGridShow", "-SimAppBroadcastIntroReport={out}/intro.txt",
                "-SimAppRaceMenuReport={out}/menu.txt", "-SimAppBroadcastIntroCapture={out}/intro.png", "-SimAppRaceHudCapture={out}/first.png"], ""),
 }
+# The pit crews of a race with stops take several minutes to compute: only with --only pits_gt3,pits_formula,pits_road.
+PIT_AT = ("-.64", "2.53", "5.69", "7.83", "8.92", "12.3")
+PITS = "".join(f"pitseek:1,{t};waitplay:.1;pitcrewstate:{i}.txt;" for i, t in enumerate(PIT_AT)) + "pitseek:2,2.53;waitplay:.1;pitcrewstate:other.txt"
+for _name, _opts in (("pits_gt3", []), ("pits_formula", ["-SimAppFormula"]), ("pits_road", ["-SimAppRoad"])):
+    FLOWS[_name] = (_opts + ["-SimAppLaps=8", "-SimAppPreroll=560", "-SimAppPitCrewReport={out}/pit"], PITS)
 CUT = ("kind", "rig", "car", "replay")
 
 
@@ -119,16 +127,35 @@ def go(pkg, out, name, opts, script, timeout):
     shutil.rmtree(d, ignore_errors=True)
     d.mkdir(parents=True)
     a = [o.replace("{out}", d.as_posix()) for o in opts]
-    m = bench.run(pkg, d, RES + SEED + a, script + ";quit" if script else "", timeout=timeout, userdir=d / "user", detailed_threads=False)
+    seed = [s for s in SEED if s != "-SimAppNoRaceAudio" or "-SimAppAudioSilentDeviceCheck" not in a]
+    m = bench.run(pkg, d, RES + seed + a, script + ";quit" if script else "", timeout=timeout, userdir=d / "user", detailed_threads=False)
     kept = {}
     for f in sorted(d.glob("*.txt")):
         kept[f.name] = f.read_text("utf-8", "replace")
     for f in (d / "user").rglob("GameUserSettings.ini"):
         kept["GameUserSettings.ini"] = f.read_text("utf-8-sig", "replace")
+    for f in (d / "user/Saved/Logs").glob("RaceSpectator.log"):
+        said = re.findall(r"SIMAPP [^\n]*(?:self-?test|test=)[^\n]*", f.read_text("utf-8", "replace"), re.I)
+        if said:
+            kept["log.txt"] = "\n".join(said) + "\n"
     r = dict(exit=m["exit"], killed=m["killed"], wall=m["wall"], pngs=sorted(p.name for p in d.glob("*.png")),
              text={k: hashlib.sha256(v.encode()).hexdigest()[:16] for k, v in kept.items()})
     (d / "kept.json").write_text(json.dumps(kept, ensure_ascii=False, indent=1), "utf-8")
     print(f"{name}: exit={r['exit']} killed={r['killed']} wall={r['wall']} {r['pngs'] or ''} {r['text'] or ''}", flush=True)
+    return r
+
+
+def shown(pkg, out, name, opts, script, timeout):
+    """go(), again (three times at most) while a picture still shows the loading screen: the waits of a script count
+    seconds, and a busy machine can still be loading then. That screen is a plain field; its PNG has about 45 KB, the
+    smallest real screen (the menu) 115 KB."""
+    for _ in range(3):
+        r = go(pkg, out, name, opts, script, timeout)
+        early = [p.name for p in (out / name).glob("*.png") if p.stat().st_size < 80_000]
+        if not early:
+            break
+        print(f"{name}: the loading screen in {early}", flush=True)
+        r["loading"] = early
     return r
 
 
@@ -143,19 +170,21 @@ def main():
         p.add_argument("pkg", type=Path)
         p.add_argument("out", type=Path)
         p.add_argument("--only", default="")
+        p.add_argument("--jobs", type=int, default=1, help="runs at once (flow and tests need no quiet machine)")
         p.add_argument("--x", default="", help="extra options for every run")
     o = ap.parse_args()
     if o.mode == "flowdiff":
         sys.exit(1 if flowdiff(o.a.resolve(), o.b.resolve()) else 0)
     out = o.out.resolve()
-    flows = {k: (v[0] + STEP + ([] if k == "intro" else REPORTS), v[1]) for k, v in FLOWS.items()}
+    flows = {k: (v[0] + ([] if k == "intro" else STEP + REPORTS + ["-nullrhi", "-nosound"]), v[1]) for k, v in FLOWS.items()}
     table = {"shots": SHOTS, "flow": flows, "tests": {k: (v, "") for k, v in TESTS.items()}}[o.mode]
-    names = [n for n in table if not o.only or n in o.only.split(",")]
-    res = {n: go(o.pkg.resolve(), out, n, table[n][0] + o.x.split(), table[n][1], 420) for n in names}
+    names = [n for n in table if n in o.only.split(",") or not o.only and not n.startswith("pits_")]
+    with ThreadPoolExecutor(o.jobs) as pool:
+        res = dict(zip(names, pool.map(lambda n: (shown if o.mode == "shots" else go)(o.pkg.resolve(), out, n, table[n][0] + o.x.split(), table[n][1], 1200 if n.startswith("pits_") else 420), names)))
     f = out / f"{o.mode}.json"
     old = json.loads(f.read_text("utf-8")) if f.exists() else {}
     f.write_text(json.dumps({**old, **res}, indent=1), "utf-8")
-    bad = [n for n, r in res.items() if r["killed"] or (o.mode == "tests" and r["exit"] != 0)]
+    bad = [n for n, r in res.items() if r["killed"] or r.get("loading") or (o.mode == "tests" and r["exit"] != 0)]
     print("NOT PASSED:", bad or "none")
     sys.exit(1 if bad else 0)
 

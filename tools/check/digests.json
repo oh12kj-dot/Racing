@@ -1,0 +1,18 @@
+{
+ "about": "The recorded race results. product: ticks and digest of tools/check/product_digest. app: digest, frames and finish frame of S1 to S4 (tools/diagnostics/course_vfx/scenes.py digest). They change only when crates/ or assets/ change on purpose: then write the new values in the same commit and say why. Recorded on KJPC with commit a46ed8dc, 2026-12-26; another processor or compiler may give others.",
+ "product": {
+  "app5": [30000, "89e419731923fcdd"],
+  "gt3_5": [30000, "ba68f18d7591ea8b"],
+  "gt3_5_rain": [30000, "59296da2ac3085b8"],
+  "gt3_8": [48000, "96f3d22bae90d867"],
+  "legacy": [9000, "de2849f867ef4b10"],
+  "road": [30000, "c4ce7b4b2b12b5e7"],
+  "road_rain": [30000, "d12127783ee421b4"]
+ },
+ "app": {
+  "S1": ["0x012d0a0acfd7b1ae", 13257, 10892],
+  "S2": ["0x56da197061a57469", 37137, 35379],
+  "S3": ["0xc7aca0f21823446a", 23905, 21387],
+  "S4": ["0x539207f987d8c502", 15638, 12148]
+ }
+}

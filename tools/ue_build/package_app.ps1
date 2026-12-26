@@ -68,10 +68,12 @@ foreach ($Gate in @("preflight", "content")) {
 if ($LASTEXITCODE -ne 0) { Write-Warning "ue/Content is not the one in content-manifest.json: this package will not look like the released one" }
 $Manifest = Get-Content -Raw (Join-Path $PSScriptRoot "distribution.json") | ConvertFrom-Json
 
+# What this package is made from, taken before the build: run_checks.py refuses a package of another source.
+$SourceKey = (& $Python -X utf8 (Join-Path $Repo "tools\check\run_checks.py") source-key | Select-Object -Last 1)
 $Uat = Join-Path $EngineDir "Engine\Build\BatchFiles\RunUAT.bat"
 $ArgList = @("BuildCookRun", "-project=$Uproject", "-noP4", "-platform=Win64", "-clientconfig=$Config",
     "-build", "-cook", "-stage", "-pak", "-archive", "-archivedirectory=$Archive", "-unattended", "-utf8output",
-    "-WaitForUATMutex", "-ubtargs=-CompilerVersion=$CompilerVersion",
+    "-WaitForUATMutex", "-ubtargs=-CompilerVersion=$CompilerVersion -WaitMutex",
     "-AdditionalCookerOptions=-ddc=InstalledNoZenLocalFallback")
 if ($Config -eq "Shipping") {
     $ArgList += "-stagingdirectory=$Archive.stage"
@@ -206,6 +208,7 @@ $Dirty = (& git -C $Repo status --porcelain 2>$null)
 $Stamp = "$Commit"
 if ($Dirty) { $Stamp = "$Commit-dirty" }
 Set-Content -LiteralPath (Join-Path $Archive "Windows\SOURCE_COMMIT.txt") -Value $Stamp -Encoding ASCII
+Set-Content -LiteralPath (Join-Path $Archive "SOURCE_KEY.txt") -Value "$SourceKey" -Encoding ASCII
 # The debug symbols (234 MiB, 18% of the package) are not needed to run the game. Shipping keeps them next to
 # the package, outside Windows\, so they never reach dist but still match this exact build for crash analysis.
 if ($Config -eq "Shipping") {
