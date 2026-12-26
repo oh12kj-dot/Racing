@@ -51,6 +51,7 @@
 #include "RaceTestDrive.h"
 #include "RaceCameraRig.h"
 #include "RaceGarageRoom.h"
+#include "RaceDirectorDesk.h"
 #include "RaceSpectatorGameMode.generated.h"
 
 class ACineCameraActor;
@@ -63,9 +64,6 @@ class SRaceGarageOverlay;
 class SRaceLoadingOverlay;
 class SRaceSettings;
 struct FRaceStartActions;
-
-/** The shot on air before the cameras moved, to notice a cut. */
-struct FRaceShotMark { bool bShot; double StartT; int32 Rig, Car; ECamKind Kind; };
 
 enum class ERaceMenuStep : uint8 { Busy, Open, StartRace };
 
@@ -125,6 +123,7 @@ public:
 	FRaceTestDrive Drive{*this};
 	FRaceCameraRig View{*this};
 	FRaceGarageRoom Garage{*this};
+	FRaceDirectorDesk Desk{*this};
 
 	/** Prepares the race and starts its worker: the steps below, in this order. */
 	void StartRace(uint32 MenuLaps = 0);
@@ -141,11 +140,6 @@ public:
 	bool StartWorker(FSimRaceInputs&& Inputs);
 	void SaveLastRaceSetup(const FRacePlan& Plan) const;
 	void ResetReplayNotes();
-	void ResetAirTime();
-	void ForgetShot();
-	void NoteDirectorJump();
-	void RestDirector();
-	void FollowPass(int32 Car, double Seconds);
 	void AskReturnToStart();
 	void SetWaitingForChoice(bool bWait);
 	void ReadIntroOptions();
@@ -164,12 +158,8 @@ public:
 	void AdvanceClock(float DeltaSeconds);
 	void TickReplay(float DeltaSeconds, bool bWasReplay);
 	void MoveCamera(float DeltaSeconds, bool bReplay, bool bWasReplay);
-	FRaceShotMark ShotMark() const;
-	void NoteShot(FRaceFrameTimer& Timer, const FRaceShotMark& Before);
-	void ReportLiveCamera(double MotionSeconds, float DeltaSeconds, bool bReplay);
 	FPictureMoment DescribePicture(double PictureSeconds, double MotionSeconds) const;
 	void UpdateSound(const FPictureMoment& P, float DeltaSeconds);
-	void SpeakPitCompare(bool bReplay);
 	/** Shows and steps the start menu. StartRace: the choice is made and RaceLaps holds its laps. */
 	ERaceMenuStep TickStartMenu(uint32& RaceLaps);
 	FRaceStartActions StartMenuActions();
@@ -225,7 +215,6 @@ public:
 	void WriteSceneReports();
 	void WriteRaceReport(const FRaceTotals& Totals, int64 FinishFrame, const FString& DustLine) const;
 	void WriteCameraReports() const;
-	void LogDirector();
 	void Fail(const FString& What, int32 ExitCode);
 
 	void SkipSeconds(double Delta);
@@ -275,7 +264,6 @@ public:
 	void UpdateSeriesHud(FHudModel& M) const;
 	void OpenRacePicture();
 	void UpdateGridCamera();
-    int64 LastPitSpokenKey=-1;
     void UpdateBroadcastHud(FHudModel& Model, int64 Frame, const FSimFrame& F, bool bFinal);
 	void RunScript(float DeltaSeconds);
 	/** Repeat: the same step runs again next frame (it waits, or the app is ending). */
@@ -294,17 +282,13 @@ public:
 	// Cameras and director (M4).
 	/** Circuit, venue, pit crew, rigs, cameras and map, in this order. False: Fail() has been called. */
 	bool SetupTrackAndRigs();
-	void GiveRigsTo(IRaceDirector& Chooser);
 	void DrawTrackMap();
-	void BuildDirectorInput(int64 FrameIdx, FDirectorInput& Out);
-	void UpdateDirector(float DeltaSeconds, bool bOmitLivePicture = false);
 	void UpdateInstantReplay(float DeltaSeconds);
 	bool StartFinishReview(int64 FrameIdx);
 	void TraceFinishReview(const TCHAR* Stage) const;
 	FString FinishReviewWinner, FinishReviewMover, FinishReviewMove;
 	double FinishReviewTime = 0.;
 	bool bFinishReviewShown = false, bFinishReviewClip = false;
-	bool HasUrgentLiveAction(const FSimFrame& Frame) const;
 	void AimInstantReplay(float DeltaSeconds, bool bSnap);
 	FBroadcastReplay InstantReplay;
 	bool bInstantReplayEnabled = false;
@@ -322,14 +306,6 @@ public:
 	FRotator InstantReplayRotation = FRotator::ZeroRotator;
 	float InstantReplayFocal = 45.f;
 	double InstantReplayNextSample = 0.;
-	void AimCamera(float DeltaSeconds, bool bSnap);
-	// The automatic broadcast picture is on: a director drives the camera, and the viewer
-	// has not taken it over (manual car, free camera, cockpit) nor opened the venue overview.
-	bool IsLiveBroadcastView() const;
-	void TrackPassVisibility();
-	void AccumulateAir(const FDirectorInput& In, bool bNewShot, bool bCounted);
-	void SelectCar(int32 Car);
-	void KeyDigit(int32 Digit);
 	void KeyCamera();
 	void KeyInspect();
 	void KeyCockpit();
@@ -353,7 +329,6 @@ public:
 	void KeyFreeCam();
 	void ExitFreeCam();
 	void FreeMouseWheel(float Delta);
-	int32 OnboardWindowCar() const;
 	void ToggleHelp();
 	void ToggleBoard();
 	void ToggleTower();
@@ -384,16 +359,9 @@ public:
 	double CmdSecondsValue = 0.0;
 	// Read per frame by TickStartMenu, TickDrive and Tick; cached here with the others.
 	bool bCmdGarageMenuTest = false;
-	// Screen match: at 1x the director steps once per recording frame and keeps what was on air at each.
-	static constexpr int32 OnAirRingSize = 128;
-	FRaceAudioOnAir OnAirRing[OnAirRingSize];
-	int64 DirectorStepped = -1, NewestOnAir = -1;
-	void RecordOnAir(int64 Frame);
 
 	UPROPERTY()
 	TObjectPtr<ACineCameraActor> Camera;
-
-	int32 FocusCar = INDEX_NONE; // car followed after "next pass"
 
 	// Track map: centreline normalized to [0,1]^2 once the track is loaded.
 	TArray<FVector2D> MapLinePts;
@@ -429,29 +397,9 @@ public:
     int32 LoadingShownFrames = 0;    // frames since the garage / drive became playable
     void ShowLoading(const TCHAR* Subtitle);
     void HideLoading();
-    void IsolatePhotoCar();
 
     void KeyScreenshot();
-	double BroadcastReportNext = 0.;
 	UPROPERTY()
 	TObjectPtr<ACineCameraActor> AppCam;
-	TUniquePtr<IRaceDirector> Director; // director v1 (v0 was retired 2026-12-13; FRaceDirector remains for rig picking)
-	double AirRace = 0.0, AirBattleAvail = 0.0, AirBattle = 0.0, AirLeader = 0.0, AirOnboard = 0.0, AirShotSum = 0.0;
-	int32 AirShots = 0, AirPingPong = 0, AirWide = 0, AirWideEarly = 0;
-	TArray<double> AirByCar;
-	TMap<FString, double> AirStoryEnd;
-	TMap<int32, double> AirCarEnd;
-	TArray<uint8> IncidentSeen;
-	FShot AppliedShot;             // last shot the camera was set up for
-	bool bHasAppliedShot = false;
-	bool bJumpedSinceDirector = false;
-	FString DigitBuffer;
-	double DigitDeadline = 0.0;
-	// Evidence for the acceptance rows: cuts and pass coverage.
-	int32 CutsCounted = 0;
-	int32 CutsShort = 0;
-	double ShortestCutShot = 1e9;
-	double LongestShot = 0.0;
-	TArray<uint8> PassSeen;        // bit 0 swap window played, 1 seen in it, 2 done window played, 3 seen in it
 
 };

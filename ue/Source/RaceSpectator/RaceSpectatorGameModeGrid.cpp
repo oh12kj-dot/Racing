@@ -42,7 +42,7 @@ namespace
 
 bool ARaceSpectatorGameMode::WantsGridShow() const
 {
-    if (Run.bGarage || Run.bTestDrive || !Run.bUseDirector || !Director || !AppCam || FSimAppOptions::Get().bNoGridShow
+    if (Run.bGarage || Run.bTestDrive || !Run.bUseDirector || !Desk.Director || !AppCam || FSimAppOptions::Get().bNoGridShow
         || FMath::Abs(Venue.Track.Length - 4139.087) > 1.0 || FMath::Abs(Venue.Track.StartFinishS) > 0.1) { return false; }
     if (FSimAppOptions::Get().bEnableGridShow) { return true; }
     // As the opening card: a race chosen on the start menu gets it, measurements and tests do not.
@@ -100,7 +100,7 @@ void ARaceSpectatorGameMode::OpenRacePicture()
             Lens->FocusSettings = GridLensFocus;
         }
     }
-    UpdateDirector(0.f);
+    Desk.UpdateDirector(0.f);
     View.MarkReplayCameraCut();
 }
 
