@@ -103,8 +103,6 @@ namespace
 	constexpr double MaxRaceSeconds = 15.0 * 60.0;
 	// -SimAppLaps= is clamped to this (the recording grows with the race length).
 	constexpr uint32 MaxLaps = 50;
-	// "Next pass" lands this long before the pass tick (PLAN APP1 §3 M3).
-	constexpr double PassLeadSeconds = 4.0;
 	float Percentile(TArray<float> V, double P)
 	{
 		if (V.Num() == 0)
@@ -433,7 +431,7 @@ void ARaceSpectatorGameMode::ReportStartMenuTest()
             return;
         }
         const bool bWasPaused=Playback.bPaused;
-        HandleEscape();
+        Controls.HandleEscape();
         if(!Screen.StartMenuPrompt || !Playback.bPaused)
         {
             Fail(TEXT("Escape did not show and pause the return prompt"),4);
@@ -901,8 +899,8 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 	View.TakeViewTarget();
 	if (!Screen.Hud && !Run.bNoHud && !Screen.BroadcastIntro)
 	{
-		CreateHud();
-		BindKeys();
+		Controls.CreateHud();
+		Controls.BindKeys();
 	}
 	if (Screen.Hud) HudDesk.TickControlsAutoHide();
 	Cabin.CheckCockpitMouse();
@@ -1000,7 +998,7 @@ void ARaceSpectatorGameMode::BeginPlayback(int64 Published, int64 Target)
 		// Cut from the graphic to the actual stationary grid at frame zero,
 		// never to an uninitialized view or to an already-running race.
 		if (Run.bUseDirector && Desk.Director && AppCam && Playback.GridShow >= 0.0) Desk.UpdateDirector(0.f);
-		if (!Screen.Hud && !Run.bNoHud) { CreateHud(); BindKeys(); }
+		if (!Screen.Hud && !Run.bNoHud) { Controls.CreateHud(); Controls.BindKeys(); }
 		Menu.TraceBroadcastIntro(TEXT("live"), Published, Target);
 		Menu.RemoveBroadcastIntro();
 	}
@@ -1117,211 +1115,6 @@ void ARaceSpectatorGameMode::UpdateSound(const FPictureMoment& P, float DeltaSec
     }
 }
 
-void ARaceSpectatorGameMode::SeekSeconds(double Seconds)
-{
-	if (Playback.Phase != ERacePhase::Playing)
-	{
-		return;
-	}
-	// Before the race every jump goes to its start.
-	if (Playback.GridShow < 0.0) { Grid.EndGridShow(); return; }
-	Playback.ShowAt(FMath::Clamp(Seconds, 0.0, Playback.LiveEdgeSeconds()));
-	Desk.NoteDirectorJump();
-	if (Replay.InstantReplay.OnAir().IsSet()) { View.MarkReplayCameraCut(); Desk.ForgetShot(); }
-	Replay.CancelReplay();
-    RaceAudio.Discontinuity();
-    Cabin.NoteCabinJump();
-	Desk.IsolatePhotoCar();
-	Field.ApplyPlayback(Playback.PlaySeconds);
-	HudDesk.UpdateHud();
-}
-
-void ARaceSpectatorGameMode::SkipSeconds(double Delta)
-{
-	SeekSeconds(Playback.PlaySeconds + Delta);
-	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op skip=%+.0f play_s=%.3f"), Delta, Playback.PlaySeconds);
-}
-
-void ARaceSpectatorGameMode::GoLive()
-{
-	SeekSeconds(Playback.LiveEdgeSeconds());
-	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op live play_s=%.3f"), Playback.PlaySeconds);
-}
-
-void ARaceSpectatorGameMode::NextPass()
-{
-	if (Playback.Phase != ERacePhase::Playing || Playback.Recording->NumPublished() == 0)
-	{
-		return;
-	}
-	Playback.RefreshPasses();
-	const uint64 Tick0 = Playback.Recording->Get(0).SimTick;
-	for (const SimPassEvent& P : Playback.PassCache)
-	{
-		const double PassSeconds = static_cast<double>(P.tick - Tick0) / SimFrameHz;
-		if (PassSeconds > Playback.LiveEdgeSeconds())
-		{
-			break;
-		}
-		const int64 SwapFrame = Playback.OvertakeFrame(P);
-		const double Target = FMath::Max(0.0, static_cast<double>(SwapFrame) / SimFrameHz - PassLeadSeconds);
-		// Strictly after the shown time, so pressing again moves on to the following pass.
-		// A pass is only listed once the frame of its tick is published, so it is always reachable.
-		if (Target > Playback.PlaySeconds + 0.5)
-		{
-			Desk.FollowPass(static_cast<int32>(P.car), Target);
-			Playback.ShowBanner(P.opponent >= 0
-				? FString::Printf(TEXT("PASS   %s  ON  %s"), *RaceRoster::Label(int32(P.car)), *RaceRoster::Label(P.opponent))
-				: FString::Printf(TEXT("PASS   %s"), *RaceRoster::Label(int32(P.car))), P.tick + 3 * SimFrameHz);
-			SeekSeconds(Target);
-			UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op next_pass tick=%llu car=%u opp=%d swap_frame=%lld play_s=%.3f"), P.tick, P.car, P.opponent, SwapFrame, Playback.PlaySeconds);
-			return;
-		}
-	}
-	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op next_pass none play_s=%.3f passes=%d"), Playback.PlaySeconds, Playback.PassCache.Num());
-}
-
-void ARaceSpectatorGameMode::CreateHud()
-{
-	if (!GEngine || !GEngine->GameViewport)
-	{
-		return;
-	}
-	HudDesk.HudActions->TogglePause = [this]() { Playback.TogglePause(); };
-	HudDesk.HudActions->SetSpeed = [this](float S) { Playback.SetSpeed(S); };
-	HudDesk.HudActions->Skip = [this](double D) { SkipSeconds(D); };
-	HudDesk.HudActions->SeekFraction = [this](float V) { SeekSeconds(static_cast<double>(V) * Playback.LiveEdgeSeconds()); };
-	HudDesk.HudActions->GoLive = [this]() { GoLive(); };
-	HudDesk.HudActions->NextPass = [this]() { NextPass(); };
-	HudDesk.HudActions->SelectCar = [this](int32 Car) { Desk.SelectCar(Car); };
-	HudDesk.HudActions->ToggleHelp = [this]() { HudDesk.ToggleHelp(); };
-	HudDesk.HudActions->ToggleBoard = [this]() { HudDesk.ToggleBoard(); };
-	HudDesk.HudActions->ToggleTower = [this]() { HudDesk.ToggleTower(); };
-    HudDesk.HudActions->ToggleSettings = [this]() { Menu.ToggleSettings(); };
-    HudDesk.HudActions->OpenStartMenu = [this]() { Menu.OpenStartMenuPrompt(); };
-	HudDesk.HudActions->DisplayResolution = [this](FIntPoint Size, bool bUpscaled) { Display.SetDisplayResolution(Size,bUpscaled); };
-	HudDesk.HudActions->DisplayWindowMode = [this](EWindowMode::Type Mode) { Display.SetDisplayWindowMode(Mode); };
-	SAssignNew(Screen.Hud, SRaceHud, Screen.HudModel, HudDesk.HudActions).Visibility(EVisibility::Visible);
-	GEngine->GameViewport->AddViewportWidgetContent(Screen.Hud.ToSharedRef(), 10);
-	HudDesk.StartControlsBar();
-	HudDesk.UpdateHud();
-}
-
-void ARaceSpectatorGameMode::KeyScreenshot()
-{
-	const auto* GS = GEngine ? GEngine->GetGameUserSettings() : nullptr;
-	RaceScreenshot::Take(RaceScreenshot::NextPath(), GS ? GS->GetHDRPaperWhiteNits() : RaceHdrOutput::DefaultPaperWhiteNits);
-}
-
-void ARaceSpectatorGameMode::BindKeys()
-{
-	APlayerController* PC = GetWorld()->GetFirstPlayerController();
-	if (!PC)
-	{
-		return;
-	}
-	EnableInput(PC);
-	if (!InputComponent)
-	{
-		return;
-	}
-	// The only list of the viewer's keys. The input component belongs to this actor, so the calls end with it.
-	const auto Press = [this](const FInputChord& Chord, TFunction<void()> Do)
-	{
-		FInputKeyBinding Binding(Chord, IE_Pressed);
-		Binding.KeyDelegate.GetDelegateForManualSet().BindLambda(MoveTemp(Do));
-		InputComponent->KeyBindings.Emplace(MoveTemp(Binding));
-	};
-	const auto Move = [this](const FKey& Axis, TFunction<void(float)> Do)
-	{
-		FInputAxisKeyBinding Binding(Axis);
-		Binding.AxisDelegate.GetDelegateForManualSet().BindLambda(MoveTemp(Do));
-		InputComponent->AxisKeyBindings.Emplace(MoveTemp(Binding));
-	};
-	Press(EKeys::F12, [this]() { KeyScreenshot(); });
-	if (Run.bGarage)
-	{
-		// Only the viewer's own keys: none of the race, camera or replay controls apply here.
-		if (Run.bTestDrive)
-		{
-			Press(EKeys::E, [this]() { Drive.ShiftUp(); });
-			Press(EKeys::Q, [this]() { Drive.ShiftDown(); });
-			Press(EKeys::Gamepad_RightShoulder, [this]() { Drive.ShiftUp(); });
-			Press(EKeys::Gamepad_LeftShoulder, [this]() { Drive.ShiftDown(); });
-			Press(EKeys::M, [this]() { Drive.ToggleAutoShift(); });
-			Press(EKeys::R, [this]() { Garage.GarageReload(true); });
-			Press(EKeys::I, [this]() { Garage.GarageCycleView(); });
-			Press(EKeys::Escape, [this]() { HandleEscape(); });
-			Move(EKeys::MouseX, [this](float Value) { CabinMouseX(Value); });
-			Move(EKeys::MouseY, [this](float Value) { CabinMouseY(Value); });
-			Move(EKeys::MouseWheelAxis, [this](float Value) { FreeMouseWheel(Value); });
-			return;
-		}
-		Press(EKeys::Enter, [this]() { Garage.GarageReload(true); });
-		Press(EKeys::Left, [this]() { Garage.GarageStep(-1); });
-		Press(EKeys::A, [this]() { Garage.GarageStep(-1); });
-		Press(EKeys::Right, [this]() { Garage.GarageStep(1); });
-		Press(EKeys::D, [this]() { Garage.GarageStep(1); });
-		Press(EKeys::C, [this]() { Garage.GarageCyclePaint(); });
-		Press(EKeys::SpaceBar, [this]() { Garage.GarageToggleAuto(); });
-		Press(EKeys::R, [this]() { Garage.GarageResetView(); });
-		Press(EKeys::I, [this]() { Garage.GarageCycleView(); });
-		Press(EKeys::L, [this]() { Garage.GarageSetStudio(!Garage.bGarageStudio); });
-		Press(EKeys::F8, [this]() { Menu.ToggleSettings(); });
-		Press(EKeys::Escape, [this]() { HandleEscape(); });
-		Move(EKeys::MouseX, [this](float Value) { CabinMouseX(Value); });
-		Move(EKeys::MouseY, [this](float Value) { CabinMouseY(Value); });
-		Move(EKeys::MouseWheelAxis, [this](float Value) { FreeMouseWheel(Value); });
-		return;
-	}
-	Press(EKeys::SpaceBar, [this]() { Playback.TogglePause(); });
-	Press(FInputChord(EKeys::Left, false, false, false, false), [this]() { SkipSeconds(-10.0); });
-	Press(FInputChord(EKeys::Left, true, false, false, false), [this]() { SkipSeconds(-60.0); });
-	Press(EKeys::Right, [this]() { SkipSeconds(10.0); });
-	Press(EKeys::Up, [this]() { Playback.StepSpeed(1); });
-	Press(EKeys::Down, [this]() { Playback.StepSpeed(-1); });
-	Press(EKeys::Home, [this]() { SeekSeconds(0.0); });
-	Press(EKeys::L, [this]() { GoLive(); });
-	Press(EKeys::N, [this]() { NextPass(); });
-    Press(EKeys::F8, [this]() { Menu.ToggleSettings(); });
-    Press(EKeys::M, [this]() { ToggleRaceAudio(); });
-    Press(EKeys::J, [this]() { ToggleTeamRadio(); });
-    Press(EKeys::K, [this]() { ToggleCommentary(); });
-	Press(EKeys::Escape, [this]() { HandleEscape(); });
-	Press(EKeys::C, [this]() { KeyCamera(); });
-	Press(EKeys::V, [this]() { KeyInspect(); });
-	Press(EKeys::I, [this]() { KeyCockpit(); });
-    Press(EKeys::R, [this]() { Cabin.ResetCockpitLook(); });
-    Press(EKeys::Tab, [this]() { HudDesk.ToggleRaceHud(); });
-    Move(EKeys::MouseX, [this](float Value) { CabinMouseX(Value); });
-    Move(EKeys::MouseY, [this](float Value) { CabinMouseY(Value); });
-    Move(EKeys::MouseWheelAxis, [this](float Value) { FreeMouseWheel(Value); });
-	Press(EKeys::A, [this]() { KeyAuto(); });
-	Press(EKeys::X, [this]() { KeyFreeCam(); });
-	Press(EKeys::P, [this]() { Pip.TogglePip(); });
-	Press(EKeys::F9, [this]() { Display.CycleDisplayResolution(); });
-	Press(EKeys::F10, [this]() { Display.ToggleDisplayFullscreen(); });
-	Press(EKeys::H, [this]() { HudDesk.ToggleHelp(); });
-	Press(EKeys::B, [this]() { HudDesk.ToggleBoard(); });
-	Press(EKeys::T, [this]() { HudDesk.ToggleTower(); });
-	Press(EKeys::Zero, [this]() { Desk.KeyDigit(0); });
-	Press(EKeys::One, [this]() { Desk.KeyDigit(1); });
-	Press(EKeys::Two, [this]() { Desk.KeyDigit(2); });
-	Press(EKeys::Three, [this]() { Desk.KeyDigit(3); });
-	Press(EKeys::Four, [this]() { Desk.KeyDigit(4); });
-	Press(EKeys::Five, [this]() { Desk.KeyDigit(5); });
-	Press(EKeys::Six, [this]() { Desk.KeyDigit(6); });
-	Press(EKeys::Seven, [this]() { Desk.KeyDigit(7); });
-	Press(EKeys::Eight, [this]() { Desk.KeyDigit(8); });
-	Press(EKeys::Nine, [this]() { Desk.KeyDigit(9); });
-
-	PC->bShowMouseCursor = true;
-	FInputModeGameAndUI Mode;
-	Mode.SetHideCursorDuringCapture(false);
-	Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-	PC->SetInputMode(Mode);
-}
-
 void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
 {
 	// Operations, one per frame, separated by ';':
@@ -1396,7 +1189,7 @@ ARaceSpectatorGameMode::EScriptStep ARaceSpectatorGameMode::RunPlaybackStep(cons
 	else if (Op == TEXT("pause")) { if (!Playback.bPaused) { Playback.TogglePause(); } }
 	else if (Op == TEXT("play")) { if (Playback.bPaused) { Playback.TogglePause(); } }
 	else if (Op == TEXT("speed")) { Playback.SetSpeed(FCString::Atof(*Arg)); }
-	else if (Op == TEXT("skip")) { SkipSeconds(FCString::Atod(*Arg)); }
+	else if (Op == TEXT("skip")) { Controls.SkipSeconds(FCString::Atod(*Arg)); }
 	else if (Op==TEXT("pitseek"))
 	{
         int64 Begin=0;
@@ -1408,7 +1201,7 @@ ARaceSpectatorGameMode::EScriptStep ARaceSpectatorGameMode::RunPlaybackStep(cons
         {
             Desk.SelectCar(Car);
             Run.VenueOverview=TEXT("pitwork");
-            SeekSeconds(Begin/double(SimFrameHz)+FCString::Atod(*Offset));
+            Controls.SeekSeconds(Begin/double(SimFrameHz)+FCString::Atod(*Offset));
         }
         else
         {
@@ -1417,18 +1210,18 @@ ARaceSpectatorGameMode::EScriptStep ARaceSpectatorGameMode::RunPlaybackStep(cons
             return EScriptStep::Repeat;
         }
 	}
-	else if (Op == TEXT("seek")) { SeekSeconds(FCString::Atod(*Arg)); UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op seek play_s=%.3f"), Playback.PlaySeconds); }
+	else if (Op == TEXT("seek")) { Controls.SeekSeconds(FCString::Atod(*Arg)); UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op seek play_s=%.3f"), Playback.PlaySeconds); }
 	else if (Op == TEXT("seekfinish"))
 	{
 		// Relative to the leader's chequered flag (needs the frames to be computed already).
-		if (Facts.LeaderFinishFrame >= 0) { SeekSeconds(static_cast<double>(Facts.LeaderFinishFrame) / SimFrameHz + FCString::Atod(*Arg)); }
+		if (Facts.LeaderFinishFrame >= 0) { Controls.SeekSeconds(static_cast<double>(Facts.LeaderFinishFrame) / SimFrameHz + FCString::Atod(*Arg)); }
 		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op seekfinish play_s=%.3f finish_frame=%lld"), Playback.PlaySeconds, Facts.LeaderFinishFrame);
 	}
-	else if (Op == TEXT("live")) { GoLive(); }
+	else if (Op == TEXT("live")) { Controls.GoLive(); }
 	else if (Op == TEXT("waitgrid")) { if (Playback.GridShow < FCString::Atod(*Arg)) { return EScriptStep::Repeat; } }
 	else if (Op == TEXT("seekgrid")) { if (Playback.GridShow < 0.0) { Playback.SetGridClock(FMath::Clamp(FCString::Atod(*Arg), -Grid.GridShowLength(), -0.001)); } }
 	else if (Op == TEXT("select")) { Desk.SelectCar(FCString::Atoi(*Arg) - 1); }
-	else if (Op == TEXT("nextpass")) { NextPass(); }
+	else if (Op == TEXT("nextpass")) { Controls.NextPass(); }
 	else if (Op == TEXT("venueview")) { Run.VenueOverview = Arg; }
 	else return EScriptStep::Unknown;
 	return EScriptStep::Done;
@@ -1530,7 +1323,7 @@ ARaceSpectatorGameMode::EScriptStep ARaceSpectatorGameMode::RunInputStep(const F
 	}
 	else if (Op == TEXT("f12"))
 	{
-		KeyScreenshot();
+		Controls.KeyScreenshot();
 		ScriptWaitUntil = Now + 0.5;
 	}
 	else return EScriptStep::Unknown;
@@ -1693,7 +1486,7 @@ ARaceSpectatorGameMode::EScriptStep ARaceSpectatorGameMode::RunGt3Step(const FSt
         {
             Run.VenueOverview=FString::Printf(TEXT("gt3rear%d"),Car+1);
             const int64 SeekFrame=FMath::Clamp<int64>(Start+FMath::Clamp(FCString::Atoi(*Arg),-60,60),0,Playback.Recording->NumPublished()-1);
-            SeekSeconds(double(SeekFrame)/SimFrameHz);
+            Controls.SeekSeconds(double(SeekFrame)/SimFrameHz);
             FString ReportPath;
             if(!(ReportPath = Reports.CmdGT3ReportPath).IsEmpty())
             {
@@ -1725,7 +1518,7 @@ ARaceSpectatorGameMode::EScriptStep ARaceSpectatorGameMode::RunGt3Step(const FSt
                 bHeld &= Field.GT3Effects.IsBrake(*Playback.Recording,I+Offset,Car);
             if(bHeld) { Target=I; Peak=F.Pedals[Car].brake; }
         }
-        if(Target!=INDEX_NONE) { SeekSeconds(double(Target)/SimFrameHz); }
+        if(Target!=INDEX_NONE) { Controls.SeekSeconds(double(Target)/SimFrameHz); }
         FString SamplePath;
         if(!(SamplePath = Reports.CmdGT3ReportPath).IsEmpty())
             FFileHelper::SaveStringToFile(FString::Printf(TEXT("frame=%lld\ncar=%d\npedal=%.6f\n"),Target,Car+1,
@@ -1800,21 +1593,6 @@ void ARaceSpectatorGameMode::Quit()
 	{
 		FinishRun();
 	}
-}
-
-void ARaceSpectatorGameMode::ToggleTeamRadio()
-{
-    RaceAudio.ToggleRadio();
-}
-
-void ARaceSpectatorGameMode::ToggleCommentary()
-{
-    RaceAudio.ToggleCommentary();
-}
-
-void ARaceSpectatorGameMode::ToggleRaceAudio()
-{
-    RaceAudio.ToggleMute();
 }
 
 void ARaceSpectatorGameMode::FinishRun()
@@ -2055,163 +1833,5 @@ bool ARaceSpectatorGameMode::SetupTrackAndRigs()
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP rigs=%d lap_m=%.1f sectors=%d map=%d pip=%d"), View.RigS.Num(), Venue.Track.Length,
 		Facts.LapSectorCount, HudDesk.bMapReady ? 1 : 0, Pip.PipCamActor.IsValid() ? 1 : 0);
 	return true;
-}
-
-void ARaceSpectatorGameMode::CabinMouseX(float)
-{
-    const auto* PC=GetWorld()->GetFirstPlayerController();
-    if(!PC || !PC->PlayerInput) return;
-    // Free camera right-drag look (no mouse capture; GetMousePosition stays
-    // unavailable under this HUD, so use the axis deltas while RMB is held).
-    if(FreeCam.bFreeCam && !Screen.SettingsPanel && !Screen.StartMenuPrompt && PC->PlayerInput->GetRawKeyValue(EKeys::RightMouseButton) > .5f)
-    {
-        FreeCam.LookFree(FVector2D(PC->PlayerInput->GetRawKeyValue(EKeys::MouseX),0.));
-        return;
-    }
-    if(Run.bGarage)
-    {
-        if(!Screen.SettingsPanel && (PC->PlayerInput->GetRawKeyValue(EKeys::LeftMouseButton)>.5f || PC->PlayerInput->GetRawKeyValue(EKeys::RightMouseButton)>.5f))
-            Garage.GarageLook(FVector2D(PC->PlayerInput->GetRawKeyValue(EKeys::MouseX),0.));
-        return;
-    }
-    if(!Cabin.bCockpitMouseCaptured) return;
-    Cabin.LookCockpit(FVector2D(PC->PlayerInput->GetRawKeyValue(EKeys::MouseX),0.));
-}
-
-void ARaceSpectatorGameMode::CabinMouseY(float)
-{
-    const auto* PC=GetWorld()->GetFirstPlayerController();
-    if(!PC || !PC->PlayerInput) return;
-    // Read pre-smoothing deltas and ignore FOV/axis scaling. UE MouseY is upwards.
-    if(FreeCam.bFreeCam && !Screen.SettingsPanel && !Screen.StartMenuPrompt && PC->PlayerInput->GetRawKeyValue(EKeys::RightMouseButton) > .5f)
-    {
-        FreeCam.LookFree(FVector2D(0.,-PC->PlayerInput->GetRawKeyValue(EKeys::MouseY)));
-        return;
-    }
-    if(Run.bGarage)
-    {
-        if(!Screen.SettingsPanel && (PC->PlayerInput->GetRawKeyValue(EKeys::LeftMouseButton)>.5f || PC->PlayerInput->GetRawKeyValue(EKeys::RightMouseButton)>.5f))
-            Garage.GarageLook(FVector2D(0.,PC->PlayerInput->GetRawKeyValue(EKeys::MouseY)));
-        return;
-    }
-    if(!Cabin.bCockpitMouseCaptured) return;
-    Cabin.LookCockpit(FVector2D(0.,-PC->PlayerInput->GetRawKeyValue(EKeys::MouseY)));
-}
-
-void ARaceSpectatorGameMode::FreeMouseWheel(float Delta)
-{
-    if(Run.bGarage) { if(!Screen.SettingsPanel) Garage.GarageZoom(Delta); return; }
-    if(!FreeCam.bFreeCam || Screen.SettingsPanel || Screen.StartMenuPrompt || Delta == 0.f || !FMath::IsFinite(Delta)) return;
-    ACineCameraActor* ViewActor = FreeCam.ActiveViewActor();
-    UCineCameraComponent* Cine = ViewActor ? ViewActor->GetCineCameraComponent() : nullptr;
-    if(!Cine) return;
-    // Optical zoom: one notch (Delta=1) multiplies the focal length by ~1.18;
-    // fractional/trackpad deltas scale proportionally. Clamp keeps the wide end
-    // usable and the long end below the director's telephoto shots.
-    Cine->CurrentFocalLength = FMath::Clamp(Cine->CurrentFocalLength * FMath::Pow(1.18f, Delta), 8.f, 300.f);
-}
-
-void ARaceSpectatorGameMode::HandleEscape()
-{
-    if(Screen.SettingsPanel) { Menu.CloseSettings(); return; }
-    if(Screen.StartMenuPrompt) { Menu.ChooseStartMenuReturn(false); return; }
-    // The garage holds no race worth confirming: Esc goes straight back to the menu.
-    if(Run.bGarage && Run.bTestDrive) { Garage.GarageReload(false); return; }
-    if(Run.bGarage) { Menu.AskReturnToStart(); return; }
-    // Free camera holds no mouse capture, so Esc leaves it in one press.
-    if(FreeCam.bFreeCam) { ExitFreeCam(); return; }
-    // In the cockpit, give mouse control back before opening a menu.
-    if(Cabin.bCockpit && Cabin.bCockpitMouseCaptured)
-    {
-        Cabin.SetCockpitMouseCapture(false);
-        return;
-    }
-    Menu.OpenStartMenuPrompt();
-}
-
-void ARaceSpectatorGameMode::KeyCockpit()
-{
-    if(!Run.bUseDirector || !Desk.Director || FreeCam.bFreeCam) {return;}
-    Cabin.SetCockpitLook(!Cabin.bCockpit);
-    View.SetInspect(false);
-    if(Cabin.bCockpit)
-    {
-        Desk.Director->SetManual(Desk.Director->Shot().Car,ECamKind::Onboard,Playback.PlaySeconds);
-    }
-}
-
-void ARaceSpectatorGameMode::KeyInspect()
-{
-    if (FreeCam.bFreeCam) { return; }
-    Cabin.SetCockpitLook(false);
-	View.SetInspect(!View.bInspect);
-	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op inspect=%d"), View.bInspect ? 1 : 0);
-}
-
-void ARaceSpectatorGameMode::KeyCamera()
-{
-	if (!Run.bUseDirector || FreeCam.bFreeCam)
-	{
-		return;
-	}
-	Cabin.SetCockpitLook(false);
-	const ECamKind K = Desk.Director->Shot().Kind;
-	const ECamKind Next = K == ECamKind::Trackside ? ECamKind::Chase
-		: K == ECamKind::Chase ? ECamKind::Onboard
-		: K == ECamKind::Onboard ? ECamKind::Heli : ECamKind::Trackside;
-	Desk.Director->SetManual(INDEX_NONE, Next, Playback.PlaySeconds);
-	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op camera kind=%s car=%d"), CamKindName(Next), Desk.Director->Shot().Car);
-}
-
-void ARaceSpectatorGameMode::KeyAuto()
-{
-	if (!Run.bUseDirector || FreeCam.bFreeCam)
-	{
-		return;
-	}
-	Cabin.SetCockpitLook(false);
-	Desk.Director->ClearManual(Playback.PlaySeconds);
-	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op auto"));
-}
-
-void ARaceSpectatorGameMode::KeyFreeCam()
-{
-	if (Playback.Phase != ERacePhase::Playing)
-	{
-		return;
-	}
-	if (FreeCam.bFreeCam)
-	{
-		ExitFreeCam();
-		return;
-	}
-	ACineCameraActor* ViewActor = FreeCam.ActiveViewActor();
-	if (!ViewActor)
-	{
-		return;
-	}
-	Cabin.SetCockpitLook(false);
-	View.SetInspect(false);
-	FreeCam.StartFreeCamera(ViewActor->GetActorLocation(), ViewActor->GetActorRotation());
-	if (UCineCameraComponent* Cine = ViewActor->GetCineCameraComponent())
-	{
-		Cine->CurrentFocalLength = 35.f;
-		Cine->FocusSettings.FocusMethod = ECameraFocusMethod::Disable;
-	}
-	// No mouse capture on entry: WASD flies, holding the right button and dragging turns.
-	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op freecam on loc=%s"), *FreeCam.FreeLoc.ToString());
-}
-
-void ARaceSpectatorGameMode::ExitFreeCam()
-{
-	if (!FreeCam.bFreeCam)
-	{
-		return;
-	}
-	FreeCam.StopFreeCamera();
-	// Resume the broadcast picture with a cut, exactly like a seek.
-	Desk.NoteDirectorJump();
-	Desk.ForgetShot();
-	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op freecam off"));
 }
 

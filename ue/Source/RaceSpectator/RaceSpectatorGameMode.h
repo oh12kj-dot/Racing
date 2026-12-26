@@ -58,6 +58,7 @@
 #include "RaceSeriesDesk.h"
 #include "RaceHudDesk.h"
 #include "RaceMenuFlow.h"
+#include "RaceControls.h"
 #include "RaceSpectatorGameMode.generated.h"
 
 class ACineCameraActor;
@@ -134,6 +135,7 @@ public:
 	FRaceSeriesDesk SeriesDesk{*this};
 	FRaceHudDesk HudDesk{*this};
 	FRaceMenuFlow Menu{*this};
+	FRaceControls Controls{*this};
 
 	/** Prepares the race and starts its worker: the steps below, in this order. */
 	void StartRace(uint32 MenuLaps = 0);
@@ -181,9 +183,6 @@ public:
 
     bool bStartMenuTestFormula = false, bStartMenuTestRoad = false;
     FRaceAudio RaceAudio;
-    void ToggleRaceAudio();
-    void ToggleTeamRadio();
-    void ToggleCommentary();
 	void FinishRun();
 	FRaceTotals HashRecording() const;
 	void LogTotals(const FRaceTotals& Totals, double PlayWall) const;
@@ -193,12 +192,6 @@ public:
 	void WriteCameraReports() const;
 	void Fail(const FString& What, int32 ExitCode);
 
-	void SkipSeconds(double Delta);
-	void SeekSeconds(double Seconds);
-	void GoLive();
-	void NextPass();
-	void BindKeys();
-	void CreateHud();
 	void RunScript(float DeltaSeconds);
 	/** Repeat: the same step runs again next frame (it waits, or the app is ending). */
 	enum class EScriptStep : uint8 { Unknown, Done, Repeat };
@@ -216,20 +209,7 @@ public:
 	// Cameras and director (M4).
 	/** Circuit, venue, pit crew, rigs, cameras and map, in this order. False: Fail() has been called. */
 	bool SetupTrackAndRigs();
-	void KeyCamera();
-	void KeyInspect();
-	void KeyCockpit();
-    void HandleEscape();
     bool bMenuRoundTripFirst=false;
-    void CabinMouseX(float Delta);
-    void CabinMouseY(float Delta);
-	void KeyAuto();
-
-	// Free camera (X): WASD/QE moves, right-drag looks, wheel zooms (focal length).
-	// PiP (P), lap/sector scan and picture updates.
-	void KeyFreeCam();
-	void ExitFreeCam();
-	void FreeMouseWheel(float Delta);
 
 	bool bCmdRaceReport = false;
 	bool bCmdSeconds = false;
@@ -247,7 +227,6 @@ public:
 	FKey PendingRelease;
 	bool bShiftHeld = false;
 
-    void KeyScreenshot();
 	UPROPERTY()
 	TObjectPtr<ACineCameraActor> AppCam;
 
