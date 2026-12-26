@@ -43,6 +43,7 @@ namespace CourseLook
     inline bool RoosterTail() { static const bool b=!Off(TEXT("SimAppNoRoosterTail")) && !Off(TEXT("SimAppNoTireSpray")); return b; }
     inline bool WetRoad() { static const bool b=!Off(TEXT("SimAppLegacyWetRoad")); return b; }
     inline bool RainSky() { static const bool b=!Off(TEXT("SimAppLegacyRainSky")); return b; }
+    inline bool RainTrailFix() { static const bool b=!Off(TEXT("SimAppLegacyRainTrail")); return b; }
     inline bool LensDrops() { static const bool b=!Off(TEXT("SimAppNoLensDrops")); return b; }
     // Set once by RaceRain::Configure, before the venue is built.
     inline bool bWetGround=false;

@@ -79,6 +79,7 @@
 | `-SimAppLegacyHaze` | スイッチ | CourseLook.h | 遠景のかすみを、写真に合わせる前の暗い青に戻す |
 | `-SimAppLegacyLockSmoke` | スイッチ | CourseLook.h | ロックアップの煙を前の形（灰色の玉）に戻す |
 | `-SimAppLegacyRainSky` | スイッチ | CourseLook.h | 雨の空・霧・光を前の値に戻す |
+| `-SimAppLegacyRainTrail` | スイッチ | CourseLook.h | 雨の間接光の設定を前に戻す（車の後ろに影が何本も残る） |
 | `-SimAppLegacyRoadFinish` | スイッチ | CourseLook.h | 路面と縁石の材質（まだら・走行方向の筋・タイヤの汚れ）を、写真に合わせる前に戻す |
 | `-SimAppLegacySparks` | スイッチ | CourseLook.h | 火花を全クラス共通の前の形に戻し、フォーミュラの底の火花を出さない |
 | `-SimAppLegacyWetGlass` | スイッチ | CourseLook.h | 雨のワイパーと水滴を、GT3 の車内だけに戻す（一般車と外からの眺めでは描かない） |

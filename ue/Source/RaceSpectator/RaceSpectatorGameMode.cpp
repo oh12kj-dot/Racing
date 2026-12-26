@@ -1654,6 +1654,7 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
         Fail(TEXT("Light rain requires a GT3, Formula AX-26 or Road Sport race"), 3);
         return;
     }
+    RaceRain::SetTrailFix(bRaceRain);
     if (bRaceRain) RainStreaks = RaceRain::Configure(this);
     if (MenuLaps) Laps = MenuLaps;
 	else FParse::Value(FCommandLine::Get(), TEXT("SimAppLaps="), Laps);
