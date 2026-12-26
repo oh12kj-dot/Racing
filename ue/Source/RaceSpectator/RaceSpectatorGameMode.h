@@ -44,6 +44,7 @@
 #include "RaceVenueStage.h"
 #include "RaceField.h"
 #include "RaceFacts.h"
+#include "RaceIncidentLog.h"
 #include "RaceSpectatorGameMode.generated.h"
 
 class ACineCameraActor;
@@ -121,6 +122,7 @@ public:
 	FRaceVenueStage Venue{*this};
 	FRaceField Field{*this};
 	FRaceFacts Facts{*this};
+	FRaceIncidentLog IncidentLog{*this};
 
 	/** Prepares the race and starts its worker: the steps below, in this order. */
 	void StartRace(uint32 MenuLaps = 0);
@@ -133,7 +135,6 @@ public:
 	bool PrepareCars(const std::string& SpecJson, uint32 Mixed);
 	void ResetViews();
 	bool RunSelfTests();
-	void ResetIncidents();
 	void StartRaceAudio(uint32 MenuLaps);
 	bool StartWorker(FSimRaceInputs&& Inputs);
 	void SaveLastRaceSetup(const FRacePlan& Plan) const;
@@ -364,8 +365,6 @@ public:
 	// has not taken it over (manual car, free camera, cockpit) nor opened the venue overview.
 	bool IsLiveBroadcastView() const;
 	void TrackPassVisibility();
-	void ScanIncidents();
-	void NoteContactsAndYellows(const FSimFrame& F, int32 N); // common gaps item 3
 	void AccumulateAir(const FDirectorInput& In, bool bNewShot, bool bCounted);
 	void SelectCar(int32 Car);
 	void KeyDigit(int32 Digit);
@@ -580,26 +579,6 @@ public:
 	UPROPERTY()
 	TObjectPtr<ACineCameraActor> AppCam;
 	TUniquePtr<IRaceDirector> Director; // director v1 (v0 was retired 2026-12-13; FRaceDirector remains for rig picking)
-	// Director v1 inputs and evidence (docs/director-v1.md).
-	TArray<FDirectorIncident> Incidents;
-	int64 IncidentScanned = 0;
-	double GreenT = -1.0;
-	TArray<int32> OffRun;
-	TArray<int32> LastIncident; // per car: index into Incidents, INDEX_NONE
-	TArray<bool> IncidentOpen;
-	TArray<FRaceIncidentNote> IncidentNotes; // for the commentary; append-only, frame order
-	TArray<uint8> IncidentNoted;             // per car: what the open incident has already noted
-	TMap<int32, int64> ContactNoted;         // common gaps item 3: car pair -> frame of the last touch noted
-	uint32 YellowNoted = 0;                  // cars the yellow-flag scan showed as stopped on the frame before
-	TArray<FRaceYellowFlags::FHazard> YellowScratch;
-	TArray<uint32> LastRunState;
-	TArray<int32> SlowRun;
-	TArray<int32> RefLastBin;
-	struct FRefBin { TArray<double> Samples; int32 Next = 0; int32 Count = 0; double Median = 0.0; };
-	static constexpr double RefBinM = 10.0;
-	TArray<FRefBin> RefBins;
-	int32 RefBinsReady = 0;
-	double RefReadyT = -1.0;
 	double AirRace = 0.0, AirBattleAvail = 0.0, AirBattle = 0.0, AirLeader = 0.0, AirOnboard = 0.0, AirShotSum = 0.0;
 	int32 AirShots = 0, AirPingPong = 0, AirWide = 0, AirWideEarly = 0;
 	TArray<double> AirByCar;

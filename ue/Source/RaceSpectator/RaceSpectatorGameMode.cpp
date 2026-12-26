@@ -1246,7 +1246,7 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 	Facts.ResetFacts();
 	ResetViews();
 	if (RunSelfTests()) return;
-	ResetIncidents();
+	IncidentLog.ResetIncidents();
 	ResetReplayNotes();
 	ResetAirTime();
 	if (Run.bUseDirector && !SetupTrackAndRigs())
@@ -1579,20 +1579,6 @@ bool ARaceSpectatorGameMode::RunSelfTests()
 	return false;
 }
 
-void ARaceSpectatorGameMode::ResetIncidents()
-{
-	OffRun.Init(0, SimMaxCars);
-	LastIncident.Init(INDEX_NONE, SimMaxCars);
-	IncidentOpen.Init(false, SimMaxCars);
-	IncidentNoted.Init(0, SimMaxCars);
-	IncidentNotes.Reset();
-	ContactNoted.Reset();
-	YellowNoted = 0;
-	LastRunState.Init(SIM_RUN_RUNNING, SimMaxCars);
-	SlowRun.Init(0, SimMaxCars);
-	RefLastBin.Init(INDEX_NONE, SimMaxCars);
-}
-
 void ARaceSpectatorGameMode::StartRaceAudio(uint32 MenuLaps)
 {
     TArray<int32> SoundStyles;
@@ -1698,7 +1684,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 	Playback.RefreshPasses();
 	Facts.ScanFlags();
 	Facts.ScanLaps();
-	if (Run.bUseDirector) ScanIncidents();
+	if (Run.bUseDirector) IncidentLog.ScanIncidents();
 	if (Perf) Playback.NoteScan(Timer);
 	Facts.UpdatePitCompare();
 	const bool bWasReplay = InstantReplay.OnAir().IsSet();
@@ -2022,7 +2008,7 @@ void ARaceSpectatorGameMode::UpdateSound(const FPictureMoment& P, float DeltaSec
     const bool bOnAir=!bReplay && IsLiveBroadcastView();
     const bool bShown=bOnAir && bHasAppliedShot;
     RaceAudio.SetBroadcastContext(bShown ? TConstArrayView<FRaceAudioOnAir>(OnAirRing,OnAirRingSize) : TConstArrayView<FRaceAudioOnAir>(),
-        bShown ? NewestOnAir : -1,IncidentNotes);
+        bShown ? NewestOnAir : -1,IncidentLog.IncidentNotes);
     UpdateSeries();
     RaceAudio.SetReplay(bReplay ? &*Insert : nullptr,Playback.PlaySeconds,bFinishReviewClip,InstantReplayBroke);
     RaceAudio.Update(*Playback.Recording,P.Seconds,DeltaSeconds,Playback.Speed,!Playback.bPaused && !Playback.bWaiting,
@@ -2594,9 +2580,9 @@ void ARaceSpectatorGameMode::FillTicker(FHudModel& M) const
 {
 	FString Parts[2];
 	int32 Found = 0;
-	for (int32 I = Incidents.Num() - 1; I >= 0 && Found < 2; --I)
+	for (int32 I = IncidentLog.Incidents.Num() - 1; I >= 0 && Found < 2; --I)
 	{
-		const FDirectorIncident& E = Incidents[I];
+		const FDirectorIncident& E = IncidentLog.Incidents[I];
 		if (E.StartT > Playback.PlaySeconds || Playback.PlaySeconds - E.StartT > 10.0) { continue; }
 		if (E.Kind == 0 && E.bMinor) { continue; }
 		const TCHAR* What = E.Kind == 1 ? TEXT("SPIN") : E.Kind == 2 ? TEXT("SLOW") : E.Kind == 3 ? TEXT("DNF") : TEXT("OFF TRACK");
@@ -3518,7 +3504,7 @@ void ARaceSpectatorGameMode::WriteCameraReports() const
 void ARaceSpectatorGameMode::LogDirector()
 {
 	PassSeen.SetNumZeroed(Playback.DirPasses.Num());
-	IncidentSeen.SetNumZeroed(Incidents.Num());
+	IncidentSeen.SetNumZeroed(IncidentLog.Incidents.Num());
 	int32 SwapPlayed = 0, SwapSeen = 0, DonePlayed = 0, DoneSeen = 0;
 	for (int32 I = 0; I < PassSeen.Num(); ++I)
 	{
@@ -3534,13 +3520,13 @@ void ARaceSpectatorGameMode::LogDirector()
 		int32 Seen = 0;
 		for (uint8 B : IncidentSeen) { Seen += B ? 1 : 0; }
 		int32 ByKind[5] = {0, 0, 0, 0, 0};
-		for (const FDirectorIncident& E : Incidents) { ++ByKind[E.bMinor ? 4 : FMath::Min<int32>(E.Kind, 3)]; }
+		for (const FDirectorIncident& E : IncidentLog.Incidents) { ++ByKind[E.bMinor ? 4 : FMath::Min<int32>(E.Kind, 3)]; }
 		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP incident_kinds off=%d spin=%d slow=%d retired=%d minor_off=%d ref_ready_t=%.1f"),
-			ByKind[0], ByKind[1], ByKind[2], ByKind[3], ByKind[4], RefReadyT);
+			ByKind[0], ByKind[1], ByKind[2], ByKind[3], ByKind[4], IncidentLog.RefReadyT);
 		const double Race = FMath::Max(AirRace, 1e-9);
 		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP director_air version=%s race_s=%.1f battle_avail=%.3f air_battle=%.3f air_leader=%.3f air_onboard=%.3f distinct_cars=%d pingpong=%d mean_shot_s=%.2f wide_shots=%d wide_early=%d incidents=%d incident_seen=%d"),
 			TEXT("v1"), AirRace, AirBattleAvail / Race, AirBattle / Race, AirLeader / Race, AirOnboard / Race,
-			DistinctCars, AirPingPong, AirShots > 0 ? AirShotSum / AirShots : 0.0, AirWide, AirWideEarly, Incidents.Num(), Seen);
+			DistinctCars, AirPingPong, AirShots > 0 ? AirShotSum / AirShots : 0.0, AirWide, AirWideEarly, IncidentLog.Incidents.Num(), Seen);
 	}
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP director cuts=%d short_cuts=%d shortest_cut_shot_s=%.2f longest_shot_s=%.2f pass_swap_seen=%d/%d pass_done_seen=%d/%d"),
 		CutsCounted, CutsShort, CutsCounted > 0 ? ShortestCutShot : 0.0, LongestShot, SwapSeen, SwapPlayed, DoneSeen, DonePlayed);
@@ -3814,9 +3800,9 @@ void ARaceSpectatorGameMode::BuildDirectorInput(int64 FrameIdx, FDirectorInput& 
     Out.ComparePitStage=static_cast<uint8>(Facts.PitCompareView.Stage);
     Out.bComparePitALeads=Facts.PitCompareView.After>=0.;
 	Out.Passes = Playback.DirPasses;
-	Out.Incidents = Incidents;
+	Out.Incidents = IncidentLog.Incidents;
 	Out.bPreGreen = F.GreenTick == TNumericLimits<uint64>::Max() || F.SimTick < F.GreenTick;
-	Out.GreenT = FMath::Max(GreenT, 0.0);
+	Out.GreenT = FMath::Max(IncidentLog.GreenT, 0.0);
 
 	// The finish: from the leader's last lap with 12 s or less to the line until 4 s after the flag.
 	if (F.ClassCount > 0 && Run.TotalLaps > 0 && Venue.Track.Length > 0.0)
@@ -3842,206 +3828,6 @@ void ARaceSpectatorGameMode::BuildDirectorInput(int64 FrameIdx, FDirectorInput& 
 			}
 		}
 	}
-}
-
-void ARaceSpectatorGameMode::ScanIncidents()
-{
-	// Director v1: incidents found in the recording, frame by frame as it is published (the same
-	// for every playback, so seeking shows the same facts). Read-only.
-	if (Venue.Track.Stations.Num() < 2)
-	{
-		return;
-	}
-	if (RefBins.Num() == 0)
-	{
-		RefBins.SetNum(FMath::Max(1, FMath::CeilToInt32(Venue.Track.Length / RefBinM)));
-	}
-	const int64 Published = Playback.Recording->NumPublished();
-	for (; IncidentScanned < Published; ++IncidentScanned)
-	{
-		const FSimFrame& F = Playback.Recording->Get(IncidentScanned);
-		const double T = static_cast<double>(IncidentScanned) / SimFrameHz;
-		const int32 N = FMath::Min<int32>(static_cast<int32>(F.CarCount), SimMaxCars);
-		if (GreenT < 0.0)
-		{
-			for (int32 C = 0; C < N; ++C)
-			{
-				if (F.Status[C].speed_mps > 1.0) { GreenT = T; break; }
-			}
-			if (GreenT < 0.0) { continue; }
-		}
-		for (int32 C = 0; C < N; ++C)
-		{
-			const SimCarStatus& S = F.Status[C];
-			const uint32 Car = S.car;
-			if (Car >= static_cast<uint32>(SimMaxCars)) { continue; }
-			if (S.run_state != SIM_RUN_RUNNING)
-			{
-				if (LastRunState[Car] == SIM_RUN_RUNNING)
-				{
-					Incidents.Add({T, T + 8.0, static_cast<int32>(Car), 3});
-					UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP incident t=%.2f car=%u kind=retired"), T, Car);
-					IncidentNotes.Add({IncidentScanned, static_cast<int32>(Car), FRaceIncidentNote::Retired, false, static_cast<uint8>(S.dnf_reason)});
-				}
-				LastRunState[Car] = S.run_state;
-				IncidentOpen[Car] = false;
-				continue;
-			}
-			LastRunState[Car] = S.run_state;
-			const FTrackStation St = Venue.Track.At(S.s);
-			// The normal speed at this place: median of every car's entry speed into this 10 m bin
-			// (64-sample ring, forward scan only, so the same recording gives the same answer).
-			const int32 Bin = FMath::Clamp(static_cast<int32>(FMath::Fmod(FMath::Fmod(S.s, Venue.Track.Length) + Venue.Track.Length, Venue.Track.Length) / RefBinM), 0, RefBins.Num() - 1);
-			const bool bRacing = S.pit_phase == SIM_PIT_RACING;
-			if (bRacing && Bin != RefLastBin[Car])
-			{
-				FRefBin& RB = RefBins[Bin];
-				if (RB.Samples.Num() < 64) { RB.Samples.Add(S.speed_mps); }
-				else { RB.Samples[RB.Next] = S.speed_mps; }
-				RB.Next = (RB.Next + 1) % 64;
-				++RB.Count;
-				TArray<double> Sorted = RB.Samples;
-				Sorted.Sort();
-				RB.Median = Sorted[Sorted.Num() / 2];
-				if (RB.Count == 24) { ++RefBinsReady; }
-				if (RefBinsReady == RefBins.Num() && RefReadyT < 0.0)
-				{
-					RefReadyT = T;
-					UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP incident_ref ready_t=%.2f bins=%d"), T, RefBins.Num());
-				}
-			}
-			RefLastBin[Car] = Bin;
-			const FRefBin& Ref = RefBins[Bin];
-			const bool bRef = Ref.Count >= 24 && Ref.Median > 1.0;
-			const double Width = S.t > 0.0 ? St.WidthLeft : St.WidthRight;
-			OffRun[Car] = FMath::Abs(S.t) > Width + 1.0 ? OffRun[Car] + 1 : 0;
-			// The pit road lies outside the track width: a car pitting (or on the pit road) is not off.
-			if (!bRacing) { OffRun[Car] = 0; }
-			const bool bOff = OffRun[Car] >= SimFrameHz / 2;
-			// Heading against the track direction (sim frame: body +X is forward).
-			const FVector3d Tan = (Venue.Track.At(S.s + 0.5).Pos - Venue.Track.At(S.s - 0.5).Pos).GetSafeNormal();
-			const SimPose& P = F.Body[C]; // same array index as F.Status[C] (spawn order)
-			const FQuat4d Q(P.orientation[0], P.orientation[1], P.orientation[2], P.orientation[3]);
-			const FVector3d Fwd = Q.RotateVector(FVector3d(1.0, 0.0, 0.0));
-			const double Yaw = FMath::Atan2(FVector3d::DotProduct(Fwd, St.Lateral), FVector3d::DotProduct(Fwd, Tan));
-			const bool bSpin = bRacing && FMath::Abs(Yaw) > 0.8;
-			const bool bSlowNow = T >= GreenT + 20.0 && bRacing && bRef && S.speed_mps < 0.6 * Ref.Median;
-			SlowRun[Car] = bSlowNow ? SlowRun[Car] + 1 : 0;
-			const bool bSlow = SlowRun[Car] >= SimFrameHz;
-			const bool bOffSlow = bRef && S.speed_mps < 0.8 * Ref.Median;
-			const bool bActive = bOff || bSpin || bSlow;
-			if (bActive && !IncidentOpen[Car])
-			{
-				const uint8 Kind = bSpin ? 1 : bSlow ? 2 : 0;
-				const bool bMinor = Kind == 0 && !bOffSlow;
-				const int32 Last = LastIncident[Car];
-				if (Last != INDEX_NONE && Incidents[Last].Kind != 3 && T - Incidents[Last].EndT <= 10.0)
-				{
-					Incidents[Last].EndT = T; // the same incident continues
-					if (!bMinor && Incidents[Last].bMinor)
-					{
-						Incidents[Last].bMinor = false;
-						Incidents[Last].Kind = Kind;
-					}
-				}
-				else
-				{
-					const double Start = Kind == 0 ? T - 0.5 : Kind == 2 ? T - 1.0 : T;
-					FDirectorIncident E{Start, T, static_cast<int32>(Car), Kind};
-					E.bMinor = bMinor;
-					LastIncident[Car] = Incidents.Add(E);
-					static const TCHAR* Kinds[] = {TEXT("off"), TEXT("spin"), TEXT("slow")};
-					UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP incident t=%.2f car=%u kind=%s minor=%d"), Start, Car, Kinds[Kind], bMinor ? 1 : 0);
-				}
-			}
-			if (bActive && LastIncident[Car] != INDEX_NONE)
-			{
-				Incidents[LastIncident[Car]].EndT = T;
-			}
-			// Commentary notes: each thing that happens inside one activation, once, when it first shows.
-			{
-				uint8& Noted = IncidentNoted[Car];
-				const auto Note = [&](uint8 Bit, uint8 Kind, bool bMinor)
-				{
-					Noted |= Bit;
-					IncidentNotes.Add({IncidentScanned, static_cast<int32>(Car), Kind, bMinor, 0});
-				};
-				if (bActive)
-				{
-					if (bOff && !(Noted & 1)) { Note(1, FRaceIncidentNote::Off, !bOffSlow); }
-					if (bSpin && !(Noted & 2)) { Note(2, FRaceIncidentNote::Spin, false); }
-					if (bSlow && !(Noted & 4)) { Note(4, FRaceIncidentNote::Slow, false); }
-					if (FMath::Abs(Yaw) >= 1.57 && !(Noted & 8)) { Note(8, FRaceIncidentNote::Turned, false); }
-				}
-				else if (Noted)
-				{
-					Note(0, FRaceIncidentNote::End, false);
-					Noted = 0;
-				}
-			}
-			IncidentOpen[Car] = bActive;
-		}
-		NoteContactsAndYellows(F, N);
-	}
-}
-
-void ARaceSpectatorGameMode::NoteContactsAndYellows(const FSimFrame& F, int32 N)
-{
-	// Common gaps item 3 (docs/commentary-common-gaps.md), for the commentary only. A new car/car touch: the
-	// solver keeps the strongest contact so far for each car, so a new one shows as a change in it (the same
-	// test as RaceImpactFx). The other car is the nearest running car within 8 m along and 3.5 m across.
-	if (IncidentScanned >= 1 && Venue.Track.Length > 0.0)
-	{
-		const FSimFrame& E = Playback.Recording->Get(IncidentScanned - 1);
-		for (int32 C = 0; C < N; ++C)
-		{
-			const FSimGrime& G = F.Grime[C];
-			const FSimGrime& H = E.Grime[C];
-			if (G.Scuff == 0 || (G.Scuff == H.Scuff && G.ContactX == H.ContactX && G.ContactY == H.ContactY && G.ContactZ == H.ContactZ))
-			{
-				continue;
-			}
-			const SimCarStatus& S = F.Status[C];
-			if (S.run_state != SIM_RUN_RUNNING || S.car >= static_cast<uint32>(SimMaxCars)) { continue; }
-			int32 Other = INDEX_NONE;
-			double Best = TNumericLimits<double>::Max();
-			for (int32 J = 0; J < N; ++J)
-			{
-				const SimCarStatus& O = F.Status[J];
-				if (J == C || O.run_state != SIM_RUN_RUNNING || O.car >= static_cast<uint32>(SimMaxCars)) { continue; }
-				double D = FMath::Fmod(O.s - S.s, Venue.Track.Length);
-				if (D > Venue.Track.Length * 0.5) { D -= Venue.Track.Length; }
-				else if (D < -Venue.Track.Length * 0.5) { D += Venue.Track.Length; }
-				const double Across = FMath::Abs(O.t - S.t);
-				if (FMath::Abs(D) < 8.0 && Across < 3.5 && FMath::Abs(D) + Across < Best) { Best = FMath::Abs(D) + Across; Other = J; }
-			}
-			if (Other == INDEX_NONE) { continue; }
-			const int32 Car = static_cast<int32>(S.car), Car2 = static_cast<int32>(F.Status[Other].car);
-			const int32 Key = FMath::Min(Car, Car2) * SimMaxCars + FMath::Max(Car, Car2);
-			const int64* Last = ContactNoted.Find(Key);
-			if (Last && IncidentScanned - *Last < 10 * SimFrameHz) { continue; }
-			ContactNoted.Add(Key, IncidentScanned);
-			FRaceIncidentNote Note{IncidentScanned, Car, FRaceIncidentNote::Contact, false, 0};
-			Note.Car2 = Car2;
-			IncidentNotes.Add(Note);
-			UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP incident frame=%lld car=%d car2=%d kind=contact"), IncidentScanned, Car, Car2);
-		}
-	}
-	// A car the yellow-flag display starts to show as stopped (the same scan as the flags themselves).
-	Field.YellowFlags.Scan(*Playback.Recording, IncidentScanned, Facts.LeaderFinishFrame, YellowScratch);
-	uint32 Now = 0;
-	for (const FRaceYellowFlags::FHazard& H : YellowScratch)
-	{
-		if (H.Car >= 0 && H.Car < 32) { Now |= 1u << H.Car; }
-	}
-	for (int32 Car = 0; Car < 32; ++Car)
-	{
-		if ((Now & ~YellowNoted) & (1u << Car))
-		{
-			IncidentNotes.Add({IncidentScanned, Car, FRaceIncidentNote::Yellow, false, 0});
-		}
-	}
-	YellowNoted = Now;
 }
 
 void ARaceSpectatorGameMode::ResetAirTime()
@@ -4075,10 +3861,10 @@ void ARaceSpectatorGameMode::AccumulateAir(const FDirectorInput& In, bool bNewSh
 	if (bNewShot && Shot.bWide)
 	{
 		++AirWide;
-		AirWideEarly += GreenT >= 0.0 && In.T <= GreenT + 25.0 ? 1 : 0;
+		AirWideEarly += IncidentLog.GreenT >= 0.0 && In.T <= IncidentLog.GreenT + 25.0 ? 1 : 0;
 	}
 	const double Dt = static_cast<double>(GetWorld()->GetDeltaSeconds()) * (Playback.bPaused ? 0.0 : Playback.Speed);
-	const bool bRacing = GreenT >= 0.0 && In.T >= GreenT && (Facts.LeaderFinishFrame < 0 || In.T * SimFrameHz < Facts.LeaderFinishFrame);
+	const bool bRacing = IncidentLog.GreenT >= 0.0 && In.T >= IncidentLog.GreenT && (Facts.LeaderFinishFrame < 0 || In.T * SimFrameHz < Facts.LeaderFinishFrame);
 	if (Dt <= 0.0 || !bRacing || Director->IsManual())
 	{
 		return;
@@ -4112,10 +3898,10 @@ void ARaceSpectatorGameMode::AccumulateAir(const FDirectorInput& In, bool bNewSh
 	AirLeader += In.Order.Num() > 0 && Shot.Car == In.Order[0] && !bBattle ? Dt : 0.0;
 	AirOnboard += Shot.Kind == ECamKind::Onboard ? Dt : 0.0;
 	if (AirByCar.IsValidIndex(Shot.Car)) { AirByCar[Shot.Car] += Dt; }
-	IncidentSeen.SetNumZeroed(Incidents.Num());
-	for (int32 I = 0; I < Incidents.Num(); ++I)
+	IncidentSeen.SetNumZeroed(IncidentLog.Incidents.Num());
+	for (int32 I = 0; I < IncidentLog.Incidents.Num(); ++I)
 	{
-		IncidentSeen[I] |= Shot.Car == Incidents[I].Car && FMath::Abs(In.T - Incidents[I].StartT) <= 3.0 ? 1 : 0;
+		IncidentSeen[I] |= Shot.Car == IncidentLog.Incidents[I].Car && FMath::Abs(In.T - IncidentLog.Incidents[I].StartT) <= 3.0 ? 1 : 0;
 	}
 }
 
@@ -4258,9 +4044,9 @@ bool ARaceSpectatorGameMode::HasUrgentLiveAction(const FSimFrame& Frame) const
 	const auto PhaseOnAir = Director->Shot().BroadcastFocus;
 	if (PhaseOnAir == EBroadcastFocus::SideBySide || PhaseOnAir == EBroadcastFocus::Closing ||
 		PhaseOnAir == EBroadcastFocus::PitBox || PhaseOnAir == EBroadcastFocus::PitRejoin) return true;
-	for (int32 I = Incidents.Num() - 1; I >= 0; --I)
+	for (int32 I = IncidentLog.Incidents.Num() - 1; I >= 0; --I)
 	{
-		const auto& E = Incidents[I];
+		const auto& E = IncidentLog.Incidents[I];
 		if (!E.bMinor && E.StartT <= Playback.PlaySeconds && E.StartT + 4.0 >= Playback.PlaySeconds) return true;
 	}
 	for (int32 I = Playback.DirPasses.Num() - 1; I >= 0; --I)
@@ -4299,9 +4085,9 @@ void ARaceSpectatorGameMode::GatherReplayIncidents(int64 Live)
 		const SimCarStatus* S = FindStatus(Playback.Recording->Get(Frame), static_cast<uint32>(Car));
 		return S && S->run_state == SIM_RUN_RUNNING && S->position > 0 ? static_cast<int32>(S->position) : 99;
 	};
-	for (; ReplayNoteAt < IncidentNotes.Num() && IncidentNotes[ReplayNoteAt].Frame <= Live; ++ReplayNoteAt)
+	for (; ReplayNoteAt < IncidentLog.IncidentNotes.Num() && IncidentLog.IncidentNotes[ReplayNoteAt].Frame <= Live; ++ReplayNoteAt)
 	{
-		const FRaceIncidentNote& Note = IncidentNotes[ReplayNoteAt];
+		const FRaceIncidentNote& Note = IncidentLog.IncidentNotes[ReplayNoteAt];
 		const double T = static_cast<double>(Note.Frame) / SimFrameHz;
 		const bool bSpin = Note.Kind == FRaceIncidentNote::Spin, bOff = Note.Kind == FRaceIncidentNote::Off && !Note.bMinor;
 		const bool bContact = Note.Kind == FRaceIncidentNote::Contact, bSlow = Note.Kind == FRaceIncidentNote::Slow;
@@ -4333,9 +4119,9 @@ int32 ARaceSpectatorGameMode::BreaksReplay(const FSimFrame& Frame) const
 {
 	// Once on air an insert is dropped only for news that cannot wait: a spin, a car off, a retirement or a new leader.
 	// (The leader's finish ends it in UpdateInstantReplay.) docs/commentary/design-contract-2.md 7.
-	for (int32 I = Incidents.Num() - 1; I >= 0; --I)
+	for (int32 I = IncidentLog.Incidents.Num() - 1; I >= 0; --I)
 	{
-		const auto& E = Incidents[I];
+		const auto& E = IncidentLog.Incidents[I];
 		if (!E.bMinor && E.Kind != 2 && E.StartT > InstantReplayLive && E.StartT <= Playback.PlaySeconds) return 1;
 	}
 	return Frame.ClassCount > 0 && Frame.Classification[0] != InstantReplayLeader ? 2 : 0;
@@ -4387,7 +4173,7 @@ bool ARaceSpectatorGameMode::StartFinishReview(int64 FrameIdx)
 	for (const auto& Pass : Playback.DirPasses)
 	{
 		if (Pass.Car < 0 || Pass.Opp < 0 || Pass.Car == Pass.Opp || Pass.DoneT > FinishTime ||
-			Pass.SwapT < FMath::Max(0.,GreenT) + 4. || Pass.DoneT < Pass.SwapT) continue;
+			Pass.SwapT < FMath::Max(0.,IncidentLog.GreenT) + 4. || Pass.DoneT < Pass.SwapT) continue;
 		const int32 FinalRank = Order.IndexOfByKey(uint32(Pass.Car)) + 1;
 		if (FinalRank == 0) continue;
 		const auto& After = Playback.Recording->Get(BroadcastPictureFrame(Pass.DoneT, SimFrameHz, FrameIdx+1));
@@ -4403,7 +4189,7 @@ bool ARaceSpectatorGameMode::StartFinishReview(int64 FrameIdx)
 			Best = &Pass; BestRank = A->position; BestScore = Score;
 		}
 	}
-	if (Best && InstantReplay.BeginFinishReview(*Best, FMath::Max(0.,GreenT)))
+	if (Best && InstantReplay.BeginFinishReview(*Best, FMath::Max(0.,IncidentLog.GreenT)))
 	{
 		bFinishReviewClip = true;
 		FinishReviewMove = FString::Printf(TEXT("%s PASSES %s FOR P%d"), *RaceRoster::Label(Best->Car), *RaceRoster::Label(Best->Opp), BestRank);
@@ -4452,7 +4238,7 @@ void ARaceSpectatorGameMode::UpdateInstantReplay(float DeltaSeconds)
 	const bool bBusy = bNormalTv && InstantReplay.NeedsLiveGate() &&
 		(bWasOnAir && bReplayHold ? Breaks != 0 : HasUrgentLiveAction(Playback.Recording->Get(I)));
 	if (bWasOnAir && bBusy) InstantReplayBroke = Breaks ? Breaks : 4;
-	InstantReplay.Step(Playback.PlaySeconds, DeltaSeconds, FMath::Max(0., GreenT), Playback.DirPasses, bNormalTv, bBusy, bJumpedSinceDirector,
+	InstantReplay.Step(Playback.PlaySeconds, DeltaSeconds, FMath::Max(0., IncidentLog.GreenT), Playback.DirPasses, bNormalTv, bBusy, bJumpedSinceDirector,
 		bReplayHold && RaceAudio.HoldsReplay(I), ReplayIncidents);
 	if (Clip.IsSet() && !bWasOnAir)
 	{

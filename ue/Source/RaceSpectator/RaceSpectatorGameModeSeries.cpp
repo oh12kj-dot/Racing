@@ -146,7 +146,7 @@ void ARaceSpectatorGameMode::LeaveSeries()
     if (!Series || !Playback.Recording || Series->bSaved || Facts.LeaderFinishFrame < 0 || Playback.ShownFrame() < Facts.LeaderFinishFrame) { return; }
     const int64 Edge = Playback.Recording->NumPublished() - 1;
     Facts.ScanFlags();
-    if (Venue.Track.Stations.Num() >= 2 && Run.bUseDirector) { ScanIncidents(); }
+    if (Venue.Track.Stations.Num() >= 2 && Run.bUseDirector) { IncidentLog.ScanIncidents(); }
     ReadSeriesOrder(Edge, Series->Now, Series->bTopTen, Series->bAll);
     if (Series->bAll) { SaveSeries(Edge); }
 }
@@ -160,7 +160,7 @@ void ARaceSpectatorGameMode::SaveSeries(int64 Frame)
     const uint64 Tick0 = Playback.Recording->Get(0).SimTick;
     for (const SimPassEvent& P : Playback.PassCache)
         if (int64(P.tick - Tick0) <= Frame) { Store.NotePass(int32(P.car), int32(P.opponent)); }
-    for (const FRaceIncidentNote& Note : IncidentNotes)
+    for (const FRaceIncidentNote& Note : IncidentLog.IncidentNotes)
         if (Note.Kind == FRaceIncidentNote::Contact && Note.Frame <= Frame) { Store.NoteContact(Note.Car, Note.Car2); }
     WriteSeries(Store);
     UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP series saved round=%d frame=%lld leader=%d points=%d"), Store.Races, Frame, Store.Leader() + 1, Store.Points(Store.Leader()));
