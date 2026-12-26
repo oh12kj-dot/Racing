@@ -42,6 +42,7 @@
 #include "RaceScreen.h"
 #include "RacePlayback.h"
 #include "RaceVenueStage.h"
+#include "RaceField.h"
 #include "RaceSpectatorGameMode.generated.h"
 
 class ACineCameraActor;
@@ -70,17 +71,6 @@ struct FRaceTotals
 	int64 HashFrames = 0, NonFinite = 0;
 	uint64 Digest = 0;
 	uint32 Cars = 0;
-};
-
-/** The shown moment and what the shot is like: the effects read this instead of the camera's state. */
-struct FPictureMoment
-{
-	double Seconds = 0.0, Motion = 0.0;      // the picture's race time; the clock of what moves by itself
-	int64 Frame = -1, FinishFrame = -1;
-	const ACameraActor* View = nullptr;
-	float Focal = 0.f;
-	int32 Rig = INDEX_NONE, Cabin = INDEX_NONE; // trackside rig; car whose cabin the picture is in
-	bool bCloseUp = false, bTrackside = false;
 };
 
 /** The race to run, as decided before the simulation is loaded. */
@@ -132,6 +122,7 @@ public:
 	FRaceScreen Screen{*this};
 	FRacePlayback Playback{*this};
 	FRaceVenueStage Venue{*this};
+	FRaceField Field{*this};
 
 	/** Prepares the race and starts its worker: the steps below, in this order. */
 	void StartRace(uint32 MenuLaps = 0);
@@ -142,11 +133,6 @@ public:
 	bool FillRaceInputs(FRacePlan& Plan, FSimRaceInputs& Inputs);
 	bool ReadRaceFiles(FSimRaceInputs& Inputs);
 	bool PrepareCars(const std::string& SpecJson, uint32 Mixed);
-	void ReadCarHeights(const std::string& SpecJson);
-	bool BindCarModels();
-	void BindCarEffects();
-	bool ReadModelProfiles(uint32 Mixed);
-	void BindRenderParts();
 	void ResetFacts();
 	void ResetViews();
 	bool RunSelfTests();
@@ -181,7 +167,6 @@ public:
 	void StartControlsBar();
 	void RemoveHud();
 	void EndStudio();
-	void ReleaseWheels();
 	void UpdatePitCompare();
 	void TickGarageLoading();
 	bool TickGarageReload();
@@ -201,7 +186,6 @@ public:
 	void NoteShot(FRaceFrameTimer& Timer, const FRaceShotMark& Before);
 	void ReportLiveCamera(double MotionSeconds, float DeltaSeconds, bool bReplay);
 	FPictureMoment DescribePicture(double PictureSeconds, double MotionSeconds) const;
-	void UpdateEffects(const FPictureMoment& P);
 	void UpdateSound(const FPictureMoment& P, float DeltaSeconds);
 	void ReportPitCompare();
 	void SpeakPitCompare(bool bReplay);
@@ -242,53 +226,24 @@ public:
     bool bStartMenuTestMouse = false;
     bool bStartMenuTestRain = false;
     bool bStartMenuTestDamage = false;
-    FBrakeLockSmoke BrakeLockSmoke;
-    TWeakObjectPtr<class ULineBatchComponent> RainStreaks;
-    FRaceWetVisuals WetVisuals;
 	double StartMenuShownAt = 0.;
 	FString StartMenuReportPath;
 	FString StartMenuCapturePath;
 	FString StartMenuHudCapturePath;
 	double StartMenuHudCaptureAt = 0.;
 
-	void FindCarActors();
-	void ApplyLiveries();
-	FGT3Effects GT3Effects;
-	// Tyre marks of the classes without GT3Effects (Formula, Road Sport).
-	FRaceSurfaceEffects ClassMarks;
-	FRaceDust RaceDust;
-	FCourseSmoke CourseSmoke; // docs/course-vfx, stage 3
-	FCourseHeatShimmer HeatShimmer;
-	FCourseLensDrops LensDrops;
-	FRaceYellowFlags YellowFlags; // immersion idea 8: local yellow, display only
-	FRaceImpactFx ImpactFx; // immersion idea 12: brake glow, sparks, debris, display only
-	FGT3Cockpit GT3Cockpit;
-    FFormulaGrid FormulaGrid;
-    FRoadCarGrid RoadGrid;
     bool bStartMenuTestFormula = false, bStartMenuTestRoad = false;
-    FGT3RearView GT3RearView;
 	FRaceBattlePip BattlePip; // immersion idea 15: onboard / pit window during battles
-	FPitCrewPlayback PitCrew;
     FRaceAudio RaceAudio;
     void ToggleRaceAudio();
     void ToggleTeamRadio();
     void ToggleCommentary();
-	void ApplyPlayback(double PlaySeconds);
-	RaceWheels::FCarPlacing PlaceCar(int32 C, const FSimFrame& A, const FSimFrame& B, double Alpha);
-	RaceWheels::FWheelVisualPose WheelPoseAt(int32 Car, const RaceWheels::FWheelPartBinding& Binding, const RaceWheels::FCarPlacing& P,
-		const FSimFrame& A, const FSimFrame& B, double Alpha) const;
-	void MoveCarParts(int32 C, const RaceWheels::FCarPlacing& P, const FSimFrame& A, const FSimFrame& B, double Alpha);
 	void UpdateCamera(float DeltaSeconds);
-	void LogCoordSample(int64 FrameIndex);
 	void FinishRun();
 	FRaceTotals HashRecording() const;
 	void LogTotals(const FRaceTotals& Totals, double PlayWall) const;
 	void LogPasses(uint64 LastTick) const;
 	int64 FindFinishFrame() const;
-	void WriteCarReports();
-	void WriteModelReport() const;
-	void WriteBrakeReport() const;
-	FString CountDust();
 	void WriteSceneReports();
 	void WriteRaceReport(const FRaceTotals& Totals, int64 FinishFrame, const FString& DustLine) const;
 	void WriteCameraReports() const;
@@ -351,7 +306,6 @@ public:
     int64 LastPitSpokenKey=-1;
     void UpdateBroadcastHud(FHudModel& Model, int64 Frame, const FSimFrame& F, bool bFinal);
 	void ScanFlags();
-	uint64 PoseHash() const;
 	double TimeBehind(int64 FrameIdx, uint32 AheadCar, const SimCarStatus& Car) const;
 	void RunScript(float DeltaSeconds);
 	/** Repeat: the same step runs again next frame (it waits, or the app is ending). */
@@ -370,7 +324,6 @@ public:
 	// Cameras and director (M4).
 	/** Circuit, venue, pit crew, rigs, cameras and map, in this order. False: Fail() has been called. */
 	bool SetupTrackAndRigs();
-	bool PreparePitCrew(const FString& PitJson);
 	bool LoadRigs();
 	void GiveRigsTo(IRaceDirector& Chooser);
 	bool SpawnAppCamera();
@@ -521,18 +474,12 @@ public:
 	int64 DirectorStepped = -1, NewestOnAir = -1;
 	void RecordOnAir(int64 Frame);
 
-	TArray<TArray<TWeakObjectPtr<AActor>>> CarActors; // level actors, owned by the level
-	TArray<FTransform> CarTransforms; // last applied, per car
-	TUniquePtr<RaceWheels::FWheelPlayback> Wheels; // made when a race is prepared
-	int32 NumCarGroups = 0;
 	UPROPERTY()
 	TObjectPtr<ACineCameraActor> Camera;
 	FRotator CameraRot;
 	FRotator CameraHomeRot;
 	float CameraHomeFocal = 50.f;
 	bool bViewTargetSet = false;
-
-	int32 NextCoordSample = 0;
 
 	int32 FocusCar = INDEX_NONE; // car followed after "next pass"
 
@@ -612,7 +559,6 @@ public:
 	bool bShiftHeld = false;
 
     TArray<int32> GarageSlots;       // one slot per entry (road: first slot of each model)
-    int32 OnlyCar = INDEX_NONE; // the garage shows one car
     int32 GarageIndex = 0;
     double GarageYaw = 35., GaragePitch = 12., GarageDist = 820.;
     double GarageQaFocus = 62., GarageQaFocal = 35.;
@@ -631,7 +577,6 @@ public:
     TMap<int32, int32> GaragePaintChoices;
     TMap<TWeakObjectPtr<UMaterialInstanceDynamic>, FLinearColor> GarageOriginalPaint;
     void GarageSubject();
-    void ShowOnlyCar(int32 Slot);
     void IsolatePhotoCar();
     void GarageResetView();
     void GarageToggleAuto();

@@ -133,7 +133,7 @@ void ARaceSpectatorGameMode::UpdateGridCamera()
     UCineCameraComponent* Lens = AppCam->GetCineCameraComponent();
     const FSimFrame& GridFrame = Playback.Recording->Get(0);
     const int32 Pole = GridFrame.ClassCount > 0 ? int32(GridFrame.Classification[0]) : 0;
-    if (!Lens || !CarTransforms.IsValidIndex(Pole)) { return; }
+    if (!Lens || !Field.CarTransforms.IsValidIndex(Pole)) { return; }
     double In = Playback.GridShow + GridShowLength();
     int32 Shot = 0;
     while (Shot + 1 < int32(UE_ARRAY_COUNT(GridShots)) && In >= GridShots[Shot].Seconds) { In -= GridShots[Shot].Seconds; ++Shot; }
@@ -147,7 +147,7 @@ void ARaceSpectatorGameMode::UpdateGridCamera()
         MarkReplayCameraCut();
     }
     const double Share = FMath::Clamp(In / Now.Seconds, 0.0, 1.0);
-    const FVector Eye = Along(Venue.Track, CarTransforms[Pole], Now, Now.Eye0, Now.Eye1, Share);
-    const FVector At = Along(Venue.Track, CarTransforms[Pole], Now, Now.At0, Now.At1, Share);
+    const FVector Eye = Along(Venue.Track, Field.CarTransforms[Pole], Now, Now.Eye0, Now.Eye1, Share);
+    const FVector At = Along(Venue.Track, Field.CarTransforms[Pole], Now, Now.At0, Now.At1, Share);
     AppCam->SetActorLocationAndRotation(Eye, (At - Eye).Rotation());
 }
