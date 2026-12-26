@@ -224,6 +224,10 @@ void FRaceStartup::StartRace(uint32 MenuLaps)
 	Host.Facts.ResetFacts();
 	ResetViews();
 	if (Host.Qa.RunSelfTests()) return;
+	// The race is computed on its own thread and needs nothing of the venue: it starts first, so that the seconds of
+	// lead it must have before the picture starts pass while the venue is built. A drive waits: its clock is the player's.
+	const bool bDrive = Inputs.bPlayerDrive;
+	if (!bDrive && !StartWorker(MoveTemp(Inputs))) return;
 	Host.IncidentLog.ResetIncidents();
 	Host.Replay.ResetReplayNotes();
 	Host.Desk.ResetAirTime();
@@ -234,7 +238,7 @@ void FRaceStartup::StartRace(uint32 MenuLaps)
 	if (Host.Run.bUseDirector) { Host.Field.HeatShimmer.Bind(GetWorld(), Host.Venue.Track, Host.Run.bRaceRain); }
 
 	StartRaceAudio(MenuLaps);
-	if (!StartWorker(MoveTemp(Inputs))) return;
+	if (bDrive && !StartWorker(MoveTemp(Inputs))) return;
 	SaveLastRaceSetup(Plan);
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP start preset=%u mixed=%u follow_gap=%u laps=%u seed=%llu arm=%u run_s=%.1f preroll_s=%.1f max_frames=%lld frame_bytes=%d cg_height_m=%.3f car_actor_groups=%d camera=%s"),
 		Plan.Preset, Plan.Mixed, Plan.FollowGap, Plan.Laps, Host.Run.Seed, Host.Run.bRoadRace ? SIM_ARM_NONE : RaceArm, Host.Run.RunSeconds, Host.Run.PrerollSeconds, Host.Playback.Recording->MaxFrames(), static_cast<int32>(sizeof(FSimFrame)),
