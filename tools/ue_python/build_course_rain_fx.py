@@ -93,13 +93,13 @@ float a=atan2(dot(Arm,Z),dot(Arm,X));                           // from forward 
 float Past=frac((Caliper-Half-a)/6.2831853);                    // 0 where the disc leaves the pads, rising with the turn
 float Span=1.-Half/3.14159265;                                  // the open part; the rest is under the caliper
 float Open=smoothstep(0.,.018,Past)*(1.-smoothstep(Span-.018,Span,Past));
-float Arc=.63+.37*exp(-Past*4.5)+.045*sin(a*3.+.8)+.03*sin(a*7.+r*4.);
+float Arc=.68+.32*exp(-Past*4.5)+.045*sin(a*3.+.8)+.03*sin(a*7.+r*4.);
 float Band=exp(-pow((r-.60)/.22,2.));                           // the pads heat the middle of the band most
 float T=Glow*(.40+.60*Band)*Arc*(1.+.03*sin(r*46.));
 float3 Red=float3(.85,.016,.001),Orange=float3(1.,.15,.012),Yellow=float3(1.,.42,.08);
 float3 C=lerp(Red,Orange,smoothstep(.55,1.05,T));
 C=lerp(C,Yellow,smoothstep(1.02,1.35,T*Hot));
-return C*Gain*pow(max(T,0.),2.2)*Open*smoothstep(.24,.42,r)*(1.-smoothstep(.82,.95,r));
+return C*Gain*pow(max(T,0.),2.2)*Open*smoothstep(.30,.46,r)*(1.-smoothstep(.79,.92,r));
 ''',[('UV',uv,''),('Glow',scalar(m,'Glow',0.,0),''),('Hot',scalar(m,'Hot',1.,120),''),('Gain',scalar(m,'Gain',9.,240),''),
     ('Caliper',scalar(m,'Caliper',1.5708,-440),''),('Half',scalar(m,'Half',.47,-320),''),('Arm',arm,''),('Axle',axle,'')])
 assert mel.connect_material_property(c,'',u.MaterialProperty.MP_EMISSIVE_COLOR)
