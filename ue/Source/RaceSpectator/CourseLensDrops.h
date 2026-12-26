@@ -19,7 +19,9 @@ public:
         *this=FCourseLensDrops();
         if(bRain && Owner && CourseLook::LensDrops())
             if(auto* Glass=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_CourseLensDrops.M_CourseLensDrops")))
-                Look.Reset(UMaterialInstanceDynamic::Create(Glass,Owner));
+                // Not owned by the game mode: this strong reference would keep the old world alive when the level is
+                // opened again (wet race, back to the start menu), and the engine stops on that.
+                Look.Reset(UMaterialInstanceDynamic::Create(Glass,GetTransientPackage()));
         if(bRain) UE_LOG(LogTemp,Display,TEXT("SIMAPP course_vfx lens_drops=%d"),Look.IsValid()?1:0);
     }
     // Rig is the fixed camera's number; another camera has other drops.
