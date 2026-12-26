@@ -38,6 +38,7 @@
 #include "PitComparison.h"
 #include "SeriesStore.h"
 #include "RaceRunConfig.h"
+#include "RaceReports.h"
 #include "RaceSpectatorGameMode.generated.h"
 
 class ACineCameraActor;
@@ -52,30 +53,6 @@ class SRaceSettings;
 struct FRaceStartActions;
 
 enum class ERacePhase : uint8 { Preroll, Playing, Done };
-
-struct FRaceFrameRow
-{
-	double RaceT = 0.0;
-	int32 Frame = -1, Published = 0;
-	int32 Camera = -1, Rig = -1, Car = -1;
-	bool bCut = false, bWaiting = false, bPaused = false;
-	float Wall = 0.f, Game = 0.f, Render = 0.f, GPU = 0.f;
-	float Scan = 0.f, Parts = 0.f, Director = 0.f, Effects = 0.f, Audio = 0.f, HUD = 0.f;
-};
-
-/** Writes how long each stage of a frame took into its row. */
-struct FRaceFrameTimer
-{
-	explicit FRaceFrameTimer(FRaceFrameRow* InRow) : Row(InRow), Start(FPlatformTime::Seconds()) {}
-	void Mark(float& Into)
-	{
-		const double T = FPlatformTime::Seconds();
-		Into = static_cast<float>((T - Start) * 1000.0);
-		Start = T;
-	}
-	FRaceFrameRow* Row;
-	double Start;
-};
 
 /** The shot on air before the cameras moved, to notice a cut. */
 struct FRaceShotMark { bool bShot; double StartT; int32 Rig, Car; ECamKind Kind; };
@@ -150,6 +127,7 @@ public:
 
 	// The parts, lowest layer first. A part may use the ones above it in this list.
 	FRaceRunConfig Run{*this};
+	FRaceReports Reports{*this};
 
 	/** Prepares the race and starts its worker: the steps below, in this order. */
 	void StartRace(uint32 MenuLaps = 0);
@@ -182,7 +160,6 @@ public:
 	void AdvancePicture(double RaceSeconds);
 	void HoldAtLiveEdge(bool bDrive);
 	void ClearWaiting();
-	void StartFrameClock();
 	void ResetReplayNotes();
 	void ResetAirTime();
 	bool TakeCabinCut(int32 Car);
@@ -223,7 +200,6 @@ public:
 	void ShowPreroll(int64 Published, int64 Target);
 	void BeginPlayback(int64 Published, int64 Target);
 	void BeginMenuTestReport();
-	FRaceFrameRow* AddFrameStats();
 	void NoteScan(FRaceFrameTimer& Timer);
 	void AdvanceClock(float DeltaSeconds);
 	void TickReplay(float DeltaSeconds, bool bWasReplay);
@@ -255,8 +231,6 @@ public:
 	uint64 BroadcastIntroQueuedFrame = 0;
 	bool bGridPreviewShown = false;
 	bool bForceBroadcastIntro = false;
-	FString BroadcastIntroCapturePath;
-	FString BroadcastIntroReportPath;
 	void FocusStartMenu();
     void ToggleSettings();
     void CloseSettings(bool bRestore=true);
@@ -328,7 +302,6 @@ public:
 	void WriteSceneReports();
 	void WriteRaceReport(const FRaceTotals& Totals, int64 FinishFrame, const FString& DustLine) const;
 	void WriteCameraReports() const;
-	void WriteTimingReport() const;
 	void LogDirector();
 	void LogFlagFrames() const;
 	void Fail(const FString& What, int32 ExitCode);
@@ -395,7 +368,6 @@ public:
     FPitComparison::FView PitCompareView;
     int64 LastPitCompareKey=-1;
     int64 LastPitSpokenKey=-1;
-    FString PitCompareReport;
     void UpdateBroadcastHud(FHudModel& Model, int64 Frame, const FSimFrame& F, bool bFinal);
 	void RefreshPasses();
 	int64 OvertakeFrame(const SimPassEvent& P) const;
@@ -438,7 +410,6 @@ public:
 	TArray<uint32> FinishOrderAt(int64 FrameIdx) const;
 	bool StartFinishReview(int64 FrameIdx);
 	void TraceFinishReview(const TCHAR* Stage) const;
-	FString FinishReviewReport;
 	FString FinishReviewWinner, FinishReviewMover, FinishReviewMove;
 	double FinishReviewTime = 0.;
 	bool bFinishReviewShown = false, bFinishReviewClip = false;
@@ -457,8 +428,6 @@ public:
 	TArray<FReplayIncident> ReplayIncidents;
 	int32 ReplayNoteAt = 0;               // next note to look at
 	void GatherReplayIncidents(int64 Live);
-	FString InstantReplayReportPath;
-	FString InstantReplaySamples;
 	FVector InstantReplayEye = FVector::ZeroVector;
 	FRotator InstantReplayRotation = FRotator::ZeroRotator;
 	float InstantReplayFocal = 45.f;
@@ -574,8 +543,6 @@ public:
 	bool bCmdRaceReport = false;
 	bool bCmdSeconds = false;
 	double CmdSecondsValue = 0.0;
-	FString CmdRaceReportPath;
-	FString CmdGT3ReportPath;
 	// Read per frame by TickStartMenu, TickDrive and Tick; cached here with the others.
 	bool bCmdGarageMenuTest = false;
 	bool bCmdDriveInput = false;
@@ -598,13 +565,6 @@ public:
 	float CameraHomeFocal = 50.f;
 	bool bViewTargetSet = false;
 
-	// Metrics over the playback phase.
-	FString TimingReportPath;
-	TArray<FRaceFrameRow> PlaybackTiming;
-	bool bCollectFrameStats = false;
-	TArray<float> FrameMs, GameMs, RenderMs, GpuMs;
-	double LastFrameWall = 0.0;
-	double PlayWallStart = 0.0;
 	int32 StarvedFrames = 0;
 	int32 NextCoordSample = 0;
 
@@ -682,7 +642,6 @@ public:
 	double ControlsTickAt = 0.0;
 	bool bControlsEligiblePrev = true;
 	int32 ControlsLoggedState = -1;      // -SimAppBarLog=: last logged state (0 hidden, 1 shown)
-	FString ControlsLogPath;
 	TSharedRef<FHudActivity> HudActivity = MakeShared<FHudActivity>();
 	TSharedPtr<FHudActivityWatcher> HudActivityWatcher;
 	void TickControlsAutoHide();
@@ -763,11 +722,6 @@ public:
 	bool bVenueBaseEye = false;
 	bool bVenueSight = false;
 	bool bRigSight = true;         // rig choice and tripod lift look along the shot's path (-SimAppNoRigSight = old behaviour)
-	FString SightReportPath;       // -SimAppSightReport=: per-frame line of sight of the shot on air
-	FString SightReportRows;
-	FString SightQueryRows;
-	double SightMsTotal = 0.0, SightMsMax = 0.0; // cost of the sight queries at the cuts (-SimAppSightReport)
-	int32 SightQueries = 0;
 	TArray<FVector> RigLoc;        // UE cm
 	TArray<FVector> LowRigLoc;
 	FVector BroadcastEye = FVector::ZeroVector;
@@ -776,12 +730,7 @@ public:
 	FRotator BroadcastAim = FRotator::ZeroRotator;
 	float BroadcastStartFocal = 35.f;
 	RaceCameraStabilizer::FOperator StableCameraOperator;
-	FString LiveCameraReportPath;
-	FString LiveCameraReportRows;
-	int32 LiveCameraSamples = 0;
 	bool bLiveCameraCut = false;
-	FString BroadcastReportPath;
-	FString BroadcastReportRows;
 	double BroadcastReportNext = 0.;
 	TArray<double> RigS;
 	UPROPERTY()

@@ -219,8 +219,8 @@ void ARaceSpectatorGameMode::ReadCommandLine()
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP venue_walls=%d"), Run.bCmdVenueWalls ? 1 : 0);
 	bCmdRaceReport = FSimAppOptions::Get().bRaceReport;
 	bCmdSeconds = FSimAppOptions::Get().Seconds.Read(CmdSecondsValue);
-	FSimAppOptions::Get().RaceReport.Read(CmdRaceReportPath);
-	FSimAppOptions::Get().GT3Report.Read(CmdGT3ReportPath);
+	FSimAppOptions::Get().RaceReport.Read(Reports.CmdRaceReportPath);
+	FSimAppOptions::Get().GT3Report.Read(Reports.CmdGT3ReportPath);
 	bCmdGarageMenuTest = FSimAppOptions::Get().bGarageMenuTest;
 	bCmdDriveInput = FSimAppOptions::Get().DriveInput.Read(CmdDriveInput);
 	bCmdDriveLog = FSimAppOptions::Get().bDriveLog;
@@ -544,8 +544,8 @@ void ARaceSpectatorGameMode::SetWaitingForChoice(bool bWait)
 void ARaceSpectatorGameMode::ReadIntroOptions()
 {
 	bForceBroadcastIntro = FSimAppOptions::Get().bEnableBroadcastIntro;
-	FSimAppOptions::Get().BroadcastIntroCapture.Read(BroadcastIntroCapturePath);
-	FSimAppOptions::Get().BroadcastIntroReport.Read(BroadcastIntroReportPath);
+	FSimAppOptions::Get().BroadcastIntroCapture.Read(Reports.BroadcastIntroCapturePath);
+	FSimAppOptions::Get().BroadcastIntroReport.Read(Reports.BroadcastIntroReportPath);
 }
 
 ERaceMenuStep ARaceSpectatorGameMode::TickStartMenu(uint32& RaceLaps)
@@ -1151,13 +1151,13 @@ bool ARaceSpectatorGameMode::QueueBroadcastIntro(uint32 Laps)
 
 void ARaceSpectatorGameMode::TraceBroadcastIntro(const TCHAR* Stage, int64 Published, int64 Target)
 {
-	if (BroadcastIntroReportPath.IsEmpty()) return;
+	if (Reports.BroadcastIntroReportPath.IsEmpty()) return;
 	const FRaceSubtitleText IntroSubtitle = RaceAudio.CurrentSubtitle();
 	FFileHelper::SaveStringToFile(FString::Printf(TEXT("%s frame=%llu painted=%d published=%lld target=%lld live_s=%.3f subtitle=%d\n"),
 		Stage, static_cast<unsigned long long>(GFrameCounter), BroadcastIntro && BroadcastIntro->HasPainted(),
 		static_cast<long long>(Published), static_cast<long long>(Target), PlaySeconds,
 			!IntroSubtitle.English.IsEmpty() || !IntroSubtitle.Japanese.IsEmpty()),
-		*BroadcastIntroReportPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
+		*Reports.BroadcastIntroReportPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
 		&IFileManager::Get(), FILEWRITE_Append);
 }
 
@@ -1378,39 +1378,39 @@ bool ARaceSpectatorGameMode::ReadReportOptions()
     FString DisplayProbeReport;
     if(Run.bScripted && FSimAppOptions::Get().ResolutionReport.Read(DisplayProbeReport))
         DisplayProbe=FSceneViewExtensions::NewExtension<FRaceDisplayProbe>();
-	FSimAppOptions::Get().TimingReport.Read(TimingReportPath);
-	FSimAppOptions::Get().LiveCameraReport.Read(LiveCameraReportPath);
+	FSimAppOptions::Get().TimingReport.Read(Reports.TimingReportPath);
+	FSimAppOptions::Get().LiveCameraReport.Read(Reports.LiveCameraReportPath);
 	if (FSimAppOptions::Get().bLiveCameraTest)
 	{
 		const bool bPass = RaceCameraStabilizer::SelfTest();
-		if (!LiveCameraReportPath.IsEmpty()) FFileHelper::SaveStringToFile(bPass ? TEXT("pass") : TEXT("fail"), *LiveCameraReportPath);
+		if (!Reports.LiveCameraReportPath.IsEmpty()) FFileHelper::SaveStringToFile(bPass ? TEXT("pass") : TEXT("fail"), *Reports.LiveCameraReportPath);
 		FPlatformMisc::RequestExitWithStatus(false, bPass ? 0 : 4);
 		return false;
 	}
-	if (!LiveCameraReportPath.IsEmpty()) LiveCameraReportRows.Reserve(262144);
+	if (!Reports.LiveCameraReportPath.IsEmpty()) Reports.LiveCameraReportRows.Reserve(262144);
 	const bool bReplayProbe = FSimAppOptions::Get().bEnableInstantReplay;
 	bInstantReplayEnabled = !FSimAppOptions::Get().bNoInstantReplay
 		&& ((!Run.bScripted && Run.RunSeconds <= 0.0) || bReplayProbe);
 	bIncidentReplay = !FSimAppOptions::Get().bNoIncidentReplay;
 	bReplayHold = !FSimAppOptions::Get().bNoReplayHold;
-	FSimAppOptions::Get().InstantReplayReport.Read(InstantReplayReportPath);
-	FSimAppOptions::Get().FinishReviewReport.Read(FinishReviewReport);
+	FSimAppOptions::Get().InstantReplayReport.Read(Reports.InstantReplayReportPath);
+	FSimAppOptions::Get().FinishReviewReport.Read(Reports.FinishReviewReport);
 	if (FSimAppOptions::Get().bInstantReplayTest)
 	{
 		const bool bPass = RunBroadcastReplaySelfTest();
-		if (!InstantReplayReportPath.IsEmpty()) FFileHelper::SaveStringToFile(bPass ? TEXT("pass") : TEXT("fail"), *InstantReplayReportPath);
+		if (!Reports.InstantReplayReportPath.IsEmpty()) FFileHelper::SaveStringToFile(bPass ? TEXT("pass") : TEXT("fail"), *Reports.InstantReplayReportPath);
 		FPlatformMisc::RequestExitWithStatus(false, bPass ? 0 : 4);
 		return false;
 	}
-	FSimAppOptions::Get().BroadcastReport.Read(BroadcastReportPath);
-	FSimAppOptions::Get().SightReport.Read(SightReportPath);
+	FSimAppOptions::Get().BroadcastReport.Read(Reports.BroadcastReportPath);
+	FSimAppOptions::Get().SightReport.Read(Reports.SightReportPath);
 	bRigSight = !FSimAppOptions::Get().bNoRigSight;
-	bCollectFrameStats = Run.bScripted || Run.RunSeconds > 0.0 || !TimingReportPath.IsEmpty()
+	Reports.bCollectFrameStats = Run.bScripted || Run.RunSeconds > 0.0 || !Reports.TimingReportPath.IsEmpty()
 		|| bCmdRaceReport;
-	if (!TimingReportPath.IsEmpty()) { PlaybackTiming.Reserve(16384); }
-	if (bCollectFrameStats)
+	if (!Reports.TimingReportPath.IsEmpty()) { Reports.PlaybackTiming.Reserve(16384); }
+	if (Reports.bCollectFrameStats)
 	{
-		FrameMs.Reserve(16384); GameMs.Reserve(16384); RenderMs.Reserve(16384); GpuMs.Reserve(16384);
+		Reports.FrameMs.Reserve(16384); Reports.GameMs.Reserve(16384); Reports.RenderMs.Reserve(16384); Reports.GpuMs.Reserve(16384);
 	}
 	return true;
 }
@@ -1767,9 +1767,9 @@ bool ARaceSpectatorGameMode::RunSelfTests()
 		{
 			UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP director_test name=%s pass=%d"), *T.Key, T.Value ? 1 : 0);
 			Failed += T.Value ? 0 : 1;
-			if (!BroadcastReportPath.IsEmpty()) Result += FString::Printf(TEXT("%s=%d\n"), *T.Key, int32(T.Value));
+			if (!Reports.BroadcastReportPath.IsEmpty()) Result += FString::Printf(TEXT("%s=%d\n"), *T.Key, int32(T.Value));
 		}
-		if (!BroadcastReportPath.IsEmpty()) FFileHelper::SaveStringToFile(Result, *BroadcastReportPath);
+		if (!Reports.BroadcastReportPath.IsEmpty()) FFileHelper::SaveStringToFile(Result, *Reports.BroadcastReportPath);
 		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP director_test failed=%d"), Failed);
 		FPlatformMisc::RequestExitWithStatus(false, Failed == 0 ? 0 : 4);
 		return true;
@@ -1795,7 +1795,7 @@ bool ARaceSpectatorGameMode::RunSelfTests()
 	{
 		FString Report;
 		const bool bPass=FFieldFinish::SelfTest();
-		if (!(Report = CmdRaceReportPath).IsEmpty())
+		if (!(Report = Reports.CmdRaceReportPath).IsEmpty())
 		{
 			FFileHelper::SaveStringToFile(bPass ? TEXT("pass") : TEXT("fail"), *Report);
 		}
@@ -1832,7 +1832,7 @@ void ARaceSpectatorGameMode::StartRaceAudio(uint32 MenuLaps)
     PitComparison.Reset();
     PitCompareView={};
     LastPitCompareKey=LastPitSpokenKey=-1;
-    FSimAppOptions::Get().PitCompareReport.Read(PitCompareReport);
+    FSimAppOptions::Get().PitCompareReport.Read(Reports.PitCompareReport);
 }
 
 bool ARaceSpectatorGameMode::StartWorker(FSimRaceInputs&& Inputs)
@@ -2056,7 +2056,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 		return;
 	}
 
-	FRaceFrameTimer Timer(AddFrameStats());
+	FRaceFrameTimer Timer(Reports.AddFrameStats());
 	FRaceFrameRow* const Perf = Timer.Row;
 	AdvanceClock(DeltaSeconds);
 	RefreshPasses();
@@ -2234,8 +2234,8 @@ void ARaceSpectatorGameMode::ShowPreroll(int64 Published, int64 Target)
 			BroadcastIntro->SetGridLine(MoveTemp(Line));
 			bGridPreviewShown = true;
 			TraceBroadcastIntro(TEXT("grid_preview"), Published, Target);
-			if (!BroadcastIntroCapturePath.IsEmpty())
-				FScreenshotRequest::RequestScreenshot(BroadcastIntroCapturePath, true, false);
+			if (!Reports.BroadcastIntroCapturePath.IsEmpty())
+				FScreenshotRequest::RequestScreenshot(Reports.BroadcastIntroCapturePath, true, false);
 		}
 	}
 }
@@ -2244,7 +2244,7 @@ void ARaceSpectatorGameMode::ShowPreroll(int64 Published, int64 Target)
 void ARaceSpectatorGameMode::BeginPlayback(int64 Published, int64 Target)
 {
 	StartPlayback();
-	StartFrameClock();
+	Reports.StartFrameClock();
 	FIntPoint Size(0, 0);
 	if (GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport)
 	{
@@ -2283,33 +2283,6 @@ void ARaceSpectatorGameMode::BeginMenuTestReport()
 		FScreenshotRequest::RequestScreenshot(StartMenuHudCapturePath, true, false);
 		StartMenuHudCaptureAt = FPlatformTime::Seconds();
 	}
-}
-
-void ARaceSpectatorGameMode::StartFrameClock()
-{
-	PlayWallStart = LastFrameWall = FPlatformTime::Seconds();
-}
-
-/** One row per shown frame: the frame, game, render and GPU times. Null when no timing report was asked for. */
-FRaceFrameRow* ARaceSpectatorGameMode::AddFrameStats()
-{
-	const double Now = FPlatformTime::Seconds();
-	const float WallMs = static_cast<float>((Now - LastFrameWall) * 1000.0);
-	LastFrameWall = Now;
-	if (bCollectFrameStats)
-	{
-		FrameMs.Add(WallMs);
-		GameMs.Add(FPlatformTime::ToMilliseconds(GGameThreadTime));
-		RenderMs.Add(FPlatformTime::ToMilliseconds(GRenderThreadTime));
-		GpuMs.Add(FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles(0)));
-	}
-	FRaceFrameRow* Row = !TimingReportPath.IsEmpty() && PlaybackTiming.Num() < 180000
-		? &PlaybackTiming.AddDefaulted_GetRef() : nullptr;
-	if (Row)
-	{
-		Row->Wall = WallMs; Row->Game = GameMs.Last(); Row->Render = RenderMs.Last(); Row->GPU = GpuMs.Last();
-	}
-	return Row;
 }
 
 void ARaceSpectatorGameMode::NoteScan(FRaceFrameTimer& Timer)
@@ -2381,12 +2354,12 @@ void ARaceSpectatorGameMode::NoteShot(FRaceFrameTimer& Timer, const FRaceShotMar
 
 void ARaceSpectatorGameMode::ReportLiveCamera(double MotionSeconds, float DeltaSeconds, bool bReplay)
 {
-	if (LiveCameraReportPath.IsEmpty() || !AppCam || LiveCameraSamples >= 54000) return;
-	++LiveCameraSamples;
+	if (Reports.LiveCameraReportPath.IsEmpty() || !AppCam || Reports.LiveCameraSamples >= 54000) return;
+	++Reports.LiveCameraSamples;
 	const FVector P = AppCam->GetActorLocation();
 	const FRotator R = AppCam->GetActorRotation();
 	const auto* Lens = AppCam->GetCineCameraComponent();
-	LiveCameraReportRows += FString::Printf(
+	Reports.LiveCameraReportRows += FString::Printf(
 		TEXT("%.6f,%.6f,%.6f,%d,%d,%d,%d,%d,%d,%d,%.4f,%.4f,%.4f,%.6f,%.6f,%.6f,%.5f\n"),
 		PlaySeconds, MotionSeconds, DeltaSeconds, int32(bLiveCameraCut), int32(bReplay), int32(bWaiting),
 		int32(bPaused), int32(AppliedShot.Kind), AppliedShot.Cam, AppliedShot.Car,
@@ -2484,11 +2457,11 @@ void ARaceSpectatorGameMode::ReportPitCompare()
 {
     const auto& V=PitCompareView;
     const auto K=V.Id*4+int64(V.Stage);
-    if (!PitCompareReport.IsEmpty() && K!=LastPitCompareKey)
+    if (!Reports.PitCompareReport.IsEmpty() && K!=LastPitCompareKey)
     {
         const FString Line=FString::Printf(TEXT("frame=%lld stage=%d a=%d b=%d before=%+.3f rejoin_m=%+.3f after=%+.3f both_m=%+.3f\n"),
             ShownFrame(),int32(V.Stage),V.A+1,V.B+1,V.Before,V.Rejoin,V.After,V.Both);
-        FFileHelper::SaveStringToFile(Line,*PitCompareReport,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
+        FFileHelper::SaveStringToFile(Line,*Reports.PitCompareReport,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
             &IFileManager::Get(),FILEWRITE_Append);
         LastPitCompareKey=K;
     }
@@ -3792,7 +3765,7 @@ ARaceSpectatorGameMode::EScriptStep ARaceSpectatorGameMode::RunStateReportStep(c
 	}
 	else if (Op==TEXT("perfreset"))
 	{
-        FrameMs.Reset(); GameMs.Reset(); RenderMs.Reset(); GpuMs.Reset(); PlaybackTiming.Reset();
+        Reports.FrameMs.Reset(); Reports.GameMs.Reset(); Reports.RenderMs.Reset(); Reports.GpuMs.Reset(); Reports.PlaybackTiming.Reset();
 	}
 	else if (Op==TEXT("resstate"))
 	{
@@ -3906,7 +3879,7 @@ ARaceSpectatorGameMode::EScriptStep ARaceSpectatorGameMode::RunGt3Step(const FSt
             const int64 SeekFrame=FMath::Clamp<int64>(Start+FMath::Clamp(FCString::Atoi(*Arg),-60,60),0,Recording->NumPublished()-1);
             SeekSeconds(double(SeekFrame)/SimFrameHz);
             FString ReportPath;
-            if(!(ReportPath = CmdGT3ReportPath).IsEmpty())
+            if(!(ReportPath = Reports.CmdGT3ReportPath).IsEmpty())
             {
                 const FSimFrame& On=Recording->Get(Start);
                 const FSimFrame& Sample=Recording->Get(SeekFrame);
@@ -3938,7 +3911,7 @@ ARaceSpectatorGameMode::EScriptStep ARaceSpectatorGameMode::RunGt3Step(const FSt
         }
         if(Target!=INDEX_NONE) { SeekSeconds(double(Target)/SimFrameHz); }
         FString SamplePath;
-        if(!(SamplePath = CmdGT3ReportPath).IsEmpty())
+        if(!(SamplePath = Reports.CmdGT3ReportPath).IsEmpty())
             FFileHelper::SaveStringToFile(FString::Printf(TEXT("frame=%lld\ncar=%d\npedal=%.6f\n"),Target,Car+1,
                 Target==INDEX_NONE ? -1.0 : Recording->Get(Target).Pedals[Car].brake),
                 *(SamplePath+TEXT(".sample")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);
@@ -4246,7 +4219,7 @@ void ARaceSpectatorGameMode::FinishRun()
     RaceAudio.Stop();
     RaceAudio.Save();
 	EndPlayback();
-	const double PlayWall = FPlatformTime::Seconds() - PlayWallStart;
+	const double PlayWall = FPlatformTime::Seconds() - Reports.PlayWallStart;
 	const FRaceTotals Totals = HashRecording();
 	ShutdownWorker(); // joins: worker fields below are final
 	const uint64 LastTick = Recording->Get(Totals.HashFrames - 1).SimTick;
@@ -4258,7 +4231,7 @@ void ARaceSpectatorGameMode::FinishRun()
 	WriteSceneReports();
 	WriteRaceReport(Totals, FinishFrame, DustLine);
 	WriteCameraReports();
-	WriteTimingReport();
+	Reports.WriteTimingReport();
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP finish_frame=%lld hud_finish_frame=%lld"), FinishFrame, LeaderFinishFrame);
 	if (Run.bUseDirector) LogDirector();
 	LogFlagFrames();
@@ -4322,10 +4295,10 @@ void ARaceSpectatorGameMode::LogTotals(const FRaceTotals& T, double PlayWall) co
 		SimSecondsComputed, Compute, Compute > 0.0 ? SimSecondsComputed / Compute : 0.0);
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP playback race_s=%.2f wall_s=%.2f starved_frames=%d"),
 		PlaySeconds, PlayWall, StarvedFrames);
-	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP %s"), *Stats(TEXT("frame"), FrameMs));
-	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP %s"), *Stats(TEXT("game"), GameMs));
-	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP %s"), *Stats(TEXT("render"), RenderMs));
-	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP %s"), *Stats(TEXT("gpu"), GpuMs));
+	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP %s"), *Stats(TEXT("frame"), Reports.FrameMs));
+	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP %s"), *Stats(TEXT("game"), Reports.GameMs));
+	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP %s"), *Stats(TEXT("render"), Reports.RenderMs));
+	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP %s"), *Stats(TEXT("gpu"), Reports.GpuMs));
 	FString Top;
 	for (uint32 I = 0; I < FMath::Min<uint32>(5, Last.ClassCount); ++I)
 	{
@@ -4374,7 +4347,7 @@ int64 ARaceSpectatorGameMode::FindFinishFrame() const
 
 void ARaceSpectatorGameMode::WriteCarReports()
 {
-    if(!CmdGT3ReportPath.IsEmpty()) { GT3Effects.WriteReport(CmdGT3ReportPath); }
+    if(!Reports.CmdGT3ReportPath.IsEmpty()) { GT3Effects.WriteReport(Reports.CmdGT3ReportPath); }
     FString WetReport;
     if(FSimAppOptions::Get().WetVisualReport.Read(WetReport)) { WetVisuals.WriteReport(WetReport); }
     UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP run_dust bound=%d dust_puffs_seen=%d smoke_puffs_seen=%d peak_puffs=%d"), RaceDust.IsBound()?1:0, RaceDust.DustPuffsSeen(), RaceDust.SmokePuffsSeen(), RaceDust.PuffPeak());
@@ -4473,63 +4446,48 @@ void ARaceSpectatorGameMode::WriteSceneReports()
 void ARaceSpectatorGameMode::WriteRaceReport(const FRaceTotals& T, int64 FinishFrame, const FString& DustLine) const
 {
 	const double Compute = Worker ? Worker->GetComputeSeconds() : 0.0;
-	if (!CmdRaceReportPath.IsEmpty())
+	if (!Reports.CmdRaceReportPath.IsEmpty())
 	{
 		const FString Report=FString::Printf(TEXT(
 			"cars=%u\nframes=%lld\nfinish_frame=%lld\nhud_finish_frame=%lld\nplay_s=%.3f\n"
 			"compute_s=%.3f\nstarved_frames=%d\nnon_finite=%lld\n%s\n%s\n%s\n%s\n"),
 			T.Cars,Recording->NumPublished(),FinishFrame,LeaderFinishFrame,PlaySeconds,Compute,
-			StarvedFrames,T.NonFinite,*Stats(TEXT("frame"),FrameMs),*Stats(TEXT("game"),GameMs),
-			*Stats(TEXT("render"),RenderMs),*Stats(TEXT("gpu"),GpuMs));
-		FFileHelper::SaveStringToFile(Report+DustLine,*CmdRaceReportPath);
+			StarvedFrames,T.NonFinite,*Stats(TEXT("frame"),Reports.FrameMs),*Stats(TEXT("game"),Reports.GameMs),
+			*Stats(TEXT("render"),Reports.RenderMs),*Stats(TEXT("gpu"),Reports.GpuMs));
+		FFileHelper::SaveStringToFile(Report+DustLine,*Reports.CmdRaceReportPath);
 	}
 }
 
 void ARaceSpectatorGameMode::WriteCameraReports() const
 {
-	if (!InstantReplayReportPath.IsEmpty())
+	if (!Reports.InstantReplayReportPath.IsEmpty())
 	{
 		const FString Summary = FString::Printf(TEXT("replays_started=%d completed=%d interrupted=%d deferred=%d live_end=%.3f\n"),
 			InstantReplay.Started, InstantReplay.Completed, InstantReplay.Interrupted, InstantReplay.Deferred, PlaySeconds);
-		FFileHelper::SaveStringToFile(Summary + TEXT("race_s,picture_s,swap_s,confirmed_s,car,rival\n") + InstantReplaySamples,
-			*InstantReplayReportPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		FFileHelper::SaveStringToFile(Summary + TEXT("race_s,picture_s,swap_s,confirmed_s,car,rival\n") + Reports.InstantReplaySamples,
+			*Reports.InstantReplayReportPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 	}
-	if (!LiveCameraReportPath.IsEmpty())
+	if (!Reports.LiveCameraReportPath.IsEmpty())
 	{
 		const FString Heading = TEXT("race_s,picture_s,dt,view_cut,replay,waiting,pause,kind,rig,car,x,y,z,pitch,yaw,roll,focal\n");
-		FFileHelper::SaveStringToFile(Heading + LiveCameraReportRows, *LiveCameraReportPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		FFileHelper::SaveStringToFile(Heading + Reports.LiveCameraReportRows, *Reports.LiveCameraReportPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 	}
-	if (!BroadcastReportPath.IsEmpty())
+	if (!Reports.BroadcastReportPath.IsEmpty())
 	{
 		const FString Heading = TEXT("t,car,car2,focus,rival,phase,lens,rig,cut,first_visible,second_visible,x,y,z,yaw,focal\n");
-		FFileHelper::SaveStringToFile(Heading + BroadcastReportRows, *BroadcastReportPath,
+		FFileHelper::SaveStringToFile(Heading + Reports.BroadcastReportRows, *Reports.BroadcastReportPath,
 			FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 	}
-	if (!SightReportPath.IsEmpty())
+	if (!Reports.SightReportPath.IsEmpty())
 	{
 		const FString Heading = TEXT("race_s,dt,shot_start,kind,rig_kind,rig,car,car2,x,y,z,need_car,need_car2,sight_cm,lift_cm,pos_err_cm,car_s,car_t,car2_s,car2_t\n");
-		FFileHelper::SaveStringToFile(Heading + SightReportRows, *SightReportPath,
+		FFileHelper::SaveStringToFile(Heading + Reports.SightReportRows, *Reports.SightReportPath,
 			FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
-		FFileHelper::SaveStringToFile(FString::Printf(TEXT("queries=%d total_ms=%.3f max_ms=%.3f\n"), SightQueries, SightMsTotal, SightMsMax),
-			*(SightReportPath + TEXT(".cost.txt")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
-		FFileHelper::SaveStringToFile(FString(TEXT("t,rig,rig_kind,car,car2,lift_cm,car_s,car_t,speed,env_cm\n")) + SightQueryRows,
-			*(SightReportPath + TEXT(".queries.csv")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		FFileHelper::SaveStringToFile(FString::Printf(TEXT("queries=%d total_ms=%.3f max_ms=%.3f\n"), Reports.SightQueries, Reports.SightMsTotal, Reports.SightMsMax),
+			*(Reports.SightReportPath + TEXT(".cost.txt")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		FFileHelper::SaveStringToFile(FString(TEXT("t,rig,rig_kind,car,car2,lift_cm,car_s,car_t,speed,env_cm\n")) + Reports.SightQueryRows,
+			*(Reports.SightReportPath + TEXT(".queries.csv")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 	}
-}
-
-void ARaceSpectatorGameMode::WriteTimingReport() const
-{
-	if (TimingReportPath.IsEmpty()) return;
-	// Wall/engine counters precede this tick; subsystem columns measure this tick.
-	FString CSV(TEXT("race_s,frame,published,cut,camera,rig,car,waiting,paused,wall_ms,game_ms,render_ms,gpu_ms,scan_ms,parts_ms,director_ms,effects_ms,audio_ms,hud_ms\n"));
-	CSV.Reserve(PlaybackTiming.Num() * 128);
-	for (const FRaceFrameRow& P : PlaybackTiming)
-	{
-		CSV += FString::Printf(TEXT("%.5f,%d,%d,%d,%d,%d,%d,%d,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n"),
-			P.RaceT, P.Frame, P.Published, int32(P.bCut), P.Camera, P.Rig, P.Car, int32(P.bWaiting), int32(P.bPaused),
-			P.Wall, P.Game, P.Render, P.GPU, P.Scan, P.Parts, P.Director, P.Effects, P.Audio, P.HUD);
-	}
-	FFileHelper::SaveStringToFile(CSV, *TimingReportPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 }
 
 /** What the director showed: passes seen, air time, cuts. */
@@ -4744,14 +4702,14 @@ void ARaceSpectatorGameMode::GiveRigsTo(IRaceDirector& Chooser)
 			double Road = 0.0;
 			const double Lift = Eyes.IsValidIndex(Rig) ? SightLift(Eyes[Rig], Rig, Car, Car2, T, &Road) : 0.0;
 			const double Ms = (FPlatformTime::Seconds() - Begin) * 1000.0;
-			SightMsTotal += Ms;
-			SightMsMax = FMath::Max(SightMsMax, Ms);
-			++SightQueries;
-			if (!SightReportPath.IsEmpty() && Recording && Recording->NumPublished() > 0)
+			Reports.SightMsTotal += Ms;
+			Reports.SightMsMax = FMath::Max(Reports.SightMsMax, Ms);
+			++Reports.SightQueries;
+			if (!Reports.SightReportPath.IsEmpty() && Recording && Recording->NumPublished() > 0)
 			{
 				const SimCarStatus* S = FindStatus(Recording->Get(FMath::Clamp<int64>(static_cast<int64>(FMath::FloorToDouble(T * SimFrameHz)),
 					0, Recording->NumPublished() - 1)), static_cast<uint32>(FMath::Max(Car, 0)));
-				SightQueryRows += FString::Printf(TEXT("%.3f,%d,%d,%d,%d,%.0f,%.1f,%.2f,%.1f,%.0f\n"), T, Rig, int32(Kind), Car, Car2, Lift,
+				Reports.SightQueryRows += FString::Printf(TEXT("%.3f,%d,%d,%d,%d,%.0f,%.1f,%.2f,%.1f,%.0f\n"), T, Rig, int32(Kind), Car, Car2, Lift,
 					S ? S->s : -1.0, S ? S->t : 0.0, S ? S->speed_mps : 0.0, Road);
 			}
 			return Lift;
@@ -5377,11 +5335,11 @@ void ARaceSpectatorGameMode::UpdateDirector(float DeltaSeconds, bool bOmitLivePi
 	const bool bViewCut = In.bJumped || !bHasAppliedShot || !RaceCameraStabilizer::SameEye(AppliedShot, Now);
 	NoteCameraCut(bViewCut);
 	AimCamera(DeltaSeconds, bViewCut);
-	if (!BroadcastReportPath.IsEmpty() && (PlaySeconds >= BroadcastReportNext || bNewShot ||
+	if (!Reports.BroadcastReportPath.IsEmpty() && (PlaySeconds >= BroadcastReportNext || bNewShot ||
 		Now.BroadcastFocus != Before.BroadcastFocus || Now.FocusRival != Before.FocusRival))
 	{
 		BroadcastReportNext = PlaySeconds + .25;
-		BroadcastReportRows += FString::Printf(TEXT("%.3f,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%.2f,%.2f,%.2f,%.2f,%.2f\n"),
+		Reports.BroadcastReportRows += FString::Printf(TEXT("%.3f,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%.2f,%.2f,%.2f,%.2f,%.2f\n"),
 			PlaySeconds, Now.Car, Now.Car2, Now.FocusCar, Now.FocusRival, int32(Now.BroadcastFocus),
 			int32(Now.BroadcastRig), Now.Cam, int32(bNewShot), int32(IsOnScreen(Now.Car)),
 			int32(Now.Car2 != INDEX_NONE && IsOnScreen(Now.Car2)), CamLoc.X, CamLoc.Y, CamLoc.Z, CamRot.Yaw, CamFocal);
@@ -5499,11 +5457,11 @@ TArray<uint32> ARaceSpectatorGameMode::FinishOrderAt(int64 FrameIdx) const
 
 void ARaceSpectatorGameMode::TraceFinishReview(const TCHAR* Stage) const
 {
-	if (FinishReviewReport.IsEmpty()) return;
+	if (Reports.FinishReviewReport.IsEmpty()) return;
 	const auto& Clip = InstantReplay.OnAir();
 	const FString Line = FString::Printf(TEXT("%s frame=%lld clock=%.3f video=%.3f %s | %s | %s\n"),
 		Stage, ShownFrame(), PlaySeconds, Clip ? Clip->Video : -1., *FinishReviewWinner, *FinishReviewMover, *FinishReviewMove);
-	FFileHelper::SaveStringToFile(Line, *FinishReviewReport, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
+	FFileHelper::SaveStringToFile(Line, *Reports.FinishReviewReport, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
 		&IFileManager::Get(), FILEWRITE_Append);
 }
 
@@ -5616,10 +5574,10 @@ void ARaceSpectatorGameMode::UpdateInstantReplay(float DeltaSeconds)
 		InstantReplayBroke = 0;
 		InstantReplayLeader = Recording->Get(I).Classification[0];
 	}
-	if (!InstantReplayReportPath.IsEmpty() && Clip.IsSet() && PlaySeconds >= InstantReplayNextSample)
+	if (!Reports.InstantReplayReportPath.IsEmpty() && Clip.IsSet() && PlaySeconds >= InstantReplayNextSample)
 	{
 		InstantReplayNextSample = PlaySeconds + .25;
-		InstantReplaySamples += FString::Printf(TEXT("%.3f,%.3f,%.3f,%.3f,%d,%d\n"), PlaySeconds, Clip->Video,
+		Reports.InstantReplaySamples += FString::Printf(TEXT("%.3f,%.3f,%.3f,%.3f,%d,%d\n"), PlaySeconds, Clip->Video,
 			Clip->Pass.SwapT, Clip->Pass.DoneT, Clip->Pass.Car, Clip->Pass.Opp);
 	}
 }
@@ -5769,7 +5727,7 @@ void ARaceSpectatorGameMode::RecordSightSample(const FShot& Shot, const FVector&
 {
 	// -SimAppSightReport: is the car (and the second car) hidden from the camera that is actually on air this frame?
 	// need_* = the extra eye height [cm] the wall/hill model says is still missing (0 = the car is in view).
-	if (SightReportPath.IsEmpty() || !VenueScene.IsReady() || RaceDt <= 0.0 || bInspect || bCockpit
+	if (Reports.SightReportPath.IsEmpty() || !VenueScene.IsReady() || RaceDt <= 0.0 || bInspect || bCockpit
 		|| Shot.Kind == ECamKind::Onboard || !Run.VenueOverview.IsEmpty())
 	{
 		return;
@@ -5799,7 +5757,7 @@ void ARaceSpectatorGameMode::RecordSightSample(const FShot& Shot, const FVector&
 			}
 		}
 	}
-	SightReportRows += FString::Printf(TEXT("%.3f,%.4f,%.3f,%s,%d,%d,%d,%d,%.0f,%.0f,%.0f,%.1f,%.1f,%.0f,%.0f,%.0f,%.1f,%.2f,%.1f,%.2f\n"),
+	Reports.SightReportRows += FString::Printf(TEXT("%.3f,%.4f,%.3f,%s,%d,%d,%d,%d,%.0f,%.0f,%.0f,%.1f,%.1f,%.0f,%.0f,%.0f,%.1f,%.2f,%.1f,%.2f\n"),
 		PlaySeconds, RaceDt, Shot.StartT, CamKindName(Shot.Kind), int32(Shot.BroadcastRig), Shot.Cam, Shot.Car, Shot.Car2,
 		CamLoc.X, CamLoc.Y, CamLoc.Z, Need1, Need2, Shot.SightLiftCm, LiftCm, PosErr, CarS, CarT, Car2S, Car2T);
 }
@@ -6505,7 +6463,7 @@ void ARaceSpectatorGameMode::StartControlsBar()
 	double IdleOverride = 0.0;
 	if (FSimAppOptions::Get().BarIdle.Read(IdleOverride) && FMath::IsFinite(IdleOverride))
 		ControlsIdleSeconds = FMath::Clamp(IdleOverride, 0.5, 600.0);
-	FSimAppOptions::Get().BarLog.Read(ControlsLogPath);
+	FSimAppOptions::Get().BarLog.Read(Reports.ControlsLogPath);
 	HudActivity->Touch();
 	HudModel->ControlsOpacity = 1.f;
 	if (FSlateApplication::IsInitialized() && !HudActivityWatcher.IsValid())
@@ -6548,7 +6506,7 @@ void ARaceSpectatorGameMode::TickControlsAutoHide()
     HudModel->ControlsOpacity=RaceHudAutoHide::StepOpacity(HudModel->ControlsOpacity,bShown,Dt);
     HudModel->bShowControls=ControlsShown();
     // Verification log: one line per settled state change (fully hidden / fully shown), wall time and play time.
-    if(!ControlsLogPath.IsEmpty())
+    if(!Reports.ControlsLogPath.IsEmpty())
     {
         const int32 Settled=HudModel->ControlsOpacity<=0.f ? 0 : HudModel->ControlsOpacity>=1.f ? 1 : -2;
         if(Settled>=0 && Settled!=ControlsLoggedState)
@@ -6557,7 +6515,7 @@ void ARaceSpectatorGameMode::TickControlsAutoHide()
             FFileHelper::SaveStringToFile(FString::Printf(TEXT("wall=%.3f\tplay_s=%.2f\tbar=%s\thold=%d\tidle=%.2f\tpaused=%d\t%s\n"),
                 Now,PlaySeconds,Settled?TEXT("shown"):TEXT("hidden"),bHold?1:0,Now-HudActivity->LastAt,bPaused?1:0,
                 Hud.IsValid()?*Hud->BarReport():TEXT("bar_rect=none")),
-                *ControlsLogPath,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);
+                *Reports.ControlsLogPath,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);
         }
     }
 }
