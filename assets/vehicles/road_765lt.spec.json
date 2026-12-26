@@ -1,0 +1,131 @@
+{
+  "schema_version": 1,
+  "name": "Road McLaren 765LT",
+  "class": "road",
+  "dimensions": {
+    "length": 4.6,
+    "width": 1.93,
+    "height": 1.157,
+    "wheelbase": 2.67,
+    "track_front": 1.656,
+    "track_rear": 1.612,
+    "front_overhang": 1.105,
+    "rear_overhang": 0.825,
+    "ride_height_front": 0.1,
+    "ride_height_rear": 0.105
+  },
+  "collision": {
+    "center_x": 0.347
+  },
+  "mass": {
+    "total_kg": 1339,
+    "distribution_front": 0.42,
+    "cg_height": 0.43,
+    "unsprung_kg_per_wheel": 39
+  },
+  "tyre": {
+    "front": {
+      "radius": 0.32705,
+      "width": 0.245,
+      "rim_diameter_in": 19
+    },
+    "rear": {
+      "radius": 0.3455,
+      "width": 0.305,
+      "rim_diameter_in": 20
+    },
+    "mu0": 1.2,
+    "load_sensitivity": 0.106
+  },
+  "engine": {
+    "idle_rpm": 900,
+    "max_rpm": 8000,
+    "limiter_rpm": 8500,
+    "torque_curve": [
+      [
+        900,
+        350
+      ],
+      [
+        2000,
+        560
+      ],
+      [
+        3000,
+        700
+      ],
+      [
+        4000,
+        770
+      ],
+      [
+        5000,
+        795
+      ],
+      [
+        5500,
+        800
+      ],
+      [
+        6500,
+        772
+      ],
+      [
+        7500,
+        716
+      ],
+      [
+        8000,
+        655
+      ],
+      [
+        8500,
+        575
+      ]
+    ]
+  },
+  "drivetrain": {
+    "layout": "rwd",
+    "gear_ratios": [
+      3.98,
+      2.61,
+      1.91,
+      1.48,
+      1.16,
+      0.91,
+      0.69
+    ],
+    "final_drive": 3.55,
+    "reverse_ratio": 2.96,
+    "shift_time_s": 0.095,
+    "lsd_power_ratio": 0.33,
+    "lsd_coast_ratio": 0.12
+  },
+  "aero": {
+    "frontal_area": 1.95,
+    "cd": 0.38,
+    "cl_front": 0.22,
+    "cl_rear": 0.42,
+    "cop_front_x": 1.07,
+    "cop_rear_x": -1.1
+  },
+  "brakes": {
+    "max_torque_front": 2550,
+    "max_torque_rear": 1800,
+    "bias_front": 0.59,
+    "disc_radius_front": 0.195,
+    "disc_radius_rear": 0.19
+  },
+  "suspension": {
+    "spring_rate_front": 62000,
+    "spring_rate_rear": 78000,
+    "damper_bump_front": 2760,
+    "damper_rebound_front": 4430,
+    "damper_bump_rear": 2760,
+    "damper_rebound_rear": 4460,
+    "arb_front": 15000,
+    "arb_rear": 12600,
+    "travel_up": 0.07,
+    "travel_down": 0.08
+  }
+}

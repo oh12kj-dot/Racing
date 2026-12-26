@@ -87,6 +87,10 @@ def audit(path):
         checks["mesa_lower_grille_louvers"] = ["mesa_lower_grille_walls"]
     if path.stem.endswith("ion"):
         checks["main_grille_louvers"] = ["main_grille_walls"]
+        # the rain light stands in the carbon board across the open bay
+        checks["rear_lamp_housings_bezels"] = ["body|rear_diffuser_fins"]
+        # the slots in the engine cover belong to the roof mesh
+        checks["side_duct_louvers"] = ["side_duct_walls|glass"]
         checks["roof_snorkel"] = ["glass"]  # this mesh includes the roof skin
     names = set(checks) | {p for targets in checks.values() for target in targets
                            for p in target.split("|")}

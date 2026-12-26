@@ -1,0 +1,5 @@
+car,item,photo,source_id,model_before,model_after,limit,note
+mesa,count.canards_per_side,2,s_dcbf,未測定,2,一致,前バンパーの角(EVO)。位置は低信頼(±2 cm)
+mesa,count.wing_stays,2,mesa_wdrear,2,2,一致,スワンネック
+mesa,count.tail_lamp_bars_per_side,3,mesa_wdrear,未測定,3,一致,縦の赤い棒
+mesa,count.diffuser_strakes_per_side,2,mesa_wdrear,未測定,2,一致,外壁を除く縦板。左右位置 32.4 と 49.5 cm

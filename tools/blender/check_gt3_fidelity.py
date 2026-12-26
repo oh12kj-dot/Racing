@@ -18,6 +18,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"ue_python"))
 from build_gt3_composite import CARBON_SLOTS  # noqa: E402
 
 
+# Level trailing edges measured on photographs of the real cars, millimetres
+# above the road (measurements/<family>/notes.md).
+LEVEL_EXIT = {"ridge": 264, "flare": 279, "crest": 346, "mesa": 327, "ion": 303}
+
+
 def check_profile(family):
     # The transverse closure may sweep towards the fender but must never
     # reverse the order of neighbouring longitudinal stations.
@@ -51,9 +56,13 @@ def check(folder, family, baseline):
     file = f"gt_grid_{family}.glb"
     read = load_glb(folder/file)
     metrics = measure(read)
-    assert 125 <= metrics["exit_mm"] <= 195, (family,metrics)
     left, right = metrics["corner_mm"]
-    assert abs(left-right) <= 1 and left > metrics["exit_mm"]+25, (family,metrics)
+    if family in LEVEL_EXIT:
+        assert abs(metrics["exit_mm"]-LEVEL_EXIT[family]) <= 15, (family,metrics)
+        assert abs(left-right) <= 1 and abs(left-metrics["exit_mm"]) <= 15, (family,metrics)
+    else:
+        assert 125 <= metrics["exit_mm"] <= 195, (family,metrics)
+        assert abs(left-right) <= 1 and left > metrics["exit_mm"]+25, (family,metrics)
     left, right = metrics["upright_span_mm"]
     assert abs(left-right) <= 1 and 65 <= left <= 120, (family,metrics)
     assert metrics["fin_base_mm"] >= 40, (family,metrics)

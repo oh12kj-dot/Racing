@@ -1,0 +1,1065 @@
+{
+ "schema": "car-references-gt3/v1",
+ "updated": "2026-12-21",
+ "scope": "Racing の観戦用 GT3 クラスの5車種（内部の id は crest・flare・ridge・mesa・ion）。ロードカー（docs/car-references/references-road.json）とは別。",
+ "naming_note": "2026-12-21 の KJ の指示で、5車種の名前を実車名（display_name）にし、メーカーのロゴ・エンブレムがある車はモデルに付ける（badges が写真で確かめた位置）。リバリーとゼッケンは今のゲームのまま。実在チームの名前・リバリー配色・スポンサーロゴは入れない。実車の名称やロゴは、配布するときにメーカーの許諾が要る場合がある。内部の id（crest・flare・ridge・mesa・ion）はコードと検査が使っているので変えない。",
+ "classes": {
+  "outline": "輪郭の基準に使える：正対・真横・真後ろでゆがみが少なく、車の端が切れておらず、望遠〜標準レンズ相当、目標の仕様（世代・Evo・年）と同じ実写。形（シルエット）合わせに使ってよい。",
+  "detail": "細部確認だけ：角度・レンズ・仕様の違いなどで輪郭の基準にはならない。部品の有無・配置の確認にだけ使う。形の合否判定には使わない。",
+  "unusable": "使えない：CG・合成・レンダリング、ゆがみが強い、別の仕様など。形にも細部にも使わない。",
+  "missing": "未確保：この視点の輪郭の基準になる写真を見つけられていない。作業する側が MEASURE-GT3.md の2節「写真を足すとき」で探して足す。見つからなければ、その視点のシルエットは今の形を残す。"
+ },
+ "counts": {
+  "outline": 6,
+  "detail": 0,
+  "unusable": 0,
+  "missing": 9,
+  "extra_views": 35,
+  "extra_views_checked_by_eye": 14,
+  "extra_views_unusable": 3
+ },
+ "pilot_car": "ridge",
+ "mesa_decision": "2026-12-21 に KJ が Mustang GT3 EVO（2026年から）に合わせると決めた。",
+ "pilot_reason": "正面と真横の輪郭の基準がメーカーのスタジオ写真で、全長・全幅・全高・ホイールベースの公式値がそろっている。高い位置からの斜め後ろもある。",
+ "images_in_repo": false,
+ "images_note": "写真は著作権があるのでリポジトリに入れない。source_url（または page_url の locator）の写真を、local_file（target/ 以下、git 管理外）に保存して使う。ポルシェの写真は thumbnail.cgi の w と h を大きくしたいちばん大きい版を、motorsport.com の写真は s1100 より大きい版があればそれを選ぶ。",
+ "extra_view_kinds": {
+  "front_three_quarter": "斜め前",
+  "rear_three_quarter": "斜め後ろ",
+  "high_front_three_quarter": "斜め前（高い位置から）",
+  "high_rear_three_quarter": "斜め後ろ（高い位置から）",
+  "top": "真上",
+  "side_extra": "真横（追加）",
+  "detail": "細部",
+  "unknown": "角度未確認"
+ },
+ "extra_view_parts": {
+  "headlamp": "ヘッドライト",
+  "taillight": "テールランプ",
+  "fender_louvre": "フェンダー上のルーバー",
+  "bonnet_latch": "ボンネットの留め具",
+  "rear_haunch": "後ろフェンダーの張り出し",
+  "various": "いろいろ"
+ },
+ "extra_view_uses": {
+  "pose_holdout": "カメラ位置を解き、出来たモデルの検証（使わずに残す写真）にも使う",
+  "seam_paint_3d": "継ぎ目・材質の分かれ目の線の3D位置を、ほかの視点と組み合わせて求める",
+  "top_surface": "屋根・ボンネット・デッキの面と継ぎ目を上から確かめる",
+  "detail_ratio": "部品の中の比率（縦横比、本数、幅の割合）だけを測る",
+  "presence": "部品の有無・数・配置を確かめる"
+ },
+ "extra_views_note": "extra_views は正面・真横・真後ろ（views）に加えて集めた写真。形の合否判定（輪郭の基準）には使わない。use に書いた用途だけに使う。checked が「ファイル名と説明のみ」のものは、使う前に開いて、車種・仕様・角度を確かめ、kind を直す。match が「未確認」のものは、開いて target_spec と同じ仕様か確かめてから使う。unusable が true のものはどの用途にも使わない（使えないと判断した記録として残している）。",
+ "cars": [
+  {
+   "id": "ridge",
+   "name": "BMW M4 GT3 EVO（旧名 GT Ridge）",
+   "display_name": "BMW M4 GT3 EVO",
+   "badges": [
+    {
+     "part": "前のBMWの丸いエンブレム（ボンネット先端）",
+     "seen": "公式の正面写真 hd-03-2"
+    },
+    {
+     "part": "後ろのBMWのエンブレムと「M4 GT3」の文字（トランク）",
+     "seen": "公式のテールランプの写真 hd-04-2"
+    }
+   ],
+   "game_name": "GT Ridge",
+   "spec_file": "assets/vehicles/gt3_ridge.spec.json",
+   "target_spec": "BMW M4 GT3 EVO（G82 ベース。2024年5月29日発表、2025年シーズンからの仕様）。旧 M4 GT3（2021年発表）と混ぜない。",
+   "official_dimensions": {
+    "length_mm": 5020,
+    "length_note": "スプリッターとリアウイングを含む",
+    "width_mm": 2040,
+    "height_mm": 1308,
+    "height_note": "可変（車高による）。発表資料では 1,310 mm",
+    "wheelbase_mm": 2917,
+    "track_mm": null,
+    "wheels": "前 12.5×18、後 13×18",
+    "sources": [
+     "https://www.bmw-m.com/en/fastlane/motorsport/race-cars/bmw-m4-gt3-evo.html",
+     "https://newsroom.bmwgroup.com/global/presentation-of-the-bmw-m4-gt3-evo-at-the-nurburgring-bmw-m-motorsport-makes-the-successful-model-even-better"
+    ]
+   },
+   "identification_evidence": [
+    "リポジトリの資料（docs/spectator-gt3-exterior-reference.md、docs/gt3-groundup-plan.md、docs/gt3-surface.md）が Ridge を BMW M4 GT3 EVO として作っている。",
+    "spec のホイールベース 2.917 m が BMW 公式の 2,917 mm と一致。",
+    "BMW の発表資料（2024年5月29日）による EVO の外から見える違い：LCI 意匠の前後ライト、小さい空力ミラー、前輪アーチの大きい排気口、リアウイングの調整範囲。"
+   ],
+   "identification_caveats": "spec の全長 5.007 m・全幅 2.05 m・全高 1.18 m は物理用の推定値で、公式（5,020／2,040／1,308 mm）と違う。spec_file は変えない。公式の全長はスプリッターとウイングを含む。車体は塗装ではなく電着塗装の上にフィルムのリバリーで、暗い部分ではカーボンの地がそのまま見える。",
+   "photo_notes": "BMW M の公式サイトの写真（2024年のスタジオ撮影、Inception リバリー）。正面と真横はスタジオで正対して撮っている。真後ろの正対写真は未確保。BMW Group PressClub の同じ撮影の写真（P90552056〜P90552071 のうち M4 GT3 EVO のもの）に真後ろがあるかもしれないが、中身を見ていない。",
+   "variable_parts": "リアウイングの角度とガーニー、ダイブプレーン、車高はシリーズと BoP で変わる。写真ごとにどの状態かを notes.md に書き、1つの状態（スタジオ写真の状態）に合わせる。",
+   "views": {
+    "front": {
+     "class": "outline",
+     "reason": "BMW 公式のスタジオ写真。真正面・やや低い位置から撮っていて、スプリッターの下端まで写っている。タイヤの接地点は暗くて見えにくいので、縮尺は車体の外幅（2,040 mm）で決める。右半分はカーボンの地が見えるリバリー。",
+     "source": "BMW M 公式サイト「BMW M4 GT3 EVO」",
+     "source_url": "https://www.bmw-m.com/content/dam/bmw/marketBMW_M/www_bmw-m_com/fastlane/motorsport/M4-GT3-EVO/2025/bmw-m4-gt3-evo-hd-03-2.jpg",
+     "page_url": "https://www.bmw-m.com/en/fastlane/motorsport/race-cars/bmw-m4-gt3-evo.html",
+     "photo": "bmw-m4-gt3-evo-hd-03-2.jpg（1920×1080）",
+     "checked": "目視確認",
+     "class_ja": "輪郭の基準に使える",
+     "local_file": "target/car-references/gt3/ridge_front.jpg"
+    },
+    "side": {
+     "class": "outline",
+     "reason": "BMW 公式のスタジオ写真。真横・中ほどの高さから撮っていて、車全体が写っている。車は左向き。",
+     "source": "BMW M 公式サイト「BMW M4 GT3 EVO」",
+     "source_url": "https://www.bmw-m.com/content/dam/bmw/marketBMW_M/www_bmw-m_com/fastlane/motorsport/M4-GT3-EVO/2025/bmw-m4-gt3-evo-hd-05-2.jpg",
+     "page_url": "https://www.bmw-m.com/en/fastlane/motorsport/race-cars/bmw-m4-gt3-evo.html",
+     "photo": "bmw-m4-gt3-evo-hd-05-2.jpg（1920×1080）",
+     "checked": "目視確認",
+     "class_ja": "輪郭の基準に使える",
+     "local_file": "target/car-references/gt3/ridge_side.jpg"
+    },
+    "rear": {
+     "class": "missing",
+     "reason": "公式サイトの後ろの写真（hd-08-2）は低い位置からの斜め後ろで広角なので、輪郭の基準にならない。",
+     "search_hint": "BMW Group PressClub「Munich (GER) 29th May 2024. BMW M4 GT3 EVO, photoshoot, studio, update, livery」（P90552056〜P90552071 のうち M4 GT3 EVO）を開いて真後ろがあるか確かめる。なければ 2025〜2026年のレースのピットやグリッドで真後ろから撮った EVO の写真（前後のライトが LCI 意匠であることを確かめる）。",
+     "checked": "目視確認",
+     "class_ja": "未確保"
+    }
+   },
+   "extra_views": [
+    {
+     "kind": "high_rear_three_quarter",
+     "use": [
+      "pose_holdout",
+      "seam_paint_3d",
+      "top_surface"
+     ],
+     "source": "BMW M 公式サイト",
+     "page_url": "https://www.bmw-m.com/en/fastlane/motorsport/race-cars/bmw-m4-gt3-evo.html",
+     "file": "2025/bmw-m4-gt3-evo-hd-07-2.jpg",
+     "url": "https://www.bmw-m.com/content/dam/bmw/marketBMW_M/www_bmw-m_com/fastlane/motorsport/M4-GT3-EVO/2025/bmw-m4-gt3-evo-hd-07-2.jpg",
+     "vehicle": "M4 GT3 EVO（2024年スタジオ撮影、Inception リバリー）",
+     "match": "一致",
+     "differences": "",
+     "checked": "目視確認",
+     "note": "高い位置からの斜め後ろ。屋根・トランク・ウイングの上面と、ボンネットの排気口が見える。検証用（pose_holdout）の第一候補。",
+     "id": "ridge_x01",
+     "kind_ja": "斜め後ろ（高い位置から）",
+     "local_file": "target/car-references/gt3/ridge/extra/ridge_x01.jpg"
+    },
+    {
+     "kind": "rear_three_quarter",
+     "use": [
+      "presence"
+     ],
+     "source": "BMW M 公式サイト",
+     "page_url": "https://www.bmw-m.com/en/fastlane/motorsport/race-cars/bmw-m4-gt3-evo.html",
+     "file": "2025/bmw-m4-gt3-evo-hd-08-2.jpg",
+     "url": "https://www.bmw-m.com/content/dam/bmw/marketBMW_M/www_bmw-m_com/fastlane/motorsport/M4-GT3-EVO/2025/bmw-m4-gt3-evo-hd-08-2.jpg",
+     "vehicle": "M4 GT3 EVO（同じ撮影）",
+     "match": "一致",
+     "differences": "",
+     "checked": "目視確認",
+     "note": "低い位置・広角の斜め後ろで、遠近が強い。カメラ位置を解く用途には使わず、部品の有無と配置だけに使う。",
+     "id": "ridge_x02",
+     "kind_ja": "斜め後ろ",
+     "local_file": "target/car-references/gt3/ridge/extra/ridge_x02.jpg"
+    },
+    {
+     "kind": "detail",
+     "part": "taillight",
+     "use": [
+      "detail_ratio",
+      "presence"
+     ],
+     "source": "BMW M 公式サイト",
+     "page_url": "https://www.bmw-m.com/en/fastlane/motorsport/race-cars/bmw-m4-gt3-evo.html",
+     "file": "2025/bmw-m4-gt3-evo-hd-04-2.jpg",
+     "url": "https://www.bmw-m.com/content/dam/bmw/marketBMW_M/www_bmw-m_com/fastlane/motorsport/M4-GT3-EVO/2025/bmw-m4-gt3-evo-hd-04-2.jpg",
+     "vehicle": "M4 GT3 EVO（同じ撮影）",
+     "match": "一致",
+     "differences": "",
+     "checked": "目視確認",
+     "note": "LCI 意匠のテールランプの寄り。ランプの中の線の本数と比率に使う。文字・ロゴはモデルに入れない。",
+     "id": "ridge_x03",
+     "kind_ja": "細部",
+     "part_ja": "テールランプ",
+     "local_file": "target/car-references/gt3/ridge/extra/ridge_x03.jpg"
+    },
+    {
+     "kind": "detail",
+     "part": "fender_louvre",
+     "use": [
+      "detail_ratio",
+      "presence"
+     ],
+     "source": "BMW M 公式サイト",
+     "page_url": "https://www.bmw-m.com/en/fastlane/motorsport/race-cars/bmw-m4-gt3-evo.html",
+     "file": "bmw-m4-gt3-evo-hd-12.jpg",
+     "url": "https://www.bmw-m.com/content/dam/bmw/marketBMW_M/www_bmw-m_com/fastlane/motorsport/M4-GT3-EVO/bmw-m4-gt3-evo-hd-12.jpg",
+     "vehicle": "M4 GT3 EVO（公式サイトのページにある写真）",
+     "match": "未確認",
+     "differences": "",
+     "checked": "ファイル名と説明のみ",
+     "note": "docs/gt3-surface.md が前輪のルーバーの確認に使った写真。EVO の大きい排気口かどうかを開いて確かめる。",
+     "id": "ridge_x04",
+     "kind_ja": "細部",
+     "part_ja": "フェンダー上のルーバー",
+     "local_file": "target/car-references/gt3/ridge/extra/ridge_x04.jpg"
+    },
+    {
+     "kind": "detail",
+     "part": "bonnet_latch",
+     "use": [
+      "detail_ratio",
+      "presence"
+     ],
+     "source": "BMW M 公式サイト",
+     "page_url": "https://www.bmw-m.com/en/fastlane/motorsport/race-cars/bmw-m4-gt3-evo.html",
+     "file": "bmw-m4-gt3-evo-hd-10.jpg",
+     "url": "https://www.bmw-m.com/content/dam/bmw/marketBMW_M/www_bmw-m_com/fastlane/motorsport/M4-GT3-EVO/bmw-m4-gt3-evo-hd-10.jpg",
+     "vehicle": "M4 GT3 EVO（公式サイトのページにある写真）",
+     "match": "未確認",
+     "differences": "",
+     "checked": "ファイル名と説明のみ",
+     "note": "docs/gt3-surface.md が留め具の確認に使った写真。",
+     "id": "ridge_x05",
+     "kind_ja": "細部",
+     "part_ja": "ボンネットの留め具",
+     "local_file": "target/car-references/gt3/ridge/extra/ridge_x05.jpg"
+    },
+    {
+     "kind": "unknown",
+     "use": [
+      "presence"
+     ],
+     "source": "BMW M 公式サイト",
+     "page_url": "https://www.bmw-m.com/en/fastlane/motorsport/race-cars/bmw-m4-gt3-evo.html",
+     "file": "2025/bmw-m4-gt3-evo-hd-06-2.jpg",
+     "url": "https://www.bmw-m.com/content/dam/bmw/marketBMW_M/www_bmw-m_com/fastlane/motorsport/M4-GT3-EVO/2025/bmw-m4-gt3-evo-hd-06-2.jpg",
+     "vehicle": "M4 GT3 EVO（ページの先頭の写真）",
+     "match": "未確認",
+     "differences": "",
+     "checked": "ファイル名と説明のみ",
+     "note": "角度は開いて確かめ、kind を直して使う。",
+     "id": "ridge_x06",
+     "kind_ja": "角度未確認",
+     "local_file": "target/car-references/gt3/ridge/extra/ridge_x06.jpg"
+    },
+    {
+     "kind": "unknown",
+     "use": [
+      "presence"
+     ],
+     "source": "BMW M 公式サイト",
+     "page_url": "https://www.bmw-m.com/en/fastlane/motorsport/race-cars/bmw-m4-gt3-evo.html",
+     "file": "2025/bmw-m4-gt3-evo-hd-14-2.jpg / 2025/bmw-m4-gt3-evo-hd-15-2.jpg / bmw-m4-gt3-evo-hd-09.jpg",
+     "url": "https://www.bmw-m.com/content/dam/bmw/marketBMW_M/www_bmw-m_com/fastlane/motorsport/M4-GT3-EVO/2025/bmw-m4-gt3-evo-hd-14-2.jpg",
+     "vehicle": "M4 GT3 EVO",
+     "match": "未確認",
+     "differences": "",
+     "checked": "ファイル名と説明のみ",
+     "note": "3枚。角度と中身は開いて確かめる。",
+     "id": "ridge_x07",
+     "kind_ja": "角度未確認",
+     "local_file": "target/car-references/gt3/ridge/extra/ridge_x07.jpg"
+    },
+    {
+     "kind": "unknown",
+     "use": [
+      "pose_holdout",
+      "seam_paint_3d"
+     ],
+     "source": "motorsport.com「2026 The Roar Before the 24 – Friday」写真ギャラリー（IMSA、2026年1月）",
+     "page_url": "https://www.motorsport.com/imsa/galleries/2026-the-roar-before-the-24-friday/11218/",
+     "file": "96-turner-motorsport-bmw-m4-gt.webp",
+     "url": "https://cdn-1.motorsport.com/images/mgl/2Qe8moJ2/s1100/96-turner-motorsport-bmw-m4-gt.webp",
+     "vehicle": "#96 Turner Motorsport BMW M4 GT3 EVO（2026年1月、デイトナのテスト）",
+     "match": "未確認",
+     "differences": "",
+     "checked": "ファイル名と説明のみ",
+     "note": "ギャラリーの写真 13/41。走行中の写真なので車高・姿勢が静止時と違う。チームのリバリーはモデルに入れない。",
+     "id": "ridge_x08",
+     "kind_ja": "角度未確認",
+     "local_file": "target/car-references/gt3/ridge/extra/ridge_x08.jpg"
+    }
+   ],
+   "target_short": "BMW M4 GT3 EVO（2024年発表、2025年から）"
+  },
+  {
+   "id": "flare",
+   "name": "Porsche 911 GT3 R（992、2026年モデル。旧名 GT Flare）",
+   "display_name": "Porsche 911 GT3 R",
+   "badges": [
+    {
+     "part": "前のポルシェのクレスト（ボンネット先端の中央）",
+     "seen": "公式の正面写真 id 322133"
+    },
+    {
+     "part": "後ろの「GT3 R」の文字（後ろのパネル）",
+     "seen": "公式の斜め後ろの写真 id 322130"
+    }
+   ],
+   "game_name": "GT Flare",
+   "spec_file": "assets/vehicles/gt3_flare.spec.json",
+   "target_spec": "Porsche 911 GT3 R（992 世代）モデルイヤー 2026（2025年8月8日発表、2026年シーズンから）。2023〜2025年の 992 GT3 R とは前フェンダー上のルーバーなどが違う。",
+   "official_dimensions": {
+    "length_mm": 4619,
+    "width_mm": 2039,
+    "width_note": "前軸で 2,039 mm、後軸で 2,050 mm",
+    "height_mm": null,
+    "wheelbase_mm": 2507,
+    "track_mm": null,
+    "wheels": "前 12.5J×18・タイヤ 30/68-18、後 13.5J×18・タイヤ 31/71-18",
+    "sources": [
+     "https://newsroom.porsche.com/dam/jcr:3b5e8287-01fb-481f-9d5c-2add88364f30/250808e_Technical%20Data%20911%20GT3%20R26.pdf"
+    ]
+   },
+   "identification_evidence": [
+    "リポジトリの資料が Flare を 911 GT3 R 992 MY26 として作っている（docs/spectator-gt3-exterior-reference.md、docs/gt3-groundup-plan.md）。",
+    "spec のホイールベース 2.507 m がポルシェの技術資料の 2,507 mm と一致。",
+    "MY26 の外から見える違い（技術資料と発表記事）：前フェンダー上面のルーバー、スポイラーリップ付きの広げた前バンパー、ウイングの 4 mm ガーニー、サイドスカートの NACA 吸気口。"
+   ],
+   "identification_caveats": "spec の全長 4.303 m は公式の 4,619 mm より短い（物理用の推定値）。spec_file は変えない。全高は技術資料にない。2023〜2025年の車に後付けのアップデートキット（約60台）があるので、2026年以降のレース写真は、前フェンダーのルーバーがあることで MY26 仕様だと確かめる。",
+   "photo_notes": "ポルシェのニュースルームの MY26 発表記事（2025年8月8日）のスタジオ写真。銀と黒の発表用リバリー。正面と真横は輪郭の基準に使える。真後ろは斜め後ろしかない。",
+   "variable_parts": "ウイングの角度（スワンネックの支柱はシリーズ別の調整範囲がある）、車高、ライトの点灯状態。スタジオ写真の状態に合わせる。",
+   "views": {
+    "front": {
+     "class": "outline",
+     "reason": "ポルシェ公式のスタジオ写真。真正面・やや高い位置から撮っていて、ボンネットとウイングが見える。前ライトが点いている。タイヤの接地点は見えにくいので、縮尺は前軸の車体幅 2,039 mm で決める。",
+     "source": "ポルシェ ニュースルーム「Porsche customer teams can rely on optimized 911 GT3 R from 2026」",
+     "source_url": "https://porschepictures.flowcenter.de/pmdb/thumbnail.cgi?id=322133&w=1440&h=812&crop=1&public=1&cs=35968ba33c537f52",
+     "page_url": "https://newsroom.porsche.com/en_PME/2025/motorsports/porsche-the-new-911-gt3-r-model-year-2026-customer-race-car-40262.html",
+     "photo": "画像 id 322133（記事の2枚目）",
+     "checked": "目視確認",
+     "class_ja": "輪郭の基準に使える",
+     "local_file": "target/car-references/gt3/flare_front.jpg"
+    },
+    "side": {
+     "class": "outline",
+     "reason": "ポルシェ公式のスタジオ写真。真横・低めの位置から撮っていて、車全体が写っている。車は左向き。わずかに前寄りから撮っているので、前の端が少し見える。",
+     "source": "ポルシェ ニュースルーム（同じ記事）",
+     "source_url": "https://porschepictures.flowcenter.de/pmdb/thumbnail.cgi?id=322135&w=1935&h=1089&crop=1&public=1&cs=d88d07e9a7b7ec6d",
+     "page_url": "https://newsroom.porsche.com/en_PME/2025/motorsports/porsche-the-new-911-gt3-r-model-year-2026-customer-race-car-40262.html",
+     "photo": "画像 id 322135（記事の先頭）",
+     "checked": "目視確認",
+     "class_ja": "輪郭の基準に使える",
+     "local_file": "target/car-references/gt3/flare_side.jpg"
+    },
+    "rear": {
+     "class": "missing",
+     "reason": "記事の後ろの写真（id 322130・322132）は斜め後ろ。",
+     "search_hint": "ポルシェ ニュースルームの 2026年の IMSA・WEC・DTM の記事や、2026年のデイトナ24時間のピット・グリッドの写真で、真後ろから撮った MY26（ガーニー付きウイング）。後部は 2023〜2025年の 992 GT3 R とほぼ同じなので、2022年の 992 GT3 R の発表写真の真後ろも「ほぼ一致（違いあり）」として足してよい（違い：ウイングのガーニー。ほかに違いがないか写真で確かめる）。",
+     "checked": "目視確認",
+     "class_ja": "未確保"
+    }
+   },
+   "extra_views": [
+    {
+     "kind": "front_three_quarter",
+     "use": [
+      "pose_holdout",
+      "seam_paint_3d"
+     ],
+     "source": "ポルシェ ニュースルーム（MY26 発表記事）",
+     "page_url": "https://newsroom.porsche.com/en_PME/2025/motorsports/porsche-the-new-911-gt3-r-model-year-2026-customer-race-car-40262.html",
+     "file": "id 322131",
+     "url": "https://porschepictures.flowcenter.de/pmdb/thumbnail.cgi?id=322131&w=1440&h=812&crop=1&public=1&cs=624f2a45fde02a3e",
+     "vehicle": "911 GT3 R MY26（スタジオ、発表用リバリー）",
+     "match": "一致",
+     "differences": "",
+     "checked": "目視確認",
+     "note": "斜め前。前フェンダーのルーバー、ボンネットの開口、前バンパーのリップが見える。",
+     "id": "flare_x01",
+     "kind_ja": "斜め前",
+     "local_file": "target/car-references/gt3/flare/extra/flare_x01.jpg"
+    },
+    {
+     "kind": "rear_three_quarter",
+     "use": [
+      "pose_holdout",
+      "seam_paint_3d"
+     ],
+     "source": "ポルシェ ニュースルーム（MY26 発表記事）",
+     "page_url": "https://newsroom.porsche.com/en_PME/2025/motorsports/porsche-the-new-911-gt3-r-model-year-2026-customer-race-car-40262.html",
+     "file": "id 322132",
+     "url": "https://porschepictures.flowcenter.de/pmdb/thumbnail.cgi?id=322132&w=1440&h=812&crop=1&public=1&cs=3d044092fff46984",
+     "vehicle": "911 GT3 R MY26（スタジオ）",
+     "match": "一致",
+     "differences": "",
+     "checked": "目視確認",
+     "note": "斜め後ろ（右側）。ドア後ろの吸気口、一文字のテール、ウイングの支柱。",
+     "id": "flare_x02",
+     "kind_ja": "斜め後ろ",
+     "local_file": "target/car-references/gt3/flare/extra/flare_x02.jpg"
+    },
+    {
+     "kind": "rear_three_quarter",
+     "use": [
+      "pose_holdout",
+      "seam_paint_3d"
+     ],
+     "source": "ポルシェ ニュースルーム（MY26 発表記事）",
+     "page_url": "https://newsroom.porsche.com/en_PME/2025/motorsports/porsche-the-new-911-gt3-r-model-year-2026-customer-race-car-40262.html",
+     "file": "id 322130",
+     "url": "https://porschepictures.flowcenter.de/pmdb/thumbnail.cgi?id=322130&w=1035&h=582&crop=1&public=1&cs=ae518768622638a8",
+     "vehicle": "911 GT3 R MY26（スタジオ）",
+     "match": "一致",
+     "differences": "",
+     "checked": "目視確認",
+     "note": "真後ろに近い斜め後ろ（左側、約20度）。真後ろの代わりにはしない。中央の2本出しの排気、ディフューザー、ウイングの翼端板が見える。",
+     "id": "flare_x03",
+     "kind_ja": "斜め後ろ",
+     "local_file": "target/car-references/gt3/flare/extra/flare_x03.jpg"
+    },
+    {
+     "kind": "detail",
+     "part": "fender_louvre",
+     "use": [
+      "detail_ratio",
+      "presence"
+     ],
+     "source": "ポルシェ ニュースルーム（MY26 発表記事）",
+     "page_url": "https://newsroom.porsche.com/en_PME/2025/motorsports/porsche-the-new-911-gt3-r-model-year-2026-customer-race-car-40262.html",
+     "file": "id 322129",
+     "url": "https://porschepictures.flowcenter.de/pmdb/thumbnail.cgi?id=322129&w=1035&h=582&crop=1&public=1&cs=d1ed65634792e0ec",
+     "vehicle": "911 GT3 R MY26",
+     "match": "一致",
+     "differences": "",
+     "checked": "ファイル名と説明のみ",
+     "note": "記事の「前フェンダーのルーバー」の節の写真。ルーバーの枚数と比率に使う。",
+     "id": "flare_x04",
+     "kind_ja": "細部",
+     "part_ja": "フェンダー上のルーバー",
+     "local_file": "target/car-references/gt3/flare/extra/flare_x04.jpg"
+    },
+    {
+     "kind": "unknown",
+     "use": [
+      "presence"
+     ],
+     "source": "ポルシェ ニュースルーム（MY26 発表記事）",
+     "page_url": "https://newsroom.porsche.com/en_PME/2025/motorsports/porsche-the-new-911-gt3-r-model-year-2026-customer-race-car-40262.html",
+     "file": "id 322139 / id 322140",
+     "url": "https://porschepictures.flowcenter.de/pmdb/thumbnail.cgi?id=322139&w=1440&h=812&crop=1&public=1&cs=dca3c92f6711f15f",
+     "vehicle": "911 GT3 R MY26 の開発車（2025年、走行中）",
+     "match": "ほぼ一致（違いあり）",
+     "differences": "開発車。量産の MY26 と違う部品があるかもしれない。違いが確かめられない部位には使わない。",
+     "checked": "ファイル名と説明のみ",
+     "note": "2枚。",
+     "id": "flare_x05",
+     "kind_ja": "角度未確認",
+     "local_file": "target/car-references/gt3/flare/extra/flare_x05.jpg"
+    },
+    {
+     "kind": "unknown",
+     "use": [
+      "pose_holdout",
+      "seam_paint_3d"
+     ],
+     "source": "motorsport.com「2026 The Roar Before the 24 – Friday」写真ギャラリー（IMSA、2026年1月）",
+     "page_url": "https://www.motorsport.com/imsa/galleries/2026-the-roar-before-the-24-friday/11218/",
+     "file": "77-ao-racing-porsche-911-nick-.webp / 912-manthey-1st-phorm-porsche-.webp",
+     "url": "https://cdn-1.motorsport.com/images/mgl/2wlEkWMY/s1100/77-ao-racing-porsche-911-nick-.webp",
+     "vehicle": "#77 AO Racing・#912 Manthey 1st Phorm の 911 GT3 R（2026年1月、デイトナのテスト）",
+     "match": "未確認",
+     "differences": "",
+     "checked": "ファイル名と説明のみ",
+     "note": "写真 1/41・7/41。前フェンダーのルーバーがあれば MY26 仕様。走行中なので姿勢が静止時と違う。チームのリバリーはモデルに入れない。",
+     "id": "flare_x06",
+     "kind_ja": "角度未確認",
+     "local_file": "target/car-references/gt3/flare/extra/flare_x06.jpg"
+    }
+   ],
+   "target_short": "Porsche 911 GT3 R（992）MY2026"
+  },
+  {
+   "id": "crest",
+   "name": "Mercedes-AMG GT3 EVO（旧名 GT Crest）",
+   "display_name": "Mercedes-AMG GT3 EVO",
+   "badges": [
+    {
+     "part": "グリル中央のメルセデスのスリーポインテッドスター",
+     "seen": "未確認（実写がまだない。位置は実写で確かめる）"
+    },
+    {
+     "part": "後ろの「AMG」の文字",
+     "seen": "未確認"
+    }
+   ],
+   "game_name": "GT Crest",
+   "spec_file": "assets/vehicles/gt3_crest.spec.json",
+   "target_spec": "Mercedes-AMG GT3（2019年6月発表・2020年シーズンからの2代目、通称 GT3 EVO。シャシー番号 190 19 xxx 以降）。2016年の初代 GT3 と、2026年3月に発表された次の GT3（GT Black Series ベース、2027年はまだホモロゲーションされない）とは混ぜない。",
+   "official_dimensions": {
+    "length_mm": 4746,
+    "length_note": "最大値",
+    "width_mm": 2049,
+    "height_mm": 1238,
+    "height_note": "最大値",
+    "wheelbase_mm": null,
+    "wheelbase_note": "メーカーの資料に見つからない。spec の 2.630 m は市販の AMG GT と同じ値",
+    "track_mm": null,
+    "wheels": "18インチ鍛造、タイヤ 前 325/680-18・後 325/705-18",
+    "sources": [
+     "https://customerracing.mercedes-amg.com/en/news/allnews/the-new-mercedes-amg-gt3--natural-born-leader-.html",
+     "https://customerracing.mercedes-amg.com/dam/acr/dokumente/2020_Mercedes-AMG_GT3-GT4_EN_neu.pdf/_jcr_content/renditions/original.1583924700165./2020_Mercedes-AMG_GT3-GT4_EN_neu.pdf#page=11"
+    ]
+   },
+   "identification_evidence": [
+    "リポジトリの資料が Crest を Mercedes-AMG GT3 EVO として作っている（docs/spectator-gt3-exterior-reference.md、docs/gt3-groundup-plan.md）。",
+    "docs/gt3-groundup-plan.md が引く 2020年版の寸法表が、最大 4,746×2,049×1,238 mm。メルセデスAMG カスタマーレーシングの発表記事（2019年）の値と同じ。",
+    "spec のエンジン（7,500 rpm、自然吸気 V8 の形のトルク）が 6.2 L V8 と合う。"
+   ],
+   "identification_caveats": "spec の全長 4.514 m は公式の 4,746 mm より短い（物理用の推定値）。spec_file は変えない。ホイールベースの公式値は見つけていないので、縮尺の基準に使う前に、メルセデスAMG の資料かホモロゲーションの資料で確かめる。確かめられなければ spec の 2.630 m を使い、notes.md に書く。",
+   "photo_notes": "メルセデスAMG カスタマーレーシングのサイトの GT3 の画像（オレンジの車）は、見た範囲ではCGか合成で、使えない。年式と仕様が合う実写は、今回は見つけられなかった。3視点とも作業する側が足す必要がある。",
+   "variable_parts": "リアウイングの角度・ガーニー、ダイブプレーン、車高、耐久用のライト。1つの状態に合わせて notes.md に書く。",
+   "views": {
+    "front": {
+     "class": "missing",
+     "reason": "公式サイトの前の画像はCGの可能性が高い。",
+     "search_hint": "Wikimedia Commons の「Category:Mercedes-AMG GT3 Evo」（イベント名と年が付いた実写）、motorsport.com の 2026年のデイトナ（Roar・Rolex 24）のギャラリー、ニュルブルクリンク24時間のピット・グリッドの写真。真正面から撮った GT3 EVO（2020年以降）で、初代（2016年）の顔と違うことを確かめる。",
+     "checked": "目視確認",
+     "class_ja": "未確保"
+    },
+    "side": {
+     "class": "missing",
+     "reason": "公式サイトの横の画像（a6784c00…）はCGの走行画像で、使えない。",
+     "search_hint": "Wikimedia Commons の同じカテゴリ、ピットレーンやパドックで真横から撮った写真。",
+     "checked": "目視確認",
+     "class_ja": "未確保"
+    },
+    "rear": {
+     "class": "missing",
+     "reason": "公式サイトの後ろの画像（b45047eb…）はCGで、斜め後ろ。",
+     "search_hint": "同上。真後ろから撮った GT3 EVO。",
+     "checked": "目視確認",
+     "class_ja": "未確保"
+    }
+   },
+   "extra_views": [
+    {
+     "kind": "unknown",
+     "use": [],
+     "source": "メルセデスAMG カスタマーレーシング「Mercedes-AMG GT3」",
+     "page_url": "https://customerracing.mercedes-amg.com/en/mercedes-amg-gt3",
+     "file": "a6784c00da085869d9077429b89c52bc5c6457bd-1920x1080.jpg / b45047ebe824750aa7f066f69e8991cc1dc985b2-1440x810.jpg",
+     "url": "https://customerracing.mercedes-amg.com/media/images/a6784c00da085869d9077429b89c52bc5c6457bd-1920x1080.jpg",
+     "vehicle": "AMG GT3（公式サイトの画像）",
+     "match": "未確認",
+     "differences": "",
+     "checked": "目視確認",
+     "unusable": true,
+     "note": "使わない。走行中のCG・合成で、車の形が実写と同じだと確かめられない。docs/gt3-surface.md はこの組を参照していた。",
+     "id": "crest_x01",
+     "kind_ja": "角度未確認",
+     "class": "unusable"
+    },
+    {
+     "kind": "front_three_quarter",
+     "use": [],
+     "source": "ADAC 24h Nürburgring「World Premiere at the Nürburgring: the new Mercedes-AMG GT3」（2019年6月21日）",
+     "page_url": "https://www.24h-rennen.de/en/world-premiere-at-the-nuerburgring-the-new-mercedes-amg-gt3/",
+     "file": "MercedesAMGCustomerRacing_NewMercedesAMGGT3_2019_06-scaled.jpg",
+     "url": "https://www.24h-rennen.de/wp-content/uploads/2019/06/MercedesAMGCustomerRacing_NewMercedesAMGGT3_2019_06-scaled.jpg",
+     "vehicle": "2代目 AMG GT3（2019年の発表用画像）",
+     "match": "未確認",
+     "differences": "",
+     "checked": "目視確認",
+     "unusable": true,
+     "note": "使わない。工場の背景に車を合成した発表用画像で、CGの可能性が高い。",
+     "id": "crest_x02",
+     "kind_ja": "斜め前",
+     "class": "unusable"
+    },
+    {
+     "kind": "detail",
+     "part": "headlamp",
+     "use": [
+      "presence"
+     ],
+     "source": "メルセデスAMG カスタマーレーシング「Mercedes-AMG GT3」",
+     "page_url": "https://customerracing.mercedes-amg.com/en/mercedes-amg-gt3",
+     "file": "13d76c8d3b5b51a2e5b82f6872486b7a297e27aa-1440x810.jpg / 486ff19791160a7bd6be920fdd8a1c77f110179b-1440x810.jpg",
+     "url": "https://customerracing.mercedes-amg.com/media/images/13d76c8d3b5b51a2e5b82f6872486b7a297e27aa-1440x810.jpg",
+     "vehicle": "AMG GT3（公式サイトのグリルとライトの画像）",
+     "match": "未確認",
+     "differences": "",
+     "checked": "ファイル名と説明のみ",
+     "note": "同じ組の画像でCGの可能性が高い。開いて実写と確かめられたときだけ、部品の有無に使う。",
+     "id": "crest_x03",
+     "kind_ja": "細部",
+     "part_ja": "ヘッドライト",
+     "local_file": "target/car-references/gt3/crest/extra/crest_x03.jpg"
+    },
+    {
+     "kind": "unknown",
+     "use": [
+      "pose_holdout",
+      "seam_paint_3d"
+     ],
+     "source": "motorsport.com「2026 The Roar Before the 24 – Friday」写真ギャラリー（IMSA、2026年1月）",
+     "page_url": "https://www.motorsport.com/imsa/galleries/2026-the-roar-before-the-24-friday/11218/",
+     "file": "69-getspeed-mercedes-amg-gt3-a.webp",
+     "url": "https://cdn-1.motorsport.com/images/mgl/YpbPLWd0/s1100/69-getspeed-mercedes-amg-gt3-a.webp",
+     "vehicle": "#69 GetSpeed Mercedes-AMG GT3（2026年1月、デイトナのテスト）",
+     "match": "未確認",
+     "differences": "",
+     "checked": "ファイル名と説明のみ",
+     "note": "写真 22/41。2026年に走っているのは2代目（EVO）のはずだが、写真で前の顔を確かめる。",
+     "id": "crest_x04",
+     "kind_ja": "角度未確認",
+     "local_file": "target/car-references/gt3/crest/extra/crest_x04.jpg"
+    },
+    {
+     "kind": "unknown",
+     "use": [
+      "pose_holdout",
+      "seam_paint_3d"
+     ],
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:Korthoff_Preston_Motorsports's_Mercedes-AMG_GT3_Evo_during_the_2023_Petit_Le_Mans.jpg",
+     "file": "Korthoff Preston Motorsports's Mercedes-AMG GT3 Evo during the 2023 Petit Le Mans.jpg",
+     "url": "",
+     "vehicle": "Korthoff Preston の AMG GT3 EVO（2023年プチ・ル・マン）",
+     "match": "未確認",
+     "differences": "",
+     "checked": "ファイル名と説明のみ",
+     "note": "検索結果のファイル名だけ。角度は開いて確かめる。",
+     "id": "crest_x05",
+     "kind_ja": "角度未確認",
+     "local_file": "target/car-references/gt3/crest/extra/crest_x05.jpg"
+    },
+    {
+     "kind": "unknown",
+     "use": [
+      "pose_holdout",
+      "seam_paint_3d"
+     ],
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:AKKodisAMG88Spa2022.jpg",
+     "file": "AKKodisAMG88Spa2022.jpg",
+     "url": "",
+     "vehicle": "AKKodis ASP #88 AMG GT3 EVO（2022年スパ）",
+     "match": "未確認",
+     "differences": "",
+     "checked": "ファイル名と説明のみ",
+     "note": "検索結果のファイル名だけ。",
+     "id": "crest_x06",
+     "kind_ja": "角度未確認",
+     "local_file": "target/car-references/gt3/crest/extra/crest_x06.jpg"
+    }
+   ],
+   "target_short": "Mercedes-AMG GT3 EVO（2019年発表、2020年から）"
+  },
+  {
+   "id": "mesa",
+   "name": "Ford Mustang GT3 EVO（旧名 GT Mesa）",
+   "display_name": "Ford Mustang GT3 EVO",
+   "badges": [
+    {
+     "part": "グリルのランニングホース（ポニー）のエンブレムと「GT3」の文字",
+     "seen": "2023年の発表車の写真（evo の June 23-2）"
+    }
+   ],
+   "game_name": "GT Mesa",
+   "spec_file": "assets/vehicles/gt3_mesa.spec.json",
+   "target_spec": "Ford Mustang GT3 EVO（S650 ベース。2025年11月のデイトナの IMSA 公式テストで初登場、2026年1月のデイトナ24時間でレースデビュー）。2024〜2025年の初期型とは、前バンパーの2段のダイブプレーン、スプリッター、ディフューザーが違う。",
+   "official_dimensions": {
+    "length_mm": null,
+    "width_mm": null,
+    "height_mm": null,
+    "wheelbase_mm": null,
+    "wheelbase_note": "フォード・マルチマティックの公開資料に寸法がない。spec の 2.719 m は市販 Mustang（S650）と同じ値（docs/car-references/references-road.json の road の Mustang の根拠を参照）",
+    "track_mm": null,
+    "wheels": "18インチ",
+    "sources": [
+     "https://www.fromtheroad.ford.com/us/en/articles/2025/an-evolutionary-step-for-the-mustang-gt3",
+     "https://racer.com/2025/12/17/ford-reveals-more-details-of-ford-mustang-gt3-evo",
+     "https://www.24h-lemans.com/en/news/ford-mustang-gt3-a-major-evolution-introduced-for-2026-60189"
+    ]
+   },
+   "identification_evidence": [
+    "リポジトリの資料（docs/spectator-gt3-grid-expansion.md）が Mesa を「Ford Mustang GT3 EVO に着想」としている。物理の値は IMSA の2026年ラグナ・セカの BoP（1,315 kg／8,250 rpm）。",
+    "フォードの記事（2025年12月17日）と RACER・ル・マン24時間の記事：EVO の外から見える違いは2段のダイブプレーン、スプリッターとディフューザーの改良。"
+   ],
+   "identification_caveats": "GT3 の公式の寸法は見つけていない。縮尺は spec のホイールベース 2.719 m で決め、全長・全幅・全高の確かめは、2枚以上の写真どうしの一致で代える（notes.md に書く）。以前の資料（docs/gt3-surface.md）は2023年の開発車と HRT #64 の写真を混ぜていたので、それは使わない。2026-12-21 に KJ が EVO（2026年）に合わせると決めた。初期型の写真は「ほぼ一致（違いあり）」で、前バンパー下・ダイブプレーン・スプリッター・ディフューザーには使わない。",
+   "photo_notes": "EVO の写真は少ない。フォードの記事の風洞の写真（開発中の EVO、白い車）が真横のシルエットと斜め前に使える。2023年6月の発表写真（evo.co.uk）は初期型なので「ほぼ一致（違いあり）」。",
+   "variable_parts": "ダイブプレーン（EVO で2段）、ウイングの角度、車高。",
+   "views": {
+    "front": {
+     "class": "missing",
+     "reason": "EVO を真正面から撮った写真を見つけていない。",
+     "search_hint": "motorsport.com の 2026年のデイトナ（Roar・Rolex 24）のギャラリーの #64・#65 Ford Multimatic、#66 Gradient の Mustang GT3、フォード・レーシング（fordracing.com）の2026年の記事。前バンパーの2段のダイブプレーンで EVO だと確かめる。",
+     "checked": "目視確認",
+     "class_ja": "未確保"
+    },
+    "side": {
+     "class": "outline",
+     "reason": "フォード公式の風洞の写真（5000×3334）。真横・中ほどの高さから、車全体のシルエットが逆光で写っている。継ぎ目や塗り分けは見えないので、外形線（屋根、前後の端、ウイング）だけに使う。風洞の台に載っていて、車高とタイヤの下端は試験の設定かもしれないので使わない。",
+     "source": "Ford「An Evolutionary Step for the Mustang GT3」（2025年12月17日）",
+     "source_url": "https://www.fromtheroad.ford.com/content/dam/fordmediasite/us/en/library/2025/an-evolutionary-step-for-the-mustang-gt3/mustang_gt3_evolution_2.jpg",
+     "page_url": "https://www.fromtheroad.ford.com/us/en/articles/2025/an-evolutionary-step-for-the-mustang-gt3",
+     "photo": "mustang_gt3_evolution_2.jpg（記事の先頭）",
+     "checked": "目視確認",
+     "class_ja": "輪郭の基準に使える",
+     "local_file": "target/car-references/gt3/mesa_side.jpg"
+    },
+    "rear": {
+     "class": "missing",
+     "reason": "EVO を真後ろから撮った写真を見つけていない。",
+     "search_hint": "前と同じ。後部はディフューザー以外は初期型と同じとみられるので、初期型の真後ろの写真を「ほぼ一致（違いあり）」で足し、ディフューザーには使わない。",
+     "checked": "目視確認",
+     "class_ja": "未確保"
+    }
+   },
+   "extra_views": [
+    {
+     "kind": "front_three_quarter",
+     "use": [
+      "pose_holdout",
+      "seam_paint_3d"
+     ],
+     "source": "Ford「An Evolutionary Step for the Mustang GT3」",
+     "page_url": "https://www.fromtheroad.ford.com/us/en/articles/2025/an-evolutionary-step-for-the-mustang-gt3",
+     "file": "mustang_gt3_evolution_4.jpg",
+     "url": "https://www.fromtheroad.ford.com/content/dam/fordmediasite/us/en/library/2025/an-evolutionary-step-for-the-mustang-gt3/mustang_gt3_evolution_4.jpg",
+     "vehicle": "Mustang GT3 EVO の開発車（風洞、白い無塗装の車、5000×2816）",
+     "match": "ほぼ一致（違いあり）",
+     "differences": "開発中の車。量産の EVO とダイブプレーンの形が違う可能性がある。",
+     "checked": "目視確認",
+     "note": "前バンパー、ボンネットの排気口、ドアの継ぎ目が無地で見える。車高は風洞の設定。",
+     "id": "mesa_x01",
+     "kind_ja": "斜め前",
+     "local_file": "target/car-references/gt3/mesa/extra/mesa_x01.jpg"
+    },
+    {
+     "kind": "unknown",
+     "use": [
+      "presence"
+     ],
+     "source": "Ford「An Evolutionary Step for the Mustang GT3」",
+     "page_url": "https://www.fromtheroad.ford.com/us/en/articles/2025/an-evolutionary-step-for-the-mustang-gt3",
+     "file": "mustang_gt3_evolution_1.jpg",
+     "url": "https://www.fromtheroad.ford.com/content/dam/fordmediasite/us/en/library/2025/an-evolutionary-step-for-the-mustang-gt3/mustang_gt3_evolution_1.jpg",
+     "vehicle": "Mustang GT3 EVO（記事のブレーキの節の写真）",
+     "match": "未確認",
+     "differences": "",
+     "checked": "ファイル名と説明のみ",
+     "note": "",
+     "id": "mesa_x02",
+     "kind_ja": "角度未確認",
+     "local_file": "target/car-references/gt3/mesa/extra/mesa_x02.jpg"
+    },
+    {
+     "kind": "front_three_quarter",
+     "use": [
+      "pose_holdout",
+      "seam_paint_3d"
+     ],
+     "source": "evo「Ford Mustang GT3 revealed – pictures」（2023年6月10日）",
+     "page_url": "https://www.evo.co.uk/ford/mustang/205949/ford-mustang-gt3-revealed-pictures",
+     "file": "Ford Mustang GT3 June 23-2.jpg",
+     "url": "https://images.evo.co.uk/evo/2023/06/Ford%20Mustang%20GT3%20June%2023-2.jpg",
+     "vehicle": "Mustang GT3 の発表車（2023年6月、FP リバリー、3200×1800）",
+     "match": "ほぼ一致（違いあり）",
+     "differences": "初期型（EVO ではない）。前バンパー下のダイブプレーン、スプリッター、ディフューザーには使わない。2023年の発表車は2024年のレース車と細部が違う可能性もある。",
+     "checked": "目視確認",
+     "note": "車体の継ぎ目、ライト、ボンネットの排気口、サイドシルの比率に使える。",
+     "id": "mesa_x03",
+     "kind_ja": "斜め前",
+     "local_file": "target/car-references/gt3/mesa/extra/mesa_x03.jpg"
+    },
+    {
+     "kind": "unknown",
+     "use": [
+      "presence"
+     ],
+     "source": "evo「Ford Mustang GT3 revealed – pictures」",
+     "page_url": "https://www.evo.co.uk/ford/mustang/205949/ford-mustang-gt3-revealed-pictures",
+     "file": "Ford Mustang GT3 June 23-3〜23-11.jpg（23-6 を除く）、live〜live-8.jpg（計16枚）",
+     "url": "https://images.evo.co.uk/evo/2023/06/Ford%20Mustang%20GT3%20June%2023-3.jpg",
+     "vehicle": "Mustang GT3 の発表車（2023年6月）",
+     "match": "ほぼ一致（違いあり）",
+     "differences": "初期型。上と同じ。",
+     "checked": "ファイル名と説明のみ",
+     "note": "角度は開いて確かめる。真横・真後ろに近いものがあれば、初期型と違わない部位の追加写真にする。",
+     "id": "mesa_x04",
+     "kind_ja": "角度未確認",
+     "local_file": "target/car-references/gt3/mesa/extra/mesa_x04.jpg"
+    },
+    {
+     "kind": "side_extra",
+     "use": [
+      "seam_paint_3d",
+      "presence"
+     ],
+     "source": "motorsport.com「2026 The Roar Before the 24 – Friday」写真ギャラリー（IMSA、2026年1月）",
+     "page_url": "https://www.motorsport.com/imsa/galleries/2026-the-roar-before-the-24-friday/11218/",
+     "file": "66-gradient-racing-ford-mustan.webp",
+     "url": "https://cdn-1.motorsport.com/images/mgl/6b8jmWE2/s1100/66-gradient-racing-ford-mustan.webp",
+     "vehicle": "#66 Gradient Racing の Mustang GT3 EVO（2026年1月、デイトナのテスト、走行中）",
+     "match": "一致",
+     "differences": "",
+     "checked": "目視確認",
+     "note": "写真 20/41。ほぼ真横の流し撮り（右向き）。走行中で車高が静止時と違うので、輪郭の基準にはしない。チームのリバリーはモデルに入れない。",
+     "id": "mesa_x05",
+     "kind_ja": "真横（追加）",
+     "local_file": "target/car-references/gt3/mesa/extra/mesa_x05.jpg"
+    },
+    {
+     "kind": "rear_three_quarter",
+     "use": [
+      "pose_holdout",
+      "seam_paint_3d"
+     ],
+     "source": "motorsport.com「2026 The Roar Before the 24 – Friday」写真ギャラリー（IMSA、2026年1月）",
+     "page_url": "https://www.motorsport.com/imsa/galleries/2026-the-roar-before-the-24-friday/11218/",
+     "file": "65-ford-multimatic-motorsports.webp",
+     "url": "https://cdn-1.motorsport.com/images/mgl/YXyp8o56/s1100/65-ford-multimatic-motorsports.webp",
+     "vehicle": "#65 Ford Multimatic の Mustang GT3 EVO（2026年1月、デイトナのテスト、走行中、夕方の逆光）",
+     "match": "一致",
+     "differences": "",
+     "checked": "目視確認",
+     "note": "写真 2/41。斜め後ろ（左側）。テールランプ、ウイング、ディフューザー。",
+     "id": "mesa_x06",
+     "kind_ja": "斜め後ろ",
+     "local_file": "target/car-references/gt3/mesa/extra/mesa_x06.jpg"
+    },
+    {
+     "kind": "front_three_quarter",
+     "use": [
+      "seam_paint_3d",
+      "presence"
+     ],
+     "source": "evo「Ford Mustang GT3 at Daytona – pictures」（2024年1月23日）",
+     "page_url": "https://www.evo.co.uk/ford/mustang/206462/ford-mustang-gt3-at-daytona-pictures",
+     "file": "Ford Mustang GT3 at Daytona-3.jpg",
+     "url": "https://images.evo.co.uk/evo/2024/1/Ford%20Mustang%20GT3%20at%20Daytona-3.jpg",
+     "vehicle": "初期型 Mustang GT3 #55（2024年1月、デイトナ、静止、3200×1800）",
+     "match": "ほぼ一致（違いあり）",
+     "differences": "初期型。前バンパーのダイブプレーンがない。スプリッター・ディフューザーにも使わない。",
+     "checked": "目視確認",
+     "note": "低い位置からの斜め前。濡れた路面の映り込みに注意。",
+     "id": "mesa_x07",
+     "kind_ja": "斜め前",
+     "local_file": "target/car-references/gt3/mesa/extra/mesa_x07.jpg"
+    },
+    {
+     "kind": "rear_three_quarter",
+     "use": [
+      "seam_paint_3d",
+      "presence"
+     ],
+     "source": "evo「Ford Mustang GT3 revealed – pictures」（2023年6月10日）",
+     "page_url": "https://www.evo.co.uk/ford/mustang/205949/ford-mustang-gt3-revealed-pictures",
+     "file": "Ford Mustang GT3 June 23-6.jpg",
+     "url": "https://images.evo.co.uk/evo/2023/06/Ford%20Mustang%20GT3%20June%2023-6.jpg",
+     "vehicle": "Mustang GT3 の発表車（2023年6月、FP リバリー、走行中）",
+     "match": "ほぼ一致（違いあり）",
+     "differences": "初期型。ディフューザーには使わない。",
+     "checked": "目視確認",
+     "note": "斜め後ろ（左側）。テールランプ、ウイングの支柱、サイドの排気。",
+     "id": "mesa_x08",
+     "kind_ja": "斜め後ろ",
+     "local_file": "target/car-references/gt3/mesa/extra/mesa_x08.jpg"
+    }
+   ],
+   "target_short": "Ford Mustang GT3 EVO（2026年から）"
+  },
+  {
+   "id": "ion",
+   "name": "Lamborghini Huracán GT3 EVO2（旧名 GT Ion）",
+   "display_name": "Lamborghini Huracán GT3 EVO2",
+   "badges": [
+    {
+     "part": "前のランボルギーニの盾形エンブレム（ボンネット先端）",
+     "seen": "高い位置からの斜め前の写真 Studio (11)"
+    },
+    {
+     "part": "後ろの「Lamborghini」の文字",
+     "seen": "斜め後ろの写真 Studio (10)"
+    }
+   ],
+   "game_name": "GT Ion",
+   "spec_file": "assets/vehicles/gt3_ion.spec.json",
+   "target_spec": "Lamborghini Huracán GT3 EVO2（2022年4月発表、2023年シーズンから。市販の Huracán STO 由来の外形）。Huracán GT3 EVO（2019年）と、後継の Temerario GT3 とは混ぜない。",
+   "official_dimensions": {
+    "length_mm": null,
+    "width_mm": null,
+    "height_mm": null,
+    "wheelbase_mm": null,
+    "wheelbase_note": "ランボルギーニの公式ページに寸法が見つからない。spec の 2.620 m は市販の Huracán と同じ値。conceptcarz の値（全長 4,567、全幅 1,933、WB 2,620、トレッド 1,668/1,624 mm）は市販車の幅が混ざっていて使えない。Wayne Taylor Racing のページの値（4,990／2,045／WB 2,700）は Temerario GT3 のものとみられ、使えない。",
+    "track_mm": null,
+    "wheels": "18インチ",
+    "sources": [
+     "https://www.lamborghini.com/en-en/motorsport/motorsport-models/huracan-gt3-evo2"
+    ]
+   },
+   "identification_evidence": [
+    "リポジトリの資料（docs/spectator-gt3-grid-expansion.md、docs/gt3-surface.md）が Ion を Huracán GT3 EVO2 として作っている。物理の値は IMSA の2026年ラグナ・セカの BoP（1,342 kg／8,300 rpm、自然吸気 V10）。",
+    "EVO2 の見分け方：屋根の吸気口から後ろへ伸びるフィン、中央の一体の前開口、上向きの2本出しの排気、STO 由来の前後フード。"
+   ],
+   "identification_caveats": "公式の寸法は見つけていない。縮尺は spec のホイールベース 2.620 m で決め、ほかの寸法の確かめは2枚以上の写真どうしの一致で代える（notes.md に書く）。",
+   "photo_notes": "evo（2022年4月）に載ったランボルギーニの発表写真。スタジオ（Studio）とヴァレルンガのピット（Track）。緑の発表用リバリー。「front」の画像（…_1_sow3fe.jpg）はCGか合成に見えるので使わない。",
+   "variable_parts": "リアウイングの角度、ダイブプレーン、車高、耐久用のライト。",
+   "views": {
+    "front": {
+     "class": "missing",
+     "reason": "真正面の実写を見つけていない。「front」の画像はCGか合成の可能性が高い。",
+     "search_hint": "ランボルギーニのメディアサイト（media.lamborghini.com）の EVO2 の発表写真、2023〜2026年のレース（IMSA、GTWC、ニュルブルクリンク24時間）のピット・グリッドで真正面から撮った EVO2。",
+     "checked": "目視確認",
+     "class_ja": "未確保"
+    },
+    "side": {
+     "class": "outline",
+     "reason": "ランボルギーニの発表写真（evo に掲載、ピットレーン）。真横・中ほどの高さから撮っていて、車全体が写っている。車は右向き。",
+     "source": "evo「Lamborghini Squadra Corse Huracán GT3 EVO2 racer revealed – pictures」（2022年4月）",
+     "source_url": "https://images.evo.co.uk/evo/2022/04/Lamborghini-Hurac%E2%80%A0n-GT3-EVO2---Track-%287%29_cnksxl.jpg",
+     "page_url": "https://www.evo.co.uk/lamborghini/huracan/204780/lamborghini-squadra-corse-huracan-gt3-evo2-racer-revealed-pictures",
+     "photo": "ギャラリーの「side」（Track (7)）",
+     "checked": "目視確認",
+     "class_ja": "輪郭の基準に使える",
+     "local_file": "target/car-references/gt3/ion_side.jpg"
+    },
+    "rear": {
+     "class": "missing",
+     "reason": "発表写真の「rear」（Studio (10)）は斜め後ろ。",
+     "search_hint": "前と同じ。",
+     "checked": "目視確認",
+     "class_ja": "未確保"
+    }
+   },
+   "extra_views": [
+    {
+     "kind": "high_front_three_quarter",
+     "use": [
+      "pose_holdout",
+      "seam_paint_3d",
+      "top_surface"
+     ],
+     "source": "evo（同じギャラリー）",
+     "page_url": "https://www.evo.co.uk/lamborghini/huracan/204780/lamborghini-squadra-corse-huracan-gt3-evo2-racer-revealed-pictures",
+     "file": "Lamborghini-Hurac†n-GT3-EVO2---Studio-(11)_xm1hfg.jpg",
+     "url": "https://images.evo.co.uk/evo/2022/04/Lamborghini-Hurac%E2%80%A0n-GT3-EVO2---Studio-%2811%29_xm1hfg.jpg",
+     "vehicle": "Huracán GT3 EVO2（2022年の発表写真、スタジオ）",
+     "match": "一致",
+     "differences": "",
+     "checked": "目視確認",
+     "note": "高い位置からの斜め前。ボンネットの排気口、屋根の吸気口、前開口が見える。検証用の第一候補。",
+     "id": "ion_x01",
+     "kind_ja": "斜め前（高い位置から）",
+     "local_file": "target/car-references/gt3/ion/extra/ion_x01.jpg"
+    },
+    {
+     "kind": "rear_three_quarter",
+     "use": [
+      "pose_holdout",
+      "seam_paint_3d"
+     ],
+     "source": "evo（同じギャラリー）",
+     "page_url": "https://www.evo.co.uk/lamborghini/huracan/204780/lamborghini-squadra-corse-huracan-gt3-evo2-racer-revealed-pictures",
+     "file": "Lamborghini-Hurac†n-GT3-EVO2---Studio-(10)_om2kam.jpg",
+     "url": "https://images.evo.co.uk/evo/2022/04/Lamborghini-Hurac%E2%80%A0n-GT3-EVO2---Studio-%2810%29_om2kam.jpg",
+     "vehicle": "Huracán GT3 EVO2（スタジオ）",
+     "match": "一致",
+     "differences": "",
+     "checked": "目視確認",
+     "note": "真後ろに近い斜め後ろ（左側、約25度）。後部の開口、排気、ディフューザー、ウイングの支柱。",
+     "id": "ion_x02",
+     "kind_ja": "斜め後ろ",
+     "local_file": "target/car-references/gt3/ion/extra/ion_x02.jpg"
+    },
+    {
+     "kind": "front_three_quarter",
+     "use": [
+      "pose_holdout",
+      "seam_paint_3d"
+     ],
+     "source": "evo（同じギャラリー）",
+     "page_url": "https://www.evo.co.uk/lamborghini/huracan/204780/lamborghini-squadra-corse-huracan-gt3-evo2-racer-revealed-pictures",
+     "file": "Lamborghini-Hurac†n-GT3-EVO2---Studio-(6)_bwk6zt.jpg",
+     "url": "https://images.evo.co.uk/evo/2022/04/Lamborghini-Hurac%E2%80%A0n-GT3-EVO2---Studio-%286%29_bwk6zt.jpg",
+     "vehicle": "Huracán GT3 EVO2（スタジオ）",
+     "match": "一致",
+     "differences": "",
+     "checked": "ファイル名と説明のみ",
+     "note": "ギャラリーの「front quarter」。",
+     "id": "ion_x03",
+     "kind_ja": "斜め前",
+     "local_file": "target/car-references/gt3/ion/extra/ion_x03.jpg"
+    },
+    {
+     "kind": "rear_three_quarter",
+     "use": [
+      "pose_holdout",
+      "seam_paint_3d"
+     ],
+     "source": "evo（同じギャラリー）",
+     "page_url": "https://www.evo.co.uk/lamborghini/huracan/204780/lamborghini-squadra-corse-huracan-gt3-evo2-racer-revealed-pictures",
+     "file": "Lamborghini-Hurac†n-GT3-EVO2---Studio-(7)_leqze2.jpg",
+     "url": "https://images.evo.co.uk/evo/2022/04/Lamborghini-Hurac%E2%80%A0n-GT3-EVO2---Studio-%287%29_leqze2.jpg",
+     "vehicle": "Huracán GT3 EVO2（スタジオ）",
+     "match": "一致",
+     "differences": "",
+     "checked": "ファイル名と説明のみ",
+     "note": "ギャラリーの「rear quarter」。",
+     "id": "ion_x04",
+     "kind_ja": "斜め後ろ",
+     "local_file": "target/car-references/gt3/ion/extra/ion_x04.jpg"
+    },
+    {
+     "kind": "top",
+     "use": [
+      "top_surface",
+      "seam_paint_3d"
+     ],
+     "source": "evo（同じギャラリー）",
+     "page_url": "https://www.evo.co.uk/lamborghini/huracan/204780/lamborghini-squadra-corse-huracan-gt3-evo2-racer-revealed-pictures",
+     "file": "Lamborghini-Hurac†n-GT3-EVO2---Track-(11)_volgzu.jpg",
+     "url": "https://images.evo.co.uk/evo/2022/04/Lamborghini-Hurac%E2%80%A0n-GT3-EVO2---Track-%2811%29_volgzu.jpg",
+     "vehicle": "Huracán GT3 EVO2（ヴァレルンガ、走行中）",
+     "match": "一致",
+     "differences": "",
+     "checked": "ファイル名と説明のみ",
+     "note": "ギャラリーの「top」。真上かどうかは開いて確かめる。",
+     "id": "ion_x05",
+     "kind_ja": "真上",
+     "local_file": "target/car-references/gt3/ion/extra/ion_x05.jpg"
+    },
+    {
+     "kind": "detail",
+     "part": "rear_haunch",
+     "use": [
+      "detail_ratio",
+      "presence"
+     ],
+     "source": "evo（同じギャラリー）",
+     "page_url": "https://www.evo.co.uk/lamborghini/huracan/204780/lamborghini-squadra-corse-huracan-gt3-evo2-racer-revealed-pictures",
+     "file": "Lamborghini-Hurac†n-GT3-EVO2---Details-(18)_mr2z8k.jpg",
+     "url": "https://images.evo.co.uk/evo/2022/04/Lamborghini-Hurac%E2%80%A0n-GT3-EVO2---Details-%2818%29_mr2z8k.jpg",
+     "vehicle": "Huracán GT3 EVO2",
+     "match": "一致",
+     "differences": "",
+     "checked": "ファイル名と説明のみ",
+     "note": "ギャラリーの「rear haunch」。",
+     "id": "ion_x06",
+     "kind_ja": "細部",
+     "part_ja": "後ろフェンダーの張り出し",
+     "local_file": "target/car-references/gt3/ion/extra/ion_x06.jpg"
+    },
+    {
+     "kind": "front_three_quarter",
+     "use": [],
+     "source": "evo（同じギャラリー）",
+     "page_url": "https://www.evo.co.uk/lamborghini/huracan/204780/lamborghini-squadra-corse-huracan-gt3-evo2-racer-revealed-pictures",
+     "file": "Lamborghini-Hurac†n-GT3-EVO2_1_sow3fe.jpg",
+     "url": "https://images.evo.co.uk/evo/2022/04/Lamborghini-Hurac%E2%80%A0n-GT3-EVO2_1_sow3fe.jpg",
+     "vehicle": "Huracán GT3 EVO2（発表用画像）",
+     "match": "未確認",
+     "differences": "",
+     "checked": "目視確認",
+     "unusable": true,
+     "note": "使わない。走行中の画像だが背景と車の写り方がCGか合成に見える。docs/gt3-surface.md はこれを「前」として参照していた。",
+     "id": "ion_x07",
+     "kind_ja": "斜め前",
+     "class": "unusable"
+    }
+   ],
+   "target_short": "Lamborghini Huracán GT3 EVO2（2022年発表、2023年から）"
+  }
+ ]
+}

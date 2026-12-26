@@ -224,7 +224,10 @@ return diffuse + coarsened * ({reflectance:.4f}*(.73+1.32*edge));
     return mat
 
 
-def finish_slot(part, slot):
+def finish_slot(part, slot, model=""):
+    if model=="gt_grid_ridge" and slot in ("M_GT3Louver","M_GT3CoolerFins"):
+        # The real car's ducts are black inside; bright blades read as paper.
+        return "Return"
     if part == "glass" and slot == "M_Glass":
         return "Poly"
     if part.startswith("wheel_"):
@@ -270,8 +273,9 @@ def assign(u, manifest):
                 continue
             cmp = a.static_mesh_component
             mesh = cmp.static_mesh
+            model = next((p for p in mesh.get_path_name().split("/") if p.startswith("gt_grid_")),"")
             for j,slot in enumerate(mesh.static_materials):
-                kind = finish_slot(mesh.get_name(),str(slot.material_slot_name))
+                kind = finish_slot(mesh.get_name(),str(slot.material_slot_name),model)
                 if kind:
                     # Only the canopy is translucent. Keep the opaque wheels
                     # and intake meshes on their native rendering path.

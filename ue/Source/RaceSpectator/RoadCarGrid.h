@@ -21,6 +21,7 @@ private:
         TWeakObjectPtr<UProceduralMeshComponent> Shell, Helm, Controls, Wheel[4], Caliper[4], Stop, Cluster;
         RaceDriver::FArm Arms[2];
         TWeakObjectPtr<UProceduralMeshComponent> Selector;
+        TWeakObjectPtr<UProceduralMeshComponent> Flaps, FlapLevers, FlapRods; // Charger blower
         FLinearColor OriginalPaint;
         int32 LastReadout = -1;
         bool bWithdrawn = false;

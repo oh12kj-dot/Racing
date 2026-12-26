@@ -1,5 +1,29 @@
 > 監査（2026-12-21）で、git（origin/master = `abd3c6a0`）で確かめられる事実だけを〔監査 2026-12-21 注記〕として各行に追記した（元の記述は残す）。下記の配布・統合コミット（`9a3bfd92`・`f4e954eb`・`3c048e1f`・`c12fe7d2`・`7836f9c9`・`aa45073a`・`57a6010a`）と、ブランチ `fix/broadcast-improvements-d3`・`t3/isolate-spectator-render-load`・`claude/cleanup-20261213`・`claude/app1-g0` はすべて GitHub の master に含まれる。**現在のショートカット先と `dist/RaceSpectator/SOURCE_COMMIT.txt` の値は git からは分からないので KJPC で要確認。** 既知の失敗テストは [TODO.md の「既知の失敗」](TODO.md#既知の失敗テスト) に登録。〔KJPC 確認 2026-12-22: ショートカットは `dist\RaceSpectator\RaceSpectator.exe -SimAppVenueWalls`、確認時の配布版は `950e13a1`（その後 2026-12-23 に別セッションが `d55f487d` へ反映）。詳細は [KJPC-CHECK.md](docs/audit/2026-12-21/KJPC-CHECK.md)〕
 
+## 市販車4台の追加（2026-12-25、ブランチ `road-add4-20261225`、master と配布版へ反映済み、push なし）
+- 4台とも完了: Ferrari 296 GTB（車種番号13）、McLaren 765LT（14）、Lamborghini Revuelto（15）、1970 Dodge Charger R/T（16）。Road Sport は17車種。**push は KJ の指示待ち**。
+- 依頼文は `docs/car-references/add4/ADD4-PROMPT-ROAD.md`。その後の KJ との合意が優先: 正式な採点はしない。
+- 諸元 `assets/vehicles/road_{296gtb,765lt,revuelto,charger70}.spec.json`、外形 `tools/road_sculpt/{f296,lt765,revuelto,charger70}.py`、内装・ホイール・メーター `RoadAdd4.h`、エンブレム `tools/gen_add4_emblems.py`、出典と残る差 `docs/car-references/measurements/{296gtb,765lt,revuelto,charger70}/`、数値の根拠 `docs/road-class.md`。
+- Charger は KJ の指示で、2001年の映画の車の見た目（常に黒。ガレージの色替えも効かない）と 900馬力（推定・劇中の値）。足回り・ブレーキ・タイヤも劇中のカスタムに合わせた推定（グリップ 1.3 は KJ の決定）。吸気口のフラップはアクセルに連動（`RoadBlowerFlaps.h`）、色は赤（KJ の指示）。過給機は `tools/road_sculpt/blower.py`。めっきと機械加工の部品は専用の金属素材 `M_RoadBrightMetal`（`tools/ue_python/build_road_metal.py`。`ue/Content/Spike` は Git 管理外なので、新しい作業ツリーではこれを実行して作る）。
+- 検証（2026-12-25）: `cargo test --release` は 1,196 件合格、2 件失敗（Charger の足回り変更後）。`formula_narrow_outward_wall_can_recover_when_clear` は登録済みの内容どおり。`paired_handover_keeps_a_real_shoulder_open` も登録済みだが、失敗の内容が以前と違う（600 m 地点で20台が一列、上限19。TODO.md）。Road Sport 以外の5件のダイジェストと、既存14車種のメッシュは変更前と一致。レース2本とも24台完走、ゲームは1080p・24台で約81 fps。音は録音の音量と波形だけ確認し、耳では聞いていない。
+- スタート順の決まり: 遅い方から 24−N 車種が2台、残りが1台（N は車種数）。`crates/sim-session/src/lib.rs` の `ROAD_GRID` と `pit_timing_tests.rs` の表を、`road_clean_pace` の実測で直す。
+- 落とし穴: `FMesh::Skin` は法線を「中心から外へ」で決めるので、ホイールの縁のように正面を向いた面では法線が逆になり、ギザギザに見える。そこは `Patch` を使う。標準の内外装の素材は非金属なので、めっき部品はプラスチックに見える（`RoadCarGrid.cpp` の `LiftMetal` で分ける）。エンブレムの幅は 255 画素まで。
+
+## GT3 5車種の実車化（2026-12-25、5車種とも作り直し完了、KJ 了承済み）
+- 契約 `docs/car-references/gt3/measurements/DESIGN-CONTRACT.md`、測定・結果・残る差は `docs/car-references/gt3/measurements/<車種id>/`。
+- 全車: 外形、既存検査9種、mounts、車輪干渉 0/168 は合格。UE のガレージと24台走行（追走視点）で確認し、車体の面のちらつきなし。写真と並べた画像は `target/gt3-final/`（Git 管理外）。
+- 不合格のまま残るもの: 線の中央値（基準 0.6 cm。Flare .63、Crest .75、Mesa .93、Ion .85）、Crest の全幅 +2.0%・全高 +2.7%（公式値との差）、Ridge の検証写真 0.69%／1.33%（KJ が 2026-12-24 に受け入れ済み）。Mesa・Ion は公式寸法がなく縮尺を確かめられない。
+- KJ の決定（2026-12-25「そのまま進めてよいです」）: 上の不合格と検査の読み替え（各 `notes.md`）を受け入れる。HRT の Mustang 画像は使わない。エンブレムは画像が来るまで場所を空けておく。
+- テスト: `cargo test --release` は 1,182 件合格、失敗は登録済みの `paired_handover_keeps_a_real_shoulder_open` だけ。`tools.blender.tests.test_pipeline` は 17 件中 `TestGridVariants` の 7 件が失敗する。作業前の `d333dc26` でも同じ 7 件が失敗（旧試作車の spec で GT3 を作ると灯火の取り付けで止まる）。
+- KJ の指示（2026-12-25）: 手戻りを繰り返さない。不合格は原因を特定して1回で直す。途中の検査は直した車の該当項目だけ、全車の検査は最後に1回。
+- 表示名は `ue/Source/RaceSpectator/GT3Roster.h`。spec の name は凍結クレートが使うので変えない。エンブレムと車名文字は未作成（位置は notes.md）。
+- 落とし穴: UE の再取り込みは既にある材質を上書きしない。作り直した車の色は `tools/ue_python/finish_grid_materials.py` の `MODEL_COLORS` で書く。ガレージの Crest は壁際にあり、左からの真横の撮影は黒くなる。
+- 当たり判定の第2段（2026-12-25 完了）: GT3 は箱を見た目の実寸に、一般車13台と Formula は箱の中心を車体の中心に合わせた（spec の `collision`）。設計・結果・監査は `docs/car-references/gt3/measurements/STAGE2-COLLISION.md`。`cargo test --release` の失敗は登録済みの2件（`paired_handover_keeps_a_real_shoulder_open` と、今回増えた `formula_narrow_outward_wall_can_recover_when_clear`）。
+- KJ 決定: 当たり判定は実寸のまま。GT3 の1周平均 +0.6% と Formula の復帰は、別セッションで走行ロジックを直す（`TODO.md`「走行ロジックの改善」）。
+- 統合と配布（2026-12-25、KJ 承認）: master と配布版は `a2b58964`。GT3 の新しい5台・当たり判定・音声3500本が入っていることを配布版の起動で確認した。直前の版は `dist/RaceSpectator-rollback-b661df4b-20261225-103008`。GitHub への push はしていない。落とし穴: `reflect_to_desktop.ps1` は `build/release-trunk/build/distribution/vehicles` の GLB をそのまま使うので、GT3 の形を変えたら先に差し替える。音声は `RACE_SPEECH_ASSETS` で指定する。
+
+## 市販車13台の継ぎ目・ロゴ・灯火・スクリーンショット（2026-12-23、`7cb1ba7d`、デスクトップ版へ反映済み）
+
 ## 軽量化（2026-12-24、ブランチ `perf-apply-20261224`、`fa6c5ea3` としてデスクトップ版へ反映・push 済み）
 
 - 雲の影の地図の範囲（150 → 37.5 km、細かさは同じ。`-SimAppCloudShadowKm=150` で元に戻る）、半透明用の間接光の格子（64 px）、P キーの小窓の設定を軽くした。配布版で自動中継 64 → 79 fps、コックピット 52 → 60 fps（前の配布版 `2497b5d9` との比較）。画像 34 枚は全部基準内、ダイジェストは同じ。結果は [apply-check.md](docs/perf/2026-12-24/apply-check.md)。

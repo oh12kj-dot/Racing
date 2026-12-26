@@ -1,0 +1,128 @@
+{
+  "schema_version": 1,
+  "name": "Road Ferrari 296 GTB",
+  "class": "road",
+  "dimensions": {
+    "length": 4.565,
+    "width": 1.958,
+    "height": 1.187,
+    "wheelbase": 2.6,
+    "track_front": 1.665,
+    "track_rear": 1.632,
+    "front_overhang": 1.165,
+    "rear_overhang": 0.8,
+    "ride_height_front": 0.11,
+    "ride_height_rear": 0.115
+  },
+  "collision": {
+    "center_x": 0.432
+  },
+  "mass": {
+    "total_kg": 1530,
+    "distribution_front": 0.405,
+    "cg_height": 0.44,
+    "unsprung_kg_per_wheel": 43
+  },
+  "tyre": {
+    "front": {
+      "radius": 0.33975,
+      "width": 0.245,
+      "rim_diameter_in": 20
+    },
+    "rear": {
+      "radius": 0.36075,
+      "width": 0.305,
+      "rim_diameter_in": 20
+    },
+    "mu0": 1.2,
+    "load_sensitivity": 0.106
+  },
+  "engine": {
+    "idle_rpm": 900,
+    "max_rpm": 8000,
+    "limiter_rpm": 8500,
+    "torque_curve": [
+      [
+        900,
+        485
+      ],
+      [
+        2000,
+        660
+      ],
+      [
+        3000,
+        845
+      ],
+      [
+        4000,
+        941
+      ],
+      [
+        5000,
+        948
+      ],
+      [
+        6250,
+        926
+      ],
+      [
+        7000,
+        838
+      ],
+      [
+        8000,
+        728
+      ],
+      [
+        8500,
+        657
+      ]
+    ]
+  },
+  "drivetrain": {
+    "layout": "rwd",
+    "gear_ratios": [
+      3.35,
+      2.29,
+      1.69,
+      1.325,
+      1.06,
+      0.855,
+      0.688,
+      0.587
+    ],
+    "final_drive": 5.56,
+    "reverse_ratio": 2.98,
+    "shift_time_s": 0.095,
+    "lsd_power_ratio": 0.33,
+    "lsd_coast_ratio": 0.12
+  },
+  "aero": {
+    "frontal_area": 1.96,
+    "cd": 0.37,
+    "cl_front": 0.16,
+    "cl_rear": 0.3,
+    "cop_front_x": 1.06,
+    "cop_rear_x": -1.05
+  },
+  "brakes": {
+    "max_torque_front": 2800,
+    "max_torque_rear": 1900,
+    "bias_front": 0.6,
+    "disc_radius_front": 0.199,
+    "disc_radius_rear": 0.18
+  },
+  "suspension": {
+    "spring_rate_front": 68000,
+    "spring_rate_rear": 86000,
+    "damper_bump_front": 3080,
+    "damper_rebound_front": 4950,
+    "damper_bump_rear": 3080,
+    "damper_rebound_rear": 4980,
+    "arb_front": 16500,
+    "arb_rear": 14000,
+    "travel_up": 0.07,
+    "travel_down": 0.08
+  }
+}

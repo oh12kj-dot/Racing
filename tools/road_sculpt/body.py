@@ -13,10 +13,11 @@ NAMES = ('top', 'side', 'front', 'rear', 'gtop', 'gside')
 SPAN = {'top': ((-245, 250), (0, 105)), 'side': ((-245, 250), (0, 115)), 'front': ((0, 105), (0, 110)), 'rear': ((0, 105), (0, 120)), 'gtop': ((-245, 250), (0, 105)), 'gside': ((-245, 250), (55, 150))}
 SMOOTH = {'top': (8., 4.), 'side': (8., 3.5), 'front': (4.5, 2.), 'rear': (4.5, 2.), 'gtop': (6., 4.), 'gside': (8., 4.)}   # close to the station spacing: less shows every station as a ripple in the reflections
 class Body:
-    def __init__(self, lines, floor, rs, kb, gr, rf=2.4, rrr=1.8, gx=125., gz=72., smooth={}, grear=4.):
+    def __init__(self, lines, floor, rs, kb, gr, rf=2.4, rrr=1.8, gx=125., gz=72., smooth={}, grear=4., span={}):
+        self.span = {**SPAN, **span}
         self.lines = {n: [([tuple(p) for p in a], [tuple(p) for p in b]) for a, b in lines[n]] for n in NAMES}; self.sm = {**SMOOTH, **smooth}; self.extra = []; self.soft = None
         self.floor, self.rs, self.kb, self.gr = floor, rs, kb, gr; self.rf, self.rr, self.gx, self.gz, self.grear = curve(rf), curve(rrr), gx, gz, grear; self.sheet = {n: self.make(n) for n in NAMES}
-    def make(self, n): return Sheet(*SPAN[n], self.mirrored(n), *self.sm[n])
+    def make(self, n): return Sheet(*self.span[n], self.mirrored(n), *self.sm[n])
     def mirrored(self, n):   # the car is symmetric, so every sheet over y crosses the middle square
         L = self.lines[n]
         if n in ('top', 'gtop'): return L+[([(u, -v) for u, v in a], b) for a, b in L if a[0][1] > 0]
@@ -59,7 +60,7 @@ class Body:
         out = []; v = self.get()
         for j, (n, i, k) in enumerate(self.index()):
             # only rows near the station can change, so rebuild a window and difference it
-            b = self.lines[n][i][1]; q = b[k]; full = self.sheet[n]; (u0, u1), v_ = SPAN[n]; m = 6*self.sm[n][0]; a, z = max(u0, np.floor(b[max(k-2, 0)][0]-m)) if k > 1 else u0, min(u1, np.ceil(b[min(k+2, len(b)-1)][0]+m)) if k < len(b)-2 else u1
+            b = self.lines[n][i][1]; q = b[k]; full = self.sheet[n]; (u0, u1), v_ = self.span[n]; m = 6*self.sm[n][0]; a, z = max(u0, np.floor(b[max(k-2, 0)][0]-m)) if k > 1 else u0, min(u1, np.ceil(b[min(k+2, len(b)-1)][0]+m)) if k < len(b)-2 else u1
             w0 = Sheet((a, z), v_, self.mirrored(n), *self.sm[n], raw=True); b[k] = (q[0], q[1]+eps); w1 = Sheet((a, z), v_, self.mirrored(n), *self.sm[n], raw=True); b[k] = q
             T = np.zeros_like(full.T); i0 = int(a-u0); T[i0:i0+len(w0.T)] = (w1.T-w0.T)/eps; s = copy.copy(full); s.c = spline_filter(T, order=3, mode='nearest'); out.append((n, s))
         return out
@@ -120,7 +121,7 @@ def fit(body, sil, pts, it=11, prior=8., bend=5., clampf=5., verbose=True, sil_w
         if fair:   # minimum-variation sheets: third differences of the active part of every sheet stay small
             Mf, gf = np.zeros((len(idx),)*2), np.zeros(len(idx))
             for n in NAMES:
-                (u0, u1), (v0_, v1) = SPAN[n]; u, v_ = np.arange(u0, u1+1, grid), np.arange(v0_-(12 if v0_ == 0 else 0), v1+1, grid); Ug, Vg = np.meshgrid(u, v_, indexing='ij'); j = [a for a, (m_, _) in enumerate(B) if m_ == n]; T0 = body.sheet[n](Ug, np.abs(Vg)); G0.setdefault(n, T0.copy()); Bn = np.stack([B[a][1](Ug, np.abs(Vg)) for a in j], -1)
+                (u0, u1), (v0_, v1) = body.span[n]; u, v_ = np.arange(u0, u1+1, grid), np.arange(v0_-(12 if v0_ == 0 else 0), v1+1, grid); Ug, Vg = np.meshgrid(u, v_, indexing='ij'); j = [a for a, (m_, _) in enumerate(B) if m_ == n]; T0 = body.sheet[n](Ug, np.abs(Vg)); G0.setdefault(n, T0.copy()); Bn = np.stack([B[a][1](Ug, np.abs(Vg)) for a in j], -1)
                 X = {'top': (Ug, Vg, T0), 'gtop': (Ug, Vg, T0), 'side': (Ug, T0, Vg), 'gside': (Ug, T0, Vg), 'front': (T0, Ug, Vg), 'rear': (T0, Ug, Vg)}[n]; act = np.where(np.abs(body.field(X[0], np.abs(X[1]), X[2])) < 1.2, 1., .12)
                 for a, b_ in ((3, 0), (2, 1), (1, 2), (0, 3)):
                     d3 = lambda Z: np.diff(np.diff(Z, a, axis=0), b_, axis=1); h = d3(T0-keep*G0[n]); k = d3(Bn).reshape(-1, len(j)); aw = act[a//2:, b_//2:][:h.shape[0], :h.shape[1]].ravel(); h = h.ravel(); wf = (aw/fair)**2*np.minimum(1, 2*fair/np.maximum(np.abs(h), 1e-9))*(3. if a and b_ else 1.)*.5

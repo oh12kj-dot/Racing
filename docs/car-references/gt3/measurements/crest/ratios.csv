@@ -1,0 +1,7 @@
+car,item,photo,source_id,model_before,model_after,limit,note
+crest,count.canards_per_side,1,crest_front,未測定,1,一致,前バンパーの角
+crest,count.wing_stays,2,crest_rear,2,2,一致,スワンネック
+crest,count.sill_bars,5,crest_side,未測定,5,一致,シルの網の前の斜めの桟
+crest,count.grille_bars,12,crest_front,未測定,12,一致,縦桟。中央の星の場所は空けてある
+crest,count.fender_louvres_per_side,6,crest_a01,未測定,6,一致,前フェンダー上の羽根
+crest,count.diffuser_plates_per_side,4,crest_rear,未測定,4,一致,縦板3枚と外側の曲がった板1枚

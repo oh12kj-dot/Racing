@@ -2013,7 +2013,7 @@ impl World {
             let s = self.track.wrap_s(entry.coord.s);
             let frame = self.track.frame_at(s);
             let v = entry.vehicle.state().velocity;
-            let dims = entry.vehicle.params().dimensions;
+            let body = entry.vehicle.params().collision_box();
             neighbours.push(NeighbourTruth {
                 withdrawn: self.withdrawn[i],
                 id: i as u32,
@@ -2025,8 +2025,8 @@ impl World {
                 yaw_rel: wrap_angle(
                     entry.vehicle.state().yaw() - (-frame.tangent.z).datan2(frame.tangent.x),
                 ),
-                half_length: dims.length * 0.5,
-                half_width: dims.width * 0.5,
+                half_length: body.length * 0.5,
+                half_width: body.width * 0.5,
             });
         }
 
@@ -2123,6 +2123,10 @@ impl World {
             let track_hazards: &[bool] = track_hazards;
             let track_incidents: &[bool] = track_incidents;
             let divider = venue_walls.as_ref().filter(|_| *divider_recovery);
+            // No car with an off-centre box: every driver reads the shared list as it is.
+            let off_centre = vehicles
+                .iter()
+                .any(|e| e.vehicle.params().collision_box().center_x != 0.0);
 
             // One car's Driver phase. Reads only the shared tick-start data above and writes only
             // `driver_slot`, so the serial loop and the pool give the same bits
@@ -2143,12 +2147,19 @@ impl World {
                                     .expect("racing line present when a driver exists"),
                             };
                             let entry = &vehicles[i];
-                            let dims = entry.vehicle.params().dimensions;
+                            let body = entry.vehicle.params().collision_box();
                             // Phase 6B: a called car drives its spec's pit line.
                             let pit = pit_calls[i];
                             let pit_line = match (pit, car_pit_line[i]) {
                                 (Some(_), Some(k)) => Some(&pit_lines[k].1),
                                 _ => None,
+                            };
+                            let centred: Vec<NeighbourTruth>;
+                            let neighbours = if off_centre {
+                                centred = box_centred(track, vehicles, neighbours, i);
+                                &centred
+                            } else {
+                                neighbours
                             };
                             #[cfg(feature = "test-hooks")]
                             let unseen: Vec<NeighbourTruth>;
@@ -2212,8 +2223,8 @@ impl World {
                                     .copied()
                                     .unwrap_or(0.0),
                                 avoidance_enabled,
-                                ego_half_length: dims.length * 0.5,
-                                ego_half_width: dims.width * 0.5,
+                                ego_half_length: body.length * 0.5,
+                                ego_half_width: body.width * 0.5,
                                 own_aero_wake: if *aero_wake_enabled {
                                     last_aero_wakes
                                         .get(i)
@@ -2317,9 +2328,105 @@ impl World {
     }
 }
 
+/// The cars as driver `ego` measures them. A driver takes the distance between two CGs and subtracts
+/// the half lengths, which is the clear gap only when both bodies are centred on their CG. Moving
+/// each other car by the difference of the two box offsets makes that distance the one between the
+/// box centres. The ego's own entry is unchanged (its driver steers the CG).
+fn box_centred(
+    track: &Track,
+    vehicles: &[VehicleEntry],
+    neighbours: &[NeighbourTruth],
+    ego: usize,
+) -> Vec<NeighbourTruth> {
+    let offset = |k: usize| {
+        let x = vehicles[k].vehicle.params().collision_box().center_x;
+        let yaw = neighbours[k].yaw_rel;
+        (x * yaw.dcos(), x * yaw.dsin())
+    };
+    let (ego_s, ego_t) = offset(ego);
+    neighbours
+        .iter()
+        .enumerate()
+        .map(|(k, n)| {
+            if k == ego {
+                return *n;
+            }
+            let (s, t) = offset(k);
+            NeighbourTruth {
+                s: track.wrap_s(n.s + s - ego_s),
+                t: n.t + t - ego_t,
+                ..*n
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod observer_tests {
     use super::*;
+
+    /// Stage 2 V3: what a driver computes from the list (distance minus the half lengths) is the
+    /// clear gap between the two bodies, for every ordered pair of different cars.
+    #[test]
+    fn drivers_see_the_clear_gap_between_off_centre_bodies() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tracks/aoyama_ring.track.json");
+        let track = sim_track::load_track(path).unwrap();
+        let cars = crate::contact::tests::bundled();
+        let entry = |p: &VehicleParams, s: f64| VehicleEntry {
+            vehicle: Vehicle::new(p.clone(), Vec3::ZERO, 0.0).unwrap(),
+            coord: TrackCoord::new(track.wrap_s(s), 0.0),
+            laps_completed: 0,
+            line_count: sim_track::LineCounter::default(),
+            last_crossing: sim_track::LapCrossing::None,
+        };
+        let seen = |p: &VehicleParams, id: u32, s: f64, yaw_rel: f64| NeighbourTruth {
+            withdrawn: false,
+            s: track.wrap_s(s),
+            t: 0.0,
+            speed: 30.0,
+            id,
+            s_dot: 30.0,
+            t_dot: 0.0,
+            yaw_rel,
+            half_length: p.collision_box().length * 0.5,
+            half_width: p.collision_box().width * 0.5,
+        };
+        // The second start puts the pair across the start/finish line.
+        for start in [100.0, track.length() - 3.0] {
+            for (i, a) in cars.iter().enumerate() {
+                let b = &cars[(i + 1) % cars.len()];
+                let (ba, bb) = (a.collision_box(), b.collision_box());
+                for (yaw, sign) in [(0.0, 1.0), (std::f64::consts::PI, -1.0)] {
+                    let apart = 9.0;
+                    let vehicles = [entry(a, start), entry(b, start + apart)];
+                    let list = [seen(a, 0, start, 0.0), seen(b, 1, start + apart, yaw)];
+                    let view = box_centred(&track, &vehicles, &list, 0);
+                    assert_eq!(view[0].s.to_bits(), list[0].s.to_bits());
+                    let ds = track.signed_delta_s(view[0].s, view[1].s);
+                    let gap = ds - view[0].half_length - view[1].half_length;
+                    let nose = ba.center_x + 0.5 * ba.length;
+                    let near_end = apart + sign * bb.center_x - 0.5 * bb.length;
+                    assert!(
+                        (gap - (near_end - nose)).abs() < 1.0e-9,
+                        "{} {}",
+                        a.name,
+                        b.name
+                    );
+                }
+                // Turned bodies: +t is left, and each car's own yaw turns its own offset.
+                let (yaw_a, yaw_b) = (0.5 * std::f64::consts::PI, std::f64::consts::PI / 6.0);
+                let vehicles = [entry(a, start), entry(b, start + 9.0)];
+                let list = [seen(a, 0, start, yaw_a), seen(b, 1, start + 9.0, yaw_b)];
+                let view = box_centred(&track, &vehicles, &list, 0);
+                let ds = track.signed_delta_s(view[0].s, view[1].s);
+                let want_s = 9.0 + bb.center_x * 0.75_f64.sqrt();
+                let want_t = 0.5 * bb.center_x - ba.center_x;
+                assert!((ds - want_s).abs() < 1.0e-9, "{} {}", a.name, b.name);
+                assert!((view[1].t - want_t).abs() < 1.0e-9, "{} {}", a.name, b.name);
+            }
+        }
+    }
 
     #[test]
     fn all_class_contact_damage_preserves_impact_wrench_and_requires_a_severe_hit() {

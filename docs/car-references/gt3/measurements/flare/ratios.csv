@@ -1,0 +1,8 @@
+car,item,photo,source_id,model_before,model_after,limit,note
+flare,count.front_blades_per_side,4,flare_a01,未測定,4,一致,前フェンダー上の羽根
+flare,count.vent_fins_per_side,4,flare_x02,未測定,4,一致,前フェンダー後ろの抜き口。写真では赤、モデルは黒
+flare,count.canards_per_side,2,flare_front,未測定,2,一致,前バンパーの角
+flare,count.wheel_spoke_tips,10,flare_side,未測定,10,一致,Y字5組
+flare,count.wing_stays,2,flare_x03,2,2,一致,スワンネック
+flare,count.exhaust_outlets,2,flare_x03,2,2,一致,中央の2本出し
+flare,count.headlamp_elements_per_lamp,4,flare_a01,未測定,4,一致,点灯する四角

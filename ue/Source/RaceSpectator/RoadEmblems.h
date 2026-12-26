@@ -4,6 +4,7 @@
 // (RoadEmblemData.h); each run is one quad. Emblems are placed on the actual
 // body surface found by projecting along the car's X axis.
 #include "RoadEmblemData.h"
+#include "RoadEmblemDataAdd4.h"
 namespace Emblems
 {
     inline bool Surface(const FMesh& B,double Yq,double Zq,bool Front,FVector& Pos,FVector& Nrm)
@@ -198,12 +199,19 @@ namespace Emblems
         {52.,84.,10.5,13.},  // 9 ZR1 (rear re-measured after the tail raise: flat tail face Z 76-90)
         {75.,81.5,19.,18.},  // 10 Camaro: bar between the headlamps; lid below the lamp centres
         {63.,64.,22.,14.},   // 11 DB11: bonnet nose above the grille
-        {48.,0.,6.,0.}       // 12 MC20: tail carries script lettering, no trident
+        {48.,0.,6.,0.},      // 12 MC20: tail carries script lettering, no trident
+        {53.,73.8,3.6,5.},   // 13 296 GTB
+        // The bodies below carry their own badge seats; see Seated.
+        {60.,60.,13.3,22.5},  // 14 765LT
+        {44.2,62.4,6.9,21.8}, // 15 Revuelto
+        {0.,78.4,0.,30.}      // 16 Charger
     };
 
     static const EmblemData::FDef* const Brand[]={&EmblemData::Toyota,&EmblemData::Nissan,&EmblemData::Mustang,
         &EmblemData::Bmw,&EmblemData::Porsche,&EmblemData::Audi,&EmblemData::Nissan,&EmblemData::HondaR,
-        &EmblemData::Toyota,&EmblemData::Corvette,&EmblemData::Chevy,&EmblemData::Aston,&EmblemData::Maserati};
+        &EmblemData::Toyota,&EmblemData::Corvette,&EmblemData::Chevy,&EmblemData::Aston,&EmblemData::Maserati,&EmblemData::FerrariHorse,
+        &EmblemData::McLarenWord,&EmblemData::LamboShield,&EmblemData::ChargerTail};
+    static_assert(UE_ARRAY_COUNT(Spots)==RoadSportRoster::FamilyCount && UE_ARRAY_COUNT(Brand)==RoadSportRoster::FamilyCount);
 
     inline void Add(FMesh& Trim,const FMesh& Body,int Family)
     {

@@ -22,6 +22,51 @@ PARTS = {
     "M_Tyre": (["wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"], (.022,.024,.026,1.), .0,.89),
 }
 
+# Re-importing keeps an existing material instance, so a rebuilt car's own colours
+# never reach an installed grid. Values repeat build_vehicle.py's for that car.
+DARK_MESH = {
+    "M_GT3CoolerCore": ((.016,.0168,.0184,1.), .16,.78),
+    "M_GT3CoolerFins": ((.026,.0273,.0299,1.), .21,.62),
+}
+LIGHT_VANE = {"M_GridVane": ((.20,.21,.23,1.), None,None)}
+MODEL_COLORS = {
+    "gt_grid_ridge": {
+        **DARK_MESH,
+        "M_GridVane": ((.03,.0315,.0345,1.), None,None),
+        "M_Caliper": ((.035,.037,.044,1.), None,None),
+    },
+    "gt_grid_crest": {**DARK_MESH, **LIGHT_VANE},
+    "gt_grid_mesa": {**DARK_MESH, **LIGHT_VANE},
+    "gt_grid_ion": {**DARK_MESH, **LIGHT_VANE},
+}
+
+
+def model_colors(lib):
+    written=[]
+    for path in lib.list_assets("/Game", recursive=True):
+        for model,colors in MODEL_COLORS.items():
+            name=path.rsplit("/",1)[-1].split(".")[0]
+            if f"/{model}/" not in path or name not in colors:
+                continue
+            mat=lib.load_asset(path)
+            if not isinstance(mat,u.MaterialInstanceConstant):
+                continue
+            color,metal,rough=colors[name]
+            ml=u.MaterialEditingLibrary
+            ml.set_material_instance_vector_parameter_value(mat,"BaseColorFactor",u.LinearColor(*color))
+            for key,value in (("MetallicFactor",metal),("RoughnessFactor",rough)):
+                if value is not None:
+                    ml.set_material_instance_scalar_parameter_value(mat,key,value)
+            got=ml.get_material_instance_vector_parameter_value(mat,"BaseColorFactor")
+            assert abs(got.r-color[0])<1.e-4,path
+            if not lib.save_loaded_asset(mat,only_if_is_dirty=False):
+                raise RuntimeError(f"Unable to save {path}")
+            written.append(path)
+    for model,colors in MODEL_COLORS.items():
+        for name in colors:
+            assert any(f"/{model}/" in p and f"/{name}." in p for p in written),(model,name)
+    return written
+
 
 def run():
     paint=build_livery_material(u)
@@ -67,6 +112,7 @@ def run():
             changed.add(path)
     assert len(cars)==manifest["grid_count"]
     assert any("M_GridExhaust" in x for x in changed),changed
+    changed.update(model_colors(lib))
     return dict(ok=True,paint=paint,models=len(manifest["models"]),cars=len(cars),assets=sorted(changed))
 
 
