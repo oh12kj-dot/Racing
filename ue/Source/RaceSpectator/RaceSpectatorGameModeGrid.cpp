@@ -115,10 +115,10 @@ int32 ARaceSpectatorGameMode::GridShownCar(double& Since, double& Left) const
     {
         if (In < Shot.Seconds)
         {
-            const FSimFrame& Grid = Recording->Get(0);
-            if (!Shot.bPoleCar || Grid.ClassCount == 0) { return INDEX_NONE; }
+            const FSimFrame& GridFrame = Recording->Get(0);
+            if (!Shot.bPoleCar || GridFrame.ClassCount == 0) { return INDEX_NONE; }
             Since = In; Left = Shot.Seconds - In;
-            return int32(Grid.Classification[0]);
+            return int32(GridFrame.Classification[0]);
         }
         In -= Shot.Seconds;
     }
@@ -133,8 +133,8 @@ void ARaceSpectatorGameMode::UpdateGridCamera()
         return;
     }
     UCineCameraComponent* Lens = AppCam->GetCineCameraComponent();
-    const FSimFrame& Grid = Recording->Get(0);
-    const int32 Pole = Grid.ClassCount > 0 ? int32(Grid.Classification[0]) : 0;
+    const FSimFrame& GridFrame = Recording->Get(0);
+    const int32 Pole = GridFrame.ClassCount > 0 ? int32(GridFrame.Classification[0]) : 0;
     if (!Lens || !CarTransforms.IsValidIndex(Pole)) { return; }
     double In = GridShow + GridShowLength();
     int32 Shot = 0;

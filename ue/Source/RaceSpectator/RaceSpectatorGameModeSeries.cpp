@@ -121,9 +121,9 @@ void ARaceSpectatorGameMode::ReadSeriesOrder(int64 Frame, RaceSeries::FRace& Out
             Out.bDnf[Car] = bOut;
             Running += !bOut;
         }
-    const FSimFrame& Grid = Recording->Get(0);
-    for (uint32 I = 0; I < Grid.ClassCount; ++I)
-        if (Grid.Classification[I] < uint32(RaceSeries::MaxCars)) { Out.Grid[Grid.Classification[I]] = int32(I) + 1; }
+    const FSimFrame& GridFrame = Recording->Get(0);
+    for (uint32 I = 0; I < GridFrame.ClassCount; ++I)
+        if (GridFrame.Classification[I] < uint32(RaceSeries::MaxCars)) { Out.Grid[GridFrame.Classification[I]] = int32(I) + 1; }
     bAll = Running == 0;
     bTopTen = bAll || Flagged.Num() >= 10;
 }

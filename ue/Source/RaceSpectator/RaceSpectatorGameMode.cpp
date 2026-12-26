@@ -2226,16 +2226,16 @@ void ARaceSpectatorGameMode::ShowPreroll(int64 Published, int64 Target)
 	BroadcastIntro->SetPrerollProgress(Published, Target);
 	if (Published > 0)
 	{
-		const auto& Grid = Recording->Get(0);
-		if (!bGridPreviewShown && Grid.ClassCount >= 5)
+		const auto& GridFrame = Recording->Get(0);
+		if (!bGridPreviewShown && GridFrame.ClassCount >= 5)
 		{
 			FString Line = FString::Printf(TEXT("FRONT ROW   #%u / #%u      WATCH   #%u  (P5)"),
-				Grid.Classification[0]+1, Grid.Classification[1]+1, Grid.Classification[4]+1);
+				GridFrame.Classification[0]+1, GridFrame.Classification[1]+1, GridFrame.Classification[4]+1);
 			if (RaceRoster::Enabled())
 			{
 				// Grid introduction (immersion idea 6): the first five on the grid by name, team and nation.
 				for (int32 P = 0; P < 5; ++P)
-					Line += FString::Printf(TEXT("\nP%d   %s"), P + 1, *RaceRoster::Introduce(int32(Grid.Classification[P])));
+					Line += FString::Printf(TEXT("\nP%d   %s"), P + 1, *RaceRoster::Introduce(int32(GridFrame.Classification[P])));
 			}
 			BroadcastIntro->SetGridLine(MoveTemp(Line));
 			bGridPreviewShown = true;
@@ -3032,17 +3032,17 @@ int32 ARaceSpectatorGameMode::FillTower(int64 FrameIdx, FHudModel& M) const
 
 void ARaceSpectatorGameMode::UpdateVenueScreens(double PictureSeconds)
 {
-	const AActor* View = bUseDirector && AppCam ? static_cast<AActor*>(AppCam.Get()) : static_cast<AActor*>(Camera.Get());
+	const AActor* ViewActor = bUseDirector && AppCam ? static_cast<AActor*>(AppCam.Get()) : static_cast<AActor*>(Camera.Get());
 	const int64 Published = Recording ? Recording->NumPublished() : 0;
-	if (!View || Published == 0) { return; }
+	if (!ViewActor || Published == 0) { return; }
 	// One picture a second, from the first recorded frame of the shown second.
 	const int64 Second = FMath::Max<int64>(0, FMath::FloorToInt64(PictureSeconds + 1.0e-6));
 	double HalfAngle = UE_PI / 4.0;
-	if (const auto* Lens = AppCam && View == AppCam.Get() ? AppCam->GetCineCameraComponent() : nullptr)
+	if (const auto* Lens = AppCam && ViewActor == AppCam.Get() ? AppCam->GetCineCameraComponent() : nullptr)
 	{
 		HalfAngle = 1.2 * FMath::Atan2(0.5 * Lens->Filmback.SensorWidth, FMath::Max(1.f, Lens->CurrentFocalLength));
 	}
-	if (!VenueScreens.WantsPicture(Second, View->GetActorLocation(), View->GetActorForwardVector(), HalfAngle)) { return; }
+	if (!VenueScreens.WantsPicture(Second, ViewActor->GetActorLocation(), ViewActor->GetActorForwardVector(), HalfAngle)) { return; }
 	const int64 FrameIdx = FMath::Clamp<int64>(Second * SimFrameHz, 0, Published - 1);
 	const FSimFrame& F = Recording->Get(FrameIdx);
 	FHudModel Tower;
@@ -5537,9 +5537,9 @@ bool ARaceSpectatorGameMode::StartFinishReview(int64 FrameIdx)
 	const auto Order = FinishOrderAt(FrameIdx);
 	if (Order.IsEmpty()) return false;
 
-	const auto& Grid = Recording->Get(0);
+	const auto& GridFrame = Recording->Get(0);
 	TMap<uint32,int32> Starts;
-	for (uint32 I=0; I<Grid.ClassCount; ++I) Starts.Add(Grid.Classification[I],int32(I)+1);
+	for (uint32 I=0; I<GridFrame.ClassCount; ++I) Starts.Add(GridFrame.Classification[I],int32(I)+1);
 	const uint32 Winner = Order[0];
 	int32 Mover = INDEX_NONE, Gain = 0, From = 0, To = 0;
 	for (int32 I=0; I<Order.Num(); ++I)
@@ -5738,15 +5738,15 @@ double ARaceSpectatorGameMode::SightLift(const FVector& Eye, int32 Rig, int32 Ca
 		{
 			return *Hit;
 		}
-		const double Grid = FMath::FloorToDouble(Along / StepM) * StepM;
-		const FTrackStation St = Track.At(Grid);
+		const double StationS = FMath::FloorToDouble(Along / StepM) * StepM;
+		const FTrackStation St = Track.At(StationS);
 		const double Span = St.WidthLeft + St.WidthRight + 2.0 * EdgeMarginM;
 		const int32 N = FMath::Max(2, FMath::CeilToInt(Span / LateralStepM) + 1);
 		double Need = 0.0;
 		for (int32 I = 0; I < N; ++I)
 		{
 			const double Lateral = -St.WidthRight - EdgeMarginM + Span * I / (N - 1);
-			Need = FMath::Max(Need, VenueScene.RequiredLift(Eye, Track.ToUe(Grid, Lateral, 0.62)));
+			Need = FMath::Max(Need, VenueScene.RequiredLift(Eye, Track.ToUe(StationS, Lateral, 0.62)));
 		}
 		RoadEnvelopeCache.Add(Key, static_cast<float>(Need));
 		return Need;
@@ -6447,8 +6447,8 @@ void ARaceSpectatorGameMode::FreeMouseWheel(float Delta)
 {
     if(bGarage) { if(!SettingsPanel) GarageZoom(Delta); return; }
     if(!bFreeCam || SettingsPanel || StartMenuPrompt || Delta == 0.f || !FMath::IsFinite(Delta)) return;
-    ACineCameraActor* View = ActiveViewActor();
-    UCineCameraComponent* Cine = View ? View->GetCineCameraComponent() : nullptr;
+    ACineCameraActor* ViewActor = ActiveViewActor();
+    UCineCameraComponent* Cine = ViewActor ? ViewActor->GetCineCameraComponent() : nullptr;
     if(!Cine) return;
     // Optical zoom: one notch (Delta=1) multiplies the focal length by ~1.18;
     // fractional/trackpad deltas scale proportionally. Clamp keeps the wide end
@@ -6917,15 +6917,15 @@ void ARaceSpectatorGameMode::KeyFreeCam()
 		ExitFreeCam();
 		return;
 	}
-	ACineCameraActor* View = ActiveViewActor();
-	if (!View)
+	ACineCameraActor* ViewActor = ActiveViewActor();
+	if (!ViewActor)
 	{
 		return;
 	}
 	SetCockpitLook(false);
 	SetInspect(false);
-	StartFreeCamera(View->GetActorLocation(), View->GetActorRotation());
-	if (UCineCameraComponent* Cine = View->GetCineCameraComponent())
+	StartFreeCamera(ViewActor->GetActorLocation(), ViewActor->GetActorRotation());
+	if (UCineCameraComponent* Cine = ViewActor->GetCineCameraComponent())
 	{
 		Cine->CurrentFocalLength = 35.f;
 		Cine->FocusSettings.FocusMethod = ECameraFocusMethod::Disable;
@@ -6975,8 +6975,8 @@ void ARaceSpectatorGameMode::LookFree(FVector2D Delta)
 
 void ARaceSpectatorGameMode::UpdateFreeCamera(float DeltaSeconds)
 {
-	ACineCameraActor* View = ActiveViewActor();
-	if (!View)
+	ACineCameraActor* ViewActor = ActiveViewActor();
+	if (!ViewActor)
 	{
 		return;
 	}
@@ -7000,7 +7000,7 @@ void ARaceSpectatorGameMode::UpdateFreeCamera(float DeltaSeconds)
 			// (CabinMouseX/CabinMouseY) while the right button is held; see there.
 		}
 	}
-	View->SetActorLocationAndRotation(FreeLoc, FreeRot);
+	ViewActor->SetActorLocationAndRotation(FreeLoc, FreeRot);
 }
 
 void ARaceSpectatorGameMode::TogglePip()
