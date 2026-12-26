@@ -30,6 +30,8 @@ namespace CourseLook
 
     // Rain on windscreens: road cars as well as GT3, and seen from outside as well as from the seat.
     inline bool WetGlass() { return !FSimAppOptions::Get().bLegacyWetGlass; }
+    // From the seat: refracting drops on the pane itself instead of outlined cards.
+    inline bool ScreenWater() { return WetGlass() && !FSimAppOptions::Get().bLegacyScreenWater; }
 
     // Stage 3: smoke, dust and sparks. Off means the former effect, except wheelspin, which had none.
     inline bool LockSmoke() { return !FSimAppOptions::Get().bLegacyLockSmoke; }

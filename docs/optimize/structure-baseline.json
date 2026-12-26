@@ -21,7 +21,7 @@
   "RaceDirectorV1.cpp:FRaceDirectorV1::UpdateWith": 209,
   "RaceHud.cpp:SRaceHud::Construct": 203,
   "RaceHud.cpp:SRaceHud::MakeTower": 198,
-  "RaceWetVisuals.cpp:FRaceWetVisuals::Draw": 156,
+  "RaceWetVisuals.cpp:FRaceWetVisuals::Draw": 153,
   "RoadCarGrid.cpp:FRoadCarGrid::Bind": 400,
   "RoadCivicGr86Art.h:Cabin": 333,
   "RoadCoach.h:Cabin": 324,

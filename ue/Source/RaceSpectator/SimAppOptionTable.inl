@@ -138,6 +138,7 @@ SIMAPP_SWITCH(bLegacyLockSmoke, "SimAppLegacyLockSmoke", Revert, "2026-12-26", "
 SIMAPP_SWITCH(bLegacyRainSky, "SimAppLegacyRainSky", Revert, "2026-12-26", "KJ が前の画や音と比べて、新しい方だけでよいと決めたら", "雨の空・霧・光を前の値に戻す")
 SIMAPP_SWITCH(bLegacyRainTrail, "SimAppLegacyRainTrail", Revert, "2026-12-26", "KJ が前の画や音と比べて、新しい方だけでよいと決めたら", "雨の間接光の設定を前に戻す（車の後ろに影が何本も残る）")
 SIMAPP_SWITCH(bLegacyRoadFinish, "SimAppLegacyRoadFinish", Revert, "2026-12-25", "KJ が前の画や音と比べて、新しい方だけでよいと決めたら", "路面と縁石の材質（まだら・走行方向の筋・タイヤの汚れ）を、写真に合わせる前に戻す")
+SIMAPP_SWITCH(bLegacyScreenWater, "SimAppLegacyScreenWater", Revert, "2026-12-26", "KJ が前の画や音と比べて、新しい方だけでよいと決めたら", "車内から見たフロントガラスの水滴を、景色が曲がって映る粒から、以前の縁取りの板に戻す")
 SIMAPP_SWITCH(bLegacySparks, "SimAppLegacySparks", Revert, "2026-12-26", "KJ が前の画や音と比べて、新しい方だけでよいと決めたら", "火花を全クラス共通の前の形に戻し、フォーミュラの底の火花を出さない")
 SIMAPP_SWITCH(bLegacyWetGlass, "SimAppLegacyWetGlass", Revert, "2026-12-26", "KJ が前の画や音と比べて、新しい方だけでよいと決めたら", "雨のワイパーと水滴を、GT3 の車内だけに戻す（一般車と外からの眺めでは描かない）")
 SIMAPP_SWITCH(bLegacyWetRoad, "SimAppLegacyWetRoad", Revert, "2026-12-26", "KJ が前の画や音と比べて、新しい方だけでよいと決めたら", "雨の路面（水たまりの縁、波紋、濡れた芝と砂利）を前の形に戻す")
