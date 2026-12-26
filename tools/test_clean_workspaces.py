@@ -269,6 +269,34 @@ class WorktreeRetention(unittest.TestCase):
         self.assertEqual(self.prune("prune-build", "--apply", "--grace-hours", "0"), 0)
         self.assertTrue(wt.is_dir())
 
+    @unittest.skipUnless(sys.platform == "win32", "junctions are a Windows thing")
+    def test_a_junction_is_removed_and_its_target_survives(self):
+        shared = self.repo / "shared"
+        (shared / "deep").mkdir(parents=True)
+        (shared / "deep" / "asset.bin").write_bytes(b"x" * 100_000)
+        for cmd in ("prune-worktrees", "prune-build"):
+            path = self.worktree(cmd)
+            (path / "ue").mkdir()
+            link = path / "ue" / "Content"
+            subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(shared)], check=True, capture_output=True)
+            self.age(path)
+            self.assertLess(clean.dir_size(path), 100_000)  # the target is not counted as the worktree's own
+            self.assertLess(clean.measure(path)[0], 100_000)
+            self.assertEqual(self.prune(cmd, "--apply"), 0, self.err.getvalue())
+            self.assertFalse(os.path.lexists(path), cmd)
+            self.assertEqual((shared / "deep" / "asset.bin").stat().st_size, 100_000, cmd)
+
+    @unittest.skipUnless(sys.platform == "win32", "junctions are a Windows thing")
+    def test_strip_links_does_not_enter_a_junction(self):
+        shared, tree = self.repo / "shared", self.repo / "tree"
+        (shared / "inner").mkdir(parents=True)
+        (tree / "a").mkdir(parents=True)
+        for link, target in ((shared / "own", shared / "inner"), (tree / "a" / "link", shared)):
+            subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], check=True, capture_output=True)
+        self.assertEqual(clean.strip_links(tree), 1)
+        self.assertFalse(os.path.lexists(tree / "a" / "link"))
+        self.assertTrue(clean.is_link(shared / "own"))  # a link inside the target is not ours to remove
+
     def test_dry_run_deletes_nothing(self):
         wt = self.worktree("wt-dry")
         self.age(wt)

@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -50,11 +51,24 @@ def is_kept(path: Path) -> bool:
     return any(k in text for k in KEEP_SUBSTRINGS + load_keep_extra())
 
 
+def is_link(path) -> bool:
+    """A symlink or a Windows directory junction.
+
+    os.path.islink and Path.is_symlink say False for a junction, and os.walk
+    then goes into it: into the shared ue/Content of a worktree, for one.
+    """
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    return stat.S_ISLNK(st.st_mode) or getattr(st, "st_reparse_tag", 0) == stat.IO_REPARSE_TAG_MOUNT_POINT
+
+
 def dir_size(path: Path) -> int:
     total = 0
     for root, dirs, files in os.walk(path, followlinks=False):
         # Do not descend into junctions/symlinked dirs (e.g. crates/target links).
-        dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(root, d))]
+        dirs[:] = [d for d in dirs if not is_link(os.path.join(root, d))]
         for name in files:
             try:
                 total += os.path.getsize(os.path.join(root, name))
@@ -201,7 +215,7 @@ def manifest_for(dist: Path) -> dict:
     files = []
     trio = {}
     for root, dirs, names in os.walk(dist, followlinks=False):
-        dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(root, d))]
+        dirs[:] = [d for d in dirs if not is_link(os.path.join(root, d))]
         for name in names:
             full = Path(root) / name
             rel = full.relative_to(dist).as_posix()
@@ -235,8 +249,6 @@ def cmd_inventory(args) -> int:
 
 def rmtree_force(path: Path, failures: list[str]) -> None:
     """Windows-friendly rmtree: clear read-only flags and never abort midway."""
-    import stat
-
     def onerror(func, p, exc_info):
         try:
             os.chmod(p, stat.S_IWRITE | stat.S_IREAD)
@@ -295,7 +307,7 @@ def measure(path: Path) -> tuple[int, float]:
     total = 0
     latest = 0.0
     for root, dirs, files in os.walk(path, followlinks=False):
-        dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(root, d))]
+        dirs[:] = [d for d in dirs if not is_link(os.path.join(root, d))]
         for name in files:
             try:
                 st = os.stat(os.path.join(root, name))
@@ -307,7 +319,7 @@ def measure(path: Path) -> tuple[int, float]:
 
 
 def strip_links(path: Path) -> int:
-    """Remove symlink/junction entries inside path (bottom-up).
+    """Remove symlink/junction entries inside path.
 
     Junction targets (repo crates/, target/, ue/Content) must survive when a
     staging tree is deleted, and neither shutil.rmtree nor git worktree
@@ -315,19 +327,20 @@ def strip_links(path: Path) -> int:
     junction itself; os.unlink handles file links.
     """
     removed = 0
-    for root, dirs, files in os.walk(path, topdown=False, followlinks=False):
+    for root, dirs, files in os.walk(path, followlinks=False):
+        links = [d for d in dirs if is_link(os.path.join(root, d))]
+        dirs[:] = [d for d in dirs if d not in links]  # never into a target
+        for name in links:
+            p = os.path.join(root, name)
+            try:
+                os.rmdir(p)
+            except OSError:
+                os.unlink(p)
+            removed += 1
         for name in files:
-            p = Path(root) / name
-            if p.is_symlink():
-                p.unlink()
-                removed += 1
-        for name in dirs:
-            p = Path(root) / name
-            if p.is_symlink():
-                try:
-                    p.rmdir()
-                except OSError:
-                    p.unlink()
+            p = os.path.join(root, name)
+            if is_link(p):
+                os.unlink(p)
                 removed += 1
     return removed
 
@@ -356,7 +369,7 @@ def backup_worktree(wt_path: Path, dest: Path) -> None:
             skipped.append(rel + " (generated/binary ext)")
             continue
         try:
-            if src.is_symlink() or src.stat().st_size > 200_000_000:
+            if is_link(src) or src.stat().st_size > 200_000_000:
                 skipped.append(rel)
                 continue
         except OSError:
@@ -451,7 +464,7 @@ def copy_evidence(top: Path, dest_base: Path) -> int:
     for root, dirs, files in os.walk(top, followlinks=False):
         dirs[:] = [
             d for d in dirs
-            if not os.path.islink(os.path.join(root, d)) and d not in EVIDENCE_EXCLUDE_PARTS
+            if not is_link(os.path.join(root, d)) and d not in EVIDENCE_EXCLUDE_PARTS
         ]
         for name in files:
             if Path(name).suffix.lower() not in EVIDENCE_EXTS:
@@ -493,7 +506,7 @@ def cmd_prune_build(args) -> int:
     now = time.time()
     plan = []  # (action, top_path, size, detail)
     for top in sorted(build.iterdir(), key=lambda p: p.name.lower()):
-        if not top.is_dir() or top.is_symlink():
+        if not top.is_dir() or is_link(top):
             plan.append(("KEEP", top, top.stat().st_size if top.exists() else 0, "file"))
             continue
         size, latest = measure(top)
@@ -633,7 +646,7 @@ def cmd_check(args) -> int:
     build = REPO / "build"
     if build.is_dir():
         for top in build.iterdir():
-            if top.is_dir() and not top.is_symlink():
+            if top.is_dir() and not is_link(top):
                 build_total += measure(top)[0]
     print(f"build: {build_total / 1e9:.2f} GB (budget {CHECK_BUILD_BUDGET_BYTES / 1e9:.0f} GB)")
     if build_total > CHECK_BUILD_BUDGET_BYTES:
