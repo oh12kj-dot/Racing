@@ -213,12 +213,12 @@ private:
 	double TimeBehind(int64 FrameIdx, uint32 AheadCar, const SimCarStatus& Car) const;
 	void RunScript(float DeltaSeconds);
 	void Quit();
-	void KeyBack10() { SkipSeconds(-10.0); }
-	void KeyBack60() { SkipSeconds(-60.0); }
-	void KeyFwd10() { SkipSeconds(10.0); }
-	void KeyFaster() { StepSpeed(1); }
-	void KeySlower() { StepSpeed(-1); }
-	void KeyStart() { SeekSeconds(0.0); }
+	
+	
+	
+	
+	
+	
 
 	// Cameras and director (M4).
 	bool SetupTrackAndRigs();
@@ -341,9 +341,9 @@ private:
 	int32 HdrPaperWhiteIndex() const;
 	void ToggleHdr();
 	void SetHdrPaperWhite(int32 Index);
-	void KeyD0() { KeyDigit(0); } void KeyD1() { KeyDigit(1); } void KeyD2() { KeyDigit(2); } void KeyD3() { KeyDigit(3); }
-	void KeyD4() { KeyDigit(4); } void KeyD5() { KeyDigit(5); } void KeyD6() { KeyDigit(6); } void KeyD7() { KeyDigit(7); }
-	void KeyD8() { KeyDigit(8); } void KeyD9() { KeyDigit(9); }
+	
+	
+	
 
 	TUniquePtr<FSimRecording> Recording;
 	TUniquePtr<FSimWorker> Worker;
@@ -544,8 +544,7 @@ private:
     bool GarageHides(int32 Car) const { return bGarage && GarageSlots.IsValidIndex(GarageIndex) && Car!=GarageSlots[GarageIndex]; }
     FText GarageTitle() const;
     FText GarageDetail() const;
-    void KeyGaragePrev() { GarageStep(-1); }
-    void KeyGarageNext() { GarageStep(1); }
+    
     void GarageAim(float DeltaSeconds);
     // Enter: drive the shown car yourself (a fresh solo session in real time, see docs/test-drive.md).
     bool bTestDrive = false;
@@ -558,16 +557,14 @@ private:
     void BuildGarageSlots();
     void GarageReload(bool bDrive);
     void TickDrive(float DeltaSeconds);
-    void KeyDriveUp() { ++DriveInput.shift_up_count; }
-    void KeyDriveDown() { ++DriveInput.shift_down_count; }
-    void KeyDriveAuto() { bDriveAuto = !bDriveAuto; }
-    void KeyDriveRestart() { GarageReload(true); }
-    void KeyGarageDrive() { GarageReload(true); }
+    
+    
+    
+    
     // I: orbit -> driver's seat -> passenger's seat (Road Sport only) -> orbit.
     int32 GarageView = 0;
     double GarageSeatYaw = 0., GarageSeatPitch = 0.;
     void GarageCycleView();
-    void KeyGarageView() { GarageCycleView(); }
     // L: lit studio room built around the shown car (sun, sky and fog switched off meanwhile).
     bool bGarageStudio = false;
     TWeakObjectPtr<AActor> StudioRoom;
@@ -576,7 +573,6 @@ private:
     void GarageSetStudio(bool bOn);
     void GaragePlaceStudio();
     void KeyScreenshot();
-    void KeyGarageStudio() { GarageSetStudio(!bGarageStudio); }
 	FVector VenueBaseEye = FVector::ZeroVector;
 	double VenueCameraLift = 0.0;
 	bool bVenueBaseEye = false;

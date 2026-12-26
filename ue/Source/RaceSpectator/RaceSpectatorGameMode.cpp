@@ -2975,82 +2975,95 @@ void ARaceSpectatorGameMode::BindKeys()
 	{
 		return;
 	}
-	InputComponent->BindKey(EKeys::F12, IE_Pressed, this, &ARaceSpectatorGameMode::KeyScreenshot);
+	// The only list of the viewer's keys. The input component belongs to this actor, so the calls end with it.
+	const auto Press = [this](const FInputChord& Chord, TFunction<void()> Do)
+	{
+		FInputKeyBinding Binding(Chord, IE_Pressed);
+		Binding.KeyDelegate.GetDelegateForManualSet().BindLambda(MoveTemp(Do));
+		InputComponent->KeyBindings.Emplace(MoveTemp(Binding));
+	};
+	const auto Move = [this](const FKey& Axis, TFunction<void(float)> Do)
+	{
+		FInputAxisKeyBinding Binding(Axis);
+		Binding.AxisDelegate.GetDelegateForManualSet().BindLambda(MoveTemp(Do));
+		InputComponent->AxisKeyBindings.Emplace(MoveTemp(Binding));
+	};
+	Press(EKeys::F12, [this]() { KeyScreenshot(); });
 	if (bGarage)
 	{
 		// Only the viewer's own keys: none of the race, camera or replay controls apply here.
 		if (bTestDrive)
 		{
-			InputComponent->BindKey(EKeys::E, IE_Pressed, this, &ARaceSpectatorGameMode::KeyDriveUp);
-			InputComponent->BindKey(EKeys::Q, IE_Pressed, this, &ARaceSpectatorGameMode::KeyDriveDown);
-			InputComponent->BindKey(EKeys::Gamepad_RightShoulder, IE_Pressed, this, &ARaceSpectatorGameMode::KeyDriveUp);
-			InputComponent->BindKey(EKeys::Gamepad_LeftShoulder, IE_Pressed, this, &ARaceSpectatorGameMode::KeyDriveDown);
-			InputComponent->BindKey(EKeys::M, IE_Pressed, this, &ARaceSpectatorGameMode::KeyDriveAuto);
-			InputComponent->BindKey(EKeys::R, IE_Pressed, this, &ARaceSpectatorGameMode::KeyDriveRestart);
-			InputComponent->BindKey(EKeys::I, IE_Pressed, this, &ARaceSpectatorGameMode::KeyGarageView);
-			InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ARaceSpectatorGameMode::HandleEscape);
-			InputComponent->BindAxisKey(EKeys::MouseX, this, &ARaceSpectatorGameMode::CabinMouseX);
-			InputComponent->BindAxisKey(EKeys::MouseY, this, &ARaceSpectatorGameMode::CabinMouseY);
-			InputComponent->BindAxisKey(EKeys::MouseWheelAxis, this, &ARaceSpectatorGameMode::FreeMouseWheel);
+			Press(EKeys::E, [this]() { ++DriveInput.shift_up_count; });
+			Press(EKeys::Q, [this]() { ++DriveInput.shift_down_count; });
+			Press(EKeys::Gamepad_RightShoulder, [this]() { ++DriveInput.shift_up_count; });
+			Press(EKeys::Gamepad_LeftShoulder, [this]() { ++DriveInput.shift_down_count; });
+			Press(EKeys::M, [this]() { bDriveAuto = !bDriveAuto; });
+			Press(EKeys::R, [this]() { GarageReload(true); });
+			Press(EKeys::I, [this]() { GarageCycleView(); });
+			Press(EKeys::Escape, [this]() { HandleEscape(); });
+			Move(EKeys::MouseX, [this](float Value) { CabinMouseX(Value); });
+			Move(EKeys::MouseY, [this](float Value) { CabinMouseY(Value); });
+			Move(EKeys::MouseWheelAxis, [this](float Value) { FreeMouseWheel(Value); });
 			return;
 		}
-		InputComponent->BindKey(EKeys::Enter, IE_Pressed, this, &ARaceSpectatorGameMode::KeyGarageDrive);
-		InputComponent->BindKey(EKeys::Left, IE_Pressed, this, &ARaceSpectatorGameMode::KeyGaragePrev);
-		InputComponent->BindKey(EKeys::A, IE_Pressed, this, &ARaceSpectatorGameMode::KeyGaragePrev);
-		InputComponent->BindKey(EKeys::Right, IE_Pressed, this, &ARaceSpectatorGameMode::KeyGarageNext);
-		InputComponent->BindKey(EKeys::D, IE_Pressed, this, &ARaceSpectatorGameMode::KeyGarageNext);
-		InputComponent->BindKey(EKeys::C, IE_Pressed, this, &ARaceSpectatorGameMode::GarageCyclePaint);
-		InputComponent->BindKey(EKeys::SpaceBar, IE_Pressed, this, &ARaceSpectatorGameMode::GarageToggleAuto);
-		InputComponent->BindKey(EKeys::R, IE_Pressed, this, &ARaceSpectatorGameMode::GarageResetView);
-		InputComponent->BindKey(EKeys::I, IE_Pressed, this, &ARaceSpectatorGameMode::KeyGarageView);
-		InputComponent->BindKey(EKeys::L, IE_Pressed, this, &ARaceSpectatorGameMode::KeyGarageStudio);
-		InputComponent->BindKey(EKeys::F8, IE_Pressed, this, &ARaceSpectatorGameMode::ToggleSettings);
-		InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ARaceSpectatorGameMode::HandleEscape);
-		InputComponent->BindAxisKey(EKeys::MouseX, this, &ARaceSpectatorGameMode::CabinMouseX);
-		InputComponent->BindAxisKey(EKeys::MouseY, this, &ARaceSpectatorGameMode::CabinMouseY);
-		InputComponent->BindAxisKey(EKeys::MouseWheelAxis, this, &ARaceSpectatorGameMode::FreeMouseWheel);
+		Press(EKeys::Enter, [this]() { GarageReload(true); });
+		Press(EKeys::Left, [this]() { GarageStep(-1); });
+		Press(EKeys::A, [this]() { GarageStep(-1); });
+		Press(EKeys::Right, [this]() { GarageStep(1); });
+		Press(EKeys::D, [this]() { GarageStep(1); });
+		Press(EKeys::C, [this]() { GarageCyclePaint(); });
+		Press(EKeys::SpaceBar, [this]() { GarageToggleAuto(); });
+		Press(EKeys::R, [this]() { GarageResetView(); });
+		Press(EKeys::I, [this]() { GarageCycleView(); });
+		Press(EKeys::L, [this]() { GarageSetStudio(!bGarageStudio); });
+		Press(EKeys::F8, [this]() { ToggleSettings(); });
+		Press(EKeys::Escape, [this]() { HandleEscape(); });
+		Move(EKeys::MouseX, [this](float Value) { CabinMouseX(Value); });
+		Move(EKeys::MouseY, [this](float Value) { CabinMouseY(Value); });
+		Move(EKeys::MouseWheelAxis, [this](float Value) { FreeMouseWheel(Value); });
 		return;
 	}
-	InputComponent->BindKey(EKeys::SpaceBar, IE_Pressed, this, &ARaceSpectatorGameMode::TogglePause);
-	InputComponent->BindKey(FInputChord(EKeys::Left, false, false, false, false), IE_Pressed, this, &ARaceSpectatorGameMode::KeyBack10);
-	InputComponent->BindKey(FInputChord(EKeys::Left, true, false, false, false), IE_Pressed, this, &ARaceSpectatorGameMode::KeyBack60);
-	InputComponent->BindKey(EKeys::Right, IE_Pressed, this, &ARaceSpectatorGameMode::KeyFwd10);
-	InputComponent->BindKey(EKeys::Up, IE_Pressed, this, &ARaceSpectatorGameMode::KeyFaster);
-	InputComponent->BindKey(EKeys::Down, IE_Pressed, this, &ARaceSpectatorGameMode::KeySlower);
-	InputComponent->BindKey(EKeys::Home, IE_Pressed, this, &ARaceSpectatorGameMode::KeyStart);
-	InputComponent->BindKey(EKeys::L, IE_Pressed, this, &ARaceSpectatorGameMode::GoLive);
-	InputComponent->BindKey(EKeys::N, IE_Pressed, this, &ARaceSpectatorGameMode::NextPass);
-    InputComponent->BindKey(EKeys::F8, IE_Pressed, this, &ARaceSpectatorGameMode::ToggleSettings);
-    InputComponent->BindKey(EKeys::M, IE_Pressed, this, &ARaceSpectatorGameMode::ToggleRaceAudio);
-    InputComponent->BindKey(EKeys::J, IE_Pressed, this, &ARaceSpectatorGameMode::ToggleTeamRadio);
-    InputComponent->BindKey(EKeys::K, IE_Pressed, this, &ARaceSpectatorGameMode::ToggleCommentary);
-	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ARaceSpectatorGameMode::HandleEscape);
-	InputComponent->BindKey(EKeys::C, IE_Pressed, this, &ARaceSpectatorGameMode::KeyCamera);
-	InputComponent->BindKey(EKeys::V, IE_Pressed, this, &ARaceSpectatorGameMode::KeyInspect);
-	InputComponent->BindKey(EKeys::I, IE_Pressed, this, &ARaceSpectatorGameMode::KeyCockpit);
-    InputComponent->BindKey(EKeys::R, IE_Pressed, this, &ARaceSpectatorGameMode::ResetCockpitLook);
-    InputComponent->BindKey(EKeys::Tab, IE_Pressed, this, &ARaceSpectatorGameMode::ToggleRaceHud);
-    InputComponent->BindAxisKey(EKeys::MouseX, this, &ARaceSpectatorGameMode::CabinMouseX);
-    InputComponent->BindAxisKey(EKeys::MouseY, this, &ARaceSpectatorGameMode::CabinMouseY);
-    InputComponent->BindAxisKey(EKeys::MouseWheelAxis, this, &ARaceSpectatorGameMode::FreeMouseWheel);
-	InputComponent->BindKey(EKeys::A, IE_Pressed, this, &ARaceSpectatorGameMode::KeyAuto);
-	InputComponent->BindKey(EKeys::X, IE_Pressed, this, &ARaceSpectatorGameMode::KeyFreeCam);
-	InputComponent->BindKey(EKeys::P, IE_Pressed, this, &ARaceSpectatorGameMode::TogglePip);
-	InputComponent->BindKey(EKeys::F9, IE_Pressed, this, &ARaceSpectatorGameMode::CycleDisplayResolution);
-	InputComponent->BindKey(EKeys::F10, IE_Pressed, this, &ARaceSpectatorGameMode::ToggleDisplayFullscreen);
-	InputComponent->BindKey(EKeys::H, IE_Pressed, this, &ARaceSpectatorGameMode::ToggleHelp);
-	InputComponent->BindKey(EKeys::B, IE_Pressed, this, &ARaceSpectatorGameMode::ToggleBoard);
-	InputComponent->BindKey(EKeys::T, IE_Pressed, this, &ARaceSpectatorGameMode::ToggleTower);
-	InputComponent->BindKey(EKeys::Zero, IE_Pressed, this, &ARaceSpectatorGameMode::KeyD0);
-	InputComponent->BindKey(EKeys::One, IE_Pressed, this, &ARaceSpectatorGameMode::KeyD1);
-	InputComponent->BindKey(EKeys::Two, IE_Pressed, this, &ARaceSpectatorGameMode::KeyD2);
-	InputComponent->BindKey(EKeys::Three, IE_Pressed, this, &ARaceSpectatorGameMode::KeyD3);
-	InputComponent->BindKey(EKeys::Four, IE_Pressed, this, &ARaceSpectatorGameMode::KeyD4);
-	InputComponent->BindKey(EKeys::Five, IE_Pressed, this, &ARaceSpectatorGameMode::KeyD5);
-	InputComponent->BindKey(EKeys::Six, IE_Pressed, this, &ARaceSpectatorGameMode::KeyD6);
-	InputComponent->BindKey(EKeys::Seven, IE_Pressed, this, &ARaceSpectatorGameMode::KeyD7);
-	InputComponent->BindKey(EKeys::Eight, IE_Pressed, this, &ARaceSpectatorGameMode::KeyD8);
-	InputComponent->BindKey(EKeys::Nine, IE_Pressed, this, &ARaceSpectatorGameMode::KeyD9);
+	Press(EKeys::SpaceBar, [this]() { TogglePause(); });
+	Press(FInputChord(EKeys::Left, false, false, false, false), [this]() { SkipSeconds(-10.0); });
+	Press(FInputChord(EKeys::Left, true, false, false, false), [this]() { SkipSeconds(-60.0); });
+	Press(EKeys::Right, [this]() { SkipSeconds(10.0); });
+	Press(EKeys::Up, [this]() { StepSpeed(1); });
+	Press(EKeys::Down, [this]() { StepSpeed(-1); });
+	Press(EKeys::Home, [this]() { SeekSeconds(0.0); });
+	Press(EKeys::L, [this]() { GoLive(); });
+	Press(EKeys::N, [this]() { NextPass(); });
+    Press(EKeys::F8, [this]() { ToggleSettings(); });
+    Press(EKeys::M, [this]() { ToggleRaceAudio(); });
+    Press(EKeys::J, [this]() { ToggleTeamRadio(); });
+    Press(EKeys::K, [this]() { ToggleCommentary(); });
+	Press(EKeys::Escape, [this]() { HandleEscape(); });
+	Press(EKeys::C, [this]() { KeyCamera(); });
+	Press(EKeys::V, [this]() { KeyInspect(); });
+	Press(EKeys::I, [this]() { KeyCockpit(); });
+    Press(EKeys::R, [this]() { ResetCockpitLook(); });
+    Press(EKeys::Tab, [this]() { ToggleRaceHud(); });
+    Move(EKeys::MouseX, [this](float Value) { CabinMouseX(Value); });
+    Move(EKeys::MouseY, [this](float Value) { CabinMouseY(Value); });
+    Move(EKeys::MouseWheelAxis, [this](float Value) { FreeMouseWheel(Value); });
+	Press(EKeys::A, [this]() { KeyAuto(); });
+	Press(EKeys::X, [this]() { KeyFreeCam(); });
+	Press(EKeys::P, [this]() { TogglePip(); });
+	Press(EKeys::F9, [this]() { CycleDisplayResolution(); });
+	Press(EKeys::F10, [this]() { ToggleDisplayFullscreen(); });
+	Press(EKeys::H, [this]() { ToggleHelp(); });
+	Press(EKeys::B, [this]() { ToggleBoard(); });
+	Press(EKeys::T, [this]() { ToggleTower(); });
+	Press(EKeys::Zero, [this]() { KeyDigit(0); });
+	Press(EKeys::One, [this]() { KeyDigit(1); });
+	Press(EKeys::Two, [this]() { KeyDigit(2); });
+	Press(EKeys::Three, [this]() { KeyDigit(3); });
+	Press(EKeys::Four, [this]() { KeyDigit(4); });
+	Press(EKeys::Five, [this]() { KeyDigit(5); });
+	Press(EKeys::Six, [this]() { KeyDigit(6); });
+	Press(EKeys::Seven, [this]() { KeyDigit(7); });
+	Press(EKeys::Eight, [this]() { KeyDigit(8); });
+	Press(EKeys::Nine, [this]() { KeyDigit(9); });
 
 	PC->bShowMouseCursor = true;
 	FInputModeGameAndUI Mode;
