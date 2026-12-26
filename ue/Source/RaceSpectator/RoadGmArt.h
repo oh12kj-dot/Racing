@@ -183,6 +183,14 @@ struct FGmRoadCoach
         },Fabric);
         M.Loft({{R-3.,71.,25.,68.},{R+4.,74.,25.,73.},{R+9.,74.,26.,71.}},Black,.62,23);
 
+        // The flutes of the ZR1 bonnet are hollow and hang 6 cm below its skin. The dash stops 25 cm short of
+        // the bonnet's rear edge, so from the seats one looked down that gap at their roots. Close it.
+        if(Zr) M.Patch(7,33,[&](int J,int K){
+            const double T=J/6.,V=1.-K/16.,W=62.*FMath::Abs(V);
+            const double Under=FMath::GetMappedRangeValueClamped(FVector2D(15.,62.),FVector2D(83.4,78.0),W);
+            return FVector(FMath::Lerp(90.,122.,T),62.*V,FMath::Lerp(78.4,Under,Ease(T)));
+        },Black);
+
         // Contoured upper dash: sweep the passenger shelf backwards only
         // near the side register. Keep the cluster brow separate from both
         // the center stack and the windscreen gasket.
