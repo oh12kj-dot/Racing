@@ -37,6 +37,7 @@
 #include "RaceWheels.h"
 #include "PitComparison.h"
 #include "SeriesStore.h"
+#include "RaceRunConfig.h"
 #include "RaceSpectatorGameMode.generated.h"
 
 class ACineCameraActor;
@@ -147,7 +148,8 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
-private:
+	// The parts, lowest layer first. A part may use the ones above it in this list.
+	FRaceRunConfig Run{*this};
 
 	/** Prepares the race and starts its worker: the steps below, in this order. */
 	void StartRace(uint32 MenuLaps = 0);
@@ -263,7 +265,7 @@ private:
     FString SettingsReport() const;
     TSharedPtr<SRaceSettings> SettingsPanel;
     bool bSettingsPriorPaused=false, bSettingsPriorCapture=false, bSettingsPriorCursor=true;
-    FString SettingsTest, SettingsTestReport, SettingsTestCapture;
+	FString SettingsTestReport, SettingsTestCapture;
     double SettingsTestOpenedAt=0., SettingsTestFinishedAt=0.;
     int32 SettingsTestExit=0;
 	void ReportStartMenuTest();
@@ -273,12 +275,9 @@ private:
 	bool bStartMenuCaptureRequested = false;
 	bool bStartMenuTestInputSent = false;
 	uint32 PendingMenuLaps = 0;
-	uint32 StartMenuTestLaps = 0;
     bool bStartMenuTestMouse = false;
     bool bStartMenuTestRain = false;
     bool bStartMenuTestDamage = false;
-    bool bRaceContactDamage = false;
-    bool bRaceRain = false;
     FBrakeLockSmoke BrakeLockSmoke;
     TWeakObjectPtr<class ULineBatchComponent> RainStreaks;
     FRaceWetVisuals WetVisuals;
@@ -302,7 +301,6 @@ private:
 	FGT3Cockpit GT3Cockpit;
     FFormulaGrid FormulaGrid;
     FRoadCarGrid RoadGrid;
-    bool bFormulaRace = false, bRoadRace = false;
     bool bStartMenuTestFormula = false, bStartMenuTestRoad = false;
     FGT3RearView GT3RearView;
 	FRaceBattlePip BattlePip; // immersion idea 15: onboard / pit window during battles
@@ -418,12 +416,6 @@ private:
 	EScriptStep RunCaptureStep(const FString& Op, const FString& Arg);
 	bool WriteGaragePhotoProjection(const FString& Path);
 	void Quit();
-	
-	
-	
-	
-	
-	
 
 	// Cameras and director (M4).
 	/** Circuit, venue, pit crew, rigs, cameras and map, in this order. False: Fail() has been called. */
@@ -572,9 +564,6 @@ private:
 	int32 HdrPaperWhiteIndex() const;
 	void ToggleHdr();
 	void SetHdrPaperWhite(int32 Index);
-	
-	
-	
 
 	TUniquePtr<FSimRecording> Recording;
 	TUniquePtr<FSimWorker> Worker;
@@ -582,10 +571,6 @@ private:
 
 	ERacePhase Phase = ERacePhase::Preroll;
 	double PlaySeconds = 0.0;   // race time being shown, seconds since frame 0
-	double RunSeconds = 0.0;    // -SimAppSeconds (0 = no auto exit)
-	// Command-line values parsed once in BeginPlay (the command line is immutable
-	// for the process; re-parsing at every consumer was the old pattern).
-	bool bCmdVenueWalls = true; // off only with -SimAppNoVenueWalls (decided once in BeginPlay)
 	bool bCmdRaceReport = false;
 	bool bCmdSeconds = false;
 	double CmdSecondsValue = 0.0;
@@ -596,18 +581,11 @@ private:
 	bool bCmdDriveInput = false;
 	FString CmdDriveInput;
 	bool bCmdDriveLog = false;
-	bool bCmdRenderOffscreen = false;
-	double PrerollSeconds = 10.0;
-	// Race seed. Unless -SimAppSeed=N is given (reproducible runs, the scripted checks), BeginPlay
-	// picks a new random seed so every launch is a different race (user 2026-12-09).
-	uint64 Seed = 0;
-	uint32 TotalLaps = 0;
 	// Screen match: at 1x the director steps once per recording frame and keeps what was on air at each.
 	static constexpr int32 OnAirRingSize = 128;
 	FRaceAudioOnAir OnAirRing[OnAirRingSize];
 	int64 DirectorStepped = -1, NewestOnAir = -1;
 	void RecordOnAir(int64 Frame);
-	double CgHeightM = 0.42;    // read from the vehicle spec; body pose is the CG, the mesh origin is on the ground
 
 	TArray<TArray<TWeakObjectPtr<AActor>>> CarActors; // level actors, owned by the level
 	TArray<FTransform> CarTransforms; // last applied, per car
@@ -692,7 +670,6 @@ private:
 	TSharedRef<FHudModel> HudModel = MakeShared<FHudModel>();
 	TSharedRef<FHudActions> HudActions = MakeShared<FHudActions>();
 	TSharedPtr<SRaceHud> Hud;
-	bool bNoHud = false;
     bool bShowRaceInfo = true; // B: timing tower and right-hand commentary card only
     bool bShowRaceInfoDuringCleanView = false;
     bool bShowRaceHud = true;  // Tab: all race overlays, without changing the B preference
@@ -718,28 +695,18 @@ private:
 	TArray<FString> Script;
 	int32 ScriptPos = 0;
 	double ScriptWaitUntil = 0.0;
-	bool bScripted = false;
 	FKey PendingRelease;
 	bool bShiftHeld = false;
 
-	// Cameras and director (M4).
-	bool bUseDirector = true;
 	FTrackGeometry Track;
 	FVenueScene VenueScene;
 	FVenueFacilities VenueFacilities;
 	VenueMotion::FDriver VenueWind;
 	FVenueScreens VenueScreens;
-	FString VenueOverview;
-    bool bRoadPhotoIsolate = false;
 
-    // Garage: a paused grid with one car shown at a time and an orbit camera (360 degrees).
-    // Display only; the race session behind it is never advanced.
-    bool bGarage = false;
     TArray<int32> GarageSlots;       // one slot per entry (road: first slot of each model)
     int32 OnlyCar = INDEX_NONE; // the garage shows one car
     int32 GarageIndex = 0;
-    int32 GarageStartIndex = 0;      // -SimAppGarageCar=
-    FGaragePhotoCamera GaragePhotoCamera;
     double GarageYaw = 35., GaragePitch = 12., GarageDist = 820.;
     double GarageQaFocus = 62., GarageQaFocal = 35.;
     bool bGarageQaFocus = false, bGarageQaFocal = false;
@@ -767,11 +734,8 @@ private:
     void GarageZoom(float Notches);
     FText GarageTitle() const;
     FText GarageDetail() const;
-    
+
     void GarageAim(float DeltaSeconds);
-    // Enter: drive the shown car yourself (a fresh solo session in real time, see docs/test-drive.md).
-    bool bTestDrive = false;
-    int32 DriveSlot = 0;
     SimPlayerInput DriveInput{};
     bool bDriveAuto = true;
     FVector ChaseFlat = FVector::ForwardVector;
@@ -780,10 +744,7 @@ private:
     void BuildGarageSlots();
     void GarageReload(bool bDrive);
     void TickDrive(float DeltaSeconds);
-    
-    
-    
-    
+
     // I: orbit -> driver's seat -> passenger's seat (Road Sport only) -> orbit.
     int32 GarageView = 0;
     double GarageSeatYaw = 0., GarageSeatPitch = 0.;
@@ -867,4 +828,5 @@ private:
 	double ShortestCutShot = 1e9;
 	double LongestShot = 0.0;
 	TArray<uint8> PassSeen;        // bit 0 swap window played, 1 seen in it, 2 done window played, 3 seen in it
+
 };

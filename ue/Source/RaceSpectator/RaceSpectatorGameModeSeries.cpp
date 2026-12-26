@@ -15,14 +15,12 @@
 namespace
 {
     const TCHAR* const SeriesSection = TEXT("RaceSpectator.Series");
-
     FString SeriesFile()
     {
         FString Path;
         if (FSimAppOptions::Get().Series.Read(Path)) { return Path; }
         return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Series.txt"));
     }
-
     // False when there is no file or it cannot be read; Store is then empty.
     bool LoadSeries(RaceSeries::FStore& Store)
     {
@@ -30,7 +28,6 @@ namespace
         if (!FFileHelper::LoadFileToString(Text, *SeriesFile())) { Store.Reset(0); return false; }
         return Store.Decode(TCHAR_TO_ANSI(*Text));
     }
-
     void WriteSeries(const RaceSeries::FStore& Store)
     {
         const FString Path = SeriesFile(), Draft = Path + TEXT(".tmp");
@@ -83,9 +80,9 @@ uint64 ARaceSpectatorGameMode::BeginSeriesRace(bool bFromMenu)
 {
     Series.Reset();
     FString Forced;
-    if (bGarage || bTestDrive || TotalLaps == 0 || !(FSimAppOptions::Get().Series.Read(Forced) || (bFromMenu && SeriesChosen())))
+    if (Run.bGarage || Run.bTestDrive || Run.TotalLaps == 0 || !(FSimAppOptions::Get().Series.Read(Forced) || (bFromMenu && SeriesChosen())))
     {
-        return Seed;
+        return Run.Seed;
     }
     Series = MakeUnique<FSeriesRace>();
     RaceSeries::FStore& Store = Series->Before;
@@ -95,7 +92,7 @@ uint64 ARaceSpectatorGameMode::BeginSeriesRace(bool bFromMenu)
         IFileManager::Get().Move(*(SeriesFile() + TEXT(".bad")), *SeriesFile(), true, true);
         UE_LOG(LogRaceSpectator, Warning, TEXT("SIMAPP series file not readable, kept as .bad"));
     }
-    if (Store.Races == 0 || Store.Complete()) { Store.Reset(Seed); }
+    if (Store.Races == 0 || Store.Complete()) { Store.Reset(Run.Seed); }
     Series->After = Store;
     UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP series seed=%llu round=%d of %d leader=%d"), Store.Seed, Store.Races + 1, RaceSeries::Length, Store.Leader() + 1);
     return Store.Seed;
@@ -107,7 +104,7 @@ void ARaceSpectatorGameMode::ReadSeriesOrder(int64 Frame, RaceSeries::FRace& Out
     const FSimFrame& F = Recording->Get(Frame);
     const TArray<uint32> Flagged = FinishOrderAt(Frame);
     Out = RaceSeries::FRace();
-    Out.Laps = int32(TotalLaps);
+    Out.Laps = int32(Run.TotalLaps);
     int32 Place = 0, Running = 0;
     for (const uint32 Car : Flagged) { if (Car < uint32(RaceSeries::MaxCars)) { Out.Position[Car] = ++Place; } }
     for (int32 Pass = 0; Pass < 2; ++Pass)
@@ -149,7 +146,7 @@ void ARaceSpectatorGameMode::LeaveSeries()
     if (!Series || !Recording || Series->bSaved || LeaderFinishFrame < 0 || ShownFrame() < LeaderFinishFrame) { return; }
     const int64 Edge = Recording->NumPublished() - 1;
     ScanFlags();
-    if (Track.Stations.Num() >= 2 && bUseDirector) { ScanIncidents(); }
+    if (Track.Stations.Num() >= 2 && Run.bUseDirector) { ScanIncidents(); }
     ReadSeriesOrder(Edge, Series->Now, Series->bTopTen, Series->bAll);
     if (Series->bAll) { SaveSeries(Edge); }
 }

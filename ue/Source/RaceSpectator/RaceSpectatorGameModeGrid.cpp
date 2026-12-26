@@ -17,7 +17,6 @@ namespace
 {
     // The table below plus this makes the show's length (GridShowLength).
     constexpr double OpeningSeconds = 2.0;
-
     struct FGridPose { double S, T, H; };
     // Eye and target move evenly from the first pose to the second. PoleCar: metres ahead of, right of and above
     // the car on pole instead of track coordinates.
@@ -34,7 +33,6 @@ namespace
         // The start lights, still dark.
         {2.5, {4104.0,-1.5,1.7}, {4106.0,-1.5,1.7}, {4139.0,0.0,6.0}, {4139.0,0.0,6.0}, 40.f, false},
     };
-
     FVector Along(const FTrackGeometry& Track, const FTransform& Pole, const FGridShot& Shot, const FGridPose& A, const FGridPose& B, double Share)
     {
         const double S = FMath::Lerp(A.S, B.S, Share), T = FMath::Lerp(A.T, B.T, Share), H = FMath::Lerp(A.H, B.H, Share);
@@ -44,11 +42,11 @@ namespace
 
 bool ARaceSpectatorGameMode::WantsGridShow() const
 {
-    if (bGarage || bTestDrive || !bUseDirector || !Director || !AppCam || FSimAppOptions::Get().bNoGridShow
+    if (Run.bGarage || Run.bTestDrive || !Run.bUseDirector || !Director || !AppCam || FSimAppOptions::Get().bNoGridShow
         || FMath::Abs(Track.Length - 4139.087) > 1.0 || FMath::Abs(Track.StartFinishS) > 0.1) { return false; }
     if (FSimAppOptions::Get().bEnableGridShow) { return true; }
     // As the opening card: a race chosen on the start menu gets it, measurements and tests do not.
-    return BroadcastIntro.IsValid() && !StartMenuTestLaps && !FApp::IsUnattended()
+    return BroadcastIntro.IsValid() && !Run.StartMenuTestLaps && !FApp::IsUnattended()
         && !FSimAppOptions::Get().bRenderOffscreen && !FSimAppOptions::Get().bNullRhi;
 }
 
