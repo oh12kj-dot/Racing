@@ -287,6 +287,7 @@ float FCourseSmoke::Thin(int64 F,double Age,TConstArrayView<double> Until,float&
 void FCourseSmoke::Water(const FSimRecording& Rec,int64 Frame,const FVector& Eye,TArray<FPuff>& Out) const
 {
     constexpr int32 MaxCars=10,MaxSpray=512,MaxWake=256;
+    constexpr int32 WakeStep=9; // frames between mist sheets: large and overlapping, so their number is what costs
     constexpr double Reach=20000.;
     // Height of the column at speed (cm) and its strength: open wide tyres and the upwash of a Formula car
     // throw the most; treaded tyres under full arches the least.
@@ -313,7 +314,7 @@ void FCourseSmoke::Water(const FSimRecording& Rec,int64 Frame,const FVector& Eye
         for(int64 F=Frame;F>=2 && Frame-F<int64(2.4*SimFrameHz);--F)
         {
             const double Age=double(Frame-F)/SimFrameHz;
-            const bool bWake=F%6==0 && Age>.10;
+            const bool bWake=F%WakeStep==0 && Age>.10;
             if(Age>.62 && !bWake) continue;
             const FSimFrame& K=Rec.Get(F);
             if(!K.bWheelAudio || K.Status[C].run_state!=SIM_RUN_RUNNING) continue;
@@ -362,10 +363,11 @@ void FCourseSmoke::Water(const FSimRecording& Rec,int64 Frame,const FVector& Eye
             FVector At=Body-Along*(200.+120.*Unit(Key+1))+Vel*(.12*(1.-FMath::Exp(-Age/.6)))+Side*((Unit(Key+2)-.5)*170.)+Wind*Age;
             At.Z=Body.Z-20.+Tall*(.30+.45*(1.-FMath::Exp(-Age/.7)))*(.75+.5*Unit(Key+3));
             const double Far=FVector::Dist(At,Eye);
-            const float A=.20f*Strong*Fade*float(Lift*(OnRoad/4.)*FMath::SmoothStep(.10,.45,Age)*FMath::Pow(1.-L,1.2)
+            float A=.20f*Strong*Fade*float(Lift*(OnRoad/4.)*FMath::SmoothStep(.10,.45,Age)*FMath::Pow(1.-L,1.2)
                 *FMath::SmoothStep(R*.7,R*2.2+100.,Far));
-            if(A<.004f) continue;
-            Out.Add({At,R,Far,A,float(Unit(Key+5)),float(FMath::Min(1.,.35+L)),Wake,.55,Along*(Speed*100./SimFrameHz*6.*.55)});
+            A=1.f-FMath::Pow(1.f-A,WakeStep/6.f);
+            if(A<.010f) continue;
+            Out.Add({At,R,Far,A,float(Unit(Key+5)),float(FMath::Min(1.,.35+L)),Wake,.55,Along*(Speed*100./SimFrameHz*WakeStep*.5)});
             ++NumWake;
         }
     }
