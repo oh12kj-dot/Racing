@@ -14,10 +14,18 @@ every test binary (for example `-- --include-ignored`).
 --timeout SECONDS stops any one test binary (or the doc-tests) that runs longer and counts it as
 failed (exit 124), so a hung binary fails with its name instead of running into the CI job limit.
 
-Usage: python -I tools/test-fast.py [-j JOBS] [--timeout SECONDS] [-- test-binary args]
+--known-failures FILE (CI only, KJ 2026-12-26): the tests listed in FILE (tools/known-failing-tests.txt)
+still run and their output is printed, but their failure alone does not fail the run. Any other
+failure still does. A listed test that passes, or that no longer exists in a binary that ran,
+fails the run, so the list is kept in step with TODO.md "既知の失敗テスト". Without the option
+(the local `cargo test --release` and this script by default) every failure counts.
+
+Usage: python -I tools/test-fast.py [-j JOBS] [--timeout SECONDS] [--known-failures FILE]
+       [-- test-binary args]
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -77,6 +85,63 @@ def check_timed():
     return 0 if ok else 1
 
 
+def load_known_failures(path):
+    """{binary name: {test name}} from FILE: `binary test` per line, `#` starts a comment."""
+    known = {}
+    with open(path, encoding="utf-8") as f:
+        for n, raw in enumerate(f, 1):
+            line = raw.split("#", 1)[0].strip()
+            if not line:
+                continue
+            words = line.split()
+            if len(words) != 2:
+                raise ValueError("%s:%d: expected `binary test`, got %r" % (path, n, raw.strip()))
+            known.setdefault(words[0], set()).add(words[1])
+    return known
+
+
+TEST_LINE = re.compile(r"^test (\S+) \.\.\. (ok|FAILED|ignored)")
+
+
+def classify(code, out, listed):
+    """How a binary's run reads against its known failures (`listed`, a set of test names).
+
+    Returns (bad, notes): bad is True when the run must fail; notes are lines to print.
+    A failure is excused only when the binary exited 101 (libtest's test failure), every
+    FAILED test is listed, and the summary count matches the FAILED lines. A crash, timeout
+    or any unlisted failure stays bad. A listed test that passed or is missing is bad too.
+    """
+    state = {}
+    for line in out.splitlines():
+        m = TEST_LINE.match(line)
+        if m:
+            state[m.group(1)] = m.group(2)
+    failed = {t for t, st in state.items() if st == "FAILED"}
+    counted = 0
+    for line in out.splitlines():
+        if line.startswith("test result:"):
+            counted += int(line.replace(";", "").split()[5])
+    notes = []
+    bad = False
+    for t in sorted(listed):
+        st = state.get(t)
+        if st == "FAILED":
+            notes.append("known failure (still failing, not counted): %s" % t)
+        elif st == "ok":
+            notes.append("known failure now PASSES: %s (remove it from the list and TODO.md)" % t)
+            bad = True
+        elif st == "ignored":
+            notes.append("known failure was ignored, not run: %s" % t)
+        else:
+            notes.append("known failure not found in this binary: %s (stale list entry)" % t)
+            bad = True
+    if code == 0:
+        return bad, notes
+    if code != 101 or not failed or failed - set(listed) or counted != len(failed):
+        return True, notes
+    return bad, notes
+
+
 def main():
     args = sys.argv[1:]
     if "--check-timed" in args:
@@ -96,6 +161,11 @@ def main():
     if "--timeout" in args:
         i = args.index("--timeout")
         timeout = float(args[i + 1])
+        args = args[:i] + args[i + 2:]
+    known = {}
+    if "--known-failures" in args:
+        i = args.index("--known-failures")
+        known = load_known_failures(args[i + 1])
         args = args[:i] + args[i + 2:]
     jobs = max(1, (os.cpu_count() or 2) // 2)
     if len(args) >= 2 and args[0] == "-j":
@@ -193,6 +263,7 @@ def main():
 
     passed = failed = ignored = 0
     bad = []
+    excused = []
     for name, (code, d, out) in sorted(results.items()):
         for line in out.splitlines():
             if line.startswith("test result:"):
@@ -200,9 +271,25 @@ def main():
                 passed += int(w[3])
                 failed += int(w[5])
                 ignored += int(w[7])
-        if code != 0:
-            bad.append(name)
+        listed = known.get(name.split(":", 1)[-1], set())
+        if listed:
+            is_bad, notes = classify(code, out, listed)
+        else:
+            is_bad, notes = code != 0, []
+        if code != 0 or notes:
             sys.stdout.write("==== %s (exit %d)\n%s\n" % (name, code, out[-6000:]))
+        for note in notes:
+            print("  " + note)
+        if is_bad:
+            bad.append(name)
+        elif code != 0:
+            excused.append(name)
+    ran = {n.split(":", 1)[-1] for n in results}
+    for name in sorted(set(known) - ran):
+        if not (skip_timed or only_timed):
+            print("known-failures list names a binary that did not run: %s (stale list entry)"
+                  % name)
+            bad.append(name)
     past.update({n: r[1] for n, r in results.items() if n != "doc-tests"})
     os.makedirs(os.path.dirname(TIMES), exist_ok=True)
     with open(TIMES, "w", encoding="utf-8") as f:
@@ -213,10 +300,13 @@ def main():
         print("timed binaries alone, after the races")
     print("binaries %d + doc-tests; passed %d failed %d ignored %d; build %.0f s, run %.0f s "
           "(-j %d)" % (len(tests), passed, failed, ignored, t_build, t_run, jobs))
+    if excused:
+        print("KNOWN FAILURES (listed in the --known-failures file, not counted): "
+              + " ".join(excused))
     if bad:
         print("FAILED: " + " ".join(bad))
         return 1
-    print("ALL PASSED")
+    print("ALL PASSED" + (" except the known failures above" if excused else ""))
     return 0
 
 
