@@ -37,9 +37,11 @@ for(int L=0;L<2;++L)
 {
     float S=L==0?5.:9.;
     float2 Base=floor(P*S);
-    for(int I=0;I<9;++I)
+    // A drop (radius up to .19 of a cell, its centre .28 to .72) stays in its own cell and only ever runs down
+    // into the next one, so this cell and the one above it hold everything that can reach this pixel.
+    for(int I=1;I>=0;--I)
     {
-        float2 Cell=Base+float2(I%3-1,I/3-1);
+        float2 Cell=Base-float2(0,I);
         float4 A=FN::H(Cell+float2(Rig*17.+L*131.,Rig*7.3));
         float Span=11.+9.*A.w,Beat=Clock/Span+A.z,Turn=floor(Beat),Age=Beat-Turn;
         float4 B=FN::H(Cell+float2(Turn*3.7+Rig*17.+L*57.,Turn*1.9+91.));
