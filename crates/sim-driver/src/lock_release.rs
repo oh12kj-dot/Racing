@@ -32,6 +32,26 @@ pub(crate) fn release_brake(perceived_slip: f64, perceived_speed: f64, brake: f6
     }
 }
 
+/// Racecraft v2 (contract 3.5 G): the car comes round from this sideslip [rad] (1.3 degrees);
+/// straight braking stays near 0.005.
+const REAR_TURN_RAD: f64 = 0.023;
+
+/// The rear rule: the front rule, but only while the car comes round (`sideslip`). A locked rear
+/// axle turns the car within a second; a car that still runs straight stops shortest with the
+/// whole brake.
+pub(crate) fn release_rear(
+    perceived_slip: f64,
+    sideslip: f64,
+    perceived_speed: f64,
+    brake: f64,
+) -> f64 {
+    if sideslip.abs() < REAR_TURN_RAD {
+        brake
+    } else {
+        release_brake(perceived_slip, perceived_speed, brake)
+    }
+}
+
 /// Delay line (ring buffer) + release rule. Deterministic, no RNG.
 pub(crate) struct LockRelease {
     /// `ring[head]` is the newest sample, `ring[(head + N - k) % N]` the one pushed `k`
@@ -51,12 +71,16 @@ impl LockRelease {
     /// Push this tick's true front slip, then apply the release using the slip pushed
     /// [`LOCK_FEEL_DELAY_TICKS`] ticks earlier. Returns the (possibly lowered) brake.
     pub(crate) fn apply(&mut self, true_front_slip: f64, perceived_speed: f64, brake: f64) -> f64 {
+        release_brake(self.feel(true_front_slip), perceived_speed, brake)
+    }
+
+    /// Push this tick's true slip and return the slip felt now.
+    pub(crate) fn feel(&mut self, true_slip: f64) -> f64 {
         let n = self.ring.len();
         self.head = (self.head + 1) % n;
-        self.ring[self.head] = true_front_slip;
+        self.ring[self.head] = true_slip;
         // The sample written `LOCK_FEEL_DELAY_TICKS` pushes ago (this tick is age 0).
-        let delayed = self.ring[(self.head + n - LOCK_FEEL_DELAY_TICKS) % n];
-        release_brake(delayed, perceived_speed, brake)
+        self.ring[(self.head + n - LOCK_FEEL_DELAY_TICKS) % n]
     }
 }
 
@@ -130,6 +154,17 @@ mod tests {
                 assert!((out - 0.63).abs() < 1e-12, "tick {k}: {out}");
             }
         }
+    }
+
+    #[test]
+    fn the_rear_rule_releases_only_while_the_car_comes_round() {
+        for turn in [0.024, -0.3] {
+            assert_eq!(release_rear(0.15, turn, V, 0.8), 0.8);
+            assert!((release_rear(0.20, turn, V, 0.8) - 0.56).abs() < 1e-12);
+            assert_eq!(release_rear(1.0, turn, LOCK_RELEASE_MIN_SPEED, 0.8), 0.8);
+            assert_eq!(release_rear(1.0, turn, V, 0.0), 0.0);
+        }
+        assert_eq!(release_rear(1.0, 0.022, V, 0.8), 0.8);
     }
 
     #[test]

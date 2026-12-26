@@ -502,6 +502,7 @@ pub struct Driver {
     /// Front-lock release (tactile delay line + rule). Applied to the finished
     /// Controller brake only; draws no random numbers.
     lock_release: LockRelease,
+    rear_lock: LockRelease,
     /// REJOIN-1 off-track rejoin (Phase 5 Amendment 4 §4).
     rejoin: Rejoin,
     /// The pit stop machine (Phase 6B). Inert without an instruction.
@@ -662,6 +663,7 @@ impl Driver {
             planner,
             controller,
             lock_release: LockRelease::new(),
+            rear_lock: LockRelease::new(),
             rejoin: Rejoin::default(),
             pit: PitMachine::new(params),
             retire_stop: None,
@@ -2836,6 +2838,23 @@ impl Driver {
         input.brake = self
             .lock_release
             .apply(front_slip, stabilise.speed, input.brake);
+        // Racecraft v2 (contract 3.5 G): among other cars the rear lock is felt as well. Braking
+        // slip only: wheelspin is the throttle's.
+        let rear_slip = [WheelIndex::RearLeft, WheelIndex::RearRight]
+            .into_iter()
+            .map(|w| -obs.state.wheels[w as usize].slip_ratio)
+            .fold(0.0, f64::max);
+        let felt = self.rear_lock.feel(rear_slip);
+        if self.racecraft.on(crate::racecraft::part::BRAKES)
+            && view.relative_cars(obs.track).next().is_some()
+        {
+            input.brake = crate::lock_release::release_rear(
+                felt,
+                stabilise.sideslip,
+                stabilise.speed,
+                input.brake,
+            );
+        }
         pedal_source.record(P::FrontLockRelease, before, &input);
         if let Some(c) = rejoin_cmd {
             let before = (input.throttle, input.brake);

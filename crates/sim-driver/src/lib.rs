@@ -42,9 +42,6 @@ mod launch_line;
 mod launch_sweep;
 mod lock_release;
 mod look;
-#[doc(hidden)]
-pub mod racecraft;
-pub mod share;
 mod model;
 mod ownership;
 mod pace_decision;
@@ -53,9 +50,12 @@ mod pit;
 mod planner;
 mod predictive;
 mod r5b;
+#[doc(hidden)]
+pub mod racecraft;
 mod rejoin;
 mod risk;
 mod room;
+pub mod share;
 mod snapshot;
 mod traffic_gate;
 mod traffic_view;
