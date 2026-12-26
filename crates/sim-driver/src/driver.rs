@@ -170,6 +170,8 @@ pub struct DriverObservation<'a> {
     pub ego_half_length: f64,
     /// 自車半幅 [m]（TASK-4-7b）。
     pub ego_half_width: f64,
+    /// The body centre ahead of the centre of gravity along ego's own axis [m] (own dimensions).
+    pub ego_center_x: f64,
     /// 直前の物理 tick で自車へ実際に渡されたウェイク。TASK-4-6b では
     /// 縦方向の制動能力だけがこれを読む。
     pub own_aero_wake: AeroWake,
@@ -1039,6 +1041,7 @@ impl Driver {
                             trajectory: obs.trajectory,
                             half_length: obs.ego_half_length,
                             half_width: obs.ego_half_width,
+                            center_x: obs.ego_center_x,
                             rear_slip: obs.state.wheels[WheelIndex::RearLeft as usize]
                                 .slip_ratio
                                 .abs()

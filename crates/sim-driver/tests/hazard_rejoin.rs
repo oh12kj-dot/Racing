@@ -70,6 +70,7 @@ fn rejoin_ends_the_pass_by_eye_and_the_tracker_writes_nothing() {
             half_width: hw,
         }];
         let obs = DriverObservation {
+            ego_center_x: 0.0,
             sim_tick: tick as u64,
             blue_flag: None,
             track: &track,

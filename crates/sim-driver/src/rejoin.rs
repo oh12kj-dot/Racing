@@ -351,6 +351,8 @@ pub(crate) struct RejoinInput<'a> {
     pub trajectory: &'a Trajectory,
     pub half_length: f64,
     pub half_width: f64,
+    /// The body centre ahead of the centre of gravity along the car's own axis [m].
+    pub center_x: f64,
     /// Largest driven (rear) wheel slip ratio, felt like the front lock of `lock_release`.
     pub rear_slip: f64,
 }
@@ -460,9 +462,13 @@ impl Rejoin {
         let psi = wrap_angle(p.heading_error + i.trajectory.heading_offset_at(s));
         let (right, left) = i.corridor.limit_bounds(s);
         let (_, ext) = projected_half_extents(i.half_length, i.half_width, psi);
+        // The centre of the body. The position is the centre of gravity, and on several cars
+        // the nose reaches further from it than the tail does (stage 1b of the driving rework).
+        let body_s = i.track.wrap_s(s + i.center_x * psi.dcos());
+        let body_t = p.t + i.center_x * psi.dsin();
         // How far the innermost body point is beyond the limit: positive only when the whole
         // body is outside (a driver running wide is not "off the track").
-        let d_in = (right - (p.t + ext)).max((p.t - ext) - left);
+        let d_in = (right - (body_t + ext)).max((body_t - ext) - left);
         if !self.active {
             let spun = p.heading_error.abs() > REJOIN_ENTRY_HEADING_RAD
                 && p.speed < REJOIN_ENTRY_SPEED_MPS;
@@ -822,10 +828,15 @@ impl Rejoin {
         // recovery needs space off-track. The distinct, flagged divider case
         // below needs physical contact and an empty section before backing up.
         let side = (p.t - 0.5 * (left + right)).signum();
-        let clear = room_behind && !blocked && !gravel && outside && !overlap;
+        let body_outside = if i.center_x == 0.0 {
+            outside
+        } else {
+            !i.track.is_within_limits(TrackCoord::new(body_s, body_t))
+        };
+        let clear = room_behind && !blocked && !gravel && body_outside && !overlap;
         let f = i.track.frame_at(s);
         let (wr, wl) = (-f.width_right, f.width_left);
-        let margin = (wr - p.t - ext).max(p.t - ext - wl);
+        let margin = (wr - body_t - ext).max(body_t - ext - wl);
         // At most one more manoeuvre, never an oscillating retry. Require a
         // standstill, a new traffic check and measurable rotation toward the
         // tangent after the preceding forward leg, with at least 8 s between starts.
@@ -850,7 +861,7 @@ impl Rejoin {
                 i.track.surface_at(TrackCoord::new(s, p.t)),
                 SurfaceKind::Asphalt | SurfaceKind::Kerb
             );
-        let near_edge = (p.t - 0.5 * (wl + wr)).abs() >= 0.5 * (wl - wr) - 0.6;
+        let near_edge = (body_t - 0.5 * (wl + wr)).abs() >= 0.5 * (wl - wr) - 0.6;
         let settled = short.is_some_and(|q| q.speed.abs() < 0.12 && q.yaw_rate.abs() < 0.12);
         let pinned =
             first && self.divider_contact && supported && near_edge && outside_heading > 0.95;
@@ -882,7 +893,7 @@ impl Rejoin {
             && shoulder_clear
             && (-0.25..=1.0).contains(&margin)
             && outside_heading > 0.50
-            && i.track.surface_at(TrackCoord::new(p.s, p.t)) == SurfaceKind::Grass;
+            && i.track.surface_at(TrackCoord::new(body_s, body_t)) == SurfaceKind::Grass;
         if (first || second)
             && clear
             && (ordinary_room || shoulder)
@@ -1147,6 +1158,7 @@ mod tests {
             trajectory: &f.trajectory,
             half_length: 2.4,
             half_width: 0.95,
+            center_x: 0.0,
             rear_slip: 0.0,
         };
         let run = |short: Option<&PerceivedSelf>, cars: Vec<PerceivedCar>| {
@@ -1270,6 +1282,7 @@ mod tests {
                 trajectory: &fx.trajectory,
                 half_length: 2.4,
                 half_width: 0.95,
+                center_x: 0.0,
                 rear_slip: 0.0,
             },
             cars.iter().copied(),
@@ -1290,6 +1303,7 @@ mod tests {
             trajectory: &f.trajectory,
             half_length: 2.245,
             half_width: 1.022,
+            center_x: 0.0,
             rear_slip: 0.0,
         };
         let mut r = Rejoin::default();
@@ -1409,6 +1423,7 @@ mod tests {
             trajectory: &f.trajectory,
             half_length: 2.70,
             half_width: 0.95,
+            center_x: 0.0,
             rear_slip: 0.0,
         };
         let approaching = PerceivedCar {
@@ -1463,6 +1478,7 @@ mod tests {
                 trajectory: &f.trajectory,
                 half_length: 2.5,
                 half_width: 1.0,
+                center_x: 0.0,
                 rear_slip: 0.0,
             };
             r.update_attitude(&i, traffic.iter().copied(), fresh.then_some(p))
@@ -1513,6 +1529,52 @@ mod tests {
             reverse_ticks += u32::from(run(&mut clear, &stalled, true, &[]) == Drive::BackOut);
         }
         assert_eq!(reverse_ticks, 240);
+    }
+
+    /// The room behind a stopped car is judged from its body, not from the centre of gravity:
+    /// nose to the wall, the reverse starts at the same body position whatever the box offset;
+    /// tail to the wall, the way out is forwards.
+    #[test]
+    fn the_reverse_is_judged_from_the_body_for_every_box_offset() {
+        let f = fx();
+        let s = 3362.0;
+        let starts = |body_t: f64, yaw: f64, center_x: f64| {
+            // The perceived position is the centre of gravity of the same standing body.
+            let p = self_at(
+                &f,
+                s - center_x * yaw.cos(),
+                body_t - center_x * yaw.sin(),
+                0.0,
+                yaw - f.trajectory.heading_offset_at(s),
+            );
+            let i = RejoinInput {
+                tick: 0,
+                grip: None,
+                perceived: &p,
+                track: &f.track,
+                corridor: &f.corridor,
+                trajectory: &f.trajectory,
+                half_length: 2.5,
+                half_width: 1.0,
+                center_x,
+                rear_slip: 0.0,
+            };
+            let mut r = Rejoin::default();
+            (0..700).any(|_| {
+                r.update_attitude(&i, std::iter::empty(), Some(&p))
+                    .is_some_and(|c| c.drive == Drive::BackOut)
+            })
+        };
+        let edge = (0..300)
+            .map(|k| 8.0 + 0.01 * f64::from(k))
+            .find(|&t| starts(t, 1.67, 0.0))
+            .expect("a centred body starts to reverse somewhere");
+        // Formula, GT3 (nose and tail heavy) and road cars.
+        for center_x in [0.366, 0.36, 0.195, -0.109, 0.432, -0.363] {
+            assert!(starts(edge + 0.03, 1.67, center_x), "nose in, {center_x}");
+            assert!(!starts(edge - 0.03, 1.67, center_x), "no room, {center_x}");
+            assert!(!starts(edge + 1.0, -1.67, center_x), "tail in, {center_x}");
+        }
     }
 
     #[test]
@@ -1777,6 +1839,7 @@ mod tests {
                 trajectory: &fx.trajectory,
                 half_length: 2.4,
                 half_width: 0.95,
+                center_x: 0.0,
                 rear_slip: 0.0,
             },
             std::iter::empty(),
@@ -1936,6 +1999,7 @@ mod tests {
                         trajectory: &fx.trajectory,
                         half_length: 2.4,
                         half_width: 0.95,
+                        center_x: 0.0,
                         rear_slip,
                     },
                     std::iter::empty(),

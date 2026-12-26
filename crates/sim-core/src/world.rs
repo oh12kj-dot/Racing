@@ -2225,6 +2225,7 @@ impl World {
                                 avoidance_enabled,
                                 ego_half_length: body.length * 0.5,
                                 ego_half_width: body.width * 0.5,
+                                ego_center_x: body.center_x,
                                 own_aero_wake: if *aero_wake_enabled {
                                     last_aero_wakes
                                         .get(i)
