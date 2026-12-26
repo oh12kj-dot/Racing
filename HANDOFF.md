@@ -78,6 +78,7 @@
 
 ## Mustang GT 合成音の調整（2026-12-25、sound-real-20261225）
 
+- 2026-12-27 の KJ の試聴指摘を反映。Supra と R8 の排気・車内の低い成分を強め、Development と Shipping を再ビルド。アプリ録音の同条件で低域／上側の比は Supra 車内 +3.97 dB・車外 +4.92 dB、R8 車内 +5.96 dB・車外 +5.43 dB。試聴ページ `target/sound/final/listen/index.html` に全27車種の通過直前7秒を前後各1本追加。立ち上がりまで最大0.15秒、元の車外60秒版も開ける。実車との正式判定と KJ の再試聴は未実施。[確認結果](docs/sound/final-results.md)
 - 2026-12-26 に KJ が全車を連続で調整し、比較試聴を最後にまとめるよう指示した。作業ツリーは開始時 `abf21e23` でクリーン。ADD4 を含む `origin/master` の `0497603c` を作業ブランチに取り込み、比較の基準を統合コミット `efc17e63` に固定した。既存の Mustang 試聴承認を引き継ぐ。 [全車の参考候補](docs/sound/reference-roster.md)
 - 統合後の Development ベースラインはビルド成功。車内90秒は27種類で録音済み。保存先は `target/sound/baseline/roster27/`。初回に270秒でタイムアウトした Revuelto は同条件で制限時間を延ばし、`retry-fixed/` に録った。別作業も動いている時間のため性能判定には使わない。
 - [BMW M2](docs/sound/cars/road_m2.md)、[GR86](docs/sound/cars/road_gr86.md)、[Nissan Z](docs/sound/cars/road_z.md)、[Civic Type R](docs/sound/cars/road_fl5.md) の調整候補を Development で再録した。M2 は同じ3速で1.5次が −22.93 から −6.86 dB、重心が 1,471 から 1,082 Hz へ近づいた。GR86 は最初の外の通過で4次と6次が実車値に約1 dBまで近づいた。Z と Civic は低い成分と重心に差が残る。各車の `check.csv` に未達と確認範囲を記載。最終合否と全車の試聴セットは未確定。

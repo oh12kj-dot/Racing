@@ -75,8 +75,9 @@ namespace
     // Respect the real layouts (turbo inline sixes, twin-turbo V6, NA V8 and flat six),
     // without sampling/licensing real manufacturer recordings.
     constexpr FProfile RoadEngine[]={
+        // Supra B58: keep the even firing cadence and favor its lower exhaust orders.
         {6,{1.02f,.99f,.98f,1.04f,.97f,1.01f},{},
-          382.f,810.f,.63f,.91f,802.f,.14f,.55f,.054f,.08f,.073f},
+          220.f,615.f,.49f,.91f,715.f,.14f,.55f,.054f,.08f,.073f},
         // Nissan Z: retain the turbo paths and soften the in-cabin response
         // against the loaded third-gear recording.
         {6,{1.13f,.91f,1.03f,.88f,1.10f,.95f},{-.008f,.007f,-.004f,.006f,-.004f,.003f},
@@ -93,12 +94,11 @@ namespace
         // multiples in the reference acceleration band.
         {6,{1.15f,.89f,1.07f,.94f,1.02f,.93f},{-.011f,.006f,-.006f,.008f,-.005f,.008f},
           290.f,1490.f,.86f,1.00f,1380.f,.29f,.64f,.035f,.095f,.121f},
-        // R8 5.2 FSI: high-revving, naturally aspirated road V10. Ten
-        // cylinders over two revolutions, with alternating 54/90 degree
-        // ignition spacing rather than a GT3 straight-pipe preset.
+        // R8 5.2 FSI: retain the alternating 54/90 degree firing cadence
+        // and favor the lower exhaust orders over the intake and upper harmonics.
         {10,{1.10f,.93f,1.08f,.90f,1.12f,.96f,.94f,1.08f,.94f,.95f},
             {0.f,-.025f,0.f,-.025f,0.f,-.025f,0.f,-.025f,0.f,-.025f},
-            594.f,1720.f,1.19f,1.04f,1510.f,.36f,.57f,.036f,.086f,.114f},
+            365.f,1130.f,.88f,1.04f,1160.f,.30f,.57f,.036f,.086f,.114f},
         // GT-R VR38: temper the upper exhaust multiples measured
         // in the NISMO pass-bys.
         {6,{1.18f,.89f,1.07f,.85f,1.09f,.92f},{-.007f,.006f,-.005f,.007f,-.003f,.002f},
