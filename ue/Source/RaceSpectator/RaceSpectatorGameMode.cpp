@@ -94,7 +94,6 @@ using namespace RaceWheels;
 
 namespace
 {
-    constexpr TCHAR DisplayPresetSection[]=TEXT("RaceSpectator.Display");
 	constexpr uint32 RaceArm = SIM_ARM_ALL; // accepted race wiring (same as G0)
 	// The app's race (PLAN APP1, user decisions 2026-12-08/09): Pb2Config::app — pb2_current + following-gap fix
 	// (both), real 8 m grid, two-wide start lanes (S10b), incident flags; 5 laps.
@@ -150,7 +149,7 @@ void ARaceSpectatorGameMode::BeginPlay()
 /** What the viewer chose last time: display, sound, cockpit motion, battle window, control bar. */
 void ARaceSpectatorGameMode::ReadSavedSettings()
 {
-	ReadDisplayPreset();
+	Display.ReadDisplayPreset();
     RaceAudio.LoadSettings();
     if(GConfig) GConfig->GetFloat(TEXT("RaceSpectator.Cockpit"),TEXT("MotionStrength"),Cabin.CabinMotionStrength,GGameUserSettingsIni);
     {
@@ -168,7 +167,7 @@ void ARaceSpectatorGameMode::ReadSavedSettings()
         const auto* HdrSettings=GEngine ? GEngine->GetGameUserSettings() : nullptr;
         const float PaperWhite=HdrSettings ? HdrSettings->GetHDRPaperWhiteNits() : RaceHdrOutput::DefaultPaperWhiteNits;
         UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP hdr available=%d enabled=%d nits=%d paper_white=%.0f"),
-            IsHdrAvailable()?1:0,IsHdrEnabled()?1:0,HdrPeakNits(),PaperWhite);
+            Display.IsHdrAvailable()?1:0,Display.IsHdrEnabled()?1:0,Display.HdrPeakNits(),PaperWhite);
     }
 }
 
@@ -358,13 +357,13 @@ void ARaceSpectatorGameMode::ToggleSettings()
         const auto* GS=GEngine ? GEngine->GetGameUserSettings() : nullptr;
         switch(Id)
         {
-        case ERaceSetting::Resolution: return RaceDisplayPresets::Find(DisplayPreset,bDisplayUpscaled);
+        case ERaceSetting::Resolution: return RaceDisplayPresets::Find(Display.DisplayPreset,Display.bDisplayUpscaled);
         case ERaceSetting::Window:
         {
             const auto Mode=GS ? GS->GetFullscreenMode() : EWindowMode::Windowed;
             return Mode==EWindowMode::Windowed?0:Mode==EWindowMode::WindowedFullscreen?1:2;
         }
-        case ERaceSetting::HdrPaperWhite: return HdrPaperWhiteIndex();
+        case ERaceSetting::HdrPaperWhite: return Display.HdrPaperWhiteIndex();
         default: return int32(INDEX_NONE);
         }
     };
@@ -372,16 +371,16 @@ void ARaceSpectatorGameMode::ToggleSettings()
     {
         static const EWindowMode::Type Modes[]={EWindowMode::Windowed,EWindowMode::WindowedFullscreen,EWindowMode::Fullscreen};
         if(Id==ERaceSetting::Resolution && I>=0 && I<RaceDisplayPresets::Count)
-            SetDisplayResolution(RaceDisplayPresets::Table[I].Output,RaceDisplayPresets::Table[I].bUpscaled);
-        if(Id==ERaceSetting::Window && I>=0 && I<UE_ARRAY_COUNT(Modes)) SetDisplayWindowMode(Modes[I]);
-        if(Id==ERaceSetting::HdrPaperWhite) SetHdrPaperWhite(I);
+            Display.SetDisplayResolution(RaceDisplayPresets::Table[I].Output,RaceDisplayPresets::Table[I].bUpscaled);
+        if(Id==ERaceSetting::Window && I>=0 && I<UE_ARRAY_COUNT(Modes)) Display.SetDisplayWindowMode(Modes[I]);
+        if(Id==ERaceSetting::HdrPaperWhite) Display.SetHdrPaperWhite(I);
         FocusSettings(); // a changed window takes the focus away
     };
     Actions.Enabled=[this](ERaceSetting Id)
     {
         switch(Id)
         {
-        case ERaceSetting::Hdr: return IsHdrEnabled();
+        case ERaceSetting::Hdr: return Display.IsHdrEnabled();
         case ERaceSetting::MasterSound: return !RaceAudio.IsMuted();
         case ERaceSetting::TeamRadio: return RaceAudio.IsRadioEnabled();
         case ERaceSetting::Commentary: return RaceAudio.IsCommentaryEnabled();
@@ -397,7 +396,7 @@ void ARaceSpectatorGameMode::ToggleSettings()
     {
         switch(Id)
         {
-        case ERaceSetting::Hdr: ToggleHdr(); FocusSettings(); break;
+        case ERaceSetting::Hdr: Display.ToggleHdr(); FocusSettings(); break;
         case ERaceSetting::MasterSound: RaceAudio.ToggleMute(); break;
         case ERaceSetting::TeamRadio: RaceAudio.ToggleRadio(); break;
         case ERaceSetting::Commentary: RaceAudio.ToggleCommentary(); break;
@@ -417,13 +416,13 @@ void ARaceSpectatorGameMode::ToggleSettings()
     static_assert(int32(ERaceSetting::LiveVolume)-int32(ERaceSetting::RadioVolume)==int32(ERaceAudioBus::Live));
     Actions.Level=[this](ERaceSetting Id) { return Id==ERaceSetting::CabinMotion ? Cabin.CabinMotionStrength : RaceAudio.GetVolume(Bus(Id)); };
     Actions.SetLevel=[this](ERaceSetting Id,float V) { if(Id==ERaceSetting::CabinMotion) Cabin.SetCabinMotion(V); else RaceAudio.SetVolume(Bus(Id),V); };
-    Actions.HdrAvailable=[this]() { return IsHdrAvailable(); };
+    Actions.HdrAvailable=[this]() { return Display.IsHdrAvailable(); };
     Actions.DisplayStatus=[this]()
     {
         const auto* ViewportClient=GetWorld() ? GetWorld()->GetGameViewport() : nullptr;
         const FIntPoint ViewSize=ViewportClient && ViewportClient->Viewport ? ViewportClient->Viewport->GetSizeXY() : FIntPoint::ZeroValue;
         return FText::FromString(FString::Printf(TEXT("出力 %d × %d  /  3D 描画 %d × %d"),
-            ViewSize.X,ViewSize.Y,DisplayRenderSize.X,DisplayRenderSize.Y));
+            ViewSize.X,ViewSize.Y,Display.DisplayRenderSize.X,Display.DisplayRenderSize.Y));
     };
     Actions.Flush=[this](){RaceAudio.SaveSettings();};
     Actions.Close=[this](){CloseSettings();};
@@ -458,12 +457,12 @@ FString ARaceSpectatorGameMode::SettingsReport() const
 {
     const auto* GS=GEngine ? GEngine->GetGameUserSettings() : nullptr;
     return FString::Printf(TEXT("open=%d\npause=%d\ncapture=%d\nresolution=%dx%d\nupscaled=%d\nwindow=%d\nmaster=%d\nradio=%d\ncommentary=%d\nsubtitles_en=%d\nsubtitles_ja=%d\nvolumes=%.2f,%.2f,%.2f,%.2f\nhdr_available=%d\nhdr=%d\nhdr_nits=%d\nhdr_paper_white=%.0f\n"),
-        Screen.SettingsPanel.IsValid(),Playback.bPaused,Cabin.bCockpitMouseCaptured,DisplayPreset.X,DisplayPreset.Y,bDisplayUpscaled,
+        Screen.SettingsPanel.IsValid(),Playback.bPaused,Cabin.bCockpitMouseCaptured,Display.DisplayPreset.X,Display.DisplayPreset.Y,Display.bDisplayUpscaled,
         GS?int32(GS->GetFullscreenMode()):-1,!RaceAudio.IsMuted(),RaceAudio.IsRadioEnabled(),RaceAudio.IsCommentaryEnabled(),
         RaceAudio.SubtitleEnabled(ERaceSubtitle::English),RaceAudio.SubtitleEnabled(ERaceSubtitle::Japanese),
         RaceAudio.GetVolume(ERaceAudioBus::Radio),RaceAudio.GetVolume(ERaceAudioBus::Commentary),
         RaceAudio.GetVolume(ERaceAudioBus::Cabin),RaceAudio.GetVolume(ERaceAudioBus::Live),
-        IsHdrAvailable()?1:0,IsHdrEnabled()?1:0,HdrPeakNits(),GS?GS->GetHDRPaperWhiteNits():0.f);
+        Display.IsHdrAvailable()?1:0,Display.IsHdrEnabled()?1:0,Display.HdrPeakNits(),GS?GS->GetHDRPaperWhiteNits():0.f);
 }
 
 void ARaceSpectatorGameMode::TickSettingsTest(double MenuAge)
@@ -484,7 +483,7 @@ void ARaceSpectatorGameMode::TickSettingsTest(double MenuAge)
     const bool bWritten=!bWrite || Screen.SettingsPanel->RunWriteCheck();
     const auto* GS=GEngine ? GEngine->GetGameUserSettings() : nullptr;
     bool bPass=bWritten && GS && GS->GetFullscreenMode()==EWindowMode::Windowed &&
-        RaceDisplayPresets::Find(DisplayPreset,bDisplayUpscaled)==RaceDisplayPresets::Wqhd &&
+        RaceDisplayPresets::Find(Display.DisplayPreset,Display.bDisplayUpscaled)==RaceDisplayPresets::Wqhd &&
         RaceAudio.IsMuted() && !RaceAudio.IsRadioEnabled() && !RaceAudio.IsCommentaryEnabled() &&
         RaceAudio.SubtitleEnabled(ERaceSubtitle::English) && RaceAudio.SubtitleEnabled(ERaceSubtitle::Japanese);
     for(int32 I=0;I<4;++I)
@@ -583,10 +582,10 @@ FRaceStartActions ARaceSpectatorGameMode::StartMenuActions()
     Actions.NewSeries = [this]() { if (!PendingMenuLaps) RestartSeries(); };
     Actions.SeriesProgress = [this](FString& Text) { return SeriesProgress(Text); };
     Actions.bSeries = SeriesChosen();
-	Actions.CycleResolution = [this]() { CycleDisplayResolution(); bRefocusStartMenu = true; };
-	Actions.CycleWindowMode = [this]() { ToggleDisplayFullscreen(); bRefocusStartMenu = true; };
-	Actions.SelectResolution = [this](FIntPoint Size, bool bUpscale) { SetDisplayResolution(Size, bUpscale); bRefocusStartMenu = true; };
-	Actions.SelectWindowMode = [this](EWindowMode::Type Mode) { SetDisplayWindowMode(Mode); bRefocusStartMenu = true; };
+	Actions.CycleResolution = [this]() { Display.CycleDisplayResolution(); bRefocusStartMenu = true; };
+	Actions.CycleWindowMode = [this]() { Display.ToggleDisplayFullscreen(); bRefocusStartMenu = true; };
+	Actions.SelectResolution = [this](FIntPoint Size, bool bUpscale) { Display.SetDisplayResolution(Size, bUpscale); bRefocusStartMenu = true; };
+	Actions.SelectWindowMode = [this](EWindowMode::Type Mode) { Display.SetDisplayWindowMode(Mode); bRefocusStartMenu = true; };
 	Actions.DisplayStatus = [this]()
 	{
 		const auto* Settings = GEngine ? GEngine->GetGameUserSettings() : nullptr;
@@ -594,7 +593,7 @@ FRaceStartActions ARaceSpectatorGameMode::StartMenuActions()
 		const TCHAR* ModeText = Mode == EWindowMode::Fullscreen ? TEXT("Fullscreen") :
 			Mode == EWindowMode::WindowedFullscreen ? TEXT("Borderless") : TEXT("Windowed");
 		return FText::FromString(FString::Printf(TEXT("DISPLAY   /   %d x %d%s   /   %s"),
-			DisplayPreset.X, DisplayPreset.Y, bDisplayUpscaled ? TEXT(" upscaled") : TEXT(""), ModeText));
+			Display.DisplayPreset.X, Display.DisplayPreset.Y, Display.bDisplayUpscaled ? TEXT(" upscaled") : TEXT(""), ModeText));
 	};
 	return Actions;
 }
@@ -900,7 +899,7 @@ bool ARaceSpectatorGameMode::ReadReportOptions()
 {
     FString DisplayProbeReport;
     if(Run.bScripted && FSimAppOptions::Get().ResolutionReport.Read(DisplayProbeReport))
-        DisplayProbe=FSceneViewExtensions::NewExtension<FRaceDisplayProbe>();
+        Display.DisplayProbe=FSceneViewExtensions::NewExtension<FRaceDisplayProbe>();
 	FSimAppOptions::Get().TimingReport.Read(Reports.TimingReportPath);
 	FSimAppOptions::Get().LiveCameraReport.Read(Reports.LiveCameraReportPath);
 	if (FSimAppOptions::Get().bLiveCameraTest)
@@ -1184,7 +1183,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	TickGarageLoading();
 	if (TickGarageReload() || TickReturnToStart()) return;
-	RefreshDisplayRenderScale();
+	Display.RefreshDisplayRenderScale();
 	if (bWaitingForRaceChoice)
 	{
 		uint32 Laps = 0;
@@ -1599,8 +1598,8 @@ void ARaceSpectatorGameMode::CreateHud()
 	HudActions->ToggleTower = [this]() { ToggleTower(); };
     HudActions->ToggleSettings = [this]() { ToggleSettings(); };
     HudActions->OpenStartMenu = [this]() { OpenStartMenuPrompt(); };
-	HudActions->DisplayResolution = [this](FIntPoint Size, bool bUpscaled) { SetDisplayResolution(Size,bUpscaled); };
-	HudActions->DisplayWindowMode = [this](EWindowMode::Type Mode) { SetDisplayWindowMode(Mode); };
+	HudActions->DisplayResolution = [this](FIntPoint Size, bool bUpscaled) { Display.SetDisplayResolution(Size,bUpscaled); };
+	HudActions->DisplayWindowMode = [this](EWindowMode::Type Mode) { Display.SetDisplayWindowMode(Mode); };
 	SAssignNew(Screen.Hud, SRaceHud, Screen.HudModel, HudActions).Visibility(EVisibility::Visible);
 	GEngine->GameViewport->AddViewportWidgetContent(Screen.Hud.ToSharedRef(), 10);
 	StartControlsBar();
@@ -1699,8 +1698,8 @@ void ARaceSpectatorGameMode::BindKeys()
 	Press(EKeys::A, [this]() { KeyAuto(); });
 	Press(EKeys::X, [this]() { KeyFreeCam(); });
 	Press(EKeys::P, [this]() { Pip.TogglePip(); });
-	Press(EKeys::F9, [this]() { CycleDisplayResolution(); });
-	Press(EKeys::F10, [this]() { ToggleDisplayFullscreen(); });
+	Press(EKeys::F9, [this]() { Display.CycleDisplayResolution(); });
+	Press(EKeys::F10, [this]() { Display.ToggleDisplayFullscreen(); });
 	Press(EKeys::H, [this]() { ToggleHelp(); });
 	Press(EKeys::B, [this]() { ToggleBoard(); });
 	Press(EKeys::T, [this]() { ToggleTower(); });
@@ -1955,9 +1954,9 @@ void ARaceSpectatorGameMode::FillControls(FHudModel& M) const
         if(const auto* Settings=GEngine ? GEngine->GetGameUserSettings() : nullptr)
         {
             M.DisplayMode=Settings->GetFullscreenMode();
-            M.DisplayPreset=DisplayPreset;
-            M.DisplayRenderSize=DisplayRenderSize;
-            M.bUpscaled4K=bDisplayUpscaled;
+            M.DisplayPreset=Display.DisplayPreset;
+            M.DisplayRenderSize=Display.DisplayRenderSize;
+            M.bUpscaled4K=Display.bDisplayUpscaled;
         }
 	const double Edge = Playback.LiveEdgeSeconds();
 	M.Speed = Playback.Speed;
@@ -2445,13 +2444,13 @@ ARaceSpectatorGameMode::EScriptStep ARaceSpectatorGameMode::RunDisplayStep(const
 	if (Op==TEXT("resolution"))
 	{
         for(const auto& P : RaceDisplayPresets::Table)
-            if(Arg==P.Command) { SetDisplayResolution(P.Output,P.bUpscaled); break; }
+            if(Arg==P.Command) { Display.SetDisplayResolution(P.Output,P.bUpscaled); break; }
 	}
 	else if (Op==TEXT("displaymode"))
 	{
-        if(Arg==TEXT("window")) SetDisplayWindowMode(EWindowMode::Windowed);
-        else if(Arg==TEXT("borderless")) SetDisplayWindowMode(EWindowMode::WindowedFullscreen);
-        else if(Arg==TEXT("full")) SetDisplayWindowMode(EWindowMode::Fullscreen);
+        if(Arg==TEXT("window")) Display.SetDisplayWindowMode(EWindowMode::Windowed);
+        else if(Arg==TEXT("borderless")) Display.SetDisplayWindowMode(EWindowMode::WindowedFullscreen);
+        else if(Arg==TEXT("full")) Display.SetDisplayWindowMode(EWindowMode::Fullscreen);
 	}
 	else return EScriptStep::Unknown;
 	return EScriptStep::Done;
@@ -2495,9 +2494,9 @@ ARaceSpectatorGameMode::EScriptStep ARaceSpectatorGameMode::RunStateReportStep(c
         if(FSimAppOptions::Get().ResolutionReport.Read(Out))
             FFileHelper::SaveStringToFile(FString::Printf(TEXT("%s viewport=%dx%d chosen=%dx%d mode=%d scale=%.2f preset=%dx%d render=%dx%d upscale=%d view=%dx%d primary=%.4f secondary=%.4f desktop=%dx%d\n"),
                 *Arg,V.X,V.Y,P.X,P.Y,S ? int32(S->GetFullscreenMode()) : -1,IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"))->GetFloat(),
-                DisplayPreset.X,DisplayPreset.Y,DisplayRenderSize.X,DisplayRenderSize.Y,bDisplayUpscaled?1:0,
-                DisplayProbe?DisplayProbe->ViewSize.X:0,DisplayProbe?DisplayProbe->ViewSize.Y:0,
-                DisplayProbe?DisplayProbe->PrimaryFraction:0.f,DisplayProbe?DisplayProbe->SecondaryFraction:0.f,
+                Display.DisplayPreset.X,Display.DisplayPreset.Y,Display.DisplayRenderSize.X,Display.DisplayRenderSize.Y,Display.bDisplayUpscaled?1:0,
+                Display.DisplayProbe?Display.DisplayProbe->ViewSize.X:0,Display.DisplayProbe?Display.DisplayProbe->ViewSize.Y:0,
+                Display.DisplayProbe?Display.DisplayProbe->PrimaryFraction:0.f,Display.DisplayProbe?Display.DisplayProbe->SecondaryFraction:0.f,
                 S?GetDisplayExtents(*S).Desktop.X:0,S?GetDisplayExtents(*S).Desktop.Y:0),
                 *Out,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);
 	}
@@ -3267,166 +3266,6 @@ void ARaceSpectatorGameMode::KeyCamera()
 		: K == ECamKind::Onboard ? ECamKind::Heli : ECamKind::Trackside;
 	Desk.Director->SetManual(INDEX_NONE, Next, Playback.PlaySeconds);
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op camera kind=%s car=%d"), CamKindName(Next), Desk.Director->Shot().Car);
-}
-
-void ARaceSpectatorGameMode::ReadDisplayPreset()
-{
-    const auto* Settings=GEngine ? GEngine->GetGameUserSettings() : nullptr;
-    if(!Settings) return;
-    DisplayPreset=Settings->GetScreenResolution();
-    if(DisplayPreset.X<640 || DisplayPreset.Y<360) DisplayPreset=RaceDisplayPresets::Table[RaceDisplayPresets::Default].Output;
-    bDisplayUpscaled=DisplayPreset.X>=3840 && Settings->ScalabilityQuality.ResolutionQuality<85.f;
-    if(GConfig)
-    {
-        int32 X=0,Y=0;
-        if(GConfig->GetInt(DisplayPresetSection,TEXT("PresetX"),X,GGameUserSettingsIni)
-            && GConfig->GetInt(DisplayPresetSection,TEXT("PresetY"),Y,GGameUserSettingsIni)
-            && X>=640 && Y>=360 && X<=7680 && Y<=4320)
-        {
-            DisplayPreset={X,Y};
-            GConfig->GetBool(DisplayPresetSection,TEXT("Upscale4K"),bDisplayUpscaled,GGameUserSettingsIni);
-            bDisplayUpscaled=DisplayPreset.X==3840 && DisplayPreset.Y==2160 && bDisplayUpscaled;
-        }
-    }
-}
-
-void ARaceSpectatorGameMode::RefreshDisplayRenderScale()
-{
-    if(!GEngine || !GEngine->GameViewport || !GEngine->GameViewport->Viewport || DisplayPreset.Y<=0) return;
-    const FIntPoint Viewport=GEngine->GameViewport->Viewport->GetSizeXY();
-    if(Viewport==LastDisplayViewport || Viewport.X<=0 || Viewport.Y<=0) return;
-    LastDisplayViewport=Viewport;
-    const FIntPoint Desired=RaceDisplayPresets::RenderFor(DisplayPreset,bDisplayUpscaled);
-    // Presets describe the 3D raster, independent of monitor output. Use height
-    // to retain the camera aspect ratio on ultrawide displays, with a safety cap
-    // on the largest internal dimension and UE's supported 4x primary fraction.
-    const float Fraction=FMath::Clamp(FMath::Min(float(Desired.Y)/Viewport.Y,
-        7680.f/FMath::Max(Viewport.X,Viewport.Y)),.25f,4.f);
-    if(auto* P=IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage")))
-        P->Set(100.f*Fraction,ECVF_SetByGameOverride);
-    if(auto* P=IConsoleManager::Get().FindConsoleVariable(TEXT("r.SecondaryScreenPercentage.GameViewport")))
-        P->Set(100.f,ECVF_SetByGameOverride);
-    DisplayRenderSize={FMath::RoundToInt(Viewport.X*Fraction),FMath::RoundToInt(Viewport.Y*Fraction)};
-}
-
-void ARaceSpectatorGameMode::ApplyDisplaySettings(EWindowMode::Type Mode)
-{
-    auto* Settings=GEngine ? GEngine->GetGameUserSettings() : nullptr;
-    if(!Settings || IsRunningDedicatedServer() || FSimAppOptions::Get().bNullRhi) return;
-    if(DisplayPreset.X<=0 || DisplayPreset.Y<=0) ReadDisplayPreset();
-    const FIntPoint Size=SelectOutputMode(DisplayPreset,Mode,GetDisplayExtents(*Settings));
-    Settings->SetFullscreenMode(Mode);
-    Settings->SetScreenResolution(Size);
-    if(FSimAppOptions::Get().bRenderOffscreen && (Run.bScripted || !Run.SettingsTest.IsEmpty()) && GEngine->GameViewport && GEngine->GameViewport->GetGameViewport())
-        GEngine->GameViewport->GetGameViewport()->SetViewportSize(Size.X,Size.Y);
-    else
-        Settings->ApplyResolutionSettings(false);
-
-    Settings->SetDynamicResolutionEnabled(false);
-    // Preserve the old scalability value for migration by other builds. The
-    // actual renderer gets an independent fraction (including >100%) below.
-    Settings->SetResolutionScaleValueEx(bDisplayUpscaled?66.67f:100.f);
-    Settings->ApplyNonResolutionSettings();
-    Settings->ConfirmVideoMode();
-    Settings->SaveSettings();
-    if(GConfig)
-    {
-        GConfig->SetInt(DisplayPresetSection,TEXT("PresetX"),DisplayPreset.X,GGameUserSettingsIni);
-        GConfig->SetInt(DisplayPresetSection,TEXT("PresetY"),DisplayPreset.Y,GGameUserSettingsIni);
-        GConfig->SetBool(DisplayPresetSection,TEXT("Upscale4K"),bDisplayUpscaled,GGameUserSettingsIni);
-        GConfig->Flush(false,GGameUserSettingsIni);
-    }
-    LastDisplayViewport=FIntPoint::ZeroValue;
-    RefreshDisplayRenderScale();
-}
-
-void ARaceSpectatorGameMode::SetDisplayResolution(FIntPoint Size, bool bUpscale4K)
-{
-    const auto* Settings=GEngine ? GEngine->GetGameUserSettings() : nullptr;
-    if(!Settings || Size.X<=0 || Size.Y<=0) return;
-    DisplayPreset=Size;
-    bDisplayUpscaled=bUpscale4K && RaceDisplayPresets::Find(Size,true)!=INDEX_NONE;
-    ApplyDisplaySettings(Settings->GetFullscreenMode());
-}
-
-void ARaceSpectatorGameMode::SetDisplayWindowMode(EWindowMode::Type Mode)
-{
-    ApplyDisplaySettings(Mode);
-}
-
-void ARaceSpectatorGameMode::ToggleDisplayFullscreen()
-{
-    const auto* Settings=GEngine ? GEngine->GetGameUserSettings() : nullptr;
-    if(!Settings) return;
-    const EWindowMode::Type Mode=Settings->GetFullscreenMode();
-    SetDisplayWindowMode(Mode==EWindowMode::Windowed ? EWindowMode::WindowedFullscreen
-        : Mode==EWindowMode::WindowedFullscreen ? EWindowMode::Fullscreen : EWindowMode::Windowed);
-}
-
-void ARaceSpectatorGameMode::CycleDisplayResolution()
-{
-    const auto& P=RaceDisplayPresets::Table[RaceDisplayPresets::Next(DisplayPreset,bDisplayUpscaled)];
-    SetDisplayResolution(P.Output,P.bUpscaled);
-}
-
-bool ARaceSpectatorGameMode::IsHdrAvailable() const
-{
-    return IsHDRAllowed() && GRHISupportsHDROutput;
-}
-
-bool ARaceSpectatorGameMode::IsHdrEnabled() const
-{
-    const auto* Settings=GEngine ? GEngine->GetGameUserSettings() : nullptr;
-    return Settings && Settings->IsHDREnabled();
-}
-
-int32 ARaceSpectatorGameMode::HdrPeakNits() const
-{
-    const auto* Settings=GEngine ? GEngine->GetGameUserSettings() : nullptr;
-    return Settings ? Settings->GetMaximumHDRDisplayNits() : 0;
-}
-
-int32 ARaceSpectatorGameMode::HdrPaperWhiteIndex() const
-{
-    const auto* Settings=GEngine ? GEngine->GetGameUserSettings() : nullptr;
-    const float Nits=Settings ? Settings->GetHDRPaperWhiteNits() : RaceHdrOutput::DefaultPaperWhiteNits;
-    return RaceHdrOutput::PaperWhiteIndex(Nits);
-}
-
-void ARaceSpectatorGameMode::ToggleHdr()
-{
-    auto* Settings=GEngine ? GEngine->GetGameUserSettings() : nullptr;
-    if(!Settings) return;
-    const bool bTarget=!Settings->IsHDREnabled();
-    if(bTarget && !IsHdrAvailable())
-    {
-        UE_LOG(LogRaceSpectator,Warning,TEXT("SIMAPP hdr enable rejected: display does not report HDR support (or r.AllowHDR=0)"));
-        return;
-    }
-    const float OsMax=HdrOsMaxLuminance();
-    const int32 TargetNits=bTarget ? RaceHdrOutput::SelectNits(OsMax) : FMath::Max(1000,Settings->GetMaximumHDRDisplayNits());
-    Settings->EnableHDRDisplayOutput(bTarget,TargetNits);
-    Settings->SetHDRUILuminanceSeparate(false);
-    // Push the HDR state into the renderer (HDR cvars, ACES tonemap parameters, paper white).
-    // The viewport notices the bHDRStale mismatch on the next paint and recreates the
-    // swapchain with the HDR color space by itself (FSceneViewport::UpdateViewportRHI ->
-    // FD3D12Viewport::Resize -> EnableHDR/ShutdownHDR), so no explicit resize is needed here.
-    Settings->ApplyNonResolutionSettings();
-    Settings->SaveSettings();
-    UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP hdr enabled=%d nits=%d paper_white=%.0f os_max=%.0f"),
-        bTarget?1:0,bTarget?TargetNits:0,Settings->GetHDRPaperWhiteNits(),OsMax);
-}
-
-void ARaceSpectatorGameMode::SetHdrPaperWhite(int32 Index)
-{
-    auto* Settings=GEngine ? GEngine->GetGameUserSettings() : nullptr;
-    if(!Settings) return;
-    const float Nits=RaceHdrOutput::PaperWhiteValue(Index);
-    Settings->SetHDRPaperWhiteNits(Nits);
-    Settings->SetHDRUILuminanceSeparate(false);
-    Settings->ApplyNonResolutionSettings();
-    Settings->SaveSettings();
-    UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP hdr paper_white=%.0f enabled=%d"),Nits,Settings->IsHDREnabled()?1:0);
 }
 
 void ARaceSpectatorGameMode::ToggleBoard()

@@ -54,6 +54,7 @@
 #include "RaceDirectorDesk.h"
 #include "RaceReplayDesk.h"
 #include "RaceGridShow.h"
+#include "RaceDisplayControl.h"
 #include "RaceSpectatorGameMode.generated.h"
 
 class ACineCameraActor;
@@ -128,6 +129,7 @@ public:
 	FRaceDirectorDesk Desk{*this};
 	FRaceReplayDesk Replay{*this};
 	FRaceGridShow Grid{*this};
+	FRaceDisplayControl Display{*this};
 
 	/** Prepares the race and starts its worker: the steps below, in this order. */
 	void StartRace(uint32 MenuLaps = 0);
@@ -298,27 +300,6 @@ public:
 	void ToggleHelp();
 	void ToggleBoard();
 	void ToggleTower();
-	void SetDisplayResolution(FIntPoint Size, bool bUpscale4K = false);
-	void SetDisplayWindowMode(EWindowMode::Type Mode);
-	void ReadDisplayPreset();
-	void RefreshDisplayRenderScale();
-	FIntPoint DisplayPreset=FIntPoint::ZeroValue;
-	FIntPoint LastDisplayViewport=FIntPoint::ZeroValue;
-	FIntPoint DisplayRenderSize=FIntPoint::ZeroValue;
-	bool bDisplayUpscaled=false;
-	TSharedPtr<class FRaceDisplayProbe,ESPMode::ThreadSafe> DisplayProbe;
-	void ToggleDisplayFullscreen();
-	void ApplyDisplaySettings(EWindowMode::Type Mode);
-	void CycleDisplayResolution();
-	// HDR output. Off by default; toggled from the settings panel.
-	// Policy (nit selection, paper-white steps) lives in RaceHdrOutput.h;
-	// the HDR on/off state itself is persisted by UGameUserSettings.
-	bool IsHdrAvailable() const;
-	bool IsHdrEnabled() const;
-	int32 HdrPeakNits() const;
-	int32 HdrPaperWhiteIndex() const;
-	void ToggleHdr();
-	void SetHdrPaperWhite(int32 Index);
 
 	bool bCmdRaceReport = false;
 	bool bCmdSeconds = false;
