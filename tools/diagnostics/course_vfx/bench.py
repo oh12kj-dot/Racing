@@ -3,7 +3,8 @@
 Launches one packaged RaceSpectator run and samples it once a second:
 working set / commit / CPU per process, CPU per named thread, dedicated VRAM of the
 process (PDH "GPU Process Memory"), nvidia-smi memory and utilisation, and every other
-UE / race / build process that was alive meanwhile (a run with one is marked contaminated).
+UE / race / build process that was alive meanwhile (a run with one is marked contaminated, and
+so is a run during which all other programs together used more than two cores).
 
 It never stops a process it did not start.
 """
@@ -26,6 +27,7 @@ k32 = C.WinDLL("kernel32", use_last_error=True)
 psapi = C.WinDLL("psapi", use_last_error=True)
 pdh = C.WinDLL("pdh")
 
+CROWD = 200  # percent of one core. Programs that BUSY does not name count too once they use this much together.
 BUSY = re.compile(r"^(RaceSpectator|UnrealEditor|UnrealBuildTool|ShaderCompileWorker|cl|link|rustc|cargo|blender|blender-launcher|UnrealPak|ffmpeg|dotnet|AutomationTool|lld-link)(-.*)?\.exe$", re.I)
 
 
@@ -109,6 +111,14 @@ def system_busy():
     i, k, u = W.FILETIME(), W.FILETIME(), W.FILETIME()
     k32.GetSystemTimes(C.byref(i), C.byref(k), C.byref(u))
     return ft(k) + ft(u) - ft(i)
+
+
+def crowd(seconds=3):
+    """CPU use of everything on the machine now, in percent of one core, as a list that is empty below CROWD."""
+    a, t = system_busy(), time.perf_counter()
+    time.sleep(seconds)
+    use = (system_busy() - a) / (time.perf_counter() - t) * 100
+    return [f"load:{use:.0f}%"] if use > CROWD else []
 
 
 def proc_times():
@@ -206,7 +216,7 @@ def run(exe_dir, out, args, script, timeout=600, watch=None, userdir=None, env=N
     a = [str(game), "RaceSpectator", f"-UserDir={udir}", f"-SimAppOut={out}"] + list(args)
     if script:
         a.append(f"-SimAppScript={script}")
-    before = busy()
+    before = busy() or crowd(1)
     smi_rows = []
     smi = subprocess.Popen(["nvidia-smi", "--query-gpu=memory.used,utilization.gpu,clocks.sm", "--format=csv,noheader,nounits", "-lms", "1000"],
                            stdout=subprocess.PIPE, text=True, creationflags=0x08000000)
@@ -278,6 +288,9 @@ def run(exe_dir, out, args, script, timeout=600, watch=None, userdir=None, env=N
     wall = time.perf_counter() - t0
     smi.terminate()
     k32.CloseHandle(h)
+    rest = sorted(r[5] for r in rows)
+    if rest and rest[len(rest) // 2] > CROWD:
+        other.add(f"load:{rest[len(rest) // 2]:.0f}%")
     with open(out / "samples.csv", "w", newline="") as f:
         w = csv.writer(f); w.writerow(["t", "ws", "commit", "cpu_pct", "vram_proc", "other_cpu_pct"]); w.writerows(rows)
     with open(out / "threads.csv", "w", newline="") as f:
@@ -294,4 +307,4 @@ def run(exe_dir, out, args, script, timeout=600, watch=None, userdir=None, env=N
 
 
 if __name__ == "__main__":
-    print("busy:", busy())
+    print("busy:", busy() or crowd())
