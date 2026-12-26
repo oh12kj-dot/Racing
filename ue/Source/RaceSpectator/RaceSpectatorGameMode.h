@@ -56,6 +56,7 @@
 #include "RaceGridShow.h"
 #include "RaceDisplayControl.h"
 #include "RaceSeriesDesk.h"
+#include "RaceHudDesk.h"
 #include "RaceSpectatorGameMode.generated.h"
 
 class ACineCameraActor;
@@ -132,6 +133,7 @@ public:
 	FRaceGridShow Grid{*this};
 	FRaceDisplayControl Display{*this};
 	FRaceSeriesDesk SeriesDesk{*this};
+	FRaceHudDesk HudDesk{*this};
 
 	/** Prepares the race and starts its worker: the steps below, in this order. */
 	void StartRace(uint32 MenuLaps = 0);
@@ -150,8 +152,6 @@ public:
 	void AskReturnToStart();
 	void SetWaitingForChoice(bool bWait);
 	void ReadIntroOptions();
-	void StartControlsBar();
-	void RemoveHud();
 	void TickGarageLoading();
 	bool TickGarageReload();
 	bool TickReturnToStart();
@@ -229,17 +229,6 @@ public:
 	void NextPass();
 	void BindKeys();
 	void CreateHud();
-	void UpdateHud();
-	void FillControls(FHudModel& M) const;
-	FString ReplayBanner() const;
-	void FillRowTimes(FHudModel& M, const FSimFrame& F, int64 FrameIdx, int32 Row) const;
-	void FillRowMoves(FHudModel& M, const FSimFrame& F, int64 FrameIdx, int32 Row, bool bNoTiming) const;
-	void FillMap(FHudModel& M, const FSimFrame& F) const;
-	void FillTicker(FHudModel& M) const;
-	void FillPanel(FHudModel& M, const FSimFrame& F, int64 FrameIdx) const;
-	int32 FillTower(int64 FrameIdx, FHudModel& M) const;
-	void UpdateVenueScreens(double PictureSeconds);
-    void UpdateBroadcastHud(FHudModel& Model, int64 Frame, const FSimFrame& F, bool bFinal);
 	void RunScript(float DeltaSeconds);
 	/** Repeat: the same step runs again next frame (it waits, or the app is ending). */
 	enum class EScriptStep : uint8 { Unknown, Done, Repeat };
@@ -257,12 +246,9 @@ public:
 	// Cameras and director (M4).
 	/** Circuit, venue, pit crew, rigs, cameras and map, in this order. False: Fail() has been called. */
 	bool SetupTrackAndRigs();
-	void DrawTrackMap();
 	void KeyCamera();
 	void KeyInspect();
 	void KeyCockpit();
-    void ToggleRaceHud();
-    bool PlaybackBarVisible() const;
     void HandleEscape();
     void OpenStartMenuPrompt();
     void CloseStartMenuPrompt(bool bRestore);
@@ -281,9 +267,6 @@ public:
 	void KeyFreeCam();
 	void ExitFreeCam();
 	void FreeMouseWheel(float Delta);
-	void ToggleHelp();
-	void ToggleBoard();
-	void ToggleTower();
 
 	bool bCmdRaceReport = false;
 	bool bCmdSeconds = false;
@@ -293,29 +276,6 @@ public:
 
 	UPROPERTY()
 	TObjectPtr<ACineCameraActor> Camera;
-
-	// Track map: centreline normalized to [0,1]^2 once the track is loaded.
-	TArray<FVector2D> MapLinePts;
-	double MapMinX = 0.0, MapMinZ = 0.0, MapInvX = 0.0, MapInvZ = 0.0;
-	bool bMapReady = false;
-
-	TSharedRef<FHudActions> HudActions = MakeShared<FHudActions>();
-    bool bShowRaceInfoDuringCleanView = false;
-
-	// Playback bar auto-hide (live comparison item 7): fades after ControlsIdleSeconds without
-	// pointer/key use; never while paused, waiting, a panel is open or the pointer is on the bar.
-	bool bControlsAutoHide = true;      // effective switch (settings; scripted runs default to off)
-	double ControlsIdleSeconds = 4.0;   // -SimAppBarIdle= overrides (verification)
-	double ControlsTickAt = 0.0;
-	bool bControlsEligiblePrev = true;
-	int32 ControlsLoggedState = -1;      // -SimAppBarLog=: last logged state (0 hidden, 1 shown)
-	TSharedRef<FHudActivity> HudActivity = MakeShared<FHudActivity>();
-	TSharedPtr<FHudActivityWatcher> HudActivityWatcher;
-	void TickControlsAutoHide();
-	bool ControlsShown() const;
-	void NoteHudActivity();
-	void SetControlsAutoHide(bool bOn);
-	FString BarAutoHideReport() const;
 
 	// Verification script (M3).
 	TArray<FString> Script;
