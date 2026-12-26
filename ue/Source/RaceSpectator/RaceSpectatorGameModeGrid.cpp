@@ -46,7 +46,7 @@ bool ARaceSpectatorGameMode::WantsGridShow() const
         || FMath::Abs(Track.Length - 4139.087) > 1.0 || FMath::Abs(Track.StartFinishS) > 0.1) { return false; }
     if (FSimAppOptions::Get().bEnableGridShow) { return true; }
     // As the opening card: a race chosen on the start menu gets it, measurements and tests do not.
-    return BroadcastIntro.IsValid() && !Run.StartMenuTestLaps && !FApp::IsUnattended()
+    return Screen.BroadcastIntro.IsValid() && !Run.StartMenuTestLaps && !FApp::IsUnattended()
         && !FSimAppOptions::Get().bRenderOffscreen && !FSimAppOptions::Get().bNullRhi;
 }
 
@@ -61,7 +61,7 @@ void ARaceSpectatorGameMode::BeginGridShow()
 // Moves the show's clock; returns the race seconds left over once it has passed 0.
 double ARaceSpectatorGameMode::AdvanceGridShow(double DeltaSeconds)
 {
-    if (const APlayerController* PC = GetWorld()->GetFirstPlayerController(); PC && !SettingsPanel && !StartMenuPrompt)
+    if (const APlayerController* PC = GetWorld()->GetFirstPlayerController(); PC && !Screen.SettingsPanel && !Screen.StartMenuPrompt)
     {
         // Any key starts the race, except the ones that mean something while waiting.
         static const FKey Keep[] = { EKeys::SpaceBar, EKeys::Escape, EKeys::Tab, EKeys::M, EKeys::J, EKeys::K, EKeys::H, EKeys::B,

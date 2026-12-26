@@ -39,6 +39,7 @@
 #include "SeriesStore.h"
 #include "RaceRunConfig.h"
 #include "RaceReports.h"
+#include "RaceScreen.h"
 #include "RaceSpectatorGameMode.generated.h"
 
 class ACineCameraActor;
@@ -128,6 +129,7 @@ public:
 	// The parts, lowest layer first. A part may use the ones above it in this list.
 	FRaceRunConfig Run{*this};
 	FRaceReports Reports{*this};
+	FRaceScreen Screen{*this};
 
 	/** Prepares the race and starts its worker: the steps below, in this order. */
 	void StartRace(uint32 MenuLaps = 0);
@@ -226,7 +228,6 @@ public:
 	bool QueueBroadcastIntro(uint32 Laps);
 	void RemoveBroadcastIntro();
 	void TraceBroadcastIntro(const TCHAR* Stage, int64 Published=0, int64 Target=0);
-	TSharedPtr<SRaceBroadcastIntro> BroadcastIntro;
 	uint32 BroadcastIntroPendingLaps = 0;
 	uint64 BroadcastIntroQueuedFrame = 0;
 	bool bGridPreviewShown = false;
@@ -237,13 +238,11 @@ public:
     void FocusSettings();
     void TickSettingsTest(double MenuAge);
     FString SettingsReport() const;
-    TSharedPtr<SRaceSettings> SettingsPanel;
     bool bSettingsPriorPaused=false, bSettingsPriorCapture=false, bSettingsPriorCursor=true;
 	FString SettingsTestReport, SettingsTestCapture;
     double SettingsTestOpenedAt=0., SettingsTestFinishedAt=0.;
     int32 SettingsTestExit=0;
 	void ReportStartMenuTest();
-	TSharedPtr<SRaceStartMenu> StartMenu;
 	bool bWaitingForRaceChoice = false;
 	bool bRefocusStartMenu = false;
 	bool bStartMenuCaptureRequested = false;
@@ -480,7 +479,6 @@ public:
     void OpenStartMenuPrompt();
     void CloseStartMenuPrompt(bool bRestore);
     void ChooseStartMenuReturn(bool bReturn);
-    TSharedPtr<SRaceMenuReturnPrompt> StartMenuPrompt;
     bool bReturnToStartPending=false;
     bool bReturnPromptPriorPaused=false;
     bool bReturnPromptPriorCapture=false;
@@ -627,13 +625,8 @@ public:
 	TArray<uint32> LapsAtFinish;   // per car: laps at the leader's finish frame
 	int64 ScannedFrames = 0;
 
-	TSharedRef<FHudModel> HudModel = MakeShared<FHudModel>();
 	TSharedRef<FHudActions> HudActions = MakeShared<FHudActions>();
-	TSharedPtr<SRaceHud> Hud;
-    bool bShowRaceInfo = true; // B: timing tower and right-hand commentary card only
     bool bShowRaceInfoDuringCleanView = false;
-    bool bShowRaceHud = true;  // Tab: all race overlays, without changing the B preference
-    bool bCabinHudReleased = false; // Tab can reveal controls and release the cockpit cursor
 
 	// Playback bar auto-hide (live comparison item 7): fades after ControlsIdleSeconds without
 	// pointer/key use; never while paused, waiting, a panel is open or the pointer is on the bar.
@@ -672,8 +665,6 @@ public:
     bool bGarageQaPitch = false, bGarageQaDistance = false;
     double GarageIdleUntil = 0.;     // wall time until which auto-rotate stays off after a drag
     bool bGarageAuto = true;
-    TSharedPtr<SRaceGarageOverlay> GarageOverlay;
-    TSharedPtr<SRaceLoadingOverlay> LoadingOverlay;
     int32 LoadingHoldFrames = 0;     // frames the card must be drawn before a blocking load starts
     int32 LoadingShownFrames = 0;    // frames since the garage / drive became playable
     void ShowLoading(const TCHAR* Subtitle);
