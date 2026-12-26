@@ -48,6 +48,7 @@
 #include "RaceCabinView.h"
 #include "RaceFreeCamera.h"
 #include "RacePipWindow.h"
+#include "RaceTestDrive.h"
 #include "RaceSpectatorGameMode.generated.h"
 
 class ACineCameraActor;
@@ -129,6 +130,7 @@ public:
 	FRaceCabinView Cabin{*this};
 	FRaceFreeCamera FreeCam{*this};
 	FRacePipWindow Pip{*this};
+	FRaceTestDrive Drive{*this};
 
 	/** Prepares the race and starts its worker: the steps below, in this order. */
 	void StartRace(uint32 MenuLaps = 0);
@@ -159,9 +161,6 @@ public:
 	void ReadIntroOptions();
 	void CancelReplay();
 	void SetInspect(bool bOn);
-	void ShiftUp();
-	void ShiftDown();
-	void ToggleAutoShift();
 	void StartControlsBar();
 	void RemoveHud();
 	void EndStudio();
@@ -421,9 +420,6 @@ public:
 	double CmdSecondsValue = 0.0;
 	// Read per frame by TickStartMenu, TickDrive and Tick; cached here with the others.
 	bool bCmdGarageMenuTest = false;
-	bool bCmdDriveInput = false;
-	FString CmdDriveInput;
-	bool bCmdDriveLog = false;
 	// Screen match: at 1x the director steps once per recording frame and keeps what was on air at each.
 	static constexpr int32 OnAirRingSize = 128;
 	FRaceAudioOnAir OnAirRing[OnAirRingSize];
@@ -499,14 +495,11 @@ public:
     FText GarageDetail() const;
 
     void GarageAim(float DeltaSeconds);
-    SimPlayerInput DriveInput{};
-    bool bDriveAuto = true;
     FVector ChaseFlat = FVector::ForwardVector;
     bool bChaseInit = false;
     FString GarageReloadOptions;
     void BuildGarageSlots();
     void GarageReload(bool bDrive);
-    void TickDrive(float DeltaSeconds);
 
     // I: orbit -> driver's seat -> passenger's seat (Road Sport only) -> orbit.
     int32 GarageView = 0;

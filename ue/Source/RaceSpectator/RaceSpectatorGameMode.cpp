@@ -212,8 +212,8 @@ void ARaceSpectatorGameMode::ReadCommandLine()
 	FSimAppOptions::Get().RaceReport.Read(Reports.CmdRaceReportPath);
 	FSimAppOptions::Get().GT3Report.Read(Reports.CmdGT3ReportPath);
 	bCmdGarageMenuTest = FSimAppOptions::Get().bGarageMenuTest;
-	bCmdDriveInput = FSimAppOptions::Get().DriveInput.Read(CmdDriveInput);
-	bCmdDriveLog = FSimAppOptions::Get().bDriveLog;
+	Drive.bCmdDriveInput = FSimAppOptions::Get().DriveInput.Read(Drive.CmdDriveInput);
+	Drive.bCmdDriveLog = FSimAppOptions::Get().bDriveLog;
 	Run.bCmdRenderOffscreen = FSimAppOptions::Get().bRenderOffscreen;
 }
 
@@ -760,7 +760,7 @@ FText ARaceSpectatorGameMode::GarageDetail() const
         const bool bGreen = F.SimTick >= F.GreenTick;
         return FText::FromString(FString::Printf(TEXT("%3.0f km/h     gear %s     %4.0f rpm     %s     %s"),
             F.Status[Run.DriveSlot].speed_mps*3.6, F.Gear[Run.DriveSlot]<0 ? TEXT("R") : *FString::FromInt(F.Gear[Run.DriveSlot]),
-            F.EngineRpm[Run.DriveSlot], bDriveAuto ? TEXT("auto") : TEXT("manual"), bGreen ? TEXT("GO") : TEXT("wait for the start")));
+            F.EngineRpm[Run.DriveSlot], Drive.bDriveAuto ? TEXT("auto") : TEXT("manual"), bGreen ? TEXT("GO") : TEXT("wait for the start")));
     }
     const TCHAR* PaintNames[]={TEXT("original"),TEXT("red"),TEXT("blue"),TEXT("white"),TEXT("black"),TEXT("yellow")};
     const int32 PaintChoice=GaragePaintChoices.FindRef(GarageSlots.IsValidIndex(GarageIndex) ? GarageSlots[GarageIndex] : -1);
@@ -912,58 +912,6 @@ void ARaceSpectatorGameMode::GarageReload(bool bDrive)
     if (!Run.bGarage || !GarageSlots.IsValidIndex(GarageIndex) || !GarageReloadOptions.IsEmpty() || Screen.SettingsPanel) return;
     GarageReloadOptions = FString::Printf(TEXT("SpectatorMenuReturned=1?SpectatorGarage=%s?GarageCar=%d%s"),
         Run.bRoadRace ? TEXT("road") : Run.bFormulaRace ? TEXT("formula") : TEXT("gt3"), GarageIndex, bDrive ? TEXT("?TestDrive=1") : TEXT(""));
-}
-
-void ARaceSpectatorGameMode::ShiftUp()
-{
-    ++DriveInput.shift_up_count;
-}
-
-void ARaceSpectatorGameMode::ShiftDown()
-{
-    ++DriveInput.shift_down_count;
-}
-
-void ARaceSpectatorGameMode::ToggleAutoShift()
-{
-    bDriveAuto = !bDriveAuto;
-}
-
-void ARaceSpectatorGameMode::TickDrive(float DeltaSeconds)
-{
-    auto* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
-    if (!Playback.Worker || !PC || !PC->PlayerInput) return;
-    const auto Key = [PC](const FKey& K) { return PC->PlayerInput->GetRawKeyValue(K) > .5f; };
-    const auto Axis = [PC](const FKey& K) { return PC->PlayerInput->GetRawKeyValue(K); };
-    double Steer = (Key(EKeys::D) || Key(EKeys::Right) ? 1. : 0.) - (Key(EKeys::A) || Key(EKeys::Left) ? 1. : 0.);
-    double Throttle = (Key(EKeys::W) || Key(EKeys::Up)) ? 1. : 0.;
-    double Brake = (Key(EKeys::S) || Key(EKeys::Down)) ? 1. : 0.;
-    uint32 Flags = (bDriveAuto ? 1u : 0u);
-    const bool bKeyboardSteer = Steer != 0.;
-    bool bKeyboardPedal = Throttle > 0. || Brake > 0.;
-    const double Stick = Axis(EKeys::Gamepad_LeftX);
-    if (FMath::Abs(Stick) > .08) { Steer = FMath::Clamp((FMath::Abs(Stick)-.08)/.92, 0., 1.) * FMath::Sign(Stick); }
-    else if (bKeyboardSteer) Flags |= 2u;
-    const double Rt = Axis(EKeys::Gamepad_RightTriggerAxis), Lt = Axis(EKeys::Gamepad_LeftTriggerAxis);
-    if (Rt > .03 || Lt > .03) { Throttle = FMath::Max(Throttle, Rt); Brake = FMath::Max(Brake, Lt); bKeyboardPedal = false; }
-    if (bKeyboardPedal) Flags |= 4u;
-    // Verification: -SimAppDriveInput=throttle_brake_steer (for example 1_0_-0.2) overrides the keys.
-    if (bCmdDriveInput)
-    {
-        TArray<FString> F; CmdDriveInput.ParseIntoArray(F, TEXT("_"));
-        if (F.Num() == 3) { Throttle = FCString::Atod(*F[0]); Brake = FCString::Atod(*F[1]); Steer = FCString::Atod(*F[2]); Flags = (bDriveAuto ? 1u : 0u) | 4u; }
-    }
-    DriveInput.steer = Steer; DriveInput.throttle = Throttle; DriveInput.brake = Brake; DriveInput.flags = Flags;
-    Playback.Worker->SetPlayerInput(DriveInput);
-    static double LastLog = 0.;
-    const double Now = FPlatformTime::Seconds();
-    if (bCmdDriveLog && Now - LastLog > 1.0 && Playback.Recording && Playback.Recording->NumPublished() > 0)
-    {
-        LastLog = Now;
-        const FSimFrame& F = Playback.Recording->Get(Playback.Recording->NumPublished()-1);
-        UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP drive tick=%llu v=%.1f gear=%d rpm=%.0f in=%.2f/%.2f/%.2f published=%lld"),
-            F.SimTick, F.Status[Run.DriveSlot].speed_mps, F.Gear[Run.DriveSlot], F.EngineRpm[Run.DriveSlot], Throttle, Brake, Steer, Playback.Recording->NumPublished());
-    }
 }
 
 void ARaceSpectatorGameMode::GarageCycleView()
@@ -1900,7 +1848,7 @@ void ARaceSpectatorGameMode::AdvanceClock(float DeltaSeconds)
 	Playback.ClearWaiting();
 	if (!Playback.bPaused) Playback.AdvancePicture((Playback.GridShow < 0.0 ? AdvanceGridShow(DeltaSeconds) : double(DeltaSeconds)) * Playback.Speed);
 	Playback.HoldAtLiveEdge(Run.bTestDrive);
-	if (Run.bTestDrive) TickDrive(DeltaSeconds);
+	if (Run.bTestDrive) Drive.TickDrive(DeltaSeconds);
 }
 
 /** Moves the replay on or off air; a change is a camera cut and a cut in the sound. */
@@ -2163,11 +2111,11 @@ void ARaceSpectatorGameMode::BindKeys()
 		// Only the viewer's own keys: none of the race, camera or replay controls apply here.
 		if (Run.bTestDrive)
 		{
-			Press(EKeys::E, [this]() { ShiftUp(); });
-			Press(EKeys::Q, [this]() { ShiftDown(); });
-			Press(EKeys::Gamepad_RightShoulder, [this]() { ShiftUp(); });
-			Press(EKeys::Gamepad_LeftShoulder, [this]() { ShiftDown(); });
-			Press(EKeys::M, [this]() { ToggleAutoShift(); });
+			Press(EKeys::E, [this]() { Drive.ShiftUp(); });
+			Press(EKeys::Q, [this]() { Drive.ShiftDown(); });
+			Press(EKeys::Gamepad_RightShoulder, [this]() { Drive.ShiftUp(); });
+			Press(EKeys::Gamepad_LeftShoulder, [this]() { Drive.ShiftDown(); });
+			Press(EKeys::M, [this]() { Drive.ToggleAutoShift(); });
 			Press(EKeys::R, [this]() { GarageReload(true); });
 			Press(EKeys::I, [this]() { GarageCycleView(); });
 			Press(EKeys::Escape, [this]() { HandleEscape(); });
