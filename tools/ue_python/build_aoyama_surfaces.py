@@ -69,11 +69,14 @@ try:
     finish=m.create_material_expression(mat,u.MaterialExpressionVectorParameter,-610,620)
     finish.set_editor_property("parameter_name","Finish")
     finish.set_editor_property("default_value",u.LinearColor(0,1,1,0))
+    # Soaked: 1 = the sharper wet finish; RainTime moves the rings of the drops (the app sets it).
     streak=scalar("Streak",0,-545)
+    clock=scalar("RainTime",0,-640)
+    soak=scalar("Soaked",0,-735)
     custom=m.create_material_expression(mat,u.MaterialExpressionCustom,-315,20)
     custom.set_editor_property("output_type",u.CustomMaterialOutputType.CMOT_FLOAT3)
     inputs=[]
-    for p in ("Grain","SurfaceDetail","ServiceGrain","WorldCm","TrackUV","Tint","Mode","BaseRough","Finish","Streak"):
+    for p in ("Grain","SurfaceDetail","ServiceGrain","WorldCm","TrackUV","Tint","Mode","BaseRough","Finish","Streak","RainTime","Soaked"):
         i=u.CustomInput()
         i.set_editor_property("input_name",p)
         inputs.append(i)
@@ -206,24 +209,58 @@ col=lerp(col,float3(.118,.110,.098),Fresh*paint*(.05+.14*smoothstep(.35,.70,coar
 float film=smoothstep(.30,.58,.46+zone*.93+field*.11-patch*.17);
 float puddle=smoothstep(.52,.72,.44+zone*1.45+field*.22+local.g*.12-patch*.25);
 float lineWet=saturate(rubberMask*1.8);
-puddle*=1.0-lineWet*.60;
+// Sharper wet finish: standing water lies in the low places with a clear shore, not as a mottle.
+float soaked=step(.5,Soaked);
+// The shore is a smooth contour (the photo textures gave it torn, blocky edges).
+struct FN { static float H(float2 q){ q=frac(q*float2(.1031,.1130)+.17); q+=dot(q,q.yx+33.33); return frac((q.x+q.y)*q.x*7.13); }
+  static float V(float2 q){ float2 i=floor(q),f=frac(q); f=f*f*(3.-2.*f);
+    return lerp(lerp(H(i),H(i+float2(1,0)),f.x),lerp(H(i+float2(0,1)),H(i+float2(1,1)),f.x),f.y); } };
+if (soaked*wet*asphalt>.5)
+{
+    float2 m=p/100.; m+=(float2(FN::V(m*.31+5.),FN::V(m*.31+41.))-.5)*3.2;
+    float pool=FN::V(m*.15)*.52+FN::V(m*.41+7.)*.29+FN::V(m*1.1+3.)*.14+FN::V(m*2.9+19.)*.05;
+    puddle=smoothstep(.590,.655,pool);
+}
+puddle*=1.0-lineWet*lerp(.60,.92,soaked);
 col*=1.-wet*asphalt*(.036+field*.29+zone*.22);
 col*=1.-wet*film*.058;
 col*=1.-wet*asphalt*puddle*.22;
-col*=1.-wet*lineWet*.20;
+col*=1.-wet*lineWet*lerp(.20,.06,soaked);                 // tyres sweep the line: it dries a shade lighter
+col*=lerp(1.,.60+.10*bare,soaked*grass);
+col*=lerp(float3(1.,1.,1.),float3(.56,.57,.60),soaked*stone);
 float normalWeight=lerp(.61,Finish.z,tarmac)+.50*stone+.10*grass-.30*paint-.27*stripe-.16*wet;
-MicroNormal=normalize(float3((fine.gb-.5)*normalWeight,1.0));
+float2 rings=0;
+if (soaked*wet>.5)
+{
+    // Rings of falling drops, one per 26 cm cell and beat; gone before they are smaller than a pixel.
+    float near=1.-smoothstep(3.,9.,max(fwidth(p.x),fwidth(p.y)));
+    if (near>.01) for (int k=0;k<2;++k)
+    {
+        float2 q=p/26.+k*float2(.5,.37), cell=floor(q);
+        float2 h=frac(sin(float2(dot(cell,float2(127.1,311.7)),dot(cell,float2(269.5,183.3)))+k*7.)*43758.5453);
+        float beat=RainTime*1.35+h.x*13.+k*.5, turn=floor(beat), age=beat-turn;
+        float2 g=frac(sin(h*61.7+turn*float2(1.37,2.11))*9341.7);
+        float2 r=(frac(q)-(.32+.36*g))*26.;
+        float far=length(r), front=age*11.;
+        rings+=r/max(far,.5)*sin((far-front)*2.1)*exp(-pow((far-front)/1.7,2.))*(1.-age)*near;
+    }
+    rings*=.16*puddle+.05*film;
+}
+MicroNormal=normalize(float3((fine.gb-.5)*normalWeight*(1.-.75*soaked*wet*puddle)+rings,1.0));
 float dry=BaseRough+exposed*.121+field*.097+patch*.15*asphalt-rubberMask*.07+bleach*.10+dustMask*.10
     +age*.09*asphalt+crack*.10*asphalt-oil*.12*asphalt;
 // Damp tarmac stays satin; standing water in the drainage areas turns glossy
 // and darkens, which lets the sky and cars reflect in the rain.
 float damp=.50+exposed*.03+field*.03-patch*.03-lineWet*.14;
 float wetRough=lerp(damp,.16+exposed*.025+field*.02,puddle);
+wetRough=lerp(wetRough,lerp(.43+exposed*.05+field*.05+lineWet*.06,.10,puddle),soaked);
 SurfaceRoughness=saturate(lerp(dry,wetRough,wet));
+SurfaceRoughness=lerp(SurfaceRoughness,.62+exposed*.08,soaked*saturate(grass+stone));
+SurfaceRoughness=lerp(SurfaceRoughness,.42+exposed*.08,soaked*stripe);
 SurfaceSpecular=lerp(.23,.36,wet*saturate(film*.45+puddle*.55));
 return col;
 """)
-    for e,n in ((uv,"TrackUV"),(pos,"WorldCm"),(tex,"Grain"),(detail,"SurfaceDetail"),(service,"ServiceGrain"),(col,"Tint"),(mode,"Mode"),(rough,"BaseRough"),(finish,"Finish"),(streak,"Streak")):
+    for e,n in ((uv,"TrackUV"),(pos,"WorldCm"),(tex,"Grain"),(detail,"SurfaceDetail"),(service,"ServiceGrain"),(col,"Tint"),(mode,"Mode"),(rough,"BaseRough"),(finish,"Finish"),(streak,"Streak"),(clock,"RainTime"),(soak,"Soaked")):
         assert m.connect_material_expressions(e,"",custom,n)
     for output, prop in (("",u.MaterialProperty.MP_BASE_COLOR),
                          ("MicroNormal",u.MaterialProperty.MP_NORMAL),

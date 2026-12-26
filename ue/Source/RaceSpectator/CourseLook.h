@@ -39,6 +39,18 @@ namespace CourseLook
     inline bool Dust() { static const bool b=!Off(TEXT("SimAppLegacyDust")) && !Off(TEXT("SimAppNoDust")); return b; }
     inline bool Sparks() { static const bool b=!Off(TEXT("SimAppLegacySparks")); return b; }
 
+    // Stage 4: rain. Off means the former picture.
+    inline bool RoosterTail() { static const bool b=!Off(TEXT("SimAppNoRoosterTail")) && !Off(TEXT("SimAppNoTireSpray")); return b; }
+    inline bool WetRoad() { static const bool b=!Off(TEXT("SimAppLegacyWetRoad")); return b; }
+    inline bool RainSky() { static const bool b=!Off(TEXT("SimAppLegacyRainSky")); return b; }
+    inline bool LensDrops() { static const bool b=!Off(TEXT("SimAppNoLensDrops")); return b; }
+    // Set once by RaceRain::Configure, before the venue is built.
+    inline bool bWetGround=false;
+
+    // Stage 5: heat of the cars.
+    inline bool ClassBrakeGlow() { static const bool b=!Off(TEXT("SimAppNoClassBrakeGlow")); return b; }
+    inline bool ClassExhaust() { static const bool b=!Off(TEXT("SimAppNoClassExhaust")); return b; }
+
     // Autumn turf: the measured trackside grass was greener than in the photographs.
     inline FLinearColor Turf(const FLinearColor& C)
     {

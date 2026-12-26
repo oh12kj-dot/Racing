@@ -351,6 +351,8 @@ namespace
 	}
 }
 
+TArray<TWeakObjectPtr<UMaterialInstanceDynamic>>& WetPavingMaterials() { static TArray<TWeakObjectPtr<UMaterialInstanceDynamic>> M; return M; }
+
 AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Error, bool bWet, bool bVenueSurfaces)
 {
 	UMaterialInterface* Master = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Spike/Materials/M_VehicleMaster.M_VehicleMaster"));
@@ -811,6 +813,7 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
             {
                 Finish->SetScalarParameterValue(TEXT("SurfaceKind"),static_cast<float>(DetailFinish));
                 if(bRoadFinish) { Finish->SetVectorParameterValue(TEXT("Finish"),FLinearColor(1.f,.35f,1.f)); }
+                Finish->SetScalarParameterValue(TEXT("Soaked"),CourseLook::bWetGround?1.f:0.f);
             }
             Detail->SetMaterial(I,Finish);
             PatchTriangles+=P.Tris.Num()/6;
@@ -893,6 +896,8 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
                 Finish->SetVectorParameterValue(TEXT("Finish"),FLinearColor(1.f,.35f,1.f));
                 Finish->SetScalarParameterValue(TEXT("Streak"),1.f);
             }
+            Finish->SetScalarParameterValue(TEXT("Soaked"),CourseLook::bWetGround?1.f:0.f);
+            if(bWetPaving && CourseLook::bWetGround) { WetPavingMaterials().Add(Finish); }
         }
         else if(bStructure)
         {

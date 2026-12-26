@@ -283,7 +283,7 @@ void FRaceWetVisuals::Draw(const FSimRecording& R,int64 Frame,double Seconds,con
 
     FCards Fog(SprayLimit,Cam);
     TArray<FMist,TInlineAllocator<SprayLimit>> Mist;
-    static const bool bTireSpray=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoTireSpray"));
+    static const bool bTireSpray=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoTireSpray")) && !CourseLook::RoosterTail(); // CourseSmoke draws it
     if(bTireSpray && R.Get(Frame).bWheelAudio)
     {
         struct FNear { int32 Car; double D; };

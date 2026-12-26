@@ -31,8 +31,11 @@ mown.set_editor_property("default_value",0.)
 season=lib.create_material_expression(mat,u.MaterialExpressionVectorParameter,-520,950)
 season.set_editor_property("parameter_name","SeasonTone")
 season.set_editor_property("default_value",u.LinearColor(1,1,1,1))
+wet=lib.create_material_expression(mat,u.MaterialExpressionScalarParameter,-520,1050)
+wet.set_editor_property("parameter_name","Wet")
+wet.set_editor_property("default_value",0.)
 instruct=[]
-for field in ("Tint","UVm","Grain","Grass","Area1","Area2","Area3","MownEnabled","SeasonTone"):
+for field in ("Tint","UVm","Grain","Grass","Area1","Area2","Area3","MownEnabled","SeasonTone","Wet"):
     obj=u.CustomInput()
     obj.set_editor_property("input_name",field)
     instruct.append(obj)
@@ -77,8 +80,9 @@ field*=1.+mask*.08+mowing;
 value=lerp(value,1.,mask*.7);
 field*=1.+(blades.r-.5)*.25;
 MicroNormal=normalize(float3((blades.gb-.5)*.24,1.));
-SurfaceRoughness=saturate(.95+(blades.r-.5)*.055);
-return field*max(value,.30);
+SurfaceRoughness=saturate(lerp(.95,.66,Wet)+(blades.r-.5)*.055);
+// Soaked blades and soil are darker and a little shiny.
+return field*max(value,.30)*lerp(float3(1.,1.,1.),float3(.60,.66,.60),Wet);
 ''')
 assert lib.connect_material_expressions(color,"",shade,"Tint")
 assert lib.connect_material_expressions(grain,"",shade,"Grain")
@@ -88,6 +92,7 @@ for i,area in enumerate(areas):
     assert lib.connect_material_expressions(area,"",shade,f"Area{i+1}")
 assert lib.connect_material_expressions(mown,"",shade,"MownEnabled")
 assert lib.connect_material_expressions(season,"",shade,"SeasonTone")
+assert lib.connect_material_expressions(wet,"",shade,"Wet")
 assert lib.connect_material_property(shade,"",u.MaterialProperty.MP_BASE_COLOR)
 assert lib.connect_material_property(shade,"MicroNormal",u.MaterialProperty.MP_NORMAL)
 assert lib.connect_material_property(shade,"SurfaceRoughness",u.MaterialProperty.MP_ROUGHNESS)

@@ -10,6 +10,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Algo/Sort.h"
 #include "ProceduralMeshComponent.h"
 
 namespace
@@ -37,7 +38,9 @@ namespace
             {1.9, 24.,150., 80.,.38f,.20,{.76f,.77f,.79f}},   // spin
             {3.4, 42.,270.,190.,.56f,.24,{.53f,.44f,.33f}},   // gravel dust
             {1.7, 28.,150., 75.,.30f,.18,{.38f,.31f,.21f}},   // dry soil under turf
-            { .9, 22., 80., 45.,.34f,.35,{.42f,.41f,.40f}}};  // car against car
+            { .9, 22., 80., 45.,.34f,.35,{.42f,.41f,.40f}},   // car against car
+            { .62,20., 60.,100.,.30f,.42,{.80f,.82f,.84f}},   // water off a tyre: see Water()
+            {2.4,150.,360.,110.,.13f,.10,{.80f,.82f,.84f}}};  // mist left behind
         return S[K];
     }
 
@@ -129,10 +132,11 @@ void FCourseSmoke::Bind(UWorld* World,ECourseCar InClass,bool bVenueSurfaces,boo
     *this=FCourseSmoke();
     Class=InClass; bVenue=bVenueSurfaces; bWetRace=bWet;
     bLock=CourseLook::LockSmoke(); bSpin=CourseLook::WheelspinSmoke(); bDust=CourseLook::Dust();
+    bWater=bWet && CourseLook::RoosterTail();
     Wind=WindTowards.GetSafeNormal2D()*230.; // a light breeze, as the flags show
     Ring.SetNum(Keep); RingFrame.Init(INDEX_NONE,Keep);
     auto* Puff=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_CourseSmoke.M_CourseSmoke"));
-    if(World && Puff && (bLock || bSpin || bDust))
+    if(World && Puff && (bLock || bSpin || bDust || bWater))
     {
         FActorSpawnParameters Params;
         Params.Name=TEXT("CourseSmoke");
@@ -159,14 +163,15 @@ void FCourseSmoke::Bind(UWorld* World,ECourseCar InClass,bool bVenueSurfaces,boo
                 }
             Mid->SetVectorParameterValue(TEXT("ToSun"),FLinearColor(ToSun));
             Mid->SetVectorParameterValue(TEXT("SunLight"),Sunlight);
-            const float Sky=.22f*Sunlight.GetLuminance();
-            Mid->SetVectorParameterValue(TEXT("SkyLight"),FLinearColor(Sky*.84f,Sky*.96f,Sky*1.2f));
+            // Under an overcast sky nearly all the light comes from above and it has no colour.
+            const float Sky=bWet ? .95f : .22f*Sunlight.GetLuminance();
+            Mid->SetVectorParameterValue(TEXT("SkyLight"),bWet ? FLinearColor(Sky*.97f,Sky,Sky*1.04f) : FLinearColor(Sky*.84f,Sky*.96f,Sky*1.2f));
             Mesh=M; Look=Mid;
             if(bDust) Stones=FCourseStreaks::Make(Owner,TEXT("Stones"));
         }
     }
-    UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP course_vfx lock_smoke=%d wheelspin_smoke=%d dust=%d"),
-        Mesh.IsValid()&&bLock ? 2 : 1,Mesh.IsValid()&&bSpin ? 1 : 0,Mesh.IsValid()&&bDust ? 2 : 1);
+    UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP course_vfx lock_smoke=%d wheelspin_smoke=%d dust=%d rooster_tail=%d"),
+        Mesh.IsValid()&&bLock ? 2 : 1,Mesh.IsValid()&&bSpin ? 1 : 0,Mesh.IsValid()&&bDust ? 2 : 1,Mesh.IsValid()&&bWater ? 1 : 0);
 }
 
 void FCourseSmoke::Events(const FSimRecording& Rec,int64 F,TArray<FEvent>& Out) const
@@ -252,12 +257,17 @@ const TArray<FCourseSmoke::FEvent>& FCourseSmoke::Cached(const FSimRecording& Re
 
 float FCourseSmoke::Spread(int64 F,double Age,float& Shown)
 {
+    static constexpr double Until[]={.30,.95};
+    return Thin(F,Age,Until,Shown);
+}
+
+float FCourseSmoke::Thin(int64 F,double Age,TConstArrayView<double> Until,float& Shown)
+{
     // 60 puffs a second at the tyre, then every other one as they grow into each other. The ones to go fade
     // first while the ones that stay take over their share.
-    constexpr double Until[2]={.30,.95};
     int32 Step=1;
     Shown=1.f;
-    for(int32 K=0;K<2;++K)
+    for(int32 K=0;K<Until.Num();++K)
     {
         const bool bStays=F%(Step*2)==0;
         if(Age<Until[K])
@@ -272,6 +282,95 @@ float FCourseSmoke::Spread(int64 F,double Age,float& Shown)
     return Step;
 }
 
+// Rain: a column behind each rear tyre, a small one at the front, and the mist the car leaves in the air.
+// Rebuilt from the recorded wheels for the ten cars nearest the camera.
+void FCourseSmoke::Water(const FSimRecording& Rec,int64 Frame,const FVector& Eye,TArray<FPuff>& Out) const
+{
+    constexpr int32 MaxCars=10,MaxSpray=512,MaxWake=256;
+    constexpr double Reach=20000.;
+    // Height of the column at speed (cm) and its strength: open wide tyres and the upwash of a Formula car
+    // throw the most; treaded tyres under full arches the least.
+    const double Tall=Class==ECourseCar::Formula ? 215. : Class==ECourseCar::Road ? 85. : 165.;
+    const float Strong=Class==ECourseCar::Formula ? 1.1f : Class==ECourseCar::Road ? .62f : 1.f;
+    const FSimFrame& Now=Rec.Get(Frame);
+    struct FNear { int32 Car; double D; };
+    TArray<FNear,TInlineAllocator<SimMaxCars>> Cars;
+    for(int32 C=0;C<int32(Now.CarCount) && C<SimMaxCars;++C)
+    {
+        const double D=FVector::Dist(SimCoords::ToUeLocation(Now.Body[C].position),Eye);
+        if(D<Reach) Cars.Add({C,D});
+    }
+    Algo::Sort(Cars,[](const FNear& A,const FNear& B){ return A.D<B.D || (A.D==B.D && A.Car<B.Car); });
+    // The tenth car fades as the eleventh comes as near, so nothing pops.
+    const double Edge=Cars.Num()>MaxCars ? FMath::Min(Reach,Cars[MaxCars].D) : Reach;
+    if(Cars.Num()>MaxCars) Cars.SetNum(MaxCars);
+    int32 NumSpray=0,NumWake=0;
+    for(const FNear& Near:Cars)
+    {
+        const int32 C=Near.Car;
+        const float Fade=float(1.-FMath::SmoothStep(Edge*.80,Edge,Near.D));
+        if(Fade<=.01f) continue;
+        for(int64 F=Frame;F>=2 && Frame-F<int64(2.4*SimFrameHz);--F)
+        {
+            const double Age=double(Frame-F)/SimFrameHz;
+            const bool bWake=F%6==0 && Age>.10;
+            if(Age>.62 && !bWake) continue;
+            const FSimFrame& K=Rec.Get(F);
+            if(!K.bWheelAudio || K.Status[C].run_state!=SIM_RUN_RUNNING) continue;
+            const double Speed=FMath::Abs(K.Status[C].speed_mps);
+            if(Speed<9.) continue;
+            const FVector Body=SimCoords::ToUeLocation(K.Body[C].position);
+            const FVector Vel=(Body-SimCoords::ToUeLocation(Rec.Get(F-2).Body[C].position))*(SimFrameHz/2.);
+            const FVector Along=Vel.GetSafeNormal2D(),Side=FVector::CrossProduct(FVector::UpVector,Along);
+            const double Power=FMath::Pow(FMath::Clamp((Speed-9.)/50.,0.,1.),1.25);
+            int32 OnRoad=0;
+            for(int32 W=0;W<4;++W)
+            {
+                const uint16 Code=K.WheelAudio[C][W];
+                const int32 Surface=Code&7;
+                if(Surface!=1 && Surface!=2 && Surface!=5) continue;
+                ++OnRoad;
+                const bool bRear=W>=2;
+                if(Age>=(bRear ? .62 : .20) || NumSpray>=MaxSpray) continue;
+                static constexpr double Behind[]={.09,.26},Ahead[]={.0,.10};
+                float Shown=1.f;
+                const float Share=Thin(F,Age,bRear ? MakeArrayView(Behind) : MakeArrayView(Ahead),Shown);
+                if(Shown<=.01f) continue;
+                const uint32 Key=Mix(uint32(F)*0x9e3779b1u+uint32(C*4+W)*0x85ebca6bu+0x5a17u);
+                const double Life=bRear ? .62 : .20,L=Age/Life,Load=FMath::Clamp(((Code>>3)&63)/40.,.35,1.);
+                const double H=Tall*(bRear ? 1. : .38)*(.35+.65*Power)*(.30+.95*Unit(Key+1));
+                const double R=(18.+(bRear ? .46 : .20)*Tall*(.4+.6*Power)*(1.-FMath::Exp(-Age/.16)))*(.75+.5*Unit(Key));
+                constexpr double Drag=.16;
+                FVector At=SimCoords::ToUeLocation(K.Wheel[C*4+W].position)-FVector(0,0,TyreRadiusCm(Class,W))-Along*30.;
+                At+=Vel*(.40*(.75+.5*Unit(Key+2))*Drag*(1.-FMath::Exp(-Age/Drag)));
+                At+=Side*((Unit(Key+3)-.5)*(20.+R*.9)+((W&1) ? 1. : -1.)*(bRear ? 5. : 26.)*FMath::Min(1.,Age*8.));
+                At+=Wind*(Age*.5);
+                At.Z+=R*.35+H*(1.-FMath::Exp(-Age/.13));
+                const double Far=FVector::Dist(At,Eye);
+                float A=.27f*Strong*Fade*float(Power*Load*FMath::SmoothStep(-.02,.05,Age)*FMath::Pow(1.-L,1.35));
+                A=(1.f-FMath::Pow(1.f-FMath::Min(A,.9f),1.f+.5f*(Share-1.f)))*Shown;
+                // From close behind, the car itself must stay readable.
+                A*=float(FMath::SmoothStep(R*.6,R*2.+80.,Far)*FMath::Lerp(.45,1.,FMath::SmoothStep(300.,1600.,Far)));
+                if(A<.004f) continue;
+                Out.Add({At,R,Far,A,float(Unit(Key+5)),float(L),Spray,1.,Along*(Speed*100./SimFrameHz*Share*.62*FMath::Min(1.,Age*12.))});
+                ++NumSpray;
+            }
+            if(!bWake || !OnRoad || Speed<16. || NumWake>=MaxWake) continue;
+            const uint32 Key=Mix(uint32(F)*0x9e3779b1u+uint32(C)*0xc2b2ae35u+0x771du);
+            const double L=Age/2.4,Lift=FMath::Clamp((Speed-16.)/45.,0.,1.);
+            const double R=(140.+220.*(1.-FMath::Exp(-L/.45)))*(.8+.4*Unit(Key))*(Class==ECourseCar::Road ? .8 : 1.);
+            FVector At=Body-Along*(200.+120.*Unit(Key+1))+Vel*(.12*(1.-FMath::Exp(-Age/.6)))+Side*((Unit(Key+2)-.5)*170.)+Wind*Age;
+            At.Z=Body.Z-20.+Tall*(.30+.45*(1.-FMath::Exp(-Age/.7)))*(.75+.5*Unit(Key+3));
+            const double Far=FVector::Dist(At,Eye);
+            const float A=.20f*Strong*Fade*float(Lift*(OnRoad/4.)*FMath::SmoothStep(.10,.45,Age)*FMath::Pow(1.-L,1.2)
+                *FMath::SmoothStep(R*.7,R*2.2+100.,Far));
+            if(A<.004f) continue;
+            Out.Add({At,R,Far,A,float(Unit(Key+5)),float(FMath::Min(1.,.35+L)),Wake,.55,Along*(Speed*100./SimFrameHz*6.*.55)});
+            ++NumWake;
+        }
+    }
+}
+
 void FCourseSmoke::Update(const FSimRecording& Rec,int64 Frame,const FTrackGeometry& Track,const FVector& Eye)
 {
     auto* M=Mesh.Get();
@@ -279,8 +378,8 @@ void FCourseSmoke::Update(const FSimRecording& Rec,int64 Frame,const FTrackGeome
     if(Source!=&Track) { Source=&Track; if(bVenue) Grid.Build(Track); }
     LastFrame=Frame; LastEye=Eye;
 
-    struct FPuff { FVector At; double R,Far; float A; float Seed,Thin; EKind Kind; };
     TArray<FPuff> Puffs;
+    if(bWater) Water(Rec,Frame,Eye,Puffs);
     FCourseStreaks Bits;
     struct FBit { FVector Tail,Head; double Width,Far; FLinearColor Color; };
     TArray<FBit> Flying;
@@ -361,7 +460,8 @@ void FCourseSmoke::Update(const FSimRecording& Rec,int64 Frame,const FTrackGeome
             FVector Side=FVector::CrossProduct(FVector::UpVector,Face).GetSafeNormal();
             if(Side.IsNearlyZero()) Side=FVector::RightVector;
             const FVector Up=FVector::CrossProduct(Face,Side);
-            const FVector X=Side*P.R,Y=Up*P.R;
+            // Water at speed is drawn out along the way the car went, so one puff reaches the next.
+            const FVector X=Side*(P.R+FMath::Abs(P.Along|Side)),Y=Up*(P.R*P.Flat+FMath::Abs(P.Along|Up));
             const int32 B=V.Num();
             V.Append({P.At-X-Y,P.At+X-Y,P.At-X+Y,P.At+X+Y});
             N.Append({Face,Face,Face,Face});
@@ -389,8 +489,8 @@ void FCourseSmoke::Update(const FSimRecording& Rec,int64 Frame,const FTrackGeome
 
 FString FCourseSmoke::Report() const
 {
-    return FString::Printf(TEXT("SIMAPP course_smoke bound=%d peak_puffs=%d peak_stones=%d lock=%lld slide=%lld spin=%lld gravel=%lld grass=%lld knock=%lld"),
-        IsBound() ? 1 : 0,PeakPuffs,PeakStones,Drawn[Lock],Drawn[Slide],Drawn[Spin],Drawn[Gravel],Drawn[Grass],Drawn[Knock]);
+    return FString::Printf(TEXT("SIMAPP course_smoke bound=%d peak_puffs=%d peak_stones=%d lock=%lld slide=%lld spin=%lld gravel=%lld grass=%lld knock=%lld spray=%lld wake=%lld"),
+        IsBound() ? 1 : 0,PeakPuffs,PeakStones,Drawn[Lock],Drawn[Slide],Drawn[Spin],Drawn[Gravel],Drawn[Grass],Drawn[Knock],Drawn[Spray],Drawn[Wake]);
 }
 
 #if WITH_DEV_AUTOMATION_TESTS

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "CourseLook.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/LineBatchComponent.h"
@@ -21,28 +22,41 @@ namespace RaceRain
     {
         UWorld* World = Owner ? Owner->GetWorld() : nullptr;
         if (!World) return nullptr;
+        // Overcast: little direct sun, a bright even sky, grey haze that swallows the hills (-SimAppLegacyRainSky: before).
+        const bool bOvercast = CourseLook::RainSky();
+        CourseLook::bWetGround = CourseLook::WetRoad();
+        UE_LOG(LogTemp, Display, TEXT("SIMAPP course_vfx rain_sky=%d wet_road=%d"), bOvercast ? 2 : 1, CourseLook::WetRoad() ? 2 : 1);
         // Retain fixed broadcast exposure. A neutral lower hemisphere gives
         // recessed surfaces light reflected by the track and pit apron.
         for (TActorIterator<ASkyLight> It(World); It; ++It)
             if (auto* Fill=It->FindComponentByClass<USkyLightComponent>())
             {
-                Fill->SetIntensity(2.60f);
+                Fill->SetIntensity(bOvercast ? 4.60f : 2.60f);
                 Fill->SetLowerHemisphereColor(FLinearColor(.088f,.085f,.079f));
             }
         for (TActorIterator<ASkyAtmosphere> It(World); It; ++It)
             if (auto* Sky = It->FindComponentByClass<USkyAtmosphereComponent>())
             {
-                Sky->SetSkyLuminanceFactor(FLinearColor(.82f,.90f,1.0f,1.0f));
+                Sky->SetSkyLuminanceFactor(bOvercast ? FLinearColor(.93f,.96f,1.0f,1.0f) : FLinearColor(.82f,.90f,1.0f,1.0f));
                 Sky->SetMieScatteringScale(.012f);
             }
         for (TActorIterator<ADirectionalLight> It(World); It; ++It)
             if (auto* Sun = It->FindComponentByClass<UDirectionalLightComponent>())
-                Sun->SetIntensity(Sun->Intensity * .82f);
+            {
+                Sun->SetIntensity(Sun->Intensity * (bOvercast ? .62f : .82f));
+                if (bOvercast) { Sun->SetLightSourceAngle(6.f); }
+            }
         for (TActorIterator<AExponentialHeightFog> It(World); It; ++It)
             if (auto* Fog = It->FindComponentByClass<UExponentialHeightFogComponent>())
             {
-                Fog->SetFogDensity(.027f);
-                Fog->SetFogMaxOpacity(.34f);
+                Fog->SetFogDensity(bOvercast ? .048f : .027f);
+                Fog->SetFogMaxOpacity(bOvercast ? .80f : .34f);
+                if (bOvercast)
+                {
+                    Fog->SetSkyAtmosphereAmbientContributionColorScale(FLinearColor(.45f, .42f, .38f));
+                    Fog->SetFogInscatteringColor(FLinearColor(.200f, .212f, .226f));
+                    Fog->SetDirectionalInscatteringColor(FLinearColor(.10f, .10f, .10f));
+                }
             }
         for (TActorIterator<AVolumetricCloud> It(World); It; ++It)
             if (auto* Cloud = It->FindComponentByClass<UVolumetricCloudComponent>())
@@ -50,8 +64,8 @@ namespace RaceRain
                     if (auto* Material = Cast<UMaterialInstanceDynamic>(Parent) ? Cast<UMaterialInstanceDynamic>(Parent)
                         : UMaterialInstanceDynamic::Create(Parent,Cloud))
                     {
-                        Material->SetScalarParameterValue(TEXT("Cloud_GlobalCoverage"),.29f);
-                        Material->SetScalarParameterValue(TEXT("Cloud_GlobalDensity"),.014f);
+                        Material->SetScalarParameterValue(TEXT("Cloud_GlobalCoverage"),bOvercast ? .42f : .29f);
+                        Material->SetScalarParameterValue(TEXT("Cloud_GlobalDensity"),bOvercast ? .015f : .014f);
                         Cloud->SetMaterial(Material);
                     }
 

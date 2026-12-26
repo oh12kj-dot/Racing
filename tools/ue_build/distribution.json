@@ -118,6 +118,10 @@
       "Materials/M_CourseSmoke",
       "Materials/M_CourseStreak"
     ],
+    "build_course_rain_fx.py": [
+      "Materials/M_CourseLensDrops",
+      "Materials/M_CourseBrakeGlow"
+    ],
     "build_course_heat_shimmer.py": [
       "Materials/M_CourseHeatShimmer"
     ],

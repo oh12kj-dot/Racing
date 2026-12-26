@@ -4,6 +4,7 @@
 
 class UWorld;
 class AActor;
+class UMaterialInstanceDynamic;
 
 /** One station of the sim's own track frame table (sim-track `frame_at`), sim world units. */
 struct FTrackStation
@@ -88,4 +89,6 @@ struct FTrackGeometry
  * bVenueSurfaces also builds the venue run-off, kerbs and walls (the game mode decides).
  * Returns the actor, or nullptr with Error set.
  */
+// The wet paving, whose rings of rain move with the picture time.
+TArray<TWeakObjectPtr<UMaterialInstanceDynamic>>& WetPavingMaterials();
 AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Error, bool bWet, bool bVenueSurfaces);

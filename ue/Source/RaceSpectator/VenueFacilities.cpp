@@ -962,7 +962,7 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
         Mesh->CreateMeshSection_LinearColor(Finishes,BankTurf.V,BankTurf.Tri,BankTurf.Normal,BankTurf.UV,BankTurf.Color,{},false);
         UMaterialInterface* Ground=VenueGround::Turf();
         UMaterialInstanceDynamic* M=UMaterialInstanceDynamic::Create(Ground ? Ground : Master,Mesh);
-        if (Ground) { M->SetScalarParameterValue(TEXT("MownEnabled"),0.0f); }
+        if (Ground) { M->SetScalarParameterValue(TEXT("MownEnabled"),0.0f); M->SetScalarParameterValue(TEXT("Wet"),CourseLook::bWetGround ? 1.f : 0.f); }
         else
         {
             M->SetVectorParameterValue(TEXT("BaseColor"),FLinearColor(.058f,.090f,.028f));

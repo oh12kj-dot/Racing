@@ -78,9 +78,11 @@
 | `-SimAppLegacyGroundTone` | スイッチ | CourseLook.h | 芝・砂利・舗装のランオフの色を、写真に合わせる前に戻す |
 | `-SimAppLegacyHaze` | スイッチ | CourseLook.h | 遠景のかすみを、写真に合わせる前の暗い青に戻す |
 | `-SimAppLegacyLockSmoke` | スイッチ | CourseLook.h | ロックアップの煙を前の形（灰色の玉）に戻す |
+| `-SimAppLegacyRainSky` | スイッチ | CourseLook.h | 雨の空・霧・光を前の値に戻す |
 | `-SimAppLegacyRoadFinish` | スイッチ | CourseLook.h | 路面と縁石の材質（まだら・走行方向の筋・タイヤの汚れ）を、写真に合わせる前に戻す |
 | `-SimAppLegacySparks` | スイッチ | CourseLook.h | 火花を全クラス共通の前の形に戻し、フォーミュラの底の火花を出さない |
 | `-SimAppLegacyWetGlass` | スイッチ | CourseLook.h | 雨のワイパーと水滴を、GT3 の車内だけに戻す（一般車と外からの眺めでは描かない） |
+| `-SimAppLegacyWetRoad` | スイッチ | CourseLook.h | 雨の路面（水たまりの縁、波紋、濡れた芝と砂利）を前の形に戻す |
 | `-SimAppLightRain` | スイッチ | RaceSpectatorGameMode.cpp | 小雨 |
 | `-SimAppLiveCameraReport=` | 値 | RaceSpectatorGameMode.cpp | ライブカメラの記録の出力先 |
 | `-SimAppLiveCameraTest` | スイッチ | RaceSpectatorGameMode.cpp | ライブカメラの自己試験をして終わる |
@@ -94,6 +96,8 @@
 | `-SimAppNoBackgroundFill` | スイッチ | VenueFacilities.cpp | 背景を埋める物を出さない |
 | `-SimAppNoBarAutoHide` | スイッチ | RaceSpectatorGameMode.cpp | 操作バーを隠さない（BarAutoHide より優先） |
 | `-SimAppNoBrakeGlow` | スイッチ | RaceImpactFx.cpp | ブレーキの赤熱を切る |
+| `-SimAppNoClassBrakeGlow` | スイッチ | CourseLook.h | ブレーキの光を前の形（GT3 だけの一様な輪）に戻す |
+| `-SimAppNoClassExhaust` | スイッチ | CourseLook.h | フォーミュラと一般車の排気の揺らぎと、一般車の炎を出さない |
 | `-SimAppNoClassTyreMarks` | スイッチ | CourseLook.h | 走行中のタイヤの跡を元に戻す（GT3 だけ、縁の硬い跡） |
 | `-SimAppNoCloudDrift` | スイッチ | VenueMotion.h | 雲の流れを止める |
 | `-SimAppNoCornerCompare` | スイッチ | RaceAudio.cpp | 2台のコーナーごとの比較（2周続けて速い・遅い、直線の最高速、ブレーキの奥さ）を言わない |
@@ -119,6 +123,7 @@
 | `-SimAppNoIncidentReplay` | スイッチ | RaceAudio.cpp, RaceSpectatorGameMode.cpp | スピン・接触・コースオフのリプレイと、リプレイの前後のひとことを使わない |
 | `-SimAppNoInstantReplay` | スイッチ | RaceSpectatorGameMode.cpp | 即時リプレイを切る |
 | `-SimAppNoIntensity` | スイッチ | RaceAudio.cpp | 同じ2台の争いを、落ち着いた・普通・熱いの3段階で話し分けるのをやめる |
+| `-SimAppNoLensDrops` | スイッチ | CourseLook.h | 雨のとき、コース脇のカメラのレンズに水滴を付けない |
 | `-SimAppNoLivery` | スイッチ | RaceSpectatorGameMode.cpp | 車体のデザインを貼らない |
 | `-SimAppNoMown` | スイッチ | VenueScene.cpp | 芝の刈り目を出さない |
 | `-SimAppNoPaddockActivity` | スイッチ | VenueFacilities.cpp | パドックの係員と台車を出さない |
@@ -135,6 +140,7 @@
 | `-SimAppNoRidges` | スイッチ | SimAppOptions.h | 遠景の山並みを出さない |
 | `-SimAppNoRigSight` | スイッチ | RaceSpectatorGameMode.cpp | カメラ選びに見通しを使わない（旧い動き） |
 | `-SimAppNoRoadEdge` | スイッチ | TrackMesh.cpp | 路肩の作り込みを出さない |
+| `-SimAppNoRoosterTail` | スイッチ | CourseLook.h | 雨の水の柱と水煙を出さず、前の低い霧に戻す |
 | `-SimAppNoRoster` | スイッチ | RaceRoster.h | 選手名を使わず車番だけにする |
 | `-SimAppNoRubberLine` | スイッチ | TrackMesh.cpp | 走行ラインのゴムの跡を出さない |
 | `-SimAppNoRunoffWear` | スイッチ | VenueRoadEdge.inl | 退避路の傷みを出さない |
@@ -146,7 +152,7 @@
 | `-SimAppNoStrategyTalk` | スイッチ | RaceAudio.cpp | 作戦の説明（アンダーカットなどのピットの結果、タイヤの新しさ、ペースの切り替え）を言わない |
 | `-SimAppNoSurfaceWear` | スイッチ | SimAppOptions.h | 車体の汚れと、路面のゴムの跡・タイヤかすを出さない |
 | `-SimAppNoSurround51` | スイッチ | RaceAudio.cpp | 5.1ch を切る（Surround51 より優先） |
-| `-SimAppNoTireSpray` | スイッチ | RaceWetVisuals.cpp | タイヤの水しぶきを切る |
+| `-SimAppNoTireSpray` | スイッチ | CourseLook.h, RaceWetVisuals.cpp | タイヤの水しぶきを切る |
 | `-SimAppNoTopicScore` | スイッチ | RaceAudio.cpp | 実況の話題を点数で選ばず、旧い順番と間隔で選ぶ |
 | `-SimAppNoTracksideCrowd` | スイッチ | VenueFacilities.cpp | コース脇の観客を出さない |
 | `-SimAppNoTracksideFurniture` | スイッチ | SimAppOptions.h | コース脇の設備（旗ポストなど）を出さない |

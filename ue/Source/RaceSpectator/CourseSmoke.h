@@ -36,7 +36,7 @@ enum class ECourseCar : uint8 { GT3, Formula, Road };
 class FCourseSmoke
 {
 public:
-    enum EKind : uint8 { Lock, Slide, Spin, Gravel, Grass, Knock, KindCount };
+    enum EKind : uint8 { Lock, Slide, Spin, Gravel, Grass, Knock, Spray, Wake, KindCount };
     struct FEvent
     {
         FVector3f Point,Velocity; // UE centimetres, centimetres per second
@@ -45,17 +45,21 @@ public:
         EKind Kind=Lock;
     };
 
-    // The lock smoke, the wheelspin smoke and the dust each have a switch; bWet leaves only stones and turf.
+    // The lock smoke, the wheelspin smoke and the dust each have a switch; bWet leaves only stones and turf, and
+    // adds the water the wheels throw up and the mist that hangs behind the cars.
     void Bind(UWorld* World,ECourseCar Class,bool bVenueSurfaces,bool bWet,const FVector& WindTowards);
     void Update(const FSimRecording& Rec,int64 Frame,const FTrackGeometry& Track,const FVector& Eye);
     // What frame F throws up. Pure function of the recording.
     void Events(const FSimRecording& Rec,int64 F,TArray<FEvent>& Out) const;
     // How many fresh puffs one of this age stands for, and how much of a puff about to be left out still shows.
     static float Spread(int64 Frame,double Age,float& Shown);
+    static float Thin(int64 Frame,double Age,TConstArrayView<double> Until,float& Shown);
     bool IsBound() const { return Mesh.IsValid(); }
     FString Report() const;
 
 private:
+    struct FPuff { FVector At; double R,Far; float A; float Seed,Thin; EKind Kind; double Flat=1.; FVector Along=FVector::ZeroVector; };
+    void Water(const FSimRecording& Rec,int64 Frame,const FVector& Eye,TArray<FPuff>& Out) const;
     struct FQuadGrid
     {
         TMap<FIntPoint,TArray<const FVenueSurfaceQuad*>> Cells;
@@ -68,7 +72,7 @@ private:
     TWeakObjectPtr<UProceduralMeshComponent> Mesh,Stones;
     TWeakObjectPtr<UMaterialInstanceDynamic> Look;
     ECourseCar Class=ECourseCar::GT3;
-    bool bLock=false,bSpin=false,bDust=false,bWetRace=false,bVenue=false;
+    bool bLock=false,bSpin=false,bDust=false,bWater=false,bWetRace=false,bVenue=false;
     FVector Wind=FVector::ZeroVector;
     FLinearColor Sunlight=FLinearColor::White;
     FQuadGrid Grid;
