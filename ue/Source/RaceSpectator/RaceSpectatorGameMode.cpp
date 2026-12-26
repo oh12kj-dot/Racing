@@ -119,9 +119,9 @@ void ARaceSpectatorGameMode::BeginPlay()
 	RaceClearSky::FreezeCloudWind(GetWorld());
 	ReadSavedSettings();
 	ReadCommandLine();
-	if (RunSettingsSelfTests()) return;
+	if (Qa.RunSettingsSelfTests()) return;
 	Menu.ReadIntroOptions();
-	if (!ReadMenuTests()) return;
+	if (!Qa.ReadMenuTests()) return;
 	ReadGarageTravel();
 	Menu.SetWaitingForChoice(WantsStartMenu());
 	if (!Menu.bWaitingForRaceChoice) StartRace();
@@ -164,95 +164,10 @@ void ARaceSpectatorGameMode::ReadCommandLine()
 	bCmdSeconds = FSimAppOptions::Get().Seconds.Read(CmdSecondsValue);
 	FSimAppOptions::Get().RaceReport.Read(Reports.CmdRaceReportPath);
 	FSimAppOptions::Get().GT3Report.Read(Reports.CmdGT3ReportPath);
-	bCmdGarageMenuTest = FSimAppOptions::Get().bGarageMenuTest;
+	Qa.bCmdGarageMenuTest = FSimAppOptions::Get().bGarageMenuTest;
 	Drive.bCmdDriveInput = FSimAppOptions::Get().DriveInput.Read(Drive.CmdDriveInput);
 	Drive.bCmdDriveLog = FSimAppOptions::Get().bDriveLog;
 	Run.bCmdRenderOffscreen = FSimAppOptions::Get().bRenderOffscreen;
-}
-
-/** The checks that need no race. True: one was asked for and the app is ending. */
-bool ARaceSpectatorGameMode::RunSettingsSelfTests()
-{
-	if (FSimAppOptions::Get().bDisplayPresetTest)
-	{
-		const bool bPass = RaceDisplayPresets::SelfTest();
-		FString Report;
-		if (FSimAppOptions::Get().ResolutionReport.Read(Report))
-			FFileHelper::SaveStringToFile(bPass ? TEXT("pass") : TEXT("fail"), *Report);
-		FPlatformMisc::RequestExitWithStatus(false, bPass ? 0 : 4);
-		return true;
-	}
-	if (FSimAppOptions::Get().bHdrTest)
-	{
-		const bool bPass = RaceHdrOutput::SelfTest();
-		FString Report;
-		if (FSimAppOptions::Get().HdrReport.Read(Report))
-			FFileHelper::SaveStringToFile(bPass ? TEXT("pass") : TEXT("fail"), *Report);
-		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP hdr_test=%s"), bPass ? TEXT("pass") : TEXT("fail"));
-		FPlatformMisc::RequestExitWithStatus(false, bPass ? 0 : 4);
-		return true;
-	}
-	if (FSimAppOptions::Get().bHudAutoHideTest)
-	{
-		const bool bPass = RaceHudAutoHide::SelfTest();
-		FString Report;
-		if (FSimAppOptions::Get().HudAutoHideReport.Read(Report))
-			FFileHelper::SaveStringToFile(bPass ? TEXT("pass") : TEXT("fail"), *Report);
-		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP hud_autohide_test=%s"), bPass ? TEXT("pass") : TEXT("fail"));
-		FPlatformMisc::RequestExitWithStatus(false, bPass ? 0 : 4);
-		return true;
-	}
-	return false;
-}
-
-/** What the start menu and settings checks have to press. False: the request was not understood. */
-bool ARaceSpectatorGameMode::ReadMenuTests()
-{
-    FSimAppOptions::Get().SettingsTest.Read(Run.SettingsTest);
-    FSimAppOptions::Get().SettingsReport.Read(SettingsTestReport);
-    FSimAppOptions::Get().SettingsCapture.Read(SettingsTestCapture);
-	FString TestChoice;
-	if (FSimAppOptions::Get().RaceMenuTest.Read(TestChoice))
-	{
-		if (TestChoice == TEXT("5-key") || TestChoice == TEXT("5-click")) Run.StartMenuTestLaps = 5;
-		if (TestChoice == TEXT("8-key") || TestChoice == TEXT("8-click")) Run.StartMenuTestLaps = 8;
-		if (TestChoice == TEXT("formula8-click") || TestChoice == TEXT("formula8-key"))
-        {
-            Run.StartMenuTestLaps = 8;
-            bStartMenuTestFormula = true;
-        }
-        if (TestChoice == TEXT("formula-click") || TestChoice == TEXT("formula-key"))
-        {
-            Run.StartMenuTestLaps = 5;
-            bStartMenuTestFormula = true;
-        }
-        if (TestChoice == TEXT("road-click") || TestChoice == TEXT("road-key") ||
-            TestChoice == TEXT("road8-click") || TestChoice == TEXT("road8-key"))
-        {
-            Run.StartMenuTestLaps = TestChoice.StartsWith(TEXT("road8-")) ? 8 : 5;
-            bStartMenuTestRoad = true;
-        }
-        if (!Run.StartMenuTestLaps)
-        {
-			Fail(TEXT("Race menu test expects 5, 8, formula, formula8, road or road8 followed by -key or -click"), 4);
-			return false;
-		}
-		bStartMenuTestMouse = TestChoice.EndsWith(TEXT("-click"));
-		bStartMenuTestRain = FSimAppOptions::Get().bRaceMenuTestRain;
-		bStartMenuTestDamage = FSimAppOptions::Get().bRaceMenuTestDamage;
-		FSimAppOptions::Get().RaceMenuReport.Read(StartMenuReportPath);
-		FSimAppOptions::Get().RaceHudCapture.Read(StartMenuHudCapturePath);
-	}
-    if(FSimAppOptions::Get().MenuRoundTrip.Read(StartMenuReportPath))
-    {
-        bMenuRoundTripFirst=!UGameplayStatics::HasOption(OptionsString,TEXT("SpectatorMenuReturned"));
-        Run.StartMenuTestLaps=bMenuRoundTripFirst?8:5;
-        bStartMenuTestRain=bMenuRoundTripFirst;
-        bStartMenuTestDamage=false;
-        bStartMenuTestMouse=bMenuRoundTripFirst;
-    }
-	FSimAppOptions::Get().RaceMenuCapture.Read(StartMenuCapturePath);
-	return true;
 }
 
 void ARaceSpectatorGameMode::ReadGarageTravel()
@@ -291,167 +206,6 @@ bool ARaceSpectatorGameMode::WantsStartMenu() const
 		(Run.bCmdVenueWalls && !bAutomation && !IsRunningDedicatedServer() && !FSimAppOptions::Get().Garage.IsSet());
 }
 
-FString ARaceSpectatorGameMode::SettingsReport() const
-{
-    const auto* GS=GEngine ? GEngine->GetGameUserSettings() : nullptr;
-    return FString::Printf(TEXT("open=%d\npause=%d\ncapture=%d\nresolution=%dx%d\nupscaled=%d\nwindow=%d\nmaster=%d\nradio=%d\ncommentary=%d\nsubtitles_en=%d\nsubtitles_ja=%d\nvolumes=%.2f,%.2f,%.2f,%.2f\nhdr_available=%d\nhdr=%d\nhdr_nits=%d\nhdr_paper_white=%.0f\n"),
-        Screen.SettingsPanel.IsValid(),Playback.bPaused,Cabin.bCockpitMouseCaptured,Display.DisplayPreset.X,Display.DisplayPreset.Y,Display.bDisplayUpscaled,
-        GS?int32(GS->GetFullscreenMode()):-1,!RaceAudio.IsMuted(),RaceAudio.IsRadioEnabled(),RaceAudio.IsCommentaryEnabled(),
-        RaceAudio.SubtitleEnabled(ERaceSubtitle::English),RaceAudio.SubtitleEnabled(ERaceSubtitle::Japanese),
-        RaceAudio.GetVolume(ERaceAudioBus::Radio),RaceAudio.GetVolume(ERaceAudioBus::Commentary),
-        RaceAudio.GetVolume(ERaceAudioBus::Cabin),RaceAudio.GetVolume(ERaceAudioBus::Live),
-        Display.IsHdrAvailable()?1:0,Display.IsHdrEnabled()?1:0,Display.HdrPeakNits(),GS?GS->GetHDRPaperWhiteNits():0.f);
-}
-
-void ARaceSpectatorGameMode::TickSettingsTest(double MenuAge)
-{
-    if(SettingsTestFinishedAt>0.)
-    {
-        if(MenuAge>SettingsTestFinishedAt+.55) FPlatformMisc::RequestExitWithStatus(false,uint8(SettingsTestExit));
-        return;
-    }
-    if(!Screen.SettingsPanel && MenuAge>.30)
-    {
-        const FKeyEvent Event(EKeys::F8,FModifierKeysState(),0,false,0,0);
-        Screen.StartMenu->OnKeyDown(Screen.StartMenu->GetCachedGeometry(),Event);
-        SettingsTestOpenedAt=MenuAge;
-    }
-    if(!Screen.SettingsPanel || MenuAge<SettingsTestOpenedAt+.90) return;
-    const bool bWrite=Run.SettingsTest==TEXT("write");
-    const bool bWritten=!bWrite || Screen.SettingsPanel->RunWriteCheck();
-    const auto* GS=GEngine ? GEngine->GetGameUserSettings() : nullptr;
-    bool bPass=bWritten && GS && GS->GetFullscreenMode()==EWindowMode::Windowed &&
-        RaceDisplayPresets::Find(Display.DisplayPreset,Display.bDisplayUpscaled)==RaceDisplayPresets::Wqhd &&
-        RaceAudio.IsMuted() && !RaceAudio.IsRadioEnabled() && !RaceAudio.IsCommentaryEnabled() &&
-        RaceAudio.SubtitleEnabled(ERaceSubtitle::English) && RaceAudio.SubtitleEnabled(ERaceSubtitle::Japanese);
-    for(int32 I=0;I<4;++I)
-    {
-        const float Expected=I==3?FRaceAudio::MaxUserVolume:FRaceAudio::MaxUserVolume*(.45f+float(I)*.15f);
-        bPass &= FMath::IsNearlyEqual(RaceAudio.GetVolume(static_cast<ERaceAudioBus>(I)),Expected,.075f);
-    }
-    const FString Report=FString::Printf(TEXT("settings=%s\n"),bPass?TEXT("pass"):TEXT("fail"))+SettingsReport();
-    if(!SettingsTestReport.IsEmpty()) FFileHelper::SaveStringToFile(Report,*SettingsTestReport);
-    if(!SettingsTestCapture.IsEmpty()) FScreenshotRequest::RequestScreenshot(SettingsTestCapture,true,false);
-    SettingsTestExit=bPass?0:7;
-    SettingsTestFinishedAt=MenuAge;
-}
-
-/** Verification: presses what a user would press, once the menu has been open for a moment. */
-void ARaceSpectatorGameMode::TickMenuTests()
-{
-	const double MenuAge = FPlatformTime::Seconds() - Menu.StartMenuShownAt;
-    if(!Run.SettingsTest.IsEmpty()) { TickSettingsTest(MenuAge); return; }
-	if (!Menu.bStartMenuCaptureRequested && !StartMenuCapturePath.IsEmpty() && MenuAge >= .25)
-	{
-		FScreenshotRequest::RequestScreenshot(StartMenuCapturePath, true, false);
-		Menu.bStartMenuCaptureRequested = true;
-	}
-	// Verification: press the menu's own Garage key (V), as a user would.
-	if (bCmdGarageMenuTest && !Menu.bStartMenuTestInputSent && MenuAge >= 1.)
-	{
-		Menu.bStartMenuTestInputSent = true;
-		const FKeyEvent Event(EKeys::V, FModifierKeysState(), 0, false, 0, 0);
-		Screen.StartMenu->OnKeyDown(Screen.StartMenu->GetCachedGeometry(), Event);
-	}
-	if (Run.StartMenuTestLaps && !Menu.bStartMenuTestInputSent && MenuAge >= 1.)
-	{
-		Menu.bStartMenuTestInputSent = true;
-		if (Playback.Worker || Playback.Recording || Menu.PendingMenuLaps ||
-			!Screen.StartMenu->RunInputCheck(Run.StartMenuTestLaps, bStartMenuTestMouse, bStartMenuTestRain, bStartMenuTestDamage, bStartMenuTestFormula, bStartMenuTestRoad)
-            || Run.bRoadRace != bStartMenuTestRoad || Run.bFormulaRace != bStartMenuTestFormula || Menu.PendingMenuLaps != Run.StartMenuTestLaps || Run.bRaceRain != bStartMenuTestRain || Run.bRaceContactDamage != bStartMenuTestDamage)
-		{
-			Fail(TEXT("Race menu input did not select the expected format before the worker started"), 4);
-		}
-	}
-}
-
-void ARaceSpectatorGameMode::ReportStartMenuTest()
-{
-	const FString Expected = FString::Printf(TEXT("LAP 1 / %u"), Run.StartMenuTestLaps);
-    uint32 CompoundCount = 0;
-    if (Playback.Recording && Playback.Recording->NumPublished() > 0)
-    {
-        const FSimFrame& Frame = Playback.Recording->Get(0);
-        const uint32 ExpectedTyre = Run.bRoadRace ? 3u : bStartMenuTestRain ? RaceRain::WetTyreId : RaceRain::SlickTyreId;
-        for (const SimCarStatus& C : Frame.Status) CompoundCount += (C.compound_id == ExpectedTyre);
-    }
-    uint32 RoadMask=0;
-    int32 Zr1Count=0;
-    FString RoadOrder;
-    if(Run.bRoadRace)
-    {
-        for(int32 C=0;C<SimMaxCars;++C)
-        {
-            const int32 Family=RoadSportRoster::FamilyBySlot(C);
-            if(Family>=0 && Family<RoadSportRoster::FamilyCount) RoadMask|=1u<<Family;
-            Zr1Count += Family==RoadSportRoster::Zr1;
-            if(C>0) RoadOrder+=TEXT(",");
-            RoadOrder += FString::FromInt(Family);
-        }
-    }
-    const bool bPass = Run.TotalLaps == Run.StartMenuTestLaps && Screen.Hud && !Screen.StartMenu && Playback.Worker && Playback.Recording
-        && Run.bFormulaRace == bStartMenuTestFormula && (!Run.bFormulaRace || Field.FormulaGrid.Num() == SimMaxCars)
-        && Run.bRoadRace == bStartMenuTestRoad && (!Run.bRoadRace || (Field.RoadGrid.Num() == SimMaxCars && RoadMask==((1u<<RoadSportRoster::FamilyCount)-1)
-            && Zr1Count==1 && RoadSportRoster::FamilyBySlot(SimMaxCars-1)==RoadSportRoster::Zr1))
-        && Screen.HudModel->Header == Expected && Playback.Recording->NumPublished() > 0
-        && Run.bRaceRain == bStartMenuTestRain && Run.bRaceContactDamage == bStartMenuTestDamage && CompoundCount == SimMaxCars;
-	FString Message = FString::Printf(TEXT("menu=%s input=%s requested=%u setup_laps=%u hud=%s weather=%s matching_tyres=%u damage=%s"),
-		bPass ? TEXT("pass") : TEXT("fail"), bStartMenuTestMouse ? TEXT("click") : TEXT("key"),
-		Run.StartMenuTestLaps, Run.TotalLaps, *Screen.HudModel->Header, Run.bRaceRain ? TEXT("wet") : TEXT("dry"), CompoundCount, Run.bRaceContactDamage ? TEXT("on") : TEXT("off"));
-    if (Run.bRoadRace) Message += FString::Printf(TEXT(" road=ROAD-SPORT models=%d grid=%d family_order=%s"),RoadSportRoster::FamilyCount,Field.RoadGrid.Num(),*RoadOrder);
-    if (Run.bFormulaRace) Message += FString::Printf(TEXT(" formula=AX-26 grid=%d"),Field.FormulaGrid.Num());
-    if(bMenuRoundTripFirst)
-    {
-        if(!bPass || !HudDesk.HudActions->OpenStartMenu)
-        {
-            Fail(TEXT("First leg of menu round trip did not start correctly"),4);
-            return;
-        }
-        const FString First=StartMenuReportPath+TEXT(".first");
-        if(!FFileHelper::SaveStringToFile(Message,*First))
-        {
-            Fail(TEXT("Could not write first leg of menu round trip"),4);
-            return;
-        }
-        const bool bWasPaused=Playback.bPaused;
-        Controls.HandleEscape();
-        if(!Screen.StartMenuPrompt || !Playback.bPaused)
-        {
-            Fail(TEXT("Escape did not show and pause the return prompt"),4);
-            return;
-        }
-        FKeyEvent Cancel(EKeys::Escape,FModifierKeysState(),0,false,0,0);
-        Screen.StartMenuPrompt->OnKeyDown(Screen.StartMenuPrompt->GetCachedGeometry(),Cancel);
-        if(Screen.StartMenuPrompt || Playback.bPaused!=bWasPaused || Menu.bReturnToStartPending)
-        {
-            Fail(TEXT("Cancel did not restore playback"),4);
-            return;
-        }
-        HudDesk.HudActions->OpenStartMenu();
-        if(!Screen.StartMenuPrompt)
-        {
-            Fail(TEXT("Bottom menu action did not show the prompt"),4);
-            return;
-        }
-        FKeyEvent Confirm(EKeys::Enter,FModifierKeysState(),0,false,0,0);
-        Screen.StartMenuPrompt->OnKeyDown(Screen.StartMenuPrompt->GetCachedGeometry(),Confirm);
-        if(!Menu.bReturnToStartPending)
-        {
-            Fail(TEXT("Confirm did not queue a return to the start menu"),4);
-            return;
-        }
-        Run.StartMenuTestLaps=0;
-        return;
-    }
-	const bool bWritten = StartMenuReportPath.IsEmpty() || FFileHelper::SaveStringToFile(Message, *StartMenuReportPath);
-	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP %s"), *Message);
-	RaceAudio.Save();
-	Run.StartMenuTestLaps = 0;
-	Playback.Phase = ERacePhase::Done;
-	Playback.ShutdownWorker();
-	FPlatformMisc::RequestExitWithStatus(false, bPass && bWritten ? 0 : 4);
-}
-
 void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 {
 	FRacePlan Plan;
@@ -461,7 +215,7 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 	if (!PrepareCars(Inputs.SpecJson, Plan.Mixed)) return;
 	Facts.ResetFacts();
 	ResetViews();
-	if (RunSelfTests()) return;
+	if (Qa.RunSelfTests()) return;
 	IncidentLog.ResetIncidents();
 	Replay.ResetReplayNotes();
 	Desk.ResetAirTime();
@@ -551,8 +305,8 @@ bool ARaceSpectatorGameMode::ReadScript()
 	FString ScriptText;
 	if (FSimAppOptions::Get().Script.Read(ScriptText))
 	{
-		ScriptText.ParseIntoArray(Script, TEXT(";"), true);
-		Run.bScripted = Script.Num() > 0;
+		ScriptText.ParseIntoArray(Qa.Script, TEXT(";"), true);
+		Run.bScripted = Qa.Script.Num() > 0;
 	}
     Run.GaragePhotoCamera = FGaragePhotoCamera{};
     if (const auto& PhotoArgs = FSimAppOptions::Get().GaragePhoto)
@@ -746,55 +500,6 @@ void ARaceSpectatorGameMode::ResetViews()
 	}
 }
 
-/** The checks that need a prepared race. True: one was asked for and the app is ending. */
-bool ARaceSpectatorGameMode::RunSelfTests()
-{
-	if (FSimAppOptions::Get().bDirectorTest)
-	{
-		int32 Failed = 0;
-		FString Result;
-		for (const TPair<FString, bool>& T : RunDirectorSelfTest())
-		{
-			UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP director_test name=%s pass=%d"), *T.Key, T.Value ? 1 : 0);
-			Failed += T.Value ? 0 : 1;
-			if (!Reports.BroadcastReportPath.IsEmpty()) Result += FString::Printf(TEXT("%s=%d\n"), *T.Key, int32(T.Value));
-		}
-		if (!Reports.BroadcastReportPath.IsEmpty()) FFileHelper::SaveStringToFile(Result, *Reports.BroadcastReportPath);
-		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP director_test failed=%d"), Failed);
-		FPlatformMisc::RequestExitWithStatus(false, Failed == 0 ? 0 : 4);
-		return true;
-	}
-    if (FSimAppOptions::Get().bVenueSightTest)
-    {
-        const bool bPassed = FVenueScene::RunSightTest();
-        UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP scenery sight test pass=%d"), bPassed ? 1 : 0);
-        FPlatformMisc::RequestExitWithStatus(false, bPassed ? 0 : 4);
-        return true;
-    }
-    if (FSimAppOptions::Get().bFacilityTest)
-    {
-        FPlatformMisc::RequestExitWithStatus(false, FVenueFacilities::RunSelfTest() ? 0 : 4);
-        return true;
-    }
-    if (FSimAppOptions::Get().bRoadDetailTest)
-    {
-        FPlatformMisc::RequestExitWithStatus(false, RunVenueRoadDetailTest() ? 0 : 4);
-        return true;
-    }
-	if (FSimAppOptions::Get().bFieldFinishTest)
-	{
-		FString Report;
-		const bool bPass=FFieldFinish::SelfTest();
-		if (!(Report = Reports.CmdRaceReportPath).IsEmpty())
-		{
-			FFileHelper::SaveStringToFile(bPass ? TEXT("pass") : TEXT("fail"), *Report);
-		}
-		FPlatformMisc::RequestExitWithStatus(false, bPass ? 0 : 4);
-		return true;
-	}
-	return false;
-}
-
 void ARaceSpectatorGameMode::StartRaceAudio(uint32 MenuLaps)
 {
     TArray<int32> SoundStyles;
@@ -863,7 +568,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 		uint32 Laps = 0;
 		const ERaceMenuStep Step = Menu.TickStartMenu(Laps);
 		if (Step == ERaceMenuStep::StartRace) StartRace(Laps);
-		else if (Step == ERaceMenuStep::Open) TickMenuTests();
+		else if (Step == ERaceMenuStep::Open) Qa.TickMenuTests();
 		return;
 	}
 	if (Menu.BroadcastIntroPendingLaps)
@@ -887,7 +592,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 	}
 	if (Screen.Hud) HudDesk.TickControlsAutoHide();
 	Cabin.CheckCockpitMouse();
-	if (TickMenuTestReport()) return;
+	if (Qa.TickMenuTestReport()) return;
 	if (Playback.Phase == ERacePhase::Preroll)
 	{
 		TickPreroll();
@@ -934,15 +639,8 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 	HudDesk.UpdateHud();
 	if (Perf) Timer.Mark(Perf->HUD);
 
-	if (Run.bScripted) RunScript(DeltaSeconds);
+	if (Run.bScripted) Qa.RunScript(DeltaSeconds);
 	else if (Run.RunSeconds > 0.0 && Playback.PlaySeconds >= Run.RunSeconds - 1e-9) Summary.FinishRun();
-}
-
-bool ARaceSpectatorGameMode::TickMenuTestReport()
-{
-	if (!(Run.StartMenuTestLaps && StartMenuHudCaptureAt > 0. && FPlatformTime::Seconds() - StartMenuHudCaptureAt > .5)) return false;
-	ReportStartMenuTest();
-	return true;
 }
 
 /** Waits until enough of the race is computed, with the opening card up, then starts playback. */
@@ -985,19 +683,7 @@ void ARaceSpectatorGameMode::BeginPlayback(int64 Published, int64 Target)
 		Menu.TraceBroadcastIntro(TEXT("live"), Published, Target);
 		Menu.RemoveBroadcastIntro();
 	}
-	if (Run.StartMenuTestLaps) BeginMenuTestReport();
-}
-
-void ARaceSpectatorGameMode::BeginMenuTestReport()
-{
-	if (Run.bFormulaRace && Run.bUseDirector && Desk.Director && AppCam) Desk.UpdateDirector(0.f);
-	HudDesk.UpdateHud();
-	if (StartMenuHudCapturePath.IsEmpty()) ReportStartMenuTest();
-	else
-	{
-		FScreenshotRequest::RequestScreenshot(StartMenuHudCapturePath, true, false);
-		StartMenuHudCaptureAt = FPlatformTime::Seconds();
-	}
+	if (Run.StartMenuTestLaps) Qa.BeginMenuTestReport();
 }
 
 /** The shown time follows the frame delta. */
@@ -1096,478 +782,6 @@ void ARaceSpectatorGameMode::UpdateSound(const FPictureMoment& P, float DeltaSec
         RaceAudio.TraceVisibility(P.Frame,DeltaSeconds,Said,Seen(Said.Car),Seen(Said.Car2),
             Desk.AppliedShot.Car,Desk.AppliedShot.Car2,int32(Desk.AppliedShot.Kind));
     }
-}
-
-void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
-{
-	// Operations, one per frame, separated by ';':
-	//   wait:S (wall seconds)  waitframes:N (until N frames are computed)  pause  play  speed:X
-	//   skip:S  seek:S  live  nextpass  shot:NAME  pose:LABEL  key:NAME[+shift]  quit
-	const double Now = FPlatformTime::Seconds();
-	if (Now < ScriptWaitUntil || Playback.Phase != ERacePhase::Playing)
-	{
-		return;
-	}
-	if (PendingRelease.IsValid())
-	{
-		if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
-		{
-			if (PendingRelease.IsValid()) { PC->InputKey(FInputKeyEventArgs::CreateSimulated(PendingRelease, IE_Released, 0.f)); }
-			if (bShiftHeld) { PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::LeftShift, IE_Released, 0.f)); }
-		}
-		PendingRelease = FKey();
-		bShiftHeld = false;
-		return;
-	}
-	if (ScriptPos >= Script.Num())
-	{
-		Summary.Quit();
-		return;
-	}
-	FString Op, Arg;
-	if (!Script[ScriptPos].Split(TEXT(":"), &Op, &Arg))
-	{
-		Op = Script[ScriptPos];
-	}
-	Op.TrimStartAndEndInline();
-	Arg.TrimStartAndEndInline();
-	if (Op == TEXT("quit")) { Summary.Quit(); return; }
-	using FStep = EScriptStep (ARaceSpectatorGameMode::*)(const FString&, const FString&);
-	static constexpr FStep Steps[] = {&ARaceSpectatorGameMode::RunPlaybackStep, &ARaceSpectatorGameMode::RunGarageStep,
-		&ARaceSpectatorGameMode::RunInputStep, &ARaceSpectatorGameMode::RunDisplayStep, &ARaceSpectatorGameMode::RunStateReportStep,
-		&ARaceSpectatorGameMode::RunHudReportStep, &ARaceSpectatorGameMode::RunGt3Step, &ARaceSpectatorGameMode::RunCaptureStep};
-	EScriptStep Result = EScriptStep::Unknown;
-	for (const FStep Step : Steps)
-	{
-		Result = (this->*Step)(Op, Arg);
-		if (Result != EScriptStep::Unknown) break;
-	}
-	if (Result == EScriptStep::Repeat) return;
-	if (Result == EScriptStep::Unknown)
-	{
-		UE_LOG(LogRaceSpectator, Warning, TEXT("SIMAPP script unknown op '%s'"), *Script[ScriptPos]);
-	}
-	++ScriptPos;
-}
-
-/** Moves the race: pause, speed, seek, live, the selected car, the fixed view. */
-ARaceSpectatorGameMode::EScriptStep ARaceSpectatorGameMode::RunPlaybackStep(const FString& Op, const FString& Arg)
-{
-	const double Now = FPlatformTime::Seconds();
-	if (Op == TEXT("waitframes"))
-	{
-		if (Playback.Recording->NumPublished() < FCString::Atoi64(*Arg) && !Playback.Worker->IsFinished())
-		{
-			return EScriptStep::Repeat;
-		}
-	}
-	else if (Op == TEXT("waitplay"))
-	{
-		if (Playback.PlaySeconds < FCString::Atod(*Arg) && !(Playback.Worker->IsFinished() && Playback.PlaySeconds >= Playback.LiveEdgeSeconds()))
-		{
-			return EScriptStep::Repeat;
-		}
-	}
-	else if (Op == TEXT("wait")) { ScriptWaitUntil = Now + FCString::Atod(*Arg); }
-	else if (Op == TEXT("pause")) { if (!Playback.bPaused) { Playback.TogglePause(); } }
-	else if (Op == TEXT("play")) { if (Playback.bPaused) { Playback.TogglePause(); } }
-	else if (Op == TEXT("speed")) { Playback.SetSpeed(FCString::Atof(*Arg)); }
-	else if (Op == TEXT("skip")) { Controls.SkipSeconds(FCString::Atod(*Arg)); }
-	else if (Op==TEXT("pitseek"))
-	{
-        int64 Begin=0;
-        int32 Car=INDEX_NONE;
-        FString Ord, Offset=Arg;
-        int32 Ordinal=0;
-        if(Arg.Split(TEXT(","),&Ord,&Offset)) Ordinal=FMath::Clamp(FCString::Atoi(*Ord)-1,0,23);
-        if(Field.PitCrew.FindService(*Playback.Recording,Ordinal,Begin,Car))
-        {
-            Desk.SelectCar(Car);
-            Run.VenueOverview=TEXT("pitwork");
-            Controls.SeekSeconds(Begin/double(SimFrameHz)+FCString::Atod(*Offset));
-        }
-        else
-        {
-            // Script-only probe waits for an actual complete stop to be
-            // published, not an invented animation or a hard-coded time.
-            return EScriptStep::Repeat;
-        }
-	}
-	else if (Op == TEXT("seek")) { Controls.SeekSeconds(FCString::Atod(*Arg)); UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op seek play_s=%.3f"), Playback.PlaySeconds); }
-	else if (Op == TEXT("seekfinish"))
-	{
-		// Relative to the leader's chequered flag (needs the frames to be computed already).
-		if (Facts.LeaderFinishFrame >= 0) { Controls.SeekSeconds(static_cast<double>(Facts.LeaderFinishFrame) / SimFrameHz + FCString::Atod(*Arg)); }
-		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op seekfinish play_s=%.3f finish_frame=%lld"), Playback.PlaySeconds, Facts.LeaderFinishFrame);
-	}
-	else if (Op == TEXT("live")) { Controls.GoLive(); }
-	else if (Op == TEXT("waitgrid")) { if (Playback.GridShow < FCString::Atod(*Arg)) { return EScriptStep::Repeat; } }
-	else if (Op == TEXT("seekgrid")) { if (Playback.GridShow < 0.0) { Playback.SetGridClock(FMath::Clamp(FCString::Atod(*Arg), -Grid.GridShowLength(), -0.001)); } }
-	else if (Op == TEXT("select")) { Desk.SelectCar(FCString::Atoi(*Arg) - 1); }
-	else if (Op == TEXT("nextpass")) { Controls.NextPass(); }
-	else if (Op == TEXT("venueview")) { Run.VenueOverview = Arg; }
-	else return EScriptStep::Unknown;
-	return EScriptStep::Done;
-}
-
-/** Fixed views in the garage. */
-ARaceSpectatorGameMode::EScriptStep ARaceSpectatorGameMode::RunGarageStep(const FString& Op, const FString& Arg)
-{
-	if (Op == TEXT("garagephoto") && Run.GaragePhotoCamera.bEnabled)
-	{
-        FGaragePhotoCamera Next;
-        if (!Next.Parse(Arg) || Next.Width != Run.GaragePhotoCamera.Width || Next.Height != Run.GaragePhotoCamera.Height)
-        {
-            Fail(TEXT("Garage photo script requires a valid camera with the same viewport size"), 3);
-            return EScriptStep::Repeat;
-        }
-        UCineCameraComponent* Cine = AppCam ? AppCam->GetCineCameraComponent() : nullptr;
-        if (!Cine)
-        {
-            Fail(TEXT("Garage photo script camera is unavailable"), 3);
-            return EScriptStep::Repeat;
-        }
-        Garage.GarageSetStudio(false);
-        Run.GaragePhotoCamera = Next;
-        View.ConfigureGaragePhotoLens(*Cine, Run.GaragePhotoCamera);
-        Garage.GarageSetStudio(true);
-	}
-	else if (Op == TEXT("garagepose") && Run.bGarage)
-	{
-		// QA-only: "yaw,pitch,distance,focal[,focus]" so one launch can capture
-		// calibrated reference views of a car (exterior view, auto-rotate off).
-		TArray<FString> V;
-		Arg.ParseIntoArray(V, TEXT(","));
-		if (V.Num() >= 4)
-		{
-			Garage.GarageYaw = FCString::Atod(*V[0]);
-			Garage.GaragePitch = FMath::Clamp(FCString::Atod(*V[1]), -45., 89.);
-			Garage.GarageDist = FMath::Max(330., FCString::Atod(*V[2]));
-			Garage.GarageQaFocal = FMath::Clamp(FCString::Atod(*V[3]), 10., 1200.);
-			Garage.bGarageQaFocal = true;
-			if (V.Num() >= 5) { Garage.GarageQaFocus = FCString::Atod(*V[4]); Garage.bGarageQaFocus = true; }
-			Garage.bGarageAuto = false;
-			Garage.GarageView = 0;
-			UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op garagepose %s"), *Arg);
-		}
-	}
-	else return EScriptStep::Unknown;
-	return EScriptStep::Done;
-}
-
-/** What a viewer would press, through the real key bindings. */
-ARaceSpectatorGameMode::EScriptStep ARaceSpectatorGameMode::RunInputStep(const FString& Op, const FString& Arg)
-{
-	const double Now = FPlatformTime::Seconds();
-	if (Op == TEXT("key"))
-	{
-		// Through the player controller's input stack, so the key bindings themselves are exercised.
-		const bool bShift = Arg.EndsWith(TEXT("+shift"));
-		const FKey Key(*Arg.Replace(TEXT("+shift"), TEXT("")));
-		HudDesk.NoteHudActivity(); // a scripted key stands for a real key press (the input watcher only sees Slate input)
-		if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
-		{
-			// Shift goes down a frame before the key and everything is released at the next step,
-			// as with a real keyboard (a chord reads the modifier state when the key is processed).
-			if (bShift && !bShiftHeld)
-			{
-				PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::LeftShift, IE_Pressed, 1.f));
-				bShiftHeld = true;
-				return EScriptStep::Repeat; // same step again next frame
-			}
-			PC->InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Pressed, 1.f));
-			PendingRelease = Key;
-		}
-		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op key=%s"), *Arg);
-		ScriptWaitUntil = Now + 0.3; // let the player input run before the next operation
-	}
-	else if (Op==TEXT("settingspanel")) { Menu.ToggleSettings(); }
-	else if (Op==TEXT("hudsettings"))
-	{
-        if (Screen.Hud && HudDesk.PlaybackBarVisible() && !Cabin.bCockpitMouseCaptured && HudDesk.HudActions->ToggleSettings)
-            HudDesk.HudActions->ToggleSettings();
-	}
-	else if (Op==TEXT("hudpoke")) { HudDesk.NoteHudActivity(); }
-	else if (Op==TEXT("cabinmouse"))
-	{
-        // Rehearse relative axes without a mouse button, through PlayerInput's real bindings.
-        FString X,Y;
-        if(APlayerController* PC=GetWorld()->GetFirstPlayerController(); PC && Arg.Split(TEXT(","),&X,&Y))
-        {
-            PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::MouseX,IE_Axis,FCString::Atof(*X),1));
-            PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::MouseY,IE_Axis,-FCString::Atof(*Y),1));
-        }
-        ScriptWaitUntil=Now+.2;
-	}
-	else if (Op==TEXT("cabmotion"))
-	{
-        Cabin.SetCabinMotion(FCString::Atof(*Arg));
-        RaceAudio.SaveSettings();
-	}
-	else if (Op == TEXT("f12"))
-	{
-		Controls.KeyScreenshot();
-		ScriptWaitUntil = Now + 0.5;
-	}
-	else return EScriptStep::Unknown;
-	return EScriptStep::Done;
-}
-
-/** Resolution and window mode. */
-ARaceSpectatorGameMode::EScriptStep ARaceSpectatorGameMode::RunDisplayStep(const FString& Op, const FString& Arg)
-{
-	if (Op==TEXT("resolution"))
-	{
-        for(const auto& P : RaceDisplayPresets::Table)
-            if(Arg==P.Command) { Display.SetDisplayResolution(P.Output,P.bUpscaled); break; }
-	}
-	else if (Op==TEXT("displaymode"))
-	{
-        if(Arg==TEXT("window")) Display.SetDisplayWindowMode(EWindowMode::Windowed);
-        else if(Arg==TEXT("borderless")) Display.SetDisplayWindowMode(EWindowMode::WindowedFullscreen);
-        else if(Arg==TEXT("full")) Display.SetDisplayWindowMode(EWindowMode::Fullscreen);
-	}
-	else return EScriptStep::Unknown;
-	return EScriptStep::Done;
-}
-
-/** Writes the state of one part for the checks. */
-ARaceSpectatorGameMode::EScriptStep ARaceSpectatorGameMode::RunStateReportStep(const FString& Op, const FString& Arg)
-{
-	const double Now = FPlatformTime::Seconds();
-	if (Op==TEXT("pitcrewstate"))
-	{
-        FString CrewReport;
-        if(FSimAppOptions::Get().PitCrewReport.Read(CrewReport))
-            Field.PitCrew.WriteReport(CrewReport+TEXT(".")+Arg);
-	}
-	else if (Op==TEXT("settingsstate"))
-	{
-        FString Path;
-        if(FSimAppOptions::Get().SettingsReport.Read(Path))
-            FFileHelper::SaveStringToFile(SettingsReport(),*(Path+TEXT(".")+Arg));
-	}
-	else if (Op==TEXT("barstate"))
-	{
-        // Playback bar auto-hide state (and the bar's on-screen rectangle) for verification.
-        FString Out;
-        if(FSimAppOptions::Get().BarReport.Read(Out))
-            FFileHelper::SaveStringToFile(FString::Printf(TEXT("%s\tplay_s=%.2f\t%s\n"),*Arg,Playback.PlaySeconds,*HudDesk.BarAutoHideReport()),
-                *Out,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);
-	}
-	else if (Op==TEXT("perfreset"))
-	{
-        Reports.FrameMs.Reset(); Reports.GameMs.Reset(); Reports.RenderMs.Reset(); Reports.GpuMs.Reset(); Reports.PlaybackTiming.Reset();
-	}
-	else if (Op==TEXT("resstate"))
-	{
-        const FIntPoint V=GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport
-            ? GEngine->GameViewport->Viewport->GetSizeXY() : FIntPoint::ZeroValue;
-        const auto* S=GEngine ? GEngine->GetGameUserSettings() : nullptr;
-        const FIntPoint P=S ? S->GetScreenResolution() : FIntPoint::ZeroValue;
-        FString Out;
-        if(FSimAppOptions::Get().ResolutionReport.Read(Out))
-            FFileHelper::SaveStringToFile(FString::Printf(TEXT("%s viewport=%dx%d chosen=%dx%d mode=%d scale=%.2f preset=%dx%d render=%dx%d upscale=%d view=%dx%d primary=%.4f secondary=%.4f desktop=%dx%d\n"),
-                *Arg,V.X,V.Y,P.X,P.Y,S ? int32(S->GetFullscreenMode()) : -1,IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"))->GetFloat(),
-                Display.DisplayPreset.X,Display.DisplayPreset.Y,Display.DisplayRenderSize.X,Display.DisplayRenderSize.Y,Display.bDisplayUpscaled?1:0,
-                Display.DisplayProbe?Display.DisplayProbe->ViewSize.X:0,Display.DisplayProbe?Display.DisplayProbe->ViewSize.Y:0,
-                Display.DisplayProbe?Display.DisplayProbe->PrimaryFraction:0.f,Display.DisplayProbe?Display.DisplayProbe->SecondaryFraction:0.f,
-                S?GetDisplayExtents(*S).Desktop.X:0,S?GetDisplayExtents(*S).Desktop.Y:0),
-                *Out,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);
-	}
-	else if (Op==TEXT("cabinstate"))
-	{
-        FString Out;
-        if(FSimAppOptions::Get().CockpitMouseReport.Read(Out))
-        {
-            const auto* PC=GetWorld()->GetFirstPlayerController();
-            FFileHelper::SaveStringToFile(FString::Printf(TEXT("%s mode=%d capture=%d cursor=%d yaw=%.4f pitch=%.4f\n"),
-                *Arg,Cabin.bCockpit,Cabin.bCockpitMouseCaptured,PC && PC->bShowMouseCursor,Cabin.CabinYaw,Cabin.CabinPitch)+
-                FString::Printf(TEXT(" frame=%lld travel=%s angle=%s strength=%.2f "),Playback.ShownFrame(),
-                    *Cabin.CabinMotionNow.ToString(),*Cabin.CabinMotionAngle.ToString(),Cabin.CabinMotionStrength)+Field.GT3RearView.Report()+TEXT("\n"),
-                *Out,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);
-        }
-	}
-	else if (Op == TEXT("pose"))
-	{
-		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP pose label=%s play_s=%.6f frame=%lld hash=0x%016llx"), *Arg, Playback.PlaySeconds, Playback.ShownFrame(), Field.PoseHash());
-	}
-	else return EScriptStep::Unknown;
-	return EScriptStep::Done;
-}
-
-/** Writes what the race screen shows. */
-ARaceSpectatorGameMode::EScriptStep ARaceSpectatorGameMode::RunHudReportStep(const FString& Op, const FString& Arg)
-{
-	if (Op == TEXT("broadcaststate"))
-	{
-        FString Out;
-        if (FSimAppOptions::Get().BroadcastHudReport.Read(Out))
-        {
-            HudDesk.UpdateHud();
-            const FHudModel& M = *Screen.HudModel;
-            FString Line = FString::Printf(
-                TEXT("%s	frame=%lld	hud=%d	board=%d	controls=%d	paused=%d	reds=%d	phase=%s	story=%s	pair=%s	metric=%s\n"),
-                *Arg, Playback.ShownFrame(), M.bShowRaceHud, M.bShowBoard, M.bShowControls, M.bPaused, M.RedLights,
-                *M.RacePhase, *M.StoryLabel, *M.StoryDrivers, *M.StoryMetric);
-            const APlayerController* PC = GetWorld()->GetFirstPlayerController();
-            Line.RemoveFromEnd(TEXT("\n"));
-            Line+=FString::Printf(TEXT("\tsub_en=%s\tsub_ja=%s"),*M.Subtitle.English,*M.Subtitle.Japanese);
-            if(Screen.Hud) Line+=TEXT("\t")+Screen.Hud->RightRailReport();
-            Line += FString::Printf(TEXT("\tcapture=%d\tcursor=%d\tsettings=%d\n"),
-                Cabin.bCockpitMouseCaptured, PC && PC->bShowMouseCursor, Screen.SettingsPanel.IsValid());
-            FFileHelper::SaveStringToFile(Line, *Out, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
-        }
-	}
-	else if (Op == TEXT("boardstate"))
-	{
-		FString Out;
-		if (FSimAppOptions::Get().BoardReport.Read(Out))
-		{
-			HudDesk.UpdateHud();
-			const int64 I = Playback.ShownFrame();
-			FString Line = FString::Printf(TEXT("%s shown=%d rows=%d frame=%lld expanded=%d"), *Arg, Screen.HudModel->bShowBoard, Screen.HudModel->NumRows, I, Screen.HudModel->bTowerExpanded);
-			for (int32 R = 0; R < Screen.HudModel->NumRows; ++R)
-			{
-				const FTowerRow& Row = Screen.HudModel->Rows[R];
-				Line += FString::Printf(TEXT(" row%d=%d,%d,%d,%s,%d"), R + 1, Row.Car + 1, Screen.HudModel->RowVisible(R), Row.PosDelta, *Row.State, Row.bClose);
-			}
-			for (int32 R = 0; R < Screen.HudModel->NumRows && I >= 0; ++R)
-			{
-				const FTowerRow& Row = Screen.HudModel->Rows[R];
-				const auto* S = FindStatus(Playback.Recording->Get(I), static_cast<uint32>(Row.Car));
-				Line += FString::Printf(TEXT(" %d:%s:%.5f"), Row.Car + 1, *Row.SpeedKmh, S ? S->speed_mps : -1.0);
-			}
-			Line += TEXT("\n");
-			FFileHelper::SaveStringToFile(Line, *Out, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
-		}
-	}
-	else return EScriptStep::Unknown;
-	return EScriptStep::Done;
-}
-
-/** Goes to the first recorded exhaust burst or hard braking. */
-ARaceSpectatorGameMode::EScriptStep ARaceSpectatorGameMode::RunGt3Step(const FString& Op, const FString& Arg)
-{
-	if (Op == TEXT("gt3fire"))
-	{
-        // Inspection only. Seek relative to the first actual recorded burst, never synthesize a flame.
-        int32 Car=INDEX_NONE;
-        int64 Start=INDEX_NONE;
-        int32 Events=0;
-        for(int64 I=0; I<Playback.Recording->NumPublished(); ++I)
-        {
-            const FSimFrame& F=Playback.Recording->Get(I);
-            for(int32 C=0; C<int32(F.CarCount); ++C)
-            {
-                if(F.AfterfireAge[C]!=1) { continue; }
-                ++Events;
-                if(Start==INDEX_NONE) { Start=I; Car=C; }
-            }
-        }
-        if(Start!=INDEX_NONE)
-        {
-            Run.VenueOverview=FString::Printf(TEXT("gt3rear%d"),Car+1);
-            const int64 SeekFrame=FMath::Clamp<int64>(Start+FMath::Clamp(FCString::Atoi(*Arg),-60,60),0,Playback.Recording->NumPublished()-1);
-            Controls.SeekSeconds(double(SeekFrame)/SimFrameHz);
-            FString ReportPath;
-            if(!(ReportPath = Reports.CmdGT3ReportPath).IsEmpty())
-            {
-                const FSimFrame& On=Playback.Recording->Get(Start);
-                const FSimFrame& Sample=Playback.Recording->Get(SeekFrame);
-                TArray<FString> Traces;
-                for(int64 I=FMath::Max<int64>(0,Start-24); I<=Start; ++I)
-                    Traces.Add(FString::Printf(TEXT("%.2f"),Playback.Recording->Get(I).Pedals[Car].throttle));
-                FFileHelper::SaveStringToFile(FString::Printf(TEXT(
-                    "events=%d car=%d start=%lld frame=%lld age=%d sample_rpm=%.1f trigger_rpm=%.1f trigger_speed=%.2f trigger_brake=%.3f throttle_trace=%s\n"),
-                    Events,Car+1,Start,SeekFrame,Sample.AfterfireAge[Car],Sample.EngineRpm[Car],On.EngineRpm[Car],
-                    On.Status[Car].speed_mps,On.Pedals[Car].brake,*FString::Join(Traces,TEXT(","))),
-                    *(ReportPath+TEXT(".fire")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);
-            }
-        }
-	}
-	else if (Op == TEXT("gt3brake"))
-	{
-        // Test-only: jump to the first sustained moving brake application of the selected model.
-        const int32 Car=FMath::Clamp(FCString::Atoi(*Arg)-1,0,SimMaxCars-1);
-        int64 Target=INDEX_NONE;
-        double Peak=0.0;
-        for(int64 I=243; I+3<Playback.Recording->NumPublished(); ++I)
-        {
-            const FSimFrame& F=Playback.Recording->Get(I);
-            if(F.Status[Car].speed_mps<=10.0 || F.Pedals[Car].brake<=Peak) { continue; }
-            bool bHeld=true;
-            for(int32 Offset=-3; Offset<=3; ++Offset)
-                bHeld &= Field.GT3Effects.IsBrake(*Playback.Recording,I+Offset,Car);
-            if(bHeld) { Target=I; Peak=F.Pedals[Car].brake; }
-        }
-        if(Target!=INDEX_NONE) { Controls.SeekSeconds(double(Target)/SimFrameHz); }
-        FString SamplePath;
-        if(!(SamplePath = Reports.CmdGT3ReportPath).IsEmpty())
-            FFileHelper::SaveStringToFile(FString::Printf(TEXT("frame=%lld\ncar=%d\npedal=%.6f\n"),Target,Car+1,
-                Target==INDEX_NONE ? -1.0 : Playback.Recording->Get(Target).Pedals[Car].brake),
-                *(SamplePath+TEXT(".sample")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);
-	}
-	else return EScriptStep::Unknown;
-	return EScriptStep::Done;
-}
-
-/** Saves the picture; in the photo garage also where fixed points of the car landed. */
-ARaceSpectatorGameMode::EScriptStep ARaceSpectatorGameMode::RunCaptureStep(const FString& Op, const FString& Arg)
-{
-	const double Now = FPlatformTime::Seconds();
-	if (Op == TEXT("shot"))
-	{
-		const FString Path = FPaths::ConvertRelativePathToFull(
-			FPaths::Combine(SimOutDir(), FString::Printf(TEXT("m3_%s.png"), *Arg)));
-		if (Run.GaragePhotoCamera.bEnabled && !WriteGaragePhotoProjection(Path)) return EScriptStep::Repeat;
-		FScreenshotRequest::RequestScreenshot(Path, true, false);
-		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op shot=%s play_s=%.3f frame=%lld"), *Path, Playback.PlaySeconds, Playback.ShownFrame());
-		ScriptWaitUntil = Now + 0.5; // the request is served at the end of a later frame
-	}
-	else return EScriptStep::Unknown;
-	return EScriptStep::Done;
-}
-
-bool ARaceSpectatorGameMode::WriteGaragePhotoProjection(const FString& Path)
-{
-    const APlayerController* PC = GetWorld()->GetFirstPlayerController();
-    const ULocalPlayer* Player = PC ? PC->GetLocalPlayer() : nullptr;
-    const UGameViewportClient* ViewportClient = GetWorld()->GetGameViewport();
-    const int32 Slot = Garage.GarageSlots.IsValidIndex(Garage.GarageIndex) ? Garage.GarageSlots[Garage.GarageIndex] : INDEX_NONE;
-    FSceneViewProjectionData Projection;
-    if (!Player || !ViewportClient || !ViewportClient->Viewport || !Field.CarTransforms.IsValidIndex(Slot)
-        || !Player->GetProjectionData(ViewportClient->Viewport, Projection))
-    {
-        Fail(TEXT("Road Sport garage photo projection is not available"), 3);
-        return false;
-    }
-    const FIntRect Rect = Projection.GetConstrainedViewRect();
-    const FMatrix Matrix = Projection.ComputeViewProjectionMatrix();
-    // Vehicle-local witness points verify the actual rendered projection without moving the subject.
-    const FVector Witnesses[] = {FVector(0,0,70), FVector(100,-65,40),
-        FVector(-120,70,35), FVector(5,-45,125)};
-    FString Measured = FString::Printf(TEXT("view_rect=%d,%d,%d,%d\n"),
-        Rect.Min.X, Rect.Min.Y, Rect.Max.X, Rect.Max.Y);
-    for (const FVector& Point : Witnesses)
-    {
-        const FVector World = Field.CarTransforms[Slot].TransformPositionNoScale(Point);
-        FVector2D Pixel;
-        if (!FSceneView::ProjectWorldToScreen(World, Rect, Matrix, Pixel, true))
-        {
-            Fail(TEXT("Road Sport garage photo witness is behind the camera"), 3);
-            return false;
-        }
-        Measured += FString::Printf(TEXT("%.3f,%.3f,%.3f,%.6f,%.6f\n"),
-            Point.X, -Point.Y, Point.Z, Pixel.X, Pixel.Y);
-    }
-    if (!FFileHelper::SaveStringToFile(Measured, *(Path + TEXT(".projection.txt")),
-        FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
-    {
-        Fail(TEXT("Could not write Road Sport garage photo projection report"), 3);
-        return false;
-    }
-	return true;
 }
 
 void ARaceSpectatorGameMode::Fail(const FString& What, int32 ExitCode)

@@ -60,6 +60,7 @@
 #include "RaceMenuFlow.h"
 #include "RaceControls.h"
 #include "RaceRunSummary.h"
+#include "RaceSpectatorQa.h"
 #include "RaceSpectatorGameMode.generated.h"
 
 class ACineCameraActor;
@@ -130,6 +131,7 @@ public:
 	FRaceMenuFlow Menu{*this};
 	FRaceControls Controls{*this};
 	FRaceRunSummary Summary{*this};
+	FRaceSpectatorQa Qa{*this};
 
 	/** Prepares the race and starts its worker: the steps below, in this order. */
 	void StartRace(uint32 MenuLaps = 0);
@@ -141,77 +143,34 @@ public:
 	bool ReadRaceFiles(FSimRaceInputs& Inputs);
 	bool PrepareCars(const std::string& SpecJson, uint32 Mixed);
 	void ResetViews();
-	bool RunSelfTests();
 	void StartRaceAudio(uint32 MenuLaps);
 	bool StartWorker(FSimRaceInputs&& Inputs);
 	void SaveLastRaceSetup(const FRacePlan& Plan) const;
-	bool TickMenuTestReport();
 	void TickPreroll();
 	void BeginPlayback(int64 Published, int64 Target);
-	void BeginMenuTestReport();
 	void AdvanceClock(float DeltaSeconds);
 	void TickReplay(float DeltaSeconds, bool bWasReplay);
 	void MoveCamera(float DeltaSeconds, bool bReplay, bool bWasReplay);
 	FPictureMoment DescribePicture(double PictureSeconds, double MotionSeconds) const;
 	void UpdateSound(const FPictureMoment& P, float DeltaSeconds);
-	void TickMenuTests();
 	void ReadSavedSettings();
 	void ReadCommandLine();
-	bool RunSettingsSelfTests();
-	bool ReadMenuTests();
 	void ReadGarageTravel();
 	bool WantsStartMenu() const;
-    void TickSettingsTest(double MenuAge);
-    FString SettingsReport() const;
-	FString SettingsTestReport, SettingsTestCapture;
-    double SettingsTestOpenedAt=0., SettingsTestFinishedAt=0.;
-    int32 SettingsTestExit=0;
-	void ReportStartMenuTest();
-    bool bStartMenuTestMouse = false;
-    bool bStartMenuTestRain = false;
-    bool bStartMenuTestDamage = false;
-	FString StartMenuReportPath;
-	FString StartMenuCapturePath;
-	FString StartMenuHudCapturePath;
-	double StartMenuHudCaptureAt = 0.;
 
-    bool bStartMenuTestFormula = false, bStartMenuTestRoad = false;
     FRaceAudio RaceAudio;
 	void Fail(const FString& What, int32 ExitCode);
-
-	void RunScript(float DeltaSeconds);
-	/** Repeat: the same step runs again next frame (it waits, or the app is ending). */
-	enum class EScriptStep : uint8 { Unknown, Done, Repeat };
-	EScriptStep RunPlaybackStep(const FString& Op, const FString& Arg);
-	EScriptStep RunGarageStep(const FString& Op, const FString& Arg);
-	EScriptStep RunInputStep(const FString& Op, const FString& Arg);
-	EScriptStep RunDisplayStep(const FString& Op, const FString& Arg);
-	EScriptStep RunStateReportStep(const FString& Op, const FString& Arg);
-	EScriptStep RunHudReportStep(const FString& Op, const FString& Arg);
-	EScriptStep RunGt3Step(const FString& Op, const FString& Arg);
-	EScriptStep RunCaptureStep(const FString& Op, const FString& Arg);
-	bool WriteGaragePhotoProjection(const FString& Path);
 
 	// Cameras and director (M4).
 	/** Circuit, venue, pit crew, rigs, cameras and map, in this order. False: Fail() has been called. */
 	bool SetupTrackAndRigs();
-    bool bMenuRoundTripFirst=false;
 
 	bool bCmdRaceReport = false;
 	bool bCmdSeconds = false;
 	double CmdSecondsValue = 0.0;
-	// Read per frame by TickStartMenu, TickDrive and Tick; cached here with the others.
-	bool bCmdGarageMenuTest = false;
 
 	UPROPERTY()
 	TObjectPtr<ACineCameraActor> Camera;
-
-	// Verification script (M3).
-	TArray<FString> Script;
-	int32 ScriptPos = 0;
-	double ScriptWaitUntil = 0.0;
-	FKey PendingRelease;
-	bool bShiftHeld = false;
 
 	UPROPERTY()
 	TObjectPtr<ACineCameraActor> AppCam;
