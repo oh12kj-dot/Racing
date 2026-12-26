@@ -4272,63 +4272,96 @@ namespace
 
 bool ARaceSpectatorGameMode::SetupTrackAndRigs()
 {
-	const FString Assets = SimAssetsDir();
+	if (!BuildCircuit()) return false;
+	if (bCmdVenueWalls && !FSimAppOptions::Get().bNoVenueScenery)
+	{
+		FString PitJson;
+		if (!BuildVenue(PitJson) || !PreparePitCrew(PitJson) || !BuildRoadDetail()) return false;
+	}
+	if (!LoadRigs()) return false;
+	GiveRigsTo(*Director);
+	if (!SpawnAppCamera()) return false;
+	FindSectorBounds();
+	DrawTrackMap();
+	SpawnPip();
+	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP rigs=%d lap_m=%.1f sectors=%d map=%d pip=%d"), RigS.Num(), Track.Length,
+		LapSectorCount, bMapReady ? 1 : 0, PipCamActor.IsValid() ? 1 : 0);
+	return true;
+}
+
+bool ARaceSpectatorGameMode::BuildCircuit()
+{
 	FString Error;
-	if (!Track.Load(Assets / TEXT("tracks/aoyama_ring.frames.json"), Error) || !SpawnTrackMesh(GetWorld(), Track, Error, bRaceRain, bCmdVenueWalls))
+	if (!Track.Load(SimAssetsDir() / TEXT("tracks/aoyama_ring.frames.json"), Error) || !SpawnTrackMesh(GetWorld(), Track, Error, bRaceRain, bCmdVenueWalls))
 	{
 		Fail(FString::Printf(TEXT("track: %s"), *Error), 3);
 		return false;
 	}
+	return true;
+}
 
-    FString VenueProbeFile;
-    FSimAppOptions::Get().VenueProbe.Read(VenueProbeFile);
-    auto MarkVenue = [&](const TCHAR* Step) {
-        if (!VenueProbeFile.IsEmpty())
-            FFileHelper::SaveStringToFile(FString(Step)+TEXT("\n"), *VenueProbeFile,
-                FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);
-    };
-    if (bCmdVenueWalls &&
-        !FSimAppOptions::Get().bNoVenueScenery)
+/** -SimAppVenueProbe=: how far the venue's construction got. */
+void ARaceSpectatorGameMode::MarkVenue(const TCHAR* Step) const
+{
+	FString File;
+	if (!FSimAppOptions::Get().VenueProbe.Read(File) || File.IsEmpty()) return;
+	FFileHelper::SaveStringToFile(FString(Step) + TEXT("\n"), *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
+		&IFileManager::Get(), FILEWRITE_Append);
+}
+
+bool ARaceSpectatorGameMode::BuildVenue(FString& PitJson)
+{
+    MarkVenue(TEXT("terrain-start"));
+    const bool bPolish = !FSimAppOptions::Get().bNoVenuePolish;
+    if (!VenueScene.Build(GetWorld(), Track,bPolish))
     {
-        MarkVenue(TEXT("terrain-start"));
-        const bool bPolish = !FSimAppOptions::Get().bNoVenuePolish;
-        if (!VenueScene.Build(GetWorld(), Track,bPolish))
-        {
-            Fail(TEXT("cannot create Aoyama background terrain"), 3);
-            return false;
-        }
-        MarkVenue(TEXT("terrain-ready"));
-        bVenueSight = !FSimAppOptions::Get().bNoVenueSight;
-        FString PitJson;
-        if (!FFileHelper::LoadFileToString(PitJson, *(Assets / TEXT("tracks/aoyama_ring.pit.json"))) ||
-            !VenueFacilities.Build(GetWorld(),Track,VenueScene,PitJson,bPolish,VenueMotion::WindDirection(Seed)))
-        {
-            MarkVenue(TEXT("facilities-failed"));
-            Fail(TEXT("cannot create Aoyama trackside facilities"),3);
-            return false;
-        }
-        MarkVenue(bPolish ? TEXT("facilities-polished") : TEXT("facilities-baseline"));
-        MarkVenue(TEXT("facilities-ready"));
-        if (bPolish && FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1)
-            VenueScreens.Build(GetWorld(),Track,VenueScene);
-        VenueWind.Begin(GetWorld(),Seed);
-        if (!bRoadRace || (TotalLaps==8 && !FSimAppOptions::Get().bNoPitCrew))
-        {
-            const bool bCrewReady=PitCrew.Build(GetWorld(),Track,PitJson,bFormulaRace,TotalLaps==8,bRoadRace,Assets);
-            if (bRoadRace && !bCrewReady) { Fail(TEXT("cannot prepare Road Sport pit crew"),3); return false; }
-        }
-        if (!SpawnVenueRoadDetail(GetWorld(),Track,VenueScene))
-        {
-            MarkVenue(TEXT("road-markings-failed"));
-            Fail(TEXT("cannot create Aoyama road markings"),3);
-            return false;
-        }
-        MarkVenue(TEXT("road-markings-ready"));
+        Fail(TEXT("cannot create Aoyama background terrain"), 3);
+        return false;
     }
+    MarkVenue(TEXT("terrain-ready"));
+    bVenueSight = !FSimAppOptions::Get().bNoVenueSight;
+    if (!FFileHelper::LoadFileToString(PitJson, *(SimAssetsDir() / TEXT("tracks/aoyama_ring.pit.json"))) ||
+        !VenueFacilities.Build(GetWorld(),Track,VenueScene,PitJson,bPolish,VenueMotion::WindDirection(Seed)))
+    {
+        MarkVenue(TEXT("facilities-failed"));
+        Fail(TEXT("cannot create Aoyama trackside facilities"),3);
+        return false;
+    }
+    MarkVenue(bPolish ? TEXT("facilities-polished") : TEXT("facilities-baseline"));
+    MarkVenue(TEXT("facilities-ready"));
+    if (bPolish && FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1)
+        VenueScreens.Build(GetWorld(),Track,VenueScene);
+    VenueWind.Begin(GetWorld(),Seed);
+	return true;
+}
 
+bool ARaceSpectatorGameMode::PreparePitCrew(const FString& PitJson)
+{
+    if (!bRoadRace || (TotalLaps==8 && !FSimAppOptions::Get().bNoPitCrew))
+    {
+        const bool bCrewReady=PitCrew.Build(GetWorld(),Track,PitJson,bFormulaRace,TotalLaps==8,bRoadRace,SimAssetsDir());
+        if (bRoadRace && !bCrewReady) { Fail(TEXT("cannot prepare Road Sport pit crew"),3); return false; }
+    }
+	return true;
+}
+
+bool ARaceSpectatorGameMode::BuildRoadDetail()
+{
+    if (!SpawnVenueRoadDetail(GetWorld(),Track,VenueScene))
+    {
+        MarkVenue(TEXT("road-markings-failed"));
+        Fail(TEXT("cannot create Aoyama road markings"),3);
+        return false;
+    }
+    MarkVenue(TEXT("road-markings-ready"));
+	return true;
+}
+
+bool ARaceSpectatorGameMode::LoadRigs()
+{
 	FString Text;
 	TSharedPtr<FJsonObject> Root;
-	const FString RigPath = Assets / TEXT("tracks/aoyama_ring.cameras.json");
+	const FString RigPath = SimAssetsDir() / TEXT("tracks/aoyama_ring.cameras.json");
 	if (!FFileHelper::LoadFileToString(Text, *RigPath)
 		|| !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) || !Root.IsValid())
 	{
@@ -4344,11 +4377,17 @@ bool ARaceSpectatorGameMode::SetupTrackAndRigs()
 		RigLoc.Add(Track.ToUe(S, Lateral, C->GetNumberField(TEXT("height"))));
 		LowRigLoc.Add(Track.ToUe(S, Lateral, 2.9));
 	}
-	Director->SetRigs(RigS, Track.Length);
+	return true;
+}
+
+/** The director chooses among these rigs, and asks here how high each must stand to see a car. */
+void ARaceSpectatorGameMode::GiveRigsTo(IRaceDirector& Chooser)
+{
+	Chooser.SetRigs(RigS, Track.Length);
 	if (bRigSight && bVenueSight)
 	{
 		// Rig choice and the tripod lift see the same wall/hill model, along the shot's path.
-		Director->SetRigSight([this](int32 Rig, EBroadcastRig Kind, int32 Car, int32 Car2, double T) -> double
+		Chooser.SetRigSight([this](int32 Rig, EBroadcastRig Kind, int32 Car, int32 Car2, double T) -> double
 		{
 			const TArray<FVector>& Eyes = Kind == EBroadcastRig::LowFixed ? LowRigLoc : RigLoc;
 			const double Begin = FPlatformTime::Seconds();
@@ -4368,7 +4407,10 @@ bool ARaceSpectatorGameMode::SetupTrackAndRigs()
 			return Lift;
 		});
 	}
+}
 
+bool ARaceSpectatorGameMode::SpawnAppCamera()
+{
 	FActorSpawnParameters Params;
 	Params.Name = TEXT("AppCam");
 	AppCam = GetWorld()->SpawnActor<ACineCameraActor>(ACineCameraActor::StaticClass(), FTransform::Identity, Params);
@@ -4395,6 +4437,11 @@ bool ARaceSpectatorGameMode::SetupTrackAndRigs()
                 Photo.FocalPx, Photo.PrincipalPx.X, Photo.PrincipalPx.Y);
         }
 	}
+	return true;
+}
+
+void ARaceSpectatorGameMode::FindSectorBounds()
+{
 	// Sector bounds for the display-only sector scan: the track's splits plus S/F.
 	LapSectorBounds.Reset();
 	LapSectorSfIdx = INDEX_NONE;
@@ -4426,7 +4473,10 @@ bool ARaceSpectatorGameMode::SetupTrackAndRigs()
 			LapSectorCount = 0;
 		}
 	}
+}
 
+void ARaceSpectatorGameMode::DrawTrackMap()
+{
 	// Track-map centreline, normalized once (stations are sim x/z on the ground plane).
 	MapLinePts.Reset();
 	bMapReady = false;
@@ -4451,54 +4501,51 @@ bool ARaceSpectatorGameMode::SetupTrackAndRigs()
 		}
 		bMapReady = MapLinePts.Num() >= 2;
 	}
+}
 
-	// PiP camera + capture target (held at the subject car's onboard pose each frame).
+/** PiP camera + capture target (held at the subject car's onboard pose each frame). */
+void ARaceSpectatorGameMode::SpawnPip()
+{
+	FActorSpawnParameters PipParams;
+	PipParams.Name = TEXT("PipCam");
+	PipCamActor = GetWorld()->SpawnActor<ACineCameraActor>(ACineCameraActor::StaticClass(), FTransform::Identity, PipParams);
+	PipRT = NewObject<UTextureRenderTarget2D>(this);
+	if (PipCamActor.IsValid() && PipRT.IsValid())
 	{
-		FActorSpawnParameters PipParams;
-		PipParams.Name = TEXT("PipCam");
-		PipCamActor = GetWorld()->SpawnActor<ACineCameraActor>(ACineCameraActor::StaticClass(), FTransform::Identity, PipParams);
-		PipRT = NewObject<UTextureRenderTarget2D>(this);
-		if (PipCamActor.IsValid() && PipRT.IsValid())
-		{
-			PipRT->InitCustomFormat(640, 360, PF_B8G8R8A8, false);
-			PipRT->UpdateResource();
-			PipCapture = NewObject<USceneCaptureComponent2D>(PipCamActor.Get());
-			PipCapture->SetupAttachment(PipCamActor->GetRootComponent());
-			PipCapture->RegisterComponent();
-			PipCapture->TextureTarget = PipRT.Get();
-			PipCapture->CaptureSource = SCS_FinalColorLDR;
-			PipCapture->FOVAngle = 55.f;
-			PipCapture->bCaptureEveryFrame = false;
-			PipCapture->bCaptureOnMovement = false;
-			// Same lean setup as FRaceBattlePip: without it every capture is a full second view (shadows, Lumen).
-			PipCapture->bAlwaysPersistRenderingState = false;
-			PipCapture->MaxViewDistanceOverride = 12000.f;
-			PipCapture->LODDistanceFactor = 2.f;
-			PipCapture->ShowFlags.SetDynamicShadows(false);
-			PipCapture->ShowFlags.SetMotionBlur(false);
-			PipCapture->ShowFlags.SetEyeAdaptation(false);
-			PipCapture->ShowFlags.SetBloom(false);
-			PipCapture->ShowFlags.SetScreenSpaceReflections(false);
-			PipCapture->ShowFlags.SetAmbientOcclusion(false);
-			PipCapture->ShowFlags.SetVolumetricFog(false);
-			PipCapture->PostProcessSettings.bOverride_DynamicGlobalIlluminationMethod = true;
-			PipCapture->PostProcessSettings.DynamicGlobalIlluminationMethod = EDynamicGlobalIlluminationMethod::None;
-			PipCapture->PostProcessSettings.bOverride_ReflectionMethod = true;
-			PipCapture->PostProcessSettings.ReflectionMethod = EReflectionMethod::None;
-			PipCapture->PostProcessBlendWeight = 1.f;
-		}
-		else
-		{
-			PipCamActor.Reset();
-			PipCapture.Reset();
-			PipRT.Reset();
-			bPipEnabled = false;
-		}
+		PipRT->InitCustomFormat(640, 360, PF_B8G8R8A8, false);
+		PipRT->UpdateResource();
+		PipCapture = NewObject<USceneCaptureComponent2D>(PipCamActor.Get());
+		PipCapture->SetupAttachment(PipCamActor->GetRootComponent());
+		PipCapture->RegisterComponent();
+		PipCapture->TextureTarget = PipRT.Get();
+		PipCapture->CaptureSource = SCS_FinalColorLDR;
+		PipCapture->FOVAngle = 55.f;
+		PipCapture->bCaptureEveryFrame = false;
+		PipCapture->bCaptureOnMovement = false;
+		// Same lean setup as FRaceBattlePip: without it every capture is a full second view (shadows, Lumen).
+		PipCapture->bAlwaysPersistRenderingState = false;
+		PipCapture->MaxViewDistanceOverride = 12000.f;
+		PipCapture->LODDistanceFactor = 2.f;
+		PipCapture->ShowFlags.SetDynamicShadows(false);
+		PipCapture->ShowFlags.SetMotionBlur(false);
+		PipCapture->ShowFlags.SetEyeAdaptation(false);
+		PipCapture->ShowFlags.SetBloom(false);
+		PipCapture->ShowFlags.SetScreenSpaceReflections(false);
+		PipCapture->ShowFlags.SetAmbientOcclusion(false);
+		PipCapture->ShowFlags.SetVolumetricFog(false);
+		PipCapture->PostProcessSettings.bOverride_DynamicGlobalIlluminationMethod = true;
+		PipCapture->PostProcessSettings.DynamicGlobalIlluminationMethod = EDynamicGlobalIlluminationMethod::None;
+		PipCapture->PostProcessSettings.bOverride_ReflectionMethod = true;
+		PipCapture->PostProcessSettings.ReflectionMethod = EReflectionMethod::None;
+		PipCapture->PostProcessBlendWeight = 1.f;
 	}
-
-	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP rigs=%d lap_m=%.1f sectors=%d map=%d pip=%d"), RigS.Num(), Track.Length,
-		LapSectorCount, bMapReady ? 1 : 0, PipCamActor.IsValid() ? 1 : 0);
-	return true;
+	else
+	{
+		PipCamActor.Reset();
+		PipCapture.Reset();
+		PipRT.Reset();
+		bPipEnabled = false;
+	}
 }
 
 void ARaceSpectatorGameMode::BuildDirectorInput(int64 FrameIdx, FDirectorInput& Out)

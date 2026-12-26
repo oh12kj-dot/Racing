@@ -233,7 +233,19 @@ private:
 	
 
 	// Cameras and director (M4).
+	/** Circuit, venue, pit crew, rigs, cameras and map, in this order. False: Fail() has been called. */
 	bool SetupTrackAndRigs();
+	bool BuildCircuit();
+	void MarkVenue(const TCHAR* Step) const;
+	bool BuildVenue(FString& PitJson);
+	bool PreparePitCrew(const FString& PitJson);
+	bool BuildRoadDetail();
+	bool LoadRigs();
+	void GiveRigsTo(IRaceDirector& Chooser);
+	bool SpawnAppCamera();
+	void FindSectorBounds();
+	void DrawTrackMap();
+	void SpawnPip();
 	void BuildDirectorInput(int64 FrameIdx, FDirectorInput& Out);
 	void UpdateDirector(float DeltaSeconds, bool bOmitLivePicture = false);
 	void UpdateInstantReplay(float DeltaSeconds);
