@@ -81,6 +81,7 @@
 | `-SimAppLegacyRainSky` | スイッチ | CourseLook.h | 雨の空・霧・光を前の値に戻す |
 | `-SimAppLegacyRainTrail` | スイッチ | CourseLook.h | 雨の間接光の設定を前に戻す（車の後ろに影が何本も残る） |
 | `-SimAppLegacyRoadFinish` | スイッチ | CourseLook.h | 路面と縁石の材質（まだら・走行方向の筋・タイヤの汚れ）を、写真に合わせる前に戻す |
+| `-SimAppLegacyScreenWater` | スイッチ | CourseLook.h | 車内から見たフロントガラスの水滴を、景色が曲がって映る粒から、以前の縁取りの板に戻す |
 | `-SimAppLegacySparks` | スイッチ | CourseLook.h | 火花を全クラス共通の前の形に戻し、フォーミュラの底の火花を出さない |
 | `-SimAppLegacyWetGlass` | スイッチ | CourseLook.h | 雨のワイパーと水滴を、GT3 の車内だけに戻す（一般車と外からの眺めでは描かない） |
 | `-SimAppLegacyWetRoad` | スイッチ | CourseLook.h | 雨の路面（水たまりの縁、波紋、濡れた芝と砂利）を前の形に戻す |

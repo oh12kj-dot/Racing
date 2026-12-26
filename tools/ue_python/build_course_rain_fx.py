@@ -105,3 +105,118 @@ return C*Gain*.85*pow(max(T,0.),2.2)*Open*smoothstep(.30,.46,r)*(1.-smoothstep(.
 assert mel.connect_material_property(c,'',u.MaterialProperty.MP_EMISSIVE_COLOR)
 mel.recompile_material(m); assert lib.save_loaded_asset(m,False)
 u.log('COURSE_RAIN_FX_SAVED')
+
+# Water on the windscreen, seen from the seat. UV: centimetres on the glass (x from the car's left, y up).
+# Each drop is a small lens: it shows the road and sky upside down, dark where it turns towards the roof.
+# The wiper is solved per drop, so the glass is clear behind the blade and fills again with new, finer drops.
+m=material('M_CourseScreenWater')
+m.set_editor_property('blend_mode',u.BlendMode.BLEND_TRANSLUCENT)
+m.set_editor_property('shading_model',u.MaterialShadingModel.MSM_UNLIT)
+m.set_editor_property('two_sided',True)
+def vector(k,y,v=(0,0,0,0)): return expr(m,u.MaterialExpressionVectorParameter,-800,y,parameter_name=k,default_value=u.LinearColor(*v))
+uv=expr(m,u.MaterialExpressionTextureCoordinate,-800,-300)
+water=custom(m,'''
+struct FN
+{
+    float4 WA,WB; float2 RA,RB; float Mirror,Width,Clock,Beat;
+    float4 H(float2 p){ float4 q=frac(p.xyxy*float4(.1031,.1030,.0973,.1099)); q+=dot(q,q.wzxy+33.33); return frac((q.xxyz+q.yzzw)*q.zywx); }
+    float N(float2 p){ float2 i=floor(p),f=frac(p); f=f*f*(3.-2.*f); return lerp(lerp(H(i).x,H(i+float2(1,0)).x,f.x),lerp(H(i+float2(0,1)).x,H(i+1).x,f.x),f.y); }
+    // x: seconds since a blade last passed this point, y: the number of that pass, z: distance from the arm's hub (0: never wiped)
+    float3 Arm(float2 P,float4 W,float2 R)
+    {
+        float2 D=P-W.xy; if(Mirror>.5) D.x=Width-P.x-W.x;
+        float L=length(D),A=atan2(D.y,D.x);
+        if(L<=R.x || L>=R.y || A<=W.z || A>=W.w) return float3(1e4,0,0);
+        float S=(A-W.z)/(W.w-W.z),F=(.5-sin(asin(1.-2.*S)/3.))*.5;      // inverse of the blade's smoothstep
+        float K1=floor(Beat-F),K2=floor(Beat-1.+F);
+        float T1=Beat-F-K1,T2=Beat-1.+F-K2;
+        return T1<T2 ? float3(T1,2.*K1,L) : float3(T2,2.*K2+1.,L);
+    }
+    float3 Wiped(float2 P){ float3 A=Arm(P,WA,RA); if(RB.y>0.){ float3 B=Arm(P,WB,RB); if(B.x<A.x) A=float3(B.x,B.y+.5,B.z); } return A; }
+};
+FN Fn; Fn.WA=WipeA; Fn.WB=WipeB; Fn.RA=Reach.xy; Fn.RB=Reach.zw; Fn.Mirror=Pane.x; Fn.Width=Pane.y; Fn.Clock=Clock; Fn.Beat=Beat;
+float Wind=saturate((Speed-8.)/45.);
+float2 Off=0; float Cover=0,Dark=0;
+float Px=max(length(ddx(UV)),length(ddy(UV)));             // a pixel, in centimetres
+static const float Cells[6]={.42,.55,.83,1.24,2.1,4.3};
+for(int L=0;L<6;++L)
+{
+    float S=Cells[L]*Grow,Rot=.35+L*1.07;
+    float2x2 M=float2x2(cos(Rot),-sin(Rot),sin(Rot),cos(Rot));
+    float2 P=mul(M,UV)/S,Cell=floor(P);
+    float4 A=Fn.H(Cell+L*37.+Seed);
+    float2 Rough=mul(Cell+.5,M)*S;
+    float3 W=Fn.Wiped(Rough);
+    float Since=W.x*Period,Turn=W.y;
+    float Life=5.+7.*A.w;
+    if(W.x>9e3){ float B=Clock/Life+A.z; Turn=floor(B); Since=(B-Turn)*Life; }
+    float4 B=Fn.H(Cell+float2(Turn*5.3+L*91.+Seed,Turn*2.1+17.));
+    // Fine drops come back at once, the large ones need the time a blade does not give them.
+    float Fill=W.x>9e3 ? (L<3?.85:.60) : (L<2?.78:L==2?.55:L==3?.24:L==4?.06:0.);
+    float Born=B.x/max(Fill,.001);
+    if(Born>=1.) continue;
+    float Age=Since-Born*(W.x>9e3?Life*.55:Period*.9);
+    if(Age<0.) continue;
+    float R=lerp(.10,.30,B.w*B.w*B.w)*(L>3?1.15:1.);                 // many small, few large
+    float2 C=.36+.28*B.yz;
+    float2 D=mul(P-Cell-C,M)/R;                                       // back to the axes of the glass
+    float4 E=Fn.H(Cell*1.7+float2(L*13.+Turn,Seed+5.));
+    float An=atan2(D.y,D.x);
+    float Big=saturate((R*S-.10)/.25);
+    float Edge=1.+Big*(.16*sin(An*2.+E.x*6.28)+.10*sin(An*3.+E.y*6.28))+.05*sin(An*5.+E.z*6.28);
+    D.y/=1.+Big*(.25+.5*E.w);
+    float Q=length(D)/Edge;
+    float Soft=clamp(Px/(R*S)*1.4,.10,.9);
+    float K=(1.-smoothstep(1.-Soft,1.,Q))*smoothstep(0.,.06,Age);
+    if(W.x>9e3) K*=1.-smoothstep(.93,1.,Since/Life);
+    K*=saturate(R*S/Px*.8);                                           // below a pixel it only tints
+    if(K<=.002) continue;
+    Off=lerp(Off,-D*(.35+.65*Q*Q),K);
+    Dark=lerp(Dark,.10+.62*smoothstep(.55,1.,Q)*saturate(.62+.5*D.y/max(Q,.2)),K);
+    Cover=max(Cover,K);
+}
+// Rivulets where no blade reaches, and the thin film a blade leaves for a moment.
+float3 Me=Fn.Wiped(UV);
+if(Me.x<9e3)
+{
+    float T=Me.x*Period,Line=Fn.N(float2(Me.z*7.,Me.y*3.1)),Fine=Fn.N(float2(Me.z*23.,Me.y*1.7+9.));
+    float Film=exp(-T*7.)*smoothstep(.52,.80,Line*.65+Fine*.35)*smoothstep(0.,.02,T);
+    Off+=float2(.10,-.16)*(Fine-.5)*Film; Dark=max(Dark,.10*Film); Cover=max(Cover,.55*Film);
+}
+else
+{
+    float Lane=floor(UV.x/7.5); float4 A=Fn.H(float2(Lane+Seed,3.));
+    float X=(Lane+.25+.5*A.x)*7.5+1.1*(Fn.N(float2(UV.y*.16,Lane*9.+Seed))-.5)*2.+.35*(Fn.N(float2(UV.y*.7,Lane*5.))-.5);
+    float Flow=Fn.N(float2(UV.y*.11+Clock*lerp(.35,-.9,Wind)*(.5+A.y),Lane*3.+Seed));
+    float Wd=.10+.18*A.z*Fn.N(float2(UV.y*.5,Lane)),Q=(UV.x-X)/Wd;
+    float K=step(A.w,.55)*(1.-smoothstep(.75,1.,abs(Q)))*smoothstep(.45,.60,Flow)*saturate(Wd/Px*.8);
+    Off=lerp(Off,float2(-Q*.7,.15),K); Dark=lerp(Dark,.08+.5*smoothstep(.45,1.,abs(Q))*(Q>0.?1.:.35),K); Cover=max(Cover,K);
+}
+return float4(Off,Cover,Dark);
+''',[('UV',uv,''),('Clock',scalar(m,'RainTime',0.,0),''),('Beat',scalar(m,'WipeBeat',0.,60),''),('Period',scalar(m,'WipePeriod',1.55,120),''),
+     ('Speed',scalar(m,'SpeedMps',0.,180),''),('Seed',scalar(m,'Seed',0.,240),''),('Grow',scalar(m,'Grow',1.,1000),''),('WipeA',vector('WipeA',300),'RGBA'),('WipeB',vector('WipeB',500),'RGBA'),
+     ('Reach',vector('Reach',700),'RGBA'),('Pane',vector('Pane',900),'RGBA')])
+water.set_editor_property('output_type',u.CustomMaterialOutputType.CMOT_FLOAT4)
+def mask(src,**ch):
+    e=expr(m,u.MaterialExpressionComponentMask,100,0,**{k:k in ch for k in 'rgba'}); assert mel.connect_material_expressions(src,'',e,''); return e
+def code(c,out,pins):
+    e=custom(m,c,pins); e.set_editor_property('output_type',out); return e
+off=mask(water,r=1,g=1); cover=mask(water,b=1); dark=mask(water,a=1)
+screen=expr(m,u.MaterialExpressionScreenPosition,-800,1100)
+# A drop bends the view by up to about 13 degrees: the picture inside it is upside down and nearly complete.
+look=code('return clamp(V+float2(Off.x*.11,-Off.y*.19),.004,.996);',u.CustomMaterialOutputType.CMOT_FLOAT2,[('V',screen,'ViewportUV'),('Off',off,'')])
+def scene(cls,where):
+    e=expr(m,cls,300,0); assert mel.connect_material_expressions(where,'',e,'UVs') or mel.connect_material_expressions(where,'',e,'Coordinates') or mel.connect_material_expressions(where,'',e,'') ; return e
+through=scene(u.MaterialExpressionSceneColor,look); far=scene(u.MaterialExpressionSceneDepth,look)
+straight=expr(m,u.MaterialExpressionSceneColor,300,200)
+rgb=code('''
+// The bent ray left the glass long before the roof or the dashboard: those pixels are not what it sees.
+float3 C=lerp(Straight,Through,smoothstep(250.,420.,Depth));
+return max(C*(1.-Dark)*1.04,0.);
+''',u.CustomMaterialOutputType.CMOT_FLOAT3,[('Through',through,''),('Straight',straight,''),('Depth',far,''),('Dark',dark,'')])
+assert mel.connect_material_property(rgb,'',u.MaterialProperty.MP_EMISSIVE_COLOR)
+# Trim right behind the glass (pillars, the lip of the dashboard) hides its water: only an open view shows drops.
+behind=expr(m,u.MaterialExpressionSceneDepth,300,400); here=expr(m,u.MaterialExpressionPixelDepth,300,500)
+seen=code('return Cover*smoothstep(18.,55.,Behind-Here);',u.CustomMaterialOutputType.CMOT_FLOAT1,[('Cover',cover,''),('Behind',behind,''),('Here',here,'')])
+assert mel.connect_material_property(seen,'',u.MaterialProperty.MP_OPACITY)
+mel.recompile_material(m); assert lib.save_loaded_asset(m,False)

@@ -57,6 +57,10 @@ namespace
         double Radius,Height,Roll,Depth;
         FLinearColor Color;
     };
+    // One arm: hub and length on the pane (in pane widths, from the driver's rest side), inner radius, swept angles.
+    struct FWiper { double U,V,Length,Hub,A0,A1; };
+    constexpr FWiper OneArm[]={{.483,.105,.45,.15,A0,A1}};
+    constexpr FWiper TwoArms[]={{.135,.055,.44,.10,.05,1.62},{.515,.055,.385,.09,.07,1.70}};
     double Cycle(double T) { return T-FMath::FloorToDouble(T); }
     double Ease(double T) { return T*T*(3.-2.*T); }
 }
@@ -148,12 +152,20 @@ void FRaceWetVisuals::Bind(AActor* Owner,const TArray<TArray<TWeakObjectPtr<AAct
     auto* AirM=UMaterialInstanceDynamic::Create(Soft,Owner);
     AirM->SetScalarParameterValue(TEXT("GlassBead"),3.f);
     Air=Create(Owner,TEXT("AirRainCards"),AirM,AirLimit,4);
-    auto* Water=UMaterialInstanceDynamic::Create(Soft,Owner);
-    Water->SetScalarParameterValue(TEXT("GlassBead"),1.f);
-    Beads=Create(Owner,TEXT("WindscreenBeads"),Water,BeadLimit*(1+OutsideDrops),6);
+    auto* Bead=UMaterialInstanceDynamic::Create(Soft,Owner);
+    Bead->SetScalarParameterValue(TEXT("GlassBead"),1.f);
+    Beads=Create(Owner,TEXT("WindscreenBeads"),Bead,BeadLimit*(1+OutsideDrops),6);
     auto* Rubber=UMaterialInstanceDynamic::Create(Soft,Owner);
     Rubber->SetScalarParameterValue(TEXT("GlassBead"),2.f);
     Blade=Create(Owner,TEXT("WindshieldWiperBlade"),Rubber,BladeLimit*2*(1+OutsideArms),7);
+    if(CourseLook::ScreenWater())
+        if(auto* Look=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_CourseScreenWater.M_CourseScreenWater")))
+        {
+            auto* Live=UMaterialInstanceDynamic::Create(Look,Owner);
+            Water=Create(Owner,TEXT("WindscreenWater"),Live,1,5);
+            WaterLook=Live;
+        }
+    UE_LOG(LogTemp,Display,TEXT("SIMAPP course_vfx screen_water=%d"),Water.IsValid()?1:0);
     if(Road && CourseLook::WetGlass())
     {
         TMap<int32,int32> ByFamily;
@@ -378,9 +390,12 @@ void FRaceWetVisuals::Draw(const FSimRecording& R,int64 Frame,double Seconds,con
         for(int32 I=FMath::Min(OutsideArms,Seen.Num())-1;I>=0;--I)
             DrawPane(R,Frame,Seconds,Seen[I].Car,true,I<OutsideDrops && Seen[I].D<DropRange ? Drops : None,Arm);
     }
+    if(!bCabinGlass && Water.IsValid()) Water->SetVisibility(false);
     if(bCabinGlass)
     {
-        DrawPane(R,Frame,Seconds,CabinCar,false,Drops,Arm);
+        FCards None(0,Cam);
+        const bool bSheet=ShowScreenWater(Seconds,R.Get(Frame).Status[CabinCar].speed_mps,CabinCar);
+        DrawPane(R,Frame,Seconds,CabinCar,false,bSheet ? None : Drops,Arm);
         Parked+=(R.Get(Frame).Status[CabinCar].speed_mps<.5);
     }
     // Look around freely: both windscreen geometry and blade are anchored in
@@ -389,6 +404,80 @@ void FRaceWetVisuals::Draw(const FSimRecording& R,int64 Frame,double Seconds,con
     Arm.Draw(Blade.Get());
     BeadPeak=FMath::Max(BeadPeak,Drops.Count);
     BladePeak=FMath::Max(BladePeak,Arm.Count);
+}
+
+// The drops live in the material; here only the pane itself, the arms that wipe it and the race clock.
+bool FRaceWetVisuals::ShowScreenWater(double Seconds,double Speed,int32 Car)
+{
+    if(!Water.IsValid() || !WaterLook.IsValid()) return false;
+    const FGlass& G=Glass[GlassIndex[Car]];
+    const double Width=G.Bounds.GetSize().Y;
+    const bool bRaked=G.Wipers==2;
+    auto* Look=WaterLook.Get();
+    if(WaterPane!=GlassIndex[Car])
+    {
+        WaterPane=GlassIndex[Car];
+        // The traced height field stops short of the slanted edges. Carry the glass on under the roof and the pillars,
+        // which hide the rest, so that the water does not end in a straight line.
+        constexpr int32 Rim=1,WY=FGlass::NY+2*Rim,WZ=FGlass::NZ+2*Rim;
+        TArray<float> X; X.Init(Missing,WY*WZ);
+        for(int32 J=0;J<FGlass::NZ;++J)
+            for(int32 I=0;I<FGlass::NY;++I) X[(J+Rim)*WY+I+Rim]=G.Depth[J*FGlass::NY+I];
+        for(int32 Pass=0;Pass<5;++Pass)
+        {
+            const TArray<float> Was=X;
+            for(int32 J=0;J<WZ;++J)
+                for(int32 I=0;I<WY;++I)
+                {
+                    if(Was[J*WY+I]>Missing*.5f) continue;
+                    float Sum=0.f; int32 N=0;
+                    for(const FIntPoint D:{FIntPoint(1,0),FIntPoint(-1,0),FIntPoint(0,1),FIntPoint(0,-1)})
+                    {
+                        const int32 I2=I+2*D.X,J2=J+2*D.Y;
+                        if(I2<0 || I2>=WY || J2<0 || J2>=WZ) continue;
+                        const float Near=Was[(J+D.Y)*WY+I+D.X],Far=Was[J2*WY+I2];
+                        if(Near>Missing*.5f && Far>Missing*.5f && FMath::Abs(Near-Far)<25.f) { Sum+=2.f*Near-Far; ++N; }
+                    }
+                    if(N) X[J*WY+I]=Sum/N;
+                }
+        }
+        TArray<FVector> V; TArray<FVector2D> UV; TArray<int32> Tris;
+        for(int32 J=0;J<WZ;++J)
+            for(int32 I=0;I<WY;++I)
+            {
+                const double A=double(I-Rim)/(FGlass::NY-1),B=double(J-Rim)/(FGlass::NZ-1);
+                const FVector P(X[J*WY+I],FMath::Lerp(G.Bounds.Min.Y,G.Bounds.Max.Y,A),FMath::Lerp(G.Bounds.Min.Z,G.Bounds.Max.Z,B));
+                V.Add(P+(bRaked ? FVector(-.36,0.,-.71) : FVector(-.38,0.,0.))); // just inside the glass
+                UV.Add(FVector2D(A*Width,B*G.Aspect*Width));
+            }
+        for(int32 J=0;J+1<WZ;++J)
+            for(int32 I=0;I+1<WY;++I)
+            {
+                const int32 K=J*WY+I,L=K+WY;
+                const float Lo=FMath::Min(FMath::Min(X[K],X[K+1]),FMath::Min(X[L],X[L+1])),Hi=FMath::Max(FMath::Max(X[K],X[K+1]),FMath::Max(X[L],X[L+1]));
+                if(Lo>Missing*.5f && Hi-Lo<40.f) Tris.Append({K,L,K+1,K+1,L,L+1});
+            }
+        for(auto& P:V) if(P.X<Missing*.5) P=G.Bounds.GetCenter(); // unused corners must not stretch the bounds
+        Water->CreateMeshSection_LinearColor(0,V,Tris,{},UV,{},{},false,false);
+        const FWiper* Set=bRaked ? TwoArms : OneArm;
+        const auto Arc=[&](const FWiper& W){return FLinearColor(W.U*Width,W.V*G.Aspect*Width,W.A0,W.A1);};
+        const FWiper& Last=Set[G.Wipers-1];
+        Look->SetVectorParameterValue(TEXT("WipeA"),Arc(Set[0]));
+        Look->SetVectorParameterValue(TEXT("WipeB"),Arc(Last));
+        Look->SetVectorParameterValue(TEXT("Reach"),FLinearColor(Set[0].Hub*Width,Set[0].Length*Width,
+            bRaked ? Last.Hub*Width : 0.,bRaked ? Last.Length*Width : 0.));
+        Look->SetVectorParameterValue(TEXT("Pane"),FLinearColor(bRaked && G.bRightHand ? 1.f : 0.f,Width,0.f,0.f));
+        Look->SetScalarParameterValue(TEXT("WipePeriod"),Period);
+        Look->SetScalarParameterValue(TEXT("Grow"),bRaked ? 1.f : 1.9f); // the racing screen is further from the seat
+    }
+    Water->SetWorldTransform(GlassComponents[Car]->GetComponentTransform());
+    const double WetTime=FMath::Max(0.,Seconds);
+    Look->SetScalarParameterValue(TEXT("RainTime"),float(WetTime));
+    Look->SetScalarParameterValue(TEXT("WipeBeat"),float(WetTime/Period+Cycle(Car*.381966))); // the phase DrawPane gives the arm
+    Look->SetScalarParameterValue(TEXT("SpeedMps"),float(Speed));
+    Look->SetScalarParameterValue(TEXT("Seed"),float(Car*3));
+    Water->SetVisibility(true);
+    return true;
 }
 
 void FRaceWetVisuals::DrawPane(const FSimRecording& R,int64 Frame,double Seconds,int32 Car,bool bOutside,FCards& Drops,FCards& Arm)
@@ -418,10 +507,7 @@ void FRaceWetVisuals::DrawPane(const FSimRecording& R,int64 Frame,double Seconds
     const double Aspect=G.Aspect;
     // Left-hand drive: the arms rest towards the passenger and sweep up to the driver's pillar.
     // Right-hand drive is the mirror image. U is measured from the car's left.
-    struct FWiper { double U,V,Length,Hub,A0,A1; };
-    static constexpr FWiper Single[]={{.483,.105,.45,.15,A0,A1}};
-    static constexpr FWiper Pair[]={{.135,.055,.44,.10,.05,1.62},{.515,.055,.385,.09,.07,1.70}};
-    const FWiper* Set=G.Wipers==2?Pair:Single;
+    const FWiper* Set=G.Wipers==2?TwoArms:OneArm;
     const auto Side=[&](double U){return G.bRightHand?1.-U:U;};
     const double Stroke=Ease(1.-FMath::Abs(2.*Phase-1.));
     int32 Cleared=0;

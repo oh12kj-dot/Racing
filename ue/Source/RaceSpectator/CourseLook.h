@@ -32,6 +32,8 @@ namespace CourseLook
 
     // Rain on windscreens: road cars as well as GT3, and seen from outside as well as from the seat.
     inline bool WetGlass() { static const bool b=!Off(TEXT("SimAppLegacyWetGlass")); return b; }
+    // From the seat: refracting drops on the pane itself instead of outlined cards.
+    inline bool ScreenWater() { static const bool b=WetGlass() && !Off(TEXT("SimAppLegacyScreenWater")); return b; }
 
     // Stage 3: smoke, dust and sparks. Off means the former effect, except wheelspin, which had none.
     inline bool LockSmoke() { static const bool b=!Off(TEXT("SimAppLegacyLockSmoke")); return b; }

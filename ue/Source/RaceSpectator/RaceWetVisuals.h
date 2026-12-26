@@ -30,8 +30,11 @@ private:
     };
     TArray<TWeakObjectPtr<UPrimitiveComponent>> GlassComponents;
     void DrawPane(const FSimRecording& Recording,int64 Frame,double Seconds,int32 Car,bool bOutside,FCards& Drops,FCards& Arm);
+    bool ShowScreenWater(double Seconds,double Speed,int32 Car); // false: draw the cards
     TArray<int32> GlassIndex;
     TArray<FGlass> Glass;
-    TWeakObjectPtr<UProceduralMeshComponent> Spray, Air, Beads, Blade;
+    TWeakObjectPtr<UProceduralMeshComponent> Spray, Air, Beads, Blade, Water;
+    TWeakObjectPtr<class UMaterialInstanceDynamic> WaterLook;
+    int32 WaterPane=INDEX_NONE;
     int32 AirPeak=0, SprayPeak=0, BeadPeak=0, ClearedPeak=0, BladePeak=0, Frames=0, Parked=0;
 };
