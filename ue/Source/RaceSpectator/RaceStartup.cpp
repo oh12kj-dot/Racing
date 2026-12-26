@@ -227,7 +227,12 @@ void FRaceStartup::StartRace(uint32 MenuLaps)
 	// The race is computed on its own thread and needs nothing of the venue: it starts first, so that the seconds of
 	// lead it must have before the picture starts pass while the venue is built. A drive waits: its clock is the player's.
 	const bool bDrive = Inputs.bPlayerDrive;
-	if (!bDrive && !StartWorker(MoveTemp(Inputs))) return;
+	DrawNames(MenuLaps);
+	if (!bDrive)
+	{
+		if (!StartWorker(MoveTemp(Inputs))) return;
+		Host.Menu.ShowGridEarly();
+	}
 	Host.IncidentLog.ResetIncidents();
 	Host.Replay.ResetReplayNotes();
 	Host.Desk.ResetAirTime();
@@ -237,7 +242,7 @@ void FRaceStartup::StartRace(uint32 MenuLaps)
 	}
 	if (Host.Run.bUseDirector) { Host.Field.HeatShimmer.Bind(GetWorld(), Host.Venue.Track, Host.Run.bRaceRain); }
 
-	StartRaceAudio(MenuLaps);
+	StartRaceAudio();
 	if (bDrive && !StartWorker(MoveTemp(Inputs))) return;
 	SaveLastRaceSetup(Plan);
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP start preset=%u mixed=%u follow_gap=%u laps=%u seed=%llu arm=%u run_s=%.1f preroll_s=%.1f max_frames=%lld frame_bytes=%d cg_height_m=%.3f car_actor_groups=%d camera=%s"),
@@ -512,15 +517,19 @@ void FRaceStartup::ResetViews()
 	}
 }
 
-void FRaceStartup::StartRaceAudio(uint32 MenuLaps)
+void FRaceStartup::DrawNames(uint32 MenuLaps)
+{
+    // This race's drivers are drawn from the common-name pool by the race seed (display only;
+    // the sim never sees them). Set before the opening card, the audio cast (surname callouts) and the HUD draw.
+    // In a series they are drawn once for all its races.
+    RaceRoster::SetSeed(Host.SeriesDesk.BeginSeriesRace(MenuLaps!=0));
+}
+
+void FRaceStartup::StartRaceAudio()
 {
     TArray<int32> SoundStyles;
     for(int32 C=0;C<SimMaxCars;++C)
         SoundStyles.Add(Host.Run.bRoadRace ? RoadSportRoster::FamilyBySlot(C) : Host.Run.bFormulaRace ? (C/2)%5 : Host.Field.GT3Cockpit.BodyStyle(C));
-    // This race's drivers are drawn from the common-name pool by the race seed (display only;
-    // the sim never sees them). Set before the audio cast (surname callouts) and the HUD draw.
-    // In a series they are drawn once for all its races.
-    RaceRoster::SetSeed(Host.SeriesDesk.BeginSeriesRace(MenuLaps!=0));
     Host.RaceAudio.Init(&Host,Host.Venue.Track,SimAssetsDir(),SoundStyles,Host.Run.Seed,Host.Run.bFormulaRace,Host.Run.bRoadRace);
     Host.Facts.PitComparison.Reset();
     Host.Facts.PitCompareView={};

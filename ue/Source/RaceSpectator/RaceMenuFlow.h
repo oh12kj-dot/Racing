@@ -20,6 +20,10 @@ public:
 	bool TickReturnToStart();
 	uint32 TakeIntroLaps();
 	void ShowPreroll(int64 Published, int64 Target);
+	/** Puts the first five of the grid on the opening card before the venue is built, so that there is time to read them. */
+	void ShowGridEarly();
+	/** False while the opening card with the grid has not been on screen long enough to read. */
+	bool GridWasRead() const;
 	/** Shows and steps the start menu. StartRace: the choice is made and RaceLaps holds its laps. */
 	ERaceMenuStep TickStartMenu(uint32& RaceLaps);
 	FRaceStartActions StartMenuActions();
@@ -40,6 +44,8 @@ public:
 	uint32 BroadcastIntroPendingLaps = 0;
 	uint64 BroadcastIntroQueuedFrame = 0;
 	bool bGridPreviewShown = false;
+	double GridShownAt = 0.0;      // FPlatformTime::Seconds()
+	uint64 GridShownFrame = 0;
 	bool bForceBroadcastIntro = false;
 	bool bSettingsPriorPaused=false, bSettingsPriorCapture=false, bSettingsPriorCursor=true;
 	bool bWaitingForRaceChoice = false;

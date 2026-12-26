@@ -27,7 +27,8 @@ public:
 	bool ReadRaceFiles(FSimRaceInputs& Inputs);
 	bool PrepareCars(const std::string& SpecJson, uint32 Mixed);
 	void ResetViews();
-	void StartRaceAudio(uint32 MenuLaps);
+	void DrawNames(uint32 MenuLaps);
+	void StartRaceAudio();
 	bool StartWorker(FSimRaceInputs&& Inputs);
 	void SaveLastRaceSetup(const FRacePlan& Plan) const;
 	void ReadSavedSettings();

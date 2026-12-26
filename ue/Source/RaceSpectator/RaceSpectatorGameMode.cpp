@@ -239,6 +239,7 @@ void ARaceSpectatorGameMode::TickPreroll()
 	const int64 Needed = static_cast<int64>(Run.PrerollSeconds * SimFrameHz) + 1;
 	const int64 Target = FMath::Min(Needed, Playback.Recording->MaxFrames());
 	if (Screen.BroadcastIntro) Menu.ShowPreroll(Published, Target);
+	if (Screen.BroadcastIntro && !Menu.GridWasRead()) return;
 	if (Published >= Target || (Playback.Worker->IsFinished() && Published > 0)) BeginPlayback(Published, Target);
 }
 
