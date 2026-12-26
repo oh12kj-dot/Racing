@@ -67,6 +67,13 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
+	// Before the parts: UE keeps the place of a UPROPERTY in 16 bits, and the parts and RaceAudio are larger than 64 KB.
+	UPROPERTY()
+	TObjectPtr<ACineCameraActor> Camera;
+
+	UPROPERTY()
+	TObjectPtr<ACineCameraActor> AppCam;
+
 	// The parts, lowest layer first. A part may use the ones above it in this list.
 	FRaceRunConfig Run{*this};
 	FRaceReports Reports{*this};
@@ -104,11 +111,4 @@ public:
 
     FRaceAudio RaceAudio;
 	void Fail(const FString& What, int32 ExitCode);
-
-	UPROPERTY()
-	TObjectPtr<ACineCameraActor> Camera;
-
-	UPROPERTY()
-	TObjectPtr<ACineCameraActor> AppCam;
-
 };

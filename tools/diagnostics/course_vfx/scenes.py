@@ -49,16 +49,18 @@ def fresh(d):
     shutil.rmtree(d, ignore_errors=True); d.mkdir(parents=True); return d
 
 
-def digest(pkg, out, cases="S1,S2,S3,S4", fast=False):
+def digest(pkg, out, cases="S1,S2,S3,S4", fast=False, seconds=0):
     """fast: the cases side by side and the picture clock fixed at 0.1 s a frame. The race is computed on its own thread and
-    the digest covers only that, so both ways give the same values (docs/optimize/2026-12-26/03b-faster-checks.md)."""
+    the digest covers only that, so both ways give the same values (docs/optimize/2026-12-26/03b-faster-checks.md).
+    seconds: only that much of the race; compare it with another short run, or with the digest_at lines of a whole race's log."""
     exe = next(pkg.glob("RaceSpectator/Binaries/Win64/RaceSpectator*.exe"))
 
     def go(s):
         d = fresh(out / s)
         bench.room()
+        end = [f"-SimAppSeconds={seconds}"] if seconds else ["-SimAppScript=waitframes:99999999;quit"]
         subprocess.run([str(exe), "RaceSpectator", f"-UserDir={d}", "-nullrhi", "-nosound", "-unattended", "-NoSplash", *BASE, *CLASS[s], "-SimAppLaps=2",
-                        *(["-benchmark", "-fps=10"] if fast else []), f"-abslog={d / 'run.log'}", "-SimAppScript=waitframes:99999999;quit"], cwd=exe.parent, timeout=1800)
+                        *(["-benchmark", "-fps=10"] if fast else []), f"-abslog={d / 'run.log'}", *end], cwd=exe.parent, timeout=1800)
         t = (d / "run.log").read_text("utf-8", "replace")
         v = [(re.findall(rf"SIMAPP {k}=(\S+)", t) or ["0"])[-1] for k in ("digest", "frames_hashed", "finish_frame")]
         print(s, *v, flush=True)
@@ -170,14 +172,14 @@ def effects(pkg, out, case, extra):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(); sp = ap.add_subparsers(dest="mode", required=True)
-    p = sp.add_parser("digest"); p.add_argument("pkg", type=Path); p.add_argument("out", type=Path); p.add_argument("--cases", default="S1,S2,S3,S4"); p.add_argument("--fast", action="store_true")
+    p = sp.add_parser("digest"); p.add_argument("pkg", type=Path); p.add_argument("out", type=Path); p.add_argument("--cases", default="S1,S2,S3,S4"); p.add_argument("--fast", action="store_true"); p.add_argument("--seconds", type=int, default=0)
     p = sp.add_parser("timing"); p.add_argument("out"); p.add_argument("--a", required=True); p.add_argument("--b"); p.add_argument("--cases", default="S1,S5,S2,S3,S4")
     p.add_argument("--reps", type=int, default=3); p.add_argument("--all", action="store_true"); p.add_argument("--early", action="store_true"); p.add_argument("--xa", default=""); p.add_argument("--xb", default="")
     p = sp.add_parser("summary"); p.add_argument("out", type=Path)
     for n in ("views", "effects"):
         p = sp.add_parser(n); p.add_argument("pkg", type=Path); p.add_argument("out", type=Path); p.add_argument("case"); p.add_argument("--x", default=""); p.add_argument("--only", default="")
     o = ap.parse_args()
-    if o.mode == "digest": digest(o.pkg.resolve(), o.out.resolve(), o.cases, o.fast)
+    if o.mode == "digest": digest(o.pkg.resolve(), o.out.resolve(), o.cases, o.fast, o.seconds)
     elif o.mode == "timing": timing(o)
     elif o.mode == "summary": summary(o.out.resolve())
     elif o.mode == "views": views(o.pkg.resolve(), o.out.resolve(), o.case, o.x.split(), o.only)

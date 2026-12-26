@@ -411,7 +411,7 @@ void FRaceVenuePA::Dispatch(int64 Frame, const FSimFrame& A, const FSimFrame& B,
     }
     // The venue's closing notices, each once.
     const int32 NoticeAt = static_cast<int32>(ECue::Notice);
-    if (bThanksSaid && SinceFlag >= NoticeSeconds * SimFrameHz && FMath::CountBits(uint64(UsedMask[NoticeAt])) < Lines[NoticeAt].Num())
+    if (bThanksSaid && SinceFlag >= NoticeSeconds * SimFrameHz && FMath::CountBits64(uint64(UsedMask[NoticeAt])) < Lines[NoticeAt].Num())
     {
         Say(ECue::Notice, Frame, INDEX_NONE, 0);
     }

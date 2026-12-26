@@ -198,6 +198,8 @@ FRaceTotals FRaceRunSummary::HashRecording() const
 			Digest ^= Bytes[B];
 			Digest *= 0x100000001b3ull;
 		}
+		// So that a short run (-SimAppSeconds) can be compared with the log of a long one, and a difference has a place in time.
+		if (I > 0 && I % 600 == 0) { UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP digest_at frame=%lld digest=0x%016llx"), I, Digest); }
 		for (uint32 C = 0; C < F.CarCount; ++C)
 		{
 			for (double V : F.Body[C].position) { T.NonFinite += FMath::IsFinite(V) ? 0 : 1; }
