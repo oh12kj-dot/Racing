@@ -3,6 +3,16 @@
 #include "CoreMinimal.h"
 #include "RaceDirector.h"
 
+// Something other than a pass worth showing again (docs/commentary/design-contract-2.md 1). Car2 only for a contact.
+struct FReplayIncident
+{
+	enum EKind : uint8 { Pass, Spin, Contact, Off };
+	double T = 0.;                 // when it happened
+	double ReadyT = -1.;           // live clock from which it may be shown; below 0 it does not (yet) qualify
+	int32 Car = INDEX_NONE, Car2 = INDEX_NONE;
+	uint8 Kind = Spin;
+};
+
 // A broadcast insert is only an alternate render cursor. The caller owns the official race clock.
 class FBroadcastReplay
 {
@@ -13,10 +23,12 @@ public:
 		double Start = 0.;
 		double End = 0.;
 		double Video = 0.;
+		uint8 Kind = FReplayIncident::Pass; // for an incident Pass.SwapT = Pass.DoneT is its moment, Opp the other car
 	};
 
 	void Step(double RaceSeconds, double Dt, double GreenSeconds, TArrayView<const FDirectorPass> Passes,
-		bool bNormalTv, bool bImmediateLive, bool bSought);
+		bool bNormalTv, bool bImmediateLive, bool bSought, bool bSpeaking = false,
+		TArrayView<const FReplayIncident> Incidents = {});
 	const TOptional<FClip>& OnAir() const { return Active; }
 	bool BeginFinishReview(const FDirectorPass& Pass, double GreenSeconds);
 	void StepFinishReview(double Dt, bool bKeepOnAir);
@@ -25,6 +37,8 @@ public:
 	int32 Completed = 0;
 	int32 Interrupted = 0;
 	int32 Deferred = 0;
+	int32 IncidentsShown = 0;
+	static constexpr int32 MaxIncidents = 3; // per race, apart from the passes
 
 private:
 	void Cancel(double RaceSeconds);
@@ -33,6 +47,7 @@ private:
 	double LiveHighWater = 0.;
 	double NextAllowed = 0.;
 	double QuietSince = -1.;
+	double IncidentFloor = -1.;    // incidents up to here were shown, passed over or jumped across
 	bool bCountedDeferral = false;
 };
 

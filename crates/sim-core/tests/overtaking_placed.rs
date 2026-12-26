@@ -25,7 +25,8 @@ fn model(pace: f64) -> DriverModel {
 
 fn base() -> World {
     let track = load_track(
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/tracks/aoyama_ring.track.json"),
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tracks/aoyama_ring.track.json"),
     )
     .expect("Aoyama loads");
     let mut w = World::new(track);
@@ -55,7 +56,11 @@ fn world(cars: &[(f64, f64, bool)]) -> World {
         let s = w.track().wrap_s(s);
         let line = w.racing_line().unwrap();
         let t = line.trajectory().t_at(s);
-        let v = if rolling { line.speed_profile().v_at(s) * 0.97 } else { 0.0 };
+        let v = if rolling {
+            line.speed_profile().v_at(s) * 0.97
+        } else {
+            0.0
+        };
         let id = w
             .spawn_with_driver_rolling(
                 sim_core::variants::variant_params(spec_of(i)),
@@ -82,13 +87,23 @@ fn ov1_af1_single_car_is_bitwise() {
         let race = Rng::from_seed(0x0E20_5000);
         let s = w.track().wrap_s(w.track().start_finish_s() - 52.0);
         let t = w.racing_line().unwrap().trajectory().t_at(s);
-        w.spawn_with_driver(sim_core::variants::variant_params(0), s, t, model(0.9), sim_core::rng::driver_rng(&race, VehicleId(0)))
-            .expect("spawn");
+        w.spawn_with_driver(
+            sim_core::variants::variant_params(0),
+            s,
+            t,
+            model(0.9),
+            sim_core::rng::driver_rng(&race, VehicleId(0)),
+        )
+        .expect("spawn");
         let mut h = Vec::new();
         for _ in 0..3000 {
             w.step_sim_tick();
             let v = &w.vehicles()[0];
-            h.push((v.coord.s.to_bits(), v.coord.t.to_bits(), v.vehicle.state().forward_speed().to_bits()));
+            h.push((
+                v.coord.s.to_bits(),
+                v.coord.t.to_bits(),
+                v.vehicle.state().forward_speed().to_bits(),
+            ));
         }
         h
     };
@@ -101,8 +116,14 @@ fn solo_lap(pace: f64) -> f64 {
     let race = Rng::from_seed(0x0E20_5000);
     let s = w.track().wrap_s(w.track().start_finish_s() - 52.0);
     let t = w.racing_line().unwrap().trajectory().t_at(s);
-    w.spawn_with_driver(sim_core::variants::variant_params(0), s, t, model(pace), sim_core::rng::driver_rng(&race, VehicleId(0)))
-        .expect("spawn");
+    w.spawn_with_driver(
+        sim_core::variants::variant_params(0),
+        s,
+        t,
+        model(pace),
+        sim_core::rng::driver_rng(&race, VehicleId(0)),
+    )
+    .expect("spawn");
     let mut start = None;
     for tick in 0..60 * 400u64 {
         w.step_sim_tick();
@@ -128,8 +149,17 @@ fn solo_lap(pace: f64) -> f64 {
 #[test]
 #[ignore = "overtaking v3 step 7 ceiling"]
 fn ceiling_on_the_straight() {
-    let env = |k: &str, d: f64| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
-    let (off, pull_gap, at) = (env("CEIL_OFFSET", 3.0), env("CEIL_PULL_GAP", 3.0), env("CEIL_AT", 300.0));
+    let env = |k: &str, d: f64| {
+        std::env::var(k)
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(d)
+    };
+    let (off, pull_gap, at) = (
+        env("CEIL_OFFSET", 3.0),
+        env("CEIL_PULL_GAP", 3.0),
+        env("CEIL_AT", 300.0),
+    );
     let pull_s = env("CEIL_PULL_S", 850.0);
     let lead_pace = env("CEIL_PACE", 0.65);
     let len = sim_core::variants::variant_params(0).dimensions.length;
@@ -146,7 +176,12 @@ fn ceiling_on_the_straight() {
                 continue;
             }
             if v.last().is_none_or(|x| s > x.0 + 5.0) {
-                v.push((s, e.vehicle.state().forward_speed(), e.coord.t, w.driver(VehicleId(0)).unwrap().last_input().throttle));
+                v.push((
+                    s,
+                    e.vehicle.state().forward_speed(),
+                    e.coord.t,
+                    w.driver(VehicleId(0)).unwrap().last_input().throttle,
+                ));
             }
             if s > 1300.0 {
                 break;
@@ -156,7 +191,10 @@ fn ceiling_on_the_straight() {
     };
     let at_s = |t: &[(f64, f64, f64, f64)], s: f64| *t.iter().find(|x| x.0 >= s).unwrap();
     let lead_lap = solo_lap(lead_pace);
-    let cal: Vec<(f64, f64)> = [0.0, 0.2, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0].iter().map(|&p| (p, solo_lap(p))).collect();
+    let cal: Vec<(f64, f64)> = [0.0, 0.2, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+        .iter()
+        .map(|&p| (p, solo_lap(p)))
+        .collect();
     let pace_for = |want: f64| {
         cal.windows(2)
             .find(|c| (want <= c[0].1 && want >= c[1].1) || (want >= c[0].1 && want <= c[1].1))
@@ -165,13 +203,22 @@ fn ceiling_on_the_straight() {
     for p in [0.4, 0.5, 0.65, 0.8, 0.9] {
         let t = solo(p);
         let r: Vec<_> = t.iter().filter(|x| x.0 > 350.0 && x.0 < 960.0).collect();
-        println!("CEIL SOLO pace {p}: lap {:.2}, flat-out share {:.2}, v at 900 {:.2}", solo_lap(p), r.iter().filter(|x| x.3 >= 0.99).count() as f64 / r.len() as f64, at_s(&t, 900.0).1);
+        println!(
+            "CEIL SOLO pace {p}: lap {:.2}, flat-out share {:.2}, v at 900 {:.2}",
+            solo_lap(p),
+            r.iter().filter(|x| x.3 >= 0.99).count() as f64 / r.len() as f64,
+            at_s(&t, 900.0).1
+        );
     }
     let tl = solo(lead_pace);
     println!("CEIL at {at} pull_gap {pull_gap} pull_s {pull_s} off {off} lead pace {lead_pace} lap {lead_lap:.2}; lead v at {at}: {:.1}, at 900: {:.1}", at_s(&tl, at).1, at_s(&tl, 900.0).1);
     for wake in [0.15, 0.30] {
         for adv in [0.0, 0.5, 1.0] {
-            let Some(pace) = (if adv == 0.0 { Some(lead_pace) } else { pace_for(lead_lap * (1.0 - adv / 100.0)) }) else {
+            let Some(pace) = (if adv == 0.0 {
+                Some(lead_pace)
+            } else {
+                pace_for(lead_lap * (1.0 - adv / 100.0))
+            }) else {
                 println!("wake {wake} adv {adv}: no such pace");
                 continue;
             };
@@ -180,17 +227,32 @@ fn ceiling_on_the_straight() {
                 for side in [off, -off] {
                     let mut w = base();
                     let race = Rng::from_seed(0x0E20_5000);
-                    for (i, (p, s, t)) in [(lead_pace, at + len + gap, &tl), (pace, at, &tf)].into_iter().enumerate() {
+                    for (i, (p, s, t)) in [(lead_pace, at + len + gap, &tl), (pace, at, &tf)]
+                        .into_iter()
+                        .enumerate()
+                    {
                         let (_, v, t, _) = at_s(t, s);
-                        w.spawn_with_driver_rolling(sim_core::variants::variant_params(0), s, t, model(p), sim_core::rng::driver_rng(&race, VehicleId(i)), v)
-                            .expect("spawn");
+                        w.spawn_with_driver_rolling(
+                            sim_core::variants::variant_params(0),
+                            s,
+                            t,
+                            model(p),
+                            sim_core::rng::driver_rng(&race, VehicleId(i)),
+                            v,
+                        )
+                        .expect("spawn");
                     }
                     w.set_attack_commits_enabled(false);
                     w.set_wake_drag_reduction(wake);
                     let (lead, fol) = (VehicleId(0), VehicleId(1));
                     w.set_blind_for_tests(lead, true);
                     w.set_blind_for_tests(fol, true);
-                    let (mut pull, mut at_b, mut at_t, mut contact): (Option<(f64, f64, f64)>, Option<(f64, f64, f64)>, Option<(f64, f64, f64)>, bool) = (None, None, None, false);
+                    let (mut pull, mut at_b, mut at_t, mut contact): (
+                        Option<(f64, f64, f64)>,
+                        Option<(f64, f64, f64)>,
+                        Option<(f64, f64, f64)>,
+                        bool,
+                    ) = (None, None, None, false);
                     let (mut best_dv, mut v_lead_dev) = (-99.0f64, 0.0f64);
                     let mut min_thr = 1.0f64;
                     for tick in 0..60 * 25 {
@@ -211,13 +273,21 @@ fn ceiling_on_the_straight() {
                                 min_thr = min_thr.min(w.driver(fol).unwrap().last_input().throttle);
                             }
                         }
-                        if std::env::var("CEIL_TRACE").is_ok_and(|v| v == format!("{wake}:{adv}:{gap}:{side}")) && tick % 15 == 0 {
+                        if std::env::var("CEIL_TRACE")
+                            .is_ok_and(|v| v == format!("{wake}:{adv}:{gap}:{side}"))
+                            && tick % 15 == 0
+                        {
                             println!("    T s_f {s_b:.0} g {g:.2} dv {dv:+.2} dt {dt:.2} thr {:.2}/{:.2} brk {:.2}/{:.2} cd {:.3} parts {:.1?}",
                                 w.driver(lead).unwrap().last_input().throttle, w.driver(fol).unwrap().last_input().throttle,
                                 w.driver(lead).unwrap().last_input().brake, w.driver(fol).unwrap().last_input().brake,
                                 w.aero_wake(fol).unwrap().cd_mult, w.driver(fol).unwrap().free_parts());
                         }
-                        let k = w.racing_line().unwrap().trajectory().curvature_at(s_a).abs();
+                        let k = w
+                            .racing_line()
+                            .unwrap()
+                            .trajectory()
+                            .curvature_at(s_a)
+                            .abs();
                         let brk = w.driver(lead).unwrap().last_input().brake;
                         if pull.is_none() && (g <= pull_gap || s_b >= pull_s) {
                             pull = Some((s_b, g, dv));
@@ -231,7 +301,9 @@ fn ceiling_on_the_straight() {
                             break;
                         }
                     }
-                    let f3 = |x: Option<(f64, f64, f64)>| x.map_or("none".into(), |(a, b, c)| format!("{a:.0} {b:+.1} {c:+.2}"));
+                    let f3 = |x: Option<(f64, f64, f64)>| {
+                        x.map_or("none".into(), |(a, b, c)| format!("{a:.0} {b:+.1} {c:+.2}"))
+                    };
                     println!("  wake {wake:.2} adv {adv:.1} gap {gap:4.1} side {side:+.1} | pull s,gap,dv {} | brake s,overlap,dv {} | turn-in {} | best dv {best_dv:+.2} min thr {min_thr:.2} lead dev {v_lead_dev:.1} contact {contact}", f3(pull), f3(at_b), f3(at_t));
                 }
             }
@@ -244,7 +316,11 @@ fn ceiling_on_the_straight() {
 #[test]
 #[ignore = "overtaking v3 step 8 measurement"]
 fn braking_use() {
-    let env_v: Vec<f64> = std::env::var("BRK_PACE").ok().map_or(vec![0.4, 0.65, 0.9], |v| v.split(',').map(|x| x.parse().unwrap()).collect());
+    let env_v: Vec<f64> = std::env::var("BRK_PACE")
+        .ok()
+        .map_or(vec![0.4, 0.65, 0.9], |v| {
+            v.split(',').map(|x| x.parse().unwrap()).collect()
+        });
     for pace in env_v {
         let mut w = world(&[(pace, 100.0, true)]);
         w.set_corner_mistakes_enabled(false);
@@ -255,18 +331,26 @@ fn braking_use() {
             if e.laps_completed == 1 {
                 let st = e.vehicle.state();
                 let inp = w.driver(VehicleId(0)).unwrap().last_input();
-                rec.push([e.coord.s, st.forward_speed(), inp.brake, inp.throttle, e.coord.t,
-                    st.wheels.iter().map(|x| x.grip_usage).fold(0.0, f64::max)]);
+                rec.push([
+                    e.coord.s,
+                    st.forward_speed(),
+                    inp.brake,
+                    inp.throttle,
+                    e.coord.t,
+                    st.wheels.iter().map(|x| x.grip_usage).fold(0.0, f64::max),
+                ]);
             }
             if e.laps_completed == 2 {
                 break;
             }
         }
-        let env = sim_line::PerformanceEnvelope::from_params(&sim_core::variants::variant_params(0));
+        let env =
+            sim_line::PerformanceEnvelope::from_params(&sim_core::variants::variant_params(0));
         let line = w.racing_line().unwrap();
         let (prof, traj) = (line.speed_profile(), line.trajectory());
         let l = w.track().length();
-        let dec = |s: f64| prof.v_at(w.track().wrap_s(s + 5.0)) < prof.v_at(w.track().wrap_s(s)) - 1e-6;
+        let dec =
+            |s: f64| prof.v_at(w.track().wrap_s(s + 5.0)) < prof.v_at(w.track().wrap_s(s)) - 1e-6;
         let n = (l / 5.0) as usize;
         println!("BRK pace {pace} lap {:.2}", rec.len() as f64 / 60.0);
         let mut k = 1;
@@ -285,21 +369,39 @@ fn braking_use() {
             if v0 - v1 < 8.0 {
                 continue;
             }
-            let at = |s: f64| rec.iter().find(|r| r[0] >= s).copied().unwrap_or(*rec.last().unwrap());
+            let at = |s: f64| {
+                rec.iter()
+                    .find(|r| r[0] >= s)
+                    .copied()
+                    .unwrap_or(*rec.last().unwrap())
+            };
             // Turn-in: the first station in the zone with curvature >= 0.004.
             let mut ti = z0;
             while traj.curvature_at(ti).abs() < 0.004 && ti < z1 {
                 ti += 1.0;
             }
-            let on = rec.iter().position(|r| r[0] > z0 - 150.0 && r[0] < z1 && r[2] > 0.1);
-            let Some(on) = on else { println!("  zone {z0:.0}-{z1:.0}: no braking"); continue };
+            let on = rec
+                .iter()
+                .position(|r| r[0] > z0 - 150.0 && r[0] < z1 && r[2] > 0.1);
+            let Some(on) = on else {
+                println!("  zone {z0:.0}-{z1:.0}: no braking");
+                continue;
+            };
             let (s_on, v_on) = (rec[on][0], rec[on][1]);
             let ti = ti.max(s_on + 5.0);
             let e = at(ti);
             let t_act = rec.iter().filter(|r| r[0] >= s_on && r[0] < ti).count() as f64 / 60.0;
-            let peak = rec.iter().filter(|r| r[0] >= s_on && r[0] < ti).map(|r| r[2]).fold(0.0, f64::max);
+            let peak = rec
+                .iter()
+                .filter(|r| r[0] >= s_on && r[0] < ti)
+                .map(|r| r[2])
+                .fold(0.0, f64::max);
             let usage = {
-                let u: Vec<f64> = rec.iter().filter(|r| r[0] >= s_on && r[0] < ti).map(|r| r[5]).collect();
+                let u: Vec<f64> = rec
+                    .iter()
+                    .filter(|r| r[0] >= s_on && r[0] < ti)
+                    .map(|r| r[5])
+                    .collect();
                 u.iter().sum::<f64>() / u.len().max(1) as f64
             };
             // Limit braking backwards from (ti, v_e) at 1.0 of the tyre limit (and 0.95).
@@ -307,7 +409,14 @@ fn braking_use() {
                 let (mut s, mut v, mut t) = (ti, e[1], 0.0);
                 let mut d_lim = 0.0;
                 while s > s_on - 200.0 && v < v_on {
-                    let a = f * env.tyre_brake_decel(v, 0.0, 1.0, v * v * traj.curvature_at(w.track().wrap_s(s)).abs()).min(env.max_brake_decel)
+                    let a = f * env
+                        .tyre_brake_decel(
+                            v,
+                            0.0,
+                            1.0,
+                            v * v * traj.curvature_at(w.track().wrap_s(s)).abs(),
+                        )
+                        .min(env.max_brake_decel)
                         + 0.5 * sim_vehicle::AIR_DENSITY * v * v * env.cd_a / env.mass_kg;
                     let dt = 0.002;
                     v += a * dt;
@@ -323,7 +432,10 @@ fn braking_use() {
                 let later = (ti - s_on) - d;
                 // Coasting at v_on until the limit braking point, then braking: the time saved.
                 let dt = t_act - (t + later / v_on);
-                out += &format!(" | f {f}: brakes {later:+.1} m later, gains {:.1} m", dt * e[1]);
+                out += &format!(
+                    " | f {f}: brakes {later:+.1} m later, gains {:.1} m",
+                    dt * e[1]
+                );
             }
             let a_mean = (v_on * v_on - e[1] * e[1]) / (2.0 * (ti - s_on));
             println!("  zone {z0:.0}-{z1:.0} prof {v0:.1}->{v1:.1} | onset {s_on:.0} ({:+.0} of prof) v {v_on:.1} ({:.2} of prof) turn-in {ti:.0} v {:.1} ({:.2} of prof) mean decel {a_mean:.1} peak brake {peak:.2} grip {usage:.2}{out}",
@@ -337,15 +449,26 @@ fn braking_use() {
 #[test]
 #[ignore = "overtaking v3 step 8 measurement"]
 fn dive_gain() {
-    let lap = base().track().length();
-    for (name, start, on, off_s, inside) in [
+    for (name, start, on, off_s, _inside) in [
         ("T2 1390", 1050.0, 1280.0, 1500.0, 0.0f64),
         ("T3 1795", 1560.0, 1700.0, 1905.0, 0.0),
         ("T5 2810", 2450.0, 2700.0, 2880.0, 0.0),
         ("hairpin 3190", 2900.0, 3080.0, 3315.0, 0.0),
     ] {
-        let _ = inside;
-        let sign = { let w = base(); let t = w.racing_line().unwrap().trajectory(); let mut b = 0.0f64; let mut x = on; while x < off_s + 20.0 { let k = t.curvature_at(x); if k.abs() > b.abs() { b = k; } x += 1.0; } b.signum() };
+        let sign = {
+            let w = base();
+            let t = w.racing_line().unwrap().trajectory();
+            let mut b = 0.0f64;
+            let mut x = on;
+            while x < off_s + 20.0 {
+                let k = t.curvature_at(x);
+                if k.abs() > b.abs() {
+                    b = k;
+                }
+                x += 1.0;
+            }
+            b.signum()
+        };
         let run = |off: f64, f: Option<f64>| {
             let mut w = world(&[(0.65, start, true)]);
             w.set_corner_mistakes_enabled(false);
@@ -353,44 +476,105 @@ fn dive_gain() {
             for tick in 0..60 * 30 {
                 let s = w.vehicles()[0].coord.s;
                 let id = VehicleId(0);
-                w.set_lateral_offset_target(id, if tick > 30 && s < off_s { off * sign } else { 0.0 });
+                w.set_lateral_offset_target(
+                    id,
+                    if tick > 30 && s < off_s {
+                        off * sign
+                    } else {
+                        0.0
+                    },
+                );
                 if f.is_some() {
-                    w.driver_mut_for_tests(id).unwrap().set_brake_scale_for_tests(if s > on && s < off_s { f } else { None });
+                    w.driver_mut_for_tests(id)
+                        .unwrap()
+                        .set_brake_scale_for_tests(if s > on && s < off_s { f } else { None });
                 }
                 w.step_sim_tick();
                 let e = &w.vehicles()[0];
                 let lim = w.track().is_within_limits(e.coord);
-                tr.push((w.track().signed_delta_s(start, e.coord.s), e.vehicle.state().forward_speed(), e.coord.t, lim));
+                tr.push((
+                    w.track().signed_delta_s(start, e.coord.s),
+                    e.vehicle.state().forward_speed(),
+                    e.coord.t,
+                    lim,
+                ));
             }
             tr
         };
         let b = run(0.0, None);
-        let apex = b.iter().filter(|x| x.0 + start > on && x.0 + start < off_s + 40.0).min_by(|a, c| a.1.total_cmp(&c.1)).copied().unwrap();
-        let ti_s = { let w = base(); let t = w.racing_line().unwrap().trajectory(); let mut x = on + 60.0; while t.curvature_at(x).abs() < 0.004 { x += 1.0; } x };
-        println!("DIVE {name}: inside sign {sign:+} turn-in {ti_s:.0} apex s {:.0} v {:.1}", apex.0 + start, apex.1);
+        let apex = b
+            .iter()
+            .filter(|x| x.0 + start > on && x.0 + start < off_s + 40.0)
+            .min_by(|a, c| a.1.total_cmp(&c.1))
+            .copied()
+            .unwrap();
+        let ti_s = {
+            let w = base();
+            let t = w.racing_line().unwrap().trajectory();
+            let mut x = on + 60.0;
+            while t.curvature_at(x).abs() < 0.004 {
+                x += 1.0;
+            }
+            x
+        };
+        println!(
+            "DIVE {name}: inside sign {sign:+} turn-in {ti_s:.0} apex s {:.0} v {:.1}",
+            apex.0 + start,
+            apex.1
+        );
         for off in [0.0, 2.0, 3.0, 4.0] {
             for f in [1.0, 1.05, 1.1, 1.15, 1.2, 1.3] {
                 let r = run(off, Some(f));
-                let gain = |s_ref: f64| { let i = b.iter().position(|x| x.0 + start >= s_ref).unwrap_or(b.len() - 1); r[i].0 - b[i].0 };
-                let t_at = |t: &[(f64, f64, f64, bool)], s: f64| t.iter().position(|x| x.0 + start >= s).unwrap_or(t.len()) as f64 / 60.0;
-                let ti = r.iter().find(|x| x.0 + start >= ti_s).copied().unwrap_or(r[0]);
-                let bti = b.iter().find(|x| x.0 + start >= ti_s).copied().unwrap_or(b[0]);
-                let out = r.iter().filter(|x| !x.3 && x.0 + start < off_s + 250.0).count();
-                let dev = r.iter().zip(0..).filter(|(x, _)| x.0 + start > ti_s && x.0 + start < off_s + 100.0).map(|(x, _)| { let w0 = b.iter().find(|y| y.0 >= x.0).map_or(x.2, |y| y.2); (x.2 - w0) * -sign }).fold(-99.0, f64::max);
+                let gain = |s_ref: f64| {
+                    let i = b
+                        .iter()
+                        .position(|x| x.0 + start >= s_ref)
+                        .unwrap_or(b.len() - 1);
+                    r[i].0 - b[i].0
+                };
+                let t_at = |t: &[(f64, f64, f64, bool)], s: f64| {
+                    t.iter().position(|x| x.0 + start >= s).unwrap_or(t.len()) as f64 / 60.0
+                };
+                let ti = r
+                    .iter()
+                    .find(|x| x.0 + start >= ti_s)
+                    .copied()
+                    .unwrap_or(r[0]);
+                let bti = b
+                    .iter()
+                    .find(|x| x.0 + start >= ti_s)
+                    .copied()
+                    .unwrap_or(b[0]);
+                let out = r
+                    .iter()
+                    .filter(|x| !x.3 && x.0 + start < off_s + 250.0)
+                    .count();
+                let dev = r
+                    .iter()
+                    .zip(0..)
+                    .filter(|(x, _)| x.0 + start > ti_s && x.0 + start < off_s + 100.0)
+                    .map(|(x, _)| {
+                        let w0 = b.iter().find(|y| y.0 >= x.0).map_or(x.2, |y| y.2);
+                        (x.2 - w0) * -sign
+                    })
+                    .fold(-99.0, f64::max);
                 println!("  off {off} f {f:.2} | gain at brake {:+.1} turn-in {:+.1} apex {:+.1} +100 {:+.1} +300 {:+.1} m | v turn-in {:.1} (base {:.1}) apex min {:.1} | time +300 {:+.2} s | wide {dev:+.1} out {out}",
                     gain(on + 100.0), gain(ti_s), gain(apex.0 + start), gain(apex.0 + start + 100.0), gain(apex.0 + start + 300.0), ti.1, bti.1,
                     r.iter().filter(|x| x.0 + start > on && x.0 + start < off_s + 60.0).map(|x| x.1).fold(99.0, f64::min),
                     t_at(&r, apex.0 + start + 300.0) - t_at(&b, apex.0 + start + 300.0));
             }
         }
-        let _ = lap;
     }
 }
 
 #[test]
 #[ignore = "overtaking v3 step 8 measurement"]
 fn weave() {
-    for (name, cons, aware) in [("balanced", None, None), ("consistency 1", Some(1.0), None), ("cons 1 aware 1", Some(1.0), Some(1.0))] {
+    for (name, cons, aware) in [
+        ("balanced", None, None),
+        ("consistency 1", Some(1.0), None),
+        ("cons 1 aware 1", Some(1.0), Some(1.0)),
+    ] {
         for (a, start) in [(400.0f64, 3700.0f64), (2980.0, 2300.0)] {
             let mut w = base();
             w.set_corner_mistakes_enabled(false);
@@ -399,25 +583,72 @@ fn weave() {
             let t = w.racing_line().unwrap().trajectory().t_at(s);
             let v = w.racing_line().unwrap().speed_profile().v_at(s) * 0.9;
             let mut m = model(0.65);
-            if let Some(c) = cons { m.consistency = c; }
-            if let Some(c) = aware { m.spatial_awareness = c; }
-            let id = w.spawn_with_driver_rolling(sim_core::variants::variant_params(0), s, t, m, sim_core::rng::driver_rng(&race, VehicleId(0)), v).unwrap();
+            if let Some(c) = cons {
+                m.consistency = c;
+            }
+            if let Some(c) = aware {
+                m.spatial_awareness = c;
+            }
+            let id = w
+                .spawn_with_driver_rolling(
+                    sim_core::variants::variant_params(0),
+                    s,
+                    t,
+                    m,
+                    sim_core::rng::driver_rng(&race, VehicleId(0)),
+                    v,
+                )
+                .unwrap();
             let mut xs: Vec<[f64; 6]> = Vec::new();
             for _ in 0..60 * 40 {
                 w.step_sim_tick();
                 let e = &w.vehicles()[0];
                 let sc = e.coord.s;
-                if sc > a && sc < a + std::env::var("WV_LEN").ok().and_then(|v| v.parse().ok()).unwrap_or(200.0) {
+                if sc > a
+                    && sc
+                        < a + std::env::var("WV_LEN")
+                            .ok()
+                            .and_then(|v| v.parse().ok())
+                            .unwrap_or(200.0)
+                {
                     let tr = w.racing_line().unwrap().trajectory();
-                    xs.push([sc, e.coord.t - tr.t_at(sc), e.vehicle.state().angular_velocity.y, e.vehicle.state().forward_speed() * e.vehicle.state().angular_velocity.y, w.driver(id).unwrap().last_input().steer, tr.curvature_at(sc)]);
-                } else if xs.len() > 10 { break; }
+                    xs.push([
+                        sc,
+                        e.coord.t - tr.t_at(sc),
+                        e.vehicle.state().angular_velocity.y,
+                        e.vehicle.state().forward_speed() * e.vehicle.state().angular_velocity.y,
+                        w.driver(id).unwrap().last_input().steer,
+                        tr.curvature_at(sc),
+                    ]);
+                } else if xs.len() > 10 {
+                    break;
+                }
             }
-            if std::env::var("WV_TRACE").is_ok() { for x in xs.iter().step_by(6) { println!("  x {:.1} ey {:+.3} r {:+.3} ay {:+.2} steer {:+.4}", x[0], x[1], x[2], x[3], x[4]); } }
-            let sd = |k: usize| { let m = xs.iter().map(|x| x[k]).sum::<f64>() / xs.len() as f64; (m, (xs.iter().map(|x| (x[k] - m).powi(2)).sum::<f64>() / xs.len() as f64).sqrt()) };
+            if std::env::var("WV_TRACE").is_ok() {
+                for x in xs.iter().step_by(6) {
+                    println!(
+                        "  x {:.1} ey {:+.3} r {:+.3} ay {:+.2} steer {:+.4}",
+                        x[0], x[1], x[2], x[3], x[4]
+                    );
+                }
+            }
+            let sd = |k: usize| {
+                let m = xs.iter().map(|x| x[k]).sum::<f64>() / xs.len() as f64;
+                (
+                    m,
+                    (xs.iter().map(|x| (x[k] - m).powi(2)).sum::<f64>() / xs.len() as f64).sqrt(),
+                )
+            };
             // the yaw rate beyond what the reference line itself asks for (v kappa)
             let mut r2 = 0.0;
-            for x in &xs { let v = if x[2].abs() > 1e-9 { x[3] / x[2] } else { 0.0 }; r2 += (x[2] - v * x[5]).powi(2); }
-            println!("WV residual yaw rate rms {:.4}", (r2 / xs.len() as f64).sqrt());
+            for x in &xs {
+                let v = if x[2].abs() > 1e-9 { x[3] / x[2] } else { 0.0 };
+                r2 += (x[2] - v * x[5]).powi(2);
+            }
+            println!(
+                "WV residual yaw rate rms {:.4}",
+                (r2 / xs.len() as f64).sqrt()
+            );
             println!("WV {name} s {a}: n {} e_y mean/sd {:.2?} yaw rate {:.3?} v*r {:.2?} steer {:.4?} kappa_ref {:.5?} max|v r| {:.1}", xs.len(), sd(1), sd(2), sd(3), sd(4), sd(5), xs.iter().map(|x| x[3].abs()).fold(0.0, f64::max));
         }
     }
@@ -437,7 +668,8 @@ fn two_car_dive() {
     let only = std::env::var("TC_CORNER").ok();
     let release_gap = std::env::var("TC_RELEASE_GAP").as_deref() == Ok("1");
     let live_safety = std::env::var("TC_LIVE_SAFETY").as_deref() == Ok("1");
-    let only_scale = std::env::var("TC_FACTOR").ok()
+    let only_scale = std::env::var("TC_FACTOR")
+        .ok()
         .map(|value| value.parse::<f64>().expect("TC_FACTOR is a number"));
     let near_entry = std::env::var("TC_NEAR_ENTRY").as_deref() == Ok("1");
     let lead_scale = std::env::var("TC_LEAD_BRAKE")
@@ -483,7 +715,12 @@ fn two_car_dive() {
                 let e = &w.vehicles()[0];
                 let s = e.coord.s;
                 if s > start - 100.0 && s < off_s + 700.0 {
-                    v.push((s, e.vehicle.state().forward_speed(), e.coord.t, tick as f64 / 60.0));
+                    v.push((
+                        s,
+                        e.vehicle.state().forward_speed(),
+                        e.coord.t,
+                        tick as f64 / 60.0,
+                    ));
                 }
             }
             v
@@ -552,15 +789,23 @@ fn two_car_dive() {
                                 });
                         }
                         let in_dive = sb > on - 60.0 && sb < apex_s - 5.0;
-                        let separated = sign * (w.vehicles()[1].coord.t - w.vehicles()[0].coord.t)
-                            >= wid + 0.3;
+                        let separated =
+                            sign * (w.vehicles()[1].coord.t - w.vehicles()[0].coord.t) >= wid + 0.3;
                         side_ticks += usize::from(in_dive && separated);
                         if release_gap {
-                            w.driver_mut_for_tests(fol).unwrap().release_attack_gap_for_tests(in_dive && separated);
+                            w.driver_mut_for_tests(fol)
+                                .unwrap()
+                                .release_attack_gap_for_tests(in_dive && separated);
                         }
                         w.set_lateral_offset_target(fol, if in_dive { 3.0 * sign } else { 0.0 });
-                        let scale = if sb > on - 60.0 && sb < apex_s { Some(f) } else { None };
-                        w.driver_mut_for_tests(fol).unwrap().set_brake_scale_for_tests(scale);
+                        let scale = if sb > on - 60.0 && sb < apex_s {
+                            Some(f)
+                        } else {
+                            None
+                        };
+                        w.driver_mut_for_tests(fol)
+                            .unwrap()
+                            .set_brake_scale_for_tests(scale);
                         w.step_sim_tick();
                         let (a, b) = (&w.vehicles()[0], &w.vehicles()[1]);
                         let (sa, sb) = (a.coord.s, b.coord.s);
@@ -579,7 +824,11 @@ fn two_car_dive() {
                         if sa >= apex_s && lead_apex.is_none() {
                             lead_apex = Some((a.vehicle.state().forward_speed(), t));
                         }
-                        if in_dive && first_conflict.is_none() && d.abs() <= len + 0.5 && lat <= wid + 0.3 {
+                        if in_dive
+                            && first_conflict.is_none()
+                            && d.abs() <= len + 0.5
+                            && lat <= wid + 0.3
+                        {
                             first_conflict = Some(m);
                         }
                         let vb = b.vehicle.state().forward_speed();
@@ -687,8 +936,14 @@ fn line_deviation() {
         let s = w.track().wrap_s(w.track().start_finish_s() - 52.0);
         let t = w.racing_line().unwrap().trajectory().t_at(s);
         let m = model(pace);
-        w.spawn_with_driver(sim_core::variants::variant_params(0), s, t, m, sim_core::rng::driver_rng(&race, VehicleId(0)))
-            .expect("spawn");
+        w.spawn_with_driver(
+            sim_core::variants::variant_params(0),
+            s,
+            t,
+            m,
+            sim_core::rng::driver_rng(&race, VehicleId(0)),
+        )
+        .expect("spawn");
         let mut start = None;
         let mut dev = std::collections::BTreeMap::<i64, f64>::new();
         for tick in 0..60 * 500u64 {
@@ -705,8 +960,15 @@ fn line_deviation() {
                 }
             }
             if e.laps_completed == 4 {
-                let far: Vec<_> = dev.iter().filter(|x| x.1.abs() > 0.5).map(|x| format!("{}:{:+.1}", x.0, x.1)).collect();
-                println!("LINE pace {pace} lap {:.2}: outside(+) {far:?}", (tick - start.unwrap()) as f64 / 60.0);
+                let far: Vec<_> = dev
+                    .iter()
+                    .filter(|x| x.1.abs() > 0.5)
+                    .map(|x| format!("{}:{:+.1}", x.0, x.1))
+                    .collect();
+                println!(
+                    "LINE pace {pace} lap {:.2}: outside(+) {far:?}",
+                    (tick - start.unwrap()) as f64 / 60.0
+                );
                 break;
             }
         }
@@ -719,8 +981,11 @@ fn line_deviation() {
 // cars drawn per seed from the ranges of the race's `varied_models`.
 // --------------------------------------------------------------------------------------------
 
-const OWN_CORNERS: [(&str, f64, f64); 3] =
-    [("T2", 1230.0, 1500.0), ("T3", 1690.0, 1905.0), ("hairpin", 3040.0, 3315.0)];
+const OWN_CORNERS: [(&str, f64, f64); 3] = [
+    ("T2", 1230.0, 1500.0),
+    ("T3", 1690.0, 1905.0),
+    ("hairpin", 3040.0, 3315.0),
+];
 /// The start of the straight before each corner of [`OWN_CORNERS`] (the G2 rows must not start in a corner).
 const OWN_STRAIGHT_START: [f64; 3] = [650.0, 1500.0, 2880.0];
 const OWN_GAPS: [f64; 4] = [0.10, 0.20, 0.30, 0.40];
@@ -730,7 +995,9 @@ fn own_env(name: &str, default: &str) -> String {
 }
 
 fn own_seeds() -> u64 {
-    own_env("OWN_SEEDS", "20").parse().expect("OWN_SEEDS is a number")
+    own_env("OWN_SEEDS", "20")
+        .parse()
+        .expect("OWN_SEEDS is a number")
 }
 
 /// The abilities of the race's drivers (`varied_models`), one draw.
@@ -757,7 +1024,8 @@ fn draw_model(rng: &mut Rng) -> DriverModel {
 /// attacks as `attack`, no corner mistakes.
 fn own_world(attack: bool) -> World {
     let track = load_track(
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/tracks/aoyama_ring.track.json"),
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tracks/aoyama_ring.track.json"),
     )
     .expect("Aoyama loads");
     let mut w = World::new(track);
@@ -828,36 +1096,74 @@ impl OwnCorner {
             }
         }
         let mut zone_start = apex_s;
-        while (1..=8).any(|k| prof.v_at(w.track().wrap_s(zone_start - 5.0 * f64::from(k))) > prof.v_at(zone_start) + 1e-6) {
+        while (1..=8).any(|k| {
+            prof.v_at(w.track().wrap_s(zone_start - 5.0 * f64::from(k)))
+                > prof.v_at(zone_start) + 1e-6
+        }) {
             zone_start -= 5.0;
         }
         // The baked limit of the zone: the heavy zone of this apex, spec 0 on its line.
         let dive_f = {
             let spec = sim_core::variants::variant_params(0);
             let zones = sim_driver::heavy_braking_zones(w.track(), prof);
-            match (sim_core::dive_limits(w.track(), &spec, sim_vehicle::CombinedSlip::Similarity, line), zones.iter().find(|z| (z.apex - apex_s).abs() < 1.0)) {
+            match (
+                sim_core::dive_limits(
+                    w.track(),
+                    &spec,
+                    sim_vehicle::CombinedSlip::Similarity,
+                    line,
+                ),
+                zones.iter().find(|z| (z.apex - apex_s).abs() < 1.0),
+            ) {
                 (Ok(l), Some(z)) => l.factor(z.key),
                 _ => 1.0,
             }
         };
         if own_env("OWN_ZONES", "") == "1" {
             let (v_in, v_a) = (prof.v_at(zone_start), prof.v_at(apex_s));
-            println!("PROF {name} {:?}", (0..=26).map(|k| { let x = zone_start + 5.0 * k as f64; format!("{:.0}:{:.1}", x, prof.v_at(w.track().wrap_s(x))) }).collect::<Vec<_>>());
+            println!(
+                "PROF {name} {:?}",
+                (0..=26)
+                    .map(|k| {
+                        let x = zone_start + 5.0 * k as f64;
+                        format!("{:.0}:{:.1}", x, prof.v_at(w.track().wrap_s(x)))
+                    })
+                    .collect::<Vec<_>>()
+            );
             let zones = sim_driver::heavy_braking_zones(w.track(), prof);
             println!("ZONE {name} apex {apex_s:.0} zone_start {zone_start:.0} v_in {v_in:.1} v_apex {v_a:.1} drop {:.1} heavy_zones_near {:?}", v_in - v_a,
                 zones.iter().filter(|z| (z.apex - apex_s).abs() < 60.0).map(|z| (z.start, z.apex)).collect::<Vec<_>>());
         }
         if own_env("OWN_SOLO_DUMP", "") == "1" {
             for p in &solo {
-                println!("SOLO {name} s {:.0} v {:.1} t {:+.2} line_t {:+.2}", p.0, p.1, p.2, line.trajectory().t_at(p.0));
+                println!(
+                    "SOLO {name} s {:.0} v {:.1} t {:+.2} line_t {:+.2}",
+                    p.0,
+                    p.1,
+                    p.2,
+                    line.trajectory().t_at(p.0)
+                );
             }
         }
-        OwnCorner { name, on, off_s, sign: b.signum(), apex_s, solo, zone_start, dive_f }
+        OwnCorner {
+            name,
+            on,
+            off_s,
+            sign: b.signum(),
+            apex_s,
+            solo,
+            zone_start,
+            dive_f,
+        }
     }
 
     /// The solo speed and lateral position at `s`.
     fn at(&self, s: f64) -> (f64, f64) {
-        let p = self.solo.iter().find(|x| x.0 >= s).unwrap_or_else(|| self.solo.last().unwrap());
+        let p = self
+            .solo
+            .iter()
+            .find(|x| x.0 >= s)
+            .unwrap_or_else(|| self.solo.last().unwrap());
         (p.1, p.2)
     }
 }
@@ -896,7 +1202,11 @@ struct SpawnCfg {
 }
 
 impl SpawnCfg {
-    const DEFAULT: SpawnCfg = SpawnCfg { lead_dv: 0.0, faster: false, aligned: false };
+    const DEFAULT: SpawnCfg = SpawnCfg {
+        lead_dv: 0.0,
+        faster: false,
+        aligned: false,
+    };
 }
 
 /// Realistic R3 harness: with `cfg.aligned` the follower starts 1.5 s further back (a rolling spawn
@@ -911,7 +1221,9 @@ fn warm_start(c: &OwnCorner, s_f: f64, cfg: SpawnCfg) -> f64 {
     // left the line and lifted (the lead lost about 9 m/s and latched as hard braking). Spawn on
     // the straight before the kink (t steady at -6 from 830 to 920 m) and run through it.
     if c.name == "T2" {
-        return own_env("OWN_T2_SPAWN", "880").parse().expect("OWN_T2_SPAWN is a number");
+        return own_env("OWN_T2_SPAWN", "880")
+            .parse()
+            .expect("OWN_T2_SPAWN is a number");
     }
     s_f - 1.5 * c.at(s_f).0
 }
@@ -951,7 +1263,10 @@ fn own_spawn_cfg(w: &mut World, c: &OwnCorner, gap: f64, seed: u64, back: f64, c
     let s_l = s_f + len + gap * v_f;
     let (v_l, t_l) = c.at(s_l);
     let v_l = (v_l - cfg.lead_dv).max(5.0);
-    for (i, (m, s, v, t)) in [(ml, s_l, v_l, t_l), (mf, s_f, v_f, t_f)].into_iter().enumerate() {
+    for (i, (m, s, v, t)) in [(ml, s_l, v_l, t_l), (mf, s_f, v_f, t_f)]
+        .into_iter()
+        .enumerate()
+    {
         w.spawn_with_driver_rolling_heading(
             sim_core::variants::variant_params(0),
             s,
@@ -967,7 +1282,9 @@ fn own_spawn_cfg(w: &mut World, c: &OwnCorner, gap: f64, seed: u64, back: f64, c
     // first gear coasted the lead about 10 m/s at T2 and latched it as hard braking at tick 90).
     if cfg.aligned && own_env("OWN_R4_GEAR", "1") == "1" {
         for (i, v) in [(0usize, v_l), (1, v_f)] {
-            w.driver_mut_for_tests(VehicleId(i)).unwrap().select_gear_for_speed_for_tests(v);
+            w.driver_mut_for_tests(VehicleId(i))
+                .unwrap()
+                .select_gear_for_speed_for_tests(v);
         }
     }
 }
@@ -1005,7 +1322,12 @@ fn p_run(c: &OwnCorner, gap: f64, seed: u64, dive: bool) -> Option<PRun> {
     own_spawn(&mut w, c, gap, seed);
     let (lead, fol) = (VehicleId(0), VehicleId(1));
     w.set_blind_for_tests(lead, true);
-    let limits = sim_core::dive_limits(w.track(), &par, sim_vehicle::CombinedSlip::Similarity, w.racing_line().unwrap());
+    let limits = sim_core::dive_limits(
+        w.track(),
+        &par,
+        sim_vehicle::CombinedSlip::Similarity,
+        w.racing_line().unwrap(),
+    );
     {
         let d = w.driver_mut_for_tests(fol).unwrap();
         d.set_safety_off_for_tests(true);
@@ -1022,7 +1344,12 @@ fn p_run(c: &OwnCorner, gap: f64, seed: u64, dive: bool) -> Option<PRun> {
         let sb = w.vehicles()[1].coord.s;
         let in_dive = sb > c.on - 60.0 && sb < c.apex_s - 5.0;
         w.set_lateral_offset_target(fol, if in_dive { 3.0 * c.sign } else { 0.0 });
-        let onset = w.driver(fol).unwrap().ownership_probe_for_tests().1.is_some();
+        let onset = w
+            .driver(fol)
+            .unwrap()
+            .ownership_probe_for_tests()
+            .1
+            .is_some();
         w.driver_mut_for_tests(fol)
             .unwrap()
             .set_brake_scale_for_tests(if dive && onset { Some(c.dive_f) } else { None });
@@ -1049,11 +1376,17 @@ fn p_run(c: &OwnCorner, gap: f64, seed: u64, dive: bool) -> Option<PRun> {
         if sb < c.apex_s && d.abs() < len && lat < wid {
             contact = true;
         }
-        if real_meet.is_none() && d.abs() < len + 3.0 && lat < wid + 0.6 + (wid - wid) {
+        if real_meet.is_none() && d.abs() < len + 3.0 && lat < wid + 0.6 {
             real_meet = Some(m);
         }
         if real_apex.is_none() && sa.max(sb) >= c.apex_s {
-            let frac = |x0: f64, x1: f64| if x1 > x0 { ((c.apex_s - x0) / (x1 - x0)).clamp(0.0, 1.0) } else { 1.0 };
+            let frac = |x0: f64, x1: f64| {
+                if x1 > x0 {
+                    ((c.apex_s - x0) / (x1 - x0)).clamp(0.0, 1.0)
+                } else {
+                    1.0
+                }
+            };
             let f = if sa >= c.apex_s && sb >= c.apex_s {
                 frac(prev.0, sa).min(frac(prev.1, sb))
             } else if sa >= c.apex_s {
@@ -1085,8 +1418,14 @@ fn p_run(c: &OwnCorner, gap: f64, seed: u64, dive: bool) -> Option<PRun> {
 fn parallel<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
     let next = std::sync::atomic::AtomicUsize::new(0);
     let out: std::sync::Mutex<Vec<(usize, R)>> = std::sync::Mutex::new(Vec::new());
-    let n = std::thread::available_parallelism().map_or(4, |n| n.get()).min(items.len().max(1));
-    let n = own_env("OWN_THREADS", "0").parse::<usize>().ok().filter(|&t| t > 0).unwrap_or(n);
+    let n = std::thread::available_parallelism()
+        .map_or(4, |n| n.get())
+        .min(items.len().max(1));
+    let n = own_env("OWN_THREADS", "0")
+        .parse::<usize>()
+        .ok()
+        .filter(|&t| t > 0)
+        .unwrap_or(n);
     std::thread::scope(|sc| {
         for _ in 0..n {
             sc.spawn(|| loop {
@@ -1140,7 +1479,9 @@ fn two_car_ownership_p_row() {
             }
         }
     }
-    let runs = parallel(&cases, |&(ci, gap, seed, dive)| p_run(&corners[ci], gap, seed, dive));
+    let runs = parallel(&cases, |&(ci, gap, seed, dive)| {
+        p_run(&corners[ci], gap, seed, dive)
+    });
     for r in runs.iter().flatten() {
         println!(
             "PROW {} gap {:.2} seed {} {} pred_apex {:+.2} real_apex {:+.2} err {:+.2} pred_meet {:+.2} real_meet {} contact {}",
@@ -1148,21 +1489,33 @@ fn two_car_ownership_p_row() {
             r.pred_apex - r.real_apex, r.pred_meet, r.real_meet.map_or("--".into(), |m| format!("{m:+.2}")), r.contact
         );
     }
-    println!("P cases {} runs with a prediction {}", cases.len(), runs.iter().flatten().count());
+    println!(
+        "P cases {} runs with a prediction {}",
+        cases.len(),
+        runs.iter().flatten().count()
+    );
     for dive in [false, true] {
         for corner in std::iter::once("all").chain(corners.iter().map(|c| c.name)) {
             for clean in [false, true] {
                 let sel: Vec<&PRun> = runs
                     .iter()
                     .flatten()
-                    .filter(|r| r.dive == dive && (corner == "all" || r.corner == corner) && (!clean || !r.contact))
+                    .filter(|r| {
+                        r.dive == dive
+                            && (corner == "all" || r.corner == corner)
+                            && (!clean || !r.contact)
+                    })
                     .collect();
                 let mut err: Vec<f64> = sel.iter().map(|r| r.pred_apex - r.real_apex).collect();
                 let (mean, sd) = spread(&err);
                 println!(
                     "P {} {corner:8} {} n {:3} median {:+.2} mean {mean:+.2} sigma {sd:.2}",
                     if dive { "dive  " } else { "normal" },
-                    if clean { "contact-free" } else { "all         " },
+                    if clean {
+                        "contact-free"
+                    } else {
+                        "all         "
+                    },
                     err.len(),
                     median(&mut err)
                 );
@@ -1182,13 +1535,21 @@ fn the_apex_is_the_same_from_anywhere_in_the_zone() {
         let mut s = on - 65.0;
         while s < apex - 10.0 {
             let a = sim_driver::apex_station(w.track(), prof, s).expect("a braking zone");
-            assert_eq!(a, apex, "{name}: asked from {s} gives {a}, from the zone start {apex}");
+            assert_eq!(
+                a, apex,
+                "{name}: asked from {s} gives {a}, from the zone start {apex}"
+            );
             s += 1.0;
         }
         let v_apex = prof.v_at(apex);
-        let lowest = (0..400).map(|k| prof.v_at(w.track().wrap_s(on + f64::from(k)))).fold(f64::INFINITY, f64::min);
+        let lowest = (0..400)
+            .map(|k| prof.v_at(w.track().wrap_s(on + f64::from(k))))
+            .fold(f64::INFINITY, f64::min);
         println!("APEX {name} {apex:.0} v {v_apex:.2} lowest within 400 m {lowest:.2}");
-        assert!(v_apex <= lowest + 0.5, "{name}: the apex is not the lowest speed of the zone");
+        assert!(
+            v_apex <= lowest + 0.5,
+            "{name}: the apex is not the lowest speed of the zone"
+        );
     }
 }
 
@@ -1208,7 +1569,10 @@ fn own_back(c: &OwnCorner) -> f64 {
     if let Ok(v) = std::env::var("OWN_BACK") {
         return v.parse().expect("OWN_BACK is a number");
     }
-    let idx = OWN_CORNERS.iter().position(|o| o.0 == c.name).expect("a corner");
+    let idx = OWN_CORNERS
+        .iter()
+        .position(|o| o.0 == c.name)
+        .expect("a corner");
     let v_zone = c.at(c.zone_start).0;
     let start = (c.zone_start - 4.0 * v_zone - 40.0).max(OWN_STRAIGHT_START[idx]);
     c.on - start
@@ -1225,9 +1589,17 @@ struct Foot {
 impl Foot {
     fn of(e: &sim_core::VehicleEntry) -> Foot {
         let st = e.vehicle.state();
-        let f = (st.orientation * Vec3::X).xz().try_normalize().unwrap_or(Vec2::X);
+        let f = (st.orientation * Vec3::X)
+            .xz()
+            .try_normalize()
+            .unwrap_or(Vec2::X);
         let d = e.vehicle.params().dimensions;
-        Foot { c: st.position.xz(), f, hl: d.length * 0.5, hw: d.width * 0.5 }
+        Foot {
+            c: st.position.xz(),
+            f,
+            hl: d.length * 0.5,
+            hw: d.width * 0.5,
+        }
     }
 
     fn radius(&self, axis: Vec2) -> f64 {
@@ -1383,8 +1755,16 @@ fn lead_solo_ticks(c: &OwnCorner, gap: f64, seed: u64, end_s: f64, cfg: SpawnCfg
     let s_l = s_f + len + gap * v_f;
     let (v_l, t_l) = c.at(s_l);
     let v_l = (v_l - cfg.lead_dv).max(5.0);
-    w.spawn_with_driver_rolling_heading(par, s_l, t_l, ml, sim_core::rng::driver_rng(&race, VehicleId(0)), v_l, spawn_yaw(c, s_l, cfg))
-        .expect("spawn");
+    w.spawn_with_driver_rolling_heading(
+        par,
+        s_l,
+        t_l,
+        ml,
+        sim_core::rng::driver_rng(&race, VehicleId(0)),
+        v_l,
+        spawn_yaw(c, s_l, cfg),
+    )
+    .expect("spawn");
     let mut prog = 0.0;
     let mut prev = w.vehicles()[0].coord.s;
     for tick in 0..60 * 60 {
@@ -1408,7 +1788,12 @@ const GAP_BUCKETS: [f64; 4] = [0.15, 0.25, 0.35, 0.50];
 
 /// The bucket of a realised gap (`GAP_BUCKETS.len()` is the open one; `None` has no bucket).
 fn gap_bucket(g: Option<f64>) -> Option<usize> {
-    g.map(|g| GAP_BUCKETS.iter().position(|&e| g < e).unwrap_or(GAP_BUCKETS.len()))
+    g.map(|g| {
+        GAP_BUCKETS
+            .iter()
+            .position(|&e| g < e)
+            .unwrap_or(GAP_BUCKETS.len())
+    })
 }
 
 fn bucket_label(b: usize) -> String {
@@ -1425,7 +1810,14 @@ fn g_run(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool) ->
     g_run_cfg(c, gap, seed, ownership, scripted, SpawnCfg::DEFAULT)
 }
 
-fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool, cfg: SpawnCfg) -> GRun {
+fn g_run_cfg(
+    c: &OwnCorner,
+    gap: f64,
+    seed: u64,
+    ownership: bool,
+    scripted: bool,
+    cfg: SpawnCfg,
+) -> GRun {
     let mut w = own_world(true);
     w.set_dive_ownership_enabled(ownership);
     own_spawn_cfg(&mut w, c, gap, seed, own_back(c), cfg);
@@ -1434,7 +1826,9 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
         w.set_corner_mistakes_enabled(true);
     }
     // Contract M1: a pressed driver's mistakes grow (`OWN_MISTAKE_PSIZE=k`, default 1, the chosen K).
-    let k: f64 = own_env("OWN_MISTAKE_PSIZE", "1").parse().expect("OWN_MISTAKE_PSIZE");
+    let k: f64 = own_env("OWN_MISTAKE_PSIZE", "1")
+        .parse()
+        .expect("OWN_MISTAKE_PSIZE");
     if k > 0.0 {
         w.set_mistake_press_size(k);
     }
@@ -1485,7 +1879,10 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     }
     // Contract OK2': `OWN_PSF_A = 1` (a') extrapolation, `OWN_PSF_B = 1` (b) pace 1.0.
     if cfg.aligned {
-        let (a, b) = (own_env("OWN_PSF_A", "0") == "1", own_env("OWN_PSF_B", "0") == "1");
+        let (a, b) = (
+            own_env("OWN_PSF_A", "0") == "1",
+            own_env("OWN_PSF_B", "0") == "1",
+        );
         if a || b {
             w.set_own_pred_fix(a, b);
         }
@@ -1496,26 +1893,42 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     }
     // Go inventory (diagnosis only): `OWN_HS_W = dir` writes the lead's progress per tick,
     // `OWN_HS_R = dir` feeds it back to the follower as the hindsight of the same run.
-    let hs_key = format!("{}_{seed}_{gap}_{}_{}_{ownership}", c.name, cfg.lead_dv, cfg.faster);
+    let hs_key = format!(
+        "{}_{seed}_{gap}_{}_{}_{ownership}",
+        c.name, cfg.lead_dv, cfg.faster
+    );
     let hs_r = own_env("OWN_HS_R", "");
     if !hs_r.is_empty() {
         if let Ok(txt) = std::fs::read_to_string(format!("{hs_r}/{hs_key}.txt")) {
             let v: Vec<f64> = txt.lines().map(|l| l.parse().expect("hs")).collect();
-            w.driver_mut_for_tests(VehicleId(1)).unwrap().set_own_hindsight_for_tests(Some(std::sync::Arc::new(v.clone())));
+            w.driver_mut_for_tests(VehicleId(1))
+                .unwrap()
+                .set_own_hindsight_for_tests(Some(std::sync::Arc::new(v.clone())));
             if let Ok(tv) = std::fs::read_to_string(format!("{hs_r}/{hs_key}_v.txt")) {
-                let pv: Vec<(f64, f64)> = v.iter().zip(tv.lines()).map(|(p, l)| (*p, l.parse().expect("hs v"))).collect();
-                w.driver_mut_for_tests(VehicleId(1)).unwrap().set_safe_hindsight_for_tests(0, std::sync::Arc::new(pv));
+                let pv: Vec<(f64, f64)> = v
+                    .iter()
+                    .zip(tv.lines())
+                    .map(|(p, l)| (*p, l.parse().expect("hs v")))
+                    .collect();
+                w.driver_mut_for_tests(VehicleId(1))
+                    .unwrap()
+                    .set_safe_hindsight_for_tests(0, std::sync::Arc::new(pv));
             }
         }
     }
     // The gap fields of `SAFE` without a hindsight run: an empty hindsight (its `truev`/`hind`
     // fields are then meaningless; the gap and ds fields are not).
     if hs_r.is_empty() && own_env("OWN_SAFE_TRACE", "") == "1" {
-        w.driver_mut_for_tests(VehicleId(1)).unwrap().set_safe_hindsight_for_tests(0, std::sync::Arc::new(Vec::new()));
+        w.driver_mut_for_tests(VehicleId(1))
+            .unwrap()
+            .set_safe_hindsight_for_tests(0, std::sync::Arc::new(Vec::new()));
     }
     // Safety bound contract C-d1/C-d2: `FOLLOW_GAP_DR = 1` (delay), `FOLLOW_GAP_GEOM = 1` (geometry).
     if cfg.aligned {
-        let (dr, geom) = (own_env("FOLLOW_GAP_DR", "0") == "1", own_env("FOLLOW_GAP_GEOM", "0") == "1");
+        let (dr, geom) = (
+            own_env("FOLLOW_GAP_DR", "0") == "1",
+            own_env("FOLLOW_GAP_GEOM", "0") == "1",
+        );
         if dr || geom {
             w.set_follow_gap_fix(dr, geom);
         }
@@ -1551,16 +1964,24 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     // Contract M1: a follower placed within the pressure gap (0.6 s) has been there for a while
     // in a race, so the lead starts pressed (`OWN_PRESSURE_WARM=0` starts it at 0).
     if cfg.aligned && gap <= 0.6 && own_env("OWN_PRESSURE_WARM", "1") == "1" {
-        w.driver_mut_for_tests(VehicleId(0)).unwrap().set_pressure_level_for_tests(1.0);
+        w.driver_mut_for_tests(VehicleId(0))
+            .unwrap()
+            .set_pressure_level_for_tests(1.0);
     }
     // Diagnostic only (R4 Q2): the wake off (`OWN_NOWAKE=1`).
     if own_env("OWN_NOWAKE", "") == "1" {
         w.set_aero_wake_enabled(false);
     }
     if scripted {
-        w.driver_mut_for_tests(VehicleId(1)).unwrap().set_attack_options(sim_core::AttackOptions::default());
+        w.driver_mut_for_tests(VehicleId(1))
+            .unwrap()
+            .set_attack_options(sim_core::AttackOptions::default());
     }
-    assert!(w.dive_limit_errors().is_empty(), "{:?}", w.dive_limit_errors());
+    assert!(
+        w.dive_limit_errors().is_empty(),
+        "{:?}",
+        w.dive_limit_errors()
+    );
     let (lead, fol) = (VehicleId(0), VehicleId(1));
     // M3b review (2026-12-06): `OWN_END=next` runs on to 50 m past the apex of the next heavy
     // braking zone (a mistake at this corner's apex is passed at the next zone, not within 300 m).
@@ -1569,7 +1990,11 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
         let zones = sim_driver::heavy_braking_zones(w.track(), line.speed_profile());
         let len = w.track().length();
         let ahead = |z: f64| (z - c.apex_s).rem_euclid(len);
-        let d = zones.iter().map(|z| ahead(z.apex)).filter(|&d| d > 30.0).fold(f64::INFINITY, f64::min);
+        let d = zones
+            .iter()
+            .map(|z| ahead(z.apex))
+            .filter(|&d| d > 30.0)
+            .fold(f64::INFINITY, f64::min);
         c.apex_s + d + 50.0
     } else {
         c.apex_s + 300.0
@@ -1627,7 +2052,12 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     };
     let start_s = c.on - own_back(c);
     if own_env("OWN_START_DBG", "") == "1" {
-        println!("GSTART {} start_s {start_s:.1} apex_s {:.1} track_len {:.1}", c.name, c.apex_s, w.track().length());
+        println!(
+            "GSTART {} start_s {start_s:.1} apex_s {:.1} track_len {:.1}",
+            c.name,
+            c.apex_s,
+            w.track().length()
+        );
     }
     let lead_s0 = w.vehicles()[0].coord.s;
     let mut lead_ticks = None;
@@ -1666,7 +2096,18 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     let mut d_cf: [Option<u64>; 3] = [None; 3];
     let (mut d_cfm_go, mut d_cfm_gu) = ([None; 3], [None; 3]);
     let mut d_terms: Option<sim_driver::MirrorTerms> = None;
-    let mut d_gopred: Option<(u64, bool, [f64; 5], [f64; 5], f64, Option<(f64, f64)>, [[f64; 5]; 4], f64, f64, f64)> = None;
+    let mut d_gopred: Option<(
+        u64,
+        bool,
+        [f64; 5],
+        [f64; 5],
+        f64,
+        Option<(f64, f64)>,
+        [[f64; 5]; 4],
+        f64,
+        f64,
+        f64,
+    )> = None;
     let mut d_giveup: Option<u64> = None;
     let mut d_decel_on = false;
     let mut prev_t = [w.vehicles()[0].coord.t, w.vehicles()[1].coord.t];
@@ -1679,9 +2120,17 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     for tick in 0..60 * 60 {
         // The follower is in Pressure on the lead whenever it has no belief and the lead is ahead
         // (the view is empty for the first ticks, which drops a belief at once).
-        let ahead_of = w.track().signed_delta_s(w.vehicles()[1].coord.s, w.vehicles()[0].coord.s);
-        if tick >= 5 && ahead_of > 0.0 && ahead_of < 100.0 && w.driver(fol).unwrap().engagement().is_none() {
-            w.driver_mut_for_tests(fol).unwrap().force_pressure_for_tests(0);
+        let ahead_of = w
+            .track()
+            .signed_delta_s(w.vehicles()[1].coord.s, w.vehicles()[0].coord.s);
+        if tick >= 5
+            && ahead_of > 0.0
+            && ahead_of < 100.0
+            && w.driver(fol).unwrap().engagement().is_none()
+        {
+            w.driver_mut_for_tests(fol)
+                .unwrap()
+                .force_pressure_for_tests(0);
         }
         // The start-up transient of a rolling spawn latches the lead as stopped for 2 s. Cleared on
         // every tick to 30 (G2 amendment 4): cleared only at tick 30 the follower braked (0.53) on the
@@ -1690,10 +2139,14 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
         if cfg.aligned {
             // Realistic R3 harness: a rolling spawn starts in gear 0 at idle (no drive for about
             // 0.6 s, seen through the perception delay); the detector is suspended for 1.5 s.
-            w.driver_mut_for_tests(fol).unwrap().suspend_anomalies_for_tests(tick < 90);
+            w.driver_mut_for_tests(fol)
+                .unwrap()
+                .suspend_anomalies_for_tests(tick < 90);
         }
         if tick <= 60 {
-            w.driver_mut_for_tests(fol).unwrap().clear_anomalies_for_tests();
+            w.driver_mut_for_tests(fol)
+                .unwrap()
+                .clear_anomalies_for_tests();
         }
         // Forced late braking (2026-12-06, user: "the cars must be close for a passing test"):
         // `OWN_FORCE_LB=1` makes the lead draw the late-braking mistake at this corner's zone entry
@@ -1702,7 +2155,9 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
             let s_lead = w.vehicles()[0].coord.s;
             let d = w.track().signed_delta_s(s_lead, c.zone_start);
             if d > 0.0 && d < 150.0 {
-                w.driver_mut_for_tests(lead).unwrap().force_corner_mistake_for_tests(1);
+                w.driver_mut_for_tests(lead)
+                    .unwrap()
+                    .force_corner_mistake_for_tests(1);
                 forced_lb = true;
             }
         }
@@ -1734,7 +2189,10 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
             let (vs, car) = df.safe_bound();
             let st = df.engagement_status();
             // True geometry for the gap decomposition (diagnosis only).
-            let heading = |s_: f64| { let f = w.track().frame_at(w.track().wrap_s(s_)); (-f.tangent.z).atan2(f.tangent.x) };
+            let heading = |s_: f64| {
+                let f = w.track().frame_at(w.track().wrap_s(s_));
+                (-f.tangent.z).atan2(f.tangent.x)
+            };
             let yaw_rel = |e: &sim_core::VehicleEntry| {
                 let d = e.vehicle.state().yaw() - heading(e.coord.s);
                 d.sin().atan2(d.cos())
@@ -1753,7 +2211,12 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
             let g_true_s = ds_true - hl_ego - proj(a);
             let g_curv = ds_true * (1.0 - kappa * t_mid) - proj(b) - proj(a);
             let geo = format!("{g_true_s:.3}/{g_curv:.3}/{kappa:.5}/{t_mid:.2}");
-            let sd = df.safe_diag_for_tests().map_or("-".to_owned(), |x| format!("{:.2}/{:.2}/{:.2}/{:.2}/{:.2}/{:.2}/{:.2}/{}/{:.3}/{:.3}/{:.3}/{:.3}/{:.3}", x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], x[8], x[9], x[10], x[11], x[12]));
+            let sd = df.safe_diag_for_tests().map_or("-".to_owned(), |x| {
+                format!(
+                    "{:.2}/{:.2}/{:.2}/{:.2}/{:.2}/{:.2}/{:.2}/{}/{:.3}/{:.3}/{:.3}/{:.3}/{:.3}",
+                    x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], x[8], x[9], x[10], x[11], x[12]
+                )
+            });
             s_ring.push_back(format!(
                 "SAFE {} seed {seed} gap {gap:.2} dv {} faster {} t{tick} rel {:.0} ds {:.2} dt {:+.2} vf {:.2} vl {:.2} bf {:.2} vsafe {vs:.2} vh {:.2} car {} vfree {vfree:.2} vgap {vgap:.2} sd {sd} geo {geo} ph {} dec {}",
                 c.name, cfg.lead_dv, cfg.faster, w.track().signed_delta_s(c.apex_s, a.coord.s),
@@ -1767,7 +2230,10 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
                 for l in s_ring.drain(..) {
                     println!("{l}");
                 }
-                println!("SAFE_CONTACT {} seed {seed} gap {gap:.2} dv {} faster {} t{tick}", c.name, cfg.lead_dv, cfg.faster);
+                println!(
+                    "SAFE_CONTACT {} seed {seed} gap {gap:.2} dv {} faster {} t{tick}",
+                    c.name, cfg.lead_dv, cfg.faster
+                );
             }
         }
         if touching && !in_contact {
@@ -1783,13 +2249,26 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
             let lat = (a.coord.t - b.coord.t).abs();
             let rel = w.track().signed_delta_s(c.apex_s, a.coord.s);
             let pr = |o: Option<sim_driver::OwnTelemetry>| {
-                let f = |x: Option<sim_driver::Ownership>| x.map(|x| (x.m_meet as f32, x.m_apex as f32, x.entry_in_path));
-                o.map(|o| format!("eval@{} N {:?} D {:?} full {:?}", o.tick, f(o.normal), f(o.dive), f(o.full)))
-                    .unwrap_or_else(|| "none".into())
+                let f = |x: Option<sim_driver::Ownership>| {
+                    x.map(|x| (x.m_meet as f32, x.m_apex as f32, x.entry_in_path))
+                };
+                o.map(|o| {
+                    format!(
+                        "eval@{} N {:?} D {:?} full {:?}",
+                        o.tick,
+                        f(o.normal),
+                        f(o.dive),
+                        f(o.full)
+                    )
+                })
+                .unwrap_or_else(|| "none".into())
             };
             // E7: the lead's deceleration onset (accel over 0.1 s < -5 m/s^2) before the apex, with the speeds.
-            if !d_decel_on && rel < 0.0 && rel > -(c.apex_s - c.zone_start) - LEAD_ONSET_BEFORE_M
-                && d_vl.len() > 6 && (d_vl[d_vl.len() - 1] - d_vl[d_vl.len() - 7]) / 0.1 < -5.0
+            if !d_decel_on
+                && rel < 0.0
+                && rel > -(c.apex_s - c.zone_start) - LEAD_ONSET_BEFORE_M
+                && d_vl.len() > 6
+                && (d_vl[d_vl.len() - 1] - d_vl[d_vl.len() - 7]) / 0.1 < -5.0
             {
                 d_decel_on = true;
                 dlog.push(format!("  t{tick} LEAD_DECEL_ON lead_rel_apex {rel:.0} bumper {:.2} v_l {:.2} v_f {:.2} lat {lat:.2}",
@@ -1797,7 +2276,8 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
             }
             // BP1 P0 telemetry: the follower's own brake onset, and the lead-speed estimate against the
             // truth while the decision is pending (every 3rd tick, window open only).
-            if d_fol_onset.is_none() && rel > -(c.apex_s - c.zone_start) - LEAD_ONSET_BEFORE_M
+            if d_fol_onset.is_none()
+                && rel > -(c.apex_s - c.zone_start) - LEAD_ONSET_BEFORE_M
                 && w.driver(fol).unwrap().last_input().brake > LEAD_ONSET_BRAKE
             {
                 d_fol_onset = Some(tick);
@@ -1807,17 +2287,31 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
             {
                 let bw = w.driver(fol).unwrap().bwl_for_tests();
                 if ph == "pending" && bw[2] > 0.5 && tick % 3 == 0 {
-                    dlog.push(format!("  t{tick} BWL vhat {:.2} v_l {:.2} v_f {:.2} cap {:.2} bumper {:.2}",
-                        bw[0], a.vehicle.state().forward_speed(), b.vehicle.state().forward_speed(), bw[1], d - len));
+                    dlog.push(format!(
+                        "  t{tick} BWL vhat {:.2} v_l {:.2} v_f {:.2} cap {:.2} bumper {:.2}",
+                        bw[0],
+                        a.vehicle.state().forward_speed(),
+                        b.vehicle.state().forward_speed(),
+                        bw[1],
+                        d - len
+                    ));
                 }
             }
-            if d_lead_onset.is_none() && rel > -(c.apex_s - c.zone_start) - LEAD_ONSET_BEFORE_M && rel < 0.0
+            if d_lead_onset.is_none()
+                && rel > -(c.apex_s - c.zone_start) - LEAD_ONSET_BEFORE_M
+                && rel < 0.0
                 && w.driver(lead).unwrap().last_input().brake > LEAD_ONSET_BRAKE
             {
                 d_lead_onset = Some(tick);
-                dlog.push(format!("  t{tick} LEAD_BRAKE_ON lead_rel_apex {rel:.0} ds {:.1} M {:+.2}", d - len, own_m(&w)));
+                dlog.push(format!(
+                    "  t{tick} LEAD_BRAKE_ON lead_rel_apex {rel:.0} ds {:.1} M {:+.2}",
+                    d - len,
+                    own_m(&w)
+                ));
             }
-            if d_go_tick.is_some() && (d_giveup.is_none() || ph == "gave_up" && d_phase != "gave_up") {
+            if d_go_tick.is_some()
+                && (d_giveup.is_none() || ph == "gave_up" && d_phase != "gave_up")
+            {
                 for (i, f) in st.own_cf_lost.iter().enumerate() {
                     if *f && d_cf[i].is_none() {
                         d_cf[i] = Some(tick);
@@ -1832,9 +2326,19 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
                     d_gopred = st.ownership.and_then(|o| {
                         let p = if dive { o.dive } else { o.normal }?;
                         d_terms = Some(p.dbg.terms);
-                        Some((o.tick, dive, p.dbg.xe_k, p.dbg.xo_k, w.driver(lead).unwrap().last_input().brake,
-                            w.driver(fol).unwrap().lead_model_decel_pace_for_tests(0), p.dbg.xo_fix, p.dbg.ext_dds, p.dbg.ds_raw,
-                            w.track().signed_delta_s(w.vehicles()[1].coord.s, w.vehicles()[0].coord.s)))
+                        Some((
+                            o.tick,
+                            dive,
+                            p.dbg.xe_k,
+                            p.dbg.xo_k,
+                            w.driver(lead).unwrap().last_input().brake,
+                            w.driver(fol).unwrap().lead_model_decel_pace_for_tests(0),
+                            p.dbg.xo_fix,
+                            p.dbg.ext_dds,
+                            p.dbg.ds_raw,
+                            w.track()
+                                .signed_delta_s(w.vehicles()[1].coord.s, w.vehicles()[0].coord.s),
+                        ))
                     });
                 }
                 if ph == "gave_up" && d_giveup.is_none() {
@@ -1855,17 +2359,30 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
             }
             if d_go_tick.is_some() && d_meet.is_none() && d.abs() < len + 3.0 && lat < wid + 0.6 {
                 d_meet = Some(own_m(&w));
-                dlog.push(format!("  t{tick} MEET_REALISED lead_rel_apex {rel:.0} M {:+.2} lat {lat:.1}", own_m(&w)));
+                dlog.push(format!(
+                    "  t{tick} MEET_REALISED lead_rel_apex {rel:.0} M {:+.2} lat {lat:.1}",
+                    own_m(&w)
+                ));
             }
-            if d_go_tick.is_some() && d_apex.is_none() && w.track().signed_delta_s(c.apex_s, a.coord.s.max(b.coord.s)) >= 0.0 {
+            if d_go_tick.is_some()
+                && d_apex.is_none()
+                && w.track().signed_delta_s(c.apex_s, a.coord.s.max(b.coord.s)) >= 0.0
+            {
                 d_apex = Some(own_m(&w));
-                dlog.push(format!("  t{tick} APEX_REALISED M {:+.2} t_l {:+.1} t_f {:+.1}", own_m(&w), a.coord.t, b.coord.t));
+                dlog.push(format!(
+                    "  t{tick} APEX_REALISED M {:+.2} t_l {:+.1} t_f {:+.1}",
+                    own_m(&w),
+                    a.coord.t,
+                    b.coord.t
+                ));
             }
             if st.decision == "abort_wait_return" {
                 let k = format!("{} (ds {:.0})", st.return_decision, (d / 2.0).round() * 2.0);
                 *d_ret.entry(st.return_decision.to_string()).or_insert(0) += 1;
                 if st.return_decision != d_ret_last {
-                    dlog.push(format!("  t{tick} RETURN {k} lead_rel_apex {rel:.0} lat {lat:.1}"));
+                    dlog.push(format!(
+                        "  t{tick} RETURN {k} lead_rel_apex {rel:.0} lat {lat:.1}"
+                    ));
                     d_ret_last = st.return_decision.to_string();
                 }
             }
@@ -1888,14 +2405,24 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
             let st = w.driver(fol).unwrap().engagement_status();
             out.dive_scale = out.dive_scale.max(st.dive_brake_scale.unwrap_or(0.0));
             // Only this corner's decision (to 50 m past its apex, where the counters are taken).
-            if snap.is_none() && out.go_pred.is_none() && st.own_phase.is_some_and(|p| !matches!(p.label(), "off" | "pending")) {
+            if snap.is_none()
+                && out.go_pred.is_none()
+                && st
+                    .own_phase
+                    .is_some_and(|p| !matches!(p.label(), "off" | "pending"))
+            {
                 if let Some(o) = st.ownership {
                     let f = |x: Option<sim_driver::Ownership>| x.map(|x| (x.m_meet, x.m_apex));
                     let sg = o.dive.or(o.normal).map_or(f64::NAN, |x| x.sigma);
                     out.go_pred = Some((o.tick, f(o.normal), f(o.dive), sg));
-                    let g = |x: Option<sim_driver::Ownership>| x.map(|x| (x.m_meet, x.m_apex, x.entry_in_path));
+                    let g = |x: Option<sim_driver::Ownership>| {
+                        x.map(|x| (x.m_meet, x.m_apex, x.entry_in_path))
+                    };
                     out.go_full = Some((g(o.normal), g(o.dive)));
-                    let (ea, eb) = (&w.vehicles()[lead.0 as usize], &w.vehicles()[fol.0 as usize]);
+                    let (ea, eb) = (
+                        &w.vehicles()[lead.0 as usize],
+                        &w.vehicles()[fol.0 as usize],
+                    );
                     let tr = w.racing_line().unwrap().trajectory();
                     out.go_lat = Some((
                         ea.coord.t - tr.t_at(ea.coord.s),
@@ -1908,7 +2435,14 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
             if let Some((_, a)) = st.own_position {
                 out.position = (out.position.0.min(a), out.position.1.max(a));
             }
-            *out.why.entry(format!("{}/{}/{}", st.decision, st.setup_decision, st.own_phase.map_or("-", |p| p.label()))).or_insert(0) += 1;
+            *out.why
+                .entry(format!(
+                    "{}/{}/{}",
+                    st.decision,
+                    st.setup_decision,
+                    st.own_phase.map_or("-", |p| p.label())
+                ))
+                .or_insert(0) += 1;
             // D3 telemetry (`OWN_WIN=1`): the set-up window `d_start in [2.5 v, 3.5 v]` of this corner.
             if own_env("OWN_WIN", "") == "1" {
                 let (ea, eb) = (&w.vehicles()[0], &w.vehicles()[1]);
@@ -1927,7 +2461,11 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
                         c.name, gap, cfg.lead_dv, cfg.faster, seed, win_enter, win_close, bump, v, st.setup_decision);
                 }
             }
-            if own_env("OWN_WHY", "") == "2" && (st.decision.starts_with("abort_") && st.decision != "abort_wait_return" || st.decision.starts_with("setup_") || st.decision.starts_with("attack_comm")) {
+            if own_env("OWN_WHY", "") == "2"
+                && (st.decision.starts_with("abort_") && st.decision != "abort_wait_return"
+                    || st.decision.starts_with("setup_")
+                    || st.decision.starts_with("attack_comm"))
+            {
                 println!(
                     "GEVT {} seed {} gap {:.2} tick {tick} {} ego s {:.1} v {:.1} lead s {:.1} v {:.1} zone {:.0} apex {:.0} own {:?}",
                     c.name, seed, gap, st.decision, w.vehicles()[1].coord.s, w.vehicles()[1].vehicle.state().forward_speed(),
@@ -1942,7 +2480,11 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
         } else {
             key == format!("{seed}:{gap}:{ownership}:{}:{}", cfg.lead_dv, cfg.faster)
         };
-        if key_hit && tick % 6 == 0 && (w.vehicles()[1].coord.s > c.zone_start - 260.0 || own_env("OWN_TRACE_ALL", "") == "1") {
+        if key_hit
+            && tick % 6 == 0
+            && (w.vehicles()[1].coord.s > c.zone_start - 260.0
+                || own_env("OWN_TRACE_ALL", "") == "1")
+        {
             let st = w.driver(fol).unwrap().engagement_status();
             let (a, b) = (&w.vehicles()[0], &w.vehicles()[1]);
             let dd = w.track().signed_delta_s(b.coord.s, a.coord.s);
@@ -1966,42 +2508,77 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
         }
         // Read-only (T3 give-up diagnosis): every tick of the keyed run near the zone, the meet
         // search telemetry of both plans and the cars' actual lateral positions.
-        if key_hit && own_env("OWN_MEET_DBG", "") == "1" && w.vehicles()[1].coord.s > c.zone_start - 150.0
+        if key_hit
+            && own_env("OWN_MEET_DBG", "") == "1"
+            && w.vehicles()[1].coord.s > c.zone_start - 150.0
             && w.vehicles()[1].coord.s < c.apex_s
         {
             let st = w.driver(fol).unwrap().engagement_status();
             let (a, b) = (&w.vehicles()[0], &w.vehicles()[1]);
-            let f = |o: Option<sim_driver::Ownership>| o.map_or("x".to_owned(), |o| {
+            let f = |o: Option<sim_driver::Ownership>| {
+                o.map_or("x".to_owned(), |o| {
                 let d = o.dbg;
                 format!("m {:.2} {:.2} in {} ke {} km {} ka {} sep {:.2} reach {:.2} xe {:.1} xo {:.1} te {:+.2} to {:+.2} cl {}",
                     o.m_meet, o.m_apex, o.entry_in_path, d.k_entry, d.k_meet, d.k_apex, d.sep, d.reach, d.x_ego, d.x_opp, d.t_e, d.t_o, d.clamped)
-            });
+            })
+            };
             // Contract DI1-B row 6: the follower's path offset, the clamp and the curvature terms.
             let df = w.driver(fol).unwrap();
             let traj = w.racing_line_of(fol).unwrap().trajectory();
             let fs = b.coord.s;
             let (dt, kp) = df.plan().offset.map_or((0.0, traj.curvature_at(fs)), |po| {
-                (po.lateral.dt(w.track(), fs), po.lateral.kappa_path(w.track(), traj, fs))
+                (
+                    po.lateral.dt(w.track(), fs),
+                    po.lateral.kappa_path(w.track(), traj, fs),
+                )
             });
             println!("GKAP {tick} dt {dt:+.2} kref {:.5} kdt {:+.4} kpath {:.5} tpath {:+.2} ttarget {:+.2} vt {:.2} v {:.2} steer {:+.4}",
                 traj.curvature_at(fs), traj.curvature_at(fs) * dt, kp, traj.t_at(fs) + dt, df.plan().t_target,
                 df.plan().v_target, b.vehicle.state().forward_speed(), df.last_input().steer);
-            println!("GMEET {tick} Lt {:+.2} Ft {:+.2} ds {:.1} ph {} dec {} | N {} | D {}",
-                a.coord.t, b.coord.t, w.track().signed_delta_s(b.coord.s, a.coord.s),
-                st.own_phase.map_or("-", |p| p.label()), st.decision,
-                f(st.ownership.and_then(|o| o.normal)), f(st.ownership.and_then(|o| o.dive)));
+            println!(
+                "GMEET {tick} Lt {:+.2} Ft {:+.2} ds {:.1} ph {} dec {} | N {} | D {}",
+                a.coord.t,
+                b.coord.t,
+                w.track().signed_delta_s(b.coord.s, a.coord.s),
+                st.own_phase.map_or("-", |p| p.label()),
+                st.decision,
+                f(st.ownership.and_then(|o| o.normal)),
+                f(st.ownership.and_then(|o| o.dive))
+            );
         }
-        if own_env("OWN_STR_TRACE", "") == "1" && out.onset_gap.is_none() && seed < 3 && (gap - 0.1).abs() < 1e-9 && cfg.lead_dv == 0.0 && !cfg.faster && tick % 15 == 0 {
+        if own_env("OWN_STR_TRACE", "") == "1"
+            && out.onset_gap.is_none()
+            && seed < 3
+            && (gap - 0.1).abs() < 1e-9
+            && cfg.lead_dv == 0.0
+            && !cfg.faster
+            && tick % 15 == 0
+        {
             let (a, b) = (&w.vehicles()[0], &w.vehicles()[1]);
             let df = w.driver(fol).unwrap();
             let dl = w.driver(lead).unwrap();
-            let g = w.track().signed_delta_s(b.coord.s, a.coord.s) - sim_core::variants::variant_params(0).dimensions.length;
-            let (vl, vf) = (a.vehicle.state().forward_speed(), b.vehicle.state().forward_speed());
+            let g = w.track().signed_delta_s(b.coord.s, a.coord.s)
+                - sim_core::variants::variant_params(0).dimensions.length;
+            let (vl, vf) = (
+                a.vehicle.state().forward_speed(),
+                b.vehicle.state().forward_speed(),
+            );
             println!("STR {} seed {seed} t {:.2} s_f {:.0} gap {g:.1} m v_l {vl:.2} v_f {vf:.2} thr_l {:.2} thr_f {:.2} brk_f {:.2} vt_f {:.2} free/gap {:.2?} vS {:.2} cd {:.3} dt {:.2} parts {:.1?} dec {} tgt {:?}",
                 c.name, tick as f64 / 60.0, b.coord.s, dl.last_input().throttle, df.last_input().throttle, df.last_input().brake,
                 df.plan().v_target, df.gap_speeds(), df.safe_bound().0, w.aero_wake(fol).map_or(f64::NAN, |x| x.cd_mult), (a.coord.t - b.coord.t).abs(),
                 df.free_parts(), df.engagement_status().decision, df.engagement_status().target_offset.map(|x| (x * 10.0).round() / 10.0));
-            { let tr = w.racing_line().unwrap().trajectory(); println!("STRT {} seed {seed} t {:.2} su {} dref {:.2} off_l {:.2} off_f {:.2}", c.name, tick as f64 / 60.0, df.engagement_status().setup_decision, (tr.t_at(a.coord.s) - tr.t_at(b.coord.s)).abs(), a.coord.t - tr.t_at(a.coord.s), b.coord.t - tr.t_at(b.coord.s)); }
+            {
+                let tr = w.racing_line().unwrap().trajectory();
+                println!(
+                    "STRT {} seed {seed} t {:.2} su {} dref {:.2} off_l {:.2} off_f {:.2}",
+                    c.name,
+                    tick as f64 / 60.0,
+                    df.engagement_status().setup_decision,
+                    (tr.t_at(a.coord.s) - tr.t_at(b.coord.s)).abs(),
+                    a.coord.t - tr.t_at(a.coord.s),
+                    b.coord.t - tr.t_at(b.coord.s)
+                );
+            }
         }
         if tick >= 90 && out.onset_gap.is_none() {
             let d = w.driver(fol).unwrap();
@@ -2015,14 +2592,21 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
                 } else if vg <= vt + 0.05 && vg <= vs {
                     1
                 } else if vs <= vt + 0.05 {
-                    if d.predictive_status().anomalous_now != 0 { 3 } else { 2 }
+                    if d.predictive_status().anomalous_now != 0 {
+                        3
+                    } else {
+                        2
+                    }
                 } else {
                     4
                 };
                 out.bind[k] += 1;
             }
         }
-        lead_hist.push((w.vehicles()[0].coord.s, w.vehicles()[0].vehicle.state().forward_speed()));
+        lead_hist.push((
+            w.vehicles()[0].coord.s,
+            w.vehicles()[0].vehicle.state().forward_speed(),
+        ));
         if tick >= 90 {
             let on = w.driver(fol).unwrap().lead_losing_for_tests();
             out.loss_ticks.1 += 1;
@@ -2032,14 +2616,34 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
             }
         }
 
-        if apx.is_none() && w.track().signed_delta_s(c.apex_s, w.vehicles()[lead.0 as usize].coord.s) >= 0.0 && w.track().signed_delta_s(c.apex_s, w.vehicles()[lead.0 as usize].coord.s) < 30.0 && own_env("OWN_APX_TRACE", "") == "1" {
-            let (el, ef) = (&w.vehicles()[lead.0 as usize], &w.vehicles()[fol.0 as usize]);
+        if apx.is_none()
+            && w.track()
+                .signed_delta_s(c.apex_s, w.vehicles()[lead.0 as usize].coord.s)
+                >= 0.0
+            && w.track()
+                .signed_delta_s(c.apex_s, w.vehicles()[lead.0 as usize].coord.s)
+                < 30.0
+            && own_env("OWN_APX_TRACE", "") == "1"
+        {
+            let (el, ef) = (
+                &w.vehicles()[lead.0 as usize],
+                &w.vehicles()[fol.0 as usize],
+            );
             let (r, l) = w.racing_line().unwrap().corridor().limit_bounds(el.coord.s);
-            let room = if c.sign > 0.0 { l - el.coord.t } else { el.coord.t - r } - 1.0;
+            let room = if c.sign > 0.0 {
+                l - el.coord.t
+            } else {
+                el.coord.t - r
+            } - 1.0;
             let g = w.track().signed_delta_s(ef.coord.s, el.coord.s) - len;
             let inside = c.sign * (ef.coord.t - el.coord.t);
             let dv = ef.vehicle.state().forward_speed() - el.vehicle.state().forward_speed();
-            let ph = w.driver(fol).unwrap().engagement_status().own_phase.map_or("-", |p| p.label());
+            let ph = w
+                .driver(fol)
+                .unwrap()
+                .engagement_status()
+                .own_phase
+                .map_or("-", |p| p.label());
             apx = Some((room, g, inside, dv, ph));
         }
         if own_env("OWN_PO_TRACE", "") == "1" {
@@ -2052,8 +2656,18 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
             let beta = loc.z.atan2(loc.x.max(0.1));
             let thr = w.driver(fol).unwrap().last_input().throttle;
             let steer = w.driver(fol).unwrap().last_input().steer;
-            let kb = w.racing_line().unwrap().trajectory().curvature_at(e.coord.s) * v * v;
-            let dv = st.forward_speed() - w.vehicles()[lead.0 as usize].vehicle.state().forward_speed();
+            let kb = w
+                .racing_line()
+                .unwrap()
+                .trajectory()
+                .curvature_at(e.coord.s)
+                * v
+                * v;
+            let dv = st.forward_speed()
+                - w.vehicles()[lead.0 as usize]
+                    .vehicle
+                    .state()
+                    .forward_speed();
             if dec == "setup_committed" && po_prev != "setup_committed" && snap.is_none() {
                 po = Some((tick, 1.0, 0.0, 0.0, kb, kb.abs(), steer, steer, dv));
             }
@@ -2077,14 +2691,27 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
         }
         {
             let dec = w.driver(fol).unwrap().engagement_status().decision;
-            if matches!(dec, "attack_committed" | "loss_committed" | "setup_committed" | "alongside_entered" | "abort_anomalous" | "abort_ownership" | "abort_turn_in" | "abort_conflict" | "pass_completed")
-                && out.events.last() != Some(&dec)
+            if matches!(
+                dec,
+                "attack_committed"
+                    | "loss_committed"
+                    | "setup_committed"
+                    | "alongside_entered"
+                    | "abort_anomalous"
+                    | "abort_ownership"
+                    | "abort_turn_in"
+                    | "abort_conflict"
+                    | "pass_completed"
+            ) && out.events.last() != Some(&dec)
             {
                 out.events.push(dec);
             }
         }
         if out.mis_ev.is_none() && w.driver(lead).unwrap().corner_mistakes() > 0 {
-            let gap_m = w.track().signed_delta_s(w.vehicles()[1].coord.s, w.vehicles()[0].coord.s) - len;
+            let gap_m = w
+                .track()
+                .signed_delta_s(w.vehicles()[1].coord.s, w.vehicles()[0].coord.s)
+                - len;
             out.mis_ev = Some((w.vehicles()[0].coord.s, gap_m));
             out.mis_kind = w.driver(lead).unwrap().corner_mistake_kind().map(|m| m.0);
             mis_onsets0 = w.driver(fol).unwrap().predictive_status().onsets_by_reason;
@@ -2095,7 +2722,13 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
                 let d = w.driver(fol).unwrap();
                 let st = d.engagement_status();
                 let an = d.predictive_status().latched_by_reason;
-                let key = format!("{} setup {} anom{:?} mode {:?}", st.decision, st.setup_decision, an, d.intent().mode);
+                let key = format!(
+                    "{} setup {} anom{:?} mode {:?}",
+                    st.decision,
+                    st.setup_decision,
+                    an,
+                    d.intent().mode
+                );
                 *out.mis_after.entry(key).or_default() += 1;
             }
             if tick < t0 + 240 {
@@ -2108,7 +2741,11 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
                 } else if vg <= vt + 0.05 && vg <= vs {
                     1
                 } else if vs <= vt + 0.05 {
-                    if d.predictive_status().anomalous_now != 0 { 3 } else { 2 }
+                    if d.predictive_status().anomalous_now != 0 {
+                        3
+                    } else {
+                        2
+                    }
                 } else {
                     4
                 };
@@ -2119,8 +2756,14 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
             }
             if tick == t0 + 240 {
                 let o = w.driver(fol).unwrap().predictive_status().onsets_by_reason;
-                for r in 0..4 { out.mis_onsets[r] = o[r] - mis_onsets0[r]; }
-                out.mis_gap_after = Some(w.track().signed_delta_s(w.vehicles()[1].coord.s, w.vehicles()[0].coord.s) - len);
+                for r in 0..4 {
+                    out.mis_onsets[r] = o[r] - mis_onsets0[r];
+                }
+                out.mis_gap_after = Some(
+                    w.track()
+                        .signed_delta_s(w.vehicles()[1].coord.s, w.vehicles()[0].coord.s)
+                        - len,
+                );
             }
         }
         if out.onset_gap.is_none()
@@ -2129,10 +2772,14 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
             && w.vehicles()[0].coord.s < c.apex_s
             && w.driver(lead).unwrap().last_input().brake > LEAD_ONSET_BRAKE
         {
-            let bumper = w.track().signed_delta_s(w.vehicles()[1].coord.s, w.vehicles()[0].coord.s) - len;
+            let bumper = w
+                .track()
+                .signed_delta_s(w.vehicles()[1].coord.s, w.vehicles()[0].coord.s)
+                - len;
             out.onset_gap = Some(bumper / w.vehicles()[1].vehicle.state().forward_speed().max(1.0));
             out.onset_closing = Some(
-                w.vehicles()[1].vehicle.state().forward_speed() - w.vehicles()[0].vehicle.state().forward_speed(),
+                w.vehicles()[1].vehicle.state().forward_speed()
+                    - w.vehicles()[0].vehicle.state().forward_speed(),
             );
             let s_f = w.vehicles()[1].coord.s;
             out.onset_closing_same_s = lead_hist
@@ -2146,10 +2793,22 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
         if own_env("OWN_HW_TRACE", "") == "3" {
             let d0 = w.driver(VehicleId(0)).unwrap();
             if d0.hot_wide_offset() != 0.0 || d0.corner_mistake_kind().is_some_and(|k| k.0 == 1) {
-                println!("HW3 {} seed {seed} s {:.0} wide {:+.2} mk {:?}", c.name, w.vehicles()[0].coord.s, d0.hot_wide_offset(), d0.corner_mistake_kind());
+                println!(
+                    "HW3 {} seed {seed} s {:.0} wide {:+.2} mk {:?}",
+                    c.name,
+                    w.vehicles()[0].coord.s,
+                    d0.hot_wide_offset(),
+                    d0.corner_mistake_kind()
+                );
             }
         }
-        if own_env("OWN_HW_TRACE", "") == "2" && seed == 1 && c.name == "hairpin" && (gap - 0.8).abs() < 1e-9 && cfg.lead_dv == 0.0 && !cfg.faster {
+        if own_env("OWN_HW_TRACE", "") == "2"
+            && seed == 1
+            && c.name == "hairpin"
+            && (gap - 0.8).abs() < 1e-9
+            && cfg.lead_dv == 0.0
+            && !cfg.faster
+        {
             let e0 = &w.vehicles()[0];
             let rel = w.track().signed_delta_s(c.apex_s, e0.coord.s);
             if rel > -120.0 && rel < 90.0 && tick % 6 == 0 {
@@ -2167,7 +2826,9 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
                 w.driver(VehicleId(0)).unwrap().hot_wide_offset(), w.driver(VehicleId(0)).unwrap().corner_mistake_kind());
         }
         out.beyond.1 = out.beyond.1.max(bl0);
-        let d = w.track().signed_delta_s(w.vehicles()[0].coord.s, w.vehicles()[1].coord.s);
+        let d = w
+            .track()
+            .signed_delta_s(w.vehicles()[0].coord.s, w.vehicles()[1].coord.s);
         out.min_gap = out.min_gap.min(d.abs() - len);
         if snap.is_none() && prog[0].max(prog[1]) + start_s >= c.apex_s + 50.0 {
             snap = Some(w.driver(fol).unwrap().engagement_status().counters);
@@ -2185,8 +2846,16 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     }
     let hs_w = own_env("OWN_HS_W", "");
     if !hs_w.is_empty() && diag {
-        let txt: String = d_hist.iter().map(|h| format!("{}
-", h.0)).collect();
+        let txt: String = d_hist
+            .iter()
+            .map(|h| {
+                format!(
+                    "{}
+",
+                    h.0
+                )
+            })
+            .collect();
         std::fs::write(format!("{hs_w}/{hs_key}.txt"), txt).expect("hs write");
         let txt: String = d_vl.iter().map(|v| format!("{v}\n")).collect();
         std::fs::write(format!("{hs_w}/{hs_key}_v.txt"), txt).expect("hs write");
@@ -2198,28 +2867,75 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
             c.name, seed, gap, d_go_tick, d_giveup, ds_raw - ds_true, ds_raw + ext_dds - ds_true);
         for (j, &k) in sim_driver::DBG_STEPS.iter().enumerate() {
             let tk = te as usize + 6 * k;
-            let act = base.zip(d_hist.get(tk)).map(|(b, h)| (h.0 - b.0, h.1 - b.1));
+            let act = base
+                .zip(d_hist.get(tk))
+                .map(|(b, h)| (h.0 - b.0, h.1 - b.1));
             let f_ok = d_giveup.is_none_or(|g| (tk as u64) <= g);
-            line += &format!(" k{k} L {:.2}/{} F {:.2}/{} V {:.2}/{:.2}/{:.2}/{:.2}", xo[j],
-                act.map_or("na".to_owned(), |a| format!("{:.2}", a.0)), xe[j],
-                act.filter(|_| f_ok).map_or("na".to_owned(), |a| format!("{:.2}", a.1)),
-                xo_fix[0][j], xo_fix[1][j], xo_fix[2][j], xo_fix[3][j]);
+            line += &format!(
+                " k{k} L {:.2}/{} F {:.2}/{} V {:.2}/{:.2}/{:.2}/{:.2}",
+                xo[j],
+                act.map_or("na".to_owned(), |a| format!("{:.2}", a.0)),
+                xe[j],
+                act.filter(|_| f_ok)
+                    .map_or("na".to_owned(), |a| format!("{:.2}", a.1)),
+                xo_fix[0][j],
+                xo_fix[1][j],
+                xo_fix[2][j],
+                xo_fix[3][j]
+            );
         }
         println!("{line}");
-        let fm = |m: [Option<(bool, f64, f64)>; 3]| m.map(|x| x.map_or("na".to_owned(), |(g, a, b)| format!("{}:{a:.2}:{b:.2}", u8::from(g)))).join(",");
-        println!("GCF {} seed {} gap {:.2} go {:?} giveup {:?} off {:?} b {:?} v {:?} mgo {} mgu {}", c.name, seed, gap,
-            d_go_tick, d_giveup, d_cf[0], d_cf[1], d_cf[2], fm(d_cfm_go), fm(d_cfm_gu));
+        let fm = |m: [Option<(bool, f64, f64)>; 3]| {
+            m.map(|x| {
+                x.map_or("na".to_owned(), |(g, a, b)| {
+                    format!("{}:{a:.2}:{b:.2}", u8::from(g))
+                })
+            })
+            .join(",")
+        };
+        println!(
+            "GCF {} seed {} gap {:.2} go {:?} giveup {:?} off {:?} b {:?} v {:?} mgo {} mgu {}",
+            c.name,
+            seed,
+            gap,
+            d_go_tick,
+            d_giveup,
+            d_cf[0],
+            d_cf[1],
+            d_cf[2],
+            fm(d_cfm_go),
+            fm(d_cfm_gu)
+        );
         // OK1 diagnosis: the prediction's terms per step against the lead's actual speed (step 6 ticks).
         if let Some(tm) = d_terms {
             let te = te as usize;
-            let mut l = format!("GTERM {} seed {} gap {:.2} dive {dive} vtrue0 {}", c.name, seed, gap,
-                d_vl.get(te).map_or("na".to_owned(), |v| format!("{v:.3}")));
+            let mut l = format!(
+                "GTERM {} seed {} gap {:.2} dive {dive} vtrue0 {}",
+                c.name,
+                seed,
+                gap,
+                d_vl.get(te).map_or("na".to_owned(), |v| format!("{v:.3}"))
+            );
             for (k, t) in tm.iter().enumerate() {
                 let (i0, i1) = (te + 6 * k, te + 6 * (k + 1));
-                let vact = d_hist.get(i0).zip(d_hist.get(i1)).map(|(a, b)| (b.0 - a.0) / 0.1);
+                let vact = d_hist
+                    .get(i0)
+                    .zip(d_hist.get(i1))
+                    .map(|(a, b)| (b.0 - a.0) / 0.1);
                 let aact = d_vl.get(i0).zip(d_vl.get(i1)).map(|(a, b)| (b - a) / 0.1);
-                l += &format!(" | k{k} {:.3} {:.3} {:.3} {:.3} {:.3} {:.3} {:.3} {:.3} {} {}", t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7],
-                    vact.map_or("na".to_owned(), |v| format!("{v:.3}")), aact.map_or("na".to_owned(), |v| format!("{v:.3}")));
+                l += &format!(
+                    " | k{k} {:.3} {:.3} {:.3} {:.3} {:.3} {:.3} {:.3} {:.3} {} {}",
+                    t[0],
+                    t[1],
+                    t[2],
+                    t[3],
+                    t[4],
+                    t[5],
+                    t[6],
+                    t[7],
+                    vact.map_or("na".to_owned(), |v| format!("{v:.3}")),
+                    aact.map_or("na".to_owned(), |v| format!("{v:.3}"))
+                );
             }
             println!("{l}");
         }
@@ -2247,7 +2963,10 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     out.give_up = cn.ownership_give_up;
     out.give_up_late = cn.ownership_give_up_late;
     out.aborts = cn.aborts;
-    out.mistakes = (w.driver(lead).unwrap().corner_mistakes(), w.driver(fol).unwrap().corner_mistakes());
+    out.mistakes = (
+        w.driver(lead).unwrap().corner_mistakes(),
+        w.driver(fol).unwrap().corner_mistakes(),
+    );
     out.completions = cn.completions;
     out.anomalies = w.driver(fol).unwrap().predictive_status().onsets_by_reason;
     let cl = snap_lead.unwrap_or_else(|| w.driver(lead).unwrap().engagement_status().counters);
@@ -2288,10 +3007,17 @@ fn two_car_ownership() {
     for c in &corners {
         println!(
             "G2START {} on {} zone start {} apex {} start {} (v at the zone start {:.1})",
-            c.name, c.on, c.zone_start, c.apex_s, c.on - own_back(c), c.at(c.zone_start).0
+            c.name,
+            c.on,
+            c.zone_start,
+            c.apex_s,
+            c.on - own_back(c),
+            c.at(c.zone_start).0
         );
     }
-    let runs = parallel(&cases, |&(ci, gap, seed, m)| g_run(&corners[ci], gap, seed, m, false));
+    let runs = parallel(&cases, |&(ci, gap, seed, m)| {
+        g_run(&corners[ci], gap, seed, m, false)
+    });
     for r in &runs {
         println!(
             "GROW {} gap {:.2} seed {} own {} ended {} ahead {} contacts {} beyond_f {:.2} beyond_l {:.2} attacks {} setups {} refused {} go {} dive {} nogo {} giveup {} late {} aborts {} done {} min_gap {:.2} position_apex [{:.1}, {:.1}] dive_f {:.2} go_pred {:?} anomalies {:?} onset_gap {} concede {} released {} no_concede {} offset_insufficient {} lead_loss {}",
@@ -2303,19 +3029,26 @@ fn two_car_ownership() {
             r.lead_loss.map_or("-".to_owned(), |l| format!("{l:.3}"))
         );
         if own_env("OWN_WHY", "") == "1" {
-            println!("GWHY {} gap {:.2} seed {} {:?}", r.corner, r.gap, r.seed, r.why);
+            println!(
+                "GWHY {} gap {:.2} seed {} {:?}",
+                r.corner, r.gap, r.seed, r.why
+            );
         }
     }
     for &m in &modes {
-        let sel = |f: &dyn Fn(&GRun) -> bool| runs.iter().filter(|r| r.ownership == m && f(r)).count();
+        let sel =
+            |f: &dyn Fn(&GRun) -> bool| runs.iter().filter(|r| r.ownership == m && f(r)).count();
         let all = sel(&|_| true);
         let ended = sel(&|r| r.ended);
         println!("G2 mode own {m}: runs {all} ended {ended}");
         for corner in std::iter::once("all").chain(corners.iter().map(|c| c.name)) {
             let mut line = format!("G2 own {m} {corner:8}");
             for &gap in &OWN_GAPS {
-                let n = sel(&|r| (corner == "all" || r.corner == corner) && r.gap == gap && r.ended);
-                let a = sel(&|r| (corner == "all" || r.corner == corner) && r.gap == gap && r.ended && r.ahead);
+                let n =
+                    sel(&|r| (corner == "all" || r.corner == corner) && r.gap == gap && r.ended);
+                let a = sel(&|r| {
+                    (corner == "all" || r.corner == corner) && r.gap == gap && r.ended && r.ahead
+                });
                 line += &format!(" | gap {gap:.2} ahead {a}/{n}");
             }
             println!("{line}");
@@ -2329,7 +3062,12 @@ fn two_car_ownership() {
             let mut line = format!("G2B own {m} {corner:8}");
             let mut shares: Vec<(usize, f64)> = Vec::new();
             for b in 0..nb {
-                let pick = |r: &&GRun| r.ownership == m && r.ended && (corner == "all" || r.corner == corner) && gap_bucket(r.onset_gap) == Some(b);
+                let pick = |r: &&GRun| {
+                    r.ownership == m
+                        && r.ended
+                        && (corner == "all" || r.corner == corner)
+                        && gap_bucket(r.onset_gap) == Some(b)
+                };
                 let n = runs.iter().filter(pick).count();
                 let a = runs.iter().filter(pick).filter(|r| r.ahead).count();
                 line += &format!(" | {} ahead {a}/{n}", bucket_label(b));
@@ -2337,9 +3075,24 @@ fn two_car_ownership() {
                     shares.push((b, a as f64 / n as f64));
                 }
             }
-            let none = runs.iter().filter(|r| r.ownership == m && r.ended && (corner == "all" || r.corner == corner) && r.onset_gap.is_none()).count();
-            let falls = shares.windows(2).all(|p| p[1].1 <= p[0].1 + 1e-12) && shares.first().zip(shares.last()).is_none_or(|(f, l)| l.1 < f.1);
-            line += &format!(" | no onset {none} | buckets with >= 10 runs {} falling {falls}", shares.len());
+            let none = runs
+                .iter()
+                .filter(|r| {
+                    r.ownership == m
+                        && r.ended
+                        && (corner == "all" || r.corner == corner)
+                        && r.onset_gap.is_none()
+                })
+                .count();
+            let falls = shares.windows(2).all(|p| p[1].1 <= p[0].1 + 1e-12)
+                && shares
+                    .first()
+                    .zip(shares.last())
+                    .is_none_or(|(f, l)| l.1 < f.1);
+            line += &format!(
+                " | no onset {none} | buckets with >= 10 runs {} falling {falls}",
+                shares.len()
+            );
             println!("{line}");
         }
         // Why the Position and Go checks refused: the follower's set-up decision and ownership phase,
@@ -2347,10 +3100,17 @@ fn two_car_ownership() {
         for corner in corners.iter().map(|c| c.name) {
             let mut setup: std::collections::BTreeMap<&str, u32> = Default::default();
             let mut phase: std::collections::BTreeMap<&str, u32> = Default::default();
-            for r in runs.iter().filter(|r| r.ownership == m && r.corner == corner) {
+            for r in runs
+                .iter()
+                .filter(|r| r.ownership == m && r.corner == corner)
+            {
                 for (k, n) in &r.why {
                     let mut it = k.split('/');
-                    let (_, su, ph) = (it.next(), it.next().unwrap_or("-"), it.next().unwrap_or("-"));
+                    let (_, su, ph) = (
+                        it.next(),
+                        it.next().unwrap_or("-"),
+                        it.next().unwrap_or("-"),
+                    );
                     if su != "-" {
                         *setup.entry(su).or_insert(0) += n;
                     }
@@ -2368,10 +3128,17 @@ fn two_car_ownership() {
                 let all = runs.iter().filter(pick).count();
                 let with: Vec<&GRun> = runs.iter().filter(pick).filter(|r| r.concede > 0).collect();
                 let contact_runs = with.iter().filter(|r| r.contacts > 0).count();
-                let exc_runs = with.iter().filter(|r| r.beyond.0 > 0.0 || r.beyond.1 > 0.0).count();
+                let exc_runs = with
+                    .iter()
+                    .filter(|r| r.beyond.0 > 0.0 || r.beyond.1 > 0.0)
+                    .count();
                 let ahead = with.iter().filter(|r| r.ahead).count();
                 let mut losses: Vec<f64> = with.iter().filter_map(|r| r.lead_loss).collect();
-                let med = if losses.is_empty() { f64::NAN } else { median(&mut losses) };
+                let med = if losses.is_empty() {
+                    f64::NAN
+                } else {
+                    median(&mut losses)
+                };
                 println!(
                     "G1 {corner:8} runs {all} with a concession {} (released {}), candidates not given {}, contact runs among them {contact_runs}, excursion runs {exc_runs}, follower ahead {ahead}, lead loss median {med:.3} s (n {}), conceding ticks {}",
                     with.len(),
@@ -2381,17 +3148,30 @@ fn two_car_ownership() {
                     runs.iter().filter(pick).map(|r| r.conceding_ticks).sum::<u32>(),
                 );
             }
-            let oi: u32 = runs.iter().filter(|r| r.ownership).map(|r| r.offset_insufficient).sum();
+            let oi: u32 = runs
+                .iter()
+                .filter(|r| r.ownership)
+                .map(|r| r.offset_insufficient)
+                .sum();
             println!("G2 offset_insufficient (Position refusals and no-Go decisions) {oi}");
         }
         let passes = sel(&|r| r.ahead);
-        let contacts: u32 = runs.iter().filter(|r| r.ownership == m).map(|r| r.contacts).sum();
+        let contacts: u32 = runs
+            .iter()
+            .filter(|r| r.ownership == m)
+            .map(|r| r.contacts)
+            .sum();
         let runs_with_contact = sel(&|r| r.contacts > 0);
         let go_runs = sel(&|r| r.go > 0);
         let go_exc = sel(&|r| r.go > 0 && (r.beyond.0 > 0.0 || r.beyond.1 > 0.0));
         let exc = sel(&|r| r.beyond.0 > 0.0 || r.beyond.1 > 0.0);
         let deep = sel(&|r| r.beyond.0 > 1.0 || r.beyond.1 > 1.0);
-        let tot = |f: &dyn Fn(&GRun) -> u32| runs.iter().filter(|r| r.ownership == m).map(|r| f(r)).sum::<u32>();
+        let tot = |f: &dyn Fn(&GRun) -> u32| {
+            runs.iter()
+                .filter(|r| r.ownership == m)
+                .map(|r| f(r))
+                .sum::<u32>()
+        };
         println!(
             "G2 own {m}: passes {passes} contact episodes {contacts} (runs {runs_with_contact}) per pass {:.3}; runs with a Go {go_runs}, with an excursion {go_exc}; runs with an excursion {exc} (deep > 1 m: {deep}); attacks {} setups {} refused {} go {} (dive {}) no-go {} give-up {} (late {}) aborts {} completions {}",
             f64::from(contacts) / passes.max(1) as f64,
@@ -2415,7 +3195,9 @@ fn two_car_g1_scripted() {
             }
         }
     }
-    let runs = parallel(&cases, |&(ci, gap, seed)| g_run(&corners[ci], gap, seed, true, true));
+    let runs = parallel(&cases, |&(ci, gap, seed)| {
+        g_run(&corners[ci], gap, seed, true, true)
+    });
     for corner in std::iter::once("all").chain(corners.iter().map(|c| c.name)) {
         let pick = |r: &&GRun| corner == "all" || r.corner == corner;
         let n = runs.iter().filter(pick).count();
@@ -2434,7 +3216,7 @@ fn two_car_g1_scripted() {
 /// Diagnostic (amendment 4 check): the racing line and the track limits from 300 m before each braking
 /// point to the apex, every 20 m. Prints only.
 #[test]
-#[ignore]
+#[ignore = "diagnostic: prints only"]
 fn inside_room_at_the_zones() {
     let w = own_world(false);
     let rl = w.racing_line().unwrap();
@@ -2459,7 +3241,11 @@ fn inside_room_at_the_zones() {
             let h = rl.trajectory().heading_offset_at(ss);
             let (r, l) = rl.corridor().limit_bounds(ss);
             let (lo, hi) = (r + 1.5, l - 1.5);
-            let side = if name == "T3" || name == "T2" || name == "hairpin" { 1.0 } else { -1.0 };
+            let side = if name == "T3" || name == "T2" || name == "hairpin" {
+                1.0
+            } else {
+                -1.0
+            };
             let raw = t + side * 3.0;
             let clamped = raw > hi || raw < lo;
             if h.abs() > 0.12 {
@@ -2469,7 +3255,6 @@ fn inside_room_at_the_zones() {
         }
     }
 }
-
 
 /// Realistic two-car case (2026-12-05, user: "keep the two-car test, with mistakes and skill"):
 /// the lead comes out of the corner before slowly (`lead_dv` below its line speed at the straight's
@@ -2485,11 +3270,17 @@ fn two_car_realistic() {
     let corners = own_corners();
     // `OWN_REAL_GAPS` / `OWN_REAL_DVS` (comma lists) replace the gaps [s] and the lead's speed deficits [m/s].
     let list = |k: &str, d: &[f64]| -> Vec<f64> {
-        std::env::var(k).map_or(d.to_vec(), |v| v.split(',').map(|x| x.trim().parse().expect(k)).collect())
+        std::env::var(k).map_or(d.to_vec(), |v| {
+            v.split(',').map(|x| x.trim().parse().expect(k)).collect()
+        })
     };
     let gaps = list("OWN_REAL_GAPS", &[0.3, 0.5, 0.8]);
     let dvs = list("OWN_REAL_DVS", &[0.0, 3.0, 6.0, 9.0]);
-    let modes: Vec<bool> = if own_env("OWN_REAL_OFF", "") == "1" { vec![true, false] } else { vec![true] };
+    let modes: Vec<bool> = if own_env("OWN_REAL_OFF", "") == "1" {
+        vec![true, false]
+    } else {
+        vec![true]
+    };
     let mut cases = Vec::new();
     for ci in 0..corners.len() {
         for &gap in &gaps {
@@ -2505,12 +3296,26 @@ fn two_car_realistic() {
         }
     }
     let runs = parallel(&cases, |&(ci, gap, dv, faster, seed, m)| {
-        let r = g_run_cfg(&corners[ci], gap, seed, m, false, SpawnCfg { lead_dv: dv, faster, aligned: true });
+        let r = g_run_cfg(
+            &corners[ci],
+            gap,
+            seed,
+            m,
+            false,
+            SpawnCfg {
+                lead_dv: dv,
+                faster,
+                aligned: true,
+            },
+        );
         (dv, faster, r)
     });
     for (dv, faster, r) in &runs {
         if own_env("OWN_WHY", "") == "1" {
-            println!("RWHY {} gap {:.2} dv {:.0} faster {} seed {} {:?}", r.corner, r.gap, dv, faster, r.seed, r.why);
+            println!(
+                "RWHY {} gap {:.2} dv {:.0} faster {} seed {} {:?}",
+                r.corner, r.gap, dv, faster, r.seed, r.why
+            );
         }
         println!(
             "RROW {} gap {:.2} dv {dv:.0} faster {faster} seed {} own {} ended {} ahead {} contacts {} beyond_f {:.2} beyond_l {:.2} setups {} go {} nogo {} giveup {} aborts {} onset_gap {} closing {} concede {} closing_commits {:?} go_pred {}",
@@ -2528,7 +3333,11 @@ fn two_car_realistic() {
         );
         // The full predictions at the Go decision: plan meet/apex/entry_in_path.
         if let Some((n, d)) = r.go_full {
-            let m = |x: Option<(f64, f64, bool)>| x.map_or("x x x".to_owned(), |x| format!("{:.2} {:.2} {}", x.0, x.1, x.2));
+            let m = |x: Option<(f64, f64, bool)>| {
+                x.map_or("x x x".to_owned(), |x| {
+                    format!("{:.2} {:.2} {}", x.0, x.1, x.2)
+                })
+            };
             println!("RGO {} gap {:.2} dv {dv:.0} seed {} go {} ahead {} onset_gap {} normal {} dive {} sigma {} lat {}",
                 r.corner, r.gap, r.seed, r.go, r.ahead,
                 r.onset_gap.map_or("none".to_owned(), |g| format!("{g:.3}")),
@@ -2560,12 +3369,21 @@ fn two_car_realistic() {
                     };
                     let n = sel.iter().filter(in_b).count();
                     let a = sel.iter().filter(in_b).filter(|r| r.ahead).count();
-                    let lab = if b == edges.len() { ">=0.5".to_owned() } else if b == 0 { "<0.1".to_owned() } else { format!("{:.1}-{:.1}", edges[b - 1], edges[b]) };
+                    let lab = if b == edges.len() {
+                        ">=0.5".to_owned()
+                    } else if b == 0 {
+                        "<0.1".to_owned()
+                    } else {
+                        format!("{:.1}-{:.1}", edges[b - 1], edges[b])
+                    };
                     line += &format!(" | {lab} {a}/{n} (real {})", real[b]);
                 }
                 let passes = sel.iter().filter(|r| r.ahead).count();
                 let contacts: u32 = sel.iter().map(|r| r.contacts).sum();
-                let exc = sel.iter().filter(|r| r.beyond.0 > 1.0 || r.beyond.1 > 1.0).count();
+                let exc = sel
+                    .iter()
+                    .filter(|r| r.beyond.0 > 1.0 || r.beyond.1 > 1.0)
+                    .count();
                 let go: u32 = sel.iter().map(|r| r.go).sum();
                 let gu: u32 = sel.iter().map(|r| r.give_up).sum();
                 line += &format!(
@@ -2577,7 +3395,11 @@ fn two_car_realistic() {
             }
         }
         for &dv in &dvs {
-            let sel: Vec<&GRun> = runs.iter().filter(|(d, _, r)| r.ownership == m && *d == dv && r.ended).map(|x| &x.2).collect();
+            let sel: Vec<&GRun> = runs
+                .iter()
+                .filter(|(d, _, r)| r.ownership == m && *d == dv && r.ended)
+                .map(|x| &x.2)
+                .collect();
             let mut g: Vec<f64> = sel.iter().filter_map(|r| r.onset_gap).collect();
             let mut cl: Vec<f64> = sel.iter().filter_map(|r| r.onset_closing).collect();
             println!(
@@ -2590,10 +3412,21 @@ fn two_car_realistic() {
         }
         // Inventory step 2: what the follower does in the 2 s after the lead's first mistake.
         for corner in corners.iter().map(|c| c.name) {
-            let sel: Vec<&GRun> = runs.iter().filter(|(_, _, r)| r.ownership == m && r.corner == corner && r.mis_ev.is_some()).map(|x| &x.2).collect();
-            let near = sel.iter().filter(|r| r.mis_ev.is_some_and(|e| e.1 < 30.0)).count();
+            let sel: Vec<&GRun> = runs
+                .iter()
+                .filter(|(_, _, r)| r.ownership == m && r.corner == corner && r.mis_ev.is_some())
+                .map(|x| &x.2)
+                .collect();
+            let near = sel
+                .iter()
+                .filter(|r| r.mis_ev.is_some_and(|e| e.1 < 30.0))
+                .count();
             let mut agg: std::collections::BTreeMap<String, u32> = Default::default();
-            for r in &sel { for (k, v) in &r.mis_after { *agg.entry(k.clone()).or_default() += v; } }
+            for r in &sel {
+                for (k, v) in &r.mis_after {
+                    *agg.entry(k.clone()).or_default() += v;
+                }
+            }
             let mut v: Vec<(String, u32)> = agg.into_iter().collect();
             v.sort_by(|a, b| b.1.cmp(&a.1));
             let mut ss: Vec<f64> = sel.iter().filter_map(|r| r.mis_ev.map(|e| e.0)).collect();
@@ -2603,27 +3436,57 @@ fn two_car_realistic() {
         }
         // M1 follow-up: what slows the follower in the 4 s after the lead's first mistake.
         for corner in corners.iter().map(|c| c.name) {
-          for kind in [0u8, 1] {
-            let sel: Vec<&GRun> = runs.iter().filter(|(_, _, r)| r.ownership == m && r.corner == corner && r.mis_kind == Some(kind) && r.mis_gap_after.is_some()).map(|x| &x.2).collect();
-            let mut on = [0u32; 4];
-            for r in &sel { for k in 0..4 { on[k] += r.mis_onsets[k]; } }
-            let mut lw = [0.0; 5];
-            for r in &sel { for k in 0..5 { lw[k] += r.mis_law_m[k] / sel.len().max(1) as f64; } }
-            let mut og: Vec<f64> = sel.iter().filter_map(|r| r.onset_gap).collect();
-            let mut b = [0.0; 5];
-            for r in &sel { for k in 0..5 { b[k] += r.mis_bind_m[k]; } }
-            let n = sel.len().max(1) as f64;
-            let mut g0: Vec<f64> = sel.iter().map(|r| r.mis_ev.unwrap().1).collect();
-            let mut g1: Vec<f64> = sel.iter().map(|r| r.mis_gap_after.unwrap()).collect();
-            let mut dg: Vec<f64> = sel.iter().map(|r| r.mis_gap_after.unwrap() - r.mis_ev.unwrap().1).collect();
-            println!("REALMISBIND own {m} {corner} kind {}: gap-law metres by law [normal, pair, tow, floor, loss] [{:.2}, {:.2}, {:.2}, {:.2}, {:.2}], onset gap median {:.3} s; anomaly onsets by reason {on:?}; runs {} gap at the mistake {:.1} m, 4 s later {:.1} m (change median {:+.1} m); metres below free speed per run [free, gap law, vP, vS anomaly, other] [{:.2}, {:.2}, {:.2}, {:.2}, {:.2}]",
+            for kind in [0u8, 1] {
+                let sel: Vec<&GRun> = runs
+                    .iter()
+                    .filter(|(_, _, r)| {
+                        r.ownership == m
+                            && r.corner == corner
+                            && r.mis_kind == Some(kind)
+                            && r.mis_gap_after.is_some()
+                    })
+                    .map(|x| &x.2)
+                    .collect();
+                let mut on = [0u32; 4];
+                for r in &sel {
+                    for k in 0..4 {
+                        on[k] += r.mis_onsets[k];
+                    }
+                }
+                let mut lw = [0.0; 5];
+                for r in &sel {
+                    for k in 0..5 {
+                        lw[k] += r.mis_law_m[k] / sel.len().max(1) as f64;
+                    }
+                }
+                let mut og: Vec<f64> = sel.iter().filter_map(|r| r.onset_gap).collect();
+                let mut b = [0.0; 5];
+                for r in &sel {
+                    for k in 0..5 {
+                        b[k] += r.mis_bind_m[k];
+                    }
+                }
+                let n = sel.len().max(1) as f64;
+                let mut g0: Vec<f64> = sel.iter().map(|r| r.mis_ev.unwrap().1).collect();
+                let mut g1: Vec<f64> = sel.iter().map(|r| r.mis_gap_after.unwrap()).collect();
+                let mut dg: Vec<f64> = sel
+                    .iter()
+                    .map(|r| r.mis_gap_after.unwrap() - r.mis_ev.unwrap().1)
+                    .collect();
+                println!("REALMISBIND own {m} {corner} kind {}: gap-law metres by law [normal, pair, tow, floor, loss] [{:.2}, {:.2}, {:.2}, {:.2}, {:.2}], onset gap median {:.3} s; anomaly onsets by reason {on:?}; runs {} gap at the mistake {:.1} m, 4 s later {:.1} m (change median {:+.1} m); metres below free speed per run [free, gap law, vP, vS anomaly, other] [{:.2}, {:.2}, {:.2}, {:.2}, {:.2}]",
                 if kind == 0 { "overslow" } else { "late_brake" }, lw[0], lw[1], lw[2], lw[3], lw[4], median(&mut og), sel.len(), median(&mut g0), median(&mut g1), median(&mut dg), b[0] / n, b[1] / n, b[2] / n, b[3] / n, b[4] / n);
-          }
+            }
         }
         // Contract M3b rows 1 and 2: the loss detector.
         for &dv in &dvs {
             for lead_err in [false, true] {
-                let sel: Vec<&GRun> = runs.iter().filter(|(d, _, r)| r.ownership == m && *d == dv && r.ended && (r.mistakes.0 > 0) == lead_err).map(|x| &x.2).collect();
+                let sel: Vec<&GRun> = runs
+                    .iter()
+                    .filter(|(d, _, r)| {
+                        r.ownership == m && *d == dv && r.ended && (r.mistakes.0 > 0) == lead_err
+                    })
+                    .map(|x| &x.2)
+                    .collect();
                 let on: u32 = sel.iter().map(|r| r.loss_ticks.0).sum();
                 let all: u32 = sel.iter().map(|r| r.loss_ticks.1).sum();
                 let det = sel.iter().filter(|r| r.loss_after_mistake).count();
@@ -2635,10 +3498,26 @@ fn two_car_realistic() {
         // M3b row 2 evidence: detected or not, by the closing in the 4 s after the mistake and its kind.
         for det in [true, false] {
             for kind in [0u8, 1] {
-                let sel: Vec<&GRun> = runs.iter().filter(|(_, _, r)| r.ownership == m && r.mis_kind == Some(kind) && r.mis_gap_after.is_some() && r.loss_after_mistake == det).map(|x| &x.2).collect();
-                let mut dg: Vec<f64> = sel.iter().map(|r| r.mis_gap_after.unwrap() - r.mis_ev.unwrap().1).collect();
+                let sel: Vec<&GRun> = runs
+                    .iter()
+                    .filter(|(_, _, r)| {
+                        r.ownership == m
+                            && r.mis_kind == Some(kind)
+                            && r.mis_gap_after.is_some()
+                            && r.loss_after_mistake == det
+                    })
+                    .map(|x| &x.2)
+                    .collect();
+                let mut dg: Vec<f64> = sel
+                    .iter()
+                    .map(|r| r.mis_gap_after.unwrap() - r.mis_ev.unwrap().1)
+                    .collect();
                 dg.sort_by(|a, b| a.partial_cmp(b).unwrap());
-                let q = |f: f64| dg.get(((dg.len() as f64 - 1.0) * f) as usize).copied().unwrap_or(f64::NAN);
+                let q = |f: f64| {
+                    dg.get(((dg.len() as f64 - 1.0) * f) as usize)
+                        .copied()
+                        .unwrap_or(f64::NAN)
+                };
                 let mut g0: Vec<f64> = sel.iter().map(|r| r.mis_ev.unwrap().1).collect();
                 println!("REALLOSSWHO own {m} detected {det} kind {}: runs {} gap change 4 s after p10/p50/p90 {:+.1}/{:+.1}/{:+.1} m, gap at the mistake median {:.1} m, passes {}",
                     if kind == 0 { "overslow" } else { "late_brake" }, sel.len(), q(0.1), q(0.5), q(0.9), median(&mut g0), sel.iter().filter(|r| r.ahead).count());
@@ -2647,11 +3526,22 @@ fn two_car_realistic() {
         // M3 attribution: the engagement events of the runs with a lead mistake, by corner.
         for corner in corners.iter().map(|c| c.name) {
             for lead_err in [true, false] {
-                let sel: Vec<&GRun> = runs.iter().filter(|(_, _, r)| r.ownership == m && r.corner == corner && r.ended && (r.mistakes.0 > 0) == lead_err).map(|x| &x.2).collect();
+                let sel: Vec<&GRun> = runs
+                    .iter()
+                    .filter(|(_, _, r)| {
+                        r.ownership == m
+                            && r.corner == corner
+                            && r.ended
+                            && (r.mistakes.0 > 0) == lead_err
+                    })
+                    .map(|x| &x.2)
+                    .collect();
                 let mut ev: std::collections::BTreeMap<&str, u32> = Default::default();
                 let mut seqs: std::collections::BTreeMap<String, u32> = Default::default();
                 for r in &sel {
-                    for e in &r.events { *ev.entry(e).or_default() += 1; }
+                    for e in &r.events {
+                        *ev.entry(e).or_default() += 1;
+                    }
                     *seqs.entry(r.events.join(">")).or_default() += 1;
                 }
                 let mut sv: Vec<(String, u32)> = seqs.into_iter().collect();
@@ -2662,11 +3552,39 @@ fn two_car_realistic() {
         // Inventory step 2: pass share with and without a lead mistake, by corner and onset gap.
         for corner in std::iter::once("all").chain(corners.iter().map(|c| c.name)) {
             for lead_err in [false, true] {
-                let sel: Vec<&GRun> = runs.iter().filter(|(_, _, r)| r.ownership == m && r.ended && (corner == "all" || r.corner == corner) && (r.mistakes.0 > 0) == lead_err).map(|x| &x.2).collect();
-                let mut line = format!("REALMIS own {m} {corner:8} lead_mistake {lead_err:5}: runs {} passes {}", sel.len(), sel.iter().filter(|r| r.ahead).count());
+                let sel: Vec<&GRun> = runs
+                    .iter()
+                    .filter(|(_, _, r)| {
+                        r.ownership == m
+                            && r.ended
+                            && (corner == "all" || r.corner == corner)
+                            && (r.mistakes.0 > 0) == lead_err
+                    })
+                    .map(|x| &x.2)
+                    .collect();
+                let mut line = format!(
+                    "REALMIS own {m} {corner:8} lead_mistake {lead_err:5}: runs {} passes {}",
+                    sel.len(),
+                    sel.iter().filter(|r| r.ahead).count()
+                );
                 for b in 0..=edges.len() {
-                    let in_b = |r: &&&GRun| r.onset_gap.is_some_and(|g| (b == 0 || g >= edges[b - 1]) && (b == edges.len() || g < edges[b]));
-                    line += &format!(" | {} {}/{}", if b == edges.len() { ">=0.5".to_owned() } else if b == 0 { "<0.1".to_owned() } else { format!("{:.1}-{:.1}", edges[b - 1], edges[b]) }, sel.iter().filter(in_b).filter(|r| r.ahead).count(), sel.iter().filter(in_b).count());
+                    let in_b = |r: &&&GRun| {
+                        r.onset_gap.is_some_and(|g| {
+                            (b == 0 || g >= edges[b - 1]) && (b == edges.len() || g < edges[b])
+                        })
+                    };
+                    line += &format!(
+                        " | {} {}/{}",
+                        if b == edges.len() {
+                            ">=0.5".to_owned()
+                        } else if b == 0 {
+                            "<0.1".to_owned()
+                        } else {
+                            format!("{:.1}-{:.1}", edges[b - 1], edges[b])
+                        },
+                        sel.iter().filter(in_b).filter(|r| r.ahead).count(),
+                        sel.iter().filter(in_b).count()
+                    );
                 }
                 println!("{line}");
             }
@@ -2674,11 +3592,26 @@ fn two_car_realistic() {
         for corner in corners.iter().map(|c| c.name) {
             for &dv in &dvs {
                 for faster in [false, true] {
-                    let sel: Vec<&GRun> = runs.iter().filter(|(d, f, r)| r.ownership == m && *d == dv && *f == faster && r.corner == corner && r.ended).map(|x| &x.2).collect();
+                    let sel: Vec<&GRun> = runs
+                        .iter()
+                        .filter(|(d, f, r)| {
+                            r.ownership == m
+                                && *d == dv
+                                && *f == faster
+                                && r.corner == corner
+                                && r.ended
+                        })
+                        .map(|x| &x.2)
+                        .collect();
                     let mut b = [0u32; 5];
-                    for r in &sel { for k in 0..5 { b[k] += r.bind[k]; } }
+                    for r in &sel {
+                        for k in 0..5 {
+                            b[k] += r.bind[k];
+                        }
+                    }
                     let n: u32 = b.iter().sum::<u32>().max(1);
-                    let mut cl: Vec<f64> = sel.iter().filter_map(|r| r.onset_closing_same_s).collect();
+                    let mut cl: Vec<f64> =
+                        sel.iter().filter_map(|r| r.onset_closing_same_s).collect();
                     println!(
                         "REALBIND own {m} {corner:8} dv {dv:.0} faster {faster:5}: free {:.0} % gap {:.0} % vP {:.0} % vS {:.0} % other {:.0} % | median closing at the same s {:+.2} m/s passes {}/{}",
                         100.0 * b[0] as f64 / n as f64, 100.0 * b[1] as f64 / n as f64, 100.0 * b[2] as f64 / n as f64,
@@ -2711,13 +3644,25 @@ struct BrokenRun {
 fn broken_run(c: &OwnCorner, gap: f64, seed: u64) -> BrokenRun {
     let mut w = own_world(true);
     w.set_dive_ownership_enabled(own_env("BROKEN_OWN", "1") == "1");
-    let cfg = SpawnCfg { lead_dv: 0.0, faster: false, aligned: true };
+    let cfg = SpawnCfg {
+        lead_dv: 0.0,
+        faster: false,
+        aligned: true,
+    };
     own_spawn_cfg(&mut w, c, gap, seed, own_back(c), cfg);
     w.set_corner_mistakes_enabled(true);
     let (lead, fol) = (VehicleId(0), VehicleId(1));
     let fail_tick: u64 = own_env("BROKEN_TICK", "90").parse().unwrap();
     let cap: f64 = own_env("BROKEN_CAP", "0.3").parse().unwrap();
-    let mut out = BrokenRun { gap, seed, ahead_at: None, contacts: 0, beyond_f: 0.0, decisions: Default::default(), modes: [0; 3] };
+    let mut out = BrokenRun {
+        gap,
+        seed,
+        ahead_at: None,
+        contacts: 0,
+        beyond_f: 0.0,
+        decisions: Default::default(),
+        modes: [0; 3],
+    };
     let mut fail_prog: Option<f64> = None;
     let mut prog = [0.0f64; 2];
     let mut prev = [w.vehicles()[0].coord.s, w.vehicles()[1].coord.s];
@@ -2725,9 +3670,13 @@ fn broken_run(c: &OwnCorner, gap: f64, seed: u64) -> BrokenRun {
     let mut in_contact = false;
     let trace = own_env("BROKEN_TRACE", "") == format!("{seed}:{gap}");
     for tick in 0..60 * 40u64 {
-        w.driver_mut_for_tests(fol).unwrap().suspend_anomalies_for_tests(tick < 90);
+        w.driver_mut_for_tests(fol)
+            .unwrap()
+            .suspend_anomalies_for_tests(tick < 90);
         if tick == fail_tick {
-            w.driver_mut_for_tests(lead).unwrap().set_throttle_cap_for_tests(Some(cap));
+            w.driver_mut_for_tests(lead)
+                .unwrap()
+                .set_throttle_cap_for_tests(Some(cap));
             fail_prog = Some(prog[0] + lead_off0);
         }
         w.step_sim_tick();
@@ -2744,8 +3693,14 @@ fn broken_run(c: &OwnCorner, gap: f64, seed: u64) -> BrokenRun {
         out.beyond_f = out.beyond_f.max(beyond_limits(&w, 1));
         if let Some(f) = fail_prog {
             let d = w.driver(fol).unwrap();
-            *out.decisions.entry(d.engagement_status().decision.to_owned()).or_default() += 1;
-            let m = match d.intent().mode { sim_driver::DriverMode::Avoiding => 2, sim_driver::DriverMode::Following => 1, _ => 0 };
+            *out.decisions
+                .entry(d.engagement_status().decision.to_owned())
+                .or_default() += 1;
+            let m = match d.intent().mode {
+                sim_driver::DriverMode::Avoiding => 2,
+                sim_driver::DriverMode::Following => 1,
+                _ => 0,
+            };
             out.modes[m] += 1;
             // The follower's front ahead of the lead's front.
             let lead_rel = lead_off0 + prog[0] - prog[1];
@@ -2786,7 +3741,12 @@ fn broken_lead() {
     for r in &runs {
         println!(
             "BROW gap {:.1} seed {} ahead_at {} contacts {} beyond_f {:.2} modes {:?}",
-            r.gap, r.seed, r.ahead_at.map_or("none".into(), |a| format!("{a:.0}")), r.contacts, r.beyond_f, r.modes
+            r.gap,
+            r.seed,
+            r.ahead_at.map_or("none".into(), |a| format!("{a:.0}")),
+            r.contacts,
+            r.beyond_f,
+            r.modes
         );
         for (k, v) in &r.decisions {
             *dec.entry(k.clone()).or_default() += v;
@@ -2796,7 +3756,10 @@ fn broken_lead() {
         }
     }
     let n = runs.len();
-    let a = runs.iter().filter(|r| r.ahead_at.is_some_and(|x| x <= 600.0)).count();
+    let a = runs
+        .iter()
+        .filter(|r| r.ahead_at.is_some_and(|x| x <= 600.0))
+        .count();
     let contacts: u32 = runs.iter().map(|r| r.contacts).sum();
     let exits = runs.iter().filter(|r| r.beyond_f > 0.0).count();
     println!("BROKEN (a) ahead within 600 m {a}/{n} (>= 90 %) | (b) contacts {contacts} (0) | (c) follower exits {exits} (0)");
@@ -2826,7 +3789,11 @@ impl LbTrace {
         }
         let (a, b) = (self.pts[i - 1], self.pts[i]);
         let k = (x - a.0) / (b.0 - a.0).max(1e-9);
-        Some((a.1 + k * (b.1 - a.1), a.2 + k * (b.2 - a.2), a.3 + k * (b.3 - a.3)))
+        Some((
+            a.1 + k * (b.1 - a.1),
+            a.2 + k * (b.2 - a.2),
+            a.3 + k * (b.3 - a.3),
+        ))
     }
 }
 
@@ -2837,7 +3804,11 @@ fn lb_run(c: &OwnCorner, seed: u64, f: Option<f64>, end_s: f64) -> LbTrace {
 /// LB1: the race's own mistake code, the late-braking kind forced at the corner's zone entry
 /// (`mode` the late-brake mode; the base run has no mistake).
 fn lb_run_forced(c: &OwnCorner, seed: u64, mode: Option<u8>, end_s: f64) -> LbTrace {
-    let cfg = SpawnCfg { lead_dv: 0.0, faster: false, aligned: true };
+    let cfg = SpawnCfg {
+        lead_dv: 0.0,
+        faster: false,
+        aligned: true,
+    };
     let mut w = own_world(false);
     if let Some(m) = mode {
         w.set_corner_mistakes_enabled(true);
@@ -2851,9 +3822,19 @@ fn lb_run_forced(c: &OwnCorner, seed: u64, mode: Option<u8>, end_s: f64) -> LbTr
     let race = Rng::from_seed(0x0E20_5000 ^ seed.wrapping_mul(0x9E37_79B9));
     let s_l = warm_start(c, c.on - 65.0, cfg) + 40.0;
     let (v_l, t_l) = c.at(s_l);
-    w.spawn_with_driver_rolling_heading(par, s_l, t_l, ml, sim_core::rng::driver_rng(&race, VehicleId(0)), v_l, spawn_yaw(c, s_l, cfg))
-        .expect("spawn");
-    w.driver_mut_for_tests(VehicleId(0)).unwrap().select_gear_for_speed_for_tests(v_l);
+    w.spawn_with_driver_rolling_heading(
+        par,
+        s_l,
+        t_l,
+        ml,
+        sim_core::rng::driver_rng(&race, VehicleId(0)),
+        v_l,
+        spawn_yaw(c, s_l, cfg),
+    )
+    .expect("spawn");
+    w.driver_mut_for_tests(VehicleId(0))
+        .unwrap()
+        .select_gear_for_speed_for_tests(v_l);
     let mut pts = Vec::new();
     let mut prog = 0.0;
     let mut prev = w.vehicles()[0].coord.s;
@@ -2863,18 +3844,33 @@ fn lb_run_forced(c: &OwnCorner, seed: u64, mode: Option<u8>, end_s: f64) -> LbTr
         let s_now = s_l + prog;
         // Force once, shortly before the zone (the driver draws at its own zone entry).
         if mode.is_some() && !forced && s_now > c.zone_start - 150.0 {
-            w.driver_mut_for_tests(VehicleId(0)).unwrap().force_corner_mistake_for_tests(1);
+            w.driver_mut_for_tests(VehicleId(0))
+                .unwrap()
+                .force_corner_mistake_for_tests(1);
             forced = true;
         }
         // Only this corner's mistake: no new draw after the apex.
-        if mode.is_some() && s_now > c.apex_s + 60.0 && w.driver(VehicleId(0)).unwrap().corner_mistake_kind().is_none() {
-            w.driver_mut_for_tests(VehicleId(0)).unwrap().set_corner_mistakes_enabled(false);
+        if mode.is_some()
+            && s_now > c.apex_s + 60.0
+            && w.driver(VehicleId(0))
+                .unwrap()
+                .corner_mistake_kind()
+                .is_none()
+        {
+            w.driver_mut_for_tests(VehicleId(0))
+                .unwrap()
+                .set_corner_mistakes_enabled(false);
         }
         w.step_sim_tick();
         let e = &w.vehicles()[0];
         prog += w.track().signed_delta_s(prev, e.coord.s);
         prev = e.coord.s;
-        pts.push((s_l + prog, (tick + 1) as f64, e.vehicle.state().forward_speed(), e.coord.t));
+        pts.push((
+            s_l + prog,
+            (tick + 1) as f64,
+            e.vehicle.state().forward_speed(),
+            e.coord.t,
+        ));
         let off = w.driver(VehicleId(0)).unwrap().hot_wide_offset();
         if off != 0.0 && wide.1.is_nan() {
             wide.1 = s_l + prog - c.apex_s;
@@ -2896,16 +3892,30 @@ fn lb_run_forced(c: &OwnCorner, seed: u64, mode: Option<u8>, end_s: f64) -> LbTr
 
 /// `entry`: `f` is the entry overspeed scale (LB1) instead of the brake scale.
 fn lb_run_k(c: &OwnCorner, seed: u64, f: Option<f64>, end_s: f64, entry: bool) -> LbTrace {
-    let cfg = SpawnCfg { lead_dv: 0.0, faster: false, aligned: true };
+    let cfg = SpawnCfg {
+        lead_dv: 0.0,
+        faster: false,
+        aligned: true,
+    };
     let mut w = own_world(false);
     let par = sim_core::variants::variant_params(0);
     let (ml, _) = cfg_models(seed, cfg);
     let race = Rng::from_seed(0x0E20_5000 ^ seed.wrapping_mul(0x9E37_79B9));
     let s_l = warm_start(c, c.on - 65.0, cfg) + 40.0;
     let (v_l, t_l) = c.at(s_l);
-    w.spawn_with_driver_rolling_heading(par, s_l, t_l, ml, sim_core::rng::driver_rng(&race, VehicleId(0)), v_l, spawn_yaw(c, s_l, cfg))
-        .expect("spawn");
-    w.driver_mut_for_tests(VehicleId(0)).unwrap().select_gear_for_speed_for_tests(v_l);
+    w.spawn_with_driver_rolling_heading(
+        par,
+        s_l,
+        t_l,
+        ml,
+        sim_core::rng::driver_rng(&race, VehicleId(0)),
+        v_l,
+        spawn_yaw(c, s_l, cfg),
+    )
+    .expect("spawn");
+    w.driver_mut_for_tests(VehicleId(0))
+        .unwrap()
+        .select_gear_for_speed_for_tests(v_l);
     let mut pts = Vec::new();
     let mut prog = 0.0;
     let mut prev = w.vehicles()[0].coord.s;
@@ -2922,12 +3932,20 @@ fn lb_run_k(c: &OwnCorner, seed: u64, f: Option<f64>, end_s: f64, entry: bool) -
         let e = &w.vehicles()[0];
         prog += w.track().signed_delta_s(prev, e.coord.s);
         prev = e.coord.s;
-        pts.push((s_l + prog, (tick + 1) as f64, e.vehicle.state().forward_speed(), e.coord.t));
+        pts.push((
+            s_l + prog,
+            (tick + 1) as f64,
+            e.vehicle.state().forward_speed(),
+            e.coord.t,
+        ));
         if s_l + prog >= end_s {
             break;
         }
     }
-    LbTrace { pts, wide: (0.0, f64::NAN, 0.0) }
+    LbTrace {
+        pts,
+        wide: (0.0, f64::NAN, 0.0),
+    }
 }
 
 #[test]
@@ -2942,7 +3960,14 @@ fn late_brake_probe() {
     }
     let rows = parallel(&cases, |&(ci, seed)| {
         let c = &corners[ci];
-        let (ml, _) = cfg_models(seed, SpawnCfg { lead_dv: 0.0, faster: false, aligned: true });
+        let (ml, _) = cfg_models(
+            seed,
+            SpawnCfg {
+                lead_dv: 0.0,
+                faster: false,
+                aligned: true,
+            },
+        );
         let size = 1.3 + (1.0 - 1.3) * ml.braking_skill.clamp(0.0, 1.0);
         let len = c.apex_s - c.zone_start;
         let shorten = (80.0 / len.max(80.0)).min(1.0);
@@ -2950,19 +3975,43 @@ fn late_brake_probe() {
         let mut f = 1.0 + r.range_f64(0.12, 0.25) * size * shorten;
         let end = c.apex_s + 250.0;
         let a = lb_run(c, seed, None, end);
-        let entry: Option<f64> = std::env::var("LB_ENTRY").ok().map(|x| x.parse().expect("LB_ENTRY"));
+        let entry: Option<f64> = std::env::var("LB_ENTRY")
+            .ok()
+            .map(|x| x.parse().expect("LB_ENTRY"));
         if let Some(e) = entry {
             f = e;
         }
-        let forced: Option<u8> = std::env::var("LB_MODE").ok().map(|x| x.parse().expect("LB_MODE"));
+        let forced: Option<u8> = std::env::var("LB_MODE")
+            .ok()
+            .map(|x| x.parse().expect("LB_MODE"));
         let b = match forced {
             Some(m) => lb_run_forced(c, seed, Some(m), end),
             None => lb_run_k(c, seed, Some(f), end, entry.is_some()),
         };
-        let mut out = format!("LB {} seed {seed} bskill {:.2} f {f:.3} zone {:.0}-{:.0}", c.name, ml.braking_skill, c.zone_start, c.apex_s);
-        for x in [c.zone_start, c.apex_s - 40.0, c.apex_s, c.apex_s + 40.0, c.apex_s + 100.0, c.apex_s + 250.0 - 1.0] {
+        let mut out = format!(
+            "LB {} seed {seed} bskill {:.2} f {f:.3} zone {:.0}-{:.0}",
+            c.name, ml.braking_skill, c.zone_start, c.apex_s
+        );
+        for x in [
+            c.zone_start,
+            c.apex_s - 40.0,
+            c.apex_s,
+            c.apex_s + 40.0,
+            c.apex_s + 100.0,
+            c.apex_s + 250.0 - 1.0,
+        ] {
             match (a.at(x), b.at(x)) {
-                (Some(p), Some(q)) => out += &format!(" | {:+.0}: dt {:+.3} v {:.1}/{:.1} t {:+.1}/{:+.1}", x - c.apex_s, (q.0 - p.0) / 60.0, p.1, q.1, p.2, q.2),
+                (Some(p), Some(q)) => {
+                    out += &format!(
+                        " | {:+.0}: dt {:+.3} v {:.1}/{:.1} t {:+.1}/{:+.1}",
+                        x - c.apex_s,
+                        (q.0 - p.0) / 60.0,
+                        p.1,
+                        q.1,
+                        p.2,
+                        q.2
+                    )
+                }
                 _ => out += &format!(" | {:+.0}: none", x - c.apex_s),
             }
         }
@@ -2980,8 +4029,14 @@ fn late_brake_probe() {
             (vmin, tdev, tmax)
         };
         let (wa, wb) = (win(&a), win(&b));
-        out += &format!(" | vmin {:.1}/{:.1} line_dev {:.1}/{:.1} |t|max {:.1}/{:.1}", wa.0, wb.0, wa.1, wb.1, wa.2, wb.2);
-        out += &format!(" | wide {:.2} from {:+.0} beyond {:.2}", b.wide.0, b.wide.1, b.wide.2);
+        out += &format!(
+            " | vmin {:.1}/{:.1} line_dev {:.1}/{:.1} |t|max {:.1}/{:.1}",
+            wa.0, wb.0, wa.1, wb.1, wa.2, wb.2
+        );
+        out += &format!(
+            " | wide {:.2} from {:+.0} beyond {:.2}",
+            b.wide.0, b.wide.1, b.wide.2
+        );
         out
     });
     for r in rows {

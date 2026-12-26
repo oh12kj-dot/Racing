@@ -112,3 +112,5 @@ and "both still going"; F5 battle question worded as defence after the chaser's 
 are local; the traces above were recorded after them).
 Noted, not changed: stop-time line does not check urgent wants; a pause or speed change resets the 60 s insert
 spacing; yellow and stop time keep only the latest pending car; two tyre/yellow wordings are not tied to data.
+
+2026-12 の commentary-variety で置き換え: 埋め草の段階別の間隔（Item 8 の 28/24/16 s）と Quiet fills の順番は、`-SimAppNoTopicScore` のとき以外は点数で選ぶ仕組みに置き換えた（`docs/commentary/design-contract.md` 2節）。名前付きの埋め草の呼び出しは 45 s（急ぎの文は 25 s のまま）。

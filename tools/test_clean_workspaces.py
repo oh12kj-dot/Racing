@@ -5,9 +5,11 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -136,6 +138,144 @@ class DesktopRetention(unittest.TestCase):
         with patch.object(sys, "platform", "linux"):
             self.assertEqual(self.kept(), {"RaceSpectator"})
         self.lookup.assert_not_called()
+
+
+
+GIT_ENV = {
+    "GIT_AUTHOR_NAME": "test", "GIT_AUTHOR_EMAIL": "test@example.invalid",
+    "GIT_COMMITTER_NAME": "test", "GIT_COMMITTER_EMAIL": "test@example.invalid",
+    "GIT_CONFIG_NOSYSTEM": "1",
+}
+
+
+@unittest.skipUnless(shutil.which("git"), "git is required")
+class WorktreeRetention(unittest.TestCase):
+    """prune-build / prune-worktrees against a real temporary repository."""
+
+    def setUp(self):
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        self.repo = Path(stack.enter_context(tempfile.TemporaryDirectory())).resolve()
+        stack.enter_context(patch.dict(os.environ, GIT_ENV))
+        stack.enter_context(patch.object(clean, "REPO", self.repo))
+        self.out = stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+        self.err = stack.enter_context(contextlib.redirect_stderr(io.StringIO()))
+        self.sh("init", "-q", "-b", "master")
+        (self.repo / ".gitignore").write_text("build/\ndist/\n", encoding="utf-8")
+        (self.repo / "a.txt").write_text("a\n", encoding="utf-8")
+        self.sh("add", ".")
+        self.sh("commit", "-q", "-m", "base")
+        self.build = self.repo / "build"
+        self.build.mkdir()
+
+    def sh(self, *args, cwd=None):
+        return subprocess.run(
+            ["git", *args], cwd=str(cwd or self.repo), check=True,
+            capture_output=True, text=True,
+        ).stdout
+
+    def worktree(self, name, branch=None):
+        path = self.build / name
+        if branch:
+            self.sh("worktree", "add", "-q", "-b", branch, str(path))
+        else:
+            self.sh("worktree", "add", "-q", "--detach", str(path), "master")
+        return path
+
+    def age(self, path, hours=48):
+        """Push every file of a worktree (and its git admin files) into the past."""
+        old = time.time() - hours * 3600
+        admin = Path(self.sh("-C", str(path), "rev-parse", "--absolute-git-dir").strip())
+        for root in (path, admin):
+            for dirpath, _, files in os.walk(root):
+                for f in files:
+                    os.utime(os.path.join(dirpath, f), (old, old))
+
+    def prune(self, cmd, *flags):
+        with patch.object(sys, "argv", ["clean_workspaces.py", cmd, *flags]):
+            return clean.main()
+
+    def registered(self):
+        return {Path(p).resolve() for p in clean.registered_worktree_paths()} - {self.repo}
+
+    def test_clean_old_branch_worktree_is_removed_and_backed_up(self):
+        wt = self.worktree("wt-old", branch="topic")
+        (wt / "notes.md").write_text("untracked source\n", encoding="utf-8")
+        self.age(wt)
+        self.assertEqual(self.prune("prune-build", "--apply"), 0)
+        self.assertFalse(wt.exists())
+        self.assertEqual(self.registered(), set())
+        self.assertTrue(self.sh("rev-parse", "--verify", "topic").strip())
+        backups = list((self.build / "retention-manifests").glob("wt-backup-*/wt-old/untracked/notes.md"))
+        self.assertEqual(len(backups), 1)
+
+    def test_fresh_worktree_is_kept_by_the_grace_window(self):
+        wt = self.worktree("wt-new", branch="fresh")
+        self.assertEqual(self.prune("prune-build", "--apply"), 0)
+        self.assertTrue(wt.is_dir())
+        self.assertIn("young worktree", self.out.getvalue())
+        self.assertEqual(self.prune("prune-worktrees", "--apply"), 0)  # branch: not a candidate
+        wt2 = self.worktree("wt-new-detached")
+        self.assertEqual(self.prune("prune-worktrees", "--apply"), 0)
+        self.assertTrue(wt2.is_dir())
+        self.assertIn("grace", self.out.getvalue())
+
+    def test_detached_head_with_local_commits_is_kept(self):
+        wt = self.worktree("wt-detached")
+        (wt / "a.txt").write_text("local work\n", encoding="utf-8")
+        self.sh("commit", "-q", "-am", "local only", cwd=wt)
+        self.age(wt)
+        for cmd in ("prune-build", "prune-worktrees"):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.prune(cmd, "--apply", "--grace-hours", "0"), 0)
+                self.assertTrue(wt.is_dir())
+                self.assertIn("on no branch or remote", self.out.getvalue())
+        self.assertIn(wt.resolve(), self.registered())
+
+    def test_detached_head_on_a_branch_commit_is_removed(self):
+        wt = self.worktree("wt-detached-clean")
+        self.age(wt)
+        self.assertEqual(self.prune("prune-worktrees", "--apply"), 0)
+        self.assertFalse(wt.exists())
+        self.assertTrue(list((self.build / "retention-manifests").glob("wt-backup-*/wt-detached-clean")))
+
+    def test_tree_dirtied_after_the_plan_is_kept(self):
+        wt = self.worktree("wt-race")
+        self.age(wt)
+        stale = clean.worktrees()  # plan: clean, detached candidate
+        (wt / "a.txt").write_text("edited after the plan\n", encoding="utf-8")
+        with patch.object(clean, "worktrees", return_value=stale):
+            self.assertEqual(self.prune("prune-worktrees", "--apply", "--grace-hours", "0"), 0)
+            self.assertEqual(self.prune("prune-build", "--apply", "--grace-hours", "0"), 0)
+        self.assertTrue(wt.is_dir())
+        self.assertEqual((wt / "a.txt").read_text(encoding="utf-8"), "edited after the plan\n")
+        self.assertIn("tracked changes", self.out.getvalue())
+
+    def test_worktree_added_under_a_plain_top_after_the_plan_is_kept(self):
+        top = self.build / "staging"
+        top.mkdir()
+        with (top / "blob.bin").open("wb") as fh:
+            fh.truncate(600_000_000)  # sparse: big enough for DELETE-PLAIN today
+        with patch.object(clean, "worktrees", return_value=[]):
+            # The plan sees a plain staging dir; a session then adds a worktree in it.
+            self.sh("worktree", "add", "-q", "--detach", str(top / "source"), "master")
+            self.assertEqual(self.prune("prune-build", "--apply"), 0)
+        self.assertTrue((top / "source" / "a.txt").is_file())
+        self.assertIn("worktree added since the plan", self.out.getvalue())
+
+    def test_release_trunk_is_pinned(self):
+        wt = self.worktree("release-trunk")
+        self.age(wt)
+        self.assertEqual(self.prune("prune-build", "--apply", "--grace-hours", "0"), 0)
+        self.assertTrue(wt.is_dir())
+
+    def test_dry_run_deletes_nothing(self):
+        wt = self.worktree("wt-dry")
+        self.age(wt)
+        self.assertEqual(self.prune("prune-build", "--grace-hours", "0"), 0)
+        self.assertEqual(self.prune("prune-worktrees", "--grace-hours", "0"), 0)
+        self.assertTrue(wt.is_dir())
+        self.assertIn("WOULD-REMOVE", self.out.getvalue())
 
 
 if __name__ == "__main__":

@@ -20,7 +20,9 @@
 //! the first car reaches `s_a`. Nothing here keeps state, draws a random number or writes a vehicle
 //! state; the decisions that use it live in [`crate::engagement`].
 
-use crate::attack::{braking_ahead, braking_zone_key, corner_ahead, decreasing, in_braking_zone, SCAN_STEP_M};
+use crate::attack::{
+    braking_ahead, braking_zone_key, corner_ahead, decreasing, in_braking_zone, SCAN_STEP_M,
+};
 use crate::controller::deliverable_brake_decel;
 use crate::dive_limits::DiveLimits;
 use crate::engagement::{
@@ -30,7 +32,10 @@ use crate::interaction::SIDE_CLEARANCE_M;
 use crate::lateral::LateralPath;
 use crate::perception::PerceivedCar;
 use crate::planner::{braking_horizon, clamp_target, OffsetPath, A_BRAKE_FLOOR};
-use crate::predictive::{mirror_trajectory_long, mirror_trajectory_long_terms, MirrorTerms, PredictCtx, OWN_SCAN_STEP_M, PREDICT_STEP_S};
+use crate::predictive::{
+    mirror_trajectory_long, mirror_trajectory_long_terms, MirrorTerms, PredictCtx, OWN_SCAN_STEP_M,
+    PREDICT_STEP_S,
+};
 use crate::traffic_gate::projected_half_extents;
 use sim_line::Corridor;
 use sim_math::clamp;
@@ -91,7 +96,10 @@ impl SlowPart {
         {
             back += 1.0;
         }
-        Self { start: d_apex - back, apex: d_apex }
+        Self {
+            start: d_apex - back,
+            apex: d_apex,
+        }
     }
 
     /// The share of the slow part between the ego now and `x` metres ahead (0 to 1; 1 with no slow part).
@@ -331,7 +339,8 @@ pub fn apex_station(track: &Track, profile: &sim_line::SpeedProfile, s: f64) -> 
     let window = (APEX_WINDOW_M / step).round() as usize;
     for _ in 0..2 * lap_cells {
         let v0 = profile.v_at(track.wrap_s(g));
-        let lower_ahead = (1..=window).any(|k| profile.v_at(track.wrap_s(g + k as f64 * step)) < v0);
+        let lower_ahead =
+            (1..=window).any(|k| profile.v_at(track.wrap_s(g + k as f64 * step)) < v0);
         if !lower_ahead {
             return Some(track.wrap_s(g));
         }
@@ -347,7 +356,11 @@ pub(crate) fn apex_distance(
     s: f64,
 ) -> Option<f64> {
     let a = apex_station(track, profile, s)?;
-    Some(track.signed_delta_s(track.wrap_s(s), a).rem_euclid(track.length()))
+    Some(
+        track
+            .signed_delta_s(track.wrap_s(s), a)
+            .rem_euclid(track.length()),
+    )
 }
 
 /// The ego's braking onset (G2 step 2): the first tick at which the next braking point is within
@@ -412,7 +425,9 @@ impl<'a> EgoLong<'a> {
     fn sample(&mut self, j: usize) -> (f64, f64) {
         let i = self.inp;
         while self.table.len() <= j {
-            let s_i = i.track.wrap_s(self.s0 + self.table.len() as f64 * OWN_SCAN_STEP_M);
+            let s_i = i
+                .track
+                .wrap_s(self.s0 + self.table.len() as f64 * OWN_SCAN_STEP_M);
             let (env, traj, profile) = (i.pred.envelope, i.pred.trajectory, i.pred.profile);
             let v_prof = profile.v_at(s_i);
             let kappa_path_i = self.kappa_path(s_i);
@@ -426,10 +441,14 @@ impl<'a> EgoLong<'a> {
             } else {
                 v_prof
             };
-            let kappa_i = if i.path.is_some() { kappa_path_i } else { kappa_ref_i };
+            let kappa_i = if i.path.is_some() {
+                kappa_path_i
+            } else {
+                kappa_ref_i
+            };
             let a_i = (deliverable_brake_decel(env, v_i, kappa_i, i.ego.braking_skill, 1.0)
                 * self.skill())
-                .max(A_BRAKE_FLOOR);
+            .max(A_BRAKE_FLOOR);
             self.table.push((v_i, a_i));
         }
         self.table[j]
@@ -452,7 +471,8 @@ impl<'a> EgoLong<'a> {
     fn target(&mut self, x: f64, v: f64) -> f64 {
         let i = self.inp;
         let s = i.track.wrap_s(self.s0 + x);
-        let (track, env, traj, profile) = (i.track, i.pred.envelope, i.pred.trajectory, i.pred.profile);
+        let (track, env, traj, profile) =
+            (i.track, i.pred.envelope, i.pred.trajectory, i.pred.profile);
         let v_cap = profile.v_at(s);
         let scale = if i.ego.flat_out
             && traj.curvature_at(s).abs() < crate::attack::KAPPA_STRAIGHT
@@ -537,8 +557,12 @@ pub(crate) fn ownership_prediction(inp: &OwnInput<'_>, plan: OwnPlan) -> Option<
 /// [`ownership_prediction`] over `steps` steps of [`PREDICT_STEP_S`] (D1, contract amendment 1: the cover looks
 /// further ahead than [`OWN_HORIZON_S`]). With `steps == OWN_STEPS` it is the same function, bitwise. `None`
 /// for another `steps` when `opp_x` or `hindsight` is given (their arrays have the default length).
-pub(crate) fn ownership_prediction_steps(inp: &OwnInput<'_>, plan: OwnPlan, steps: usize) -> Option<Ownership> {
-    if steps != steps && (inp.opp_x.is_some() || inp.hindsight.is_some()) {
+pub(crate) fn ownership_prediction_steps(
+    inp: &OwnInput<'_>,
+    plan: OwnPlan,
+    steps: usize,
+) -> Option<Ownership> {
+    if steps != OWN_STEPS && (inp.opp_x.is_some() || inp.hindsight.is_some()) {
         return None;
     }
     let (track, pred) = (inp.track, inp.pred);
@@ -556,7 +580,11 @@ pub(crate) fn ownership_prediction_steps(inp: &OwnInput<'_>, plan: OwnPlan, step
         (true, true) => (opp.ds, ext.1),
         (false, _) => (opp.ds, opp.s_dot),
     };
-    let opp_pace = if inp.fix_pace_one { 1.0 } else { pred.model.pace(opp.id) };
+    let opp_pace = if inp.fix_pace_one {
+        1.0
+    } else {
+        pred.model.pace(opp.id)
+    };
     let d_apex_opp = d_apex_ego - opp_ds;
     let s_opp = track.wrap_s(ego_s + opp_ds);
 
@@ -586,7 +614,14 @@ pub(crate) fn ownership_prediction_steps(inp: &OwnInput<'_>, plan: OwnPlan, step
         let v_l = opp.s_dot;
         if v_l > v_p + HOT_READ_MARGIN_MPS {
             let x = (1.0 + (v_l * v_l - v_p * v_p) / (v_apex * v_apex)).sqrt();
-            crate::hot_wide::hot_wide(track, pred.trajectory, inp.corridor, opp.half_width, ego_s + d_apex_ego, x)
+            crate::hot_wide::hot_wide(
+                track,
+                pred.trajectory,
+                inp.corridor,
+                opp.half_width,
+                ego_s + d_apex_ego,
+                x,
+            )
         } else {
             None
         }
@@ -611,7 +646,9 @@ pub(crate) fn ownership_prediction_steps(inp: &OwnInput<'_>, plan: OwnPlan, step
             s_e,
             pred.trajectory.t_at(s_e) + dt,
         );
-        let wide = hot.filter(|h| h.covers(track, s_o)).map_or(0.0, |h| h.offset);
+        let wide = hot
+            .filter(|h| h.covers(track, s_o))
+            .map_or(0.0, |h| h.offset);
         let t_o = inp
             .corridor
             .clamp_limits(s_o, pred.trajectory.t_at(s_o) + t_shift + wide);
@@ -624,7 +661,9 @@ pub(crate) fn ownership_prediction_steps(inp: &OwnInput<'_>, plan: OwnPlan, step
         let dt = inp.path.map_or(0.0, |p| p.dt(track, s_e));
         let raw = pred.trajectory.t_at(s_e) + dt;
         let t_e = clamp_target(inp.corridor, Some(inp.ego_half_width), s_e, raw);
-        let wide = hot.filter(|h| h.covers(track, s_o)).map_or(0.0, |h| h.offset);
+        let wide = hot
+            .filter(|h| h.covers(track, s_o))
+            .map_or(0.0, |h| h.offset);
         let t_o = inp
             .corridor
             .clamp_limits(s_o, pred.trajectory.t_at(s_o) + t_shift + wide);
@@ -674,8 +713,11 @@ pub(crate) fn ownership_prediction_steps(inp: &OwnInput<'_>, plan: OwnPlan, step
                         f64::INFINITY
                     }
                 };
-                let f = frac(x_ego[k - 1], x_ego[k], d_apex_ego)
-                    .min(frac(x_opp[k - 1], x_opp[k], d_apex_opp));
+                let f = frac(x_ego[k - 1], x_ego[k], d_apex_ego).min(frac(
+                    x_opp[k - 1],
+                    x_opp[k],
+                    d_apex_opp,
+                ));
                 let f = if f.is_finite() { f } else { 1.0 };
                 m_at(k - 1) + f * (m_at(k) - m_at(k - 1))
             };
@@ -711,7 +753,12 @@ pub(crate) fn ownership_prediction_steps(inp: &OwnInput<'_>, plan: OwnPlan, step
                     steps,
                 ))
             };
-            let xo_fix = [alt(false, false), alt(true, false), alt(false, true), alt(true, true)];
+            let xo_fix = [
+                alt(false, false),
+                alt(true, false),
+                alt(false, true),
+                alt(true, true),
+            ];
             let ext_dds = ext.0 - opp.ds;
             let mut terms: MirrorTerms = [[f64::NAN; 8]; crate::predictive::MIRROR_TERM_STEPS];
             mirror_trajectory_long_terms(
@@ -787,9 +834,22 @@ pub(crate) fn evaluate(inp: &OwnInput<'_>, tick: u64) -> OwnTelemetry {
         dive: ownership_prediction(inp, OwnPlan::Dive),
         full: ownership_prediction(inp, OwnPlan::Full),
         cf: if inp.cf_telemetry {
-            let b = OwnInput { fix_pace_one: true, cf_telemetry: false, ..*inp };
-            let v = OwnInput { fix_extrap: true, extrap_speed_only: true, cf_telemetry: false, ..*inp };
-            let h = OwnInput { opp_x: inp.hindsight, cf_telemetry: false, ..*inp };
+            let b = OwnInput {
+                fix_pace_one: true,
+                cf_telemetry: false,
+                ..*inp
+            };
+            let v = OwnInput {
+                fix_extrap: true,
+                extrap_speed_only: true,
+                cf_telemetry: false,
+                ..*inp
+            };
+            let h = OwnInput {
+                opp_x: inp.hindsight,
+                cf_telemetry: false,
+                ..*inp
+            };
             let hs = |plan| inp.hindsight.and_then(|_| ownership_prediction(&h, plan));
             [
                 ownership_prediction(&b, OwnPlan::Normal),
@@ -821,7 +881,11 @@ pub(crate) struct G1Eval {
 
 impl G1Eval {
     /// Not a candidate.
-    pub(crate) const NONE: G1Eval = G1Eval { candidate: false, give: false, release: false };
+    pub(crate) const NONE: G1Eval = G1Eval {
+        candidate: false,
+        give: false,
+        release: false,
+    };
 }
 
 /// The defender's frame for [`defender_eval`] (its own perceived state; nothing is shared).
@@ -859,8 +923,15 @@ pub fn heavy_measure_end(
 ) -> f64 {
     match apex_station(track, profile, track.wrap_s(s + d0)) {
         Some(a) => {
-            let da = d0 + track.signed_delta_s(track.wrap_s(s + d0), a).rem_euclid(track.length());
-            if da >= d0 { d1.max(da) } else { d1 }
+            let da = d0
+                + track
+                    .signed_delta_s(track.wrap_s(s + d0), a)
+                    .rem_euclid(track.length());
+            if da >= d0 {
+                d1.max(da)
+            } else {
+                d1
+            }
         }
         None => d1,
     }
@@ -920,7 +991,11 @@ fn zone_window(
     let v_in = profile.v_at(track.wrap_s(s + d0));
     let mut v_min = v_in;
     let mut x = d0;
-    let d_measure = if apex_end { heavy_measure_end(track, profile, s, d0, d1) } else { d1 };
+    let d_measure = if apex_end {
+        heavy_measure_end(track, profile, s, d0, d1)
+    } else {
+        d1
+    };
     while x <= d_measure {
         v_min = v_min.min(profile.v_at(track.wrap_s(s + x)));
         x += SCAN_STEP_M;
@@ -937,7 +1012,8 @@ pub(crate) fn defender_eval(ctx: &DefenderCtx<'_>, c: &PerceivedCar) -> G1Eval {
     if !(c.ds < 0.0) || -c.ds > SETUP_CENTRE_GAP_MAX_M {
         return G1Eval::NONE;
     }
-    let (_, own_hw) = projected_half_extents(ctx.own_half_length, ctx.own_half_width, ctx.own_yaw_rel);
+    let (_, own_hw) =
+        projected_half_extents(ctx.own_half_length, ctx.own_half_width, ctx.own_yaw_rel);
     let (_, c_hw) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
     let lateral = c.t - ctx.own_t;
     if lateral.abs() < own_hw + c_hw {
@@ -955,7 +1031,12 @@ pub(crate) fn defender_eval(ctx: &DefenderCtx<'_>, c: &PerceivedCar) -> G1Eval {
     }
     // The follower holds its present offset to the exit.
     let q_f = c.t - pred.trajectory.t_at(s_f);
-    let held = LateralPath::Offset(OffsetPath { start_s: s_f, start_offset: q_f, target: q_f, l_trans: 1.0 });
+    let held = LateralPath::Offset(OffsetPath {
+        start_s: s_f,
+        start_offset: q_f,
+        target: q_f,
+        l_trans: 1.0,
+    });
     let me = PerceivedCar {
         id: u32::MAX,
         ds: -c.ds,
@@ -972,7 +1053,11 @@ pub(crate) fn defender_eval(ctx: &DefenderCtx<'_>, c: &PerceivedCar) -> G1Eval {
             track,
             corridor: ctx.corridor,
             pred,
-            ego: OwnEgo { dive_f: ctx.dive_limits.factor(key), late_factor: 1.0, ..ctx.ego },
+            ego: OwnEgo {
+                dive_f: ctx.dive_limits.factor(key),
+                late_factor: 1.0,
+                ..ctx.ego
+            },
             ego_s: s_f,
             ego_v: v_f,
             ego_half_length: c.half_length,
@@ -992,7 +1077,11 @@ pub(crate) fn defender_eval(ctx: &DefenderCtx<'_>, c: &PerceivedCar) -> G1Eval {
         OwnPlan::Dive,
     );
     match o {
-        None => G1Eval { candidate: true, give: false, release: true },
+        None => G1Eval {
+            candidate: true,
+            give: false,
+            release: true,
+        },
         Some(o) => G1Eval {
             candidate: true,
             give: o.at_least(-(1.0 - ctx.risk) * o.sigma),
@@ -1004,7 +1093,12 @@ pub(crate) fn defender_eval(ctx: &DefenderCtx<'_>, c: &PerceivedCar) -> G1Eval {
 /// D1 (`docs/attack-defence-contract.md` 2.1): the heavy braking zone ahead of the station `s` on a straight,
 /// `(start offset, end offset)` from `s`, or `None` inside a zone / without a heavy one. Unlike [`zone_window`]
 /// there is no distance cut (the caller decides the window).
-pub(crate) fn heavy_zone_ahead(track: &Track, profile: &sim_line::SpeedProfile, s: f64, apex_end: bool) -> Option<(f64, f64)> {
+pub(crate) fn heavy_zone_ahead(
+    track: &Track,
+    profile: &sim_line::SpeedProfile,
+    s: f64,
+    apex_end: bool,
+) -> Option<(f64, f64)> {
     let ahead = braking_ahead(track, profile, s);
     if ahead.in_zone {
         return None;
@@ -1013,14 +1107,17 @@ pub(crate) fn heavy_zone_ahead(track: &Track, profile: &sim_line::SpeedProfile, 
     let v_in = profile.v_at(track.wrap_s(s + d0));
     let mut v_min = v_in;
     let mut x = d0;
-    let d_measure = if apex_end { heavy_measure_end(track, profile, s, d0, d1) } else { d1 };
+    let d_measure = if apex_end {
+        heavy_measure_end(track, profile, s, d0, d1)
+    } else {
+        d1
+    };
     while x <= d_measure {
         v_min = v_min.min(profile.v_at(track.wrap_s(s + x)));
         x += SCAN_STEP_M;
     }
     (v_in - v_min >= HEAVY_DROP_MPS).then_some((d0, d1))
 }
-
 
 #[cfg(test)]
 mod tests;

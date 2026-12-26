@@ -305,6 +305,8 @@ void SRaceHud::Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel
                         ]
                     ]
                 ]
+                + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right).Padding(0.f, 12.f, 0.f, 0.f)
+                [MakeStandings()]
             ]
         ]
         // Incident ticker: just above the playback bar, centred.
@@ -613,6 +615,40 @@ TSharedRef<SWidget> SRaceHud::MakeTower()
 		]
 	];
 	return Box;
+}
+
+TSharedRef<SWidget> SRaceHud::MakeStandings()
+{
+	const TSharedPtr<FHudModel> M = Model;
+	TSharedRef<SVerticalBox> Lines = SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 4.f)
+		[
+			SNew(STextBlock).Font(Font(13, true)).ColorAndOpacity(FocusColor)
+			.Text_Lambda([M]() { return FText::FromString(M->SeriesTitle); })
+		];
+	for (int32 I = 0; I < 10; ++I)
+	{
+		const auto Cell = [M, I](FString FSeriesRow::* Member, float Width, FLinearColor Color, bool bBold, EHorizontalAlignment Align)
+		{
+			return SNew(SBox).WidthOverride(Width).HAlign(Align)
+				[
+					SNew(STextBlock).Font(Font(13, bBold)).ColorAndOpacity(Color)
+					.Text_Lambda([M, I, Member]() { return M->SeriesRows.IsValidIndex(I) ? FText::FromString(M->SeriesRows[I].*Member) : FText::GetEmpty(); })
+				];
+		};
+		Lines->AddSlot().AutoHeight().Padding(0.f, 1.f)
+		[
+			SNew(SHorizontalBox)
+			.Visibility_Lambda([M, I]() { return M->SeriesRows.IsValidIndex(I) ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+			+ SHorizontalBox::Slot().AutoWidth()[Cell(&FSeriesRow::Pos, 28.f, DimColor, true, HAlign_Left)]
+			+ SHorizontalBox::Slot().AutoWidth()[Cell(&FSeriesRow::Name, 172.f, TextColor, true, HAlign_Left)]
+			+ SHorizontalBox::Slot().AutoWidth()[Cell(&FSeriesRow::Won, 36.f, FLinearColor(0.35f, 0.85f, 0.45f), false, HAlign_Right)]
+			+ SHorizontalBox::Slot().AutoWidth()[Cell(&FSeriesRow::Points, 44.f, TextColor, true, HAlign_Right)]
+		];
+	}
+	return SNew(SBorder).BorderImage(&PanelBrush()).Padding(FMargin(10.f, 7.f))
+		.Visibility_Lambda([M]() { return M->bShowBoard && !M->SeriesTitle.IsEmpty() ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+		[Lines];
 }
 
 TSharedRef<SWidget> SRaceHud::MakeCarPanel()

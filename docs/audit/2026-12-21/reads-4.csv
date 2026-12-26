@@ -1,0 +1,39 @@
+path,status,read_ranges,note
+crates/sim-ffi/Cargo.toml,読了,1-34,
+crates/sim-ffi/cbindgen.toml,読了,1-27,
+crates/sim-ffi/tests/header.rs,読了,1-59,
+crates/sim-ffi/src/lib.rs,読了,1-400;400-800;800-1249;1249-1698;1698-2047;2047-2381,
+DECISIONS.md,部分,509-620,ADR-0007 節のみ（観点の基準として参照）
+crates/sim-ffi/include/sim_ffi.h,読了,1-450;450-878,cbindgen 生成物。CI(.github/workflows) で header テストあり
+crates/sim-wasm/Cargo.toml,読了,1-20,
+crates/sim-wasm/examples/race_digest.rs,読了,1-52,
+crates/sim-wasm/examples/reference_run.rs,読了,1-48,
+crates/sim-wasm/src/lib.rs,読了,1-450;450-900;900-1349;1349-1759,
+tools/build-wasm-mt.sh,読了,1-10,
+tools/race_digest_wasm.mjs,読了,1-49,
+docs/phase-6d-native-wasm-bits.md,部分,1-30,ネイティブ/WASM のビット差の既知事項の確認のみ
+docs/phase-6d-viewer-wiring.md,部分,136-160,MT ビルドの節のみ
+tools/sim_ffi_smoke/smoke_test.py,読了,1-200;200-387,
+.github/workflows/ci.yml,部分,1-80,sim-ffi/sim-wasm の CI 範囲の確認のみ
+view-engineering/README.md,読了,1-191,
+view-engineering/package.json,読了,1-11,
+view-engineering/package-lock.json,読了,1-22,
+view-engineering/index.html,読了,1-187,
+view-engineering/src/pool_worker.js,読了,1-13,
+view-engineering/src/race_worker.js,読了,1-215,
+crates/sim-session/src/lib.rs,参照のみ確認,1355-1425;1518-1531;1900-2090,FFI 経路から呼ばれる箇所の確認のみ（担当は段階 3）
+crates/sim-core/src/pool.rs,参照のみ確認,91-140,with_spawner の契約確認のみ
+crates/sim-driver/src/green_preparation.rs,参照のみ確認,40-62,環境変数の読み取り確認のみ
+view-engineering/src/main.js,読了,1-540;540-1077,
+crates/sim-driver/src/decision.rs,参照のみ確認,25-42,DriverMode 判別子と DRIVER_MODES の対応確認のみ
+view-engineering/src/race_replay.js,読了,1-253,
+view-engineering/src/race_view.js,読了,1-454,
+view-engineering/src/vehicle_mesh.js,読了,1-109,
+view-engineering/src/track_mesh.js,読了,1-404,
+view-engineering/src/overlay.js,読了,1-235,
+crates/sim-core/tests/perf_budget.rs,参照のみ確認,74-94,varied_models の写し元との比較のみ
+crates/sim-track/src/surface.rs,参照のみ確認,30-70,路面の転がり抵抗の値の確認のみ
+crates/sim-core/src/ground.rs,参照のみ確認,110-140,GroundHit の転がり抵抗の出どころ確認のみ
+crates/sim-core/src/world.rs,参照のみ確認,1013-1020,set_green_pass_preparation の確認のみ
+ue/Source/RaceSpectator/SimWorker.cpp,参照のみ確認,250-275,ABI 版の扱いの確認のみ（担当は段階 5）
+ue/Source/RaceSpectator/RaceSpectatorGameMode.cpp,参照のみ確認,1580-1600;3918-3926,DLL 読み込みと ABI ログの確認のみ（担当は段階 5）

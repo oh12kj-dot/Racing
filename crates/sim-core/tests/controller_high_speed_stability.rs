@@ -110,12 +110,12 @@
 //! 4. No wheel contact patch beyond the track limits at any sample from the step (heading
 //!    case: from the start), and `|body slip| < 0.1 rad` at every such sample (spin check).
 
-use sim_math::DetMath;
 use sim_core::{RacingLine, Track, TrackGround};
 use sim_driver::{
     BlueFlagSignal, Driver, DriverModel, DriverObservation, LateralPath, NeighbourTruth,
     YieldState, SIM_DT,
 };
+use sim_math::DetMath;
 use sim_math::{Quat, Rng, Vec3};
 use sim_track::load_track;
 use sim_vehicle::{AeroWake, ControlInput, Vehicle, VehicleParams, WheelIndex, PHYSICS_DT};
@@ -299,7 +299,9 @@ fn run_case(
         vehicle.set_combined_slip(sim_vehicle::CombinedSlip::Similarity);
         let mut q = p.clone();
         q.tyre.combined_slip = sim_vehicle::CombinedSlip::Similarity;
-        driver.set_handling(Some(std::sync::Arc::new(sim_line::HandlingMap::measure(&q))));
+        driver.set_handling(Some(std::sync::Arc::new(sim_line::HandlingMap::measure(
+            &q,
+        ))));
     }
 
     let mut ground = TrackGround::new(&track);

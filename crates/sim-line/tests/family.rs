@@ -116,7 +116,10 @@ fn u10_reference_node_bitwise_and_monotone() {
     assert!(slower);
 }
 
+// Wall-clock budget (audit A1-1-04): kept out of the default run, where parallel load and slow
+// machines make it flaky. Run with `cargo test --release -- --ignored`.
 #[test]
+#[ignore = "wall-clock budget; run alone with --ignored"]
 fn u10_generation_time_four_specs() {
     let tr = track();
     let t0 = Instant::now();

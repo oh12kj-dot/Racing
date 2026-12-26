@@ -6,6 +6,7 @@
 //! `sim-driver` と `sim-vehicle` は変更しない。変速とクラッチの論理は
 //! `sim-driver/src/controller.rs` を手本に、ここで独立に書いている。
 
+use sim_core::SIM_DT;
 use sim_vehicle::{ControlInput, Vehicle, WheelIndex};
 
 /// `PlayerRaw::flags`: 自動変速。
@@ -32,7 +33,6 @@ pub struct PlayerRaw {
     pub shift_down_count: u8,
 }
 
-const SIM_DT: f64 = 1.0 / 60.0;
 /// キーボード舵の速度 [1/s]（切り込み・戻し）。
 const STEER_RATE_IN: f64 = 4.0;
 const STEER_RATE_OUT: f64 = 5.0;
@@ -107,18 +107,34 @@ impl PlayerAssist {
 
     /// 生入力 → `ControlInput`。1 sim tick に 1 回だけ呼ぶ。車の状態は読み取りのみ。
     pub fn control(&mut self, car: &Vehicle) -> ControlInput {
-        let sanitize = |x: f64, lo: f64, hi: f64, fallback: f64| if x.is_finite() { x.clamp(lo, hi) } else { fallback };
+        let sanitize = |x: f64, lo: f64, hi: f64, fallback: f64| {
+            if x.is_finite() {
+                x.clamp(lo, hi)
+            } else {
+                fallback
+            }
+        };
         let raw_steer = sanitize(self.raw.steer, -1.0, 1.0, 0.0);
         let raw_throttle = sanitize(self.raw.throttle, 0.0, 1.0, 0.0);
         // A non-finite brake falls to the safe side, as `ControlInput::sanitized` does.
         let raw_brake = sanitize(self.raw.brake, 0.0, 1.0, 1.0);
         // A non-finite input is a fault, not a command: hold the wheel, close the throttle and
         // brake, and change nothing else (no reverse, no shift), exactly one tick at a time.
-        if !(self.raw.steer.is_finite() && self.raw.throttle.is_finite() && self.raw.brake.is_finite()) {
+        if !(self.raw.steer.is_finite()
+            && self.raw.throttle.is_finite()
+            && self.raw.brake.is_finite())
+        {
             self.throttle = 0.0;
             self.brake = 1.0;
             self.stopped_braking = 0;
-            return ControlInput { steer: self.steer, throttle: 0.0, brake: 1.0, clutch: 0.0, gear: self.gear, drs: false };
+            return ControlInput {
+                steer: self.steer,
+                throttle: 0.0,
+                brake: 1.0,
+                clutch: 0.0,
+                gear: self.gear,
+                drs: false,
+            };
         }
         let state = car.state();
         let params = car.params();
@@ -154,7 +170,12 @@ impl PlayerAssist {
         // --- ペダル（キーボードは立ち上がりをなだらかに）
         if self.raw.flags & PLAYER_DIGITAL_PEDALS != 0 {
             self.throttle = ramp(self.throttle, want_throttle, PEDAL_RISE, PEDAL_FALL);
-            self.brake = ramp(self.brake, want_brake.min(DIGITAL_BRAKE_CAP), PEDAL_RISE * 1.6, PEDAL_FALL);
+            self.brake = ramp(
+                self.brake,
+                want_brake.min(DIGITAL_BRAKE_CAP),
+                PEDAL_RISE * 1.6,
+                PEDAL_FALL,
+            );
         } else {
             self.throttle = want_throttle;
             self.brake = want_brake;
@@ -164,12 +185,22 @@ impl PlayerAssist {
         // 舵角の上限は「タイヤが飽和しない最大の舵角」: 定常旋回に要る角 + ピークスリップ角。
         // 全舵を一気に入れてもフロントが飽和して曲がらない／滑る、を防ぐ。
         let v = speed.max(6.0);
-        let usable = (PEAK_SLIP_ANGLE + GRIP_ACCEL * 2.7 / (v * v)) / params.steering.max_steer_angle.max(0.05);
-        let lock = if self.raw.flags & PLAYER_DIGITAL_STEER != 0 { usable * 0.9 } else { usable }.clamp(0.12, 1.0);
+        let usable = (PEAK_SLIP_ANGLE + GRIP_ACCEL * 2.7 / (v * v))
+            / params.steering.max_steer_angle.max(0.05);
+        let lock = if self.raw.flags & PLAYER_DIGITAL_STEER != 0 {
+            usable * 0.9
+        } else {
+            usable
+        }
+        .clamp(0.12, 1.0);
         let target = raw_steer * lock;
         if self.raw.flags & PLAYER_DIGITAL_STEER != 0 {
             let toward_centre = target.abs() < self.steer.abs() || target * self.steer < 0.0;
-            let rate = if toward_centre { STEER_RATE_OUT } else { STEER_RATE_IN } * SIM_DT;
+            let rate = if toward_centre {
+                STEER_RATE_OUT
+            } else {
+                STEER_RATE_IN
+            } * SIM_DT;
             self.steer += (target - self.steer).clamp(-rate, rate);
         } else {
             self.steer = target;
@@ -194,15 +225,28 @@ impl PlayerAssist {
                 if self.dwell >= MIN_GEAR_DWELL_TICKS {
                     // The slower of the two readings is wrong when a wheel spins; use the higher.
                     // Wheel-speed rpm only: the real engine rpm spikes while the clutch slips.
-                    let cur = est(self.gear, speed).max(if speed > 6.0 { state.engine_rpm.min(limiter * 1.05) } else { 0.0 });
+                    let cur = est(self.gear, speed).max(if speed > 6.0 {
+                        state.engine_rpm.min(limiter * 1.05)
+                    } else {
+                        0.0
+                    });
                     // Never upshift into an rpm that the downshift rule would undo (hunting).
-                    let lands_ok = self.gear < n && cur * (if self.gear < n { ratios[self.gear as usize] / ratios[self.gear as usize - 1] } else { 1.0 }) > (DOWNSHIFT_TRIGGER_FRACTION + 0.05) * limiter;
+                    let lands_ok = self.gear < n
+                        && cur
+                            * (if self.gear < n {
+                                ratios[self.gear as usize] / ratios[self.gear as usize - 1]
+                            } else {
+                                1.0
+                            })
+                            > (DOWNSHIFT_TRIGGER_FRACTION + 0.05) * limiter;
                     if lands_ok && cur > UPSHIFT_FRACTION * limiter {
                         self.gear += 1;
                         self.dwell = 0;
                     } else if self.gear > 1 {
                         let post = est(self.gear - 1, speed);
-                        if cur < DOWNSHIFT_TRIGGER_FRACTION * limiter && post < DOWNSHIFT_TARGET_FRACTION * limiter {
+                        if cur < DOWNSHIFT_TRIGGER_FRACTION * limiter
+                            && post < DOWNSHIFT_TARGET_FRACTION * limiter
+                        {
                             self.gear -= 1;
                             self.dwell = 0;
                         }
@@ -226,10 +270,13 @@ impl PlayerAssist {
         } else {
             self.stall = 0;
         }
-        let stall_release = (f64::from(self.stall.saturating_sub(STALL_TICKS)) / STALL_RAMP_TICKS).clamp(0.0, 1.0);
+        let stall_release =
+            (f64::from(self.stall.saturating_sub(STALL_TICKS)) / STALL_RAMP_TICKS).clamp(0.0, 1.0);
         let launch = speed < LAUNCH_SPEED_MS && (self.gear == 1 || self.gear == -1);
         let clutch = if launch {
-            LAUNCH_CLUTCH_BITE * (1.0 - (speed / LAUNCH_SPEED_MS).clamp(0.0, 1.0)) * (1.0 - stall_release)
+            LAUNCH_CLUTCH_BITE
+                * (1.0 - (speed / LAUNCH_SPEED_MS).clamp(0.0, 1.0))
+                * (1.0 - stall_release)
         } else {
             0.0
         };
@@ -244,9 +291,19 @@ impl PlayerAssist {
                 L::Fwd => i < 2,
                 _ => true,
             };
-            let slip = state.wheels.iter().enumerate().filter(|(i, _)| driven(*i)).map(|(_, w)| w.slip_ratio).fold(0.0_f64, f64::max);
+            let slip = state
+                .wheels
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| driven(*i))
+                .map(|(_, w)| w.slip_ratio)
+                .fold(0.0_f64, f64::max);
             let target = (1.0 - (slip - TC_SLIP_START) / TC_SLIP_RANGE).clamp(TC_MIN, 1.0);
-            self.tc = if target < self.tc { target } else { (self.tc + 3.0 * SIM_DT).min(target) };
+            self.tc = if target < self.tc {
+                target
+            } else {
+                (self.tc + 3.0 * SIM_DT).min(target)
+            };
             out_throttle *= self.tc;
         } else {
             self.tc = 1.0;

@@ -54,7 +54,8 @@ impl Fx {
                     && power_limited(&self.track, &self.trajectory, &self.profile, s)
                     && {
                         let e = apex_distance(&self.track, &self.profile, s).unwrap();
-                        self.profile.v_at(self.track.wrap_s(s)) - self.profile.v_at(self.track.wrap_s(s + e))
+                        self.profile.v_at(self.track.wrap_s(s))
+                            - self.profile.v_at(self.track.wrap_s(s + e))
                             > 25.0
                     }
             })
@@ -160,7 +161,11 @@ fn an_opponent_already_past_the_apex_gives_the_gap_term() {
         let ds = d_apex + gap;
         let o = predict(&fx, &model, s0, v, ds, v, OwnPlan::Normal).expect("a prediction");
         let want = MIRROR_MINUS_AXLE_M - ds + corr;
-        assert!((o.m_apex - want).abs() < 1e-9, "apex {} vs {want}", o.m_apex);
+        assert!(
+            (o.m_apex - want).abs() < 1e-9,
+            "apex {} vs {want}",
+            o.m_apex
+        );
     }
 }
 
@@ -173,12 +178,18 @@ fn the_apex_is_the_station_after_which_the_reference_speed_goes_no_lower() {
     for k in 1..=(APEX_WINDOW_M / SCAN_STEP_M) as usize {
         assert!(fx.profile.v_at(fx.track.wrap_s(a + k as f64 * SCAN_STEP_M)) >= v_a);
     }
-    assert!(fx.profile.v_at(fx.track.wrap_s(a - 3.0 * SCAN_STEP_M)) > v_a, "it fell before it");
+    assert!(
+        fx.profile.v_at(fx.track.wrap_s(a - 3.0 * SCAN_STEP_M)) > v_a,
+        "it fell before it"
+    );
     // The same station from inside the zone, and from any phase of the 5 m grid.
     for back in [60.0, 41.0, 7.3, 2.5] {
         let inside = fx.track.wrap_s(a - back);
         let a2 = apex_station(&fx.track, &fx.profile, inside).unwrap();
-        assert!(fx.track.signed_delta_s(a, a2).abs() < 1e-9, "from {back} m before: {a2} vs {a}");
+        assert!(
+            fx.track.signed_delta_s(a, a2).abs() < 1e-9,
+            "from {back} m before: {a2} vs {a}"
+        );
     }
     // Hairpin: the profile wobbles after the first fall (16.2, 16.9, 15.2 m/s); the apex is the
     // lowest point of the corner, not the first dip, from every phase of the scan.
@@ -205,10 +216,16 @@ fn a_slower_ego_owns_less_and_the_dive_owns_at_least_the_normal_plan() {
         dive.m_apex >= normal.m_apex - 1e-9 && dive.m_meet >= normal.m_meet - 1e-9,
         "dive {dive:?} vs normal {normal:?}"
     );
-    assert!(dive.m_apex > normal.m_apex, "the dive gains something: {dive:?} {normal:?}");
+    assert!(
+        dive.m_apex > normal.m_apex,
+        "the dive gains something: {dive:?} {normal:?}"
+    );
     // A much slower ego (the same plan) is further back at the apex.
     let slower = get(v - 12.0, OwnPlan::Normal);
-    assert!(slower.m_apex < normal.m_apex - 1.0, "{slower:?} vs {normal:?}");
+    assert!(
+        slower.m_apex < normal.m_apex - 1.0,
+        "{slower:?} vs {normal:?}"
+    );
     // Braking as hard as it can from now never owns more than the dive.
     let full = get(v, OwnPlan::Full);
     assert!(full.m_apex < dive.m_apex, "{full:?} {dive:?}");
@@ -275,15 +292,30 @@ fn the_dive_plan_follows_its_zones_baked_factor() {
     let s0 = fx.before_zone(200.0, 400.0);
     let v = fx.profile.v_at(s0) * 0.97;
     let get = |dive_f: f64, plan: OwnPlan| {
-        let ego = OwnEgo { dive_f, ..ego_params() };
+        let ego = OwnEgo {
+            dive_f,
+            ..ego_params()
+        };
         predict_with(&fx, &model, s0, v, 14.0 + 2.0 * HL, v, plan, ego).expect("a prediction")
     };
     // A higher limit brakes later and owns more at the apex; the factor is the Dive's alone.
-    let (d100, d115, d130) = (get(1.00, OwnPlan::Dive), get(1.15, OwnPlan::Dive), get(1.30, OwnPlan::Dive));
+    let (d100, d115, d130) = (
+        get(1.00, OwnPlan::Dive),
+        get(1.15, OwnPlan::Dive),
+        get(1.30, OwnPlan::Dive),
+    );
     assert!(d115.m_apex > d100.m_apex + 0.5, "{d115:?} {d100:?}");
     assert!(d130.m_apex > d115.m_apex, "{d130:?} {d115:?}");
-    assert_eq!(get(1.30, OwnPlan::Normal), get(1.00, OwnPlan::Normal), "the Normal plan ignores the factor");
-    assert_eq!(get(1.30, OwnPlan::Full), get(1.00, OwnPlan::Full), "the Full plan ignores the factor");
+    assert_eq!(
+        get(1.30, OwnPlan::Normal),
+        get(1.00, OwnPlan::Normal),
+        "the Normal plan ignores the factor"
+    );
+    assert_eq!(
+        get(1.30, OwnPlan::Full),
+        get(1.00, OwnPlan::Full),
+        "the Full plan ignores the factor"
+    );
 }
 
 // ------------------------------------------------------------ Amendment 3: the meet rule
@@ -332,7 +364,10 @@ fn predict_lat_m(
             track: &fx.track,
             corridor: &fx.corridor,
             pred: &pred,
-            ego: OwnEgo { dive_f: 1.15, ..ego_params() },
+            ego: OwnEgo {
+                dive_f: 1.15,
+                ..ego_params()
+            },
             ego_s: s,
             ego_v: v,
             ego_half_length: HL,
@@ -359,7 +394,8 @@ fn gap_that_enters_the_window(fx: &Fx, model: &LeadModel, s0: f64, v: f64) -> f6
     (8..40)
         .map(f64::from)
         .find(|&ds| {
-            predict_lat(fx, model, s0, v, ds, 0.0, None, OwnPlan::Dive).is_some_and(|o| o.entry_in_path)
+            predict_lat(fx, model, s0, v, ds, 0.0, None, OwnPlan::Dive)
+                .is_some_and(|o| o.entry_in_path)
         })
         .expect("a gap from which the dive closes into the window")
 }
@@ -380,7 +416,10 @@ fn a_separation_already_below_reach_at_the_window_entry_is_in_path() {
     assert!(!far.entry_in_path && far.m_meet == far.m_apex, "{far:?}");
     // Clear of the lead's path (5 m beside it): in the window, but never closer than `reach`.
     let clear = predict_lat(&fx, &model, s0, v, ds, 5.0, None, OwnPlan::Dive).unwrap();
-    assert!(!clear.entry_in_path && clear.m_meet == clear.m_apex, "{clear:?}");
+    assert!(
+        !clear.entry_in_path && clear.m_meet == clear.m_apex,
+        "{clear:?}"
+    );
 }
 
 #[test]
@@ -394,16 +433,42 @@ fn mm1_a_graze_of_reach_is_no_meet_with_the_margin_and_a_real_overlap_still_is()
     for side in [1.0, -1.0] {
         // Beside the lead by 0.1 m less than `reach`: a graze.
         let graze = side * (reach - 0.1);
-        let before = predict_lat_m(&fx, &model, s0, v, ds, graze, None, OwnPlan::Dive, 0.0).unwrap();
+        let before =
+            predict_lat_m(&fx, &model, s0, v, ds, graze, None, OwnPlan::Dive, 0.0).unwrap();
         assert!(before.entry_in_path, "{before:?}");
-        let mm1 = predict_lat_m(&fx, &model, s0, v, ds, graze, None, OwnPlan::Dive, MEET_MARGIN_M).unwrap();
+        let mm1 = predict_lat_m(
+            &fx,
+            &model,
+            s0,
+            v,
+            ds,
+            graze,
+            None,
+            OwnPlan::Dive,
+            MEET_MARGIN_M,
+        )
+        .unwrap();
         assert!(!mm1.entry_in_path, "{mm1:?}");
         // A later meet (the corridor can close the paths in) lies inside the margin.
-        assert!(mm1.dbg.k_meet < 0 || mm1.dbg.sep < reach - MEET_MARGIN_M, "{mm1:?}");
+        assert!(
+            mm1.dbg.k_meet < 0 || mm1.dbg.sep < reach - MEET_MARGIN_M,
+            "{mm1:?}"
+        );
         assert!(mm1.dbg.k_meet != mm1.dbg.k_entry, "{mm1:?}");
         // 0.1 m more than the margin inside `reach`: still in path with the margin.
         let real = side * (reach - MEET_MARGIN_M - 0.1);
-        let o = predict_lat_m(&fx, &model, s0, v, ds, real, None, OwnPlan::Dive, MEET_MARGIN_M).unwrap();
+        let o = predict_lat_m(
+            &fx,
+            &model,
+            s0,
+            v,
+            ds,
+            real,
+            None,
+            OwnPlan::Dive,
+            MEET_MARGIN_M,
+        )
+        .unwrap();
         assert!(o.entry_in_path, "{o:?}");
     }
 }
@@ -428,7 +493,10 @@ fn a_separation_that_falls_below_reach_inside_the_window_is_a_meet() {
         track: &fx.track,
         corridor: &fx.corridor,
         pred: &pred,
-        ego: OwnEgo { dive_f: 1.15, ..ego_params() },
+        ego: OwnEgo {
+            dive_f: 1.15,
+            ..ego_params()
+        },
         ego_s: s0,
         ego_v: v,
         ego_half_length: HL,
@@ -446,23 +514,48 @@ fn a_separation_that_falls_below_reach_inside_the_window_is_a_meet() {
         hindsight: None,
     };
     let x_ego = EgoLong::new(&inp, OwnPlan::Dive).trajectory(v, OWN_STEPS);
-    let x_opp = mirror_trajectory_long(&pred, &fx.track, fx.track.wrap_s(s0 + ds), v, 1.0, K_C, 0.0, OWN_STEPS);
+    let x_opp = mirror_trajectory_long(
+        &pred,
+        &fx.track,
+        fx.track.wrap_s(s0 + ds),
+        v,
+        1.0,
+        K_C,
+        0.0,
+        OWN_STEPS,
+    );
     let sum_hl = 2.0 * HL;
     let k_in = (0..=OWN_STEPS)
         .find(|&k| (ds + x_opp[k] - x_ego[k]).abs() < sum_hl + COMPLETE_MARGIN_M)
         .expect("the window is entered");
     // The ramp starts three steps after the entry, over 100 m (gentle: a steep ramp slows the plan): the entry has the full 3.5 m.
     let start_s = fx.track.wrap_s(s0 + x_ego[k_in + 3]);
-    let ramp = LateralPath::Offset(OffsetPath { start_s, start_offset: 3.5, target: 0.0, l_trans: 100.0 });
+    let ramp = LateralPath::Offset(OffsetPath {
+        start_s,
+        start_offset: 3.5,
+        target: 0.0,
+        l_trans: 100.0,
+    });
     let falling = predict_lat(&fx, &model, s0, v, ds, 0.0, Some(ramp), OwnPlan::Dive).unwrap();
     assert!(!falling.entry_in_path, "{falling:?}");
-    assert!(falling.m_meet < falling.m_apex, "the meet is inside the window, before the apex: {falling:?}");
+    assert!(
+        falling.m_meet < falling.m_apex,
+        "the meet is inside the window, before the apex: {falling:?}"
+    );
     // The same ramp, already complete at the entry: in path at the entry.
-    let done = LateralPath::Offset(OffsetPath { start_s: fx.track.wrap_s(s0 - 100.0), start_offset: 3.5, target: 0.0, l_trans: 100.0 });
+    let done = LateralPath::Offset(OffsetPath {
+        start_s: fx.track.wrap_s(s0 - 100.0),
+        start_offset: 3.5,
+        target: 0.0,
+        l_trans: 100.0,
+    });
     let in_path = predict_lat(&fx, &model, s0, v, ds, 0.0, Some(done), OwnPlan::Dive).unwrap();
     assert!(in_path.entry_in_path, "{in_path:?}");
     // The meet of the falling case is where the in-path case starts: `M` is the same function of the step.
-    assert!(falling.m_meet >= in_path.m_meet - 1e-9, "{falling:?} {in_path:?}");
+    assert!(
+        falling.m_meet >= in_path.m_meet - 1e-9,
+        "{falling:?} {in_path:?}"
+    );
 }
 
 #[test]
@@ -474,9 +567,19 @@ fn the_set_up_offset_adds_the_clearance_and_stays_inside_the_corridor() {
     let t_lead = fx.trajectory.t_at(s) + 0.2;
     for sign in [1.0, -1.0] {
         let plain = crate::attack::attack_offset(&fx.trajectory, &fx.track, s, t_lead, sign, reach);
-        let wide = crate::attack::attack_offset(&fx.trajectory, &fx.track, s, t_lead, sign, reach + OFFSET_CLEAR_EXTRA_M);
+        let wide = crate::attack::attack_offset(
+            &fx.trajectory,
+            &fx.track,
+            s,
+            t_lead,
+            sign,
+            reach + OFFSET_CLEAR_EXTRA_M,
+        );
         assert!((wide - plain - sign * OFFSET_CLEAR_EXTRA_M).abs() < 1e-12);
-        assert!((sign * wide - (sign * 0.2 + reach + 0.3)).abs() < 1e-9, "{wide}");
+        assert!(
+            (sign * wide - (sign * 0.2 + reach + 0.3)).abs() < 1e-9,
+            "{wide}"
+        );
     }
     assert_eq!(OFFSET_CLEAR_EXTRA_M, 0.3);
 }
@@ -491,7 +594,11 @@ struct Def<'a> {
 
 impl<'a> Def<'a> {
     fn new(fx: &'a Fx) -> Def<'a> {
-        Def { fx, model: LeadModel::new(), limits: DiveLimits::default() }
+        Def {
+            fx,
+            model: LeadModel::new(),
+            limits: DiveLimits::default(),
+        }
     }
 
     /// The defender `ds` ahead of the station `s0` at speed `v`; the follower at `s0` at `v_f`, `lat`
@@ -537,7 +644,14 @@ impl<'a> Def<'a> {
     /// The side (`+1` left) of the inside of the corner of the zone ahead of `s0`.
     fn inside(&self, s0: f64) -> f64 {
         let a = braking_ahead(&self.fx.track, &self.fx.profile, s0);
-        crate::attack::corner_ahead(&self.fx.track, &self.fx.trajectory, s0, a.start.unwrap(), a.end.unwrap()).inside_sign
+        crate::attack::corner_ahead(
+            &self.fx.track,
+            &self.fx.trajectory,
+            s0,
+            a.start.unwrap(),
+            a.end.unwrap(),
+        )
+        .inside_sign
     }
 }
 
@@ -555,13 +669,20 @@ fn only_a_follower_clear_on_the_inside_in_the_set_up_window_is_a_candidate() {
     assert_eq!(d.eval(s0, 14.0, v, v, -3.5 * side, 0.5), G1Eval::NONE);
     // In the defender's path (the bodies overlap laterally): nothing, however fast it closes.
     for lat in [0.0, 1.0, 1.8] {
-        assert_eq!(d.eval(s0, 14.0, v, v + 8.0, lat * side, 0.5), G1Eval::NONE, "lat {lat}");
+        assert_eq!(
+            d.eval(s0, 14.0, v, v + 8.0, lat * side, 0.5),
+            G1Eval::NONE,
+            "lat {lat}"
+        );
     }
     // Too far behind (beyond the set-up gap), or the zone not yet within the window.
     assert_eq!(d.eval(s0, 30.0, v, v, 3.5 * side, 0.5), G1Eval::NONE);
     let early = fx.before_zone(260.0, 400.0);
     let v2 = fx.profile.v_at(early) * 0.97;
-    assert_eq!(d.eval(early, 14.0, v2, v2, 3.5 * d.inside(early), 0.5), G1Eval::NONE);
+    assert_eq!(
+        d.eval(early, 14.0, v2, v2, 3.5 * d.inside(early), 0.5),
+        G1Eval::NONE
+    );
     // A follower ahead of the defender is nothing to give a corner to.
     assert_eq!(d.eval(s0, -14.0, v, v, 3.5 * side, 0.5), G1Eval::NONE);
 }
@@ -584,20 +705,45 @@ fn the_corner_is_given_to_a_follower_predicted_to_own_it_and_not_to_one_far_behi
     assert!(far.candidate && !far.give && far.release, "{far:?}");
     // Along the gap (the verdict is not strictly ordered: the steps of the prediction move the window's
     // entry): given only close behind, released from about 1.5 car lengths on, and all three verdicts occur.
-    let rank = |e: G1Eval| if e.give { 0 } else if e.release { 2 } else { 1 };
-    let ranks: Vec<(f64, i32)> = (55..=200).map(|k| (f64::from(k) / 10.0, rank(at(f64::from(k) / 10.0, 0.5)))).collect();
-    assert!(ranks.iter().filter(|r| r.1 == 0).all(|r| r.0 < 14.0), "{ranks:?}");
-    assert!(ranks.iter().filter(|r| r.0 >= 16.0).all(|r| r.1 == 2), "{ranks:?}");
-    assert!([0, 1, 2].iter().all(|k| ranks.iter().any(|r| r.1 == *k)), "all three verdicts occur: {ranks:?}");
+    let rank = |e: G1Eval| {
+        if e.give {
+            0
+        } else if e.release {
+            2
+        } else {
+            1
+        }
+    };
+    let ranks: Vec<(f64, i32)> = (55..=200)
+        .map(|k| (f64::from(k) / 10.0, rank(at(f64::from(k) / 10.0, 0.5))))
+        .collect();
+    assert!(
+        ranks.iter().filter(|r| r.1 == 0).all(|r| r.0 < 14.0),
+        "{ranks:?}"
+    );
+    assert!(
+        ranks.iter().filter(|r| r.0 >= 16.0).all(|r| r.1 == 2),
+        "{ranks:?}"
+    );
+    assert!(
+        [0, 1, 2].iter().all(|k| ranks.iter().any(|r| r.1 == *k)),
+        "all three verdicts occur: {ranks:?}"
+    );
     // The threshold scales with the defender's `1 - r`: a cautious defender gives to more.
     let mut cautious_only = 0;
     for k in 55..=200 {
         let ds = f64::from(k) / 10.0;
         let (cautious, bold) = (at(ds, 0.0), at(ds, 1.0));
-        assert!(!bold.give || cautious.give, "ds {ds}: the bold defender gives only where the cautious does");
+        assert!(
+            !bold.give || cautious.give,
+            "ds {ds}: the bold defender gives only where the cautious does"
+        );
         cautious_only += usize::from(cautious.give && !bold.give);
     }
-    assert!(cautious_only > 0, "some gap is given the corner by the cautious defender only");
+    assert!(
+        cautious_only > 0,
+        "some gap is given the corner by the cautious defender only"
+    );
 }
 
 #[test]
@@ -611,9 +757,15 @@ fn a_follower_already_in_the_defenders_path_at_the_window_entry_is_released_not_
     let mut shown = 0;
     for k in 55..=200 {
         let ds = f64::from(k) / 10.0;
-        let (near, wide) = (d.eval(s0, ds, v, v, 2.0 * side, 0.5), d.eval(s0, ds, v, v, 3.5 * side, 0.5));
+        let (near, wide) = (
+            d.eval(s0, ds, v, v, 2.0 * side, 0.5),
+            d.eval(s0, ds, v, v, 3.5 * side, 0.5),
+        );
         assert!(near.candidate && wide.candidate);
-        assert!(!near.give, "ds {ds}: never given the corner while in path ({near:?})");
+        assert!(
+            !near.give,
+            "ds {ds}: never given the corner while in path ({near:?})"
+        );
         if wide.give {
             assert!(near.release, "ds {ds}: {near:?}");
             shown += 1;

@@ -150,8 +150,11 @@ fn t_core_ai_02_step_backward_compat() {
     );
 }
 
+/// T-CORE-AI-06。名前は計画時の「ラインは 1 回だけ生成される」のままだが、確かめているのは
+/// 「ラインを attach する前の spawn_with_driver は NoRacingLine」だけ（1 回生成は perf_budget の
+/// T-PERF-9-2 がアドレス不変性で見る）。
 #[test]
-fn t_core_ai_06_racing_line_generated_once() {
+fn t_core_ai_06_spawn_without_racing_line_is_an_error() {
     // attach 前の spawn_with_driver は NoRacingLine。
     let mut w = World::new(track());
     let rng = sim_core::rng::driver_rng(&Rng::from_seed(0), VehicleId(0));
@@ -357,7 +360,9 @@ fn t_core_ai_08_determinism_and_spawn_order_independence() {
     assert_eq!(a.4.to_bits(), b.4.to_bits(), "coord.s not deterministic");
 
     // (b) driver_rng(race, VehicleId(0)) は VehicleId(1) の派生有無で不変
-    //     （`Rng::derive` はラベル固定・親状態を変えない）。
+    //     （`Rng::derive` はラベル固定・親状態を変えない）。`driver_rng` は `&Rng` しか取らない
+    //     ので今は型の上で必ず成り立つ。親を内部可変にする将来の変更への見張りとして残す
+    //     （監査 A3-3c-23）。
     let race = Rng::from_seed(42);
     let r0_alone = sim_core::rng::driver_rng(&race, VehicleId(0));
     let _r1 = sim_core::rng::driver_rng(&race, VehicleId(1));
@@ -483,110 +488,49 @@ fn t_core_ai_10_offline_spawn() {
 // 本節は表を出して停止する。**Sonnet は仮説の採否を自分で決めない**——Architect の裁定を待つ。
 // =============================================================================================
 
-/// [`t_core_ai_diag_grid_spawn_transient`] 用の 1 tick 分の生記録。
+/// spawn 直後の過渡の 1 tick 分の生記録（[`collect_straight_spawn_transient`] が作る。
+/// 作成時の診断 `t_core_ai_diag_grid_spawn_transient` は削除済み）。
 struct GridSpawnDiagRow {
     s: f64,
     t_actual: f64,
-    t_target: f64,
-    speed: f64,
     sideslip: f64,
 }
 
-/// 診断サマリ（1 spawn 条件あたり）。
+/// 診断サマリ（1 spawn 条件あたり）。TASK-3-1 の診断が出していた合流距離・要求横加速度などの
+/// 欄は読む側（その診断）と一緒に削除した（監査 A3-3c-18）。
 struct GridSpawnDiagSummary {
-    label: String,
-    /// (a) `limit_bounds` 超過の最大値とその `s`。
+    /// `limit_bounds` 超過の最大値とその `s`。
     worst_outside: f64,
     worst_outside_s: f64,
-    /// 最初に `limit_bounds` を割った `s`（`worst_*` と異なりうる——割った後さらに
-    /// 発散するケースの区別に使う）。`None` は逸脱なし。
-    first_breach_s: Option<f64>,
-    /// (b) 基準線への合流距離（`|t_actual - t_ref(s)| < 0.01` に達する最初の `s`）。`None` は未達。
-    merge_s: Option<f64>,
-    /// (c) spawn 直後 3 秒間の要求横加速度 `|d^2 t_target/dt^2|` の最大値 [m/s^2]。
-    a_lat_req_max: f64,
-    /// (d) (c) が最大になった同 tick の `PerformanceEnvelope::max_lat_accel` [m/s^2]。
-    a_lat_max_at_req: f64,
     /// run 中の `|sideslip|` 最大値 [rad]（`SPIN_BETA_RAD` 超過 = スピン相当）。
     max_abs_sideslip: f64,
 }
 
-/// [`collect_grid_spawn_transient`] の生記録から診断サマリを作る。
+/// [`collect_straight_spawn_transient`] の生記録から診断サマリを作る。
 fn summarize_grid_spawn_transient(
-    label: &str,
     rows: &[GridSpawnDiagRow],
-    trajectory: &sim_line::Trajectory,
     corridor: &sim_line::Corridor,
-    envelope: &sim_line::PerformanceEnvelope,
-    track: &Track,
 ) -> GridSpawnDiagSummary {
     let mut worst_outside = 0.0_f64;
     let mut worst_outside_s = 0.0_f64;
-    let mut first_breach_s = None;
-    let mut merge_s = None;
     let mut max_abs_sideslip = 0.0_f64;
     for r in rows {
         let (t_right, t_left) = corridor.limit_bounds(r.s);
         let outside = (t_right - r.t_actual).max(r.t_actual - t_left).max(0.0);
-        if outside > 0.0 && first_breach_s.is_none() {
-            first_breach_s = Some(r.s);
-        }
         if outside > worst_outside {
             worst_outside = outside;
             worst_outside_s = r.s;
-        }
-        if merge_s.is_none() && (r.t_actual - trajectory.t_at(r.s)).abs() < 0.01 {
-            merge_s = Some(r.s);
         }
         if r.sideslip.abs() > max_abs_sideslip {
             max_abs_sideslip = r.sideslip.abs();
         }
     }
-
-    // (c)/(d): spawn 直後 3 秒間（Driver ループは 60 Hz = SIM_DT 間隔）の `t_target` の
-    // 中心差分二階微分から要求横加速度を求め、同 tick の `max_lat_accel` と突き合わせる。
-    let window_ticks = (3.0 / SIM_DT).round() as usize;
-    let n = rows.len().min(window_ticks);
-    let mut a_lat_req_max = 0.0_f64;
-    let mut a_lat_max_at_req = 0.0_f64;
-    for i in 1..n.saturating_sub(1) {
-        let d2t = rows[i + 1].t_target - 2.0 * rows[i].t_target + rows[i - 1].t_target;
-        let a_lat_req = (d2t / (SIM_DT * SIM_DT)).abs();
-        if a_lat_req > a_lat_req_max {
-            a_lat_req_max = a_lat_req;
-            let s = rows[i].s;
-            let bank_s = track.frame_at(s).banking;
-            let grip_s = track
-                .surface_at(sim_track::TrackCoord::new(s, rows[i].t_actual))
-                .properties()
-                .grip_multiplier;
-            a_lat_max_at_req = envelope.max_lat_accel(rows[i].speed, bank_s, grip_s, 1.0);
-        }
-    }
-
     GridSpawnDiagSummary {
-        label: label.to_string(),
         worst_outside,
         worst_outside_s,
-        first_breach_s,
-        merge_s,
-        a_lat_req_max,
-        a_lat_max_at_req,
         max_abs_sideslip,
     }
 }
-
-// =============================================================================================
-// TASK-3-1b 診断 — グリッド spawn スピンの機構同定（診断のみ・`crates/**/src` 凍結）
-//
-// TASK-3-1 で H-3-1-a（横加速度予算によるレート制限欠如）は反証され、実体は
-// `t=-2.0`（s=86.7）と `t=0.0`（s=218.2）でのみ発生する局所的スピンだと判明した
-// （`docs/phase-3-grid-spawn.md`「# TASK-3-1」）。Architect 裁定（`TODO.md`
-// 「### TASK-3-1 Architect 裁定」）により、`s=0〜235` が同一の R≈130 m・101° スイーパー
-// であることが判明し、6 つの事前登録仮説（H-3-1b-A〜F）で機構を同定する
-// （`TODO.md`「## TASK-3-1b」）。**本節は表を出して停止する。
-// Sonnet は仮説の採否・設計判断を自分で決めない。**
-// =============================================================================================
 
 // =============================================================================================
 // TASK-3-1c 診断 — 実グリッド位置（S/F 手前ストレート）でのオフライン spawn 帯マップ
@@ -601,7 +545,7 @@ fn summarize_grid_spawn_transient(
 // 結果を見てから規則を変えてはならない。**
 // =============================================================================================
 
-/// [`collect_grid_spawn_transient`] の一般化版 — spawn 弧長・spawn 横位置の両方を
+/// 削除済みの `collect_grid_spawn_transient` の一般化版 — spawn 弧長・spawn 横位置の両方を
 /// 指定し、打ち切りを絶対 `s` ではなく**走行距離**（`signed_delta_s` の積算）で行う
 /// （TASK-3-1c: spawn 弧長がストレート終端付近だと `s` がトラック終端でラップするため、
 /// 絶対 `s` による打ち切り判定が無意味になる）。`crates/**/src` は変更しない。
@@ -627,16 +571,12 @@ fn collect_straight_spawn_transient(
         let e = &world.vehicles()[0];
         let s = e.coord.s;
         let t_actual = e.coord.t;
-        let speed = e.vehicle.state().forward_speed();
-        let t_target = world.driver(VehicleId(0)).unwrap().plan().t_target;
         let track = world.track();
         traveled += track.signed_delta_s(prev_s, s);
         prev_s = s;
         rows.push(GridSpawnDiagRow {
             s,
             t_actual,
-            t_target,
-            speed,
             sideslip: truth.sideslip,
         });
         if traveled >= until_dist {
@@ -645,26 +585,6 @@ fn collect_straight_spawn_transient(
     }
     rows
 }
-
-// =============================================================================================
-// TASK-3-1d 診断 — 横方向収束の実現可能性上限の同定（診断のみ・`crates/**/src` 凍結）
-//
-// TASK-3-1c の FAIL を受けた Architect 再裁定（`TODO.md`「### TASK-3-1c Architect 裁定」）
-// により、「Pure Pursuit の指令横加速度が実現可能な横グリップを超えることが K-1-A の
-// 単一 trigger である」という仮説（導出であり実測ではない）を反証可能な定量述語で
-// 判定する。**本節は述語を評価するだけで、採否・設計判断はしない。**
-// =============================================================================================
-
-// =============================================================================================
-// TASK-3-1f 診断 — K-1-A 破綻機構の直接観測（**最終診断**・診断のみ・`crates/**/src` 凍結）
-//
-// TASK-3-1d の判定は Architect 裁定（`TODO.md`「### TASK-3-1d Architect 裁定」）により
-// VOID とされた——「合流完了 = `|e|<0.25 m` に初到達」という窓の打ち切り条件が
-// 収束ではなく交差を検出しており、TASK-3-1c の失敗 91 件中 81 件（89%）がこの窓の
-// 外で起きていた。本節は仮説駆動の述語評価をやめ、破綻過程を打ち切りなしで直接
-// 記述する。**事前登録した述語は無い（記述的診断）。Sonnet は機構の命名・採否・
-// 設計判断をしない。**
-// =============================================================================================
 
 // =============================================================================================
 // T-CORE-AI-11 — 堅牢性スイープ（TASK-2-4 Phase 2 の実質的合否・Architect 監査 2026-09-09 R3）
@@ -1023,8 +943,10 @@ fn t_core_ai_12_endurance_20_laps() {
 //
 // `sim-driver` は `sim-core` に依存できない（循環禁止）ため、旧運動学プラント版
 // （`crates/sim-driver/tests/driver.rs` の T-AI-02〜08・T-DRV-04）の実物理後継はこちらに置く。
-// K-7 未解決のため 1 周も完走できないので、ラップタイムではなく
-// 「静止発進から `S_VALIDATED_FULL_M`（K-7 手前・s<3100）へ到達するまで」の区間で測る。
+// 作成時（TASK-2-7）は K-7 未解決で 1 周も完走できなかったため、ラップタイムではなく
+// 「静止発進から `S_VALIDATED_FULL_M`（K-7 手前・s<3100）へ到達するまで」の区間で測る
+// （今は全周を走れる: `t_core_ai_10_full`・`t_core_ai_12_endurance_20_laps`。区間の定義は
+// 当時のまま残している）。
 // `TODO.md`「## TASK-2-7」Required Changes (2) / Required Tests 6〜13。
 // =============================================================================================
 
@@ -1390,7 +1312,8 @@ fn t_drv_04r_rng_only_affects_causes() {
 // 再現した項の合計から出した steer_raw と、実出力（rate-limit + 一次遅れ後）の
 // last_input().steer を並べて出す（位相遅れの寄与が見える）。
 //
-// 実行: cargo test -p sim-core --release --test world_ai -- --ignored --nocapture t3_entry
+// その診断テスト（t3_entry）は削除済み。残っているのは、他のテストが使う真値の独立再現
+// （`ctrl_consts`・`Truth`・`reconstruct_truth`）だけ。
 // =============================================================================================
 
 /// controller.rs の定数（**変更したら両方直す**）。診断の独立再現用。
@@ -1444,176 +1367,6 @@ fn reconstruct_truth(w: &World) -> Truth {
 // `UTIL_SPEED_*` / `KAPPA_UTIL_*` は TASK-2-5 Round 1 で planner.rs から削除済みであり、
 // もはや何も測っていなかった（`TODO.md`「## TASK-2-7」Required Tests「診断テストの始末」）。
 
-// =============================================================================================
-// TASK-2-5 Round 4（最終ラウンド。K-11 の根治可否判定）
-//
-// K-11: s≈3305 付近で操舵 4 項の合計 `SUM` が `max_steer_angle`(0.50 rad) を超え、
-// s≈3311 以降は実出力がフルロックへ張り付く。グリップには余裕がある
-// （`grip_usage` 0.63〜0.65）ので原因はステアリング権限の飽和。
-//
-// このテストは Round 4 契約 (1)〜(4) を実行する:
-// (1) SUM が 0.50 を最初に超える直前 tick の内訳を記録
-// (2) その tick の |t_car - t_ref| でオンライン(A) / オフライン(B) を判定
-// (3)(4) フロントスリップ角 vs alpha_peak（`sim-vehicle` 無改変。`TyreParams::{by,cy}`
-//     は公開フィールドなので `Derived::alpha_peak` の式をここで再導出する）
-// =============================================================================================
-
-// =============================================================================================
-// TASK-2-11 Phase A — H-2-11（横方向インナーループの DC 権限）の判定
-// =============================================================================================
-
-// =============================================================================================
-// TASK-2-12 Phase A' — 基準線の**微分レベル**実行可能性（H-2-12 の判定）
-//
-// `crates/sim-driver/**` は凍結（読むだけ・1 行も変えない）。`crates/sim-line/**` も
-// Phase A' では読むだけ（`trajectory.rs` を含む）。ここは純関数の診断であり、
-// 閉ループ・Driver 一切不使用。
-// =============================================================================================
-
-// =============================================================================================
-// TASK-2-13 Phase A'' — 基準線の曲率リップルの起源判別（(C1)/(C2)/(C3) の 3 分岐）
-//
-// `crates/sim-driver/**` は凍結（読むだけ）。`crates/sim-line/**` も Phase A'' では読むだけ
-// （1 行も変えない）。純関数の静的診断であり、閉ループ・Driver は一切使用しない。
-// `Stations` は sim-line 内部限定（非公開）のため、公開ドキュメント済みの構築式
-// （`count = ceil(length/step_m).max(4)`・`step = length/count`）をここで再現する
-// （`crates/sim-line/src/lib.rs::Stations::new` の逐語コピー・sim-line は変更していない）。
-// =============================================================================================
-
-// =============================================================================================
-// TASK-2-14 Phase 0 — K-7 の縦方向権限とブレーキングポイントの計測（H-2-14）
-// =============================================================================================
-
-// =============================================================================================
-// TASK-2-18（(M2) 是正・タイヤ限界ブレーキフィードフォワード）§3.3
-// 閉ループでの下流影響の観測（TASK-2-17 監査 所見 I の消化）。合否判定はしない。
-// 既存の閉ループハーネス（`run_solo_until` / `clean_reference_driver` / `reconstruct_truth`）
-// を再利用する。新しい `World` 構築・spawn ロジックは書き起こさない。
-// =============================================================================================
-
-// ============================================================================================
-// TASK-2-19 §4: 交絡のない制動区間での (M2) 再観測（所見 M の消化）
-// ============================================================================================
-//
-// 契約: `TODO.md` `## TASK-2-19` §4。`t_core_ai_diag_task218_brake_cap_downstream`（直上）と
-// 同じ panic しない専用ループ構成を再利用する。プロダクションコードは読むだけ（凍結）。
-
-// =============================================================================================
-// TASK-2-24 — ミスパルスに対する横方向外乱抑圧余裕（K-7 残存スピン再分類 + 直線クラスタ双子比較）
-// 契約: `TODO.md`「## TASK-2-24」。プロダクションコード（crates/**/src/**）差分ゼロ。
-// `rng_mistake` は独立ストリームで `error_rate=0.0` では 1 draw も消費しない
-// （`driver.rs::maybe_make_mistake` の `p_tick > 0.0 && ...` 短絡）ことを利用し、
-// 同一 (level, consistency, seed) の error_rate∈{0.0,0.5} を「ミスの有無だけが違う双子」
-// として比較する。
-//
-// 実行: cargo test -p sim-core --release --test world_ai -- --ignored --nocapture task224
-// =============================================================================================
-
-// =============================================================================================
-// TASK-2-25 — 直線クラスタの機構判別（遅れ vs 定常オフセット）+ K-7 横限界利用率の定量
-// 契約: `TODO.md`「## TASK-2-25」。プロダクションコード（crates/**/src/**）差分ゼロ。
-// TASK-2-24 Architect 裁定の計測器規約を適用: (1) 比・誤差は必ず同一フレーム（真値 vs
-// 真値）で評価する（`Driver::perceived()` と混在させない）、(2) 窓 raw max を破綻の
-// 順序統計量として使わない、(3) スピンした場合はスピン検出 tick で記録を打ち切る。
-//
-// 実行: cargo test -p sim-core --release --test world_ai -- --ignored --nocapture task225
-// =============================================================================================
-
-// =============================================================================================
-// TASK-2-27 Phase A — K-7 脱出での曲率権限二重供給の診断（H-2-27）
-// 契約: `TODO.md`「### TASK-2-26 Phase 2 — Architect 裁定」節 Phase A。
-// プロダクションコード（crates/**/src/**）差分ゼロ。`delta_pp`（新式・production と
-// 同一）と `delta_pp_old`（旧式・独立再現）、`delta_ff` を診断側で独立に再構成する。
-// `diag_tick_line`（既存・TASK-2-11 系列が依存）とは別関数——既存の計測履歴を
-// 汚染しないため触らない。
-//
-// 実行: cargo test -p sim-core --release --test world_ai -- --ignored --nocapture task227
-// =============================================================================================
-
-// =============================================================================================
-// TASK-2-28 — Phase 2 受け入れゲートの台帳復元 + K-7 残存スピンの機構同定
-// 契約: `TODO.md`「## TASK-2-28」。プロダクションコード（crates/**/src/**）差分ゼロ。
-// H-2-28: K-7 残存スピンは `mistake_brake_bias` が `tyre_brake_pedal_cap` の下流で
-// 加算される合成順序に起因する（`controller.rs` §縦方向）。
-// =============================================================================================
-
-// =============================================================================================
-// TASK-2-29 — K-7 残存 3 スピンの発散起点の上流同定
-// 契約: `TODO.md`「## TASK-2-29」。プロダクションコード（crates/**/src/**）差分ゼロ。
-// H-2-29: 発散起点は K-7（s∈[3250,3400]）の外（上流）にある。
-// TASK-2-28 監査所見の計測器規約を適用: (1) 周回スコープ厳守（ラップ跨ぎでバッファをクリア）、
-// (2) 厳密な ==0.0/>0.0 を使わない、(3) 分母がゼロに近づく比を指標にしない、
-// (4) s を単調と仮定しない（|excursion|>20m 以降は位置指標として使わない旨を明記する）。
-// =============================================================================================
-
-// =============================================================================================
-// TASK-2-30 §2.3 — 実走行との突き合わせ（参照のみ・1 セル）
-// 契約: `TODO.md`「## TASK-2-30」§2.3。プロダクションコード（crates/**/src/**）差分ゼロ。
-// `run_task229_cell` は改変せず逐語再利用する。§2.1/§2.2（純関数評価）は
-// crates/sim-line/tests/line.rs::t_line_diag_task230_k7_curvature が別途担当する
-// （sim-line は sim-core に依存できないため、クレート境界により分割している）。
-// =============================================================================================
-
-// =============================================================================================
-// TASK-2-31 — K-7 制動区間における減速度 25% ギャップの出所同定
-// 契約: `TODO.md`「## TASK-2-31」。プロダクションコード（crates/**/src/**）差分ゼロ。
-// `crates/sim-driver/**` と `crates/sim-line/src/speed.rs` は凍結（読むのは可・変更は禁止）。
-// H-2-31: 制動区間 s∈[3240,3310] で a_long_actual が SpeedProfile 前提の a_plan_cap を
-// 系統的に下回る。(A) 制御側の未要求 / (B) 能力側の不足のどちらが支配的かを切り分ける。
-//
-// §2.0-(1) 点検（本テストが読む量の同一フレーム性）:
-//   - a_long_actual: 真値速度（reconstruct_truth 由来の Task229Row.speed）の差分 / SIM_DT。
-//     真値のみから導出。
-//   - a_plan_cap: PerformanceEnvelope::tyre_brake_decel/max_brake_decel は s の純関数で、
-//     入力は同じ tick の真値 speed/kappa_traj/bank/grip（すべて Task229Row 由来 or track の
-//     s の純関数）。知覚値は登場しない。
-//   - ratio = a_long_actual / a_plan_cap: 両者とも真値フレームなので同一フレーム則を満たす。
-// §2.0-(7) 点検: 集計はすべて全行走査の fold で行う（先頭/末尾のみを見て傾向を語らない）。
-// =============================================================================================
-
-// =============================================================================================
-// TASK-2-32 Phase A — Planner/Controller 制動天井の分解計測
-// 契約: `TODO.md`「## TASK-2-32」§2。プロダクションコード（crates/**/src/**）差分ゼロ。
-// `crates/sim-driver/**` は凍結（読むのは可・変更は禁止）。private 定数は
-// controller.rs の該当行を指すコメント付きでテスト内に literal として複製する。
-//
-// H-2-32: 25% ギャップは `planner.rs::plan_brake_decel` が Controller の実ペダル権限
-// （A_BRAKE_UTIL キャップ + トレイル derate）を織り込んでいない自己整合性欠陥に起因する。
-//
-// §2.0-(1) 点検: c_p/c_t/c_r/a_pred は s の純関数（真値 speed・真値 kappa_traj・
-// 定数のみ）から導出。a_long_actual は真値速度の tick 間差分。brake_actual/v_target は
-// 真値フレームの Driver 出力（last_input/plan）。知覚値は登場しない。
-// §2.0-(7) 点検: 集計は全行走査の fold のみで行う。
-// =============================================================================================
-
-/// `controller.rs` の private 定数の逐語複製（読み取りのみ許可・凍結）。
-mod task232_ctrl_consts {
-}
-
-// =============================================================================================
-// TASK-2-33 — K-7 残存スピンの統計的決着 + Phase 2 受け入れゲート判定式の確定
-// 契約: `TODO.md` `## TASK-2-33`。Phase A はプロダクションコード（`crates/**/src/**`）
-// 差分ゼロの計測タスク。`sweep_run` / `run_task232_cell` は改変せず、独立実装を
-// 純加算する（`run_task232_cell` が `run_task229_cell` に対して取った方式と同型）。
-// `crates/sim-driver/**` は凍結（読むだけ）。
-// =============================================================================================
-
-// -----------------------------------------------------------------------------------------
-// §2.1 — スピン率の推定（主指標）
-// -----------------------------------------------------------------------------------------
-
-// -----------------------------------------------------------------------------------------
-// §2.2 — 残存セルの現行コードでの記録（3 仮説の同時清算・記録目的・走行 1 本）
-// -----------------------------------------------------------------------------------------
-
-// -----------------------------------------------------------------------------------------
-// §2.3 — TASK-2-32 §2 副題の履行（HORIZON_STEP_M 5.0 vs 1.0 のエイリアシング確認）
-// -----------------------------------------------------------------------------------------
-
-/// `planner.rs:58/60/64` の逐語複製（読み取りのみ許可・凍結）。
-mod task233_planner_consts {
-}
-
 /// TASK-4-4 P4/P5 の評価ケース（符号ごとの窓）。
 ///
 /// **窓選定の経緯**:
@@ -1626,7 +1379,8 @@ mod task233_planner_consts {
 ///    窓内で `κ_traj` が +0.0147→-0.0122 と符号反転する S 字で「定常部」でもなかった。
 /// 3. **Architect 第 2 回裁定（2026-09-24）**: 基準線は直線部で `t_ref=±6.02`（limit まで
 ///    2.48 m）に張り付くため、`t_ref±3.0` を**両符号共通の**窓・十分な助走で満たす区間は
-///    このコースに存在しない（`t_core_ai_diag_task4_4_p4_window_scan` で全周確認）。
+///    このコースに存在しない（当時の診断 `t_core_ai_diag_task4_4_p4_window_scan` で全周確認。
+///    その診断は削除済みで、このファイルには無い）。
 ///    よって窓は**符号ごと**に、走行前に幾何だけから次の基準で選ぶ（結果を見て変えない）:
 ///    - 指令開始 `activation_s` は窓開始の `2·l_trans` 手前（遷移 `l_trans` + 整定 `l_trans`）。
 ///      実走の `l_trans` で「遷移終端 + `l_trans` ≤ 窓開始」を前提条件として assert する。
@@ -1921,7 +1675,6 @@ fn t_core_task4_4_p2_offset_path_band_map_zero_spin_zero_deviation() {
     let line_world = world_with_line();
     let trajectory = line_world.racing_line().unwrap().trajectory();
     let corridor = line_world.racing_line().unwrap().corridor();
-    let envelope = sim_line::PerformanceEnvelope::from_params(&params());
     let track = line_world.track();
 
     let seed = 1;
@@ -1945,8 +1698,7 @@ fn t_core_task4_4_p2_offset_path_band_map_zero_spin_zero_deviation() {
     for &e0 in &cells {
         let spawn_t = t_ref + e0;
         let rows = collect_straight_spawn_transient(seed, GRID_S, spawn_t, until_dist);
-        let summary =
-            summarize_grid_spawn_transient("p2", &rows, trajectory, corridor, &envelope, track);
+        let summary = summarize_grid_spawn_transient(&rows, corridor);
         let spun = summary.max_abs_sideslip > SPIN_BETA_RAD;
         println!(
             "{e0:+7.2} {spawn_t:+8.3} {:>6} {:>9.4} {:>10.4}",

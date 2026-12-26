@@ -6,9 +6,9 @@
 //! 車両姿勢を `yaw`（方位）/ `pitch`（ダイブ・スクワット）/ `roll`（ロール）として
 //! 直感的に扱えるため、この順序を採用する。
 
-use crate::DetMath;
 use crate::util::EPSILON;
 use crate::vec::Vec3;
+use crate::DetMath;
 use std::ops::Mul;
 
 /// 単位四元数。`w` がスカラー部。

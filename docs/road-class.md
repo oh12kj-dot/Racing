@@ -1,6 +1,6 @@
 # Dry production-car sprint
 
-The production-car race uses 24 slots, thirteen distinct road-car profiles,
+The production-car race uses 24 slots, fourteen distinct road-car profiles,
 five laps, and no pit calls, stops or visits to the pit lane. Profile IDs follow
 the solver-owned starting grid below. `sim_road_family_for_slot` maps a zero-based
 slot to a zero-based family ID, with `UINT32_MAX` for an invalid slot. Future
@@ -22,13 +22,17 @@ family ID to the renderer; no UI selection is implied by the first release.
 | 10 | Chevrolet Camaro ZL1 1LE Coupe 6MT (MY2024) | 2.811m | 1.625/1.618m* | 305/30ZR19, 325/30ZR19 |
 | 11 | Aston Martin DB11 AMR V12 Coupe | 2.805m | 1.665/1.645m | 255/40ZR20, 295/35ZR20 |
 | 12 | Maserati MC20 Coupe | 2.700m | 1.681/1.649m | 245/35ZR20, 305/30ZR20 |
+| 13 | Ferrari 296 GTB (MY2022-, standard, no Assetto Fiorano) | 2.600m | 1.665/1.632m | 245/35ZR20, 305/35ZR20 |
+| 14 | McLaren 765LT Coupe (MY2020) | 2.670m | 1.656/1.612m | 245/35R19, 305/30R20 |
+| 15 | Lamborghini Revuelto (MY2024, standard 20/21-inch wheels) | 2.779m | 1.720/1.701m | 265/35ZR20, 345/30ZR21 |
+| 16 | Dodge Charger R/T 1970 (black 2001 film-car look) | 2.972m | 1.516/1.504m | 245/60R15, 295/50R15 |
 
 *Camaro hub track is an estimate, not a measurement of ZL1 1LE offsets.
 
 ### Slowest first, ROAD SPORT only
 
 Run `cargo run --release -p sim-session --example road_clean_pace` to measure
-all thirteen cars individually, not a fictional horsepower ranking. The same
+all seventeen cars individually, not a fictional horsepower ranking. The same
 balanced driver with stochastic errors disabled, seed 3, dry Aoyama Ring with
 venue walls, summer tyres starting at 32 °C and 20 kg of fuel is used for each.
 Discard the opening lap, then average the following three flying laps. The
@@ -44,16 +48,21 @@ example fails if the measured order and the solver roster drift apart.
 | 11–12 | M2 | 118.233 |
 | 13–14 | 718 | 117.222 |
 | 15 | DB11 AMR | 116.967 |
-| 16–17 | GT-R Premium | 113.867 |
-| 18–19 | MC20 | 113.011 |
-| 20–21 | R8 performance quattro | 112.794 |
-| 22–23 | Camaro ZL1 1LE | 109.322 |
+| 16 | GT-R Premium | 113.867 |
+| 17 | MC20 | 113.011 |
+| 18 | R8 performance quattro | 112.794 |
+| 19 | Charger R/T 1970 | 112.717 |
+| 20 | 296 GTB | 111.956 |
+| 21 | 765LT | 110.394 |
+| 22 | Camaro ZL1 1LE | 109.322 |
+| 23 | Revuelto | 107.039 |
 | 24 | Corvette ZR1 ZTK | 104.667 |
 
 These are simulated clear-air reference times, not real-world measurements
 or prescribed race pace. The assignment is fixed before the start and does
 not change power, grip, driver ability or results to enforce a finishing
-order. Each road race shuffles the same seeded driver field independently
+order. With N families the 24-N slowest take two places and the others one.
+Each road race shuffles the same seeded driver field independently
 with a dedicated seat draw: the best qualifiers no longer automatically
 start in the slower front cars. GT3 and AX-26 keep their qualifying order
 and do not consume this map.
@@ -108,6 +117,16 @@ has treaded performance-tire behavior and its own speed profiles; it does not
 reuse GT3 slicks, race-suspension settings or BoP. The early road-only AI calibration uses a reserve on the planned tyre envelope, not on the physical tyre forces. No claim is made about OEM
 telemetry, precise lap times or proprietary vehicle models.
 
+Electronic speed limiters follow the reference cars: GR Supra, Nissan Z and
+Mustang GT are limited to 155 mph (249 km/h), the M2 to the standard 250 km/h
+(the 285 km/h M Driver's Package is not fitted), and the GR86 MT to 140 mph
+(225 km/h). These are recorded as `engine.speed_limiter_mps` in the spec files;
+the powertrain cuts drive torque at the limit and the planning envelope
+`v_max` is clamped to the same value, so neither scripted nor driver inputs can
+exceed it. The remaining cars have no electronic limiter and stay drag/gear
+limited. On Aoyama every car's measured peak (solo and in the 24-car field)
+stays below its limiter, so race behaviour there is unchanged.
+
 Native ABI: `SIM_PRESET_APP`, `SimRaceSetup.mixed = SIM_APP_FIELD_ROAD` (4),
 `total_laps = 5`, dry weather (0). Existing creators and the 32-byte setup
 are unchanged. The Rust field uses its bundled nine profiles as the source of
@@ -137,6 +156,25 @@ for two complete fixed-seed races or set `ROAD_SEED` for a single reproduction.
   gives 630 PS at 7500 rpm, 730 Nm at 3000–5500 rpm, Cd 0.38, standard steel 380/350 mm discs, and the actual
   8-speed DCT ratio set with 5.174 final drive. An estimated 1540 kg running reference is used before modeled race fuel;
   do not confuse it with the published sub-1500 kg vehicle reference. The factory 0–100 km/h benchmark is below 2.9 s.
+- **296 GTB, F163 V6 hybrid:** Ferrari publishes 830 cv combined, 740 Nm at 6250 rpm for the V6, a 122 kW / 315 Nm electric motor,
+  40.5:59.5 weight distribution, 0–100 km/h in 2.9 s and 0–200 km/h in 7.3 s. Track widths and dry weight are from a
+  [Ferrari dealer page](https://www.ferrarisouthbay.com/new-vehicles/296-gtb); the gear set and 5.56 final drive are from an
+  [unverified third-party table](https://www.motormatchup.com/catalog/Ferrari/296/2025/GTB). The combined torque curve
+  (V6 estimate plus the motor's limit), 1530 kg pre-fuel mass, CG, brake torque, suspension, tyre grip and lift split are estimates.
+  The curve keeps the electric share all race: battery depletion and recharging are not modelled.
+- **765LT, M840T V8:** McLaren's release (figures as recorded in the work prompt, `docs/car-references/add4/ADD4-PROMPT-ROAD.md`; the release itself
+  could not be opened again) gives 765 PS at 7500 rpm, 800 Nm at 5500 rpm, 1339 kg DIN, 390/380 mm discs, 0–100 km/h in 2.8 s, 0–200 km/h in 7.2 s.
+  The seven gear ratios, final drive, torque shape, 42% front share, CG, brake torque, suspension, tyre grip and lift split are estimates.
+- **Revuelto, L545 V12 hybrid:** 825 cv at 9250 rpm and 725 Nm at 6750 rpm for the V12, 1015 cv combined, 1772 kg dry, 44% front, 410/390 mm discs and
+  0–100 km/h in 2.5 s are third-party figures, not checked against a Lamborghini sheet. The combined torque curve, gear ratios, CG, brakes, suspension
+  and aero are estimates. The electrically driven front axle is approximated by the existing rear-biased coupled AWD (25% to 45% front);
+  rear-wheel steering, torque vectoring and battery depletion are not modelled.
+- **Charger R/T 1970:** the 671 kW (900 hp) output is an **estimate / film-line value**, not a factory figure: the factory 426 Hemi was rated
+  425 hp SAE gross. The curve (about 1150 Nm at 4500 rpm) is shaped to reach 671 kW at 6500 rpm. 1760 kg, the 3.54 final drive and four-speed manual
+  follow the factory car; no weight was added for the supercharger. Everything else is a **custom build, as in the film (user decision, 2026-12-25)**
+  and an estimate: tyre widths read from a film frame (front about 23–24 cm, rear about 27–31 cm), tyre grip mu0 1.3 (the value of the Camaro
+  ZL1 1LE, chosen by the user), four discs, stiffer springs, dampers and bars, a tighter differential and quicker shifts. The model has one
+  grip value per car and does not derive grip from tyre width. Quarter-mile times in the film (nine seconds) are not reached.
 
 Common ROAD summer-tyre thermal and wear curves are retained; the respective road-legal compound grip parameters,
 sizes, loads and powertrains differ. Full car-specific K&C measurements, drag, downforce distribution, effective rolling
@@ -153,6 +191,10 @@ or reaction delay (seconds). These are **vehicle simulation checks**, not target
 | Camaro ZL1 1LE | 4.346 | 4.475 | 11.017 |
 | DB11 AMR | 5.104 | 5.254 | 12.471 |
 | MC20 | 4.362 | 4.487 | 10.304 |
+| 296 GTB | 4.379 | 4.508 | 9.238 |
+| 765LT | 4.438 | 4.567 | 9.079 |
+| Revuelto | 3.062 | 3.296 | 7.404 |
+| Charger R/T 1970 | 4.971 | 5.117 | 10.892 |
 
 The Corvette dominates flying laps and speed buildup above 100 km/h; it does not lead this generic
 standing-start fixture. The [GM Corvette performance test](https://news.chevrolet.com/newsroom.detail.html/Pages/news/us/en/2024/dec/1218-zr1.html)

@@ -6,6 +6,7 @@
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Math/RotationMatrix.h"
+#include "Algo/BinarySearch.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
@@ -20,7 +21,7 @@ namespace
         return FMath::IsFinite(Brake) && Brake>=0.05;
     }
 
-    UProceduralMeshComponent* MakeFxCard(UStaticMeshComponent* Parent,UMaterialInterface* Source,
+    UProceduralMeshComponent* MakeFxCard(USceneComponent* Parent,UMaterialInterface* Source,
                                           UMaterialInstanceDynamic*& OutMaterial)
     {
         AActor* Actor=Parent->GetOwner();
@@ -133,6 +134,50 @@ void FGT3Effects::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
     }
 }
 
+void FGT3Effects::BindPipes(TConstArrayView<FPipe> Pipes)
+{
+    UMaterialInterface* Heat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/CarEffects/M_GT3ExhaustHaze.M_GT3ExhaustHaze"));
+    UMaterialInterface* Flame=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Afterfire/M_GT3Afterfire.M_GT3Afterfire"));
+    for(const FPipe& Pipe:Pipes)
+    {
+        if(!Pipe.On || Pipe.Car<0 || Pipe.Car>=SimMaxCars) { continue; }
+        if(Bindings.Num()<=Pipe.Car) { Bindings.SetNum(Pipe.Car+1); Pops.SetNum(Pipe.Car+1); }
+        FCar& Car=Bindings[Pipe.Car];
+        UMaterialInstanceDynamic *HazeLook=nullptr,*FlameLook=nullptr;
+        auto* Card=Heat ? MakeFxCard(Pipe.On,Heat,HazeLook) : nullptr;
+        auto* Torch=Flame && Pipe.Pops>=0 ? MakeFxCard(Pipe.On,Flame,FlameLook) : nullptr;
+        CarsWithHaze+=Card && Car.Outlets.IsEmpty();
+        FlameCars+=Torch && Pops[Pipe.Car].Slot<0;
+        if(Torch) { Pops[Pipe.Car].Slot=Pipe.Pops; ++FlameCards; }
+        Car.Outlets.Add({Pipe.Port,FVector(-1.,0.,0.),Card,HazeLook,Torch,FlameLook});
+        ++NumOutlets;
+    }
+    UE_LOG(LogTemp,Display,TEXT("SIMAPP course_vfx class_exhaust=%d haze_cars=%d outlets=%d flame_cars=%d"),CarsWithHaze>0?1:0,CarsWithHaze,NumOutlets,FlameCars);
+}
+
+// The lifts that crackle, by the same rule as the GT3 cars. Read once, in order, so a seek finds the same ones.
+void FGT3Effects::ReadPops(const FSimRecording& Recording)
+{
+    if(Pops.IsEmpty()) { return; }
+    for(const int64 End=Recording.NumPublished();PopsRead<End;++PopsRead)
+    {
+        const FSimFrame& K=Recording.Get(PopsRead);
+        for(int32 C=0;C<Pops.Num() && C<int32(K.CarCount);++C)
+        {
+            FPops& P=Pops[C];
+            if(P.Slot<0) { continue; }
+            uint8 Age=0; float Power=0.f;
+            P.State.Step(uint32(P.Slot),K.SimTick,K.SimTick>=K.GreenTick && K.Status[C].run_state==SIM_RUN_RUNNING,
+                K.Status[C].speed_mps,K.EngineRpm[C],K.Pedals[C].throttle,Age,Power);
+            if(Age==1)
+            {
+                P.Start.Add(PopsRead); P.Power.Add(Power);
+                UE_LOG(LogTemp,Verbose,TEXT("SIMAPP course_pop car=%d t=%.2f"),C+1,double(PopsRead)/SimFrameHz);
+            }
+        }
+    }
+}
+
 void FGT3Effects::ApplyLamps(const FSimRecording& Recording,int64 Frame)
 {
     if (Frame==LastFrame) { return; }
@@ -159,12 +204,22 @@ void FGT3Effects::ApplyLamps(const FSimRecording& Recording,int64 Frame)
 void FGT3Effects::UpdateHeat(const FSimRecording& Recording,int64 Frame,double Seconds,const TArray<FTransform>& Cars,const FVector& Eye)
 {
     SurfaceWear.UpdateEye(Eye);
+    ReadPops(Recording);
     const FSimFrame& K=Recording.Get(Frame);
     int32 Visible=0, VisibleFlames=0;
     for(int32 C=0; C<Bindings.Num() && C<Cars.Num() && C<int32(K.CarCount); ++C)
     {
         const FCar& Car=Bindings[C];
         if(Car.Outlets.IsEmpty()) { continue; }
+        uint8 PopAge=K.AfterfireAge[C];
+        float PopPower=K.AfterfirePower[C];
+        if(Pops.IsValidIndex(C))
+        {
+            PopAge=0; PopPower=0.f;
+            const int32 At=Algo::UpperBound(Pops[C].Start,Frame)-1;
+            if(At>=0 && Frame-Pops[C].Start[At]<RaceAfterfire::BurstTicks)
+            { PopAge=uint8(Frame-Pops[C].Start[At]+1); PopPower=Pops[C].Power[At]; }
+        }
         const auto& Body=Cars[C];
         const FVector Up=Body.GetRotation().GetUpVector();
         const FVector ToEye=(Eye-Body.GetLocation()).GetSafeNormal();
@@ -182,10 +237,10 @@ void FGT3Effects::UpdateHeat(const FSimRecording& Recording,int64 Frame,double S
             if (auto* Torch=Outlet.FlameCard.Get())
             {
                 auto* FlameMaterial=Outlet.FlameMaterial.Get();
-                const uint8 Age=K.AfterfireAge[C];
+                const uint8 Age=PopAge;
                 const FVector Port=Body.TransformPosition(Outlet.Local);
                 const FVector Facing=(Eye-Port).GetSafeNormal();
-                const float Power=K.AfterfirePower[C] * FMath::Clamp(float((12000.0-Range)/4000.0),0.f,1.f);
+                const float Power=PopPower * FMath::Clamp(float((12000.0-Range)/4000.0),0.f,1.f);
                 const bool bFlame=FlameMaterial && Age && Power>0.04f && View>-0.31 &&
                     !Facing.IsNearlyZero() && K.Status[C].run_state==SIM_RUN_RUNNING;
                 if(Torch->IsVisible()!=bFlame) { Torch->SetVisibility(bFlame); }

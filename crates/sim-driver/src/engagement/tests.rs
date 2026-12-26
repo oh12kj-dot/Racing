@@ -272,7 +272,10 @@ fn pressure_holds_while_the_normal_law_would_bind() {
     // The Pressure law does not bind, the normal law would: Pressure is kept.
     st.normal_bound = Some(true);
     for _ in 0..(CLOSING_WINDOW_TICKS as u64 + PRESSURE_CALM_TICKS + 60) {
-        assert!(st.follow(1, false).is_some(), "Pressure ended while held up at the normal gap");
+        assert!(
+            st.follow(1, false).is_some(),
+            "Pressure ended while held up at the normal gap"
+        );
     }
     assert_eq!(st.phase(), Some(EngagementPhase::Pressure));
     // Neither binds: the calm time ends Pressure as before.
@@ -284,7 +287,10 @@ fn pressure_holds_while_the_normal_law_would_bind() {
             break;
         }
     }
-    assert!(left, "Pressure is left once not held up at the normal gap either");
+    assert!(
+        left,
+        "Pressure is left once not held up at the normal gap either"
+    );
     assert_eq!(st.phase(), Some(EngagementPhase::Assess));
     // In Assess the normal-law evidence is not read: it does not enter Pressure alone.
     st.normal_bound = Some(true);

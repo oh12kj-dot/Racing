@@ -252,7 +252,9 @@ fn continuation_clear(
     in_pit: &impl Fn(&NeighbourTruth) -> bool,
 ) -> bool {
     use crate::lateral::PathOwner;
-    let Some((PathOwner::Engagement, path)) = env.lateral else { return false };
+    let Some((PathOwner::Engagement, path)) = env.lateral else {
+        return false;
+    };
     if !i.view.is_complete() || (path.target() - offset).abs() > BODY_RESERVE_M {
         return false;
     }
@@ -263,7 +265,9 @@ fn continuation_clear(
     let runway = look_ahead(p.speed).max(p.speed * response);
     if i.view.cars().iter().any(|car| {
         let ds = track.signed_delta_s(s0, car.s);
-        if in_pit(car) { return false; }
+        if in_pit(car) {
+            return false;
+        }
         let gap = runway + env.ego_half_length + car.half_length;
         if ds >= 0.0 {
             let closing = (p.speed - car.s_dot).max(0.0);
@@ -398,11 +402,18 @@ impl EngagementMachine {
         // Repeat the held-path proof for every eligible return-side car.
         // A rejected return does not require giving away free space on the
         // held path. Prove the actual continuation without granting a new target.
-        if self.clear_road_release && self.ownership && fresh
+        if self.clear_road_release
+            && self.ownership
+            && fresh
             && i.mode == DriverMode::FreeAir
-            && (!i.early_field || env.lateral.is_some_and(|(_, path)| path.is_complete(i.track, i.perceived.s)))
-            && self.return_decision == "traffic" && !drifting_out
-            && peer_ds < 0.0 && peer.s_dot - ABORT_DROP_MPS < v
+            && (!i.early_field
+                || env
+                    .lateral
+                    .is_some_and(|(_, path)| path.is_complete(i.track, i.perceived.s)))
+            && self.return_decision == "traffic"
+            && !drifting_out
+            && peer_ds < 0.0
+            && peer.s_dot - ABORT_DROP_MPS < v
             && v < current * PACE_MIN
             && continuation_clear(i, env, side, age, offset, width, &in_pit)
         {
@@ -413,7 +424,9 @@ impl EngagementMachine {
                 feedback: false,
                 continuation: true,
                 correction: None,
-                started: prior.filter(|p| p.continuation).map_or(i.tick, |p| p.started),
+                started: prior
+                    .filter(|p| p.continuation)
+                    .map_or(i.tick, |p| p.started),
             };
             self.rear_proof = Some(proof);
             if proof.ready() {
@@ -442,7 +455,9 @@ impl EngagementMachine {
         // its own falling speed. Demand bumper-to-bumper separation through
         // the delayed response, and ordinary clear road *ahead of the nose*.
         // This qualifies only pace on our held path, never side clearance.
-        let same_peer = self.alignment.is_some_and(|a| a.since == since && a.peer == peer.id);
+        let same_peer = self
+            .alignment
+            .is_some_and(|a| a.since == since && a.peer == peer.id);
         let reserve = BODY_RESERVE_M + 0.5 * LON_ACCEL_ALLOWANCE * response * response;
         let entry = (self.clear_road_release
             || (self.formula_release && bumper >= crate::interaction::SIDE_KEEP_OUT_LONG_MARGIN_M))
@@ -468,8 +483,7 @@ impl EngagementMachine {
                 }
                 let (l, _) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
                 ds <= length + l + ahead_limit
-            })
-        {
+            }) {
             held_correction(i, env, offset, same_peer, response)
         } else {
             None
@@ -479,7 +493,9 @@ impl EngagementMachine {
         // less restrictive alignment. Demand the same proof until settled.
         let pending_trim = self.formula_release
             && self.return_decision == "path_in_motion"
-            && self.alignment.is_some_and(|a| a.since == since && a.trimmed);
+            && self
+                .alignment
+                .is_some_and(|a| a.since == since && a.trimmed);
         let alignment = correction.is_some()
             || (self.formula_release
                 && !pending_trim
@@ -502,8 +518,7 @@ impl EngagementMachine {
             let decel = env.a_brake.max(LOOK_REF_DECEL_MPS2) + LON_ACCEL_ALLOWANCE;
             let compression = (closing * response + 0.5 * decel * response * response).max(0.0);
             ds - compression > length + l + v * response
-                && (ds > ahead_limit
-                    || (closing <= -NEAR_CLOSING_MPS && c.yaw_rel.abs() <= 0.25))
+                && (ds > ahead_limit || (closing <= -NEAR_CLOSING_MPS && c.yaw_rel.abs() <= 0.25))
         };
         let broken_feedback = (self.return_decision == "traffic" || alignment)
             && ((floor && congesting) || continuing_feedback || same_alignment)
@@ -512,7 +527,8 @@ impl EngagementMachine {
                 ds < 0.0 || in_pit(c) || forward_room(ds, c)
             })
             && peers.clone().all(|(ds, c)| {
-                (continuing_feedback || c.s_dot <= v + 0.25) && separated_follower(i, env, side, age, ds, c)
+                (continuing_feedback || c.s_dot <= v + 0.25)
+                    && separated_follower(i, env, side, age, ds, c)
             });
         let qualified_alignment = (alignment || same_alignment) && broken_feedback;
         let mut reacquiring = false;
@@ -533,9 +549,9 @@ impl EngagementMachine {
                     .cars()
                     .iter()
                     .any(|c| (0.0..=ahead_limit).contains(&ahead(c)) && !in_pit(c))
-                    && peers
-                        .into_iter()
-                        .all(|(ds, c)| c.id != opponent && separated_follower(i, env, side, age, ds, c))))
+                    && peers.into_iter().all(|(ds, c)| {
+                        c.id != opponent && separated_follower(i, env, side, age, ds, c)
+                    })))
         {
             let proof = RearProof {
                 since,

@@ -81,7 +81,7 @@ def wing_plinth(tree, vector, name, x, z, rear):
 EXIT = {
     "crest": (.180,.059,.089,.045,.62),
     "flare": (.172,.034,.067,.048,.46),
-    "ridge": (.176,.101,.092,.038,.56),
+    "ridge": (.276,.000,.045,-.060,.40),
     "mesa":  (.182,.083,.130,.072,.67),
     "ion":   (.148,.108,.125,.049,.53),
 }
@@ -97,6 +97,11 @@ def exit_shape(name, body_point, tail, half):
         rx, ry, rz = body_point(tail,.858*t,.072+upsweep*.074)
         y = height + rise*(.25*a*a+.75*upsweep)
         x = rx - proud*(1.-upsweep) - span*upsweep
+        if name == "ridge":
+            # Flat tray edge, level across the car, running in under the
+            # open bumper instead of being folded up to a closed apron.
+            x = tail + .040 + .060*a**3
+            return (x,y,t*half), (x+.20,y-.012,.985*t*half)
         return (x,y,t*half), (rx,ry,rz)
     return shape
 

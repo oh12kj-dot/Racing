@@ -281,8 +281,8 @@ namespace EuroRoad
             for(double Y0:{-33.,33.})
             {
                 HeroRoad::Cushion(M,Y0,-111.,42.,19.7,18.,true);
-                M.Oval({-130.,Y0,62.5},{10.7,21.2,26.4},Hide,24);
-                M.Oval({-138.,Y0,87.4},{5.5,11.9,7.5},Soft,20);
+                M.Pad({-131.,Y0,60.},{7.4,20.6,21.},Hide);
+                M.Pad({-136.,Y0,86.},{4.6,11.2,6.4},Soft);
             }
             M.Loft({{-145.,57.,22.,30.},{-119.,56.,22.,25.},{-87.,58.,22.,24.}},Fabric,.91,26);
             M.Loft({{-87.,10.,25.,59.},{-48.,12.4,23.,61.},{-22.,12.9,23.,60.9},
@@ -340,7 +340,7 @@ inline FMesh EuroReadout(int32 Gear,int32 RPMBand,bool Mc)
 {
     if(!Mc) return EuroRoad::DbAmrReadout(Gear,RPMBand);
     FMesh M;
-    const int32 Bits[]={63,6,91,79,102,109,125,7,127,111};
+    const int32 Bits[]={84,6,91,79,102,109,125,7,127,111};
     const int32 On=Bits[FMath::Clamp(Gear,0,9)];
     const auto At=[&](double Y0,double Z0){return EuroRoad::Gauge(Mc)+FVector(-.41,Y0,Z0);};
     const auto Glyph=[&](int Mask,double A,double B,double C,double D){

@@ -102,6 +102,7 @@ class Mesh:
     def __init__(self):
         self.verts = []
         self.faces = []  # (vertex indices, slot, smooth)
+        self.lip_rise = None  # highest a free edge's return may climb above it [m]
 
     def add_vertex(self, p):
         self.verts.append(p)
@@ -122,7 +123,8 @@ def _lines(breaks, length, cell):
 
 
 def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accent=None,
-                closed=False, arch=(), seam_depth=SEAM_DEPTH, lip_depth=0.026, material=SLOT_BODY, cap_pockets=(), cap_steps=24):
+                closed=False, arch=(), seam_depth=SEAM_DEPTH, lip_depth=0.026, material=SLOT_BODY, cap_pockets=(), cap_steps=24,
+                xref=None, rows=None, split=False, spans=None, cap_winding=0):
     """Add one panel island to ``mesh``.
 
     x0, x1: callables (or floats) giving the panel's rear and front x as a function of s.
@@ -131,6 +133,14 @@ def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accen
     holes: iterable of dicts {a: (lo, hi), b: (lo, hi), depth: metres} in normalised panel coordinates.
     accent: optional callable(x, u, v, normal_up) -> bool choosing the accent slot for a face.
     closed: the s range is the full loop; the first/last columns are welded.
+    xref: station that spaces the rows. Panels that meet along a shut line need the same one,
+        or their edges are cut at different heights and the seam opens into slivers.
+    rows: explicit loop parameters for the rows, for the same reason; replaces the even spacing.
+    split: cut each quad along the diagonal that lies nearer the skin, where a crease runs
+        across the rows at a shallow angle; left whole, the crease turns into saw teeth.
+    spans: cell counts before the first and after the last arch station, to match a neighbour.
+    cap_winding: +1 / -1 winds every end-cap face alike; 0 turns each face outwards on its own,
+        which tears a tail whose corner folds under a lamp shelf.
     material: slot for the panel's outer faces (SLOT_DUCT makes an all-dark island such as the underbody).
     """
     fx0 = x0 if callable(x0) else (lambda s, c=x0: c)
@@ -139,7 +149,7 @@ def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accen
     half_gap = GAP / 2.0
     s_mid = (s0 + s1) / 2.0
     # Metres per unit s at the panel's mid height, used to convert the shut-line pull-back.
-    xm = (fx0(s_mid) + fx1(s_mid)) / 2.0
+    xm = (fx0(s_mid) + fx1(s_mid)) / 2.0 if xref is None else xref
     ds_metre = math.sqrt(_dot(_sub(skin.point(xm, s_mid + 1e-4), skin.point(xm, s_mid)),
                               _sub(skin.point(xm, s_mid + 1e-4), skin.point(xm, s_mid)))) / 1e-4 or 1.0
     s_lo = s0 + (half_gap / ds_metre if edges.get("s0") == "seam" else 0.0)
@@ -205,8 +215,14 @@ def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accen
         assert stops and not holes and not closed
         left = max(1, math.ceil((stops[0]-lo_m)/cell))
         right = max(1, math.ceil((hi_m-stops[-1])/cell))
+        if spans:
+            left, right = spans
         a_lines = range(left+len(stops)+right)
     b_lines = _lines([h["b"][0] for h in holes] + [h["b"][1] for h in holes], length_s, cell)
+    if rows:
+        inner = sorted(q for q in rows if s_lo + 1e-6 < q < s_hi - 1e-6)
+        b_lines = [0.0] + [s_to_frac(q) for q in inner] + [1.0]
+    mesh.last_rows = [s_of_frac(b) for b in b_lines]
     na, nb = len(a_lines) - 1, len(b_lines) - 1
     ncol = nb if closed else nb + 1
 
@@ -260,6 +276,20 @@ def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accen
                 u_c, v_c = skin.uv(s_c)
                 if accent(x_c, u_c, v_c, _norm(face_n)[1] > 0.45):
                     slot = SLOT_ACCENT
+            if split:
+                (xa, sa), (xb, sb) = params[(i, j % nb if closed else j)], params[(i + 1, (j + 1) % nb if closed else j + 1)]
+                if sb < sa:
+                    sb += 1.
+                true = skin.point((xa + xb) / 2, (sa + sb) / 2)
+                miss = []
+                for k in (0, 1):
+                    p, q = mesh.verts[quad[k]], mesh.verts[quad[k + 2]]
+                    d = [(a + b) / 2 - c for a, b, c in zip(p, q, true)]
+                    miss.append(_dot(d, d))
+                k = int(miss[1] < miss[0])
+                mesh.add_face((quad[k], quad[k + 1], quad[k + 2]), slot, True)
+                mesh.add_face((quad[k], quad[k + 2], quad[(k + 3) % 4]), slot, True)
+                continue
             mesh.add_face(quad, slot, True)
 
     # Flanges along seam / free edges ------------------------------------------------------------------
@@ -273,7 +303,10 @@ def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accen
             x, s = params[key]
             n = norms[key]
             p = mesh.verts[grid[key]]
-            ring_b.append(mesh.add_vertex(_sub(p, _mul(n, depth))))
+            q = _sub(p, _mul(n, depth))
+            if kind == "free" and mesh.lip_rise is not None:
+                q = (q[0], min(q[1], p[1] + mesh.lip_rise), q[2])
+            ring_b.append(mesh.add_vertex(q))
             if kind == "seam":
                 sx, ss = outward_shift(x, s)
                 ring_c.append(mesh.add_vertex(_sub(skin.point(sx, ss), _mul(n, depth))))
@@ -328,7 +361,7 @@ def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accen
         direction = 1.0 if end == "x1" else -1.0
         steps = cap_steps
         rim0 = [(params[(i_edge, j)][0], skin.uv(params[(i_edge, j)][1])) for j in range(nb)]
-        refine = 2
+        refine = 1 if cap_winding else 2
         nbf = nb * refine
         rim = []
         for j in range(nb):
@@ -401,7 +434,7 @@ def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accen
                 return
             pts = [mesh.verts[q] for q in quad]
             face_n = _cross(_sub(pts[1], pts[0]), _sub(pts[2], pts[0]))
-            if face_n[0] * direction < 0:
+            if (cap_winding < 0) if cap_winding else face_n[0] * direction < 0:
                 quad.reverse()
             mesh.add_face(quad, slot, slot == SLOT_BODY)
 

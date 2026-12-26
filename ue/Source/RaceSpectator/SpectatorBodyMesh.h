@@ -99,6 +99,12 @@ namespace SpectatorBody
                 return (J ? B : A)+R*(Right*FMath::Cos(T)+Up*(Depth*FMath::Sin(T)));
             },Paint);
         }
+        // Upholstered block with rolled edges: head restraints and small backrests.
+        void Pad(FVector Pos,FVector Half,FColor Paint,int32 Sides=28)
+        {
+            const auto At=[&](double Along,double K){return FSection{Pos.X+Along*Half.X,Half.Y*K,Pos.Z-Half.Z*(.2+.8*K),Pos.Z+Half.Z*(.2+.8*K),Pos.Y};};
+            Loft({At(-1.,.80),At(-.86,.93),At(-.55,1.),At(.45,1.),At(.82,.94),At(1.,.82)},Paint,.5,Sides);
+        }
         void Oval(FVector Pos,FVector Scale,FColor Paint,int32 Sides=16)
         {
             Skin(11,Sides,[&](int32 J,double A){

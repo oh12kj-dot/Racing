@@ -41,7 +41,7 @@ if ($Script -eq "") {
 
 $Exe = Join-Path $EngineDir "Engine\Binaries\Win64\UnrealEditor.exe"
 $Map = "/Game/Spike/Maps/L_Spike?game=/Script/RaceSpectator.RaceSpectatorGameMode"
-$ArgList = @("`"$Uproject`"", $Map, "-game", "-windowed", "-ResX=1920", "-ResY=1080",
+$ArgList = @("`"$Uproject`"", $Map, "-game", "-SimAppNoVenueWalls", "-windowed", "-ResX=1920", "-ResY=1080",
     "-WinX=0", "-WinY=40", "-nosplash", "-log", "-unattended", "-SimAppSeed=$Seed",
     "-SimAppScript=`"$Script`"", "-abslog=`"$Log`"")
 

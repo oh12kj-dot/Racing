@@ -11,7 +11,7 @@ struct FRaceStartActions
 {
 	TFunction<void(uint32)> Start;
 	TFunction<void(uint32)> Formula;
-	TFunction<void()> Road;
+	TFunction<void(uint32)> Road;
 	TFunction<void(int32)> Garage; // 0 GT3, 1 Formula AX-26, 2 Road Sport: free 360-degree car viewer
 	TFunction<void(bool)> Weather;
 	TFunction<void(bool)> ContactDamage;
@@ -22,6 +22,10 @@ struct FRaceStartActions
 	TFunction<void(FIntPoint, bool)> SelectResolution;
 	TFunction<void(EWindowMode::Type)> SelectWindowMode;
 	TFunction<FText()> DisplayStatus;
+	TFunction<void(bool)> Series;                 // races on their own, or a series of five
+	TFunction<void()> NewSeries;                  // forget the saved results
+	TFunction<int32(FString&)> SeriesProgress;    // races done, and a line about them
+	bool bSeries = false;
 };
 
 class SRaceMenuReturnPrompt : public SCompoundWidget
@@ -82,6 +86,12 @@ private:
     FReply SetLaps(uint32 Laps);
     FReply SetWeather(bool bRain);
     FReply ToggleDamage();
+    bool bSeriesSelected = false, bConfirmNewSeries = false;
+    int32 SeriesRaces = 0;
+    FString SeriesText;
+    FReply SetSeries(bool bOn);
+    FReply StartNewSeries();
+    void ReadSeries();
     FReply StartSelected();
     FReply OpenGarage();
 };

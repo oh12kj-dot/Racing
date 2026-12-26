@@ -28,8 +28,13 @@ impl<'a> TrackGround<'a> {
         Self::with_condition(track, surfaces, SurfaceCondition::Dry)
     }
 
-    /// Use an explicit surface condition for contact queries. The regular World still uses dry.
-    pub fn with_condition(track: &'a Track, surfaces: Option<&'a VenueSurfaces>, condition: SurfaceCondition) -> Self {
+    /// Use an explicit surface condition for contact queries. The World passes its own
+    /// `surface_condition` here (dry unless the World was built with another condition).
+    pub fn with_condition(
+        track: &'a Track,
+        surfaces: Option<&'a VenueSurfaces>,
+        condition: SurfaceCondition,
+    ) -> Self {
         TrackGround {
             track,
             surfaces,
@@ -133,7 +138,11 @@ impl GroundProbe for TrackGround<'_> {
             // （自前で作り直すと直交性が近似になる）。
             point,
             normal: surface.map_or(frame.normal, |patch| patch.normal),
-            grip: if self.condition == SurfaceCondition::Dry { props.grip_multiplier } else { self.condition.grip(kind) },
+            grip: if self.condition == SurfaceCondition::Dry {
+                props.grip_multiplier
+            } else {
+                self.condition.grip(kind)
+            },
             rolling_resistance: props.rolling_resistance,
             roughness: props.roughness,
         })

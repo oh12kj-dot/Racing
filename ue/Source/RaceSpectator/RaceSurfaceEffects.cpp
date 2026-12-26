@@ -1,4 +1,6 @@
 #include "RaceSurfaceEffects.h"
+#include "SimAppOptions.h"
+#include "CourseLook.h"
 #include "RaceSpectator.h"
 #include "TrackMesh.h"
 #include "Components/DecalComponent.h"
@@ -68,9 +70,10 @@ bool FRaceSurfaceEffects::PlaceMarble(const SimCarStatus& Status,const FTrackSta
     return (OutT-Status.t)*Outside>=1.2;
 }
 
-void FRaceSurfaceEffects::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>>& Actors,const FTrackGeometry* InTrack)
+void FRaceSurfaceEffects::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>>& Actors,const FTrackGeometry* InTrack,
+    const FTyreMarkStyle& InStyle)
 {
-    Track=InTrack; Marbles.Reset();
+    Style=InStyle; bSoftStreaks=false; Track=InTrack; Marbles.Reset();
     auto Destroy=[](const FLayer& L) { if (auto* C=L.Component.Get()) { C->DestroyComponent(); } };
     for (const auto& C:Cars)
     {
@@ -81,13 +84,18 @@ void FRaceSurfaceEffects::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<
     if (auto* A=RoadActor.Get()) { A->Destroy(); }
     RoadActor.Reset(); Road[0].Reset(); Road[1].Reset();
     LastFrame=INDEX_NONE; MarkFrames[0].Reset(); MarkFrames[1].Reset(); Seeks=0;
-    if (!World || FParse::Param(FCommandLine::Get(),TEXT("SimAppNoSurfaceWear"))) { return; }
+    if (!World || FSimAppOptions::Get().bNoSurfaceWear) { return; }
 
     auto* Decal=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_RaceGrime.M_RaceGrime"));
     auto* Plane=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Plane.Plane"));
     UMaterialInterface* Materials[2]={
         LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_RaceRubberDeposit.M_RaceRubberDeposit")),
         LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_RaceRubberMarbles.M_RaceRubberMarbles"))};
+    if (CourseLook::ClassTyreMarks())
+        if (auto* Soft=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_RaceRubberStreak.M_RaceRubberStreak")))
+        { Materials[0]=Soft; bSoftStreaks=true; }
+    if (!Style.bMarbles) { Materials[1]=nullptr; }
+    UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP course_vfx tyre_marks=%d"),bSoftStreaks ? 2 : 1);
     UE_LOG(LogRaceSpectator,Display,TEXT("SURFACE_WEAR_MATERIALS grime=%d rubber=%d marble=%d plane=%d"),
         Decal!=nullptr,Materials[0]!=nullptr,Materials[1]!=nullptr,Plane!=nullptr);
     if (Plane && (Materials[0] || Materials[1]))
@@ -108,6 +116,7 @@ void FRaceSurfaceEffects::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<
                 Mesh->SetCastShadow(false); Mesh->SetCanEverAffectNavigation(false);
                 Mesh->SetReceivesDecals(false); Mesh->SetCollisionResponseToAllChannels(ECR_Ignore);
                 Mesh->SetCullDistances(20000,28000); Mesh->SetMaterial(0,Materials[I]);
+                if (I==0 && bSoftStreaks) { Mesh->SetNumCustomDataFloats(1); }
                 Mesh->RegisterComponent(); Road[I]=Mesh;
             }
         }
@@ -234,6 +243,7 @@ void FRaceSurfaceEffects::Apply(const FSimRecording& Recording,int64 Frame)
         }
         TArray<FTransform> Poses[2];
         TArray<int64> NewFrames;
+        TArray<float> Darkness;
         // Only cadence-bearing frames contain events. First slot has sim tick 0.
         const int64 First=bSeek?Frame+1:FMath::Max<int64>(0,LastFrame+1);
         const int64 Aligned=((First+SimMarkCadence-1)/SimMarkCadence)*SimMarkCadence;
@@ -251,7 +261,13 @@ void FRaceSurfaceEffects::Apply(const FSimRecording& Recording,int64 Frame)
                 if(Fwd.IsNearlyZero()) { continue; }
                 const float Strength=Mark.Strength/255.f;
                 // Long enough to join ten samples a second into a streak.
-                Poses[0].Emplace(FRotationMatrix::MakeFromXZ(Fwd,N).ToQuat(),
+                if (bSoftStreaks)
+                {
+                    Poses[0].Emplace(FRotationMatrix::MakeFromXZ(Fwd,N).ToQuat(),FVector(Mark.Point)+N*1.15,
+                        FVector(StreakLength(Mark.Speed),(Mark.Wheel<2 ? Style.FrontM : Style.RearM)*1.12,1.));
+                    Darkness.Add(Strength);
+                }
+                else Poses[0].Emplace(FRotationMatrix::MakeFromXZ(Fwd,N).ToQuat(),
                     FVector(Mark.Point)+N*1.15,FVector(.9+2.4*Strength,.20+.06*Strength,1.));
                 NewFrames.Add(K);
             }
@@ -274,7 +290,10 @@ void FRaceSurfaceEffects::Apply(const FSimRecording& Recording,int64 Frame)
         {
             if(auto* R=Road[I].Get(); R && !Poses[I].IsEmpty())
             {
+                const int32 Before=R->GetInstanceCount();
                 R->AddInstances(Poses[I],false,true,false);
+                if (I==0 && bSoftStreaks)
+                    for (int32 J=0;J<Darkness.Num();++J) { R->SetCustomDataValue(Before+J,0,Darkness[J],J==Darkness.Num()-1); }
                 if(I==0) { MarkFrames[0].Append(NewFrames); }
             }
         }
@@ -328,6 +347,9 @@ bool FRaceSurfaceWearTest::RunTest(const FString&)
     TestTrue(TEXT("More grime, more coverage"), FRaceSurfaceEffects::CoverageParam(100,1)<FRaceSurfaceEffects::CoverageParam(101,1));
     TestTrue(TEXT("Long lens range"), FRaceSurfaceEffects::DecalInRange(15000.*15000.));
     TestFalse(TEXT("Beyond range"), FRaceSurfaceEffects::DecalInRange(30001.*30001.));
+
+    TestTrue(TEXT("Streaks reach the next sample at speed"), FRaceSurfaceEffects::StreakLength(40)>=4. && FRaceSurfaceEffects::StreakLength(40)<=8.);
+    TestTrue(TEXT("A slow slide leaves a short one"), FRaceSurfaceEffects::StreakLength(5)<1.5);
 
     SimCarStatus St{};
     St.run_state=SIM_RUN_RUNNING; St.pit_phase=SIM_PIT_RACING; St.speed_mps=40.; St.s=100.; St.t=0.;

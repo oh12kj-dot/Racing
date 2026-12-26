@@ -1,0 +1,477 @@
+{
+  "schema": "car-references/v2",
+  "updated": "2026-12-24",
+  "scope": "Road Sport に足す4台（296 GTB・765LT・Revuelto・1970 Charger R/T）",
+  "classes": {
+    "outline": "輪郭の基準に使える（市販車13台の一覧と同じ意味）。写真を開いて、正面・真横・真後ろに正対している、年式とグレードが合う、手が入っていない、CG でないことを確かめた。",
+    "detail": "細部確認だけ。",
+    "unusable": "使えない。"
+  },
+  "counts": {
+    "outline": 12,
+    "extra_views": 13
+  },
+  "extra_view_kinds": {
+    "front_three_quarter": "斜め前",
+    "rear_three_quarter": "斜め後ろ",
+    "high_front_three_quarter": "斜め前（高い位置から）",
+    "high_rear_three_quarter": "斜め後ろ（高い位置から）",
+    "top": "真上",
+    "detail": "細部"
+  },
+  "extra_view_uses": {
+    "pose_holdout": "カメラ位置を解き、出来たモデルの検証（使わずに残す写真）にも使う",
+    "seam_paint_3d": "継ぎ目・塗り分けの線の3D位置を、ほかの視点と組み合わせて求める",
+    "top_surface": "屋根・ボンネット・トランクの面と継ぎ目を上から確かめる",
+    "detail_ratio": "部品の中の比率（縦横比、本数、幅の割合）だけを測る",
+    "presence": "部品の有無・数・配置を確かめる"
+  },
+  "images_in_repo": false,
+  "images_note": "写真は著作権があるのでリポジトリに入れない。source_url・page_url のページから photo・locator の写真を手元に保存し、local_file（target/ 以下、git管理外）に置く。この一覧は 2026-12-24 にクラウドのブラウザで写真を1枚ずつ開いて選び直した。checked に、写真そのものを見たか、サムネイルで見たかを書いてある。",
+  "cars": [
+    {
+      "id": "296gtb",
+      "name": "Ferrari 296 GTB",
+      "spec_file": "assets/vehicles/road_296gtb.spec.json（これから作る）",
+      "year_grade_market": "2022年〜の標準車（Assetto Fiorano パッケージなし）。GTS・Speciale・GT3 は別物。",
+      "identification_caveats": "Assetto Fiorano は前後のカーボン部品、リヤスクリーン、ストライプ塗装が違う。GTS は屋根と後ろの窓が違う。",
+      "photo_notes": "3方向とも Autocar India の同じ1台の屋外写真。車は Autocar India の試乗車（濃い青、黄色のキャリパー、インドのナンバー MH.01.EE.0296）。Assetto Fiorano の部品なし。屋外、駐車して撮影、6720×4480。evo にあるフェラーリの 2021年6月の報道写真は CG に見えたので使わない。",
+      "views": {
+        "front": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "正面に正対。カメラはやや高い。",
+          "source": "Autocar India の写真ページ",
+          "source_url": "https://www.autocarindia.com/cars/ferrari/296-gtb/images/rear-view",
+          "photo": "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05245.JPG",
+          "size": "6720×4480",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "local_file": "target/car-references/296gtb_front.jpg"
+        },
+        "side": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "左の真横に正対。",
+          "source": "Autocar India の写真ページ",
+          "source_url": "https://www.autocarindia.com/cars/ferrari/296-gtb/images/rear-view",
+          "photo": "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05238.JPG",
+          "size": "6720×4480",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "local_file": "target/car-references/296gtb_side.jpg"
+        },
+        "rear": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "真後ろに正対。やや離れて撮っている。",
+          "source": "Autocar India の写真ページ",
+          "source_url": "https://www.autocarindia.com/cars/ferrari/296-gtb/images/rear-view",
+          "photo": "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05223.JPG",
+          "size": "6720×4480",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "local_file": "target/car-references/296gtb_rear.jpg"
+        }
+      },
+      "extra_views": [
+        {
+          "id": "296gtb_x01",
+          "kind": "front_three_quarter",
+          "kind_ja": "斜め前",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Autocar India の写真ページ",
+          "page_url": "https://www.autocarindia.com/cars/ferrari/296-gtb/images/rear-view",
+          "locator": "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05292.JPG",
+          "vehicle": "Autocar India の試乗車（濃い青、黄色のキャリパー、インドのナンバー MH.01.EE.0296）。Assetto Fiorano の部品なし。屋外、駐車して撮影、6720×4480",
+          "match": "合う（年式・グレード）",
+          "differences": "",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "note": "右斜め前、駐車中。検証用に残す。",
+          "local_file": "target/car-references/296gtb/extra/296gtb_x01.jpg"
+        },
+        {
+          "id": "296gtb_x02",
+          "kind": "rear_three_quarter",
+          "kind_ja": "斜め後ろ",
+          "use": [
+            "seam_paint_3d"
+          ],
+          "source": "Autocar India の写真ページ",
+          "page_url": "https://www.autocarindia.com/cars/ferrari/296-gtb/images/rear-view",
+          "locator": "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05281.JPG",
+          "vehicle": "Autocar India の試乗車（濃い青、黄色のキャリパー、インドのナンバー MH.01.EE.0296）。Assetto Fiorano の部品なし。屋外、駐車して撮影、6720×4480",
+          "match": "合う（年式・グレード）",
+          "differences": "",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "note": "左斜め後ろ、低い位置から、駐車中。",
+          "local_file": "target/car-references/296gtb/extra/296gtb_x02.jpg"
+        },
+        {
+          "id": "296gtb_x03",
+          "kind": "front_three_quarter",
+          "kind_ja": "斜め前",
+          "use": [
+            "seam_paint_3d"
+          ],
+          "source": "Autocar India の写真ページ",
+          "page_url": "https://www.autocarindia.com/cars/ferrari/296-gtb/images/rear-view",
+          "locator": "https://cdn-s3.autocarindia.com/Ferrari/296-gtb/GT_05189.JPG",
+          "vehicle": "Autocar India の試乗車（濃い青、黄色のキャリパー、インドのナンバー MH.01.EE.0296）。Assetto Fiorano の部品なし。屋外、駐車して撮影、6720×4480",
+          "match": "合う（年式・グレード）",
+          "differences": "",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "note": "走行中の右斜め前。線の位置の確認だけに使う。",
+          "local_file": "target/car-references/296gtb/extra/296gtb_x03.jpg"
+        }
+      ],
+      "not_used": [
+        "Autocar India GT_05197（説明は Front View）：開くと遠くから撮った走行中の写真で、正面に正対していない。",
+        "evo の 03_296_GTB_34_alto.jpg と同じ組の報道写真（06_296_GTB_side、04_296_GTB_front、05_296_GTB_post、01_34_ant、02_34_post）：CG のレンダリングに見えた。"
+      ],
+      "gaps": [
+        "真上の写真はない。",
+        "右の真横は見ていない（左右対称として左を使う）。"
+      ]
+    },
+    {
+      "id": "765lt",
+      "name": "McLaren 765LT Coupé",
+      "spec_file": "assets/vehicles/road_765lt.spec.json（これから作る）",
+      "year_grade_market": "2020年〜の Coupé（Spider と MSO の特別仕様は別物）。",
+      "identification_caveats": "販売中の車には屋根の吸気口（ルーフスクープ）のオプションやチューニングをした車が多い。この写真の車は右ハンドル。ゲームでは左ハンドルにするので、ワイパーとミラーの細部は左右を入れ替えて考える。",
+      "photo_notes": "3方向とも Auto Express の記事にあるマクラーレンの発表時のスタジオ写真。車は マクラーレンのスタジオ写真（オレンジ、カーボンの屋根、英国ナンバー「765LT」、右ハンドル）。実写、2400×1350。",
+      "views": {
+        "front": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "正面に正対。やや高く近い位置から。タイヤは車体に隠れる。",
+          "source": "Auto Express の記事（マクラーレンの報道写真）",
+          "source_url": "https://www.autoexpress.co.uk/mclaren/351782/new-2020-mclaren-765lt-revealed-latest-longtail-model-pictures",
+          "photo": "https://images.autoexpress.co.uk/autoexpress/2020/03/McLaren%20765LT-5.jpg",
+          "size": "2400×1350",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "local_file": "target/car-references/765lt_front.jpg"
+        },
+        "side": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "右の真横に正対。",
+          "source": "Auto Express の記事（マクラーレンの報道写真）",
+          "source_url": "https://www.autoexpress.co.uk/mclaren/351782/new-2020-mclaren-765lt-revealed-latest-longtail-model-pictures",
+          "photo": "https://images.autoexpress.co.uk/autoexpress/2020/03/McLaren%20765LT-4.jpg",
+          "size": "2400×1350",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "local_file": "target/car-references/765lt_side.jpg"
+        },
+        "rear": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "真後ろに正対。カメラはやや高い。",
+          "source": "Auto Express の記事（マクラーレンの報道写真）",
+          "source_url": "https://www.autoexpress.co.uk/mclaren/351782/new-2020-mclaren-765lt-revealed-latest-longtail-model-pictures",
+          "photo": "https://images.autoexpress.co.uk/autoexpress/2020/03/McLaren%20765LT-6.jpg",
+          "size": "2400×1350",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "local_file": "target/car-references/765lt_rear.jpg"
+        }
+      },
+      "extra_views": [
+        {
+          "id": "765lt_x01",
+          "kind": "front_three_quarter",
+          "kind_ja": "斜め前",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Auto Express の記事（マクラーレンの報道写真）",
+          "page_url": "https://www.autoexpress.co.uk/mclaren/351782/new-2020-mclaren-765lt-revealed-latest-longtail-model-pictures",
+          "locator": "https://images.autoexpress.co.uk/autoexpress/2020/03/McLaren%20765LT.jpg",
+          "vehicle": "マクラーレンのスタジオ写真（オレンジ、カーボンの屋根、英国ナンバー「765LT」、右ハンドル）。実写、2400×1350",
+          "match": "合う（年式・グレード）",
+          "differences": "",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "note": "左斜め前。検証用に残す。",
+          "local_file": "target/car-references/765lt/extra/765lt_x01.jpg"
+        },
+        {
+          "id": "765lt_x02",
+          "kind": "high_rear_three_quarter",
+          "kind_ja": "斜め後ろ（高い位置から）",
+          "use": [
+            "seam_paint_3d",
+            "top_surface"
+          ],
+          "source": "Auto Express の記事（マクラーレンの報道写真）",
+          "page_url": "https://www.autoexpress.co.uk/mclaren/351782/new-2020-mclaren-765lt-revealed-latest-longtail-model-pictures",
+          "locator": "https://images.autoexpress.co.uk/autoexpress/2020/03/McLaren%20765LT-2.jpg",
+          "vehicle": "マクラーレンのスタジオ写真（オレンジ、カーボンの屋根、英国ナンバー「765LT」、右ハンドル）。実写、2400×1350",
+          "match": "合う（年式・グレード）",
+          "differences": "",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "note": "高い位置からの斜め後ろ。エンジンカバーと屋根の面を確かめる。",
+          "local_file": "target/car-references/765lt/extra/765lt_x02.jpg"
+        }
+      ],
+      "not_used": [
+        "Auto Express の McLaren 765LT-3：室内の写真。",
+        "Classics on Autotrader の 102854448（MSO Clubsport、屋根の吸気口、870馬力のチューニング）と 102846268（屋根の吸気口、チューニング済み）：手が入った車。"
+      ],
+      "gaps": [
+        "真上の写真はない。",
+        "左ハンドルの車の写真はない。"
+      ]
+    },
+    {
+      "id": "revuelto",
+      "name": "Lamborghini Revuelto",
+      "spec_file": "assets/vehicles/road_revuelto.spec.json（これから作る）",
+      "year_grade_market": "2023年〜の標準車。",
+      "identification_caveats": "スタジオ写真は照明が強く、面の境目が暗く沈む。輪郭の端は背景との境で取り、暗い部分の線は斜めの写真で確かめる。",
+      "photo_notes": "3方向とも Auto Express の記事にあるランボルギーニの発表時のスタジオ写真。車は ランボルギーニの発表時のスタジオ写真（オレンジ、「REVUELTO」のナンバー）。3200×1800。実写と判断したが、照明が強く、背景は加工されているかもしれない。",
+      "views": {
+        "front": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "正面に正対。",
+          "source": "Auto Express の記事（ランボルギーニの報道写真）",
+          "source_url": "https://www.autoexpress.co.uk/lamborghini/revuelto/359895/new-lamborghini-revuelto-plug-hybrid-v12-supercar-revealed-pictures",
+          "photo": "https://images.autoexpress.co.uk/autoexpress/2023/03/Lamborghini%20Revuelto%202023-22.jpg",
+          "size": "3200×1800",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "local_file": "target/car-references/revuelto_front.jpg"
+        },
+        "side": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "左の真横に正対。",
+          "source": "Auto Express の記事（ランボルギーニの報道写真）",
+          "source_url": "https://www.autoexpress.co.uk/lamborghini/revuelto/359895/new-lamborghini-revuelto-plug-hybrid-v12-supercar-revealed-pictures",
+          "photo": "https://images.autoexpress.co.uk/autoexpress/2023/03/Lamborghini%20Revuelto%202023-24.jpg",
+          "size": "3200×1800",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "local_file": "target/car-references/revuelto_side.jpg"
+        },
+        "rear": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "真後ろに正対。低く近い位置からなので、遠近のゆがみを補正する。",
+          "source": "Auto Express の記事（ランボルギーニの報道写真）",
+          "source_url": "https://www.autoexpress.co.uk/lamborghini/revuelto/359895/new-lamborghini-revuelto-plug-hybrid-v12-supercar-revealed-pictures",
+          "photo": "https://images.autoexpress.co.uk/autoexpress/2023/03/Lamborghini%20Revuelto%202023-23.jpg",
+          "size": "3200×1800",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "local_file": "target/car-references/revuelto_rear.jpg"
+        }
+      },
+      "extra_views": [
+        {
+          "id": "revuelto_x01",
+          "kind": "high_front_three_quarter",
+          "kind_ja": "斜め前（高い位置から）",
+          "use": [
+            "pose_holdout",
+            "top_surface",
+            "seam_paint_3d"
+          ],
+          "source": "Auto Express の記事（ランボルギーニの報道写真）",
+          "page_url": "https://www.autoexpress.co.uk/lamborghini/revuelto/359895/new-lamborghini-revuelto-plug-hybrid-v12-supercar-revealed-pictures",
+          "locator": "https://images.autoexpress.co.uk/autoexpress/2023/03/Lamborghini%20Revuelto%202023-28.jpg",
+          "vehicle": "ランボルギーニの発表時のスタジオ写真（オレンジ、「REVUELTO」のナンバー）。3200×1800。実写と判断したが、照明が強く、背景は加工されているかもしれない",
+          "match": "合う（年式・グレード）",
+          "differences": "",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "note": "高い位置からの斜め前。ボンネットと屋根の面を確かめる。検証用に残す。",
+          "local_file": "target/car-references/revuelto/extra/revuelto_x01.jpg"
+        },
+        {
+          "id": "revuelto_x02",
+          "kind": "detail",
+          "kind_ja": "細部",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Auto Express の記事（ランボルギーニの報道写真）",
+          "page_url": "https://www.autoexpress.co.uk/lamborghini/revuelto/359895/new-lamborghini-revuelto-plug-hybrid-v12-supercar-revealed-pictures",
+          "locator": "https://images.autoexpress.co.uk/autoexpress/2023/03/Lamborghini%20Revuelto%202023-7.jpg",
+          "vehicle": "ランボルギーニの発表時のスタジオ写真（オレンジ、「REVUELTO」のナンバー）。3200×1800。実写と判断したが、照明が強く、背景は加工されているかもしれない",
+          "match": "合う（年式・グレード）",
+          "differences": "",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "note": "横の後ろ半分とホイールの細部（実写）。",
+          "local_file": "target/car-references/revuelto/extra/revuelto_x02.jpg"
+        },
+        {
+          "id": "revuelto_x03",
+          "kind": "detail",
+          "kind_ja": "細部",
+          "use": [
+            "presence"
+          ],
+          "source": "Auto Express の試乗記（2024年）",
+          "page_url": "https://www.autoexpress.co.uk/lamborghini/revuelto",
+          "locator": "https://images.autoexpress.co.uk/autoexpress/2024/05/Lamborghini%20Revuelto%202024.jpg",
+          "vehicle": "黄色、イタリアのナンバー、屋外の走行中",
+          "match": "合う（年式・グレード）",
+          "differences": "",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "note": "走行中の正面寄り。部品の有無の確認だけ。",
+          "local_file": "target/car-references/revuelto/extra/revuelto_x03.jpg"
+        }
+      ],
+      "not_used": [
+        "vehiclesizes の 9250：展示会で近くから撮った写真で、輪郭には使えない（細部だけなら使える）。"
+      ],
+      "gaps": [
+        "屋外で駐車した車の正面・真横・真後ろはない（スタジオ写真だけ）。",
+        "真上の写真はない。"
+      ]
+    },
+    {
+      "id": "charger70",
+      "name": "1970 Dodge Charger R/T（外観はワイルド・スピード1作目のドミニクの車）",
+      "spec_file": "assets/vehicles/road_charger70.spec.json（これから作る）",
+      "year_grade_market": "車体は 1970年型 Charger R/T。映画の部品は 2001年の『ワイルド・スピード』1作目に合わせる。",
+      "identification_caveats": "1968・1969年型はグリルと尾灯が違う（1969 はグリルが中央で分かれる）。1970年型はグリルを一周する大きなバンパーと横長の一体の尾灯。Daytona は別物。映画の車は作品ごとに過給機・ボンネット・ホイールが違い、2009年の4作目からは過給機がボンネットの穴から出て、ホイールが18インチになった（Edmunds の記事）。1作目は過給機をボンネットの上に載せている。",
+      "photo_notes": "3方向とも Hagerty のオークションの同じ1台（194枚の写真）。車は Hagerty Marketplace のオークションの 1970 Charger R/T 440（Hemi オレンジ、黒いビニールの屋根、尾のストライプ、パフォーマンスボンネット、黒いグリル、440 と A727）。屋外、駐車して撮影。屋根はビニールの黒、色はオレンジなので、車体の形だけを取り、色・屋根の質感・ストライプ・ホイールは映画に合わせて別に決める。写真の場所はページの写真一覧の何枚目かで書く（直接の画像 URL は控えていない）。",
+      "views": {
+        "front": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "正面に正対。グリルを一周するバンパーが見える。ナンバーはぼかしてある。",
+          "source": "Hagerty Marketplace のオークション",
+          "source_url": "https://www.hagerty.com/marketplace/auction/1970-dodge-charger/d96937c0-6c91-4f07-83c4-730db18c99af",
+          "photo": "ページの写真一覧の11枚目（11 of 194）",
+          "size": "未記録",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "local_file": "target/car-references/charger70_front.jpg"
+        },
+        "side": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "右の真横に正対。",
+          "source": "Hagerty Marketplace のオークション",
+          "source_url": "https://www.hagerty.com/marketplace/auction/1970-dodge-charger/d96937c0-6c91-4f07-83c4-730db18c99af",
+          "photo": "ページの写真一覧の12枚目（12 of 194）",
+          "size": "未記録",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "local_file": "target/car-references/charger70_side.jpg"
+        },
+        "rear": {
+          "class": "outline",
+          "class_ja": "輪郭の基準に使える",
+          "reason": "真後ろに正対。",
+          "source": "Hagerty Marketplace のオークション",
+          "source_url": "https://www.hagerty.com/marketplace/auction/1970-dodge-charger/d96937c0-6c91-4f07-83c4-730db18c99af",
+          "photo": "ページの写真一覧の8枚目（8 of 194）",
+          "size": "未記録",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "local_file": "target/car-references/charger70_rear.jpg"
+        }
+      },
+      "extra_views": [
+        {
+          "id": "charger70_x01",
+          "kind": "front_three_quarter",
+          "kind_ja": "斜め前",
+          "use": [
+            "pose_holdout",
+            "seam_paint_3d"
+          ],
+          "source": "Hagerty Marketplace のオークション",
+          "page_url": "https://www.hagerty.com/marketplace/auction/1970-dodge-charger/d96937c0-6c91-4f07-83c4-730db18c99af",
+          "locator": "ページの写真一覧の1枚目",
+          "vehicle": "Hagerty Marketplace のオークションの 1970 Charger R/T 440（Hemi オレンジ、黒いビニールの屋根、尾のストライプ、パフォーマンスボンネット、黒いグリル、440 と A727）。屋外、駐車して撮影",
+          "match": "合う（年式・グレード）",
+          "differences": "",
+          "checked": "目視確認（2026-12-24、クラウドのブラウザで写真そのものを開いて見た）",
+          "note": "左斜め前、浅い角度。検証用に残す。",
+          "local_file": "target/car-references/charger70/extra/charger70_x01.jpg"
+        },
+        {
+          "id": "charger70_x02",
+          "kind": "rear_three_quarter",
+          "kind_ja": "斜め後ろ",
+          "use": [
+            "seam_paint_3d"
+          ],
+          "source": "Hagerty Marketplace のオークション",
+          "page_url": "https://www.hagerty.com/marketplace/auction/1970-dodge-charger/d96937c0-6c91-4f07-83c4-730db18c99af",
+          "locator": "ページの写真一覧の7枚目と9枚目",
+          "vehicle": "Hagerty Marketplace のオークションの 1970 Charger R/T 440（Hemi オレンジ、黒いビニールの屋根、尾のストライプ、パフォーマンスボンネット、黒いグリル、440 と A727）。屋外、駐車して撮影",
+          "match": "合う（年式・グレード）",
+          "differences": "",
+          "checked": "サムネイルで目視確認（2026-12-24）",
+          "note": "左斜め後ろ（高めと低め）。",
+          "local_file": "target/car-references/charger70/extra/charger70_x02.jpg"
+        },
+        {
+          "id": "charger70_x03",
+          "kind": "rear_three_quarter",
+          "kind_ja": "斜め後ろ",
+          "use": [
+            "seam_paint_3d"
+          ],
+          "source": "Hagerty Marketplace のオークション",
+          "page_url": "https://www.hagerty.com/marketplace/auction/1970-dodge-charger/d96937c0-6c91-4f07-83c4-730db18c99af",
+          "locator": "ページの写真一覧の10枚目",
+          "vehicle": "Hagerty Marketplace のオークションの 1970 Charger R/T 440（Hemi オレンジ、黒いビニールの屋根、尾のストライプ、パフォーマンスボンネット、黒いグリル、440 と A727）。屋外、駐車して撮影",
+          "match": "合う（年式・グレード）",
+          "differences": "",
+          "checked": "サムネイルで目視確認（2026-12-24）",
+          "note": "右斜め後ろ、低い位置から。",
+          "local_file": "target/car-references/charger70/extra/charger70_x03.jpg"
+        },
+        {
+          "id": "charger70_x04",
+          "kind": "detail",
+          "kind_ja": "細部",
+          "use": [
+            "detail_ratio",
+            "presence"
+          ],
+          "source": "Hagerty Marketplace のオークション",
+          "page_url": "https://www.hagerty.com/marketplace/auction/1970-dodge-charger/d96937c0-6c91-4f07-83c4-730db18c99af",
+          "locator": "ページの写真一覧の13〜15枚目",
+          "vehicle": "Hagerty Marketplace のオークションの 1970 Charger R/T 440（Hemi オレンジ、黒いビニールの屋根、尾のストライプ、パフォーマンスボンネット、黒いグリル、440 と A727）。屋外、駐車して撮影",
+          "match": "合う（年式・グレード）",
+          "differences": "",
+          "checked": "サムネイルで目視確認（2026-12-24）",
+          "note": "グリル、隠れたヘッドライト（ふたを開けて点灯）、方向指示器。",
+          "local_file": "target/car-references/charger70/extra/charger70_x04.jpg"
+        },
+        {
+          "id": "charger70_x05",
+          "kind": "detail",
+          "kind_ja": "細部",
+          "use": [
+            "presence"
+          ],
+          "source": "Hagerty Marketplace のオークション",
+          "page_url": "https://www.hagerty.com/marketplace/auction/1970-dodge-charger/d96937c0-6c91-4f07-83c4-730db18c99af",
+          "locator": "ページの写真一覧の16〜20枚目",
+          "vehicle": "Hagerty Marketplace のオークションの 1970 Charger R/T 440（Hemi オレンジ、黒いビニールの屋根、尾のストライプ、パフォーマンスボンネット、黒いグリル、440 と A727）。屋外、駐車して撮影",
+          "match": "合う（年式・グレード）",
+          "differences": "",
+          "checked": "サムネイルで目視確認（2026-12-24）",
+          "note": "Charger と R/T のエンブレム、ミラー、ドアの取っ手。",
+          "local_file": "target/car-references/charger70/extra/charger70_x05.jpg"
+        }
+      ],
+      "not_used": [
+        "Hagerty の別の出品 9ef4562c：Hellcat のエンジンを載せた作り直しの車（カーボンのボンネットとフェンダー）。",
+        "この出品のホイール：Magnum 500 型だが、映画の車とは違うので使わない。",
+        "Volo Cars の 7601：2009年の4作目で使った車（偽の過給機、つや消しの黒）で、1作目とは部品が違う。",
+        "IMCDb の 754168：映画の場面写真で、実写の車の写真ではない。"
+      ],
+      "gaps": [
+        "2001年の映画の車そのものを撮った写真は見つからなかった（過給機・ボンネット・ホイール・黒い塗装は文章の資料だけ）。",
+        "映画の車のホイールとタイヤの大きさ（2001年）は出典が見つからなかった。",
+        "左の真横は見ていない（左右対称として右を使う）。",
+        "真上の写真はない。"
+      ]
+    }
+  ]
+}

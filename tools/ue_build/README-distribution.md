@@ -3,7 +3,7 @@
 From a clean worktree use PowerShell:
 
 ```powershell
-python -m pip install numpy pillow
+py -m pip install numpy pillow
 powershell -ExecutionPolicy Bypass -File tools/ue_build/build_dist.ps1 -NoMirror
 ```
 
@@ -36,18 +36,21 @@ The normal sequence is:
    all manifest assets before trying to cook.
 4. Build/cook/package Windows Shipping in a new stage/archive. Verify packaged
    loose simulation files against their source SHA-256 and inspect Pak/IoStore
-   memberships before any mirror. The optional local English speech bank is
-   not a reproducibility dependency; see README-speech.md. No reference media
-   is required or bundled.
+   memberships before any mirror. The English speech bank is generated
+   locally (not from the git tree), but a Shipping package requires it: the
+   archive must carry a complete bilingual bank of an accepted size, or the
+   package is refused; see README-speech.md. No reference media is required or
+   bundled.
 
-Intermediate-only, non-publishing checks:
+Intermediate-only, non-publishing checks (`py` is the Windows launcher that
+build_dist.ps1 also prefers; a bare `python` can hit the Microsoft Store stub):
 
 ```powershell
-python tools/ue_build/distribution.py preflight
-python tools/ue_build/distribution.py generate
-python tools/ue_build/run_ue_steps.py --glb-dir build/distribution/vehicles
-python tools/ue_build/distribution.py content
-python tools/ue_build/distribution.py package --archive <Windows-folder> --unrealpak "<EngineDir>/Engine/Binaries/Win64/UnrealPak.exe"
+py tools/ue_build/distribution.py preflight
+py tools/ue_build/distribution.py generate
+py tools/ue_build/run_ue_steps.py --glb-dir build/distribution/vehicles
+py tools/ue_build/distribution.py content
+py tools/ue_build/distribution.py package --archive <Windows-folder> --unrealpak "<EngineDir>/Engine/Binaries/Win64/UnrealPak.exe"
 ```
 
 `-SkipBlender` still rejects absent or invalid generated GLBs. `-SkipImport`

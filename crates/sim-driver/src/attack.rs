@@ -347,7 +347,15 @@ pub(crate) fn traffic_ok(
     length: f64,
     reaction_time: f64,
 ) -> bool {
-    traffic_ok_lateral(ctx, snapshot, &LateralPath::Offset(*path), s, v, length, reaction_time)
+    traffic_ok_lateral(
+        ctx,
+        snapshot,
+        &LateralPath::Offset(*path),
+        s,
+        v,
+        length,
+        reaction_time,
+    )
 }
 
 pub(crate) fn traffic_ok_lateral(

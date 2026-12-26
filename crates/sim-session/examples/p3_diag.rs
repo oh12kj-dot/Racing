@@ -12,8 +12,12 @@ fn main() {
     let cars: Vec<usize> = a[2].split(',').map(|c| c.parse().unwrap()).collect();
     let (from, to): (f64, f64) = (a[3].parse().unwrap(), a[4].parse().unwrap());
     let every: u64 = a[5].parse().unwrap();
-    let cfg = Pb2Config { start_lanes: true, ..Pb2Config::app(true, 5) };
-    let mut race = RaceSession::new_with_config(TRACK, SPEC, PIT, seed, StrategyArm::All, &cfg).unwrap();
+    let cfg = Pb2Config {
+        start_lanes: true,
+        ..Pb2Config::app(true, 5)
+    };
+    let mut race =
+        RaceSession::new_with_config(TRACK, SPEC, PIT, seed, StrategyArm::All, &cfg).unwrap();
     let mut g = None;
     loop {
         race.step(1);
@@ -32,7 +36,14 @@ fn main() {
         let st = race.car_status();
         let tr = race.world().track();
         let lane_t = |i: usize| -> Option<f64> {
-            match race.world().driver(VehicleId(i)).unwrap().plan().offset.map(|o| o.lateral) {
+            match race
+                .world()
+                .driver(VehicleId(i))
+                .unwrap()
+                .plan()
+                .offset
+                .map(|o| o.lateral)
+            {
                 Some(LateralPath::Lane(lp)) => Some(lp.lane_t(lp.x(tr, st[i].s))),
                 _ => None,
             }
@@ -58,7 +69,9 @@ fn main() {
                         "\n      [{j} ds {ds:.1} dt {:.2} v {:.1} lane_t {:?}]",
                         st[j].t - st[c].t,
                         st[j].speed_mps,
-                        lane_t(j).map(|x| (x - st[c].t * 0.0 - st[j].t) * 100.0).map(|x| x.round() / 100.0)
+                        lane_t(j)
+                            .map(|x| (x - st[c].t * 0.0 - st[j].t) * 100.0)
+                            .map(|x| x.round() / 100.0)
                     ));
                 }
             }

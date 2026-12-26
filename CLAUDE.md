@@ -10,6 +10,8 @@
 cargo test --release      # all tests must pass
 ```
 
+既知の失敗テストは [TODO.md の「既知の失敗テスト」](TODO.md#既知の失敗テスト) に登録する。登録されていても合格扱いにはしない（基準は「all tests must pass」のまま）。結果を報告するときは、失敗したテスト名と、それが登録済みの既知の失敗かどうかを明記する。
+
 このファイルはグローバル `~/.claude/CLAUDE.md` を補強する。
 モデル運用、reasoning effort、subagent、evidence-first debugging、review、handoff、usage efficiency、continuous execution の共通規則はグローバル規則に従う。
 ここでは Racing 固有の設計境界・承認ゲート・不変条件・環境制約だけを定義する。
@@ -103,7 +105,8 @@ milestone、test成功、commit、Opus audit完了、HANDOFF更新、TODO完了�
 5. 固定タイムステップのみ。グローバル乱数・時刻依存乱数は禁止。
 6. トラック上の位置は Waypoint index ではなく連続量 `s`（弧長[m]）。
    ラップ処理は `wrap_s` / `signed_delta_s` / `detect_lap_crossing` に一本化する。
-7. 順位は `(laps_completed, s)` の辞書順のみで決める。ワールド距離で並べない。
+7. 順位は `(laps_completed, s)` の辞書順のみで決める。ここでの `s` は S/F ラインからの前進距離
+   （`distance_from_start_finish`。S/F が 0 のコースでは弧長 `s` と同じ）。ワールド距離で並べない。
 8. `VehicleState` を `Vehicle::step()` 以外から書き換えない。
 
 これらに関わる bug fix でも、グローバルの evidence-first debugging を省略しない。

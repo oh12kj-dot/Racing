@@ -317,7 +317,8 @@ impl RoomTracker {
         // or its exit was released (the follower predicted behind, no longer a candidate, or lost).
         if g1.is_some() || !self.g1_counted.is_empty() {
             self.g1_counted.retain(|id| candidates.contains(id));
-            self.g1_cache.retain(|h| self.calls.saturating_sub(h.1) < G1_EVAL_UPDATES);
+            self.g1_cache
+                .retain(|h| self.calls.saturating_sub(h.1) < G1_EVAL_UPDATES);
         }
         for e in &self.entries {
             if !e.seen && e.g1 && !e.done && !e.passed {

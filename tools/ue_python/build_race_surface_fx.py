@@ -110,4 +110,30 @@ return (E>.045 && braid<.51+hash*.23 && hash>.20 && abs(d.y)<.36)?1.:0.;
     output(m,opacity,u.MaterialProperty.MP_OPACITY_MASK)
     save(m)
 
+# Soft streak: multiplies the road under it, so it needs no light of its own and has no hard cut-out edge.
+m=asset("M_RaceRubberStreak")
+m.set_editor_property("blend_mode",u.BlendMode.BLEND_MODULATE)
+m.set_editor_property("shading_model",u.MaterialShadingModel.MSM_UNLIT)
+m.set_editor_property("used_with_instanced_static_meshes",True)
+uv=node(m,u.MaterialExpressionTextureCoordinate,-540,-220)
+pos=node(m,u.MaterialExpressionWorldPosition,-540,-80)
+dark=node(m,u.MaterialExpressionPerInstanceCustomData,-540,60,data_index=0,const_default_value=.5)
+grain=node(m,u.MaterialExpressionTextureObject,-540,200,
+           texture=u.EditorAssetLibrary.load_asset(f"{ROOT}/Aoyama/T_AoyamaAggregate"),sampler_type=u.MaterialSamplerType.SAMPLERTYPE_MASKS)
+keep=op(m,[("UV",uv),("WorldCm",pos),("Dark",dark),("Grain",grain)],"""
+// UV.x along the streak, UV.y across the tread.
+float2 f=UV*2.-1.;
+float b=Texture2DSample(Grain,GrainSampler,WorldCm.xy/1519.).g;
+float across=1.-smoothstep(.55,1.,abs(f.y));
+// Long uneven ends: neighbouring samples melt into one streak.
+float along=1.-smoothstep(.30,1.,abs(f.x)+(b-.5)*.5);
+// The tread shoulders press hardest; the aggregate lets the road show through.
+float shoulder=.82+.18*smoothstep(.25,.62,abs(f.y));
+float g=Texture2DSample(Grain,GrainSampler,WorldCm.xy/176.).r;
+float cover=across*along*shoulder*(.55+.45*smoothstep(.30,.62,b))*lerp(1.06,.84,smoothstep(.35,.75,g));
+return 1.-saturate(cover*lerp(.20,.58,saturate(Dark)));
+""")
+output(m,keep,u.MaterialProperty.MP_EMISSIVE_COLOR)
+save(m)
+
 u.log("RACE_SURFACE_FX_MATERIALS_SAVED")

@@ -1,6 +1,6 @@
 # DECISIONS.md — Architecture Decision Record
 
-> 2026-11-25: 終わった結果文書・生ログ・一回きりのツールは削除した。本文やコードの注釈が指す文書で `docs/` に無いものは、タグ `pre-cleanup-2026-11-25` にある（`git show pre-cleanup-2026-11-25:docs/<名前>`）。
+> 2026-11-25: 終わった結果文書・生ログ・一回きりのツールは削除した。本文やコードの注釈が指す文書で `docs/` に無いものは、タグ `pre-cleanup-2026-11-25` にある（`git show pre-cleanup-2026-11-25:docs/<名前>`）。（監査 2026-12-21: このタグは GitHub に push されておらず、クローンには無い。タグが無いときは削除コミット `40150f77` の親（`14aeedad`）から `git show 40150f77^:<パス>` で取り出す。例 `git show 40150f77^:docs/interaction-model.md`。一覧は `git show --stat --diff-filter=D 40150f77`）
 
 > **再開するときは先に [`HANDOFF.md`](HANDOFF.md) を読むこと。** 現在地・実装済み API・環境・手順が 1 本にまとまっている。
 
@@ -396,6 +396,11 @@ Q2（Realistic Vehicle Behaviour）と Q3（Photorealistic Visual Quality）を�
 -> **チーム・ドライバー・リバリー・サーキットはすべてオリジナルを作成する。**
 実車の寸法に忠実であることが写実性の本体であり、この方針で写実性は一切損なわれない。
 
+**2026-12-21 の変更（ユーザー決定、GT3 クラスの5車種）**: GT3 の車は実車名で表示し、メーカーが量産車として
+付けるロゴ・エンブレム・車名の文字を、実車にある位置へ付ける。ロゴの形は写真からなぞらず、メーカーの報道用素材か
+ユーザーが用意した画像だけを使う。画像がない間はその場所を空ける。実在チーム名・ドライバー名・チームのリバリー配色・
+スポンサーロゴ・サーキット名の禁止は変えない。配布時にはメーカーの許諾が要る場合がある。
+
 ### Cons — 正直な品質上の限界
 
 | 項目 | 影響 |
@@ -569,7 +574,7 @@ core ではない、という TASK-3-4 の構造をそのまま踏襲）。**非
 `crates/sim-ffi/include/sim_ffi.h` に生成・commit し、再生成 + 差分ゼロを検証する
 `cargo test` を用意する（手動ヘッダ改変を防ぐ）。`cargo build --release -p sim-ffi`
 が `sim_ffi.dll` + インポートライブラリを生成。UE 側は新設の薄い C++ ランタイム
-モジュール `ue/Source/RaceSpectatorRuntime/`（`Build.cs` がインクルードパス・
+モジュール `ue/Source/RaceSpectatorRuntime/`（監査 2026-12-21 注記: 実装はこの名前の別モジュールではなく `ue/Source/RaceSpectator/` にある）（`Build.cs` がインクルードパス・
 インポートライブラリ・`RuntimeDependencies` での DLL 同梱を設定）で、`BeginPlay`
 で world を作り `Tick` で `sim_world_step` を呼び、取得した Transform を
 既存の 24 台 ×24 パーツ `StaticMeshActor` へ書き込む 1 Actor（または

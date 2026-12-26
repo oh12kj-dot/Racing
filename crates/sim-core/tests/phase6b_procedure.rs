@@ -637,9 +637,10 @@ fn p12_the_latched_car_drives_off() {
 fn p14_car_stands_just_past_the_zone() {
     const K: u32 = 8;
     // `P14_CASES` (read-only probe): other distances, comma separated.
-    let cases: Vec<f64> = std::env::var("P14_CASES").map_or(vec![0.0, 2.0, 5.0, 10.0, 15.0, 22.0, 40.0, 80.0, 110.0, 200.0], |v| {
-        v.split(',').map(|x| x.parse().unwrap()).collect()
-    });
+    let cases: Vec<f64> = std::env::var("P14_CASES").map_or(
+        vec![0.0, 2.0, 5.0, 10.0, 15.0, 22.0, 40.0, 80.0, 110.0, 200.0],
+        |v| v.split(',').map(|x| x.parse().unwrap()).collect(),
+    );
     let rows = par_map(&cases, |&d| {
         let mut w = world(true);
         let def = pit_def();
@@ -708,8 +709,9 @@ fn p13_called_car_stands_before_the_zone() {
         rc.try_transition(RaceState::Gridded).unwrap();
         rc.try_transition(RaceState::Countdown).unwrap();
         let (mut retired, mut withdrawn, mut green) = (None::<u64>, None::<u64>, None);
-        let surface_ok =
-            (w.track().surface_at(w.vehicles()[0].coord) == sim_track::SurfaceKind::PitLane) == on_pit;
+        let surface_ok = (w.track().surface_at(w.vehicles()[0].coord)
+            == sim_track::SurfaceKind::PitLane)
+            == on_pit;
         while w.sim_tick() < 60 * 60 * 5 {
             let tick = w.sim_tick();
             let e = &w.vehicles()[0];

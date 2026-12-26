@@ -1,5 +1,5 @@
 from pathlib import Path
-exec(Path(__file__).with_name("beach_trace.py").read_text().split('for i in range')[0])
+exec(Path(__file__).with_name("beach_trace.py").read_text(encoding="utf-8").split('for i in range')[0])
 ped=np.empty((24,2))
 for tick in range(2000):
     check(d.sim_race_clock(h,c.byref(clock)))

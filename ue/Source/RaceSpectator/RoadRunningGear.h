@@ -159,6 +159,32 @@ struct FRoadAxle
         M.Ring(Hub,6.78,1.43,Rim,28);
         M.Ring(Hub+Axis*1.42,3.24,.19,Steel,24);
         M.Ring(Hub+Axis*1.6,2.93,.19,Black,24);
+        if(Id==0)
+        {
+            // Approximate Toyota centre mark, seated on the existing black cap.
+            const FVector Mark=Hub+Axis*1.80;
+            constexpr int Segments=32;
+            const int32 First=M.P.Num();
+            M.Vertex(Mark,Axis,Black);
+            for(int J=0;J<Segments;++J) {
+                const double A=2.*UE_DOUBLE_PI*J/Segments;
+                M.Vertex(Mark+X*(2.93*FMath::Cos(A))+Z*(2.93*FMath::Sin(A)),Axis,Black);
+            }
+            for(int J=0;J<Segments;++J) {
+                const int32 A=First+1+J, Next=First+1+(J+1)%Segments;
+                if(Side>0.) M.Tri(First,Next,A); else M.Tri(First,A,Next);
+            }
+            const auto Oval=[&](double CX,double RX,double RZ) {
+                for(int J=0;J<Segments;++J) {
+                    const double A=2.*UE_DOUBLE_PI*J/Segments, B=2.*UE_DOUBLE_PI*(J+1)/Segments;
+                    M.Line(Mark+Axis*.025+X*(CX+RX*FMath::Cos(A))+Z*(RZ*FMath::Sin(A)),
+                           Mark+Axis*.025+X*(CX+RX*FMath::Cos(B))+Z*(RZ*FMath::Sin(B)),Axis,.21,Steel);
+                }
+            };
+            Oval(0.,2.15,1.55);
+            Oval(0.,.72,1.50);
+            Oval(0.,1.48,.72);
+        }
         for(int K=0;K<5;++K)
         {
             const FVector Stud=Hub+Radial((K+.5)*2.*UE_DOUBLE_PI/5.)*4.93;

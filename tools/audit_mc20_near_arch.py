@@ -42,7 +42,7 @@ def rows(a,q):
 
 
 S=array(ART,'McSide')
-C=(UE/'RoadDb11Mc20Skin.h').read_text()
+C=(UE/'RoadDb11Mc20Skin.h').read_text(encoding="utf-8")
 assert 'const double LowerReturn=Mc?.066*Ease((WheelD-ArchRadius)/7.):.066;' in C
 assert 'const double ArchLift=(Arch(Q,S.Sill)-S.Sill)*FMath::Pow(A,12.);' in C
 

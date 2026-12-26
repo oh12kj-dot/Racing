@@ -14,7 +14,7 @@ from road_finish_ab import ALL_FAMILIES, FULL_ROAD, slots_for
 
 
 def capture(package, out, family, slot):
-    path = out / f"road_{family}_{FULL_ROAD[family].replace(' ', '_')}.wav"
+    path = out / f"road_{family}_{FULL_ROAD[family].replace(' ', '_').replace('/', '')}.wav"
     exe = str(package / "RaceSpectator.exe")
     options = [
         "-SimAppRoad", "-SimAppLaps=5", "-SimAppVenueWalls",

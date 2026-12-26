@@ -380,7 +380,7 @@ python -I tools/ue_build/ref_digest.py --setup app --mode frames --ticks 54000 -
 
 ### 検証
 - `cargo test --release`: 全件合格（sim-driver 446、sim-ffi 14＋ヘッダ、sim-session 7 ほか）。
-- 評価ツール（診断用、`crates/sim-session/examples/`）: `start_eval`（P1〜P8）、`p3_diag`（詰まりの原因）、`incident_eval`（事故の行）、`lane_dbg`・`lane_s0`。
+- 評価ツール（診断用、`crates/sim-session/examples/`）（監査 2026-12-21 注記: `start_eval` は `examples/archive/` に移り、2026-12-13 の `41db172c` 以降ビルドできない。当時の版は `git show 41db172c^:crates/sim-session/examples/start_eval.rs`）: `start_eval`（P1〜P8）、`p3_diag`（詰まりの原因）、`incident_eval`（事故の行）、`lane_dbg`・`lane_s0`。
 
 ## 周回数・見た目・ディレクター v1・1 周目の密集（2026-12-09、ユーザー依頼「1〜4」）
 

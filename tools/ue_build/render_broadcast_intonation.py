@@ -32,10 +32,10 @@ RATE = base.RATE
 DELIVERY = {"calm": (.5, .5), "up": (.8, .4), "hot": (1.3, .3)}
 HOT = {"RaceGreen", "RaceGreenWet", "LeadChange", "LeadChangeHot", "RaceFinish", "RaceFinishClose", "RaceFinishHot",
        "CastSpin", "CastMoment", "CastOffTrack", "CastContact", "CastPass", "CastPassFront", "CastPassFrontHot",
-       "CastFinalLapClose", "CastFinalLapHot", "CastWinner", "CastLaunchGain", *base.OPENING_NAMES}
+       "CastFinalLapClose", "CastFinalLapHot", "CastWinner", "CastLaunchGain", "CastBattleHot", "CastPressureHot", "CastGapDownHot", *base.OPENING_NAMES}
 UP = {"CastPitEntry", "CastLeadPressure", "CastPackBattle", "CastClosing", "CastFinalLap", "CastFastestLap",
       "CastOffTrackMinor", "CastSlowCar", "CastRetiredGravel", "CastRetired", "CastBackUnderway", "CastUpInto",
-      "CastAskBattle", "CastAskLate", "CastOnAirBattle", "CastLeadPit", "CastYellow"}
+      "CastAskBattle", "CastAskLate", "CastOnAirBattle", "CastLeadPit", "CastYellow", "CastGridPair"}
 ATTEMPTS = 6
 # The female presenter is delivered a little stronger than the male one (listening choice "+0.3", 2026-12-19).
 FEMALE_EXAGGERATION, FEMALE_CFG = .3, -.05

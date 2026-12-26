@@ -145,7 +145,11 @@ fn a_flagged_entry_latches_at_standstill() {
     let flags = [false, true];
     let mut d = Decision::new();
     let intent = d.update(&model, &ego, &view, &ia, &law, &fx.ctx(&flags));
-    assert_eq!(intent.mode, DriverMode::Avoiding, "flagged: latched at v = 0");
+    assert_eq!(
+        intent.mode,
+        DriverMode::Avoiding,
+        "flagged: latched at v = 0"
+    );
     let mut d = Decision::new();
     let intent = d.update(&model, &ego, &view, &ia, &law, &fx.ctx(&[]));
     assert_eq!(
@@ -171,14 +175,8 @@ fn b_the_path_shaped_check_accepts_what_the_old_check_rejects() {
         let t_c = fx.trajectory.t_at(s_c);
         let (ego, view) = fx.view(s_ego, 8.0, &[stopped(1, 100.0, t_c)]);
         let c = view.car(1, &fx.track).unwrap();
-        let old = super::super::evaluate_lateral_target(
-            &c,
-            ego.s,
-            8.0,
-            model.reaction_time,
-            &ctx,
-            &view,
-        );
+        let old =
+            super::super::evaluate_lateral_target(&c, ego.s, 8.0, model.reaction_time, &ctx, &view);
         let new = evaluate_lateral_target(&c, ego.s, 8.0, model.reaction_time, &ctx, &view);
         if let (None, Some(lt)) = (old, new) {
             found.push((s_c, lt));
@@ -187,7 +185,10 @@ fn b_the_path_shaped_check_accepts_what_the_old_check_rejects() {
         if let Some(lt) = new {
             let t_car = fx.trajectory.t_at(s_c) + lt;
             let (r, l) = fx.corridor.limit_bounds(s_c);
-            assert!(r < t_car && t_car < l, "s {s_c}: target {t_car} outside {r}..{l}");
+            assert!(
+                r < t_car && t_car < l,
+                "s {s_c}: target {t_car} outside {r}..{l}"
+            );
         }
         s_c += 10.0;
     }
@@ -223,12 +224,19 @@ fn c_the_rear_check_counts_only_cars_alongside_or_closing() {
         stopped(2, 190.0, t_c + g_w),
         stopped(3, 190.0, t_c - g_w),
     ]);
-    assert_eq!(ahead, Some(base), "cars ahead of the target are not checked");
+    assert_eq!(
+        ahead,
+        Some(base),
+        "cars ahead of the target are not checked"
+    );
     // A car alongside the ego on the left target rejects the left side.
     let left_blocked = eval(&[stopped(1, 150.0, t_c), stopped(2, 0.0, t_c + g_w)]);
     let lt = left_blocked.expect("the right side remains");
     let t_taken = fx.trajectory.t_at(fx.track.wrap_s(S + 150.0)) + lt;
-    assert!(t_taken < t_c, "the left side is blocked, so the right is taken ({t_taken})");
+    assert!(
+        t_taken < t_c,
+        "the left side is blocked, so the right is taken ({t_taken})"
+    );
     // Both sides blocked: no target.
     let both = eval(&[
         stopped(1, 150.0, t_c),
@@ -251,14 +259,26 @@ fn c_the_rear_check_counts_only_cars_alongside_or_closing() {
             },
         ])
     };
-    assert_eq!(behind(0.0, -18.7), Some(base), "a standing car behind does not count");
+    assert_eq!(
+        behind(0.0, -18.7),
+        Some(base),
+        "a standing car behind does not count"
+    );
     assert_eq!(
         behind(v + 0.9, -18.7),
         Some(base),
         "closing at 0.9 m/s is below the threshold"
     );
-    assert_eq!(behind(v + 2.0, -18.7), None, "closing at 2 m/s blocks both sides");
-    assert_eq!(behind(v + 2.0, -25.0), Some(base), "25 m behind is not checked");
+    assert_eq!(
+        behind(v + 2.0, -18.7),
+        None,
+        "closing at 2 m/s blocks both sides"
+    );
+    assert_eq!(
+        behind(v + 2.0, -25.0),
+        Some(base),
+        "25 m behind is not checked"
+    );
     // No target while the car still moves sideways.
     let moving = Other {
         t_dot: 0.5,
@@ -315,7 +335,10 @@ fn d_the_approach_cap() {
     // Continuity at D_EYE (the arrival speed) and zero at D_WAIT.
     assert!((cap_at(D_EYE).unwrap() - V_EYE).abs() < 1e-9);
     assert!(cap_at(D_WAIT).unwrap().abs() < 1e-9);
-    assert!(cap_at(D_WAIT - 3.0).unwrap().abs() < 1e-9, "inside D_WAIT the car waits");
+    assert!(
+        cap_at(D_WAIT - 3.0).unwrap().abs() < 1e-9,
+        "inside D_WAIT the car waits"
+    );
     // A hazard that is itself moving adds its speed.
     let ds = gap_to_ds(40.0);
     let (ego, view) = fx.view(
@@ -328,7 +351,10 @@ fn d_the_approach_cap() {
     );
     let pc = path_ctx(&fx, &ego, &planned, &planned, &trans);
     let moving = approach_cap(&view, 25.0, &pc, &ctx, None).unwrap();
-    let expect = 7.0 + (V_EYE * V_EYE + 2.0 * A_STAND * (40.0 - D_EYE)).sqrt().min((2.0 * A_STAND * (40.0 - D_WAIT)).sqrt());
+    let expect = 7.0
+        + (V_EYE * V_EYE + 2.0 * A_STAND * (40.0 - D_EYE))
+            .sqrt()
+            .min((2.0 * A_STAND * (40.0 - D_WAIT)).sqrt());
     assert!((moving - expect).abs() < 1e-9);
     // A committed path that clears the car ends the cap.
     let (ego, view) = fx.view(S, 25.0, &[stopped(1, ds, fx.line(ds))]);
@@ -381,7 +407,10 @@ fn the_yellow_limit_is_braking_aware_over_the_zone_stations() {
             let at_h = (YELLOW_FACTOR * YELLOW_FACTOR * vp(ds) * vp(ds)
                 + 2.0 * 4.0 * (ds - 25.0 * tau).max(0.0))
             .sqrt();
-            assert!(cap <= at_h + 1e-9, "ds {ds}: {cap} vs the station term {at_h}");
+            assert!(
+                cap <= at_h + 1e-9,
+                "ds {ds}: {cap} vs the station term {at_h}"
+            );
         }
     }
     // Where the lag distance covers the way to the hazard's station, that station's term is
@@ -389,14 +418,18 @@ fn the_yellow_limit_is_braking_aware_over_the_zone_stations() {
     let v_fast = 40.0;
     let ds = 0.5 * v_fast * tau;
     let cap = zone(S, v_fast, ds).cap.unwrap();
-    assert!(cap <= YELLOW_FACTOR * vp(ds) + 1e-9, "{cap} vs {}", YELLOW_FACTOR * vp(ds));
+    assert!(
+        cap <= YELLOW_FACTOR * vp(ds) + 1e-9,
+        "{cap} vs {}",
+        YELLOW_FACTOR * vp(ds)
+    );
     // Anchored upstream: a hazard 250 m ahead (outside the suppression zone) already limits the
     // speed, by at most the term of its own station.
     let z = zone(S, 25.0, 250.0);
     assert!(!z.yellow);
     let at_h = (YELLOW_FACTOR * YELLOW_FACTOR * vp(250.0) * vp(250.0)
         + 2.0 * 4.0 * (250.0 - 25.0 * tau))
-    .sqrt();
+        .sqrt();
     assert!(z.cap.expect("anchored upstream") <= at_h + 1e-9);
     // None past s_H + 50 and beyond look_ahead + 200 m (v 25: 98 + 200).
     assert_eq!(zone(S, 25.0, -55.0).cap, None);
@@ -413,7 +446,9 @@ fn the_yellow_limit_is_braking_aware_over_the_zone_stations() {
     let t_h = fx.trajectory.t_at(s_h) + 9.0;
     let (ego, view) = fx.view(s_ego, v, &[stopped(1, ds, t_h)]);
     let pc = path_ctx(&fx, &ego, &planned, &planned, &trans);
-    let cap = near_hazard(&view, s_ego, v, tau, &pc, &ctx, None).cap.unwrap();
+    let cap = near_hazard(&view, s_ego, v, tau, &pc, &ctx, None)
+        .cap
+        .unwrap();
     let v_h = YELLOW_FACTOR * fx.speed_profile.v_at(s_h);
     let at_h = (v_h * v_h + 2.0 * 4.0 * (ds - v * tau)).sqrt();
     assert!(cap <= at_h + 1e-9, "FB: {cap} vs {at_h}");
@@ -466,8 +501,16 @@ fn queue_cap_follows_every_running_car_ahead_in_the_zone() {
     // A flagged car is not counted (only the hazard in view), nor a car off the track, nor a car
     // overlapping whose centre is behind (A3.3 binds only the car behind).
     assert_eq!(cap(25.0, &[clone_other(&h)]), None);
-    assert_eq!(cap(25.0, &[clone_other(&h), at(22.0, 12.0, 5.0)]), None, "off the track");
-    assert_eq!(cap(25.0, &[clone_other(&h), at(-2.0, -3.0, 5.0)]), None, "alongside, behind");
+    assert_eq!(
+        cap(25.0, &[clone_other(&h), at(22.0, 12.0, 5.0)]),
+        None,
+        "off the track"
+    );
+    assert_eq!(
+        cap(25.0, &[clone_other(&h), at(-2.0, -3.0, 5.0)]),
+        None,
+        "alongside, behind"
+    );
     // Beyond the look-ahead it is not counted (v 25: 98 m).
     assert_eq!(cap(25.0, &[clone_other(&h), at(120.0, -3.0, 5.0)]), None);
     // The tail of a long queue: the hazard 340 m ahead (the ego is not in the zone), car c
@@ -493,7 +536,10 @@ fn a3_2_following_in_the_station_frame() {
     let ctx = fx.ctx(&flags);
     let s_e = 3330.0;
     let kappa = eye::centreline_curvature(&fx.track, s_e);
-    assert!(kappa > 0.05 && kappa < 0.056, "the FB hairpin: kappa {kappa}");
+    assert!(
+        kappa > 0.05 && kappa < 0.056,
+        "the FB hairpin: kappa {kappa}"
+    );
     let at = |ds: f64, t: f64, s_dot: f64| Other {
         id: 2,
         ds,
@@ -560,8 +606,14 @@ fn a3_3_no_overlap_in_a_yellow_zone() {
     assert!(a_binds, "a");
     assert!(!b_binds, "b");
     // At ds == 0 the lower id is the one ahead.
-    assert!(cap_for(5, 0.0, 0.0, 2, 12.0).is_some(), "ego 5 sees 2 ahead");
-    assert!(cap_for(0, 0.0, 0.0, 2, 12.0).is_none(), "ego 0 sees 2 behind");
+    assert!(
+        cap_for(5, 0.0, 0.0, 2, 12.0).is_some(),
+        "ego 5 sees 2 ahead"
+    );
+    assert!(
+        cap_for(0, 0.0, 0.0, 2, 12.0).is_none(),
+        "ego 0 sees 2 behind"
+    );
     // A flagged car does not bind (only the hazard in view, overlapping).
     let (_, view) = fx.view(S, 20.0, &[stopped(1, 2.0, -3.0)]);
     assert_eq!(queue_cap(&view, S, 20.0, tau, 0.0, 0, &ctx), None);
@@ -608,7 +660,10 @@ fn a3_4_the_returning_car_gives_way() {
     assert_eq!(give(&[at(-1.0, -5.0)]), aim);
     // A flagged car is not traffic; a car off the track is not either.
     let (_, view) = fx.view(S, 10.0, &[stopped(1, -1.0, 3.5)]);
-    assert_eq!(eye::give_way_aim(aim, t, S, &fx.ctx(&[false, true]), &view), aim);
+    assert_eq!(
+        eye::give_way_aim(aim, t, S, &fx.ctx(&[false, true]), &view),
+        aim
+    );
     assert_eq!(give(&[at(-1.0, 14.0)]), aim);
     // To the right (-): symmetric.
     let (_, view) = fx.view(S, 10.0, &[at(-1.0, -4.5)]);
@@ -633,7 +688,6 @@ fn a3_6_flagged_caps_at_the_pedals() {
     assert_eq!(pedal_cut(30.0, 10.0, 0.0, 0.0).1, 0.5);
     assert_eq!(pedal_cut(15.6, 14.4, 0.0, 0.9).1, 0.9);
 }
-
 
 /// A2.4: the way back after a pass by eye asks for at most `PSI_BACK_RAD` of heading, and the aim
 /// clamp uses the yawed footprint.
@@ -674,9 +728,12 @@ struct EyeFx<'a> {
 }
 
 fn witness_eye_steer() -> eye::EyeSteer {
-    eye::EyeSteer::new(&VehicleParams::from_json_str(include_str!(
-        "../../../../../assets/vehicles/gt_proto_a.spec.json"
-    )).expect("GT probe params"))
+    eye::EyeSteer::new(
+        &VehicleParams::from_json_str(include_str!(
+            "../../../../../assets/vehicles/gt_proto_a.spec.json"
+        ))
+        .expect("GT probe params"),
+    )
 }
 
 impl<'a> EyeFx<'a> {
@@ -712,7 +769,16 @@ impl<'a> EyeFx<'a> {
         let trans = |d: f64| offset_transition_length(d, v, rt(), &fx.envelope);
         let pc = path_ctx(fx, &ego, &planned, &planned, &trans);
         let ctx = fx.ctx(&self.flags);
-        pass.step(&view, &ego, &ego, &pc, &ctx,&witness_eye_steer(),true,true)
+        pass.step(
+            &view,
+            &ego,
+            &ego,
+            &pc,
+            &ctx,
+            &witness_eye_steer(),
+            true,
+            true,
+        )
     }
 }
 
@@ -751,7 +817,19 @@ fn c_the_pass_by_eye_trigger_the_fixed_side_and_the_beside_guard() {
     let planned = |s: f64| fx.trajectory.t_at(s);
     let trans = |d: f64| offset_transition_length(d, 5.0, rt(), &fx.envelope);
     let pc = path_ctx(&fx, &ego, &planned, &planned, &trans);
-    assert_eq!(unf.step(&view, &ego, &ego, &pc, &fx.ctx(&[false, false]),&witness_eye_steer(),true,true), None);
+    assert_eq!(
+        unf.step(
+            &view,
+            &ego,
+            &ego,
+            &pc,
+            &fx.ctx(&[false, false]),
+            &witness_eye_steer(),
+            true,
+            true
+        ),
+        None
+    );
     // The side is the hazard's: both followers (one a little left, one a little right of the
     // hazard) take the right side, `c.t - away`.
     for ego_t in [haz_t - 0.4, haz_t + 0.4] {
@@ -775,20 +853,36 @@ fn c_the_pass_by_eye_trigger_the_fixed_side_and_the_beside_guard() {
     // The beside guard: not beside -> stop 1 m short of the car.
     let g = 20.0;
     let not_beside = e
-        .step(&mut EyePass::default(), 5.0, haz_t, ds_for_gap(g), haz_t, &[])
+        .step(
+            &mut EyePass::default(),
+            5.0,
+            haz_t,
+            ds_for_gap(g),
+            haz_t,
+            &[],
+        )
         .unwrap();
     let expect = (2.0 * A_STAND * (g - 1.0)).sqrt().min(V_EYE);
     let nb = not_beside.cap.expect("latched: capped");
     assert!((nb - expect).abs() < 1e-9, "{nb} vs {expect}");
     let near = e
-        .step(&mut EyePass::default(), 5.0, haz_t, ds_for_gap(4.0), haz_t, &[])
+        .step(
+            &mut EyePass::default(),
+            5.0,
+            haz_t,
+            ds_for_gap(4.0),
+            haz_t,
+            &[],
+        )
         .unwrap();
     assert!((near.cap.unwrap() - (2.0 * A_STAND * 3.0_f64).sqrt()).abs() < 1e-9);
     // Beside: V_EYE.
     let beside_t = haz_t - (fx.half_width + CAR_HW + EYE_BESIDE_M);
     let mut b = EyePass::default();
     b.latch_for_test(1, haz_t - away);
-    let cmd = e.step(&mut b, 5.0, beside_t, ds_for_gap(4.0), haz_t, &[]).unwrap();
+    let cmd = e
+        .step(&mut b, 5.0, beside_t, ds_for_gap(4.0), haz_t, &[])
+        .unwrap();
     assert_eq!(cmd.cap, Some(V_EYE), "beside: the speed is V_EYE");
     // Release past the car, then the way back to the line.
     let mut q = EyePass::default();
@@ -812,9 +906,14 @@ fn c_the_pass_by_eye_trigger_the_fixed_side_and_the_beside_guard() {
         .expect("still on the way back");
     assert_eq!(late.id, None);
     assert_eq!(late.cap, None, "after 10 s on the way back: no eye cap");
-    assert!((late.aim_t - back.aim_t).abs() < 1e-9, "the aim is unchanged");
+    assert!(
+        (late.aim_t - back.aim_t).abs() < 1e-9,
+        "the aim is unchanged"
+    );
     // A new latch on the same pass starts a new count.
-    let relatch = e.step(&mut q, 5.0, haz_t, ds, haz_t, &[]).expect("latched again");
+    let relatch = e
+        .step(&mut q, 5.0, haz_t, ds, haz_t, &[])
+        .expect("latched again");
     assert!(relatch.id.is_some());
     let again = e.step(&mut q, 5.0, haz_t - away, past, haz_t, &[]).unwrap();
     assert_eq!((again.id, again.cap), (None, Some(V_EYE)));
@@ -838,9 +937,15 @@ fn c_the_pass_by_eye_side_uses_the_rear_check() {
         e.step(&mut q, v, haz_t, ds, haz_t, others).map(|c| c.aim_t)
     };
     let free = side_of(&[]).expect("latched");
-    assert!((free - (haz_t - away)).abs() < 1e-9, "right side (the roomier)");
+    assert!(
+        (free - (haz_t - away)).abs() < 1e-9,
+        "right side (the roomier)"
+    );
     let standing = side_of(&[stopped(2, -15.0, haz_t - away)]).unwrap();
-    assert!((standing - free).abs() < 1e-9, "a standing car behind does not block");
+    assert!(
+        (standing - free).abs() < 1e-9,
+        "a standing car behind does not block"
+    );
     let closing = Other {
         s_dot: v + 3.0,
         ..stopped(2, -15.0, haz_t - away)
@@ -895,7 +1000,10 @@ fn e_the_retire_window_offset_keeps_the_body_inside_the_park_limit() {
     let mut s = s0;
     while s < stop.s_stop() - 40.0 {
         let o = stop.window_offset(&fx.track, &fx.corridor, &fx.trajectory, s, hw);
-        assert!(o >= last - 1e-12, "the offset only moves park-ward: {last} -> {o} at {s}");
+        assert!(
+            o >= last - 1e-12,
+            "the offset only moves park-ward: {last} -> {o} at {s}"
+        );
         last = o;
         let to_go = fx.track.signed_delta_s(s, stop.s_stop());
         let n = (to_go / 5.0).ceil() as usize;
@@ -903,7 +1011,10 @@ fn e_the_retire_window_offset_keeps_the_body_inside_the_park_limit() {
             let s_k = fx.track.wrap_s(s + (k as f64 * 5.0).min(to_go));
             let (_, l) = fx.corridor.limit_bounds(s_k);
             let t_car = fx.trajectory.t_at(s_k) + o;
-            assert!(t_car <= l - hw - PARK_MARGIN_M + 1e-9, "s {s} station {s_k}: {t_car} vs {l}");
+            assert!(
+                t_car <= l - hw - PARK_MARGIN_M + 1e-9,
+                "s {s} station {s_k}: {t_car} vs {l}"
+            );
         }
         s += 25.0;
     }
@@ -954,7 +1065,11 @@ fn e_the_retire_reachability_extension() {
     let moved = fx.track.signed_delta_s(s, stop.s_stop());
     let expect = (v * v / (2.0 * A_RETIRE_MIN)).min(REACH_EXTRA_M + 6.0 / REACH_HEADING_RAD.dtan());
     assert!((moved - expect).abs() < 1e-6, "{moved} vs {expect}");
-    assert!(cmd.cap <= v + 1e-9, "the cap never exceeds the speed: {}", cmd.cap);
+    assert!(
+        cmd.cap <= v + 1e-9,
+        "the cap never exceeds the speed: {}",
+        cmd.cap
+    );
     assert!((cmd.cap - v).abs() < 1e-6, "and starts at it: {}", cmd.cap);
     let aim = cmd.aim_t.expect("steers by eye");
     assert!((aim - t_park_l).abs() < 1e-9);
@@ -988,7 +1103,10 @@ fn e_the_retire_reachability_extension() {
     }];
     let cmd = step(&mut stop, t_park_l - 3.0, 10.0, &alongside);
     let aim = cmd.aim_t.unwrap();
-    assert!((aim - (t_park_l - 0.1 - (hw + CAR_HW + PARK_MARGIN_M))).abs() < 1e-9, "{aim}");
+    assert!(
+        (aim - (t_park_l - 0.1 - (hw + CAR_HW + PARK_MARGIN_M))).abs() < 1e-9,
+        "{aim}"
+    );
 }
 
 /// (f) A1.5: in a yellow zone the unflagged emergency Avoidance chooses no lateral target for a
@@ -1033,7 +1151,10 @@ fn f_no_passing_round_a_running_car_in_a_yellow_zone() {
             checked = true;
         }
     }
-    assert!(checked, "no configuration where the unflagged avoidance picks a target");
+    assert!(
+        checked,
+        "no configuration where the unflagged avoidance picks a target"
+    );
 }
 
 #[test]
@@ -1061,17 +1182,24 @@ fn a_real_blocked_pit_approach_keeps_an_emergency_avoidance_target_or_braking() 
                 if normal.mode == DriverMode::Avoiding {
                     let pit = compare(true);
                     assert_eq!(pit.mode, DriverMode::Avoiding);
-                    assert_eq!(pit.avoidance, normal.avoidance, "v={v} ds={ds} flag={flagged}");
+                    assert_eq!(
+                        pit.avoidance, normal.avoidance,
+                        "v={v} ds={ds} flag={flagged}"
+                    );
                     witness |= pit.avoidance.and_then(|a| a.lateral_target).is_some();
                 }
             }
         }
     }
-    assert!(witness, "exercise a real, reachable escape around a stopped car");
+    assert!(
+        witness,
+        "exercise a real, reachable escape around a stopped car"
+    );
 }
 
 #[test]
-fn a_watch_outside_the_separate_pit_strip_along_with_current_spin_and_existing_escape_is_preserved() {
+fn a_watch_outside_the_separate_pit_strip_along_with_current_spin_and_existing_escape_is_preserved()
+{
     use crate::decision::AvoidLatch;
 
     let f = fx();
@@ -1100,23 +1228,44 @@ fn a_watch_outside_the_separate_pit_strip_along_with_current_spin_and_existing_e
         let mut buf = SnapshotBuffer::new(0);
         buf.push(1, 0, 2, &[car]);
         let view = TrafficNoise::new([0.0; 5]).perceive(
-            &buf.snapshot(1), pos, &f.track, &mut Rng::from_seed(1),
+            &buf.snapshot(1),
+            pos,
+            &f.track,
+            &mut Rng::from_seed(1),
         );
         let mut ctx = f.ctx(&[]);
         ctx.pit_queue = pit_queue;
         let mut d = Decision::new();
         d.mode = DriverMode::Avoiding;
         d.ticks_in_mode = 4; // still inside the minimum dwell after the earlier warning
-        d.latch = Some(AvoidLatch { id: 1, lateral_target: existing });
+        d.latch = Some(AvoidLatch {
+            id: 1,
+            lateral_target: existing,
+        });
         d.update(&model, &ego, &view, &ia, &law, &ctx)
     };
     let target = |i: crate::decision::DriverIntent| i.avoidance.and_then(|a| a.lateral_target);
     let old = target(run(false, 0.0, None)).expect("old decision would commit a new detour");
     let fresh = run(true, 0.0, None);
-    assert_eq!(fresh.mode, DriverMode::Avoiding, "keep the independent braking watch");
-    assert_eq!(target(fresh), Some(old), "ordinary movements away from the separated entry are preserved");
-    assert!(target(run(true, 0.58, None)).is_some(), "a current spin still warrants escape");
-    assert_eq!(target(run(true, 0.0, Some(old))), Some(old), "do not cancel an active escape");
+    assert_eq!(
+        fresh.mode,
+        DriverMode::Avoiding,
+        "keep the independent braking watch"
+    );
+    assert_eq!(
+        target(fresh),
+        Some(old),
+        "ordinary movements away from the separated entry are preserved"
+    );
+    assert!(
+        target(run(true, 0.58, None)).is_some(),
+        "a current spin still warrants escape"
+    );
+    assert_eq!(
+        target(run(true, 0.0, Some(old))),
+        Some(old),
+        "do not cancel an active escape"
+    );
 }
 
 #[test]
@@ -1125,24 +1274,41 @@ fn a_new_target_must_abandon_the_whole_separated_pit_entry_not_just_adjust_the_l
     let mut f = fx();
     let pit = sim_track::pit::PitLaneDef::from_json_str(include_str!(
         "../../../../../assets/tracks/aoyama_ring.pit.json"
-    )).unwrap();
+    ))
+    .unwrap();
     let len = f.track.length();
     let formula = VehicleParams::from_json_str(include_str!(
         "../../../../../assets/vehicles/formula_x.spec.json"
-    )).unwrap();
+    ))
+    .unwrap();
     f.track.attach_pit_lane(pit);
     f.envelope = PerformanceEnvelope::from_params(&formula);
     f.half_length = 0.5 * formula.dimensions.length;
     f.half_width = 0.5 * formula.dimensions.width;
-    f.trajectory = Trajectory::derived(&f.trajectory, &f.track, sim_line::TrajectoryKind::PitIn, |s, t| {
-        t + pit.lane_weight(s, len) * (pit.lane_t - t)
-    });
-    let ctx=f.ctx(&[]);
-    let footprint = |s,v,rt,offset| detour_misses_pit_entry(&ctx,s,v,rt,offset);
-    let witness=footprint(3648.164,34.648,0.28,-8.065);
-    assert!(witness,"early offset ends off the separate entry road");
-    assert!(!footprint(3648.164,34.648,0.28,-0.97),"a small inner adjustment stays legal");
-    assert!(!footprint(3541.215,32.404,0.28,0.56),"upstream GT3 intercept is not a missed pit strip");
-    assert!(!footprint(3148.164,34.648,0.28,-8.065),"same large offset far from ingress");
-    assert!(!footprint(3820.0,34.648,0.28,-8.065),"no extrapolation after the entrance");
+    f.trajectory = Trajectory::derived(
+        &f.trajectory,
+        &f.track,
+        sim_line::TrajectoryKind::PitIn,
+        |s, t| t + pit.lane_weight(s, len) * (pit.lane_t - t),
+    );
+    let ctx = f.ctx(&[]);
+    let footprint = |s, v, rt, offset| detour_misses_pit_entry(&ctx, s, v, rt, offset);
+    let witness = footprint(3648.164, 34.648, 0.28, -8.065);
+    assert!(witness, "early offset ends off the separate entry road");
+    assert!(
+        !footprint(3648.164, 34.648, 0.28, -0.97),
+        "a small inner adjustment stays legal"
+    );
+    assert!(
+        !footprint(3541.215, 32.404, 0.28, 0.56),
+        "upstream GT3 intercept is not a missed pit strip"
+    );
+    assert!(
+        !footprint(3148.164, 34.648, 0.28, -8.065),
+        "same large offset far from ingress"
+    );
+    assert!(
+        !footprint(3820.0, 34.648, 0.28, -8.065),
+        "no extrapolation after the entrance"
+    );
 }

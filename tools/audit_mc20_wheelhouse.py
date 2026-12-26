@@ -7,14 +7,14 @@ from pathlib import Path
 from math import cos,sin,pi,sqrt
 
 ROOT=Path(__file__).resolve().parent.parent
-OP=json.loads((ROOT/'assets/vehicles/road_mc20.spec.json').read_text())
+OP=json.loads((ROOT/'assets/vehicles/road_mc20.spec.json').read_text(encoding="utf-8"))
 PANEL=((57.,54.4,76.,16.),(52.,62.4,78.,17.))
 MAX_STEER=(.50,0.)
 WB=OP['dimensions']['wheelbase']*50
 TRACK=[OP['dimensions'][f'track_{p}']*50 for p in ('front','rear')]
 SIZE=[(OP['tyre'][p]['radius']*100,OP['tyre'][p]['width']*50)
       for p in ('front','rear')]
-CAM=json.loads((ROOT/'docs/road-metrology/r8/exterior_camera_working.json').read_text())
+CAM=json.loads((ROOT/'docs/road-metrology/r8/exterior_camera_working.json').read_text(encoding="utf-8"))
 
 def visible(eye,through,i):
     span,inboard,ceiling,fall=PANEL[i]; hub=WB if i==0 else -WB
@@ -71,7 +71,7 @@ def run(poses=None):
             print(view,('Front','Rear')[i],'sampled upper spoke rays',visible_t,'/',t,'(+ barrel',barrel,')')
             assert visible_t>=.90*t
     if poses:
-        rows=json.loads(Path(poses).read_text())['rows']
+        rows=json.loads(Path(poses).read_text(encoding="utf-8"))['rows']
         for j in range(4):
             i=j//2
             r,w=SIZE[i]

@@ -1973,13 +1973,18 @@ fn paced_lap(world: &mut World, plan: &StartPlan, hash: &mut u64) -> Result<Stri
     let was_enabled = driver.attack_commits_enabled();
     driver.pause_attack_commits_for_tests(true);
     let result = paced_lap_with_controls(world, plan, hash);
-    world.driver_mut_for_tests(attacker)
+    world
+        .driver_mut_for_tests(attacker)
         .expect("attacker")
         .pause_attack_commits_for_tests(!was_enabled);
     result
 }
 
-fn paced_lap_with_controls(world: &mut World, plan: &StartPlan, hash: &mut u64) -> Result<String, String> {
+fn paced_lap_with_controls(
+    world: &mut World,
+    plan: &StartPlan,
+    hash: &mut u64,
+) -> Result<String, String> {
     let lap = world.track().length();
     let max_ticks = (2.0 * lap / spec::PACED_SPEED_FRAC / 30.0 * 60.0) as u64;
     let fresh = Paced {

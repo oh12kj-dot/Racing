@@ -59,7 +59,7 @@ FPitComparison::FView FPitComparison::Update(const FSimRecording& Rec,int64 Now,
     if(Next<=Now || Story.A<0) { return {}; }
     FView V;
     V.A=Story.A; V.B=Story.B; V.Id=Story.Entry;
-    V.bBefore=Story.bBefore; V.Before=Story.Before; V.Rejoin=Story.RejoinMetres;
+    V.bBefore=Story.bBefore; V.Before=Story.Before; V.Rejoin=Story.RejoinMetres; V.Both=Story.BothMetres; V.Apart=Story.Apart;
     if(Story.Result>=0 && Now-Story.Result<=14*SimFrameHz)
     {
         V.Stage=EStage::Result;
@@ -86,13 +86,18 @@ void FPitComparison::Step(const FSimRecording& Rec,int64 I,double L)
         {
             const auto& CA=Curr.Status[A]; const auto& CB=Curr.Status[B];
             const auto& PA=Prev.Status[A]; const auto& PB=Prev.Status[B];
-            if(Lane(CB)) { Story.bRivalEntered=true; }
+            if(Lane(CB) && !Story.bRivalEntered) { Story.bRivalEntered=true; Story.Apart=(Dist(CB,L)-Story.EntryDist)/L; }
             if(Story.bRivalEntered && Lane(PB) && Track(CB) && CB.stops>0)
                 Story.bRivalRejoined=true;
             if(Story.Rejoin<0 && Lane(PA) && Track(CA) && CA.stops>0)
             {
                 Story.Rejoin=I;
                 Story.RejoinMetres=Dist(CA,L)-Dist(CB,L);
+            }
+            if(Story.Rejoin>=0 && Story.bRivalRejoined && !Story.bBoth)
+            {
+                Story.bBoth=true;
+                Story.BothMetres=Dist(CA,L)-Dist(CB,L);
             }
             if(Story.Rejoin>=0 && Story.bRivalRejoined && Story.Line<0. && Track(CA) && Track(CB))
             {
@@ -128,6 +133,7 @@ void FPitComparison::Step(const FSimRecording& Rec,int64 I,double L)
             Best=M;
             Story=FStory{};
             Story.A=A; Story.B=B; Story.Entry=I;
+            Story.EntryDist=Dist(CA,L);
             Story.bBefore=true;
             Story.Before=T2-T1;
         }
