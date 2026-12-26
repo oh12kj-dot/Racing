@@ -2,7 +2,9 @@
 
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
+#include "Misc/Paths.h"
 
 namespace
 {
@@ -45,6 +47,13 @@ namespace
 		if (double Saved = FSimAppOptions::SavedNumber(TEXT(#Member), DBL_MAX); !O.Member.IsSet() && Saved < DBL_MAX) \
 		{ O.Member.Emplace(static_cast<std::decay_t<decltype(O.Member.GetValue())>>(FMath::Clamp(Saved, double(Min), double(Max)))); }
 #include "SimAppOptionTable.inl"
+#if !RACE_QA_TOOLS
+		// Say so instead of ignoring them silently. Shipping has no log, so it is a file.
+		FString Ignored;
+		if (O.bDebugVenue) { Ignored += TEXT("SimAppDebugVenue"); Ignored += LINE_TERMINATOR; }
+		if (O.bRoadBounds) { Ignored += TEXT("SimAppRoadBounds"); Ignored += LINE_TERMINATOR; }
+		if (!Ignored.IsEmpty()) { FFileHelper::SaveStringToFile(Ignored, *(FPaths::ProjectSavedDir() / TEXT("IgnoredOptions.txt"))); }
+#endif
 		return O;
 	}
 }

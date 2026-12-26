@@ -643,7 +643,11 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
     }
     Barrier.AddStrip(VergeLo, BarLtop, Up, &SkipLeft);
     Barrier.AddStrip(VergeRo, BarRtop, Up, &SkipRight);
+#if RACE_QA_TOOLS
     const bool bDebugWalls = FSimAppOptions::Get().bDebugVenue;
+#else
+    constexpr bool bDebugWalls = false;
+#endif
     const bool bDressWalls=bVenueSurfaces && !bDebugWalls &&
         !FSimAppOptions::Get().bNoWallArt;
     FStrip BarrierParts[BarrierPartCount];

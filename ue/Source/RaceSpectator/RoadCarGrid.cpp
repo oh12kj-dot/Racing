@@ -482,6 +482,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
         // the archival shape adjustments belong only to the original nine.
         if(Id<RoadFamily::Zr1 && !Form) BodyBuck::Departure[Id].Form(Body.M,CabinStart);
         FinishCabin(Body.M,CabinStart);
+#if RACE_QA_TOOLS
         if(FSimAppOptions::Get().bRoadBounds)
         {
             FBox PaintBox(ForceInit),All(ForceInit);
@@ -522,6 +523,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
             }
             UE_LOG(LogTemp,Display,TEXT("RoadProfileAll id=%d%s"),Id,*AllProf);
         }
+#endif
         const double Began=FPlatformTime::Seconds();
         if(!Form)
         {
