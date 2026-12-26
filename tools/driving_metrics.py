@@ -16,6 +16,8 @@ from pathlib import Path
 import numpy as np
 
 CARS, DT, LAP_M = 24, 0.1, 4138.9
+# Speed [km/h] of one car alone per 10 m, from solo_hash (laps 2-5, cars 1 and 12).
+SOLO = json.loads(Path(__file__).with_name("driving_solo_pace.json").read_text())
 STATIONS = [300, 500, 700, 900, 1000]
 BRAKE_ZONES = {"T2": 1400, "T3": 1790, "Hairpin": 3175, "Final": 3505}
 # Location names by station: [from, to) of each name.
@@ -78,12 +80,26 @@ def band(ts):
     return most, float(ts.std()), bands
 
 
+def line_offset(d):
+    """t of the body centre less the usual line there (the race's median t from lap 2, 10 m bins):
+    two cars in one lane are at the same offset, also where the line crosses the road."""
+    t = d["t"] + d["cx"] * np.sin(d["heading"])
+    bins = np.where(np.isfinite(d["s"]), d["s"], 0).astype(int) // 10
+    use = np.isfinite(t) & (d["lap"] >= 2) & (d["pit"] == 0)
+    n = bins.max() + 1
+    line = np.array([np.median(t[use & (bins == b)]) if (use & (bins == b)).any() else np.nan
+                     for b in range(n)])
+    ok = np.isfinite(line)
+    line = np.interp(np.arange(n), np.flatnonzero(ok), line[ok])
+    return t - np.interp(np.where(np.isfinite(d["s"]), d["s"], 0) / 10 - 0.5, np.arange(n), line)
+
+
 def place(u):
     s = u % LAP_M
     return next(n for n, a, b in PLACES if a <= s < b)
 
 
-def analyse(d, log):
+def analyse(d, log, mode):
     t, s, v = d["time"], d["s"], d["v"] / 3.6
     n = len(t)
     # Distance from the start line, unwrapped: negative on the grid.
@@ -131,12 +147,14 @@ def analyse(d, log):
     ds_all = bs[:, None, :] - bs[:, :, None]  # [frame, ego, other]
     ds_all -= LAP_M * np.round(ds_all / LAP_M)
     dt_all = np.abs(bt[:, None, :] - bt[:, :, None])
+    lane = line_offset(d)
+    dl_all = np.abs(lane[:, None, :] - lane[:, :, None])
     both = track[:, None, :] & track[:, :, None]
     both[:, range(CARS), range(CARS)] = False
     sx = ex[:, None, :] + ex[:, :, None]
     sy = ey[:, None, :] + ey[:, :, None]
     with np.errstate(invalid="ignore"):
-        cand = np.where(both & (ds_all > 0) & (dt_all < sy + 0.3), ds_all - sx, np.inf)
+        cand = np.where(both & (ds_all > 0) & (dl_all < sy + 0.3), ds_all - sx, np.inf)
         lead = np.where(np.isfinite(cand).any(2), cand.argmin(2), -1)
         gap = np.maximum(cand.min(2), 0) / np.maximum(v, 2.0)
         overlap = both & (np.abs(ds_all) < sx)
@@ -154,8 +172,21 @@ def analyse(d, log):
     # ---- M2
     follow = track & (lead >= 0) & (gap <= GAP_S)
     lead_v = np.take_along_axis(v, np.maximum(lead, 0), 1)
+    # The follower's own free pace at the place where the car ahead is (its median over the race,
+    # 10 m bins, at most what one car alone really reaches): a car ahead that merely brakes first for the corner is not a slower car.
+    bins = (np.where(np.isfinite(s), s, 0) // 10).astype(int)
+    pace = np.full((CARS, bins.max() + 1), np.nan)
+    for c in range(CARS):
+        good = np.isfinite(free[:, c]) & track[:, c]
+        order = np.argsort(bins[good, c], kind="stable")
+        b, start = np.unique(bins[good, c][order], return_index=True)
+        pace[c, b] = [np.median(x) for x in np.split(free[good, c][order], start[1:])]
+    wet = "W" in mode
+    solo = np.array(SOLO[{"W": "G"}.get(mode[0], mode[0]) + ("wet" if wet else "dry")]) / 3.6
+    pace[:, :len(solo)] = np.fmin(pace[:, :len(solo)], solo[:pace.shape[1]])
+    at_lead = pace[np.arange(CARS), np.take_along_axis(bins, np.maximum(lead, 0), 1)]
     with np.errstate(invalid="ignore"):
-        faster = follow & (free >= lead_v + 2.0)
+        faster = follow & (at_lead >= lead_v + 2.0)
     size = np.zeros((n, CARS), dtype=int)
     for k in np.flatnonzero(follow.any(1)):
         root = np.arange(CARS)
@@ -179,7 +210,7 @@ def analyse(d, log):
                 w = slice(a, min(b + 10, n))
                 tried = any(p in TRYING for p in d["phase"][w, c])
                 with np.errstate(invalid="ignore"):
-                    out_of_lane = (np.abs(ds_all[w, c, j]) < 60) & (dt_all[w, c, j] > sy[w, c, j])
+                    out_of_lane = (np.abs(ds_all[w, c, j]) < 60) & (dl_all[w, c, j] > sy[w, c, j])
                 if not tried and not out_of_lane.any() and not overlap[w, c, j].any():
                     never.append([c + 1, j + 1, float(t[a]), (b - a) * DT, float(u[a, c])])
     out["m2"] = {"queue_s": sum(e[2] for e in episodes),
@@ -219,7 +250,7 @@ def analyse(d, log):
                 rs = d["restriction"][k, c]
                 needless.append({"car": c + 1, "t": float(t[a]), "s": float(u[a, c] % LAP_M),
                                  "lap": int(d["lap"][a, c]), "dur": (b - a) * DT,
-                                 "lost": float(max(v[a, c] - v[min(b, n - 1), c], 0)),
+                                 "lost": float(np.nanmax([v[a, c] - v[min(b, n - 1), c], 0])),
                                  "max_br": float(d["br"][k, c].max()),
                                  "restriction": max(set(rs), key=list(rs).count),
                                  "br_source": d["brSource"][a, c],
@@ -325,7 +356,7 @@ def analyse(d, log):
 
 def one(path):
     try:
-        return analyse(load(path / "race.csv"), (path / "race.log").read_text())
+        return analyse(load(path / "race.csv"), (path / "race.log").read_text(), path.parent.name)
     except Exception as e:
         raise RuntimeError(f"{path}: {e!r}") from e
 
