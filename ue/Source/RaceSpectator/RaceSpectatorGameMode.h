@@ -50,6 +50,17 @@ class SRaceLoadingOverlay;
 class SRaceSettings;
 struct FRaceStartActions;
 
+/** The shown moment and what the shot is like: the effects read this instead of the camera's state. */
+struct FPictureMoment
+{
+	double Seconds = 0.0, Motion = 0.0;      // the picture's race time; the clock of what moves by itself
+	int64 Frame = -1, FinishFrame = -1;
+	const ACameraActor* View = nullptr;
+	float Focal = 0.f;
+	int32 Rig = INDEX_NONE, Cabin = INDEX_NONE; // trackside rig; car whose cabin the picture is in
+	bool bCloseUp = false, bTrackside = false;
+};
+
 /** The race to run, as decided before the simulation is loaded. */
 struct FRacePlan
 {
@@ -89,6 +100,7 @@ public:
 	ARaceSpectatorGameMode();
 
 	virtual void BeginPlay() override;
+	/** The one place that decides the order of a frame (docs/ue-architecture.md has the table). */
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
@@ -116,6 +128,54 @@ private:
 	void StartRaceAudio(uint32 MenuLaps);
 	bool StartWorker(FSimRaceInputs&& Inputs);
 	void SaveLastRaceSetup(const FRacePlan& Plan) const;
+	struct FPlaybackTiming
+	{
+		double RaceT = 0.0;
+		int32 Frame = -1, Published = 0;
+		int32 Camera = -1, Rig = -1, Car = -1;
+		bool bCut = false, bWaiting = false, bPaused = false;
+		float Wall = 0.f, Game = 0.f, Render = 0.f, GPU = 0.f;
+		float Scan = 0.f, Parts = 0.f, Director = 0.f, Effects = 0.f, Audio = 0.f, HUD = 0.f;
+	};
+	/** Writes how long each stage of a frame took into its row. */
+	struct FFrameTimer
+	{
+		explicit FFrameTimer(FPlaybackTiming* InRow) : Row(InRow), Start(FPlatformTime::Seconds()) {}
+		void Mark(float& Into)
+		{
+			const double T = FPlatformTime::Seconds();
+			Into = static_cast<float>((T - Start) * 1000.0);
+			Start = T;
+		}
+		FPlaybackTiming* Row;
+		double Start;
+	};
+	/** The shot on air before the cameras moved, to notice a cut. */
+	struct FShotMark { bool bShot; double StartT; int32 Rig, Car; ECamKind Kind; };
+	void TickGarageLoading();
+	bool TickGarageReload();
+	bool TickReturnToStart();
+	uint32 TakeIntroLaps();
+	void TakeViewTarget();
+	void CheckCockpitMouse();
+	bool TickMenuTestReport();
+	void TickPreroll();
+	void ShowPreroll(int64 Published, int64 Target);
+	void BeginPlayback(int64 Published, int64 Target);
+	void BeginMenuTestReport();
+	FPlaybackTiming* AddFrameStats();
+	void NoteScan(FFrameTimer& Timer);
+	void AdvanceClock(float DeltaSeconds);
+	void TickReplay(float DeltaSeconds, bool bWasReplay);
+	void MoveCamera(float DeltaSeconds, bool bReplay, bool bWasReplay);
+	FShotMark ShotMark() const;
+	void NoteShot(FFrameTimer& Timer, const FShotMark& Before);
+	void ReportLiveCamera(double MotionSeconds, float DeltaSeconds, bool bReplay);
+	FPictureMoment DescribePicture(double PictureSeconds, double MotionSeconds) const;
+	void UpdateEffects(const FPictureMoment& P);
+	void UpdateSound(const FPictureMoment& P, float DeltaSeconds);
+	void ReportPitCompare();
+	void SpeakPitCompare(bool bReplay);
 	enum class EStartMenuStep : uint8 { Busy, Open, StartRace };
 	/** Shows and steps the start menu. StartRace: the choice is made and RaceLaps holds its laps. */
 	EStartMenuStep TickStartMenu(uint32& RaceLaps);
@@ -464,15 +524,6 @@ private:
 	bool bViewTargetSet = false;
 
 	// Metrics over the playback phase.
-	struct FPlaybackTiming
-	{
-		double RaceT = 0.0;
-		int32 Frame = -1, Published = 0;
-		int32 Camera = -1, Rig = -1, Car = -1;
-		bool bCut = false, bWaiting = false, bPaused = false;
-		float Wall = 0.f, Game = 0.f, Render = 0.f, GPU = 0.f;
-		float Scan = 0.f, Parts = 0.f, Director = 0.f, Effects = 0.f, Audio = 0.f, HUD = 0.f;
-	};
 	FString TimingReportPath;
 	TArray<FPlaybackTiming> PlaybackTiming;
 	bool bCollectFrameStats = false;
