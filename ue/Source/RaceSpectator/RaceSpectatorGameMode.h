@@ -49,6 +49,13 @@ class SRaceGarageOverlay;
 class SRaceLoadingOverlay;
 class SRaceSettings;
 
+/** The race to run, as decided before the simulation is loaded. */
+struct FRacePlan
+{
+	uint32 Preset = 0, Mixed = 0, FollowGap = 0, Laps = 0;
+	bool bWetOrDamage = false; // rain and contact damage exist for this race
+};
+
 /** The subject of one shot: where to aim and how wide. */
 struct FRaceFraming
 {
@@ -87,7 +94,27 @@ public:
 private:
 	enum class EPhase : uint8 { Preroll, Playing, Done };
 
+	/** Prepares the race and starts its worker: the steps below, in this order. */
 	void StartRace(uint32 MenuLaps = 0);
+	bool DecideRace(uint32 MenuLaps, FRacePlan& Plan);
+	bool ReadScript();
+	bool ReadReportOptions();
+	bool LoadSimulation();
+	bool FillRaceInputs(FRacePlan& Plan, FSimRaceInputs& Inputs);
+	bool ReadRaceFiles(FSimRaceInputs& Inputs);
+	bool PrepareCars(const std::string& SpecJson, uint32 Mixed);
+	void ReadCarHeights(const std::string& SpecJson);
+	bool BindCarModels();
+	void BindCarEffects();
+	bool ReadModelProfiles(uint32 Mixed);
+	void BindRenderParts();
+	void ResetFacts();
+	void ResetViews();
+	bool RunSelfTests();
+	void ResetIncidents();
+	void StartRaceAudio(uint32 MenuLaps);
+	bool StartWorker(FSimRaceInputs&& Inputs);
+	void SaveLastRaceSetup(const FRacePlan& Plan) const;
 	void TickStartMenu();
 	void RemoveStartMenu();
 	bool QueueBroadcastIntro(uint32 Laps);
