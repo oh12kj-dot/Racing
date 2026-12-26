@@ -160,6 +160,46 @@ private:
 	};
 	/** The shot on air before the cameras moved, to notice a cut. */
 	struct FShotMark { bool bShot; double StartT; int32 Rig, Car; ECamKind Kind; };
+	void SetPaused(bool bPause);
+	void ShowAt(double Seconds);
+	void SetGridClock(double Seconds);
+	void ShowBanner(const FString& Text, uint64 UntilTick);
+	void StartPlayback();
+	void EndPlayback();
+	void ReleaseRecording();
+	void AdvancePicture(double RaceSeconds);
+	void HoldAtLiveEdge(bool bDrive);
+	void ClearWaiting();
+	void StartFrameClock();
+	void ResetReplayNotes();
+	void ResetAirTime();
+	bool TakeCabinCut(int32 Car);
+	void NoteCabinJump();
+	void RestInCabin();
+	void FollowCabinMotion(int32 Car);
+	void SetCameraPose(const FVector& Loc, const FRotator& Rot, float Focal);
+	FString TakeGarageReload();
+	void RemoveGarageOverlay();
+	void NoteCameraCut(bool bCut);
+	void ForgetShot();
+	void NoteDirectorJump();
+	void RestDirector();
+	void FollowPass(int32 Car, double Seconds);
+	void AskReturnToStart();
+	void SetWaitingForChoice(bool bWait);
+	void ReadIntroOptions();
+	void CancelReplay();
+	void StartFreeCamera(const FVector& Loc, const FRotator& Rot);
+	void StopFreeCamera();
+	void SetInspect(bool bOn);
+	void ShiftUp();
+	void ShiftDown();
+	void ToggleAutoShift();
+	void StartControlsBar();
+	void RemoveHud();
+	void EndStudio();
+	void ReleaseWheels();
+	void UpdatePitCompare();
 	void TickGarageLoading();
 	bool TickGarageReload();
 	bool TickReturnToStart();
@@ -432,7 +472,7 @@ private:
 	bool AimFromCabin(const FShot& Shot, const FTransform& Car);
 	/** Puts the composed pose on the app camera, with its mirror, lens and grade. */
 	void ShowShot(const FShot& Shot, const FRaceFraming& In, bool bMirror, bool bSnap);
-	void UpdateBattlePip(const FShot& Shot);
+	void UpdateBattlePip(const FShot& Shot, bool bAllowed);
 	void GradePicture(UCineCameraComponent& Cine, const FVector& AimLoc, int32 CabinCameraCar) const;
 	/** Lift [cm] a fixed rig eye needs to see Car (and Car2) over the look-ahead path of a shot (docs/camera-sightline.md). */
 	double SightLift(const FVector& Eye, int32 Rig, int32 Car, int32 Car2, double T, double* OutRoad = nullptr) const;

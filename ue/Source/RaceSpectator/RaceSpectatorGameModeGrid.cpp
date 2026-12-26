@@ -54,7 +54,7 @@ bool ARaceSpectatorGameMode::WantsGridShow() const
 
 void ARaceSpectatorGameMode::BeginGridShow()
 {
-    GridShow = -GridShowLength();
+    SetGridClock(-GridShowLength());
     GridShot = INDEX_NONE;
     bGridOpening = false;
     UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP grid show seconds=%.0f shots=%d"), GridShowLength(), int32(UE_ARRAY_COUNT(GridShots)));
@@ -75,7 +75,7 @@ double ARaceSpectatorGameMode::AdvanceGridShow(double DeltaSeconds)
         for (const FKey& Key : Keep) { bKept |= PC->WasInputKeyJustPressed(Key); }
         if (!bKept && PC->WasInputKeyJustPressed(EKeys::AnyKey)) { EndGridShow(); return 0.0; }
     }
-    GridShow += DeltaSeconds;
+    SetGridClock(GridShow + DeltaSeconds);
     if (GridShow < 0.0) { return 0.0; }
     const double Left = GridShow;
     EndGridShow();
@@ -84,9 +84,9 @@ double ARaceSpectatorGameMode::AdvanceGridShow(double DeltaSeconds)
 
 void ARaceSpectatorGameMode::EndGridShow()
 {
-    if (GridShow >= 0.0 && bGridOpening) { GridShow = 0.0; return; }
+    if (GridShow >= 0.0 && bGridOpening) { SetGridClock(0.0); return; }
     UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP grid show skipped at=%.3f"), GridShow);
-    GridShow = 0.0;
+    SetGridClock(0.0);
     if (!bGridOpening) { OpenRacePicture(); }
 }
 
