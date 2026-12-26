@@ -1861,3 +1861,26 @@ fn the_needed_braking_just_keeps_the_gap() {
     assert!(need(10.0, 22.0, 4.0) > a && need(20.0, 25.0, 4.0) > a);
     assert_eq!(need(0.5, 45.0, 4.0), 9.0, "never more than the car has");
 }
+
+#[test]
+fn a_car_is_an_obstacle_only_after_it_has_stood_on_the_track_for_five_seconds() {
+    let fx = Fx::new();
+    let after = |on: bool, t: f64, v: f64, ticks: u32| {
+        let mut rig = rig_on_flat(&fx);
+        rig.model.set_running_not_broken(on);
+        let c = PerceivedCar {
+            t,
+            s_dot: v,
+            ..car(1, 30.0, 0.0)
+        };
+        for _ in 0..ticks {
+            rig.step(&[c]);
+        }
+        rig.model.has_stood(1)
+    };
+    assert!(after(true, 0.0, 0.0, STOOD_TICKS));
+    assert!(!after(true, 0.0, 0.0, STOOD_TICKS - 1), "it may still go");
+    assert!(!after(true, 0.0, 1.0, STOOD_TICKS), "a queue that creeps");
+    assert!(!after(true, 14.0, 0.0, STOOD_TICKS), "in the pit lane");
+    assert!(!after(false, 0.0, 0.0, STOOD_TICKS), "switch off");
+}

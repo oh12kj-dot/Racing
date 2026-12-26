@@ -511,6 +511,7 @@ pub struct Driver {
     retire_stop: Option<RetireStop>,
     /// The low-speed pass by eye round a standing flagged car (A1.3); idle without a flag.
     eye: EyePass,
+    back_off: crate::back_off::BackOff,
     /// The track-frame tracker of the pass by eye and of the retiring car's park approach.
     eye_steer: EyeSteer,
     /// Read-only telemetry of the pass by eye (docs/stopped-car-on-track.md A3.8): the phase at the
@@ -665,6 +666,7 @@ impl Driver {
             pit: PitMachine::new(params),
             retire_stop: None,
             eye: EyePass::default(),
+            back_off: Default::default(),
             eye_steer: EyeSteer::new(params),
             diag_eye: (0, false),
             stab_buffer: VecDeque::with_capacity(stab_capacity),
@@ -984,6 +986,20 @@ impl Driver {
             obs.own_aero_wake,
         );
         let tau = reaction_lag(self.model.reaction_time);
+        // Racecraft v2 (contract 3.5 F): near a flagged car, a car that has stood for long is an
+        // obstacle to go round as well, not the tail of a queue to wait behind for good.
+        let stood_too: Vec<bool>;
+        let hazards = if obs.track_hazards.iter().any(|&h| h)
+            && self.racecraft.on(crate::racecraft::part::RUNNING)
+        {
+            stood_too = (0u32..)
+                .zip(obs.track_hazards)
+                .map(|(id, &h)| h || (id != obs.ego_id && self.lead_model.has_stood(id)))
+                .collect();
+            &stood_too[..]
+        } else {
+            obs.track_hazards
+        };
         let hazard_ctx = HazardContext {
             track: obs.track,
             trajectory: obs.trajectory,
@@ -996,7 +1012,7 @@ impl Driver {
             ego_half_width: obs.ego_half_width,
             preview_delay_s: self.perception.preview_delay_ticks() as f64 * SIM_DT,
             avoidance_enabled: obs.avoidance_enabled,
-            hazards: obs.track_hazards,
+            hazards,
             pit_queue: obs.pit.is_some()
                 && self.pit.phase() == Some(crate::pit::PitPhase::Approach),
         };
@@ -1098,6 +1114,32 @@ impl Driver {
             None
         };
         let eye_id = eye_cmd.and_then(|e| e.id);
+        let back_off = if any_hazard
+            && self.racecraft.on(crate::racecraft::part::RUNNING)
+            && view_fresh
+            && view.is_complete()
+            && retire.is_none()
+            && rejoin_cmd.is_none()
+            && pit_cmd.is_none()
+        {
+            self.back_off.step(
+                &crate::back_off::BackOffInput {
+                    track: obs.track,
+                    corridor: obs.corridor,
+                    own: &stabilise,
+                    psi: wrap_angle(
+                        stabilise.heading_error + obs.trajectory.heading_offset_at(stabilise.s),
+                    ),
+                    half_length: obs.ego_half_length,
+                    half_width: obs.ego_half_width,
+                },
+                view.relative_cars(obs.track),
+                |id| flagged(hazards, id),
+            )
+        } else {
+            self.back_off.reset();
+            None
+        };
         self.diag_eye = (self.eye.phase(), false);
         self.decision.set_eye_pass(eye_id);
         // Pace estimates and anomaly flags of the other cars (ADR-0012), from the same view
@@ -2903,6 +2945,19 @@ impl Driver {
             });
             self.controller.sync_steer(input.steer);
             self.diag_eye.1 = true;
+        }
+        if let Some(c) = back_off {
+            use crate::back_off::BackOffCommand as B;
+            let before = (input.throttle, input.brake);
+            input.steer = 0.0;
+            input.gear = -1;
+            input.clutch = 0.0;
+            (input.throttle, input.brake) = match c {
+                B::Reverse(throttle) => (throttle, 0.0),
+                B::Stop => (0.0, 0.65),
+            };
+            self.controller.sync_steer(input.steer);
+            pedal_source.record(P::Rejoin, before, &input);
         }
         // Pit limiter (Phase 6B Amendment 2): no throttle at the limiter's speed.
         if let Some(c) = pit_cmd {

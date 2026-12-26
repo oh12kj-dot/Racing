@@ -31,6 +31,11 @@ use sim_line::{PerformanceEnvelope, SpeedProfile, Trajectory};
 use sim_math::DetMath;
 use sim_track::{Track, TrackCoord};
 
+/// Racecraft v2: a car slower than this stands [m/s] ...
+const STANDING_MPS: f64 = 0.5;
+/// ... and after this long it is an obstacle (5 s).
+pub(crate) const STOOD_TICKS: u32 = 300;
+
 /// Time constant of the pace estimate [s].
 pub(crate) const PACE_TAU_S: f64 = 3.0;
 /// Lowest pace ratio.
@@ -233,6 +238,8 @@ struct CarState {
     normal_ticks: u32,
     /// Racecraft v2: ticks since it was last quick enough or gaining speed.
     slow_ticks: u32,
+    /// Racecraft v2: ticks it has stood still in a row.
+    stood_ticks: u32,
 }
 
 /// Read-only telemetry of the lead model.
@@ -339,6 +346,12 @@ impl LeadModel {
         self.running_not_broken && self.state(id).is_some_and(|s| s.running)
     }
 
+    /// Racecraft v2 (contract 3.5 F): `id` has stood still so long that it is an obstacle, not the
+    /// tail of a queue (false with the switch off).
+    pub(crate) fn has_stood(&self, id: u32) -> bool {
+        self.running_not_broken && self.state(id).is_some_and(|s| s.stood_ticks >= STOOD_TICKS)
+    }
+
     /// Racecraft v2: whether `id` is on the track and points forward, however hard it brakes.
     pub(crate) fn is_forward(&self, id: u32) -> bool {
         self.running_not_broken && self.state(id).is_some_and(|s| s.forward)
@@ -441,6 +454,7 @@ impl LeadModel {
             corner_ratio: 0.0,
             normal_ticks: ANOMALY_CLEAR_TICKS,
             slow_ticks: 0,
+            stood_ticks: 0,
         });
         st.anomalous = true;
         self.cars[i] = Some(st);
@@ -509,6 +523,7 @@ impl LeadModel {
                 corner_ratio: 0.0,
                 normal_ticks: ANOMALY_CLEAR_TICKS,
                 slow_ticks: 0,
+                stood_ticks: 0,
             });
             let s_abs = ctx.track.wrap_s(ctx.ego_s + c.ds);
             let v_ref = ctx.profile.v_at(s_abs).max(V_REF_FLOOR_MPS);
@@ -604,6 +619,15 @@ impl LeadModel {
             }
             let going = st.ratio.max(st.corner_ratio) >= MISTAKE_MOVING_RATIO
                 || -st.decel >= SLOW_ACCEL_WAIVER_MPS2;
+            // Between the track's own edges: a car in its pit box is nobody's obstacle.
+            let edges = ctx.track.frame_at(s_abs);
+            let on_track = c.t <= edges.width_left && c.t >= -edges.width_right;
+            st.stood_ticks =
+                if on_track && c.s_dot.abs() < STANDING_MPS && c.t_dot.abs() < STANDING_MPS {
+                    st.stood_ticks.saturating_add(1)
+                } else {
+                    0
+                };
             st.slow_ticks = if going {
                 0
             } else {
