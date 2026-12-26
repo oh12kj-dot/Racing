@@ -1272,7 +1272,7 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 	{
 		return; // Fail() already called
 	}
-	if (Run.bUseDirector) { HeatShimmer.Bind(GetWorld(), Track, Run.bRaceRain); }
+	if (Run.bUseDirector) { HeatShimmer.Bind(GetWorld(), Venue.Track, Run.bRaceRain); }
 
 	StartRaceAudio(MenuLaps);
 	if (!StartWorker(MoveTemp(Inputs))) return;
@@ -1598,7 +1598,7 @@ bool ARaceSpectatorGameMode::BindCarModels()
             return false;
         }
     }
-    else GT3Effects.Bind(GetWorld(),CarActors,&Track);
+    else GT3Effects.Bind(GetWorld(),CarActors,&Venue.Track);
 	return true;
 }
 
@@ -1610,7 +1610,7 @@ void ARaceSpectatorGameMode::BindCarEffects()
         FTyreMarkStyle Marks;
         if (Run.bFormulaRace) { Marks.FrontM=.29f; Marks.RearM=.38f; }
         else { Marks.FrontM=.24f; Marks.RearM=.28f; Marks.bMarbles=false; }
-        ClassMarks.Bind(GetWorld(),{},&Track,Marks);
+        ClassMarks.Bind(GetWorld(),{},&Venue.Track,Marks);
     }
     {
         const ECourseCar Kind=Run.bFormulaRace ? ECourseCar::Formula : Run.bRoadRace ? ECourseCar::Road : ECourseCar::GT3;
@@ -1619,7 +1619,7 @@ void ARaceSpectatorGameMode::BindCarEffects()
     }
     if (!Run.bRaceRain && (!CourseSmoke.IsBound() || !CourseLook::LockSmoke())) BrakeLockSmoke.Bind(this);
 	if (!CourseSmoke.IsBound() || !CourseLook::Dust()) { RaceDust.Bind(GetWorld(), Run.bCmdVenueWalls); }
-	YellowFlags.Bind(GetWorld(),Track);
+	YellowFlags.Bind(GetWorld(),Venue.Track);
 	{
 		TArray<FRaceImpactFx::FWheelDisc> Hot;
 		TArray<FGT3Effects::FPipe> Pipes;
@@ -1629,7 +1629,7 @@ void ARaceSpectatorGameMode::BindCarEffects()
 		if (!Pipes.IsEmpty() && CourseLook::ClassExhaust()) { GT3Effects.BindPipes(Pipes); }
 	}
 	LensDrops.Bind(this, Run.bRaceRain);
-    if (!Run.bFormulaRace && !Run.bRoadRace) GT3Cockpit.Bind(GetWorld(),CarActors,Track);
+    if (!Run.bFormulaRace && !Run.bRoadRace) GT3Cockpit.Bind(GetWorld(),CarActors,Venue.Track);
     if (Run.bRaceRain) WetVisuals.Bind(this,CarActors,!Run.bFormulaRace && !Run.bRoadRace,Run.bRoadRace?&RoadGrid:nullptr);
 }
 
@@ -1827,7 +1827,7 @@ void ARaceSpectatorGameMode::StartRaceAudio(uint32 MenuLaps)
     // the sim never sees them). Set before the audio cast (surname callouts) and the HUD draw.
     // In a series they are drawn once for all its races.
     RaceRoster::SetSeed(BeginSeriesRace(MenuLaps!=0));
-    RaceAudio.Init(this,Track,SimAssetsDir(),SoundStyles,Run.Seed,Run.bFormulaRace,Run.bRoadRace);
+    RaceAudio.Init(this,Venue.Track,SimAssetsDir(),SoundStyles,Run.Seed,Run.bFormulaRace,Run.bRoadRace);
     PitComparison.Reset();
     PitCompareView={};
     LastPitCompareKey=LastPitSpokenKey=-1;
@@ -2381,8 +2381,8 @@ void ARaceSpectatorGameMode::UpdateEffects(const FPictureMoment& P)
 {
 	const FVector Eye = P.View->GetActorLocation();
     if ((!Run.bFormulaRace && !Run.bRoadRace) || CourseLook::ClassExhaust()) GT3Effects.UpdateHeat(*Playback.Recording, P.Frame, P.Motion, CarTransforms, Eye);
-    RaceDust.Update(*Playback.Recording, P.Frame, Track, Eye);
-    CourseSmoke.Update(*Playback.Recording, P.Frame, Track, Eye);
+    RaceDust.Update(*Playback.Recording, P.Frame, Venue.Track, Eye);
+    CourseSmoke.Update(*Playback.Recording, P.Frame, Venue.Track, Eye);
     HeatShimmer.Update(P.Motion, P.Focal, P.bCloseUp);
     if (Run.bRaceRain)
     {
@@ -2440,7 +2440,7 @@ void ARaceSpectatorGameMode::UpdateSound(const FPictureMoment& P, float DeltaSec
 
 void ARaceSpectatorGameMode::UpdatePitCompare()
 {
-	PitCompareView = Run.TotalLaps==8 ? PitComparison.Update(*Playback.Recording,Playback.ShownFrame(),Track.Length)
+	PitCompareView = Run.TotalLaps==8 ? PitComparison.Update(*Playback.Recording,Playback.ShownFrame(),Venue.Track.Length)
 		: FPitComparison::FView{};
 }
 
@@ -2839,7 +2839,7 @@ void ARaceSpectatorGameMode::UpdateVenueScreens(double PictureSeconds)
 	{
 		HalfAngle = 1.2 * FMath::Atan2(0.5 * Lens->Filmback.SensorWidth, FMath::Max(1.f, Lens->CurrentFocalLength));
 	}
-	if (!VenueScreens.WantsPicture(Second, ViewActor->GetActorLocation(), ViewActor->GetActorForwardVector(), HalfAngle)) { return; }
+	if (!Venue.VenueScreens.WantsPicture(Second, ViewActor->GetActorLocation(), ViewActor->GetActorForwardVector(), HalfAngle)) { return; }
 	const int64 FrameIdx = FMath::Clamp<int64>(Second * SimFrameHz, 0, Published - 1);
 	const FSimFrame& F = Playback.Recording->Get(FrameIdx);
 	FHudModel Tower;
@@ -2859,7 +2859,7 @@ void ARaceSpectatorGameMode::UpdateVenueScreens(double PictureSeconds)
 		Line.State = R.State;
 		Line.Colour = FLinearColor(RaceRoster::LiveryOf(R.Car).Body);
 	}
-	VenueScreens.Draw(Second, Picture);
+	Venue.VenueScreens.Draw(Second, Picture);
 	static const FString TracePath = []
 	{
 		FString Path;
@@ -3187,7 +3187,7 @@ void ARaceSpectatorGameMode::UpdateBroadcastHud(FHudModel& M, int64 Frame, const
         return;
     }
 
-    if (!IsLiveBroadcastView() || bJumpedSinceDirector || !bHasAppliedShot || Track.Length <= 0.0) { return; }
+    if (!IsLiveBroadcastView() || bJumpedSinceDirector || !bHasAppliedShot || Venue.Track.Length <= 0.0) { return; }
     const FShot& Shot = AppliedShot;
     const EBroadcastFocus Focus = Shot.BroadcastFocus;
     const bool bBattle = Focus == EBroadcastFocus::Closing || Focus == EBroadcastFocus::SideBySide
@@ -3228,15 +3228,15 @@ void ARaceSpectatorGameMode::UpdateBroadcastHud(FHudModel& M, int64 Frame, const
     const auto* B = FindStatus(F, static_cast<uint32>(Shot.FocusRival));
     if (!A || !B || A->run_state != SIM_RUN_RUNNING || B->run_state != SIM_RUN_RUNNING) { return; }
     if (!FMath::IsFinite(A->s) || !FMath::IsFinite(B->s) || !A->position || !B->position) { return; }
-    double D = (static_cast<double>(A->laps) - static_cast<double>(B->laps)) * Track.Length + A->s - B->s;
+    double D = (static_cast<double>(A->laps) - static_cast<double>(B->laps)) * Venue.Track.Length + A->s - B->s;
     if (bPit)
     {
         if (A->pit_phase != SIM_PIT_RELEASED && A->pit_phase != SIM_PIT_RACING) { return; }
         if (B->pit_phase != SIM_PIT_RACING) { return; }
         // Pit geometry can cross the start/finish coordinate ahead of the race surface.
-        D = FMath::Fmod(D, Track.Length);
-        if (D > Track.Length * 0.5) { D -= Track.Length; }
-        if (D < -Track.Length * 0.5) { D += Track.Length; }
+        D = FMath::Fmod(D, Venue.Track.Length);
+        if (D > Venue.Track.Length * 0.5) { D -= Venue.Track.Length; }
+        if (D < -Venue.Track.Length * 0.5) { D += Venue.Track.Length; }
         if (FMath::Abs(D) > 75.0) { return; }
         M.StoryLabel = TEXT("PIT REJOIN");
     }
@@ -3281,11 +3281,11 @@ double ARaceSpectatorGameMode::TimeBehind(int64 FrameIdx, uint32 AheadCar, const
 		// From the grid the car ahead started past this point: no crossing to time yet, so use
 		// the distance between them over this car's speed (first lap only).
 		const SimCarStatus* A = FindStatus(Playback.Recording->Get(FrameIdx), AheadCar);
-		if (!A || Track.Length <= 0.0)
+		if (!A || Venue.Track.Length <= 0.0)
 		{
 			return std::numeric_limits<double>::quiet_NaN();
 		}
-		const double D = (static_cast<double>(A->laps) - static_cast<double>(Car.laps)) * Track.Length + (A->s - Car.s);
+		const double D = (static_cast<double>(A->laps) - static_cast<double>(Car.laps)) * Venue.Track.Length + (A->s - Car.s);
 		return D / FMath::Max(Car.speed_mps, 5.0);
 	}
 	int64 Lo = 0, Hi = FrameIdx; // Reached(Lo) false, Reached(Hi) true
@@ -3835,11 +3835,11 @@ void ARaceSpectatorGameMode::ApplyPlayback(double Seconds)
 	const FSimFrame& A = Playback.Recording->Get(F0);
 	const FSimFrame& B = Playback.Recording->Get(F1);
 	const double VenueSeconds = Playback.GridShow < 0.0 ? Playback.GridShow : Seconds;
-	VenueFacilities.UpdateCrowd(VenueSeconds,FVenueCrowdStimulus::FromRecording(*Playback.Recording,FVenueCrowdStimulus::PoseSeconds(Seconds)));
+	Venue.VenueFacilities.UpdateCrowd(VenueSeconds,FVenueCrowdStimulus::FromRecording(*Playback.Recording,FVenueCrowdStimulus::PoseSeconds(Seconds)));
 	// The start lights stay dark until the race's own countdown begins.
-	if (Playback.GridShow < 0.0) { VenueFacilities.UpdateStartLights(0,0); }
-	else { VenueFacilities.UpdateStartLights(A.SimTick,A.GreenTick); }
-	VenueWind.Update(VenueSeconds);
+	if (Playback.GridShow < 0.0) { Venue.VenueFacilities.UpdateStartLights(0,0); }
+	else { Venue.VenueFacilities.UpdateStartLights(A.SimTick,A.GreenTick); }
+	Venue.VenueWind.Update(VenueSeconds);
 	const int64 EffectFrame=FMath::Clamp<int64>(FMath::FloorToInt64(FramePos+1.0e-6),0,Published-1);
 	if (!Run.bFormulaRace && !Run.bRoadRace) GT3Effects.ApplyLamps(*Playback.Recording,EffectFrame);
 	else if (CourseLook::ClassTyreMarks()) ClassMarks.Apply(*Playback.Recording,EffectFrame);
@@ -4242,7 +4242,7 @@ FString ARaceSpectatorGameMode::CountDust()
 		// Census over the whole recording (read only): how much dust and smoke the race produces.
 		const int64 Total=Playback.Recording->NumPublished();
 		RaceDust.ResetCounters();
-		for (int64 F=0; F<Total; F+=15) { RaceDust.Update(*Playback.Recording,F,Track,FVector(0,0,5000)); }
+		for (int64 F=0; F<Total; F+=15) { RaceDust.Update(*Playback.Recording,F,Venue.Track,FVector(0,0,5000)); }
 		DustLine=FString::Printf(TEXT("run_dust bound=1 dust_puffs=%d smoke_puffs=%d peak_puffs=%d first_dust_frame=%lld first_smoke_frame=%lld dust_st=%.1f,%.1f smoke_st=%.1f,%.1f dust_logged_gravel_share=%.3f\n"),
 			RaceDust.DustPuffsSeen(),RaceDust.SmokePuffsSeen(),RaceDust.PuffPeak(),RaceDust.FirstDustFrame(),RaceDust.FirstSmokeFrame(),
 			RaceDust.FirstDustST().X,RaceDust.FirstDustST().Y,RaceDust.FirstSmokeST().X,RaceDust.FirstSmokeST().Y,RaceDust.DustLoggedGravelShare());
@@ -4402,11 +4402,11 @@ void ARaceSpectatorGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 bool ARaceSpectatorGameMode::SetupTrackAndRigs()
 {
-	if (!BuildCircuit()) return false;
+	if (!Venue.BuildCircuit()) return false;
 	if (Run.bCmdVenueWalls && !FSimAppOptions::Get().bNoVenueScenery)
 	{
 		FString PitJson;
-		if (!BuildVenue(PitJson) || !PreparePitCrew(PitJson) || !BuildRoadDetail()) return false;
+		if (!Venue.BuildVenue(PitJson) || !PreparePitCrew(PitJson) || !Venue.BuildRoadDetail()) return false;
 	}
 	if (!LoadRigs()) return false;
 	GiveRigsTo(*Director);
@@ -4414,54 +4414,8 @@ bool ARaceSpectatorGameMode::SetupTrackAndRigs()
 	FindSectorBounds();
 	DrawTrackMap();
 	SpawnPip();
-	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP rigs=%d lap_m=%.1f sectors=%d map=%d pip=%d"), RigS.Num(), Track.Length,
+	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP rigs=%d lap_m=%.1f sectors=%d map=%d pip=%d"), RigS.Num(), Venue.Track.Length,
 		LapSectorCount, bMapReady ? 1 : 0, PipCamActor.IsValid() ? 1 : 0);
-	return true;
-}
-
-bool ARaceSpectatorGameMode::BuildCircuit()
-{
-	FString Error;
-	if (!Track.Load(SimAssetsDir() / TEXT("tracks/aoyama_ring.frames.json"), Error) || !SpawnTrackMesh(GetWorld(), Track, Error, Run.bRaceRain, Run.bCmdVenueWalls))
-	{
-		Fail(FString::Printf(TEXT("track: %s"), *Error), 3);
-		return false;
-	}
-	return true;
-}
-
-/** -SimAppVenueProbe=: how far the venue's construction got. */
-void ARaceSpectatorGameMode::MarkVenue(const TCHAR* Step) const
-{
-	FString File;
-	if (!FSimAppOptions::Get().VenueProbe.Read(File) || File.IsEmpty()) return;
-	FFileHelper::SaveStringToFile(FString(Step) + TEXT("\n"), *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
-		&IFileManager::Get(), FILEWRITE_Append);
-}
-
-bool ARaceSpectatorGameMode::BuildVenue(FString& PitJson)
-{
-    MarkVenue(TEXT("terrain-start"));
-    const bool bPolish = !FSimAppOptions::Get().bNoVenuePolish;
-    if (!VenueScene.Build(GetWorld(), Track,bPolish))
-    {
-        Fail(TEXT("cannot create Aoyama background terrain"), 3);
-        return false;
-    }
-    MarkVenue(TEXT("terrain-ready"));
-    bVenueSight = !FSimAppOptions::Get().bNoVenueSight;
-    if (!FFileHelper::LoadFileToString(PitJson, *(SimAssetsDir() / TEXT("tracks/aoyama_ring.pit.json"))) ||
-        !VenueFacilities.Build(GetWorld(),Track,VenueScene,PitJson,bPolish,VenueMotion::WindDirection(Run.Seed)))
-    {
-        MarkVenue(TEXT("facilities-failed"));
-        Fail(TEXT("cannot create Aoyama trackside facilities"),3);
-        return false;
-    }
-    MarkVenue(bPolish ? TEXT("facilities-polished") : TEXT("facilities-baseline"));
-    MarkVenue(TEXT("facilities-ready"));
-    if (bPolish && FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1)
-        VenueScreens.Build(GetWorld(),Track,VenueScene);
-    VenueWind.Begin(GetWorld(),Run.Seed);
 	return true;
 }
 
@@ -4469,21 +4423,9 @@ bool ARaceSpectatorGameMode::PreparePitCrew(const FString& PitJson)
 {
     if (!Run.bRoadRace || (Run.TotalLaps==8 && !FSimAppOptions::Get().bNoPitCrew))
     {
-        const bool bCrewReady=PitCrew.Build(GetWorld(),Track,PitJson,Run.bFormulaRace,Run.TotalLaps==8,Run.bRoadRace,SimAssetsDir());
+        const bool bCrewReady=PitCrew.Build(GetWorld(),Venue.Track,PitJson,Run.bFormulaRace,Run.TotalLaps==8,Run.bRoadRace,SimAssetsDir());
         if (Run.bRoadRace && !bCrewReady) { Fail(TEXT("cannot prepare Road Sport pit crew"),3); return false; }
     }
-	return true;
-}
-
-bool ARaceSpectatorGameMode::BuildRoadDetail()
-{
-    if (!SpawnVenueRoadDetail(GetWorld(),Track,VenueScene))
-    {
-        MarkVenue(TEXT("road-markings-failed"));
-        Fail(TEXT("cannot create Aoyama road markings"),3);
-        return false;
-    }
-    MarkVenue(TEXT("road-markings-ready"));
 	return true;
 }
 
@@ -4504,8 +4446,8 @@ bool ARaceSpectatorGameMode::LoadRigs()
 		const double S = C->GetNumberField(TEXT("s"));
 		RigS.Add(S);
 		const double Lateral = C->GetNumberField(TEXT("t"));
-		RigLoc.Add(Track.ToUe(S, Lateral, C->GetNumberField(TEXT("height"))));
-		LowRigLoc.Add(Track.ToUe(S, Lateral, 2.9));
+		RigLoc.Add(Venue.Track.ToUe(S, Lateral, C->GetNumberField(TEXT("height"))));
+		LowRigLoc.Add(Venue.Track.ToUe(S, Lateral, 2.9));
 	}
 	return true;
 }
@@ -4513,8 +4455,8 @@ bool ARaceSpectatorGameMode::LoadRigs()
 /** The director chooses among these rigs, and asks here how high each must stand to see a car. */
 void ARaceSpectatorGameMode::GiveRigsTo(IRaceDirector& Chooser)
 {
-	Chooser.SetRigs(RigS, Track.Length);
-	if (bRigSight && bVenueSight)
+	Chooser.SetRigs(RigS, Venue.Track.Length);
+	if (bRigSight && Venue.bVenueSight)
 	{
 		// Rig choice and the tripod lift see the same wall/hill model, along the shot's path.
 		Chooser.SetRigSight([this](int32 Rig, EBroadcastRig Kind, int32 Car, int32 Car2, double T) -> double
@@ -4576,14 +4518,14 @@ void ARaceSpectatorGameMode::FindSectorBounds()
 	LapSectorBounds.Reset();
 	LapSectorSfIdx = INDEX_NONE;
 	LapSectorCount = 0;
-	if (Track.Length > 0.0 && !Track.SectorSplits.IsEmpty())
+	if (Venue.Track.Length > 0.0 && !Venue.Track.SectorSplits.IsEmpty())
 	{
-		for (const double F : Track.SectorSplits)
+		for (const double F : Venue.Track.SectorSplits)
 		{
-			LapSectorBounds.Add(F * Track.Length);
+			LapSectorBounds.Add(F * Venue.Track.Length);
 		}
-		double Sf = FMath::Fmod(Track.StartFinishS, Track.Length);
-		if (Sf < 0.0) { Sf += Track.Length; }
+		double Sf = FMath::Fmod(Venue.Track.StartFinishS, Venue.Track.Length);
+		if (Sf < 0.0) { Sf += Venue.Track.Length; }
 		LapSectorBounds.Add(Sf);
 		LapSectorBounds.Sort();
 		TArray<double> Unique;
@@ -4610,10 +4552,10 @@ void ARaceSpectatorGameMode::DrawTrackMap()
 	// Track-map centreline, normalized once (stations are sim x/z on the ground plane).
 	MapLinePts.Reset();
 	bMapReady = false;
-	if (Track.Stations.Num() >= 2 && Track.Length > 0.0)
+	if (Venue.Track.Stations.Num() >= 2 && Venue.Track.Length > 0.0)
 	{
 		double MinX = TNumericLimits<double>::Max(), MaxX = -MinX, MinZ = MinX, MaxZ = -MinX;
-		for (const FTrackStation& St : Track.Stations)
+		for (const FTrackStation& St : Venue.Track.Stations)
 		{
 			MinX = FMath::Min(MinX, St.Pos.X); MaxX = FMath::Max(MaxX, St.Pos.X);
 			MinZ = FMath::Min(MinZ, St.Pos.Z); MaxZ = FMath::Max(MaxZ, St.Pos.Z);
@@ -4623,10 +4565,10 @@ void ARaceSpectatorGameMode::DrawTrackMap()
 		MapMinZ = MinZ - PadZ;
 		MapInvX = 1.0 / FMath::Max(1.0, (MaxX - MinX) + 2.0 * PadX);
 		MapInvZ = 1.0 / FMath::Max(1.0, (MaxZ - MinZ) + 2.0 * PadZ);
-		const int32 Stride = FMath::Max(1, Track.Stations.Num() / 360);
-		for (int32 I = 0; I < Track.Stations.Num(); I += Stride)
+		const int32 Stride = FMath::Max(1, Venue.Track.Stations.Num() / 360);
+		for (int32 I = 0; I < Venue.Track.Stations.Num(); I += Stride)
 		{
-			const FTrackStation& St = Track.Stations[I];
+			const FTrackStation& St = Venue.Track.Stations[I];
 			MapLinePts.Add(FVector2D((St.Pos.X - MapMinX) * MapInvX, (St.Pos.Z - MapMinZ) * MapInvZ));
 		}
 		bMapReady = MapLinePts.Num() >= 2;
@@ -4694,8 +4636,8 @@ void ARaceSpectatorGameMode::BuildDirectorInput(int64 FrameIdx, FDirectorInput& 
 		{
 			auto& C = Out.Traffic[S.car];
 			// S may be wrapped or unwrapped depending on the sim's track projection.
-			const double Local = FMath::Fmod(FMath::Fmod(S.s, Track.Length) + Track.Length, Track.Length);
-			C.ProgressM = static_cast<double>(S.laps) * Track.Length + Local;
+			const double Local = FMath::Fmod(FMath::Fmod(S.s, Venue.Track.Length) + Venue.Track.Length, Venue.Track.Length);
+			C.ProgressM = static_cast<double>(S.laps) * Venue.Track.Length + Local;
 			C.LateralM = S.t;
 			C.SpeedMps = S.speed_mps;
 			C.Position = static_cast<int32>(S.position);
@@ -4738,7 +4680,7 @@ void ARaceSpectatorGameMode::BuildDirectorInput(int64 FrameIdx, FDirectorInput& 
 	Out.GreenT = FMath::Max(GreenT, 0.0);
 
 	// The finish: from the leader's last lap with 12 s or less to the line until 4 s after the flag.
-	if (F.ClassCount > 0 && Run.TotalLaps > 0 && Track.Length > 0.0)
+	if (F.ClassCount > 0 && Run.TotalLaps > 0 && Venue.Track.Length > 0.0)
 	{
 		const uint32 Lead = F.Classification[0];
 		const SimCarStatus* S = FindStatus(F, Lead);
@@ -4749,8 +4691,8 @@ void ARaceSpectatorGameMode::BuildDirectorInput(int64 FrameIdx, FDirectorInput& 
 		}
 		else if (S && S->run_state == SIM_RUN_RUNNING && RacingLaps(S->laps) + 1 == Run.TotalLaps)
 		{
-			const double Local = FMath::Fmod(FMath::Fmod(S->s, Track.Length) + Track.Length, Track.Length);
-			bFinish = (Track.Length - Local) / FMath::Max(1.0, static_cast<double>(S->speed_mps)) <= 12.0;
+			const double Local = FMath::Fmod(FMath::Fmod(S->s, Venue.Track.Length) + Venue.Track.Length, Venue.Track.Length);
+			bFinish = (Venue.Track.Length - Local) / FMath::Max(1.0, static_cast<double>(S->speed_mps)) <= 12.0;
 		}
 		if (bFinish)
 		{
@@ -4767,13 +4709,13 @@ void ARaceSpectatorGameMode::ScanIncidents()
 {
 	// Director v1: incidents found in the recording, frame by frame as it is published (the same
 	// for every playback, so seeking shows the same facts). Read-only.
-	if (Track.Stations.Num() < 2)
+	if (Venue.Track.Stations.Num() < 2)
 	{
 		return;
 	}
 	if (RefBins.Num() == 0)
 	{
-		RefBins.SetNum(FMath::Max(1, FMath::CeilToInt32(Track.Length / RefBinM)));
+		RefBins.SetNum(FMath::Max(1, FMath::CeilToInt32(Venue.Track.Length / RefBinM)));
 	}
 	const int64 Published = Playback.Recording->NumPublished();
 	for (; IncidentScanned < Published; ++IncidentScanned)
@@ -4807,10 +4749,10 @@ void ARaceSpectatorGameMode::ScanIncidents()
 				continue;
 			}
 			LastRunState[Car] = S.run_state;
-			const FTrackStation St = Track.At(S.s);
+			const FTrackStation St = Venue.Track.At(S.s);
 			// The normal speed at this place: median of every car's entry speed into this 10 m bin
 			// (64-sample ring, forward scan only, so the same recording gives the same answer).
-			const int32 Bin = FMath::Clamp(static_cast<int32>(FMath::Fmod(FMath::Fmod(S.s, Track.Length) + Track.Length, Track.Length) / RefBinM), 0, RefBins.Num() - 1);
+			const int32 Bin = FMath::Clamp(static_cast<int32>(FMath::Fmod(FMath::Fmod(S.s, Venue.Track.Length) + Venue.Track.Length, Venue.Track.Length) / RefBinM), 0, RefBins.Num() - 1);
 			const bool bRacing = S.pit_phase == SIM_PIT_RACING;
 			if (bRacing && Bin != RefLastBin[Car])
 			{
@@ -4838,7 +4780,7 @@ void ARaceSpectatorGameMode::ScanIncidents()
 			if (!bRacing) { OffRun[Car] = 0; }
 			const bool bOff = OffRun[Car] >= SimFrameHz / 2;
 			// Heading against the track direction (sim frame: body +X is forward).
-			const FVector3d Tan = (Track.At(S.s + 0.5).Pos - Track.At(S.s - 0.5).Pos).GetSafeNormal();
+			const FVector3d Tan = (Venue.Track.At(S.s + 0.5).Pos - Venue.Track.At(S.s - 0.5).Pos).GetSafeNormal();
 			const SimPose& P = F.Body[C]; // same array index as F.Status[C] (spawn order)
 			const FQuat4d Q(P.orientation[0], P.orientation[1], P.orientation[2], P.orientation[3]);
 			const FVector3d Fwd = Q.RotateVector(FVector3d(1.0, 0.0, 0.0));
@@ -4909,7 +4851,7 @@ void ARaceSpectatorGameMode::NoteContactsAndYellows(const FSimFrame& F, int32 N)
 	// Common gaps item 3 (docs/commentary-common-gaps.md), for the commentary only. A new car/car touch: the
 	// solver keeps the strongest contact so far for each car, so a new one shows as a change in it (the same
 	// test as RaceImpactFx). The other car is the nearest running car within 8 m along and 3.5 m across.
-	if (IncidentScanned >= 1 && Track.Length > 0.0)
+	if (IncidentScanned >= 1 && Venue.Track.Length > 0.0)
 	{
 		const FSimFrame& E = Playback.Recording->Get(IncidentScanned - 1);
 		for (int32 C = 0; C < N; ++C)
@@ -4928,9 +4870,9 @@ void ARaceSpectatorGameMode::NoteContactsAndYellows(const FSimFrame& F, int32 N)
 			{
 				const SimCarStatus& O = F.Status[J];
 				if (J == C || O.run_state != SIM_RUN_RUNNING || O.car >= static_cast<uint32>(SimMaxCars)) { continue; }
-				double D = FMath::Fmod(O.s - S.s, Track.Length);
-				if (D > Track.Length * 0.5) { D -= Track.Length; }
-				else if (D < -Track.Length * 0.5) { D += Track.Length; }
+				double D = FMath::Fmod(O.s - S.s, Venue.Track.Length);
+				if (D > Venue.Track.Length * 0.5) { D -= Venue.Track.Length; }
+				else if (D < -Venue.Track.Length * 0.5) { D += Venue.Track.Length; }
 				const double Across = FMath::Abs(O.t - S.t);
 				if (FMath::Abs(D) < 8.0 && Across < 3.5 && FMath::Abs(D) + Across < Best) { Best = FMath::Abs(D) + Across; Other = J; }
 			}
@@ -5196,7 +5138,7 @@ bool ARaceSpectatorGameMode::HasUrgentLiveAction(const FSimFrame& Frame) const
 		if (!A || !B || A->run_state != SIM_RUN_RUNNING || B->run_state != SIM_RUN_RUNNING ||
 			A->pit_phase != SIM_PIT_RACING || B->pit_phase != SIM_PIT_RACING ||
 			A->speed_mps < 13. || B->speed_mps < 13. || FMath::Abs(A->t) > 10. || FMath::Abs(B->t) > 10.) continue;
-		const double Ds = FMath::Abs((double(A->laps) - double(B->laps)) * Track.Length + A->s - B->s);
+		const double Ds = FMath::Abs((double(A->laps) - double(B->laps)) * Venue.Track.Length + A->s - B->s);
 		const double Dy = FMath::Abs(A->t - B->t);
 		if ((Ds < 5.0 && Dy > 1.6 && Dy < 7.) ||
 			(Ds >= 5.0 && Ds < 11. && B->speed_mps - A->speed_mps > 3.5)) return true;
@@ -5436,14 +5378,14 @@ void ARaceSpectatorGameMode::AimInstantReplay(float DeltaSeconds, bool bSnap)
 		const double TrackS = Status ? Status->s : 0.;
 		// Fixed eye ahead of the recorded swap, not a pursuit drone. For the whole
 		// insert only the pan/tilt and lens change.
-		const auto Station = Track.At(TrackS + 70.);
+		const auto Station = Venue.Track.At(TrackS + 70.);
 		const bool bLeft = Station.WidthLeft < Station.WidthRight;
 		const double Lateral = bLeft ? Station.WidthLeft + 11. : -Station.WidthRight - 11.;
-		InstantReplayEye = Track.ToUe(TrackS + 70., Lateral, 6.4);
-		if (bVenueSight)
+		InstantReplayEye = Venue.Track.ToUe(TrackS + 70., Lateral, 6.4);
+		if (Venue.bVenueSight)
 		{
-			const double Lift = FMath::Max(VenueScene.RequiredLift(InstantReplayEye, ALoc + FVector(0,0,70.)),
-				VenueScene.RequiredLift(InstantReplayEye, BLoc + FVector(0,0,70.)));
+			const double Lift = FMath::Max(Venue.VenueScene.RequiredLift(InstantReplayEye, ALoc + FVector(0,0,70.)),
+				Venue.VenueScene.RequiredLift(InstantReplayEye, BLoc + FVector(0,0,70.)));
 			InstantReplayEye.Z += FMath::Clamp(Lift, 0., 1600.);
 		}
 	}
@@ -5481,7 +5423,7 @@ double ARaceSpectatorGameMode::SightLift(const FVector& Eye, int32 Rig, int32 Ca
 	// the envelope reaches this far beyond each edge.
 	constexpr double EdgeMarginM = 1.0;
 	constexpr double CapCm = FRaceDirectorV1::RigLiftCapCm; // beyond it the rig is dropped: only "too much" matters
-	if (!bVenueSight || !VenueScene.IsReady() || !Playback.Recording || Playback.Recording->NumPublished() <= 0 || Track.Length <= 0.0)
+	if (!Venue.bVenueSight || !Venue.VenueScene.IsReady() || !Playback.Recording || Playback.Recording->NumPublished() <= 0 || Venue.Track.Length <= 0.0)
 	{
 		return 0.0;
 	}
@@ -5494,21 +5436,21 @@ double ARaceSpectatorGameMode::SightLift(const FVector& Eye, int32 Rig, int32 Ca
 		| (static_cast<uint64>(static_cast<uint32>(FMath::RoundToInt(Eye.Z) + 100000)) << 20);
 	const auto EnvelopeAt = [&](double Along) -> double
 	{
-		const int64 Station = static_cast<int64>(FMath::FloorToDouble(FMath::Fmod(Along, Track.Length) / StepM));
+		const int64 Station = static_cast<int64>(FMath::FloorToDouble(FMath::Fmod(Along, Venue.Track.Length) / StepM));
 		const uint64 Key = EyeKey | static_cast<uint64>(Station);
 		if (const float* Hit = RoadEnvelopeCache.Find(Key))
 		{
 			return *Hit;
 		}
 		const double StationS = FMath::FloorToDouble(Along / StepM) * StepM;
-		const FTrackStation St = Track.At(StationS);
+		const FTrackStation St = Venue.Track.At(StationS);
 		const double Span = St.WidthLeft + St.WidthRight + 2.0 * EdgeMarginM;
 		const int32 N = FMath::Max(2, FMath::CeilToInt(Span / LateralStepM) + 1);
 		double Need = 0.0;
 		for (int32 I = 0; I < N; ++I)
 		{
 			const double Lateral = -St.WidthRight - EdgeMarginM + Span * I / (N - 1);
-			Need = FMath::Max(Need, VenueScene.RequiredLift(Eye, Track.ToUe(StationS, Lateral, 0.62)));
+			Need = FMath::Max(Need, Venue.VenueScene.RequiredLift(Eye, Venue.Track.ToUe(StationS, Lateral, 0.62)));
 		}
 		RoadEnvelopeCache.Add(Key, static_cast<float>(Need));
 		return Need;
@@ -5523,15 +5465,15 @@ double ARaceSpectatorGameMode::SightLift(const FVector& Eye, int32 Rig, int32 Ca
 		double Reach = FMath::Max(MinSpeed, static_cast<double>(S->speed_mps)) * HorizonS;
 		if (RigS.IsValidIndex(Rig))
 		{
-			Reach = FMath::Min(Reach, Track.Delta(S->s, RigS[Rig]) + RigLostM + OvershootM); // beyond this the rig is lost
+			Reach = FMath::Min(Reach, Venue.Track.Delta(S->s, RigS[Rig]) + RigLostM + OvershootM); // beyond this the rig is lost
 		}
 		for (double Along = S->s; Along <= S->s + FMath::Max(0.0, Reach) + 1.e-9; Along += StepM)
 		{
-			const FTrackStation St = Track.At(Along);
+			const FTrackStation St = Venue.Track.At(Along);
 			for (const double Offset : {0.0, SpreadM, -SpreadM})
 			{
 				const double Lateral = FMath::Clamp(static_cast<double>(S->t) + Offset, -St.WidthRight, St.WidthLeft);
-				Worst = FMath::Max(Worst, VenueScene.RequiredLift(Eye, Track.ToUe(Along, Lateral, 0.62)));
+				Worst = FMath::Max(Worst, Venue.VenueScene.RequiredLift(Eye, Venue.Track.ToUe(Along, Lateral, 0.62)));
 			}
 			Envelope = FMath::Max(Envelope, EnvelopeAt(Along));
 			if (Worst > CapCm || Envelope > CapCm)
@@ -5549,13 +5491,13 @@ void ARaceSpectatorGameMode::RecordSightSample(const FShot& Shot, const FVector&
 {
 	// -SimAppSightReport: is the car (and the second car) hidden from the camera that is actually on air this frame?
 	// need_* = the extra eye height [cm] the wall/hill model says is still missing (0 = the car is in view).
-	if (Reports.SightReportPath.IsEmpty() || !VenueScene.IsReady() || RaceDt <= 0.0 || bInspect || bCockpit
+	if (Reports.SightReportPath.IsEmpty() || !Venue.VenueScene.IsReady() || RaceDt <= 0.0 || bInspect || bCockpit
 		|| Shot.Kind == ECamKind::Onboard || !Run.VenueOverview.IsEmpty())
 	{
 		return;
 	}
-	const double Need1 = VenueScene.RequiredLift(CamLoc, CarLoc + FVector(0, 0, 62.0));
-	const double Need2 = bTwo ? VenueScene.RequiredLift(CamLoc, CarTransforms[Shot.Car2].GetLocation() + FVector(0, 0, 62.0)) : 0.0;
+	const double Need1 = Venue.VenueScene.RequiredLift(CamLoc, CarLoc + FVector(0, 0, 62.0));
+	const double Need2 = bTwo ? Venue.VenueScene.RequiredLift(CamLoc, CarTransforms[Shot.Car2].GetLocation() + FVector(0, 0, 62.0)) : 0.0;
 	// lift_cm: how far above its rig the eye stands. pos_err_cm: the track-coordinate position of the car (what SightLift
 	// predicts from) against where the car is drawn; it must be small or the prediction looks at the wrong place.
 	const bool bFixedRig = Shot.Kind == ECamKind::Trackside && (Shot.BroadcastRig == EBroadcastRig::LongLens || Shot.BroadcastRig == EBroadcastRig::LowFixed);
@@ -5568,7 +5510,7 @@ void ARaceSpectatorGameMode::RecordSightSample(const FShot& Shot, const FVector&
 		const int64 Idx = FMath::Clamp<int64>(Playback.ShownFrame(), 0, Playback.Recording->NumPublished() - 1);
 		if (const SimCarStatus* S = FindStatus(Playback.Recording->Get(Idx), static_cast<uint32>(FMath::Max(Shot.Car, 0))))
 		{
-			PosErr = FVector::Dist(Track.ToUe(S->s, S->t, 0.62), CarLoc + FVector(0, 0, 62.0));
+			PosErr = FVector::Dist(Venue.Track.ToUe(S->s, S->t, 0.62), CarLoc + FVector(0, 0, 62.0));
 			CarS = S->s; CarT = S->t;
 		}
 		if (bTwo)
@@ -5629,7 +5571,7 @@ void ARaceSpectatorGameMode::SetCameraPose(const FVector& Loc, const FRotator& R
 bool ARaceSpectatorGameMode::ComposeShot(const FShot& Shot, const FRaceFraming& In, float DeltaSeconds, bool bSnap)
 {
 	const FTransform& Car = CarTransforms[Shot.Car];
-    if (bVenueSight && bVenueBaseEye)
+    if (Venue.bVenueSight && bVenueBaseEye)
     {
         CamLoc = VenueBaseEye;
     }
@@ -5643,7 +5585,7 @@ bool ARaceSpectatorGameMode::ComposeShot(const FShot& Shot, const FRaceFraming& 
 		CamRot = (Target - CamLoc).Rotation();
 		CamFocal = 50.f;
 	}
-	if (bVenueSight && !In.bTripod) KeepCarInSight(Shot, In, DeltaSeconds, bSnap);
+	if (Venue.bVenueSight && !In.bTripod) KeepCarInSight(Shot, In, DeltaSeconds, bSnap);
     if((Run.bScripted && Run.VenueOverview==TEXT("pitwork")) ||
         (!bCockpit && !bInspect && Run.VenueOverview.IsEmpty() && Shot.Kind==ECamKind::Chase))
     {
@@ -5656,7 +5598,7 @@ bool ARaceSpectatorGameMode::ComposeShot(const FShot& Shot, const FRaceFraming& 
         }
     }
 	RaceQaViews::FPose Pose{CamLoc, CamRot, CamFocal};
-	const RaceQaViews::FScene Scene{Run.VenueOverview, Track, VenueScene.IsReady(), Run.bRoadRace, Run.bFormulaRace, CarTransforms, Shot.Car, GT3Cockpit};
+	const RaceQaViews::FScene Scene{Run.VenueOverview, Venue.Track, Venue.VenueScene.IsReady(), Run.bRoadRace, Run.bFormulaRace, CarTransforms, Shot.Car, GT3Cockpit};
 	if (Run.bScripted) RaceQaViews::Venue(Scene, Pose);
 	CamLoc = Pose.Loc; CamRot = Pose.Rot; CamFocal = Pose.Focal;
 	const bool bMirror = AimFromCabin(Shot, Car);
@@ -5766,7 +5708,7 @@ void ARaceSpectatorGameMode::AimTripod(const FShot& Shot, const FRaceFraming& In
 		{
 			const int64 Idx = Playback.ShownFrame();
 			const auto* Status = Idx >= 0 ? FindStatus(Playback.Recording->Get(Idx), Shot.Car) : nullptr;
-			if (Status) WantLoc = Track.ToUe(Status->s + 11., -23., 15.);
+			if (Status) WantLoc = Venue.Track.ToUe(Status->s + 11., -23., 15.);
 		}
 		if (bFrameCrew) WantLoc = CrewEye;
 		else if (bPit)
@@ -5780,14 +5722,14 @@ void ARaceSpectatorGameMode::AimTripod(const FShot& Shot, const FRaceFraming& In
 				if (Status && Status->pit_phase != SIM_PIT_RACING)
 				{
 					const double PitS = FMath::RoundToDouble(Status->s / 55.) * 55. + 28.;
-					WantLoc = Track.ToUe(PitS, Status->t >= 0. ? 25.8 : -25.8, 5.1);
+					WantLoc = Venue.Track.ToUe(PitS, Status->t >= 0. ? 25.8 : -25.8, 5.1);
 				}
 			}
 		}
-		if (bVenueSight)
+		if (Venue.bVenueSight)
 		{
-			double Lift = VenueScene.RequiredLift(WantLoc, CarLoc + FVector(0,0,62.0));
-			if (bTwo) Lift = FMath::Max(Lift, VenueScene.RequiredLift(WantLoc,
+			double Lift = Venue.VenueScene.RequiredLift(WantLoc, CarLoc + FVector(0,0,62.0));
+			if (bTwo) Lift = FMath::Max(Lift, Venue.VenueScene.RequiredLift(WantLoc,
 				CarTransforms[Shot.Car2].GetLocation() + FVector(0,0,62.0)));
 			// The tripod stays where it is cut, so it must clear the whole path of the shot, not only this instant.
 			if (bRigSight) Lift = FMath::Max(Lift, Shot.SightLiftCm);
@@ -5798,12 +5740,12 @@ void ARaceSpectatorGameMode::AimTripod(const FShot& Shot, const FRaceFraming& In
 		else BroadcastSightLift = 0.0;
 		BroadcastEye = WantLoc;
 	}
-	else if (bVenueSight && bRigSight && !bFrameCrew && !bPit && !bGrid && VenueScene.IsReady())
+	else if (Venue.bVenueSight && bRigSight && !bFrameCrew && !bPit && !bGrid && Venue.VenueScene.IsReady())
 	{
 		// The shot's path is predicted at the cut (Shot.SightLiftCm), but a car that takes another line than
 		// the prediction can still go behind a wall. Raise the mast only as far as that car needs, never lower.
-		double Need = VenueScene.RequiredLift(BroadcastEye, CarLoc + FVector(0,0,62.0));
-		if (bTwo) Need = FMath::Max(Need, VenueScene.RequiredLift(BroadcastEye,
+		double Need = Venue.VenueScene.RequiredLift(BroadcastEye, CarLoc + FVector(0,0,62.0));
+		if (bTwo) Need = FMath::Max(Need, Venue.VenueScene.RequiredLift(BroadcastEye,
 			CarTransforms[Shot.Car2].GetLocation() + FVector(0,0,62.0)));
 		const double Add = FMath::Clamp(Need, 0., FMath::Max(0., 1650. - BroadcastSightLift));
 		BroadcastEye.Z += Add;
@@ -5856,8 +5798,8 @@ void ARaceSpectatorGameMode::KeepCarInSight(const FShot& Shot, const FRaceFramin
         const FVector Primary = CarLoc + FVector(0.0, 0.0, 62.0);
         const FVector Secondary = bTwo ? CarTransforms[Shot.Car2].GetLocation() + FVector(0,0,62.0) : Primary;
         auto LiftAt = [&](const FVector& Eye) {
-            return FMath::Max(VenueScene.RequiredLift(Eye, Primary),
-                bTwo ? VenueScene.RequiredLift(Eye, Secondary) : 0.0);
+            return FMath::Max(Venue.VenueScene.RequiredLift(Eye, Primary),
+                bTwo ? Venue.VenueScene.RequiredLift(Eye, Secondary) : 0.0);
         };
         double Need = LiftAt(CamLoc);
         bool bFallback = false;
@@ -5877,7 +5819,7 @@ void ARaceSpectatorGameMode::KeepCarInSight(const FShot& Shot, const FRaceFramin
             const bool bBoth = bTwo && Shot.Kind == ECamKind::Trackside;
             for (const FVector& Eye : Eyes)
             {
-                const double Candidate = bBoth ? LiftAt(Eye) : VenueScene.RequiredLift(Eye, Primary);
+                const double Candidate = bBoth ? LiftAt(Eye) : Venue.VenueScene.RequiredLift(Eye, Primary);
                 if (Candidate < Need)
                 {
                     CamLoc = Eye;
@@ -6839,7 +6781,7 @@ void ARaceSpectatorGameMode::ScanLaps()
 		return;
 	}
 	const int64 Published = Playback.Recording->NumPublished();
-	const double L = Track.Length;
+	const double L = Venue.Track.Length;
 	const bool bSectors = LapSectorCount > 0 && L > 0.0;
 	for (; LapScanFrame < Published; ++LapScanFrame)
 	{

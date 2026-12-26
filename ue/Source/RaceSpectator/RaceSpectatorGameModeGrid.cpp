@@ -43,7 +43,7 @@ namespace
 bool ARaceSpectatorGameMode::WantsGridShow() const
 {
     if (Run.bGarage || Run.bTestDrive || !Run.bUseDirector || !Director || !AppCam || FSimAppOptions::Get().bNoGridShow
-        || FMath::Abs(Track.Length - 4139.087) > 1.0 || FMath::Abs(Track.StartFinishS) > 0.1) { return false; }
+        || FMath::Abs(Venue.Track.Length - 4139.087) > 1.0 || FMath::Abs(Venue.Track.StartFinishS) > 0.1) { return false; }
     if (FSimAppOptions::Get().bEnableGridShow) { return true; }
     // As the opening card: a race chosen on the start menu gets it, measurements and tests do not.
     return Screen.BroadcastIntro.IsValid() && !Run.StartMenuTestLaps && !FApp::IsUnattended()
@@ -147,7 +147,7 @@ void ARaceSpectatorGameMode::UpdateGridCamera()
         MarkReplayCameraCut();
     }
     const double Share = FMath::Clamp(In / Now.Seconds, 0.0, 1.0);
-    const FVector Eye = Along(Track, CarTransforms[Pole], Now, Now.Eye0, Now.Eye1, Share);
-    const FVector At = Along(Track, CarTransforms[Pole], Now, Now.At0, Now.At1, Share);
+    const FVector Eye = Along(Venue.Track, CarTransforms[Pole], Now, Now.Eye0, Now.Eye1, Share);
+    const FVector At = Along(Venue.Track, CarTransforms[Pole], Now, Now.At0, Now.At1, Share);
     AppCam->SetActorLocationAndRotation(Eye, (At - Eye).Rotation());
 }

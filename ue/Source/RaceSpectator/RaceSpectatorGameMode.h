@@ -41,6 +41,7 @@
 #include "RaceReports.h"
 #include "RaceScreen.h"
 #include "RacePlayback.h"
+#include "RaceVenueStage.h"
 #include "RaceSpectatorGameMode.generated.h"
 
 class ACineCameraActor;
@@ -130,6 +131,7 @@ public:
 	FRaceReports Reports{*this};
 	FRaceScreen Screen{*this};
 	FRacePlayback Playback{*this};
+	FRaceVenueStage Venue{*this};
 
 	/** Prepares the race and starts its worker: the steps below, in this order. */
 	void StartRace(uint32 MenuLaps = 0);
@@ -368,11 +370,7 @@ public:
 	// Cameras and director (M4).
 	/** Circuit, venue, pit crew, rigs, cameras and map, in this order. False: Fail() has been called. */
 	bool SetupTrackAndRigs();
-	bool BuildCircuit();
-	void MarkVenue(const TCHAR* Step) const;
-	bool BuildVenue(FString& PitJson);
 	bool PreparePitCrew(const FString& PitJson);
-	bool BuildRoadDetail();
 	bool LoadRigs();
 	void GiveRigsTo(IRaceDirector& Chooser);
 	bool SpawnAppCamera();
@@ -613,12 +611,6 @@ public:
 	FKey PendingRelease;
 	bool bShiftHeld = false;
 
-	FTrackGeometry Track;
-	FVenueScene VenueScene;
-	FVenueFacilities VenueFacilities;
-	VenueMotion::FDriver VenueWind;
-	FVenueScreens VenueScreens;
-
     TArray<int32> GarageSlots;       // one slot per entry (road: first slot of each model)
     int32 OnlyCar = INDEX_NONE; // the garage shows one car
     int32 GarageIndex = 0;
@@ -674,7 +666,6 @@ public:
 	FVector VenueBaseEye = FVector::ZeroVector;
 	double VenueCameraLift = 0.0;
 	bool bVenueBaseEye = false;
-	bool bVenueSight = false;
 	bool bRigSight = true;         // rig choice and tripod lift look along the shot's path (-SimAppNoRigSight = old behaviour)
 	TArray<FVector> RigLoc;        // UE cm
 	TArray<FVector> LowRigLoc;

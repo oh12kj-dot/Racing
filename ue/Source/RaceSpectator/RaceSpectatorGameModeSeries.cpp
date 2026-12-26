@@ -146,7 +146,7 @@ void ARaceSpectatorGameMode::LeaveSeries()
     if (!Series || !Playback.Recording || Series->bSaved || LeaderFinishFrame < 0 || Playback.ShownFrame() < LeaderFinishFrame) { return; }
     const int64 Edge = Playback.Recording->NumPublished() - 1;
     ScanFlags();
-    if (Track.Stations.Num() >= 2 && Run.bUseDirector) { ScanIncidents(); }
+    if (Venue.Track.Stations.Num() >= 2 && Run.bUseDirector) { ScanIncidents(); }
     ReadSeriesOrder(Edge, Series->Now, Series->bTopTen, Series->bAll);
     if (Series->bAll) { SaveSeries(Edge); }
 }
