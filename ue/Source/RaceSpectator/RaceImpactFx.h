@@ -36,6 +36,8 @@ public:
 		int32 Car = INDEX_NONE;
 		bool bFront = true;
 		double Face = 0.0, Inner = 10.0, Outer = 18.0;
+		// Where the caliper covers the disc, in the car's side view: radians from forward towards up, and half its length.
+		double Caliper = UE_DOUBLE_HALF_PI, Half = 0.47;
 	};
 	void Bind(AActor* Owner, const TArray<TArray<TWeakObjectPtr<AActor>>>& CarActors, TConstArrayView<FWheelDisc> WheelDiscs = {});
 	void Update(const FSimRecording& Rec, int64 Frame, const FVector& Eye);
@@ -58,7 +60,7 @@ private:
 		TWeakObjectPtr<UMaterialInstanceDynamic> Material;
 		float Shown = 0.f;
 	};
-	UProceduralMeshComponent* MakeRing(USceneComponent* On, const FVector& Centre, int32 Axle, TConstArrayView<double> Faces, double Inner, double Outer, UMaterialInterface* Look, FDisc& Disc);
+	UProceduralMeshComponent* MakeRing(USceneComponent* On, const FVector& Centre, int32 Axle, TConstArrayView<double> Faces, double Inner, double Outer, UMaterialInterface* Look, FDisc& Disc, double Caliper, double Half);
 	void UpdateGlow(const FSimRecording& Rec, int64 Frame);
 	void DrawParticles(const FSimRecording& Rec, int64 Frame, const FVector& Eye);
 

@@ -78,16 +78,30 @@ m.set_editor_property('blend_mode',u.BlendMode.BLEND_ADDITIVE)
 m.set_editor_property('shading_model',u.MaterialShadingModel.MSM_UNLIT)
 m.set_editor_property('two_sided',True)
 uv=expr(m,u.MaterialExpressionTextureCoordinate,-800,-200)
+# The wheel turns but the pattern must not: the angle is taken in the world, about the middle of the ring.
+place=expr(m,u.MaterialExpressionWorldPosition,-1100,400,world_position_shader_offset=u.WorldPositionIncludedOffsets.WPT_CAMERA_RELATIVE)
+hub=expr(m,u.MaterialExpressionObjectPositionWS,-1100,520,origin_type=u.PositionOrigin.CAMERA_RELATIVE)
+arm=expr(m,u.MaterialExpressionSubtract,-800,440)
+assert mel.connect_material_expressions(place,'',arm,'A') and mel.connect_material_expressions(hub,'',arm,'B')
+right=expr(m,u.MaterialExpressionConstant3Vector,-1100,640,constant=u.LinearColor(0,1,0,0))
+axle=expr(m,u.MaterialExpressionTransform,-800,640,transform_source_type=u.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_LOCAL,transform_type=u.MaterialVectorCoordTransform.TRANSFORM_WORLD)
+assert mel.connect_material_expressions(right,'',axle,'')
 c=custom(m,'''
-float r=UV.x,a=UV.y*6.2831853;                                 // 0 at the hat, 1 at the rim
-float Pad=exp(-pow((r-.56)/.25,2.));                            // the pads heat the middle of the band most
-float Ridge=1.+.05*sin(r*46.)+.035*sin(a*2.+r*5.)+.03*sin(a*5.);
-float T=Glow*(.58+.42*Pad)*Ridge;
-float3 Red=float3(.85,.030,.002),Orange=float3(1.,.27,.030),Yellow=float3(1.,.55,.14);
-float3 C=lerp(Red,Orange,smoothstep(.35,.95,T));
+float r=UV.x;                                                   // 0 at the hat, 1 at the rim
+float3 Y=normalize(Axle),X=normalize(cross(Y,float3(0,0,1))),Z=cross(X,Y);  // right, forward, up
+float a=atan2(dot(Arm,Z),dot(Arm,X));                           // from forward towards up; a wheel rolling ahead turns the other way
+float Past=frac((Caliper-Half-a)/6.2831853);                    // 0 where the disc leaves the pads, rising with the turn
+float Span=1.-Half/3.14159265;                                  // the open part; the rest is under the caliper
+float Open=smoothstep(0.,.018,Past)*(1.-smoothstep(Span-.018,Span,Past));
+float Arc=.63+.37*exp(-Past*4.5)+.045*sin(a*3.+.8)+.03*sin(a*7.+r*4.);
+float Band=exp(-pow((r-.60)/.22,2.));                           // the pads heat the middle of the band most
+float T=Glow*(.40+.60*Band)*Arc*(1.+.03*sin(r*46.));
+float3 Red=float3(.85,.016,.001),Orange=float3(1.,.15,.012),Yellow=float3(1.,.42,.08);
+float3 C=lerp(Red,Orange,smoothstep(.55,1.05,T));
 C=lerp(C,Yellow,smoothstep(1.02,1.35,T*Hot));
-return C*Gain*pow(max(T,0.),2.2)*smoothstep(0.,.06,r)*(1.-smoothstep(.95,1.,r));
-''',[('UV',uv,''),('Glow',scalar(m,'Glow',0.,0),''),('Hot',scalar(m,'Hot',1.,120),''),('Gain',scalar(m,'Gain',9.,240),'')])
+return C*Gain*pow(max(T,0.),2.2)*Open*smoothstep(.24,.42,r)*(1.-smoothstep(.82,.95,r));
+''',[('UV',uv,''),('Glow',scalar(m,'Glow',0.,0),''),('Hot',scalar(m,'Hot',1.,120),''),('Gain',scalar(m,'Gain',9.,240),''),
+    ('Caliper',scalar(m,'Caliper',1.5708,-440),''),('Half',scalar(m,'Half',.47,-320),''),('Arm',arm,''),('Axle',axle,'')])
 assert mel.connect_material_property(c,'',u.MaterialProperty.MP_EMISSIVE_COLOR)
 mel.recompile_material(m); assert lib.save_loaded_asset(m,False)
 u.log('COURSE_RAIN_FX_SAVED')
