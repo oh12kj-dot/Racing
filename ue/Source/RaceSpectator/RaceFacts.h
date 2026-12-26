@@ -2,6 +2,7 @@
 #include "CoreMinimal.h"
 #include "RacePart.h"
 #include "PitComparison.h"
+#include "RaceSectors.h"
 #include "SimRecording.h"
 
 struct FRaceLapMark { int64 Frame = -1; float Seconds = 0.f; };
@@ -41,17 +42,8 @@ public:
 	int64 LapScanFrame = 0;
 	float PrevLastLap[SimMaxCars] = {};
 	bool bPrevLapInit[SimMaxCars] = {};
-	TArray<double> LapSectorBounds; // absolute s of every bound incl. S/F, ascending
-	int32 LapSectorSfIdx = INDEX_NONE;
-	int32 LapSectorCount = 0;
-	double SecU[SimMaxCars] = {};
-	double SecPrevRaw[SimMaxCars] = {};
-	double SecNextBoundU[SimMaxCars] = {};
-	int32 SecNextIdx[SimMaxCars] = {};
-	int32 SecCur[SimMaxCars] = {};
-	int64 SecBoundFrame[SimMaxCars] = {};
-	bool SecInit[SimMaxCars] = {};
-	bool SecHonest[SimMaxCars] = {};
+	RaceSectors::FBounds Sectors;
+	RaceSectors::FClock SectorClock[SimMaxCars];
 	// Chequered flag, derived from the recording only (so rewinding shows the same result).
 	int64 LeaderFinishFrame = -1;
 	TArray<int64> FlagFrame;       // per car: frame in which it took the flag, -1 = not yet

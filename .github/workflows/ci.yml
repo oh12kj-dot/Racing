@@ -70,6 +70,11 @@ jobs:
           "$RUNNER_TEMP/cpp/athlete_kinematics_test"
           g++ -O2 -std=c++17 -o "$RUNNER_TEMP/cpp/crew_motion_test" tools/diagnostics/crew_motion_test.cpp
           "$RUNNER_TEMP/cpp/crew_motion_test"
+          # The app's plain calculations (sectors, order, incidents) and the commentary headers.
+          for t in tools/app_math_test.cpp tools/commentary_tests/test_*.cpp; do
+            g++ -O2 -std=c++17 -I ue/Source/RaceSpectator -o "$RUNNER_TEMP/cpp/one" "$t"
+            "$RUNNER_TEMP/cpp/one"
+          done
       # 凍結クレートの sim-vehicle は整形の対象外。
       - name: Format check (all crates but sim-vehicle)
         run: cargo fmt -p sim-core -p sim-ffi -p sim-line -p sim-driver -p sim-math -p sim-race -p sim-session -p sim-track -p sim-wasm -- --check

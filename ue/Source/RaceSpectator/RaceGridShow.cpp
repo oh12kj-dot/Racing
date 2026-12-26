@@ -111,6 +111,7 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "RaceFiles.h"
+#include "RaceGridShots.h"
 #include "RaceText.h"
 
 using namespace RaceFiles;
@@ -141,6 +142,12 @@ namespace
         const double S = FMath::Lerp(A.S, B.S, Share), T = FMath::Lerp(A.T, B.T, Share), H = FMath::Lerp(A.H, B.H, Share);
         return Shot.bPoleCar ? Pole.TransformPosition(FVector(100.0 * S, 100.0 * T, 100.0 * H)) : Track.ToUe(S, T, H);
     }
+}
+
+/** Clock: the show's time, which runs up to 0. */
+static RaceGridShots::FNow GridShotNow(double Clock)
+{
+    return RaceGridShots::At(Clock + FRaceGridShow::GridShowLength(), int32(UE_ARRAY_COUNT(GridShots)), [](int32 I) { return GridShots[I].Seconds; });
 }
 
 bool FRaceGridShow::WantsGridShow() const
@@ -211,19 +218,12 @@ int32 FRaceGridShow::GridShownCar(double& Since, double& Left) const
 {
     Since = Left = 0.0;
     if (Host.Playback.GridShow >= -OpeningSeconds || !Host.Playback.Recording) { return INDEX_NONE; }
-    double In = Host.Playback.GridShow + GridShowLength();
-    for (const FGridShot& Shot : GridShots)
-    {
-        if (In < Shot.Seconds)
-        {
-            const FSimFrame& GridFrame = Host.Playback.Recording->Get(0);
-            if (!Shot.bPoleCar || GridFrame.ClassCount == 0) { return INDEX_NONE; }
-            Since = In; Left = Shot.Seconds - In;
-            return int32(GridFrame.Classification[0]);
-        }
-        In -= Shot.Seconds;
-    }
-    return INDEX_NONE;
+    const RaceGridShots::FNow Now = GridShotNow(Host.Playback.GridShow);
+    const FGridShot& Shot = GridShots[Now.Shot];
+    const FSimFrame& GridFrame = Host.Playback.Recording->Get(0);
+    if (!Shot.bPoleCar || GridFrame.ClassCount == 0) { return INDEX_NONE; }
+    Since = Now.In; Left = Shot.Seconds - Now.In;
+    return int32(GridFrame.Classification[0]);
 }
 
 void FRaceGridShow::UpdateGridCamera()
@@ -237,9 +237,7 @@ void FRaceGridShow::UpdateGridCamera()
     const FSimFrame& GridFrame = Host.Playback.Recording->Get(0);
     const int32 Pole = GridFrame.ClassCount > 0 ? int32(GridFrame.Classification[0]) : 0;
     if (!Lens || !Host.Field.CarTransforms.IsValidIndex(Pole)) { return; }
-    double In = Host.Playback.GridShow + GridShowLength();
-    int32 Shot = 0;
-    while (Shot + 1 < int32(UE_ARRAY_COUNT(GridShots)) && In >= GridShots[Shot].Seconds) { In -= GridShots[Shot].Seconds; ++Shot; }
+    const auto [Shot, In] = GridShotNow(Host.Playback.GridShow);
     const FGridShot& Now = GridShots[Shot];
     if (Shot != GridShot)
     {

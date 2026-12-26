@@ -1,5 +1,6 @@
 #pragma once
 #include "FieldFinish.h"
+#include "RaceOrder.h"
 #include "SimRecording.h"
 
 /** Looking up and comparing cars in one recorded frame. */
@@ -23,16 +24,18 @@ namespace RaceStatus
 		return nullptr;
 	}
 
+	inline RaceOrder::FPlace PlaceOf(const SimCarStatus& Car) { return {Car.laps, Car.s}; }
+
 	// Whole laps a car is behind another: the (laps, s) distance divided by a lap, floored.
 	inline int32 LapsDown(const SimCarStatus& Ahead, const SimCarStatus& Car)
 	{
-		return static_cast<int32>(Ahead.laps) - static_cast<int32>(Car.laps) - (Car.s > Ahead.s ? 1 : 0);
+		return RaceOrder::LapsDown(PlaceOf(Ahead), PlaceOf(Car));
 	}
 
 	// (laps, s) lexicographic order: the same order the classification uses.
 	inline bool AtOrPast(const SimCarStatus& A, const SimCarStatus& B)
 	{
-		return A.laps != B.laps ? A.laps > B.laps : A.s >= B.s;
+		return RaceOrder::AtOrPast(PlaceOf(A), PlaceOf(B));
 	}
 
 	// Array index of a car's status entry (the arrays are spawn-ordered; never assume id == index).

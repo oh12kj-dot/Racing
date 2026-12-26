@@ -131,15 +131,9 @@ void FRaceFacts::ResetFacts()
 		SectorEvents[C].Empty();
 		PrevLastLap[C] = 0.f;
 		bPrevLapInit[C] = false;
-		SecU[C] = SecPrevRaw[C] = SecNextBoundU[C] = 0.0;
-		SecNextIdx[C] = SecCur[C] = 0;
-		SecBoundFrame[C] = -1;
-		SecInit[C] = false;
-		SecHonest[C] = false;
+		SectorClock[C] = {};
 	}
-	LapSectorBounds.Reset();
-	LapSectorSfIdx = INDEX_NONE;
-	LapSectorCount = 0;
+	Sectors = {};
 }
 
 void FRaceFacts::UpdatePitCompare()
@@ -218,9 +212,9 @@ void FRaceFacts::ScanFlags()
 double FRaceFacts::CurrentLapAt(int32 PanelCar, int64 FrameIdx) const
 {
 	double CurLapS = NAN;
-	if (LapSectorCount > 0 && LapSectorSfIdx != INDEX_NONE)
+	if (Sectors.Num() > 0)
 	{
-		const int32 LastSector = (LapSectorSfIdx + LapSectorCount - 1) % LapSectorCount;
+		const int32 LastSector = (Sectors.Line + Sectors.Num() - 1) % Sectors.Num();
 		for (int32 I = SectorEvents[PanelCar].Num() - 1; I >= 0; --I)
 		{
 			const FRaceSectorEvent& E = SectorEvents[PanelCar][I];
@@ -234,9 +228,9 @@ double FRaceFacts::CurrentLapAt(int32 PanelCar, int64 FrameIdx) const
 
 FString FRaceFacts::BestSectorsText(int32 PanelCar, int64 FrameIdx) const
 {
-	if (LapSectorCount <= 0) return TEXT("SECTORS --");
+	if (Sectors.Num() <= 0) return TEXT("SECTORS --");
 	FString Sec;
-	for (int32 I = 0; I < LapSectorCount; ++I)
+	for (int32 I = 0; I < Sectors.Num(); ++I)
 	{
 		Sec += FString::Printf(TEXT("%sS%d %s"), I > 0 ? TEXT("  ") : TEXT(""), I + 1,
 			*LapClock(BestSectorAt(PanelCar, FrameIdx, I)));
@@ -266,15 +260,9 @@ double FRaceFacts::TimeBehind(int64 FrameIdx, uint32 AheadCar, const SimCarStatu
 		{
 			return std::numeric_limits<double>::quiet_NaN();
 		}
-		const double D = (static_cast<double>(A->laps) - static_cast<double>(Car.laps)) * Host.Venue.Track.Length + (A->s - Car.s);
-		return D / FMath::Max(Car.speed_mps, 5.0);
+		return RaceOrder::Metres(PlaceOf(*A), PlaceOf(Car), Host.Venue.Track.Length) / FMath::Max(Car.speed_mps, 5.0);
 	}
-	int64 Lo = 0, Hi = FrameIdx; // Reached(Lo) false, Reached(Hi) true
-	while (Hi - Lo > 1)
-	{
-		const int64 Mid = Lo + (Hi - Lo) / 2;
-		(Reached(Mid) ? Hi : Lo) = Mid;
-	}
+	const int64 Hi = RaceOrder::FirstFrame(0, FrameIdx, Reached);
 	return static_cast<double>(FrameIdx - Hi) / SimFrameHz;
 }
 
@@ -308,37 +296,8 @@ void FRaceFacts::LogFlagFrames() const
 
 void FRaceFacts::FindSectorBounds()
 {
-	// Sector bounds for the display-only sector scan: the track's splits plus S/F.
-	LapSectorBounds.Reset();
-	LapSectorSfIdx = INDEX_NONE;
-	LapSectorCount = 0;
-	if (Host.Venue.Track.Length > 0.0 && !Host.Venue.Track.SectorSplits.IsEmpty())
-	{
-		for (const double F : Host.Venue.Track.SectorSplits)
-		{
-			LapSectorBounds.Add(F * Host.Venue.Track.Length);
-		}
-		double Sf = FMath::Fmod(Host.Venue.Track.StartFinishS, Host.Venue.Track.Length);
-		if (Sf < 0.0) { Sf += Host.Venue.Track.Length; }
-		LapSectorBounds.Add(Sf);
-		LapSectorBounds.Sort();
-		TArray<double> Unique;
-		for (const double B : LapSectorBounds)
-		{
-			if (Unique.IsEmpty() || FMath::Abs(B - Unique.Last()) > 1e-6) { Unique.Add(B); }
-		}
-		LapSectorBounds = Unique;
-		LapSectorCount = LapSectorBounds.Num();
-		for (int32 I = 0; I < LapSectorCount; ++I)
-		{
-			if (FMath::Abs(LapSectorBounds[I] - Sf) <= 1e-6) { LapSectorSfIdx = I; }
-		}
-		if (LapSectorSfIdx == INDEX_NONE)
-		{
-			LapSectorBounds.Reset();
-			LapSectorCount = 0;
-		}
-	}
+	const FTrackGeometry& Track = Host.Venue.Track;
+	Sectors = RaceSectors::Find(Track.SectorSplits.GetData(), Track.SectorSplits.Num(), Track.Length, Track.StartFinishS);
 }
 
 TArray<uint32> FRaceFacts::FinishOrderAt(int64 FrameIdx) const
@@ -353,7 +312,7 @@ TArray<uint32> FRaceFacts::FinishOrderAt(int64 FrameIdx) const
 	}
 	Finished.StableSort([this](uint32 A, uint32 B)
 	{
-		return FlagLaps[A] != FlagLaps[B] ? FlagLaps[A] > FlagLaps[B] : FlagFrame[A] < FlagFrame[B];
+		return RaceOrder::FinishedBefore(FlagLaps[A], FlagFrame[A], FlagLaps[B], FlagFrame[B]);
 	});
 	return Finished;
 }
@@ -365,8 +324,6 @@ void FRaceFacts::ScanLaps()
 		return;
 	}
 	const int64 Published = Host.Playback.Recording->NumPublished();
-	const double L = Host.Venue.Track.Length;
-	const bool bSectors = LapSectorCount > 0 && L > 0.0;
 	for (; LapScanFrame < Published; ++LapScanFrame)
 	{
 		const FSimFrame& F = Host.Playback.Recording->Get(LapScanFrame);
@@ -390,57 +347,12 @@ void FRaceFacts::ScanLaps()
 					bPrevLapInit[Car] = true;
 				}
 			}
-			if (!bSectors)
+			if (Sectors.Num() > 0)
 			{
-				continue;
-			}
-			if (S.run_state != SIM_RUN_RUNNING || !FMath::IsFinite(S.s))
-			{
-				SecInit[Car] = false;
-				continue;
-			}
-			double Raw = FMath::Fmod(S.s, L);
-			if (Raw < 0.0) { Raw += L; }
-			if (!SecInit[Car])
-			{
-				SecU[Car] = Raw;
-				SecPrevRaw[Car] = Raw;
-				int32 Cur = LapSectorCount - 1;
-				for (int32 B = 0; B < LapSectorCount; ++B)
+				SectorClock[Car].Step(Sectors, S.s, S.run_state == SIM_RUN_RUNNING, LapScanFrame, SimFrameHz, [&](int32 Sector, double Seconds)
 				{
-					if (LapSectorBounds[B] <= Raw) { Cur = B; }
-				}
-				SecCur[Car] = Cur;
-				SecNextIdx[Car] = (Cur + 1) % LapSectorCount;
-				double Delta = LapSectorBounds[SecNextIdx[Car]] - Raw;
-				if (Delta <= 0.0) { Delta += L; }
-				SecNextBoundU[Car] = Raw + Delta;
-				SecBoundFrame[Car] = LapScanFrame;
-				SecHonest[Car] = false;
-				SecInit[Car] = true;
-				continue;
-			}
-			double D = Raw - SecPrevRaw[Car];
-			if (D > L * 0.5) { D -= L; }
-			else if (D < -L * 0.5) { D += L; }
-			SecPrevRaw[Car] = Raw;
-			SecU[Car] += D;
-			while (SecNextBoundU[Car] <= SecU[Car] + 1e-9)
-			{
-				const double Dur = static_cast<double>(LapScanFrame - SecBoundFrame[Car]) / SimFrameHz;
-				if (SecHonest[Car] && Dur > 1.0)
-				{
-					SectorEvents[Car].Add({LapScanFrame, SecCur[Car], static_cast<float>(Dur)});
-				}
-				const int32 Crossed = SecNextIdx[Car];
-				SecCur[Car] = Crossed;
-				const int32 Next = (Crossed + 1) % LapSectorCount;
-				double Gap = LapSectorBounds[Next] - LapSectorBounds[Crossed];
-				if (Gap <= 0.0) { Gap += L; }
-				SecNextIdx[Car] = Next;
-				SecNextBoundU[Car] += Gap;
-				SecBoundFrame[Car] = LapScanFrame;
-				SecHonest[Car] = true;
+					SectorEvents[Car].Add({LapScanFrame, Sector, static_cast<float>(Seconds)});
+				});
 			}
 		}
 	}

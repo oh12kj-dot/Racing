@@ -580,6 +580,6 @@ bool FRaceStartup::SetupTrackAndRigs()
 	Host.HudDesk.DrawTrackMap();
 	Host.Pip.SpawnPip();
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP rigs=%d lap_m=%.1f sectors=%d map=%d pip=%d"), Host.View.RigS.Num(), Host.Venue.Track.Length,
-		Host.Facts.LapSectorCount, Host.HudDesk.bMapReady ? 1 : 0, Host.Pip.PipCamActor.IsValid() ? 1 : 0);
+		Host.Facts.Sectors.Num(), Host.HudDesk.bMapReady ? 1 : 0, Host.Pip.PipCamActor.IsValid() ? 1 : 0);
 	return true;
 }

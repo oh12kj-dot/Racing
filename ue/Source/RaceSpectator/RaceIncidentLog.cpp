@@ -111,6 +111,7 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "RaceFiles.h"
+#include "RaceOrder.h"
 #include "RaceText.h"
 #include "RaceWheels.h"
 
@@ -120,7 +121,7 @@ using namespace RaceWheels;
 
 void FRaceIncidentLog::ResetIncidents()
 {
-	OffRun.Init(0, SimMaxCars);
+	Watch.Init({}, SimMaxCars);
 	LastIncident.Init(INDEX_NONE, SimMaxCars);
 	IncidentOpen.Init(false, SimMaxCars);
 	IncidentNoted.Init(0, SimMaxCars);
@@ -128,7 +129,6 @@ void FRaceIncidentLog::ResetIncidents()
 	ContactNoted.Reset();
 	YellowNoted = 0;
 	LastRunState.Init(SIM_RUN_RUNNING, SimMaxCars);
-	SlowRun.Init(0, SimMaxCars);
 	RefLastBin.Init(INDEX_NONE, SimMaxCars);
 }
 
@@ -179,19 +179,11 @@ void FRaceIncidentLog::ScanIncidents()
 			const FTrackStation St = Host.Venue.Track.At(S.s);
 			// The normal speed at this place: median of every car's entry speed into this 10 m bin
 			// (64-sample ring, forward scan only, so the same recording gives the same answer).
-			const int32 Bin = FMath::Clamp(static_cast<int32>(FMath::Fmod(FMath::Fmod(S.s, Host.Venue.Track.Length) + Host.Venue.Track.Length, Host.Venue.Track.Length) / RefBinM), 0, RefBins.Num() - 1);
+			const int32 Bin = RaceIncidentRules::PlaceAt(S.s, Host.Venue.Track.Length, RefBinM, RefBins.Num());
 			const bool bRacing = S.pit_phase == SIM_PIT_RACING;
 			if (bRacing && Bin != RefLastBin[Car])
 			{
-				FRefBin& RB = RefBins[Bin];
-				if (RB.Samples.Num() < 64) { RB.Samples.Add(S.speed_mps); }
-				else { RB.Samples[RB.Next] = S.speed_mps; }
-				RB.Next = (RB.Next + 1) % 64;
-				++RB.Count;
-				TArray<double> Sorted = RB.Samples;
-				Sorted.Sort();
-				RB.Median = Sorted[Sorted.Num() / 2];
-				if (RB.Count == 24) { ++RefBinsReady; }
+				if (RefBins[Bin].Add(S.speed_mps)) { ++RefBinsReady; }
 				if (RefBinsReady == RefBins.Num() && RefReadyT < 0.0)
 				{
 					RefReadyT = T;
@@ -199,31 +191,21 @@ void FRaceIncidentLog::ScanIncidents()
 				}
 			}
 			RefLastBin[Car] = Bin;
-			const FRefBin& Ref = RefBins[Bin];
-			const bool bRef = Ref.Count >= 24 && Ref.Median > 1.0;
-			const double Width = S.t > 0.0 ? St.WidthLeft : St.WidthRight;
-			OffRun[Car] = FMath::Abs(S.t) > Width + 1.0 ? OffRun[Car] + 1 : 0;
-			// The pit road lies outside the track width: a car pitting (or on the pit road) is not off.
-			if (!bRacing) { OffRun[Car] = 0; }
-			const bool bOff = OffRun[Car] >= SimFrameHz / 2;
 			// Heading against the track direction (sim frame: body +X is forward).
 			const FVector3d Tan = (Host.Venue.Track.At(S.s + 0.5).Pos - Host.Venue.Track.At(S.s - 0.5).Pos).GetSafeNormal();
 			const SimPose& P = F.Body[C]; // same array index as F.Status[C] (spawn order)
 			const FQuat4d Q(P.orientation[0], P.orientation[1], P.orientation[2], P.orientation[3]);
 			const FVector3d Fwd = Q.RotateVector(FVector3d(1.0, 0.0, 0.0));
 			const double Yaw = FMath::Atan2(FVector3d::DotProduct(Fwd, St.Lateral), FVector3d::DotProduct(Fwd, Tan));
-			const bool bSpin = bRacing && FMath::Abs(Yaw) > 0.8;
-			const bool bSlowNow = T >= GreenT + 20.0 && bRacing && bRef && S.speed_mps < 0.6 * Ref.Median;
-			SlowRun[Car] = bSlowNow ? SlowRun[Car] + 1 : 0;
-			const bool bSlow = SlowRun[Car] >= SimFrameHz;
-			const bool bOffSlow = bRef && S.speed_mps < 0.8 * Ref.Median;
-			const bool bActive = bOff || bSpin || bSlow;
+			const RaceIncidentRules::FSigns Signs = Watch[Car].Look({S.t, S.t > 0.0 ? St.WidthLeft : St.WidthRight, Yaw, S.speed_mps,
+				bRacing, T >= GreenT + 20.0}, RefBins[Bin], SimFrameHz);
+			const bool bActive = Signs.Any();
 			if (bActive && !IncidentOpen[Car])
 			{
-				const uint8 Kind = bSpin ? 1 : bSlow ? 2 : 0;
-				const bool bMinor = Kind == 0 && !bOffSlow;
+				const RaceIncidentRules::EKind Kind = Signs.Kind();
+				const bool bMinor = Signs.IsMinor();
 				const int32 Last = LastIncident[Car];
-				if (Last != INDEX_NONE && Incidents[Last].Kind != 3 && T - Incidents[Last].EndT <= 10.0)
+				if (Last != INDEX_NONE && RaceIncidentRules::Continues(Incidents[Last].Kind, Incidents[Last].EndT, T))
 				{
 					Incidents[Last].EndT = T; // the same incident continues
 					if (!bMinor && Incidents[Last].bMinor)
@@ -234,7 +216,7 @@ void FRaceIncidentLog::ScanIncidents()
 				}
 				else
 				{
-					const double Start = Kind == 0 ? T - 0.5 : Kind == 2 ? T - 1.0 : T;
+					const double Start = RaceIncidentRules::BeganAt(Kind, T);
 					FDirectorIncident E{Start, T, static_cast<int32>(Car), Kind};
 					E.bMinor = bMinor;
 					LastIncident[Car] = Incidents.Add(E);
@@ -256,9 +238,9 @@ void FRaceIncidentLog::ScanIncidents()
 				};
 				if (bActive)
 				{
-					if (bOff && !(Noted & 1)) { Note(1, FRaceIncidentNote::Off, !bOffSlow); }
-					if (bSpin && !(Noted & 2)) { Note(2, FRaceIncidentNote::Spin, false); }
-					if (bSlow && !(Noted & 4)) { Note(4, FRaceIncidentNote::Slow, false); }
+					if (Signs.bOff && !(Noted & 1)) { Note(1, FRaceIncidentNote::Off, !Signs.bBelowPace); }
+					if (Signs.bSpin && !(Noted & 2)) { Note(2, FRaceIncidentNote::Spin, false); }
+					if (Signs.bSlow && !(Noted & 4)) { Note(4, FRaceIncidentNote::Slow, false); }
 					if (FMath::Abs(Yaw) >= 1.57 && !(Noted & 8)) { Note(8, FRaceIncidentNote::Turned, false); }
 				}
 				else if (Noted)
@@ -297,9 +279,7 @@ void FRaceIncidentLog::NoteContactsAndYellows(const FSimFrame& F, int32 N)
 			{
 				const SimCarStatus& O = F.Status[J];
 				if (J == C || O.run_state != SIM_RUN_RUNNING || O.car >= static_cast<uint32>(SimMaxCars)) { continue; }
-				double D = FMath::Fmod(O.s - S.s, Host.Venue.Track.Length);
-				if (D > Host.Venue.Track.Length * 0.5) { D -= Host.Venue.Track.Length; }
-				else if (D < -Host.Venue.Track.Length * 0.5) { D += Host.Venue.Track.Length; }
+				const double D = RaceOrder::ShortWay(O.s - S.s, Host.Venue.Track.Length);
 				const double Across = FMath::Abs(O.t - S.t);
 				if (FMath::Abs(D) < 8.0 && Across < 3.5 && FMath::Abs(D) + Across < Best) { Best = FMath::Abs(D) + Across; Other = J; }
 			}
