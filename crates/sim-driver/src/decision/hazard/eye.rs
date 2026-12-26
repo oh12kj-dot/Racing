@@ -123,6 +123,9 @@ pub(crate) struct EyePass {
     standing_ticks: u8,
     standing_sample: Option<u64>,
     next_escape_probe: u64,
+    /// Racecraft v2: a standing car whose middle is already behind the ego's does not hold it. Two
+    /// cars that touched stood there for good, and the queue behind them as well.
+    pull_away: bool,
 }
 
 /// The track-limit bounds of a body of half width `hw` at station `s` [m].
@@ -277,7 +280,14 @@ pub(crate) fn choose_side(
 impl EyePass {
     /// Forgets everything (no flag in the observation).
     pub(crate) fn reset(&mut self) {
-        *self = EyePass::default();
+        *self = EyePass {
+            pull_away: self.pull_away,
+            ..EyePass::default()
+        };
+    }
+
+    pub(crate) fn set_pull_away(&mut self, on: bool) {
+        self.pull_away = on;
     }
 
     /// 0 idle, 1 latched on a flagged car, 2 way back to the line (read-only telemetry).
@@ -370,7 +380,7 @@ impl EyePass {
             let (_, body_hw) = projected_half_extents(ctx.ego_half_length, ctx.ego_half_width, psi);
             let beside = (perceived.t - c.t).abs() >= body_hw + hw + EYE_BESIDE_M;
             let mut cap = V_EYE;
-            if !beside {
+            if !beside && !(self.pull_away && c.ds < 0.0) {
                 let g = c.ds - ctx.ego_half_length - hl;
                 cap = cap.min((2.0 * A_STAND * (g - EYE_STOP_GAP_M).max(0.0)).sqrt());
             }

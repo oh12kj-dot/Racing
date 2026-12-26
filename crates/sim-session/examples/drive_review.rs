@@ -144,6 +144,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         None
     };
 
+    // The reasons, for looking into a race afterwards without running it again: what every driver
+    // compared, the path it follows and how the car lies on it. Same rows as the main table.
+    let mut why = if step != 0 && v2 {
+        let mut out = BufWriter::new(std::fs::File::create(format!("{base}.why.csv"))?);
+        writeln!(out, "tick,car,kind,rival,side,choR,choL,askR,askL,keepT,keepScore,lineT,bestScore,bestKind,hitT,meets,gained,options,refRoad,refPath,refCars,why,besideR,besideL,room,giveV,giveCar,pathR,pathL,span,start,lineAt,pathAt,pathSlope,pathKappa,lineKappa,roadKappa,roadLo,roadHi,yawRate,slip,gripF,gripR,eye")?;
+        Some(out)
+    } else {
+        None
+    };
+    let mut last_choice = [(0_u8, 0_u32, 0_i8); CARS];
+
     let mut m = Measures::default();
     let secs = |ticks: u64| ticks as f64 / HZ as f64;
     loop {
@@ -259,6 +270,51 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 c.stalled = 0;
                 c.yawed = false;
             }
+            if let Some(out) = &mut why {
+                let d = w.driver(id).unwrap();
+                let c = d.racecraft_trace();
+                // Every change of mind at its own tick.
+                let choice = (c.kind, c.rival, c.side as i8);
+                if choice != last_choice[i] {
+                    last_choice[i] = choice;
+                    writeln!(
+                        log,
+                        "choice {:.3} {} s={s:.1} t={t:.1} v={speed:.1} kind={} rival={} side={} to=({:.1},{:.1}) why={} keep={:.2}/{:.2} line={:.2} best={:.2}",
+                        secs(tick), i + 1, c.kind, c.rival, c.side, c.chosen.0, c.chosen.1, c.why,
+                        c.keep_time, c.keep_score, c.line_time, c.best_score
+                    )?;
+                }
+                if tick % step == 0 {
+                    let (track, tr) = (w.track(), line.trajectory());
+                    let path = d.plan().offset.as_ref().map(|o| o.lateral);
+                    let at = tr.t_at(s);
+                    let (r, l) = match path {
+                        Some(LateralPath::Share(p)) => p.widths(),
+                        _ => (0.0, 0.0),
+                    };
+                    write!(out, "{tick},{},{},{},{},{:.2},{:.2},{:.2},{:.2},{:.3},{:.3},{:.3},{:.3},{},{:.2},{},{},{},{},{},{},{},{},{},{:.2},{:.2},{},",
+                        i + 1, c.kind, c.rival, c.side, c.chosen.0, c.chosen.1, c.asked.0, c.asked.1,
+                        c.keep_time, c.keep_score, c.line_time, c.best_score, c.best_kind, c.hit,
+                        u8::from(c.meets), c.gained, c.options, c.refused[0], c.refused[1], c.refused[2],
+                        c.why, c.beside.0, c.beside.1, c.least_room, c.give_way.0 * 3.6, c.give_way.1)?;
+                    let grip = |k: usize| {
+                        state.wheels[k]
+                            .grip_usage
+                            .max(state.wheels[k + 1].grip_usage)
+                    };
+                    let v = state.velocity;
+                    let (ax, ay) = (
+                        v.x * forward.x + v.z * forward.z,
+                        v.x * -forward.z + v.z * forward.x,
+                    );
+                    writeln!(out, "{r:.2},{l:.2},{:.1},{:.1},{at:.3},{:.3},{:.4},{:.5},{:.5},{:.5},{lo:.2},{hi:.2},{:.4},{:.4},{:.2},{:.2},{}",
+                        path.map_or(0.0, |p| p.span()), path.map_or(0.0, |p| p.start_s()),
+                        at + path.map_or(0.0, |p| p.dt(track, s)), path.map_or(0.0, |p| p.dt1(track, s)),
+                        path.map_or(tr.curvature_at(s), |p| p.kappa_path(track, tr, s)),
+                        tr.curvature_at(s), frame.curvature,
+                        state.angular_velocity.y, ay.atan2(ax.abs().max(1.0)), grip(0), grip(2), d.eye_status().0)?;
+                }
+            }
             if let Some(out) = &mut csv {
                 if tick % step == 0 {
                     let d = w.driver(id).unwrap();
@@ -286,6 +342,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         LateralPath::Offset(_) => "Offset",
                         LateralPath::Settling(_) => "Settling",
                         LateralPath::Lane(_) => "Lane",
+                        LateralPath::Share(_) => "Share",
                     });
                     let owner = lateral.map_or("-".into(), |o| format!("{:?}", o.owner));
                     let target = lateral.map_or(0., |o| o.lateral.target());

@@ -3,10 +3,10 @@
 //!
 //! Every six ticks the driver looks at the cars around it and asks one question for at most
 //! seven options: "at the same station a few seconds ahead, how early am I there?". An option is
-//! a path it can really steer (a quintic from its present offset, slope and bend to a constant
-//! offset), the cars on that path are followed, and the answer is reduced by the time spent too
-//! close beside somebody and by the cost of changing. The option is then kept until the car is
-//! passed, clearly loses, or a higher owner takes the lateral.
+//! a path it can really steer to a share of the road ([`crate::share`]), the cars on that path are
+//! followed, and the answer is reduced by the time spent too close beside somebody and by the cost
+//! of changing. The option is then kept until the car is passed, clearly loses, or a higher owner
+//! takes the lateral. Beside another car the driver always leaves it its width.
 //!
 //! It reads only the driver's own delayed view (ADR-0009), draws no random number while driving
 //! and asks for a lateral offset only; pedals and steering stay with the Planner and Controller.
@@ -15,6 +15,7 @@ use crate::lateral::{LateralPath, SettlingPath};
 use crate::perception::PerceivedCar;
 use crate::planner::offset_transition_length;
 use crate::r5b::R5b;
+use crate::share::{self, SharePath, ShareState, Widths};
 use sim_line::{Corridor, PerformanceEnvelope, SpeedProfile, Trajectory};
 use sim_math::Rng;
 use sim_track::Track;
@@ -75,31 +76,42 @@ const SPANS: [f64; 3] = [1.0, 1.25, 1.5];
 const STRAIGHTEN: f64 = 0.5;
 /// The shortest path as a share of the normal transition length.
 const SHORTEST: f64 = 0.4;
-/// The share of the normal length a car hurried by the road can count on.
-const HURRIED: f64 = 0.6;
-/// A target that moves less than this is still the same move [m].
-pub(crate) const SAME_MOVE_M: f64 = 1.0;
 /// A target closer than this to the present one is the same target [m].
 pub(crate) const RETARGET_M: f64 = 0.1;
-/// A path may be clipped by the edge of the road by this much while it moves [m].
-const CLIP_M: f64 = 0.3;
 /// What a place gained by the common station is worth (counted twice at most) [s].
 const PLACE_S: f64 = 0.15;
 /// What the line is worth when nobody is left to pass (rubber, the shape of the bend) [s].
 const LINE_BONUS_S: f64 = 0.05;
-/// An offset must fit the road for as long ahead as a move of this size takes [m] ...
-const FIT_MOVE_M: f64 = 4.0;
-/// ... a new target for this many times as long, and a held one moves in steps of [m].
-const FIT_REACH: f64 = 1.6;
-const FIT_STEP_M: f64 = 0.25;
-/// Kept free beside the white lines: a car does not hold an offset to the centimetre [m].
-const EDGE_KEEP_M: f64 = 0.3;
-/// An offset smaller than this [m] is given up once nobody needed room for this long [ticks].
-const REST_M: f64 = 0.6;
-const REST_TICKS: u64 = 30;
-/// A car beside may hold its lane on the road for this long [s] (looked at in steps).
-const HOLD_S: f64 = 1.5;
-const HOLD_STEPS: usize = 5;
+/// Going round somebody begins if the ego gets beside him by the common station or this long after
+/// it, and goes on while this holds [s].
+const BEGINS_S: f64 = 1.5;
+const GOES_ON_S: f64 = 4.0;
+/// A path may leave the band kept from the edges by this much on the way [m].
+const OUT_M: f64 = 0.15;
+/// Bodies side by side come no closer than this on the way, or the car behind gives way [m].
+const PASSING_GAP_M: f64 = 0.3;
+/// ... by going one of these much slower than the other one [m/s], slowing at this rate [m/s^2]:
+/// the least that keeps the bodies apart. Dropping back half a length where the line crosses the
+/// road makes it worse, so each is looked at to the end.
+const YIELDS_MPS: [f64; 4] = [2.0, 4.0, 6.0, 8.0];
+const YIELD_DECEL: f64 = 6.0;
+/// ... if that gains at least this much room [m].
+const YIELD_GAIN_M: f64 = 0.1;
+/// How far ahead the room beside a car is watched [s] (in steps).
+const WATCH_S: f64 = 2.0;
+const WATCH_STEPS: usize = 10;
+/// A car beside is remembered for this long after the overlap [ticks].
+const LATCH_TICKS: u64 = 30;
+/// Where the line leaves less than this share of the road on a side, nobody goes there.
+const SIDE_MIN: f64 = 0.4;
+/// An option leaves at most this many car widths free (each with its clearance): a car squeezed to the
+/// outside edge cannot turn in as early as the line does and runs wide at speed.
+const WIDTHS_MAX: f64 = 2.0;
+/// ... and on the straights of the opening lap, where the field is three wide, this many.
+const WIDTHS_OPENING: f64 = 3.2;
+/// A straight: no bend sharper than this [1/m] for so long ahead [s].
+const STRAIGHT_BEND: f64 = 0.002;
+const STRAIGHT_S: f64 = 2.5;
 /// The driver's own line: at most this far from the racing line [m], from this long before the
 /// braking point [s] to this far after the apex [m].
 const LINE_MAX_M: f64 = 0.5;
@@ -118,6 +130,8 @@ pub(crate) mod part {
     pub const LINE: u32 = 4;
     /// The safety limit knows that the brakes weaken as the car slows.
     pub const BRAKES: u32 = 8;
+    /// An offset is held only while it leads past somebody (contract 3.2b, 5).
+    pub const PAY: u32 = 16;
     /// Everything.
     pub const ALL: u32 = u32::MAX;
 }
@@ -131,7 +145,7 @@ pub(crate) fn steer_path(s: f64, q: (f64, f64, f64), y: f64, h: f64) -> Option<S
 /// What limits a path: the lowest `allowed speed / wanted speed` over its length.
 #[allow(clippy::too_many_arguments)]
 fn path_speed_share(
-    p: &SettlingPath,
+    path: &LateralPath,
     track: &Track,
     trajectory: &Trajectory,
     profile: &SpeedProfile,
@@ -139,10 +153,9 @@ fn path_speed_share(
     s: f64,
     v: f64,
 ) -> f64 {
-    let path = LateralPath::Settling(*p);
     let mut worst = f64::INFINITY;
     for k in 0..=6 {
-        let st = track.wrap_s(s + p.span() * k as f64 / 6.0);
+        let st = track.wrap_s(s + path.span() * k as f64 / 6.0);
         let kp = path.kappa_path(track, trajectory, st).abs();
         if kp <= trajectory.curvature_at(st).abs() {
             continue;
@@ -154,21 +167,8 @@ fn path_speed_share(
     worst
 }
 
-/// What may make a path shorter than the normal transition length.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct Reach {
-    /// The road closes in on the present offset after this distance [m].
-    pub within: Option<f64>,
-    /// A path in progress has this much left and its target moves only a little: it still ends
-    /// where it did, or a target that creeps would never be reached [m].
-    pub remaining: Option<f64>,
-}
-
-/// The path the Planner would really start now for the offset `y`: the normal transition length,
-/// or up to 1.5 times it if the tyres need that; shorter if `reach` asks for it and the tyres
-/// allow it. `forced` always returns the gentlest one (an
-/// interruption cannot be refused), otherwise a path that costs more than a tenth of the speed is
-/// `None`.
+/// The path to the constant offset `y` for an owner above that takes over in the middle of a move:
+/// the normal transition length, or longer if the tyres need that. It cannot be refused.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn plan_steer(
     track: &Track,
@@ -180,33 +180,27 @@ pub(crate) fn plan_steer(
     y: f64,
     v: f64,
     reaction_time: f64,
-    reach: Reach,
-    forced: bool,
 ) -> Option<SettlingPath> {
     // A path that already moves sideways needs the length to straighten up as well.
     let plain = offset_transition_length(y - q.0, v, reaction_time, envelope);
     let turn = (y - q.0).abs().max(STRAIGHTEN * q.1.abs() * plain);
     let base = offset_transition_length(turn, v, reaction_time, envelope);
+    let level = q.0 + 0.4 * base * q.1;
     let mut best: Option<(f64, SettlingPath)> = None;
-    let extra: &[f64] = if forced { &[2.0, 3.0] } else { &[] };
-    let least = SHORTEST * plain;
-    let mut short = [f64::INFINITY; 5];
-    if let Some(r) = reach.remaining {
-        short[0] = r.max(least);
-    }
-    if let Some(w) = reach.within {
-        for (n, m) in [1.0, 1.25, 1.5, 1.75].iter().enumerate() {
-            short[n + 1] = (w * m).max(least);
-        }
-    }
-    short.sort_by(f64::total_cmp);
-    let lengths = (short.into_iter().filter(|h| *h < base))
-        .chain(SPANS.iter().chain(extra).map(|m| base * m));
-    for h in lengths {
-        let Some(p) = steer_path(s, q, y, h) else {
+    // Nothing reaches the target within the tyres: straighten up first (the last one).
+    for (m, y) in [
+        (1.0, y),
+        (1.25, y),
+        (1.5, y),
+        (2.0, y),
+        (3.0, y),
+        (1.0, level),
+    ] {
+        let Some(p) = steer_path(s, q, y, base * m) else {
             continue;
         };
-        let share = path_speed_share(&p, track, trajectory, profile, envelope, s, v);
+        let path = LateralPath::Settling(p);
+        let share = path_speed_share(&path, track, trajectory, profile, envelope, s, v);
         if share >= PATH_SPEED_SHARE {
             return Some(p);
         }
@@ -214,20 +208,249 @@ pub(crate) fn plan_steer(
             best = Some((share, p));
         }
     }
-    if !forced {
-        return None;
-    }
-    // Nothing reaches the target within the tyres: straighten up first.
-    let h = base;
-    let level = steer_path(s, q, q.0 + 0.4 * h * q.1, h);
-    match (best, level) {
-        (Some((b, p)), Some(l)) => {
-            let share = path_speed_share(&l, track, trajectory, profile, envelope, s, v);
-            Some(if share > b { l } else { p })
+    best.map(|(_, p)| p)
+}
+
+/// The road and the car a path is planned for.
+#[derive(Clone, Copy)]
+pub(crate) struct Ground<'a> {
+    pub track: &'a Track,
+    pub trajectory: &'a Trajectory,
+    pub corridor: &'a Corridor,
+    pub profile: &'a SpeedProfile,
+    pub envelope: &'a PerformanceEnvelope,
+    pub s: f64,
+    pub v: f64,
+    pub reaction_time: f64,
+}
+
+/// A car beside the ego, as the ego sees it: distance ahead, offset, speed and drift.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Neighbour {
+    pub ds: f64,
+    pub v: f64,
+    widths: Widths,
+    rest: f64,
+    /// Motion across the line [m/s].
+    drift: f64,
+    /// Both half lengths and both half widths.
+    reach: f64,
+    wide: f64,
+}
+
+impl Neighbour {
+    fn new(g: &Ground<'_>, c: &PerceivedCar, ego: (f64, f64)) -> Neighbour {
+        let s = g.track.wrap_s(g.s + c.ds);
+        let line = |x: f64| g.trajectory.t_at(g.track.wrap_s(s + x));
+        let (u, w) = share::place(g.trajectory, g.corridor, s);
+        let (widths, rest) = share::widths_of(c.t - line(0.0), u, w);
+        // What the widths already say about the way across.
+        let along = |x: f64| {
+            let u = share::place(g.trajectory, g.corridor, g.track.wrap_s(s + x)).0;
+            line(x) + share::offset(widths, u)
+        };
+        let drift = c.t_dot - c.s_dot * (along(4.0) - along(-4.0)) / 8.0;
+        Neighbour {
+            ds: c.ds,
+            v: c.s_dot,
+            widths,
+            rest,
+            drift: if drift.abs() > 0.3 { drift } else { 0.0 },
+            reach: ego.0 + c.half_length,
+            wide: ego.1 + c.half_width,
         }
-        (Some((_, p)), None) => Some(p),
-        (None, l) => l,
     }
+
+    /// Track-local `t` after `tau` [s] if it goes on as it is seen now.
+    fn t_at(&self, g: &Ground<'_>, tau: f64) -> f64 {
+        let s = g.track.wrap_s(g.s + self.ds + self.v * tau);
+        let u = share::place(g.trajectory, g.corridor, s).0;
+        g.trajectory.t_at(s)
+            + share::offset(self.widths, u)
+            + self.rest
+            + self.drift * tau.min(DRIFT_S)
+    }
+
+    /// The most the ego may leave free on its other side with this car on the side `side` (`+1`
+    /// left), `own` left free on this side and `need` between the two [m].
+    fn widest(&self, g: &Ground<'_>, side: f64, own: f64, need: f64) -> f64 {
+        [0.0, 0.5, 1.0, 1.5]
+            .iter()
+            .map(|&tau| {
+                let s = g.track.wrap_s(g.s + self.ds + self.v * tau);
+                let u = share::place(g.trajectory, g.corridor, s).0;
+                let (here, far) = if side > 0.0 {
+                    (u, 1.0 - u)
+                } else {
+                    (1.0 - u, u)
+                };
+                let q = side * (self.t_at(g, tau) - g.trajectory.t_at(s));
+                (q - need + own * here) / far.max(0.05)
+            })
+            .fold(f64::INFINITY, f64::min)
+    }
+
+    /// The least room between the bodies over the next `time` [s] while they overlap, for an ego
+    /// on `path` that is `error` off it now and slows to `cap` (`INFINITY`: keeps its speed).
+    /// `INFINITY`: no overlap.
+    fn room(
+        &self,
+        g: &Ground<'_>,
+        path: Option<&LateralPath>,
+        error: f64,
+        cap: f64,
+        time: f64,
+        n: usize,
+    ) -> f64 {
+        // Distance driven after `tau`.
+        let gone = |tau: f64| {
+            let lose = (g.v - cap).max(0.0);
+            let slowing = tau.min(lose / YIELD_DECEL);
+            g.v * tau - 0.5 * YIELD_DECEL * slowing * slowing - lose * (tau - slowing)
+        };
+        let side = |tau: f64| {
+            let s = g.track.wrap_s(g.s + gone(tau));
+            let q = path.map_or(0.0, |p| p.dt(g.track, s));
+            g.trajectory.t_at(s) + q + error - self.t_at(g, tau)
+        };
+        let now = side(0.0).signum();
+        (0..=n)
+            .map(|k| time * k as f64 / n.max(1) as f64)
+            .filter(|tau| (self.ds + self.v * tau - gone(*tau)).abs() < self.reach + 0.3)
+            .map(|tau| side(tau) * now - self.wide)
+            .fold(f64::INFINITY, f64::min)
+    }
+}
+
+/// The speed `(cap, car)` at which the ego keeps its body clear of the cars beside that are ahead
+/// of it, if its own speed does not. One speed for all of them: what clears one car must not lead
+/// into the next.
+fn give_way(
+    g: &Ground<'_>,
+    path: Option<&LateralPath>,
+    error: f64,
+    beside: &[(u32, Neighbour)],
+) -> Option<(f64, u32)> {
+    let ahead = || beside.iter().filter(|(_, n)| n.ds > 0.0);
+    let room = |cap: f64| {
+        ahead()
+            .map(|(_, n)| n.room(g, path, error, cap, WATCH_S, WATCH_STEPS))
+            .fold(f64::INFINITY, f64::min)
+    };
+    let mut best = (room(f64::INFINITY), None);
+    for slower in YIELDS_MPS {
+        for (id, n) in ahead() {
+            if best.0 >= PASSING_GAP_M {
+                return best.1;
+            }
+            let cap = (n.v - slower).max(0.0);
+            let have = room(cap);
+            if have > best.0 + YIELD_GAIN_M {
+                best = (have, Some((cap, *id)));
+            }
+        }
+    }
+    best.1
+}
+
+/// The state of the present path in widths of the road. What they cannot represent (a slope, a
+/// place beyond the edge) goes into the rest, which fades out over the new path.
+pub(crate) fn share_state(g: &Ground<'_>, path: Option<&LateralPath>) -> ShareState {
+    match path {
+        None => ShareState::default(),
+        Some(LateralPath::Share(p)) => p.state(g.track, g.s),
+        Some(p) => {
+            let (q, q1, q2) = (p.dt(g.track, g.s), p.dt1(g.track, g.s), p.dt2(g.track, g.s));
+            let (u, w) = share::place(g.trajectory, g.corridor, g.track.wrap_s(g.s));
+            let ((r, l), _) = share::widths_of(q, u, w);
+            // The derivatives of the widths start at zero; the line's own are taken from a path.
+            let held = ShareState {
+                r: (r, 0.0, 0.0),
+                l: (l, 0.0, 0.0),
+                e: (0.0, 0.0, 0.0),
+            };
+            let Some(flat) =
+                SharePath::new(g.track, g.trajectory, g.corridor, g.s, held, (r, l), 1.0)
+            else {
+                return held;
+            };
+            let have = flat.eval(g.track, g.s);
+            ShareState {
+                e: (q - have.0, q1 - have.1, q2 - have.2),
+                ..held
+            }
+        }
+    }
+}
+
+/// The path the Planner starts now for the widths `to`: the normal transition length, or as much
+/// longer or shorter as the tyres, the edges of the road and the cars beside ask for. With
+/// `forced` the best one there is (a car beside cannot be refused its room), otherwise `None` if
+/// it leaves the road or costs more than a tenth of the speed.
+pub(crate) fn plan_share(
+    g: &Ground<'_>,
+    path: Option<&LateralPath>,
+    to: Widths,
+    beside: &[Neighbour],
+    forced: bool,
+) -> Option<SharePath> {
+    let from = share_state(g, path);
+    let long = |d: f64| offset_transition_length(d, g.v, g.reaction_time, g.envelope);
+    let mut turn = (to.0 - from.r.0)
+        .abs()
+        .max((to.1 - from.l.0).abs())
+        .max(from.e.0.abs());
+    let slope = from.r.1.abs().max(from.l.1.abs()).max(from.e.1.abs());
+    turn = turn.max(STRAIGHTEN * slope * long(turn));
+    let base = long(turn);
+    let spans: &[f64] = if forced {
+        &[1.0, 0.75, 0.55, SHORTEST, 1.25, 1.5, 2.0, 3.0]
+    } else {
+        &SPANS
+    };
+    let mut best: Option<(f64, SharePath)> = None;
+    for m in spans {
+        let Some(p) = SharePath::new(g.track, g.trajectory, g.corridor, g.s, from, to, base * m)
+        else {
+            continue;
+        };
+        let path = LateralPath::Share(p);
+        let share = path_speed_share(
+            &path,
+            g.track,
+            g.trajectory,
+            g.profile,
+            g.envelope,
+            g.s,
+            g.v,
+        );
+        let steps = (p.span() / 4.0).ceil().max(1.0);
+        let out = (0..=steps as usize)
+            .map(|k| {
+                let s = g.track.wrap_s(g.s + p.span() * k as f64 / steps);
+                let line = g.trajectory.t_at(s);
+                let (lo, hi) = share::bounds(g.corridor, line, s);
+                let t = line + p.eval(g.track, s).0;
+                (lo - t).max(t - hi).max(0.0)
+            })
+            // Where the car is now cannot be changed.
+            .enumerate()
+            .map(|(k, o)| if k == 0 { 0.0 } else { o })
+            .fold(0.0, f64::max);
+        let time = (p.span() / g.v.max(3.0)).min(4.0);
+        let short = beside
+            .iter()
+            .map(|n| PASSING_GAP_M - n.room(g, Some(&path), 0.0, f64::INFINITY, time, 8))
+            .fold(0.0, f64::max);
+        if share >= PATH_SPEED_SHARE && out <= OUT_M && short <= 0.0 {
+            return Some(p);
+        }
+        let bad = 4.0 * (PATH_SPEED_SHARE - share).max(0.0) + out + short;
+        if best.is_none_or(|(b, _)| bad < b) {
+            best = Some((bad, p));
+        }
+    }
+    best.filter(|_| forced).map(|(_, p)| p)
 }
 
 /// Why the driver is where it is (telemetry).
@@ -256,13 +479,61 @@ pub struct RacecraftCounters {
     pub held_ticks: u32,
 }
 
+/// What the driver last thought (telemetry; nothing reads it back).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RacecraftTrace {
+    /// The present choice: 0 none, 1 line, 2 beside, 3 beside the next car; the car it goes round
+    /// (0: none, else id + 1) and the side of it (`+1` left).
+    pub kind: u8,
+    pub rival: u32,
+    pub side: f64,
+    /// Widths chosen, and asked for after the room of the cars beside `(right, left)` [m].
+    pub chosen: (f64, f64),
+    pub asked: (f64, f64),
+    /// Last comparison: time to the station and score of going on, time on the line, the best
+    /// other option's score and kind (as `kind`), when the present way hits somebody [s].
+    pub keep_time: f64,
+    pub keep_score: f64,
+    pub line_time: f64,
+    pub best_score: f64,
+    pub best_kind: u8,
+    pub hit: f64,
+    /// Going on gets beside somebody; cars passed by going on.
+    pub meets: bool,
+    pub gained: u32,
+    /// Options looked at, and refused: road, path, others.
+    pub options: u8,
+    pub refused: [u8; 3],
+    /// Why the last choice began: 1 better, 2 the old one lost, 3 pressed, 4 it did not pay,
+    /// 5 the rival is passed.
+    pub why: u8,
+    /// Cars beside on the right and on the left, the least room to them ahead [m].
+    pub beside: (u8, u8),
+    pub least_room: f64,
+    /// Giving way: speed [m/s] and car (id + 1, 0: not).
+    pub give_way: (f64, u32),
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Commit {
-    y: f64,
+    /// The widths of the road left free on the right and on the left [m].
+    to: Widths,
     kind: Option_,
     /// The car this option goes round and the side (`+1` left of it).
     rival: Option<(u32, f64)>,
     losing: u8,
+    /// Comparisons in a row in which holding on led past nobody.
+    idle: u8,
+}
+
+/// A car beside the ego: the side it is on (`+1` left) is settled until the overlap is over.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Latch {
+    id: u32,
+    side: f64,
+    until: u64,
+    /// The bodies overlap in length.
+    beside: bool,
 }
 
 /// What the comparison reads: the driver's own delayed view and its own plan.
@@ -294,6 +565,8 @@ pub(crate) struct RacecraftInput<'a> {
     pub frozen: bool,
     /// A higher owner has the lateral (or it is no racing situation).
     pub blocked: bool,
+    /// The opening lap: places are won now, so a driver takes any free lane that is not slower.
+    pub opening: bool,
 }
 
 /// The answer of one tick.
@@ -301,15 +574,29 @@ pub(crate) struct RacecraftInput<'a> {
 pub(crate) struct RacecraftOutput {
     /// Cars are close enough: the old start-lane rules do not run.
     pub active: bool,
-    /// The offset from the racing line to hold (`None`: whatever the lower owners ask).
-    pub target: Option<f64>,
+    /// The widths of the road to leave free (`None`: whatever the lower owners ask).
+    pub target: Option<Widths>,
+}
+
+/// What the driver drives after the room for the cars beside it is taken into account.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Room {
+    /// The widths of the road to leave free (`None`: nothing to ask, the present path stays).
+    pub target: Option<Widths>,
+    /// The cars beside, for the planner.
+    pub beside: Vec<Neighbour>,
+    /// Give way to this car: `(speed, id)`.
+    pub give_way: Option<(f64, u32)>,
 }
 
 #[derive(Clone, Copy)]
 struct Sim {
     x: f64,
     v: f64,
+    /// Offset from the line now, the widths it stands for and what they do not cover.
     q: f64,
+    widths: Widths,
+    rest: f64,
     hl: f64,
     hw: f64,
     pace: f64,
@@ -318,50 +605,44 @@ struct Sim {
     id: u32,
 }
 
+impl Sim {
+    /// Its offset from the line at the station `x`.
+    fn at(&self, road: &Road, x: f64) -> f64 {
+        share::offset(self.widths, Road::at(&road.u, x)) + self.rest
+    }
+}
+
 /// The road ahead, tabulated once per comparison.
 struct Road {
-    /// Stations an offset must fit ahead of the car [grid steps].
-    window: usize,
+    /// The place of the line on the road (0 right, 1 left).
+    u: Vec<f64>,
     t: Vec<f64>,
     v: Vec<f64>,
     k: Vec<f64>,
     lo: Vec<f64>,
     hi: Vec<f64>,
-    /// `lo` and `hi` over the window ahead of each station.
-    fit_lo: Vec<f64>,
-    fit_hi: Vec<f64>,
 }
 
 impl Road {
-    fn new(i: &RacecraftInput<'_>, count: usize) -> Road {
+    fn new(i: &RacecraftInput<'_>) -> Road {
         let mut r = Road {
-            window: (fit_length(i) / GRID_M).ceil() as usize,
+            u: Vec::with_capacity(GRID_N),
             t: Vec::with_capacity(GRID_N),
             v: Vec::with_capacity(GRID_N),
             k: Vec::with_capacity(GRID_N),
             lo: Vec::with_capacity(GRID_N),
             hi: Vec::with_capacity(GRID_N),
-            fit_lo: Vec::with_capacity(GRID_N),
-            fit_hi: Vec::with_capacity(GRID_N),
         };
-        for n in 0..count {
+        for n in 0..GRID_N {
             let s = i.track.wrap_s(i.s - GRID_BACK_M + n as f64 * GRID_M);
             let t = i.trajectory.t_at(s);
-            // Inside the white lines; the kerbs are left for the line itself.
-            let (lo, hi) = i.corridor.white_bounds(s);
+            let (lo, hi) = share::bounds(i.corridor, t, s);
+            r.u.push((t - lo) / (hi - lo).max(1e-6));
             r.t.push(t);
             r.v.push(i.profile.v_at(s));
             r.k.push(i.trajectory.curvature_at(s));
-            // The line itself always counts as inside.
-            r.lo.push((lo + EDGE_KEEP_M - t).min(0.0));
-            r.hi.push((hi - EDGE_KEEP_M - t).max(0.0));
-        }
-        for n in 0..count {
-            let m = (n + r.window + 1).min(count - 1);
-            let lo = r.lo[n..=m].iter().copied().fold(f64::NEG_INFINITY, f64::max);
-            let hi = r.hi[n..=m].iter().copied().fold(f64::INFINITY, f64::min);
-            r.fit_lo.push(lo);
-            r.fit_hi.push(hi);
+            r.lo.push(lo - t);
+            r.hi.push(hi - t);
         }
         r
     }
@@ -371,76 +652,9 @@ impl Road {
         let f = u - n as f64;
         table[n] + f * (table[n + 1] - table[n])
     }
-    /// The offset nearest to `q` that has room on the road from `x` on, for `reach` windows: a
-    /// car leaves an offset the road closes in on before it gets there, not at the edge. `left`
-    /// and `right` are the widths kept free there for the cars on that side. Where the line
-    /// crosses from one edge to the other the two sides cannot both be served at once: the
-    /// nearer stations come first.
-    fn fit(&self, x: f64, reach: f64, q: f64, left: f64, right: f64) -> f64 {
-        let last = self.lo.len() - 1;
-        let n = (((x + GRID_BACK_M) / GRID_M).max(0.0) as usize).min(last);
-        if left == 0.0 && right == 0.0 && reach == 1.0 {
-            return q.clamp(self.fit_lo[n], self.fit_hi[n]);
-        }
-        let m = (n + (self.window as f64 * reach) as usize + 1).min(last);
-        let (mut a, mut b) = (f64::NEG_INFINITY, f64::INFINITY);
-        for k in n..=m {
-            let (mut lo, mut hi) = (self.lo[k] + right, self.hi[k] - left);
-            if lo > hi {
-                // Too narrow for everybody: share what there is.
-                let mid = self.lo[k] + (self.hi[k] - self.lo[k]) * right / (left + right);
-                (lo, hi) = (mid, mid);
-            }
-            if a.max(lo) > b.min(hi) {
-                break;
-            }
-            (a, b) = (a.max(lo), b.min(hi));
-        }
-        q.clamp(a, b)
-    }
-    /// Distance after which the road has no room for the offset `q` any more [m].
-    fn leave_within(&self, q: f64) -> Option<f64> {
-        let n = (GRID_BACK_M / GRID_M) as usize;
-        let m = (n + self.window + 1).min(self.lo.len() - 1);
-        (n..=m)
-            .find(|&k| q < self.lo[k] - RETARGET_M || q > self.hi[k] + RETARGET_M)
-            .map(|k| (k - n) as f64 * GRID_M)
-    }
-    /// Whether a car can hold its side among neighbours from `x` on: where the road closes in on
-    /// one side and then on the other, there must be length enough to move over in between.
-    fn holds(&self, i: &RacecraftInput<'_>, x: f64, left: f64, right: f64) -> bool {
-        if left == 0.0 && right == 0.0 {
-            return true;
-        }
-        let last = self.lo.len() - 1;
-        let n = (((x + GRID_BACK_M) / GRID_M).max(0.0) as usize).min(last);
-        let m = (n + self.window + 1).min(last);
-        for k in n + 1..=m {
-            let (lo, hi) = (self.lo[k] + right, self.hi[k] - left);
-            // The nearest earlier station that asks for the other side.
-            for j in (n..k).rev() {
-                let move_m = (lo - (self.hi[j] - left)).max(self.lo[j] + right - hi);
-                if move_m > FIT_STEP_M {
-                    let room = (k - j) as f64 * GRID_M;
-                    let whole =
-                        offset_transition_length(move_m, i.v, i.reaction_time, i.envelope);
-                    // A path the road presses into is as short as the tyres allow.
-                    if room < HURRIED * whole {
-                        return false;
-                    }
-                    break;
-                }
-            }
-        }
-        true
-    }
-    fn clip(&self, x: f64, q: f64) -> f64 {
-        let (lo, hi) = (Self::at(&self.lo, x), Self::at(&self.hi, x));
-        if lo > hi {
-            0.5 * (lo + hi)
-        } else {
-            q.clamp(lo, hi)
-        }
+    /// The usable width at `x`.
+    fn width(&self, x: f64) -> f64 {
+        Self::at(&self.hi, x) - Self::at(&self.lo, x)
     }
 }
 
@@ -455,9 +669,20 @@ struct Outcome {
     gained: u32,
     /// When the body would run into a car ahead [s].
     hit: Option<f64>,
+    /// The ego gets beside a car it was not beside.
+    meets: bool,
+    /// ... or how long it still takes to get there at this rate [s].
+    needs: f64,
     /// The car that held the ego up first.
     limiter: Option<u32>,
     refused: Option<usize>,
+}
+
+impl Outcome {
+    /// It gets beside a car or past it: the reason to leave the line.
+    fn leads_past(&self, within: f64) -> bool {
+        self.meets || self.gained > 0 || self.needs <= within
+    }
 }
 
 /// The lateral decision of one driver.
@@ -477,12 +702,13 @@ pub(crate) struct Racecraft {
     /// out, as offsets from the racing line [m].
     line: [f64; 3],
     prev_v: Option<f64>,
-    /// The last tick in which a car beside needed room.
-    room_tick: u64,
-    /// The road closes in on the present offset after this distance [m].
-    within: Option<f64>,
+    /// The cars beside.
+    latched: Vec<Latch>,
+    /// The widths asked for last.
+    asked: Widths,
     own_accel: f64,
     pub counters: RacecraftCounters,
+    pub trace: RacecraftTrace,
 }
 
 impl Default for Racecraft {
@@ -498,10 +724,11 @@ impl Default for Racecraft {
             zones: None,
             line: [0.0; 3],
             prev_v: None,
-            room_tick: 0,
-            within: None,
+            latched: Vec::new(),
+            asked: (0.0, 0.0),
             own_accel: 0.0,
             counters: RacecraftCounters::default(),
+            trace: RacecraftTrace::default(),
         }
     }
 }
@@ -512,6 +739,7 @@ impl Racecraft {
         if parts == 0 {
             self.commit = None;
             self.active = false;
+            self.latched.clear();
         }
     }
 
@@ -522,37 +750,41 @@ impl Racecraft {
         self.line = [0; 3].map(|_| rng.range_f64(-most, most));
     }
 
-    /// The offset of the driver's own line at the present station.
-    fn home(&self, i: &RacecraftInput<'_>) -> f64 {
+    /// The driver's own line at the present station, as widths of the road.
+    fn home(&self, i: &RacecraftInput<'_>) -> Widths {
         if !self.on(part::LINE) {
-            return 0.0;
+            return (0.0, 0.0);
         }
         let ahead = |s: f64| i.track.signed_delta_s(i.track.wrap_s(i.s), s);
-        // Between the white lines (or on the racing line, where that touches a kerb).
-        let inside = |q: f64| {
-            (0..=3).fold(q, |q, n| {
-                let s = i.track.wrap_s(i.s + 20.0 * f64::from(n));
-                let ((lo, hi), t) = (i.corridor.white_bounds(s), i.trajectory.t_at(s));
-                q.clamp((lo + EDGE_KEEP_M - t).min(0.0), (hi - EDGE_KEEP_M - t).max(0.0))
-            })
-        };
+        let widths = |q: f64| (q.max(0.0), (-q).max(0.0));
         for &(start, apex) in self.zones.iter().flatten() {
             let (to_start, to_apex) = (ahead(start), ahead(apex));
             if to_apex > 0.0 && to_start <= 0.0 {
-                return inside(self.line[1]);
+                return widths(self.line[1]);
             }
             if to_start > 0.0 && to_start < LINE_LEAD_S * i.v {
-                return inside(self.line[0]);
+                return widths(self.line[0]);
             }
             if to_apex <= 0.0 && -to_apex < LINE_EXIT_M {
-                return inside(self.line[2]);
+                return widths(self.line[2]);
             }
         }
-        0.0
+        (0.0, 0.0)
     }
 
-    pub(crate) fn within(&self) -> Option<f64> {
-        self.within
+    /// How many car widths an option may leave free here.
+    fn widths_max(&self, i: &RacecraftInput<'_>) -> f64 {
+        let straight = || {
+            (0..=5).all(|n| {
+                let s = i.track.wrap_s(i.s + i.v * STRAIGHT_S * f64::from(n) / 5.0);
+                i.track.frame_at(s).curvature.abs() < STRAIGHT_BEND
+            })
+        };
+        if i.opening && straight() {
+            WIDTHS_OPENING
+        } else {
+            WIDTHS_MAX
+        }
     }
 
     pub(crate) fn on(&self, part: u32) -> bool {
@@ -581,6 +813,7 @@ impl Racecraft {
             .iter()
             .any(|c| (c.ds > 0.0 && c.ds <= front) || (c.ds <= 0.0 && -c.ds <= rear));
         self.active = near && !i.blocked && i.v >= MIN_SPEED_MPS;
+        self.trace.kind = 0;
         if !self.active {
             self.commit = None;
             return RacecraftOutput::default();
@@ -590,38 +823,38 @@ impl Racecraft {
         }
         // The driver's own line, when it holds no offset for a rival.
         let home = self.home(i);
-        if let Some(c) = &mut self.commit {
-            // Nobody to go round or to leave room for: a small rest is not worth holding.
-            if c.rival.is_none() && c.y.abs() < REST_M && i.tick > self.room_tick + REST_TICKS {
-                c.kind = Option_::Line;
-            }
-        }
+        let need = 2.0 * i.half_width + crate::interaction::SIDE_CLEARANCE_M + PASS_ROOM_M;
+        let narrow = self.widths_max(i) * need;
         match &mut self.commit {
-            Some(c) if c.kind == Option_::Line => c.y = home,
-            None if home != 0.0 && !i.frozen => {
+            Some(c) if c.kind == Option_::Line => c.to = home,
+            // Out of the wide lane before the bend.
+            Some(c) if i.opening && c.to.0.max(c.to.1) > narrow => {
+                c.to = (c.to.0.min(narrow), c.to.1.min(narrow));
+            }
+            None if home != (0.0, 0.0) && !i.frozen => {
                 self.commit = Some(Commit {
-                    y: home,
+                    to: home,
                     kind: Option_::Line,
                     rival: None,
                     losing: 0,
+                    idle: 0,
                 });
             }
             _ => {}
         }
         // Back on the line for good: nothing to ask for.
-        if self.commit.is_some_and(|c| {
-            c.y == 0.0
-                && i.lateral
-                    .is_none_or(|p| p.target() == 0.0 && p.is_complete(i.track, i.s))
-        }) {
+        if self.commit.is_some_and(|c| c.to == (0.0, 0.0)) && i.lateral.is_none() {
             self.commit = None;
         }
-        if self.commit.is_some() {
+        if let Some(c) = self.commit {
             self.counters.held_ticks += 1;
+            self.trace.kind = c.kind as u8 + 1;
+            (self.trace.rival, self.trace.side) = c.rival.map_or((0, 0.0), |(id, s)| (id + 1, s));
+            self.trace.chosen = c.to;
         }
         RacecraftOutput {
             active: true,
-            target: self.commit.map(|c| c.y),
+            target: self.commit.map(|c| c.to),
         }
     }
 
@@ -664,8 +897,8 @@ impl Racecraft {
         }
     }
 
-    /// The other cars from now on: each holds its offset and its own pace, and follows the car
-    /// ahead of it in the same lane. `out[k][n]` is `(x, v)` of car `n` at `k DT`.
+    /// The other cars from now on: each holds its share of the road and its own pace, and follows
+    /// the car ahead of it in the same lane. `out[k][n]` is `(x, v)` of car `n` at `k DT`.
     fn others(&self, i: &RacecraftInput<'_>, road: &Road) -> (Vec<Sim>, Vec<Vec<(f64, f64)>>) {
         let near = (T_MAX_S * i.v).min(FRONT_MAX_M);
         let mut cars: Vec<Sim> = i
@@ -681,10 +914,14 @@ impl Racecraft {
                 // Motion across the line, not across the road.
                 let across = c.t_dot - c.s_dot * slope / 8.0;
                 let moving = if across.abs() > 0.3 { across } else { 0.0 };
+                let q = c.t - Road::at(&road.t, c.ds) + moving * DRIFT_S;
+                let (widths, rest) = share::widths_of(q, Road::at(&road.u, c.ds), road.width(c.ds));
                 Sim {
                     x,
                     v: (c.s_dot + a * d).max(0.0),
-                    q: c.t - Road::at(&road.t, c.ds) + moving * DRIFT_S,
+                    q,
+                    widths,
+                    rest,
                     hl: c.half_length,
                     hw: c.half_width,
                     pace: self.pace.get(c.id as usize).copied().unwrap_or(1.0),
@@ -726,7 +963,8 @@ impl Racecraft {
         (cars, out)
     }
 
-    /// Drive the ego along `path` among the others until the station `goal` [m ahead].
+    /// Drive the ego along `path` among the others until the station `goal` [m ahead]. Once it is
+    /// beside a car with the bodies clear, that car is taken to leave its width, as the ego does.
     #[allow(clippy::too_many_arguments)]
     fn drive_option(
         &self,
@@ -737,7 +975,6 @@ impl Racecraft {
         path: Option<&LateralPath>,
         goal: f64,
         check: bool,
-        spare: (f64, f64),
     ) -> Outcome {
         let (mut x, mut v) = (0.0, i.v);
         let mut o = Outcome {
@@ -745,25 +982,18 @@ impl Racecraft {
             risk: 0.0,
             gained: 0,
             hit: None,
+            meets: false,
+            needs: f64::INFINITY,
             limiter: None,
             refused: None,
         };
         let span = path.map_or(0.0, LateralPath::span);
         let moving = check.then_some(span);
-        let laned = matches!(path, Some(LateralPath::Lane(_)));
         let clear = crate::interaction::SIDE_CLEARANCE_M;
+        let mut beside = [false; MAX_CARS];
         for k in 0..STEPS {
-            let raw = path.map_or(0.0, |p| p.dt(i.track, i.track.wrap_s(i.s + x)));
+            let q = path.map_or(0.0, |p| p.dt(i.track, i.track.wrap_s(i.s + x)));
             let in_move = moving.is_some_and(|m| x < m);
-            let q = if in_move || laned {
-                road.clip(x, raw)
-            } else {
-                road.fit(x, 1.0, raw, spare.0, spare.1)
-            };
-            if in_move && (q - raw).abs() > CLIP_M {
-                o.refused = Some(0);
-                return o;
-            }
             let k_line = Road::at(&road.k, x);
             let v_line = Road::at(&road.v, x);
             let mut w = i.own_scale * v_line;
@@ -781,8 +1011,17 @@ impl Racecraft {
                 let (cx, cv) = motion[k][n];
                 let dx = cx - x;
                 let reach = i.half_length + c.hl;
-                let side = road.clip(cx, c.q) - q;
-                let room = side.abs() - i.half_width - c.hw;
+                let side = c.at(road, cx) - q;
+                let mut room = side.abs() - i.half_width - c.hw;
+                if dx.abs() >= reach {
+                    beside[n] = false;
+                } else if room >= 0.0 && !beside[n] {
+                    beside[n] = true;
+                    o.meets |= k > 0;
+                }
+                if beside[n] {
+                    room = room.max(clear);
+                }
                 if dx > 0.0 && dx < reach && room < 0.0 && o.hit.is_none() {
                     o.hit = Some(k as f64 * DT);
                     if check {
@@ -828,6 +1067,14 @@ impl Racecraft {
                 o.gained = (0..cars.len())
                     .filter(|&n| motion[0][n].0 > 0.0 && end(n) < goal)
                     .count() as u32;
+                o.needs = (0..cars.len())
+                    .filter_map(|n| {
+                        let reach = i.half_length + cars[n].hl;
+                        let (before, after) = (motion[0][n].0 - reach, end(n) - goal - reach);
+                        (before > 0.0 && after < before)
+                            .then(|| after.max(0.0) / (before - after) * o.time.max(DT))
+                    })
+                    .fold(f64::INFINITY, f64::min);
                 return o;
             }
             x += dx;
@@ -837,113 +1084,170 @@ impl Racecraft {
         o
     }
 
-    /// The offset the driver really asks for: the chosen one (or the line) with room for every car
-    /// beside it. The room is judged against the racing line, where both cars will be a moment
-    /// later, and never pushes the car off the road ahead: there the other one has to give way.
-    /// `room` are the track-local bounds of the room obligation at the present station.
-    pub(crate) fn beside(
+    /// The widths really asked for: the chosen ones, and never less than every car beside needs.
+    /// This is a duty, not a choice, so it runs at any speed and also while nothing is compared.
+    /// `t` is where the ego is, `chosen` what the comparison wants (`None`: nothing).
+    pub(crate) fn room(
         &mut self,
         i: &RacecraftInput<'_>,
         ego: &crate::interaction::EgoBody,
         t: f64,
-        room: (f64, f64),
-        wanted: Option<f64>,
-    ) -> Option<f64> {
+        chosen: Option<Widths>,
+    ) -> Room {
         use crate::interaction::{
             SIDE_CLEARANCE_M, SIDE_KEEP_OUT_LONG_MARGIN_M, SIDE_LOOK_CLOSING_MPS, T_SIDE_LOOK_S,
         };
         use crate::traffic_gate::projected_half_extents;
         let (hl, hw) = projected_half_extents(ego.half_length, ego.half_width, ego.yaw_rel);
-        let near: Vec<(&PerceivedCar, f64)> = i
-            .cars
-            .iter()
-            .filter_map(|c| {
-                let (cl, cw) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
-                let keep = hl + cl + SIDE_KEEP_OUT_LONG_MARGIN_M;
-                let closing = i.v - c.s_dot;
-                // The ego comes alongside, or the other one does.
-                let towards = if c.ds > 0.0 { closing } else { -closing };
-                let coming = towards > SIDE_LOOK_CLOSING_MPS
-                    && c.ds.abs() < keep + towards * T_SIDE_LOOK_S
-                    && (t - c.t).abs() >= hw + cw;
-                (c.ds.abs() < keep || coming).then_some((c, hw + cw + SIDE_CLEARANCE_M))
-            })
-            .collect();
-        if near.is_empty() && room.0 == f64::NEG_INFINITY && room.1 == f64::INFINITY {
-            return wanted;
+        self.latched.retain(|l| i.tick <= l.until);
+        // (side, distance beside, distance ahead, half length, width needed, too close)
+        let mut near: Vec<(f64, f64, f64, f64, f64, bool)> = Vec::new();
+        let mut room = Room::default();
+        let mut beside = Vec::new();
+        self.trace.least_room = f64::INFINITY;
+        let g = i.ground();
+        let track_error = t
+            - i.trajectory.t_at(i.track.wrap_s(i.s))
+            - i.lateral
+                .map_or(0.0, |p| p.dt(i.track, i.track.wrap_s(i.s)));
+        for c in i.cars {
+            let (cl, cw) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+            let keep = hl + cl + SIDE_KEEP_OUT_LONG_MARGIN_M;
+            let closing = i.v - c.s_dot;
+            // The ego comes alongside, or the other one does.
+            let towards = if c.ds > 0.0 { closing } else { -closing };
+            let coming =
+                towards > SIDE_LOOK_CLOSING_MPS && c.ds.abs() < keep + towards * T_SIDE_LOOK_S;
+            let body = (t - c.t).abs() - hw - cw;
+            if c.ds.abs() >= keep && !coming {
+                continue;
+            }
+            let known = self.latched.iter().position(|l| l.id == c.id);
+            // Nose to tail is following, not driving side by side.
+            if known.is_none() && body < 0.0 && c.ds.abs() >= hl + cl {
+                continue;
+            }
+            let latch = Latch {
+                id: c.id,
+                side: known.map_or(if c.t > t { 1.0 } else { -1.0 }, |n| self.latched[n].side),
+                until: i.tick + LATCH_TICKS,
+                beside: c.ds.abs() < hl + cl,
+            };
+            match known {
+                Some(n) => self.latched[n] = latch,
+                None => self.latched.push(latch),
+            }
+            let n = Neighbour::new(&g, c, (hl, hw));
+            // The room now, and what is left of it where the line crosses the road.
+            let path = i.lateral.as_ref();
+            let ahead = n.room(&g, path, track_error, f64::INFINITY, WATCH_S, WATCH_STEPS);
+            self.trace.least_room = self.trace.least_room.min(ahead);
+            near.push((
+                latch.side,
+                (c.t - t) * latch.side,
+                c.ds,
+                cl,
+                hw + cw + SIDE_CLEARANCE_M,
+                body < SIDE_CLEARANCE_M || ahead < PASSING_GAP_M,
+            ));
+            beside.push((c.id, n));
         }
-        let window = (fit_length(i) * FIT_REACH + 2.0 * GRID_BACK_M) / GRID_M;
-        let road = Road::new(i, (window as usize + 2).min(GRID_N));
-        self.within = road.leave_within(i.lateral.map_or(0.0, |p| p.dt(i.track, i.s)));
-        let line = Road::at(&road.t, 0.0);
-        let (mut lo, mut hi) = (room.0 - line, room.1 - line);
-        // The width the cars on each side need at the edges ahead.
-        let stack = |sign: f64| {
-            let mut side: Vec<(f64, f64)> = near
-                .iter()
-                .filter(|(c, _)| (c.t - t) * sign > 0.0)
-                .map(|(c, need)| ((c.t - t) * sign, *need))
-                .collect();
-            side.sort_by(|a, b| a.0.total_cmp(&b.0));
-            let (mut width, mut at) = (0.0, f64::NEG_INFINITY);
-            for (d, need) in side {
-                if d - at > 1.5 {
-                    width += need;
-                    at = d;
+        room.give_way = give_way(&g, i.lateral.as_ref(), track_error, &beside);
+        let on = |side: f64| near.iter().filter(|n| n.0 == side).count() as u8;
+        self.trace.beside = (on(-1.0), on(1.0));
+        self.trace.give_way = room.give_way.map_or((0.0, 0), |(v, id)| (v, id + 1));
+        room.beside = beside.into_iter().map(|(_, n)| n).collect();
+        // Cars that are beside each other as well need their widths one next to the other.
+        let need = |side: f64| {
+            let mut cars: Vec<_> = near.iter().filter(|n| n.0 == side).collect();
+            cars.sort_by(|a, b| a.1.total_cmp(&b.1));
+            let mut most = 0.0_f64;
+            for first in &cars {
+                let (mut sum, mut at) = (first.4, first);
+                for c in cars.iter().filter(|c| c.1 > first.1) {
+                    if (c.2 - at.2).abs() < c.3 + at.3 && c.1 - at.1 > 0.6 * c.4 {
+                        sum += c.4;
+                        at = c;
+                    }
                 }
+                most = most.max(sum);
             }
-            width
+            most
         };
-        let (left, right) = (stack(1.0), stack(-1.0));
-        for (c, need) in near {
-            // The other car may follow the line or hold its lane on the road; where the line
-            // crosses the road the two differ, so there is room for both.
-            let q = c.t - Road::at(&road.t, c.ds);
-            let (mut q_lo, mut q_hi) = (q, q);
-            for k in 1..=HOLD_STEPS {
-                let tau = HOLD_S * k as f64 / HOLD_STEPS as f64;
-                let x = c.ds + c.s_dot.max(0.0) * tau;
-                let held = c.t + c.t_dot * tau.min(DRIFT_S) - Road::at(&road.t, x);
-                let held = road.fit(x, 1.0, held, 0.0, 0.0);
-                q_lo = q_lo.min(held);
-                q_hi = q_hi.max(held);
-            }
-            if t >= c.t {
-                lo = lo.max(q_hi + need);
+        let (right, left) = (need(-1.0), need(1.0));
+        // A remembered car keeps what it was left until it is forgotten; so does one that does not
+        // have its room yet.
+        let hold = |side: f64, new: f64, old: f64| {
+            let tight = near.iter().any(|n| n.0 == side && n.5);
+            let gone = self
+                .latched
+                .iter()
+                .any(|l| l.side == side && l.until < i.tick + LATCH_TICKS);
+            if new < old && (tight || gone) {
+                old
             } else {
-                hi = hi.min(q_lo - need);
+                new
             }
-        }
-        let going = match i.lateral {
-            Some(p @ LateralPath::Lane(_)) if wanted.is_none() => p.dt(i.track, i.s),
-            _ => wanted.unwrap_or(0.0),
         };
-        let q = if lo > hi {
-            0.5 * (lo + hi)
+        // Beside the car it goes round, the ego needs that car's width and no more (`hold` waits
+        // until the room is there).
+        let reached = self
+            .commit
+            .and_then(|c| c.rival)
+            .is_some_and(|(id, _)| self.latched.iter().any(|l| l.id == id && l.beside));
+        let asked = match chosen {
+            Some(to) if reached => (to.0.min(right), to.1.min(left)),
+            Some(to) => to,
+            None => (0.0, 0.0),
+        };
+        // What was chosen for one car must not lead into another one beside: at most as far as leaves
+        // that car its width where it is seen to go.
+        let most = |side: f64, own: f64| {
+            let cars = near.iter().zip(&room.beside).filter(|(n, _)| n.0 == side);
+            cars.map(|(n, c)| c.widest(&g, side, own, n.4))
+                .fold(f64::INFINITY, f64::min)
+        };
+        let asked = (
+            asked.0.min(most(1.0, left).max(0.0)),
+            asked.1.min(most(-1.0, right).max(0.0)),
+        );
+        let to = (
+            hold(-1.0, asked.0.max(right), self.asked.0),
+            hold(1.0, asked.1.max(left), self.asked.1),
+        );
+        // A share, or the way back another owner left behind: that one does not know the road.
+        let on_share = match i.lateral {
+            Some(LateralPath::Share(_)) => true,
+            Some(LateralPath::Offset(_) | LateralPath::Settling(_)) => self.active,
+            _ => false,
+        };
+        if chosen.is_none() && to == (0.0, 0.0) && !on_share {
+            self.asked = to;
+            self.trace.asked = to;
+            return room;
+        }
+        // Too narrow for everybody: share what there is, by the narrowest place ahead.
+        let to = if to.0 + to.1 > 4.0 {
+            let w = (0..=6)
+                .map(|n| {
+                    let s = i.track.wrap_s(i.s + 20.0 * f64::from(n));
+                    share::place(i.trajectory, i.corridor, s).1
+                })
+                .fold(f64::INFINITY, f64::min);
+            share::fitted(to, w)
         } else {
-            going.clamp(lo, hi)
+            to
         };
-        let q = road.fit(0.0, 1.0, q, left, right);
-        if (q - going).abs() < RETARGET_M {
-            return wanted;
-        }
-        self.room_tick = i.tick;
-        if self.commit.is_none() {
-            // Room was needed: from here on the way back to the line is a choice as well.
-            self.commit = Some(Commit {
-                y: q,
-                kind: Option_::Beside,
-                rival: None,
-                losing: 0,
-            });
-        }
-        Some(q)
+        self.asked = to;
+        self.trace.asked = to;
+        room.target = Some(to);
+        room
     }
 
     /// Compare the options and change the commitment if one is worth it.
     fn compare(&mut self, i: &RacecraftInput<'_>) {
         self.counters.evals += 1;
-        let road = Road::new(i, GRID_N);
+        let road = Road::new(i);
         let (cars, motion) = self.others(i, &road);
         // The common station: 4 s on, or the end of the next heavy braking zone (at most 8 s).
         let free = |t_end: f64| {
@@ -967,28 +1271,15 @@ impl Racecraft {
             })
             .fold(f64::INFINITY, f64::min);
         let (near, far) = (free(T_MIN_S), free(T_MAX_S));
-        let goal = if zone > near && zone <= far { zone } else { near }.max(20.0);
+        let goal = if zone > near && zone <= far {
+            zone
+        } else {
+            near
+        }
+        .max(20.0);
 
         let current = self.commit;
-        let q_now = i.lateral.map_or((0.0, 0.0, 0.0), |p| {
-            let s = i.track.wrap_s(i.s);
-            (p.dt(i.track, s), p.dt1(i.track, s), p.dt2(i.track, s))
-        });
-        self.within = road.leave_within(q_now.0);
-        // The offset held for a rival leaves the rival its width, exactly like a new option.
-        let spare = current
-            .and_then(|c| c.rival)
-            .map_or((0.0, 0.0), |r| spare_width(i, r));
-        let keep = self.drive_option(
-            i,
-            &road,
-            &cars,
-            &motion,
-            i.lateral.as_ref(),
-            goal,
-            false,
-            spare,
-        );
+        let keep = self.drive_option(i, &road, &cars, &motion, i.lateral.as_ref(), goal, false);
         // The way ahead leads into a car (it slows, or the path comes back to its lane): the
         // present offset is an option as well, and waiting is not.
         let pressed = keep.hit.is_some_and(|t| t <= PRESSED_S);
@@ -1004,108 +1295,165 @@ impl Racecraft {
                 .find(|c| c.id == id)
                 .is_none_or(|c| c.ds < -(c.half_length + i.half_length + 1.0))
         });
-        // The road closes in on the offset: move in before it does.
-        if let Some(c) = &mut self.commit {
-            let (l, r) = c
-                .rival
-                .map_or((0.0, 0.0), |r| spare_width(i, r));
-            let (l, r) = if road.holds(i, 0.0, l, r) {
-                (l, r)
-            } else {
-                (0.0, 0.0)
-            };
-            if (road.fit(0.0, 1.0, c.y, l, r) - c.y).abs() > FIT_STEP_M {
-                c.y = road.fit(0.0, FIT_REACH, c.y, l, r);
-            }
-        }
         if passed {
             if let Some(c) = &mut self.commit {
                 c.rival = None;
                 c.losing = 0;
                 self.counters.ended[0] += 1;
+                self.trace.why = 5;
             }
         }
 
-        // (offset, kind, rival)
-        let mut options: Vec<(f64, Option_, Option<(u32, f64)>)> = Vec::new();
+        let g = i.ground();
+        let beside: Vec<Neighbour> = i
+            .cars
+            .iter()
+            .filter(|c| self.latched.iter().any(|l| l.id == c.id))
+            .map(|c| Neighbour::new(&g, c, (i.half_length, i.half_width)))
+            .collect();
+        // What the cars beside need, whatever is chosen.
+        let duty = |side: f64| {
+            if self.latched.iter().any(|l| l.side == side) {
+                2.0 * i.half_width + crate::interaction::SIDE_CLEARANCE_M
+            } else {
+                0.0
+            }
+        };
+        let duty = (duty(-1.0), duty(1.0));
+
+        // (widths, kind, rival)
+        let widest = self.widths_max(i);
+        let mut options: Vec<(Widths, Option_, Option<(u32, f64)>)> = Vec::new();
         let home = self.home(i);
-        let on_line = q_now == (0.0, 0.0, 0.0) && i.lateral.is_none_or(|p| p.target() == 0.0);
-        let going_to = i.lateral.map_or(0.0, |p| p.target());
-        let laned = matches!(i.lateral, Some(LateralPath::Lane(_)));
-        if !on_line && (laned || (going_to - home).abs() > RETARGET_M) {
+        let going_to = match i.lateral {
+            None => Some((0.0, 0.0)),
+            Some(LateralPath::Share(p)) => Some(p.widths()),
+            Some(_) => None,
+        };
+        let same = |a: Widths, b: Widths, by: f64| (a.0 - b.0).abs() < by && (a.1 - b.1).abs() < by;
+        if going_to.is_none_or(|a| !same(a, home, RETARGET_M)) {
             options.push((home, Option_::Line, None));
         }
         if let Some(n) = keep
             .limiter
             .and_then(|id| cars.iter().position(|c| c.id == id))
         {
-            let mut add = |c: &Sim, kind: Option_| {
-                let room = i.half_width + c.hw + crate::interaction::SIDE_CLEARANCE_M + PASS_ROOM_M;
-                for side in [1.0, -1.0] {
-                    options.push((c.q + side * room, kind, Some((c.id, side))));
+            let mut add = |m: usize, kind: Option_| {
+                let c = &cars[m];
+                let need = i.half_width + c.hw + crate::interaction::SIDE_CLEARANCE_M + PASS_ROOM_M;
+                // Where the ego may get beside it.
+                let x = motion[(1.0 / DT) as usize][m].0;
+                let (u, q) = (Road::at(&road.u, x), c.at(&road, x));
+                if 1.0 - u >= SIDE_MIN {
+                    let r = ((q + need) / (1.0 - u)).max(need);
+                    if r <= widest * need {
+                        options.push(((r, 0.0), kind, Some((c.id, 1.0))));
+                    }
+                }
+                if u >= SIDE_MIN {
+                    let l = ((need - q) / u).max(need);
+                    if l <= widest * need {
+                        options.push(((0.0, l), kind, Some((c.id, -1.0))));
+                    }
                 }
             };
-            add(&cars[n], Option_::Beside);
+            add(n, Option_::Beside);
             let next = (0..n).rev().find(|&m| {
                 (cars[m].q - cars[n].q).abs() < cars[m].hw + cars[n].hw + IN_LANE_SLACK_M
                     && cars[m].x - cars[n].x < 40.0
             });
             if let Some(m) = next {
-                add(&cars[m], Option_::BesideNext);
+                add(m, Option_::BesideNext);
             }
         }
         if pressed {
-            options.push((q_now.0, Option_::Beside, None));
+            let now = share_state(&g, i.lateral.as_ref());
+            options.push(((now.r.0, now.l.0), Option_::Beside, None));
         }
+        let width = road.width(0.0).min(road.width(goal.min(120.0)));
         let holding = self.commit.is_some_and(|c| c.rival.is_some());
-        let mut best: Option<(f64, f64, Option_, Option<(u32, f64)>)> = None;
-        for (y, kind, rival) in options {
-            if !laned && (y - going_to).abs() < 0.3 {
+        let mut best: Option<(f64, Widths, Option_, Option<(u32, f64)>)> = None;
+        let mut line_time = None;
+        let refused = self.counters.refused;
+        self.trace.options = options.len() as u8;
+        for (to, kind, rival) in options {
+            let to = (to.0.max(0.0).max(duty.0), to.1.max(0.0).max(duty.1));
+            if kind != Option_::Line && going_to.is_some_and(|a| same(a, to, 0.3)) {
                 continue;
             }
-            // An offset the road has no room for ends beside nobody.
-            let spare = rival.map_or((0.0, 0.0), |r| spare_width(i, r));
-            let y_fit = road.fit(0.0, FIT_REACH, y, spare.0, spare.1);
-            if (y_fit - y).abs() > CLIP_M || !road.holds(i, 0.0, spare.0, spare.1) {
+            if to.0 + to.1 > width {
                 self.counters.refused[0] += 1;
                 continue;
             }
-            let y = y_fit;
-            let Some(p) = plan_steer(
-                i.track,
-                i.trajectory,
-                i.profile,
-                i.envelope,
-                i.track.wrap_s(i.s),
-                q_now,
-                y,
-                i.v,
-                i.reaction_time,
-                Reach::default(),
-                false,
-            ) else {
+            let Some(p) = plan_share(&g, i.lateral.as_ref(), to, &beside, false) else {
                 self.counters.refused[1] += 1;
                 continue;
             };
-            let path = LateralPath::Settling(p);
-            let o = self.drive_option(i, &road, &cars, &motion, Some(&path), goal, true, spare);
+            let path = LateralPath::Share(p);
+            let o = self.drive_option(i, &road, &cars, &motion, Some(&path), goal, true);
             if let Some(r) = o.refused {
                 self.counters.refused[r] += 1;
                 continue;
             }
+            // The same reason as for holding on, and stricter: beside somebody or past him by the
+            // station or soon after. Between the two the driver keeps what it does.
+            if self.on(part::PAY)
+                && !i.opening
+                && rival.is_some()
+                && !(o.time < keep.time && o.leads_past(BEGINS_S))
+            {
+                continue;
+            }
+            if kind == Option_::Line {
+                line_time = Some(o.time);
+            }
             // Nobody left to pass: the line itself is worth going back to.
-            let cost = if kind == Option_::Line && !laned && !holding {
+            let cost = if kind == Option_::Line && !holding {
                 -LINE_BONUS_S
             } else {
                 i.change_cost
             };
             let score = -o.time + place(&o) - i.risk_weight * o.risk - cost;
             if best.is_none_or(|(b, ..)| score > b) {
-                best = Some((score, y, kind, rival));
+                best = Some((score, to, kind, rival));
             }
         }
-        let Some((score, y, kind, rival)) = best else {
-            self.follow_rival(i, &road, &cars);
+        self.trace = RacecraftTrace {
+            keep_time: keep.time,
+            keep_score,
+            line_time: line_time.unwrap_or(f64::NAN),
+            best_score: best.map_or(f64::NAN, |b| b.0),
+            best_kind: best.map_or(0, |b| b.2 as u8 + 1),
+            hit: keep.hit.unwrap_or(f64::NAN),
+            meets: keep.leads_past(GOES_ON_S),
+            gained: keep.gained,
+            refused: [0, 1, 2].map(|n| (self.counters.refused[n] - refused[n]) as u8),
+            ..self.trace
+        };
+        // Holding an offset has to lead past somebody (contract 3.2b, 5).
+        let idle = self.on(part::PAY)
+            && !i.opening
+            && duty == (0.0, 0.0)
+            && self.commit.is_some_and(|c| c.kind != Option_::Line)
+            && line_time.is_some_and(|t| keep.time >= t || !keep.leads_past(GOES_ON_S));
+        if let Some(c) = &mut self.commit {
+            c.idle = if idle { c.idle + 1 } else { 0 };
+        }
+        let unpaid = self.commit.is_some_and(|c| c.idle >= LOSE_EVALS);
+        if unpaid && best.is_none_or(|(b, _, kind, _)| kind == Option_::Line || b <= keep_score) {
+            self.counters.ended[1] += u32::from(holding);
+            self.counters.chosen[Option_::Line as usize] += 1;
+            self.trace.why = 4;
+            self.commit = Some(Commit {
+                to: home,
+                kind: Option_::Line,
+                rival: None,
+                losing: 0,
+                idle: 0,
+            });
+            return;
+        }
+        let Some((score, to, kind, rival)) = best else {
             return;
         };
         let gain = score - keep_score;
@@ -1123,53 +1471,37 @@ impl Racecraft {
                 self.counters.ended[1] += 1;
             }
             self.counters.chosen[kind as usize] += 1;
+            self.trace.why = if !holding {
+                1
+            } else if pressed {
+                3
+            } else {
+                2
+            };
             self.commit = Some(Commit {
-                y,
+                to,
                 kind,
                 rival,
                 losing: 0,
+                idle: 0,
             });
-        } else {
-            self.follow_rival(i, &road, &cars);
-        }
-    }
-
-    /// The rival comes closer to the chosen side: move with it (never towards it).
-    fn follow_rival(&mut self, i: &RacecraftInput<'_>, road: &Road, cars: &[Sim]) {
-        let Some(c) = &mut self.commit else { return };
-        let Some((id, side)) = c.rival else { return };
-        let Some(r) = cars.iter().find(|r| r.id == id) else {
-            return;
-        };
-        if c.kind == Option_::Line {
-            return;
-        }
-        let room = i.half_width + r.hw + crate::interaction::SIDE_CLEARANCE_M + PASS_ROOM_M;
-        let (left, right) = spare_width(i, (id, side));
-        let y = road.fit(0.0, FIT_REACH, r.q + side * room, left, right);
-        if (y - c.y) * side > 0.3 {
-            c.y = y;
         }
     }
 }
 
-/// The width to leave at the road's `(left, right)` edge for a rival the ego goes round on `side`.
-fn spare_width(i: &RacecraftInput<'_>, (id, side): (u32, f64)) -> (f64, f64) {
-    let Some(c) = i.cars.iter().find(|c| c.id == id) else {
-        return (0.0, 0.0);
-    };
-    let need = i.half_width + c.half_width + crate::interaction::SIDE_CLEARANCE_M;
-    if side > 0.0 {
-        (0.0, need)
-    } else {
-        (need, 0.0)
+impl<'a> RacecraftInput<'a> {
+    pub(crate) fn ground(&self) -> Ground<'a> {
+        Ground {
+            track: self.track,
+            trajectory: self.trajectory,
+            corridor: self.corridor,
+            profile: self.profile,
+            envelope: self.envelope,
+            s: self.track.wrap_s(self.s),
+            v: self.v,
+            reaction_time: self.reaction_time,
+        }
     }
-}
-
-/// How far ahead an offset must have room: a car that has to leave it needs that long [m].
-fn fit_length(i: &RacecraftInput<'_>) -> f64 {
-    (offset_transition_length(FIT_MOVE_M, i.v, i.reaction_time, i.envelope) + 10.0 + i.v * i.delay)
-        .clamp(40.0, 240.0)
 }
 
 /// The speed from which the following distance of the comparison is still reached by braking.
@@ -1261,6 +1593,7 @@ mod tests {
                 decel,
                 frozen: false,
                 blocked: false,
+                opening: false,
             }
         }
         fn car(&self, id: u32, ds: f64, q: f64, v: f64) -> PerceivedCar {
@@ -1288,18 +1621,13 @@ mod tests {
         let b = bench();
         let slow = b.car(1, 45.0, 0.0, 30.0);
         let level = |_: u32| 0.0;
-        let choose = |cars: &[PerceivedCar], v: f64| {
-            on(part::LATERAL).step(&b.input(0, v, cars, &level))
-        };
-        let y = choose(&[slow], 45.0).target.expect("a way round");
-        assert!(y.abs() > 2.0, "beside, not behind: {y}");
+        let choose =
+            |cars: &[PerceivedCar], v: f64| on(part::LATERAL).step(&b.input(0, v, cars, &level));
+        let (r, l) = choose(&[slow], 45.0).target.expect("a way round");
+        assert!(r.max(l) > 2.0, "beside, not behind: {r} {l}");
         // The same car as fast as the ego: following costs nothing, so nothing changes.
         let same = b.car(1, 60.0, 0.0, 45.0);
         assert_eq!(choose(&[same], 45.0).target, None);
-        // A car already in that lane sends the ego to the other side or keeps it behind.
-        let wall = [slow, b.car(2, 1.0, y, 45.0)];
-        let other = choose(&wall, 45.0).target;
-        assert!(other.is_none_or(|q| q * y < 0.0), "into car 2: {other:?}");
         // Alone, or with everybody far away, it does nothing.
         assert_eq!(choose(&[], 45.0), RacecraftOutput::default());
         assert!(!choose(&[b.car(1, 170.0, 0.0, 30.0)], 45.0).active);
@@ -1310,17 +1638,19 @@ mod tests {
         let b = bench();
         let level = |_: u32| 0.0;
         let mut r = on(part::LATERAL);
-        let y = r
+        let to = r
             .step(&b.input(0, 45.0, &[b.car(1, 45.0, 0.0, 30.0)], &level))
             .target
             .expect("a way round");
         // The gain is gone (the car speeds up): two comparisons do not change the choice.
         for n in 1..3 {
             let cars = [b.car(1, 45.0, 0.0, 44.0)];
-            let q = r.step(&b.input(n * EVAL_TICKS, 45.0, &cars, &level)).target;
-            assert!(q.is_some_and(|q| (q - y).abs() < 0.5), "{y} -> {q:?}");
+            assert_eq!(
+                r.step(&b.input(n * EVAL_TICKS, 45.0, &cars, &level)).target,
+                Some(to)
+            );
         }
-        // Frozen (a flag, a stopped car): no comparison, the offset stays.
+        // Frozen (a flag, a stopped car): no comparison, the choice stays.
         let cars = [b.car(1, 45.0, 0.0, 30.0)];
         let mut i = b.input(3 * EVAL_TICKS, 45.0, &cars, &level);
         i.frozen = true;
@@ -1332,57 +1662,382 @@ mod tests {
         assert_eq!(r.step(&i), RacecraftOutput::default());
     }
 
+    /// An offset that leads past nobody is given up; one that does is held.
+    #[test]
+    fn an_offset_is_held_only_while_it_leads_past_somebody() {
+        let b = bench();
+        let level = |_: u32| 0.0;
+        let run = |parts: u32, v_other: f64| {
+            let mut r = on(part::LATERAL);
+            let start = [b.car(1, 45.0, 0.0, 30.0)];
+            let to = r
+                .step(&b.input(0, 45.0, &start, &level))
+                .target
+                .expect("a way round");
+            r.set_parts(parts);
+            let from = ShareState {
+                r: (to.0, 0.0, 0.0),
+                l: (to.1, 0.0, 0.0),
+                ..ShareState::default()
+            };
+            let held = SharePath::new(&b.track, &b.trajectory, &b.corridor, S - 2.0, from, to, 1.0);
+            for n in 1..=6 {
+                let cars = [b.car(1, 45.0, 0.0, v_other)];
+                let mut i = b.input(n * EVAL_TICKS, 45.0, &cars, &level);
+                i.lateral = held.map(LateralPath::Share);
+                r.step(&i);
+            }
+            r.commit.is_some_and(|c| c.kind != Option_::Line)
+        };
+        let parts = part::LATERAL | part::PAY;
+        assert!(run(parts, 30.0), "the car is caught: go on");
+        assert!(!run(parts, 45.0), "never caught: back to the line");
+    }
+
+    /// One car of the pair test: it drives its path exactly and sees the other one late.
+    struct Runner {
+        r: Racecraft,
+        path: Option<LateralPath>,
+        s: f64,
+        v: f64,
+        /// It does not know the rule (another owner has its lateral).
+        deaf: bool,
+        changes: Vec<u64>,
+        yields: u32,
+    }
+
+    /// Where the line goes from one edge of the road to the other within 100 m: `(station, side)`,
+    /// `side` +1 where it starts at the right edge.
+    fn crossings(b: &Bench) -> Vec<(f64, f64)> {
+        let u = |s: f64| crate::share::place(&b.trajectory, &b.corridor, b.track.wrap_s(s)).0;
+        let mut out: Vec<(f64, f64)> = Vec::new();
+        for n in 0..(b.track.length() / 10.0) as usize {
+            let s = 10.0 * n as f64;
+            let side = if u(s) < 0.3 && u(s + 100.0) > 0.8 {
+                1.0
+            } else if u(s) > 0.7 && u(s + 100.0) < 0.2 {
+                -1.0
+            } else {
+                continue;
+            };
+            if out.last().is_none_or(|(at, _)| s - at > 150.0) {
+                out.push((s, side));
+            }
+        }
+        // From 50 m before: the rule is in force long before the line turns away. Only where there is
+        // room beside the line on that side.
+        out.iter_mut()
+            .for_each(|c| c.0 = b.track.wrap_s(c.0 - 50.0));
+        out.retain(|&(s, side)| {
+            let (u, w) = crate::share::place(&b.trajectory, &b.corridor, s);
+            w * if side > 0.0 { 1.0 - u } else { u } > 2.7
+        });
+        assert!(out.len() >= 6, "{out:?}");
+        out
+    }
+
+    /// Two cars side by side from `s`: the first at the offset `q0`, the other `ahead` of it.
+    fn pair(b: &Bench, s: f64, q0: f64, v: f64, ahead: f64, deaf: bool) -> (f64, Vec<Runner>) {
+        group(b, v, &[(s, q0, false), (s + ahead, 0.0, deaf)])
+    }
+
+    /// Cars `(station, offset, deaf)` at the speed `v`. Returns the least room between two bodies
+    /// that overlap in length (negative also if they change places) and the runners.
+    fn group(b: &Bench, v: f64, start: &[(f64, f64, bool)]) -> (f64, Vec<Runner>) {
+        const LATE: usize = 9;
+        let half = (2.3, 1.0);
+        let level = |_: u32| 0.0;
+        let make = |s: f64, q: f64, v: f64, deaf: bool| {
+            let i = b.input(0, v, &[], &level);
+            let mut g = i.ground();
+            g.s = b.track.wrap_s(s);
+            let (u, w) = crate::share::place(&b.trajectory, &b.corridor, g.s);
+            let (to, _) = crate::share::widths_of(q, u, w);
+            let from = ShareState {
+                r: (to.0, 0.0, 0.0),
+                l: (to.1, 0.0, 0.0),
+                ..ShareState::default()
+            };
+            let p = SharePath::new(&b.track, &b.trajectory, &b.corridor, s - 2.0, from, to, 1.0);
+            Runner {
+                r: on(part::LATERAL),
+                path: (q != 0.0).then_some(LateralPath::Share(p.unwrap())),
+                s: g.s,
+                v,
+                deaf,
+                changes: Vec::new(),
+                yields: 0,
+            }
+        };
+        let mut cars: Vec<Runner> = start
+            .iter()
+            .map(|&(s, q, deaf)| make(s, q, v, deaf))
+            .collect();
+        let place = |c: &Runner| {
+            let q = c.path.map_or(0.0, |p| p.dt(&b.track, c.s));
+            (c.s, b.trajectory.t_at(c.s) + q, c.v)
+        };
+        let mut seen: Vec<Vec<(f64, f64, f64)>> = Vec::new();
+        let mut least = f64::INFINITY;
+        for tick in 0..600_usize {
+            let now: Vec<_> = cars.iter().map(place).collect();
+            for (n, a) in now.iter().enumerate() {
+                for (m, c) in now.iter().enumerate().skip(n + 1) {
+                    if b.track.signed_delta_s(a.0, c.0).abs() < 2.0 * half.0 {
+                        let first = &seen.first().unwrap_or(&now);
+                        let side = (first[n].1 - first[m].1).signum();
+                        least = least.min((a.1 - c.1) * side - 2.0 * half.1);
+                    }
+                }
+            }
+            seen.push(now.clone());
+            let late = tick.min(LATE);
+            let old = &seen[tick - late];
+            let was = &seen[tick - tick.min(LATE + 3)];
+            let steps = (tick.min(LATE + 3) - late).max(1) as f64;
+            for (n, c) in cars.iter_mut().enumerate() {
+                let me = now[n];
+                let view: Vec<PerceivedCar> = (0..now.len())
+                    .filter(|&m| m != n)
+                    .map(|m| PerceivedCar {
+                        id: m as u32,
+                        // Brought up to the present with its speed, as the perception does.
+                        ds: b.track.signed_delta_s(me.0, old[m].0)
+                            + old[m].2 * late as f64 * crate::SIM_DT,
+                        t: old[m].1,
+                        s_dot: old[m].2,
+                        t_dot: (old[m].1 - was[m].1) / (steps * crate::SIM_DT),
+                        yaw_rel: 0.0,
+                        half_length: half.0,
+                        half_width: half.1,
+                    })
+                    .collect();
+                let mut slower = None;
+                if !c.deaf {
+                    let mut i = b.input(tick as u64, c.v, &view, &level);
+                    (i.s, i.lateral, i.id) = (c.s, c.path, n as u32);
+                    let ego = crate::interaction::EgoBody {
+                        half_length: half.0,
+                        half_width: half.1,
+                        yaw_rel: 0.0,
+                    };
+                    let asked = c.r.room(&i, &ego, me.1, None);
+                    slower = asked.give_way;
+                    let have = match c.path {
+                        Some(LateralPath::Share(p)) => p.widths(),
+                        _ => (0.0, 0.0),
+                    };
+                    if let Some(to) = asked
+                        .target
+                        .filter(|to| (to.0 - have.0).abs() > 0.05 || (to.1 - have.1).abs() > 0.05)
+                    {
+                        let p = plan_share(&i.ground(), c.path.as_ref(), to, &asked.beside, true);
+                        c.path = p.map(LateralPath::Share);
+                        c.changes.push(tick as u64);
+                    }
+                }
+                if let Some(LateralPath::Share(p)) = &mut c.path {
+                    p.follow(&b.track, &b.trajectory, &b.corridor, c.s);
+                }
+                match slower {
+                    Some((cap, _)) => {
+                        c.yields += 1;
+                        c.v = (c.v - 8.0 * crate::SIM_DT).max(cap);
+                    }
+                    None => c.v = c.v.min(v),
+                }
+                c.s = b.track.wrap_s(c.s + c.v * crate::SIM_DT);
+            }
+        }
+        (least, cars)
+    }
+
+    /// The hairpin and turn 1 (road cars hit there): an option that leaves the right side free is
+    /// held while another car comes up on the left. The ego must not move over into it.
+    #[test]
+    fn a_chosen_side_does_not_lead_into_a_car_on_the_other_side() {
+        let b = bench();
+        let level = |_: u32| 0.0;
+        let s = b.track.wrap_s(S);
+        let (u, w) = crate::share::place(&b.trajectory, &b.corridor, s);
+        let ego = crate::interaction::EgoBody {
+            half_length: 2.3,
+            half_width: 1.0,
+            yaw_rel: 0.0,
+        };
+        // The ego hugs the right edge; the other one runs 2.8 m to the left of it.
+        let ego_q = -u * w + 0.2;
+        let cars = [b.car(1, 1.0, ego_q + 2.8, 45.0)];
+        let mut i = b.input(0, 45.0, &cars, &level);
+        let from = ShareState {
+            l: (w - 0.2 / u.max(0.05), 0.0, 0.0),
+            ..ShareState::default()
+        };
+        let held = SharePath::new(
+            &b.track,
+            &b.trajectory,
+            &b.corridor,
+            S,
+            from,
+            (0.0, from.l.0),
+            1.0,
+        );
+        i.lateral = held.map(LateralPath::Share);
+        let t = b.trajectory.t_at(s) + ego_q;
+        let to = |chosen: f64| {
+            let mut r = on(part::LATERAL);
+            let (r, l) = r.room(&i, &ego, t, Some((chosen, 0.0))).target.unwrap();
+            crate::share::offset((r, l), u)
+        };
+        assert!(
+            to(5.0) < ego_q + 0.4,
+            "moves over to {} from {ego_q}",
+            to(5.0)
+        );
+    }
+
+    /// Three wide where the line crosses the road: everybody keeps the order across the road and
+    /// the bodies stay apart; where it gets too narrow the ones behind drop back.
+    #[test]
+    fn three_wide_keep_their_order_and_their_room() {
+        let b = bench();
+        let mut scenes = 0;
+        for (s, side) in crossings(&b) {
+            // Each with the share it needs beside the two others, not with a leap to it.
+            let q = |x: f64, right: f64, left: f64| {
+                let u = crate::share::place(&b.trajectory, &b.corridor, b.track.wrap_s(s + x)).0;
+                crate::share::offset(
+                    if side > 0.0 {
+                        (right, left)
+                    } else {
+                        (left, right)
+                    },
+                    u,
+                )
+            };
+            let start = [
+                (s, q(0.0, 5.2, 0.0), false),
+                (s + 1.5, q(1.5, 2.6, 2.6), false),
+                (s + 3.0, q(3.0, 0.0, 5.2), false),
+            ];
+            if start.windows(2).any(|c| (c[0].1 - c[1].1).abs() < 2.3) {
+                continue;
+            }
+            scenes += 1;
+            let v = b.profile.v_at(s).min(35.0);
+            let (least, cars) = group(&b, v, &start);
+            assert!(
+                least > 0.0,
+                "s {s}: room {least}, {:?}",
+                cars.iter().map(|c| c.yields).collect::<Vec<_>>()
+            );
+        }
+        assert!(scenes >= 4, "{scenes}");
+    }
+
+    /// Side by side where the line crosses the road: the pair keeps its room, and nobody changes
+    /// its mind all the time.
+    #[test]
+    fn a_pair_keeps_its_room_where_the_line_crosses_the_road() {
+        let b = bench();
+        for (s, side) in crossings(&b) {
+            for ahead in [-1.5, 1.5] {
+                let v = b.profile.v_at(s).min(35.0);
+                let (least, cars) = pair(&b, s, 2.7 * side, v, ahead, false);
+                let yields = cars[0].yields + cars[1].yields;
+                assert!(
+                    least > 0.25 || (least > 0.0 && yields > 0),
+                    "s {s} ahead {ahead}: room {least}, gave way {yields}"
+                );
+                for c in &cars {
+                    assert!(c.changes.len() <= 3, "s {s}: {:?}", c.changes);
+                    let (lo, hi) = b.corridor.white_bounds(c.s);
+                    let t = b.trajectory.t_at(c.s) + c.path.map_or(0.0, |p| p.dt(&b.track, c.s));
+                    assert!(t > lo - 0.2 && t < hi + 0.2);
+                }
+            }
+        }
+    }
+
+    /// The other car takes its line as if alone: the ego, behind it, gives way.
+    #[test]
+    fn a_car_that_leaves_no_room_is_let_go() {
+        let b = bench();
+        for (s, side) in crossings(&b) {
+            let v = b.profile.v_at(s).min(35.0);
+            let (least, cars) = pair(&b, s, 2.7 * side, v, 1.5, true);
+            assert!(
+                least > -0.05,
+                "s {s}: bodies meet {least}, gave way {}",
+                cars[0].yields
+            );
+            assert!(cars[0].yields > 0, "s {s}");
+        }
+    }
+
+    /// Taking over in the middle of a move, or from an offset another owner held, does not jump.
     #[test]
     fn a_path_starts_from_the_present_offset_slope_and_bend() {
         let b = bench();
-        let first = steer_path(S, (0.0, 0.0, 0.0), 3.0, 120.0).unwrap();
-        let s = b.track.wrap_s(S + 50.0);
-        let p = LateralPath::Settling(first);
-        let q = (p.dt(&b.track, s), p.dt1(&b.track, s), p.dt2(&b.track, s));
-        assert!(q.1 > 0.01, "in the middle of the move: {q:?}");
-        // Turned round in the middle, away from a car: no jump in offset, slope or bend.
-        let next = plan_steer(
-            &b.track, &b.trajectory, &b.profile, &b.envelope, s, q, -1.0, 45.0, 0.2,
-            Reach::default(), true,
-        )
-        .unwrap();
-        let n = LateralPath::Settling(next);
-        assert!((n.dt(&b.track, s) - q.0).abs() < 1e-9);
-        assert!((n.dt1(&b.track, s) - q.1).abs() < 1e-9);
-        assert!((n.dt2(&b.track, s) - q.2).abs() < 1e-9);
-        let end = b.track.wrap_s(s + n.span() + 1.0);
-        assert!((n.dt(&b.track, end) - n.target()).abs() < 1e-9);
-        assert!(n.target() < q.0, "it goes the way it was asked to");
+        let level = |_: u32| 0.0;
+        for s0 in [300.0, 940.0, 1010.0, 3340.0] {
+            let first = steer_path(s0, (0.0, 0.0, 0.0), -3.0, 80.0).unwrap();
+            let s = b.track.wrap_s(s0 + 40.0);
+            let mut i = b.input(0, 30.0, &[], &level);
+            i.s = s;
+            let settling = LateralPath::Settling(first);
+            let share = plan_share(&i.ground(), None, (3.0, 0.0), &[], true).unwrap();
+            // The start lane as well.
+            let lane = LateralPath::Lane(crate::lateral::LanePath::new(
+                &b.track,
+                &b.trajectory,
+                &b.corridor,
+                s0,
+                b.trajectory.t_at(s0) + 0.5,
+                1.0,
+                crate::lateral::GridLane::Reference,
+            ));
+            for old in [settling, LateralPath::Share(share), lane] {
+                let g = i.ground();
+                let p = plan_share(&g, Some(&old), (0.0, 2.6), &[], true).unwrap();
+                let n = LateralPath::Share(p);
+                assert!((n.dt(&b.track, s) - old.dt(&b.track, s)).abs() < 1e-6);
+                assert!((n.dt1(&b.track, s) - old.dt1(&b.track, s)).abs() < 1e-6);
+                assert!((n.dt2(&b.track, s) - old.dt2(&b.track, s)).abs() < 1e-6);
+                assert_eq!(p.widths(), (0.0, 2.6));
+            }
+        }
     }
 
+    /// The jam at the hairpin exit (GT and road cars left the road there): from 4.2 m right of a
+    /// line that crosses the road, back to the line, at any speed.
     #[test]
-    fn room_is_kept_beside_a_car_without_leaving_the_road() {
+    fn the_way_back_to_a_crossing_line_stays_on_the_road() {
         let b = bench();
         let level = |_: u32| 0.0;
-        // The line is in the middle of the road here.
-        let s = 2250.0;
-        let t = b.trajectory.t_at(s);
-        for side in [1.0, -1.0] {
-            // Another car close to the ego's door.
-            let mut car = b.car(1, 0.5, 0.0, 45.0);
-            car.t = t + side * 2.2;
-            let cars = [car];
-            let mut i = b.input(1, 45.0, &cars, &level);
-            i.s = s;
-            let mut r = on(part::LATERAL);
-            r.step(&i);
-            let ego = crate::interaction::EgoBody {
-                half_length: 2.3,
-                half_width: 1.0,
-                yaw_rel: 0.0,
-            };
-            let q = r
-                .beside(&i, &ego, t, (f64::NEG_INFINITY, f64::INFINITY), None)
-                .expect("moves over");
-            // A clearance with the wrong sign would close in on the other car.
-            assert!(q * side < 0.0, "towards the car: {q} for side {side}");
-            let (lo, hi) = b.corridor.white_bounds(s);
-            assert!((lo..=hi).contains(&(t + q)), "off the road: {q}");
+        for v in [3.0, 10.0, 25.0, 30.0] {
+            for s0 in [3325.0, 3335.0, 3345.0] {
+                let from = -4.2;
+                let mut i = b.input(0, v, &[], &level);
+                i.s = s0;
+                let held = LateralPath::Offset(crate::planner::OffsetPath {
+                    start_s: s0 - 10.0,
+                    start_offset: from,
+                    target: from,
+                    l_trans: 1.0,
+                });
+                let p = plan_share(&i.ground(), Some(&held), (0.0, 0.0), &[], true).unwrap();
+                for k in 0..60 {
+                    let s = b.track.wrap_s(s0 + 2.0 * f64::from(k));
+                    let line = b.trajectory.t_at(s);
+                    let (lo, hi) = crate::share::bounds(&b.corridor, line, s);
+                    let t = line + p.eval(&b.track, s).0;
+                    assert!(
+                        t > lo - 0.3 && t < hi + 0.3,
+                        "v {v} from {s0}: {t} outside {lo}..{hi} at {s}"
+                    );
+                }
+            }
         }
     }
 

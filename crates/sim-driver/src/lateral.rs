@@ -509,6 +509,8 @@ pub enum LateralPath {
     Settling(SettlingPath),
     /// Standing-start grid lane (APP1 S5).
     Lane(LanePath),
+    /// Racecraft v2: a share of the road.
+    Share(crate::share::SharePath),
 }
 
 impl LateralPath {
@@ -518,6 +520,7 @@ impl LateralPath {
             LateralPath::Offset(p) => p.dt(track, s),
             LateralPath::Settling(p) => p.dt(track, s),
             LateralPath::Lane(p) => p.eval(track, s).0,
+            LateralPath::Share(p) => p.eval(track, s).0,
         }
     }
 
@@ -527,6 +530,7 @@ impl LateralPath {
             LateralPath::Offset(p) => p.dt1(track, s),
             LateralPath::Settling(p) => p.dt1(track, s),
             LateralPath::Lane(p) => p.eval(track, s).1,
+            LateralPath::Share(p) => p.eval(track, s).1,
         }
     }
 
@@ -536,6 +540,7 @@ impl LateralPath {
             LateralPath::Offset(p) => p.dt2(track, s),
             LateralPath::Settling(p) => p.dt2(track, s),
             LateralPath::Lane(p) => p.eval(track, s).2,
+            LateralPath::Share(p) => p.eval(track, s).2,
         }
     }
 
@@ -545,6 +550,7 @@ impl LateralPath {
             LateralPath::Offset(p) => p.is_complete(track, s),
             LateralPath::Settling(p) => p.is_complete(track, s),
             LateralPath::Lane(p) => p.is_complete(track, s),
+            LateralPath::Share(p) => p.is_complete(track, s),
         }
     }
 
@@ -558,6 +564,7 @@ impl LateralPath {
                 let dt = p.dt(track, s);
                 kappa / (1.0 - kappa * dt).max(0.5) + p.dt2(track, s)
             }
+            LateralPath::Share(p) => p.kappa(track, trajectory, s),
             LateralPath::Lane(p) => {
                 if p.paired_hold(track, s) {
                     // Exact constant Frenet offset curvature, not a noisy
@@ -578,6 +585,7 @@ impl LateralPath {
             LateralPath::Offset(p) => p.target,
             LateralPath::Settling(p) => p.target(),
             LateralPath::Lane(p) => p.target(),
+            LateralPath::Share(p) => p.target(),
         }
     }
 
@@ -587,6 +595,7 @@ impl LateralPath {
             LateralPath::Offset(p) => p.start_s,
             LateralPath::Settling(p) => p.start_s(),
             LateralPath::Lane(p) => p.s0,
+            LateralPath::Share(p) => p.start_s(),
         }
     }
 
@@ -596,6 +605,7 @@ impl LateralPath {
             LateralPath::Offset(p) => p.l_trans,
             LateralPath::Settling(p) => p.span(),
             LateralPath::Lane(p) => p.span(),
+            LateralPath::Share(p) => p.span(),
         }
     }
 
@@ -618,6 +628,12 @@ impl LateralPath {
                 target: p.target(),
                 l_trans: p.span(),
             },
+            LateralPath::Share(p) => OffsetPath {
+                start_s: p.start_s(),
+                start_offset: p.target(),
+                target: p.target(),
+                l_trans: p.span(),
+            },
         }
     }
 
@@ -625,7 +641,7 @@ impl LateralPath {
     /// stationary point (closed form for the quintic ease, roots for R5B).
     fn critical_fractions(&self) -> Vec<f64> {
         match self {
-            LateralPath::Offset(_) | LateralPath::Lane(_) => {
+            LateralPath::Offset(_) | LateralPath::Lane(_) | LateralPath::Share(_) => {
                 let r = 3.0_f64.sqrt();
                 vec![0.5, (3.0 - r) / 6.0, (3.0 + r) / 6.0]
             }

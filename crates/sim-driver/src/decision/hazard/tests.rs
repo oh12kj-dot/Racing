@@ -782,6 +782,26 @@ impl<'a> EyeFx<'a> {
     }
 }
 
+/// Racecraft v2: a standing car that is already more behind than ahead does not hold the ego, also
+/// when it stands too close to count as beside (two cars that touched blocked the hairpin for good).
+/// One ahead still does, and without the switch nothing changes.
+#[test]
+fn a_standing_car_behind_the_middle_does_not_hold_the_ego() {
+    let fx = fx();
+    let e = EyeFx::new(&fx);
+    let close = fx.half_width + CAR_HW + 0.1;
+    let cap = |on: bool, ds: f64| {
+        let mut p = EyePass::default();
+        p.set_pull_away(on);
+        p.reset();
+        p.latch_for_test(1, close + 0.5);
+        e.step(&mut p, 0.0, close, ds, 0.0, &[]).unwrap().cap
+    };
+    assert_eq!(cap(false, -4.0), Some(0.0));
+    assert_eq!(cap(true, -4.0), Some(V_EYE));
+    assert_eq!(cap(true, 4.0), Some(0.0));
+}
+
 /// (c) A1.3: the trigger needs a standing flagged car in path within `D_EYE` and a speed up to
 /// `V_EYE + 1`; the side is fixed by the hazard alone, so two followers take the same side; a
 /// car already clear keeps its `t`; the speed is capped to stop `1 m` before the car until the

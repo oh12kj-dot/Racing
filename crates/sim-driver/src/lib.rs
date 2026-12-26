@@ -43,6 +43,7 @@ mod lock_release;
 mod look;
 #[doc(hidden)]
 pub mod racecraft;
+pub mod share;
 mod model;
 mod ownership;
 mod pace_decision;

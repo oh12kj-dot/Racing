@@ -457,8 +457,10 @@ pub struct Planner {
     launch_challenge: bool,
     /// Racecraft v2: the present path was started for the racecraft and can be interrupted.
     racecraft_path: bool,
-    /// Racecraft v2: the road closes in on the present offset after this distance [m].
-    racecraft_within: Option<f64>,
+    /// Racecraft v2: this tick's share of the road, and the cars beside.
+    share_request: Option<(crate::share::Widths, Vec<crate::racecraft::Neighbour>)>,
+    /// Give way to a car beside: `(speed, car)`.
+    room_yield: Option<(f64, u32)>,
     /// APP1 S9: the start station of the grid lane (kept after the merge) [m].
     start_s0: Option<f64>,
     /// APP1 S10: distance run since the grid lane started [m] and the previous station.
@@ -869,9 +871,14 @@ impl Planner {
         self.last_target_cause.peer
     }
 
-    /// Racecraft v2: see [`crate::racecraft::Reach`].
-    pub(crate) fn set_racecraft_within(&mut self, within: Option<f64>) {
-        self.racecraft_within = within;
+    /// Racecraft v2: the share of the road asked for in this tick and the cars beside it.
+    pub(crate) fn set_share_request(
+        &mut self,
+        request: Option<(crate::share::Widths, Vec<crate::racecraft::Neighbour>)>,
+        give_way: Option<(f64, u32)>,
+    ) {
+        self.share_request = request;
+        self.room_yield = give_way;
     }
 
     /// Racecraft v2: the path in progress may be interrupted in any tick.
@@ -967,45 +974,69 @@ impl Planner {
         trajectory: &Trajectory,
         profile: &SpeedProfile,
         track: &Track,
+        corridor: &Corridor,
         envelope: &PerformanceEnvelope,
         reaction_time: f64,
         target: f64,
     ) {
-        let wanted = self.target_owner == PathOwner::Racecraft;
-        if !self.initialised || !(wanted || self.racecraft_path) {
+        if !self.initialised {
             return;
         }
-        if matches!(self.lateral, Some(LateralPath::Lane(_))) && !wanted {
+        let ground = crate::racecraft::Ground {
+            track,
+            trajectory,
+            corridor,
+            profile,
+            envelope,
+            s,
+            v,
+            reaction_time,
+        };
+        if let Some((to, beside)) = self.share_request.take() {
+            if let Some(LateralPath::Share(p)) = &mut self.lateral {
+                p.follow(track, trajectory, corridor, s);
+                self.owner = self.target_owner;
+                let have = p.widths();
+                if (have.0 - to.0).abs() < crate::share::SAME_M
+                    && (have.1 - to.1).abs() < crate::share::SAME_M
+                {
+                    if to == (0.0, 0.0) && p.is_complete(track, s) {
+                        self.lateral = None;
+                        self.racecraft_path = false;
+                    }
+                    return;
+                }
+            } else if to == (0.0, 0.0) && self.lateral.is_none() {
+                return;
+            }
+            if let Some(p) =
+                crate::racecraft::plan_share(&ground, self.lateral.as_ref(), to, &beside, true)
+            {
+                self.lateral = Some(LateralPath::Share(p));
+                self.owner = self.target_owner;
+                self.racecraft_path = true;
+                self.launch_challenge = false;
+            }
             return;
         }
+        // Another owner has the lateral: go on from the share to its constant offset, and start
+        // that again when it changes on the way.
+        if !self.racecraft_path || matches!(self.lateral, Some(LateralPath::Lane(_))) {
+            return;
+        }
+        let on_share = matches!(self.lateral, Some(LateralPath::Share(_)));
         // Finished: the ordinary rules hold the offset, or start the next owner's path from it.
-        if !wanted && self.lateral.is_none_or(|p| p.is_complete(track, s)) {
+        if !on_share && self.lateral.is_none_or(|p| p.is_complete(track, s)) {
             self.racecraft_path = false;
             return;
         }
-        let laned = matches!(self.lateral, Some(LateralPath::Lane(_)));
         let going_to = self.lateral.map_or(0.0, |p| p.target());
-        if !laned && (target - going_to).abs() < crate::racecraft::RETARGET_M {
-            if wanted {
-                self.owner = PathOwner::Racecraft;
-                self.racecraft_path = true;
-            }
+        if !on_share && (target - going_to).abs() < crate::racecraft::RETARGET_M {
             return;
         }
         let q = self.lateral.map_or((0.0, 0.0, 0.0), |p| {
             (p.dt(track, s), p.dt1(track, s), p.dt2(track, s))
         });
-        let reach = crate::racecraft::Reach {
-            within: self.racecraft_within.filter(|_| wanted),
-            remaining: match self.lateral {
-                Some(LateralPath::Settling(p))
-                    if (target - going_to).abs() < crate::racecraft::SAME_MOVE_M =>
-                {
-                    Some(p.span() - track.signed_delta_s(p.start_s(), s)).filter(|r| *r > 0.0)
-                }
-                _ => None,
-            },
-        };
         if let Some(p) = crate::racecraft::plan_steer(
             track,
             trajectory,
@@ -1016,12 +1047,9 @@ impl Planner {
             target,
             v,
             reaction_time,
-            reach,
-            true,
         ) {
             self.lateral = Some(LateralPath::Settling(p));
             self.owner = self.target_owner;
-            self.racecraft_path = true;
             self.launch_challenge = false;
         }
     }
@@ -1098,6 +1126,7 @@ impl Planner {
             trajectory,
             speed_profile,
             track,
+            corridor,
             envelope,
             model.reaction_time,
             target_offset,
@@ -1319,8 +1348,9 @@ impl Planner {
         // Engagement-owned paths (attack, alongside, return) clamp to the limits minus the
         // engagement margin (Phase 5 Amendment 2); every other owner clamps to the limits.
         let engaged = (self.lateral.is_some()
-            && matches!(self.owner, PathOwner::Engagement | PathOwner::Racecraft))
-            .then_some(self.ego_half_width);
+            && (matches!(self.owner, PathOwner::Engagement | PathOwner::Racecraft)
+                || matches!(self.lateral, Some(LateralPath::Share(_)))))
+        .then_some(self.ego_half_width);
         let clamped = clamp_target(corridor, engaged, s, t_path);
         if !self.initialised {
             self.t_target = clamped;
@@ -1521,6 +1551,11 @@ impl Planner {
             // APP1 S8: the start-phase yield (`None` with the switch off: bitwise).
             if let Some((cap, car)) = self.start_yield_cap {
                 pace.commanded(R::StartYield, cap, Some(car));
+            }
+
+            // Racecraft v2: the car behind gives way where two cars come too close.
+            if let Some((cap, car)) = self.room_yield {
+                pace.commanded(R::TrafficSafety, cap, Some(car));
             }
 
             // BlueFlag speed cap (B2 Amendment 4): an absolute speed. `None` does nothing

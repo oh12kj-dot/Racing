@@ -1675,6 +1675,10 @@ impl Driver {
                     self.model.racecraft,
                 ),
                 lateral: self.planner.lateral_path().map(|(_, p)| p),
+                opening: obs
+                    .laps_completed
+                    .get(obs.ego_id as usize)
+                    .is_some_and(|&n| n <= 1),
                 cars: &racecraft_cars,
                 decel: &racecraft_decel,
                 frozen: !view_fresh
@@ -1701,9 +1705,6 @@ impl Driver {
             .as_ref()
             .map_or_else(Default::default, |i| self.racecraft.step(i));
         let (target_offset, target_owner) = match (target_owner, defence_target) {
-            (PathOwner::Scenario, _) if racecraft.target.is_some() => {
-                (racecraft.target.unwrap_or(0.0), PathOwner::Racecraft)
-            }
             (PathOwner::Scenario, Some(d)) => (d, PathOwner::Defence),
             _ => (target_offset, target_owner),
         };
@@ -1787,6 +1788,7 @@ impl Driver {
         for id in self.room.held_ids() {
             pair.push(id);
         }
+        let (mut share_request, mut share_yield) = (None, None);
         let (target_offset, target_owner) = {
             let t_ref = obs.trajectory.t_at(s_p);
             let wanted = t_ref + target_offset;
@@ -1812,10 +1814,15 @@ impl Driver {
             } else {
                 room.bounds
             };
-            // Among other cars the racecraft keeps the room itself, against the line ahead.
+            // Among other cars the racecraft keeps the room itself, as a share of the road; at any
+            // speed, and also while a flag or a stopped car keeps it from comparing.
             let own_room = racecraft_input.as_ref().filter(|_| {
-                racecraft.active
-                    && matches!(target_owner, PathOwner::Racecraft | PathOwner::Scenario)
+                target_owner == PathOwner::Scenario
+                    && scenario_offset == 0.0
+                    && !self.yielding.is_active()
+                    && pit_cmd.is_none()
+                    && retire.is_none()
+                    && rejoin_cmd.is_none()
             });
             let clamped = if own_room.is_some() {
                 wanted
@@ -1831,10 +1838,18 @@ impl Driver {
                 )
             };
             let (target_offset, target_owner) = if let Some(i) = own_room {
-                let chosen = (target_owner == PathOwner::Racecraft).then_some(target_offset);
-                self.racecraft
-                    .beside(i, &ego_body, perceived.t, room_bounds, chosen)
-                    .map_or((target_offset, target_owner), |q| (q, PathOwner::Racecraft))
+                let asked = self
+                    .racecraft
+                    .room(i, &ego_body, perceived.t, racecraft.target);
+                share_yield = asked.give_way;
+                match asked.target {
+                    None => (target_offset, target_owner),
+                    Some(to) => {
+                        let u = crate::share::place(obs.trajectory, obs.corridor, s_p).0;
+                        share_request = Some((to, asked.beside));
+                        (crate::share::offset(to, u), PathOwner::Racecraft)
+                    }
+                }
             } else if clamped == wanted {
                 (target_offset, target_owner)
             } else {
@@ -1908,7 +1923,7 @@ impl Driver {
                 (target_offset, target_owner)
             };
         self.planner.set_target_owner(target_owner);
-        self.planner.set_racecraft_within(self.racecraft.within());
+        self.planner.set_share_request(share_request, share_yield);
         if self.start_lanes && racecraft.active {
             // Among other cars the merge is one of the compared options: neither its speed or
             // distance trigger nor the yield to an imagined merge is used (contract 3.4).
@@ -3518,12 +3533,19 @@ impl Driver {
         self.lead_model
             .set_running_not_broken(parts & crate::racecraft::part::RUNNING != 0);
         self.lead_model.set_brakes(None);
+        self.eye.set_pull_away(parts & crate::racecraft::part::RUNNING != 0);
     }
 
     /// Racecraft v2 telemetry.
     #[doc(hidden)]
     pub fn racecraft_counters(&self) -> crate::racecraft::RacecraftCounters {
         self.racecraft.counters
+    }
+
+    /// What racecraft v2 last thought (telemetry).
+    #[doc(hidden)]
+    pub fn racecraft_trace(&self) -> crate::racecraft::RacecraftTrace {
+        self.racecraft.trace
     }
 
     fn look_mode_on(&self) -> bool {
