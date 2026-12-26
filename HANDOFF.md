@@ -1,12 +1,11 @@
 > 監査（2026-12-21）で、git（origin/master = `abd3c6a0`）で確かめられる事実だけを〔監査 2026-12-21 注記〕として各行に追記した（元の記述は残す）。下記の配布・統合コミット（`9a3bfd92`・`f4e954eb`・`3c048e1f`・`c12fe7d2`・`7836f9c9`・`aa45073a`・`57a6010a`）と、ブランチ `fix/broadcast-improvements-d3`・`t3/isolate-spectator-render-load`・`claude/cleanup-20261213`・`claude/app1-g0` はすべて GitHub の master に含まれる。**現在のショートカット先と `dist/RaceSpectator/SOURCE_COMMIT.txt` の値は git からは分からないので KJPC で要確認。** 既知の失敗テストは [TODO.md の「既知の失敗」](TODO.md#既知の失敗テスト) に登録。〔KJPC 確認 2026-12-22: ショートカットは `dist\RaceSpectator\RaceSpectator.exe -SimAppVenueWalls`、確認時の配布版は `950e13a1`（その後 2026-12-23 に別セッションが `d55f487d` へ反映）。詳細は [KJPC-CHECK.md](docs/audit/2026-12-21/KJPC-CHECK.md)〕
 
-## コースの見た目と効果（2026-12-26、ブランチ `course-vfx-20261225`、第2段まで。KJ の確認待ち）
-- 依頼文は `docs/course-vfx/REBUILD-PROMPT-COURSE-VFX.md`。Design Contract は KJ 承認済み。各段のあとに必ず止まり、KJ の指示で次へ進む。master へのマージと push は KJ が言うまでしない。
-- 第1段（太陽・空・色調、路面、縁石、芝・砂利、タイヤの跡）と第2段（かすみ、雲、木ごとの色、陽炎、全車のワイパーと水滴、一般車のルームミラーと脚）は実装済み。値・合否・速さ・戻すスイッチ・落とし穴は `docs/course-vfx/notes.md`。
-- 第1段の未達は受け入れ済み。第2段の数値の基準は合格。陽炎の強さは KJ の目で決める。S2 の GPU 平均は 13.90 ms で、上限 14.0 まで余裕がほとんどない。
-- KJ の指示（2026-12-25）: 検証と手戻りは最低限。速さは段の終わりに基準版と1回ずつ、値の調整は1項目2回まで。`cargo test` は第5段の最後に1回。
-- **配布版は第1段（`208c8e2a`）。このブランチから直接作ったもので、master には入っていない。** 次に `reflect_to_desktop.ps1` を使うと「配布中の版が master にない」と拒否される。上書きすると消えるので、先に KJ に確認する。第2段の配布版への反映は KJ の返事待ち。
-- 次: KJ の返事を待って第3段（C 煙・土ぼこり・火花）。第3・5段の前に車の音の作業（`sound-real-20261225`）が master に入ったか確かめ、入っていなければ KJ に聞く。
+## コースの見た目と効果（2026-12-26、ブランチ `course-vfx-20261225`、第5段まで完了、配布版へ反映済み。master へのマージと push はしていない）
+- 契約は `docs/course-vfx/design-contract.md`。値・合否・速さ・戻すスイッチ・落とし穴は `docs/course-vfx/notes.md`。
+- **配布版は `c4985d06`。このブランチから直接作ったもので、master には入っていない。** 次に `reflect_to_desktop.ps1` を使うと「配布中の版が master にない」と拒否される。上書きするとこの見た目が消えるので、先に KJ に確認する。
+- KJ の返事待ち: (1) master へのマージと push、(2) ブレーキの赤い面積 20〜26%（目標 2〜12%）を受け入れるか、(3) `dist` のロールバック8個（保持規則は3個）を消してよいか。
+- 余裕が少ない場面: S2 の GPU 平均 13.85 ms、S4 小雨 13.58 ms（上限 14.0）。描画を足すときは先に軽くする。
+- 音の作業 `sound-real-20261225` は master に未マージ。UE で変えているのは `RaceAudio.*` だけなので、このブランチとは重ならない。
 
 ## 市販車4台の追加（2026-12-25、ブランチ `road-add4-20261225`、master と配布版へ反映済み、push なし）
 - 4台とも完了: Ferrari 296 GTB（車種番号13）、McLaren 765LT（14）、Lamborghini Revuelto（15）、1970 Dodge Charger R/T（16）。Road Sport は17車種。**push は KJ の指示待ち**。
