@@ -3,6 +3,9 @@
 //! a scripted lead on the line. With the switch on it must not come closer than
 //! `min(the smallest gap with the switch off, 1 m)`, must not touch where it did not, and must not
 //! hit harder where it did.
+//!
+//! Leads that brake only after a while, drive beside the line or come over it are judged by the
+//! number of contacts of each class: the paths of two runs differ too much for one case to tell.
 
 use sim_core::{ControlInput, DriverModel, RacingLine, World};
 use sim_math::{DetMath, Rng};
@@ -19,6 +22,8 @@ enum Lead {
     Dab { a: f64, t: f64, up: f64 },
     /// Accelerates at `a` m/s^2 from its own (low) speed.
     Pulls { a: f64 },
+    /// Keeps its speed until `at` s, then brakes at `a` m/s^2 to a stop.
+    Late { at: f64, a: f64 },
 }
 
 struct Case {
@@ -26,6 +31,8 @@ struct Case {
     v_lead: f64,
     gap: f64,
     lead: Lead,
+    /// The lead's offset from the line [m] and how fast it comes back to it from 0.5 s on [m/s].
+    beside: Option<(f64, f64)>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -78,7 +85,8 @@ fn run(name: &str, case: &Case, parts: u32) -> Seen {
     };
     let length = car.dimensions.length;
     let t_at = |w: &World, s: f64| w.racing_line().unwrap().trajectory().t_at(s);
-    let (t0, t1) = (t_at(&w, S0), t_at(&w, S0 + case.gap + length));
+    let (from, back) = case.beside.unwrap_or_default();
+    let (t0, t1) = (t_at(&w, S0), t_at(&w, S0 + case.gap + length) + from);
     let model = DriverModel {
         error_rate: 0.0,
         ..DriverModel::balanced()
@@ -108,11 +116,18 @@ fn run(name: &str, case: &Case, parts: u32) -> Seen {
         let speed = |i: usize| w.vehicles()[i].vehicle.state().velocity.length();
         let (ve, vl) = (speed(0), speed(1));
         let ds = w.track().signed_delta_s(e.s, l.s);
-        if ds < 0.0 || (e.t - l.t).abs() > car.dimensions.width + 0.1 {
+        let same = (e.t - l.t).abs() < car.dimensions.width;
+        if case.beside.is_some() {
+            if ds < -length {
+                break; // past
+            }
+        } else if ds < 0.0 || (e.t - l.t).abs() > car.dimensions.width + 0.1 {
             break; // it went past beside the lead: no longer a braking case
         }
-        seen.gap = seen.gap.min(ds - length);
-        if ds - length < 0.5 && near.is_none() {
+        if same || case.beside.is_none() {
+            seen.gap = seen.gap.min(ds - length);
+        }
+        if ds - length < 0.5 && near.is_none() && (same || case.beside.is_none()) {
             near = Some((ve - vl).max(0.01));
         }
         seen.braked += f64::from(u8::from((before - ve) * 60.0 > 3.0)) / 60.0;
@@ -127,11 +142,20 @@ fn run(name: &str, case: &Case, parts: u32) -> Seen {
                 }
             }
             Lead::Pulls { a } => a,
+            Lead::Late { at, a } => {
+                if time < at {
+                    0.0
+                } else {
+                    -a
+                }
+            }
         };
         target = (target + slope / 60.0).max(0.0);
-        let to = t_at(&w, w.track().wrap_s(l.s + 12.0 + 0.4 * vl));
+        let left = (from.abs() - back * (time - 0.2).max(0.0)).max(0.0) * from.signum();
+        let to = t_at(&w, w.track().wrap_s(l.s + 12.0 + 0.4 * vl)) + left;
         let frame = w.track().frame_at(l.s);
-        let yaw = w.vehicles()[1].vehicle.state().yaw() - (-frame.tangent.z).datan2(frame.tangent.x);
+        let yaw =
+            w.vehicles()[1].vehicle.state().yaw() - (-frame.tangent.z).datan2(frame.tangent.x);
         let aim = (to - l.t).datan2(12.0 + 0.4 * vl);
         let error = target - vl;
         let command = ControlInput {
@@ -146,7 +170,7 @@ fn run(name: &str, case: &Case, parts: u32) -> Seen {
             ..Default::default()
         };
         w.step_sim_tick_with_overrides(&[None, Some(command)]);
-        if ds <= length && (e.t - l.t).abs() < car.dimensions.width {
+        if ds.abs() <= length && (e.t - l.t).abs() < car.dimensions.width {
             seen.hit = near.unwrap_or(ve - vl).max(0.01);
             seen.gap = 0.0;
             break;
@@ -166,7 +190,14 @@ fn grid() -> Vec<Case> {
         v_lead,
         gap,
         lead,
+        beside: None,
     };
+    // Stopped and very slow cars.
+    for v in [25.0, 40.0, 55.0] {
+        for (v_lead, gap) in [(0.0, 150.0), (2.0, 100.0), (5.0, 150.0), (12.0, 60.0)] {
+            out.push(case(v, v_lead, gap, Lead::Steady));
+        }
+    }
     // The cases of the contract's reviews.
     out.push(case(50.0, 28.0, 60.0, Lead::Steady));
     out.push(case(60.0, 30.0, 90.0, Lead::Steady));
@@ -214,11 +245,11 @@ fn grid() -> Vec<Case> {
     out
 }
 
-#[test]
-fn the_reworked_brakes_never_cost_the_gap() {
+/// Every case of every class with the switch off and with each of `parts` on.
+fn runs(cases: fn() -> Vec<Case>, parts: &[u32]) -> Vec<(&'static str, Case, Seen, Vec<Seen>)> {
     let jobs: Vec<(&str, Case)> = CLASSES
         .iter()
-        .flat_map(|name| grid().into_iter().map(|c| (*name, c)))
+        .flat_map(|name| cases().into_iter().map(|c| (*name, c)))
         .collect();
     let next = std::sync::atomic::AtomicUsize::new(0);
     let rows = std::sync::Mutex::new(Vec::new());
@@ -229,17 +260,152 @@ fn the_reworked_brakes_never_cost_the_gap() {
                 let Some((name, case)) = jobs.get(i) else {
                     break;
                 };
-                let row = (i, run(name, case, 0), run(name, case, PEDALS));
+                let on = parts.iter().map(|&p| run(name, case, p)).collect();
+                let row = (i, run(name, case, 0), on);
                 rows.lock().unwrap().push(row);
             });
         }
     });
     let mut rows = rows.into_inner().unwrap();
     rows.sort_by_key(|r| r.0);
+    jobs.into_iter()
+        .zip(rows)
+        .map(|((name, case), (_, off, on))| (name, case, off, on))
+        .collect()
+}
+
+/// No class touches more often with `parts` on than with the switch off, nor in more than one case
+/// in `rare` where it did not.
+fn no_more_contacts(cases: fn() -> Vec<Case>, looks: &[(&str, u32, usize)]) {
+    let parts: Vec<u32> = looks.iter().map(|l| l.1).collect();
+    let rows = runs(cases, &parts);
+    let mut bad = Vec::new();
+    for (k, class) in (0..looks.len()).flat_map(|k| CLASSES.map(|c| (k, c))) {
+        let (what, _, rare) = looks[k];
+        let (mut n, mut off, mut on, mut new) = (0, 0, 0, 0);
+        for (_, c, a, b) in rows.iter().filter(|r| r.0 == class) {
+            let b = b[k];
+            n += 1;
+            off += usize::from(a.hit > 0.0);
+            on += usize::from(b.hit > 0.0);
+            if a.hit == 0.0 && b.hit > 0.0 {
+                new += 1;
+                println!(
+                    "new {what} {class} v {} lead {} gap {:.1} {:?} beside {:?}: {:.1} m/s",
+                    c.v, c.v_lead, c.gap, c.lead, c.beside, b.hit
+                );
+            }
+        }
+        let text = format!("{what} {class}: {n} cases, contacts off {off}, on {on}, new {new}");
+        println!("{text}");
+        if on > off || new * rare > n {
+            bad.push(text);
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// Leads that begin to brake while the ego comes up to them.
+fn late() -> Vec<Case> {
+    let mut out = Vec::new();
+    for v in [30.0, 38.0, 50.0] {
+        for closing in [0.0, 3.0, 4.9, 8.0] {
+            for time in [0.5, 0.8, 1.4] {
+                for at in [0.5, 1.2, 2.0] {
+                    for a in [6.0, 9.0] {
+                        out.push(Case {
+                            v,
+                            v_lead: v - closing,
+                            gap: v * time,
+                            lead: Lead::Late { at, a },
+                            beside: None,
+                        });
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Slower cars that drive beside the line.
+fn beside() -> Vec<Case> {
+    let mut out = Vec::new();
+    for v in [30.0, 36.0, 42.0, 45.0, 52.0] {
+        for closing in [6.0, 10.0, 15.0, 20.0] {
+            for time in [1.1, 1.5, 2.0] {
+                for at in [-3.0, -2.0, -1.0, 1.0, 1.5, 2.0] {
+                    out.push(Case {
+                        v,
+                        v_lead: v - closing,
+                        gap: v * time,
+                        lead: Lead::Steady,
+                        beside: Some((at, 0.0)),
+                    });
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Cars that come over to the line in front of the ego, looking at nobody; half of them brake.
+fn cut_in() -> Vec<Case> {
+    let mut out = Vec::new();
+    for v in [35.0, 45.0, 60.0] {
+        for closing in [3.0, 8.0, 15.0, 25.0] {
+            for time in [0.6, 1.0, 1.6] {
+                for from in [-3.6, -2.6, 2.6, 3.6] {
+                    for speed in [1.5, 3.0] {
+                        for lead in [Lead::Steady, Lead::Late { at: 0.8, a: 7.0 }] {
+                            out.push(Case {
+                                v,
+                                v_lead: v - closing,
+                                gap: v * time,
+                                lead,
+                                beside: Some((from, speed)),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn a_lead_that_brakes_later_is_not_hit_more_often() {
+    no_more_contacts(
+        late,
+        &[("late, pedals", PEDALS, 100), ("late, all", u32::MAX, 100)],
+    );
+}
+
+#[test]
+fn a_slower_car_beside_the_line_is_not_hit_more_often() {
+    no_more_contacts(beside, &[("beside, all", u32::MAX, 100)]);
+}
+
+/// The ego may be beside the car that comes over, which then drives into it: no limit on new ones.
+#[test]
+fn a_car_that_comes_over_is_not_hit_more_often() {
+    no_more_contacts(
+        cut_in,
+        &[
+            ("cut in, pedals", PEDALS, 100),
+            ("cut in, all", u32::MAX, 1),
+        ],
+    );
+}
+
+#[test]
+fn the_reworked_brakes_never_cost_the_gap() {
+    let rows = runs(grid, &[PEDALS]);
     let mut bad = Vec::new();
     let mut braked = [0.0; 2];
-    for (i, off, on) in &rows {
-        let (name, c) = &jobs[*i];
+    for (name, c, off, on) in &rows {
+        let on = on[0];
         let text = format!(
             "{name:10} v {:5.2} lead {:5.2} gap {:6.2} {:?}: off {off:?} on {on:?}",
             c.v, c.v_lead, c.gap, c.lead

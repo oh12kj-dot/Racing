@@ -60,6 +60,10 @@ const BRAKE_MAX: f64 = 12.0;
 const PASS_ROOM_M: f64 = 0.1;
 /// How long the measured lateral motion of a car is continued [s].
 const DRIFT_S: f64 = 0.5;
+/// One that comes over towards the ego's lane is taken to go on this long [s].
+const COMES_OVER_S: f64 = 1.0;
+/// The ego's motion across its own path is seen over this time [s].
+const OFF_SEEN_S: f64 = 0.1;
 /// Largest acceleration used to bring a delayed car up to the present [m/s^2].
 const EXTRAPOLATE_MAX: f64 = 6.0;
 /// How fast the acceleration of a car may grow from what is seen [m/s^3].
@@ -299,7 +303,11 @@ impl Neighbour {
         ego_t: impl Fn(f64) -> f64,
         tau: f64,
     ) -> (f64, f64) {
-        (self.t_at(g, tau) - ego_t(self.ds + self.v * tau), self.wide)
+        let at = self.t_at(g, tau) - ego_t(self.ds + self.v * tau);
+        // A car that comes over is taken to go on for longer than one that moves away.
+        let more = self.drift * (tau.min(COMES_OVER_S) - DRIFT_S).max(0.0);
+        let over = (-more * at.signum()).max(0.0);
+        (at.signum() * (at.abs() - over).max(0.0), self.wide)
     }
 
     /// The most the ego may leave free on its other side with this car on the side `side` (`+1`
@@ -322,13 +330,13 @@ impl Neighbour {
     }
 
     /// The least room between the bodies over the next `time` [s] while they overlap, for an ego
-    /// on `path` that is `error` off it now and slows to `cap` (`INFINITY`: keeps its speed).
+    /// on `path` that is `off` it now and slows to `cap` (`INFINITY`: keeps its speed).
     /// `INFINITY`: no overlap.
     fn room(
         &self,
         g: &Ground<'_>,
         path: Option<&LateralPath>,
-        error: f64,
+        off: Off,
         cap: f64,
         time: f64,
         n: usize,
@@ -342,14 +350,29 @@ impl Neighbour {
         let side = |tau: f64| {
             let s = g.track.wrap_s(g.s + gone(tau));
             let q = path.map_or(0.0, |p| p.dt(g.track, s));
-            g.trajectory.t_at(s) + q + error - self.t_at(g, tau)
+            g.trajectory.t_at(s) + q + off.by - self.t_at(g, tau)
         };
         let now = side(0.0).signum();
         (0..=n)
             .map(|k| time * k as f64 / n.max(1) as f64)
             .filter(|tau| (self.ds + self.v * tau - gone(*tau)).abs() < self.reach + 0.3)
-            .map(|tau| side(tau) * now - self.wide)
+            // Its own motion across the path counts where it brings the two together.
+            .map(|tau| side(tau) * now + (off.after(tau) * now).min(0.0) - self.wide)
             .fold(f64::INFINITY, f64::min)
+    }
+}
+
+/// Where the ego is off its path [m] and how fast that changes [m/s] (`+` left).
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Off {
+    by: f64,
+    rate: f64,
+}
+
+impl Off {
+    /// How much further off after `tau` [s]: a driver corrects it within [`DRIFT_S`].
+    pub(crate) fn after(&self, tau: f64) -> f64 {
+        self.rate * tau.min(DRIFT_S)
     }
 }
 
@@ -359,13 +382,13 @@ impl Neighbour {
 fn give_way(
     g: &Ground<'_>,
     path: Option<&LateralPath>,
-    error: f64,
+    off: Off,
     beside: &[(u32, Neighbour)],
 ) -> Option<(f64, u32)> {
     let ahead = || beside.iter().filter(|(_, n)| n.ds > 0.0);
     let room = |cap: f64| {
         ahead()
-            .map(|(_, n)| n.room(g, path, error, cap, WATCH_S, WATCH_STEPS))
+            .map(|(_, n)| n.room(g, path, off, cap, WATCH_S, WATCH_STEPS))
             .fold(f64::INFINITY, f64::min)
     };
     let mut best = (room(f64::INFINITY), None);
@@ -471,7 +494,7 @@ pub(crate) fn plan_share(
         let time = (p.span() / g.v.max(3.0)).min(4.0);
         let short = beside
             .iter()
-            .map(|n| PASSING_GAP_M - n.room(g, Some(&path), 0.0, f64::INFINITY, time, 8))
+            .map(|n| PASSING_GAP_M - n.room(g, Some(&path), Off::default(), f64::INFINITY, time, 8))
             .fold(0.0, f64::max);
         if share >= PATH_SPEED_SHARE && out <= OUT_M && short <= 0.0 {
             return Some(p);
@@ -747,9 +770,14 @@ pub(crate) struct Racecraft {
     prev_v: Option<f64>,
     /// The cars beside.
     latched: Vec<Latch>,
+    /// Somebody overlaps the ego at this tick, whoever owns the lateral.
+    beside_now: bool,
     /// The widths asked for last.
     asked: Widths,
     own_accel: f64,
+    /// Where the ego was off its path at the tick, for [`Racecraft::see_off`].
+    off: Off,
+    off_tick: Option<u64>,
     pub counters: RacecraftCounters,
     pub trace: RacecraftTrace,
 }
@@ -769,8 +797,11 @@ impl Default for Racecraft {
             line: [0.0; 3],
             prev_v: None,
             latched: Vec::new(),
+            beside_now: false,
             asked: (0.0, 0.0),
             own_accel: 0.0,
+            off: Off::default(),
+            off_tick: None,
             counters: RacecraftCounters::default(),
             trace: RacecraftTrace::default(),
         }
@@ -835,7 +866,7 @@ impl Racecraft {
 
     /// A car is beside the ego, as last seen: the room it needs is a duty.
     pub(crate) fn has_beside(&self) -> bool {
-        self.latched.iter().any(|l| l.beside)
+        self.beside_now || self.latched.iter().any(|l| l.beside)
     }
 
     /// The look for a tow may ask for the lateral: the racecraft asks for nothing itself and nobody
@@ -863,6 +894,10 @@ impl Racecraft {
     /// One tick. Without a car near the driver, or with the part off, it does nothing at all.
     pub(crate) fn step(&mut self, i: &RacecraftInput<'_>) -> RacecraftOutput {
         self.learn(i);
+        self.beside_now = i
+            .cars
+            .iter()
+            .any(|c| c.ds.abs() < c.half_length + i.half_length);
         // Past the apex a cover is over, with or without a car near.
         if let Some(apex) = self.covered {
             if i.track.signed_delta_s(i.track.wrap_s(i.s), apex) <= 0.0 {
@@ -922,6 +957,26 @@ impl Racecraft {
             active: true,
             target: self.commit.map(|c| c.to),
         }
+    }
+
+    /// Where the ego is off its path and how fast it moves across it, seen over [`OFF_SEEN_S`].
+    fn see_off(&mut self, i: &RacecraftInput<'_>, t: f64) {
+        let s = i.track.wrap_s(i.s);
+        let by = t - i.trajectory.t_at(s) - i.lateral.map_or(0.0, |p| p.dt(i.track, s));
+        let next = i.tick > 0 && self.off_tick == Some(i.tick - 1);
+        self.off.rate = if next {
+            let seen = (by - self.off.by) / crate::SIM_DT;
+            self.off.rate + (seen - self.off.rate) * crate::SIM_DT / OFF_SEEN_S
+        } else {
+            0.0
+        };
+        self.off.by = by;
+        self.off_tick = Some(i.tick);
+    }
+
+    /// The ego's motion across its path (contract 3.5 E1).
+    pub(crate) fn off(&self) -> Off {
+        self.off
     }
 
     /// Watch how fast the others go through the bends, and how the ego's own speed changes.
@@ -1172,10 +1227,8 @@ impl Racecraft {
         let mut beside = Vec::new();
         self.trace.least_room = f64::INFINITY;
         let g = i.ground();
-        let track_error = t
-            - i.trajectory.t_at(i.track.wrap_s(i.s))
-            - i.lateral
-                .map_or(0.0, |p| p.dt(i.track, i.track.wrap_s(i.s)));
+        self.see_off(i, t);
+        let off = self.off;
         for c in i.cars {
             let (cl, cw) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
             let keep = hl + cl + SIDE_KEEP_OUT_LONG_MARGIN_M;
@@ -1206,7 +1259,7 @@ impl Racecraft {
             let n = Neighbour::new(&g, c, (hl, hw));
             // The room now, and what is left of it where the line crosses the road.
             let path = i.lateral.as_ref();
-            let ahead = n.room(&g, path, track_error, f64::INFINITY, WATCH_S, WATCH_STEPS);
+            let ahead = n.room(&g, path, off, f64::INFINITY, WATCH_S, WATCH_STEPS);
             self.trace.least_room = self.trace.least_room.min(ahead);
             near.push((
                 latch.side,
@@ -1218,18 +1271,10 @@ impl Racecraft {
             ));
             beside.push((c.id, n));
         }
-        room.give_way = give_way(&g, i.lateral.as_ref(), track_error, &beside);
+        room.give_way = give_way(&g, i.lateral.as_ref(), off, &beside);
         room.urgent = room.give_way.is_some()
             && beside.iter().any(|(_, n)| {
-                n.ds > 0.0
-                    && n.room(
-                        &g,
-                        i.lateral.as_ref(),
-                        track_error,
-                        f64::INFINITY,
-                        TOUCH_S,
-                        4,
-                    ) < 0.0
+                n.ds > 0.0 && n.room(&g, i.lateral.as_ref(), off, f64::INFINITY, TOUCH_S, 4) < 0.0
             });
         let on = |side: f64| near.iter().filter(|n| n.0 == side).count() as u8;
         self.trace.beside = (on(-1.0), on(1.0));

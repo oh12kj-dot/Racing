@@ -1171,6 +1171,7 @@ impl Driver {
         let reaction = self.model.reaction_time;
         // One delayed observation frame, one assessor. The optional second query
         // changes the trajectory only; both see the same exclusions and tyre limits.
+        let own_off = self.racecraft.off();
         let sense_path = |path: Option<crate::lateral::LateralPath>, pit: &PitMachine| {
             let planned_t =
                 |s: f64| obs.trajectory.t_at(s) + path.map_or(0.0, |p| p.dt(obs.track, s));
@@ -1202,19 +1203,20 @@ impl Driver {
             };
             let half = |l, w, yaw| crate::traffic_gate::projected_half_extents(l, w, yaw);
             let ego = half(obs.ego_half_length, obs.ego_half_width, psi_p);
-            let lanes = |c: &crate::perception::PerceivedCar, tau: f64| {
-                let (half_length, half_width) = half(c.half_length, c.half_width, c.yaw_rel);
-                let body = crate::perception::PerceivedCar {
-                    half_length,
-                    half_width,
-                    ..*c
+            let lanes =
+                |c: &crate::perception::PerceivedCar, tau: f64| {
+                    let (half_length, half_width) = half(c.half_length, c.half_width, c.yaw_rel);
+                    let body = crate::perception::PerceivedCar {
+                        half_length,
+                        half_width,
+                        ..*c
+                    };
+                    let (at, wide) = crate::racecraft::Neighbour::new(&ground, &body, ego)
+                        .beside_path(&ground, |ds| path_ctx.predicted_ego_t(ds), tau);
+                    // The ego's own motion towards the car takes from the room, never adds to it.
+                    let less = (own_off.after(tau) * at.signum()).max(0.0);
+                    (at.signum() * (at.abs() - less).max(0.0), wide)
                 };
-                crate::racecraft::Neighbour::new(&ground, &body, ego).beside_path(
-                    &ground,
-                    |ds| path_ctx.predicted_ego_t(ds),
-                    tau,
-                )
-            };
             let mut gap_fix = gap_fix;
             if gap_fix.foresee && view_fresh && view.is_complete() {
                 gap_fix.lanes = Some(&lanes);
@@ -1520,35 +1522,33 @@ impl Driver {
                 attack: ((self.attack_commits_enabled
                     && !self.racecraft.on(crate::racecraft::part::ATTACK))
                     || self.engagement.needs_return())
-                .then_some(
-                    AttackEnv {
-                        corridor: obs.corridor,
-                        trajectory: obs.trajectory,
-                        envelope,
-                        reaction_time: self.model.reaction_time,
-                        aggression: self.model.aggression,
-                        ego_half_length: obs.ego_half_length,
-                        ego_half_width: obs.ego_half_width,
-                        scenario_offset,
-                        lateral: self.planner.lateral_path(),
-                        view_fresh,
-                        pred: &pred_ctx,
-                        a_brake,
-                        tau,
-                        risk: self.risk,
-                        own: OwnEgo {
-                            braking_skill: self.model.braking_skill,
-                            skill_plan: self.planner.plan_skill(&self.model),
-                            speed_scale: corner_margin(&self.model)
-                                .min(pace_scale(&self.model, self.state.confidence)),
-                            flat_out: self.flat_out_straights_enabled,
-                            late_factor: late_braking_factor(self.risk),
-                            // The engagement replaces it with the zone's baked limit.
-                            dive_f: crate::dive_limits::DIVE_FACTOR_DEFAULT,
-                            read_hot: self.hot_wide,
-                        },
+                .then_some(AttackEnv {
+                    corridor: obs.corridor,
+                    trajectory: obs.trajectory,
+                    envelope,
+                    reaction_time: self.model.reaction_time,
+                    aggression: self.model.aggression,
+                    ego_half_length: obs.ego_half_length,
+                    ego_half_width: obs.ego_half_width,
+                    scenario_offset,
+                    lateral: self.planner.lateral_path(),
+                    view_fresh,
+                    pred: &pred_ctx,
+                    a_brake,
+                    tau,
+                    risk: self.risk,
+                    own: OwnEgo {
+                        braking_skill: self.model.braking_skill,
+                        skill_plan: self.planner.plan_skill(&self.model),
+                        speed_scale: corner_margin(&self.model)
+                            .min(pace_scale(&self.model, self.state.confidence)),
+                        flat_out: self.flat_out_straights_enabled,
+                        late_factor: late_braking_factor(self.risk),
+                        // The engagement replaces it with the zone's baked limit.
+                        dive_f: crate::dive_limits::DIVE_FACTOR_DEFAULT,
+                        read_hot: self.hot_wide,
                     },
-                ),
+                }),
             },
         );
         // Overtaking v3 G2 (P row, test hook): the ownership predictions against a chosen car,
@@ -2672,7 +2672,7 @@ impl Driver {
                     let side = car.t - perceived.t;
                     let width = obs.ego_half_width + car.half_width;
                     let decel = self.lead_model.decel(lead.id);
-                    let by_need = plan.pedals.is_some() && !self.lead_model.is_anomalous(lead.id);
+                    let by_need = plan.pedals.is_some() && interaction.need.is_some();
                     if !by_need
                         && side.abs() < width
                         && (side + (car.t_dot - lateral) * interaction.tau).abs() < width

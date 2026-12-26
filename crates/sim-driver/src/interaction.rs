@@ -535,6 +535,17 @@ impl GapFix<'_> {
         })
     }
 
+    /// Racecraft v2 (contract 3.5 E): the ego catches this car quickly and will not have the room to
+    /// go past it when it gets there.
+    fn meets(&self, c: &PerceivedCar, closing: f64, gap: f64) -> bool {
+        closing > SOON_CLOSING_MPS
+            && self.lanes.is_some_and(|lanes| {
+                let t = gap.max(0.0) / closing;
+                let (at, wide) = lanes(c, t);
+                t < APART_S && at.abs() < wide + APART_M + MEET_CLOSING_S * closing
+            })
+    }
+
     /// Racecraft v2 (contract 3.5 E): the constant braking [m/s^2] that keeps the ego off this car
     /// while the two are in one lane, and what is expected of the car (telemetry). `None`: a car
     /// that has spun, stopped or left the track is braked for by its limit.
@@ -1089,7 +1100,8 @@ pub(crate) fn assess_with_fix(
                     && near.abs() < reach
                     && moved.abs() < reach + 0.08
             });
-        if !(in_path || overlapping || braking_on_route || road_closure) {
+        let meets = fix.meets(&c, v - c.s_dot, gap_b);
+        if !(in_path || overlapping || braking_on_route || road_closure || meets) {
             continue;
         }
         let bound = match pred {
@@ -1159,11 +1171,33 @@ pub(crate) fn assess_with_fix(
         };
         let closing = v - c_b.s_dot;
         let soon = closing > SOON_CLOSING_MPS && gap_b * a_brake < closing * SOON_MPS;
-        if fix.foresee && (bound < v + 2.0 || soon) {
+        // Looks slow for a reason nobody can see, so it may brake at any moment: enough room is
+        // kept for that, though less than by the limit.
+        let (slow, queued) = pred.map_or((false, false), |p| p.model.slow_racing(c.id));
+        let wary = fix.foresee
+            && slow
+            && closing > if queued { WARY_QUEUE_MPS } else { 0.0 }
+            && v > safe_speed(
+                c_b.s_dot * (a_brake / WARY_DECEL_MPS2.min(a_brake)).sqrt(),
+                gap_b + D0_M - WARY_GAP_M,
+                v,
+                a_brake,
+                WARY_TAU * tau,
+            );
+        if fix.foresee && (bound < v + 2.0 || soon || wary) {
             let strict = road_closure || braking_on_route || compression;
             let paired = pair.filter(|q| q.opp_id == c.id).map(|q| q.expect);
             out.need_soon |= soon;
-            match fix.need(ctx, pred, &c, (&c_b, gap_b), paired, v, a_brake, strict) {
+            let got = fix.need(ctx, pred, &c, (&c_b, gap_b), paired, v, a_brake, strict);
+            let got = got.map(|(n, f)| {
+                if wary {
+                    out.need_soon = true;
+                    (n.max(0.5 * a_brake), f)
+                } else {
+                    (n, f)
+                }
+            });
+            match got {
                 Some(n) if n.0 > need.0 => need = n,
                 Some(_) => {}
                 None => {
@@ -1264,6 +1298,15 @@ const APART_CLOSING_S: f64 = 0.05;
 /// this speed over the plan's braking [m/s]: 1 to 3.5 s, longer with weak brakes.
 const SOON_CLOSING_MPS: f64 = 5.0;
 const SOON_MPS: f64 = 30.0;
+/// Room asked beside a car the ego is about to go past, for each m/s of closing [s].
+const MEET_CLOSING_S: f64 = 0.03;
+/// A slow car that races is taken to brake at up to this [m/s^2]; this gap [m] and this share of the
+/// reaction are kept for it. In a queue it is slow for a reason, and only one caught up with faster
+/// than this counts [m/s].
+const WARY_DECEL_MPS2: f64 = 9.0;
+const WARY_GAP_M: f64 = 1.0;
+const WARY_TAU: f64 = 0.5;
+const WARY_QUEUE_MPS: f64 = 4.0;
 /// The pedal lag in the braking a car needs [s].
 const NEED_LAG_S: f64 = 0.05;
 

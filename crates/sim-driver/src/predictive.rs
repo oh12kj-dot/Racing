@@ -349,6 +349,13 @@ impl LeadModel {
         self.state(id).is_some_and(|s| self.racing(s))
     }
 
+    /// Racecraft v2: `(is slow for the road, has a car ahead of it)`.
+    pub(crate) fn slow_racing(&self, id: u32) -> (bool, bool) {
+        self.state(id).map_or((false, false), |s| {
+            (self.racing(s) && s.anomalous, s.corner_ratio > 0.0)
+        })
+    }
+
     /// Racecraft v2: the most `id` is expected to accelerate: a car that looks
     /// broken but races, or did a moment ago, no more than it is seen to (`+inf` for every other).
     pub(crate) fn accel_limit(&self, id: u32) -> f64 {
