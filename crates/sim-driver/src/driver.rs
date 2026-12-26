@@ -1171,7 +1171,7 @@ impl Driver {
         let reaction = self.model.reaction_time;
         // One delayed observation frame, one assessor. The optional second query
         // changes the trajectory only; both see the same exclusions and tyre limits.
-        let own_off = self.racecraft.off();
+        let own_off = self.racecraft.off(obs.sim_tick);
         let sense_path = |path: Option<crate::lateral::LateralPath>, pit: &PitMachine| {
             let planned_t =
                 |s: f64| obs.trajectory.t_at(s) + path.map_or(0.0, |p| p.dt(obs.track, s));

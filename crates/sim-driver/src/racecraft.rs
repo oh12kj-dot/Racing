@@ -974,9 +974,14 @@ impl Racecraft {
         self.off_tick = Some(i.tick);
     }
 
-    /// The ego's motion across its path (contract 3.5 E1).
-    pub(crate) fn off(&self) -> Off {
-        self.off
+    /// The ego's motion across its path (contract 3.5 E1) at the tick before `tick`; none if
+    /// somebody else held the lateral then.
+    pub(crate) fn off(&self, tick: u64) -> Off {
+        if self.off_tick.is_some_and(|t| t + 1 >= tick) {
+            self.off
+        } else {
+            Off::default()
+        }
     }
 
     /// Watch how fast the others go through the bends, and how the ego's own speed changes.
@@ -1370,7 +1375,12 @@ impl Racecraft {
     /// Covering the inside (contract 3.6): the widths that put the ego in front of the car behind,
     /// a little further inside, before the next heavy braking zone. The share of the road then
     /// brings it to the apex and leaves the outside of the exit free.
-    fn cover(&self, i: &RacecraftInput<'_>, road: &Road, cars: &[Sim]) -> Option<(Widths, f64)> {
+    fn cover(
+        &self,
+        i: &RacecraftInput<'_>,
+        road: &Road,
+        cars: &[Sim],
+    ) -> Option<(Widths, f64, f64)> {
         if !self.on(part::DEFEND)
             || i.opening
             || self.covered.is_some()
@@ -1387,6 +1397,14 @@ impl Racecraft {
             .map(|&(start, apex)| (ahead(start), apex))
             .filter(|&(to, _)| to > 0.0 && to <= DEFEND_FROM_S * i.v)
             .min_by(|a, b| a.0.total_cmp(&b.0))?;
+        // Still on the way to the apex of a zone before that one.
+        let zones = self.zones.iter().flatten();
+        if zones
+            .map(|z| ahead(z.1))
+            .any(|x| x > 0.0 && x < ahead(apex))
+        {
+            return None;
+        }
         let behind = cars
             .iter()
             .filter(|c| c.x < 0.0)
@@ -1411,7 +1429,7 @@ impl Racecraft {
         } else {
             (0.0, -q / u.max(0.05))
         };
-        Some((widths, to))
+        Some((widths, to, apex))
     }
 
     /// Compare the options and change the commitment if one is worth it.
@@ -1546,7 +1564,7 @@ impl Racecraft {
             options.push(((now.r.0, now.l.0), Option_::Beside, None));
         }
         let cover = self.cover(i, &road, &cars);
-        if let Some((to, _)) = cover {
+        if let Some((to, _, _)) = cover {
             options.push((to, Option_::Cover, None));
         }
         let width = road.width(0.0).min(road.width(goal.min(120.0)));
@@ -1570,7 +1588,7 @@ impl Racecraft {
             };
             let path = LateralPath::Share(p);
             if kind == Option_::Cover
-                && cover.is_none_or(|(_, start)| path.span() > start - COVER_DONE_S * i.v)
+                && cover.is_none_or(|(_, start, _)| path.span() > start - COVER_DONE_S * i.v)
             {
                 continue;
             }
@@ -1665,14 +1683,7 @@ impl Racecraft {
                 2
             };
             if kind == Option_::Cover {
-                let ahead = |s: f64| i.track.signed_delta_s(i.track.wrap_s(i.s), s);
-                self.covered = self
-                    .zones
-                    .iter()
-                    .flatten()
-                    .map(|z| z.1)
-                    .filter(|&apex| ahead(apex) > 0.0)
-                    .min_by(|a, b| ahead(*a).total_cmp(&ahead(*b)));
+                self.covered = cover.map(|c| c.2);
             }
             self.commit = Some(Commit {
                 to,
@@ -2437,7 +2448,36 @@ mod tests {
             r.learn(&i);
             let road = Road::new(&i);
             let (sims, _) = r.others(&i, &road);
-            let ((right, left), _) = r.cover(&i, &road, &sims).expect("a cover");
+            // Not with a car beside, nor while going round somebody, nor once it was done.
+            r.latched.push(Latch {
+                id: 1,
+                side: 1.0,
+                until: 30,
+                beside: true,
+            });
+            assert!(r.cover(&i, &road, &sims).is_none(), "a car is beside");
+            r.latched.clear();
+            r.commit = Some(Commit {
+                to: (0.0, 2.0),
+                kind: Option_::Beside,
+                rival: Some((2, 1.0)),
+                losing: 0,
+                idle: 0,
+            });
+            assert!(r.cover(&i, &road, &sims).is_none(), "it goes round a car");
+            r.commit = None;
+            r.covered = Some(apex);
+            assert!(r.cover(&i, &road, &sims).is_none(), "done already");
+            r.covered = None;
+            // Overlapped from behind, however much faster it is.
+            let mut close = sims.clone();
+            close[0].x = -4.0;
+            assert!(r.cover(&i, &road, &close).is_none(), "overlapped");
+            // Before the apex of a zone that has begun, the next zone waits.
+            r.zones = Some(vec![(s - 50.0, s + 60.0), (start, apex)]);
+            assert!(r.cover(&i, &road, &sims).is_none(), "another zone first");
+            r.zones = Some(vec![(start, apex)]);
+            let ((right, left), _, _) = r.cover(&i, &road, &sims).expect("a cover");
             assert!((right - left) * side > 0.0, "apex {apex}: {right} {left}");
         }
     }
