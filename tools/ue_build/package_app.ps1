@@ -13,6 +13,9 @@ param(
     [switch]$Shortcut,
     [switch]$NoMirror,
     [switch]$ForceOverwrite,
+    # Shipping only: where package_Shipping_* goes. A work folder passes the main checkout's target\app1 (docs/worktrees.md),
+    # so that removing the folder leaves its packages. reflect_to_desktop.ps1 looks in its own target\app1: never pass it there.
+    [string]$ArchiveDir = "",
     [string]$CompilerVersion = "14.44.35227"
 )
 
@@ -31,7 +34,7 @@ $Repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $Uproject = Join-Path $Repo "ue\RaceSpectator.uproject"
 $OutDir = Join-Path $Repo "target\app1"
 $Archive = if ($Config -eq "Shipping") {
-    Join-Path $OutDir ("package_Shipping_" + [Guid]::NewGuid().ToString("N"))
+    Join-Path $(if ($ArchiveDir) { $ArchiveDir } else { $OutDir }) ("package_Shipping_" + [Guid]::NewGuid().ToString("N"))
 } else { Join-Path $OutDir "package_$Config" }
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $Log = Join-Path $OutDir "m5_package_$Config.log"
@@ -59,6 +62,10 @@ foreach ($Gate in @("preflight", "content")) {
     & $Python $DistCheck $Gate
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
+# ue/Content is not in git and every work folder has its own: say so when it is not the listed one. A notice only;
+# after a wanted change of an asset, write the list again (check_content.py --write) and commit it.
+& $Python -I (Join-Path $PSScriptRoot "check_content.py") --list 5
+if ($LASTEXITCODE -ne 0) { Write-Warning "ue/Content is not the one in content-manifest.json: this package will not look like the released one" }
 $Manifest = Get-Content -Raw (Join-Path $PSScriptRoot "distribution.json") | ConvertFrom-Json
 
 $Uat = Join-Path $EngineDir "Engine\Build\BatchFiles\RunUAT.bat"
