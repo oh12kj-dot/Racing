@@ -522,7 +522,7 @@ void ARaceSpectatorGameMode::ReadIntroOptions()
 	FSimAppOptions::Get().BroadcastIntroReport.Read(BroadcastIntroReportPath);
 }
 
-ARaceSpectatorGameMode::EStartMenuStep ARaceSpectatorGameMode::TickStartMenu(uint32& RaceLaps)
+ERaceMenuStep ARaceSpectatorGameMode::TickStartMenu(uint32& RaceLaps)
 {
 	if (PendingMenuLaps)
 	{
@@ -530,20 +530,20 @@ ARaceSpectatorGameMode::EStartMenuStep ARaceSpectatorGameMode::TickStartMenu(uin
 		if (bGarage)
 		{
 			// The race build below blocks for seconds: put the loading card on screen first.
-			if (!LoadingOverlay.IsValid()) { ShowLoading(bTestDrive ? TEXT("Test drive") : TEXT("Garage")); LoadingHoldFrames = 3; return EStartMenuStep::Busy; }
-			if (LoadingHoldFrames > 0) { --LoadingHoldFrames; return EStartMenuStep::Busy; }
+			if (!LoadingOverlay.IsValid()) { ShowLoading(bTestDrive ? TEXT("Test drive") : TEXT("Garage")); LoadingHoldFrames = 3; return ERaceMenuStep::Busy; }
+			if (LoadingHoldFrames > 0) { --LoadingHoldFrames; return ERaceMenuStep::Busy; }
 		}
 		bWaitingForRaceChoice = false;
 		RemoveStartMenu();
 		if (FSlateApplication::IsInitialized()) FSlateApplication::Get().SetAllUserFocusToGameViewport();
-		if (!bGarage && QueueBroadcastIntro(Laps)) return EStartMenuStep::Busy;
+		if (!bGarage && QueueBroadcastIntro(Laps)) return ERaceMenuStep::Busy;
 		RaceLaps = Laps;
-		return EStartMenuStep::StartRace;
+		return ERaceMenuStep::StartRace;
 	}
 	if (!StartMenu)
 	{
 		UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
-		if (!Viewport || !GetWorld()->GetFirstPlayerController()) return EStartMenuStep::Busy;
+		if (!Viewport || !GetWorld()->GetFirstPlayerController()) return ERaceMenuStep::Busy;
 		SAssignNew(StartMenu, SRaceStartMenu, StartMenuActions());
 		Viewport->AddViewportWidgetContent(StartMenu.ToSharedRef(), 20);
 		StartMenuShownAt = FPlatformTime::Seconds();
@@ -554,7 +554,7 @@ ARaceSpectatorGameMode::EStartMenuStep ARaceSpectatorGameMode::TickStartMenu(uin
 		if(!SettingsPanel) FocusStartMenu();
 		bRefocusStartMenu = false;
 	}
-	return EStartMenuStep::Open;
+	return ERaceMenuStep::Open;
 }
 
 /** What the buttons and keys of the start menu do. */
@@ -1243,7 +1243,7 @@ void ARaceSpectatorGameMode::ReportStartMenuTest()
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP %s"), *Message);
 	RaceAudio.Save();
 	StartMenuTestLaps = 0;
-	Phase = EPhase::Done;
+	Phase = ERacePhase::Done;
 	ShutdownWorker();
 	FPlatformMisc::RequestExitWithStatus(false, bPass && bWritten ? 0 : 4);
 }
@@ -2029,9 +2029,9 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 	if (bWaitingForRaceChoice)
 	{
 		uint32 Laps = 0;
-		const EStartMenuStep Step = TickStartMenu(Laps);
-		if (Step == EStartMenuStep::StartRace) StartRace(Laps);
-		else if (Step == EStartMenuStep::Open) TickMenuTests();
+		const ERaceMenuStep Step = TickStartMenu(Laps);
+		if (Step == ERaceMenuStep::StartRace) StartRace(Laps);
+		else if (Step == ERaceMenuStep::Open) TickMenuTests();
 		return;
 	}
 	if (BroadcastIntroPendingLaps)
@@ -2041,7 +2041,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 		StartRace(Laps);
 		if (BroadcastIntro && Worker) TraceBroadcastIntro(TEXT("worker"));
 	}
-	if (Phase == EPhase::Done || !Worker) return;
+	if (Phase == ERacePhase::Done || !Worker) return;
 	if (Worker->HasFailed())
 	{
 		Fail(FString::Printf(TEXT("worker: %s"), *Worker->GetError()), 3);
@@ -2056,14 +2056,14 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 	if (Hud) TickControlsAutoHide();
 	CheckCockpitMouse();
 	if (TickMenuTestReport()) return;
-	if (Phase == EPhase::Preroll)
+	if (Phase == ERacePhase::Preroll)
 	{
 		TickPreroll();
 		return;
 	}
 
-	FFrameTimer Timer(AddFrameStats());
-	FPlaybackTiming* const Perf = Timer.Row;
+	FRaceFrameTimer Timer(AddFrameStats());
+	FRaceFrameRow* const Perf = Timer.Row;
 	AdvanceClock(DeltaSeconds);
 	RefreshPasses();
 	ScanFlags();
@@ -2081,7 +2081,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 	IsolatePhotoCar();
 	ApplyPlayback(PictureSeconds);
 	if (Perf) Timer.Mark(Perf->Parts);
-	const FShotMark Before = ShotMark();
+	const FRaceShotMark Before = ShotMark();
 	MoveCamera(DeltaSeconds, bReplay, bWasReplay);
 	UpdatePipPicture(OnboardWindowCar());
 	ReportLiveCamera(MotionSeconds, DeltaSeconds, bReplay);
@@ -2297,7 +2297,7 @@ void ARaceSpectatorGameMode::StartFrameClock()
 }
 
 /** One row per shown frame: the frame, game, render and GPU times. Null when no timing report was asked for. */
-ARaceSpectatorGameMode::FPlaybackTiming* ARaceSpectatorGameMode::AddFrameStats()
+FRaceFrameRow* ARaceSpectatorGameMode::AddFrameStats()
 {
 	const double Now = FPlatformTime::Seconds();
 	const float WallMs = static_cast<float>((Now - LastFrameWall) * 1000.0);
@@ -2309,7 +2309,7 @@ ARaceSpectatorGameMode::FPlaybackTiming* ARaceSpectatorGameMode::AddFrameStats()
 		RenderMs.Add(FPlatformTime::ToMilliseconds(GRenderThreadTime));
 		GpuMs.Add(FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles(0)));
 	}
-	FPlaybackTiming* Row = !TimingReportPath.IsEmpty() && PlaybackTiming.Num() < 180000
+	FRaceFrameRow* Row = !TimingReportPath.IsEmpty() && PlaybackTiming.Num() < 180000
 		? &PlaybackTiming.AddDefaulted_GetRef() : nullptr;
 	if (Row)
 	{
@@ -2318,7 +2318,7 @@ ARaceSpectatorGameMode::FPlaybackTiming* ARaceSpectatorGameMode::AddFrameStats()
 	return Row;
 }
 
-void ARaceSpectatorGameMode::NoteScan(FFrameTimer& Timer)
+void ARaceSpectatorGameMode::NoteScan(FRaceFrameTimer& Timer)
 {
 	Timer.Mark(Timer.Row->Scan);
 	Timer.Row->RaceT = PlaySeconds; Timer.Row->Frame = static_cast<int32>(ShownFrame());
@@ -2371,12 +2371,12 @@ void ARaceSpectatorGameMode::MoveCamera(float DeltaSeconds, bool bReplay, bool b
 	}
 }
 
-ARaceSpectatorGameMode::FShotMark ARaceSpectatorGameMode::ShotMark() const
+FRaceShotMark ARaceSpectatorGameMode::ShotMark() const
 {
 	return {bHasAppliedShot, AppliedShot.StartT, AppliedShot.Cam, AppliedShot.Car, AppliedShot.Kind};
 }
 
-void ARaceSpectatorGameMode::NoteShot(FFrameTimer& Timer, const FShotMark& Before)
+void ARaceSpectatorGameMode::NoteShot(FRaceFrameTimer& Timer, const FRaceShotMark& Before)
 {
 	Timer.Mark(Timer.Row->Director);
 	if (!bUseDirector || !bHasAppliedShot) return;
@@ -2540,13 +2540,13 @@ void ARaceSpectatorGameMode::ShowBanner(const FString& Text, uint64 UntilTick)
 
 void ARaceSpectatorGameMode::StartPlayback()
 {
-	Phase = EPhase::Playing;
+	Phase = ERacePhase::Playing;
 	PlaySeconds = 0.0;
 }
 
 void ARaceSpectatorGameMode::EndPlayback()
 {
-	Phase = EPhase::Done;
+	Phase = ERacePhase::Done;
 }
 
 void ARaceSpectatorGameMode::ReleaseRecording()
@@ -2628,7 +2628,7 @@ void ARaceSpectatorGameMode::StepSpeed(int32 Dir)
 
 void ARaceSpectatorGameMode::SeekSeconds(double Seconds)
 {
-	if (Phase != EPhase::Playing)
+	if (Phase != ERacePhase::Playing)
 	{
 		return;
 	}
@@ -2659,7 +2659,7 @@ void ARaceSpectatorGameMode::GoLive()
 
 void ARaceSpectatorGameMode::NextPass()
 {
-	if (Phase != EPhase::Playing || Recording->NumPublished() == 0)
+	if (Phase != ERacePhase::Playing || Recording->NumPublished() == 0)
 	{
 		return;
 	}
@@ -3174,10 +3174,10 @@ void ARaceSpectatorGameMode::FillControls(FHudModel& M) const
 	const double Edge = LiveEdgeSeconds();
 	M.Speed = Speed;
 	M.bPaused = bPaused;
-	M.bAtLive = Phase == EPhase::Playing && PlaySeconds >= Edge - 0.5;
+	M.bAtLive = Phase == ERacePhase::Playing && PlaySeconds >= Edge - 0.5;
 	M.SeekFraction = Edge > 0.0 ? static_cast<float>(PlaySeconds / Edge) : 0.f;
 	M.TimeText = FString::Printf(TEXT("%s / %s"), *Clock(PlaySeconds), *Clock(Edge));
-	M.StateText = Phase == EPhase::Preroll ? FString(TEXT("LOADING"))
+	M.StateText = Phase == ERacePhase::Preroll ? FString(TEXT("LOADING"))
 		: bPaused ? FString(TEXT("PAUSED"))
 		: bWaiting ? FString(TEXT("WAITING"))
 		: M.bAtLive ? FString(TEXT("LIVE"))
@@ -3321,7 +3321,7 @@ double ARaceSpectatorGameMode::CurrentLapAt(int32 PanelCar, int64 FrameIdx) cons
 		const int32 LastSector = (LapSectorSfIdx + LapSectorCount - 1) % LapSectorCount;
 		for (int32 I = SectorEvents[PanelCar].Num() - 1; I >= 0; --I)
 		{
-			const FSectorEvent& E = SectorEvents[PanelCar][I];
+			const FRaceSectorEvent& E = SectorEvents[PanelCar][I];
 			if (E.Frame > FrameIdx || E.Completed != LastSector) { continue; }
 			CurLapS = static_cast<double>(FrameIdx - E.Frame) / SimFrameHz;
 			break;
@@ -3344,7 +3344,7 @@ FString ARaceSpectatorGameMode::BestSectorsText(int32 PanelCar, int64 FrameIdx) 
 
 void ARaceSpectatorGameMode::UpdateBroadcastHud(FHudModel& M, int64 Frame, const FSimFrame& F, bool bFinal)
 {
-    if (Phase != EPhase::Playing) { return; }
+    if (Phase != ERacePhase::Playing) { return; }
     const bool bGreenKnown = F.GreenTick != TNumericLimits<uint64>::Max();
     if ((!bGreenKnown || F.SimTick < F.GreenTick) && F.CarCount > 0)
     {
@@ -3518,7 +3518,7 @@ uint64 ARaceSpectatorGameMode::PoseHash() const
 	return H;
 }
 
-static void ConfigureGaragePhotoLens(UCineCameraComponent& Cine, const FGaragePhotoCamera& Photo)
+void ARaceSpectatorGameMode::ConfigureGaragePhotoLens(UCineCameraComponent& Cine, const FGaragePhotoCamera& Photo) const
 {
     Cine.SetConstraintAspectRatio(true);
     Cine.Filmback.SensorWidth = 36.f;
@@ -3545,7 +3545,7 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
 	//   wait:S (wall seconds)  waitframes:N (until N frames are computed)  pause  play  speed:X
 	//   skip:S  seek:S  live  nextpass  shot:NAME  pose:LABEL  key:NAME[+shift]  quit
 	const double Now = FPlatformTime::Seconds();
-	if (Now < ScriptWaitUntil || Phase != EPhase::Playing)
+	if (Now < ScriptWaitUntil || Phase != ERacePhase::Playing)
 	{
 		return;
 	}
@@ -4013,7 +4013,7 @@ bool ARaceSpectatorGameMode::WriteGaragePhotoProjection(const FString& Path)
 
 void ARaceSpectatorGameMode::Quit()
 {
-	if (Phase == EPhase::Playing)
+	if (Phase == ERacePhase::Playing)
 	{
 		FinishRun();
 	}
@@ -4530,7 +4530,7 @@ void ARaceSpectatorGameMode::WriteTimingReport() const
 	// Wall/engine counters precede this tick; subsystem columns measure this tick.
 	FString CSV(TEXT("race_s,frame,published,cut,camera,rig,car,waiting,paused,wall_ms,game_ms,render_ms,gpu_ms,scan_ms,parts_ms,director_ms,effects_ms,audio_ms,hud_ms\n"));
 	CSV.Reserve(PlaybackTiming.Num() * 128);
-	for (const FPlaybackTiming& P : PlaybackTiming)
+	for (const FRaceFrameRow& P : PlaybackTiming)
 	{
 		CSV += FString::Printf(TEXT("%.5f,%d,%d,%d,%d,%d,%d,%d,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n"),
 			P.RaceT, P.Frame, P.Published, int32(P.bCut), P.Camera, P.Rig, P.Car, int32(P.bWaiting), int32(P.bPaused),
@@ -6552,7 +6552,7 @@ void ARaceSpectatorGameMode::TickControlsAutoHide()
     bControlsEligiblePrev=bEligible;
     // State the viewer needs to see, or is using right now, keeps the bar up.
     const bool bPointerBusy=FSlateApplication::IsInitialized() && FSlateApplication::Get().GetPressedMouseButtons().Contains(EKeys::LeftMouseButton);
-    const bool bHold=bPaused || bWaiting || Phase!=EPhase::Playing || HudModel->bShowHelp || SettingsPanel.IsValid()
+    const bool bHold=bPaused || bWaiting || Phase!=ERacePhase::Playing || HudModel->bShowHelp || SettingsPanel.IsValid()
         || StartMenu.IsValid() || StartMenuPrompt.IsValid() || bPointerBusy || (Hud.IsValid() && Hud->IsBarHovered());
     if(bHold) NoteHudActivity();
     const bool bShown=RaceHudAutoHide::WantShown(bControlsAutoHide,bHold,Now,HudActivity->LastAt,ControlsIdleSeconds);
@@ -6603,7 +6603,7 @@ void ARaceSpectatorGameMode::AskReturnToStart()
 
 void ARaceSpectatorGameMode::OpenStartMenuPrompt()
 {
-    if(StartMenu || SettingsPanel || StartMenuPrompt || bReturnToStartPending || !Worker || Phase==EPhase::Done) return;
+    if(StartMenu || SettingsPanel || StartMenuPrompt || bReturnToStartPending || !Worker || Phase==ERacePhase::Done) return;
     auto* World=GetWorld();
     auto* Viewport=World?World->GetGameViewport():nullptr;
     auto* PC=World?World->GetFirstPlayerController():nullptr;
@@ -6908,7 +6908,7 @@ ACineCameraActor* ARaceSpectatorGameMode::ActiveViewActor() const
 
 void ARaceSpectatorGameMode::KeyFreeCam()
 {
-	if (Phase != EPhase::Playing)
+	if (Phase != ERacePhase::Playing)
 	{
 		return;
 	}
@@ -7028,7 +7028,7 @@ void ARaceSpectatorGameMode::UpdatePipPicture(int32 Subject)
 		return;
 	}
 	const bool bShow = bShowRaceHud && bPipEnabled && !SettingsPanel && PipCamActor.IsValid() && PipCapture.IsValid()
-		&& Phase == EPhase::Playing && CarTransforms.IsValidIndex(Subject);
+		&& Phase == ERacePhase::Playing && CarTransforms.IsValidIndex(Subject);
 	HudModel->bPipVisible = bShow;
 	HudModel->PipLabel = bShow ? FString::Printf(TEXT("ONBOARD  #%d"), Subject + 1) : FString();
 	if (bShow)
@@ -7172,7 +7172,7 @@ float ARaceSpectatorGameMode::BestLapAt(int32 Car, int64 Frame) const
 	{
 		return Best;
 	}
-	for (const FLapMark& M : LapHist[Car])
+	for (const FRaceLapMark& M : LapHist[Car])
 	{
 		if (M.Frame <= Frame && (!FMath::IsFinite(Best) || M.Seconds < Best))
 		{
@@ -7189,7 +7189,7 @@ float ARaceSpectatorGameMode::BestSectorAt(int32 Car, int64 Frame, int32 Sector)
 	{
 		return Best;
 	}
-	for (const FSectorEvent& E : SectorEvents[Car])
+	for (const FRaceSectorEvent& E : SectorEvents[Car])
 	{
 		if (E.Frame <= Frame && E.Completed == Sector && (!FMath::IsFinite(Best) || E.Seconds < Best))
 		{

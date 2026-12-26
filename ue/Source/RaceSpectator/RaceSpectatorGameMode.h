@@ -50,6 +50,41 @@ class SRaceLoadingOverlay;
 class SRaceSettings;
 struct FRaceStartActions;
 
+enum class ERacePhase : uint8 { Preroll, Playing, Done };
+
+struct FRaceFrameRow
+{
+	double RaceT = 0.0;
+	int32 Frame = -1, Published = 0;
+	int32 Camera = -1, Rig = -1, Car = -1;
+	bool bCut = false, bWaiting = false, bPaused = false;
+	float Wall = 0.f, Game = 0.f, Render = 0.f, GPU = 0.f;
+	float Scan = 0.f, Parts = 0.f, Director = 0.f, Effects = 0.f, Audio = 0.f, HUD = 0.f;
+};
+
+/** Writes how long each stage of a frame took into its row. */
+struct FRaceFrameTimer
+{
+	explicit FRaceFrameTimer(FRaceFrameRow* InRow) : Row(InRow), Start(FPlatformTime::Seconds()) {}
+	void Mark(float& Into)
+	{
+		const double T = FPlatformTime::Seconds();
+		Into = static_cast<float>((T - Start) * 1000.0);
+		Start = T;
+	}
+	FRaceFrameRow* Row;
+	double Start;
+};
+
+/** The shot on air before the cameras moved, to notice a cut. */
+struct FRaceShotMark { bool bShot; double StartT; int32 Rig, Car; ECamKind Kind; };
+
+struct FRaceLapMark { int64 Frame = -1; float Seconds = 0.f; };
+
+struct FRaceSectorEvent { int64 Frame = -1; int32 Completed = INDEX_NONE; float Seconds = 0.f; };
+
+enum class ERaceMenuStep : uint8 { Busy, Open, StartRace };
+
 /** What the recording adds up to at the end of a run. */
 struct FRaceTotals
 {
@@ -113,7 +148,6 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
-	enum class EPhase : uint8 { Preroll, Playing, Done };
 
 	/** Prepares the race and starts its worker: the steps below, in this order. */
 	void StartRace(uint32 MenuLaps = 0);
@@ -136,30 +170,6 @@ private:
 	void StartRaceAudio(uint32 MenuLaps);
 	bool StartWorker(FSimRaceInputs&& Inputs);
 	void SaveLastRaceSetup(const FRacePlan& Plan) const;
-	struct FPlaybackTiming
-	{
-		double RaceT = 0.0;
-		int32 Frame = -1, Published = 0;
-		int32 Camera = -1, Rig = -1, Car = -1;
-		bool bCut = false, bWaiting = false, bPaused = false;
-		float Wall = 0.f, Game = 0.f, Render = 0.f, GPU = 0.f;
-		float Scan = 0.f, Parts = 0.f, Director = 0.f, Effects = 0.f, Audio = 0.f, HUD = 0.f;
-	};
-	/** Writes how long each stage of a frame took into its row. */
-	struct FFrameTimer
-	{
-		explicit FFrameTimer(FPlaybackTiming* InRow) : Row(InRow), Start(FPlatformTime::Seconds()) {}
-		void Mark(float& Into)
-		{
-			const double T = FPlatformTime::Seconds();
-			Into = static_cast<float>((T - Start) * 1000.0);
-			Start = T;
-		}
-		FPlaybackTiming* Row;
-		double Start;
-	};
-	/** The shot on air before the cameras moved, to notice a cut. */
-	struct FShotMark { bool bShot; double StartT; int32 Rig, Car; ECamKind Kind; };
 	void SetPaused(bool bPause);
 	void ShowAt(double Seconds);
 	void SetGridClock(double Seconds);
@@ -211,22 +221,21 @@ private:
 	void ShowPreroll(int64 Published, int64 Target);
 	void BeginPlayback(int64 Published, int64 Target);
 	void BeginMenuTestReport();
-	FPlaybackTiming* AddFrameStats();
-	void NoteScan(FFrameTimer& Timer);
+	FRaceFrameRow* AddFrameStats();
+	void NoteScan(FRaceFrameTimer& Timer);
 	void AdvanceClock(float DeltaSeconds);
 	void TickReplay(float DeltaSeconds, bool bWasReplay);
 	void MoveCamera(float DeltaSeconds, bool bReplay, bool bWasReplay);
-	FShotMark ShotMark() const;
-	void NoteShot(FFrameTimer& Timer, const FShotMark& Before);
+	FRaceShotMark ShotMark() const;
+	void NoteShot(FRaceFrameTimer& Timer, const FRaceShotMark& Before);
 	void ReportLiveCamera(double MotionSeconds, float DeltaSeconds, bool bReplay);
 	FPictureMoment DescribePicture(double PictureSeconds, double MotionSeconds) const;
 	void UpdateEffects(const FPictureMoment& P);
 	void UpdateSound(const FPictureMoment& P, float DeltaSeconds);
 	void ReportPitCompare();
 	void SpeakPitCompare(bool bReplay);
-	enum class EStartMenuStep : uint8 { Busy, Open, StartRace };
 	/** Shows and steps the start menu. StartRace: the choice is made and RaceLaps holds its laps. */
-	EStartMenuStep TickStartMenu(uint32& RaceLaps);
+	ERaceMenuStep TickStartMenu(uint32& RaceLaps);
 	FRaceStartActions StartMenuActions();
 	void TickMenuTests();
 	void ReadSavedSettings();
@@ -427,6 +436,7 @@ private:
 	bool LoadRigs();
 	void GiveRigsTo(IRaceDirector& Chooser);
 	bool SpawnAppCamera();
+	void ConfigureGaragePhotoLens(UCineCameraComponent& Cine, const FGaragePhotoCamera& Photo) const;
 	void FindSectorBounds();
 	void DrawTrackMap();
 	void SpawnPip();
@@ -570,7 +580,7 @@ private:
 	TUniquePtr<FSimWorker> Worker;
 	void* FfiDllHandle = nullptr;
 
-	EPhase Phase = EPhase::Preroll;
+	ERacePhase Phase = ERacePhase::Preroll;
 	double PlaySeconds = 0.0;   // race time being shown, seconds since frame 0
 	double RunSeconds = 0.0;    // -SimAppSeconds (0 = no auto exit)
 	// Command-line values parsed once in BeginPlay (the command line is immutable
@@ -612,7 +622,7 @@ private:
 
 	// Metrics over the playback phase.
 	FString TimingReportPath;
-	TArray<FPlaybackTiming> PlaybackTiming;
+	TArray<FRaceFrameRow> PlaybackTiming;
 	bool bCollectFrameStats = false;
 	TArray<float> FrameMs, GameMs, RenderMs, GpuMs;
 	double LastFrameWall = 0.0;
@@ -650,10 +660,8 @@ private:
 
 	// Lap/sector facts derived from the recording (seek-safe absolute frame marks,
 	// the same shape as FlagFrame): completed-lap values and sector boundary events.
-	struct FLapMark { int64 Frame = -1; float Seconds = 0.f; };
-	struct FSectorEvent { int64 Frame = -1; int32 Completed = INDEX_NONE; float Seconds = 0.f; };
-	TArray<FLapMark> LapHist[SimMaxCars];
-	TArray<FSectorEvent> SectorEvents[SimMaxCars];
+	TArray<FRaceLapMark> LapHist[SimMaxCars];
+	TArray<FRaceSectorEvent> SectorEvents[SimMaxCars];
 	int64 LapScanFrame = 0;
 	float PrevLastLap[SimMaxCars] = {};
 	bool bPrevLapInit[SimMaxCars] = {};
