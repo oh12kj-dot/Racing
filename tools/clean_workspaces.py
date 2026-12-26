@@ -16,6 +16,7 @@ import datetime
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -790,25 +791,88 @@ def unpin(names: tuple[str, ...]) -> bool:
     return True
 
 
+# What a build leaves in a work folder. Anything else that git ignores there may be the only copy of something.
+WORK_OUTPUT = ("ue/Binaries", "ue/Intermediate", "ue/Saved", "ue/DerivedDataCache", "ue/Build", "target", ".session-env.ps1")
+
+
+def private_files(path: Path) -> list[str]:
+    """Git-ignored files and folders of a worktree that no build makes, such as a private copy of ue/Content."""
+    found = []
+    for line in git("-c", "core.quotepath=off", "status", "--porcelain", "--ignored=matching", "--untracked-files=normal", cwd=path).splitlines():
+        rel = line[3:].strip('"').rstrip("/")
+        if not line.startswith("!! ") or rel in WORK_OUTPUT or rel.endswith(("__pycache__", ".pyc")):
+            continue
+        if (path / rel).is_file():
+            found.append(rel)
+        elif not is_link(path / rel):
+            for root, dirs, files in os.walk(path / rel):
+                dirs[:] = [d for d in dirs if not is_link(os.path.join(root, d)) and d != "__pycache__"]
+                if files:
+                    found.append(Path(root).relative_to(path).as_posix())
+                    dirs[:] = []
+    return sorted(found)
+
+
+def in_use(path: Path) -> bool:
+    """Windows does not rename a folder while a program stands in it or holds one of its files."""
+    probe = path.with_name(path.name + ".in-use-probe")
+    try:
+        path.rename(probe)
+    except OSError:
+        return True
+    for _ in range(50):
+        try:
+            probe.rename(path)
+            return False
+        except OSError:  # a virus scanner that just opened it
+            time.sleep(0.1)
+    raise SystemExit(f"STOP: {probe} could not get its name back; rename it to {path.name} by hand")
+
+
+def why_not_remove(path: Path, discard: list[str]) -> str | None:
+    if (why := worktree_removal_blocker(path, 0)) is not None:
+        return why
+    left = git("status", "--porcelain", "--untracked-files=all", cwd=path).splitlines()
+    if left:
+        return f"{len(left)} files that git does not know, {left[0][3:]} for one"
+    private = [p for p in private_files(path) if not any(p == d or p.startswith(d + "/") for d in discard)]
+    if private:
+        return f"files that only this folder has: {', '.join(private[:5])}. Copy them away, or pass --discard PATH (-Discard PATH)"
+    mark = content_lock.holder(path)
+    if content_lock.is_mine(mark, path.resolve()):
+        return f"it holds the mark for changing the shared assets ({mark['why']}); release it first"
+    n = content_lock.alive(path)
+    if n is None:
+        return "cannot tell whether a process of this folder is running"
+    return f"{n} processes of this folder are running" if n else None
+
+
 def cmd_remove_worktree(args) -> int:
     """One session's own work folder, build/wt-<name>, with everything built in it. The branch stays."""
-    path = REPO / "build" / f"wt-{args.name}"
-    if path.resolve() not in {p.resolve() for p in registered_worktree_paths()}:
-        print(f"STOP: {path} is not a worktree of this repository")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*", args.name):  # no dots, no slashes: the path stays below build/
+        print(f"STOP: {args.name!r} is not a name; give what follows build/wt-")
         return 2
-    if path.resolve() == HERE:
+    path = REPO.resolve() / "build" / f"wt-{args.name}"
+    begun = REPO / "build" / "locks" / f"removing-wt-{args.name}"  # an earlier removal passed the checks and was cut short
+    if path == HERE.resolve() or HERE.resolve().is_relative_to(path):
         print("STOP: run this from another checkout, not from the folder to be removed")
         return 2
-    why = worktree_removal_blocker(path, 0)
-    if why is None:
-        left = git("status", "--porcelain", cwd=path).splitlines()
-        if left:
-            why = f"{len(left)} files that git does not know, {left[0][3:]} for one"
-    mark = content_lock.holder(path)
-    if why is None and content_lock.is_mine(mark, path.resolve()):
-        why = f"it holds the mark for changing the shared assets ({mark['why']}); release it first"
-    if why is None and (n := content_lock.alive(path)):
-        why = f"{n} processes of this folder are running"
+    if is_link(path) or path.resolve() != path:
+        print(f"STOP: {path} is a link to {path.resolve()}")
+        return 2
+    entry = next((w for w in worktree_blocks() if Path(w[0]).resolve() == path), None)
+    why = None
+    if entry is None:
+        if not (begun.is_file() and path.is_dir()):
+            print(f"STOP: {path} is not a worktree of this repository")
+            return 2
+        print(f"an earlier removal of {path} was cut short; finishing it")
+    elif entry[1]:
+        why = "locked with git worktree lock"
+    else:
+        why = why_not_remove(path, [d.replace("\\", "/").strip("/") for d in args.discard])
+    if why is None and in_use(path):
+        why = "in use: a program stands in it or has one of its files open"
     if why is not None:
         print(f"STOP: {path}: {why}")
         return 2
@@ -817,7 +881,7 @@ def cmd_remove_worktree(args) -> int:
     verb = "" if args.apply else "WOULD "
     for p in links:
         print(f"{verb}UNLINK {p.relative_to(path).as_posix()} -> {os.path.realpath(p)}")
-    for rel in ("ue/Binaries", "ue/Intermediate", "ue/Saved", "target"):
+    for rel in ("ue/Binaries", "ue/Intermediate", "ue/Saved", "target", *(d for d in args.discard)):
         if (path / rel).is_dir() and not is_link(path / rel):
             print(f"{verb}DELETE {rel} ({dir_size(path / rel) / 1e9:.2f} GB)")
     print(f"{verb}DELETE {path} ({dir_size(path) / 1e9:.2f} GB); its branch stays")
@@ -825,16 +889,23 @@ def cmd_remove_worktree(args) -> int:
         print("(dry-run; pass --apply)")
         return 0
     targets = {Path(os.path.realpath(p)): s for p, s in shared.items()}
+    begun.parent.mkdir(parents=True, exist_ok=True)
+    begun.write_text(str(path), encoding="utf-8")
     strip_links(path)
     if links_in(path):
-        print("STOP: a link is still there; nothing else was deleted")
+        print("STOP: a link is still there; nothing else was deleted. Run it again")
         return 2
-    out = subprocess.run(["git", "worktree", "remove", "--force", str(path)],
-                         cwd=str(REPO), capture_output=True, text=True, check=False)
+    said = ""
+    if entry is not None:
+        out = subprocess.run(["git", "worktree", "remove", "--force", str(path)],
+                             cwd=str(REPO), capture_output=True, text=True, check=False)
+        said = out.stderr.strip()[:200]
+        if any(Path(w[0]).resolve() == path for w in worktree_blocks()):
+            print(f"STOP: git did not remove it: {said}")
+            return 2
     failures: list[str] = []
-    if path.exists():
+    if path.exists():  # git gives up at the first file it cannot delete
         rmtree_force(path, failures)
-    git("worktree", "prune")
     unpin((f"build/wt-{args.name}", f"wt-{args.name}"))
     for p, was in targets.items():
         now = folder_state(p) if p.is_dir() else (0, 0)
@@ -842,10 +913,17 @@ def cmd_remove_worktree(args) -> int:
         if now != was:
             failures.append(str(p))
     if path.exists() or failures:
-        print(f"NOT CLEAN: {out.stderr.strip()[:200]} {failures[:5]}", file=sys.stderr)
+        print(f"NOT CLEAN: {said} {failures[:5]}. Run it again to finish", file=sys.stderr)
         return 2
+    begun.unlink(missing_ok=True)
     print(f"removed {path}")
     return 0
+
+
+def worktree_blocks() -> list[tuple[str, bool]]:
+    """(path, locked) of every registered worktree."""
+    blocks = [b.splitlines() for b in git("worktree", "list", "--porcelain").split("\n\n") if b.strip()]
+    return [(b[0][len("worktree "):], any(x.split(" ")[0] == "locked" for x in b)) for b in blocks]
 
 
 def main() -> int:
@@ -872,6 +950,8 @@ def main() -> int:
     p_rm = sub.add_parser("remove-worktree", help="remove build/wt-NAME with its build output; keeps the branch and the shared assets")
     p_rm.add_argument("name")
     p_rm.add_argument("--apply", action="store_true", help="actually delete (default: dry-run)")
+    p_rm.add_argument("--discard", action="append", default=[], metavar="PATH",
+                      help="a private, git-ignored file or folder that may go with it, e.g. ue/Content")
     p_rm.set_defaults(fn=cmd_remove_worktree)
     p_check = sub.add_parser("check")
     p_check.add_argument("--with-target", action="store_true", help="also report target/ size")

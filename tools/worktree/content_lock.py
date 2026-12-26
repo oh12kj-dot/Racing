@@ -7,7 +7,6 @@ the path lies in a shared folder and this work folder does not hold the mark. A 
 Nobody's mark is ever removed here but one's own: an old one is reported, and its session or KJ decides.
 """
 import datetime
-import importlib.util
 import json
 import os
 import subprocess
@@ -78,7 +77,7 @@ def require(path=None, here=HERE):
     """Stops the program when it is about to change shared assets without the mark.
     Without a path: for the scripts of tools/ue_python, whose target is ue/Content. Outside UE they only get imported."""
     if path is None:
-        if importlib.util.find_spec("unreal") is None:
+        if "unreal" not in sys.modules:  # UE adds its module without a spec, so find_spec would raise there
             return
         path = here / "ue/Content"
     if not shared(path, here) or is_mine(holder(here), here):
@@ -94,12 +93,13 @@ def branch(here):
 
 
 def alive(folder):
-    """How many processes were started from, or with a path in, this folder. Windows only."""
+    """How many processes run a program from this folder or name it on their command line; None when that cannot be told.
+    A shell that merely stands in the folder is not seen (clean_workspaces.py finds that by renaming)."""
     if sys.platform != "win32":
         return None
     r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
-                        "@(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and "
-                        "$_.CommandLine.Replace('/','\\').ToLower().Contains($env:LOCK_FOLDER) }).Count"],
+                        "@(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and "
+                        "(($_.ExecutablePath + '|' + $_.CommandLine + '\\').Replace('/','\\').ToLower() -replace '[\"'']', '').Contains($env:LOCK_FOLDER) }).Count"],
                        capture_output=True, text=True, check=False, env={**os.environ, "LOCK_FOLDER": str(folder).replace("/", "\\").lower() + "\\"})
     return int(r.stdout) if r.stdout.strip().isdigit() else None
 

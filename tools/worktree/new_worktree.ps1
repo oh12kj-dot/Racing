@@ -8,8 +8,10 @@ param(
     [switch]$NoFetch   # work offline, from the refs that are here
 )
 $ErrorActionPreference = "Stop"
-function Stop-Here([string]$Why, [int]$Code) { Write-Output "STOP: $Why"; exit $Code }
-function Invoke-Git { $ErrorActionPreference = "Continue"; $Out = & git @args 2>$null; if ($LASTEXITCODE -ne 0) { Stop-Here "git $($args -join ' ') failed ($LASTEXITCODE)" 3 }; $Out }
+$Made = $false
+# Write-Host: the text of a function whose output is taken or dropped would be lost with Write-Output.
+function Stop-Here([string]$Why, [int]$Code) { Write-Host "STOP: $Why"; exit $Code }
+function Invoke-Git { $ErrorActionPreference = "Continue"; $Out = & git @args; if ($LASTEXITCODE -ne 0) { Stop-Here "git $($args -join ' ') failed ($LASTEXITCODE)" 3 }; $Out }
 $Here = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $Common = (Invoke-Git -C $Here rev-parse --path-format=absolute --git-common-dir)
 $Main = (Resolve-Path (Split-Path $Common -Parent)).Path
@@ -37,7 +39,13 @@ if (-not $NoFetch) { Invoke-Git -C $Main fetch --quiet origin | Out-Null }
 $Commit = Invoke-Git -C $Main rev-parse --verify "$Base^{commit}"
 $Free = (Get-PSDrive -Name $Main.Substring(0, 1)).Free
 Invoke-Git -C $Main worktree add --quiet --no-track -b $Branch $Tree $Commit | Out-Null
+$Made = $true
 
+trap {
+    Write-Host "STOP: $_"
+    if ($Made) { Write-Host "HALF MADE: the folder $Tree and the branch $Branch exist. Take the folder away with tools\worktree\remove_worktree.ps1 -Name $Name; the branch stays." }
+    exit 4
+}
 foreach ($Rel in $Links.Keys) {
     $At = Join-Path $Tree $Rel
     New-Item -ItemType Directory -Force (Split-Path $At -Parent) | Out-Null

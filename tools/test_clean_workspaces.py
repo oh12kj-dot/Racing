@@ -161,7 +161,7 @@ class WorktreeRetention(unittest.TestCase):
         self.out = stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
         self.err = stack.enter_context(contextlib.redirect_stderr(io.StringIO()))
         self.sh("init", "-q", "-b", "master")
-        (self.repo / ".gitignore").write_text("build/\ndist/\n", encoding="utf-8")
+        (self.repo / ".gitignore").write_text("build/\ndist/\ntarget/\n", encoding="utf-8")
         (self.repo / "a.txt").write_text("a\n", encoding="utf-8")
         self.sh("add", ".")
         self.sh("commit", "-q", "-m", "base")
@@ -304,9 +304,9 @@ class WorktreeRetention(unittest.TestCase):
             shared.mkdir(parents=True)
             (shared / "asset.bin").write_bytes(b"x" * 1000)
         path = self.worktree(name, branch=f"{name}-branch")
-        (path / ".gitignore").write_text("build/\ndist/\n", encoding="utf-8")
-        (path / "build" / "out").mkdir(parents=True)
-        (path / "build" / "out" / "a.obj").write_bytes(b"o")
+        (path / "target" / "out").mkdir(parents=True)
+        (path / "target" / "out" / "a.obj").write_bytes(b"o")
+        (path / "build").mkdir()
         subprocess.run(["cmd", "/c", "mklink", "/J", str(path / "build" / "Content"), str(shared)], check=True, capture_output=True)
         return path, shared
 
@@ -346,6 +346,75 @@ class WorktreeRetention(unittest.TestCase):
         self.sh("commit", "-q", "--allow-empty", "-m", "nowhere else", cwd=path)
         stops("commits would be lost")
         self.assertEqual(self.prune("remove-worktree", "none", "--apply"), 2)
+
+    @unittest.skipUnless(sys.platform == "win32", "junctions are a Windows thing")
+    def test_remove_worktree_deletes_only_a_folder_of_its_own(self):
+        path, _ = self.linked()
+        (self.build / "wt-x").mkdir()
+        self.worktree("release-trunk", branch="release/trunk")
+        for name in ("x/../..", "x/../release-trunk", "..", "one/", "one.", "C:/", "", "x"):
+            with self.subTest(name=name):
+                self.assertEqual(self.prune("remove-worktree", name, "--apply"), 2)
+                self.assertTrue((self.repo / ".git").is_dir() and (self.repo / "a.txt").is_file())
+                self.assertTrue((self.build / "release-trunk" / "a.txt").is_file() and (path / "a.txt").is_file())
+        self.sh("worktree", "lock", str(path))
+        self.assertEqual(self.prune("remove-worktree", "one", "--apply"), 2)
+        self.assertIn("git worktree lock", self.out.getvalue())
+        self.assertTrue((path / "a.txt").is_file())
+
+    @unittest.skipUnless(sys.platform == "win32", "junctions are a Windows thing")
+    def test_remove_worktree_stops_at_a_private_copy_of_the_assets(self):
+        path, _ = self.linked()
+        (path / "build" / "mine").mkdir()
+        (path / "build" / "mine" / "edit.uasset").write_bytes(b"1")
+        self.assertEqual(self.prune("remove-worktree", "one", "--apply"), 2)
+        self.assertIn("build/mine", self.out.getvalue())
+        self.assertTrue((path / "build" / "mine" / "edit.uasset").is_file() and (path / "build" / "Content").exists())
+        self.assertEqual(self.prune("remove-worktree", "one", "--apply", "--discard", "build/mine"), 0, self.err.getvalue())
+        self.assertFalse(path.exists())
+
+    @unittest.skipUnless(sys.platform == "win32", "junctions are a Windows thing")
+    def test_remove_worktree_sees_untracked_files_that_the_config_hides(self):
+        path, _ = self.linked()
+        self.sh("config", "status.showUntrackedFiles", "no")
+        (path / "new.py").write_text("x\n", encoding="utf-8")
+        self.assertEqual(self.prune("remove-worktree", "one", "--apply"), 2)
+        self.assertTrue((path / "new.py").is_file())
+
+    @unittest.skipUnless(sys.platform == "win32", "junctions are a Windows thing")
+    def test_remove_worktree_stops_while_a_program_is_in_it(self):
+        path, shared = self.linked()
+        sleep = [sys.executable, "-c", "import time; print(1, flush=True); time.sleep(60)"]
+        stands_in = subprocess.Popen(sleep, cwd=path / "target", stdout=subprocess.PIPE)
+        try:
+            stands_in.stdout.readline()
+            self.assertEqual(self.prune("remove-worktree", "one", "--apply"), 2)
+            self.assertIn("in use", self.out.getvalue())
+        finally:
+            stands_in.kill()
+            stands_in.communicate()
+        self.assertTrue((path / "build" / "Content" / "asset.bin").is_file())
+        with patch.object(clean.content_lock, "alive", return_value=None):
+            self.assertEqual(self.prune("remove-worktree", "one", "--apply"), 2)
+        self.assertTrue((path / "a.txt").is_file())
+        # Cut short in the middle: the next run finishes it, and only then.
+        with patch.object(clean, "rmtree_force"), patch.object(clean.subprocess, "run", self.git_gives_up(path)):
+            self.assertEqual(self.prune("remove-worktree", "one", "--apply"), 2)
+        self.assertTrue(path.is_dir())
+        self.assertEqual(self.prune("remove-worktree", "one", "--apply"), 0, self.err.getvalue() + self.out.getvalue())
+        self.assertFalse(path.exists())
+        self.assertTrue((shared / "asset.bin").is_file())
+
+    def git_gives_up(self, path):
+        """subprocess.run, but `git worktree remove` forgets the worktree and leaves its files, as after a locked file."""
+        real = subprocess.run
+
+        def run(cmd, *a, **k):
+            if cmd[:3] == ["git", "worktree", "remove"]:
+                shutil.rmtree(Path((path / ".git").read_text("utf-8").split(":", 1)[1].strip()))
+                return subprocess.CompletedProcess(cmd, 255, "", "failed to delete: Directory not empty")
+            return real(cmd, *a, **k)
+        return run
 
     def test_a_worktree_answers_for_the_main_checkout(self):
         path = self.worktree("wt-two", branch="two")
