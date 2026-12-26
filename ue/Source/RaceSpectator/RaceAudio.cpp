@@ -79,10 +79,10 @@ namespace
           382.f,810.f,.63f,.91f,802.f,.14f,.55f,.054f,.08f,.073f},
         {6,{1.13f,.91f,1.03f,.88f,1.10f,.95f},{-.008f,.007f,-.004f,.006f,-.004f,.003f},
           438.f,1080.f,.72f,.94f,955.f,.20f,.59f,.048f,.10f,.087f},
-        // Mustang GT: stronger half-order exhaust components for the low
-        // texture heard in the reference. The wavetable still follows crank RPM.
-        {8,{1.62f,.60f,.50f,1.34f,.72f,1.58f,1.01f,.63f},{-.014f,.005f,.019f,-.012f,-.016f,.010f,.016f,-.008f},
-          270.f,850.f,.71f,1.02f,700.f,.16f,.57f,.046f,.12f,.084f},
+        // Mustang GT: stronger low orders from the loaded cabin reference.
+        // These are effective exhaust-path weights over the 720-degree cycle.
+        {8,{2.29f,.44f,.29f,.70f,1.20f,1.75f,.80f,.53f},{-.014f,.005f,.019f,-.012f,-.016f,.010f,.016f,-.008f},
+          270.f,850.f,.71f,1.02f,610.f,.16f,.57f,.046f,.12f,.084f},
         // M2: higher midrange than the Supra, with distinct paired turbo paths.
         {6,{1.13f,.91f,.97f,1.09f,.94f,.96f},{-.005f,.006f,-.004f,.003f,-.006f,.006f},
           409.f,1040.f,.79f,.97f,925.f,.23f,.60f,.040f,.085f,.102f},
