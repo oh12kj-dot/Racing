@@ -282,7 +282,7 @@ private:
 	void WriteRaceReport(const FRaceTotals& Totals, int64 FinishFrame, const FString& DustLine) const;
 	void WriteCameraReports() const;
 	void WriteTimingReport() const;
-	void LogDirector() const;
+	void LogDirector();
 	void LogFlagFrames() const;
 	void Fail(const FString& What, int32 ExitCode);
 	void ShutdownWorker();
@@ -492,7 +492,8 @@ private:
 	void UpdateFreeCamera(float DeltaSeconds);
 	ACineCameraActor* ActiveViewActor() const;
 	void TogglePip();
-	void UpdatePipPicture();
+	int32 OnboardWindowCar() const;
+	void UpdatePipPicture(int32 Subject);
 	void ScanLaps();
 	float LastLapAt(int32 Car, int64 Frame) const;
 	float BestLapAt(int32 Car, int64 Frame) const;
@@ -687,6 +688,7 @@ private:
     // Display only; the race session behind it is never advanced.
     bool bGarage = false;
     TArray<int32> GarageSlots;       // one slot per entry (road: first slot of each model)
+    int32 OnlyCar = INDEX_NONE; // the garage shows one car
     int32 GarageIndex = 0;
     int32 GarageStartIndex = 0;      // -SimAppGarageCar=
     FGaragePhotoCamera GaragePhotoCamera;
@@ -709,11 +711,12 @@ private:
     TMap<int32, int32> GaragePaintChoices;
     TMap<TWeakObjectPtr<UMaterialInstanceDynamic>, FLinearColor> GarageOriginalPaint;
     void GarageSubject();
+    void ShowOnlyCar(int32 Slot);
+    void IsolatePhotoCar();
     void GarageResetView();
     void GarageToggleAuto();
     void GarageLook(FVector2D Delta);
     void GarageZoom(float Notches);
-    bool GarageHides(int32 Car) const { return bGarage && GarageSlots.IsValidIndex(GarageIndex) && Car!=GarageSlots[GarageIndex]; }
     FText GarageTitle() const;
     FText GarageDetail() const;
     

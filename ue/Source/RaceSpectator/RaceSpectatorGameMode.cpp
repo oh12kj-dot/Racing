@@ -411,9 +411,9 @@ void ARaceSpectatorGameMode::ToggleSettings()
         switch(Id)
         {
         case ERaceSetting::Hdr: ToggleHdr(); FocusSettings(); break;
-        case ERaceSetting::MasterSound: ToggleRaceAudio(); break;
-        case ERaceSetting::TeamRadio: ToggleTeamRadio(); break;
-        case ERaceSetting::Commentary: ToggleCommentary(); break;
+        case ERaceSetting::MasterSound: RaceAudio.ToggleMute(); break;
+        case ERaceSetting::TeamRadio: RaceAudio.ToggleRadio(); break;
+        case ERaceSetting::Commentary: RaceAudio.ToggleCommentary(); break;
         case ERaceSetting::SubtitleEnglish: RaceAudio.ToggleSubtitle(ERaceSubtitle::English); break;
         case ERaceSetting::SubtitleJapanese: RaceAudio.ToggleSubtitle(ERaceSubtitle::Japanese); break;
         case ERaceSetting::BattlePip:
@@ -698,7 +698,6 @@ void ARaceSpectatorGameMode::GarageBegin()
         GarageIndex = GarageSlots.IndexOfByKey(DriveSlot) != INDEX_NONE ? GarageSlots.IndexOfByKey(DriveSlot) : 0;
         GarageYaw = 0.; GaragePitch = 12.; GarageDist = bFormulaRace ? 600. : 700.;
         bGarageAuto = false;
-        if (Director) Director->SetManual(DriveSlot, ECamKind::Chase, 0.);
     }
     if (auto* World=GetWorld(); World && World->GetGameViewport() && !GarageOverlay && !GaragePhotoCamera.bEnabled)
     {
@@ -749,12 +748,25 @@ FText ARaceSpectatorGameMode::GarageDetail() const
 void ARaceSpectatorGameMode::GarageSubject()
 {
     if (!GarageSlots.IsValidIndex(GarageIndex)) return;
-    const int32 Slot = GarageSlots[GarageIndex];
+    ShowOnlyCar(GarageSlots[GarageIndex]);
+    GaragePlaceStudio();
+}
+
+/** Hides every car but this one (the garage). */
+void ARaceSpectatorGameMode::ShowOnlyCar(int32 Slot)
+{
+    OnlyCar = Slot;
     if (bRoadRace) RoadGrid.SetPhotoSubject(Slot);
     else if (bFormulaRace) FormulaGrid.SetSubject(Slot);
     // GT3 parts are hidden by ApplyPlayback; force one more pass over the cached frame.
-    if (FWheelPlayback* Playback = Wheels.Get()) Playback->LastFrame = -1;
-    GaragePlaceStudio();
+    if (Wheels) Wheels->LastFrame = -1;
+}
+
+/** Fixture only: the road car on camera stands alone in the picture. Also on a paused, cached frame. */
+void ARaceSpectatorGameMode::IsolatePhotoCar()
+{
+    if(bRoadRace && bScripted && bRoadPhotoIsolate && Director)
+        RoadGrid.SetPhotoSubject(VenueOverview.StartsWith(TEXT("road")) ? Director->Shot().Car : INDEX_NONE);
 }
 
 void ARaceSpectatorGameMode::GarageCyclePaint()
@@ -2025,11 +2037,12 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 	const double PictureSeconds = bReplay ? Insert->Video : PlaySeconds;
 	// What moves by itself (venue, rain, haze) runs through the time before the race on the show's clock.
 	const double MotionSeconds = GridShow < 0.0 ? GridShow : PictureSeconds;
+	IsolatePhotoCar();
 	ApplyPlayback(PictureSeconds);
 	if (Perf) Timer.Mark(Perf->Parts);
 	const FShotMark Before = ShotMark();
 	MoveCamera(DeltaSeconds, bReplay, bWasReplay);
-	UpdatePipPicture();
+	UpdatePipPicture(OnboardWindowCar());
 	ReportLiveCamera(MotionSeconds, DeltaSeconds, bReplay);
 	if (Perf) NoteShot(Timer, Before);
 	// Every picture effect samples the same frame and camera, including while
@@ -2208,7 +2221,9 @@ void ARaceSpectatorGameMode::BeginPlayback(int64 Published, int64 Target)
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP playback start recorded_frames=%lld viewport=%dx%d screen_pct=%.1f"),
 		Published, Size.X, Size.Y, ScreenPct ? ScreenPct->GetFloat() : -1.f);
 	if (bGarage) GarageBegin();
+	if (bGarage && bTestDrive && Director) Director->SetManual(DriveSlot, ECamKind::Chase, 0.);
     if (bGarage && !bTestDrive) PlaySeconds = GarageRestSeconds(Published);
+	IsolatePhotoCar();
 	ApplyPlayback(0.0);
     // The subject transform is first populated by the recorded grid pose.
     if (GaragePhotoCamera.bEnabled) GarageSetStudio(true);
@@ -2525,6 +2540,7 @@ void ARaceSpectatorGameMode::SeekSeconds(double Seconds)
 	FinishReviewTime = 0.;
     RaceAudio.Discontinuity();
     bCabinCameraCutPending|=bCockpit;
+	IsolatePhotoCar();
 	ApplyPlayback(PlaySeconds);
 	UpdateHud();
 }
@@ -2626,7 +2642,6 @@ void ARaceSpectatorGameMode::RefreshPasses()
 			D.Car = static_cast<int32>(P.car);
 			D.Opp = P.opponent;
 			DirPasses.Add(D);
-			PassSeen.Add(0);
 		}
 	}
 }
@@ -3947,9 +3962,6 @@ void ARaceSpectatorGameMode::ApplyPlayback(double Seconds)
 	const int64 EffectFrame=FMath::Clamp<int64>(FMath::FloorToInt64(FramePos+1.0e-6),0,Published-1);
 	if (!bFormulaRace && !bRoadRace) GT3Effects.ApplyLamps(*Recording,EffectFrame);
 	else if (CourseLook::ClassTyreMarks()) ClassMarks.Apply(*Recording,EffectFrame);
-    // Fixture-only visibility, evaluated even on a paused, cached replay frame.
-    if(bRoadRace && bScripted && bRoadPhotoIsolate && Director)
-        RoadGrid.SetPhotoSubject(VenueOverview.StartsWith(TEXT("road")) ? Director->Shot().Car : INDEX_NONE);
 	FWheelPlayback& W = *Wheels;
 	if (F0 == W.LastFrame && F1 == W.LastNext && Alpha == W.LastAlpha) return;
 	W.LastFrame = F0;
@@ -4068,7 +4080,7 @@ void ARaceSpectatorGameMode::MoveCarParts(int32 C, const FCarPlacing& P, const F
 		}
         const bool bWheelOff=Binding && (Binding->Part==EWheelPart::Tyre || Binding->Part==EWheelPart::Rim) &&
             PitCrew.WheelOff(C,Binding->Corner);
-        const bool bHidePlaybackPart=bWithdrawn || bWheelOff || GarageHides(C);
+        const bool bHidePlaybackPart=bWithdrawn || bWheelOff || (OnlyCar != INDEX_NONE && C != OnlyCar);
 		if (Actor->IsHidden() != bHidePlaybackPart) { Actor->SetActorHiddenInGame(bHidePlaybackPart); }
 	}
 }
@@ -4430,8 +4442,10 @@ void ARaceSpectatorGameMode::WriteTimingReport() const
 }
 
 /** What the director showed: passes seen, air time, cuts. */
-void ARaceSpectatorGameMode::LogDirector() const
+void ARaceSpectatorGameMode::LogDirector()
 {
+	PassSeen.SetNumZeroed(DirPasses.Num());
+	IncidentSeen.SetNumZeroed(Incidents.Num());
 	int32 SwapPlayed = 0, SwapSeen = 0, DonePlayed = 0, DoneSeen = 0;
 	for (int32 I = 0; I < PassSeen.Num(); ++I)
 	{
@@ -5043,7 +5057,6 @@ void ARaceSpectatorGameMode::ScanIncidents()
 		}
 		NoteContactsAndYellows(F, N);
 	}
-	IncidentSeen.SetNumZeroed(Incidents.Num());
 }
 
 void ARaceSpectatorGameMode::NoteContactsAndYellows(const FSimFrame& F, int32 N)
@@ -5168,7 +5181,8 @@ void ARaceSpectatorGameMode::AccumulateAir(const FDirectorInput& In, bool bNewSh
 	AirLeader += In.Order.Num() > 0 && Shot.Car == In.Order[0] && !bBattle ? Dt : 0.0;
 	AirOnboard += Shot.Kind == ECamKind::Onboard ? Dt : 0.0;
 	if (AirByCar.IsValidIndex(Shot.Car)) { AirByCar[Shot.Car] += Dt; }
-	for (int32 I = 0; I < Incidents.Num() && I < IncidentSeen.Num(); ++I)
+	IncidentSeen.SetNumZeroed(Incidents.Num());
+	for (int32 I = 0; I < Incidents.Num(); ++I)
 	{
 		IncidentSeen[I] |= Shot.Car == Incidents[I].Car && FMath::Abs(In.T - Incidents[I].StartT) <= 3.0 ? 1 : 0;
 	}
@@ -6173,6 +6187,7 @@ bool ARaceSpectatorGameMode::IsOnScreen(int32 Car) const
 
 void ARaceSpectatorGameMode::TrackPassVisibility()
 {
+	PassSeen.SetNumZeroed(DirPasses.Num());
 	for (int32 I = 0; I < DirPasses.Num(); ++I)
 	{
 		const FDirectorPass& P = DirPasses[I];
@@ -6785,7 +6800,15 @@ void ARaceSpectatorGameMode::TogglePip()
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op pip=%d"), bPipEnabled ? 1 : 0);
 }
 
-void ARaceSpectatorGameMode::UpdatePipPicture()
+/** The car whose cabin the small window may show beside this shot, or none. */
+int32 ARaceSpectatorGameMode::OnboardWindowCar() const
+{
+	if (bFreeCam || bCockpit || bInspect || !VenueOverview.IsEmpty()) return INDEX_NONE;
+	if (bUseDirector && Director && bHasAppliedShot && Director->Shot().Kind == ECamKind::Onboard) return INDEX_NONE;
+	return CarTransforms.IsValidIndex(FocusCar) ? FocusCar : bHasAppliedShot ? AppliedShot.Car : INDEX_NONE;
+}
+
+void ARaceSpectatorGameMode::UpdatePipPicture(int32 Subject)
 {
 	if (auto* Target = bShowRaceHud ? BattlePip.VisibleTarget() : nullptr)
 	{
@@ -6794,19 +6817,8 @@ void ARaceSpectatorGameMode::UpdatePipPicture()
 		HudModel->PipLabel = BattlePip.Label();
 		return;
 	}
-	bool bShow = false;
-	int32 Subject = INDEX_NONE;
-	if (bShowRaceHud && bPipEnabled && !SettingsPanel && PipCamActor.IsValid() && PipCapture.IsValid() && !bFreeCam && !bCockpit && !bInspect
-		&& VenueOverview.IsEmpty() && Phase == EPhase::Playing)
-	{
-		const ECamKind Kind = (bUseDirector && Director && bHasAppliedShot) ? Director->Shot().Kind : ECamKind::Trackside;
-		Subject = FocusCar;
-		if (!CarTransforms.IsValidIndex(Subject))
-		{
-			Subject = bHasAppliedShot ? AppliedShot.Car : INDEX_NONE;
-		}
-		bShow = Kind != ECamKind::Onboard && CarTransforms.IsValidIndex(Subject);
-	}
+	const bool bShow = bShowRaceHud && bPipEnabled && !SettingsPanel && PipCamActor.IsValid() && PipCapture.IsValid()
+		&& Phase == EPhase::Playing && CarTransforms.IsValidIndex(Subject);
 	HudModel->bPipVisible = bShow;
 	HudModel->PipLabel = bShow ? FString::Printf(TEXT("ONBOARD  #%d"), Subject + 1) : FString();
 	if (bShow)
