@@ -46,6 +46,7 @@
 #include "RaceFacts.h"
 #include "RaceIncidentLog.h"
 #include "RaceCabinView.h"
+#include "RaceFreeCamera.h"
 #include "RaceSpectatorGameMode.generated.h"
 
 class ACineCameraActor;
@@ -125,6 +126,7 @@ public:
 	FRaceFacts Facts{*this};
 	FRaceIncidentLog IncidentLog{*this};
 	FRaceCabinView Cabin{*this};
+	FRaceFreeCamera FreeCam{*this};
 
 	/** Prepares the race and starts its worker: the steps below, in this order. */
 	void StartRace(uint32 MenuLaps = 0);
@@ -154,8 +156,6 @@ public:
 	void SetWaitingForChoice(bool bWait);
 	void ReadIntroOptions();
 	void CancelReplay();
-	void StartFreeCamera(const FVector& Loc, const FRotator& Rot);
-	void StopFreeCamera();
 	void SetInspect(bool bOn);
 	void ShiftUp();
 	void ShiftDown();
@@ -390,10 +390,7 @@ public:
 	// PiP (P), lap/sector scan and picture updates.
 	void KeyFreeCam();
 	void ExitFreeCam();
-	void LookFree(FVector2D Delta);
 	void FreeMouseWheel(float Delta);
-	void UpdateFreeCamera(float DeltaSeconds);
-	ACineCameraActor* ActiveViewActor() const;
 	void TogglePip();
 	int32 OnboardWindowCar() const;
 	void UpdatePipPicture(int32 Subject);
@@ -444,13 +441,6 @@ public:
 	bool bViewTargetSet = false;
 
 	int32 FocusCar = INDEX_NONE; // car followed after "next pass"
-
-	// Free camera (X): the picture poses AppCam directly, the director is only resumed on exit.
-	// No mouse capture: WASD/QE flies, and the view turns from MouseX/MouseY axis deltas
-	// only while the right button is held (right-drag; see CabinMouseX/CabinMouseY).
-	bool bFreeCam = false;
-	FVector FreeLoc = FVector::ZeroVector;
-	FRotator FreeRot = FRotator::ZeroRotator;
 
 	// Picture-in-picture: a second camera held at the subject car's onboard pose.
 	// Off by default (the extra scene capture costs ~8 ms/frame at 1080p in measured
