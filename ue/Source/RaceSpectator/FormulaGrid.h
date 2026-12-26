@@ -16,6 +16,8 @@ public:
     void Apply(int32 Index,const FTransform& Body,const FSimRecording& Recording,int64 Frame,int64 Next,double Alpha,const FPitCrewPlayback& PitCrew);
     static UProceduralMeshComponent* CreatePitWheel(AActor* Owner,bool bFront);
     static bool View(FVector& Eye,FVector& Target);
+    UProceduralMeshComponent* Wheel(int32 Index,int32 K) const { return Cars.IsValidIndex(Index) ? Cars[Index].Wheel[K].Get() : nullptr; }
+    UProceduralMeshComponent* Tub(int32 Index) const { return Cars.IsValidIndex(Index) ? Cars[Index].Tub.Get() : nullptr; }
     // Garage: show only this slot (INDEX_NONE = all). Applied at once and kept by Apply.
     void SetSubject(int32 Index);
     void SetGaragePaint(int32 Index, const FLinearColor* Color);

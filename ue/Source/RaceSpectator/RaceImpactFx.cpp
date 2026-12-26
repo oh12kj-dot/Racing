@@ -47,7 +47,20 @@ namespace
 
 	const TCHAR* const Corners[4] = {TEXT("fl"), TEXT("fr"), TEXT("rl"), TEXT("rr")};
 
-	double Heat(const FSimRecording& Rec, int64 Frame, int32 Car)
+	// How each class warms: steel GT3 discs glow at the end of a big stop; carbon Formula discs flare at once and
+	// fade as fast; the discs of a road car only after the longest stops. In a recorded race the hottest front
+	// disc reaches 46 (GT3), 34 (Formula) and 41 (road), and 97% of the warm moments stay under 40, 30 and 30.
+	struct FBrakeClass { double Cool, From, Span, RearShare; float Hot, Gain; };
+	const FBrakeClass& BrakesOf(ECourseCar Class)
+	{
+		static const FBrakeClass B[3] = {
+			{2.2, 20.0, 27.0, 0.62, 1.0f, 5.5f},
+			{1.1, 12.0, 20.0, 0.72, 1.35f, 8.0f},
+			{2.8, 29.0, 16.0, 0.50, 0.8f, 5.0f}};
+		return B[int32(Class)];
+	}
+
+	double Heat(const FSimRecording& Rec, int64 Frame, int32 Car, double Cool = CoolSeconds)
 	{
 		double H = 0.0;
 		const int64 Last = Frame - Frame % HeatStep;
@@ -59,14 +72,14 @@ namespace
 			const double Speed = FMath::Abs(K.Status[Car].speed_mps);
 			if (!FMath::IsFinite(Brake) || !FMath::IsFinite(Speed) || Brake <= 0.0) { continue; }
 			const double Age = double(Frame - F) / SimFrameHz;
-			H += FMath::Min(Brake, 1.0) * Speed * FMath::Exp(-Age / CoolSeconds) * HeatStep / SimFrameHz;
+			H += FMath::Min(Brake, 1.0) * Speed * FMath::Exp(-Age / Cool) * HeatStep / SimFrameHz;
 		}
 		return H;
 	}
 
-	float GlowOf(double H)
+	float GlowOf(double H, double From = GlowFrom, double Span = GlowSpan)
 	{
-		return float(FMath::SmoothStep(0.0, 1.0, FMath::Clamp((H - GlowFrom) / GlowSpan, 0.0, 1.0)));
+		return float(FMath::SmoothStep(0.0, 1.0, FMath::Clamp((H - From) / Span, 0.0, 1.0)));
 	}
 
 	bool Racing(const SimCarStatus& S)
@@ -213,7 +226,59 @@ float FRaceImpactFx::DiscGlow(const FSimRecording& Rec, int64 Frame, int32 Car, 
 	return GlowOf(bFront ? H : H * RearShare);
 }
 
-void FRaceImpactFx::Bind(AActor* Owner, const TArray<TArray<TWeakObjectPtr<AActor>>>& CarActors)
+UProceduralMeshComponent* FRaceImpactFx::MakeRing(USceneComponent* On, const FVector& Centre, int32 Axle, TConstArrayView<double> Faces,
+	double Inner, double Outer, UMaterialInterface* Look, FDisc& Disc)
+{
+	const int32 U = (Axle + 1) % 3, V = (Axle + 2) % 3;
+	constexpr int32 Segments = 40;
+	TArray<FVector> P, N;
+	TArray<FVector2D> UV;
+	TArray<int32> Tri;
+	for (const double Face : Faces)
+	{
+		FVector Normal = FVector::ZeroVector;
+		Normal[Axle] = Face < 0.0 ? -1.0 : 1.0;
+		const int32 Base = P.Num();
+		for (int32 S = 0; S <= Segments; ++S)
+		{
+			const double Ang = 2.0 * UE_DOUBLE_PI * S / Segments;
+			for (int32 K = 0; K < 2; ++K)
+			{
+				FVector Q = Centre;
+				Q[Axle] += Face;
+				Q[U] += (K ? Outer : Inner) * FMath::Cos(Ang);
+				Q[V] += (K ? Outer : Inner) * FMath::Sin(Ang);
+				P.Add(Q);
+				N.Add(Normal);
+				UV.Add(FVector2D(K, double(S) / Segments));
+			}
+		}
+		for (int32 S = 0; S < Segments; ++S)
+		{
+			const int32 I = Base + S * 2;
+			Tri.Append({I, I + 1, I + 3, I, I + 3, I + 2});
+		}
+	}
+	AActor* Actor = On->GetOwner();
+	auto* Ring = NewObject<UProceduralMeshComponent>(Actor);
+	Actor->AddInstanceComponent(Ring);
+	Ring->SetupAttachment(On);
+	Ring->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Ring->SetCastShadow(false);
+	Ring->SetVisibleInRayTracing(false);
+	Ring->SetVisibility(false);
+	Ring->RegisterComponent();
+	Ring->CreateMeshSection_LinearColor(0, P, Tri, N, UV, {}, {}, false);
+	auto* Material = UMaterialInstanceDynamic::Create(Look, Ring);
+	Material->SetScalarParameterValue(TEXT("Hot"), BrakesOf(Class).Hot);
+	Material->SetScalarParameterValue(TEXT("Gain"), BrakesOf(Class).Gain);
+	Ring->SetMaterial(0, Material);
+	Disc.Ring = Ring;
+	Disc.Material = Material;
+	return Ring;
+}
+
+void FRaceImpactFx::Bind(AActor* Owner, const TArray<TArray<TWeakObjectPtr<AActor>>>& CarActors, TConstArrayView<FWheelDisc> WheelDiscs)
 {
 	if (!Owner || FParse::Param(FCommandLine::Get(), TEXT("SimAppNoImpactFx"))) { return; }
 	bGlow = !FParse::Param(FCommandLine::Get(), TEXT("SimAppNoBrakeGlow"));
@@ -221,6 +286,18 @@ void FRaceImpactFx::Bind(AActor* Owner, const TArray<TArray<TWeakObjectPtr<AActo
 
 	UMaterialInterface* Lamp = bGlow ? LoadObject<UMaterialInterface>(nullptr,
 		TEXT("/Game/Spike/CarEffects/M_GT3TailLens.M_GT3TailLens"), nullptr, LOAD_NoWarn) : nullptr;
+	UMaterialInterface* Radial = bGlow && CourseLook::ClassBrakeGlow() ? LoadObject<UMaterialInterface>(nullptr,
+		TEXT("/Game/Spike/Materials/M_CourseBrakeGlow.M_CourseBrakeGlow"), nullptr, LOAD_NoWarn) : nullptr;
+	bRadial = Radial != nullptr;
+	for (const FWheelDisc& D : WheelDiscs)
+	{
+		if (!Radial || !D.Wheel || D.Car < 0 || D.Car >= SimMaxCars) { continue; }
+		FDisc& Disc = Discs.AddDefaulted_GetRef();
+		Disc.Car = D.Car;
+		Disc.bFront = D.bFront;
+		const double Faces[] = {D.Face};
+		MakeRing(D.Wheel, FVector::ZeroVector, 1, Faces, D.Inner, D.Outer, Radial, Disc);
+	}
 	// UpdateGlow keeps one heat per car in a SimMaxCars array indexed by Disc.Car.
 	for (int32 C = 0; Lamp && C < CarActors.Num() && C < SimMaxCars; ++C)
 	{
@@ -245,6 +322,15 @@ void FRaceImpactFx::Bind(AActor* Owner, const TArray<TArray<TWeakObjectPtr<AActo
 			const int32 U = (Axle + 1) % 3, V = (Axle + 2) % 3;
 			const double Radius = FMath::Min(Ext[U], Ext[V]);
 			if (Radius < 5.0) { continue; }
+			if (Radial)
+			{
+				FDisc& Disc = Discs.AddDefaulted_GetRef();
+				Disc.Car = C;
+				Disc.bFront = Corner < 2;
+				const double Faces[] = {-(Ext[Axle] + 0.25), Ext[Axle] + 0.25};
+				MakeRing(Comp, Centre, Axle, Faces, 0.58 * Radius, 0.97 * Radius, Radial, Disc);
+				continue;
+			}
 			TArray<FVector> P, N;
 			TArray<int32> Tri;
 			constexpr int32 Segments = 28;
@@ -292,6 +378,7 @@ void FRaceImpactFx::Bind(AActor* Owner, const TArray<TArray<TWeakObjectPtr<AActo
 		}
 	}
 
+	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP course_vfx brake_glow=%d discs=%d"), bRadial ? 2 : 1, Discs.Num());
 	if (bSparks)
 	{
 		// Not on Owner: a game mode is a hidden actor, and nothing attached to it is ever drawn.
@@ -329,10 +416,12 @@ void FRaceImpactFx::UpdateGlow(const FSimRecording& Rec, int64 Frame)
 	double CarHeat[SimMaxCars];
 	for (double& H : CarHeat) { H = -1.0; }
 	int32 Lit = 0;
+	const FBrakeClass& Brakes = BrakesOf(Class);
 	for (FDisc& Disc : Discs)
 	{
-		if (CarHeat[Disc.Car] < 0.0) { CarHeat[Disc.Car] = Heat(Rec, Frame, Disc.Car); }
-		const float G = GlowOf(Disc.bFront ? CarHeat[Disc.Car] : CarHeat[Disc.Car] * RearShare);
+		if (CarHeat[Disc.Car] < 0.0) { CarHeat[Disc.Car] = Heat(Rec, Frame, Disc.Car, bRadial ? Brakes.Cool : CoolSeconds); }
+		const double H = CarHeat[Disc.Car] * (Disc.bFront ? 1.0 : bRadial ? Brakes.RearShare : RearShare);
+		const float G = bRadial ? GlowOf(H, Brakes.From, Brakes.Span) : GlowOf(H);
 		UProceduralMeshComponent* Ring = Disc.Ring.Get();
 		UMaterialInstanceDynamic* Material = Disc.Material.Get();
 		if (!Ring || !Material) { continue; }
@@ -340,7 +429,12 @@ void FRaceImpactFx::UpdateGlow(const FSimRecording& Rec, int64 Frame)
 		Lit += bShow;
 		if (Ring->IsVisible() != bShow) { Ring->SetVisibility(bShow); }
 		if (!bShow || FMath::Abs(G - Disc.Shown) < 0.01f) { continue; }
+		if (Disc.bFront && G >= 0.6f && Disc.Shown < 0.6f)
+		{
+			UE_LOG(LogTemp, Verbose, TEXT("SIMAPP course_glow car=%d t=%.2f heat=%.0f"), Disc.Car + 1, double(Frame) / SimFrameHz, H);
+		}
 		Disc.Shown = G;
+		if (bRadial) { Material->SetScalarParameterValue(TEXT("Glow"), G); continue; }
 		// Dull cherry red when warm, orange when very hot.
 		const FLinearColor Cool(0.55f, 0.035f, 0.0f), Hot(1.0f, 0.36f, 0.04f);
 		Material->SetVectorParameterValue(TEXT("LampColor"), FLinearColor::LerpUsingHSV(Cool, Hot, G * G));

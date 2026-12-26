@@ -23,6 +23,7 @@
 #include "RaceDust.h"
 #include "CourseSmoke.h"
 #include "CourseHeatShimmer.h"
+#include "CourseLensDrops.h"
 #include "RaceYellowFlags.h"
 #include "RaceImpactFx.h"
 #include "RaceBattlePip.h"
@@ -128,6 +129,7 @@ private:
 	FRaceDust RaceDust;
 	FCourseSmoke CourseSmoke; // docs/course-vfx, stage 3
 	FCourseHeatShimmer HeatShimmer;
+	FCourseLensDrops LensDrops;
 	FRaceYellowFlags YellowFlags; // immersion idea 8: local yellow, display only
 	FRaceImpactFx ImpactFx; // immersion idea 12: brake glow, sparks, debris, display only
 	FGT3Cockpit GT3Cockpit;

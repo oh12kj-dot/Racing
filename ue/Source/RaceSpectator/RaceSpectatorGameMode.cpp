@@ -7,6 +7,7 @@
 #include "RaceBroadcastIntro.h"
 #include "RaceDisplayPresets.h"
 #include "ClearSkyAppearance.h"
+#include "RoadHotParts.h"
 #include "CourseLook.h"
 #include "RaceRainAppearance.h"
 #include "RaceStartMenu.h"
@@ -1887,7 +1888,15 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
     if (!bRaceRain && (!CourseSmoke.IsBound() || !CourseLook::LockSmoke())) BrakeLockSmoke.Bind(this);
 	if (!CourseSmoke.IsBound() || !CourseLook::Dust()) { RaceDust.Bind(GetWorld(), bCmdVenueWalls); }
 	YellowFlags.Bind(GetWorld(),Track);
-	ImpactFx.Bind(this,CarActors);
+	{
+		TArray<FRaceImpactFx::FWheelDisc> Hot;
+		TArray<FGT3Effects::FPipe> Pipes;
+		if (bFormulaRace) { HotParts::Formula(FormulaGrid, Hot, Pipes); }
+		else if (bRoadRace) { HotParts::Road(RoadGrid, Hot, Pipes); }
+		ImpactFx.Bind(this, CarActors, Hot);
+		if (!Pipes.IsEmpty() && CourseLook::ClassExhaust()) { GT3Effects.BindPipes(Pipes); }
+	}
+	LensDrops.Bind(this, bRaceRain);
     if (!bFormulaRace && !bRoadRace) GT3Cockpit.Bind(GetWorld(),CarActors,Track);
     if (bRaceRain) WetVisuals.Bind(this,CarActors,!bFormulaRace && !bRoadRace,bRoadRace?&RoadGrid:nullptr);
     if(Mixed==2 || Mixed==3 || bRoadRace)
@@ -2579,11 +2588,19 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
     if (PictureView && PictureFrame >= 0)
     {
         const FVector Eye = PictureView->GetActorLocation();
-        if (!bFormulaRace && !bRoadRace) GT3Effects.UpdateHeat(*Recording, PictureFrame, MotionSeconds, CarTransforms, Eye);
+        if ((!bFormulaRace && !bRoadRace) || CourseLook::ClassExhaust()) GT3Effects.UpdateHeat(*Recording, PictureFrame, MotionSeconds, CarTransforms, Eye);
         RaceDust.Update(*Recording, PictureFrame, Track, Eye);
         CourseSmoke.Update(*Recording, PictureFrame, Track, Eye);
         HeatShimmer.Update(MotionSeconds, CamFocal, bCockpit || bInspect || bFreeCam
             || (VenueOverview.IsEmpty() && bHasAppliedShot && (AppliedShot.Kind == ECamKind::Onboard || AppliedShot.Kind == ECamKind::Chase)));
+        if (bRaceRain)
+        {
+            const bool bTrackside = !bCockpit && !bInspect && !bFreeCam && GridShow >= 0.0 && VenueOverview.IsEmpty()
+                && bUseDirector && bHasAppliedShot && AppliedShot.Kind == ECamKind::Trackside;
+            if (const auto* Cine = Cast<ACineCameraActor>(PictureView)) LensDrops.Update(Cine->GetCineCameraComponent(), MotionSeconds, AppliedShot.Cam, bTrackside);
+            for (const auto& Weak : WetPavingMaterials())
+                if (auto* Paving = Weak.Get()) Paving->SetScalarParameterValue(TEXT("RainTime"), float(FMath::Fmod(MotionSeconds + 600.0, 600.0)));
+        }
         if (bRaceRain && RainStreaks.IsValid())
         {
             const int32 Cabin = bCockpit && !bInspect && VenueOverview.IsEmpty() ? LastCabinCameraCar : INDEX_NONE;

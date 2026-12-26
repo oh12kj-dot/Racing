@@ -29,7 +29,15 @@ class UProceduralMeshComponent;
 class FRaceImpactFx
 {
 public:
-	void Bind(AActor* Owner, const TArray<TArray<TWeakObjectPtr<AActor>>>& CarActors);
+	// A brake disc inside a wheel mesh: centimetres in the wheel's own space, the axle along Y.
+	struct FWheelDisc
+	{
+		USceneComponent* Wheel = nullptr;
+		int32 Car = INDEX_NONE;
+		bool bFront = true;
+		double Face = 0.0, Inner = 10.0, Outer = 18.0;
+	};
+	void Bind(AActor* Owner, const TArray<TArray<TWeakObjectPtr<AActor>>>& CarActors, TConstArrayView<FWheelDisc> WheelDiscs = {});
 	void Update(const FSimRecording& Rec, int64 Frame, const FVector& Eye);
 	void WriteReport(const FString& Path) const;
 	// Read-only count over the whole recording: kerb strikes, bottoming and contacts, and hot-brake frames.
@@ -50,6 +58,7 @@ private:
 		TWeakObjectPtr<UMaterialInstanceDynamic> Material;
 		float Shown = 0.f;
 	};
+	UProceduralMeshComponent* MakeRing(USceneComponent* On, const FVector& Centre, int32 Axle, TConstArrayView<double> Faces, double Inner, double Outer, UMaterialInterface* Look, FDisc& Disc);
 	void UpdateGlow(const FSimRecording& Rec, int64 Frame);
 	void DrawParticles(const FSimRecording& Rec, int64 Frame, const FVector& Eye);
 
@@ -57,6 +66,7 @@ private:
 	TWeakObjectPtr<ULineBatchComponent> Lines;
 	TWeakObjectPtr<UProceduralMeshComponent> Streaks; // daylight sparks; the line batch cannot be brighter than white
 	ECourseCar Class = ECourseCar::GT3;
+	bool bRadial = false; // the shaded disc of 2026-12-26; false: the former flat ring
 	bool bBound = false, bGlow = false, bSparks = false;
 	int64 LastFrame = INDEX_NONE;
 	FVector LastEye = FVector::ZeroVector;

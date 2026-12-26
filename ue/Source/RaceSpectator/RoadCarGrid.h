@@ -16,6 +16,8 @@ public:
     void SetGaragePaint(int32 Index, const FLinearColor* Color);
     static bool View(int32 Index,bool bPassenger,FVector& Eye,FVector& Target);
     UProceduralMeshComponent* Glass(int32 Index) const { return Cars.IsValidIndex(Index) ? Cars[Index].Glass.Get() : nullptr; }
+    UProceduralMeshComponent* Wheel(int32 Index,int32 K) const { return Cars.IsValidIndex(Index) ? Cars[Index].Wheel[K].Get() : nullptr; }
+    UProceduralMeshComponent* Shell(int32 Index) const { return Cars.IsValidIndex(Index) ? Cars[Index].Shell.Get() : nullptr; }
 private:
     struct FCar
     {
