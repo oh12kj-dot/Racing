@@ -123,23 +123,6 @@ namespace
 		return FString::Printf(TEXT("%s_ms p50=%.2f p95=%.2f max=%.2f n=%d"), Name,
 			Percentile(V, 0.50), Percentile(V, 0.95), Max, V.Num());
 	}
-	/** The studio looks at one car from close by: with the race values the edge of a shadow on the paint is a row of
-	 *  steps. Finer shadow pages and a larger normal bias while it is on; the race values come back afterwards. */
-	void StudioShadows(bool bOn)
-	{
-	    static const TPair<const TCHAR*, float> Fine[] = { {TEXT("r.Shadow.Virtual.NormalBias"), 4.f},
-	        {TEXT("r.Shadow.Virtual.ResolutionLodBiasLocal"), -1.f}, {TEXT("r.Shadow.Virtual.MaxPhysicalPages"), 4096.f} };
-	    static float Race[UE_ARRAY_COUNT(Fine)];
-	    static bool bNow = false;
-	    if (bNow == bOn) return;
-	    bNow = bOn;
-	    for (int32 I = 0; I < UE_ARRAY_COUNT(Fine); ++I)
-	        if (IConsoleVariable* C = IConsoleManager::Get().FindConsoleVariable(Fine[I].Key))
-	        {
-	            if (bOn) Race[I] = C->GetFloat();
-	            C->Set(bOn ? Fine[I].Value : Race[I], ECVF_SetByConsole);
-	        }
-	}
 }
 
 ARaceSpectatorGameMode::ARaceSpectatorGameMode()
@@ -645,222 +628,11 @@ void ARaceSpectatorGameMode::TickMenuTests()
 	}
 }
 
-void ARaceSpectatorGameMode::BuildGarageSlots()
-{
-    GarageSlots.Reset();
-    if (Run.bRoadRace)
-    {
-        // One entry per model: the first slot the simulation grid gives it.
-        for (int32 Family=0; Family<RoadSportRoster::FamilyCount; ++Family)
-            for (int32 Slot=0; Slot<SimMaxCars; ++Slot)
-                if (RoadSportRoster::FamilyBySlot(Slot)==Family) { GarageSlots.Add(Slot); break; }
-    }
-    else
-    {
-        for (int32 Slot=0; Slot<SimMaxCars; ++Slot) GarageSlots.Add(Slot);
-    }
-}
-
-// Frame zero is recorded before the first physics step: every spring is still
-// unloaded and the wheels hang about 5 cm too low. Show the last frame within
-// the first 1.2 s in which the whole grid is still standing.
-double ARaceSpectatorGameMode::GarageRestSeconds(int64 Published) const
-{
-    if (!Playback.Recording) return 0.;
-    const int64 Last = FMath::Min<int64>(Published - 1, static_cast<int64>(1.2 * SimFrameHz));
-    int64 Rest = 0;
-    for (int64 F = 1; F <= Last; ++F)
-    {
-        const FSimFrame& Frame = Playback.Recording->Get(F);
-        for (uint32 C = 0; C < Frame.CarCount; ++C)
-            if (FMath::Abs(Frame.Status[C].speed_mps) > .05) return Rest / static_cast<double>(SimFrameHz);
-        Rest = F;
-    }
-    return Rest / static_cast<double>(SimFrameHz);
-}
-
-void ARaceSpectatorGameMode::GarageBegin()
-{
-    BuildGarageSlots();
-    GarageIndex = GarageSlots.IsValidIndex(Run.GarageStartIndex) ? Run.GarageStartIndex : 0;
-    UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP garage begin class=%s entries=%d"), Run.bRoadRace ? TEXT("road") : Run.bFormulaRace ? TEXT("formula") : TEXT("gt3"), GarageSlots.Num());
-    GarageDist = Run.bFormulaRace ? 720. : 820.;
-    // Explicit QA capture options only; absent options leave the normal viewer untouched.
-    bool bQaPose = false;
-    auto QaValue = [&](const TSimAppValue<double>& Option, const TCHAR* Key, double Min, double Max, double& Out) {
-        double Value = 0.;
-        if (!Option.Read(Value)) return false;
-        if (!FMath::IsFinite(Value)) {
-            UE_LOG(LogRaceSpectator, Warning, TEXT("SIMAPP garage QA invalid %s"), Key);
-            return false;
-        }
-        Out = FMath::Clamp(Value, Min, Max);
-        UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP garage QA %s%.4f"), Key, Out);
-        return true;
-    };
-    bQaPose |= QaValue(FSimAppOptions::Get().GarageYaw, TEXT("SimAppGarageYaw="), -360., 360., GarageYaw);
-    bGarageQaPitch = QaValue(FSimAppOptions::Get().GaragePitch, TEXT("SimAppGaragePitch="), -45., 75., GaragePitch);
-    bGarageQaDistance = QaValue(FSimAppOptions::Get().GarageDistance, TEXT("SimAppGarageDistance="), 330., 10000., GarageDist);
-    bQaPose |= bGarageQaPitch || bGarageQaDistance;
-    bGarageQaFocus = QaValue(FSimAppOptions::Get().GarageFocus, TEXT("SimAppGarageFocus="), -100., 300., GarageQaFocus);
-    bGarageQaFocal = QaValue(FSimAppOptions::Get().GarageFocal, TEXT("SimAppGarageFocal="), 10., 1200., GarageQaFocal);
-    if (bQaPose || bGarageQaFocus || bGarageQaFocal) bGarageAuto = false;
-    // Paused at the stationary grid; the viewer never advances the race.
-    Playback.SetPaused(!Run.bTestDrive);
-    Screen.bShowRaceHud = false;
-    Screen.bShowRaceInfo = false;
-    if (Run.bTestDrive)
-    {
-        GarageIndex = GarageSlots.IndexOfByKey(Run.DriveSlot) != INDEX_NONE ? GarageSlots.IndexOfByKey(Run.DriveSlot) : 0;
-        GarageYaw = 0.; GaragePitch = 12.; GarageDist = Run.bFormulaRace ? 600. : 700.;
-        bGarageAuto = false;
-    }
-    if (auto* World=GetWorld(); World && World->GetGameViewport() && !Screen.GarageOverlay && !Run.GaragePhotoCamera.bEnabled)
-    {
-        SAssignNew(Screen.GarageOverlay, SRaceGarageOverlay,
-            TFunction<FText()>([this]() { return GarageTitle(); }),
-            TFunction<FText()>([this]() { return GarageDetail(); }),
-            Run.bTestDrive
-                ? FString(TEXT("W / S  throttle, brake        A / D  steer        E / Q  shift        M  auto / manual        I  view        R  restart        Esc  garage"))
-                : FString(TEXT("Left / Right  or  A / D   car        C  paint        Drag  rotate        Wheel  zoom        I  seat view        L  studio        Enter  test drive        Space  auto-rotate        F12  photo        Esc  menu")));
-        World->GetGameViewport()->AddViewportWidgetContent(Screen.GarageOverlay.ToSharedRef(), 30);
-    }
-    GarageSubject();
-}
-
-FText ARaceSpectatorGameMode::GarageTitle() const
-{
-    if (!GarageSlots.IsValidIndex(GarageIndex)) return FText::GetEmpty();
-    const int32 Slot = GarageSlots[GarageIndex];
-    if (Run.bRoadRace)
-    {
-        const int32 Family = RoadSportRoster::FamilyBySlot(Slot);
-        return FText::FromString(RoadSportRoster::IsFamily(Family) ? RoadSportRoster::DisplayNames[Family] : TEXT("Road Sport"));
-    }
-    return FText::FromString(FString::Printf(TEXT("%s  /  CAR %d"), Run.bFormulaRace ? TEXT("Formula AX-26") : GT3Roster::DisplayName(Field.GT3Cockpit.BodyStyle(Slot)), Slot+1));
-}
-
-FText ARaceSpectatorGameMode::GarageDetail() const
-{
-    if (Run.bTestDrive)
-    {
-        const int64 N = Playback.Recording ? Playback.Recording->NumPublished() : 0;
-        if (N <= 0) return FText::GetEmpty();
-        const FSimFrame& F = Playback.Recording->Get(N-1);
-        const bool bGreen = F.SimTick >= F.GreenTick;
-        return FText::FromString(FString::Printf(TEXT("%3.0f km/h     gear %s     %4.0f rpm     %s     %s"),
-            F.Status[Run.DriveSlot].speed_mps*3.6, F.Gear[Run.DriveSlot]<0 ? TEXT("R") : *FString::FromInt(F.Gear[Run.DriveSlot]),
-            F.EngineRpm[Run.DriveSlot], Drive.bDriveAuto ? TEXT("auto") : TEXT("manual"), bGreen ? TEXT("GO") : TEXT("wait for the start")));
-    }
-    const TCHAR* PaintNames[]={TEXT("original"),TEXT("red"),TEXT("blue"),TEXT("white"),TEXT("black"),TEXT("yellow")};
-    const int32 PaintChoice=GaragePaintChoices.FindRef(GarageSlots.IsValidIndex(GarageIndex) ? GarageSlots[GarageIndex] : -1);
-    return FText::FromString(FString::Printf(TEXT("%d / %d     paint: %s     %s     %s     %s"), GarageIndex+1, GarageSlots.Num(), PaintNames[PaintChoice],
-        Run.bRoadRace ? TEXT("Road Sport") : Run.bFormulaRace ? TEXT("Open-wheel single-seater") : TEXT("Purpose-built GT race car"),
-        bGarageStudio ? TEXT("studio") : TEXT("track"),
-        GarageView==0 ? (bGarageAuto ? TEXT("orbit / auto-rotate on") : TEXT("orbit / auto-rotate off"))
-            : GarageView==1 ? TEXT("driver's seat") : TEXT("passenger's seat")));
-}
-
-void ARaceSpectatorGameMode::GarageSubject()
-{
-    if (!GarageSlots.IsValidIndex(GarageIndex)) return;
-    Field.ShowOnlyCar(GarageSlots[GarageIndex]);
-    GaragePlaceStudio();
-}
-
 /** Fixture only: the road car on camera stands alone in the picture. Also on a paused, cached frame. */
 void ARaceSpectatorGameMode::IsolatePhotoCar()
 {
     if(Run.bRoadRace && Run.bScripted && Run.bRoadPhotoIsolate && Director)
         Field.RoadGrid.SetPhotoSubject(Run.VenueOverview.StartsWith(TEXT("road")) ? Director->Shot().Car : INDEX_NONE);
-}
-
-void ARaceSpectatorGameMode::GarageCyclePaint()
-{
-    if (!Run.bGarage || Run.bTestDrive || Screen.SettingsPanel || !GarageSlots.IsValidIndex(GarageIndex)) return;
-    const int32 Slot=GarageSlots[GarageIndex];
-    int32& Choice=GaragePaintChoices.FindOrAdd(Slot);
-    Choice=(Choice+1)%6;
-    const FLinearColor Colors[]={FLinearColor::White, FLinearColor(.75f,.025f,.025f), FLinearColor(.025f,.12f,.75f), FLinearColor(.8f,.8f,.8f), FLinearColor(.015f,.015f,.015f), FLinearColor(.85f,.55f,.015f)};
-    const FLinearColor* Color=Choice ? &Colors[Choice] : nullptr;
-    if (Run.bRoadRace) Field.RoadGrid.SetGaragePaint(Slot,Color);
-    else if (Run.bFormulaRace) Field.FormulaGrid.SetGaragePaint(Slot,Color);
-    else if (Field.CarActors.IsValidIndex(Slot))
-    {
-        for (const TWeakObjectPtr<AActor>& Weak : Field.CarActors[Slot])
-        {
-            const auto* Actor=Cast<AStaticMeshActor>(Weak.Get());
-            auto* Comp=Actor ? Actor->GetStaticMeshComponent() : nullptr;
-            const UStaticMesh* Mesh=Comp ? Comp->GetStaticMesh() : nullptr;
-            if (!Mesh) continue;
-            const auto& Slots=Mesh->GetStaticMaterials();
-            for (int32 I=0; I<Slots.Num(); ++I)
-            {
-                if (Slots[I].MaterialSlotName != TEXT("M_Body")) continue;
-                UMaterialInterface* Base=Comp->GetMaterial(I);
-                if (!Base) continue;
-                auto* Mat=Cast<UMaterialInstanceDynamic>(Base);
-                if (!Mat)
-                {
-                    Mat=UMaterialInstanceDynamic::Create(Base,Comp);
-                    if (!Mat) continue;
-                    Comp->SetMaterial(I,Mat);
-                }
-                if (!GarageOriginalPaint.Contains(Mat))
-                {
-                    FLinearColor Original;
-                    if (!Mat->GetVectorParameterValue(FMaterialParameterInfo(TEXT("BaseColorFactor")),Original)) continue;
-                    GarageOriginalPaint.Add(Mat,Original);
-                }
-                Mat->SetVectorParameterValue(TEXT("BaseColorFactor"), Color ? *Color : GarageOriginalPaint.FindChecked(Mat));
-            }
-        }
-    }
-}
-
-void ARaceSpectatorGameMode::GarageStep(int32 Delta)
-{
-    if (!Run.bGarage || Run.bTestDrive || Screen.SettingsPanel || GarageSlots.IsEmpty() || Run.GaragePhotoCamera.bEnabled) return;
-    const int32 Count = GarageSlots.Num();
-    GarageIndex = ((GarageIndex + Delta) % Count + Count) % Count;
-    GarageSubject();
-}
-
-void ARaceSpectatorGameMode::GarageResetView()
-{
-    if (!Run.bGarage || Screen.SettingsPanel) return;
-    GarageYaw = 35.; GaragePitch = 12.; GarageDist = Run.bFormulaRace ? 720. : 820.;
-    bGarageQaFocus = bGarageQaFocal = bGarageQaPitch = bGarageQaDistance = false;
-    GarageView = 0; GarageSeatYaw = GarageSeatPitch = 0.;
-    bGarageAuto = true; GarageIdleUntil = 0.;
-}
-
-void ARaceSpectatorGameMode::GarageToggleAuto()
-{
-    if (!Run.bGarage || Screen.SettingsPanel) return;
-    bGarageAuto = !bGarageAuto;
-}
-
-void ARaceSpectatorGameMode::GarageLook(FVector2D Delta)
-{
-    if (!FMath::IsFinite(Delta.X) || !FMath::IsFinite(Delta.Y)) return;
-    if (GarageView != 0)
-    {
-        // Seat views: drag looks around from the seat (right = look right, up = look up).
-        GarageSeatYaw = FMath::Clamp(GarageSeatYaw + Delta.X*.20, -140., 140.);
-        GarageSeatPitch = FMath::Clamp(GarageSeatPitch + Delta.Y*.20, -60., 60.);
-        return;
-    }
-    GarageYaw = FMath::Fmod(GarageYaw - Delta.X*.30, 360.);
-    GaragePitch = FMath::Clamp(GaragePitch - Delta.Y*.25, bGarageQaPitch ? -45. : 1., 75.);
-    GarageIdleUntil = FPlatformTime::Seconds() + 3.;
-}
-
-void ARaceSpectatorGameMode::GarageZoom(float Notches)
-{
-    if (!FMath::IsFinite(Notches) || Notches==0.f) return;
-    if (GarageView != 0) return;
-    GarageDist = FMath::Clamp(GarageDist * FMath::Pow(1.12, -static_cast<double>(Notches)), 330., bGarageQaDistance ? 10000. : (bGarageStudio ? 1250. : 1500.));
 }
 
 void ARaceSpectatorGameMode::ShowLoading(const TCHAR* Subtitle)
@@ -878,166 +650,6 @@ void ARaceSpectatorGameMode::HideLoading()
     if (!Screen.LoadingOverlay.IsValid()) return;
     if (GEngine && GEngine->GameViewport) GEngine->GameViewport->RemoveViewportWidgetContent(Screen.LoadingOverlay.ToSharedRef());
     Screen.LoadingOverlay.Reset();
-}
-
-FString ARaceSpectatorGameMode::TakeGarageReload()
-{
-    FString Options=MoveTemp(GarageReloadOptions);
-    GarageReloadOptions.Reset();
-    return Options;
-}
-
-void ARaceSpectatorGameMode::RemoveGarageOverlay()
-{
-    if (GEngine && GEngine->GameViewport && Screen.GarageOverlay.IsValid())
-    {
-        // Its text lambdas capture the garage: leaving it up across a level reload crashes in Prepass.
-        GEngine->GameViewport->RemoveViewportWidgetContent(Screen.GarageOverlay.ToSharedRef());
-    }
-    Screen.GarageOverlay.Reset();
-}
-
-void ARaceSpectatorGameMode::GarageReload(bool bDrive)
-{
-    if (!Run.bGarage || !GarageSlots.IsValidIndex(GarageIndex) || !GarageReloadOptions.IsEmpty() || Screen.SettingsPanel) return;
-    GarageReloadOptions = FString::Printf(TEXT("SpectatorMenuReturned=1?SpectatorGarage=%s?GarageCar=%d%s"),
-        Run.bRoadRace ? TEXT("road") : Run.bFormulaRace ? TEXT("formula") : TEXT("gt3"), GarageIndex, bDrive ? TEXT("?TestDrive=1") : TEXT(""));
-}
-
-void ARaceSpectatorGameMode::GarageCycleView()
-{
-    if (!Run.bGarage || Screen.SettingsPanel) return;
-    // GT3 and Formula cars have a driver's seat only.
-    GarageView = (GarageView + 1) % (Run.bRoadRace ? 3 : 2);
-    GarageSeatYaw = GarageSeatPitch = 0.;
-}
-
-void ARaceSpectatorGameMode::EndStudio()
-{
-    StudioShadows(false);
-}
-
-void ARaceSpectatorGameMode::GarageSetStudio(bool bOn)
-{
-    if (!Run.bGarage || Screen.SettingsPanel || bGarageStudio==bOn) return;
-    auto* World = GetWorld();
-    if (!World) return;
-    bGarageStudio = bOn;
-    StudioShadows(bOn);
-    if (bOn)
-    {
-        HideCircuit(World);
-        StudioRoom = RaceGarageStudio::BuildRoom(World, Run.GaragePhotoCamera);
-        GaragePlaceStudio();
-    }
-    else
-    {
-        if (auto* Room = StudioRoom.Get()) Room->Destroy();
-        StudioRoom.Reset();
-        for (const auto& A : StudioHiddenScenery) if (auto* P = A.Get()) P->SetActorHiddenInGame(false);
-        StudioHiddenScenery.Reset();
-        for (const auto& C : StudioMuted) if (auto* P = C.Get()) P->SetVisibility(true);
-        StudioMuted.Reset();
-    }
-}
-
-/** Daylight, sky, fog and everything around the shown car go away while the studio is up. */
-void ARaceSpectatorGameMode::HideCircuit(UWorld* World)
-{
-    // Daylight off: the room is lit only by its own lamps.
-    const auto Mute = [this](USceneComponent* C)
-    {
-        if (C && C->IsVisible()) { C->SetVisibility(false); StudioMuted.Add(C); }
-    };
-    for (TActorIterator<ADirectionalLight> It(World); It; ++It) Mute(It->GetLightComponent());
-    for (TActorIterator<ASkyLight> It(World); It; ++It) Mute(It->GetLightComponent());
-    for (TActorIterator<AExponentialHeightFog> It(World); It; ++It) Mute(It->FindComponentByClass<UExponentialHeightFogComponent>());
-    // Hide the circuit (track, walls, stands) so nothing stands inside the room. The shown car's
-    // own parts are small and next to it; everything big or far from it goes.
-    if (GarageSlots.IsValidIndex(GarageIndex) && Field.CarTransforms.IsValidIndex(GarageSlots[GarageIndex]))
-    {
-        const FVector CarAt = Field.CarTransforms[GarageSlots[GarageIndex]].GetLocation();
-        for (TActorIterator<AActor> It(World); It; ++It)
-        {
-            AActor* A = *It;
-            if (A == this || A->IsHidden() || A->IsA<ACineCameraActor>() || A->IsA<APawn>() || A->IsA<AController>()) continue;
-            if (!A->FindComponentByClass<UMeshComponent>()) continue;
-            // Keep the actor when one of its own meshes is small and beside the car (the car's body,
-            // wheels and cabin parts); venue actors are made of large or distant meshes.
-            bool bCarPart = false;
-            TArray<UMeshComponent*> Meshes;
-            A->GetComponents<UMeshComponent>(Meshes);
-            for (const UMeshComponent* M : Meshes)
-                if (M->IsVisible() && M->Bounds.SphereRadius < 700. && FVector::Dist(M->Bounds.Origin, CarAt) < 700.) { bCarPart = true; break; }
-            if (bCarPart) continue;
-            A->SetActorHiddenInGame(true);
-            StudioHiddenScenery.Add(A);
-        }
-    }
-}
-
-void ARaceSpectatorGameMode::GaragePlaceStudio()
-{
-    auto* Room = StudioRoom.Get();
-    if (!Room || !GarageSlots.IsValidIndex(GarageIndex) || !Field.CarTransforms.IsValidIndex(GarageSlots[GarageIndex])) return;
-    const FTransform& Body = Field.CarTransforms[GarageSlots[GarageIndex]];
-    const double Yaw = Body.GetRotation().Rotator().Yaw;
-    // The body origin sits at the axle line near the ground, the same height the tyres touch.
-    Room->SetActorLocationAndRotation(FVector(Body.GetLocation().X, Body.GetLocation().Y, Body.GetLocation().Z + 1.), FRotator(0., Yaw, 0.));
-}
-
-void ARaceSpectatorGameMode::GarageAim(float DeltaSeconds)
-{
-    if (!GarageSlots.IsValidIndex(GarageIndex) || !Field.CarTransforms.IsValidIndex(GarageSlots[GarageIndex])) return;
-    const FTransform& Body = Field.CarTransforms[GarageSlots[GarageIndex]];
-    if (Run.GaragePhotoCamera.bEnabled)
-    {
-        View.SetCameraPose(Body.TransformPositionNoScale(Run.GaragePhotoCamera.Eye),
-            Body.TransformRotation(Run.GaragePhotoCamera.Rotation.Quaternion()).Rotator(),
-            Run.GaragePhotoCamera.bOrtho ? 35.f : 36.f * Run.GaragePhotoCamera.FocalPx / Run.GaragePhotoCamera.Width);
-        return;
-    }
-    if (bGarageAuto && FPlatformTime::Seconds() >= GarageIdleUntil)
-        GarageYaw = FMath::Fmod(GarageYaw + DeltaSeconds*16., 360.);
-    if (GarageView != 0)
-    {
-        FVector SeatEye, SeatTarget;
-        const int32 Slot = GarageSlots[GarageIndex];
-        const bool bOk = Run.bRoadRace ? FRoadCarGrid::View(Slot, GarageView==2, SeatEye, SeatTarget)
-            : Run.bFormulaRace ? FFormulaGrid::View(SeatEye, SeatTarget) : Field.GT3Cockpit.View(Slot, SeatEye, SeatTarget);
-        if (bOk)
-        {
-            FRotator Look = (SeatTarget - SeatEye).Rotation();
-            Look.Yaw = FMath::UnwindDegrees(Look.Yaw + GarageSeatYaw);
-            // QA-only fixed seat-look offset (degrees); mouse drag adds to it.
-            static const double QaSeatPitch=[]{ double V=0.; FSimAppOptions::Get().GarageSeatPitch.Read(V); return FMath::Clamp(V,-40.,40.); }();
-            Look.Pitch = FMath::Clamp(Look.Pitch + GarageSeatPitch + QaSeatPitch, -68., 63.);
-            View.SetCameraPose(Body.TransformPosition(SeatEye), Body.TransformRotation(Look.Quaternion()).Rotator(), 15.4f);
-            return;
-        }
-        GarageView = 0;
-    }
-    if (Run.bTestDrive)
-    {
-        // Chase view: behind the car, following its heading with a lag; drag looks around.
-        const FVector Fwd = Body.GetRotation().GetForwardVector();
-        const FVector Flat = FVector(Fwd.X, Fwd.Y, 0.).GetSafeNormal();
-        if (!bChaseInit) { ChaseFlat = Flat; bChaseInit = true; }
-        ChaseFlat = (ChaseFlat + (Flat - ChaseFlat) * FMath::Min(1., DeltaSeconds * 4.5)).GetSafeNormal();
-        const FVector Back = FRotator(0., GarageYaw, 0.).RotateVector(-ChaseFlat);
-        const FVector Focus = Body.GetLocation() + FVector(0., 0., Run.bFormulaRace ? 55. : 85.);
-        const double Pitch = FMath::DegreesToRadians(GaragePitch);
-        const FVector Loc = Focus + Back * (GarageDist * FMath::Cos(Pitch)) + FVector(0., 0., GarageDist * FMath::Sin(Pitch));
-        View.SetCameraPose(Loc, (Focus + ChaseFlat * 250. - Loc).Rotation(), 32.f);
-        return;
-    }
-    // The body's local frame (+X forward, +Y right, +Z up); yaw 0 looks at the nose.
-    const FVector Target(Run.bFormulaRace ? 10. : 0., 0., bGarageQaFocus ? GarageQaFocus : (Run.bFormulaRace ? 48. : 62.));
-    const double Yaw = FMath::DegreesToRadians(GarageYaw), Pitch = FMath::DegreesToRadians(GaragePitch);
-    const FVector Eye = Target + GarageDist*FVector(FMath::Cos(Pitch)*FMath::Cos(Yaw), FMath::Cos(Pitch)*FMath::Sin(Yaw), FMath::Sin(Pitch));
-    const FVector Loc = Body.TransformPositionNoScale(Eye);
-    View.SetCameraPose(Loc, (Body.TransformPositionNoScale(Target) - Loc).Rotation(),
-        bGarageQaFocal ? static_cast<float>(GarageQaFocal) : 35.f);
 }
 
 void ARaceSpectatorGameMode::RemoveStartMenu()
@@ -1370,8 +982,8 @@ bool ARaceSpectatorGameMode::FillRaceInputs(FRacePlan& Plan, FSimRaceInputs& Inp
     Inputs.Setup.total_laps = Plan.Laps;
     if (Run.bGarage && Run.bTestDrive)
     {
-        BuildGarageSlots();
-        Run.DriveSlot = GarageSlots.IsValidIndex(Run.GarageStartIndex) ? GarageSlots[Run.GarageStartIndex] : 0;
+        Garage.BuildGarageSlots();
+        Run.DriveSlot = Garage.GarageSlots.IsValidIndex(Run.GarageStartIndex) ? Garage.GarageSlots[Run.GarageStartIndex] : 0;
         // Keep the garage road test drive at its existing five laps; the others may run without a finish.
         Inputs.Setup.total_laps = Run.bRoadRace ? 5u : SIM_LAPS_UNLIMITED;
         Inputs.bPlayerDrive = true;
@@ -1665,7 +1277,7 @@ void ARaceSpectatorGameMode::TickGarageLoading()
     if (Run.bGarage && !Run.GaragePhotoCamera.bEnabled)
     {
         if (!Screen.LoadingOverlay.IsValid() && LoadingShownFrames == 0 && !Screen.GarageOverlay.IsValid()) { ShowLoading(Run.bTestDrive ? TEXT("Test drive") : TEXT("Garage")); LoadingHoldFrames = 3; }
-        if (Screen.LoadingOverlay.IsValid() && Screen.GarageOverlay.IsValid() && GarageReloadOptions.IsEmpty()
+        if (Screen.LoadingOverlay.IsValid() && Screen.GarageOverlay.IsValid() && Garage.GarageReloadOptions.IsEmpty()
             && Playback.Recording && Playback.Recording->NumPublished() > 0 && ++LoadingShownFrames > 20)
         {
             HideLoading();
@@ -1677,16 +1289,16 @@ void ARaceSpectatorGameMode::TickGarageLoading()
 /** Another garage class or the test drive was asked for. True: this world is about to be replaced. */
 bool ARaceSpectatorGameMode::TickGarageReload()
 {
-	if (GarageReloadOptions.IsEmpty()) return false;
+	if (Garage.GarageReloadOptions.IsEmpty()) return false;
     // Draw the loading card first: the level load below blocks, and the last drawn frame stays up.
     if (!Screen.LoadingOverlay.IsValid())
     {
-        ShowLoading(Run.bTestDrive || GarageReloadOptions.Contains(TEXT("TestDrive=1")) ? TEXT("Test drive") : TEXT("Garage"));
+        ShowLoading(Run.bTestDrive || Garage.GarageReloadOptions.Contains(TEXT("TestDrive=1")) ? TEXT("Test drive") : TEXT("Garage"));
         LoadingHoldFrames = 3;
         return true;
     }
     if (LoadingHoldFrames > 0) { --LoadingHoldFrames; return true; }
-    const FString Options=TakeGarageReload();
+    const FString Options=Garage.TakeGarageReload();
     const FString Map=UGameplayStatics::GetCurrentLevelName(this,true);
     if(!Map.IsEmpty())
     {
@@ -1782,13 +1394,13 @@ void ARaceSpectatorGameMode::BeginPlayback(int64 Published, int64 Target)
 	static const IConsoleVariable* ScreenPct = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"));
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP playback start recorded_frames=%lld viewport=%dx%d screen_pct=%.1f"),
 		Published, Size.X, Size.Y, ScreenPct ? ScreenPct->GetFloat() : -1.f);
-	if (Run.bGarage) GarageBegin();
+	if (Run.bGarage) Garage.GarageBegin();
 	if (Run.bGarage && Run.bTestDrive && Director) Director->SetManual(Run.DriveSlot, ECamKind::Chase, 0.);
-    if (Run.bGarage && !Run.bTestDrive) Playback.ShowAt(GarageRestSeconds(Published));
+    if (Run.bGarage && !Run.bTestDrive) Playback.ShowAt(Garage.GarageRestSeconds(Published));
 	IsolatePhotoCar();
 	Field.ApplyPlayback(0.0);
     // The subject transform is first populated by the recorded grid pose.
-    if (Run.GaragePhotoCamera.bEnabled) GarageSetStudio(true);
+    if (Run.GaragePhotoCamera.bEnabled) Garage.GarageSetStudio(true);
 	if (WantsGridShow()) { BeginGridShow(); UpdateGridCamera(); }
 	if (Screen.BroadcastIntro)
 	{
@@ -2088,24 +1700,24 @@ void ARaceSpectatorGameMode::BindKeys()
 			Press(EKeys::Gamepad_RightShoulder, [this]() { Drive.ShiftUp(); });
 			Press(EKeys::Gamepad_LeftShoulder, [this]() { Drive.ShiftDown(); });
 			Press(EKeys::M, [this]() { Drive.ToggleAutoShift(); });
-			Press(EKeys::R, [this]() { GarageReload(true); });
-			Press(EKeys::I, [this]() { GarageCycleView(); });
+			Press(EKeys::R, [this]() { Garage.GarageReload(true); });
+			Press(EKeys::I, [this]() { Garage.GarageCycleView(); });
 			Press(EKeys::Escape, [this]() { HandleEscape(); });
 			Move(EKeys::MouseX, [this](float Value) { CabinMouseX(Value); });
 			Move(EKeys::MouseY, [this](float Value) { CabinMouseY(Value); });
 			Move(EKeys::MouseWheelAxis, [this](float Value) { FreeMouseWheel(Value); });
 			return;
 		}
-		Press(EKeys::Enter, [this]() { GarageReload(true); });
-		Press(EKeys::Left, [this]() { GarageStep(-1); });
-		Press(EKeys::A, [this]() { GarageStep(-1); });
-		Press(EKeys::Right, [this]() { GarageStep(1); });
-		Press(EKeys::D, [this]() { GarageStep(1); });
-		Press(EKeys::C, [this]() { GarageCyclePaint(); });
-		Press(EKeys::SpaceBar, [this]() { GarageToggleAuto(); });
-		Press(EKeys::R, [this]() { GarageResetView(); });
-		Press(EKeys::I, [this]() { GarageCycleView(); });
-		Press(EKeys::L, [this]() { GarageSetStudio(!bGarageStudio); });
+		Press(EKeys::Enter, [this]() { Garage.GarageReload(true); });
+		Press(EKeys::Left, [this]() { Garage.GarageStep(-1); });
+		Press(EKeys::A, [this]() { Garage.GarageStep(-1); });
+		Press(EKeys::Right, [this]() { Garage.GarageStep(1); });
+		Press(EKeys::D, [this]() { Garage.GarageStep(1); });
+		Press(EKeys::C, [this]() { Garage.GarageCyclePaint(); });
+		Press(EKeys::SpaceBar, [this]() { Garage.GarageToggleAuto(); });
+		Press(EKeys::R, [this]() { Garage.GarageResetView(); });
+		Press(EKeys::I, [this]() { Garage.GarageCycleView(); });
+		Press(EKeys::L, [this]() { Garage.GarageSetStudio(!Garage.bGarageStudio); });
 		Press(EKeys::F8, [this]() { ToggleSettings(); });
 		Press(EKeys::Escape, [this]() { HandleEscape(); });
 		Move(EKeys::MouseX, [this](float Value) { CabinMouseX(Value); });
@@ -2792,10 +2404,10 @@ ARaceSpectatorGameMode::EScriptStep ARaceSpectatorGameMode::RunGarageStep(const 
             Fail(TEXT("Garage photo script camera is unavailable"), 3);
             return EScriptStep::Repeat;
         }
-        GarageSetStudio(false);
+        Garage.GarageSetStudio(false);
         Run.GaragePhotoCamera = Next;
         View.ConfigureGaragePhotoLens(*Cine, Run.GaragePhotoCamera);
-        GarageSetStudio(true);
+        Garage.GarageSetStudio(true);
 	}
 	else if (Op == TEXT("garagepose") && Run.bGarage)
 	{
@@ -2805,14 +2417,14 @@ ARaceSpectatorGameMode::EScriptStep ARaceSpectatorGameMode::RunGarageStep(const 
 		Arg.ParseIntoArray(V, TEXT(","));
 		if (V.Num() >= 4)
 		{
-			GarageYaw = FCString::Atod(*V[0]);
-			GaragePitch = FMath::Clamp(FCString::Atod(*V[1]), -45., 89.);
-			GarageDist = FMath::Max(330., FCString::Atod(*V[2]));
-			GarageQaFocal = FMath::Clamp(FCString::Atod(*V[3]), 10., 1200.);
-			bGarageQaFocal = true;
-			if (V.Num() >= 5) { GarageQaFocus = FCString::Atod(*V[4]); bGarageQaFocus = true; }
-			bGarageAuto = false;
-			GarageView = 0;
+			Garage.GarageYaw = FCString::Atod(*V[0]);
+			Garage.GaragePitch = FMath::Clamp(FCString::Atod(*V[1]), -45., 89.);
+			Garage.GarageDist = FMath::Max(330., FCString::Atod(*V[2]));
+			Garage.GarageQaFocal = FMath::Clamp(FCString::Atod(*V[3]), 10., 1200.);
+			Garage.bGarageQaFocal = true;
+			if (V.Num() >= 5) { Garage.GarageQaFocus = FCString::Atod(*V[4]); Garage.bGarageQaFocus = true; }
+			Garage.bGarageAuto = false;
+			Garage.GarageView = 0;
 			UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op garagepose %s"), *Arg);
 		}
 	}
@@ -3099,7 +2711,7 @@ bool ARaceSpectatorGameMode::WriteGaragePhotoProjection(const FString& Path)
     const APlayerController* PC = GetWorld()->GetFirstPlayerController();
     const ULocalPlayer* Player = PC ? PC->GetLocalPlayer() : nullptr;
     const UGameViewportClient* ViewportClient = GetWorld()->GetGameViewport();
-    const int32 Slot = GarageSlots.IsValidIndex(GarageIndex) ? GarageSlots[GarageIndex] : INDEX_NONE;
+    const int32 Slot = Garage.GarageSlots.IsValidIndex(Garage.GarageIndex) ? Garage.GarageSlots[Garage.GarageIndex] : INDEX_NONE;
     FSceneViewProjectionData Projection;
     if (!Player || !ViewportClient || !ViewportClient->Viewport || !Field.CarTransforms.IsValidIndex(Slot)
         || !Player->GetProjectionData(ViewportClient->Viewport, Projection))
@@ -3394,14 +3006,14 @@ void ARaceSpectatorGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	// Saved results first, then what draws or plays, the widgets, and last the worker with its recording.
 	LeaveSeries();
-	EndStudio();
+	Garage.EndStudio();
 	Field.GT3RearView.Stop(GetWorld());
 	Pip.BattlePip.Stop();
 	CloseStartMenuPrompt(false);
 	if (Screen.SettingsPanel) CloseSettings(false);
 	RaceAudio.Stop();
 	Field.PitCrew.Stop();
-	RemoveGarageOverlay();
+	Garage.RemoveGarageOverlay();
 	HideLoading(); // the next world draws its own card from its first tick
 	Field.ReleaseWheels();
 	RemoveStartMenu();
@@ -4043,7 +3655,7 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
 	}
 	const FRaceFraming Framing = View.FrameSubject(Shot, DeltaSeconds);
 	const bool bMirror = View.ComposeShot(Shot, Framing, DeltaSeconds, bSnap);
-	if (Run.bGarage) GarageAim(DeltaSeconds);
+	if (Run.bGarage) Garage.GarageAim(DeltaSeconds);
 	View.ShowShot(Shot, Framing, bMirror, bSnap);
 }
 
@@ -4105,7 +3717,7 @@ void ARaceSpectatorGameMode::CabinMouseX(float)
     if(Run.bGarage)
     {
         if(!Screen.SettingsPanel && (PC->PlayerInput->GetRawKeyValue(EKeys::LeftMouseButton)>.5f || PC->PlayerInput->GetRawKeyValue(EKeys::RightMouseButton)>.5f))
-            GarageLook(FVector2D(PC->PlayerInput->GetRawKeyValue(EKeys::MouseX),0.));
+            Garage.GarageLook(FVector2D(PC->PlayerInput->GetRawKeyValue(EKeys::MouseX),0.));
         return;
     }
     if(!Cabin.bCockpitMouseCaptured) return;
@@ -4125,7 +3737,7 @@ void ARaceSpectatorGameMode::CabinMouseY(float)
     if(Run.bGarage)
     {
         if(!Screen.SettingsPanel && (PC->PlayerInput->GetRawKeyValue(EKeys::LeftMouseButton)>.5f || PC->PlayerInput->GetRawKeyValue(EKeys::RightMouseButton)>.5f))
-            GarageLook(FVector2D(0.,PC->PlayerInput->GetRawKeyValue(EKeys::MouseY)));
+            Garage.GarageLook(FVector2D(0.,PC->PlayerInput->GetRawKeyValue(EKeys::MouseY)));
         return;
     }
     if(!Cabin.bCockpitMouseCaptured) return;
@@ -4134,7 +3746,7 @@ void ARaceSpectatorGameMode::CabinMouseY(float)
 
 void ARaceSpectatorGameMode::FreeMouseWheel(float Delta)
 {
-    if(Run.bGarage) { if(!Screen.SettingsPanel) GarageZoom(Delta); return; }
+    if(Run.bGarage) { if(!Screen.SettingsPanel) Garage.GarageZoom(Delta); return; }
     if(!FreeCam.bFreeCam || Screen.SettingsPanel || Screen.StartMenuPrompt || Delta == 0.f || !FMath::IsFinite(Delta)) return;
     ACineCameraActor* ViewActor = FreeCam.ActiveViewActor();
     UCineCameraComponent* Cine = ViewActor ? ViewActor->GetCineCameraComponent() : nullptr;
@@ -4326,7 +3938,7 @@ void ARaceSpectatorGameMode::HandleEscape()
     if(Screen.SettingsPanel) { CloseSettings(); return; }
     if(Screen.StartMenuPrompt) { ChooseStartMenuReturn(false); return; }
     // The garage holds no race worth confirming: Esc goes straight back to the menu.
-    if(Run.bGarage && Run.bTestDrive) { GarageReload(false); return; }
+    if(Run.bGarage && Run.bTestDrive) { Garage.GarageReload(false); return; }
     if(Run.bGarage) { AskReturnToStart(); return; }
     // Free camera holds no mouse capture, so Esc leaves it in one press.
     if(FreeCam.bFreeCam) { ExitFreeCam(); return; }

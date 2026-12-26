@@ -50,6 +50,7 @@
 #include "RacePipWindow.h"
 #include "RaceTestDrive.h"
 #include "RaceCameraRig.h"
+#include "RaceGarageRoom.h"
 #include "RaceSpectatorGameMode.generated.h"
 
 class ACineCameraActor;
@@ -123,6 +124,7 @@ public:
 	FRacePipWindow Pip{*this};
 	FRaceTestDrive Drive{*this};
 	FRaceCameraRig View{*this};
+	FRaceGarageRoom Garage{*this};
 
 	/** Prepares the race and starts its worker: the steps below, in this order. */
 	void StartRace(uint32 MenuLaps = 0);
@@ -140,8 +142,6 @@ public:
 	void SaveLastRaceSetup(const FRacePlan& Plan) const;
 	void ResetReplayNotes();
 	void ResetAirTime();
-	FString TakeGarageReload();
-	void RemoveGarageOverlay();
 	void ForgetShot();
 	void NoteDirectorJump();
 	void RestDirector();
@@ -152,7 +152,6 @@ public:
 	void CancelReplay();
 	void StartControlsBar();
 	void RemoveHud();
-	void EndStudio();
 	void TickGarageLoading();
 	bool TickGarageReload();
 	bool TickReturnToStart();
@@ -426,52 +425,12 @@ public:
 	FKey PendingRelease;
 	bool bShiftHeld = false;
 
-    TArray<int32> GarageSlots;       // one slot per entry (road: first slot of each model)
-    int32 GarageIndex = 0;
-    double GarageYaw = 35., GaragePitch = 12., GarageDist = 820.;
-    double GarageQaFocus = 62., GarageQaFocal = 35.;
-    bool bGarageQaFocus = false, bGarageQaFocal = false;
-    bool bGarageQaPitch = false, bGarageQaDistance = false;
-    double GarageIdleUntil = 0.;     // wall time until which auto-rotate stays off after a drag
-    bool bGarageAuto = true;
     int32 LoadingHoldFrames = 0;     // frames the card must be drawn before a blocking load starts
     int32 LoadingShownFrames = 0;    // frames since the garage / drive became playable
     void ShowLoading(const TCHAR* Subtitle);
     void HideLoading();
-    void GarageBegin();
-    double GarageRestSeconds(int64 Published) const;
-    void GarageStep(int32 Delta);
-    void GarageCyclePaint();
-    TMap<int32, int32> GaragePaintChoices;
-    TMap<TWeakObjectPtr<UMaterialInstanceDynamic>, FLinearColor> GarageOriginalPaint;
-    void GarageSubject();
     void IsolatePhotoCar();
-    void GarageResetView();
-    void GarageToggleAuto();
-    void GarageLook(FVector2D Delta);
-    void GarageZoom(float Notches);
-    FText GarageTitle() const;
-    FText GarageDetail() const;
 
-    void GarageAim(float DeltaSeconds);
-    FVector ChaseFlat = FVector::ForwardVector;
-    bool bChaseInit = false;
-    FString GarageReloadOptions;
-    void BuildGarageSlots();
-    void GarageReload(bool bDrive);
-
-    // I: orbit -> driver's seat -> passenger's seat (Road Sport only) -> orbit.
-    int32 GarageView = 0;
-    double GarageSeatYaw = 0., GarageSeatPitch = 0.;
-    void GarageCycleView();
-    // L: lit studio room built around the shown car (sun, sky and fog switched off meanwhile).
-    bool bGarageStudio = false;
-    TWeakObjectPtr<AActor> StudioRoom;
-    TArray<TWeakObjectPtr<USceneComponent>> StudioMuted;
-    TArray<TWeakObjectPtr<AActor>> StudioHiddenScenery;
-    void GarageSetStudio(bool bOn);
-    void HideCircuit(UWorld* World);
-    void GaragePlaceStudio();
     void KeyScreenshot();
 	double BroadcastReportNext = 0.;
 	UPROPERTY()
