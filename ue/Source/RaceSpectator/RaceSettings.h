@@ -1,45 +1,62 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "RaceDisplayPresets.h"
 #include "Widgets/SCompoundWidget.h"
 
 class SButton;
 class SSlider;
+class SHorizontalBox;
 
-struct FRaceSettingsActions
+/** One entry per SIMAPP_PANEL_ row of SimAppOptionTable.inl, in the order of the screen. */
+enum class ERaceSetting : uint8
 {
-    TFunction<int32()> Resolution;
-    TFunction<void(int32)> SetResolution;
-    TFunction<int32()> Window;
-    TFunction<void(int32)> SetWindow;
-    TFunction<FText()> DisplayStatus;
-    TFunction<bool(int32)> Enabled;
-    TFunction<void(int32)> Toggle;
-    TFunction<float(int32)> Volume;
-    TFunction<void(int32,float)> SetVolume;
-    TFunction<void()> Flush;
-    TFunction<void()> Close;
-    TFunction<bool()> HdrAvailable;
-    TFunction<bool()> HdrEnabled;
-    TFunction<void()> ToggleHdr;
-    TFunction<int32()> HdrPaperWhite;
-    TFunction<void(int32)> SetHdrPaperWhite;
+#define SIMAPP_PANEL_CHOICE(Id, Group, Gap, Label, bMark, Saved) Id,
+#define SIMAPP_PANEL_TOGGLE(Id, Group, Gap, Name, Key, Hint, Saved) Id,
+#define SIMAPP_PANEL_SLIDER(Id, Group, Gap, Name, Max, bReset, Saved) Id,
+#define SIMAPP_PANEL_SWITCH(Member, Group, Gap, Name) Option_##Member,
+#define SIMAPP_PANEL_NUMBER(Member, Group, Gap, Name, Min, Max, Step) Option_##Member,
+#include "SimAppOptionTable.inl"
+	Count
 };
 
+/** What the screen shows and changes. The owner answers for every row except the marked start options. */
+struct FRaceSettingsActions
+{
+	TFunction<int32(ERaceSetting)> Choice;         // which button of a CHOICE row is on
+	TFunction<void(ERaceSetting, int32)> Choose;
+	TFunction<bool(ERaceSetting)> Enabled;         // a TOGGLE row is on
+	TFunction<void(ERaceSetting)> Toggle;
+	TFunction<float(ERaceSetting)> Level;          // the value of a SLIDER row
+	TFunction<void(ERaceSetting, float)> SetLevel;
+	TFunction<bool()> HdrAvailable;
+	TFunction<FText()> DisplayStatus;
+	TFunction<void()> Flush;
+	TFunction<void()> Close;
+};
+
+/** The settings screen (F8). Its rows come from SimAppOptionTable.inl: to add a row, add it there. */
 class SRaceSettings : public SCompoundWidget
 {
 public:
-    SLATE_BEGIN_ARGS(SRaceSettings) {}
-    SLATE_END_ARGS()
+	SLATE_BEGIN_ARGS(SRaceSettings) {}
+	SLATE_END_ARGS()
 
-    void Construct(const FArguments&, FRaceSettingsActions InActions);
-    bool SupportsKeyboardFocus() const override { return true; }
-    FReply OnKeyDown(const FGeometry&,const FKeyEvent&) override;
-    bool RunWriteCheck();
+	void Construct(const FArguments&, FRaceSettingsActions InActions);
+	bool SupportsKeyboardFocus() const override { return true; }
+	FReply OnKeyDown(const FGeometry&, const FKeyEvent&) override;
+	/** Automation only: clicks through the rows as a player would and leaves a known profile behind. */
+	bool RunWriteCheck();
 
 private:
-    FRaceSettingsActions Actions;
-    TSharedPtr<SButton> Resolution[RaceDisplayPresets::Count],Window[3],Switch[8],HdrButton,PaperWhite[3],Back; // Switch 5 battle window, 6 5.1 surround, 7 playback bar auto-hide
-    TSharedPtr<SSlider> Slider[5];
+	struct FRow;
+	static const TArray<FRow>& Rows();
+	TSharedRef<SWidget> MakeRows();
+	TSharedRef<SWidget> MakeFooter();
+	void AddChoice(const FRow& Row, SHorizontalBox& Line);
+	void AddToggle(const FRow& Row, SHorizontalBox& Line);
+	void AddSlider(const FRow& Row, SHorizontalBox& Line);
+
+	FRaceSettingsActions Actions;
+	TMap<ERaceSetting, TArray<TSharedPtr<SButton>>> Buttons;
+	TMap<ERaceSetting, TSharedPtr<SSlider>> Sliders;
 };

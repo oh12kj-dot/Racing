@@ -693,29 +693,71 @@ void ARaceSpectatorGameMode::ToggleSettings()
     bPaused=true;
 
     FRaceSettingsActions Actions;
-    Actions.Resolution=[this]() { return RaceDisplayPresets::Find(DisplayPreset,bDisplayUpscaled); };
-    Actions.SetResolution=[this](int32 I)
-    {
-        if(I>=0 && I<RaceDisplayPresets::Count)
-        {
-            const auto& P=RaceDisplayPresets::Table[I];
-            SetDisplayResolution(P.Output,P.bUpscaled);
-        }
-        FocusSettings();
-    };
-    Actions.Window=[]()
+    Actions.Choice=[this](ERaceSetting Id)
     {
         const auto* GS=GEngine ? GEngine->GetGameUserSettings() : nullptr;
-        if(!GS) return 0;
-        const auto Mode=GS->GetFullscreenMode();
-        return Mode==EWindowMode::Windowed?0:Mode==EWindowMode::WindowedFullscreen?1:2;
+        switch(Id)
+        {
+        case ERaceSetting::Resolution: return RaceDisplayPresets::Find(DisplayPreset,bDisplayUpscaled);
+        case ERaceSetting::Window:
+        {
+            const auto Mode=GS ? GS->GetFullscreenMode() : EWindowMode::Windowed;
+            return Mode==EWindowMode::Windowed?0:Mode==EWindowMode::WindowedFullscreen?1:2;
+        }
+        case ERaceSetting::HdrPaperWhite: return HdrPaperWhiteIndex();
+        default: return int32(INDEX_NONE);
+        }
     };
-    Actions.SetWindow=[this](int32 I)
+    Actions.Choose=[this](ERaceSetting Id,int32 I)
     {
         static const EWindowMode::Type Modes[]={EWindowMode::Windowed,EWindowMode::WindowedFullscreen,EWindowMode::Fullscreen};
-        if(I>=0 && I<UE_ARRAY_COUNT(Modes)) SetDisplayWindowMode(Modes[I]);
-        FocusSettings();
+        if(Id==ERaceSetting::Resolution && I>=0 && I<RaceDisplayPresets::Count)
+            SetDisplayResolution(RaceDisplayPresets::Table[I].Output,RaceDisplayPresets::Table[I].bUpscaled);
+        if(Id==ERaceSetting::Window && I>=0 && I<UE_ARRAY_COUNT(Modes)) SetDisplayWindowMode(Modes[I]);
+        if(Id==ERaceSetting::HdrPaperWhite) SetHdrPaperWhite(I);
+        FocusSettings(); // a changed window takes the focus away
     };
+    Actions.Enabled=[this](ERaceSetting Id)
+    {
+        switch(Id)
+        {
+        case ERaceSetting::Hdr: return IsHdrEnabled();
+        case ERaceSetting::MasterSound: return !RaceAudio.IsMuted();
+        case ERaceSetting::TeamRadio: return RaceAudio.IsRadioEnabled();
+        case ERaceSetting::Commentary: return RaceAudio.IsCommentaryEnabled();
+        case ERaceSetting::SubtitleEnglish: return RaceAudio.SubtitleEnabled(ERaceSubtitle::English);
+        case ERaceSetting::SubtitleJapanese: return RaceAudio.SubtitleEnabled(ERaceSubtitle::Japanese);
+        case ERaceSetting::BattlePip: return BattlePip.IsEnabled();
+        case ERaceSetting::Surround: return RaceAudio.IsSurround();
+        case ERaceSetting::ControlsAutoHide: return bControlsAutoHide;
+        default: return false;
+        }
+    };
+    Actions.Toggle=[this](ERaceSetting Id)
+    {
+        switch(Id)
+        {
+        case ERaceSetting::Hdr: ToggleHdr(); FocusSettings(); break;
+        case ERaceSetting::MasterSound: ToggleRaceAudio(); break;
+        case ERaceSetting::TeamRadio: ToggleTeamRadio(); break;
+        case ERaceSetting::Commentary: ToggleCommentary(); break;
+        case ERaceSetting::SubtitleEnglish: RaceAudio.ToggleSubtitle(ERaceSubtitle::English); break;
+        case ERaceSetting::SubtitleJapanese: RaceAudio.ToggleSubtitle(ERaceSubtitle::Japanese); break;
+        case ERaceSetting::BattlePip:
+            BattlePip.SetEnabled(!BattlePip.IsEnabled());
+            if(GConfig) GConfig->SetBool(TEXT("RaceSpectator.Immersion"),TEXT("BattlePip"),BattlePip.IsEnabled(),GGameUserSettingsIni);
+            break;
+        case ERaceSetting::Surround: RaceAudio.SetSurround(!RaceAudio.IsSurround()); break;
+        case ERaceSetting::ControlsAutoHide: SetControlsAutoHide(!bControlsAutoHide); break;
+        default: break;
+        }
+    };
+    // The four volume rows are in the order of ERaceAudioBus.
+    static const auto Bus=[](ERaceSetting Id) { return static_cast<ERaceAudioBus>(int32(Id)-int32(ERaceSetting::RadioVolume)); };
+    static_assert(int32(ERaceSetting::LiveVolume)-int32(ERaceSetting::RadioVolume)==int32(ERaceAudioBus::Live));
+    Actions.Level=[this](ERaceSetting Id) { return Id==ERaceSetting::CabinMotion ? CabinMotionStrength : RaceAudio.GetVolume(Bus(Id)); };
+    Actions.SetLevel=[this](ERaceSetting Id,float V) { if(Id==ERaceSetting::CabinMotion) SetCabinMotion(V); else RaceAudio.SetVolume(Bus(Id),V); };
+    Actions.HdrAvailable=[this]() { return IsHdrAvailable(); };
     Actions.DisplayStatus=[this]()
     {
         const auto* ViewportClient=GetWorld() ? GetWorld()->GetGameViewport() : nullptr;
@@ -723,27 +765,6 @@ void ARaceSpectatorGameMode::ToggleSettings()
         return FText::FromString(FString::Printf(TEXT("出力 %d × %d  /  3D 描画 %d × %d"),
             ViewSize.X,ViewSize.Y,DisplayRenderSize.X,DisplayRenderSize.Y));
     };
-    Actions.HdrAvailable=[this](){return IsHdrAvailable();};
-    Actions.HdrEnabled=[this](){return IsHdrEnabled();};
-    Actions.ToggleHdr=[this](){ToggleHdr(); FocusSettings();};
-    Actions.HdrPaperWhite=[this](){return HdrPaperWhiteIndex();};
-    Actions.SetHdrPaperWhite=[this](int32 I){SetHdrPaperWhite(I); FocusSettings();};
-    Actions.Enabled=[this](int32 I){return I<3 ? (I==0?!RaceAudio.IsMuted():I==1?RaceAudio.IsRadioEnabled():RaceAudio.IsCommentaryEnabled())
-        : I==5 ? BattlePip.IsEnabled() : I==6 ? RaceAudio.IsSurround() : I==7 ? bControlsAutoHide
-        : RaceAudio.SubtitleEnabled(static_cast<ERaceSubtitle>(I-3));};
-    Actions.Toggle=[this](int32 I){
-        if(I==0) ToggleRaceAudio(); else if(I==1) ToggleTeamRadio(); else if(I==2) ToggleCommentary();
-        else if(I==5)
-        {
-            BattlePip.SetEnabled(!BattlePip.IsEnabled());
-            if(GConfig) GConfig->SetBool(TEXT("RaceSpectator.Immersion"),TEXT("BattlePip"),BattlePip.IsEnabled(),GGameUserSettingsIni);
-        }
-        else if(I==6) RaceAudio.SetSurround(!RaceAudio.IsSurround());
-        else if(I==7) SetControlsAutoHide(!bControlsAutoHide);
-        else RaceAudio.ToggleSubtitle(static_cast<ERaceSubtitle>(I-3));
-    };
-    Actions.Volume=[this](int32 I){return I==4?CabinMotionStrength:RaceAudio.GetVolume(static_cast<ERaceAudioBus>(I));};
-    Actions.SetVolume=[this](int32 I,float G){if(I==4) SetCabinMotion(G); else RaceAudio.SetVolume(static_cast<ERaceAudioBus>(I),G);};
     Actions.Flush=[this](){RaceAudio.SaveSettings();};
     Actions.Close=[this](){CloseSettings();};
     SAssignNew(SettingsPanel,SRaceSettings,MoveTemp(Actions));
