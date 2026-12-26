@@ -59,6 +59,7 @@
 #include "RaceHudDesk.h"
 #include "RaceMenuFlow.h"
 #include "RaceControls.h"
+#include "RaceRunSummary.h"
 #include "RaceSpectatorGameMode.generated.h"
 
 class ACineCameraActor;
@@ -71,14 +72,6 @@ class SRaceGarageOverlay;
 class SRaceLoadingOverlay;
 class SRaceSettings;
 struct FRaceStartActions;
-
-/** What the recording adds up to at the end of a run. */
-struct FRaceTotals
-{
-	int64 HashFrames = 0, NonFinite = 0;
-	uint64 Digest = 0;
-	uint32 Cars = 0;
-};
 
 /** The race to run, as decided before the simulation is loaded. */
 struct FRacePlan
@@ -136,6 +129,7 @@ public:
 	FRaceHudDesk HudDesk{*this};
 	FRaceMenuFlow Menu{*this};
 	FRaceControls Controls{*this};
+	FRaceRunSummary Summary{*this};
 
 	/** Prepares the race and starts its worker: the steps below, in this order. */
 	void StartRace(uint32 MenuLaps = 0);
@@ -183,13 +177,6 @@ public:
 
     bool bStartMenuTestFormula = false, bStartMenuTestRoad = false;
     FRaceAudio RaceAudio;
-	void FinishRun();
-	FRaceTotals HashRecording() const;
-	void LogTotals(const FRaceTotals& Totals, double PlayWall) const;
-	void LogPasses(uint64 LastTick) const;
-	void WriteSceneReports();
-	void WriteRaceReport(const FRaceTotals& Totals, int64 FinishFrame, const FString& DustLine) const;
-	void WriteCameraReports() const;
 	void Fail(const FString& What, int32 ExitCode);
 
 	void RunScript(float DeltaSeconds);
@@ -204,7 +191,6 @@ public:
 	EScriptStep RunGt3Step(const FString& Op, const FString& Arg);
 	EScriptStep RunCaptureStep(const FString& Op, const FString& Arg);
 	bool WriteGaragePhotoProjection(const FString& Path);
-	void Quit();
 
 	// Cameras and director (M4).
 	/** Circuit, venue, pit crew, rigs, cameras and map, in this order. False: Fail() has been called. */
